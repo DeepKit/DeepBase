@@ -41,3 +41,13 @@ DeepBase/evidence/L8-E001/
 1. **仓内受控工兵样本**：`AsWish/Spikes/WO-0030-VCL-HighFidelity/`（已于 Commit `7624a1d09da164b60d3a6deffb2d4c1127383548` 正式入库受控）；
 2. **历史冻结样本**：见 [`baselines/aswish-historical-manifest.json`](baselines/aswish-historical-manifest.json)，对 `batch_dogfood/proj_calc_tool` 全部 51 个历史素材文件进行 SHA256 固化与受控存证；
 3. **AXIS 历史受控样本**：见 [`baselines/axis-historical-manifest.json`](baselines/axis-historical-manifest.json)，对 `DeepAxis/docs/_archive/`（56 个已跟踪历史文档）进行受控清单锁定。
+
+---
+
+## 四、生命周期检查点记录 (Lifecycle Integrity Reviews)
+
+1. **START 宣告**：[`docs/ui/work-orders/WO-20260917-EHAI-L8-E001-START-001-Case-001-Observation-Start-Declaration.md`](../../docs/ui/work-orders/WO-20260917-EHAI-L8-E001-START-001-Case-001-Observation-Start-Declaration.md)（2026-09-17）
+2. **中期完整性复核（逾期补办）**：[`docs/ui/work-orders/WO-20261003-EHAI-L8-E001-MIDPOINT-001-Overdue-Midpoint-Integrity-Review.md`](../../docs/ui/work-orders/WO-20261003-EHAI-L8-E001-MIDPOINT-001-Overdue-Midpoint-Integrity-Review.md)（原定 2026-09-30，实测 2026-10-03，逾期 3 天）
+   - **定性**：`L8 Operational Finding 001: Engineering readiness does not automatically produce empirical observation.`
+   - **实测状态**：Valid Episodes = 0，现实证据准入门禁新增非空性核验（`Is the claimed result substantively non-empty?`）。
+
