@@ -47,7 +47,8 @@ type
 implementation
 
 uses
-  System.IOUtils;
+  System.IOUtils,
+  Test.DeepBase.TestPaths;
 
 { TBug060_SerializationDepthTest }
 
@@ -83,16 +84,11 @@ var
 begin
   LogTestStart('Test_DefaultMaxDepth_IsReasonable');
   
-  SourcePath := 'Core\DeepBase.Serialization.pas';
-  
-  if not TFile.Exists(SourcePath) then
+  SourcePath := TTestPaths.FirstExistingFile(['\Core\DeepBase.Serialization.pas', '..\Core\DeepBase.Serialization.pas']);
+  if SourcePath = '' then
   begin
-    SourcePath := '..\Core\DeepBase.Serialization.pas';
-    if not TFile.Exists(SourcePath) then
-    begin
-      Assert.Pass('源文件不可访问，跳过静态分析测试');
-      Exit;
-    end;
+    Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: Core\DeepBase.Serialization.pas');
+    Exit;
   end;
   
   SourceCode := TFile.ReadAllText(SourcePath);

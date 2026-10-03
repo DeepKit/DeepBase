@@ -57,7 +57,8 @@ type
 implementation
 
 uses
-  DeepBase.Crypto, DeepBase.Crypto.AES;
+  DeepBase.Crypto, DeepBase.Crypto.AES,
+  Test.DeepBase.TestPaths;
 
 const
   // 已知的硬编码密钥模式（用于检测）
@@ -104,17 +105,11 @@ var
 begin
   LogTestStart('Test_Protection_NoHardcodedKeys');
   
-  SourcePath := 'Features\DeepBase.Protection.pas';
-  
-  if not TFile.Exists(SourcePath) then
+  SourcePath := TTestPaths.FirstExistingFile(['\Core\DeepBase.Protection.pas', '..\Core\DeepBase.Protection.pas']);
+  if SourcePath = '' then
   begin
-    // 尝试相对于测试目录的路径
-    SourcePath := '..\Features\DeepBase.Protection.pas';
-    if not TFile.Exists(SourcePath) then
-    begin
-      Assert.Pass('源文件不可访问，跳过静态分析测试');
-      Exit;
-    end;
+    Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: Core\DeepBase.Protection.pas');
+    Exit;
   end;
   
   SourceCode := TFile.ReadAllText(SourcePath);
@@ -136,16 +131,11 @@ var
 begin
   LogTestStart('Test_AntiTamper_NoHardcodedKeys');
   
-  SourcePath := 'Features\DeepBase.AntiTamper.pas';
-  
-  if not TFile.Exists(SourcePath) then
+  SourcePath := TTestPaths.FirstExistingFile(['\Features\DeepBase.AntiTamper.pas', '..\Features\DeepBase.AntiTamper.pas']);
+  if SourcePath = '' then
   begin
-    SourcePath := '..\Features\DeepBase.AntiTamper.pas';
-    if not TFile.Exists(SourcePath) then
-    begin
-      Assert.Pass('源文件不可访问，跳过静态分析测试');
-      Exit;
-    end;
+    Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: Features\DeepBase.AntiTamper.pas');
+    Exit;
   end;
   
   SourceCode := TFile.ReadAllText(SourcePath);

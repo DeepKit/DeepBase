@@ -53,7 +53,8 @@ implementation
 
 uses
   System.IOUtils,
-  DeepBase.Security;
+  DeepBase.Security,
+  Test.DeepBase.TestPaths;
 
 { TBug020_KeyNameValidationTest }
 
@@ -89,16 +90,11 @@ var
 begin
   LogTestStart('Test_KeyNameValidation_Exists');
   
-  SourcePath := 'Core\DeepBase.Security.pas';
-  
-  if not TFile.Exists(SourcePath) then
+  SourcePath := TTestPaths.FirstExistingFile(['\Core\DeepBase.Security.pas', '..\Core\DeepBase.Security.pas']);
+  if SourcePath = '' then
   begin
-    SourcePath := '..\Core\DeepBase.Security.pas';
-    if not TFile.Exists(SourcePath) then
-    begin
-      Assert.Pass('Source file not accessible, skip static analysis test');
-      Exit;
-    end;
+    Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: Core\DeepBase.Security.pas');
+    Exit;
   end;
   
   SourceCode := TFile.ReadAllText(SourcePath);

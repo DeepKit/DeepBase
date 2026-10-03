@@ -51,7 +51,8 @@ type
 implementation
 
 uses
-  System.IOUtils;
+  System.IOUtils,
+  Test.DeepBase.TestPaths;
 
 { TBug001_AnimationMemoryLeakTest }
 
@@ -110,16 +111,11 @@ var
 begin
   LogTestStart('Test_SourceCode_UsesFreeAndNil');
   
-  SourcePath := 'VCL\DeepBase.VCL.WaitForm.pas';
-  
-  if not TFile.Exists(SourcePath) then
+  SourcePath := TTestPaths.FirstExistingFile(['\VCL\DeepBase.VCL.WaitForm.pas', '..\VCL\DeepBase.VCL.WaitForm.pas']);
+  if SourcePath = '' then
   begin
-    SourcePath := '..\VCL\DeepBase.VCL.WaitForm.pas';
-    if not TFile.Exists(SourcePath) then
-    begin
-      Assert.Pass('源文件不可访问，跳过静态分析测试');
-      Exit;
-    end;
+    Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: VCL\DeepBase.VCL.WaitForm.pas');
+    Exit;
   end;
   
   SourceCode := TFile.ReadAllText(SourcePath);
