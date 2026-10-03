@@ -1,0 +1,18 @@
+[
+  {
+    "gate": "eol",
+    "exit": 0
+  },
+  {
+    "gate": "encoding",
+    "exit": 0
+  },
+  {
+    "gate": "mojibake",
+    "exit": 0
+  },
+  {
+    "gate": "evidence-encoding",
+    "exit": 0
+  }
+]

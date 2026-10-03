@@ -1,0 +1,4 @@
+gate=eol EXIT=0
+gate=encoding EXIT=0
+gate=mojibake EXIT=0
+gate=evidence-encoding EXIT=0
