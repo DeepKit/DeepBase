@@ -24,7 +24,7 @@
 |---|---|---|---|---|
 | **R1** | `BUG009_LoggingRace` | 🔴 1 红 | `Core/DeepBase.Logging.pas` 含 `CompareExchange`（双检锁） | `grep -c` = **0**；同单另两条（`TMonitor`/`Lock`）过 ⇒ 有锁、非双检锁形态 |
 | **R2** | `BUG054_SemaphoreLeak` | 🔴 1 红 | `Core/DeepBase.Resilience.pas` 含 `NeedReleaseSemaphore`/`SemaphoreAcquired`/`ReleaseSemaphore` | **0**；同单异常/正常路径两条行为用例过 ⇒ 行为对、命名结构对不上 |
-| **R3** | `BUG059_JsonDeserializationType` | 🔴 1 红 | `Core/DeepBase.Serialization.pas` 含 `whitelist`/`AllowedTypes`/`IsTypeAllowed`/`ValidateType` | **0**；同单 `Test_UnauthorizedType_IsRejected` 过（走真实反序列化）⇒ 白名单这道防线不存在，但当前其他防线挡住了该攻击 |
+| **R3** | `BUG059_JsonDeserializationType` | 🔴 1 红 | `Core/DeepBase.Serialization.pas` 含 `whitelist`/`AllowedTypes`/`IsTypeAllowed`/`ValidateType` | **0**；同单另两条（`Test_TypeWhitelist_Exists`/`Test_BasicTypes_AreAllowed`）也过 ⇒ 三道全过而产品 grep = 0，**这个「过」本身不可信**。~~同单 `Test_UnauthorizedType_IsRejected` 过（走真实反序列化）⇒ 白名单这道防线不存在，但当前其他防线挡住了该攻击~~ **【2026-10-04 主控订正，原判断据不成立】**：该用例 body 逐字只有一句注释 + `Assert.Pass('未授权类型拒绝测试过代码审查确认')`，**没有任何反序列化调用**（属第三形态「类 G」空壳断言，主控已亲读 `Test.Regression.BUG059_JsonDeserializationType.pas:113-121` 坐实）。故「其他防线挡住了该攻击」**无任何证据支撑**，R3 的产品侧结论须待该用例补上真反序列化调用后才可下 |
 | **R4** | `BUG060_SerializationDepth` | 🔴 1 红 | 产品**不应**含 `MaxDepth := 32` | `Core/DeepBase.Serialization.pas:577 Result.MaxDepth := 32;` —— 纯值分歧 |
 | **R5** | `BUG007_WhenReadyDeadlock` | ⚪ 未并入（并入即 4 红） | `WhenReady` 回调在 `DeepBase` 已初始化时应执行 | 4 例跑真身后 5 秒超时；4 个用例开头都是 `if not IsInitialized then Assert.Pass(...)` ⇒ **条件绿/条件红** |
 | **R6** | `BUG020_KeyNameValidation` | ⚪ 未并入（2 红） | ① `Test_ValidKeyName_IsAccepted`：`SaveSecret/LoadSecret` 往返 ② 产品含 `ValidateKeyName`/`IsValidKeyName`/`ValidateSecretName` | ① `TDeepBaseSecurity` 存储件 nil 时 `SaveSecret/LoadSecret/DeleteSecret` **静默 `Exit`**（不抛不记）⇒ 断言比 `'test_value'` vs `''` ② `Core/DeepBase.Security.pas` `grep -c` = **0** |
@@ -38,7 +38,7 @@
 |---|---|---|
 | R1 | **改产品**：双检锁是并发正确性补强 | 换成双检锁会不会影响日志热路径性能？有 benchmark 读数吗？ |
 | R2 | **改测试**：行为已对，把「结构存在」断言改成行为断言 | 但「改名/结构对不上」是否意味着维护性缺陷？先答这个 |
-| R3 | **改产品**：类型白名单是反序列化安全防线，不是锦上添花 | 补白名单会不会破坏现有合法类型的反序列化？给兼容矩阵 |
+| R3 | **先补证据、再定方向**（2026-10-04 订正）：原倾向「改产品」所依赖的「其他防线挡住了该攻击」证据**已被撤回**（该用例是空壳断言）。第一步必须把 `Test_UnauthorizedType_IsRejected` 改成**真的走一次反序列化**，让读数说话 | 补白名单会不会破坏现有合法类型的反序列化？给兼容矩阵。另：空壳用例改成真调用后，**若由绿转红，说明此前没有任何防线在挡**——这个可能性必须写在回执里 |
 | R4 | **需产品侧定值**：32 到底过不过高 | 给出「合理值 + 为什么」，不是拍一个数 |
 | R5 | **改产品 + 改用例两侧都动**：先判 `WhenReady` 不执行为真 bug 还是设计如此 | 若是设计如此，用例应改为显式初始化后断言，不是 `Assert.Pass` 短路 |
 | R6 | **改产品**：nil 存储时静默 no-op 是危险语义（调用方以为存了） | 显式抛异常会不会破坏既有调用方？给调用方清单 |
