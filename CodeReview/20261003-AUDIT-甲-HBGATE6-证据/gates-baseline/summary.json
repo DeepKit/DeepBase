@@ -1,0 +1,22 @@
+[
+  {
+    "gate": "eol",
+    "exit": 0,
+    "log": "eol.log"
+  },
+  {
+    "gate": "encoding",
+    "exit": 0,
+    "log": "encoding.log"
+  },
+  {
+    "gate": "mojibake",
+    "exit": 0,
+    "log": "mojibake.log"
+  },
+  {
+    "gate": "evidence-encoding",
+    "exit": 0,
+    "log": "evidence-encoding.log"
+  }
+]

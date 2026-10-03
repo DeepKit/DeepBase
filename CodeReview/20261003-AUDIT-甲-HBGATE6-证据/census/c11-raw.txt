@@ -1,0 +1,65 @@
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_ProgData\DeepBase-1003\wt-hbgate6
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: True
+No Rebuild: False
+Run Filter: Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate6_TenThousandInstances_ZeroGdiAndHeapLeak
+Output: D:\_ProgData\DeepBase-1003\wt-hbgate6\TestResults
+DCU Output: D:\_ProgData\DeepBase-1003\wt-hbgate6\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+SQLite vendor copied: D:\Program Files (x86)\Embarcadero\Studio\37.0\bin64\sqlite3.dll -> D:\_ProgData\DeepBase-1003\wt-hbgate6\Tests\sqlite3.dll
+
+Running Unit Tests...
+----------------------------------------------
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+.  HB Gate #6 round 1: created 0/10000 ...
+  HB Gate #6 round 1: created 2000/10000 ...
+  HB Gate #6 round 1: created 4000/10000 ...
+  HB Gate #6 round 1: created 6000/10000 ...
+  HB Gate #6 round 1: created 8000/10000 ...
+  Gate #6 round 1: GDI 35->40 USER 37->36 Heap 0->0 (created 10000)
+  Gate #6 round 1 census: windows 8->8 top-level 8->8 | top: [TCustomForm(0x3C1162) ""; TPUtilWindow(0x13E10F0) ""; TPUtilWindow(0x1B00EA8) ""; GDI+ Hook Window Class(0xAA10D4) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x6C10FA) ""; MSCTFIME UI(0x2AC1010) "MSCTFIME UI"; IME(0x1710D14) "Default IME"; IME(0x1AE10AA) "Default IME"]
+  Gate #6 round 1 census delta: 
+F
+
+Tests Found   : 1
+Tests Ignored : 0
+Tests Passed  : 0
+Tests Leaked  : 0
+Tests Failed  : 1
+Tests Errored : 0
+
+Failing Tests
+
+  Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate6_TenThousandInstances_ZeroGdiAndHeapLeak
+  Message: Condition is False when True expected. [HB Gate #6 VIOLATION: GDI leak round 1 (before=35 after=40 delta=5) [census delta: ]]
+
+
+
+FAILED: Some Unit Tests tests failed (Exit code: 1)
+Temporary sqlite3.dll removed from Tests directory.
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        FAILED
+==============================================
+
+Some tests failed!
+runner_exit=1 elapsed_sec=95.5
