@@ -1,0 +1,78 @@
+WO-20261003-MC-甲-HBGATE6 环境快照
+captured_local=2026-10-03T17:14:34.0737916+08:00
+captured_utc=2026-10-03T09:14:34.0759242Z
+tree=D:\_ProgData\DeepBase-1003\wt-hbgate6
+branch=wo/hbgate6
+head=7e2531d4c5161aa94554cfef0fc08d8bea5ba312
+--- worktree status ---
+?? CodeReview/20261003-AUDIT-鐢?HBGATE6-璇佹嵁/
+
+--- CPU ---
+
+Name                      : AMD Ryzen 7 3700X 8-Core Processor             
+NumberOfCores             : 8
+NumberOfLogicalProcessors : 16
+MaxClockSpeed             : 3600
+
+
+--- RAM (KB) ---
+
+TotalVisibleMemorySize : 67058396
+FreePhysicalMemory     : 33286720
+LastBootUpTime         : 2026/10/3 13:41:55
+
+
+--- session / interactive ---
+UserInteractive=True
+SessionId=1
+user=fuyi.it computername=FY3700
+explorer_count=1
+--- process GDI/USER census ---
+total_processes=447
+
+Name                  Id   WSMB GDI USER
+----                  --   ---- --- ----
+AiClientModelProxy 17412  11.60   0    0
+rdpinput           32100   9.80   0    0
+rdpclip            23344  29.50   0    0
+Quicker            17476 224.70   0    0
+QoderWork CN       32252 123.10   0    0
+QoderWork CN       23248  95.00   0    0
+QoderWork CN       21948 210.10   0    0
+QoderWork CN       20608  97.30   0    0
+QoderWork CN       17360  38.70   0    0
+QoderWork CN       13716 332.40   0    0
+QoderWork CN       12732  54.60   0    0
+QoderWork CN       11392 107.70   0    0
+Registry             320  26.40   0    0
+QoderWork CN        8940  84.90   0    0
+pythonw            17732  16.20   0    0
+
+
+
+Name                  Id   WSMB GDI USER
+----                  --   ---- --- ----
+AiClientModelProxy 17412  11.60   0    0
+rdpinput           32100   9.80   0    0
+rdpclip            23344  29.50   0    0
+Quicker            17476 224.70   0    0
+QoderWork CN       32252 123.10   0    0
+QoderWork CN       23248  95.00   0    0
+QoderWork CN       21948 210.10   0    0
+QoderWork CN       20608  97.30   0    0
+QoderWork CN       17360  38.70   0    0
+QoderWork CN       13716 332.40   0    0
+QoderWork CN       12732  54.60   0    0
+QoderWork CN       11392 107.70   0    0
+Registry             320  26.40   0    0
+QoderWork CN        8940  84.90   0    0
+pythonw            17732  16.20   0    0
+
+
+--- dcc64 ---
+
+FullName      : D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe
+Length        : 4415008
+LastWriteTime : 2026/3/6 23:57:22
+
+
