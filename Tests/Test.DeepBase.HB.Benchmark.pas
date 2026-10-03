@@ -50,6 +50,10 @@ type
     procedure RemoveTenBenchThemes;
     procedure CaptureFormPng(AForm: TCustomForm; const AFileName: string);
     procedure BuildProbeIfNeeded;
+    /// <summary>Create/parent/paint/free ACount THbButtons in BATCH-sized waves; one code path shared by warm-up and gated rounds.</summary>
+    procedure ChurnButtons(AForm: TCustomForm; ACount: Integer);
+    /// <summary>Drain the thread message queue completely so queued background work lands outside the gated window.</summary>
+    procedure DrainMessageQueue;
   public
     [SetupFixture]
     procedure SetupFixture;
@@ -92,6 +96,232 @@ begin
   inherited;
   Sw.Stop;
   LastPaintMs := Sw.Elapsed.TotalMilliseconds;
+end;
+
+/// <summary>
+/// Process-wide window census. GetGuiResources reports process totals, so a
+/// handle delta cannot be attributed to HB unless the census names which window
+/// classes moved across the sampled window.
+/// </summary>
+type
+  TWindowCensus = class
+  private
+    FAll: TStringList; // class name -> count, top-level windows plus descendants
+    FTop: TStringList; // class name -> count, top-level only
+    FTopDetail: TStringList; // 'Class(hwnd) caption', top-level only
+    class function OwnProc(AWnd: HWND; ATopLevel: Boolean): BOOL; static;
+    class function TopProc(AWnd: HWND; AParam: LPARAM): BOOL; static; stdcall;
+    class function ChildProc(AWnd: HWND; AParam: LPARAM): BOOL; static; stdcall;
+    class procedure Bump(AList: TStringList; const AClassName: string); static;
+    class function ClassOf(AWnd: HWND): string; static;
+    class function CaptionOf(AWnd: HWND): string; static;
+    class function CountOf(AList: TStringList; const AClassName: string): Integer; static;
+    class function TotalOf(AList: TStringList): Integer; static;
+    class function Join(const AParts: TStringList): string; static;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    /// <summary>Re-reads every live window owned by this process (4 calls per Gate #6 round).</summary>
+    procedure Take;
+    function AllTotal: Integer;
+    function TopTotal: Integer;
+    function TopTitles: string;
+    function Histogram: string;
+    class function DiffOf(const ABefore, AAfter: TWindowCensus): string;
+  end;
+
+/// <summary>
+/// Census sink for the EnumWindows callbacks. Take runs on the fixture thread
+/// only and is never re-entrant, so one module-level reference is sufficient and
+/// avoids smuggling an object reference through LPARAM.
+/// </summary>
+var
+  GCensusSink: TWindowCensus;
+
+constructor TWindowCensus.Create;
+begin
+  inherited Create;
+  FAll := TStringList.Create;
+  FTop := TStringList.Create;
+  FTopDetail := TStringList.Create;
+end;
+
+destructor TWindowCensus.Destroy;
+begin
+  FAll.Free;
+  FTop.Free;
+  FTopDetail.Free;
+  inherited;
+end;
+
+procedure TWindowCensus.Take;
+begin
+  FAll.Clear;
+  FTop.Clear;
+  FTopDetail.Clear;
+  GCensusSink := Self;
+  try
+    EnumWindows(@TWindowCensus.TopProc, 0);
+  finally
+    GCensusSink := nil;
+  end;
+end;
+
+function TWindowCensus.AllTotal: Integer;
+begin
+  Result := TotalOf(FAll);
+end;
+
+function TWindowCensus.TopTotal: Integer;
+begin
+  Result := TotalOf(FTop);
+end;
+
+class function TWindowCensus.ClassOf(AWnd: HWND): string;
+var
+  Buf: array[0..255] of WideChar;
+  N: Integer;
+begin
+  N := GetClassNameW(AWnd, @Buf[0], Length(Buf));
+  if N <= 0 then
+    Exit('<anon>');
+  Result := string(PWideChar(@Buf[0]));
+end;
+
+class function TWindowCensus.CaptionOf(AWnd: HWND): string;
+var
+  Buf: array[0..255] of WideChar;
+  N: Integer;
+begin
+  N := GetWindowTextW(AWnd, @Buf[0], Length(Buf));
+  if N <= 0 then
+    Exit('');
+  Result := string(PWideChar(@Buf[0]));
+end;
+
+class procedure TWindowCensus.Bump(AList: TStringList; const AClassName: string);
+var
+  I: Integer;
+begin
+  I := AList.IndexOf(AClassName);
+  if I >= 0 then
+    AList.Objects[I] := TObject(NativeInt(AList.Objects[I]) + 1)
+  else
+    AList.AddObject(AClassName, TObject(NativeInt(1)));
+end;
+
+class function TWindowCensus.CountOf(AList: TStringList; const AClassName: string): Integer;
+var
+  I: Integer;
+begin
+  I := AList.IndexOf(AClassName);
+  if I < 0 then
+    Exit(0);
+  Result := NativeInt(AList.Objects[I]);
+end;
+
+class function TWindowCensus.TotalOf(AList: TStringList): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to AList.Count - 1 do
+    Inc(Result, NativeInt(AList.Objects[I]));
+end;
+
+class function TWindowCensus.OwnProc(AWnd: HWND; ATopLevel: Boolean): BOOL;
+var
+  Pid: DWORD;
+  Cls: string;
+begin
+  Result := True;
+  if GCensusSink = nil then
+    Exit(True);
+  Pid := 0;
+  GetWindowThreadProcessId(AWnd, @Pid);
+  if Pid <> GetCurrentProcessId then
+    Exit(True);
+  Cls := ClassOf(AWnd);
+  Bump(GCensusSink.FAll, Cls);
+  if ATopLevel then
+  begin
+    Bump(GCensusSink.FTop, Cls);
+    if GCensusSink.FTopDetail.Count < 24 then
+      GCensusSink.FTopDetail.Add(ClassOf(AWnd) + '(0x' + IntToHex(NativeUInt(AWnd), 0) +
+        ') "' + CaptionOf(AWnd) + '"');
+    EnumChildWindows(AWnd, @TWindowCensus.ChildProc, 0);
+  end;
+end;
+
+class function TWindowCensus.TopProc(AWnd: HWND; AParam: LPARAM): BOOL; stdcall;
+begin
+  Result := OwnProc(AWnd, True);
+end;
+
+class function TWindowCensus.ChildProc(AWnd: HWND; AParam: LPARAM): BOOL; stdcall;
+begin
+  Result := OwnProc(AWnd, False);
+end;
+
+class function TWindowCensus.Join(const AParts: TStringList): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to AParts.Count - 1 do
+  begin
+    if I > 0 then
+      Result := Result + '; ';
+    Result := Result + AParts[I];
+  end;
+end;
+
+function TWindowCensus.Histogram: string;
+var
+  Parts: TStringList;
+  I: Integer;
+begin
+  Parts := TStringList.Create;
+  try
+    for I := 0 to FAll.Count - 1 do
+      Parts.Add(FAll[I] + '=' + IntToStr(NativeInt(FAll.Objects[I])));
+    Result := Join(Parts);
+  finally
+    Parts.Free;
+  end;
+end;
+
+class function TWindowCensus.DiffOf(const ABefore, AAfter: TWindowCensus): string;
+var
+  Parts: TStringList;
+  Cls: string;
+  I, D: Integer;
+begin
+  Parts := TStringList.Create;
+  try
+    for I := 0 to AAfter.FAll.Count - 1 do
+    begin
+      Cls := AAfter.FAll[I];
+      D := NativeInt(AAfter.FAll.Objects[I]) - CountOf(ABefore.FAll, Cls);
+      if D <> 0 then
+        Parts.Add(IntToStr(D) + ' ' + Cls);
+    end;
+    for I := 0 to ABefore.FAll.Count - 1 do
+    begin
+      Cls := ABefore.FAll[I];
+      D := CountOf(AAfter.FAll, Cls) - NativeInt(ABefore.FAll.Objects[I]);
+      if D <> 0 then
+        Parts.Add(IntToStr(D) + ' ' + Cls);
+    end;
+    Result := Join(Parts);
+  finally
+    Parts.Free;
+  end;
+end;
+
+function TWindowCensus.TopTitles: string;
+begin
+  Result := Join(FTopDetail);
 end;
 
 const
@@ -226,6 +456,65 @@ begin
   end;
   Assert.AreEqual(DWORD(0), ExitCode, Format('probe build.ps1 exit=%d', [ExitCode]));
   Assert.IsTrue(TFile.Exists(FProbeExe), 'HbColdStartProbe.exe missing after build');
+end;
+
+procedure TTestHbBenchmark.DrainMessageQueue;
+const
+  C_MAX_DRAIN_PASSES = 64;
+var
+  Passes: Integer;
+begin
+  // A fixed ProcessMessages/Sleep(1) spin only invites background work into the
+  // gated window; draining until the thread queue is actually empty moves
+  // whatever is already queued out of it, and the pass cap bounds the wait.
+  Passes := 0;
+  while (GetQueueStatus(QS_ALLINPUT) <> 0) and (Passes < C_MAX_DRAIN_PASSES) do
+  begin
+    Application.ProcessMessages;
+    Inc(Passes);
+  end;
+  if Passes > 0 then
+    System.Writeln(Format('  HB Gate #6: drained %d message pass(es) before sampling',
+      [Passes]));
+end;
+
+procedure TTestHbBenchmark.ChurnButtons(AForm: TCustomForm; ACount: Integer);
+const
+  BATCH = 400;
+var
+  List: TList<THbButton>;
+  Created, N, I: Integer;
+begin
+  Created := 0;
+  while Created < ACount do
+  begin
+    N := BATCH;
+    if Created + N > ACount then
+      N := ACount - Created;
+    if (Created mod (BATCH * 5)) = 0 then
+      System.Writeln(Format('  HB Gate #6: churned %d/%d ...', [Created, ACount]));
+    List := TList<THbButton>.Create;
+    try
+      for I := 1 to N do
+      begin
+        List.Add(THbButton.Create(nil)); // owner-less; Parent creates HWND
+        List[List.Count - 1].Parent := AForm;
+        List[List.Count - 1].SetBounds(0, 0, 40, 24);
+        List[List.Count - 1].Caption := IntToStr(Created + I);
+      end;
+      AForm.Update;
+      for I := 0 to List.Count - 1 do
+      begin
+        List[I].Parent := nil;
+        List[I].Free;
+      end;
+      List.Clear;
+      Application.ProcessMessages;
+    finally
+      List.Free;
+    end;
+    Inc(Created, N);
+  end;
 end;
 
 procedure TTestHbBenchmark.SetupFixture;
@@ -650,90 +939,89 @@ end;
 
 procedure TTestHbBenchmark.Gate6_TenThousandInstances_ZeroGdiAndHeapLeak;
 const
-  BATCH = 400; // stay under per-process USER/GDI object ceiling while totaling 10k creates
+  // One full BATCH-sized wave, not gated and not asserted. GetGuiResources is a
+  // process total, and the very first windowed controls force one-time costs
+  // (window-class registration, GDI/USER subsystem init, and the IME/text
+  // services load triggered by the CJK theme font). Gating round 1 without
+  // paying those first reports process warm-up as a leak — reproduced 12/12 at
+  // delta=+5. Same pattern as Gate #5's warm-up in this file.
+  C_GATE6_WARMUP = 400;
 var
   Form: TCustomForm;
-  RoundIdx, Created, N, I, P: Integer;
-  List: TList<THbButton>;
+  RoundIdx: Integer;
   GdiBefore, GdiAfter, UserBefore, UserAfter: DWORD;
   HeapBefore, HeapAfter: NativeUInt;
+  WinBefore, WinAfter: TWindowCensus;
 begin
   Form := TCustomForm.CreateNew(nil);
+  WinBefore := TWindowCensus.Create;
+  WinAfter := TWindowCensus.Create;
   try
-    Form.ClientWidth := 200;
-    Form.ClientHeight := 200;
-    Form.Show;
-    Form.Update;
-
-    for RoundIdx := 1 to 2 do
-    begin
+    try
+      Form.ClientWidth := 200;
+      Form.ClientHeight := 200;
+      Form.Show;
       Form.Update;
-      for P := 1 to 5 do
-      begin
-        Application.ProcessMessages;
-        Sleep(1);
-      end;
-      GdiBefore := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
-      UserBefore := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
-      HeapBefore := AllocMemSize;
-      Created := 0;
 
-      while Created < C_GATE6_INSTANCES do
-      begin
-        N := BATCH;
-        if Created + N > C_GATE6_INSTANCES then
-          N := C_GATE6_INSTANCES - Created;
-        if (Created mod (BATCH * 5)) = 0 then
-          System.Writeln(Format('  HB Gate #6 round %d: created %d/%d ...',
-            [RoundIdx, Created, C_GATE6_INSTANCES]));
-        List := TList<THbButton>.Create;
-        try
-          for I := 1 to N do
-          begin
-            List.Add(THbButton.Create(nil)); // owner-less; Parent creates HWND
-            List[List.Count - 1].Parent := Form;
-            List[List.Count - 1].SetBounds(0, 0, 40, 24);
-            List[List.Count - 1].Caption := IntToStr(Created + I);
-          end;
-          Form.Update;
-          for I := 0 to List.Count - 1 do
-          begin
-            List[I].Parent := nil;
-            List[I].Free;
-          end;
-          List.Clear;
-          Application.ProcessMessages;
-        finally
-          List.Free;
-        end;
-        Inc(Created, N);
-      end;
-
+      System.Writeln(Format('  HB Gate #6 warm-up: %d instances (not gated) ...',
+        [C_GATE6_WARMUP]));
+      ChurnButtons(Form, C_GATE6_WARMUP);
       Form.Update;
-      for P := 1 to 5 do
+      DrainMessageQueue;
+
+      for RoundIdx := 1 to 2 do
       begin
-        Application.ProcessMessages;
-        Sleep(1);
+        Form.Update;
+        DrainMessageQueue;
+        WinBefore.Take;
+        GdiBefore := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+        UserBefore := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+        HeapBefore := AllocMemSize;
+
+        System.Writeln(Format('  HB Gate #6 round %d: created 0/%d ...',
+          [RoundIdx, C_GATE6_INSTANCES]));
+        ChurnButtons(Form, C_GATE6_INSTANCES);
+
+        Form.Update;
+        DrainMessageQueue;
+        WinAfter.Take;
+        GdiAfter := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+        UserAfter := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+        HeapAfter := AllocMemSize;
+
+        System.Writeln(Format(
+          '  Gate #6 round %d: GDI %d->%d USER %d->%d Heap %u->%u (created %d)',
+          [RoundIdx, GdiBefore, GdiAfter, UserBefore, UserAfter, HeapBefore, HeapAfter,
+           C_GATE6_INSTANCES]));
+        System.Writeln(Format(
+          '  Gate #6 round %d census: windows %d->%d top-level %d->%d | top: [%s]',
+          [RoundIdx, WinBefore.AllTotal, WinAfter.AllTotal, WinBefore.TopTotal,
+           WinAfter.TopTotal, WinAfter.TopTitles]));
+        System.Writeln(Format('  Gate #6 round %d census delta: %s',
+          [RoundIdx, TWindowCensus.DiffOf(WinBefore, WinAfter)]));
+        System.Writeln(Format('  Gate #6 round %d census hist before: %s',
+          [RoundIdx, WinBefore.Histogram]));
+        System.Writeln(Format('  Gate #6 round %d census hist after : %s',
+          [RoundIdx, WinAfter.Histogram]));
+
+        // Leak = growth. Handle counts may drop as the OS reclaims; never allow increase.
+        Assert.IsTrue(GdiAfter <= GdiBefore,
+          Format('HB Gate #6 VIOLATION: GDI leak round %d (before=%d after=%d delta=%d)' +
+            ' [census delta: %s]',
+            [RoundIdx, GdiBefore, GdiAfter, Integer(GdiAfter) - Integer(GdiBefore),
+             TWindowCensus.DiffOf(WinBefore, WinAfter)]));
+        Assert.IsTrue(UserAfter <= UserBefore,
+          Format('HB Gate #6 VIOLATION: USER handle leak round %d (before=%d after=%d delta=%d)' +
+            ' [census delta: %s]',
+            [RoundIdx, UserBefore, UserAfter, Integer(UserAfter) - Integer(UserBefore),
+             TWindowCensus.DiffOf(WinBefore, WinAfter)]));
+        Assert.IsTrue(HeapAfter <= HeapBefore,
+          Format('HB Gate #6 VIOLATION: heap leak round %d (before=%u after=%u)',
+            [RoundIdx, HeapBefore, HeapAfter]));
       end;
-      GdiAfter := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
-      UserAfter := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
-      HeapAfter := AllocMemSize;
-
-      System.Writeln(Format(
-        '  Gate #6 round %d: GDI %d->%d USER %d->%d Heap %u->%u (created %d)',
-        [RoundIdx, GdiBefore, GdiAfter, UserBefore, UserAfter, HeapBefore, HeapAfter,
-         C_GATE6_INSTANCES]));
-
-      // Leak = growth. Handle counts may drop as the OS reclaims; never allow increase.
-      Assert.IsTrue(GdiAfter <= GdiBefore,
-        Format('HB Gate #6 VIOLATION: GDI leak round %d (before=%d after=%d delta=%d)',
-          [RoundIdx, GdiBefore, GdiAfter, Integer(GdiAfter) - Integer(GdiBefore)]));
-      Assert.IsTrue(UserAfter <= UserBefore,
-        Format('HB Gate #6 VIOLATION: USER handle leak round %d (before=%d after=%d delta=%d)',
-          [RoundIdx, UserBefore, UserAfter, Integer(UserAfter) - Integer(UserBefore)]));
-      Assert.IsTrue(HeapAfter <= HeapBefore,
-        Format('HB Gate #6 VIOLATION: heap leak round %d (before=%u after=%u)',
-          [RoundIdx, HeapBefore, HeapAfter]));
+    finally
+      WinBefore.Free;
+      WinAfter.Free;
     end;
   finally
     Form.Free;
