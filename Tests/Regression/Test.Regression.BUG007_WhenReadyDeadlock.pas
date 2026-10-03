@@ -38,6 +38,7 @@ type
     function GetFixDate: string; override;
     function GetPriority: string; override;
     function GetAffectedFile: string; override;
+    procedure SetUp; override;
   public
     [Test]
     [Description('验证 WhenReady 回调中调用 DeepBase 功能不会死锁')]
@@ -88,6 +89,17 @@ begin
   Result := 'Core/DeepBase.Manager.pas';
 end;
 
+procedure TBug007_WhenReadyDeadlockTest.SetUp;
+begin
+  inherited;
+  // 这 4 例断言的是 WhenReady 的执行语义，前提是 DeepBase 已初始化。旧写法在
+  // 未初始化时静默 Assert.Pass，读数因此取决于「哪个 fixture 先跑」——单独跑 4/4
+  // 全绿，与已初始化单例的 fixture 共住即 4 红。改为显式建立前提，把依赖写进
+  // fixture 生命周期，而不是留在用例体里做条件短路。
+  if not DeepBase.Manager.DeepBase.IsInitialized then
+    DeepBase.Manager.DeepBase.InitializeWithDB(':memory:');
+end;
+
 procedure TBug007_WhenReadyDeadlockTest.Test_WhenReady_NestedCall_NoDeadlock;
 var
   Manager: TDeepBaseManager;
@@ -96,11 +108,10 @@ var
   CompletionEvent: TEvent;
 begin
   LogTestStart('Test_WhenReady_NestedCall_NoDeadlock');
-  
-  // 检查 DeepBase 是否已初始化
+
   if not DeepBase.Manager.DeepBase.IsInitialized then
   begin
-    Assert.Pass('DeepBase not initialized, skipping test');
+    Assert.Fail('DeepBase 未初始化（SetUp 已尝试 InitializeWithDB('':memory:'')，仍为未初始化状态），WhenReady 断言无法执行');
     Exit;
   end;
   
@@ -155,7 +166,7 @@ begin
   
   if not DeepBase.Manager.DeepBase.IsInitialized then
   begin
-    Assert.Pass('DeepBase not initialized, skipping test');
+    Assert.Fail('DeepBase 未初始化（SetUp 已尝试 InitializeWithDB('':memory:'')，仍为未初始化状态），WhenReady 断言无法执行');
     Exit;
   end;
   
@@ -197,7 +208,7 @@ begin
   
   if not DeepBase.Manager.DeepBase.IsInitialized then
   begin
-    Assert.Pass('DeepBase not initialized, skipping test');
+    Assert.Fail('DeepBase 未初始化（SetUp 已尝试 InitializeWithDB('':memory:'')，仍为未初始化状态），WhenReady 断言无法执行');
     Exit;
   end;
   
@@ -248,7 +259,7 @@ begin
   
   if not DeepBase.Manager.DeepBase.IsInitialized then
   begin
-    Assert.Pass('DeepBase not initialized, skipping test');
+    Assert.Fail('DeepBase 未初始化（SetUp 已尝试 InitializeWithDB('':memory:'')，仍为未初始化状态），WhenReady 断言无法执行');
     Exit;
   end;
   

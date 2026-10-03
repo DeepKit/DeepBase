@@ -38,6 +38,7 @@ type
     function GetFixDate: string; override;
     function GetPriority: string; override;
     function GetAffectedFile: string; override;
+    procedure SetUp; override;
   public
     [Test]
     [Description('验证 IDeepBaseConfig 接口不再包含 GetConfigEncrypted 方法')]
@@ -88,6 +89,16 @@ end;
 function TBug058_XOREncryptionTest.GetAffectedFile: string;
 begin
   Result := 'Core/DeepBase.Config.pas';
+end;
+
+procedure TBug058_XOREncryptionTest.SetUp;
+begin
+  inherited;
+  // Test_SecurityModule_ShouldWorkAsReplacement 依赖已初始化的单例且要求 Security
+  // 模块已挂载。旧写法在前提不成立时静默 Assert.Pass，使该例读数取决于别的
+  // fixture 有没有先初始化过单例。改为在 fixture 生命周期里显式建立前提。
+  if not DeepBase.Manager.DeepBase.IsInitialized then
+    DeepBase.Manager.DeepBase.InitializeWithDB(':memory:');
 end;
 
 procedure TBug058_XOREncryptionTest.Test_Interface_NoGetConfigEncrypted;
@@ -172,7 +183,7 @@ begin
   if (not DeepBase.Manager.DeepBase.IsInitialized) or
      (not Assigned(DeepBase.Manager.DeepBase.Security)) then
   begin
-    Assert.Pass('DeepBase not initialized, skipping test');
+    Assert.Fail('DeepBase 未初始化或 Security 模块未挂载（SetUp 已尝试 InitializeWithDB('':memory:'')，前提仍不成立），断言无法执行');
     Exit;
   end;
 
