@@ -116,7 +116,7 @@ begin
     AES.Free;
   end;
   
-  LogTestEnd('Test_AES256_Encryption_Works', True);
+  LogTestEnd('Test_AES256_Encryption_Works');
 end;
 
 procedure TBug033_WeakEncryptionTest.Test_EncryptedData_DiffersFromOriginal;
@@ -144,7 +144,7 @@ begin
     AES.Free;
   end;
   
-  LogTestEnd('Test_EncryptedData_DiffersFromOriginal', True);
+  LogTestEnd('Test_EncryptedData_DiffersFromOriginal');
 end;
 
 procedure TBug033_WeakEncryptionTest.Test_EncryptDecrypt_IsReversible;
@@ -171,7 +171,7 @@ begin
     AES.Free;
   end;
   
-  LogTestEnd('Test_EncryptDecrypt_IsReversible', True);
+  LogTestEnd('Test_EncryptDecrypt_IsReversible');
 end;
 
 procedure TBug033_WeakEncryptionTest.Test_DifferentKeys_ProduceDifferentResults;
@@ -206,7 +206,7 @@ begin
     AES2.Free;
   end;
   
-  LogTestEnd('Test_DifferentKeys_ProduceDifferentResults', True);
+  LogTestEnd('Test_DifferentKeys_ProduceDifferentResults');
 end;
 
 procedure TBug033_WeakEncryptionTest.Test_EmptyKey_IsRejected;
@@ -234,7 +234,7 @@ begin
     AES.Free;
   end;
   
-  LogTestEnd('Test_EmptyKey_IsRejected', True);
+  LogTestEnd('Test_EmptyKey_IsRejected');
 end;
 
 procedure TBug033_WeakEncryptionTest.Test_EncryptedData_HasCorrectBlockSize;
@@ -268,7 +268,7 @@ begin
     AES.Free;
   end;
   
-  LogTestEnd('Test_EncryptedData_HasCorrectBlockSize', True);
+  LogTestEnd('Test_EncryptedData_HasCorrectBlockSize');
 end;
 
 initialization

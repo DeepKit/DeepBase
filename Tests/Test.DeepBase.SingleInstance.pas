@@ -231,7 +231,6 @@ procedure TTestRelease.Test_Release_NoException;
 begin
   // Calling Release without prior CheckSingleInstance should not raise exception
   TAppInstance.Release;
-  Assert.Pass;
 end;
 
 procedure TTestRelease.Test_Release_MultipleCallsSafe;
@@ -240,7 +239,6 @@ begin
   TAppInstance.Release;
   TAppInstance.Release;
   TAppInstance.Release;
-  Assert.Pass;
 end;
 
 { TTestActivateExistingInstance }
@@ -264,7 +262,6 @@ begin
   // Sending to non-existent instance should not raise exception
   TAppInstance.Release;
   TAppInstance.SendToExistingInstance('test data');
-  Assert.Pass;
 end;
 
 initialization

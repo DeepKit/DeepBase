@@ -280,7 +280,6 @@ begin
 
     // Should not raise
     Order.Validate;
-    Assert.Pass;
   finally
     Order.Release;
   end;

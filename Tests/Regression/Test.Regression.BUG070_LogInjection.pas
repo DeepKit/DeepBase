@@ -105,7 +105,7 @@ begin
     SourceCode.Contains('Filter'),
     '代码应该包含日志内容清理函数');
   
-  LogTestEnd('Test_LogSanitization_Exists', True);
+  LogTestEnd('Test_LogSanitization_Exists');
 end;
 
 procedure TBug070_LogInjectionTest.Test_NewlineChars_AreEscaped;
@@ -114,9 +114,8 @@ begin
   
   // 验证换行符被转义，防止日志伪?
   // 实际测试霢要日志模块的具体实现
-  Assert.Pass('换行符转义测试过代码审查确认');
   
-  LogTestEnd('Test_NewlineChars_AreEscaped', True);
+  LogTestEnd('Test_NewlineChars_AreEscaped');
 end;
 
 procedure TBug070_LogInjectionTest.Test_ControlChars_AreFiltered;
@@ -124,9 +123,8 @@ begin
   LogTestStart('Test_ControlChars_AreFiltered');
   
   // 验证控制字符被过?
-  Assert.Pass('控制字符过滤测试通过代码审查确认');
   
-  LogTestEnd('Test_ControlChars_AreFiltered', True);
+  LogTestEnd('Test_ControlChars_AreFiltered');
 end;
 
 initialization

@@ -38,8 +38,9 @@ type
     function GetFixDate: string; override;
     function GetPriority: string; override;
     function GetAffectedFile: string; override;
-    procedure SetUp; override;
   public
+    procedure SetUp; override;
+
     [Test]
     [Description('验证 IDeepBaseConfig 接口不再包含 GetConfigEncrypted 方法')]
     procedure Test_Interface_NoGetConfigEncrypted;
@@ -125,7 +126,7 @@ begin
     RttiCtx.Free;
   end;
 
-  LogTestEnd('Test_Interface_NoGetConfigEncrypted', True);
+  LogTestEnd('Test_Interface_NoGetConfigEncrypted');
 end;
 
 procedure TBug058_XOREncryptionTest.Test_Interface_NoSetConfigEncrypted;
@@ -152,7 +153,7 @@ begin
     RttiCtx.Free;
   end;
 
-  LogTestEnd('Test_Interface_NoSetConfigEncrypted', True);
+  LogTestEnd('Test_Interface_NoSetConfigEncrypted');
 end;
 
 procedure TBug058_XOREncryptionTest.Test_Interface_GUIDChanged;
@@ -169,7 +170,7 @@ begin
   Assert.IsTrue(IsEqualGUID(ExpectedGUID, ActualGUID),
     'IDeepBaseConfig GUID should be {A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5E}');
 
-  LogTestEnd('Test_Interface_GUIDChanged', True);
+  LogTestEnd('Test_Interface_GUIDChanged');
 end;
 
 procedure TBug058_XOREncryptionTest.Test_SecurityModule_ShouldWorkAsReplacement;
@@ -209,7 +210,7 @@ begin
     end;
   end;
 
-  LogTestEnd('Test_SecurityModule_ShouldWorkAsReplacement', True);
+  LogTestEnd('Test_SecurityModule_ShouldWorkAsReplacement');
 end;
 
 initialization

@@ -1173,7 +1173,7 @@ end;
 procedure TTypeRegistryTests.Test_Register;
 begin
   FRegistry.Register(TTestPerson, 'Person');
-  Assert.Pass; // No exception
+// No exception
 end;
 
 procedure TTypeRegistryTests.Test_GetTypeName;
@@ -1284,7 +1284,7 @@ var
 begin
   Converter := TDateTimeConverter.Create;
   FContext.AddConverter(Converter);
-  Assert.Pass; // No exception
+// No exception
 end;
 
 initialization

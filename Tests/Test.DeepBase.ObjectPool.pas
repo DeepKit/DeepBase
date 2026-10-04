@@ -411,7 +411,6 @@ begin
   Item := Factory.CreateObject;
   Factory.DestroyObject(Item);
   // No exception means success - object was freed
-  Assert.Pass;
 end;
 
 procedure TTestDefaultObjectFactory.Test_ValidateObject_ReturnsTrue;
@@ -437,7 +436,6 @@ begin
   Item := Factory.CreateObject;
   try
     Factory.ResetObject(Item);
-    Assert.Pass;
   finally
     Factory.DestroyObject(Item);
   end;

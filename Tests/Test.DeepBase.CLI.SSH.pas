@@ -589,7 +589,6 @@ begin
   FBackend.AddMockResponse('test_cmd', MockResponse);
   
   // No exception means success
-  Assert.Pass;
 end;
 
 procedure TTestMockSSHBackend.Test_ClearMockResponses_RemovesAll;
@@ -603,7 +602,6 @@ begin
   FBackend.ClearMockResponses;
   
   // After clearing, commands should return default response
-  Assert.Pass;
 end;
 
 procedure TTestMockSSHBackend.Test_Download_FailClosed_DoesNotWriteLocalFile;
@@ -1041,7 +1039,6 @@ begin
   Pool := TSSHConnectionPool.Create(10, 300, 60);
   try
     // If we get here without exception, thread was created properly
-    Assert.Pass;
   finally
     Pool.Free;
   end;
@@ -1060,7 +1057,7 @@ begin
     Pool.Free;
   end;
   
-  Assert.Pass;  // If we get here, thread stopped properly
+// If we get here, thread stopped properly
 end;
 
 procedure TTestSSHCleanupThread.Test_IntervalConversion_SecondsToMilliseconds;
@@ -1109,7 +1106,7 @@ begin
   
   FManager.AddHostAlias('prod', Options);
   
-  Assert.Pass;  // No exception means success
+// No exception means success
 end;
 
 procedure TTestSSHManager.Test_GetHostAlias_RetrievesAlias;

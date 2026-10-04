@@ -120,7 +120,7 @@ begin
       Format('源代码不应包含硬编码密钥模式: %s', [Pattern]));
   end;
   
-  LogTestEnd('Test_Protection_NoHardcodedKeys', True);
+  LogTestEnd('Test_Protection_NoHardcodedKeys');
 end;
 
 procedure TBug034_HardcodedKeysTest.Test_AntiTamper_NoHardcodedKeys;
@@ -146,7 +146,7 @@ begin
       Format('源代码不应包含硬编码密钥模式: %s', [Pattern]));
   end;
   
-  LogTestEnd('Test_AntiTamper_NoHardcodedKeys', True);
+  LogTestEnd('Test_AntiTamper_NoHardcodedKeys');
 end;
 
 procedure TBug034_HardcodedKeysTest.Test_MissingKey_ThrowsClearError;
@@ -185,7 +185,7 @@ begin
     AES.Free;
   end;
   
-  LogTestEnd('Test_MissingKey_ThrowsClearError', True);
+  LogTestEnd('Test_MissingKey_ThrowsClearError');
 end;
 
 procedure TBug034_HardcodedKeysTest.Test_ConfiguredKey_WorksCorrectly;
@@ -213,7 +213,7 @@ begin
     AES.Free;
   end;
   
-  LogTestEnd('Test_ConfiguredKey_WorksCorrectly', True);
+  LogTestEnd('Test_ConfiguredKey_WorksCorrectly');
 end;
 
 initialization

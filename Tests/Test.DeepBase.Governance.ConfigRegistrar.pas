@@ -202,7 +202,6 @@ begin
   FRegistrar.LoadFromDB;
 
   // If we got here without exception, the validation passed.
-  Assert.Pass;
 end;
 
 procedure TConfigRegistrarTests.LoadGates_ThrowsWhenActionKeyMissing;

@@ -932,7 +932,6 @@ begin
   try
     // Should not raise exception
     Builder.AddIniFile('C:\nonexistent.ini', True);
-    Assert.Pass;
   finally
     Builder.Free;
   end;
@@ -965,7 +964,6 @@ begin
   Builder := TConfigurationBuilder.Create;
   try
     Builder.AddJsonFile('C:\nonexistent.json', True);
-    Assert.Pass;
   finally
     Builder.Free;
   end;

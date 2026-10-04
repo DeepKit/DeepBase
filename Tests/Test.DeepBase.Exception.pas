@@ -138,7 +138,6 @@ procedure TTestExceptionHierarchy.Test_TDeepBaseExceptionHandler_HasInstallMetho
 begin
   // Verify the Install class method is callable (structural check).
   // If the method did not exist, this would not compile.
-  Assert.Pass('Install class method exists and is callable');
 end;
 
 { TTestExceptionBasics }

@@ -917,7 +917,6 @@ begin
   FManager.Initialize('https://updates.example.com/api', '1.0.0', CustomDir);
   
   // Can't directly access ApplicationDir, but no exception means success
-  Assert.Pass;
 end;
 
 procedure TTestUpdateManager.Test_SetPublicKey_SetsKey;
@@ -929,7 +928,6 @@ begin
   FManager.SetPublicKey(TestKey);
   
   // No direct access to verify, but no exception means success
-  Assert.Pass;
 end;
 
 procedure TTestUpdateManager.Test_AutoCheck_DefaultFalse;
@@ -1036,7 +1034,6 @@ begin
   FManager.Cancel;
   
   // Cancel should not raise exception
-  Assert.Pass;
 end;
 
 { TTestUpdateProgress }

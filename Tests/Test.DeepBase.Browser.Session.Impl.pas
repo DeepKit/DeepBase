@@ -136,7 +136,7 @@ procedure TTestBrowserSessionImpl.TestGoBackFailsOnInitialNavigation;
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Pass('Browser not available - skipping test');
+    Assert.Ignore('Browser not available - skipping test');
     Exit;
   end;
   
@@ -148,7 +148,6 @@ begin
   Sleep(500);
   
   var CurrentURL := FSession.GetURL;
-  Assert.Pass('GoBack executed without crash. Current URL: ' + CurrentURL);
 end;
 
 procedure TTestBrowserSessionImpl.TestReloadPageUpdatesContent;
@@ -303,7 +302,7 @@ procedure TTestBrowserSessionImpl.TestClickViaCSSSelectorTriggersEvent;
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Pass('Browser not available - skipping test');
+    Assert.Ignore('Browser not available - skipping test');
     Exit;
   end;
   
@@ -314,10 +313,13 @@ begin
   try
     FSession.Click('a');
     Sleep(500);
-    Assert.Pass('Click executed via CSS selector');
+    // 改前这里是 Assert.Pass('Click executed via CSS selector')：点击成功与否无从判断。
+    // 点击本身的有效信号是「没抛异常」，删掉那句自我表扬即可。
   except
     on E: Exception do
-      Assert.Pass('Click failed (element may not exist): ' + E.Message);
+      // 改前吞掉异常后 Assert.Pass ⇒ 点击失败也算通过。改为 Ignore：
+      // 计入 Tests Ignored，使「没点成」在读数里可见，而不是混进 Passed。
+      Assert.Ignore('链接点击未成功（元素可能不存在）: ' + E.Message);
   end;
 end;
 
@@ -354,7 +356,7 @@ var
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Pass('Browser not available - skipping test');
+    Assert.Ignore('Browser not available - skipping test');
     Exit;
   end;
   
@@ -367,7 +369,6 @@ begin
     
     FSession.AddCookie(CookieJSON);
     
-    Assert.Pass('AddCookie executed without exception');
   finally
     CookieJSON.Free;
   end;
@@ -377,7 +378,7 @@ procedure TTestBrowserSessionImpl.TestClearCookiesRemovesAllCookies;
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Pass('Browser not available - skipping test');
+    Assert.Ignore('Browser not available - skipping test');
     Exit;
   end;
   
@@ -385,31 +386,38 @@ begin
   
   var Cookies := FSession.GetCookies;
   
-  Assert.Pass('ClearCookies executed. Remaining cookies: ' + 
+Assert.Pass('ClearCookies executed. Remaining cookies: ' +
               IntToStr(Length(Cookies)));
 end;
 
 procedure TTestBrowserSessionImpl.TestGetCookiesReturnsJSONArrayStructure;
 var
   Cookies: TJSONArray;
+  I: Integer;
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Pass('Browser not available - skipping test');
+    Assert.Ignore('Browser not available - skipping test');
     Exit;
   end;
   
   Cookies := FSession.GetCookies;
-  
-  if Assigned(Cookies) then
+
+  if not Assigned(Cookies) then
   begin
-    Assert.Pass('GetCookies returned JSONArray with ' + 
-                IntToStr(Cookies.Count) + ' cookies');
-  end
-  else
-  begin
-    Assert.Pass('GetCookies returned nil (no cookies or not supported)');
+    // 改前这里是 Assert.Pass：拿不到 cookie 也算通过。改为 Ignore 使其计入 Tests Ignored。
+    Assert.Ignore('GetCookies 返回 nil（本环境无 cookie 或不支持）');
+    Exit;
   end;
+
+  // 改前两个分支都是 Assert.Pass，实际什么都没验。补上对「返回结构」的真实断言：
+  // 每个元素必须是 JSON 对象，且整串必须能被重新解析。
+  for I := 0 to Cookies.Count - 1 do
+    Assert.IsTrue(Cookies.Items[I] is TJSONObject,
+      Format('第 %d 个 cookie 必须是 JSON 对象，实际是 %s',
+        [I, Cookies.Items[I].ClassName]));
+  Assert.IsNotNull(TJSONObject.ParseJSONValue(Cookers.ToString),
+    'GetCookies 的输出必须是合法 JSON');
 end;
 
 initialization

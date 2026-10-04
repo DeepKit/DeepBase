@@ -38,8 +38,9 @@ type
     function GetFixDate: string; override;
     function GetPriority: string; override;
     function GetAffectedFile: string; override;
-    procedure SetUp; override;
   public
+    procedure SetUp; override;
+
     [Test]
     [Description('验证 WhenReady 回调中调用 DeepBase 功能不会死锁')]
     procedure Test_WhenReady_NestedCall_NoDeadlock;
@@ -154,7 +155,7 @@ begin
     CompletionEvent.Free;
   end;
   
-  LogTestEnd('Test_WhenReady_NestedCall_NoDeadlock', True);
+  LogTestEnd('Test_WhenReady_NestedCall_NoDeadlock');
 end;
 
 procedure TBug007_WhenReadyDeadlockTest.Test_WhenReady_AfterInit_ExecutesImmediately;
@@ -192,7 +193,7 @@ begin
     CompletionEvent.Free;
   end;
   
-  LogTestEnd('Test_WhenReady_AfterInit_ExecutesImmediately', True);
+  LogTestEnd('Test_WhenReady_AfterInit_ExecutesImmediately');
 end;
 
 procedure TBug007_WhenReadyDeadlockTest.Test_WhenReady_MultipleConcurrentCallbacks;
@@ -246,7 +247,7 @@ begin
     Lock.Free;
   end;
   
-  LogTestEnd('Test_WhenReady_MultipleConcurrentCallbacks', True);
+  LogTestEnd('Test_WhenReady_MultipleConcurrentCallbacks');
 end;
 
 procedure TBug007_WhenReadyDeadlockTest.Test_WhenReady_ExceptionInCallback_DoesNotBlockOthers;
@@ -296,7 +297,7 @@ begin
     CompletionEvent.Free;
   end;
   
-  LogTestEnd('Test_WhenReady_ExceptionInCallback_DoesNotBlockOthers', True);
+  LogTestEnd('Test_WhenReady_ExceptionInCallback_DoesNotBlockOthers');
 end;
 
 initialization

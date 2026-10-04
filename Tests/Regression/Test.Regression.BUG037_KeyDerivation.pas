@@ -113,7 +113,7 @@ begin
   
   Assert.IsTrue(NonZeroCount > 16, 'Key should have sufficient entropy');
   
-  LogTestEnd('Test_PBKDF2_GeneratesSecureKey', True);
+  LogTestEnd('Test_PBKDF2_GeneratesSecureKey');
 end;
 
 procedure TBug037_KeyDerivationTest.Test_PBKDF2_UsesSalt;
@@ -132,7 +132,7 @@ begin
   Assert.AreEqual(TEncodingUtils.HexEncode(Key1), TEncodingUtils.HexEncode(Key2),
     'Same password and salt should produce same key');
   
-  LogTestEnd('Test_PBKDF2_UsesSalt', True);
+  LogTestEnd('Test_PBKDF2_UsesSalt');
 end;
 
 procedure TBug037_KeyDerivationTest.Test_PBKDF2_DifferentSalts_DifferentKeys;
@@ -151,7 +151,7 @@ begin
   Assert.AreNotEqual(TEncodingUtils.HexEncode(Key1), TEncodingUtils.HexEncode(Key2),
     'Different salts should produce different keys');
   
-  LogTestEnd('Test_PBKDF2_DifferentSalts_DifferentKeys', True);
+  LogTestEnd('Test_PBKDF2_DifferentSalts_DifferentKeys');
 end;
 
 procedure TBug037_KeyDerivationTest.Test_PBKDF2_IterationCount_Sufficient;
@@ -170,7 +170,7 @@ begin
   // This is a sanity check, not a strict requirement
   Assert.IsTrue(Length(Key) = 32, 'PBKDF2 should produce 32-byte key');
   
-  LogTestEnd('Test_PBKDF2_IterationCount_Sufficient', True);
+  LogTestEnd('Test_PBKDF2_IterationCount_Sufficient');
 end;
 
 procedure TBug037_KeyDerivationTest.Test_PBKDF2_OutputLength_IsCorrect;
@@ -190,7 +190,7 @@ begin
   Assert.AreEqual(Integer(32), Integer(Length(DerivedKey32)), 'PBKDF2 should generate 32-byte key');
   Assert.AreEqual(Integer(64), Integer(Length(DerivedKey64)), 'PBKDF2 should generate 64-byte key');
   
-  LogTestEnd('Test_PBKDF2_OutputLength_IsCorrect', True);
+  LogTestEnd('Test_PBKDF2_OutputLength_IsCorrect');
 end;
 
 initialization

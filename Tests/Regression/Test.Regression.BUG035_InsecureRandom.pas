@@ -139,7 +139,7 @@ begin
   Assert.IsTrue(UniqueBytes >= 200, 
     'Should have sufficient byte variety (expected >= 200, got: ' + IntToStr(UniqueBytes) + ')');
   
-  LogTestEnd('Test_RandomBytes_HasSufficientEntropy', True);
+  LogTestEnd('Test_RandomBytes_HasSufficientEntropy');
 end;
 
 procedure TBug035_InsecureRandomTest.Test_RandomString_IsNotPredictable;
@@ -168,7 +168,7 @@ begin
     Strings.Free;
   end;
   
-  LogTestEnd('Test_RandomString_IsNotPredictable', True);
+  LogTestEnd('Test_RandomString_IsNotPredictable');
 end;
 
 procedure TBug035_InsecureRandomTest.Test_RandomHex_IsRandom;
@@ -199,7 +199,7 @@ begin
     HexStrings.Free;
   end;
   
-  LogTestEnd('Test_RandomHex_IsRandom', True);
+  LogTestEnd('Test_RandomHex_IsRandom');
 end;
 
 procedure TBug035_InsecureRandomTest.Test_RandomInt_IsUniformlyDistributed;
@@ -234,7 +234,7 @@ begin
   Assert.IsTrue(MaxCount <= 1300, 
     'Maximum count should be <= 1300 (got: ' + IntToStr(MaxCount) + ')');
   
-  LogTestEnd('Test_RandomInt_IsUniformlyDistributed', True);
+  LogTestEnd('Test_RandomInt_IsUniformlyDistributed');
 end;
 
 procedure TBug035_InsecureRandomTest.Test_GenerateOTP_IsUnique;
@@ -273,7 +273,7 @@ begin
     OTPs.Free;
   end;
   
-  LogTestEnd('Test_GenerateOTP_IsUnique', True);
+  LogTestEnd('Test_GenerateOTP_IsUnique');
 end;
 
 procedure TBug035_InsecureRandomTest.Test_SecureToken_HasSufficientStrength;
@@ -301,7 +301,7 @@ begin
     Tokens.Free;
   end;
   
-  LogTestEnd('Test_SecureToken_HasSufficientStrength', True);
+  LogTestEnd('Test_SecureToken_HasSufficientStrength');
 end;
 
 procedure TBug035_InsecureRandomTest.Test_ConsecutiveRandoms_AreDifferent;
@@ -325,7 +325,7 @@ begin
   Assert.AreNotEqual(S2, S3, 'Consecutive random bytes should differ (2 vs 3)');
   Assert.AreNotEqual(S1, S3, 'Consecutive random bytes should differ (1 vs 3)');
   
-  LogTestEnd('Test_ConsecutiveRandoms_AreDifferent', True);
+  LogTestEnd('Test_ConsecutiveRandoms_AreDifferent');
 end;
 
 initialization

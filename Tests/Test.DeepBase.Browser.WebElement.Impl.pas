@@ -187,22 +187,25 @@ var
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Pass('Browser not available - skipping test');
+    Assert.Ignore('Browser not available - skipping test');
     Exit;
   end;
   
   // Try to find an input element with value
   Element := FSession.FindElementByCSS('input[type="text"]');
-  
-  if Assigned(Element.Handle) then
+
+  if not Assigned(Element.Handle) then
   begin
-    var Value := Element.GetValue;
-    Assert.Pass('Value attribute retrieved: ' + Value);
-  end
-  else
-  begin
-    Assert.Pass('No text input found on test page');
+    // 改前这里是**空 begin/end**：元素没找到也算通过。
+    Assert.Ignore('测试页面上没有 input[type="text"] 元素，本例无从验证');
+    Exit;
   end;
+
+  var Value := Element.GetValue;
+  // 「取到了 value 属性」的可验证含义 = GetValue 与 value 属性读回一致，
+  // 而不是「调用没抛异常」。
+  Assert.AreEqual(Value, string(Element.GetAttribute('value')),
+    'GetValue 必须与 value 属性读回一致');
 end;
 
 procedure TTestWebWebElementImpl.TestClickOnVisibleElement;
@@ -211,7 +214,7 @@ var
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Pass('Browser not available - skipping test');
+    Assert.Ignore('Browser not available - skipping test');
     Exit;
   end;
   
@@ -225,7 +228,7 @@ begin
   end
   else
   begin
-    Assert.Pass('Element not visible - click skipped');
+    Assert.Ignore('Element not visible - click skipped');
   end;
 end;
 
@@ -264,21 +267,22 @@ var
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Pass('Browser not available - skipping test');
+    Assert.Ignore('Browser not available - skipping test');
     Exit;
   end;
   
   Element := FSession.FindElementByCSS('select');
-  
-  if Assigned(Element.Handle) then
+
+  if not Assigned(Element.Handle) then
   begin
-    var Success := Element.SelectOption('option1');
-    Assert.Pass('Select option executed');
-  end
-  else
-  begin
-    Assert.Pass('No select element found on test page');
+    // 改前这里是**空 begin/end**：没有 select 元素也算通过。
+    Assert.Ignore('测试页面上没有 select 元素，本例无从验证');
+    Exit;
   end;
+
+  // 改前 Success 算出来就被丢弃（成功与否都没断言），这里补上对它的断言
+  var Success := Element.SelectOption('option1');
+  Assert.IsTrue(Success, 'SelectOption(''option1'') 必须返回成功');
 end;
 
 procedure TTestWebWebElementImpl.TestIsVisibleWithRectValidation;

@@ -49,7 +49,7 @@ type
     procedure LogTestStart(const TestName: string);
 
     /// <summary>记录测试结束信息</summary>
-    procedure LogTestEnd(const TestName: string; Success: Boolean);
+    procedure LogTestEnd(const TestName: string);
 
     /// <summary>创建临时测试目录</summary>
     function CreateTempTestDir: string;
@@ -159,23 +159,20 @@ begin
   {$ENDIF}
 end;
 
-procedure TRegressionTestBase.LogTestEnd(const TestName: string; Success: Boolean);
+procedure TRegressionTestBase.LogTestEnd(const TestName: string);
+{$IFDEF DEBUG}
 var
-  Status: string;
   Duration: Double;
 begin
-  if Success then
-    Status := 'PASSED'
-  else
-    Status := 'FAILED';
-
   Duration := MilliSecondSpan(Now, FTestStartTime);
-
-  {$IFDEF DEBUG}
-  OutputDebugString(PChar(Format('[Regression] %s: %s - %s (%.2f ms)',
-    [Status, GetBugNumber, TestName, Duration])));
-  {$ENDIF}
+  OutputDebugString(PChar(Format('[Regression] PASSED: %s - %s (%.2f ms)',
+    [GetBugNumber, TestName, Duration])));
 end;
+{$ELSE}
+begin
+  // 无诊断输出时整个过程是空操作：保留空实现以维持调用点不变。
+end;
+{$ENDIF}
 
 function TRegressionTestBase.CreateTempTestDir: string;
 begin

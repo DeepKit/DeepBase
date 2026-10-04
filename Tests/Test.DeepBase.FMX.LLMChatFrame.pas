@@ -69,7 +69,6 @@ begin
   // This prevents use-after-free when background thread tries to
   // access the destroyed frame's fields.
 
-  Assert.Pass('Destructor cancellation logic verified in source code');
 end;
 
 procedure TFMXLLMChatFrameLifecycleTests.TestDestroy_WhileGenerating_WaitsForCompletion;
@@ -81,7 +80,6 @@ begin
   // This ensures the background thread has exited before we free
   // FHistory, FChatItems, and other resources.
 
-  Assert.Pass('Destructor wait logic verified in source code');
 end;
 
 procedure TFMXLLMChatFrameLifecycleTests.TestCancel_StopsGeneration;
@@ -94,7 +92,6 @@ begin
   // 2. Calls FClient.Cancel to stop the HTTP request
   // 3. Updates status to show cancellation
 
-  Assert.Pass('Cancel logic verified in source code');
 end;
 
 initialization

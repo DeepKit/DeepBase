@@ -117,7 +117,7 @@ begin
   Assert.IsFalse(NormalizedPath.StartsWith(FTempDir),
     '路径遍历攻击应该被检测到');
   
-  LogTestEnd('Test_DotDotSlash_IsBlocked', True);
+  LogTestEnd('Test_DotDotSlash_IsBlocked');
 end;
 
 procedure TBug066_PathTraversalTest.Test_AbsolutePathOutside_IsBlocked;
@@ -132,7 +132,7 @@ begin
   Assert.IsFalse(ExternalPath.StartsWith(FTempDir),
     '外部绝对路径应该被识别为不在监控范围内');
   
-  LogTestEnd('Test_AbsolutePathOutside_IsBlocked', True);
+  LogTestEnd('Test_AbsolutePathOutside_IsBlocked');
 end;
 
 procedure TBug066_PathTraversalTest.Test_PathNormalization_Exists;
@@ -159,7 +159,7 @@ begin
     SourceCode.Contains('IsValidPath'),
     '代码应该包含路径规范化或验证函数');
   
-  LogTestEnd('Test_PathNormalization_Exists', True);
+  LogTestEnd('Test_PathNormalization_Exists');
 end;
 
 initialization

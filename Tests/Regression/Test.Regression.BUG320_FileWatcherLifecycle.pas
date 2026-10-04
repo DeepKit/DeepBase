@@ -148,7 +148,7 @@ begin
     Watcher.Free;
   end;
 
-  LogTestEnd('Test_DestroyWhileQueued_NoCallback', True);
+  LogTestEnd('Test_DestroyWhileQueued_NoCallback');
 end;
 
 procedure TBUG320_FileWatcherLifecycleTest.Test_RapidStartStop_NoCrash;
@@ -172,7 +172,7 @@ begin
   end;
 
   // If we get here without AV, the test passes
-  LogTestEnd('Test_RapidStartStop_NoCrash', True);
+  LogTestEnd('Test_RapidStartStop_NoCrash');
 end;
 
 procedure TBUG320_FileWatcherLifecycleTest.Test_DestroyWithDebounce_NoCrash;
@@ -196,7 +196,7 @@ begin
   end;
 
   // If we get here without AV, the test passes
-  LogTestEnd('Test_DestroyWithDebounce_NoCrash', True);
+  LogTestEnd('Test_DestroyWithDebounce_NoCrash');
 end;
 
 procedure TBUG320_FileWatcherLifecycleTest.Test_DestroyingFlag_SetInDestructor;
@@ -219,7 +219,7 @@ begin
   WasDestroying := True; // If we got here, destructor completed
   Assert.IsTrue(WasDestroying, 'Destructor should complete without error');
 
-  LogTestEnd('Test_DestroyingFlag_SetInDestructor', True);
+  LogTestEnd('Test_DestroyingFlag_SetInDestructor');
 end;
 
 procedure TBUG320_FileWatcherLifecycleTest.Test_SourceGuardPattern;
@@ -260,7 +260,7 @@ begin
     SourceCode.Contains('Exit'),
     'DoFileChanged / ProcessDebouncedChanges should check FDestroying');
 
-  LogTestEnd('Test_SourceGuardPattern', True);
+  LogTestEnd('Test_SourceGuardPattern');
 end;
 
 procedure TBUG320_FileWatcherLifecycleTest.Test_ConcurrentStartStop;
@@ -309,7 +309,7 @@ begin
     Watcher.Free;
   end;
 
-  LogTestEnd('Test_ConcurrentStartStop', True);
+  LogTestEnd('Test_ConcurrentStartStop');
 end;
 
 initialization

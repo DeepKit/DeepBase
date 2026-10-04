@@ -104,7 +104,6 @@ var
 begin
   Session := CreateBrowserSession;
   Session.GoBack;
-  Assert.Pass;
 end;
 
 procedure TTestBrowserSession.TestReloadPageUpdatesContent;
@@ -113,7 +112,6 @@ var
 begin
   Session := CreateBrowserSession;
   Session.Reload;
-  Assert.Pass;
 end;
 
 procedure TTestBrowserSession.TestGetURLMatchesCurrentLocation;
@@ -180,7 +178,6 @@ var
 begin
   Session := CreateBrowserSession;
   Session.Click('button');
-  Assert.Pass;
 end;
 
 procedure TTestBrowserSession.TestAddCookieToBrowserContext;
@@ -192,7 +189,6 @@ begin
   List := TStringList.Create;
   try
     Session.AddCookie(List);
-    Assert.Pass;
   finally
     List.Free;
   end;
@@ -204,7 +200,6 @@ var
 begin
   Session := CreateBrowserSession;
   Session.ClearCookies;
-  Assert.Pass;
 end;
 
 procedure TTestBrowserSession.TestGetCookiesReturnsJSONArrayStructure;

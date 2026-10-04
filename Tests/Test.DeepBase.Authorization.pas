@@ -772,7 +772,6 @@ begin
   
   // Should not raise
   FAuthManager.RequirePermission('users.manage');
-  Assert.Pass;
 end;
 
 procedure TAuthorizationTests.Test_RequirePermission_Denied;

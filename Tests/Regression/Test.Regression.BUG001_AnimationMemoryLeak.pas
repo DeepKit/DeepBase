@@ -89,9 +89,8 @@ begin
   // 这里验证概念：创建和锢毁应该不泄漏内存
   
   // 实际测试需要 VCL 环境，这里通过代码审查验证
-  Assert.Pass('内存泄漏测试需要 VCL 环境，通过代码审查确认修复');
   
-  LogTestEnd('Test_WaitForm_NoMemoryLeak', True);
+  LogTestEnd('Test_WaitForm_NoMemoryLeak');
 end;
 
 procedure TBug001_AnimationMemoryLeakTest.Test_WaitForm_RepeatedCreateDestroy_MemoryStable;
@@ -99,9 +98,8 @@ begin
   LogTestStart('Test_WaitForm_RepeatedCreateDestroy_MemoryStable');
   
   // 多次创建锢毁后内存应该稳定
-  Assert.Pass('重复创建销毁测试需要 VCL 环境，通过代码审查确认修复');
   
-  LogTestEnd('Test_WaitForm_RepeatedCreateDestroy_MemoryStable', True);
+  LogTestEnd('Test_WaitForm_RepeatedCreateDestroy_MemoryStable');
 end;
 
 procedure TBug001_AnimationMemoryLeakTest.Test_SourceCode_UsesFreeAndNil;
@@ -124,7 +122,7 @@ begin
   Assert.IsTrue(SourceCode.Contains('FreeAndNil'),
     '析构函数应该使用 FreeAndNil 释放定时器对象');
   
-  LogTestEnd('Test_SourceCode_UsesFreeAndNil', True);
+  LogTestEnd('Test_SourceCode_UsesFreeAndNil');
 end;
 
 initialization

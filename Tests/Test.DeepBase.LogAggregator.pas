@@ -655,7 +655,6 @@ begin
   FManager.PushLogs(Logs);
 
   // Just verify no exceptions
-  Assert.Pass;
 end;
 
 procedure TTestLogAlert.Test_AlertAction_Webhook;

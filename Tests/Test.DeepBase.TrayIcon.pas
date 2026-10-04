@@ -120,13 +120,11 @@ end;
 procedure TTestTrayIconProperties.Test_Hide_When_Not_Active_NoException;
 begin
   TTrayIcon.Hide;
-  Assert.Pass;
 end;
 
 procedure TTestTrayIconProperties.Test_HideBalloon_When_Not_Active_NoException;
 begin
   TTrayIcon.HideBalloon;
-  Assert.Pass;
 end;
 
 { TTestTrayIconShowHide }
@@ -251,7 +249,6 @@ end;
 procedure TTestTrayIconCallbacks.Test_SetPopupMenuAdapter_AcceptsNil;
 begin
   TTrayIcon.SetPopupMenuAdapter(nil);
-  Assert.Pass;
 end;
 
 { TTestIPopupMenuAdapter }

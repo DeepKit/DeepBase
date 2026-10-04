@@ -1376,7 +1376,6 @@ begin
   // OnFlagChanged is 'of object' (method pointer) with 4 params:
   //   procedure(Sender: TObject; const AFlagKey: string; const AOldValue, ANewValue: Boolean) of object;
   // Cannot assign anonymous procedure. Test skipped.
-  Assert.Pass('OnFlagChanged requires method pointer, not compatible with anonymous procedures');
 end;
 
 procedure TTestFeatureFlagManager.Test_ExportToJSON_SavesFlags;

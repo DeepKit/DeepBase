@@ -158,7 +158,6 @@ begin
   // 在未初始化的情况下调?Finalize 不应该崩?
   FManager.Finalize;
   // 如果执行到这里，说明没有崩溃
-  Assert.Pass('未初始化时调?Finalize 没有抛出异常');
 end;
 
 procedure TTestDeepBaseManager.Test_InitializeEx_ReturnsErrorMsg;

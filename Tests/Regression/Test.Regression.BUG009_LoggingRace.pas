@@ -57,6 +57,7 @@ implementation
 
 uses
   System.IOUtils,
+  System.JSON,
   DeepBase.Logging,
   Test.DeepBase.TestPaths;
 
@@ -114,57 +115,101 @@ begin
     SourceCode.Contains('Lock'),
     '代码应该使用 TMonitor 或锁进行同步');
   
-  LogTestEnd('Test_DoubleCheckedLocking_Exists', True);
+  LogTestEnd('Test_DoubleCheckedLocking_Exists');
 end;
 
 procedure TBug009_LoggingRaceTest.Test_ConcurrentLogging_NoCorruption;
+const
+  THREAD_COUNT = 5;
+  PER_THREAD_COUNT = 100;
+  TOTAL = THREAD_COUNT * PER_THREAD_COUNT;
 var
   Logger: TDeepBaseLogger;
   I: Integer;
-  Threads: array[0..4] of TThread;
-  TempLogPath: string;
+  Threads: array[0..THREAD_COUNT - 1] of TThread;
+  RunId, LogDir, LogFile, LineText: string;
+  Lines: TStringList;
+  FoundLines, BadJson, Dropped: Integer;
+  Parsed: TObject;
 begin
   LogTestStart('Test_ConcurrentLogging_NoCorruption');
-  
-  TempLogPath := TPath.Combine(TPath.GetTempPath, 'test_log_' + IntToStr(TThread.GetTickCount) + '.log');
-  
-  Logger := TDeepBaseLogger.Create(TempLogPath);
+
+  // 每次调用用独立 RunId 作标记：本用例带 [RepeatTest(5)]，且日志目录
+  // <exe 目录>\Logs 由全套件共用，不加标记就无法把本次写入与其它次/其它用例区分开。
+  RunId := GUIDToString(TGUID.NewGuid);
+
+  Logger := TDeepBaseLogger.Create(TPath.Combine(TPath.GetTempPath, 'bug009_log.db'));
+  Logger.LogFormat := lfJson;
   try
-    // 创建多个线程同时写日?
-    for I := 0 to 4 do
+    for I := 0 to THREAD_COUNT - 1 do
     begin
       Threads[I] := TThread.CreateAnonymousThread(
         procedure
         var
           J: Integer;
         begin
-          for J := 1 to 100 do
-            Logger.Info('Test message ' + IntToStr(J), 'TestCategory');
+          // 用 ThreadID 而非闭包捕获的循环变量 I：Delphi 匿名方法按引用捕获 I，
+          // 直接用会让 5 个线程都读到同一个下标。
+          for J := 1 to PER_THREAD_COUNT do
+            Logger.Info(Format('%s tid=%d n=%d', [RunId,
+              TThread.CurrentThread.ThreadID, J]), 'Bug009');
         end);
       Threads[I].FreeOnTerminate := False;
     end;
-    
-    // 启动所有线程
-    for I := 0 to 4 do
+
+    for I := 0 to THREAD_COUNT - 1 do
       Threads[I].Start;
-    
-    // 绛夊緟鎵€鏈夌嚎绋嬪畬鎴?
-    for I := 0 to 4 do
-    begin
+    for I := 0 to THREAD_COUNT - 1 do
       Threads[I].WaitFor;
-      Threads[I].Free;
-    end;
-    
-    // 濡傛灉娌℃湁寮傚父锛屾祴璇曢€氳繃
-    Assert.Pass('并发日志写入完成，无数据损坏');
+
+    Dropped := Logger.DroppedEntryCount;
   finally
+    for I := 0 to THREAD_COUNT - 1 do
+      Threads[I].Free;
+    // 析构即**确定性**排空：FShuttingDown := True; FStopEvent.SetEvent;
+    // FWriteThread.WaitFor，且写线程在 Stop 后仍把残余队列排干（CR-278）。
+    // 这是不用 Sleep 的落盘同步手段。
     Logger.Free;
-    // 清理临时文件
-    if TFile.Exists(TempLogPath) then
-      TFile.Delete(TempLogPath);
   end;
-  
-  LogTestEnd('Test_ConcurrentLogging_NoCorruption', True);
+
+  LogDir := TPath.Combine(ExtractFilePath(ParamStr(0)), 'Logs');
+  LogFile := TPath.Combine(LogDir, 'Log_' + FormatDateTime('yyyy-MM-dd', Now) + '.jsonl');
+  Assert.IsTrue(TFile.Exists(LogFile),
+    Format('队列排空后日志文件必须已落盘：%s', [LogFile]));
+
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(LogFile);
+    FoundLines := 0;
+    BadJson := 0;
+    for I := 0 to Lines.Count - 1 do
+    begin
+      LineText := Lines[I];
+      if Pos(RunId, LineText) = 0 then
+        Continue;
+      Inc(FoundLines);
+      // 「无数据损坏」的真判据：并发写入的每一行都必须是完整可解析的 JSON。
+      // 若写入发生交错或截断，ParseJSONValue 会失败。
+      Parsed := nil;
+      try
+        Parsed := TJSONObject.ParseJSONValue(LineText);
+      except
+        Parsed := nil;
+      end;
+      if not Assigned(Parsed) then
+        Inc(BadJson);
+      Parsed.Free;
+    end;
+
+    Assert.AreEqual(0, BadJson,
+      Format('并发写入的日志行不得损坏：%d/%d 行无法解析为 JSON', [BadJson, FoundLines]));
+    Assert.AreEqual(TOTAL, FoundLines + Dropped,
+      Format('条目守恒：落盘 %d + 入队丢弃 %d 应等于投喂 %d', [FoundLines, Dropped, TOTAL]));
+  finally
+    Lines.Free;
+  end;
+
+  LogTestEnd('Test_ConcurrentLogging_NoCorruption');
 end;
 
 procedure TBug009_LoggingRaceTest.Test_ThreadList_UsedForQueue;
@@ -190,7 +235,7 @@ begin
     SourceCode.Contains('UnlockList'),
     '代码应该使用 TThreadList 进行线程安全的队列访问');
   
-  LogTestEnd('Test_ThreadList_UsedForQueue', True);
+  LogTestEnd('Test_ThreadList_UsedForQueue');
 end;
 
 initialization

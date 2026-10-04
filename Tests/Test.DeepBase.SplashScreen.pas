@@ -208,21 +208,18 @@ procedure TTestSplashScreenStatic.Test_SetProgress_WhenNotShown;
 begin
   // Calling SetProgress when not shown should not crash
   TSplashScreen.SetProgress(50);
-  Assert.Pass;
 end;
 
 procedure TTestSplashScreenStatic.Test_SetStatus_WhenNotShown;
 begin
   // Calling SetStatus when not shown should not crash
   TSplashScreen.SetStatus('Loading...');
-  Assert.Pass;
 end;
 
 procedure TTestSplashScreenStatic.Test_ProcessMessages;
 begin
   // ProcessMessages should not crash even when not shown
   TSplashScreen.ProcessMessages;
-  Assert.Pass;
 end;
 
 { TTestSplashOptionsCustomization }

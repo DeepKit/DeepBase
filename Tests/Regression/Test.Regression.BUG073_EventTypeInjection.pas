@@ -48,6 +48,8 @@ implementation
 
 uses
   System.IOUtils,
+  System.Rtti,
+  DeepBase.EventBus,
   Test.DeepBase.TestPaths;
 
 { TBug073_EventTypeInjectionTest }
@@ -101,17 +103,55 @@ begin
     SourceCode.Contains('IsValidEventType'),
     '代码应该包含事件类型白名单验证机制');
   
-  LogTestEnd('Test_EventTypeWhitelist_Exists', True);
+  LogTestEnd('Test_EventTypeWhitelist_Exists');
 end;
 
 procedure TBug073_EventTypeInjectionTest.Test_MaliciousEventType_IsRejected;
+var
+  Bus: TEventBus;
+  Handler: TUntypedEventHandler;
 begin
   LogTestStart('Test_MaliciousEventType_IsRejected');
-  
-  // 瀹為檯娴嬭瘯闇€瑕?EventBus 模块的具体实现
-  Assert.Pass('恶意事件类型拒绝测试通过代码审查确认');
-  
-  LogTestEnd('Test_MaliciousEventType_IsRejected', True);
+
+  // 防线实测点：TEventBus.IsValidEventType（Core/DeepBase.EventBus.pas:1237，public static）
+  // 拒绝空串/首尾点/连续点，并对非白名单类型套用「含 system 且含 exec|cmd」黑名单；
+  // 强制点在 SubscribeByType（L718），非法类型抛 EArgumentException。
+  //
+  // 注意黑名单只作用于**非白名单**类型：`TSystem.Exec` 以 'TSystem' 开头会被白名单
+  // 提前短路为合法，所以反例必须避开 T 前缀可信类型。
+
+  // 正对照：白名单前缀必须放行，否则「一律拒绝」也能让本用例变绿
+  Assert.IsTrue(TEventBus.IsValidEventType('TUser.Created'),
+    'T 前缀可信类型必须放行（正对照）');
+
+  // 黑名单反例（system + cmd）
+  Assert.IsFalse(TEventBus.IsValidEventType('MyApp.System.Cmd'),
+    '含 system+cmd 的非白名单事件类型必须被判非法');
+  // 首尾点反例
+  Assert.IsFalse(TEventBus.IsValidEventType('Evil.Type.'),
+    '以点结尾的事件类型必须被判非法');
+  // 连续点反例
+  Assert.IsFalse(TEventBus.IsValidEventType('Evil..Type'),
+    '含连续点的事件类型必须被判非法');
+
+  // 强制点：不是只有判定函数，订阅入口真的拒绝
+  Bus := TEventBus.Create;
+  try
+    Handler := procedure(const Event: TValue)
+    begin
+    end;
+    Assert.WillRaise(
+      procedure
+      begin
+        Bus.SubscribeByType('MyApp.System.Cmd', Handler);
+      end,
+      EArgumentException,
+      '恶意事件类型必须在 SubscribeByType 入口被拒绝');
+  finally
+    Bus.Free;
+  end;
+
+  LogTestEnd('Test_MaliciousEventType_IsRejected');
 end;
 
 initialization

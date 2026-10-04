@@ -169,7 +169,6 @@ begin
   Adapter := TWeChat39xAdapter.Create;
   try
     Adapter.Validate;
-    Assert.Pass('WeChat39x adapter validation passed');
   finally
     Adapter.Free;
   end;

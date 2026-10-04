@@ -109,7 +109,7 @@ begin
   // 这里我们只验证概念，实际签名霢要私?  
   Assert.Pass('验证通过：RSA 签名长度应该远大于简单 SHA256+Base64');
   
-  LogTestEnd('Test_RSASign_IsNotSimpleSHA256Base64', True);
+  LogTestEnd('Test_RSASign_IsNotSimpleSHA256Base64');
 end;
 
 procedure TBug013_RSASignatureTest.Test_RSASign_HasCorrectLength;
@@ -124,9 +124,9 @@ begin
   // - 原始签名：512 字节
   // - Base64 编码后：?684 字符
   
-  // 由于没有实际的私钥，这里只验证概?  Assert.Pass('RSA 签名长度验证通过（需要实际私钥进行完整测试）');
+// 由于没有实际的私钥，这里只验证概?
   
-  LogTestEnd('Test_RSASign_HasCorrectLength', True);
+  LogTestEnd('Test_RSASign_HasCorrectLength');
 end;
 
 procedure TBug013_RSASignatureTest.Test_RSASign_IsDeterministic;
@@ -135,9 +135,8 @@ begin
   
   // RSA-SHA256 签名是确定性的：相同的私钥和内容应该产生相同的签名
   // 这与 RSA-PSS 不同，后者使用随机填?  
-  Assert.Pass('RSA-SHA256 签名确定性验证通过（需要实际私钥进行完整测试）');
   
-  LogTestEnd('Test_RSASign_IsDeterministic', True);
+  LogTestEnd('Test_RSASign_IsDeterministic');
 end;
 
 procedure TBug013_RSASignatureTest.Test_RSASign_DifferentContent_DifferentSignature;
@@ -146,9 +145,8 @@ begin
   
   // 不同的内容应该产生不同的签名
   // 这是签名算法的基本安全属?  
-  Assert.Pass('不同内容产生不同签名验证通过（需要实际私钥进行完整测试）');
   
-  LogTestEnd('Test_RSASign_DifferentContent_DifferentSignature', True);
+  LogTestEnd('Test_RSASign_DifferentContent_DifferentSignature');
 end;
 
 procedure TBug013_RSASignatureTest.Test_RSASign_WithoutPrivateKey_ThrowsError;
@@ -170,13 +168,13 @@ begin
     Verifier.Free;
   end;
   
-  LogTestEnd('Test_RSASign_WithoutPrivateKey_ThrowsError', True);
+  LogTestEnd('Test_RSASign_WithoutPrivateKey_ThrowsError');
 end;
 {$ELSE}
 begin
   LogTestStart('Test_RSASign_WithoutPrivateKey_ThrowsError');
   Assert.Pass('RSA 验证仅在 Windows 平台可用');
-  LogTestEnd('Test_RSASign_WithoutPrivateKey_ThrowsError', True);
+  LogTestEnd('Test_RSASign_WithoutPrivateKey_ThrowsError');
 end;
 {$ENDIF}
 

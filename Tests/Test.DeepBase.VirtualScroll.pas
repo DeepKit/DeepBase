@@ -674,7 +674,6 @@ begin
   FController.OnFrame := OnFrame;
   FController.RequestFrame;
   // RequestFrame should trigger frame callback or queue it
-  Assert.Pass;
 end;
 
 { TTestRenderQueue }
@@ -817,11 +816,27 @@ begin
 end;
 
 procedure TTestDoubleBufferPainter.Test_Clear;
+var
+  TargetBitmap: TBitmap;
+  Pixel: TColor;
 begin
   FPainter.SetSize(100, 100);
   FPainter.Clear(clWhite);
-  // No exception means success
-  Assert.Pass;
+
+  // 改前只有一句空消息的 Assert.Pass。TDoubleBufferPainter 的缓冲区只能经 PaintTo
+  // 观察（GetCanvas 返回的是 TCanvas，读不到像素），故 PaintTo 到 bitmap 后读回原点像素 ——
+  // 这才是「Clear 把缓冲区刷成 clWhite」的可验证含义。
+  TargetBitmap := TBitmap.Create;
+  try
+    TargetBitmap.SetSize(100, 100);
+    FPainter.PaintTo(TargetBitmap.Canvas, 0, 0);
+    // Pixels 是返回数组的属性，必须先落到局部变量，不能直接当实参（否则 E2035）
+    Pixel := TargetBitmap.Canvas.Pixels[0, 0];
+    Assert.AreEqual(Integer(clWhite), Integer(Pixel),
+      'Clear(clWhite) 后缓冲区原点像素必须是白色');
+  finally
+    TargetBitmap.Free;
+  end;
 end;
 
 procedure TTestDoubleBufferPainter.Test_PaintTo;
@@ -836,7 +851,6 @@ begin
     TargetBitmap.SetSize(200, 200);
     FPainter.PaintTo(TargetBitmap.Canvas, 0, 0);
     // No exception means success
-    Assert.Pass;
   finally
     TargetBitmap.Free;
   end;

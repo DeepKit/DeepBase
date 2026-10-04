@@ -225,7 +225,6 @@ begin
   else
     FTheme.ApplyTheme(Themes[1].Name);
   
-  Assert.Pass('主题切换成功');
 end;
 
 procedure TTestDeepBaseTheme.Test_SavedTheme_Persists;

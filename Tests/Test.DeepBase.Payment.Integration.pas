@@ -257,7 +257,6 @@ begin
   Decrypted := Payment_AES256GCM_Decrypt(Key, IV, Plain, nil, Plain);
   // With zero plaintext and zero tag, decryption may succeed (producing empty)
   // or fail — either way it should not crash
-  Assert.Pass('No crash with zero test vector');
 end;
 
 procedure TPaymentAESGCMTests.Test_Decrypt_EmptyInput_ReturnsEmpty;

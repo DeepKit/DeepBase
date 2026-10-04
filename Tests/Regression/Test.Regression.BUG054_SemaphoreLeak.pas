@@ -106,7 +106,7 @@ begin
     SourceCode.Contains('ReleaseSemaphore'),
     '代码应该包含信号量释放控制辑');
   
-  LogTestEnd('Test_SemaphoreReleaseFlag_Exists', True);
+  LogTestEnd('Test_SemaphoreReleaseFlag_Exists');
 end;
 
 procedure TBug054_SemaphoreLeakTest.Test_ExceptionCase_SemaphoreReleased;
@@ -138,7 +138,7 @@ begin
     Semaphore.Free;
   end;
   
-  LogTestEnd('Test_ExceptionCase_SemaphoreReleased', True);
+  LogTestEnd('Test_ExceptionCase_SemaphoreReleased');
 end;
 
 procedure TBug054_SemaphoreLeakTest.Test_NormalCase_SemaphoreReleased;
@@ -163,7 +163,7 @@ begin
     Semaphore.Free;
   end;
   
-  LogTestEnd('Test_NormalCase_SemaphoreReleased', True);
+  LogTestEnd('Test_NormalCase_SemaphoreReleased');
 end;
 
 initialization

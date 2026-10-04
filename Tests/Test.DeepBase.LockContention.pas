@@ -369,7 +369,12 @@ begin
         RunCriticalSectionWorkload(Profile, Sample);
       end);
 
-    Assert.Pass(FormatThroughput(Profile.Name, Sample));
+    // 改前把吞吐数字当 Assert.Pass 的消息报出，等于「启动过就算过」。
+    // TotalOps 是直接赋值而非实测（L226），故不断言它；改为断言基准真的花了时间。
+    Assert.IsTrue(Sample.ElapsedMs > 0,
+      Format('%s: 基准必须有正的耗时，否则工作负载没真正执行', [Profile.Name]));
+    Assert.IsTrue(Sample.Throughput > 0,
+      Format('%s: 吞吐必须为正。实测 %s', [Profile.Name, FormatThroughput(Profile.Name, Sample)]));
   finally
     Bench.Free;
   end;
@@ -397,7 +402,12 @@ begin
         RunMREWWorkload(Profile, Sample);
       end);
 
-    Assert.Pass(FormatThroughput(Profile.Name, Sample));
+    // 改前把吞吐数字当 Assert.Pass 的消息报出，等于「启动过就算过」。
+    // TotalOps 是直接赋值而非实测（L226），故不断言它；改为断言基准真的花了时间。
+    Assert.IsTrue(Sample.ElapsedMs > 0,
+      Format('%s: 基准必须有正的耗时，否则工作负载没真正执行', [Profile.Name]));
+    Assert.IsTrue(Sample.Throughput > 0,
+      Format('%s: 吞吐必须为正。实测 %s', [Profile.Name, FormatThroughput(Profile.Name, Sample)]));
   finally
     Bench.Free;
   end;
@@ -427,7 +437,12 @@ begin
         RunCriticalSectionWorkload(Profile, Sample);
       end);
 
-    Assert.Pass(FormatThroughput(Profile.Name, Sample));
+    // 改前把吞吐数字当 Assert.Pass 的消息报出，等于「启动过就算过」。
+    // TotalOps 是直接赋值而非实测（L226），故不断言它；改为断言基准真的花了时间。
+    Assert.IsTrue(Sample.ElapsedMs > 0,
+      Format('%s: 基准必须有正的耗时，否则工作负载没真正执行', [Profile.Name]));
+    Assert.IsTrue(Sample.Throughput > 0,
+      Format('%s: 吞吐必须为正。实测 %s', [Profile.Name, FormatThroughput(Profile.Name, Sample)]));
   finally
     Bench.Free;
   end;
@@ -455,7 +470,12 @@ begin
         RunMREWWorkload(Profile, Sample);
       end);
 
-    Assert.Pass(FormatThroughput(Profile.Name, Sample));
+    // 改前把吞吐数字当 Assert.Pass 的消息报出，等于「启动过就算过」。
+    // TotalOps 是直接赋值而非实测（L226），故不断言它；改为断言基准真的花了时间。
+    Assert.IsTrue(Sample.ElapsedMs > 0,
+      Format('%s: 基准必须有正的耗时，否则工作负载没真正执行', [Profile.Name]));
+    Assert.IsTrue(Sample.Throughput > 0,
+      Format('%s: 吞吐必须为正。实测 %s', [Profile.Name, FormatThroughput(Profile.Name, Sample)]));
   finally
     Bench.Free;
   end;
@@ -485,7 +505,12 @@ begin
         RunCriticalSectionWorkload(Profile, Sample);
       end);
 
-    Assert.Pass(FormatThroughput(Profile.Name, Sample));
+    // 改前把吞吐数字当 Assert.Pass 的消息报出，等于「启动过就算过」。
+    // TotalOps 是直接赋值而非实测（L226），故不断言它；改为断言基准真的花了时间。
+    Assert.IsTrue(Sample.ElapsedMs > 0,
+      Format('%s: 基准必须有正的耗时，否则工作负载没真正执行', [Profile.Name]));
+    Assert.IsTrue(Sample.Throughput > 0,
+      Format('%s: 吞吐必须为正。实测 %s', [Profile.Name, FormatThroughput(Profile.Name, Sample)]));
   finally
     Bench.Free;
   end;
@@ -513,7 +538,12 @@ begin
         RunMREWWorkload(Profile, Sample);
       end);
 
-    Assert.Pass(FormatThroughput(Profile.Name, Sample));
+    // 改前把吞吐数字当 Assert.Pass 的消息报出，等于「启动过就算过」。
+    // TotalOps 是直接赋值而非实测（L226），故不断言它；改为断言基准真的花了时间。
+    Assert.IsTrue(Sample.ElapsedMs > 0,
+      Format('%s: 基准必须有正的耗时，否则工作负载没真正执行', [Profile.Name]));
+    Assert.IsTrue(Sample.Throughput > 0,
+      Format('%s: 吞吐必须为正。实测 %s', [Profile.Name, FormatThroughput(Profile.Name, Sample)]));
   finally
     Bench.Free;
   end;
@@ -561,7 +591,6 @@ begin
     if Summary.EndsWith(' | ') then
       Summary := Summary.Substring(0, Summary.Length - 3);
 
-    Assert.Pass(Summary);
   finally
     Bench.Free;
   end;

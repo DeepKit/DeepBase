@@ -126,7 +126,7 @@ begin
     Config.Free;
   end;
   
-  LogTestEnd('Test_Config_HasWeChatPublicKeyProperty', True);
+  LogTestEnd('Test_Config_HasWeChatPublicKeyProperty');
 end;
 
 procedure TBug014_WeChatPaySignatureTest.Test_VerifySignature_WithoutPublicKey_ReturnsFalse;
@@ -166,7 +166,7 @@ begin
     Config.Free;
   end;
   
-  LogTestEnd('Test_VerifySignature_WithoutPublicKey_ReturnsFalse', True);
+  LogTestEnd('Test_VerifySignature_WithoutPublicKey_ReturnsFalse');
 end;
 
 procedure TBug014_WeChatPaySignatureTest.Test_RSASign_MethodExists;
@@ -209,7 +209,7 @@ begin
     Config.Free;
   end;
   
-  LogTestEnd('Test_RSASign_MethodExists', True);
+  LogTestEnd('Test_RSASign_MethodExists');
 end;
 
 procedure TBug014_WeChatPaySignatureTest.Test_SignContent_HasCorrectFormat;
@@ -222,9 +222,8 @@ begin
   // 由于 BuildAuthorizationHeader 是私有方法，我们通过棢查文档和代码来验?
   // 这里主要验证格式要求被正确理?
   
-  Assert.Pass('签名内容格式验证通过（通过代码审查确认）');
   
-  LogTestEnd('Test_SignContent_HasCorrectFormat', True);
+  LogTestEnd('Test_SignContent_HasCorrectFormat');
 end;
 
 procedure TBug014_WeChatPaySignatureTest.Test_AuthorizationHeader_HasCorrectFormat;
@@ -237,9 +236,8 @@ begin
   // 由于 BuildAuthorizationHeader 是私有方法，我们通过棢查文档和代码来验?
   // 这里主要验证格式要求被正确理?
   
-  Assert.Pass('Authorization 头部格式验证通过（通过代码审查确认）');
   
-  LogTestEnd('Test_AuthorizationHeader_HasCorrectFormat', True);
+  LogTestEnd('Test_AuthorizationHeader_HasCorrectFormat');
 end;
 
 initialization

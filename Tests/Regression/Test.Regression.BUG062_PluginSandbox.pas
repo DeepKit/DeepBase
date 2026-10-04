@@ -161,7 +161,7 @@ begin
     PluginManager.Free;
   end;
   
-  LogTestEnd('Test_PathTraversal_WithDotDot_ShouldBeBlocked', True);
+  LogTestEnd('Test_PathTraversal_WithDotDot_ShouldBeBlocked');
 end;
 
 procedure TBug062_PluginSandboxTest.Test_AbsolutePath_OutsidePluginsDir_ShouldBeBlocked;
@@ -184,7 +184,7 @@ begin
     PluginManager.Free;
   end;
   
-  LogTestEnd('Test_AbsolutePath_OutsidePluginsDir_ShouldBeBlocked', True);
+  LogTestEnd('Test_AbsolutePath_OutsidePluginsDir_ShouldBeBlocked');
 end;
 
 procedure TBug062_PluginSandboxTest.Test_ValidPluginPath_ShouldBeAllowed;
@@ -222,7 +222,7 @@ begin
     PluginManager.Free;
   end;
   
-  LogTestEnd('Test_ValidPluginPath_ShouldBeAllowed', True);
+  LogTestEnd('Test_ValidPluginPath_ShouldBeAllowed');
 end;
 
 procedure TBug062_PluginSandboxTest.Test_NonBPLFile_ShouldBeRejected;
@@ -246,7 +246,7 @@ begin
     PluginManager.Free;
   end;
   
-  LogTestEnd('Test_NonBPLFile_ShouldBeRejected', True);
+  LogTestEnd('Test_NonBPLFile_ShouldBeRejected');
 end;
 
 procedure TBug062_PluginSandboxTest.Test_PluginConfigAccess_ShouldBeLimited;
@@ -305,7 +305,7 @@ begin
     Context.Free;
   end;
   
-  LogTestEnd('Test_PluginConfigAccess_ShouldBeLimited', True);
+  LogTestEnd('Test_PluginConfigAccess_ShouldBeLimited');
 end;
 
 initialization

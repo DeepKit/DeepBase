@@ -103,7 +103,7 @@ begin
     SourceCode.Contains('TCriticalSection'),
     '代码应该包含锁保护机制');
   
-  LogTestEnd('Test_StateChange_HasLockProtection', True);
+  LogTestEnd('Test_StateChange_HasLockProtection');
 end;
 
 procedure TBug010_WorkerQueueRaceTest.Test_ConcurrentStateChange_NoCorruption;
@@ -157,7 +157,7 @@ begin
     Lock.Free;
   end;
   
-  LogTestEnd('Test_ConcurrentStateChange_NoCorruption', True);
+  LogTestEnd('Test_ConcurrentStateChange_NoCorruption');
 end;
 
 initialization

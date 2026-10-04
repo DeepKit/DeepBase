@@ -105,7 +105,7 @@ begin
     SourceCode.Contains('ValidateSecretName'),
     'Code should contain key name validation function');
   
-  LogTestEnd('Test_KeyNameValidation_Exists', True);
+  LogTestEnd('Test_KeyNameValidation_Exists');
 end;
 
 procedure TBug020_KeyNameValidationTest.Test_PathTraversalChars_AreRejected;
@@ -132,7 +132,7 @@ begin
     Security.Free;
   end;
   
-  LogTestEnd('Test_PathTraversalChars_AreRejected', True);
+  LogTestEnd('Test_PathTraversalChars_AreRejected');
 end;
 
 procedure TBug020_KeyNameValidationTest.Test_ValidKeyName_IsAccepted;
@@ -166,7 +166,7 @@ begin
     Security.Free;
   end;
   
-  LogTestEnd('Test_ValidKeyName_IsAccepted', True);
+  LogTestEnd('Test_ValidKeyName_IsAccepted');
 end;
 
 initialization

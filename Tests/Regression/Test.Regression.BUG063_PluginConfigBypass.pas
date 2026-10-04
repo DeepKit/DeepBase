@@ -154,7 +154,7 @@ begin
     Context.Free;
   end;
   
-  LogTestEnd('Test_PluginCannotModifySystemConfig', True);
+  LogTestEnd('Test_PluginCannotModifySystemConfig');
 end;
 
 procedure TBug063_PluginConfigBypassTest.Test_PluginCannotModifyPasswordConfig;
@@ -182,7 +182,7 @@ begin
     Context.Free;
   end;
   
-  LogTestEnd('Test_PluginCannotModifyPasswordConfig', True);
+  LogTestEnd('Test_PluginCannotModifyPasswordConfig');
 end;
 
 procedure TBug063_PluginConfigBypassTest.Test_PluginCannotModifySecretConfig;
@@ -209,7 +209,7 @@ begin
     Context.Free;
   end;
   
-  LogTestEnd('Test_PluginCannotModifySecretConfig', True);
+  LogTestEnd('Test_PluginCannotModifySecretConfig');
 end;
 
 procedure TBug063_PluginConfigBypassTest.Test_PluginCannotModifyTokenConfig;
@@ -236,7 +236,7 @@ begin
     Context.Free;
   end;
   
-  LogTestEnd('Test_PluginCannotModifyTokenConfig', True);
+  LogTestEnd('Test_PluginCannotModifyTokenConfig');
 end;
 
 procedure TBug063_PluginConfigBypassTest.Test_PluginCannotModifyKeyConfig;
@@ -263,7 +263,7 @@ begin
     Context.Free;
   end;
   
-  LogTestEnd('Test_PluginCannotModifyKeyConfig', True);
+  LogTestEnd('Test_PluginCannotModifyKeyConfig');
 end;
 
 procedure TBug063_PluginConfigBypassTest.Test_PluginCanModifyOwnConfig;
@@ -295,7 +295,7 @@ begin
     Context.Free;
   end;
   
-  LogTestEnd('Test_PluginCanModifyOwnConfig', True);
+  LogTestEnd('Test_PluginCanModifyOwnConfig');
 end;
 
 procedure TBug063_PluginConfigBypassTest.Test_ConfigPrefixIsCaseSensitive;
@@ -322,7 +322,7 @@ begin
     Context.Free;
   end;
   
-  LogTestEnd('Test_ConfigPrefixIsCaseSensitive', True);
+  LogTestEnd('Test_ConfigPrefixIsCaseSensitive');
 end;
 
 initialization

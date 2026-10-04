@@ -721,7 +721,6 @@ begin
   
   // Old version issues may not be auto-fixable
   // Just verify the function doesn't crash
-  Assert.Pass;
 end;
 
 procedure TTestAutoFix.Test_AutoFix_MultipleIssues;

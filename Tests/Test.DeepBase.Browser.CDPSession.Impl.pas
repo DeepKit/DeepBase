@@ -144,7 +144,7 @@ var
 begin
   if not FSession.ConnectToBrowser('http://localhost:9222') then
   begin
-    Assert.Pass('Chrome not available - skipping test');
+    Assert.Ignore('Chrome not available - skipping test');
     Exit;
   end;
   
@@ -153,7 +153,6 @@ begin
     Success := FSession.NavigateTo('not-a-valid-url');
     
     // Should either fail gracefully or handle the error
-    Assert.Pass('Invalid URL handled without crash');
   finally
     FSession.Disconnect;
   end;
