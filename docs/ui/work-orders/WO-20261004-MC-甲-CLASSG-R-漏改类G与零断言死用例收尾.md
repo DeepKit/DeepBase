@@ -97,15 +97,17 @@ end;
 
 ## 五、登记项（不在本单授权内，只记录不改）
 
-### 1. `Assert.WillRaise(<匿名方法>)` 泄漏 `$ActRec`
+### 1. `Assert.WillRaise(<匿名方法>)` 泄漏 `$ActRec`（低优先，属框架已知族）
 
-独立复跑与甲的隔离 6-fixture 跑录都出现：
+在甲的**隔离 6-fixture 跑录（非 CI）**里出现：
 ```
 57 - 72 bytes: TBug073_EventTypeInjectionTest.Test_MaliciousEventType_IsRejected$ActRec x 1
 ```
-`Tests Leaked` 均为 0，门禁读数未受影响。仓内既有同形态 3 处（`CreateIntentLLMBackend` / `Test_Backend_ChatFuncRaises_ExceptionPropagates` / `Test_ConcurrentRegisterAndParse`），`Tests/**` 有 133 处 `Assert.WillRaise(<匿名方法>)` 既有用法。BUG059 / BUG060 同样改写成 `WillRaise` 却不泄漏，差异在 BUG073 的匿名方法**还捕获了另一个匿名方法**（`Handler`）形成嵌套捕获。
+**注意：主控的独立全量复跑是 `CI Mode: True`，没有泄漏块——这不是数据缺失。** `Scripts/run_tests.ps1:501-509` 明文规定：只有非 CI 构建才加 `-DDEBUG` 让 Test DPR 打开 `ReportMemoryLeaksOnShutdown`；CI 不加，因为 DUnitX 框架自身保留缓存（`Assert.OnAssert` 匿名方法、RunResults JSON 元数据），那是**框架泄漏而非业务代码泄漏（BUG-285）**。
 
-⇒ 请核实并回报：该泄漏是否由嵌套匿名方法捕获造成；能否改写为不嵌套捕获的等价格局。**本单授权只改 `Tests/**`**，这属于测试夹具内改写，属授权范围。
+`Tests Leaked` 在该跑录为 0，门禁读数未受影响。仓内既有同形态 3 处（`CreateIntentLLMBackend` / `Test_Backend_ChatFuncRaises_ExceptionPropagates` / `Test_ConcurrentRegisterAndParse`），`Tests/**` 有 133 处 `Assert.WillRaise(<匿名方法>)` 既有用法。BUG059 / BUG060 同样改写成 `WillRaise` 却不泄漏，差异在 BUG073 的匿名方法**还捕获了另一个匿名方法**（`Handler`）形成嵌套捕获。
+
+⇒ 定性：属 BUG-285 已知的 DUnitX 框架泄漏族，**不是业务代码缺陷**。请核实并回报：该泄漏是否由嵌套匿名方法捕获造成；若改写成本低（不嵌套捕获的等价格局）就顺手改掉，否则在基线留档即可。**本单授权只改 `Tests/**`**，这属于测试夹具内改写，属授权范围。
 
 ### 2. `Tests/Test.DeepBase.Serialization.pas` 的测试模型用 `public` 属性 + `[Serialize]`
 

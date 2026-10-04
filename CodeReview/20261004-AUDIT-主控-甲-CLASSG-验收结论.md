@@ -164,7 +164,9 @@ Test.DeepBase.Resilience.TTimeoutManagedWorkerStressTests.Test_ConcurrentFiringT
 
 该泄漏块在甲的**隔离 6-fixture 跑录**里同样复现（含 BUG073 的 `$ActRec`）。机制上与仓内既有形态一致：基线跑录里本就有 3 处 `$ActRec` 泄漏（`CreateIntentLLMBackend` / `Test_Backend_ChatFuncRaises_ExceptionPropagates` / `Test_ConcurrentRegisterAndParse`），而 `Assert.WillRaise(<匿名方法>)` 在 `Tests/**` 有 **133 处**既有用法。BUG059 / BUG060 同样被甲改写为 `WillRaise` 却不泄漏，差异点在 BUG073 的匿名方法还捕获了**另一个匿名方法**（`Handler`）形成嵌套捕获。
 
-⇒ `Tests Leaked` 两次均为 0，门禁读数未受影响；但**这是一处未披露的副作用**，须登记到新单：要么消除嵌套匿名方法捕获，要么确认这是 God/DUnitX 已知形态并在基线上留档。
+**主控退一步的定性（订正本条发现的分量）**：这个泄漏块只在**非 CI 跑录**里出现，而 `Scripts/run_tests.ps1:501-509` 对此有明文规定——非 CI 构建才加 `-DDEBUG` 让 Test DPR 打开 `ReportMemoryLeaksOnShutdown`；CI 构建不加，因为 **DUnitX 框架自身会保留缓存（`Assert.OnAssert` 匿名方法、RunResults JSON 元数据），那是框架泄漏而非业务代码泄漏（BUG-285）**。主控的独立全量复跑正是 `CI Mode: True`，故**没有**泄漏块——这不是数据缺失，是设计如此。
+
+⇒ 因此 BUG073 的 `$ActRec` 应归入 **BUG-285 已知的 DUnitX 框架泄漏族**，与基线既有的 3 处 `$ActRec` 同类，**不是业务代码泄漏，也不影响任何门禁读数**（`Tests Leaked` 两次均 0）。它仍是一处**甲未披露的差值**，值得在基线上留档，但严重度远低于初判。已在 `WO-20261004-MC-甲-CLASSG-R` §五.1 按此定性登记。
 
 ---
 
@@ -212,7 +214,7 @@ Test.DeepBase.Resilience.TTimeoutManagedWorkerStressTests.Test_ConcurrentFiringT
 | 4 `LogTestEnd(..., True)` | ✅ 通过 |
 | 5 ORPHANRED 连带复核 | ✅ 通过（R3/R4 翻案成立；「产品里一个名字都不存在」说过头，须订正） |
 | 6 类 G 计数闭环 | ❌ **不通过**（HEAD 残 2，非 0；另有 1 件零断言死用例未真正处置） |
-| 7 主套件不退步 | ⚠️ 附条件通过（数字在他两次运行间一致；独立复跑 Failed=6；A/B 基线非确定性；泄漏块副作用未披露） |
+| 7 主套件不退步 | ⚠️ 附条件通过（数字在他两次运行间一致；独立复跑 Failed=6；A/B 基线非确定性；泄漏块差值未披露，但经查明属 BUG-285 已知的 DUnitX 框架泄漏族，不属业务代码泄漏） |
 | 8 四门 + 纪律 | ✅ 通过 |
 
 **本单不作全单验收。** 需甲做一件收尾（补齐 2 处漏改 + 1 处死用例 + 1 件未做），收尾单为 `WO-20261004-MC-甲-CLASSG-R`。零断言盲区另立 `WO-20261004-MC-甲-ZEROASSERT`。
