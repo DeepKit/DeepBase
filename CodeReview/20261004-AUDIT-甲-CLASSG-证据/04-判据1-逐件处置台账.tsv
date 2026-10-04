@@ -1,0 +1,102 @@
+# 判据 1 逐件处置台账（机器判定，非目测）
+
+生成方式：`Tests/Test.DeepBase.TestPaths` 无关；扫描类 G 权威清单 `00-类G权威清单.tsv` 的 84 项，
+对每项定位实现侧 body，逐处判 `Assert.Pass` 的位置语义，落到四档处置之一：
+
+| 处置 | 含义 |
+|---|---|
+| 删除冗余 Pass | 该 Pass 是 body 末尾唯一的断言。DUnitX 对未抛异常的用例本就判绿，删掉行为不变；留着等于冒充验证 |
+| 转 Assert.Ignore | 位于环境缺失/早退分支。单纯删除会把「没跑」变成静默绿，比现状更坏；改 Ignore 后计入 Tests Ignored，可证 |
+| 需人工 | 该 Pass 之后仍有其它 Assert，语义需逐例判定 |
+| 已消除 | body 内已无 Assert.Pass（本单前面已改掉） |
+
+# 逐件台账
+
+File	Test	Line	处置	理由
+Tests/Regression/Test.Regression.BUG001_AnimationMemoryLeak.pas	Test_WaitForm_NoMemoryLeak	92	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='内存泄漏测试需要 VCL 环境，通过代码审查确认修复'
+Tests/Regression/Test.Regression.BUG001_AnimationMemoryLeak.pas	Test_WaitForm_RepeatedCreateDestroy_MemoryStable	102	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='重复创建销毁测试需要 VCL 环境，通过代码审查确认修复'
+Tests/Regression/Test.Regression.BUG013_RSASignature.pas	Test_RSASign_HasCorrectLength	127	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='RSA 签名长度验证通过（需要实际私钥进行完整测试）'
+Tests/Regression/Test.Regression.BUG013_RSASignature.pas	Test_RSASign_IsDeterministic	138	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='RSA-SHA256 签名确定性验证通过（需要实际私钥进行完整测试）'
+Tests/Regression/Test.Regression.BUG013_RSASignature.pas	Test_RSASign_DifferentContent_DifferentSignature	149	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='不同内容产生不同签名验证通过（需要实际私钥进行完整测试）'
+Tests/Regression/Test.Regression.BUG014_WeChatPaySignature.pas	Test_SignContent_HasCorrectFormat	225	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='签名内容格式验证通过（通过代码审查确认）'
+Tests/Regression/Test.Regression.BUG014_WeChatPaySignature.pas	Test_AuthorizationHeader_HasCorrectFormat	240	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='Authorization 头部格式验证通过（通过代码审查确认）'
+Tests/Regression/Test.Regression.BUG059_JsonDeserializationType.pas	Test_BasicTypes_AreAllowed	164	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='基础类型允许测试通过代码审查确认'
+Tests/Regression/Test.Regression.BUG070_LogInjection.pas	Test_NewlineChars_AreEscaped	117	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='换行符转义测试过代码审查确认'
+Tests/Regression/Test.Regression.BUG070_LogInjection.pas	Test_ControlChars_AreFiltered	127	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='控制字符过滤测试通过代码审查确认'
+Tests/Regression/Test.Regression.BUG332_WeChatSchemaRegistryResolve.pas	Test_WeChat39x_FingerprintPrefixValid	172	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='WeChat39x adapter validation passed'
+Tests/Test.DeepBase.Authorization.pas	Test_RequirePermission_Success	775	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	TestNavigateToInvalidURLHandling	147	转 Assert.Ignore	环境/早退分支：消息='Chrome not available - skipping test'
+Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	TestNavigateToInvalidURLHandling	156	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='Invalid URL handled without crash'
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestGoBackFailsOnInitialNavigation	139	转 Assert.Ignore	环境/早退分支：消息='Browser not available - skipping test'
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestGoBackFailsOnInitialNavigation	151	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='GoBack executed without crash. Current URL: '
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestClickViaCSSSelectorTriggersEvent	306	转 Assert.Ignore	环境/早退分支：消息='Browser not available - skipping test'
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestClickViaCSSSelectorTriggersEvent	317	需人工	该处 Pass 之后仍有其它 Assert，需逐例判定
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestClickViaCSSSelectorTriggersEvent	320	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='Click failed (element may not exist): '
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestAddCookieToBrowserContext	357	转 Assert.Ignore	环境/早退分支：消息='Browser not available - skipping test'
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestAddCookieToBrowserContext	370	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='AddCookie executed without exception'
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestClearCookiesRemovesAllCookies	380	转 Assert.Ignore	环境/早退分支：消息='Browser not available - skipping test'
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestClearCookiesRemovesAllCookies	388	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='ClearCookies executed. Remaining cookies: '
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestGetCookiesReturnsJSONArrayStructure	398	转 Assert.Ignore	环境/早退分支：消息='Browser not available - skipping test'
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestGetCookiesReturnsJSONArrayStructure	406	需人工	该处 Pass 之后仍有其它 Assert，需逐例判定
+Tests/Test.DeepBase.Browser.Session.Impl.pas	TestGetCookiesReturnsJSONArrayStructure	411	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='GetCookies returned nil (no cookies or not supported)'
+Tests/Test.DeepBase.Browser.Session.pas	TestGoBackFailsOnInitialNavigation	107	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Browser.Session.pas	TestReloadPageUpdatesContent	116	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Browser.Session.pas	TestClickViaCSSSelectorTriggersEvent	183	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Browser.Session.pas	TestAddCookieToBrowserContext	195	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Browser.Session.pas	TestClearCookiesRemovesAllCookies	207	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	TestGetAttributeValueAttribute	190	转 Assert.Ignore	环境/早退分支：消息='Browser not available - skipping test'
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	TestGetAttributeValueAttribute	200	需人工	该处 Pass 之后仍有其它 Assert，需逐例判定
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	TestGetAttributeValueAttribute	204	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='No text input found on test page'
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	TestClickOnVisibleElement	214	转 Assert.Ignore	环境/早退分支：消息='Browser not available - skipping test'
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	TestClickOnVisibleElement	224	需人工	该处 Pass 之后仍有其它 Assert，需逐例判定
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	TestClickOnVisibleElement	228	转 Assert.Ignore	环境/早退分支：消息='Element not visible - click skipped'
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	TestSelectOptionInDropdown	267	转 Assert.Ignore	环境/早退分支：消息='Browser not available - skipping test'
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	TestSelectOptionInDropdown	276	需人工	该处 Pass 之后仍有其它 Assert，需逐例判定
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	TestSelectOptionInDropdown	280	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='No select element found on test page'
+Tests/Test.DeepBase.CLI.SSH.pas	Test_AddMockResponse_RegistersCommand	592	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.CLI.SSH.pas	Test_ClearMockResponses_RemovesAll	606	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.CLI.SSH.pas	Test_Create_SetsFreeOnTerminateFalse	1044	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.CLI.SSH.pas	Test_Stop_TerminatesThread	1063	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.CLI.SSH.pas	Test_AddHostAlias_StoresAlias	1112	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Configuration.pas	Test_AddIniFile_Optional_NoException	935	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Configuration.pas	Test_AddJsonFile_Optional_NoException	968	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Diagnose.pas	Test_AutoFix_NonFixableIssue	724	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Exception.pas	Test_TDeepBaseExceptionHandler_HasInstallMethod	141	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='Install class method exists and is callable'
+Tests/Test.DeepBase.FeatureFlags.pas	Test_OnFlagChanged_Event	1379	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='OnFlagChanged requires method pointer, not compatible with anonymous procedures'
+Tests/Test.DeepBase.FMX.LLMChatFrame.pas	TestDestroy_WhileGenerating_CancelsTask	72	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='Destructor cancellation logic verified in source code'
+Tests/Test.DeepBase.FMX.LLMChatFrame.pas	TestDestroy_WhileGenerating_WaitsForCompletion	84	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='Destructor wait logic verified in source code'
+Tests/Test.DeepBase.FMX.LLMChatFrame.pas	TestCancel_StopsGeneration	97	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='Cancel logic verified in source code'
+Tests/Test.DeepBase.FMX.UpdateDialog.pas	TestCancel_StopsDownload	244	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='Cancel called successfully after download'
+Tests/Test.DeepBase.FMX.UpdateDialog.pas	TestDownloadAndInstall_MobilePlatform_OpensAppStore	256	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='Mobile platform check is implemented via {$IF DEFINED(IOS) OR DEFINED(ANDROID)}'
+Tests/Test.DeepBase.Governance.ConfigRegistrar.pas	LoadGates_ValidatesActionKeysExistInActionGrid	205	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.LockContention.pas	Test_CriticalSection_ReadHeavy	372	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.LockContention.pas	Test_MREW_ReadHeavy	400	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.LockContention.pas	Test_CriticalSection_WriteHeavy	430	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.LockContention.pas	Test_MREW_WriteHeavy	458	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.LockContention.pas	Test_CriticalSection_HighConcurrency	488	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.LockContention.pas	Test_MREW_HighConcurrency	516	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.LockContention.pas	Test_Scalability_2_4_8_16_Threads	564	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.LogAggregator.pas	Test_AlertManager_PushLogs	658	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Manager.pas	Test_Finalize_WithoutInit	161	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='未初始化时调?Finalize 没有抛出异常'
+Tests/Test.DeepBase.ObjectPool.pas	Test_DestroyObject_FreesInstance	414	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.ObjectPool.pas	Test_ResetObject_DoesNotThrow	440	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Payment.Integration.pas	Test_Decrypt_KnownVector	260	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='No crash with zero test vector'
+Tests/Test.DeepBase.Payment.pas	Test_Validate_PassesWithValidData	283	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Serialization.pas	Test_Register	1176	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Serialization.pas	Test_AddConverter	1287	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.SingleInstance.pas	Test_Release_NoException	234	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.SingleInstance.pas	Test_Release_MultipleCallsSafe	243	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.SingleInstance.pas	Test_SendToExistingInstance_NoInstance	267	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.SplashScreen.pas	Test_SetProgress_WhenNotShown	211	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.SplashScreen.pas	Test_SetStatus_WhenNotShown	218	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.SplashScreen.pas	Test_ProcessMessages	225	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Theme.pas	Test_OnThemeChanged_Event	228	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息='主题切换成功'
+Tests/Test.DeepBase.TrayIcon.pas	Test_Hide_When_Not_Active_NoException	123	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.TrayIcon.pas	Test_HideBalloon_When_Not_Active_NoException	129	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.TrayIcon.pas	Test_SetPopupMenuAdapter_AcceptsNil	254	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Updater.pas	Test_Initialize_SetsApplicationDir	920	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Updater.pas	Test_SetPublicKey_SetsKey	932	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.Updater.pas	Test_Cancel_SetsCancelledFlag	1039	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.VirtualScroll.pas	Test_RequestFrame	677	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
+Tests/Test.DeepBase.VirtualScroll.pas	Test_Clear	761	已消除	body 内已无 Assert.Pass
+Tests/Test.DeepBase.VirtualScroll.pas	Test_PaintTo	839	删除冗余 Pass	方法体末尾唯一断言，DUnitX 无异常即判绿，删除后行为不变：消息=''
