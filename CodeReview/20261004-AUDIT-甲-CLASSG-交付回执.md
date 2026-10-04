@@ -381,9 +381,12 @@ Gate #6 不应作为退步判据的锚点（HBGATE6 单已自记「修复后整 
 全量溯源（13 件源路径 + SHA256）与五条条件合规声明见
 [跑录/MANIFEST.md](./20261004-AUDIT-甲-CLASSG-证据/跑录/MANIFEST.md)。
 
-**门禁面缺口（已随 RUNLOGCAP 登记）**：证据门只查 E1(NUL)，U+FFFD 属合法 UTF-8，门**看不见**
-这类损伤 —— 已用探针文件实测（UTF-8 原始 + 45 处 U+FFFD → `EXIT=0`）。重切不会把门打红，
-但门也挡不住同类问题复发。
+**门禁面缺口（已随 RUNLOGCAP 处理，但门禁本身仍有缺口）**：证据门只查 E1(NUL)，U+FFFD 属合法
+UTF-8，门**看不见**这类损伤 —— 已用探针文件实测（UTF-8 原始 + 45 处 U+FFFD → `EXIT=0`）。
+流程层面已加受控兜底 `Scripts/capture_test_run.ps1`（进程级字节重定向 + ACP 单次解码 + 往返
+自检 + 溯源清单），取证与守卫边界见
+[跑录/MANIFEST.md](./20261004-AUDIT-甲-CLASSG-证据/跑录/MANIFEST.md) §5；
+**是否新增门禁规则由主控裁定**。
 
 ### 过程中我自己造成并修好的一处 collateral damage（须留档）
 

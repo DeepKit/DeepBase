@@ -74,7 +74,57 @@
 
 ⇒ 即：**GBK 往返不只把 U+FFFD 变成 `锟斤拷`，还连 ASCII 一起吃**。我在上一轮汇报里说的「承重 ASCII 完好」，对 M5 / M6full 单件成立，**作为族级断言是错的**（在 M1 / M2 / M4 上不成立）。此处按实测口径更正。
 
-## 五、重切后的门禁读数
+## 五、RUNLOGCAP：捕获链路修复与取证（工单 RUNLOGCAP）
+
+### 5.1 缺陷定位（本机实测）
+
+| 环节 | 事实 |
+|---|---|
+| 写方 | Delphi exe 按 **ACP = 936（GBK）** 写 stdout |
+| 读方（旧） | PowerShell 文本管道按 `[Console]::OutputEncoding = 65001（UTF-8）` 解码 |
+| 后果 | GBK 字节不是合法 UTF-8 ⇒ 解码不成立 ⇒ 产出 **U+FFFD**。**中文在落盘之前即被有损销毁，不可逆** |
+
+⇒ 关键证据：真原始字节用**严格 UTF-8 解码会直接抛异常**（`Unable to translate bytes [CB] at index 51673`），坐实「写方不是 UTF-8」。
+
+### 5.2 修法与落点
+
+新增受控脚本 `Scripts/capture_test_run.ps1`（**不修 `.tmp/fc/run-fixtures.ps1`** —— `.gitignore:36` 的 `*.tmp` 匹配整个 `.tmp/` 目录，该脚本不受控，修在原地对他人无效，而 TAUTOLOGY 是主控侧在跑）。
+
+四条约定：
+
+1. stdout 在**进程级**重定向（`Start-Process -RedirectStandardOutput`），字节不经过 PowerShell 文本管道；
+2. 全文只解码 **1 次**，码页取自 OS 的 ACP（经 `CultureInfo.TextInfo.ANSICodePage`；**不用** `[Text.Encoding]::Default`，.NET Core 下它是 UTF-8、取不到 ACP）；
+3. **自检后落盘**：所选码页须「重新编码后逐字节还原原始字节」**且**「零 U+FFFD」，否则判失败；
+4. 同时产出 `capture-provenance.json`（原始字节 SHA256 + 所用码页 + 各候选评分 + 往返结论），使证据可回溯到确切原始字节。
+
+### 5.3 实跑取证（含中文的 fixture，M5b 变异）
+
+用 `Tests/Test.DeepBase.Browser.CDP.TAutomationCDPLifecycleTests`（两条用例的断言消息均为中文），施加 M5b 变异使其转红：
+
+| 捕获方式 | 中文断言消息 | 计数 |
+|---|---|---|
+| 旧（文本管道 + 按 65001 解） | **不可读** | U+FFFD 45 |
+| 新（进程级重定向 + ACP936 单次解码） | **`宿主销毁后轮询线程仍在发 CDP 命令（销毁前 3 → 销毁后 4）：说明 Destroy 没有让在途 worker 停下来`** | 汉字 30 / U+FFFD 0 / 锟斤拷 0 |
+
+读数 `Found 23 / Passed 22 / Failed 1`，与原 M5b 判定**一致** ⇒ 换捕获不改结论。
+证据：`RUNLOGCAP-受控脚本实跑-中文可读.log` + `RUNLOGCAP-受控脚本实跑-溯源.json`。
+
+### 5.4 守卫的真实边界（实测结论，不夸大）
+
+守卫用**往返校验**（解码后按同码页再编码，必须逐字节还原），实测有牙齿：
+
+| 输入 | 往返 | 判定 |
+|---|---|---|
+| 真 GBK 原始字节 + ACP936 | **True** | 放行 |
+| 同一批字节 + UTF-8（码页错） | **False** | 拦下 |
+
+但**抓不到**「上游已用文本管道解码过」的输入：ACP936 对任意字节几乎都是双射且极少产 U+FFFD，故一个已被上游毁掉的文件（UTF-8 + 45 U+FFFD）会被 ACP936 干净往返并放行。本脚本不消费他人产出的日志，而是自己先落原始字节（约定 1），上游解码环节不存在，故此缺口不影响其用途；**但若要拿它去校验别人已生成的日志，不可依赖本守卫**。
+
+### 5.5 门禁面缺口（仍然存在）
+
+证据门只查 E1(NUL)，U+FFFD 属合法 UTF-8 ⇒ 门**看不见**这类损伤（探针实测：UTF-8 原始 + 45 处 U+FFFD ⇒ `evidence-encoding-gate EXIT=0`）。`Scripts/capture_test_run.ps1` 是**流程层面**的兜底，不是门禁；是否新增门禁规则由主控裁定。
+
+## 六、重切后的门禁读数
 
 - 9 件 `锟斤拷` 由 188 处降为 **0 处**，`U+FFFD` 如实可见（132 / 71 / 52 / 79 / 71 / 45 / 29 / 68 / 52）。
-- `evidence-encoding-gate`：重切**不会**把门打红 —— 已用探针文件实测（UTF-8 原始 + 45 处 U+FFFD）`EXIT=0`，门只查 E1(NUL)，U+FFFD 属合法 UTF-8。**但也正因如此，门看不见这类损伤** —— 这是门禁面的缺口，已随 RUNLOGCAP 一并登记。
+- `evidence-encoding-gate`：重切**不会**把门打红 —— 已用探针文件实测（UTF-8 原始 + 45 处 U+FFFD）`EXIT=0`，门只查 E1(NUL)，U+FFFD 属合法 UTF-8。**但也正因如此，门看不见这类损伤** —— 见 §5.5。

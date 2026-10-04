@@ -1,0 +1,22 @@
+{
+  "rawFile": "raw-redirect.bin",
+  "rawBytes": 52051,
+  "rawSha256": "ccb55283632387e3e532e46e816af22d7fbe0b857ff4ac18ba73d95cf5a0f54f",
+  "codepageUsed": "ACP936",
+  "acpOfMachine": 936,
+  "candidates": [
+    {
+      "name": "ACP936",
+      "cjk": 30,
+      "fffd": 0,
+      "mojibake": 0,
+      "roundTrip": true
+    }
+  ],
+  "decodedLog": "run-utf8.log",
+  "decodedLogSha256": "19d4f897a5a666de0d312bb040da2b68fa9073d070e81ac8c137e1bebe81bb0e",
+  "runList": "D:\\_Progs\\02Business\\DeepBase\\.tmp\\fc\\runlist-last2.txt",
+  "testType": "Unit",
+  "runnerExitCode": 1,
+  "dunitxXml": "D:\\_Progs\\02Business\\DeepBase\\TestResults\\UnitTestResults.xml"
+}
