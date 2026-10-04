@@ -312,7 +312,7 @@ Tests/Test.DeepBase.Browser.Recovery.Integration.pas: lines=435 CRLF=435 bareLF=
 | dpr/dproj 未动 | ✅ | 0 命中 |
 | 四门 | **EXIT=0 ×4**（我亲跑） | eol 1718 文件；mojibake 1014 `.pas` 丙-B 0；encoding 1016 `.pas`+859 扩展面；evidence-encoding 1378 件 |
 | 台账状态槽 | ✅ 零改动（改写权归主控） | `docs/ui/work-orders/00-主控派单总表.md` 非本单改动面 |
-| push | ✅ **未 push** | origin/master 仍 `7e2531d`；master 领先 19 笔 |
+| push | ✅ **未 push** | origin/master 仍 `7e2531d`；受审时 master 领先 19 笔（本单验收入库 `f64bf64` 后为 20 笔，仍未 push） |
 | `Assert.WillNotRaise(<匿名>)` 泄漏族 | ✅ 未触发 | 他终态跑录 `CI Mode: False`（即开了 `ReportMemoryLeaksOnShutdown`）仍 `Tests Leaked: 0`，无 `Unexpected Memory Leak` 块 ⇒ 不属 `Assert.WillRaise` 的 `$ActRec` 嵌套捕获族 |
 
 ⇒ **纪律项全过，无违规。**
