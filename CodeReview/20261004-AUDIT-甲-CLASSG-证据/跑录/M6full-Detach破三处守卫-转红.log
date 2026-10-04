@@ -376,7 +376,7 @@ Tests Errored : 0
 Failing Tests
 
   Test.DeepBase.Browser.CDP.TAutomationCDPLifecycleTests.TestWaitForSelector_DetachDuringPoll_CancelsWorkerSilently
-  Message: Expected [8] but got [11] Detach 锟斤拷锟斤拷询锟竭筹拷锟斤拷锟节凤拷 CDP 锟斤拷锟筋（8 锟斤拷 11锟斤拷锟斤拷说锟斤拷 Cancel 没锟斤拷锟斤拷锟斤拷锟斤拷途 worker
+  Message: Expected [8] but got [11] Detach ����ѯ�߳����ڷ� CDP ���8 �� 11����˵�� Cancel û��������; worker
 
   Test.DeepBase.Browser.CDP.TAutomationCDPLifecycleTests.TestWaitForSelector_AlreadyDetached_ReturnsErrorImmediately
   Message: Condition is False when True expected. [Callback should be called immediately when already detached]

@@ -373,13 +373,13 @@ Tests Errored : 0
 Failing Tests
 
   Test.Regression.BUG009_LoggingRace.TBug009_LoggingRaceTest.Test_DoubleCheckedLocking_Exists
-  Message: Condition is False when True expected. [锟斤拷锟斤拷应锟斤拷使锟斤拷 TInterlocked.CompareExchange 实锟斤拷双锟截硷拷锟斤拷锟絔
+  Message: Condition is False when True expected. [����Ӧ��ʹ�� TInterlocked.CompareExchange ʵ��˫�ؼ����]
 
   Test.Regression.BUG059_JsonDeserializationType.TBug059_JsonDeserializationTypeTest.Test_TypeWhitelist_Exists
-  Message: Condition is False when True expected. [锟斤拷锟斤拷应锟矫帮拷锟斤拷锟斤拷锟酵帮拷锟斤拷锟斤拷锟斤拷证锟斤拷锟斤拷]
+  Message: Condition is False when True expected. [����Ӧ�ð������Ͱ�������֤����]
 
   Test.Regression.BUG060_SerializationDepth.TBug060_SerializationDepthTest.Test_DefaultMaxDepth_IsReasonable
-  Message: Condition is True when False expected. 默锟斤拷锟斤拷炔锟接︼拷锟斤拷锟?32锟斤拷锟斤拷锟竭ｏ拷
+  Message: Condition is True when False expected. Ĭ����Ȳ�Ӧ���� 32�����ߣ�
 
 
 Unexpected Memory Leak

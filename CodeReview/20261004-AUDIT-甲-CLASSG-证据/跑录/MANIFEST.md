@@ -1,0 +1,80 @@
+# 跑录归档 MANIFEST —— 逐字节重切溯源
+
+**授权**：主控 CLASSG 二轮裁定「一、重切授权：9 件，条件五条」（工单 RUNLOGCAP 前置）。
+**执行**：AI 甲，2026-10-04。
+**范围**：`CodeReview/20261004-AUDIT-甲-CLASSG-证据/跑录/` 全部 13 份归档日志。
+
+---
+
+## 一、五条必要条件合规声明
+
+| 条件 | 执行方式 | 自检结果 |
+|---|---|---|
+| ① 只许逐字节拷贝，禁一切读-解码-写往返 | 一律 `[System.IO.File]::Copy(src, dst, true)`。全程未对任何一件做过「读文本→解码→写回」 | 9 件重切后 SHA256 与源 SHA256 **逐件相等**（见 §三） |
+| ② 只认 `run.log`，不认 `run-utf8.log` | 源一律取 `run.log`。`run-utf8.log` 是 `[System.IO.File]::ReadAllText` + `WriteAllText` 的归一化产物，会把 U+FFFD 抹平，与 `run.log` **不等价**，故一律排除 | 9 件源全部为 `run.log`；`run-utf8.log` 未参与任何一件 |
+| ③ manifest 随件入库记录源路径 + SHA256 | 即本文件，§三 给出 13 件全量溯源 | 13/13 有记录 |
+| ④ 重切后自检并声明未改 ASCII | 见 §四 | 已声明，见 §四 |
+| ⑤ 不得 rebase / amend 旧提交 | 全部为新增提交，未触碰 `2463e5b` 及其它历史提交 | 满足 |
+
+## 二、损坏成因（一次说清，供后续门禁设计取用）
+
+损坏**分两段**，都在我这一侧：
+
+1. **有损段（不可逆，早于归档）**：`.tmp/fc/run-fixtures.ps1:26` 用 `& powershell`（Windows PowerShell 5.1 子进程）且未钉 `[Console]::OutputEncoding`，DUnitX 的中文在**落盘之前**就已被按错误代码页解码成 **U+FFFD 替换字符**。U+FFFD 不可逆，换任何解码策略都救不回来。
+2. **遮蔽段（我造成的）**：归档时我又按 GBK 解码 `run.log` 再写 UTF-8，把 U+FFFD 变成了 `锟斤拷`。而 `evidence-encoding-gate` 的 E3 规则**按设计排除** `锟斤拷` 族、`mojibake-gate` **只扫 `.pas`** —— 四道门因此全绿。**即：门本来能看见的 U+FFFD，被我伪装成了门按设计不管的形态。**
+
+**反向验证**：未重切的 4 件（`M5-前置` / `M6-仍绿` / `M7` / `终态`）当时也走过同一条 GBK 往返，但因**跑录输出中不含中文**，往返恰好无损，归档与源本就逐字节相等。⇒ 损坏只在含中文的输出上发生，与成因诊断吻合。
+
+## 三、13 件全量溯源
+
+`状态` 列：`已重切` = 本次逐字节重切；`本就一致` = 归档时已与源逐字节相等（输出无中文，往返无损）；`源丢失` = 无法重切。
+
+| 归档件 | 源路径 | 字节 | SHA256（归档 = 源） | 状态 |
+|---|---|---|---|---|
+| `M1-BUG009-格式改为非JSON.log` | `<repo>/.tmp/fc/mutations/M1-BUG009-格式改为非JSON/run.log` | 53654 | `3545c1076feba6893f6fdf62ab5426e50b619fe80ded7d2bdd13fbee8a459e6e` | 已重切 |
+| `M2-BUG059-改成白名单内类型.log` | `<repo>/.tmp/fc/mutations/M2-BUG059-改成白名单内类型/run.log` | 52618 | `5f9ce170dc5a565e9f7a495d4a0c4dcd3cee2e07e0141efe7b8fa43bc507fc68` | 已重切 |
+| `M3-BUG060-嵌套深度降到3.log` | `<repo>/.tmp/fc/mutations/M3-BUG060-嵌套深度降到3/run.log` | 52365 | `2c3561698e200e47a7be2825dd1db9be5b6d7243ad3c73c8d08981187d4f995f` | 已重切 |
+| `M3-BUG060b-published深度降到3.log` | `<repo>/.tmp/fc/mutations/M3-BUG060b-published深度降到3/run.log` | 52802 | `32a3c37cd864e4008d65d2f0dae260c41390125386e58f55a85fdf60f6771c57` | 已重切 |
+| `M4-BUG073-改用白名单内类型.log` | `<repo>/.tmp/fc/mutations/M4-BUG073-改用白名单内类型/run.log` | 52611 | `df69ddc9123ea7845ea47575efb4ed5f11b55047fd88e750592f4777ac6788f6` | 已重切 |
+| `M5-Destroy不取消在途worker-转红.log` | `<repo>/.tmp/fc/mut-M5b/run.log` | 52452 | `78a8a27930cd9ba95b72717e24e58f21ad4a5788379f1b2e7b0c92ff3e9b924f` | 已重切 |
+| `M6full-Detach破三处守卫-转红.log` | `<repo>/.tmp/fc/mut-M6full/run.log` | 52330 | `dbc7d9980c4751ea43735cfc3c1e525cf16f64a773a583406e6b45762363b19a` | 已重切 |
+| `全量套件-改动后.log` | `<repo>/.tmp/fc/full-classg/run.log` | 18608 | `9875dbcccbca0ad4349043b1bff4d686abab425ebc4b77907c349e2deba16026` | 已重切 |
+| `改动后-6fixture读数.log` | `<repo>/.tmp/fc/classg-run7/run.log` | 52947 | `d4fe150ec75429d3e0e8aa9fb2e8df32e9551d60f78d4511e67e5b5d714619bf` | 已重切 |
+| `M5-前置-两件补真断言全绿.log` | `<repo>/.tmp/fc/last2-run3/run.log` | 51619 | 与归档一致 | 本就一致 |
+| `M6-Detach破两处守卫-仍绿.log` | `<repo>/.tmp/fc/mut-M6/run.log` | 51768 | 与归档一致 | 本就一致 |
+| `M7-StopHealthMonitor去幂等守卫-转红.log` | `<repo>/.tmp/fc/mut-M7/run.log` | 54625 | 与归档一致 | 本就一致 |
+| `终态-两件补真断言全绿.log` | `<repo>/.tmp/fc/final-green/run.log` | 51619 | 与归档一致 | 本就一致 |
+| `全量套件-基线d86ead8.log` | **（已丢失）** | 19238 | `34026e1a3632500a671380b92955be06783acaa357a7ae907147b829687b0e4a` | **源丢失，未重切** |
+
+### 关于 `全量套件-基线d86ead8.log`（唯一未修件）
+
+- 全 `.tmp` 无同长源，**不可重切**。
+- 残留 `锟斤拷` 24 处、`U+FFFD` 0 处。
+- 它是**基线读数**，判据只用其中 ASCII 部分（`Found / Ignored / Passed / Leaked / Failed / Errored` 与失败用例名），**乱码不触及任何判据**。按主控裁定：**只在本 MANIFEST 标注，不作债**。
+
+## 四、ASCII 自检声明（条件④）
+
+比对基线 = 覆盖前的工作树字节；对照 = 重切后字节。逐件结论：
+
+### 4.1 两件承重件：**ASCII 逐字节零改动** ✔
+
+| 归档件 | 旧 ASCII 字节 | 新 ASCII 字节 | 结论 |
+|---|---|---|---|
+| `M5-Destroy不取消在途worker-转红.log` | 52294 | 52294 | **逐字节相等** |
+| `M6full-Detach破三处守卫-转红.log` | 52228 | 52228 | **逐字节相等** |
+
+判据 3 的承重读数（`Expected [3] but got [4]`、`Expected [8] but got [11]`）在这两件上**与源逐字节一致，重切零风险**。这独立复现了主控溯源表里的 `asciiOk: true`。
+
+### 4.2 其余 7 件：ASCII 净 **+1 字节**，且差异全部是**修复**
+
+差异仅两类，无第三类：
+
+1. **旧版丢失 1 个 `]`（`0x5D`）**，出现在失败消息的 `[ TInterlocked.CompareExchange ]` 结尾 —— 与主控实测一致。
+2. **旧版把真实字节写成 `?`（`0x3F`）**，新版还原为真值。分布：M1 有 6 处、M4 有 2 处、M2 / M3 / M3b / `全量套件-改动后` / `改动后-6fixture读数` 各 1 处，还原值多为 `0x20`（空格），M4 另有 1 处为 `0x0D`。
+
+⇒ 即：**GBK 往返不只把 U+FFFD 变成 `锟斤拷`，还连 ASCII 一起吃**。我在上一轮汇报里说的「承重 ASCII 完好」，对 M5 / M6full 单件成立，**作为族级断言是错的**（在 M1 / M2 / M4 上不成立）。此处按实测口径更正。
+
+## 五、重切后的门禁读数
+
+- 9 件 `锟斤拷` 由 188 处降为 **0 处**，`U+FFFD` 如实可见（132 / 71 / 52 / 79 / 71 / 45 / 29 / 68 / 52）。
+- `evidence-encoding-gate`：重切**不会**把门打红 —— 已用探针文件实测（UTF-8 原始 + 45 处 U+FFFD）`EXIT=0`，门只查 E1(NUL)，U+FFFD 属合法 UTF-8。**但也正因如此，门看不见这类损伤** —— 这是门禁面的缺口，已随 RUNLOGCAP 一并登记。

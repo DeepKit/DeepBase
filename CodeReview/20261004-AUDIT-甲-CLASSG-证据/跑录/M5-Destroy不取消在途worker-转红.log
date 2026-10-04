@@ -376,7 +376,7 @@ Tests Errored : 0
 Failing Tests
 
   Test.DeepBase.Browser.CDP.TAutomationCDPLifecycleTests.TestWaitForSelector_DestroyDuringPoll_DoesNotCrash
-  Message: Expected [3] but got [4] 锟斤拷锟斤拷锟斤拷锟劫猴拷锟斤拷询锟竭筹拷锟斤拷锟节凤拷 CDP 锟斤拷锟筋（锟斤拷锟斤拷前 3 锟斤拷 锟斤拷锟劫猴拷 4锟斤拷锟斤拷说锟斤拷 Destroy 没锟斤拷锟斤拷锟斤拷途 worker 停锟斤拷锟斤拷
+  Message: Expected [3] but got [4] �������ٺ���ѯ�߳����ڷ� CDP �������ǰ 3 �� ���ٺ� 4����˵�� Destroy û������; worker ͣ����
 
 
 Unexpected Memory Leak
