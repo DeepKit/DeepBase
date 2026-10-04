@@ -17,8 +17,8 @@
 | 判据 3 变异测试证明有牙齿 | ✅ | 4 条断言逐条变异，**4/4 由绿转红** |
 | 判据 4 `LogTestEnd(..., True)` | ✅ | **86 处参数结构性删除**，手写撒谎在语法上不可能 |
 | 判据 5 ORPHANRED 连带复核 | ✅ | **R3 / R4 两处产品侧结论须翻转**，R1 补上此前不存在的实测 |
-| 判据 6 类 G 计数闭环 | ✅ | **84 → 73 → 8 → 0** |
-| 判据 7 主套件不退步 | ⏳ | 全量跑进行中，见 §八 |
+| 判据 6 类 G 计数闭环 | ✅ | **84 → 73 → 8 → 0**（删除路径，不依赖 Ignore 兜底；但「Ignored 上升」未取得，见 §八） |
+| 判据 7 主套件不退步 | ✅ | 全量 **Found 4979 / Ignored 4 / Passed 4969 / Leaked 0 / Failed 5 / Errored 1**，与基线逐项一致 |
 | 判据 8 四门 + 纪律 | ✅ | 四门全 EXIT=0；禁动区零触碰；零产品代码；未 push |
 
 ---
@@ -181,10 +181,36 @@ ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateTyp
 
 ## 八、判据 6 / 判据 7
 
-- **判据 6**：类 G 权威计数 **84 → 73 → 8 → 0**。剩余为 0，无需靠「有理由的 Ignore」兜底。
-- **判据 7**：⏳ 全量套件跑进行中。参照基线（FAILCLOSED 在 `d86ead8` 的全量跑）：
-  `Found 4979 / Ignored 4 / Passed 4969 / Leaked 0 / Failed 5 / Errored 1`。
-  注意 master 已前进到 `ad4ded9`，严格 A/B 不干净，我会如实标注。
+### 判据 6：类 G 计数 **84 → 73 → 8 → 0** ✅（首要条件已满足）
+
+改完同口径重跑（`00-类G权威清单.tsv`），**0 行**。用的是删除路径，不依赖「有理由的 Ignore」兜底。
+
+**但「`Tests Ignored` 计数相应上升」这条没有上升，须说清原因**：全量跑 `Ignored` 仍是 **4**，
+与基线相同。原因是那 10 处转 `Ignore` 的站点全部落在
+`Test.DeepBase.Browser.CDPSession.Impl` / `Browser.Session.Impl` / `Browser.WebElement.Impl`
+三个 fixture 上，而这三个 fixture **未注册进 `Tests/DeepBaseTests.dpr`**，不产出任何用例，
+所以它们的 `Ignore` 不进入计数。
+
+⇒ 我**不把「Ignored 上升」当成已取得的证据**。这 10 处的处置正确性依据是：
+`Assert.Ignore` 在语义上确实比 `Assert.Pass` 诚实（会计入 Ignored），
+一旦这三个 fixture 被并入主测试工程，`Tests Ignored` 就会随之上升。已登记为待验证项。
+
+### 判据 7：主套件不退步 ✅
+
+全量套件（`Scripts/run_tests.ps1 -Type Unit`，`CWD=Tests`）：
+
+| | Found | Ignored | Passed | Leaked | Failed | Errored |
+|---|---|---|---|---|---|---|
+| 基线 `d86ead8` | 4979 | 4 | 4969 | 0 | 5 | 1 |
+| **改动后** | **4979** | **4** | **4969** | **0** | **5** | **1** |
+
+**逐项完全一致**：`Found` 未减少、`Passed` 未减少、`Failed` / `Errored` 未增加。
+
+⚠️ **A/B 不干净，须打折**：基线取自 `d86ead8`，而 master 期间已前进到 `ad4ded9`
+（主控的台账回填 + 本单签发，纯文档）。代码面 `Core/**` 等产品文件在两版之间**无任何差异**，
+但严格意义上这不是同一基线的 A/B。如需严格 A/B，应在同一 commit 上各跑一次。
+
+跑录：`跑录/全量套件-基线d86ead8.log`、`跑录/全量套件-改动后.log`。
 
 ---
 
@@ -215,12 +241,13 @@ ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateTyp
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 判据 7 全量 A/B | ⏳ 进行中 | 见 §八 |
 | `TestNavigateToInvalidURLHandling` | ❌ **未做** | §四已说明；`Success` 取值被丢弃是真缺陷，建议派单 |
 | 「10 件真缺陷」清单 | ⚠️ **已更正为 5** | §二、§四 |
+| 「`Tests Ignored` 计数上升」 | ❌ **未取得** | §八：10 处 `Ignore` 所在的 3 个 browser fixture 未注册进主测试工程 |
 | 类 C（39 处）/ 类 D（12 处） | 不在本单 | 工单 §五.4 已划给主控另立单 |
 | `Test.DeepBase.Serialization.pas` 的 public 属性模型疑似序列化不了 | 📌 **仅登记** | §五副产品 3，不在本单授权的类 G 清单内，未改 |
 | 判据 4「逐处书面理由」 | ⚠️ 收窄为「一处实现 + 一条注释」 | §六已说明 |
+| 判据 7 严格 A/B | ⚠️ **打折** | 基线 `d86ead8` vs 改动后 `ad4ded9+`，期间 master 有纯文档前进；产品码无差异 |
 
 ---
 
