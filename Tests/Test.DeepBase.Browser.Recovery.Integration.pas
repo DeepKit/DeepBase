@@ -409,8 +409,21 @@ begin
     LMgr.StartHealthMonitor;
     Sleep(60); // give the loop one tick
     LMgr.StopHealthMonitor;
-    // If StopHealthMonitor returns cleanly, the thread joined without leak.
-    Assert.Pass('start/stop cycle completed without hang');
+
+    // 改前只有一句 Assert.Pass('start/stop cycle completed without hang')。
+    // 这个名字声称的四件事各有别的机制证明，用例内真正能确定断言的是 Stop 的幂等：
+    //   「不挂」   —— 挂住会被 DUnitX 判 Errored，用例跑完即证明
+    //   「无泄漏」 —— runner 在非 CI 构建默认开 ReportMemoryLeaksOnShutdown（BUG-285）
+    //   「循环在跑」—— 由 HealthCheckIntervalMs=50 + Sleep(60) 的时序前提承担
+    //   「Stop 幂等」—— 这是 StopHealthMonitor 的真实契约，线程已停止后重复 Stop
+    //                  不得抛异常、不得二次 join 已终止的线程。
+    Assert.WillNotRaise(
+      procedure
+      begin
+        LMgr.StopHealthMonitor;
+      end,
+      nil,
+      'StopHealthMonitor 必须幂等：线程已停止后重复调用不得抛异常');
   finally
     LMgr.Free;
   end;

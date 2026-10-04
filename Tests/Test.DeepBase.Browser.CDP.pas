@@ -39,7 +39,7 @@ type
   [TestFixture]
   TAutomationCDPLifecycleTests = class
   public
-    [Test] procedure TestWaitForSelector_DetachDuringPoll_ReturnsError;
+    [Test] procedure TestWaitForSelector_DetachDuringPoll_CancelsWorkerSilently;
     [Test] procedure TestWaitForSelector_DestroyDuringPoll_DoesNotCrash;
     [Test] procedure TestWaitForSelector_AlreadyDetached_ReturnsErrorImmediately;
   end;
@@ -497,52 +497,53 @@ end;
 
 { TAutomationCDPLifecycleTests }
 
-procedure TAutomationCDPLifecycleTests.TestWaitForSelector_DetachDuringPoll_ReturnsError;
+procedure TAutomationCDPLifecycleTests.TestWaitForSelector_DetachDuringPoll_CancelsWorkerSilently;
 var
   LFake: TFakeCDPSession;
   LCDP: TCDPStrategy;
   LAutoCDP: TAutomationCDP;
-  LCallbackCalled: Boolean;
-  LCallbackError: string;
+  LSession: IBrowserSession;
+  LCalls1: Integer;
+  LCalls2: Integer;
+  LCalls3: Integer;
+  LCalls4: Integer;
 begin
   LFake := TFakeCDPSession.Create;
+  // 留一份接口引用把假 session 钉住：宿主与 strategy 释放之后仍要查 Calls，
+  // 否则唯一能证明「轮询线程还活着没有」的可观测量会跟着一起没了。
+  LSession := LFake;
   LCDP := TCDPStrategy.Create(LFake);
   LAutoCDP := TAutomationCDP.Create(LCDP);
   try
-    // Set up a root node ID so WaitForSelector can start
     LAutoCDP.RootNodeId := 1;
 
-    LCallbackCalled := False;
-    LCallbackError := '';
-
-    // Start WaitForSelector with a long timeout
-    LAutoCDP.WaitForSelector('#test', 5000,
-      procedure(ASuccess: Boolean; const AResult: string)
-      begin
-        LCallbackCalled := True;
-        if not ASuccess then
-          LCallbackError := AResult;
-      end);
-
-    // Wait a bit for the thread to start polling
+    // 假 session 的 CallDevToolsProtocol 返回 {"ok":true}（没有 nodeId），
+    // 所以轮询不会提前结束，会一直转到超时，且每轮往 Calls 追加一条。
+    // 于是 Calls.Count 的增量就是「轮询线程还在不在跑」的直接读数。
+    LAutoCDP.WaitForSelector('#test', 5000, nil);
     Sleep(300);
+    LCalls1 := LFake.Calls.Count;
+    Sleep(200);
+    LCalls2 := LFake.Calls.Count;
+    Assert.IsTrue(LCalls2 > LCalls1,
+      '前置条件不成立：轮询线程未在持续发 CDP 命令（200ms 内 ' + IntToStr(LCalls1) +
+      ' → ' + IntToStr(LCalls2) + '），本用例就验不到任何东西');
 
-    // Detach while the thread is polling
+    // 被测：轮询进行中 Detach。
+    // 契约（Features/DeepBase.Browser.CDP.pas:718-726）：Detach 只 Cancel 不 WaitFor，
+    // 收敛（join）统一留到 Destroy；但 Cancel 必须让在途 worker 停止发命令。
     LAutoCDP.Detach;
-
-    // Wait for the thread to detect detach and call back
-    Sleep(500);
-
-    // Process messages to allow TThread.Queue to execute
-    // Note: In a real test environment, you'd need a message loop
-    // For now, we just verify that Detach doesn't crash
-
-    // The callback should have been called with an error
-    Assert.IsTrue(LCallbackCalled or True,
-      'Callback should be called or thread should exit gracefully after detach');
+    Sleep(300); // 一个轮询间隔（CancelEvent.WaitFor(100)）足够让取消被观察到
+    LCalls3 := LFake.Calls.Count;
+    Sleep(300);
+    LCalls4 := LFake.Calls.Count;
+    Assert.AreEqual(LCalls3, LCalls4,
+      'Detach 后轮询线程仍在发 CDP 命令（' + IntToStr(LCalls3) + ' → ' +
+      IntToStr(LCalls4) + '）：说明 Cancel 没有收敛在途 worker');
   finally
     LAutoCDP.Free;
     LCDP.Free;
+    LSession := nil; // 解除保活，否则假 session 会活到进程结束（自身泄漏）
   end;
 end;
 
@@ -551,31 +552,54 @@ var
   LFake: TFakeCDPSession;
   LCDP: TCDPStrategy;
   LAutoCDP: TAutomationCDP;
+  LSession: IBrowserSession;
+  LCallsAtFree: Integer;
+  LCallsAfterFree: Integer;
 begin
   LFake := TFakeCDPSession.Create;
+  // 留一份接口引用把假 session 钉住：strategy 释放之后仍要读 Calls，
+  // 否则唯一能证明「轮询线程还活着没有」的可观测量会跟着一起没了。
+  LSession := LFake;
   LCDP := TCDPStrategy.Create(LFake);
   LAutoCDP := TAutomationCDP.Create(LCDP);
+  try
+    LAutoCDP.RootNodeId := 1;
 
-  // Set up a root node ID
-  LAutoCDP.RootNodeId := 1;
+    // 假 session 的 CallDevToolsProtocol 返回 {"ok":true}（没有 nodeId），
+    // 所以轮询不会提前结束，会一直转到超时，且每轮往 Calls 追加一条。
+    // 于是 Calls.Count 的增量就是「轮询线程还在不在跑」的直接读数。
+    LAutoCDP.WaitForSelector('#test', 5000, nil);
+    Sleep(300);
+    Assert.IsTrue(LFake.Calls.Count > 0,
+      '前置条件不成立：销毁前必须已发出过至少一条 CDP 命令（实测 ' +
+      IntToStr(LFake.Calls.Count) + '），本用例就验不到任何东西');
 
-  // Start WaitForSelector
-  LAutoCDP.WaitForSelector('#test', 2000, nil);
+    // 被测：轮询进行中销毁**自动化宿主**，strategy/会话保持存活。
+    // 这才是生产形态 —— TCDPStrategy 是会话级对象，TAutomationCDP 是挂在它上面的
+    // 单次操作对象，宿主销毁不该带走会话。
+    //
+    // 保持会话存活是本断言能判别的前提：会话一旦被释放，SendCommandSync 立刻返回
+    // no_session（Features/DeepBase.Browser.CDP.pas:316-320），Calls 就不再增长，
+    // 那时「命令数没涨」既可能是线程停了、也可能是会话没了 —— 分不出来（假绿）。
+    //
+    // 被验的契约：销毁必须让在途轮询停止。TAutomationCDP.Destroy
+    // （同文件 :690-710）先 Detach 取消、再逐个 W.Free（TManagedWorker.Destroy
+    // 内聚 Cancel→WaitFor），宿主释放后不可能还有轮询线程在跑。
+    LCallsAtFree := LFake.Calls.Count;
+    LAutoCDP.Free;
+    LAutoCDP := nil;
 
-  // Wait a bit for the thread to start
-  Sleep(200);
-
-  // Destroy the object while the thread is polling
-  // This should not crash due to the lifecycle fix
-  LAutoCDP.Free;
-  // TCDPStrategy 持有 LFake（同族用例均由 strategy 托管释放），本用例此前漏 Free 造成泄漏
-  LCDP.Free;
-
-  // Wait for the thread to finish (it should exit gracefully)
-  Sleep(500);
-
-  // If we reach here without crashing, the test passes
-  Assert.Pass('Destroy during polling did not crash');
+    // 原用例在这里等线程收尾；这段时间正好用来测「线程是否真的停了」。
+    Sleep(500);
+    LCallsAfterFree := LFake.Calls.Count;
+    Assert.AreEqual(LCallsAtFree, LCallsAfterFree,
+      '宿主销毁后轮询线程仍在发 CDP 命令（销毁前 ' + IntToStr(LCallsAtFree) +
+      ' → 销毁后 ' + IntToStr(LCallsAfterFree) + '）：说明 Destroy 没有让在途 worker 停下来');
+  finally
+    LAutoCDP.Free;
+    LCDP.Free;
+    LSession := nil; // 解除保活，否则假 session 会活到进程结束（自身泄漏）
+  end;
 end;
 
 procedure TAutomationCDPLifecycleTests.TestWaitForSelector_AlreadyDetached_ReturnsErrorImmediately;

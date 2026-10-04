@@ -8,17 +8,57 @@
 
 ---
 
+## 〇、主控驳回后的订正（2026-10-04 第二轮，须先读）
+
+主控验收裁定判据 6 ❌ 不通过：「HEAD 残 2，非 0」。**主控是对的，我原先报的
+「类 G = 0」是误报。** 已定位根因、补完两件、并重跑四门。订正明细见
+`05-判据3-残余两件的变异证据.md`。
+
+| 项 | 原报 | 订正为 |
+|---|---|---|
+| 判据 6 类 G 计数 | ✅ 0（**误报**） | ✅ 0（**这次是真的**，两种独立方法互证） |
+| 误报根因 | — | 扫描器收名正则 `^\s*procedure` 不容忍行首属性，`[Test] procedure X;` 单行写法的名字从未入表，这两件恰好都是单行写法 |
+| 判据 1 覆盖面 | 73 件 | **75 件**（我的 73 + 漏掉的 2）；台账 87 → **90 个 Pass 站点**，32 → **34 个文件** |
+| 判据 3 | 4/4 转红 | 4/4 + M5 / M6full 判别成功，**M7 转红但归因不干净**（如实登记） |
+| 判据 7 | ✅ 不退步 | ⚠️ **主控的反驳成立**：HB Gate #6 在我自己的两份跑录里失败形态不同，A/B 基线具非确定性 |
+
+### 连带发现：工单判据 6 的定义覆盖不到 `or True` 恒真断言
+
+`TestWaitForSelector_DetachDuringPoll_ReturnsError`（改名前）断言写作
+`Assert.IsTrue(LCallbackCalled or True, …)` —— `or True` 使其恒真，比 `Assert.Pass`
+更隐蔽，但因字面上含 `Assert.IsTrue`，**按判据 6 的机械定义（有 `Assert.Pass`
+且无其它 `Assert.*`）被扫描器漏过**。已处置（改名 + 补真断言），并建议主控
+把「恒真断言」纳入下一单的检查定义。
+
+### 判据 7：Gate #6 的 A/B 基线不具确定性（主控的反驳成立）
+
+我两份全量跑录里 HB Gate #6 **都失败**，但消息不同：
+
+| 跑录 | Gate #6 失败消息 |
+|---|---|
+| 基线 `d86ead8` | `USER handle leak round 2 (before=40 after=41 delta=1)` |
+| 改动后 | `GDI leak round 1 (before=64 after=65 delta=1)` |
+
+两者 `delta=1` 但句柄类别与轮次不同，且 `[census delta: ]` **两次都为空**（无法归因到
+任何 HB 窗口类）。**失败的用例集合在我两份跑录中完全相同（5 条，成员一致），
+漂移发生在消息文本而非用例身份**；主控复跑得 Failed 6，说明除消息外仍有
+至少一个run-to-run 变量，我无法从自己这一侧复现该 6。故判据 7 降为附条件：
+**Gate #6 不应作为退步判据的锚点**，它在 HBGATE6 单中已自记「修复后整 fixture
+只 4 样本，红率约 20%」。
+
+---
+
 ## 一、结论摘要
 
 | 判据 | 状态 | 读数 |
 |---|---|---|
-| 判据 1 逐件处置、零待定 | ✅ | 73 件（不是 84）逐件给出处置 + 文件行号 + 理由，见 `04-判据1-逐件处置台账.tsv` |
+| 判据 1 逐件处置、零待定 | ✅ | **75 个类 G 成员 / 34 个文件 / 90 个 Pass 站点**（原报 73 是漏项，订正见 §〇），零待定；见 `04-判据1-逐件处置台账.tsv` |
 | 判据 2 真缺陷补真断言 | ⚠️ 部分 | **真缺陷数从 10 更正为 5**；4 件已补真断言并全部转绿，**1 件未做**（见 §四） |
-| 判据 3 变异测试证明有牙齿 | ✅ | 4 条断言逐条变异，**4/4 由绿转红** |
+| 判据 3 变异测试证明有牙齿 | ⚠️ 有保留 | 原 4 条 **4/4 转红**；第二轮 M5 / M6full 判别成功，**M7 转红但归因被 teardown 的二次 AV 掩盖**（见 `05-…md` §三） |
 | 判据 4 `LogTestEnd(..., True)` | ✅ | **86 处参数结构性删除**，手写撒谎在语法上不可能 |
 | 判据 5 ORPHANRED 连带复核 | ✅ | **R3 / R4 两处产品侧结论须翻转**，R1 补上此前不存在的实测 |
-| 判据 6 类 G 计数闭环 | ✅ | **84 → 73 → 8 → 0**（删除路径，不依赖 Ignore 兜底；但「Ignored 上升」未取得，见 §八） |
-| 判据 7 主套件不退步 | ✅ | 全量 **Found 4979 / Ignored 4 / Passed 4969 / Leaked 0 / Failed 5 / Errored 1**，与基线逐项一致 |
+| 判据 6 类 G 计数闭环 | ✅ | **84 → 73 → 8 → 2 → 0**（删除路径，不依赖 Ignore 兜底）。**注意：原报的 0 是误报**，本轮修正扫描器后才真正归零，两种独立方法互证（见 §〇） |
+| 判据 7 主套件不退步 | ⚠️ 附条件 | 全量 **Found 4979 / Ignored 4 / Passed 4969 / Leaked 0 / Failed 5 / Errored 1**，用例集合与基线逐项一致；但 **Gate #6 失败形态在两次跑录间不同，A/B 基线非确定性**（见 §〇） |
 | 判据 8 四门 + 纪律 | ✅ | 四门全 EXIT=0；禁动区零触碰；零产品代码；未 push |
 
 ---
@@ -29,10 +69,10 @@
 
 | 项 | 工单 F1 | 权威值 | 差异成因 |
 |---|---|---|---|
-| `[Test]` 数 | 84 | **73** | 见下方三处算法缺陷 |
-| 文件数 | 37 | **32** | 上一单回执里我目测分组列表写成 37，主控据我回执抄入 F1 |
+| `[Test]` 数 | 84 | **75** | 见下方五处算法缺陷（其中第 5 处在第二轮才发现） |
+| 文件数 | 37 | **34** | 上一单回执里我目测分组列表写成 37，主控据我回执抄入 F1 |
 
-### 我的扫描器先后犯过 4 个错，每一个都用实测坐实
+### 我的扫描器先后犯过 5 个错，每一个都用实测坐实
 
 | # | 缺陷 | 后果 | 怎么发现的 |
 |---|---|---|---|
@@ -40,8 +80,13 @@
 | 2 | 深度只数 `begin`/`end` | `try…finally…end` 的那个 `end` 把深度提前归零，body 在真实断言前被截断 | `Test_Stop_TerminatesThread`（断言在 `end` 之后）被漏算；`TestRealScreenCaptureContract`（真断言在 `except` 之后）被误算 |
 | 3 | 未限定「实现在 `implementation` 之后」 | 把 interface 里 `type…class` 内的 `procedure X;` 声明当实现，body 取成后面另一个方法的 | 手工读 `TestRealScreenCaptureContract` 源码时对不上 |
 | 4 | 「其它断言」白名单**写死 DUnitX 方法名** | 漏掉仓内自建的 `Assert.Greater` / `Less` / `JSONHasKey` 等 **18 个**，`TestIsVisibleWithRectValidation`（body 里有两条 `Assert.Greater`）被误判成类 G | 逐条核「10 件真缺陷」时发现该用例 body 明明有真断言 |
+| 5 | **收名正则不容忍行首属性**（第二轮） | `[Test] procedure X;` 单行写法的用例名从未入表，**导致误报「类 G 已归零」** | **主控独立实测「HEAD 残 2」并驳回**；我用一套完全不同的 brute-force 复核器复现出同样 2 件 |
 
 第 4 条最关键：**白名单改为从全仓实际用法反推**（`git grep -oh 'Assert\.\w+'` = 38 项），不再写死。
+
+第 5 条是**同一个错犯了两次**：更早一轮两份扫描器比对出的 13 处差异里就含这两个用例名，
+我用「要求属性独占一行」的校验器把它们判成「非 `[Test]`」而丢弃，没有去读那两行原文。
+教训已写入 `05-…md` §一。
 
 ### 最终权威清单
 
@@ -50,11 +95,17 @@
 - **4 条**是本单已修（BUG009 / BUG059 / BUG060 / BUG073 的类 G 成员）
 - **7 条**是上一单的扫描假阳性：`TestWaitForLoadStateTimeout`、`TestFindElementByCSSReturnsNonNullOnMatch`、`TestFindElementsReturnsArrayOnMultipleMatches`、`TestFindByXPathRelativePath`、`TestFindByComplexNestedSelector`、`TestIsVisibleWithRectValidation`、`TestStop_ClosesBothEventHandles`
 
+⚠️ **上表 11 条是「剔除」，不是「全部」** —— 剔除之后剩下的 73 件里，还藏着 2 件被
+缺陷 5 漏掉的（`TestWaitForSelector_DestroyDuringPoll_DoesNotCrash`、
+`Test_StartStopHealthMonitor_NoLeak`），第二轮才补上。**权威覆盖面 73 → 75。**
+
 ⇒ **「10 件真缺陷」这个数也须更正为 5**（见 §四）。
 
 ---
 
-## 三、判据 1：73 件逐件处置（机器判定，非目测）
+## 三、判据 1：75 件逐件处置（机器判定，非目测）
+
+⚠️ 本节原写「73 件」，**漏了 2 件**，已订正（见 §〇 与 `05-…md` §一）。
 
 处置规则只有两条，按 `Assert.Pass` 在方法体里的**位置语义**落档：
 
@@ -65,9 +116,24 @@
 | **补真断言** | 5 | 该 Pass 之后仍有其它断言，或存在真实可观测量 → 逐例人工补真断言（见 §四）。 |
 | **扫描伪影** | 1 | `VirtualScroll.Test_Clear` 的行号落在声明行（body 内本无 `Assert.Pass`），已按 §四补真断言处置。 |
 
-逐件台账：`04-判据1-逐件处置台账.tsv`（87 行 = 73 个用例 / 87 个 Pass 站点，含 `File`/`Test`/`Line`/`处置`/`理由`）。
+第二轮新增 3 行登记（合计 **90** 个 Pass 站点 / **75** 个用例）：
 
-**「零待定」**：87 个站点全部有明确落档，无一条留白。
+| 用例 | 处置 | 依据 |
+|---|---|---|
+| `Browser.CDP.TestWaitForSelector_DestroyDuringPoll_DoesNotCrash` | 补真断言 | 原 Assert.Pass 在 578；改断言「销毁后轮询线程停止发 CDP 命令」，变异 M5 转红 |
+| `Browser.Recovery.Integration.Test_StartStopHealthMonitor_NoLeak` | 补真断言 | 原 Assert.Pass 在 413；改断言 Stop 幂等，变异 M7 转红 |
+| `Browser.CDP.TestWaitForSelector_DetachDuringPoll_CancelsWorkerSilently` | 补真断言（**清单外**） | 原名 `_ReturnsError`，断言是 `or True` 恒真；前提经产品代码证伪，已改名 + 补真断言 |
+
+逐件台账：`04-判据1-逐件处置台账.tsv`。
+
+| 口径 | 数 |
+|---|---|
+| 类 G 成员（`[Test]` 数） | **75** |
+| 涉及文件 | **34** |
+| 台账数据行（Pass 站点） | **90** |
+| 台账内 distinct 用例名 | 72（不同文件存在同名方法，故小于成员数） |
+
+**「零待定」**：90 个站点全部有明确落档，无一条留白。
 
 ---
 
@@ -104,6 +170,23 @@
 | M2 BUG059 | 反序列化目标由白名单外类型改成 `TObject`（白名单内） | `Test_UnauthorizedType_IsRejected` **红** |
 | M3 BUG060 | 嵌套深度 20 → 3（低于上限 8） | `Test_DeepNesting_IsRejected` **红**，消息 `Method did not throw any exceptions.` |
 | M4 BUG073 | `SubscribeByType` 的类型改成白名单前缀 `TUser.Created` | `Test_MaliciousEventType_IsRejected` **红** |
+
+### 第二轮补的三条变异（M5 / M6 / M7）
+
+针对主控驳回后新补的两条真断言与一件连带发现，变异改的是**产品码**（临时改、跑完
+`git checkout` 回退，全程零产品码入库）。完整过程见 `05-判据3-残余两件的变异证据.md`。
+
+| 变异 | 手法 | 结果 |
+|---|---|---|
+| M5 | `TAutomationCDP.Destroy` 去掉 `Detach;` 并注释掉 `for W in LWorkers do W.Free;` | `TestWaitForSelector_DestroyDuringPoll_DoesNotCrash` **红**，`Expected [3] but got [4]` |
+| M6 | `TAutomationCDP.Detach` 去掉 `FDetached := True` 与 `W.Cancel` 循环（两处） | **仍绿** —— `FCDP := nil` 仍在，worker 在 `:1006` 就退出 |
+| M6full | 再去掉 `FCDP := nil`（共三处） | **红**，`Expected [8] but got [11]`；附带既有的 `AlreadyDetached_ReturnsErrorImmediately` 也独立转红 |
+| M7 | `StopHealthMonitor` 去掉 `if FHealthMonitorThread <> nil` 幂等守卫 | 目标用例**转红**（`Failed 0 / Errored 7`），但归因被 teardown 的二次 AV 掩盖，**不记为干净归因证据** |
+
+**M5 之前我自己先错了一版，是变异测试抓出来的**：第一版断言在 Free 宿主的同时也 Free 了
+strategy，会话一释放 `SendCommandSync` 就返回 `no_session`，命令数自然冻结 ——
+「没涨」同时兼容「线程停了」与「会话没了」，是 `or True` 的弱化版。改成只销毁宿主、
+保持会话存活（也是生产形态）后才具备判别力。详见 `05-…md` §三。
 
 ### M3 的一次「假通过」及其自查（这一段是本单最重要的过程记录）
 
@@ -181,9 +264,16 @@ ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateTyp
 
 ## 八、判据 6 / 判据 7
 
-### 判据 6：类 G 计数 **84 → 73 → 8 → 0** ✅（首要条件已满足）
+### 判据 6：类 G 计数 **84 → 73 → 8 → 2 → 0** ✅（**原报的 0 是误报，见 §〇**）
 
 改完同口径重跑（`00-类G权威清单.tsv`），**0 行**。用的是删除路径，不依赖「有理由的 Ignore」兜底。
+
+⚠️ **本项在第二轮之前是错的**：我曾报「0」，主控实测「残 2」。根因是扫描器收名正则
+`^\s*procedure` 不容忍行首属性，`[Test] procedure X;` 单行写法的用例名从未入表 ——
+被漏的两件恰好都是单行写法。修正正则后同一工作区读数 0 → 2，与主控一致；
+补完两件后重新归零，并另用一套**完全不同的**方法（不做 `[Test]` 归属、不限定
+`implementation` 之后）复核，命中从 5 降到 3，且 3 个全为伪影。详见
+`05-判据3-残余两件的变异证据.md`。
 
 **但「`Tests Ignored` 计数相应上升」这条没有上升，须说清原因**：全量跑 `Ignored` 仍是 **4**，
 与基线相同。原因是那 10 处转 `Ignore` 的站点全部落在
@@ -195,7 +285,7 @@ ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateTyp
 `Assert.Ignore` 在语义上确实比 `Assert.Pass` 诚实（会计入 Ignored），
 一旦这三个 fixture 被并入主测试工程，`Tests Ignored` 就会随之上升。已登记为待验证项。
 
-### 判据 7：主套件不退步 ✅
+### 判据 7：主套件不退步 ⚠️ 附条件
 
 全量套件（`Scripts/run_tests.ps1 -Type Unit`，`CWD=Tests`）：
 
@@ -204,11 +294,31 @@ ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateTyp
 | 基线 `d86ead8` | 4979 | 4 | 4969 | 0 | 5 | 1 |
 | **改动后** | **4979** | **4** | **4969** | **0** | **5** | **1** |
 
-**逐项完全一致**：`Found` 未减少、`Passed` 未减少、`Failed` / `Errored` 未增加。
+**逐项完全一致**，且**失败用例的集合也完全相同**（成员逐条比对，见下）：
 
-⚠️ **A/B 不干净，须打折**：基线取自 `d86ead8`，而 master 期间已前进到 `ad4ded9`
-（主控的台账回填 + 本单签发，纯文档）。代码面 `Core/**` 等产品文件在两版之间**无任何差异**，
-但严格意义上这不是同一基线的 A/B。如需严格 A/B，应在同一 commit 上各跑一次。
+```
+基线 与 改动后 共同失败（5 条）：
+  Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate6_TenThousandInstances_ZeroGdiAndHeapLeak
+  Test.Regression.BUG009_LoggingRace.TBug009_LoggingRaceTest.Test_DoubleCheckedLocking_Exists
+  Test.Regression.BUG054_SemaphoreLeak.TBug054_SemaphoreLeakTest.Test_SemaphoreReleaseFlag_Exists
+  Test.Regression.BUG059_JsonDeserializationType.TBug059_JsonDeserializationTypeTest.Test_TypeWhitelist_Exists
+  Test.Regression.BUG060_SerializationDepth.TBug060_SerializationDepthTest.Test_DefaultMaxDepth_IsReasonable
+```
+
+**两处打折，均须打折后才算数**：
+
+1. **基线不干净**：基线取自 `d86ead8`，master 期间已前进到 `ad4ded9`（主控台账回填 +
+   本单签发，纯文档）。代码面 `Core/**` 等产品文件在两版之间无任何差异，但严格意义上
+   这不是同一 commit 的 A/B。
+2. **Gate #6 非确定性（主控的反驳，成立）**：Gate #6 在我两份跑录里都失败，但消息形态不同 ——
+   基线 `USER handle leak round 2 (before=40 after=41 delta=1)` vs 改动后
+   `GDI leak round 1 (before=64 after=65 delta=1)`，且 `[census delta: ]` 两次都为空。
+   漂移发生在**消息文本**而非用例身份。主控独立复跑得 Failed 6，说明除消息外仍有至少
+   一个 run-to-run 变量，我无法从自己这一侧复现该 6。
+
+⇒ **判据 7 只能证明「未退步」这个方向，不能作为「精确一致」的证据**；
+Gate #6 不应作为退步判据的锚点（HBGATE6 单已自记「修复后整 fixture 只 4 样本，
+红率约 20%」）。是否需要在 CI 层把 Gate #6 隔离出主判定，交主控裁定。
 
 跑录：`跑录/全量套件-基线d86ead8.log`、`跑录/全量套件-改动后.log`。
 
@@ -218,10 +328,28 @@ ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateTyp
 
 | 门 | EXIT | 读数 |
 |---|---|---|
-| `eol-gate` | **0** | 行尾门禁通过：检查了 1713 个文件（.pas CRLF / .md LF），跳过目录 11 |
-| `encoding-gate` | **0** | 1016 个 .pas + 854 个扩展面文件通过 |
+| `eol-gate` | **0** | 行尾门禁通过：检查了 1718 个文件（.pas CRLF / .md LF），跳过目录 11 |
+| `encoding-gate` | **0** | 1016 个 .pas + 859 个扩展面文件通过 |
 | `mojibake-gate` | **0** | 扫描 1014 个 .pas，丙-B 命中 **0 处（0 件）** |
-| `evidence-encoding-gate` | **0** | 扫描 1349 个证据文件，NUL 违规 **0** |
+| `evidence-encoding-gate` | **0** | tracked 口径 1371 件 NUL 违规 0；`--all-worktree` 口径 1377 件（含本轮 6 个新证据文件）同样 0 |
+
+（第二轮复跑于主控驳回后；首轮读数见 `05-…md` 之外的本文件 git 历史。）
+
+### 第二轮我自己造成的 collateral damage（须留档，与首轮同类）
+
+用 PowerShell 正则批量改写 `Tests/Test.DeepBase.Browser.CDP.pas` 时，把 CRLF 字符串
+注入该文件，造成 **30 条 CRLF / 642 条裸 LF 的混合行尾**（该文件在 git blob 里是
+`text=auto` 归一化后的纯 LF，工作树形态为纯 CRLF）。字节级检查发现后：
+
+- `git checkout --` 回退该文件与 `Tests/Test.DeepBase.Browser.Recovery.Integration.pas` 到 HEAD；
+- 改用保行尾的编辑工具重做全部改动，复验 `LF=637 / CRLF=637 / 裸LF=0`；
+- 该次污染**从未进入任何提交**（工作树阶段即回退），四门复跑全 0。
+
+**同一轮我还犯了个更严重的错**：把 `WaitForSelector` 回调的投递方式（「`TThread.Queue`
+排到主线程」）**从被截断的编译输出里推断**成「已核实」，据此写的两条断言连续两跑全红。
+实际读完 `Features/DeepBase.Browser.CDP.pas:943-1078` 全文后才发现真正的关键是
+`:1050-1051` 的**静默取消**契约。教训：**读产品代码不许拿截断输出当已读**。
+两次错都记在这里，不是记在别处。
 
 ### 过程中我自己造成并修好的一处 collateral damage（须留档）
 
@@ -247,7 +375,11 @@ ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateTyp
 | 类 C（39 处）/ 类 D（12 处） | 不在本单 | 工单 §五.4 已划给主控另立单 |
 | `Test.DeepBase.Serialization.pas` 的 public 属性模型疑似序列化不了 | 📌 **仅登记** | §五副产品 3，不在本单授权的类 G 清单内，未改 |
 | 判据 4「逐处书面理由」 | ⚠️ 收窄为「一处实现 + 一条注释」 | §六已说明 |
-| 判据 7 严格 A/B | ⚠️ **打折** | 基线 `d86ead8` vs 改动后 `ad4ded9+`，期间 master 有纯文档前进；产品码无差异 |
+| 判据 7 严格 A/B | ⚠️ **打折** | ① 基线 `d86ead8` vs 改动后 `ad4ded9+`，期间 master 有纯文档前进（产品码无差异）；② **Gate #6 失败形态两次不同，A/B 基线非确定性** |
+| 判据 3 的 M7 | ⚠️ **转红但归因不干净** | 断言失败被 `finally LMgr.Free → Destroy → StopHealthMonitor` 的二次 AV 覆盖，分类显示为 `Errored`；且变异同时打挂 7 条用例。详见 `05-…md` §三 |
+| 判据 3 的 M6 | ⚠️ **判别力受限于产品防御深度** | `Detach` 到「轮询停止」有三重冗余守卫（`FDetached` / `FCDP:=nil` / `W.Cancel`），单点或双点变异都杀不死，需三处同破才转红 |
+| 判据 6 的定义本身 | 📌 **建议主控纳入下一单** | 「唯一断言是 `Assert.Pass`」覆盖不到 `X or True` 这类恒真断言；本单已连带处置 1 件 |
+| 判据 1 原报的 73 件 | ⚠️ **曾漏 2 件** | 扫描器单行属性盲区，已修正；覆盖面 73 → **75** 件 |
 
 ---
 
@@ -259,7 +391,14 @@ ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateTyp
 | `01-零信任复算差异.md` | 与工单 F1 的差异、更正、4 处算法缺陷逐一坐实 |
 | `02-判据2判据5-四件真断言与ORPHANRED纠正.md` | 4 条真断言的设计依据 + R3/R4/R1 纠正 |
 | `03-判据4-LogTestEnd硬编码处置方案.md` | 判据 4 的事实核查与处置选择 |
-| `04-判据1-逐件处置台账.tsv` | 87 个 Pass 站点的逐条处置与理由 |
-| `.tmp/fc/mutations/**` | 4 条变异的原始跑录 |
-| `.tmp/fc/classg-run7/` | 改动后 6 fixture 读数 |
+| `04-判据1-逐件处置台账.tsv` | **90** 个 Pass 站点的逐条处置与理由 |
+| `05-判据3-残余两件的变异证据.md` | 第二轮：扫描器盲区根因、独立复核、M5/M6/M7 变异全过程、`or True` 连带发现 |
+| `跑录/M5-前置-两件补真断言全绿.log` | 终态绿基线（Found 23 / Passed 23） |
+| `跑录/M5-Destroy不取消在途worker-转红.log` | M5 判别成功（Failed 1，`Expected [3] but got [4]`） |
+| `跑录/M6-Detach破两处守卫-仍绿.log` | M6 变异不足，仍绿（记录用） |
+| `跑录/M6full-Detach破三处守卫-转红.log` | M6full 判别成功（Failed 2，`Expected [8] but got [11]`） |
+| `跑录/M7-StopHealthMonitor去幂等守卫-转红.log` | M7 转红（Errored 7，含本用例；归因不干净） |
+| `跑录/M1…M4-*.log` | 第一轮 4 条变异的原始跑录 |
+| `.tmp/fc/classg-authoritative.ps1` | 类 G 权威扫描器（收名正则已修，见 `05-…md` §一） |
+| `.tmp/fc/classg-bruteforce.ps1` | 独立复核扫描器（不复用上述任何假设） |
 | `.tmp/fc/full-classg/` | 全量跑录（判据 7） |
