@@ -1,0 +1,96 @@
+# 判据 7 补充：类 G「空壳断言」全仓清点
+
+基线 = `d86ead8`。判据：某 `[Test]` 方法的**实现体**内出现 `Assert.Pass`，且**不含任何其它** `Assert.*` 调用。
+
+这类用例**跑到了、也没崩**，但唯一的"断言"是一句成功陈述 —— 用例名声称验证的东西（数据完整性、无损坏、
+无泄漏、无拒绝）从未被检查。它与形态 A/B（没跑）和类 D（自认没跑）都不同：**它跑了，但验的是空**。
+危害等级不低于形态 A：形态 A 至少还在消息里说了"跳过"，类 G 的读数与真验证过的用例完全不可区分。
+
+命中 **84** 个 [Test] 方法。
+
+## 清单
+File	Line	Test
+Tests/Regression/Test.Regression.BUG001_AnimationMemoryLeak.pas	83	TBug001_AnimationMemoryLeakTest.Test_WaitForm_NoMemoryLeak
+Tests/Regression/Test.Regression.BUG001_AnimationMemoryLeak.pas	96	TBug001_AnimationMemoryLeakTest.Test_WaitForm_RepeatedCreateDestroy_MemoryStable
+Tests/Regression/Test.Regression.BUG009_LoggingRace.pas	124	TBug009_LoggingRaceTest.Test_ConcurrentLogging_NoCorruption
+Tests/Regression/Test.Regression.BUG013_RSASignature.pas	115	TBug013_RSASignatureTest.Test_RSASign_HasCorrectLength
+Tests/Regression/Test.Regression.BUG013_RSASignature.pas	132	TBug013_RSASignatureTest.Test_RSASign_IsDeterministic
+Tests/Regression/Test.Regression.BUG013_RSASignature.pas	143	TBug013_RSASignatureTest.Test_RSASign_DifferentContent_DifferentSignature
+Tests/Regression/Test.Regression.BUG014_WeChatPaySignature.pas	215	TBug014_WeChatPaySignatureTest.Test_SignContent_HasCorrectFormat
+Tests/Regression/Test.Regression.BUG014_WeChatPaySignature.pas	230	TBug014_WeChatPaySignatureTest.Test_AuthorizationHeader_HasCorrectFormat
+Tests/Regression/Test.Regression.BUG059_JsonDeserializationType.pas	117	TBug059_JsonDeserializationTypeTest.Test_UnauthorizedType_IsRejected
+Tests/Regression/Test.Regression.BUG059_JsonDeserializationType.pas	127	TBug059_JsonDeserializationTypeTest.Test_BasicTypes_AreAllowed
+Tests/Regression/Test.Regression.BUG060_SerializationDepth.pas	115	TBug060_SerializationDepthTest.Test_DeepNesting_IsRejected
+Tests/Regression/Test.Regression.BUG070_LogInjection.pas	115	TBug070_LogInjectionTest.Test_NewlineChars_AreEscaped
+Tests/Regression/Test.Regression.BUG070_LogInjection.pas	126	TBug070_LogInjectionTest.Test_ControlChars_AreFiltered
+Tests/Regression/Test.Regression.BUG073_EventTypeInjection.pas	111	TBug073_EventTypeInjectionTest.Test_MaliciousEventType_IsRejected
+Tests/Regression/Test.Regression.BUG332_WeChatSchemaRegistryResolve.pas	165	TBUG332_WeChatSchemaRegistryResolveTest.Test_WeChat39x_FingerprintPrefixValid
+Tests/Test.DeepBase.Authorization.pas	765	TAuthorizationTests.Test_RequirePermission_Success
+Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	141	TTestCDPSessionImpl.TestNavigateToInvalidURLHandling
+Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	243	TTestCDPSessionImpl.TestWaitForLoadStateTimeout
+Tests/Test.DeepBase.Browser.Session.Impl.pas	135	TTestBrowserSessionImpl.TestGoBackFailsOnInitialNavigation
+Tests/Test.DeepBase.Browser.Session.Impl.pas	266	TTestBrowserSessionImpl.TestFindElementByCSSReturnsNonNullOnMatch
+Tests/Test.DeepBase.Browser.Session.Impl.pas	284	TTestBrowserSessionImpl.TestFindElementsReturnsArrayOnMultipleMatches
+Tests/Test.DeepBase.Browser.Session.Impl.pas	302	TTestBrowserSessionImpl.TestClickViaCSSSelectorTriggersEvent
+Tests/Test.DeepBase.Browser.Session.Impl.pas	351	TTestBrowserSessionImpl.TestAddCookieToBrowserContext
+Tests/Test.DeepBase.Browser.Session.Impl.pas	376	TTestBrowserSessionImpl.TestClearCookiesRemovesAllCookies
+Tests/Test.DeepBase.Browser.Session.Impl.pas	392	TTestBrowserSessionImpl.TestGetCookiesReturnsJSONArrayStructure
+Tests/Test.DeepBase.Browser.Session.pas	101	TTestBrowserSession.TestGoBackFailsOnInitialNavigation
+Tests/Test.DeepBase.Browser.Session.pas	110	TTestBrowserSession.TestReloadPageUpdatesContent
+Tests/Test.DeepBase.Browser.Session.pas	177	TTestBrowserSession.TestClickViaCSSSelectorTriggersEvent
+Tests/Test.DeepBase.Browser.Session.pas	186	TTestBrowserSession.TestAddCookieToBrowserContext
+Tests/Test.DeepBase.Browser.Session.pas	201	TTestBrowserSession.TestClearCookiesRemovesAllCookies
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	111	TTestWebWebElementImpl.TestFindByXPathRelativePath
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	127	TTestWebWebElementImpl.TestFindByComplexNestedSelector
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	184	TTestWebWebElementImpl.TestGetAttributeValueAttribute
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	208	TTestWebWebElementImpl.TestClickOnVisibleElement
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	261	TTestWebWebElementImpl.TestSelectOptionInDropdown
+Tests/Test.DeepBase.Browser.WebElement.Impl.pas	284	TTestWebWebElementImpl.TestIsVisibleWithRectValidation
+Tests/Test.DeepBase.CLI.SSH.pas	583	TTestMockSSHBackend.Test_AddMockResponse_RegistersCommand
+Tests/Test.DeepBase.CLI.SSH.pas	595	TTestMockSSHBackend.Test_ClearMockResponses_RemovesAll
+Tests/Test.DeepBase.CLI.SSH.pas	1036	TTestSSHCleanupThread.Test_Create_SetsFreeOnTerminateFalse
+Tests/Test.DeepBase.CLI.SSH.pas	1050	TTestSSHCleanupThread.Test_Stop_TerminatesThread
+Tests/Test.DeepBase.CLI.SSH.pas	1102	TTestSSHManager.Test_AddHostAlias_StoresAlias
+Tests/Test.DeepBase.Configuration.pas	927	TTestConfigurationBuilder.Test_AddIniFile_Optional_NoException
+Tests/Test.DeepBase.Configuration.pas	961	TTestConfigurationBuilder.Test_AddJsonFile_Optional_NoException
+Tests/Test.DeepBase.Diagnose.pas	709	TTestAutoFix.Test_AutoFix_NonFixableIssue
+Tests/Test.DeepBase.Exception.pas	137	TTestExceptionHierarchy.Test_TDeepBaseExceptionHandler_HasInstallMethod
+Tests/Test.DeepBase.FeatureFlags.pas	1374	TTestFeatureFlagManager.Test_OnFlagChanged_Event
+Tests/Test.DeepBase.FMX.LLMChatFrame.pas	59	TFMXLLMChatFrameLifecycleTests.TestDestroy_WhileGenerating_CancelsTask
+Tests/Test.DeepBase.FMX.LLMChatFrame.pas	75	TFMXLLMChatFrameLifecycleTests.TestDestroy_WhileGenerating_WaitsForCompletion
+Tests/Test.DeepBase.FMX.LLMChatFrame.pas	87	TFMXLLMChatFrameLifecycleTests.TestCancel_StopsGeneration
+Tests/Test.DeepBase.FMX.UpdateDialog.pas	231	TFMXUpdateDialogTests.TestCancel_StopsDownload
+Tests/Test.DeepBase.FMX.UpdateDialog.pas	250	TFMXUpdateDialogTests.TestDownloadAndInstall_MobilePlatform_OpensAppStore
+Tests/Test.DeepBase.Governance.ConfigRegistrar.pas	191	TConfigRegistrarTests.LoadGates_ValidatesActionKeysExistInActionGrid
+Tests/Test.DeepBase.LockContention.pas	350	TLockContentionBenchmark.Test_CriticalSection_ReadHeavy
+Tests/Test.DeepBase.LockContention.pas	378	TLockContentionBenchmark.Test_MREW_ReadHeavy
+Tests/Test.DeepBase.LockContention.pas	408	TLockContentionBenchmark.Test_CriticalSection_WriteHeavy
+Tests/Test.DeepBase.LockContention.pas	436	TLockContentionBenchmark.Test_MREW_WriteHeavy
+Tests/Test.DeepBase.LockContention.pas	466	TLockContentionBenchmark.Test_CriticalSection_HighConcurrency
+Tests/Test.DeepBase.LockContention.pas	494	TLockContentionBenchmark.Test_MREW_HighConcurrency
+Tests/Test.DeepBase.LockContention.pas	524	TLockContentionBenchmark.Test_Scalability_2_4_8_16_Threads
+Tests/Test.DeepBase.LogAggregator.pas	640	TTestLogAlert.Test_AlertManager_PushLogs
+Tests/Test.DeepBase.Manager.pas	156	TTestDeepBaseManager.Test_Finalize_WithoutInit
+Tests/Test.DeepBase.ObjectPool.pas	405	TTestDefaultObjectFactory.Test_DestroyObject_FreesInstance
+Tests/Test.DeepBase.ObjectPool.pas	431	TTestDefaultObjectFactory.Test_ResetObject_DoesNotThrow
+Tests/Test.DeepBase.Payment.Integration.pas	229	TPaymentAESGCMTests.Test_Decrypt_KnownVector
+Tests/Test.DeepBase.Payment.pas	270	TPaymentOrderTests.Test_Validate_PassesWithValidData
+Tests/Test.DeepBase.Serialization.pas	1173	TTypeRegistryTests.Test_Register
+Tests/Test.DeepBase.Serialization.pas	1281	TSerializationContextTests.Test_AddConverter
+Tests/Test.DeepBase.SingleInstance.pas	230	TTestRelease.Test_Release_NoException
+Tests/Test.DeepBase.SingleInstance.pas	237	TTestRelease.Test_Release_MultipleCallsSafe
+Tests/Test.DeepBase.SingleInstance.pas	262	TTestSendToExistingInstance.Test_SendToExistingInstance_NoInstance
+Tests/Test.DeepBase.Speech.WakeWord.pas	59	TWakeWordHandleLeakTests.TestStop_ClosesBothEventHandles
+Tests/Test.DeepBase.SplashScreen.pas	207	TTestSplashScreenStatic.Test_SetProgress_WhenNotShown
+Tests/Test.DeepBase.SplashScreen.pas	214	TTestSplashScreenStatic.Test_SetStatus_WhenNotShown
+Tests/Test.DeepBase.SplashScreen.pas	221	TTestSplashScreenStatic.Test_ProcessMessages
+Tests/Test.DeepBase.Theme.pas	212	TTestDeepBaseTheme.Test_OnThemeChanged_Event
+Tests/Test.DeepBase.TrayIcon.pas	120	TTestTrayIconProperties.Test_Hide_When_Not_Active_NoException
+Tests/Test.DeepBase.TrayIcon.pas	126	TTestTrayIconProperties.Test_HideBalloon_When_Not_Active_NoException
+Tests/Test.DeepBase.TrayIcon.pas	251	TTestTrayIconCallbacks.Test_SetPopupMenuAdapter_AcceptsNil
+Tests/Test.DeepBase.Updater.pas	912	TTestUpdateManager.Test_Initialize_SetsApplicationDir
+Tests/Test.DeepBase.Updater.pas	923	TTestUpdateManager.Test_SetPublicKey_SetsKey
+Tests/Test.DeepBase.Updater.pas	1034	TTestUpdateManager.Test_Cancel_SetsCancelledFlag
+Tests/Test.DeepBase.VirtualScroll.pas	672	TTestFrameRateController.Test_RequestFrame
+Tests/Test.DeepBase.VirtualScroll.pas	819	TTestDoubleBufferPainter.Test_Clear
+Tests/Test.DeepBase.VirtualScroll.pas	827	TTestDoubleBufferPainter.Test_PaintTo

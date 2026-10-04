@@ -1,0 +1,218 @@
+# 判据 7 全仓 Assert.Pass 清查（Tests/** 全目录，不限 Regression/）
+
+基线 = `d86ead8`（隔离树 `wt-failclosed`，改前）。扫描方式：`git ls-tree -r d86ead8 -- Tests/` 取全部 `.pas` 逐行匹配 `Assert.Pass`。
+
+## 定性判据
+
+这一条 ``Assert.Pass`` 所在分支里，用例声称要验证的东西**到底跑没跑**：
+
+| 类 | 含义 | 语义定性 | 本单处置 |
+|---|---|---|---|
+| A | 源文件不可访问（`Assert.Pass('源文件不可访问...')` / 英文变体） | 静态分析从未执行 —— **永久假绿** | **本单已处置**：仓库根锚定解析 + `Assert.Fail` |
+| B | DeepBase 单例未初始化 | 用例体从未执行 —— **假绿**，且读数取决于哪个 fixture 先跑 | **本单已处置**：SetUp 显式建立前提 + `Assert.Fail` |
+| C | 外部环境缺失（Browser / Chrome / SAPI / PostgreSQL / 无桌面） | 依赖真不在，但「没跑」被记成「通过」 | **登记 + 建议改 `Assert.Ignore`**（本单未做，见回执 §判据7 收窄声明） |
+| D | 消息自认未真跑（「通过代码审查确认」「需要实际私钥」等） | **自认的假绿**，比 A 更明确 | **登记 + 建议单独立单**（需逐例判断该转真静态断言还是 `Ignore`） |
+| E | 无字面串（`Assert.Pass(变量)` 之类） | 语义随变量而定，需逐处判定 | **登记 + 抽样定性**（本单未逐处改） |
+| F | 有字面串但属其他语义（交互结果陈述、状态描述等） | 把「没交互成 / 没执行」陈述成通过 | **登记 + 建议逐类定 `Ignore`/`Fail`** |
+
+## 分类统计
+
+| A | 14 处 | 12 文件 |
+| B | 5 处 | 2 文件 |
+| C | 39 处 | 6 文件 |
+| D | 12 处 | 8 文件 |
+| E | 77 处 | 18 文件 |
+| F | 43 处 | 21 文件 |
+
+## 逐处清单
+Class	File	Line	Message
+A	Tests/Regression/Test.Regression.BUG001_AnimationMemoryLeak.pas	120	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG009_LoggingRace.pas	103	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG009_LoggingRace.pas	188	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG010_WorkerQueueRace.pas	96	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG020_KeyNameValidation.pas	99	Source file not accessible, skip static analysis test
+A	Tests/Regression/Test.Regression.BUG034_HardcodedKeys.pas	115	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG034_HardcodedKeys.pas	146	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG054_SemaphoreLeak.pas	99	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG059_JsonDeserializationType.pas	98	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG060_SerializationDepth.pas	93	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG066_PathTraversal.pas	149	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG070_LogInjection.pas	97	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG073_EventTypeInjection.pas	93	源文件不可访问，跳过静态分析测试
+A	Tests/Regression/Test.Regression.BUG320_FileWatcherLifecycle.pas	237	源文件不可访问，跳过静态分析测试
+B	Tests/Regression/Test.Regression.BUG007_WhenReadyDeadlock.pas	103	DeepBase not initialized, skipping test
+B	Tests/Regression/Test.Regression.BUG007_WhenReadyDeadlock.pas	158	DeepBase not initialized, skipping test
+B	Tests/Regression/Test.Regression.BUG007_WhenReadyDeadlock.pas	200	DeepBase not initialized, skipping test
+B	Tests/Regression/Test.Regression.BUG007_WhenReadyDeadlock.pas	251	DeepBase not initialized, skipping test
+B	Tests/Regression/Test.Regression.BUG058_XOREncryption.pas	175	DeepBase not initialized, skipping test
+C	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	90	Chrome not available for testing (expected in CI environment)
+C	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	121	Chrome not available - skipping navigation test
+C	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	147	Chrome not available - skipping test
+C	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	168	Chrome not available - skipping test
+C	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	190	Chrome not available - skipping test
+C	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	213	Chrome not available - skipping test
+C	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	250	Chrome not available - skipping test
+C	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	275	Chrome not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	101	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	122	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	139	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	160	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	183	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	201	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	221	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	241	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	272	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	290	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	306	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	330	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	357	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	380	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.Session.Impl.pas	398	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	100	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	117	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	133	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	149	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	174	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	190	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	214	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	239	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	267	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	292	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	318	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	347	Browser not available - skipping test
+C	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	365	Browser not available - skipping test
+C	Tests/Test.DeepBase.DB.DoQry.pas	1461	SKIPPED: PostgreSQL environment unavailable (
+C	Tests/Test.DeepBase.Desktop.Perception.ColorMatch.pas	363	no desktop available; capture degraded to empty (allowed)
+C	Tests/Test.DeepBase.Speech.WakeWord.pas	90	SAPI not available - skipping handle leak test
+D	Tests/Regression/Test.Regression.BUG001_AnimationMemoryLeak.pas	91	内存泄漏测试需要 VCL 环境，通过代码审查确认修复
+D	Tests/Regression/Test.Regression.BUG001_AnimationMemoryLeak.pas	101	重复创建销毁测试需要 VCL 环境，通过代码审查确认修复
+D	Tests/Regression/Test.Regression.BUG013_RSASignature.pas	127	RSA 签名长度验证通过（需要实际私钥进行完整测试）
+D	Tests/Regression/Test.Regression.BUG013_RSASignature.pas	138	RSA-SHA256 签名确定性验证通过（需要实际私钥进行完整测试）
+D	Tests/Regression/Test.Regression.BUG013_RSASignature.pas	149	不同内容产生不同签名验证通过（需要实际私钥进行完整测试）
+D	Tests/Regression/Test.Regression.BUG014_WeChatPaySignature.pas	225	签名内容格式验证通过（通过代码审查确认）
+D	Tests/Regression/Test.Regression.BUG014_WeChatPaySignature.pas	240	Authorization 头部格式验证通过（通过代码审查确认）
+D	Tests/Regression/Test.Regression.BUG059_JsonDeserializationType.pas	132	基础类型允许测试通过代码审查确认
+D	Tests/Regression/Test.Regression.BUG060_SerializationDepth.pas	120	深度嵌套拒绝测试通过代码审查确认
+D	Tests/Regression/Test.Regression.BUG070_LogInjection.pas	131	控制字符过滤测试通过代码审查确认
+D	Tests/Regression/Test.Regression.BUG073_EventTypeInjection.pas	116	恶意事件类型拒绝测试通过代码审查确认
+D	Tests/Test.DeepBase.Payment.Integration.pas	260	No crash with zero test vector
+E	Tests/Test.DeepBase.AntiTamper.pas	97	
+E	Tests/Test.DeepBase.Authorization.pas	775	
+E	Tests/Test.DeepBase.Browser.Session.pas	107	
+E	Tests/Test.DeepBase.Browser.Session.pas	116	
+E	Tests/Test.DeepBase.Browser.Session.pas	183	
+E	Tests/Test.DeepBase.Browser.Session.pas	195	
+E	Tests/Test.DeepBase.Browser.Session.pas	207	
+E	Tests/Test.DeepBase.CLI.SSH.pas	592	
+E	Tests/Test.DeepBase.CLI.SSH.pas	606	
+E	Tests/Test.DeepBase.CLI.SSH.pas	1044	
+E	Tests/Test.DeepBase.CLI.SSH.pas	1063	
+E	Tests/Test.DeepBase.CLI.SSH.pas	1112	
+E	Tests/Test.DeepBase.Configuration.pas	935	
+E	Tests/Test.DeepBase.Configuration.pas	968	
+E	Tests/Test.DeepBase.Diagnose.pas	724	
+E	Tests/Test.DeepBase.Governance.ConfigRegistrar.pas	205	
+E	Tests/Test.DeepBase.LockContention.pas	73	
+E	Tests/Test.DeepBase.LockContention.pas	372	
+E	Tests/Test.DeepBase.LockContention.pas	400	
+E	Tests/Test.DeepBase.LockContention.pas	430	
+E	Tests/Test.DeepBase.LockContention.pas	458	
+E	Tests/Test.DeepBase.LockContention.pas	488	
+E	Tests/Test.DeepBase.LockContention.pas	516	
+E	Tests/Test.DeepBase.LockContention.pas	564	
+E	Tests/Test.DeepBase.LogAggregator.pas	658	
+E	Tests/Test.DeepBase.ObjectPool.pas	414	
+E	Tests/Test.DeepBase.ObjectPool.pas	440	
+E	Tests/Test.DeepBase.Payment.pas	283	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	237	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	263	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	286	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	309	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	335	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	359	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	387	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	426	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	478	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	504	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	531	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	557	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	583	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	610	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	652	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	679	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	723	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	752	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	781	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	828	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	852	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	876	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	901	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	935	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	976	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	1002	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	1023	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	1054	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	1080	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	1115	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	1135	
+E	Tests/Test.DeepBase.PerformanceSuite.pas	1157	
+E	Tests/Test.DeepBase.Serialization.pas	1176	
+E	Tests/Test.DeepBase.Serialization.pas	1287	
+E	Tests/Test.DeepBase.SingleInstance.pas	234	
+E	Tests/Test.DeepBase.SingleInstance.pas	243	
+E	Tests/Test.DeepBase.SingleInstance.pas	267	
+E	Tests/Test.DeepBase.SplashScreen.pas	211	
+E	Tests/Test.DeepBase.SplashScreen.pas	218	
+E	Tests/Test.DeepBase.SplashScreen.pas	225	
+E	Tests/Test.DeepBase.TrayIcon.pas	123	
+E	Tests/Test.DeepBase.TrayIcon.pas	129	
+E	Tests/Test.DeepBase.TrayIcon.pas	254	
+E	Tests/Test.DeepBase.Updater.pas	920	
+E	Tests/Test.DeepBase.Updater.pas	932	
+E	Tests/Test.DeepBase.Updater.pas	1039	
+E	Tests/Test.DeepBase.VirtualScroll.pas	677	
+E	Tests/Test.DeepBase.VirtualScroll.pas	824	
+E	Tests/Test.DeepBase.VirtualScroll.pas	839	
+F	Tests/Regression/Test.Regression.BUG009_LoggingRace.pas	163	并发日志写入完成，无数据损坏
+F	Tests/Regression/Test.Regression.BUG013_RSASignature.pas	110	验证通过：RSA 签名长度应该远大于简单 SHA256+Base64
+F	Tests/Regression/Test.Regression.BUG013_RSASignature.pas	178	RSA 验证仅在 Windows 平台可用
+F	Tests/Regression/Test.Regression.BUG059_JsonDeserializationType.pas	122	未授权类型拒绝测试过代码审查确认
+F	Tests/Regression/Test.Regression.BUG062_PluginSandbox.pas	220	合法插件路径验证通过
+F	Tests/Regression/Test.Regression.BUG070_LogInjection.pas	121	换行符转义测试过代码审查确认
+F	Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas	192	GCM tamper detection verified by Crypto unit tests
+F	Tests/Regression/Test.Regression.BUG332_WeChatSchemaRegistryResolve.pas	172	WeChat39x adapter validation passed
+F	Tests/Test.DeepBase.Browser.CDP.pas	578	Destroy during polling did not crash
+F	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	134	Navigation failed (may be network issue)
+F	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	156	Invalid URL handled without crash
+F	Tests/Test.DeepBase.Browser.Recovery.Integration.pas	413	start/stop cycle completed without hang
+F	Tests/Test.DeepBase.Browser.Session.Impl.pas	151	GoBack executed without crash. Current URL: 
+F	Tests/Test.DeepBase.Browser.Session.Impl.pas	317	Click executed via CSS selector
+F	Tests/Test.DeepBase.Browser.Session.Impl.pas	320	Click failed (element may not exist): 
+F	Tests/Test.DeepBase.Browser.Session.Impl.pas	347	TypeText failed: 
+F	Tests/Test.DeepBase.Browser.Session.Impl.pas	370	AddCookie executed without exception
+F	Tests/Test.DeepBase.Browser.Session.Impl.pas	388	ClearCookies executed. Remaining cookies: 
+F	Tests/Test.DeepBase.Browser.Session.Impl.pas	406	GetCookies returned JSONArray with 
+F	Tests/Test.DeepBase.Browser.Session.Impl.pas	411	GetCookies returned nil (no cookies or not supported)
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	163	No element with ID found on test page
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	200	Value attribute retrieved: 
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	204	No text input found on test page
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	224	Click executed on visible element
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	228	Element not visible - click skipped
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	257	No text input found on test page
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	276	Select option executed
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	280	No select element found on test page
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	307	Element not visible on test page
+F	Tests/Test.DeepBase.Browser.WebElement.Impl.pas	336	No input element found on test page
+F	Tests/Test.DeepBase.Desktop.Screen.Click.RegionLocator.pas	426	无可用桌面会话：抓取失败已按 fail-loud 抛出
+F	Tests/Test.DeepBase.Exception.pas	141	Install class method exists and is callable
+F	Tests/Test.DeepBase.FeatureFlags.pas	1379	OnFlagChanged requires method pointer, not compatible with anonymous procedures
+F	Tests/Test.DeepBase.FMX.LLMChatFrame.pas	72	Destructor cancellation logic verified in source code
+F	Tests/Test.DeepBase.FMX.LLMChatFrame.pas	84	Destructor wait logic verified in source code
+F	Tests/Test.DeepBase.FMX.LLMChatFrame.pas	97	Cancel logic verified in source code
+F	Tests/Test.DeepBase.FMX.UpdateDialog.pas	163	DownloadAndInstall called successfully
+F	Tests/Test.DeepBase.FMX.UpdateDialog.pas	244	Cancel called successfully after download
+F	Tests/Test.DeepBase.FMX.UpdateDialog.pas	256	Mobile platform check is implemented via {$IF DEFINED(IOS) OR DEFINED(ANDROID)}
+F	Tests/Test.DeepBase.Manager.pas	161	未初始化时调?Finalize 没有抛出异常
+F	Tests/Test.DeepBase.Payment.Integration.pas	487	BCrypt encrypt-decrypt round-trip test skipped on non-Windows
+F	Tests/Test.DeepBase.Theme.pas	228	主题切换成功
+F	Tests/Test.SeedTool.pas	390	Tampering detected via exception: 
