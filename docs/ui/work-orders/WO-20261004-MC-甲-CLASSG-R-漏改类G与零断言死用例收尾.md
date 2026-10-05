@@ -84,6 +84,37 @@ end;
 - `Success` 返回值被丢弃是真缺陷 ⇒ 补上对 `Success` 的断言，并配一个正对照（合法 URL 必须 `Success=True`），否则「一律 False」也能让断言绿。
 - 若该用例依赖真实浏览器环境而本机不可用，转 `Assert.Ignore` 并在回执说明。
 
+### 三之附、同族全仓扫描（2026-10-05 主控裁定增补，驳回甲的「无工单、无人认领」报告）
+
+甲在 RUNLOGCAP-R2 回执里报「本件仍无工单、无人认领」。**该报告与台账不符**：本件就是本单 §三，判据 R4 的执行人就是甲本人。主控已复核工单原文与台账 #108 件③。甲不得以「无人认领」为由搁置。
+
+同时，甲只报了这**一**件，但同族不止一件。主控用下面的尺子全仓复扫，实测 **6 站**（扫面 `Tests/**` 361 个 `.pas`）：
+
+**尺子（三步，可复算，甲必须原样复跑后对账）**：
+
+1. 词法化：剥 `{$...}` 编译指令与单引号字符串字面量。**字符串必须行内剥离**——Object Pascal 字符串字面量不可跨行，跨行正则会连代码一起吞掉（主控第一版脚本即此错，导致已知缺陷站被整段吞成 `#`，复扫归零的假象）。
+2. 取 interface 段类声明中 `[Test]` 修饰的 `procedure/function` 名集合 T；implementation 段按 `TClass.Method` **限定形**定位实现体，用 begin/end 嵌套计数定界（**不能**匹配到第一个 `end;` 就停，那会截断体质）。
+3. 取该体 `var` 段的局部名集合 L；体内 `局部 := X.Y(...)` 赋值后，该局部名在其后（含后续 40 行）不再出现 ⇒ 「取了不用」候选站。
+
+**主控锚点数（2026-10-05 HEAD，甲须复跑对账，不一致就报差异，不得照抄）**：
+
+| 类 | 判据 | 站数 | 逐站 |
+|---|---|---|---|
+| **A 假绿** | 赋值后所在体质内零 `Assert.*`，或唯一断言不依赖该值 | **2** | `Tests/Test.DeepBase.Browser.CDPSession.Impl.pas:153` `TestNavigateToInvalidURLHandling` ← `Success`（本单件③，且 fixture 未注册）；`Tests/Test.DeepBase.Payment.Integration.pas:257` `Test_Decrypt_KnownVector` ← `Decrypted` |
+| **B 死局部** | 块内有独立真断言，仅局部为死变量 | 3 | `Tests/Test.DeepBase.Browser.Async.pas:40` ← `LTask`；`Tests/Test.DeepBase.Browser.Events.pas:155` ← `LSub`；`Tests/Test.DeepBase.FeatureFlags.pas:1181` ← `Flag` |
+| **存疑** | 块定界落在 `for` 循环内，需人工判 | 1 | `Tests/Test.DeepBase.IntentClarification.Round2.PBT.pas:249` ← `LExpertEmpty` |
+| 合计 | | **6** | |
+
+**A 类第二站已有主**：`Test_Decrypt_KnownVector` 在 `WO-20261004-MC-甲-ZEROASSERT` 的机读清单 `CodeReview/20261004-AUDIT-甲-CLASSG-证据/判据9-零断言用例全仓清单.tsv` **第 77 行**（该站同时是「零断言」+「取了不用」复合缺陷，且 fixture 已注册、在主套件里真跑并报告绿）。本单不重复处置，但甲须在本单回执登记这条交叉引用，证明它不是无人认领的第三站。
+
+**必做（本单范围内）**：
+
+1. 原样复跑尺子，与上表 **6 站**对账；差值逐条报主控。
+2. **A 类逐站处置，不许只登记**：补真断言 + 正对照，或转 `Assert.Ignore` 并说明为什么不能补。B 类与存疑站可「删死局部 / 显式登记保留理由」二选一。
+3. **尺子口径必须与 `WO-20261004-MC-甲-TAUTOLOGY` 兼容**：TAUTOLOGY 治「有断言但恒真」，本单治「取了不用 / 不验」，同属「看起来在验、实际不验」家族，共用同一套词法化与块定界规则。**两单不许产出两把互不相容的尺子**；若 TAUTOLOGY 单先跑完，直接复用其词法化代码并在回执说明。
+4. **验收必须含 fixture 注册态**：本件修完后，`Test.DeepBase.Browser.CDPSession.Impl.pas` 要么注册进 `Tests/DeepBaseTests.dpr` 并实际跑出用例数，要么该用例转 `Assert.Ignore` 并说明。否则改完仍不进任何计数、四道门仍照不到——那等于没修。
+5. 驳斥「与 GATECAP 同批」：GATECAP 是主控自办单，禁动区是 `09_工程脚本/**`，只立规则不产 `.pas` 修复；本缺陷的修复面在 `Tests/*.pas`，属甲。两者可共用尺子，不能共用交付物。
+
 ---
 
 ## 四、必做：订正判据 5 的一处过头表述
@@ -126,7 +157,7 @@ HEAD 共 15 处 `Assert.Ignore`：14 处在 3 个未注册进 dpr 的 Browser �
 | R1 全仓类 G 归零 | 主控复扫 HEAD，类 G = **0**（非「已处置范围内归零」） |
 | R2 两件漏改有牙齿 | 各附一份变异跑录，由绿转红 |
 | R3 BUG013 死用例复活或显式 Ignore | 该方法体 `Assert` 计数 > 0，或为 `Assert.Ignore`；注释恢复原貌 |
-| R4 `TestNavigateToInvalidURLHandling` | 补 `Success` 断言 + 正对照，或转 Ignore 并说明 |
+| R4 `TestNavigateToInvalidURLHandling` 同族收口 | ① A 类 2 站逐站补真断言+正对照或转 Ignore；② B 类 3 站与存疑 1 站有处置记录；③ 全仓复扫 A 类 = 0 且与主控 6 站锚点对账差值已报；④ 该 fixture 已注册并跑出用例，或该用例转 Ignore 并说明 |
 | R5 判据 5 表述订正 | 回执写明 `AllowedTypes` 在 `Core/DeepBase.EventBus.pas` 存在 |
 | R6 纪律 | 一笔 H15、四门 EXIT=0、零产品代码、未 push |
 
