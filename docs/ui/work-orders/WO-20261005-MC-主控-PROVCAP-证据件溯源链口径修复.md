@@ -65,6 +65,23 @@ CodeReview/**/*.bin  -text
 
 ---
 
+## 三之附、增补项 D：文件名三处不一致（2026-10-05 由 RUNLOGCAP-R 验收结论 §三-5 派生）
+
+同一份原始字节溯源 JSON，仓内出现**两个名字**：
+
+| 位置 | 写的名字 | 实际归档件 |
+|---|---|---|
+| 甲提交信息 `62a2cc8` | `capture-provenance.json` | — |
+| MANIFEST §五:98 | `capture-provenance.json` | — |
+| `Scripts/capture_test_run.ps1:149` 产出名 | `capture-provenance.json` | — |
+| **实际归档件** | — | **`RUNLOGCAP-受控脚本实跑-溯源.json`** |
+
+这是 RUNLOGCAP 已报过的「JSON 记名 vs 归档改名」**同类问题的第二次出现**（第一次是 `decodedLog` 记 `run-utf8.log`、归档改名）。
+
+本项随 §一 双口径一并处置：双 SHA 表须逐件写**归档件的真实文件名**，并在表后注明脚本产出名与归档名不一致这一事实，由口径说明兜底，**不要求甲改 §五**（改 §五 属 RUNLOGCAP-R2 范围外）。
+
+---
+
 ## 四、验收判据
 
 | # | 判据 | 通过条件 |
