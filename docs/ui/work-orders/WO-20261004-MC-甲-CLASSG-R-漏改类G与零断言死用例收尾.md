@@ -90,30 +90,76 @@ end;
 
 同时，甲只报了这**一**件，但同族不止一件。主控用下面的尺子全仓复扫，实测 **6 站**（扫面 `Tests/**` 361 个 `.pas`）：
 
-**尺子（三步，可复算，甲必须原样复跑后对账）**：
+**尺子（可复算，脚本已由主控入库，甲跑它对账，不得自行另写一把）**：
 
-1. 词法化：剥 `{$...}` 编译指令与单引号字符串字面量。**字符串必须行内剥离**——Object Pascal 字符串字面量不可跨行，跨行正则会连代码一起吞掉（主控第一版脚本即此错，导致已知缺陷站被整段吞成 `#`，复扫归零的假象）。
-2. 取 interface 段类声明中 `[Test]` 修饰的 `procedure/function` 名集合 T；implementation 段按 `TClass.Method` **限定形**定位实现体，用 begin/end 嵌套计数定界（**不能**匹配到第一个 `end;` 就停，那会截断体质）。
-3. 取该体 `var` 段的局部名集合 L；体内 `局部 := X.Y(...)` 赋值后，该局部名在其后（含后续 40 行）不再出现 ⇒ 「取了不用」候选站。
+脚本：`CodeReview/_audit_recheck/classgr_ruler_takenotread.js`（`node` 直跑，扫 `Tests/**`）。
+**甲不需要、也不被授权新建尺子脚本**——已在 `.tmp/` 写的不算，`CodeReview/_audit_recheck/` 已由主控放好，跑它。
 
-**主控锚点数（2026-10-05 HEAD，甲须复跑对账，不一致就报差异，不得照抄）**：
+口径五步（脚本即此口径的落地，文字与代码不一致时以钉死后的代码为准）：
 
-| 类 | 判据 | 站数 | 逐站 |
-|---|---|---|---|
-| **A 假绿** | 赋值后所在体质内零 `Assert.*`，或唯一断言不依赖该值 | **2** | `Tests/Test.DeepBase.Browser.CDPSession.Impl.pas:153` `TestNavigateToInvalidURLHandling` ← `Success`（本单件③，且 fixture 未注册）；`Tests/Test.DeepBase.Payment.Integration.pas:257` `Test_Decrypt_KnownVector` ← `Decrypted` |
-| **B 死局部** | 块内有独立真断言，仅局部为死变量 | 3 | `Tests/Test.DeepBase.Browser.Async.pas:40` ← `LTask`；`Tests/Test.DeepBase.Browser.Events.pas:155` ← `LSub`；`Tests/Test.DeepBase.FeatureFlags.pas:1181` ← `Flag` |
-| **存疑** | 块定界落在 `for` 循环内，需人工判 | 1 | `Tests/Test.DeepBase.IntentClarification.Round2.PBT.pas:249` ← `LExpertEmpty` |
-| 合计 | | **6** | |
+1. 词法化：剥 `{$...}` 编译指令与单引号字符串字面量。**字符串必须行内剥离**——Object Pascal 字符串字面量不可跨行，跨行正则会连代码一起吞掉。
+2. 取 interface 段类声明中 `[Test]` 修饰的 `procedure/function` 名集合 T；implementation 段按 **第 0 列**的 `TClass.Method` 限定形定位实现体，用 begin/end 嵌套计数定界。
+3. 取该体 `var` 段的局部名集合 L（**支持逗号多声明** `A, B: T;`）。
+4. 体内 `局部 := X.Y(...)` 赋值后，该局部名**在其后的方法体内**不再出现 ⇒ 「取了不用」候选站；**并且**该局部名在 `begin` 之后、本次赋值之前也未出现（否则是累加器/收尾写法，排除）。
+5. 分类：**A 假绿** = 该站所在 `[Test]` 体质内**零真断言**（`Assert.*` 中**剔除 `Assert.Ignore`**——它是环境守卫，那条分支根本没跑，不是验证）；**B 死局部** = 体质内有真断言，仅该局部为死变量。
 
-**A 类第二站已有主**：`Test_Decrypt_KnownVector` 在 `WO-20261004-MC-甲-ZEROASSERT` 的机读清单 `CodeReview/20261004-AUDIT-甲-CLASSG-证据/判据9-零断言用例全仓清单.tsv` **第 77 行**（该站同时是「零断言」+「取了不用」复合缺陷，且 fixture 已注册、在主套件里真跑并报告绿）。本单不重复处置，但甲须在本单回执登记这条交叉引用，证明它不是无人认领的第三站。
+**主控锚点（2026-10-05 HEAD）：21 站 / 10 文件，A 2 / B 19。**
+
+**A 类（本单必须归零）2 站**：
+
+| 文件:行 | 用例 | 局部 |
+|---|---|---|
+| `Tests/Test.DeepBase.Browser.CDPSession.Impl.pas:153` | `TestNavigateToInvalidURLHandling` | `Success` |
+| `Tests/Test.DeepBase.Payment.Integration.pas:257` | `Test_Decrypt_KnownVector` | `Decrypted` |
+
+**B 类（可删死局部 / 显式登记保留理由）19 站**：
+
+| 文件:行 | 用例 | 局部 | | 文件:行 | 用例 | 局部 |
+|---|---|---|---|---|---|---|
+| `Regression/Test.Regression.BUG324_WorkerQueueCallbackSafety.pas:373` | `Test_OnJobRetrying_Exception_RetryStillHappens` | `LJobId` | | `Test.DeepBase.Commerce.pas:1071` | `Test_IcsTransport_NotCompiled_FailsFast` | `Transport` |
+| `Test.DeepBase.Browser.Async.pas:40` | `Test_AsyncPattern_TTaskRun_TThreadQueue` | `LTask` | | `Test.DeepBase.Commerce.pas:1135` | `Test_VerifyAndConfirmPayment_RequiresRegisteredVerifier` | `Order` |
+| `Test.DeepBase.Browser.CDPSession.Impl.pas:258` | `TestWaitForLoadStateTimeout` | `Success` | | `Test.DeepBase.Commerce.pas:2056` | `Test_SupabaseAdapter_DefaultConfig_BlockedAsServerOnlyPrototype` | `Storage` |
+| `Test.DeepBase.Browser.Events.pas:61` | `Test_PublishAndSubscribe` | `LSub` | | `Test.DeepBase.Commerce.pas:2081` | `Test_FirebaseAdapter_DefaultConfig_BlockedAsServerOnlyPrototype` | `Storage` |
+| `Test.DeepBase.Browser.Events.pas:86` | `Test_PublishByEventType` | `LSub` | | `Test.DeepBase.FeatureFlags.pas:1181` | `Test_GetFlag_ReturnsFlag` | `Flag` |
+| `Test.DeepBase.Browser.Events.pas:110` | `Test_SubscribeWithFilter` | `LSub` | | `Test.DeepBase.Performance.pas:380` | `Benchmark_ConfigRead_Cached` | `Value` |
+| `Test.DeepBase.Browser.Events.pas:137` | `Test_UnsubscribeAll` | `LSub` | | `Test.DeepBase.Performance.pas:396` | `Benchmark_ConfigRead_Uncached` | `Value` |
+| `Test.DeepBase.Browser.Events.pas:155` | `Test_Publish_ConvenienceOverload` | `LSub` | | `Test.DeepBase.PerformanceSuite.pas:551` | `Test_SequentialRead_1KB` | `ReadData` |
+| `Test.DeepBase.CLI.SSH.pas:876` | `Test_MaxConnections_LimitsPoolSize` | `Session` | | `Test.DeepBase.PerformanceSuite.pas:577` | `Test_SequentialRead_100KB` | `ReadData` |
+| | | | | `Test.DeepBase.PerformanceSuite.pas:604` | `Test_SequentialRead_1MB` | `ReadData` |
+
+> **B 类里的 benchmark 站**（`Performance.pas` / `PerformanceSuite.pas` 的 `Value` / `ReadData`）是**故意取了不用**——赋值只为让 benchmark 有活干，判别力在 `R.OpsPerSecond` 的阈值断言上。这类走「显式登记保留理由」，**不许补无意义断言充数**。
+
+**两把尺子的边界（2026-10-05 甲对账后主控裁定，防止两单互相踩）**：
+
+- **本单尺子的候选集 = 有「取了不用」站点的方法**；分类 A/B 是按该体质有没有真断言。
+- **`ZEROASSERT` 尺子的候选集 = 方法体零真断言的方法**（不论有没有「取了不用」）。甲复跑得的「A 类 38 站」绝大多数**不是本族尺子的产物，是 ZEROASSERT 尺子的产物**——那 38 站是 ZEROASSERT 的地盘。
+- 两单可**共用词法化与块定界代码**，但**判据不得重叠**：本单只治「取了不用」这一形态；「零真断言」归 ZEROASSERT。**不得以「本单要求 A 类归零」为由去改 ZEROASSERT 名下的方法**，那是扩单，需主控另行授权。
+
+**A 类第二站已有主**：`Test_Decrypt_KnownVector` 在 `WO-20261004-MC-甲-ZEROASSERT` 的机读清单 `CodeReview/20261004-AUDIT-甲-CLASSG-证据/判据9-零断言用例全仓清单.tsv` **第 77 行**（该站同时是「零断言」+「取了不用」复合缺陷，且 fixture 已注册、在主套件里真跑并报告绿）。本单不处置它，但甲须在本单回执登记这条交叉引用。
 
 **必做（本单范围内）**：
 
-1. 原样复跑尺子，与上表 **6 站**对账；差值逐条报主控。
-2. **A 类逐站处置，不许只登记**：补真断言 + 正对照，或转 `Assert.Ignore` 并说明为什么不能补。B 类与存疑站可「删死局部 / 显式登记保留理由」二选一。
-3. **尺子口径必须与 `WO-20261004-MC-甲-TAUTOLOGY` 兼容**：TAUTOLOGY 治「有断言但恒真」，本单治「取了不用 / 不验」，同属「看起来在验、实际不验」家族，共用同一套词法化与块定界规则。**两单不许产出两把互不相容的尺子**；若 TAUTOLOGY 单先跑完，直接复用其词法化代码并在回执说明。
-4. **验收必须含 fixture 注册态**：本件修完后，`Test.DeepBase.Browser.CDPSession.Impl.pas` 要么注册进 `Tests/DeepBaseTests.dpr` 并实际跑出用例数，要么该用例转 `Assert.Ignore` 并说明。否则改完仍不进任何计数、四道门仍照不到——那等于没修。
-5. 驳斥「与 GATECAP 同批」：GATECAP 是主控自办单，禁动区是 `09_工程脚本/**`，只立规则不产 `.pas` 修复；本缺陷的修复面在 `Tests/*.pas`，属甲。两者可共用尺子，不能共用交付物。
+1. 跑 `CodeReview/_audit_recheck/classgr_ruler_takenotread.js`，与上表 **21 站**对账；差值逐条报主控。**不得自行另写尺子**。
+2. **A 类第一站（件③）必须归零**：补真断言 + 正对照，或转 `Assert.Ignore` 并说明为什么不能补。A 类第二站只登记交叉引用。
+3. **B 类 19 站逐站给处置**（删死局部 / 显式登记保留理由），benchmark 类走登记。
+4. **尺子口径必须与 `WO-20261004-MC-甲-TAUTOLOGY` 兼容**：TAUTOLOGY 治「有断言但恒真」，本单治「取了不用」，同属「看起来在验、实际不验」家族，共用同一套词法化与块定界规则。**两单不许产出两把互不相容的尺子**；若 TAUTOLOGY 单先跑完，复用其词法化实现并在回执说明。
+5. **验收必须含 fixture 注册态**：本件修完后，`Test.DeepBase.Browser.CDPSession.Impl.pas` 要么注册进 `Tests/DeepBaseTests.dpr` 并实际跑出用例数，要么该用例转 `Assert.Ignore` 并说明。否则改完仍不进任何计数、四道门仍照不到——那等于没修。
+6. 驳斥「与 GATECAP 同批」：GATECAP 是主控自办单，禁动区是 `09_工程脚本/**`，只立规则不产 `.pas` 修复；本缺陷的修复面在 `Tests/*.pas`，属甲。两者可共用尺子，不能共用交付物。
+
+### 三之附补记、主控尺子自查（2026-10-05，甲对账打回后）
+
+甲报「6 站不可复现、按工单三步实现得 68 站」。**甲的质疑成立，主控的第一版 6 站确实不可复现。** 主控逐层复算并自纠出自己尺子的三处缺陷，其中两处是甲指出方向的、一处是主控自查追加：
+
+| # | 缺陷 | 方向 | 后果 |
+|---|---|---|---|
+| ① | 读检查用「后续 40 行」窗口 | **假阴性** | 跨方法边界，把下一个方法的同名局部误判成「已读」⇒ `Events.pas` 的 `LSub` 5 站只剩 1 站 |
+| ② | `bodyEnd` 的「撞下一个方法头」用 `^\s*` | **假阳性** | 被表达式内的匿名 `procedure` 触发，方法体被截断 ⇒ `PBT.pas:249` 的 `LExpertEmpty` 实际在 L317/L320 被读，是幻影站 |
+| ③ | 只在赋值之后判读 | **假阳性** | 累加器 `Summary := Summary.Substring(...)` 被误判未读 ⇒ `LockContention.pas:592` 幻影站 |
+| ④ | `Assert.Ignore` 计入真断言 | **分类错** | 件③ 被从 A 类假绿降成 B 类死局部（甲指出，主控复核为实） |
+
+修正后 = 上面五步口径，锚点 **21 站 / A 2 / B 19**。**第一版 6 站中 5 站存活、1 站（`PBT.pas:249`）经复算确认为幻影，已撤。** 甲复跑得 68 站与本单尺子的 21 站之差，主要是甲的候选集混入了 ZEROASSERT 尺子的 38 站（见上「两把尺子的边界」），加上甲自报的 var 段范围与逗号多声明两处缺陷。
+
+**钉死的尺子代码已入库**：`CodeReview/_audit_recheck/classgr_ruler_takenotread.js`，SHA256 `94361b11554d25aa5a39430d0d2ecb152a24694a998852a20e6c490ab7b4ba7f`。**甲不必自行写尺子脚本，也不需要新的入库授权**——主控已放好，跑它。
 
 ---
 
@@ -155,11 +201,12 @@ HEAD 共 15 处 `Assert.Ignore`：14 处在 3 个未注册进 dpr 的 Browser �
 | 判据 | 达标条件 |
 |---|---|
 | R1 全仓类 G 归零 | 主控复扫 HEAD，类 G = **0**（非「已处置范围内归零」） |
+| R7 尺子钉死不可自改 | 甲复跑 `classgr_ruler_takenotread.js` 的脚本 SHA256 = 工单记录值，或已报主控说明为何不符；**不出现第二把尺子** |
 | R2 两件漏改有牙齿 | 各附一份变异跑录，由绿转红 |
 | R3 BUG013 死用例复活或显式 Ignore | 该方法体 `Assert` 计数 > 0，或为 `Assert.Ignore`；注释恢复原貌 |
-| R4 `TestNavigateToInvalidURLHandling` 同族收口 | ① A 类 2 站逐站补真断言+正对照或转 Ignore；② B 类 3 站与存疑 1 站有处置记录；③ 全仓复扫 A 类 = 0 且与主控 6 站锚点对账差值已报；④ 该 fixture 已注册并跑出用例，或该用例转 Ignore 并说明 |
+| R4 `TestNavigateToInvalidURLHandling` 同族收口 | ① 件③补真断言 + 正对照，或转 `Assert.Ignore` 并说明；② B 类 19 站逐站有处置记录；③ 全仓复扫本族尺子（`classgr_ruler_takenotread.js`）A 类 = **1 站以内**（件③归零；`Test_Decrypt_KnownVector` 归 ZEROASSERT，本单只登记交叉引用），且与主控 21 站锚点对账差值已报；④ 该 fixture 已注册并跑出用例，或该用例转 Ignore 并说明 |
 | R5 判据 5 表述订正 | 回执写明 `AllowedTypes` 在 `Core/DeepBase.EventBus.pas` 存在 |
-| R6 纪律 | 一笔 H15、四门 EXIT=0、零产品代码、未 push |
+| R6 纪律 | 一笔 H15、四门 EXIT=0、零产品代码、未 push。**尺子脚本零改动**（跑 `classgr_ruler_takenotread.js`，SHA256 与工单记录不符就要么报主控、要么自己复算说明，**不得自行改尺子凑数**） |
 
 ---
 
