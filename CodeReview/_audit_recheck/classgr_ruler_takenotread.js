@@ -1,4 +1,19 @@
-// 「取了不用」尺子 v6 —— 主控最终口径
+// 「取了不用」尺子 v7 —— 主控口径（v6 + 注释掩蔽修正）
+// v7 修正（2026-10-06，源自 CLASSG-R 返工验收实测）：v6 的 strip 只抹 `{$...}` 与 `'...'`，
+//   **不抹 `//` 行注释与 `{...}` 块注释** ⇒ 「赋值后被读」判据会把注释里提到的同名标识符
+//   当成读取，令「取了不用」站点凭空消失（假阴性）。实测三向探针坐实：裸死局部被报、
+//   加一行同名注释后该站消失、真读局部正确不报。
+//   修法：字符串先抹成 `#`，再抹 `//` 至行尾与 `{...}`（非 `{$`）——**顺序不可颠倒**，
+//   否则字符串里的 `//`（如 'http://x'）会提前截断、反而制造假阳性。
+//   口径变更会影响历史锚点，故须重测 HEAD 与工作树两侧并留档。
+// v7 实测锚点（2026-10-06 主控入库时同步复测）：HEAD `79ba31a` = 25 站 / A 3 / B 22（12 文件）；
+//   工作树（甲 CLASSG-R 返工未提交态）= 10 站 / A 2 / B 8（5 文件）。**v6 报的 21 / 6 是注释掩蔽下的假低值**。
+//   本次新暴露 4 站（v6 全部永久掩蔽）：`Test.DeepBase.Graph.pas:1194,1195` ← `C2`/`C3`（掩蔽者是行尾
+//   `// C2 and C3`）；`Test.SeedTool.pas:208` ← `HMAC`（**A 类**——唯一真断言整行在 `//` 注释里）；
+//   `Test.SeedTool.pas:259` ← `Encrypted1`（掩蔽者是行尾 `// 解密后的数据应和原数据相同`）。
+// v6 = v5（40行窗口改体内、方法头限定第0列、Assert.Ignore 剔出真断言）+ 累积器假阳性修正
+// 累积器假阳性：`Summary := Summary.Substring(...)` 的 Summary 在赋值前（if Summary.EndsWith）已读，
+//   属累积/收尾写法，「只在赋值后判读」会误判未读 ⇒ 追加：begin 之后、赋值之前若已出现该名，排除。
 // v6 = v5（40行窗口改体内、方法头限定第0列、Assert.Ignore 剔出真断言）+ 累积器假阳性修正
 // 累积器假阳性：`Summary := Summary.Substring(...)` 的 Summary 在赋值前（if Summary.EndsWith）已读，
 //   属累积/收尾写法，「只在赋值后判读」会误判未读 ⇒ 追加：begin 之后、赋值之前若已出现该名，排除。
@@ -7,7 +22,9 @@ const root = 'D:/_Progs/02Business/DeepBase/Tests';
 const files = [];
 (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); e.isDirectory() ? walk(p) : /\.pas$/i.test(e.name) && files.push(p); } })(root);
 const strip = s => s.replace(/\{\$[^}\n]*\}/g, m => m.replace(/[^\n]/g, ' '))
-  .replace(/'(?:''|[^'\n])*'/g, m => m.replace(/[^\n]/g, '#'));
+  .replace(/'(?:''|[^'\n])*'/g, m => m.replace(/[^\n]/g, '#'))
+  .replace(/\/\/[^\n]*/g, m => m.replace(/[^\n]/g, ' '))
+  .replace(/\{(?!\$)[^}\n]*\}/g, m => m.replace(/[^\n]/g, ' '));
 function bodyEnd(lines, h) {
   let i = h, depth = 0, st = false;
   while (i < lines.length) {
