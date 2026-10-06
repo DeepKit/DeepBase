@@ -487,3 +487,68 @@ Assert.IsFalse(Success,
 | 门禁 | eol 0 / encoding 0 / mojibake 0 / evidence-encoding 0 / contract-gate 1（存量） |
 | 禁动区 / push | 零触碰 / **未 push** |
 | **结论** | **ACCEPTED —— CLASSG-R 结案**；3+1 项新进入条件转 `WO-20261006-MC-甲-ORPHANFIX` |
+
+---
+
+## 十、收尾自查：DCU 残留归因与处置（第六笔，追加于 §八 之后）
+
+### 十-一、原检查自身被自己的输出驳回
+
+§九 收尾时那条组合检查里，DCU 段的 `echo "(空=已清)"` 与同一命令 `find` 的输出**互相矛盾**：
+`find` 打出 5 条 `Core/*.dcu`，紧跟其后的回显却断言该目录已清。**写死结论的检查行不是检查**——
+它只在自己成立时才成立，一旦不成立就会把一个未经复核的结论留在交付件里。已按此改写为「先取读数、再下判断」。
+
+### 十-二、全部读数（本节全部亲自复算，非采信任何一方自报）
+
+| 项 | 读数 |
+|---|---|
+| 源目录 `.dcu` 总数（`Core` `Features` `Persistence` `VCL` `FMX` `Governance` `Tests` `Tests/Regression` `Tests/Integration` `Tests/Acceptance` `Tests/Architecture` `ThirdParty` `doQry` `Tools`） | **66 件**（Core 51 / Features 7 / VCL 8） |
+| 其中 2026-10-05 23:59 之前已存在 | **0 件**（即全部为今日产物，源目录此前确为干净态） |
+| `Tools/SeedTool/*.dcu` | **0 件** |
+| `Tests/**` 下 `.dcu` | **0 件** |
+| `.gitignore` | `*.dcu` 见第 2 行与第 113 行 ⇒ **入库影响 0** |
+| 被 git 跟踪的 `.dcu` | **0 件** |
+
+### 十-三、归因：我的两个探针可排除，但 23:10 那次编译归不了我
+
+| 判据 | 结果 |
+|---|---|
+| 我的探针（`run_pair.py` POSCTRL 23:07:28 / `probe_seedtool.py` SEEDTOOL 23:08:28）落点 | `E:\temp\mc-probe-seedtool\*/dcu`，`-N0` 指定仓外输出目录 |
+| 探针目录现状 | 仅剩两个 `.py`，`probe.dpr` 与 `dcu/` 已由脚本清理；`E:\temp` 全盘 `*.dcu` = **0 件** |
+| 若探针泄漏，`Tools/SeedTool` 下应有 `.dcu` | **实测 0 件** ⇒ 探针未污染源目录 |
+| 66 件的 birth time | 全部落在 **2026-10-06 23:10:01–05** 一个约 4 秒的编译突发内（`stat -c %w`） |
+| 23:10:01–05 我的会话在做什么 | 会话时间线逐个对过：23:09:40 `git hash-object`、23:09:58 `git rev-parse HEAD:`、23:10:14 `sha256sum`、23:10:26 `ls .tmp/` + `git worktree list` —— **无任何编译命令** |
+| 66 件的依赖闭包 | 含 `DeepBase.HB.Core`、`DeepBase.VCL.DeepShell.*`、`DeepBase.VCL.HB.*`、`DeepBase.LLM.*`，**不是**我两个探针（WakeWord 夹具 / SeedTool 夹具）的闭包 |
+| 其他嫌疑 | 无 dcc64/bds/msbuild 进程；计划任务 `DeepCompareProbeTest` 已 Disabled 且末次运行 2026-09-16；`.git/hooks/post-checkout`、`post-commit` 均为 Qoder AI tracker、不编译；本仓当前仅本会话一个活跃会话文件 |
+
+**结论分两层，不混写：**
+
+1. **可证**：两个探针对源目录的污染为 **0**。⇒ ORPHANFIX v2 §三 G7「探针 dpr 未入库、DCU 残留已清」在本主控侧**成立**（仅约束主控自己的探针，不代甲背书）。
+2. **不可证**：23:10:01–05 那次产生 66 件 DCU 的编译**归不了我，也没找到执行者**。按「我没找到 ≠ 不存在」的纪律，此处记为**未归因**，不写成「与我无关」，也不写成「甲所留」——两者都超出证据。
+
+另记一笔异常：66 件的 mtime 在观察期内被反复改写（23:16:55 → 23:36:1x → 23:40:02–05 → 之后 40 秒三次采样稳定），birth 不变。改写方同样未归因。因 `.dcu` 被 ignore，该改写对入库与溯源链**无影响**；列为待观察项。
+
+### 十-四、处置：隔离而非删除
+
+- 66 件已 `shutil.move` 至 **`E:/temp/dcu-quarantine-20261006/`**（保留原相对路径），并落 `MANIFEST.tsv`（rel_path + bytes）⇒ **可逆、可点收**，不是 `rm -rf` 一把抹掉。
+- 处置后源目录 `.dcu` = **0 件**，恢复到与今日之前一致的状态。
+- `Tests/Architecture/Test.Arch.PackageBoundaries.pas:822-828` 的规则原文已核对：`Source directories must not contain .dcu artifacts` ⇒ 这 66 件若留着，构成本条红；现已不构成。
+
+### 十-五、处置后复跑（不是「应该没问题」）
+
+| 检查 | 读数 | 与处置前比 |
+|---|---|---|
+| 主控尺子 v7-r2 | `命中文件 4；总站 7；A 2；B 5` | **一致** |
+| `git status --porcelain` | 25 条；5 条 ` M Tests/*.pas` 系 10-04 行尾态存量（`git diff --stat` 无内容差），非今日编辑 | **一致** |
+| eol 门禁 | EXIT=0，1736 文件 | 一致 |
+| encoding 门禁 | EXIT=0，1016 .pas + 877 扩展面 | 一致 |
+| mojibake 门禁 | EXIT=0，丙-B 0 处 | 一致 |
+| evidence-encoding 门禁 | EXIT=0，1398 件，E3 240 行在 21 件封顶内 | 一致 |
+| contract-gate | EXIT=1（`DeepBase.Licensing` 2 处 stable 破坏 + `DeepBase.DataBinding` 不在基线） | 一致（存量红，非本轮引入） |
+
+⇒ 隔离动作零回归；contract-gate 的 1 与 §六 记录同源，不因本节处置改变。
+
+### 十-六、本节留下的两条纪律
+
+1. **不要写死结论的检查行**。`echo "(空=已清)"` 与 `find` 同框输出即自证其伪。检查件必须「先出读数、后出判断」，判断由人（或独立步骤）基于读数下，不由 echo 下。
+2. **归因要分层写**。「我的探针干净」与「这堆东西不是我留的」是两句不同强度的话。前者有证据，后者没有；把后者写成前者，就是又一次「我没找到 ≠ 不存在」。
