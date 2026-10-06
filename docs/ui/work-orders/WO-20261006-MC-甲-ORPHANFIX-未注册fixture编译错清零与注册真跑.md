@@ -132,7 +132,24 @@
 
 ## 四、不在本单
 
-- `Tests/Test.DeepBase.Browser.CDPSession.Impl.pas`（件③ 已注册）的 10 例不可能失败问题 ⇒ 归 `WO-20261006-MC-主控-CDPSKELETON`。
-- 产品侧 `NavigateTo` 是否补 URL 校验 ⇒ 归 CDPSKELETON，本单不碰产品码。
+- 产品侧 `NavigateTo` 是否补 URL 校验 ⇒ 归 `WO-20261006-MC-主控-CDPSKELETON`，本单不碰产品码（**已裁：不加**）。
 - 恒真断言 33 站 ⇒ 归 `WO-20261004-MC-甲-TAUTOLOGY`。
 - 契约门禁 `contract-gate` 存量红 ⇒ 归既有跟踪项，本单只披露不平账。
+- `Features/DeepBase.Browser.CDP.Adapter.pas` 补 WebSocket 实现 ⇒ **CDPSKELETON 已裁 B，A 线不在本单、亦未启动**；本单只承接其 §2-R 第 3 条的契约化改写。
+
+---
+
+## 五、CDPSKELETON 裁定 B 后并入本单的追加任务（2026-10-06 主控裁定）
+
+主控已裁 `WO-20261006-MC-主控-CDPSKELETON` §2-R **选 B**（`CDPSession.Impl` 10 例降级为骨架期恒定契约断言）。改动面在 `Tests/**`，与本单同批同域，**并入本单，责任人为甲**。追加判据 **G9**：
+
+| 项 | 要求 |
+|---|---|
+| G9-1 契约化 | 10 例改为**只验恒定契约**，逐例对应 §〇 桩表中的一个具体恒定量/恒 False/恒 True 行为，不得再出现「声称验功能」的用例名 |
+| G9-2 命名 | 用例名与用例内注释均写明「骨架期契约，非功能验证」 |
+| G9-3 潜伏红清除 | `TestWaitForLoadStateTimeout` 的 `Assert.IsFalse(Success, '短超时必须等不到')` **必须删或改写**——`WaitForLoadState` 恒返 True，该断言一旦越过守卫就红，且它测的与声称的相反；改写须明写「验证的是 `WaitForLoadState` 恒 True 这条契约」 |
+| G9-4 件③收口 | 件③ 两条 URL 断言改写为验证「`NavigateTo` 恒 False」，不再暗示 URL 校验存在 |
+| G9-5 计数 | 回执中该 fixture 10 例**单独列一行，标注「不计入已验证/已覆盖」**，不得混入本单「真跑出用例」的总数里充当验证成果 |
+| G9-6 守卫 | 仍存在的「本机无浏览器 ⇒ `Assert.Pass`」守卫必须在回执逐个 fixture 报出「守卫命中数 / 总会话数」（见 §二-4） |
+
+**注意**：G9 的目的是**止住稀释**（不再让 10 个必然全绿的用例充当「验证」），**不是把 10 例变成「已验证」**。若甲把 10 例改写成全绿就计入「已验证」，即本次返工的目的落空。

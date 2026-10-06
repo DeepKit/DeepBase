@@ -90,6 +90,22 @@
 
 **注意**：选项 A 是范围/投入决策（要不要真的做浏览器自动化），不是纯技术选型，**须报老板**；选项 B 是纯技术处置，主控可自决。**未裁定前，两条路都不开工。**
 
+### 2-R. 裁定（主控 2026-10-06）：**选 B**
+
+**裁 B，不裁 A。** 依据与边界：
+
+1. **B 属纯技术处置，在自决范围内** —— 改动面只在 `Tests/**`，不新增产品能力、不动 `Features/**`、不改任何对外契约。按本仓既有授权（纯技术选型主控自决、不上交老板），本项由主控直接裁定。
+2. **不裁 A ≠ 判 A 不做，只判「现在不投入」** —— A 是产品能力投资（要不要真的做浏览器自动化），须报老板。今天**不启动 A**，但**本单不为 A 永久关门**：骨架事实已在 §〇 逐行留档，将来老板若要真做浏览器自动化，从本单 §〇 表直接接续即可，不需要重新考古。
+3. **B 的执行边界（判据化的 B，不是「改绿就算」）**：
+   - 10 例一律改为**只验骨架期恒定契约**：`IsConnected` 恒 False、`ConnectToBrowser` 恒 False、`NavigateTo` 恒 False（含越过守卫后的路径）、`SendCommand` 返 `Result.Error = 'Not implemented'`、`WaitForLoadState` 恒 True、`ExecuteScript` 恒 Null、`GetElementBoxModel` 恒 `Rect(0,0,0,0)`、`QuerySelector` 恒 nil、`CaptureScreenshot` 返空流。
+   - **用例名与用例内注释必须写明「骨架期契约，非功能验证」**，不得沿用 `TestNavigateToValidURL` / `TestWaitForLoadStateSuccess` 这类**声称验功能**的名字——名字不改，读者与后续跑录统计仍会当成功能用例计数。
+   - `TestWaitForLoadStateTimeout` 的 `Assert.IsFalse(Success, '短超时必须等不到')` 这条**必须删或改写**：`WaitForLoadState` 恒返 True，它一旦越过守卫就红，而它测的与它声称的正好相反。改写方向 = 明写「骨架期 `WaitForLoadState` 恒 True，故本断言验证的是这条恒定契约」。
+   - 件③ 的两条 URL 断言（正对照 `IsTrue(NavigateTo('about:blank'))` / 负向 `IsFalse(NavigateTo('not-a-valid-url'))`）**一并改写为验证「`NavigateTo` 恒 False」这条契约**，不再暗示 URL 校验存在。
+4. **产品侧口径不变**：`NavigateTo` **不加 URL 校验**。给一条永不执行的路径加校验，无人能验、无人受益。
+5. **计数口径不变**：该 fixture 10 例**不计入任何「已验证/已覆盖」计数**。B 的目的是**止住稀释**（不再让 10 个必然全绿的用例充当「验证」），不是把 10 例变成「已验证」。
+
+**接续归属（C4）**：B 的改动面在 `Tests/**`，与 `WO-20261006-MC-甲-ORPHANFIX` 同批同域，**并入该单**，不另立单；责任人 = 甲。主控已在该单 §四「不在本单」处反向注明本条归属，两单不得互相推空。
+
 ### 3. 裁定前的一律口径
 
 - `CDPSession.Impl` 的 10 例**不计入任何「已验证/已覆盖」计数**；
