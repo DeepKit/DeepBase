@@ -207,14 +207,15 @@ end;
 | 项 | 甲自报 | 主控复算 | 裁定 |
 |---|---|---|---|
 | DUnitX 37.0 `Assert` 无 `Ignore`/`Skip` | 无 | **确认无** | 甲的立意为实 |
-| `Assert` 类公开方法数 | 37 个 | **108 个** `class procedure/function` | 甲数错，不影响结论 |
+| `Assert` 类成员规模 | 37 个 | **108 条 `class procedure/function` 声明行 = 40 个唯一成员名**（其余为 `overload` 重载，如 `AreEqual` 一串 13 行） | 甲数错，不影响结论 |
 | `1101949` 引入站点数 | 10 处 | **15 处**（`CDPSession.Impl` 1 + `Session.Impl` 7 + `WebElement.Impl` 6 + `UpdateDialog` 1，`git show 1101949 --unified=0` 逐文件加法计数） | 甲少报 5 处 |
 | 待处置总站数 | 13 处（含 UpdateDialog） | **18 处代码站点 + 1 处注释** | 甲少报 5 处 |
 | `UpdateDialog:257` 是否在编译路径 | 「需要核实，若在我判断有遗漏」 | **不在**。`Test.DeepBase.FMX.UpdateDialog` 在 `Tests/DeepBaseTests.dpr` 的 `uses` 中 0 命中 | **甲的判断无遗漏** |
 
 **「API 不存在」的证据链（可复算）**：
-1. 全机仅两份 `DUnitX.Assert.pas`：`C:\ProgramData\delphi\DUnitX\Source\` 与 `C:\Program Files (x86)\Embarcadero\Studio\37.0\source\DunitX\`，**SHA256 逐字节相同**（`765fd68099c4489e24756de963413b0bc6b6409974ec2db73d935180bb5f2b1d`）。
-2. 两份文件里 `rg "\bIgnore\b|\bSkip\b"` **均为空**；108 个 `class` 成员中与「跳过」语义最近的只有 `Pass`（L65）/ `Fail`（L66）/ `NotImplemented`（L69）。
+1. 全机仅两份 `DUnitX.Assert.pas`：`D:\ProgramData\delphi\DUnitX\Source\` 与 `D:\Program Files (x86)\Embarcadero\Studio\37.0\source\DunitX\`（**均在 D 盘**），**SHA256 逐字节相同**（`765fd68099c4489e24756de963413b0bc6b6409974ec2db73d935180bb5f2b1d`）。
+2. 两份文件里 `rg "\bIgnore\b|\bSkip\b"` **均为空**；108 条声明行 / 40 个唯一成员中与「跳过」语义最近的只有 `Pass`（L65）/ `Fail`（L66）/ `NotImplemented`（L69）。
+   **（2026-10-06 主控复核订正：本表原写「108 个 `class` 成员」不准确——108 是声明行数（含 `overload`），40 才是唯一成员名。派单总表已同步订正，结论不受影响。）**
 3. `Tests/DeepBaseTests.dpr:13` 的 `TestDeepInsight.DUnitX` **不是含 `Ignore` 的 fork**：它只出现在 `{$IFDEF TESTDeepInsight}`（dpr:12-17、521、535）内，而 `Tests/DeepBaseTests.dproj` 的 `DCC_Define` 只有 `RELEASE`/`DEBUG` ⇒ **该 IFDEF 从未定义，是死代码**。正常构建走 `{$ELSE}` 的 `DUnitX.TestFramework` → `DUnitX.Assert`（`DUnitX.TestFramework.pas:55`）。
 4. 仓内全库唯一的 `Ignore` 方法是 `Core/DeepBase.StateMachine.pas:113/283` 的泛型状态机 `TStateConfiguration.Ignore` / `TStateMachineBuilder.Ignore`，与 `Assert` 无关。
 

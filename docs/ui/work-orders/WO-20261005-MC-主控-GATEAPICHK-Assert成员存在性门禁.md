@@ -15,16 +15,16 @@
 
 | # | 事实 | 复算方式 |
 |---|---|---|
-| 1 | 全机仅两份 `DUnitX.Assert.pas` | `find` 于 `C:\ProgramData\delphi\`、Studio 37.0 `source\`、本仓 ⇒ 仅 `C:\ProgramData\delphi\DUnitX\Source\` 与 `C:\Program Files (x86)\Embarcadero\Studio\37.0\source\DunitX\` 两份 |
+| 1 | 全机仅两份 `DUnitX.Assert.pas`（**均在 D 盘**） | `find` 于 `D:\ProgramData\delphi\`、`D:\Program Files (x86)\Embarcadero\Studio\37.0\source\`、本仓 ⇒ 仅 `D:\ProgramData\delphi\DUnitX\Source\` 与 `D:\Program Files (x86)\Embarcadero\Studio\37.0\source\DunitX\` 两份 |
 | 2 | 两份逐字节相同 | SHA256 均为 `765fd68099c4489e24756de963413b0bc6b6409974ec2db73d935180bb5f2b1d`（54469 字节） |
-| 3 | 无 `Ignore` / `Skip` | `rg "\bIgnore\b|\bSkip\b"` 两份均空；成员共 108 个 `class procedure/function` |
+| 3 | 无 `Ignore` / `Skip` | `rg "\bIgnore\b|\bSkip\b"` 两份均空；规模为 **108 条 `class procedure/function` 声明行 = 40 个唯一成员名**（其余为 `overload`） |
 | 4 | `Pass` 存在 | `DUnitX.Assert.pas:65 class procedure Pass(const message: string = '')` |
 | 5 | `TestDeepInsight.DUnitX` 不是含 `Ignore` 的 fork | 只出现于 `Tests/DeepBaseTests.dpr:12-17/521/535` 的 `{$IFDEF TESTDeepInsight}` 内；`Tests/DeepBaseTests.dproj` 的 `DCC_Define` 仅 `RELEASE`/`DEBUG` ⇒ 该 IFDEF **从未定义，是死代码**；正常构建走 `{$ELSE}` 的 `DUnitX.TestFramework`，其 `uses` 含 `DUnitX.Assert`（L55） |
 | 6 | 仓内无同名 `Assert` 类 | 全仓 `rg "class function/procedure Ignore"` 仅命中 `Core/DeepBase.StateMachine.pas:113/283` 的泛型状态机 `Ignore`，与 `Assert` 无关 |
 
 **为什么四道门看不见**：四道门（eol / encoding / mojibake / evidence-encoding）判的都是**字节与编码**，没有一道判**符号存在性**。本仓 `Tests/**` 的 fixture 是否注册进 dpr 也无门把关（ORPHANREG 一线处置注册问题，本单不掺和）。
 
-**同族不止 `Ignore`**：甲注册 `CDPSession.Impl` 后一并暴露 8 处潜伏编译错，其中 `Assert.Greater` / `Assert.Less` 同样不在 108 个成员内。本门必须**通吃全部集合外标识符**，不是只盯 `Ignore`。
+**同族不止 `Ignore`**：甲注册 `CDPSession.Impl` 后一并暴露 8 处潜伏编译错，其中 `Assert.Greater` / `Assert.Less` 同样不在 40 个成员内。**2026-10-06 主控用本口径 ad-hoc 预扫，实测仓内还有 8 站集合外标识符**：`Browser.Session.Impl:251 Greater` / `:298 GreaterOrEqual`、`Browser.WebElement.Impl:306,307 Greater`（×2）、`Speech.WakeWord:81,122,160,202 LessThanOrEquals`（×4）——**这 8 站全部落在未注册 fixture，且甲报的「51 条既存编译错」里没有 `Speech.WakeWord` 这一整个文件**。本门必须**通吃全部集合外标识符**，不是只盯 `Ignore`；且词法化必须剥 `//` 注释（否则 `Speech.Voiceprint:306` 注释里提到的 `Assert.Skip` 会造成 1 个假阳，主控第一版 ad-hoc 尺子即因此误报 9 站）。
 
 ---
 
