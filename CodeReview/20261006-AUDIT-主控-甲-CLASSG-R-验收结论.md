@@ -319,5 +319,5 @@ Assert.IsFalse(Success,
 | doc-links（回执） | EXIT=0 | **EXIT=1** |
 | 门禁 | 逐道列名 + contract-gate 披露 | 已列 4 道名，**contract-gate 未列未披** |
 | 禁动区 | 零触碰 | ✅ 零触碰 |
-| push | 未 push | ✅ 未 push（截至本结论定稿 `823eaa6`，主树领先 origin/master **36** 笔；此数为定稿时点快照，非承诺值） |
+| push | 未 push | ✅ 未 push。**领先笔数不作本单读数**——该数每入库一笔就 +1，写进已提交文档即开始腐坏（本表先后写过 35 / 36，两笔都是写完下一提交就作废）；需要时以 `git rev-list --count origin/master..master` 现取 |
 
