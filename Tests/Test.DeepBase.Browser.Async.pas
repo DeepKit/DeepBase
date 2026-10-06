@@ -31,13 +31,14 @@ procedure TBrowserAsyncTests.Test_AsyncPattern_TTaskRun_TThreadQueue;
 var
   LResult: string;
   LEvent: TEvent;
-  LTask: ITask;
   LWaitedMs: Integer;
 begin
   LResult := '';
   LEvent := TEvent.Create(nil, True, False, '');
   try
-    LTask := TTask.Run(TProc(
+    // CLASSG-R 尺子站：原写作 LTask := TTask.Run(...)，但 LTask 从未被读取（取了不用），
+    // 属死局部。TTask.Run 的启动效果由下面的 LEvent 等待与 R 断言承担，故丢弃返回值。
+    TTask.Run(TProc(
       procedure
       begin
         // Simulate async browser work

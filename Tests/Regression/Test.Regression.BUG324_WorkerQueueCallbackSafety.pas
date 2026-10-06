@@ -370,7 +370,10 @@ begin
   LJob := FQueue.CreateJob('test_retrying');
   LRetryPolicy := TRetryPolicy.Immediate(1);
   LJob.WithRetryPolicy(LRetryPolicy);
-  LJobId := FQueue.Enqueue(LJob);
+  // CLASSG-R 尺子站：原写作 LJobId := FQueue.Enqueue(LJob)，但本方法内 LJobId 从未被读取
+  // （取了不用）。本例的判别力在下面的 LCallCount >= 2 断言（验 OnJobRetrying 抛异常
+  // 不致命、handler 仍被调用 >= 2 次），故丢弃返回值。
+  FQueue.Enqueue(LJob);
   FQueue.Start;
 
   Sleep(1000);

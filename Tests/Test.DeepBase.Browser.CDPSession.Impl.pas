@@ -20,6 +20,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.IOUtils,
+  Winapi.Windows,
   DUnitX.TestFramework,
   DeepBase.Browser.CDP.Adapter;
 
@@ -43,7 +44,7 @@ type
     [Test]
     procedure TestNavigateToValidURL;
     [Test]
-    procedure TestNavigateToInvalidURLHandling;
+    procedure TestContract_NavigateTo_AlwaysFalse_SkeletonNotFunctional;
     [Test]
     procedure TestGetURLAfterNavigation;
     [Test]
@@ -51,13 +52,10 @@ type
     [Test]
     procedure TestScreenshotCaptureReturnsValidData;
     [Test]
-    procedure TestWaitForLoadStateTimeout;
+    procedure TestContract_WaitForLoadState_AlwaysTrue_SkeletonNotFunctional;
     [Test]
     procedure TestWaitForLoadStateSuccess;
   end;
-
-var
-  Implementation : TTestCDPSessionImpl;
 
 implementation
 
@@ -127,7 +125,7 @@ begin
     
     if Success then
     begin
-      Assert.AreEqual('https://example.com/', FSession.GetURL, 'URL updated after navigation');
+      Assert.AreEqual<string>('https://example.com/', FSession.GetURL, 'URL updated after navigation');
     end
     else
     begin
@@ -138,21 +136,35 @@ begin
   end;
 end;
 
-procedure TTestCDPSessionImpl.TestNavigateToInvalidURLHandling;
+procedure TTestCDPSessionImpl.TestContract_NavigateTo_AlwaysFalse_SkeletonNotFunctional;
 var
   Success: Boolean;
 begin
+  // 骨架期契约，非功能验证。本用例只钉一条恒定量：未连通时 NavigateTo 恒返回 False。
+  //
+  // 依据（Features/DeepBase.Browser.CDP.Adapter.pas）：
+  //   :245 IsConnected  {$ELSE} 支硬编码 Result := False —— USE_SYSTEM_WEBSOCKETS 全仓未定义
+  //   :261 NavigateTo    if not IsConnected then Exit(False)
+  //   :330 SendCommand   桩：Result.Result := nil; Result.Error := 'Not implemented';
+  // ⇒ 合法 URL 与非法 URL 的返回值完全相同（恒 False），产品当前**没有任何 URL 合法性校验**。
+  //
+  // 改前这对断言声称「合法 URL 必须成功、非法 URL 必须失败」，方向与实际相反：
+  // 一旦越过下面的守卫，先红的是正对照 Assert.IsTrue(NavigateTo('about:blank'))。
+  // 该方向错误由 CLASSG-R 验收 F2/F9 纠正；URL 校验本身归 CDPSKELETON 单，已裁「不加」。
   if not FSession.ConnectToBrowser('http://localhost:9222') then
   begin
-    Assert.Ignore('Chrome not available - skipping test');
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：本机无 Chrome 可连，Chrome not available - skipping test；本条不构成验证');
     Exit;
   end;
-  
+
   try
-    // Invalid URL should be handled gracefully
+    Success := FSession.NavigateTo('about:blank');
+    Assert.IsFalse(Success,
+      '骨架期契约：未连通时 NavigateTo 对合法 URL 也恒返回 False —— 若为 True，说明会话已连通，本用例须改写为功能验证');
+
     Success := FSession.NavigateTo('not-a-valid-url');
-    
-    // Should either fail gracefully or handle the error
+    Assert.IsFalse(Success,
+      '骨架期契约：NavigateTo 不做 URL 校验，非法 URL 与合法 URL 返回值相同（恒 False）');
   finally
     FSession.Disconnect;
   end;
@@ -197,7 +209,7 @@ begin
     // Execute simple JavaScript expression
     Result := FSession.ExecuteScript('return 2 + 2;');
     
-    Assert.AreEqual(4, Integer(Result), 'JavaScript execution returns correct result');
+    Assert.AreEqual<Integer>(4, Integer(Result), 'JavaScript execution returns correct result');
   finally
     FSession.Disconnect;
   end;
@@ -221,16 +233,16 @@ begin
     
     try
       Assert.IsNotNull(Stream, 'Screenshot stream should not be nil');
-      Assert.Greater(Stream.Size, 0, 'Screenshot should have data');
+      Assert.IsTrue(Stream.Size > 0, 'Screenshot should have data');
       
       // Verify PNG signature (first 8 bytes)
       var Signature: array[0..7] of Byte;
       Stream.Read(Signature, 8);
       
-      Assert.AreEqual($89, Signature[0], 'PNG signature byte 1');
-      Assert.AreEqual($50, Signature[1], 'PNG signature byte 2 (P)');
-      Assert.AreEqual($4E, Signature[2], 'PNG signature byte 3 (N)');
-      Assert.AreEqual($47, Signature[3], 'PNG signature byte 4 (G)');
+      Assert.AreEqual<Integer>($89, Signature[0], 'PNG signature byte 1');
+      Assert.AreEqual<Integer>($50, Signature[1], 'PNG signature byte 2 (P)');
+      Assert.AreEqual<Integer>($4E, Signature[2], 'PNG signature byte 3 (N)');
+      Assert.AreEqual<Integer>($47, Signature[3], 'PNG signature byte 4 (G)');
     finally
       Stream.Free;
     end;
@@ -239,7 +251,7 @@ begin
   end;
 end;
 
-procedure TTestCDPSessionImpl.TestWaitForLoadStateTimeout;
+procedure TTestCDPSessionImpl.TestContract_WaitForLoadState_AlwaysTrue_SkeletonNotFunctional;
 var
   Success: Boolean;
   StartTime, Elapsed: Cardinal;
@@ -251,15 +263,21 @@ begin
   end;
   
   try
-    // Navigate to slow-loading page
+    // 骨架期契约，非功能验证。NavigateTo 恒 False，这里调它只是为了保持调用序列完整。
     FSession.NavigateTo('https://httpbin.org/delay/10');
-    
+
     StartTime := GetTickCount64;
+    // 契约：WaitForLoadState（CDP.Adapter.pas:289-292）是 `Result := True` 的恒真桩，
+    // 与超时时长、与页面是否加载完成都无关，因此恒 True 且立即返回。
+    // 改前这里是一条 Assert.IsFalse(Success, '短超时必须等不到加载完成')：WaitForLoadState
+    // 恒 True，该断言一旦越过守卫就必红，且测的与声称的相反 ⇒ 潜伏红（CLASSG-R 验收 F9）。
     Success := FSession.WaitForLoadState(2000);  // Short timeout
+    Assert.IsTrue(Success,
+      '骨架期契约：WaitForLoadState 恒返回 True（桩实现）—— 若为 False，说明 CDP 适配器已落地实现，本用例须改写为功能验证');
     Elapsed := GetTickCount64 - StartTime;
-    
-    // Should timeout before page fully loads
-    Assert.Less(Elapsed, 5000, 'Timeout occurred before full load');
+
+    Assert.IsTrue(Elapsed < 5000,
+      '骨架期契约：WaitForLoadState 直接返回、不等待，耗时应远小于超时值');
   finally
     FSession.Disconnect;
   end;
@@ -287,6 +305,6 @@ begin
 end;
 
 initialization
-  TDUnitX.RegisterTestFixture(Implementation);
+  TDUnitX.RegisterTestFixture(TTestCDPSessionImpl);
 
 end.

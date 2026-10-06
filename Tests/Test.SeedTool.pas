@@ -259,10 +259,15 @@ begin
   Encrypted1 := TBasicProtection.EncryptSensitiveData(Original);
   Encrypted2 := TBasicProtection.EncryptSensitiveData(Original);
 
-  // 由于随机 IV，每次加密结果应该不?  Assert.AreNotEqual(Encrypted1, Encrypted2);
+  // 由于随机 IV，每次加密结果应该不同。
+  // CLASSG-R 尺子站：改前这两行是 `// 由于随机 IV，每次加密结果应该不?  Assert.AreNotEqual(...)`
+  // —— 早期 encoding 损伤把换行吃掉、断言整行落进注释，于是 Encrypted1 赋值后从未被读取
+  // （尺子 v7 剥掉行尾 `// 解密后的数据应和原数据相同` 后才暴露）。此处复原成真断言。
+  Assert.AreNotEqual<string>(Encrypted1, Encrypted2);
 
-  // 但两个都应该能正确解?  Assert.AreEqual(Original, TBasicProtection.DecryptSensitiveData(Encrypted1));
-  Assert.AreEqual(Original, TBasicProtection.DecryptSensitiveData(Encrypted2));
+  // 但两个都应该能正确解密。
+  Assert.AreEqual<string>(Original, TBasicProtection.DecryptSensitiveData(Encrypted1));
+  Assert.AreEqual<string>(Original, TBasicProtection.DecryptSensitiveData(Encrypted2));
 end;
 
 { TAntiTamperPackageTests }

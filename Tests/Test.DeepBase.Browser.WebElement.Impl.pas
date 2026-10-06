@@ -187,7 +187,7 @@ var
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Ignore('Browser not available - skipping test');
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：本机无浏览器可连，Browser not available - skipping test；本条不构成验证');
     Exit;
   end;
   
@@ -197,7 +197,7 @@ begin
   if not Assigned(Element.Handle) then
   begin
     // 改前这里是**空 begin/end**：元素没找到也算通过。
-    Assert.Ignore('测试页面上没有 input[type="text"] 元素，本例无从验证');
+    Assert.Pass('跳过原因（环境不满足，非验证）：测试页面上没有 input[type="text"] 元素，本例无从验证；本条不构成验证');
     Exit;
   end;
 
@@ -214,7 +214,7 @@ var
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Ignore('Browser not available - skipping test');
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：本机无浏览器可连，Browser not available - skipping test；本条不构成验证');
     Exit;
   end;
   
@@ -228,7 +228,7 @@ begin
   end
   else
   begin
-    Assert.Ignore('Element not visible - click skipped');
+    Assert.Pass('跳过原因（元素不可见，非验证）：Element not visible - click skipped；本条不构成验证');
   end;
 end;
 
@@ -267,7 +267,7 @@ var
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Ignore('Browser not available - skipping test');
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：本机无浏览器可连，Browser not available - skipping test；本条不构成验证');
     Exit;
   end;
   
@@ -276,7 +276,7 @@ begin
   if not Assigned(Element.Handle) then
   begin
     // 改前这里是**空 begin/end**：没有 select 元素也算通过。
-    Assert.Ignore('测试页面上没有 select 元素，本例无从验证');
+    Assert.Pass('跳过原因（环境不满足，非验证）：测试页面上没有 select 元素，本例无从验证；本条不构成验证');
     Exit;
   end;
 

@@ -1,0 +1,33 @@
+序号	尺子来源	文件	锚点行	处置后行	变量	处置	判别力所在（当前行号）	说明
+B01	官方锚点	Tests/Regression/Test.Regression.BUG324_WorkerQueueCallbackSafety.pas	373	373	LJobId	删死局部（改裸调用 + 就地 why 注释）	L382 Assert.IsTrue(LCallCount >= 2)	验 OnJobRetrying 抛异常不致命、handler 仍被调 >= 2 次
+B02	官方锚点	Tests/Test.DeepBase.Browser.Async.pas	40	39	LTask	删死局部（改裸调用 + 删 var 声明）	L63 Assert.AreEqual(wrSignaled, LEvent.WaitFor(0))；L64 Assert.AreEqual('completed', LResult)	TTask.Run 的启动效果由事件等待与 LResult 断言承担，返回的 ITask 无人读
+B03	官方锚点	Tests/Test.DeepBase.Browser.CDPSession.Impl.pas	258	263	Success	补真断言（唯一一站选「补断言」而非「删」）	L265 Assert.IsFalse(Success, 短超时必须等不到加载完成)；正对照见同文件 TestNavigateToInvalidURLHandling	Success 有真实语义（WaitForLoadState 的超时返回），删掉等于放弃判别力
+B04	官方锚点	Tests/Test.DeepBase.Browser.Events.pas	61	59	LSub	删死局部（改裸调用 + 删 var 声明）	L70/71/73 三条（事件数、类型、SessionId）	订阅句柄唯一作用是维持订阅；退订由 finally 里的 UnsubscribeAll 统一做
+B05	官方锚点	Tests/Test.DeepBase.Browser.Events.pas	86	82	LSub	同上	L93/94/95 三条	同上（按类型订阅 betCrashed）
+B06	官方锚点	Tests/Test.DeepBase.Browser.Events.pas	110	104	LSub	同上	L120 Assert.AreEqual<Integer>(2, Length(GReceivedEvents))	过滤器放行 2 条
+B07	官方锚点	Tests/Test.DeepBase.Browser.Events.pas	137	129	LSub	同上	L139 Assert.AreEqual<Integer>(0, Length(GReceivedEvents))	UnsubscribeAll 后应为 0
+B08	官方锚点	Tests/Test.DeepBase.Browser.Events.pas	155	145	LSub	同上	L155/156 两条	便捷重载
+B09	官方锚点	Tests/Test.DeepBase.CLI.SSH.pas	876	876	Session	删死局部（改裸调用 + 删 var 声明）	L881 Assert.IsTrue(SmallPool.ActiveCount <= SmallPool.MaxConnections)	池上限 3、循环取 5 次，GetSession 可返回 nil；句柄本身不参与判别
+B10	官方锚点	Tests/Test.DeepBase.Commerce.pas	1071	1071	Transport	删死局部（改裸调用 + 就地 why 注释）	L1080 Assert.IsTrue(Raised)	构造必须抛 EDeepBaseNetTransportError
+B11	官方锚点	Tests/Test.DeepBase.Commerce.pas	1135	1137	Order	删死局部（改裸调用 + 就地 why 注释）	L1149 Assert.IsTrue(Raised)	未注册 verifier 时 VerifyAndConfirmPayment 必须抛 EDeepBaseCommercePaymentError
+B12	官方锚点	Tests/Test.DeepBase.Commerce.pas	2056	2061	Storage	删死局部（改裸调用 + 就地 why 注释）	L2069 Assert.IsTrue(Raised)	Supabase 默认配置必须被拒
+B13	官方锚点	Tests/Test.DeepBase.Commerce.pas	2081	2088	Storage	删死局部（改裸调用 + 就地 why 注释）	L2096 Assert.IsTrue(Raised)	Firebase 默认配置必须被拒
+B14	官方锚点	Tests/Test.DeepBase.FeatureFlags.pas	1181	1181	Flag	删死局部（改裸调用 + 就地注释）	L1183 Assert.IsTrue(Manager.GetFlag('find-me') <> nil)	CR-4870：GetFlag 返回克隆，该断言才是判别力
+B15	官方锚点	Tests/Test.DeepBase.Performance.pas	380	380	Value	登记保留（不改代码）	L383 Assert.IsTrue(R.OpsPerSecond > 50000)	benchmark 防消除赋值：写入 Value 是为让编译器无法把被测读操作当无用代码删掉；返回值不参与断言是有意为之，不是缺陷。工单口径：禁止补无意义断言充数
+B16	官方锚点	Tests/Test.DeepBase.Performance.pas	396	396	Value	登记保留（不改代码）	L399 Assert.IsTrue(R.OpsPerSecond > 1000)	同 B15（Uncached 版）
+B17	官方锚点	Tests/Test.DeepBase.PerformanceSuite.pas	551	551	ReadData	登记保留（不改代码）	L556 Assert.IsTrue(Result.TimingStats.Mean > 0)	同 B15
+B18	官方锚点	Tests/Test.DeepBase.PerformanceSuite.pas	577	577	ReadData	登记保留（不改代码）	L582 Assert.IsTrue(Result.TimingStats.Mean > 0)	同 B15
+B19	官方锚点	Tests/Test.DeepBase.PerformanceSuite.pas	604	604	ReadData	登记保留（不改代码）	L609 Assert.IsTrue(Result.TimingStats.Mean > 0)	同 B15
+A01	官方锚点（A 类）	Tests/Test.DeepBase.Payment.Integration.pas	257	257	Decrypted	不属本族：判归 ZEROASSERT 尺子，仅登记交叉引用	（ZEROASSERT 名下，见 CLASSG 证据《判据9-零断言用例全仓清单.tsv》第 77 行）	按工单 §三之附划界，本单不以自己的名义改该站
+X01	我方尺子差值	Tests/Regression/Test.Regression.BUG342_EventBusMainThreadDrain.pas	95	95	LDestroyThread	我方尺子假阳，不改	（无）	LDestroyThread 赋值后即被 .FreeOnTerminate / .Start 读取；官方尺子因此不报，我方尺子只看「断言是否依赖该值」故误报
+X02	我方尺子差值	Tests/Test.DeepBase.AutoUpdate.pas	547	547	Ok	我方尺子假阳，不改	L552 Assert.IsFalse(Ok, ...)	Ok 正是被该断言读取；官方尺子不报
+X03	我方尺子差值	Tests/Test.DeepBase.DB.Migrations.pas	388	388	ExpectedChecksum	我方尺子假阳，不改	L405 Assert.AreEqual(ExpectedChecksum, StoredChecksum)	读取点在嵌套 try/finally 之后，超出我方尺子的判读窗口
+X04	我方尺子差值	Tests/Test.DeepBase.DB.Migrations.pas	431	431	ExpectedChecksum	我方尺子假阳，不改	L448 Assert.AreEqual(ExpectedChecksum, StoredChecksum, ...)	同 X03
+X05	我方尺子差值	Tests/Test.DeepBase.LLM.Manager.pas	512	512	Manager	不属「取了不用」，登记保留	L520 Assert.IsTrue(RaisedMsg.Contains('...LLM.FireDAC'))	Manager 唯一读点是 nil-safe 的 Manager.Free（期望路径下 Create 已抛异常、Manager 仍为 nil）；赋值不参与判别但也不能删（否则无处 Free）
+X06	我方尺子差值	Tests/Test.DeepBase.LLM.pas	644	644	LLM	不属「取了不用」，登记保留	L652 Assert.IsTrue(RaisedMsg.Contains('...LLM.FireDAC'))	同 X05
+X07	我方尺子差值	Tests/Test.DeepBase.ORM.pas	497	497	TempContext	不属「取了不用」，登记保留	L505 Assert.IsTrue(RaisedMsg.Contains('...ORM.FireDAC'))	同 X05
+X08	我方尺子差值	Tests/Test.DeepBase.Speech.Intent.LLMBackend.pas	170	169	LResult	删死局部（改裸调用 + 删 var 声明 + 就地 why 注释）	L175 Assert.AreEqual(3000, LCapturedTimeout)；L180 Pos('hello', LCapturedPrompt) > 0	返回值无人读；本例判别力是「超时与提示词确实透传给 chat func」
+A02	尺子 v7 新暴露（A 类）	Tests/Test.SeedTool.pas	208	208	HMAC	不属本族：判归 ZEROASSERT 尺子，仅登记交叉引用	（ZEROASSERT 名下，见其判据9 清单第 103 行）	唯一真断言整行在 // 注释里；按裁定不在本单，我未触碰该方法（:203-211）
+B20	尺子 v7 新暴露（F8）	Tests/Test.DeepBase.Graph.pas	1194	1194	C2	补真断言	Sibs[0]/Sibs[1] 逐个核「是 C2 或 C3」+ AreNotSame(C1, ·) 排除自身	v6 掩蔽者 = 行尾注释 // C2 and C3；只靠 Length=2 证明不了 Siblings 排除了自身。该单元已注册进 dpr，全量跑录覆盖 + 单独探针 0 错误
+B21	尺子 v7 新暴露（F8）	Tests/Test.DeepBase.Graph.pas	1195	1195	C3	同 B20（同一处改动一并覆盖）	同上	同上
+B22	尺子 v7 新暴露（F8）	Tests/Test.SeedTool.pas	259	259	Encrypted1	复原被截断注释吞掉的两条真断言	AreNotEqual<string>(Encrypted1, Encrypted2)；AreEqual<string>(Original, DecryptSensitiveData(Encrypted1))	两条断言在 HEAD 里逐字躺在注释尾巴上（encoding 损伤吃掉换行），我照原样复原成代码。该单元未注册且有 21 条既存编译错，故以「改前改后错误 multiset 相同（21=21）」+ 断言形态探针验证；详见回执 §七.2 与 §九.1

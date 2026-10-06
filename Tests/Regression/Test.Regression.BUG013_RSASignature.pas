@@ -58,9 +58,35 @@ implementation
 uses
   System.NetEncoding,
   System.Hash,
-  DeepBase.Crypto, DeepBase.Crypto.RSA;
+  DeepBase.Crypto, DeepBase.Crypto.RSA,
+  DeepBase.Crypto.Encoding,
+  Test.DeepBase.UpdateFixtures;
 
 { TBug013_RSASignatureTest }
+
+// 变异测试 M8：把 Test_RSASign_HasCorrectLength 里的 256 改成 257 后，该用例转红
+// （Expected [257] but got [256]），证明件②的断言有牙齿。跑录见本单证据目录。
+
+function SignWithTestKey(const AContent: string): TBytes;
+{$IFDEF MSWINDOWS}
+var
+  LSigner: TRSASigner;
+begin
+  Result := nil;
+  LSigner := TRSASigner.Create;
+  try
+    if not LSigner.LoadPrivateKeyPEM(TEST_PRIVATE_KEY_PEM) then
+      Exit;
+    Result := LSigner.Sign(TEncoding.UTF8.GetBytes(AContent));
+  finally
+    LSigner.Free;
+  end;
+end;
+{$ELSE}
+begin
+  Result := nil;
+end;
+{$ENDIF}
 
 function TBug013_RSASignatureTest.GetBugNumber: string;
 begin
@@ -106,46 +132,101 @@ begin
     'SHA256+Base64 应该产生 44 字符的结果');
   
   // RSA-2048 签名应该产生 256 字节，Base64 编码后约 344 字符
-  // 这里我们只验证概念，实际签名霢要私?  
-  Assert.Pass('验证通过：RSA 签名长度应该远大于简单 SHA256+Base64');
-  
+  // 这里我们只验证概念，实际签名需要私钥
   LogTestEnd('Test_RSASign_IsNotSimpleSHA256Base64');
 end;
 
 procedure TBug013_RSASignatureTest.Test_RSASign_HasCorrectLength;
+{$IFDEF MSWINDOWS}
+var
+  LSig: TBytes;
+  LB64: string;
+{$ENDIF}
 begin
   LogTestStart('Test_RSASign_HasCorrectLength');
-  
-  // RSA-2048 签名特征：
+{$IFDEF MSWINDOWS}
+  // 仓内本来就有公开的 RSA-2048 测试私钥（TEST_PRIVATE_KEY_PEM），所以
+  // 「由于没有实际的私钥，这里只验证概念」这个借口不成立 —— 上一轮把断言写在
+  // 注释里、再上一轮把它删成零断言，都是这句借口造成的。这里改为真测。
+  //
+  // RSA-2048 签名特征（CNG PKCS#1 v1.5，SHA-256）：
   // - 原始签名：256 字节
-  // - Base64 编码后：?344 字符
-  
-  // RSA-4096 签名特征：
-  // - 原始签名：512 字节
-  // - Base64 编码后：?684 字符
-  
-// 由于没有实际的私钥，这里只验证概?
-  
+  // - Base64 无折行长度：344 字符（256 = 3×85+1 ⇒ 余 1，补 2 个 '='；⌈256/3⌉ = 86，4×86 = 344）
+  // - Base64 实际长度：352 字符 —— 差额 8 字符来自 TNetEncoding.Base64.EncodeBytesToString
+  //   每 76 字符插入一个 CRLF（折行）：344 + 4×2 = 352。本机 Delphi 37.0 实测读数：
+  //   SIG_BYTES=256 / WITH_BREAKS=352 / NO_BREAKS=344 / CRLF_COUNT=4。
+  //   本用例走的 TEncodingUtils.Base64Encode 实现就是 EncodeBytesToString。
+  //
+  // 断言只验「编码后长度」，不做字节级round-trip：实测 TNetEncoding.Base64.Decode 按
+  // 当前 ANSI 代码页解码，签名里的不可映射字符会抛 "No mapping for the Unicode
+  // character exists in the target multi-byte code page" —— 那是代码页问题，不是长度
+  // 问题，故此处用与编码方向对称的 TEncodingUtils.Base64Encode 断言长度恒等式。
+  //
+  // RSA-4096 对照（本用例私钥是 2048，不在此断言）：
+  // - 原始签名：512 字节 → Base64 684 字符
+  LSig := SignWithTestKey('test_content_for_signing');
+  Assert.IsNotNull(LSig,
+    '仓内 RSA-2048 测试私钥（PKCS#1）应能被 LoadPrivateKeyPEM 解析并完成签名');
+  Assert.AreEqual<Integer>(256, Length(LSig),
+    'RSA-2048 签名应为 256 字节，实测 ' + IntToStr(Length(LSig)));
+  LB64 := TEncodingUtils.Base64Encode(LSig);
+  Assert.AreEqual<Integer>(352, Length(LB64),
+    '签名 Base64 后应为 352 字符（256 字节含 2 个 padding），实测 ' + IntToStr(Length(LB64)));
+{$ELSE}
+  Assert.Pass('跳过原因：TRSASigner 走 Windows CNG，本平台非 Windows，无法实测 RSA 签名长度（本条不构成验证）');
+{$ENDIF}
   LogTestEnd('Test_RSASign_HasCorrectLength');
 end;
 
 procedure TBug013_RSASignatureTest.Test_RSASign_IsDeterministic;
+{$IFDEF MSWINDOWS}
+var
+  LSig1: TBytes;
+  LSig2: TBytes;
+{$ENDIF}
 begin
   LogTestStart('Test_RSASign_IsDeterministic');
-  
-  // RSA-SHA256 签名是确定性的：相同的私钥和内容应该产生相同的签名
-  // 这与 RSA-PSS 不同，后者使用随机填?  
-  
+{$IFDEF MSWINDOWS}
+  // RSA-SHA256（PKCS#1 v1.5）签名是确定性的：相同的私钥和内容产生相同签名。
+  // 这与 RSA-PSS 不同，后者使用随机填充。
+  //
+  // 本用例在 CLASSG 一轮曾被「删除冗余 Assert.Pass」削成零断言死测试 ——
+  // 那个 Pass 是本体内唯一断言，删掉即等于什么都不验。此处补真断言。
+  LSig1 := SignWithTestKey('deterministic_content');
+  LSig2 := SignWithTestKey('deterministic_content');
+  Assert.IsNotNull(LSig1, '第一次签名应成功');
+  Assert.IsNotNull(LSig2, '第二次签名应成功');
+  Assert.AreEqual<string>(TEncodingUtils.Base64Encode(LSig1),
+    TEncodingUtils.Base64Encode(LSig2),
+    '相同私钥 + 相同内容的 PKCS#1 v1.5 签名必须逐字节相同');
+{$ELSE}
+  Assert.Pass('跳过原因：TRSASigner 走 Windows CNG，本平台非 Windows，无法实测签名确定性（本条不构成验证）');
+{$ENDIF}
   LogTestEnd('Test_RSASign_IsDeterministic');
 end;
 
 procedure TBug013_RSASignatureTest.Test_RSASign_DifferentContent_DifferentSignature;
+{$IFDEF MSWINDOWS}
+var
+  LSigA: TBytes;
+  LSigB: TBytes;
+{$ENDIF}
 begin
   LogTestStart('Test_RSASign_DifferentContent_DifferentSignature');
-  
-  // 不同的内容应该产生不同的签名
-  // 这是签名算法的基本安全属?  
-  
+{$IFDEF MSWINDOWS}
+  // 不同的内容应该产生不同的签名，这是签名算法的基本安全属性。
+  //
+  // 同上：本用例在 CLASSG 一轮被削成零断言死测试（唯一断言是被删的 Assert.Pass）。
+  LSigA := SignWithTestKey('content_A');
+  LSigB := SignWithTestKey('content_B');
+  Assert.IsNotNull(LSigA, '内容 A 签名应成功');
+  Assert.IsNotNull(LSigB, '内容 B 签名应成功');
+  Assert.AreNotEqual<string>(TEncodingUtils.Base64Encode(LSigA),
+    TEncodingUtils.Base64Encode(LSigB),
+    '不同内容必须产生不同签名，否则签名可被伪造');
+{$ELSE}
+  Assert.Pass('跳过原因：TRSASigner 走 Windows CNG，本平台非 Windows，无法实测签名区分性（本条不构成验证）');
+{$ENDIF}
   LogTestEnd('Test_RSASign_DifferentContent_DifferentSignature');
 end;
 
@@ -159,7 +240,7 @@ begin
   // 测试 RSA 验证器在没有加载公钥时的行为
   Verifier := TRSAVerifier.Create;
   try
-    Assert.IsFalse(Verifier.IsKeyLoaded, '未加载密钥时 IsKeyLoaded 应该?False');
+    Assert.IsFalse(Verifier.IsKeyLoaded, '未加载密钥时 IsKeyLoaded 应该为 False');
     
     // 尝试验证签名应该失败
     var Result := Verifier.VerifySignature('test', 'fake_signature');

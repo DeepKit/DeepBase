@@ -1196,6 +1196,13 @@ begin
   
   Sibs := C1.Siblings;
   Assert.AreEqual(2, Integer(Length(Sibs))); // C2 and C3
+  // CLASSG-R 尺子站：C2 / C3 原为「取了不用」（AddChild 的返回值赋值后从未被读取，
+  // 尺子 v7 剥掉行尾 `// C2 and C3` 那句注释后才暴露），只靠 Length=2 证明不了
+  // Siblings 排除了 C1 自身。改为逐个核对成员，让这两个值真正参与判别。
+  Assert.AreNotSame(C1, Sibs[0], 'Siblings 不得包含自身 C1');
+  Assert.AreNotSame(C1, Sibs[1], 'Siblings 不得包含自身 C1');
+  Assert.IsTrue((Sibs[0] = C2) or (Sibs[0] = C3), 'Sibs[0] 必须是 C2 或 C3');
+  Assert.IsTrue((Sibs[1] = C2) or (Sibs[1] = C3), 'Sibs[1] 必须是 C2 或 C3');
 end;
 
 procedure TTreeNodeTests.Test_Path;

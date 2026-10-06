@@ -54,11 +54,9 @@ end;
 { TBrowserEventsTests }
 
 procedure TBrowserEventsTests.Test_PublishAndSubscribe;
-var
-  LSub: ISubscription;
 begin
   ResetReceivedEvents;
-  LSub := TBrowserEvents.Subscribe(
+  TBrowserEvents.Subscribe(
     TEventHandler<TBrowserEvent>(
     procedure(const AEvent: TBrowserEvent)
     begin
@@ -79,11 +77,9 @@ begin
 end;
 
 procedure TBrowserEventsTests.Test_PublishByEventType;
-var
-  LSub: ISubscription;
 begin
   ResetReceivedEvents;
-  LSub := TBrowserEvents.SubscribeByType(betCrashed,
+  TBrowserEvents.SubscribeByType(betCrashed,
     TEventHandler<TBrowserEvent>(
     procedure(const AEvent: TBrowserEvent)
     begin
@@ -103,11 +99,9 @@ begin
 end;
 
 procedure TBrowserEventsTests.Test_SubscribeWithFilter;
-var
-  LSub: ISubscription;
 begin
   ResetReceivedEvents;
-  LSub := TBrowserEvents.Subscribe(
+  TBrowserEvents.Subscribe(
     TEventHandler<TBrowserEvent>(
     procedure(const AEvent: TBrowserEvent)
     begin
@@ -130,11 +124,9 @@ begin
 end;
 
 procedure TBrowserEventsTests.Test_UnsubscribeAll;
-var
-  LSub: ISubscription;
 begin
   ResetReceivedEvents;
-  LSub := TBrowserEvents.Subscribe(
+  TBrowserEvents.Subscribe(
     TEventHandler<TBrowserEvent>(
     procedure(const AEvent: TBrowserEvent)
     begin
@@ -148,11 +140,9 @@ begin
 end;
 
 procedure TBrowserEventsTests.Test_Publish_ConvenienceOverload;
-var
-  LSub: ISubscription;
 begin
   ResetReceivedEvents;
-  LSub := TBrowserEvents.Subscribe(
+  TBrowserEvents.Subscribe(
     TEventHandler<TBrowserEvent>(
     procedure(const AEvent: TBrowserEvent)
     begin

@@ -1046,7 +1046,6 @@ end;
 procedure TCommerceServiceTests.Test_IcsTransport_NotCompiled_FailsFast;
 var
   Raised: Boolean;
-  Transport: IDeepBaseHttpTransport;
   Config: TDeepBaseIcsTransportConfig;
   Request: TDeepBaseHttpTransportRequest;
   Effective: TDeepBaseHttpTransportRequest;
@@ -1068,7 +1067,9 @@ begin
 
   Raised := False;
   try
-    Transport := TDeepBaseIcsHttpTransport.Create(
+    // CLASSG-R 尺子站：原写作 Transport := ...，但 Transport 从未被读取（取了不用），属死局部。
+    // 判别力在下面 Assert.IsTrue(Raised)：构造必须抛 EDeepBaseNetTransportError。
+    TDeepBaseIcsHttpTransport.Create(
       TDeepBaseIcsTransportConfig.Create);
   except
     on E: EDeepBaseNetTransportError do
@@ -1127,12 +1128,14 @@ end;
 procedure TCommerceServiceTests.Test_VerifyAndConfirmPayment_RequiresRegisteredVerifier;
 var
   User: TCommerceUserData;
-  Order: TCommerceOrderData;
   Raised: Boolean;
 begin
   RegisterProduct('pro_year', 'desktop.pro', 9900);
   User := EnsureUser;
-  Order := FService.CreateOrder(User.UserId, 'desktop_tool', 'pro_year');
+  // CLASSG-R 尺子站：原写作 Order := FService.CreateOrder(...)，但本方法内 Order 从未被读取
+  // （取了不用），属死局部。判别力在下面 Assert.IsTrue(Raised)：未注册 verifier 时
+  // VerifyAndConfirmPayment 必须抛 EDeepBaseCommercePaymentError。
+  FService.CreateOrder(User.UserId, 'desktop_tool', 'pro_year');
 
   Raised := False;
   try
@@ -2049,11 +2052,12 @@ end;
 procedure TCommerceServiceTests.Test_SupabaseAdapter_DefaultConfig_BlockedAsServerOnlyPrototype;
 var
   Raised: Boolean;
-  Storage: ICommerceStorage;
 begin
   Raised := False;
   try
-    Storage := TSupabaseCommerceStorage.Create(
+    // CLASSG-R 尺子站：原写作 Storage := ...，但 Storage 从未被读取（取了不用），属死局部。
+    // 判别力在下面 Assert.IsTrue(Raised)：默认配置必须被拒。
+    TSupabaseCommerceStorage.Create(
       TSupabaseConfig.Create('https://sb.example.test', 'anon_key'));
   except
     on E: EDeepBaseCommerceValidationError do
@@ -2074,11 +2078,12 @@ end;
 procedure TCommerceServiceTests.Test_FirebaseAdapter_DefaultConfig_BlockedAsServerOnlyPrototype;
 var
   Raised: Boolean;
-  Storage: ICommerceStorage;
 begin
   Raised := False;
   try
-    Storage := TFirebaseCommerceStorage.Create(
+    // CLASSG-R 尺子站：原写作 Storage := ...，但 Storage 从未被读取（取了不用），属死局部。
+    // 判别力在下面 Assert.IsTrue(Raised)：默认配置必须被拒。
+    TFirebaseCommerceStorage.Create(
       TFirebaseConfig.Create('project_001', 'access_token'));
   except
     on E: EDeepBaseCommerceValidationError do

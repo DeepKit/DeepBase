@@ -239,14 +239,23 @@ procedure TRegressionTestBase.LogTestEnd(const TestName: string);
 
 ### R3「白名单防线不存在」——**错，防线存在且被强制**
 
-ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateType` 四个标识符，全部为 0，据此判「防线不存在」。**这四个名字在产品里一个都不存在，因为真名不是它们**：
+ORPHANRED grep 了 `whitelist` / `AllowedTypes` / `IsTypeAllowed` / `ValidateType` 四个标识符，全部为 0，据此判「防线不存在」。
 
-| ORPHANRED grep 的 | 产品实际 |
-|---|---|
-| `whitelist` | `ALLOWED_TYPES`（`Core/DeepBase.Serialization.pas:782`） |
-| `AllowedTypes` | `ALLOWED_TYPES` |
-| `IsTypeAllowed` | `IsAllowedType`（L779） |
-| `ValidateType` | `IsAllowedType` |
+**订正（WO-20261004-MC-甲-CLASSG-R 件④）**：本节原写「这四个名字在产品里一个都不存在，因为真名不是它们」——**这句话本身是错的**。逐个复扫（`git grep -w`，限产品目录）的真实结论：
+
+| ORPHANRED grep 的 | 产品实际 | 证据 |
+|---|---|---|
+| `whitelist` | 只在注释里出现（小写词） | `Core/DeepBase.EventBus.pas:713` |
+| `AllowedTypes` | **真实存在** | `Core/DeepBase.EventBus.pas:1239`（`IsValidEventType` 内的白名单数组局部量），另 3 处在 1268/1283/1285 |
+| `IsTypeAllowed` | 不存在（真名是 `IsAllowedType`） | `Core/DeepBase.Serialization.pas:177/779` |
+| `ValidateType` | 不存在（真名同上） | — |
+
+**结论仍是否定 ORPHANRED 的 R3，但理由要换**：防线确实存在且被强制 —— 产品里有**两道**白名单，不是一道：
+
+1. `Core/DeepBase.Serialization.pas`：`IsAllowedType`（L779）+ `ALLOWED_TYPES`（L782），在 **4 个反序列化入口** L1331 / L1714 / L1773 / L2039 强制；
+2. `Core/DeepBase.EventBus.pas`：`TEventBus.IsValidEventType`（声明 L260，实现 L1237，守卫点 L718）+ 其白名单数组 `AllowedTypes`（L1239），对事件类型做「`T` 前缀可信 + 黑名单」校验（BUG073 仍被它守住）。
+
+⇒ `Test_TypeWhitelist_Exists` 那道红是 grep 错标识符/错单元造成的**假红**，不是产品缺陷。
 
 真实实现存在，且在 **4 个反序列化入口**（L1331 / L1714 / L1773 / L2039）抛 `ESerializationException`。本单补的真断言实测**绿**，独立证实防线有效。
 

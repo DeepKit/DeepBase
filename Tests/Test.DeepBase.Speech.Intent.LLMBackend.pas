@@ -155,7 +155,6 @@ var
   LCapturedTimeout: Integer;
   LCapturedPrompt: string;
   LChatFunc: TIntentChatFunc;
-  LResult: string;
 begin
   LCapturedTimeout := -1;
   LCapturedPrompt := '';
@@ -167,7 +166,10 @@ begin
       Result := '{}';
     end;
   LBackend := CreateIntentLLMBackend(LChatFunc);
-  LResult := LBackend('hello', 'en-US', 3000,
+  // CLASSG-R 尺子站：原写作 LResult := LBackend(...) 并声明 LResult: string，但返回值
+  // 在本方法内从未被读取（取了不用）。本例的判别力全在下面的 LCapturedTimeout /
+  // LCapturedPrompt 断言（验「超时与提示词确实透传给 chat func」），故丢弃返回值。
+  LBackend('hello', 'en-US', 3000,
     TArray<string>.Create('test_intent'));
 
   Assert.AreEqual<Integer>(3000, LCapturedTimeout,

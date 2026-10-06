@@ -88,14 +88,18 @@
 `WO-20261003-MC-甲-ORPHANRED` §一 R3 的实测栏写「`Core/DeepBase.Serialization.pas` 含
 `whitelist`/`AllowedTypes`/`IsTypeAllowed`/`ValidateType` → **0**」，据此判「白名单这道防线不存在」。
 
-**它 grep 的四个标识符在产品里一个都不存在，因为真名不是它们**：
+**订正（WO-20261004-MC-甲-CLASSG-R 件④）**：本节原写「它 grep 的四个标识符在产品里一个都不存在，因为真名不是它们」——**这句话本身是错的**。逐个复扫（`git grep -w`，限产品目录 `Core/ Features/ Persistence/ FMX/ VCL/ Governance/`）的真实结论：
 
-| ORPHANRED grep 的 | 产品里实际的名字 |
-|---|---|
-| `whitelist` | `ALLOWED_TYPES`（`Core/DeepBase.Serialization.pas:782`，注释里才有 "whitelist" 一词） |
-| `AllowedTypes` | `ALLOWED_TYPES` |
-| `IsTypeAllowed` | `IsAllowedType`（L779） |
-| `ValidateType` | `IsAllowedType` |
+| ORPHANRED grep 的 | 产品里实际的名字 | 证据 |
+|---|---|---|
+| `whitelist` | 只在注释里出现（小写词） | `Core/DeepBase.EventBus.pas:713` |
+| `AllowedTypes` | **真实存在**（不是 `ALLOWED_TYPES`） | `Core/DeepBase.EventBus.pas:1239`（`IsValidEventType` 内的白名单数组局部量），另见 1268 / 1283 / 1285 |
+| `IsTypeAllowed` | 不存在，真名 `IsAllowedType` | `Core/DeepBase.Serialization.pas:177`（声明）/ `:779`（实现） |
+| `ValidateType` | 不存在，真名同上 | — |
+
+即：**4 个名字里 2 个真实存在、2 个不存在**；而存在的那个（`AllowedTypes`）属**另一道**白名单，不是 `ALLOWED_TYPES` 的别名。
+
+⇒ 结论（防线存在、R3 应翻转为「改测试」）**不变**，但支撑它的定位要按上面两条防线分别陈述，不能再说成「一个都不存在」。
 
 真实实现（**存在，且在 4 个反序列化入口被强制**）：
 
@@ -116,7 +120,18 @@ const
 
 ⇒ 本单补的真断言实测**绿**，独立证实防线有效。
 ⇒ **R3 的裁定方向应从「改产品」翻转为「改测试」**：`Test_TypeWhitelist_Exists` 那道红是
-**grep 错标识符造成的假红**，不是产品缺陷。R3 需要重判。
+**grep 错标识符/错单元造成的假红**，不是产品缺陷。R3 需要重判。
+
+事件类型那道防线（属 EventBus，与上面 Serialization 那道**不是同一物**）：
+
+```pascal
+// Core/DeepBase.EventBus.pas:1237 / 1239
+class function TEventBus.IsValidEventType(const EventType: string): Boolean;
+var
+  AllowedTypes: TArray<string>;      // 白名单前缀（声明 L260、守卫点 L718）
+```
+
+BUG073 仍由 `IsValidEventType` 守住（见 `Core/DeepBase.EventBus.pas:716` 注释）。
 
 ### R4 的「默认深度 32 过高」是个假问题
 

@@ -863,7 +863,6 @@ var
   Creds: TSSHCredentials;
   SmallPool: TSSHConnectionPool;
   I: Integer;
-  Session: TSSHSession;
 begin
   SmallPool := TSSHConnectionPool.Create(3, 300, 60, 0);  // 0 = no wait
   try
@@ -873,8 +872,10 @@ begin
     for I := 1 to 5 do
     begin
       Options.Host := Format('host%d.example.com', [I]);
-      Session := SmallPool.GetSession(Options, Creds);
-      // Pool may return nil when full
+      // 池满时 GetSession 可返回 nil（池上限 3，本循环取 5 次）。
+      // CLASSG-R 尺子站：本行原写作 Session := ... 但 Session 从未被读取（取了不用），
+      // 属死局部。真正的判别力在下面的 ActiveCount <= MaxConnections 断言。
+      SmallPool.GetSession(Options, Creds);
     end;
     
     Assert.IsTrue(SmallPool.ActiveCount <= SmallPool.MaxConnections);

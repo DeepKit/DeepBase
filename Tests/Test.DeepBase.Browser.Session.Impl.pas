@@ -136,7 +136,7 @@ procedure TTestBrowserSessionImpl.TestGoBackFailsOnInitialNavigation;
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Ignore('Browser not available - skipping test');
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：本机无浏览器可连，Browser not available - skipping test；本条不构成验证');
     Exit;
   end;
   
@@ -302,7 +302,7 @@ procedure TTestBrowserSessionImpl.TestClickViaCSSSelectorTriggersEvent;
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Ignore('Browser not available - skipping test');
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：本机无浏览器可连，Browser not available - skipping test；本条不构成验证');
     Exit;
   end;
   
@@ -317,9 +317,13 @@ begin
     // 点击本身的有效信号是「没抛异常」，删掉那句自我表扬即可。
   except
     on E: Exception do
-      // 改前吞掉异常后 Assert.Pass ⇒ 点击失败也算通过。改为 Ignore：
-      // 计入 Tests Ignored，使「没点成」在读数里可见，而不是混进 Passed。
-      Assert.Ignore('链接点击未成功（元素可能不存在）: ' + E.Message);
+      // 原为吞掉异常后 Assert.Pass ⇒ 点击失败也算通过。CLASSG 一轮把本文件 7 处
+      // Assert.Pass 换成了一个 DUnitX 37.0 根本不存在的成员（`Ignore`），想让它们计入
+      // Tests Ignored；但该版本的 Assert 类**没有** Ignore/Skip（无运行时 skip），那一改
+      // 编译不过，本单元从未注册进 dpr 故从未暴露。口径：Assert.Pass + 点明「跳过而非验证」，
+      // 恢复 1101949 的可编译形态。代价：这些「没验成」的情形不进 Ignored 计数，如实登记在
+      // CLASSG-R 回执。根因防再发由主控 GATEAPICHK 承担。
+      Assert.Pass('跳过原因（元素不可点击，非验证）：链接点击未成功（元素可能不存在）: ' + E.Message + '；本条不构成验证');
   end;
 end;
 
@@ -356,7 +360,7 @@ var
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Ignore('Browser not available - skipping test');
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：本机无浏览器可连，Browser not available - skipping test；本条不构成验证');
     Exit;
   end;
   
@@ -378,7 +382,7 @@ procedure TTestBrowserSessionImpl.TestClearCookiesRemovesAllCookies;
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Ignore('Browser not available - skipping test');
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：本机无浏览器可连，Browser not available - skipping test；本条不构成验证');
     Exit;
   end;
   
@@ -397,7 +401,7 @@ var
 begin
   if not FSession.IsOpen then
   begin
-    Assert.Ignore('Browser not available - skipping test');
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：本机无浏览器可连，Browser not available - skipping test；本条不构成验证');
     Exit;
   end;
   
@@ -405,8 +409,10 @@ begin
 
   if not Assigned(Cookies) then
   begin
-    // 改前这里是 Assert.Pass：拿不到 cookie 也算通过。改为 Ignore 使其计入 Tests Ignored。
-    Assert.Ignore('GetCookies 返回 nil（本环境无 cookie 或不支持）');
+    // 原为 Assert.Pass ⇒ 拿不到 cookie 也算通过。CLASSG 一轮把它换成一个 DUnitX 37.0
+    // 不存在的成员（`Ignore`），想让其计入 Tests Ignored（口径与代价见本文件 L320 处的
+    // 集中说明，本文件 7 处站点同此处置）。
+    Assert.Pass('跳过原因（环境/平台不适用，非验证）：GetCookies 返回 nil（本环境无 cookie 或不支持）；本条不构成验证');
     Exit;
   end;
 

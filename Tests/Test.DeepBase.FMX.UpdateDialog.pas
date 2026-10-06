@@ -253,8 +253,10 @@ begin
   // Since we can't easily test platform-specific code in unit tests,
   // we just verify the code path exists
   // 改前是无条件 Assert.Pass：body 里一行代码都没有，平台判定只写在注释里。
-  // Windows 上本用例无事可做，改为 Ignore 以便在 Tests Ignored 里可见。
-  Assert.Ignore('本用例只对 iOS/Android 有意义（{$IF DEFINED(IOS) OR DEFINED(ANDROID)}），当前平台不适用');
+  // Windows 上本用例无事可做。CLASSG 一轮此处换成了一个 DUnitX 37.0 并不存在的成员
+  // （想让它计入 Tests Ignored），该版本的 Assert 类没有 Ignore/Skip、无运行时 skip，
+  // 那一改编译不过；口径与代价见 CLASSG-R 回执 §六。
+  Assert.Pass('跳过原因（平台不适用，非验证）：本用例只对 iOS/Android 有意义（{$IF DEFINED(IOS) OR DEFINED(ANDROID)}），当前平台不适用；本条不构成验证');
 end;
 
 initialization

@@ -1174,11 +1174,12 @@ end;
 procedure TTestFeatureFlagManager.Test_GetFlag_ReturnsFlag;
 var
   Manager: TFeatureFlagManager;
-  Flag: TFeatureFlag;
 begin
   Manager := TFeatureFlagManager.Create;
   try
-    Flag := Manager.RegisterFlag('find-me');
+    // CLASSG-R 尺子站：原写作 Flag := Manager.RegisterFlag(...)，但 Flag 从未被读取（取了不用）。
+    // 判别力在下面的 GetFlag 断言（CR-4870：返回的是克隆而非内部引用），故丢弃返回值。
+    Manager.RegisterFlag('find-me');
     // CR-4870: GetFlag returns a clone, not internal reference
     Assert.IsTrue(Manager.GetFlag('find-me') <> nil,
       'GetFlag must return a valid clone');

@@ -101,6 +101,7 @@ uses
   Test.DeepBase.UIA.UnifiedActuator in 'Test.DeepBase.UIA.UnifiedActuator.pas',
   Test.DeepBase.Browser.ScriptStore in 'Test.DeepBase.Browser.ScriptStore.pas',
   Test.DeepBase.Browser.CDP in 'Test.DeepBase.Browser.CDP.pas',
+  Test.DeepBase.Browser.CDPSession.Impl in 'Test.DeepBase.Browser.CDPSession.Impl.pas',
   Test.DeepBase.Browser.Service in 'Test.DeepBase.Browser.Service.pas',
   Test.DeepBase.Inference.Types in 'Test.DeepBase.Inference.Types.pas',
   Test.DeepBase.Inference.Runtime in 'Test.DeepBase.Inference.Runtime.pas',
