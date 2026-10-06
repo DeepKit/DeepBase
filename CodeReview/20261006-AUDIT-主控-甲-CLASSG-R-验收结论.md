@@ -319,5 +319,5 @@ Assert.IsFalse(Success,
 | doc-links（回执） | EXIT=0 | **EXIT=1** |
 | 门禁 | 逐道列名 + contract-gate 披露 | 已列 4 道名，**contract-gate 未列未披** |
 | 禁动区 | 零触碰 | ✅ 零触碰 |
-| push | 未 push | ✅ 未 push（主树领先 origin/master **35** 笔） |
+| push | 未 push | ✅ 未 push（截至本结论定稿 `823eaa6`，主树领先 origin/master **36** 笔；此数为定稿时点快照，非承诺值） |
 
