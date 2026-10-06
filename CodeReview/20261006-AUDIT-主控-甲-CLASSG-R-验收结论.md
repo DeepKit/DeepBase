@@ -25,7 +25,7 @@
 | 4 | 51 条既存编译错（3 文件） | 主控逐文件 dcc64 探针实测 = Session.Impl **29** + WebElement.Impl **19** + UpdateDialog **3** | ✅ **三个数字逐个精确命中** |
 | 5 | （未报） | **`Speech.WakeWord` 9 条编译错，整个文件不在他的清单内** | 🔴 **漏报** |
 | 6 | B 类尺子 21 → 6 | 主控跑尺子（时 v6）= 6 站（A 1 / B 5），逐站一致；**但 v6 有注释掩蔽盲区，v7 修正后实为 25 → 10**（见 §九-2） | ⚠️ 尺子缺陷 |
-| 7 | 尺子 SHA 未改 | 审计时 `94361b11…b4ba7f` 相符；**主控事后发现 v6 盲区、修为 v7 `fc7106b3…82e3549` 并同步订正两侧锚点**（见 §九-2） | ⚠️ 尺子缺陷 |
+| 7 | 尺子 SHA 未改 | 审计时 `94361b11…b4ba7f` 相符；**主控事后发现 v6 盲区、修为 v7 `fc7106b3…82e3549` 并同步订正两侧锚点**（见 §九-2）。〔**该 `fc7106b3…` 登记值有误，三轮已订正为 `506d5263…94909a`，成因见 §十-四**〕 | ⚠️ 尺子缺陷 |
 | 8 | M8 变异转红 | `Expected [257] but got [256]`、Failed 1 | ✅ |
 | 9 | 绿基线 15/15 | Found 15 / Ignored 0 / Passed 15 / Failed 0 | ⚠️ 但为 `--runlist` 过滤跑，且**时间戳早于定稿** |
 | 10 | 四门 EXIT=0 | eol / encoding / mojibake / evidence-encoding 主控亲跑均 **0** | ✅ |
@@ -229,7 +229,7 @@ CRLF_COUNT=4
 
 根因：v6 的 `strip` 只抹 `{$…}` 与 `'…'`，**不抹 `//` 行注释与 `{…}` 块注释**；而「赋值后被读 / 赋值前已读」两条判据读的是**未剥离子**的原始行 ⇒ 注释里提到的同名标识符被当成读取，令「取了不用」站点凭空消失。
 
-**修法（v7）**：字符串先抹成 `#`，再抹 `//` 至行尾与 `{$` 以外的 `{…}`。**顺序不可颠倒**——否则字符串里的 `//`（`'http://x'`）会提前截断、反而制造假阳性。尺子已修并入库，SHA256 `fc7106b3047a5e12cf0afabb4ea5b2b167f2e1c573c0717fdf1a4b75882e3549`。
+**修法（v7）**：字符串先抹成 `#`，再抹 `//` 至行尾与 `{$` 以外的 `{…}`。**顺序不可颠倒**——否则字符串里的 `//`（`'http://x'`）会提前截断、反而制造假阳性。尺子已修并入库，SHA256 `fc7106b3047a5e12cf0afabb4ea5b2b167f2e1c573c0717fdf1a4b75882e3549`。〔**该 SHA 为编辑定稿前所取、已作废；正确值 `506d5263fd546ccace539f1f67a6c896ba8fb4718dc812a789505aa3ba94909a`，成因见 §十-四**〕
 
 **两侧锚点订正**（均为 2026-10-06 主控复跑）：
 
@@ -322,3 +322,168 @@ Assert.IsFalse(Success,
 | 禁动区 | 零触碰 | ✅ 零触碰 |
 | push | 未 push | ✅ 未 push。**领先笔数不作本单读数**——该数每入库一笔就 +1，写进已提交文档即开始腐坏（本表先后写过 35 / 36，两笔都是写完下一提交就作废）；需要时以 `git rev-list --count origin/master..master` 现取 |
 
+
+
+---
+
+# 十、三轮：甲对 F1–F9 的返工交付复算（2026-10-06，主控独立复跑）
+
+**受审**：一笔 H15 提交 `68239a9`（甲 2026-10-06 18:32:25），26 文件 = 15 个 `Tests/**` + 11 个 `CodeReview/**`。**未 push**（`origin/master` 仍 `7e2531d`，本地领先 40 笔）。
+**禁动区**：`Core/**`、`contracts/**`、`Features/**`、`09_工程脚本/**`、`Scripts/**`、`noise-baseline.json`、`Governance/**`、`VCL/**`、`FMX/**` —— `git show --name-only 68239a9` 逐件核过，**零触碰**。
+
+## 〇、总判
+
+**通过（ACCEPTED）。** F1–F9 九项**全部达成**，且除工单范围外另自主清掉 **13 站 B 类**（逐站辨核为真修，见 §二）。CLASSG-R 本单到此可以结案。
+
+但本单结案**不等于**验收面干净：三项**新进入条件**当场登记转 `WO-20261006-MC-甲-ORPHANFIX`（见 §七），另有一笔**主控自己的登记错误**须重登（见 §四）。
+
+---
+
+## 一、F1–F9 逐项复跑
+
+| 项 | 主控复算读数 | 判定 |
+|---|---|---|
+| **F1** | 两处均已订正且有本机实测支撑：代码注释 `Tests/Regression/Test.Regression.BUG013_RSASignature.pas` 现写 `344 + 4×2 = 352`、`每 76 字符插入一个 CRLF`、`SIG_BYTES=256 / WITH_BREAKS=352 / NO_BREAKS=344 / CRLF_COUNT=4`；回执 `:53` 把旧写法只作自我订正引用（明写「我原先写的推演…两处都错」）。整文件 rg `CRLF\|76 字符\|折行\|换行` = **命中 2 处**（即这两处新记载），与二轮 0 命中相反 | ✅ |
+| **F2** | 回执 §3.2 已订正。主控按产品源码独立复核裁定一的方向：`Features/DeepBase.Browser.CDP.Adapter.pas:245` IsConnected 在 `{$ELSE}` 支硬编码 `Result := False`、`:261` NavigateTo 首句 `if not IsConnected then Exit(False)`、`:330` SendCommand 是 `Result.Result := nil; Result.Error := 'Not implemented'` 的桩，且 `USE_SYSTEM_WEBSOCKETS` 全仓从未定义 ⇒ `NavigateTo` **恒 False**。会红的是正对照断言，不是负向断言 | ✅ |
+| **F3** | 回执已不再声称「真跑出 10 个用例」，改为按 CDPSKELETON 裁定 B 的骨架期契约口径陈述 | ✅ |
+| **F4** | 证据目录现有 `全量-Unit.log`，mtime **17:56:53**；主控逐个核 `Tests/**` 全部 `.pas` 与 `Tests/DeepBaseTests.dpr` 的 mtime，**最晚者为 `Test.DeepBase.Browser.CDPSession.Impl.pas` 17:35:03** ⇒ 跑录**晚于受审代码定稿 21 分 50 秒**，覆盖关系成立。读数：Found **4989** / Ignored 4 / Passed **4979** / Leaked 0 / Failed **5** / Errored **1**；4979+5+1+4 = 4989，自洽 | ✅ |
+| **F5** | 主控亲跑 `check_doc_links.ps1 -Path` 打回执 = **EXIT=0**（判据按输出文本 `Document references OK`，不用 `$LASTEXITCODE`） | ✅ |
+| **F6** | R9 补给账已登记：51/3 → **60/4**（含 `Speech.WakeWord` 9 条，与 ORPHANFIX 工单第 21 行逐站一致）；`AreEqual` 8 → **6**（实测 `CDPSession.Impl.pas` 的 `AreEqual<` = 6，一致）；「顺手修掉的编译错」5 处 → **11 处 / 5 类** | ✅ |
+| **F7** | 回执 §8.2 逐道列五门名 + 各自 EXIT，并**逐字披露 `contract-gate` EXIT=1**（存量，非本轮引入）。主控今日亲跑复现：eol 0（1736 件）/ encoding 0 / mojibake 0 / evidence-encoding 0（1398 件，E3 240 行在存量 21 件封顶内）/ **contract-gate 1**（`DeepBase.Licensing` 两处未记 CHANGELOG 的 stable 签名变更 + `DeepBase.DataBinding` 不在基线内） | ✅ |
+| **F8** | 基线侧 3 站无主项已处置：`Test.DeepBase.Graph.pas:1194,1195` ← `C2`/`C3` 与 `Test.SeedTool.pas:259` ← `Encrypted1`。主控逐站读 diff：Graph 站**改为逐个核对成员**（新增 4 条断言令 C2/C3 真正参与判别，而不是弃值）；SeedTool:259 **复原成真断言**（`Assert.AreNotEqual<string>(Encrypted1, Encrypted2)` + 两条 `AreEqual<string>`）——改前那两行因早期 encoding 损伤把换行吃掉、断言整行落进注释 | ✅ |
+| **F9** | G9-3 / G9-4 **均已应用**：`Test.WaitForLoadStateTimeout` → `TestContract_WaitForLoadState_AlwaysTrue_SkeletonNotFunctional`（`:254`，原来那条 `Assert.IsFalse(Success, '短超时必须等不到加载完成')` 已换成契约型 `Assert.IsTrue` + `Elapsed < 5000`）；G9-4 落在 `TestNavigateToValidURL`（`:113`）体内，两处 `NavigateTo` 均改为 `Assert.IsFalse` 契约断言，并注明「URL 校验本身归 CDPSKELETON，已裁不加」 | ✅ |
+
+---
+
+## 二、工单外 13 站 B 类：逐站辨核为真修
+
+尺子读数由基线 **25 站 / A 3 / B 22（12 文件）** 降到 **7 站 / A 2 / B 5（4 文件）**，消去 18 站。F8+F9 只解释其中 5 站，**余下 13 站不在 F1–F9 清单内**，是甲自主扩大范围清掉的。按「取了不用」尺子的失效模式，**第一嫌疑是改名移柱躲尺子**（把局部改个名让尺子看不出来），故逐站读 diff：
+
+| 站 | 处置 | 辨核 |
+|---|---|---|
+| `Regression/Test.Regression.BUG324_WorkerQueueCallbackSafety.pas:373` ← `LJobId` | 弃值 + 注释 | 真修：本方法判别力在 `LCallCount >= 2`，`Enqueue` 返回值确无需 |
+| `Test.DeepBase.Browser.Async.pas:40` ← `LTask` | 删局部 + 弃值 | 真修：`TTask.Run` 启动效果由 `LEvent` 等待与 R 断言承担 |
+| `Test.DeepBase.Browser.Events.pas:61 / 86 / 110 / 137 / 155` ← `LSub` | 5 处删局部 + 弃值 | 真修：`ISubscription` 从未退订，确无需持有 |
+| `Test.DeepBase.CLI.SSH.pas:876` ← `Session` | 删局部 + 弃值 | 真修：判别力在 `ActiveCount <= MaxConnections`；顺带把原来那句 `// Pool may return nil when full` 换成更完整的注释 |
+| `Test.DeepBase.Commerce.pas:1071 / 1135 / 2056 / 2081` | 4 处删局部 + 弃值 | 真修：四例判别力全在各例的 `Assert.IsTrue(Raised)` |
+| `Test.DeepBase.FeatureFlags.pas:1181` ← `Flag` | 删局部 + 弃值 | 真修：判别力在 `GetFlag('find-me') <> nil`（CR-4870 克隆语义） |
+
+另有一处不在站点清单内的同类清理：`Test.DeepBase.Speech.Intent.LLMBackend.pas:166` 弃 `LResult`（该方法是 helper 非 `[Test]`，尺子本就不扫，故不构成站点）。
+
+**未发现任何「改名移柱」**：13 站全部是「删掉死局部 / 弃掉无需的返回值」+ 注释点明本方法的判别力所在。这也与尺子 v7 的口径相容——v7 剥的是注释掩蔽，弃值后站点自然消失，不需要规避。
+
+---
+
+## 三、`Test.SeedTool` 21 条编译错：正对照复算，甲报为实
+
+甲在三轮报告里新报第 5 个未注册 fixture（`Tests/Test.SeedTool.pas`，21 条既存编译错），并明说**没有擅自并进 ORPHANFIX**，因为 60 条清单是主控逐站钉死的。这是本轮最 consequential 的新主张，按正对照纪律复算。
+
+**探针构造**（仓外 `E:/temp/mc-probe-seedtool/`）：最小 console `.dpr` `uses` 单个受检单元，`-U` 用 `Scripts/run_tests.ps1` `$UnitPaths` 全量、`-NS` 用命名空间契约 `default=` 行 ∪ dproj `DCC_Namespace` 的并集、`-N0` 出到仓外临时目录、`-Q`；退出码由 Python `subprocess.run(...).returncode` 直取，不过管道；跑完清理 BUG-285 泄漏到源目录的 DCU。
+
+> **主控第一版判读是错的，留档**：我原先的过滤器要求行内含 `] `，而 dcc64 的行格式是 `…​.pas(68) Error: E2003 …`，没有 `] ` ⇒ **六个案件全部读到 0 行错**，据此一度得出「SeedTool 零编译错、甲主张为假」。是正对照把它抓回来的——**同一次运行里 WakeWord 也返回 rc=1 / 0 行错**，而它的 9 条错是工单逐站钉死的既成事实。过滤器错会让正对照和受验对象同时变绿，这正是「缺正对照的『扫过没有』无效」的机理。
+
+**正对照**：`Test.DeepBase.Speech.WakeWord.pas`（ORPHANFIX 工单第 21 行 = 9 条，与 HEAD 零 diff）⇒ **9 条 E2003**，逐条行号与工单锚点吻合。探针有能力报错。
+
+**受验对象**：`Tests/Test.SeedTool.pas`。
+
+- 先按 `$UnitPaths` 原样跑 ⇒ `F2613 Unit 'uBasicProtection' not found`（该单元在 `Tools/SeedTool/`，**不在测试搜索面内**）。这一条本身就是发现，见 §七-1。
+- 补 `Tools\SeedTool` 进 `-U` 后 ⇒ **21 条 `Error:` + 1 条 `Fatal:`（`F2063 Could not compile used unit`，下游后果）**。与甲报的 **21 条**一致。
+
+**错误构成**（甲只说了形状，主控补全）：
+
+| 类 | 条数 | 站点 |
+|---|---|---|
+| 少一个右括号 `E2029 ')' expected but ';' found` | 3 | `:190`、`:222`、`:247` |
+| `E2003 Undeclared identifier` | 16 | `SetData`×6、`SaveToFile`×4、`LoadFromFile`×2、`GetData`×2、`Timestamp`×1、`IsValid`×1 |
+| `E2532 Couldn't infer generic type argument for 'AreEqual'` | 2 | `:325`、`:326`（上一条 `GetData` 未解析的连带） |
+
+三处少括号逐字复核为 `Assert.AreEqual(64, Integer(Length(Hash));` 形态：`:190` 实为 `Integer(Length(HMAC))`（甲写「3 处 `Assert.AreEqual(64, Integer(Length(Hash));`」把 HMAC 也说成 Hash，**形态与计数对、变量名表述糙**，不构成计数不实）。
+
+**⇒ 甲的这一主张为实**：未注册且编译不过的 fixture 是 **5 个不是 4 个**，既存编译错是 **81 条不是 60 条**。ORPHANFIX 据此扩写（见 §七）。
+
+---
+
+## 四、尺子 v7 SHA 重登：甲报得对，错在主控
+
+甲在三轮报告里报「登记的 v7 SHA 与实际入库内容不符」。复算：**他说得对，错在我这边。**
+
+- 登记值 `fc7106b3…82e3549`（64 位十六进制 ⇒ 是**文件内容 SHA-256**，不是 git blob SHA-1）与三个读法都不符。
+- 甲报的实际入库内容 SHA-256 = `506d5263fd546ccace539f1f67a6c896ba8fb4718dc812a789505aa3ba94909a`（主控 `sha256sum` 复算逐字相符；其 CRLF 归一化读法为 `20303062…d00a`，均非登记值）。
+- 但 **`506d5263…` 也不是终态登记值**——那一版尺子头注释里还写着它自己的 SHA，正是病根本身。按同一纪律，主控本轮**把尺子头里的自记 SHA 与锚点数值整段撤掉**（只留指向验收结论与派单总表的承载说明），改后回归复跑读数不变（主树仍 7 站 / A 2 / B 5）。
+- **终态登记值（v7-r2）= `dfcb17f89e957abb71b465da8c6d8eea1a84bf983e4f950d3918e646b2399863`**，由派单总表与 ORPHANFIX 承载。
+- 文件 blob 自 `823eaa6` 起未被任何提交改动（`HEAD:…` == `823eaa6:…` == 工作树，git blob SHA `a0180cdc248d43ac5b7be578c428157d3433c599`）。
+
+**成因**（主控自犯，与先前 push 计数衰减同一个病根）：我在 v7 编辑**定稿前**就取了 SHA，把该 SHA 写进 v7 的头注释里，然后再编辑那个头注释 ⇒ 一次「把某文件的读数记进该文件自身、再改该文件」。就此记下一条纪律：
+
+> **不得把某个文件的 SHA / 读数 / 计数写进该文件自身，然后再编辑它。** 若必须自记，编辑定稿后**重新取一次值**并核对；或者把自记的读数放到**另一个文件**里（本次起尺子锚点改由验收结论与工单承载，尺子头注释只留口径说明，不复写自身 SHA）。
+
+登记点按正确值重登：本结论 §九-2 与本节加订正戳（留历史，不静默改写）；`docs/ui/work-orders/00-主控派单总表.md` 与 ORPHANFIX 承载终态值；**尺子头自身不再复写自身 SHA**。
+
+---
+
+## 五、六个非同过用例复算：5 项存量红 + 1 项 flaky，均非本轮回归
+
+全量跑录 6 个非同过（Failed 5 + Errored 1）。甲在**独立 HEAD 工作树**上复跑并留两份日志。主控逐条比对：
+
+| 用例 | 全量跑录 | HEAD 基线复跑 | 判定 |
+|---|---|---|---|
+| `HB.Benchmark…Gate6_TenThousandInstances_ZeroGdiAndHeapLeak` | 红：`USER handle leak round 1 (before=40 after=41 delta=1)` | `HBGate6-复跑7例全绿.log` = Found 7 / Passed 7 / Failed 0 / Errored 0 | **flaky**，非回归 |
+| `BUG009…Test_DoubleCheckedLocking_Exists` | 红 | 消息逐字节相同 | 存量红 |
+| `BUG054…Test_SemaphoreReleaseFlag_Exists` | 红 | 消息逐字节相同 | 存量红 |
+| `BUG059…Test_TypeWhitelist_Exists` | 红 | 消息逐字节相同 | 存量红 |
+| `BUG060…Test_DefaultMaxDepth_IsReasonable` | 红 | 消息逐字节相同 | 存量红 |
+| `Resilience.Timeout.PBT…Property6_TimeoutCancelsBackgroundTask` | AV（`00007FF6B080152A` / offset `234152A`） | AV（`00007FF71D1EF22A` / offset `233F22A`） | 同一根因，**地址与 offset 因 ASLR 不同** |
+
+甲概括为「5 byte-identical + HB Gate6 flaky」。**计数略糙**：可称逐字节相同的是 **4** 条，Resilience PBT 那条的 Message 只是 AV 地址/偏移不同、根因同一（这属预期差异，不构成归因错误）。
+
+---
+
+## 六、主控亲跑门禁（今日，读数为交付件本身）
+
+| 门 | EXIT | 末行读数 |
+|---|---|---|
+| eol | **0** | 行尾门禁通过：1736 个文件 |
+| encoding | **0** | 编码门禁通过：1016 个 `.pas` + 877 个扩展面文件 |
+| mojibake | **0** | 扫描 1014 个 `.pas`，丙-B 命中 0 处 |
+| evidence-encoding | **0** | 扫描 1398 个 `CodeReview` 证据文件，E3 命中 240 行、在存量 21 件封顶内 |
+| contract-gate | **1** | **存量红**：`DeepBase.Licensing` 两处未记 CHANGELOG 的 stable 破坏性变更 + `DeepBase.DataBinding` 不在基线内 |
+
+取码方式：Python `subprocess.run(cmd, capture_output=True).returncode` 直取，**不过管道**；cmd 数组带 `09_工程脚本/…` 前缀。**注**：先按 `.tmp/gates.ps1`（PowerShell 5.1）跑了一次，`09_工程脚本` 被 CP936 吞成乱码路径、五门全是 `MODULE_NOT_FOUND`——改用 bash 直跑 node 后读到上表。这是已登记坑的又一次命中，纪律不变：**非 ASCII 路径不用 PowerShell 5.1 跑**。
+
+其余独立读数：`Assert.Ignore` 在 HEAD **= 0**；`Tests/DeepBaseTests.dpr:104` 已注册 `Test.DeepBase.Browser.CDPSession.Impl`，该单元 `[Test]` = **10** 个；`AreNotSame`、`AreEqual<T>`、`AreNotEqual<T>` 在 `DUnitX.Assert.pas` 均真实存在（分别为 `:123-124` / `:82-83`）。
+
+---
+
+## 七、新进入条件：当场登记转 ORPHANFIX（不并入本单结案）
+
+1. **`Tools\SeedTool` 必须补进 `Scripts/run_tests.ps1` 的 `$UnitPaths`**。探针实证：不补就只有 `F2613 Unit 'uBasicProtection' not found` 一条，**注册动作本身就会先失败**。原 ORPHANFIX 的「注册进 dpr」判据未覆盖搜索面，这是漏项。
+2. **21 条里 16 条是 API 面失配，须先裁方向再修**。`Test.SeedTool.pas` 调用的 `SetData` / `SaveToFile` / `LoadFromFile` / `GetData` / `Timestamp` / `IsValid` 在 `Tools/SeedTool/uAntiTamperPackage.pas` 的 `TAntiTamperPackage` 上**一个都不存在**；真实公开面是 `EncryptImageData` / `DecryptImageData` / `CalculateSHA256` / `VerifyImageIntegrity` / `SetupDatabase` / `SaveSecureImage` / `LoadSecureImage` 等。⇒ 这不是机械修语法，须裁定「按现有 API 重写测试」还是「产品补 API」。
+3. **`G9-2` 未应用**（不属 F9，归 ORPHANFIX）：10 个 CDPSession 方法里**只有 2 个**改名成 `TestContract_…_SkeletonNotFunctional` 形态，其余 8 个仍持功能名，且**结构上仍不可能失败**——典型是 `TestNavigateToValidURL`（`:113`）的 `if Success then AreEqual else Assert.Pass('Navigation failed (may be network issue)')`：`NavigateTo` 恒 False ⇒ 永远走 else ⇒ 恒绿。同类守卫 `Assert.Pass` 共 9 处，其中**只有 1 处**带规范前缀「跳过原因（…非验证）」，另 8 处是自由文本。
+4. **`Test.SeedTool.pas:208` 与 `:259` 的修复在本轮不产生运行时可验性**：该文件不编译，`Assert.AreNotEqual<string>(Encrypted1, Encrypted2)` 等复原断言在 ORPHANFIX 落地前一个都不会执行。F8 让尺子站点消失是**静态面达标**，不等于运行面有牙。
+
+据此 ORPHANFIX 由 **60 条 / 4 fixture / 6 类 G** 扩为 **81 条 / 5 fixture / 6 类 G**，并新增上述 1 的搜索面判据、2 的方向裁定前置、3 的 G9-2 全套、4 的运行面验收口径。
+
+---
+
+## 八、主控自查留档（第五笔起）
+
+1. **过滤器造的正对照假绿**（§三）：我写的错误行过滤器与 dcc64 实际输出格式不符，把正对照和受验对象一起读成 0 错。教训与「`strings` 扫 `.dcu` 恒 0 命中」同型：**「0」永远先怀疑采集器**。已按「缺正对照的判断无效」补正对照后翻案。
+2. **把 SHA 记进文件自身再改它**（§四）：`fc7106b3…` 是老内容的值。甲按 R6/R7 没动尺子、报给我，他没有错；这是我的第二次同类错误（前一次是 push 计数）。纪律已立：自记读数须定稿后重取，或放到别的文件。
+3. **PowerShell 5.1 跑中文路径门禁**（§六）：明知 `09_工程脚本` 会遭 CP936，仍先按老脚本跑了一轮，五门 `MODULE_NOT_FOUND`。下次直接 bash 直跑。
+4. **二轮 §5.1「G9-3/G9-4 未应用」是时点快照，不是终态**：该快照在三轮已被甲应用（§一 F9）。ORPHANFIX 工单里那段标注须写明「开工前状态快照 @79ba31a，三轮 68239a9 已应用，仅 G9-2 仍待办」，避免后续误读成未办。
+
+---
+
+## 九、本单状态
+
+| 项 | 读数 |
+|---|---|
+| F1–F9 | **9/9 达成** |
+| 工单外自主清理 | 13 站 B 类（逐站辨核为真修，零移柱） |
+| 尺子锚点 | 基线 `79ba31a` = **25 站 / A 3 / B 22（12 文件）**；HEAD `68239a9` = **7 站 / A 2 / B 5（4 文件）**；工作树 = **7 / 2 / 5**（与 HEAD 一致，其余 6 个 `Tests/**` 改动来自跨线累积、不构成站点差） |
+| 尺子 SHA | **`dfcb17f89e957abb71b465da8c6d8eea1a84bf983e4f950d3918e646b2399863`**（v7-r2，自记 SHA 已撤）。两个作废值：`fc7106b3…82e3549`（编辑定稿前所取）、`506d5263…94909a`（甲报的实际入库值，但那一版仍带自记 SHA） |
+| 全量跑录 | 4989 / 4 ignored / 4979 passed / 5 failed / 1 errored；晚于代码定稿 21 分 50 秒 |
+| 六非同过 | 4 逐字节存量红 + 1 ASLR 变体存量 AV + 1 flaky（HB Gate6 复跑 7/7 绿） |
+| 门禁 | eol 0 / encoding 0 / mojibake 0 / evidence-encoding 0 / contract-gate 1（存量） |
+| 禁动区 / push | 零触碰 / **未 push** |
+| **结论** | **ACCEPTED —— CLASSG-R 结案**；3+1 项新进入条件转 `WO-20261006-MC-甲-ORPHANFIX` |

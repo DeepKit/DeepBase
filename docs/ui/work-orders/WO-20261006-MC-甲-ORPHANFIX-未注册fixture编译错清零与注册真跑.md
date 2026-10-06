@@ -1,8 +1,9 @@
-# WO-20261006-MC-甲-ORPHANFIX 未注册 fixture 编译错清零 + 注册真跑 + 类 G 收口（P1）
+# WO-20261006-MC-甲-ORPHANFIX 未注册 fixture 编译错清零 + 注册真跑 + 类 G 收口（P1 · v2 扩写）
 
 **单号**：`WO-20261006-MC-甲-ORPHANFIX`
 **派单**：主控 2026-10-06 由 `WO-20261004-MC-甲-CLASSG-R` 验收结论当场派生
-**优先级**：**P1** —— 甲已按下停并指名报主控，属已披露未决项；且 4 个 fixture 长期不编译＝四门与跑录对它们全盲
+**优先级**：**P1** —— 甲已按下停并指名报主控，属已披露未决项；且 5 个 fixture 长期不编译＝四门与跑录对它们全盲。
+**版本**：**v2（2026-10-06 主控三轮复算后扩写）** — 范围由 **60 条 / 4 fixture / 6 类 G** 扩为 **81 条 / 5 fixture / 6 类 G**，并新增 4 项进入条件（§六）。v1 内容全部保留有效。
 **责任**：甲。**只改 `Tests/**`**。`Core/**`、`Features/**`、`VCL/**`、`FMX/**`、`09_工程脚本/**` 是禁动区，本单不得为让测试编译通过而改产品码。
 
 ---
@@ -19,15 +20,18 @@
 | `Test.DeepBase.Browser.WebElement.Impl.pas` | 19 | 19 | 0 |
 | `Test.DeepBase.FMX.UpdateDialog.pas` | 3 | 3 | 0 |
 | **`Test.DeepBase.Speech.WakeWord.pas`** | **未报** | **9** | **+9** |
-| 合计 | 51 / 3 文件 | **60 / 4 文件** | +9 |
+| **`Test.SeedTool.pas`** | **未报** | **21** | **+21** |
+| 合计 | 51 / 3 文件 | **81 / 5 文件** | +30 |
 
-`Speech.WakeWord` 与 HEAD **零 diff**（甲从未碰过它）。按 CLASSG-R 已立的 **R9 补给账纪律**，甲须在回执如实登记本次自报与复算的差值。
+`Speech.WakeWord` 与 HEAD **零 diff**（甲从未碰过它）。`Test.SeedTool.pas` 同理从未在任何 dpr/dproj 注册过。按 CLASSG-R 已立的 **R9 补给账纪律**，甲须在回执如实登记本次自报与复算的差值。
+
+**v2 增补说明（2026-10-06 主控三轮）**：`Test.SeedTool.pas` 的第 5 个 fixture 身份由甲在 CLASSG-R 三轮报告里新报，他明说**没有擅自并进本单**（「ORPHANFIX 的 60 条清单是主控逐站钉死的」）——这个停工判断正确，予以肯定。主控按正对照纪律独立复算后确认 21 条为实，据此扩写本单。
 
 **探针方法（甲可按此复算）**：写一个只 `uses` 目标单元的 console dpr，用 `Scripts/run_tests.ps1` 同一套 `-U` 搜索路径与 `-NS` 命名空间跑 `dcc64 -Q`，`grep -c 'Error:'` 计数。探针 dpr 放仓外临时目录，**不得入库、不得留在仓内**；跑完清理（主控实测 dcc64 会按 BUG-285 把依赖 DCU 写进 `Core/`、`Features/`、`VCL/` 源目录，须递归清掉，否则架构测试会红）。
 
 ---
 
-## 一、60 条错误逐站清单（主控实测，甲逐条根因）
+## 一、81 条错误逐站清单（主控实测，甲逐条根因）
 
 ### 1. `Test.DeepBase.Browser.Session.Impl.pas` — 29 条
 
@@ -78,9 +82,45 @@
 
 ---
 
+### 5. `Test.SeedTool.pas` — 21 条（**主控三轮正对照复算，甲整份漏报**）
+
+**v2 新增。** 探针实测（正对照：`Test.DeepBase.Speech.WakeWord.pas` = 9 条 E2003，与上表第 4 行逐行号吻合；探针构造见 §〇 末）⇒ `Test.SeedTool.pas` = **21 条 `Error:` + 1 条 `Fatal:`**（`F2063 Could not compile used unit`，是下游后果，不计入 21）。
+
+| 行 | 错误 | 根因 |
+|---|---|---|
+| `:190` | E2029 `')' expected but ';' found` | `Assert.AreEqual(64, Integer(Length(HMAC));` —— **少一个右括号** |
+| `:222` | E2029 同上 | `Assert.AreEqual(64, Integer(Length(Hash));` —— 同上 |
+| `:247` | E2029 同上 | 同上 |
+| `:294` | E2003 `SetData` | **API 面失配** —— `TAntiTamperPackage` 无 `SetData` |
+| `:297` | E2003 `SaveToFile` | 同上，无 `SaveToFile` |
+| `:315` `:316` | E2003 `SetData` ×2 | 同上 |
+| `:317` | E2003 `SaveToFile` | 同上 |
+| `:324` | E2003 `LoadFromFile` | 无 `LoadFromFile` |
+| `:325` | E2003 `GetData` + E2532 `Couldn't infer generic type argument for 'AreEqual'` | 无 `GetData`；E2532 是上一条的连带 |
+| `:326` | E2003 `GetData` + E2532 同上 | 同上 |
+| `:340` | E2003 `SetData` | 无 `SetData` |
+| `:342` | E2003 `SaveToFile` | 无 `SaveToFile` |
+| `:358` | E2003 `SetData` | 无 `SetData` |
+| `:359` | E2003 `Timestamp` | 无 `Timestamp` |
+| `:374` | E2003 `SetData` | 无 `SetData` |
+| `:376` | E2003 `SaveToFile` | 无 `SaveToFile` |
+| `:390` | E2003 `LoadFromFile` | 无 `LoadFromFile` |
+| `:392` | E2003 `IsValid` | 无 `IsValid` |
+
+**构成**：少括号 **3** 条 + `E2003 Undeclared identifier` **16** 条 + `E2532` **2** 条 = **21**。
+
+**这 21 条不是同一类病灶，不可一把尺子修**：
+
+- **3 条少括号**是机械语法错，直接补右括号即可。
+- **16 条 `E2003` + 2 条 `E2532` 是 API 面失配**，须先裁方向（见 §六-2）。`Tools/SeedTool/uAntiTamperPackage.pas` 的 `TAntiTamperPackage` 真实公开面是：`Initialize` / `SetupDatabase` / `UpgradeDatabase` / `ClearTable` / `ReseedMinimal` / `CalculateSHA256`（`CalculateMD5` 已 deprecated）/ `EncryptImageData` / `DecryptImageData` / `VerifyImageIntegrity` / `SaveSecureImage` / `LoadSecureImage` / `HandleSecurityViolation` / `GetDefaultConfig`，以及两个自由函数 `HexToBytes` / `BytesToHex`。测试里调的 `SetData` / `SaveToFile` / `LoadFromFile` / `GetData` / `Timestamp` / `IsValid` **一个都不存在**。
+
+**另有一条不在 21 条里、但会先拦住的搜索面问题**：`Test.SeedTool.pas:98` `uses uBasicProtection, uAntiTamperPackage;`，这两个单元在 `Tools/SeedTool/`，**不在 `Scripts/run_tests.ps1` 的 `$UnitPaths` 内**。探针实证：按现有搜索面跑只有 `F2613 Unit 'uBasicProtection' not found` 一条。⇒ 见 §六-1。
+
+---
+
 ## 二、必做
 
-### 1. 60 条编译错逐条根因并清零
+### 1. 81 条编译错逐条根因并清零
 
 **硬约束：不得发明 API。** 本单最危险的失效模式与 CLASSG-R 件⑤完全同构——「把不存在的方法写进去让编译过」。铁律：
 
@@ -92,7 +132,7 @@
 
 ### 2. 修完注册进 `Tests/DeepBaseTests.dpr` 并真跑出用例
 
-4 个单元当前在 dpr `uses` 中 **0 命中**（主控实测），从未编译 ⇒ 从未进任何跑录与门禁。修完后须注册，并跑出用例数。**注册但用例全绿而无一失败可能的，不计入「已验证」**（见 CLASSG-R 验收结论 F3 与 CDPSKELETON 单）。
+5 个单元当前在 dpr `uses` 中 **0 命中**（主控实测），从未编译 ⇒ 从未进任何跑录与门禁。修完后须注册，并跑出用例数。**注册但用例全绿而无一失败可能的，不计入「已验证」**（见 CLASSG-R 验收结论 F3 与 CDPSKELETON 单）。
 
 ### 3. 顺带收口件⑤处置新暴露的 6 个类 G
 
@@ -111,7 +151,7 @@
 
 ### 4. 环境守卫型假绿须如实登记
 
-这 4 个 fixture 大量使用「本机无浏览器 ⇒ `Assert.Pass` 跳过」型守卫（实测：`Session.Impl` 15 处、`WebElement.Impl` 13 处、`CDPSession.Impl` 14 处、`WakeWord` 1 处）。**注册后这类用例会稳定全绿而零验证**。甲须在回执逐个 fixture 报出「守卫命中的用例数 / 总会话数」，并说明哪些用例在本机与 CI 都不可能失败。
+这 5 个 fixture 大量使用「本机无浏览器 ⇒ `Assert.Pass` 跳过」型守卫（实测：`Session.Impl` 15 处、`WebElement.Impl` 13 处、`CDPSession.Impl` 14 处、`WakeWord` 1 处）。**注册后这类用例会稳定全绿而零验证**。甲须在回执逐个 fixture 报出「守卫命中的用例数 / 总会话数」，并说明哪些用例在本机与 CI 都不可能失败。
 
 ---
 
@@ -119,14 +159,17 @@
 
 | 判据 | 达标条件 |
 |---|---|
-| G1 编译清零 | 主控对 4 个文件逐个跑 dcc64 探针，`Error:` 计数 = **0**（4/4） |
-| G2 注册真跑 | 4 个单元在 `Tests/DeepBaseTests.dpr` 的 `uses` 中均有命中，且跑录里出现它们的用例（报出 Found/Passed/Failed） |
+| G1 编译清零 | 主控对 **5** 个文件逐个跑 dcc64 探针，`Error:` 计数 = **0**（**5/5**，共 81 条归零） |
+| G2 注册真跑 | **5** 个单元在 `Tests/DeepBaseTests.dpr` 的 `uses` 中均有命中，且跑录里出现它们的用例（报出 Found/Passed/Failed） |
 | G3 类 G 收口 | 上述 6 个方法体内 `Assert.*` 不止 `Assert.Pass`，或已改为显式跳过说明；主控复扫 = 0 |
 | G4 不发明 API | 主控 API 存在性尺子复扫 `Tests/**`，集合外标识符 = **0** |
 | G5 禁动区 | `Core/**`、`Features/**`、`VCL/**`、`FMX/**`、`09_工程脚本/**` 零改动；未为凑编译改产品码 |
 | G6 跑录覆盖 | 一份覆盖本单改动后代码的跑录，归档进证据目录，**时间戳须晚于所有受审 `Tests/**` 文件的定稿时间** |
 | G7 纪律 | 一笔 H15、门禁逐道写门名（含 contract-gate 存量红须披露）、未 push、探针 dpr 未入库、DCU 残留已清 |
-| G8 补给账 | 回执如实登记自报 51/3 文件 vs 复算 60/4 文件的差值（延续 CLASSG-R R9） |
+| G8 补给账 | 回执如实登记自报 51/3 文件 vs 复算 81/5 文件的差值（延续 CLASSG-R R9） |
+| G10 搜索面 | `Scripts/run_tests.ps1` 的 `$UnitPaths` 已含 `Tools\SeedTool`（主控复跑探针 = 0 条 F2613）；**注意这是 `Scripts/**` 属禁动区，甲不得自行修改，须停下报主控，由主控按 MC1 项 1 同例签发或改判** |
+| G11 方向裁定 | `Test.SeedTool.pas` 的 16 条 `E2003` 在动工前已取到主控的书面方向裁定（按现有 `TAntiTamperPackage` API 重写测试 / 或另行派单补产品 API），**不得自行发明 `SetData` 等 API 凑编译** |
+| G12 运行面 | SeedTool 修复后其用例**真进跑录**（报 Found/Passed），不能只让尺子站点消失。`Test.SeedTool.pas:208` ← `HMAC`（A 类，归 ZEROASSERT）与 `:259` ← `Encrypted1` 的修复在该文件编译不过前**一个都不会执行**，不构成运行面达标 |
 
 ---
 
@@ -163,4 +206,51 @@
 | G9-3 | `:264-266` 非但没删，反而**新增**了一条不可能通过的断言 `Assert.IsFalse(Success, '短超时（2000ms）必须等不到加载完成，WaitForLoadState 应返回 False')`，注释自陈「改前此处写入 Success 后从未读取（取了不用，CLASSG-R 尺子站）」 | 把「取了不用」做成了「补一条断言」，方向相反；`WaitForLoadState` 恒 True ⇒ **潜伏红**，只因 `ConnectToBrowser` 守卫恒命中（本机 9222 未监听）才不红 |
 | G9-4 | `:150-159` 仍保留 `IsTrue(NavigateTo('about:blank'))` + `IsFalse(NavigateTo('not-a-valid-url'))` 两条功能性断言，注释仍称「确认这条会话本身是通的」 | `NavigateTo` 恒 False ⇒ 越过守卫先红的是**正对照**，与注释声称的相反 |
 
-⇒ 本单开工时 G9-3 / G9-4 按上表原样执行，**不得沿用现有形态**。G9-1 / G9-2 / G9-5 / G9-6 随本单首次验收。
+> **时点订正（2026-10-06 主控三轮复算）**：上表是 **开工前状态快照 @ `79ba31a`**，不是终态。甲在三轮以 `68239a9` 交付时**G9-3 / G9-4 均已应用**：
+> - G9-3：`TestWaitForLoadStateTimeout` → `TestContract_WaitForLoadState_AlwaysTrue_SkeletonNotFunctional`（`:254`），那条 `Assert.IsFalse(Success, '短超时必须等不到')` 已换成契约型 `Assert.IsTrue(Success, '骨架期契约：WaitForLoadState 恒返回 True（桩实现）…')` + `Assert.IsTrue(Elapsed < 5000, …)`。
+> - G9-4：落在 `TestNavigateToValidURL`（`:113`）体内，两处 `NavigateTo` 均改为 `Assert.IsFalse` 契约断言，并注明「URL 校验本身归 CDPSKELETON，已裁不加」。
+>
+> **仍未办的是 G9-2 的一半**：10 个方法里**只有 2 个**改名成 `TestContract_…_SkeletonNotFunctional` 形态，其余 8 个仍持功能名，且**结构上仍不可能失败**——典型是 `TestNavigateToValidURL`（`:113`）的 `if Success then AreEqual else Assert.Pass('Navigation failed (may be network issue)')`：`NavigateTo` 恒 False ⇒ 永远走 else ⇒ 恒绿。同类守卫 `Assert.Pass` 在 `CDPSession.Impl.pas` 共 9 处，其中**只有 1 处**带「跳过原因（…非验证）」规范前缀，另 8 处是自由文本（`:88`/`:119`/`:132`/`:179`/`:201`/`:224`/`:261`/`:292`）。⇒ 并入 G9-2 一并验收。
+
+---
+
+## 六、v2 新增进入条件（2026-10-06 主控三轮复算，CLASSG-R 已 ACCEPTED 后登记）
+
+CLASSG-R 本单已结案（验收结论 §十），但三轮复算暴露出 4 项**新进入条件**。不并入 CLASSG-R 结案，全部转本单：
+
+### 1. `Tools\SeedTool` 必须补进 `Scripts/run_tests.ps1` 的 `$UnitPaths`（阻塞项）
+
+探针实证：`Test.SeedTool.pas:98` `uses uBasicProtection, uAntiTamperPackage;`，两单元位于 `Tools/SeedTool/`，**当前 `$UnitPaths` 只含 `Tools\CLI` 与 `Tools\WebService`**。按现有搜索面编译，DUnitX 侧先撞 `F2613 Unit 'uBasicProtection' not found` ⇒ **注册动作本身就会失败**，G1/G2 两根判据都到不了。
+
+**这条属 `Scripts/**` 禁动区，甲不得自行修改**。处置二选一，由主控裁定：
+- (a) 主控仿 MC1 项 1（`./Scripts/run_tests.ps1` 搜索面补 `Governance`）同例签发一条搜索面增补；
+- (b) 若判断 `Tools/SeedTool` 不应进测试搜索面（测试工程引生产资料是可争议的架构选择），则改判「Test.SeedTool 不注册、编译错不修，只静态登记为已知未注册 fixture」——**必须在台账写明裁它的理由，不能默不作声**。
+
+### 2. 16 条 `E2003` 是 API 面失配，须先裁方向再修（前置项）
+
+`TAntiTamperPackage` 没有 `SetData` / `SaveToFile` / `LoadFromFile` / `GetData` / `Timestamp` / `IsValid`。这不是「测试写错签名」，是**测试描述的产品能力不存在**。必须二选一并留书面记录：
+- (a) **按现有 API 重写测试**：把注意力迁到 `EncryptImageData` / `DecryptImageData` / `CalculateSHA256` / `VerifyImageIntegrity` 上（这几个确有实现，可构成真断言）；
+- (b) **产品补 API 后测试才有意义** ⇒ 停下派新单，本单不碰产品码。
+
+**无论选哪条，都不许把 `SetData` 之类加进 `uAntiTamperPackage.pas` 凑编译** —— 那是「发明 API」，与本单 §二-1 铁律直接冲突。
+
+### 3. G9-2 剩 8 例未应用（并入 §五 G9-2 一并验收）
+
+见 §五-5.1 时点订正。除改名外，还须把这 8 例的**恒绿结构**处理掉：`TestNavigateToValidURL` 的 `if Success then … else Assert.Pass` 必须改成契约型或显式跳过说明；9 处守卫 `Assert.Pass` 统一带「跳过原因（…非验证）」规范前缀。
+
+### 4. SeedTool 修复不自动产生运行面可验性（并入 G12）
+
+`Test.SeedTool.pas:208` ← `HMAC`（A 类，归 ZEROASSERT `判据9-零断言用例全仓清单.tsv`）与 `:259` ← `Encrypted1` 的修复，在 CLASSG-R 里只让**尺子站点消失**（静态面达标）。该文件不编译 ⇒ 这两处的断言一个都不执行。本单验收必须看到它们**真进跑录**，否则 G1/G2 达标而运行面仍盲。
+
+---
+
+## 七、v2 汇总
+
+| 维度 | v1 | **v2** |
+|---|---|---|
+| 编译错 | 60 条 | **81 条** |
+| fixture | 4 个 | **5 个**（+ `Test.SeedTool.pas`） |
+| 类 G | 6 个 | 6 个（不变） |
+| 判据 | G1–G9 | **G1–G12**（+ G10 搜索面 / G11 方向裁定 / G12 运行面） |
+| 新增阻塞 | — | `Tools\SeedTool` 搜索面（禁动区，须主控签发） |
+| 新增前置 | — | SeedTool 16 条 `E2003` 的 API 方向裁定 |
