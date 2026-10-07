@@ -254,3 +254,44 @@ CLASSG-R 本单已结案（验收结论 §十），但三轮复算暴露出 4 �
 | 判据 | G1–G9 | **G1–G12**（+ G10 搜索面 / G11 方向裁定 / G12 运行面） |
 | 新增阻塞 | — | `Tools\SeedTool` 搜索面（禁动区，须主控签发） |
 | 新增前置 | — | SeedTool 16 条 `E2003` 的 API 方向裁定 |
+
+---
+
+## 八、两项进入条件的主控裁定（2026-10-07，v3）
+
+> 甲在 `68239a9` 回执末句「ORPHANFIX 待主控发话即开工」。本节即「发话」：两项原挂起条件**均已裁**，不需要再等。
+
+### 八-一、条件 A：`Tools\SeedTool` 加入 `./Scripts/run_tests.ps1` 的 `$UnitPaths` —— **裁：准，窄例外**
+
+- **为什么必须加**：不补就只有 `F2613 Unit 'uAntiTamperPackage' not found`，注册动作本身先失败，81 条里一条都动不了（主控探针实证，正对照 WakeWord 9 条同格式）。
+- **先例**：`be03f2d`（WO-20261001-MC-MC1 项 1）已为 `Governance`/`doQry` 开过同样的窄例外，同为「只加一行搜索路径、不涉门禁逻辑」。
+- **范围硬限**：只允许在 `$UnitPaths` 增 **一行** `Tools\SeedTool`；`Scripts/**` 其余部分（门禁、捕获链、dcc 参数）**一律不许动**。超出一行即视为禁动区违例，按 R9 补给账。
+
+### 八-二、条件 B：16 条 API 面失配的方向 —— **裁：改测试，禁止给制品加 API**
+
+**证据（主控复算，非采信自报）：**
+
+| 查项 | 读数 |
+|---|---|
+| `TAntiTamperPackage` 成员形态 | `uAntiTamperPackage.pas:65-103` **全部为 `class function/procedure` 静态方法**，`class var FConfig/FInitialized` — **无任何实例成员、无实例状态** |
+| 测试的用法 | `Package := TAntiTamperPackage.Create; Package.SetData('testKey','testValue'); Package.Timestamp > 0; Assert.IsFalse(Package.IsValid)` — **按「实例 + 实例状态」写** |
+| `git log -S` 查 6 个 API 是否曾在 `Tools/SeedTool/` 存在 | `SetData` / `SaveToFile` / `GetData` / `IsValid` / `Timestamp` = **0 笔**；`LoadFromFile` 唯一命中是 **2025-12-11 文档提交 `946f56a`**（集成规范里提到，非代码） |
+| ⇒ 定性 | **这 6 个成员从未存在过，测试自始即为虚构**。这是「测试写错了」，**不是产品回归**，不存在「补 API 才叫修」的道理 |
+
+**制品真实 API 分两层，据此定改写落点：**
+
+| 层 | 成员 | 依赖 |
+|---|---|---|
+| 无外部依赖 | `EncryptImageData` / `DecryptImageData` / `ComputeHMACSHA256` / `VerifyImageIntegrity` / `CalculateSHA256` / `CalculateMD5`(deprecated) / `SimpleXOREncrypt` / `SimpleXORDecrypt` / `DeriveKeyBytes` / `HexToBytes` / `BytesToHex` / `GetDefaultConfig` | 无 |
+| 需 FireDAC | `SaveSecureImage` / `LoadSecureImage` / `SetupDatabase` / `UpgradeDatabase` / `ClearTable` / `ReseedMinimal` / `HandleSecurityViolation` | `TFDConnection` / `TFDTable` |
+
+**裁定三条，按顺序执行：**
+
+1. **机械错先修**：3 处 `Assert.AreEqual(64, Integer(Length(Hash));` 少右括号，与本方向裁定无关，直接补。`64` 与 `CalculateSHA256` 的十六进制长度自洽，**值不改为判据**。
+2. **意图改写落到无依赖层**：测试的「建包 → 存盘 → 篡改 → 检出」意图，改由 `EncryptImageData` → 篡改密文 → `DecryptImageData` 不还原原值、且 `VerifyImageIntegrity` 对改后数据返 `False` 来承载；`'testKey'/'testValue'` 这类实例语义改写成字节数组入参。**不得保留任何 `Create` + 实例调用的形状。**
+3. **禁止为迁就测试给制品添成员**：`SetData` / `SaveToFile` / `LoadFromFile` / `GetData` / `Timestamp` / `IsValid` 六个**一个都不许加**到 `Tools/SeedTool/**`。FireDAC 层若要覆盖，**另立集成 fixture 单**，不塞进本单——本单只做「编译得通 + fixture 注册真跑」。
+
+### 八-三、其余两项进入条件状态（不变）
+
+- `G9-2` 仍 **8 例未应用**（`TestNavigateToValidURL` 恒绿），判据见 §三 G9，不因本节放宽。
+- `SeedTool.pas:208`（← `HMAC`，A 类）与 `:259` 的修复在文件编译不过前不产生运行时可验性 ⇒ **必须先过本节条件 B 再谈验收**。
