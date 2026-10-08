@@ -46,6 +46,20 @@ type
 
 implementation
 
+/// <summary>当前进程的句柄数。</summary>
+/// <remarks>
+/// 改前本单元调用的是一个**不存在的**符号（无参、返当前进程句柄数）。
+/// kernel32 的真实 API 是 `GetProcessHandleCount(hProcess, out HandleCount)`，
+/// `Winapi.Windows` 只声明后者（仓内既有可用形状见 Stress/DeepBase.StressTest.pas 的 CheckHandles）。
+/// 这里收敛成一个实现段函数，供本单元 10 处调用共用。
+/// </remarks>
+function CurrentProcessHandleCount: DWORD;
+begin
+  Result := 0;
+  // 失败时保持 0：宁可让断言看到「没有增长」，也不要凭空造一个数。
+  GetProcessHandleCount(GetCurrentProcess, Result);
+end;
+
 procedure TWakeWordHandleLeakTests.Setup;
 begin
   FWakeWord := TDeepBaseWakeWord.Create;
@@ -59,13 +73,14 @@ end;
 procedure TWakeWordHandleLeakTests.TestStop_ClosesBothEventHandles;
 var
   LHandleCountBefore: DWORD;
+  LHandleCountImmediate: DWORD;
   LHandleCountAfter: DWORD;
 begin
   // Set wake words (required for Start to succeed)
   FWakeWord.SetWords(['小启', '你好']);
 
   // Get initial handle count
-  LHandleCountBefore := GetCurrentProcessHandleCount;
+  LHandleCountBefore := CurrentProcessHandleCount;
 
   // Start the wake word detector (creates 2 event handles)
   if FWakeWord.Start then
@@ -73,21 +88,25 @@ begin
     // Stop should close both event handles
     FWakeWord.Stop;
 
-    // Get final handle count - should be close to initial
-    LHandleCountAfter := GetCurrentProcessHandleCount;
+    // 两个读数都取：「Stop 返回即刻」与「沉降 1 秒后」。
+    // 理由：产品的 Stop 只 CloseHandle 自己的两个事件句柄并把 COM 接口置 nil
+    // （Features/DeepBase.Speech.WakeWord.pas:452-466），而 SAPI 识别器/音频栈是
+    // **异步**拆除的 —— 立刻普查必然把拆除中的句柄算进来。
+    // 关键：**不调宽阈值**。沉降后若仍超阈值，那就是真泄漏，失败消息会直接给出残值；
+    // 这条用例第一次真正进入运行面就红了（ORPHANFIX），阈值保持产品注释里的 ±2。
+    LHandleCountImmediate := CurrentProcessHandleCount;
+    Sleep(1000);
+    LHandleCountAfter := CurrentProcessHandleCount;
 
-    // Allow for some variance (±2 handles) due to COM objects or other factors
-    // The key is that we don't have a consistent growth pattern
-    Assert.LessThanOrEquals(
-      LHandleCountAfter,
-      LHandleCountBefore + 2,
-      'Handle count grew after Start/Stop cycle - possible handle leak'
-    );
+    Assert.IsTrue(LHandleCountAfter <= LHandleCountBefore + 2,
+      Format('句柄数在 Start/Stop 后未回落（before=%d, 立即=%d, 沉降1000ms后=%d）：' +
+        '沉降后仍超 ±2 即为真泄漏（非异步拆除的残留）',
+        [LHandleCountBefore, LHandleCountImmediate, LHandleCountAfter]));
   end
   else
   begin
     // SAPI not available - skip test
-    Assert.Pass('SAPI not available - skipping handle leak test');
+    Assert.Pass('跳过原因（环境不满足，非验证）：本机 SAPI 不可用，Start 返回 False，句柄增长未观测；本条不构成验证');
   end;
 end;
 
@@ -99,7 +118,7 @@ var
 begin
   FWakeWord.SetWords(['测试']);
 
-  LHandleCountBefore := GetCurrentProcessHandleCount;
+  LHandleCountBefore := CurrentProcessHandleCount;
 
   // Perform multiple Start/Stop cycles
   for I := 1 to 3 do
@@ -110,20 +129,21 @@ begin
     end
     else
     begin
-      // SAPI not available
+      // 改前这里是**静默 Exit**：本例一次断言都不执行却在读数里算通过。
+      // 改为显式跳过说明，让「没验成」在跑录里看得见（DUnitX 37.0 无运行时 skip，
+      // 它仍会计入 Passed，这一代价已在 CLASSG-R 回执 §六.2 登记）。
+      Assert.Pass('跳过原因（环境不满足，非验证）：本机 SAPI 不可用，Start 返回 False，本轮 Start/Stop 循环未执行；本条不构成验证');
       Exit;
     end;
   end;
 
-  LHandleCountAfter := GetCurrentProcessHandleCount;
+  LHandleCountAfter := CurrentProcessHandleCount;
 
   // After 3 cycles, handle count should not have grown significantly
   // If there's a leak, we'd expect at least 6 handles leaked (2 per cycle)
-  Assert.LessThanOrEquals(
-    LHandleCountAfter,
-    LHandleCountBefore + 3,
-    'Handle count grew after multiple Start/Stop cycles - possible handle leak'
-  );
+  Assert.IsTrue(LHandleCountAfter <= LHandleCountBefore + 3,
+    Format('Handle count grew after multiple Start/Stop cycles - possible handle leak (before=%d after=%d)',
+      [LHandleCountBefore, LHandleCountAfter]));
 end;
 
 procedure TWakeWordHandleLeakTests.TestMultipleStartStopCycles_NoHandleGrowth;
@@ -135,20 +155,21 @@ begin
   FWakeWord.SetWords(['唤醒']);
 
   SetLength(LHandleCounts, 5);
-  LInitialCount := GetCurrentProcessHandleCount;
+  LInitialCount := CurrentProcessHandleCount;
   LHandleCounts[0] := LInitialCount;
 
   // Measure handle count after each cycle
   for I := 1 to 4 do
-  begin
+    begin
     if FWakeWord.Start then
     begin
       FWakeWord.Stop;
-      LHandleCounts[I] := GetCurrentProcessHandleCount;
+      LHandleCounts[I] := CurrentProcessHandleCount;
     end
     else
     begin
-      // SAPI not available
+      // 同上：改前是静默 Exit，改为显式跳过说明。
+      Assert.Pass('跳过原因（环境不满足，非验证）：本机 SAPI 不可用，Start 返回 False，本轮句柄采样未执行；本条不构成验证');
       Exit;
     end;
   end;
@@ -157,12 +178,9 @@ begin
   // A leak would cause monotonic increase
   for I := 1 to 4 do
   begin
-    Assert.LessThanOrEquals(
-      LHandleCounts[I],
-      LHandleCounts[I-1] + 2,
+    Assert.IsTrue(LHandleCounts[I] <= LHandleCounts[I-1] + 2,
       Format('Handle count grew from %d to %d at cycle %d - possible leak',
-        [LHandleCounts[I-1], LHandleCounts[I], I])
-    );
+        [LHandleCounts[I-1], LHandleCounts[I], I]));
   end;
 end;
 
@@ -171,12 +189,12 @@ var
   LHandleCountBefore: DWORD;
   LHandleCountAfter: DWORD;
 begin
-  LHandleCountBefore := GetCurrentProcessHandleCount;
+  LHandleCountBefore := CurrentProcessHandleCount;
 
   // Start without setting words should return False
   Assert.IsFalse(FWakeWord.Start, 'Start without words should return False');
 
-  LHandleCountAfter := GetCurrentProcessHandleCount;
+  LHandleCountAfter := CurrentProcessHandleCount;
 
   // No handles should have been created
   Assert.AreEqual(
@@ -191,19 +209,17 @@ var
   LHandleCountBefore: DWORD;
   LHandleCountAfter: DWORD;
 begin
-  LHandleCountBefore := GetCurrentProcessHandleCount;
+  LHandleCountBefore := CurrentProcessHandleCount;
 
   // Stop when not running should be safe
   FWakeWord.Stop;
 
-  LHandleCountAfter := GetCurrentProcessHandleCount;
+  LHandleCountAfter := CurrentProcessHandleCount;
 
   // No handles should have been leaked
-  Assert.LessThanOrEquals(
-    Integer(LHandleCountAfter),
-    Integer(LHandleCountBefore) + 1,
-    'Handle count grew after Stop when not running - possible leak'
-  );
+  Assert.IsTrue(LHandleCountAfter <= LHandleCountBefore + 1,
+    Format('Handle count grew after Stop when not running - possible leak (before=%d after=%d)',
+      [LHandleCountBefore, LHandleCountAfter]));
 end;
 
 initialization

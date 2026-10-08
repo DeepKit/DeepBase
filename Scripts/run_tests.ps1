@@ -538,6 +538,7 @@ $UnitPaths = @(
     "$BaseDir\ThirdParty\Social",
     "$BaseDir\Tools\CLI",
     "$BaseDir\Tools\WebService",
+    "$BaseDir\Tools\SeedTool",   # ORPHANFIX G10（主控 08cb76f 窄例外，只加这一行）
     "$TestsDir",
     "$TestsDir\Regression",
     "$IntegrationDir",

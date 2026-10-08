@@ -102,6 +102,13 @@ uses
   Test.DeepBase.Browser.ScriptStore in 'Test.DeepBase.Browser.ScriptStore.pas',
   Test.DeepBase.Browser.CDP in 'Test.DeepBase.Browser.CDP.pas',
   Test.DeepBase.Browser.CDPSession.Impl in 'Test.DeepBase.Browser.CDPSession.Impl.pas',
+  // ORPHANFIX G2：以下 5 个 fixture 此前从未注册 ⇒ 从未编译、从未进任何跑录与门禁。
+  // 编译错已按 ORPHANFIX 逐条清零（81 条 → 0），注册后方才第一次真正进入运行面。
+  Test.DeepBase.Browser.Session.Impl in 'Test.DeepBase.Browser.Session.Impl.pas',
+  Test.DeepBase.Browser.WebElement.Impl in 'Test.DeepBase.Browser.WebElement.Impl.pas',
+  Test.DeepBase.FMX.UpdateDialog in 'Test.DeepBase.FMX.UpdateDialog.pas',
+  Test.DeepBase.Speech.WakeWord in 'Test.DeepBase.Speech.WakeWord.pas',
+  Test.SeedTool in 'Test.SeedTool.pas',
   Test.DeepBase.Browser.Service in 'Test.DeepBase.Browser.Service.pas',
   Test.DeepBase.Inference.Types in 'Test.DeepBase.Inference.Types.pas',
   Test.DeepBase.Inference.Runtime in 'Test.DeepBase.Inference.Runtime.pas',

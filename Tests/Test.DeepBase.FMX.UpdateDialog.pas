@@ -26,6 +26,13 @@ type
     FProgressCalled: Boolean;
     FCompleteCalled: Boolean;
     FCompleteSuccess: Boolean;
+    FProgressPercent: Integer;
+    FCompleteError: string;
+    // 产品的 TUpdateProgressEvent / TUpdateCompleteEvent 都是 `of object`
+    // （FMX/DeepBase.FMX.AutoUpdater.pas:32 / :33），改前本 fixture 把匿名方法赋给它们 ⇒ E2010。
+    // `of object` 只能赋对象方法，故两条回调落成两个处理方法。
+    procedure HandleProgress(Sender: TObject; const Progress: TUpdateProgress);
+    procedure HandleComplete(Sender: TObject; Success: Boolean; const ErrorMessage: string);
   public
     [Setup]
     procedure Setup;
@@ -63,7 +70,12 @@ type
     constructor Create(AOwner: TComponent; ASimulateSuccess: Boolean = True;
       ASimulateProgress: Boolean = True);
 
-    procedure DownloadAndInstall; override;
+    // 改前写的是 `override`（E2170 Cannot override a non-virtual method）：产品侧
+    // `TFMXAutoUpdater.DownloadAndInstall`（FMX/DeepBase.FMX.AutoUpdater.pas:77）是**非虚**方法。
+    // 本 fake 从未被当作 TFMXAutoUpdater 引用使用——6 个用例一律通过 `FakeUpdater:` 这个
+    // 自身类型的变量直接调用它——所以 `override` 一直是多余的，去掉它不改变任何用例行为。
+    // 不给制品加 `virtual`：那是为了迁就测试改产品码。
+    procedure DownloadAndInstall;
 
     property DownloadCalled: Boolean read FDownloadCalled;
   end;
@@ -102,11 +114,16 @@ begin
   // Simulate completion
   if Assigned(OnUpdateComplete) then
   begin
+    // 改前这里是 `OnUpdateComplete(Self, FSimulateSuccess, IfThen(...))`：`IfThen` 所在单元
+    // 未被 uses ⇒ E2003，并连带把外层 TThread.Queue 的重载解析带崩（E2250）。改成显式 if，
+    // 不再为一个三元表达式引入依赖。
     TThread.Queue(nil,
       procedure
       begin
-        OnUpdateComplete(Self, FSimulateSuccess,
-          IfThen(FSimulateSuccess, '', 'Simulated error'));
+        if FSimulateSuccess then
+          OnUpdateComplete(Self, True, '')
+        else
+          OnUpdateComplete(Self, False, 'Simulated error');
       end);
   end;
 end;
@@ -120,6 +137,22 @@ begin
   FProgressCalled := False;
   FCompleteCalled := False;
   FCompleteSuccess := False;
+  FProgressPercent := -1;
+  FCompleteError := '';
+end;
+
+procedure TFMXUpdateDialogTests.HandleProgress(Sender: TObject; const Progress: TUpdateProgress);
+begin
+  FProgressCalled := True;
+  FProgressPercent := Progress.ProgressPercent;
+end;
+
+procedure TFMXUpdateDialogTests.HandleComplete(Sender: TObject; Success: Boolean;
+  const ErrorMessage: string);
+begin
+  FCompleteCalled := True;
+  FCompleteSuccess := Success;
+  FCompleteError := ErrorMessage;
 end;
 
 procedure TFMXUpdateDialogTests.TearDown;
@@ -169,27 +202,17 @@ end;
 procedure TFMXUpdateDialogTests.TestDownloadAndInstall_FiresProgressCallback;
 var
   FakeUpdater: TFakeAutoUpdater;
-  ProgressReceived: Boolean;
 begin
   FakeUpdater := TFakeAutoUpdater.Create(nil, True, True);
   try
-    ProgressReceived := False;
+    // 改前这里是匿名方法 + 局部 ProgressReceived，且断言只验「收到过」。
+    // 现在断言回调带来的**具体载荷**（50%），否则这条只验「自己写的事件被自己触发」。
+    FakeUpdater.OnProgress := HandleProgress;
 
-    // Set up progress callback
-    FakeUpdater.OnProgress :=
-      procedure(Sender: TObject; const Progress: TUpdateProgress)
-      begin
-        ProgressReceived := True;
-        Assert.AreEqual<Integer>(50, Progress.ProgressPercent,
-          'Progress should be 50%');
-      end;
-
-    // Start download
     FakeUpdater.DownloadAndInstall;
 
-    // Verify progress was called
-    Assert.IsTrue(ProgressReceived,
-      'OnProgress callback should be fired during download');
+    Assert.IsTrue(FProgressCalled, 'OnProgress 回调应被触发');
+    Assert.AreEqual<Integer>(50, FProgressPercent, '进度载荷应为 50%');
   finally
     FakeUpdater.Free;
   end;
@@ -198,31 +221,22 @@ end;
 procedure TFMXUpdateDialogTests.TestDownloadAndInstall_FiresCompleteCallback;
 var
   FakeUpdater: TFakeAutoUpdater;
-  CompleteReceived: Boolean;
-  SuccessReceived: Boolean;
 begin
   FakeUpdater := TFakeAutoUpdater.Create(nil, True, False);
   try
-    CompleteReceived := False;
-    SuccessReceived := False;
+    FakeUpdater.OnUpdateComplete := HandleComplete;
 
-    // Set up completion callback
-    FakeUpdater.OnUpdateComplete :=
-      procedure(Sender: TObject; Success: Boolean; const ErrorMessage: string)
-      begin
-        CompleteReceived := True;
-        SuccessReceived := Success;
-      end;
-
-    // Start download
     FakeUpdater.DownloadAndInstall;
 
-    // Process messages to allow TThread.Queue to execute
-    Sleep(100);
-    // Note: In a real test environment with message loop, this would work
-    // For now, we just verify the callback was set up correctly
-    Assert.IsTrue(Assigned(FakeUpdater.OnUpdateComplete),
-      'OnUpdateComplete callback should be assigned');
+    // 完成回调走 TThread.Queue（主线程队列），无头单测里没有消息循环，
+    // 必须显式抽干队列，否则断言会在回调执行前就跑到。
+    CheckSynchronize(100);
+
+    // 改前断言的是 `Assigned(FakeUpdater.OnUpdateComplete)` —— 那只是「我刚赋的值还在」，
+    // 恒真。现在改为断言回调真的执行过且带对了载荷。
+    Assert.IsTrue(FCompleteCalled, 'OnUpdateComplete 回调应被触发');
+    Assert.IsTrue(FCompleteSuccess, '成功路径下 Success 应为 True');
+    Assert.AreEqual<string>('', FCompleteError, '成功路径下错误消息应为空');
   finally
     FakeUpdater.Free;
   end;

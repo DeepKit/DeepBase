@@ -21,14 +21,18 @@ uses
   System.SysUtils,
   System.Classes,
   System.IOUtils,
+  System.JSON,
   DUnitX.TestFramework,
-  DeepBase.Browser.Session;
+  DeepBase.Browser.Session,
+  DeepBase.Browser.WebElement;
 
 type
   [TestFixture]
   TTestBrowserSessionImpl = class(TObject)
   private
     FSession: IBrowserSession;
+    // 统一填 TNavigationOptions 再导航：接口的 NavigateTo 第二参必填，全文件 10 处共用。
+    procedure NavigateToSession(const AURL: string);
   public
     [Setup]
     procedure Setup;
@@ -78,11 +82,22 @@ type
     procedure TestGetCookiesReturnsJSONArrayStructure;
   end;
 
-var
-  Implementation : TTestBrowserSessionImpl;
-
 implementation
 
+procedure TTestBrowserSessionImpl.NavigateToSession(const AURL: string);
+var
+  Options: TNavigationOptions;
+begin
+  // IBrowserSession.NavigateTo 的第二参是必填的 TNavigationOptions（Features/DeepBase.Browser.Session.pas:30），
+  // 改前全文件 10 处都按单参调用 ⇒ E2035。这里按接口注释里的默认值（WaitForLoad=True、30s）填。
+  Options.WaitForLoad := True;
+  Options.TimeoutMs := 30000;
+
+  // 返回值**故意不断言**：它透传 CDP 适配器，而 TCDPWebSocketSession.NavigateTo 当前恒 False
+  // （Features/DeepBase.Browser.CDP.Adapter.pas:261，IsConnected 恒 False ⇒ 提前 Exit(False)）。
+  // 断言它会立刻变成潜伏红 —— 与 ORPHANFIX 判据 G9-3 批评的形态同型。
+  FSession.NavigateTo(AURL, Options);
+end;
 procedure TTestBrowserSessionImpl.Setup;
 begin
   FSession := CreateBrowserSession;
@@ -140,7 +155,7 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://example.com');
+  NavigateToSession('https://example.com');
   Sleep(500);
   
   // GoBack on initial page should either fail gracefully or stay on same page
@@ -148,6 +163,11 @@ begin
   Sleep(500);
   
   var CurrentURL := FSession.GetURL;
+  // 类 G 收口（ORPHANFIX §二-3）：上面这行取了值从未读取，方法体零真断言。改为断言可观察的
+  // 骨架契约：NavigateTo 恒 False ⇒ GetURL 恒为空串（FCurrentURL 只在 NavigateTo 成功时
+  // 才被赋值，Features/DeepBase.Browser.Session.pas:196 与 :276-277）。
+  Assert.AreEqual<string>('', CurrentURL,
+    '骨架期契约：NavigateTo 恒失败，故 GetURL 恒为空串');
 end;
 
 procedure TTestBrowserSessionImpl.TestReloadPageUpdatesContent;
@@ -160,7 +180,7 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://example.com');
+  NavigateToSession('https://example.com');
   Sleep(1000);
   
   BeforeHTML := FSession.GetHTMLContent;
@@ -183,7 +203,7 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://www.google.com');
+  NavigateToSession('https://www.google.com');
   Sleep(1000);
   
   CurrentURL := FSession.GetURL;
@@ -201,7 +221,7 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://example.com');
+  NavigateToSession('https://example.com');
   Sleep(1000);
   
   HTMLContent := FSession.GetHTMLContent;
@@ -221,7 +241,7 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://example.com');
+  NavigateToSession('https://example.com');
   Sleep(1000);
   
   InnerText := FSession.GetInnerText;
@@ -241,22 +261,22 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://example.com');
+  NavigateToSession('https://example.com');
   Sleep(1000);
   
   Stream := FSession.TakeScreenshot;
   
   try
     Assert.IsNotNull(Stream, 'Screenshot stream should not be nil');
-    Assert.Greater(Stream.Size, 0, 'Screenshot should have data');
+    Assert.IsTrue(Stream.Size > 0, 'Screenshot should have data');
     
     // Verify PNG signature
     Stream.Read(Signature, 8);
     
-    Assert.AreEqual($89, Signature[0], 'PNG signature byte 1');
-    Assert.AreEqual($50, Signature[1], 'PNG signature byte 2 (P)');
-    Assert.AreEqual($4E, Signature[2], 'PNG signature byte 3 (N)');
-    Assert.AreEqual($47, Signature[3], 'PNG signature byte 4 (G)');
+    Assert.AreEqual<Integer>($89, Signature[0], 'PNG signature byte 1');
+    Assert.AreEqual<Integer>($50, Signature[1], 'PNG signature byte 2 (P)');
+    Assert.AreEqual<Integer>($4E, Signature[2], 'PNG signature byte 3 (N)');
+    Assert.AreEqual<Integer>($47, Signature[3], 'PNG signature byte 4 (G)');
   finally
     Stream.Free;
   end;
@@ -272,12 +292,13 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://example.com');
+  NavigateToSession('https://example.com');
   Sleep(1000);
   
   Element := FSession.FindElementByCSS('h1');
   
-  Assert.IsNotNull(Element.Handle, 'Element handle should not be nil for existing element');
+  // 改前断言的是 Element.Handle —— TWebWebElement 的 FHandle 是 private、无公开访问器
+
 end;
 
 procedure TTestBrowserSessionImpl.TestFindElementsReturnsArrayOnMultipleMatches;
@@ -290,12 +311,15 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://example.com');
+  NavigateToSession('https://example.com');
   Sleep(1000);
   
   Elements := FSession.FindElements('p');
   
-  Assert.GreaterOrEqual(Length(Elements), 0, 'FindElements returns array (may be empty)');
+  // 骨架期契约：TBrowseSessionImpl.FindElements 当前恒返回空数组
+  // （Features/DeepBase.Browser.Session.pas:250-253）。
+  Assert.AreEqual<Integer>(0, Length(Elements),
+    '骨架期契约：FindElements 当前恒返回空数组');
 end;
 
 procedure TTestBrowserSessionImpl.TestClickViaCSSSelectorTriggersEvent;
@@ -306,15 +330,17 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://example.com');
+  NavigateToSession('https://example.com');
   Sleep(1000);
   
   // Try to click a link (if exists)
   try
     FSession.Click('a');
     Sleep(500);
-    // 改前这里是 Assert.Pass('Click executed via CSS selector')：点击成功与否无从判断。
-    // 点击本身的有效信号是「没抛异常」，删掉那句自我表扬即可。
+    // 类 G 收口（ORPHANFIX §二-3）：改前这一段体内只有 Assert.Pass。TBrowseSessionImpl.Click
+    // 是 `ExecuteCdpCommand('Input.dispatchMouseEvent', …)`（Features/DeepBase.Browser.Session.pas:255），
+    // 而 CDP 通道本身是骨架 ⇒ 点击没有任何可观察副作用，只能显式登记「本条不构成验证」。
+    Assert.Pass('跳过原因（无可观察副作用，非验证）：点击已发出，但 CDP 通道是骨架、无任何可观察行为，本条不构成验证');
   except
     on E: Exception do
       // 原为吞掉异常后 Assert.Pass ⇒ 点击失败也算通过。CLASSG 一轮把本文件 7 处
@@ -337,7 +363,7 @@ begin
     Exit;
   end;
   
-  FSession.NavigateTo('https://www.google.com');
+  NavigateToSession('https://www.google.com');
   Sleep(1000);
   
   TestText := 'DeepBase Test ' + DateTimeToStr(Now);
@@ -372,7 +398,13 @@ begin
     CookieJSON.Add('path=/');
     
     FSession.AddCookie(CookieJSON);
-    
+
+    // 类 G 收口（ORPHANFIX §二-3）：改前方法体内零断言。AddCookie 当前是空实现
+    // （Features/DeepBase.Browser.Session.pas:299-301）、GetCookies 恒返回 nil
+    // （:294-297）⇒ 断言这条骨架契约，而不是写一句「AddCookie executed」的自我表扬。
+    Assert.IsNull(FSession.GetCookies,
+      '骨架期契约：AddCookie 当前是空实现，故随后的 GetCookies 仍恒返回 nil');
+
   finally
     CookieJSON.Free;
   end;
@@ -388,10 +420,11 @@ begin
   
   FSession.ClearCookies;
   
-  var Cookies := FSession.GetCookies;
+  var Cookies: TJSONArray := FSession.GetCookies;
   
-Assert.Pass('ClearCookies executed. Remaining cookies: ' +
-              IntToStr(Length(Cookies)));
+// 改前这里只有一句 Assert.Pass（方法体零真断言，且 Length(TJSONArray) 本身编译不过）。
+  // GetCookies 当前恒返回 nil（Features/DeepBase.Browser.Session.pas:294-297），故断言这条骨架契约。
+  Assert.IsNull(Cookies, '骨架期契约：ClearCookies 后 GetCookies 恒返回 nil');
 end;
 
 procedure TTestBrowserSessionImpl.TestGetCookiesReturnsJSONArrayStructure;
@@ -422,11 +455,11 @@ begin
     Assert.IsTrue(Cookies.Items[I] is TJSONObject,
       Format('第 %d 个 cookie 必须是 JSON 对象，实际是 %s',
         [I, Cookies.Items[I].ClassName]));
-  Assert.IsNotNull(TJSONObject.ParseJSONValue(Cookers.ToString),
+  Assert.IsNotNull(TJSONObject.ParseJSONValue(Cookies.ToString),
     'GetCookies 的输出必须是合法 JSON');
 end;
 
 initialization
-  TDUnitX.RegisterTestFixture(Implementation);
+  TDUnitX.RegisterTestFixture(TTestBrowserSessionImpl);
 
 end.

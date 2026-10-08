@@ -71,27 +71,33 @@ type
   [TestFixture]
   TAntiTamperPackageTests = class
   private
-    FTestDir: string;
+    FPlain: TBytes;
   public
     [Setup]
     procedure Setup;
     [TearDown]
     procedure TearDown;
 
+    // 以下 5 条按 ORPHANFIX §八-二 裁定重写：原用例按「Create + 实例方法」形状调用
+    // SetData / SaveToFile / LoadFromFile / GetData / Timestamp / IsValid —— 这六个成员
+    // 在 SeedTool 史上从不存在（主控 git log -S 复算），是测试自始虚构的产品能力。
+    // 裁定：改测试、禁止给制品加成员；「建包 → 存盘 → 篡改 → 检出」的意图改由
+    // EncryptImageData / DecryptImageData / CalculateSHA256 / VerifyImageIntegrity
+    // （制品的无依赖层，Tools/SeedTool/uAntiTamperPackage.pas:65-103）承载。
     [Test]
-    procedure Test_CreatePackage;
+    procedure Test_EncryptImageData_ProducesCiphertext;
 
     [Test]
-    procedure Test_LoadPackage;
+    procedure Test_DecryptImageData_RoundTripsPlaintext;
 
     [Test]
-    procedure Test_PackageContainsSignature;
+    procedure Test_CalculateSHA256_StableAndSensitive;
 
     [Test]
-    procedure Test_PackageContainsTimestamp;
+    procedure Test_VerifyImageIntegrity_AcceptsIntactAndRejectsTampered;
 
     [Test]
-    procedure Test_TamperedPackage_Detection;
+    procedure Test_TamperedCiphertext_NotRestoredAndFailsIntegrity;
   end;
 
 implementation
@@ -187,7 +193,7 @@ begin
   HMAC := TBasicProtection.CalculateHMAC(Data);
 
   Assert.IsNotEmpty(HMAC);
-  Assert.AreEqual(64, Integer(Length(HMAC));  // SHA-256 produces 64 hex chars
+  Assert.AreEqual(64, Integer(Length(HMAC)));  // SHA-256 produces 64 hex chars
 end;
 
 procedure TBasicProtectionTests.Test_VerifyDataIntegrity_Valid;
@@ -219,7 +225,7 @@ begin
   Hash := TBasicProtection.CalculateDataHash(Data);
 
   Assert.IsNotEmpty(Hash);
-  Assert.AreEqual(64, Integer(Length(Hash));  // SHA-256
+  Assert.AreEqual(64, Integer(Length(Hash)));  // SHA-256
 end;
 
 procedure TBasicProtectionTests.Test_CalculateDataHash_Consistency;
@@ -244,7 +250,7 @@ begin
     Hash := TBasicProtection.CalculateFileHash(FileName);
 
     Assert.IsNotEmpty(Hash);
-    Assert.AreEqual(64, Integer(Length(Hash));
+    Assert.AreEqual(64, Integer(Length(Hash)));
   finally
     if TFile.Exists(FileName) then
       TFile.Delete(FileName);
@@ -272,132 +278,120 @@ end;
 
 { TAntiTamperPackageTests }
 
-procedure TAntiTamperPackageTests.Setup;
+/// <summary>两个字节序列是否逐字节相等。</summary>
+function BytesEqual(const A, B: TBytes): Boolean;
+var
+  I: Integer;
 begin
-  FTestDir := TPath.Combine(TPath.GetTempPath, 'SeedTool_Test_' + FormatDateTime('hhnnsszzz', Now));
-  ForceDirectories(FTestDir);
+  if Length(A) <> Length(B) then
+    Exit(False);
+  for I := 0 to High(A) do
+    if A[I] <> B[I] then
+      Exit(False);
+  Result := True;
+end;
+
+procedure TAntiTamperPackageTests.Setup;
+var
+  Cfg: TAntiTamperConfig;
+  I: Integer;
+begin
+  // EncryptImageData / DecryptImageData 未初始化会 raise EAntiTamperException
+  // （Tools/SeedTool/uAntiTamperPackage.pas:257/:278），所以每次 Setup 都要 Initialize。
+  Cfg := TAntiTamperPackage.GetDefaultConfig;
+  // 默认 EnableLogging=True 会往 CWD 写 antitamper_debug.log（uAntiTamperPackage.pas:130-148），
+  // 测试进程 CWD 是 Tests/ ⇒ 会在仓里落一个日志文件。关掉它。
+  Cfg.EnableLogging := False;
+  TAntiTamperPackage.Initialize(Cfg);
+
+  SetLength(FPlain, 64);
+  for I := 0 to High(FPlain) do
+    FPlain[I] := Byte(I * 3 + 7);
 end;
 
 procedure TAntiTamperPackageTests.TearDown;
 begin
-  if TDirectory.Exists(FTestDir) then
-    TDirectory.Delete(FTestDir, True);
+  SetLength(FPlain, 0);
 end;
 
-procedure TAntiTamperPackageTests.Test_CreatePackage;
+procedure TAntiTamperPackageTests.Test_EncryptImageData_ProducesCiphertext;
 var
-  Package: TAntiTamperPackage;
-  FileName: string;
+  LCipher: TBytes;
 begin
-  Package := TAntiTamperPackage.Create;
-  try
-    Package.SetData('testKey', 'testValue');
+  LCipher := TAntiTamperPackage.EncryptImageData(FPlain);
 
-    FileName := TPath.Combine(FTestDir, 'test.pkg');
-    Package.SaveToFile(FileName);
-
-    Assert.IsTrue(TFile.Exists(FileName));
-    Assert.IsTrue(TFile.GetSize(FileName) > 0);
-  finally
-    Package.Free;
-  end;
+  Assert.IsFalse(BytesEqual(LCipher, FPlain), '密文不得等于明文');
+  Assert.IsTrue(Length(LCipher) > Length(FPlain),
+    Format('密文应长于明文（AES-256 + 填充），实测 plain=%d cipher=%d',
+      [Length(FPlain), Length(LCipher)]));
 end;
 
-procedure TAntiTamperPackageTests.Test_LoadPackage;
+procedure TAntiTamperPackageTests.Test_DecryptImageData_RoundTripsPlaintext;
 var
-  Package1, Package2: TAntiTamperPackage;
-  FileName: string;
+  LCipher, LPlain: TBytes;
+  I: Integer;
 begin
-  FileName := TPath.Combine(FTestDir, 'load_test.pkg');
+  LCipher := TAntiTamperPackage.EncryptImageData(FPlain);
+  LPlain := TAntiTamperPackage.DecryptImageData(LCipher);
 
-  Package1 := TAntiTamperPackage.Create;
-  try
-    Package1.SetData('key1', 'value1');
-    Package1.SetData('key2', 'value2');
-    Package1.SaveToFile(FileName);
-  finally
-    Package1.Free;
-  end;
-
-  Package2 := TAntiTamperPackage.Create;
-  try
-    Package2.LoadFromFile(FileName);
-    Assert.AreEqual('value1', Package2.GetData('key1'));
-    Assert.AreEqual('value2', Package2.GetData('key2'));
-  finally
-    Package2.Free;
-  end;
+  Assert.AreEqual(Length(FPlain), Length(LPlain), '往返后长度应一致');
+  Assert.IsTrue(BytesEqual(LPlain, FPlain), '往返后应逐字节还原原数据');
+  for I := 0 to High(FPlain) do
+    Assert.AreEqual(FPlain[I], LPlain[I],
+      Format('第 %d 字节不一致：期望 %d 实测 %d', [I, FPlain[I], LPlain[I]]));
 end;
 
-procedure TAntiTamperPackageTests.Test_PackageContainsSignature;
+procedure TAntiTamperPackageTests.Test_CalculateSHA256_StableAndSensitive;
 var
-  Package: TAntiTamperPackage;
-  FileName: string;
-  Content: TBytes;
+  LHash1, LHash2, LHashTampered: string;
+  LTampered: TBytes;
 begin
-  Package := TAntiTamperPackage.Create;
-  try
-    Package.SetData('test', 'data');
-    FileName := TPath.Combine(FTestDir, 'sig_test.pkg');
-    Package.SaveToFile(FileName);
+  LHash1 := TAntiTamperPackage.CalculateSHA256(FPlain);
+  LHash2 := TAntiTamperPackage.CalculateSHA256(FPlain);
+  LTampered := Copy(FPlain, 0, Length(FPlain));
+  LTampered[10] := Byte(LTampered[10] xor $FF);
+  LHashTampered := TAntiTamperPackage.CalculateSHA256(LTampered);
 
-    Content := TFile.ReadAllBytes(FileName);
-    // 文件应该包含签名/校验数据
-    Assert.IsTrue(Length(Content) > 10);
-  finally
-    Package.Free;
-  end;
+  Assert.AreEqual(64, Length(LHash1), 'SHA-256 十六进制长度应为 64，实测 ' + IntToStr(Length(LHash1)));
+  Assert.AreEqual(LHash1, LHash2, '同一份数据的哈希必须稳定');
+  Assert.AreNotEqual(LHash1, LHashTampered, '改一个字节，哈希必须变');
 end;
 
-procedure TAntiTamperPackageTests.Test_PackageContainsTimestamp;
+procedure TAntiTamperPackageTests.Test_VerifyImageIntegrity_AcceptsIntactAndRejectsTampered;
 var
-  Package: TAntiTamperPackage;
+  LHash: string;
+  LTampered: TBytes;
 begin
-  Package := TAntiTamperPackage.Create;
-  try
-    Package.SetData('test', 'data');
-    Assert.IsTrue(Package.Timestamp > 0);
-  finally
-    Package.Free;
-  end;
+  LHash := TAntiTamperPackage.CalculateSHA256(FPlain);
+  LTampered := Copy(FPlain, 0, Length(FPlain));
+  LTampered[0] := Byte(LTampered[0] xor $FF);
+
+  Assert.IsTrue(TAntiTamperPackage.VerifyImageIntegrity(FPlain, LHash),
+    '未篡改的数据 + 正确哈希，校验应通过');
+  Assert.IsFalse(TAntiTamperPackage.VerifyImageIntegrity(LTampered, LHash),
+    '篡改一个字节后 + 原哈希，校验必须拒绝');
 end;
 
-procedure TAntiTamperPackageTests.Test_TamperedPackage_Detection;
+procedure TAntiTamperPackageTests.Test_TamperedCiphertext_NotRestoredAndFailsIntegrity;
 var
-  Package: TAntiTamperPackage;
-  FileName: string;
-  Content: TBytes;
-  FS: TFileStream;
+  LCipher, LTamperedCipher, LRestored: TBytes;
+  LHash: string;
 begin
-  Package := TAntiTamperPackage.Create;
-  try
-    Package.SetData('secret', 'sensitive data');
-    FileName := TPath.Combine(FTestDir, 'tamper_test.pkg');
-    Package.SaveToFile(FileName);
-  finally
-    Package.Free;
-  end;
+  LHash := TAntiTamperPackage.CalculateSHA256(FPlain);
+  LCipher := TAntiTamperPackage.EncryptImageData(FPlain);
+  LTamperedCipher := Copy(LCipher, 0, Length(LCipher));
+  LTamperedCipher[10] := Byte(LTamperedCipher[10] xor $FF);
 
-  // 篡改文件中间的一个字?  Content := TFile.ReadAllBytes(FileName);
-  if Length(Content) > 50 then
-    Content[50] := Content[50] xor $FF;
-  TFile.WriteAllBytes(FileName, Content);
-
-  // 加载篡改后的文件应该棢测到
-  Package := TAntiTamperPackage.Create;
-  try
-    try
-      Package.LoadFromFile(FileName);
-      // 如果没有抛出异常，检查完整性标志
-      Assert.IsFalse(Package.IsValid, 'Tampered package should be detected as invalid');
-    except
-      on E: Exception do
-        // 抛出异常也是合理的行?        Assert.Pass('Tampering detected via exception: ' + E.Message);
-    end;
-  finally
-    Package.Free;
-  end;
+  // 实测（仓外探针，固定输入）：被篡改的密文解密**不抛异常**，返回与原值不同的字节，
+  // 且完整性校验返 False。若将来实现改成抛异常，本行会 Error 并把该行为变化暴露出来——
+  // 那正是需要人看一眼的信号，故不做兜底、不写「抛异常也算通过」那种恒真断言。
+  LRestored := TAntiTamperPackage.DecryptImageData(LTamperedCipher);
+  Assert.IsFalse(BytesEqual(LRestored, FPlain),
+    '篡改密文后解密不得还原出原数据');
+  Assert.IsFalse(TAntiTamperPackage.VerifyImageIntegrity(LRestored, LHash),
+    '篡改密文解密出的数据必须通不过原哈希的完整性校验');
 end;
+
 
 initialization
   TDUnitX.RegisterTestFixture(TBasicProtectionTests);

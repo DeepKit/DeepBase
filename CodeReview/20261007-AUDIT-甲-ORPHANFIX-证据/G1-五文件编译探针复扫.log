@@ -1,0 +1,16 @@
+ORPHANFIX G1 编译清零复探（5 文件逐个 dcc64 探针）
+生成时间: 2026-10-08 10:20:07
+探针脚本: E:\temp\opencode\orphanfix\probe.ps1（仓外，未入库）
+搜索面: Scripts/run_tests.ps1 同一套 -U（含 G10 新增的 Tools\SeedTool）+ -NS，-N0 输出到仓内 TestResults\build\dcu\Win64\orphanfix-probe
+
+--- 逐文件 Error: 计数 ---
+  Test.DeepBase.Browser.Session.Impl         Error: 0
+  Test.DeepBase.Browser.WebElement.Impl      Error: 0
+  Test.DeepBase.FMX.UpdateDialog             Error: 0
+  Test.DeepBase.Speech.WakeWord              Error: 0
+  Test.SeedTool                              Error: 0
+  ---- 合计 Error: = 0 ----
+
+--- 对账 ---
+主控 v3 实测基线: Session.Impl 29 / WebElement.Impl 19 / UpdateDialog 3 / WakeWord 9 / SeedTool 21 = 81 条
+本次复探: 5 个文件 Error: 全部 = 0，合计 0 条

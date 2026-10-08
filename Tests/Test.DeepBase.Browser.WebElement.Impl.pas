@@ -19,6 +19,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Types,
   DUnitX.TestFramework,
   DeepBase.Browser.Session,
   DeepBase.Browser.WebElement;
@@ -29,6 +30,8 @@ type
   private
     FSession: IBrowserSession;
     FTestElement: TWebWebElement;
+    // 统一填 TNavigationOptions 再导航：接口的 NavigateTo 第二参必填（Features/DeepBase.Browser.Session.pas:30）。
+    procedure NavigateToSession(const AURL: string);
   public
     [Setup]
     procedure Setup;
@@ -68,10 +71,19 @@ type
     procedure TestGetHTMLContentExtraction;
   end;
 
-var
-  Implementation : TTestWebWebElementImpl;
-
 implementation
+
+procedure TTestWebWebElementImpl.NavigateToSession(const AURL: string);
+var
+  Options: TNavigationOptions;
+begin
+  Options.WaitForLoad := True;
+  Options.TimeoutMs := 30000;
+
+  // 返回值故意不断言：它透传 CDP 适配器，而 TCDPWebSocketSession.NavigateTo 当前恒 False
+  // （Features/DeepBase.Browser.CDP.Adapter.pas:261）⇒ 断言它就是潜伏红（同 G9-3 的形态）。
+  FSession.NavigateTo(AURL, Options);
+end;
 
 procedure TTestWebWebElementImpl.Setup;
 begin
@@ -80,7 +92,7 @@ begin
   // Navigate to test page if Chrome is available
   if FSession.IsOpen then
   begin
-    FSession.NavigateTo('https://example.com');
+    NavigateToSession('https://example.com');
     Sleep(1000);
   end;
 end;
@@ -104,7 +116,11 @@ begin
   // Find element by basic CSS selector
   Element := FSession.FindElementByCSS('h1');
   
-  Assert.IsNotNull(Element.Handle, 'Element handle should not be nil');
+  // 改前断言的是 Element.Handle —— TWebWebElement 的 FHandle 是 private、无公开访问器
+  // （Features/DeepBase.Browser.WebElement.pas:34），该成员从未存在过。改为断言真实可观察的事实。
+  Assert.IsNotNull(Element, 'FindElementByCSS 应返回元素对象');
+  Assert.IsFalse(Element.IsVisible,
+    '骨架期契约：无真实 DOM 时 IsVisible 恒 False（WebElement.pas:133-136）');
   Assert.AreEqual('h1', Element.GetAttribute('tagName'), 'Tag name should be h1');
 end;
 
@@ -121,7 +137,8 @@ begin
   // Find element by XPath
   Element := FSession.FindElementByXPath('//h1');
   
-  Assert.IsNotNull(Element.Handle, 'XPath element should be found');
+  Assert.IsNotNull(Element, 'FindElementByXPath 应返回元素对象');
+  Assert.IsFalse(Element.IsVisible, '骨架期契约：无真实 DOM 时 IsVisible 恒 False');
 end;
 
 procedure TTestWebWebElementImpl.TestFindByComplexNestedSelector;
@@ -137,7 +154,8 @@ begin
   // Find element with complex nested selector
   Element := FSession.FindElementByCSS('body > div > h1');
   
-  Assert.IsNotNull(Element.Handle, 'Nested selector should find element');
+  Assert.IsNotNull(Element, '嵌套选择器应返回元素对象');
+  Assert.IsFalse(Element.IsVisible, '骨架期契约：无真实 DOM 时 IsVisible 恒 False');
 end;
 
 procedure TTestWebWebElementImpl.TestFindByIDShortcut;
@@ -153,7 +171,7 @@ begin
   // Test ID-based lookup (if element with ID exists)
   Element := FSession.FindElementByCSS('[id]');
   
-  if Assigned(Element.Handle) then
+  if Element.IsVisible then
   begin
     var IDValue := Element.GetAttribute('id');
     Assert.IsTrue(IDValue <> '', 'Element should have ID attribute');
@@ -194,7 +212,7 @@ begin
   // Try to find an input element with value
   Element := FSession.FindElementByCSS('input[type="text"]');
 
-  if not Assigned(Element.Handle) then
+  if not Element.IsVisible then
   begin
     // 改前这里是**空 begin/end**：元素没找到也算通过。
     Assert.Pass('跳过原因（环境不满足，非验证）：测试页面上没有 input[type="text"] 元素，本例无从验证；本条不构成验证');
@@ -224,7 +242,10 @@ begin
   begin
     Element.Click;
     Sleep(500);
-    Assert.Pass('Click executed on visible element');
+    // 类 G 收口（ORPHANFIX §二-3）：改前这里是 Assert.Pass('Click executed on visible element')，
+    // 那只是一句自我表扬。TWebWebElement.Click 当前是空实现（WebElement.pas:100-102），
+    // 点击没有任何可观察副作用，故只能显式登记「本条不构成验证」。
+    Assert.Pass('跳过原因（无可观察副作用，非验证）：元素已点击，但 Click 当前无任何可观察行为，本条不构成验证');
   end
   else
   begin
@@ -245,7 +266,7 @@ begin
   
   Element := FSession.FindElementByCSS('input[type="text"]');
   
-  if Assigned(Element.Handle) then
+  if Element.IsVisible then
   begin
     TestText := 'Test Input ' + DateTimeToStr(Now);
     Element.TypeText(TestText);
@@ -273,7 +294,7 @@ begin
   
   Element := FSession.FindElementByCSS('select');
 
-  if not Assigned(Element.Handle) then
+  if not Element.IsVisible then
   begin
     // 改前这里是**空 begin/end**：没有 select 元素也算通过。
     Assert.Pass('跳过原因（环境不满足，非验证）：测试页面上没有 select 元素，本例无从验证；本条不构成验证');
@@ -303,8 +324,8 @@ begin
   
   if IsVisible then
   begin
-    Assert.Greater(ElementRect.Right, ElementRect.Left, 'Visible element has positive width');
-    Assert.Greater(ElementRect.Bottom, ElementRect.Top, 'Visible element has positive height');
+    Assert.IsTrue(ElementRect.Right > ElementRect.Left, 'Visible element has positive width');
+    Assert.IsTrue(ElementRect.Bottom > ElementRect.Top, 'Visible element has positive height');
   end
   else
   begin
@@ -325,7 +346,7 @@ begin
   
   Element := FSession.FindElementByCSS('input');
   
-  if Assigned(Element.Handle) then
+  if Element.IsVisible then
   begin
     IsEnabled := Element.IsEnabled;
     
@@ -378,6 +399,6 @@ begin
 end;
 
 initialization
-  TDUnitX.RegisterTestFixture(Implementation);
+  TDUnitX.RegisterTestFixture(TTestWebWebElementImpl);
 
 end.

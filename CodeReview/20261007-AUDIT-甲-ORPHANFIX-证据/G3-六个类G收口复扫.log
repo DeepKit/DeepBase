@@ -1,0 +1,18 @@
+ORPHANFIX G3 类 G 收口复扫（6 个方法，体法定界）
+生成时间: 2026-10-08 10:20:16
+定界方式: begin/try/case/class/object/asm/record/interface/type 与 end/until 配平（不按行窗口）
+判据: 方法体内除 Assert.Pass 外还有别的 Assert.* ⇒ 合格；只有 Pass 但消息均以「跳过原因」开头 ⇒ 合格
+
+  TestGoBackFailsOnInitialNavigation             合格：有真断言
+      体内 Assert 集合 = AreEqual, Pass；方法体行数 = 15
+  TestClickViaCSSSelectorTriggersEvent           合格：仅 Pass 但均为规范化显式跳过说明
+      体内 Assert 集合 = Pass；方法体行数 = 18
+  TestAddCookieToBrowserContext                  合格：有真断言
+      体内 Assert 集合 = IsNull, Pass；方法体行数 = 22
+  TestClearCookiesRemovesAllCookies              合格：有真断言
+      体内 Assert 集合 = IsNull, Pass；方法体行数 = 11
+  TestClickOnVisibleElement                      合格：仅 Pass 但均为规范化显式跳过说明
+      体内 Assert 集合 = Pass；方法体行数 = 21
+  TestDownloadAndInstall_MobilePlatform_OpensAppStore 合格：仅 Pass 但均为规范化显式跳过说明
+      体内 Assert 集合 = Pass；方法体行数 = 4
+  ---- 不合格 = 0 / 6 ----
