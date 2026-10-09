@@ -213,7 +213,14 @@ begin
   Data := 'Original data';
   HMAC := TBasicProtection.CalculateHMAC(Data);
 
-  // 修改数据后验证应该失?  Assert.IsFalse(TBasicProtection.VerifyDataIntegrity('Modified data', HMAC));
+  // 修改数据后，用原数据的 HMAC 校验必须失败。
+  // 改前这条断言整行躺在 `//` 注释里（真断言数 = 0），是**存量**零断言用例，
+  // 由 ORPHANFIX 验收判据 D5 派生成本条收口项。制品侧
+  // `TBasicProtection.VerifyDataIntegrity` 是 `SameText(CalculateHMAC(AData, APassword), AHMAC)`
+  // （Tools/SeedTool/uBasicProtection.pas:471-474），对被改过的数据必然为 False，
+  // 与正对照 Test_VerifyDataIntegrity_Valid 构成一对可判定的正/负对照。
+  Assert.IsFalse(TBasicProtection.VerifyDataIntegrity('Modified data', HMAC),
+    'VerifyDataIntegrity 用原数据的 HMAC 校验被改过的数据，必须返回 False');
 end;
 
 procedure TBasicProtectionTests.Test_CalculateDataHash;

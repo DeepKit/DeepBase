@@ -243,21 +243,21 @@ begin
 end;
 
 procedure TFMXUpdateDialogTests.TestCancel_StopsDownload;
-var
-  FakeUpdater: TFakeAutoUpdater;
 begin
-  FakeUpdater := TFakeAutoUpdater.Create(nil, True, False);
-  try
-    // Start download
-    FakeUpdater.DownloadAndInstall;
-
-    // Cancel
-    FakeUpdater.Cancel;
-
-    // Verify cancel can be called without error
-  finally
-    FakeUpdater.Free;
-  end;
+  // 走选 2（规范化显式跳过）。本用例是**存量**零断言用例（真断言数 = 0），
+  // 由 ORPHANFIX 验收判据 D5 派生成本条收口项；不计入已验证。
+  //
+  // 为什么不能改成骨架契约断言（选 1）：「取消能停下下载」要求先让
+  // TFMXAutoUpdater.FIsDownloading 变成 True，而置位只有产品真实方法
+  // TFMXAutoUpdater.DownloadAndInstall 一条路（FMX/DeepBase.FMX.AutoUpdater.pas:349），
+  // 它随即把活交给全局 TUpdateManager 的**异步**下载线程
+  // （Features/DeepBase.Updater.pas:1512-1545），该线程失败后回调又把 FIsDownloading
+  // 置回 False（AutoUpdater.pas:354）。于是「下载中」这个状态在无头单测里存在时间
+  // 不可控，断言它必然要么恒红、要么靠 Sleep 糊——两者都是潜伏红/伪饰。
+  // 本 fixture 用的 TFakeAutoUpdater.DownloadAndInstall 是假实现（:99-129），
+  // 从不置位产品私有字段，Cancel 的两个标志回落因此无从观测。
+  Assert.Pass('跳过原因（无头单测不可判定，非验证）：FIsDownloading 只由产品的异步下载路径置位、'
+    + '随即被完成回调复位，「下载中」状态在无头单测里持续时间不可控；本条不构成验证');
 end;
 
 procedure TFMXUpdateDialogTests.TestDownloadAndInstall_MobilePlatform_OpensAppStore;

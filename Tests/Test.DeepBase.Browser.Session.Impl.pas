@@ -65,7 +65,7 @@ type
     
     // Element tests
     [Test]
-    procedure TestFindElementByCSSReturnsNonNullOnMatch;
+    procedure TestContract_FindElementByCSS_AlwaysDefaultStub_SkeletonNotFunctional;
     [Test]
     procedure TestFindElementsReturnsArrayOnMultipleMatches;
     [Test]
@@ -282,23 +282,41 @@ begin
   end;
 end;
 
-procedure TTestBrowserSessionImpl.TestFindElementByCSSReturnsNonNullOnMatch;
+procedure TTestBrowserSessionImpl.TestContract_FindElementByCSS_AlwaysDefaultStub_SkeletonNotFunctional;
 var
   Element: TWebWebElement;
 begin
-  if not FSession.IsOpen then
-  begin
-    Assert.Pass('Browser not available - skipping test');
-    Exit;
-  end;
-  
+  // 骨架期契约，非功能验证。依据（Features/）：
+  //   DeepBase.Browser.WebElement.pas:84-90 —— FindByCSS 是
+  //     `Result := Default(TWebWebElement); Result.FSession := Session; Result.FHandle := nil`，
+  //     对**任何**选择器都造一个非 nil 对象，从不按选择器筛选；
+  //   DeepBase.Browser.WebElement.pas:133-136 —— IsVisible 是硬编码的 `Result := False` 桩；
+  //   DeepBase.Browser.WebElement.pas:138-141 —— IsEnabled 是硬编码的 `Result := True` 桩。
+  // 所以这里钉的是「元素工厂恒返 Default 记录（FHandle=nil、不做选择器筛选）且恒不可见/
+  // 恒可用」这个恒定量，不是「h1 找得到」；
+  // 一旦 CDP 选择器落地实现，这两条会先红，那正是该把本用例改写成功能验证的信号。
+  //
+  // 为什么删掉改前那句 `if not FSession.IsOpen then Assert.Pass(...) + Exit` 守卫：
+  //   TBrowseSessionImpl.IsOpen = `FConnected and FCDPSession.IsConnected`
+  //   （DeepBase.Browser.Session.pas:190），而 FCDPSession.IsConnected 在
+  //   USE_SYSTEM_WEBSOCKETS 未定义时**恒 False**（CDP.Adapter.pas:245-252 的 {$ELSE} 支）
+  //   ⇒ 这不是「本机没装浏览器」的环境条件，而是恒成立的条件：守卫后面的断言永远
+  //   不会执行。断言挂在这种守卫后面，等于把 D1 的假绿换个形状继续留在套件里。
+  //
+  // 改前这条用例的断言整行被删掉、只留一行注释（方法体真断言数 = 0），
+  // 由 ORPHANFIX 验收判据 D1 派生成本条收口项。
   NavigateToSession('https://example.com');
-  Sleep(1000);
-  
-  Element := FSession.FindElementByCSS('h1');
-  
-  // 改前断言的是 Element.Handle —— TWebWebElement 的 FHandle 是 private、无公开访问器
 
+  Element := FSession.FindElementByCSS('h1');
+
+  // 注意：TWebWebElement 是 record（WebElement.pas:32），DUnitX 的 IsNotNull 只收
+  // TObject，对 record 用它编译不过（E2010）。工单 §二选 1 里写的 IsNotNull(Element)
+  // 按字面抄会把编译错重新引回来，所以这里只用 record 上真有的两个恒定桩：
+  // IsVisible 恒 False（:133-136）、IsEnabled 恒 True（:138-141）。
+  Assert.IsFalse(Element.IsVisible,
+    '骨架期契约：TWebWebElement.IsVisible 是硬编码 Result := False 的桩，恒为 False');
+  Assert.IsTrue(Element.IsEnabled,
+    '骨架期契约：TWebWebElement.IsEnabled 是硬编码 Result := True 的桩，恒为 True');
 end;
 
 procedure TTestBrowserSessionImpl.TestFindElementsReturnsArrayOnMultipleMatches;
