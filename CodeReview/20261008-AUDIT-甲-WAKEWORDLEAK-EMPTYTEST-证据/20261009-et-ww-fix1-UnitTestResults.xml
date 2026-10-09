@@ -1,0 +1,72 @@
+﻿<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<test-results name="D:\_Progs\02Business\DeepBase\Tests\DeepBaseTests.exe" total="40" errors="0" failures="0" ignored="0" inconclusive="0" not-run="0" skipped="0" invalid="0" date="2026-10-09" time="08:55:48">
+  <culture-info current-culture="en" current-uiculture="en" />
+  <test-suite type="Assembly" name="DeepBaseTests.exe" executed="true" result="Success" success="True" time="08:55:48" asserts="0">
+    <results>
+        <test-suite type="Namespace" name="Test" executed="true" result="Success" success="True" time="25.641" asserts="0" >
+          <results>
+              <test-suite type="Namespace" name="DeepBase" executed="true" result="Success" success="True" time="25.628" asserts="0" >
+                <results>
+                    <test-suite type="Fixture" name="TTestBrowserSessionImpl" executed="True" result="Success" success="True" time="0.001" >
+                      <results>
+                        <test-case name="TestOpenAndCloseValidURL" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestIsOpenAfterInitialization" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestReopenAfterClose" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestGoBackFailsOnInitialNavigation" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestReloadPageUpdatesContent" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestGetURLMatchesCurrentLocation" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestGetHTMLContentReturnsValidDOM" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestGetInnerTextExtractsTextOnly" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestTakeScreenshotReturnsPNGFormat" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestContract_FindElementByCSS_AlwaysDefaultStub_SkeletonNotFunctional" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestFindElementsReturnsArrayOnMultipleMatches" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestClickViaCSSSelectorTriggersEvent" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestTypeTextViaCSSSelectorUpdatesValue" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestAddCookieToBrowserContext" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestClearCookiesRemovesAllCookies" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestGetCookiesReturnsJSONArrayStructure" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                      </results>
+                    </test-suite>
+                    <test-suite type="Fixture" name="TFMXUpdateDialogTests" executed="True" result="Success" success="True" time="0.102" >
+                      <results>
+                        <test-case name="TestDownloadAndInstall_CallsUpdater" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestDownloadAndInstall_SetsIsDownloadingFlag" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestDownloadAndInstall_FiresProgressCallback" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestDownloadAndInstall_FiresCompleteCallback" executed="True" result="Success" success="True" time="0.101" asserts="0" />
+                        <test-case name="TestCancel_StopsDownload" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestDownloadAndInstall_MobilePlatform_OpensAppStore" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                      </results>
+                    </test-suite>
+                    <test-suite type="Fixture" name="TWakeWordHandleLeakTests" executed="True" result="Success" success="True" time="25.526" >
+                      <results>
+                        <test-case name="TestStop_ClosesBothEventHandles" executed="True" result="Success" success="True" time="4.074" asserts="0" />
+                        <test-case name="TestStartAfterStop_DoesNotLeakHandles" executed="True" result="Success" success="True" time="9.127" asserts="0" />
+                        <test-case name="TestMultipleStartStopCycles_NoHandleGrowth" executed="True" result="Success" success="True" time="12.160" asserts="0" />
+                        <test-case name="TestStartWithoutWords_ReturnsFalseWithoutCreatingHandles" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="TestStopWhenNotRunning_DoesNotLeak" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                      </results>
+                    </test-suite>
+                </results>
+              </test-suite>
+              <test-suite type="Fixture" name="TBasicProtectionTests" executed="True" result="Success" success="True" time="0.013" >
+                <results>
+                  <test-case name="Test_EncryptDecrypt_String" executed="True" result="Success" success="True" time="0.002" asserts="0" />
+                  <test-case name="Test_EncryptDecrypt_CustomPassword" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_EncryptDecrypt_Empty" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_EncryptDecrypt_Unicode" executed="True" result="Success" success="True" time="0.002" asserts="0" />
+                  <test-case name="Test_EncryptDecrypt_LongString" executed="True" result="Success" success="True" time="0.002" asserts="0" />
+                  <test-case name="Test_EncryptDecrypt_Binary" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_CalculateHMAC" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_VerifyDataIntegrity_Valid" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_VerifyDataIntegrity_Invalid" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_CalculateDataHash" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_CalculateDataHash_Consistency" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_CalculateFileHash" executed="True" result="Success" success="True" time="0.003" asserts="0" />
+                  <test-case name="Test_Encrypted_Different_Each_Time" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                </results>
+              </test-suite>
+          </results>
+        </test-suite>
+    </results>
+  </test-suite>
+</test-results>

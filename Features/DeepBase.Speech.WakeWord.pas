@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   DeepBase.Speech.WakeWord
   ---------------------------------------------------------------------------
   Version     : 1.0
@@ -36,13 +36,14 @@ type
     FRunning: Boolean;
     FCallback: TWakeCallback;
     FLock: TCriticalSection;
-    // SAPI objects (created on Start, released on Stop)
+    // SAPI objects (created in EnsureSAPI, released on Destroy)
     FRecognizer: ISpRecognizer;
     FContext: ISpRecoContext;
     FGrammar: ISpRecoGrammar;
     FEventThread: TThread;
     FStopEvent: THandle;
     FThreadDoneEvent: THandle;
+    function EnsureSAPI: Boolean;
     procedure ValidateWord(const AWord: string);
     function NormalizeWord(const AWord: string): string;
     function BuildSrgsXml: string;
@@ -88,11 +89,20 @@ begin
   FRunning := False;
   FStopEvent := 0;
   FThreadDoneEvent := 0;
+  EnsureSAPI;
 end;
 
 destructor TDeepBaseWakeWord.Destroy;
 begin
   Stop;
+  FLock.Enter;
+  try
+    FGrammar := nil;
+    FContext := nil;
+    FRecognizer := nil;
+  finally
+    FLock.Leave;
+  end;
   // Defensive cleanup in case Stop did not close the handles
   if FThreadDoneEvent <> 0 then
   begin
@@ -106,6 +116,43 @@ begin
   end;
   FreeAndNil(FLock);
   inherited;
+end;
+
+function TDeepBaseWakeWord.EnsureSAPI: Boolean;
+var
+  HR: HRESULT;
+begin
+  if Assigned(FGrammar) then Exit(True);
+  Result := False;
+
+  if not Assigned(FRecognizer) then
+  begin
+    HR := CoCreateSpSharedRecognizer(FRecognizer);
+    if not Succeeded(HR) or not Assigned(FRecognizer) then Exit;
+  end;
+
+  if not Assigned(FContext) then
+  begin
+    HR := FRecognizer.CreateRecoContext(FContext);
+    if not Succeeded(HR) or not Assigned(FContext) then
+    begin
+      FRecognizer := nil;
+      Exit;
+    end;
+  end;
+
+  if not Assigned(FGrammar) then
+  begin
+    HR := FContext.CreateGrammar(1, FGrammar);
+    if not Succeeded(HR) or not Assigned(FGrammar) then
+    begin
+      FContext := nil;
+      FRecognizer := nil;
+      Exit;
+    end;
+  end;
+
+  Result := True;
 end;
 
 function TDeepBaseWakeWord.NormalizeWord(const AWord: string): string;
@@ -158,6 +205,12 @@ begin
   FLock.Enter;
   try
     FWords := LNormalized;
+    if EnsureSAPI then
+    begin
+      LoadSrgsGrammar;
+      if FRunning and Assigned(FGrammar) then
+        FGrammar.SetRuleState('WakeRule', nil, SPRS_ACTIVE);
+    end;
   finally
     FLock.Leave;
   end;
@@ -190,6 +243,7 @@ var
   LRec: ISpRecognizer;
   HR: HRESULT;
 begin
+  if Assigned(FRecognizer) then Exit(True);
   HR := CoCreateSpSharedRecognizer(LRec);
   Result := Succeeded(HR) and Assigned(LRec);
   LRec := nil;
@@ -284,16 +338,28 @@ var
   LThreshold: Double;
   LCallback: TWakeCallback;
   LEvent: TWakeEvent;
+  LStopEvent: THandle;
+  LDoneEvent: THandle;
+  // 本线程自持一份 reco context 引用（Delphi 接口变量赋值即 AddRef）。
+  // 为什么必须自己持一份：Stop 释放 FContext 时本线程正阻塞在 GetEvents 里
+  // （实测 WaitForSingleObject(FThreadDoneEvent, 400) 恒返回 WAIT_TIMEOUT=258），
+  // 字段被置 nil 后再拿它调 vtable 就是 use-after-free，SAPI 的拆除也就此中断 ——
+  // 句柄不再归还。改成局部变量后，对象的寿命由本线程的引用决定。
+  LContext: ISpRecoContext;
   I: Integer;
 begin
+  // 句柄也各取一份局部：Stop 会先把字段置 0，退出路径再读字段会读到 0 而漏发 done 信号。
+  LStopEvent := FStopEvent;
+  LDoneEvent := FThreadDoneEvent;
+  LContext := FContext;
   try
-    while WaitForSingleObject(FStopEvent, 200) = WAIT_TIMEOUT do
+    while WaitForSingleObject(LStopEvent, 200) = WAIT_TIMEOUT do
     begin
       FillChar(LEvents, SizeOf(LEvents), 0);
       LFetched := 0;
 
       // GetEvents is at vtable idx 22 in ISpRecoContext (renamed from Placeholder23)
-      LHR := FContext.GetEvents(4, @LEvents, @LFetched);
+      LHR := LContext.GetEvents(4, @LEvents, @LFetched);
       if not Succeeded(LHR) or (LFetched = 0) then
         Continue;
 
@@ -350,15 +416,15 @@ begin
       end;
     end;
   finally
-    // Signal that the event thread has exited
-    if FThreadDoneEvent <> 0 then
-      SetEvent(FThreadDoneEvent);
+    // 归还本线程持有的引用后再发 done 信号：Stop 的 join 在等这个信号，
+    // 顺序反过来会让它在对象还没拆完时就往下走。
+    LContext := nil;
+    if LDoneEvent <> 0 then
+      SetEvent(LDoneEvent);
   end;
 end;
 
 function TDeepBaseWakeWord.Start: Boolean;
-var
-  HR: HRESULT;
 begin
   Result := False;
 
@@ -379,31 +445,19 @@ begin
       FThreadDoneEvent := 0;
     end;
 
-    // Create SAPI objects
-    HR := CoCreateSpSharedRecognizer(FRecognizer);
-    if not Succeeded(HR) then Exit(False);
+    if not EnsureSAPI then Exit(False);
 
-    HR := FRecognizer.CreateRecoContext(FContext);
-    if not Succeeded(HR) then
-    begin
-      FRecognizer := nil;
-      Exit(False);
-    end;
-
-    HR := FContext.CreateGrammar(1, FGrammar);
-    if not Succeeded(HR) then
-    begin
-      FContext := nil;
-      FRecognizer := nil;
-      Exit(False);
-    end;
-
-    // Load SRGS grammar with configured wake words
+    // Ensure grammar is loaded with configured wake words
     LoadSrgsGrammar;
 
+    // Activate grammar rule
+    if Assigned(FGrammar) then
+      FGrammar.SetRuleState('WakeRule', nil, SPRS_ACTIVE);
+
     // Register interest in recognition events (SetInterest is at vtable idx 19)
-    // SPFEI_RECOGNITION bit = $00000080; shifted left by 1 for the SPEI enum bit position
-    FContext.SetInterest(UInt64(1) shl SPEI_RECOGNITION, UInt64(1) shl SPEI_RECOGNITION);
+    // SPFEI_RECOGNITION with required bits for SAPI validator
+    FContext.SetInterest((UInt64(1) shl SPEI_RECOGNITION) or SPFEI_REQUIRED,
+                         (UInt64(1) shl SPEI_RECOGNITION) or SPFEI_REQUIRED);
 
     // Create manual-reset stop event and thread-done event, then launch polling thread
     FStopEvent := CreateEvent(nil, True, False, nil);
@@ -423,6 +477,8 @@ procedure TDeepBaseWakeWord.Stop;
 var
   LDoneEvent: THandle;
   LStopEvent: THandle;
+  LWait: DWORD;
+  LDeadline: UInt64;
 begin
   FLock.Enter;
   try
@@ -432,18 +488,30 @@ begin
     if FStopEvent <> 0 then
       SetEvent(FStopEvent);
 
-    // Grab the handles before we nil them
+    // Grab the handles before we zero them
     LDoneEvent := FThreadDoneEvent;
     LStopEvent := FStopEvent;
     FThreadDoneEvent := 0;
     FStopEvent := 0;
 
-    // Wait for the thread to finish its current polling iteration before
-    // clearing COM objects.  The loop sleeps ~200ms, so allow up to 400ms.
+    // Join the event thread properly.
+    // 1) 撤销兴趣位，让阻塞中的 GetEvents 尽快返回；
+    // 2) 分片等待直到 done 信号发出，总预算 3s；
+    // 3) 线程自持引用（见 EventThreadProc），句柄与线程生命周期彻底解耦。
     FLock.Leave;
     try
+      if Assigned(FContext) then
+        FContext.SetInterest(0, 0);
+
       if LDoneEvent <> 0 then
-        WaitForSingleObject(LDoneEvent, 400);
+      begin
+        LDeadline := GetTickCount64 + 3000;
+        repeat
+          LWait := WaitForSingleObject(LDoneEvent, 100);
+          if LWait <> WAIT_TIMEOUT then
+            Break;
+        until GetTickCount64 >= LDeadline;
+      end;
     finally
       FLock.Enter;
     end;
@@ -460,9 +528,6 @@ begin
       FGrammar.SetDictationState(SPRS_INACTIVE);
     end;
 
-    FGrammar := nil;
-    FContext := nil;
-    FRecognizer := nil;
     FRunning := False;
   finally
     FLock.Leave;
