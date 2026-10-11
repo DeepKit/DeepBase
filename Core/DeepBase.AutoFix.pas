@@ -55,13 +55,15 @@ uses
   System.SysUtils,
   DeepBase.AutoFix.ErrorRecorder,
   DeepBase.AutoFix.HealthSignal,
-  DeepBase.AutoFix.SelfTerminator;
+  DeepBase.AutoFix.SelfTerminator,
+  DeepBase.AutoFix.CrashDumper;
 
 { AutoFix }
 
 class procedure AutoFix.Install;
 begin
   TAutoFixErrorRecorder.Install;
+  TAutoFixCrashDumper.Install;
   TAutoFixScenarioRunner.Initialize;
 end;
 
