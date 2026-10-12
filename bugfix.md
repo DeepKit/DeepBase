@@ -2218,3 +2218,42 @@ DeepFlow 模块未接�?`DeepBaseTests.dpr` 测试工程、`THTTPClient` 在构
 - **问题**: 共享 TFDConnection 多线程 Open/Close 损坏 FireDAC 内部列表（CR-608）
 - **修复**: 连接级 TMonitor 串行化 Select/Exec/Scalar/InsertReturningId；Clear 不再整表清 index
 - **回归**: Tests/Regression/Test.Regression.BUG347_DoQryConnectionSerialize.pas；证据 TestResults/WO-20260903-001/cr608-post/（20/20）
+
+---
+
+## 2026-10-11 主控审计新增（WO-20261011-甲/乙派单前登记）
+
+#### BUG-META-001 History→history 全局词损坏 ✅已定位待修（派甲 M5）
+- **文件**: 全仓 43 处；功能性：`Tests\Test.DeepBase.CLI.Interactive.pas:763`（`FCLI.Execute('history')` 调不存在命令；实为 `history`，见 `Tools\CLI\DeepBase.CLI.Interactive.pas:1139`）；注释：`Core\DeepBase.EventBus.pas:12,314` 等
+- **问题**: 重命名残留穿过 `check_rename_residue.ps1`（只盯 UniBase|UniFlow 且只扫 dpk/ps1/dpr）与 CI mojibake gate
+- **去向**: `docs\WO-20261011-甲-META01-元系统阻断级修复工单.md` M5
+
+#### BUG-META-002 非法 XML dproj ✅已定位待修（派甲 M1）
+- **文件**: `DeepBaseInference.dproj:25`、`DeepBasePlatform.dproj:25`（`<DCC_DcuOutput>` 被 `</DCC_DCUOutput>` 闭合）
+- **问题**: MSBuild 无法加载；`pgDeepBase.groupproj` 组级构建失败；LLM 链（requires Platform）IDE 构建受影响
+- **去向**: 甲 M1
+
+#### BUG-META-003 22 未链接自注册测试单元 ✅已定位待修（派甲 M6）
+- **文件**: `Tests\Test.DeepBase.CLI.Interactive.pas`（9fx/76m）、`Test.DeepBase.FMX.pas`、`Test.DeepBase.TimeSource.pas` 等 22 单元约 368 方法；`DeepBaseTests.dproj`(122) 与 `.dpr`(460) 失同步
+- **问题**: CI 从不执行；IDE 打开即假绿
+- **去向**: 甲 M6
+
+#### BUG-META-004 EInvalidOp 误用 14 处 ✅已定位待修（派乙 A3）
+- **文件**: `Core\DeepBase.Config.pas:158`、`Core\DeepBase.Security.pas:370`、`License:235`、`Theme:96`、`i18n:302` 等（全仓无声明，命中 `System.pas` FPU 类）
+- **问题**: 业务错误承载于浮点异常类；同仓已有 `EInvalidOperationException`（35 处在用）
+- **去向**: `docs\WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md` A3
+
+#### BUG-472 WAKEWORDLEAK Stop 释放活线程脚下 COM ✅已修（2026-10-09，77e583e）
+- **文件**: `Features\DeepBase.Speech.WakeWord.*`
+- **问题**: 每轮 Start/Stop 泄漏约 25 句柄
+- **修复**: 线程自持引用 + 撤兴趣位 + 有界 join + SAPI 跨轮复用；W1 5/5 绿，测试 0 改动
+
+#### BUG-473 ORPHANFIX 删真断言换注释 ✅已修（2026-10-09，21c9855）
+- **文件**: `Tests\Test.DeepBase.Browser.Session.Impl.pas`（`TestFindElementByCSSReturnsNonNullOnMatch`）、`Test.SeedTool.pas`、`Test.DeepBase.FMX.UpdateDialog.pas`
+- **问题**: 修测试时把真断言删成注释（D1/D5.1/D5.2）
+- **修复**: D1 恢复骨架契约 2 断言；D5.1 恢复真断言；D5.2 规范跳过并写明原因
+- **教训**: 删断言必须写入失败模式（审计纪律）
+
+#### BUG-META-005 LLMChatFrame 空测试并网 ✅已修（2026-10-12，R1 方案 A）
+- **返工**: 3 方法加 `[Ignore('原因：需活体 FMX 生成环境，暂不可断言')]`；主控复验 `Total: 3, Passed: 0, Skipped: 3`，ExitCode 0
+- **门**: 返工后主控复验 `git grep -c Assert` 该文件 >0 或 Ignore 存在，方可提交

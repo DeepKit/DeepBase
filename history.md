@@ -2132,3 +2132,14 @@ TDeepBaseIntentParser.RegisterGlobalLLMBackend(
 
 - å›žå½’: BUG-334~340 + BUG-320/326/327/332 æ‰©å±•ï¼ˆå·²ç¼–å…¥ DeepBaseTests.dprï¼‰
 - å¾…é—­çŽ¯: å…¨é‡å•æµ‹ XMLã€`RegressionTestRegistry` ç™»è®°ã€äº¤ä»˜æŠ¥å‘Š
+
+
+## 2026-09-05 ~ 2026-10-09 Õ½ÒÛÊÕ¿Ú£¨Ö÷¿Ø 2026-10-11 ¹éµµ£¬tasks.md Ç¨³ö£©
+
+- WO-20260903-001 ²¢·¢Óë³ØÉúÃüÖÜÆÚ P1 + CR-608£ºFIX-1~7£¨BUG341~347£©È«¹ý£¬½öÊ£ CR-606£¨VM Í¼ÐÎ»á»°ÔÊÐíºì£©¡£
+- WO-20260902-001/002 ¿ò¼ÜÉó¼Æ Top10 + SchemaAdapter£ºFIX-1~11 + FIX-A~E È«¹ý£¬½öÊ£ BLOCKED-39X-DATA£¨3.9.x ÁÐÇ©Ãû´ý dump£©¡£
+- WO-20260904-001/002R/003/004/005R¡¢WO-20260905-001£¨95edea6/d42bf8d£©¡¢WO-20260905-002£¨0f1f640£¬PASS_WITH_DEBT£©£º°´ tasks.md »ùÏß¼Ç±Õ»·¡£
+- 9/19~10/09 Éó¼ÆÏß£ºCLASSG-R F1-F9 ÊÕ¿Ú£¨fbdf927£©£»ORPHANFIX 81 ±àÒë´íÇåÁã + 5 ËÀ fixture ²¢Íø£¨f796a86£©£¬È«Á¿ 5047/5035/7£¨Ö¤¾Ý `.tmp/mcverify/fullrun.log`£©£»CDPSKELETON ²Ã¶¨ B£¨79ba31a£©£»WAKEWORDLEAK ÕæÈ±ÏÝÐÞ¸´£¨77e583e£©£»EMPTYTEST ¶ÏÑÔ»Ö¸´£¨21c9855£©¡£
+- Ì¨ÕË¶©Õý£ºC-CON-03£¨Timeout UAF£©ÒÑÓÉ TManagedWorker ÖØ¹¹Ïû³ý£¬¸Ä¹Ø±Õ£»CR-290 µÄ 13 ´¦ Now Îª ResetTime Õ¹Ê¾¼æÈÝ£¬ÊµÖÊÒÑµ¥µ÷»¯¡£
+- Î´±Õ»·×ªÐÂµ¥£ºCR-005 ×¨ÏîÓÃÀý¿ÕÈ±¡¢verify_doqry Î´Èë CI¡¢P-DB-05 ÎÞ drain¡¢DEBT-20260905-001¡¢BLOCKED-39X-DATA¡¢flaky/AV Î´¶¨Î» ¡ú ¼û tasks.md Óë WO-20261011-¼×/ÒÒ¡£
+- WO-20261011-¼×-META01£¨¿ª·¢¼×£©£ºÖ÷¿ØÑéÊÕÓÐÌõ¼þÍ¨¹ý£¨2026-10-12£©£¬F1 ·µ¹¤£¨LLMChatFrame ¿Õ²âÊÔ²¢Íø£©ºó·½¿ÉÌá½»£»Ïê¼ûÑéÊÕ½áÂÛ¡£
