@@ -237,7 +237,11 @@ begin
                   for var I := 1 to 500 do
                   begin
                     Sleep(10);
-                    TTask.CurrentTask.CheckCanceled;
+                    var LCurTask := TTask.CurrentTask;
+                    if LCurTask <> nil then
+                      LCurTask.CheckCanceled
+                    else if TThread.CheckTerminated then
+                      raise EOperationCancelled.Create('Operation cancelled');
                   end;
                   TInterlocked.Increment(LCompletedNormally);
                 except
