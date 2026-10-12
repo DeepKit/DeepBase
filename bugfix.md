@@ -2257,3 +2257,13 @@ DeepFlow 模块未接�?`DeepBaseTests.dpr` 测试工程、`THTTPClient` 在构
 #### BUG-META-005 LLMChatFrame 空测试并网 ✅已修（2026-10-12，R1 方案 A）
 - **返工**: 3 方法加 `[Ignore('原因：需活体 FMX 生成环境，暂不可断言')]`；主控复验 `Total: 3, Passed: 0, Skipped: 3`，ExitCode 0
 - **门**: 返工后主控复验 `git grep -c Assert` 该文件 >0 或 Ignore 存在，方可提交
+
+#### BUG-META-006 Timeout.PBT Property6 AV ✅已修（2026-10-12，主控验收通过）
+- **文件**: `Tests\Test.DeepBase.Resilience.Timeout.PBT.pas`（+5/-1）
+- **根因**: TManagedWorker 系 TThread 非 PPL 线程，`TTask.CurrentTask` 恒 nil，测试体直接 `CheckCanceled` 空解引用（非 ASLR）
+- **修复**: nil 判空 + `TThread.CheckTerminated` 协作退出抛 `EOperationCancelled`；主控复跑 `Total: 2, Passed: 2`
+- **归属**: BIG01 甲项 1（F2 同批）
+
+#### BUG-META-007 _Exists×4 + Gate#2/#6 ⏸建档待下批（主控验收 2026-10-12）
+- BUG009（DCL 已重构为 GLoggerLock 初始化单例）· BUG054（NeedReleaseSemaphore 已剥离至 Bulkhead.pas）· BUG059（方法实名 IsAllowedType，测试笔误 IsTypeAllowed）· BUG060（产品规范即 MaxDepth := 32，ORPHANRED R4 存量分歧）：下批统一换 `TTestPaths.RepoPath` 并对齐符号
+- Gate#2（500 帧 Worst 2.051ms 通过，建议对齐 Gate#5 取最优/P99 口径）· Gate#6（两轮 delta -5/0 通过，建议取样前排空或 ±1 容差）：纯观测项，无代码改动

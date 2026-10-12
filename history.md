@@ -2143,3 +2143,11 @@ TDeepBaseIntentParser.RegisterGlobalLLMBackend(
 - 台账订正：C-CON-03（Timeout UAF）已由 TManagedWorker 重构消除，改关闭；CR-290 的 13 处 Now 为 ResetTime 展示兼容，实质已单调化。
 - 未闭环转新单：CR-005 专项用例空缺、verify_doqry 未入 CI、P-DB-05 无 drain、DEBT-20260905-001、BLOCKED-39X-DATA、flaky/AV 未定位 → 见 tasks.md 与 WO-20261011-甲/乙。
 - WO-20261011-甲-META01（开发甲）：主控验收有条件通过（2026-10-12），F1 返工（LLMChatFrame 空测试并网）后方可提交；详见验收结论。
+
+
+## 2026-10-12 BIG01 甲部分收口（主控验收通过，关单）
+
+- F2 CrashDumper 补锚：EOL/BOM 合规（CRLF+BOM），dpk 归属（cd52161 已补），全套件编译 0 错误。
+- Property6 AV 根治（BUG-META-006）：nil 判空 + CheckTerminated 协作退出，复跑 2/2。
+- _Exists×4 + Gate#2/#6 建档（BUG-META-007）：根因逐条实证成立，下批修测试侧。
+- 提交：甲代码+回执、主控台账分两笔提交，tasks.md 记甲部分关闭、乙 P3 进行中。

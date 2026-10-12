@@ -11,7 +11,8 @@
 - 单测基线: 全量 5047 found / 5035 passed / 7 failed（证据 `.tmp/mcverify/fullrun.log`，ORPHANFIX 验收）；HEAD `21c9855`
 - 已闭环（已迁 `history.md`）: WO-20260903-001 · WO-20260902-001/002 · WO-20260904-001/002R/003/004/005R · WO-20260905-001/002 · CLASSG-R · ORPHANFIX · CDPSKELETON · WAKEWORDLEAK · EMPTYTEST
 - 在途工单:
-  - ✅ `docs/WO-20261011-甲-META01-元系统阻断级修复工单.md` + `docs/WO-20261012-甲-META01R1-F1返工与提交工单.md`（开发甲）：R1 复验通过，待两笔提交执行（纳入 BIG01）
+  - ✅ `docs/WO-20261011-甲-META01-元系统阻断级修复工单.md` + `docs/WO-20261012-甲-META01R1-F1返工与提交工单.md`（开发甲）：R1 复验通过，两笔提交已执行（cd52161/e84dfed）
+  - 🔧 `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`：甲部分（F2+Property6+建档）主控验收通过待提交；乙 P3（A1~A5）进行中
   - 🔧 `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`（大工单：提交执行 + 乙 P3 督办 + 甲 F2/flaky + Features 排期 + 资源请示）
   - 🔧 `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5，纳入 BIG01 督办）
   - 🔧 `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5）
