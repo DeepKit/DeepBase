@@ -1,4 +1,4 @@
-# DeepBase Features-C 深度代码审计报告（安全防御 / 云 / 网络 / 推理 / 意图澄清）
+﻿# DeepBase Features-C 深度代码审计报告（安全防御 / 云 / 网络 / 推理 / 意图澄清）
 
 - **报告编号**：20260918-Features-C-防御云意图
 - **审计对象**：`d:\_Progs\02Business\DeepBase\Features\` 下安全防御/云/网络/推理/意图澄清组，共 50 个 Pascal 单元（实测枚举口径，含 Inference 5 个 + IntentClarification 34 个；约 24,000 行）
@@ -37,7 +37,7 @@
 1. **逐单元全文精读**（大文件分段读取，行号以 `Read` 实测输出为准）。
 2. **跨单元/跨层取证**：对"签名输入是否一致"这类单文件无法判定的问题，读取 `Core\DeepBase.Crypto.RSA.pas` 等实现层确认语义。
 3. **git 基线比对**：用 `git log -1` 取得每个目标文件的最后提交日期，与 2026-08-25 的 `CodeReview\20260825-Features.md`（F1 批）比对，判定历史缺陷是否已被修复工单触及。
-4. **全仓横向检索**：对 `hiDeepStory`、`InsecureDevMode`、UTF-8 BOM/`{$CODEPAGE}` 等系统性问题做全仓 grep。
+4. **全仓横向检索**：对 `history`、`InsecureDevMode`、UTF-8 BOM/`{$CODEPAGE}` 等系统性问题做全仓 grep。
 5. **7 维度逐条对齐**：正确性 / 内存与生命周期 / 线程安全 / 异常处理 / 安全 / 性能 / 架构。每条发现给出 `文件:行号 + 代码片段 + 触发条件 + 修复建议`；某维度无问题时显式标注"未发现问题"。
 
 ### 1.3 与 2026-08-25 F1 批的关系（重要前提）
@@ -1673,19 +1673,19 @@ end;
 
 ### 3.21 横向 / 系统性发现
 
-#### 🔴 X-01 全仓 find/replace 事故污染：`history` → `hiDeepStory`
+#### 🔴 X-01 全仓 find/replace 事故污染：`history` → `history`
 
 - 典型功能级证据：`d:\_Progs\02Business\DeepBase\Features\DeepBase.Updater.pas:2230`
 
 ```pascal
-  Url := Url + 'hiDeepStory';
+  Url := Url + 'history';
 ```
 
-  另见 `d:\_Progs\02Business\DeepBase\Tools\CLI\CLI.DB.pas:93,102`（表名 `ub_llm_hiDeepStory`）、`d:\_Progs\02Business\DeepBase\Tests\Test.DeepBase.CLI.Interactive.pas:763`（命令名）。全仓 grep 命中数十处（多数在注释，少量在字符串常量/标识符）。
-- **问题说明**：一次误操作的全局替换把英文单词 `history` 替换成 `hiDeepStory`，且**未被 review/测试拦下**。 updater 的 URL 路径与 DB 表名属于**对外契约**，改名即 404 / 表不存在。
+  另见 `d:\_Progs\02Business\DeepBase\Tools\CLI\CLI.DB.pas:93,102`（表名 `ub_llm_history`）、`d:\_Progs\02Business\DeepBase\Tests\Test.DeepBase.CLI.Interactive.pas:763`（命令名）。全仓 grep 命中数十处（多数在注释，少量在字符串常量/标识符）。
+- **问题说明**：一次误操作的全局替换把英文单词 `history` 替换成 `history`，且**未被 review/测试拦下**。 updater 的 URL 路径与 DB 表名属于**对外契约**，改名即 404 / 表不存在。
 - **触发条件**：请求更新检查接口；访问该 DB 表。
 - **后果**：功能直接坏（更新检查失败）；若服务端同步改名则历史数据链路断裂。
-- **建议修复**：全仓精确回滚 `hiDeepStory`→`history`（区分标识符边界，避免误改真实品牌词）；为 CLI 表名/HTTP 路径补契约测试；在 CI 加"可疑全局替换"检查（同词大量出现在非代码区即告警）。
+- **建议修复**：全仓精确回滚 `history`→`history`（区分标识符边界，避免误改真实品牌词）；为 CLI 表名/HTTP 路径补契约测试；在 CI 加"可疑全局替换"检查（同词大量出现在非代码区即告警）。
 
 #### 🔴 X-02 编码契约已断裂且源码已发生不可逆损坏（本轮脚本实测，修正早期初判）
 

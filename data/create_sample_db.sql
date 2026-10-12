@@ -454,7 +454,7 @@ INSERT OR IGNORE INTO LLMConfig (Name, Description, ProviderCode, ModelId, Tempe
   ('Creative', 'Creative writing', 'openai', 'gpt-4o', 0.9, 0, 20),
   ('Precise', 'Precise/coding tasks', 'openai', 'gpt-4o', 0.2, 0, 30);
 
--- 16. LLMCalls - LLM API call hiDeepStory
+-- 16. LLMCalls - LLM API call history
 CREATE TABLE IF NOT EXISTS LLMCalls (
   Id INTEGER PRIMARY KEY AUTOINCREMENT,
   ConfigName TEXT,

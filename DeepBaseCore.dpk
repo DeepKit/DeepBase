@@ -22,7 +22,6 @@ package DeepBaseCore;
 {$WRITEABLECONST OFF}
 {$MINENUMSIZE 1}
 {$IMAGEBASE $400000}
-{$DEFINE DEBUG}
 {$ENDIF IMPLICITBUILDING}
 {$IMPLICITBUILD OFF}
 {$DESCRIPTION 'DeepBase Core Runtime Package'}
@@ -97,6 +96,7 @@ contains
   DeepBase.Export.PDF in 'Core\DeepBase.Export.PDF.pas',
   DeepBase.Export.DOCX in 'Core\DeepBase.Export.DOCX.pas',
   DeepBase.AutoFix.StackWalker in 'Core\DeepBase.AutoFix.StackWalker.pas',
+  DeepBase.AutoFix.CrashDumper in 'Core\DeepBase.AutoFix.CrashDumper.pas',
   DeepBase.AutoFix.ErrorRecorder in 'Core\DeepBase.AutoFix.ErrorRecorder.pas',
   DeepBase.AutoFix.ScenarioRunner in 'Core\DeepBase.AutoFix.ScenarioRunner.pas',
   DeepBase.AutoFix.SelfTerminator in 'Core\DeepBase.AutoFix.SelfTerminator.pas',

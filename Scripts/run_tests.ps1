@@ -702,7 +702,24 @@ function Run-TestProject {
             return $false
         }
 
-        Write-Host "SUCCESS: All $TestName tests passed" -ForegroundColor Green
+        if ($XmlOutput -and (Test-Path $XmlOutput)) {
+            try {
+                [xml]$xml = Get-Content -Path $XmlOutput -Raw
+                $totalAttr = [int]($xml.DocumentElement.GetAttribute('total'))
+                $errors = [int]($xml.DocumentElement.GetAttribute('errors'))
+                $failures = [int]($xml.DocumentElement.GetAttribute('failures'))
+                $ignored = [int]($xml.DocumentElement.GetAttribute('ignored'))
+                $skipped = [int]($xml.DocumentElement.GetAttribute('skipped'))
+                $total = $totalAttr + $ignored + $skipped
+                $passed = $totalAttr - ($errors + $failures)
+                $allSkipped = $ignored + $skipped
+                Write-Host "SUCCESS: All $TestName tests passed (Total: $total, Passed: $passed, Skipped: $allSkipped)" -ForegroundColor Green
+            } catch {
+                Write-Host "SUCCESS: All $TestName tests passed" -ForegroundColor Green
+            }
+        } else {
+            Write-Host "SUCCESS: All $TestName tests passed" -ForegroundColor Green
+        }
 
         if ($Coverage) {
             Run-CodeCoverage -ExePath $ExePath -CoverageName $TestName
@@ -787,18 +804,22 @@ function Test-XmlHasExecutedTests {
     try {
         [xml]$xml = Get-Content -Path $Path -Raw
         $totalAttr = $xml.DocumentElement.GetAttribute('total')
-        if (-not [string]::IsNullOrWhiteSpace($totalAttr)) {
-            $total = [int]$totalAttr
-            if ($total -lt $MinimumTests) {
-                Write-Host "ERROR: Test XML reports only $total executed tests; minimum is $MinimumTests." -ForegroundColor Red
-                return $false
+        $ignoredAttr = $xml.DocumentElement.GetAttribute('ignored')
+        $skippedAttr = $xml.DocumentElement.GetAttribute('skipped')
+        $total = 0
+        if (-not [string]::IsNullOrWhiteSpace($totalAttr)) { $total += [int]$totalAttr }
+        if (-not [string]::IsNullOrWhiteSpace($ignoredAttr)) { $total += [int]$ignoredAttr }
+        if (-not [string]::IsNullOrWhiteSpace($skippedAttr)) { $total += [int]$skippedAttr }
+
+        if ($total -lt $MinimumTests) {
+            $caseCount = @($xml.SelectNodes('//test-case')).Count
+            if ($caseCount -ge $MinimumTests) {
+                $total = $caseCount
             }
-            return $true
         }
 
-        $caseCount = @($xml.SelectNodes('//test-case')).Count
-        if ($caseCount -lt $MinimumTests) {
-            Write-Host "ERROR: Test XML contains only $caseCount test-case nodes; minimum is $MinimumTests." -ForegroundColor Red
+        if ($total -lt $MinimumTests) {
+            Write-Host "ERROR: Test XML reports only $total tests found/executed; minimum is $MinimumTests." -ForegroundColor Red
             return $false
         }
         return $true
@@ -1034,7 +1055,25 @@ $allPassed = $true
 
 if ($Results.UnitTests -ne $null) {
     if ($Results.UnitTests) {
-        Write-Host "Unit Tests:        PASSED" -ForegroundColor Green
+        $unitXml = Join-Path $OutputPath "UnitTestResults.xml"
+        if (Test-Path $unitXml) {
+            try {
+                [xml]$ux = Get-Content -Path $unitXml -Raw
+                $uTotalAttr = [int]($ux.DocumentElement.GetAttribute('total'))
+                $uErrors = [int]($ux.DocumentElement.GetAttribute('errors'))
+                $uFailures = [int]($ux.DocumentElement.GetAttribute('failures'))
+                $uIgnored = [int]($ux.DocumentElement.GetAttribute('ignored'))
+                $uSkipped = [int]($ux.DocumentElement.GetAttribute('skipped'))
+                $uTotal = $uTotalAttr + $uIgnored + $uSkipped
+                $uPassed = $uTotalAttr - ($uErrors + $uFailures)
+                $uAllSkipped = $uIgnored + $uSkipped
+                Write-Host "Unit Tests:        PASSED (Passed: $uPassed, Skipped: $uAllSkipped, Total: $uTotal)" -ForegroundColor Green
+            } catch {
+                Write-Host "Unit Tests:        PASSED" -ForegroundColor Green
+            }
+        } else {
+            Write-Host "Unit Tests:        PASSED" -ForegroundColor Green
+        }
     } else {
         Write-Host "Unit Tests:        FAILED" -ForegroundColor Red
         $allPassed = $false

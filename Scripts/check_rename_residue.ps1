@@ -25,12 +25,21 @@ if (Test-Path $ToolsPath) {
         Where-Object { $_.Name -like 'DeepBase*' }
 }
 
+# Guard .pas files across source and test trees against word corruption regressions
+$PasRoots = @('Core', 'Features', 'Persistence', 'FMX', 'VCL', 'Tests', 'Tools')
+foreach ($root in $PasRoots) {
+    $dir = Join-Path $RepoRoot $root
+    if (Test-Path $dir) {
+        $Targets += Get-ChildItem -Path $dir -Recurse -Filter '*.pas' -File -ErrorAction SilentlyContinue
+    }
+}
+
 $Targets = $Targets | Sort-Object -Property FullName -Unique
 $Targets = $Targets | Where-Object { $_.FullName -ne $PSCommandPath }
 
-Write-Host "Checking legacy rename residue in $($Targets.Count) files ..."
+Write-Host "Checking legacy rename residue and word corruption in $($Targets.Count) files ..."
 
-$ViolationPattern = '\b(UniBase|UniFlow)\b'
+$ViolationPattern = '(?i)\b(UniBase|UniFlow|hiDeepStory)\b'
 $Violations = New-Object System.Collections.Generic.List[string]
 
 foreach ($file in $Targets) {
@@ -43,12 +52,12 @@ foreach ($file in $Targets) {
 
 if ($Violations.Count -gt 0) {
     Write-Host ""
-    Write-Host "Legacy rename residue detected (UniBase/UniFlow keyword):" -ForegroundColor Red
+    Write-Host "Legacy rename residue / word corruption detected:" -ForegroundColor Red
     foreach ($line in $Violations) {
         Write-Host "  $line" -ForegroundColor Red
     }
     exit 1
 }
 
-Write-Host "No legacy rename residue found in guarded files." -ForegroundColor Green
+Write-Host "No legacy rename residue or word corruption found in guarded files." -ForegroundColor Green
 exit 0

@@ -19,6 +19,8 @@ uses
 
 type
   [TestFixture]
+  [Category('Speech')]
+  [Category('Hardware.SAPI')]
   TWakeWordHandleLeakTests = class
   private
     FWakeWord: TDeepBaseWakeWord;

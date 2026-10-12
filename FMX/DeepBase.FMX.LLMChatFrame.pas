@@ -7,7 +7,7 @@
   
   Features:
     - Streaming text display
-    - Message hiDeepStory display
+    - Message history display
     - Cancel button during generation
     - Loading indicator (AniIndicator)
     - Copy message to clipboard
@@ -146,10 +146,10 @@ type
     /// <summary>Cancel current generation</summary>
     procedure Cancel;
     
-    /// <summary>Clear chat hiDeepStory</summary>
+    /// <summary>Clear chat history</summary>
     procedure ClearHistory;
     
-    /// <summary>Get chat hiDeepStory as text</summary>
+    /// <summary>Get chat history as text</summary>
     function GetChatAsText: string;
     
     /// <summary>Copy chat to clipboard</summary>
@@ -528,7 +528,7 @@ begin
   // Add user message to display
   AppendToChat(mrUser, UserMessage);
   
-  // Add to hiDeepStory
+  // Add to history
   FHistory.AddUserMessage(UserMessage);
   
   // Fire event

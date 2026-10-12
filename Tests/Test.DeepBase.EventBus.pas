@@ -10,7 +10,7 @@
   - Event priorities
   - Event filtering
   - Dispatch modes (Sync/Async/MainThread)
-  - Event hiDeepStory and replay
+  - Event history and replay
   - Statistics tracking
   - Tag-based management
   - Thread safety

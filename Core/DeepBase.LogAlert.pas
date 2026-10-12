@@ -6,7 +6,7 @@
   - Multiple condition types (error count, error rate, pattern match)
   - Multiple action types (webhook, email, callback)
   - Alert evaluation with configurable intervals
-  - Alert hiDeepStory and deduplication
+  - Alert history and deduplication
   
   Author: DeepBase Team
   Created: 2025-12-02
@@ -158,7 +158,7 @@ type
     function ToString: string;
   end;
 
-  /// <summary>Alert hiDeepStory entry</summary>
+  /// <summary>Alert history entry</summary>
   TAlertHistoryEntry = record
     Event: TAlertEvent;
     ActionsTaken: TArray<string>;
@@ -249,9 +249,9 @@ type
     /// <summary>Push multiple logs</summary>
     procedure PushLogs(const ALogs: TArray<TAggregatedLog>);
     
-    /// <summary>Get alert hiDeepStory</summary>
+    /// <summary>Get alert history</summary>
     function GetHistory(ALimit: Integer = 100): TArray<TAlertHistoryEntry>;
-    /// <summary>Clear hiDeepStory</summary>
+    /// <summary>Clear history</summary>
     procedure ClearHistory;
     
     /// <summary>Get active alerts (firing rules)</summary>

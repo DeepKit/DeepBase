@@ -18,6 +18,8 @@ uses
 
 type
   [TestFixture]
+  [Category('PostgreSQL')]
+  [Ignore('Requires live PostgreSQL server (configured via DB3_SERVER)')]
   TTestDeepBaseDoQryPG = class
   private
     FConnection: TFDConnection;

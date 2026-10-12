@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   DeepBase.Updater - Secure Auto-Update System
   
   Version: 0.3
@@ -297,7 +297,7 @@ type
     /// <summary>Get release notes for version</summary>
     function GetReleaseNotes(const Version: TSemanticVersion): string;
     
-    /// <summary>Get update hiDeepStory</summary>
+    /// <summary>Get update history</summary>
     function GetUpdateHistory: TArray<TUpdateInfo>;
     
     /// <summary>Clear update cache</summary>
@@ -1932,7 +1932,7 @@ begin
     Url := FUpdateUrl;
     if not Url.EndsWith('/') then
       Url := Url + '/';
-    Url := Url + 'hiDeepStory';
+    Url := Url + 'history';
     
     Response := SendHttpRequest(dbhmGet, Url);
     if Response.StatusCode = 200 then

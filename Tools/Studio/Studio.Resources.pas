@@ -74,7 +74,7 @@ const
   RSHelpSQL               = 'SQL Query Editor: Execute SQL queries on the database.'#13#10 +
                             '- Press F5 or Ctrl+Enter to execute'#13#10 +
                             '- Results shown in grid with export to CSV'#13#10 +
-                            '- Query hiDeepStory saved for quick recall';
+                            '- Query history saved for quick recall';
   RSHelpSchema            = 'Schema Viewer: Explore database structure.'#13#10 +
                             '- Click table to view columns, indexes, foreign keys'#13#10 +
                             '- DDL tab shows CREATE TABLE statement'#13#10 +

@@ -11,7 +11,7 @@
     - Request cancellation
     - Retry with exponential backoff
     - Async execution
-    - Chat hiDeepStory management
+    - Chat history management
     
   Usage:
     var Client := TBillingClient.Create('http://server:8090', APIKey, TenantId);
@@ -116,7 +116,7 @@ type
   TAsyncCompleteCallback = reference to procedure(const AResponse: TChatResponse);
   
   /// <summary>
-  /// Chat hiDeepStory manager - maintains conversation context
+  /// Chat history manager - maintains conversation context
   /// </summary>
   TChatHistory = class
   private
@@ -193,7 +193,7 @@ type
     /// <summary>Chat with full response</summary>
     function Chat(const APrompt: string; out AResponse: TChatResponse): Boolean; overload;
     
-    /// <summary>Chat with message hiDeepStory</summary>
+    /// <summary>Chat with message history</summary>
     function ChatWithHistory(const AMessages: TChatMessages): TChatResponse; overload;
     function ChatWithHistory(const AMessages: TChatMessages; out AResponse: TChatResponse): Boolean; overload;
     

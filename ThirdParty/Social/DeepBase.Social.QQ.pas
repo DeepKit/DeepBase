@@ -273,7 +273,7 @@ var
 begin
   Result.Clear;
 
-  // Prefer POST body to avoid exposing client_secret in URL logs/hiDeepStory.
+  // Prefer POST body to avoid exposing client_secret in URL logs/history.
   // Keep GET fallback for legacy endpoint compatibility.
   Params := TDictionary<string, string>.Create;
   try

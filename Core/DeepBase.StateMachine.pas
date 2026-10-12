@@ -9,7 +9,7 @@
   - Transition actions
   - Event-driven transitions
   - Hierarchical states (substates)
-  - State hiDeepStory
+  - State history
   - Persistence support
   
   Author: DeepBase Team
@@ -157,7 +157,7 @@ type
     class function CreateIgnored(const AState: TState; const ATrigger: TTrigger): TTransitionResult<TState, TTrigger>; static;
   end;
 
-  /// <summary>State hiDeepStory entry</summary>
+  /// <summary>State history entry</summary>
   TStateHistoryEntry<TState, TTrigger> = record
     State: TState;
     Trigger: TTrigger;
@@ -723,7 +723,7 @@ begin
   // Update state
   FCurrentState := LTransition.TargetState;
 
-  // Add to hiDeepStory
+  // Add to history
   AddToHistory(FCurrentState, ATrigger);
 
   // Execute entry actions
@@ -906,7 +906,7 @@ begin
   
   FHistory.Add(LEntry);
   
-  // Trim hiDeepStory if needed
+  // Trim history if needed
   while FHistory.Count > FMaxHistorySize do
     FHistory.Delete(0);
 end;

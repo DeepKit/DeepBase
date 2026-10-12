@@ -22,7 +22,7 @@
     </PropertyGroup>
     <PropertyGroup Condition="'$(Platform)'=='Win64' or '$(Platform)'=='Win64x'">
         <DCC_DCUOutput>TestResults\dcu64</DCC_DCUOutput>
-        <DCC_DcuOutput>TestResults\dcu64</DCC_DCUOutput>
+        <DCC_DcuOutput>TestResults\dcu64</DCC_DcuOutput>
         <DCC_BPLOutput>TestResults\bpl64</DCC_BPLOutput>
         <DCC_BplOutput>TestResults\bpl64</DCC_BplOutput>
         <DCC_DCPOutput>TestResults\dcp64</DCC_DCPOutput>

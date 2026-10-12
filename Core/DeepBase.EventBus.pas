@@ -9,7 +9,7 @@
   - Event filtering and prioritization
   - Weak reference support (auto-unsubscribe on object destruction)
   - Thread-safe operations
-  - Event hiDeepStory and replay
+  - Event history and replay
   - Dead letter handling for unhandled events
   
   Usage:
@@ -311,7 +311,7 @@ type
     /// <summary>Replay last N events of type T to new subscriber</summary>
     procedure ReplayHistory<T>(Handler: TEventHandler<T>; Count: Integer = -1);
     
-    /// <summary>Clear event hiDeepStory</summary>
+    /// <summary>Clear event history</summary>
     procedure ClearHistory;
     
     // ========================================================================
@@ -994,7 +994,7 @@ begin
   
   FEventHistory.Add(TPair<string, TValue>.Create(EventType, Event));
   
-  // Trim hiDeepStory if too large
+  // Trim history if too large
   while FEventHistory.Count > FMaxHistorySize do
     FEventHistory.Delete(0);
 end;

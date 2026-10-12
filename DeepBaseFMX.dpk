@@ -23,7 +23,6 @@ package DeepBaseFMX;
 {$WRITEABLECONST OFF}
 {$MINENUMSIZE 1}
 {$IMAGEBASE $400000}
-{$DEFINE DEBUG}
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'DeepBase FMX Runtime Package'}
 {$RUNONLY}
@@ -60,6 +59,24 @@ contains
   DeepBase.FMX.HotkeyEditor in 'FMX\DeepBase.FMX.HotkeyEditor.pas',
   DeepBase.FMX.Hotkeys in 'FMX\DeepBase.FMX.Hotkeys.pas',
   DeepBase.FMX.DesktopLifecycle in 'FMX\DeepBase.FMX.DesktopLifecycle.pas',
-  DeepBase.AutoFix.FmxHook in 'FMX\DeepBase.AutoFix.FmxHook.pas';
+  DeepBase.AutoFix.FmxHook in 'FMX\DeepBase.AutoFix.FmxHook.pas',
+  DeepBase.FMX.HB.Theme in 'FMX\DeepBase.FMX.HB.Theme.pas',
+  DeepBase.FMX.HB.Palettes in 'FMX\DeepBase.FMX.HB.Palettes.pas',
+  DeepBase.FMX.HB.Controls in 'FMX\DeepBase.FMX.HB.Controls.pas',
+  DeepBase.FMX.HB.Cards in 'FMX\DeepBase.FMX.HB.Cards.pas',
+  DeepBase.FMX.HB.Grid in 'FMX\DeepBase.FMX.HB.Grid.pas',
+  DeepBase.FMX.HB.Waterfall in 'FMX\DeepBase.FMX.HB.Waterfall.pas',
+  DeepBase.FMX.HB.PageControl in 'FMX\DeepBase.FMX.HB.PageControl.pas',
+  DeepBase.FMX.HB.NavTree in 'FMX\DeepBase.FMX.HB.NavTree.pas',
+  DeepBase.FMX.HB.Dock in 'FMX\DeepBase.FMX.HB.Dock.pas',
+  DeepBase.FMX.HB.Tray in 'FMX\DeepBase.FMX.HB.Tray.pas',
+  DeepBase.FMX.HB.CommandPalette in 'FMX\DeepBase.FMX.HB.CommandPalette.pas',
+  DeepBase.FMX.HB.Gate in 'FMX\DeepBase.FMX.HB.Gate.pas',
+  DeepBase.FMX.HB.ShareCard in 'FMX\DeepBase.FMX.HB.ShareCard.pas',
+  DeepBase.FMX.HB.Terminal in 'FMX\DeepBase.FMX.HB.Terminal.pas',
+  DeepBase.FMX.HB.VirtualList in 'FMX\DeepBase.FMX.HB.VirtualList.pas',
+  DeepBase.FMX.HB.Voice in 'FMX\DeepBase.FMX.HB.Voice.pas',
+  DeepBase.FMX.HB.Choice in 'FMX\DeepBase.FMX.HB.Choice.pas',
+  DeepBase.FMX.HB.Dialogs in 'FMX\DeepBase.FMX.HB.Dialogs.pas';
 
 end.

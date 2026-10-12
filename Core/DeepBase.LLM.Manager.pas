@@ -11,7 +11,7 @@
     - Meta-prompt merging (PREFIX/SUFFIX/WRAP)
     - BoundQuery context injection via DoQry
     - LLM configuration management
-    - Call hiDeepStory and statistics tracking
+    - Call history and statistics tracking
   ============================================================================ }
 
 unit DeepBase.LLM.Manager;

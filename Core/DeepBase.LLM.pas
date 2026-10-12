@@ -7,7 +7,7 @@
     - Multiple providers: OpenAI, Anthropic, Azure, LiteLLM, Ollama, Custom
     - Configuration management via database
     - Async and sync chat methods
-    - Call hiDeepStory tracking and cost estimation
+    - Call history tracking and cost estimation
     - Prompt template support
 
   This unit is the facade for the LLM module. All types are defined in
@@ -161,7 +161,7 @@ type
     /// <summary>Chat with full response details</summary>
     function Chat(const Prompt: string; out Response: TLLMChatResponse; const ConfigName: string = 'Default'): Boolean; overload;
 
-    /// <summary>Multi-turn chat with message hiDeepStory</summary>
+    /// <summary>Multi-turn chat with message history</summary>
     function ChatWithMessages(const Messages: TLLMMessages; out Response: TLLMChatResponse; const ConfigName: string = 'Default'): Boolean;
 
     /// <summary>Async chat</summary>
@@ -219,7 +219,7 @@ type
     // History Methods
     // ========================================================================
 
-    /// <summary>Get call hiDeepStory</summary>
+    /// <summary>Get call history</summary>
     function GetCallHistory(ALimit: Integer = 50; const ConfigName: string = ''): TLLMCallRecordArray;
 
     /// <summary>Get usage statistics</summary>

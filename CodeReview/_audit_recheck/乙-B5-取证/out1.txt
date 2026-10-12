@@ -1,4 +1,4 @@
-
+﻿
 === T1-1a | Features/DeepBase.Updater.pas
   SYM@L131: usVerifying,
   SYM@L165: Signature: string;      // RSA signature
@@ -613,7 +613,7 @@ L1140: end;
   SYM@L222: procedure AddHistoryEntry(const AEvent: TAlertEvent; const AActions: TArray<string>; ASucceeded, AFailed: Integer);
   SYM@L234: /// <summary>Add a rule</summary>
   SYM@L235: procedure AddRule(ARule: TAlertRule);
-  SYM@L254: /// <summary>Clear hiDeepStory</summary>
+  SYM@L254: /// <summary>Clear history</summary>
   SYM@L255: procedure ClearHistory;
   SYM@L330: class function TAlertCondition.ErrorCount(AThreshold: Integer; AWindowMinutes: Integer): TAlertCondition;
 

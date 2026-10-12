@@ -505,7 +505,7 @@ const
     'INSERT INTO LLMConfig (Name, Description, ProviderCode, ModelId, Temperature, IsDefault, SortOrder) VALUES ' +
     '  (''Precise'', ''Precise/coding tasks'', ''openai'', ''gpt-4o'', 0.2, 0, 30) ON CONFLICT (Name) DO NOTHING;';
   
-  // 16. LLMCalls - LLM API call hiDeepStory
+  // 16. LLMCalls - LLM API call history
   SQL_TIER2_LLM_CALLS =
     'CREATE TABLE IF NOT EXISTS LLMCalls (' +
     '  Id INTEGER PRIMARY KEY,' +

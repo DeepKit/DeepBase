@@ -245,7 +245,7 @@ type
   end;
 
   /// <summary>
-  /// Tests for TStateMachine hiDeepStory
+  /// Tests for TStateMachine history
   /// </summary>
   [TestFixture]
   TStateMachineHistoryTests = class

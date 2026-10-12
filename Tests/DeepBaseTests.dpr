@@ -219,7 +219,28 @@ uses
   Test.DeepBase.HB.Benchmark in 'Test.DeepBase.HB.Benchmark.pas',
   Test.DeepBase.HB.Font in 'Test.DeepBase.HB.Font.pas',
   Test.DeepBase.HB.Persistence in 'Test.DeepBase.HB.Persistence.pas',
+  Test.DeepBase.A13TimeFraming in 'Test.DeepBase.A13TimeFraming.pas',
+  Test.DeepBase.CLI.Interactive in 'Test.DeepBase.CLI.Interactive.pas',
+  Test.DeepBase.CLI.Pipeline in 'Test.DeepBase.CLI.Pipeline.pas',
+  Test.DeepBase.Config.Upload in 'Test.DeepBase.Config.Upload.pas',
+  Test.DeepBase.ExportDOCXAttrEscape in 'Test.DeepBase.ExportDOCXAttrEscape.pas',
+  Test.DeepBase.ExportPDFObjGraph in 'Test.DeepBase.ExportPDFObjGraph.pas',
+  Test.DeepBase.FMX in 'Test.DeepBase.FMX.pas',
+  Test.DeepBase.FMX.LLMChatFrame in 'Test.DeepBase.FMX.LLMChatFrame.pas',
+  Test.DeepBase.IoCSingletonIdentity in 'Test.DeepBase.IoCSingletonIdentity.pas',
+  Test.DeepBase.LogQuerySourceLifetime in 'Test.DeepBase.LogQuerySourceLifetime.pas',
+  Test.DeepBase.ManagerInitFailureLeak in 'Test.DeepBase.ManagerInitFailureLeak.pas',
+  Test.DeepBase.Manifest.Verifier in 'Test.DeepBase.Manifest.Verifier.pas',
+  Test.DeepBase.PluginBplUnload in 'Test.DeepBase.PluginBplUnload.pas',
+  Test.DeepBase.SerializationTypeGuard in 'Test.DeepBase.SerializationTypeGuard.pas',
+  Test.DeepBase.Speech.MFCC in 'Test.DeepBase.Speech.MFCC.pas',
+  Test.DeepBase.TimeSource in 'Test.DeepBase.TimeSource.pas',
   { Test.DeepBase.PublishConfig excluded: depends on Tools/UniPublisher unit Publisher.Config }
+  { Test.LogAnalyzer excluded: tool-specific test suite for Tools/LogAnalyzer }
+  { Test.Tools.UpdaterHelper excluded: tool-specific test suite for Tools/UpdaterHelper }
+  { Test.GUI.* excluded: executed via dedicated GUI test runner Tests/GUI/DeepBaseGUITests.dpr }
+  { Test.Integration.* excluded: executed via dedicated runner Tests/Integration/DeepBaseIntegrationTests.dpr }
+  { Test.Regression.BUG007/020/034 excluded: governed under WO-20261003-MC-ORPHANREG/ORPHANRED }
   Test.DeepBase.Reflection in 'Test.DeepBase.Reflection.pas',
   Test.DeepBase.RuntimeContext in 'Test.DeepBase.RuntimeContext.pas',
   Test.DeepBase.Scheduler in 'Test.DeepBase.Scheduler.pas',
@@ -341,6 +362,7 @@ uses
   Test.Regression.BUG336_WorkerQueueStopWait in 'Regression\Test.Regression.BUG336_WorkerQueueStopWait.pas',
   Test.Regression.BUG337_AuthorizationUpdateSync in 'Regression\Test.Regression.BUG337_AuthorizationUpdateSync.pas',
   Test.Regression.BUG338_DoQryBindTrim in 'Regression\Test.Regression.BUG338_DoQryBindTrim.pas',
+  Test.Regression.CR005_DoQryInt64Precision in 'Regression\Test.Regression.CR005_DoQryInt64Precision.pas',
   Test.Regression.BUG339_DoQrySweepInUse in 'Regression\Test.Regression.BUG339_DoQrySweepInUse.pas',
   Test.Regression.BUG340_PluginUnloadOrder in 'Regression\Test.Regression.BUG340_PluginUnloadOrder.pas',
   Test.Regression.BUG341_ObjectPoolCallbackOutsideLock in 'Regression\Test.Regression.BUG341_ObjectPoolCallbackOutsideLock.pas',

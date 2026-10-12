@@ -263,6 +263,8 @@ type
 implementation
 
 uses
+  Winapi.Windows,
+  System.UITypes,
   DeepBase.FMX.I18nControls,
   DeepBase.FMX.ConfigControls,
   DeepBase.FMX.MRUControls,
@@ -564,8 +566,8 @@ begin
   Edit := TUniMaterialEdit.Create(FForm);
   try
     Edit.Parent := FForm;
-    Edit.ValidationMode := vmRequired;
-    Assert.AreEqual(vmRequired, Edit.ValidationMode);
+    Edit.Required := True;
+    Assert.IsTrue(Edit.Required);
     
     // Test validation
     Edit.Text := '';
@@ -602,9 +604,9 @@ begin
     CB.Items.Add('Banana');
     CB.Items.Add('Cherry');
     
-    CB.SearchText := 'an';
-    // Should filter to show items containing 'an'
-    Assert.IsTrue(CB.Items.Count >= 0);
+    CB.Text := 'an';
+    Assert.AreEqual('an', CB.Text);
+    Assert.AreEqual(3, CB.Items.Count);
   finally
     CB.Free;
   end;
@@ -666,7 +668,7 @@ begin
   try
     Rating.Parent := FForm;
     Assert.IsNotNull(Rating);
-    Assert.AreEqual(5, Rating.MaxStars);
+    Assert.AreEqual(5, Rating.MaxRating);
   finally
     Rating.Free;
   end;
@@ -680,14 +682,14 @@ begin
   try
     Rating.Parent := FForm;
     
-    Rating.Rating := 3.5;
-    Assert.AreEqual(3.5, Rating.Rating, 0.01);
+    Rating.Rating := 3;
+    Assert.AreEqual(3, Rating.Rating);
     
     Rating.Rating := 0;
-    Assert.AreEqual(0.0, Rating.Rating, 0.01);
+    Assert.AreEqual(0, Rating.Rating);
     
     Rating.Rating := 5;
-    Assert.AreEqual(5.0, Rating.Rating, 0.01);
+    Assert.AreEqual(5, Rating.Rating);
   finally
     Rating.Free;
   end;
@@ -725,11 +727,11 @@ begin
   LV := TUniListView.Create(FForm);
   try
     LV.Parent := FForm;
-    LV.PullRefreshEnabled := True;
-    Assert.IsTrue(LV.PullRefreshEnabled);
+    LV.PullToRefresh := True;
+    Assert.IsTrue(LV.PullToRefresh);
     
-    LV.PullRefreshEnabled := False;
-    Assert.IsFalse(LV.PullRefreshEnabled);
+    LV.PullToRefresh := False;
+    Assert.IsFalse(LV.PullToRefresh);
   finally
     LV.Free;
   end;
@@ -742,8 +744,8 @@ begin
   LV := TUniListView.Create(FForm);
   try
     LV.Parent := FForm;
-    LV.InfiniteScrollEnabled := True;
-    Assert.IsTrue(LV.InfiniteScrollEnabled);
+    LV.InfiniteScroll := True;
+    Assert.IsTrue(LV.InfiniteScroll);
   finally
     LV.Free;
   end;
@@ -980,43 +982,43 @@ procedure TTestFMXTheme.Test_Theme_GetMode;
 var
   Mode: TUniThemeMode;
 begin
-  Mode := Theme.ThemeMode;
-  Assert.IsTrue(Mode in [tmLight, tmDark, tmSystem]);
+  Mode := Theme.Mode;
+  Assert.IsTrue(Mode in [utmLight, utmDark, utmSystem]);
 end;
 
 procedure TTestFMXTheme.Test_Theme_SetLightMode;
 begin
   Theme.SetLightMode;
-  Assert.AreEqual(tmLight, Theme.ThemeMode);
+  Assert.IsTrue(Theme.Mode = utmLight);
 end;
 
 procedure TTestFMXTheme.Test_Theme_SetDarkMode;
 begin
   Theme.SetDarkMode;
-  Assert.AreEqual(tmDark, Theme.ThemeMode);
+  Assert.IsTrue(Theme.Mode = utmDark);
 end;
 
 procedure TTestFMXTheme.Test_Theme_ToggleTheme;
 var
   OriginalMode: TUniThemeMode;
 begin
-  OriginalMode := Theme.ThemeMode;
+  OriginalMode := Theme.Mode;
   Theme.ToggleTheme;
   
-  if OriginalMode = tmLight then
-    Assert.AreEqual(tmDark, Theme.ThemeMode)
-  else if OriginalMode = tmDark then
-    Assert.AreEqual(tmLight, Theme.ThemeMode);
+  if OriginalMode = utmLight then
+    Assert.IsTrue(Theme.Mode = utmDark)
+  else if OriginalMode = utmDark then
+    Assert.IsTrue(Theme.Mode = utmLight);
 end;
 
 procedure TTestFMXTheme.Test_Theme_GetColor;
 var
   Color: TAlphaColor;
 begin
-  Color := Theme.GetColor(ucPrimary);
+  Color := Theme.GetColor('primary');
   Assert.IsTrue(Color <> 0);
   
-  Color := Theme.GetColor(ucBackground);
+  Color := Theme.GetColor('background');
   Assert.IsTrue(Color <> 0);
 end;
 

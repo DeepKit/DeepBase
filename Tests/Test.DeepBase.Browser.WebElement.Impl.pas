@@ -26,6 +26,8 @@ uses
 
 type
   [TestFixture]
+  [Category('Browser')]
+  [Ignore('Requires live Chrome/CDP browser environment')]
   TTestWebWebElementImpl = class(TObject)
   private
     FSession: IBrowserSession;

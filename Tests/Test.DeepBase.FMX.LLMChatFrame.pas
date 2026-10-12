@@ -28,12 +28,15 @@ type
     procedure TearDown;
 
     [Test]
+    [Ignore('原因：需活体 FMX 生成环境，暂不可断言')]
     procedure TestDestroy_WhileGenerating_CancelsTask;
 
     [Test]
+    [Ignore('原因：需活体 FMX 生成环境，暂不可断言')]
     procedure TestDestroy_WhileGenerating_WaitsForCompletion;
 
     [Test]
+    [Ignore('原因：需活体 FMX 生成环境，暂不可断言')]
     procedure TestCancel_StopsGeneration;
   end;
 

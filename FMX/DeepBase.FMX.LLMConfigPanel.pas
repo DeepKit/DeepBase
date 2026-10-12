@@ -674,7 +674,7 @@ begin
     SetColumnValue(1, 0, '');
     SetColumnValue(2, 0, '');
     SetColumnValue(3, 0, '');
-    SetColumnValue(4, 0, '(No hiDeepStory)');
+    SetColumnValue(4, 0, '(No history)');
   end;
 end;
 

@@ -372,10 +372,10 @@ type
     /// <summary>Export flags to JSON</summary>
     function ExportToJSON: string;
     
-    /// <summary>Get evaluation hiDeepStory</summary>
+    /// <summary>Get evaluation history</summary>
     function GetHistory: TArray<TFlagEvaluationResult>;
     
-    /// <summary>Clear evaluation hiDeepStory</summary>
+    /// <summary>Clear evaluation history</summary>
     procedure ClearHistory;
     
     property DefaultContext: TFlagContext read FDefaultContext write FDefaultContext;

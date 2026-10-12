@@ -173,6 +173,10 @@ jobs:
           }
           Write-Host "Delphi Win64 compiler found: $compiler"
 
+      - name: Verify doQry standalone compilation (CR-006/007/012)
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\Scripts\verify_doqry.ps1
+
       - name: Run unit tests
         run: |
           powershell -ExecutionPolicy Bypass -File .\Scripts\run_tests.ps1 -Type Unit -CI -IncludeStubApis -IncludeEncoding -Platform $env:TEST_PLATFORM

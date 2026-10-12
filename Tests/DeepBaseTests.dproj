@@ -1,230 +1,585 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-    <PropertyGroup>
-        <ProjectGuid>{DFFD81F4-827D-4C7F-B4A5-88DA2E6F5DDC}</ProjectGuid>
-        <MainSource>DeepBaseTests.dpr</MainSource>
-        <Base>True</Base>
-        <Config Condition="'$(Config)'==''">Debug</Config>
-        <ProjectName Condition="'$(ProjectName)'==''">DeepBaseTests</ProjectName>
-        <TargetedPlatforms>1</TargetedPlatforms>
-        <AppType>Console</AppType>
-        <FrameworkType>None</FrameworkType>
-        <ProjectVersion>12.0</ProjectVersion>
-        <Platform Condition="'$(Platform)'==''">Win32</Platform>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
-        <Base>true</Base>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(Platform)'=='Win32'">
-        <DCC_DCUOutput>..\TestResults\dcu32</DCC_DCUOutput>
-        <DCC_DcuOutput>..\TestResults\dcu32</DCC_DcuOutput>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(Platform)'=='Win64' or '$(Platform)'=='Win64x'">
-        <DCC_DCUOutput>..\TestResults\dcu64</DCC_DCUOutput>
-        <DCC_DcuOutput>..\TestResults\dcu64</DCC_DcuOutput>
-    </PropertyGroup>
-    <PropertyGroup Condition="('$(Platform)'=='Win32' and '$(Base)'=='true') or '$(Base_Win32)'!=''">
-        <Base_Win32>true</Base_Win32>
-        <CfgParent>Base</CfgParent>
-        <Base>true</Base>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(Config)'=='Release' or '$(Cfg_1)'!=''">
-        <Cfg_1>true</Cfg_1>
-        <CfgParent>Base</CfgParent>
-        <Base>true</Base>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(Config)'=='Debug' or '$(Cfg_2)'!=''">
-        <Cfg_2>true</Cfg_2>
-        <CfgParent>Base</CfgParent>
-        <Base>true</Base>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(Base)'!=''">
-        <DCC_E>false</DCC_E>
-        <DCC_F>false</DCC_F>
-        <DCC_K>false</DCC_K>
-        <DCC_N>false</DCC_N>
-        <DCC_S>false</DCC_S>
-        <DCC_UnitSearchPath>..\Persistence;..\Core;..\Features;..\Governance;..\VCL;..\FMX;..\ThirdParty\Social;..\ThirdParty\Payment;..\Tools\CLI;..\Tools\WebService;..\DeepFlow\Source\Core;..\DeepFlow\Source\Roles;..\DeepFlow\Source\Workflow;..\DeepFlow\Source\AI;..\doQry;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
-        <DCC_ImageBase>00400000</DCC_ImageBase>
-        <SanitizedProjectName>DeepBaseTests</SanitizedProjectName>
-        <VerInfo_Locale>2052</VerInfo_Locale>
-        <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
-        <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;$(DCC_Namespace)</DCC_Namespace>
-        <Icon_MainIcon>$(BDS)\bin\delphi_PROJECTICON.ico</Icon_MainIcon>
-        <Icns_MainIcns>$(BDS)\bin\delphi_PROJECTICNS.icns</Icns_MainIcns>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(Base_Win32)'!=''">
-        <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;Bde;$(DCC_Namespace)</DCC_Namespace>
-        <BT_BuildType>Debug</BT_BuildType>
-        <VerInfo_Keys>CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=;ProgramID=com.embarcadero.$(MSBuildProjectName)</VerInfo_Keys>
-        <VerInfo_Locale>1033</VerInfo_Locale>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(Cfg_1)'!=''">
-        <DCC_Define>RELEASE;$(DCC_Define)</DCC_Define>
-        <DCC_DebugInformation>0</DCC_DebugInformation>
-        <DCC_LocalDebugSymbols>false</DCC_LocalDebugSymbols>
-        <DCC_SymbolReferenceInfo>0</DCC_SymbolReferenceInfo>
-    </PropertyGroup>
-    <PropertyGroup Condition="'$(Cfg_2)'!=''">
-        <DCC_Define>DEBUG;$(DCC_Define)</DCC_Define>
-        <DCC_Optimize>false</DCC_Optimize>
-        <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>
-        <DCC_RangeChecking>true</DCC_RangeChecking>
-        <DCC_IntegerOverflowCheck>true</DCC_IntegerOverflowCheck>
-    </PropertyGroup>
-    <ItemGroup>
-        <DelphiCompile Include="$(MainSource)">
-            <MainSource>MainSource</MainSource>
-        </DelphiCompile>
-        <DCCReference Include="Test.DeepBase.Manager.pas"/>
-        <DCCReference Include="Test.DeepBase.ManagedWorker.pas"/>
-        <DCCReference Include="..\Core\DeepBase.Types.pas"/>
-        <DCCReference Include="..\Core\DeepBase.Manager.pas"/>
-        <DCCReference Include="..\Core\DeepBase.Config.pas"/>
-        <DCCReference Include="..\Core\DeepBase.i18n.pas"/>
-        <DCCReference Include="..\Core\DeepBase.FormState.pas"/>
-        <DCCReference Include="..\Core\DeepBase.Logging.pas"/>
-        <DCCReference Include="..\Core\DeepBase.MRU.pas"/>
-        <DCCReference Include="..\Core\DeepBase.Hotkeys.pas"/>
-        <DCCReference Include="..\Core\DeepBase.Theme.pas"/>
-        <DCCReference Include="..\Core\DeepBase.License.pas"/>
-        <DCCReference Include="..\Persistence\DeepBase.DB.DoQry.pas"/>
-        <DCCReference Include="Test.DeepBase.DB.DoQry.pas"/>
-        <DCCReference Include="..\ThirdParty\Social\DeepBase.Social.OAuth.pas"/>
-        <DCCReference Include="..\ThirdParty\Social\DeepBase.Social.WeChat.pas"/>
-        <DCCReference Include="..\ThirdParty\Social\DeepBase.Social.Weibo.pas"/>
-        <DCCReference Include="..\ThirdParty\Social\DeepBase.Social.QQ.pas"/>
-        <DCCReference Include="..\Core\DeepBase.ObjectPool.pas"/>
-        <DCCReference Include="Test.DeepBase.ObjectPool.pas"/>
-        <DCCReference Include="..\Features\DeepBase.Speech.Types.pas"/>
-        <DCCReference Include="..\Features\DeepBase.Speech.VAD.pas"/>
-        <DCCReference Include="..\Features\DeepBase.Speech.Audio.WinMM.pas"/>
-        <DCCReference Include="..\Features\DeepBase.Speech.ASR.Baidu.pas"/>
-        <DCCReference Include="..\Features\DeepBase.Speech.Service.pas"/>
-        <DCCReference Include="..\Features\DeepBase.Speech.MFCC.pas"/>
-        <DCCReference Include="Test.DeepBase.Speech.pas"/>
-        <DCCReference Include="Test.DeepBase.Speech.MFCC.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Logging.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Types.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Interfaces.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Engine.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.IoC.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L0.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L1.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L2.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L3.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L4.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Session.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.SessionFSM.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Router.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.SignalDetector.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Budget.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Exit.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.OptionFrame.pas"/>
-        <DCCReference Include="..\Persistence\DeepBase.IntentClarification.Storage.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Metrics.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.FeatureConfig.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Templates.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Validation.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.LLMResilience.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Anticipation.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Degradation.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Moments.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Rapport.pas"/>
-        <DCCReference Include="..\Features\DeepBase.IntentClarification.Registration.pas"/>
-        <DCCReference Include="Test.DeepBase.IntentClarification.pas"/>
-        <DCCReference Include="Test.DeepBase.IntentClarification.Integration.pas"/>
-        <DCCReference Include="..\Features\DeepBase.BrowserAutomation.pas"/>
-        <DCCReference Include="..\Features\DeepBase.Browser.PageDriver.pas"/>
-        <DCCReference Include="Test.DeepBase.BrowserAutomation.pas"/>
-        <DCCReference Include="Test.DeepBase.Browser.PageDriver.pas"/>
-        <DCCReference Include="Architecture\Test.Arch.PackageBoundaries.pas"/>
-        <DCCReference Include="..\Core\DeepBase.AutoFix.StackWalker.pas"/>
-        <DCCReference Include="..\Core\DeepBase.AutoFix.ErrorRecorder.pas"/>
-        <DCCReference Include="..\Core\DeepBase.AutoFix.HealthSignal.pas"/>
-        <DCCReference Include="..\Core\DeepBase.AutoFix.ScenarioRunner.pas"/>
-        <DCCReference Include="..\Core\DeepBase.AutoFix.SelfTerminator.pas"/>
-        <DCCReference Include="..\Core\DeepBase.AutoFix.pas"/>
-        <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.ErrorRecorder.pas"/>
-        <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.StackWalker.pas"/>
-        <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.HealthSignal.pas"/>
-        <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.ScenarioRunner.pas"/>
-        <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.ExitCodes.pas"/>
-        <DCCReference Include="..\Core\DeepBase.AIErrorHandler.pas"/>
-        <DCCReference Include="..\Core\DeepBase.AIErrorHandler.LLMBridge.pas"/>
-        <DCCReference Include="..\Core\DeepBase.AIErrorHandler.Bootstrap.pas"/>
-        <DCCReference Include="..\Core\DeepBase.Security.SecretStore.pas"/>
-        <DCCReference Include="Test.DeepBase.LLM.Schema.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Security.SecretStore.pas"/>
-        <DCCReference Include="Test.DeepBase.IntentClarification.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Graph.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Encoding.Fix.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.VCL.DeepShell.Settings.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.VCL.DeepShell.Commands.PBT.pas"/>
-        <DCCReference Include="..\Core\DeepBase.SQL.Utils.pas"/>
-        <DCCReference Include="..\Persistence\DeepBase.DB.Guardian.pas"/>
-        <DCCReference Include="Test.DeepBase.Crypto.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.SQL.Security.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Commerce.Adapter.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.StateMachine.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Resilience.CircuitBreaker.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.EventBus.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Cache.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Commerce.Enum.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Browser.Contract.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.IntentClarification.SignalDetector.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Speech.Performance.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Resilience.Timeout.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.DB.Pool.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Commerce.Service.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Config.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.DB.ConnectionPool.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.DB.Upsert.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Net.Streaming.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Browser.ResponseWaiter.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.DeepFlow.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.IntentClarification.Concurrent.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.DeepShell.EventBus.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.DeepShell.ThemeDispatch.PBT.pas"/>
-        <DCCReference Include="..\Governance\DeepBase.Governance.Types.pas"/>
-        <DCCReference Include="..\Governance\DeepBase.Governance.Interfaces.pas"/>
-        <DCCReference Include="..\Governance\DeepBase.Governance.Model.pas"/>
-        <DCCReference Include="..\Governance\DeepBase.Governance.JsonLogic.pas"/>
-        <DCCReference Include="..\Governance\DeepBase.Governance.KeyResolver.pas"/>
-        <DCCReference Include="..\Governance\DeepBase.Governance.RouteResolver.pas"/>
-        <DCCReference Include="..\Governance\DeepBase.Governance.ActionGrid.pas"/>
-        <DCCReference Include="..\Governance\DeepBase.Governance.Validation.pas"/>
-        <DCCReference Include="Test.DeepBase.IntentClarification.Round2.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Governance.PBT.pas"/>
-        <DCCReference Include="Test.DeepBase.Inference.PBT.pas"/>
-        <BuildConfiguration Include="Base">
-            <Key>Base</Key>
-        </BuildConfiguration>
-        <BuildConfiguration Include="Release">
-            <Key>Cfg_1</Key>
-            <CfgParent>Base</CfgParent>
-        </BuildConfiguration>
-        <BuildConfiguration Include="Debug">
-            <Key>Cfg_2</Key>
-            <CfgParent>Base</CfgParent>
-        </BuildConfiguration>
-    </ItemGroup>
-    <ProjectExtensions>
-        <Borland.Personality>Delphi.Personality.12</Borland.Personality>
-        <Borland.ProjectType/>
-        <BorlandProject>
-            <Delphi.Personality>
-                <Source>
-                    <Source Name="MainSource">DeepBaseTests.dpr</Source>
-                </Source>
-            </Delphi.Personality>
-            <Platforms>
-                <Platform value="Win32">True</Platform>
-                <Platform value="Win64">False</Platform>
-            </Platforms>
-        </BorlandProject>
-        <ProjectFileVersion>12</ProjectFileVersion>
-    </ProjectExtensions>
-    <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Delphi.Targets')"/>
-    <Import Project="$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj" Condition="Exists('$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj')"/>
+  <PropertyGroup>
+    <ProjectGuid>{DFFD81F4-827D-4C7F-B4A5-88DA2E6F5DDC}</ProjectGuid>
+    <MainSource>DeepBaseTests.dpr</MainSource>
+    <Base>True</Base>
+    <Config Condition="'$(Config)'==''">Debug</Config>
+    <ProjectName Condition="'$(ProjectName)'==''">DeepBaseTests</ProjectName>
+    <TargetedPlatforms>1</TargetedPlatforms>
+    <AppType>Console</AppType>
+    <FrameworkType>None</FrameworkType>
+    <ProjectVersion>12.0</ProjectVersion>
+    <Platform Condition="'$(Platform)'==''">Win32</Platform>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
+    <Base>true</Base>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win32'">
+    <DCC_DCUOutput>..\TestResults\dcu32</DCC_DCUOutput>
+    <DCC_DcuOutput>..\TestResults\dcu32</DCC_DcuOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win64' or '$(Platform)'=='Win64x'">
+    <DCC_DCUOutput>..\TestResults\dcu64</DCC_DCUOutput>
+    <DCC_DcuOutput>..\TestResults\dcu64</DCC_DcuOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="('$(Platform)'=='Win32' and '$(Base)'=='true') or '$(Base_Win32)'!=''">
+    <Base_Win32>true</Base_Win32>
+    <CfgParent>Base</CfgParent>
+    <Base>true</Base>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Config)'=='Release' or '$(Cfg_1)'!=''">
+    <Cfg_1>true</Cfg_1>
+    <CfgParent>Base</CfgParent>
+    <Base>true</Base>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Config)'=='Debug' or '$(Cfg_2)'!=''">
+    <Cfg_2>true</Cfg_2>
+    <CfgParent>Base</CfgParent>
+    <Base>true</Base>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Base)'!=''">
+    <DCC_E>false</DCC_E>
+    <DCC_F>false</DCC_F>
+    <DCC_K>false</DCC_K>
+    <DCC_N>false</DCC_N>
+    <DCC_S>false</DCC_S>
+    <DCC_UnitSearchPath>..\Persistence;..\Core;..\Features;..\Governance;..\VCL;..\FMX;..\ThirdParty\Social;..\ThirdParty\Payment;..\Tools\CLI;..\Tools\WebService;..\DeepFlow\Source\Core;..\DeepFlow\Source\Roles;..\DeepFlow\Source\Workflow;..\DeepFlow\Source\AI;..\doQry;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_ImageBase>00400000</DCC_ImageBase>
+    <SanitizedProjectName>DeepBaseTests</SanitizedProjectName>
+    <VerInfo_Locale>2052</VerInfo_Locale>
+    <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
+    <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;$(DCC_Namespace)</DCC_Namespace>
+    <Icon_MainIcon>$(BDS)\bin\delphi_PROJECTICON.ico</Icon_MainIcon>
+    <Icns_MainIcns>$(BDS)\bin\delphi_PROJECTICNS.icns</Icns_MainIcns>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Base_Win32)'!=''">
+    <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;Bde;$(DCC_Namespace)</DCC_Namespace>
+    <BT_BuildType>Debug</BT_BuildType>
+    <VerInfo_Keys>CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=;ProgramID=com.embarcadero.$(MSBuildProjectName)</VerInfo_Keys>
+    <VerInfo_Locale>1033</VerInfo_Locale>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Cfg_1)'!=''">
+    <DCC_Define>RELEASE;$(DCC_Define)</DCC_Define>
+    <DCC_DebugInformation>0</DCC_DebugInformation>
+    <DCC_LocalDebugSymbols>false</DCC_LocalDebugSymbols>
+    <DCC_SymbolReferenceInfo>0</DCC_SymbolReferenceInfo>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Cfg_2)'!=''">
+    <DCC_Define>DEBUG;$(DCC_Define)</DCC_Define>
+    <DCC_Optimize>false</DCC_Optimize>
+    <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>
+    <DCC_RangeChecking>true</DCC_RangeChecking>
+    <DCC_IntegerOverflowCheck>true</DCC_IntegerOverflowCheck>
+  </PropertyGroup>
+  <ItemGroup>
+    <DelphiCompile Include="$(MainSource)">
+      <MainSource>MainSource</MainSource>
+    </DelphiCompile>
+    <DCCReference Include="Test.DeepBase.Manager.pas" />
+    <DCCReference Include="Test.DeepBase.ManagedWorker.pas" />
+    <DCCReference Include="..\Core\DeepBase.Types.pas" />
+    <DCCReference Include="..\Core\DeepBase.Manager.pas" />
+    <DCCReference Include="..\Core\DeepBase.Config.pas" />
+    <DCCReference Include="..\Core\DeepBase.i18n.pas" />
+    <DCCReference Include="..\Core\DeepBase.FormState.pas" />
+    <DCCReference Include="..\Core\DeepBase.Logging.pas" />
+    <DCCReference Include="..\Core\DeepBase.MRU.pas" />
+    <DCCReference Include="..\Core\DeepBase.Hotkeys.pas" />
+    <DCCReference Include="..\Core\DeepBase.Theme.pas" />
+    <DCCReference Include="..\Core\DeepBase.License.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.DB.DoQry.pas" />
+    <DCCReference Include="Test.DeepBase.DB.DoQry.pas" />
+    <DCCReference Include="..\ThirdParty\Social\DeepBase.Social.OAuth.pas" />
+    <DCCReference Include="..\ThirdParty\Social\DeepBase.Social.WeChat.pas" />
+    <DCCReference Include="..\ThirdParty\Social\DeepBase.Social.Weibo.pas" />
+    <DCCReference Include="..\ThirdParty\Social\DeepBase.Social.QQ.pas" />
+    <DCCReference Include="..\Core\DeepBase.ObjectPool.pas" />
+    <DCCReference Include="Test.DeepBase.ObjectPool.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.Types.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.VAD.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.Audio.WinMM.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.ASR.Baidu.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.Service.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.MFCC.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.MFCC.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Logging.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Types.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Interfaces.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Engine.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.IoC.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L0.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L1.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L2.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L3.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Provider.L4.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Session.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.SessionFSM.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Router.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.SignalDetector.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Budget.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Exit.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.OptionFrame.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.IntentClarification.Storage.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Metrics.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.FeatureConfig.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Templates.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Validation.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.LLMResilience.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Anticipation.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Degradation.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Moments.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Rapport.pas" />
+    <DCCReference Include="..\Features\DeepBase.IntentClarification.Registration.pas" />
+    <DCCReference Include="Test.DeepBase.IntentClarification.pas" />
+    <DCCReference Include="Test.DeepBase.IntentClarification.Integration.pas" />
+    <DCCReference Include="..\Features\DeepBase.BrowserAutomation.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.PageDriver.pas" />
+    <DCCReference Include="Test.DeepBase.BrowserAutomation.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.PageDriver.pas" />
+    <DCCReference Include="Architecture\Test.Arch.PackageBoundaries.pas" />
+    <DCCReference Include="..\Core\DeepBase.AutoFix.StackWalker.pas" />
+    <DCCReference Include="..\Core\DeepBase.AutoFix.ErrorRecorder.pas" />
+    <DCCReference Include="..\Core\DeepBase.AutoFix.HealthSignal.pas" />
+    <DCCReference Include="..\Core\DeepBase.AutoFix.ScenarioRunner.pas" />
+    <DCCReference Include="..\Core\DeepBase.AutoFix.SelfTerminator.pas" />
+    <DCCReference Include="..\Core\DeepBase.AutoFix.pas" />
+    <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.ErrorRecorder.pas" />
+    <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.StackWalker.pas" />
+    <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.HealthSignal.pas" />
+    <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.ScenarioRunner.pas" />
+    <DCCReference Include="AutoFix\Test.DeepBase.AutoFix.ExitCodes.pas" />
+    <DCCReference Include="..\Core\DeepBase.AIErrorHandler.pas" />
+    <DCCReference Include="..\Core\DeepBase.AIErrorHandler.LLMBridge.pas" />
+    <DCCReference Include="..\Core\DeepBase.AIErrorHandler.Bootstrap.pas" />
+    <DCCReference Include="..\Core\DeepBase.Security.SecretStore.pas" />
+    <DCCReference Include="Test.DeepBase.LLM.Schema.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Security.SecretStore.pas" />
+    <DCCReference Include="Test.DeepBase.IntentClarification.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Graph.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Encoding.Fix.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.VCL.DeepShell.Settings.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.VCL.DeepShell.Commands.PBT.pas" />
+    <DCCReference Include="..\Core\DeepBase.SQL.Utils.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.DB.Guardian.pas" />
+    <DCCReference Include="Test.DeepBase.Crypto.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.SQL.Security.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Commerce.Adapter.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.StateMachine.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Resilience.CircuitBreaker.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.EventBus.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Cache.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Commerce.Enum.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Contract.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.IntentClarification.SignalDetector.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.Performance.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Resilience.Timeout.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.DB.Pool.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Commerce.Service.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Config.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.DB.ConnectionPool.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.DB.Upsert.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Net.Streaming.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.ResponseWaiter.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.DeepFlow.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.IntentClarification.Concurrent.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.DeepShell.EventBus.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.DeepShell.ThemeDispatch.PBT.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.Types.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.Interfaces.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.Model.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.JsonLogic.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.KeyResolver.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.RouteResolver.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.ActionGrid.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.Validation.pas" />
+    <DCCReference Include="Test.DeepBase.IntentClarification.Round2.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Governance.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.Inference.PBT.pas" />
+    <BuildConfiguration Include="Base">
+      <Key>Base</Key>
+    </BuildConfiguration>
+    <BuildConfiguration Include="Release">
+      <Key>Cfg_1</Key>
+      <CfgParent>Base</CfgParent>
+    </BuildConfiguration>
+    <BuildConfiguration Include="Debug">
+      <Key>Cfg_2</Key>
+      <CfgParent>Base</CfgParent>
+    </BuildConfiguration>
+    <DCCReference Include="Test.DeepBase.LicenseSecret.pas" />
+    <DCCReference Include="Test.DeepBase.KeyManagerFormat.pas" />
+    <DCCReference Include="Test.DeepBase.GovernanceChainKey.pas" />
+    <DCCReference Include="Test.DeepBase.ConfigurationDecrypt.pas" />
+    <DCCReference Include="Test.DeepBase.SecureRandomDouble.pas" />
+    <DCCReference Include="Test.DeepBase.AutoFixSelfTermination.pas" />
+    <DCCReference Include="Test.DeepBase.PluginUnloadOrder.pas" />
+    <DCCReference Include="Test.DeepBase.CollectionsCircularBufferCapacity.pas" />
+    <DCCReference Include="Test.DeepBase.VirtualScrollZeroHeight.pas" />
+    <DCCReference Include="Test.DeepBase.TemplateElseBranch.pas" />
+    <DCCReference Include="Test.DeepBase.HBThemeListenerIdentity.pas" />
+    <DCCReference Include="Test.DeepBase.SQLIdentifierWhitelist.pas" />
+    <DCCReference Include="Test.DeepBase.LoggingQueueBackpressure.pas" />
+    <DCCReference Include="Test.DeepBase.ConfigRegistrarDefaultMode.pas" />
+    <DCCReference Include="Test.DeepBase.SQLLoggerDialect.pas" />
+    <DCCReference Include="Test.DeepBase.AuthorizationUpsertDialect.pas" />
+    <DCCReference Include="Test.DeepBase.Commerce.Adapter.Firebase.pas" />
+    <DCCReference Include="Test.DeepBase.UIA.ElementWindow.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.RecorderOwnership.pas" />
+    <DCCReference Include="Test.DeepBase.Desktop.Screen.Click.SmartExecutor.pas" />
+    <DCCReference Include="Test.DeepBase.Desktop.Screen.Click.RegionLocator.pas" />
+    <DCCReference Include="Test.DeepBase.Desktop.Screen.Click.DPIMapper.pas" />
+    <DCCReference Include="Test.DeepBase.CloudBackup.EncryptedVerify.pas" />
+    <DCCReference Include="Test.DeepBase.Updater.Install.pas" />
+    <DCCReference Include="Test.DeepBase.LLM.HTTP.Stream.pas" />
+    <DCCReference Include="Test.DeepBase.DeepFlow.ContextResolve.pas" />
+    <DCCReference Include="Test.DeepBase.DeepFlow.RoleGuid.pas" />
+    <DCCReference Include="Test.DeepBase.DoQry.Literal.pas" />
+    <DCCReference Include="Test.DeepBase.VCL.CommandBinding.pas" />
+    <DCCReference Include="Test.DeepBase.Config.pas" />
+    <DCCReference Include="Test.DeepBase.i18n.pas" />
+    <DCCReference Include="Test.DeepBase.FormState.pas" />
+    <DCCReference Include="Test.DeepBase.Logging.pas" />
+    <DCCReference Include="Test.DeepBase.MRU.pas" />
+    <DCCReference Include="Test.DeepBase.Hotkeys.pas" />
+    <DCCReference Include="Test.DeepBase.Theme.pas" />
+    <DCCReference Include="Test.DeepBase.License.pas" />
+    <DCCReference Include="Test.DeepBase.LicensingTimeSource.pas" />
+    <DCCReference Include="Test.DeepBase.TimeGuardSecretStore.pas" />
+    <DCCReference Include="Test.DeepBase.Updater.pas" />
+    <DCCReference Include="Test.DeepBase.Unlock.pas" />
+    <DCCReference Include="Test.DeepBase.Consts.pas" />
+    <DCCReference Include="Test.DeepBase.DBException.pas" />
+    <DCCReference Include="Test.DeepBase.SQLLogger.pas" />
+    <DCCReference Include="Test.DeepBase.Protection.pas" />
+    <DCCReference Include="Test.DeepBase.DB.Factory.pas" />
+    <DCCReference Include="Test.DeepBase.DB.Pool.pas" />
+    <DCCReference Include="Test.DeepBase.DB.Migrations.pas" />
+    <DCCReference Include="Test.DeepBase.Crypto.pas" />
+    <DCCReference Include="Test.DeepBase.LLM.pas" />
+    <DCCReference Include="Test.DeepBase.LLM.Manager.pas" />
+    <DCCReference Include="Test.DeepBase.IntentClarification.LLMResilience.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Types.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Registry.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Recovery.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Recovery.Integration.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.ResponseWaiter.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Session.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Events.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Selectors.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Selectors.Integration.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Async.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.WindowPool.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Vision.pas" />
+    <DCCReference Include="Test.DeepBase.Desktop.Perception.pas" />
+    <DCCReference Include="Test.DeepBase.Desktop.Perception.ColorMatch.pas" />
+    <DCCReference Include="Test.DeepBase.Desktop.Perception.FrameCache.pas" />
+    <DCCReference Include="Test.DeepBase.Desktop.Perception.FrameDiffer.pas" />
+    <DCCReference Include="Test.DeepBase.Desktop.Perception.BitmapSource.pas" />
+    <DCCReference Include="Test.DeepBase.UIA.UnifiedActuator.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.ScriptStore.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.CDP.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.CDPSession.Impl.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Session.Impl.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.WebElement.Impl.pas" />
+    <DCCReference Include="Test.DeepBase.FMX.UpdateDialog.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.WakeWord.pas" />
+    <DCCReference Include="Test.SeedTool.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.Service.pas" />
+    <DCCReference Include="Test.DeepBase.Inference.Types.pas" />
+    <DCCReference Include="Test.DeepBase.Inference.Runtime.pas" />
+    <DCCReference Include="Test.DeepBase.Inference.Session.pas" />
+    <DCCReference Include="Test.DeepBase.Inference.Service.pas" />
+    <DCCReference Include="Test.DeepBase.Inference.IoC.pas" />
+    <DCCReference Include="Test.DeepBase.Crypto.OpenSSL.pas" />
+    <DCCReference Include="Test.DeepBase.Payment.pas" />
+    <DCCReference Include="Test.DeepBase.Payment.Integration.pas" />
+    <DCCReference Include="Test.DeepBase.Commerce.pas" />
+    <DCCReference Include="Test.DeepBase.Commerce.PaymentBridge.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.ASR.SenseVoice.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.Voiceprint.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.Intent.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.Intent.LLMBackend.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.Wiring.pas" />
+    <DCCReference Include="Test.DeepBase.Social.pas" />
+    <DCCReference Include="Test.DeepBase.Types.pas" />
+    <DCCReference Include="Test.DeepBase.Serialization.pas" />
+    <DCCReference Include="Test.DeepBase.Resilience.pas" />
+    <DCCReference Include="Test.DeepBase.DateTime.pas" />
+    <DCCReference Include="Test.DeepBase.Math.pas" />
+    <DCCReference Include="Test.DeepBase.Memory.pas" />
+    <DCCReference Include="Test.DeepBase.RateLimiter.pas" />
+    <DCCReference Include="Test.DeepBase.FeatureFlags.pas" />
+    <DCCReference Include="Test.DeepBase.Metrics.pas" />
+    <DCCReference Include="Test.DeepBase.DataPlatform.pas" />
+    <DCCReference Include="Test.DeepBase.i18n.Plural.pas" />
+    <DCCReference Include="Test.DeepBase.i18n.Gender.pas" />
+    <DCCReference Include="Test.DeepBase.Compression.pas" />
+    <DCCReference Include="Test.DeepBase.Benchmark.pas" />
+    <DCCReference Include="Test.DeepBase.LockContention.pas" />
+    <DCCReference Include="Test.DeepBase.PerformanceSuite.pas" />
+    <DCCReference Include="Test.DeepBase.Diagnose.pas" />
+    <DCCReference Include="Test.DeepBase.Exception.pas" />
+    <DCCReference Include="Test.DeepBase.Exceptions.pas" />
+    <DCCReference Include="Test.DeepBase.Security.pas" />
+    <DCCReference Include="Test.DeepBase.Authorization.pas" />
+    <DCCReference Include="Test.DeepBase.Interfaces.pas" />
+    <DCCReference Include="Test.DeepBase.ORM.pas" />
+    <DCCReference Include="Test.DeepBase.ORM.Mapping.pas" />
+    <DCCReference Include="Test.DeepBase.TestHelper.pas" />
+    <DCCReference Include="Test.DeepBase.Services.HealthCheck.pas" />
+    <DCCReference Include="Test.DeepBase.AntiTamper.pas" />
+    <DCCReference Include="Test.DeepBase.AppLifecycle.pas" />
+    <DCCReference Include="Test.DeepBase.AutoUpdate.pas" />
+    <DCCReference Include="Test.DeepBase.Cache.pas" />
+    <DCCReference Include="Test.DeepBase.CLI.SSH.pas" />
+    <DCCReference Include="Test.DeepBase.CloudBackup.pas" />
+    <DCCReference Include="Test.DeepBase.CloudSync.pas" />
+    <DCCReference Include="Test.DeepBase.Collections.pas" />
+    <DCCReference Include="Test.DeepBase.Configuration.pas" />
+    <DCCReference Include="Test.DeepBase.DataBinding.pas" />
+    <DCCReference Include="Test.DeepBase.DataBindingLifetime.pas" />
+    <DCCReference Include="Test.DeepBase.DataBindingUnbindRefCount.pas" />
+    <DCCReference Include="Test.DeepBase.DB.AutoRefreshConfig.pas" />
+    <DCCReference Include="Test.DeepBase.DB.ConnectionPool.pas" />
+    <DCCReference Include="Test.DeepBase.DB.JobQueue.pas" />
+    <DCCReference Include="Test.DeepBase.DB.StatusMachine.pas" />
+    <DCCReference Include="Test.DeepBase.Diff.pas" />
+    <DCCReference Include="Test.DeepBase.EventBus.pas" />
+    <DCCReference Include="Test.DeepBase.Export.pas" />
+    <DCCReference Include="Test.DeepBase.Export.Gen.pas" />
+    <DCCReference Include="Test.DeepBase.Expression.pas" />
+    <DCCReference Include="Test.DeepBase.Feedback.pas" />
+    <DCCReference Include="Test.DeepBase.FileWatcher.pas" />
+    <DCCReference Include="Test.DeepBase.Graph.pas" />
+    <DCCReference Include="Test.DeepBase.HttpServer.pas" />
+    <DCCReference Include="Test.DeepBase.WebAPI.Observability.pas" />
+    <DCCReference Include="Test.DeepBase.IoC.pas" />
+    <DCCReference Include="Test.DeepBase.KeyManager.pas" />
+    <DCCReference Include="Test.DeepBase.LLM.BillingClient.pas" />
+    <DCCReference Include="Test.DeepBase.LLM.E2E.pas" />
+    <DCCReference Include="Test.DeepBase.LLM.ImportExport.pas" />
+    <DCCReference Include="Test.DeepBase.LLM.PromptTemplate.pas" />
+    <DCCReference Include="Test.DeepBase.LogAggregator.pas" />
+    <DCCReference Include="Test.DeepBase.MVVM.pas" />
+    <DCCReference Include="Test.DeepBase.Net.pas" />
+    <DCCReference Include="Test.DeepBase.Performance.pas" />
+    <DCCReference Include="Test.DeepBase.Persistence.RuntimeRegistration.pas" />
+    <DCCReference Include="Test.DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas" />
+    <DCCReference Include="Test.DeepBase.Plugin.pas" />
+    <DCCReference Include="Test.DeepBase.PluginManager.pas" />
+    <DCCReference Include="Test.DeepBase.EHAI.Conformance.pas" />
+    <DCCReference Include="Test.DeepBase.HB.DeepRW.pas" />
+    <DCCReference Include="Test.DeepBase.HB.Suite.pas" />
+    <DCCReference Include="Test.DeepBase.HB.Tray.pas" />
+    <DCCReference Include="Test.DeepBase.HB.Voice.CF.pas" />
+    <DCCReference Include="Test.DeepBase.VCL.HB.Theme.pas" />
+    <DCCReference Include="Test.DeepBase.FMX.HB.Dialogs.pas" />
+    <DCCReference Include="Test.DeepBase.FMX.HB.Lifecycle.pas" />
+    <DCCReference Include="Test.DeepBase.HB.Touchpoint.pas" />
+    <DCCReference Include="Test.DeepBase.HB.Lifecycle.pas" />
+    <DCCReference Include="Test.DeepBase.HB.Benchmark.pas" />
+    <DCCReference Include="Test.DeepBase.HB.Font.pas" />
+    <DCCReference Include="Test.DeepBase.HB.Persistence.pas" />
+    <DCCReference Include="Test.DeepBase.A13TimeFraming.pas" />
+    <DCCReference Include="Test.DeepBase.CLI.Interactive.pas" />
+    <DCCReference Include="Test.DeepBase.CLI.Pipeline.pas" />
+    <DCCReference Include="Test.DeepBase.Config.Upload.pas" />
+    <DCCReference Include="Test.DeepBase.ExportDOCXAttrEscape.pas" />
+    <DCCReference Include="Test.DeepBase.ExportPDFObjGraph.pas" />
+    <DCCReference Include="Test.DeepBase.FMX.pas" />
+    <DCCReference Include="Test.DeepBase.FMX.LLMChatFrame.pas" />
+    <DCCReference Include="Test.DeepBase.IoCSingletonIdentity.pas" />
+    <DCCReference Include="Test.DeepBase.LogQuerySourceLifetime.pas" />
+    <DCCReference Include="Test.DeepBase.ManagerInitFailureLeak.pas" />
+    <DCCReference Include="Test.DeepBase.Manifest.Verifier.pas" />
+    <DCCReference Include="Test.DeepBase.PluginBplUnload.pas" />
+    <DCCReference Include="Test.DeepBase.SerializationTypeGuard.pas" />
+    <DCCReference Include="Test.DeepBase.TimeSource.pas" />
+    <DCCReference Include="Test.DeepBase.Reflection.pas" />
+    <DCCReference Include="Test.DeepBase.RuntimeContext.pas" />
+    <DCCReference Include="Test.DeepBase.Scheduler.pas" />
+    <DCCReference Include="Test.DeepBase.Schema.pas" />
+    <DCCReference Include="Test.DeepBase.Platform.Interfaces.pas" />
+    <DCCReference Include="Test.DeepBase.Security.DPAPI.pas" />
+    <DCCReference Include="Test.DeepBase.Services.Protection.pas" />
+    <DCCReference Include="Test.DeepBase.Services.Registration.pas" />
+    <DCCReference Include="Test.DeepBase.SingleInstance.pas" />
+    <DCCReference Include="Test.DeepBase.SplashScreen.pas" />
+    <DCCReference Include="Test.DeepBase.StateMachine.pas" />
+    <DCCReference Include="Test.DeepBase.Template.pas" />
+    <DCCReference Include="Test.DeepBase.Validation.pas" />
+    <DCCReference Include="Test.DeepBase.VirtualScroll.pas" />
+    <DCCReference Include="Test.DeepBase.Speech.PBT.pas" />
+    <DCCReference Include="Test.DeepBase.WorkerQueue.pas" />
+    <DCCReference Include="Test.DeepBase.TrayIcon.pas" />
+    <DCCReference Include="Test.DeepBase.VCL.DeepShell.pas" />
+    <DCCReference Include="Test.DeepBase.Security.UBS2.pas" />
+    <DCCReference Include="Test.DeepBase.Security.MachineIdentity.pas" />
+    <DCCReference Include="Test.DeepBase.SecureMemory.pas" />
+    <DCCReference Include="Test.DeepBase.Security.MasterKey.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.Purpose.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.DueChecker.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.ConfigRegistrar.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.ReviewQueue.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.ReviewQueue.SQLite.pas" />
+    <DCCReference Include="..\Governance\DeepBase.Governance.RouteStore.SQLite.pas" />
+    <DCCReference Include="Test.DeepBase.Governance.ConfigRegistrar.pas" />
+    <DCCReference Include="Test.WebService.pas" />
+    <DCCReference Include="Regression\Test.Regression.Base.pas" />
+    <DCCReference Include="Regression\Test.Regression.CR20260824_P0Batch1.pas" />
+    <DCCReference Include="Regression\Test.Regression.CR20260824_P0Batch2.pas" />
+    <DCCReference Include="Regression\Test.Regression.CR20260824_P0Batch3.pas" />
+    <DCCReference Include="Regression\Test.Regression.CR20260824_P0Batch4.pas" />
+    <DCCReference Include="Regression\Test.Regression.CR20260824_P0Batch5.pas" />
+    <DCCReference Include="Regression\Test.Regression.CR20260824_OwnerDecisions.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG320_FileWatcherLifecycle.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG324_WorkerQueueCallbackSafety.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG325_WorkerQueueTimeout.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG326_SchedulerCallbackSafety.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG327_KeyManagerAEAD.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG328_MetricsConcurrentInit.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG330_SQLiteReaderSchemaCache.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG331_SafeQueryIdentifierValidation.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG332_WeChatSchemaRegistryResolve.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG333_RecycleAllConnectionsUAF.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG334_PoolShutdownInUse.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG335_GuardianTransientOpen.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG336_WorkerQueueStopWait.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG337_AuthorizationUpdateSync.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG338_DoQryBindTrim.pas" />
+    <DCCReference Include="Regression\Test.Regression.CR005_DoQryInt64Precision.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG339_DoQrySweepInUse.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG340_PluginUnloadOrder.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG341_ObjectPoolCallbackOutsideLock.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG342_EventBusMainThreadDrain.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG343_SchedulerStartRace.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG344_WorkerQueueTimeoutSlotReuse.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG345_PoolReleaseInvalidate.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG346_JobQueueConcurrentDequeue.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG347_DoQryConnectionSerialize.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG013_RSASignature.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG014_WeChatPaySignature.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG033_WeakEncryption.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG035_InsecureRandom.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG037_KeyDerivation.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG058_XOREncryption.pas" />
+    <DCCReference Include="Regression\Test.Regression.A8_InFlightUnloadGate.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG062_PluginSandbox.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG063_PluginConfigBypass.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG066_PathTraversal.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG070_LogInjection.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG073_EventTypeInjection.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG001_AnimationMemoryLeak.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG009_LoggingRace.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG010_WorkerQueueRace.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG054_SemaphoreLeak.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG059_JsonDeserializationType.pas" />
+    <DCCReference Include="Regression\Test.Regression.BUG060_SerializationDepth.pas" />
+    <DCCReference Include="Regression\Test.Regression.CR606_FrameDifferAlpha.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Core\DeepFlow.Message.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Core\DeepFlow.Role.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Core\DeepFlow.Config.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Core\DeepFlow.Engine.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Roles\DeepFlow.Commander.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Roles\DeepFlow.Executor.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Roles\DeepFlow.Guard.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Roles\DeepFlow.Chronicler.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Workflow\DeepFlow.Workflow.Definition.pas" />
+    <DCCReference Include="..\DeepFlow\Source\Workflow\DeepFlow.Workflow.Context.pas" />
+    <DCCReference Include="..\DeepFlow\Source\AI\DeepFlow.Skill.Client.pas" />
+    <DCCReference Include="..\DeepFlow\Tests\Test.DeepFlow.Engine.pas" />
+    <DCCReference Include="Test.DeepBase.DesignTime.Registration.pas" />
+    <DCCReference Include="..\Features\DeepBase.Unlock.pas" />
+    <DCCReference Include="..\Core\DeepBase.IoC.pas" />
+    <DCCReference Include="..\Core\DeepBase.RateLimiter.pas" />
+    <DCCReference Include="..\Core\DeepBase.FeatureFlags.pas" />
+    <DCCReference Include="..\Core\DeepBase.SchemaAdapter.Types.pas" />
+    <DCCReference Include="..\Core\DeepBase.SchemaAdapter.pas" />
+    <DCCReference Include="..\Core\DeepBase.SchemaAdapter.Registry.pas" />
+    <DCCReference Include="..\Core\DeepBase.SchemaAdapter.WeChat39x.pas" />
+    <DCCReference Include="..\Core\DeepBase.SchemaAdapter.WeChat4x.pas" />
+    <DCCReference Include="..\Core\DeepBase.External.Types.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.Persistence.Manager.FireDAC.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.Persistence.License.FireDAC.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.Persistence.Exception.FireDAC.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.Persistence.ORM.FireDAC.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.Persistence.LLM.FireDAC.pas" />
+    <DCCReference Include="..\Persistence\DeepBase.Persistence.TestHelper.FireDAC.pas" />
+    <DCCReference Include="..\Core\DeepBase.LLM.pas" />
+    <DCCReference Include="..\Core\DeepBase.LLM.Manager.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.Types.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.Registry.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.Recovery.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.ResponseWaiter.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.Session.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.CDP.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.Service.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.Events.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.Selectors.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.WindowPool.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.Vision.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.ScriptStore.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.AutomationAdapter.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.IoC.pas" />
+    <DCCReference Include="..\Features\DeepBase.Inference.Types.pas" />
+    <DCCReference Include="..\Features\DeepBase.Inference.Runtime.pas" />
+    <DCCReference Include="..\Features\DeepBase.Inference.Session.pas" />
+    <DCCReference Include="..\Features\DeepBase.Inference.Service.pas" />
+    <DCCReference Include="..\Features\DeepBase.Inference.IoC.pas" />
+    <DCCReference Include="..\Core\DeepBase.Authorization.pas" />
+    <DCCReference Include="..\Core\DeepBase.Interfaces.pas" />
+    <DCCReference Include="..\ThirdParty\Payment\DeepBase.Payment.pas" />
+    <DCCReference Include="..\Features\DeepBase.Commerce.Types.pas" />
+    <DCCReference Include="..\Features\DeepBase.Commerce.Storage.pas" />
+    <DCCReference Include="..\Features\DeepBase.Commerce.Service.pas" />
+    <DCCReference Include="..\Features\DeepBase.Commerce.Backend.Contract.pas" />
+    <DCCReference Include="..\Features\DeepBase.Commerce.Backend.Http.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.ASR.SAPI.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.ASR.SAPIAdapter.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.ASR.SenseVoice.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.TTS.Edge.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.TTS.StepFun.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.DTW.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.Voiceprint.Contracts.pas" />
+    <DCCReference Include="..\Features\DeepBase.Speech.Voiceprint.pas" />
+    <DCCReference Include="..\ThirdParty\Social\DeepBase.Social.pas" />
+    <DCCReference Include="..\Core\DeepBase.Metrics.pas" />
+    <DCCReference Include="..\Core\DeepBase.Compression.pas" />
+    <DCCReference Include="..\Core\DeepBase.Diagnose.pas" />
+    <DCCReference Include="..\Core\DeepBase.Schema.pas" />
+    <DCCReference Include="..\Core\DeepBase.Benchmark.pas" />
+    <DCCReference Include="..\Core\DeepBase.Cache.pas" />
+    <DCCReference Include="..\Core\DeepBase.Security.pas" />
+    <DCCReference Include="..\Core\DeepBase.Services.HealthCheck.pas" />
+    <DCCReference Include="..\Core\DeepBase.Exception.pas" />
+    <DCCReference Include="..\VCL\DeepBase.VCL.ExceptionAdapter.pas" />
+    <DCCReference Include="..\Core\DeepBase.Memory.pas" />
+    <DCCReference Include="..\Core\DeepBase.TrayIcon.pas" />
+    <DCCReference Include="..\Tools\WebService\DeepBase.WebAPI.Core.pas" />
+    <DCCReference Include="..\Tools\WebService\DeepBase.WebAPI.Auth.pas" />
+    <DCCReference Include="..\Tools\WebService\DeepBase.WebAPI.WebSocket.pas" />
+    <DCCReference Include="..\Tools\WebService\DeepBase.WebAPI.OpenAPI.pas" />
+    <DCCReference Include="..\Tools\WebService\DeepBase.WebAPI.Observability.pas" />
+  </ItemGroup>
+  <ProjectExtensions>
+    <Borland.Personality>Delphi.Personality.12</Borland.Personality>
+    <Borland.ProjectType />
+    <BorlandProject>
+      <Delphi.Personality>
+        <Source>
+          <Source Name="MainSource">DeepBaseTests.dpr</Source>
+        </Source>
+      </Delphi.Personality>
+      <Platforms>
+        <Platform value="Win32">True</Platform>
+        <Platform value="Win64">False</Platform>
+      </Platforms>
+    </BorlandProject>
+    <ProjectFileVersion>12</ProjectFileVersion>
+  </ProjectExtensions>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Delphi.Targets')" />
+  <Import Project="$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj" Condition="Exists('$(APPDATA)\Embarcadero\$(BDSAPPDATABASEDIR)\$(PRODUCTVERSION)\UserTools.proj')" />
 </Project>

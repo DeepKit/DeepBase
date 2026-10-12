@@ -1,4 +1,4 @@
-package DeepBaseGovernance;
+﻿package DeepBaseGovernance;
 
 {$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
 {$ALIGN 8}
@@ -22,7 +22,6 @@ package DeepBaseGovernance;
 {$WRITEABLECONST OFF}
 {$MINENUMSIZE 1}
 {$IMAGEBASE $400000}
-{$DEFINE DEBUG}
 {$ENDIF IMPLICITBUILDING}
 {$IMPLICITBUILD ON}
 {$DESCRIPTION 'DeepBase Governance (OCGS) Runtime Package'}

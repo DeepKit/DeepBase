@@ -127,3 +127,12 @@ root.txt
 .workbuddy/
 __pycache__/
 **/__pycache__/
+
+# 构建与二进制输出目录（M10 补齐）
+BuildOutput/
+bin/
+Output/
+DCUOutput/
+dcu/
+.tmp/
+

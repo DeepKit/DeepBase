@@ -760,7 +760,7 @@ var
 begin
   FCLI.AddToHistory('command1');
   FCLI.AddToHistory('command2');
-  R := FCLI.Execute('hiDeepStory');
+  R := FCLI.Execute('history');
   Assert.IsTrue(R.Success);
 end;
 

@@ -69,7 +69,7 @@ type
     out AResponse: string; ATimeoutMs: Integer): Boolean;
 
   /// <summary>
-  /// LLM Call record for hiDeepStory
+  /// LLM Call record for history
   /// </summary>
   TLLMCallRecord = record
     Id: Integer;

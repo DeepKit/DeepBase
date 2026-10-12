@@ -28,6 +28,8 @@ uses
 
 type
   [TestFixture]
+  [Category('Browser')]
+  [Ignore('Requires live Chrome/CDP browser environment')]
   TTestBrowserSessionImpl = class(TObject)
   private
     FSession: IBrowserSession;

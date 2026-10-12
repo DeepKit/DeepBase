@@ -35,8 +35,10 @@ begin
   Result := (S <> '') and (Pos('.', S) = 0) and
     (Pos('e', LowerCase(S)) = 0) and TryStrToInt64(S, I64);
   if Result then
+  begin
     AParam.DataType := ftLargeint;
     AParam.Value := I64;
+  end;
 end;
 
 function IsSelectSQL(const S: string): Boolean;

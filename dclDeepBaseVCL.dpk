@@ -1,4 +1,4 @@
-package dclDeepBaseVCL;
+﻿package dclDeepBaseVCL;
 
 {$R *.res}
 // {$R *.otares}  // 暂时注释：.otares 文件不存在
@@ -24,7 +24,6 @@ package dclDeepBaseVCL;
 {$WRITEABLECONST OFF}
 {$MINENUMSIZE 1}
 {$IMAGEBASE $400000}
-{$DEFINE DEBUG}
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'DeepBase VCL Design-Time Package'}
 {$DESIGNONLY}

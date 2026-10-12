@@ -7,7 +7,7 @@
     - Provider configuration (LiteLLM/OpenAI/Anthropic/etc.)
     - Connection testing
     - Interactive chat interface
-    - Call hiDeepStory viewer
+    - Call history viewer
     - Usage statistics
   ============================================================================ }
 
@@ -824,7 +824,7 @@ begin
     Form.Free;
   end;
 
-  // After prompt edits, usage hiDeepStory may change
+  // After prompt edits, usage history may change
   RefreshData;
 end;
 
@@ -866,7 +866,7 @@ begin
     grdHistory.Cells[2, 1] := '';
     grdHistory.Cells[3, 1] := '';
     grdHistory.Cells[4, 1] := '';
-    grdHistory.Cells[5, 1] := '(No hiDeepStory)';
+    grdHistory.Cells[5, 1] := '(No history)';
   end;
   
   UpdateStats;
@@ -899,7 +899,7 @@ procedure TfraLLM.btnClearHistoryClick(Sender: TObject);
 begin
   if not Assigned(FLLM) then Exit;
   
-  if MessageDlg('Clear all call hiDeepStory?', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+  if MessageDlg('Clear all call history?', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
   begin
     FLLM.ClearOldCalls(0);
     LoadHistory;

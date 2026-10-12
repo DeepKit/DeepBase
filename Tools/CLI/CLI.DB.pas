@@ -90,7 +90,7 @@ const
     ');';
 
   TIER2_SCHEMA =
-    'CREATE TABLE IF NOT EXISTS ub_llm_hiDeepStory (' +
+    'CREATE TABLE IF NOT EXISTS ub_llm_history (' +
     '  id INTEGER PRIMARY KEY AUTOINCREMENT,' +
     '  session_id TEXT,' +
     '  timestamp TEXT NOT NULL,' +
@@ -99,7 +99,7 @@ const
     '  model TEXT,' +
     '  tokens_used INTEGER' +
     ');' +
-    'CREATE INDEX IF NOT EXISTS idx_llm_session ON ub_llm_hiDeepStory(session_id);' +
+    'CREATE INDEX IF NOT EXISTS idx_llm_session ON ub_llm_history(session_id);' +
     'CREATE TABLE IF NOT EXISTS ub_exception (' +
     '  id INTEGER PRIMARY KEY AUTOINCREMENT,' +
     '  timestamp TEXT NOT NULL,' +
