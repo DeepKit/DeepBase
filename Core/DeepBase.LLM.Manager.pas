@@ -1,10 +1,10 @@
 ﻿{ ============================================================================
   DeepBase.LLM.Manager - LLM Prompt Management System
-  
+
   Version: 1.0
   Description: Provides unified LLM prompt management with version control,
                meta-prompt merging, BoundQuery context building, and testing.
-  
+
   Features:
     - 4-level prompt categorization
     - Up to 4 versions per prompt with production flag
@@ -34,7 +34,7 @@ uses
 type
   // Forward declarations
   TLLMManager = class;
-  
+
   /// <summary>
   /// Variable type for prompt variables
   /// </summary>
@@ -47,7 +47,7 @@ type
     pvtList,      // 列表/数组
     pvtJson       // JSON对象
   );
-  
+
   /// <summary>
   /// Prompt variable definition
   /// </summary>
@@ -57,12 +57,12 @@ type
     DefaultValue: Variant;     // 默认值
     Description: string;       // 说明
     Required: Boolean;         // 是否必填
-    
+
     function TypeToStr: string;
     class function StrToType(const S: string): TPromptVariableType; static;
   end;
   TPromptVariableArray = TArray<TPromptVariable>;
-  
+
   /// <summary>
   /// Meta-prompt merge mode
   /// </summary>
@@ -71,7 +71,7 @@ type
     mmSuffix,     // 后缀模式：提示词 + 元提示词
     mmWrap        // 包裹模式：元提示词前半 + 提示词 + 元提示词后半
   );
-  
+
   /// <summary>
   /// Meta-prompt category
   /// </summary>
@@ -82,7 +82,7 @@ type
     mcDomain,     // 领域知识
     mcQuality     // 质量要求
   );
-  
+
   /// <summary>
   /// Prompt category (4-level tree node)
   /// </summary>
@@ -95,11 +95,11 @@ type
     Description: string;
     SortOrder: Integer;
     IsActive: Boolean;
-    
+
     function FullPath: string;
   end;
   TPromptCategoryArray = TArray<TPromptCategory>;
-  
+
   /// <summary>
   /// Prompt version
   /// </summary>
@@ -118,11 +118,11 @@ type
     LastResponse: string;
     CreatedAt: TDateTime;
     UpdatedAt: TDateTime;
-    
+
     function SuccessRate: Double;
   end;
   TPromptVersionArray = TArray<TPromptVersion>;
-  
+
   /// <summary>
   /// Meta-prompt
   /// </summary>
@@ -136,14 +136,14 @@ type
     Priority: Integer;        // 合并优先级 (数字小的先合并)
     Level: Integer;           // 0=框架级, 1=项目级
     IsActive: Boolean;
-    
+
     function CategoryToStr: string;
     function MergeModeToStr: string;
     class function StrToCategory(const S: string): TMetaCategory; static;
     class function StrToMergeMode(const S: string): TMetaMergeMode; static;
   end;
   TMetaPromptArray = TArray<TMetaPrompt>;
-  
+
   /// <summary>
   /// Main prompt record
   /// </summary>
@@ -158,18 +158,18 @@ type
     IsActive: Boolean;
     CreatedAt: TDateTime;
     UpdatedAt: TDateTime;
-    
+
     // Populated on load
     Versions: TPromptVersionArray;
     MetaPrompts: TMetaPromptArray;
     CategoryPath: string;     // 如 '系统提示词/翻译/通用'
-    
+
     function GetProductionVersion: Integer;
     function GetVersion(AVersionNum: Integer): TPromptVersion;
     function HasVersion(AVersionNum: Integer): Boolean;
   end;
   TPromptArray = TArray<TPrompt>;
-  
+
   /// <summary>
   /// LLM response
   /// </summary>
@@ -187,21 +187,21 @@ type
     VersionNumber: Integer;
     ConfigName: string;
     Cost: Double;
-    
+
     procedure Init;
   end;
-  
+
   /// <summary>
   /// Async callback
   /// </summary>
   TLLMResponseCallback = reference to procedure(const Response: TLLMResponse);
-  
+
   /// <summary>
   /// Context builder function type (for BoundQuery)
   /// </summary>
-  TContextBuilderFunc = reference to function(const QueryName: string; 
+  TContextBuilderFunc = reference to function(const QueryName: string;
     const Params: TDictionary<string, Variant>): string;
-  
+
   /// <summary>
   /// LLM Prompt Manager - Main management class
   /// </summary>
@@ -244,67 +244,67 @@ type
     destructor Destroy; override;
     class procedure SetStorageFactory(
       const AFactory: TFunc<TObject, ILLMStorage>); static;
-    
+
     /// <summary>Initialize and load data from database</summary>
     procedure Initialize;
-    
+
     /// <summary>Refresh cache from database</summary>
     procedure RefreshCache;
-    
+
     // ========================================================================
     // Category Management
     // ========================================================================
-    
+
     /// <summary>Get all categories</summary>
     function GetCategories: TPromptCategoryArray;
-    
+
     /// <summary>Get categories by level</summary>
     function GetCategoriesByLevel(Level: Integer): TPromptCategoryArray;
-    
+
     /// <summary>Get child categories</summary>
     function GetChildCategories(ParentId: Integer): TPromptCategoryArray;
-    
+
     /// <summary>Save category</summary>
     procedure SaveCategory(var Category: TPromptCategory);
-    
+
     /// <summary>Delete category</summary>
     procedure DeleteCategory(CategoryId: Integer);
-    
+
     // ========================================================================
     // Prompt Management
     // ========================================================================
-    
+
     /// <summary>Get prompt by internal code</summary>
     function GetPrompt(const InternalCode: string): TPrompt;
-    
+
     /// <summary>Get prompts by category</summary>
     function GetPromptsByCategory(CategoryId: Integer): TPromptArray;
-    
+
     /// <summary>Get all prompts</summary>
     function GetAllPrompts: TPromptArray;
-    
+
     /// <summary>Save prompt</summary>
     procedure SavePrompt(var Prompt: TPrompt);
-    
+
     /// <summary>Delete prompt</summary>
     procedure DeletePrompt(const InternalCode: string);
-    
+
     /// <summary>Check if prompt exists</summary>
     function PromptExists(const InternalCode: string): Boolean;
-    
+
     // ========================================================================
     // Version Management
     // ========================================================================
-    
+
     /// <summary>Get prompt version</summary>
     function GetVersion(const InternalCode: string; VersionNum: Integer): TPromptVersion;
-    
+
     /// <summary>Save version</summary>
     procedure SaveVersion(const InternalCode: string; var Version: TPromptVersion);
-    
+
     /// <summary>Set production version</summary>
     procedure SetProductionVersion(const InternalCode: string; VersionNum: Integer);
-    
+
     /// <summary>Delete version</summary>
     procedure DeleteVersion(const InternalCode: string; VersionNum: Integer);
 
@@ -318,77 +318,77 @@ type
     /// <summary>Test-only: seed the prompt cache without hitting OpenDataSet.</summary>
     /// <remarks>仅供单元测试注入缓存数据，生产代码请勿调用。</remarks>
     procedure TestSeedPrompt(const InternalCode: string; const Prompt: TPrompt);
-    
+
     // ========================================================================
     // Meta-Prompt Management
     // ========================================================================
-    
+
     /// <summary>Get all meta-prompts</summary>
     function GetMetaPrompts: TMetaPromptArray;
-    
+
     /// <summary>Get meta-prompt by code</summary>
     function GetMetaPrompt(const InternalCode: string): TMetaPrompt;
-    
+
     /// <summary>Save meta-prompt</summary>
     procedure SaveMetaPrompt(var Meta: TMetaPrompt);
-    
+
     /// <summary>Delete meta-prompt</summary>
     procedure DeleteMetaPrompt(const InternalCode: string);
-    
+
     /// <summary>Bind meta-prompt to prompt</summary>
     procedure BindMetaPrompt(const PromptCode, MetaCode: string; OrderIndex: Integer = 0);
-    
+
     /// <summary>Unbind meta-prompt from prompt</summary>
     procedure UnbindMetaPrompt(const PromptCode, MetaCode: string);
-    
+
     // ========================================================================
     // Execution
     // ========================================================================
-    
+
     /// <summary>Execute prompt (use production version)</summary>
     function Execute(const InternalCode: string): TLLMResponse; overload;
-    
+
     /// <summary>Execute prompt with parameters</summary>
-    function Execute(const InternalCode: string; 
+    function Execute(const InternalCode: string;
       const Params: TDictionary<string, Variant>): TLLMResponse; overload;
-    
+
     /// <summary>Execute prompt with specific version and config</summary>
     function Execute(const InternalCode: string;
       const Params: TDictionary<string, Variant>;
       VersionNum: Integer;
       const ConfigName: string = ''): TLLMResponse; overload;
-    
+
     /// <summary>Execute async</summary>
     procedure ExecuteAsync(const InternalCode: string;
       const Params: TDictionary<string, Variant>;
       OnComplete: TLLMResponseCallback;
       VersionNum: Integer = 0;
       const ConfigName: string = '');
-    
+
     /// <summary>Build final prompt (for preview/debugging)</summary>
     function BuildFinalPrompt(const InternalCode: string;
       const Params: TDictionary<string, Variant>;
       VersionNum: Integer = 0): string;
-    
+
     // ========================================================================
     // Testing
     // ========================================================================
-    
+
     /// <summary>Test prompt version</summary>
     function TestVersion(const InternalCode: string; VersionNum: Integer;
       const Params: TDictionary<string, Variant>;
       const ConfigName: string = ''): TLLMResponse;
-    
+
     /// <summary>Compare multiple versions</summary>
     function CompareVersions(const InternalCode: string;
       const VersionNums: array of Integer;
       const Params: TDictionary<string, Variant>;
       const ConfigName: string = ''): TArray<TLLMResponse>;
-    
+
     // ========================================================================
     // Properties
     // ========================================================================
-    
+
     property Connection: TObject read FConnection;
     property LLMClient: TDeepBaseLLM read FLLMClient;
     property ContextBuilder: TContextBuilderFunc read FContextBuilder write FContextBuilder;
@@ -407,7 +407,8 @@ uses
   System.Variants,
   System.StrUtils,
   DeepBase.Schema,
-  DeepBase.SQL.Splitter;
+  DeepBase.SQL.Splitter,
+  DeepBase.Exceptions;
 
 { Helper Functions }
 
@@ -427,12 +428,12 @@ begin
   SetLength(Result, 0);
   if Json = '' then
     Exit;
-    
+
   try
     JsonArray := TJSONObject.ParseJSONValue(Json) as TJSONArray;
     if JsonArray = nil then
       Exit;
-      
+
     try
       SetLength(Result, JsonArray.Count);
       for I := 0 to JsonArray.Count - 1 do
@@ -442,7 +443,7 @@ begin
         V.VarType := TPromptVariable.StrToType(JsonObj.GetValue<string>('type', 'string'));
         V.Description := JsonObj.GetValue<string>('description', '');
         V.Required := JsonObj.GetValue<Boolean>('required', False);
-        
+
         // Parse default value based on type
         case V.VarType of
           pvtNumber:
@@ -452,7 +453,7 @@ begin
         else
           V.DefaultValue := JsonObj.GetValue<string>('default', '');
         end;
-        
+
         Result[I] := V;
       end;
     finally
@@ -478,7 +479,7 @@ begin
       JsonObj.AddPair('type', V.TypeToStr);
       JsonObj.AddPair('description', V.Description);
       JsonObj.AddPair('required', TJSONBool.Create(V.Required));
-      
+
       case V.VarType of
         pvtNumber:
           JsonObj.AddPair('default', TJSONNumber.Create(Double(V.DefaultValue)));
@@ -487,10 +488,10 @@ begin
       else
         JsonObj.AddPair('default', VarToStr(V.DefaultValue));
       end;
-      
+
       JsonArray.Add(JsonObj);
     end;
-    
+
     Result := JsonArray.ToJSON;
   finally
     JsonArray.Free;
@@ -618,7 +619,7 @@ var
 begin
   Result.Id := 0;
   Result.VersionNumber := 0;
-  
+
   for V in Versions do
     if V.VersionNumber = AVersionNum then
     begin
@@ -670,7 +671,7 @@ begin
   else
     LStorage := TConnectionStorageFactory<ILLMStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No LLM manager storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.LLM.FireDAC.');
   Create(LStorage);
@@ -813,7 +814,7 @@ begin
     FPromptCache.Clear;
     FCategoryCache.Clear;
     FMetaCache.Clear;
-    
+
     LoadCategories;
     LoadMetaPrompts;
     LoadPrompts;
@@ -849,7 +850,7 @@ begin
       Cat.Description := Query.FieldByName('Description').AsString;
       Cat.SortOrder := Query.FieldByName('SortOrder').AsInteger;
       if IsPG then Cat.IsActive := Query.FieldByName('IsActive').AsBoolean else Cat.IsActive := Query.FieldByName('IsActive').AsInteger = 1;
-      
+
       FCategoryCache.AddOrSetValue(Cat.Id, Cat);
       Query.Next;
     end;
@@ -886,7 +887,7 @@ begin
       Meta.Priority := Query.FieldByName('Priority').AsInteger;
       Meta.Level := Query.FieldByName('Level').AsInteger;
       if IsPG then Meta.IsActive := Query.FieldByName('IsActive').AsBoolean else Meta.IsActive := Query.FieldByName('IsActive').AsInteger = 1;
-      
+
       FMetaCache.AddOrSetValue(Meta.Id, Meta);
       Query.Next;
     end;
@@ -925,11 +926,11 @@ begin
       Prompt.CreatedAt := Query.FieldByName('CreatedAt').AsDateTime;
       Prompt.UpdatedAt := Query.FieldByName('UpdatedAt').AsDateTime;
       Prompt.CategoryPath := BuildCategoryPath(Prompt.CategoryId);
-      
+
       // Load versions and meta bindings
       LoadPromptVersions(Prompt);
       LoadPromptMetaBindings(Prompt);
-      
+
       FPromptCache.AddOrSetValue(Prompt.InternalCode, Prompt);
       Query.Next;
     end;
@@ -966,14 +967,14 @@ begin
         V.LastResponse := Query.FieldByName('LastResponse').AsString;
         V.CreatedAt := Query.FieldByName('CreatedAt').AsDateTime;
         V.UpdatedAt := Query.FieldByName('UpdatedAt').AsDateTime;
-        
+
         List.Add(V);
         Query.Next;
       end;
     finally
       Query.Free;
     end;
-    
+
     Prompt.Versions := List.ToArray;
   finally
     List.Free;
@@ -1014,14 +1015,14 @@ begin
         Meta.Priority := Query.FieldByName('Priority').AsInteger;
         Meta.Level := Query.FieldByName('Level').AsInteger;
         Meta.IsActive := True;
-        
+
         List.Add(Meta);
         Query.Next;
       end;
     finally
       Query.Free;
     end;
-    
+
     Prompt.MetaPrompts := List.ToArray;
   finally
     List.Free;
@@ -1037,7 +1038,7 @@ begin
   Result := '';
   if CategoryId <= 0 then
     Exit;
-    
+
   Parts := TList<string>.Create;
   try
     CurrentId := CategoryId;
@@ -1046,7 +1047,7 @@ begin
       Parts.Insert(0, Cat.Name);
       CurrentId := Cat.ParentId;
     end;
-    
+
     Result := string.Join('/', Parts.ToArray);
   finally
     Parts.Free;
@@ -1066,9 +1067,9 @@ begin
     Result := '';
     Exit;
   end;
-  
+
   BaseContent := Version.Content;
-  
+
   PrefixParts := TStringList.Create;
   SuffixParts := TStringList.Create;
   try
@@ -1094,7 +1095,7 @@ begin
           end;
       end;
     end;
-    
+
     // Build final prompt
     Result := '';
     if PrefixParts.Count > 0 then
@@ -1108,7 +1109,7 @@ begin
   end;
 end;
 
-function TLLMManager.ReplaceVariables(const Template: string; 
+function TLLMManager.ReplaceVariables(const Template: string;
   const Params: TDictionary<string, Variant>): string;
 var
   Key: string;
@@ -1117,7 +1118,7 @@ begin
   Result := Template;
   if not Assigned(Params) then
     Exit;
-    
+
   for Key in Params.Keys do
   begin
     Params.TryGetValue(Key, Value);
@@ -1156,7 +1157,7 @@ var
 begin
   if not HasActiveConnection then
     Exit;
-    
+
   if Response.Success then
     Status := 'success'
   else if Response.ErrorCode = 'timeout' then
@@ -1167,7 +1168,7 @@ begin
     Status := 'rate_limited'
   else
     Status := 'error';
-  
+
   NowStr := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now);
 
   FStorage.Execute(
@@ -1197,14 +1198,14 @@ begin
     ]);
 end;
 
-procedure TLLMManager.UpdateVersionStats(PromptId, VersionNum: Integer; 
+procedure TLLMManager.UpdateVersionStats(PromptId, VersionNum: Integer;
   const Response: TLLMResponse);
 var
   NowStr: string;
 begin
   if not HasActiveConnection then
     Exit;
-  
+
   NowStr := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now);
 
   FStorage.Execute(
@@ -1501,7 +1502,7 @@ begin
   end;
 
   Prompt.CategoryPath := BuildCategoryPath(Prompt.CategoryId);
-  
+
   // Update cache
   FCacheLock.Enter;
   try
@@ -1563,7 +1564,7 @@ var
 begin
   Result.Id := 0;
   Result.VersionNumber := 0;
-  
+
   Prompt := GetPrompt(InternalCode);
   if Prompt.Id > 0 then
     Result := Prompt.GetVersion(VersionNum);
@@ -1577,11 +1578,11 @@ var
 begin
   if not HasActiveConnection then
     Exit;
-    
+
   Prompt := GetPrompt(InternalCode);
   if Prompt.Id = 0 then
     Exit;
-    
+
   Version.PromptId := Prompt.Id;
 
   if Version.Id > 0 then
@@ -1618,7 +1619,7 @@ begin
     if not VarIsNull(NewId) then
       Version.Id := NewId;
   end;
-  
+
   // Refresh prompt in cache
   RefreshCache;
 end;
@@ -1743,7 +1744,7 @@ var
 begin
   Result.Id := 0;
   Result.InternalCode := '';
-  
+
   FCacheLock.Enter;
   try
     for Pair in FMetaCache do
@@ -1826,7 +1827,7 @@ var
 begin
   if not HasActiveConnection then
     Exit;
-    
+
   Meta := GetMetaPrompt(InternalCode);
   if Meta.Id = 0 then
     Exit;
@@ -1850,7 +1851,7 @@ var
 begin
   if not HasActiveConnection then
     Exit;
-    
+
   Prompt := GetPrompt(PromptCode);
   Meta := GetMetaPrompt(MetaCode);
   if (Prompt.Id = 0) or (Meta.Id = 0) then
@@ -1875,7 +1876,7 @@ begin
         LLMParam('MetaPromptId', Meta.Id),
         LLMParam('OrderIndex', OrderIndex)
       ]);
-  
+
   RefreshCache;
 end;
 
@@ -1886,7 +1887,7 @@ var
 begin
   if not HasActiveConnection then
     Exit;
-    
+
   Prompt := GetPrompt(PromptCode);
   Meta := GetMetaPrompt(MetaCode);
   if (Prompt.Id = 0) or (Meta.Id = 0) then
@@ -1927,7 +1928,7 @@ var
   ActualVersionNum: Integer;
 begin
   Result.Init;
-  
+
   // Get prompt
   Prompt := GetPrompt(InternalCode);
   if Prompt.Id = 0 then
@@ -1936,29 +1937,29 @@ begin
     Result.ErrorMessage := 'Prompt not found: ' + InternalCode;
     Exit;
   end;
-  
+
   // Determine version
   if VersionNum > 0 then
     ActualVersionNum := VersionNum
   else
     ActualVersionNum := Prompt.GetProductionVersion;
-    
+
   if ActualVersionNum = 0 then
   begin
     Result.ErrorCode := 'no_version';
     Result.ErrorMessage := 'No version available for prompt: ' + InternalCode;
     Exit;
   end;
-  
+
   // Build final prompt
   FinalPrompt := BuildFinalPrompt(InternalCode, Params, ActualVersionNum);
-  
+
   // Determine config
   if ConfigName <> '' then
     ActualConfigName := ConfigName
   else
     ActualConfigName := 'Default';
-    
+
   // Execute via LLM client
   if FLLMClient.Chat(FinalPrompt, LLMResponse, ActualConfigName) then
   begin
@@ -1969,7 +1970,7 @@ begin
     Result.OutputTokens := LLMResponse.OutputTokens;
     Result.TotalTokens := LLMResponse.TotalTokens;
     Result.DurationMs := LLMResponse.DurationMs;
-    
+
     // Calculate cost
     Config := FLLMClient.GetConfig(ActualConfigName);
     Result.Cost := (LLMResponse.InputTokens / 1000.0 * Config.InputTokenPrice) +
@@ -1981,11 +1982,11 @@ begin
     Result.ErrorMessage := LLMResponse.ErrorMessage;
     Result.DurationMs := LLMResponse.DurationMs;
   end;
-  
+
   Result.PromptId := Prompt.Id;
   Result.VersionNumber := ActualVersionNum;
   Result.ConfigName := ActualConfigName;
-  
+
   // Record call and update stats
   RecordLLMCall(Prompt, ActualVersionNum, ActualConfigName, FinalPrompt, Result);
   UpdateVersionStats(Prompt.Id, ActualVersionNum, Result);
@@ -2057,26 +2058,26 @@ var
   ActualVersionNum: Integer;
 begin
   Result := '';
-  
+
   Prompt := GetPrompt(InternalCode);
   if Prompt.Id = 0 then
     Exit;
-    
+
   // Determine version
   if VersionNum > 0 then
     ActualVersionNum := VersionNum
   else
     ActualVersionNum := Prompt.GetProductionVersion;
-    
+
   if ActualVersionNum = 0 then
     Exit;
-  
+
   // Merge meta-prompts
   Result := MergeMetaPrompts(Prompt, ActualVersionNum);
-  
+
   // Replace variables first
   Result := ReplaceVariables(Result, Params);
-  
+
   // Build context from BoundQuery and replace {{context}}
   Context := BuildContext(Prompt, Params);
   if Context <> '' then

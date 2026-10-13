@@ -1,6 +1,6 @@
 ﻿{ ============================================================================
   DeepBase.Config - Configuration Management Module
-  
+
   Version: 0.3
   Description: Provides type-safe config read/write with memory cache and
                thread-safe protection.
@@ -24,7 +24,7 @@ uses
 // ============================================================================
 // Unit-level convenience functions
 // These provide direct access without needing to call DeepBase().Config
-// Usage: 
+// Usage:
 //   uses DeepBase.Config;
 //   DBPath := GetConfig('DB.Path', 'default.db');
 // ============================================================================
@@ -66,75 +66,75 @@ type
     FOnConfigChanged: TConfigChangedEvent;
 
     function ReadFromDB(const Key: string; const Default: string = ''): string;
-    procedure WriteToDB(const Key, Value: string; const Category: string; 
+    procedure WriteToDB(const Key, Value: string; const Category: string;
       const ValueType: string; const Description: string);
 
     // R-002: 公共设置逻辑（消除 SetConfig* 重复代码）
     procedure SetConfigInternal(const Key, NewValue, Category, ValueType: string;
       out AFireCallback: Boolean; out AOldValue: string);
-    
+
   public
     constructor Create(AConnection: TObject; ALock: TObject); overload;
     constructor Create(const AStorage: IConfigStorage; ALock: TObject = nil); overload;
     destructor Destroy; override;
-    
+
     class procedure SetConnectionStorageFactory(
       const AFactory: TFunc<TObject, IConfigStorage>); static;
-    
+
     /// <summary>Clear cache</summary>
     procedure ClearCache;
-    
+
     /// <summary>Preload all config into cache</summary>
     procedure PreloadCache;
-    
+
     // ========================================
     // String Config
     // ========================================
-    
+
     function GetConfig(const Key: string; const Default: string = ''): string;
     procedure SetConfig(const Key, Value: string; const Category: string = SConfigCategoryGeneral);
-    
+
     // ========================================
     // Integer Config
     // ========================================
-    
+
     function GetConfigInt(const Key: string; Default: Integer = 0): Integer;
     procedure SetConfigInt(const Key: string; Value: Integer; const Category: string = SConfigCategoryGeneral);
-    
+
     // ========================================
     // Boolean Config
     // ========================================
-    
+
     function GetConfigBool(const Key: string; Default: Boolean = False): Boolean;
     procedure SetConfigBool(const Key: string; Value: Boolean; const Category: string = SConfigCategoryGeneral);
-    
+
     // ========================================
     // Float Config
     // ========================================
-    
+
     function GetConfigFloat(const Key: string; Default: Double = 0): Double;
     procedure SetConfigFloat(const Key: string; Value: Double; const Category: string = SConfigCategoryGeneral);
-    
+
     // ========================================
     // Batch Operations
     // ========================================
-    
+
     /// <summary>Get all configs for a category</summary>
     function GetConfigsByCategory(const Category: string): TDictionary<string, string>;
-    
+
     /// <summary>Delete config</summary>
     procedure DeleteConfig(const Key: string);
-    
+
     /// <summary>Check if config exists</summary>
     function ConfigExists(const Key: string): Boolean;
-    
+
     // ========================================
     // Properties
     // ========================================
-    
+
     /// <summary>Enable cache</summary>
     property CacheEnabled: Boolean read FCacheEnabled write FCacheEnabled;
-    
+
     /// <summary>Config changed event</summary>
     property OnConfigChanged: TConfigChangedEvent read FOnConfigChanged write FOnConfigChanged;
   end;
@@ -145,7 +145,8 @@ uses
   System.StrUtils,
   DeepBase.Security,
   DeepBase.Manager,
-  DeepBase.StorageFactory;
+  DeepBase.StorageFactory,
+  DeepBase.Exceptions;
 
 { TDeepBaseConfig }
 
@@ -155,7 +156,7 @@ var
 begin
   LStorage := TConnectionStorageFactory<IConfigStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No config storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.Config.FireDAC or DeepBase.Persistence.Manager.FireDAC.');
   Create(LStorage, ALock);
@@ -208,7 +209,7 @@ procedure TDeepBaseConfig.PreloadCache;
 begin
   if not Assigned(FStorage) then
     Exit;
-    
+
   TMonitor.Enter(FLock);
   try
     FStorage.LoadAll(FCache);
@@ -238,28 +239,38 @@ const
 var
   LFromStorage: string;
 begin
-  TMonitor.Enter(FLock);
-  try
-    // Check cache first
-    if FCacheEnabled and FCache.TryGetValue(Key, Result) then
-      Exit;
-
-    // Query database with sentinel to detect missing keys
-    LFromStorage := ReadFromDB(Key, CSentinel);
-    if LFromStorage = CSentinel then
-    begin
-      // Key not in storage — return default but do NOT cache it
-      Result := Default;
-    end
-    else
-    begin
-      // Key found in storage — cache the actual value
-      Result := LFromStorage;
-      if FCacheEnabled then
-        FCache.AddOrSetValue(Key, Result);
+  // CR-402: 锁内快照查缓存
+  if FCacheEnabled then
+  begin
+    TMonitor.Enter(FLock);
+    try
+      if FCache.TryGetValue(Key, Result) then
+        Exit;
+    finally
+      TMonitor.Exit(FLock);
     end;
-  finally
-    TMonitor.Exit(FLock);
+  end;
+
+  // CR-402: 锁外 I/O 读取存储
+  LFromStorage := ReadFromDB(Key, CSentinel);
+  if LFromStorage = CSentinel then
+  begin
+    // Key not in storage — return default but do NOT cache it
+    Result := Default;
+  end
+  else
+  begin
+    // Key found in storage — 锁内回填缓存
+    Result := LFromStorage;
+    if FCacheEnabled then
+    begin
+      TMonitor.Enter(FLock);
+      try
+        FCache.AddOrSetValue(Key, Result);
+      finally
+        TMonitor.Exit(FLock);
+      end;
+    end;
   end;
 end;
 
@@ -430,7 +441,7 @@ end;
 function TDeepBaseConfig.ConfigExists(const Key: string): Boolean;
 begin
   Result := False;
-  
+
   TMonitor.Enter(FLock);
   try
     // Check cache first

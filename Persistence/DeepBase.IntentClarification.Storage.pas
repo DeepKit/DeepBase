@@ -45,8 +45,9 @@ type
 
     procedure EnsureInitialized;
     function RapportToJson(const AProfile: TRapportProfile): string;
-    function JsonToRapport(const AJson: string): TRapportProfile;
   public
+    function JsonToRapport(const AJson: string): TRapportProfile;
+
     /// <summary>
     /// Creates a storage instance. Connection is obtained from
     /// TDBConnectionFactory.GetLocal on first use.
@@ -343,17 +344,17 @@ begin
       Result.UserId := '';
     LJsonVal := LObj.GetValue('trustLevel');
     if LJsonVal <> nil then
-      Result.TrustLevel := StrToFloatDef(LJsonVal.Value, 0.5)
+      Result.TrustLevel := StrToFloatDef(LJsonVal.Value, 0.5, TFormatSettings.Invariant)
     else
       Result.TrustLevel := 0.5;
     LJsonVal := LObj.GetValue('familiarity');
     if LJsonVal <> nil then
-      Result.Familiarity := StrToFloatDef(LJsonVal.Value, 0.0)
+      Result.Familiarity := StrToFloatDef(LJsonVal.Value, 0.0, TFormatSettings.Invariant)
     else
       Result.Familiarity := 0.0;
     LJsonVal := LObj.GetValue('preferredDepth');
     if LJsonVal <> nil then
-      Result.PreferredDepth := StrToFloatDef(LJsonVal.Value, 0.5)
+      Result.PreferredDepth := StrToFloatDef(LJsonVal.Value, 0.5, TFormatSettings.Invariant)
     else
       Result.PreferredDepth := 0.5;
     LJsonVal := LObj.GetValue('communicationStyle');

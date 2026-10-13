@@ -246,7 +246,8 @@ function StrToLLMProvider(const S: string): TLLMProvider;
 implementation
 
 uses
-  System.StrUtils;
+  System.StrUtils,
+  DeepBase.Exceptions;
 
 const
   DEFAULT_TIMEOUT = 60000; // 60 seconds
@@ -274,7 +275,7 @@ begin
   else
     LStorage := TConnectionStorageFactory<ILLMStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No LLM storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.LLM.FireDAC.');
   Create(LStorage);

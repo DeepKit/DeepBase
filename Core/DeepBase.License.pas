@@ -1,6 +1,6 @@
 ﻿{ ============================================================================
   DeepBase.License - License Management Module
-  
+
   Version: 1.0
   Description: Provides license validation, activation and device binding
   Features:
@@ -63,7 +63,7 @@ type
     DeviceId: string;
     Features: TArray<string>;
     MaxUsers: Integer;
-    
+
     function IsValid: Boolean;
     function IsExpired: Boolean;
     function DaysRemaining: Integer;
@@ -92,7 +92,7 @@ type
     procedure SaveLicenseToDB(const LicenseKey: string);
     procedure ClearLicenseFromDB;
     procedure SetConnection(const Value: TObject);
-    
+
   public
     constructor Create(AConnection: TObject = nil); overload;
     constructor Create(const AStorage: ILicenseStorage); overload;
@@ -100,31 +100,31 @@ type
 
     class procedure SetStorageFactory(
       const AFactory: TFunc<TObject, ILicenseStorage>); static;
-    
+
     /// <summary>Get unique device identifier</summary>
     function GetDeviceId: string;
-    
+
     /// <summary>Validate a license key</summary>
     function ValidateLicense(const LicenseKey: string): TLicenseInfo;
-    
+
     /// <summary>Activate license with key</summary>
     function ActivateLicense(const LicenseKey: string): Boolean;
-    
+
     /// <summary>Deactivate current license</summary>
     procedure DeactivateLicense;
-    
+
     /// <summary>Check if a feature is licensed</summary>
     function IsFeatureLicensed(const FeatureName: string): Boolean;
-    
+
     /// <summary>Get current license info</summary>
     property CurrentLicenseInfo: TLicenseInfo read FCurrentLicense;
-    
+
     /// <summary>Database connection</summary>
     property Connection: TObject read FConnection write SetConnection;
-    
+
     /// <summary>License changed event</summary>
     property OnLicenseChanged: TNotifyEvent read FOnLicenseChanged write FOnLicenseChanged;
-    
+
     /// <summary>Generate a license key (for license server/admin)</summary>
     class function GenerateLicenseKey(
       LicenseType: TLicenseType;
@@ -134,13 +134,13 @@ type
       const Features: TArray<string>;
       MaxUsers: Integer = 1
     ): string;
-    
+
     /// <summary>License type to string</summary>
     class function LicenseTypeToStr(LType: TLicenseType): string;
-    
+
     /// <summary>String to license type</summary>
     class function StrToLicenseType(const S: string): TLicenseType;
-    
+
     /// <summary>License status to string</summary>
     class function LicenseStatusToStr(Status: TLicenseStatus): string;
   end;
@@ -212,11 +212,11 @@ var
   F: string;
 begin
   Result := False;
-  
+
   // Enterprise has all features
   if LicenseType = ltEnterprise then
     Exit(True);
-  
+
   for F in Features do
   begin
     if SameText(F, FeatureName) or SameText(F, 'all') then
@@ -232,7 +232,7 @@ var
 begin
   LStorage := TConnectionStorageFactory<ILicenseStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No license storage factory registered for connection-backed constructor. ' +
       'Include a persistence registration unit (e.g. DeepBase.Persistence.RuntimeRegistration).');
   Create(LStorage);
@@ -310,7 +310,7 @@ end;
 function TDeepBaseLicense.SignData(const Data: string): string;
 begin
   if FSecretKey = '' then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'Legacy local license signing is disabled. Sign licenses on the server and set ' +
       LICENSE_LEGACY_SECRET_ENV + ' only for migration tooling.');
 
@@ -377,17 +377,17 @@ begin
     JsonObj.AddPair('to', IssuedTo);
     JsonObj.AddPair('d', DeviceId);
     JsonObj.AddPair('u', TJSONNumber.Create(MaxUsers));
-    
+
     FeaturesArray := TJSONArray.Create;
     for F in Features do
       FeaturesArray.Add(F);
     JsonObj.AddPair('f', FeaturesArray);
-    
+
     Payload := JsonObj.ToJSON;
   finally
     JsonObj.Free;
   end;
-  
+
   // Encode and sign
   TempLicense := TDeepBaseLicense.Create(nil);
   try
@@ -396,7 +396,7 @@ begin
   finally
     TempLicense.Free;
   end;
-  
+
   Result := PayloadEncoded + '.' + Signature;
 end;
 
@@ -414,10 +414,10 @@ begin
   Result := TLicenseInfo.Empty;
   Result.LicenseKey := LicenseKey;
   LastSeenValue := 0;
-  
+
   if LicenseKey = '' then
     Exit;
-  
+
   // Split key into payload and signature
   Parts := LicenseKey.Split(['.']);
   if Length(Parts) <> 2 then
@@ -425,17 +425,17 @@ begin
     Result.Status := lsInvalid;
     Exit;
   end;
-  
+
   PayloadEncoded := Parts[0];
   Signature := Parts[1];
-  
+
   // Verify signature
   if not VerifySignature(PayloadEncoded, Signature) then
   begin
     Result.Status := lsTampered;
     Exit;
   end;
-  
+
   // Decode payload
   PayloadJson := DecodePayload(PayloadEncoded);
   if PayloadJson = '' then
@@ -443,7 +443,7 @@ begin
     Result.Status := lsInvalid;
     Exit;
   end;
-  
+
   // Parse JSON
   try
     JsonObj := TJSONObject.ParseJSONValue(PayloadJson) as TJSONObject;
@@ -452,7 +452,7 @@ begin
       Result.Status := lsInvalid;
       Exit;
     end;
-    
+
     try
       Result.LicenseType := TLicenseType(JsonObj.GetValue<Integer>('t', 0));
       Result.ExpiresAt := UnixToDateTime(JsonObj.GetValue<Int64>('e', 0));
@@ -465,7 +465,7 @@ begin
       Result.IssuedTo := JsonObj.GetValue<string>('to', '');
       Result.DeviceId := JsonObj.GetValue<string>('d', '');
       Result.MaxUsers := JsonObj.GetValue<Integer>('u', 1);
-      
+
       // Parse features
       if JsonObj.TryGetValue<TJSONArray>('f', FeaturesArray) then
       begin
@@ -480,7 +480,7 @@ begin
     Result.Status := lsInvalid;
     Exit;
   end;
-  
+
   // 先按载荷里的 last-seen 推进水位（只升不降），再做过期判定：
   // 顺序颠倒会让本次判定用不上刚读到的水位，进程重启后回拨防护就失效一天。
   // 位置在验签之后 ⇒ 伪造的更早水位根本走不到这里。
@@ -493,7 +493,7 @@ begin
     Result.Status := lsExpired;
     Exit;
   end;
-  
+
   // Check device binding (skip for Enterprise or empty device ID)
   LicenseDeviceId := Result.DeviceId;
   if (LicenseDeviceId <> '') and (Result.LicenseType <> ltEnterprise) then
@@ -504,7 +504,7 @@ begin
       Exit;
     end;
   end;
-  
+
   Result.Status := lsValid;
 end;
 
@@ -514,13 +514,13 @@ var
 begin
   Info := ValidateLicense(LicenseKey);
   Result := Info.Status = lsValid;
-  
+
   if Result then
   begin
     FCurrentLicense := Info;
     if Assigned(FStorage) then
       SaveLicenseToDB(LicenseKey);
-    
+
     if Assigned(FOnLicenseChanged) then
       FOnLicenseChanged(Self);
   end;
@@ -529,10 +529,10 @@ end;
 procedure TDeepBaseLicense.DeactivateLicense;
 begin
   FCurrentLicense := TLicenseInfo.Empty;
-  
+
   if Assigned(FStorage) then
     ClearLicenseFromDB;
-  
+
   if Assigned(FOnLicenseChanged) then
     FOnLicenseChanged(Self);
 end;
@@ -541,7 +541,7 @@ function TDeepBaseLicense.IsFeatureLicensed(const FeatureName: string): Boolean;
 begin
   if FCurrentLicense.Status <> lsValid then
     Exit(False);
-  
+
   Result := FCurrentLicense.HasFeature(FeatureName);
 end;
 

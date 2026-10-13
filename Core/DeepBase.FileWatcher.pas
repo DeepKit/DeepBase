@@ -62,7 +62,7 @@ type
     FullPath: string;
     Timestamp: TDateTime;
     IsDirectory: Boolean;
-    
+
     function ToString: string;
   end;
 
@@ -77,7 +77,7 @@ type
     IncludeSystem: Boolean;
     MinSize: Int64;
     MaxSize: Int64;
-    
+
     class function Default: TFileFilter; static;
     function Matches(const AFileName: string; AIsDirectory: Boolean): Boolean;
   end;
@@ -89,7 +89,7 @@ type
     BufferSize: Integer;
     DebounceMs: Integer;
     NotifyFilters: Cardinal;
-    
+
     class function Default: TFileWatcherConfig; static;
   end;
 
@@ -103,6 +103,13 @@ type
   /// <summary>Forward declaration</summary>
   TFileWatcher = class;
 
+  /// <summary>Interface for lifecycle guard</summary>
+  IFileWatcherGuard = interface
+    ['{8E7C5D4B-1A2F-4C3D-9E8B-7A6B5C4D3E2F}']
+    function GetWatcher: TFileWatcher;
+    procedure ClearWatcher;
+  end;
+
   /// <summary>
   /// Lifecycle guard for TFileWatcher queued callbacks.
   /// Interface-based ref-counting keeps the guard alive as long as
@@ -110,7 +117,7 @@ type
   /// is destroyed, FFileWatcher is set to nil; callbacks detect this
   /// and skip — preventing use-after-free.
   /// </summary>
-  TFileWatcherGuard = class(TInterfacedObject)
+  TFileWatcherGuard = class(TInterfacedObject, IFileWatcherGuard)
   private
     FFileWatcher: TFileWatcher;
     FLock: TObject;
@@ -161,7 +168,7 @@ type
     FRunning: Boolean;
     FLock: TCriticalSection;
     FDestroying: Boolean;
-    FGuard: TFileWatcherGuard;
+    FGuard: IFileWatcherGuard;
 
     // Events
     FOnFileChanged: TFileChangeEvent;
@@ -188,37 +195,37 @@ type
     constructor Create(const ADirectory: string); overload;
     constructor Create(const ADirectory: string; const AConfig: TFileWatcherConfig); overload;
     destructor Destroy; override;
-    
+
     /// <summary>Start watching</summary>
     procedure Start;
-    
+
     /// <summary>Stop watching</summary>
     procedure Stop;
-    
+
     /// <summary>Check if running</summary>
     property Running: Boolean read FRunning;
 
     /// <summary>True while destructor is in progress</summary>
     property Destroying: Boolean read FDestroying;
-    
+
     /// <summary>Directory being watched</summary>
     property Directory: string read FDirectory;
-    
+
     /// <summary>Configuration</summary>
     property Config: TFileWatcherConfig read FConfig write FConfig;
-    
+
     /// <summary>File filter</summary>
     property Filter: TFileFilter read FFilter write FFilter;
-    
+
     /// <summary>Add callback</summary>
     procedure AddCallback(ACallback: TFileChangeCallback);
-    
+
     /// <summary>Remove callback</summary>
     procedure ReDeepMoveCallback(ACallback: TFileChangeCallback);
-    
+
     /// <summary>Validate watch path for security</summary>
     class function IsValidWatchPath(const APath: string): Boolean; static;
-    
+
     /// <summary>Events</summary>
     property OnFileChanged: TFileChangeEvent read FOnFileChanged write FOnFileChanged;
     property OnError: TFileWatcherErrorEvent read FOnError write FOnError;
@@ -232,41 +239,41 @@ type
     FGlobalCallback: TFileChangeCallback;
     FOnFileChanged: TFileChangeEvent;
     FOnError: TFileWatcherErrorEvent;
-    
+
     procedure HandleChange(const AInfo: TFileChangeInfo);
     procedure HandleError(Sender: TObject; const AError: string);
   public
     constructor Create;
     destructor Destroy; override;
-    
+
     /// <summary>Add directory to watch</summary>
     function Watch(const ADirectory: string): TFileWatcher; overload;
     function Watch(const ADirectory: string; const AConfig: TFileWatcherConfig): TFileWatcher; overload;
-    
+
     /// <summary>Stop watching directory</summary>
     procedure Unwatch(const ADirectory: string);
-    
+
     /// <summary>Check if watching directory</summary>
     function IsWatching(const ADirectory: string): Boolean;
-    
+
     /// <summary>Get watcher for directory</summary>
     function GetWatcher(const ADirectory: string): TFileWatcher;
-    
+
     /// <summary>Get all watched directories</summary>
     function GetWatchedDirectories: TArray<string>;
-    
+
     /// <summary>Start all watchers</summary>
     procedure StartAll;
-    
+
     /// <summary>Stop all watchers</summary>
     procedure StopAll;
-    
+
     /// <summary>Clear all watchers</summary>
     procedure Clear;
-    
+
     /// <summary>Validate watch path security</summary>
     function IsValidWatchPath(const APath: string): Boolean;
-    
+
     /// <summary>Events</summary>
     property OnFileChanged: TFileChangeEvent read FOnFileChanged write FOnFileChanged;
     property OnError: TFileWatcherErrorEvent read FOnError write FOnError;
@@ -284,7 +291,7 @@ type
   public
     constructor Create(const ADirectory: string);
     destructor Destroy; override;
-    
+
     function WatchSubdirectories(AEnabled: Boolean = True): TFileWatcherBuilder;
     function WatchCreated(AEnabled: Boolean = True): TFileWatcherBuilder;
     function WatchDeleted(AEnabled: Boolean = True): TFileWatcherBuilder;
@@ -302,7 +309,7 @@ type
     function OnChanged(AHandler: TFileChangeEvent): TFileWatcherBuilder;
     function OnCallback(ACallback: TFileChangeCallback): TFileWatcherBuilder;
     function OnErrorEvent(AHandler: TFileWatcherErrorEvent): TFileWatcherBuilder;
-    
+
     function Build: TFileWatcher;
     function BuildAndStart: TFileWatcher;
   end;
@@ -315,14 +322,14 @@ type
   public
     class constructor Create;
     class destructor Destroy;
-    
+
     /// <summary>Create watcher builder</summary>
     class function Watch(const ADirectory: string): TFileWatcherBuilder;
-    
+
     /// <summary>Quick watch with callback</summary>
-    class function QuickWatch(const ADirectory: string; 
+    class function QuickWatch(const ADirectory: string;
       ACallback: TFileChangeCallback): TFileWatcher;
-    
+
     /// <summary>Default manager for global watchers</summary>
     class function Manager: TFileWatcherManager;
   end;
@@ -352,10 +359,10 @@ const
     'Created', 'Deleted', 'Modified', 'Renamed', 'Attributes');
 begin
   if ChangeType = fctRenamed then
-    Result := Format('[%s] %s -> %s at %s', 
+    Result := Format('[%s] %s -> %s at %s',
       [ChangeTypeNames[ChangeType], OldFileName, FileName, DateTimeToStr(Timestamp)])
   else
-    Result := Format('[%s] %s at %s', 
+    Result := Format('[%s] %s at %s',
       [ChangeTypeNames[ChangeType], FullPath, DateTimeToStr(Timestamp)]);
 end;
 
@@ -383,11 +390,11 @@ begin
   Result := True;
   LBaseName := ExtractFileName(AFileName);
   LExt := LowerCase(ExtractFileExt(AFileName));
-  
+
   // Check directory inclusion
   if AIsDirectory and not IncludeDirectories then
     Exit(False);
-  
+
   // Check include patterns
   if Length(IncludePatterns) > 0 then
   begin
@@ -403,14 +410,14 @@ begin
     if not Result then
       Exit;
   end;
-  
+
   // Check exclude patterns
   for LPattern in ExcludePatterns do
   begin
     if TRegEx.IsMatch(LBaseName, LPattern, [roIgnoreCase]) then
       Exit(False);
   end;
-  
+
   // Check include extensions
   if (Length(IncludeExtensions) > 0) and not AIsDirectory then
   begin
@@ -426,7 +433,7 @@ begin
     if not Result then
       Exit;
   end;
-  
+
   // Check exclude extensions
   for LPattern in ExcludeExtensions do
   begin
@@ -524,24 +531,24 @@ begin
     FILE_FLAG_BACKUP_SEMANTICS or FILE_FLAG_OVERLAPPED,
     0
   );
-  
+
   if FDirectoryHandle = INVALID_HANDLE_VALUE then
   begin
-    NotifyError(Format('Failed to open directory: %s (Error: %d)', 
+    NotifyError(Format('Failed to open directory: %s (Error: %d)',
       [FOwner.Directory, GetLastError]));
     Exit;
   end;
-  
+
   try
     LHandles[0] := FCompletionEvent;
     LHandles[1] := FStopEvent;
-    
+
     while (not Terminated) and (not FOwner.FDestroying) do
     begin
       // Initialize overlapped structure
       FillChar(FOverlapped, SizeOf(FOverlapped), 0);
       FOverlapped.hEvent := FCompletionEvent;
-      
+
       // Start async read
       if not ReadDirectoryChangesW(
         FDirectoryHandle,
@@ -560,10 +567,10 @@ begin
           Break;
         end;
       end;
-      
+
       // Wait for completion or stop
       LWaitResult := WaitForMultipleObjects(2, @LHandles[0], False, INFINITE);
-      
+
       case LWaitResult of
         WAIT_OBJECT_0: // Completion event
           begin
@@ -575,10 +582,10 @@ begin
                 NotifyError('Buffer overflow - some changes may be lost');
             end;
           end;
-          
+
         WAIT_OBJECT_0 + 1: // Stop event
           Break;
-          
+
         WAIT_FAILED:
           begin
             NotifyError(Format('Wait failed (Error: %d)', [GetLastError]));
@@ -599,14 +606,14 @@ var
   LChangeInfo: TFileChangeInfo;
 begin
   LOffset := 0;
-  
+
   repeat
     LInfo := PFILE_NOTIFY_INFORMATION(FBuffer + LOffset);
-    
+
     // Extract filename
     SetLength(LFileName, LInfo^.FileNameLength div SizeOf(Char));
     Move(LInfo^.FileName[0], LFileName[1], LInfo^.FileNameLength);
-    
+
     // Build change info
     LChangeInfo.FileName := ExtractFileName(LFileName);
     LChangeInfo.Directory := FOwner.Directory;
@@ -614,26 +621,26 @@ begin
     LChangeInfo.Timestamp := Now;
     LChangeInfo.OldFileName := '';
     LChangeInfo.IsDirectory := DirectoryExists(LChangeInfo.FullPath);
-    
+
     case LInfo^.Action of
       FILE_ACTION_ADDED:
         begin
           LChangeInfo.ChangeType := fctCreated;
           FPendingRename := '';
         end;
-        
+
       FILE_ACTION_REMOVED:
         begin
           LChangeInfo.ChangeType := fctDeleted;
           FPendingRename := '';
         end;
-        
+
       FILE_ACTION_MODIFIED:
         begin
           LChangeInfo.ChangeType := fctModified;
           FPendingRename := '';
         end;
-        
+
       FILE_ACTION_RENAMED_OLD_NAME:
         begin
           FPendingRename := LFileName;
@@ -642,7 +649,7 @@ begin
             Break;
           Continue;
         end;
-        
+
       FILE_ACTION_RENAMED_NEW_NAME:
         begin
           LChangeInfo.ChangeType := fctRenamed;
@@ -650,7 +657,7 @@ begin
           FPendingRename := '';
         end;
     end;
-    
+
     // Check filter
     if FOwner.Filter.Matches(LChangeInfo.FileName, LChangeInfo.IsDirectory) then
     begin
@@ -658,7 +665,7 @@ begin
       if LChangeInfo.ChangeType in FOwner.Config.ChangeTypes then
         NotifyChange(LChangeInfo);
     end;
-    
+
     // Move to next entry
     if LInfo^.NextEntryOffset = 0 then
       Break;
@@ -668,7 +675,7 @@ end;
 
 procedure TFileWatcherThread.NotifyChange(const AInfo: TFileChangeInfo);
 var
-  LGuard: IInterface;
+  LGuard: IFileWatcherGuard;
   LInfo: TFileChangeInfo;
 begin
   if Terminated or FOwner.FDestroying then
@@ -680,16 +687,19 @@ begin
     var
       LW: TFileWatcher;
     begin
-      LW := TFileWatcherGuard(LGuard).GetWatcher;
-      if Assigned(LW) and not LW.FDestroying then
-        LW.DoFileChanged(LInfo);
+      if Assigned(LGuard) then
+      begin
+        LW := LGuard.GetWatcher;
+        if Assigned(LW) and not LW.FDestroying then
+          LW.DoFileChanged(LInfo);
+      end;
     end
   );
 end;
 
 procedure TFileWatcherThread.NotifyError(const AError: string);
 var
-  LGuard: IInterface;
+  LGuard: IFileWatcherGuard;
   LMsg: string;
 begin
   if Terminated or FOwner.FDestroying then
@@ -701,9 +711,12 @@ begin
     var
       LW: TFileWatcher;
     begin
-      LW := TFileWatcherGuard(LGuard).GetWatcher;
-      if Assigned(LW) and not LW.FDestroying and Assigned(LW.OnError) then
-        LW.OnError(LW, LMsg);
+      if Assigned(LGuard) then
+      begin
+        LW := LGuard.GetWatcher;
+        if Assigned(LW) and not LW.FDestroying and Assigned(LW.OnError) then
+          LW.OnError(LW, LMsg);
+      end;
     end
   );
 end;
@@ -718,10 +731,10 @@ end;
 constructor TFileWatcher.Create(const ADirectory: string; const AConfig: TFileWatcherConfig);
 begin
   inherited Create;
-  
+
   if not DirectoryExists(ADirectory) then
     raise EFileWatcherException.CreateFmt('Directory does not exist: %s', [ADirectory]);
-    
+
   FDirectory := ADirectory;
   FConfig := AConfig;
   FFilter := TFileFilter.Default;
@@ -742,15 +755,34 @@ begin
   // Stop watcher thread first — ensures no new Queue calls after this point
   Stop;
 
+  // Signal debounce stop event so waiting tasks abort immediately
+  if Assigned(FDebounceStopEvent) then
+    FDebounceStopEvent.SetEvent;
+
   // Clear guard reference so already-queued callbacks see nil and skip
   if Assigned(FGuard) then
     FGuard.ClearWatcher;
 
-  // Give debounce pool tasks time to see FDestroying and exit
+  // Drain / barrier for main-thread queued callbacks (C-CON-02 / C-CON-06)
+  if TThread.CurrentThread.ThreadID = MainThreadID then
+    CheckSynchronize(0)
+  else
+    TThread.Synchronize(nil,
+      procedure
+      begin
+        // Barrier: runs on main thread after previously queued procs
+      end);
+
+  // Give debounce pool tasks time to see stop event / FDestroying and exit
   if Assigned(FDebounceLock) then
   begin
     FDebounceLock.Enter;
-    try { sync point } finally FDebounceLock.Leave; end;
+    try
+      FDebouncedChanges.Clear;
+      FDebounceTaskScheduled := False;
+    finally
+      FDebounceLock.Leave;
+    end;
     Sleep(50);
   end;
 
@@ -758,7 +790,7 @@ begin
   FreeAndNil(FDebounceLock);
   FreeAndNil(FDebouncedChanges);
   FreeAndNil(FCallbacks);
-  FreeAndNil(FGuard);
+  FGuard := nil;
   FreeAndNil(FLock);
   inherited;
 end;
@@ -769,7 +801,7 @@ begin
   try
     if FRunning then
       Exit;
-      
+
     FWatcherThread := TFileWatcherThread.Create(Self);
     FWatcherThread.Start;
     FRunning := True;
@@ -784,14 +816,14 @@ begin
   try
     if not FRunning then
       Exit;
-      
+
     if Assigned(FWatcherThread) then
     begin
       FWatcherThread.StopWatching;
       FWatcherThread.WaitFor;
       FreeAndNil(FWatcherThread);
     end;
-    
+
     FRunning := False;
   finally
     FLock.Leave;
@@ -848,7 +880,7 @@ procedure TFileWatcher.HandleDebounce(const AInfo: TFileChangeInfo);
 var
   LKey: string;
   LChange: TDebouncedChange;
-  LGuard: IInterface;
+  LGuard: IFileWatcherGuard;
   LDebounceMs: Integer;
 begin
   if FDestroying then
@@ -865,7 +897,7 @@ begin
     LChange.ScheduledTime := IncMilliSecond(Now, LDebounceMs);
     FDebouncedChanges.AddOrSetValue(LKey, LChange);
 
-    // WO-20260902 FIX-4: capture IInterface (same pattern as NotifyChange)
+    // WO-20260902 FIX-4: capture IFileWatcherGuard (same pattern as NotifyChange)
     // so the debounce task holds a ref-count bump until it finishes.
     LGuard := FGuard;
 
@@ -878,15 +910,20 @@ begin
     FDebounceTaskScheduled := True;
 
     // Schedule processing
+    var LStopEvt: TEvent := FDebounceStopEvent;
     var LTask: ITask := TTask.Create(
       procedure
       var
         LW: TFileWatcher;
       begin
-        Sleep(LDebounceMs + 10);
-        LW := TFileWatcherGuard(LGuard).GetWatcher;
-        if Assigned(LW) and not LW.FDestroying then
-          LW.ProcessDebouncedChanges(nil);
+        if Assigned(LStopEvt) and (LStopEvt.WaitFor(LDebounceMs + 10) = wrSignaled) then
+          Exit;
+        if Assigned(LGuard) then
+        begin
+          LW := LGuard.GetWatcher;
+          if Assigned(LW) and not LW.FDestroying then
+            LW.ProcessDebouncedChanges(nil);
+        end;
       end
     );
     LTask.Start;
@@ -957,7 +994,7 @@ begin
         Break;
       if Assigned(FOnFileChanged) then
         FOnFileChanged(Self, LInfo);
-        
+
       FLock.Enter;
       try
         for var LCallback in FCallbacks do
@@ -979,8 +1016,8 @@ begin
   inherited;
   FWatchers := TObjectDictionary<string, TFileWatcher>.Create([doOwnsValues]);
   FLock := TCriticalSection.Create;
-  
-  FGlobalCallback := 
+
+  FGlobalCallback :=
     procedure(const AInfo: TFileChangeInfo)
     begin
       HandleChange(AInfo);
@@ -1012,7 +1049,7 @@ begin
   Result := Watch(ADirectory, TFileWatcherConfig.Default);
 end;
 
-function TFileWatcherManager.Watch(const ADirectory: string; 
+function TFileWatcherManager.Watch(const ADirectory: string;
   const AConfig: TFileWatcherConfig): TFileWatcher;
 var
   LNormalized: string;
@@ -1020,14 +1057,14 @@ begin
   // 验证路径安全性，防止路径遍历攻击
   if not IsValidWatchPath(ADirectory) then
     raise EArgumentException.CreateFmt('Invalid or unsafe watch path: %s', [ADirectory]);
-    
+
   LNormalized := IncludeTrailingPathDelimiter(ExpandFileName(ADirectory));
-  
+
   FLock.Enter;
   try
     if FWatchers.TryGetValue(LNormalized, Result) then
       Exit;
-      
+
     Result := TFileWatcher.Create(LNormalized, AConfig);
     Result.AddCallback(FGlobalCallback);
     Result.OnError := HandleError;
@@ -1045,9 +1082,9 @@ begin
   // 验证路径安全性
   if not IsValidWatchPath(ADirectory) then
     raise EArgumentException.CreateFmt('Invalid or unsafe watch path: %s', [ADirectory]);
-    
+
   LNormalized := IncludeTrailingPathDelimiter(ExpandFileName(ADirectory));
-  
+
   FLock.Enter;
   try
     if FWatchers.TryGetValue(LNormalized, LWatcher) then
@@ -1065,7 +1102,7 @@ var
   LNormalized: string;
 begin
   LNormalized := IncludeTrailingPathDelimiter(ExpandFileName(ADirectory));
-  
+
   FLock.Enter;
   try
     Result := FWatchers.ContainsKey(LNormalized);
@@ -1079,7 +1116,7 @@ var
   LNormalized: string;
 begin
   LNormalized := IncludeTrailingPathDelimiter(ExpandFileName(ADirectory));
-  
+
   FLock.Enter;
   try
     if not FWatchers.TryGetValue(LNormalized, Result) then
@@ -1299,7 +1336,7 @@ begin
   Result.Filter := FFilter;
   Result.OnFileChanged := FOnChanged;
   Result.OnError := FOnError;
-  
+
   for var LCallback in FCallbacks do
     Result.AddCallback(LCallback);
 end;
@@ -1343,18 +1380,18 @@ var
   I: Integer;
 begin
   Result := False;
-  
+
   try
     // 获取规范化路径
     CanonicalPath := AnsiUpperCase(TPath.GetFullPath(APath));
-    
+
     // 定义允许监控的路径前缀
     AllowedPaths := TArray<string>.Create(
       AnsiUpperCase(TPath.GetFullPath(TPath.GetDocumentsPath)),
       AnsiUpperCase(TPath.GetFullPath(TPath.GetTempPath)),
       AnsiUpperCase(TPath.GetFullPath(ExtractFilePath(ParamStr(0))))  // 应用程序目录
     );
-    
+
     // 检查路径是否在允许的目录内
     for I := Low(AllowedPaths) to High(AllowedPaths) do
     begin
@@ -1364,13 +1401,13 @@ begin
         Break;
       end;
     end;
-    
+
     // 禁止监控系统关键目录
     if CanonicalPath.StartsWith('C:\WINDOWS\') or
        CanonicalPath.StartsWith('C:\SYSTEM32\') or
        CanonicalPath.Contains('..') then
       Result := False;
-      
+
   except
     on E: Exception do
       Result := False;
@@ -1384,26 +1421,26 @@ var
   I: Integer;
 begin
   Result := False;
-  
+
   try
     // 检查基本要求
     if APath.IsEmpty or (Length(APath) > 260) then // Windows路径长度限制
       Exit;
-      
+
     // 获取规范化路径
     CanonicalPath := AnsiUpperCase(TPath.GetFullPath(APath));
-    
+
     // 检查路径遍历攻击
     if CanonicalPath.Contains('..') or CanonicalPath.Contains('~') then
       Exit;
-      
+
     // 定义允许的根目录
     AllowedPaths := TArray<string>.Create(
       AnsiUpperCase(TPath.GetFullPath(TPath.GetDocumentsPath)),
       AnsiUpperCase(TPath.GetFullPath(TPath.GetTempPath)),
       AnsiUpperCase(TPath.GetFullPath(ExtractFilePath(ParamStr(0))))  // 应用程序目录
     );
-    
+
     // 检查路径是否在允许的目录内
     for I := Low(AllowedPaths) to High(AllowedPaths) do
     begin
@@ -1413,14 +1450,14 @@ begin
         Break;
       end;
     end;
-    
+
     // 禁止监控系统关键目录
     if CanonicalPath.StartsWith('C:\WINDOWS\') or
        CanonicalPath.StartsWith('C:\SYSTEM32\') or
        CanonicalPath.StartsWith('C:\PROGRAM FILES\') or
        CanonicalPath.StartsWith('C:\PROGRAM FILES (X86)\') then
       Result := False;
-      
+
   except
     on E: Exception do
       Result := False;

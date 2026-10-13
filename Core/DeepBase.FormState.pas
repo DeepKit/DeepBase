@@ -1,6 +1,6 @@
 ﻿{ ============================================================================
   DeepBase.FormState - Form State Management Module
-  
+
   Version: 1.0
   Description: Provides persistent storage for form position, size and state.
   Note: This is a Core layer module, does not depend on VCL/FMX. Actual UI
@@ -46,65 +46,65 @@ type
     constructor Create(const AStorage: IFormStateStorage;
       ALock: TObject = nil); overload;
     destructor Destroy; override;
-    
+
     class procedure SetConnectionStorageFactory(
       const AFactory: TFunc<TObject, IFormStateStorage>); static;
-    
+
     /// <summary>
     /// Save form state
     /// </summary>
     procedure SaveState(const FormName: string; const Data: TFormStateData);
-    
+
     /// <summary>
     /// Restore form state
     /// </summary>
     function RestoreState(const FormName: string; out Data: TFormStateData): Boolean;
-    
+
     /// <summary>
     /// Delete form state
     /// </summary>
     procedure DeleteState(const FormName: string);
-    
+
     /// <summary>
     /// Check if state exists
     /// </summary>
     function HasState(const FormName: string): Boolean;
-    
+
     /// <summary>
     /// Get all saved form names
     /// </summary>
     function GetAllFormNames: TArray<string>;
-    
+
     /// <summary>
     /// Clear all states
     /// </summary>
     procedure ClearAll;
-    
+
     {$IFDEF MSWINDOWS}
     // ========================================
     // High-level VCL Form API
     // ========================================
-    
+
     /// <summary>
     /// Save form state directly from a TForm
     /// </summary>
     procedure SaveFormState(AForm: TObject; const ExtraData: string = '');
-    
+
     /// <summary>
     /// Restore form state directly to a TForm
     /// </summary>
     procedure RestoreFormState(AForm: TObject);
-    
+
     /// <summary>
     /// Delete form state by form name
     /// </summary>
     procedure DeleteFormState(const FormName: string);
-    
+
     /// <summary>
     /// Check if form state exists
     /// </summary>
     function FormStateExists(const FormName: string): Boolean;
-    
+
     /// <summary>
     /// Get extra data for a form
     /// </summary>
@@ -114,6 +114,9 @@ type
 
 implementation
 
+uses
+  DeepBase.Exceptions;
+
 { TDeepBaseFormState }
 
 constructor TDeepBaseFormState.Create(AConnection: TObject; ALock: TObject);
@@ -122,7 +125,7 @@ var
 begin
   LStorage := TConnectionStorageFactory<IFormStateStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No form-state storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.FormState.FireDAC or DeepBase.Persistence.Manager.FireDAC.');
   Create(LStorage, ALock);
@@ -210,7 +213,7 @@ end;
 function TDeepBaseFormState.HasState(const FormName: string): Boolean;
 begin
   Result := False;
-    
+
   TMonitor.Enter(FLock);
   try
     if Assigned(FStorage) then
@@ -223,7 +226,7 @@ end;
 function TDeepBaseFormState.GetAllFormNames: TArray<string>;
 begin
   Result := nil;
-    
+
   TMonitor.Enter(FLock);
   try
     if Assigned(FStorage) then
@@ -283,7 +286,7 @@ var
 begin
   Result := '';
   if AForm = nil then Exit;
-  
+
   // 使用 RTTI 获取 Name 属性
   if AForm.ClassName.Contains('Form') then
   begin
@@ -301,7 +304,7 @@ var
 begin
   Result := 0;
   if AForm = nil then Exit;
-  
+
   Ctx := GetRttiContext;
   Prop := Ctx.GetType(AForm.ClassType).GetProperty('Handle');
   if Prop <> nil then
@@ -316,15 +319,15 @@ var
 begin
   Result := TRect.Empty;
   if AForm = nil then Exit;
-  
+
   Ctx := GetRttiContext;
   RttiType := Ctx.GetType(AForm.ClassType);
   PropLeft := RttiType.GetProperty('Left');
   PropTop := RttiType.GetProperty('Top');
   PropWidth := RttiType.GetProperty('Width');
   PropHeight := RttiType.GetProperty('Height');
-  
-  if (PropLeft <> nil) and (PropTop <> nil) and 
+
+  if (PropLeft <> nil) and (PropTop <> nil) and
      (PropWidth <> nil) and (PropHeight <> nil) then
   begin
     Result.Left := PropLeft.GetValue(AForm).AsInteger;
@@ -341,7 +344,7 @@ var
 begin
   Result := 0; // wsNormal
   if AForm = nil then Exit;
-  
+
   Ctx := GetRttiContext;
   Prop := Ctx.GetType(AForm.ClassType).GetProperty('WindowState');
   if Prop <> nil then
@@ -356,7 +359,7 @@ var
 begin
   Result := 0;
   if AForm = nil then Exit;
-  
+
   Ctx := GetRttiContext;
   Prop := Ctx.GetType(AForm.ClassType).GetProperty('Monitor');
   if Prop <> nil then
@@ -378,15 +381,15 @@ var
   PropLeft, PropTop, PropWidth, PropHeight: System.Rtti.TRttiProperty;
 begin
   if AForm = nil then Exit;
-  
+
   Ctx := GetRttiContext;
   RttiType := Ctx.GetType(AForm.ClassType);
   PropLeft := RttiType.GetProperty('Left');
   PropTop := RttiType.GetProperty('Top');
   PropWidth := RttiType.GetProperty('Width');
   PropHeight := RttiType.GetProperty('Height');
-  
-  if (PropLeft <> nil) and (PropTop <> nil) and 
+
+  if (PropLeft <> nil) and (PropTop <> nil) and
      (PropWidth <> nil) and (PropHeight <> nil) then
   begin
     PropLeft.SetValue(AForm, R.Left);
@@ -402,7 +405,7 @@ var
   Prop: System.Rtti.TRttiProperty;
 begin
   if AForm = nil then Exit;
-  
+
   Ctx := GetRttiContext;
   Prop := Ctx.GetType(AForm.ClassType).GetProperty('WindowState');
   if Prop <> nil then
@@ -500,12 +503,12 @@ var
   MonInfo: TMonitorInfo;
 begin
   if AForm = nil then Exit;
-  
+
   FormName := TFormAccessor.GetFormName(AForm);
   if FormName = '' then Exit;
-  
+
   Data.Init;
-  
+
   // 使用 GetWindowPlacement 获取正常状态下的窗口边界
   Handle := TFormAccessor.GetFormHandle(AForm);
   if Handle <> 0 then
@@ -548,11 +551,11 @@ begin
     Data.Width := Bounds.Width;
     Data.Height := Bounds.Height;
   end;
-  
+
   Data.WindowState := TFormAccessor.GetFormWindowState(AForm);
   Data.MonitorIndex := TFormAccessor.GetFormMonitorIndex(AForm);
   Data.Extra := ExtraData;
-  
+
   SaveState(FormName, Data);
 end;
 
@@ -562,22 +565,22 @@ var
   FormName: string;
 begin
   if AForm = nil then Exit;
-  
+
   FormName := TFormAccessor.GetFormName(AForm);
   if FormName = '' then Exit;
-  
+
   if RestoreState(FormName, Data) then
   begin
     // Clamp stale multi-monitor coordinates to the nearest current work area.
     EnsureFormStateVisible(Data);
-    
+
     // 先设置为正常状态以便设置位置
     TFormAccessor.SetFormWindowState(AForm, 0); // wsNormal
-    
+
     // 应用位置和大小
-    TFormAccessor.SetFormBounds(AForm, TRect.Create(Data.Left, Data.Top, 
+    TFormAccessor.SetFormBounds(AForm, TRect.Create(Data.Left, Data.Top,
       Data.Left + Data.Width, Data.Top + Data.Height));
-    
+
     // 恢复窗口状态 (不恢复最小化状态)
     if Data.WindowState = 2 then // wsMaximized
       TFormAccessor.SetFormWindowState(AForm, 2);

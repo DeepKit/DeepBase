@@ -1,6 +1,6 @@
 ﻿{ ============================================================================
   Test.DeepBase.LLM.Manager - Unit Tests for LLM Prompt Manager Types
-  
+
   Test Coverage (pure types/helpers only):
     - TPromptVariable (TypeToStr / StrToType, fields)
     - TMetaPrompt (Category/MergeMode helpers)
@@ -143,7 +143,8 @@ implementation
 uses
   Datasnap.DBClient,
   FireDAC.Comp.Client,
-  DeepBase.Persistence.LLM.FireDAC;
+  DeepBase.Persistence.LLM.FireDAC,
+  DeepBase.Exceptions;
 
 type
   TMockDisconnectedLLMStorage = class(TInterfacedObject, ILLMStorage)
@@ -179,7 +180,7 @@ end;
 function TMockDisconnectedLLMStorage.OpenDataSet(const SQL: string;
   const Params: array of TLLMStorageParam): TDataSet;
 begin
-  raise EInvalidOp.Create('OpenDataSet should not be called for disconnected storage');
+  raise EInvalidOperationException.Create('OpenDataSet should not be called for disconnected storage');
 end;
 
 function TMockDisconnectedLLMStorage.Execute(const SQL: string;
@@ -510,9 +511,9 @@ begin
       RaisedMsg := '';
       try
         Manager := TLLMManager.Create(Conn);
-        Assert.Fail('Expected EInvalidOp when LLM manager storage factory is missing');
+        Assert.Fail('Expected EInvalidOperationException when LLM manager storage factory is missing');
       except
-        on E: EInvalidOp do
+        on E: EInvalidOperationException do
           RaisedMsg := E.Message;
       end;
       Manager.Free;

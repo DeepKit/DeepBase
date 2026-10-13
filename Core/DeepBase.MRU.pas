@@ -122,7 +122,8 @@ type
 implementation
 
 uses
-  System.IOUtils;
+  System.IOUtils,
+  DeepBase.Exceptions;
 
 { TDeepBaseMRU }
 
@@ -132,7 +133,7 @@ var
 begin
   LStorage := TConnectionStorageFactory<IMRUStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No MRU storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.MRU.FireDAC or DeepBase.Persistence.Manager.FireDAC.');
   Create(LStorage, ALock);

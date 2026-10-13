@@ -359,17 +359,28 @@ end;
 class function TStatusMachine.Transit(const TableName: string; EntityID: Integer;
   const NewStatus: string): Boolean;
 var
-  Def: TTableStateDef;
-  Rule: TStatusTransitionRule;
   Connection: TFDConnection;
   Query: TFDQuery;
   CurrentStatus: string;
   OwnTransaction: Boolean;
+  GuardProc: TFunc<Boolean>;
+  RuleFound: Boolean;
+  Def: TTableStateDef;
+  Rule: TStatusTransitionRule;
+  Key: string;
 begin
   if Trim(NewStatus) = '' then
     raise EInvalidOperationException.Create('NewStatus cannot be empty');
 
-  Def := GetTableDef(TableName);
+  Key := NormalizeTableName(TableName);
+  FLock.Enter;
+  try
+    if not FTables.ContainsKey(Key) then
+      raise EInvalidOperationException.CreateFmt(
+        'Status machine table is not registered: %s', [TableName]);
+  finally
+    FLock.Leave;
+  end;
   ValidateIdentifier(TableName);
 
   Connection := AcquireConnection;
@@ -385,15 +396,34 @@ begin
         Exit(False);
       end;
 
-      Rule := Def.FindTransition(CurrentStatus, NewStatus);
-      if not Assigned(Rule) then
+      // P-DB-06: 锁内查找规则并捕获 Guard，不把 Def 暴露到锁外（防止与并发 RegisterTable 冲突导致 UAF）
+      FLock.Enter;
+      try
+        if not FTables.TryGetValue(Key, Def) then
+        begin
+          if OwnTransaction then
+            Connection.Rollback;
+          Exit(False);
+        end;
+        Rule := Def.FindTransition(CurrentStatus, NewStatus);
+        RuleFound := Assigned(Rule);
+        if RuleFound then
+          GuardProc := Rule.Guard
+        else
+          GuardProc := nil;
+      finally
+        FLock.Leave;
+      end;
+
+      if not RuleFound then
       begin
         if OwnTransaction then
           Connection.Rollback;
         Exit(False);
       end;
 
-      if Assigned(Rule.Guard) and not Rule.Guard() then
+      // CR-402: 锁外执行 Guard 回调
+      if Assigned(GuardProc) and not GuardProc() then
       begin
         if OwnTransaction then
           Connection.Rollback;
@@ -470,14 +500,25 @@ end;
 class procedure TStatusMachine.Heartbeat(const TableName: string;
   EntityID: Integer);
 var
-  Def: TTableStateDef;
+  IntervalSec: Integer;
   Connection: TFDConnection;
   Query: TFDQuery;
+  Key: string;
+  Def: TTableStateDef;
 begin
-  Def := GetTableDef(TableName);
+  Key := NormalizeTableName(TableName);
+  FLock.Enter;
+  try
+    if not FTables.TryGetValue(Key, Def) then
+      raise EInvalidOperationException.CreateFmt(
+        'Status machine table is not registered: %s', [TableName]);
+    IntervalSec := Def.HeartbeatIntervalSec;
+  finally
+    FLock.Leave;
+  end;
   ValidateIdentifier(TableName);
 
-  if not CanWriteHeartbeat(TableName, EntityID, Def.HeartbeatIntervalSec) then
+  if not CanWriteHeartbeat(TableName, EntityID, IntervalSec) then
     Exit;
 
   Connection := AcquireConnection;

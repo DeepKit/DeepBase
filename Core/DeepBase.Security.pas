@@ -1,6 +1,6 @@
 ﻿{ ============================================================================
   DeepBase.Security - Cross-Platform Security Module
-  
+
   Version: 1.0
   Description: Provides secure storage for sensitive data.
                - Windows: Uses DPAPI (user scope)
@@ -56,49 +56,49 @@ type
 
     class procedure SetStorageFactory(
       const AFactory: TFunc<TObject, ISecuritySecretStorage>); static;
-    
+
     // ========================================
     // DPAPI Encryption Functions
     // ========================================
-    
+
     /// <summary>
     /// Encrypt string using Windows DPAPI (user scope).
     /// Returns encrypted binary data.
     /// </summary>
     function ProtectString(const AText: string): TBytes;
-    
+
     /// <summary>
     /// Decrypt binary data using Windows DPAPI.
     /// Returns decrypted string.
     /// </summary>
     function UnprotectString(const AData: TBytes): string;
-    
+
     // ========================================
     // Secret Management
     // ========================================
-    
+
     /// <summary>
     /// Load a secret value by name. Returns empty string if not found.
     /// The value is automatically decrypted using DPAPI.
     /// </summary>
     function LoadSecret(const AName: string): string;
-    
+
     /// <summary>
     /// Save a secret value. The value is automatically encrypted using DPAPI.
     /// </summary>
-    procedure SaveSecret(const AName, APlainValue: string; 
+    procedure SaveSecret(const AName, APlainValue: string;
       const ADescription: string = '');
-    
+
     /// <summary>
     /// Delete a secret by name.
     /// </summary>
     procedure DeleteSecret(const AName: string);
-    
+
     /// <summary>
     /// Check if a secret exists.
     /// </summary>
     function SecretExists(const AName: string): Boolean;
-    
+
     /// <summary>
     /// Get all secret names (without values for security).
     /// </summary>
@@ -113,7 +113,7 @@ type
     function MigrateLegacyUBS2Secrets(const ALegacyPassphrase: string;
       const AAllowProvisioning: Boolean = False): Integer;
     {$ENDIF}
-    
+
     /// <summary>
     /// Validate secret name format for security
     /// </summary>
@@ -134,7 +134,7 @@ function LoadSecret(const AName: string): string;
 /// Save secret to DeepBase security store.
 /// Shortcut for DeepBase.Security.SaveSecret().
 /// </summary>
-procedure SaveSecret(const AName, APlainValue: string; 
+procedure SaveSecret(const AName, APlainValue: string;
   const ADescription: string = '');
 
 /// <summary>
@@ -243,15 +243,15 @@ begin
     SetLength(Result, 0);
     Exit;
   end;
-  
+
   WideText := AText; // UTF-16
   InBlob.cbData := Length(WideText) * SizeOf(WideChar);
   InBlob.pbData := PByte(PWideChar(WideText));
-  
+
   // User-scope encryption (not using CRYPTPROTECT_LOCAL_MACHINE)
   if not CryptProtectData(@InBlob, nil, nil, nil, nil, 0, @OutBlob) then
     raise EEncryptionException.CreateFmt('DPAPI encryption failed: %s', [SysErrorMessage(GetLastError)]);
-  
+
   SetLength(Result, OutBlob.cbData);
   Move(OutBlob.pbData^, Result[0], OutBlob.cbData);
   LocalFree(HLOCAL(OutBlob.pbData));
@@ -292,13 +292,13 @@ var
 begin
   if Length(AData) = 0 then
     Exit('');
-  
+
   InBlob.cbData := Length(AData);
   InBlob.pbData := @AData[0];
-  
+
   if not CryptUnprotectData(@InBlob, nil, nil, nil, nil, 0, @OutBlob) then
     raise EDecryptionException.CreateFmt('DPAPI decryption failed: %s', [SysErrorMessage(GetLastError)]);
-  
+
   SetString(WideText, PWideChar(OutBlob.pbData), OutBlob.cbData div SizeOf(WideChar));
   Result := WideText;
   LocalFree(HLOCAL(OutBlob.pbData));
@@ -333,24 +333,24 @@ end;
 
 function LoadSecret(const AName: string): string;
 begin
-  if DeepBase.Manager.DeepBase.IsInitialized and 
+  if DeepBase.Manager.DeepBase.IsInitialized and
      Assigned(DeepBase.Manager.DeepBase.Security) then
     Result := DeepBase.Manager.DeepBase.Security.LoadSecret(AName)
   else
     Result := '';
 end;
 
-procedure SaveSecret(const AName, APlainValue: string; 
+procedure SaveSecret(const AName, APlainValue: string;
   const ADescription: string);
 begin
-  if DeepBase.Manager.DeepBase.IsInitialized and 
+  if DeepBase.Manager.DeepBase.IsInitialized and
      Assigned(DeepBase.Manager.DeepBase.Security) then
     DeepBase.Manager.DeepBase.Security.SaveSecret(AName, APlainValue, ADescription);
 end;
 
 function SecretExists(const AName: string): Boolean;
 begin
-  if DeepBase.Manager.DeepBase.IsInitialized and 
+  if DeepBase.Manager.DeepBase.IsInitialized and
      Assigned(DeepBase.Manager.DeepBase.Security) then
     Result := DeepBase.Manager.DeepBase.Security.SecretExists(AName)
   else
@@ -367,7 +367,7 @@ var
 begin
   LStorage := TConnectionStorageFactory<ISecuritySecretStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No security storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.Security.FireDAC or DeepBase.Persistence.Manager.FireDAC.');
   Create(LStorage, ALock);
@@ -422,6 +422,7 @@ end;
 function TDeepBaseSecurity.LoadSecret(const AName: string): string;
 var
   Rec: TSecretRecord;
+  CipherBlobBase64: string;
   CipherBytes: TBytes;
 begin
   Result := '';
@@ -429,20 +430,24 @@ begin
   if not Assigned(FStorage) then
     Exit;
 
+  // CR-402: 锁内读取加密快照
   TMonitor.Enter(FLock);
   try
     EnsureSecretsTable;
 
     if not FStorage.TryReadSecret(AName, Rec) then
       Exit;
-    if Rec.CipherBlobBase64 = '' then
-      Exit;
-
-    CipherBytes := TNetEncoding.Base64.DecodeStringToBytes(Rec.CipherBlobBase64);
-    Result := UnprotectString(CipherBytes);
+    CipherBlobBase64 := Rec.CipherBlobBase64;
   finally
     TMonitor.Exit(FLock);
   end;
+
+  if CipherBlobBase64 = '' then
+    Exit;
+
+  // CR-402: 锁外 Base64 解码与 DPAPI/UBS2 解密
+  CipherBytes := TNetEncoding.Base64.DecodeStringToBytes(CipherBlobBase64);
+  Result := UnprotectString(CipherBytes);
 end;
 
 procedure TDeepBaseSecurity.SaveSecret(const AName, APlainValue: string;
@@ -452,10 +457,10 @@ var
   CipherBase64: string;
   NowStr: string;
 begin
-    // Secret names go into SQL parameters and file paths, so the format is validated first.
+  // Secret names go into SQL parameters and file paths, so the format is validated first.
   if not IsValidSecretName(AName) then
     raise EArgumentException.Create('Invalid secret name format');
-    
+
   // Limit plaintext size to avoid storing oversized secret blobs.
   if Length(TEncoding.UTF8.GetBytes(APlainValue)) > 64 * 1024 then
     raise EArgumentException.Create('Secret value too large (max 64KB)');
@@ -463,16 +468,15 @@ begin
   if not Assigned(FStorage) then
     Exit;
 
+  // CR-402: 锁外执行 DPAPI/UBS2 加密与 Base64 编码
+  CipherBytes := ProtectString(APlainValue);
+  CipherBase64 := TNetEncoding.Base64.EncodeBytesToString(CipherBytes);
+  NowStr := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now);
+
+  // 锁内写入存储
   TMonitor.Enter(FLock);
   try
     EnsureSecretsTable;
-
-    CipherBytes := ProtectString(APlainValue);
-    CipherBase64 := TNetEncoding.Base64.EncodeBytesToString(CipherBytes);
-
-    // Use ISO8601 format for SQLite datetime compatibility
-    NowStr := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now);
-
     FStorage.UpsertSecret(AName, CipherBase64, ADescription, NowStr);
   finally
     TMonitor.Exit(FLock);
@@ -595,33 +599,33 @@ var
   C: Char;
 begin
   Result := False;
-  
+
   // æ£æ¥åºæ¬è¦æ±?
   if AName.IsEmpty or (Length(AName) > 255) then
     Exit;
-    
+
   // ä¸è½ä»¥ç¹å¼å¤´ï¼é²æ­¢éèæä»¶ï¼?
   if AName.StartsWith('.') then
     Exit;
-    
+
   // æ£æ¥æ¯ä¸ªå­ç¬?
   for I := 1 to Length(AName) do
   begin
     C := AName[I];
-    
+
     // åªåè®¸å­æ¯ãæ°å­ãä¸åçº¿ãè¿å­ç¬¦åç¹
     if not (CharInSet(C, ['a'..'z', 'A'..'Z', '0'..'9', '_', '-', '.'])) then
       Exit;
-      
+
     // ä¸åè®¸è¿ç»­çç¹ï¼é²æ­¢è·¯å¾éåï¼?
     if (C = '.') and (I > 1) and (AName[I-1] = '.') then
       Exit;
   end;
-  
+
   // ä¸è½ä»¥ç¹ç»å°¾
   if AName.EndsWith('.') then
     Exit;
-    
+
   // æ£æ¥ä¿çåç§?
   var LowerName := AName.ToLower;
   if (LowerName = 'con') or (LowerName = 'prn') or (LowerName = 'aux') or

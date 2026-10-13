@@ -36,7 +36,8 @@ implementation
 uses
   System.Classes,
   System.JSON,
-  System.IOUtils;
+  System.IOUtils,
+  DeepBase.Exceptions;
 
 function ScopeToText(Scope: THotkeyScope): string;
 begin
@@ -226,7 +227,7 @@ begin
         begin
           case AConflictMode of
             hicmStrict:
-              raise EInvalidOp.CreateFmt(
+              raise EInvalidOperationException.CreateFmt(
                 'Hotkey conflict: "%s" already uses %s (%s).',
                 [ConflictAction, DeepBaseShortCutToText(Shortcut), ScopeToText(Scope)]);
             hicmKeepConflict:

@@ -16,7 +16,8 @@ uses
   FireDAC.Stan.Async,
   FireDAC.Phys.SQLite,
   DeepBase.ORM,
-  DeepBase.ORM.Mapping;
+  DeepBase.ORM.Mapping,
+  DeepBase.Exceptions;
 
 type
   // Test entity
@@ -26,17 +27,17 @@ type
     [PrimaryKey]
     [Column('id')]
     FId: Integer;
-    
+
     [Column('name', 100)]
     [Required]
     FName: string;
-    
+
     [Column('email', 255)]
     FEmail: string;
-    
+
     [Column('age')]
     FAge: Integer;
-    
+
     [Column('active')]
     FActive: Boolean;
   public
@@ -52,7 +53,7 @@ type
   private
     FConnection: TFDConnection;
     FContext: TDbContext;
-    
+
     procedure CreateTestTable;
     procedure DropTestTable;
   public
@@ -60,46 +61,46 @@ type
     procedure Setup;
     [TearDown]
     procedure TearDown;
-    
+
     [Test]
     procedure Test_Metadata_Extraction;
-    
+
     [Test]
     procedure Test_CreateTable;
-    
+
     [Test]
     procedure Test_TableExists;
-    
+
     [Test]
     procedure Test_Insert;
-    
+
     [Test]
     procedure Test_Find;
-    
+
     [Test]
     procedure Test_Update;
-    
+
     [Test]
     procedure Test_Delete;
-    
+
     [Test]
     procedure Test_GetAll;
-    
+
     [Test]
     procedure Test_Query_Where;
-    
+
     [Test]
     procedure Test_Query_OrderBy;
-    
+
     [Test]
     procedure Test_Query_Limit;
-    
+
     [Test]
     procedure Test_Query_Count;
-    
+
     [Test]
     procedure Test_Transaction_Commit;
-    
+
     [Test]
     procedure Test_Transaction_Rollback;
 
@@ -122,7 +123,7 @@ begin
   FConnection.DriverName := 'SQLite';
   FConnection.Params.Database := ':memory:';
   FConnection.Connected := True;
-  
+
   FContext := TDbContext.Create(FConnection, False);
   CreateTestTable;
 end;
@@ -157,7 +158,7 @@ var
   Metadata: TEntityMetadata;
 begin
   Metadata := TMetadataCache.GetMetadata<TTestUser>;
-  
+
   Assert.AreEqual('test_users', Metadata.TableName);
   Assert.IsNotNull(Metadata.PrimaryKey);
   Assert.AreEqual('id', Metadata.PrimaryKey.ColumnName);
@@ -169,18 +170,18 @@ procedure TORMTests.Test_CreateTable;
 begin
   DropTestTable;
   Assert.IsFalse(FContext.TableExists<TTestUser>);
-  
+
   FContext.CreateTable<TTestUser>;
-  
+
   Assert.IsTrue(FContext.TableExists<TTestUser>);
 end;
 
 procedure TORMTests.Test_TableExists;
 begin
   Assert.IsTrue(FContext.TableExists<TTestUser>);
-  
+
   DropTestTable;
-  
+
   Assert.IsFalse(FContext.TableExists<TTestUser>);
 end;
 
@@ -194,9 +195,9 @@ begin
     User.Email := 'john@example.com';
     User.Age := 30;
     User.Active := True;
-    
+
     FContext.Insert<TTestUser>(User);
-    
+
     Assert.IsTrue(User.Id > 0, 'Auto-generated ID should be set');
   finally
     User.Free;
@@ -214,7 +215,7 @@ begin
     User.Email := 'jane@example.com';
     User.Age := 25;
     FContext.Insert<TTestUser>(User);
-    
+
     // Find
     FoundUser := FContext.Find<TTestUser>(User.Id);
     try
@@ -239,12 +240,12 @@ begin
   try
     User.Name := 'Original Name';
     FContext.Insert<TTestUser>(User);
-    
+
     // Update
     User.Name := 'Updated Name';
     User.Email := 'updated@example.com';
     FContext.Update<TTestUser>(User);
-    
+
     // Verify
     FoundUser := FContext.Find<TTestUser>(User.Id);
     try
@@ -269,13 +270,13 @@ begin
     User.Name := 'To Delete';
     FContext.Insert<TTestUser>(User);
     UserId := User.Id;
-    
+
     // Delete
     FContext.Delete<TTestUser>(User);
   finally
     User.Free;
   end;
-  
+
   // Verify deleted
   FoundUser := FContext.Find<TTestUser>(UserId);
   Assert.IsNull(FoundUser);
@@ -298,7 +299,7 @@ begin
     User1.Free;
     User2.Free;
   end;
-  
+
   // Get all
   AllUsers := FContext.GetAll<TTestUser>;
   try
@@ -327,7 +328,7 @@ begin
     User1.Free;
     User2.Free;
   end;
-  
+
   // Query with WHERE
   Results := FContext.Query<TTestUser>
     .Where('age > ?', [25])
@@ -361,7 +362,7 @@ begin
     User2.Free;
     User3.Free;
   end;
-  
+
   // Query with ORDER BY
   Results := FContext.Query<TTestUser>
     .OrderBy('name')
@@ -393,7 +394,7 @@ begin
       User.Free;
     end;
   end;
-  
+
   // Query with LIMIT
   Results := FContext.Query<TTestUser>
     .Limit(3)
@@ -423,11 +424,11 @@ begin
       User.Free;
     end;
   end;
-  
+
   // Count all
   Count := FContext.Query<TTestUser>.Count;
   Assert.AreEqual(5, Count);
-  
+
   // Count with filter
   Count := FContext.Query<TTestUser>
     .Where('age >= ?', [30])
@@ -454,7 +455,7 @@ begin
     FContext.Rollback;
     raise;
   end;
-  
+
   Count := FContext.Query<TTestUser>.Count;
   Assert.AreEqual(1, Count);
 end;
@@ -479,7 +480,7 @@ begin
     FContext.Rollback;
     raise;
   end;
-  
+
   Count := FContext.Query<TTestUser>.Count;
   Assert.AreEqual(0, Count);
 end;
@@ -495,9 +496,9 @@ begin
     RaisedMsg := '';
     try
       TempContext := TDbContext.Create(FConnection, False);
-      Assert.Fail('Expected EInvalidOp when ORM storage factory is missing');
+      Assert.Fail('Expected EInvalidOperationException when ORM storage factory is missing');
     except
-      on E: EInvalidOp do
+      on E: EInvalidOperationException do
         RaisedMsg := E.Message;
     end;
     TempContext.Free;

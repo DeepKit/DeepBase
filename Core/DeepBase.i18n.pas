@@ -1,6 +1,6 @@
 ﻿{ ============================================================================
   DeepBase.i18n - Internationalization Module
-  
+
   Version: 0.3
   Description: Provides i18n translation with LRU cache and thread-safe
                protection.
@@ -75,80 +75,80 @@ type
 
     class procedure SetConnectionStorageFactory(
       const AFactory: TFunc<TObject, II18nStorage>); static;
-    
+
     /// <summary>Clear cache</summary>
     procedure ClearCache;
-    
+
     /// <summary>Preload translations for specified language</summary>
     procedure PreloadCache(const LangCode: string);
-    
+
     // ========================================
     // Translation Methods
     // ========================================
-    
+
     /// <summary>
     /// Translate text using current language
     /// </summary>
     function Translate(const Text: string): string;
-    
+
     /// <summary>
     /// Translate text to specified language
     /// </summary>
     function TranslateTo(const Text, LangCode: string): string;
-    
+
     /// <summary>
     /// Format and translate text
     /// </summary>
     function TranslateFormat(const Text: string; const Args: array of const): string;
-    
+
     /// <summary>
     /// Plural form translation
     /// </summary>
     function TranslatePlural(const Singular, Plural: string; Count: Integer): string;
-    
+
     // ========================================
     // Language Management
     // ========================================
-    
+
     /// <summary>
     /// Get all available languages
     /// </summary>
     function GetAvailableLanguages: TLanguageInfoArray;
-    
+
     /// <summary>
     /// Get enabled languages
     /// </summary>
     function GetEnabledLanguages: TLanguageInfoArray;
-    
+
     /// <summary>
     /// Get default language
     /// </summary>
     function GetDefaultLanguage: string;
-    
+
     /// <summary>
     /// Add or update a translation (useful for demos and runtime additions)
     /// </summary>
     procedure AddTranslation(const SourceText, LangCode, TranslatedText: string);
-    
+
     // ========================================
     // Properties
     // ========================================
-    
+
     /// <summary>Current language code</summary>
     property CurrentLanguage: string read GetCurrentLanguage write SetCurrentLanguage;
-    
+
     /// <summary>Cache capacity</summary>
     property CacheCapacity: Integer read FCacheCapacity write FCacheCapacity;
-    
+
     /// <summary>Language changed event (single-cast, for backward compatibility)</summary>
     property OnLanguageChanged: TNotifyEvent read FOnLanguageChanged write FOnLanguageChanged;
-    
+
     /// <summary>Subscribe to language change notifications (multicast)</summary>
     procedure SubscribeLanguageChange(AHandler: TNotifyEvent);
-    
+
     /// <summary>Unsubscribe from language change notifications</summary>
     procedure UnsubscribeLanguageChange(AHandler: TNotifyEvent);
-    
+
     /// <summary>Notify all subscribers of language change</summary>
     procedure NotifyLanguageChanged;
   end;
@@ -200,7 +200,8 @@ implementation
 
 uses
   System.DateUtils,
-  DeepBase.i18n.Plural
+  DeepBase.i18n.Plural,
+  DeepBase.Exceptions
   {$IFDEF MSWINDOWS}
   , Winapi.Windows
   {$ENDIF}
@@ -270,14 +271,14 @@ var
   Forms: array of string;
 begin
   LangCode := GetCurrentLanguageCode;
-  
+
   // Use CLDR plural rules for proper localization
   // Most languages use [singular, plural] forms
   // Some languages (like Russian) need more forms
   SetLength(Forms, 2);
   Forms[0] := T(Singular);  // for 'one' category
   Forms[1] := T(Plural);    // for 'other' category
-  
+
   Result := PluralSelect(LangCode, Count, Forms);
 end;
 
@@ -299,7 +300,7 @@ var
 begin
   LStorage := TConnectionStorageFactory<II18nStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No i18n storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.I18n.FireDAC or DeepBase.Persistence.Manager.FireDAC.');
   Create(LStorage, ALock);
@@ -373,7 +374,7 @@ begin
   finally
     FLock.Leave;
   end;
-  
+
   // Notify all multicast listeners
   for I := 0 to High(Listeners) do
   begin
@@ -381,7 +382,7 @@ begin
     if Assigned(Handler) then
       Handler(Self);
   end;
-  
+
   // Also call the single-cast event for backward compatibility
   if Assigned(FOnLanguageChanged) then
     FOnLanguageChanged(Self);
@@ -488,7 +489,7 @@ begin
   // Record missing translation for later processing
   if not Assigned(FStorage) then
     Exit;
-    
+
   try
     FStorage.RecordMissingTranslation(SourceText, LangCode);
   except
@@ -520,11 +521,11 @@ begin
     Result := Text;
     Exit;
   end;
-  
+
   CacheKey := MakeCacheKey(Text, LangCode);
   CacheHit := False;
   NeedRecord := False;
-  
+
   // 减少锁的持有时间 - 先检查缓存
   FLock.Enter;
   try
@@ -534,7 +535,7 @@ begin
       // Update access time and move to MRU position
       LNode.LastAccess := Now;
       LRUAccess(LNode);
-      
+
       if LNode.Value <> '' then
         Result := LNode.Value
       else
@@ -543,14 +544,14 @@ begin
   finally
     FLock.Leave;
   end;
-  
+
   // 缓存命中，直接返回
   if CacheHit then
     Exit;
-  
+
   // 缓存未命中，查询数据库（在锁外进行）
   Result := ReadFromDB(Text, LangCode);
-  
+
   // 更新缓存（重新获取锁，但持有时间更短）
   // »棨»ȡʱ̣
   // IMPORTANT: do NOT cache empty results so that the next call
@@ -587,7 +588,7 @@ begin
     Result := Text;
     NeedRecord := True;
   end;
-  
+
   // 在锁外记录缺失翻译
   if NeedRecord then
     RecordMissingTranslation(Text, LangCode);
@@ -607,7 +608,7 @@ begin
   SetLength(Forms, 2);
   Forms[0] := Translate(Singular);  // for 'one' category
   Forms[1] := Translate(Plural);    // for 'other' category
-  
+
   Selected := PluralSelect(FCurrentLanguage, Count, Forms);
   Result := Format(Selected, [Count]);
 end;
@@ -662,7 +663,7 @@ var
 begin
   if not Assigned(FStorage) then
     Exit;
-    
+
   FLock.Enter;
   try
     FStorage.UpsertTranslation(SourceText, LangCode, TranslatedText);

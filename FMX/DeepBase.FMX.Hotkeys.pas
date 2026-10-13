@@ -74,6 +74,9 @@ type
 
 implementation
 
+uses
+  DeepBase.Exceptions;
+
 { TDeepBaseFMXHotkeyBinding }
 
 class function TDeepBaseFMXHotkeyBinding.TrySetShortcutProperty(
@@ -197,7 +200,7 @@ function TDeepBaseFMXHotkeyBinder.RequireHotkeys: TDeepBaseHotkeys;
 begin
   Result := FHotkeys;
   if not Assigned(Result) then
-    raise EInvalidOp.Create('Hotkeys manager is required.');
+    raise EInvalidOperationException.Create('Hotkeys manager is required.');
 end;
 
 function TDeepBaseFMXHotkeyBinder.EnsureBinding(

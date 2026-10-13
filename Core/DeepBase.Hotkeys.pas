@@ -1,6 +1,6 @@
 ﻿{ ============================================================================
   DeepBase.Hotkeys - Hotkey Management Module
-  
+
   Version: 1.0
   Description: Manages user-defined hotkeys and conflict detection.
   Thread Safety: All public methods are thread-safe.
@@ -119,7 +119,7 @@ type
     function TryResolveActionByShortcutNoLock(Shortcut: TShortCut;
       Scope: THotkeyScope; const ExcludeActionName: string;
       out ActionName: string): Boolean;
-    procedure InternalWriteHotkey(const ActionName: string; Shortcut, DefaultShortcut: TShortCut; 
+    procedure InternalWriteHotkey(const ActionName: string; Shortcut, DefaultShortcut: TShortCut;
       const Description, Category: string; IsCustomized: Boolean);
     procedure DoHotkeyChanged(const ActionName: string);
 
@@ -130,44 +130,44 @@ type
     destructor Destroy; override;
     class procedure SetConnectionStorageFactory(
       const AFactory: TFunc<TObject, IHotkeyStorage>); static;
-    
+
     // ========================================
     // Core Methods
     // ========================================
-    
+
     /// <summary>
     /// 获取快捷键
     /// </summary>
     function GetHotkey(const ActionName: string): TShortCut;
-    
+
     /// <summary>
     /// 设置快捷键
     /// </summary>
     procedure SetHotkey(const ActionName: string; Shortcut: TShortCut);
-    
+
     /// <summary>
     /// 注册默认快捷键（只在不存在时插入）
     /// </summary>
     procedure RegisterDefaultHotkeys(const Defaults: TArray<THotkeyDefault>);
-    
+
     // ========================================
     // Reset Functions
     // ========================================
-    
+
     /// <summary>
     /// 重置单个快捷键为默认值
     /// </summary>
     procedure ResetHotkey(const ActionName: string);
-    
+
     /// <summary>
     /// 重置所有快捷键为默认值
     /// </summary>
     procedure ResetAllHotkeys;
-    
+
     // ========================================
     // Conflict Detection
     // ========================================
-    
+
     /// <summary>
     /// 检查快捷键冲突
     /// </summary>
@@ -186,36 +186,36 @@ type
     procedure ClearActionBindings;
     function ExecuteAction(const ActionName: string): Boolean;
     function TriggerShortcut(Shortcut: TShortCut; Scope: THotkeyScope): Boolean;
-    
+
     // ========================================
     // Query Methods
     // ========================================
-    
+
     /// <summary>
     /// 获取所有快捷键信息
     /// </summary>
     function GetAllHotkeys: THotkeyInfoArray;
-    
+
     /// <summary>
     /// 获取快捷键详细信息 (用于设置界面)
     /// </summary>
     function GetAllHotkeyDefaults: TArray<THotkeyDefault>;
-    
+
     /// <summary>
     /// 检查快捷键是否被修改过
     /// </summary>
     function IsHotkeyCustomized(const ActionName: string): Boolean;
-    
+
     /// <summary>
     /// 快捷键数量
     /// </summary>
     function Count: Integer;
-    
+
     /// <summary>
     /// 删除快捷键
     /// </summary>
     procedure DeleteHotkey(const ActionName: string);
-    
+
     /// <summary>
     /// 快捷键变更事件
     /// </summary>
@@ -223,6 +223,9 @@ type
   end;
 
 implementation
+
+uses
+  DeepBase.Exceptions;
 
 function DeepBaseTextToShortCut(const Text: string): TShortCut;
 const
@@ -506,7 +509,7 @@ var
 begin
   LStorage := TConnectionStorageFactory<IHotkeyStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No hotkey storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.Hotkeys.FireDAC or DeepBase.Persistence.Manager.FireDAC.');
   Create(LStorage, ALock);
@@ -590,7 +593,7 @@ var
 begin
   if not Assigned(FStorage) then
     Exit;
-    
+
   TMonitor.Enter(FLock);
   try
     FCache.Clear;
@@ -656,7 +659,7 @@ begin
   end;
 end;
 
-procedure TDeepBaseHotkeys.InternalWriteHotkey(const ActionName: string; Shortcut, DefaultShortcut: TShortCut; 
+procedure TDeepBaseHotkeys.InternalWriteHotkey(const ActionName: string; Shortcut, DefaultShortcut: TShortCut;
   const Description, Category: string; IsCustomized: Boolean);
 begin
   if Assigned(FStorage) then
@@ -681,7 +684,7 @@ begin
       IsCustomized := (Shortcut <> DefaultShortcut)
     else
       IsCustomized := True;
-      
+
     InternalWriteHotkey(ActionName, Shortcut, 0, '', '', IsCustomized);
     FCache.AddOrSetValue(ActionName, Shortcut);
     if not FScopeCache.ContainsKey(ActionName) then
@@ -709,7 +712,7 @@ var
 begin
   Result := '';
   if Shortcut = 0 then Exit;
-  
+
   TMonitor.Enter(FLock);
   try
     for Pair in FCache do
@@ -847,7 +850,7 @@ var
 begin
   if not Assigned(FStorage) then
     Exit;
-    
+
   TMonitor.Enter(FLock);
   try
     FStorage.ResetShortcut(ActionName);
@@ -866,11 +869,11 @@ var
 begin
   if not Assigned(FStorage) then
     Exit;
-    
+
   TMonitor.Enter(FLock);
   try
     FStorage.ResetAllShortcuts;
-    
+
     // Update cache
     for Pair in FDefaultCache do
       FCache.AddOrSetValue(Pair.Key, Pair.Value);
@@ -887,7 +890,7 @@ begin
   SetLength(Result, 0);
   if not Assigned(FStorage) then
     Exit;
-    
+
   TMonitor.Enter(FLock);
   try
     DataItems := FStorage.ReadAllHotkeys;
@@ -916,7 +919,7 @@ begin
   SetLength(Result, 0);
   if not Assigned(FStorage) then
     Exit;
-    
+
   TMonitor.Enter(FLock);
   try
     DataItems := FStorage.ReadAllHotkeys;
@@ -943,7 +946,7 @@ begin
   Result := False;
   TMonitor.Enter(FLock);
   try
-    if FCache.TryGetValue(ActionName, Shortcut) and 
+    if FCache.TryGetValue(ActionName, Shortcut) and
        FDefaultCache.TryGetValue(ActionName, DefaultShortcut) then
       Result := (Shortcut <> DefaultShortcut);
   finally
@@ -965,7 +968,7 @@ procedure TDeepBaseHotkeys.DeleteHotkey(const ActionName: string);
 begin
   if not Assigned(FStorage) then
     Exit;
-    
+
   TMonitor.Enter(FLock);
   try
     FStorage.DeleteHotkey(ActionName);

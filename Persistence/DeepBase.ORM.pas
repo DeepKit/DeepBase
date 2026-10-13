@@ -1,12 +1,12 @@
 ﻿{ ============================================================================
   DeepBase.ORM - Object-Relational Mapping Core
-  
+
   Version: 0.3
   Description: Provides ORM infrastructure for mapping objects to database tables.
                Supports CRUD operations, transactions, and query building.
-  
+
   Thread Safety: TDbContext is NOT thread-safe. Create one per thread/request.
-  
+
   Usage:
     // Define entity
     [Table('customers')]
@@ -14,7 +14,7 @@
       [PrimaryKey] [Column('id')] FId: Integer;
       [Column('name', 100)] FName: string;
     end;
-    
+
     // Use DbContext
     var Ctx := TDbContext.Create(Connection);
     try
@@ -22,14 +22,14 @@
       var Customer := TCustomer.Create;
       Customer.Name := 'John';
       Ctx.Insert<TCustomer>(Customer);
-      
+
       // Query
       var Customers := Ctx.Query<TCustomer>.Where('name LIKE ?', ['J%']).ToList;
-      
+
       // Update
       Customer.Name := 'Jane';
       Ctx.Update<TCustomer>(Customer);
-      
+
       // Delete
       Ctx.Delete<TCustomer>(Customer);
     finally
@@ -58,11 +58,11 @@ type
   TQueryBuilder<T: class> = class;
   TEntityMetadata = class;
   TColumnMetadata = class;
-  
+
   // ============================================================================
   // Metadata Types
   // ============================================================================
-  
+
   /// <summary>
   /// Column metadata extracted from attributes
   /// </summary>
@@ -90,7 +90,7 @@ type
     property DefaultValue: string read FDefaultValue write FDefaultValue;
     property RttiField: TRttiField read FRttiField write FRttiField;
   end;
-  
+
   /// <summary>
   /// Entity metadata extracted from attributes
   /// </summary>
@@ -104,18 +104,18 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    
+
     function GetColumnByField(const FieldName: string): TColumnMetadata;
     function GetColumnByColumn(const ColumnName: string): TColumnMetadata;
     function GetFullTableName: string;
-    
+
     property EntityType: TClass read FEntityType write FEntityType;
     property TableName: string read FTableName write FTableName;
     property Schema: string read FSchema write FSchema;
     property Columns: TObjectList<TColumnMetadata> read FColumns;
     property PrimaryKey: TColumnMetadata read FPrimaryKey write FPrimaryKey;
   end;
-  
+
   /// <summary>
   /// Metadata cache for entity types
   /// </summary>
@@ -127,16 +127,16 @@ type
   public
     class constructor Create;
     class destructor Destroy;
-    
+
     class function GetMetadata<T: class>: TEntityMetadata; overload;
     class function GetMetadata(EntityType: TClass): TEntityMetadata; overload;
     class procedure ClearCache;
   end;
-  
+
   // ============================================================================
   // Query Builder Interface
   // ============================================================================
-  
+
   /// <summary>
   /// Interface for fluent query builder - enables automatic memory management
   /// </summary>
@@ -181,11 +181,11 @@ type
     function BeginTransaction: IORMTransaction;
     function GetLastAutoGenValue(const AGeneratorName: string): Variant;
   end;
-  
+
   // ============================================================================
   // Query Builder Implementation
   // ============================================================================
-  
+
   /// <summary>
   /// Fluent query builder for type-safe queries.
   /// Implements IQueryBuilder for automatic memory management.
@@ -200,35 +200,35 @@ type
     FLimitCount: Integer;
     FOffsetCount: Integer;
     FSelectColumns: string;
-    
+
     function BuildSelectSQL: string;
     function MapRowToEntity(Query: TDataSet): T;
   public
     constructor Create(AContext: TDbContext);
-    
+
     /// <summary>Add WHERE clause</summary>
     function Where(const Condition: string): IQueryBuilder<T>; overload;
     function Where(const Condition: string; const Params: array of Variant): IQueryBuilder<T>; overload;
-    
+
     /// <summary>Add AND condition</summary>
     function AndWhere(const Condition: string): IQueryBuilder<T>; overload;
     function AndWhere(const Condition: string; const Params: array of Variant): IQueryBuilder<T>; overload;
-    
+
     /// <summary>Add OR condition</summary>
     function OrWhere(const Condition: string): IQueryBuilder<T>; overload;
     function OrWhere(const Condition: string; const Params: array of Variant): IQueryBuilder<T>; overload;
-    
+
     /// <summary>Add ORDER BY clause</summary>
     function OrderBy(const Column: string): IQueryBuilder<T>;
     function OrderByDesc(const Column: string): IQueryBuilder<T>;
-    
+
     /// <summary>Limit results</summary>
     function Limit(Count: Integer): IQueryBuilder<T>;
     function Offset(Count: Integer): IQueryBuilder<T>;
-    
+
     /// <summary>Select specific columns</summary>
     function Select(const Columns: string): IQueryBuilder<T>;
-    
+
     /// <summary>Execute query and return results</summary>
     function ToList: TObjectList<T>;
     function FirstOrDefault: T;
@@ -236,11 +236,11 @@ type
     function Count: Integer;
     function Exists: Boolean;
   end;
-  
+
   // ============================================================================
   // DbContext
   // ============================================================================
-  
+
   /// <summary>
   /// Database context for ORM operations
   /// </summary>
@@ -271,94 +271,94 @@ type
 
     class procedure SetStorageFactory(
       const AFactory: TFunc<TObject, IORMStorage>); static;
-    
+
     // ========================================================================
     // CRUD Operations
     // ========================================================================
-    
+
     /// <summary>Insert a new entity</summary>
     procedure Insert<T: class>(Entity: T);
-    
+
     /// <summary>Update an existing entity</summary>
     procedure Update<T: class>(Entity: T);
-    
+
     /// <summary>Delete an entity</summary>
     procedure Delete<T: class>(Entity: T);
-    
+
     /// <summary>Delete by primary key</summary>
     procedure DeleteById<T: class>(const Id: Variant);
-    
+
     /// <summary>Find entity by primary key</summary>
     function Find<T: class>(const Id: Variant): T;
-    
+
     /// <summary>Check if entity exists</summary>
     function Exists<T: class>(const Id: Variant): Boolean;
-    
+
     /// <summary>Get all entities</summary>
     function GetAll<T: class>: TObjectList<T>;
-    
+
     /// <summary>
     /// Start a query builder. Returns interface for automatic memory management.
     /// Example: Context.Query<TUser>.Where('Name = ?', ['John']).ToList;
     /// </summary>
     function Query<T: class>: IQueryBuilder<T>;
-    
+
     // ========================================================================
     // Transaction Management
     // ========================================================================
-    
+
     /// <summary>Begin a transaction</summary>
     procedure BeginTransaction;
-    
+
     /// <summary>Commit the current transaction</summary>
     procedure Commit;
-    
+
     /// <summary>Rollback the current transaction</summary>
     procedure Rollback;
-    
+
     /// <summary>Execute action within a transaction</summary>
     procedure Transaction(Action: TProc);
-    
+
     // ========================================================================
     // Raw SQL
     // ========================================================================
-    
+
     /// <summary>Execute raw SQL</summary>
     function ExecuteSQL(const SQL: string): Integer; overload;
     function ExecuteSQL(const SQL: string; const Params: array of Variant): Integer; overload;
-    
+
     /// <summary>Execute scalar query</summary>
     function ExecuteScalar(const SQL: string): Variant; overload;
     function ExecuteScalar(const SQL: string; const Params: array of Variant): Variant; overload;
-    
+
     // ========================================================================
     // Schema Operations
     // ========================================================================
-    
+
     /// <summary>Create table from entity metadata</summary>
     procedure CreateTable<T: class>;
-    
+
     /// <summary>Drop table</summary>
     procedure DropTable<T: class>;
-    
+
     /// <summary>Check if table exists</summary>
     function TableExists<T: class>: Boolean;
-    
+
     /// <summary>Ensure table exists (create if not)</summary>
     procedure EnsureTable<T: class>;
-    
+
     // ========================================================================
     // Properties
     // ========================================================================
-    
+
     property Connection: TObject read FConnection;
     property InTransaction: Boolean read FInTransaction;
   end;
-  
+
   // ============================================================================
   // Exceptions
   // ============================================================================
-  
+
   EORMException = class(Exception);
   EEntityNotFoundException = class(EORMException);
   EInvalidEntityException = class(EORMException);
@@ -390,7 +390,8 @@ function IsSafeDDLDefaultValue(const AValue: string): Boolean;
 implementation
 
 uses
-  System.StrUtils;
+  System.StrUtils,
+  DeepBase.Exceptions;
 
 // ============================================================================
 // SQL injection defense helpers
@@ -599,16 +600,16 @@ var
 begin
   Result := TEntityMetadata.Create;
   Result.EntityType := EntityType;
-  
+
   RttiType := FRttiContext.GetType(EntityType);
   if RttiType = nil then
     raise EInvalidEntityException.CreateFmt('Cannot get RTTI for type: %s', [EntityType.ClassName]);
-  
+
   // Extract table attribute
   Result.TableName := EntityType.ClassName;
   if Result.TableName.StartsWith('T') then
     Result.TableName := Copy(Result.TableName, 2, MaxInt);
-  
+
   for Attr in RttiType.GetAttributes do
   begin
     if Attr is TableAttribute then
@@ -619,12 +620,12 @@ begin
       Break;
     end;
   end;
-  
+
   // Extract column attributes from fields
   for RttiField in RttiType.GetFields do
   begin
     ColMeta := nil;
-    
+
     for Attr in RttiField.GetAttributes do
     begin
       // Skip NotMapped fields
@@ -633,7 +634,7 @@ begin
         ColMeta := nil;
         Break;
       end;
-      
+
       // Column attribute
       if Attr is ColumnAttribute then
       begin
@@ -646,7 +647,7 @@ begin
         ColMeta.Nullable := ColAttr.Nullable;
         ColMeta.DefaultValue := ColAttr.DefaultValue;
       end;
-      
+
       // Primary key
       if Attr is PrimaryKeyAttribute then
       begin
@@ -655,7 +656,7 @@ begin
         ColMeta.IsPrimaryKey := True;
         ColMeta.IsAutoIncrement := PrimaryKeyAttribute(Attr).AutoIncrement;
       end;
-      
+
       // Auto increment
       if Attr is AutoIncrementAttribute then
       begin
@@ -663,7 +664,7 @@ begin
           ColMeta := TColumnMetadata.Create;
         ColMeta.IsAutoIncrement := True;
       end;
-      
+
       // Unique
       if Attr is UniqueAttribute then
       begin
@@ -671,7 +672,7 @@ begin
           ColMeta := TColumnMetadata.Create;
         ColMeta.IsUnique := True;
       end;
-      
+
       // Required
       if Attr is RequiredAttribute then
       begin
@@ -679,7 +680,7 @@ begin
           ColMeta := TColumnMetadata.Create;
         ColMeta.Nullable := False;
       end;
-      
+
       // MaxLength
       if Attr is MaxLengthAttribute then
       begin
@@ -687,7 +688,7 @@ begin
           ColMeta := TColumnMetadata.Create;
         ColMeta.MaxLength := MaxLengthAttribute(Attr).MaxLength;
       end;
-      
+
       // DefaultValue
       if Attr is DefaultValueAttribute then
       begin
@@ -696,13 +697,13 @@ begin
         ColMeta.DefaultValue := DefaultValueAttribute(Attr).Value;
       end;
     end;
-    
+
     // If we have a column, finalize it
     if ColMeta <> nil then
     begin
       ColMeta.FieldName := RttiField.Name;
       ColMeta.RttiField := RttiField;
-      
+
       // Default column name from field name (remove F prefix)
       if ColMeta.ColumnName = '' then
       begin
@@ -710,7 +711,7 @@ begin
         if ColMeta.ColumnName.StartsWith('F') then
           ColMeta.ColumnName := Copy(ColMeta.ColumnName, 2, MaxInt);
       end;
-      
+
       // Auto-detect column type
       if ColMeta.ColumnType = ctAuto then
       begin
@@ -727,9 +728,9 @@ begin
           ColMeta.ColumnType := ctString;
         end;
       end;
-      
+
       Result.Columns.Add(ColMeta);
-      
+
       if ColMeta.IsPrimaryKey then
         Result.PrimaryKey := ColMeta;
     end;
@@ -772,19 +773,19 @@ begin
   try
     SQL.Append('SELECT ').Append(FSelectColumns);
     SQL.Append(' FROM ').Append(FMetadata.GetFullTableName);
-    
+
     if FWhereClause <> '' then
       SQL.Append(' WHERE ').Append(FWhereClause);
-    
+
     if FOrderByClause <> '' then
       SQL.Append(' ORDER BY ').Append(FOrderByClause);
-    
+
     if FLimitCount > 0 then
       SQL.Append(' LIMIT ').Append(FLimitCount);
-    
+
     if FOffsetCount > 0 then
       SQL.Append(' OFFSET ').Append(FOffsetCount);
-    
+
     Result := SQL.ToString;
   finally
     SQL.Free;
@@ -799,7 +800,7 @@ var
   BoolText: string;
 begin
   Result := T(FMetadata.EntityType.Create);
-  
+
   for Col in FMetadata.Columns do
   begin
     Field := Query.FindField(Col.ColumnName);
@@ -833,7 +834,7 @@ begin
       else
         Value := TValue.From<string>(Field.AsString);
       end;
-      
+
       Col.RttiField.SetValue(TObject(Result), Value);
     end;
   end;
@@ -845,7 +846,7 @@ begin
   Result := Self;
 end;
 
-function TQueryBuilder<T>.Where(const Condition: string; 
+function TQueryBuilder<T>.Where(const Condition: string;
   const Params: array of Variant): IQueryBuilder<T>;
 var
   I: Integer;
@@ -1022,7 +1023,7 @@ begin
   else
     LStorage := TConnectionStorageFactory<IORMStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No ORM storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.ORM.FireDAC.');
   Create(LStorage);
@@ -1121,7 +1122,7 @@ var
 begin
   if Metadata.PrimaryKey = nil then
     raise EInvalidEntityException.Create('Entity has no primary key');
-  
+
   Value := Metadata.PrimaryKey.RttiField.GetValue(Entity);
   Result := Value.AsVariant;
 end;
@@ -1132,7 +1133,7 @@ var
 begin
   if Metadata.PrimaryKey = nil then
     Exit;
-  
+
   TVal := TValue.FromVariant(Value);
   Metadata.PrimaryKey.RttiField.SetValue(Entity, TVal);
 end;
@@ -1146,35 +1147,35 @@ begin
   SQL := TStringBuilder.Create;
   try
     SQL.Append('INSERT INTO ').Append(Metadata.GetFullTableName).Append(' (');
-    
+
     // Column names
     First := True;
     for Col in Metadata.Columns do
     begin
       if Col.IsPrimaryKey and Col.IsAutoIncrement and (not IncludePK) then
         Continue;
-      
+
       if not First then
         SQL.Append(', ');
       SQL.Append(Col.ColumnName);
       First := False;
     end;
-    
+
     SQL.Append(') VALUES (');
-    
+
     // Parameter placeholders
     First := True;
     for Col in Metadata.Columns do
     begin
       if Col.IsPrimaryKey and Col.IsAutoIncrement and (not IncludePK) then
         Continue;
-      
+
       if not First then
         SQL.Append(', ');
       SQL.Append(':').Append(Col.ColumnName);
       First := False;
     end;
-    
+
     SQL.Append(')');
     Result := SQL.ToString;
   finally
@@ -1191,19 +1192,19 @@ begin
   SQL := TStringBuilder.Create;
   try
     SQL.Append('UPDATE ').Append(Metadata.GetFullTableName).Append(' SET ');
-    
+
     First := True;
     for Col in Metadata.Columns do
     begin
       if Col.IsPrimaryKey then
         Continue;
-      
+
       if not First then
         SQL.Append(', ');
       SQL.Append(Col.ColumnName).Append(' = :').Append(Col.ColumnName);
       First := False;
     end;
-    
+
     SQL.Append(' WHERE ').Append(Metadata.PrimaryKey.ColumnName).Append(' = :pk_value');
     Result := SQL.ToString;
   finally
@@ -1213,7 +1214,7 @@ end;
 
 function TDbContext.BuildDeleteSQL(Metadata: TEntityMetadata): string;
 begin
-  Result := Format('DELETE FROM %s WHERE %s = :pk_value', 
+  Result := Format('DELETE FROM %s WHERE %s = :pk_value',
     [Metadata.GetFullTableName, Metadata.PrimaryKey.ColumnName]);
 end;
 
@@ -1243,7 +1244,7 @@ var
   RowsAffected: Integer;
 begin
   Metadata := TMetadataCache.GetMetadata<T>;
-  
+
   if Metadata.PrimaryKey = nil then
     raise EInvalidEntityException.Create('Cannot update entity without primary key');
 
@@ -1271,7 +1272,7 @@ var
   Metadata: TEntityMetadata;
 begin
   Metadata := TMetadataCache.GetMetadata<T>;
-  
+
   if Metadata.PrimaryKey = nil then
     raise EInvalidEntityException.Create('Cannot delete entity without primary key');
 
@@ -1283,10 +1284,10 @@ var
   Metadata: TEntityMetadata;
 begin
   Metadata := TMetadataCache.GetMetadata<T>;
-  
+
   if Metadata.PrimaryKey = nil then
     raise EInvalidEntityException.Create('Cannot find entity without primary key');
-  
+
   Result := Query<T>
     .Where(Metadata.PrimaryKey.ColumnName + ' = ?', [Id])
     .FirstOrDefault;
@@ -1297,10 +1298,10 @@ var
   Metadata: TEntityMetadata;
 begin
   Metadata := TMetadataCache.GetMetadata<T>;
-  
+
   if Metadata.PrimaryKey = nil then
     raise EInvalidEntityException.Create('Cannot check entity without primary key');
-  
+
   Result := Query<T>
     .Where(Metadata.PrimaryKey.ColumnName + ' = ?', [Id])
     .Exists;
@@ -1395,15 +1396,15 @@ begin
   SQL := TStringBuilder.Create;
   try
     SQL.Append('CREATE TABLE IF NOT EXISTS ').Append(Metadata.GetFullTableName).Append(' (');
-    
+
     First := True;
     for Col in Metadata.Columns do
     begin
       if not First then
         SQL.Append(', ');
-      
+
       SQL.Append(Col.ColumnName).Append(' ');
-      
+
       // Determine column type
       case Col.ColumnType of
         ctInteger:
@@ -1429,19 +1430,19 @@ begin
       else
         ColType := 'TEXT';
       end;
-      
+
       SQL.Append(ColType);
-      
+
       // Add constraints (skip if already included in type)
       if Col.IsPrimaryKey and (not Col.IsAutoIncrement) then
         SQL.Append(' PRIMARY KEY');
-      
+
       if not Col.Nullable then
         SQL.Append(' NOT NULL');
-      
+
       if Col.IsUnique and (not Col.IsPrimaryKey) then
         SQL.Append(' UNIQUE');
-      
+
       if Col.DefaultValue <> '' then
       begin
         case Col.ColumnType of
@@ -1481,10 +1482,10 @@ begin
             SQL.Append(' DEFAULT ').Append(Col.DefaultValue);
         end;
       end;
-      
+
       First := False;
     end;
-    
+
     SQL.Append(')');
     ExecuteSQL(SQL.ToString);
   finally

@@ -1,8 +1,8 @@
 ﻿{ ============================================================================
   DeepBase.EventBus - Publish-Subscribe Event Bus
-  
+
   A flexible event bus implementation for decoupled component communication.
-  
+
   Features:
   - Type-safe event publishing and subscribing
   - Synchronous and asynchronous event dispatch
@@ -11,7 +11,7 @@
   - Thread-safe operations
   - Event history and replay
   - Dead letter handling for unhandled events
-  
+
   Usage:
     // Define event
     type
@@ -20,14 +20,14 @@
         Username: string;
         Timestamp: TDateTime;
       end;
-    
+
     // Subscribe
     EventBus.Subscribe<TUserLoginEvent>(
       procedure(const Event: TUserLoginEvent)
       begin
         ShowMessage('User logged in: ' + Event.Username);
       end);
-    
+
     // Publish
     var LoginEvent: TUserLoginEvent;
     LoginEvent.UserId := 123;
@@ -54,26 +54,26 @@ type
   // ============================================================================
   // Event Handler Types
   // ============================================================================
-  
+
   TEventPriority = (epLow, epNormal, epHigh, epCritical);
   TEventDispatchMode = (edmSync, edmAsync, edmMainThread);
-  
+
   /// <summary>Generic event handler</summary>
   TEventHandler<T> = reference to procedure(const Event: T);
-  
+
   /// <summary>Untyped event handler (for internal use)</summary>
   TUntypedEventHandler = reference to procedure(const Event: TValue);
 
   /// <summary>Untyped event filter (for internal use)</summary>
   TUntypedEventFilter = reference to function(const Event: TValue): Boolean;
-  
+
   /// <summary>Event filter predicate</summary>
   TEventFilter<T> = reference to function(const Event: T): Boolean;
-  
+
   // ============================================================================
   // Subscription Token
   // ============================================================================
-  
+
   /// <summary>
   /// Subscription handle for unsubscribing
   /// </summary>
@@ -83,7 +83,7 @@ type
     function IsActive: Boolean;
     function GetEventType: string;
   end;
-  
+
   TSubscription = class(TInterfacedObject, ISubscription)
   private
     FEventBus: TObject;
@@ -120,11 +120,11 @@ type
     procedure DetachEventBus;
     property SubscriptionId: TGUID read FSubscriptionId;
   end;
-  
+
   // ============================================================================
   // Subscription Info
   // ============================================================================
-  
+
   TSubscriptionInfo = record
     Id: TGUID;
     Handler: TUntypedEventHandler;
@@ -135,31 +135,31 @@ type
     CreatedAt: TDateTime;
     InvokeCount: Int64;
   end;
-  
+
   // ============================================================================
   // Event Bus Statistics
   // ============================================================================
-  
+
   TEventBusStats = record
     TotalPublished: Int64;
     TotalDelivered: Int64;
     TotalFiltered: Int64;
     TotalErrors: Int64;
     ActiveSubscriptions: Integer;
-    
+
     procedure Reset;
     function ToString: string;
   end;
-  
+
   // ============================================================================
   // Event Bus
   // ============================================================================
-  
+
   TDeadLetterHandler = reference to procedure(const EventType: string;
     const Event: TValue; const Reason: string);
   TErrorHandler = reference to procedure(const EventType: string;
     const Event: TValue; const Error: Exception);
-  
+
   /// <summary>
   /// Main event bus class
   /// </summary>
@@ -206,26 +206,26 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    
+
     // ========================================================================
     // Subscribe
     // ========================================================================
-    
+
     /// <summary>
     /// Subscribe to events of type T.
     /// Note: this is a strong subscription; caller must Unsubscribe explicitly.
     /// </summary>
     function Subscribe<T>(Handler: TEventHandler<T>): ISubscription; overload;
-    
+
     /// <summary>Subscribe with options</summary>
     function Subscribe<T>(Handler: TEventHandler<T>;
       Priority: TEventPriority;
       DispatchMode: TEventDispatchMode = edmSync): ISubscription; overload;
-    
+
     /// <summary>Subscribe with filter</summary>
     function Subscribe<T>(Handler: TEventHandler<T>;
       Filter: TEventFilter<T>): ISubscription; overload;
-    
+
     /// <summary>Subscribe with all options</summary>
     function Subscribe<T>(Handler: TEventHandler<T>;
       Priority: TEventPriority;
@@ -249,88 +249,88 @@ type
       DispatchMode: TEventDispatchMode;
       Filter: TEventFilter<T>;
       const Tag: string = ''): ISubscription; overload;
-    
+
     /// <summary>Subscribe using RTTI (for dynamic event types)</summary>
     function SubscribeByType(const EventType: string;
       Handler: TUntypedEventHandler;
       Priority: TEventPriority = epNormal;
       DispatchMode: TEventDispatchMode = edmSync): ISubscription;
-      
+
     /// <summary>Validate event type for security</summary>
     class function IsValidEventType(const EventType: string): Boolean; static;
-    
+
     // ========================================================================
     // Unsubscribe
     // ========================================================================
-    
+
     /// <summary>Unsubscribe by subscription ID</summary>
     procedure Unsubscribe(const SubscriptionId: TGUID);
-    
+
     /// <summary>Unsubscribe all handlers for event type</summary>
     procedure UnsubscribeAll<T>; overload;
     procedure UnsubscribeAll(const EventType: string); overload;
-    
+
     /// <summary>Unsubscribe by tag</summary>
     procedure UnsubscribeByTag(const Tag: string);
-    
+
     // ========================================================================
     // Publish
     // ========================================================================
-    
+
     /// <summary>Publish event synchronously</summary>
     procedure Publish<T>(const Event: T); overload;
-    
+
     /// <summary>Publish event with specified dispatch mode</summary>
     procedure Publish<T>(const Event: T; DispatchMode: TEventDispatchMode); overload;
-    
+
     /// <summary>Publish event asynchronously</summary>
     function PublishAsync<T>(const Event: T): ITask;
-    
+
     /// <summary>Publish using RTTI</summary>
     procedure PublishByType(const EventType: string; const Event: TValue);
-    
+
     // ========================================================================
     // Query
     // ========================================================================
-    
+
     /// <summary>Check if there are subscribers for event type</summary>
     function HasSubscribers<T>: Boolean; overload;
     function HasSubscribers(const EventType: string): Boolean; overload;
-    
+
     /// <summary>Get subscriber count for event type</summary>
     function GetSubscriberCount<T>: Integer; overload;
     function GetSubscriberCount(const EventType: string): Integer; overload;
-    
+
     /// <summary>Get all registered event types</summary>
     function GetEventTypes: TArray<string>;
-    
+
     // ========================================================================
     // History
     // ========================================================================
-    
+
     /// <summary>Replay last N events of type T to new subscriber</summary>
     procedure ReplayHistory<T>(Handler: TEventHandler<T>; Count: Integer = -1);
-    
+
     /// <summary>Clear event history</summary>
     procedure ClearHistory;
-    
+
     // ========================================================================
     // Utility
     // ========================================================================
-    
+
     /// <summary>Clear all subscriptions</summary>
     procedure Clear;
-    
+
     /// <summary>Reset statistics</summary>
     procedure ResetStats;
 
     /// <summary>Wait for currently queued asynchronous handlers to complete</summary>
     function WaitForAsyncHandlers(TimeoutMs: Cardinal = 5000): Boolean;
-    
+
     // ========================================================================
     // Properties
     // ========================================================================
-    
+
     property Enabled: Boolean read FEnabled write FEnabled;
     property Stats: TEventBusStats read FStats;
     property KeepHistory: Boolean read FKeepHistory write FKeepHistory;
@@ -338,7 +338,7 @@ type
     property OnDeadLetter: TDeadLetterHandler read FOnDeadLetter write FOnDeadLetter;
     property OnError: TErrorHandler read FOnError write FOnError;
   end;
-  
+
   // ============================================================================
   // Global Event Bus
   // ============================================================================
@@ -348,7 +348,7 @@ function EventBus: TEventBus;
 
 /// <summary>
 /// Set custom global event bus (for testing/dependency injection).
-/// 
+///
 /// R-007: 所有权语义说明：
 ///   - 调用此方法后，AEventBus 的所有权转移给全局单例管理器
 ///   - 之前的全局实例（无论是 auto-created 还是之前传入的）都会被释放
@@ -726,21 +726,21 @@ begin
   Info.Tag := '';
   Info.CreatedAt := Now;
   Info.InvokeCount := 0;
-  
+
   FLock.Enter;
   try
     List := GetSubscriptionList(EventType);
-    
+
     I := 0;
     while (I < List.Count) and (List[I].Priority >= Priority) do
       Inc(I);
     List.Insert(I, Info);
-    
+
     Inc(FStats.ActiveSubscriptions);
   finally
     FLock.Leave;
   end;
-  
+
   Result := TSubscription.Create(Self, EventType, Info.Id);
 end;
 
@@ -947,11 +947,11 @@ var
 begin
   LHandler := Info.Handler;
   LEvent := Event;
-  
+
   case Info.DispatchMode of
     edmSync:
       LHandler(LEvent);
-      
+
     edmAsync:
       begin
         TrackAsyncBegin;
@@ -965,7 +965,7 @@ begin
           end;
         end).Start;
       end;
-      
+
     edmMainThread:
       // Queue to main thread - using Queue for compatibility
       if TThread.CurrentThread.ThreadID = MainThreadID then
@@ -991,9 +991,9 @@ procedure TEventBus.AddToHistory(const EventType: string; const Event: TValue);
 begin
   if not FKeepHistory then
     Exit;
-  
+
   FEventHistory.Add(TPair<string, TValue>.Create(EventType, Event));
-  
+
   // Trim history if too large
   while FEventHistory.Count > FMaxHistorySize do
     FEventHistory.Delete(0);
@@ -1050,25 +1050,25 @@ var
 begin
   if not FEnabled then
     Exit;
-  
+
   // BASIC-022 fix: stats counters are read by Stats property without
   // holding FLock; use atomic increments so multi-threaded Publish does
   // not corrupt the running totals.
   TInterlocked.Increment(FStats.TotalPublished);
   Delivered := False;
-  
+
   FLock.Enter;
   try
     if FSubscriptions.TryGetValue(EventType, List) then
       Subscriptions := List.ToArray
     else
       SetLength(Subscriptions, 0);
-    
+
     AddToHistory(EventType, Event);
   finally
     FLock.Leave;
   end;
-  
+
   // Invoke handlers outside lock
   for Info in Subscriptions do
   begin
@@ -1082,11 +1082,11 @@ begin
           Continue;
         end;
       end;
-      
+
       InvokeHandler(Info, Event);
       TInterlocked.Increment(FStats.TotalDelivered);
       Delivered := True;
-      
+
     except
       on E: Exception do
       begin
@@ -1167,24 +1167,38 @@ var
   EventType: string;
   I, StartIdx: Integer;
   Pair: TPair<string, TValue>;
+  Snapshot: TList<T>;
+  Item: T;
 begin
+  if not Assigned(Handler) then
+    Exit;
+
   EventType := GetEventTypeName<T>;
-  
-  FLock.Enter;
+  Snapshot := TList<T>.Create;
   try
-    if Count < 0 then
-      StartIdx := 0
-    else
-      StartIdx := Max(0, FEventHistory.Count - Count);
-    
-    for I := StartIdx to FEventHistory.Count - 1 do
-    begin
-      Pair := FEventHistory[I];
-      if Pair.Key = EventType then
-        Handler(Pair.Value.AsType<T>);
+    // CR-402: 锁内快照历史事件
+    FLock.Enter;
+    try
+      if Count < 0 then
+        StartIdx := 0
+      else
+        StartIdx := Max(0, FEventHistory.Count - Count);
+
+      for I := StartIdx to FEventHistory.Count - 1 do
+      begin
+        Pair := FEventHistory[I];
+        if Pair.Key = EventType then
+          Snapshot.Add(Pair.Value.AsType<T>);
+      end;
+    finally
+      FLock.Leave;
     end;
+
+    // CR-402: 锁外触发用户 Handler 回调
+    for Item in Snapshot do
+      Handler(Item);
   finally
-    FLock.Leave;
+    Snapshot.Free;
   end;
 end;
 
@@ -1219,7 +1233,7 @@ begin
   try
     FStats.Reset;
     FStats.ActiveSubscriptions := 0;
-    
+
     var List: TList<TSubscriptionInfo>;
     for List in FSubscriptions.Values do
       Inc(FStats.ActiveSubscriptions, List.Count);

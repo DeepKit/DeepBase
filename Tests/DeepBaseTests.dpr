@@ -1,4 +1,4 @@
-program DeepBaseTests;
+﻿program DeepBaseTests;
 
 {$IFNDEF TESTDeepInsight}
 {$APPTYPE CONSOLE}
@@ -394,6 +394,7 @@ uses
   Test.Regression.BUG059_JsonDeserializationType in 'Regression\Test.Regression.BUG059_JsonDeserializationType.pas',
   Test.Regression.BUG060_SerializationDepth in 'Regression\Test.Regression.BUG060_SerializationDepth.pas',
   Test.Regression.CR606_FrameDifferAlpha in 'Regression\Test.Regression.CR606_FrameDifferAlpha.pas',
+  Test.Regression.P3ARCH02_A4 in 'Regression\Test.Regression.P3ARCH02_A4.pas',
   // REVIEW5-GOV-007: DeepFlow production source code and tests
   DeepFlow.Message in '..\DeepFlow\Source\Core\DeepFlow.Message.pas',
   DeepFlow.Role in '..\DeepFlow\Source\Core\DeepFlow.Role.pas',

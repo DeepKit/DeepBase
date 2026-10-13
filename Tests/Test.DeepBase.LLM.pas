@@ -182,7 +182,8 @@ uses
   Data.DB,
   FireDAC.Stan.Param,
   DeepBase.Schema,
-  DeepBase.Persistence.LLM.FireDAC
+  DeepBase.Persistence.LLM.FireDAC,
+  DeepBase.Exceptions
   , DeepBase.LLM.HTTP
   , DeepBase.LLM.Types
   , DeepBase.LLM.Config
@@ -243,7 +244,7 @@ end;
 function TMockDisconnectedLLMStorage.OpenDataSet(const SQL: string;
   const Params: array of TLLMStorageParam): TDataSet;
 begin
-  raise EInvalidOp.Create('OpenDataSet should not be called for disconnected storage');
+  raise EInvalidOperationException.Create('OpenDataSet should not be called for disconnected storage');
 end;
 
 function TMockDisconnectedLLMStorage.Execute(const SQL: string;
@@ -642,9 +643,9 @@ begin
       RaisedMsg := '';
       try
         LLM := TDeepBaseLLM.Create(Conn);
-        Assert.Fail('Expected EInvalidOp when LLM storage factory is missing');
+        Assert.Fail('Expected EInvalidOperationException when LLM storage factory is missing');
       except
-        on E: EInvalidOp do
+        on E: EInvalidOperationException do
           RaisedMsg := E.Message;
       end;
       LLM.Free;

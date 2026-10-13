@@ -85,6 +85,9 @@ type
 
 implementation
 
+uses
+  DeepBase.Exceptions;
+
 { TDeepBaseTheme }
 
 constructor TDeepBaseTheme.Create(AConnection: TObject; ALock: TObject);
@@ -93,7 +96,7 @@ var
 begin
   LStorage := TConnectionStorageFactory<IThemeStorage>.Create(AConnection);
   if (LStorage = nil) and Assigned(AConnection) then
-    raise EInvalidOp.Create(
+    raise EInvalidOperationException.Create(
       'No theme storage factory registered for connection-backed constructor. ' +
       'Include DeepBase.Persistence.Theme.FireDAC or DeepBase.Persistence.Manager.FireDAC.');
   Create(LStorage, ALock);

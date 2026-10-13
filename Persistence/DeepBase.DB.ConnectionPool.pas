@@ -1,11 +1,11 @@
 ﻿{ ============================================================================
   DeepBase.DB.ConnectionPool - Database Connection Pool
-  
+
   Version: 1.0
   Package: DeepBasePersistence
   Description: Simple connection pool for SQLite database.
   Thread Safety: All public methods are thread-safe.
-  
+
   Usage:
     Pool := TDBConnectionPool.Create('path/to/db.sqlite', 5);
     try
@@ -62,13 +62,13 @@ type
   public
     constructor Create(AConnection: TFDConnection);
     destructor Destroy; override;
-    
+
     property Connection: TFDConnection read FConnection;
     property InUse: Boolean read FInUse write FInUse;
     property LastUsed: TDateTime read FLastUsed write FLastUsed;
     property CreatedAt: TDateTime read FCreatedAt;
   end;
-  
+
   /// <summary>
   /// Database connection pool
   /// </summary>
@@ -78,65 +78,74 @@ type
     FMaxPoolSize: Integer;
     FMinPoolSize: Integer;
     FConnectionTimeout: Integer; // seconds
-    
+
     FPool: TObjectList<TPooledConnection>;
     FLock: TCriticalSection;
     FAvailableEvent: TEvent;
-    
+    FShuttingDown: Boolean;
+
     function CreateConnection: TFDConnection;
     function FindAvailableConnection: TPooledConnection;
     procedure ConfigureConnection(Conn: TFDConnection);
-    
+
   public
     constructor Create(const ADBPath: string; AMaxPoolSize: Integer = 5);
     destructor Destroy; override;
-    
+
+    /// <summary>
+    /// Shutdown connection pool and drain active connections (CR-403)
+    /// </summary>
+    procedure Shutdown;
+
     /// <summary>
     /// Acquire a connection from the pool (blocks if none available)
     /// </summary>
     function Acquire: TFDConnection;
-    
+
     /// <summary>
     /// Acquire with timeout (returns nil if timeout)
     /// </summary>
     function AcquireTimeout(TimeoutMs: Cardinal): TFDConnection;
-    
+
     /// <summary>
     /// Release a connection back to the pool
     /// </summary>
     procedure Release(AConnection: TFDConnection);
-    
+
     /// <summary>
     /// Get current pool statistics
     /// </summary>
     function GetPoolStats: string;
-    
+
     /// <summary>
     /// Number of connections currently in use
     /// </summary>
     function GetActiveCount: Integer;
-    
+
     /// <summary>
     /// Number of available connections
     /// </summary>
     function GetAvailableCount: Integer;
-    
+
     /// <summary>
     /// Total connections in pool
     /// </summary>
     function GetTotalCount: Integer;
-    
+
     /// <summary>Database path</summary>
     property DBPath: string read FDBPath;
-    
+
     /// <summary>Maximum pool size</summary>
     property MaxPoolSize: Integer read FMaxPoolSize write FMaxPoolSize;
-    
+
     /// <summary>Minimum pool size (pre-created)</summary>
     property MinPoolSize: Integer read FMinPoolSize write FMinPoolSize;
-    
+
     /// <summary>Connection acquisition timeout (seconds)</summary>
     property ConnectionTimeout: Integer read FConnectionTimeout write FConnectionTimeout;
+
+    /// <summary>Whether the pool is shutting down</summary>
+    property ShuttingDown: Boolean read FShuttingDown;
   end deprecated 'Use TUniConnectionPool from DeepBase.DB.Pool with DatabaseType := dbSQLite';
 
 implementation
@@ -179,11 +188,12 @@ begin
   FMaxPoolSize := AMaxPoolSize;
   FMinPoolSize := 1;
   FConnectionTimeout := 30; // 30 seconds default
-  
+
+  FShuttingDown := False;
   FPool := TObjectList<TPooledConnection>.Create(True); // owns objects
   FLock := TCriticalSection.Create;
   FAvailableEvent := TEvent.Create(nil, True, True, ''); // manual reset, initially signaled
-  
+
   // Pre-create minimum connections
   for i := 1 to FMinPoolSize do
   begin
@@ -201,15 +211,102 @@ begin
   end;
 end;
 
-destructor TDBConnectionPool.Destroy;
+procedure TDBConnectionPool.Shutdown;
+var
+  DrainStart: TDateTime;
+  HasActive: Boolean;
+  DrainTimeoutMs: Cardinal;
+  I: Integer;
+  Pooled: TPooledConnection;
+  SkippedInUse: Integer;
 begin
   FLock.Enter;
   try
-    FreeAndNil(FPool);
+    if FShuttingDown then
+      Exit;
+    FShuttingDown := True;
   finally
     FLock.Leave;
   end;
-  
+
+  // Wake up any waiting callers
+  if Assigned(FAvailableEvent) then
+    FAvailableEvent.SetEvent;
+
+  // CR-403: Bounded drain waiting for active connections to be returned
+  DrainTimeoutMs := Cardinal(FConnectionTimeout) * 1000;
+  if DrainTimeoutMs > 5000 then
+    DrainTimeoutMs := 5000; // Cap drain timeout at 5 seconds
+  if DrainTimeoutMs = 0 then
+    DrainTimeoutMs := 3000;
+
+  DrainStart := Now;
+  repeat
+    HasActive := False;
+    FLock.Enter;
+    try
+      if Assigned(FPool) then
+      begin
+        for I := 0 to FPool.Count - 1 do
+        begin
+          if FPool[I].InUse then
+          begin
+            HasActive := True;
+            Break;
+          end;
+        end;
+      end;
+    finally
+      FLock.Leave;
+    end;
+
+    if HasActive then
+    begin
+      if Assigned(FAvailableEvent) then
+        FAvailableEvent.WaitFor(50)
+      else
+        Sleep(50);
+    end;
+  until (not HasActive) or (MilliSecondsBetween(Now, DrainStart) >= DrainTimeoutMs);
+
+  // CR-403 / P-DB-05: Release only idle connections.
+  // Any connection still in use is extracted (leaked) rather than freed to prevent UAF.
+  FLock.Enter;
+  try
+    if Assigned(FPool) then
+    begin
+      SkippedInUse := 0;
+      for I := FPool.Count - 1 downto 0 do
+      begin
+        Pooled := FPool[I];
+        if Pooled.InUse then
+        begin
+          Inc(SkippedInUse);
+          FPool.Extract(Pooled);
+          {$IFDEF DEBUG}
+          {$IFDEF MSWINDOWS}
+          OutputDebugString(PChar('DeepBase.DB.ConnectionPool: Shutdown skipped in-use connection - intentional leak to avoid UAF'));
+          {$ENDIF}
+          {$ENDIF}
+        end;
+      end;
+
+      if SkippedInUse > 0 then
+      begin
+        if DeepBase.Logging.Logger <> nil then
+          DeepBase.Logging.Logger.Warn(Format('Connection pool shut down: %d connection(s) still in-use were retained to prevent UAF', [SkippedInUse]));
+      end;
+
+      FreeAndNil(FPool);
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+destructor TDBConnectionPool.Destroy;
+begin
+  Shutdown;
   FreeAndNil(FLock);
   FreeAndNil(FAvailableEvent);
   inherited;
@@ -243,7 +340,7 @@ var
   Pooled: TPooledConnection;
 begin
   Result := nil;
-  
+
   // Reverse iteration to avoid skipping entries when Delete shifts indices
   for i := FPool.Count - 1 downto 0 do
   begin
@@ -292,15 +389,21 @@ var
   ElapsedMs: Int64;
 begin
   Result := nil;
+  if FShuttingDown then
+    Exit(nil);
+
   StartTime := Now;
-  
+
   while True do
   begin
     FLock.Enter;
     try
+      if FShuttingDown or (FPool = nil) then
+        Exit(nil);
+
       // Try to find available connection
       Pooled := FindAvailableConnection;
-      
+
       if Pooled <> nil then
       begin
         Pooled.InUse := True;
@@ -308,7 +411,7 @@ begin
         Result := Pooled.Connection;
         Exit;
       end;
-      
+
       // No available connection, can we create new?
       if FPool.Count < FMaxPoolSize then
       begin
@@ -327,18 +430,18 @@ begin
           end;
         end;
       end;
-      
+
       // Pool full and all in use - need to wait
       FAvailableEvent.ResetEvent;
     finally
       FLock.Leave;
     end;
-    
+
     // Check timeout
     ElapsedMs := MilliSecondsBetween(Now, StartTime);
     if ElapsedMs >= TimeoutMs then
       Exit(nil);
-    
+
     // Wait for a connection to become available
     FAvailableEvent.WaitFor(Min(1000, TimeoutMs - Cardinal(ElapsedMs)));
   end;
@@ -351,9 +454,21 @@ var
 begin
   if AConnection = nil then
     Exit;
-    
+
   FLock.Enter;
   try
+    if FPool = nil then
+    begin
+      // Pool dismantled; safely dispose connection to avoid leak
+      try
+        if AConnection.Connected then
+          AConnection.Close;
+      finally
+        AConnection.Free;
+      end;
+      Exit;
+    end;
+
     for i := 0 to FPool.Count - 1 do
     begin
       Pooled := FPool[i];
@@ -367,8 +482,19 @@ begin
         Exit;
       end;
     end;
-    
-    // Connection not found in pool - might be externally created
+
+    // Connection not found in pool - might be externally created or extracted during shutdown
+    if FShuttingDown then
+    begin
+      try
+        if AConnection.Connected then
+          AConnection.Close;
+      finally
+        AConnection.Free;
+      end;
+      Exit;
+    end;
+
     // BUG-076 FIX: Logger.Warning → Warn
     if DeepBase.Logging.Logger <> nil then
       DeepBase.Logging.Logger.Warn('Attempting to release connection not in pool - possible connection leak');
