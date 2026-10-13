@@ -13,9 +13,8 @@
 - 在途工单:
   - ✅ `docs/WO-20261011-甲-META01-元系统阻断级修复工单.md` + `docs/WO-20261012-甲-META01R1-F1返工与提交工单.md`（开发甲）：R1 复验通过，两笔提交已执行（cd52161/e84dfed）
   - 🔧 `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`：甲部分（F2+Property6+建档）主控验收通过待提交；乙 P3（A1~A5）进行中
-  - 🔧 `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`（大工单：提交执行 + 乙 P3 督办 + 甲 F2/flaky + Features 排期 + 资源请示）
-  - 🔧 `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5，纳入 BIG01 督办）
-  - 🔧 `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5）
+  - 🔧 `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`：甲部分 ✅ 关闭；乙 P3（A1~A5）主控验收通过待提交
+  - ✅ `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5 完成交付，回执 `CodeReview/20261013-AUDIT-乙-P3ARCH02-交付回执.md`）
 
 ## 登记债务（待治理）
 
@@ -26,25 +25,26 @@
 
 ## 一、🔧 P0 待环境验证转正（乙 A5 跟进）
 
-| ID | 验证动作 | 涉及 | 状态 |
-|---|---|---|---|
-| CR-002 | POSIX 冒烟不可验（CI Windows-only 自举无执行面）→ 台账改挂起措辞 | Core\DeepBase.Crypto.OpenSSL.pas | ⏸ |
-| CR-003 | PG 实测出队（语法已修正，需真库） | Persistence\DeepBase.DB.JobQueue.pas | ☐ |
-| CR-005 | >2^53 专项用例空缺（BUG338 测的是 Trim）→ 甲 M8 补 | doQry\src\uDoQryExecutor.pas | 🔧（甲 M8） |
-| CR-006/007/012 | 运行时用例；verify_doqry 未入 CI → 甲 M9 接入 | doQry\uDoQryLegacy.pas | 🔧（甲 M9） |
-| CR-014 | PG 实测删除用户/角色事务路径 | Authorization.FireDAC | ☐ |
+| ID | 验证动作 | 涉及 | 状态 | 结论措辞 |
+|---|---|---|---|---|
+| CR-002 | POSIX 冒烟不可验（CI Windows-only 自举无执行面） | Core\DeepBase.Crypto.OpenSSL.pas | ⏸ 挂起 | 因 CI 运行环境仅配置 Windows-latest 节点，POSIX 构建与冒烟测试当前不可执行，标记为挂起待跨平台 CI 矩阵建立 |
+| CR-003 | PG 实测出队（需真库） | Persistence\DeepBase.DB.JobQueue.pas | ☐ 待库 | FOR UPDATE SKIP LOCKED 语法已修复，依赖 PostgreSQL 真实服务实例联机验证 |
+| CR-005 | >2^53 专项用例（BUG338 测的是 Trim）| doQry\src\uDoQryExecutor.pas | ✅已验 | 甲 M8 已补 `CR005_DoQryInt64Precision` 3 用例通过 |
+| CR-006/007/012 | 运行时用例；verify_doqry 独立编译验证 | doQry\uDoQryLegacy.pas | ✅ 已验 | .\Scripts\verify_doqry.ps1 独立编译验证 ALL PASS 且已纳入 CI 脚本 |
+| CR-014 | PG 实测删除用户/角色事务路径 | Authorization.FireDAC | ☐ 待库 | 事务与回滚逻辑已就绪，依赖 PostgreSQL 真实服务实例联机验证 |
 
 ## 二、🟠 审计剩余高优（乙 A4；C-CON-03 已关闭）
 
-### P0 — 仍开放
+### P0 — 状态更新
 
-| ID | 模块 | 描述 | 去向 |
-|----|------|------|------|
-| P-DB-05 | `DB.ConnectionPool.Destroy`（`:204` 持锁直释） | 无 drain 即 Free pool | 乙 A1 先落 |
-| P-DB-06 | `DB.StatusMachine` | `GetTableDef:288` 无锁并发 Register | 乙 A4 |
-| P-DB-07 | `IntentClarification.Storage` | `StrToFloatDef` 受 locale 影响 | 乙 A4 |
-| C-CON-02 | `FileWatcher` NotifyChange | `edmMainThread` 异步计数/drain 缺口（Debounce 已修，本路径待核） | 乙 A4 |
-| ~~C-CON-03~~ | ~~`Resilience.Timeout`~~ | ~~TManagedWorker 重构已消除，关闭~~ | ✅（本轮订正） |
+| ID | 模块 | 描述 | 去向 | 状态 |
+|----|------|------|------|------|
+| P-DB-05 | `DB.ConnectionPool.Destroy`（`:204` 持锁直释） | 无 drain 即 Free pool | 乙 A1 先落 | ✅（A1 已落：Shutdown 5s 有界排干 + 超时 Extract 剥离在途项 leak > UAF） |
+| P-DB-06 | `DB.StatusMachine` | `GetTableDef:288` 无锁并发 Register | 乙 A4 | ✅（A4 已落：锁内快照与校验，Def 不暴露无锁区，回归用例 Test_P_DB_06） |
+| P-DB-07 | `IntentClarification.Storage` | `StrToFloatDef` 受 locale 影响 | 乙 A4 | ✅（A4 已落：StrToFloatDef 统一 TFormatSettings.Invariant，回归用例 Test_P_DB_07） |
+| C-CON-02 | `FileWatcher` NotifyChange | `edmMainThread` 异步计数/drain 缺口 | 乙 A4 | ✅（A4 已落：IFileWatcherGuard 接口守卫，废止 FreeAndNil 裸释放，Destroy 排干 MainThread 队列，回归用例 Test_C_CON_02） |
+| CR-291 | `Resilience.Bulkhead` | 快速路径空等 / 析构排空 | 乙 A4 | ✅（A4 已落：快速路径有界等待 Min(200, FQueueTimeoutMs)，Destroy 3s 有界排干，回归用例 Test_CR291） |
+| ~~C-CON-03~~ | ~~`Resilience.Timeout`~~ | ~~TManagedWorker 重构已消除，关闭~~ | — | ✅（本轮订正） |
 
 ### P1 — 节选（完整清单见审计报告 §三）
 

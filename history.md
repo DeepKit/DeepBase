@@ -2151,3 +2151,10 @@ TDeepBaseIntentParser.RegisterGlobalLLMBackend(
 - Property6 AV 根治（BUG-META-006）：nil 判空 + CheckTerminated 协作退出，复跑 2/2。
 - _Exists×4 + Gate#2/#6 建档（BUG-META-007）：根因逐条实证成立，下批修测试侧。
 - 提交：甲代码+回执、主控台账分两笔提交，tasks.md 记甲部分关闭、乙 P3 进行中。
+
+
+## 2026-10-13 乙 P3ARCH02 收口（主控验收通过，关单）
+
+- A1 Shutdown 有界排干 + CR-403 协议页；A2 三处锁内 I/O 收敛；A3 EInvalidOp 14+3 统一清零；A4 四单点 + 回归 4/4；A5 三态结论（002 挂起/003·014 待库/006·007·012 已验）。
+- 观察 F1（GetConfig 回填复检）下批；乙去尾随空格记 blame 污染一次。
+- 提交：乙代码+回执、主控台账分两笔提交；BIG01 剩 Features 排期与资源请示。

@@ -2238,10 +2238,14 @@ DeepFlow 模块未接�?`DeepBaseTests.dpr` 测试工程、`THTTPClient` 在构
 - **问题**: CI 从不执行；IDE 打开即假绿
 - **去向**: 甲 M6
 
-#### BUG-META-004 EInvalidOp 误用 14 处 ✅已定位待修（派乙 A3）
-- **文件**: `Core\DeepBase.Config.pas:158`、`Core\DeepBase.Security.pas:370`、`License:235`、`Theme:96`、`i18n:302` 等（全仓无声明，命中 `System.pas` FPU 类）
-- **问题**: 业务错误承载于浮点异常类；同仓已有 `EInvalidOperationException`（35 处在用）
-- **去向**: `docs\WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md` A3
+#### BUG-META-004 EInvalidOp 误用 14 处 ✅已修（2026-10-13，乙 A3，主控验收通过）
+- **范围**: 14 生产单元 + 3 测试单元统一 `EInvalidOperationException`；`git grep -nP "\bEInvalidOp\b" -- "*.pas"` 0 命中；全套件编译通过
+
+#### BUG-META-008 P3ARCH02 A1/A2/A4 ✅已修（2026-10-13，主控验收通过）
+- **A1**: `ConnectionPool` 新增 Shutdown（5s 有界排干 + 超时 Extract 剥离，leak>UAF）+ CR-403 协议页；Destroy 复用 Shutdown；AcquireTimeout 关停守卫
+- **A2**: Config/Security/EventBus 锁内快照→锁外 I/O→锁内回填；EventBus 另补 Handler nil 守卫
+- **A4**: FileWatcher IFileWatcherGuard + Destroy 排干屏障；StatusMachine 锁内查找/守卫捕获；Bulkhead Min(200) 有界快等 + 3s 排干；Storage Invariant；回归 `P3ARCH02_A4` 4/4
+- **观察 F1（下批，非阻塞）**: GetConfig 回填无复检，并发 Set 交错可致短暂过期缓存（自愈于下次写）；下批加 `ContainsKey` 复检。Bulkhead 快等 Min(200) 改队列语义、FileWatcher 析构期 Synchronize 关停死锁边际，均记观察
 
 #### BUG-472 WAKEWORDLEAK Stop 释放活线程脚下 COM ✅已修（2026-10-09，77e583e）
 - **文件**: `Features\DeepBase.Speech.WakeWord.*`
