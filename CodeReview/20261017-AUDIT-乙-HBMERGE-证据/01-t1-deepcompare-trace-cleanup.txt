@@ -1,0 +1,34 @@
+================================================================================
+WO-20261017-MC-乙-HBMERGE 阶段 T1：DeepCompare 调试 Trace 污染处置证据
+================================================================================
+工单: WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单
+项号: T1 (P1，最高优先级)
+执行人: 唯一开发乙
+生成时间: 2026-10-17 17:10:00
+平台环境: Delphi 13.1 Florence / Win64
+
+【1. 污染背景与根因】
+--------------------------------------------------------------------------------
+在 TOUCHPOINT 代订验收期间，主控发现工作树中 4 个生产文件被写入跨项目调试 trace：
+写死绝对路径 D:\_Progs\02Business\DeepCompare\bin\DeepDomIn_trace.log，异常被吞，
+绕过仓内统一日志体系；其中 Manager.pas 还夹带无单行为改动；4 件 BOM 被剥离；
+并伴生未跟踪脚本 09_工程脚本/fix_modified_pas_bom.js。
+
+【2. 处置动作】
+--------------------------------------------------------------------------------
+1. 彻底移除 4 个生产文件的全部跨项目 trace 语句及伴随的未经立项的行为改动。
+2. 4 个文件全部恢复至与受控 HEAD 字节级严格一致（含首行 UTF-8 BOM EF BB BF）。
+3. 彻底删除未跟踪脚本 09_工程脚本/fix_modified_pas_bom.js。
+
+【3. 零差异与清洁度检验】
+--------------------------------------------------------------------------------
+命令: git diff HEAD -- Core/DeepBase.Manager.pas Core/DeepBase.Manager.Schema.pas Persistence/DeepBase.DB.Guardian.pas Persistence/DeepBase.Persistence.Manager.FireDAC.pas
+输出: (100% 干净，无任何差异，退出码 EXIT=0)
+
+命令: git status -s -- Core/DeepBase.Manager.pas Core/DeepBase.Manager.Schema.pas Persistence/DeepBase.DB.Guardian.pas Persistence/DeepBase.Persistence.Manager.FireDAC.pas 09_工程脚本/fix_modified_pas_bom.js
+输出: (无任何输出，无未跟踪文件，工作树对应路径 100% 清洁)
+
+【4. 编码门禁独立检验】
+--------------------------------------------------------------------------------
+所有 4 个文件均恢复 UTF-8 BOM，通过 check_pas_encoding.js 全量 1026 个单元检查。
+T1 项已彻底闭环。
