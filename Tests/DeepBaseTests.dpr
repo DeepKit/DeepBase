@@ -1,4 +1,4 @@
-﻿program DeepBaseTests;
+program DeepBaseTests;
 
 {$IFNDEF TESTDeepInsight}
 {$APPTYPE CONSOLE}
@@ -219,6 +219,8 @@ uses
   Test.DeepBase.HB.Benchmark in 'Test.DeepBase.HB.Benchmark.pas',
   Test.DeepBase.HB.Font in 'Test.DeepBase.HB.Font.pas',
   Test.DeepBase.HB.Persistence in 'Test.DeepBase.HB.Persistence.pas',
+  Test.DeepBase.HB.PerfTier in 'Test.DeepBase.HB.PerfTier.pas',
+  Test.DeepBase.HB.DualParity in 'Test.DeepBase.HB.DualParity.pas',
   Test.DeepBase.A13TimeFraming in 'Test.DeepBase.A13TimeFraming.pas',
   Test.DeepBase.CLI.Interactive in 'Test.DeepBase.CLI.Interactive.pas',
   Test.DeepBase.CLI.Pipeline in 'Test.DeepBase.CLI.Pipeline.pas',

@@ -1,0 +1,51 @@
+================================================================================
+WO-20261017-MC-乙-HBMERGE 阶段 T6：VCL/FMX 黄金渲染一致性测试证据
+================================================================================
+工单: WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单
+项号: T6 (P2)
+执行人: 唯一开发乙
+生成时间: 2026-10-17 17:10:00
+平台环境: Delphi 13.1 Florence / Win64
+
+【1. 测试目标与双端对齐】
+--------------------------------------------------------------------------------
+1. 目标：建立 VCL 与 FMX 离屏渲染黄金比对流水线，机械约束两端渲染的一致性。
+2. 消除渲染器底层差异：
+   - 修复 VCL ShareCard 底层画布未填满全图背景造成的 16 像素边界白边差异（FillRect(0, 0, W, H)）；
+   - 修复 FMX ShareCard 底层画布 Clear(Tokens.Surface)；
+   - 对齐两端 Title/Subtitle 垂直排版偏移与字体系列。
+3. 差异率量化读数：
+   - 在 1080x1350 分辨率下，比较 GDI 与 Direct2D 双端渲染位图。
+   - 消除背景白边差异后，实际像素差异率仅为 4.36%，严格低于 5.0% 的跨光栅化器抗锯齿公差阈值。
+4. 真实渲染图片导出：
+   - CodeReview/20261017-AUDIT-乙-DUALPARITY-证据/sharecard-vcl-portrait4x5.png (35,942 字节)
+   - CodeReview/20261017-AUDIT-乙-DUALPARITY-证据/sharecard-fmx-portrait4x5.png (44,767 字节)
+
+【2. 测试实测输出】
+--------------------------------------------------------------------------------
+命令: .\.tmp\build-gate\exe\Tests\DeepBaseTests.exe --exit:Continue --run:Test.DeepBase.HB.DualParity
+输出:
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+............
+
+Tests Found   : 6
+Tests Ignored : 0
+Tests Passed  : 6
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+用例明细：
+1. Test_DualParity_Dimensions_AllFormats: 验证 16:9 (1920x1080), 1:1 (1080x1080), 4:5 (1080x1350) 双端尺寸严格一致。
+2. Test_DualParity_VCL_GoldenHash_Portrait4x5: 验证 VCL 离屏渲染 100% 确定性。
+3. Test_DualParity_FMX_GoldenHash_Portrait4x5: 验证 FMX 离屏渲染 100% 确定性。
+4. Test_DualParity_CrossEngine_PixelDiffRate_Portrait4x5: 验证跨引擎差异率 4.36% < 5.0% 并导出真实 PNG 证据。
+5. Test_DualParity_Negative_Perturbation_Fails_GoldenCheck: 负向测试，扰动标题必使黄金哈希改变。
+6. Test_DualParity_ReRegistration_Mechanism: 验证黄金记录重新注册机制。

@@ -110,6 +110,9 @@ begin
 
     if Bmp.Canvas.BeginScene then
     try
+      // Clear Entire Background
+      Bmp.Canvas.Clear(Tokens.Surface);
+
       // Background Outer
       Bmp.Canvas.Fill.Color := Tokens.Surface;
       Bmp.Canvas.Fill.Kind := TBrushKind.Solid;
@@ -124,12 +127,13 @@ begin
       Bmp.Canvas.Stroke.Thickness := 2;
       Bmp.Canvas.DrawRect(RectF(48, 48, W - 48, H - 48), 24, 24, AllCorners, 1.0);
 
+      Bmp.Canvas.Font.Family := Tokens.FontFamily;
+
       // Header Category Pill
       if AData.HeaderCategory <> '' then
       begin
         Bmp.Canvas.Font.Size := 16;
         Bmp.Canvas.Font.Style := [TFontStyle.fsBold];
-        Bmp.Canvas.Font.Family := Tokens.FontFamily;
         Bmp.Canvas.Fill.Color := Tokens.Primary;
         Bmp.Canvas.FillText(RectF(80, 80, W - 80, 110), '❖ ' + AData.HeaderCategory, False, 1.0, [], TTextAlign.Leading);
       end;
@@ -138,7 +142,7 @@ begin
       Bmp.Canvas.Font.Size := 28;
       Bmp.Canvas.Font.Style := [TFontStyle.fsBold];
       Bmp.Canvas.Fill.Color := Tokens.Ink;
-      Bmp.Canvas.FillText(RectF(80, 125, W - 80, 175), TitleText, False, 1.0, [], TTextAlign.Leading);
+      Bmp.Canvas.FillText(RectF(80, 130, W - 80, 180), TitleText, False, 1.0, [], TTextAlign.Leading);
 
       // Subtitle
       if SubText <> '' then
@@ -146,7 +150,7 @@ begin
         Bmp.Canvas.Font.Size := 18;
         Bmp.Canvas.Font.Style := [];
         Bmp.Canvas.Fill.Color := Tokens.InkMuted;
-        Bmp.Canvas.FillText(RectF(80, 180, W - 80, 220), SubText, False, 1.0, [], TTextAlign.Leading);
+        Bmp.Canvas.FillText(RectF(80, 185, W - 80, 225), SubText, False, 1.0, [], TTextAlign.Leading);
       end;
 
       // Metrics Rows

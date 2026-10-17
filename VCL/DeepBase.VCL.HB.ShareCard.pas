@@ -130,6 +130,7 @@ begin
 
     // Fill Background
     Bmp.Canvas.Brush.Color := AlphaColorToColor(Tokens.Surface);
+    Bmp.Canvas.FillRect(Rect(0, 0, W, H));
     Bmp.Canvas.Pen.Color := AlphaColorToColor(Tokens.Border);
     Bmp.Canvas.Pen.Width := 4;
     Bmp.Canvas.RoundRect(16, 16, W - 16, H - 16, 32, 32);
