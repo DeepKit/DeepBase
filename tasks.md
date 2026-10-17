@@ -28,10 +28,10 @@
 | ID | 验证动作 | 涉及 | 状态 | 结论措辞 |
 |---|---|---|---|---|
 | CR-002 | POSIX 冒烟不可验（CI Windows-only 自举无执行面） | Core\DeepBase.Crypto.OpenSSL.pas | ⏸ 挂起 | 因 CI 运行环境仅配置 Windows-latest 节点，POSIX 构建与冒烟测试当前不可执行，标记为挂起待跨平台 CI 矩阵建立 |
-| CR-003 | PG 实测出队（需真库） | Persistence\DeepBase.DB.JobQueue.pas | ☐ 待库 | FOR UPDATE SKIP LOCKED 语法已修复，依赖 PostgreSQL 真实服务实例联机验证 |
+| CR-003 | PG 实测出队（需真库） | Persistence\DeepBase.DB.JobQueue.pas | 🔧待联调 | 老板 2026-10-13 已批真库，待连接串，见 WO-20261013-乙-PG01 |
 | CR-005 | >2^53 专项用例（BUG338 测的是 Trim）| doQry\src\uDoQryExecutor.pas | ✅已验 | 甲 M8 已补 `CR005_DoQryInt64Precision` 3 用例通过 |
 | CR-006/007/012 | 运行时用例；verify_doqry 独立编译验证 | doQry\uDoQryLegacy.pas | ✅ 已验 | .\Scripts\verify_doqry.ps1 独立编译验证 ALL PASS 且已纳入 CI 脚本 |
-| CR-014 | PG 实测删除用户/角色事务路径 | Authorization.FireDAC | ☐ 待库 | 事务与回滚逻辑已就绪，依赖 PostgreSQL 真实服务实例联机验证 |
+| CR-014 | PG 实测删除用户/角色事务路径 | Authorization.FireDAC | 🔧待联调 | 老板 2026-10-13 已批真库，待连接串，见 WO-20261013-乙-PG01 |
 
 ## 二、🟠 审计剩余高优（乙 A4；C-CON-03 已关闭）
 
@@ -58,6 +58,8 @@
 | HB-01 | HB Types | uses 冗余 | Backlog |
 
 ### Features 待审（F3→F9，20260825 交接文档优先级；9 月 A/B/C/D 战役部分覆盖，缺口待清点）
+
+> 已派单：`docs/WO-20261014-甲-FEAT01-Features审计工单.md`（开发甲：先出缺口清单再动手，顺带 F1 小修）
 
 - F3 Commerce · F4 Desktop + Inference · F6–F7 IntentClarification · F8–F9 Speech · Governance / DeepFlow 独立审阅
 
