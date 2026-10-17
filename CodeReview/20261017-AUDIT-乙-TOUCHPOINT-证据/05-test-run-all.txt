@@ -1,0 +1,136 @@
+﻿==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: False
+No Rebuild: True
+Run Filter: Test.DeepBase.HB.Touchpoint
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+Compiling Unit Tests...
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+D:\_Progs\02Business\DeepBase\VCL\DeepBase.VCL.HB.Voice.pas(642) Hint: H2077 Value assigned to 'THbVoiceDialog.Execute' never used
+D:\_Progs\02Business\DeepBase\VCL\DeepBase.VCL.HB.Dialogs.pas(532) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
+D:\_Progs\02Business\DeepBase\FMX\DeepBase.FMX.HB.Dialogs.pas(384) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
+D:\_Progs\02Business\DeepBase\FMX\DeepBase.FMX.HB.Voice.pas(424) Hint: H2077 Value assigned to 'THbVoiceDialog.Execute' never used
+Test.DeepBase.HB.Benchmark.pas(389) Warning: W1024 Combining signed and unsigned types - widened both operands
+Test.DeepBase.HB.Benchmark.pas(979) Warning: W1000 Symbol 'AllocMemSize' is deprecated
+Test.DeepBase.HB.Benchmark.pas(990) Warning: W1000 Symbol 'AllocMemSize' is deprecated
+Test.DeepBase.HB.Benchmark.pas(1084) Hint: H2077 Value assigned to 'AvgMs' never used
+Test.DeepBase.HB.Benchmark.pas(1082) Hint: H2077 Value assigned to 'P99' never used
+Test.DeepBase.HB.Benchmark.pas(1079) Hint: H2077 Value assigned to 'P90' never used
+Test.DeepBase.HB.Benchmark.pas(1078) Hint: H2077 Value assigned to 'P50' never used
+Test.DeepBase.HB.Benchmark.pas(1075) Hint: H2077 Value assigned to 'TotalElapsedMs' never used
+Test.DeepBase.HB.Persistence.pas(561) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.HB.Persistence.pas(562) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.HB.Persistence.pas(563) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.HB.Persistence.pas(564) Hint: H2443 Inline function 'TFDParam.SetAsLargeInt' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+19244 lines, 3.83 seconds, 40662960 bytes code, 3534504 bytes data.
+SUCCESS: Unit Tests compiled
+
+Running Unit Tests...
+----------------------------------------------
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..............................
+
+Tests Found   : 15
+Tests Ignored : 0
+Tests Passed  : 15
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests tests passed (Total: 15, Passed: 15, Skipped: 0)
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        PASSED (Passed: 15, Skipped: 0, Total: 15)
+==============================================
+
+All tests passed!
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: False
+No Rebuild: True
+Run Filter: Test.DeepBase.FMX.HB.Dialogs
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+Compiling Unit Tests...
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+D:\_Progs\02Business\DeepBase\VCL\DeepBase.VCL.HB.Voice.pas(642) Hint: H2077 Value assigned to 'THbVoiceDialog.Execute' never used
+D:\_Progs\02Business\DeepBase\VCL\DeepBase.VCL.HB.Dialogs.pas(532) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
+D:\_Progs\02Business\DeepBase\FMX\DeepBase.FMX.HB.Dialogs.pas(384) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
+D:\_Progs\02Business\DeepBase\FMX\DeepBase.FMX.HB.Voice.pas(424) Hint: H2077 Value assigned to 'THbVoiceDialog.Execute' never used
+Test.DeepBase.HB.Benchmark.pas(389) Warning: W1024 Combining signed and unsigned types - widened both operands
+Test.DeepBase.HB.Benchmark.pas(979) Warning: W1000 Symbol 'AllocMemSize' is deprecated
+Test.DeepBase.HB.Benchmark.pas(990) Warning: W1000 Symbol 'AllocMemSize' is deprecated
+Test.DeepBase.HB.Benchmark.pas(1084) Hint: H2077 Value assigned to 'AvgMs' never used
+Test.DeepBase.HB.Benchmark.pas(1082) Hint: H2077 Value assigned to 'P99' never used
+Test.DeepBase.HB.Benchmark.pas(1079) Hint: H2077 Value assigned to 'P90' never used
+Test.DeepBase.HB.Benchmark.pas(1078) Hint: H2077 Value assigned to 'P50' never used
+Test.DeepBase.HB.Benchmark.pas(1075) Hint: H2077 Value assigned to 'TotalElapsedMs' never used
+Test.DeepBase.HB.Persistence.pas(561) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.HB.Persistence.pas(562) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.HB.Persistence.pas(563) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.HB.Persistence.pas(564) Hint: H2443 Inline function 'TFDParam.SetAsLargeInt' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+19244 lines, 3.84 seconds, 40662960 bytes code, 3534504 bytes data.
+SUCCESS: Unit Tests compiled
+
+Running Unit Tests...
+----------------------------------------------
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+................
+
+Tests Found   : 8
+Tests Ignored : 0
+Tests Passed  : 8
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests tests passed (Total: 8, Passed: 8, Skipped: 0)
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        PASSED (Passed: 8, Skipped: 0, Total: 8)
+==============================================
+
+All tests passed!

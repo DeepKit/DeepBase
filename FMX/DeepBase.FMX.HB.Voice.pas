@@ -19,6 +19,7 @@ uses
   System.Types,
   System.UITypes,
   System.Math,
+  System.DateUtils,
   System.Generics.Collections,
   FMX.Types,
   FMX.Controls,
@@ -29,6 +30,8 @@ uses
   FMX.Edit,
   FMX.Layouts,
   DeepBase.HB.Core,
+  DeepBase.HB.Touchpoint.Types,
+  DeepBase.HB.Touchpoint.Engine,
   DeepBase.HB.Voice.Types,
   DeepBase.FMX.HB.Theme,
   DeepBase.FMX.HB.Controls;
@@ -100,11 +103,46 @@ type
 
   /// <summary>
   /// THbVoiceDialog: Universal voice input modal dialog helper for FMX.
+  /// Implements IHbTouchpoint (Level: tlCritical, full 11-field evidence).
   /// </summary>
-  THbVoiceDialog = class
+  THbVoiceDialog = class(TInterfacedObject, IHbTouchpoint)
   private
     class var FModalRunner: THbVoiceModalShowFunc;
+  private
+    FTouchpointId: string;
+    FSurfaceId: string;
+    FLevel: THbTouchpointLevel;
+    FBeforeState: string;
+    FAction: string;
+    FAfterState: string;
+    FMeasure: TMetricDefinition;
+    FOnNextAction: TProc;
+    FOnFallbackAction: TProc;
   public
+    constructor Create(const ATouchpointId: string = 'tp_voice_dialog_confirm';
+      ALevel: THbTouchpointLevel = tlCritical;
+      const ASurfaceId: string = 'frm_voice_dialog');
+
+    // IHbTouchpoint
+    function GetID: string;
+    function GetLevel: THbTouchpointLevel;
+    function GetBeforeState: string;
+    function GetAction: string;
+    function GetAfterState: string;
+    function GetMeasure: TMetricDefinition;
+    function EmitEvidence: TTouchEvidence;
+    procedure ExecuteNextAction;
+    procedure ExecuteFallbackAction;
+
+    property TouchpointId: string read FTouchpointId write FTouchpointId;
+    property SurfaceId: string read FSurfaceId write FSurfaceId;
+    property Level: THbTouchpointLevel read FLevel write FLevel;
+    property BeforeState: string read FBeforeState write FBeforeState;
+    property Action: string read FAction write FAction;
+    property AfterState: string read FAfterState write FAfterState;
+    property OnNextAction: TProc read FOnNextAction write FOnNextAction;
+    property OnFallbackAction: TProc read FOnFallbackAction write FOnFallbackAction;
+
     class property ModalRunner: THbVoiceModalShowFunc read FModalRunner write FModalRunner;
     class function Execute(const ATitle: string; 
       var AItems: TArray<THbVoiceFieldItem>; 
@@ -380,6 +418,8 @@ var
   Card: THbVoiceFieldCard;
   I: Integer;
   Tokens: THbTokens;
+  Ev: TTouchEvidence;
+  ModalRes: TModalResult;
 begin
   Result := False;
   AConfirmedCount := 0;
@@ -449,7 +489,6 @@ begin
       CardList.Add(Card);
     end;
 
-    var ModalRes: TModalResult;
     if Assigned(FModalRunner) then
       ModalRes := FModalRunner(DlgForm)
     else
@@ -465,16 +504,131 @@ begin
         if AItems[I].Status in [vfsAccepted, vfsModified] then
           Inc(AConfirmedCount);
       end;
+
+      Ev := Default(TTouchEvidence);
+      Ev.TouchpointId := 'tp_voice_dialog_confirm';
+      Ev.SurfaceId := 'frm_voice_dialog';
+      Ev.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+      Ev.DwellTimeMs := 0;
+      Ev.Success := True;
+      Ev.BeforeState := 'Extracting';
+      Ev.AfterState := 'Persisted';
+      Ev.ActionType := 'Confirm';
+      Ev.ExitPosition := '';
+      Ev.ErrorCode := 0;
+      Ev.SupportDeflected := True;
+
+      if not THbTouchpointEngine.Instance.IsRegistered('tp_voice_dialog_confirm') then
+        THbTouchpointEngine.Instance.RegisterTouchpoint(
+          'tp_voice_dialog_confirm', tlCritical, 'frm_voice_dialog', 'Persisted');
+      THbTouchpointEngine.Instance.EmitEvidence(Ev);
     end
     else
     begin
       Result := False;
       AConfirmedCount := 0;
+
+      Ev := Default(TTouchEvidence);
+      Ev.TouchpointId := 'tp_voice_dialog_confirm';
+      Ev.SurfaceId := 'frm_voice_dialog';
+      Ev.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+      Ev.DwellTimeMs := 0;
+      Ev.Success := False;
+      Ev.BeforeState := 'Extracting';
+      Ev.AfterState := 'Draft';
+      Ev.ActionType := 'Cancel';
+      Ev.ExitPosition := 'DraftExit';
+      Ev.ErrorCode := 0;
+      Ev.SupportDeflected := False;
+
+      if not THbTouchpointEngine.Instance.IsRegistered('tp_voice_dialog_confirm') then
+        THbTouchpointEngine.Instance.RegisterTouchpoint(
+          'tp_voice_dialog_confirm', tlCritical, 'frm_voice_dialog', 'Draft');
+      THbTouchpointEngine.Instance.EmitEvidence(Ev);
     end;
   finally
     CardList.Free;
     DlgForm.Free;
   end;
+end;
+
+constructor THbVoiceDialog.Create(const ATouchpointId: string; ALevel: THbTouchpointLevel;
+  const ASurfaceId: string);
+begin
+  inherited Create;
+  FTouchpointId := ATouchpointId;
+  if FTouchpointId = '' then
+    FTouchpointId := 'tp_voice_dialog_confirm';
+  FLevel := ALevel;
+  FSurfaceId := ASurfaceId;
+  if FSurfaceId = '' then
+    FSurfaceId := 'frm_voice_dialog';
+  FBeforeState := 'Extracting';
+  FAction := 'Confirm';
+  FAfterState := 'Persisted';
+  FillChar(FMeasure, SizeOf(FMeasure), 0);
+  FMeasure.MetricKey := FTouchpointId;
+  FMeasure.TargetValue := 1.0;
+end;
+
+function THbVoiceDialog.GetID: string;
+begin
+  Result := FTouchpointId;
+end;
+
+function THbVoiceDialog.GetLevel: THbTouchpointLevel;
+begin
+  Result := FLevel;
+end;
+
+function THbVoiceDialog.GetBeforeState: string;
+begin
+  Result := FBeforeState;
+end;
+
+function THbVoiceDialog.GetAction: string;
+begin
+  Result := FAction;
+end;
+
+function THbVoiceDialog.GetAfterState: string;
+begin
+  Result := FAfterState;
+end;
+
+function THbVoiceDialog.GetMeasure: TMetricDefinition;
+begin
+  Result := FMeasure;
+end;
+
+function THbVoiceDialog.EmitEvidence: TTouchEvidence;
+begin
+  Result := Default(TTouchEvidence);
+  Result.TouchpointId := FTouchpointId;
+  Result.SurfaceId := FSurfaceId;
+  Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Result.DwellTimeMs := 0;
+  Result.Success := (FAfterState = 'Persisted');
+  Result.BeforeState := FBeforeState;
+  Result.AfterState := FAfterState;
+  Result.ActionType := FAction;
+  Result.ExitPosition := '';
+  if not Result.Success then
+    Result.ExitPosition := 'DraftExit';
+  Result.ErrorCode := 0;
+  Result.SupportDeflected := Result.Success;
+end;
+
+procedure THbVoiceDialog.ExecuteNextAction;
+begin
+  if Assigned(FOnNextAction) then
+    FOnNextAction();
+end;
+
+procedure THbVoiceDialog.ExecuteFallbackAction;
+begin
+  if Assigned(FOnFallbackAction) then
+    FOnFallbackAction();
 end;
 
 end.

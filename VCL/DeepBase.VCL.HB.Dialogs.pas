@@ -107,11 +107,46 @@ type
 
   /// <summary>
   /// THbDialog: Universal modern multi-zone modal dialog.
+  /// Implements IHbTouchpoint (Level: tlCritical, full 11-field evidence).
   /// </summary>
-  THbDialog = class
+  THbDialog = class(TInterfacedObject, IHbTouchpoint)
   private
     class var FModalRunner: THbModalShowFunc;
+  private
+    FTouchpointId: string;
+    FSurfaceId: string;
+    FLevel: THbTouchpointLevel;
+    FBeforeState: string;
+    FAction: string;
+    FAfterState: string;
+    FMeasure: TMetricDefinition;
+    FOnNextAction: TProc;
+    FOnFallbackAction: TProc;
   public
+    constructor Create(const ATouchpointId: string = 'tp_dialog_confirm';
+      ALevel: THbTouchpointLevel = tlCritical;
+      const ASurfaceId: string = 'frm_dialog');
+
+    // IHbTouchpoint
+    function GetID: string;
+    function GetLevel: THbTouchpointLevel;
+    function GetBeforeState: string;
+    function GetAction: string;
+    function GetAfterState: string;
+    function GetMeasure: TMetricDefinition;
+    function EmitEvidence: TTouchEvidence;
+    procedure ExecuteNextAction;
+    procedure ExecuteFallbackAction;
+
+    property TouchpointId: string read FTouchpointId write FTouchpointId;
+    property SurfaceId: string read FSurfaceId write FSurfaceId;
+    property Level: THbTouchpointLevel read FLevel write FLevel;
+    property BeforeState: string read FBeforeState write FBeforeState;
+    property Action: string read FAction write FAction;
+    property AfterState: string read FAfterState write FAfterState;
+    property OnNextAction: TProc read FOnNextAction write FOnNextAction;
+    property OnFallbackAction: TProc read FOnFallbackAction write FOnFallbackAction;
+
     class property ModalRunner: THbModalShowFunc read FModalRunner write FModalRunner;
     class function Execute(const AOptions: THbDialogOptions; var AInputValue: string): THbDialogResult;
     class procedure ShowInfo(const ATitle, AMessage: string);
@@ -689,7 +724,7 @@ begin
         AInputValue := EdtInput.Text;
 
       var Ev: TTouchEvidence;
-      FillChar(Ev, SizeOf(Ev), 0);
+      Ev := Default(TTouchEvidence);
       Ev.TouchpointId := 'tp_dialog_confirm';
       Ev.SurfaceId := 'frm_dialog';
       Ev.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
@@ -706,10 +741,108 @@ begin
       THbTouchpointEngine.Instance.EmitEvidence(Ev);
     end
     else
+    begin
       Result := drCancel;
+      var Ev: TTouchEvidence;
+      Ev := Default(TTouchEvidence);
+      Ev.TouchpointId := 'tp_dialog_confirm';
+      Ev.SurfaceId := 'frm_dialog';
+      Ev.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+      Ev.DwellTimeMs := 0;
+      Ev.Success := False;
+      Ev.BeforeState := 'Prompting';
+      Ev.AfterState := 'Cancelled';
+      Ev.ActionType := 'Cancel';
+      Ev.ExitPosition := 'DialogCancel';
+      Ev.ErrorCode := 0;
+      Ev.SupportDeflected := False;
+
+      if not THbTouchpointEngine.Instance.IsRegistered('tp_dialog_confirm') then
+        THbTouchpointEngine.Instance.RegisterTouchpoint('tp_dialog_confirm', tlCritical, 'frm_dialog', 'Cancelled');
+      THbTouchpointEngine.Instance.EmitEvidence(Ev);
+    end;
   finally
     DlgForm.Free;
   end;
+end;
+
+constructor THbDialog.Create(const ATouchpointId: string; ALevel: THbTouchpointLevel;
+  const ASurfaceId: string);
+begin
+  inherited Create;
+  FTouchpointId := ATouchpointId;
+  if FTouchpointId = '' then
+    FTouchpointId := 'tp_dialog_confirm';
+  FLevel := ALevel;
+  FSurfaceId := ASurfaceId;
+  if FSurfaceId = '' then
+    FSurfaceId := 'frm_dialog';
+  FBeforeState := 'Prompting';
+  FAction := 'Confirm';
+  FAfterState := 'Confirmed';
+  FillChar(FMeasure, SizeOf(FMeasure), 0);
+  FMeasure.MetricKey := FTouchpointId;
+  FMeasure.TargetValue := 1.0;
+end;
+
+function THbDialog.GetID: string;
+begin
+  Result := FTouchpointId;
+end;
+
+function THbDialog.GetLevel: THbTouchpointLevel;
+begin
+  Result := FLevel;
+end;
+
+function THbDialog.GetBeforeState: string;
+begin
+  Result := FBeforeState;
+end;
+
+function THbDialog.GetAction: string;
+begin
+  Result := FAction;
+end;
+
+function THbDialog.GetAfterState: string;
+begin
+  Result := FAfterState;
+end;
+
+function THbDialog.GetMeasure: TMetricDefinition;
+begin
+  Result := FMeasure;
+end;
+
+function THbDialog.EmitEvidence: TTouchEvidence;
+begin
+  Result := Default(TTouchEvidence);
+  Result.TouchpointId := FTouchpointId;
+  Result.SurfaceId := FSurfaceId;
+  Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Result.DwellTimeMs := 0;
+  Result.Success := (FAfterState = 'Confirmed');
+  Result.BeforeState := FBeforeState;
+  Result.AfterState := FAfterState;
+  Result.ActionType := FAction;
+  Result.ExitPosition := '';
+  if not Result.Success then
+    Result.ExitPosition := 'DialogCancel';
+  Result.ErrorCode := 0;
+  Result.SupportDeflected := Result.Success;
+end;
+
+procedure THbDialog.ExecuteNextAction;
+begin
+  if Assigned(FOnNextAction) then
+    FOnNextAction();
+end;
+
+procedure THbDialog.ExecuteFallbackAction;
+begin
+  if Assigned(FOnFallbackAction) then
+    FOnFallbackAction();
 end;
 
 class procedure THbDialog.ShowInfo(const ATitle, AMessage: string);

@@ -18,6 +18,7 @@ uses
   System.Types,
   System.UITypes,
   System.Math,
+  System.DateUtils,
   System.Generics.Collections,
   FMX.Types,
   FMX.Controls,
@@ -26,6 +27,8 @@ uses
   FMX.Objects,
   DeepBase.HB.Core,
   DeepBase.HB.CommandPalette.Types,
+  DeepBase.HB.Touchpoint.Types,
+  DeepBase.HB.Touchpoint.Engine,
   DeepBase.FMX.HB.Theme,
   DeepBase.FMX.HB.Controls;
 
@@ -58,6 +61,17 @@ type
     procedure SelectNext;
     procedure SelectPrev;
     procedure ExecuteSelected;
+    procedure HidePalette;
+
+    // IHbTouchpoint overrides
+    function GetID: string; override;
+    function GetLevel: THbTouchpointLevel; override;
+    function GetBeforeState: string; override;
+    function GetAction: string; override;
+    function GetAfterState: string; override;
+    function EmitEvidence: TTouchEvidence; override;
+    procedure ExecuteNextAction; override;
+    procedure ExecuteFallbackAction; override;
 
     property Items: TList<THbCommandItem> read FItems;
     property SelectedIndex: Integer read FSelectedIndex write FSelectedIndex;
@@ -200,9 +214,20 @@ begin
   if (FSelectedIndex >= 0) and (FSelectedIndex < FFilteredIndices.Count) then
   begin
     ItemIndex := FFilteredIndices[FSelectedIndex];
-    if Assigned(FOnCommandExecute) and FItems[ItemIndex].Enabled then
-      FOnCommandExecute(Self, FItems[ItemIndex]);
+    if FItems[ItemIndex].Enabled then
+    begin
+      RecordTouchpoint('ExecuteCommand', True, 'CommandExecuted', FItems[ItemIndex].CommandID);
+      if Assigned(FOnCommandExecute) then
+        FOnCommandExecute(Self, FItems[ItemIndex]);
+      HidePalette;
+    end;
   end;
+end;
+
+procedure THbCommandPalette.HidePalette;
+begin
+  RecordTouchpoint('HidePalette', True, 'PaletteHidden', 'PaletteDismiss');
+  Visible := False;
 end;
 
 procedure THbCommandPalette.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Single);
@@ -287,6 +312,60 @@ begin
 
     CurY := CurY + 40.0;
   end;
+end;
+
+function THbCommandPalette.GetID: string;
+begin
+  if TouchpointId <> '' then
+    Result := TouchpointId
+  else
+    Result := 'tp_command_palette';
+end;
+
+function THbCommandPalette.GetLevel: THbTouchpointLevel;
+begin
+  Result := tlStandard;
+end;
+
+function THbCommandPalette.GetBeforeState: string;
+begin
+  Result := 'PaletteOpen';
+end;
+
+function THbCommandPalette.GetAction: string;
+begin
+  Result := 'ExecuteCommand';
+end;
+
+function THbCommandPalette.GetAfterState: string;
+begin
+  Result := 'CommandExecuted';
+end;
+
+function THbCommandPalette.EmitEvidence: TTouchEvidence;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.TouchpointId := GetID;
+  Result.SurfaceId := SurfaceId;
+  Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Result.DwellTimeMs := 0;
+  Result.Success := True;
+  Result.BeforeState := GetBeforeState;
+  Result.AfterState := GetAfterState;
+  Result.ActionType := GetAction;
+  Result.ExitPosition := '';
+  Result.ErrorCode := 0;
+  Result.SupportDeflected := True;
+end;
+
+procedure THbCommandPalette.ExecuteNextAction;
+begin
+  ExecuteSelected;
+end;
+
+procedure THbCommandPalette.ExecuteFallbackAction;
+begin
+  HidePalette;
 end;
 
 end.

@@ -19,6 +19,8 @@ uses
   DeepBase.HB.Core,
   DeepBase.HB.Dialogs.Types,
   DeepBase.HB.Voice.Types,
+  DeepBase.HB.Touchpoint.Types,
+  DeepBase.HB.Touchpoint.Engine,
   DeepBase.FMX.HB.Theme,
   DeepBase.FMX.HB.Dialogs,
   DeepBase.FMX.HB.Voice;
@@ -47,6 +49,9 @@ type
 
     [Test]
     procedure Test_FMX_VoiceDialog_Execute_CancelPath;
+
+    [Test]
+    procedure Test_FMX_Touchpoint_EvidenceEmission;
   end;
 
 implementation
@@ -251,6 +256,56 @@ begin
     CancelResult := THbVoiceDialog.Execute('语音识别字段确认', Items, ConfirmedCount);
     Assert.IsFalse(CancelResult, 'THbVoiceDialog.Execute should return False on mrCancel');
     Assert.AreEqual(Integer(0), ConfirmedCount, 'Confirmed count should be 0 on cancel');
+  finally
+    THbVoiceDialog.ModalRunner := nil;
+  end;
+end;
+
+procedure TTestFmxHbDialogs.Test_FMX_Touchpoint_EvidenceEmission;
+var
+  Engine: THbTouchpointEngine;
+  Ev: TTouchEvidence;
+  OkResult: Boolean;
+  Items: TArray<THbVoiceFieldItem>;
+  ConfirmedCount: Integer;
+begin
+  Engine := THbTouchpointEngine.Instance;
+  Engine.Reset;
+
+  THbDialog.ModalRunner := function(AForm: TForm): TModalResult
+  begin
+    Result := mrOk;
+  end;
+  try
+    OkResult := THbDialog.Confirm('FMX确认', '测试内容');
+    Assert.IsTrue(OkResult);
+    Assert.IsTrue(Engine.ReadEvidence(Ev));
+    Assert.AreEqual('tp_dialog_confirm', Ev.TouchpointId);
+    Assert.AreEqual('Confirm', Ev.ActionType);
+    Assert.IsTrue(Ev.Success);
+  finally
+    THbDialog.ModalRunner := nil;
+  end;
+
+  SetLength(Items, 1);
+  Items[0].FieldKey := 'fmx_field';
+  Items[0].FieldLabel := 'FMX字段';
+  Items[0].ExtractedValue := '100';
+  Items[0].CurrentValue := '100';
+  Items[0].Status := vfsAccepted;
+
+  THbVoiceDialog.ModalRunner := function(AForm: TForm): TModalResult
+  begin
+    Result := mrOk;
+  end;
+  try
+    ConfirmedCount := 0;
+    OkResult := THbVoiceDialog.Execute('FMX语音确认', Items, ConfirmedCount);
+    Assert.IsTrue(OkResult);
+    Assert.IsTrue(Engine.ReadEvidence(Ev));
+    Assert.AreEqual('tp_voice_dialog_confirm', Ev.TouchpointId);
+    Assert.AreEqual('Confirm', Ev.ActionType);
+    Assert.IsTrue(Ev.Success);
   finally
     THbVoiceDialog.ModalRunner := nil;
   end;

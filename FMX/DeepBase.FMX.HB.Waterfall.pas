@@ -17,6 +17,8 @@ uses
   FMX.Controls,
   FMX.Forms,
   DeepBase.HB.Core,
+  DeepBase.HB.Touchpoint.Types,
+  DeepBase.HB.Touchpoint.Engine,
   DeepBase.HB.Waterfall.Types,
   DeepBase.FMX.HB.Theme;
 
@@ -24,7 +26,7 @@ type
   /// <summary>
   /// THbFmxFacetWaterfall: Modern Faceted Waterfall Container for FMX.
   /// </summary>
-  THbFmxFacetWaterfall = class(TControl)
+  THbFmxFacetWaterfall = class(TControl, IHbTouchpoint)
   private
     FFacets: TList<THbFacetCategory>;
     FItems: TList<THbWaterfallCardData>;
@@ -43,12 +45,25 @@ type
     function IsCategoryVisible(const ACategoryId: string): Boolean;
     function GetVisibleCardCount: Integer;
 
+    // IHbTouchpoint
+    function GetID: string;
+    function GetLevel: THbTouchpointLevel;
+    function GetBeforeState: string;
+    function GetAction: string;
+    function GetAfterState: string;
+    function GetMeasure: TMetricDefinition;
+    function EmitEvidence: TTouchEvidence;
+    procedure ExecuteNextAction;
+    procedure ExecuteFallbackAction;
+
     property Facets: TList<THbFacetCategory> read FFacets;
     property Items: TList<THbWaterfallCardData> read FItems;
   published
     property Align;
     property Mode: THbWaterfallMode read FMode write FMode default wmSectioned;
   end;
+
+  THbFacetWaterfall = THbFmxFacetWaterfall;
 
 implementation
 
@@ -181,6 +196,68 @@ begin
     if IsCategoryVisible(FItems[I].CategoryId) then
       Inc(Result);
   end;
+end;
+
+function THbFmxFacetWaterfall.GetID: string;
+begin
+  Result := 'tp_facet_waterfall';
+end;
+
+function THbFmxFacetWaterfall.GetLevel: THbTouchpointLevel;
+begin
+  Result := tlStandard;
+end;
+
+function THbFmxFacetWaterfall.GetBeforeState: string;
+begin
+  Result := 'Browsing';
+end;
+
+function THbFmxFacetWaterfall.GetAction: string;
+begin
+  if FFocusedCategoryId <> '' then
+    Result := 'FocusFacet'
+  else
+    Result := 'BrowseWaterfall';
+end;
+
+function THbFmxFacetWaterfall.GetAfterState: string;
+begin
+  Result := 'Filtered';
+end;
+
+function THbFmxFacetWaterfall.GetMeasure: TMetricDefinition;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.MetricKey := GetID;
+  Result.TargetValue := 1.0;
+end;
+
+function THbFmxFacetWaterfall.EmitEvidence: TTouchEvidence;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.TouchpointId := GetID;
+  Result.SurfaceId := 'surface_waterfall';
+  Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Result.DwellTimeMs := 0;
+  Result.Success := True;
+  Result.BeforeState := GetBeforeState;
+  Result.AfterState := GetAfterState;
+  Result.ActionType := GetAction;
+  Result.ExitPosition := '';
+  Result.ErrorCode := 0;
+  Result.SupportDeflected := True;
+end;
+
+procedure THbFmxFacetWaterfall.ExecuteNextAction;
+begin
+  if FFacets.Count > 0 then
+    FocusFacet(FFacets[0].Id);
+end;
+
+procedure THbFmxFacetWaterfall.ExecuteFallbackAction;
+begin
+  ResetFilter;
 end;
 
 end.

@@ -69,7 +69,7 @@ type
   { --------------------------------------------------------------------------
     THbCustomControl - Base class for all HB vector-rendered controls
     -------------------------------------------------------------------------- }
-  THbCustomControl = class(TCustomControl, IHbSurfaceProvider)
+  THbCustomControl = class(TCustomControl, IHbSurfaceProvider, IHbTouchpoint)
   private
     FLife: THbLifecycleState;
     FTouchpoint: IHbTouchpoint;
@@ -124,6 +124,19 @@ type
     // Surface Provider & Background Resolution
     function GetContainerBgColor: TAlphaColor; virtual;
     function GetSurfaceColor: TAlphaColor; virtual;
+
+    // IHbTouchpoint
+    function GetID: string; virtual;
+    function GetLevel: THbTouchpointLevel; virtual;
+    function GetBeforeState: string; virtual;
+    function GetAction: string; reintroduce; virtual;
+    function GetAfterState: string; virtual;
+    function GetMeasure: TMetricDefinition; virtual;
+    function EmitEvidence: TTouchEvidence; virtual;
+    procedure ExecuteNextAction; virtual;
+    procedure ExecuteFallbackAction; virtual;
+    procedure RecordTouchpoint(const AAction: string; ASuccess: Boolean;
+      const AAfterState: string = ''; const AExitPos: string = ''; AErrorCode: Integer = 0); virtual;
 
     property LifecyclePhase: THbLifecyclePhase read GetLifecyclePhase write SetLifecyclePhase;
     property Touchpoint: IHbTouchpoint read FTouchpoint write FTouchpoint;
@@ -556,8 +569,116 @@ begin
     if Assigned(FOnLifecycleError) then
       FOnLifecycleError(Self, AStep, AException);
   finally
+    try
+      THbTouchpointEngine.Instance.FlushSink;
+    except
+    end;
     DoDispose;
   end;
+end;
+
+function THbCustomControl.GetID: string;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetID
+  else if TouchpointId <> '' then
+    Result := TouchpointId
+  else
+    Result := 'tp_' + LowerCase(ClassName);
+end;
+
+function THbCustomControl.GetLevel: THbTouchpointLevel;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetLevel
+  else
+    Result := tlStandard;
+end;
+
+function THbCustomControl.GetBeforeState: string;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetBeforeState
+  else
+    Result := 'Ready';
+end;
+
+function THbCustomControl.GetAction: string;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetAction
+  else
+    Result := 'Interact';
+end;
+
+function THbCustomControl.GetAfterState: string;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetAfterState
+  else if TargetState <> '' then
+    Result := TargetState
+  else
+    Result := 'Completed';
+end;
+
+function THbCustomControl.GetMeasure: TMetricDefinition;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetMeasure
+  else
+  begin
+    FillChar(Result, SizeOf(Result), 0);
+    Result.MetricKey := GetID;
+    Result.TargetValue := 1.0;
+  end;
+end;
+
+function THbCustomControl.EmitEvidence: TTouchEvidence;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.EmitEvidence
+  else
+  begin
+    FillChar(Result, SizeOf(Result), 0);
+    Result.TouchpointId := GetID;
+    Result.SurfaceId := SurfaceId;
+    Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+    Result.DwellTimeMs := 0;
+    Result.Success := True;
+    Result.BeforeState := GetBeforeState;
+    Result.AfterState := GetAfterState;
+    Result.ActionType := GetAction;
+    Result.ExitPosition := '';
+    Result.ErrorCode := 0;
+    Result.SupportDeflected := True;
+  end;
+end;
+
+procedure THbCustomControl.ExecuteNextAction;
+begin
+  if FTouchpoint <> nil then
+    FTouchpoint.ExecuteNextAction;
+end;
+
+procedure THbCustomControl.ExecuteFallbackAction;
+begin
+  if FTouchpoint <> nil then
+    FTouchpoint.ExecuteFallbackAction;
+end;
+
+procedure THbCustomControl.RecordTouchpoint(const AAction: string; ASuccess: Boolean;
+  const AAfterState, AExitPos: string; AErrorCode: Integer);
+var
+  Ev: TTouchEvidence;
+begin
+  Ev := EmitEvidence;
+  Ev.ActionType := AAction;
+  Ev.Success := ASuccess;
+  if AAfterState <> '' then
+    Ev.AfterState := AAfterState;
+  Ev.ExitPosition := AExitPos;
+  Ev.ErrorCode := AErrorCode;
+  THbTouchpointEngine.RecordEvidence(Ev);
 end;
 
 procedure THbCustomControl.CreateParams(var Params: TCreateParams);
@@ -892,7 +1013,7 @@ begin
   end
   else if TouchpointId <> '' then
   begin
-    FillChar(Ev, SizeOf(Ev), 0);
+    Ev := Default(TTouchEvidence);
     Ev.TouchpointId := TouchpointId;
     Ev.SurfaceId := SurfaceId;
     Ev.ActionType := 'Click';

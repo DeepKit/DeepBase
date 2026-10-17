@@ -38,6 +38,7 @@ uses
   DeepBase.HB.Core,
   DeepBase.EHAI.Types,
   DeepBase.HB.Choice.Types,
+  DeepBase.HB.Touchpoint.Engine,
   DeepBase.FMX.HB.Theme,
   DeepBase.FMX.HB.Controls;
 
@@ -149,6 +150,16 @@ type
     procedure CancelFreeInput;
     procedure SubmitFreeInput(const AText: string);
     procedure SubmitFreeInputWithKind(const AText: string; AOverrideKind: TEhaiOverrideKind);
+
+    // IHbTouchpoint overrides
+    function GetID: string; override;
+    function GetLevel: THbTouchpointLevel; override;
+    function GetBeforeState: string; override;
+    function GetAction: string; override;
+    function GetAfterState: string; override;
+    function EmitEvidence: TTouchEvidence; override;
+    procedure ExecuteNextAction; override;
+    procedure ExecuteFallbackAction; override;
 
     // Properties
     property Items[Index: Integer]: THbChoiceItem read GetItem write SetItem;
@@ -524,6 +535,8 @@ begin
     if not Handled and (FFreeInputMode = fimBuiltIn) then
       EnterFreeInput;
   end;
+
+  RecordTouchpoint('TriggerAction', True, 'ChoiceAction', 'ActionTriggered');
 end;
 
 procedure THbFmxChoiceDeck.TriggerOverrideAction(AOverrideKind: TEhaiOverrideKind;
@@ -1215,6 +1228,62 @@ begin
   Canvas.Font.Style := [TFontStyle.fsBold];
   Canvas.Fill.Color := Tokens.Primary;
   Canvas.FillText(BoxR, DisplayMsg, False, 1.0, [], TTextAlign.Center, TTextAlign.Center);
+end;
+
+function THbFmxChoiceDeck.GetID: string;
+begin
+  if TouchpointId <> '' then
+    Result := TouchpointId
+  else
+    Result := 'tp_choice_deck';
+end;
+
+function THbFmxChoiceDeck.GetLevel: THbTouchpointLevel;
+begin
+  Result := tlStandard;
+end;
+
+function THbFmxChoiceDeck.GetBeforeState: string;
+begin
+  Result := 'csReady';
+end;
+
+function THbFmxChoiceDeck.GetAction: string;
+begin
+  Result := 'SelectChoice';
+end;
+
+function THbFmxChoiceDeck.GetAfterState: string;
+begin
+  Result := 'ChoiceCommitted';
+end;
+
+function THbFmxChoiceDeck.EmitEvidence: TTouchEvidence;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.TouchpointId := GetID;
+  Result.SurfaceId := SurfaceId;
+  Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Result.DwellTimeMs := 0;
+  Result.Success := True;
+  Result.BeforeState := GetBeforeState;
+  Result.AfterState := GetAfterState;
+  Result.ActionType := GetAction;
+  Result.ExitPosition := '';
+  Result.ErrorCode := 0;
+  Result.SupportDeflected := True;
+end;
+
+procedure THbFmxChoiceDeck.ExecuteNextAction;
+begin
+  if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) then
+    TriggerAction(cakCandidate, FItems[FSelectedIndex].Key, FItems[FSelectedIndex].Text,
+      FItems[FSelectedIndex].Payload, cisProgrammatic);
+end;
+
+procedure THbFmxChoiceDeck.ExecuteFallbackAction;
+begin
+  TriggerOverrideAction(eokFrameRejection, 'Frame Rejected', 0, cisProgrammatic);
 end;
 
 end.

@@ -52,7 +52,7 @@ type
   /// Abstract base class for all HB FMX vector-rendered controls.
   /// Shares Core THbLifecycleState with VCL (no second truth source).
   /// </summary>
-  THbFmxControl = class(TControl)
+  THbFmxControl = class(TControl, IHbTouchpoint)
   private
     FState: THbControlState;
     FThemeSubId: Integer;
@@ -89,6 +89,20 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure DoDispose; virtual;
+
+    // IHbTouchpoint
+    function GetID: string; virtual;
+    function GetLevel: THbTouchpointLevel; virtual;
+    function GetBeforeState: string; virtual;
+    function GetAction: string; reintroduce; virtual;
+    function GetAfterState: string; virtual;
+    function GetMeasure: TMetricDefinition; virtual;
+    function EmitEvidence: TTouchEvidence; virtual;
+    procedure ExecuteNextAction; virtual;
+    procedure ExecuteFallbackAction; virtual;
+    procedure RecordTouchpoint(const AAction: string; ASuccess: Boolean;
+      const AAfterState: string = ''; const AExitPos: string = ''; AErrorCode: Integer = 0); virtual;
+
     /// <summary>Forwarder to Core THbRuntime.RegisterStateSlot (no FMX-local registry).</summary>
     class procedure RegisterStateSlot(const AWorkOrder: string;
       const ASlot: IHbStateSlotProvider); static;
@@ -477,8 +491,116 @@ begin
     if Assigned(FOnLifecycleError) then
       FOnLifecycleError(Self, AStep, AException);
   finally
+    try
+      THbTouchpointEngine.Instance.FlushSink;
+    except
+    end;
     DoDispose;
   end;
+end;
+
+function THbFmxControl.GetID: string;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetID
+  else if TouchpointId <> '' then
+    Result := TouchpointId
+  else
+    Result := 'tp_' + LowerCase(ClassName);
+end;
+
+function THbFmxControl.GetLevel: THbTouchpointLevel;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetLevel
+  else
+    Result := tlStandard;
+end;
+
+function THbFmxControl.GetBeforeState: string;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetBeforeState
+  else
+    Result := 'Ready';
+end;
+
+function THbFmxControl.GetAction: string;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetAction
+  else
+    Result := 'Interact';
+end;
+
+function THbFmxControl.GetAfterState: string;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetAfterState
+  else if TargetState <> '' then
+    Result := TargetState
+  else
+    Result := 'Completed';
+end;
+
+function THbFmxControl.GetMeasure: TMetricDefinition;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.GetMeasure
+  else
+  begin
+    FillChar(Result, SizeOf(Result), 0);
+    Result.MetricKey := GetID;
+    Result.TargetValue := 1.0;
+  end;
+end;
+
+function THbFmxControl.EmitEvidence: TTouchEvidence;
+begin
+  if FTouchpoint <> nil then
+    Result := FTouchpoint.EmitEvidence
+  else
+  begin
+    FillChar(Result, SizeOf(Result), 0);
+    Result.TouchpointId := GetID;
+    Result.SurfaceId := SurfaceId;
+    Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+    Result.DwellTimeMs := 0;
+    Result.Success := True;
+    Result.BeforeState := GetBeforeState;
+    Result.AfterState := GetAfterState;
+    Result.ActionType := GetAction;
+    Result.ExitPosition := '';
+    Result.ErrorCode := 0;
+    Result.SupportDeflected := True;
+  end;
+end;
+
+procedure THbFmxControl.ExecuteNextAction;
+begin
+  if FTouchpoint <> nil then
+    FTouchpoint.ExecuteNextAction;
+end;
+
+procedure THbFmxControl.ExecuteFallbackAction;
+begin
+  if FTouchpoint <> nil then
+    FTouchpoint.ExecuteFallbackAction;
+end;
+
+procedure THbFmxControl.RecordTouchpoint(const AAction: string; ASuccess: Boolean;
+  const AAfterState, AExitPos: string; AErrorCode: Integer);
+var
+  Ev: TTouchEvidence;
+begin
+  Ev := EmitEvidence;
+  Ev.ActionType := AAction;
+  Ev.Success := ASuccess;
+  if AAfterState <> '' then
+    Ev.AfterState := AAfterState;
+  Ev.ExitPosition := AExitPos;
+  Ev.ErrorCode := AErrorCode;
+  THbTouchpointEngine.RecordEvidence(Ev);
 end;
 
 procedure THbFmxControl.DoDispose;
@@ -666,7 +788,7 @@ begin
   end
   else if TouchpointId <> '' then
   begin
-    FillChar(Ev, SizeOf(Ev), 0);
+    Ev := Default(TTouchEvidence);
     Ev.TouchpointId := TouchpointId;
     Ev.SurfaceId := SurfaceId;
     Ev.ActionType := 'Click';

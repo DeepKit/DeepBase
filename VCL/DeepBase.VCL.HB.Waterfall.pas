@@ -38,6 +38,7 @@ uses
   Vcl.StdCtrls,
   DeepBase.HB.Core,
   DeepBase.HB.Touchpoint.Types,
+  DeepBase.HB.Touchpoint.Engine,
   DeepBase.HB.Waterfall.Types,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls,
@@ -109,7 +110,7 @@ type
   /// <summary>
   /// THbFacetWaterfall: Modern Faceted Waterfall Container for VCL.
   /// </summary>
-  THbFacetWaterfall = class(THbCustomControl, IHbSnapshotProvider, IHbSurfaceProvider)
+  THbFacetWaterfall = class(THbCustomControl, IHbSnapshotProvider, IHbSurfaceProvider, IHbTouchpoint)
   private
     FSurfaceId: string;
     FControlId: string;
@@ -201,6 +202,16 @@ type
     function GetControlId: string;
     function CaptureSnapshot: string;
     procedure RestoreSnapshot(const APayload: string);
+
+    // IHbTouchpoint overrides
+    function GetID: string; override;
+    function GetLevel: THbTouchpointLevel; override;
+    function GetBeforeState: string; override;
+    function GetAction: string; override;
+    function GetAfterState: string; override;
+    function EmitEvidence: TTouchEvidence; override;
+    procedure ExecuteNextAction; override;
+    procedure ExecuteFallbackAction; override;
 
     property SurfaceId: string read FSurfaceId write FSurfaceId;
     property ControlId: string read FControlId write FControlId;
@@ -857,8 +868,85 @@ procedure THbFacetWaterfall.SelectCard(const ACardId: string);
 begin
   FSelectedCardId := ACardId;
   UpdateInspectorPanel;
+  if not THbTouchpointEngine.Instance.IsRegistered(GetID) then
+    THbTouchpointEngine.Instance.RegisterTouchpoint(GetID, GetLevel, FSurfaceId, 'CardSelected');
+  THbTouchpointEngine.Instance.RecordTouchpoint(Self);
   if Assigned(FOnCardSelected) then
     FOnCardSelected(Self, ACardId);
+end;
+
+function THbFacetWaterfall.GetID: string;
+begin
+  if TouchpointId <> '' then
+    Result := TouchpointId
+  else
+    Result := 'tp_facet_waterfall';
+end;
+
+function THbFacetWaterfall.GetLevel: THbTouchpointLevel;
+begin
+  Result := tlStandard;
+end;
+
+function THbFacetWaterfall.GetBeforeState: string;
+begin
+  Result := 'Browsing';
+end;
+
+function THbFacetWaterfall.GetAction: string;
+begin
+  if FSelectedCardId <> '' then
+    Result := 'SelectCard'
+  else if FFocusedCategoryId <> '' then
+    Result := 'FocusFacet'
+  else
+    Result := 'BrowseWaterfall';
+end;
+
+function THbFacetWaterfall.GetAfterState: string;
+begin
+  if FSelectedCardId <> '' then
+    Result := 'CardSelected'
+  else
+    Result := 'Filtered';
+end;
+
+function THbFacetWaterfall.EmitEvidence: TTouchEvidence;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.TouchpointId := GetID;
+  Result.SurfaceId := FSurfaceId;
+  Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Result.DwellTimeMs := 0;
+  Result.Success := True;
+  Result.BeforeState := GetBeforeState;
+  Result.AfterState := GetAfterState;
+  Result.ActionType := GetAction;
+  Result.ExitPosition := '';
+  Result.ErrorCode := 0;
+  Result.SupportDeflected := True;
+end;
+
+procedure THbFacetWaterfall.ExecuteNextAction;
+var
+  I: Integer;
+begin
+  for I := 0 to FItems.Count - 1 do
+  begin
+    if (FSelectedCardId = '') or (FItems[I].Id = FSelectedCardId) then
+    begin
+      if (I + 1 < FItems.Count) and IsCardVisible(FItems[I + 1]) then
+      begin
+        SelectCard(FItems[I + 1].Id);
+        Break;
+      end;
+    end;
+  end;
+end;
+
+procedure THbFacetWaterfall.ExecuteFallbackAction;
+begin
+  ResetFilter;
 end;
 
 procedure THbFacetWaterfall.UpdateInspectorPanel;

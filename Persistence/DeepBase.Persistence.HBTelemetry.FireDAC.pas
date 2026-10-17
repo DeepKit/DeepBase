@@ -28,7 +28,8 @@ uses
   FireDAC.Stan.Param,
   FireDAC.DApt,
   FireDAC.Phys.SQLite,
-  DeepBase.HB.Touchpoint.Types;
+  DeepBase.HB.Touchpoint.Types,
+  DeepBase.HB.Touchpoint.Engine;
 
 type
   /// <summary>
@@ -757,5 +758,24 @@ function THbFireDACSnapshotStorage.GetDatabasePath: string;
 begin
   Result := FDBPath;
 end;
+
+var
+  GSharedTelemetrySink: THbFireDACTelemetrySink = nil;
+
+function GetSharedTelemetrySink: IHbTelemetrySink;
+begin
+  if GSharedTelemetrySink = nil then
+    GSharedTelemetrySink := THbFireDACTelemetrySink.Create();
+  Result := GSharedTelemetrySink;
+end;
+
+initialization
+  THbTouchpointEngine.RegisterSinkFactory(GetSharedTelemetrySink);
+
+finalization
+  THbTouchpointEngine.RegisterSinkFactory(nil);
+  if THbTouchpointEngine.Instance <> nil then
+    THbTouchpointEngine.Instance.SetSink(nil);
+  FreeAndNil(GSharedTelemetrySink);
 
 end.

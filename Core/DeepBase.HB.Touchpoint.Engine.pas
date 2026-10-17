@@ -52,12 +52,18 @@ type
   end;
 
   /// <summary>
+  /// 遥测持久化槽延迟构建工厂契约
+  /// </summary>
+  THbTelemetrySinkFactory = reference to function: IHbTelemetrySink;
+
+  /// <summary>
   /// 触点登记与分级采样引擎
   /// </summary>
   THbTouchpointEngine = class
   private
     class var FInstance: THbTouchpointEngine;
     class var FLock: TCriticalSection;
+    class var FSinkFactory: THbTelemetrySinkFactory;
     class constructor ClassCreate;
     class destructor ClassDestroy;
   private
@@ -79,10 +85,12 @@ type
     // 单例访问
     class property Instance: THbTouchpointEngine read FInstance;
 
-    // 持久化槽注入 (Sink)
+    // 持久化槽注入 (Sink) 与延迟发现工厂
+    class procedure RegisterSinkFactory(const AFactory: THbTelemetrySinkFactory); static;
+    function EnsureSink: IHbTelemetrySink;
     procedure SetSink(const ASink: IHbTelemetrySink);
     function GetSink: IHbTelemetrySink;
-    procedure FlushSink;
+    procedure FlushSink(AAutoCreateSink: Boolean = True);
     procedure CheckAutoFlush(ANowUtc: Int64 = 0);
 
     // 触点登记与注销
@@ -97,6 +105,7 @@ type
     // 分级上报 API (tlCritical: 全量 11 字段, tlStandard: 轻量 3 字段, 未登记: 拒绝/零开销)
     function RecordTouchpoint(const ATouchpoint: IHbTouchpoint): Boolean;
     function EmitEvidence(const AEvidence: TTouchEvidence): Boolean;
+    class function RecordEvidence(const AEvidence: TTouchEvidence): Boolean; static;
 
     // Grid 聚合采样 API (每 N 次同类行交互合并为一条聚合证据)
     procedure RecordGridInteraction(const ATouchpointId: string; const ASurfaceId: string = '';
@@ -128,6 +137,11 @@ end;
 
 class destructor THbTouchpointEngine.ClassDestroy;
 begin
+  try
+    if FInstance <> nil then
+      FInstance.FlushSink(False);
+  except
+  end;
   FreeAndNil(FInstance);
   FreeAndNil(FLock);
 end;
@@ -152,12 +166,37 @@ end;
 
 destructor THbTouchpointEngine.Destroy;
 begin
-  FlushSink;
+  FlushSink(False);
   FAggregators.Free;
   FBuffer.Free;
   FRegistry.Free;
   FRegistryLock.Free;
   inherited Destroy;
+end;
+
+class procedure THbTouchpointEngine.RegisterSinkFactory(const AFactory: THbTelemetrySinkFactory);
+begin
+  FLock.Enter;
+  try
+    FSinkFactory := AFactory;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbTouchpointEngine.EnsureSink: IHbTelemetrySink;
+begin
+  if (FSink = nil) and Assigned(FSinkFactory) then
+  begin
+    FRegistryLock.Enter;
+    try
+      if (FSink = nil) and Assigned(FSinkFactory) then
+        FSink := FSinkFactory();
+    finally
+      FRegistryLock.Leave;
+    end;
+  end;
+  Result := FSink;
 end;
 
 procedure THbTouchpointEngine.SetSink(const ASink: IHbTelemetrySink);
@@ -188,6 +227,7 @@ var
   List: TList<TTouchEvidence>;
   SinkRef: IHbTelemetrySink;
 begin
+  EnsureSink;
   if FSink = nil then
     Exit;
 
@@ -222,7 +262,7 @@ begin
     SinkRef.PersistEvidence(Items);
 end;
 
-procedure THbTouchpointEngine.FlushSink;
+procedure THbTouchpointEngine.FlushSink(AAutoCreateSink: Boolean);
 var
   Items: TArray<TTouchEvidence>;
   Item: TTouchEvidence;
@@ -230,6 +270,12 @@ var
   SinkRef: IHbTelemetrySink;
 begin
   FlushGridAggregations;
+  if FSink = nil then
+  begin
+    if (FBuffer.Count = 0) or (not AAutoCreateSink) then
+      Exit;
+    EnsureSink;
+  end;
   if FSink = nil then
     Exit;
 
@@ -387,6 +433,14 @@ begin
   finally
     FRegistryLock.Leave;
   end;
+end;
+
+class function THbTouchpointEngine.RecordEvidence(const AEvidence: TTouchEvidence): Boolean;
+begin
+  if FInstance <> nil then
+    Result := FInstance.EmitEvidence(AEvidence)
+  else
+    Result := False;
 end;
 
 procedure THbTouchpointEngine.RecordGridInteraction(const ATouchpointId: string; const ASurfaceId: string;

@@ -29,8 +29,11 @@ uses
   Vcl.Forms,
   Vcl.StdCtrls,
   System.Math,
+  System.DateUtils,
   DeepBase.HB.Core,
   DeepBase.HB.Grid.Types,
+  DeepBase.HB.Touchpoint.Types,
+  DeepBase.HB.Touchpoint.Engine,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Theme;
 
@@ -60,7 +63,7 @@ type
   /// <summary>
   /// THbDataGrid: Modern Virtual Data Grid Component for VCL.
   /// </summary>
-  THbDataGrid = class(TCustomControl)
+  THbDataGrid = class(TCustomControl, IHbTouchpoint)
   private
     FColumns: TList<THbGridColumnDef>;
     FRowCount: Integer;
@@ -73,6 +76,8 @@ type
     FOnGetCellBool: THbGetCellBoolEvent;
     FOnCellToggle: THbCellToggleEvent;
     FScrollTopRow: Integer;
+    FTouchpointId: string;
+    FSurfaceId: string;
 
     procedure SetRowCount(Value: Integer);
     procedure SetRowHeight(Value: Integer);
@@ -102,10 +107,24 @@ type
     procedure ClearSelection;
     procedure ScrollToRow(ARow: Integer);
 
+    // IHbTouchpoint methods
+    function GetID: string;
+    function GetLevel: THbTouchpointLevel;
+    function GetBeforeState: string;
+    function GetAction: string; reintroduce;
+    function GetAfterState: string;
+    function GetMeasure: TMetricDefinition;
+    function EmitEvidence: TTouchEvidence;
+    procedure ExecuteNextAction;
+    procedure ExecuteFallbackAction;
+    procedure RecordGridInteraction(const AAction: string; ARowIndex: Integer);
+
     property Columns: TList<THbGridColumnDef> read FColumns;
     property SelectedRows: TList<Integer> read FSelectedRows;
     property Selection: THbGridSelection read FSelection write FSelection;
     property ScrollTopRow: Integer read FScrollTopRow write ScrollToRow;
+    property TouchpointId: string read FTouchpointId write FTouchpointId;
+    property SurfaceId: string read FSurfaceId write FSurfaceId;
   published
     property Align;
     property Anchors;
@@ -122,6 +141,8 @@ type
     property Visible;
     property TabStop;
   end;
+
+  THbGrid = THbDataGrid;
 
 implementation
 
@@ -324,6 +345,7 @@ begin
     FSelection.EndRow := ARowIndex;
   end;
   Invalidate;
+  RecordGridInteraction('SelectRow', ARowIndex);
 end;
 
 procedure THbDataGrid.SelectRange(AStartRow, AEndRow: Integer);
@@ -340,6 +362,7 @@ begin
   FSelection.StartRow := LowRow;
   FSelection.EndRow := HighRow;
   Invalidate;
+  RecordGridInteraction('SelectRange', LowRow);
 end;
 
 procedure THbDataGrid.ClearSelection;
@@ -348,6 +371,7 @@ begin
   FSelection.StartRow := -1;
   FSelection.EndRow := -1;
   Invalidate;
+  RecordGridInteraction('ClearSelection', -1);
 end;
 
 function THbDataGrid.ComputeSelectionStats: THbGridStats;
@@ -778,6 +802,78 @@ begin
   finally
     Graphics.Free;
   end;
+end;
+
+function THbDataGrid.GetID: string;
+begin
+  if FTouchpointId <> '' then
+    Result := FTouchpointId
+  else
+    Result := 'tp_grid';
+end;
+
+function THbDataGrid.GetLevel: THbTouchpointLevel;
+begin
+  Result := tlStandard;
+end;
+
+function THbDataGrid.GetBeforeState: string;
+begin
+  Result := 'GridIdle';
+end;
+
+function THbDataGrid.GetAction: string;
+begin
+  Result := 'SelectRow';
+end;
+
+function THbDataGrid.GetAfterState: string;
+begin
+  Result := 'RowSelected';
+end;
+
+function THbDataGrid.GetMeasure: TMetricDefinition;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.MetricKey := 'InteractionThroughput';
+  Result.TargetValue := 1.0;
+end;
+
+function THbDataGrid.EmitEvidence: TTouchEvidence;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.TouchpointId := GetID;
+  Result.SurfaceId := FSurfaceId;
+  Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Result.DwellTimeMs := 0;
+  Result.Success := True;
+  Result.BeforeState := GetBeforeState;
+  Result.AfterState := GetAfterState;
+  Result.ActionType := GetAction;
+  Result.ExitPosition := '';
+  Result.ErrorCode := 0;
+  Result.SupportDeflected := True;
+end;
+
+procedure THbDataGrid.ExecuteNextAction;
+begin
+  if FRowCount > 0 then
+    SelectRow(EnsureRange(FSelection.StartRow + 1, 0, FRowCount - 1));
+end;
+
+procedure THbDataGrid.ExecuteFallbackAction;
+begin
+  ClearSelection;
+end;
+
+procedure THbDataGrid.RecordGridInteraction(const AAction: string; ARowIndex: Integer);
+var
+  Ev: TTouchEvidence;
+begin
+  Ev := EmitEvidence;
+  Ev.ActionType := AAction;
+  Ev.ExitPosition := 'Row:' + IntToStr(ARowIndex);
+  THbTouchpointEngine.RecordEvidence(Ev);
 end;
 
 end.
