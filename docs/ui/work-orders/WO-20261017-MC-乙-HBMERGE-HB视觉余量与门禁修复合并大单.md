@@ -126,6 +126,18 @@ T1–T7 全部经主控零信任亲测闭环 ⇒ **✅ ACCEPTED WITH CORRECTIONS
 
 **执行纪律**：H15 原子提交（降噪整改与抬基线分笔）；隔离树验证；禁 push；报告须列「超标码-定位-处置」对照表，缺项不报审。
 
+## 八、补做段 §8-PIPELINE：CLI.Pipeline 夹具不注册缺口处置（G2 承接，可直接开工）
+
+> 开工依据：§七-NOISE 总验收发现 G2——`Tests/Test.DeepBase.CLI.Pipeline.pas` 的 `TDUnitX.RegisterTestFixture(TTestCLIPipeline)` 被包在 `{$IFDEF TESTDeepInsight}`（单元 :161–:1303）内，而 `TESTDeepInsight` 全仓无任何 dproj/DCC_Define 定义（仅两个 dpr 以 IFDEF/IFNDEF 引用）⇒ 默认配置恒不成立；同时 `DeepBaseTests.dpr:226` uses 在主列表。主控实测 `--run:Test.DeepBase.CLI.Pipeline` → **Found=0**（夹具类编译进单元但注册代码从不执行 = ORPHANFIX 死 fixture 的 IFDEF 变体）。§七-NOISE 的 W1011 修复只做结构归位消噪，未让测试真跑。
+
+**工作要求**：
+1. **裁定先行并给依据**：该夹具是「默认模式应注册」还是「DeepInsight 专属件」——若专属，须指出 TESTDeepInsight 的启用路径与负责面；
+2. **默认应注册** ⇒ 将 registration 移出 `{$IFDEF TESTDeepInsight}` 包裹；主控验收 `--run:Test.DeepBase.CLI.Pipeline` **Found>0 且全过**；该夹具用例数登记入 HB 测试台账；
+3. **DeepInsight 专属** ⇒ 在工单与 `tasks.md` 登记「条件注册件」及启用条件，并确认 `DeepBaseIntegrationTests.dpr` 同模式单元处置一致；
+4. **附带订正**：§七-NOISE 交付报告档案中 W1074/W1057 归因叙事按实测订正（G1：BUG059/060 修复前已带 BOM，真实改动是 uses 位置；G3：W1000 实为 `{$WARN SYMBOL_DEPRECATED OFF}` 局部抑制非修复）。
+
+**验收判据（主控）**：`--run:Test.DeepBase.CLI.Pipeline` Found>0 全过 0 泄漏（默认注册案），或裁定依据+台账登记齐全（专属案）；五门不回退；84/84 保持。
+
 ---
 
 *主控（沈予安）· 2026-10-17 · 合并依据：老板当日指令；本单为当前队列唯一在派工单，未 push*
