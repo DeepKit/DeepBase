@@ -45,7 +45,7 @@ const BUILD_ARTIFACT_DIRS = gateSkipSet('Logs');
 // 源目录（BUG-285：dcc64 即使指定 -N0，也可能把早期依赖的 DCU 落进源目录，跑完须清掉【本次新产生】的那些）。
 const SOURCE_DIRS = ['Core', 'Features', 'Persistence', 'VCL', 'FMX', 'Governance', 'Tests', 'Tools', 'Examples', 'DeepFlow', 'DeepBaseRun', 'doQry', 'ThirdParty'];
 // 无 .dproj 工程的缺省单元面：与 Scripts/run_tests.ps1 的 $UnitPaths 同构（相对 root 解析，故隔离工作树同样可用）。
-const UNIT_DIRS = ['Core', 'Features', 'Persistence', 'VCL', 'FMX', 'Governance', 'ThirdParty/Payment', 'ThirdParty/Social', 'Tools/CLI', 'Tools/WebService', 'Tests', 'Tests/Regression', 'Tests/Integration'];
+const UNIT_DIRS = ['Core', 'Features', 'Persistence', 'VCL', 'FMX', 'Governance', 'doQry', 'ThirdParty/Payment', 'ThirdParty/Social', 'Tools/CLI', 'Tools/WebService', 'Tools/SeedTool', 'Tests', 'Tests/Regression', 'Tests/Integration'];
 // 无 .dproj 工程的缺省命名空间：外置到 contracts/ 声明文件（WO-20260924-AUDIT-甲-D7 段4），
 // 与契约清单同族同位置。留在代码里时「门禁缺一个命名空间」会伪装成源码的 F2613 假红。
 const NS_CONTRACT = path.join(HERE, 'contracts', '命名空间声明.txt');

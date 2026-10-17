@@ -104,7 +104,7 @@ E2029 根因（F3/F5 均未数到的第八处）：L58 是一行注释 `// 运�
 - `f10-line-drift-probe.py` / `f10-deepdive.py` / `f10-ca3364e-probe.py`：行号与编码取证脚本
 - `f10-g6-line-count.js` / `f10-g6-debug.js` / `f10-g6-debug-output.sanitized.txt`：G6 行计数规则同源复算
 - `TPLBOOTProbe.dpr.template` / `gen-probes.py` / `run-compile-probes.sh`：编译探针（H15 纪律：可复跑）
-- `_probe_out/{F5-head,F5-fixed,NC1-typo,NC2-missing-uses}/{compile.log,TPLBOOTProbe.dpr}`：四用例真实编译日志
+- `_probe_out/{F5-head,F5-fixed,NC1-typo,NC2-missing-uses}/{compile.log,TPLBOOTProbe.dpr}`：四用例真实编译日志（注：依 WO-20261017-MC-乙-HBMERGE T2 门禁规约，探针已统一别名登记为 `TPLBOOTProbe.dpr.template`，内容逐字节不变）
 - `nc3-gate-probes.js` / `nc3-gate-probes-output.sanitized.txt`：门禁阴性对照
 - `_probe_baseline_zero.json`：归零基线副本（**非真基线**，真基线零改动）
 - `_probe_out/gates-{before,after}/*.log`：四门处置前后实录

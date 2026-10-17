@@ -1,0 +1,68 @@
+================================================================================
+WO-20261017-MC-乙-HBMERGE 阶段 T2：编译门禁解除探针拦停与 UNIT_DIRS 漂移修复
+================================================================================
+工单: WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单
+项号: T2 (P2)
+执行人: 唯一开发乙
+生成时间: 2026-10-17 17:10:00
+平台环境: Delphi 13.1 Florence / Win64
+
+【1. 问题诊断】
+--------------------------------------------------------------------------------
+1. CodeReview/** 目录下存在 4 个 TPLBOOT 探针 .dpr 文件，触发 check_build.js 的
+   EVIDENCE_FACE_DIR 机械反向拦截红线，导致编译门禁在任何模式启动时均报 EXIT=2 全局拦停。
+2. check_build.js 的 UNIT_DIRS 与 run_tests.ps1 的 $UnitPaths 发生漂移，
+   缺少 'doQry' 与 'Tools/SeedTool'，导致无 .dproj 的工程编译报 F2613 单元找不到假红。
+
+【2. 处置实施】
+--------------------------------------------------------------------------------
+1. 4 个探针工程通过 git mv 改名为 .dpr.template，内容 100% 保持不变：
+   - CodeReview/20261003-AUDIT-甲-TPLBOOT-证据/_probe_out/F5-fixed/TPLBOOTProbe.dpr.template
+   - CodeReview/20261003-AUDIT-甲-TPLBOOT-证据/_probe_out/F5-head/TPLBOOTProbe.dpr.template
+   - CodeReview/20261003-AUDIT-甲-TPLBOOT-证据/_probe_out/NC1-typo/TPLBOOTProbe.dpr.template
+   - CodeReview/20261003-AUDIT-甲-TPLBOOT-证据/_probe_out/NC2-missing-uses/TPLBOOTProbe.dpr.template
+2. 在 CodeReview/20261003-AUDIT-甲-TPLBOOT-证据/TPLBOOT-交付回执.md 中补充探针改名记录。
+3. 修正 09_工程脚本/build-gate/check_build.js 中的 UNIT_DIRS 常量：
+   补充 'doQry' 与 'Tools/SeedTool'，使其与仓内测试运行器路径集保持完全一致。
+
+【3. 编译门禁实测输出】
+--------------------------------------------------------------------------------
+命令: node 09_工程脚本/build-gate/check_build.js --dpr Tests/DeepBaseTests.dpr
+[dpr 1/1] Tests/DeepBaseTests.dpr CONFIG=DeepBaseTests.dproj BUILD_EXIT=0 HINT=260 WARN=103
+编译门禁统计：DPR总数=1 成功=1 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：DPK总数=0 成功=0 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：判定面=1 已跟踪=90 清单来源=named .res生成=0 编译器=dcc64.exe 陈旧DCU清理=0
+编译门禁通过：1 个工程全部 BUILD_EXIT=0
+
+命令: node 09_工程脚本/build-gate/check_build.js --manifest 09_工程脚本/build-gate/contracts/T0-生产契约面.txt
+[dpr 1/2] Tests/DeepBaseTests.dpr CONFIG=DeepBaseTests.dproj BUILD_EXIT=0 HINT=260 WARN=103
+[dpr 2/2] Tests/Integration/DeepBaseIntegrationTests.dpr CONFIG=default BUILD_EXIT=0 HINT=68 WARN=0
+[dpk 1/25] DeepBaseCore.dpk CONFIG=DeepBaseCore.dproj BUILD_EXIT=0 HINT=18 WARN=0
+[dpk 2/25] DeepBaseServices.dpk CONFIG=DeepBaseServices.dproj BUILD_EXIT=0 HINT=8 WARN=2
+[dpk 3/25] DeepAxis.dpk CONFIG=DeepAxis.dproj BUILD_EXIT=0 HINT=11 WARN=4
+[dpk 4/25] DeepBaseBrowser.dpk CONFIG=DeepBaseBrowser.dproj BUILD_EXIT=0 HINT=18 WARN=4
+[dpk 5/25] DeepBaseCommerce.dpk CONFIG=DeepBaseCommerce.dproj BUILD_EXIT=0 HINT=8 WARN=2
+[dpk 6/25] DeepBasePlatform.dpk CONFIG=DeepBasePlatform.dproj BUILD_EXIT=0 HINT=18 WARN=6
+[dpk 7/25] DeepBaseDataPlatform.dpk CONFIG=DeepBaseDataPlatform.dproj BUILD_EXIT=0 HINT=21 WARN=8
+[dpk 8/25] DeepBaseLLM.dpk CONFIG=DeepBaseLLM.dproj BUILD_EXIT=0 HINT=21 WARN=6
+[dpk 9/25] DeepBaseIntentClarification.dpk CONFIG=DeepBaseIntentClarification.dproj BUILD_EXIT=0 HINT=21 WARN=6
+[dpk 10/25] DeepBaseInference.dpk CONFIG=DeepBaseInference.dproj BUILD_EXIT=0 HINT=8 WARN=2
+[dpk 11/25] DeepBaseSpeechCore.dpk CONFIG=DeepBaseSpeechCore.dproj BUILD_EXIT=0 HINT=9 WARN=2
+[dpk 12/25] DeepBaseFeatures.dpk CONFIG=DeepBaseFeatures.dproj BUILD_EXIT=0 HINT=35 WARN=10
+[dpk 13/25] DeepBaseFMX.dpk CONFIG=DeepBaseFMX.dproj BUILD_EXIT=0 HINT=47 WARN=24
+[dpk 14/25] DeepBasePersistence.dpk CONFIG=DeepBasePersistence.dproj BUILD_EXIT=0 HINT=24 WARN=2
+[dpk 15/25] DeepBaseGovernance.dpk CONFIG=DeepBaseGovernance.dproj BUILD_EXIT=0 HINT=37 WARN=6
+[dpk 16/25] DeepBaseSpeechASR.dpk CONFIG=DeepBaseSpeechASR.dproj BUILD_EXIT=0 HINT=11 WARN=2
+[dpk 17/25] DeepBaseSpeechTTS.dpk CONFIG=DeepBaseSpeechTTS.dproj BUILD_EXIT=0 HINT=10 WARN=2
+[dpk 18/25] DeepBaseSpeechVoice.dpk CONFIG=DeepBaseSpeechVoice.dproj BUILD_EXIT=0 HINT=9 WARN=2
+[dpk 19/25] DeepBaseSpeechWake.dpk CONFIG=DeepBaseSpeechWake.dproj BUILD_EXIT=0 HINT=10 WARN=2
+[dpk 20/25] DeepBaseVCL.dpk CONFIG=DeepBaseVCL.dproj BUILD_EXIT=0 HINT=51 WARN=12
+[dpk 21/25] Examples/PluginExample/SamplePluginPkg.dpk CONFIG=default BUILD_EXIT=0 HINT=0 WARN=0
+[dpk 22/25] Tests/Regression/R7P4Probe.dpk CONFIG=default BUILD_EXIT=0 HINT=0 WARN=2
+[dpk 23/25] dclDeepBaseCore.dpk CONFIG=dclDeepBaseCore.dproj BUILD_EXIT=0 HINT=0 WARN=0
+[dpk 24/25] dclDeepBaseFMX.dpk CONFIG=dclDeepBaseFMX.dproj BUILD_EXIT=0 HINT=47 WARN=24
+[dpk 25/25] dclDeepBaseVCL.dpk CONFIG=dclDeepBaseVCL.dproj BUILD_EXIT=0 HINT=51 WARN=12
+编译门禁统计：DPR总数=2 成功=2 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：DPK总数=25 成功=25 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：判定面=27 已跟踪=90 清单来源=manifest:T0-生产契约面.txt .res生成=0 编译器=dcc64.exe 陈旧DCU清理=0
+全部 27 个工程 100% BUILD_EXIT=0 编译成功。
