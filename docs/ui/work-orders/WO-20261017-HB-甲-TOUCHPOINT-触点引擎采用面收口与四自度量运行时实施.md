@@ -1,6 +1,6 @@
 # WO-20261017-HB-乙-TOUCHPOINT：触点引擎采用面收口与四自度量运行时实施（大单）
 
-> 签发：主控 · 2026-10-17 · 承接：乙（唯一开发，串行队列内执行）
+> 签发：主控 · 2026-10-17 · 承接：~~乙~~ **甲**（2026-10-17 午后订正：VCL/FMX 生产件为甲域，且甲已在码实施 Phase A——主核 `VCL/DeepBase.VCL.HB.Dialogs.pas` 已将 `THbDialog` 改为 `class(TInterfacedObject, IHbTouchpoint)`（tlCritical 11 字段），与 Phase A 范围逐文件吻合；Core 引擎与 Persistence sink 的协同改动随单走）
 > 上游依据：`docs/30.touchpoint.md` v2.1（触点观察契约与四自交付质量度量规范，九节结构）
 > 定位声明（继承规范 §0）：触点是**交互适配观察点**，四自是 **AI 交付质量检查规则**——绝非商业操纵、绝非自营销诱导。一切埋点本地优先，禁上传。
 
