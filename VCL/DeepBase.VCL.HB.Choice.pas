@@ -1738,7 +1738,7 @@ end;
 
 function THbChoiceDeck.EmitEvidence: TTouchEvidence;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TTouchEvidence);
   Result.TouchpointId := GetID;
   Result.SurfaceId := SurfaceId;
   Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;

@@ -43,6 +43,7 @@ uses
   DeepBase.HB.Touchpoint.Engine,
   DeepBase.HB.Runtime,
   DeepBase.HB.Lifecycle,
+  DeepBase.HB.PerfTier,
   DeepBase.VCL.HB.Theme;
 
 function GetCachedFontFamily(const AName: string): TGPFontFamily;
@@ -2232,7 +2233,7 @@ begin
   FAnimTimer := TTimer.Create(Self);
   FAnimTimer.Interval := 60;
   FAnimTimer.OnTimer := OnAnimTimer;
-  FAnimTimer.Enabled := True;
+  FAnimTimer.Enabled := FAnimated and THbPerfTier.CanAnimate;
   SetBounds(0, 0, ScalePixels(160), ScalePixels(14));
 end;
 
@@ -2256,7 +2257,7 @@ begin
   if FAnimated <> Value then
   begin
     FAnimated := Value;
-    FAnimTimer.Enabled := FAnimated;
+    FAnimTimer.Enabled := FAnimated and THbPerfTier.CanAnimate;
     Invalidate;
   end;
 end;

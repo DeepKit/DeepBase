@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   DeepBase.VCL.HB.Theme - VCL Adapter for HB Visual Infrastructure Theme Engine
 
   Version: 1.0 (Delphi 13.1 on Win64)
@@ -43,8 +43,12 @@ function BlendAlphaColor(AColor1, AColor2: TAlphaColor; ARatio: Single): TAlphaC
 procedure RegisterThemeOverride(const AThemeId: string; const AOverrideTokens: THbTokens); inline;
 procedure RegisterThemeOverrideHook(AHook: THbOverrideHook); inline;
 procedure ClearThemeOverrides; inline;
+procedure RefreshOpenVclForms;
 
 implementation
+
+uses
+  Vcl.Forms;
 
 function AlphaColorToColor(AColor: TAlphaColor): TColor;
 begin
@@ -85,5 +89,30 @@ procedure ClearThemeOverrides;
 begin
   THbTheme.ClearOverrides;
 end;
+
+procedure RefreshOpenVclForms;
+var
+  I: Integer;
+  Form: TCustomForm;
+begin
+  if Assigned(Screen) then
+  begin
+    for I := 0 to Screen.CustomFormCount - 1 do
+    begin
+      Form := Screen.CustomForms[I];
+      if (Form <> nil) and Form.HandleAllocated then
+      begin
+        PostMessage(Form.Handle, WM_HB_THEME_CHANGED, 0, 0);
+        Form.Invalidate;
+      end;
+    end;
+  end;
+end;
+
+initialization
+  THbTheme.RegisterWindowRefreshHook(RefreshOpenVclForms);
+
+finalization
+  THbTheme.RegisterWindowRefreshHook(nil);
 
 end.

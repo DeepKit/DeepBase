@@ -38,6 +38,8 @@ uses
   DeepBase.HB.Core,
   DeepBase.EHAI.Types,
   DeepBase.HB.Choice.Types,
+  System.DateUtils,
+  DeepBase.HB.Touchpoint.Types,
   DeepBase.HB.Touchpoint.Engine,
   DeepBase.FMX.HB.Theme,
   DeepBase.FMX.HB.Controls;
@@ -1260,7 +1262,7 @@ end;
 
 function THbFmxChoiceDeck.EmitEvidence: TTouchEvidence;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TTouchEvidence);
   Result.TouchpointId := GetID;
   Result.SurfaceId := SurfaceId;
   Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;

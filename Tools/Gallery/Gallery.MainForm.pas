@@ -24,6 +24,7 @@ uses
   Vcl.Dialogs,
   Vcl.StdCtrls,
   Vcl.ExtCtrls,
+  DeepBase.HB.Core,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Palettes,
   DeepBase.VCL.HB.Controls,

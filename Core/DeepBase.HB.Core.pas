@@ -139,6 +139,9 @@ type
 
     // Density Group
     RowHeightScale: Single;
+    SpaceScale: Single;
+    PadScale: Single;
+    ControlHeightScale: Single;
 
     class function DefaultWarmGold: THbTokens; static;
     function ScaleForDPI(APPI: Integer): THbTokens;
@@ -154,6 +157,7 @@ type
     Description: string;
     InheritsId: string;
     IsDark: Boolean;
+    DefaultDensity: THbDensity;
   end;
 
   THbThemeDefinition = record
@@ -189,6 +193,7 @@ type
   end;
 
   THbOverrideHook = reference to procedure(const AThemeId: string; var ATokens: THbTokens);
+  THbWindowRefreshHook = procedure;
 
 const
   HB_DEFAULT_FONT_FAMILY = 'Microsoft YaHei UI';
@@ -225,6 +230,7 @@ type
 
     class var FOverrides: TDictionary<string, THbTokens>;
     class var FOverrideHook: THbOverrideHook;
+    class var FWindowRefreshHook: THbWindowRefreshHook;
 
     class procedure EnsureInitialized;
     class procedure ParseTokensFromJson(AObj: TJSONObject; var ATokens: THbTokens); static;
@@ -243,12 +249,14 @@ type
     class procedure RegisterOverride(const AThemeId: string; const AOverrideTokens: THbTokens); static;
     class procedure RegisterOverrideHook(AHook: THbOverrideHook); static;
     class procedure ClearOverrides; static;
+    class procedure RegisterWindowRefreshHook(AHook: THbWindowRefreshHook); static;
 
     class function ResolveFontFamily(const ACandidates: array of string; AProbeFunc: THbFontProbeFunc = nil): string; static;
     class function GetDefaultFontFamily: string; static;
     class procedure ResetDefaultFontCache; static;
 
-    class procedure ApplyTheme(const AThemeId: string; ADensity: THbDensity = hdComfortable); static;
+    class procedure ApplyTheme(const AThemeId: string); overload; static;
+    class procedure ApplyTheme(const AThemeId: string; ADensity: THbDensity); overload; static;
     class procedure SetDensity(ADensity: THbDensity); static;
     class procedure SetGranularity(AGranularity: THbGranularity); static;
     class function CurrentId: string; static;
@@ -260,6 +268,8 @@ type
 
     class function GetScaledDIP(AValue: Single; APPI: Integer = 96): Single; static;
     class function GetScaledPixels(AValue: Single; APPI: Integer = 96): Integer; static;
+    class function GetDensityScaledDIP(AValue: Single; APPI: Integer = 96): Single; static;
+    class function GetDensityScaledPixels(AValue: Single; APPI: Integer = 96): Integer; static;
 
     class procedure AddListener(AListener: TNotifyEvent); static;
     class procedure RemoveListener(AListener: TNotifyEvent); static;
@@ -430,6 +440,9 @@ begin
 
   // Density Group
   Result.RowHeightScale := 1.0;
+  Result.SpaceScale := 1.0;
+  Result.PadScale := 1.0;
+  Result.ControlHeightScale := 1.0;
 end;
 
 function THbTokens.GetLevelColor(ADepth: Integer): TAlphaColor;
@@ -951,6 +964,12 @@ begin
     SubObj := TJSONObject(Val);
     if SubObj.Values['rowHeightScale'] is TJSONNumber then
       ATokens.RowHeightScale := TJSONNumber(SubObj.Values['rowHeightScale']).AsDouble;
+    if SubObj.Values['spaceScale'] is TJSONNumber then
+      ATokens.SpaceScale := TJSONNumber(SubObj.Values['spaceScale']).AsDouble;
+    if SubObj.Values['padScale'] is TJSONNumber then
+      ATokens.PadScale := TJSONNumber(SubObj.Values['padScale']).AsDouble;
+    if SubObj.Values['controlHeightScale'] is TJSONNumber then
+      ATokens.ControlHeightScale := TJSONNumber(SubObj.Values['controlHeightScale']).AsDouble;
   end;
 end;
 
@@ -998,7 +1017,7 @@ begin
     if Obj.Values['meta'] is TJSONObject then
     begin
       MetaObj := TJSONObject(Obj.Values['meta']);
-      Def.Meta.Id := MetaObj.GetValue<string>('id', '');
+      Def.Meta.Id := MetaObj.GetValue<string>('id', Obj.GetValue<string>('id', ''));
       Def.Meta.Name := MetaObj.GetValue<string>('name', Def.Meta.Id);
       Def.Meta.NameEn := MetaObj.GetValue<string>('nameEn', Def.Meta.Name);
       Def.Meta.Description := MetaObj.GetValue<string>('description', '');
@@ -1007,12 +1026,33 @@ begin
     end
     else
     begin
+      MetaObj := nil;
       Def.Meta.Id := Obj.GetValue<string>('id', '');
       Def.Meta.Name := Obj.GetValue<string>('name', Def.Meta.Id);
       Def.Meta.NameEn := Obj.GetValue<string>('nameEn', Def.Meta.Name);
       Def.Meta.Description := Obj.GetValue<string>('description', '');
       Def.Meta.InheritsId := Obj.GetValue<string>('inherits', '');
       Def.Meta.IsDark := Obj.GetValue<Boolean>('isDark', False);
+    end;
+
+    Def.Meta.DefaultDensity := hdComfortable;
+    if Obj.Values['density'] is TJSONObject then
+    begin
+      var DenVal := TJSONObject(Obj.Values['density']).Values['default'];
+      if DenVal is TJSONString then
+      begin
+        var DenStr := DenVal.Value;
+        if SameText(DenStr, 'Compact') or SameText(DenStr, 'hdCompact') then
+          Def.Meta.DefaultDensity := hdCompact
+        else if SameText(DenStr, 'Comfortable') or SameText(DenStr, 'hdComfortable') or SameText(DenStr, 'Cozy') then
+          Def.Meta.DefaultDensity := hdComfortable;
+      end;
+    end;
+    if (MetaObj <> nil) and (MetaObj.Values['defaultDensity'] is TJSONString) then
+    begin
+      var DenStr := MetaObj.Values['defaultDensity'].Value;
+      if SameText(DenStr, 'Compact') or SameText(DenStr, 'hdCompact') then
+        Def.Meta.DefaultDensity := hdCompact;
     end;
 
     if Def.Meta.Id = '' then
@@ -1068,6 +1108,33 @@ begin
   finally
     FLock.Leave;
   end;
+end;
+
+class procedure THbTheme.RegisterWindowRefreshHook(AHook: THbWindowRefreshHook);
+begin
+  FLock.Enter;
+  try
+    FWindowRefreshHook := AHook;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+class procedure THbTheme.ApplyTheme(const AThemeId: string);
+var
+  Def: THbThemeDefinition;
+  TargetDensity: THbDensity;
+begin
+  TargetDensity := hdComfortable;
+  FLock.Enter;
+  try
+    EnsureInitialized;
+    if FRegistry.TryGetValue(AThemeId, Def) then
+      TargetDensity := Def.Meta.DefaultDensity;
+  finally
+    FLock.Leave;
+  end;
+  ApplyTheme(AThemeId, TargetDensity);
 end;
 
 class procedure THbTheme.ApplyTheme(const AThemeId: string; ADensity: THbDensity);
@@ -1192,24 +1259,45 @@ class function THbTheme.Tokens: THbTokens;
 var
   Def: THbThemeDefinition;
   OverrideTokens: THbTokens;
+  CurrentDen: THbDensity;
 begin
-  Def := Current;
-  Result := Def.Tokens;
-
   FLock.Enter;
   try
+    EnsureInitialized;
+    if not FRegistry.TryGetValue(FCurrentThemeId, Def) then
+      Def.Tokens := THbTokens.DefaultWarmGold;
+    Result := Def.Tokens;
+
     if FOverrides.TryGetValue(FCurrentThemeId, OverrideTokens) then
       Result := OverrideTokens;
     if Assigned(FOverrideHook) then
       FOverrideHook(FCurrentThemeId, Result);
+
+    CurrentDen := FCurrentDensity;
   finally
     FLock.Leave;
   end;
 
-  if FCurrentDensity = hdCompact then
-    Result.RowHeightScale := 0.85
+  if CurrentDen = hdCompact then
+  begin
+    Result.RowHeightScale := 0.85;
+    Result.SpaceScale := 0.85;
+    Result.PadScale := 0.85;
+    Result.ControlHeightScale := 0.85;
+    Result.RadiusS := 0.0;
+    Result.SpaceXS := Result.SpaceXS * 0.85;
+    Result.SpaceS := Result.SpaceS * 0.85;
+    Result.SpaceM := Result.SpaceM * 0.85;
+    Result.SpaceL := Result.SpaceL * 0.85;
+    Result.SpaceXL := Result.SpaceXL * 0.85;
+  end
   else
+  begin
     Result.RowHeightScale := 1.0;
+    Result.SpaceScale := 1.0;
+    Result.PadScale := 1.0;
+    Result.ControlHeightScale := 1.0;
+  end;
 end;
 
 class function THbTheme.IsDark: Boolean;
@@ -1218,21 +1306,31 @@ begin
 end;
 
 class function THbTheme.GetScaledDIP(AValue: Single; APPI: Integer): Single;
-var
-  DensityScale: Single;
 begin
+  // Pure physical DPI conversion: value in DIP (96 DPI baseline) to physical pixels at APPI.
+  // Density scaling is strictly decoupled from physical DPI scaling to avoid double-scaling
+  // and layout misalignments across controls.
   if APPI <= 0 then
     APPI := 96;
-  if FCurrentDensity = hdCompact then
-    DensityScale := 0.85
-  else
-    DensityScale := 1.0;
-  Result := AValue * (APPI / 96.0) * DensityScale;
+  Result := AValue * (APPI / 96.0);
 end;
 
 class function THbTheme.GetScaledPixels(AValue: Single; APPI: Integer): Integer;
 begin
   Result := Integer(Round(GetScaledDIP(AValue, APPI)));
+end;
+
+class function THbTheme.GetDensityScaledDIP(AValue: Single; APPI: Integer): Single;
+begin
+  // Sequence: First physical DPI scaling, then layout density token scaling.
+  // Physical scaling maps DIP to physical display resolution.
+  // Density scaling subsequently adjusts touch/compact density according to current theme density tokens.
+  Result := GetScaledDIP(AValue, APPI) * Tokens.RowHeightScale;
+end;
+
+class function THbTheme.GetDensityScaledPixels(AValue: Single; APPI: Integer): Integer;
+begin
+  Result := Integer(Round(GetDensityScaledDIP(AValue, APPI)));
 end;
 
 class procedure THbTheme.AddListener(AListener: TNotifyEvent);
@@ -1262,12 +1360,14 @@ var
   Listener: TNotifyEvent;
   CurId: string;
   CurDen: THbDensity;
+  RefreshHook: THbWindowRefreshHook;
 begin
   FLock.Enter;
   try
     ListenersCopy := FListeners.ToArray;
     CurId := FCurrentThemeId;
     CurDen := FCurrentDensity;
+    RefreshHook := FWindowRefreshHook;
   finally
     FLock.Leave;
   end;
@@ -1286,6 +1386,37 @@ begin
   try
     TMessageManager.DefaultManager.SendMessage(nil, THbThemeChangedMessage.Create(CurId, CurDen), True);
   except
+  end;
+
+  // 3. UI Window refresh hook dispatched asynchronously on UI queue
+  if Assigned(RefreshHook) then
+  begin
+    if TThread.Current.ThreadID = MainThreadID then
+    begin
+      try
+        RefreshHook();
+      except
+      end;
+    end
+    else
+    begin
+      TThread.ForceQueue(nil,
+        procedure
+        begin
+          try
+            var Hook: THbWindowRefreshHook;
+            FLock.Enter;
+            try
+              Hook := FWindowRefreshHook;
+            finally
+              FLock.Leave;
+            end;
+            if Assigned(Hook) then
+              Hook();
+          except
+          end;
+        end);
+    end;
   end;
 end;
 

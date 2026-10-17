@@ -43,6 +43,9 @@ type
     procedure Test_Density_Scaling_Comfortable_And_Compact;
 
     [Test]
+    procedure Test_Density_Default_From_ThemeJson;
+
+    [Test]
     procedure Test_DPI_Scaling_Calculations;
 
     [Test]
@@ -123,11 +126,62 @@ procedure TTestHbTheme.Test_Density_Scaling_Comfortable_And_Compact;
 begin
   THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
   Assert.AreEqual(1.0, THbTheme.Tokens.RowHeightScale, 0.001);
+  Assert.AreEqual(1.0, THbTheme.Tokens.SpaceScale, 0.001);
+  Assert.AreEqual(1.0, THbTheme.Tokens.PadScale, 0.001);
+  Assert.AreEqual(1.0, THbTheme.Tokens.ControlHeightScale, 0.001);
   Assert.AreEqual(100, THbTheme.GetScaledPixels(100, 96));
+  Assert.AreEqual(100, THbTheme.GetDensityScaledPixels(100, 96));
 
   THbTheme.SetDensity(hdCompact);
   Assert.AreEqual(0.85, THbTheme.Tokens.RowHeightScale, 0.001);
-  Assert.AreEqual(85, THbTheme.GetScaledPixels(100, 96));
+  Assert.AreEqual(0.85, THbTheme.Tokens.SpaceScale, 0.001);
+  Assert.AreEqual(0.85, THbTheme.Tokens.PadScale, 0.001);
+  Assert.AreEqual(0.85, THbTheme.Tokens.ControlHeightScale, 0.001);
+  Assert.AreEqual(0.0, THbTheme.Tokens.RadiusS, 0.001);
+  // Pure physical DPI decoupled:
+  Assert.AreEqual(100, THbTheme.GetScaledPixels(100, 96));
+  // Density scaled:
+  Assert.AreEqual(85, THbTheme.GetDensityScaledPixels(100, 96));
+  Assert.IsTrue(THbTheme.Tokens.SpaceS < 8.0);
+
+  // Restore
+  THbTheme.SetDensity(hdComfortable);
+end;
+
+procedure TTestHbTheme.Test_Density_Default_From_ThemeJson;
+const
+  COMPACT_JSON =
+    '{' +
+    '  "id": "compact-theme-test",' +
+    '  "meta": { "name": "Compact Test", "defaultDensity": "Compact" },' +
+    '  "density": { "default": "Compact", "rowHeightScale": 0.85, "spaceScale": 0.85 }' +
+    '}';
+  COZY_JSON =
+    '{' +
+    '  "id": "cozy-theme-test",' +
+    '  "meta": { "name": "Cozy Test" }' +
+    '}';
+var
+  Def: THbThemeDefinition;
+begin
+  THbTheme.RegisterThemeFromJson(COMPACT_JSON);
+  Assert.IsTrue(THbTheme.GetTheme('compact-theme-test', Def));
+  Assert.AreEqual(Ord(hdCompact), Ord(Def.Meta.DefaultDensity));
+
+  THbTheme.ApplyTheme('compact-theme-test');
+  Assert.AreEqual(Ord(hdCompact), Ord(THbTheme.CurrentDensity));
+
+  THbTheme.RegisterThemeFromJson(COZY_JSON);
+  Assert.IsTrue(THbTheme.GetTheme('cozy-theme-test', Def));
+  Assert.AreEqual(Ord(hdComfortable), Ord(Def.Meta.DefaultDensity));
+
+  THbTheme.ApplyTheme('cozy-theme-test');
+  Assert.AreEqual(Ord(hdComfortable), Ord(THbTheme.CurrentDensity));
+
+  // Clean up
+  THbTheme.UnregisterTheme('compact-theme-test');
+  THbTheme.UnregisterTheme('cozy-theme-test');
+  THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
 end;
 
 procedure TTestHbTheme.Test_DPI_Scaling_Calculations;

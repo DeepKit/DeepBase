@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   DeepBase.FMX.HB.Waterfall - Faceted Waterfall Component for FMX
 
   Version: 1.0 (Delphi 13.1 on Win64 / Cross-Platform)
@@ -12,6 +12,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.DateUtils,
   System.Generics.Collections,
   FMX.Types,
   FMX.Controls,
@@ -235,7 +236,7 @@ end;
 
 function THbFmxFacetWaterfall.EmitEvidence: TTouchEvidence;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TTouchEvidence);
   Result.TouchpointId := GetID;
   Result.SurfaceId := 'surface_waterfall';
   Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;

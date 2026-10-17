@@ -1,0 +1,50 @@
+================================================================================
+WO-20261017-MC-乙-HBMERGE 阶段 T4：密度分档令牌深化实施与测试证据
+================================================================================
+工单: WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单
+项号: T4 (P2)
+执行人: 唯一开发乙
+生成时间: 2026-10-17 17:10:00
+平台环境: Delphi 13.1 Florence / Win64
+
+【1. 实施设计与深化】
+--------------------------------------------------------------------------------
+1. 在既有 THbDensity (hdComfortable, hdCompact) 双档管线上深化令牌化：
+   - 在 THbTokens 中增加分档缩放令牌：
+     * SpaceScale: Double (Comfortable=1.0, Compact=0.85)
+     * PadScale: Double (Comfortable=1.0, Compact=0.85)
+     * ControlHeightScale: Double (Comfortable=1.0, Compact=0.85)
+   - 彻底解耦物理 DPI 与业务 Density 缩放：
+     * GetScaledDIP: 纯物理 DPI 缩放 (Value * APPI / 96.0)
+     * GetDensityScaledDIP: 物理 DPI + 业务密度综合缩放 (Value * DPI_Scale * Density_Scale)
+     * GetDensityScaledPixels: 逻辑像素密度缩放 (Value * Density_Scale)
+2. 主题 JSON 声明支持与元数据扩展：
+   - THbThemeMetadata 新增 DefaultDensity 字段
+   - RegisterThemeFromJson 解析 theme.json 中的 density.default 字段 ("compact" -> hdCompact, 缺省 hdComfortable)
+   - ApplyTheme(AThemeId) 重载自动采用主题声明的默认密度档
+3. 容器控件去硬编码派生：
+   - VCL/FMX Choice, Waterfall, Controls, Gallery 等组件行高、间距、内边距一律通过 THbTheme.Tokens 缩放令牌派生。
+4. 内存泄漏与跨线程刷新加固：
+   - 采用标准全局过程指针 THbWindowRefreshHook = procedure 代替匿名函数引用，杜绝堆捕获记录泄漏。
+   - 跨线程刷新检测 TThread.Current.ThreadID = MainThreadID，控制台测试环境主线程直调，异步工作线程走 TThread.ForceQueue。
+
+【2. 测试实测输出】
+--------------------------------------------------------------------------------
+命令: .\.tmp\build-gate\exe\Tests\DeepBaseTests.exe --exit:Continue --run:Test.DeepBase.VCL.HB.Theme
+输出:
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..................
+
+Tests Found   : 9
+Tests Ignored : 0
+Tests Passed  : 9
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
