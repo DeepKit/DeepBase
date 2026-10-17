@@ -25,6 +25,7 @@
 | T4 | 密度分档令牌深化（既有管线） | P2 | Core/VCL/FMX | 原 DENSITY | ✅ 已完工 | `a575cc7` |
 | T5 | 动效与磨砂自动降级三档 | P2 | VCL 生产件 | 原 PERFDEGRADE | ✅ 已完工 | `69ef6d3` |
 | T6 | VCL/FMX 黄金渲染一致性测试 | P2 | 双端测试件 | 原 DUALPARITY | ✅ 已完工 | `225a835` |
+| §七 | 编译噪声超标归因与真实降噪收敛 (F1) | P1 | 全局编译门禁 | 主控总验收 F1 修正段 | ✅ 已完工 | 本次提交 |
 | T7 | ~~TOUCHPOINT 验收遗留收口~~ **✅ 已关闭** | 依结论 | Core/VCL/FMX | TOUCHPOINT 大单 | ✅ CLOSED | `52d604d` (主控验收通过) |
 
 **T7 关闭依据**：`CodeReview/20261017-AUDIT-主控-乙-TOUCHPOINT-验收结论.md`（2026-10-17 主控零信任验收 **ACCEPTED**，无遗留）：代订 `52d604d`（27 件，4 件 DeepCompare trace 污染排除未卷入）→ 隔离树真编译 SUCCESS → HB.Touchpoint 15/15 + FMX.HB.Dialogs 8/8、0 泄漏 → 五门 4 绿 1 存量红（contract-gate 同 A11YGATE 读数）→ 父提交 `74f24c6` 全量对照零回归（执行段 diff 仅时钟微抖、F 3v3、终止点位逐字一致）。序侧三笔（未提交代订/证据文件名不精确/自报门禁数 1023 vs 实测 1021）已记入结论，不派单。
