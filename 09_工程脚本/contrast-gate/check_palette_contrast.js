@@ -35,10 +35,11 @@ const PALETTES_REL = (OPTS.values.get('palettes') || [])[0] || 'Core/DeepBase.HB
 const PALETTES_FILE = path.resolve(REPO, PALETTES_REL);
 
 // ── WCAG 2.1 相对亮度与对比度公式 ──────────────────────────────────────────────
+const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
+
 function srgbLuminance(hex) {
-  if (typeof hex !== 'string') return 0;
-  const clean = hex.replace('#', '').trim();
-  if (clean.length < 6) return 0;
+  if (typeof hex !== 'string' || !HEX_COLOR_REGEX.test(hex)) return 0;
+  const clean = hex.slice(1);
   const r8 = parseInt(clean.slice(0, 2), 16) / 255;
   const g8 = parseInt(clean.slice(2, 4), 16) / 255;
   const b8 = parseInt(clean.slice(4, 6), 16) / 255;
@@ -93,6 +94,19 @@ while ((match = constRegex.exec(srcText)) !== null) {
   if (!surface || !surfaceAlt || !ink || !inkMuted) {
     console.error(`调色板对比度门禁失败：主题 [${id}] (JSON_${constName}) 缺少必要色值字段 (surface/surfaceAlt/ink/inkMuted)`);
     process.exit(2);
+  }
+
+  const colorFields = [
+    { key: 'surface', val: surface },
+    { key: 'surfaceAlt', val: surfaceAlt },
+    { key: 'ink', val: ink },
+    { key: 'inkMuted', val: inkMuted },
+  ];
+  for (const cf of colorFields) {
+    if (typeof cf.val !== 'string' || !HEX_COLOR_REGEX.test(cf.val)) {
+      console.error(`调色板对比度门禁失败：主题 [${id}] (JSON_${constName}) 色值字段 [${cf.key}] 格式非法: "${cf.val}" (期望格式为 ^#[0-9A-Fa-f]{6}$)`);
+      process.exit(2);
+    }
   }
 
   themes.push({

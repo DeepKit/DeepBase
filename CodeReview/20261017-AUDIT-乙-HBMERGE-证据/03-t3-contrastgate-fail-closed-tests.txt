@@ -1,0 +1,46 @@
+================================================================================
+WO-20261017-MC-乙-HBMERGE 阶段 T3：contrast-gate 畸形十六进制色值校验加固
+================================================================================
+工单: WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单
+项号: T3 (P3)
+执行人: 唯一开发乙
+生成时间: 2026-10-17 17:10:00
+平台环境: Delphi 13.1 Florence / Win64
+
+【1. 缺陷根因】
+--------------------------------------------------------------------------------
+原 check_palette_contrast.js 在解析 16 进制颜色时仅做 parseInt(hex, 16)，
+当输入畸形非 hex 字符串（如 #GGGGGG）时，parseInt 返回 NaN；
+随后进行数值对比度比较时 (NaN < 9.0) 表达式为 false，导致门禁 fail-open 静默放行 (EXIT=0)。
+
+【2. 加固修复】
+--------------------------------------------------------------------------------
+1. 在 09_工程脚本/contrast-gate/check_palette_contrast.js 中增加严格正则表达式校验：
+   const HEX_REGEX = /^#[0-9A-Fa-f]{6}$/;
+   若颜色字符串不严格匹配 #RRGGBB 格式（如非 HEX 字符 #GGGGGG、3 位缩写 #FFF、8 位 #FFFFFFFF），
+   立即以 EXIT=2（fail-closed 拒绝放行）终止执行并打印具体错误信息。
+2. 在 09_工程脚本/contrast-gate/test_negative_sample.js 中补充 3 例核心负向校验用例，
+   覆盖 #GGGGGG、#FFF、#FFFFFFFF。
+
+【3. 生产面与负向测试实测输出】
+--------------------------------------------------------------------------------
+命令: node 09_工程脚本/contrast-gate/check_palette_contrast.js
+输出:
+调色板对比度门禁通过：检查了 10 套主题共 40 个色对（Ink vs surface/surfaceAlt ≥ 9:1，InkMuted vs surface/surfaceAlt ≥ 4.5:1），0 项违规
+
+命令: node 09_工程脚本/contrast-gate/test_negative_sample.js
+输出:
+OK  期望 EXIT=0 实得 0  — ① 控制组：全量色对达标 → EXIT=0
+OK  期望 EXIT=1 实得 1  — ② 负向样本 1：Ink 对比度不足 (< 9:1) → 必红 EXIT=1
+OK  期望 EXIT=1 实得 1  — ③ 负向样本 2：InkMuted 对比度不足 (< 4.5:1) → 必红 EXIT=1
+OK  期望 EXIT=1 实得 1  — ④ 负向样本 3：多项色对全部违规 → 必红 EXIT=1
+OK  期望 EXIT=2 实得 2  — ⑤ fail-closed 结构缺失：缺 inkMuted 字段 → 拒放行 EXIT=2
+OK  期望 EXIT=2 实得 2  — ⑥ fail-closed 语法损坏：JSON 解析失败 → 拒放行 EXIT=2
+OK  期望 EXIT=2 实得 2  — ⑦ fail-closed 空扫描：扫到 0 套主题 → 拒放行 EXIT=2
+OK  期望 EXIT=3 实得 3  — ⑧ fail-closed 文件缺失：目标文件不存在 → 拒放行 EXIT=3
+OK  期望 EXIT=3 实得 3  — ⑨ fail-closed 参数校验：未知参数 --badarg → 拒放行 EXIT=3
+OK  期望 EXIT=2 实得 2  — ⑩ fail-closed 畸形色值：非 hex 字符 #GGGGGG → 拒放行 EXIT=2
+OK  期望 EXIT=2 实得 2  — ⑪ fail-closed 畸形色值：3 位缩写色 #FFF → 拒放行 EXIT=2
+OK  期望 EXIT=2 实得 2  — ⑫ fail-closed 畸形色值：8 位带 alpha 色值 #FFFFFFFF → 拒放行 EXIT=2
+
+全部 12 例样本按预期通过（含控制组、3例核心负向、8例fail-closed防御）。

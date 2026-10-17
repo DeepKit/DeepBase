@@ -130,6 +130,18 @@ expect(3, '⑧ fail-closed 文件缺失：目标文件不存在 → 拒放行 EX
 // ── ⑨ fail-closed：未知参数 ───────────────────────────────────────────────────
 expect(3, '⑨ fail-closed 参数校验：未知参数 --badarg → 拒放行 EXIT=3', () => runGate(['--badarg']));
 
+// ── ⑩ fail-closed：畸形十六进制色值（#GGGGGG）───────────────────────────────
+const pMalformedHex = makeMockPalettes('malformed-hex', '#FFFFFF', '#F8FAFC', '#GGGGGG', '#475569');
+expect(2, '⑩ fail-closed 畸形色值：非 hex 字符 #GGGGGG → 拒放行 EXIT=2', () => runGate(['--palettes', pMalformedHex]));
+
+// ── ⑪ fail-closed：非法色值长度（#FFF 3位缩写色）─────────────────────────────
+const pShortHex = makeMockPalettes('short-hex', '#FFFFFF', '#F8FAFC', '#000000', '#FFF');
+expect(2, '⑪ fail-closed 畸形色值：3 位缩写色 #FFF → 拒放行 EXIT=2', () => runGate(['--palettes', pShortHex]));
+
+// ── ⑫ fail-closed：非法色值长度（#FFFFFFFF 8位带alpha）────────────────────────
+const pLongHex = makeMockPalettes('long-hex', '#FFFFFF', '#F8FAFC', '#000000', '#FFFFFFFF');
+expect(2, '⑫ fail-closed 畸形色值：8 位带 alpha 色值 #FFFFFFFF → 拒放行 EXIT=2', () => runGate(['--palettes', pLongHex]));
+
 // 清理临时文件
 try {
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -139,6 +151,6 @@ if (failed) {
   console.error('\n负向样本测试失败！');
   process.exit(1);
 } else {
-  console.log('\n全部 9 例样本按预期通过（含控制组、2例核心负向、5例fail-closed防御）。');
+  console.log('\n全部 12 例样本按预期通过（含控制组、3例核心负向、8例fail-closed防御）。');
   process.exit(0);
 }
