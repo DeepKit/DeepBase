@@ -378,7 +378,7 @@ begin
     // Fallback to simple substring search if regex fails
     for var Line in Input.Lines do
     begin
-      var Found := False;
+      var Found: Boolean;
       if IgnoreCase then
         Found := Pos(LowerCase(Pattern), LowerCase(Line)) > 0
       else
@@ -916,6 +916,7 @@ var
 begin
   Result := False;
   InQuote := False;
+  QuoteChar := #0;
   
   for I := 1 to Length(CommandLine) do
   begin
@@ -1067,7 +1068,10 @@ begin
     end;
   finally
     ParsedStages.Free;
-    FStdinData := nil;
+    if Result <> FStdinData then
+      FreeAndNil(FStdinData)
+    else
+      FStdinData := nil;
   end;
 end;
 
@@ -1079,7 +1083,21 @@ begin
   case Stage.StageType of
     pstCommand:
     begin
-      if Assigned(FCommandExecutor) then
+      var CmdName := Trim(Stage.Command);
+      var CmdArgs: TArray<string> := Stage.Args;
+      var SpaceIdx := Pos(' ', CmdName);
+      if (SpaceIdx > 0) and (Length(CmdArgs) = 0) then
+      begin
+        var Parts := CmdName.Split([' '], TStringSplitOptions.ExcludeEmpty);
+        CmdName := Parts[0];
+        SetLength(CmdArgs, Length(Parts) - 1);
+        for var P := 1 to High(Parts) do
+          CmdArgs[P - 1] := Parts[P];
+      end;
+
+      if FFilters.ContainsKey(LowerCase(CmdName)) then
+        Result := ExecuteFilter(CmdName, Input, CmdArgs, Stage.Options)
+      else if Assigned(FCommandExecutor) then
         Result := FCommandExecutor(Stage.Command, Input)
       else
       begin

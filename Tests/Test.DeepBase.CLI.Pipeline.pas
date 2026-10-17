@@ -1,4 +1,4 @@
-unit Test.DeepBase.CLI.Pipeline;
+﻿unit Test.DeepBase.CLI.Pipeline;
 
 {*******************************************************************************
   Unit Tests for DeepBase.CLI.Pipeline
@@ -7,7 +7,6 @@ unit Test.DeepBase.CLI.Pipeline;
 
 interface
 
-{$IFDEF TESTDeepInsight}
 uses
   DUnitX.TestFramework;
 
@@ -154,11 +153,9 @@ type
     [Test]
     procedure TestPipelineExecuteChain;
   end;
-{$ENDIF}
 
 implementation
 
-{$IFDEF TESTDeepInsight}
 uses
   System.SysUtils, System.Classes, System.Generics.Collections,
   DeepBase.CLI.Pipeline;
@@ -1299,7 +1296,5 @@ end;
 
 initialization
   TDUnitX.RegisterTestFixture(TTestCLIPipeline);
-
-{$ENDIF}
 
 end.
