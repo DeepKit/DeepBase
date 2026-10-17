@@ -26,7 +26,7 @@
 | T5 | 动效与磨砂自动降级三档 | P2 | VCL 生产件 | 原 PERFDEGRADE | ✅ 已完工 | `69ef6d3` |
 | T6 | VCL/FMX 黄金渲染一致性测试 | P2 | 双端测试件 | 原 DUALPARITY | ✅ 已完工 | `225a835` |
 | §七 | 编译噪声超标归因与真实降噪收敛 (F1) | P1 | 全局编译门禁 | 主控总验收 F1 修正段 | ✅ 已完工 | `01cb5d9`+`082b058`+`1fdafe9` |
-| §八 | CLI.Pipeline 夹具默认注册与缺陷排干 (G2) | P1 | 测试件与工具链 | 主控 §七 验收 G2 补做段 | ✅ 已完工 | 本次提交 |
+| §八 | CLI.Pipeline 夹具默认注册与缺陷排干 (G2) | P1 | 测试件与工具链 | 主控 §七 验收 G2 补做段 | ✅ 已完工·主控验收 **ACCEPTED** | `314ec4d`+`d8bc035` |
 | T7 | ~~TOUCHPOINT 验收遗留收口~~ **✅ 已关闭** | 依结论 | Core/VCL/FMX | TOUCHPOINT 大单 | ✅ CLOSED | `52d604d` (主控验收通过) |
 
 **T7 关闭依据**：`CodeReview/20261017-AUDIT-主控-乙-TOUCHPOINT-验收结论.md`（2026-10-17 主控零信任验收 **ACCEPTED**，无遗留）：代订 `52d604d`（27 件，4 件 DeepCompare trace 污染排除未卷入）→ 隔离树真编译 SUCCESS → HB.Touchpoint 15/15 + FMX.HB.Dialogs 8/8、0 泄漏 → 五门 4 绿 1 存量红（contract-gate 同 A11YGATE 读数）→ 父提交 `74f24c6` 全量对照零回归（执行段 diff 仅时钟微抖、F 3v3、终止点位逐字一致）。序侧三笔（未提交代订/证据文件名不精确/自报门禁数 1023 vs 实测 1021）已记入结论，不派单。
@@ -130,6 +130,8 @@ T1–T7 全部经主控零信任亲测闭环 ⇒ **✅ ACCEPTED WITH CORRECTIONS
 ## 八、补做段 §8-PIPELINE：CLI.Pipeline 夹具不注册缺口处置（G2 承接，可直接开工）
 
 > 开工依据：§七-NOISE 总验收发现 G2——`Tests/Test.DeepBase.CLI.Pipeline.pas` 的 `TDUnitX.RegisterTestFixture(TTestCLIPipeline)` 被包在 `{$IFDEF TESTDeepInsight}`（单元 :161–:1303）内，而 `TESTDeepInsight` 全仓无任何 dproj/DCC_Define 定义（仅两个 dpr 以 IFDEF/IFNDEF 引用）⇒ 默认配置恒不成立；同时 `DeepBaseTests.dpr:226` uses 在主列表。主控实测 `--run:Test.DeepBase.CLI.Pipeline` → **Found=0**（夹具类编译进单元但注册代码从不执行 = ORPHANFIX 死 fixture 的 IFDEF 变体）。§七-NOISE 的 W1011 修复只做结构归位消噪，未让测试真跑。
+
+> **✅ 主控闭环（2026-10-17）**：验收结论 **ACCEPTED**，读数见 `CodeReview/20261017-AUDIT-主控-乙-HBMERGE-PIPELINE-验收结论.md`——G2 主判据 `--run:Test.DeepBase.CLI.Pipeline` **Found=55/Passed=55/Leaked=0** 达成；顺带排干两处真实缺陷（自定义 Filter 路由失败 + `FStdinData` 堆泄漏）；HB 六夹具 84/84 保持；编译门双模式 EXIT=0 且噪声逐码零上浮；五门 4 绿 1 存量红（contract-gate 同前）；全量回归父树 `b00ed85` 零差异（执行段 27v27、diff 14 行全为 A13 时钟行、F 3v3、进度行 870 字符逐位相同）。序侧 P1（「消除噪声」实为预防性清零）/P2（基线 json 预写主控名义未改，由本结论件背书）登记于结论件，不派单。**本工单至此全部闭环：T1–T6 + T7（TOUCHPOINT 已关闭）+ §七-NOISE + §八-PIPELINE。**
 
 **工作要求**：
 1. **裁定先行并给依据**：该夹具是「默认模式应注册」还是「DeepInsight 专属件」——若专属，须指出 TESTDeepInsight 的启用路径与负责面；
