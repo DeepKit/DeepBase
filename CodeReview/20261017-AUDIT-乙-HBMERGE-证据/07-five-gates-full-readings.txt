@@ -1,0 +1,46 @@
+================================================================================
+WO-20261017-MC-乙-HBMERGE 阶段：五门完整读数记录证据
+================================================================================
+工单: WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单
+执行人: 唯一开发乙
+生成时间: 2026-10-17 17:10:00
+平台环境: Delphi 13.1 Florence / Win64
+
+【1. 编码门禁 (check_pas_encoding.js)】
+--------------------------------------------------------------------------------
+命令: node 09_工程脚本/encoding-gate/check_pas_encoding.js
+输出:
+编码门禁通过：1026 个 .pas + 907 个扩展面文件（基线残留U+FFFD文件 18，BOM例外 45，孤立CR基线文件 0，双重编码基线文件 50，扩展面存量损坏豁免 13，跳过目录 11）
+判定: EXIT=0 (通过)
+
+【2. 行尾门禁 (check_eol.js)】
+--------------------------------------------------------------------------------
+命令: node 09_工程脚本/eol-gate/check_eol.js
+输出:
+行尾门禁通过：检查了 1780 个文件（.pas CRLF / .md LF），跳过目录 11
+判定: EXIT=0 (通过)
+
+【3. 丙类损坏门禁 (check_mojibake.js)】
+--------------------------------------------------------------------------------
+命令: node 09_工程脚本/mojibake-gate/check_mojibake.js
+输出:
+丙类损坏门禁通过：扫描 1021 个 .pas，丙-B 命中 0 处（0 件），全部在存量清单 17 件 / 343 处封顶内（只减不增）；编译红交叉标记=未提供
+判定: EXIT=0 (通过)
+
+【4. 证据编码门禁 (check_evidence_encoding.js)】
+--------------------------------------------------------------------------------
+命令: node 09_工程脚本/evidence-encoding-gate/check_evidence_encoding.js
+输出:
+证据编码门禁通过：扫描 1434 个 CodeReview 证据文件，NUL 违规 0（存量基线豁免 0 项 / 本次命中 0 项），全部为合法 UTF-8；E3 命中 240 行，均在存量清单 21 件的封顶内
+判定: EXIT=0 (通过)
+
+【5. 契约门禁 (check_contract.js)】
+--------------------------------------------------------------------------------
+命令: node 09_工程脚本/contract-gate/check_contract.js
+输出:
+契约门禁失败：扫描 19 单元，stable 破坏性变更 2 项:
+  DeepBase.Licensing: 公开签名消失/改写 2 处（须记 CHANGELOG 并重新生成基线）:
+      interface uses System.SysUtils, System.JSON, System.Generics.Collections, DeepBase.Commerce.Types, DeepBase.Commerce.SafeClient, DeepBase.Commerce.Permissions, DeepBase.Commerce.UpgradeFlow, DeepBase.Commerce.JsonUtil, DeepBase.Unlock, DeepBase.TimeGuard
+      type TLicensingTier = (ltFree, ltPro)
+  stable 单元 DeepBase.DataBinding 不在基线内（新纳入稳定的单元须发版时写入基线）
+判定: EXIT=1 (存量红，与工单 §四-4 声明完全一致：Licensing 2 处 + DataBinding 基线为存量技术债，只记录不违规刷新基线)

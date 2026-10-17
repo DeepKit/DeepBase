@@ -1,0 +1,141 @@
+================================================================================
+WO-20261017-MC-乙-HBMERGE 阶段：HB 全量套件与测试套件执行证据
+================================================================================
+工单: WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单
+执行人: 唯一开发乙
+生成时间: 2026-10-17 17:10:00
+平台环境: Delphi 13.1 Florence / Win64
+
+【1. Test.DeepBase.HB.Suite 全量套件 (37/37)】
+--------------------------------------------------------------------------------
+命令: .\.tmp\build-gate\exe\Tests\DeepBaseTests.exe --exit:Continue --run:Test.DeepBase.HB.Suite
+输出:
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..........................................................................
+
+Tests Found   : 37
+Tests Ignored : 0
+Tests Passed  : 37
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+【2. Test.DeepBase.HB.Touchpoint (15/15)】
+--------------------------------------------------------------------------------
+命令: .\.tmp\build-gate\exe\Tests\DeepBaseTests.exe --exit:Continue --run:Test.DeepBase.HB.Touchpoint
+输出:
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..............................
+
+Tests Found   : 15
+Tests Ignored : 0
+Tests Passed  : 15
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+【3. Test.DeepBase.FMX.HB.Dialogs (8/8)】
+--------------------------------------------------------------------------------
+命令: .\.tmp\build-gate\exe\Tests\DeepBaseTests.exe --exit:Continue --run:Test.DeepBase.FMX.HB.Dialogs
+输出:
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+................
+
+Tests Found   : 8
+Tests Ignored : 0
+Tests Passed  : 8
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+【4. Test.DeepBase.VCL.HB.Theme (9/9)】
+--------------------------------------------------------------------------------
+命令: .\.tmp\build-gate\exe\Tests\DeepBaseTests.exe --exit:Continue --run:Test.DeepBase.VCL.HB.Theme
+输出:
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..................
+
+Tests Found   : 9
+Tests Ignored : 0
+Tests Passed  : 9
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+【5. Test.DeepBase.HB.PerfTier (9/9)】
+--------------------------------------------------------------------------------
+命令: .\.tmp\build-gate\exe\Tests\DeepBaseTests.exe --exit:Continue --run:Test.DeepBase.HB.PerfTier
+输出:
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..................
+
+Tests Found   : 9
+Tests Ignored : 0
+Tests Passed  : 9
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+【6. Test.DeepBase.HB.DualParity (6/6)】
+--------------------------------------------------------------------------------
+命令: .\.tmp\build-gate\exe\Tests\DeepBaseTests.exe --exit:Continue --run:Test.DeepBase.HB.DualParity
+输出:
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+............
+
+Tests Found   : 6
+Tests Ignored : 0
+Tests Passed  : 6
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+【7. 套件执行总计汇总】
+--------------------------------------------------------------------------------
+总计执行测试用例数: 84
+测试通过数: 84 (100% 通过)
+测试失败数: 0
+测试异常数: 0
+内存泄漏数: 0 FastMM 纯净，零字节泄漏！
