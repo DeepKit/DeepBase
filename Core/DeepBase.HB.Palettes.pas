@@ -39,7 +39,7 @@ const
     '  },' +
     '  "ink": {' +
     '    "ink": "#292524",' +
-    '    "inkMuted": "#8A8175",' +
+    '    "inkMuted": "#766F64",' +
     '    "fontScale": 1.0' +
     '  },' +
     '  "brand": {' +
@@ -158,7 +158,7 @@ const
     '  },' +
     '  "ink": {' +
     '    "ink": "#0F172A",' +
-    '    "inkMuted": "#64748B",' +
+    '    "inkMuted": "#5F6F85",' +
     '    "fontScale": 1.0' +
     '  },' +
     '  "brand": {' +
@@ -242,7 +242,7 @@ const
     '    "elevation3": "#33064E3B"' +
     '  },' +
     '  "ink": {' +
-    '    "ink": "#064E3B",' +
+    '    "ink": "#054B39",' +
     '    "inkMuted": "#047857"' +
     '  },' +
     '  "brand": {' +
@@ -403,7 +403,7 @@ const
     '  },' +
     '  "ink": {' +
     '    "ink": "#2D3728",' +
-    '    "inkMuted": "#687560"' +
+    '    "inkMuted": "#626E5A"' +
     '  },' +
     '  "brand": {' +
     '    "primary": "#5A7848",' +

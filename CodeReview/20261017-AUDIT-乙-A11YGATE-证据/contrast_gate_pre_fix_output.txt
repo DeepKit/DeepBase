@@ -1,0 +1,6 @@
+调色板对比度门禁失败，违规 5 项（共检查 10 套主题，40 个色对）:
+  [huanjin-gold] inkMuted vs surface: 实测值 3.77:1 < 判据 ≥4.5:1 (差 0.73) [#8A8175 on #FFFDF8]
+  [huanjin-gold] inkMuted vs surfaceAlt: 实测值 3.57:1 < 判据 ≥4.5:1 (差 0.93) [#8A8175 on #FFF6E6]
+  [deeparw-indigo] inkMuted vs surfaceAlt: 实测值 4.34:1 < 判据 ≥4.5:1 (差 0.16) [#64748B on #F1F5F9]
+  [jade-emerald] ink vs surfaceAlt: 实测值 8.85:1 < 判据 ≥9:1 (差 0.15) [#064E3B on #DCFCE7]
+  [tea-green] inkMuted vs surfaceAlt: 实测值 4.24:1 < 判据 ≥4.5:1 (差 0.26) [#687560 on #EDF0E9]
