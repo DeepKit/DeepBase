@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   DeepBase.VCL.HB.Glass - Windows 11 Fluent Acrylic / Frosted Glass Panel for VCL
 
   Version: 1.0 (Delphi 13.1 on Win64)
@@ -31,6 +31,7 @@ uses
   Vcl.ExtCtrls,
   Vcl.Forms,
   DeepBase.HB.Core,
+  DeepBase.HB.PerfTier,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls;
 
@@ -39,6 +40,10 @@ type
   /// THbGlassPanel: Translucent frosted glass panel with soft shadow & micro transitions.
   /// </summary>
   THbGlassPanel = class(THbCustomControl)
+  private
+    class var FPaintMultiShadowPassCount: Integer;
+    class var FPaintAcrylicBrushCount: Integer;
+    class var FPaintSolidBrushCount: Integer;
   private
     FAcrylic: Boolean;
     FDropShadow: Boolean;
@@ -63,6 +68,11 @@ type
 
     procedure FadeIn(ADurationMs: Integer = 150);
     procedure FadeOut(ADurationMs: Integer = 150);
+
+    class procedure ResetPaintProbes; static;
+    class property PaintMultiShadowPassCount: Integer read FPaintMultiShadowPassCount;
+    class property PaintAcrylicBrushCount: Integer read FPaintAcrylicBrushCount;
+    class property PaintSolidBrushCount: Integer read FPaintSolidBrushCount;
   published
     property Align;
     property Anchors;
@@ -157,10 +167,26 @@ begin
     Result := 0.0;
 end;
 
+class procedure THbGlassPanel.ResetPaintProbes;
+begin
+  FPaintMultiShadowPassCount := 0;
+  FPaintAcrylicBrushCount := 0;
+  FPaintSolidBrushCount := 0;
+end;
+
 procedure THbGlassPanel.FadeIn(ADurationMs: Integer);
 var
   Steps: Integer;
 begin
+  if not THbPerfTier.CanAnimate then
+  begin
+    FOpacity := 1.0;
+    FTargetOpacity := 1.0;
+    FAnimTimer.Enabled := False;
+    Invalidate;
+    Exit;
+  end;
+
   FOpacity := 0.0;
   FTargetOpacity := 1.0;
   Steps := Max(1, ADurationMs div 30);
@@ -173,6 +199,15 @@ procedure THbGlassPanel.FadeOut(ADurationMs: Integer);
 var
   Steps: Integer;
 begin
+  if not THbPerfTier.CanAnimate then
+  begin
+    FOpacity := 0.0;
+    FTargetOpacity := 0.0;
+    FAnimTimer.Enabled := False;
+    Invalidate;
+    Exit;
+  end;
+
   FTargetOpacity := 0.0;
   Steps := Max(1, ADurationMs div 30);
   FAnimStep := -1.0 / Steps;
@@ -224,11 +259,12 @@ begin
     BodyRect := MakeRect(ShOffset * 0.5, ShOffset * 0.25,
                          Width - ShOffset, Height - ShOffset);
 
-    // 1. Soft Multi-Pass Drop Shadow
-    if FDropShadow then
+    // 1. Soft Multi-Pass Drop Shadow (pfFull only)
+    if FDropShadow and THbPerfTier.CanMultiShadow then
     begin
       for I := 1 to 3 do
       begin
+        Inc(FPaintMultiShadowPassCount);
         ShadowRect := MakeRect(BodyRect.X - I * 1.5, BodyRect.Y + I * 2.0,
                                BodyRect.Width + I * 3.0, BodyRect.Height + I * 1.5);
         ShadowPath := CreateRoundRectPath(ShadowRect, Rad + I * 1.5);
@@ -246,11 +282,12 @@ begin
       end;
     end;
 
-    // 2. Translucent Frosted Glass / Acrylic Body
+    // 2. Translucent Frosted Glass / Acrylic Body (pfFull allows Acrylic; pfReduced/pfStatic switch to solid)
     Path := CreateRoundRectPath(BodyRect, Rad);
     try
-      if FAcrylic then
+      if FAcrylic and THbPerfTier.CanBlur then
       begin
+        Inc(FPaintAcrylicBrushCount);
         if IsDarkTheme then
           SurfaceAlpha := Byte(Round(215 * FOpacity))
         else
@@ -260,6 +297,7 @@ begin
       end
       else
       begin
+        Inc(FPaintSolidBrushCount);
         SurfaceAlpha := Byte(Round(255 * FOpacity));
         Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface, SurfaceAlpha));
       end;

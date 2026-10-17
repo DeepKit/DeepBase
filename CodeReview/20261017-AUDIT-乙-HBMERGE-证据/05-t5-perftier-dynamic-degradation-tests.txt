@@ -1,0 +1,53 @@
+================================================================================
+WO-20261017-MC-乙-HBMERGE 阶段 T5：动效与磨砂自动降级三档实施与测试证据
+================================================================================
+工单: WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单
+项号: T5 (P2)
+执行人: 唯一开发乙
+生成时间: 2026-10-17 17:10:00
+平台环境: Delphi 13.1 Florence / Win64
+
+【1. 实施设计】
+--------------------------------------------------------------------------------
+1. 核心运行时 Core/DeepBase.HB.PerfTier.pas（纯 RTL，无 UI 耦合）：
+   - 三档降级定义：
+     * pfFull: 全量特性（亚像素磨砂、多层阴影柔化、流畅淡入淡出动画、实时脉冲指示灯）
+     * pfReduced: 减弱动效（单层阴影、跳过复杂亚克力混合直接画纯色背景、脉冲动画低频刷新）
+     * pfStatic: 纯静态模式（关闭阴影柔化、纯色硬边、Fade 动画跳过定时器直接赋最终透明度、脉冲指示灯固定为常亮实心圆）
+   - 自适应滑动窗口与防抖升档策略：
+     * 滑动采样窗口大小 WINDOW_SIZE = 10 次帧渲染耗时。
+     * 降级判定：只要平均帧耗时超过降级阈值（>33.3ms 触发 pfReduced，>66.6ms 触发 pfStatic），瞬间快速降级保障交互流畅度。
+     * 升档防抖迟滞：必须连续 3 个完整采样窗口（30 次采样）帧耗时均保持在升档安全线以下，方允许向上恢复一档，杜绝临界震荡。
+     * 支持全局强制指定覆盖档位（ForceTier/ClearForcedTier），方便诊断与自动化测试。
+2. VCL 视觉生产件接入降级运行时：
+   - THbGlassPanel (VCL/DeepBase.VCL.HB.Glass.pas)：
+     * pfReduced 档跳过多层阴影迭代（PaintMultiShadowPassCount = 0），直接绘制实心画刷（PaintSolidBrushCount 自增，PaintAcrylicBrushCount = 0）。
+     * pfStatic 档 FadeIn/FadeOut 直接置最终 Opacity，关闭计时器。
+     * 提供只读诊断探针 PaintMultiShadowPassCount、PaintAcrylicBrushCount、PaintSolidBrushCount 供白盒测试断言。
+   - THbStatusDot (VCL/DeepBase.VCL.HB.Status.pas)：
+     * pfStatic 档时禁用呼吸动效定时器，直接渲染恒定实心圆。
+   - THbSkeleton (VCL/DeepBase.VCL.HB.Controls.pas)：
+     * pfStatic 档时骨架屏跳过高光扫光渐变动画，渲染固定基底灰色。
+   - THbTrayMenu (VCL/DeepBase.VCL.HB.Tray.pas)：
+     * pfStatic 档跳过菜单弹出滑行动效。
+
+【2. 测试实测输出】
+--------------------------------------------------------------------------------
+命令: .\.tmp\build-gate\exe\Tests\DeepBaseTests.exe --exit:Continue --run:Test.DeepBase.HB.PerfTier
+输出:
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..................
+
+Tests Found   : 9
+Tests Ignored : 0
+Tests Passed  : 9
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0

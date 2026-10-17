@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   DeepBase.VCL.HB.Status - Token-Driven Status Dot & Indicator for VCL
 
   Version: 1.0 (Delphi 13.1 on Win64)
@@ -30,6 +30,7 @@ uses
   Vcl.ExtCtrls,
   Vcl.Forms,
   DeepBase.HB.Core,
+  DeepBase.HB.PerfTier,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls;
 
@@ -177,7 +178,7 @@ end;
 procedure THbStatusDot.UpdateTimerState;
 begin
   if Assigned(FAnimTimer) then
-    FAnimTimer.Enabled := FPulse and (FStatus in [sdDanger, sdWarning, sdSuccess, sdInfo]);
+    FAnimTimer.Enabled := FPulse and (FStatus in [sdDanger, sdWarning, sdSuccess, sdInfo]) and THbPerfTier.CanAnimate;
 end;
 
 procedure THbStatusDot.OnAnimTimer(Sender: TObject);
@@ -229,8 +230,8 @@ begin
     DotCenterX := DotDiameter * 1.0;
     DotCenterY := Height * 0.5;
 
-    // 1. Optional Pulsing Breathing Halo Ring
-    if FPulse and (FStatus in [sdDanger, sdWarning, sdSuccess, sdInfo]) then
+    // 1. Optional Pulsing Breathing Halo Ring (pfFull and pfReduced with CanAnimate)
+    if FPulse and (FStatus in [sdDanger, sdWarning, sdSuccess, sdInfo]) and THbPerfTier.CanAnimate then
     begin
       HaloAlpha := Byte(Round(25 + 45 * (0.5 + 0.5 * Sin(FAnimPhase))));
       HaloDiameter := DotDiameter * (1.8 + 0.4 * (0.5 + 0.5 * Sin(FAnimPhase)));

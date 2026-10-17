@@ -29,6 +29,7 @@ uses
   Vcl.ExtCtrls,
   Vcl.Menus,
   DeepBase.HB.Core,
+  DeepBase.HB.PerfTier,
   DeepBase.HB.Tray.Types,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Theme;
@@ -416,9 +417,14 @@ begin
           Graphics.DrawString(FMenu.Header.Subtitle, Length(FMenu.Header.Subtitle), FontSmall, HdrSubRect, StrFmtNear, BrushMuted);
 
           // Breathing dot
-          if FMenu.Header.HasBreathingDot then
+          if FMenu.Header.HasBreathingDot and THbPerfTier.CanAnimate then
           begin
             var DotBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Success));
+            try Graphics.FillEllipse(DotBrush, ScaleDIP(14.0, LPPI), CurY + ScaleDIP(11.0, LPPI), ScaleDIP(6.0, LPPI), ScaleDIP(6.0, LPPI)); finally DotBrush.Free; end;
+          end
+          else if FMenu.Header.HasBreathingDot then
+          begin
+            var DotBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
             try Graphics.FillEllipse(DotBrush, ScaleDIP(14.0, LPPI), CurY + ScaleDIP(11.0, LPPI), ScaleDIP(6.0, LPPI), ScaleDIP(6.0, LPPI)); finally DotBrush.Free; end;
           end;
 
