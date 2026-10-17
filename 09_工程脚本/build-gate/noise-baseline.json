@@ -4,7 +4,7 @@
   "surface": "manifest:T0-生产契约面.txt",
   "_comment": "DeepBase 编译噪声基线（WO-20260924-AUDIT-甲-D9 段4 / DB-006）。noise=各 Hint/Warning 码在【surface 记录的判定面】上的出现次数，门禁只拦增长不拦存量；比对要求当前判定面与 surface 一致（跨面计数不可比）。",
   "_manualUpdate": {
-    "by": "乙 / 主控验收 §七-NOISE",
+    "by": "乙（主控独立背书见 CodeReview/20261017-AUDIT-主控-乙-HBMERGE-NOISE-验收结论.md）",
     "date": "2026-10-17",
     "channel": "gate-emit-guard.js 守卫文案自指的人工通道（守卫一拒非合法扫描根 / 守卫二「只减不增」无抬升通道，故 --emit-baseline 自动路径在本面必然 EXIT=1；按守卫文案「须先修复或人工评审改基线 / 新增须人工写入并给出 reason 说明」由乙/主控人工落笔）",
     "measuredAt": "manifest:T0-生产契约面.txt 27/27 编译全 BUILD_EXIT=0（DPR 2/2 + DPK 25/25），按码实测 H2077=431,H2443=178,H2219=155,H2164=51,H2269=6,W1033=77,W1010=14,W1000=11,W1050=10,W1073=10,W1024=8,W1035=7,W1036=6,W1057=1,W1074=0，Hint=821 Warning=144",
