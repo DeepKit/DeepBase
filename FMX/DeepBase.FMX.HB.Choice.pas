@@ -803,7 +803,7 @@ begin
   DigitKey := -1;
   InputSrc := cisKeyboard;
 
-  if KeyChar in ['0'..'9'] then
+  if CharInSet(KeyChar, ['0'..'9']) then
   begin
     DigitKey := Ord(KeyChar) - Ord('0');
   end

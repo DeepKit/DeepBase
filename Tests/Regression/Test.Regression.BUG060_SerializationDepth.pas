@@ -20,6 +20,7 @@ interface
 uses
   System.SysUtils,
   DUnitX.TestFramework,
+  DeepBase.Serialization,
   Test.Regression.Base;
 
 type
@@ -30,6 +31,7 @@ type
   ///   ② 属性必须是 **published** —— 实测 public + [Serialize] 抛「未找到任何可序列化属性」，
   ///      published + [Serialize] 才序列化成功（DeepBase.Serialization.pas:1153-1157 的提示
   ///      「为类启用 {$M+}」指的就是这件事）。
+  {$M+}
   [Serializable]
   TDepthProbeNode = class
   private
@@ -39,6 +41,7 @@ type
     [Serialize('tag')] published property Tag: Integer read FTag write FTag;
     [Serialize('child')] published property Child: TDepthProbeNode read FChild write FChild;
   end;
+  {$M-}
 
   [TestFixture]
   [Category('Regression')]
@@ -65,7 +68,6 @@ implementation
 
 uses
   System.IOUtils,
-  DeepBase.Serialization,
   Test.DeepBase.TestPaths;
 
 { TBug060_SerializationDepthTest }

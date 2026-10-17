@@ -68,7 +68,7 @@ type
     FDownloadCalled: Boolean;
   public
     constructor Create(AOwner: TComponent; ASimulateSuccess: Boolean = True;
-      ASimulateProgress: Boolean = True);
+      ASimulateProgress: Boolean = True); reintroduce;
 
     // 改前写的是 `override`（E2170 Cannot override a non-virtual method）：产品侧
     // `TFMXAutoUpdater.DownloadAndInstall`（FMX/DeepBase.FMX.AutoUpdater.pas:77）是**非虚**方法。

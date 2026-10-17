@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   Test.DeepBase.DataPlatform - Data Platform v0.7 Unit Tests
   ============================================================================ }
 
@@ -20,7 +20,7 @@ type
     function GetMessageType: TMsgTypeMapping; override;
     function GetTimestamp: TTimestampMapping; override;
   public
-    constructor Create;
+    constructor Create; reintroduce;
   end;
 
   [TestFixture]

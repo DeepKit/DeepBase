@@ -1,4 +1,4 @@
-﻿unit Test.DeepBase.CLI.Pipeline;
+unit Test.DeepBase.CLI.Pipeline;
 
 {*******************************************************************************
   Unit Tests for DeepBase.CLI.Pipeline
@@ -1297,10 +1297,9 @@ begin
   end;
 end;
 
-{$ENDIF}
-
-end.
-
 initialization
   TDUnitX.RegisterTestFixture(TTestCLIPipeline);
+
+{$ENDIF}
+
 end.

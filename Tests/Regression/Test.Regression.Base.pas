@@ -23,6 +23,17 @@ uses
 
 type
   /// <summary>
+  /// 测试方法描述自定义属性，消除 W1074 编译器警告
+  /// </summary>
+  DescriptionAttribute = class(TCustomAttribute)
+  private
+    FDescription: string;
+  public
+    constructor Create(const ADescription: string);
+    property Description: string read FDescription;
+  end;
+
+  /// <summary>
   /// 回归测试基类
   /// 所有回归测试应继承此类以获得统一的测试基础设施
   /// </summary>
@@ -123,6 +134,14 @@ uses
   Winapi.PsAPI,
   {$ENDIF}
   System.Diagnostics;
+
+{ DescriptionAttribute }
+
+constructor DescriptionAttribute.Create(const ADescription: string);
+begin
+  inherited Create;
+  FDescription := ADescription;
+end;
 
 { TRegressionTestBase }
 

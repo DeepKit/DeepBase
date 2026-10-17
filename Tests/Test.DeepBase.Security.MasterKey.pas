@@ -279,6 +279,8 @@ begin
         Exit('the ' + ARole + ' reports a DACL that cannot be parsed');
 
       Result := Format('%d entries', [Dacl.AceCount]);
+      Flags := 0;
+      TrusteeIsThisUser := False;
       for I := 0 to Dacl.AceCount - 1 do
       begin
         Assert.IsTrue(GetAce(Dacl, I, Ace),

@@ -21,6 +21,7 @@ interface
 uses
   System.SysUtils,
   DUnitX.TestFramework,
+  DeepBase.Serialization,
   Test.Regression.Base;
 
 type
@@ -62,7 +63,6 @@ implementation
 
 uses
   System.IOUtils,
-  DeepBase.Serialization,
   Test.DeepBase.TestPaths;
 
 { TBug059_JsonDeserializationTypeTest }

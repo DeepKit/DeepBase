@@ -250,6 +250,7 @@ begin
   end;
 end;
 
+{$WARN SYMBOL_DEPRECATED OFF}
 procedure TFMXUpdateDialog.BtnSkipClick(Sender: TObject);
 begin
   if MessageDlg('Skip this version? You can check for updates later in settings.',
