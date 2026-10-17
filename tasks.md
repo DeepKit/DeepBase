@@ -11,28 +11,30 @@
 - 单测基线: 全量 5047 found / 5035 passed / 7 failed（证据 `.tmp/mcverify/fullrun.log`，ORPHANFIX 验收）；HEAD `21c9855`
 - 已闭环（已迁 `history.md`）: WO-20260903-001 · WO-20260902-001/002 · WO-20260904-001/002R/003/004/005R · WO-20260905-001/002 · CLASSG-R · ORPHANFIX · CDPSKELETON · WAKEWORDLEAK · EMPTYTEST
 - 在途工单:
-  - ✅ `docs/WO-20261011-甲-META01-元系统阻断级修复工单.md` + `docs/WO-20261012-甲-META01R1-F1返工与提交工单.md`（开发甲）：R1 复验通过，两笔提交已执行（cd52161/e84dfed）
-  - 🔧 `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`：甲部分（F2+Property6+建档）主控验收通过待提交；乙 P3（A1~A5）进行中
-  - 🔧 `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`：甲部分 ✅ 关闭；乙 P3（A1~A5）主控验收通过待提交
-  - ✅ `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5 完成交付，回执 `CodeReview/20261013-AUDIT-乙-P3ARCH02-交付回执.md`）
-  - ✅ `docs/ui/work-orders/WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单.md`（唯一开发乙）：T1~T6 串行全量完工原子提交；T7 验收无遗留已关闭；§七-NOISE 补做段完工（主控验收通过）；§八-PIPELINE 补做段完工（裁定默认注册，CLI.Pipeline 55/55 全过 0 泄漏 + 自定义 Filter 路由与生命周期修复，双模式门禁 EXIT=0，报告已就绪）
+ - ✅ `docs/WO-20261011-甲-META01-元系统阻断级修复工单.md` + `docs/WO-20261012-甲-META01R1-F1返工与提交工单.md`（开发甲）：R1 复验通过，两笔提交已执行（cd52161/e84dfed）
+ - ✅ `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`（甲部分 F2+Property6+建档：验收结论 `CodeReview/20261012-AUDIT-主控-BIG01-验收结论.md`，`0c5a169` 入账；乙 P3 = P3ARCH02 A1~A5：验收结论 `CodeReview/20261013-AUDIT-主控-P3ARCH02-验收结论.md`，`de7270c` 入账——两行旧记录合并于此）
+ - ✅ `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5 完成交付，回执 `CodeReview/20261013-AUDIT-乙-P3ARCH02-交付回执.md`）
+ - ✅ `docs/ui/work-orders/WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单.md`（唯一开发乙）：T1~T6 串行全量完工原子提交；T7 验收无遗留已关闭；§七-NOISE 补做段完工（主控验收通过）；§八-PIPELINE 补做段完工（裁定默认注册，CLI.Pipeline 55/55 全过 0 泄漏 + 自定义 Filter 路由与生命周期修复，双模式门禁 EXIT=0，报告已就绪）
+ - 🔧 `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（唯一开发乙，P1，2026-10-17 派）：Timeout.PBT Property6 AV 崩进程 + HB Gate#2/#6 + BUG009/054/059/060 _Exists——先取证后修，须跑出 DUnitX 汇总行
+ - 🔧 `docs/WO-20261014-甲-FEAT01-Features审计工单.md`（**承接改判乙**，2026-10-17：原派甲闲置 3 天无交付 + 老板「一个开发」指令 ⇒ 改判唯一开发乙；排在 FLAKYAV 之后串行；先出缺口清单再动手）
+ - ⏸ `docs/WO-20261013-乙-PG01-PG真库联机验证工单.md`（开发乙）：**卡在老板输入**——连接串四件套（host/端口/库名/用户/密码），工单明文「拿到前本单不开工」；CR-003/CR-014 两行随本单转正
 
 ## 登记债务（待治理）
 
 - **DEBT-20260905-001** ⏸ `DeepBase.DataBinding.pas:109` / `DeepBase.Services.Interfaces.pas:47` 占位 GUID `{A1B2C3D4-...}` 复用（待接口治理统一换发）
 - **BLOCKED-39X-DATA** ⏸ 3.9.x 列签名待 dump（WO-20260902-002 FIX-D 占位 `e4a7b3c9f1`）
 - **CR-606** ⏸ Perception 两测试 VM 图形会话允许红（StaticPair/InjectedBitmap）
-- **新增** ⏸ flaky/AV 未定位：HB Gate#2 帧预算、Gate#6 句柄、`BUG009/054/059/060 _Exists`、`Timeout.PBT Property6` AV（疑 ASLR）——甲乙两单均未覆盖，待下批
+- **新增** ✅ 已派：flaky/AV 未定位四项（HB Gate#2 帧预算、Gate#6 句柄、`BUG009/054/059/060 _Exists`、`Timeout.PBT Property6` AV 疑 ASLR）⇒ `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（先取证后修；history.md:2151 称 Property6 已修与实证矛盾——实证为 10-17 四轮双树均在 doQry CLI 段后崩进程，以实证为准）
 
 ## 一、🔧 P0 待环境验证转正（乙 A5 跟进）
 
 | ID | 验证动作 | 涉及 | 状态 | 结论措辞 |
 |---|---|---|---|---|
 | CR-002 | POSIX 冒烟不可验（CI Windows-only 自举无执行面） | Core\DeepBase.Crypto.OpenSSL.pas | ⏸ 挂起 | 因 CI 运行环境仅配置 Windows-latest 节点，POSIX 构建与冒烟测试当前不可执行，标记为挂起待跨平台 CI 矩阵建立 |
-| CR-003 | PG 实测出队（需真库） | Persistence\DeepBase.DB.JobQueue.pas | 🔧待联调 | 老板 2026-10-13 已批真库，待连接串，见 WO-20261013-乙-PG01 |
+| CR-003 | PG 实测出队（需真库） | Persistence\DeepBase.DB.JobQueue.pas | ⏸ 卡老板输入 | 老板 2026-10-13 已批真库，**待连接串四件套**（host/端口/库名/用户/密码），见 WO-20261013-乙-PG01（拿到前不开工） |
 | CR-005 | >2^53 专项用例（BUG338 测的是 Trim）| doQry\src\uDoQryExecutor.pas | ✅已验 | 甲 M8 已补 `CR005_DoQryInt64Precision` 3 用例通过 |
 | CR-006/007/012 | 运行时用例；verify_doqry 独立编译验证 | doQry\uDoQryLegacy.pas | ✅ 已验 | .\Scripts\verify_doqry.ps1 独立编译验证 ALL PASS 且已纳入 CI 脚本 |
-| CR-014 | PG 实测删除用户/角色事务路径 | Authorization.FireDAC | 🔧待联调 | 老板 2026-10-13 已批真库，待连接串，见 WO-20261013-乙-PG01 |
+| CR-014 | PG 实测删除用户/角色事务路径 | Authorization.FireDAC | ⏸ 卡老板输入 | 老板 2026-10-13 已批真库，**待连接串四件套**（host/端口/库名/用户/密码），见 WO-20261013-乙-PG01（拿到前不开工） |
 
 ## 二、🟠 审计剩余高优（乙 A4；C-CON-03 已关闭）
 
@@ -60,7 +62,7 @@
 
 ### Features 待审（F3→F9，20260825 交接文档优先级；9 月 A/B/C/D 战役部分覆盖，缺口待清点）
 
-> 已派单：`docs/WO-20261014-甲-FEAT01-Features审计工单.md`（开发甲：先出缺口清单再动手，顺带 F1 小修）
+> 已派单：`docs/WO-20261014-甲-FEAT01-Features审计工单.md`（**承接改判唯一开发乙**，2026-10-17：原派甲闲置 3 天 + 老板「一个开发」指令；先出缺口清单再动手，顺带 F1 小修；排在 FLAKYAV 之后）
 
 - F3 Commerce · F4 Desktop + Inference · F6–F7 IntentClarification · F8–F9 Speech · Governance / DeepFlow 独立审阅
 
