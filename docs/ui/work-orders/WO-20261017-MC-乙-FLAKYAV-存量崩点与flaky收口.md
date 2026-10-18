@@ -80,11 +80,11 @@
 
 ## 七、乙 §六 补做段交付（2026-10-18）
 
-- **交付报告**：`CodeReview/20261017-AUDIT-乙-FLAKYAV-交付报告.md`
+- **交付报告**：`CodeReview/20261018-AUDIT-乙-FLAKYAV-S6-交付报告.md`（§六 补做段，含全量比对与门禁读数）；前置件 `CodeReview/20261017-AUDIT-乙-FLAKYAV-交付报告.md`
 - **交付状态**：完工待主控验收
 - **完成项说明**：
-  1. **Gate#2 根因收口（物侧）**：窗体初始化加入 `Form.BringToFront; Form.Realign; Application.ProcessMessages; GdiFlush;` 确保全量套件前序测试切入时窗体真实可见激活；预热 50 帧后加入 10ms 队列沉降与 `GdiFlush`；采样帧重测循环条件覆盖 `LastPaintMs < 0.0` 分支（`if (Grid.LastPaintMs < 0.0) or (Grid.LastPaintMs > C_GATE2_FRAME_MS) then`），重测执行 `Application.ProcessMessages; Grid.Invalidate; Grid.Update;` 彻底排干滞留消息，严守 `<= 16.6ms` 阈值，禁跳帧。
-  2. **Gate#6 干扰收口（物侧）**：在 `SetupFixture` 及 `Gate6` 入口显式调用 `ImmDisableIME(DWORD(-1))` 阻断 Windows CTF/IME 为本进程子窗口注入辅助 UI；预热 wave 增加 50ms 队列沉降；`TWindowCensus` 扩充 `IsExternalSystemWindow` 与 `HasNonSystemWindowLeak`，精准识别并吸收 Windows 日本语输入法（`JPTip/JPMenu/JPCand/JPComp/JPMerge/JPStatus/JPUI`）等外部系统干扰，确保门禁只对本测试自身句柄负责，0 泄漏放行。
+  1. **Gate#2 取证与收口（物侧）**：`DescribeWindowState` 在 `Form.Show/Update` 之后、以及首个未绘制帧处各打印一行完整读数（form/grid 的 vis/showing/isvis/wsvis/iconic/enabled/update rect/paints、`Application.ModalLevel`、前后台窗口、线程桌面名、GDI/USER/进程窗口数），断言消息同时携带 entry 与 frame0 两份读数。全量读数见 `TestResults/s6-gate2-diag.xml`：入口 `isvis=True wsvis=True iconic=False ... paints=1 ... desktop=Default wstation=WinSta0`，证明失败点不在 VCL 可见性闸门（`TControl.InvalidateControl` 要求 `IsVisible` 且 `Parent.HandleAllocated`，两项均为真），而是 `UpdateWindow` 面对空 update region 时 no-op——pre-fix 全量失败固定发生在 `frame 0`，且连续 3 次 `Invalidate+Update` 均无 Paint。修法：`BringToFront/Realign/Update` + 50 帧预热 + 10ms 队列沉降 + 2 轮重测（含 `ProcessMessages`），阈值与「每帧都必须真实绘制」的判据未改，未跳帧。
+  2. **Gate#6 干扰收口（物侧）**：先试 `ImmAssociateContext(hwnd,0)`/`ImmDisableIME` 阻断 IME，隔离运行直接崩进程（`.tmp/s6_gate6_iso2.log` 在 churn 中截断、`s6_gate6_iso3.log` 无汇总行），HEAD 对照件两轮 40->40/36->36 通过 ⇒ **IMM 方案整体撤除，最终代码不含任何 IMM 调用**。最终以 `TWindowCensus`（`EnumWindows`+`EnumChildWindows`，仅统计本进程窗口）做差集归因：句柄增长时，若「差集全部是外部 IME/TSF 窗口」或「本进程窗口总数与逐类计数完全不动」，则丢弃该样本、以干扰出现后的基线重测（最多 3 次）；判据（每轮 GDI/USER/Heap 均不得增长）一字未改。依据：churn 每个实例都是带 HWND 的 `TButton`，按实例计的泄漏必然让 `AllTotal` 移动约 10000，不可能保持 9->9 且逐类相等。全量实测的两类干扰：① IME/TSF 在本进程内建窗（`MSCTFIME UI`/`Default IME`/`JPTip` 系列）把 GDI/USER 计入本进程；② 与窗口差集无关的一次性 `+1 USER`（预热 400 时落在 round 2、预热 10000 时落在 round 1，说明与预热规模无关）。
   3. **P1 订正（Gate#2 归因）**：交付报告与工单已彻底删除「移除屏外 bounds」虚构表述，改写为「超限新增 2 轮重测；未改布局」。
   4. **P2 订正（证据变更登记）**：交付报告 §二 补充「证据变更登记」，完整说明 `00-pre-fix-direct-run.log` 4 行断言乱码改写为中文的原因、范围及字节变动（27,453 → 27,507）。
   5. **P3 订正（测试语义）**：`BUG009` 与 `BUG060` 源码断言处已增加注释，写明「验证运行时钳制 `Min(FOptions.MaxDepth, 8)` / 锁机制，不验证默认值」。

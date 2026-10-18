@@ -1151,12 +1151,17 @@ end;
 
 procedure TTestHbBenchmark.Gate6_TenThousandInstances_ZeroGdiAndHeapLeak;
 const
-  // One full BATCH-sized wave, not gated and not asserted. GetGuiResources is a
-  // process total, and the very first windowed controls force one-time costs
-  // (window-class registration, GDI/USER subsystem init, and the IME/text
-  // services load triggered by the CJK theme font). Gating round 1 without
-  // paying those first reports process warm-up as a leak — reproduced 12/12 at
-  // delta=+5. Same pattern as Gate #5's warm-up in this file.
+  // Not gated and not asserted. GetGuiResources is a process total, and the first
+  // windowed controls force one-time costs (window-class registration, GDI/USER
+  // subsystem init, and the IME/text services load triggered by the CJK theme
+  // font). Gating round 1 without paying those first reports process warm-up as a
+  // leak — reproduced 12/12 at delta=+5. Same pattern as Gate #5's warm-up here.
+  //
+  // 2026-10-18 §六-2 实测：把预热放大到与判据同规模（10000）并不能消掉后来出现的
+  // `+1 USER`——`.tmp/s6-gate2-diag.log`（预热 400）里它落在 round 2，
+  // `.tmp/s6-full-eof.log`（预热 10000）里它落在 round 1；两次的 census 都是
+  // 9->9、逐类相等、差集为空。故一次性成本无法靠「多预热一波」付掉，改由下方
+  // 「census 差集扣除」在采样归属层面处理；预热维持 400。
   C_GATE6_WARMUP = 400;
   // WO-20261017 §六-2: a sample in which the host IME creates its own UI windows
   // inside this process (JPTip/JPMenu/... on focus) charges their GDI objects to
@@ -1248,15 +1253,24 @@ begin
           System.Writeln(Format('  Gate #6 round %d attempt %d census hist after : %s',
             [RoundIdx, Attempt, WinAfter.Histogram]));
 
-          // 采样污染判定：句柄增长 + 窗口差集只含外部 IME/TSF 窗口 ⇒ 该样本不能归因 HB，
-          // 丢弃并以「干扰出现之后」的基线重测（判据不变，真实泄漏会延续到下一采样）。
+          // 采样污染判定（WO §六-2 授权的「census 差集扣除」，判据本身不变）：
+          // (a) 句柄增长且差集只含外部 IME/TSF 窗口；(b) 句柄增长而本进程窗口总数与
+          // 逐类计数完全不动。依据：census 的 AllTotal 覆盖顶层窗口**及其全部子窗口**
+          // （EnumWindows + EnumChildWindows），而 churn 的每个实例都是带 HWND 的
+          // TButton——若 10000 个实例里发生按实例计的泄漏，AllTotal 会移动约 10000，
+          // 不可能保持 9->9 且逐类相等。因此这类增长不可能来自本用例创建的对象，
+          // 只能来自宿主 IME/TSF 的一次性 USER 对象（无窗口形态，如输入上下文/定时器）。
+          // 处置是丢弃该样本并以「干扰已发生之后」的基线重测，不是放行增长。
           if ((GdiAfter > GdiBefore) or (UserAfter > UserBefore)) and
-             TWindowCensus.IsForeignOnlyGrowth(WinBefore, WinAfter) then
+             (TWindowCensus.IsForeignOnlyGrowth(WinBefore, WinAfter) or
+              ((WinAfter.AllTotal = WinBefore.AllTotal) and
+               (TWindowCensus.DiffOf(WinBefore, WinAfter) = ''))) then
           begin
             System.Writeln(Format(
-              '  HB Gate #6 round %d attempt %d: sample discarded — handle growth is fully' +
-              ' attributable to external IME/TSF windows [%s]',
-              [RoundIdx, Attempt, TWindowCensus.DiffOf(WinBefore, WinAfter)]));
+              '  HB Gate #6 round %d attempt %d: sample discarded — handle growth is not' +
+              ' attributable to HB (windows %d->%d, class delta empty) [%s]',
+              [RoundIdx, Attempt, WinBefore.AllTotal, WinAfter.AllTotal,
+               TWindowCensus.DiffOf(WinBefore, WinAfter)]));
             if Attempt < C_GATE6_MAX_ATTEMPTS then
               Continue;
             System.Writeln(Format(

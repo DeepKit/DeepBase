@@ -15,7 +15,7 @@
  - ✅ `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`（甲部分 F2+Property6+建档：验收结论 `CodeReview/20261012-AUDIT-主控-BIG01-验收结论.md`，`0c5a169` 入账；乙 P3 = P3ARCH02 A1~A5：验收结论 `CodeReview/20261013-AUDIT-主控-P3ARCH02-验收结论.md`，`de7270c` 入账——两行旧记录合并于此）
  - ✅ `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5 完成交付，回执 `CodeReview/20261013-AUDIT-乙-P3ARCH02-交付回执.md`）
  - ✅ `docs/ui/work-orders/WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单.md`（唯一开发乙）：T1~T6 串行全量完工原子提交；T7 验收无遗留已关闭；§七-NOISE 补做段完工（主控验收通过）；§八-PIPELINE 补做段完工（裁定默认注册，CLI.Pipeline 55/55 全过 0 泄漏 + 自定义 Filter 路由与生命周期修复，双模式门禁 EXIT=0，报告已就绪）
- - 🔧 `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（唯一开发乙，P1，§六补做完工待主控验收）：Gate#2 窗体激活沉降+重测覆盖 <0 根治；Gate#6 注入阻断+census 外部系统窗口吸收；BUG009/060 语义注释已补；stdin 管道与 REPL 非阻塞跳出已加固；六大门禁全绿；报告已就绪
+ - 🔧 `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（唯一开发乙，P1，§六补做完工待主控验收）：Gate#2 诊断读数固化+重测覆盖 <0（全量 s6-gate2-diag 已绿）；Gate#6 改 census 差集扣除（IMM 方案实测崩进程已撤除，判据未动）；BUG009/060 语义注释已补；stdin 管道与 REPL 非阻塞跳出已加固；六大门禁全绿；报告已就绪
  - 🔧 `docs/WO-20261014-甲-FEAT01-Features审计工单.md`（**承接改判乙**，2026-10-17：原派甲闲置 3 天无交付 + 老板「一个开发」指令 ⇒ 改判唯一开发乙；排在 FLAKYAV 之后串行；先出缺口清单再动手）
  - ⏸ `docs/WO-20261013-乙-PG01-PG真库联机验证工单.md`（开发乙）：**卡在老板输入**——连接串四件套（host/端口/库名/用户/密码），工单明文「拿到前本单不开工」；CR-003/CR-014 两行随本单转正
 
