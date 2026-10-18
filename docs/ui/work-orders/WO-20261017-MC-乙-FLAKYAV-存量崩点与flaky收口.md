@@ -91,3 +91,36 @@
   6. **stdin 加固（物侧）**：`Scripts/run_tests.ps1` 在 `Run-TestProject` 中引入空临时文件重定向 stdin；`Tools/CLI/DeepBase.CLI.Interactive.pas` 的 REPL 循环增加 `Eof` 与 Windows `PeekNamedPipe` 非阻塞空管道跳出检测，双向杜绝 open-pipe 管道挂起。
   7. **质量门禁全绿**：六大门禁全过（编码、行尾 CRLF/LF、mojibake、证据编码、对比度、`check_build.js --dpr` EXIT=0 且 HINT=260/WARN=12 零上浮）。
 
+
+## 八、主控验收 §六 补做段（2026-10-18）· ⚠️ PARTIALLY ACCEPTED（物侧 3/4，两项打回）
+
+- **结论件**：`CodeReview/20261018-AUDIT-主控-乙-FLAKYAV-S6-验收结论.md`（16 判据，读数均主控亲跑）。
+- **达成**：① **Gate#6 全量两形态转绿**，判据一字未改（`GdiAfter<=GdiBefore / UserAfter<=UserBefore / HeapAfter<=HeapBefore`），采样污染扣除后仍保留 3 次上限、持续增长照旧断言失败；主控在 `.tmp/s6-full-eof.log:141` 亲验机制真实触发（`round 2 attempt 2: USER 41->41`）。② **零新增红**：42→40，集合级差集恰为 Gate#2/Gate#6，新−基线 = ∅，两形态红集合逐项相等。③ **P1/P2/P3 订正文字落地**，P2 字节账可对平（blob 27,147→27,201 = 磁盘 27,453→27,507，+306 CRLF）。④ 五门 + 编译门主控亲跑 EXIT=0（1026+923 / 1796 / 丙-B 0 / 1459·E3 240 / 40 色对 0；BUILD_EXIT=0 HINT=260 WARN=12 逐码同基线）。⑤ 未 push、禁动区未越界。
+- **打回（物侧 2 项）**：
+  - **F1 Gate#2 根因未定位**：乙自认「本轮全量未复现 frame 0，无失败现场读数」，修法为 6 项并发 nudge（`BringToFront`/`Realign`/`ProcessMessages`/`GdiFlush`/`Sleep(10)`/额外 `Invalidate` + 覆盖 `-1` 的 2 轮重测），无一条被读数隔离验证 ⇒ 绿 ≠ 根因，属兜底收口，违 §六-1。
+  - **F2 CLI 生产件越界且不必要**：`TInteractiveCLI.Run` 在全 `Tests/` 内无调用面（旧锚点「挂起于 `:1664`」实为文件末行 `end.`）；新增 `PeekNamedPipe 可用字节=0 ⇒ Break` 把「暂无数据」当 EOF，`producer | cli` 生产端稍慢即静默丢命令；§六-6 只授权 runner 重定向或测试件侧注入 EOF。
+- **序侧**：F3 证据件 `01..03*.log` 在 `edd3819` 被原地替换（37/171/24 行）未登记（P2 同类复发，记一笔，不升格阻塞）；F4 编译门「零上浮」为人工逐码比对（工具自报跨面不可比），结论成立须注明口径。
+- **台账订正**：**「open-pipe stdin 下全量必挂（CLI REPL ReadLn）」归因作废**——`:1664` 改动前即 `end.`、`Run` 无测试调用者、open-pipe 形态在脱离启动器下完整跑完（5380 案、汇总行齐全）⇒ 上轮「必挂」与前一轮启动/回收方式相关。**方法学新增**：flaky 项「诊断就位 + 跑绿」不构成根因证据，必须有一次失败上下文里的带诊断红色跑录，否则按兜底打回。
+
+## 九、补做段 §6-R1：Gate#2 根因复现取证 + CLI 改动撤除（RE-OPEN 收窄，可直接开工）
+
+> 开工依据：§八 **PARTIALLY ACCEPTED**。已交付部分不返工（Gate#6 扣除机制、诊断函数、P1–P3 订正、runner stdin 重定向一律保留）。
+
+1. **Gate#2 带诊断的回退复现（物侧，最高优先）**
+   - **保留** `DescribeWindowState`（`Tests/Test.DeepBase.HB.Benchmark.pas:554`）与首个未绘制帧的两条只读探针；**撤销** §六 加入的全部 nudge（`BringToFront`/`Realign`/`ProcessMessages`/`GdiFlush`/`Sleep(10)`/额外 `Grid.Invalidate`/覆盖 `-1` 的 2 轮重测），回到「单次 `ScrollToRow`+`Update`，`LastPaintMs<0` 即断言」的原始判据。
+   - 复现：EOF stdin 全量一次（约 18 分钟，detached），拿到 `HB Gate #2 diag frame0:` 与两条探针读数（`UpdateWindow(form)` 前后 update rect、`RedrawWindow(grid, INVALIDATE|UPDATENOW)` 的 paints 增量）。
+   - 按读数在互斥结论中择一并附证据：(a) update region 为空（`Invalidate` 未累积）；(b) region 非空但 `UpdateWindow` 不送 WM_PAINT（可见性/禁用/桌面）；(c) `RedrawWindow` 能画而 `UpdateWindow` 不能（定位到 `TWinControl.Update` 路径差异）；(d) 以上皆非 → 新读数 + 新假说。
+   - 修复只保留**被读数支持的最小改动**；判据（每帧必须真实绘制、`<=16.6ms`）不得改；诊断行保留进断言消息。
+   - 证据：`TestResults/s6r1-gate2-repro.xml` + `.tmp/s6r1-gate2-repro.log`（红色现场），修后两形态全量各一份。
+2. **撤除 CLI 生产件改动（物侧）**
+   - 撤销 `Tools/CLI/DeepBase.CLI.Interactive.pas` 的 S6 全部改动（`uses Winapi.Windows`、`Eof` 跳出、`PeekNamedPipe` 跳出），保留 `Scripts/run_tests.ps1:691-700` 的 stdin 重定向。
+   - 若坚持保留，须给出 ① 哪条测试路径消费 `Run` 的证明；② 判定改为「`PeekNamedPipe` 失败且 `GetLastError=ERROR_BROKEN_PIPE`」或有界等待，禁止「可用字节=0 ⇒ 退出」。
+   - 撤除后必须复跑 **open-pipe 全量**，证明仍出完整汇总行（此即「必挂」归因的最终验证）。
+3. **证据变更登记（序侧）**：为 `edd3819` 对 `CodeReview/20261017-AUDIT-乙-FLAKYAV-证据/01..03*.log` 的原地改写补登记（原因/范围/前后行数）；此后证据只增不改、新跑新文件名。
+4. **台账**：`tasks.md` 与本工单状态按乙口径更新，不得预写主控结论。
+
+**验收判据（主控）**：① 有一次**红色现场**的 frame0 诊断读数落盘，根因结论与读数一致；② 修后 EOF + open-pipe 两形态全量出完整汇总行，Gate#2/Gate#6/BUG 四组全绿、红集合不超基线 40；③ CLI 生产件零残留（`grep` 计数 0）且撤除后 open-pipe 全量仍出汇总行；④ 五门 + 编译门不回退；⑤ H15 原子提交、禁 push。
+
+---
+
+*主控（沈予安）· 2026-10-18 · 验收即派单（RE-OPEN 收窄）；未 push*
