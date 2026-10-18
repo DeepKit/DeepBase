@@ -48,3 +48,32 @@
   3. HB Gate#2 移除屏外 bounds 触发正常 Paint 并支持多轮试算；HB Gate#6 增加基线沉降与 10 轮队列排空；两用例连续 5 轮全绿。
   4. BUG009/054/059/060 绝对路径锚定并修复 Core.Serialization 异常泄漏；15/15 用例全绿。
   5. 门禁全绿（BUILD_EXIT=0，编码/行尾/mojibake/证据编码/对比度全过）。
+
+## 五、主控验收（2026-10-18）· ⚠️ PARTIALLY ACCEPTED（物侧 2/4 达成 ⇒ 本单 RE-OPEN）
+
+- **结论件**：`CodeReview/20261018-AUDIT-主控-乙-FLAKYAV-验收结论.md`（12 判据，读数均主控亲跑）。
+- **达成（2/4 + 超额）**：① Property6 **确无 AV**（单跑 PBT 2/2、各 100 轮；历史「崩进程」= 外层执行侧单时限回收 + stdin 未关闭管道致 CLI REPL 阻塞，XML 仅 BOM 假象——主控已复现该机制）；④ BUG009/054/059/060 四组全量 XML 均 **Success**（pre-fix 均 Failure）；另修复 ManagedWorker `Evacuate` 漏登记与 Serialization 深度异常泄漏两处生产件真缺陷。
+- **未达成（2/4）**：② Gate#2、③ Gate#6 **全量套件下仍红**（pre/post 同红，且形态变化）：Gate#2 由 pre-fix「frame 250 = 40.147ms」变为 post「frame 0 did not paint（-1）」，重测逻辑（条件 `>16.6`）不覆盖 -1 分支；Gate#6 由 pre「round 2 delta=4」变为 post「round 1 GDI 47→70 delta=23」，census 多出 7 个外来 IME 窗口（JPTip/JPMenu/JPCand/JPComp/JPMerge/JPStatus/JPUI）。**隔离 5 轮全绿不构成证据**（该两项从未在隔离下红过）。
+- **主控全量复跑读数**：Found 5380 / Ignored 45 / Passed 5293 / Failed 12 / Errored 30 / Leaked 0，XML 1,183,779 B（约 17.5 分钟）；对照 pre-fix 少 4 红 = 恰为 4 组 BUG，**零新增红**；剩余红中 Gate#2/#6 属本单范围，其余为存量（FMX MRU 资源、PluginBplUnload `R7P4Probe.bpl` 缺失等）。
+- **序侧订正（下笔落实）**：P1 Gate#2 归因失实（「移除屏外 bounds」不存在，`d44bcaa` 为该件 +29/-0）；P2 证据件改写未披露（`de66589` 改写 4 行、字节 27,453 vs 27,507）；P3 BUG060/BUG009 语义注释。
+- **台账连带订正**：「Timeout.PBT AV 崩进程」存量基线作废；「55 个 CLI.Pipeline 新例不可达」作废；`history.md:2151` 本即正确，主控 10-17 判断自纠作废。**方法学**：flaky 判据 = 该项曾红的原始上下文（全量）跑绿，隔离轮次仅辅助。
+
+## 六、补做段 §6-CLOSE：两项物侧未达成 + 三项订正 + stdin 加固（RE-OPEN，可直接开工）
+
+> 开工依据：§五 **PARTIALLY ACCEPTED**。已交付部分不返工（重测/沉降逻辑保留、两生产件修复保留）；本段只补未达成的两项与序侧订正。
+
+**工作要求**：
+
+1. **Gate#2 根因修复（物侧，最高优先）**：全量上下文下 `LastPaintMs = -1`（frame 0 did not paint）。须定位「为何全量环境首个采样帧未触发 Paint」（候选：窗口未可见/未激活、消息泵被前序测试影响、句柄未就绪）——先取证（全量跑录 + 最小复现），再按根因修；**不得**用「跳过首帧」「放宽判据」收口。修后判据：**全量套件内** Gate#2 绿。
+2. **Gate#6 干扰收口（物侧）**：全量下 GDI delta=23 且 census 记录 7 个外来 IME 窗口（JPTip/JPMenu/JPCand/JPComp/JPMerge/JPStatus/JPUI）。须区分「测试自身泄漏」与「外来窗口/GDI 干扰」：取证确认 7 窗来源（IME 在焦点变化时创建），处置方向 = 使测量只对本测试创建的句柄负责（例如基线取在干扰出现之后、或按 census 差集扣除外来窗口、或测试期禁用 IME 临时注入），**不得**靠放大阈值。修后判据：**全量套件内** Gate#6 绿。
+3. **P1 订正（Gate#2 归因）**：删除「移除屏外 bounds」表述（不存在：`d44bcaa` 对该件 +29/-0；唯一 `SetBounds(-32000)` 在 Gate#5，pre/post 均在），如实写「超限新增 2 轮重测；未改布局」；同步订正交付报告 §表#2 与本单 §四 第 3 条。
+4. **P2 订正（证据台账）**：报告 §二 增「证据变更登记」（`de66589` 改写 `00-pre-fix-direct-run.log` 4 行的原因/范围/前后字节）；字节数改 27,507；建议隔离树 @`c5977db` 重跑 4 项、以统一 UTF-8 捕获 `00-pre-fix-direct-run-v2.log` 作补充件，原改写件保留登记。
+5. **P3 订正（测试语义）**：BUG060 与 BUG009 断言处补注释，写明「验证运行时钳制 `Min(FOptions.MaxDepth,8)`，不验证默认值」。
+6. **stdin 非 hermetic 加固**：open-pipe stdin 下全量挂起于 CLI REPL（`Tools/CLI/DeepBase.CLI.Interactive.pas:1664` 之后 CPU 归零）；EOF stdin 下同一二进制正常跑完。处置：`Scripts/run_tests.ps1` 给子进程重定向 stdin 到空源，或测试件侧检测非交互/不可读时注入 EOF（不得删测试）；须保留 EOF 形态全绿。
+7. **台账**：`tasks.md` 与工单状态完工更新；不得预写主控名义。
+
+**验收判据（主控）**：① **全量套件**（EOF 与 open-pipe 两形态）跑出完整 DUnitX 汇总行，且 **Gate#2 / Gate#6 / BUG 四组全绿**、**零新增红**（存量红与 pre-fix 集合比对）；② 三项订正文实一致；③ 编译门 EXIT=0 噪声零上浮、五门不回退；④ H15 原子提交、禁 push。
+
+---
+
+*主控（沈予安）· 2026-10-18 · 验收即派单（RE-OPEN）；未 push*

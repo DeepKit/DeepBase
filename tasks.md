@@ -15,7 +15,7 @@
  - ✅ `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`（甲部分 F2+Property6+建档：验收结论 `CodeReview/20261012-AUDIT-主控-BIG01-验收结论.md`，`0c5a169` 入账；乙 P3 = P3ARCH02 A1~A5：验收结论 `CodeReview/20261013-AUDIT-主控-P3ARCH02-验收结论.md`，`de7270c` 入账——两行旧记录合并于此）
  - ✅ `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5 完成交付，回执 `CodeReview/20261013-AUDIT-乙-P3ARCH02-交付回执.md`）
  - ✅ `docs/ui/work-orders/WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单.md`（唯一开发乙）：T1~T6 串行全量完工原子提交；T7 验收无遗留已关闭；§七-NOISE 补做段完工（主控验收通过）；§八-PIPELINE 补做段完工（裁定默认注册，CLI.Pipeline 55/55 全过 0 泄漏 + 自定义 Filter 路由与生命周期修复，双模式门禁 EXIT=0，报告已就绪）
- - 🟢 `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（唯一开发乙，P1，完工待主控验收）：纪律 〇 取证留档；坐实 Property6 并非 AV 崩进程（5380 案无换行缓冲+超时强杀假象，实测 100/100 全绿，且修复 ManagedWorker Evacuate 漏排空与内存泄漏隐患）；HB Gate#2 移除屏外 bounds 触发正常 Paint 并支持多轮试算；HB Gate#6 增加基线沉降与 10 轮队列排空，连续 5 轮全绿；BUG009/054/059/060 绝对路径锚定并修复 Core.Serialization 异常泄漏；门禁全绿（交付报告 `CodeReview/20261017-AUDIT-乙-FLAKYAV-交付报告.md`，commit `d44bcaa`）
+ - 🟠 `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（唯一开发乙，P1，**主控验收 PARTIALLY ACCEPTED → RE-OPEN §六**，结论件 `CodeReview/20261018-AUDIT-主控-乙-FLAKYAV-验收结论.md`）：**达成 2/4**——Property6 确无 AV（存量「崩进程」基线作废：外层时限回收 + stdin 未关管道致 CLI REPL 阻塞）；BUG009/054/059/060 全量 XML 均 Success；另修 ManagedWorker `Evacuate` 漏登记与 Serialization 深度异常泄漏。**未达成 2/4**——Gate#2（全量 `frame 0 did not paint` -1，重测不覆盖）、Gate#6（全量 GDI delta=23 + 7 个外来 IME 窗口），隔离 5 轮绿不构成证据。主控全量复跑 5380/45/5293/**12F+30E**/0 泄漏（较 pre-fix 少 4 红=恰为 4 组 BUG，零新增红）。§六 补做：2 项物侧 + 3 项序侧订正 + stdin 加固
  - 🔧 `docs/WO-20261014-甲-FEAT01-Features审计工单.md`（**承接改判乙**，2026-10-17：原派甲闲置 3 天无交付 + 老板「一个开发」指令 ⇒ 改判唯一开发乙；排在 FLAKYAV 之后串行；先出缺口清单再动手）
  - ⏸ `docs/WO-20261013-乙-PG01-PG真库联机验证工单.md`（开发乙）：**卡在老板输入**——连接串四件套（host/端口/库名/用户/密码），工单明文「拿到前本单不开工」；CR-003/CR-014 两行随本单转正
 
@@ -24,7 +24,7 @@
 - **DEBT-20260905-001** ⏸ `DeepBase.DataBinding.pas:109` / `DeepBase.Services.Interfaces.pas:47` 占位 GUID `{A1B2C3D4-...}` 复用（待接口治理统一换发）
 - **BLOCKED-39X-DATA** ⏸ 3.9.x 列签名待 dump（WO-20260902-002 FIX-D 占位 `e4a7b3c9f1`）
 - **CR-606** ⏸ Perception 两测试 VM 图形会话允许红（StaticPair/InjectedBitmap）
-- **新增** ✅ 已派：flaky/AV 未定位四项（HB Gate#2 帧预算、Gate#6 句柄、`BUG009/054/059/060 _Exists`、`Timeout.PBT Property6` AV 疑 ASLR）⇒ `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（已完工交付待主控验收）
+- **新增** 🟠 部分闭环：flaky/AV 四项 ⇒ `WO-20261017-MC-乙-FLAKYAV` **PARTIALLY ACCEPTED**（`CodeReview/20261018-AUDIT-主控-乙-FLAKYAV-验收结论.md`）：Property6（无 AV，基线订正）+ BUG009/054/059/060 **已闭环**；Gate#2/Gate#6 **全量下仍红**（RE-OPEN §六）。**Property6 确无 AV**——history.md:2151 本即正确，2026-10-17「与实证矛盾」判断作废；「全量套件崩进程」基线改记「外层执行侧时限回收启动器/杀子进程 + stdin 未关闭管道致 CLI REPL 阻塞 ⇒ XML 仅 BOM 的假象」
 
 ## 一、🔧 P0 待环境验证转正（乙 A5 跟进）
 
