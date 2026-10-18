@@ -140,3 +140,13 @@
 - 报告：`CodeReview/20261018-AUDIT-乙-FLAKYAV-S6R1-交付报告.md`。
 - 证据变更登记：`edd3819` 对 `CodeReview/20261017-AUDIT-乙-FLAKYAV-证据/01..03*.log` 原地替换，前→后行数 48→49 / 260→253 / 265→259（`wc -l`），已补登记；此后只增不改。
 
+
+## 十、§6-R1 主控验收与收口（2026-10-18 傍晚）· PARTIALLY ACCEPTED
+
+- **结论件**：`CodeReview/20261018-AUDIT-主控-乙-FLAKYAV-S6R1-验收结论.md`；乙交付报告 `CodeReview/20261018-AUDIT-乙-FLAKYAV-S6R1-交付报告.md`；提交 `2dfdc64`（未 push）。
+- **判据②③④⑤ 达成**：两形态全量（`s6r1-gate2-repro.xml` / `s6r1-openpipe-final.xml`）均 5384/36/5308/10/30/0，Gate#2/Gate#6/BUG 四组全绿，红集合与 S6 基线**逐项相等**（new−base=∅、两形态互差 ∅）；CLI 生产件已撤至与 `47f05f2` **零 diff**，open-pipe 全量完整跑完；五门 + 编译门在干净 worktree @`2dfdc64` 复现 EXIT=0、HINT=260 WARN=12 逐码同基线；H15 单笔显式 pathspec、未 push。
+- **判据①未达成 ⇒ B-1 挂起**：撤除全部 6 项 nudge 后 EOF 全量、open-pipe 全量、隔离跑三次**均未复现** `frame 0 did not paint`，`diag frame0` 分支 0 命中 ⇒ 拿不到红色现场读数，根因不可判定。**同轮实锤：撤除 nudge 后同样全绿 ⇒ S6 那批 nudge 与红色消失无因果**。Gate#2 现状 = 判据恢复原文（`LastPaintMs<0` 直接断言、阈值 16.6 未动）+ **零兜底** + 诊断与两条只读探针固化。
+- **B-1 挂起形态（不阻塞队列）**：探针已在位，下次自然复现即自动落盘 `diag frame0` + 探针读数；不得在无读数时强加新机制。
+- **序侧**：B-3 证据变更登记已补（`wc -l` 48/260/265，原件可自 `edd3819^` 取回）；首次 open-pipe 的第 41 红 `SourceDirectories_DoNotContainDcuArtifacts` 已归因外部并发编译向 `Core/` 落 66 个 `.dcu` 并登记。
+- **台账订正**：①「open-pipe 必挂于 CLI REPL」归因**终局确认作废**（CLI 零 diff + open-pipe 全量完整跑完）；② 方法学补条——撤除可疑修复后现象仍绿，结论是「该修复无因果」，不是「修复有效」。
+- **队列**：B-1 挂起；乙 → FEAT01（P2）。

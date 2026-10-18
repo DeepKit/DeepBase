@@ -102,3 +102,4 @@
 - CR-607 raw-stream 重载 · 存量 App.LogLevel 迁移语句观察一版后移除
 - 架构 SSOT：PBKDF2 三实现合并、Protection/Crypto 双栈 deprecation、Shutdown 协议统一文档化（乙 A1 协议页先行）
 - P3 全量（CR-404/405/406/407）：本轮只做 CR-402/403（乙 A1/A2），余下入 Backlog
+ - 🟠 `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（唯一开发乙，P1，**§6-R1 验收 PARTIALLY ACCEPTED**，结论件 `CodeReview/20261018-AUDIT-主控-乙-FLAKYAV-S6R1-验收结论.md`）：**Gate#6 已闭环**；**Gate#2 = 判据恢复原文 + 零兜底 + 诊断就位，两形态全量绿，但根因未定位**——撤除全部 6 项 nudge 后仍绿（实锤 S6 nudge 与红色消失无因果），探针已固化，待下次自然复现 `frame 0 did not paint` 自动落盘 `diag frame0`；**B-1 挂起，不阻塞其它队列**。CLI 生产件已撤至与 `47f05f2` 零 diff，「open-pipe 必挂于 CLI REPL」归因终局确认作废
