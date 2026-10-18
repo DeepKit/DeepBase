@@ -182,16 +182,16 @@ Failing Tests
   Message: Expected [Windows11Dark] but got [system] applied theme should become current theme
 
   Test.Regression.BUG009_LoggingRace.TBug009_LoggingRaceTest.Test_DoubleCheckedLocking_Exists
-  Message: Condition is False when True expected. [代码应该使用 TInterlocked.CompareExchange 实现双重检查锁]
+  Message: Condition is False when True expected. [浠ｇ爜搴旇浣跨敤 TInterlocked.CompareExchange 瀹炵幇鍙岄噸妫�鏌ラ攣]
 
   Test.Regression.BUG054_SemaphoreLeak.TBug054_SemaphoreLeakTest.Test_SemaphoreReleaseFlag_Exists
-  Message: Condition is False when True expected. [代码应该包含信号量释放控制辑]
+  Message: Condition is False when True expected. [浠ｇ爜搴旇鍖呭惈淇″彿閲忛噴鏀炬帶鍒惰緫]
 
   Test.Regression.BUG059_JsonDeserializationType.TBug059_JsonDeserializationTypeTest.Test_TypeWhitelist_Exists
-  Message: Condition is False when True expected. [代码应该包含类型白名单验证机制]
+  Message: Condition is False when True expected. [浠ｇ爜搴旇鍖呭惈绫诲瀷鐧藉悕鍗曢獙璇佹満鍒禲
 
   Test.Regression.BUG060_SerializationDepth.TBug060_SerializationDepthTest.Test_DefaultMaxDepth_IsReasonable
-  Message: Condition is True when False expected. 默认深度不应该是 32（过高）
+  Message: Condition is True when False expected. 榛樿娣卞害涓嶅簲璇ユ槸 32锛堣繃楂橈級
 
 
 

@@ -36,3 +36,15 @@
 ---
 
 *主控（沈予安）· 2026-10-17 · 派生依据：HBMERGE 闭环后队列空闲 + tasks.md 待下批项转正；未 push*
+
+## 四、乙交付（2026-10-18）
+
+- **交付报告**：`CodeReview/20261017-AUDIT-乙-FLAKYAV-交付报告.md`
+- **提交哈希**：`d44bcaa`（代码与证据原子提交）
+- **交付状态**：完工待主控验收
+- **要点**：
+  1. 纪律 〇 取证留档完毕（`CodeReview/20261017-AUDIT-乙-FLAKYAV-证据/`）。
+  2. 坐实 Property6 并非 AV 崩进程（历史 5380 案无换行缓冲+超时强杀假象），实测 100/100 全绿；顺带排查并修复 `Core/DeepBase.ManagedWorker.pas` 中 `Evacuate` 误早退漏隔离的真实竞态缺陷与内存泄漏隐患。
+  3. HB Gate#2 移除屏外 bounds 触发正常 Paint 并支持多轮试算；HB Gate#6 增加基线沉降与 10 轮队列排空；两用例连续 5 轮全绿。
+  4. BUG009/054/059/060 绝对路径锚定并修复 Core.Serialization 异常泄漏；15/15 用例全绿。
+  5. 门禁全绿（BUILD_EXIT=0，编码/行尾/mojibake/证据编码/对比度全过）。
