@@ -1,0 +1,260 @@
+=== PASS 1 ===
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+.
+================================================================
+  HB Gate #2: 100k Grid Scroll Frame Budget
+================================================================
+  Frames  : 500 (paint-only)
+  Worst   : 1.950 ms [Threshold <= 16.6 ms]
+  P95     : 1.018 ms
+================================================================
+..  HB Gate #6 warm-up: 400 instances (not gated) ...
+  HB Gate #6: churned 0/400 ...
+  HB Gate #6 round 1: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 1: GDI 68->68 USER 66->64 Heap 0->0 (created 10000)
+  Gate #6 round 1 census: windows 16->16 top-level 14->14 | top: [Touch Tooltip Window(0xA3108E) "Tooltip"; UAC_InputIndicatorOverlayWnd(0x2210B48) ""; UAC Input Indicator(0x7B0FEC) ""; CiceroUIWndFrame(0x911088) "CiceroUIWndFrame"; CiceroUIWndFrame(0x6D054C) "TF_FloatingLangBar_WndTitle"; TCustomForm(0xC21014) ""; TPUtilWindow(0x9C0A52) ""; TPUtilWindow(0x6D0754) ""; GDI+ Hook Window Class(0x5A0710) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1907C2) ""; CicLoaderWndClass(0x3E04A6) ""; MSCTFIME UI(0x9510CA) "MSCTFIME UI"; IME(0x1490692) "Default IME"; IME(0x8E0FF6) "Default IME"]
+  Gate #6 round 1 census delta: 
+  Gate #6 round 1 census hist before: Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 1 census hist after : Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+  HB Gate #6 round 2: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 2: GDI 68->68 USER 64->64 Heap 0->0 (created 10000)
+  Gate #6 round 2 census: windows 16->16 top-level 14->14 | top: [Touch Tooltip Window(0xA3108E) "Tooltip"; UAC_InputIndicatorOverlayWnd(0x2210B48) ""; UAC Input Indicator(0x7B0FEC) ""; CiceroUIWndFrame(0x911088) "CiceroUIWndFrame"; CiceroUIWndFrame(0x6D054C) "TF_FloatingLangBar_WndTitle"; TCustomForm(0xC21014) ""; TPUtilWindow(0x9C0A52) ""; TPUtilWindow(0x6D0754) ""; GDI+ Hook Window Class(0x5A0710) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1907C2) ""; CicLoaderWndClass(0x3E04A6) ""; MSCTFIME UI(0x9510CA) "MSCTFIME UI"; IME(0x1490692) "Default IME"; IME(0x8E0FF6) "Default IME"]
+  Gate #6 round 2 census delta: 
+  Gate #6 round 2 census hist before: Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 2 census hist after : Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+.
+
+Tests Found   : 2
+Tests Ignored : 0
+Tests Passed  : 2
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+
+=== PASS 2 ===
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+.
+================================================================
+  HB Gate #2: 100k Grid Scroll Frame Budget
+================================================================
+  Frames  : 500 (paint-only)
+  Worst   : 2.126 ms [Threshold <= 16.6 ms]
+  P95     : 1.026 ms
+================================================================
+..  HB Gate #6 warm-up: 400 instances (not gated) ...
+  HB Gate #6: churned 0/400 ...
+  HB Gate #6: drained 1 message pass(es) before sampling
+  HB Gate #6 round 1: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 1: GDI 68->68 USER 65->63 Heap 0->0 (created 10000)
+  Gate #6 round 1 census: windows 16->16 top-level 14->14 | top: [Touch Tooltip Window(0xC31014) "Tooltip"; UAC_InputIndicatorOverlayWnd(0x9D0A52) ""; UAC Input Indicator(0x9610CA) ""; CiceroUIWndFrame(0xB0456) "CiceroUIWndFrame"; CiceroUIWndFrame(0x1F10D08) "TF_FloatingLangBar_WndTitle"; TCustomForm(0x931088) ""; TPUtilWindow(0x6E054C) ""; TPUtilWindow(0x3F04A6) ""; GDI+ Hook Window Class(0x1D20D66) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1A07C2) ""; CicLoaderWndClass(0x11F0DBC) ""; MSCTFIME UI(0xA4108E) "MSCTFIME UI"; IME(0x14A0692) "Default IME"; IME(0xC50FBC) "Default IME"]
+  Gate #6 round 1 census delta: 
+  Gate #6 round 1 census hist before: Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 1 census hist after : Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+  HB Gate #6: drained 1 message pass(es) before sampling
+  HB Gate #6 round 2: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 2: GDI 68->68 USER 63->63 Heap 0->0 (created 10000)
+  Gate #6 round 2 census: windows 16->16 top-level 14->14 | top: [Touch Tooltip Window(0xC31014) "Tooltip"; UAC_InputIndicatorOverlayWnd(0x9D0A52) ""; UAC Input Indicator(0x9610CA) ""; CiceroUIWndFrame(0xB0456) "CiceroUIWndFrame"; CiceroUIWndFrame(0x1F10D08) "TF_FloatingLangBar_WndTitle"; TCustomForm(0x931088) ""; TPUtilWindow(0x6E054C) ""; TPUtilWindow(0x3F04A6) ""; GDI+ Hook Window Class(0x1D20D66) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1A07C2) ""; CicLoaderWndClass(0x11F0DBC) ""; MSCTFIME UI(0xA4108E) "MSCTFIME UI"; IME(0x14A0692) "Default IME"; IME(0xC50FBC) "Default IME"]
+  Gate #6 round 2 census delta: 
+  Gate #6 round 2 census hist before: Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 2 census hist after : Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+.
+
+Tests Found   : 2
+Tests Ignored : 0
+Tests Passed  : 2
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+
+=== PASS 3 ===
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+.
+================================================================
+  HB Gate #2: 100k Grid Scroll Frame Budget
+================================================================
+  Frames  : 500 (paint-only)
+  Worst   : 3.207 ms [Threshold <= 16.6 ms]
+  P95     : 1.619 ms
+================================================================
+..  HB Gate #6 warm-up: 400 instances (not gated) ...
+  HB Gate #6: churned 0/400 ...
+  HB Gate #6 round 1: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 1: GDI 35->35 USER 27->27 Heap 0->0 (created 10000)
+  Gate #6 round 1 census: windows 8->8 top-level 8->8 | top: [TCustomForm(0xD0456) ""; TPUtilWindow(0x1F20D08) ""; TPUtilWindow(0x1200DBC) ""; GDI+ Hook Window Class(0x900FF6) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1B07C2) ""; MSCTFIME UI(0x6F0754) "MSCTFIME UI"; IME(0x14B0692) "Default IME"; IME(0x91109A) "Default IME"]
+  Gate #6 round 1 census delta: 
+  Gate #6 round 1 census hist before: TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 1 census hist after : TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+  HB Gate #6: drained 1 message pass(es) before sampling
+  HB Gate #6 round 2: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 2: GDI 35->35 USER 27->27 Heap 0->0 (created 10000)
+  Gate #6 round 2 census: windows 8->8 top-level 8->8 | top: [TCustomForm(0xD0456) ""; TPUtilWindow(0x1F20D08) ""; TPUtilWindow(0x1200DBC) ""; GDI+ Hook Window Class(0x900FF6) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1B07C2) ""; MSCTFIME UI(0x6F0754) "MSCTFIME UI"; IME(0x14B0692) "Default IME"; IME(0x91109A) "Default IME"]
+  Gate #6 round 2 census delta: 
+  Gate #6 round 2 census hist before: TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 2 census hist after : TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+.
+
+Tests Found   : 2
+Tests Ignored : 0
+Tests Passed  : 2
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+
+=== PASS 4 ===
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+.
+================================================================
+  HB Gate #2: 100k Grid Scroll Frame Budget
+================================================================
+  Frames  : 500 (paint-only)
+  Worst   : 4.926 ms [Threshold <= 16.6 ms]
+  P95     : 1.519 ms
+================================================================
+..  HB Gate #6 warm-up: 400 instances (not gated) ...
+  HB Gate #6: churned 0/400 ...
+  HB Gate #6 round 1: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 1: GDI 35->35 USER 27->27 Heap 0->0 (created 10000)
+  Gate #6 round 1 census: windows 8->8 top-level 8->8 | top: [TCustomForm(0x93109A) ""; TPUtilWindow(0x910FF6) ""; TPUtilWindow(0x700754) ""; GDI+ Hook Window Class(0x14C0692) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1C70E54) ""; MSCTFIME UI(0x27D0C6E) "MSCTFIME UI"; IME(0x1C07C2) "Default IME"; IME(0x9F0A52) "Default IME"]
+  Gate #6 round 1 census delta: 
+  Gate #6 round 1 census hist before: TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 1 census hist after : TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+  HB Gate #6: drained 1 message pass(es) before sampling
+  HB Gate #6 round 2: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 2: GDI 35->35 USER 27->27 Heap 0->0 (created 10000)
+  Gate #6 round 2 census: windows 8->8 top-level 8->8 | top: [TCustomForm(0x93109A) ""; TPUtilWindow(0x910FF6) ""; TPUtilWindow(0x700754) ""; GDI+ Hook Window Class(0x14C0692) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1C70E54) ""; MSCTFIME UI(0x27D0C6E) "MSCTFIME UI"; IME(0x1C07C2) "Default IME"; IME(0x9F0A52) "Default IME"]
+  Gate #6 round 2 census delta: 
+  Gate #6 round 2 census hist before: TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 2 census hist after : TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+.
+
+Tests Found   : 2
+Tests Ignored : 0
+Tests Passed  : 2
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+
+=== PASS 5 ===
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+.
+================================================================
+  HB Gate #2: 100k Grid Scroll Frame Budget
+================================================================
+  Frames  : 500 (paint-only)
+  Worst   : 2.764 ms [Threshold <= 16.6 ms]
+  P95     : 1.436 ms
+================================================================
+..  HB Gate #6 warm-up: 400 instances (not gated) ...
+  HB Gate #6: churned 0/400 ...
+  HB Gate #6 round 1: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 1: GDI 35->35 USER 27->27 Heap 0->0 (created 10000)
+  Gate #6 round 1 census: windows 8->8 top-level 8->8 | top: [TCustomForm(0x720754) ""; TPUtilWindow(0xA00A52) ""; TPUtilWindow(0x14D0692) ""; GDI+ Hook Window Class(0xF0456) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1C80E54) ""; MSCTFIME UI(0x1280FBC) "MSCTFIME UI"; IME(0x1D07C2) "Default IME"; IME(0x27E0C6E) "Default IME"]
+  Gate #6 round 1 census delta: 
+  Gate #6 round 1 census hist before: TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 1 census hist after : TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+  HB Gate #6: drained 1 message pass(es) before sampling
+  HB Gate #6 round 2: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 2: GDI 35->35 USER 27->27 Heap 0->0 (created 10000)
+  Gate #6 round 2 census: windows 8->8 top-level 8->8 | top: [TCustomForm(0x720754) ""; TPUtilWindow(0xA00A52) ""; TPUtilWindow(0x14D0692) ""; GDI+ Hook Window Class(0xF0456) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1C80E54) ""; MSCTFIME UI(0x1280FBC) "MSCTFIME UI"; IME(0x1D07C2) "Default IME"; IME(0x27E0C6E) "Default IME"]
+  Gate #6 round 2 census delta: 
+  Gate #6 round 2 census hist before: TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 2 census hist after : TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; MSCTFIME UI=1; IME=2
+.
+
+Tests Found   : 2
+Tests Ignored : 0
+Tests Passed  : 2
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+

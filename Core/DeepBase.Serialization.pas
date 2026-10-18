@@ -1092,10 +1092,15 @@ var
   LField: TRttiField;
 begin
   Result := TJSONObject.Create;
-  LType := FRttiContext.GetType(AValue.TypeInfo);
-  for LField in LType.GetFields do
-    Result.AddPair(LField.Name,
-      ValueToJson(LField.GetValue(AValue.GetReferenceToRawData), AContext));
+  try
+    LType := FRttiContext.GetType(AValue.TypeInfo);
+    for LField in LType.GetFields do
+      Result.AddPair(LField.Name,
+        ValueToJson(LField.GetValue(AValue.GetReferenceToRawData), AContext));
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 function TJsonSerializer.ObjectToJson(AObject: TObject; AContext: TSerializationContext; AIsRoot: Boolean): TJSONObject;
@@ -1114,47 +1119,51 @@ begin
   AContext.EnterObject(AObject);
   try
     Result := TJSONObject.Create;
-    
-    LType := FRttiContext.GetType(AObject.ClassType);
-    for LProp in LType.GetProperties do
-    begin
-      if not ShouldSerialize(LProp) then
-        Continue;
-        
-      LName := GetPropertyName(LProp);
-      AContext.PushPath(LName);
-      try
-        LValue := LProp.GetValue(AObject);
-        LKind := LValue.Kind;
-        
-        // Skip nil if not including nulls
-        if LValue.IsEmpty then
-        begin
-          if not FOptions.IncludeNulls then
-            Continue;
-        end;
-        if LKind = tkClass then
-        begin
-          LObj := LValue.AsObject;
-          if not Assigned(LObj) then
+    try
+      LType := FRttiContext.GetType(AObject.ClassType);
+      for LProp in LType.GetProperties do
+      begin
+        if not ShouldSerialize(LProp) then
+          Continue;
+          
+        LName := GetPropertyName(LProp);
+        AContext.PushPath(LName);
+        try
+          LValue := LProp.GetValue(AObject);
+          LKind := LValue.Kind;
+          
+          // Skip nil if not including nulls
+          if LValue.IsEmpty then
+          begin
             if not FOptions.IncludeNulls then
               Continue;
+          end;
+          if LKind = tkClass then
+          begin
+            LObj := LValue.AsObject;
+            if not Assigned(LObj) then
+              if not FOptions.IncludeNulls then
+                Continue;
+          end;
+          
+          LJsonValue := ValueToJson(LValue, AContext);
+          Result.AddPair(LName, LJsonValue);
+        finally
+          AContext.PopPath;
         end;
-        
-        LJsonValue := ValueToJson(LValue, AContext);
-        Result.AddPair(LName, LJsonValue);
-      finally
-        AContext.PopPath;
       end;
-    end;
 
-    // 决策3(CR-283): 根对象可实例化却产出 0 个字段 = 典型的静默数据丢失
-    // (普通 public 属性未加 [Serialize]/{$M+})。按 Owner 决策快速失败并指路。
-    if AIsRoot and (Result.Count = 0) then
-      raise ESerializationException.CreateFmt(
-        '%s 序列化结果为空: 未找到任何可序列化属性。请为属性添加 [Serialize] 特性，' +
-        '或为类启用 {$M+}/继承 TPersistent。',
-        [AObject.ClassName]);
+      // 决策3(CR-283): 根对象可实例化却产出 0 个字段 = 典型的静默数据丢失
+      // (普通 public 属性未加 [Serialize]/{$M+})。按 Owner 决策快速失败并指路。
+      if AIsRoot and (Result.Count = 0) then
+        raise ESerializationException.CreateFmt(
+          '%s 序列化结果为空: 未找到任何可序列化属性。请为属性添加 [Serialize] 特性，' +
+          '或为类启用 {$M+}/继承 TPersistent。',
+          [AObject.ClassName]);
+    except
+      Result.Free;
+      raise;
+    end;
   finally
     AContext.LeaveObject(AObject);
   end;
@@ -1166,10 +1175,15 @@ var
   LCount: Integer;
 begin
   Result := TJSONArray.Create;
-  LCount := AValue.GetArrayLength;
-  
-  for I := 0 to LCount - 1 do
-    Result.AddElement(ValueToJson(AValue.GetArrayElement(I), AContext));
+  try
+    LCount := AValue.GetArrayLength;
+    
+    for I := 0 to LCount - 1 do
+      Result.AddElement(ValueToJson(AValue.GetArrayElement(I), AContext));
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 function TJsonSerializer.DoSerialize(AObject: TObject; AContext: TSerializationContext): string;

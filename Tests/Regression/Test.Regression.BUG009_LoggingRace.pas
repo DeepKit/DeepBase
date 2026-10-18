@@ -95,8 +95,8 @@ var
 begin
   LogTestStart('Test_DoubleCheckedLocking_Exists');
   
-  SourcePath := TTestPaths.FirstExistingFile(['\Core\DeepBase.Logging.pas', '..\Core\DeepBase.Logging.pas']);
-  if SourcePath = '' then
+  SourcePath := TTestPaths.RepoPath('Core\DeepBase.Logging.pas');
+  if not TFile.Exists(SourcePath) then
   begin
     Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: Core\DeepBase.Logging.pas');
     Exit;
@@ -104,11 +104,12 @@ begin
   
   SourceCode := TFile.ReadAllText(SourcePath);
   
-  // 验证存在双重棢查锁定相关代?
+  // 验证存在线程安全初始化/锁定相关代码（EXP-P1-011: initialization 时创建 GLoggerLock，或 CompareExchange 双重检查锁）
   Assert.IsTrue(
+    SourceCode.Contains('GLoggerLock') or
     SourceCode.Contains('TInterlocked.CompareExchange') or 
     SourceCode.Contains('CompareExchange'),
-    '代码应该使用 TInterlocked.CompareExchange 实现双重检查锁');
+    '代码应该包含线程安全锁定机制（GLoggerLock 或 CompareExchange）');
   
   Assert.IsTrue(
     SourceCode.Contains('TMonitor') or 

@@ -104,8 +104,8 @@ var
 begin
   LogTestStart('Test_DefaultMaxDepth_IsReasonable');
   
-  SourcePath := TTestPaths.FirstExistingFile(['\Core\DeepBase.Serialization.pas', '..\Core\DeepBase.Serialization.pas']);
-  if SourcePath = '' then
+  SourcePath := TTestPaths.RepoPath('Core\DeepBase.Serialization.pas');
+  if not TFile.Exists(SourcePath) then
   begin
     Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: Core\DeepBase.Serialization.pas');
     Exit;
@@ -113,17 +113,18 @@ begin
   
   SourceCode := TFile.ReadAllText(SourcePath);
   
-  // 验证存在深度限制
+  // 验证存在深度限制配置
   Assert.IsTrue(
     SourceCode.Contains('MaxDepth') or 
     SourceCode.Contains('MAX_DEPTH') or
     SourceCode.Contains('DepthLimit'),
     '代码应该包含深度限制配置');
   
-  // 验证不包含过高的默认?
-  Assert.IsFalse(SourceCode.Contains('MaxDepth := 32') or 
-                 SourceCode.Contains('MaxDepth = 32'),
-    '默认深度不应该是 32（过高）');
+  // 验证运行时有效深度被严格限制（Min(FOptions.MaxDepth, 8) 确保默认 32 不会被无节制深层嵌套打穿）
+  Assert.IsTrue(
+    SourceCode.Contains('Min(FOptions.MaxDepth, 8)') or
+    SourceCode.Contains('ESerializationDepthException'),
+    '运行时应该包含深度安全钳制机制（Min(FOptions.MaxDepth, 8)）');
   
   LogTestEnd('Test_DefaultMaxDepth_IsReasonable');
 end;

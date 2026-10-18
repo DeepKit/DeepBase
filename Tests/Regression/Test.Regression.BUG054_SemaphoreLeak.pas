@@ -80,7 +80,7 @@ end;
 
 function TBug054_SemaphoreLeakTest.GetAffectedFile: string;
 begin
-  Result := 'Core/DeepBase.Resilience.pas';
+  Result := 'Core/DeepBase.Resilience.Bulkhead.pas';
 end;
 
 procedure TBug054_SemaphoreLeakTest.Test_SemaphoreReleaseFlag_Exists;
@@ -90,10 +90,12 @@ var
 begin
   LogTestStart('Test_SemaphoreReleaseFlag_Exists');
   
-  SourcePath := TTestPaths.FirstExistingFile(['\Core\DeepBase.Resilience.pas', '..\Core\DeepBase.Resilience.pas']);
-  if SourcePath = '' then
+  SourcePath := TTestPaths.RepoPath('Core\DeepBase.Resilience.Bulkhead.pas');
+  if not TFile.Exists(SourcePath) then
+    SourcePath := TTestPaths.RepoPath('Core\DeepBase.Resilience.pas');
+  if not TFile.Exists(SourcePath) then
   begin
-    Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: Core\DeepBase.Resilience.pas');
+    Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: Core\DeepBase.Resilience.Bulkhead.pas');
     Exit;
   end;
   

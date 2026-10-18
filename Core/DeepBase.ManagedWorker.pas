@@ -58,7 +58,6 @@ type
     class var FJanitorStop: TEvent;
 
     class procedure EnsureJanitor; static;
-    class procedure SweepQuarantine; static;
   strict private
     FThread: TCoreThread;
     FName: string;
@@ -71,6 +70,8 @@ type
     /// <summary>仅供本单元 initialization/finalization 使用：类外无法触达 strict private 类变量，经此收口。</summary>
     class procedure InitQuarantine; static;
     class procedure DoneQuarantine; static;
+    /// <summary>清扫隔离区内已结束的 worker 并回收其资源。</summary>
+    class procedure SweepQuarantine; static;
     /// <summary>诊断口径：当前仍在隔离区的 worker 数（含已结待扫/仍挂起）。供门禁与压测断言“无泄漏”。</summary>
     class function QuarantinedWorkerCount: Integer; static;
     /// <summary>创建但不启动。AName 仅用于调试诊断。</summary>
@@ -102,7 +103,11 @@ begin
 end;
 
 class procedure TManagedWorker.DoneQuarantine;
+var
+  Deadline: TDateTime;
 begin
+  if FQuarantineLock = nil then
+    Exit;
   // 看护线程本身遵守本组件纪律：停 → WaitFor → 释放；隔离区中仍挂起的
   // worker 不等待（维持终态一致的受控保留，由 OS 于进程退出回收）
   FQuarantineLock.Enter;
@@ -116,9 +121,25 @@ begin
   finally
     FQuarantineLock.Leave;
   end;
-  FreeAndNil(FQuarantine);
-  FreeAndNil(FJanitorStop);
-  FreeAndNil(FQuarantineLock);
+
+  // 终态清扫：回收所有已结束的隔离区 worker，等待最近刚退出的线程
+  Deadline := Now + (500.0 / 86400000.0);
+  repeat
+    SweepQuarantine;
+    if (QuarantinedWorkerCount = 0) or (Now >= Deadline) then
+      Break;
+    Sleep(10);
+  until False;
+  SweepQuarantine;
+
+  FQuarantineLock.Enter;
+  try
+    FreeAndNil(FQuarantine);
+    FreeAndNil(FJanitorStop);
+  finally
+    FQuarantineLock.Leave;
+    FreeAndNil(FQuarantineLock);
+  end;
 end;
 
 class function TManagedWorker.QuarantinedWorkerCount: Integer;
@@ -160,6 +181,8 @@ var
   I: Integer;
   W: TManagedWorker;
 begin
+  if FQuarantineLock = nil then
+    Exit;
   FQuarantineLock.Enter;
   try
     if FQuarantine = nil then
@@ -239,20 +262,14 @@ end;
 
 procedure TManagedWorker.Evacuate;
 begin
-  // 隔离决策与清扫互斥：防止 Sweep 并发判定 FFinished 后双道释放；FEvacuated 保证幂等
+  // 隔离决策与清扫互斥：防止 Sweep 并发判定后双道释放；FEvacuated 保证幂等
   FQuarantineLock.Enter;
   try
-    if FFinished or FEvacuated then
-      Exit; // 已结束：走正常 Free；已隔离：重复 Evacuate 不得二次登记
+    if FEvacuated then
+      Exit; // 已隔离：重复 Evacuate 不得二次登记
     FEvacuated := True;
-  finally
-    FQuarantineLock.Leave;
-  end;
-  // 取消信号照常发出，让工作体有机会协作退出；对象所有权移交隔离区
-  Cancel;
-  EnsureJanitor;
-  FQuarantineLock.Enter;
-  try
+    Cancel;
+    EnsureJanitor;
     FQuarantine.Add(Self);
   finally
     FQuarantineLock.Leave;

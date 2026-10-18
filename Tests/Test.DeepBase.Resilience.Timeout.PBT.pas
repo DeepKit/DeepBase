@@ -50,6 +50,7 @@ uses
   System.SyncObjs,
   System.Threading,
   System.Diagnostics,
+  System.Math,
   DUnitX.TestFramework,
   DeepBase.Resilience.Timeout;
 
@@ -62,6 +63,8 @@ type
   public
     [Setup]
     procedure Setup;
+    [TearDown]
+    procedure TearDown;
 
     // Feature: deepbase-round2-fixes, Property 5
     [Test]
@@ -74,11 +77,26 @@ type
 
 implementation
 
+uses
+  DeepBase.ManagedWorker;
+
 { TTimeoutPolicyPropertyTests }
 
 procedure TTimeoutPolicyPropertyTests.Setup;
 begin
   Randomize;
+end;
+
+procedure TTimeoutPolicyPropertyTests.TearDown;
+var
+  LSw: TStopwatch;
+begin
+  LSw := TStopwatch.StartNew;
+  while (TManagedWorker.QuarantinedWorkerCount > 0) and (LSw.ElapsedMilliseconds < 3000) do
+  begin
+    Sleep(10);
+    TManagedWorker.SweepQuarantine;
+  end;
 end;
 
 procedure TTimeoutPolicyPropertyTests.Property5_ResultIsConsistent;
@@ -168,7 +186,15 @@ begin
               LPolicy.Execute(
                 procedure
                 begin
-                  Sleep(LSleepMs);
+                  var LRemaining: Integer := LSleepMs;
+                  while LRemaining > 0 do
+                  begin
+                    var LStep := Min(LRemaining, 10);
+                    Sleep(LStep);
+                    Dec(LRemaining, LStep);
+                    if TThread.CheckTerminated then
+                      Exit;
+                  end;
                 end);
             except
               on E: ETimeoutException do
@@ -239,8 +265,8 @@ begin
                     Sleep(10);
                     var LCurTask := TTask.CurrentTask;
                     if LCurTask <> nil then
-                      LCurTask.CheckCanceled
-                    else if TThread.CheckTerminated then
+                      LCurTask.CheckCanceled;
+                    if TThread.CheckTerminated then
                       raise EOperationCancelled.Create('Operation cancelled');
                   end;
                   TInterlocked.Increment(LCompletedNormally);
@@ -286,6 +312,15 @@ begin
     finally
       LExited.Free;
     end;
+  end;
+
+  // 坐实隔离区清扫：等待并回收 100 次超时产生的看护线程与后台 worker，
+  // 杜绝测试套件析构时 FastMM 误报延迟清扫的 worker 内存泄漏
+  var LSwDrain := TStopwatch.StartNew;
+  while (TManagedWorker.QuarantinedWorkerCount > 0) and (LSwDrain.ElapsedMilliseconds < 3000) do
+  begin
+    Sleep(10);
+    TManagedWorker.SweepQuarantine;
   end;
 end;
 

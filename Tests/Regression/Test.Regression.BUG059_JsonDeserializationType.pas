@@ -99,8 +99,8 @@ var
 begin
   LogTestStart('Test_TypeWhitelist_Exists');
   
-  SourcePath := TTestPaths.FirstExistingFile(['\Core\DeepBase.Serialization.pas', '..\Core\DeepBase.Serialization.pas']);
-  if SourcePath = '' then
+  SourcePath := TTestPaths.RepoPath('Core\DeepBase.Serialization.pas');
+  if not TFile.Exists(SourcePath) then
   begin
     Assert.Fail('源文件无法定位（fail-closed，路径已按仓库根锚定解析）: Core\DeepBase.Serialization.pas');
     Exit;
@@ -113,6 +113,7 @@ begin
     SourceCode.Contains('whitelist') or 
     SourceCode.Contains('Whitelist') or
     SourceCode.Contains('AllowedTypes') or
+    SourceCode.Contains('IsAllowedType') or
     SourceCode.Contains('IsTypeAllowed') or
     SourceCode.Contains('ValidateType'),
     '代码应该包含类型白名单验证机制');
