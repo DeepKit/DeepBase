@@ -124,3 +124,19 @@
 ---
 
 *主控（沈予安）· 2026-10-18 · 验收即派单（RE-OPEN 收窄）；未 push*
+
+## 十、乙 §九 §6-R1 交付（2026-10-18，开发乙）
+
+| 项 | 结果 | 读数/证据 |
+|---|---|---|
+| ① 红色现场 frame0 诊断 | ❌ **未达成** | 撤 nudge 后 EOF 全量、open-pipe 全量、隔离跑三次均绿，`diag frame0` 0 次触发；探针保留，待自然复现 |
+| ② 两形态全量 | ✅ | 两形态均 5384/36/5308/10/30/0；红集合 40 与基线逐项相等；Gate#2 2.160ms / 5.080ms；Gate#6 两形态绿（EOF 中 round1/2 各丢弃 1 次后重测通过） |
+| ③ CLI 撤除 | ✅ | `Tools/CLI/DeepBase.CLI.Interactive.pas` 与 `47f05f2` 零 diff，`grep` 0；open-pipe 全量出完整汇总行 |
+| ④ 门禁 | ✅ | 干净 worktree：编译门 EXIT=0（HINT 260/WARN 12 逐码同基线）+ 五门 EXIT=0 |
+| ⑤ 提交 | ✅ | 单笔原子提交，未 push |
+
+- Gate#2 根因结论：无法在 (a)/(b)/(c) 择一（无现场）；按 **(d)** 记录新读数（入口 `paints=1`；open-pipe 无前台 `fg=0` 仍 500/500 帧绘制）与新假说（非确定性采样路径缺陷，更像外部瞬时绘制/消息饥饿），**不预写主控结论**。
+- 证据：`TestResults/s6r1-gate2-repro.xml`、`TestResults/s6r1-openpipe-final.xml`、`TestResults/s6r1-gate2-isolated.xml` + 同名 `.tmp/*.log`。
+- 报告：`CodeReview/20261018-AUDIT-乙-FLAKYAV-S6R1-交付报告.md`。
+- 证据变更登记：`edd3819` 对 `CodeReview/20261017-AUDIT-乙-FLAKYAV-证据/01..03*.log` 原地替换，前→后行数 48→49 / 260→253 / 265→259（`wc -l`），已补登记；此后只增不改。
+

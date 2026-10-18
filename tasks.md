@@ -15,7 +15,7 @@
  - ✅ `docs/WO-20261012-主控-BIG01-甲乙收尾与P3攻坚大工单.md`（甲部分 F2+Property6+建档：验收结论 `CodeReview/20261012-AUDIT-主控-BIG01-验收结论.md`，`0c5a169` 入账；乙 P3 = P3ARCH02 A1~A5：验收结论 `CodeReview/20261013-AUDIT-主控-P3ARCH02-验收结论.md`，`de7270c` 入账——两行旧记录合并于此）
  - ✅ `docs/WO-20261011-乙-P3ARCH02-架构纪律与剩余P1工单.md`（开发乙，A1~A5 完成交付，回执 `CodeReview/20261013-AUDIT-乙-P3ARCH02-交付回执.md`）
  - ✅ `docs/ui/work-orders/WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单.md`（唯一开发乙）：T1~T6 串行全量完工原子提交；T7 验收无遗留已关闭；§七-NOISE 补做段完工（主控验收通过）；§八-PIPELINE 补做段完工（裁定默认注册，CLI.Pipeline 55/55 全过 0 泄漏 + 自定义 Filter 路由与生命周期修复，双模式门禁 EXIT=0，报告已就绪）
- - 🟠 `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（唯一开发乙，P1，**§六 补做验收 PARTIALLY ACCEPTED → RE-OPEN 收窄为 §九 §6-R1**，结论件 `CodeReview/20261018-AUDIT-主控-乙-FLAKYAV-S6-验收结论.md`）：**达成**——Gate#6 全量两形态转绿（判据一字未改，census 差集扣除 + 3 次上限，主控亲验机制触发）、零新增红（42→40，集合级差集恰为 Gate2/Gate6）、P1/P2/P3 订正落地（P2 字节账 blob 27,147→27,201 = 磁盘 27,453→27,507）、五门+编译门亲跑 EXIT=0。**打回 2 项**——① Gate#2 根因未定位（自认未复现失败现场，修法为 6 项并发 nudge = 兜底）；② `Tools/CLI/DeepBase.CLI.Interactive.pas` 越界且不必要（`Run` 全库无测试调用面；`PeekNamedPipe 可用字节=0 ⇒ Break` 会把「暂无数据」当 EOF，慢速管道输入被静默丢弃）
+ - 🟠 `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（唯一开发乙，P1，**§六 补做验收 PARTIALLY ACCEPTED → RE-OPEN 收窄为 §九 §6-R1**，结论件 `CodeReview/20261018-AUDIT-主控-乙-FLAKYAV-S6-验收结论.md`）：**达成**——Gate#6 全量两形态转绿（判据一字未改，census 差集扣除 + 3 次上限，主控亲验机制触发）、零新增红（42→40，集合级差集恰为 Gate2/Gate6）、P1/P2/P3 订正落地（P2 字节账 blob 27,147→27,201 = 磁盘 27,453→27,507）、五门+编译门亲跑 EXIT=0。**打回 2 项**——① Gate#2 根因未定位（自认未复现失败现场，修法为 6 项并发 nudge = 兜底）；② `Tools/CLI/DeepBase.CLI.Interactive.pas` 越界且不必要（`Run` 全库无测试调用面；`PeekNamedPipe 可用字节=0 ⇒ Break` 会把「暂无数据」当 EOF，慢速管道输入被静默丢弃）。**§九 §6-R1 已交**：6 项 nudge 全撤、探针保留；EOF/open-pipe 两形态全量 5384/36/5308/10/30/0，红集合 40 与基线逐项相等，Gate#2 2.160/5.080ms 绿；CLI 生产件与 `47f05f2` 零 diff 且 open-pipe 出汇总行；证据变更登记已补。**仍未达成**：Gate#2 红色现场三次跑均未复现 ⇒ 根因未定位（按 §九(d) 记新读数+新假说，不预写结论）。报告 `CodeReview/20261018-AUDIT-乙-FLAKYAV-S6R1-交付报告.md`
  - 🔧 `docs/WO-20261014-甲-FEAT01-Features审计工单.md`（**承接改判乙**，2026-10-17：原派甲闲置 3 天无交付 + 老板「一个开发」指令 ⇒ 改判唯一开发乙；排在 FLAKYAV 之后串行；先出缺口清单再动手）
  - ✅ `docs/WO-20261013-乙-PG01-PG真库联机验证工单.md`（开发乙）：真库联机完成（DoQry PG 9/9、CR-003 2/2、CR-014 2/2，均真连 `127.0.0.1:5432/bcw_runtime`，密码仅进程环境变量）；报告 `CodeReview/20261018-AUDIT-乙-PG01-交付报告.md`，CR-003/CR-014 两行按实测回填（主控复核后关）
 
@@ -24,7 +24,7 @@
 - **DEBT-20260905-001** ⏸ `DeepBase.DataBinding.pas:109` / `DeepBase.Services.Interfaces.pas:47` 占位 GUID `{A1B2C3D4-...}` 复用（待接口治理统一换发）
 - **BLOCKED-39X-DATA** ⏸ 3.9.x 列签名待 dump（WO-20260902-002 FIX-D 占位 `e4a7b3c9f1`）
 - **CR-606** ⏸ Perception 两测试 VM 图形会话允许红（StaticPair/InjectedBitmap）
-- **新增** 🟠 部分闭环：flaky/AV 四项 ⇒ `WO-20261017-MC-乙-FLAKYAV`：Property6（无 AV，基线订正）+ BUG009/054/059/060 **已闭环**；**Gate#6 已闭环**（全量两形态绿，判据未放宽）；**Gate#2 绿但根因未定位**（§九 §6-R1 补证）。台账订正：「open-pipe stdin 下全量必挂（CLI REPL ReadLn）」归因**作废**——`Tools/CLI/DeepBase.CLI.Interactive.pas:1664` 改动前即文件末行 `end.`，`Run` 无测试调用者，open-pipe 在脱离启动器下完整跑完 5380 案
+- **新增** 🟠 部分闭环：flaky/AV 四项 ⇒ `WO-20261017-MC-乙-FLAKYAV`：Property6（无 AV，基线订正）+ BUG009/054/059/060 **已闭环**；**Gate#6 已闭环**（全量两形态绿，判据未放宽）；**Gate#2 绿但根因未定位**（§九 §6-R1 已补做：nudge 全撤后两形态仍绿，红色现场未复现，根因仍缺证）。台账订正：「open-pipe stdin 下全量必挂（CLI REPL ReadLn）」归因**作废**——`Tools/CLI/DeepBase.CLI.Interactive.pas:1664` 改动前即文件末行 `end.`，`Run` 无测试调用者，open-pipe 在脱离启动器下完整跑完 5380 案
 
 ## 一、🔧 P0 待环境验证转正（乙 A5 跟进）
 

@@ -380,9 +380,6 @@ type
 implementation
 
 uses
-{$IFDEF MSWINDOWS}
-  Winapi.Windows,
-{$ENDIF}
   System.IOUtils,
   System.RegularExpressions;
 
@@ -1200,11 +1197,6 @@ end;
 procedure TInteractiveCLI.Run;
 var
   Line: string;
-{$IFDEF MSWINDOWS}
-  HIn: THandle;
-  Ft: DWORD;
-  BytesAvail: DWORD;
-{$ENDIF}
 begin
   FRunning := True;
   PrintLn('DeepBase CLI v0.3 - Type "help" for available commands');
@@ -1212,23 +1204,6 @@ begin
   
   while FRunning do
   begin
-    if Eof then
-      Break;
-{$IFDEF MSWINDOWS}
-    HIn := GetStdHandle(STD_INPUT_HANDLE);
-    if (HIn <> 0) and (HIn <> INVALID_HANDLE_VALUE) then
-    begin
-      Ft := GetFileType(HIn);
-      // 非阻塞管道侦测：若 stdin 处于管道重定向形态且已无缓冲数据（EOF 或不可读管道），
-      // 立即退出 REPL 循环，杜绝 open-pipe 无界挂起
-      if Ft = FILE_TYPE_PIPE then
-      begin
-        BytesAvail := 0;
-        if (not PeekNamedPipe(HIn, nil, 0, nil, @BytesAvail, nil)) or (BytesAvail = 0) then
-          Break;
-      end;
-    end;
-{$ENDIF}
     Write(FPrompt);
     ReadLn(Line);
     Line := Trim(Line);

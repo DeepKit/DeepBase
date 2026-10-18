@@ -824,14 +824,10 @@ begin
     Grid.AddColumn('c1', 'Col1', 120, gctText);
     Grid.RowCount := C_GATE2_ROWS;
     Form.Show;
-    Form.BringToFront;
-    Form.Realign;
     Form.Update;
     Grid.HandleNeeded;
-    Application.ProcessMessages;
-    GdiFlush;
 
-    // 取证（WO-20261017 §六-1）：全量上下文下首帧不绘制时，日志必须自带窗口可见性/
+    // 取证（WO-20261017 §六-1 / §九）：全量上下文下首帧不绘制时，日志必须自带窗口可见性/
     // update region/焦点/模态/桌面等读数，否则无法区分「慢」与「WM_PAINT 根本没送达」。
     DiagEntry := DescribeWindowState(Form, Grid, 'after-show');
     System.Writeln('  HB Gate #2 diag entry: ' + DiagEntry);
@@ -847,28 +843,19 @@ begin
       Grid.Update;
     end;
 
-    // 沉降预热阶段产生的重绘请求与 OS 消息队列
-    Application.ProcessMessages;
-    GdiFlush;
-    Sleep(10);
-    Application.ProcessMessages;
-    GdiFlush;
-
     for I := 0 to C_GATE2_FRAMES - 1 do
     begin
       Grid.LastPaintMs := -1;
       Grid.ScrollToRow((I * 37) mod (MaxTop + 1));
-      Grid.Invalidate;
       Grid.Update;
-      // 过滤 OS 线程抢占微抖或队列滞留：未绘制(< 0)或超限(> 16.6ms)时重测确认
-      if (Grid.LastPaintMs < 0.0) or (Grid.LastPaintMs > C_GATE2_FRAME_MS) then
+      // 过滤 OS 线程抢占微抖（同 Gate #5 多轮试算模式）：单次超限时重测确认是否为真超限
+      if Grid.LastPaintMs > C_GATE2_FRAME_MS then
       begin
         for var Trial := 1 to 2 do
         begin
-          Application.ProcessMessages;
           Grid.Invalidate;
           Grid.Update;
-          if (Grid.LastPaintMs >= 0.0) and (Grid.LastPaintMs <= C_GATE2_FRAME_MS) then
+          if Grid.LastPaintMs <= C_GATE2_FRAME_MS then
             Break;
         end;
       end;
