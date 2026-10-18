@@ -1,14 +1,10 @@
-
-=== node 09_工程脚本/encoding-gate/check_pas_encoding.js ===
-编码门禁通过：1026 个 .pas + 914 个扩展面文件（基线残留U+FFFD文件 18，BOM例外 45，孤立CR基线文件 0，双重编码基线文件 50，扩展面存量损坏豁免 13，跳过目录 11）
-
-=== node 09_工程脚本/eol-gate/check_eol.js ===
-行尾门禁通过：检查了 1787 个文件（.pas CRLF / .md LF），跳过目录 11
-
-=== node 09_工程脚本/mojibake-gate/check_mojibake.js ===
+=== check_pas_encoding.js ===
+编码门禁通过：1026 个 .pas + 922 个扩展面文件（基线残留U+FFFD文件 18，BOM例外 45，孤立CR基线文件 0，双重编码基线文件 50，扩展面存量损坏豁免 13，跳过目录 11）
+=== check_eol.js ===
+行尾门禁通过：检查了 1795 个文件（.pas CRLF / .md LF），跳过目录 11
+=== check_mojibake.js ===
 丙类损坏门禁通过：扫描 1024 个 .pas，丙-B 命中 0 处（0 件），全部在存量清单 17 件 / 343 处封顶内（只减不增）；编译红交叉标记=未提供
-
-=== node 09_工程脚本/evidence-encoding-gate/check_evidence_encoding.js ===
+=== check_evidence_encoding.js ===
 E3 双重编码命中 240 行 / 21 件（存量登记 21 件封顶，逐条 路径:行号: 原文 → 还原后；括号内「替换符 坏/总」= 还原串里的 U+FFFD 数 / 还原出的非 ASCII 字符总数，占比即 坏÷总）:
   CodeReview/20260919-AUDIT-甲-证据/A2-1-excerpt-ManifestVerifier-245-327.txt:3: { 淇′换鏍圭己澶?= 瀹夊叏澶辫触锛堥獙鏀剁‖鏉′欢 #3锛?} → { 信任根缺�?= 安全失败（验收硬条件 #3�?}（替换符 2/16）
   CodeReview/20260919-AUDIT-甲-证据/A2-1-excerpt-ManifestVerifier-245-327.txt:19: { 绠楁硶闂ㄧ } → { 算法门禁 }（替换符 0/4）
@@ -250,12 +246,10 @@ E3 双重编码命中 240 行 / 21 件（存量登记 21 件封顶，逐条 路�
   CodeReview/_audit_recheck/乙-R3-gate-output.txt:9: 闂ㄧ杈撳嚭锛堥鏈熷寘鍚?M1, M2 杩濊锛? 鎵樼鎷疯礉闂ㄧ澶辫触锛岃繚瑙?3 椤? M1 Move/鎵樼绫诲瀷瑁告嫹璐? src/Bad_M1.pas:7 M2 鏈瘎瀹＄殑瑁稿唴瀛?Move 璋冪敤 (褰撳墠 1 > 鍩虹 → 门禁输出（预期包�?M1, M2 违规�? 托管拷贝门禁失败，违�?3 �? M1 Move/托管类型裸拷�? src/Bad_M1.pas:7 M2 未评审的裸内�?Move 调用 (当前 1 > 基线 0): src/Bad_M1.pa（替换符 6/63）
   CodeReview/_audit_recheck/乙-R3-gate-output.txt:13: 琛屽熬闂ㄧ閫氳繃锛氭鏌ヤ簡 1384 涓枃浠讹紙.pas CRLF / .md LF锛? → 行尾门禁通过：检查了 1384 个文件（.pas CRLF / .md LF�?（替换符 1/15）
   CodeReview/_audit_recheck/乙-R3-gate-output.txt:17: 闂ㄧ杈撳嚭锛堥鏈熷寘鍚?L1, L2, L3 杩濊锛? 琛屽熬闂ㄧ澶辫触锛岃繚瑙?3 椤? L2 .md 鏂囨。闈為鏈熷寘鍚?CRLF (瑕佹眰 LF): docs/Bad_CRLF.md L1 .pas 婧愮爜闈為鏈熺函 LF → 门禁输出（预期包�?L1, L2, L3 违规�? 行尾门禁失败，违�?3 �? L2 .md 文档非预期包�?CRLF (要求 LF): docs/Bad_CRLF.md L1 .pas 源码非预期纯 LF (要求 CRLF): src/（替换符 6/44）
-证据编码门禁通过：扫描 1449 个 CodeReview 证据文件，NUL 违规 0（存量基线豁免 0 项 / 本次命中 0 项），全部为合法 UTF-8；E3 命中 240 行，均在存量清单 21 件的封顶内
-
-=== node 09_工程脚本/contrast-gate/check_palette_contrast.js ===
+证据编码门禁通过：扫描 1458 个 CodeReview 证据文件，NUL 违规 0（存量基线豁免 0 项 / 本次命中 0 项），全部为合法 UTF-8；E3 命中 240 行，均在存量清单 21 件的封顶内
+=== check_palette_contrast.js ===
 调色板对比度门禁通过：检查了 10 套主题共 40 个色对（Ink vs surface/surfaceAlt ≥ 9:1，InkMuted vs surface/surfaceAlt ≥ 4.5:1），0 项违规
-
-=== node 09_工程脚本/build-gate/check_build.js --dpr Tests/DeepBaseTests.dpr ===
+=== check_build.js --dpr Tests/DeepBaseTests.dpr ===
 [dpr 1/1] Tests/DeepBaseTests.dpr CONFIG=DeepBaseTests.dproj BUILD_EXIT=0 HINT=260 WARN=12
 编译门禁统计：DPR总数=1 成功=1 失败=0 被跳过=0 失败子路径=0
 编译门禁统计：DPK总数=0 成功=0 失败=0 被跳过=0 失败子路径=0

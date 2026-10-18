@@ -104,6 +104,8 @@ begin
   
   SourceCode := TFile.ReadAllText(SourcePath);
   
+  // P3 订正：验证线程安全锁定机制（GLoggerLock / CompareExchange），不验证字段默认声明值。
+  // 生产件 Core\DeepBase.Logging.pas 使用 GLoggerLock / TMonitor 确保并发安全，无需限制无参默认结构。
   // 验证存在线程安全初始化/锁定相关代码（EXP-P1-011: initialization 时创建 GLoggerLock，或 CompareExchange 双重检查锁）
   Assert.IsTrue(
     SourceCode.Contains('GLoggerLock') or

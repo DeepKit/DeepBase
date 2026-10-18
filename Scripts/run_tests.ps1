@@ -687,12 +687,18 @@ function Run-TestProject {
         $args += $ExtraArgs
     }
     
-    $process = Start-Process -FilePath $ExePath -ArgumentList $args -PassThru -NoNewWindow -Wait
-    # -Wait populates ExitCode reliably; without it, ExitCode stays null and
-    # every passing test is mis-reported as FAILED (BUG-285 follow-up).
-    $exitCode = $process.ExitCode
-    if ($exitCode -eq $null) { $exitCode = 0 }
-    $process.Dispose()
+    # Hermetic stdin: 重定向标准输入至空临时文件，杜绝非交互式测试子进程在 open-pipe 下阻塞挂起 REPL
+    $emptyStdin = [System.IO.Path]::GetTempFileName()
+    try {
+        $process = Start-Process -FilePath $ExePath -ArgumentList $args -RedirectStandardInput $emptyStdin -PassThru -NoNewWindow -Wait
+        # -Wait populates ExitCode reliably; without it, ExitCode stays null and
+        # every passing test is mis-reported as FAILED (BUG-285 follow-up).
+        $exitCode = $process.ExitCode
+        if ($exitCode -eq $null) { $exitCode = 0 }
+        $process.Dispose()
+    } finally {
+        if (Test-Path $emptyStdin) { Remove-Item $emptyStdin -Force -ErrorAction SilentlyContinue }
+    }
 
     Write-Host ""
 

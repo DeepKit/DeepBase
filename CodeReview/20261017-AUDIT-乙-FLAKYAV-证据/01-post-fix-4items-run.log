@@ -6,43 +6,44 @@
 
 DUnitX - [DeepBaseTests.exe] - Starting Tests.
 
-.
+.  HB Gate #2 diag entry: phase=after-show | form vis=True showing=True hwnd=0000000003370298 alloc=True iswin=True isvis=True wsvis=True iconic=False enabled=True wr=(156,219)-(1072,858) 916x639 cr=(0,0)-(900,600) 900x600 showcmd=1 upd=False upr=(0,0)-(0,0) 0x0 | grid hwnd=00000000047F0A66 alloc=True vis=True showing=True isvis=True wsvis=True parent=0000000003370298 cr=(0,0)-(883,600) 883x600 upd=False upr=(0,0)-(0,0) 0x0 paints=1 formupdnow=False | app modal=0 term=False forms=0 activeform=<nil> fg=0000000000000000/pid0 active=0000000003370298/pid33012 | desktop=exebox-5SFAFRFTIHO7GYCTYBFOSX572U wstation=WinSta0 gdi=67 user=73 procwnd=17/14
+
 ================================================================
   HB Gate #2: 100k Grid Scroll Frame Budget
 ================================================================
   Frames  : 500 (paint-only)
-  Worst   : 2.038 ms [Threshold <= 16.6 ms]
-  P95     : 0.962 ms
+  Worst   : 2.107 ms [Threshold <= 16.6 ms]
+  P95     : 0.949 ms
 ================================================================
 ..  HB Gate #6 warm-up: 400 instances (not gated) ...
   HB Gate #6: churned 0/400 ...
-  HB Gate #6 round 1: created 0/10000 ...
+  HB Gate #6 round 1 attempt 1: created 0/10000 ...
   HB Gate #6: churned 0/10000 ...
   HB Gate #6: churned 2000/10000 ...
   HB Gate #6: churned 4000/10000 ...
   HB Gate #6: churned 6000/10000 ...
   HB Gate #6: churned 8000/10000 ...
-  Gate #6 round 1: GDI 68->68 USER 65->63 Heap 0->0 (created 10000)
-  Gate #6 round 1 census: windows 16->16 top-level 14->14 | top: [Touch Tooltip Window(0x1D00D66) "Tooltip"; UAC_InputIndicatorOverlayWnd(0x8C1018) ""; UAC Input Indicator(0xA80FD0) ""; CiceroUIWndFrame(0xC01014) "CiceroUIWndFrame"; CiceroUIWndFrame(0x9B0A52) "TF_FloatingLangBar_WndTitle"; TCustomForm(0xA2108E) ""; TPUtilWindow(0x8E109A) ""; TPUtilWindow(0xC30FBC) ""; GDI+ Hook Window Class(0x7A0FEC) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1807C2) ""; CicLoaderWndClass(0x6C0754) ""; MSCTFIME UI(0x901088) "MSCTFIME UI"; IME(0x1480692) "Default IME"; IME(0xA6103C) "Default IME"]
-  Gate #6 round 1 census delta: 
-  Gate #6 round 1 census hist before: Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
-  Gate #6 round 1 census hist after : Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
-  HB Gate #6 round 2: created 0/10000 ...
+  Gate #6 round 1 attempt 1: GDI 74->74 USER 72->70 Heap 0->0 (created 10000)
+  Gate #6 round 1 attempt 1 census: windows 16->16 top-level 14->14 | top: [Touch Tooltip Window(0x2B125A) "Tooltip"; UAC_InputIndicatorOverlayWnd(0x6ED0C8E) ""; UAC Input Indicator(0x1081368) ""; CiceroUIWndFrame(0xA41364) "CiceroUIWndFrame"; CiceroUIWndFrame(0x4D00BC2) "TF_FloatingLangBar_WndTitle"; TCustomForm(0x3380298) ""; TPUtilWindow(0x2670756) ""; TPUtilWindow(0x34A0A6A) ""; GDI+ Hook Window Class(0x5740B78) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x35A0BE0) ""; CicLoaderWndClass(0x2670F0E) ""; MSCTFIME UI(0x4B30EC4) "MSCTFIME UI"; IME(0xEC119C) "Default IME"; IME(0x7213EA) "Default IME"]
+  Gate #6 round 1 attempt 1 census delta: 
+  Gate #6 round 1 attempt 1 census hist before: Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 1 attempt 1 census hist after : Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+  HB Gate #6 round 2 attempt 1: created 0/10000 ...
   HB Gate #6: churned 0/10000 ...
   HB Gate #6: churned 2000/10000 ...
   HB Gate #6: churned 4000/10000 ...
   HB Gate #6: churned 6000/10000 ...
   HB Gate #6: churned 8000/10000 ...
-  Gate #6 round 2: GDI 68->68 USER 63->63 Heap 0->0 (created 10000)
-  Gate #6 round 2 census: windows 16->16 top-level 14->14 | top: [Touch Tooltip Window(0x1D00D66) "Tooltip"; UAC_InputIndicatorOverlayWnd(0x8C1018) ""; UAC Input Indicator(0xA80FD0) ""; CiceroUIWndFrame(0xC01014) "CiceroUIWndFrame"; CiceroUIWndFrame(0x9B0A52) "TF_FloatingLangBar_WndTitle"; TCustomForm(0xA2108E) ""; TPUtilWindow(0x8E109A) ""; TPUtilWindow(0xC30FBC) ""; GDI+ Hook Window Class(0x7A0FEC) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x1807C2) ""; CicLoaderWndClass(0x6C0754) ""; MSCTFIME UI(0x901088) "MSCTFIME UI"; IME(0x1480692) "Default IME"; IME(0xA6103C) "Default IME"]
-  Gate #6 round 2 census delta: 
-  Gate #6 round 2 census hist before: Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
-  Gate #6 round 2 census hist after : Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
-...............................
+  Gate #6 round 2 attempt 1: GDI 74->74 USER 70->70 Heap 0->0 (created 10000)
+  Gate #6 round 2 attempt 1 census: windows 16->16 top-level 14->14 | top: [Touch Tooltip Window(0x2B125A) "Tooltip"; UAC_InputIndicatorOverlayWnd(0x6ED0C8E) ""; UAC Input Indicator(0x1081368) ""; CiceroUIWndFrame(0xA41364) "CiceroUIWndFrame"; CiceroUIWndFrame(0x4D00BC2) "TF_FloatingLangBar_WndTitle"; TCustomForm(0x3380298) ""; TPUtilWindow(0x2670756) ""; TPUtilWindow(0x34A0A6A) ""; GDI+ Hook Window Class(0x5740B78) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x35A0BE0) ""; CicLoaderWndClass(0x2670F0E) ""; MSCTFIME UI(0x4B30EC4) "MSCTFIME UI"; IME(0xEC119C) "Default IME"; IME(0x7213EA) "Default IME"]
+  Gate #6 round 2 attempt 1 census delta: 
+  Gate #6 round 2 attempt 1 census hist before: Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+  Gate #6 round 2 attempt 1 census hist after : Touch Tooltip Window=1; DirectUIHWND=2; UAC_InputIndicatorOverlayWnd=1; UAC Input Indicator=1; CiceroUIWndFrame=2; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; CicLoaderWndClass=1; MSCTFIME UI=1; IME=2
+.......................
 
-Tests Found   : 17
+Tests Found   : 13
 Tests Ignored : 0
-Tests Passed  : 17
+Tests Passed  : 13
 Tests Leaked  : 0
 Tests Failed  : 0
 Tests Errored : 0

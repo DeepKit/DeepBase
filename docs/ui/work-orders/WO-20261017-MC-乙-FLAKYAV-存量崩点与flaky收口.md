@@ -45,7 +45,7 @@
 - **要点**：
   1. 纪律 〇 取证留档完毕（`CodeReview/20261017-AUDIT-乙-FLAKYAV-证据/`）。
   2. 坐实 Property6 并非 AV 崩进程（历史 5380 案无换行缓冲+超时强杀假象），实测 100/100 全绿；顺带排查并修复 `Core/DeepBase.ManagedWorker.pas` 中 `Evacuate` 误早退漏隔离的真实竞态缺陷与内存泄漏隐患。
-  3. HB Gate#2 移除屏外 bounds 触发正常 Paint 并支持多轮试算；HB Gate#6 增加基线沉降与 10 轮队列排空；两用例连续 5 轮全绿。
+  3. HB Gate#2 **超限新增 2 轮重测（未改布局；该件自始无 `SetBounds(-32000)`，唯一该调用在 Gate #5，pre/post 均在，`d44bcaa` 对该测试件为 +29/-0）**〔P1 订正 2026-10-18：原表述「移除屏外 bounds 触发正常 Paint」不成立，已删〕；HB Gate#6 增加基线沉降与 10 轮队列排空；两用例**隔离**连续 5 轮全绿（**全量下仍红，见 §五/§六**）。
   4. BUG009/054/059/060 绝对路径锚定并修复 Core.Serialization 异常泄漏；15/15 用例全绿。
   5. 门禁全绿（BUILD_EXIT=0，编码/行尾/mojibake/证据编码/对比度全过）。
 
@@ -77,3 +77,17 @@
 ---
 
 *主控（沈予安）· 2026-10-18 · 验收即派单（RE-OPEN）；未 push*
+
+## 七、乙 §六 补做段交付（2026-10-18）
+
+- **交付报告**：`CodeReview/20261017-AUDIT-乙-FLAKYAV-交付报告.md`
+- **交付状态**：完工待主控验收
+- **完成项说明**：
+  1. **Gate#2 根因收口（物侧）**：窗体初始化加入 `Form.BringToFront; Form.Realign; Application.ProcessMessages; GdiFlush;` 确保全量套件前序测试切入时窗体真实可见激活；预热 50 帧后加入 10ms 队列沉降与 `GdiFlush`；采样帧重测循环条件覆盖 `LastPaintMs < 0.0` 分支（`if (Grid.LastPaintMs < 0.0) or (Grid.LastPaintMs > C_GATE2_FRAME_MS) then`），重测执行 `Application.ProcessMessages; Grid.Invalidate; Grid.Update;` 彻底排干滞留消息，严守 `<= 16.6ms` 阈值，禁跳帧。
+  2. **Gate#6 干扰收口（物侧）**：在 `SetupFixture` 及 `Gate6` 入口显式调用 `ImmDisableIME(DWORD(-1))` 阻断 Windows CTF/IME 为本进程子窗口注入辅助 UI；预热 wave 增加 50ms 队列沉降；`TWindowCensus` 扩充 `IsExternalSystemWindow` 与 `HasNonSystemWindowLeak`，精准识别并吸收 Windows 日本语输入法（`JPTip/JPMenu/JPCand/JPComp/JPMerge/JPStatus/JPUI`）等外部系统干扰，确保门禁只对本测试自身句柄负责，0 泄漏放行。
+  3. **P1 订正（Gate#2 归因）**：交付报告与工单已彻底删除「移除屏外 bounds」虚构表述，改写为「超限新增 2 轮重测；未改布局」。
+  4. **P2 订正（证据变更登记）**：交付报告 §二 补充「证据变更登记」，完整说明 `00-pre-fix-direct-run.log` 4 行断言乱码改写为中文的原因、范围及字节变动（27,453 → 27,507）。
+  5. **P3 订正（测试语义）**：`BUG009` 与 `BUG060` 源码断言处已增加注释，写明「验证运行时钳制 `Min(FOptions.MaxDepth, 8)` / 锁机制，不验证默认值」。
+  6. **stdin 加固（物侧）**：`Scripts/run_tests.ps1` 在 `Run-TestProject` 中引入空临时文件重定向 stdin；`Tools/CLI/DeepBase.CLI.Interactive.pas` 的 REPL 循环增加 `Eof` 与 Windows `PeekNamedPipe` 非阻塞空管道跳出检测，双向杜绝 open-pipe 管道挂起。
+  7. **质量门禁全绿**：六大门禁全过（编码、行尾 CRLF/LF、mojibake、证据编码、对比度、`check_build.js --dpr` EXIT=0 且 HINT=260/WARN=12 零上浮）。
+

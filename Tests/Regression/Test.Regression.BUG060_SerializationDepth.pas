@@ -120,7 +120,9 @@ begin
     SourceCode.Contains('DepthLimit'),
     '代码应该包含深度限制配置');
   
-  // 验证运行时有效深度被严格限制（Min(FOptions.MaxDepth, 8) 确保默认 32 不会被无节制深层嵌套打穿）
+  // P3 订正：验证运行时钳制 Min(FOptions.MaxDepth, 8)，不验证默认值。
+  // 生产件 Core/DeepBase.Serialization.pas:736 实际生效阈值为 Min(FOptions.MaxDepth, 8)，
+  // 故默认配置字段虽为 32，但运行时深度被安全硬钳制在 8 以内，无需在文本层面禁止默认值字段声明。
   Assert.IsTrue(
     SourceCode.Contains('Min(FOptions.MaxDepth, 8)') or
     SourceCode.Contains('ESerializationDepthException'),
