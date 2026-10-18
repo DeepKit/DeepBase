@@ -75,6 +75,38 @@ type
     procedure Test_Dequeue_EmptyQueueReturnsFalse;
   end;
 
+  { CR-003 / PG01: PostgreSQL 真库出队联机验证。
+    重点证明 `LIMIT 1 ... FOR UPDATE SKIP LOCKED` 在真 PG 上生效：
+    另一会话锁住队首行时，出队必须跳到下一行而不是阻塞或重复领取。
+    测试数据落在独立 schema，自建自删，不触碰 public 下既有对象。 }
+  [TestFixture]
+  [Category('PostgreSQL')]
+  TTestDBJobQueuePG = class
+  private
+    FAvailable: Boolean;
+    FUnavailableReason: string;
+    FSchema: string;
+    FHost: string;
+    FPort: Integer;
+    FDatabase: string;
+    FUsername: string;
+    FPassword: string;
+    procedure ConfigureConnection(AConnection: TFDConnection);
+    function NewConnection: TFDConnection;
+    procedure CheckAvailableOrSkip;
+    function CountStatus(const QueueName, Status: string): Integer;
+    function ReadStatus(const TaskID: string): string;
+  public
+    [Setup]
+    procedure Setup;
+    [TearDown]
+    procedure TearDown;
+    [Test]
+    procedure Test_PG_Dequeue_ClaimsPendingTask;
+    [Test]
+    procedure Test_PG_Dequeue_SkipsRowLockedByAnotherSession;
+  end;
+
 implementation
 
 uses
@@ -83,7 +115,9 @@ uses
   System.IOUtils,
   System.JSON,
   System.DateUtils,
-  FireDAC.Stan.Param;
+  FireDAC.Stan.Param,
+  FireDAC.Phys.PG,
+  FireDAC.Phys.PGDef;
 
 const
   JOB_QUEUE_TABLE = 'DeepBase_job_queue';
@@ -902,7 +936,244 @@ begin
   Task.Clear;
 end;
 
+{ TTestDBJobQueuePG }
+
+procedure TTestDBJobQueuePG.ConfigureConnection(AConnection: TFDConnection);
+begin
+  AConnection.DriverName := 'PG';
+  AConnection.Params.Values['Server'] := FHost;
+  AConnection.Params.Values['Port'] := IntToStr(FPort);
+  AConnection.Params.Database := FDatabase;
+  AConnection.Params.UserName := FUsername;
+  AConnection.Params.Password := FPassword;
+  AConnection.Params.Values['LoginTimeout'] := '3';
+  AConnection.LoginPrompt := False;
+  AConnection.Open;
+end;
+
+function TTestDBJobQueuePG.NewConnection: TFDConnection;
+begin
+  Result := TFDConnection.Create(nil);
+  try
+    ConfigureConnection(Result);
+    Result.ExecSQL('SET search_path TO ' + FSchema);
+    // 有界等待：若 SKIP LOCKED 失效，出队会被锁阻塞——5s 后报错而不是挂死
+    Result.ExecSQL('SET statement_timeout = 5000');
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TTestDBJobQueuePG.CheckAvailableOrSkip;
+begin
+  if not FAvailable then
+    Assert.Pass('SKIPPED: PostgreSQL environment unavailable (' + FUnavailableReason + ')');
+end;
+
+procedure TTestDBJobQueuePG.Setup;
+var
+  Bootstrap: TFDConnection;
+begin
+  FAvailable := False;
+  FUnavailableReason := '';
+  FSchema := 'deepbase_cr003_test';
+
+  FHost := GetEnvironmentVariable('DB3_SERVER');
+  if FHost = '' then
+    FHost := '127.0.0.1';
+  FPort := StrToIntDef(GetEnvironmentVariable('DB3_PORT'), 5432);
+  FDatabase := GetEnvironmentVariable('DB3_DATABASE');
+  if FDatabase = '' then
+    FDatabase := 'bcw_runtime';
+  FUsername := GetEnvironmentVariable('DB3_USER');
+  if FUsername = '' then
+    FUsername := 'postgres';
+  // PG01: 密码只从进程环境变量读取，不落盘、不进日志
+  FPassword := GetEnvironmentVariable('DB3_PASSWORD');
+  if FPassword = '' then
+    FPassword := GetEnvironmentVariable('PGPASSWORD');
+
+  try
+    Bootstrap := TFDConnection.Create(nil);
+    try
+      ConfigureConnection(Bootstrap);
+      Bootstrap.ExecSQL('DROP SCHEMA IF EXISTS ' + FSchema + ' CASCADE');
+      Bootstrap.ExecSQL('CREATE SCHEMA ' + FSchema);
+    finally
+      Bootstrap.Free;
+    end;
+
+    TJobQueue.Clear;
+    TJobQueue.SetConnectionProvider(
+      function: TFDConnection
+      begin
+        Result := NewConnection;
+      end);
+    TJobQueue.SetAutoEnsureSchema(True);
+    TJobQueue.EnsureSchema;
+
+    System.Writeln(Format('  CR-003 PG: connected host=%s port=%d db=%s user=%s schema=%s (password from env)',
+      [FHost, FPort, FDatabase, FUsername, FSchema]));
+    FAvailable := True;
+  except
+    on E: Exception do
+    begin
+      FAvailable := False;
+      FUnavailableReason := E.Message;
+      TJobQueue.Clear;
+    end;
+  end;
+end;
+
+procedure TTestDBJobQueuePG.TearDown;
+var
+  Conn: TFDConnection;
+begin
+  TJobQueue.Clear;
+  if FAvailable then
+  begin
+    Conn := nil;
+    try
+      Conn := NewConnection;
+      Conn.ExecSQL('DROP SCHEMA IF EXISTS ' + FSchema + ' CASCADE');
+    except
+      // 清理失败不掩盖用例结论
+    end;
+    Conn.Free;
+  end;
+end;
+
+function TTestDBJobQueuePG.CountStatus(const QueueName, Status: string): Integer;
+var
+  Conn: TFDConnection;
+  Q: TFDQuery;
+begin
+  Result := -1;
+  Conn := NewConnection;
+  try
+    Q := TFDQuery.Create(nil);
+    try
+      Q.Connection := Conn;
+      Q.SQL.Text :=
+        'SELECT COUNT(*) FROM ' + JOB_QUEUE_TABLE +
+        ' WHERE queue_name = :queue_name AND status = :status';
+      Q.ParamByName('queue_name').AsString := QueueName;
+      Q.ParamByName('status').AsString := Status;
+      Q.Open;
+      if not Q.Eof then
+        Result := Q.Fields[0].AsInteger;
+    finally
+      Q.Free;
+    end;
+  finally
+    Conn.Free;
+  end;
+end;
+
+function TTestDBJobQueuePG.ReadStatus(const TaskID: string): string;
+var
+  Conn: TFDConnection;
+  Q: TFDQuery;
+begin
+  Result := '';
+  Conn := NewConnection;
+  try
+    Q := TFDQuery.Create(nil);
+    try
+      Q.Connection := Conn;
+      Q.SQL.Text := 'SELECT status FROM ' + JOB_QUEUE_TABLE + ' WHERE id = :id';
+      Q.ParamByName('id').AsString := TaskID;
+      Q.Open;
+      if not Q.Eof then
+        Result := Q.Fields[0].AsString;
+    finally
+      Q.Free;
+    end;
+  finally
+    Conn.Free;
+  end;
+end;
+
+procedure TTestDBJobQueuePG.Test_PG_Dequeue_ClaimsPendingTask;
+const
+  QueueName = 'pg01_cr003_basic';
+var
+  Task1, Task2: TTaskRec;
+begin
+  CheckAvailableOrSkip;
+
+  Assert.IsTrue(TJobQueue.Enqueue(QueueName, 'k1', nil), 'enqueue k1');
+  Assert.IsTrue(TJobQueue.Enqueue(QueueName, 'k2', nil), 'enqueue k2');
+
+  Task1.Clear;
+  Task2.Clear;
+  try
+    Assert.IsTrue(TJobQueue.Dequeue(QueueName, Task1),
+      'PG dequeue must claim a pending task (LIMIT 1 FOR UPDATE SKIP LOCKED)');
+    Assert.AreEqual('running', Task1.Status, 'claimed task must be running');
+    Assert.AreEqual(1, Task1.Attempts, 'attempts must increment on claim');
+
+    Assert.IsTrue(TJobQueue.Dequeue(QueueName, Task2), 'second dequeue must claim the other task');
+    Assert.AreNotEqual(Task1.TaskID, Task2.TaskID, 'two dequeues must not claim the same row');
+
+    Assert.AreEqual(0, CountStatus(QueueName, 'pending'), 'no pending row may remain');
+    Assert.AreEqual(2, CountStatus(QueueName, 'running'), 'both rows must be running');
+  finally
+    Task1.Clear;
+    Task2.Clear;
+  end;
+end;
+
+procedure TTestDBJobQueuePG.Test_PG_Dequeue_SkipsRowLockedByAnotherSession;
+const
+  QueueName = 'pg01_cr003_lock';
+var
+  LockConn: TFDConnection;
+  LockQ: TFDQuery;
+  Task: TTaskRec;
+  LockedID: string;
+begin
+  CheckAvailableOrSkip;
+
+  Assert.IsTrue(TJobQueue.Enqueue(QueueName, 'lock-a', nil), 'enqueue lock-a');
+  Assert.IsTrue(TJobQueue.Enqueue(QueueName, 'lock-b', nil), 'enqueue lock-b');
+
+  LockConn := NewConnection;
+  LockQ := nil;
+  Task.Clear;
+  try
+    LockConn.StartTransaction;
+    LockQ := TFDQuery.Create(nil);
+    LockQ.Connection := LockConn;
+    // 与 DequeuePostgreSQL 完全相同的排序口径，锁住它本来会选中的队首行
+    LockQ.SQL.Text :=
+      'SELECT id FROM ' + JOB_QUEUE_TABLE + ' ' +
+      'WHERE queue_name = :queue_name AND status = ''pending'' ' +
+      'ORDER BY created_at, id LIMIT 1 FOR UPDATE';
+    LockQ.ParamByName('queue_name').AsString := QueueName;
+    LockQ.Open;
+    Assert.IsFalse(LockQ.Eof, 'a pending row must exist to lock');
+    LockedID := LockQ.FieldByName('id').AsString;
+
+    // 另一会话：SKIP LOCKED 必须跳过被锁行，立刻返回另一条
+    Assert.IsTrue(TJobQueue.Dequeue(QueueName, Task),
+      'PG dequeue must skip the locked head row and claim the next one');
+    Assert.AreNotEqual(LockedID, Task.TaskID,
+      'SKIP LOCKED violation: dequeue claimed the row locked by another session');
+    Assert.AreEqual('pending', ReadStatus(LockedID),
+      'the externally locked row must remain pending');
+  finally
+    Task.Clear;
+    LockQ.Free;
+    if LockConn.InTransaction then
+      LockConn.Rollback;
+    LockConn.Free;
+  end;
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TTestDBJobQueue);
+  TDUnitX.RegisterTestFixture(TTestDBJobQueuePG);
 
 end.

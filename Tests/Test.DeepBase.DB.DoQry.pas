@@ -19,7 +19,8 @@ uses
 type
   [TestFixture]
   [Category('PostgreSQL')]
-  [Ignore('Requires live PostgreSQL server (configured via DB3_SERVER)')]
+  // PG01: 静态 [Ignore] 已撤除——无库时由 Setup 的运行时探测给出 SKIPPED，
+  // 有库时必须真跑（静态 Ignore 会让联机验证永远拿不到真实读数）。
   TTestDeepBaseDoQryPG = class
   private
     FConnection: TFDConnection;
@@ -1522,6 +1523,9 @@ begin
     FConnection.Params.Password := Password;
     FConnection.Params.Values['LoginTimeout'] := '3';
     FConnection.Open;
+    // PG01 联机取证：证明用例真的连上了库（密码只来自环境变量，不打印）
+    System.Writeln(Format('  PG01: connected host=%s port=%d db=%s user=%s (password from env)',
+      [Host, Port, Database, Username]));
     FAvailable := True;
   except
     on E: Exception do

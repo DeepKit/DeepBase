@@ -13,6 +13,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  FireDAC.Comp.Client,
   DeepBase.Authorization;
 
 type
@@ -103,7 +104,41 @@ type
     procedure Test_StorageInjection_BasicFlow;
   end;
 
+  { CR-014 / PG01: PostgreSQL 事务删除联机验证。
+    只自建自删：测试数据落在独立 schema（deepbase_cr014_test），
+    不读写 public 下的既有 auth_* 对象，更不删除既有角色/用户。 }
+  [TestFixture]
+  [Category('PostgreSQL')]
+  TTestAuthorizationPG = class
+  private
+    FConnection: TFDConnection;
+    FStorage: IAuthorizationStorage;
+    FAvailable: Boolean;
+    FUnavailableReason: string;
+    FSchema: string;
+    procedure CheckAvailableOrSkip;
+    function ScalarCount(const SQL, ParamName, ParamValue: string): Integer;
+    function UserExists(const Username: string): Boolean;
+    function RoleExists(const RoleName: string): Boolean;
+    function AssignmentCount(const Username, RoleName: string): Integer;
+  public
+    [Setup]
+    procedure Setup;
+    [TearDown]
+    procedure TearDown;
+    [Test]
+    procedure Test_PG_DeleteRole_RemovesAssignmentsInTransaction;
+    [Test]
+    procedure Test_PG_DeleteUser_RemovesAssignmentsInTransaction;
+  end;
+
 implementation
+
+uses
+  FireDAC.Phys.PG,
+  FireDAC.Phys.PGDef,
+  FireDAC.Stan.Param,
+  DeepBase.Persistence.Authorization.FireDAC;
 
 type
   TInMemoryAuthorizationStorage = class(TInterfacedObject, IAuthorizationStorage)
@@ -871,7 +906,223 @@ begin
   end;
 end;
 
+{ TTestAuthorizationPG }
+
+procedure TTestAuthorizationPG.CheckAvailableOrSkip;
+begin
+  if not FAvailable then
+    Assert.Pass('SKIPPED: PostgreSQL environment unavailable (' + FUnavailableReason + ')');
+end;
+
+procedure TTestAuthorizationPG.Setup;
+var
+  Host, Database, Username, Password: string;
+  Port: Integer;
+begin
+  FAvailable := False;
+  FUnavailableReason := '';
+  FConnection := nil;
+  FStorage := nil;
+  FSchema := 'deepbase_cr014_test';
+
+  Host := GetEnvironmentVariable('DB3_SERVER');
+  if Host = '' then
+    Host := '127.0.0.1';
+  Port := StrToIntDef(GetEnvironmentVariable('DB3_PORT'), 5432);
+  Database := GetEnvironmentVariable('DB3_DATABASE');
+  if Database = '' then
+    Database := 'bcw_runtime';
+  Username := GetEnvironmentVariable('DB3_USER');
+  if Username = '' then
+    Username := 'postgres';
+  // PG01: 密码只从进程环境变量读取，不落盘、不进日志
+  Password := GetEnvironmentVariable('DB3_PASSWORD');
+  if Password = '' then
+    Password := GetEnvironmentVariable('PGPASSWORD');
+
+  try
+    FConnection := TFDConnection.Create(nil);
+    FConnection.DriverName := 'PG';
+    FConnection.Params.Values['Server'] := Host;
+    FConnection.Params.Values['Port'] := IntToStr(Port);
+    FConnection.Params.Database := Database;
+    FConnection.Params.UserName := Username;
+    FConnection.Params.Password := Password;
+    FConnection.Params.Values['LoginTimeout'] := '3';
+    FConnection.Open;
+
+    // 独立 schema：绝不触碰 public 下既有 auth_* 对象
+    FConnection.ExecSQL('DROP SCHEMA IF EXISTS ' + FSchema + ' CASCADE');
+    FConnection.ExecSQL('CREATE SCHEMA ' + FSchema);
+    FConnection.ExecSQL('SET search_path TO ' + FSchema);
+
+    FStorage := CreateAuthorizationStorage(FConnection);
+    FStorage.EnsureTablesExist;
+    // PG01 联机取证：证明用例真的连上了库（密码只来自环境变量，不打印）
+    System.Writeln(Format('  CR-014 PG: connected host=%s port=%d db=%s user=%s schema=%s (password from env)',
+      [Host, Port, Database, Username, FSchema]));
+    FAvailable := True;
+  except
+    on E: Exception do
+    begin
+      FAvailable := False;
+      FUnavailableReason := E.Message;
+      FStorage := nil;
+      FreeAndNil(FConnection);
+    end;
+  end;
+end;
+
+procedure TTestAuthorizationPG.TearDown;
+begin
+  if FConnection <> nil then
+  begin
+    if FAvailable and FConnection.Connected then
+      try
+        FConnection.ExecSQL('DROP SCHEMA IF EXISTS ' + FSchema + ' CASCADE');
+      except
+        // 清理失败不掩盖用例结论
+      end;
+    FStorage := nil;
+    FreeAndNil(FConnection);
+  end;
+  FStorage := nil;
+end;
+
+function TTestAuthorizationPG.ScalarCount(const SQL, ParamName, ParamValue: string): Integer;
+var
+  Q: TFDQuery;
+begin
+  Result := -1;
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := FConnection;
+    Q.SQL.Text := SQL;
+    if ParamName <> '' then
+      Q.ParamByName(ParamName).AsString := ParamValue;
+    Q.Open;
+    if not Q.Eof then
+      Result := Q.Fields[0].AsInteger;
+  finally
+    Q.Free;
+  end;
+end;
+
+function TTestAuthorizationPG.UserExists(const Username: string): Boolean;
+begin
+  Result := ScalarCount('SELECT COUNT(*) FROM auth_users WHERE username = :username',
+    'username', Username) > 0;
+end;
+
+function TTestAuthorizationPG.RoleExists(const RoleName: string): Boolean;
+begin
+  Result := ScalarCount('SELECT COUNT(*) FROM auth_roles WHERE name = :name',
+    'name', RoleName) > 0;
+end;
+
+function TTestAuthorizationPG.AssignmentCount(const Username, RoleName: string): Integer;
+var
+  Q: TFDQuery;
+begin
+  Result := -1;
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := FConnection;
+    Q.SQL.Text :=
+      'SELECT COUNT(*) FROM auth_user_roles ur ' +
+      'JOIN auth_users u ON u.id = ur.user_id ' +
+      'JOIN auth_roles r ON r.id = ur.role_id ' +
+      'WHERE u.username = :username AND r.name = :name';
+    Q.ParamByName('username').AsString := Username;
+    Q.ParamByName('name').AsString := RoleName;
+    Q.Open;
+    if not Q.Eof then
+      Result := Q.Fields[0].AsInteger;
+  finally
+    Q.Free;
+  end;
+end;
+
+procedure TTestAuthorizationPG.Test_PG_DeleteRole_RemovesAssignmentsInTransaction;
+const
+  RoleName = 'pg01_cr014_role_r';
+  UserName = 'pg01_cr014_user_r';
+var
+  RoleData: TAuthorizationRoleData;
+  UserData: TAuthorizationUserData;
+  RoleId, UserId: Integer;
+begin
+  CheckAvailableOrSkip;
+
+  RoleData := Default(TAuthorizationRoleData);
+  RoleData.Name := RoleName;
+  RoleData.DisplayName := 'PG01 CR-014 Role';
+  RoleData.IsActive := True;
+  RoleId := FStorage.InsertRole(RoleData);
+  Assert.IsTrue(RoleId > 0, 'PG InsertRole must return generated id');
+
+  UserData := Default(TAuthorizationUserData);
+  UserData.Username := UserName;
+  UserData.DisplayName := 'PG01 CR-014 User';
+  UserData.IsActive := True;
+  UserId := FStorage.InsertUser(UserData);
+  Assert.IsTrue(UserId > 0, 'PG InsertUser must return generated id');
+
+  FStorage.AssignUserRole(UserId, RoleId);
+  Assert.AreEqual(1, AssignmentCount(UserName, RoleName),
+    'assignment must exist before DeleteRole');
+
+  FStorage.DeleteRole(RoleName);
+
+  Assert.AreEqual(0, AssignmentCount(UserName, RoleName),
+    'CR-014: DeleteRole must remove auth_user_roles rows on PG');
+  Assert.IsFalse(RoleExists(RoleName), 'auth_roles row must be gone');
+  Assert.IsTrue(UserExists(UserName), 'DeleteRole must not delete the user');
+  Assert.IsFalse(FConnection.InTransaction,
+    'CR-014 OwnTx must commit and leave no open transaction');
+end;
+
+procedure TTestAuthorizationPG.Test_PG_DeleteUser_RemovesAssignmentsInTransaction;
+const
+  RoleName = 'pg01_cr014_role_u';
+  UserName = 'pg01_cr014_user_u';
+var
+  RoleData: TAuthorizationRoleData;
+  UserData: TAuthorizationUserData;
+  RoleId, UserId: Integer;
+begin
+  CheckAvailableOrSkip;
+
+  RoleData := Default(TAuthorizationRoleData);
+  RoleData.Name := RoleName;
+  RoleData.DisplayName := 'PG01 CR-014 Role';
+  RoleData.IsActive := True;
+  RoleId := FStorage.InsertRole(RoleData);
+  Assert.IsTrue(RoleId > 0, 'PG InsertRole must return generated id');
+
+  UserData := Default(TAuthorizationUserData);
+  UserData.Username := UserName;
+  UserData.DisplayName := 'PG01 CR-014 User';
+  UserData.IsActive := True;
+  UserId := FStorage.InsertUser(UserData);
+  Assert.IsTrue(UserId > 0, 'PG InsertUser must return generated id');
+
+  FStorage.AssignUserRole(UserId, RoleId);
+  Assert.AreEqual(1, AssignmentCount(UserName, RoleName),
+    'assignment must exist before DeleteUser');
+
+  FStorage.DeleteUser(UserName);
+
+  Assert.AreEqual(0, AssignmentCount(UserName, RoleName),
+    'CR-014: DeleteUser must remove auth_user_roles rows on PG');
+  Assert.IsFalse(UserExists(UserName), 'auth_users row must be gone');
+  Assert.IsTrue(RoleExists(RoleName), 'DeleteUser must not delete the role');
+  Assert.IsFalse(FConnection.InTransaction,
+    'CR-014 OwnTx must commit and leave no open transaction');
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TAuthorizationTests);
+  TDUnitX.RegisterTestFixture(TTestAuthorizationPG);
 
 end.

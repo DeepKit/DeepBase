@@ -17,7 +17,7 @@
  - ✅ `docs/ui/work-orders/WO-20261017-MC-乙-HBMERGE-HB视觉余量与门禁修复合并大单.md`（唯一开发乙）：T1~T6 串行全量完工原子提交；T7 验收无遗留已关闭；§七-NOISE 补做段完工（主控验收通过）；§八-PIPELINE 补做段完工（裁定默认注册，CLI.Pipeline 55/55 全过 0 泄漏 + 自定义 Filter 路由与生命周期修复，双模式门禁 EXIT=0，报告已就绪）
  - 🟠 `docs/ui/work-orders/WO-20261017-MC-乙-FLAKYAV-存量崩点与flaky收口.md`（唯一开发乙，P1，**§六 补做验收 PARTIALLY ACCEPTED → RE-OPEN 收窄为 §九 §6-R1**，结论件 `CodeReview/20261018-AUDIT-主控-乙-FLAKYAV-S6-验收结论.md`）：**达成**——Gate#6 全量两形态转绿（判据一字未改，census 差集扣除 + 3 次上限，主控亲验机制触发）、零新增红（42→40，集合级差集恰为 Gate2/Gate6）、P1/P2/P3 订正落地（P2 字节账 blob 27,147→27,201 = 磁盘 27,453→27,507）、五门+编译门亲跑 EXIT=0。**打回 2 项**——① Gate#2 根因未定位（自认未复现失败现场，修法为 6 项并发 nudge = 兜底）；② `Tools/CLI/DeepBase.CLI.Interactive.pas` 越界且不必要（`Run` 全库无测试调用面；`PeekNamedPipe 可用字节=0 ⇒ Break` 会把「暂无数据」当 EOF，慢速管道输入被静默丢弃）
  - 🔧 `docs/WO-20261014-甲-FEAT01-Features审计工单.md`（**承接改判乙**，2026-10-17：原派甲闲置 3 天无交付 + 老板「一个开发」指令 ⇒ 改判唯一开发乙；排在 FLAKYAV 之后串行；先出缺口清单再动手）
- - ⏸ `docs/WO-20261013-乙-PG01-PG真库联机验证工单.md`（开发乙）：**卡在老板输入**——连接串四件套（host/端口/库名/用户/密码），工单明文「拿到前本单不开工」；CR-003/CR-014 两行随本单转正
+ - ✅ `docs/WO-20261013-乙-PG01-PG真库联机验证工单.md`（开发乙）：真库联机完成（DoQry PG 9/9、CR-003 2/2、CR-014 2/2，均真连 `127.0.0.1:5432/bcw_runtime`，密码仅进程环境变量）；报告 `CodeReview/20261018-AUDIT-乙-PG01-交付报告.md`，CR-003/CR-014 两行按实测回填（主控复核后关）
 
 ## 登记债务（待治理）
 
@@ -31,10 +31,10 @@
 | ID | 验证动作 | 涉及 | 状态 | 结论措辞 |
 |---|---|---|---|---|
 | CR-002 | POSIX 冒烟不可验（CI Windows-only 自举无执行面） | Core\DeepBase.Crypto.OpenSSL.pas | ⏸ 挂起 | 因 CI 运行环境仅配置 Windows-latest 节点，POSIX 构建与冒烟测试当前不可执行，标记为挂起待跨平台 CI 矩阵建立 |
-| CR-003 | PG 实测出队（需真库） | Persistence\DeepBase.DB.JobQueue.pas | ⏸ 卡老板输入 | 老板 2026-10-13 已批真库，**待连接串四件套**（host/端口/库名/用户/密码），见 WO-20261013-乙-PG01（拿到前不开工） |
+| CR-003 | PG 实测出队（需真库） | Persistence\DeepBase.DB.JobQueue.pas | ✅ 已验（2026-10-18 真库） | `TTestDBJobQueuePG` 2/2：独立 schema `deepbase_cr003_test` 自建自删；`LIMIT 1 ... FOR UPDATE SKIP LOCKED` 由「另一会话锁住队首行 → 出队跳到次行、锁行仍 pending」实证。证据 `TestResults/pg01-jobqueue.xml` + `.tmp/pg01-jobqueue.log`（连接 127.0.0.1:5432/bcw_runtime，密码来自环境变量） |
 | CR-005 | >2^53 专项用例（BUG338 测的是 Trim）| doQry\src\uDoQryExecutor.pas | ✅已验 | 甲 M8 已补 `CR005_DoQryInt64Precision` 3 用例通过 |
 | CR-006/007/012 | 运行时用例；verify_doqry 独立编译验证 | doQry\uDoQryLegacy.pas | ✅ 已验 | .\Scripts\verify_doqry.ps1 独立编译验证 ALL PASS 且已纳入 CI 脚本 |
-| CR-014 | PG 实测删除用户/角色事务路径 | Authorization.FireDAC | ⏸ 卡老板输入 | 老板 2026-10-13 已批真库，**待连接串四件套**（host/端口/库名/用户/密码），见 WO-20261013-乙-PG01（拿到前不开工） |
+| CR-014 | PG 实测删除用户/角色事务路径 | Authorization.FireDAC | ✅ 已验（2026-10-18 真库） | `TTestAuthorizationPG` 2/2：独立 schema `deepbase_cr014_test` 自建自删角色/用户（不碰既有角色）；DeleteRole/DeleteUser 的 OwnTx 双语句事务路径真跑，级联清 `auth_user_roles` 且对侧对象保留、事务已提交。证据 `TestResults/pg01-authz.xml` + `.tmp/pg01-authz.log`（连接 127.0.0.1:5432/bcw_runtime，密码来自环境变量） |
 
 ## 二、🟠 审计剩余高优（乙 A4；C-CON-03 已关闭）
 
