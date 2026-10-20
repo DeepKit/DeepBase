@@ -1,0 +1,217 @@
+{
+  "20261020-215654-{A5F46061-572E-41B6-8821-2EB2F904C0D2}": {
+    "schema": "total-only",
+    "files": {
+      "datagrid": {
+        "recomputed": {
+          "latency_ms": {
+            "count": 1000,
+            "p50_ms": 31.2413,
+            "p95_ms": 34.4706,
+            "p99_ms": 40.4096,
+            "min_ms": 22.4385,
+            "max_ms": 66.9477,
+            "mean_ms": 31.445
+          }
+        },
+        "claimed_by_probe": {
+          "p95_ms": 34.4706,
+          "max_ms": 66.9477,
+          "frame_count": 1000,
+          "paints_observed": 1000
+        },
+        "mismatches": []
+      },
+      "virtuallist": {
+        "recomputed": {
+          "latency_ms": {
+            "count": 1000,
+            "p50_ms": 31.3754,
+            "p95_ms": 35.5356,
+            "p99_ms": 60.1986,
+            "min_ms": 24.0845,
+            "max_ms": 65.4056,
+            "mean_ms": 32.1369
+          }
+        },
+        "claimed_by_probe": {
+          "p95_ms": 35.5356,
+          "max_ms": 65.4056,
+          "frame_count": 1000,
+          "paints_observed": 1000
+        },
+        "mismatches": []
+      }
+    }
+  },
+  "20261020-220258-{E9663850-060A-4CD6-B824-39EFB213A97F}": {
+    "schema": "total-work-present",
+    "files": {
+      "datagrid": {
+        "recomputed": {
+          "total_to_present_ms": {
+            "count": 1000,
+            "p50_ms": 31.2146,
+            "p95_ms": 35.6874,
+            "p99_ms": 37.9591,
+            "min_ms": 21.6935,
+            "max_ms": 62.7385,
+            "mean_ms": 31.319
+          },
+          "product_work_ms": {
+            "count": 1000,
+            "p50_ms": 6.0319,
+            "p95_ms": 9.9652,
+            "p99_ms": 13.3269,
+            "min_ms": 4.2056,
+            "max_ms": 17.1519,
+            "mean_ms": 6.5509
+          },
+          "presentation_wait_ms": {
+            "count": 1000,
+            "p50_ms": 25.123,
+            "p95_ms": 29.3747,
+            "p99_ms": 31.8879,
+            "min_ms": 11.4607,
+            "max_ms": 56.5104,
+            "mean_ms": 24.7663
+          }
+        },
+        "claimed_by_probe": {
+          "total_p95_ms": 35.6874,
+          "work_p95_ms": 9.9652,
+          "presentation_p95_ms": 29.3747,
+          "total_max_ms": 62.7385,
+          "frame_count": 1000,
+          "paints_observed": 1000
+        },
+        "mismatches": []
+      },
+      "virtuallist": {
+        "recomputed": {
+          "total_to_present_ms": {
+            "count": 1000,
+            "p50_ms": 31.7021,
+            "p95_ms": 62.3005,
+            "p99_ms": 65.3134,
+            "min_ms": 25.2604,
+            "max_ms": 94.6683,
+            "mean_ms": 35.545
+          },
+          "product_work_ms": {
+            "count": 1000,
+            "p50_ms": 16.2985,
+            "p95_ms": 21.7033,
+            "p99_ms": 27.5628,
+            "min_ms": 11.6115,
+            "max_ms": 35.361,
+            "mean_ms": 16.7723
+          },
+          "presentation_wait_ms": {
+            "count": 1000,
+            "p50_ms": 15.7249,
+            "p95_ms": 41.7715,
+            "p99_ms": 45.7748,
+            "min_ms": 7.4337,
+            "max_ms": 73.9828,
+            "mean_ms": 18.7708
+          }
+        },
+        "claimed_by_probe": {
+          "total_p95_ms": 62.3005,
+          "work_p95_ms": 21.7033,
+          "presentation_p95_ms": 41.7715,
+          "total_max_ms": 94.6683,
+          "frame_count": 1000,
+          "paints_observed": 1000
+        },
+        "mismatches": []
+      }
+    }
+  },
+  "20261020-220426-{9469A758-6806-4CE3-A704-CA9EE5A755F9}": {
+    "schema": "total-work-present",
+    "files": {
+      "datagrid": {
+        "recomputed": {
+          "total_to_present_ms": {
+            "count": 1000,
+            "p50_ms": 62.3827,
+            "p95_ms": 66.3803,
+            "p99_ms": 69.4191,
+            "min_ms": 54.0822,
+            "max_ms": 90.0234,
+            "mean_ms": 62.5624
+          },
+          "product_work_ms": {
+            "count": 1000,
+            "p50_ms": 43.202,
+            "p95_ms": 45.5475,
+            "p99_ms": 48.6303,
+            "min_ms": 42.2614,
+            "max_ms": 53.47,
+            "mean_ms": 43.4907
+          },
+          "presentation_wait_ms": {
+            "count": 1000,
+            "p50_ms": 19.201,
+            "p95_ms": 23.0873,
+            "p99_ms": 26.2313,
+            "min_ms": 6.2741,
+            "max_ms": 38.8138,
+            "mean_ms": 19.0706
+          }
+        },
+        "claimed_by_probe": {
+          "total_p95_ms": 66.3803,
+          "work_p95_ms": 45.5475,
+          "presentation_p95_ms": 23.0873,
+          "total_max_ms": 90.0234,
+          "frame_count": 1000,
+          "paints_observed": 1000
+        },
+        "mismatches": []
+      },
+      "virtuallist": {
+        "recomputed": {
+          "total_to_present_ms": {
+            "count": 1000,
+            "p50_ms": 66.1843,
+            "p95_ms": 96.8778,
+            "p99_ms": 101.8677,
+            "min_ms": 44.8486,
+            "max_ms": 128.3204,
+            "mean_ms": 73.7658
+          },
+          "product_work_ms": {
+            "count": 1000,
+            "p50_ms": 52.4043,
+            "p95_ms": 63.6234,
+            "p99_ms": 74.541,
+            "min_ms": 40.3249,
+            "max_ms": 88.698,
+            "mean_ms": 50.3724
+          },
+          "presentation_wait_ms": {
+            "count": 1000,
+            "p50_ms": 22.5031,
+            "p95_ms": 39.6137,
+            "p99_ms": 43.8718,
+            "min_ms": 4.3901,
+            "max_ms": 49.5715,
+            "mean_ms": 23.3923
+          }
+        },
+        "claimed_by_probe": {
+          "total_p95_ms": 96.8778,
+          "work_p95_ms": 63.6234,
+          "presentation_p95_ms": 39.6137,
+          "total_max_ms": 128.3204,
+          "frame_count": 1000,
+          "paints_observed": 617
+        },
+        "mismatches": []
+      }
+    }
+  }
+}

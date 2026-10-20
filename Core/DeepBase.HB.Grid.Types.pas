@@ -1,10 +1,12 @@
 ﻿{ ============================================================================
   DeepBase.HB.Grid.Types - High-Performance Data Grid Contract Types
 
-  Version: 1.0 (Delphi 13.1 on Win64 / Cross-Platform RTL)
-  Description: Shared contracts for Excel-like virtual grid:
-               - Column definitions & formatting types
-               - Cell selection & multi-cell statistical aggregations
+  Version: 1.1 (Delphi 13.1 on Win64 / Cross-Platform RTL)
+  Description: Shared contracts for Excel-like virtual grid (US-11):
+               - Column definitions with FillWeight, MinWidth, IsReadOnly
+               - Cell coordinate, selection, editing and unsaved change models
+               - Multi-cell statistical aggregations
+               - Cell validation, commit, cancel & sorting callbacks
   ============================================================================ }
 
 unit DeepBase.HB.Grid.Types;
@@ -14,6 +16,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Math,
   System.UITypes,
   System.Generics.Collections,
   DeepBase.HB.Core;
@@ -45,13 +48,46 @@ type
     Field: string;
     Title: string;
     Width: Integer;
+    MinWidth: Integer;
+    FillWeight: Single;       // Relative weight for FillColumnsToClientWidth (0 = fixed Width)
     ColType: THbGridColumnType;
     Alignment: TAlignment;
     IsFrozen: Boolean;
     IsSortable: Boolean;
     IsFilterable: Boolean;
+    IsReadOnly: Boolean;
     SortOrder: THbGridSortOrder;
     Visible: Boolean;
+    class function Create(const AField, ATitle: string; AWidth: Integer = 120;
+      AType: THbGridColumnType = gctText; AAlign: TAlignment = taLeftJustify): THbGridColumnDef; static;
+  end;
+
+  /// <summary>
+  /// Discrete 2D grid cell coordinate.
+  /// </summary>
+  THbCellCoord = record
+    Row: Integer;
+    Col: Integer;
+    class function Create(ARow, ACol: Integer): THbCellCoord; static;
+    function IsValid: Boolean;
+    function Equals(const Other: THbCellCoord): Boolean;
+  end;
+
+  /// <summary>
+  /// Active cell editing session state.
+  /// </summary>
+  /// <summary>
+  /// Editing session identity only: which cell is open and what its committed
+  /// value was when the session started. Live text, caret and selection belong
+  /// to the in-place editor control, not to this record.
+  /// </summary>
+  THbCellEditState = record
+    Row: Integer;
+    Col: Integer;
+    OriginalText: string;
+    IsEditing: Boolean;
+    class function Idle: THbCellEditState; static;
+    class function Start(ARow, ACol: Integer; const ACurrentText: string): THbCellEditState; static;
   end;
 
   /// <summary>
@@ -62,6 +98,9 @@ type
     EndRow: Integer;
     StartCol: Integer;
     EndCol: Integer;
+    function Contains(ARow, ACol: Integer): Boolean;
+    function IsEmpty: Boolean;
+    procedure Clear;
   end;
 
   /// <summary>
@@ -77,6 +116,120 @@ type
     MaxValue: Double;
   end;
 
+  /// <summary>
+  /// Cell validation callback before commit.
+  /// </summary>
+  THbCellValidateEvent = procedure(Sender: TObject; ARow, ACol: Integer;
+    const ANewValue: string; var CanCommit: Boolean) of object;
+
+  /// <summary>
+  /// Cell committed callback.
+  /// </summary>
+  THbCellCommitEvent = procedure(Sender: TObject; ARow, ACol: Integer;
+    const AOldValue, ANewValue: string) of object;
+
+  /// <summary>
+  /// Cell edit cancelled callback.
+  /// </summary>
+  THbCellCancelEvent = procedure(Sender: TObject; ARow, ACol: Integer) of object;
+
+  /// <summary>
+  /// Column sort requested event.
+  /// </summary>
+  THbGridSortEvent = procedure(Sender: TObject; ACol: Integer; ASortOrder: THbGridSortOrder) of object;
+
+  /// <summary>
+  /// Exception for data grid operations.
+  /// </summary>
+  EHbGridException = class(Exception);
+
 implementation
+
+{ THbGridColumnDef }
+
+class function THbGridColumnDef.Create(const AField, ATitle: string; AWidth: Integer;
+  AType: THbGridColumnType; AAlign: TAlignment): THbGridColumnDef;
+begin
+  Result := Default(THbGridColumnDef);
+  Result.Field := AField;
+  Result.Title := ATitle;
+  Result.Width := AWidth;
+  Result.MinWidth := 40;
+  Result.FillWeight := 1.0;
+  Result.ColType := AType;
+  Result.Alignment := AAlign;
+  Result.IsFrozen := False;
+  Result.IsSortable := True;
+  Result.IsFilterable := True;
+  Result.IsReadOnly := False;
+  Result.SortOrder := gsoNone;
+  Result.Visible := True;
+end;
+
+{ THbCellCoord }
+
+class function THbCellCoord.Create(ARow, ACol: Integer): THbCellCoord;
+begin
+  Result.Row := ARow;
+  Result.Col := ACol;
+end;
+
+function THbCellCoord.IsValid: Boolean;
+begin
+  Result := (Row >= 0) and (Col >= 0);
+end;
+
+function THbCellCoord.Equals(const Other: THbCellCoord): Boolean;
+begin
+  Result := (Row = Other.Row) and (Col = Other.Col);
+end;
+
+{ THbCellEditState }
+
+class function THbCellEditState.Idle: THbCellEditState;
+begin
+  Result := Default(THbCellEditState);
+  Result.Row := -1;
+  Result.Col := -1;
+  Result.IsEditing := False;
+end;
+
+class function THbCellEditState.Start(ARow, ACol: Integer; const ACurrentText: string): THbCellEditState;
+begin
+  Result.Row := ARow;
+  Result.Col := ACol;
+  Result.OriginalText := ACurrentText;
+  Result.IsEditing := True;
+end;
+
+{ THbGridSelection }
+
+function THbGridSelection.Contains(ARow, ACol: Integer): Boolean;
+var
+  MinR, MaxR, MinC, MaxC: Integer;
+begin
+  if IsEmpty then
+    Exit(False);
+
+  MinR := System.Math.Min(StartRow, EndRow);
+  MaxR := System.Math.Max(StartRow, EndRow);
+  MinC := System.Math.Min(StartCol, EndCol);
+  MaxC := System.Math.Max(StartCol, EndCol);
+
+  Result := (ARow >= MinR) and (ARow <= MaxR) and (ACol >= MinC) and (ACol <= MaxC);
+end;
+
+function THbGridSelection.IsEmpty: Boolean;
+begin
+  Result := (StartRow < 0) or (EndRow < 0) or (StartCol < 0) or (EndCol < 0);
+end;
+
+procedure THbGridSelection.Clear;
+begin
+  StartRow := -1;
+  EndRow := -1;
+  StartCol := -1;
+  EndCol := -1;
+end;
 
 end.

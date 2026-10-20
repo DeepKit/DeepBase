@@ -51,6 +51,17 @@ type
   end;
 
   /// <summary>
+  /// The single place a command's applicability and execution may live. Routers
+  /// and palettes store input bindings plus a reference to a source; they never
+  /// keep a second executable copy of a command.
+  /// </summary>
+  IHbCommandSource = interface
+    ['{5C7A2E61-0B3D-4F4A-9E17-2C6D8A4B1F39}']
+    function CanExecute(const ACommandId: string): Boolean;
+    procedure Execute(const ACommandId: string; const APayload: string);
+  end;
+
+  /// <summary>
   /// Event callback when a command item is triggered.
   /// </summary>
   THbCommandExecuteEvent = procedure(Sender: TObject; const AItem: THbCommandItem) of object;

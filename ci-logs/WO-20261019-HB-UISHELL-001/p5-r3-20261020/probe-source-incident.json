@@ -1,0 +1,16 @@
+{
+  "incident": "probe source truncated to zero bytes, then restored from the R2 review snapshot",
+  "occurred_at_local": "2026-10-20 21:48",
+  "file": "Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr",
+  "cause": "a patch script opened the source file for writing and then raised on an invalid newline argument, which truncated the file before any content was written",
+  "recovery": {
+    "source": "ci-logs/WO-20261019-HB-UISHELL-001/review-p5-r2-20261020-121407/snapshots/Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr",
+    "snapshot_sha256": "a1c26255ea5b172b9baf85873aec8bac11a8bab57560ea4ae52de8482e9b243f",
+    "snapshot_matches_manifest": true,
+    "delta_reapplied": "uses clause line DeepBase.Persistence.HB.DisplayState.FileJson (the only difference between the snapshot and the working copy, confirmed against the working copy read earlier in this session)",
+    "line_count_after_restore": 1840,
+    "utf8_bom_preserved": true
+  },
+  "no_vcs_copy": "the file is untracked in git, so no repository copy existed; recovery relies on the review snapshot, which is why the source manifests are kept",
+  "written_at": "2026-10-20T21:51:58"
+}

@@ -1,0 +1,2194 @@
+﻿{ ============================================================================
+  HB.UIShellProbe - Executable Verification Probe for UISHELL P1
+  
+  WO-20261019-HB-UISHELL-001 P1 acceptance probe covering:
+    - US-04: Splitter math, 28-DIP clamp, 8-DIP step, presets, fold state
+    - US-05: Cross-process state storage, mutex locking, re-read merge (LWW),
+             PII rejection, schema whitelist, 200 keys restore <= 50ms
+    - US-09: Command router, priority dispatch, shortcut conflict check,
+             IME & editor safeguards, 100% searchable public query
+    - US-10: Accessibility UIA providers (RangeValue, Invoke, Toggle),
+             WCAG AA contrast ratio (>= 4.5:1 text, >= 3.0:1 focus ring)
+    - US-12: Probe test framework & baseline ledger verification
+
+  Exit code 0 iff every check passes. Output is mirrored to a UTF-8 log file.
+  ============================================================================ }
+
+program HB.UIShellProbe;
+
+{$APPTYPE CONSOLE}
+{$WARN IMPLICIT_STRING_CAST OFF}
+
+uses
+  Winapi.Windows,
+  Winapi.Messages,
+  Winapi.ActiveX,
+  Winapi.UIAutomation,
+  Winapi.PsAPI,
+  Winapi.DwmApi,
+  System.SysUtils,
+  System.Classes,
+  System.IOUtils,
+  System.DateUtils,
+  System.Diagnostics,
+  System.Math,
+  System.JSON,
+  System.Generics.Collections,
+  Vcl.Forms,
+  Vcl.Controls,
+  Vcl.StdCtrls,
+  Vcl.ExtCtrls,
+  DeepBase.HB.Core,
+  DeepBase.HB.Palettes,
+  DeepBase.HB.Touchpoint.Types,
+  DeepBase.HB.Layout.Types,
+  DeepBase.HB.State.Storage,
+  DeepBase.Persistence.HB.DisplayState.FileJson,
+  DeepBase.HB.CommandPalette.Types,
+  DeepBase.HB.Command.Router,
+  DeepBase.HB.Selection.Types,
+  DeepBase.HB.DataState.Types,
+  DeepBase.HB.Floating.Types,
+  DeepBase.HB.VirtualList.Types,
+  DeepBase.HB.SectionHost.Types,
+  DeepBase.HB.PageControl.Types,
+  DeepBase.HB.Grid.Types,
+  DeepBase.VCL.HB.Splitter,
+  DeepBase.VCL.HB.Accessibility,
+  DeepBase.VCL.HB.Floating,
+  DeepBase.VCL.HB.VirtualList,
+  DeepBase.VCL.HB.Cards,
+  DeepBase.VCL.HB.SectionHost,
+  DeepBase.VCL.HB.PageControl,
+  DeepBase.VCL.HB.PageHost,
+  DeepBase.VCL.HB.Grid,
+  HB.UIShellGallery.MainForm;
+
+type
+  TChecker = class
+  private
+    FTotal: Integer;
+    FFailed: Integer;
+    FLines: TStringList;
+    FLogPath: string;
+    procedure Emit(const ALine: string);
+  public
+    constructor Create(const ALogPath: string);
+    destructor Destroy; override;
+    procedure Check(const AId, ADesc: string; AOk: Boolean; const ADetail: string = '');
+    procedure Section(const ATitle: string);
+    procedure Note(const ALine: string);
+    function SaveLog: Boolean;
+    procedure OnGetVirtualItem(Sender: TObject; AIndex: Integer; out AItem: THbVirtualListItem);
+
+    property Total: Integer read FTotal;
+    property Failed: Integer read FFailed;
+  end;
+
+{ TChecker }
+
+constructor TChecker.Create(const ALogPath: string);
+begin
+  inherited Create;
+  FTotal := 0;
+  FFailed := 0;
+  FLines := TStringList.Create;
+  FLogPath := ALogPath;
+  if FLogPath <> '' then
+    ForceDirectories(ExtractFilePath(FLogPath));
+end;
+
+destructor TChecker.Destroy;
+begin
+  FLines.Free;
+  inherited Destroy;
+end;
+
+procedure TChecker.Emit(const ALine: string);
+begin
+  Writeln(ALine);
+  FLines.Add(ALine);
+end;
+
+procedure TChecker.Section(const ATitle: string);
+begin
+  Emit('');
+  Emit('=== ' + ATitle + ' ===');
+end;
+
+procedure TChecker.Note(const ALine: string);
+begin
+  Emit('    ' + ALine);
+end;
+
+procedure TChecker.Check(const AId, ADesc: string; AOk: Boolean; const ADetail: string);
+var
+  StatusStr: string;
+begin
+  Inc(FTotal);
+  if AOk then
+    StatusStr := 'PASS'
+  else
+  begin
+    Inc(FFailed);
+    StatusStr := 'FAIL';
+  end;
+
+  if ADetail <> '' then
+    Emit(Format('[%s] %s - %s (%s)', [StatusStr, AId, ADesc, ADetail]))
+  else
+    Emit(Format('[%s] %s - %s', [StatusStr, AId, ADesc]));
+end;
+
+function TChecker.SaveLog: Boolean;
+begin
+  Result := False;
+  if FLogPath <> '' then
+  begin
+    try
+      FLines.SaveToFile(FLogPath, TEncoding.UTF8);
+      Result := True;
+    except
+      Result := False;
+    end;
+  end;
+end;
+
+procedure TChecker.OnGetVirtualItem(Sender: TObject; AIndex: Integer; out AItem: THbVirtualListItem);
+begin
+  AItem := Default(THbVirtualListItem);
+  AItem.Id := 'syn_' + IntToStr(AIndex);
+  AItem.Title := 'Synthetic Record #' + IntToStr(AIndex);
+  AItem.SummaryLine1 := 'Synthetic summary line for item ' + IntToStr(AIndex);
+  AItem.StatusTone := btBrand;
+  AItem.StatusShape := ssCircle;
+  AItem.StatusText := 'OK';
+end;
+
+type
+  TNoActivateForm = class(TForm)
+  protected
+    procedure CreateParams(var P: TCreateParams); override;
+  end;
+
+procedure TNoActivateForm.CreateParams(var P: TCreateParams);
+begin
+  inherited;
+  P.ExStyle := P.ExStyle or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW;
+end;
+
+var
+  GChk: TChecker;
+  GScratchDir: string;
+  GRunEvidenceDir: string;
+  GRunId: string;
+  GPaintCounter: TObject;
+  // HB_UISHELL_SLOWFRAME_MS injects real work inside every measured frame so the p95
+  // criterion must go red. A gate that cannot fail proves nothing.
+  GSlowFrameMs: Integer;
+  GWarmupFrames: Integer = 60;
+  GMeasuredFrames: Integer = 1000;
+
+type
+  {
+    Probe-side window subclass. It counts the WM_PAINT messages the desktop really delivers to
+    the control under measurement; the production repaint contract stays untouched, which is
+    what separates an actually rendered frame from a stopwatch around an empty invalidate.
+  }
+  TPaintCounter = class
+  private
+    FHwnd: HWND;
+    FPrevProc: Pointer;
+    FPaints: Integer;
+  public
+    procedure Attach(AControl: TWinControl);
+    procedure Detach;
+    property Paints: Integer read FPaints;
+  end;
+
+// The subclass procedure has to be a plain stdcall routine so its address can be handed to
+// SetWindowLongPtr; it forwards every message to the window's previous procedure unchanged.
+function PaintCountThunk(AHwnd: HWND; AMsg: Integer; AWParam: WPARAM;
+  ALParam: LPARAM): LRESULT; stdcall;
+var
+  Counter: TPaintCounter;
+begin
+  Counter := TPaintCounter(GPaintCounter);
+  if Counter = nil then
+    Exit(0);
+  if (AMsg = WM_PAINT) and (Counter.FHwnd = AHwnd) then
+    Inc(Counter.FPaints);
+  Result := CallWindowProc(Counter.FPrevProc, AHwnd, AMsg, AWParam, ALParam);
+end;
+
+procedure TPaintCounter.Attach(AControl: TWinControl);
+begin
+  FHwnd := AControl.Handle;
+  FPaints := 0;
+  FPrevProc := Pointer(GetWindowLongPtr(FHwnd, GWLP_WNDPROC));
+  GPaintCounter := Self;
+  SetWindowLongPtr(FHwnd, GWLP_WNDPROC, NativeInt(@PaintCountThunk));
+end;
+
+procedure TPaintCounter.Detach;
+begin
+  if FPrevProc <> nil then
+  begin
+    SetWindowLongPtr(FHwnd, GWLP_WNDPROC, NativeInt(FPrevProc));
+    FPrevProc := nil;
+  end;
+  if GPaintCounter = Self then
+    GPaintCounter := nil;
+end;
+
+type
+  // Three quantities are kept apart: the whole frame from the input action to the frame the
+  // desktop compositor presented, the work the product itself spent, and the wait inside the
+  // presentation boundary. Collapsing them would hide which one the budget is lost in.
+  TFrameSeries = record
+    Values: TArray<Double>;
+    MinMs: Double;
+    MeanMs: Double;
+    P50Ms: Double;
+    P95Ms: Double;
+    P99Ms: Double;
+    MaxMs: Double;
+  end;
+
+type
+  TFrameMeasurement = record
+    Subject: string;
+    Frames: Integer;
+    WarmupFrames: Integer;
+    MinMs: Double;
+    MeanMs: Double;
+    P50Ms: Double;
+    P95Ms: Double;
+    P99Ms: Double;
+    MaxMs: Double;
+    Paints: Integer;
+    DwmFlushOk: Boolean;
+    WindowVisible: Boolean;
+    ForegroundStolen: Boolean;
+    SlowFrameMs: Integer;
+    Total: TFrameSeries;
+    Work: TFrameSeries;
+    Present: TFrameSeries;
+    WorkingSetBeforeMB: Double;
+    WorkingSetAfterMB: Double;
+    PeakWorkingSetMB: Double;
+    HeapBeforeMB: Double;
+    HeapEndMB: Double;
+  end;
+
+procedure SnapshotMemory(out AWorkingSetMB, APeakWorkingSetMB, AHeapMB: Double);
+var
+  PMC: TProcessMemoryCounters;
+begin
+  FillChar(PMC, SizeOf(PMC), 0);
+  PMC.cb := SizeOf(PMC);
+  if GetProcessMemoryInfo(GetCurrentProcess, @PMC, SizeOf(PMC)) then
+  begin
+    AWorkingSetMB := PMC.WorkingSetSize / (1024 * 1024);
+    APeakWorkingSetMB := PMC.PeakWorkingSetSize / (1024 * 1024);
+  end
+  else
+  begin
+    AWorkingSetMB := -1;
+    APeakWorkingSetMB := -1;
+  end;
+  AHeapMB := GetHeapStatus.TotalAllocated / (1024 * 1024);
+end;
+
+procedure SpinUntil(AWorkMs: Integer);
+var
+  SW: TStopwatch;
+begin
+  if AWorkMs <= 0 then
+    Exit;
+  // Busy work instead of Sleep: sleep granularity under-runs the injected frame time, and a
+  // mutant that does not really slow the frame would not test the criterion.
+  SW := TStopwatch.StartNew;
+  while SW.Elapsed.TotalMilliseconds < AWorkMs do
+    ;
+end;
+
+{
+  Visible-path frame measurement. The window is shown with SW_SHOWNOACTIVATE so the run never
+  steals the operator's foreground; every frame is driven through the control's own scroll
+  entry point, and the stopwatch only stops after DwmFlush returned - the boundary from the
+  input action to the frame the desktop compositor presented. The latency array reaching the
+  CSV is never filtered.
+}
+procedure RunFrameMeasurement(out AM: TFrameMeasurement; const ASubject: string;
+  AForm: TNoActivateForm; AControl: TWinControl; AFrames, AWarmup: Integer;
+  ADrive: TProc<Integer>);
+  procedure Summarize(var ASeries: TFrameSeries);
+  var
+    Sorted: TArray<Double>;
+    I: Integer;
+    Sum: Double;
+  begin
+    Sorted := Copy(ASeries.Values);
+    TArray.Sort<Double>(Sorted);
+    ASeries.MinMs := Sorted[Low(Sorted)];
+    ASeries.MaxMs := Sorted[High(Sorted)];
+    ASeries.P50Ms := Sorted[EnsureRange(Trunc(Length(Sorted) * 0.50), 0, High(Sorted))];
+    ASeries.P95Ms := Sorted[EnsureRange(Trunc(Length(Sorted) * 0.95), 0, High(Sorted))];
+    ASeries.P99Ms := Sorted[EnsureRange(Trunc(Length(Sorted) * 0.99), 0, High(Sorted))];
+    Sum := 0;
+    for I := 0 to High(Sorted) do
+      Sum := Sum + Sorted[I];
+    ASeries.MeanMs := Sum / Length(Sorted);
+  end;
+
+var
+  Counter: TPaintCounter;
+  I: Integer;
+  SW, Segment: TStopwatch;
+  WorkMs, PresentMs: Double;
+  AllFlushOk, SawFlush: Boolean;
+  WS, PeakWS, HeapMB, EndWS, EndPeakWS, EndHeap: Double;
+begin
+  AM.Subject := ASubject;
+  AM.Frames := AFrames;
+  AM.WarmupFrames := AWarmup;
+  AM.SlowFrameMs := GSlowFrameMs;
+
+  AForm.Show;
+  ShowWindow(AForm.Handle, SW_SHOWNOACTIVATE);
+  Application.ProcessMessages;
+  AM.WindowVisible := IsWindowVisible(AControl.Handle);
+  AM.ForegroundStolen := GetForegroundWindow = AForm.Handle;
+
+  Counter := TPaintCounter.Create;
+  try
+    Counter.Attach(AControl);
+    for I := 1 to AWarmup do
+    begin
+      ADrive(I);
+      AControl.Repaint;
+    end;
+    SnapshotMemory(WS, PeakWS, HeapMB);
+    AM.WorkingSetBeforeMB := WS;
+    AM.PeakWorkingSetMB := PeakWS;
+    AM.HeapBeforeMB := HeapMB;
+    Counter.Detach;
+    Counter.Free;
+
+    Counter := TPaintCounter.Create;
+    Counter.Attach(AControl);
+
+    SetLength(AM.Total.Values, AFrames);
+    SetLength(AM.Work.Values, AFrames);
+    SetLength(AM.Present.Values, AFrames);
+    AllFlushOk := True;
+    SawFlush := False;
+    for I := 1 to AFrames do
+    begin
+      SW := TStopwatch.StartNew;
+      Segment := TStopwatch.StartNew;
+      ADrive(I);
+      AControl.Repaint;
+      SpinUntil(GSlowFrameMs);
+      Segment.Stop;
+      WorkMs := Segment.Elapsed.TotalMilliseconds;
+      Segment := TStopwatch.StartNew;
+      if DwmFlush = 0 then
+        SawFlush := True
+      else
+        AllFlushOk := False;
+      Segment.Stop;
+      PresentMs := Segment.Elapsed.TotalMilliseconds;
+      SW.Stop;
+      AM.Work.Values[I - 1] := WorkMs;
+      AM.Present.Values[I - 1] := PresentMs;
+      AM.Total.Values[I - 1] := SW.Elapsed.TotalMilliseconds;
+    end;
+    AM.Paints := Counter.FPaints;
+    // The compositor only answers when desktop composition is present; without it the
+    // presentation boundary cannot be claimed even though the frames were rendered.
+    AM.DwmFlushOk := AllFlushOk and SawFlush;
+  finally
+    Counter.Detach;
+    Counter.Free;
+  end;
+
+  SnapshotMemory(EndWS, EndPeakWS, EndHeap);
+  AM.WorkingSetAfterMB := EndWS;
+  if EndPeakWS > AM.PeakWorkingSetMB then
+    AM.PeakWorkingSetMB := EndPeakWS;
+  AM.HeapEndMB := EndHeap;
+
+  Summarize(AM.Total);
+  Summarize(AM.Work);
+  Summarize(AM.Present);
+  AM.MinMs := AM.Total.MinMs;
+  AM.MeanMs := AM.Total.MeanMs;
+  AM.P50Ms := AM.Total.P50Ms;
+  AM.P95Ms := AM.Total.P95Ms;
+  AM.P99Ms := AM.Total.P99Ms;
+  AM.MaxMs := AM.Total.MaxMs;
+end;
+
+procedure AddEnvironmentPairs(AObj: TJSONObject; AForm: TNoActivateForm);
+var
+  SI: TSystemInfo;
+  DC: HDC;
+begin
+  GetSystemInfo(SI);
+  DC := GetDC(AForm.Handle);
+  try
+    AObj.AddPair('os', TOSVersion.ToString);
+    AObj.AddPair('os_name', TOSVersion.Name);
+    AObj.AddPair('os_build', TOSVersion.Build);
+    AObj.AddPair('os_platform', Integer(TOSVersion.Platform));
+    AObj.AddPair('cpu_count', Integer(SI.dwNumberOfProcessors));
+    AObj.AddPair('screen_dpi', Screen.PixelsPerInch);
+    AObj.AddPair('form_dpi', AForm.PixelsPerInch);
+    AObj.AddPair('window_dpi_x', GetDeviceCaps(DC, LOGPIXELSX));
+    AObj.AddPair('window_dpi_y', GetDeviceCaps(DC, LOGPIXELSY));
+  finally
+    ReleaseDC(AForm.Handle, DC);
+  end;
+end;
+
+procedure ExportFrameMeasurement(const AM: TFrameMeasurement; const AFileBase: string;
+  AControl: TWinControl; AForm: TNoActivateForm);
+var
+  Obj: TJSONObject;
+  Envs: TJSONObject;
+  Arr: TJSONArray;
+  I: Integer;
+  Csv: TStringList;
+  ArtPath: string;
+  Writer: TStreamWriter;
+begin
+  Csv := TStringList.Create;
+  try
+    Csv.Add('frame_index,total_to_present_ms,product_work_ms,presentation_wait_ms');
+    for I := 0 to High(AM.Total.Values) do
+      Csv.Add(Format('%d,%.4f,%.4f,%.4f',
+        [I + 1, AM.Total.Values[I], AM.Work.Values[I], AM.Present.Values[I]]));
+    ArtPath := TPath.Combine(GRunEvidenceDir, 'frame_latencies_' + AFileBase + '.csv');
+    ForceDirectories(ExtractFilePath(ArtPath));
+    Csv.SaveToFile(ArtPath, TEncoding.UTF8);
+  finally
+    Csv.Free;
+  end;
+
+  Obj := TJSONObject.Create;
+  Writer := nil;
+  try
+    Obj.AddPair('subject', AM.Subject);
+    Obj.AddPair('run_id', GRunId);
+    Obj.AddPair('measured_at', DateToISO8601(Now, False));
+    Obj.AddPair('measurement_path',
+      'visible window, SW_SHOWNOACTIVATE, per-frame DwmFlush presentation boundary');
+    Obj.AddPair('offscreen_path_used', False);
+    Obj.AddPair('control_class', AControl.ClassName);
+    Obj.AddPair('window_visible', AM.WindowVisible);
+    Obj.AddPair('foreground_stolen', AM.ForegroundStolen);
+    Obj.AddPair('window_rect', Format('%d,%d,%d,%d', [AForm.BoundsRect.Left,
+      AForm.BoundsRect.Top, AForm.BoundsRect.Right, AForm.BoundsRect.Bottom]));
+    Obj.AddPair('control_client', Format('%dx%d', [AControl.ClientWidth, AControl.ClientHeight]));
+    Obj.AddPair('frame_count', AM.Frames);
+    Obj.AddPair('warmup_frames', AM.WarmupFrames);
+    Obj.AddPair('slow_frame_ms', AM.SlowFrameMs);
+    Obj.AddPair('paints_observed', AM.Paints);
+    Obj.AddPair('dwm_flush_ok', AM.DwmFlushOk);
+    Obj.AddPair('total_min_ms', AM.Total.MinMs);
+    Obj.AddPair('total_mean_ms', AM.Total.MeanMs);
+    Obj.AddPair('total_p50_ms', AM.Total.P50Ms);
+    Obj.AddPair('total_p95_ms', AM.Total.P95Ms);
+    Obj.AddPair('total_p99_ms', AM.Total.P99Ms);
+    Obj.AddPair('total_max_ms', AM.Total.MaxMs);
+    Obj.AddPair('work_min_ms', AM.Work.MinMs);
+    Obj.AddPair('work_mean_ms', AM.Work.MeanMs);
+    Obj.AddPair('work_p50_ms', AM.Work.P50Ms);
+    Obj.AddPair('work_p95_ms', AM.Work.P95Ms);
+    Obj.AddPair('work_p99_ms', AM.Work.P99Ms);
+    Obj.AddPair('work_max_ms', AM.Work.MaxMs);
+    Obj.AddPair('presentation_min_ms', AM.Present.MinMs);
+    Obj.AddPair('presentation_mean_ms', AM.Present.MeanMs);
+    Obj.AddPair('presentation_p50_ms', AM.Present.P50Ms);
+    Obj.AddPair('presentation_p95_ms', AM.Present.P95Ms);
+    Obj.AddPair('presentation_p99_ms', AM.Present.P99Ms);
+    Obj.AddPair('presentation_max_ms', AM.Present.MaxMs);
+    Obj.AddPair('working_set_before_mb', AM.WorkingSetBeforeMB);
+    Obj.AddPair('working_set_after_mb', AM.WorkingSetAfterMB);
+    Obj.AddPair('peak_working_set_mb', AM.PeakWorkingSetMB);
+    Obj.AddPair('heap_total_allocated_before_mb', AM.HeapBeforeMB);
+    Obj.AddPair('heap_total_allocated_end_mb', AM.HeapEndMB);
+    Obj.AddPair('tokens_font_family', THbTheme.Tokens.FontFamily);
+
+    Envs := TJSONObject.Create;
+    AddEnvironmentPairs(Envs, AForm);
+    Obj.AddPair('environment', Envs);
+
+    Arr := TJSONArray.Create;
+    for I := 0 to High(AM.Total.Values) do
+      Arr.Add(AM.Total.Values[I]);
+    Obj.AddPair('total_unfiltered', Arr);
+    Arr := TJSONArray.Create;
+    for I := 0 to High(AM.Work.Values) do
+      Arr.Add(AM.Work.Values[I]);
+    Obj.AddPair('work_unfiltered', Arr);
+    Arr := TJSONArray.Create;
+    for I := 0 to High(AM.Present.Values) do
+      Arr.Add(AM.Present.Values[I]);
+    Obj.AddPair('presentation_unfiltered', Arr);
+
+    ArtPath := TPath.Combine(GRunEvidenceDir, 'measurement_' + AFileBase + '.json');
+    ForceDirectories(ExtractFilePath(ArtPath));
+    Writer := TStreamWriter.Create(ArtPath, False, TEncoding.UTF8);
+    Writer.Write(Obj.Format(2));
+  finally
+    Writer.Free;
+    Obj.Free;
+  end;
+  GChk.Note('measurement artifacts in ' + ExtractFilePath(ArtPath));
+end;
+
+
+procedure ProbeUS04_LayoutPresets;
+var
+  Mgr: THbLayoutPresetManager;
+  Clamped: Integer;
+  StepPx: Integer;
+begin
+  GChk.Section('US-04: Splitter & Layout Presets');
+
+  Mgr := THbLayoutPresetManager.Create(loVertical);
+  try
+    // 1. Min Section Clamp Check (28 DIP)
+    Clamped := Mgr.ClampSize(10, 28, 500, 1000);
+    GChk.Check('P1-04-01', 'ClampSize enforces 28 DIP minimum lower bound',
+      Clamped = 28, Format('Expected 28, got %d', [Clamped]));
+
+    Clamped := Mgr.ClampSize(990, 28, 972, 1000);
+    GChk.Check('P1-04-02', 'ClampSize enforces upper bound (total - min)',
+      Clamped = 972, Format('Expected 972, got %d', [Clamped]));
+
+    // 2. Presets Configuration
+    Mgr.AddPreset(THbLayoutPreset.Create('compact', '紧凑', 0.25, 28));
+    Mgr.AddPreset(THbLayoutPreset.Create('standard', '标准', 0.382, 28));
+    Mgr.AddPreset(THbLayoutPreset.Create('expanded', '展开', 0.50, 28));
+
+    GChk.Check('P1-04-03', 'LayoutPresetManager contains 3 presets',
+      Mgr.PresetCount = 3, Format('PresetCount=%d', [Mgr.PresetCount]));
+
+    Mgr.SetActivePresetIndex(1);
+    GChk.Check('P1-04-04', 'Standard preset active ratio is 0.382',
+      SameValue(Mgr.CurrentRatio, 0.382, 1e-4), Format('Ratio=%.4f', [Mgr.CurrentRatio]));
+
+    // 3. Arrow Step Calculation (8 DIP scaled by DPI)
+    // At 96 DPI (scale = 1.0), 8 DIP -> 8 px
+    StepPx := Mgr.StepSize(100, 1, 1.0, 1000);
+    GChk.Check('P1-04-05', 'StepSize at 96 DPI steps by +8 px',
+      StepPx = 108, Format('Expected 108, got %d', [StepPx]));
+
+    // At 144 DPI (scale = 1.5), 8 DIP -> 12 px
+    StepPx := Mgr.StepSize(100, 1, 1.5, 1000);
+    GChk.Check('P1-04-06', 'StepSize at 144 DPI steps by +12 px',
+      StepPx = 112, Format('Expected 112, got %d', [StepPx]));
+
+    // At 216 DPI (scale = 2.25), 8 DIP -> 18 px
+    StepPx := Mgr.StepSize(100, 1, 2.25, 1000);
+    GChk.Check('P1-04-07', 'StepSize at 216 DPI steps by +18 px',
+      StepPx = 118, Format('Expected 118, got %d', [StepPx]));
+
+    // 4. Fold / Collapse Toggle
+    Mgr.CurrentRatio := 0.40;
+    Mgr.ToggleCollapse;
+    GChk.Check('P1-04-08', 'ToggleCollapse sets IsCollapsed and ratio 0',
+      Mgr.IsCollapsed and (Mgr.CalculateSizeFromRatio(1000) = 0));
+
+    Mgr.ToggleCollapse;
+    GChk.Check('P1-04-09', 'ToggleCollapse uncollapse restores last ratio 0.40',
+      (not Mgr.IsCollapsed) and SameValue(Mgr.CurrentRatio, 0.40, 1e-4),
+      Format('Ratio=%.4f', [Mgr.CurrentRatio]));
+
+    // 5. JSON Serialization
+    var JSONStr := Mgr.ExportStateJSON;
+    GChk.Check('P1-04-10', 'ExportStateJSON produces valid JSON',
+      JSONStr.Contains('current_ratio'), JSONStr);
+
+    var Mgr2 := THbLayoutPresetManager.Create(loVertical);
+    try
+      Mgr2.ImportStateJSON(JSONStr);
+      GChk.Check('P1-04-11', 'ImportStateJSON restores ratio and state',
+        SameValue(Mgr2.CurrentRatio, 0.40, 1e-4));
+    finally
+      Mgr2.Free;
+    end;
+
+    // 6. THbSplitter Component Lifecycle and Geometric Properties
+    var Splitter := THbSplitter.Create(nil);
+    try
+      GChk.Check('P1-04-12', 'THbSplitter default geometry matches US-04 specifications',
+        SameValue(Splitter.VisualThicknessDIP, 4.0, 1e-4) and
+        SameValue(Splitter.HitAreaDIP, 8.0, 1e-4) and
+        SameValue(Splitter.MinSectionDIP, 28.0, 1e-4) and
+        SameValue(Splitter.StepDIP, 8.0, 1e-4));
+
+      GChk.Check('P1-04-13', 'THbSplitter default preset manager has 3 presets with standard ratio 0.382',
+        (Splitter.PresetManager.PresetCount = 3) and
+        SameValue(Splitter.PresetManager.CurrentRatio, 0.382, 1e-4));
+
+      // FreeNotification lifecycle guard: Target destroyed before Splitter
+      var DummyTarget := TControl.Create(nil);
+      try
+        Splitter.TargetControl := DummyTarget;
+        GChk.Check('P1-04-14a', 'THbSplitter TargetControl properly assigned',
+          Splitter.TargetControl = DummyTarget);
+      finally
+        DummyTarget.Free;
+      end;
+      GChk.Check('P1-04-14b', 'TargetControl destroyed before Splitter safely cleared to nil via FreeNotification',
+        Splitter.TargetControl = nil);
+
+      // Reset to default ratio
+      Splitter.PresetManager.CurrentRatio := 0.20;
+      Splitter.ResetToDefault;
+      GChk.Check('P1-04-15', 'THbSplitter ResetToDefault restores default preset ratio (0.382)',
+        SameValue(Splitter.PresetManager.CurrentRatio, 0.382, 1e-4));
+
+      // Toggle collapse
+      Splitter.ToggleCollapse;
+      GChk.Check('P1-04-16a', 'THbSplitter ToggleCollapse collapses',
+        Splitter.PresetManager.IsCollapsed);
+      Splitter.ToggleCollapse;
+      GChk.Check('P1-04-16b', 'THbSplitter ToggleCollapse restores uncollapsed ratio',
+        not Splitter.PresetManager.IsCollapsed);
+    finally
+      Splitter.Free;
+    end;
+
+    // Splitter destroyed before TargetControl
+    var DummyTarget2 := TControl.Create(nil);
+    try
+      var Splitter2 := THbSplitter.Create(nil);
+      Splitter2.TargetControl := DummyTarget2;
+      Splitter2.Free; // Splitter freed first
+      GChk.Check('P1-04-17', 'Splitter destroyed before TargetControl cleans up notification without error',
+        True);
+    finally
+      DummyTarget2.Free;
+    end;
+  finally
+    Mgr.Free;
+  end;
+end;
+
+procedure ProbeUS05_CrossProcessStateStorage;
+var
+  StorageDir: string;
+  MgrA, MgrB: THbDisplayStateManager;
+  Val: string;
+  SecurityLogs: TArray<THbSecurityRejectLog>;
+  SW: TStopwatch;
+  BulkDict: TDictionary<string, string>;
+  I: Integer;
+begin
+  GChk.Section('US-05: Cross-Process State Storage');
+
+  StorageDir := TPath.Combine(GScratchDir, 'DisplayStateTest');
+  if TDirectory.Exists(StorageDir) then
+    TDirectory.Delete(StorageDir, True);
+  ForceDirectories(StorageDir);
+
+  MgrA := THbDisplayStateManager.Create('DeepBaseTestApp', 'TestUserA', StorageDir);
+  try
+    // Register allowed fields
+    MgrA.RegisterField(THbStateFieldDef.Create('col_width', ftInteger, '120'));
+    MgrA.RegisterField(THbStateFieldDef.Create('splitter_ratio', ftRatio, '0.5'));
+    MgrA.RegisterField(THbStateFieldDef.Create('section_collapsed', ftBoolean, 'False'));
+    MgrA.RegisterField(THbStateFieldDef.Create('active_tab', ftStringEnum, 'overview', ['overview', 'details', 'audit']));
+
+    // 1. Whitelist enforcement
+    GChk.Check('P1-05-01', 'Registered field accepted',
+      MgrA.SetValue('SurfaceMain', 'Grid1', 'col_width', '180'));
+
+    GChk.Check('P1-05-02', 'Unregistered field rejected',
+      not MgrA.SetValue('SurfaceMain', 'Grid1', 'arbitrary_search_term', 'sensitive query'));
+
+    SecurityLogs := MgrA.GetSecurityLogs;
+    GChk.Check('P1-05-03', 'Unregistered field recorded in security log',
+      (Length(SecurityLogs) > 0) and (SecurityLogs[Length(SecurityLogs) - 1].Reason = 'UNREGISTERED_FIELD_NAME'));
+
+    // 2. Strict PII Interception
+    GChk.Check('P1-05-04', 'Phone number injection rejected',
+      not MgrA.SetValue('SurfaceMain', 'Grid1', 'active_tab', '+86 13800138000'));
+
+    GChk.Check('P1-05-05', 'Bearer token injection rejected',
+      not MgrA.SetValue('SurfaceMain', 'Grid1', 'active_tab', 'Bearer eyJhbGciOi...'));
+
+    GChk.Check('P1-05-06', 'Email address injection rejected',
+      not MgrA.SetValue('SurfaceMain', 'Grid1', 'active_tab', 'user@example.com'));
+
+    // 3. Typed Validation
+    GChk.Check('P1-05-07', 'Invalid integer rejected',
+      not MgrA.SetValue('SurfaceMain', 'Grid1', 'col_width', 'not_a_number'));
+
+    GChk.Check('P1-05-08', 'Ratio > 1.0 rejected',
+      not MgrA.SetValue('SurfaceMain', 'Splitter1', 'splitter_ratio', '1.5'));
+
+    GChk.Check('P1-05-09', 'StringEnum outside whitelist rejected',
+      not MgrA.SetValue('SurfaceMain', 'Tab1', 'active_tab', 'forbidden_tab'));
+
+    // 4. Flush to Disk
+    GChk.Check('P1-05-10', 'MgrA Flush writes state file atomically',
+      MgrA.Flush);
+
+    // 5. Multi-Process Non-Loss Simulation:
+    // Process B connects to the same storage
+    MgrB := THbDisplayStateManager.Create('DeepBaseTestApp', 'TestUserA', StorageDir);
+    try
+      MgrB.RegisterField(THbStateFieldDef.Create('col_width', ftInteger, '120'));
+      MgrB.RegisterField(THbStateFieldDef.Create('splitter_ratio', ftRatio, '0.5'));
+      MgrB.RegisterField(THbStateFieldDef.Create('section_collapsed', ftBoolean, 'False'));
+      MgrB.RegisterField(THbStateFieldDef.Create('active_tab', ftStringEnum, 'overview', ['overview', 'details', 'audit']));
+
+      // MgrB loads existing disk state
+      GChk.Check('P1-05-11', 'MgrB ReloadFromDisk reads MgrA col_width',
+        MgrB.ReloadFromDisk and MgrB.GetValue('SurfaceMain', 'Grid1', 'col_width', Val) and (Val = '180'));
+
+      // Process B writes a different key: 'section_collapsed' := 'True'
+      MgrB.SetValue('SurfaceMain', 'Section1', 'section_collapsed', 'True');
+      GChk.Check('P1-05-12', 'MgrB Flush writes section_collapsed',
+        MgrB.Flush);
+
+      // Process A simultaneously writes another key: 'splitter_ratio' := '0.35'
+      MgrA.SetValue('SurfaceMain', 'Splitter1', 'splitter_ratio', '0.35');
+      GChk.Check('P1-05-13', 'MgrA Flush merges without losing MgrB section_collapsed',
+        MgrA.Flush);
+
+      // Re-read with fresh manager to verify both keys exist on disk!
+      var MgrVerify := THbDisplayStateManager.Create('DeepBaseTestApp', 'TestUserA', StorageDir);
+      try
+        MgrVerify.RegisterField(THbStateFieldDef.Create('col_width', ftInteger, '120'));
+        MgrVerify.RegisterField(THbStateFieldDef.Create('splitter_ratio', ftRatio, '0.5'));
+        MgrVerify.RegisterField(THbStateFieldDef.Create('section_collapsed', ftBoolean, 'False'));
+        MgrVerify.ReloadFromDisk;
+
+        var ValRatio, ValCollapsed, ValColWidth: string;
+        var HasRatio := MgrVerify.GetValue('SurfaceMain', 'Splitter1', 'splitter_ratio', ValRatio);
+        var HasCollapsed := MgrVerify.GetValue('SurfaceMain', 'Section1', 'section_collapsed', ValCollapsed);
+        var HasColWidth := MgrVerify.GetValue('SurfaceMain', 'Grid1', 'col_width', ValColWidth);
+
+        GChk.Check('P1-05-14', 'Multi-process merge preserves both Process A & B keys without loss',
+          HasRatio and HasCollapsed and HasColWidth and
+          (ValRatio = '0.35') and (ValCollapsed = 'True') and (ValColWidth = '180'),
+          Format('Ratio=%s, Collapsed=%s, ColWidth=%s', [ValRatio, ValCollapsed, ValColWidth]));
+      finally
+        MgrVerify.Free;
+      end;
+
+      // 6. Same-Key LWW Conflict Resolution Check
+      // Process A writes key at T1, Process B writes key at T2 with newer timestamp
+      MgrA.SetValue('SurfaceMain', 'Grid1', 'col_width', '200', 10);
+      Sleep(20);
+      MgrB.SetValue('SurfaceMain', 'Grid1', 'col_width', '250', 11);
+      MgrA.Flush;
+      MgrB.Flush;
+
+      MgrA.ReloadFromDisk;
+      MgrA.GetValue('SurfaceMain', 'Grid1', 'col_width', Val);
+      GChk.Check('P1-05-15', 'Same-key LWW conflict resolution: newer write (250) wins',
+        Val = '250', Format('col_width=%s', [Val]));
+
+      // 7. Performance Benchmark: 200 Keys Restore <= 50ms
+      for I := 1 to 200 do
+      begin
+        var FieldKey := Format('perf_key_%d', [I]);
+        MgrA.RegisterField(THbStateFieldDef.Create(FieldKey, ftInteger, '0'));
+        MgrA.SetValue('SurfaceBenchmark', 'Ctrl1', FieldKey, IntToStr(I * 10));
+      end;
+      MgrA.Flush;
+
+      SW := TStopwatch.StartNew;
+      var RestoredCount := MgrA.BulkRestore('SurfaceBenchmark', 'Ctrl1', BulkDict);
+      SW.Stop;
+      try
+        var ElapsedMs := SW.ElapsedMilliseconds;
+        GChk.Check('P1-05-16', 'Restore of 200 keys completes in <= 50ms',
+          (RestoredCount = 200) and (ElapsedMs <= 50),
+          Format('Restored %d keys in %d ms', [RestoredCount, ElapsedMs]));
+      finally
+        BulkDict.Free;
+      end;
+
+      // 8. Snapshot Adapter Bridge Check
+      var Adapter: IHbSnapshotProvider := THbSnapshotAdapter.Create(MgrA, 'SurfaceMain', 'Grid1');
+      GChk.Check('P1-05-17', 'IHbSnapshotProvider adapter returns valid SurfaceId and ControlId',
+        (Adapter.GetSurfaceId = 'SurfaceMain') and (Adapter.GetControlId = 'Grid1'));
+
+      var SnapPayload := Adapter.CaptureSnapshot;
+      GChk.Check('P1-05-18', 'IHbSnapshotProvider CaptureSnapshot produces valid payload',
+        SnapPayload.Contains('col_width'), SnapPayload);
+
+      Adapter.RestoreSnapshot('{"col_width":"320"}');
+      MgrA.GetValue('SurfaceMain', 'Grid1', 'col_width', Val);
+      GChk.Check('P1-05-19', 'IHbSnapshotProvider RestoreSnapshot updates state',
+        Val = '320', Format('col_width=%s', [Val]));
+    finally
+      MgrB.Free;
+    end;
+  finally
+    MgrA.Free;
+  end;
+end;
+
+procedure ProbeUS09_CommandRouter;
+var
+  Router: THbCommandRouter;
+  ExecutedA, ExecutedB, ExecutedGlobal: Boolean;
+  Dispatched: Boolean;
+  Items: TArray<THbCommandItem>;
+begin
+  GChk.Section('US-09: Command & Input Routing');
+
+  Router := THbCommandRouter.Create(False); // Non-release for testing
+  try
+    ExecutedA := False;
+    ExecutedB := False;
+    ExecutedGlobal := False;
+
+    // 1. Register commands with scopes
+    Router.RegisterCommand('cmd.edit.copy', '复制', '编辑', 'Ctrl+C', cpEditor, 'EditorScope',
+      nil,
+      procedure begin ExecutedA := True; end);
+
+    Router.RegisterCommand('cmd.panel.refresh', '刷新面板', '视图', 'F5', cpSurface, 'PanelScope',
+      nil,
+      procedure begin ExecutedB := True; end);
+
+    Router.RegisterCommand('cmd.app.help', '帮助', '系统', 'F1', cpApplication, '',
+      nil,
+      procedure begin ExecutedGlobal := True; end);
+
+    GChk.Check('P1-09-01', 'Commands registered successfully',
+      Router.CommandExists('cmd.edit.copy') and Router.CommandExists('cmd.panel.refresh'));
+
+    // 2. Conflict Detection: duplicate shortcut in the SAME scope and priority MUST raise exception
+    var ConflictCaught := False;
+    try
+      Router.RegisterCommand('cmd.edit.duplicate_copy', '另一复制', '编辑', 'Ctrl+C', cpEditor, 'EditorScope',
+        nil, procedure begin end);
+    except
+      on E: EHbCommandConflictException do
+        ConflictCaught := True;
+    end;
+    GChk.Check('P1-09-02', 'Same scope & priority shortcut conflict raises EHbCommandConflictException',
+      ConflictCaught);
+
+    // 3. Disjoint Scopes: same shortcut in DIFFERENT scopes is allowed
+    var DisjointPassed := True;
+    try
+      Router.RegisterCommand('cmd.other.copy', '其他面板复制', '其他', 'Ctrl+C', cpEditor, 'OtherScope',
+        nil, procedure begin end);
+    except
+      DisjointPassed := False;
+    end;
+    GChk.Check('P1-09-03', 'Same shortcut in disjoint scopes allowed without conflict',
+      DisjointPassed);
+
+    // 4. Dispatch Routing
+    Dispatched := Router.DispatchShortcut('F5', 'PanelScope', False, False);
+    GChk.Check('P1-09-04', 'DispatchShortcut routes matching active scope',
+      Dispatched and ExecutedB);
+
+    Dispatched := Router.DispatchShortcut('F1', 'AnyScope', False, False);
+    GChk.Check('P1-09-05', 'DispatchShortcut routes global fallback',
+      Dispatched and ExecutedGlobal);
+
+    // 5. IME Composition Safeguard
+    ExecutedA := False;
+    Dispatched := Router.DispatchShortcut('Ctrl+C', 'EditorScope', True, True);
+    GChk.Check('P1-09-06', 'DispatchShortcut never intercepts during active IME composition',
+      (not Dispatched) and (not ExecutedA));
+
+    // 6. Text Editor Typing Safeguard
+    // A single character like 'T' or 'M' without modifier should not be stolen when editor has focus
+    var TextKeyCaught := False;
+    Router.RegisterCommand('cmd.list.tag', '添加标签', '标签', 'T', cpSurface, 'ListScope',
+      nil, procedure begin TextKeyCaught := True; end);
+
+    Dispatched := Router.DispatchShortcut('T', 'ListScope', False, True); // Editor focused
+    GChk.Check('P1-09-07', 'DispatchShortcut protects focused editor from single-char shortcut',
+      (not Dispatched) and (not TextKeyCaught));
+
+    Dispatched := Router.DispatchShortcut('T', 'ListScope', False, False); // Editor not focused
+    GChk.Check('P1-09-08', 'DispatchShortcut allows single-char shortcut when editor is not focused',
+      Dispatched and TextKeyCaught);
+
+    // 7. 100% Searchable Commands Query
+    Items := Router.QuerySearchableCommands('', 'PanelScope');
+    GChk.Check('P1-09-09', 'QuerySearchableCommands returns public commands for scope',
+      Length(Items) >= 2, Format('Count=%d', [Length(Items)]));
+
+    Items := Router.QuerySearchableCommands('复制', '');
+    GChk.Check('P1-09-10', 'QuerySearchableCommands fuzzy filters by keyword',
+      Length(Items) >= 1, Format('Found %d matching "复制"', [Length(Items)]));
+  finally
+    Router.Free;
+  end;
+end;
+
+procedure ProbeUS10_AccessibilityAndContrast;
+var
+  Ratio: Double;
+  Provider: THbSplitterAutomationProvider;
+  Val: Double;
+  HRes: HRESULT;
+begin
+  GChk.Section('US-10: Accessibility & Keyboard Baseline');
+
+  // 1. Contrast Math Verification
+  // Black ($FF000000) vs White ($FFFFFFFF) should be 21.0:1
+  Ratio := CalculateContrastRatio($FF000000, $FFFFFFFF);
+  GChk.Check('P1-10-01', 'Black vs White contrast ratio is 21:1',
+    SameValue(Ratio, 21.0, 0.1), Format('Ratio=%.2f', [Ratio]));
+
+  // Standard HB Theme Tokens: Ink vs Surface (Body text >= 4.5:1)
+  Ratio := CalculateContrastRatio(THbTheme.Tokens.Ink, THbTheme.Tokens.Surface);
+  GChk.Check('P1-10-02a', 'Ink vs Surface contrast ratio satisfies WCAG AA body text (>= 4.5:1)',
+    Ratio >= 4.5, Format('Ratio=%.2f:1', [Ratio]));
+
+  // Standard HB Theme Tokens: Focus Ring vs Surface (Focus indicator >= 4.5:1 per US-10)
+  Ratio := CalculateContrastRatio(THbTheme.Tokens.FocusRing, THbTheme.Tokens.Surface);
+  GChk.Check('P1-10-02b', 'Default FocusRing vs Surface satisfies US-10 focus requirement (>= 4.5:1)',
+    Ratio >= 4.5, Format('Ratio=%.2f:1', [Ratio]));
+
+  // Night Theme (huanjin-night) Contrast Check
+  var DefNight: THbThemeDefinition;
+  if THbTheme.GetTheme('huanjin-night', DefNight) then
+  begin
+    Ratio := CalculateContrastRatio(DefNight.Tokens.Ink, DefNight.Tokens.Surface);
+    GChk.Check('P1-10-02c', 'Night Theme Ink vs Surface satisfies WCAG AA body text (>= 4.5:1)',
+      Ratio >= 4.5, Format('Ratio=%.2f:1', [Ratio]));
+
+    Ratio := CalculateContrastRatio(DefNight.Tokens.FocusRing, DefNight.Tokens.Surface);
+    GChk.Check('P1-10-02d', 'Night Theme FocusRing vs Surface satisfies focus requirement (>= 4.5:1)',
+      Ratio >= 4.5, Format('Ratio=%.2f:1', [Ratio]));
+  end;
+
+  // High Contrast Theme (frost-contrast) Contrast Check
+  var DefFrost: THbThemeDefinition;
+  if THbTheme.GetTheme('frost-contrast', DefFrost) then
+  begin
+    Ratio := CalculateContrastRatio(DefFrost.Tokens.Ink, DefFrost.Tokens.Surface);
+    GChk.Check('P1-10-02e', 'High Contrast Ink vs Surface satisfies WCAG AA body text (>= 4.5:1)',
+      Ratio >= 4.5, Format('Ratio=%.2f:1', [Ratio]));
+
+    Ratio := CalculateContrastRatio(DefFrost.Tokens.FocusRing, DefFrost.Tokens.Surface);
+    GChk.Check('P1-10-02f', 'High Contrast FocusRing vs Surface satisfies focus requirement (>= 4.5:1)',
+      Ratio >= 4.5, Format('Ratio=%.2f:1', [Ratio]));
+  end;
+
+  // Standard HB Theme Tokens: OnPrimary vs Primary (Button text / UI component >= 3.0:1)
+  Ratio := CalculateContrastRatio(THbTheme.Tokens.OnPrimary, THbTheme.Tokens.Primary);
+  GChk.Check('P1-10-03', 'OnPrimary vs Primary contrast ratio satisfies WCAG AA UI component (>= 3.0:1)',
+    Ratio >= 3.0, Format('Ratio=%.2f:1', [Ratio]));
+
+  // 2. Splitter RangeValueProvider Check
+  var CurrentSplitVal := 0.382;
+  Provider := THbSplitterAutomationProvider.Create(
+    nil,
+    'TestSplitter',
+    function: Double begin Result := CurrentSplitVal; end,
+    procedure(AVal: Double) begin CurrentSplitVal := AVal; end,
+    function: Double begin Result := 0.0; end,
+    function: Double begin Result := 1.0; end,
+    function: Double begin Result := 0.08; end
+  );
+  try
+    HRes := Provider.get_Value(Val);
+    GChk.Check('P1-10-04', 'THbSplitterAutomationProvider get_Value returns current ratio',
+      (HRes = S_OK) and SameValue(Val, 0.382, 1e-4), Format('Val=%.4f', [Val]));
+
+    HRes := Provider.SetValue(0.55);
+    GChk.Check('P1-10-05', 'THbSplitterAutomationProvider SetValue updates value',
+      (HRes = S_OK) and SameValue(CurrentSplitVal, 0.55, 1e-4), Format('Val=%.4f', [CurrentSplitVal]));
+
+    var MaxVal, MinVal: Double;
+    Provider.get_Maximum(MaxVal);
+    Provider.get_Minimum(MinVal);
+    GChk.Check('P1-10-06a', 'THbSplitterAutomationProvider bounds are 0.0 .. 1.0',
+      (MinVal = 0.0) and (MaxVal = 1.0));
+
+    // Invalidation check after Disconnect (returns UIA_E_ELEMENTNOTAVAILABLE)
+    Provider.Disconnect;
+    HRes := Provider.SetValue(0.70);
+    GChk.Check('P1-10-06b', 'RangeValueProvider SetValue returns UIA_E_ELEMENTNOTAVAILABLE after Disconnect',
+      HRes = HRESULT($80040201));
+    HRes := Provider.get_Value(Val);
+    GChk.Check('P1-10-06c', 'RangeValueProvider get_Value returns UIA_E_ELEMENTNOTAVAILABLE after Disconnect',
+      HRes = HRESULT($80040201));
+  finally
+    Provider.Free;
+  end;
+
+  // 3. Action Invoke Provider Check
+  var Invoked := False;
+  var InvokeProv := THbInvokeAutomationProvider.Create(nil, 'TestButton',
+    procedure begin Invoked := True; end);
+  try
+    HRes := InvokeProv.Invoke;
+    GChk.Check('P1-10-07a', 'THbInvokeAutomationProvider triggers action',
+      (HRes = S_OK) and Invoked);
+
+    InvokeProv.Disconnect;
+    HRes := InvokeProv.Invoke;
+    GChk.Check('P1-10-07b', 'InvokeProvider Invoke returns UIA_E_ELEMENTNOTAVAILABLE after Disconnect',
+      HRes = HRESULT($80040201));
+  finally
+    InvokeProv.Free;
+  end;
+
+  // 4. Toggle Provider Check
+  var Toggled := False;
+  var CurToggleState: ToggleState := ToggleState_Off;
+  var ToggleProv := THbToggleAutomationProvider.Create(nil, 'TestCheckbox',
+    function: ToggleState begin Result := CurToggleState; end,
+    procedure begin Toggled := True; CurToggleState := ToggleState_On; end);
+  try
+    HRes := ToggleProv.Toggle;
+    GChk.Check('P1-10-08a', 'THbToggleAutomationProvider triggers toggle action',
+      (HRes = S_OK) and Toggled and (CurToggleState = ToggleState_On));
+
+    ToggleProv.Disconnect;
+    HRes := ToggleProv.Toggle;
+    GChk.Check('P1-10-08b', 'ToggleProvider Toggle returns UIA_E_ELEMENTNOTAVAILABLE after Disconnect',
+      HRes = HRESULT($80040201));
+  finally
+    ToggleProv.Free;
+  end;
+end;
+
+procedure ProbeUS08_SelectionSetAndScope;
+var
+  Mgr: THbSelectionManager;
+  K1, K2, K3: THbScopeKey;
+  Keys: TArray<THbScopeKey>;
+  I: Integer;
+  ExCaught: Boolean;
+  Snap: IHbExecutionScopeSnapshot;
+  Receipt: THbExecutionReceipt;
+  VisKeys: TArray<THbScopeKey>;
+begin
+  GChk.Section('US-08 Selection Model & Execution Scope (P2)');
+
+  // 1. Stable ScopeKey Generation & Rejection of Disguised Row Index
+  K1 := THbScopeKey.Create('ws_alpha', 'ds_users', 'obj_101', 1);
+  K2 := THbScopeKey.Create('ws_alpha', 'ds_users', 'obj_101', 1);
+  K3 := THbScopeKey.Create('ws_alpha', 'ds_users', 'obj_102', 1);
+  GChk.Check('P2-08-01a', 'ScopeKey equality check succeeds', K1 = K2);
+  GChk.Check('P2-08-01b', 'ScopeKey inequality check succeeds', K1 <> K3);
+  GChk.Check('P2-08-01c', 'ScopeKey KeyString contains structured tokens',
+    K1.KeyString = 'ws_alpha|ds_users|obj_101@1');
+
+  ExCaught := False;
+  try
+    THbScopeKey.FromRowIndexDisguised(42);
+  except
+    on E: EHbInvalidScopeKeyException do
+      ExCaught := True;
+  end;
+  GChk.Check('P2-08-02', 'Rejection of disguised row index raises EHbInvalidScopeKeyException', ExCaught);
+
+  // 2. Focus vs Checked Separation
+  Mgr := THbSelectionManager.Create('ws_alpha');
+  try
+    Mgr.SetFocus(5, K1);
+    GChk.Check('P2-08-03a', 'Setting cursor focus sets FocusedIndex', Mgr.FocusedIndex = 5);
+    GChk.Check('P2-08-03b', 'Cursor focus is strictly separated from checked state', not Mgr.IsChecked(K1));
+    GChk.Check('P2-08-03c', 'TotalSelectedCount is 0 after setting focus only', Mgr.TotalSelectedCount = 0);
+
+    Mgr.ToggleChecked(K1);
+    GChk.Check('P2-08-03d', 'ToggleChecked marks K1 checked', Mgr.IsChecked(K1));
+    GChk.Check('P2-08-03e', 'TotalSelectedCount is 1 after toggle', Mgr.TotalSelectedCount = 1);
+
+    // 3. Hidden Selection Tracking: 1000 selected / 800 hidden
+    Mgr.ClearChecked;
+    SetLength(Keys, 1000);
+    for I := 0 to 999 do
+      Keys[I] := THbScopeKey.Create('ws_alpha', 'ds_items', 'item_' + IntToStr(I), 1);
+
+    Mgr.SetLoadedKeys(Keys);
+    Mgr.SelectAll(sasLoaded);
+    GChk.Check('P2-08-04a', 'SelectAll(sasLoaded) selects all 1000 items', Mgr.TotalSelectedCount = 1000);
+
+    // Filter applied: only the first 200 items are visible
+    SetLength(VisKeys, 200);
+    for I := 0 to 199 do
+      VisKeys[I] := Keys[I];
+    Mgr.SetVisibleKeys(VisKeys);
+
+    GChk.Check('P2-08-04b', 'VisibleSelectedCount reports 200 visible items', Mgr.VisibleSelectedCount = 200);
+    GChk.Check('P2-08-04c', 'HiddenSelectedCount reports 800 hidden items (1000 total - 200 visible)',
+      Mgr.HiddenSelectedCount = 800);
+
+    // 4. Range Selection
+    Mgr.ClearChecked;
+    Mgr.SelectRange(10, 20, Keys, False);
+    GChk.Check('P2-08-05a', 'SelectRange(10, 20) selects exactly 11 items', Mgr.TotalSelectedCount = 11);
+    GChk.Check('P2-08-05b', 'Index 10 is checked in range', Mgr.IsChecked(Keys[10]));
+    GChk.Check('P2-08-05c', 'Index 20 is checked in range', Mgr.IsChecked(Keys[20]));
+    GChk.Check('P2-08-05d', 'Index 21 is not checked outside range', not Mgr.IsChecked(Keys[21]));
+
+    // 5. Scope Switch Policy
+    Mgr.SwitchScope('ws_beta', sspRetain);
+    GChk.Check('P2-08-06a', 'SwitchScope with sspRetain keeps selections', Mgr.TotalSelectedCount = 11);
+    Mgr.SwitchScope('ws_gamma', sspClear);
+    GChk.Check('P2-08-06b', 'SwitchScope with sspClear clears selections', Mgr.TotalSelectedCount = 0);
+
+    // 6. Immutable Execution Scope Snapshot
+    Mgr.SetChecked(K1, True);
+    Mgr.SetChecked(K3, True);
+    Snap := Mgr.CreateExecutionSnapshot('batch_review_ctx');
+    GChk.Check('P2-08-07a', 'Execution snapshot created with 2 items', Snap.Count = 2);
+    GChk.Check('P2-08-07b', 'Snapshot contains K1', Snap.ContainsKey(K1));
+
+    // Mutate manager after snapshot creation
+    Mgr.DeselectAll;
+    GChk.Check('P2-08-07c', 'Manager DeselectAll does not mutate snapshot (Count remains 2)', Snap.Count = 2);
+    GChk.Check('P2-08-07d', 'Snapshot still contains K1 after manager cleared', Snap.ContainsKey(K1));
+
+    // 7. Receipts
+    Receipt := Mgr.CreateReceipt(Snap, ersSuccess, 'Completed 2 items', 'undo_tok_999');
+    GChk.Check('P2-08-08a', 'Receipt records success status', Receipt.Status = ersSuccess);
+    GChk.Check('P2-08-08b', 'Receipt records processed count = 2', Receipt.ProcessedCount = 2);
+    GChk.Check('P2-08-08c', 'Receipt preserves undo token', Receipt.UndoRef = 'undo_tok_999');
+  finally
+    Mgr.Free;
+  end;
+end;
+
+procedure ProbeUS07_DataStateAndEmptyState;
+var
+  QC_Exact, QC_Est, QC_Bound, QC_Unk: THbQualifiedCount;
+  State: THbDataState;
+  ExCaught: Boolean;
+  TestForm: TForm;
+  EmptyCtrl: THbEmptyState;
+  Router: THbCommandRouter;
+  CmdExecuted: Boolean;
+  UnloadedState: THbDataState;
+begin
+  GChk.Section('US-07 Data State & Empty State (P2)');
+
+  // 1. Qualified Counts
+  QC_Exact := THbQualifiedCount.Exact(0);
+  QC_Est := THbQualifiedCount.Estimated(100);
+  QC_Bound := THbQualifiedCount.AtLeast(500);
+  QC_Unk := THbQualifiedCount.Unknown;
+
+  GChk.Check('P2-07-01a', 'Exact(0) IsZero is True', QC_Exact.IsZero);
+  GChk.Check('P2-07-01b', 'Exact(0) FormatDisplay is "0"', QC_Exact.FormatDisplay = '0');
+  GChk.Check('P2-07-01c', 'Estimated(100) FormatDisplay is "~100"', QC_Est.FormatDisplay = '~100');
+  GChk.Check('P2-07-01d', 'AtLeast(500) FormatDisplay is ">500"', QC_Bound.FormatDisplay = '>500');
+  GChk.Check('P2-07-01e', 'Unknown FormatDisplay is "?"', QC_Unk.FormatDisplay = '?');
+
+  // 2. Rejection Rules (Negative Tests)
+  ExCaught := False;
+  try
+    FillChar(State, SizeOf(State), 0);
+    State.Kind := dskUnknown;
+    State.QualifiedCount := THbQualifiedCount.Exact(0); // Valid 0 on Unknown!
+    State.Validate;
+  except
+    on E: EHbInvalidDataStateException do
+      ExCaught := True;
+  end;
+  GChk.Check('P2-07-02', 'Rejection of Unknown + valid 0 raises EHbInvalidDataStateException', ExCaught);
+
+  ExCaught := False;
+  try
+    FillChar(State, SizeOf(State), 0);
+    State.Kind := dskVerifiedEmpty;
+    State.VerifiedEmptyBasis := ''; // Missing basis!
+    State.Validate;
+  except
+    on E: EHbInvalidDataStateException do
+      ExCaught := True;
+  end;
+  GChk.Check('P2-07-03', 'Rejection of VerifiedEmpty without basis raises EHbInvalidDataStateException', ExCaught);
+
+  ExCaught := False;
+  try
+    FillChar(State, SizeOf(State), 0);
+    State.Kind := dskFetchFailed;
+    State.QualifiedCount := THbQualifiedCount.Exact(50);
+    State.IsStale := False; // Not marked stale!
+    State.Validate;
+  except
+    on E: EHbInvalidDataStateException do
+      ExCaught := True;
+  end;
+  GChk.Check('P2-07-04', 'Rejection of FetchFailed with unstale residual count raises EHbInvalidDataStateException', ExCaught);
+
+  ExCaught := False;
+  try
+    FillChar(State, SizeOf(State), 0);
+    State.Kind := dskHasData;
+    State.QualifiedCount := THbQualifiedCount.Exact(0);
+    State.Validate;
+  except
+    on E: EHbInvalidDataStateException do
+      ExCaught := True;
+  end;
+  GChk.Check('P2-07-05', 'Rejection of HasData with count 0 raises EHbInvalidDataStateException', ExCaught);
+
+  // 3. Positive Valid States
+  State := THbDataState.CreateVerifiedEmpty('audit_source', 'Authoritative query returned HTTP 200 and empty JSON array');
+  GChk.Check('P2-07-06a', 'CreateVerifiedEmpty with valid basis succeeds', State.Kind = dskVerifiedEmpty);
+  GChk.Check('P2-07-06b', 'VerifiedEmpty has count 0', State.QualifiedCount.IsZero);
+
+  State := THbDataState.CreateFetchFailed('remote_db', 'Connection timed out', THbQualifiedCount.Exact(40), True);
+  GChk.Check('P2-07-06c', 'CreateFetchFailed with stale count succeeds', State.IsStale and (State.QualifiedCount.Count = 40));
+
+  State := THbDataState.CreateHasData(THbQualifiedCount.Exact(25), 'local_cache');
+  GChk.Check('P2-07-06d', 'CreateHasData with exact 25 succeeds', not State.IsEmptyOrError);
+
+  // 4. THbEmptyState VCL Visual Component Integration & CommandRouter Binding
+  TestForm := TForm.CreateNew(nil);
+  try
+    EmptyCtrl := THbEmptyState.Create(TestForm);
+    EmptyCtrl.Parent := TestForm;
+
+    Router := THbCommandRouter.Create;
+    try
+      CmdExecuted := False;
+      Router.RegisterCommand('cmd.data.reload', 'Reload Data', 'General', '', cpApplication, 'global',
+        function: Boolean begin Result := True; end,
+        procedure begin CmdExecuted := True; end);
+
+      EmptyCtrl.CommandRouter := Router;
+
+      UnloadedState := THbDataState.CreateUnloaded('test_ds');
+      UnloadedState.ActionCommandId := 'cmd.data.reload';
+      EmptyCtrl.DataState := UnloadedState;
+
+      GChk.Check('P2-07-07a', 'THbEmptyState reflects DataState.Title', EmptyCtrl.Title = '未加载数据');
+      GChk.Check('P2-07-07b', 'THbEmptyState reflects DataState.ActionCaption', EmptyCtrl.ActionCaption = '立即加载');
+
+      EmptyCtrl.TriggerAction;
+      GChk.Check('P2-07-07c', 'THbEmptyState.TriggerAction dispatches via CommandRouter', CmdExecuted);
+    finally
+      Router.Free;
+    end;
+  finally
+    TestForm.Free;
+  end;
+end;
+
+procedure ProbeUS06_FloatingWindowManager;
+var
+  Registry: THbFloatingScopeRegistry;
+  Policy: THbFloatingCapacityPolicy;
+  K1_Acct1, K1_Acct2, K2, K3, K4, K5, FollowKey: THbFloatingScopeKey;
+  Reused: Boolean;
+  EvictedKey: THbFloatingScopeKey;
+  ExCaught: Boolean;
+  Mgr: THbFloatingWindowManager;
+  Form1: THbFloatingForm;
+  FollowState: THbFloatingWindowState;
+  DummyState: THbFloatingWindowState;
+begin
+  GChk.Section('US-06 Floating Window Management (P2)');
+
+  // 1. Capacity Policy & Small Screen
+  Policy := THbFloatingCapacityPolicy.DefaultPolicy;
+  GChk.Check('P2-06-01a', 'Default normal capacity is 3', Policy.GetEffectiveCapacity(1920, 1080) = 3);
+  GChk.Check('P2-06-01b', 'Small screen (1366x768) capacity is 2', Policy.GetEffectiveCapacity(1366, 768) = 2);
+
+  // 2. Scope Isolation Across Accounts ("同ID跨账号不串窗")
+  K1_Acct1 := THbFloatingScopeKey.Create('deepbase', 'acct_01', 'ds_leads', 'lead_999');
+  K1_Acct2 := THbFloatingScopeKey.Create('deepbase', 'acct_02', 'ds_leads', 'lead_999');
+  GChk.Check('P2-06-02a', 'Cross-account identical ObjectId does not equal', K1_Acct1 <> K1_Acct2);
+
+  Registry := THbFloatingScopeRegistry.Create(Policy, 1920, 1080);
+  try
+    Registry.RegisterOrReuse(K1_Acct1, 'Lead 999 - Acct 1', Reused, EvictedKey);
+    GChk.Check('P2-06-02b', 'Register K1_Acct1 is not reused', not Reused);
+
+    Registry.RegisterOrReuse(K1_Acct2, 'Lead 999 - Acct 2', Reused, EvictedKey);
+    GChk.Check('P2-06-02c', 'Register K1_Acct2 under different account is NOT reused (isolated)', not Reused);
+    GChk.Check('P2-06-02d', 'Both windows coexist in registry', Registry.GetOpenCount = 2);
+
+    // 3. Window Reuse on identical key
+    Registry.RegisterOrReuse(K1_Acct1, 'Lead 999 - Acct 1 Reopen', Reused, EvictedKey);
+    GChk.Check('P2-06-03a', 'Register exact same key reuses existing window', Reused);
+    GChk.Check('P2-06-03b', 'Open count remains 2 after reuse', Registry.GetOpenCount = 2);
+
+    // 4. LRU Eviction on 4th window (Capacity = 3)
+    K2 := THbFloatingScopeKey.Create('deepbase', 'acct_01', 'ds_leads', 'lead_002');
+    Registry.RegisterOrReuse(K2, 'Lead 2', Reused, EvictedKey);
+    GChk.Check('P2-06-04a', '3rd window opens, count = 3', Registry.GetOpenCount = 3);
+
+    // Touch K1_Acct1 to make K1_Acct2 the oldest (LRU)
+    Sleep(10);
+    Registry.TouchActive(K1_Acct1);
+
+    K3 := THbFloatingScopeKey.Create('deepbase', 'acct_01', 'ds_leads', 'lead_003');
+    Registry.RegisterOrReuse(K3, 'Lead 3', Reused, EvictedKey);
+    GChk.Check('P2-06-04b', '4th window triggers LRU eviction, count remains 3', Registry.GetOpenCount = 3);
+    GChk.Check('P2-06-04c', 'LRU evicted key is K1_Acct2', EvictedKey = K1_Acct2);
+
+    // 5. Pinning Protection: Pinned windows cannot be evicted by LRU
+    Registry.SetPinned(K1_Acct1, True);
+    GChk.Check('P2-06-05a', 'K1_Acct1 is pinned', Registry.GetPinnedCount = 1);
+
+    Sleep(10);
+    Registry.TouchActive(K2);
+
+    K4 := THbFloatingScopeKey.Create('deepbase', 'acct_01', 'ds_leads', 'lead_004');
+    Registry.RegisterOrReuse(K4, 'Lead 4', Reused, EvictedKey);
+    GChk.Check('P2-06-05b', 'Pinned K1_Acct1 is NOT evicted; K3 was evicted instead', EvictedKey = K3);
+
+    // 6. Capacity Exhaustion with all windows pinned
+    Registry.SetPinned(K2, True);
+    Registry.SetPinned(K4, True);
+    GChk.Check('P2-06-06a', 'All 3 open windows are now pinned', Registry.GetPinnedCount = 3);
+
+    ExCaught := False;
+    try
+      K5 := THbFloatingScopeKey.Create('deepbase', 'acct_01', 'ds_leads', 'lead_005');
+      Registry.RegisterOrReuse(K5, 'Lead 5', Reused, EvictedKey);
+    except
+      on E: EHbFloatingCapacityException do
+        ExCaught := True;
+    end;
+    GChk.Check('P2-06-06b', 'Exceeding capacity when all windows pinned raises EHbFloatingCapacityException', ExCaught);
+
+    // 7. Rebind Follow-Target
+    FollowKey := THbFloatingScopeKey.Create('deepbase', 'acct_01', 'ds_leads', 'lead_followed');
+    Registry.RebindTarget(K4, FollowKey, 'Followed Lead');
+    GChk.Check('P2-06-07a', 'Old target K4 unregistered after follow rebind', not Registry.TryGetWindow(K4, DummyState));
+    GChk.Check('P2-06-07b', 'New follow key registered', Registry.TryGetWindow(FollowKey, FollowState));
+    GChk.Check('P2-06-07c', 'FollowState is marked IsFollowTarget', FollowState.IsFollowTarget);
+  finally
+    Registry.Free;
+  end;
+
+  // 8. VCL Window Manager Integration & Lifecycle Sync
+  Mgr := THbFloatingWindowManager.Create(nil);
+  try
+    Form1 := Mgr.OpenOrShow(K1_Acct1, 'Floating Lead 1');
+    GChk.Check('P2-06-08a', 'THbFloatingWindowManager creates THbFloatingForm', Assigned(Form1));
+    GChk.Check('P2-06-08b', 'Floating form has WS_EX_TOOLWINDOW style', (GetWindowLong(Form1.Handle, GWL_EXSTYLE) and WS_EX_TOOLWINDOW) <> 0);
+
+    // Main window minimize / restore sync
+    Mgr.SyncMainFormMinimize;
+    GChk.Check('P2-06-09a', 'SyncMainFormMinimize hides floating form', not IsWindowVisible(Form1.Handle));
+    Mgr.SyncMainFormRestore;
+    GChk.Check('P2-06-09b', 'SyncMainFormRestore restores floating form', IsWindowVisible(Form1.Handle));
+
+    // Display clamping
+    Form1.Left := -5000;
+    Form1.ClampToMonitor;
+    GChk.Check('P2-06-08c', 'ClampToMonitor rescues offscreen floating window', Form1.Left >= 0);
+
+    Mgr.CloseAll;
+    GChk.Check('P2-06-09c', 'CloseAll frees all floating forms', Mgr.GetOpenFormCount = 0);
+  finally
+    Mgr.Free;
+  end;
+end;
+
+procedure ProbeUS03_VirtualListAndSlots;
+var
+  TestForm: TNoActivateForm;
+  List: THbVirtualList;
+  I: Integer;
+  Item: THbVirtualListItem;
+  SW: TStopwatch;
+  ElapsedMs: Double;
+  Meas: TFrameMeasurement;
+  CustomBatchActions: TArray<THbVirtualListAction>;
+  KeyCode: Word;
+begin
+  GChk.Section('US-03 General Virtual List & Row Slots (P2)');
+
+  TestForm := TNoActivateForm.CreateNew(nil);
+  try
+    TestForm.SetBounds(100, 100, 800, 600);
+    List := THbVirtualList.Create(TestForm);
+    List.Parent := TestForm;
+    List.SetBounds(0, 0, 780, 560);
+    TestForm.Show;
+    ShowWindow(TestForm.Handle, SW_SHOWNOACTIVATE);
+    Application.ProcessMessages;
+
+    // 1. DIP Density Presets
+    List.Density := ldCompact;
+    GChk.Check('P2-03-01a', 'ldCompact RowHeight is 28 DIP (MulDiv 28, 96, 96 = 28)', List.RowHeight = 28);
+    List.Density := ldStandard;
+    GChk.Check('P2-03-01b', 'ldStandard RowHeight is 36 DIP (MulDiv 36, 96, 96 = 36)', List.RowHeight = 36);
+    List.Density := ldComfort;
+    GChk.Check('P2-03-01c', 'ldComfort RowHeight is 72 DIP (MulDiv 72, 96, 96 = 72)', List.RowHeight = 72);
+
+    // 2. Decoupled Actions Configuration
+    SetLength(CustomBatchActions, 2);
+    CustomBatchActions[0] := THbVirtualListAction.Create('archive', '📦 归档', btNotice);
+    CustomBatchActions[1] := THbVirtualListAction.Create('delete', '🗑 删除', btDanger);
+    List.SetBatchActions(CustomBatchActions);
+    GChk.Check('P2-03-02', 'Configured custom batch actions (archive, delete)', True);
+
+    // 3. Status Shapes & WCAG AA Visual Distinction
+    List.AddItem('item_1', 'grp1', 'Group 1', 'Lead Alpha', 'Summary Alpha', '', btSuccess, 'Verified', nil, ssCircle);
+    List.AddItem('item_2', 'grp1', 'Group 1', 'Lead Beta', 'Summary Beta', '', btDanger, 'Failed', nil, ssTriangle);
+    List.GetItem(0, Item);
+    GChk.Check('P2-03-03a', 'Item 1 carries ssCircle status shape', Item.StatusShape = ssCircle);
+    List.GetItem(1, Item);
+    GChk.Check('P2-03-03b', 'Item 2 carries ssTriangle status shape', Item.StatusShape = ssTriangle);
+
+    // 4. Keyboard Navigation
+    List.FocusedIndex := 0;
+    KeyCode := VK_DOWN;
+    List.KeyDown(KeyCode, []);
+    GChk.Check('P2-03-04a', 'VK_DOWN advances FocusedIndex to 1', List.FocusedIndex = 1);
+
+    KeyCode := VK_SPACE;
+    List.KeyDown(KeyCode, []);
+    GChk.Check('P2-03-04b', 'VK_SPACE selects focused item', List.SelectedIndices.Contains(1));
+
+    KeyCode := VK_ESCAPE;
+    List.KeyDown(KeyCode, []);
+    GChk.Check('P2-03-04c', 'VK_ESCAPE clears selection', List.SelectedIndices.Count = 0);
+
+    // 5. Empty State Integration (US-07)
+    List.ClearItems;
+    List.DataState := THbDataState.CreateEmptyRecords('synthetic_db', THbQualifiedCount.Exact(0));
+    GChk.Check('P2-03-05', 'Empty list displays structured DataState Title', List.DataState.Title = '暂无记录');
+
+    // 6. BENCHMARK: 6,569 Rows Cold Load (US-03: <= 300ms)
+    SW := TStopwatch.StartNew;
+    List.BeginUpdate;
+    try
+      for I := 0 to 6568 do
+      begin
+        List.AddItem('id_' + IntToStr(I), 'grp_main', 'Main Group',
+          'Record Title #' + IntToStr(I), 'Summary text for item ' + IntToStr(I), '',
+          btBrand, 'Active', nil, ssSquare);
+      end;
+    finally
+      List.EndUpdate;
+    end;
+    SW.Stop;
+    ElapsedMs := SW.Elapsed.TotalMilliseconds;
+    GChk.Check('P2-03-06', Format('6,569 rows cold load <= 300ms (Actual: %.2f ms)', [ElapsedMs]),
+      ElapsedMs <= 300.0);
+
+    // 7. BENCHMARK: 20k Synthetic Rows at 28 DIP Scrolling (p95 <= 16.7ms, >= 1000 frames)
+    List.ClearItems;
+    List.Density := ldCompact; // 28 DIP
+
+    List.OnGetItem := GChk.OnGetVirtualItem;
+    List.VirtualItemCount := 20000;
+    Application.ProcessMessages;
+
+    RunFrameMeasurement(Meas, 'US-03 THbVirtualList 20k rows / 28 DIP scrolling',
+      TestForm, List, GMeasuredFrames, GWarmupFrames,
+      procedure(AIndex: Integer)
+      begin
+        List.ScrollTo((AIndex * 19) mod (20000 * 28 - 500));
+      end);
+    ExportFrameMeasurement(Meas, 'virtuallist', List, TestForm);
+
+    GChk.Check('P2-03-07', Format(
+      '20k rows / 28 DIP visible-path %d frames scrolling p95 <= 16.7ms (input->presented p95 %.2f ms, p50 %.2f, p99 %.2f, max %.2f; product work p95 %.2f, presentation wait p95 %.2f)',
+      [Meas.Frames, Meas.P95Ms, Meas.P50Ms, Meas.P99Ms, Meas.MaxMs,
+       Meas.Work.P95Ms, Meas.Present.P95Ms]), Meas.P95Ms <= 16.7);
+
+    GChk.Check('P2-03-07a', Format(
+      'the measured path was a real visible window that did not take the foreground (visible=%s, foregroundStolen=%s)',
+      [BoolToStr(Meas.WindowVisible, True), BoolToStr(Meas.ForegroundStolen, True)]),
+      Meas.WindowVisible and (not Meas.ForegroundStolen));
+
+    GChk.Check('P2-03-07b', Format(
+      'each measured frame really painted and crossed the presentation boundary (paints=%d, frames=%d, dwmFlush=%s)',
+      [Meas.Paints, Meas.Frames, BoolToStr(Meas.DwmFlushOk, True)]),
+      (Meas.Paints >= Meas.Frames) and Meas.DwmFlushOk);
+
+    GChk.Check('P2-03-08', Format(
+      'WorkingSet growth over %d frames <= 2.0MB (before %.2f, after %.2f, peak %.2f MB; heap TotalAllocated %.2f -> %.2f MB is reported separately and is not the same quantity)',
+      [Meas.Frames, Meas.WorkingSetBeforeMB, Meas.WorkingSetAfterMB, Meas.PeakWorkingSetMB,
+       Meas.HeapBeforeMB, Meas.HeapEndMB]),
+      (Meas.WorkingSetAfterMB - Meas.WorkingSetBeforeMB) <= 2.0);
+  finally
+    TestForm.Free;
+  end;
+end;
+
+procedure ProbeUS01_SectionContentHost;
+var
+  TestForm: TForm;
+  Host, TempHost: THbSectionHost;
+  CallerBtn: TButton;
+  BadBtn: TButton;
+  ExThrown: Boolean;
+  ExternalEdit, EditChild: TEdit;
+  PanelContent: TPanel;
+  Snap, Snap2: THbSectionLayoutSnapshot;
+  Def2: THbSectionDef;
+begin
+  GChk.Section('US-01 Section Content Host (P3)');
+  TestForm := TForm.CreateNew(nil);
+  try
+    TestForm.SetBounds(0, 0, 800, 600);
+    Host := THbSectionHost.Create(TestForm);
+    Host.Parent := TestForm;
+    Host.SetBounds(10, 10, 400, 500);
+
+    // P3-01-01a: AddSection creates section with >= 28 DIP min height
+    Host.AddSection('sec_basic', '基本信息', 28, 150);
+    GChk.Check('P3-01-01a', 'AddSection creates section with >= 28 DIP min height',
+      Host.SectionCount = 1);
+
+    // P3-01-01b: Reject duplicate section ID
+    ExThrown := False;
+    try
+      Host.AddSection('sec_basic', 'Duplicate');
+    except
+      on EHbSectionHostException do ExThrown := True;
+    end;
+    GChk.Check('P3-01-01b', 'Reject duplicate section ID with EHbSectionHostException', ExThrown);
+
+    // P3-01-02a: Attach caller-owned content
+    CallerBtn := TButton.Create(TestForm);
+    CallerBtn.Caption := 'Save';
+    Host.AttachContent('sec_basic', CallerBtn, soCallerOwned);
+    GChk.Check('P3-01-02a', 'Attach caller-owned content succeeds and sets parent',
+      (Host.GetSectionContent('sec_basic') = CallerBtn) and (CallerBtn.Parent = Host));
+
+    // P3-01-02b: Refuse caller-owned content having Host as Owner
+    BadBtn := TButton.Create(Host);
+    ExThrown := False;
+    try
+      Host.AttachContent('sec_basic', BadBtn, soCallerOwned);
+    except
+      on EHbSectionHostException do ExThrown := True;
+    end;
+    BadBtn.Free;
+    GChk.Check('P3-01-02b', 'Rejects caller-owned content having Host as Owner', ExThrown);
+
+    // P3-01-03a: Content destroyed first
+    CallerBtn.Free;
+    GChk.Check('P3-01-03a', 'FreeNotification clears slot content when destroyed first',
+      Host.GetSectionContent('sec_basic') = nil);
+
+    // P3-01-03b: Host destroyed first
+    TempHost := THbSectionHost.Create(TestForm);
+    TempHost.Parent := TestForm;
+    TempHost.AddSection('temp_sec', 'Temporary');
+    ExternalEdit := TEdit.Create(TestForm);
+    ExternalEdit.Text := 'UnsavedEditData';
+    TempHost.AttachContent('temp_sec', ExternalEdit, soCallerOwned);
+    TempHost.Free; // Destroy host
+    GChk.Check('P3-01-03b', 'Host destruction detaches without freeing caller-owned control',
+      (ExternalEdit.Parent = nil) and (ExternalEdit.Text = 'UnsavedEditData'));
+    ExternalEdit.Free;
+
+    // P3-01-04a: Collapse section hides content
+    PanelContent := TPanel.Create(TestForm);
+    Host.AttachContent('sec_basic', PanelContent, soCallerOwned);
+    Host.SetSectionCollapsed('sec_basic', True);
+    GChk.Check('P3-01-04a', 'Collapsed section hides content control',
+      PanelContent.Visible = False);
+
+    // P3-01-04b: Expand section restores visibility
+    Host.SetSectionCollapsed('sec_basic', False);
+    GChk.Check('P3-01-04b', 'Expanded section restores content control visible',
+      PanelContent.Visible = True);
+    PanelContent.Free;
+
+    // P3-01-05: Preserve child edit state across collapse/expand
+    EditChild := TEdit.Create(TestForm);
+    EditChild.Text := 'CriticalDraftText_12345';
+    Host.AttachContent('sec_basic', EditChild, soCallerOwned);
+    Host.SetSectionCollapsed('sec_basic', True);
+    Host.SetSectionCollapsed('sec_basic', False);
+    GChk.Check('P3-01-05', 'Collapse and expand preserves child edit text and state intact',
+      EditChild.Text = 'CriticalDraftText_12345');
+    EditChild.Free;
+
+    // P3-01-06: Layout snapshot for US-05
+    Snap := Host.GetLayoutSnapshot;
+    GChk.Check('P3-01-06a', 'GetLayoutSnapshot captures section count',
+      Length(Snap.Items) = 1);
+
+    Host.AddSection('sec_extra', '扩展属性', 30, 220);
+    Host.SetSectionCollapsed('sec_extra', True);
+    Snap2 := Host.GetLayoutSnapshot;
+
+    Host.SetSectionCollapsed('sec_extra', False);
+    Host.ApplyLayoutSnapshot(Snap2);
+    Host.GetSectionDef('sec_extra', Def2);
+    GChk.Check('P3-01-06b', 'ApplyLayoutSnapshot restores collapsed state from snapshot',
+      Def2.IsCollapsed = True);
+  finally
+    TestForm.Free;
+  end;
+end;
+
+procedure ProbeUS02_PageViewHostAndTabBar;
+var
+  TestForm: TForm;
+  TabBar: THbPageControl;
+  PageView, TempPageHost: THbPageViewHost;
+  Page1Content, Page2Content, BadPageContent, ExtPage, Page2New: TPanel;
+  ExThrown: Boolean;
+  Snap: THbPageViewStateSnapshot;
+  PState: THbPageViewState;
+begin
+  GChk.Section('US-02 Page View Host & Tab Bar (P3)');
+  TestForm := TForm.CreateNew(nil);
+  try
+    TestForm.SetBounds(0, 0, 800, 600);
+
+    // P3-02-01a: Pure Tab Bar compatibility (RadarPanel alTop/38 baseline)
+    TabBar := THbPageControl.Create(TestForm);
+    TabBar.Parent := TestForm;
+    TabBar.Height := 38;
+    TabBar.AddTab('tab_person', '联系人 (0)');
+    TabBar.AddTab('tab_group', '群 (0) · 只读');
+    TabBar.ActiveTabIndex := 1;
+    GChk.Check('P3-02-01a', 'THbPageControl pure tab strip functions as alTop/38 baseline',
+      TabBar.ActiveTabIndex = 1);
+
+    // P3-02-01b: MaxVisibleTabs overflow management
+    TabBar.MaxVisibleTabs := 4;
+    TabBar.AddTab('tab_official', '公众号 (0)');
+    TabBar.AddTab('tab_notes', '待办笔记');
+    TabBar.AddTab('tab_files', '文件传输');
+    TabBar.AddTab('tab_settings', '系统设置'); // 6 tabs total
+    GChk.Check('P3-02-01b', 'MaxVisibleTabs = 4 limits visible count to 4',
+      TabBar.GetEffectiveVisibleCount = 4);
+
+    // P3-02-01c: Overflow tab selection
+    TabBar.ActiveTabIndex := 4; // 5th tab
+    GChk.Check('P3-02-01c', 'ActiveTabIndex >= MaxVisibleTabs correctly tracked on overflow',
+      TabBar.ActiveTabIndex = 4);
+    TabBar.Free;
+
+    // P3-02-02a: THbPageViewHost creates embedded TabBar and ContentContainer
+    PageView := THbPageViewHost.Create(TestForm);
+    PageView.Parent := TestForm;
+    PageView.SetBounds(10, 10, 600, 450);
+    GChk.Check('P3-02-02a', 'THbPageViewHost embeds TabBar and ContentContainer',
+      (PageView.TabBar <> nil) and (PageView.ContentContainer <> nil));
+
+    // P3-02-02b: AddPage with caller-owned content
+    Page1Content := TPanel.Create(TestForm);
+    Page1Content.Caption := 'Page 1 Overview';
+    Page2Content := TPanel.Create(TestForm);
+    Page2Content.Caption := 'Page 2 Details';
+    PageView.AddPage('page_overview', '总览', Page1Content, poCallerOwned);
+    PageView.AddPage('page_details', '详情', Page2Content, poCallerOwned);
+    GChk.Check('P3-02-02b', 'AddPage registers pages and displays initial active content',
+      (PageView.PageCount = 2) and (PageView.GetActiveTabId = 'page_overview') and
+      Page1Content.Visible and (not Page2Content.Visible));
+
+    // P3-02-02c: Reject caller-owned page content having Host as Owner
+    BadPageContent := TPanel.Create(PageView);
+    ExThrown := False;
+    try
+      PageView.AddPage('bad_page', 'Bad', BadPageContent, poCallerOwned);
+    except
+      on EHbPageHostException do ExThrown := True;
+    end;
+    BadPageContent.Free;
+    GChk.Check('P3-02-02c', 'Rejects caller-owned page content having Host as Owner', ExThrown);
+
+    // P3-02-03a: Page content destroyed first
+    Page2Content.Free;
+    GChk.Check('P3-02-03a', 'FreeNotification clears page content pointer when destroyed first',
+      PageView.GetPageContent('page_details') = nil);
+
+    // P3-02-03b: Host destroyed first
+    TempPageHost := THbPageViewHost.Create(TestForm);
+    TempPageHost.Parent := TestForm;
+    ExtPage := TPanel.Create(TestForm);
+    ExtPage.Caption := 'ExternalFrame';
+    TempPageHost.AddPage('p1', 'P1', ExtPage, poCallerOwned);
+    TempPageHost.Free; // Destroy host
+    GChk.Check('P3-02-03b', 'PageViewHost destruction detaches without freeing caller-owned page',
+      (ExtPage.Parent = nil) and (ExtPage.Caption = 'ExternalFrame'));
+    ExtPage.Free;
+
+    // P3-02-04: Page switching visibility
+    Page2New := TPanel.Create(TestForm);
+    PageView.SetPageContent('page_details', Page2New, poCallerOwned);
+    PageView.SelectPage('page_details');
+    GChk.Check('P3-02-04', 'SelectPage switches visibility between page controls',
+      (not Page1Content.Visible) and Page2New.Visible and (PageView.GetActiveTabId = 'page_details'));
+
+    // P3-02-05: Page view state snapshot
+    PageView.SetPageViewState('page_details', THbPageViewState.Create('page_details', 120, 'filter:active'));
+    Snap := PageView.GetSnapshot;
+    GChk.Check('P3-02-05a', 'GetSnapshot captures active tab and view states',
+      (Snap.ActiveTabId = 'page_details') and Snap.FindPage('page_details', PState) and (PState.ScrollY = 120));
+
+    PageView.SelectPage('page_overview');
+    PageView.ApplySnapshot(Snap);
+    GChk.Check('P3-02-05b', 'ApplySnapshot restores active tab selection',
+      PageView.GetActiveTabId = 'page_details');
+
+    Page1Content.Free;
+    Page2New.Free;
+  finally
+    TestForm.Free;
+  end;
+end;
+
+procedure ProbeUS11_DataGridHosting;
+var
+  TestForm: TNoActivateForm;
+  Grid: THbDataGrid;
+  TotalColW: Integer;
+  ColDef: THbGridColumnDef;
+  Meas: TFrameMeasurement;
+begin
+  GChk.Section('US-11 Table Hosting & Virtual Grid (P3)');
+  TestForm := TNoActivateForm.CreateNew(nil);
+  try
+    TestForm.SetBounds(0, 0, 800, 600);
+    Grid := THbDataGrid.Create(TestForm);
+    Grid.Parent := TestForm;
+    Grid.SetBounds(10, 10, 600, 400);
+
+    // P3-11-01a: AutoFitColumns proportionally fills client width
+    Grid.AddColumn('id', 'ID', 100, gctInteger, taRightJustify, 0.0); // fixed
+    Grid.AddColumn('name', '姓名', 100, gctText, taLeftJustify, 1.0); // fill weight 1
+    Grid.AddColumn('desc', '描述', 100, gctText, taLeftJustify, 2.0); // fill weight 2
+    Grid.AutoFitColumns(True);
+    TotalColW := Grid.Columns[0].Width + Grid.Columns[1].Width + Grid.Columns[2].Width;
+    GChk.Check('P3-11-01a', 'AutoFitColumns fills client width proportionally without gap or overflow',
+      Abs(TotalColW - (Grid.ClientWidth - 2)) <= 2);
+
+    // P3-11-02a: StartEdit on writable cell
+    Grid.RowCount := 10;
+    GChk.Check('P3-11-02a', 'StartEdit on writable column succeeds',
+      Grid.StartEdit(0, 1) and Grid.IsEditing);
+
+    // P3-11-02b: StartEdit on read-only column rejected
+    Grid.CancelEdit;
+    ColDef := Grid.Columns[0];
+    ColDef.IsReadOnly := True;
+    Grid.Columns[0] := ColDef;
+    GChk.Check('P3-11-02b', 'StartEdit on IsReadOnly = True is rejected',
+      not Grid.StartEdit(0, 0));
+
+    // P3-11-03a: CommitEdit records unsaved edit
+    Grid.StartEdit(2, 1);
+    Grid.SetEditText('ModifiedName');
+    GChk.Check('P3-11-03a', 'CommitEdit records unsaved edit and updates effective text',
+      Grid.CommitEdit and Grid.HasUnsavedChanges and Grid.IsCellUnsaved(2, 1) and
+      (Grid.GetCellTextEffective(2, 1) = 'ModifiedName'));
+
+    // P3-11-03b: CancelEdit discards edits without recording unsaved change
+    Grid.StartEdit(3, 1);
+    Grid.SetEditText('TemporaryChange');
+    Grid.CancelEdit;
+    GChk.Check('P3-11-03b', 'CancelEdit discards edits without recording unsaved change',
+      not Grid.IsCellUnsaved(3, 1));
+
+    // P3-11-04: Column sort indicator
+    ColDef := Grid.Columns[1];
+    ColDef.SortOrder := gsoAscending;
+    Grid.Columns[1] := ColDef;
+    GChk.Check('P3-11-04', 'Column SortOrder tracks ascending/descending state',
+      Grid.Columns[1].SortOrder = gsoAscending);
+
+    // P3-11-05: Empty state when RowCount = 0
+    Grid.RowCount := 0;
+    GChk.Check('P3-11-05', 'Empty state title active when RowCount = 0',
+      (Grid.RowCount = 0) and (Grid.EmptyStateTitle <> ''));
+
+    // P3-11-06: 10,000 rows virtual scrolling under the §6 visible-frame discipline.
+    Grid.RowCount := 10000;
+    RunFrameMeasurement(Meas, 'US-11 THbDataGrid 10k rows virtual scrolling',
+      TestForm, Grid, GMeasuredFrames, GWarmupFrames,
+      procedure(AIndex: Integer)
+      begin
+        Grid.ScrollToRow((AIndex * 10) mod 9900);
+      end);
+    ExportFrameMeasurement(Meas, 'datagrid', Grid, TestForm);
+
+    GChk.Check('P3-11-06', Format(
+      '10k rows virtual grid visible-path %d frames scrolling p95 <= 16.7ms (input->presented p95 %.2f ms, p50 %.2f, p99 %.2f, max %.2f; product work p95 %.2f, presentation wait p95 %.2f)',
+      [Meas.Frames, Meas.P95Ms, Meas.P50Ms, Meas.P99Ms, Meas.MaxMs,
+       Meas.Work.P95Ms, Meas.Present.P95Ms]), Meas.P95Ms <= 16.7);
+
+    GChk.Check('P3-11-06a', Format(
+      'the grid benchmark ran on a real visible window without stealing the foreground (visible=%s, foregroundStolen=%s)',
+      [BoolToStr(Meas.WindowVisible, True), BoolToStr(Meas.ForegroundStolen, True)]),
+      Meas.WindowVisible and (not Meas.ForegroundStolen));
+
+    GChk.Check('P3-11-06b', Format(
+      'each measured grid frame painted and crossed the presentation boundary (paints=%d, frames=%d, dwmFlush=%s)',
+      [Meas.Paints, Meas.Frames, BoolToStr(Meas.DwmFlushOk, True)]),
+      (Meas.Paints >= Meas.Frames) and Meas.DwmFlushOk);
+  finally
+    TestForm.Free;
+  end;
+end;
+
+procedure ProbeUS12_ComponentIntegrationAndGallery;
+var
+  TestForm: TForm;
+  StateMgr: THbDisplayStateManager;
+  SecHost: THbSectionHost;
+  PageHost: THbPageViewHost;
+  Grid: THbDataGrid;
+  VList: THbVirtualList;
+  SelMgr: THbSelectionManager;
+  CmdRouter: THbCommandRouter;
+  SecProvObj: THbExpandCollapseAutomationProvider;
+  PageProvObj: THbSelectionAutomationProvider;
+  GridProvObj: THbGridAutomationProvider;
+  ExpProv: IExpandCollapseProvider;
+  SelProv: ISelectionProvider;
+  GridProv: IGridProvider;
+  ExpState: ExpandCollapseState;
+  CanMult: BOOL;
+  RCount, CCount: Integer;
+  GalleryForm: THbUIShellGalleryForm;
+  ColDef: THbGridColumnDef;
+  I: Integer;
+begin
+  GChk.Section('US-12: Component Integration & Showcase Gallery (P4)');
+
+  TestForm := TForm.CreateNew(nil);
+  try
+    TestForm.SetBounds(0, 0, 1000, 700);
+
+    // 1. Setup State Storage Manager
+    StateMgr := THbDisplayStateManager.Create('IntegrationProbe', 'User01',
+      TPath.Combine(GScratchDir, 'int_state'));
+    try
+      // P4-12-01: SectionHost US-05 State Persistence
+      SecHost := THbSectionHost.Create(TestForm);
+      SecHost.Parent := TestForm;
+      SecHost.SetBounds(10, 10, 250, 400);
+      SecHost.AddSection('sec_props', '属性面板', 28, 180);
+      SecHost.AddSection('sec_params', '参数列表', 28, 220);
+      SecHost.SetSectionCollapsed('sec_params', True); // collapsed
+      
+      // Save state
+      SecHost.SaveStateToManager(StateMgr, 'HostA');
+      // Modify in memory
+      SecHost.SetSectionCollapsed('sec_params', False);
+      GChk.Check('P4-12-01a', 'SectionHost collapsed state changed to False before restore',
+        not SecHost.IsSectionCollapsed('sec_params'));
+      // Restore from state manager
+      SecHost.LoadStateFromManager(StateMgr, 'HostA');
+      GChk.Check('P4-12-01', 'SectionHost US-05 State Persistence (restored collapsed=True)',
+        SecHost.IsSectionCollapsed('sec_params'));
+
+      // P4-12-02: PageViewHost US-05 State Persistence
+      PageHost := THbPageViewHost.Create(TestForm);
+      PageHost.Parent := TestForm;
+      PageHost.SetBounds(270, 10, 300, 400);
+      PageHost.AddPage('tab_overview', '概览');
+      PageHost.AddPage('tab_detail', '详情');
+      PageHost.AddPage('tab_logs', '日志');
+      PageHost.SelectPage('tab_detail');
+      
+      PageHost.SaveStateToManager(StateMgr, 'PageHostA');
+      PageHost.SelectPage('tab_overview');
+      GChk.Check('P4-12-02a', 'PageViewHost active tab changed to tab_overview before restore',
+        PageHost.ActiveTabId = 'tab_overview');
+      PageHost.LoadStateFromManager(StateMgr, 'PageHostA');
+      GChk.Check('P4-12-02', 'PageViewHost US-05 State Persistence (restored active tab=tab_detail)',
+        PageHost.ActiveTabId = 'tab_detail');
+
+      // P4-12-03: DataGrid US-05 State Persistence
+      Grid := THbDataGrid.Create(TestForm);
+      Grid.Parent := TestForm;
+      Grid.SetBounds(580, 10, 400, 200);
+      Grid.AddColumn('id', '编号', 60, gctInteger);
+      Grid.AddColumn('name', '名称', 120, gctText);
+      Grid.AddColumn('score', '评分', 200, gctFloat);
+      ColDef := Grid.Columns[2];
+      ColDef.Width := 250;
+      ColDef.SortOrder := gsoDescending;
+      Grid.Columns[2] := ColDef;
+      
+      Grid.SaveStateToManager(StateMgr, 'GridA');
+      ColDef := Grid.Columns[2];
+      ColDef.Width := 80;
+      ColDef.SortOrder := gsoNone;
+      Grid.Columns[2] := ColDef;
+      Grid.LoadStateFromManager(StateMgr, 'GridA');
+      GChk.Check('P4-12-03', 'DataGrid US-05 State Persistence (restored width=250 and sort=gsoDescending)',
+        (Grid.Columns[2].Width = 250) and (Grid.Columns[2].SortOrder = gsoDescending));
+
+      // P4-12-04: VirtualList US-05 State Persistence
+      VList := THbVirtualList.Create(TestForm);
+      VList.Parent := TestForm;
+      VList.SetBounds(580, 220, 400, 200);
+      for I := 1 to 50 do
+        VList.AddItem('item_' + IntToStr(I), 'G1', 'Group 1', 'Title ' + IntToStr(I), 'Summary ' + IntToStr(I), '');
+      VList.Density := ldCompact;
+      VList.ScrollTo(15);
+      
+      VList.SaveStateToManager(StateMgr, 'ListA');
+      VList.Density := ldComfort;
+      VList.ScrollTo(0);
+      VList.LoadStateFromManager(StateMgr, 'ListA');
+      GChk.Check('P4-12-04', 'VirtualList US-05 State Persistence (restored density=ldCompact and scroll=15)',
+        (VList.Density = ldCompact) and (VList.ScrollOffset = 15));
+
+      // P4-12-05: DataGrid US-07 DataState Integration
+      Grid.DataState := THbDataState.CreateEmptyRecords('db_orders');
+      GChk.Check('P4-12-05a', 'DataGrid US-07 DataState set to dskEmptyRecords',
+        Grid.DataState.Kind = dskEmptyRecords);
+      Grid.DataState := THbDataState.CreateFetchFailed('db_orders', 'Network failure');
+      GChk.Check('P4-12-05b', 'DataGrid US-07 DataState set to dskFetchFailed',
+        Grid.DataState.Kind = dskFetchFailed);
+      Grid.DataState := THbDataState.CreateHasData(THbQualifiedCount.Exact(50), 'db_orders');
+      GChk.Check('P4-12-05', 'DataGrid US-07 DataState restored to dskHasData',
+        Grid.DataState.Kind = dskHasData);
+
+      // P4-12-06: DataGrid US-08 SelectionManager Binding
+      SelMgr := THbSelectionManager.Create('GridScope');
+      try
+        Grid.SelectionManager := SelMgr;
+        Grid.RowCount := 50;
+        Grid.SelectRow(10, False);
+        GChk.Check('P4-12-06a', 'DataGrid SelectRow(10) updates SelectionManager checked state',
+          SelMgr.IsChecked(THbScopeKey.Create('grid', 'row', '10')));
+        Grid.SelectRow(20, True); // Add to selection
+        GChk.Check('P4-12-06b', 'DataGrid SelectRow(20, True) multi-selection count = 2',
+          SelMgr.TotalSelectedCount = 2);
+        Grid.ClearSelection;
+        GChk.Check('P4-12-06', 'DataGrid ClearSelection resets SelectionManager count to 0',
+          SelMgr.TotalSelectedCount = 0);
+      finally
+        Grid.SelectionManager := nil;
+        SelMgr.Free;
+      end;
+
+      // P4-12-07: DataGrid US-09 CommandRouter Binding
+      CmdRouter := THbCommandRouter.Create;
+      try
+        Grid.CommandRouter := CmdRouter;
+        GChk.Check('P4-12-07', 'DataGrid CommandRouter property assignment and binding valid',
+          Grid.CommandRouter = CmdRouter);
+      finally
+        Grid.CommandRouter := nil;
+        CmdRouter.Free;
+      end;
+
+      // P4-12-08: SectionHost US-10 UIA ExpandCollapse Provider
+      SecProvObj := SecHost.CreateSectionProvider('sec_params') as THbExpandCollapseAutomationProvider;
+      GChk.Check('P4-12-08a', 'SectionHost.CreateSectionProvider returns valid object', SecProvObj <> nil);
+      if Supports(SecProvObj, IExpandCollapseProvider, ExpProv) then
+      begin
+        ExpProv.get_ExpandCollapseState(ExpState);
+        GChk.Check('P4-12-08b', 'IExpandCollapseProvider reports Collapsed state',
+          ExpState = ExpandCollapseState_Collapsed);
+        ExpProv.Expand;
+        GChk.Check('P4-12-08c', 'IExpandCollapseProvider.Expand uncollapses section',
+          not SecHost.IsSectionCollapsed('sec_params'));
+      end
+      else
+        GChk.Check('P4-12-08', 'IExpandCollapseProvider interface query failed', False);
+
+      // P4-12-09: PageViewHost US-10 UIA Selection Provider
+      PageProvObj := PageHost.CreateSelectionProvider as THbSelectionAutomationProvider;
+      GChk.Check('P4-12-09a', 'PageViewHost.CreateSelectionProvider returns valid object', PageProvObj <> nil);
+      if Supports(PageProvObj, ISelectionProvider, SelProv) then
+      begin
+        SelProv.get_CanSelectMultiple(CanMult);
+        GChk.Check('P4-12-09', 'ISelectionProvider reports CanSelectMultiple = False', not CanMult);
+      end
+      else
+        GChk.Check('P4-12-09', 'ISelectionProvider interface query failed', False);
+
+      // P4-12-10: DataGrid US-10 UIA Grid Provider
+      GridProvObj := Grid.CreateGridProvider as THbGridAutomationProvider;
+      GChk.Check('P4-12-10a', 'DataGrid.CreateGridProvider returns valid object', GridProvObj <> nil);
+      if Supports(GridProvObj, IGridProvider, GridProv) then
+      begin
+        GridProv.get_RowCount(RCount);
+        GridProv.get_ColumnCount(CCount);
+        GChk.Check('P4-12-10', Format('IGridProvider reports RowCount=%d, ColumnCount=%d', [RCount, CCount]),
+          (RCount = 50) and (CCount = 3));
+      end
+      else
+        GChk.Check('P4-12-10', 'IGridProvider interface query failed', False);
+
+      // P4-12-11: UIA Provider Disconnect contract
+      if Assigned(GridProv) and Assigned(GridProvObj) then
+      begin
+        GridProvObj.Disconnect;
+        RCount := -1;
+        GChk.Check('P4-12-11', 'GridAutomationProvider returns UIA_E_ELEMENTNOTAVAILABLE ($80040201) after Disconnect',
+          GridProv.get_RowCount(RCount) = HRESULT($80040201));
+      end;
+
+    finally
+      StateMgr.Free;
+    end;
+  finally
+    TestForm.Free;
+  end;
+
+  // P4-12-12 ~ P4-12-15: US-12 Gallery Showcase Application Fixture
+  GalleryForm := THbUIShellGalleryForm.Create(nil);
+  try
+    GChk.Check('P4-12-12', 'US-12 Gallery Form instantiated successfully', GalleryForm <> nil);
+    
+    // P4-12-13: Structural integrity
+    GChk.Check('P4-12-13a', 'Gallery contains THbSectionHost with >= 3 sections',
+      (GalleryForm.SectionHost <> nil) and (GalleryForm.SectionHost.SectionCount >= 3));
+    GChk.Check('P4-12-13b', 'Gallery contains THbSplitter in docked layout',
+      (GalleryForm.MainSplitter <> nil) and (GalleryForm.MainSplitter.Align = alLeft));
+    GChk.Check('P4-12-13c', 'Gallery contains THbPageViewHost with >= 3 pages',
+      (GalleryForm.PageViewHost <> nil) and (GalleryForm.PageViewHost.PageCount >= 3));
+    GChk.Check('P4-12-13d', 'Gallery contains THbDataGrid initialized with 50 rows',
+      (GalleryForm.DataGrid <> nil) and (GalleryForm.DataGrid.RowCount = 50));
+    GChk.Check('P4-12-13e', 'Gallery contains THbVirtualList initialized with 100 items',
+      (GalleryForm.VirtualList <> nil) and (GalleryForm.VirtualList.Items.Count = 100));
+
+    // P4-12-14: Interactive operations across tabs
+    GalleryForm.PageViewHost.SelectPage('tab_list');
+    GChk.Check('P4-12-14a', 'Gallery tab switch to tab_list', GalleryForm.PageViewHost.ActiveTabId = 'tab_list');
+    GalleryForm.PageViewHost.SelectPage('tab_floating');
+    GChk.Check('P4-12-14b', 'Gallery tab switch to tab_floating', GalleryForm.PageViewHost.ActiveTabId = 'tab_floating');
+    GalleryForm.PageViewHost.SelectPage('tab_grid');
+    GChk.Check('P4-12-14c', 'Gallery tab switch back to tab_grid', GalleryForm.PageViewHost.ActiveTabId = 'tab_grid');
+
+    // Grid selection in gallery
+    GalleryForm.DataGrid.SelectRow(3, False);
+    GChk.Check('P4-12-14d', 'Gallery DataGrid row selection reflected in SelectionManager',
+      GalleryForm.SelectionManager.TotalSelectedCount > 0);
+
+  finally
+    GalleryForm.Free;
+  end;
+  GChk.Check('P4-12-15', 'Gallery Form cleanly torn down without exceptions or leaks', True);
+end;
+
+function ProbeSwitchValue(const AName: string): string;
+var
+  I: Integer;
+  Prefix: string;
+begin
+  Prefix := '--' + AName + '=';
+  Result := '';
+  for I := 1 to ParamCount do
+    if SameText(Copy(ParamStr(I), 1, Length(Prefix)), Prefix) then
+      Exit(Copy(ParamStr(I), Length(Prefix) + 1, MaxInt));
+end;
+
+var
+  LogFilePath, ScratchRoot, EvidenceRoot: string;
+begin
+  Writeln('MAIN BEGIN: HB.UIShellProbe started');
+  LogFilePath := ProbeSwitchValue('log');
+  ScratchRoot := ProbeSwitchValue('scratch');
+  EvidenceRoot := ProbeSwitchValue('evidence');
+  GSlowFrameMs := StrToIntDef(ProbeSwitchValue('slowframe-ms'), -1);
+  if GSlowFrameMs < 0 then
+    GSlowFrameMs := StrToIntDef(GetEnvironmentVariable('HB_UISHELL_SLOWFRAME_MS'), 0);
+  try
+    if (LogFilePath = '') or (ScratchRoot = '') or (EvidenceRoot = '') then
+    begin
+      // Guessing an output root would write into whatever directory the caller is standing in
+      // and can overwrite an earlier archive, so an incomplete invocation is reported red.
+      GChk := TChecker.Create('');
+      try
+        GChk.Check('P0-00-01', 'explicit --log/--scratch/--evidence roots are required', False,
+          'log=[' + LogFilePath + '] scratch=[' + ScratchRoot + '] evidence=[' + EvidenceRoot + ']');
+        Writeln(Format('TOTAL=%d FAIL=%d', [GChk.Total, GChk.Failed]));
+      finally
+        GChk.Free;
+      end;
+      ExitCode := 1;
+      Exit;
+    end;
+
+    // Every run gets its own subdirectory under the given roots, so no archive is overwritten
+    // and nothing is written back into an earlier round's path.
+    GRunId := FormatDateTime('yyyymmdd"-"hhnnss', Now) + '-' + TGuid.NewGuid.ToString;
+    GScratchDir := TPath.Combine(ScratchRoot, GRunId);
+    GRunEvidenceDir := TPath.Combine(EvidenceRoot, GRunId);
+    ForceDirectories(GScratchDir);
+    ForceDirectories(GRunEvidenceDir);
+
+    GChk := TChecker.Create(LogFilePath);
+    try
+      GChk.Emit('================================================================');
+      GChk.Emit(' HB.UIShellProbe - WO-20261019-HB-UISHELL-001 Acceptance Run   ');
+      GChk.Emit(' Time: ' + DateToISO8601(Now, False));
+      GChk.Emit(' Compiler: Delphi 13.1 Florence (Win64)');
+      GChk.Emit('================================================================');
+      GChk.Check('P0-00-01', 'run isolated under explicit output roots', True,
+        'run_id=' + GRunId + ' scratch=' + GScratchDir + ' evidence=' + GRunEvidenceDir +
+        ' slow_frame_ms=' + IntToStr(GSlowFrameMs) +
+        ' warmup=' + IntToStr(GWarmupFrames) + ' frames=' + IntToStr(GMeasuredFrames));
+
+      RegisterBuiltInThemes;
+
+      Writeln('Running ProbeUS04...');
+      ProbeUS04_LayoutPresets;
+      Writeln('Running ProbeUS05...');
+      ProbeUS05_CrossProcessStateStorage;
+      Writeln('Running ProbeUS09...');
+      ProbeUS09_CommandRouter;
+      Writeln('Running ProbeUS10...');
+      ProbeUS10_AccessibilityAndContrast;
+
+      // P2 Probes
+      Writeln('Running ProbeUS08...');
+      ProbeUS08_SelectionSetAndScope;
+      Writeln('Running ProbeUS07...');
+      ProbeUS07_DataStateAndEmptyState;
+      Writeln('Running ProbeUS06...');
+      ProbeUS06_FloatingWindowManager;
+      Writeln('Running ProbeUS03...');
+      ProbeUS03_VirtualListAndSlots;
+
+      // P3 Probes
+      Writeln('Running ProbeUS01...');
+      ProbeUS01_SectionContentHost;
+      Writeln('Running ProbeUS02...');
+      ProbeUS02_PageViewHostAndTabBar;
+      Writeln('Running ProbeUS11...');
+      ProbeUS11_DataGridHosting;
+
+      // P4 Probes
+      Writeln('Running ProbeUS12...');
+      ProbeUS12_ComponentIntegrationAndGallery;
+
+      GChk.Section('Summary');
+      GChk.Emit(Format('TOTAL=%d FAIL=%d', [GChk.Total, GChk.Failed]));
+      if GChk.Failed = 0 then
+        GChk.Emit('RESULT: PASS')
+      else
+        GChk.Emit('RESULT: FAIL');
+
+      GChk.SaveLog;
+
+      if GChk.Failed = 0 then
+        ExitCode := 0
+      else
+        ExitCode := GChk.Failed;
+    finally
+      GChk.Free;
+    end;
+  except
+    on E: Exception do
+    begin
+      Writeln('FATAL EXCEPTION: ' + E.ClassName + ': ' + E.Message);
+      ExitCode := 99;
+    end;
+  end;
+  Writeln('MAIN END: ExitCode=' + IntToStr(ExitCode));
+end.

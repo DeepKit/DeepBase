@@ -1,13 +1,11 @@
 ﻿{ ============================================================================
-  DeepBase.VCL.HB.VirtualList - High-Performance Virtual Review List for VCL
+  DeepBase.VCL.HB.VirtualList - High-Performance Virtual List Component for VCL
   
-  Version: 1.0 (Delphi 13.1 on Win64)
-  Description: Virtualized review list and candidate queue for VCL:
-               - O(1) memory virtual viewport rendering for 100,000+ items
-               - Multi-selection (Shift/Ctrl click) with batch selection tracking
-               - Collapsible group buckets with group counts
-               - Tag chips + 2-line text clamping + right-side action slot
-               - Token-driven vector styling, high-DPI scaling & WCAG AA
+  Version: 2.0 (Delphi 13.1 on Win64)
+  Description: High-performance virtual list supporting generic public row slots,
+               configurable item and batch actions, density presets (28/36/72 DIP),
+               400ms summary popups, full keyboard navigation, US-08 selection
+               scope integration (focus/checked separation), and US-07 data state.
   ============================================================================ }
 
 unit DeepBase.VCL.HB.VirtualList;
@@ -30,12 +28,15 @@ uses
   Vcl.StdCtrls,
   DeepBase.HB.Core,
   DeepBase.HB.VirtualList.Types,
+  DeepBase.HB.Selection.Types,
+  DeepBase.HB.DataState.Types,
+  DeepBase.HB.State.Storage,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls;
 
 type
   /// <summary>
-  /// THbVirtualList: High-performance virtual review list component.
+  /// THbVirtualList: High-performance virtual list component with generic slots.
   /// </summary>
   THbVirtualList = class(THbCustomControl)
   private
@@ -47,67 +48,144 @@ type
     FHeaderHeight: Integer;
     FScrollOffset: Integer;
     FVirtualItemCount: Integer;
+    FDensity: THbListDensity;
+    FFocusedIndex: Integer;
+    FUpdateCount: Integer;
+
+    // Selection & DataState Integration
+    FSelectionManager: THbSelectionManager;
+    FOwnsSelectionManager: Boolean;
+    FDataState: THbDataState;
+
+    // Configurable Actions
+    FBatchActions: TList<THbVirtualListAction>;
+    FDefaultItemActions: TList<THbVirtualListAction>;
+
+    // Events
     FOnGetItem: THbVirtualListGetItemEvent;
     FOnItemAction: THbVirtualListItemActionEvent;
+    FOnBatchAction: THbVirtualBatchActionEvent;
     FOnSelectionChange: THbVirtualListSelectionEvent;
+    FOnDrawRowSlot: THbDrawRowSlotEvent;
+    FOnGetSummaryPopupText: THbGetSummaryPopupTextEvent;
 
     // Subcomponents
     FPnlBatchBar: TPanel;
     FLblBatchStats: TLabel;
-    FBtnBatchApprove: THbButton;
-    FBtnBatchReject: THbButton;
     FBtnSelectAll: THbButton;
+    FBatchActionButtons: TList<THbButton>;
     FSearchDebounceTimer: TTimer;
+    FSummaryHoverTimer: TTimer;
+    FHoveredRowIndex: Integer;
+    FMemBmp: TBitmap;
+    FHFontNorm: HFONT;
+    FHFontBold: HFONT;
+    FHFontSmall: HFONT;
+    FHFontSmallBold: HFONT;
+    FHBrSurface: HBRUSH;
+    FHBrRowAlt: HBRUSH;
+    FHBrSoft: HBRUSH;
+    FHPnBorder: HPEN;
+    FHPnPrimary: HPEN;
+    FHPnFocus: HPEN;
+    FHBrTone: array[THbBadgeTone] of HBRUSH;
+    FHPnTone: array[THbBadgeTone] of HPEN;
+    FGdiPPI: Integer;
+    FGdiTokenRevision: Int64;
+
+    procedure EnsureGdiResources;
+    procedure ReleaseGdiResources;
 
     procedure SetSearchFilter(const Value: string);
     procedure SetVirtualItemCount(Value: Integer);
     procedure SetOnGetItem(Value: THbVirtualListGetItemEvent);
+    procedure SetDensity(Value: THbListDensity);
+    procedure SetFocusedIndex(Value: Integer);
+    procedure SetDataState(const Value: THbDataState);
+    procedure SetSelectionManager(const Value: THbSelectionManager);
+    function GetDensityDIP: Integer;
+    procedure RecalculateRowHeight;
+
     function GetFilteredCount: Integer;
     procedure RebuildFilteredIndices;
+    procedure SyncSelectionManagerContext;
     procedure UpdateBatchBar;
+    procedure RebuildBatchBarButtons;
+
     procedure OnSearchDebounceTimer(Sender: TObject);
-    procedure OnBatchApproveClick(Sender: TObject);
-    procedure OnBatchRejectClick(Sender: TObject);
+    procedure OnSummaryHoverTimer(Sender: TObject);
+    procedure OnBatchButtonClick(Sender: TObject);
     procedure OnSelectAllClick(Sender: TObject);
     procedure UpdateScrollBars;
-    procedure ScrollTo(AOffset: Integer);
+    procedure EnsureIndexVisible(AIndex: Integer);
   protected
     procedure Paint; override;
     procedure Resize; override;
     procedure CreateWnd; override;
     procedure CreateParams(var Params: TCreateParams); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
-    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure WMVScroll(var Message: TWMVScroll); message WM_VSCROLL;
     procedure CMMouseWheel(var Message: TCMMouseWheel); message CM_MOUSEWHEEL;
+    procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
+    procedure DrawStatusShape(ACanvas: TCanvas; AShape: THbStatusShape; ATone: THbBadgeTone;
+      const ARect: TRect);
+    procedure DrawStatusShapeDC(DC: HDC; AShape: THbStatusShape; ATone: THbBadgeTone;
+      const ARect: TRect);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
+    procedure BeginUpdate;
+    procedure EndUpdate;
+
+    procedure ScrollTo(AOffset: Integer);
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+
     procedure AddItem(const AId, AGroupKey, AGroupTitle, ATitle, ASummary1, ASummary2: string;
       ATone: THbBadgeTone = btBrand; const AStatusText: string = '';
-      const ATags: TArray<string> = nil);
+      const ATags: TArray<string> = nil;
+      AShape: THbStatusShape = ssNone);
     procedure ClearItems;
     procedure SelectItem(AIndex: Integer; AAccumulate: Boolean = False);
     procedure DeselectAll;
     function GetItem(AIndex: Integer; out AItem: THbVirtualListItem): Boolean;
     function GetSelectedIds: TArray<string>;
 
+    // Configurable Actions API
+    procedure SetBatchActions(const AActions: TArray<THbVirtualListAction>);
+    procedure SetDefaultItemActions(const AActions: TArray<THbVirtualListAction>);
+
+    procedure SaveStateToManager(AManager: THbDisplayStateManager; const AListId: string);
+    procedure LoadStateFromManager(AManager: THbDisplayStateManager; const AListId: string);
+    function CreateSelectionProvider: TObject;
+
     property Items: TList<THbVirtualListItem> read FItems;
     property SearchFilter: string read FSearchFilter write SetSearchFilter;
     property SelectedIndices: TList<Integer> read FSelectedIndices;
     property FilteredCount: Integer read GetFilteredCount;
+    property FocusedIndex: Integer read FFocusedIndex write SetFocusedIndex;
+    property ScrollOffset: Integer read FScrollOffset;
+    property SelectionManager: THbSelectionManager read FSelectionManager write SetSelectionManager;
+    property DataState: THbDataState read FDataState write SetDataState;
   published
     property Align;
     property Anchors;
+    property Density: THbListDensity read FDensity write SetDensity default ldComfort;
     property RowHeight: Integer read FRowHeight write FRowHeight default 72;
     property VirtualItemCount: Integer read FVirtualItemCount write SetVirtualItemCount default 0;
     property OnGetItem: THbVirtualListGetItemEvent read FOnGetItem write SetOnGetItem;
     property OnItemAction: THbVirtualListItemActionEvent read FOnItemAction write FOnItemAction;
+    property OnBatchAction: THbVirtualBatchActionEvent read FOnBatchAction write FOnBatchAction;
     property OnSelectionChange: THbVirtualListSelectionEvent read FOnSelectionChange write FOnSelectionChange;
+    property OnDrawRowSlot: THbDrawRowSlotEvent read FOnDrawRowSlot write FOnDrawRowSlot;
+    property OnGetSummaryPopupText: THbGetSummaryPopupTextEvent read FOnGetSummaryPopupText write FOnGetSummaryPopupText;
   end;
 
 implementation
+
+uses
+  DeepBase.VCL.HB.Accessibility;
 
 {$WARN IMPLICIT_STRING_CAST OFF}
 
@@ -118,16 +196,35 @@ begin
   inherited Create(AOwner);
   Width := 750;
   Height := 520;
+  FDensity := ldComfort;
   FRowHeight := 72;
   FHeaderHeight := 32;
   FScrollOffset := 0;
   FSearchFilter := '';
+  FFocusedIndex := -1;
+  FHoveredRowIndex := -1;
+
   FItems := TList<THbVirtualListItem>.Create;
   FFilteredIndices := TList<Integer>.Create;
   FSelectedIndices := TList<Integer>.Create;
+  FBatchActions := TList<THbVirtualListAction>.Create;
+  FDefaultItemActions := TList<THbVirtualListAction>.Create;
+  FBatchActionButtons := TList<THbButton>.Create;
+
+  FSelectionManager := THbSelectionManager.Create('virtuallist');
+  FOwnsSelectionManager := True;
+
+  FDataState := THbDataState.CreateEmptyRecords('virtuallist', THbQualifiedCount.Exact(0));
 
   DoubleBuffered := True;
   TabStop := True;
+
+  // Setup default actions (backward compatible with review queue)
+  FBatchActions.Add(THbVirtualListAction.Create('approve', '✓ 批量采纳', btSuccess));
+  FBatchActions.Add(THbVirtualListAction.Create('reject', '✕ 批量驳回', btDanger));
+
+  FDefaultItemActions.Add(THbVirtualListAction.Create('reject', '✕ 驳回', btDanger));
+  FDefaultItemActions.Add(THbVirtualListAction.Create('approve', '✓ 采纳', btSuccess));
 
   // Top Batch Operation Bar (Visible when >= 1 items selected)
   FPnlBatchBar := TPanel.Create(Self);
@@ -143,41 +240,306 @@ begin
   FLblBatchStats.Font.Style := [fsBold];
   FLblBatchStats.Parent := FPnlBatchBar;
 
-  FBtnBatchApprove := THbButton.Create(FPnlBatchBar);
-  FBtnBatchApprove.Align := alLeft;
-  FBtnBatchApprove.Width := 110;
-  FBtnBatchApprove.Caption := '✓ 批量采纳';
-  FBtnBatchApprove.Kind := bkPrimary;
-  FBtnBatchApprove.OnClick := OnBatchApproveClick;
-  FBtnBatchApprove.Parent := FPnlBatchBar;
-
-  FBtnBatchReject := THbButton.Create(FPnlBatchBar);
-  FBtnBatchReject.Align := alLeft;
-  FBtnBatchReject.Width := 110;
-  FBtnBatchReject.Caption := '✕ 批量驳回';
-  FBtnBatchReject.Kind := bkDanger;
-  FBtnBatchReject.OnClick := OnBatchRejectClick;
-  FBtnBatchReject.Parent := FPnlBatchBar;
-
   FBtnSelectAll := THbButton.Create(FPnlBatchBar);
   FBtnSelectAll.Align := alRight;
   FBtnSelectAll.Width := 90;
   FBtnSelectAll.Caption := '全选/反选';
   FBtnSelectAll.Kind := bkSoft;
   FBtnSelectAll.OnClick := OnSelectAllClick;
+  FBtnSelectAll.Parent := FPnlBatchBar;
+
+  RebuildBatchBarButtons;
+
   FSearchDebounceTimer := TTimer.Create(Self);
   FSearchDebounceTimer.Interval := 100;
   FSearchDebounceTimer.Enabled := False;
   FSearchDebounceTimer.OnTimer := OnSearchDebounceTimer;
+
+  FSummaryHoverTimer := TTimer.Create(Self);
+  FSummaryHoverTimer.Interval := 400; // 400ms default summary popup delay (US-03)
+  FSummaryHoverTimer.Enabled := False;
+  FSummaryHoverTimer.OnTimer := OnSummaryHoverTimer;
+
+  FMemBmp := TBitmap.Create;
+  FHFontNorm := 0;
+  FHFontBold := 0;
+  FHFontSmall := 0;
+  FHFontSmallBold := 0;
+  FHBrSurface := 0;
+  FHBrRowAlt := 0;
+  FHBrSoft := 0;
+  FHPnBorder := 0;
+  FHPnPrimary := 0;
+  FHPnFocus := 0;
+  FillChar(FHBrTone, SizeOf(FHBrTone), 0);
+  FillChar(FHPnTone, SizeOf(FHPnTone), 0);
+  FGdiPPI := 0;
+  FGdiTokenRevision := 0;
 end;
 
 destructor THbVirtualList.Destroy;
 begin
+  ReleaseGdiResources;
+  FreeAndNil(FMemBmp);
+  FreeAndNil(FSummaryHoverTimer);
   FreeAndNil(FSearchDebounceTimer);
-  FItems.Free;
-  FFilteredIndices.Free;
+  FBatchActionButtons.Free;
+  FDefaultItemActions.Free;
+  FBatchActions.Free;
   FSelectedIndices.Free;
+  FFilteredIndices.Free;
+  FItems.Free;
+
+  if FOwnsSelectionManager then
+    FreeAndNil(FSelectionManager);
+
   inherited;
+end;
+
+procedure THbVirtualList.EnsureGdiResources;
+var
+  LF: TLogFontW;
+  Tokens: THbTokens;
+  T: THbBadgeTone;
+  ToneColor: COLORREF;
+  Revision: Int64;
+begin
+  // 句柄集合的输入是整个令牌集（Surface/SurfaceAlt/Soft/Border/Primary/FocusRing/
+  // 全部 tone 色 + 字体族 + PPI）。逐个颜色比较必然会漏掉未列出的那些令牌，
+  // 因此以主题令牌代次为唯一失效键：任何令牌变更（含 override、密度、注册表）
+  // 都会推进代次，下一次绘制即用新令牌重建句柄。
+  Revision := THbTheme.TokenRevision;
+  if (FHFontNorm <> 0) and (FGdiTokenRevision = Revision) and (FGdiPPI = CurrentPPI) then
+    Exit;
+  ReleaseGdiResources;
+  Tokens := THbTheme.Tokens;
+  FGdiPPI := CurrentPPI;
+  FGdiTokenRevision := Revision;
+
+  FillChar(LF, SizeOf(LF), 0);
+  LF.lfHeight := -MulDiv(9, FGdiPPI, 72);
+  LF.lfWeight := FW_NORMAL;
+  Move(Tokens.FontFamily[1], LF.lfFaceName[0], Min(Length(Tokens.FontFamily) * SizeOf(Char), 31 * SizeOf(Char)));
+  FHFontNorm := CreateFontIndirectW(LF);
+
+  LF.lfWeight := FW_BOLD;
+  FHFontBold := CreateFontIndirectW(LF);
+
+  LF.lfHeight := -MulDiv(8, FGdiPPI, 72);
+  LF.lfWeight := FW_NORMAL;
+  FHFontSmall := CreateFontIndirectW(LF);
+
+  LF.lfWeight := FW_BOLD;
+  FHFontSmallBold := CreateFontIndirectW(LF);
+
+  FHBrSurface := CreateSolidBrush(ColorToRGB(AlphaColorToColor(Tokens.Surface)));
+  FHBrRowAlt := CreateSolidBrush(ColorToRGB(AlphaColorToColor(Tokens.SurfaceAlt)));
+  FHBrSoft := CreateSolidBrush(ColorToRGB(AlphaColorToColor(Tokens.Soft)));
+  FHPnBorder := CreatePen(PS_SOLID, 1, ColorToRGB(AlphaColorToColor(Tokens.Border)));
+  FHPnPrimary := CreatePen(PS_SOLID, 1, ColorToRGB(AlphaColorToColor(Tokens.Primary)));
+  FHPnFocus := CreatePen(PS_SOLID, 2, ColorToRGB(AlphaColorToColor(Tokens.FocusRing)));
+
+  for T := Low(THbBadgeTone) to High(THbBadgeTone) do
+  begin
+    case T of
+      btBrand, btChange: ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Primary));
+      btSuccess:         ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Success));
+      btWarning, btUnresolved: ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Warning));
+      btDanger:          ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Danger));
+      btNotice:          ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Info));
+    else
+      ToneColor := ColorToRGB(AlphaColorToColor(Tokens.InkMuted));
+    end;
+    FHBrTone[T] := CreateSolidBrush(ToneColor);
+    FHPnTone[T] := CreatePen(PS_SOLID, 1, ToneColor);
+  end;
+end;
+
+procedure THbVirtualList.ReleaseGdiResources;
+var
+  T: THbBadgeTone;
+begin
+  if FHFontNorm <> 0 then begin DeleteObject(FHFontNorm); FHFontNorm := 0; end;
+  if FHFontBold <> 0 then begin DeleteObject(FHFontBold); FHFontBold := 0; end;
+  if FHFontSmall <> 0 then begin DeleteObject(FHFontSmall); FHFontSmall := 0; end;
+  if FHFontSmallBold <> 0 then begin DeleteObject(FHFontSmallBold); FHFontSmallBold := 0; end;
+  if FHBrSurface <> 0 then begin DeleteObject(FHBrSurface); FHBrSurface := 0; end;
+  if FHBrRowAlt <> 0 then begin DeleteObject(FHBrRowAlt); FHBrRowAlt := 0; end;
+  if FHBrSoft <> 0 then begin DeleteObject(FHBrSoft); FHBrSoft := 0; end;
+  if FHPnBorder <> 0 then begin DeleteObject(FHPnBorder); FHPnBorder := 0; end;
+  if FHPnPrimary <> 0 then begin DeleteObject(FHPnPrimary); FHPnPrimary := 0; end;
+  if FHPnFocus <> 0 then begin DeleteObject(FHPnFocus); FHPnFocus := 0; end;
+  for T := Low(THbBadgeTone) to High(THbBadgeTone) do
+  begin
+    if FHBrTone[T] <> 0 then begin DeleteObject(FHBrTone[T]); FHBrTone[T] := 0; end;
+    if FHPnTone[T] <> 0 then begin DeleteObject(FHPnTone[T]); FHPnTone[T] := 0; end;
+  end;
+  FGdiTokenRevision := 0;
+end;
+
+function THbVirtualList.GetDensityDIP: Integer;
+begin
+  case FDensity of
+    ldCompact:  Result := 28;
+    ldStandard: Result := 36;
+    ldComfort:  Result := 72;
+  else
+    Result := 72;
+  end;
+end;
+
+procedure THbVirtualList.RecalculateRowHeight;
+var
+  DIP: Integer;
+begin
+  DIP := GetDensityDIP;
+  FRowHeight := MulDiv(DIP, CurrentPPI, 96);
+  UpdateScrollBars;
+  Invalidate;
+end;
+
+procedure THbVirtualList.SetDensity(Value: THbListDensity);
+begin
+  if FDensity <> Value then
+  begin
+    FDensity := Value;
+    RecalculateRowHeight;
+  end;
+end;
+
+procedure THbVirtualList.SetFocusedIndex(Value: Integer);
+var
+  TotalCount: Integer;
+  Item: THbVirtualListItem;
+  Key: THbScopeKey;
+begin
+  TotalCount := GetFilteredCount;
+  if TotalCount <= 0 then
+    Value := -1
+  else
+    Value := EnsureRange(Value, 0, TotalCount - 1);
+
+  if FFocusedIndex <> Value then
+  begin
+    FFocusedIndex := Value;
+    if (FFocusedIndex >= 0) and GetItem(FFocusedIndex, Item) then
+    begin
+      Key := THbScopeKey.Create('virtuallist', 'local', Item.Id);
+      FSelectionManager.SetFocus(FFocusedIndex, Key);
+    end
+    else
+      FSelectionManager.ClearFocus;
+    Invalidate;
+  end;
+end;
+
+procedure THbVirtualList.SetDataState(const Value: THbDataState);
+begin
+  Value.Validate;
+  FDataState := Value;
+  Invalidate;
+end;
+
+procedure THbVirtualList.SetSelectionManager(const Value: THbSelectionManager);
+begin
+  if FSelectionManager <> Value then
+  begin
+    if FOwnsSelectionManager then
+    begin
+      FSelectionManager.Free;
+      FOwnsSelectionManager := False;
+    end;
+    FSelectionManager := Value;
+    if FSelectionManager = nil then
+    begin
+      FSelectionManager := THbSelectionManager.Create('virtuallist');
+      FOwnsSelectionManager := True;
+    end;
+    SyncSelectionManagerContext;
+    UpdateBatchBar;
+    Invalidate;
+  end;
+end;
+
+procedure THbVirtualList.SetBatchActions(const AActions: TArray<THbVirtualListAction>);
+var
+  Act: THbVirtualListAction;
+begin
+  FBatchActions.Clear;
+  for Act in AActions do
+    FBatchActions.Add(Act);
+  RebuildBatchBarButtons;
+  UpdateBatchBar;
+end;
+
+procedure THbVirtualList.SetDefaultItemActions(const AActions: TArray<THbVirtualListAction>);
+var
+  Act: THbVirtualListAction;
+begin
+  FDefaultItemActions.Clear;
+  for Act in AActions do
+    FDefaultItemActions.Add(Act);
+  Invalidate;
+end;
+
+procedure THbVirtualList.RebuildBatchBarButtons;
+var
+  I: Integer;
+  Btn: THbButton;
+  Act: THbVirtualListAction;
+begin
+  for Btn in FBatchActionButtons do
+    Btn.Free;
+  FBatchActionButtons.Clear;
+
+  for I := 0 to FBatchActions.Count - 1 do
+  begin
+    Act := FBatchActions[I];
+    Btn := THbButton.Create(FPnlBatchBar);
+    Btn.Align := alLeft;
+    Btn.Width := 110;
+    Btn.Caption := Act.Caption;
+    case Act.Tone of
+      btBrand, btChange: Btn.Kind := bkPrimary;
+      btSuccess:         Btn.Kind := bkPrimary;
+      btDanger:          Btn.Kind := bkDanger;
+      btWarning, btNotice: Btn.Kind := bkSoft;
+    else
+      Btn.Kind := bkSoft;
+    end;
+    Btn.Tag := I;
+    Btn.OnClick := OnBatchButtonClick;
+    Btn.Parent := FPnlBatchBar;
+    FBatchActionButtons.Add(Btn);
+  end;
+end;
+
+procedure THbVirtualList.OnBatchButtonClick(Sender: TObject);
+var
+  Btn: THbButton;
+  Act: THbVirtualListAction;
+  Ids: TArray<string>;
+  I: Integer;
+begin
+  if Sender is THbButton then
+  begin
+    Btn := THbButton(Sender);
+    if (Btn.Tag >= 0) and (Btn.Tag < FBatchActions.Count) then
+    begin
+      Act := FBatchActions[Btn.Tag];
+      Ids := GetSelectedIds;
+
+      if Assigned(FOnBatchAction) then
+        FOnBatchAction(Self, Act.ActionKey, Ids);
+
+      // Also trigger legacy OnItemAction for compatibility
+      if Assigned(FOnItemAction) then
+      begin
+        for I := 0 to High(Ids) do
+          FOnItemAction(Self, Ids[I], Act.ActionKey);
+      end;
+    end;
+  end;
 end;
 
 procedure THbVirtualList.SetVirtualItemCount(Value: Integer);
@@ -190,7 +552,9 @@ begin
       FItems.Clear;
       FFilteredIndices.Clear;
       FSelectedIndices.Clear;
+      FFocusedIndex := -1;
     end;
+    SyncSelectionManagerContext;
     UpdateScrollBars;
     UpdateBatchBar;
     Invalidate;
@@ -207,14 +571,17 @@ begin
       FItems.Clear;
       FFilteredIndices.Clear;
       FSelectedIndices.Clear;
+      FFocusedIndex := -1;
     end
     else
     begin
       FVirtualItemCount := 0;
       FFilteredIndices.Clear;
       FSelectedIndices.Clear;
+      FFocusedIndex := -1;
     end;
     RebuildFilteredIndices;
+    SyncSelectionManagerContext;
     UpdateScrollBars;
     UpdateBatchBar;
     Invalidate;
@@ -270,6 +637,43 @@ begin
     if (Q = '') or (Pos(Q, LowerCase(Item.Title + ' ' + Item.SummaryLine1 + ' ' + Item.GroupTitle)) > 0) then
       FFilteredIndices.Add(I);
   end;
+  SyncSelectionManagerContext;
+end;
+
+procedure THbVirtualList.SyncSelectionManagerContext;
+var
+  TotalCount, I, ActualIdx: Integer;
+  VisKeys, LoadKeys: TArray<THbScopeKey>;
+  Item: THbVirtualListItem;
+begin
+  TotalCount := GetFilteredCount;
+  SetLength(VisKeys, TotalCount);
+  for I := 0 to TotalCount - 1 do
+  begin
+    if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
+      ActualIdx := I
+    else if FSearchFilter <> '' then
+      ActualIdx := FFilteredIndices[I]
+    else
+      ActualIdx := I;
+
+    if GetItem(ActualIdx, Item) then
+      VisKeys[I] := THbScopeKey.Create('virtuallist', 'local', Item.Id)
+    else
+      VisKeys[I] := THbScopeKey.Create('virtuallist', 'local', 'item_' + IntToStr(ActualIdx));
+  end;
+  FSelectionManager.SetVisibleKeys(VisKeys);
+
+  // Loaded keys
+  if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
+    FSelectionManager.SetLoadedKeys(VisKeys)
+  else
+  begin
+    SetLength(LoadKeys, FItems.Count);
+    for I := 0 to FItems.Count - 1 do
+      LoadKeys[I] := THbScopeKey.Create('virtuallist', 'local', FItems[I].Id);
+    FSelectionManager.SetLoadedKeys(LoadKeys);
+  end;
 end;
 
 procedure THbVirtualList.SetSearchFilter(const Value: string);
@@ -281,6 +685,7 @@ begin
       FSearchDebounceTimer.Enabled := False;
     RebuildFilteredIndices;
     UpdateScrollBars;
+    UpdateBatchBar;
     Invalidate;
   end;
 end;
@@ -290,24 +695,50 @@ begin
   FSearchDebounceTimer.Enabled := False;
   RebuildFilteredIndices;
   UpdateScrollBars;
+  UpdateBatchBar;
   Invalidate;
+end;
+
+procedure THbVirtualList.OnSummaryHoverTimer(Sender: TObject);
+var
+  Item: THbVirtualListItem;
+  PopupText: string;
+begin
+  FSummaryHoverTimer.Enabled := False;
+  if (FHoveredRowIndex >= 0) and GetItem(FHoveredRowIndex, Item) then
+  begin
+    PopupText := Item.Title + #13#10 + Item.SummaryLine1;
+    if Item.SummaryLine2 <> '' then
+      PopupText := PopupText + #13#10 + Item.SummaryLine2;
+
+    if Assigned(FOnGetSummaryPopupText) then
+      FOnGetSummaryPopupText(Self, Item, PopupText);
+
+    Hint := PopupText;
+    Application.ActivateHint(Mouse.CursorPos);
+  end;
 end;
 
 procedure THbVirtualList.UpdateBatchBar;
 var
-  Cnt: Integer;
+  TotalSel, HiddenSel: Integer;
   Tokens: THbTokens;
 begin
-  Cnt := FSelectedIndices.Count;
+  TotalSel := FSelectionManager.TotalSelectedCount;
+  HiddenSel := FSelectionManager.HiddenSelectedCount;
   Tokens := THbTheme.Tokens;
+
   if Assigned(FPnlBatchBar) then
   begin
-    FPnlBatchBar.Visible := (Cnt > 0);
+    FPnlBatchBar.Visible := (TotalSel > 0);
     FPnlBatchBar.Color := TColor(Tokens.SurfaceAlt and $00FFFFFF);
     FPnlBatchBar.ParentBackground := False;
     if Assigned(FLblBatchStats) then
     begin
-      FLblBatchStats.Caption := Format('  已选中 %d 项:', [Cnt]);
+      if HiddenSel > 0 then
+        FLblBatchStats.Caption := Format('  已选中 %d 项 (隐藏 %d 项):', [TotalSel, HiddenSel])
+      else
+        FLblBatchStats.Caption := Format('  已选中 %d 项:', [TotalSel]);
       FLblBatchStats.Font.Color := TColor(Tokens.Ink and $00FFFFFF);
     end;
   end;
@@ -316,64 +747,31 @@ begin
     FOnSelectionChange(Self, GetSelectedIds);
 end;
 
-procedure THbVirtualList.OnBatchApproveClick(Sender: TObject);
-var
-  I: Integer;
-  Ids: TArray<string>;
-begin
-  Ids := GetSelectedIds;
-  for I := 0 to High(Ids) do
-  begin
-    if Assigned(FOnItemAction) then
-      FOnItemAction(Self, Ids[I], 'approve');
-  end;
-end;
-
-procedure THbVirtualList.OnBatchRejectClick(Sender: TObject);
-var
-  I: Integer;
-  Ids: TArray<string>;
-begin
-  Ids := GetSelectedIds;
-  for I := 0 to High(Ids) do
-  begin
-    if Assigned(FOnItemAction) then
-      FOnItemAction(Self, Ids[I], 'reject');
-  end;
-end;
-
 procedure THbVirtualList.OnSelectAllClick(Sender: TObject);
 var
-  I, LTotal: Integer;
+  LTotal: Integer;
 begin
   LTotal := GetFilteredCount;
   if LTotal <= 0 then
-  begin
-    FSelectedIndices.Clear;
-  end
-  else if FSelectedIndices.Count >= LTotal then
-  begin
-    FSelectedIndices.Clear;
-  end
+    FSelectionManager.DeselectAll
+  else if FSelectionManager.VisibleSelectedCount >= LTotal then
+    FSelectionManager.DeselectAll
   else
+    FSelectionManager.SelectAll(sasVisible);
+
+  // Sync back to FSelectedIndices for backward compatibility
+  FSelectedIndices.Clear;
+  for var I := 0 to LTotal - 1 do
   begin
-    FSelectedIndices.Clear;
-    if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
+    var Item: THbVirtualListItem;
+    if GetItem(I, Item) then
     begin
-      for I := 0 to FVirtualItemCount - 1 do
-        FSelectedIndices.Add(I);
-    end
-    else if FSearchFilter <> '' then
-    begin
-      for I := 0 to FFilteredIndices.Count - 1 do
-        FSelectedIndices.Add(FFilteredIndices[I]);
-    end
-    else
-    begin
-      for I := 0 to FItems.Count - 1 do
+      var K := THbScopeKey.Create('virtuallist', 'local', Item.Id);
+      if FSelectionManager.IsChecked(K) then
         FSelectedIndices.Add(I);
     end;
   end;
+
   UpdateBatchBar;
   Invalidate;
 end;
@@ -399,7 +797,7 @@ begin
   SI.nMax := Max(0, TotalCount * FRowHeight - 1);
   SI.nPage := VisH;
   SI.nPos := FScrollOffset;
-  SetScrollInfo(Handle, SB_VERT, SI, True);
+  SetScrollInfo(Handle, SB_VERT, SI, Showing);
 end;
 
 procedure THbVirtualList.ScrollTo(AOffset: Integer);
@@ -417,9 +815,31 @@ begin
   Invalidate;
 end;
 
+procedure THbVirtualList.EnsureIndexVisible(AIndex: Integer);
+var
+  TopOffset, VisH, RowTop, RowBottom: Integer;
+begin
+  if AIndex < 0 then
+    Exit;
+  if FPnlBatchBar.Visible then
+    TopOffset := FPnlBatchBar.Height
+  else
+    TopOffset := 0;
+  VisH := Max(1, Height - TopOffset);
+
+  RowTop := AIndex * FRowHeight;
+  RowBottom := RowTop + FRowHeight;
+
+  if RowTop < FScrollOffset then
+    ScrollTo(RowTop)
+  else if RowBottom > FScrollOffset + VisH then
+    ScrollTo(RowBottom - VisH);
+end;
+
 procedure THbVirtualList.Resize;
 begin
   inherited;
+  RecalculateRowHeight;
   UpdateScrollBars;
   Invalidate;
 end;
@@ -427,6 +847,7 @@ end;
 procedure THbVirtualList.CreateWnd;
 begin
   inherited;
+  RecalculateRowHeight;
   UpdateScrollBars;
 end;
 
@@ -468,8 +889,16 @@ begin
   Message.Result := 1;
 end;
 
+procedure THbVirtualList.CMMouseLeave(var Message: TMessage);
+begin
+  inherited;
+  FSummaryHoverTimer.Enabled := False;
+  FHoveredRowIndex := -1;
+end;
+
 procedure THbVirtualList.AddItem(const AId, AGroupKey, AGroupTitle, ATitle, ASummary1, ASummary2: string;
-  ATone: THbBadgeTone; const AStatusText: string; const ATags: TArray<string>);
+  ATone: THbBadgeTone; const AStatusText: string; const ATags: TArray<string>;
+  AShape: THbStatusShape);
 var
   Item: THbVirtualListItem;
   NewIdx: Integer;
@@ -483,6 +912,7 @@ begin
   Item.SummaryLine1 := ASummary1;
   Item.SummaryLine2 := ASummary2;
   Item.StatusTone := ATone;
+  Item.StatusShape := AShape;
   Item.StatusText := AStatusText;
   Item.Tags := Copy(ATags);
   Item.TimestampStr := FormatDateTime('hh:nn:ss', Now);
@@ -490,13 +920,36 @@ begin
 
   NewIdx := FItems.Add(Item);
 
-  // O(1) incremental filter insertion
+  // Incremental filter insertion
   Q := LowerCase(Trim(FSearchFilter));
   if (Q = '') or (Pos(Q, LowerCase(Item.Title + ' ' + Item.SummaryLine1 + ' ' + Item.GroupTitle)) > 0) then
     FFilteredIndices.Add(NewIdx);
 
-  UpdateScrollBars;
-  Invalidate;
+  if FUpdateCount = 0 then
+  begin
+    SyncSelectionManagerContext;
+    UpdateScrollBars;
+    Invalidate;
+  end;
+end;
+
+procedure THbVirtualList.BeginUpdate;
+begin
+  Inc(FUpdateCount);
+end;
+
+procedure THbVirtualList.EndUpdate;
+begin
+  if FUpdateCount > 0 then
+  begin
+    Dec(FUpdateCount);
+    if FUpdateCount = 0 then
+    begin
+      SyncSelectionManagerContext;
+      UpdateScrollBars;
+      Invalidate;
+    end;
+  end;
 end;
 
 procedure THbVirtualList.ClearItems;
@@ -504,16 +957,35 @@ begin
   FItems.Clear;
   FFilteredIndices.Clear;
   FSelectedIndices.Clear;
+  FFocusedIndex := -1;
   FScrollOffset := 0;
-  UpdateBatchBar;
-  UpdateScrollBars;
-  Invalidate;
+  FSelectionManager.ClearChecked;
+  FSelectionManager.ClearFocus;
+  if FUpdateCount = 0 then
+  begin
+    SyncSelectionManagerContext;
+    UpdateBatchBar;
+    UpdateScrollBars;
+    Invalidate;
+  end;
 end;
 
 procedure THbVirtualList.SelectItem(AIndex: Integer; AAccumulate: Boolean);
+var
+  Item: THbVirtualListItem;
+  K: THbScopeKey;
 begin
+  if not GetItem(AIndex, Item) then
+    Exit;
+
+  K := THbScopeKey.Create('virtuallist', 'local', Item.Id);
   if not AAccumulate then
+  begin
+    FSelectionManager.ClearChecked;
     FSelectedIndices.Clear;
+  end;
+
+  FSelectionManager.ToggleChecked(K);
 
   if FSelectedIndices.Contains(AIndex) then
     FSelectedIndices.Remove(AIndex)
@@ -527,22 +999,55 @@ end;
 procedure THbVirtualList.DeselectAll;
 begin
   FSelectedIndices.Clear;
+  FSelectionManager.DeselectAll;
   UpdateBatchBar;
   Invalidate;
 end;
 
 function THbVirtualList.GetSelectedIds: TArray<string>;
 var
+  CheckedKeys: TArray<THbScopeKey>;
   I: Integer;
-  Item: THbVirtualListItem;
 begin
-  SetLength(Result, FSelectedIndices.Count);
-  for I := 0 to FSelectedIndices.Count - 1 do
+  CheckedKeys := FSelectionManager.GetCheckedKeys;
+  SetLength(Result, Length(CheckedKeys));
+  for I := 0 to High(CheckedKeys) do
+    Result[I] := CheckedKeys[I].ObjectRef;
+end;
+
+procedure THbVirtualList.MouseMove(Shift: TShiftState; X, Y: Integer);
+var
+  TopOffset, ClickedIdx, TotalCount: Integer;
+begin
+  inherited;
+  if FPnlBatchBar.Visible then
+    TopOffset := FPnlBatchBar.Height
+  else
+    TopOffset := 0;
+
+  if Y < TopOffset then
   begin
-    if GetItem(FSelectedIndices[I], Item) then
-      Result[I] := Item.Id
-    else
-      Result[I] := IntToStr(FSelectedIndices[I]);
+    FSummaryHoverTimer.Enabled := False;
+    FHoveredRowIndex := -1;
+    Exit;
+  end;
+
+  TotalCount := GetFilteredCount;
+  ClickedIdx := (Y - TopOffset + FScrollOffset) div FRowHeight;
+  if (ClickedIdx >= 0) and (ClickedIdx < TotalCount) then
+  begin
+    if FHoveredRowIndex <> ClickedIdx then
+    begin
+      FHoveredRowIndex := ClickedIdx;
+      FSummaryHoverTimer.Enabled := False;
+      FSummaryHoverTimer.Interval := 400; // 400ms delay
+      FSummaryHoverTimer.Enabled := True;
+    end;
+  end
+  else
+  begin
+    FSummaryHoverTimer.Enabled := False;
+    FHoveredRowIndex := -1;
   end;
 end;
 
@@ -550,8 +1055,12 @@ procedure THbVirtualList.MouseDown(Button: TMouseButton; Shift: TShiftState; X, 
 var
   TopOffset, ClickedIdx, ActualIdx, TotalCount: Integer;
   Item: THbVirtualListItem;
+  ActionWidth, ActionIdx: Integer;
+  ActionList: TList<THbVirtualListAction>;
 begin
   inherited;
+  SetFocus; // Gain keyboard focus
+
   if Button <> mbLeft then
     Exit;
 
@@ -569,35 +1078,194 @@ begin
   begin
     if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
       ActualIdx := ClickedIdx
+    else if FSearchFilter <> '' then
+      ActualIdx := FFilteredIndices[ClickedIdx]
     else
-      ActualIdx := FFilteredIndices[ClickedIdx];
+      ActualIdx := ClickedIdx;
+
+    SetFocusedIndex(ClickedIdx);
 
     if GetItem(ActualIdx, Item) then
     begin
-      // Right Action Buttons click area (last 160px)
-      if X > Width - 160 then
+      // Check configurable row actions in trailer slot
+      ActionList := FDefaultItemActions;
+      if Length(Item.Actions) > 0 then
       begin
-        if (X > Width - 80) and Assigned(FOnItemAction) then
-          FOnItemAction(Self, Item.Id, 'approve')
-        else if Assigned(FOnItemAction) then
-          FOnItemAction(Self, Item.Id, 'reject');
+        // Custom per-item actions
+        ActionWidth := Length(Item.Actions) * 75;
+        if X > Width - ActionWidth - 16 then
+        begin
+          ActionIdx := (X - (Width - ActionWidth - 16)) div 75;
+          if (ActionIdx >= 0) and (ActionIdx < Length(Item.Actions)) then
+          begin
+            if Assigned(FOnItemAction) then
+              FOnItemAction(Self, Item.Id, Item.Actions[ActionIdx].ActionKey);
+            Exit;
+          end;
+        end;
       end
-      else
+      else if ActionList.Count > 0 then
       begin
-        // Selection toggle
-        SelectItem(ActualIdx, (ssShift in Shift) or (ssCtrl in Shift));
+        ActionWidth := ActionList.Count * 75;
+        if X > Width - ActionWidth - 16 then
+        begin
+          ActionIdx := (X - (Width - ActionWidth - 16)) div 75;
+          if (ActionIdx >= 0) and (ActionIdx < ActionList.Count) then
+          begin
+            if Assigned(FOnItemAction) then
+              FOnItemAction(Self, Item.Id, ActionList[ActionIdx].ActionKey);
+            Exit;
+          end;
+        end;
       end;
+
+      // Selection toggle
+      SelectItem(ActualIdx, (ssShift in Shift) or (ssCtrl in Shift));
     end;
   end;
 end;
 
 procedure THbVirtualList.KeyDown(var Key: Word; Shift: TShiftState);
+var
+  TotalCount, VisRows: Integer;
+  Item: THbVirtualListItem;
 begin
   inherited;
-  if (Key = VK_ESCAPE) and (FSelectedIndices.Count > 0) then
-  begin
-    DeselectAll;
-    Key := 0;
+  TotalCount := GetFilteredCount;
+  if TotalCount <= 0 then
+    Exit;
+
+  VisRows := Max(1, (Height - IfThen(FPnlBatchBar.Visible, FPnlBatchBar.Height, 0)) div FRowHeight);
+
+  case Key of
+    VK_UP:
+    begin
+      SetFocusedIndex(Max(0, FFocusedIndex - 1));
+      EnsureIndexVisible(FFocusedIndex);
+      Key := 0;
+    end;
+
+    VK_DOWN:
+    begin
+      SetFocusedIndex(Min(TotalCount - 1, FFocusedIndex + 1));
+      EnsureIndexVisible(FFocusedIndex);
+      Key := 0;
+    end;
+
+    VK_PRIOR: // PageUp
+    begin
+      SetFocusedIndex(Max(0, FFocusedIndex - VisRows));
+      EnsureIndexVisible(FFocusedIndex);
+      Key := 0;
+    end;
+
+    VK_NEXT: // PageDown
+    begin
+      SetFocusedIndex(Min(TotalCount - 1, FFocusedIndex + VisRows));
+      EnsureIndexVisible(FFocusedIndex);
+      Key := 0;
+    end;
+
+    VK_HOME:
+    begin
+      SetFocusedIndex(0);
+      EnsureIndexVisible(0);
+      Key := 0;
+    end;
+
+    VK_END:
+    begin
+      SetFocusedIndex(TotalCount - 1);
+      EnsureIndexVisible(TotalCount - 1);
+      Key := 0;
+    end;
+
+    VK_SPACE:
+    begin
+      if (FFocusedIndex >= 0) and (FFocusedIndex < TotalCount) then
+      begin
+        SelectItem(FFocusedIndex, True);
+        Key := 0;
+      end;
+    end;
+
+    VK_RETURN:
+    begin
+      if (FFocusedIndex >= 0) and (FFocusedIndex < TotalCount) and GetItem(FFocusedIndex, Item) then
+      begin
+        // Trigger first available item action or default
+        if Length(Item.Actions) > 0 then
+        begin
+          if Assigned(FOnItemAction) then
+            FOnItemAction(Self, Item.Id, Item.Actions[0].ActionKey);
+        end
+        else if FDefaultItemActions.Count > 0 then
+        begin
+          if Assigned(FOnItemAction) then
+            FOnItemAction(Self, Item.Id, FDefaultItemActions[0].ActionKey);
+        end;
+        Key := 0;
+      end;
+    end;
+
+    VK_ESCAPE:
+    begin
+      if FSelectionManager.TotalSelectedCount > 0 then
+      begin
+        DeselectAll;
+        Key := 0;
+      end;
+    end;
+  end;
+end;
+
+procedure THbVirtualList.DrawStatusShape(ACanvas: TCanvas; AShape: THbStatusShape;
+  ATone: THbBadgeTone; const ARect: TRect);
+begin
+  DrawStatusShapeDC(ACanvas.Handle, AShape, ATone, ARect);
+end;
+
+procedure THbVirtualList.DrawStatusShapeDC(DC: HDC; AShape: THbStatusShape;
+  ATone: THbBadgeTone; const ARect: TRect);
+var
+  MidX, MidY, R: Integer;
+begin
+  if AShape = ssNone then
+    Exit;
+
+  EnsureGdiResources;
+  SelectObject(DC, FHBrTone[ATone]);
+  SelectObject(DC, FHPnTone[ATone]);
+
+  MidX := (ARect.Left + ARect.Right) div 2;
+  MidY := (ARect.Top + ARect.Bottom) div 2;
+  R := Min(ARect.Width, ARect.Height) div 2;
+
+  case AShape of
+    ssCircle:
+      Winapi.Windows.Ellipse(DC, MidX - R, MidY - R, MidX + R, MidY + R);
+
+    ssSquare:
+      Winapi.Windows.Rectangle(DC, MidX - R, MidY - R, MidX + R, MidY + R);
+
+    ssTriangle:
+    begin
+      var Pts: array[0..2] of TPoint;
+      Pts[0] := Point(MidX, MidY - R);
+      Pts[1] := Point(MidX + R, MidY + R);
+      Pts[2] := Point(MidX - R, MidY + R);
+      Winapi.Windows.Polygon(DC, Pts[0], 3);
+    end;
+
+    ssDiamond:
+    begin
+      var Pts: array[0..3] of TPoint;
+      Pts[0] := Point(MidX, MidY - R);
+      Pts[1] := Point(MidX + R, MidY);
+      Pts[2] := Point(MidX, MidY + R);
+      Pts[3] := Point(MidX - R, MidY);
+      Winapi.Windows.Polygon(DC, Pts[0], 4);
+    end;
   end;
 end;
 
@@ -605,15 +1273,35 @@ procedure THbVirtualList.Paint;
 var
   Tokens: THbTokens;
   CanvasObj: TCanvas;
+  DC: HDC;
+  OldFont: HFONT;
+  OldBr: HBRUSH;
+  OldPn: HPEN;
   TopOffset, StartIdx, I, ItemIdx, CurY, TotalCount: Integer;
   Item: THbVirtualListItem;
-  RowRect: TRect;
-  IsSel: Boolean;
-  TagX, TIdx: Integer;
+  RowRect, CheckRect, TextRect, ShapeRect: TRect;
+  IsSel, IsFoc, HasCheckedItems: Boolean;
+  TagX, TIdx, ActIdx, ActX: Integer;
+  Key: THbScopeKey;
+  StatusColor: COLORREF;
+  ActionList: TList<THbVirtualListAction>;
+  ColInk, ColPrimary, ColSuccess, ColDanger, ColWarning, ColInfo, ColInkMuted: COLORREF;
+  CbStr, StatusStr, TagStr, ActCaption: string;
+  Sz: TSize;
 begin
   inherited;
   Tokens := THbTheme.Tokens;
   CanvasObj := Canvas;
+  DC := CanvasObj.Handle;
+  EnsureGdiResources;
+
+  ColInk := ColorToRGB(AlphaColorToColor(Tokens.Ink));
+  ColInkMuted := ColorToRGB(AlphaColorToColor(Tokens.InkMuted));
+  ColPrimary := ColorToRGB(AlphaColorToColor(Tokens.Primary));
+  ColSuccess := ColorToRGB(AlphaColorToColor(Tokens.Success));
+  ColDanger := ColorToRGB(AlphaColorToColor(Tokens.Danger));
+  ColWarning := ColorToRGB(AlphaColorToColor(Tokens.Warning));
+  ColInfo := ColorToRGB(AlphaColorToColor(Tokens.Info));
 
   if FPnlBatchBar.Visible then
     TopOffset := FPnlBatchBar.Height
@@ -621,112 +1309,249 @@ begin
     TopOffset := 0;
 
   // Background
-  CanvasObj.Brush.Color := AlphaColorToColor(Tokens.Surface);
-  CanvasObj.Pen.Color := AlphaColorToColor(Tokens.Border);
-  CanvasObj.Pen.Width := 1;
-  CanvasObj.Rectangle(0, TopOffset, Width, Height);
+  OldBr := SelectObject(DC, FHBrSurface);
+  OldPn := SelectObject(DC, FHPnBorder);
+  OldFont := SelectObject(DC, FHFontNorm);
+  SetBkMode(DC, TRANSPARENT);
+  try
+    Winapi.Windows.Rectangle(DC, 0, TopOffset, Width, Height);
 
-  TotalCount := GetFilteredCount;
-  if TotalCount = 0 then
-  begin
-    CanvasObj.Font.Color := AlphaColorToColor(Tokens.InkMuted);
-    CanvasObj.Font.Size := 10;
-    CanvasObj.TextOut(24, TopOffset + 30, '审阅队列为空 (无待处置的候选主张或工单)...');
-    Exit;
-  end;
-
-  StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
-  CurY := TopOffset + 4 - (FScrollOffset mod FRowHeight);
-  for I := StartIdx to TotalCount - 1 do
-  begin
-    if CurY > Height then
-      Break;
-
-    if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
-      ItemIdx := I
-    else
-      ItemIdx := FFilteredIndices[I];
-
-    if not GetItem(ItemIdx, Item) then
+    TotalCount := GetFilteredCount;
+    if TotalCount = 0 then
     begin
-      Inc(CurY, FRowHeight);
-      Continue;
+      // US-07 structured empty state presentation
+      SelectObject(DC, FHFontBold);
+      SetTextColor(DC, ColInk);
+      ExtTextOutW(DC, 24, TopOffset + 30, 0, nil, PWideChar(FDataState.Title), Length(FDataState.Title), nil);
+
+      SelectObject(DC, FHFontNorm);
+      SetTextColor(DC, ColInkMuted);
+      ExtTextOutW(DC, 24, TopOffset + 54, 0, nil, PWideChar(FDataState.Hint), Length(FDataState.Hint), nil);
+
+      if FDataState.ActionCaption <> '' then
+      begin
+        ActCaption := '[' + FDataState.ActionCaption + ']';
+        SetTextColor(DC, ColPrimary);
+        ExtTextOutW(DC, 24, TopOffset + 76, 0, nil, PWideChar(ActCaption), Length(ActCaption), nil);
+      end;
+      Exit;
     end;
 
-    IsSel := FSelectedIndices.Contains(ItemIdx);
-    RowRect := Rect(8, CurY, Width - 8, CurY + FRowHeight - 4);
+    StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
+    CurY := TopOffset + 2 - (FScrollOffset mod FRowHeight);
+    HasCheckedItems := (FSelectionManager.TotalSelectedCount > 0);
 
-    // Row Background
-    if IsSel then
+    for I := StartIdx to TotalCount - 1 do
     begin
-      CanvasObj.Brush.Color := AlphaColorToColor(Tokens.Soft);
-      CanvasObj.Pen.Color := AlphaColorToColor(Tokens.FocusRing);
-      CanvasObj.Pen.Width := 2;
-    end
-    else
-    begin
-      CanvasObj.Brush.Color := AlphaColorToColor(Tokens.SurfaceAlt);
-      CanvasObj.Pen.Color := AlphaColorToColor(Tokens.Border);
-      CanvasObj.Pen.Width := 1;
-    end;
-    CanvasObj.RoundRect(RowRect.Left, RowRect.Top, RowRect.Right, RowRect.Bottom, 6, 6);
-
-    // Checkbox indicator
-    CanvasObj.Font.Size := 10;
-    if IsSel then
-    begin
-      CanvasObj.Font.Color := AlphaColorToColor(Tokens.Primary);
-      CanvasObj.TextOut(RowRect.Left + 12, RowRect.Top + 24, '☑')
-    end
-    else
-    begin
-      CanvasObj.Font.Color := AlphaColorToColor(Tokens.InkMuted);
-      CanvasObj.TextOut(RowRect.Left + 12, RowRect.Top + 24, '☐');
-    end;
-
-    // Title + Status
-    CanvasObj.Font.Name := Tokens.FontFamily;
-    CanvasObj.Font.Size := 10;
-    CanvasObj.Font.Style := [fsBold];
-    CanvasObj.Font.Color := AlphaColorToColor(Tokens.Ink);
-    CanvasObj.TextOut(RowRect.Left + 36, RowRect.Top + 10, Item.Title);
-
-    if Item.StatusText <> '' then
-    begin
-      CanvasObj.Font.Size := 8;
-      CanvasObj.Font.Color := AlphaColorToColor(Tokens.Primary);
-      CanvasObj.TextOut(RowRect.Left + 36 + CanvasObj.TextWidth(Item.Title) + 12, RowRect.Top + 12, '[' + Item.StatusText + ']');
-    end;
-
-    // Summary Line 1
-    CanvasObj.Font.Size := 9;
-    CanvasObj.Font.Style := [];
-    CanvasObj.Font.Color := AlphaColorToColor(Tokens.InkMuted);
-    CanvasObj.TextOut(RowRect.Left + 36, RowRect.Top + 30, Item.SummaryLine1);
-
-    // Tag Chips
-    TagX := RowRect.Left + 36;
-    for TIdx := 0 to High(Item.Tags) do
-    begin
-      if TagX > RowRect.Right - 200 then
+      if CurY > Height then
         Break;
-      CanvasObj.Font.Size := 8;
-      CanvasObj.Font.Color := AlphaColorToColor(Tokens.Info);
-      CanvasObj.TextOut(TagX, RowRect.Top + 48, '#' + Item.Tags[TIdx]);
-      Inc(TagX, CanvasObj.TextWidth('#' + Item.Tags[TIdx]) + 10);
+
+      if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
+        ItemIdx := I
+      else if FSearchFilter <> '' then
+        ItemIdx := FFilteredIndices[I]
+      else
+        ItemIdx := I;
+
+      if not GetItem(ItemIdx, Item) then
+      begin
+        Inc(CurY, FRowHeight);
+        Continue;
+      end;
+
+      if HasCheckedItems then
+      begin
+        Key := THbScopeKey.Create('virtuallist', 'local', Item.Id);
+        IsSel := FSelectionManager.IsChecked(Key);
+      end
+      else
+        IsSel := False;
+      IsFoc := (I = FFocusedIndex);
+
+      RowRect := Rect(6, CurY, Width - 6, CurY + FRowHeight - 2);
+
+      // Row Background (US-08 focus vs checked separation)
+      if IsSel then
+      begin
+        SelectObject(DC, FHBrSoft);
+        if IsFoc and Focused then
+          SelectObject(DC, FHPnFocus)
+        else
+          SelectObject(DC, FHPnPrimary);
+      end
+      else
+      begin
+        SelectObject(DC, FHBrRowAlt);
+        if IsFoc and Focused then
+          SelectObject(DC, FHPnFocus)
+        else
+          SelectObject(DC, FHPnBorder);
+      end;
+
+      Winapi.Windows.RoundRect(DC, RowRect.Left, RowRect.Top, RowRect.Right, RowRect.Bottom, 6, 6);
+
+      // 1. Leading Checkbox Slot
+      CheckRect := Rect(RowRect.Left + 8, RowRect.Top + (FRowHeight - 16) div 2,
+                        RowRect.Left + 24, RowRect.Top + (FRowHeight - 16) div 2 + 16);
+      SelectObject(DC, FHFontNorm);
+      if IsSel then
+      begin
+        SetTextColor(DC, ColPrimary);
+        CbStr := '☑';
+      end
+      else
+      begin
+        SetTextColor(DC, ColInkMuted);
+        CbStr := '☐';
+      end;
+      ExtTextOutW(DC, CheckRect.Left, CheckRect.Top, 0, nil, PWideChar(CbStr), 1, nil);
+
+      // 2. Status Shape Slot (Geometric WCAG non-color contrast)
+      if Item.StatusShape <> ssNone then
+      begin
+        ShapeRect := Rect(CheckRect.Right + 8, RowRect.Top + (FRowHeight - 10) div 2,
+                          CheckRect.Right + 18, RowRect.Top + (FRowHeight - 10) div 2 + 10);
+        DrawStatusShapeDC(DC, Item.StatusShape, Item.StatusTone, ShapeRect);
+        TextRect := Rect(ShapeRect.Right + 8, RowRect.Top + 4, RowRect.Right - 160, RowRect.Bottom - 4);
+      end
+      else
+        TextRect := Rect(CheckRect.Right + 8, RowRect.Top + 4, RowRect.Right - 160, RowRect.Bottom - 4);
+
+      // 3. Main Text (Title)
+      SelectObject(DC, FHFontBold);
+      SetTextColor(DC, ColInk);
+      ExtTextOutW(DC, TextRect.Left, TextRect.Top + 2, 0, nil, PWideChar(Item.Title), Length(Item.Title), nil);
+
+      // Status text badge
+      if Item.StatusText <> '' then
+      begin
+        case Item.StatusTone of
+          btSuccess: StatusColor := ColSuccess;
+          btDanger:  StatusColor := ColDanger;
+          btWarning: StatusColor := ColWarning;
+        else
+          StatusColor := ColPrimary;
+        end;
+        GetTextExtentPoint32W(DC, PWideChar(Item.Title), Length(Item.Title), Sz);
+        StatusStr := '[' + Item.StatusText + ']';
+        SetTextColor(DC, StatusColor);
+        ExtTextOutW(DC, TextRect.Left + Sz.cx + 8, TextRect.Top + 3, 0, nil, PWideChar(StatusStr), Length(StatusStr), nil);
+      end;
+
+      // 4. Secondary Text (SummaryLine1 & Line2 if height allows)
+      if (FDensity = ldComfort) or (FRowHeight >= 50) then
+      begin
+        SelectObject(DC, FHFontSmall);
+        SetTextColor(DC, ColInkMuted);
+        ExtTextOutW(DC, TextRect.Left, TextRect.Top + 20, 0, nil, PWideChar(Item.SummaryLine1), Length(Item.SummaryLine1), nil);
+
+        // Tag chips
+        TagX := TextRect.Left;
+        SetTextColor(DC, ColInfo);
+        for TIdx := 0 to High(Item.Tags) do
+        begin
+          if TagX > RowRect.Right - 180 then
+            Break;
+          TagStr := '#' + Item.Tags[TIdx];
+          ExtTextOutW(DC, TagX, TextRect.Top + 36, 0, nil, PWideChar(TagStr), Length(TagStr), nil);
+          GetTextExtentPoint32W(DC, PWideChar(TagStr), Length(TagStr), Sz);
+          Inc(TagX, Sz.cx + 10);
+        end;
+      end
+      else if (FDensity = ldStandard) or (FRowHeight >= 32) then
+      begin
+        // Standard 36 DIP: show compact summary next to or under title
+        SelectObject(DC, FHFontSmall);
+        SetTextColor(DC, ColInkMuted);
+        ExtTextOutW(DC, TextRect.Left, TextRect.Top + 16, 0, nil, PWideChar(Item.SummaryLine1), Length(Item.SummaryLine1), nil);
+      end;
+
+      // 5. Trailer Action Slot (Configurable)
+      ActionList := FDefaultItemActions;
+      if Length(Item.Actions) > 0 then
+      begin
+        ActX := RowRect.Right - Length(Item.Actions) * 75 - 8;
+        SelectObject(DC, FHFontSmallBold);
+        for ActIdx := 0 to High(Item.Actions) do
+        begin
+          case Item.Actions[ActIdx].Tone of
+            btDanger:  SetTextColor(DC, ColDanger);
+            btSuccess: SetTextColor(DC, ColSuccess);
+            btWarning: SetTextColor(DC, ColWarning);
+          else
+            SetTextColor(DC, ColPrimary);
+          end;
+          ActCaption := Item.Actions[ActIdx].Caption;
+          ExtTextOutW(DC, ActX, RowRect.Top + (FRowHeight - 16) div 2, 0, nil, PWideChar(ActCaption), Length(ActCaption), nil);
+          Inc(ActX, 75);
+        end;
+      end
+      else if ActionList.Count > 0 then
+      begin
+        ActX := RowRect.Right - ActionList.Count * 75 - 8;
+        SelectObject(DC, FHFontSmallBold);
+        for ActIdx := 0 to ActionList.Count - 1 do
+        begin
+          case ActionList[ActIdx].Tone of
+            btDanger:  SetTextColor(DC, ColDanger);
+            btSuccess: SetTextColor(DC, ColSuccess);
+            btWarning: SetTextColor(DC, ColWarning);
+          else
+            SetTextColor(DC, ColPrimary);
+          end;
+          ActCaption := ActionList[ActIdx].Caption;
+          ExtTextOutW(DC, ActX, RowRect.Top + (FRowHeight - 16) div 2, 0, nil, PWideChar(ActCaption), Length(ActCaption), nil);
+          Inc(ActX, 75);
+        end;
+      end;
+
+      // 6. Custom Slot Draw Hook
+      if Assigned(FOnDrawRowSlot) then
+        FOnDrawRowSlot(Self, Item, ItemIdx, RowRect, IsSel, IsFoc and Focused);
+
+      Inc(CurY, FRowHeight);
     end;
-
-    // Right Action Buttons placeholder
-    CanvasObj.Font.Size := 9;
-    CanvasObj.Font.Style := [fsBold];
-    CanvasObj.Font.Color := AlphaColorToColor(Tokens.Danger);
-    CanvasObj.TextOut(RowRect.Right - 150, RowRect.Top + 24, '✕ 驳回');
-
-    CanvasObj.Font.Color := AlphaColorToColor(Tokens.Success);
-    CanvasObj.TextOut(RowRect.Right - 80, RowRect.Top + 24, '✓ 采纳');
-
-    Inc(CurY, FRowHeight);
+  finally
+    SelectObject(DC, OldFont);
+    SelectObject(DC, OldBr);
+    SelectObject(DC, OldPn);
   end;
+end;
+
+procedure THbVirtualList.SaveStateToManager(AManager: THbDisplayStateManager; const AListId: string);
+var
+  Prefix: string;
+begin
+  if AManager = nil then Exit;
+  Prefix := AListId;
+  if Prefix = '' then Prefix := 'VirtualList';
+  AManager.RegisterField(THbStateFieldDef.Create(Prefix + '_scroll_row', ftInteger, '0'));
+  AManager.SetValue('list', Prefix, Prefix + '_scroll_row', IntToStr(FScrollOffset));
+  AManager.RegisterField(THbStateFieldDef.Create(Prefix + '_density', ftInteger, '2'));
+  AManager.SetValue('list', Prefix, Prefix + '_density', IntToStr(Ord(FDensity)));
+end;
+
+procedure THbVirtualList.LoadStateFromManager(AManager: THbDisplayStateManager; const AListId: string);
+var
+  Prefix, ValStr: string;
+  DVal: Integer;
+begin
+  if AManager = nil then Exit;
+  Prefix := AListId;
+  if Prefix = '' then Prefix := 'VirtualList';
+  if AManager.GetValue('list', Prefix, Prefix + '_scroll_row', ValStr) then
+    ScrollTo(StrToIntDef(ValStr, 0));
+  if AManager.GetValue('list', Prefix, Prefix + '_density', ValStr) then
+  begin
+    DVal := StrToIntDef(ValStr, 2);
+    if (DVal >= Ord(Low(THbListDensity))) and (DVal <= Ord(High(THbListDensity))) then
+      SetDensity(THbListDensity(DVal));
+  end;
+end;
+
+function THbVirtualList.CreateSelectionProvider: TObject;
+begin
+  Result := THbSelectionAutomationProvider.Create(Self, 'VirtualList', True, False);
 end;
 
 end.

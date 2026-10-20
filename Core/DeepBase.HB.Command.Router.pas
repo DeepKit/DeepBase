@@ -1,0 +1,687 @@
+﻿{ ============================================================================
+  DeepBase.HB.Command.Router - Universal Command & Input Routing Engine
+  
+  Version: 1.0 (Delphi 13.1 on Win64 / Cross-Platform RTL)
+  Description: Centralized command registry and input routing engine adhering
+               to US-09 requirements:
+               - Scope hierarchy: Application -> Window -> Active Surface -> Editor -> IME
+               - Strict registration conflict detection (no silent overwrite)
+               - IME & Editor text entry priority safeguards
+               - Contextual CanExecute validation
+               - 100% searchable command catalog for menus, palettes, and UIA
+  Thread Safety: Main thread UI command dispatch with thread-safe registry.
+  ============================================================================ }
+
+unit DeepBase.HB.Command.Router;
+
+{$WARN IMPLICIT_STRING_CAST OFF}
+
+interface
+
+uses
+  System.SysUtils,
+  System.Classes,
+  System.SyncObjs,
+  System.Generics.Collections,
+  DeepBase.HB.Core,
+  DeepBase.HB.CommandPalette.Types;
+
+type
+  /// <summary>
+  /// Input routing priority hierarchy.
+  /// Higher numeric value takes precedence during dispatch.
+  /// </summary>
+  THbCommandPriority = (
+    cpApplication = 0, // Global application defaults
+    cpWindow      = 1, // Window/form level
+    cpSurface     = 2, // Active surface / pane (e.g. Dock site, Panel)
+    cpEditor      = 3, // Focused editor or input box
+    cpIME         = 4  // Input Method Editor composition
+  );
+
+  /// <summary>
+  /// Exception raised when conflicting shortcut registrations are detected.
+  /// </summary>
+  EHbCommandConflictException = class(Exception);
+
+  /// <summary>
+  /// Registered command binding: input identity (shortcut/scope/priority),
+  /// visibility metadata and a reference to the single command source. The
+  /// router holds no executable copy of the command itself.
+  /// </summary>
+  THbRegisteredCommand = record
+    Item: THbCommandItem;
+    Priority: THbCommandPriority;
+    ScopeId: string;
+    IsPublic: Boolean;
+    IsDevOnly: Boolean;
+    Source: IHbCommandSource;
+    class function Create(const AItem: THbCommandItem; APriority: THbCommandPriority;
+      const AScopeId: string; APublic, ADevOnly: Boolean;
+      ASource: IHbCommandSource): THbRegisteredCommand; static;
+    function ScopeApplies(const AActiveScopeId: string): Boolean;
+    function SourceApplies(AIsReleaseBuild: Boolean): Boolean;
+  end;
+
+  /// <summary>
+  /// Adapter that lets a caller hand its existing CanExecute/Execute closures to
+  /// the router as a command source. It is the only place delegates are stored,
+  /// so execution stays behind the IHbCommandSource seam.
+  /// </summary>
+  THbDelegateCommandSource = class(TInterfacedObject, IHbCommandSource)
+  private
+    FCanExecute: TFunc<Boolean>;
+    FExecute: TProc;
+  public
+    constructor Create(ACanExecute: TFunc<Boolean>; AExecute: TProc);
+    function CanExecute(const ACommandId: string): Boolean;
+    procedure Execute(const ACommandId: string; const APayload: string);
+  end;
+
+  /// <summary>
+  /// Centralized command router.
+  /// </summary>
+  THbCommandRouter = class
+  private
+    FLock: TCriticalSection;
+    FCommands: TDictionary<string, THbRegisteredCommand>;
+    FShortcutMap: TDictionary<string, string>; // Normalized Shortcut -> CommandID
+    FProviders: TList<IHbCommandProvider>;
+    FIsReleaseBuild: Boolean;
+    // 每次注册/注销/清理/提供者变更都推进代次；派发在锁外执行前据此复验
+    // 「我拿到的绑定仍然是当前注册版本」，旧快照不得触发执行。
+    FGeneration: Int64;
+
+    function NormalizeShortcut(const AShortcutText: string): string;
+    function MakeConflictKey(const AShortcut, AScopeId: string; APriority: THbCommandPriority): string;
+    function TryResolveShortcut(const ANormalizedShortcut: string; const AActiveScopeId: string;
+      out ABinding: THbRegisteredCommand; out AGeneration: Int64;
+      out AProviders: TArray<IHbCommandProvider>): Boolean;
+    function TryResolveCommand(const ACommandId: string; out ABinding: THbRegisteredCommand;
+      out AGeneration: Int64; out AProviders: TArray<IHbCommandProvider>): Boolean;
+    function ExecuteResolved(const ABinding: THbRegisteredCommand;
+      const AProviders: TArray<IHbCommandProvider>; const APayload: string): Boolean;
+  public
+    constructor Create(AIsRelease: Boolean = False);
+    destructor Destroy; override;
+
+    // Command Registration
+    procedure RegisterCommand(const ACommandId, ACaption, AVerbGroup, AShortcutText: string;
+      APriority: THbCommandPriority; const AScopeId: string;
+      ACanExecute: TFunc<Boolean>; AExecute: TProc;
+      AIsPublic: Boolean = True; AIsDevOnly: Boolean = False);
+    procedure RegisterCommandSource(const ACommandId, ACaption, AVerbGroup,
+      AShortcutText: string; APriority: THbCommandPriority; const AScopeId: string;
+      ASource: IHbCommandSource; AIsPublic: Boolean = True; AIsDevOnly: Boolean = False);
+    procedure UnregisterCommand(const ACommandId: string);
+    procedure ClearCommands;
+
+    // Provider Integration
+    procedure RegisterProvider(const AProvider: IHbCommandProvider);
+    procedure UnregisterProvider(const AProvider: IHbCommandProvider);
+
+    // Query & Verification
+    function CommandExists(const ACommandId: string): Boolean;
+    function GetCommand(const ACommandId: string; out ACmd: THbRegisteredCommand): Boolean;
+    function QuerySearchableCommands(const AKeyword: string;
+      const AActiveScopeId: string): TArray<THbCommandItem>;
+    function GetPublicCommandCount(const AActiveScopeId: string): Integer;
+
+    // Dispatch & Execution
+    function DispatchShortcut(const AShortcutText: string;
+      const AActiveScopeId: string; AIsIMEActive: Boolean;
+      AIsEditorFocused: Boolean): Boolean;
+    function ExecuteCommand(const ACommandId: string;
+      const APayload: string = ''): Boolean;
+    function ExecuteCommandInScope(const ACommandId: string; const APayload: string;
+      const AActiveScopeId: string): Boolean;
+
+    function RegistrationGeneration: Int64;
+
+    property IsReleaseBuild: Boolean read FIsReleaseBuild write FIsReleaseBuild;
+  end;
+
+implementation
+
+{ THbRegisteredCommand }
+
+class function THbRegisteredCommand.Create(const AItem: THbCommandItem;
+  APriority: THbCommandPriority; const AScopeId: string; APublic, ADevOnly: Boolean;
+  ASource: IHbCommandSource): THbRegisteredCommand;
+begin
+  Result.Item := AItem;
+  Result.Priority := APriority;
+  Result.ScopeId := AScopeId;
+  Result.IsPublic := APublic;
+  Result.IsDevOnly := ADevOnly;
+  Result.Source := ASource;
+end;
+
+function THbRegisteredCommand.ScopeApplies(const AActiveScopeId: string): Boolean;
+begin
+  Result := (ScopeId = '') or (AActiveScopeId = '') or SameText(ScopeId, AActiveScopeId);
+end;
+
+function THbRegisteredCommand.SourceApplies(AIsReleaseBuild: Boolean): Boolean;
+begin
+  Result := IsPublic and (not (AIsReleaseBuild and IsDevOnly));
+end;
+
+{ THbDelegateCommandSource }
+
+constructor THbDelegateCommandSource.Create(ACanExecute: TFunc<Boolean>; AExecute: TProc);
+begin
+  inherited Create;
+  FCanExecute := ACanExecute;
+  FExecute := AExecute;
+end;
+
+function THbDelegateCommandSource.CanExecute(const ACommandId: string): Boolean;
+begin
+  if Assigned(FCanExecute) then
+    Result := FCanExecute()
+  else
+    Result := True;
+end;
+
+procedure THbDelegateCommandSource.Execute(const ACommandId: string;
+  const APayload: string);
+begin
+  if Assigned(FExecute) then
+    FExecute();
+end;
+
+{ THbCommandRouter }
+
+constructor THbCommandRouter.Create(AIsRelease: Boolean);
+begin
+  inherited Create;
+  FIsReleaseBuild := AIsRelease;
+  FLock := TCriticalSection.Create;
+  FCommands := TDictionary<string, THbRegisteredCommand>.Create;
+  FShortcutMap := TDictionary<string, string>.Create;
+  FProviders := TList<IHbCommandProvider>.Create;
+end;
+
+destructor THbCommandRouter.Destroy;
+begin
+  FProviders.Free;
+  FShortcutMap.Free;
+  FCommands.Free;
+  FLock.Free;
+  inherited Destroy;
+end;
+
+function THbCommandRouter.NormalizeShortcut(const AShortcutText: string): string;
+begin
+  Result := UpperCase(Trim(AShortcutText));
+  Result := StringReplace(Result, ' ', '', [rfReplaceAll]);
+end;
+
+function THbCommandRouter.MakeConflictKey(const AShortcut, AScopeId: string;
+  APriority: THbCommandPriority): string;
+begin
+  Result := Format('%s::%s::%d', [NormalizeShortcut(AShortcut), UpperCase(Trim(AScopeId)), Ord(APriority)]);
+end;
+
+procedure THbCommandRouter.RegisterCommand(const ACommandId, ACaption, AVerbGroup,
+  AShortcutText: string; APriority: THbCommandPriority; const AScopeId: string;
+  ACanExecute: TFunc<Boolean>; AExecute: TProc; AIsPublic: Boolean; AIsDevOnly: Boolean);
+var
+  Source: IHbCommandSource;
+begin
+  if Assigned(ACanExecute) or Assigned(AExecute) then
+    Source := THbDelegateCommandSource.Create(ACanExecute, AExecute)
+  else
+    Source := nil;
+  RegisterCommandSource(ACommandId, ACaption, AVerbGroup, AShortcutText, APriority,
+    AScopeId, Source, AIsPublic, AIsDevOnly);
+end;
+
+/// <summary>
+/// The only registration write path: the router stores the input binding plus a
+/// reference to the caller's existing command source. It never keeps a second
+/// executable copy, so state and execution stay defined in one place.
+/// </summary>
+procedure THbCommandRouter.RegisterCommandSource(const ACommandId, ACaption, AVerbGroup,
+  AShortcutText: string; APriority: THbCommandPriority; const AScopeId: string;
+  ASource: IHbCommandSource; AIsPublic: Boolean; AIsDevOnly: Boolean);
+var
+  Item: THbCommandItem;
+  RegCmd: THbRegisteredCommand;
+  NormShortcut: string;
+  ConflictKey: string;
+  ExistingId: string;
+begin
+  if (FIsReleaseBuild and AIsDevOnly) then
+    Exit; // Disallow development commands in release builds
+
+  NormShortcut := NormalizeShortcut(AShortcutText);
+
+  FLock.Enter;
+  try
+    // 1. Conflict Check within the same scope and priority BEFORE modifying mappings (N05)
+    ConflictKey := '';
+    if NormShortcut <> '' then
+    begin
+      ConflictKey := MakeConflictKey(NormShortcut, AScopeId, APriority);
+      if FShortcutMap.TryGetValue(ConflictKey, ExistingId) and (ExistingId <> ACommandId) then
+      begin
+        raise EHbCommandConflictException.CreateFmt(
+          'Command shortcut conflict: "%s" is already registered to "%s" in scope "%s" priority %d',
+          [AShortcutText, ExistingId, AScopeId, Ord(APriority)]
+        );
+      end;
+    end;
+
+    // 2. Only after validation succeeds, safely remove old shortcut mapping if changing
+    if FCommands.TryGetValue(ACommandId, RegCmd) then
+    begin
+      if RegCmd.Item.ShortcutText <> '' then
+      begin
+        var OldConflictKey := MakeConflictKey(RegCmd.Item.ShortcutText, RegCmd.ScopeId, RegCmd.Priority);
+        if OldConflictKey <> ConflictKey then
+          FShortcutMap.Remove(OldConflictKey);
+      end;
+    end;
+
+    // 3. Add new shortcut mapping
+    if ConflictKey <> '' then
+      FShortcutMap.AddOrSetValue(ConflictKey, ACommandId);
+
+    Item.CommandID := ACommandId;
+    Item.Caption := ACaption;
+    Item.VerbGroup := AVerbGroup;
+    Item.ShortcutText := AShortcutText;
+    Item.IconName := '';
+    Item.Enabled := True;
+    Item.DisabledReason := '';
+    Item.LastUsedAt := Now;
+    Item.Payload := '';
+
+    RegCmd := THbRegisteredCommand.Create(
+      Item, APriority, AScopeId, AIsPublic, AIsDevOnly, ASource
+    );
+
+    FCommands.AddOrSetValue(ACommandId, RegCmd);
+    Inc(FGeneration);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure THbCommandRouter.UnregisterCommand(const ACommandId: string);
+var
+  Cmd: THbRegisteredCommand;
+  ConflictKey: string;
+begin
+  FLock.Enter;
+  try
+    if FCommands.TryGetValue(ACommandId, Cmd) then
+    begin
+      if Cmd.Item.ShortcutText <> '' then
+      begin
+        ConflictKey := MakeConflictKey(Cmd.Item.ShortcutText, Cmd.ScopeId, Cmd.Priority);
+        FShortcutMap.Remove(ConflictKey);
+      end;
+      FCommands.Remove(ACommandId);
+      Inc(FGeneration);
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure THbCommandRouter.ClearCommands;
+begin
+  FLock.Enter;
+  try
+    FShortcutMap.Clear;
+    FCommands.Clear;
+    Inc(FGeneration);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure THbCommandRouter.RegisterProvider(const AProvider: IHbCommandProvider);
+begin
+  FLock.Enter;
+  try
+    if (AProvider <> nil) and (not FProviders.Contains(AProvider)) then
+    begin
+      FProviders.Add(AProvider);
+      Inc(FGeneration);
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure THbCommandRouter.UnregisterProvider(const AProvider: IHbCommandProvider);
+begin
+  FLock.Enter;
+  try
+    if FProviders.Remove(AProvider) >= 0 then
+      Inc(FGeneration);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbCommandRouter.RegistrationGeneration: Int64;
+begin
+  FLock.Enter;
+  try
+    Result := FGeneration;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbCommandRouter.CommandExists(const ACommandId: string): Boolean;
+begin
+  FLock.Enter;
+  try
+    Result := FCommands.ContainsKey(ACommandId);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbCommandRouter.GetCommand(const ACommandId: string; out ACmd: THbRegisteredCommand): Boolean;
+begin
+  FLock.Enter;
+  try
+    Result := FCommands.TryGetValue(ACommandId, ACmd);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbCommandRouter.QuerySearchableCommands(const AKeyword: string;
+  const AActiveScopeId: string): TArray<THbCommandItem>;
+type
+  TCommandCandidate = record
+    Item: THbCommandItem;
+    Source: IHbCommandSource;
+  end;
+var
+  List: TList<THbCommandItem>;
+  Candidates: TList<TCommandCandidate>;
+  ProvList: TArray<IHbCommandProvider>;
+  LowerKey: string;
+  UpperScope: string;
+  Cand: TCommandCandidate;
+  Item: THbCommandItem;
+  Prov: IHbCommandProvider;
+  ExtItems: TArray<THbCommandItem>;
+  ExtItem: THbCommandItem;
+begin
+  List := TList<THbCommandItem>.Create;
+  Candidates := TList<TCommandCandidate>.Create;
+  LowerKey := LowerCase(Trim(AKeyword));
+  UpperScope := UpperCase(Trim(AActiveScopeId));
+
+  // Step 1: Snapshot matching candidate items and provider list inside FLock
+  FLock.Enter;
+  try
+    for var Pair in FCommands do
+    begin
+      var Cmd := Pair.Value;
+      if not Cmd.IsPublic then
+        Continue;
+      if FIsReleaseBuild and Cmd.IsDevOnly then
+        Continue;
+
+      // Scope match: empty scope = global, or matching active scope
+      if (Cmd.ScopeId <> '') and (UpperScope <> '') and (not SameText(Cmd.ScopeId, UpperScope)) then
+        Continue;
+
+      // Keyword match (Caption, VerbGroup, CommandID)
+      if (LowerKey = '') or
+         (Pos(LowerKey, LowerCase(Cmd.Item.Caption)) > 0) or
+         (Pos(LowerKey, LowerCase(Cmd.Item.VerbGroup)) > 0) or
+         (Pos(LowerKey, LowerCase(Cmd.Item.CommandID)) > 0) then
+      begin
+        Cand.Item := Cmd.Item;
+        Cand.Source := Cmd.Source;
+        Candidates.Add(Cand);
+      end;
+    end;
+
+    ProvList := FProviders.ToArray;
+  finally
+    FLock.Leave;
+  end;
+
+  // Step 2: Evaluate source CanExecute and call external providers OUTSIDE FLock
+  // Prevents deadlocking concurrent readers (e.g. CommandExists / Q01)
+  try
+    for Cand in Candidates do
+    begin
+      Item := Cand.Item;
+      if Assigned(Cand.Source) then
+      begin
+        try
+          Item.Enabled := Cand.Source.CanExecute(Item.CommandID);
+        except
+          Item.Enabled := False;
+        end;
+      end
+      else
+        Item.Enabled := True;
+
+      List.Add(Item);
+    end;
+
+    for Prov in ProvList do
+    begin
+      try
+        ExtItems := Prov.QueryCommands(AKeyword);
+        for ExtItem in ExtItems do
+          List.Add(ExtItem);
+      except
+        // Fail-soft on external provider fault
+      end;
+    end;
+
+    Result := List.ToArray;
+  finally
+    Candidates.Free;
+    List.Free;
+  end;
+end;
+
+function THbCommandRouter.GetPublicCommandCount(const AActiveScopeId: string): Integer;
+begin
+  var Arr := QuerySearchableCommands('', AActiveScopeId);
+  Result := Length(Arr);
+end;
+
+function THbCommandRouter.TryResolveShortcut(const ANormalizedShortcut: string;
+  const AActiveScopeId: string; out ABinding: THbRegisteredCommand;
+  out AGeneration: Int64; out AProviders: TArray<IHbCommandProvider>): Boolean;
+var
+  P: THbCommandPriority;
+  CmdId: string;
+begin
+  Result := False;
+  SetLength(AProviders, 0);
+  FLock.Enter;
+  try
+    for P := High(THbCommandPriority) downto Low(THbCommandPriority) do
+    begin
+      if FShortcutMap.TryGetValue(
+           MakeConflictKey(ANormalizedShortcut, AActiveScopeId, P), CmdId) and
+         FCommands.TryGetValue(CmdId, ABinding) then
+      begin
+        AGeneration := FGeneration;
+        AProviders := FProviders.ToArray;
+        Exit(True);
+      end;
+      if FShortcutMap.TryGetValue(
+           MakeConflictKey(ANormalizedShortcut, '', P), CmdId) and
+         FCommands.TryGetValue(CmdId, ABinding) then
+      begin
+        AGeneration := FGeneration;
+        AProviders := FProviders.ToArray;
+        Exit(True);
+      end;
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbCommandRouter.TryResolveCommand(const ACommandId: string;
+  out ABinding: THbRegisteredCommand; out AGeneration: Int64;
+  out AProviders: TArray<IHbCommandProvider>): Boolean;
+begin
+  Result := False;
+  SetLength(AProviders, 0);
+  FLock.Enter;
+  try
+    Result := FCommands.TryGetValue(ACommandId, ABinding);
+    if Result then
+      AGeneration := FGeneration;
+    AProviders := FProviders.ToArray;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+/// <summary>
+/// Runs a resolved binding outside the registration lock. Applicability and
+/// execution both go to the command source (or, for provider-owned commands, to
+/// the provider list); the router never carries executable state of its own.
+/// </summary>
+function THbCommandRouter.ExecuteResolved(const ABinding: THbRegisteredCommand;
+  const AProviders: TArray<IHbCommandProvider>; const APayload: string): Boolean;
+var
+  Source: IHbCommandSource;
+  Prov: IHbCommandProvider;
+begin
+  Source := ABinding.Source;
+  if Assigned(Source) then
+  begin
+    if not Source.CanExecute(ABinding.Item.CommandID) then
+      Exit(False);
+    Source.Execute(ABinding.Item.CommandID, APayload);
+    Exit(True);
+  end;
+
+  for Prov in AProviders do
+  begin
+    try
+      Prov.ExecuteCommand(ABinding.Item.CommandID, APayload);
+      Exit(True);
+    except
+      // 外部命令源故障只影响该源，继续按注册顺序尝试其余命令源
+    end;
+  end;
+  Result := False;
+end;
+
+function THbCommandRouter.DispatchShortcut(const AShortcutText: string;
+  const AActiveScopeId: string; AIsIMEActive: Boolean;
+  AIsEditorFocused: Boolean): Boolean;
+var
+  NormShortcut: string;
+  Binding: THbRegisteredCommand;
+  Providers: TArray<IHbCommandProvider>;
+  Generation, CurrentGeneration: Int64;
+begin
+  Result := False;
+
+  // Rule 1: Never intercept during active IME composition
+  if AIsIMEActive then
+    Exit(False);
+
+  NormShortcut := NormalizeShortcut(AShortcutText);
+  if NormShortcut = '' then
+    Exit(False);
+
+  // Rule 2: When editor has focus, do not intercept typing or standard editing keys
+  if AIsEditorFocused then
+  begin
+    if (not (NormShortcut.Contains('CTRL') or NormShortcut.Contains('ALT'))) and
+       (Length(NormShortcut) = 1) then
+      Exit(False);
+
+    if (NormShortcut = 'CTRL+X') or (NormShortcut = 'CTRL+C') or (NormShortcut = 'CTRL+V') or
+       (NormShortcut = 'CTRL+A') or (NormShortcut = 'CTRL+Z') or (NormShortcut = 'CTRL+Y') or
+       (NormShortcut = 'DELETE') or (NormShortcut = 'BACKSPACE') then
+      Exit(False);
+  end;
+
+  if not TryResolveShortcut(NormShortcut, AActiveScopeId, Binding, Generation, Providers) then
+    Exit(False);
+
+  // 锁外执行前复验注册代次：绑定在解析之后被改过就重新解析，旧快照不得触发执行。
+  CurrentGeneration := RegistrationGeneration;
+  if CurrentGeneration <> Generation then
+  begin
+    if not TryResolveShortcut(NormShortcut, AActiveScopeId, Binding, Generation, Providers) then
+      Exit(False);
+    if RegistrationGeneration <> Generation then
+      Exit(False);
+  end;
+
+  Result := ExecuteResolved(Binding, Providers, '');
+end;
+
+function THbCommandRouter.ExecuteCommand(const ACommandId: string;
+  const APayload: string): Boolean;
+var
+  Binding: THbRegisteredCommand;
+  Providers: TArray<IHbCommandProvider>;
+  Generation, CurrentGeneration: Int64;
+begin
+  if not TryResolveCommand(ACommandId, Binding, Generation, Providers) then
+  begin
+    // 未在本路由器登记的命令只允许由唯一命令源（provider）执行
+    for var Prov in Providers do
+    begin
+      try
+        Prov.ExecuteCommand(ACommandId, APayload);
+        Exit(True);
+      except
+        // 外部命令源故障不冒充成功，继续尝试其余命令源
+      end;
+    end;
+    Exit(False);
+  end;
+
+  CurrentGeneration := RegistrationGeneration;
+  if CurrentGeneration <> Generation then
+  begin
+    if not TryResolveCommand(ACommandId, Binding, Generation, Providers) then
+      Exit(False);
+    if RegistrationGeneration <> Generation then
+      Exit(False);
+  end;
+
+  Result := ExecuteResolved(Binding, Providers, APayload);
+end;
+
+function THbCommandRouter.ExecuteCommandInScope(const ACommandId: string;
+  const APayload: string; const AActiveScopeId: string): Boolean;
+var
+  Binding: THbRegisteredCommand;
+  Providers: TArray<IHbCommandProvider>;
+  Generation: Int64;
+begin
+  // 菜单/工具条/UIA 等入口带当前上下文执行：绑定仍在、且作用域对当前上下文适用才执行。
+  if not TryResolveCommand(ACommandId, Binding, Generation, Providers) then
+    Exit(False);
+  if RegistrationGeneration <> Generation then
+    Exit(False);
+  if not Binding.ScopeApplies(AActiveScopeId) then
+    Exit(False);
+  if not Binding.SourceApplies(FIsReleaseBuild) then
+    Exit(False);
+  Result := ExecuteResolved(Binding, Providers, APayload);
+end;
+
+end.

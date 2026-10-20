@@ -1,13 +1,17 @@
 ﻿{ ============================================================================
   DeepBase.VCL.HB.Grid - High-Performance Virtual Data Grid for VCL
 
-  Version: 1.1 (Delphi 13.1 on Win64)
-  Description: THbDataGrid:
+  Version: 1.2 (Delphi 13.1 on Win64)
+  Description: THbDataGrid (US-11 Table Hosting Enhancements):
                - Virtual row rendering (constant memory & 60fps scrolling)
                - Column definitions (Heatbars, Badges, ToggleSwitch, Checkbox, Sort)
-               - Inline interactive controls (ToggleSwitch, Checkbox with OnCellToggle)
+               - AutoFit & FillColumnsToClientWidth (deducts scrollbars and borders)
+               - Cell editing session (StartEdit, CommitEdit, CancelEdit, OnCellValidate)
+               - Unsaved change tracking with visual indicator
+               - Sorting chevrons and interactive column header sort click
+               - Structured empty state display when RowCount = 0
                - Selection range stats (Sum, Avg, Count, Min, Max)
-               - Token-driven styling with GDI+ anti-aliasing
+               - Dynamic CurrentPPI scaling
   ============================================================================ }
 
 unit DeepBase.VCL.HB.Grid;
@@ -17,6 +21,7 @@ interface
 uses
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.UIAutomation,
   Winapi.GDIPOBJ,
   Winapi.GDIPAPI,
   System.SysUtils,
@@ -32,10 +37,15 @@ uses
   System.DateUtils,
   DeepBase.HB.Core,
   DeepBase.HB.Grid.Types,
+  DeepBase.HB.DataState.Types,
+  DeepBase.HB.Selection.Types,
+  DeepBase.HB.Command.Router,
+  DeepBase.HB.State.Storage,
   DeepBase.HB.Touchpoint.Types,
   DeepBase.HB.Touchpoint.Engine,
   DeepBase.VCL.HB.Controls,
-  DeepBase.VCL.HB.Theme;
+  DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.Accessibility;
 
 type
   THbDataGrid = class;
@@ -63,7 +73,7 @@ type
   /// <summary>
   /// THbDataGrid: Modern Virtual Data Grid Component for VCL.
   /// </summary>
-  THbDataGrid = class(TCustomControl, IHbTouchpoint)
+  THbDataGrid = class(TCustomControl, IHbTouchpoint, IHbAutomationHost, IHbGridCellHost)
   private
     FColumns: TList<THbGridColumnDef>;
     FRowCount: Integer;
@@ -71,14 +81,47 @@ type
     FHeaderHeight: Integer;
     FSelection: THbGridSelection;
     FSelectedRows: TList<Integer>;
+    FSelectedCol: Integer;
     FOnGetCellText: THbGetCellTextEvent;
     FOnGetCellFloat: THbGetCellFloatEvent;
     FOnGetCellBool: THbGetCellBoolEvent;
     FOnCellToggle: THbCellToggleEvent;
+    FOnCellValidate: THbCellValidateEvent;
+    FOnCellCommit: THbCellCommitEvent;
+    FOnCellCancel: THbCellCancelEvent;
+    FOnColumnSort: THbGridSortEvent;
     FScrollTopRow: Integer;
     FTouchpointId: string;
     FSurfaceId: string;
 
+    // Editing & Unsaved Changes
+    // 编辑缓冲、光标、选区、剪贴板与 IME 组合全部由真实 VCL 编辑控件承担，
+    // 网格只在会话结束时把该控件的值交给唯一提交门。
+    FEditState: THbCellEditState;
+    FEditor: TEdit;
+    FUnsavedCells: TDictionary<Int64, string>;
+
+    // Empty state & Fill
+    FEmptyStateTitle: string;
+    FEmptyStateHint: string;
+    FDataState: THbDataState;
+    FFillColumnsToClientWidth: Boolean;
+    FSelectionManager: THbSelectionManager;
+    FCommandRouter: THbCommandRouter;
+    FExportedGridProvider: TObject;
+    FRegisteredProviders: TList<TObject>;
+
+    procedure SetDataState(const Value: THbDataState);
+    function MakeCellKey(ARow, ACol: Integer): Int64; inline;
+    function CellBounds(ARow, ACol: Integer): TRect;
+    function BaseCellText(ARow, ACol: Integer): string;
+    procedure PositionEditor;
+    procedure EndEditSession;
+    function TryCommitCellValue(ARow, ACol: Integer; const ANewValue: string;
+      out AFailure: string): Boolean;
+    procedure RelayKeyToEditor(var Key: Word; Shift: TShiftState);
+    procedure EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    function ScaleDIP(APixels: Single): Single;
     procedure SetRowCount(Value: Integer);
     procedure SetRowHeight(Value: Integer);
     procedure SetHeaderHeight(Value: Integer);
@@ -93,12 +136,26 @@ type
     procedure WMVScroll(var Message: TWMVScroll); message WM_VSCROLL;
     procedure CMMouseWheel(var Message: TCMMouseWheel); message CM_MOUSEWHEEL;
     procedure WMLButtonDblClk(var Message: TWMLButtonDblClk); message WM_LBUTTONDBLCLK;
+    procedure WMChar(var Message: TWMChar); message WM_CHAR;
+    procedure WMGetObject(var Message: TMessage); message WM_GETOBJECT;
+    function InitUIAutomationProvider: IRawElementProviderSimple; override;
+
+    // IHbAutomationHost
+    procedure RegisterProvider(AProvider: TObject);
+    procedure UnregisterProvider(AProvider: TObject);
+    function GetAutomationProvider: IRawElementProviderSimple;
+
+    // IHbGridCellHost
+    function GetCellText(ARow, ACol: Integer): string;
+    function SetCellText(ARow, ACol: Integer; const AValue: string): HResult;
+    function IsCellReadOnly(ARow, ACol: Integer): Boolean;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     procedure AddColumn(const AField, ATitle: string; AWidth: Integer = 120;
-      AType: THbGridColumnType = gctText; AAlign: TAlignment = taLeftJustify);
+      AType: THbGridColumnType = gctText; AAlign: TAlignment = taLeftJustify;
+      AFillWeight: Single = 1.0; AIsReadOnly: Boolean = False);
     procedure ClearColumns;
 
     function ComputeSelectionStats: THbGridStats;
@@ -106,6 +163,27 @@ type
     procedure SelectRange(AStartRow, AEndRow: Integer);
     procedure ClearSelection;
     procedure ScrollToRow(ARow: Integer);
+
+    // Layout & Fill
+    procedure AutoFitColumns(AFillClientWidth: Boolean = True);
+
+    // Cell Editing
+    function StartEdit(ARow, ACol: Integer): Boolean;
+    procedure SetEditText(const ANewText: string);
+    function CommitEdit: Boolean;
+    procedure CancelEdit;
+    function IsEditing: Boolean;
+    property EditState: THbCellEditState read FEditState;
+
+    // Unsaved Changes
+    function HasUnsavedChanges: Boolean;
+    function IsCellUnsaved(ARow, ACol: Integer): Boolean;
+    function GetUnsavedCellCount: Integer;
+    procedure ClearUnsavedChanges;
+    function GetCellTextEffective(ARow, ACol: Integer): string;
+
+    // Coordinates & Hit Testing
+    function GetCellAt(X, Y: Integer; out ARow, ACol: Integer): Boolean;
 
     // IHbTouchpoint methods
     function GetID: string;
@@ -119,36 +197,56 @@ type
     procedure ExecuteFallbackAction;
     procedure RecordGridInteraction(const AAction: string; ARowIndex: Integer);
 
+    procedure SaveStateToManager(AManager: THbDisplayStateManager; const AGridId: string);
+    procedure LoadStateFromManager(AManager: THbDisplayStateManager; const AGridId: string);
+    function CreateGridProvider: TObject;
+
     property Columns: TList<THbGridColumnDef> read FColumns;
     property SelectedRows: TList<Integer> read FSelectedRows;
+    property SelectedCol: Integer read FSelectedCol write FSelectedCol;
     property Selection: THbGridSelection read FSelection write FSelection;
     property ScrollTopRow: Integer read FScrollTopRow write ScrollToRow;
     property TouchpointId: string read FTouchpointId write FTouchpointId;
     property SurfaceId: string read FSurfaceId write FSurfaceId;
+    property DataState: THbDataState read FDataState write SetDataState;
+    property SelectionManager: THbSelectionManager read FSelectionManager write FSelectionManager;
+    property CommandRouter: THbCommandRouter read FCommandRouter write FCommandRouter;
   published
     property Align;
     property Anchors;
     property RowCount: Integer read FRowCount write SetRowCount default 0;
     property RowHeight: Integer read FRowHeight write SetRowHeight default 34;
     property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default 36;
+    property FillColumnsToClientWidth: Boolean read FFillColumnsToClientWidth write FFillColumnsToClientWidth default False;
+    property EmptyStateTitle: string read FEmptyStateTitle write FEmptyStateTitle;
+    property EmptyStateHint: string read FEmptyStateHint write FEmptyStateHint;
     property OnGetCellText: THbGetCellTextEvent read FOnGetCellText write FOnGetCellText;
     property OnGetCellFloat: THbGetCellFloatEvent read FOnGetCellFloat write FOnGetCellFloat;
     property OnGetCellBool: THbGetCellBoolEvent read FOnGetCellBool write FOnGetCellBool;
     property OnCellToggle: THbCellToggleEvent read FOnCellToggle write FOnCellToggle;
+    property OnCellValidate: THbCellValidateEvent read FOnCellValidate write FOnCellValidate;
+    property OnCellCommit: THbCellCommitEvent read FOnCellCommit write FOnCellCommit;
+    property OnCellCancel: THbCellCancelEvent read FOnCellCancel write FOnCellCancel;
+    property OnColumnSort: THbGridSortEvent read FOnColumnSort write FOnColumnSort;
     property OnClick;
     property OnDblClick;
     property Enabled;
     property Visible;
-    property TabStop;
+    property TabStop default True;
   end;
 
   THbGrid = THbDataGrid;
 
 implementation
 
-function ScaleDIP(APixels: Single): Single;
+function THbDataGrid.MakeCellKey(ARow, ACol: Integer): Int64;
 begin
-  Result := APixels * (Screen.PixelsPerInch / 96.0);
+  Result := (Int64(ARow) shl 32) or (Cardinal(ACol));
+end;
+
+function THbDataGrid.ScaleDIP(APixels: Single): Single;
+begin
+  Result := APixels * (CurrentPPI / 96.0);
 end;
 
 { THbDataGrid }
@@ -162,22 +260,103 @@ begin
   FRowHeight := 34;
   FHeaderHeight := 36;
   FScrollTopRow := 0;
+  FSelectedCol := 0;
   FColumns := TList<THbGridColumnDef>.Create;
   FSelectedRows := TList<Integer>.Create;
+  FUnsavedCells := TDictionary<Int64, string>.Create;
+  FEditState := THbCellEditState.Idle;
   FSelection.StartRow := -1;
   FSelection.EndRow := -1;
   FSelection.StartCol := -1;
   FSelection.EndCol := -1;
 
+  FEmptyStateTitle := '暂无数据';
+  FEmptyStateHint := '当前筛选或查询结果为空';
+  FFillColumnsToClientWidth := False;
+
   DoubleBuffered := True;
   TabStop := True;
+  FRegisteredProviders := TList<TObject>.Create;
+
+  FEditor := TEdit.Create(Self);
+  FEditor.Parent := Self;
+  FEditor.BorderStyle := bsNone;
+  FEditor.Ctl3D := False;
+  FEditor.Visible := False;
+  FEditor.OnKeyDown := EditorKeyDown;
 end;
 
 destructor THbDataGrid.Destroy;
+var
+  Prov: TObject;
 begin
+  if Assigned(FRegisteredProviders) then
+  begin
+    for Prov in FRegisteredProviders.ToArray do
+    begin
+      if Prov is THbBaseAutomationProvider then
+        THbBaseAutomationProvider(Prov).Disconnect;
+    end;
+    FRegisteredProviders.Free;
+    FRegisteredProviders := nil;
+  end;
+  FExportedGridProvider := nil;
+  FUnsavedCells.Free;
   FSelectedRows.Free;
   FColumns.Free;
-  inherited;
+  inherited Destroy;
+end;
+
+/// <summary>
+/// Value as it stands outside the open edit buffer: the pending (unsaved) overlay
+/// if one exists, otherwise the source value. The commit gate compares against
+/// this, never against the live editor text, otherwise a session that re-types
+/// the same value would compare a cell against itself.
+/// </summary>
+function THbDataGrid.BaseCellText(ARow, ACol: Integer): string;
+var
+  Key: Int64;
+begin
+  Key := MakeCellKey(ARow, ACol);
+  if FUnsavedCells.TryGetValue(Key, Result) then
+    Exit;
+  Result := '';
+  if Assigned(FOnGetCellText) then
+    FOnGetCellText(Self, ARow, ACol, Result);
+end;
+
+function THbDataGrid.CellBounds(ARow, ACol: Integer): TRect;
+var
+  C, CurX: Integer;
+begin
+  Result := Rect(0, 0, 0, 0);
+  if (ARow < 0) or (ARow >= FRowCount) or (ACol < 0) or (ACol >= FColumns.Count) then
+    Exit;
+  CurX := 0;
+  for C := 0 to ACol - 1 do
+    if FColumns[C].Visible then
+      Inc(CurX, FColumns[C].Width);
+  Result := Rect(CurX + 2, FHeaderHeight + (ARow - FScrollTopRow) * FRowHeight + 2,
+    CurX + FColumns[ACol].Width - 2,
+    FHeaderHeight + (ARow - FScrollTopRow + 1) * FRowHeight - 2);
+end;
+
+procedure THbDataGrid.PositionEditor;
+var
+  B: TRect;
+  Tokens: THbTokens;
+begin
+  if not FEditState.IsEditing then
+    Exit;
+  B := CellBounds(FEditState.Row, FEditState.Col);
+  Tokens := THbTheme.Tokens;
+  FEditor.SetBounds(B.Left, B.Top, B.Right - B.Left, B.Bottom - B.Top);
+  FEditor.Color := ColorToRGB(AlphaColorToColor(Tokens.Surface));
+  FEditor.Font.Name := Tokens.FontFamily;
+  FEditor.Font.Color := ColorToRGB(AlphaColorToColor(Tokens.Ink));
+  FEditor.Font.Height := -Round(ScaleDIP(Tokens.SizeS));
+  FEditor.Visible := True;
+  FEditor.BringToFront;
 end;
 
 procedure THbDataGrid.SetRowCount(Value: Integer);
@@ -185,6 +364,8 @@ begin
   if FRowCount <> Value then
   begin
     FRowCount := Value;
+    if FRowCount = 0 then
+      FSelectedRows.Clear;
     UpdateScrollBars;
     Invalidate;
   end;
@@ -248,24 +429,32 @@ begin
   MaxTop := Max(0, FRowCount - VisRows);
   FScrollTopRow := EnsureRange(ARow, 0, MaxTop);
   UpdateScrollBars;
+  PositionEditor;
   Invalidate;
 end;
 
 procedure THbDataGrid.Resize;
 begin
-  inherited;
+  inherited Resize;
+  if FFillColumnsToClientWidth then
+    AutoFitColumns(True);
   UpdateScrollBars;
+  PositionEditor;
 end;
 
 procedure THbDataGrid.WMLButtonDblClk(var Message: TWMLButtonDblClk);
+var
+  R, C: Integer;
 begin
   inherited;
+  if GetCellAt(Message.XPos, Message.YPos, R, C) then
+    StartEdit(R, C);
   DblClick;
 end;
 
 procedure THbDataGrid.CreateWnd;
 begin
-  inherited;
+  inherited CreateWnd;
   FRowHeight := Round(ScaleDIP(34.0));
   FHeaderHeight := Round(ScaleDIP(36.0));
   UpdateScrollBars;
@@ -308,20 +497,13 @@ begin
 end;
 
 procedure THbDataGrid.AddColumn(const AField, ATitle: string; AWidth: Integer;
-  AType: THbGridColumnType; AAlign: TAlignment);
+  AType: THbGridColumnType; AAlign: TAlignment; AFillWeight: Single; AIsReadOnly: Boolean);
 var
   Col: THbGridColumnDef;
 begin
-  Col.Field := AField;
-  Col.Title := ATitle;
-  Col.Width := AWidth;
-  Col.ColType := AType;
-  Col.Alignment := AAlign;
-  Col.IsFrozen := False;
-  Col.IsSortable := True;
-  Col.IsFilterable := True;
-  Col.SortOrder := gsoNone;
-  Col.Visible := True;
+  Col := THbGridColumnDef.Create(AField, ATitle, AWidth, AType, AAlign);
+  Col.FillWeight := AFillWeight;
+  Col.IsReadOnly := AIsReadOnly;
   FColumns.Add(Col);
   Invalidate;
 end;
@@ -330,6 +512,232 @@ procedure THbDataGrid.ClearColumns;
 begin
   FColumns.Clear;
   Invalidate;
+end;
+
+procedure THbDataGrid.AutoFitColumns(AFillClientWidth: Boolean);
+var
+  TotalFixedW, TotalWeight: Single;
+  AvailW, RemainW: Single;
+  C, VisCount: Integer;
+  Col: THbGridColumnDef;
+  AllocW: Integer;
+  VScrollW: Integer;
+begin
+  if FColumns.Count = 0 then
+    Exit;
+
+  VScrollW := 0;
+  if FRowCount * FRowHeight > Height - FHeaderHeight then
+    VScrollW := GetSystemMetrics(SM_CXVSCROLL);
+
+  if (Parent = nil) and not HandleAllocated then
+    AvailW := Width - VScrollW - 2
+  else
+    AvailW := ClientWidth - VScrollW - 2;
+  if AvailW <= 0 then
+    Exit;
+
+  TotalFixedW := 0;
+  TotalWeight := 0;
+  VisCount := 0;
+
+  for C := 0 to FColumns.Count - 1 do
+  begin
+    if FColumns[C].Visible then
+    begin
+      Inc(VisCount);
+      if FColumns[C].FillWeight > 0 then
+        TotalWeight := TotalWeight + FColumns[C].FillWeight
+      else
+        TotalFixedW := TotalFixedW + FColumns[C].Width;
+    end;
+  end;
+
+  if (TotalWeight > 0) and AFillClientWidth then
+  begin
+    RemainW := AvailW - TotalFixedW;
+    if RemainW < VisCount * 40 then
+      RemainW := VisCount * 40;
+
+    for C := 0 to FColumns.Count - 1 do
+    begin
+      if FColumns[C].Visible and (FColumns[C].FillWeight > 0) then
+      begin
+        Col := FColumns[C];
+        AllocW := Round((Col.FillWeight / TotalWeight) * RemainW);
+        if AllocW < Col.MinWidth then
+          AllocW := Col.MinWidth;
+        Col.Width := AllocW;
+        FColumns[C] := Col;
+      end;
+    end;
+  end;
+
+  Invalidate;
+end;
+
+function THbDataGrid.GetCellAt(X, Y: Integer; out ARow, ACol: Integer): Boolean;
+var
+  C: Integer;
+  CurX: Integer;
+begin
+  ARow := -1;
+  ACol := -1;
+  if (Y > FHeaderHeight) and (FRowHeight > 0) then
+  begin
+    ARow := FScrollTopRow + (Y - FHeaderHeight) div FRowHeight;
+    if (ARow >= 0) and (ARow < FRowCount) then
+    begin
+      CurX := 0;
+      for C := 0 to FColumns.Count - 1 do
+      begin
+        if FColumns[C].Visible then
+        begin
+          if (X >= CurX) and (X < CurX + FColumns[C].Width) then
+          begin
+            ACol := C;
+            Exit(True);
+          end;
+          Inc(CurX, FColumns[C].Width);
+        end;
+      end;
+    end;
+  end;
+  Result := False;
+end;
+
+function THbDataGrid.StartEdit(ARow, ACol: Integer): Boolean;
+begin
+  Result := False;
+  if (ARow < 0) or (ARow >= FRowCount) or (ACol < 0) or (ACol >= FColumns.Count) then
+    Exit;
+  if FColumns[ACol].IsReadOnly then
+    Exit;
+  if FEditState.IsEditing then
+    CommitEdit;
+
+  FEditState := THbCellEditState.Start(ARow, ACol, GetCellTextEffective(ARow, ACol));
+  FSelectedCol := ACol;
+  SelectRow(ARow, False);
+  FEditor.Text := FEditState.OriginalText;
+  PositionEditor;
+  if IsWindowVisible(Handle) and FEditor.CanFocus then
+    FEditor.SetFocus;
+  FEditor.SelStart := Length(FEditor.Text);
+  FEditor.SelLength := 0;
+  Invalidate;
+  Result := True;
+end;
+
+procedure THbDataGrid.SetEditText(const ANewText: string);
+begin
+  if FEditState.IsEditing then
+    FEditor.Text := ANewText;
+end;
+
+/// <summary>
+/// The single domain gate every cell write must pass: UIA ValuePattern,
+/// programmatic SetCellText and the keyboard commit path all call this and get
+/// the same decision. The previous value is read before the write, so a commit
+/// callback can never observe new-as-old.
+/// </summary>
+function THbDataGrid.TryCommitCellValue(ARow, ACol: Integer; const ANewValue: string;
+  out AFailure: string): Boolean;
+var
+  OldValue: string;
+  CanCommit: Boolean;
+begin
+  AFailure := '';
+  if (ARow < 0) or (ARow >= FRowCount) or (ACol < 0) or (ACol >= FColumns.Count) then
+  begin
+    AFailure := 'CELL_OUT_OF_RANGE';
+    Exit(False);
+  end;
+  if FColumns[ACol].IsReadOnly then
+  begin
+    AFailure := 'CELL_READ_ONLY';
+    Exit(False);
+  end;
+
+  CanCommit := True;
+  if Assigned(FOnCellValidate) then
+    FOnCellValidate(Self, ARow, ACol, ANewValue, CanCommit);
+  if not CanCommit then
+  begin
+    AFailure := 'CELL_VALIDATION_REJECTED';
+    Exit(False);
+  end;
+
+  OldValue := BaseCellText(ARow, ACol);
+  if OldValue = ANewValue then
+    Exit(True);
+
+  FUnsavedCells.AddOrSetValue(MakeCellKey(ARow, ACol), ANewValue);
+  if Assigned(FOnCellCommit) then
+    FOnCellCommit(Self, ARow, ACol, OldValue, ANewValue);
+  Invalidate;
+  Result := True;
+end;
+
+procedure THbDataGrid.EndEditSession;
+begin
+  FEditor.Visible := False;
+  FEditState := THbCellEditState.Idle;
+  Invalidate;
+end;
+
+function THbDataGrid.CommitEdit: Boolean;
+var
+  Reason: string;
+begin
+  if not FEditState.IsEditing then
+    Exit(False);
+  Result := TryCommitCellValue(FEditState.Row, FEditState.Col, FEditor.Text, Reason);
+  if Result then
+    EndEditSession;
+end;
+
+procedure THbDataGrid.CancelEdit;
+begin
+  if FEditState.IsEditing then
+  begin
+    if Assigned(FOnCellCancel) then
+      FOnCellCancel(Self, FEditState.Row, FEditState.Col);
+    EndEditSession;
+  end;
+end;
+
+function THbDataGrid.IsEditing: Boolean;
+begin
+  Result := FEditState.IsEditing;
+end;
+
+function THbDataGrid.HasUnsavedChanges: Boolean;
+begin
+  Result := (FUnsavedCells.Count > 0);
+end;
+
+function THbDataGrid.IsCellUnsaved(ARow, ACol: Integer): Boolean;
+begin
+  Result := FUnsavedCells.ContainsKey(MakeCellKey(ARow, ACol));
+end;
+
+function THbDataGrid.GetUnsavedCellCount: Integer;
+begin
+  Result := FUnsavedCells.Count;
+end;
+
+procedure THbDataGrid.ClearUnsavedChanges;
+begin
+  FUnsavedCells.Clear;
+  Invalidate;
+end;
+
+function THbDataGrid.GetCellTextEffective(ARow, ACol: Integer): string;
+begin
+  if FEditState.IsEditing and (FEditState.Row = ARow) and (FEditState.Col = ACol) then
+    Exit(FEditor.Text);
+  Result := BaseCellText(ARow, ACol);
 end;
 
 procedure THbDataGrid.SelectRow(ARowIndex: Integer; AAddToSelection: Boolean);
@@ -343,6 +751,14 @@ begin
       FSelectedRows.Add(ARowIndex);
     FSelection.StartRow := ARowIndex;
     FSelection.EndRow := ARowIndex;
+
+    if Assigned(FSelectionManager) then
+    begin
+      if not AAddToSelection then
+        FSelectionManager.DeselectAll;
+      FSelectionManager.SetChecked(THbScopeKey.Create('grid', 'row', IntToStr(ARowIndex)), True);
+      FSelectionManager.SetFocus(ARowIndex, THbScopeKey.Create('grid', 'row', IntToStr(ARowIndex)));
+    end;
   end;
   Invalidate;
   RecordGridInteraction('SelectRow', ARowIndex);
@@ -351,6 +767,7 @@ end;
 procedure THbDataGrid.SelectRange(AStartRow, AEndRow: Integer);
 var
   LowRow, HighRow, R: Integer;
+  RangeKeys: TArray<THbScopeKey>;
 begin
   FSelectedRows.Clear;
   if FRowCount <= 0 then
@@ -361,6 +778,15 @@ begin
     FSelectedRows.Add(R);
   FSelection.StartRow := LowRow;
   FSelection.EndRow := HighRow;
+
+  if Assigned(FSelectionManager) then
+  begin
+    SetLength(RangeKeys, HighRow - LowRow + 1);
+    for R := LowRow to HighRow do
+      RangeKeys[R - LowRow] := THbScopeKey.Create('grid', 'row', IntToStr(R));
+    FSelectionManager.SelectRange(LowRow, HighRow, RangeKeys, False);
+  end;
+
   Invalidate;
   RecordGridInteraction('SelectRange', LowRow);
 end;
@@ -370,6 +796,8 @@ begin
   FSelectedRows.Clear;
   FSelection.StartRow := -1;
   FSelection.EndRow := -1;
+  if Assigned(FSelectionManager) then
+    FSelectionManager.DeselectAll;
   Invalidate;
   RecordGridInteraction('ClearSelection', -1);
 end;
@@ -404,10 +832,9 @@ begin
           if (Result.NumericCount = 1) or (ValFloat > Result.MaxValue) then
             Result.MaxValue := ValFloat;
         end
-        else if Assigned(FOnGetCellText) then
+        else
         begin
-          ValStr := '';
-          FOnGetCellText(Self, R, C, ValStr);
+          ValStr := GetCellTextEffective(R, C);
           if TryStrToFloat(ValStr, ValFloat) then
           begin
             Inc(Result.NumericCount);
@@ -454,6 +881,8 @@ var
   CurX: Single;
   CurVal: Boolean;
   ValStr: string;
+  Col: THbGridColumnDef;
+  NewSort: THbGridSortOrder;
 begin
   try
     if CanFocus then
@@ -463,34 +892,60 @@ begin
   if Assigned(OnMouseDown) then
     OnMouseDown(Self, Button, Shift, X, Y);
 
-  if (Y > FHeaderHeight) and (FRowHeight > 0) then
+  // 1. Column Header Click (Sort)
+  if Y <= FHeaderHeight then
   begin
-    ClickedRow := FScrollTopRow + (Y - FHeaderHeight) div FRowHeight;
-    if (ClickedRow >= 0) and (ClickedRow < FRowCount) then
+    NewSort := gsoNone;
+    CurX := 0.0;
+    for C := 0 to FColumns.Count - 1 do
     begin
-      // Hit-test columns
-      ClickedCol := -1;
-      CurX := 0.0;
-      for C := 0 to FColumns.Count - 1 do
+      if FColumns[C].Visible then
       begin
         if (X >= CurX) and (X < CurX + FColumns[C].Width) then
         begin
-          ClickedCol := C;
-          Break;
+          if FColumns[C].IsSortable then
+          begin
+            Col := FColumns[C];
+            case Col.SortOrder of
+              gsoNone:      NewSort := gsoAscending;
+              gsoAscending: NewSort := gsoDescending;
+              gsoDescending: NewSort := gsoNone;
+            end;
+            Col.SortOrder := NewSort;
+            FColumns[C] := Col;
+
+            if Assigned(FOnColumnSort) then
+              FOnColumnSort(Self, C, NewSort);
+
+            Invalidate;
+          end;
+          Exit;
         end;
         CurX := CurX + FColumns[C].Width;
       end;
+    end;
+    Exit;
+  end;
 
-      // Handle interactive cell toggle
-      if (ClickedCol >= 0) and (FColumns[ClickedCol].ColType in [gctToggleSwitch, gctCheckbox]) then
+  // 2. Cell Click
+  if (Y > FHeaderHeight) and (FRowHeight > 0) then
+  begin
+    if FEditState.IsEditing then
+      CommitEdit;
+
+    if GetCellAt(X, Y, ClickedRow, ClickedCol) then
+    begin
+      FSelectedCol := ClickedCol;
+
+      // Toggle switch / checkbox
+      if FColumns[ClickedCol].ColType in [gctToggleSwitch, gctCheckbox] then
       begin
         CurVal := False;
         if Assigned(FOnGetCellBool) then
           FOnGetCellBool(Self, ClickedRow, ClickedCol, CurVal)
-        else if Assigned(FOnGetCellText) then
+        else
         begin
-          ValStr := '';
-          FOnGetCellText(Self, ClickedRow, ClickedCol, ValStr);
+          ValStr := GetCellTextEffective(ClickedRow, ClickedCol);
           CurVal := SameText(ValStr, '1') or SameText(ValStr, 'true') or SameText(ValStr, 'on');
         end;
 
@@ -513,29 +968,142 @@ procedure THbDataGrid.KeyDown(var Key: Word; Shift: TShiftState);
 var
   FirstRow, LastRow: Integer;
 begin
-  inherited;
-  if (Key = VK_DOWN) and (FSelectedRows.Count > 0) then
+  inherited KeyDown(Key, Shift);
+
+  if FEditState.IsEditing then
   begin
-    LastRow := FSelectedRows[FSelectedRows.Count - 1];
-    if LastRow < FRowCount - 1 then
-      SelectRow(LastRow + 1, ssShift in Shift);
-  end
-  else if (Key = VK_UP) and (FSelectedRows.Count > 0) then
-  begin
-    FirstRow := FSelectedRows[0];
-    if FirstRow > 0 then
-      SelectRow(FirstRow - 1, ssShift in Shift);
+    // 编辑会话期间网格不再模拟光标/选区/删除：按键原样交给就地编辑控件，
+    // 由 Windows 编辑控件维护真实光标、选区、删除与剪贴板语义。
+    RelayKeyToEditor(Key, Shift);
+    Key := 0;
+    Exit;
   end;
+
+  case Key of
+    VK_DOWN:
+      begin
+        if FSelectedRows.Count > 0 then
+        begin
+          LastRow := FSelectedRows[FSelectedRows.Count - 1];
+          if LastRow < FRowCount - 1 then
+            SelectRow(LastRow + 1, ssShift in Shift);
+        end
+        else if FRowCount > 0 then
+          SelectRow(0, False);
+      end;
+
+    VK_UP:
+      begin
+        if FSelectedRows.Count > 0 then
+        begin
+          FirstRow := FSelectedRows[0];
+          if FirstRow > 0 then
+            SelectRow(FirstRow - 1, ssShift in Shift);
+        end;
+      end;
+
+    VK_LEFT:
+      begin
+        if FSelectedCol > 0 then
+        begin
+          Dec(FSelectedCol);
+          Invalidate;
+        end;
+      end;
+
+    VK_RIGHT:
+      begin
+        if FSelectedCol < FColumns.Count - 1 then
+        begin
+          Inc(FSelectedCol);
+          Invalidate;
+        end;
+      end;
+
+    VK_RETURN, VK_F2:
+      begin
+        if (FSelectedRows.Count > 0) and (FSelectedCol >= 0) and (FSelectedCol < FColumns.Count) then
+          StartEdit(FSelectedRows[0], FSelectedCol);
+      end;
+  end;
+end;
+
+procedure THbDataGrid.RelayKeyToEditor(var Key: Word; Shift: TShiftState);
+var
+  KS: TKeyboardState;
+  PrevShift, PrevCtrl, PrevMenu: Byte;
+begin
+  if not FEditor.HandleAllocated then
+    Exit;
+  // 合成按键（父级转发、自动化夹具）不携带真实键盘状态，而 Windows 编辑控件靠
+  // GetKeyState 判定是否扩展选区，故按参数声明的修饰键临时写入线程键盘状态。
+  GetKeyboardState(KS);
+  PrevShift := KS[VK_SHIFT];
+  PrevCtrl := KS[VK_CONTROL];
+  PrevMenu := KS[VK_MENU];
+  if ssShift in Shift then
+    KS[VK_SHIFT] := $80
+  else
+    KS[VK_SHIFT] := KS[VK_SHIFT] and $7F;
+  if ssCtrl in Shift then
+    KS[VK_CONTROL] := $80
+  else
+    KS[VK_CONTROL] := KS[VK_CONTROL] and $7F;
+  if ssAlt in Shift then
+    KS[VK_MENU] := $80
+  else
+    KS[VK_MENU] := KS[VK_MENU] and $7F;
+  SetKeyboardState(KS);
+  try
+    SendMessage(FEditor.Handle, WM_KEYDOWN, Key, 1);
+    SendMessage(FEditor.Handle, WM_KEYUP, Key, $C0000001);
+  finally
+    KS[VK_SHIFT] := PrevShift;
+    KS[VK_CONTROL] := PrevCtrl;
+    KS[VK_MENU] := PrevMenu;
+    SetKeyboardState(KS);
+  end;
+end;
+
+procedure THbDataGrid.EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if not FEditState.IsEditing then
+    Exit;
+  case Key of
+    VK_RETURN: CommitEdit;
+    VK_ESCAPE: CancelEdit;
+  else
+    Exit;
+  end;
+  Key := 0;
+end;
+
+procedure THbDataGrid.WMChar(var Message: TWMChar);
+begin
+  if not FEditState.IsEditing then
+  begin
+    inherited;
+    Exit;
+  end;
+  case Message.CharCode of
+    13: CommitEdit;
+    27: CancelEdit;
+  else
+    if FEditor.HandleAllocated then
+      // repeat count 非零，否则 Windows 编辑控件会忽略该字符
+      SendMessage(FEditor.Handle, WM_CHAR, Message.CharCode, 1);
+  end;
+  Message.Result := 0;
 end;
 
 procedure THbDataGrid.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushBg, BrushHdr, BrushRowAlt, BrushSel, BrushInk, BrushMuted, BrushTrack, BrushFill: TGPSolidBrush;
-  PenBorder, PenDiv, PenRowDiv: TGPPen;
+  BrushBg, BrushHdr, BrushRowAlt, BrushSel, BrushInk, BrushMuted, BrushTrack, BrushFill, BrushWarning: TGPSolidBrush;
+  PenBorder, PenDiv, PenRowDiv, PenFocus: TGPPen;
   FontFamily: TGPFontFamily;
-  FontHdr, FontCell: TGPFont;
+  FontHdr, FontCell, FontEmptyTitle, FontEmptyHint: TGPFont;
   StrFmtNear, StrFmtFar, StrFmtCenter: TGPStringFormat;
   CurX, CurY, FillW: Single;
   C, R, VisibleRows: Integer;
@@ -546,6 +1114,9 @@ var
   HdrRect, ColRect, RowRect, BarTrack, CellRect, PillR, BoxR: TGPRectF;
   Path: TGPGraphicsPath;
   KnobDiameter, KnobX, KnobY, BoxSz: Single;
+  SortSymbol: string;
+  EmptyRect: TGPRectF;
+  Pts: array[0..2] of TGPPointF;
 begin
   Tokens := THbTheme.Tokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
@@ -568,11 +1139,17 @@ begin
     try
       FontHdr := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
       FontCell := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
+      FontEmptyTitle := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
+      FontEmptyHint := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
+
       BrushHdr := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
       BrushRowAlt := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
       BrushSel := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary, 40));
       BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
       BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
+      BrushWarning := TGPSolidBrush.Create(MakeColor(255, 245, 158, 11)); // Amber 500 for unsaved
+      PenFocus := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2.0);
+
       StrFmtNear := TGPStringFormat.Create;
       StrFmtFar := TGPStringFormat.Create;
       StrFmtCenter := TGPStringFormat.Create;
@@ -591,9 +1168,21 @@ begin
         CurX := 0.0;
         for C := 0 to FColumns.Count - 1 do
         begin
+          if not FColumns[C].Visible then
+            Continue;
+
           Col := FColumns[C];
           ColRect := MakeRect(CurX + 8.0, 0.0, Single(Col.Width) - 16.0, Single(FHeaderHeight));
-          Graphics.DrawString(Col.Title, Length(Col.Title), FontHdr, ColRect, StrFmtNear, BrushInk);
+
+          // Draw Title & Sort Arrow
+          SortSymbol := '';
+          if Col.SortOrder = gsoAscending then
+            SortSymbol := ' ▲'
+          else if Col.SortOrder = gsoDescending then
+            SortSymbol := ' ▼';
+
+          Graphics.DrawString(Col.Title + SortSymbol, Length(Col.Title + SortSymbol),
+            FontHdr, ColRect, StrFmtNear, BrushInk);
 
           PenDiv := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
           try
@@ -604,7 +1193,20 @@ begin
           CurX := CurX + Col.Width;
         end;
 
-        // 2. Draw Virtual Rows
+        // 2. Draw Empty State if RowCount = 0
+        if FRowCount = 0 then
+        begin
+          EmptyRect := MakeRect(0.0, Single(FHeaderHeight) + 40.0, Single(Width), 60.0);
+          Graphics.DrawString(FEmptyStateTitle, Length(FEmptyStateTitle),
+            FontEmptyTitle, EmptyRect, StrFmtCenter, BrushInk);
+
+          EmptyRect.Y := EmptyRect.Y + 28.0;
+          Graphics.DrawString(FEmptyStateHint, Length(FEmptyStateHint),
+            FontEmptyHint, EmptyRect, StrFmtCenter, BrushMuted);
+          Exit;
+        end;
+
+        // 3. Draw Virtual Rows
         if FRowHeight > 0 then
           VisibleRows := (Height - FHeaderHeight) div FRowHeight + 2
         else
@@ -618,7 +1220,7 @@ begin
           CurY := FHeaderHeight + (R - FScrollTopRow) * FRowHeight;
           RowRect := MakeRect(0.0, CurY, Single(Width), Single(FRowHeight));
 
-          // Selection / Hover background
+          // Selection / Alternating background
           if FSelectedRows.Contains(R) then
             Graphics.FillRectangle(BrushSel, RowRect)
           else if (R mod 2 = 1) then
@@ -628,13 +1230,13 @@ begin
           CurX := 0.0;
           for C := 0 to FColumns.Count - 1 do
           begin
+            if not FColumns[C].Visible then
+              Continue;
+
             Col := FColumns[C];
-            CellText := '';
+            CellText := GetCellTextEffective(R, C);
             CellFloat := 0.0;
             CellBool := False;
-
-            if Assigned(FOnGetCellText) then
-              FOnGetCellText(Self, R, C, CellText);
 
             if Assigned(FOnGetCellBool) then
               FOnGetCellBool(Self, R, C, CellBool)
@@ -644,7 +1246,6 @@ begin
             case Col.ColType of
               gctToggleSwitch:
               begin
-                // Inline Pill Switch
                 PillR := MakeRect(CurX + 8.0, CurY + (FRowHeight - 18.0) * 0.5, 32.0, 18.0);
                 Path := CreateRoundRectPath(PillR, 9.0);
                 try
@@ -694,7 +1295,6 @@ begin
 
               gctCheckbox:
               begin
-                // Inline Checkbox
                 BoxSz := 16.0;
                 BoxR := MakeRect(CurX + 8.0, CurY + (FRowHeight - BoxSz) * 0.5, BoxSz, BoxSz);
                 Path := CreateRoundRectPath(BoxR, 3.0);
@@ -747,7 +1347,7 @@ begin
               begin
                 if Assigned(FOnGetCellFloat) then
                   FOnGetCellFloat(Self, R, C, CellFloat);
-                // Draw HeatBar
+
                 BarTrack := MakeRect(CurX + 8.0, CurY + FRowHeight - 8.0, Single(Col.Width) - 16.0, 4.0);
                 BrushTrack := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
                 BrushFill := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
@@ -768,8 +1368,25 @@ begin
               else
               begin
                 CellRect := MakeRect(CurX + 8.0, CurY, Single(Col.Width) - 16.0, Single(FRowHeight));
-                Graphics.DrawString(CellText, Length(CellText), FontCell, CellRect, StrFmtNear, BrushInk);
+                if not (FEditor.Visible and FEditState.IsEditing and
+                        (FEditState.Row = R) and (FEditState.Col = C)) then
+                  Graphics.DrawString(CellText, Length(CellText), FontCell, CellRect, StrFmtNear, BrushInk);
               end;
+            end;
+
+            // Draw Unsaved Changes Marker (Amber Corner Triangle)
+            if IsCellUnsaved(R, C) then
+            begin
+              Pts[0] := MakePoint(CurX + Col.Width - 7.0, CurY);
+              Pts[1] := MakePoint(CurX + Col.Width - 1.0, CurY);
+              Pts[2] := MakePoint(CurX + Col.Width - 1.0, CurY + 6.0);
+              Graphics.FillPolygon(BrushWarning, PGPPointF(@Pts[0]), 3);
+            end;
+
+            // Draw Active Editing Focus Ring
+            if FEditState.IsEditing and (FEditState.Row = R) and (FEditState.Col = C) then
+            begin
+              Graphics.DrawRectangle(PenFocus, CurX + 1.0, CurY + 1.0, Single(Col.Width) - 2.0, Single(FRowHeight) - 2.0);
             end;
 
             CurX := CurX + Col.Width;
@@ -785,6 +1402,8 @@ begin
         end;
 
       finally
+        PenFocus.Free;
+        BrushWarning.Free;
         StrFmtCenter.Free;
         StrFmtFar.Free;
         StrFmtNear.Free;
@@ -793,6 +1412,8 @@ begin
         BrushSel.Free;
         BrushRowAlt.Free;
         BrushHdr.Free;
+        FontEmptyHint.Free;
+        FontEmptyTitle.Free;
         FontCell.Free;
         FontHdr.Free;
       end;
@@ -874,6 +1495,150 @@ begin
   Ev.ActionType := AAction;
   Ev.ExitPosition := 'Row:' + IntToStr(ARowIndex);
   THbTouchpointEngine.RecordEvidence(Ev);
+end;
+
+procedure THbDataGrid.SetDataState(const Value: THbDataState);
+begin
+  FDataState := Value;
+  if FDataState.Title <> '' then
+    FEmptyStateTitle := FDataState.Title;
+  if FDataState.Hint <> '' then
+    FEmptyStateHint := FDataState.Hint;
+  Invalidate;
+end;
+
+procedure THbDataGrid.SaveStateToManager(AManager: THbDisplayStateManager; const AGridId: string);
+var
+  Prefix: string;
+  I: Integer;
+begin
+  if AManager = nil then Exit;
+  Prefix := AGridId;
+  if Prefix = '' then Prefix := 'DataGrid';
+  AManager.RegisterField(THbStateFieldDef.Create(Prefix + '_scroll_top_row', ftInteger, '0'));
+  AManager.SetValue('grid', Prefix, Prefix + '_scroll_top_row', IntToStr(FScrollTopRow));
+  for I := 0 to FColumns.Count - 1 do
+  begin
+    AManager.RegisterField(THbStateFieldDef.Create(Prefix + '_' + FColumns[I].Field + '_width', ftInteger, '120'));
+    AManager.SetValue('grid', Prefix, Prefix + '_' + FColumns[I].Field + '_width', IntToStr(FColumns[I].Width));
+    AManager.RegisterField(THbStateFieldDef.Create(Prefix + '_' + FColumns[I].Field + '_sort', ftInteger, '0'));
+    AManager.SetValue('grid', Prefix, Prefix + '_' + FColumns[I].Field + '_sort', IntToStr(Ord(FColumns[I].SortOrder)));
+  end;
+end;
+
+procedure THbDataGrid.LoadStateFromManager(AManager: THbDisplayStateManager; const AGridId: string);
+var
+  Prefix, ValStr: string;
+  I, SortOrdVal: Integer;
+  Col: THbGridColumnDef;
+begin
+  if AManager = nil then Exit;
+  Prefix := AGridId;
+  if Prefix = '' then Prefix := 'DataGrid';
+  if AManager.GetValue('grid', Prefix, Prefix + '_scroll_top_row', ValStr) then
+    ScrollToRow(StrToIntDef(ValStr, 0));
+  for I := 0 to FColumns.Count - 1 do
+  begin
+    Col := FColumns[I];
+    if AManager.GetValue('grid', Prefix, Prefix + '_' + Col.Field + '_width', ValStr) then
+      Col.Width := StrToIntDef(ValStr, Col.Width);
+    if AManager.GetValue('grid', Prefix, Prefix + '_' + Col.Field + '_sort', ValStr) then
+    begin
+      SortOrdVal := StrToIntDef(ValStr, 0);
+      if (SortOrdVal >= Ord(Low(THbGridSortOrder))) and (SortOrdVal <= Ord(High(THbGridSortOrder))) then
+        Col.SortOrder := THbGridSortOrder(SortOrdVal);
+    end;
+    FColumns[I] := Col;
+  end;
+  Invalidate;
+end;
+
+procedure THbDataGrid.RegisterProvider(AProvider: TObject);
+begin
+  if Assigned(FRegisteredProviders) and Assigned(AProvider) and (not FRegisteredProviders.Contains(AProvider)) then
+    FRegisteredProviders.Add(AProvider);
+end;
+
+procedure THbDataGrid.UnregisterProvider(AProvider: TObject);
+begin
+  if AProvider = FExportedGridProvider then
+    FExportedGridProvider := nil;
+  if Assigned(FRegisteredProviders) then
+    FRegisteredProviders.Remove(AProvider);
+end;
+
+function THbDataGrid.GetAutomationProvider: IRawElementProviderSimple;
+var
+  O: TObject;
+begin
+  O := CreateGridProvider;
+  Supports(O, IRawElementProviderSimple, Result);
+end;
+
+function THbDataGrid.GetCellText(ARow, ACol: Integer): string;
+begin
+  Result := GetCellTextEffective(ARow, ACol);
+end;
+
+function THbDataGrid.IsCellReadOnly(ARow, ACol: Integer): Boolean;
+begin
+  if (ACol >= 0) and (ACol < FColumns.Count) then
+    Result := FColumns[ACol].IsReadOnly
+  else
+    Result := False;
+end;
+
+function THbDataGrid.SetCellText(ARow, ACol: Integer; const AValue: string): HResult;
+var
+  Reason: string;
+begin
+  if TryCommitCellValue(ARow, ACol, AValue, Reason) then
+    Exit(S_OK);
+  if Reason = 'CELL_OUT_OF_RANGE' then
+    Exit(HRESULT($80070057)); // E_INVALIDARG
+  // 只读与校验拒绝都必须回传失败，UIA 写入不能被翻译成成功
+  Exit(HRESULT($80070005)); // E_ACCESSDENIED
+end;
+
+function THbDataGrid.InitUIAutomationProvider: IRawElementProviderSimple;
+begin
+  Result := GetAutomationProvider;
+end;
+
+procedure THbDataGrid.WMGetObject(var Message: TMessage);
+var
+  SimpleProv: IRawElementProviderSimple;
+begin
+  if (DWORD(Message.LParam) = DWORD(UiaRootObjectId)) or (Message.LParam = -25) then
+  begin
+    SimpleProv := GetAutomationProvider;
+    if Assigned(SimpleProv) then
+      Message.Result := UiaReturnRawElementProvider(Handle, Message.WParam, Message.LParam, SimpleProv)
+    else
+      Message.Result := 0;
+  end
+  else
+    inherited;
+end;
+
+function THbDataGrid.CreateGridProvider: TObject;
+begin
+  if FExportedGridProvider = nil then
+  begin
+    FExportedGridProvider := THbGridAutomationProvider.Create(
+      Self,
+      'DataGrid',
+      function: Integer
+      begin
+        Result := FRowCount;
+      end,
+      function: Integer
+      begin
+        Result := FColumns.Count;
+      end
+    );
+  end;
+  Result := FExportedGridProvider;
 end;
 
 end.

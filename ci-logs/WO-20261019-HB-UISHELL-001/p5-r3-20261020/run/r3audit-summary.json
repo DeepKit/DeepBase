@@ -1,0 +1,82 @@
+{
+  "editor": {
+    "exit": 0,
+    "total": 27,
+    "failed": 0,
+    "log": "run\\r3audit-editor.log",
+    "data": "run\\r3audit-editor-data",
+    "attempts": 1,
+    "attempt_exits": [
+      0
+    ]
+  },
+  "focus": {
+    "exit": 3221225477,
+    "total": null,
+    "failed": null,
+    "log": "run\\r3audit-focus-attempt3.log",
+    "data": null,
+    "attempts": 3,
+    "attempt_exits": [
+      3221225477,
+      3221225477,
+      3221225477
+    ]
+  },
+  "provider": {
+    "exit": 0,
+    "total": 24,
+    "failed": 0,
+    "log": "run\\r3audit-provider.log",
+    "data": "run\\r3audit-provider-data",
+    "attempts": 1,
+    "attempt_exits": [
+      0
+    ]
+  },
+  "command": {
+    "exit": 0,
+    "total": 20,
+    "failed": 0,
+    "log": "run\\r3audit-command.log",
+    "data": "run\\r3audit-command-data",
+    "attempts": 1,
+    "attempt_exits": [
+      0
+    ]
+  },
+  "state": {
+    "exit": 0,
+    "total": 20,
+    "failed": 0,
+    "log": "run\\r3audit-state.log",
+    "data": "run\\r3audit-state-data",
+    "attempts": 1,
+    "attempt_exits": [
+      0
+    ]
+  },
+  "pagehost": {
+    "exit": 0,
+    "total": 7,
+    "failed": 0,
+    "log": "run\\r3audit-pagehost.log",
+    "data": "run\\r3audit-pagehost-data",
+    "attempts": 1,
+    "attempt_exits": [
+      0
+    ]
+  },
+  "dualproc": {
+    "exit": 0,
+    "total": 1,
+    "failed": 0,
+    "log": "run\\r3audit-dualproc.log",
+    "data": "run\\r3audit-dualproc-data",
+    "attempts": 1,
+    "attempt_exits": [
+      0
+    ]
+  },
+  "overall": "FAIL"
+}
