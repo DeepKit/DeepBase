@@ -195,6 +195,8 @@ function Invoke-PackageCompile {
     $targetDcp = Join-Path $DcpOutputPath "$pkgBaseName.dcp"
     $prevBplTime = if (Test-Path $targetBpl) { (Get-Item $targetBpl).LastWriteTimeUtc } else { $null }
     $prevDcpTime = if (Test-Path $targetDcp) { (Get-Item $targetDcp).LastWriteTimeUtc } else { $null }
+    $prevBplHash = if (Test-Path $targetBpl) { (Get-FileHash -Path $targetBpl -Algorithm SHA256).Hash } else { $null }
+    $prevDcpHash = if (Test-Path $targetDcp) { (Get-FileHash -Path $targetDcp -Algorithm SHA256).Hash } else { $null }
 
     $Global:BuildStats.Total++
     Write-Host "[BUILD] $pkgLeaf START"
@@ -226,9 +228,18 @@ function Invoke-PackageCompile {
 
     $newBplExists = Test-Path $targetBpl
     $newDcpExists = Test-Path $targetDcp
-    $bplUpdated = $newBplExists -and (($null -eq $prevBplTime) -or ((Get-Item $targetBpl).LastWriteTimeUtc -gt $prevBplTime))
-    $dcpUpdated = $newDcpExists -and (($null -eq $prevDcpTime) -or ((Get-Item $targetDcp).LastWriteTimeUtc -gt $prevDcpTime))
-    $artifactGenerated = $bplUpdated -or $dcpUpdated
+    $newBplHash = if ($newBplExists) { (Get-FileHash -Path $targetBpl -Algorithm SHA256).Hash } else { $null }
+    $newDcpHash = if ($newDcpExists) { (Get-FileHash -Path $targetDcp -Algorithm SHA256).Hash } else { $null }
+
+    $bplTimeUpdated = $newBplExists -and (($null -eq $prevBplTime) -or ((Get-Item $targetBpl).LastWriteTimeUtc -gt $prevBplTime))
+    $dcpTimeUpdated = $newDcpExists -and (($null -eq $prevDcpTime) -or ((Get-Item $targetDcp).LastWriteTimeUtc -gt $prevDcpTime))
+
+    $bplHashUpdated = $newBplExists -and (($null -eq $prevBplHash) -or ($newBplHash -ne $prevBplHash))
+    $dcpHashUpdated = $newDcpExists -and (($null -eq $prevDcpHash) -or ($newDcpHash -ne $prevDcpHash))
+
+    $bplValid = $newBplExists -and $bplTimeUpdated -and $bplHashUpdated
+    $dcpValid = $newDcpExists -and $dcpTimeUpdated -and $dcpHashUpdated
+    $artifactGenerated = $bplValid -and $dcpValid
 
     if ($compilerRejected) {
         $Global:BuildStats.Fail++
@@ -244,13 +255,21 @@ function Invoke-PackageCompile {
 
     if (-not $artifactGenerated) {
         $Global:BuildStats.Fail++
-        Write-Host "[BUILD] $pkgLeaf FAIL: Zero new artifacts produced (BPL/DCP missing or unchanged, exit code was $exitCode)" -ForegroundColor Red
-        throw "Package compile failed: $pkgLeaf produced no new artifacts (exit code: $exitCode)"
+        $reasons = @()
+        if (-not $newBplExists) { $reasons += "BPL missing" }
+        elseif (-not $bplTimeUpdated) { $reasons += "BPL timestamp stale" }
+        elseif (-not $bplHashUpdated) { $reasons += "BPL hash unchanged" }
+
+        if (-not $newDcpExists) { $reasons += "DCP missing" }
+        elseif (-not $dcpTimeUpdated) { $reasons += "DCP timestamp stale" }
+        elseif (-not $dcpHashUpdated) { $reasons += "DCP hash unchanged" }
+
+        $reasonStr = $reasons -join ", "
+        Write-Host "[BUILD] $pkgLeaf FAIL: Both BPL and DCP must exist and be updated ($reasonStr, exit code: $exitCode)" -ForegroundColor Red
+        throw "Package compile failed: $pkgLeaf ($reasonStr, exit code: $exitCode)"
     } else {
         $Global:BuildStats.Ok++
-        $dcpHash = if ($newDcpExists) { (Get-FileHash -Path $targetDcp -Algorithm SHA256).Hash } else { "N/A" }
-        $bplHash = if ($newBplExists) { (Get-FileHash -Path $targetBpl -Algorithm SHA256).Hash } else { "N/A" }
-        Write-Host "[BUILD] $pkgLeaf OK (DCP=$dcpHash, BPL=$bplHash)" -ForegroundColor Green
+        Write-Host "[BUILD] $pkgLeaf OK (DCP=$newDcpHash, BPL=$newBplHash)" -ForegroundColor Green
     }
 
     foreach ($root in $SourceRoots) {

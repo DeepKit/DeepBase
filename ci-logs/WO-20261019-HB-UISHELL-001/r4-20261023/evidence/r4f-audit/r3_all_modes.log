@@ -1,0 +1,177 @@
+=== MODE: editor (ExitCode=0) ===
+[PASS] K10 | grid delegates editing to a real VCL edit control; found=TEdit
+[PASS] K11a | StartEdit opens a session on an editable column
+[PASS] K11 | native caret sits at the end of the seeded buffer; sel=6..6
+[PASS] K12 | insert at the caret keeps the AXB positive; buffer=ABCDEFX
+[PASS] K13 | Shift+Left selection is replaced by the typed character; buffer=ABCDEFY
+[PASS] K14 | Home, Shift+End selection and Delete clear the buffer; buffer=
+[PASS] K15 | Enter commits the edit session through the gate; old=ABCDEF new=
+[PASS] K16a | a new session starts from the committed value
+[PASS] K16 | EM_SETSEL plus the Ctrl+V chord replaces the whole selection; buffer=PASTED attempts=1 clipReady=True
+[PASS] K17 | keyboard commit shares the validation gate and chains old/new; old= new=PASTED
+[PASS] K18a | session open for copy and cut
+[PASS] K18 | copy fills the clipboard without committing; clip=PASTED attempts=1 sentinelReady=True
+[PASS] K19 | cut keeps the head in the buffer; buffer=PA clip=STED attempts=1 clipReadable=True
+[PASS] K20 | edit-control undo (Ctrl+Z chord) restored the pre-cut buffer; buffer=PASTED attempts=1
+[PASS] K21 | committing the restored value is decided by the gate, not by the key press; commits=2
+[PASS] K22a | session open for composition
+[PASS] K22 | the composed character appends to the native buffer; buffer=PASTED中
+[PASS] K23 | composed text commits through the same gate; new=PASTED中
+[PASS] K24a | session open for rejection
+[PASS] K24 | a rejected commit keeps the session open; attempted=PASTED中中
+[PASS] K25 | Escape cancels the session and the cell keeps the last committed value; buffer=PASTED中
+[PASS] K26 | StartEdit refuses a read-only column
+[PASS] K27 | typing without a session cannot write a cell; buffer=readonly-value
+[PASS] K28a | session open for select-all
+[PASS] K28 | whole-buffer selection is replaced by the typed character; buffer=7
+[PASS] K29 | Ctrl+Z uses the edit control undo stack; buffer=second
+[PASS] K30 | undoing back to the base value commits without creating an unsaved cell
+[CLIPBOARD] metadata_written=True captured=True formats=7 restorable_skipped=0 restored=7 kept_external=False
+[PASS] K31 | clipboard restored in-memory snapshot; formats=7 skipped=0
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{A55A23F9-1C39-4033-A9EE-3F18EB318679}
+TOTAL=28 FAIL=0
+
+
+=== MODE: focus (ExitCode=0) ===
+[PASS] K40 | the grid is really visible on screen
+[PASS] K41 | StartEdit on the visible grid
+[PASS] K42 | the in-place edit control owns OS focus; focused=True osFocus=2432100/2432100
+[PASS] K43 | typed character appends at the real caret; buffer=ABCDEFQ
+[PASS] K44 | a composed character reaches the focused native buffer; buffer=ABCDEFQ中
+[PASS] K45 | Enter closes the session and the editor no longer holds focus; focus=6036818 new=ABCDEFQ中
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{7B5A7393-0839-4DEF-9873-412BAE77C9EA}
+TOTAL=6 FAIL=0
+
+
+=== MODE: provider (ExitCode=0) ===
+[PASS] P01 | root, grid, grid-item and value interfaces are all exported
+[PASS] P02 | WM_GETOBJECT with UiaRootObjectId returns a provider token; result=65536
+[PASS] P03 | get_HostRawElementProvider HRESULT=00000000
+[PASS] P04 | RowCount tracks the live grid; HRESULT=00000000 value=5
+[PASS] P05a | row equal to RowCount HRESULT=80070057
+[PASS] P05b | column equal to ColumnCount HRESULT=80070057
+[PASS] P05c | negative row HRESULT=80070057
+[PASS] P06 | ContainingGrid HRESULT=00000000
+[PASS] P07 | cell value readback HRESULT=00000000 value=ABCDEF
+[PASS] P08 | editable cell advertises IsReadOnly=false; HRESULT=00000000
+[PASS] P09 | valid UIA write commits with correct old/new; HRESULT=00000000
+[PASS] P10 | rejected UIA write fails and leaves the cell; HRESULT=80070005
+[PASS] P11a | the read-only cell declares IsReadOnly=true; HRESULT=00000000
+[PASS] P11 | read-only UIA write is refused with access denied; HRESULT=80070005
+[PASS] P-sweep-alive | expected S_OK; deviations:
+[PASS] P12 | re-exported provider is callable and tracks state; value=3
+[PASS] P13 | selection item container HRESULT=00000000
+[PASS] P14 | selection container advertises single selection; HRESULT=00000000
+[PASS] P15 | page host exports item and container providers
+[PASS] P16 | page-host item provider after destruction HRESULT=80040201
+[PASS] P17 | page-host container provider after destruction HRESULT=80040201
+[PASS] P-sweep-before-control-free | expected S_OK; deviations:
+[PASS] P-sweep-after-control-destroyed | expected UIA_E_ELEMENTNOTAVAILABLE; deviations:
+[PASS] P18 | control destroyed first while client refs were retained; sweep ran without fault
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{50D7BD6C-92E2-4EDE-AFD9-4D6DDA9E0C71}
+TOTAL=24 FAIL=0
+
+
+=== MODE: command (ExitCode=0) ===
+[PASS] C01 | source execution carries the command id and payload; executes=1
+[PASS] C02 | source refusal blocks execution
+[PASS] C03 | query still lists the command and derives Enabled from the source
+[PASS] C04a | unregistered id reaches the single command provider
+[PASS] C04b | provider fault is not reported as success
+[PASS] C05 | source-less binding is served by the provider
+[PASS] C06 | release build keeps no dev-only binding: absent from the registry, the shortcut does not fire the source and the scoped entry refuses it
+[PASS] C07 | non-public command is neither advertised nor executable through the scoped entry
+[PASS] C08a | wrong active scope refuses execution
+[PASS] C08b | matching active scope executes
+[PASS] C08c | context-free palette entry still executes
+[PASS] C09a | active IME composition swallows every shortcut
+[PASS] C09b | focused editor keeps plain typing
+[PASS] C09c | focused editor keeps standard editing chords
+[PASS] C09d | a non-chord editor-priority binding still dispatches while the editor is focused
+[PASS] C09e | the router leaves every standard editing chord with the focused editor
+[PASS] C10 | generation advances on register and unregister; gen0=14
+[PASS] C11 | provider removal advances generation
+[PASS] C12 | callbacks run outside the registration lock; cross-thread read completed=False
+[PASS] C13 | duplicate shortcut in one scope and priority raises a conflict
+[PASS] C21 | callback-internal same-source same-id re-register invalidates the resolved binding; the stale snapshot never executes; reentered=True dispatched=False executes=0
+[PASS] C22 | callback-internal unregister invalidates the resolved binding; no stale execute; unregistered=True dispatched=False executes=0
+[PASS] C23 | a legitimate current binding executes even when the callback mutates an unrelated id; touchedOther=True dispatched=True executes=1
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{42676F0B-B334-4C9A-9988-14E264EDE069}
+TOTAL=23 FAIL=0
+
+
+=== MODE: state (ExitCode=0) ===
+[PASS] F01a | two dirty cells commit in one receipt; applied=0
+[PASS] F01 | one commit publishes every cell under the shared revision=1
+[PASS] F02 | idle flush returns an explicit receipt; reason=NO_DIRTY_DELTAS
+[PASS] F03 | manager and factory resolve to the one default backend; id=file-json-v2
+[PASS] F04a | a second manager over the same directory reads the committed value
+[PASS] F04b | the second writer advances the shared revision=0
+[PASS] F04 | cross-instance visibility; value=310
+[PASS] F05a | first commit with a fixed opId lands at revision=3
+[PASS] F05 | replayed opId is deduplicated, keeps the original revision and never applies the replayed payload; reason=DEDUPED_1 revision=3 value=999
+[PASS] F06a | reset publishes a receipt with the new epoch=0
+[PASS] F06 | after reset the stale value is gone; epoch=1
+[PASS] F07a | unregistered field name is refused
+[PASS] F07b | PII-shaped value is refused even for a legal type
+[PASS] F07 | security log records the rejection reason; count=2
+[PASS] F08a | name-style marker rejected for an identifier field
+[PASS] F08b | identifier with a space rejected
+[PASS] F08c | path-shaped identifier rejected
+[PASS] F08d | empty identifier rejected
+[PASS] F08 | stable tab identifier accepted
+[PASS] F09 | published snapshot excludes refused content
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{342795BB-FF48-4B4C-890E-E1EB44A6663B}
+TOTAL=20 FAIL=0
+
+
+=== MODE: pagehost (ExitCode=0) ===
+[PASS] S01a | page host state flush committed
+[PASS] S01 | stable tab identifier and geometry persisted
+[PASS] S02 | synthetic filter text and name-style markers never reach the display store
+[PASS] S03 | active tab restored through the identifier field; now=orders
+[PASS] S04a | store reset before the empty-host case
+[PASS] S04 | no selection means no identifier write attempt and no rejection; logs=0
+[PASS] S05 | the active tab field rejects display text in both scripts
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{DDD4DDC3-E06B-4F7B-9FF1-D0229C9EDDF6}
+TOTAL=7 FAIL=0
+
+
+=== MODE: dualproc (ExitCode=0) ===
+[PASS] D01a | parent committed the first revision=0
+[PASS] CHILD-D01-RESULT | child process published its observation file; lines=10
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{0245A107-8B83-464C-8669-7C7CCA0FE3B6}
+TOTAL=1 FAIL=0
+[PASS] D01 | second process read the shared revision 1 and its commit is visible to the parent; now=
+[PASS] D02a | parent published the opId that the child replays; revision=3
+[PASS] CHILD-D02-RESULT | child process published its observation file; lines=5
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{34781241-5B39-491F-811A-60D1E41D6ACE}
+TOTAL=1 FAIL=0
+[PASS] D02 | cross-process replay of one opId deduplicates; replay=DEDUPED_1/3 fresh=4
+[PASS] CHILD-D03-RESULT | child process published its observation file; lines=8
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{6D0F1D5D-0A9D-4CAE-8D4F-D0A41DDEEEBA}
+TOTAL=1 FAIL=0
+[PASS] D03 | read-only publication: child receipt=Failed/REPLACE_FAILED_5 and the shared store stayed at the last good revision
+[PASS] D04a | parent holds the cross-process transaction lock range
+[PASS] CHILD-D04-RESULT | child process published its observation file; lines=14
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{8CD0F0E3-D3E1-4A4E-93A0-2235AA655C11}
+TOTAL=1 FAIL=0
+[PASS] D04b | blocked child commit reports a timeout; status=Timeout reason=LOCK_TIMEOUT
+[PASS] D04 | after the parent released the lock the same child process committed; value=104002
+[PASS] D05a | parent seeded a value at epoch=0
+[PASS] D05b | parent reset while the child held staged deltas; epoch=0
+[PASS] CHILD-D05-RESULT | child process published its observation file; lines=10
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{AD18A831-D171-4B55-A245-54B3D4FA7CC9}
+TOTAL=1 FAIL=0
+[PASS] D05 | stale-epoch commit from the second process is discarded; status=Conflict reason=STALE_EPOCH_ALL_DELTAS_DISCARDED
+[PASS] D05c | the discarded value never reached the shared store; value=
+[PASS] D06a | backend detected truncated json and returned lsCorrupt; reason=JSON_PARSE_FAILED
+[PASS] D06 | backend recovered from corrupted state with fresh commit; revision=7
+[PASS] D07a | child process holding lock terminated forcefully; exit code=99
+[PASS] D07 | parent acquired lock and committed immediately after process kill; status=Committed
+[PASS] D08a | commit timed out due to held lock; status=Timeout
+[PASS] D08 | staged delta rolled back to last acknowledged disk state; current value=70007
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{CFE07D69-272C-4739-BFBF-DF3CA7162524}
+TOTAL=18 FAIL=0
+
+

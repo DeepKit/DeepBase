@@ -1,0 +1,20 @@
+================================================================
+ UIShell.ExternalUiaClient - Patterns, Events & Lifetime Audit 
+================================================================
+--- Section: Independent Out-of-Process UIA Client Verification ---
+[PASS] F-UIA-01 | CoCreateInstance CLSID_CUIAutomation returned S_OK
+[PASS] F-UIA-02 | ElementFromHandle(Grid.Handle) returned valid IUIAutomationElement
+[PASS] F-UIA-03 | GetCurrentPattern(UIA_GridPatternId) exported successfully
+[PASS] F-UIA-04 | GridPattern reports RowCount=10 (exp 10), ColumnCount=3 (exp 3)
+[PASS] F-UIA-05 | GridPattern.GetItem(0, 1) returned valid CellElement
+[PASS] F-UIA-06 | CellElem.GetCurrentPattern(UIA_ValuePatternId) returned valid ValuePattern
+[PASS] F-UIA-07 | ValuePattern.CurrentValue readback matches grid cell: "Alpha Product #0"
+[PASS] F-UIA-08 | AddFocusChangedEventHandler registered successfully
+[PASS] F-UIA-09 | AddPropertyChangedEventHandlerNativeArray registered successfully
+[PASS] F-UIA-10 | AddStructureChangedEventHandler registered successfully
+[PASS] F-UIA-11 | Client retained element COM reference before host teardown
+[PASS] F-UIA-12 | Calling retained element after control destruction returns UIA_E_ELEMENTNOTAVAILABLE ($80040201)
+[PASS] F-UIA-13 | UIA event listeners unregistered cleanly without crash
+
+=== Summary ===
+TOTAL=13 FAIL=0

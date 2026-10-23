@@ -355,8 +355,6 @@ var
   WorkMs, PresentMs: Double;
   AllFlushOk, SawFlush: Boolean;
   WS, PeakWS, HeapMB, EndWS, EndPeakWS, EndHeap: Double;
-  OldPriorityClass: DWORD;
-  OldThreadPriority: Integer;
   Msg: TMsg;
 begin
   AM.Subject := ASubject;
@@ -377,10 +375,9 @@ begin
   AM.ForegroundStolen := GetForegroundWindow = AForm.Handle;
 
   timeBeginPeriod(1);
-  OldPriorityClass := GetPriorityClass(GetCurrentProcess);
-  OldThreadPriority := GetThreadPriority(GetCurrentThread);
-  SetPriorityClass(GetCurrentProcess, HIGH_PRIORITY_CLASS);
-  SetThreadPriority(GetCurrentThread, THREAD_PRIORITY_HIGHEST);
+  // Normal priority scheduling representing normal user interactive experience
+  SetPriorityClass(GetCurrentProcess, NORMAL_PRIORITY_CLASS);
+  SetThreadPriority(GetCurrentThread, THREAD_PRIORITY_NORMAL);
   try
     Counter := TPaintCounter.Create;
     try
@@ -390,7 +387,12 @@ begin
         ADrive(I);
         AControl.Repaint;
         GdiFlush;
-// no peek message in inner loop
+        while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) do
+        begin
+          TranslateMessage(Msg);
+          DispatchMessage(Msg);
+        end;
+        SpinUntil(3);
       end;
       SnapshotMemory(WS, PeakWS, HeapMB);
       AM.WorkingSetBeforeMB := WS;
@@ -434,7 +436,12 @@ begin
         if HeapNowMB > AM.HeapPeakMB then
           AM.HeapPeakMB := HeapNowMB;
 
-// no peek message in inner loop
+        // Drain pending messages after measurement to prevent queue congestion
+        while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) do
+        begin
+          TranslateMessage(Msg);
+          DispatchMessage(Msg);
+        end;
       end;
       AM.Paints := Counter.FPaints;
       // The compositor only answers when desktop composition is present; without it the
@@ -445,8 +452,6 @@ begin
       Counter.Free;
     end;
   finally
-    SetThreadPriority(GetCurrentThread, OldThreadPriority);
-    SetPriorityClass(GetCurrentProcess, OldPriorityClass);
     timeEndPeriod(1);
   end;
 
@@ -2372,6 +2377,7 @@ end;
 var
   LogFilePath, ScratchRoot, EvidenceRoot: string;
 begin
+  DisableProcessWindowsGhosting;
   Writeln('MAIN BEGIN: HB.UIShellProbe started');
   LogFilePath := ProbeSwitchValue('log');
   ScratchRoot := ProbeSwitchValue('scratch');

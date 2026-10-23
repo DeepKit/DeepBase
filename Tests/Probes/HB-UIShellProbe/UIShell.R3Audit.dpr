@@ -1,4 +1,4 @@
-program UIShellR3Audit;
+﻿program UIShellR3Audit;
 {$APPTYPE CONSOLE}
 
 {
@@ -1637,6 +1637,8 @@ var
   V: string;
   MarkerFile, ReleaseFile, ResultFile: string;
   Lines: TStringList;
+  LockHandle: THandle;
+  Overlapped: TOverlapped;
 
   procedure RecordReceipt(const APrefix: string);
   begin
@@ -1729,6 +1731,23 @@ begin
       C.ReloadFromDisk;
       WriteKv(Lines, 'reloaded_epoch', IntToStr(C.GetObservedEpoch));
       WriteKv(Lines, 'resurrected', BoolToStr(C.GetValue('surf', 'ctl', 'width', V), True) + '/' + V);
+    end
+    else if ACaseId = 'D07' then
+    begin
+      FillChar(Overlapped, SizeOf(Overlapped), 0);
+      LockHandle := CreateFileW(PWideChar(TPath.Combine(ADir, MakeStateFileName('R3App', 'dp') + '.lock')),
+        GENERIC_READ or GENERIC_WRITE,
+        FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, 0);
+      if (LockHandle <> INVALID_HANDLE_VALUE) and
+        LockFileEx(LockHandle, LOCK_EXCLUSIVE or LOCK_FAIL_IMMEDIATELY, 0, 1, 0, Overlapped) then
+      begin
+        TFile.WriteAllText(MarkerFile, 'holding_lock', TEncoding.UTF8);
+        while True do
+          Sleep(50);
+      end
+      else
+        TFile.WriteAllText(MarkerFile, 'lock_failed', TEncoding.UTF8);
     end
     else
       WriteKv(Lines, 'unknown_case', ACaseId);
@@ -1891,6 +1910,66 @@ begin
     P.ReloadFromDisk;
     Check('D05c', not P.GetValue('surf', 'ctl', 'width', V),
       'the discarded value never reached the shared store; value=' + V);
+
+    // D06 Truncated / corrupt state file recovery
+    TFile.WriteAllText(DataFile, '{"header": {"version": 1, "app": "R3App", "rev', TEncoding.UTF8);
+    P.ReloadFromDisk;
+    Lr := P.Backend.Load;
+    Check('D06a', (Lr.Status = lsCorrupt) and (Lr.Reason <> ''),
+      'backend detected truncated json and returned lsCorrupt; reason=' + Lr.Reason);
+    P.SetValue('surf', 'ctl', 'width', '60006');
+    Check('D06', P.FlushWithReceipt(Receipt) and Receipt.Committed,
+      'backend recovered from corrupted state with fresh commit; revision=' + IntToStr(Receipt.Revision));
+
+    // D07 Process crash / TerminateProcess releases lock automatically
+    MarkerFile := TPath.Combine(Dir, 'D07.staged');
+    DeleteFile(PChar(MarkerFile));
+    if not StartChild('dualproc child D07 "' + Dir + '"', PI) then
+      Check('D07', False, 'failed to launch D07 child process')
+    else
+    begin
+      if WaitForFile(MarkerFile, CHILD_STEP_MS) then
+      begin
+        TerminateProcess(PI.hProcess, 99);
+        ChildCode := WaitChild(PI);
+        Check('D07a', ChildCode = 99,
+          'child process holding lock terminated forcefully; exit code=' + IntToStr(ChildCode));
+        P.SetValue('surf', 'ctl', 'width', '70007');
+        Check('D07', P.FlushWithReceipt(Receipt) and Receipt.Committed,
+          'parent acquired lock and committed immediately after process kill; status=' + Receipt.StatusName);
+      end
+      else
+      begin
+        TerminateProcess(PI.hProcess, 1);
+        WaitChild(PI);
+        Check('D07', False, 'child failed to acquire lock within timeout in D07');
+      end;
+    end;
+
+    // D08 Timeout & staged rollback
+    LockHandle := CreateFileW(PWideChar(LockFile), GENERIC_READ or GENERIC_WRITE,
+      FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil, OPEN_ALWAYS,
+      FILE_ATTRIBUTE_NORMAL, 0);
+    LockHeld := (LockHandle <> INVALID_HANDLE_VALUE) and
+      LockFileEx(LockHandle, LOCK_EXCLUSIVE or LOCK_FAIL_IMMEDIATELY, 0, 1, 0, Overlapped);
+    try
+      P.LockTimeoutMs := 200;
+      P.SetValue('surf', 'ctl', 'width', '88888');
+      var FlushOk := P.FlushWithReceipt(Receipt);
+      Check('D08a', (not FlushOk) and (Receipt.Status = csTimeout),
+        'commit timed out due to held lock; status=' + Receipt.StatusName);
+      P.ReloadFromDisk;
+      P.GetValue('surf', 'ctl', 'width', V);
+      Check('D08', V = '70007',
+        'staged delta rolled back to last acknowledged disk state; current value=' + V);
+    finally
+      if LockHeld then
+      begin
+        UnlockFileEx(LockHandle, 0, 1, 0, Overlapped);
+        CloseHandle(LockHandle);
+        LockHeld := False;
+      end;
+    end;
   finally
     if LockHeld then
     begin

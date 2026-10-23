@@ -139,6 +139,8 @@ type
     FStrFmtNear: TGPStringFormat;
     FStrFmtFar: TGPStringFormat;
     FStrFmtCenter: TGPStringFormat;
+    FSharedPath: TGPGraphicsPath;
+    procedure SetRoundRectPath(APath: TGPGraphicsPath; const ARect: TGPRectF; ARadius: Single);
     procedure EnsureGdiPlusResources;
     procedure FreeGdiPlusResources;
 
@@ -158,7 +160,6 @@ type
     procedure SetRowHeight(Value: Integer);
     procedure SetHeaderHeight(Value: Integer);
     procedure UpdateScrollBars;
-    function CreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
   protected
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -378,6 +379,7 @@ begin
   FreeAndNil(FFontHdr);
   FreeAndNil(FFontFamily);
   FreeAndNil(FPenBorder);
+  FreeAndNil(FSharedPath);
   FreeAndNil(FBrushBg);
   FGdiResourcesValid := False;
 end;
@@ -428,6 +430,7 @@ begin
   FStrFmtCenter := TGPStringFormat.Create;
   FStrFmtCenter.SetAlignment(StringAlignmentCenter);
   FStrFmtCenter.SetLineAlignment(StringAlignmentCenter);
+  FSharedPath := TGPGraphicsPath.Create;
 
   FLastThemeRevision := Rev;
   FLastDPI := CurrentDPI;
@@ -527,18 +530,12 @@ var
 begin
   if not HandleAllocated then
     Exit;
-  if FRowCount <= 0 then
-  begin
-    ShowScrollBar(Handle, SB_VERT, False);
-    Exit;
-  end;
   VisRows := Max(1, (Height - FHeaderHeight) div Max(1, FRowHeight));
-  if FRowCount <= VisRows then
+  if (FRowCount <= VisRows) or (FRowCount <= 0) then
   begin
     ShowScrollBar(Handle, SB_VERT, False);
     Exit;
   end;
-  ShowScrollBar(Handle, SB_VERT, True);
   SI := Default(TScrollInfo);
   SI.cbSize := SizeOf(SI);
   SI.fMask := SIF_RANGE or SIF_PAGE or SIF_POS;
@@ -1022,26 +1019,26 @@ begin
     Result.AvgValue := Result.SumValue / Result.NumericCount;
 end;
 
-function THbDataGrid.CreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
+procedure THbDataGrid.SetRoundRectPath(APath: TGPGraphicsPath; const ARect: TGPRectF; ARadius: Single);
 var
   Diameter: Single;
 begin
-  Result := TGPGraphicsPath.Create;
+  APath.Reset;
   Diameter := ARadius * 2.0;
   if Diameter > ARect.Width then Diameter := ARect.Width;
   if Diameter > ARect.Height then Diameter := ARect.Height;
 
   if Diameter <= 0.1 then
   begin
-    Result.AddRectangle(ARect);
+    APath.AddRectangle(ARect);
     Exit;
   end;
 
-  Result.AddArc(ARect.X, ARect.Y, Diameter, Diameter, 180, 90);
-  Result.AddArc(ARect.X + ARect.Width - Diameter, ARect.Y, Diameter, Diameter, 270, 90);
-  Result.AddArc(ARect.X + ARect.Width - Diameter, ARect.Y + ARect.Height - Diameter, Diameter, Diameter, 0, 90);
-  Result.AddArc(ARect.X, ARect.Y + ARect.Height - Diameter, Diameter, Diameter, 90, 90);
-  Result.CloseFigure;
+  APath.AddArc(ARect.X, ARect.Y, Diameter, Diameter, 180, 90);
+  APath.AddArc(ARect.X + ARect.Width - Diameter, ARect.Y, Diameter, Diameter, 270, 90);
+  APath.AddArc(ARect.X + ARect.Width - Diameter, ARect.Y + ARect.Height - Diameter, Diameter, Diameter, 0, 90);
+  APath.AddArc(ARect.X, ARect.Y + ARect.Height - Diameter, Diameter, Diameter, 90, 90);
+  APath.CloseFigure;
 end;
 
 procedure THbDataGrid.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -1376,17 +1373,13 @@ begin
           gctToggleSwitch:
           begin
             PillR := MakeRect(CurX + 8.0, CurY + (FRowHeight - 18.0) * 0.5, 32.0, 18.0);
-            Path := CreateRoundRectPath(PillR, 9.0);
-            try
-              if CellBool then
-                Graphics.FillPath(FBrushPrimary, Path)
-              else
-              begin
-                Graphics.FillPath(FBrushSunken, Path);
-                Graphics.DrawPath(FPenBorder, Path);
-              end;
-            finally
-              Path.Free;
+            SetRoundRectPath(FSharedPath, PillR, 9.0);
+            if CellBool then
+              Graphics.FillPath(FBrushPrimary, FSharedPath)
+            else
+            begin
+              Graphics.FillPath(FBrushSunken, FSharedPath);
+              Graphics.DrawPath(FPenBorder, FSharedPath);
             end;
 
             KnobDiameter := 14.0;
@@ -1409,21 +1402,17 @@ begin
           begin
             BoxSz := 16.0;
             BoxR := MakeRect(CurX + 8.0, CurY + (FRowHeight - BoxSz) * 0.5, BoxSz, BoxSz);
-            Path := CreateRoundRectPath(BoxR, 3.0);
-            try
-              if CellBool then
-              begin
-                Graphics.FillPath(FBrushPrimary, Path);
-                Graphics.DrawLine(FPenOnPrimary, BoxR.X + 3.5, BoxR.Y + 8.5, BoxR.X + 7.0, BoxR.Y + 12.0);
-                Graphics.DrawLine(FPenOnPrimary, BoxR.X + 7.0, BoxR.Y + 12.0, BoxR.X + 12.5, BoxR.Y + 4.5);
-              end
-              else
-              begin
-                Graphics.FillPath(FBrushSurface, Path);
-                Graphics.DrawPath(FPenBorder, Path);
-              end;
-            finally
-              Path.Free;
+            SetRoundRectPath(FSharedPath, BoxR, 3.0);
+            if CellBool then
+            begin
+              Graphics.FillPath(FBrushPrimary, FSharedPath);
+              Graphics.DrawLine(FPenOnPrimary, BoxR.X + 3.5, BoxR.Y + 8.5, BoxR.X + 7.0, BoxR.Y + 12.0);
+              Graphics.DrawLine(FPenOnPrimary, BoxR.X + 7.0, BoxR.Y + 12.0, BoxR.X + 12.5, BoxR.Y + 4.5);
+            end
+            else
+            begin
+              Graphics.FillPath(FBrushSurface, FSharedPath);
+              Graphics.DrawPath(FPenBorder, FSharedPath);
             end;
 
             if CellText <> '' then

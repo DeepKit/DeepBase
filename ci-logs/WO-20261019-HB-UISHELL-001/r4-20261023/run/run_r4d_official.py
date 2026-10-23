@@ -73,10 +73,10 @@ def run_round(label, slowframe_ms):
     if os.path.exists(log_file):
         shutil.copy2(log_file, os.path.join(target_evidence_dir, "probe.log"))
         
-    # Copy measurement json files
+    # Copy measurement json and csv files
     for root, dirs, files in os.walk(evidence_dir):
         for file in files:
-            if file.endswith(".json"):
+            if file.endswith(".json") or file.endswith(".csv"):
                 src_p = os.path.join(root, file)
                 dst_p = os.path.join(target_evidence_dir, file)
                 shutil.copy2(src_p, dst_p)
