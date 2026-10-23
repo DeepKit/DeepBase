@@ -56,9 +56,12 @@ type
     IsPublic: Boolean;
     IsDevOnly: Boolean;
     Source: IHbCommandSource;
+    // 每次登记都拿一个新的注册身份（单调递增）。同 ID、同源、同属性重新登记
+    // 也是另一次注册；执行前只认这个身份，不靠属性相等推断旧绑定仍有效。
+    RegistrationId: Int64;
     class function Create(const AItem: THbCommandItem; APriority: THbCommandPriority;
       const AScopeId: string; APublic, ADevOnly: Boolean;
-      ASource: IHbCommandSource): THbRegisteredCommand; static;
+      ASource: IHbCommandSource; ARegistrationId: Int64): THbRegisteredCommand; static;
     function ScopeApplies(const AActiveScopeId: string): Boolean;
     function SourceApplies(AIsReleaseBuild: Boolean): Boolean;
   end;
@@ -88,19 +91,25 @@ type
     FShortcutMap: TDictionary<string, string>; // Normalized Shortcut -> CommandID
     FProviders: TList<IHbCommandProvider>;
     FIsReleaseBuild: Boolean;
-    // 每次注册/注销/清理/提供者变更都推进代次；派发在锁外执行前据此复验
-    // 「我拿到的绑定仍然是当前注册版本」，旧快照不得触发执行。
+    // 每次注册/注销/清理/提供者变更都推进代次，供调用方观察登记表是否变化。
+    // 执行与否不靠计数器重试判定，而是在执行前核对登记的注册身份。
     FGeneration: Int64;
+    FNextRegistrationId: Int64;
 
     function NormalizeShortcut(const AShortcutText: string): string;
     function MakeConflictKey(const AShortcut, AScopeId: string; APriority: THbCommandPriority): string;
     function TryResolveShortcut(const ANormalizedShortcut: string; const AActiveScopeId: string;
-      out ABinding: THbRegisteredCommand; out AGeneration: Int64;
-      out AProviders: TArray<IHbCommandProvider>): Boolean;
+      out ABinding: THbRegisteredCommand; out AProviders: TArray<IHbCommandProvider>): Boolean;
     function TryResolveCommand(const ACommandId: string; out ABinding: THbRegisteredCommand;
-      out AGeneration: Int64; out AProviders: TArray<IHbCommandProvider>): Boolean;
-    function ExecuteResolved(const ABinding: THbRegisteredCommand;
-      const AProviders: TArray<IHbCommandProvider>; const APayload: string): Boolean;
+      out AProviders: TArray<IHbCommandProvider>): Boolean;
+    // 执行的有效时点：即将调用 Execute 的那一刻，登记表里该命令必须仍然是解析
+    // 快照捕获的那一次注册（按 RegistrationId 判定，属性相等不代表同一份注册）。
+    function BindingStillCurrent(const ABinding: THbRegisteredCommand): Boolean;
+    function ExecuteViaProviders(const ACommandId: string; const APayload: string;
+      const AProviders: TArray<IHbCommandProvider>): Boolean;
+    function ExecuteBinding(const ABinding: THbRegisteredCommand;
+      const AProviders: TArray<IHbCommandProvider>; const APayload: string;
+      const AActiveScopeId: string): Boolean;
   public
     constructor Create(AIsRelease: Boolean = False);
     destructor Destroy; override;
@@ -147,7 +156,7 @@ implementation
 
 class function THbRegisteredCommand.Create(const AItem: THbCommandItem;
   APriority: THbCommandPriority; const AScopeId: string; APublic, ADevOnly: Boolean;
-  ASource: IHbCommandSource): THbRegisteredCommand;
+  ASource: IHbCommandSource; ARegistrationId: Int64): THbRegisteredCommand;
 begin
   Result.Item := AItem;
   Result.Priority := APriority;
@@ -155,6 +164,7 @@ begin
   Result.IsPublic := APublic;
   Result.IsDevOnly := ADevOnly;
   Result.Source := ASource;
+  Result.RegistrationId := ARegistrationId;
 end;
 
 function THbRegisteredCommand.ScopeApplies(const AActiveScopeId: string): Boolean;
@@ -201,6 +211,7 @@ begin
   FCommands := TDictionary<string, THbRegisteredCommand>.Create;
   FShortcutMap := TDictionary<string, string>.Create;
   FProviders := TList<IHbCommandProvider>.Create;
+  FNextRegistrationId := 0;
 end;
 
 destructor THbCommandRouter.Destroy;
@@ -299,8 +310,9 @@ begin
     Item.LastUsedAt := Now;
     Item.Payload := '';
 
+    Inc(FNextRegistrationId);
     RegCmd := THbRegisteredCommand.Create(
-      Item, APriority, AScopeId, AIsPublic, AIsDevOnly, ASource
+      Item, APriority, AScopeId, AIsPublic, AIsDevOnly, ASource, FNextRegistrationId
     );
 
     FCommands.AddOrSetValue(ACommandId, RegCmd);
@@ -501,7 +513,7 @@ end;
 
 function THbCommandRouter.TryResolveShortcut(const ANormalizedShortcut: string;
   const AActiveScopeId: string; out ABinding: THbRegisteredCommand;
-  out AGeneration: Int64; out AProviders: TArray<IHbCommandProvider>): Boolean;
+  out AProviders: TArray<IHbCommandProvider>): Boolean;
 var
   P: THbCommandPriority;
   CmdId: string;
@@ -516,7 +528,6 @@ begin
            MakeConflictKey(ANormalizedShortcut, AActiveScopeId, P), CmdId) and
          FCommands.TryGetValue(CmdId, ABinding) then
       begin
-        AGeneration := FGeneration;
         AProviders := FProviders.ToArray;
         Exit(True);
       end;
@@ -524,7 +535,6 @@ begin
            MakeConflictKey(ANormalizedShortcut, '', P), CmdId) and
          FCommands.TryGetValue(CmdId, ABinding) then
       begin
-        AGeneration := FGeneration;
         AProviders := FProviders.ToArray;
         Exit(True);
       end;
@@ -535,16 +545,13 @@ begin
 end;
 
 function THbCommandRouter.TryResolveCommand(const ACommandId: string;
-  out ABinding: THbRegisteredCommand; out AGeneration: Int64;
+  out ABinding: THbRegisteredCommand;
   out AProviders: TArray<IHbCommandProvider>): Boolean;
 begin
-  Result := False;
   SetLength(AProviders, 0);
   FLock.Enter;
   try
     Result := FCommands.TryGetValue(ACommandId, ABinding);
-    if Result then
-      AGeneration := FGeneration;
     AProviders := FProviders.ToArray;
   finally
     FLock.Leave;
@@ -552,35 +559,77 @@ begin
 end;
 
 /// <summary>
-/// Runs a resolved binding outside the registration lock. Applicability and
-/// execution both go to the command source (or, for provider-owned commands, to
-/// the provider list); the router never carries executable state of its own.
+/// 只读登记表核对，锁内不做任何外部回调：解析快照与当前注册必须是同一次登记。
+/// 注销、同 ID 替换、甚至同源同 ID 同属性的重新登记都会拿到新的 RegistrationId，
+/// 因此旧快照一律判失效；属性相等不作为旧绑定仍有效的证据。
 /// </summary>
-function THbCommandRouter.ExecuteResolved(const ABinding: THbRegisteredCommand;
-  const AProviders: TArray<IHbCommandProvider>; const APayload: string): Boolean;
+function THbCommandRouter.BindingStillCurrent(const ABinding: THbRegisteredCommand): Boolean;
 var
-  Source: IHbCommandSource;
+  Current: THbRegisteredCommand;
+begin
+  FLock.Enter;
+  try
+    if not FCommands.TryGetValue(ABinding.Item.CommandID, Current) then
+      Exit(False);
+    Result := (Current.RegistrationId = ABinding.RegistrationId) and
+              (ABinding.RegistrationId <> 0);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbCommandRouter.ExecuteViaProviders(const ACommandId: string;
+  const APayload: string; const AProviders: TArray<IHbCommandProvider>): Boolean;
+var
   Prov: IHbCommandProvider;
 begin
-  Source := ABinding.Source;
-  if Assigned(Source) then
-  begin
-    if not Source.CanExecute(ABinding.Item.CommandID) then
-      Exit(False);
-    Source.Execute(ABinding.Item.CommandID, APayload);
-    Exit(True);
-  end;
-
   for Prov in AProviders do
   begin
     try
-      Prov.ExecuteCommand(ABinding.Item.CommandID, APayload);
+      Prov.ExecuteCommand(ACommandId, APayload);
       Exit(True);
     except
       // 外部命令源故障只影响该源，继续按注册顺序尝试其余命令源
     end;
   end;
   Result := False;
+end;
+
+/// <summary>
+/// The one execution path every entry shares: scope applicability and current-build
+/// applicability, then the source's own CanExecute, then the final registration
+/// identity check immediately before Execute. External callbacks run outside the
+/// registration lock and may re-enter it to unregister, replace or re-scope the
+/// command, so a stale snapshot never gets to run.
+/// </summary>
+function THbCommandRouter.ExecuteBinding(const ABinding: THbRegisteredCommand;
+  const AProviders: TArray<IHbCommandProvider>; const APayload: string;
+  const AActiveScopeId: string): Boolean;
+var
+  Source: IHbCommandSource;
+begin
+  if not ABinding.ScopeApplies(AActiveScopeId) then
+    Exit(False);
+  if not ABinding.SourceApplies(FIsReleaseBuild) then
+    Exit(False);
+
+  Source := ABinding.Source;
+  if not Assigned(Source) then
+  begin
+    if not BindingStillCurrent(ABinding) then
+      Exit(False);
+    Exit(ExecuteViaProviders(ABinding.Item.CommandID, APayload, AProviders));
+  end;
+
+  if not Source.CanExecute(ABinding.Item.CommandID) then
+    Exit(False);
+
+  if (not BindingStillCurrent(ABinding)) or
+     (not ABinding.SourceApplies(FIsReleaseBuild)) then
+    Exit(False);
+
+  Source.Execute(ABinding.Item.CommandID, APayload);
+  Result := True;
 end;
 
 function THbCommandRouter.DispatchShortcut(const AShortcutText: string;
@@ -590,10 +639,7 @@ var
   NormShortcut: string;
   Binding: THbRegisteredCommand;
   Providers: TArray<IHbCommandProvider>;
-  Generation, CurrentGeneration: Int64;
 begin
-  Result := False;
-
   // Rule 1: Never intercept during active IME composition
   if AIsIMEActive then
     Exit(False);
@@ -615,20 +661,10 @@ begin
       Exit(False);
   end;
 
-  if not TryResolveShortcut(NormShortcut, AActiveScopeId, Binding, Generation, Providers) then
+  if not TryResolveShortcut(NormShortcut, AActiveScopeId, Binding, Providers) then
     Exit(False);
 
-  // 锁外执行前复验注册代次：绑定在解析之后被改过就重新解析，旧快照不得触发执行。
-  CurrentGeneration := RegistrationGeneration;
-  if CurrentGeneration <> Generation then
-  begin
-    if not TryResolveShortcut(NormShortcut, AActiveScopeId, Binding, Generation, Providers) then
-      Exit(False);
-    if RegistrationGeneration <> Generation then
-      Exit(False);
-  end;
-
-  Result := ExecuteResolved(Binding, Providers, '');
+  Result := ExecuteBinding(Binding, Providers, '', AActiveScopeId);
 end;
 
 function THbCommandRouter.ExecuteCommand(const ACommandId: string;
@@ -636,33 +672,14 @@ function THbCommandRouter.ExecuteCommand(const ACommandId: string;
 var
   Binding: THbRegisteredCommand;
   Providers: TArray<IHbCommandProvider>;
-  Generation, CurrentGeneration: Int64;
 begin
-  if not TryResolveCommand(ACommandId, Binding, Generation, Providers) then
+  if not TryResolveCommand(ACommandId, Binding, Providers) then
   begin
     // 未在本路由器登记的命令只允许由唯一命令源（provider）执行
-    for var Prov in Providers do
-    begin
-      try
-        Prov.ExecuteCommand(ACommandId, APayload);
-        Exit(True);
-      except
-        // 外部命令源故障不冒充成功，继续尝试其余命令源
-      end;
-    end;
-    Exit(False);
+    Exit(ExecuteViaProviders(ACommandId, APayload, Providers));
   end;
 
-  CurrentGeneration := RegistrationGeneration;
-  if CurrentGeneration <> Generation then
-  begin
-    if not TryResolveCommand(ACommandId, Binding, Generation, Providers) then
-      Exit(False);
-    if RegistrationGeneration <> Generation then
-      Exit(False);
-  end;
-
-  Result := ExecuteResolved(Binding, Providers, APayload);
+  Result := ExecuteBinding(Binding, Providers, APayload, '');
 end;
 
 function THbCommandRouter.ExecuteCommandInScope(const ACommandId: string;
@@ -670,18 +687,11 @@ function THbCommandRouter.ExecuteCommandInScope(const ACommandId: string;
 var
   Binding: THbRegisteredCommand;
   Providers: TArray<IHbCommandProvider>;
-  Generation: Int64;
 begin
-  // 菜单/工具条/UIA 等入口带当前上下文执行：绑定仍在、且作用域对当前上下文适用才执行。
-  if not TryResolveCommand(ACommandId, Binding, Generation, Providers) then
+  // 菜单/工具条/UIA 等入口带当前上下文执行：与快捷键、搜索、直接执行走同一道门。
+  if not TryResolveCommand(ACommandId, Binding, Providers) then
     Exit(False);
-  if RegistrationGeneration <> Generation then
-    Exit(False);
-  if not Binding.ScopeApplies(AActiveScopeId) then
-    Exit(False);
-  if not Binding.SourceApplies(FIsReleaseBuild) then
-    Exit(False);
-  Result := ExecuteResolved(Binding, Providers, APayload);
+  Result := ExecuteBinding(Binding, Providers, APayload, AActiveScopeId);
 end;
 
 end.

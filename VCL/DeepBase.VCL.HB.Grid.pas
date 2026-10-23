@@ -90,6 +90,9 @@ type
     FOnCellCommit: THbCellCommitEvent;
     FOnCellCancel: THbCellCancelEvent;
     FOnColumnSort: THbGridSortEvent;
+    FOnGetRowIdentity: THbGetRowIdentityEvent;
+    FRowScopeRef: string;
+    FRowDataSourceRef: string;
     FScrollTopRow: Integer;
     FTouchpointId: string;
     FSurfaceId: string;
@@ -119,6 +122,7 @@ type
     procedure EndEditSession;
     function TryCommitCellValue(ARow, ACol: Integer; const ANewValue: string;
       out AFailure: string): Boolean;
+    function TryLeaveEditSession: Boolean;
     procedure RelayKeyToEditor(var Key: Word; Shift: TShiftState);
     procedure EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function ScaleDIP(APixels: Single): Single;
@@ -163,6 +167,13 @@ type
     procedure SelectRange(AStartRow, AEndRow: Integer);
     procedure ClearSelection;
     procedure ScrollToRow(ARow: Integer);
+
+    /// <summary>
+    /// Stable identity of the object a view row currently stands for. Never built
+    /// from the row index: without an OnGetRowIdentity answer the key is invalid
+    /// and the row is left out of the selection model.
+    /// </summary>
+    function RowScopeKey(ARow: Integer): THbScopeKey;
 
     // Layout & Fill
     procedure AutoFitColumns(AFillClientWidth: Boolean = True);
@@ -228,6 +239,9 @@ type
     property OnCellCommit: THbCellCommitEvent read FOnCellCommit write FOnCellCommit;
     property OnCellCancel: THbCellCancelEvent read FOnCellCancel write FOnCellCancel;
     property OnColumnSort: THbGridSortEvent read FOnColumnSort write FOnColumnSort;
+    property OnGetRowIdentity: THbGetRowIdentityEvent read FOnGetRowIdentity write FOnGetRowIdentity;
+    property RowScopeRef: string read FRowScopeRef write FRowScopeRef;
+    property RowDataSourceRef: string read FRowDataSourceRef write FRowDataSourceRef;
     property OnClick;
     property OnDblClick;
     property Enabled;
@@ -265,6 +279,8 @@ begin
   FSelectedRows := TList<Integer>.Create;
   FUnsavedCells := TDictionary<Int64, string>.Create;
   FEditState := THbCellEditState.Idle;
+  FRowScopeRef := 'grid';
+  FRowDataSourceRef := 'local';
   FSelection.StartRow := -1;
   FSelection.EndRow := -1;
   FSelection.StartCol := -1;
@@ -363,6 +379,8 @@ procedure THbDataGrid.SetRowCount(Value: Integer);
 begin
   if FRowCount <> Value then
   begin
+    if not TryLeaveEditSession then
+      CancelEdit; // 结构变化后草稿在旧坐标无处可留，按明确取消回调通知，不静默覆盖
     FRowCount := Value;
     if FRowCount = 0 then
       FSelectedRows.Clear;
@@ -410,7 +428,7 @@ begin
     Exit;
   end;
   ShowScrollBar(Handle, SB_VERT, True);
-  FillChar(SI, SizeOf(SI), 0);
+  SI := Default(TScrollInfo);
   SI.cbSize := SizeOf(SI);
   SI.fMask := SIF_RANGE or SIF_PAGE or SIF_POS;
   SI.nMin := 0;
@@ -473,7 +491,7 @@ begin
     SB_PAGEDOWN: ScrollToRow(FScrollTopRow + VisRows);
     SB_THUMBPOSITION, SB_THUMBTRACK:
     begin
-      FillChar(SI, SizeOf(SI), 0);
+      SI := Default(TScrollInfo);
       SI.cbSize := SizeOf(SI);
       SI.fMask := SIF_TRACKPOS;
       if GetScrollInfo(Handle, SB_VERT, SI) then
@@ -510,6 +528,8 @@ end;
 
 procedure THbDataGrid.ClearColumns;
 begin
+  if not TryLeaveEditSession then
+    CancelEdit;
   FColumns.Clear;
   Invalidate;
 end;
@@ -613,8 +633,10 @@ begin
     Exit;
   if FColumns[ACol].IsReadOnly then
     Exit;
-  if FEditState.IsEditing then
-    CommitEdit;
+  // 唯一编辑会话规则：旧格没有成功提交时，切格、双击、回车或同格重开都不得
+  // 覆盖它的草稿；会话连同草稿、拒绝原因和归属格留在原处。
+  if not TryLeaveEditSession then
+    Exit;
 
   FEditState := THbCellEditState.Start(ARow, ACol, GetCellTextEffective(ARow, ACol));
   FSelectedCol := ACol;
@@ -694,7 +716,22 @@ begin
     Exit(False);
   Result := TryCommitCellValue(FEditState.Row, FEditState.Col, FEditor.Text, Reason);
   if Result then
-    EndEditSession;
+    EndEditSession
+  else
+    FEditState.FailureReason := Reason;
+end;
+
+/// <summary>
+/// The one rule every entry point uses before it would end or replace the open
+/// session: commit through the single gate, and only leave when the gate accepted.
+/// A rejected session stays live with its draft, reason and owning cell intact,
+/// so no entry point can silently drop what the user has not committed.
+/// </summary>
+function THbDataGrid.TryLeaveEditSession: Boolean;
+begin
+  if not FEditState.IsEditing then
+    Exit(True);
+  Result := CommitEdit;
 end;
 
 procedure THbDataGrid.CancelEdit;
@@ -740,7 +777,24 @@ begin
   Result := BaseCellText(ARow, ACol);
 end;
 
+function THbDataGrid.RowScopeKey(ARow: Integer): THbScopeKey;
+var
+  ObjectRef: string;
+begin
+  Result := Default(THbScopeKey);
+  if (ARow < 0) or (ARow >= FRowCount) then
+    Exit;
+  ObjectRef := '';
+  if Assigned(FOnGetRowIdentity) then
+    FOnGetRowIdentity(Self, ARow, ObjectRef);
+  if Trim(ObjectRef) = '' then
+    Exit; // 数据所有者没给身份就没有身份：宁可少选，也不用行号伪装对象ID
+  Result := THbScopeKey.Create(FRowScopeRef, FRowDataSourceRef, ObjectRef);
+end;
+
 procedure THbDataGrid.SelectRow(ARowIndex: Integer; AAddToSelection: Boolean);
+var
+  Key: THbScopeKey;
 begin
   if not AAddToSelection then
     FSelectedRows.Clear;
@@ -756,8 +810,12 @@ begin
     begin
       if not AAddToSelection then
         FSelectionManager.DeselectAll;
-      FSelectionManager.SetChecked(THbScopeKey.Create('grid', 'row', IntToStr(ARowIndex)), True);
-      FSelectionManager.SetFocus(ARowIndex, THbScopeKey.Create('grid', 'row', IntToStr(ARowIndex)));
+      Key := RowScopeKey(ARowIndex);
+      if Key.IsValid then
+      begin
+        FSelectionManager.SetChecked(Key, True);
+        FSelectionManager.SetFocus(ARowIndex, Key);
+      end;
     end;
   end;
   Invalidate;
@@ -783,7 +841,7 @@ begin
   begin
     SetLength(RangeKeys, HighRow - LowRow + 1);
     for R := LowRow to HighRow do
-      RangeKeys[R - LowRow] := THbScopeKey.Create('grid', 'row', IntToStr(R));
+      RangeKeys[R - LowRow] := RowScopeKey(R);
     FSelectionManager.SelectRange(LowRow, HighRow, RangeKeys, False);
   end;
 
@@ -808,7 +866,7 @@ var
   ValStr: string;
   ValFloat: Double;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(THbGridStats);
   Result.SelectedRowCount := FSelectedRows.Count;
 
   if FSelectedRows.Count = 0 then
@@ -930,8 +988,8 @@ begin
   // 2. Cell Click
   if (Y > FHeaderHeight) and (FRowHeight > 0) then
   begin
-    if FEditState.IsEditing then
-      CommitEdit;
+    if not TryLeaveEditSession then
+      Exit;
 
     if GetCellAt(X, Y, ClickedRow, ClickedCol) then
     begin
@@ -1056,7 +1114,9 @@ begin
   SetKeyboardState(KS);
   try
     SendMessage(FEditor.Handle, WM_KEYDOWN, Key, 1);
-    SendMessage(FEditor.Handle, WM_KEYUP, Key, $C0000001);
+    // 0xC0000001 是 WM_KEYUP 的“重复1次+前次按下+释放转移”位组合，超出 32 位有符号
+    // LPARAM 的正数范围；显式按位宽转换，避免 Debug 范围检查把正常按键变成 ERangeError。
+    SendMessage(FEditor.Handle, WM_KEYUP, Key, LPARAM(Int32($C0000001)));
   finally
     KS[VK_SHIFT] := PrevShift;
     KS[VK_CONTROL] := PrevCtrl;
@@ -1455,14 +1515,14 @@ end;
 
 function THbDataGrid.GetMeasure: TMetricDefinition;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TMetricDefinition);
   Result.MetricKey := 'InteractionThroughput';
   Result.TargetValue := 1.0;
 end;
 
 function THbDataGrid.EmitEvidence: TTouchEvidence;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TTouchEvidence);
   Result.TouchpointId := GetID;
   Result.SurfaceId := FSurfaceId;
   Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;

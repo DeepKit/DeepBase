@@ -77,7 +77,6 @@ type
     FSearchDebounceTimer: TTimer;
     FSummaryHoverTimer: TTimer;
     FHoveredRowIndex: Integer;
-    FMemBmp: TBitmap;
     FHFontNorm: HFONT;
     FHFontBold: HFONT;
     FHFontSmall: HFONT;
@@ -108,6 +107,7 @@ type
 
     function GetFilteredCount: Integer;
     procedure RebuildFilteredIndices;
+    function ItemScopeKey(const AItemId: string): THbScopeKey;
     procedure SyncSelectionManagerContext;
     procedure UpdateBatchBar;
     procedure RebuildBatchBarButtons;
@@ -192,6 +192,8 @@ uses
 { THbVirtualList }
 
 constructor THbVirtualList.Create(AOwner: TComponent);
+var
+  T: THbBadgeTone;
 begin
   inherited Create(AOwner);
   Width := 750;
@@ -260,7 +262,6 @@ begin
   FSummaryHoverTimer.Enabled := False;
   FSummaryHoverTimer.OnTimer := OnSummaryHoverTimer;
 
-  FMemBmp := TBitmap.Create;
   FHFontNorm := 0;
   FHFontBold := 0;
   FHFontSmall := 0;
@@ -271,8 +272,11 @@ begin
   FHPnBorder := 0;
   FHPnPrimary := 0;
   FHPnFocus := 0;
-  FillChar(FHBrTone, SizeOf(FHBrTone), 0);
-  FillChar(FHPnTone, SizeOf(FHPnTone), 0);
+  for T := Low(THbBadgeTone) to High(THbBadgeTone) do
+  begin
+    FHBrTone[T] := 0;
+    FHPnTone[T] := 0;
+  end;
   FGdiPPI := 0;
   FGdiTokenRevision := 0;
 end;
@@ -280,7 +284,6 @@ end;
 destructor THbVirtualList.Destroy;
 begin
   ReleaseGdiResources;
-  FreeAndNil(FMemBmp);
   FreeAndNil(FSummaryHoverTimer);
   FreeAndNil(FSearchDebounceTimer);
   FBatchActionButtons.Free;
@@ -303,6 +306,7 @@ var
   T: THbBadgeTone;
   ToneColor: COLORREF;
   Revision: Int64;
+  I, FaceLen: Integer;
 begin
   // 句柄集合的输入是整个令牌集（Surface/SurfaceAlt/Soft/Border/Primary/FocusRing/
   // 全部 tone 色 + 字体族 + PPI）。逐个颜色比较必然会漏掉未列出的那些令牌，
@@ -316,10 +320,12 @@ begin
   FGdiPPI := CurrentPPI;
   FGdiTokenRevision := Revision;
 
-  FillChar(LF, SizeOf(LF), 0);
+  LF := Default(TLogFontW);
   LF.lfHeight := -MulDiv(9, FGdiPPI, 72);
   LF.lfWeight := FW_NORMAL;
-  Move(Tokens.FontFamily[1], LF.lfFaceName[0], Min(Length(Tokens.FontFamily) * SizeOf(Char), 31 * SizeOf(Char)));
+  FaceLen := Min(Length(Tokens.FontFamily), 31);
+  for I := 1 to FaceLen do
+    LF.lfFaceName[I - 1] := Tokens.FontFamily[I];
   FHFontNorm := CreateFontIndirectW(LF);
 
   LF.lfWeight := FW_BOLD;
@@ -424,8 +430,11 @@ begin
     FFocusedIndex := Value;
     if (FFocusedIndex >= 0) and GetItem(FFocusedIndex, Item) then
     begin
-      Key := THbScopeKey.Create('virtuallist', 'local', Item.Id);
-      FSelectionManager.SetFocus(FFocusedIndex, Key);
+      Key := ItemScopeKey(Item.Id);
+      if Key.IsValid then
+        FSelectionManager.SetFocus(FFocusedIndex, Key)
+      else
+        FSelectionManager.ClearFocus;
     end
     else
       FSelectionManager.ClearFocus;
@@ -640,6 +649,17 @@ begin
   SyncSelectionManagerContext;
 end;
 
+/// <summary>
+/// 列表条目的稳定身份只来自条目自带的 Id。空 Id 就是没有身份，返回无效键让
+/// 选择模型跳过它，而不是造一个行号键冒充对象。
+/// </summary>
+function THbVirtualList.ItemScopeKey(const AItemId: string): THbScopeKey;
+begin
+  if Trim(AItemId) = '' then
+    Exit(Default(THbScopeKey));
+  Result := THbScopeKey.Create('virtuallist', 'local', AItemId);
+end;
+
 procedure THbVirtualList.SyncSelectionManagerContext;
 var
   TotalCount, I, ActualIdx: Integer;
@@ -658,9 +678,9 @@ begin
       ActualIdx := I;
 
     if GetItem(ActualIdx, Item) then
-      VisKeys[I] := THbScopeKey.Create('virtuallist', 'local', Item.Id)
+      VisKeys[I] := ItemScopeKey(Item.Id)
     else
-      VisKeys[I] := THbScopeKey.Create('virtuallist', 'local', 'item_' + IntToStr(ActualIdx));
+      VisKeys[I] := Default(THbScopeKey);
   end;
   FSelectionManager.SetVisibleKeys(VisKeys);
 
@@ -671,7 +691,7 @@ begin
   begin
     SetLength(LoadKeys, FItems.Count);
     for I := 0 to FItems.Count - 1 do
-      LoadKeys[I] := THbScopeKey.Create('virtuallist', 'local', FItems[I].Id);
+      LoadKeys[I] := ItemScopeKey(FItems[I].Id);
     FSelectionManager.SetLoadedKeys(LoadKeys);
   end;
 end;
@@ -766,7 +786,7 @@ begin
     var Item: THbVirtualListItem;
     if GetItem(I, Item) then
     begin
-      var K := THbScopeKey.Create('virtuallist', 'local', Item.Id);
+      var K := ItemScopeKey(Item.Id);
       if FSelectionManager.IsChecked(K) then
         FSelectedIndices.Add(I);
     end;
@@ -790,7 +810,7 @@ begin
   VisH := Max(1, Height - TopOffset);
   TotalCount := GetFilteredCount;
 
-  FillChar(SI, SizeOf(SI), 0);
+  SI := Default(TScrollInfo);
   SI.cbSize := SizeOf(SI);
   SI.fMask := SIF_RANGE or SIF_PAGE or SIF_POS;
   SI.nMin := 0;
@@ -978,7 +998,10 @@ begin
   if not GetItem(AIndex, Item) then
     Exit;
 
-  K := THbScopeKey.Create('virtuallist', 'local', Item.Id);
+  K := ItemScopeKey(Item.Id);
+  if not K.IsValid then
+    Exit; // 无身份条目不参与稳定勾选，等价的行号键只会让选择串到别的条目上
+
   if not AAccumulate then
   begin
     FSelectionManager.ClearChecked;
@@ -1361,7 +1384,7 @@ begin
 
       if HasCheckedItems then
       begin
-        Key := THbScopeKey.Create('virtuallist', 'local', Item.Id);
+        Key := ItemScopeKey(Item.Id);
         IsSel := FSelectionManager.IsChecked(Key);
       end
       else

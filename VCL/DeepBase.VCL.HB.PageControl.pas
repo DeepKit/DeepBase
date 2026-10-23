@@ -1,12 +1,16 @@
 ﻿{ ============================================================================
   DeepBase.VCL.HB.PageControl - Modern 4-Style Tab & PageControl for VCL
 
-  Version: 1.0 (Delphi 13.1 on Win64)
-  Description: THbPageControl:
+  Version: 1.1 (Delphi 13.1 on Win64)
+  Description: THbPageControl (US-02 pure tab strip baseline):
                - 4 Modern Tab Styles (tsUnderline, tsSegmented, tsCard, tsChrome)
                - Closable tabs (Chrome style 'x' button)
                - Dynamic Badge counts per tab
                - Smooth active indicator rendering
+               - MaxVisibleTabs overflow management ("更多 (N)" tab)
+               - Full keyboard navigation (VK_LEFT, VK_RIGHT, VK_HOME, VK_END)
+               - Dynamic CurrentPPI high-DPI scaling
+               - High-contrast focus ring rendering
   ============================================================================ }
 
 unit DeepBase.VCL.HB.PageControl;
@@ -45,17 +49,24 @@ type
     FActiveTabIndex: Integer;
     FHoverIndex: Integer;
     FTabHeight: Integer;
+    FMaxVisibleTabs: Integer;
     FOnTabChange: THbTabChangeEvent;
     FOnTabClose: THbTabCloseEvent;
+    FOnOverflowClick: THbTabOverflowEvent;
 
+    function ScaleDIP(APixels: Single): Single;
     procedure SetTabStyle(Value: THbTabStyle);
     procedure SetActiveTabIndex(Value: Integer);
+    procedure SetMaxVisibleTabs(Value: Integer);
     function GetTabRect(Index: Integer): TRect;
     function GetTabAt(X, Y: Integer): Integer;
+    function HasOverflow: Boolean;
+    function GetOverflowRect: TRect;
   protected
     procedure Paint; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -65,6 +76,9 @@ type
     procedure RemoveTab(Index: Integer);
     procedure ClearTabs;
 
+    function GetTabById(const AId: string; out AIndex: Integer): Boolean;
+    function GetEffectiveVisibleCount: Integer;
+
     property Tabs: TList<THbTabItemData> read FTabs;
   published
     property Align;
@@ -72,18 +86,23 @@ type
     property TabStyle: THbTabStyle read FTabStyle write SetTabStyle default tsUnderline;
     property ActiveTabIndex: Integer read FActiveTabIndex write SetActiveTabIndex default 0;
     property TabHeight: Integer read FTabHeight write FTabHeight default 38;
+    property MaxVisibleTabs: Integer read FMaxVisibleTabs write SetMaxVisibleTabs default 0;
     property OnTabChange: THbTabChangeEvent read FOnTabChange write FOnTabChange;
     property OnTabClose: THbTabCloseEvent read FOnTabClose write FOnTabClose;
+    property OnOverflowClick: THbTabOverflowEvent read FOnOverflowClick write FOnOverflowClick;
+    property Enabled;
+    property Visible;
+    property TabStop default True;
   end;
 
 implementation
 
-function ScaleDIP(APixels: Single): Single;
-begin
-  Result := APixels * (Screen.PixelsPerInch / 96.0);
-end;
-
 { THbPageControl }
+
+function THbPageControl.ScaleDIP(APixels: Single): Single;
+begin
+  Result := APixels * (CurrentPPI / 96.0);
+end;
 
 function THbPageControl.GetSurfaceColor: TAlphaColor;
 begin
@@ -99,6 +118,7 @@ begin
   FActiveTabIndex := 0;
   FHoverIndex := -1;
   FTabHeight := 38;
+  FMaxVisibleTabs := 0;
   FTabs := TList<THbTabItemData>.Create;
 
   DoubleBuffered := True;
@@ -118,6 +138,30 @@ begin
     FTabStyle := Value;
     Invalidate;
   end;
+end;
+
+procedure THbPageControl.SetMaxVisibleTabs(Value: Integer);
+begin
+  if Value < 0 then
+    Value := 0;
+  if FMaxVisibleTabs <> Value then
+  begin
+    FMaxVisibleTabs := Value;
+    Invalidate;
+  end;
+end;
+
+function THbPageControl.HasOverflow: Boolean;
+begin
+  Result := (FMaxVisibleTabs > 0) and (FTabs.Count > FMaxVisibleTabs);
+end;
+
+function THbPageControl.GetEffectiveVisibleCount: Integer;
+begin
+  if HasOverflow then
+    Result := FMaxVisibleTabs
+  else
+    Result := FTabs.Count;
 end;
 
 procedure THbPageControl.SetActiveTabIndex(Value: Integer);
@@ -177,14 +221,35 @@ begin
   Invalidate;
 end;
 
+function THbPageControl.GetTabById(const AId: string; out AIndex: Integer): Boolean;
+var
+  I: Integer;
+begin
+  for I := 0 to FTabs.Count - 1 do
+  begin
+    if SameText(FTabs[I].Id, AId) then
+    begin
+      AIndex := I;
+      Exit(True);
+    end;
+  end;
+  AIndex := -1;
+  Result := False;
+end;
+
 function THbPageControl.GetTabRect(Index: Integer): TRect;
 var
   I: Integer;
   CurX, TabW, TextW: Integer;
   Tokens: THbTokens;
+  EffCount: Integer;
 begin
   if (Index < 0) or (Index >= FTabs.Count) then
     Exit(Rect(0, 0, 0, 0));
+
+  EffCount := GetEffectiveVisibleCount;
+  if HasOverflow and (Index >= EffCount) then
+    Exit(GetOverflowRect);
 
   Tokens := THbTheme.Tokens;
   Canvas.Font.Name := Tokens.FontFamily;
@@ -210,19 +275,68 @@ begin
   Result := Rect(0, 0, 0, 0);
 end;
 
+function THbPageControl.GetOverflowRect: TRect;
+var
+  EffCount, I: Integer;
+  CurX, TabW, TextW: Integer;
+  Tokens: THbTokens;
+  OverflowW: Integer;
+begin
+  if not HasOverflow then
+    Exit(Rect(0, 0, 0, 0));
+
+  EffCount := FMaxVisibleTabs;
+  Tokens := THbTheme.Tokens;
+  Canvas.Font.Name := Tokens.FontFamily;
+  Canvas.Font.Size := Round(Tokens.SizeS);
+  Canvas.Font.Style := [fsBold];
+
+  CurX := Round(ScaleDIP(8.0));
+  for I := 0 to EffCount - 1 do
+  begin
+    TextW := Canvas.TextWidth(FTabs[I].Title);
+    TabW := TextW + Round(ScaleDIP(Tokens.SpaceM * 2));
+    if FTabs[I].BadgeCount > 0 then
+      TabW := TabW + Round(ScaleDIP(24.0));
+    if FTabs[I].IsClosable then
+      TabW := TabW + Round(ScaleDIP(18.0));
+    if TabW < Round(ScaleDIP(60.0)) then
+      TabW := Round(ScaleDIP(60.0));
+
+    Inc(CurX, TabW + Round(ScaleDIP(6.0)));
+  end;
+
+  OverflowW := Round(ScaleDIP(80.0));
+  Result := Rect(CurX, 0, CurX + OverflowW, FTabHeight);
+end;
+
 function THbPageControl.GetTabAt(X, Y: Integer): Integer;
 var
-  I: Integer;
+  I, EffCount: Integer;
   R: TRect;
 begin
   Result := -1;
   if Y <= FTabHeight then
   begin
-    for I := 0 to FTabs.Count - 1 do
+    EffCount := GetEffectiveVisibleCount;
+    for I := 0 to EffCount - 1 do
     begin
       R := GetTabRect(I);
       if PtInRect(R, Point(X, Y)) then
         Exit(I);
+    end;
+
+    if HasOverflow then
+    begin
+      R := GetOverflowRect;
+      if PtInRect(R, Point(X, Y)) then
+      begin
+        // If an overflow tab was already active, return that one; else return first hidden tab index
+        if FActiveTabIndex >= EffCount then
+          Exit(FActiveTabIndex)
+        else
+          Exit(EffCount);
+      end;
     end;
   end;
 end;
@@ -230,37 +344,71 @@ end;
 procedure THbPageControl.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
   NewHover: Integer;
-  R: TRect;
 begin
   inherited;
   NewHover := GetTabAt(X, Y);
   if FHoverIndex <> NewHover then
   begin
-    if (FHoverIndex >= 0) and (FHoverIndex < FTabs.Count) then
-    begin
-      R := GetTabRect(FHoverIndex);
-      InvalidateRect(Handle, @R, False);
-    end;
     FHoverIndex := NewHover;
-    if (FHoverIndex >= 0) and (FHoverIndex < FTabs.Count) then
-    begin
-      R := GetTabRect(FHoverIndex);
-      InvalidateRect(Handle, @R, False);
-    end;
+    Invalidate;
   end;
 end;
 
 procedure THbPageControl.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
-  ClickedTab: Integer;
+  ClickedTab, EffCount, NextOverflowIdx: Integer;
 begin
   inherited;
   if CanFocus then SetFocus;
   if Button = mbLeft then
   begin
+    EffCount := GetEffectiveVisibleCount;
+    if HasOverflow and PtInRect(GetOverflowRect, Point(X, Y)) then
+    begin
+      if FActiveTabIndex < EffCount then
+        NextOverflowIdx := EffCount
+      else
+      begin
+        NextOverflowIdx := FActiveTabIndex + 1;
+        if NextOverflowIdx >= FTabs.Count then
+          NextOverflowIdx := EffCount;
+      end;
+      SetActiveTabIndex(NextOverflowIdx);
+      if Assigned(FOnOverflowClick) and (NextOverflowIdx >= 0) and (NextOverflowIdx < FTabs.Count) then
+        FOnOverflowClick(Self, NextOverflowIdx, FTabs[NextOverflowIdx].Id);
+      Exit;
+    end;
+
     ClickedTab := GetTabAt(X, Y);
     if (ClickedTab >= 0) and (ClickedTab < FTabs.Count) then
       SetActiveTabIndex(ClickedTab);
+  end;
+end;
+
+procedure THbPageControl.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  inherited KeyDown(Key, Shift);
+  case Key of
+    VK_LEFT:
+      begin
+        if FActiveTabIndex > 0 then
+          SetActiveTabIndex(FActiveTabIndex - 1);
+      end;
+    VK_RIGHT:
+      begin
+        if FActiveTabIndex < FTabs.Count - 1 then
+          SetActiveTabIndex(FActiveTabIndex + 1);
+      end;
+    VK_HOME:
+      begin
+        if FTabs.Count > 0 then
+          SetActiveTabIndex(0);
+      end;
+    VK_END:
+      begin
+        if FTabs.Count > 0 then
+          SetActiveTabIndex(FTabs.Count - 1);
+      end;
   end;
 end;
 
@@ -269,14 +417,15 @@ var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
   BrushBg, BrushPrimary, BrushInk, BrushMuted, BrushSeg, BrushOnPrimary, BrushCard: TGPSolidBrush;
-  PenBorder, PenActive, PenCard: TGPPen;
+  PenBorder, PenActive, PenCard, PenFocus: TGPPen;
   FontFamily: TGPFontFamily;
   FontNormal, FontBold, FontBadge: TGPFont;
   StrFmtCenter: TGPStringFormat;
-  I: Integer;
-  TabRect: TRect;
+  I, EffCount: Integer;
+  TabRect, OFRect: TRect;
   RTab: TGPRectF;
   IsActive: Boolean;
+  OFTitle: string;
 begin
   Tokens := THbTheme.Tokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
@@ -305,12 +454,14 @@ begin
       BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
       BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
       PenActive := TGPPen.Create(ColorToARGB(Tokens.Primary), 2.5);
+      PenFocus := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2.0);
       StrFmtCenter := TGPStringFormat.Create;
       try
         StrFmtCenter.SetAlignment(StringAlignmentCenter);
         StrFmtCenter.SetLineAlignment(StringAlignmentCenter);
 
-        for I := 0 to FTabs.Count - 1 do
+        EffCount := GetEffectiveVisibleCount;
+        for I := 0 to EffCount - 1 do
         begin
           TabRect := GetTabRect(I);
           RTab := MakeRect(Single(TabRect.Left), Single(TabRect.Top), Single(TabRect.Width), Single(TabRect.Height));
@@ -389,6 +540,10 @@ begin
               if FTabStyle = tsUnderline then
                 Graphics.DrawLine(PenActive, Single(TabRect.Left) + 8.0, Single(FTabHeight) - 1.0, Single(TabRect.Right) - 8.0, Single(FTabHeight) - 1.0);
             end;
+
+            // Draw Focus Ring if Focused
+            if Focused then
+              Graphics.DrawRectangle(PenFocus, Single(TabRect.Left) + 2.0, Single(TabRect.Top) + 2.0, Single(TabRect.Width) - 4.0, Single(TabRect.Height) - 4.0);
           end
           else
           begin
@@ -414,8 +569,36 @@ begin
           end;
         end;
 
+        // Draw Overflow Tab if configured
+        if HasOverflow then
+        begin
+          OFRect := GetOverflowRect;
+          RTab := MakeRect(Single(OFRect.Left), Single(OFRect.Top), Single(OFRect.Width), Single(OFRect.Height));
+          IsActive := (FActiveTabIndex >= EffCount);
+
+          if IsActive then
+            OFTitle := '更多: ' + FTabs[FActiveTabIndex].Title
+          else
+            OFTitle := '更多 (' + IntToStr(FTabs.Count - EffCount) + ')';
+
+          if IsActive then
+          begin
+            Graphics.DrawString(OFTitle, Length(OFTitle), FontBold, RTab, StrFmtCenter, BrushInk);
+            if FTabStyle = tsUnderline then
+              Graphics.DrawLine(PenActive, Single(OFRect.Left) + 8.0, Single(FTabHeight) - 1.0, Single(OFRect.Right) - 8.0, Single(FTabHeight) - 1.0);
+
+            if Focused then
+              Graphics.DrawRectangle(PenFocus, Single(OFRect.Left) + 2.0, Single(OFRect.Top) + 2.0, Single(OFRect.Width) - 4.0, Single(OFRect.Height) - 4.0);
+          end
+          else
+          begin
+            Graphics.DrawString(OFTitle, Length(OFTitle), FontNormal, RTab, StrFmtCenter, BrushMuted);
+          end;
+        end;
+
       finally
         StrFmtCenter.Free;
+        PenFocus.Free;
         PenActive.Free;
         BrushMuted.Free;
         BrushInk.Free;

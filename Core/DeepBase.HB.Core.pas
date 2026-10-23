@@ -227,6 +227,9 @@ type
     class var FListeners: TList<TNotifyEvent>;
     class var FSettingsBridge: TObject;
     class var FCachedDefaultFontFamily: string;
+    /// 令牌代次：任何会影响已缓存 GDI/画刷/字体令牌的变更都会递增它。
+    /// 缓存方以 (TokenRevision, PPI) 为键，而不是挑几个颜色字段做特例比较。
+    class var FTokenRevision: Int64;
 
     class var FOverrides: TDictionary<string, THbTokens>;
     class var FOverrideHook: THbOverrideHook;
@@ -274,6 +277,7 @@ type
     class procedure AddListener(AListener: TNotifyEvent); static;
     class procedure RemoveListener(AListener: TNotifyEvent); static;
     class procedure BroadcastChange; static;
+    class function TokenRevision: Int64; static;
 
     class procedure AttachSettings(ASettings: TObject); static;
   end;
@@ -382,7 +386,7 @@ begin
   Result.OnPrimary      := $FFFFFFFF;
   Result.HeroGradFrom   := $FF78350F;
   Result.HeroGradTo     := $FFF59E0B;
-  Result.FocusRing      := $FFD97706;
+  Result.FocusRing      := $FF92400E;
 
   // Status Group
   Result.Success        := $FF059669;
@@ -648,6 +652,7 @@ begin
   FLock.Enter;
   try
     FCachedDefaultFontFamily := '';
+    Inc(FTokenRevision);
   finally
     FLock.Leave;
   end;
@@ -978,6 +983,7 @@ begin
   FLock.Enter;
   try
     FRegistry.AddOrSetValue(ADef.Meta.Id, ADef);
+    Inc(FTokenRevision);
   finally
     FLock.Leave;
   end;
@@ -992,6 +998,7 @@ begin
     FRegistry.Remove(AThemeId);
     if SameText(FCurrentThemeId, AThemeId) then
       FCurrentThemeId := '';
+    Inc(FTokenRevision);
   finally
     FLock.Leave;
   end;
@@ -1364,6 +1371,7 @@ var
 begin
   FLock.Enter;
   try
+    Inc(FTokenRevision);
     ListenersCopy := FListeners.ToArray;
     CurId := FCurrentThemeId;
     CurDen := FCurrentDensity;
@@ -1417,6 +1425,16 @@ begin
           end;
         end);
     end;
+  end;
+end;
+
+class function THbTheme.TokenRevision: Int64;
+begin
+  FLock.Enter;
+  try
+    Result := FTokenRevision;
+  finally
+    FLock.Leave;
   end;
 end;
 

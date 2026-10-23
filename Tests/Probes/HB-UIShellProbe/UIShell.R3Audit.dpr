@@ -84,6 +84,10 @@ type
     Executes: Integer;
     LastCommandId, LastPayload: string;
     OnExecute: TProc;
+    // Fired inside CanExecute, which the router calls outside the registration
+    // lock, so a callback may re-enter to unregister/replace the very binding
+    // being resolved. R4-C adjudicates that the stale snapshot then never runs.
+    OnCanExecute: TProc;
     function CanExecute(const ACommandId: string): Boolean;
     procedure Execute(const ACommandId: string; const APayload: string);
   end;
@@ -162,6 +166,8 @@ end;
 
 function TFixtureSource.CanExecute(const ACommandId: string): Boolean;
 begin
+  if Assigned(OnCanExecute) then
+    OnCanExecute;
   Result := CanOk;
 end;
 
@@ -349,6 +355,275 @@ begin
   until GetTickCount - Start > CLIP_BUDGET_MS;
 end;
 
+type
+  // R4-G: the editor fixture changes the user's clipboard, so it snapshots it first
+  // and puts it back afterwards. The content is held in memory only; the evidence
+  // file records formats/sizes and the restore outcome, never the clipboard text.
+  TClipEntry = record
+    Fmt: UINT;
+    Name: string;
+    Restorable: Boolean;
+    Data: TBytes;
+  end;
+
+  TClipboardGuard = class
+  private
+    FSeq: Cardinal;
+    FLastOwnSeq: Cardinal;
+    FCaptured: Boolean;
+    FEntries: TArray<TClipEntry>;
+    FSkipped: Integer;
+    FRestoreAttempted: Boolean;
+    FRestored: Integer;
+    FKeptExternal: Boolean;
+    function OpenWithRetry: Boolean;
+    function Restore(out ARestored, ASkipped: Integer; out AKeptExternal: Boolean): Boolean;
+  public
+    constructor Create;
+    procedure NoteOwnWrite;
+    procedure WriteMetadata(const APath: string);
+    property Captured: Boolean read FCaptured;
+  end;
+
+function ClipboardFormatName(AFmt: UINT): string;
+var
+  Buf: array[0..255] of WideChar;
+  N: Integer;
+begin
+  case AFmt of
+    CF_TEXT: Exit('CF_TEXT');
+    CF_BITMAP: Exit('CF_BITMAP');
+    CF_METAFILEPICT: Exit('CF_METAFILEPICT');
+    CF_SYLK: Exit('CF_SYLK');
+    CF_DIF: Exit('CF_DIF');
+    CF_TIFF: Exit('CF_TIFF');
+    CF_OEMTEXT: Exit('CF_OEMTEXT');
+    CF_DIB: Exit('CF_DIB');
+    CF_PALETTE: Exit('CF_PALETTE');
+    CF_PENDATA: Exit('CF_PENDATA');
+    CF_RIFF: Exit('CF_RIFF');
+    CF_WAVE: Exit('CF_WAVE');
+    CF_UNICODETEXT: Exit('CF_UNICODETEXT');
+    CF_ENHMETAFILE: Exit('CF_ENHMETAFILE');
+    CF_HDROP: Exit('CF_HDROP');
+    CF_LOCALE: Exit('CF_LOCALE');
+    CF_DIBV5: Exit('CF_DIBV5');
+  end;
+  N := GetClipboardFormatNameW(AFmt, Buf, Length(Buf));
+  if N > 0 then
+    Result := string(PWideChar(@Buf))
+  else
+    Result := 'FORMAT_' + IntToStr(AFmt);
+end;
+
+function IsGlobalClipFormat(AFmt: UINT): Boolean;
+begin
+  // These formats carry GDI/owner-drawn handles, not HGLOBAL memory; copying their
+  // handle bytes would corrupt the restore, so they are recorded but not restored.
+  case AFmt of
+    CF_BITMAP, CF_METAFILEPICT, CF_PALETTE, CF_ENHMETAFILE,
+    CF_OWNERDISPLAY, CF_DSPBITMAP, CF_DSPMETAFILEPICT, CF_DSPENHMETAFILE:
+      Result := False;
+  else
+    Result := True;
+  end;
+end;
+
+constructor TClipboardGuard.Create;
+const
+  GMEM_INVALID_HANDLE_LOCAL = $8000;
+var
+  Fmt: UINT;
+  H: THandle;
+  P: Pointer;
+  Sz: NativeUInt;
+  List: TList<TClipEntry>;
+  E: TClipEntry;
+begin
+  FSeq := GetClipboardSequenceNumber;
+  FLastOwnSeq := FSeq;
+  FCaptured := False;
+  FSkipped := 0;
+  List := TList<TClipEntry>.Create;
+  try
+    if OpenWithRetry then
+    begin
+      try
+        FSeq := GetClipboardSequenceNumber;
+        FCaptured := True;
+        Fmt := EnumClipboardFormats(0);
+        while Fmt <> 0 do
+        begin
+          E := Default(TClipEntry);
+          E.Fmt := Fmt;
+          E.Name := ClipboardFormatName(Fmt);
+          H := GetClipboardData(Fmt);
+          if (H <> 0) and IsGlobalClipFormat(Fmt) and
+             ((GlobalFlags(HGLOBAL(H)) and GMEM_INVALID_HANDLE_LOCAL) = 0) then
+          begin
+            Sz := GlobalSize(HGLOBAL(H));
+            if (Sz > 0) and (Sz <= 64 * 1024 * 1024) then
+            begin
+              P := GlobalLock(HGLOBAL(H));
+              if P <> nil then
+              begin
+                SetLength(E.Data, Sz);
+                Move(P^, E.Data[0], Sz);
+                GlobalUnlock(HGLOBAL(H));
+                E.Restorable := True;
+              end;
+            end;
+          end;
+          if not E.Restorable then
+            Inc(FSkipped);
+          List.Add(E);
+          Fmt := EnumClipboardFormats(Fmt);
+        end;
+      finally
+        CloseClipboard;
+      end;
+    end;
+    FEntries := List.ToArray;
+  finally
+    List.Free;
+  end;
+end;
+
+function TClipboardGuard.OpenWithRetry: Boolean;
+var
+  Start: Cardinal;
+begin
+  Start := GetTickCount;
+  repeat
+    if OpenClipboard(0) then
+      Exit(True);
+    Sleep(CLIP_STEP_MS);
+  until GetTickCount - Start > CLIP_BUDGET_MS;
+  Result := False;
+end;
+
+procedure TClipboardGuard.NoteOwnWrite;
+begin
+  FLastOwnSeq := GetClipboardSequenceNumber;
+end;
+
+function TClipboardGuard.Restore(out ARestored, ASkipped: Integer;
+  out AKeptExternal: Boolean): Boolean;
+var
+  E: TClipEntry;
+  H: THandle;
+  P: Pointer;
+begin
+  ARestored := 0;
+  ASkipped := 0;
+  AKeptExternal := False;
+  FRestoreAttempted := False;
+  FRestored := 0;
+  FKeptExternal := False;
+  Result := False;
+  if not FCaptured then
+    Exit;
+  if GetClipboardSequenceNumber <> FLastOwnSeq then
+  begin
+    // The user (or another process) copied something newer while the audit ran; the
+    // old snapshot must not overwrite it.
+    AKeptExternal := True;
+    FKeptExternal := True;
+    Result := True;
+    Exit;
+  end;
+  FRestoreAttempted := True;
+  if not OpenWithRetry then
+    Exit;
+  try
+    if not EmptyClipboard then
+      Exit;
+    Result := True;
+    for E in FEntries do
+    begin
+      if not E.Restorable then
+      begin
+        Inc(ASkipped);
+        Inc(FSkipped);
+        Continue;
+      end;
+      H := GlobalAlloc(GMEM_MOVEABLE, Length(E.Data));
+      if H = 0 then
+      begin
+        Result := False;
+        Inc(ASkipped);
+        Continue;
+      end;
+      P := GlobalLock(H);
+      if P = nil then
+      begin
+        GlobalFree(H);
+        Result := False;
+        Inc(ASkipped);
+        Continue;
+      end;
+      Move(E.Data[0], P^, Length(E.Data));
+      GlobalUnlock(H);
+      if SetClipboardData(E.Fmt, H) = 0 then
+      begin
+        GlobalFree(H);
+        Result := False;
+        Inc(ASkipped);
+      end
+      else
+        Inc(ARestored);
+    end;
+  finally
+    CloseClipboard;
+  end;
+  FRestored := ARestored;
+end;
+
+procedure TClipboardGuard.WriteMetadata(const APath: string);
+var
+  Json: TStringList;
+  E: TClipEntry;
+  Items: string;
+  Ok: Boolean;
+begin
+  Items := '';
+  for E in FEntries do
+  begin
+    if Items <> '' then
+      Items := Items + ',';
+    Items := Items + '{"format":' + IntToStr(E.Fmt) + ',"name":"' + E.Name +
+      '","bytes":' + IntToStr(Length(E.Data)) + ',"restorable":' +
+      BoolToStr(E.Restorable, True) + '}';
+  end;
+  Json := TStringList.Create;
+  try
+    Json.Add('{');
+    Json.Add('  "captured": ' + BoolToStr(FCaptured, True) + ',');
+    Json.Add('  "sequence": ' + IntToStr(FSeq) + ',');
+    Json.Add('  "last_own_sequence": ' + IntToStr(FLastOwnSeq) + ',');
+    Json.Add('  "format_count": ' + IntToStr(Length(FEntries)) + ',');
+    Json.Add('  "unrestorable_formats": ' + IntToStr(FSkipped) + ',');
+    Json.Add('  "formats": [' + Items + '],');
+    Json.Add('  "restore_attempted": ' + BoolToStr(FRestoreAttempted, True) + ',');
+    Json.Add('  "restored_formats": ' + IntToStr(FRestored) + ',');
+    Json.Add('  "kept_newer_external_copy": ' + BoolToStr(FKeptExternal, True));
+    Json.Add('}');
+    Ok := True;
+    try
+      TFile.WriteAllText(APath, Json.Text, TEncoding.UTF8);
+    except
+      Ok := False;
+    end;
+  finally
+    Json.Free;
+  end;
+  Writeln('[CLIPBOARD] metadata_written=', BoolToStr(Ok, True),
+    ' captured=', BoolToStr(FCaptured, True),
+    ' formats=', Length(FEntries), ' restorable_skipped=', FSkipped,
+    ' restored=', FRestored, ' kept_external=', BoolToStr(FKeptExternal, True));
+  Flush(Output);
+end;
+
 { ------------------------------ P5-R3-D editor ------------------------------ }
 
 procedure EditorMode;
@@ -362,7 +637,12 @@ var
   CommitsBefore, Atts: Integer;
   Committed, HaveClip: Boolean;
   Buf, Clip, Expected, PreviousNew: string;
+  Guard: TClipboardGuard;
+  RestoreOk: Boolean;
+  RestoredCount, RestoreSkipped: Integer;
+  KeptCopy: Boolean;
 begin
+  Guard := TClipboardGuard.Create;
   G := NewGrid(F, R);
   try
     E := G.EditControl;
@@ -408,6 +688,8 @@ begin
       'a new session starts from the committed value');
     SendMessage(E.Handle, EM_SETSEL, 0, -1);
     HaveClip := ClipSet('PASTED');
+    if HaveClip then
+      Guard.NoteOwnWrite();
     // The edit control opens the clipboard itself, so a co-operating process holding the
     // clipboard makes a single attempt a silent no-op. The paste is re-driven within a
     // bounded budget while the buffer is still empty and the attempt count stays in the
@@ -439,6 +721,8 @@ begin
     // A distinct sentinel proves the clipboard content came from the control and not from
     // what the audit itself put there beforehand.
     HaveClip := ClipSet('SENTINEL-BEFORE-COPY');
+    if HaveClip then
+      Guard.NoteOwnWrite();
     SendMessage(E.Handle, EM_SETSEL, 0, -1);
     Atts := 0;
     Clip := '';
@@ -454,6 +738,8 @@ begin
     Check('K18', (Clip = 'PASTED') and (R.Commits = CommitsBefore) and G.IsEditing,
       'copy fills the clipboard without committing; clip=' + Clip + ' attempts=' +
       IntToStr(Atts) + ' sentinelReady=' + BoolToStr(HaveClip, True));
+    if Clip = 'PASTED' then
+      Guard.NoteOwnWrite();
 
     SendMessage(E.Handle, EM_SETSEL, 2, -1);
     Atts := 0;
@@ -469,6 +755,8 @@ begin
     Check('K19', (Buf = 'PA') and (Clip = 'STED'),
       'cut keeps the head in the buffer; buffer=' + Buf + ' clip=' + Clip +
       ' attempts=' + IntToStr(Atts) + ' clipReadable=' + BoolToStr(HaveClip, True));
+    if Buf = 'PA' then
+      Guard.NoteOwnWrite();
 
     Atts := 0;
     Buf := '';
@@ -545,6 +833,19 @@ begin
     G.Free;
     R.Free;
     F.Free;
+    try
+      RestoreOk := Guard.Restore(RestoredCount, RestoreSkipped, KeptCopy);
+      Guard.WriteMetadata(TPath.Combine(BaseDir, 'clipboard-protection.json'));
+      if not Guard.Captured then
+        Writeln('[OBSERVE] clipboard snapshot unavailable; original content cannot be restored')
+      else if KeptCopy then
+        Writeln('[OBSERVE] clipboard kept the newer external copy; audit did not overwrite it')
+      else
+        Check('K31', RestoreOk, 'clipboard restored in-memory snapshot; formats=' +
+          IntToStr(RestoredCount) + ' skipped=' + IntToStr(RestoreSkipped));
+    finally
+      Guard.Free;
+    end;
   end;
 end;
 
@@ -849,6 +1150,7 @@ var
   ChordOk: Boolean;
   ReadDone: Boolean;
   Conflict: Boolean;
+  Dispatched, Reentered, TouchedOther, Unregistered: Boolean;
 begin
   Router := THbCommandRouter.Create;
   Src := TFixtureSource.Create;
@@ -1006,8 +1308,79 @@ begin
         Conflict := True;
     end;
     Check('C13', Conflict, 'duplicate shortcut in one scope and priority raises a conflict');
+
+    // R4-C: a source callback runs outside the registration lock and may re-enter
+    // to unregister or replace the very binding being resolved. The router must
+    // gate the final Execute on registration identity, not on property equality,
+    // so the stale snapshot never runs. Real positive/negative cases below.
+
+    // Negative: same source, same id, identical properties re-registered during
+    // CanExecute -> new RegistrationId -> the resolved snapshot is stale.
+    Router.ClearCommands;
+    Src.Executes := 0;
+    Src.CanOk := True;
+    Reentered := False;
+    Src.OnCanExecute := procedure
+      begin
+        if not Reentered then
+        begin
+          Reentered := True;
+          Router.RegisterCommandSource('rr', 'RR', 'Edit', '', cpApplication, '', Src, True, False);
+        end;
+      end;
+    Router.RegisterCommandSource('rr', 'RR', 'Edit', '', cpApplication, '', Src, True, False);
+    Dispatched := Router.ExecuteCommand('rr', '');
+    Check('C21', Reentered and (not Dispatched) and (Src.Executes = 0),
+      'callback-internal same-source same-id re-register invalidates the resolved binding; the stale snapshot never executes; reentered=' +
+      BoolToStr(Reentered, True) + ' dispatched=' + BoolToStr(Dispatched, True) +
+      ' executes=' + IntToStr(Src.Executes));
+    Src.OnCanExecute := nil;
+
+    // Negative: callback unregisters the id during CanExecute -> binding gone.
+    Router.ClearCommands;
+    Src.Executes := 0;
+    Src.CanOk := True;
+    Unregistered := False;
+    Src.OnCanExecute := procedure
+      begin
+        if not Unregistered then
+        begin
+          Unregistered := True;
+          Router.UnregisterCommand('uu');
+        end;
+      end;
+    Router.RegisterCommandSource('uu', 'UU', 'Edit', '', cpApplication, '', Src, True, False);
+    Dispatched := Router.ExecuteCommand('uu', '');
+    Check('C22', Unregistered and (not Dispatched) and (Src.Executes = 0),
+      'callback-internal unregister invalidates the resolved binding; no stale execute; unregistered=' +
+      BoolToStr(Unregistered, True) + ' dispatched=' + BoolToStr(Dispatched, True) +
+      ' executes=' + IntToStr(Src.Executes));
+    Src.OnCanExecute := nil;
+
+    // Positive: a legitimate current binding still executes when the callback
+    // mutates an unrelated id, so the identity gate is not a blanket block.
+    Router.ClearCommands;
+    Src.Executes := 0;
+    Src.CanOk := True;
+    TouchedOther := False;
+    Src.OnCanExecute := procedure
+      begin
+        if not TouchedOther then
+        begin
+          TouchedOther := True;
+          Router.RegisterCommandSource('other', 'Other', 'Edit', '', cpApplication, '', Src, True, False);
+        end;
+      end;
+    Router.RegisterCommandSource('cur', 'Cur', 'Edit', '', cpApplication, '', Src, True, False);
+    Dispatched := Router.ExecuteCommand('cur', '');
+    Check('C23', TouchedOther and Dispatched and (Src.Executes = 1),
+      'a legitimate current binding executes even when the callback mutates an unrelated id; touchedOther=' +
+      BoolToStr(TouchedOther, True) + ' dispatched=' + BoolToStr(Dispatched, True) +
+      ' executes=' + IntToStr(Src.Executes));
+    Src.OnCanExecute := nil;
   finally
     Src.OnExecute := nil;
+    Src.OnCanExecute := nil;
     Router.Free;
   end;
 end;

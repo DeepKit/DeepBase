@@ -31,6 +31,8 @@ uses
   Vcl.Graphics,
   Vcl.Forms,
   DeepBase.HB.Core,
+  DeepBase.HB.DataState.Types,
+  DeepBase.HB.Command.Router,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls;
 
@@ -180,20 +182,27 @@ type
     FOnActionClick: TNotifyEvent;
     FActionHovered: Boolean;
     FActionPressed: Boolean;
+    FDataState: THbDataState;
+    FCommandRouter: THbCommandRouter;
     procedure SetMode(Value: THbEmptyStateMode);
     procedure SetGlyph(const Value: string);
     procedure SetTitle(const Value: string);
     procedure SetHint(const Value: string);
     procedure SetActionCaption(const Value: string);
+    procedure SetDataState(const Value: THbDataState);
   protected
     procedure Paint; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
     function GetActionBtnRect: TGPRectF;
   public
     constructor Create(AOwner: TComponent); override;
+    procedure TriggerAction;
+    property DataState: THbDataState read FDataState write SetDataState;
+    property CommandRouter: THbCommandRouter read FCommandRouter write FCommandRouter;
   published
     property Mode: THbEmptyStateMode read FMode write SetMode default esmNoData;
     property Glyph: string read FGlyph write SetGlyph;
@@ -203,6 +212,7 @@ type
     property OnActionClick: TNotifyEvent read FOnActionClick write FOnActionClick;
     property Enabled;
     property Visible;
+    property TabStop default True;
   end;
 
 implementation
@@ -968,6 +978,7 @@ end;
 constructor THbEmptyState.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  TabStop := True;
   FGlyph := '🪙';
   FTitle := '还没有沉睡客户';
   FHint := '你的联系人都在活跃期，这是好事';
@@ -1022,6 +1033,43 @@ begin
   end;
 end;
 
+procedure THbEmptyState.SetDataState(const Value: THbDataState);
+begin
+  Value.Validate;
+  FDataState := Value;
+  FTitle := Value.Title;
+  FHint := Value.Hint;
+  FActionCaption := Value.ActionCaption;
+  case Value.Kind of
+    dskUnloaded:          FGlyph := '⌛';
+    dskEmptyRecords:       FGlyph := '📭';
+    dskUnsupportedSource:  FGlyph := '!';
+    dskFetchFailed:        FGlyph := '⚡';
+    dskVerifiedEmpty:      FGlyph := '✓';
+    dskUnknown:            FGlyph := '?';
+    dskHasData:            FGlyph := '📋';
+  end;
+  Invalidate;
+end;
+
+procedure THbEmptyState.TriggerAction;
+begin
+  if Assigned(FCommandRouter) and (FDataState.ActionCommandId <> '') then
+    FCommandRouter.ExecuteCommand(FDataState.ActionCommandId);
+  if Assigned(FOnActionClick) then
+    FOnActionClick(Self);
+end;
+
+procedure THbEmptyState.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  inherited;
+  if (Key = VK_RETURN) or (Key = VK_SPACE) then
+  begin
+    Key := 0;
+    TriggerAction;
+  end;
+end;
+
 function THbEmptyState.GetActionBtnRect: TGPRectF;
 var
   BtnW, BtnH: Single;
@@ -1073,8 +1121,7 @@ begin
   begin
     FActionPressed := False;
     Invalidate;
-    if Assigned(FOnActionClick) then
-      FOnActionClick(Self);
+    TriggerAction;
   end
   else
   begin
@@ -1179,6 +1226,27 @@ begin
               Graphics.DrawString(FActionCaption, -1, BtnFont, BtnRect, StrFmt, TextBrush);
             finally
               TextBrush.Free;
+            end;
+
+            // Focus ring for accessibility (US-10)
+            if Focused then
+            begin
+              var FocusPen := TGPPen.Create(ColorToARGB(Tokens.FocusRing), ScaleDIP(2.0));
+              try
+                var RingRect := BtnRect;
+                RingRect.X := RingRect.X - ScaleDIP(2.0);
+                RingRect.Y := RingRect.Y - ScaleDIP(2.0);
+                RingRect.Width := RingRect.Width + ScaleDIP(4.0);
+                RingRect.Height := RingRect.Height + ScaleDIP(4.0);
+                var RingPath := CreateRoundRectPath(RingRect, RingRect.Height * 0.5);
+                try
+                  Graphics.DrawPath(FocusPen, RingPath);
+                finally
+                  RingPath.Free;
+                end;
+              finally
+                FocusPen.Free;
+              end;
             end;
           end;
         finally

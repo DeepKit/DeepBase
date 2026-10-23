@@ -166,7 +166,8 @@ begin
   FContentContainer.Parent := Self;
   FContentContainer.Align := alClient;
   FContentContainer.BevelOuter := bvNone;
-  FContentContainer.Color := ColorToRGB(THbTheme.Tokens.Surface);
+  // TColor has no alpha channel; keep only the RGB bits of the ARGB theme token.
+  FContentContainer.Color := TColor(THbTheme.Tokens.Surface and $00FFFFFF);
   FContentContainer.DoubleBuffered := True;
 end;
 

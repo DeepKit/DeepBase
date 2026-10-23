@@ -49,7 +49,7 @@ const
     '    "onPrimary": "#FFFFFF",' +
     '    "heroGradFrom": "#78350F",' +
     '    "heroGradTo": "#F59E0B",' +
-    '    "focusRing": "#D97706"' +
+    '    "focusRing": "#92400E"' +
     '  },' +
     '  "status": {' +
     '    "success": "#059669",' +
@@ -316,7 +316,7 @@ const
     '    "onPrimary": "#FFFFFF",' +
     '    "heroGradFrom": "#075985",' +
     '    "heroGradTo": "#38BDF8",' +
-    '    "focusRing": "#0284C7"' +
+    '    "focusRing": "#0369A1"' +
     '  }' +
     '}';
 

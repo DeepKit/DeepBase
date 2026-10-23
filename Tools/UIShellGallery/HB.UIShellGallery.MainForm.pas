@@ -109,6 +109,7 @@ type
     procedure OnResetDefaultsClick(Sender: TObject);
     procedure OnGridGetCellText(Sender: TObject; ARow, ACol: Integer; var AValue: string);
     procedure OnGridCellCommit(Sender: TObject; ARow, ACol: Integer; const AOldValue, ANewValue: string);
+    procedure OnGridGetRowIdentity(Sender: TObject; ARow: Integer; var AObjectRef: string);
     procedure OnOpenFloatClick(Sender: TObject);
   public
     constructor Create(AOwner: TComponent); override;
@@ -353,12 +354,15 @@ begin
   FDataGrid.OnGetCellText := OnGridGetCellText;
   FDataGrid.OnCellCommit := OnGridCellCommit;
   FDataGrid.SelectionManager := FSelectionManager;
+  FDataGrid.OnGetRowIdentity := OnGridGetRowIdentity;
+  FDataGrid.RowScopeRef := 'gallery';
+  FDataGrid.RowDataSourceRef := 'hb_targets';
   FDataGrid.CommandRouter := FCommandRouter;
 
   // Prefill some sample grid data
   for I := 0 to 49 do
   begin
-    FGridData.AddOrSetValue((Int64(I) shl 32) or 0, Format('HB-%04d', [I + 1]));
+    FGridData.AddOrSetValue((Int64(I) shl 32) or 0, Format('HB-%.4d', [I + 1]));
     FGridData.AddOrSetValue((Int64(I) shl 32) or 1, Format('视觉目标检测单元 #%d', [I + 1]));
     FGridData.AddOrSetValue((Int64(I) shl 32) or 2, BoolToStr(I mod 3 <> 0, True));
     FGridData.AddOrSetValue((Int64(I) shl 32) or 3, Format('%.2f', [0.85 + (I mod 15) * 0.01]));
@@ -388,11 +392,11 @@ begin
     end;
 
     FVirtualList.AddItem(
-      Format('ITEM_%03d', [I]),
+      Format('ITEM_%.3d', [I]),
       'group_a',
       '核心监控组',
-      Format('队列判读任务 #%03d', [I]),
-      Format('模型输入源: CAM-STREAM-%02d', [I mod 8 + 1]),
+      Format('队列判读任务 #%.3d', [I]),
+      Format('模型输入源: CAM-STREAM-%.2d', [I mod 8 + 1]),
       '处理就绪 · 待确认',
       Tone,
       '正常',
@@ -484,6 +488,13 @@ begin
   Key := (Int64(ARow) shl 32) or Cardinal(ACol);
   if not FGridData.TryGetValue(Key, AValue) then
     AValue := '';
+end;
+
+// 行身份取自数据属主 id 列的真实业务编号；无 id 的行返回空身份，不可选中，禁止用行号伪造身份
+procedure THbUIShellGalleryForm.OnGridGetRowIdentity(Sender: TObject; ARow: Integer; var AObjectRef: string);
+begin
+  AObjectRef := '';
+  FGridData.TryGetValue((Int64(ARow) shl 32) or 0, AObjectRef);
 end;
 
 procedure THbUIShellGalleryForm.OnGridCellCommit(Sender: TObject; ARow, ACol: Integer; const AOldValue, ANewValue: string);

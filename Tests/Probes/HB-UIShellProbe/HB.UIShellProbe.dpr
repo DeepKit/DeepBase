@@ -269,6 +269,7 @@ type
     Paints: Integer;
     DwmFlushOk: Boolean;
     WindowVisible: Boolean;
+    WindowTopmost: Boolean;
     ForegroundStolen: Boolean;
     SlowFrameMs: Integer;
     Total: TFrameSeries;
@@ -278,6 +279,7 @@ type
     WorkingSetAfterMB: Double;
     PeakWorkingSetMB: Double;
     HeapBeforeMB: Double;
+    HeapPeakMB: Double;
     HeapEndMB: Double;
   end;
 
@@ -285,7 +287,7 @@ procedure SnapshotMemory(out AWorkingSetMB, APeakWorkingSetMB, AHeapMB: Double);
 var
   PMC: TProcessMemoryCounters;
 begin
-  FillChar(PMC, SizeOf(PMC), 0);
+  PMC := Default(TProcessMemoryCounters);
   PMC.cb := SizeOf(PMC);
   if GetProcessMemoryInfo(GetCurrentProcess, @PMC, SizeOf(PMC)) then
   begin
@@ -357,8 +359,14 @@ begin
 
   AForm.Show;
   ShowWindow(AForm.Handle, SW_SHOWNOACTIVATE);
+  // SW_SHOWNOACTIVATE 不抢焦点，但窗口被其它窗口遮挡时 DWM 会节流呈现，测得的
+  // DwmFlush 等待就不再是“可见可交互”的边界。置顶同样不激活窗口，只保证被测
+  // 窗口不被遮挡，测量结束后立即恢复。
+  SetWindowPos(AForm.Handle, HWND_TOPMOST, 0, 0, 0, 0,
+    SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW);
   Application.ProcessMessages;
   AM.WindowVisible := IsWindowVisible(AControl.Handle);
+  AM.WindowTopmost := (GetWindowLong(AForm.Handle, GWL_EXSTYLE) and WS_EX_TOPMOST) <> 0;
   AM.ForegroundStolen := GetForegroundWindow = AForm.Handle;
 
   Counter := TPaintCounter.Create;
@@ -373,6 +381,7 @@ begin
     AM.WorkingSetBeforeMB := WS;
     AM.PeakWorkingSetMB := PeakWS;
     AM.HeapBeforeMB := HeapMB;
+    AM.HeapPeakMB := HeapMB;
     Counter.Detach;
     Counter.Free;
 
@@ -404,6 +413,10 @@ begin
       AM.Work.Values[I - 1] := WorkMs;
       AM.Present.Values[I - 1] := PresentMs;
       AM.Total.Values[I - 1] := SW.Elapsed.TotalMilliseconds;
+      // 堆峰值不能由结束值代替：逐帧采样 TotalAllocated，记录可见测量期间的真正高点。
+      var HeapNowMB := GetHeapStatus.TotalAllocated / (1024 * 1024);
+      if HeapNowMB > AM.HeapPeakMB then
+        AM.HeapPeakMB := HeapNowMB;
     end;
     AM.Paints := Counter.FPaints;
     // The compositor only answers when desktop composition is present; without it the
@@ -418,6 +431,8 @@ begin
   AM.WorkingSetAfterMB := EndWS;
   if EndPeakWS > AM.PeakWorkingSetMB then
     AM.PeakWorkingSetMB := EndPeakWS;
+  if EndHeap > AM.HeapPeakMB then
+    AM.HeapPeakMB := EndHeap;
   AM.HeapEndMB := EndHeap;
 
   Summarize(AM.Total);
@@ -429,6 +444,8 @@ begin
   AM.P95Ms := AM.Total.P95Ms;
   AM.P99Ms := AM.Total.P99Ms;
   AM.MaxMs := AM.Total.MaxMs;
+  SetWindowPos(AForm.Handle, HWND_NOTOPMOST, 0, 0, 0, 0,
+    SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
 end;
 
 procedure AddEnvironmentPairs(AObj: TJSONObject; AForm: TNoActivateForm);
@@ -484,10 +501,11 @@ begin
     Obj.AddPair('run_id', GRunId);
     Obj.AddPair('measured_at', DateToISO8601(Now, False));
     Obj.AddPair('measurement_path',
-      'visible window, SW_SHOWNOACTIVATE, per-frame DwmFlush presentation boundary');
+      'visible, unoccluded (topmost, never activated) window; per-frame DwmFlush presentation boundary');
     Obj.AddPair('offscreen_path_used', False);
     Obj.AddPair('control_class', AControl.ClassName);
     Obj.AddPair('window_visible', AM.WindowVisible);
+    Obj.AddPair('window_topmost', AM.WindowTopmost);
     Obj.AddPair('foreground_stolen', AM.ForegroundStolen);
     Obj.AddPair('window_rect', Format('%d,%d,%d,%d', [AForm.BoundsRect.Left,
       AForm.BoundsRect.Top, AForm.BoundsRect.Right, AForm.BoundsRect.Bottom]));
@@ -519,6 +537,7 @@ begin
     Obj.AddPair('working_set_after_mb', AM.WorkingSetAfterMB);
     Obj.AddPair('peak_working_set_mb', AM.PeakWorkingSetMB);
     Obj.AddPair('heap_total_allocated_before_mb', AM.HeapBeforeMB);
+    Obj.AddPair('heap_total_allocated_peak_mb', AM.HeapPeakMB);
     Obj.AddPair('heap_total_allocated_end_mb', AM.HeapEndMB);
     Obj.AddPair('tokens_font_family', THbTheme.Tokens.FontFamily);
 
@@ -684,12 +703,15 @@ end;
 procedure ProbeUS05_CrossProcessStateStorage;
 var
   StorageDir: string;
-  MgrA, MgrB: THbDisplayStateManager;
+  MgrA, MgrB, MgrCold: THbDisplayStateManager;
   Val: string;
   SecurityLogs: TArray<THbSecurityRejectLog>;
   SW: TStopwatch;
-  BulkDict: TDictionary<string, string>;
+  BulkDict, ColdDict: TDictionary<string, string>;
   I: Integer;
+  ColdMs: Int64;
+  ColdRestoreOk: Boolean;
+  ColdVal200: string;
 begin
   GChk.Section('US-05: Cross-Process State Storage');
 
@@ -812,11 +834,36 @@ begin
       SW.Stop;
       try
         var ElapsedMs := SW.ElapsedMilliseconds;
-        GChk.Check('P1-05-16', 'Restore of 200 keys completes in <= 50ms',
+        GChk.Check('P1-05-16', 'In-process memory-cache restore of 200 keys completes in <= 50ms',
           (RestoredCount = 200) and (ElapsedMs <= 50),
-          Format('Restored %d keys in %d ms', [RestoredCount, ElapsedMs]));
+          Format('Restored %d keys in %d ms (MgrA memory cache, not a disk/cold path)',
+            [RestoredCount, ElapsedMs]));
       finally
         BulkDict.Free;
+      end;
+
+      // P1-05-16c 冷恢复：全新 manager（空缓存）→ 磁盘 Load → BulkRestore，计时覆盖磁盘恢复。
+      MgrCold := THbDisplayStateManager.Create('DeepBaseTestApp', 'TestUserA', StorageDir);
+      try
+        for I := 1 to 200 do
+          MgrCold.RegisterField(THbStateFieldDef.Create(Format('perf_key_%d', [I]), ftInteger, '0'));
+        SW := TStopwatch.StartNew;
+        ColdRestoreOk := MgrCold.ReloadFromDisk;
+        ColdDict := nil;
+        if ColdRestoreOk then
+          ColdRestoreOk := MgrCold.BulkRestore('SurfaceBenchmark', 'Ctrl1', ColdDict) = 200;
+        SW.Stop;
+        ColdMs := SW.ElapsedMilliseconds;
+        ColdVal200 := '';
+        if ColdRestoreOk then
+          ColdRestoreOk := ColdDict.TryGetValue('perf_key_200', ColdVal200) and (ColdVal200 = '2000');
+        GChk.Check('P1-05-16c', 'Cold restore of 200 keys in a fresh manager (disk Load + BulkRestore) <= 50ms',
+          ColdRestoreOk and (ColdMs <= 50),
+          Format('reload+restore ok=%s in %d ms, perf_key_200=%s (empty cache before Load)',
+            [BoolToStr(ColdRestoreOk, True), ColdMs, ColdVal200]));
+        ColdDict.Free;
+      finally
+        MgrCold.Free;
       end;
 
       // 8. Snapshot Adapter Bridge Check
@@ -1071,6 +1118,7 @@ procedure ProbeUS08_SelectionSetAndScope;
 var
   Mgr: THbSelectionManager;
   K1, K2, K3: THbScopeKey;
+  AmbA, AmbB: THbScopeKey;
   Keys: TArray<THbScopeKey>;
   I: Integer;
   ExCaught: Boolean;
@@ -1086,8 +1134,18 @@ begin
   K3 := THbScopeKey.Create('ws_alpha', 'ds_users', 'obj_102', 1);
   GChk.Check('P2-08-01a', 'ScopeKey equality check succeeds', K1 = K2);
   GChk.Check('P2-08-01b', 'ScopeKey inequality check succeeds', K1 <> K3);
-  GChk.Check('P2-08-01c', 'ScopeKey KeyString contains structured tokens',
-    K1.KeyString = 'ws_alpha|ds_users|obj_101@1');
+  // KeyString 的可验证契约是「规范单射」而不是某串字面量：编码格式改了也不该动这条判据，
+  // 但任何一个身份字段变了都必须换键，且四元组相同必须同键。
+  GChk.Check('P2-08-01c', 'ScopeKey KeyString is canonical: equal identity => equal key',
+    K1.KeyString = K2.KeyString);
+  GChk.Check('P2-08-01d', 'ScopeKey KeyString changes when ObjectRef changes',
+    K1.KeyString <> K3.KeyString);
+  GChk.Check('P2-08-01e', 'ScopeKey KeyString changes when ScopeRef(account) changes',
+    K1.KeyString <> THbScopeKey.Create('ws_beta', 'ds_users', 'obj_101', 1).KeyString);
+  GChk.Check('P2-08-01f', 'ScopeKey KeyString changes when DataSourceRef changes',
+    K1.KeyString <> THbScopeKey.Create('ws_alpha', 'ds_orders', 'obj_101', 1).KeyString);
+  GChk.Check('P2-08-01g', 'ScopeKey KeyString changes when Version changes',
+    K1.KeyString <> THbScopeKey.Create('ws_alpha', 'ds_users', 'obj_101', 2).KeyString);
 
   ExCaught := False;
   try
@@ -1161,6 +1219,71 @@ begin
     GChk.Check('P2-08-08a', 'Receipt records success status', Receipt.Status = ersSuccess);
     GChk.Check('P2-08-08b', 'Receipt records processed count = 2', Receipt.ProcessedCount = 2);
     GChk.Check('P2-08-08c', 'Receipt preserves undo token', Receipt.UndoRef = 'undo_tok_999');
+
+    // 8. 规范编码单射性：分隔符、空可选段、Unicode、既有的大小写语义都不得造成身份串扰。
+    //    判据不规定编码字面量，只规定「不同身份 => 不同集合键」这条可证伪性质。
+    AmbA := THbScopeKey.Create('a|b', 'c', 'd', 1);
+    AmbB := THbScopeKey.Create('a', 'b|c', 'd', 1);
+    GChk.Check('P2-08-09a', 'Pipe inside a field is not confused with the field separator',
+      (AmbA <> AmbB) and (AmbA.KeyString <> AmbB.KeyString));
+    AmbA := THbScopeKey.Create('a', 'b', 'c:d', 1);
+    AmbB := THbScopeKey.Create('a', 'b:c', 'd', 1);
+    GChk.Check('P2-08-09b', 'Colon inside a field is not confused with the length-prefix separator',
+      (AmbA <> AmbB) and (AmbA.KeyString <> AmbB.KeyString));
+    // 可选段为空时仍要区分是哪一个段为空（长度前缀天然覆盖）
+    AmbA := THbScopeKey.Create('', 'ds', 'obj', 1);
+    AmbB := THbScopeKey.Create('ds', '', 'obj', 1);
+    GChk.Check('P2-08-09c', 'An empty optional field is not confused with the same value in another field',
+      (AmbA <> AmbB) and (AmbA.KeyString <> AmbB.KeyString) and
+      (AmbA.KeyString <> THbScopeKey.Create('', 'ds', 'obj', 2).KeyString));
+    AmbA := THbScopeKey.Create('订单', '数据源①', '对象😀', 1);
+    AmbB := THbScopeKey.Create('订单', '数据源①', '对象😀', 1);
+    GChk.Check('P2-08-09d', 'Unicode identity round-trips: same content => same key, distinct content => distinct key',
+      (AmbA = AmbB) and (AmbA.KeyString = AmbB.KeyString) and
+      (AmbA.KeyString <> THbScopeKey.Create('订单', '数据源①', '对象😁', 1).KeyString));
+    GChk.Check('P2-08-09e', 'Object identity keeps the established case-sensitive semantics',
+      (THbScopeKey.Create('ws', 'ds', 'OBJ_101', 1) <> K1) and
+      (THbScopeKey.Create('ws', 'ds', 'OBJ_101', 1).KeyString <> K1.KeyString));
+
+    Mgr.ClearChecked;
+    Mgr.SetChecked(THbScopeKey.Create('a|b', 'c', 'd', 1), True);
+    GChk.Check('P2-08-10a', 'Checking one ambiguous-identity key does not check the other',
+      Mgr.IsChecked(THbScopeKey.Create('a|b', 'c', 'd', 1)) and
+      not Mgr.IsChecked(THbScopeKey.Create('a', 'b|c', 'd', 1)));
+    Snap := Mgr.CreateExecutionSnapshot('amb_ctx');
+    GChk.Check('P2-08-10b', 'Snapshot ContainsKey has the same crosstalk-free identity',
+      Snap.ContainsKey(THbScopeKey.Create('a|b', 'c', 'd', 1)) and
+      not Snap.ContainsKey(THbScopeKey.Create('a', 'b|c', 'd', 1)));
+    // 取消勾选走同一份键：unchecked 后不得残留
+    Mgr.SetChecked(THbScopeKey.Create('a|b', 'c', 'd', 1), False);
+    GChk.Check('P2-08-10c', 'Uncheck removes exactly the intended identity',
+      (Mgr.TotalSelectedCount = 0) and Snap.ContainsKey(THbScopeKey.Create('a|b', 'c', 'd', 1)));
+
+    // 9. 返回的数组是快照副本，调用方改写不得回写选择集/快照
+    Mgr.ClearChecked;
+    Mgr.SetChecked(K1, True);
+    Keys := Mgr.GetCheckedKeys;
+    Keys[0].ObjectRef := 'tampered';
+    Keys[0].Version := 99;
+    GChk.Check('P2-08-11a', 'GetCheckedKeys result is not a window into the manager',
+      Mgr.IsChecked(K1) and (Mgr.TotalSelectedCount = 1) and
+      not Mgr.IsChecked(THbScopeKey.Create('ws_alpha', 'ds_users', 'tampered', 99)));
+    Snap := Mgr.CreateExecutionSnapshot('immutable_ctx');
+    Keys := Snap.Keys;
+    Keys[0].ObjectRef := 'tampered';
+    GChk.Check('P2-08-11b', 'Snapshot.Keys result cannot write back into the snapshot',
+      Snap.ContainsKey(K1) and (Snap.Count = 1));
+
+    // 10. 没有对象身份的行不参与选择（禁止行号伪装对象ID）
+    Mgr.ClearChecked;
+    SetLength(VisKeys, 3);
+    VisKeys[0] := K1;
+    VisKeys[1] := Default(THbScopeKey);
+    VisKeys[2] := K3;
+    Mgr.SetVisibleKeys(VisKeys);
+    Mgr.SelectAll(sasVisible);
+    GChk.Check('P2-08-12', 'Rows without an object identity are never selectable',
+      (Mgr.TotalSelectedCount = 2) and Mgr.IsChecked(K1) and Mgr.IsChecked(K3));
   finally
     Mgr.Free;
   end;
@@ -1194,7 +1317,7 @@ begin
   // 2. Rejection Rules (Negative Tests)
   ExCaught := False;
   try
-    FillChar(State, SizeOf(State), 0);
+    State := Default(THbDataState);
     State.Kind := dskUnknown;
     State.QualifiedCount := THbQualifiedCount.Exact(0); // Valid 0 on Unknown!
     State.Validate;
@@ -1206,7 +1329,7 @@ begin
 
   ExCaught := False;
   try
-    FillChar(State, SizeOf(State), 0);
+    State := Default(THbDataState);
     State.Kind := dskVerifiedEmpty;
     State.VerifiedEmptyBasis := ''; // Missing basis!
     State.Validate;
@@ -1218,7 +1341,7 @@ begin
 
   ExCaught := False;
   try
-    FillChar(State, SizeOf(State), 0);
+    State := Default(THbDataState);
     State.Kind := dskFetchFailed;
     State.QualifiedCount := THbQualifiedCount.Exact(50);
     State.IsStale := False; // Not marked stale!
@@ -1231,7 +1354,7 @@ begin
 
   ExCaught := False;
   try
-    FillChar(State, SizeOf(State), 0);
+    State := Default(THbDataState);
     State.Kind := dskHasData;
     State.QualifiedCount := THbQualifiedCount.Exact(0);
     State.Validate;
@@ -1420,6 +1543,8 @@ begin
     List.SetBounds(0, 0, 780, 560);
     TestForm.Show;
     ShowWindow(TestForm.Handle, SW_SHOWNOACTIVATE);
+    SetWindowPos(TestForm.Handle, HWND_TOPMOST, 0, 0, 0, 0,
+      SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW);
     Application.ProcessMessages;
 
     // 1. DIP Density Presets
@@ -1482,6 +1607,31 @@ begin
     GChk.Check('P2-03-06', Format('6,569 rows cold load <= 300ms (Actual: %.2f ms)', [ElapsedMs]),
       ElapsedMs <= 300.0);
 
+    // 6b/6c. The load figure above is model time only; R4-D also requires the first
+    // presented frame after a cold load and after a filter change, measured through
+    // Repaint + DwmFlush on the real visible window.
+    SW := TStopwatch.StartNew;
+    List.Repaint;
+    DwmFlush;
+    SW.Stop;
+    ElapsedMs := SW.Elapsed.TotalMilliseconds;
+    GChk.Check('P2-03-06b', Format(
+      '6,569 rows first presented frame after cold load <= 300ms (Actual: %.2f ms, windowVisible=%s)',
+      [ElapsedMs, BoolToStr(IsWindowVisible(TestForm.Handle), True)]),
+      (ElapsedMs <= 300.0) and IsWindowVisible(TestForm.Handle));
+
+    SW := TStopwatch.StartNew;
+    List.SearchFilter := 'Record Title #6568';
+    List.Repaint;
+    DwmFlush;
+    SW.Stop;
+    ElapsedMs := SW.Elapsed.TotalMilliseconds;
+    GChk.Check('P2-03-06c', Format(
+      '6,569 rows filter first presented frame <= 300ms (Actual: %.2f ms, filtered=%d)',
+      [ElapsedMs, List.FilteredCount]),
+      (ElapsedMs <= 300.0) and (List.FilteredCount = 1));
+    List.SearchFilter := '';
+
     // 7. BENCHMARK: 20k Synthetic Rows at 28 DIP Scrolling (p95 <= 16.7ms, >= 1000 frames)
     List.ClearItems;
     List.Density := ldCompact; // 28 DIP
@@ -1514,9 +1664,9 @@ begin
       (Meas.Paints >= Meas.Frames) and Meas.DwmFlushOk);
 
     GChk.Check('P2-03-08', Format(
-      'WorkingSet growth over %d frames <= 2.0MB (before %.2f, after %.2f, peak %.2f MB; heap TotalAllocated %.2f -> %.2f MB is reported separately and is not the same quantity)',
+      'WorkingSet growth over %d frames <= 2.0MB (before %.2f, after %.2f, peak %.2f MB; heap TotalAllocated before %.2f, peak %.2f, end %.2f MB is sampled per frame and is not the same quantity)',
       [Meas.Frames, Meas.WorkingSetBeforeMB, Meas.WorkingSetAfterMB, Meas.PeakWorkingSetMB,
-       Meas.HeapBeforeMB, Meas.HeapEndMB]),
+       Meas.HeapBeforeMB, Meas.HeapPeakMB, Meas.HeapEndMB]),
       (Meas.WorkingSetAfterMB - Meas.WorkingSetBeforeMB) <= 2.0);
   finally
     TestForm.Free;
@@ -1837,6 +1987,80 @@ begin
   end;
 end;
 
+type
+  // 数据所有者替身：行的对象身份由数据给出，排序/追加只移动行号。
+  // 控件的选择必须跟着身份走，这是「禁止行号伪装对象ID」在真实控件接线上的可验证形式。
+  TGridRowOwner = class
+  private
+    FIds: TArray<string>;
+    FNextSeq: Integer;
+    function NewId: string;
+  public
+    constructor Create(ACount: Integer);
+    function IdAt(ARow: Integer): string;
+    procedure SetId(ARow: Integer; const AId: string);
+    procedure Reverse;
+    procedure AppendRows(ACount: Integer);
+    procedure GridGetRowIdentity(Sender: TObject; ARow: Integer; var AObjectRef: string);
+  end;
+
+constructor TGridRowOwner.Create(ACount: Integer);
+var
+  I: Integer;
+begin
+  inherited Create;
+  SetLength(FIds, ACount);
+  for I := 0 to High(FIds) do
+    FIds[I] := NewId;
+end;
+
+function TGridRowOwner.NewId: string;
+begin
+  Inc(FNextSeq);
+  Result := 'order_' + IntToStr(FNextSeq);
+end;
+
+function TGridRowOwner.IdAt(ARow: Integer): string;
+begin
+  if (ARow < 0) or (ARow > High(FIds)) then
+    Exit('');
+  Result := FIds[ARow];
+end;
+
+procedure TGridRowOwner.SetId(ARow: Integer; const AId: string);
+begin
+  if (ARow >= 0) and (ARow <= High(FIds)) then
+    FIds[ARow] := AId;
+end;
+
+procedure TGridRowOwner.Reverse;
+var
+  I: Integer;
+  T: string;
+begin
+  for I := 0 to (High(FIds) - 1) div 2 do
+  begin
+    T := FIds[I];
+    FIds[I] := FIds[High(FIds) - I];
+    FIds[High(FIds) - I] := T;
+  end;
+end;
+
+procedure TGridRowOwner.AppendRows(ACount: Integer);
+var
+  I, Old: Integer;
+begin
+  Old := Length(FIds);
+  SetLength(FIds, Old + ACount);
+  for I := Old to High(FIds) do
+    FIds[I] := NewId;
+end;
+
+procedure TGridRowOwner.GridGetRowIdentity(Sender: TObject; ARow: Integer; var AObjectRef: string);
+begin
+  AObjectRef := IdAt(ARow);
+end;
+
 procedure ProbeUS12_ComponentIntegrationAndGallery;
 var
   TestForm: TForm;
@@ -1858,6 +2082,8 @@ var
   RCount, CCount: Integer;
   GalleryForm: THbUIShellGalleryForm;
   ColDef: THbGridColumnDef;
+  RowOwner: TGridRowOwner;
+  Id10: string;
   I: Integer;
 begin
   GChk.Section('US-12: Component Integration & Showcase Gallery (P4)');
@@ -1954,23 +2180,54 @@ begin
       GChk.Check('P4-12-05', 'DataGrid US-07 DataState restored to dskHasData',
         Grid.DataState.Kind = dskHasData);
 
-      // P4-12-06: DataGrid US-08 SelectionManager Binding
+      // P4-12-06: DataGrid US-08 SelectionManager Binding。
+      // 身份来自数据所有者（OnGetRowIdentity）；控件不得用行号伪装对象ID。
       SelMgr := THbSelectionManager.Create('GridScope');
+      RowOwner := TGridRowOwner.Create(50);
       try
         Grid.SelectionManager := SelMgr;
+        Grid.OnGetRowIdentity := RowOwner.GridGetRowIdentity;
         Grid.RowCount := 50;
         Grid.SelectRow(10, False);
-        GChk.Check('P4-12-06a', 'DataGrid SelectRow(10) updates SelectionManager checked state',
-          SelMgr.IsChecked(THbScopeKey.Create('grid', 'row', '10')));
+        GChk.Check('P4-12-06a', 'DataGrid SelectRow(10) checks the row-owner object identity',
+          SelMgr.IsChecked(THbScopeKey.Create('grid', 'local', RowOwner.IdAt(10))));
+        GChk.Check('P4-12-06b', 'The row number itself is never a selection identity',
+          (SelMgr.TotalSelectedCount = 1) and
+          (not SelMgr.IsChecked(THbScopeKey.Create('grid', 'local', '10'))));
         Grid.SelectRow(20, True); // Add to selection
-        GChk.Check('P4-12-06b', 'DataGrid SelectRow(20, True) multi-selection count = 2',
+        GChk.Check('P4-12-06c', 'DataGrid SelectRow(20, True) multi-selection count = 2',
           SelMgr.TotalSelectedCount = 2);
+
+        // 排序后稳定映射：行序反转，勾选跟着对象走而不是留在原行号上
+        Id10 := RowOwner.IdAt(10);
+        RowOwner.Reverse;
+        Grid.ClearSelection;
+        Grid.SelectRow(39, False);
+        GChk.Check('P4-12-06d', 'After the owner reordered rows the check follows the object, not the index',
+          SelMgr.IsChecked(THbScopeKey.Create('grid', 'local', Id10)) and (SelMgr.TotalSelectedCount = 1));
+
+        // 数据所有者不给身份的行不可选（宁可少选）
+        RowOwner.SetId(7, '');
+        Grid.SelectRow(7, True);
+        GChk.Check('P4-12-06e', 'A row whose owner gives no identity is not selectable',
+          SelMgr.TotalSelectedCount = 1);
+
+        // 刷新追加行不改变既有身份的选择
+        RowOwner.AppendRows(10);
+        Grid.RowCount := 60;
+        GChk.Check('P4-12-06f', 'Appending rows keeps the previously checked identity selected',
+          SelMgr.IsChecked(THbScopeKey.Create('grid', 'local', Id10)) and (SelMgr.TotalSelectedCount = 1));
+
         Grid.ClearSelection;
         GChk.Check('P4-12-06', 'DataGrid ClearSelection resets SelectionManager count to 0',
           SelMgr.TotalSelectedCount = 0);
+        // 用例行数复位：后续 US-10 UIA 断言以 50 行为基准
+        Grid.RowCount := 50;
       finally
+        Grid.OnGetRowIdentity := nil;
         Grid.SelectionManager := nil;
         SelMgr.Free;
+        RowOwner.Free;
       end;
 
       // P4-12-07: DataGrid US-09 CommandRouter Binding
@@ -2064,10 +2321,12 @@ begin
     GalleryForm.PageViewHost.SelectPage('tab_grid');
     GChk.Check('P4-12-14c', 'Gallery tab switch back to tab_grid', GalleryForm.PageViewHost.ActiveTabId = 'tab_grid');
 
-    // Grid selection in gallery
+    // Grid selection in gallery：样例消费方必须把数据所有者的行身份接进选择管理器，
+    // 否则这张表在真实使用者手里根本没有可依赖的选择身份。
     GalleryForm.DataGrid.SelectRow(3, False);
-    GChk.Check('P4-12-14d', 'Gallery DataGrid row selection reflected in SelectionManager',
-      GalleryForm.SelectionManager.TotalSelectedCount > 0);
+    GChk.Check('P4-12-14d', 'Gallery DataGrid selection carries the data owner row identity',
+      GalleryForm.SelectionManager.IsChecked(
+        THbScopeKey.Create('gallery', 'hb_targets', 'HB-0004')));
 
   finally
     GalleryForm.Free;
@@ -2127,7 +2386,8 @@ begin
       GChk.Emit('================================================================');
       GChk.Emit(' HB.UIShellProbe - WO-20261019-HB-UISHELL-001 Acceptance Run   ');
       GChk.Emit(' Time: ' + DateToISO8601(Now, False));
-      GChk.Emit(' Compiler: Delphi 13.1 Florence (Win64)');
+      GChk.Emit(Format(' Compiler: Delphi RTL %.1f (%s)', [RTLVersion,
+        {$IFDEF WIN64}'Win64'{$ELSE}'Win32'{$ENDIF}]));
       GChk.Emit('================================================================');
       GChk.Check('P0-00-01', 'run isolated under explicit output roots', True,
         'run_id=' + GRunId + ' scratch=' + GScratchDir + ' evidence=' + GRunEvidenceDir +

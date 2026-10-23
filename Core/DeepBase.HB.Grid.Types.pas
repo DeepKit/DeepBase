@@ -86,6 +86,9 @@ type
     Col: Integer;
     OriginalText: string;
     IsEditing: Boolean;
+    // 会话仍开着而最近一次提交被拒时，这里保存唯一提交门给出的原因；
+    // 调用方据此知道草稿为什么留下，而不是靠猜。
+    FailureReason: string;
     class function Idle: THbCellEditState; static;
     class function Start(ARow, ACol: Integer; const ACurrentText: string): THbCellEditState; static;
   end;
@@ -137,6 +140,15 @@ type
   /// Column sort requested event.
   /// </summary>
   THbGridSortEvent = procedure(Sender: TObject; ACol: Integer; ASortOrder: THbGridSortOrder) of object;
+
+  /// <summary>
+  /// Row identity callback: the data owner answers which stable object a view row
+  /// currently stands for. Leaving AObjectRef empty means the row has no object
+  /// identity, so it is excluded from stable selection instead of being given a
+  /// disguised row index.
+  /// </summary>
+  THbGetRowIdentityEvent = procedure(Sender: TObject; ARow: Integer;
+    var AObjectRef: string) of object;
 
   /// <summary>
   /// Exception for data grid operations.

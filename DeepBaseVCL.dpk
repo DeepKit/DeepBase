@@ -113,6 +113,11 @@ contains
   DeepBase.VCL.HB.Voice in 'VCL\DeepBase.VCL.HB.Voice.pas',
   DeepBase.VCL.HB.Choice in 'VCL\DeepBase.VCL.HB.Choice.pas',
   DeepBase.VCL.HB.Dialogs in 'VCL\DeepBase.VCL.HB.Dialogs.pas',
+  DeepBase.VCL.HB.Accessibility in 'VCL\DeepBase.VCL.HB.Accessibility.pas',
+  DeepBase.VCL.HB.Floating in 'VCL\DeepBase.VCL.HB.Floating.pas',
+  DeepBase.VCL.HB.PageHost in 'VCL\DeepBase.VCL.HB.PageHost.pas',
+  DeepBase.VCL.HB.SectionHost in 'VCL\DeepBase.VCL.HB.SectionHost.pas',
+  DeepBase.VCL.HB.Splitter in 'VCL\DeepBase.VCL.HB.Splitter.pas',
   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
 
 end.

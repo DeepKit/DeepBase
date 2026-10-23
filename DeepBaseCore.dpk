@@ -22,10 +22,12 @@ package DeepBaseCore;
 {$WRITEABLECONST OFF}
 {$MINENUMSIZE 1}
 {$IMAGEBASE $400000}
+{$R *.res}
+{$R *.otares}
 {$ENDIF IMPLICITBUILDING}
-{$IMPLICITBUILD OFF}
 {$DESCRIPTION 'DeepBase Core Runtime Package'}
 {$RUNONLY}
+{$IMPLICITBUILD ON}
 
 requires
   rtl;
@@ -38,7 +40,6 @@ contains
   DeepBase.Manager in 'Core\DeepBase.Manager.pas',
   DeepBase.Manager.Schema in 'Core\DeepBase.Manager.Schema.pas',
   DeepBase.Manager.Operational in 'Core\DeepBase.Manager.Operational.pas',
-
   DeepBase.ManagedWorker in 'Core\DeepBase.ManagedWorker.pas',
   DeepBase.Plugin in 'Core\DeepBase.Plugin.pas',
   DeepBase.PluginManager in 'Core\DeepBase.PluginManager.pas',
@@ -134,6 +135,13 @@ contains
   DeepBase.HB.Lifecycle in 'Core\DeepBase.HB.Lifecycle.pas',
   DeepBase.HB.Touchpoint.Engine in 'Core\DeepBase.HB.Touchpoint.Engine.pas',
   DeepBase.HB.PerfTier in 'Core\DeepBase.HB.PerfTier.pas',
+  DeepBase.HB.Command.Router in 'Core\DeepBase.HB.Command.Router.pas',
+  DeepBase.HB.DataState.Types in 'Core\DeepBase.HB.DataState.Types.pas',
+  DeepBase.HB.Floating.Types in 'Core\DeepBase.HB.Floating.Types.pas',
+  DeepBase.HB.Layout.Types in 'Core\DeepBase.HB.Layout.Types.pas',
+  DeepBase.HB.SectionHost.Types in 'Core\DeepBase.HB.SectionHost.Types.pas',
+  DeepBase.HB.Selection.Types in 'Core\DeepBase.HB.Selection.Types.pas',
+  DeepBase.HB.State.Storage in 'Core\DeepBase.HB.State.Storage.pas',
   DeepBase.EHAI.Types in 'Core\DeepBase.EHAI.Types.pas';
 
 end.
