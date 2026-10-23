@@ -1,8 +1,8 @@
 [PASS] K40 | the grid is really visible on screen
 [PASS] K41 | StartEdit on the visible grid
-[PASS] K42 | the in-place edit control owns OS focus; focused=True osFocus=2432100/2432100
+[PASS] K42 | the in-place edit control owns OS focus; focused=True osFocus=1904708/1904708
 [PASS] K43 | typed character appends at the real caret; buffer=ABCDEFQ
-[PASS] K44 | a composed character reaches the focused native buffer; buffer=ABCDEFQ中
-[PASS] K45 | Enter closes the session and the editor no longer holds focus; focus=6036818 new=ABCDEFQ中
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{7B5A7393-0839-4DEF-9873-412BAE77C9EA}
+[PASS] K44 | a composed character reaches the focused native buffer; buffer=ABCDEFQ��
+[PASS] K45 | Enter closes the session and the editor no longer holds focus; focus=12194618 new=ABCDEFQ��
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{B25ADDB0-FFE2-4507-99AD-B9C871F6B0C4}
 TOTAL=6 FAIL=0

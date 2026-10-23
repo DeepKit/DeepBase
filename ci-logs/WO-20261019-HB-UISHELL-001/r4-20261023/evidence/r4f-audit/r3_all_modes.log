@@ -1,4 +1,4 @@
-=== MODE: editor (ExitCode=0) ===
+=== Mode: editor ===
 [PASS] K10 | grid delegates editing to a real VCL edit control; found=TEdit
 [PASS] K11a | StartEdit opens a session on an editable column
 [PASS] K11 | native caret sits at the end of the seeded buffer; sel=6..6
@@ -15,11 +15,11 @@
 [PASS] K20 | edit-control undo (Ctrl+Z chord) restored the pre-cut buffer; buffer=PASTED attempts=1
 [PASS] K21 | committing the restored value is decided by the gate, not by the key press; commits=2
 [PASS] K22a | session open for composition
-[PASS] K22 | the composed character appends to the native buffer; buffer=PASTED中
-[PASS] K23 | composed text commits through the same gate; new=PASTED中
+[PASS] K22 | the composed character appends to the native buffer; buffer=PASTED��
+[PASS] K23 | composed text commits through the same gate; new=PASTED��
 [PASS] K24a | session open for rejection
-[PASS] K24 | a rejected commit keeps the session open; attempted=PASTED中中
-[PASS] K25 | Escape cancels the session and the cell keeps the last committed value; buffer=PASTED中
+[PASS] K24 | a rejected commit keeps the session open; attempted=PASTED����
+[PASS] K25 | Escape cancels the session and the cell keeps the last committed value; buffer=PASTED��
 [PASS] K26 | StartEdit refuses a read-only column
 [PASS] K27 | typing without a session cannot write a cell; buffer=readonly-value
 [PASS] K28a | session open for select-all
@@ -28,22 +28,22 @@
 [PASS] K30 | undoing back to the base value commits without creating an unsaved cell
 [CLIPBOARD] metadata_written=True captured=True formats=7 restorable_skipped=0 restored=7 kept_external=False
 [PASS] K31 | clipboard restored in-memory snapshot; formats=7 skipped=0
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{A55A23F9-1C39-4033-A9EE-3F18EB318679}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{B1F12479-A2C0-49B8-A5F1-36045B0EE9A3}
 TOTAL=28 FAIL=0
 
 
-=== MODE: focus (ExitCode=0) ===
+=== Mode: focus ===
 [PASS] K40 | the grid is really visible on screen
 [PASS] K41 | StartEdit on the visible grid
-[PASS] K42 | the in-place edit control owns OS focus; focused=True osFocus=2432100/2432100
+[PASS] K42 | the in-place edit control owns OS focus; focused=True osFocus=1904708/1904708
 [PASS] K43 | typed character appends at the real caret; buffer=ABCDEFQ
-[PASS] K44 | a composed character reaches the focused native buffer; buffer=ABCDEFQ中
-[PASS] K45 | Enter closes the session and the editor no longer holds focus; focus=6036818 new=ABCDEFQ中
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{7B5A7393-0839-4DEF-9873-412BAE77C9EA}
+[PASS] K44 | a composed character reaches the focused native buffer; buffer=ABCDEFQ��
+[PASS] K45 | Enter closes the session and the editor no longer holds focus; focus=12194618 new=ABCDEFQ��
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{B25ADDB0-FFE2-4507-99AD-B9C871F6B0C4}
 TOTAL=6 FAIL=0
 
 
-=== MODE: provider (ExitCode=0) ===
+=== Mode: provider ===
 [PASS] P01 | root, grid, grid-item and value interfaces are all exported
 [PASS] P02 | WM_GETOBJECT with UiaRootObjectId returns a provider token; result=65536
 [PASS] P03 | get_HostRawElementProvider HRESULT=00000000
@@ -68,11 +68,11 @@ TOTAL=6 FAIL=0
 [PASS] P-sweep-before-control-free | expected S_OK; deviations:
 [PASS] P-sweep-after-control-destroyed | expected UIA_E_ELEMENTNOTAVAILABLE; deviations:
 [PASS] P18 | control destroyed first while client refs were retained; sweep ran without fault
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{50D7BD6C-92E2-4EDE-AFD9-4D6DDA9E0C71}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{15ED4EFC-EF97-4753-B64A-C7717F7F472D}
 TOTAL=24 FAIL=0
 
 
-=== MODE: command (ExitCode=0) ===
+=== Mode: command ===
 [PASS] C01 | source execution carries the command id and payload; executes=1
 [PASS] C02 | source refusal blocks execution
 [PASS] C03 | query still lists the command and derives Enabled from the source
@@ -96,11 +96,11 @@ TOTAL=24 FAIL=0
 [PASS] C21 | callback-internal same-source same-id re-register invalidates the resolved binding; the stale snapshot never executes; reentered=True dispatched=False executes=0
 [PASS] C22 | callback-internal unregister invalidates the resolved binding; no stale execute; unregistered=True dispatched=False executes=0
 [PASS] C23 | a legitimate current binding executes even when the callback mutates an unrelated id; touchedOther=True dispatched=True executes=1
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{42676F0B-B334-4C9A-9988-14E264EDE069}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{3CDB6873-9A5C-412D-90A5-C3170FCE9BDB}
 TOTAL=23 FAIL=0
 
 
-=== MODE: state (ExitCode=0) ===
+=== Mode: state ===
 [PASS] F01a | two dirty cells commit in one receipt; applied=0
 [PASS] F01 | one commit publishes every cell under the shared revision=1
 [PASS] F02 | idle flush returns an explicit receipt; reason=NO_DIRTY_DELTAS
@@ -121,11 +121,11 @@ TOTAL=23 FAIL=0
 [PASS] F08d | empty identifier rejected
 [PASS] F08 | stable tab identifier accepted
 [PASS] F09 | published snapshot excludes refused content
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{342795BB-FF48-4B4C-890E-E1EB44A6663B}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{63BEEE6F-8609-478C-B3EC-ABB09CD36C72}
 TOTAL=20 FAIL=0
 
 
-=== MODE: pagehost (ExitCode=0) ===
+=== Mode: pagehost ===
 [PASS] S01a | page host state flush committed
 [PASS] S01 | stable tab identifier and geometry persisted
 [PASS] S02 | synthetic filter text and name-style markers never reach the display store
@@ -133,45 +133,47 @@ TOTAL=20 FAIL=0
 [PASS] S04a | store reset before the empty-host case
 [PASS] S04 | no selection means no identifier write attempt and no rejection; logs=0
 [PASS] S05 | the active tab field rejects display text in both scripts
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{DDD4DDC3-E06B-4F7B-9FF1-D0229C9EDDF6}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{10A78CBA-4B91-4FB9-83B2-5D7197C9A099}
 TOTAL=7 FAIL=0
 
 
-=== MODE: dualproc (ExitCode=0) ===
+=== Mode: dualproc ===
 [PASS] D01a | parent committed the first revision=0
 [PASS] CHILD-D01-RESULT | child process published its observation file; lines=10
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{0245A107-8B83-464C-8669-7C7CCA0FE3B6}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{90453A37-ACDE-48D7-8AF6-F1D01AEB8CC9}
 TOTAL=1 FAIL=0
 [PASS] D01 | second process read the shared revision 1 and its commit is visible to the parent; now=
 [PASS] D02a | parent published the opId that the child replays; revision=3
 [PASS] CHILD-D02-RESULT | child process published its observation file; lines=5
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{34781241-5B39-491F-811A-60D1E41D6ACE}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{BB213DF8-6D26-467C-9DF8-2F3622F8A1B2}
 TOTAL=1 FAIL=0
 [PASS] D02 | cross-process replay of one opId deduplicates; replay=DEDUPED_1/3 fresh=4
 [PASS] CHILD-D03-RESULT | child process published its observation file; lines=8
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{6D0F1D5D-0A9D-4CAE-8D4F-D0A41DDEEEBA}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{9A15CBEF-1A20-41A4-9FC5-C418E4F3F0AA}
 TOTAL=1 FAIL=0
 [PASS] D03 | read-only publication: child receipt=Failed/REPLACE_FAILED_5 and the shared store stayed at the last good revision
 [PASS] D04a | parent holds the cross-process transaction lock range
 [PASS] CHILD-D04-RESULT | child process published its observation file; lines=14
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{8CD0F0E3-D3E1-4A4E-93A0-2235AA655C11}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{793B74C4-2DCD-427F-B115-79FA31352968}
 TOTAL=1 FAIL=0
 [PASS] D04b | blocked child commit reports a timeout; status=Timeout reason=LOCK_TIMEOUT
 [PASS] D04 | after the parent released the lock the same child process committed; value=104002
 [PASS] D05a | parent seeded a value at epoch=0
 [PASS] D05b | parent reset while the child held staged deltas; epoch=0
 [PASS] CHILD-D05-RESULT | child process published its observation file; lines=10
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{AD18A831-D171-4B55-A245-54B3D4FA7CC9}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{A478600C-450A-4213-836A-CF8734045091}
 TOTAL=1 FAIL=0
 [PASS] D05 | stale-epoch commit from the second process is discarded; status=Conflict reason=STALE_EPOCH_ALL_DELTAS_DISCARDED
 [PASS] D05c | the discarded value never reached the shared store; value=
 [PASS] D06a | backend detected truncated json and returned lsCorrupt; reason=JSON_PARSE_FAILED
+[PASS] D06b | backend preserved corrupt state to backup file: count=2
 [PASS] D06 | backend recovered from corrupted state with fresh commit; revision=7
 [PASS] D07a | child process holding lock terminated forcefully; exit code=99
 [PASS] D07 | parent acquired lock and committed immediately after process kill; status=Committed
 [PASS] D08a | commit timed out due to held lock; status=Timeout
 [PASS] D08 | staged delta rolled back to last acknowledged disk state; current value=70007
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{CFE07D69-272C-4739-BFBF-DF3CA7162524}
-TOTAL=18 FAIL=0
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{AC9D279D-5BD4-42C5-A7D4-5EC38C3DEE4C}
+TOTAL=19 FAIL=0
+
 
 

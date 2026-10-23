@@ -21,5 +21,5 @@
 [PASS] C21 | callback-internal same-source same-id re-register invalidates the resolved binding; the stale snapshot never executes; reentered=True dispatched=False executes=0
 [PASS] C22 | callback-internal unregister invalidates the resolved binding; no stale execute; unregistered=True dispatched=False executes=0
 [PASS] C23 | a legitimate current binding executes even when the callback mutates an unrelated id; touchedOther=True dispatched=True executes=1
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{42676F0B-B334-4C9A-9988-14E264EDE069}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{3CDB6873-9A5C-412D-90A5-C3170FCE9BDB}
 TOTAL=23 FAIL=0

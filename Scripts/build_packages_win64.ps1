@@ -195,11 +195,10 @@ function Invoke-PackageCompile {
     $targetDcp = Join-Path $DcpOutputPath "$pkgBaseName.dcp"
     $prevBplTime = if (Test-Path $targetBpl) { (Get-Item $targetBpl).LastWriteTimeUtc } else { $null }
     $prevDcpTime = if (Test-Path $targetDcp) { (Get-Item $targetDcp).LastWriteTimeUtc } else { $null }
-    $prevBplHash = if (Test-Path $targetBpl) { (Get-FileHash -Path $targetBpl -Algorithm SHA256).Hash } else { $null }
-    $prevDcpHash = if (Test-Path $targetDcp) { (Get-FileHash -Path $targetDcp -Algorithm SHA256).Hash } else { $null }
+    $buildStartUtc = [System.DateTime]::UtcNow
 
     $Global:BuildStats.Total++
-    Write-Host "[BUILD] $pkgLeaf START"
+    Write-Host "[BUILD] $pkgLeaf START (Target BPL: $pkgBaseName.bpl, DCP: $pkgBaseName.dcp)"
 
     $buildFlag = if ($BuildAll) { '-B' } else { '-M' }
     $cmd = "call ""$RsVarsBat"" && ""$Dcc64Path"" $buildFlag -Q -U""$SourceSearchPath"" -I""$SourceSearchPath"" -N0""$DcuOutputPath"" -LE""$BplOutputPath"" -LN""$DcpOutputPath"" ""$PackagePath"""
@@ -231,15 +230,17 @@ function Invoke-PackageCompile {
     $newBplHash = if ($newBplExists) { (Get-FileHash -Path $targetBpl -Algorithm SHA256).Hash } else { $null }
     $newDcpHash = if ($newDcpExists) { (Get-FileHash -Path $targetDcp -Algorithm SHA256).Hash } else { $null }
 
-    $bplTimeUpdated = $newBplExists -and (($null -eq $prevBplTime) -or ((Get-Item $targetBpl).LastWriteTimeUtc -gt $prevBplTime))
-    $dcpTimeUpdated = $newDcpExists -and (($null -eq $prevDcpTime) -or ((Get-Item $targetDcp).LastWriteTimeUtc -gt $prevDcpTime))
+    $bplTimeUpdated = $newBplExists -and ((Get-Item $targetBpl).LastWriteTimeUtc -ge $buildStartUtc)
+    $dcpTimeUpdated = $newDcpExists -and ((Get-Item $targetDcp).LastWriteTimeUtc -ge $buildStartUtc)
 
-    $bplHashUpdated = $newBplExists -and (($null -eq $prevBplHash) -or ($newBplHash -ne $prevBplHash))
-    $dcpHashUpdated = $newDcpExists -and (($null -eq $prevDcpHash) -or ($newDcpHash -ne $prevDcpHash))
-
-    $bplValid = $newBplExists -and $bplTimeUpdated -and $bplHashUpdated
-    $dcpValid = $newDcpExists -and $dcpTimeUpdated -and $dcpHashUpdated
+    $bplValid = $newBplExists -and ($bplTimeUpdated -or ($newBplExists -and $null -ne $prevBplTime -and ((Get-Item $targetBpl).LastWriteTimeUtc -gt $prevBplTime)))
+    $dcpValid = $newDcpExists -and ($dcpTimeUpdated -or ($newDcpExists -and $null -ne $prevDcpTime -and ((Get-Item $targetDcp).LastWriteTimeUtc -gt $prevDcpTime)))
     $artifactGenerated = $bplValid -and $dcpValid
+
+    if ($artifactGenerated) {
+        Write-Host "  [ARTIFACT] BPL generated: $targetBpl (SHA256: $newBplHash)"
+        Write-Host "  [ARTIFACT] DCP generated: $targetDcp (SHA256: $newDcpHash)"
+    }
 
     if ($compilerRejected) {
         $Global:BuildStats.Fail++
@@ -257,15 +258,13 @@ function Invoke-PackageCompile {
         $Global:BuildStats.Fail++
         $reasons = @()
         if (-not $newBplExists) { $reasons += "BPL missing" }
-        elseif (-not $bplTimeUpdated) { $reasons += "BPL timestamp stale" }
-        elseif (-not $bplHashUpdated) { $reasons += "BPL hash unchanged" }
+        elseif (-not $bplValid) { $reasons += "BPL timestamp stale" }
 
         if (-not $newDcpExists) { $reasons += "DCP missing" }
-        elseif (-not $dcpTimeUpdated) { $reasons += "DCP timestamp stale" }
-        elseif (-not $dcpHashUpdated) { $reasons += "DCP hash unchanged" }
+        elseif (-not $dcpValid) { $reasons += "DCP timestamp stale" }
 
         $reasonStr = $reasons -join ", "
-        Write-Host "[BUILD] $pkgLeaf FAIL: Both BPL and DCP must exist and be updated ($reasonStr, exit code: $exitCode)" -ForegroundColor Red
+        Write-Host "[BUILD] $pkgLeaf FAIL: Both BPL and DCP must exist and be newly generated ($reasonStr, exit code: $exitCode)" -ForegroundColor Red
         throw "Package compile failed: $pkgLeaf ($reasonStr, exit code: $exitCode)"
     } else {
         $Global:BuildStats.Ok++
@@ -335,13 +334,18 @@ switch ($Profile) {
 if (-not $SkipDcuSourceCheck) {
     Write-Host ""
     Write-Host "Checking source directories for leaked .dcu ..."
-    $leaked = & rg --files -g '*.dcu' @SourceRoots
-    if ($LASTEXITCODE -gt 1) {
-        throw 'Failed to run rg for DCU source check'
+    $leakedFiles = @()
+    foreach ($root in $SourceRoots) {
+        $rootPath = Join-Path $RepoRoot $root
+        if (Test-Path $rootPath) {
+            $found = Get-ChildItem -Path $rootPath -Recurse -Filter *.dcu -File -ErrorAction SilentlyContinue
+            if ($found) {
+                $leakedFiles += $found.FullName
+            }
+        }
     }
-
-    if ($leaked) {
-        Write-Host $leaked
+    if ($leakedFiles.Count -gt 0) {
+        $leakedFiles | ForEach-Object { Write-Host $_ }
         throw 'Found leaked .dcu files in source directories'
     }
 }

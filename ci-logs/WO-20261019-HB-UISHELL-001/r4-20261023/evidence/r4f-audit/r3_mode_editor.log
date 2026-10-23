@@ -14,11 +14,11 @@
 [PASS] K20 | edit-control undo (Ctrl+Z chord) restored the pre-cut buffer; buffer=PASTED attempts=1
 [PASS] K21 | committing the restored value is decided by the gate, not by the key press; commits=2
 [PASS] K22a | session open for composition
-[PASS] K22 | the composed character appends to the native buffer; buffer=PASTED中
-[PASS] K23 | composed text commits through the same gate; new=PASTED中
+[PASS] K22 | the composed character appends to the native buffer; buffer=PASTED��
+[PASS] K23 | composed text commits through the same gate; new=PASTED��
 [PASS] K24a | session open for rejection
-[PASS] K24 | a rejected commit keeps the session open; attempted=PASTED中中
-[PASS] K25 | Escape cancels the session and the cell keeps the last committed value; buffer=PASTED中
+[PASS] K24 | a rejected commit keeps the session open; attempted=PASTED����
+[PASS] K25 | Escape cancels the session and the cell keeps the last committed value; buffer=PASTED��
 [PASS] K26 | StartEdit refuses a read-only column
 [PASS] K27 | typing without a session cannot write a cell; buffer=readonly-value
 [PASS] K28a | session open for select-all
@@ -27,5 +27,5 @@
 [PASS] K30 | undoing back to the base value commits without creating an unsaved cell
 [CLIPBOARD] metadata_written=True captured=True formats=7 restorable_skipped=0 restored=7 kept_external=False
 [PASS] K31 | clipboard restored in-memory snapshot; formats=7 skipped=0
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{A55A23F9-1C39-4033-A9EE-3F18EB318679}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{B1F12479-A2C0-49B8-A5F1-36045B0EE9A3}
 TOTAL=28 FAIL=0

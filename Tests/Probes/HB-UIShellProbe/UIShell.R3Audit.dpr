@@ -1774,6 +1774,7 @@ var
   LockHeld: Boolean;
   MarkerFile, ReleaseFile: string;
   ExpectedRev: Int64;
+  CorruptFiles: TArray<string>;
 begin
   Dir := TPath.Combine(BaseDir, 'dualproc');
   ForceDirectories(Dir);
@@ -1917,6 +1918,9 @@ begin
     Lr := P.Backend.Load;
     Check('D06a', (Lr.Status = lsCorrupt) and (Lr.Reason <> ''),
       'backend detected truncated json and returned lsCorrupt; reason=' + Lr.Reason);
+    CorruptFiles := TDirectory.GetFiles(Dir, '*.corrupt*.json');
+    Check('D06b', (Length(CorruptFiles) > 0) and (TFile.ReadAllText(CorruptFiles[0]).Length > 0),
+      'backend preserved corrupt state to backup file: count=' + IntToStr(Length(CorruptFiles)));
     P.SetValue('surf', 'ctl', 'width', '60006');
     Check('D06', P.FlushWithReceipt(Receipt) and Receipt.Committed,
       'backend recovered from corrupted state with fresh commit; revision=' + IntToStr(Receipt.Revision));

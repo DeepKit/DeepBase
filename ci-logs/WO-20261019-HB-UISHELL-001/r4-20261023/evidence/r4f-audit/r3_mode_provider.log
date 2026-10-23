@@ -22,5 +22,5 @@
 [PASS] P-sweep-before-control-free | expected S_OK; deviations:
 [PASS] P-sweep-after-control-destroyed | expected UIA_E_ELEMENTNOTAVAILABLE; deviations:
 [PASS] P18 | control destroyed first while client refs were retained; sweep ran without fault
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{50D7BD6C-92E2-4EDE-AFD9-4D6DDA9E0C71}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{15ED4EFC-EF97-4753-B64A-C7717F7F472D}
 TOTAL=24 FAIL=0

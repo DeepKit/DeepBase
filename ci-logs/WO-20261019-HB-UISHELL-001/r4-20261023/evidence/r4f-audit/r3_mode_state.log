@@ -18,5 +18,5 @@
 [PASS] F08d | empty identifier rejected
 [PASS] F08 | stable tab identifier accepted
 [PASS] F09 | published snapshot excludes refused content
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{342795BB-FF48-4B4C-890E-E1EB44A6663B}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{63BEEE6F-8609-478C-B3EC-ABB09CD36C72}
 TOTAL=20 FAIL=0

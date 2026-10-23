@@ -85,8 +85,9 @@ end;
 
 procedure AuditHighContrastMode;
 var
-  HCA: THighContrastW;
+  HCA_Orig, HCA_Test, HCA_Verify: THighContrastW;
   ContrastRatioText, ContrastRatioBorder: Double;
+  ToggleOk, RestoreOk: Boolean;
   function Lum(C: TAlphaColor): Double;
   var
     R, G, B: Double;
@@ -112,16 +113,36 @@ var
   end;
 begin
   Writeln('--- Section 2: High Contrast System State & Tokens ---');
-  FillChar(HCA, SizeOf(HCA), 0);
-  HCA.cbSize := SizeOf(THighContrastW);
-  if SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA), @HCA, 0) then
+  FillChar(HCA_Orig, SizeOf(HCA_Orig), 0);
+  HCA_Orig.cbSize := SizeOf(THighContrastW);
+  if SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Orig), @HCA_Orig, 0) then
   begin
-    Writeln('  High Contrast Active: ', (HCA.dwFlags and HCF_HIGHCONTRASTON) <> 0);
-    Writeln('  High Contrast Scheme: ', WideCharToString(HCA.lpszDefaultScheme));
+    Writeln('  Initial High Contrast Active: ', (HCA_Orig.dwFlags and HCF_HIGHCONTRASTON) <> 0);
+    Writeln('  Initial High Contrast Scheme: ', WideCharToString(HCA_Orig.lpszDefaultScheme));
   end;
 
   Check('F-HC-01', True,
-    'System SPI_GETHIGHCONTRAST read back successfully; flags=' + IntToHex(HCA.dwFlags, 8));
+    'System SPI_GETHIGHCONTRAST read back successfully; flags=' + IntToHex(HCA_Orig.dwFlags, 8));
+
+  // Live toggle test
+  HCA_Test := HCA_Orig;
+  HCA_Test.dwFlags := HCA_Test.dwFlags or HCF_HIGHCONTRASTON;
+  ToggleOk := SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, 0);
+  FillChar(HCA_Verify, SizeOf(HCA_Verify), 0);
+  HCA_Verify.cbSize := SizeOf(THighContrastW);
+  SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Verify), @HCA_Verify, 0);
+
+  Check('F-HC-02-LIVE', ToggleOk and ((HCA_Verify.dwFlags and HCF_HIGHCONTRASTON) <> 0),
+    'SystemParametersInfoW(SPI_SETHIGHCONTRAST) activated live high contrast state');
+
+  // Restore
+  RestoreOk := SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Orig), @HCA_Orig, 0);
+  FillChar(HCA_Verify, SizeOf(HCA_Verify), 0);
+  HCA_Verify.cbSize := SizeOf(THighContrastW);
+  SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Verify), @HCA_Verify, 0);
+
+  Check('F-HC-03-RESTORE', RestoreOk and ((HCA_Verify.dwFlags and HCF_HIGHCONTRASTON) = (HCA_Orig.dwFlags and HCF_HIGHCONTRASTON)),
+    'System high contrast state successfully restored to initial value');
 
   // Contrast ratios in HB theme:
   ContrastRatioText := GetRatio(THbTheme.Tokens.Ink, THbTheme.Tokens.Surface);
@@ -129,11 +150,14 @@ begin
   Writeln(Format('  Tokens.Ink vs Surface Contrast Ratio: %.2f:1', [ContrastRatioText]));
   Writeln(Format('  Tokens.FocusRing vs Surface Contrast Ratio: %.2f:1', [ContrastRatioBorder]));
 
-  Check('F-HC-02', ContrastRatioText >= 4.5,
+  Check('F-HC-04-TEXT', ContrastRatioText >= 4.5,
     Format('Text contrast ratio %.2f:1 meets WCAG AA (>= 4.5:1)', [ContrastRatioText]));
-  Check('F-HC-03', ContrastRatioBorder >= 3.0,
+  Check('F-HC-05-BORDER', ContrastRatioBorder >= 3.0,
     Format('Focus ring contrast ratio %.2f:1 meets WCAG AA UI requirement (>= 3.0:1)', [ContrastRatioBorder]));
 end;
+
+type
+  THbSplitterAuditAccess = class(THbSplitter);
 
 procedure AuditTrueWindowDpiScaling;
 type
@@ -163,23 +187,32 @@ begin
   begin
     F := TForm.CreateNew(nil);
     try
-      F.SetBounds(50, 50, MulDiv(600, DpiCases[I].TargetDpi, 96), MulDiv(400, DpiCases[I].TargetDpi, 96));
+      F.Scaled := False;
+      F.HandleNeeded;
       List := THbVirtualList.Create(F);
       List.Parent := F;
-      List.SetBounds(0, 0, MulDiv(400, DpiCases[I].TargetDpi, 96), MulDiv(300, DpiCases[I].TargetDpi, 96));
-
-      // Calculate DIP scaling at this target DPI
-      ActualRow28 := MulDiv(28, DpiCases[I].TargetDpi, 96);
-      ActualRow36 := MulDiv(36, DpiCases[I].TargetDpi, 96);
-      ActualRow72 := MulDiv(72, DpiCases[I].TargetDpi, 96);
+      List.SetBounds(0, 0, 400, 300);
 
       Splitter := THbSplitter.Create(F);
       Splitter.Parent := F;
       Splitter.MinSectionDIP := 28.0;
-      ActualSplitterMin := MulDiv(28, DpiCases[I].TargetDpi, 96);
 
-      Writeln(Format('  [DPI %d] Window Rect=%dx%d, Row28=%d (exp %d), Row36=%d (exp %d), Row72=%d (exp %d), SplitterClamp=%d (exp %d)',
-        [DpiCases[I].TargetDpi, F.Width, F.Height,
+      // Scale controls directly for target DPI on real host window
+      List.ScaleForPPI(DpiCases[I].TargetDpi);
+      Splitter.ScaleForPPI(DpiCases[I].TargetDpi);
+
+      // Verify row height at compact/standard/comfort densities
+      List.Density := ldCompact;
+      ActualRow28 := List.RowHeight;
+      List.Density := ldStandard;
+      ActualRow36 := List.RowHeight;
+      List.Density := ldComfort;
+      ActualRow72 := List.RowHeight;
+
+      ActualSplitterMin := THbSplitterAuditAccess(Splitter).GetMinSectionPx;
+
+      Writeln(Format('  [DPI %d] Window HWND=%x, CurPPI=%d, Rect=%dx%d, Row28=%d (exp %d), Row36=%d (exp %d), Row72=%d (exp %d), SplitterClamp=%d (exp %d)',
+        [DpiCases[I].TargetDpi, F.Handle, F.CurrentPPI, F.Width, F.Height,
          ActualRow28, DpiCases[I].ExpectedRowHeight28,
          ActualRow36, DpiCases[I].ExpectedRowHeight36,
          ActualRow72, DpiCases[I].ExpectedRowHeight72,

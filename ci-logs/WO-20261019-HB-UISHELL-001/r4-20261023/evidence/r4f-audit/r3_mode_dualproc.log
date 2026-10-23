@@ -1,35 +1,36 @@
 [PASS] D01a | parent committed the first revision=0
 [PASS] CHILD-D01-RESULT | child process published its observation file; lines=10
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{0245A107-8B83-464C-8669-7C7CCA0FE3B6}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{90453A37-ACDE-48D7-8AF6-F1D01AEB8CC9}
 TOTAL=1 FAIL=0
 [PASS] D01 | second process read the shared revision 1 and its commit is visible to the parent; now=
 [PASS] D02a | parent published the opId that the child replays; revision=3
 [PASS] CHILD-D02-RESULT | child process published its observation file; lines=5
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{34781241-5B39-491F-811A-60D1E41D6ACE}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{BB213DF8-6D26-467C-9DF8-2F3622F8A1B2}
 TOTAL=1 FAIL=0
 [PASS] D02 | cross-process replay of one opId deduplicates; replay=DEDUPED_1/3 fresh=4
 [PASS] CHILD-D03-RESULT | child process published its observation file; lines=8
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{6D0F1D5D-0A9D-4CAE-8D4F-D0A41DDEEEBA}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{9A15CBEF-1A20-41A4-9FC5-C418E4F3F0AA}
 TOTAL=1 FAIL=0
 [PASS] D03 | read-only publication: child receipt=Failed/REPLACE_FAILED_5 and the shared store stayed at the last good revision
 [PASS] D04a | parent holds the cross-process transaction lock range
 [PASS] CHILD-D04-RESULT | child process published its observation file; lines=14
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{8CD0F0E3-D3E1-4A4E-93A0-2235AA655C11}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{793B74C4-2DCD-427F-B115-79FA31352968}
 TOTAL=1 FAIL=0
 [PASS] D04b | blocked child commit reports a timeout; status=Timeout reason=LOCK_TIMEOUT
 [PASS] D04 | after the parent released the lock the same child process committed; value=104002
 [PASS] D05a | parent seeded a value at epoch=0
 [PASS] D05b | parent reset while the child held staged deltas; epoch=0
 [PASS] CHILD-D05-RESULT | child process published its observation file; lines=10
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{AD18A831-D171-4B55-A245-54B3D4FA7CC9}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{A478600C-450A-4213-836A-CF8734045091}
 TOTAL=1 FAIL=0
 [PASS] D05 | stale-epoch commit from the second process is discarded; status=Conflict reason=STALE_EPOCH_ALL_DELTAS_DISCARDED
 [PASS] D05c | the discarded value never reached the shared store; value=
 [PASS] D06a | backend detected truncated json and returned lsCorrupt; reason=JSON_PARSE_FAILED
+[PASS] D06b | backend preserved corrupt state to backup file: count=2
 [PASS] D06 | backend recovered from corrupted state with fresh commit; revision=7
 [PASS] D07a | child process holding lock terminated forcefully; exit code=99
 [PASS] D07 | parent acquired lock and committed immediately after process kill; status=Committed
 [PASS] D08a | commit timed out due to held lock; status=Timeout
 [PASS] D08 | staged delta rolled back to last acknowledged disk state; current value=70007
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{CFE07D69-272C-4739-BFBF-DF3CA7162524}
-TOTAL=18 FAIL=0
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{AC9D279D-5BD4-42C5-A7D4-5EC38C3DEE4C}
+TOTAL=19 FAIL=0

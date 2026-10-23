@@ -1,6 +1,6 @@
 [PASS] D00 | OS read-back desktop="Default" from child (request string never treated as proof); station="WinSta0"
 [PASS] D01 | nonexistent desktop yields no usable child; outcome=child-nonzero-exit win32=0 exit=3221225794 out_bytes=0 readback=""
 [PASS] D02 | child reported create+show window on target desktop: ok=true lasterr=0
-[PASS] D03 | parent identity via the same read-back path: desktop="exebox-XLZFHRUT7HZPPO3LYD7LLYIQV6" station="WinSta0"
-COMPARE child_desktop=Default parent_desktop=exebox-XLZFHRUT7HZPPO3LYD7LLYIQV6
+[PASS] D03 | parent identity via the same read-back path: desktop="exebox-TD2YB5GGRAGG3EH3CMFDB6S2NN" station="WinSta0"
+COMPARE child_desktop=Default parent_desktop=exebox-TD2YB5GGRAGG3EH3CMFDB6S2NN
 TOTAL=4 FAIL=0

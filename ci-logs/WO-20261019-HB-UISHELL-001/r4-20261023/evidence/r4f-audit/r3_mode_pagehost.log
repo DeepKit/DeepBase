@@ -5,5 +5,5 @@
 [PASS] S04a | store reset before the empty-host case
 [PASS] S04 | no selection means no identifier write attempt and no rejection; logs=0
 [PASS] S05 | the active tab field rejects display text in both scripts
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{DDD4DDC3-E06B-4F7B-9FF1-D0229C9EDDF6}
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{10A78CBA-4B91-4FB9-83B2-5D7197C9A099}
 TOTAL=7 FAIL=0
