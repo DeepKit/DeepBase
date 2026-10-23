@@ -1,0 +1,1 @@
+call "D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && dcc64 -M -Q -LU"rtl;vcl;DeepBaseCore;DeepBaseVCL" -U"Core;VCL;Persistence;DeepAxis;Features;include;.tmp\uia36;TestResults\dcp64" -I"include;VCL" -R"include;VCL" -N0"TestResults\dcu64" -E"TestResults\bpl64" Tests\Probes\HB-UIShellProbe\UIShell.VclPackageConsumer.dpr

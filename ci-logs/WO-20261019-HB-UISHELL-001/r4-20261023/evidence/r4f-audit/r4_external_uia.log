@@ -1,12 +1,10 @@
 ================================================================
  UIShell.ExternalUiaClient - Out-of-Process UIA Client Audit   
 ================================================================
---- Section: Real Out-of-Process UIA Client Verification --=== UIShell.UiaHost Starting ===
-PID: 42236
-Scratch: D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261-
-[PASS] F-UIA-01 | Spawn independent OS host process: UIShell.UiaHost.exe (PID=42236)
+--- Section: Real Out-of-Process UIA Client Verification ---
+[PASS] F-UIA-01 | Spawn independent OS host process: UIShell.UiaHost.exe (PID=49780)
 [PASS] F-UIA-02 | Host process signaled READY and wrote target HWND file within timeout
-[PASS] F-UIA-03 | Cross-process HWND validated: HostPID=42236, GridHWND=7018710, IsWindow=True
+[PASS] F-UIA-03 | Cross-process HWND validated: HostPID=49780, GridHWND=2361386, IsWindow=True
 [PASS] F-UIA-04 | Client CoCreateInstance(CLSID_CUIAutomation) returned S_OK
 [PASS] F-UIA-05 | Client connected across OS process boundary to Grid HWND via ElementFromHandle
 [PASS] F-UIA-06 | Cross-process GetCurrentPattern(UIA_GridPatternId) succeeded
@@ -14,23 +12,17 @@ Scratch: D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-202
 [PASS] F-UIA-08 | Cross-process GridPattern.GetItem(0, 1) returned valid CellElement
 [PASS] F-UIA-09 | CellElem.GetCurrentPattern(UIA_ValuePatternId) retrieved across process
 [PASS] F-UIA-10 | Cross-process ValuePattern.CurrentValue readback matches host: "Product Name #1"
-Client Ev023\build\out\uia-scratch-{5B62AB74-885E-4B42-BB96-FB7BB31FCACF}
-READY: HWND=7018710 Showing=TRUE
-HOST FOCUS DIAG: ForeHWND=0 ent Registrations: FocusHR=0, PropHR=0, StructHR=0
+Client Event Registrations: FocusHR=0, PropHR=0, StructHR=0
 CLIENT RECEIVED PROP EVENT: propId=30008 val=True
-[PASS] F-UIA-11 | Cross-p(F.HWND=281BDE), FocusHWND=6B18D6 (Grid.HWND=6B18D6)
-ACTION: Focus changed to (3, 1), HR=00000000
-ACTION: Value updated at (0,rocess FocusChangedEvent/HasKeyboardFocus received by client (focusEv=0, propFocusEv=1)
+[PASS] F-UIA-11 | Cross-process FocusChangedEvent/HasKeyboardFocus received by client (focusEv=0, propFocusEv=1)
 CLIENT RECEIVED PROP EVENT: propId=30045 val=UPDATED_FROM_HOST
 [PASS] F-UIA-12 | Cross-process PropertyChangedEvent (Value) received by client (count=1, val="UPDATED_FROM_HOST")
 [PASS] F-UIA-13 | Cross-process StructureChangedEvent received by client (count=1)
-[PASS] F-UIA-14 | Client retain 1), HR=00000000
-ACTION: Row count incremented to 11, HR=00000000
-EXITING: Stop signal received or timeout
-=== UIShell.UiaHost Finished ===
-ed COM reference before host termination
-[PASS] F-UIA-15 | Calling retained COM interface after host termination returns UIA_E_ELEMENTNOTAVAILABLE/RPC_S_SERVER_UNAVAILABLE ($80040201)
-[PASS] F-UIA-16 | Client UIA event listeners unregistered cleanly without crash
+[PASS] F-UIA-14-REV-DETACH | Client listeners removed and pattern references released while host runs
+[PASS] F-UIA-15-REV-ALIVE | Host continued normal execution after client detachment (HostAliveFile=True, HostProcessStatus=STILL_ACTIVE)
+[PASS] F-UIA-16-FWD-HOLD | Client acquired element reference before host termination
+[PASS] F-UIA-17-FWD-SAFE | Calling retained COM interface after host termination returns UIA_E_ELEMENTNOTAVAILABLE/RPC_S_SERVER_UNAVAILABLE ($80040201)
+[PASS] F-UIA-18-CLEAN | Dual-process UIA session ended cleanly: HostExitCode=0
 
 === Summary ===
-TOTAL=16 FAIL=0
+TOTAL=18 FAIL=0

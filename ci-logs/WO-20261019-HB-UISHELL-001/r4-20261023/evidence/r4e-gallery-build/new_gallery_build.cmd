@@ -1,0 +1,1 @@
+call "D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && dcc64 -M -Q -U"Core;VCL;Persistence;DeepAxis;include;.tmp\uia36;Tools\UIShellGallery;TestResults\dcp64" -I"include;VCL;Tools\UIShellGallery" -R"include;VCL;Tools\UIShellGallery" -N0"TestResults\dcu64" -E"ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out" Tools\UIShellGallery\HB.UIShellGallery.dpr

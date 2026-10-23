@@ -1,7 +1,8 @@
 ﻿{ ============================================================================
   UIShell.UiaHost - Out-of-Process UI Automation Host Window
   Hosts THbDataGrid in a dedicated OS process for external UIA client testing.
-  Responds to command files to trigger focus, property, and structure changes.
+  Responds to command files to trigger focus, property, structure changes,
+  and handles post-client-detachment continuous execution.
   ============================================================================ }
 program UIShellUiaHost;
 
@@ -34,7 +35,7 @@ var
   Grid: THbDataGrid;
   GridProvider: IRawElementProviderSimple;
   ScratchDir: string;
-  HwndFile, StopFile, FocusCmdFile, ValueCmdFile, StructCmdFile, ReadyFile: string;
+  HwndFile, StopFile, FocusCmdFile, ValueCmdFile, StructCmdFile, ReadyFile, DetachCmdFile: string;
   SW: TStopwatch;
   I: Integer;
 begin
@@ -53,15 +54,18 @@ begin
   FocusCmdFile := TPath.Combine(ScratchDir, 'cmd-focus.txt');
   ValueCmdFile := TPath.Combine(ScratchDir, 'cmd-value.txt');
   StructCmdFile := TPath.Combine(ScratchDir, 'cmd-struct.txt');
+  DetachCmdFile := TPath.Combine(ScratchDir, 'cmd-client-detached.txt');
 
   DeleteFile(PChar(StopFile));
   DeleteFile(PChar(FocusCmdFile));
   DeleteFile(PChar(ValueCmdFile));
   DeleteFile(PChar(StructCmdFile));
+  DeleteFile(PChar(DetachCmdFile));
 
   Writeln('=== UIShell.UiaHost Starting ===');
   Writeln('PID: ', GetCurrentProcessId);
   Writeln('Scratch: ', ScratchDir);
+  Flush(Output);
 
   F := TForm.CreateNew(nil);
   try
@@ -91,6 +95,7 @@ begin
     TFile.WriteAllText(HwndFile, Format('%d:%d', [GetCurrentProcessId, Grid.Handle]), TEncoding.UTF8);
     TFile.WriteAllText(ReadyFile, 'READY', TEncoding.UTF8);
     Writeln('READY: HWND=', Grid.Handle, ' Showing=', Grid.Showing);
+    Flush(Output);
 
     SW := TStopwatch.StartNew;
     while (SW.ElapsedMilliseconds < 30000) and (not FileExists(StopFile)) do
@@ -118,6 +123,7 @@ begin
           var HR_Focus := UiaRaiseAutomationEvent(GridProvider, UIA_AutomationFocusChangedEventId);
           Writeln('ACTION: Focus changed to (3, 1), HR=', IntToHex(HR_Focus, 8));
         end;
+        Flush(Output);
       end;
 
       // Handle value command
@@ -130,6 +136,7 @@ begin
           var HR_Prop := UiaRaiseAutomationPropertyChangedEvent(GridProvider, UIA_ValueValuePropertyId, 'Product Name #1', 'UPDATED_FROM_HOST');
           Writeln('ACTION: Value updated at (0, 1), HR=', IntToHex(HR_Prop, 8));
         end;
+        Flush(Output);
       end;
 
       // Handle structure command
@@ -145,16 +152,30 @@ begin
           var HR_Struct := UiaRaiseStructureChangedEventRaw(GridProvider, StructureChangeType_ChildrenInvalidated, nil, 0);
           Writeln('ACTION: Row count incremented to ', Grid.RowCount, ', HR=', IntToHex(HR_Struct, 8));
         end;
+        Flush(Output);
+      end;
+
+      // Handle client-detached command (Reverse Interleaving verification)
+      if FileExists(DetachCmdFile) then
+      begin
+        DeleteFile(PChar(DetachCmdFile));
+        Grid.RowCount := Grid.RowCount + 1;
+        THbDataGridAccess(Grid).SetCellText(Grid.RowCount - 1, 0, Format('ID-%04d', [Grid.RowCount]));
+        THbDataGridAccess(Grid).SetCellText(Grid.RowCount - 1, 1, 'Post-Detach Item');
+        THbDataGridAccess(Grid).SetCellText(Grid.RowCount - 1, 2, 'PostDetach');
+        Writeln('HOST: Client detached; host continuing execution normally. RowCount=', Grid.RowCount);
+        TFile.WriteAllText(TPath.Combine(ScratchDir, 'host-alive-after-client.txt'), 'ALIVE', TEncoding.UTF8);
+        Flush(Output);
       end;
 
       Sleep(20);
     end;
 
     Writeln('EXITING: Stop signal received or timeout');
+    Writeln('=== UIShell.UiaHost Finished ===');
+    Flush(Output);
   finally
+    GridProvider := nil;
     F.Free;
   end;
-
-  Writeln('=== UIShell.UiaHost Finished ===');
-  ExitCode := 0;
 end.
