@@ -1,0 +1,3 @@
+[PASS] L01 | new provider must be freshly allocated; sameAddress=True newAllocation=True
+[PASS] L02 | re-exported provider is valid for live grid
+TOTAL=2 FAIL=0

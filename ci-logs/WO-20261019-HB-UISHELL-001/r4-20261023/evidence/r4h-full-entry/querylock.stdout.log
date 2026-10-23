@@ -1,0 +1,2 @@
+[PASS] Q01 | CanExecute callback must run without router lock; readCompleted=True
+TOTAL=1 FAIL=0

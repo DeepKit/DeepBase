@@ -1,0 +1,5 @@
+[PASS] A01 | valid UIA grid cell must expose provider; HRESULT=00000000 assigned=True
+[PASS] A02 | actual control destruction disconnects retained provider; HRESULT=80040201 rows=0
+[PASS] A03 | active required page selection must be returned; HRESULT=00000000 dimensions=1
+[PASS] A04 | destroyed page host must invalidate selection provider; HRESULT=80040201
+TOTAL=4 FAIL=0

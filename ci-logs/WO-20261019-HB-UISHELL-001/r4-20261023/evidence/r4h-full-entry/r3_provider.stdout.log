@@ -1,0 +1,26 @@
+[PASS] P01 | root, grid, grid-item and value interfaces are all exported
+[PASS] P02 | WM_GETOBJECT with UiaRootObjectId returns a provider token; result=65536
+[PASS] P03 | get_HostRawElementProvider HRESULT=00000000
+[PASS] P04 | RowCount tracks the live grid; HRESULT=00000000 value=5
+[PASS] P05a | row equal to RowCount HRESULT=80070057
+[PASS] P05b | column equal to ColumnCount HRESULT=80070057
+[PASS] P05c | negative row HRESULT=80070057
+[PASS] P06 | ContainingGrid HRESULT=00000000
+[PASS] P07 | cell value readback HRESULT=00000000 value=ABCDEF
+[PASS] P08 | editable cell advertises IsReadOnly=false; HRESULT=00000000
+[PASS] P09 | valid UIA write commits with correct old/new; HRESULT=00000000
+[PASS] P10 | rejected UIA write fails and leaves the cell; HRESULT=80070005
+[PASS] P11a | the read-only cell declares IsReadOnly=true; HRESULT=00000000
+[PASS] P11 | read-only UIA write is refused with access denied; HRESULT=80070005
+[PASS] P-sweep-alive | expected S_OK; deviations:
+[PASS] P12 | re-exported provider is callable and tracks state; value=3
+[PASS] P13 | selection item container HRESULT=00000000
+[PASS] P14 | selection container advertises single selection; HRESULT=00000000
+[PASS] P15 | page host exports item and container providers
+[PASS] P16 | page-host item provider after destruction HRESULT=80040201
+[PASS] P17 | page-host container provider after destruction HRESULT=80040201
+[PASS] P-sweep-before-control-free | expected S_OK; deviations:
+[PASS] P-sweep-after-control-destroyed | expected UIA_E_ELEMENTNOTAVAILABLE; deviations:
+[PASS] P18 | control destroyed first while client refs were retained; sweep ran without fault
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{F5A064CC-4B03-4126-AC0F-93C891076B24}
+TOTAL=24 FAIL=0

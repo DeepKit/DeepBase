@@ -1,0 +1,12 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(273) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.BackupCorruptUnlocked' never used
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(336) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.PublishSnapshotUnlocked' never used
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+VCL\DeepBase.VCL.HB.VirtualList.pas(1333) Hint: H2164 Variable 'ActionList' is declared but never used in 'THbVirtualList.Paint'
+VCL\DeepBase.VCL.HB.Grid.pas(1278) Hint: H2164 Variable 'Path' is declared but never used in 'THbDataGrid.Paint'
+33886 lines, 3.42 seconds, 5128588 bytes code, 549940 bytes data.

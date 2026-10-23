@@ -1,6 +1,3 @@
-Command exited with code 0.
-
-Command output:
 Running rename residue check ...
 Checking legacy rename residue and word corruption in 961 files ...
 No legacy rename residue or word corruption found in guarded files.
@@ -35,10 +32,10 @@ Core\DeepBase.AutoFix.ScenarioRunner.pas(187) Hint: H2077 Value assigned to 'LCo
 Core\DeepBase.AutoFix.ScenarioRunner.pas(187) Hint: H2077 Value assigned to 'LCode' never used
 Core\DeepBase.AutoFix.ErrorRecorder.pas(335) Warning: W1000 Symbol 'EStackOverflow' is deprecated
 Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
-63760 lines, 8.06 seconds, 3697036 bytes code, 411888 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseCore.bpl (SHA256: 03CDB48B98C9492C585598A498991C623A9487DC21DDD7B1689E63D820469466)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseCore.dcp (SHA256: D53959E1B025419D023F0E8C6E56E602AED4F2FC186AD8905D4288D7A1959A01)
-[BUILD] DeepBaseCore.dpk OK (DCP=D53959E1B025419D023F0E8C6E56E602AED4F2FC186AD8905D4288D7A1959A01, BPL=03CDB48B98C9492C585598A498991C623A9487DC21DDD7B1689E63D820469466)
+63760 lines, 8.72 seconds, 3697036 bytes code, 411888 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseCore.bpl (SHA256: B1D6D0B56C916916DCE9BF276AE78072D7054976B797B0DD75CDBBF4F021204A)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseCore.dcp (SHA256: 7F0B1FBC5AEC3659D2B0A36C9218D6FE3048CA3D5AD4381D60B6A9AB55E491AD)
+[BUILD] DeepBaseCore.dpk OK (DCP=7F0B1FBC5AEC3659D2B0A36C9218D6FE3048CA3D5AD4381D60B6A9AB55E491AD, BPL=B1D6D0B56C916916DCE9BF276AE78072D7054976B797B0DD75CDBBF4F021204A)
 [BUILD] DeepBaseServices.dpk START (Target BPL: DeepBaseServices.bpl, DCP: DeepBaseServices.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -74,10 +71,10 @@ Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' 
 Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
 DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.Security.MachineIdentity' implicitly imported into package 'DeepBaseServices'
 DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.SecureMemory' implicitly imported into package 'DeepBaseServices'
-98450 lines, 11.75 seconds, 2024508 bytes code, 204056 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseServices.bpl (SHA256: 89250FF39765A02D83957BCD3A91CF2DA9CCBD295406CAD1DE1CDF782B9D8F7F)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseServices.dcp (SHA256: F4C2F4466758559D68178031A0B2D5DA73DC90F5E065FDE88670BFD1C4525B30)
-[BUILD] DeepBaseServices.dpk OK (DCP=F4C2F4466758559D68178031A0B2D5DA73DC90F5E065FDE88670BFD1C4525B30, BPL=89250FF39765A02D83957BCD3A91CF2DA9CCBD295406CAD1DE1CDF782B9D8F7F)
+98450 lines, 12.03 seconds, 2024508 bytes code, 204056 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseServices.bpl (SHA256: AF5C2D54C1761D987CD1AF99ED4AF58C264E319AF02BC22A542BFEBB728FB79E)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseServices.dcp (SHA256: DEFA525C735550A01202DD1A0C0CA6CC2F107C5FEF8DCAE763DEEC19D701ADDD)
+[BUILD] DeepBaseServices.dpk OK (DCP=DEFA525C735550A01202DD1A0C0CA6CC2F107C5FEF8DCAE763DEEC19D701ADDD, BPL=AF5C2D54C1761D987CD1AF99ED4AF58C264E319AF02BC22A542BFEBB728FB79E)
 [BUILD] DeepBaseCommerce.dpk START (Target BPL: DeepBaseCommerce.bpl, DCP: DeepBaseCommerce.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -113,10 +110,10 @@ Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' 
 Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
 DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.Security.MachineIdentity' implicitly imported into package 'DeepBaseServices'
 DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.SecureMemory' implicitly imported into package 'DeepBaseServices'
-106288 lines, 12.77 seconds, 450508 bytes code, 47400 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseCommerce.bpl (SHA256: 1C1D47EE3AC4D3FD8BC42374874D85F878001531969595A357859CDEF764205C)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseCommerce.dcp (SHA256: BD35BBE96F2FB330EE5AE4B06610C6858553A803253C7DCBC90308F84DB5FB5B)
-[BUILD] DeepBaseCommerce.dpk OK (DCP=BD35BBE96F2FB330EE5AE4B06610C6858553A803253C7DCBC90308F84DB5FB5B, BPL=1C1D47EE3AC4D3FD8BC42374874D85F878001531969595A357859CDEF764205C)
+106288 lines, 13.16 seconds, 450508 bytes code, 47400 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseCommerce.bpl (SHA256: BD1730AEE569A73969EFF05F55F7E7EFCF47199BDC942A901A6B234C6B9C2D15)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseCommerce.dcp (SHA256: 6D2925B14E0A8DBE7D4CD4EB460AE644F3B55DF15E5A0AFBD9014D40A7EA83E1)
+[BUILD] DeepBaseCommerce.dpk OK (DCP=6D2925B14E0A8DBE7D4CD4EB460AE644F3B55DF15E5A0AFBD9014D40A7EA83E1, BPL=BD1730AEE569A73969EFF05F55F7E7EFCF47199BDC942A901A6B234C6B9C2D15)
 [BUILD] DeepBaseSpeechCore.dpk START (Target BPL: DeepBaseSpeechCore.bpl, DCP: DeepBaseSpeechCore.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -153,10 +150,10 @@ Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle
 DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.Security.MachineIdentity' implicitly imported into package 'DeepBaseServices'
 DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.SecureMemory' implicitly imported into package 'DeepBaseServices'
 Features\DeepBase.Speech.Runtime.pas(45) Hint: H2219 Private symbol 'ElapsedMs' declared but never used
-109933 lines, 13.58 seconds, 145468 bytes code, 15760 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseSpeechCore.bpl (SHA256: 7E5BB7A542170D0BC0408CF89893192361CB041DDAE26F66ADA970D484434914)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseSpeechCore.dcp (SHA256: EDA15AD1BC3CC94BEE6DBFFDE1C8649D312C9A4CD7F5A0DCAB0D5BDF9F8FDAC8)
-[BUILD] DeepBaseSpeechCore.dpk OK (DCP=EDA15AD1BC3CC94BEE6DBFFDE1C8649D312C9A4CD7F5A0DCAB0D5BDF9F8FDAC8, BPL=7E5BB7A542170D0BC0408CF89893192361CB041DDAE26F66ADA970D484434914)
+109933 lines, 13.55 seconds, 145468 bytes code, 15760 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseSpeechCore.bpl (SHA256: 316C49D91AEB3608FCEDB4C4A6C9AB1F4DCC860E929ACDD1A53A66342BCBD4C9)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseSpeechCore.dcp (SHA256: A7BC59787D8065AD3FFE4FF738325847992E5D0C5D3CBF640D788E06A35D2A89)
+[BUILD] DeepBaseSpeechCore.dpk OK (DCP=A7BC59787D8065AD3FFE4FF738325847992E5D0C5D3CBF640D788E06A35D2A89, BPL=316C49D91AEB3608FCEDB4C4A6C9AB1F4DCC860E929ACDD1A53A66342BCBD4C9)
 [BUILD] DeepBasePersistence.dpk START (Target BPL: DeepBasePersistence.bpl, DCP: DeepBasePersistence.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -210,10 +207,10 @@ Persistence\DeepBase.DB.Migrations.pas(33) Hint: H2219 Private symbol 'Calculate
 Persistence\DeepBase.DB.StatusMachine.pas(54) Hint: H2219 Private symbol 'GetTableDef' declared but never used
 Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(273) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.BackupCorruptUnlocked' never used
 Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(336) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.PublishSnapshotUnlocked' never used
-128621 lines, 15.45 seconds, 980620 bytes code, 98880 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBasePersistence.bpl (SHA256: BCF65C2EDB8F8EE804B853CEB49D9E16FBA0CD07E390B9B7EB973C6B18BB2D70)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBasePersistence.dcp (SHA256: E80DE79DFCDC0AD974FDCBF50042CA15C3BCBB2E8DCCE95DAC42FAD13759A416)
-[BUILD] DeepBasePersistence.dpk OK (DCP=E80DE79DFCDC0AD974FDCBF50042CA15C3BCBB2E8DCCE95DAC42FAD13759A416, BPL=BCF65C2EDB8F8EE804B853CEB49D9E16FBA0CD07E390B9B7EB973C6B18BB2D70)
+128621 lines, 16.38 seconds, 980620 bytes code, 98880 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBasePersistence.bpl (SHA256: 5E54D3E0CB05358CC4116E8CB0BD448E0E2765A47FB5916769ECC29B3D4CEB61)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBasePersistence.dcp (SHA256: 8DD76EEB5AA7025848677250939D3D9E9E3605C5319121F043AD1F715CB65F66)
+[BUILD] DeepBasePersistence.dpk OK (DCP=8DD76EEB5AA7025848677250939D3D9E9E3605C5319121F043AD1F715CB65F66, BPL=5E54D3E0CB05358CC4116E8CB0BD448E0E2765A47FB5916769ECC29B3D4CEB61)
 [BUILD] DeepBasePlatform.dpk START (Target BPL: DeepBasePlatform.bpl, DCP: DeepBasePlatform.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -263,10 +260,10 @@ Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned 
 Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
 DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Update.Contracts' implicitly imported into package 'DeepBasePlatform'
 DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Gate.Verdict' implicitly imported into package 'DeepBasePlatform'
-128229 lines, 14.72 seconds, 866732 bytes code, 93204 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBasePlatform.bpl (SHA256: D393D593F90DA22F9891470E73722F7E93C04026E6700241148DF94525A4154B)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBasePlatform.dcp (SHA256: D12DFC5780BD23E70CCC29B0DF074EE2212B4978EB383BF1FFA48CF31EDECE13)
-[BUILD] DeepBasePlatform.dpk OK (DCP=D12DFC5780BD23E70CCC29B0DF074EE2212B4978EB383BF1FFA48CF31EDECE13, BPL=D393D593F90DA22F9891470E73722F7E93C04026E6700241148DF94525A4154B)
+128229 lines, 16.34 seconds, 866732 bytes code, 93204 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBasePlatform.bpl (SHA256: 90AD1B248D7D156B2F33F485052C3131E8FAAD65B272B7F724F3A4E0290BDD1E)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBasePlatform.dcp (SHA256: 4BC1AA04EAD4FC84C4ABD07CEE7A404326EEE75C10D1C09D17230B95F89D9FDD)
+[BUILD] DeepBasePlatform.dpk OK (DCP=4BC1AA04EAD4FC84C4ABD07CEE7A404326EEE75C10D1C09D17230B95F89D9FDD, BPL=90AD1B248D7D156B2F33F485052C3131E8FAAD65B272B7F724F3A4E0290BDD1E)
 [BUILD] DeepBaseDataPlatform.dpk START (Target BPL: DeepBaseDataPlatform.bpl, DCP: DeepBaseDataPlatform.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -321,10 +318,10 @@ Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned 
 Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
 DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Update.Contracts' implicitly imported into package 'DeepBasePlatform'
 DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Gate.Verdict' implicitly imported into package 'DeepBasePlatform'
-129612 lines, 15.94 seconds, 21804 bytes code, 1516 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseDataPlatform.bpl (SHA256: 1D7CBBF87717EFC91125712E807E8014AB15D5E0ECC7BDA613CFC757A6AA2383)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseDataPlatform.dcp (SHA256: 05E7186BA49556FA32493B4B890CADCC33FB765D4A7B3EFB245F96F0BD0A980F)
-[BUILD] DeepBaseDataPlatform.dpk OK (DCP=05E7186BA49556FA32493B4B890CADCC33FB765D4A7B3EFB245F96F0BD0A980F, BPL=1D7CBBF87717EFC91125712E807E8014AB15D5E0ECC7BDA613CFC757A6AA2383)
+129612 lines, 17.03 seconds, 21804 bytes code, 1516 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseDataPlatform.bpl (SHA256: DD5C4BA275525743751CC8E2DC572333948382BED4531664A57D1BFFEDCF7C7A)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseDataPlatform.dcp (SHA256: 1511C90A25EC494A3FFCE987AE3A6D61555565276A9A973D49F15DED03A05219)
+[BUILD] DeepBaseDataPlatform.dpk OK (DCP=1511C90A25EC494A3FFCE987AE3A6D61555565276A9A973D49F15DED03A05219, BPL=DD5C4BA275525743751CC8E2DC572333948382BED4531664A57D1BFFEDCF7C7A)
 [BUILD] DeepBaseLLM.dpk START (Target BPL: DeepBaseLLM.bpl, DCP: DeepBaseLLM.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -377,10 +374,10 @@ DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Gate.Verdict' implicitly 
 Core\DeepBase.LLM.pas(625) Hint: H2077 Value assigned to 'TDeepBaseLLM.DoHttpRequest' never used
 Core\DeepBase.LLM.BillingClient.pas(1141) Hint: H2077 Value assigned to 'TBillingClient.HealthCheck' never used
 Features\DeepBase.LLM.Proxy.pas(121) Hint: H2077 Value assigned to 'TProxyLLMClient.Probe' never used
-138839 lines, 16.66 seconds, 695228 bytes code, 61476 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseLLM.bpl (SHA256: B03963255539C38EA4039BE6B619A15C15B3C084E3B6320B6F4FE414C7B21CB5)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseLLM.dcp (SHA256: F77C7DAEF7BF0B2E7B33883B6AFF5ACA6A34EBCE13BCABED6C5433A43F5AC794)
-[BUILD] DeepBaseLLM.dpk OK (DCP=F77C7DAEF7BF0B2E7B33883B6AFF5ACA6A34EBCE13BCABED6C5433A43F5AC794, BPL=B03963255539C38EA4039BE6B619A15C15B3C084E3B6320B6F4FE414C7B21CB5)
+138839 lines, 17.06 seconds, 695228 bytes code, 61476 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseLLM.bpl (SHA256: 1C4199AB1B26199033A5AF250FAF6A208DF8C5084358BE127722A54AE4D0B3F2)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseLLM.dcp (SHA256: 43486B22517FFCAA405896F7D76C2B68E98CD30E885DB5B6040345F7A68754A5)
+[BUILD] DeepBaseLLM.dpk OK (DCP=43486B22517FFCAA405896F7D76C2B68E98CD30E885DB5B6040345F7A68754A5, BPL=1C4199AB1B26199033A5AF250FAF6A208DF8C5084358BE127722A54AE4D0B3F2)
 [BUILD] DeepBaseIntentClarification.dpk START (Target BPL: DeepBaseIntentClarification.bpl, DCP: DeepBaseIntentClarification.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -433,10 +430,10 @@ DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Gate.Verdict' implicitly 
 Core\DeepBase.LLM.pas(625) Hint: H2077 Value assigned to 'TDeepBaseLLM.DoHttpRequest' never used
 Core\DeepBase.LLM.BillingClient.pas(1141) Hint: H2077 Value assigned to 'TBillingClient.HealthCheck' never used
 Features\DeepBase.LLM.Proxy.pas(121) Hint: H2077 Value assigned to 'TProxyLLMClient.Probe' never used
-147340 lines, 17.92 seconds, 812284 bytes code, 75540 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseIntentClarification.bpl (SHA256: 7713DE4CDD10B8AD12E3AA44F85AEC47A167C8A64CEC65CB97B8E00C71162557)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseIntentClarification.dcp (SHA256: 1A7D7385AAD26615FB80999DAC7D5592031E10D87FA9F35B79E3B86830E2FFB4)
-[BUILD] DeepBaseIntentClarification.dpk OK (DCP=1A7D7385AAD26615FB80999DAC7D5592031E10D87FA9F35B79E3B86830E2FFB4, BPL=7713DE4CDD10B8AD12E3AA44F85AEC47A167C8A64CEC65CB97B8E00C71162557)
+147340 lines, 19.70 seconds, 812284 bytes code, 75540 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseIntentClarification.bpl (SHA256: 53DFD9BB564618CB23D4DDA2F305B837B6896310F1EF4F6BB337633BC8912927)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseIntentClarification.dcp (SHA256: 9CB6A19D39523FFDD925C6DDF1484D216DEADB811A37CE49F0E83723140DF57A)
+[BUILD] DeepBaseIntentClarification.dpk OK (DCP=9CB6A19D39523FFDD925C6DDF1484D216DEADB811A37CE49F0E83723140DF57A, BPL=53DFD9BB564618CB23D4DDA2F305B837B6896310F1EF4F6BB337633BC8912927)
 [BUILD] DeepBaseBrowser.dpk START (Target BPL: DeepBaseBrowser.bpl, DCP: DeepBaseBrowser.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -484,10 +481,10 @@ Features\DeepBase.Browser.PageDriver.pas(729) Hint: H2077 Value assigned to 'TPa
 Features\DeepBase.Browser.PageDriver.pas(873) Hint: H2077 Value assigned to 'TPageDriver.ExecutePlan' never used
 DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.WebElement' implicitly imported into package 'DeepBaseBrowser'
 DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.CDP.Adapter' implicitly imported into package 'DeepBaseBrowser'
-107205 lines, 13.06 seconds, 629452 bytes code, 60732 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseBrowser.bpl (SHA256: 6257D3D8789C2848734331334C90114450FE7FB7DCC48C4AB3F99FDF1E45B7CD)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseBrowser.dcp (SHA256: 5C3607CAB054A94AECFE5F758B8ECBF321D6B7F6456F66DEE0E2FB55FAD089E9)
-[BUILD] DeepBaseBrowser.dpk OK (DCP=5C3607CAB054A94AECFE5F758B8ECBF321D6B7F6456F66DEE0E2FB55FAD089E9, BPL=6257D3D8789C2848734331334C90114450FE7FB7DCC48C4AB3F99FDF1E45B7CD)
+107205 lines, 13.94 seconds, 629452 bytes code, 60732 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseBrowser.bpl (SHA256: 0A9DE6CDC14F5D81E345827CF82FBB84BE27B0EDA9809084CCC74345E58E3E8E)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseBrowser.dcp (SHA256: 342107549DB07C4CED846885450AD2AC4176AC1C9C19CA89FE217EF80BF113DB)
+[BUILD] DeepBaseBrowser.dpk OK (DCP=342107549DB07C4CED846885450AD2AC4176AC1C9C19CA89FE217EF80BF113DB, BPL=0A9DE6CDC14F5D81E345827CF82FBB84BE27B0EDA9809084CCC74345E58E3E8E)
 [BUILD] DeepBaseInference.dpk START (Target BPL: DeepBaseInference.bpl, DCP: DeepBaseInference.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -523,10 +520,10 @@ Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' 
 Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
 DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.Security.MachineIdentity' implicitly imported into package 'DeepBaseServices'
 DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.SecureMemory' implicitly imported into package 'DeepBaseServices'
-99735 lines, 12.09 seconds, 34684 bytes code, 4092 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseInference.bpl (SHA256: 3F21740369122EA9D12F72C9D92BCE1CE7ADD08B9D83BA1EE0DE2774B8C5EFC0)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseInference.dcp (SHA256: 2DC998BF62C8B291C310C55506B6AD5A21240C6F2160E0F51F54B7DD5CE10323)
-[BUILD] DeepBaseInference.dpk OK (DCP=2DC998BF62C8B291C310C55506B6AD5A21240C6F2160E0F51F54B7DD5CE10323, BPL=3F21740369122EA9D12F72C9D92BCE1CE7ADD08B9D83BA1EE0DE2774B8C5EFC0)
+99735 lines, 12.86 seconds, 34684 bytes code, 4092 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseInference.bpl (SHA256: 4626CFFD35479A3C7349AC0E65824EFBCCF6E98DED20229B0447E18BF8E0A707)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseInference.dcp (SHA256: 867FC1D78CE5F4D016BB53CFD1A23A99C5BFF7F80651F9B25E6006C03A7171C6)
+[BUILD] DeepBaseInference.dpk OK (DCP=867FC1D78CE5F4D016BB53CFD1A23A99C5BFF7F80651F9B25E6006C03A7171C6, BPL=4626CFFD35479A3C7349AC0E65824EFBCCF6E98DED20229B0447E18BF8E0A707)
 [BUILD] DeepBaseFeatures.dpk START (Target BPL: DeepBaseFeatures.bpl, DCP: DeepBaseFeatures.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -597,10 +594,10 @@ DeepAxis\DeepBase.External.BCryptDecrypt.pas(246) Hint: H2164 Variable 'Salt' is
 DeepAxis\DeepBase.External.SQLiteReader.pas(642) Warning: W1035 Return value of function 'TExternalSQLiteReader.SafeQuery' might be undefined
 DeepAxis\DeepBase.External.SQLiteReader.pas(61) Hint: H2219 Private symbol 'ApplyReadOnlySafeguards' declared but never used
 DeepAxis\DeepBase.External.SQLiteReader.pas(62) Hint: H2219 Private symbol 'GetRawSQLiteHandle' declared but never used
-162452 lines, 21.19 seconds, 6732 bytes code, 456 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseFeatures.bpl (SHA256: C592C838BFB793975C758901A9F3B7EF6BC8B0DDD898C00AF7D31BBE412FCAA8)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseFeatures.dcp (SHA256: C823798A96C487CB6DCA1272860BED4631E0EE7D7C50E94E57E36B4C887B5698)
-[BUILD] DeepBaseFeatures.dpk OK (DCP=C823798A96C487CB6DCA1272860BED4631E0EE7D7C50E94E57E36B4C887B5698, BPL=C592C838BFB793975C758901A9F3B7EF6BC8B0DDD898C00AF7D31BBE412FCAA8)
+162452 lines, 22.44 seconds, 6732 bytes code, 456 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseFeatures.bpl (SHA256: A032F7768699746A3B2410024A7E1A2DFDFBBAF013DDB7719ECD70B806D90A2E)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseFeatures.dcp (SHA256: 2A0E936E59AA4EB0B6A4E77346DB04E02A22972CD9E2E4A2316CBEF88689FB76)
+[BUILD] DeepBaseFeatures.dpk OK (DCP=2A0E936E59AA4EB0B6A4E77346DB04E02A22972CD9E2E4A2316CBEF88689FB76, BPL=A032F7768699746A3B2410024A7E1A2DFDFBBAF013DDB7719ECD70B806D90A2E)
 [BUILD] DeepBaseFMX.dpk START (Target BPL: DeepBaseFMX.bpl, DCP: DeepBaseFMX.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -610,15 +607,10 @@ DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Update.Contracts' implici
 DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Gate.Verdict' implicitly imported into package 'DeepBasePlatform'
 DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.WebElement' implicitly imported into package 'DeepBaseBrowser'
 DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.CDP.Adapter' implicitly imported into package 'DeepBaseBrowser'
-FMX\DeepBase.FMX.LLMChatFrame.pas(515) Hint: H2164 Variable 'Messages' is declared but never used in 'TFMXLLMChatFrame.DoSendMessage'
-FMX\DeepBase.FMX.LLMChatFrame.pas(128) Hint: H2219 Private symbol 'UpdateStreamContent' declared but never used
-FMX\DeepBase.FMX.LLMConfigPanel.pas(113) Hint: H2219 Private symbol 'GetColumnValue' declared but never used
-FMX\DeepBase.FMX.HB.Voice.pas(424) Hint: H2077 Value assigned to 'THbVoiceDialog.Execute' never used
-FMX\DeepBase.FMX.HB.Dialogs.pas(384) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
-10776 lines, 4.38 seconds, 921052 bytes code, 74680 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseFMX.bpl (SHA256: 2B5706C4A099122D1E88F428FCADF2F428CD7F832CFC935EB86C40C01FB82A27)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseFMX.dcp (SHA256: 9723BD74B99B0C6376A3F20C5AE52F078CD2A919BEB4E01B69D7817EDE354433)
-[BUILD] DeepBaseFMX.dpk OK (DCP=9723BD74B99B0C6376A3F20C5AE52F078CD2A919BEB4E01B69D7817EDE354433, BPL=2B5706C4A099122D1E88F428FCADF2F428CD7F832CFC935EB86C40C01FB82A27)
+851 lines, 3.00 seconds, 921052 bytes code, 74680 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseFMX.bpl (SHA256: 253E8E4A66F85EF1D94C88BAEB7F683FCCD7195756D14075C70905556119B8C9)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseFMX.dcp (SHA256: 607EF31FF131167D6DEA292D90E3551BA24718DE3A648C9880051651EDC3B361)
+[BUILD] DeepBaseFMX.dpk OK (DCP=607EF31FF131167D6DEA292D90E3551BA24718DE3A648C9880051651EDC3B361, BPL=253E8E4A66F85EF1D94C88BAEB7F683FCCD7195756D14075C70905556119B8C9)
 [BUILD] DeepBaseVCL.dpk START (Target BPL: DeepBaseVCL.bpl, DCP: DeepBaseVCL.dcp)
 Embarcadero Delphi for Win64 compiler version 37.0
 Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
@@ -628,21 +620,10 @@ DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Update.Contracts' implici
 DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Gate.Verdict' implicitly imported into package 'DeepBasePlatform'
 DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.WebElement' implicitly imported into package 'DeepBaseBrowser'
 DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.CDP.Adapter' implicitly imported into package 'DeepBaseBrowser'
-Core\DeepBase.Feedback.pas(1184) Hint: H2077 Value assigned to 'TLogCollector.CollectRecentLogs' never used
-Core\DeepBase.Feedback.pas(1829) Hint: H2077 Value assigned to 'TFeedbackManager.InternalSubmit' never used
-VCL\DeepBase.VCL.ComboBoxes.pas(29) Hint: H2219 Private symbol 'OnLanguageChanged' declared but never used
-VCL\DeepBase.VCL.ComboBoxes.pas(47) Hint: H2219 Private symbol 'OnThemeChanged' declared but never used
-VCL\DeepBase.VCL.AutoUpdater.pas(89) Hint: H2164 Variable 'Info' is declared but never used in 'TAutoUpdater.CheckUpdate'
-VCL\DeepBase.VCL.LLMChatFrame.pas(124) Hint: H2219 Private symbol 'UpdateStreamContent' declared but never used
-VCL\DeepBase.VCL.MVVMControls.pas(201) Hint: H2269 Overriding virtual method 'TCommandButton.Click' has lower visibility (protected) than base class 'TButton' (public)
-VCL\DeepBase.VCL.HB.Grid.pas(1278) Hint: H2164 Variable 'Path' is declared but never used in 'THbDataGrid.Paint'
-VCL\DeepBase.VCL.HB.Dialogs.pas(532) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
-VCL\DeepBase.VCL.HB.VirtualList.pas(1333) Hint: H2164 Variable 'ActionList' is declared but never used in 'THbVirtualList.Paint'
-VCL\DeepBase.VCL.HB.Voice.pas(642) Hint: H2077 Value assigned to 'THbVoiceDialog.Execute' never used
-37413 lines, 6.41 seconds, 2184172 bytes code, 202612 bytes data.
-  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseVCL.bpl (SHA256: E74BE27866CE96BC22182B0747D49E07D2190E1960A46CFA3CAFFAAEFCBD3074)
-  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseVCL.dcp (SHA256: 84DC0F9EF08353A39EEC41894AA973264EAA4ABD9D286AC662691EEB29440F82)
-[BUILD] DeepBaseVCL.dpk OK (DCP=84DC0F9EF08353A39EEC41894AA973264EAA4ABD9D286AC662691EEB29440F82, BPL=E74BE27866CE96BC22182B0747D49E07D2190E1960A46CFA3CAFFAAEFCBD3074)
+892 lines, 2.45 seconds, 2184172 bytes code, 202612 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseVCL.bpl (SHA256: 24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\DeepBase\TestResults\dcp64\DeepBaseVCL.dcp (SHA256: 97F741CC5FCE63E49E0018ADA624C6700CB7B86F8661E9BFAE2880A5E402A427)
+[BUILD] DeepBaseVCL.dpk OK (DCP=97F741CC5FCE63E49E0018ADA624C6700CB7B86F8661E9BFAE2880A5E402A427, BPL=24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587)
 
 Checking source directories for leaked .dcu ...
 
@@ -656,12 +637,12 @@ Declared All profile scope:
 This summary covers the declared All profile only.
 It does not assert that every .dpk file in the repository was built.
 Warning categories breakdown:
-  W1000: 12
   W1073: 5
-  W1035: 2
-  General: 11
-  W1050: 5
   W1024: 2
+  General: 11
   W1033: 48
+  W1035: 2
+  W1050: 5
+  W1000: 12
 
 Win64 package build gate passed.

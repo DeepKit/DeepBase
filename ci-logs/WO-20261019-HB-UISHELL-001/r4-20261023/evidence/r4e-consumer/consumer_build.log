@@ -1,0 +1,9 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.Security.MachineIdentity' implicitly imported into package 'DeepBaseServices'
+DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.SecureMemory' implicitly imported into package 'DeepBaseServices'
+DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Update.Contracts' implicitly imported into package 'DeepBasePlatform'
+DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Gate.Verdict' implicitly imported into package 'DeepBasePlatform'
+DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.WebElement' implicitly imported into package 'DeepBaseBrowser'
+DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.CDP.Adapter' implicitly imported into package 'DeepBaseBrowser'
+1097 lines, 2.06 seconds, 24776 bytes code, 1440 bytes data.

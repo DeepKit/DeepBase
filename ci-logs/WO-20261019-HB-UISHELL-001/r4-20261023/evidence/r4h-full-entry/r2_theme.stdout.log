@@ -1,0 +1,3 @@
+[PASS] T00 | initial actual row fill expected=E6F6FF actual=E6F6FF
+[PASS] T01 | same DPI SurfaceAlt-only change expected=214365 actual=214365
+TOTAL=2 FAIL=0

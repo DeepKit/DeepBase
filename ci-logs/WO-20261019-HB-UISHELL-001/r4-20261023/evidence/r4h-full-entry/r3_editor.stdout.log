@@ -1,0 +1,31 @@
+[PASS] K10 | grid delegates editing to a real VCL edit control; found=TEdit
+[PASS] K11a | StartEdit opens a session on an editable column
+[PASS] K11 | native caret sits at the end of the seeded buffer; sel=6..6
+[PASS] K12 | insert at the caret keeps the AXB positive; buffer=ABCDEFX
+[PASS] K13 | Shift+Left selection is replaced by the typed character; buffer=ABCDEFY
+[PASS] K14 | Home, Shift+End selection and Delete clear the buffer; buffer=
+[PASS] K15 | Enter commits the edit session through the gate; old=ABCDEF new=
+[PASS] K16a | a new session starts from the committed value
+[PASS] K16 | EM_SETSEL plus the Ctrl+V chord replaces the whole selection; buffer=PASTED attempts=1 clipReady=True
+[PASS] K17 | keyboard commit shares the validation gate and chains old/new; old= new=PASTED
+[PASS] K18a | session open for copy and cut
+[PASS] K18 | copy fills the clipboard without committing; clip=PASTED attempts=1 sentinelReady=True
+[PASS] K19 | cut keeps the head in the buffer; buffer=PA clip=STED attempts=1 clipReadable=True
+[PASS] K20 | edit-control undo (Ctrl+Z chord) restored the pre-cut buffer; buffer=PASTED attempts=1
+[PASS] K21 | committing the restored value is decided by the gate, not by the key press; commits=2
+[PASS] K22a | session open for composition
+[PASS] K22 | the composed character appends to the native buffer; buffer=PASTED中
+[PASS] K23 | composed text commits through the same gate; new=PASTED中
+[PASS] K24a | session open for rejection
+[PASS] K24 | a rejected commit keeps the session open; attempted=PASTED中中
+[PASS] K25 | Escape cancels the session and the cell keeps the last committed value; buffer=PASTED中
+[PASS] K26 | StartEdit refuses a read-only column
+[PASS] K27 | typing without a session cannot write a cell; buffer=readonly-value
+[PASS] K28a | session open for select-all
+[PASS] K28 | whole-buffer selection is replaced by the typed character; buffer=7
+[PASS] K29 | Ctrl+Z uses the edit control undo stack; buffer=second
+[PASS] K30 | undoing back to the base value commits without creating an unsaved cell
+[CLIPBOARD] metadata_written=True captured=True formats=7 restorable_skipped=0 restored=7 kept_external=False
+[PASS] K31 | clipboard restored in-memory snapshot; formats=7 skipped=0
+BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{9F49BF3C-06FA-4596-8306-3BC13F848A9C}
+TOTAL=28 FAIL=0

@@ -1,7 +1,8 @@
 ﻿{ ============================================================================
   UIShell.VclPackageConsumer - Public Runtime Package Consumer Probe
   Consumes DeepBaseVCL runtime package (BPL/DCP), executes UIShell public
-  control behaviors, and records loaded module path and SHA-256 hash.
+  control behaviors, and records loaded module path and SHA-256 hash
+  with value-equality assertion against frozen manifest.
   ============================================================================ }
 program UIShellVclPackageConsumer;
 
@@ -15,6 +16,7 @@ uses
   System.Classes,
   System.IOUtils,
   System.Hash,
+  System.JSON,
   System.UITypes,
   Vcl.Forms,
   Vcl.Controls,
@@ -42,21 +44,84 @@ begin
   Flush(Output);
 end;
 
+function GetExpectedVclHash(const AManifestPath: string): string;
+var
+  JsonStr: string;
+  JsonObj, PkgObj: TJSONObject;
+  PkgsArr: TJSONArray;
+  I: Integer;
+begin
+  Result := '';
+  if not FileExists(AManifestPath) then
+    Exit;
+  try
+    JsonStr := TFile.ReadAllText(AManifestPath, TEncoding.UTF8);
+    JsonObj := TJSONObject.ParseJSONValue(JsonStr) as TJSONObject;
+    if JsonObj <> nil then
+    try
+      PkgsArr := JsonObj.GetValue<TJSONArray>('packages', nil);
+      if PkgsArr <> nil then
+      begin
+        for I := 0 to PkgsArr.Count - 1 do
+        begin
+          PkgObj := PkgsArr.Items[I] as TJSONObject;
+          if (PkgObj <> nil) and SameText(PkgObj.GetValue<string>('name', ''), 'DeepBaseVCL.dpk') then
+          begin
+            Result := PkgObj.GetValue<string>('bpl_sha256', '');
+            Break;
+          end;
+        end;
+      end;
+    finally
+      JsonObj.Free;
+    end;
+  except
+    on E: Exception do
+      Writeln('[WARN] Failed to parse manifest JSON: ', E.Message);
+  end;
+end;
+
 procedure RunConsumerTests;
 var
   HMod: HMODULE;
   ModPathBuf: array[0..MAX_PATH] of Char;
   ModPath: string;
   ModHash: string;
+  ExpectedHash: string;
+  ManifestPath: string;
   Grid: THbDataGrid;
   VL: THbVirtualList;
   Splitter: THbSplitter;
   DensityH: Integer;
   Contrast: Double;
+  I: Integer;
 begin
   Writeln('================================================================');
   Writeln(' UIShell.VclPackageConsumer - DeepBaseVCL Runtime Package Consumer');
   Writeln('================================================================');
+
+  // Parse --manifest parameter
+  ManifestPath := '';
+  for I := 1 to ParamCount do
+  begin
+    if SameText(Copy(ParamStr(I), 1, 11), '--manifest=') then
+      ManifestPath := Copy(ParamStr(I), 12, MaxInt);
+  end;
+  if ManifestPath = '' then
+  begin
+    if FileExists('manifest-win64-14pkgs.json') then
+      ManifestPath := 'manifest-win64-14pkgs.json'
+    else if FileExists(TPath.Combine(ExtractFilePath(ParamStr(0)), 'manifest-win64-14pkgs.json')) then
+      ManifestPath := TPath.Combine(ExtractFilePath(ParamStr(0)), 'manifest-win64-14pkgs.json')
+    else if FileExists('TestResults\manifest-win64-14pkgs.json') then
+      ManifestPath := 'TestResults\manifest-win64-14pkgs.json'
+    else if FileExists('ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\evidence\r4e-win64-build\manifest-win64-14pkgs.json') then
+      ManifestPath := 'ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\evidence\r4e-win64-build\manifest-win64-14pkgs.json';
+  end;
+
+  ExpectedHash := '';
+  if ManifestPath <> '' then
+    ExpectedHash := GetExpectedVclHash(ManifestPath);
 
   // 1. Verify DeepBaseVCL package is loaded in process memory
   HMod := GetModuleHandle('DeepBaseVCL.bpl');
@@ -73,7 +138,12 @@ begin
     if FileExists(ModPath) then
     begin
       ModHash := THashSHA2.GetHashStringFromFile(ModPath);
-      Check('C-PKG-03', Length(ModHash) = 64, 'Loaded module SHA-256 computed: ' + ModHash);
+      if ExpectedHash <> '' then
+        Check('C-PKG-03', SameText(ModHash, ExpectedHash),
+          Format('Loaded module SHA-256 (%s) matches expected manifest SHA-256 (%s)', [ModHash, ExpectedHash]))
+      else
+        Check('C-PKG-03', False,
+          Format('Manifest file not found or DeepBaseVCL hash missing to verify against: %s', [ModHash]));
     end;
   end;
 

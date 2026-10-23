@@ -2,9 +2,13 @@
  UIShell.ExternalUiaClient - Out-of-Process UIA Client Audit   
 ================================================================
 --- Section: Real Out-of-Process UIA Client Verification ---
-[PASS] F-UIA-01 | Spawn independent OS host process: UIShell.UiaHost.exe (PID=49780)
+=== UIShell.ExternalUiaClient Starting ===
+RunID: 6f1c76fb-131c-4227-ae1f-bd768055926f
+Client PID: 42708
+Host PID: 26536
+[PASS] F-UIA-01 | Spawn independent OS host process: UIShell.UiaHost.exe (PID=26536, RunID=6f1c76fb-131c-4227-ae1f-bd768055926f)
 [PASS] F-UIA-02 | Host process signaled READY and wrote target HWND file within timeout
-[PASS] F-UIA-03 | Cross-process HWND validated: HostPID=49780, GridHWND=2361386, IsWindow=True
+[PASS] F-UIA-03 | Cross-process HWND validated: HostPID=26536, GridHWND=1509460, IsWindow=True
 [PASS] F-UIA-04 | Client CoCreateInstance(CLSID_CUIAutomation) returned S_OK
 [PASS] F-UIA-05 | Client connected across OS process boundary to Grid HWND via ElementFromHandle
 [PASS] F-UIA-06 | Cross-process GetCurrentPattern(UIA_GridPatternId) succeeded
@@ -13,8 +17,8 @@
 [PASS] F-UIA-09 | CellElem.GetCurrentPattern(UIA_ValuePatternId) retrieved across process
 [PASS] F-UIA-10 | Cross-process ValuePattern.CurrentValue readback matches host: "Product Name #1"
 Client Event Registrations: FocusHR=0, PropHR=0, StructHR=0
+[PASS] F-UIA-11 | Cross-process FocusChangedEvent/HasKeyboardFocus received by client (focusEv=1, propFocusEv=0)
 CLIENT RECEIVED PROP EVENT: propId=30008 val=True
-[PASS] F-UIA-11 | Cross-process FocusChangedEvent/HasKeyboardFocus received by client (focusEv=0, propFocusEv=1)
 CLIENT RECEIVED PROP EVENT: propId=30045 val=UPDATED_FROM_HOST
 [PASS] F-UIA-12 | Cross-process PropertyChangedEvent (Value) received by client (count=1, val="UPDATED_FROM_HOST")
 [PASS] F-UIA-13 | Cross-process StructureChangedEvent received by client (count=1)

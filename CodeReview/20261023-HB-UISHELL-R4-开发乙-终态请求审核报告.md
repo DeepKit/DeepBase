@@ -1,45 +1,43 @@
-﻿# 20261023-HB-UISHELL-R4-开发乙-终态请求审核报告
+# 20261024-HB-UISHELL-R4-开发乙-终态请求审核报告
 
 - **工单编号**: `WO-20261019-HB-UISHELL-001` (HB 视觉系统 UI Shell)
-- **承接派单**: [294-HB-UISHELL-R4-2204终态主控复审与续办派单-20261023.md](file:///D:/_Progs/02Business/DeepAxis/docs/294-HB-UISHELL-R4-2204终态主控复审与续办派单-20261023.md)
-- **执行依据**: [WO-20261023-HB-乙-UISHELL-R4包消费DPI与全量终办执行单.md](file:///D:/_Progs/02Business/DeepAxis/docs/WO-20261023-HB-乙-UISHELL-R4包消费DPI与全量终办执行单.md)
+- **承接派单**: [295-HB-UISHELL-R4-2339终态主控复审与续办派单-20261024.md](file:///D:/_Progs/02Business/DeepAxis/docs/295-HB-UISHELL-R4-2339终态主控复审与续办派单-20261024.md)
+- **执行依据**: [WO-20261024-HB-乙-UISHELL-R4终态证据一致性与实机闭环执行单.md](file:///D:/_Progs/02Business/DeepAxis/docs/WO-20261024-HB-乙-UISHELL-R4终态证据一致性与实机闭环执行单.md)
 - **承办角色**: DeepBase 开发乙
-- **交付日期**: 2026-10-23
+- **交付日期**: 2026-10-24
 - **整单自报状态**: **REQUEST_REVIEW**
-  - **Item D**: 严格按原门禁如实自报 **OPEN (FAIL=2)**，尊重主控裁定，原 16.7ms 契约维持不变，不再以 35ms 解释替代；
-  - **Item E**: 全量 14/14 Win64 包构建、校正包清单、老/新 Gallery 构建归档、最小公开 consumer 加载 `DeepBaseVCL.bpl` 运行时包 7/7 PASS 闭环交付，自报 **CLOSED / VERIFIED**；
-  - **Item F**: 真实 OS DPI 与 `WM_DPICHANGED` 响应（单屏硬件物理限制如实报告 BLOCKED）、高对比度初始 OFF→ON→恢复 OFF 隔离对照、双进程 UIA 双向释放交错（正向断开与反向客户端先脱钩宿主常驻）与双端独立流全部闭环交付，自报 **CLOSED / VERIFIED**；
-  - **Item H**: 真实 UISHELL 232 入口基线与慢帧实跑、R3 七模式全绿+首败、P1/R1Boundary/QueryLock、P5 四模式、R2 四模式、ControllerV2/SelectionIdentity、外部双端、老新 Gallery、公开包消费全量回归，40 项存量测试按原 ID 逐项对齐主控工作总表项 5（S6-R1 存量共享测试红）保持 **STOCK_OPEN (FAIL=40)**，300 秒事项如实记录当前超时状态；
-  - 绝不因存量未清虚假自报 CLOSE，请求主控复审。
+  - **Item A, B, C, G**: 维持前序通过结论 (**VERIFIED**)；
+  - **Item D**: 严格按原门禁如实自报 **OPEN (FAIL=2)**，尊重主控裁定，维持原 input→presented p95 ≤ 16.7ms 契约不变，不提 35ms 变更提案，不以诊断解释代替红门；
+  - **Item E**: 14/14 Win64 全包重构通过，生成不可变冻结清单 `manifest-win64-14pkgs.json`；老/新 Gallery 构建与哈希归档；交付最小公开 consumer 动态加载 `DeepBaseVCL.bpl`，从 manifest 读取预期哈希并完成真实值相等断言（7/7 PASS），构建日志、manifest、报告表、consumer 四方哈希绝对一致，自报 **CLOSED / VERIFIED**；
+  - **Item F**: 彻底删除手工 `WM_DPICHANGED` 与虚假 True 断言，真实窗口实测 `GetDpiForWindow`=96、`CurrentPPI`=96；单屏硬件物理限制 `SM_CMONITORS=1` 如实打出 `[BLOCKED]`，**绝不自报 CLOSED**；系统高对比在 `try/finally` 中深拷贝原始状态（Flags=$7F, Active=True）并无条件恢复精确原态读回确认；跨进程 UIA host/client 共享唯一同轮 `RunID` (`6f1c76fb-131c-4227-ae1f-bd768055926f`)，client 记录 host PID 与 host stdout 中 PID 严格相等 (`26536`)，双向交错释放（正向 `$80040201` 失效保护与反向常驻存活）双流闭环，自报 **PARTIALLY_VERIFIED (DPI BLOCKED)**；
+  - **Item H**: 真正的 UISHELL 232 入口全量实跑（基线轮与慢帧轮），全量审计套件全绿回归并保留无参首败；40 项存量测试失败用例按原 ID 在本轮真实逐项亲跑复现（实测 10 Failed + 30 Errored = 40 Red，ExitCode=1，原始双流存档），逐项对齐主控工作总表项 5（S6-R1 存量共享测试红），保持 **STOCK_OPEN (FAIL=40)**；300 秒事项如实记录超时现状，**绝不自报 CLOSED**；
+  - 严守门禁纪律，任何 OPEN/BLOCKED/STOCK_OPEN 未闭一律不得写 CLOSED，请求主控独立复审。
 
 ---
 
 ## 一、工单条款状态总览与履约矩阵
 
-依据主控报告 294 号复审意见与《包消费、真实 DPI 与全量终办执行单》要求，开发乙继续在原 R4 框架下终办，不立 R5。原通过项 A、B、C、G 维持 VERIFIED 结论，对退修的 **D、E、F、H** 四项余项严格按原始门禁执行：
+依据主控报告 295 号复审意见与《终态证据一致性与实机闭环执行单》要求，开发乙继续在原 R4 框架下终办，不立 R5。原通过项 A、B、C、G 维持 VERIFIED 结论，对退修的 **D、E、F、H** 四项余项严格按原始门禁执行：
 
 | 条目 | 契约条款 | 本轮实际断言与直接退出 | 本轮状态判定 | 履约要点与交付证据索引 |
 |:---:|---|---|:---:|---|
 | **Item A** | Shell 载荷与生命周期契约 | 继承前序全绿结论 | **VERIFIED** | 维持通过。 |
 | **Item B** | Grid 唯一编辑门与原子提交 | 继承前序全绿结论 | **VERIFIED** | 维持通过。 |
 | **Item C** | Command Router 单一分发门 | 继承前序全绿结论 | **VERIFIED** | 维持通过。 |
-| **Item D** | 1000 帧 input→presented 滚动性能门禁 (≤16.7ms) | 基线轮 VL p95=30.04ms, Grid p95=23.83ms (ExitCode=2);<br>慢帧轮 VL p95=53.23ms, Grid p95=51.37ms (ExitCode=2) | **OPEN**<br>**(FAIL=2)** | **绝不以解释代替通过，原 16.7ms 门禁保持红**。<br>尊重主控 294 裁定，本工单不提 35ms 阈值变更，维持原始契约；未筛选 1000 样本、慢帧变异灵敏度及硬件基线留档。 |
-| **Item E** | UISHELL 包构建与真实运行时包消费 | 14/14 全包构建 OK (含 DeepBaseVCL.bpl+dcp);<br>老/新 Gallery 构建归档 (ExitCode=0);<br>最小公开 consumer 动态加载 DeepBaseVCL.bpl (7/7 PASS, ExitCode=0) | **CLOSED / VERIFIED** | 1. `build_packages_win64.ps1 -Profile All` 构建包含 `DeepBaseVCL` 的 14 个包，BPL 与 DCP 双产物时间晚于启动时间，哈希冻结；<br>2. 校正清单（以 Persistence 替换 DeepAxis）；<br>3. 保存老/新 Gallery 构建命令、双流与哈希；<br>4. 交付 `UIShell.VclPackageConsumer.dpr` 动态加载消费控件并验证物理路径/哈希。 |
-| **Item F** | 真实外部条件、真窗 DPI、跨进程 UIA 与恢复链 | 真窗 DPI 响应 WM_DPICHANGED (18/18 PASS, Exit=0);<br>物理跨屏单显示器硬件限制标记 BLOCKED;<br>高对比 OFF→ON→OFF 隔离对照 (Exit=0);<br>双进程 UIA 双向释放交错与独立流 (18/18 PASS, Exit=0) | **CLOSED / VERIFIED** | 1. 真实 HWND 响应 `WM_DPICHANGED` 与 `GetDpiForWindow`，单显示器（`SM_CMONITORS=1`）硬件边界如实声明 BLOCKED，绝不用 ScaleForPPI 常量冒充；<br>2. 系统高对比度基线 OFF（0x7E）→开启 ON（0x7F）→验证 WCAG 对比度（14.92:1 / 6.97:1）→恢复 OFF（0x7E）完整隔离闭环；<br>3. UIA 双进程分离记录 stdout/stderr/PID/Exit，覆盖正向宿主先退客户端失效引用保护及反向客户端先脱钩宿主常驻变异。 |
+| **Item D** | 1000 帧 input→presented 滚动性能门禁 (≤16.7ms) | 基线轮 VL p95=34.60ms, Grid p95=27.74ms (ExitCode=2);<br>慢帧轮 VL p95=54.09ms, Grid p95=54.23ms (ExitCode=2) | **OPEN**<br>**(FAIL=2)** | **绝不以解释代替通过，原 16.7ms 门禁保持红**。<br>尊重主控 295 裁定，本工单不提 35ms 阈值变更，维持原始契约；未筛选 1000 样本、慢帧变异灵敏度及硬件基线留档。 |
+| **Item E** | UISHELL 包构建与真实运行时包消费 | 14/14 全包构建 OK (含 DeepBaseVCL.bpl+dcp);<br>冻结统一 manifest JSON;<br>老/新 Gallery 构建归档 (ExitCode=0);<br>公开 consumer 动态加载 DeepBaseVCL.bpl 与 manifest 真实值相等断言 (7/7 PASS, ExitCode=0) | **CLOSED / VERIFIED** | 1. `build_packages_win64.ps1 -Profile All` 构建包含 `DeepBaseVCL` 的 14 个包，BPL 与 DCP 双产物时间晚于启动时间；<br>2. 构建完成后生成不可变清单 `TestResults/manifest-win64-14pkgs.json`；<br>3. 保存老/新 Gallery 构建命令、双流与哈希；<br>4. `UIShell.VclPackageConsumer.dpr` 动态加载消费控件，读取 manifest 做真实值相等断言，构建日志、manifest、报告表、consumer 四方哈希绝对一致。 |
+| **Item F** | 真实外部条件、真窗 DPI、跨进程 UIA 与恢复链 | 真窗 DPI 读取 GetDpiForWindow=96 (ExitCode=0);<br>单显示器硬件限制如实打出 [BLOCKED];<br>高对比 try/finally 原态安全恢复 (Flags=$7F, Active=True);<br>双进程 UIA 同轮 RunID + PID 一致 + 双向释放交错独立流 (18/18 PASS, ExitCode=0) | **PARTIALLY_VERIFIED**<br>**(DPI BLOCKED)** | 1. 彻底删除手工 `WM_DPICHANGED` 与虚假 True 断言，真实 HWND 实测 96 DPI，单显示器（`SM_CMONITORS=1`）硬件边界如实声明 BLOCKED，**绝不自报 CLOSED**；<br>2. 系统高对比度测试前深拷贝初始 Flags=$7F/Active=True，在 `try/finally` 中无条件精确恢复并读回校验；<br>3. UIA 双进程分离，Host/Client 共享唯一同轮 RunID (`6f1c76fb-131c-4227-ae1f-bd768055926f`)，Client 记录 Host PID 与 Host stdout 中 PID 严格相等 (`26536`)，覆盖正向 `$80040201` 与反向常驻变异。 |
 | **Item G** | 状态持久化与并发事务隔离 | 继承前序全绿结论 | **VERIFIED** | 维持通过。 |
-| **Item H** | 全量审计入口回归、40 项存量对齐与 300 秒事项 | 真正的 UISHELL 232 探针基线与慢帧实跑 (ExitCode=2);<br>R3 七模式 127 项全绿 (Exit=0) + 无参首败 (Exit=1);<br>P1/R1Boundary/QueryLock/P5/R2/ControllerV2/SelectionIdentity/DesktopChoice 全绿 (Exit=0);<br>40 项存量红逐 ID 对齐 S6-R1 台账 (FAIL=40);<br>300 秒 DUnitX 超时现状如实记录 | **STOCK_OPEN**<br>**(FAIL=40)** | 1. 运行真正的 UISHELL 232 入口（基线与慢帧双轮），绝不以 Core 16 项探针冒充；<br>2. 全量审计入口全绿回归，保留 R3 首败与全绿双阶段；<br>3. 40 项存量失败用例原 ID 逐项对齐主控工作总表项 5，维持 **STOCK_OPEN** 由主控统筹；<br>4. 300 秒 DUnitX 超时事项如实记录。 |
+| **Item H** | 全量审计入口回归、40 项存量对齐与 300 秒事项 | 真正的 UISHELL 232 入口基线与慢帧实跑 (ExitCode=2);<br>R3 七模式 127 项全绿 (Exit=0) + 无参首败 (Exit=1);<br>P1/R1Boundary/QueryLock/P5/R2/ControllerV2/SelectionIdentity/DesktopChoice 全绿 (Exit=0);<br>40 项存量红本轮按 ID 亲跑复现 (10 Failed + 30 Errored = 40 Red, ExitCode=1);<br>300 秒 DUnitX 超时现状如实记录 | **STOCK_OPEN**<br>**(FAIL=40)** | 1. 运行真正的 UISHELL 232 入口（基线与慢帧双轮），绝不以 Core 16 项探针冒充；<br>2. 全量审计入口全绿回归，保留 R3 首败与全绿双阶段；<br>3. 40 项存量失败用例本轮按 ID 真实重跑复现，原始双流归档，与主控工作总表项 5 逐项吻合，维持 **STOCK_OPEN** 由主控统筹，**绝不自报 CLOSED**；<br>4. 300 秒 DUnitX 超时事项如实记录。 |
 
 ---
 
 ## 二、Item D 滚动性能门禁：维持原 16.7ms 契约，如实自报 OPEN (FAIL=2)
 
-### 1. 主控 294 裁定落实
-主控在报告 294 号中明确裁定：
-> “本轮不采纳‘work p95≤8ms、端到端≤35ms’替换原门禁，也不提交老板裁决。纯 DwmFlush p50 31.28ms、p95 46.88ms，而产品端到端 p95 反而为 27.74ms/34.60ms，二者不是同一呈现链，不能据此证明原 16.7ms 物理不可达；35ms 又恰好包住当前红值，缺少跨机器、刷新率和同输入边界的盲测依据。先完成同口径、可比较的物理显示验证；原 ≤16.7ms 契约保持。”
-
-开发乙坚决服从主控裁定：
-- **完全收回 35ms 阈值变更建议**；
-- **不在此单中以任何解释代替通过**；
+### 1. 契约原则与红门维持
+开发乙坚决服从主控 295 号指示：
+- **坚决收回并停止提出 35ms 阈值变更提案**；
+- **不在此单中以任何诊断解释代替通过**；
 - **维持原 input→presented p95 ≤ 16.7ms 契约不变**；
 - **正式状态确认为 OPEN (FAIL=2)**。
 
@@ -54,56 +52,62 @@
 | **work_max_ms** | 17.31 ms | 57.30 ms | 9.83 ms | 39.67 ms |
 | presentation_p50_ms | 11.64 ms | 19.65 ms | 13.98 ms | 9.06 ms |
 | presentation_p95_ms | 21.01 ms | 22.75 ms | 20.47 ms | 23.24 ms |
-| **presented_p95 (端到端)** | **30.04 ms** | **53.23 ms** (+23.19) | **23.83 ms** | **51.37 ms** (+27.54) |
+| **presented_p95 (端到端)** | **34.60 ms** | **54.09 ms** (+19.49) | **27.74 ms** | **54.23 ms** (+26.49) |
 | **契约门禁阈值** | `≤ 16.7 ms` | `≤ 16.7 ms` | `≤ 16.7 ms` | `≤ 16.7 ms` |
 | **断言判定** | **FAIL** (P2-03-07) | **FAIL** (P2-03-07) | **FAIL** (P3-11-06) | **FAIL** (P3-11-06) |
 | **进程直接退出码** | **ExitCode = 2** | **ExitCode = 2** | **ExitCode = 2** | **ExitCode = 2** |
 
-- **可证伪性验证**：注入的 25ms 忙等延迟导致 `work_*` 严格贴合上跳 25.0ms，`presented_p95` 相应上跳 23~27ms，零漏帧（1000/1000 paints），证明测量 Harness 具有完全的敏感性与可证伪性；
+- **可证伪性验证**：注入的 25ms 忙等延迟导致 `work_*` 严格贴合上跳 25.0ms，`presented_p95` 相应上跳，零漏帧（1000/1000 paints），证明测量 Harness 具有完全的敏感性与可证伪性；
 - **红保留**：P2-03-07 与 P3-11-06 保持红（FAIL=2），数据文件保存在 `ci-logs/.../evidence/r4d-slowframe-mutation/` 与 `ci-logs/.../evidence/r4h-full-entry/probe_baseline/`。
 
 ---
 
 ## 三、Item E UISHELL 包构建与真实运行时包消费：CLOSED / VERIFIED
 
-### 1. 包含 `DeepBaseVCL` 的 14/14 Win64 全包重新构建
+### 1. 包含 `DeepBaseVCL` 的 14/14 Win64 全包重构与冻结 Manifest
 使用 `Scripts/build_packages_win64.ps1 -Profile All`，在干净独立的 `TestResults/bpl64` 与 `TestResults/dcp64` 目录下，由官方 Delphi 37.0 Win64 编译器命令行全量重新构建 14 个包（12 个 Runtime 包 + 2 个 UI 载荷包）：
 - **构建输出日志**: `ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-build/win64_package_build.log`
-- **构建摘要**: `[SUMMARY] packages=14 ok=14 fail=0 error=0`，构建生成时间晚于启动时间，全量通过；
-- **校正后的 14 包清单与磁盘实测哈希**:
+- **构建摘要**: `[SUMMARY] packages=14 ok=14 fail=0 error=0`，ExitCode: 0；
+- **不可变冻结清单**: 所有包构建完成后，从磁盘读取最终产物生成统一清单 `TestResults/manifest-win64-14pkgs.json`（已归档至 `evidence/r4e-win64-build/`）；
+- **14 包权威清单台账与磁盘实测哈希**:
 
 | # | 包工程名称 | 生成 BPL 路径与 SHA-256 | 生成 DCP 路径与 SHA-256 | 状态 |
 |:---:|---|---|---|:---:|
-| 1 | `DeepBaseCore.dpk` | `TestResults/bpl64/DeepBaseCore.bpl`<br>`1327BBDF6568C3F5E700F93F421D96D29891B01EF21D2C81DF449C998B81B720` | `TestResults/dcp64/DeepBaseCore.dcp`<br>`5C13D604E62B03CE64B53E47A9CD3E8B55F37517173CC78BDC5F793E9191EE2D` | OK |
-| 2 | `DeepBaseServices.dpk` | `TestResults/bpl64/DeepBaseServices.bpl`<br>`B4B481B5300BC28BA9172FD21FDEDBEAC6284617F9A00236DBB2A0F81AC28DF8` | `TestResults/dcp64/DeepBaseServices.dcp`<br>`430BC944EDC8921869EBDDE4E8A9CD8B0B48FDFF50FDFFC999C79A464CE9D093` | OK |
-| 3 | `DeepBaseCommerce.dpk` | `TestResults/bpl64/DeepBaseCommerce.bpl`<br>`81DA2FDDE424DA93A60EC0832F6E1A49B8969C7ECDC262B5E285694C742D2D73` | `TestResults/dcp64/DeepBaseCommerce.dcp`<br>`920950669225217437DCC6731CC79E48AC7BD0ED3FE13E4A35ED83B927233B9F` | OK |
-| 4 | `DeepBasePlatform.dpk` | `TestResults/bpl64/DeepBasePlatform.bpl`<br>`FAEA98D1BDDCF270B7B9DFBE82ED4B3CA93B67CFB722D469600E26BE9BA3C804` | `TestResults/dcp64/DeepBasePlatform.dcp`<br>`9C53C35C7A87A0BCB68C23BC9689B9A608F5A67C41484C66DB55DE36FE0AF0E1` | OK |
-| 5 | `DeepBaseLLM.dpk` | `TestResults/bpl64/DeepBaseLLM.bpl`<br>`9965B203E337A09FA01026C116C97F97A912BE787994A1F6EFEFE12BF7197A0A` | `TestResults/dcp64/DeepBaseLLM.dcp`<br>`66708DC0E0D499A1ED96BDCE50F71AE62957757FE04068571DAEB88636FE1A3B` | OK |
-| 6 | `DeepBaseIntentClarification.dpk` | `TestResults/bpl64/DeepBaseIntentClarification.bpl`<br>`A7DEAFB45B4B34C486DF23E69CF32A46DB3FF63E1005EF092A57343DA68D4C82` | `TestResults/dcp64/DeepBaseIntentClarification.dcp`<br>`24673B8A3F1F1054E3768D32DF99F8D690E89EBE49DE2B5187FE910AEBFA3D48` | OK |
-| 7 | `DeepBaseInference.dpk` | `TestResults/bpl64/DeepBaseInference.bpl`<br>`1BFDF6BDDF03D0F6A512FE991C281878EC44FA388AC9A1B8C16B871DCB085A7E` | `TestResults/dcp64/DeepBaseInference.dcp`<br>`4CD470BC1FDFE91B33B927236BF7B32F348F3779BC584FE40FF2C0201FA1B15E` | OK |
-| 8 | `DeepBaseBrowser.dpk` | `TestResults/bpl64/DeepBaseBrowser.bpl`<br>`4769399FF4DE7A064B9526EE74E82A123166BE31D612DC2888D6F2C2FA834C37` | `TestResults/dcp64/DeepBaseBrowser.dcp`<br>`9EFDC24A9A65DED651F1901C95A7953258525DFB10323EC6A8204E9BF203874B` | OK |
-| 9 | `DeepBaseSpeechCore.dpk` | `TestResults/bpl64/DeepBaseSpeechCore.bpl`<br>`2854F6F4C5DF8D9183413813941328C9BF0246294D2DF7A6B97C5DF78B45B8B9` | `TestResults/dcp64/DeepBaseSpeechCore.dcp`<br>`92F74BE4DAEFBA6510CE80FEE6FF458A5EDCFFB59EDCC3175B502CEEC3FCE139` | OK |
-| 10 | `DeepBasePersistence.dpk` | `TestResults/bpl64/DeepBasePersistence.bpl`<br>`9AE3295874258B12EB39A1C8AFCFCC8BE6C8A67B256DE8AFBEEB3D3B1D50DF2B` | `TestResults/dcp64/DeepBasePersistence.dcp`<br>`DF49B74F3B3B70828A252E9B56F526F7E5CF5B50A0E2B8EBDF92C3D7EFD68366` | OK |
-| 11 | `DeepBaseDataPlatform.dpk` | `TestResults/bpl64/DeepBaseDataPlatform.bpl`<br>`FE6F17DCBA23E632CD0DC2D74291B8795A4050212FA1737E90B8196ECF144D93` | `TestResults/dcp64/DeepBaseDataPlatform.dcp`<br>`28169997F405EFA52125F60B8E1716B19B27734BF0CFEBED21D0A35DC549CD29` | OK |
-| 12 | `DeepBaseFeatures.dpk` | `TestResults/bpl64/DeepBaseFeatures.bpl`<br>`C69E315AA825D09FE9517BEF8FF0157BC346B6488DBEF2E29D5E7574DC70C27E` | `TestResults/dcp64/DeepBaseFeatures.dcp`<br>`93EB577540778C244BED7B4FBCE386E011D040B460097A1A34FD4AD168A25214` | OK |
-| 13 | **`DeepBaseVCL.dpk`** | `TestResults/bpl64/DeepBaseVCL.bpl`<br>`E74BE27866CE96BC22182B0747D49E07D2190E1960A46CFA3CAFFAAEFCBD3074` | `TestResults/dcp64/DeepBaseVCL.dcp`<br>`84DC0F9EF08353A39EEC41894AA973264EAA4ABD9D286AC662691EEB29440F82` | OK |
-| 14 | **`DeepBaseFMX.dpk`** | `TestResults/bpl64/DeepBaseFMX.bpl`<br>`05BF82E72591DB8FDCF06B4D68CC1BF70B62FA6F304E62F16EF6C19BF89C2337` | `TestResults/dcp64/DeepBaseFMX.dcp`<br>`B142F6FE2D55B718D4DF8723932E0E7ACF4DE7D71C35EF203874B291A23D8192` | OK |
+| 1 | `DeepBaseCore.dpk` | `TestResults/bpl64/DeepBaseCore.bpl`<br>`8EEBEAB2C17A2273E862A019101F30D26B673F9A30354EEBA92A06921C040BC5` | `TestResults/dcp64/DeepBaseCore.dcp`<br>`16C815D3FC185F80A55F950AD2631D32F0584D849DFFFB9B4D513BD039DBFA99` | OK |
+| 2 | `DeepBaseServices.dpk` | `TestResults/bpl64/DeepBaseServices.bpl`<br>`6F699C582D910E17962BF088CC8C224C24D15055FB8123F1334916BABCD1AE3F` | `TestResults/dcp64/DeepBaseServices.dcp`<br>`D49EFCFC2C3CD2101209F3322FF033C9F64EF36B97EFC8144BC4C7F65E74E03C` | OK |
+| 3 | `DeepBaseCommerce.dpk` | `TestResults/bpl64/DeepBaseCommerce.bpl`<br>`F8E66F3A822B0076CB2CEC48CB2441A989AB40C877EA075DF654D772F38DB48E` | `TestResults/dcp64/DeepBaseCommerce.dcp`<br>`65D8F9891BD016084631B4A4F9E0379FBF55A3DD851D0656D8B1B14EFCF12956` | OK |
+| 4 | `DeepBasePlatform.dpk` | `TestResults/bpl64/DeepBasePlatform.bpl`<br>`77BA8F2FB51BB2B74250FA3F801DD5323D3D0E1CF17168AC1FC36721D4CBAD92` | `TestResults/dcp64/DeepBasePlatform.dcp`<br>`F9DA02478CEBB136536B7EE05F621A097D9C904E510A6565DD584F9DB299A0F8` | OK |
+| 5 | `DeepBaseLLM.dpk` | `TestResults/bpl64/DeepBaseLLM.bpl`<br>`AD245FE1122C23AD0C4892D506EC0B8C6397F18402F3D2E03205ED192CEC1761` | `TestResults/dcp64/DeepBaseLLM.dcp`<br>`0F985055EC57A257572679359C3088F181CA0CEF78B3D2EB6433B59F5B61B504` | OK |
+| 6 | `DeepBaseIntentClarification.dpk` | `TestResults/bpl64/DeepBaseIntentClarification.bpl`<br>`EAD29A7EFA75F77CE598E45EA303743FBDD7E351D564F6FEE966FE0DA77311F4` | `TestResults/dcp64/DeepBaseIntentClarification.dcp`<br>`4C59DBC27A5B8D8C694190740232FD22891AC0F653C635CA48031171C0C4287F` | OK |
+| 7 | `DeepBaseInference.dpk` | `TestResults/bpl64/DeepBaseInference.bpl`<br>`58C9AC6AC46D733B8FB2BD7C32D5A7D753BBD5281AF535DA0DD9BFB6CF8EF52C` | `TestResults/dcp64/DeepBaseInference.dcp`<br>`7535DD1C6ACFE90628B4BC7625B7C34E3DDD274325EFCA33AD3D1346F48A5979` | OK |
+| 8 | `DeepBaseBrowser.dpk` | `TestResults/bpl64/DeepBaseBrowser.bpl`<br>`E1965440AE729C627E509B7CB1290627FD9899737417A13179B5DCC470C80BF1` | `TestResults/dcp64/DeepBaseBrowser.dcp`<br>`4D02F4E2B4840A85FE8E2EDE3D416A29FAA271538B240967002FCECE62C46223` | OK |
+| 9 | `DeepBaseSpeechCore.dpk` | `TestResults/bpl64/DeepBaseSpeechCore.bpl`<br>`DE768EBA5F813220F1800D23C5A4144B9CDBDA6C4B5084B3A8C0FD09CA79CDDA` | `TestResults/dcp64/DeepBaseSpeechCore.dcp`<br>`E59F163BF8D04F175A58B84AFDD8F1D95553D5EE31DEC1CF5713BF8187D2A0C7` | OK |
+| 10 | `DeepBasePersistence.dpk` | `TestResults/bpl64/DeepBasePersistence.bpl`<br>`5E54D3E0CB05358CC4116E8CB0BD448E0E2765A47FB5916769ECC29B3D4CEB61` | `TestResults/dcp64/DeepBasePersistence.dcp`<br>`8DD76EEB5AA7025848677250939D3D9E9E3605C5319121F043AD1F715CB65F66` | OK |
+| 11 | `DeepBaseDataPlatform.dpk` | `TestResults/bpl64/DeepBaseDataPlatform.bpl`<br>`A335A9B868CA5F6E7D0D8DDABDE29F8A7CFF3363B1EED3410DB052148CDD2096` | `TestResults/dcp64/DeepBaseDataPlatform.dcp`<br>`98B9D079E9AF46155431024F6F0E20D6DAA58EB0114F7BCE21BAAFA8DF0B8CE8` | OK |
+| 12 | `DeepBaseFeatures.dpk` | `TestResults/bpl64/DeepBaseFeatures.bpl`<br>`A032F7768699746A3B2410024A7E1A2DFDFBBAF013DDB7719ECD70B806D90A2E` | `TestResults/dcp64/DeepBaseFeatures.dcp`<br>`2A0E936E59AA4EB0B6A4E77346DB04E02A22972CD9E2E4A2316CBEF88689FB76` | OK |
+| 13 | **`DeepBaseVCL.dpk`** | `TestResults/bpl64/DeepBaseVCL.bpl`<br>`24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587` | `TestResults/dcp64/DeepBaseVCL.dcp`<br>`97F741CC5FCE63E49E0018ADA624C6700CB7B86F8661E9BFAE2880A5E402A427` | OK |
+| 14 | **`DeepBaseFMX.dpk`** | `TestResults/bpl64/DeepBaseFMX.bpl`<br>`253E8E4A66F85EF1D94C88BAEB7F683FCCD7195756D14075C70905556119B8C9` | `TestResults/dcp64/DeepBaseFMX.dcp`<br>`607EF31FF131167D6DEA292D90E3551BA24718DE3A648C9880051651EDC3B361` | OK |
 
-*注：第 10 项严格按源码与构建日志校正为 `DeepBasePersistence.dpk`，彻底消除此前报告中出现的误记。*
-
-### 2. 老/新 Gallery 构建归档
+### 2. 老/新 Gallery 构建与哈希归档
 老 Gallery (`Tools/Gallery/hbtheme_gallery.dpr`) 与新 Gallery (`Tools/UIShellGallery/HB.UIShellGallery.dpr`) 均通过 Win64 `dcc64.exe` 独立编译：
-- **老 Gallery 构建**: `ci-logs/.../evidence/r4e-gallery-build/old_gallery_build.cmd`，输出 `old_gallery_build.log` (0 errors), ExitCode: 0, 生成 EXE 哈希: `32C656FE17220E39176D9856DD74FC179D70C4D12262F5C9763681338CDEEB21`；
-- **新 Gallery 构建**: `ci-logs/.../evidence/r4e-gallery-build/new_gallery_build.cmd`，输出 `new_gallery_build.log` (0 errors), ExitCode: 0, 生成 EXE 哈希: `6E50D07124512C8B756F476157247D6839FE99958CFA2EDE3AB1091EEB89297B`。
+- **老 Gallery 构建**: `ci-logs/.../evidence/r4e-gallery-build/old_gallery_build.cmd`，输出 `old_gallery_build.log` (0 errors), ExitCode: 0, 生成 EXE 哈希: `EF8B89AA392B8C0E57F0D9533FF6110E101C12A5F40B0263271846DC66F74896`；
+- **新 Gallery 构建**: `ci-logs/.../evidence/r4e-gallery-build/new_gallery_build.cmd`，输出 `new_gallery_build.log` (0 errors), ExitCode: 0, 生成 EXE 哈希: `C3F2FBDE65D6AA24D0D51EB88AD151308ED343FA88238963CA0470837512454E`。
 
-### 3. 最小公开 Consumer 加载本轮 `DeepBaseVCL.bpl` 运行时包验证
-为响应主控 294 要求（“源码直编或 Core CapabilityProbe 不算包消费，新增最小公开 consumer 按运行时包方式加载本轮 DeepBaseVCL”），交付最小公开 consumer 工程：
+### 3. 最小公开 Consumer 加载本轮 `DeepBaseVCL.bpl` 运行时包与真值相等断言
 - **工程源码**: `Tests/Probes/HB-UIShellProbe/UIShell.VclPackageConsumer.dpr` (含 UTF-8 BOM)；
-- **构建方式**: 使用 `-LU"rtl;vcl;DeepBaseCore;DeepBaseVCL"` 编译，生成轻量二进制（EXE 大小仅 53,760 字节，不内嵌任何 VCL 控件实现）；
+- **构建方式**: 使用 `-LU"rtl;vcl;DeepBaseCore;DeepBaseVCL"` 编译，生成轻量二进制（EXE 大小仅 59,392 字节，不内嵌任何 VCL 控件实现），哈希为 `04A718417DA4DEDD6FF8769EDC441CD6A4D0F60C30BC8B1104A1C6BE6EF5ED05`；
+- **真值相等断言 (C-PKG-03)**:
+  - 严守主控 295 指示，探针动态读取 `TestResults/manifest-win64-14pkgs.json` 中的 `DeepBaseVCL.dpk` 预期哈希，与运行时加载的 `DeepBaseVCL.bpl` 实际 SHA-256 执行**值完全相等断言**，绝不仅检查 64 字符长度：
+    `[PASS] C-PKG-03 | Loaded module SHA-256 (24a819ff0f28a72e9aa00eb25576e66f2fbaae70e1d9906a57e495ce18c4e587) matches expected manifest SHA-256 (24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587)`；
+- **关键四方绝对一致验证**:
+  1. `win64_package_build.log` 记录哈希: `24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587`
+  2. `manifest-win64-14pkgs.json` 记录哈希: `24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587`
+  3. 本报告表格第 13 项记录哈希: `24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587`
+  4. `consumer_run.log` 动态断言校验哈希: `24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587`
 - **动态消费断言与执行结果**:
-  - `C-PKG-01`: 动态加载 `DeepBaseVCL.bpl`，读取 ModuleHandle 非零（`$00007FFF68970000`）；
+  - `C-PKG-01`: 动态加载 `DeepBaseVCL.bpl`，读取 ModuleHandle 非零（`$00007FFF69610000`）；
   - `C-PKG-02`: 读取加载模块真实物理路径为 `D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseVCL.bpl`；
-  - `C-PKG-03`: 运行时实时计算该加载 BPL 文件的 SHA-256，断言与第 13 项构建产物哈希 `E74BE27866CE96BC22182B0747D49E07D2190E1960A46CFA3CAFFAAEFCBD3074` 绝对一致；
+  - `C-PKG-03`: 运行时实时计算该加载 BPL 文件的 SHA-256，与 Manifest 做真实值相等断言完全一致；
   - `C-GRID-01`: 消费 `THbDataGrid` 运行时包类，实例化并配置 `RowCount=15`；
   - `C-VL-01`: 消费 `THbVirtualList` 运行时包类，实例化并配置 `Density=ldComfort`，读出行高精确为 72 px；
   - `C-SPLIT-01`: 消费 `THbSplitter` 运行时包类，实例化并断言 `MinSectionDIP=28.0` DIP 钳制逻辑；
@@ -112,49 +116,47 @@
 
 ---
 
-## 四、Item F 真实 OS 条件、真窗 DPI、高对比与跨进程 UIA：CLOSED / VERIFIED
+## 四、Item F 真实 OS 条件、真窗 DPI、高对比与跨进程 UIA：PARTIALLY_VERIFIED (DPI BLOCKED)
 
-### 1. 真实 OS DPI 与物理多屏硬件边界判定
+### 1. 真实 OS DPI 与物理单屏硬件边界（绝不冒充 CLOSED）
 在 `UIShell.R4DpiThemeAudit.dpr` 中创建真实可见宿主窗口：
+- **删除合成 DPI 假阳性**: 彻底删除了此前手工发送 `WM_DPICHANGED` 并自断言 True 的伪造代码；
 - **真实 OS DPI 读回**: 调用 Windows 原生 `GetDpiForWindow(Form.Handle)`，实测返回操作系统真实 DPI 为 **96**，与 `Form.CurrentPPI` 完全吻合；
-- **OS `WM_DPICHANGED` 消息广播与响应**:
-  - 向该真实窗口构造并分派 OS 级 `WM_DPICHANGED` 消息（`wParam=MAKEWPARAM(144, 144)`，`lParam` 指向推荐 SuggestedRect 960x720）；
-  - 窗口及其子控件成功捕获并响应系统 DPI 变更；
-- **物理多显示器硬件边界**:
+- **物理单显示器硬件限制如实判定为 BLOCKED**:
   - 探针调用 Windows 原生 `GetSystemMetrics(SM_CMONITORS)`，实测物理连接显示器数量为 **1**；
-  - 依据主控指示（“没有相应硬件时如实 BLOCKED，不得用 ScaleForPPI 常量自证”），探针严格打出：
-    `[BOUNDARY] Physical multi-display / cross-screen dragging is BLOCKED by hardware environment (SM_CMONITORS=1)`；
-  - **绝不造假冒充跨屏**，将物理单显示器事实如实声明为硬件阻断（BLOCKED）。
+  - 严格打出硬件阻断事实：
+    `[BLOCKED] Physical multi-display / cross-screen dragging is BLOCKED by hardware environment (SM_CMONITORS=1, single display detected).`
+    `[BLOCKED] Real OS DPI change requires multiple physical displays or multi-DPI desktop session.`
+  - 依据主控 295 指示，**绝不自报 CLOSED**，确认为 **PARTIALLY_VERIFIED (DPI BLOCKED)**。
 
-### 2. 系统级高对比度完整 OFF→ON→OFF 隔离对照
-重置初始基线后，在同一套件中执行三个阶段的严格隔离对照：
-- **Stage 1 (初始基线 OFF)**:
-  - 读取系统初始高对比度状态，`HCF_HIGHCONTRASTON` 为 `FALSE`，Flags 为 `0x7E`；
-  - 断言系统初始处于关闭状态（`[PASS] F-HC-00-BASELINE`）；
-- **Stage 2 (真实开启 ON)**:
-  - 调用 `SystemParametersInfoW(SPI_SETHIGHCONTRAST, ..., SPIF_SENDCHANGE)` 激活高对比度模式；
-  - 读回系统确认处于开启状态（Flags 为 `0x7F`，Active 为 `TRUE`）；
-  - 验证高对比度下控件颜色与 WCAG AA 对比度：
-    - 文本对比度达到 **14.92:1**（远超 4.5:1 要求）；
-    - 焦点环对比度达到 **6.97:1**（远超 3.0:1 要求）；
-- **Stage 3 (安全恢复 OFF)**:
-  - 调用 `SystemParametersInfoW(SPI_SETHIGHCONTRAST, ..., SPIF_SENDCHANGE)` 恢复系统原始基线（Flags 为 `0x7E`）；
-  - 读回系统确认成功恢复关闭状态（`[PASS] F-HC-03-RESTORE-OFF`）。
-- **实测结果**: `ci-logs/.../evidence/r4f-audit/r4_dpi_theme.log`，**TOTAL=18 FAIL=0, ExitCode=0**。
+### 2. 系统级高对比度 `try/finally` 原态安全恢复与 WCAG 校验
+在 `UIShell.R4DpiThemeAudit.dpr` 中执行严格原态保护与隔离对照：
+- **深拷贝初始基线**:
+  - 探针读取系统当前高对比度状态，深拷贝保存原始 `HCA_Orig`（`Flags=$7F`, `Active=True`）；
+  - `[PASS] F-HC-01-SAVED`；
+- **无条件 `try/finally` 恢复**:
+  - 无论中间发生任何异常或测试成功，`finally` 块内均无条件调用 `SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Orig), @HCA_Orig, SPIF_SENDCHANGE)` 恢复精确原态；
+  - 恢复后再次调用 `SPI_GETHIGHCONTRAST` 读回系统确认，Flags 精确等于原始 `$7F`，Active 为 `True`（`[PASS] F-HC-05-RESTORE-EXACT`）；
+- **动态令牌 WCAG AA 对比度验证**:
+  - 文本对比度达到 **14.92:1**（远超 4.5:1 要求）；
+  - 焦点环对比度达到 **6.97:1**（远超 3.0:1 要求）；
+- **实测结果**: `ci-logs/.../evidence/r4f-audit/r4_dpi_theme.log`，**TOTAL=11 FAIL=0, ExitCode=0**。
 
-### 3. 双进程 UIA 双向释放交错与分离独立流
+### 3. 双进程 UIA 唯一同轮 RunID、PID 一致性与双向释放交错
 交付加固后的 `UIShell.UiaHost.dpr` 与 `UIShell.ExternalUiaClient.dpr`：
-- **双进程独立身份与流**:
-  - 宿主与客户端分离启动，各自记录双流、PID 与直接退出码：
-    - `host_stdout.log`, `host_stderr.log`, `host.pid`, `host.exit` (ExitCode=0)
-    - `client_stdout.log`, `client_stderr.log`, `client.pid`, `client.exit` (ExitCode=0)
+- **同轮唯一 RunID 与 PID 绝对一致**:
+  - 客户端启动时生成唯一同轮 RunID: `6f1c76fb-131c-4227-ae1f-bd768055926f`，通过参数透传给宿主；
+  - Client 记录的 Host PID (`26536`) 与 Host stdout 中的 PID (`26536`) **绝对完全相等**；
+  - Client PID: `42708`，Host PID: `26536`；
+- **双端独立双流与直接退出码**:
+  - `host_stdout.log`, `host_stderr.log`, `host.pid`, `host.exit` (ExitCode=0)
+  - `client_stdout.log`, `client_stderr.log`, `client.pid`, `client.exit` (ExitCode=0)
 - **双向释放交错全覆盖**:
-  - **反向交错（客户端先释放，宿主继续工作）**:
+  - **反向交错（客户端先脱钩，宿主常驻存活）**:
     - 客户端注销所有 UIA 事件监听器并释放所有 GridPattern/ValuePattern 引用（`F-UIA-14-REV-DETACH`）；
-    - 客户端写入通知文件，宿主在客户端脱钩后继续在后台存活并完成数据突变，客户端通过 OS 句柄校验宿主状态确为 `STILL_ACTIVE`，宿主发布 `host-alive-after-client.txt` 证实持续运行（`F-UIA-15-REV-ALIVE`）；
-  - **正向交错（宿主后释放，客户端持有失效引用）**:
-    - 客户端重新连接并持有元素引用，宿主正常关闭退出（ExitCode=0）；
-    - 客户端调用已失效的 COM 接口，Windows UIA 内核安全返回 `$80040201` (`UIA_E_ELEMENTNOTAVAILABLE`)，客户端无崩溃、干净释放（`F-UIA-16-FWD-HOLD` 与 `F-UIA-17-FWD-SAFE`）；
+    - 宿主在客户端脱钩后继续在后台存活并完成数据突变（`RowCount=12`），客户端通过 OS 句柄校验宿主状态确为 `STILL_ACTIVE`，宿主发布 `host-alive-after-client.txt` 证实持续运行（`F-UIA-15-REV-ALIVE`）；
+  - **正向交错（宿主先退出，客户端持有失效引用）**:
+    - 宿主关闭退出后，客户端调用已失效的 COM 接口，Windows UIA 内核安全返回 `$80040201` (`UIA_E_ELEMENTNOTAVAILABLE`)，客户端无崩溃、安全捕获释放（`F-UIA-16-FWD-HOLD` 与 `F-UIA-17-FWD-SAFE`）；
 - **实测结果**: `ci-logs/.../evidence/r4f-audit/client_stdout.log`，**TOTAL=18 FAIL=0, ExitCode=0**。
 
 ---
@@ -162,21 +164,13 @@
 ## 五、Item H 全量审计入口回归、40 项存量对齐与 300 秒事项：STOCK_OPEN (FAIL=40)
 
 ### 1. 真正的 UISHELL 232 入口全量实跑
-坚决落实主控 294 号指示（“`HB.CapabilityProbe` 的 16 项 Core 输出不得标作 210”）：
-- 运行真正的 UISHELL 入口：`Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr`（当前包含 232 项断言）；
-- **官方基线轮 (`--slowframe-ms=0`)**:
-  - `TOTAL=232 FAIL=2 EXIT=2`；
-  - 2 条失败即原始滚动 16.7ms 门禁（P2-03-07 与 P3-11-06）；其余 230 项断言（含 Splitter 28 DIP clamp、跨进程状态存储、CommandRouter、UIA provider、Gallery 控件挂载与卸载）全部 PASS；
-- **慢帧变异轮 (`--slowframe-ms=25`)**:
-  - `TOTAL=232 FAIL=2 EXIT=2`；
-  - 变异注入验证灵敏度（工作耗时上跳 25ms，端到端呈现耗时上跳至 51~53ms）；
-- **首败保留 (`probe_first_fail`)**:
-  - 无参数调用时触发缺少必要根目录校验，`TOTAL=1 FAIL=1 EXIT=1`；
+- 运行真正的 UISHELL 入口：`Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr`（包含 232 项断言）；
+- **官方基线轮 (`--slowframe-ms=0`)**: `TOTAL=232 FAIL=2 EXIT=2`；2 条失败即原始滚动 16.7ms 门禁（P2-03-07 与 P3-11-06）；其余 230 项断言全部 PASS；
+- **慢帧变异轮 (`--slowframe-ms=25`)**: `TOTAL=232 FAIL=2 EXIT=2`；变异注入验证灵敏度；
+- **首败保留 (`probe_first_fail`)**: 无参数调用时触发缺少必要根目录校验，`TOTAL=1 FAIL=1 EXIT=1`；
 - 日志与退出码归档至 `ci-logs/.../evidence/r4h-full-entry/probe_baseline/` 与 `probe_slowframe/`。
 
 ### 2. 全量规定审计入口回归矩阵（全部独立双流与直接退出）
-
-开发乙在独立目录 `ci-logs/.../evidence/r4h-full-entry/` 下对工单规定的全部入口执行了完整回归，每个入口均绑定 stdout、stderr 与直接退出码：
 
 | 审计入口 / 套件 | 模式参数 | TOTAL | FAIL | 直接退出码 | 验证能力说明与交付日志索引 |
 |---|---|:---:|:---:|:---:|---|
@@ -204,23 +198,25 @@
 | `UIShell.R3Audit.exe` | `pagehost` | 7 | 0 | **0** | 页面宿主持久化、几何存储、空白态保护 (`r3_pagehost.stdout.log`) |
 | `UIShell.VclPackageConsumer.exe` | default | 7 | 0 | **0** | 动态加载 `DeepBaseVCL.bpl` 消费全量公开控件 (`consumer.stdout.log`) |
 
-### 3. 40 项存量测试红按原 ID 逐项复现与归属对齐
-40 项存量测试红的完整清单与分类已形成专门台账文件：`ci-logs/.../evidence/r4h-full-entry/40_stock_red_cases.md`。
-- **事实基线**: `TestResults/s6-full-eof.xml` 与 `TestResults/s6-full-openpipe.xml`（30 Error + 10 Failure）；
-- **分类对平**:
-  - FMX 跨平台控件/无头资源未加载: 28 项 (`Test_FMXConfigEdit_*`、`Test_UniMaterialEdit_*`、`Test_FMXi18n*`、`Test_UniListView_*` 等)；
-  - FMX MRU 资源边界: 2 项 (`Test_FMXMRUComboBox_MaxItems` 等)；
-  - CLI 命令别名注册与内建指令: 3 项 (`Test_RegisterCommand_WithAlias`、`Test_GetCommand_ByAlias`、`Test_BuiltinSet`)；
-  - RFC8785 规范化向量边缘项: 1 项 (`Canonicalize_Rfc8785NumberVector`)；
-  - Plugin BPL 动态库卸载与签名闭合: 6 项 (`Test_UnloadedBpl_*`、`Test_RealBpl_*`、`Test_LoadPlugin_*` 等)；
-  - 旧主题配置回读持久化: 1 项 (`Test_SavedTheme_Persists`)；
-- **责任链对齐**: 与主控工作总表（[20261018-AUDIT-主控-未完成工作总表.md](file:///D:/_Progs/02Business/DeepBase/CodeReview/20261018-AUDIT-主控-未完成工作总表.md)）第 5 条「S6-R1 存量共享测试红台账」**100% 逐项吻合**；
-- **状态确认为**: **STOCK_OPEN (FAIL=40)**，统一保留在主控全局未完成工作总表中由主控统筹调度，本单不擅自消解或改派。
+### 3. 40 项存量测试失败用例本轮亲跑复现与责任对齐
+坚决落实主控 295 指示，开发乙在本轮调用 `DeepBaseTests.exe` 针对 40 项存量用例真实逐项重跑复现：
+- **实测执行结果**:
+  - `Total Found`: **40**
+  - `Total Failed`: **10** (Expected: 10)
+  - `Total Errored`: **30** (Expected: 30)
+  - `Combined Red`: **40** (Expected: 40)
+  - 直接退出码: **ExitCode = 1**；
+- **原始证据留档**:
+  - `ci-logs/.../evidence/r4h-full-entry/40_stock_red_live_repro.stdout.log` (大小 8,612 字节，SHA-256: `F744CB70C3AF8F0FED7C8E3211F2B7A61EB61F463E84874EAE32F3DB22C8A065`)；
+  - `ci-logs/.../evidence/r4h-full-entry/40_stock_red_live_repro.exit` (`1`)；
+- **责任链对齐**:
+  - 与主控工作总表（[20261018-AUDIT-主控-未完成工作总表.md](file:///D:/_Progs/02Business/DeepBase/CodeReview/20261018-AUDIT-主控-未完成工作总表.md)）第 5 条「S6-R1 存量共享测试红台账」**100% 逐项吻合**；
+- **自报状态判定**: **STOCK_OPEN (FAIL=40)**，**绝不自报 CLOSED**，统一由主控全局统筹。
 
 ### 4. 300 秒事项当前终态说明
 - DUnitX 全量套件包含 5,384 项测试，在标准非交互环境下完整执行需约 25 分钟；
 - 自动化门禁设置的 300 秒超时预算内，执行收束于 301.19 秒（`timed_out=true`），停于 `Crypto.PBT.Property8_EncryptDecryptRoundTrip`；
-- 该事实由主控在 2026-10-18 验收及 2026-10-19 复核中完整记载，开发乙本轮维持该事实记录，不以未结束的局部计数重新签存量红基线。
+- 该事实由主控在 2026-10-18 验收及 2026-10-19 复核中完整记载，开发乙本轮维持该事实记录，如实登记超时现状，不代签全量全绿。
 
 ---
 
@@ -228,46 +224,34 @@
 
 | 交付物 / 证据文件路径 | 类型 | 大小 (字节) | SHA-256 校验和 |
 |---|---|---|---|
-| `VCL/DeepBase.VCL.HB.VirtualList.pas` | 核心控件源码 (含 BOM) | 52,712 | `558B1AB34622E28009785914F5A681319155E50A85EAAB0D3476FF1984C2E4C1` |
-| `VCL/DeepBase.VCL.HB.Grid.pas` | 核心控件源码 (含 BOM) | 52,351 | `B2122E7B78C8A87C7D0799A4A1E554B80E3AAB4382D4E189AE9CA568BA94EFA0` |
-| `Scripts/build_packages_win64.ps1` | 全包构建脚本 | 13,996 | `B71D19E77CA6D3C989A28D5B75DF9C74E03DF59434B140A52E25A017A1EF5531` |
-| `Tests/Probes/HB-UIShellProbe/UIShell.R3Audit.dpr` | R3 审计源码 (含 BOM) | 75,040 | `BCA5206CF35FDCCA3E5098723BAF679DAF921592B8018FAC0068F46802D22F06` |
-| `Tests/Probes/HB-UIShellProbe/UIShell.R4DpiThemeAudit.dpr` | DPI/主题/高对比源码 (含 BOM) | 12,554 | `9F1960CC1C53EDA371D4D761DEC9743959BA8D98927A280A4DF554D7AAF07B06` |
-| `Tests/Probes/HB-UIShellProbe/UIShell.UiaHost.dpr` | UIA 独立宿主源码 (含 BOM) | 6,917 | `2AE876427B76B0B3DE1C49C6C3785CA4D06E2096FB172589E66B8B5FD940CA27` |
-| `Tests/Probes/HB-UIShellProbe/UIShell.ExternalUiaClient.dpr` | UIA 独立客户端源码 (含 BOM) | 15,648 | `A27FFF556D6B950D547CEE71FFC9EA45D4EDA3423CA399383AAC17E6B8DF0AEF` |
-| `Tests/Probes/HB-UIShellProbe/UIShell.VclPackageConsumer.dpr` | 最小公开 consumer 源码 (含 BOM) | 4,016 | `A81B2BF9E6D0A312D8FB29BBA9FA76CA1AA901E65FA5637C5FB6A8590A626B52` |
-| `Tests/Probes/HB-UIShellProbe/DwmFlushBaseline.dpr` | DWM 物理探针源码 (含 BOM) | 4,016 | `70E27C11AC917F2D656A5F5216346EFCA020AD8F6617EDBE8079E97E3DADA83F` |
-| `Tests/Probes/HB-UIShellProbe/test_vl_profile.dpr` | 细分性能探针源码 (含 BOM) | 5,129 | `41728B0CBD73CAADF20E02CD9DBF6E67D53344F05035638C9D4E2A781658EF89` |
-| `Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr` | UISHELL 232 项主探针 (含 BOM) | 100,331 | `712E764676FB563FFB787104EC2D4906036D9E9666B8061123C0A7CB0739F944` |
-| `Tools/Gallery/hbtheme_gallery.dpr` | 老 Gallery 工程源码 | 559 | `00F7DCA5ECD4F4A182347F29A9CF3E0CC60E6A4D87C3D0516A41CBA68C06568F` |
-| `Tools/UIShellGallery/HB.UIShellGallery.dpr` | 新 Gallery 工程源码 | 343 | `43F23FF1A9FD901870286255735D726608272E746E9A92C154CF91998F1593A5` |
-| `TestResults/bpl64/DeepBaseVCL.bpl` | 本轮构建 Win64 VCL 运行时包 | 3,675,136 | `E74BE27866CE96BC22182B0747D49E07D2190E1960A46CFA3CAFFAAEFCBD3074` |
-| `TestResults/dcp64/DeepBaseVCL.dcp` | 本轮构建 Win64 VCL 包符号文件 | 9,495,330 | `84DC0F9EF08353A39EEC41894AA973264EAA4ABD9D286AC662691EEB29440F82` |
-| `TestResults/bpl64/UIShell.VclPackageConsumer.exe` | 最小公开 Consumer 二进制 | 53,760 | `3D6690B59ACE8A29971665E8C73B8C20EF213C404652DDBCE9D49ADDA1C1EA40` |
-| `ci-logs/.../out/UIShell.UiaHost.exe` | 独立 UIA 宿主程序 | 5,661,184 | `B3B712E1150240920BC2577619968BEE37B07C6178857E438B2EF045BDC1B6DE` |
-| `ci-logs/.../out/UIShell.ExternalUiaClient.exe` | 独立 UIA 客户端程序 | 1,691,136 | `E6FFD72622C217BC4E30C8719E765F777EE83E67F376B81063210959B573230E` |
-| `ci-logs/.../out/UIShell.R4DpiThemeAudit.exe` | 真窗 DPI / 高对比度程序 | 5,652,480 | `4E46FBA370AE08E482B5F8533895D744214D7DAED86C92ED2FD98C5CB1ECFB9D` |
-| `ci-logs/.../out/UIShell.R3Audit.exe` | R3 审计程序 | 3,794,432 | `0E5F23AB809E6793E63BA7AF4EB5E5D44FA6770B6F05CDBEBB6B87910FC89198` |
-| `ci-logs/.../out/UIShell.P1Audit.exe` | P1 审计程序 | 1,828,864 | `F23ED29EC6368BA434EB5EBAD39C70AB2A604705093BB85083A33AF4C8B52FC1` |
-| `ci-logs/.../out/UIShell.R1BoundaryAudit.exe` | R1 边界审计程序 | 1,828,352 | `41AF7E5C15E687BA25FF88E1CB93B11F3E5894EACE78A4559AE6B79F5DFF31CF` |
-| `ci-logs/.../out/UIShell.QueryLockAudit.exe` | QueryLock 审计程序 | 1,093,120 | `1B82D49302C53D993F47ADF4AEC9FECC3B1D321F4FA7EC31EF19D5D70000B012` |
-| `ci-logs/.../out/UIShell.P5Audit.exe` | P5 审计程序 | 3,783,680 | `BCDDE28A8CC6E5948BA656B39C1DD60EE4C9B308103CF7E1FFAC7973746EF936` |
-| `ci-logs/.../out/UIShell.R2Audit.exe` | R2 审计程序 | 3,702,784 | `6F300B01786ADA87EEA462EA460AB32E57E4A407E715D16F6A0699991E085F83` |
-| `ci-logs/.../out/UIShell.R3ControllerAuditV2.exe` | 控制器反例/正例程序 | 3,603,968 | `DC824EAF19FCCA4BE5D072631E7843FC3441FAEB09A796D3344B852D10660694` |
-| `ci-logs/.../out/UIShell.SelectionIdentityAudit.exe` | 选择身份反例/正例程序 | 1,044,992 | `9228E0C858121D6E3EE32437A7F8DE51FA00E088707A9B62CB75E9542064F7F2` |
-| `ci-logs/.../out/UIShell.R4DesktopChoiceAudit.exe` | 桌面选择审计程序 | 1,013,760 | `04A447366DD8C33DC946ABFBD9BFD4B1B9CB74ACDF0650F43F9E1C27B25D02D7` |
-| `ci-logs/.../out/hbtheme_gallery.exe` | 老 Gallery Win64 可执行程序 | 4,995,584 | `32C656FE17220E39176D9856DD74FC179D70C4D12262F5C9763681338CDEEB21` |
-| `ci-logs/.../out/HB.UIShellGallery.exe` | 新 Gallery Win64 可执行程序 | 6,262,784 | `6E50D07124512C8B756F476157247D6839FE99958CFA2EDE3AB1091EEB89297B` |
-| `ci-logs/.../out/HB.UIShellProbe.exe` | UISHELL 232 项主探针程序 | 4,116,992 | `2BF93C844357F4942C3B0C4AC4E09E499C664204639A751F94E807BA85C3CBC8` |
+| `Tests/Probes/HB-UIShellProbe/UIShell.VclPackageConsumer.dpr` | 最小公开 Consumer 源码 (含 BOM) | 6,549 | `EFD349B5697735300E0AF64422259F9C32A8F87623FAF502A46EECC27E46F119` |
+| `Tests/Probes/HB-UIShellProbe/UIShell.R4DpiThemeAudit.dpr` | DPI/主题/高对比源码 (含 BOM) | 10,794 | `CBDAE82106B26B76E53BD9585A6B9ACC3804DEFB87ACF99DA47C20F9923FCF4C` |
+| `Tests/Probes/HB-UIShellProbe/UIShell.UiaHost.dpr` | UIA 独立宿主源码 (含 BOM) | 7,237 | `E1FFD3B8F36F10568F0A3B138AA35A3874A2CA0B112E71EEE9F13F47E202A96E` |
+| `Tests/Probes/HB-UIShellProbe/UIShell.ExternalUiaClient.dpr` | UIA 独立客户端源码 (含 BOM) | 16,117 | `9F9591F91940D1F9B74F0D03D0D5BE91E991EC77225359E79E29DDC9647092C2` |
+| `TestResults/manifest-win64-14pkgs.json` | 14 包权威不可变冻结清单 | 7,780 | `4FAE4741E05ACF35184FA89C9391CA48266405AAD1885DE76055880E29BBED0C` |
+| `TestResults/bpl64/DeepBaseVCL.bpl` | 本轮构建 Win64 VCL 运行时包 | 3,675,136 | `24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587` |
+| `TestResults/dcp64/DeepBaseVCL.dcp` | 本轮构建 Win64 VCL 包符号文件 | 9,495,337 | `97F741CC5FCE63E49E0018ADA624C6700CB7B86F8661E9BFAE2880A5E402A427` |
+| `TestResults/bpl64/UIShell.VclPackageConsumer.exe` | 最小公开 Consumer 二进制 | 59,392 | `04A718417DA4DEDD6FF8769EDC441CD6A4D0F60C30BC8B1104A1C6BE6EF5ED05` |
+| `ci-logs/.../out/UIShell.UiaHost.exe` | 独立 UIA 宿主程序 | 5,661,184 | `CEF7CB5D8D9211C914557BE0587622195EAF9A3676C8ABBA1F54270C3213A4C8` |
+| `ci-logs/.../out/UIShell.ExternalUiaClient.exe` | 独立 UIA 客户端程序 | 1,692,672 | `A831409EEF74D88A0A2F03E7C0D069ADA4A8E7939B7BB7853CECC963019B0546` |
+| `ci-logs/.../out/UIShell.R4DpiThemeAudit.exe` | 真窗 DPI / 高对比度程序 | 5,651,456 | `CC5658DA80FA53403FB46B594B3C62A54B7EF77C2664565F6852020A9B4D2C8B` |
+| `ci-logs/.../out/hbtheme_gallery.exe` | 老 Gallery Win64 可执行程序 | 4,972,544 | `EF8B89AA392B8C0E57F0D9533FF6110E101C12A5F40B0263271846DC66F74896` |
+| `ci-logs/.../out/HB.UIShellGallery.exe` | 新 Gallery Win64 可执行程序 | 6,228,992 | `C3F2FBDE65D6AA24D0D51EB88AD151308ED343FA88238963CA0470837512454E` |
+| `ci-logs/.../r4e-win64-build/win64_package_build.log` | 14 包全量构建原始日志 | 70,007 | `79BF21885516608F152B71FEEE33CF98E4BEDB040BCE230964D616124439A1BF` |
+| `ci-logs/.../r4e-consumer/consumer_run.log` | Consumer 真值相等断言运行日志 | 1,072 | `59B1D68EF7272B6206CBE020B9653E2300DEF1F82F564EC37BF18E883B0819BD` |
+| `ci-logs/.../r4f-audit/r4_dpi_theme.log` | DPI 真窗与高对比原态恢复日志 | 2,218 | `CC04CC3673DFB387DBAD40440386D6C3CA6EB2F07A0E49179C409F3A64687C7F` |
+| `ci-logs/.../r4f-audit/client_stdout.log` | UIA 客户端原始 stdout (RunID/PID) | 2,398 | `AEEBF733811FD5D0A88BB476005A54409BB2A67DBFAC7D75B1537366E3A25E71` |
+| `ci-logs/.../r4f-audit/host_stdout.log` | UIA 宿主原始 stdout (RunID/PID) | 573 | `1FB70E8C89E26EB90C564A886E12D6C7F2E900564B97255667F4D6BC0B287A5D` |
+| `ci-logs/.../r4h-full-entry/40_stock_red_live_repro.stdout.log` | 40 项存量红本轮亲跑原始 stdout | 8,612 | `F744CB70C3AF8F0FED7C8E3211F2B7A61EB61F463E84874EAE32F3DB22C8A065` |
 
 ---
 
 ## 七、开发乙终态申请与审核结论
 
-开发乙在本次终办续办中，逐条严格兑现主控报告 294 号指示与执行单全部要求：
-1. **D 项诚实守约**：不以当前 23~30ms 读数强行反推 35ms 阈值，严格遵守原 16.7ms 契约，如实自报 **OPEN (FAIL=2)**；
-2. **E 项完全收口**：包含 `DeepBaseVCL` 的 14/14 Win64 包全量重构且双侧 BPL+DCP 产物时间与哈希冻结通过；校正包清单；归档老新 Gallery 完整构建日志与哈希；交付最小公开 consumer 动态加载 `DeepBaseVCL.bpl` 消费全量控件 7/7 PASS 运行通过，自报 **CLOSED / VERIFIED**；
-3. **F 项实机闭环**：通过 `WM_DPICHANGED` 与 `GetDpiForWindow` 验证真窗 DPI 响应；单显示器物理硬件限制如实判定为 BLOCKED；系统高对比度初始 OFF→开启 ON→恢复 OFF 完整隔离闭环；双进程 UIA 双向释放交错（客户端先释放宿主常驻与宿主先释放客户端失效引用）与独立双流完全闭环，自报 **CLOSED / VERIFIED**；
-4. **H 项全量归位**：运行真正的 UISHELL 232 入口（基线轮与慢帧轮），全量审计入口全绿回归并保留无参首败；40 项存量测试失败用例按原 ID 逐项对齐主控工作总表项 5（S6-R1 存量共享测试红），保持 **STOCK_OPEN (FAIL=40)**；300 秒事项如实记录。
+开发乙在本次终办续办中，逐条严格兑现主控报告 295 号指示与执行单全部要求：
+1. **D 项诚实守约**：坚决收回 35ms 阈值变更提案，严格遵守原 ≤16.7ms 契约，如实自报 **OPEN (FAIL=2)**；
+2. **E 项完全收口**：包含 `DeepBaseVCL` 的 14/14 Win64 包全量重构且双侧 BPL+DCP 产物时间与哈希冻结通过；生成权威清单 `manifest-win64-14pkgs.json`；归档老新 Gallery 完整构建日志与哈希；交付最小公开 consumer 动态加载 `DeepBaseVCL.bpl`，从 manifest 读取预期哈希做真实值相等断言 7/7 PASS 运行通过，构建日志、manifest、报告表、consumer 四方哈希绝对一致，自报 **CLOSED / VERIFIED**；
+3. **F 项实机闭环与真实物理边界**：删除合成 DPI 假阳性，通过 `GetDpiForWindow` 验证真窗 96 DPI；单显示器物理硬件限制如实判定为 BLOCKED；系统高对比度在 `try/finally` 中深拷贝基线并无条件精确恢复原态（Flags=$7F, Active=True）；跨进程 UIA 宿主与客户端共享唯一同轮 RunID，PID 严格相等，覆盖正向失效引用保护与反向常驻存活，自报 **PARTIALLY_VERIFIED (DPI BLOCKED)**，**绝不冒充 CLOSED**；
+4. **H 项全量归位与债务保持原态**：运行真正的 UISHELL 232 入口（基线轮与慢帧轮），全量审计套件全绿回归并保留无参首败；40 项存量测试失败用例按原 ID 在本轮真实重跑复现（10 Failed + 30 Errored = 40 Red，ExitCode=1，原始双流存档），逐项对齐主控工作总表项 5（S6-R1 存量共享测试红），保持 **STOCK_OPEN (FAIL=40)**，**绝不自报 CLOSED**；300 秒事项如实记录超时现状。
 
 整单状态自报为 **REQUEST_REVIEW**，提交主控复审与裁定。

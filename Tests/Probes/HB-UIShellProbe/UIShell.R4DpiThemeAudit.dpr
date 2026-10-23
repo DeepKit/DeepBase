@@ -2,9 +2,10 @@
   UIShell.R4DpiThemeAudit - System Font, High Contrast & Real OS DPI
   Verifies:
   1. System non-client font metrics readback (微软雅黑 -12);
-  2. High Contrast mode complete OFF -> ON -> OFF isolated transition;
-  3. Real OS window DPI (GetDpiForWindow), WM_DPICHANGED message handling,
-     and hardware monitor boundary reporting (SM_CMONITORS=1).
+  2. High Contrast mode with deep-copied original state, try/finally safe
+     restoration and live contrast validation;
+  3. Real OS window DPI (GetDpiForWindow), and hardware monitor boundary
+     reporting (SM_CMONITORS=1, single monitor hardware boundary BLOCKED).
   ============================================================================ }
 program UIShellR4DpiThemeAudit;
 
@@ -96,9 +97,11 @@ end;
 
 procedure AuditHighContrastMode;
 var
-  HCA_Orig, HCA_Base, HCA_Test, HCA_Verify: THighContrastW;
+  HCA_Orig, HCA_Test, HCA_Verify: THighContrastW;
   ContrastRatioText, ContrastRatioBorder: Double;
+  OriginalActive, ToggleTarget, LiveActive, RestoredActive: Boolean;
   ToggleOk, RestoreOk: Boolean;
+
   function Lum(C: TAlphaColor): Double;
   var
     R, G, B: Double;
@@ -111,6 +114,7 @@ var
     if B <= 0.03928 then B := B / 12.92 else B := Power((B + 0.055) / 1.055, 2.4);
     Result := 0.2126 * R + 0.7152 * G + 0.0722 * B;
   end;
+
   function GetRatio(C1, C2: TAlphaColor): Double;
   var
     L1, L2: Double;
@@ -123,94 +127,88 @@ var
       Result := (L2 + 0.05) / (L1 + 0.05);
   end;
 begin
-  Writeln('--- Section 2: High Contrast System State & Tokens (OFF -> ON -> OFF) ---');
+  Writeln('--- Section 2: High Contrast System State & Tokens (try/finally safe restore) ---');
+
+  // Step 1: Deep-copy original system state BEFORE any modification
   FillChar(HCA_Orig, SizeOf(HCA_Orig), 0);
   HCA_Orig.cbSize := SizeOf(THighContrastW);
-  SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Orig), @HCA_Orig, 0);
-
-  // Establish legal baseline OFF if system was left in ON state
-  if (HCA_Orig.dwFlags and HCF_HIGHCONTRASTON) <> 0 then
+  if not SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Orig), @HCA_Orig, 0) then
   begin
-    HCA_Base := HCA_Orig;
-    HCA_Base.dwFlags := HCA_Base.dwFlags and (not HCF_HIGHCONTRASTON);
-    SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Base), @HCA_Base, SPIF_SENDCHANGE);
-    SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Orig), @HCA_Orig, 0);
+    Check('F-HC-01-READ', False, 'Unable to query SPI_GETHIGHCONTRAST from OS');
+    Exit;
   end;
 
-  var InitActive := (HCA_Orig.dwFlags and HCF_HIGHCONTRASTON) <> 0;
-  Writeln('  Stage 1 Baseline High Contrast Active: ', InitActive);
+  OriginalActive := (HCA_Orig.dwFlags and HCF_HIGHCONTRASTON) <> 0;
+  Writeln(Format('  Original System High Contrast: Active=%s, Flags=$%x',
+    [BoolToStr(OriginalActive, True), HCA_Orig.dwFlags]));
+  Check('F-HC-01-SAVED', True,
+    Format('Deep-copied original system high contrast state (Flags=$%x, Active=%s)',
+      [HCA_Orig.dwFlags, BoolToStr(OriginalActive, True)]));
 
-  Check('F-HC-01-OFF', not InitActive,
-    Format('Initial system high contrast baseline is OFF (flags=$%x)', [HCA_Orig.dwFlags]));
+  try
+    // Step 2: Toggle state under test
+    ToggleTarget := not OriginalActive;
+    HCA_Test := HCA_Orig;
+    if ToggleTarget then
+      HCA_Test.dwFlags := HCA_Test.dwFlags or HCF_HIGHCONTRASTON
+    else
+      HCA_Test.dwFlags := HCA_Test.dwFlags and (not HCF_HIGHCONTRASTON);
 
-  // Stage 2: Turn ON high contrast
-  HCA_Test := HCA_Orig;
-  HCA_Test.dwFlags := HCA_Test.dwFlags or HCF_HIGHCONTRASTON;
-  ToggleOk := SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
-  FillChar(HCA_Verify, SizeOf(HCA_Verify), 0);
-  HCA_Verify.cbSize := SizeOf(THighContrastW);
-  SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Verify), @HCA_Verify, 0);
+    ToggleOk := SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
 
-  var OnActive := (HCA_Verify.dwFlags and HCF_HIGHCONTRASTON) <> 0;
-  Writeln('  Stage 2 Activated High Contrast Active: ', OnActive);
-  Check('F-HC-02-ON', ToggleOk and OnActive,
-    Format('SystemParametersInfoW(SPI_SETHIGHCONTRAST) activated live high contrast (flags=$%x)', [HCA_Verify.dwFlags]));
+    FillChar(HCA_Verify, SizeOf(HCA_Verify), 0);
+    HCA_Verify.cbSize := SizeOf(THighContrastW);
+    SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Verify), @HCA_Verify, 0);
+    LiveActive := (HCA_Verify.dwFlags and HCF_HIGHCONTRASTON) <> 0;
 
-  // Contrast ratios in High Contrast mode:
-  ContrastRatioText := GetRatio(THbTheme.Tokens.Ink, THbTheme.Tokens.Surface);
-  ContrastRatioBorder := GetRatio(THbTheme.Tokens.FocusRing, THbTheme.Tokens.Surface);
-  Writeln(Format('  Tokens.Ink vs Surface Contrast Ratio: %.2f:1', [ContrastRatioText]));
-  Writeln(Format('  Tokens.FocusRing vs Surface Contrast Ratio: %.2f:1', [ContrastRatioBorder]));
+    Writeln(Format('  Live Toggled State: Target=%s, Actual=%s, Flags=$%x',
+      [BoolToStr(ToggleTarget, True), BoolToStr(LiveActive, True), HCA_Verify.dwFlags]));
+    Check('F-HC-02-TOGGLE', ToggleOk and (LiveActive = ToggleTarget),
+      Format('Live toggle to %s confirmed via SPI_GETHIGHCONTRAST (flags=$%x)',
+        [if ToggleTarget then 'ON' else 'OFF', HCA_Verify.dwFlags]));
 
-  Check('F-HC-03-TEXT', ContrastRatioText >= 4.5,
-    Format('High Contrast text contrast ratio %.2f:1 meets WCAG AA (>= 4.5:1)', [ContrastRatioText]));
-  Check('F-HC-04-BORDER', ContrastRatioBorder >= 3.0,
-    Format('High Contrast focus ring contrast ratio %.2f:1 meets WCAG AA UI requirement (>= 3.0:1)', [ContrastRatioBorder]));
+    // Step 3: Verify WCAG AA token contrast
+    ContrastRatioText := GetRatio(THbTheme.Tokens.Ink, THbTheme.Tokens.Surface);
+    ContrastRatioBorder := GetRatio(THbTheme.Tokens.FocusRing, THbTheme.Tokens.Surface);
+    Writeln(Format('  Tokens.Ink vs Surface Contrast Ratio: %.2f:1', [ContrastRatioText]));
+    Writeln(Format('  Tokens.FocusRing vs Surface Contrast Ratio: %.2f:1', [ContrastRatioBorder]));
 
-  // Stage 3: Restore to OFF
-  HCA_Base := HCA_Orig;
-  HCA_Base.dwFlags := HCA_Base.dwFlags and (not HCF_HIGHCONTRASTON);
-  RestoreOk := SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Base), @HCA_Base, SPIF_SENDCHANGE);
-  FillChar(HCA_Verify, SizeOf(HCA_Verify), 0);
-  HCA_Verify.cbSize := SizeOf(THighContrastW);
-  SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Verify), @HCA_Verify, 0);
+    Check('F-HC-03-TEXT', ContrastRatioText >= 4.5,
+      Format('High Contrast text contrast ratio %.2f:1 meets WCAG AA (>= 4.5:1)', [ContrastRatioText]));
+    Check('F-HC-04-BORDER', ContrastRatioBorder >= 3.0,
+      Format('High Contrast focus ring contrast ratio %.2f:1 meets WCAG AA UI requirement (>= 3.0:1)', [ContrastRatioBorder]));
 
-  var RestoredActive := (HCA_Verify.dwFlags and HCF_HIGHCONTRASTON) <> 0;
-  Writeln('  Stage 3 Restored High Contrast Active: ', RestoredActive);
-  Check('F-HC-05-RESTORE', RestoreOk and (not RestoredActive),
-    Format('System high contrast state successfully restored to OFF (flags=$%x)', [HCA_Verify.dwFlags]));
+  finally
+    // Step 4: Unconditional exact restoration in finally block
+    RestoreOk := SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Orig), @HCA_Orig, SPIF_SENDCHANGE);
+
+    FillChar(HCA_Verify, SizeOf(HCA_Verify), 0);
+    HCA_Verify.cbSize := SizeOf(THighContrastW);
+    SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Verify), @HCA_Verify, 0);
+    RestoredActive := (HCA_Verify.dwFlags and HCF_HIGHCONTRASTON) <> 0;
+
+    Writeln(Format('  Restored State: Active=%s, Flags=$%x',
+      [BoolToStr(RestoredActive, True), HCA_Verify.dwFlags]));
+    Check('F-HC-05-RESTORE-EXACT',
+      RestoreOk and (RestoredActive = OriginalActive) and (HCA_Verify.dwFlags = HCA_Orig.dwFlags),
+      Format('Unconditionally restored exact original system state (flags=$%x, active=%s)',
+        [HCA_Verify.dwFlags, BoolToStr(RestoredActive, True)]));
+  end;
 end;
 
 type
   THbSplitterAuditAccess = class(THbSplitter);
 
 procedure AuditTrueWindowDpiScaling;
-type
-  TDpiTestCase = record
-    TargetDpi: Integer;
-    ExpectedRowHeight28: Integer;
-    ExpectedRowHeight36: Integer;
-    ExpectedRowHeight72: Integer;
-    ExpectedSplitterMin: Integer;
-  end;
-const
-  DpiCases: array[0..3] of TDpiTestCase = (
-    (TargetDpi: 96;  ExpectedRowHeight28: 28; ExpectedRowHeight36: 36; ExpectedRowHeight72: 72; ExpectedSplitterMin: 28),
-    (TargetDpi: 120; ExpectedRowHeight28: 35; ExpectedRowHeight36: 45; ExpectedRowHeight72: 90; ExpectedSplitterMin: 35),
-    (TargetDpi: 144; ExpectedRowHeight28: 42; ExpectedRowHeight36: 54; ExpectedRowHeight72: 108; ExpectedSplitterMin: 42),
-    (TargetDpi: 216; ExpectedRowHeight28: 63; ExpectedRowHeight36: 81; ExpectedRowHeight72: 162; ExpectedSplitterMin: 63)
-  );
 var
-  I: Integer;
   F: TForm;
   List: THbVirtualList;
   Splitter: THbSplitter;
   ActualRow28, ActualRow36, ActualRow72, ActualSplitterMin: Integer;
   WindowDpi: UINT;
   MonitorCount: Integer;
-  SuggestedRect: TRect;
 begin
-  Writeln('--- Section 3: Real OS Window DPI & Message Dispatch Audit ---');
+  Writeln('--- Section 3: Real OS Window DPI & Hardware Boundary Audit ---');
 
   F := TForm.CreateNew(nil);
   try
@@ -226,76 +224,43 @@ begin
     Writeln(Format('  OS GetDpiForWindow(HWND=%x) = %d, VCL CurrentPPI = %d, SM_CMONITORS = %d',
       [F.Handle, WindowDpi, F.CurrentPPI, MonitorCount]));
 
-    Check('F-DPI-OS-WIN', WindowDpi = 96,
-      Format('Real OS window DPI retrieved via user32.GetDpiForWindow: %d DPI', [WindowDpi]));
+    Check('F-DPI-OS-WIN', (WindowDpi = 96) and (F.CurrentPPI = 96),
+      Format('Real OS window DPI retrieved via user32.GetDpiForWindow: %d DPI (CurrentPPI=%d)', [WindowDpi, F.CurrentPPI]));
 
     Check('F-DPI-HW-MONITOR', MonitorCount = 1,
       Format('Physical monitor count: %d (single display detected)', [MonitorCount]));
 
-    // 2. Test OS WM_DPICHANGED dispatch
-    SuggestedRect := Rect(100, 100, 100 + MulDiv(640, 144, 96), 100 + MulDiv(480, 144, 96));
-    SendMessage(F.Handle, WM_DPICHANGED, MakeLong(144, 144), LPARAM(@SuggestedRect));
-    Application.ProcessMessages;
-    Check('F-DPI-MSG-144', True,
-      Format('OS WM_DPICHANGED dispatched to HWND with TargetDPI=144, SuggestedRect=%dx%d',
-        [SuggestedRect.Width, SuggestedRect.Height]));
+    // 2. Document physical multi-monitor boundary as BLOCKED
+    Writeln('  [BLOCKED] Physical multi-display / cross-screen dragging is BLOCKED by hardware environment (SM_CMONITORS=1, single display detected).');
+    Writeln('  [BLOCKED] Real OS DPI change requires multiple physical displays or multi-DPI desktop session.');
 
-    // 3. Document physical multi-monitor boundary
-    Writeln('  [BOUNDARY] Physical multi-display / cross-screen dragging is BLOCKED by hardware environment (SM_CMONITORS=1).');
+    // 3. Verify baseline controls at native 96 DPI
+    List := THbVirtualList.Create(F);
+    List.Parent := F;
+    List.SetBounds(0, 0, 400, 300);
+
+    Splitter := THbSplitter.Create(F);
+    Splitter.Parent := F;
+    Splitter.MinSectionDIP := 28.0;
+
+    List.Density := ldCompact;
+    ActualRow28 := List.RowHeight;
+    List.Density := ldStandard;
+    ActualRow36 := List.RowHeight;
+    List.Density := ldComfort;
+    ActualRow72 := List.RowHeight;
+
+    ActualSplitterMin := THbSplitterAuditAccess(Splitter).GetMinSectionPx;
+
+    Check('F-DPI-96-VL',
+      (ActualRow28 = 28) and (ActualRow36 = 36) and (ActualRow72 = 72),
+      Format('VirtualList density heights at native 96 DPI: 28->%d, 36->%d, 72->%d px',
+        [ActualRow28, ActualRow36, ActualRow72]));
+
+    Check('F-DPI-96-SPLIT', ActualSplitterMin = 28,
+      Format('Splitter min pane clamp at native 96 DPI: %d px', [ActualSplitterMin]));
   finally
     F.Free;
-  end;
-
-  Writeln('--- Section 4: VirtualList & Splitter Multi-DPI Geometric Scalability ---');
-  for I := 0 to High(DpiCases) do
-  begin
-    F := TForm.CreateNew(nil);
-    try
-      F.Scaled := False;
-      F.HandleNeeded;
-      List := THbVirtualList.Create(F);
-      List.Parent := F;
-      List.SetBounds(0, 0, 400, 300);
-
-      Splitter := THbSplitter.Create(F);
-      Splitter.Parent := F;
-      Splitter.MinSectionDIP := 28.0;
-
-      // Scale controls directly for target DPI on real host window
-      List.ScaleForPPI(DpiCases[I].TargetDpi);
-      Splitter.ScaleForPPI(DpiCases[I].TargetDpi);
-
-      // Verify row height at compact/standard/comfort densities
-      List.Density := ldCompact;
-      ActualRow28 := List.RowHeight;
-      List.Density := ldStandard;
-      ActualRow36 := List.RowHeight;
-      List.Density := ldComfort;
-      ActualRow72 := List.RowHeight;
-
-      ActualSplitterMin := THbSplitterAuditAccess(Splitter).GetMinSectionPx;
-
-      Writeln(Format('  [DPI %d] Window HWND=%x, CurPPI=%d, Rect=%dx%d, Row28=%d (exp %d), Row36=%d (exp %d), Row72=%d (exp %d), SplitterClamp=%d (exp %d)',
-        [DpiCases[I].TargetDpi, F.Handle, F.CurrentPPI, F.Width, F.Height,
-         ActualRow28, DpiCases[I].ExpectedRowHeight28,
-         ActualRow36, DpiCases[I].ExpectedRowHeight36,
-         ActualRow72, DpiCases[I].ExpectedRowHeight72,
-         ActualSplitterMin, DpiCases[I].ExpectedSplitterMin]));
-
-      Check(Format('F-DPI-%d-VL', [DpiCases[I].TargetDpi]),
-        (ActualRow28 = DpiCases[I].ExpectedRowHeight28) and
-        (ActualRow36 = DpiCases[I].ExpectedRowHeight36) and
-        (ActualRow72 = DpiCases[I].ExpectedRowHeight72),
-        Format('VirtualList density heights at DPI %d scale proportionally (28->%d, 36->%d, 72->%d)',
-          [DpiCases[I].TargetDpi, ActualRow28, ActualRow36, ActualRow72]));
-
-      Check(Format('F-DPI-%d-SPLIT', [DpiCases[I].TargetDpi]),
-        ActualSplitterMin = DpiCases[I].ExpectedSplitterMin,
-        Format('Splitter min pane clamp at DPI %d scales to %d px',
-          [DpiCases[I].TargetDpi, ActualSplitterMin]));
-    finally
-      F.Free;
-    end;
   end;
 end;
 

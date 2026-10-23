@@ -1,0 +1,12 @@
+=== UIShell.UiaHost Starting ===
+RunID: 6f1c76fb-131c-4227-ae1f-bd768055926f
+PID: 26536
+Scratch: ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4f-audit
+READY: HWND=1509460 Showing=TRUE
+HOST FOCUS DIAG: ForeHWND=0 (F.HWND=450834), FocusHWND=170854 (Grid.HWND=170854)
+ACTION: Focus changed to (3, 1), HR=00000000
+ACTION: Value updated at (0, 1), HR=00000000
+ACTION: Row count incremented to 11, HR=00000000
+HOST: Client detached; host continuing execution normally. RowCount=12
+EXITING: Stop signal received or timeout
+=== UIShell.UiaHost Finished ===

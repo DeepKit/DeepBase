@@ -1,0 +1,11 @@
+[PASS] U01 | future schema write refused without overwriting: Flush=False
+[PASS] U02 | disk hydration enforces whitelist; loaded=False value=
+[PASS] U03 | reset epoch prevents stale process resurrection; resurrected=False
+[PASS] U09 | failed publication must not acknowledge commit; Flush=False oldFilePreserved=True
+[PASS] U04 | distinct surface/control tuple must not alias; first=111
+[PASS] U05 | sanitizing account IDs must not merge account stores; other account loaded=False
+[PASS] U06 | focused editor owns Ctrl+X before application; executed=0
+[OBSERVE] U07 | direct execution has no active-scope input; executed=1; adapter context contract needs verification
+[PASS] U08 | re-register removes old shortcut/scope mapping; oldShortcutExecuted=0
+[PASS] U10 | external command callback permits service read from another thread; completedDuringCallback=True
+TOTAL=9 FAIL=0

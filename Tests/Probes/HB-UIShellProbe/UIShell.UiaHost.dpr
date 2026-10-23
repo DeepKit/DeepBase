@@ -34,7 +34,7 @@ var
   F: TForm;
   Grid: THbDataGrid;
   GridProvider: IRawElementProviderSimple;
-  ScratchDir: string;
+  ScratchDir, RunId: string;
   HwndFile, StopFile, FocusCmdFile, ValueCmdFile, StructCmdFile, ReadyFile, DetachCmdFile: string;
   SW: TStopwatch;
   I: Integer;
@@ -47,6 +47,10 @@ begin
   if ScratchDir = '' then
     ScratchDir := TPath.Combine(ExtractFilePath(ParamStr(0)), 'uia-scratch');
   ForceDirectories(ScratchDir);
+
+  RunId := ParamStr(2);
+  if RunId = '' then
+    RunId := TGUID.NewGuid.ToString;
 
   HwndFile := TPath.Combine(ScratchDir, 'uia-host-hwnd.txt');
   ReadyFile := TPath.Combine(ScratchDir, 'uia-host-ready.txt');
@@ -63,9 +67,13 @@ begin
   DeleteFile(PChar(DetachCmdFile));
 
   Writeln('=== UIShell.UiaHost Starting ===');
+  Writeln('RunID: ', RunId);
   Writeln('PID: ', GetCurrentProcessId);
   Writeln('Scratch: ', ScratchDir);
   Flush(Output);
+
+  TFile.WriteAllText(TPath.Combine(ScratchDir, 'host.pid'), IntToStr(GetCurrentProcessId), TEncoding.UTF8);
+  TFile.WriteAllText(TPath.Combine(ScratchDir, 'host.runid'), RunId, TEncoding.UTF8);
 
   F := TForm.CreateNew(nil);
   try

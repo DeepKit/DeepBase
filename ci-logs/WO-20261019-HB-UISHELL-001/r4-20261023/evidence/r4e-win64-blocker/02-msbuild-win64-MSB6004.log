@@ -1,0 +1,28 @@
+=== BDS=C:\Program Files (x86)\Embarcadero\Studio\37.0 ===
+=== msbuild Win64 ===
+生成启动时间为 2026/10/23 7:34:49。
+项目“D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\w64test\W64Probe.dproj”在节点 1 上(Build 个目标)。
+CreateProjectDirectories:
+  正在创建目录“out\dcu\”。
+  md "out\dcu\"
+BuildVersionResource:
+  C:\Program Files (x86)\Embarcadero\Studio\37.0\bin64\cgrc.exe -c65001 -= resinator.exe W64Probe.vrc -foW64Probe.res 
+  CodeGear Resource Compiler/Binder
+  Version 1.2.3 Copyright (c) 2008-2025 Embarcadero Technologies Inc.
+  
+  Deleting file "W64Probe.vrc".
+  del "W64Probe.vrc"
+C:\Program Files (x86)\Embarcadero\Studio\37.0\Bin\CodeGear.Delphi.Targets(434,5): error MSB6004: The specified task executable location "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe" is invalid. [D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\w64test\W64Probe.dproj]
+Done Building Project "D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\w64test\W64Probe.dproj" (Build target(s)) -- FAILED.
+
+生成失败。
+
+“D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\w64test\W64Probe.dproj”(Build 目标) (1) ->
+(_PasCoreCompile 目标) -> 
+  C:\Program Files (x86)\Embarcadero\Studio\37.0\Bin\CodeGear.Delphi.Targets(434,5): error MSB6004: The specified task executable location "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe" is invalid. [D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\w64test\W64Probe.dproj]
+
+    0 个警告
+    1 个错误
+
+已用时间 00:00:01.03
+=== MSBUILD_EXIT=1 ===

@@ -153,10 +153,20 @@ begin
   DeleteFile(PChar(StopFile));
   DeleteFile(PChar(HostAliveFile));
 
-  // Record Client PID
-  TFile.WriteAllText(TPath.Combine(ScratchDir, 'client.pid'), IntToStr(GetCurrentProcessId), TEncoding.UTF8);
+  var RunId := ParamStr(2);
+  if RunId = '' then
+    RunId := TGUID.NewGuid.ToString;
 
-  // 1. Launch independent host process with redirected stdout/stderr
+  Writeln('=== UIShell.ExternalUiaClient Starting ===');
+  Writeln('RunID: ', RunId);
+  Writeln('Client PID: ', GetCurrentProcessId);
+  Flush(Output);
+
+  // Record Client PID and RunID
+  TFile.WriteAllText(TPath.Combine(ScratchDir, 'client.pid'), IntToStr(GetCurrentProcessId), TEncoding.UTF8);
+  TFile.WriteAllText(TPath.Combine(ScratchDir, 'client.runid'), RunId, TEncoding.UTF8);
+
+  // 1. Launch independent host process with redirected stdout/stderr and synchronized RunID
   HostExePath := TPath.Combine(ExtractFilePath(ParamStr(0)), 'UIShell.UiaHost.exe');
 
   SecAttr.nLength := SizeOf(SecAttr);
@@ -176,14 +186,17 @@ begin
   SI.hStdError := hHostErr;
   FillChar(PI, SizeOf(PI), 0);
 
-  HostRunning := CreateProcessW(nil, PWideChar('"' + HostExePath + '" "' + ScratchDir + '"'),
+  HostRunning := CreateProcessW(nil, PWideChar('"' + HostExePath + '" "' + ScratchDir + '" "' + RunId + '"'),
     nil, nil, True, 0, nil, nil, SI, PI);
 
   CloseHandle(hHostOut);
   CloseHandle(hHostErr);
 
+  Writeln('Host PID: ', PI.dwProcessId);
+  Flush(Output);
+
   Check('F-UIA-01', HostRunning,
-    'Spawn independent OS host process: ' + ExtractFileName(HostExePath) + ' (PID=' + IntToStr(PI.dwProcessId) + ')');
+    'Spawn independent OS host process: ' + ExtractFileName(HostExePath) + ' (PID=' + IntToStr(PI.dwProcessId) + ', RunID=' + RunId + ')');
 
   if not HostRunning then
     Exit;

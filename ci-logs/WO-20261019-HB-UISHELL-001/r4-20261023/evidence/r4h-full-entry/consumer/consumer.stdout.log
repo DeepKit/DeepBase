@@ -1,0 +1,13 @@
+================================================================
+ UIShell.VclPackageConsumer - DeepBaseVCL Runtime Package Consumer
+================================================================
+[PASS] C-PKG-01 | DeepBaseVCL.bpl loaded as dynamic runtime package; ModuleHandle=$00007FFF628B0000
+[PASS] C-PKG-02 | Loaded module physical path verified: D:\_Progs\02Business\DeepBase\TestResults\bpl64\DeepBaseVCL.bpl
+[PASS] C-PKG-03 | Loaded module SHA-256 computed: e74be27866ce96bc22182b0747d49e07d2190e1960a46cfa3caffaaefcbd3074
+[PASS] C-GRID-01 | THbDataGrid consumed from DeepBaseVCL package: RowCount=15, ColCount=0
+[PASS] C-VL-01 | THbVirtualList consumed from DeepBaseVCL package: Density=ldComfort, RowHeight=72 px
+[PASS] C-SPLIT-01 | THbSplitter consumed from DeepBaseVCL package: MinSectionDIP=28.0 DIP clamp
+[PASS] C-THEME-01 | DeepBase.VCL.HB.Theme service consumed from DeepBaseVCL package: Contrast Black/White=21.00:1
+
+=== Summary ===
+TOTAL=7 FAIL=0
