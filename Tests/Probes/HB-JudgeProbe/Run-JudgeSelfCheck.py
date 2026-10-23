@@ -122,6 +122,19 @@ def make_entry(pass_ids, fail_ids, total=None, declared_fail=None,
     }
 
 
+def make_custom_entry(text: str, summary_pattern: str = SUMMARY,
+                      exit_code: int = 0) -> dict:
+    parsed = parse_results(text, summary_pattern)
+    rec = {"process_started": True, "execution_status": "EXITED",
+           "timed_out": False, "exit_unsigned": exit_code}
+    validation = validate_run(rec, parsed)
+    return {
+        "parsed": parsed,
+        "validation": validation,
+        "classification": classify_entry(rec, parsed, validation, "selfcheck"),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", required=True)
@@ -273,6 +286,139 @@ def main() -> int:
             else:
                 got = entry["classification"]
             ck.check("UNIT", cid, got == want, got)
+
+        # ---------------- [UNIT] Protocol negatives (Probe & Consume) -----
+        CONSUME_SUMMARY = r"SCENARIOS=(\d+) FAIL=(\d+)"
+
+        # 1. Duplicate same summary (Probe TOTAL)
+        dup_same_text = (
+            "[PASS] A\r\n"
+            "TOTAL=1 FAIL=0\r\nRESULT: PASS\r\n"
+            "TOTAL=1 FAIL=0\r\nRESULT: PASS\r\n"
+        )
+        e = make_custom_entry(dup_same_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-duplicate-same-summary",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 2. Master's counterexample: PASS then conflicting FAIL (Probe TOTAL)
+        pass_fail_text = (
+            "[PASS] ctl-a\r\n[PASS] ctl-b\r\n"
+            "TOTAL=2 FAIL=0\r\nRESULT: PASS\r\n"
+            "TOTAL=140 FAIL=1\r\nRESULT: FAIL\r\n"
+        )
+        e = make_custom_entry(pass_fail_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-pass-then-fail",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 3. FAIL then PASS (Probe TOTAL)
+        fail_pass_text = (
+            "[PASS] ctl-a\r\n[FAIL] ctl-b\r\n"
+            "TOTAL=2 FAIL=1\r\nRESULT: FAIL\r\n"
+            "TOTAL=2 FAIL=0\r\nRESULT: PASS\r\n"
+        )
+        e = make_custom_entry(fail_pass_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-fail-then-pass",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 4. Summary and RESULT contradict (Probe TOTAL)
+        sum_res_mismatch = (
+            "[PASS] ctl-a\r\n"
+            "TOTAL=1 FAIL=0\r\nRESULT: FAIL\r\n"
+        )
+        e = make_custom_entry(sum_res_mismatch, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-summary-result-contradiction",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 5. Trailing FAIL assertion after RESULT (Probe TOTAL)
+        trailing_fail_text = (
+            "[PASS] ctl-a\r\n"
+            "TOTAL=1 FAIL=0\r\nRESULT: PASS\r\n"
+            "[FAIL] ctl-trailing | appended after result\r\n"
+        )
+        e = make_custom_entry(trailing_fail_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-trailing-fail",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 6. RESULT before summary (Probe TOTAL)
+        res_before_sum_text = (
+            "[PASS] ctl-a\r\n"
+            "RESULT: PASS\r\n"
+            "TOTAL=1 FAIL=0\r\n"
+        )
+        e = make_custom_entry(res_before_sum_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-result-before-summary",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 7. Preserve legal duplicate assertion tags in sequence (Probe TOTAL)
+        dup_tag_text = (
+            "[PASS] ctl-a\r\n"
+            "[PASS] ctl-a\r\n"
+            "TOTAL=2 FAIL=0\r\nRESULT: PASS\r\n"
+        )
+        e = make_custom_entry(dup_tag_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.allow-duplicate-tags-multiset",
+                 e["classification"] == "PASS" and
+                 e["parsed"]["statuses"].get("ctl-a") == ["PASS", "PASS"],
+                 str(e["parsed"]["statuses"].get("ctl-a")))
+
+        # 8. CONSUME isomorphic: clean legal pass (SCENARIOS)
+        consume_clean_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=1 FAIL=0\r\nRESULT: PASS\r\n"
+        )
+        e = make_custom_entry(consume_clean_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.accept-legal-pass",
+                 e["classification"] == "PASS",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 9. CONSUME isomorphic: duplicate summary (SCENARIOS)
+        consume_dup_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=1 FAIL=0\r\nRESULT: PASS\r\n"
+            "SCENARIOS=1 FAIL=0\r\nRESULT: PASS\r\n"
+        )
+        e = make_custom_entry(consume_dup_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.reject-duplicate-summary",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 10. CONSUME isomorphic: PASS then FAIL (SCENARIOS)
+        consume_pass_fail_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=1 FAIL=0\r\nRESULT: PASS\r\n"
+            "SCENARIOS=11 FAIL=1\r\nRESULT: FAIL\r\n"
+        )
+        e = make_custom_entry(consume_pass_fail_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.reject-pass-then-fail",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 11. CONSUME isomorphic: trailing FAIL (SCENARIOS)
+        consume_trailing_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=1 FAIL=0\r\nRESULT: PASS\r\n"
+            "[FAIL] S2.item | appended after result\r\n"
+        )
+        e = make_custom_entry(consume_trailing_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.reject-trailing-fail",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 12. CONSUME isomorphic: summary result contradiction (SCENARIOS)
+        consume_contradiction_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=1 FAIL=0\r\nRESULT: FAIL\r\n"
+        )
+        e = make_custom_entry(consume_contradiction_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.reject-summary-result-contradiction",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
 
         # ---------------- [UNIT] mutant contract -------------------------
         base = make_entry(["E12", "R3E", "J03", "J03b"], [])

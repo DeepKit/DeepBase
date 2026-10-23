@@ -400,10 +400,18 @@ def parse_results(text: str, summary_pattern: str) -> dict:
     pass_count = 0
     fail_count = 0
     error_lines = 0
-    for line in text.splitlines():
+
+    summary_re = re.compile(summary_pattern)
+    summary_matches: list[tuple[int, int, int, str]] = []
+    result_matches: list[tuple[int, str, str]] = []
+    assertion_lines: list[tuple[int, str, str]] = []
+
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines):
         m = ASSERTION_LINE.match(line)
         if m:
             verdict, ident = m.group(1), m.group(2)
+            assertion_lines.append((line_no, verdict, ident))
             statuses.setdefault(ident, []).append(verdict)
             if verdict == "PASS":
                 pass_count += 1
@@ -411,13 +419,34 @@ def parse_results(text: str, summary_pattern: str) -> dict:
                 fail_count += 1
                 failed.append(ident)
             continue
+
         if line.startswith("[ERROR]"):
             error_lines += 1
 
-    m = re.search(summary_pattern, text)
-    declared_count = int(m.group(1)) if m else None
-    declared_fail = int(m.group(2)) if m else None
-    rm = RESULT_LINE.search(text)
+        sm = summary_re.search(line)
+        if sm:
+            summary_matches.append((line_no, int(sm.group(1)), int(sm.group(2)), line.strip()))
+
+        rm = RESULT_LINE.search(line)
+        if rm:
+            result_matches.append((line_no, rm.group(1), line.strip()))
+
+    first_summary_line = summary_matches[0][0] if summary_matches else None
+    first_result_line = result_matches[0][0] if result_matches else None
+
+    trailing_assertions = False
+    if first_summary_line is not None and any(lno > first_summary_line for lno, _, _ in assertion_lines):
+        trailing_assertions = True
+    if first_result_line is not None and any(lno > first_result_line for lno, _, _ in assertion_lines):
+        trailing_assertions = True
+
+    summary_before_result = False
+    if first_summary_line is not None and first_result_line is not None:
+        summary_before_result = first_summary_line < first_result_line
+
+    declared_count = summary_matches[0][1] if summary_matches else None
+    declared_fail = summary_matches[0][2] if summary_matches else None
+    result_str = result_matches[0][1] if result_matches else ""
 
     return {
         "pass_count": pass_count,
@@ -425,10 +454,16 @@ def parse_results(text: str, summary_pattern: str) -> dict:
         "line_count": pass_count + fail_count,
         "declared_count": declared_count,
         "declared_fail": declared_fail,
-        "result": rm.group(1) if rm else "",
+        "result": result_str,
         "statuses": statuses,
         "failed_ids": failed,
         "error_lines": error_lines,
+        "summary_count": len(summary_matches),
+        "result_count": len(result_matches),
+        "trailing_assertions": trailing_assertions,
+        "summary_before_result": summary_before_result,
+        "summary_matches": summary_matches,
+        "result_matches": result_matches,
     }
 
 
@@ -446,21 +481,28 @@ def validate_run(rec: dict, parsed: dict | None) -> dict:
     exit_unsigned = rec.get("exit_unsigned")
     fail_count = parsed["fail_count"]
     pass_count = parsed["pass_count"]
+    summary_count = parsed.get("summary_count", 0)
+    result_count = parsed.get("result_count", 0)
+
     checks = {
         "process_started": rec.get("process_started") is True,
         "process_exited": rec.get("execution_status") == "EXITED",
         "not_timed_out": not rec.get("timed_out"),
         "exit_recorded": exit_unsigned is not None,
         "exit_not_native": exit_unsigned not in NATIVE_STATUS,
-        "summary_present": parsed["declared_count"] is not None,
+        "summary_present": summary_count > 0 and parsed["declared_count"] is not None,
+        "summary_unique": summary_count == 1,
         "declared_count_positive": (parsed["declared_count"] or 0) > 0,
         "declared_fail_present": parsed["declared_fail"] is not None,
         "assertions_present": parsed["line_count"] > 0,
+        "no_trailing_assertions": not parsed.get("trailing_assertions"),
         "declared_count_matches_lines":
             parsed["declared_count"] == parsed["line_count"],
         "declared_fail_matches_lines":
             parsed["declared_fail"] == fail_count,
-        "result_present": parsed["result"] in ("PASS", "FAIL"),
+        "result_present": result_count > 0 and parsed["result"] in ("PASS", "FAIL"),
+        "result_unique": result_count == 1,
+        "summary_before_result": parsed.get("summary_before_result") is True,
         "result_matches_fail":
             (parsed["result"] == "PASS") == (fail_count == 0),
         "exit_matches_fail":
@@ -555,7 +597,9 @@ def build_and_run(entry: dict, src_root: Path, out_dir: Path, compiler: str,
         run_argv = [str(exe), str(core), str(run_out)]
     else:
         run_argv = [str(exe), str(run_out)]
-    run_rec = invoke_proc("run", run_argv, run_out, run_out, timeout, desktop)
+    run_rec = invoke_proc(
+        "run", run_argv, run_out, run_out, timeout, desktop,
+        env={"JUDGE_ROLE": role, "JUDGE_ENTRY_NAME": entry["name"]})
     run_rec["exe_sha256"] = build_rec["exe_sha256"]
 
     if run_rec.get("launch_error"):

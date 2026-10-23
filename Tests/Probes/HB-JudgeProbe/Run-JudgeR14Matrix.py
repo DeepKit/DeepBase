@@ -155,10 +155,29 @@ def check_mutants(checks: list, summary: dict | None, want: dict) -> None:
         add(checks, f"mutant.{mid}.present", bool(item))
         if not item:
             continue
-        want_status = "ACCEPTED" if want.get("accepted") else "NOT_RUN"
-        add(checks, f"mutant.{mid}.status",
-            item.get("status") == want_status, item.get("status"))
-        if want.get("accepted"):
+        if want.get("rejected"):
+            add(checks, f"mutant.{mid}.status",
+                item.get("status") == "REJECTED", item.get("status"))
+            entry = item.get("entry_result") or {}
+            parsed = entry.get("parsed") or {}
+            delta = item.get("delta") or {}
+            add(checks, f"mutant.{mid}.classification",
+                entry.get("classification") == "PROTOCOL_MISMATCH",
+                entry.get("classification"))
+            add(checks, f"mutant.{mid}.count",
+                parsed.get("declared_count") == 140,
+                parsed.get("declared_count"))
+            add(checks, f"mutant.{mid}.fail",
+                parsed.get("declared_fail") == 1,
+                parsed.get("declared_fail"))
+            add(checks, f"mutant.{mid}.line_count",
+                parsed.get("line_count") == 3,
+                parsed.get("line_count"))
+            add(checks, f"mutant.{mid}.accepted",
+                delta.get("accepted") is False, delta.get("accepted"))
+        elif want.get("accepted"):
+            add(checks, f"mutant.{mid}.status",
+                item.get("status") == "ACCEPTED", item.get("status"))
             entry = item.get("entry_result") or {}
             parsed = entry.get("parsed") or {}
             delta = item.get("delta") or {}
@@ -180,6 +199,8 @@ def check_mutants(checks: list, summary: dict | None, want: dict) -> None:
             add(checks, f"mutant.{mid}.accepted",
                 delta.get("accepted") is True, delta.get("accepted"))
         else:
+            add(checks, f"mutant.{mid}.status",
+                item.get("status") == "NOT_RUN", item.get("status"))
             add(checks, f"mutant.{mid}.reason", bool(item.get("reason")),
                 item.get("reason"))
 
@@ -400,7 +421,7 @@ def main() -> int:
                 "the real mutant run did not pass; later controls would be "
                 "misleading")
 
-        # Control source root: the REAL frozen tree with only the probe DPR
+        # Control source root: the REAL frozen tree with probe & consume DPRs
         # replaced, so every dependency/hash except the control is identical.
         frozen = Path(real_summary["run_root"]) / "frozen"
         control_root = out / "control-source"
@@ -408,8 +429,12 @@ def main() -> int:
         control_dpr = (control_root / "Tests" / "Probes" / "HB-JudgeProbe" /
                        "HB.JudgeProbe.dpr")
         shutil.copyfile(PROTOCOL_TEMPLATE, control_dpr)
+        control_consume_dpr = (control_root / "Tests" / "Probes" / "HB-JudgeProbe" /
+                               "HB.JudgeConsumeSample.dpr")
+        shutil.copyfile(PROTOCOL_TEMPLATE, control_consume_dpr)
         matrix["control_source_root"] = str(control_root)
         matrix["control_dpr_sha256"] = sha256_file(control_dpr)
+        matrix["control_consume_dpr_sha256"] = sha256_file(control_consume_dpr)
         print(f"control root: {control_root}")
 
         steps: list[dict] = []
@@ -437,6 +462,33 @@ def main() -> int:
             spec.update(extra)
             return spec
 
+        def consume_control_step(cid: str, consume_mode: str, **extra) -> dict:
+            spec = {
+                "id": cid, "kind": "CONTROL(protocol-consume)",
+                "source_root": control_root, "compiler": compiler,
+                "timeout": extra.pop("timeout", 300),
+                "evidence": cli_root / cid / "evidence",
+                "proc_timeout": 900,
+                "env": {
+                    "JUDGE_CONTROL_MODE": "legal-pass",
+                    "JUDGE_CONSUME_CONTROL_MODE": consume_mode,
+                },
+                "expect_exit": extra.pop("expect_exit", "one"),
+                "result": extra.pop("result", "FAIL"),
+                "failures": extra.pop("failures", 1),
+                "entries": {
+                    PROBE: {"classification": "PASS", "build": "PASS",
+                            "declared_count": 2, "declared_fail": 0,
+                            "result": "PASS", "validation_ok": True,
+                            "run_exit": 0},
+                },
+                "desktop": {"ok": True, "probe_build": "PASS"},
+            }
+            spec["entries"][CONSUME] = extra.pop("consume")
+            spec.update(extra)
+            return spec
+
+        # --- Probe protocol controls ---
         steps.append(control_step(
             "ctl-legal-pass", "legal-pass", expect_exit="zero",
             result="PASS", failures=0,
@@ -449,9 +501,39 @@ def main() -> int:
                    "declared_count": 1, "declared_fail": 1,
                    "result": "FAIL", "validation_ok": True, "run_exit": 1}))
         steps.append(control_step(
+            "ctl-duplicate-same", "duplicate-same",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 2, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
+            "ctl-pass-then-fail", "pass-then-fail",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 2, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
+            "ctl-fail-then-pass", "fail-then-pass",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 2, "declared_fail": 1,
+                   "result": "FAIL", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
             "ctl-contradictory", "contradictory",
             probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
                    "declared_count": 2, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
+            "ctl-result-mismatch", "result-mismatch",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 1, "declared_fail": 1,
+                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
+            "ctl-summary-result-mismatch", "summary-result-mismatch",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 1, "declared_fail": 0,
+                   "result": "FAIL", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
+            "ctl-trailing-fail", "trailing-fail",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 1, "declared_fail": 0,
                    "result": "PASS", "validation_ok": False, "run_exit": 0}))
         steps.append(control_step(
             "ctl-inflated", "inflated",
@@ -463,11 +545,6 @@ def main() -> int:
             "ctl-no-summary", "no-summary",
             probe={"classification": "NO_SUMMARY", "build": "PASS",
                    "validation_ok": False, "run_exit": 0}))
-        steps.append(control_step(
-            "ctl-result-mismatch", "result-mismatch",
-            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
-                   "declared_count": 1, "declared_fail": 1,
-                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
         steps.append(control_step(
             "ctl-exit-mismatch", "exit-mismatch",
             probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
@@ -491,6 +568,48 @@ def main() -> int:
                    "declared_count": 140, "declared_fail": 0,
                    "result": "PASS", "validation_ok": False},
             mutants={"status": "NOT_RUN", "accepted": False},
+            mutants_enabled=True, mutant_dir=str(mutant_dir)))
+
+        # --- Consume protocol controls (isomorphic / 同构) ---
+        steps.append(consume_control_step(
+            "ctl-consume-legal-pass", "legal-pass", expect_exit="zero",
+            result="PASS", failures=0,
+            consume={"classification": "PASS", "build": "PASS",
+                     "declared_count": 2, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": True, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-duplicate-same", "duplicate-same",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 2, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-pass-then-fail", "pass-then-fail",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 2, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-fail-then-pass", "fail-then-pass",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 2, "declared_fail": 1,
+                     "result": "FAIL", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-result-mismatch", "result-mismatch",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 1, "declared_fail": 1,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-trailing-fail", "trailing-fail",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 1, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+
+        # --- Mutant negative: legal baseline -> real mutant started -> 3 lines claiming 140 rejected ---
+        steps.append(control_step(
+            "ctl-mutant-inflated", "mutant-inflated", failures=1,
+            probe={"classification": "PASS", "build": "PASS",
+                   "declared_count": 2, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": True, "run_exit": 0},
+            mutants={"status": "FAIL", "accepted": False, "rejected": True},
             mutants_enabled=True, mutant_dir=str(mutant_dir)))
 
         # Build-stage controls: a protocol-only toolchain, same real source.
