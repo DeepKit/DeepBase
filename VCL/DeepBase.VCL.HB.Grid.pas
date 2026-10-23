@@ -114,6 +114,34 @@ type
     FExportedGridProvider: TObject;
     FRegisteredProviders: TList<TObject>;
 
+    // GDI+ Resources Cache
+    FGdiResourcesValid: Boolean;
+    FLastThemeRevision: Int64;
+    FLastDPI: Integer;
+    FBrushBg: TGPSolidBrush;
+    FPenBorder: TGPPen;
+    FFontFamily: TGPFontFamily;
+    FFontHdr: TGPFont;
+    FFontCell: TGPFont;
+    FFontEmptyTitle: TGPFont;
+    FFontEmptyHint: TGPFont;
+    FBrushHdr: TGPSolidBrush;
+    FBrushRowAlt: TGPSolidBrush;
+    FBrushSel: TGPSolidBrush;
+    FBrushInk: TGPSolidBrush;
+    FBrushMuted: TGPSolidBrush;
+    FBrushWarning: TGPSolidBrush;
+    FBrushPrimary: TGPSolidBrush;
+    FBrushSurface: TGPSolidBrush;
+    FBrushSunken: TGPSolidBrush;
+    FPenFocus: TGPPen;
+    FPenOnPrimary: TGPPen;
+    FStrFmtNear: TGPStringFormat;
+    FStrFmtFar: TGPStringFormat;
+    FStrFmtCenter: TGPStringFormat;
+    procedure EnsureGdiPlusResources;
+    procedure FreeGdiPlusResources;
+
     procedure SetDataState(const Value: THbDataState);
     function MakeCellKey(ARow, ACol: Integer): Int64; inline;
     function CellBounds(ARow, ACol: Integer): TRect;
@@ -142,7 +170,11 @@ type
     procedure WMLButtonDblClk(var Message: TWMLButtonDblClk); message WM_LBUTTONDBLCLK;
     procedure WMChar(var Message: TWMChar); message WM_CHAR;
     procedure WMGetObject(var Message: TMessage); message WM_GETOBJECT;
+    {$IF COMPILERVERSION >= 37.0}
     function InitUIAutomationProvider: IRawElementProviderSimple; override;
+    {$ELSE}
+    function InitUIAutomationProvider: IRawElementProviderSimple; virtual;
+    {$IFEND}
 
     // IHbAutomationHost
     procedure RegisterProvider(AProvider: TObject);
@@ -306,6 +338,7 @@ destructor THbDataGrid.Destroy;
 var
   Prov: TObject;
 begin
+  FreeGdiPlusResources;
   if Assigned(FRegisteredProviders) then
   begin
     for Prov in FRegisteredProviders.ToArray do
@@ -321,6 +354,84 @@ begin
   FSelectedRows.Free;
   FColumns.Free;
   inherited Destroy;
+end;
+
+procedure THbDataGrid.FreeGdiPlusResources;
+begin
+  FreeAndNil(FStrFmtCenter);
+  FreeAndNil(FStrFmtFar);
+  FreeAndNil(FStrFmtNear);
+  FreeAndNil(FPenOnPrimary);
+  FreeAndNil(FPenFocus);
+  FreeAndNil(FBrushSunken);
+  FreeAndNil(FBrushSurface);
+  FreeAndNil(FBrushPrimary);
+  FreeAndNil(FBrushWarning);
+  FreeAndNil(FBrushMuted);
+  FreeAndNil(FBrushInk);
+  FreeAndNil(FBrushSel);
+  FreeAndNil(FBrushRowAlt);
+  FreeAndNil(FBrushHdr);
+  FreeAndNil(FFontEmptyHint);
+  FreeAndNil(FFontEmptyTitle);
+  FreeAndNil(FFontCell);
+  FreeAndNil(FFontHdr);
+  FreeAndNil(FFontFamily);
+  FreeAndNil(FPenBorder);
+  FreeAndNil(FBrushBg);
+  FGdiResourcesValid := False;
+end;
+
+procedure THbDataGrid.EnsureGdiPlusResources;
+var
+  Tokens: THbTokens;
+  CurrentDPI: Integer;
+  Rev: Int64;
+begin
+  Tokens := THbTheme.Tokens;
+  Rev := THbTheme.TokenRevision;
+  CurrentDPI := CurrentPPI;
+  if FGdiResourcesValid and (FLastThemeRevision = Rev) and (FLastDPI = CurrentDPI) then
+    Exit;
+
+  FreeGdiPlusResources;
+
+  FBrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
+  FPenBorder := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
+  FFontFamily := TGPFontFamily.Create(Tokens.FontFamily);
+  FFontHdr := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
+  FFontCell := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
+  FFontEmptyTitle := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
+  FFontEmptyHint := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
+
+  FBrushHdr := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
+  FBrushRowAlt := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
+  FBrushSel := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary, 40));
+  FBrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
+  FBrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
+  FBrushWarning := TGPSolidBrush.Create(MakeColor(255, 245, 158, 11));
+  FBrushPrimary := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
+  FBrushSurface := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
+  FBrushSunken := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
+
+  FPenFocus := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2.0);
+  FPenOnPrimary := TGPPen.Create(ColorToARGB(Tokens.OnPrimary), 1.6);
+
+  FStrFmtNear := TGPStringFormat.Create;
+  FStrFmtNear.SetAlignment(StringAlignmentNear);
+  FStrFmtNear.SetLineAlignment(StringAlignmentCenter);
+
+  FStrFmtFar := TGPStringFormat.Create;
+  FStrFmtFar.SetAlignment(StringAlignmentFar);
+  FStrFmtFar.SetLineAlignment(StringAlignmentCenter);
+
+  FStrFmtCenter := TGPStringFormat.Create;
+  FStrFmtCenter.SetAlignment(StringAlignmentCenter);
+  FStrFmtCenter.SetLineAlignment(StringAlignmentCenter);
+
+  FLastThemeRevision := Rev;
+  FLastDPI := CurrentDPI;
+  FGdiResourcesValid := True;
 end;
 
 /// <summary>
@@ -435,7 +546,7 @@ begin
   SI.nMax := Max(0, FRowCount - 1);
   SI.nPage := VisRows;
   SI.nPos := FScrollTopRow;
-  SetScrollInfo(Handle, SB_VERT, SI, True);
+  SetScrollInfo(Handle, SB_VERT, SI, False);
 end;
 
 procedure THbDataGrid.ScrollToRow(ARow: Integer);
@@ -1160,11 +1271,6 @@ procedure THbDataGrid.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushBg, BrushHdr, BrushRowAlt, BrushSel, BrushInk, BrushMuted, BrushTrack, BrushFill, BrushWarning: TGPSolidBrush;
-  PenBorder, PenDiv, PenRowDiv, PenFocus: TGPPen;
-  FontFamily: TGPFontFamily;
-  FontHdr, FontCell, FontEmptyTitle, FontEmptyHint: TGPFont;
-  StrFmtNear, StrFmtFar, StrFmtCenter: TGPStringFormat;
   CurX, CurY, FillW: Single;
   C, R, VisibleRows: Integer;
   Col: THbGridColumnDef;
@@ -1178,6 +1284,7 @@ var
   EmptyRect: TGPRectF;
   Pts: array[0..2] of TGPPointF;
 begin
+  EnsureGdiPlusResources;
   Tokens := THbTheme.Tokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try
@@ -1185,301 +1292,193 @@ begin
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
     // Background
-    BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-    PenBorder := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
-    try
-      Graphics.FillRectangle(BrushBg, 0, 0, Width, Height);
-      Graphics.DrawRectangle(PenBorder, 0.5, 0.5, Width - 1.0, Height - 1.0);
-    finally
-      PenBorder.Free;
-      BrushBg.Free;
+    Graphics.FillRectangle(FBrushBg, 0, 0, Width, Height);
+    Graphics.DrawRectangle(FPenBorder, 0.5, 0.5, Width - 1.0, Height - 1.0);
+
+    // 1. Draw Header
+    HdrRect := MakeRect(0.0, 0.0, Single(Width), Single(FHeaderHeight));
+    Graphics.FillRectangle(FBrushHdr, HdrRect);
+
+    CurX := 0.0;
+    for C := 0 to FColumns.Count - 1 do
+    begin
+      if not FColumns[C].Visible then
+        Continue;
+
+      Col := FColumns[C];
+      ColRect := MakeRect(CurX + 8.0, 0.0, Single(Col.Width) - 16.0, Single(FHeaderHeight));
+
+      // Draw Title & Sort Arrow
+      SortSymbol := '';
+      if Col.SortOrder = gsoAscending then
+        SortSymbol := ' ▲'
+      else if Col.SortOrder = gsoDescending then
+        SortSymbol := ' ▼';
+
+      Graphics.DrawString(Col.Title + SortSymbol, Length(Col.Title + SortSymbol),
+        FFontHdr, ColRect, FStrFmtNear, FBrushInk);
+
+      Graphics.DrawLine(FPenBorder, CurX + Col.Width, 0.0, CurX + Col.Width, Single(FHeaderHeight));
+      CurX := CurX + Col.Width;
     end;
 
-    FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
-    try
-      FontHdr := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
-      FontCell := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
-      FontEmptyTitle := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
-      FontEmptyHint := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
+    // 2. Draw Empty State if RowCount = 0
+    if FRowCount = 0 then
+    begin
+      EmptyRect := MakeRect(0.0, Single(FHeaderHeight) + 40.0, Single(Width), 60.0);
+      Graphics.DrawString(FEmptyStateTitle, Length(FEmptyStateTitle),
+        FFontEmptyTitle, EmptyRect, FStrFmtCenter, FBrushInk);
 
-      BrushHdr := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-      BrushRowAlt := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
-      BrushSel := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary, 40));
-      BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-      BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
-      BrushWarning := TGPSolidBrush.Create(MakeColor(255, 245, 158, 11)); // Amber 500 for unsaved
-      PenFocus := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2.0);
+      EmptyRect.Y := EmptyRect.Y + 28.0;
+      Graphics.DrawString(FEmptyStateHint, Length(FEmptyStateHint),
+        FFontEmptyHint, EmptyRect, FStrFmtCenter, FBrushMuted);
+      Exit;
+    end;
 
-      StrFmtNear := TGPStringFormat.Create;
-      StrFmtFar := TGPStringFormat.Create;
-      StrFmtCenter := TGPStringFormat.Create;
-      try
-        StrFmtNear.SetAlignment(StringAlignmentNear);
-        StrFmtNear.SetLineAlignment(StringAlignmentCenter);
-        StrFmtFar.SetAlignment(StringAlignmentFar);
-        StrFmtFar.SetLineAlignment(StringAlignmentCenter);
-        StrFmtCenter.SetAlignment(StringAlignmentCenter);
-        StrFmtCenter.SetLineAlignment(StringAlignmentCenter);
+    // 3. Draw Virtual Rows
+    if FRowHeight > 0 then
+      VisibleRows := (Height - FHeaderHeight) div FRowHeight + 2
+    else
+      VisibleRows := 0;
 
-        // 1. Draw Header
-        HdrRect := MakeRect(0.0, 0.0, Single(Width), Single(FHeaderHeight));
-        Graphics.FillRectangle(BrushHdr, HdrRect);
+    for R := FScrollTopRow to FScrollTopRow + VisibleRows do
+    begin
+      if R >= FRowCount then
+        Break;
 
-        CurX := 0.0;
-        for C := 0 to FColumns.Count - 1 do
-        begin
-          if not FColumns[C].Visible then
-            Continue;
+      CurY := FHeaderHeight + (R - FScrollTopRow) * FRowHeight;
+      RowRect := MakeRect(0.0, CurY, Single(Width), Single(FRowHeight));
 
-          Col := FColumns[C];
-          ColRect := MakeRect(CurX + 8.0, 0.0, Single(Col.Width) - 16.0, Single(FHeaderHeight));
+      // Selection / Alternating background
+      if FSelectedRows.Contains(R) then
+        Graphics.FillRectangle(FBrushSel, RowRect)
+      else if (R mod 2 = 1) then
+        Graphics.FillRectangle(FBrushRowAlt, RowRect);
 
-          // Draw Title & Sort Arrow
-          SortSymbol := '';
-          if Col.SortOrder = gsoAscending then
-            SortSymbol := ' ▲'
-          else if Col.SortOrder = gsoDescending then
-            SortSymbol := ' ▼';
+      // Cells
+      CurX := 0.0;
+      for C := 0 to FColumns.Count - 1 do
+      begin
+        if not FColumns[C].Visible then
+          Continue;
 
-          Graphics.DrawString(Col.Title + SortSymbol, Length(Col.Title + SortSymbol),
-            FontHdr, ColRect, StrFmtNear, BrushInk);
+        Col := FColumns[C];
+        CellText := GetCellTextEffective(R, C);
+        CellFloat := 0.0;
+        CellBool := False;
 
-          PenDiv := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
-          try
-            Graphics.DrawLine(PenDiv, CurX + Col.Width, 0.0, CurX + Col.Width, Single(FHeaderHeight));
-          finally
-            PenDiv.Free;
-          end;
-          CurX := CurX + Col.Width;
-        end;
+        if Assigned(FOnGetCellBool) then
+          FOnGetCellBool(Self, R, C, CellBool)
+        else if CellText <> '' then
+          CellBool := SameText(CellText, '1') or SameText(CellText, 'true') or SameText(CellText, 'on');
 
-        // 2. Draw Empty State if RowCount = 0
-        if FRowCount = 0 then
-        begin
-          EmptyRect := MakeRect(0.0, Single(FHeaderHeight) + 40.0, Single(Width), 60.0);
-          Graphics.DrawString(FEmptyStateTitle, Length(FEmptyStateTitle),
-            FontEmptyTitle, EmptyRect, StrFmtCenter, BrushInk);
-
-          EmptyRect.Y := EmptyRect.Y + 28.0;
-          Graphics.DrawString(FEmptyStateHint, Length(FEmptyStateHint),
-            FontEmptyHint, EmptyRect, StrFmtCenter, BrushMuted);
-          Exit;
-        end;
-
-        // 3. Draw Virtual Rows
-        if FRowHeight > 0 then
-          VisibleRows := (Height - FHeaderHeight) div FRowHeight + 2
-        else
-          VisibleRows := 0;
-
-        for R := FScrollTopRow to FScrollTopRow + VisibleRows do
-        begin
-          if R >= FRowCount then
-            Break;
-
-          CurY := FHeaderHeight + (R - FScrollTopRow) * FRowHeight;
-          RowRect := MakeRect(0.0, CurY, Single(Width), Single(FRowHeight));
-
-          // Selection / Alternating background
-          if FSelectedRows.Contains(R) then
-            Graphics.FillRectangle(BrushSel, RowRect)
-          else if (R mod 2 = 1) then
-            Graphics.FillRectangle(BrushRowAlt, RowRect);
-
-          // Cells
-          CurX := 0.0;
-          for C := 0 to FColumns.Count - 1 do
+        case Col.ColType of
+          gctToggleSwitch:
           begin
-            if not FColumns[C].Visible then
-              Continue;
-
-            Col := FColumns[C];
-            CellText := GetCellTextEffective(R, C);
-            CellFloat := 0.0;
-            CellBool := False;
-
-            if Assigned(FOnGetCellBool) then
-              FOnGetCellBool(Self, R, C, CellBool)
-            else if CellText <> '' then
-              CellBool := SameText(CellText, '1') or SameText(CellText, 'true') or SameText(CellText, 'on');
-
-            case Col.ColType of
-              gctToggleSwitch:
-              begin
-                PillR := MakeRect(CurX + 8.0, CurY + (FRowHeight - 18.0) * 0.5, 32.0, 18.0);
-                Path := CreateRoundRectPath(PillR, 9.0);
-                try
-                  if CellBool then
-                    BrushFill := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary))
-                  else
-                    BrushFill := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-                  try
-                    Graphics.FillPath(BrushFill, Path);
-                  finally
-                    BrushFill.Free;
-                  end;
-
-                  if not CellBool then
-                  begin
-                    PenDiv := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
-                    try
-                      Graphics.DrawPath(PenDiv, Path);
-                    finally
-                      PenDiv.Free;
-                    end;
-                  end;
-                finally
-                  Path.Free;
-                end;
-
-                KnobDiameter := 14.0;
-                KnobY := PillR.Y + 2.0;
-                if CellBool then
-                  KnobX := PillR.X + PillR.Width - KnobDiameter - 2.0
-                else
-                  KnobX := PillR.X + 2.0;
-
-                BrushFill := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
-                try
-                  Graphics.FillEllipse(BrushFill, KnobX, KnobY, KnobDiameter, KnobDiameter);
-                finally
-                  BrushFill.Free;
-                end;
-
-                if CellText <> '' then
-                begin
-                  CellRect := MakeRect(CurX + 46.0, CurY, Single(Col.Width) - 50.0, Single(FRowHeight));
-                  Graphics.DrawString(CellText, Length(CellText), FontCell, CellRect, StrFmtNear, BrushInk);
-                end;
-              end;
-
-              gctCheckbox:
-              begin
-                BoxSz := 16.0;
-                BoxR := MakeRect(CurX + 8.0, CurY + (FRowHeight - BoxSz) * 0.5, BoxSz, BoxSz);
-                Path := CreateRoundRectPath(BoxR, 3.0);
-                try
-                  if CellBool then
-                  begin
-                    BrushFill := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-                    try
-                      Graphics.FillPath(BrushFill, Path);
-                    finally
-                      BrushFill.Free;
-                    end;
-
-                    PenDiv := TGPPen.Create(ColorToARGB(Tokens.OnPrimary), 1.6);
-                    try
-                      Graphics.DrawLine(PenDiv, BoxR.X + 3.5, BoxR.Y + 8.5, BoxR.X + 7.0, BoxR.Y + 12.0);
-                      Graphics.DrawLine(PenDiv, BoxR.X + 7.0, BoxR.Y + 12.0, BoxR.X + 12.5, BoxR.Y + 4.5);
-                    finally
-                      PenDiv.Free;
-                    end;
-                  end
-                  else
-                  begin
-                    BrushFill := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
-                    try
-                      Graphics.FillPath(BrushFill, Path);
-                    finally
-                      BrushFill.Free;
-                    end;
-
-                    PenDiv := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
-                    try
-                      Graphics.DrawPath(PenDiv, Path);
-                    finally
-                      PenDiv.Free;
-                    end;
-                  end;
-                finally
-                  Path.Free;
-                end;
-
-                if CellText <> '' then
-                begin
-                  CellRect := MakeRect(CurX + 30.0, CurY, Single(Col.Width) - 34.0, Single(FRowHeight));
-                  Graphics.DrawString(CellText, Length(CellText), FontCell, CellRect, StrFmtNear, BrushInk);
-                end;
-              end;
-
-              gctHeatBar:
-              begin
-                if Assigned(FOnGetCellFloat) then
-                  FOnGetCellFloat(Self, R, C, CellFloat);
-
-                BarTrack := MakeRect(CurX + 8.0, CurY + FRowHeight - 8.0, Single(Col.Width) - 16.0, 4.0);
-                BrushTrack := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-                BrushFill := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-                try
-                  Graphics.FillRectangle(BrushTrack, BarTrack);
-                  FillW := (Single(Col.Width) - 16.0) * (EnsureRange(CellFloat, 0.0, 100.0) / 100.0);
-                  if FillW > 0 then
-                    Graphics.FillRectangle(BrushFill, CurX + 8.0, CurY + FRowHeight - 8.0, FillW, 4.0);
-                finally
-                  BrushFill.Free;
-                  BrushTrack.Free;
-                end;
-
-                CellRect := MakeRect(CurX + 8.0, CurY, Single(Col.Width) - 16.0, Single(FRowHeight));
-                Graphics.DrawString(CellText, Length(CellText), FontCell, CellRect, StrFmtNear, BrushInk);
-              end;
-
+            PillR := MakeRect(CurX + 8.0, CurY + (FRowHeight - 18.0) * 0.5, 32.0, 18.0);
+            Path := CreateRoundRectPath(PillR, 9.0);
+            try
+              if CellBool then
+                Graphics.FillPath(FBrushPrimary, Path)
               else
               begin
-                CellRect := MakeRect(CurX + 8.0, CurY, Single(Col.Width) - 16.0, Single(FRowHeight));
-                if not (FEditor.Visible and FEditState.IsEditing and
-                        (FEditState.Row = R) and (FEditState.Col = C)) then
-                  Graphics.DrawString(CellText, Length(CellText), FontCell, CellRect, StrFmtNear, BrushInk);
+                Graphics.FillPath(FBrushSunken, Path);
+                Graphics.DrawPath(FPenBorder, Path);
               end;
+            finally
+              Path.Free;
             end;
 
-            // Draw Unsaved Changes Marker (Amber Corner Triangle)
-            if IsCellUnsaved(R, C) then
+            KnobDiameter := 14.0;
+            KnobY := PillR.Y + 2.0;
+            if CellBool then
+              KnobX := PillR.X + PillR.Width - KnobDiameter - 2.0
+            else
+              KnobX := PillR.X + 2.0;
+
+            Graphics.FillEllipse(FBrushSurface, KnobX, KnobY, KnobDiameter, KnobDiameter);
+
+            if CellText <> '' then
             begin
-              Pts[0] := MakePoint(CurX + Col.Width - 7.0, CurY);
-              Pts[1] := MakePoint(CurX + Col.Width - 1.0, CurY);
-              Pts[2] := MakePoint(CurX + Col.Width - 1.0, CurY + 6.0);
-              Graphics.FillPolygon(BrushWarning, PGPPointF(@Pts[0]), 3);
+              CellRect := MakeRect(CurX + 46.0, CurY, Single(Col.Width) - 50.0, Single(FRowHeight));
+              Graphics.DrawString(CellText, Length(CellText), FFontCell, CellRect, FStrFmtNear, FBrushInk);
             end;
-
-            // Draw Active Editing Focus Ring
-            if FEditState.IsEditing and (FEditState.Row = R) and (FEditState.Col = C) then
-            begin
-              Graphics.DrawRectangle(PenFocus, CurX + 1.0, CurY + 1.0, Single(Col.Width) - 2.0, Single(FRowHeight) - 2.0);
-            end;
-
-            CurX := CurX + Col.Width;
           end;
 
-          // Bottom border
-          PenRowDiv := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
-          try
-            Graphics.DrawLine(PenRowDiv, 0.0, CurY + FRowHeight, Single(Width), CurY + FRowHeight);
-          finally
-            PenRowDiv.Free;
+          gctCheckbox:
+          begin
+            BoxSz := 16.0;
+            BoxR := MakeRect(CurX + 8.0, CurY + (FRowHeight - BoxSz) * 0.5, BoxSz, BoxSz);
+            Path := CreateRoundRectPath(BoxR, 3.0);
+            try
+              if CellBool then
+              begin
+                Graphics.FillPath(FBrushPrimary, Path);
+                Graphics.DrawLine(FPenOnPrimary, BoxR.X + 3.5, BoxR.Y + 8.5, BoxR.X + 7.0, BoxR.Y + 12.0);
+                Graphics.DrawLine(FPenOnPrimary, BoxR.X + 7.0, BoxR.Y + 12.0, BoxR.X + 12.5, BoxR.Y + 4.5);
+              end
+              else
+              begin
+                Graphics.FillPath(FBrushSurface, Path);
+                Graphics.DrawPath(FPenBorder, Path);
+              end;
+            finally
+              Path.Free;
+            end;
+
+            if CellText <> '' then
+            begin
+              CellRect := MakeRect(CurX + 30.0, CurY, Single(Col.Width) - 34.0, Single(FRowHeight));
+              Graphics.DrawString(CellText, Length(CellText), FFontCell, CellRect, FStrFmtNear, FBrushInk);
+            end;
+          end;
+
+          gctHeatBar:
+          begin
+            if Assigned(FOnGetCellFloat) then
+              FOnGetCellFloat(Self, R, C, CellFloat);
+
+            BarTrack := MakeRect(CurX + 8.0, CurY + FRowHeight - 8.0, Single(Col.Width) - 16.0, 4.0);
+            Graphics.FillRectangle(FBrushSunken, BarTrack);
+            FillW := (Single(Col.Width) - 16.0) * (EnsureRange(CellFloat, 0.0, 100.0) / 100.0);
+            if FillW > 0 then
+              Graphics.FillRectangle(FBrushPrimary, CurX + 8.0, CurY + FRowHeight - 8.0, FillW, 4.0);
+
+            CellRect := MakeRect(CurX + 8.0, CurY, Single(Col.Width) - 16.0, Single(FRowHeight));
+            Graphics.DrawString(CellText, Length(CellText), FFontCell, CellRect, FStrFmtNear, FBrushInk);
+          end;
+
+          else
+          begin
+            CellRect := MakeRect(CurX + 8.0, CurY, Single(Col.Width) - 16.0, Single(FRowHeight));
+            if not (FEditor.Visible and FEditState.IsEditing and
+                    (FEditState.Row = R) and (FEditState.Col = C)) then
+              Graphics.DrawString(CellText, Length(CellText), FFontCell, CellRect, FStrFmtNear, FBrushInk);
           end;
         end;
 
-      finally
-        PenFocus.Free;
-        BrushWarning.Free;
-        StrFmtCenter.Free;
-        StrFmtFar.Free;
-        StrFmtNear.Free;
-        BrushMuted.Free;
-        BrushInk.Free;
-        BrushSel.Free;
-        BrushRowAlt.Free;
-        BrushHdr.Free;
-        FontEmptyHint.Free;
-        FontEmptyTitle.Free;
-        FontCell.Free;
-        FontHdr.Free;
+        // Draw Unsaved Changes Marker (Amber Corner Triangle)
+        if IsCellUnsaved(R, C) then
+        begin
+          Pts[0] := MakePoint(CurX + Col.Width - 7.0, CurY);
+          Pts[1] := MakePoint(CurX + Col.Width - 1.0, CurY);
+          Pts[2] := MakePoint(CurX + Col.Width - 1.0, CurY + 6.0);
+          Graphics.FillPolygon(FBrushWarning, PGPPointF(@Pts[0]), 3);
+        end;
+
+        // Draw Active Editing Focus Ring
+        if FEditState.IsEditing and (FEditState.Row = R) and (FEditState.Col = C) then
+        begin
+          Graphics.DrawRectangle(FPenFocus, CurX + 1.0, CurY + 1.0, Single(Col.Width) - 2.0, Single(FRowHeight) - 2.0);
+        end;
+
+        CurX := CurX + Col.Width;
       end;
-    finally
-      FontFamily.Free;
+
+      // Bottom border
+      Graphics.DrawLine(FPenBorder, 0.0, CurY + FRowHeight, Single(Width), CurY + FRowHeight);
     end;
+
   finally
     Graphics.Free;
   end;

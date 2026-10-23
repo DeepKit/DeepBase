@@ -1,0 +1,2359 @@
+diff --git a/Core/DeepBase.HB.Command.Router.pas b/Core/DeepBase.HB.Command.Router.pas
+index 1bd34041..c85440d1 100644
+--- a/Core/DeepBase.HB.Command.Router.pas
++++ b/Core/DeepBase.HB.Command.Router.pas
+@@ -56,9 +56,12 @@ type
+     IsPublic: Boolean;
+     IsDevOnly: Boolean;
+     Source: IHbCommandSource;
++    // 每次登记都拿一个新的注册身份（单调递增）。同 ID、同源、同属性重新登记
++    // 也是另一次注册；执行前只认这个身份，不靠属性相等推断旧绑定仍有效。
++    RegistrationId: Int64;
+     class function Create(const AItem: THbCommandItem; APriority: THbCommandPriority;
+       const AScopeId: string; APublic, ADevOnly: Boolean;
+-      ASource: IHbCommandSource): THbRegisteredCommand; static;
++      ASource: IHbCommandSource; ARegistrationId: Int64): THbRegisteredCommand; static;
+     function ScopeApplies(const AActiveScopeId: string): Boolean;
+     function SourceApplies(AIsReleaseBuild: Boolean): Boolean;
+   end;
+@@ -88,19 +91,25 @@ type
+     FShortcutMap: TDictionary<string, string>; // Normalized Shortcut -> CommandID
+     FProviders: TList<IHbCommandProvider>;
+     FIsReleaseBuild: Boolean;
+-    // 每次注册/注销/清理/提供者变更都推进代次；派发在锁外执行前据此复验
+-    // 「我拿到的绑定仍然是当前注册版本」，旧快照不得触发执行。
++    // 每次注册/注销/清理/提供者变更都推进代次，供调用方观察登记表是否变化。
++    // 执行与否不靠计数器重试判定，而是在执行前核对登记的注册身份。
+     FGeneration: Int64;
++    FNextRegistrationId: Int64;
+ 
+     function NormalizeShortcut(const AShortcutText: string): string;
+     function MakeConflictKey(const AShortcut, AScopeId: string; APriority: THbCommandPriority): string;
+     function TryResolveShortcut(const ANormalizedShortcut: string; const AActiveScopeId: string;
+-      out ABinding: THbRegisteredCommand; out AGeneration: Int64;
+-      out AProviders: TArray<IHbCommandProvider>): Boolean;
++      out ABinding: THbRegisteredCommand; out AProviders: TArray<IHbCommandProvider>): Boolean;
+     function TryResolveCommand(const ACommandId: string; out ABinding: THbRegisteredCommand;
+-      out AGeneration: Int64; out AProviders: TArray<IHbCommandProvider>): Boolean;
+-    function ExecuteResolved(const ABinding: THbRegisteredCommand;
+-      const AProviders: TArray<IHbCommandProvider>; const APayload: string): Boolean;
++      out AProviders: TArray<IHbCommandProvider>): Boolean;
++    // 执行的有效时点：即将调用 Execute 的那一刻，登记表里该命令必须仍然是解析
++    // 快照捕获的那一次注册（按 RegistrationId 判定，属性相等不代表同一份注册）。
++    function BindingStillCurrent(const ABinding: THbRegisteredCommand): Boolean;
++    function ExecuteViaProviders(const ACommandId: string; const APayload: string;
++      const AProviders: TArray<IHbCommandProvider>): Boolean;
++    function ExecuteBinding(const ABinding: THbRegisteredCommand;
++      const AProviders: TArray<IHbCommandProvider>; const APayload: string;
++      const AActiveScopeId: string): Boolean;
+   public
+     constructor Create(AIsRelease: Boolean = False);
+     destructor Destroy; override;
+@@ -147,7 +156,7 @@ implementation
+ 
+ class function THbRegisteredCommand.Create(const AItem: THbCommandItem;
+   APriority: THbCommandPriority; const AScopeId: string; APublic, ADevOnly: Boolean;
+-  ASource: IHbCommandSource): THbRegisteredCommand;
++  ASource: IHbCommandSource; ARegistrationId: Int64): THbRegisteredCommand;
+ begin
+   Result.Item := AItem;
+   Result.Priority := APriority;
+@@ -155,6 +164,7 @@ begin
+   Result.IsPublic := APublic;
+   Result.IsDevOnly := ADevOnly;
+   Result.Source := ASource;
++  Result.RegistrationId := ARegistrationId;
+ end;
+ 
+ function THbRegisteredCommand.ScopeApplies(const AActiveScopeId: string): Boolean;
+@@ -201,6 +211,7 @@ begin
+   FCommands := TDictionary<string, THbRegisteredCommand>.Create;
+   FShortcutMap := TDictionary<string, string>.Create;
+   FProviders := TList<IHbCommandProvider>.Create;
++  FNextRegistrationId := 0;
+ end;
+ 
+ destructor THbCommandRouter.Destroy;
+@@ -299,8 +310,9 @@ begin
+     Item.LastUsedAt := Now;
+     Item.Payload := '';
+ 
++    Inc(FNextRegistrationId);
+     RegCmd := THbRegisteredCommand.Create(
+-      Item, APriority, AScopeId, AIsPublic, AIsDevOnly, ASource
++      Item, APriority, AScopeId, AIsPublic, AIsDevOnly, ASource, FNextRegistrationId
+     );
+ 
+     FCommands.AddOrSetValue(ACommandId, RegCmd);
+@@ -501,7 +513,7 @@ end;
+ 
+ function THbCommandRouter.TryResolveShortcut(const ANormalizedShortcut: string;
+   const AActiveScopeId: string; out ABinding: THbRegisteredCommand;
+-  out AGeneration: Int64; out AProviders: TArray<IHbCommandProvider>): Boolean;
++  out AProviders: TArray<IHbCommandProvider>): Boolean;
+ var
+   P: THbCommandPriority;
+   CmdId: string;
+@@ -516,7 +528,6 @@ begin
+            MakeConflictKey(ANormalizedShortcut, AActiveScopeId, P), CmdId) and
+          FCommands.TryGetValue(CmdId, ABinding) then
+       begin
+-        AGeneration := FGeneration;
+         AProviders := FProviders.ToArray;
+         Exit(True);
+       end;
+@@ -524,7 +535,6 @@ begin
+            MakeConflictKey(ANormalizedShortcut, '', P), CmdId) and
+          FCommands.TryGetValue(CmdId, ABinding) then
+       begin
+-        AGeneration := FGeneration;
+         AProviders := FProviders.ToArray;
+         Exit(True);
+       end;
+@@ -535,16 +545,13 @@ begin
+ end;
+ 
+ function THbCommandRouter.TryResolveCommand(const ACommandId: string;
+-  out ABinding: THbRegisteredCommand; out AGeneration: Int64;
++  out ABinding: THbRegisteredCommand;
+   out AProviders: TArray<IHbCommandProvider>): Boolean;
+ begin
+-  Result := False;
+   SetLength(AProviders, 0);
+   FLock.Enter;
+   try
+     Result := FCommands.TryGetValue(ACommandId, ABinding);
+-    if Result then
+-      AGeneration := FGeneration;
+     AProviders := FProviders.ToArray;
+   finally
+     FLock.Leave;
+@@ -552,29 +559,34 @@ begin
+ end;
+ 
+ /// <summary>
+-/// Runs a resolved binding outside the registration lock. Applicability and
+-/// execution both go to the command source (or, for provider-owned commands, to
+-/// the provider list); the router never carries executable state of its own.
++/// 只读登记表核对，锁内不做任何外部回调：解析快照与当前注册必须是同一次登记。
++/// 注销、同 ID 替换、甚至同源同 ID 同属性的重新登记都会拿到新的 RegistrationId，
++/// 因此旧快照一律判失效；属性相等不作为旧绑定仍有效的证据。
+ /// </summary>
+-function THbCommandRouter.ExecuteResolved(const ABinding: THbRegisteredCommand;
+-  const AProviders: TArray<IHbCommandProvider>; const APayload: string): Boolean;
++function THbCommandRouter.BindingStillCurrent(const ABinding: THbRegisteredCommand): Boolean;
+ var
+-  Source: IHbCommandSource;
+-  Prov: IHbCommandProvider;
++  Current: THbRegisteredCommand;
+ begin
+-  Source := ABinding.Source;
+-  if Assigned(Source) then
+-  begin
+-    if not Source.CanExecute(ABinding.Item.CommandID) then
++  FLock.Enter;
++  try
++    if not FCommands.TryGetValue(ABinding.Item.CommandID, Current) then
+       Exit(False);
+-    Source.Execute(ABinding.Item.CommandID, APayload);
+-    Exit(True);
++    Result := (Current.RegistrationId = ABinding.RegistrationId) and
++              (ABinding.RegistrationId <> 0);
++  finally
++    FLock.Leave;
+   end;
++end;
+ 
++function THbCommandRouter.ExecuteViaProviders(const ACommandId: string;
++  const APayload: string; const AProviders: TArray<IHbCommandProvider>): Boolean;
++var
++  Prov: IHbCommandProvider;
++begin
+   for Prov in AProviders do
+   begin
+     try
+-      Prov.ExecuteCommand(ABinding.Item.CommandID, APayload);
++      Prov.ExecuteCommand(ACommandId, APayload);
+       Exit(True);
+     except
+       // 外部命令源故障只影响该源，继续按注册顺序尝试其余命令源
+@@ -583,6 +595,43 @@ begin
+   Result := False;
+ end;
+ 
++/// <summary>
++/// The one execution path every entry shares: scope applicability and current-build
++/// applicability, then the source's own CanExecute, then the final registration
++/// identity check immediately before Execute. External callbacks run outside the
++/// registration lock and may re-enter it to unregister, replace or re-scope the
++/// command, so a stale snapshot never gets to run.
++/// </summary>
++function THbCommandRouter.ExecuteBinding(const ABinding: THbRegisteredCommand;
++  const AProviders: TArray<IHbCommandProvider>; const APayload: string;
++  const AActiveScopeId: string): Boolean;
++var
++  Source: IHbCommandSource;
++begin
++  if not ABinding.ScopeApplies(AActiveScopeId) then
++    Exit(False);
++  if not ABinding.SourceApplies(FIsReleaseBuild) then
++    Exit(False);
++
++  Source := ABinding.Source;
++  if not Assigned(Source) then
++  begin
++    if not BindingStillCurrent(ABinding) then
++      Exit(False);
++    Exit(ExecuteViaProviders(ABinding.Item.CommandID, APayload, AProviders));
++  end;
++
++  if not Source.CanExecute(ABinding.Item.CommandID) then
++    Exit(False);
++
++  if (not BindingStillCurrent(ABinding)) or
++     (not ABinding.SourceApplies(FIsReleaseBuild)) then
++    Exit(False);
++
++  Source.Execute(ABinding.Item.CommandID, APayload);
++  Result := True;
++end;
++
+ function THbCommandRouter.DispatchShortcut(const AShortcutText: string;
+   const AActiveScopeId: string; AIsIMEActive: Boolean;
+   AIsEditorFocused: Boolean): Boolean;
+@@ -590,10 +639,7 @@ var
+   NormShortcut: string;
+   Binding: THbRegisteredCommand;
+   Providers: TArray<IHbCommandProvider>;
+-  Generation, CurrentGeneration: Int64;
+ begin
+-  Result := False;
+-
+   // Rule 1: Never intercept during active IME composition
+   if AIsIMEActive then
+     Exit(False);
+@@ -615,20 +661,10 @@ begin
+       Exit(False);
+   end;
+ 
+-  if not TryResolveShortcut(NormShortcut, AActiveScopeId, Binding, Generation, Providers) then
++  if not TryResolveShortcut(NormShortcut, AActiveScopeId, Binding, Providers) then
+     Exit(False);
+ 
+-  // 锁外执行前复验注册代次：绑定在解析之后被改过就重新解析，旧快照不得触发执行。
+-  CurrentGeneration := RegistrationGeneration;
+-  if CurrentGeneration <> Generation then
+-  begin
+-    if not TryResolveShortcut(NormShortcut, AActiveScopeId, Binding, Generation, Providers) then
+-      Exit(False);
+-    if RegistrationGeneration <> Generation then
+-      Exit(False);
+-  end;
+-
+-  Result := ExecuteResolved(Binding, Providers, '');
++  Result := ExecuteBinding(Binding, Providers, '', AActiveScopeId);
+ end;
+ 
+ function THbCommandRouter.ExecuteCommand(const ACommandId: string;
+@@ -636,33 +672,14 @@ function THbCommandRouter.ExecuteCommand(const ACommandId: string;
+ var
+   Binding: THbRegisteredCommand;
+   Providers: TArray<IHbCommandProvider>;
+-  Generation, CurrentGeneration: Int64;
+ begin
+-  if not TryResolveCommand(ACommandId, Binding, Generation, Providers) then
++  if not TryResolveCommand(ACommandId, Binding, Providers) then
+   begin
+     // 未在本路由器登记的命令只允许由唯一命令源（provider）执行
+-    for var Prov in Providers do
+-    begin
+-      try
+-        Prov.ExecuteCommand(ACommandId, APayload);
+-        Exit(True);
+-      except
+-        // 外部命令源故障不冒充成功，继续尝试其余命令源
+-      end;
+-    end;
+-    Exit(False);
+-  end;
+-
+-  CurrentGeneration := RegistrationGeneration;
+-  if CurrentGeneration <> Generation then
+-  begin
+-    if not TryResolveCommand(ACommandId, Binding, Generation, Providers) then
+-      Exit(False);
+-    if RegistrationGeneration <> Generation then
+-      Exit(False);
++    Exit(ExecuteViaProviders(ACommandId, APayload, Providers));
+   end;
+ 
+-  Result := ExecuteResolved(Binding, Providers, APayload);
++  Result := ExecuteBinding(Binding, Providers, APayload, '');
+ end;
+ 
+ function THbCommandRouter.ExecuteCommandInScope(const ACommandId: string;
+@@ -670,18 +687,11 @@ function THbCommandRouter.ExecuteCommandInScope(const ACommandId: string;
+ var
+   Binding: THbRegisteredCommand;
+   Providers: TArray<IHbCommandProvider>;
+-  Generation: Int64;
+ begin
+-  // 菜单/工具条/UIA 等入口带当前上下文执行：绑定仍在、且作用域对当前上下文适用才执行。
+-  if not TryResolveCommand(ACommandId, Binding, Generation, Providers) then
+-    Exit(False);
+-  if RegistrationGeneration <> Generation then
+-    Exit(False);
+-  if not Binding.ScopeApplies(AActiveScopeId) then
+-    Exit(False);
+-  if not Binding.SourceApplies(FIsReleaseBuild) then
++  // 菜单/工具条/UIA 等入口带当前上下文执行：与快捷键、搜索、直接执行走同一道门。
++  if not TryResolveCommand(ACommandId, Binding, Providers) then
+     Exit(False);
+-  Result := ExecuteResolved(Binding, Providers, APayload);
++  Result := ExecuteBinding(Binding, Providers, APayload, AActiveScopeId);
+ end;
+ 
+ end.
+diff --git a/Core/DeepBase.HB.Core.pas b/Core/DeepBase.HB.Core.pas
+index 182a1707..31fefae5 100644
+--- a/Core/DeepBase.HB.Core.pas
++++ b/Core/DeepBase.HB.Core.pas
+@@ -227,6 +227,9 @@ type
+     class var FListeners: TList<TNotifyEvent>;
+     class var FSettingsBridge: TObject;
+     class var FCachedDefaultFontFamily: string;
++    /// 令牌代次：任何会影响已缓存 GDI/画刷/字体令牌的变更都会递增它。
++    /// 缓存方以 (TokenRevision, PPI) 为键，而不是挑几个颜色字段做特例比较。
++    class var FTokenRevision: Int64;
+ 
+     class var FOverrides: TDictionary<string, THbTokens>;
+     class var FOverrideHook: THbOverrideHook;
+@@ -274,6 +277,7 @@ type
+     class procedure AddListener(AListener: TNotifyEvent); static;
+     class procedure RemoveListener(AListener: TNotifyEvent); static;
+     class procedure BroadcastChange; static;
++    class function TokenRevision: Int64; static;
+ 
+     class procedure AttachSettings(ASettings: TObject); static;
+   end;
+@@ -382,7 +386,7 @@ begin
+   Result.OnPrimary      := $FFFFFFFF;
+   Result.HeroGradFrom   := $FF78350F;
+   Result.HeroGradTo     := $FFF59E0B;
+-  Result.FocusRing      := $FFD97706;
++  Result.FocusRing      := $FF92400E;
+ 
+   // Status Group
+   Result.Success        := $FF059669;
+@@ -648,6 +652,7 @@ begin
+   FLock.Enter;
+   try
+     FCachedDefaultFontFamily := '';
++    Inc(FTokenRevision);
+   finally
+     FLock.Leave;
+   end;
+@@ -978,6 +983,7 @@ begin
+   FLock.Enter;
+   try
+     FRegistry.AddOrSetValue(ADef.Meta.Id, ADef);
++    Inc(FTokenRevision);
+   finally
+     FLock.Leave;
+   end;
+@@ -992,6 +998,7 @@ begin
+     FRegistry.Remove(AThemeId);
+     if SameText(FCurrentThemeId, AThemeId) then
+       FCurrentThemeId := '';
++    Inc(FTokenRevision);
+   finally
+     FLock.Leave;
+   end;
+@@ -1364,6 +1371,7 @@ var
+ begin
+   FLock.Enter;
+   try
++    Inc(FTokenRevision);
+     ListenersCopy := FListeners.ToArray;
+     CurId := FCurrentThemeId;
+     CurDen := FCurrentDensity;
+@@ -1420,6 +1428,16 @@ begin
+   end;
+ end;
+ 
++class function THbTheme.TokenRevision: Int64;
++begin
++  FLock.Enter;
++  try
++    Result := FTokenRevision;
++  finally
++    FLock.Leave;
++  end;
++end;
++
+ class procedure THbTheme.AttachSettings(ASettings: TObject);
+ begin
+   FLock.Enter;
+diff --git a/Core/DeepBase.HB.Grid.Types.pas b/Core/DeepBase.HB.Grid.Types.pas
+index 51862a04..f55b549d 100644
+--- a/Core/DeepBase.HB.Grid.Types.pas
++++ b/Core/DeepBase.HB.Grid.Types.pas
+@@ -86,6 +86,9 @@ type
+     Col: Integer;
+     OriginalText: string;
+     IsEditing: Boolean;
++    // 会话仍开着而最近一次提交被拒时，这里保存唯一提交门给出的原因；
++    // 调用方据此知道草稿为什么留下，而不是靠猜。
++    FailureReason: string;
+     class function Idle: THbCellEditState; static;
+     class function Start(ARow, ACol: Integer; const ACurrentText: string): THbCellEditState; static;
+   end;
+@@ -138,6 +141,15 @@ type
+   /// </summary>
+   THbGridSortEvent = procedure(Sender: TObject; ACol: Integer; ASortOrder: THbGridSortOrder) of object;
+ 
++  /// <summary>
++  /// Row identity callback: the data owner answers which stable object a view row
++  /// currently stands for. Leaving AObjectRef empty means the row has no object
++  /// identity, so it is excluded from stable selection instead of being given a
++  /// disguised row index.
++  /// </summary>
++  THbGetRowIdentityEvent = procedure(Sender: TObject; ARow: Integer;
++    var AObjectRef: string) of object;
++
+   /// <summary>
+   /// Exception for data grid operations.
+   /// </summary>
+diff --git a/Core/DeepBase.HB.Palettes.pas b/Core/DeepBase.HB.Palettes.pas
+index 5d0418dc..95a9de10 100644
+--- a/Core/DeepBase.HB.Palettes.pas
++++ b/Core/DeepBase.HB.Palettes.pas
+@@ -49,7 +49,7 @@ const
+     '    "onPrimary": "#FFFFFF",' +
+     '    "heroGradFrom": "#78350F",' +
+     '    "heroGradTo": "#F59E0B",' +
+-    '    "focusRing": "#D97706"' +
++    '    "focusRing": "#92400E"' +
+     '  },' +
+     '  "status": {' +
+     '    "success": "#059669",' +
+@@ -316,7 +316,7 @@ const
+     '    "onPrimary": "#FFFFFF",' +
+     '    "heroGradFrom": "#075985",' +
+     '    "heroGradTo": "#38BDF8",' +
+-    '    "focusRing": "#0284C7"' +
++    '    "focusRing": "#0369A1"' +
+     '  }' +
+     '}';
+ 
+diff --git a/Core/DeepBase.HB.VirtualList.Types.pas b/Core/DeepBase.HB.VirtualList.Types.pas
+index dc492c15..053bea61 100644
+--- a/Core/DeepBase.HB.VirtualList.Types.pas
++++ b/Core/DeepBase.HB.VirtualList.Types.pas
+@@ -1,9 +1,10 @@
+ ﻿{ ============================================================================
+   DeepBase.HB.VirtualList.Types - Core Types for Virtual Review & Candidate Queue
+   
+-  Version: 1.0 (Delphi 13.1 on Win64 / Cross-Platform RTL)
++  Version: 2.0 (Delphi 13.1 on Win64 / Cross-Platform RTL)
+   Description: Framework-agnostic type definitions for high-performance virtual
+-               review list, candidate queue, batch selection, and tag chips.
++               list, public row slots, configurable actions, density DIP modes,
++               WCAG status shapes, batch operations, and summary popups.
+   ============================================================================ }
+ 
+ unit DeepBase.HB.VirtualList.Types;
+@@ -13,28 +14,53 @@ interface
+ uses
+   System.SysUtils,
+   System.Classes,
++  System.Types,
+   System.Generics.Collections,
+   DeepBase.HB.Core;
+ 
+ type
+   /// <summary>
+-  /// Action button descriptor for virtual list item row.
++  /// DIP density presets for virtual list rows (US-03: 28, 36, 72 DIP).
++  /// </summary>
++  THbListDensity = (
++    ldCompact,   // 28 DIP: compact data-dense list
++    ldStandard,  // 36 DIP: standard navigation / table list
++    ldComfort    // 72 DIP: detailed review card list
++  );
++
++  /// <summary>
++  /// Geometric status indicator shapes for color-blind distinction (WCAG non-color contrast).
++  /// </summary>
++  THbStatusShape = (
++    ssNone,
++    ssCircle,
++    ssSquare,
++    ssTriangle,
++    ssDiamond
++  );
++
++  /// <summary>
++  /// Action button descriptor for virtual list item row or batch bar.
+   /// </summary>
+   THbVirtualListAction = record
+     ActionKey: string;
+     Caption: string;
+     Tone: THbBadgeTone;
+     Shortcut: string;
++    class function Create(const AKey, ACaption: string; ATone: THbBadgeTone = btBrand;
++      const AShortcut: string = ''): THbVirtualListAction; static;
+   end;
+ 
+   /// <summary>
+-  /// Single item representing a candidate / review ticket in virtual list.
++  /// Single item representing a candidate / record in virtual list.
++  /// Supports configurable row slots, status shapes, and item actions.
+   /// </summary>
+   THbVirtualListItem = record
+     Id: string;
+     GroupKey: string;
+     GroupTitle: string;
+     StatusTone: THbBadgeTone;
++    StatusShape: THbStatusShape;
+     StatusText: string;
+     Title: string;
+     SummaryLine1: string;
+@@ -44,10 +70,11 @@ type
+     IsSelected: Boolean;
+     IsPinned: Boolean;
+     Payload: string;
++    Actions: TArray<THbVirtualListAction>;
+   end;
+ 
+   /// <summary>
+-  /// Group bucket in virtual review list.
++  /// Group bucket in virtual list.
+   /// </summary>
+   THbVirtualListGroup = record
+     GroupKey: string;
+@@ -61,6 +88,12 @@ type
+   /// </summary>
+   THbVirtualListItemActionEvent = procedure(Sender: TObject; const AItemId, AActionKey: string) of object;
+ 
++  /// <summary>
++  /// Event fired when a batch action is triggered from the batch action bar.
++  /// </summary>
++  THbVirtualBatchActionEvent = procedure(Sender: TObject; const AActionKey: string;
++    const ASelectedIds: TArray<string>) of object;
++
+   /// <summary>
+   /// Event fired when selection changes in virtual list.
+   /// </summary>
+@@ -71,6 +104,29 @@ type
+   /// </summary>
+   THbVirtualListGetItemEvent = procedure(Sender: TObject; AIndex: Integer; out AItem: THbVirtualListItem) of object;
+ 
++  /// <summary>
++  /// Event fired to allow custom drawing within a row slot.
++  /// </summary>
++  THbDrawRowSlotEvent = procedure(Sender: TObject; const AItem: THbVirtualListItem;
++    AIndex: Integer; const ARect: TRect; ASelected, AFocused: Boolean) of object;
++
++  /// <summary>
++  /// Event fired to retrieve summary popup text when hovering for 400ms.
++  /// </summary>
++  THbGetSummaryPopupTextEvent = procedure(Sender: TObject; const AItem: THbVirtualListItem;
++    out APopupText: string) of object;
++
+ implementation
+ 
++{ THbVirtualListAction }
++
++class function THbVirtualListAction.Create(const AKey, ACaption: string;
++  ATone: THbBadgeTone; const AShortcut: string): THbVirtualListAction;
++begin
++  Result.ActionKey := AKey;
++  Result.Caption := ACaption;
++  Result.Tone := ATone;
++  Result.Shortcut := AShortcut;
++end;
++
+ end.
+diff --git a/DeepBaseCore.dpk b/DeepBaseCore.dpk
+index 3e944db8..615688a2 100644
+--- a/DeepBaseCore.dpk
++++ b/DeepBaseCore.dpk
+@@ -22,10 +22,35 @@ package DeepBaseCore;
+ {$WRITEABLECONST OFF}
+ {$MINENUMSIZE 1}
+ {$IMAGEBASE $400000}
++{$R *.res}
++{$R *.otares}
++{$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
++{$ALIGN 8}
++{$ASSERTIONS ON}
++{$BOOLEVAL OFF}
++{$DEBUGINFO OFF}
++{$EXTENDEDSYNTAX ON}
++{$IMPORTEDDATA ON}
++{$IOCHECKS ON}
++{$LOCALSYMBOLS ON}
++{$LONGSTRINGS ON}
++{$OPENSTRINGS ON}
++{$OPTIMIZATION OFF}
++{$OVERFLOWCHECKS ON}
++{$RANGECHECKS ON}
++{$REFERENCEINFO ON}
++{$SAFEDIVIDE OFF}
++{$STACKFRAMES ON}
++{$TYPEDADDRESS OFF}
++{$VARSTRINGCHECKS ON}
++{$WRITEABLECONST OFF}
++{$MINENUMSIZE 1}
++{$IMAGEBASE $400000}
++{$DEFINE DEBUG}
+ {$ENDIF IMPLICITBUILDING}
+-{$IMPLICITBUILD OFF}
+ {$DESCRIPTION 'DeepBase Core Runtime Package'}
+ {$RUNONLY}
++{$IMPLICITBUILD ON}
+ 
+ requires
+   rtl;
+@@ -38,7 +63,6 @@ contains
+   DeepBase.Manager in 'Core\DeepBase.Manager.pas',
+   DeepBase.Manager.Schema in 'Core\DeepBase.Manager.Schema.pas',
+   DeepBase.Manager.Operational in 'Core\DeepBase.Manager.Operational.pas',
+-
+   DeepBase.ManagedWorker in 'Core\DeepBase.ManagedWorker.pas',
+   DeepBase.Plugin in 'Core\DeepBase.Plugin.pas',
+   DeepBase.PluginManager in 'Core\DeepBase.PluginManager.pas',
+@@ -134,6 +158,13 @@ contains
+   DeepBase.HB.Lifecycle in 'Core\DeepBase.HB.Lifecycle.pas',
+   DeepBase.HB.Touchpoint.Engine in 'Core\DeepBase.HB.Touchpoint.Engine.pas',
+   DeepBase.HB.PerfTier in 'Core\DeepBase.HB.PerfTier.pas',
++  DeepBase.HB.Command.Router in 'Core\DeepBase.HB.Command.Router.pas',
++  DeepBase.HB.DataState.Types in 'Core\DeepBase.HB.DataState.Types.pas',
++  DeepBase.HB.Floating.Types in 'Core\DeepBase.HB.Floating.Types.pas',
++  DeepBase.HB.Layout.Types in 'Core\DeepBase.HB.Layout.Types.pas',
++  DeepBase.HB.SectionHost.Types in 'Core\DeepBase.HB.SectionHost.Types.pas',
++  DeepBase.HB.Selection.Types in 'Core\DeepBase.HB.Selection.Types.pas',
++  DeepBase.HB.State.Storage in 'Core\DeepBase.HB.State.Storage.pas',
+   DeepBase.EHAI.Types in 'Core\DeepBase.EHAI.Types.pas';
+ 
+ end.
+diff --git a/DeepBaseCore.dproj b/DeepBaseCore.dproj
+index 8e096293..f90a44b8 100644
+--- a/DeepBaseCore.dproj
++++ b/DeepBaseCore.dproj
+@@ -5,30 +5,12 @@
+         <Base>True</Base>
+         <Config Condition="'$(Config)'==''">Debug</Config>
+         <ProjectName Condition="'$(ProjectName)'==''">DeepBaseCore</ProjectName>
+-        <TargetedPlatforms>1741953</TargetedPlatforms>
++        <TargetedPlatforms>659585</TargetedPlatforms>
+         <AppType>Package</AppType>
+         <FrameworkType>None</FrameworkType>
+-        <ProjectVersion>12.0</ProjectVersion>
++        <ProjectVersion>20.5</ProjectVersion>
+         <Platform Condition="'$(Platform)'==''">Win32</Platform>
+     </PropertyGroup>
+-    <PropertyGroup Condition="'$(Platform)'=='Win32'">
+-        <DCC_DCUOutput>TestResults\dcu32</DCC_DCUOutput>
+-        <DCC_DcuOutput>TestResults\dcu32</DCC_DcuOutput>
+-        <DCC_BPLOutput>TestResults\bpl32</DCC_BPLOutput>
+-        <DCC_BplOutput>TestResults\bpl32</DCC_BplOutput>
+-        <DCC_DCPOutput>TestResults\dcp32</DCC_DCPOutput>
+-        <DCC_DcpOutput>TestResults\dcp32</DCC_DcpOutput>
+-        <DCC_UnitSearchPath>TestResults\dcp32;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+-    </PropertyGroup>
+-    <PropertyGroup Condition="'$(Platform)'=='Win64' or '$(Platform)'=='Win64x'">
+-        <DCC_DCUOutput>TestResults\dcu64</DCC_DCUOutput>
+-        <DCC_DcuOutput>TestResults\dcu64</DCC_DcuOutput>
+-        <DCC_BPLOutput>TestResults\bpl64</DCC_BPLOutput>
+-        <DCC_BplOutput>TestResults\bpl64</DCC_BplOutput>
+-        <DCC_DCPOutput>TestResults\dcp64</DCC_DCPOutput>
+-        <DCC_DcpOutput>TestResults\dcp64</DCC_DcpOutput>
+-        <DCC_UnitSearchPath>TestResults\dcp64;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+-    </PropertyGroup>
+     <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
+         <Base>true</Base>
+     </PropertyGroup>
+@@ -42,11 +24,26 @@
+         <CfgParent>Base</CfgParent>
+         <Base>true</Base>
+     </PropertyGroup>
++    <PropertyGroup Condition="('$(Platform)'=='iOSDevice32' and '$(Base)'=='true') or '$(Base_iOSDevice32)'!=''">
++        <Base_iOSDevice32>true</Base_iOSDevice32>
++        <CfgParent>Base</CfgParent>
++        <Base>true</Base>
++    </PropertyGroup>
+     <PropertyGroup Condition="('$(Platform)'=='iOSDevice64' and '$(Base)'=='true') or '$(Base_iOSDevice64)'!=''">
+         <Base_iOSDevice64>true</Base_iOSDevice64>
+         <CfgParent>Base</CfgParent>
+         <Base>true</Base>
+     </PropertyGroup>
++    <PropertyGroup Condition="('$(Platform)'=='iOSSimARM64' and '$(Base)'=='true') or '$(Base_iOSSimARM64)'!=''">
++        <Base_iOSSimARM64>true</Base_iOSSimARM64>
++        <CfgParent>Base</CfgParent>
++        <Base>true</Base>
++    </PropertyGroup>
++    <PropertyGroup Condition="('$(Platform)'=='OSXARM64' and '$(Base)'=='true') or '$(Base_OSXARM64)'!=''">
++        <Base_OSXARM64>true</Base_OSXARM64>
++        <CfgParent>Base</CfgParent>
++        <Base>true</Base>
++    </PropertyGroup>
+     <PropertyGroup Condition="('$(Platform)'=='Win32' and '$(Base)'=='true') or '$(Base_Win32)'!=''">
+         <Base_Win32>true</Base_Win32>
+         <CfgParent>Base</CfgParent>
+@@ -68,12 +65,24 @@
+         <Cfg_2>true</Cfg_2>
+         <Base>true</Base>
+     </PropertyGroup>
++    <PropertyGroup Condition="('$(Platform)'=='iOSDevice32' and '$(Cfg_2)'=='true') or '$(Cfg_2_iOSDevice32)'!=''">
++        <Cfg_2_iOSDevice32>true</Cfg_2_iOSDevice32>
++        <CfgParent>Cfg_2</CfgParent>
++        <Cfg_2>true</Cfg_2>
++        <Base>true</Base>
++    </PropertyGroup>
+     <PropertyGroup Condition="('$(Platform)'=='iOSDevice64' and '$(Cfg_2)'=='true') or '$(Cfg_2_iOSDevice64)'!=''">
+         <Cfg_2_iOSDevice64>true</Cfg_2_iOSDevice64>
+         <CfgParent>Cfg_2</CfgParent>
+         <Cfg_2>true</Cfg_2>
+         <Base>true</Base>
+     </PropertyGroup>
++    <PropertyGroup Condition="('$(Platform)'=='iOSSimARM64' and '$(Cfg_2)'=='true') or '$(Cfg_2_iOSSimARM64)'!=''">
++        <Cfg_2_iOSSimARM64>true</Cfg_2_iOSSimARM64>
++        <CfgParent>Cfg_2</CfgParent>
++        <Cfg_2>true</Cfg_2>
++        <Base>true</Base>
++    </PropertyGroup>
+     <PropertyGroup Condition="('$(Platform)'=='OSX64' and '$(Cfg_2)'=='true') or '$(Cfg_2_OSX64)'!=''">
+         <Cfg_2_OSX64>true</Cfg_2_OSX64>
+         <CfgParent>Cfg_2</CfgParent>
+@@ -103,7 +112,7 @@
+         <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;$(DCC_Namespace)</DCC_Namespace>
+     </PropertyGroup>
+     <PropertyGroup Condition="'$(Base_Android)'!=''">
+-        <VerInfo_Keys>package=com.embarcadero.$(MSBuildProjectName);label=$(MSBuildProjectName);versionCode=1;versionName=1.0.0;persistent=False;restoreAnyVersion=False;installLocation=auto;largeHeap=False;theme=TitleBar;hardwareAccelerated=true;apiKey=;minSdkVersion=23;targetSdkVersion=36</VerInfo_Keys>
++        <VerInfo_Keys>package=com.embarcadero.$(MSBuildProjectName);label=$(MSBuildProjectName);versionCode=1;versionName=1.0.0;persistent=False;restoreAnyVersion=False;installLocation=auto;largeHeap=False;theme=TitleBar;hardwareAccelerated=true;apiKey=;minSdkVersion=24;targetSdkVersion=36</VerInfo_Keys>
+         <BT_BuildType>Debug</BT_BuildType>
+         <Android_LauncherIcon192>$(BDS)\bin\Artwork\Android\FM_LauncherIcon_192x192.png</Android_LauncherIcon192>
+         <EnabledSysJars>activity-1.7.2.dex.jar;annotation-experimental-1.4.1.dex.jar;annotation-jvm-1.8.1.dex.jar;annotations-23.0.0.dex.jar;appcompat-1.2.0.dex.jar;appcompat-resources-1.2.0.dex.jar;billing-7.1.1.dex.jar;biometric-1.1.0.dex.jar;browser-1.4.0.dex.jar;cloud-messaging.dex.jar;collection-jvm-1.4.2.dex.jar;concurrent-futures-1.1.0.dex.jar;core-1.17.0.dex.jar;core-common-2.2.0.dex.jar;core-ktx-1.17.0.dex.jar;core-runtime-2.2.0.dex.jar;core-viewtree-1.0.0.dex.jar;cursoradapter-1.0.0.dex.jar;customview-1.0.0.dex.jar;documentfile-1.0.0.dex.jar;drawerlayout-1.0.0.dex.jar;error_prone_annotations-2.9.0.dex.jar;exifinterface-1.3.6.dex.jar;firebase-annotations-16.2.0.dex.jar;firebase-common-20.3.1.dex.jar;firebase-components-17.1.0.dex.jar;firebase-datatransport-18.1.7.dex.jar;firebase-encoders-17.0.0.dex.jar;firebase-encoders-json-18.0.0.dex.jar;firebase-encoders-proto-16.0.0.dex.jar;firebase-iid-interop-17.1.0.dex.jar;firebase-installations-17.1.3.dex.jar;firebase-installations-interop-17.1.0.dex.jar;firebase-measurement-connector-19.0.0.dex.jar;firebase-messaging-23.1.2.dex.jar;fmx.dex.jar;fragment-1.2.5.dex.jar;google-play-licensing.dex.jar;interpolator-1.0.0.dex.jar;javax.inject-1.dex.jar;jspecify-1.0.0.dex.jar;kotlin-stdlib-2.1.21.dex.jar;kotlinx-coroutines-android-1.8.1.dex.jar;kotlinx-coroutines-core-jvm-1.8.1.dex.jar;legacy-support-core-utils-1.0.0.dex.jar;lifecycle-common-2.6.2.dex.jar;lifecycle-livedata-2.6.2.dex.jar;lifecycle-livedata-core-2.6.2.dex.jar;lifecycle-runtime-2.6.2.dex.jar;lifecycle-service-2.6.2.dex.jar;lifecycle-viewmodel-2.6.2.dex.jar;lifecycle-viewmodel-savedstate-2.6.2.dex.jar;listenablefuture-1.0.dex.jar;loader-1.0.0.dex.jar;localbroadcastmanager-1.0.0.dex.jar;okio-jvm-3.4.0.dex.jar;play-services-ads-22.2.0.dex.jar;play-services-ads-base-22.2.0.dex.jar;play-services-ads-identifier-18.0.0.dex.jar;play-services-ads-lite-22.2.0.dex.jar;play-services-appset-16.0.1.dex.jar;play-services-base-18.5.0.dex.jar;play-services-basement-18.4.0.dex.jar;play-services-cloud-messaging-17.0.1.dex.jar;play-services-location-21.0.1.dex.jar;play-services-maps-18.1.0.dex.jar;play-services-measurement-base-20.1.2.dex.jar;play-services-measurement-sdk-api-20.1.2.dex.jar;play-services-stats-17.0.2.dex.jar;play-services-tasks-18.2.0.dex.jar;print-1.0.0.dex.jar;profileinstaller-1.3.0.dex.jar;room-common-2.2.5.dex.jar;room-runtime-2.2.5.dex.jar;savedstate-1.2.1.dex.jar;sqlite-2.1.0.dex.jar;sqlite-framework-2.1.0.dex.jar;startup-runtime-1.1.1.dex.jar;tracing-1.2.0.dex.jar;transport-api-3.0.0.dex.jar;transport-backend-cct-3.1.8.dex.jar;transport-runtime-3.1.8.dex.jar;user-messaging-platform-2.0.0.dex.jar;vectordrawable-1.1.0.dex.jar;vectordrawable-animated-1.1.0.dex.jar;versionedparcelable-1.1.1.dex.jar;viewpager-1.0.0.dex.jar;work-runtime-2.7.0.dex.jar</EnabledSysJars>
+@@ -111,9 +120,36 @@
+     <PropertyGroup Condition="'$(Base_Android64)'!=''">
+         <Android_LauncherIcon192>$(BDS)\bin\Artwork\Android\FM_LauncherIcon_192x192.png</Android_LauncherIcon192>
+         <EnabledSysJars>activity-1.7.2.dex.jar;annotation-experimental-1.4.1.dex.jar;annotation-jvm-1.8.1.dex.jar;annotations-23.0.0.dex.jar;appcompat-1.2.0.dex.jar;appcompat-resources-1.2.0.dex.jar;billing-7.1.1.dex.jar;biometric-1.1.0.dex.jar;browser-1.4.0.dex.jar;cloud-messaging.dex.jar;collection-jvm-1.4.2.dex.jar;concurrent-futures-1.1.0.dex.jar;core-1.17.0.dex.jar;core-common-2.2.0.dex.jar;core-ktx-1.17.0.dex.jar;core-runtime-2.2.0.dex.jar;core-viewtree-1.0.0.dex.jar;cursoradapter-1.0.0.dex.jar;customview-1.0.0.dex.jar;documentfile-1.0.0.dex.jar;drawerlayout-1.0.0.dex.jar;error_prone_annotations-2.9.0.dex.jar;exifinterface-1.3.6.dex.jar;firebase-annotations-16.2.0.dex.jar;firebase-common-20.3.1.dex.jar;firebase-components-17.1.0.dex.jar;firebase-datatransport-18.1.7.dex.jar;firebase-encoders-17.0.0.dex.jar;firebase-encoders-json-18.0.0.dex.jar;firebase-encoders-proto-16.0.0.dex.jar;firebase-iid-interop-17.1.0.dex.jar;firebase-installations-17.1.3.dex.jar;firebase-installations-interop-17.1.0.dex.jar;firebase-measurement-connector-19.0.0.dex.jar;firebase-messaging-23.1.2.dex.jar;fmx.dex.jar;fragment-1.2.5.dex.jar;google-play-licensing.dex.jar;interpolator-1.0.0.dex.jar;javax.inject-1.dex.jar;jspecify-1.0.0.dex.jar;kotlin-stdlib-2.1.21.dex.jar;kotlinx-coroutines-android-1.8.1.dex.jar;kotlinx-coroutines-core-jvm-1.8.1.dex.jar;legacy-support-core-utils-1.0.0.dex.jar;lifecycle-common-2.6.2.dex.jar;lifecycle-livedata-2.6.2.dex.jar;lifecycle-livedata-core-2.6.2.dex.jar;lifecycle-runtime-2.6.2.dex.jar;lifecycle-service-2.6.2.dex.jar;lifecycle-viewmodel-2.6.2.dex.jar;lifecycle-viewmodel-savedstate-2.6.2.dex.jar;listenablefuture-1.0.dex.jar;loader-1.0.0.dex.jar;localbroadcastmanager-1.0.0.dex.jar;okio-jvm-3.4.0.dex.jar;play-services-ads-22.2.0.dex.jar;play-services-ads-base-22.2.0.dex.jar;play-services-ads-identifier-18.0.0.dex.jar;play-services-ads-lite-22.2.0.dex.jar;play-services-appset-16.0.1.dex.jar;play-services-base-18.5.0.dex.jar;play-services-basement-18.4.0.dex.jar;play-services-cloud-messaging-17.0.1.dex.jar;play-services-location-21.0.1.dex.jar;play-services-maps-18.1.0.dex.jar;play-services-measurement-base-20.1.2.dex.jar;play-services-measurement-sdk-api-20.1.2.dex.jar;play-services-stats-17.0.2.dex.jar;play-services-tasks-18.2.0.dex.jar;print-1.0.0.dex.jar;profileinstaller-1.3.0.dex.jar;room-common-2.2.5.dex.jar;room-runtime-2.2.5.dex.jar;savedstate-1.2.1.dex.jar;sqlite-2.1.0.dex.jar;sqlite-framework-2.1.0.dex.jar;startup-runtime-1.1.1.dex.jar;tracing-1.2.0.dex.jar;transport-api-3.0.0.dex.jar;transport-backend-cct-3.1.8.dex.jar;transport-runtime-3.1.8.dex.jar;user-messaging-platform-2.0.0.dex.jar;vectordrawable-1.1.0.dex.jar;vectordrawable-animated-1.1.0.dex.jar;versionedparcelable-1.1.1.dex.jar;viewpager-1.0.0.dex.jar;work-runtime-2.7.0.dex.jar</EnabledSysJars>
++        <VerInfo_Keys>package=com.embarcadero.$(MSBuildProjectName);label=$(MSBuildProjectName);versionCode=1;versionName=1.0.0;persistent=False;restoreAnyVersion=False;installLocation=auto;largeHeap=False;theme=TitleBar;hardwareAccelerated=true;apiKey=;minSdkVersion=23;targetSdkVersion=36</VerInfo_Keys>
++        <BT_BuildType>Debug</BT_BuildType>
++        <VerInfo_MinSdkVersion>23</VerInfo_MinSdkVersion>
++    </PropertyGroup>
++    <PropertyGroup Condition="'$(Base_iOSDevice32)'!=''">
++        <Base_iOSDevice64>true</Base_iOSDevice64>
++        <CfgParent>Base</CfgParent>
++        <Base>true</Base>
++        <iOS_AppStore1024>$(BDS)\bin\Artwork\iOS\iPhone\FM_ApplicationIcon_1024x1024.png</iOS_AppStore1024>
+     </PropertyGroup>
+     <PropertyGroup Condition="'$(Base_iOSDevice64)'!=''">
+         <iOS_AppStore1024>$(BDS)\bin\Artwork\iOS\iPhone\FM_ApplicationIcon_1024x1024.png</iOS_AppStore1024>
++        <VerInfo_Keys>CFBundleName=$(MSBuildProjectName);CFBundleDevelopmentRegion=en;CFBundleDisplayName=$(MSBuildProjectName);CFBundleIdentifier=$(MSBuildProjectName);CFBundleInfoDictionaryVersion=7.1;CFBundleVersion=1.0.0;CFBundleShortVersionString=1.0.0;CFBundlePackageType=APPL;CFBundleSignature=????;LSRequiresIPhoneOS=true;CFBundleAllowMixedLocalizations=YES;CFBundleExecutable=$(MSBuildProjectName);UIDeviceFamily=iPhone &amp; iPad;NSLocationAlwaysUsageDescription=The reason for accessing the location information of the user;NSLocationWhenInUseUsageDescription=The reason for accessing the location information of the user;NSLocationAlwaysAndWhenInUseUsageDescription=The reason for accessing the location information of the user;UIBackgroundModes=;NSContactsUsageDescription=The reason for accessing the contacts;NSPhotoLibraryUsageDescription=The reason for accessing the photo library;NSPhotoLibraryAddUsageDescription=The reason for adding to the photo library;NSCameraUsageDescription=The reason for accessing the camera;NSFaceIDUsageDescription=The reason for accessing the face id;NSMicrophoneUsageDescription=The reason for accessing the microphone;NSSiriUsageDescription=The reason for accessing Siri;ITSAppUsesNonExemptEncryption=false;NSBluetoothAlwaysUsageDescription=The reason for accessing bluetooth;NSBluetoothPeripheralUsageDescription=The reason for accessing bluetooth peripherals;NSCalendarsUsageDescription=The reason for accessing the calendar data;NSRemindersUsageDescription=The reason for accessing the reminders;NSMotionUsageDescription=The reason for accessing the accelerometer;NSSpeechRecognitionUsageDescription=The reason for requesting to send user data to Apple&apos;s speech recognition servers</VerInfo_Keys>
++        <VerInfo_UIDeviceFamily>iPhoneAndiPad</VerInfo_UIDeviceFamily>
++        <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
++        <BT_BuildType>Debug</BT_BuildType>
++        <VerInfo_BundleId>$(MSBuildProjectName)</VerInfo_BundleId>
++        <Base_iOSDevice64>true</Base_iOSDevice64>
++        <CfgParent>Base</CfgParent>
++        <Base>true</Base>
++    </PropertyGroup>
++    <PropertyGroup Condition="'$(Base_iOSSimARM64)'!=''">
++        <VerInfo_Keys>CFBundleName=$(MSBuildProjectName);CFBundleDevelopmentRegion=en;CFBundleDisplayName=$(MSBuildProjectName);CFBundleIdentifier=$(MSBuildProjectName);CFBundleInfoDictionaryVersion=7.1;CFBundleVersion=1.0.0;CFBundleShortVersionString=1.0.0;CFBundlePackageType=APPL;CFBundleSignature=????;LSRequiresIPhoneOS=true;CFBundleAllowMixedLocalizations=YES;CFBundleExecutable=$(MSBuildProjectName);UIDeviceFamily=iPhone &amp; iPad;NSLocationAlwaysUsageDescription=The reason for accessing the location information of the user;NSLocationWhenInUseUsageDescription=The reason for accessing the location information of the user;NSLocationAlwaysAndWhenInUseUsageDescription=The reason for accessing the location information of the user;UIBackgroundModes=;NSContactsUsageDescription=The reason for accessing the contacts;NSPhotoLibraryUsageDescription=The reason for accessing the photo library;NSPhotoLibraryAddUsageDescription=The reason for adding to the photo library;NSCameraUsageDescription=The reason for accessing the camera;NSFaceIDUsageDescription=The reason for accessing the face id;NSMicrophoneUsageDescription=The reason for accessing the microphone;NSSiriUsageDescription=The reason for accessing Siri;ITSAppUsesNonExemptEncryption=false;NSBluetoothAlwaysUsageDescription=The reason for accessing bluetooth;NSBluetoothPeripheralUsageDescription=The reason for accessing bluetooth peripherals;NSCalendarsUsageDescription=The reason for accessing the calendar data;NSRemindersUsageDescription=The reason for accessing the reminders;NSMotionUsageDescription=The reason for accessing the accelerometer;NSSpeechRecognitionUsageDescription=The reason for requesting to send user data to Apple&apos;s speech recognition servers</VerInfo_Keys>
++        <VerInfo_UIDeviceFamily>iPhoneAndiPad</VerInfo_UIDeviceFamily>
++        <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
++        <iOS_AppStore1024>$(BDS)\bin\Artwork\iOS\iPhone\FM_ApplicationIcon_1024x1024.png</iOS_AppStore1024>
++    </PropertyGroup>
++    <PropertyGroup Condition="'$(Base_OSXARM64)'!=''">
++        <VerInfo_Keys>CFBundleName=$(MSBuildProjectName);CFBundleDisplayName=$(MSBuildProjectName);CFBundleIdentifier=$(MSBuildProjectName);CFBundleVersion=1.0.0;CFBundleShortVersionString=1.0.0;CFBundlePackageType=APPL;CFBundleSignature=????;CFBundleAllowMixedLocalizations=YES;CFBundleExecutable=$(MSBuildProjectName);NSHighResolutionCapable=true;LSApplicationCategoryType=public.app-category.utilities;NSLocationUsageDescription=The reason for accessing the location information of the user;NSContactsUsageDescription=The reason for accessing the contacts;NSCalendarsUsageDescription=The reason for accessing the calendar data;NSRemindersUsageDescription=The reason for accessing the reminders;NSCameraUsageDescription=The reason for accessing the camera;NSMicrophoneUsageDescription=The reason for accessing the microphone;NSMotionUsageDescription=The reason for accessing the accelerometer;NSDesktopFolderUsageDescription=The reason for accessing the Desktop folder;NSDocumentsFolderUsageDescription=The reason for accessing the Documents folder;NSDownloadsFolderUsageDescription=The reason for accessing the Downloads folder;NSNetworkVolumesUsageDescription=The reason for accessing files on a network volume;NSRemovableVolumesUsageDescription=The reason for accessing files on a removable volume;NSSpeechRecognitionUsageDescription=The reason for requesting to send user data to Apple&apos;s speech recognition servers;ITSAppUsesNonExemptEncryption=false;NSBluetoothAlwaysUsageDescription=The reason for accessing the Bluetooth interface</VerInfo_Keys>
++        <BT_BuildType>Debug</BT_BuildType>
+     </PropertyGroup>
+     <PropertyGroup Condition="'$(Base_Win32)'!=''">
+         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;Bde;$(DCC_Namespace)</DCC_Namespace>
+@@ -136,99 +172,35 @@
+         <DCC_IntegerOverflowCheck>true</DCC_IntegerOverflowCheck>
+     </PropertyGroup>
+     <PropertyGroup Condition="'$(Cfg_2_Android64)'!=''">
++        <Cfg_2>true</Cfg_2>
++    </PropertyGroup>
++    <PropertyGroup Condition="'$(Cfg_2_iOSDevice32)'!=''">
++        <Cfg_2_iOSDevice64>true</Cfg_2_iOSDevice64>
++        <CfgParent>Cfg_2</CfgParent>
++        <Cfg_2>true</Cfg_2>
+         <BT_BuildType>Debug</BT_BuildType>
+     </PropertyGroup>
+     <PropertyGroup Condition="'$(Cfg_2_iOSDevice64)'!=''">
+-        <BT_BuildType>Debug</BT_BuildType>
++        <DCC_RemoteDebug>true</DCC_RemoteDebug>
++        <Cfg_2_iOSDevice64>true</Cfg_2_iOSDevice64>
++        <CfgParent>Cfg_2</CfgParent>
++        <Cfg_2>true</Cfg_2>
++    </PropertyGroup>
++    <PropertyGroup Condition="'$(Cfg_2_iOSSimARM64)'!=''">
++        <DCC_RemoteDebug>true</DCC_RemoteDebug>
++        <Cfg_2>true</Cfg_2>
+     </PropertyGroup>
+     <PropertyGroup Condition="'$(Cfg_2_OSX64)'!=''">
+         <BT_BuildType>Debug</BT_BuildType>
+     </PropertyGroup>
+     <PropertyGroup Condition="'$(Cfg_2_OSXARM64)'!=''">
+-        <BT_BuildType>Debug</BT_BuildType>
++        <DCC_RemoteDebug>true</DCC_RemoteDebug>
++        <Cfg_2>true</Cfg_2>
+     </PropertyGroup>
+     <ItemGroup>
+         <DelphiCompile Include="$(MainSource)">
+             <MainSource>MainSource</MainSource>
+         </DelphiCompile>
+-        <DCCReference Include="rtl.dcp"/>
+-        <DCCReference Include="Core\DeepBase.Types.pas"/>
+-        <DCCReference Include="Core\DeepBase.Consts.pas"/>
+-        <DCCReference Include="Core\DeepBase.Storage.Interfaces.pas"/>
+-        <DCCReference Include="Core\DeepBase.StorageFactory.pas"/>
+-        <DCCReference Include="Core\DeepBase.Manager.pas"/>
+-        <DCCReference Include="Core\DeepBase.Manager.Schema.pas"/>
+-        <DCCReference Include="Core\DeepBase.Manager.Operational.pas"/>
+-        <DCCReference Include="Core\DeepBase.ManagedWorker.pas"/>
+-        <DCCReference Include="Core\DeepBase.Plugin.pas"/>
+-        <DCCReference Include="Core\DeepBase.PluginManager.pas"/>
+-        <DCCReference Include="Core\DeepBase.Config.pas"/>
+-        <DCCReference Include="Core\DeepBase.i18n.pas"/>
+-        <DCCReference Include="Core\DeepBase.FormState.pas"/>
+-        <DCCReference Include="Core\DeepBase.Exception.pas"/>
+-        <DCCReference Include="Core\DeepBase.Logging.pas"/>
+-        <DCCReference Include="Core\DeepBase.MRU.pas"/>
+-        <DCCReference Include="Core\DeepBase.Hotkeys.pas"/>
+-        <DCCReference Include="Core\DeepBase.Hotkeys.Exchange.pas"/>
+-        <DCCReference Include="Core\DeepBase.Theme.pas"/>
+-        <DCCReference Include="Core\DeepBase.Protection.pas"/>
+-        <DCCReference Include="Core\DeepBase.Interfaces.pas"/>
+-        <DCCReference Include="Core\DeepBase.Constants.pas"/>
+-        <DCCReference Include="Core\DeepBase.Exceptions.pas"/>
+-        <DCCReference Include="Core\DeepBase.DBException.pas"/>
+-        <DCCReference Include="Core\DeepBase.Schema.pas"/>
+-        <DCCReference Include="Core\DeepBase.Configuration.pas"/>
+-        <DCCReference Include="Core\DeepBase.FeatureFlags.pas"/>
+-        <DCCReference Include="Core\DeepBase.Collections.pas"/>
+-        <DCCReference Include="Core\DeepBase.DateTime.pas"/>
+-        <DCCReference Include="Core\DeepBase.RuntimeContext.pas"/>
+-        <DCCReference Include="Core\DeepBase.ORM.Mapping.pas"/>
+-        <DCCReference Include="Core\DeepBase.DataBinding.pas"/>
+-        <DCCReference Include="Core\DeepBase.Expression.pas"/>
+-        <DCCReference Include="Core\DeepBase.Diff.pas"/>
+-        <DCCReference Include="Core\DeepBase.MVVM.pas"/>
+-        <DCCReference Include="Core\DeepBase.Validation.pas"/>
+-        <DCCReference Include="Core\DeepBase.StateMachine.pas"/>
+-        <DCCReference Include="Core\DeepBase.Template.pas"/>
+-        <DCCReference Include="Core\DeepBase.i18n.Plural.pas"/>
+-        <DCCReference Include="Core\DeepBase.Random.pas"/>
+-        <DCCReference Include="Core\DeepBase.Authorization.pas"/>
+-        <DCCReference Include="Core\DeepBase.Permissions.Contract.pas"/>
+-        <DCCReference Include="Core\DeepBase.TestCenter.pas"/>
+-        <DCCReference Include="Core\DeepBase.Diagnose.pas"/>
+-        <DCCReference Include="Core\DeepBase.Services.Init.pas"/>
+-        <DCCReference Include="Core\DeepBase.Services.HealthCheck.pas"/>
+-        <DCCReference Include="Core\DeepBase.ObjectPool.pas"/>
+-        <DCCReference Include="Core\DeepBase.Benchmark.pas"/>
+-        <DCCReference Include="Core\DeepBase.Reflection.pas"/>
+-        <DCCReference Include="Core\DeepBase.Cache.pas"/>
+-        <DCCReference Include="Core\DeepBase.Memory.pas"/>
+-        <DCCReference Include="Core\DeepBase.Security.pas"/>
+-        <DCCReference Include="Core\DeepBase.Math.pas"/>
+-        <DCCReference Include="Core\DeepBase.Math.Geometry.pas"/>
+-        <DCCReference Include="Core\DeepBase.Math.Statistics.pas"/>
+-        <DCCReference Include="Core\DeepBase.Math.Interpolation.pas"/>
+-        <DCCReference Include="Core\DeepBase.Math.Random.pas"/>
+-        <DCCReference Include="Core\DeepBase.TrayIcon.pas"/>
+-        <DCCReference Include="Core\DeepBase.Export.PDF.pas"/>
+-        <DCCReference Include="Core\DeepBase.Export.DOCX.pas"/>
+-        <DCCReference Include="Core\DeepBase.SQL.Splitter.pas"/>
+-        <DCCReference Include="Core\DeepBase.SQL.Utils.pas"/>
+-        <DCCReference Include="Core\DeepBase.i18n.Gender.pas"/>
+-        <DCCReference Include="Core\DeepBase.AutoFix.StackWalker.pas"/>
+-        <DCCReference Include="Core\DeepBase.AutoFix.ErrorRecorder.pas"/>
+-        <DCCReference Include="Core\DeepBase.AutoFix.ScenarioRunner.pas"/>
+-        <DCCReference Include="Core\DeepBase.AutoFix.SelfTerminator.pas"/>
+-        <DCCReference Include="Core\DeepBase.AutoFix.HealthSignal.pas"/>
+-        <DCCReference Include="Core\DeepBase.AutoFix.pas"/>
+-        <DCCReference Include="Core\DeepBase.External.Types.pas"/>
+-        <DCCReference Include="Core\DeepBase.External.Auditor.pas"/>
+-        <DCCReference Include="Core\DeepBase.Platform.Interfaces.pas"/>
+-        <DCCReference Include="Core\DeepBase.SchemaAdapter.Types.pas"/>
+-        <DCCReference Include="Core\DeepBase.SchemaAdapter.pas"/>
+-        <DCCReference Include="Core\DeepBase.SchemaAdapter.Registry.pas"/>
+-        <DCCReference Include="Core\DeepBase.SchemaAdapter.WeChat39x.pas"/>
+-        <DCCReference Include="Core\DeepBase.SchemaAdapter.WeChat4x.pas"/>
+         <BuildConfiguration Include="Base">
+             <Key>Base</Key>
+         </BuildConfiguration>
+@@ -252,9 +224,9 @@
+             </Delphi.Personality>
+             <Platforms>
+                 <Platform value="Android">False</Platform>
+-                <Platform value="Android64">True</Platform>
++                <Platform value="Android64">False</Platform>
+                 <Platform value="iOSDevice32">False</Platform>
+-                <Platform value="iOSDevice64">True</Platform>
++                <Platform value="iOSDevice64">False</Platform>
+                 <Platform value="iOSSimARM64">True</Platform>
+                 <Platform value="iOSSimulator">False</Platform>
+                 <Platform value="Linux64">True</Platform>
+@@ -262,9 +234,6 @@
+                 <Platform value="OSX64">True</Platform>
+                 <Platform value="OSXARM64">True</Platform>
+                 <Platform value="Win32">True</Platform>
+-                <Platform value="Win64">False</Platform>
+-                <Platform value="Win64x">True</Platform>
+-                <Platform value="WinARM64EC">False</Platform>
+             </Platforms>
+         </BorlandProject>
+         <ProjectFileVersion>12</ProjectFileVersion>
+diff --git a/DeepBasePersistence.dpk b/DeepBasePersistence.dpk
+index c9db62bf..ad06a80c 100644
+--- a/DeepBasePersistence.dpk
++++ b/DeepBasePersistence.dpk
+@@ -68,6 +68,7 @@ contains
+   DeepBase.DB.Migrations in 'Persistence\DeepBase.DB.Migrations.pas',
+   DeepBase.DB.StatusMachine in 'Persistence\DeepBase.DB.StatusMachine.pas',
+   DeepBase.DB.Pool in 'Persistence\DeepBase.DB.Pool.pas',
+-  DeepBase.Persistence.HBTelemetry.FireDAC in 'Persistence\DeepBase.Persistence.HBTelemetry.FireDAC.pas';
++  DeepBase.Persistence.HBTelemetry.FireDAC in 'Persistence\DeepBase.Persistence.HBTelemetry.FireDAC.pas',
++  DeepBase.Persistence.HB.DisplayState.FileJson in 'Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas';
+ 
+ end.
+diff --git a/DeepBaseVCL.dpk b/DeepBaseVCL.dpk
+index b61ccab0..c324aaca 100644
+--- a/DeepBaseVCL.dpk
++++ b/DeepBaseVCL.dpk
+@@ -113,6 +113,11 @@ contains
+   DeepBase.VCL.HB.Voice in 'VCL\DeepBase.VCL.HB.Voice.pas',
+   DeepBase.VCL.HB.Choice in 'VCL\DeepBase.VCL.HB.Choice.pas',
+   DeepBase.VCL.HB.Dialogs in 'VCL\DeepBase.VCL.HB.Dialogs.pas',
++  DeepBase.VCL.HB.Accessibility in 'VCL\DeepBase.VCL.HB.Accessibility.pas',
++  DeepBase.VCL.HB.Floating in 'VCL\DeepBase.VCL.HB.Floating.pas',
++  DeepBase.VCL.HB.PageHost in 'VCL\DeepBase.VCL.HB.PageHost.pas',
++  DeepBase.VCL.HB.SectionHost in 'VCL\DeepBase.VCL.HB.SectionHost.pas',
++  DeepBase.VCL.HB.Splitter in 'VCL\DeepBase.VCL.HB.Splitter.pas',
+   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
+ 
+ end.
+diff --git a/Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr b/Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr
+index d11a1b39..a695c87d 100644
+--- a/Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr
++++ b/Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr
+@@ -278,6 +278,7 @@ type
+     WorkingSetAfterMB: Double;
+     PeakWorkingSetMB: Double;
+     HeapBeforeMB: Double;
++    HeapPeakMB: Double;
+     HeapEndMB: Double;
+   end;
+ 
+@@ -285,7 +286,7 @@ procedure SnapshotMemory(out AWorkingSetMB, APeakWorkingSetMB, AHeapMB: Double);
+ var
+   PMC: TProcessMemoryCounters;
+ begin
+-  FillChar(PMC, SizeOf(PMC), 0);
++  PMC := Default(TProcessMemoryCounters);
+   PMC.cb := SizeOf(PMC);
+   if GetProcessMemoryInfo(GetCurrentProcess, @PMC, SizeOf(PMC)) then
+   begin
+@@ -373,6 +374,7 @@ begin
+     AM.WorkingSetBeforeMB := WS;
+     AM.PeakWorkingSetMB := PeakWS;
+     AM.HeapBeforeMB := HeapMB;
++    AM.HeapPeakMB := HeapMB;
+     Counter.Detach;
+     Counter.Free;
+ 
+@@ -404,6 +406,10 @@ begin
+       AM.Work.Values[I - 1] := WorkMs;
+       AM.Present.Values[I - 1] := PresentMs;
+       AM.Total.Values[I - 1] := SW.Elapsed.TotalMilliseconds;
++      // 堆峰值不能由结束值代替：逐帧采样 TotalAllocated，记录可见测量期间的真正高点。
++      var HeapNowMB := GetHeapStatus.TotalAllocated / (1024 * 1024);
++      if HeapNowMB > AM.HeapPeakMB then
++        AM.HeapPeakMB := HeapNowMB;
+     end;
+     AM.Paints := Counter.FPaints;
+     // The compositor only answers when desktop composition is present; without it the
+@@ -418,6 +424,8 @@ begin
+   AM.WorkingSetAfterMB := EndWS;
+   if EndPeakWS > AM.PeakWorkingSetMB then
+     AM.PeakWorkingSetMB := EndPeakWS;
++  if EndHeap > AM.HeapPeakMB then
++    AM.HeapPeakMB := EndHeap;
+   AM.HeapEndMB := EndHeap;
+ 
+   Summarize(AM.Total);
+@@ -519,6 +527,7 @@ begin
+     Obj.AddPair('working_set_after_mb', AM.WorkingSetAfterMB);
+     Obj.AddPair('peak_working_set_mb', AM.PeakWorkingSetMB);
+     Obj.AddPair('heap_total_allocated_before_mb', AM.HeapBeforeMB);
++    Obj.AddPair('heap_total_allocated_peak_mb', AM.HeapPeakMB);
+     Obj.AddPair('heap_total_allocated_end_mb', AM.HeapEndMB);
+     Obj.AddPair('tokens_font_family', THbTheme.Tokens.FontFamily);
+ 
+@@ -684,12 +693,15 @@ end;
+ procedure ProbeUS05_CrossProcessStateStorage;
+ var
+   StorageDir: string;
+-  MgrA, MgrB: THbDisplayStateManager;
++  MgrA, MgrB, MgrCold: THbDisplayStateManager;
+   Val: string;
+   SecurityLogs: TArray<THbSecurityRejectLog>;
+   SW: TStopwatch;
+-  BulkDict: TDictionary<string, string>;
++  BulkDict, ColdDict: TDictionary<string, string>;
+   I: Integer;
++  ColdMs: Int64;
++  ColdRestoreOk: Boolean;
++  ColdVal200: string;
+ begin
+   GChk.Section('US-05: Cross-Process State Storage');
+ 
+@@ -812,13 +824,38 @@ begin
+       SW.Stop;
+       try
+         var ElapsedMs := SW.ElapsedMilliseconds;
+-        GChk.Check('P1-05-16', 'Restore of 200 keys completes in <= 50ms',
++        GChk.Check('P1-05-16', 'In-process memory-cache restore of 200 keys completes in <= 50ms',
+           (RestoredCount = 200) and (ElapsedMs <= 50),
+-          Format('Restored %d keys in %d ms', [RestoredCount, ElapsedMs]));
++          Format('Restored %d keys in %d ms (MgrA memory cache, not a disk/cold path)',
++            [RestoredCount, ElapsedMs]));
+       finally
+         BulkDict.Free;
+       end;
+ 
++      // P1-05-16c 冷恢复：全新 manager（空缓存）→ 磁盘 Load → BulkRestore，计时覆盖磁盘恢复。
++      MgrCold := THbDisplayStateManager.Create('DeepBaseTestApp', 'TestUserA', StorageDir);
++      try
++        for I := 1 to 200 do
++          MgrCold.RegisterField(THbStateFieldDef.Create(Format('perf_key_%d', [I]), ftInteger, '0'));
++        SW := TStopwatch.StartNew;
++        ColdRestoreOk := MgrCold.ReloadFromDisk;
++        ColdDict := nil;
++        if ColdRestoreOk then
++          ColdRestoreOk := MgrCold.BulkRestore('SurfaceBenchmark', 'Ctrl1', ColdDict) = 200;
++        SW.Stop;
++        ColdMs := SW.ElapsedMilliseconds;
++        ColdVal200 := '';
++        if ColdRestoreOk then
++          ColdRestoreOk := ColdDict.TryGetValue('perf_key_200', ColdVal200) and (ColdVal200 = '2000');
++        GChk.Check('P1-05-16c', 'Cold restore of 200 keys in a fresh manager (disk Load + BulkRestore) <= 50ms',
++          ColdRestoreOk and (ColdMs <= 50),
++          Format('reload+restore ok=%s in %d ms, perf_key_200=%s (empty cache before Load)',
++            [BoolToStr(ColdRestoreOk, True), ColdMs, ColdVal200]));
++        ColdDict.Free;
++      finally
++        MgrCold.Free;
++      end;
++
+       // 8. Snapshot Adapter Bridge Check
+       var Adapter: IHbSnapshotProvider := THbSnapshotAdapter.Create(MgrA, 'SurfaceMain', 'Grid1');
+       GChk.Check('P1-05-17', 'IHbSnapshotProvider adapter returns valid SurfaceId and ControlId',
+@@ -1071,6 +1108,7 @@ procedure ProbeUS08_SelectionSetAndScope;
+ var
+   Mgr: THbSelectionManager;
+   K1, K2, K3: THbScopeKey;
++  AmbA, AmbB: THbScopeKey;
+   Keys: TArray<THbScopeKey>;
+   I: Integer;
+   ExCaught: Boolean;
+@@ -1086,8 +1124,18 @@ begin
+   K3 := THbScopeKey.Create('ws_alpha', 'ds_users', 'obj_102', 1);
+   GChk.Check('P2-08-01a', 'ScopeKey equality check succeeds', K1 = K2);
+   GChk.Check('P2-08-01b', 'ScopeKey inequality check succeeds', K1 <> K3);
+-  GChk.Check('P2-08-01c', 'ScopeKey KeyString contains structured tokens',
+-    K1.KeyString = 'ws_alpha|ds_users|obj_101@1');
++  // KeyString 的可验证契约是「规范单射」而不是某串字面量：编码格式改了也不该动这条判据，
++  // 但任何一个身份字段变了都必须换键，且四元组相同必须同键。
++  GChk.Check('P2-08-01c', 'ScopeKey KeyString is canonical: equal identity => equal key',
++    K1.KeyString = K2.KeyString);
++  GChk.Check('P2-08-01d', 'ScopeKey KeyString changes when ObjectRef changes',
++    K1.KeyString <> K3.KeyString);
++  GChk.Check('P2-08-01e', 'ScopeKey KeyString changes when ScopeRef(account) changes',
++    K1.KeyString <> THbScopeKey.Create('ws_beta', 'ds_users', 'obj_101', 1).KeyString);
++  GChk.Check('P2-08-01f', 'ScopeKey KeyString changes when DataSourceRef changes',
++    K1.KeyString <> THbScopeKey.Create('ws_alpha', 'ds_orders', 'obj_101', 1).KeyString);
++  GChk.Check('P2-08-01g', 'ScopeKey KeyString changes when Version changes',
++    K1.KeyString <> THbScopeKey.Create('ws_alpha', 'ds_users', 'obj_101', 2).KeyString);
+ 
+   ExCaught := False;
+   try
+@@ -1161,6 +1209,71 @@ begin
+     GChk.Check('P2-08-08a', 'Receipt records success status', Receipt.Status = ersSuccess);
+     GChk.Check('P2-08-08b', 'Receipt records processed count = 2', Receipt.ProcessedCount = 2);
+     GChk.Check('P2-08-08c', 'Receipt preserves undo token', Receipt.UndoRef = 'undo_tok_999');
++
++    // 8. 规范编码单射性：分隔符、空可选段、Unicode、既有的大小写语义都不得造成身份串扰。
++    //    判据不规定编码字面量，只规定「不同身份 => 不同集合键」这条可证伪性质。
++    AmbA := THbScopeKey.Create('a|b', 'c', 'd', 1);
++    AmbB := THbScopeKey.Create('a', 'b|c', 'd', 1);
++    GChk.Check('P2-08-09a', 'Pipe inside a field is not confused with the field separator',
++      (AmbA <> AmbB) and (AmbA.KeyString <> AmbB.KeyString));
++    AmbA := THbScopeKey.Create('a', 'b', 'c:d', 1);
++    AmbB := THbScopeKey.Create('a', 'b:c', 'd', 1);
++    GChk.Check('P2-08-09b', 'Colon inside a field is not confused with the length-prefix separator',
++      (AmbA <> AmbB) and (AmbA.KeyString <> AmbB.KeyString));
++    // 可选段为空时仍要区分是哪一个段为空（长度前缀天然覆盖）
++    AmbA := THbScopeKey.Create('', 'ds', 'obj', 1);
++    AmbB := THbScopeKey.Create('ds', '', 'obj', 1);
++    GChk.Check('P2-08-09c', 'An empty optional field is not confused with the same value in another field',
++      (AmbA <> AmbB) and (AmbA.KeyString <> AmbB.KeyString) and
++      (AmbA.KeyString <> THbScopeKey.Create('', 'ds', 'obj', 2).KeyString));
++    AmbA := THbScopeKey.Create('订单', '数据源①', '对象😀', 1);
++    AmbB := THbScopeKey.Create('订单', '数据源①', '对象😀', 1);
++    GChk.Check('P2-08-09d', 'Unicode identity round-trips: same content => same key, distinct content => distinct key',
++      (AmbA = AmbB) and (AmbA.KeyString = AmbB.KeyString) and
++      (AmbA.KeyString <> THbScopeKey.Create('订单', '数据源①', '对象😁', 1).KeyString));
++    GChk.Check('P2-08-09e', 'Object identity keeps the established case-sensitive semantics',
++      (THbScopeKey.Create('ws', 'ds', 'OBJ_101', 1) <> K1) and
++      (THbScopeKey.Create('ws', 'ds', 'OBJ_101', 1).KeyString <> K1.KeyString));
++
++    Mgr.ClearChecked;
++    Mgr.SetChecked(THbScopeKey.Create('a|b', 'c', 'd', 1), True);
++    GChk.Check('P2-08-10a', 'Checking one ambiguous-identity key does not check the other',
++      Mgr.IsChecked(THbScopeKey.Create('a|b', 'c', 'd', 1)) and
++      not Mgr.IsChecked(THbScopeKey.Create('a', 'b|c', 'd', 1)));
++    Snap := Mgr.CreateExecutionSnapshot('amb_ctx');
++    GChk.Check('P2-08-10b', 'Snapshot ContainsKey has the same crosstalk-free identity',
++      Snap.ContainsKey(THbScopeKey.Create('a|b', 'c', 'd', 1)) and
++      not Snap.ContainsKey(THbScopeKey.Create('a', 'b|c', 'd', 1)));
++    // 取消勾选走同一份键：unchecked 后不得残留
++    Mgr.SetChecked(THbScopeKey.Create('a|b', 'c', 'd', 1), False);
++    GChk.Check('P2-08-10c', 'Uncheck removes exactly the intended identity',
++      (Mgr.TotalSelectedCount = 0) and Snap.ContainsKey(THbScopeKey.Create('a|b', 'c', 'd', 1)));
++
++    // 9. 返回的数组是快照副本，调用方改写不得回写选择集/快照
++    Mgr.ClearChecked;
++    Mgr.SetChecked(K1, True);
++    Keys := Mgr.GetCheckedKeys;
++    Keys[0].ObjectRef := 'tampered';
++    Keys[0].Version := 99;
++    GChk.Check('P2-08-11a', 'GetCheckedKeys result is not a window into the manager',
++      Mgr.IsChecked(K1) and (Mgr.TotalSelectedCount = 1) and
++      not Mgr.IsChecked(THbScopeKey.Create('ws_alpha', 'ds_users', 'tampered', 99)));
++    Snap := Mgr.CreateExecutionSnapshot('immutable_ctx');
++    Keys := Snap.Keys;
++    Keys[0].ObjectRef := 'tampered';
++    GChk.Check('P2-08-11b', 'Snapshot.Keys result cannot write back into the snapshot',
++      Snap.ContainsKey(K1) and (Snap.Count = 1));
++
++    // 10. 没有对象身份的行不参与选择（禁止行号伪装对象ID）
++    Mgr.ClearChecked;
++    SetLength(VisKeys, 3);
++    VisKeys[0] := K1;
++    VisKeys[1] := Default(THbScopeKey);
++    VisKeys[2] := K3;
++    Mgr.SetVisibleKeys(VisKeys);
++    Mgr.SelectAll(sasVisible);
++    GChk.Check('P2-08-12', 'Rows without an object identity are never selectable',
++      (Mgr.TotalSelectedCount = 2) and Mgr.IsChecked(K1) and Mgr.IsChecked(K3));
+   finally
+     Mgr.Free;
+   end;
+@@ -1194,7 +1307,7 @@ begin
+   // 2. Rejection Rules (Negative Tests)
+   ExCaught := False;
+   try
+-    FillChar(State, SizeOf(State), 0);
++    State := Default(THbDataState);
+     State.Kind := dskUnknown;
+     State.QualifiedCount := THbQualifiedCount.Exact(0); // Valid 0 on Unknown!
+     State.Validate;
+@@ -1206,7 +1319,7 @@ begin
+ 
+   ExCaught := False;
+   try
+-    FillChar(State, SizeOf(State), 0);
++    State := Default(THbDataState);
+     State.Kind := dskVerifiedEmpty;
+     State.VerifiedEmptyBasis := ''; // Missing basis!
+     State.Validate;
+@@ -1218,7 +1331,7 @@ begin
+ 
+   ExCaught := False;
+   try
+-    FillChar(State, SizeOf(State), 0);
++    State := Default(THbDataState);
+     State.Kind := dskFetchFailed;
+     State.QualifiedCount := THbQualifiedCount.Exact(50);
+     State.IsStale := False; // Not marked stale!
+@@ -1231,7 +1344,7 @@ begin
+ 
+   ExCaught := False;
+   try
+-    FillChar(State, SizeOf(State), 0);
++    State := Default(THbDataState);
+     State.Kind := dskHasData;
+     State.QualifiedCount := THbQualifiedCount.Exact(0);
+     State.Validate;
+@@ -1514,9 +1627,9 @@ begin
+       (Meas.Paints >= Meas.Frames) and Meas.DwmFlushOk);
+ 
+     GChk.Check('P2-03-08', Format(
+-      'WorkingSet growth over %d frames <= 2.0MB (before %.2f, after %.2f, peak %.2f MB; heap TotalAllocated %.2f -> %.2f MB is reported separately and is not the same quantity)',
++      'WorkingSet growth over %d frames <= 2.0MB (before %.2f, after %.2f, peak %.2f MB; heap TotalAllocated before %.2f, peak %.2f, end %.2f MB is sampled per frame and is not the same quantity)',
+       [Meas.Frames, Meas.WorkingSetBeforeMB, Meas.WorkingSetAfterMB, Meas.PeakWorkingSetMB,
+-       Meas.HeapBeforeMB, Meas.HeapEndMB]),
++       Meas.HeapBeforeMB, Meas.HeapPeakMB, Meas.HeapEndMB]),
+       (Meas.WorkingSetAfterMB - Meas.WorkingSetBeforeMB) <= 2.0);
+   finally
+     TestForm.Free;
+@@ -1837,6 +1950,80 @@ begin
+   end;
+ end;
+ 
++type
++  // 数据所有者替身：行的对象身份由数据给出，排序/追加只移动行号。
++  // 控件的选择必须跟着身份走，这是「禁止行号伪装对象ID」在真实控件接线上的可验证形式。
++  TGridRowOwner = class
++  private
++    FIds: TArray<string>;
++    FNextSeq: Integer;
++    function NewId: string;
++  public
++    constructor Create(ACount: Integer);
++    function IdAt(ARow: Integer): string;
++    procedure SetId(ARow: Integer; const AId: string);
++    procedure Reverse;
++    procedure AppendRows(ACount: Integer);
++    procedure GridGetRowIdentity(Sender: TObject; ARow: Integer; var AObjectRef: string);
++  end;
++
++constructor TGridRowOwner.Create(ACount: Integer);
++var
++  I: Integer;
++begin
++  inherited Create;
++  SetLength(FIds, ACount);
++  for I := 0 to High(FIds) do
++    FIds[I] := NewId;
++end;
++
++function TGridRowOwner.NewId: string;
++begin
++  Inc(FNextSeq);
++  Result := 'order_' + IntToStr(FNextSeq);
++end;
++
++function TGridRowOwner.IdAt(ARow: Integer): string;
++begin
++  if (ARow < 0) or (ARow > High(FIds)) then
++    Exit('');
++  Result := FIds[ARow];
++end;
++
++procedure TGridRowOwner.SetId(ARow: Integer; const AId: string);
++begin
++  if (ARow >= 0) and (ARow <= High(FIds)) then
++    FIds[ARow] := AId;
++end;
++
++procedure TGridRowOwner.Reverse;
++var
++  I: Integer;
++  T: string;
++begin
++  for I := 0 to (High(FIds) - 1) div 2 do
++  begin
++    T := FIds[I];
++    FIds[I] := FIds[High(FIds) - I];
++    FIds[High(FIds) - I] := T;
++  end;
++end;
++
++procedure TGridRowOwner.AppendRows(ACount: Integer);
++var
++  I, Old: Integer;
++begin
++  Old := Length(FIds);
++  SetLength(FIds, Old + ACount);
++  for I := Old to High(FIds) do
++    FIds[I] := NewId;
++end;
++
++procedure TGridRowOwner.GridGetRowIdentity(Sender: TObject; ARow: Integer; var AObjectRef: string);
++begin
++  AObjectRef := IdAt(ARow);
++end;
++
+ procedure ProbeUS12_ComponentIntegrationAndGallery;
+ var
+   TestForm: TForm;
+@@ -1858,6 +2045,8 @@ var
+   RCount, CCount: Integer;
+   GalleryForm: THbUIShellGalleryForm;
+   ColDef: THbGridColumnDef;
++  RowOwner: TGridRowOwner;
++  Id10: string;
+   I: Integer;
+ begin
+   GChk.Section('US-12: Component Integration & Showcase Gallery (P4)');
+@@ -1954,23 +2143,54 @@ begin
+       GChk.Check('P4-12-05', 'DataGrid US-07 DataState restored to dskHasData',
+         Grid.DataState.Kind = dskHasData);
+ 
+-      // P4-12-06: DataGrid US-08 SelectionManager Binding
++      // P4-12-06: DataGrid US-08 SelectionManager Binding。
++      // 身份来自数据所有者（OnGetRowIdentity）；控件不得用行号伪装对象ID。
+       SelMgr := THbSelectionManager.Create('GridScope');
++      RowOwner := TGridRowOwner.Create(50);
+       try
+         Grid.SelectionManager := SelMgr;
++        Grid.OnGetRowIdentity := RowOwner.GridGetRowIdentity;
+         Grid.RowCount := 50;
+         Grid.SelectRow(10, False);
+-        GChk.Check('P4-12-06a', 'DataGrid SelectRow(10) updates SelectionManager checked state',
+-          SelMgr.IsChecked(THbScopeKey.Create('grid', 'row', '10')));
++        GChk.Check('P4-12-06a', 'DataGrid SelectRow(10) checks the row-owner object identity',
++          SelMgr.IsChecked(THbScopeKey.Create('grid', 'local', RowOwner.IdAt(10))));
++        GChk.Check('P4-12-06b', 'The row number itself is never a selection identity',
++          (SelMgr.TotalSelectedCount = 1) and
++          (not SelMgr.IsChecked(THbScopeKey.Create('grid', 'local', '10'))));
+         Grid.SelectRow(20, True); // Add to selection
+-        GChk.Check('P4-12-06b', 'DataGrid SelectRow(20, True) multi-selection count = 2',
++        GChk.Check('P4-12-06c', 'DataGrid SelectRow(20, True) multi-selection count = 2',
+           SelMgr.TotalSelectedCount = 2);
++
++        // 排序后稳定映射：行序反转，勾选跟着对象走而不是留在原行号上
++        Id10 := RowOwner.IdAt(10);
++        RowOwner.Reverse;
++        Grid.ClearSelection;
++        Grid.SelectRow(39, False);
++        GChk.Check('P4-12-06d', 'After the owner reordered rows the check follows the object, not the index',
++          SelMgr.IsChecked(THbScopeKey.Create('grid', 'local', Id10)) and (SelMgr.TotalSelectedCount = 1));
++
++        // 数据所有者不给身份的行不可选（宁可少选）
++        RowOwner.SetId(7, '');
++        Grid.SelectRow(7, True);
++        GChk.Check('P4-12-06e', 'A row whose owner gives no identity is not selectable',
++          SelMgr.TotalSelectedCount = 1);
++
++        // 刷新追加行不改变既有身份的选择
++        RowOwner.AppendRows(10);
++        Grid.RowCount := 60;
++        GChk.Check('P4-12-06f', 'Appending rows keeps the previously checked identity selected',
++          SelMgr.IsChecked(THbScopeKey.Create('grid', 'local', Id10)) and (SelMgr.TotalSelectedCount = 1));
++
+         Grid.ClearSelection;
+         GChk.Check('P4-12-06', 'DataGrid ClearSelection resets SelectionManager count to 0',
+           SelMgr.TotalSelectedCount = 0);
++        // 用例行数复位：后续 US-10 UIA 断言以 50 行为基准
++        Grid.RowCount := 50;
+       finally
++        Grid.OnGetRowIdentity := nil;
+         Grid.SelectionManager := nil;
+         SelMgr.Free;
++        RowOwner.Free;
+       end;
+ 
+       // P4-12-07: DataGrid US-09 CommandRouter Binding
+@@ -2064,10 +2284,12 @@ begin
+     GalleryForm.PageViewHost.SelectPage('tab_grid');
+     GChk.Check('P4-12-14c', 'Gallery tab switch back to tab_grid', GalleryForm.PageViewHost.ActiveTabId = 'tab_grid');
+ 
+-    // Grid selection in gallery
++    // Grid selection in gallery：样例消费方必须把数据所有者的行身份接进选择管理器，
++    // 否则这张表在真实使用者手里根本没有可依赖的选择身份。
+     GalleryForm.DataGrid.SelectRow(3, False);
+-    GChk.Check('P4-12-14d', 'Gallery DataGrid row selection reflected in SelectionManager',
+-      GalleryForm.SelectionManager.TotalSelectedCount > 0);
++    GChk.Check('P4-12-14d', 'Gallery DataGrid selection carries the data owner row identity',
++      GalleryForm.SelectionManager.IsChecked(
++        THbScopeKey.Create('gallery', 'hb_targets', 'HB-0004')));
+ 
+   finally
+     GalleryForm.Free;
+diff --git a/Tools/UIShellGallery/HB.UIShellGallery.MainForm.pas b/Tools/UIShellGallery/HB.UIShellGallery.MainForm.pas
+index 5a6418f1..d0212076 100644
+--- a/Tools/UIShellGallery/HB.UIShellGallery.MainForm.pas
++++ b/Tools/UIShellGallery/HB.UIShellGallery.MainForm.pas
+@@ -109,6 +109,7 @@ type
+     procedure OnResetDefaultsClick(Sender: TObject);
+     procedure OnGridGetCellText(Sender: TObject; ARow, ACol: Integer; var AValue: string);
+     procedure OnGridCellCommit(Sender: TObject; ARow, ACol: Integer; const AOldValue, ANewValue: string);
++    procedure OnGridGetRowIdentity(Sender: TObject; ARow: Integer; var AObjectRef: string);
+     procedure OnOpenFloatClick(Sender: TObject);
+   public
+     constructor Create(AOwner: TComponent); override;
+@@ -353,12 +354,15 @@ begin
+   FDataGrid.OnGetCellText := OnGridGetCellText;
+   FDataGrid.OnCellCommit := OnGridCellCommit;
+   FDataGrid.SelectionManager := FSelectionManager;
++  FDataGrid.OnGetRowIdentity := OnGridGetRowIdentity;
++  FDataGrid.RowScopeRef := 'gallery';
++  FDataGrid.RowDataSourceRef := 'hb_targets';
+   FDataGrid.CommandRouter := FCommandRouter;
+ 
+   // Prefill some sample grid data
+   for I := 0 to 49 do
+   begin
+-    FGridData.AddOrSetValue((Int64(I) shl 32) or 0, Format('HB-%04d', [I + 1]));
++    FGridData.AddOrSetValue((Int64(I) shl 32) or 0, Format('HB-%.4d', [I + 1]));
+     FGridData.AddOrSetValue((Int64(I) shl 32) or 1, Format('视觉目标检测单元 #%d', [I + 1]));
+     FGridData.AddOrSetValue((Int64(I) shl 32) or 2, BoolToStr(I mod 3 <> 0, True));
+     FGridData.AddOrSetValue((Int64(I) shl 32) or 3, Format('%.2f', [0.85 + (I mod 15) * 0.01]));
+@@ -388,11 +392,11 @@ begin
+     end;
+ 
+     FVirtualList.AddItem(
+-      Format('ITEM_%03d', [I]),
++      Format('ITEM_%.3d', [I]),
+       'group_a',
+       '核心监控组',
+-      Format('队列判读任务 #%03d', [I]),
+-      Format('模型输入源: CAM-STREAM-%02d', [I mod 8 + 1]),
++      Format('队列判读任务 #%.3d', [I]),
++      Format('模型输入源: CAM-STREAM-%.2d', [I mod 8 + 1]),
+       '处理就绪 · 待确认',
+       Tone,
+       '正常',
+@@ -486,6 +490,13 @@ begin
+     AValue := '';
+ end;
+ 
++// 行身份取自数据属主 id 列的真实业务编号；无 id 的行返回空身份，不可选中，禁止用行号伪造身份
++procedure THbUIShellGalleryForm.OnGridGetRowIdentity(Sender: TObject; ARow: Integer; var AObjectRef: string);
++begin
++  AObjectRef := '';
++  FGridData.TryGetValue((Int64(ARow) shl 32) or 0, AObjectRef);
++end;
++
+ procedure THbUIShellGalleryForm.OnGridCellCommit(Sender: TObject; ARow, ACol: Integer; const AOldValue, ANewValue: string);
+ var
+   Key: Int64;
+diff --git a/VCL/DeepBase.VCL.HB.Cards.pas b/VCL/DeepBase.VCL.HB.Cards.pas
+index 10f6aca0..fcb5edb2 100644
+--- a/VCL/DeepBase.VCL.HB.Cards.pas
++++ b/VCL/DeepBase.VCL.HB.Cards.pas
+@@ -31,6 +31,8 @@ uses
+   Vcl.Graphics,
+   Vcl.Forms,
+   DeepBase.HB.Core,
++  DeepBase.HB.DataState.Types,
++  DeepBase.HB.Command.Router,
+   DeepBase.VCL.HB.Theme,
+   DeepBase.VCL.HB.Controls;
+ 
+@@ -180,20 +182,27 @@ type
+     FOnActionClick: TNotifyEvent;
+     FActionHovered: Boolean;
+     FActionPressed: Boolean;
++    FDataState: THbDataState;
++    FCommandRouter: THbCommandRouter;
+     procedure SetMode(Value: THbEmptyStateMode);
+     procedure SetGlyph(const Value: string);
+     procedure SetTitle(const Value: string);
+     procedure SetHint(const Value: string);
+     procedure SetActionCaption(const Value: string);
++    procedure SetDataState(const Value: THbDataState);
+   protected
+     procedure Paint; override;
+     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
++    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
+     function GetActionBtnRect: TGPRectF;
+   public
+     constructor Create(AOwner: TComponent); override;
++    procedure TriggerAction;
++    property DataState: THbDataState read FDataState write SetDataState;
++    property CommandRouter: THbCommandRouter read FCommandRouter write FCommandRouter;
+   published
+     property Mode: THbEmptyStateMode read FMode write SetMode default esmNoData;
+     property Glyph: string read FGlyph write SetGlyph;
+@@ -203,6 +212,7 @@ type
+     property OnActionClick: TNotifyEvent read FOnActionClick write FOnActionClick;
+     property Enabled;
+     property Visible;
++    property TabStop default True;
+   end;
+ 
+ implementation
+@@ -968,6 +978,7 @@ end;
+ constructor THbEmptyState.Create(AOwner: TComponent);
+ begin
+   inherited Create(AOwner);
++  TabStop := True;
+   FGlyph := '🪙';
+   FTitle := '还没有沉睡客户';
+   FHint := '你的联系人都在活跃期，这是好事';
+@@ -1022,6 +1033,43 @@ begin
+   end;
+ end;
+ 
++procedure THbEmptyState.SetDataState(const Value: THbDataState);
++begin
++  Value.Validate;
++  FDataState := Value;
++  FTitle := Value.Title;
++  FHint := Value.Hint;
++  FActionCaption := Value.ActionCaption;
++  case Value.Kind of
++    dskUnloaded:          FGlyph := '⌛';
++    dskEmptyRecords:       FGlyph := '📭';
++    dskUnsupportedSource:  FGlyph := '!';
++    dskFetchFailed:        FGlyph := '⚡';
++    dskVerifiedEmpty:      FGlyph := '✓';
++    dskUnknown:            FGlyph := '?';
++    dskHasData:            FGlyph := '📋';
++  end;
++  Invalidate;
++end;
++
++procedure THbEmptyState.TriggerAction;
++begin
++  if Assigned(FCommandRouter) and (FDataState.ActionCommandId <> '') then
++    FCommandRouter.ExecuteCommand(FDataState.ActionCommandId);
++  if Assigned(FOnActionClick) then
++    FOnActionClick(Self);
++end;
++
++procedure THbEmptyState.KeyDown(var Key: Word; Shift: TShiftState);
++begin
++  inherited;
++  if (Key = VK_RETURN) or (Key = VK_SPACE) then
++  begin
++    Key := 0;
++    TriggerAction;
++  end;
++end;
++
+ function THbEmptyState.GetActionBtnRect: TGPRectF;
+ var
+   BtnW, BtnH: Single;
+@@ -1073,8 +1121,7 @@ begin
+   begin
+     FActionPressed := False;
+     Invalidate;
+-    if Assigned(FOnActionClick) then
+-      FOnActionClick(Self);
++    TriggerAction;
+   end
+   else
+   begin
+@@ -1180,6 +1227,27 @@ begin
+             finally
+               TextBrush.Free;
+             end;
++
++            // Focus ring for accessibility (US-10)
++            if Focused then
++            begin
++              var FocusPen := TGPPen.Create(ColorToARGB(Tokens.FocusRing), ScaleDIP(2.0));
++              try
++                var RingRect := BtnRect;
++                RingRect.X := RingRect.X - ScaleDIP(2.0);
++                RingRect.Y := RingRect.Y - ScaleDIP(2.0);
++                RingRect.Width := RingRect.Width + ScaleDIP(4.0);
++                RingRect.Height := RingRect.Height + ScaleDIP(4.0);
++                var RingPath := CreateRoundRectPath(RingRect, RingRect.Height * 0.5);
++                try
++                  Graphics.DrawPath(FocusPen, RingPath);
++                finally
++                  RingPath.Free;
++                end;
++              finally
++                FocusPen.Free;
++              end;
++            end;
+           end;
+         finally
+           StrFmt.Free;
+diff --git a/VCL/DeepBase.VCL.HB.Grid.pas b/VCL/DeepBase.VCL.HB.Grid.pas
+index 494248f9..98136ae5 100644
+--- a/VCL/DeepBase.VCL.HB.Grid.pas
++++ b/VCL/DeepBase.VCL.HB.Grid.pas
+@@ -90,6 +90,9 @@ type
+     FOnCellCommit: THbCellCommitEvent;
+     FOnCellCancel: THbCellCancelEvent;
+     FOnColumnSort: THbGridSortEvent;
++    FOnGetRowIdentity: THbGetRowIdentityEvent;
++    FRowScopeRef: string;
++    FRowDataSourceRef: string;
+     FScrollTopRow: Integer;
+     FTouchpointId: string;
+     FSurfaceId: string;
+@@ -119,6 +122,7 @@ type
+     procedure EndEditSession;
+     function TryCommitCellValue(ARow, ACol: Integer; const ANewValue: string;
+       out AFailure: string): Boolean;
++    function TryLeaveEditSession: Boolean;
+     procedure RelayKeyToEditor(var Key: Word; Shift: TShiftState);
+     procedure EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+     function ScaleDIP(APixels: Single): Single;
+@@ -164,6 +168,13 @@ type
+     procedure ClearSelection;
+     procedure ScrollToRow(ARow: Integer);
+ 
++    /// <summary>
++    /// Stable identity of the object a view row currently stands for. Never built
++    /// from the row index: without an OnGetRowIdentity answer the key is invalid
++    /// and the row is left out of the selection model.
++    /// </summary>
++    function RowScopeKey(ARow: Integer): THbScopeKey;
++
+     // Layout & Fill
+     procedure AutoFitColumns(AFillClientWidth: Boolean = True);
+ 
+@@ -228,6 +239,9 @@ type
+     property OnCellCommit: THbCellCommitEvent read FOnCellCommit write FOnCellCommit;
+     property OnCellCancel: THbCellCancelEvent read FOnCellCancel write FOnCellCancel;
+     property OnColumnSort: THbGridSortEvent read FOnColumnSort write FOnColumnSort;
++    property OnGetRowIdentity: THbGetRowIdentityEvent read FOnGetRowIdentity write FOnGetRowIdentity;
++    property RowScopeRef: string read FRowScopeRef write FRowScopeRef;
++    property RowDataSourceRef: string read FRowDataSourceRef write FRowDataSourceRef;
+     property OnClick;
+     property OnDblClick;
+     property Enabled;
+@@ -265,6 +279,8 @@ begin
+   FSelectedRows := TList<Integer>.Create;
+   FUnsavedCells := TDictionary<Int64, string>.Create;
+   FEditState := THbCellEditState.Idle;
++  FRowScopeRef := 'grid';
++  FRowDataSourceRef := 'local';
+   FSelection.StartRow := -1;
+   FSelection.EndRow := -1;
+   FSelection.StartCol := -1;
+@@ -363,6 +379,8 @@ procedure THbDataGrid.SetRowCount(Value: Integer);
+ begin
+   if FRowCount <> Value then
+   begin
++    if not TryLeaveEditSession then
++      CancelEdit; // 结构变化后草稿在旧坐标无处可留，按明确取消回调通知，不静默覆盖
+     FRowCount := Value;
+     if FRowCount = 0 then
+       FSelectedRows.Clear;
+@@ -410,7 +428,7 @@ begin
+     Exit;
+   end;
+   ShowScrollBar(Handle, SB_VERT, True);
+-  FillChar(SI, SizeOf(SI), 0);
++  SI := Default(TScrollInfo);
+   SI.cbSize := SizeOf(SI);
+   SI.fMask := SIF_RANGE or SIF_PAGE or SIF_POS;
+   SI.nMin := 0;
+@@ -473,7 +491,7 @@ begin
+     SB_PAGEDOWN: ScrollToRow(FScrollTopRow + VisRows);
+     SB_THUMBPOSITION, SB_THUMBTRACK:
+     begin
+-      FillChar(SI, SizeOf(SI), 0);
++      SI := Default(TScrollInfo);
+       SI.cbSize := SizeOf(SI);
+       SI.fMask := SIF_TRACKPOS;
+       if GetScrollInfo(Handle, SB_VERT, SI) then
+@@ -510,6 +528,8 @@ end;
+ 
+ procedure THbDataGrid.ClearColumns;
+ begin
++  if not TryLeaveEditSession then
++    CancelEdit;
+   FColumns.Clear;
+   Invalidate;
+ end;
+@@ -613,8 +633,10 @@ begin
+     Exit;
+   if FColumns[ACol].IsReadOnly then
+     Exit;
+-  if FEditState.IsEditing then
+-    CommitEdit;
++  // 唯一编辑会话规则：旧格没有成功提交时，切格、双击、回车或同格重开都不得
++  // 覆盖它的草稿；会话连同草稿、拒绝原因和归属格留在原处。
++  if not TryLeaveEditSession then
++    Exit;
+ 
+   FEditState := THbCellEditState.Start(ARow, ACol, GetCellTextEffective(ARow, ACol));
+   FSelectedCol := ACol;
+@@ -694,7 +716,22 @@ begin
+     Exit(False);
+   Result := TryCommitCellValue(FEditState.Row, FEditState.Col, FEditor.Text, Reason);
+   if Result then
+-    EndEditSession;
++    EndEditSession
++  else
++    FEditState.FailureReason := Reason;
++end;
++
++/// <summary>
++/// The one rule every entry point uses before it would end or replace the open
++/// session: commit through the single gate, and only leave when the gate accepted.
++/// A rejected session stays live with its draft, reason and owning cell intact,
++/// so no entry point can silently drop what the user has not committed.
++/// </summary>
++function THbDataGrid.TryLeaveEditSession: Boolean;
++begin
++  if not FEditState.IsEditing then
++    Exit(True);
++  Result := CommitEdit;
+ end;
+ 
+ procedure THbDataGrid.CancelEdit;
+@@ -740,7 +777,24 @@ begin
+   Result := BaseCellText(ARow, ACol);
+ end;
+ 
++function THbDataGrid.RowScopeKey(ARow: Integer): THbScopeKey;
++var
++  ObjectRef: string;
++begin
++  Result := Default(THbScopeKey);
++  if (ARow < 0) or (ARow >= FRowCount) then
++    Exit;
++  ObjectRef := '';
++  if Assigned(FOnGetRowIdentity) then
++    FOnGetRowIdentity(Self, ARow, ObjectRef);
++  if Trim(ObjectRef) = '' then
++    Exit; // 数据所有者没给身份就没有身份：宁可少选，也不用行号伪装对象ID
++  Result := THbScopeKey.Create(FRowScopeRef, FRowDataSourceRef, ObjectRef);
++end;
++
+ procedure THbDataGrid.SelectRow(ARowIndex: Integer; AAddToSelection: Boolean);
++var
++  Key: THbScopeKey;
+ begin
+   if not AAddToSelection then
+     FSelectedRows.Clear;
+@@ -756,8 +810,12 @@ begin
+     begin
+       if not AAddToSelection then
+         FSelectionManager.DeselectAll;
+-      FSelectionManager.SetChecked(THbScopeKey.Create('grid', 'row', IntToStr(ARowIndex)), True);
+-      FSelectionManager.SetFocus(ARowIndex, THbScopeKey.Create('grid', 'row', IntToStr(ARowIndex)));
++      Key := RowScopeKey(ARowIndex);
++      if Key.IsValid then
++      begin
++        FSelectionManager.SetChecked(Key, True);
++        FSelectionManager.SetFocus(ARowIndex, Key);
++      end;
+     end;
+   end;
+   Invalidate;
+@@ -783,7 +841,7 @@ begin
+   begin
+     SetLength(RangeKeys, HighRow - LowRow + 1);
+     for R := LowRow to HighRow do
+-      RangeKeys[R - LowRow] := THbScopeKey.Create('grid', 'row', IntToStr(R));
++      RangeKeys[R - LowRow] := RowScopeKey(R);
+     FSelectionManager.SelectRange(LowRow, HighRow, RangeKeys, False);
+   end;
+ 
+@@ -808,7 +866,7 @@ var
+   ValStr: string;
+   ValFloat: Double;
+ begin
+-  FillChar(Result, SizeOf(Result), 0);
++  Result := Default(THbGridStats);
+   Result.SelectedRowCount := FSelectedRows.Count;
+ 
+   if FSelectedRows.Count = 0 then
+@@ -930,8 +988,8 @@ begin
+   // 2. Cell Click
+   if (Y > FHeaderHeight) and (FRowHeight > 0) then
+   begin
+-    if FEditState.IsEditing then
+-      CommitEdit;
++    if not TryLeaveEditSession then
++      Exit;
+ 
+     if GetCellAt(X, Y, ClickedRow, ClickedCol) then
+     begin
+@@ -1455,14 +1513,14 @@ end;
+ 
+ function THbDataGrid.GetMeasure: TMetricDefinition;
+ begin
+-  FillChar(Result, SizeOf(Result), 0);
++  Result := Default(TMetricDefinition);
+   Result.MetricKey := 'InteractionThroughput';
+   Result.TargetValue := 1.0;
+ end;
+ 
+ function THbDataGrid.EmitEvidence: TTouchEvidence;
+ begin
+-  FillChar(Result, SizeOf(Result), 0);
++  Result := Default(TTouchEvidence);
+   Result.TouchpointId := GetID;
+   Result.SurfaceId := FSurfaceId;
+   Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+diff --git a/VCL/DeepBase.VCL.HB.PageControl.pas b/VCL/DeepBase.VCL.HB.PageControl.pas
+index 6011d3a0..ce0f7bd0 100644
+--- a/VCL/DeepBase.VCL.HB.PageControl.pas
++++ b/VCL/DeepBase.VCL.HB.PageControl.pas
+@@ -1,12 +1,16 @@
+ ﻿{ ============================================================================
+   DeepBase.VCL.HB.PageControl - Modern 4-Style Tab & PageControl for VCL
+ 
+-  Version: 1.0 (Delphi 13.1 on Win64)
+-  Description: THbPageControl:
++  Version: 1.1 (Delphi 13.1 on Win64)
++  Description: THbPageControl (US-02 pure tab strip baseline):
+                - 4 Modern Tab Styles (tsUnderline, tsSegmented, tsCard, tsChrome)
+                - Closable tabs (Chrome style 'x' button)
+                - Dynamic Badge counts per tab
+                - Smooth active indicator rendering
++               - MaxVisibleTabs overflow management ("更多 (N)" tab)
++               - Full keyboard navigation (VK_LEFT, VK_RIGHT, VK_HOME, VK_END)
++               - Dynamic CurrentPPI high-DPI scaling
++               - High-contrast focus ring rendering
+   ============================================================================ }
+ 
+ unit DeepBase.VCL.HB.PageControl;
+@@ -45,17 +49,24 @@ type
+     FActiveTabIndex: Integer;
+     FHoverIndex: Integer;
+     FTabHeight: Integer;
++    FMaxVisibleTabs: Integer;
+     FOnTabChange: THbTabChangeEvent;
+     FOnTabClose: THbTabCloseEvent;
++    FOnOverflowClick: THbTabOverflowEvent;
+ 
++    function ScaleDIP(APixels: Single): Single;
+     procedure SetTabStyle(Value: THbTabStyle);
+     procedure SetActiveTabIndex(Value: Integer);
++    procedure SetMaxVisibleTabs(Value: Integer);
+     function GetTabRect(Index: Integer): TRect;
+     function GetTabAt(X, Y: Integer): Integer;
++    function HasOverflow: Boolean;
++    function GetOverflowRect: TRect;
+   protected
+     procedure Paint; override;
+     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
++    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+   public
+     constructor Create(AOwner: TComponent); override;
+     destructor Destroy; override;
+@@ -65,6 +76,9 @@ type
+     procedure RemoveTab(Index: Integer);
+     procedure ClearTabs;
+ 
++    function GetTabById(const AId: string; out AIndex: Integer): Boolean;
++    function GetEffectiveVisibleCount: Integer;
++
+     property Tabs: TList<THbTabItemData> read FTabs;
+   published
+     property Align;
+@@ -72,19 +86,24 @@ type
+     property TabStyle: THbTabStyle read FTabStyle write SetTabStyle default tsUnderline;
+     property ActiveTabIndex: Integer read FActiveTabIndex write SetActiveTabIndex default 0;
+     property TabHeight: Integer read FTabHeight write FTabHeight default 38;
++    property MaxVisibleTabs: Integer read FMaxVisibleTabs write SetMaxVisibleTabs default 0;
+     property OnTabChange: THbTabChangeEvent read FOnTabChange write FOnTabChange;
+     property OnTabClose: THbTabCloseEvent read FOnTabClose write FOnTabClose;
++    property OnOverflowClick: THbTabOverflowEvent read FOnOverflowClick write FOnOverflowClick;
++    property Enabled;
++    property Visible;
++    property TabStop default True;
+   end;
+ 
+ implementation
+ 
+-function ScaleDIP(APixels: Single): Single;
++{ THbPageControl }
++
++function THbPageControl.ScaleDIP(APixels: Single): Single;
+ begin
+-  Result := APixels * (Screen.PixelsPerInch / 96.0);
++  Result := APixels * (CurrentPPI / 96.0);
+ end;
+ 
+-{ THbPageControl }
+-
+ function THbPageControl.GetSurfaceColor: TAlphaColor;
+ begin
+   Result := THbTheme.Tokens.Surface;
+@@ -99,6 +118,7 @@ begin
+   FActiveTabIndex := 0;
+   FHoverIndex := -1;
+   FTabHeight := 38;
++  FMaxVisibleTabs := 0;
+   FTabs := TList<THbTabItemData>.Create;
+ 
+   DoubleBuffered := True;
+@@ -120,6 +140,30 @@ begin
+   end;
+ end;
+ 
++procedure THbPageControl.SetMaxVisibleTabs(Value: Integer);
++begin
++  if Value < 0 then
++    Value := 0;
++  if FMaxVisibleTabs <> Value then
++  begin
++    FMaxVisibleTabs := Value;
++    Invalidate;
++  end;
++end;
++
++function THbPageControl.HasOverflow: Boolean;
++begin
++  Result := (FMaxVisibleTabs > 0) and (FTabs.Count > FMaxVisibleTabs);
++end;
++
++function THbPageControl.GetEffectiveVisibleCount: Integer;
++begin
++  if HasOverflow then
++    Result := FMaxVisibleTabs
++  else
++    Result := FTabs.Count;
++end;
++
+ procedure THbPageControl.SetActiveTabIndex(Value: Integer);
+ begin
+   if (Value >= 0) and (Value < FTabs.Count) and (FActiveTabIndex <> Value) then
+@@ -177,15 +221,36 @@ begin
+   Invalidate;
+ end;
+ 
++function THbPageControl.GetTabById(const AId: string; out AIndex: Integer): Boolean;
++var
++  I: Integer;
++begin
++  for I := 0 to FTabs.Count - 1 do
++  begin
++    if SameText(FTabs[I].Id, AId) then
++    begin
++      AIndex := I;
++      Exit(True);
++    end;
++  end;
++  AIndex := -1;
++  Result := False;
++end;
++
+ function THbPageControl.GetTabRect(Index: Integer): TRect;
+ var
+   I: Integer;
+   CurX, TabW, TextW: Integer;
+   Tokens: THbTokens;
++  EffCount: Integer;
+ begin
+   if (Index < 0) or (Index >= FTabs.Count) then
+     Exit(Rect(0, 0, 0, 0));
+ 
++  EffCount := GetEffectiveVisibleCount;
++  if HasOverflow and (Index >= EffCount) then
++    Exit(GetOverflowRect);
++
+   Tokens := THbTheme.Tokens;
+   Canvas.Font.Name := Tokens.FontFamily;
+   Canvas.Font.Size := Round(Tokens.SizeS);
+@@ -210,73 +275,157 @@ begin
+   Result := Rect(0, 0, 0, 0);
+ end;
+ 
++function THbPageControl.GetOverflowRect: TRect;
++var
++  EffCount, I: Integer;
++  CurX, TabW, TextW: Integer;
++  Tokens: THbTokens;
++  OverflowW: Integer;
++begin
++  if not HasOverflow then
++    Exit(Rect(0, 0, 0, 0));
++
++  EffCount := FMaxVisibleTabs;
++  Tokens := THbTheme.Tokens;
++  Canvas.Font.Name := Tokens.FontFamily;
++  Canvas.Font.Size := Round(Tokens.SizeS);
++  Canvas.Font.Style := [fsBold];
++
++  CurX := Round(ScaleDIP(8.0));
++  for I := 0 to EffCount - 1 do
++  begin
++    TextW := Canvas.TextWidth(FTabs[I].Title);
++    TabW := TextW + Round(ScaleDIP(Tokens.SpaceM * 2));
++    if FTabs[I].BadgeCount > 0 then
++      TabW := TabW + Round(ScaleDIP(24.0));
++    if FTabs[I].IsClosable then
++      TabW := TabW + Round(ScaleDIP(18.0));
++    if TabW < Round(ScaleDIP(60.0)) then
++      TabW := Round(ScaleDIP(60.0));
++
++    Inc(CurX, TabW + Round(ScaleDIP(6.0)));
++  end;
++
++  OverflowW := Round(ScaleDIP(80.0));
++  Result := Rect(CurX, 0, CurX + OverflowW, FTabHeight);
++end;
++
+ function THbPageControl.GetTabAt(X, Y: Integer): Integer;
+ var
+-  I: Integer;
++  I, EffCount: Integer;
+   R: TRect;
+ begin
+   Result := -1;
+   if Y <= FTabHeight then
+   begin
+-    for I := 0 to FTabs.Count - 1 do
++    EffCount := GetEffectiveVisibleCount;
++    for I := 0 to EffCount - 1 do
+     begin
+       R := GetTabRect(I);
+       if PtInRect(R, Point(X, Y)) then
+         Exit(I);
+     end;
++
++    if HasOverflow then
++    begin
++      R := GetOverflowRect;
++      if PtInRect(R, Point(X, Y)) then
++      begin
++        // If an overflow tab was already active, return that one; else return first hidden tab index
++        if FActiveTabIndex >= EffCount then
++          Exit(FActiveTabIndex)
++        else
++          Exit(EffCount);
++      end;
++    end;
+   end;
+ end;
+ 
+ procedure THbPageControl.MouseMove(Shift: TShiftState; X, Y: Integer);
+ var
+   NewHover: Integer;
+-  R: TRect;
+ begin
+   inherited;
+   NewHover := GetTabAt(X, Y);
+   if FHoverIndex <> NewHover then
+   begin
+-    if (FHoverIndex >= 0) and (FHoverIndex < FTabs.Count) then
+-    begin
+-      R := GetTabRect(FHoverIndex);
+-      InvalidateRect(Handle, @R, False);
+-    end;
+     FHoverIndex := NewHover;
+-    if (FHoverIndex >= 0) and (FHoverIndex < FTabs.Count) then
+-    begin
+-      R := GetTabRect(FHoverIndex);
+-      InvalidateRect(Handle, @R, False);
+-    end;
++    Invalidate;
+   end;
+ end;
+ 
+ procedure THbPageControl.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+ var
+-  ClickedTab: Integer;
++  ClickedTab, EffCount, NextOverflowIdx: Integer;
+ begin
+   inherited;
+   if CanFocus then SetFocus;
+   if Button = mbLeft then
+   begin
++    EffCount := GetEffectiveVisibleCount;
++    if HasOverflow and PtInRect(GetOverflowRect, Point(X, Y)) then
++    begin
++      if FActiveTabIndex < EffCount then
++        NextOverflowIdx := EffCount
++      else
++      begin
++        NextOverflowIdx := FActiveTabIndex + 1;
++        if NextOverflowIdx >= FTabs.Count then
++          NextOverflowIdx := EffCount;
++      end;
++      SetActiveTabIndex(NextOverflowIdx);
++      if Assigned(FOnOverflowClick) and (NextOverflowIdx >= 0) and (NextOverflowIdx < FTabs.Count) then
++        FOnOverflowClick(Self, NextOverflowIdx, FTabs[NextOverflowIdx].Id);
++      Exit;
++    end;
++
+     ClickedTab := GetTabAt(X, Y);
+     if (ClickedTab >= 0) and (ClickedTab < FTabs.Count) then
+       SetActiveTabIndex(ClickedTab);
+   end;
+ end;
+ 
++procedure THbPageControl.KeyDown(var Key: Word; Shift: TShiftState);
++begin
++  inherited KeyDown(Key, Shift);
++  case Key of
++    VK_LEFT:
++      begin
++        if FActiveTabIndex > 0 then
++          SetActiveTabIndex(FActiveTabIndex - 1);
++      end;
++    VK_RIGHT:
++      begin
++        if FActiveTabIndex < FTabs.Count - 1 then
++          SetActiveTabIndex(FActiveTabIndex + 1);
++      end;
++    VK_HOME:
++      begin
++        if FTabs.Count > 0 then
++          SetActiveTabIndex(0);
++      end;
++    VK_END:
++      begin
++        if FTabs.Count > 0 then
++          SetActiveTabIndex(FTabs.Count - 1);
++      end;
++  end;
++end;
++
+ procedure THbPageControl.Paint;
+ var
+   Graphics: TGPGraphics;
+   Tokens: THbTokens;
+   BrushBg, BrushPrimary, BrushInk, BrushMuted, BrushSeg, BrushOnPrimary, BrushCard: TGPSolidBrush;
+-  PenBorder, PenActive, PenCard: TGPPen;
++  PenBorder, PenActive, PenCard, PenFocus: TGPPen;
+   FontFamily: TGPFontFamily;
+   FontNormal, FontBold, FontBadge: TGPFont;
+   StrFmtCenter: TGPStringFormat;
+-  I: Integer;
+-  TabRect: TRect;
++  I, EffCount: Integer;
++  TabRect, OFRect: TRect;
+   RTab: TGPRectF;
+   IsActive: Boolean;
++  OFTitle: string;
+ begin
+   Tokens := THbTheme.Tokens;
+   Graphics := TGPGraphics.Create(Canvas.Handle);
+@@ -305,12 +454,14 @@ begin
+       BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
+       BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
+       PenActive := TGPPen.Create(ColorToARGB(Tokens.Primary), 2.5);
++      PenFocus := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2.0);
+       StrFmtCenter := TGPStringFormat.Create;
+       try
+         StrFmtCenter.SetAlignment(StringAlignmentCenter);
+         StrFmtCenter.SetLineAlignment(StringAlignmentCenter);
+ 
+-        for I := 0 to FTabs.Count - 1 do
++        EffCount := GetEffectiveVisibleCount;
++        for I := 0 to EffCount - 1 do
+         begin
+           TabRect := GetTabRect(I);
+           RTab := MakeRect(Single(TabRect.Left), Single(TabRect.Top), Single(TabRect.Width), Single(TabRect.Height));
+@@ -389,6 +540,10 @@ begin
+               if FTabStyle = tsUnderline then
+                 Graphics.DrawLine(PenActive, Single(TabRect.Left) + 8.0, Single(FTabHeight) - 1.0, Single(TabRect.Right) - 8.0, Single(FTabHeight) - 1.0);
+             end;
++
++            // Draw Focus Ring if Focused
++            if Focused then
++              Graphics.DrawRectangle(PenFocus, Single(TabRect.Left) + 2.0, Single(TabRect.Top) + 2.0, Single(TabRect.Width) - 4.0, Single(TabRect.Height) - 4.0);
+           end
+           else
+           begin
+@@ -414,8 +569,36 @@ begin
+           end;
+         end;
+ 
++        // Draw Overflow Tab if configured
++        if HasOverflow then
++        begin
++          OFRect := GetOverflowRect;
++          RTab := MakeRect(Single(OFRect.Left), Single(OFRect.Top), Single(OFRect.Width), Single(OFRect.Height));
++          IsActive := (FActiveTabIndex >= EffCount);
++
++          if IsActive then
++            OFTitle := '更多: ' + FTabs[FActiveTabIndex].Title
++          else
++            OFTitle := '更多 (' + IntToStr(FTabs.Count - EffCount) + ')';
++
++          if IsActive then
++          begin
++            Graphics.DrawString(OFTitle, Length(OFTitle), FontBold, RTab, StrFmtCenter, BrushInk);
++            if FTabStyle = tsUnderline then
++              Graphics.DrawLine(PenActive, Single(OFRect.Left) + 8.0, Single(FTabHeight) - 1.0, Single(OFRect.Right) - 8.0, Single(FTabHeight) - 1.0);
++
++            if Focused then
++              Graphics.DrawRectangle(PenFocus, Single(OFRect.Left) + 2.0, Single(OFRect.Top) + 2.0, Single(OFRect.Width) - 4.0, Single(OFRect.Height) - 4.0);
++          end
++          else
++          begin
++            Graphics.DrawString(OFTitle, Length(OFTitle), FontNormal, RTab, StrFmtCenter, BrushMuted);
++          end;
++        end;
++
+       finally
+         StrFmtCenter.Free;
++        PenFocus.Free;
+         PenActive.Free;
+         BrushMuted.Free;
+         BrushInk.Free;
+diff --git a/VCL/DeepBase.VCL.HB.VirtualList.pas b/VCL/DeepBase.VCL.HB.VirtualList.pas
+index c81ec476..30811545 100644
+--- a/VCL/DeepBase.VCL.HB.VirtualList.pas
++++ b/VCL/DeepBase.VCL.HB.VirtualList.pas
+@@ -77,7 +77,6 @@ type
+     FSearchDebounceTimer: TTimer;
+     FSummaryHoverTimer: TTimer;
+     FHoveredRowIndex: Integer;
+-    FMemBmp: TBitmap;
+     FHFontNorm: HFONT;
+     FHFontBold: HFONT;
+     FHFontSmall: HFONT;
+@@ -108,6 +107,7 @@ type
+ 
+     function GetFilteredCount: Integer;
+     procedure RebuildFilteredIndices;
++    function ItemScopeKey(const AItemId: string): THbScopeKey;
+     procedure SyncSelectionManagerContext;
+     procedure UpdateBatchBar;
+     procedure RebuildBatchBarButtons;
+@@ -192,6 +192,8 @@ uses
+ { THbVirtualList }
+ 
+ constructor THbVirtualList.Create(AOwner: TComponent);
++var
++  T: THbBadgeTone;
+ begin
+   inherited Create(AOwner);
+   Width := 750;
+@@ -260,7 +262,6 @@ begin
+   FSummaryHoverTimer.Enabled := False;
+   FSummaryHoverTimer.OnTimer := OnSummaryHoverTimer;
+ 
+-  FMemBmp := TBitmap.Create;
+   FHFontNorm := 0;
+   FHFontBold := 0;
+   FHFontSmall := 0;
+@@ -271,8 +272,11 @@ begin
+   FHPnBorder := 0;
+   FHPnPrimary := 0;
+   FHPnFocus := 0;
+-  FillChar(FHBrTone, SizeOf(FHBrTone), 0);
+-  FillChar(FHPnTone, SizeOf(FHPnTone), 0);
++  for T := Low(THbBadgeTone) to High(THbBadgeTone) do
++  begin
++    FHBrTone[T] := 0;
++    FHPnTone[T] := 0;
++  end;
+   FGdiPPI := 0;
+   FGdiTokenRevision := 0;
+ end;
+@@ -280,7 +284,6 @@ end;
+ destructor THbVirtualList.Destroy;
+ begin
+   ReleaseGdiResources;
+-  FreeAndNil(FMemBmp);
+   FreeAndNil(FSummaryHoverTimer);
+   FreeAndNil(FSearchDebounceTimer);
+   FBatchActionButtons.Free;
+@@ -303,6 +306,7 @@ var
+   T: THbBadgeTone;
+   ToneColor: COLORREF;
+   Revision: Int64;
++  I, FaceLen: Integer;
+ begin
+   // 句柄集合的输入是整个令牌集（Surface/SurfaceAlt/Soft/Border/Primary/FocusRing/
+   // 全部 tone 色 + 字体族 + PPI）。逐个颜色比较必然会漏掉未列出的那些令牌，
+@@ -316,10 +320,12 @@ begin
+   FGdiPPI := CurrentPPI;
+   FGdiTokenRevision := Revision;
+ 
+-  FillChar(LF, SizeOf(LF), 0);
++  LF := Default(TLogFontW);
+   LF.lfHeight := -MulDiv(9, FGdiPPI, 72);
+   LF.lfWeight := FW_NORMAL;
+-  Move(Tokens.FontFamily[1], LF.lfFaceName[0], Min(Length(Tokens.FontFamily) * SizeOf(Char), 31 * SizeOf(Char)));
++  FaceLen := Min(Length(Tokens.FontFamily), 31);
++  for I := 1 to FaceLen do
++    LF.lfFaceName[I - 1] := Tokens.FontFamily[I];
+   FHFontNorm := CreateFontIndirectW(LF);
+ 
+   LF.lfWeight := FW_BOLD;
+@@ -424,8 +430,11 @@ begin
+     FFocusedIndex := Value;
+     if (FFocusedIndex >= 0) and GetItem(FFocusedIndex, Item) then
+     begin
+-      Key := THbScopeKey.Create('virtuallist', 'local', Item.Id);
+-      FSelectionManager.SetFocus(FFocusedIndex, Key);
++      Key := ItemScopeKey(Item.Id);
++      if Key.IsValid then
++        FSelectionManager.SetFocus(FFocusedIndex, Key)
++      else
++        FSelectionManager.ClearFocus;
+     end
+     else
+       FSelectionManager.ClearFocus;
+@@ -640,6 +649,17 @@ begin
+   SyncSelectionManagerContext;
+ end;
+ 
++/// <summary>
++/// 列表条目的稳定身份只来自条目自带的 Id。空 Id 就是没有身份，返回无效键让
++/// 选择模型跳过它，而不是造一个行号键冒充对象。
++/// </summary>
++function THbVirtualList.ItemScopeKey(const AItemId: string): THbScopeKey;
++begin
++  if Trim(AItemId) = '' then
++    Exit(Default(THbScopeKey));
++  Result := THbScopeKey.Create('virtuallist', 'local', AItemId);
++end;
++
+ procedure THbVirtualList.SyncSelectionManagerContext;
+ var
+   TotalCount, I, ActualIdx: Integer;
+@@ -658,9 +678,9 @@ begin
+       ActualIdx := I;
+ 
+     if GetItem(ActualIdx, Item) then
+-      VisKeys[I] := THbScopeKey.Create('virtuallist', 'local', Item.Id)
++      VisKeys[I] := ItemScopeKey(Item.Id)
+     else
+-      VisKeys[I] := THbScopeKey.Create('virtuallist', 'local', 'item_' + IntToStr(ActualIdx));
++      VisKeys[I] := Default(THbScopeKey);
+   end;
+   FSelectionManager.SetVisibleKeys(VisKeys);
+ 
+@@ -671,7 +691,7 @@ begin
+   begin
+     SetLength(LoadKeys, FItems.Count);
+     for I := 0 to FItems.Count - 1 do
+-      LoadKeys[I] := THbScopeKey.Create('virtuallist', 'local', FItems[I].Id);
++      LoadKeys[I] := ItemScopeKey(FItems[I].Id);
+     FSelectionManager.SetLoadedKeys(LoadKeys);
+   end;
+ end;
+@@ -766,7 +786,7 @@ begin
+     var Item: THbVirtualListItem;
+     if GetItem(I, Item) then
+     begin
+-      var K := THbScopeKey.Create('virtuallist', 'local', Item.Id);
++      var K := ItemScopeKey(Item.Id);
+       if FSelectionManager.IsChecked(K) then
+         FSelectedIndices.Add(I);
+     end;
+@@ -790,7 +810,7 @@ begin
+   VisH := Max(1, Height - TopOffset);
+   TotalCount := GetFilteredCount;
+ 
+-  FillChar(SI, SizeOf(SI), 0);
++  SI := Default(TScrollInfo);
+   SI.cbSize := SizeOf(SI);
+   SI.fMask := SIF_RANGE or SIF_PAGE or SIF_POS;
+   SI.nMin := 0;
+@@ -978,7 +998,10 @@ begin
+   if not GetItem(AIndex, Item) then
+     Exit;
+ 
+-  K := THbScopeKey.Create('virtuallist', 'local', Item.Id);
++  K := ItemScopeKey(Item.Id);
++  if not K.IsValid then
++    Exit; // 无身份条目不参与稳定勾选，等价的行号键只会让选择串到别的条目上
++
+   if not AAccumulate then
+   begin
+     FSelectionManager.ClearChecked;
+@@ -1361,7 +1384,7 @@ begin
+ 
+       if HasCheckedItems then
+       begin
+-        Key := THbScopeKey.Create('virtuallist', 'local', Item.Id);
++        Key := ItemScopeKey(Item.Id);
+         IsSel := FSelectionManager.IsChecked(Key);
+       end
+       else

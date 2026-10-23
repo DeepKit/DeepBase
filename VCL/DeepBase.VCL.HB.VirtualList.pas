@@ -87,6 +87,7 @@ type
     FHPnBorder: HPEN;
     FHPnPrimary: HPEN;
     FHPnFocus: HPEN;
+    FHPnWhite: HPEN;
     FHBrTone: array[THbBadgeTone] of HBRUSH;
     FHPnTone: array[THbBadgeTone] of HPEN;
     FGdiPPI: Integer;
@@ -225,8 +226,8 @@ begin
   FBatchActions.Add(THbVirtualListAction.Create('approve', '✓ 批量采纳', btSuccess));
   FBatchActions.Add(THbVirtualListAction.Create('reject', '✕ 批量驳回', btDanger));
 
-  FDefaultItemActions.Add(THbVirtualListAction.Create('reject', '✕ 驳回', btDanger));
-  FDefaultItemActions.Add(THbVirtualListAction.Create('approve', '✓ 采纳', btSuccess));
+  FDefaultItemActions.Add(THbVirtualListAction.Create('reject', '驳回', btDanger));
+  FDefaultItemActions.Add(THbVirtualListAction.Create('approve', '采纳', btSuccess));
 
   // Top Batch Operation Bar (Visible when >= 1 items selected)
   FPnlBatchBar := TPanel.Create(Self);
@@ -272,6 +273,7 @@ begin
   FHPnBorder := 0;
   FHPnPrimary := 0;
   FHPnFocus := 0;
+  FHPnWhite := 0;
   for T := Low(THbBadgeTone) to High(THbBadgeTone) do
   begin
     FHBrTone[T] := 0;
@@ -321,6 +323,7 @@ begin
   FGdiTokenRevision := Revision;
 
   LF := Default(TLogFontW);
+  LF.lfCharSet := DEFAULT_CHARSET;
   LF.lfHeight := -MulDiv(9, FGdiPPI, 72);
   LF.lfWeight := FW_NORMAL;
   FaceLen := Min(Length(Tokens.FontFamily), 31);
@@ -344,6 +347,7 @@ begin
   FHPnBorder := CreatePen(PS_SOLID, 1, ColorToRGB(AlphaColorToColor(Tokens.Border)));
   FHPnPrimary := CreatePen(PS_SOLID, 1, ColorToRGB(AlphaColorToColor(Tokens.Primary)));
   FHPnFocus := CreatePen(PS_SOLID, 2, ColorToRGB(AlphaColorToColor(Tokens.FocusRing)));
+  FHPnWhite := CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
 
   for T := Low(THbBadgeTone) to High(THbBadgeTone) do
   begin
@@ -375,6 +379,7 @@ begin
   if FHPnBorder <> 0 then begin DeleteObject(FHPnBorder); FHPnBorder := 0; end;
   if FHPnPrimary <> 0 then begin DeleteObject(FHPnPrimary); FHPnPrimary := 0; end;
   if FHPnFocus <> 0 then begin DeleteObject(FHPnFocus); FHPnFocus := 0; end;
+  if FHPnWhite <> 0 then begin DeleteObject(FHPnWhite); FHPnWhite := 0; end;
   for T := Low(THbBadgeTone) to High(THbBadgeTone) do
   begin
     if FHBrTone[T] <> 0 then begin DeleteObject(FHBrTone[T]); FHBrTone[T] := 0; end;
@@ -817,7 +822,7 @@ begin
   SI.nMax := Max(0, TotalCount * FRowHeight - 1);
   SI.nPage := VisH;
   SI.nPos := FScrollOffset;
-  SetScrollInfo(Handle, SB_VERT, SI, Showing);
+  SetScrollInfo(Handle, SB_VERT, SI, False);
 end;
 
 procedure THbVirtualList.ScrollTo(AOffset: Integer);
@@ -1256,7 +1261,8 @@ begin
   if AShape = ssNone then
     Exit;
 
-  EnsureGdiResources;
+  if FHFontNorm = 0 then
+    EnsureGdiResources;
   SelectObject(DC, FHBrTone[ATone]);
   SelectObject(DC, FHPnTone[ATone]);
 
@@ -1292,30 +1298,41 @@ begin
   end;
 end;
 
+type
+  THbVisRow = record
+    Idx: Integer;
+    ItemIdx: Integer;
+    RowRect: TRect;
+    CheckRect: TRect;
+    ShapeRect: TRect;
+    TextRect: TRect;
+    Item: THbVirtualListItem;
+    IsSel: Boolean;
+    IsFoc: Boolean;
+  end;
+
 procedure THbVirtualList.Paint;
 var
   Tokens: THbTokens;
-  CanvasObj: TCanvas;
   DC: HDC;
   OldFont: HFONT;
   OldBr: HBRUSH;
   OldPn: HPEN;
-  TopOffset, StartIdx, I, ItemIdx, CurY, TotalCount: Integer;
+  TopOffset, StartIdx, I, ItemIdx, CurY, TotalCount, VisCount, K: Integer;
   Item: THbVirtualListItem;
-  RowRect, CheckRect, TextRect, ShapeRect: TRect;
-  IsSel, IsFoc, HasCheckedItems: Boolean;
+  RowRect, CheckRect, ShapeRect: TRect;
+  HasCheckedItems, IsCtrlFocused: Boolean;
   TagX, TIdx, ActIdx, ActX: Integer;
-  Key: THbScopeKey;
   StatusColor: COLORREF;
   ActionList: TList<THbVirtualListAction>;
   ColInk, ColPrimary, ColSuccess, ColDanger, ColWarning, ColInfo, ColInkMuted: COLORREF;
-  CbStr, StatusStr, TagStr, ActCaption: string;
+  StatusStr, TagStr, ActCaption: string;
   Sz: TSize;
+  VisRows: array[0..63] of THbVisRow;
 begin
   inherited;
   Tokens := THbTheme.Tokens;
-  CanvasObj := Canvas;
-  DC := CanvasObj.Handle;
+  DC := Canvas.Handle;
   EnsureGdiResources;
 
   ColInk := ColorToRGB(AlphaColorToColor(Tokens.Ink));
@@ -1360,9 +1377,12 @@ begin
       Exit;
     end;
 
+    // Phase 1: Collect visible rows in a single fast traversal
+    VisCount := 0;
     StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
     CurY := TopOffset + 2 - (FScrollOffset mod FRowHeight);
     HasCheckedItems := (FSelectionManager.TotalSelectedCount > 0);
+    IsCtrlFocused := Focused;
 
     for I := StartIdx to TotalCount - 1 do
     begin
@@ -1382,157 +1402,259 @@ begin
         Continue;
       end;
 
-      if HasCheckedItems then
+      if VisCount <= High(VisRows) then
       begin
-        Key := ItemScopeKey(Item.Id);
-        IsSel := FSelectionManager.IsChecked(Key);
-      end
-      else
-        IsSel := False;
-      IsFoc := (I = FFocusedIndex);
+        VisRows[VisCount].Idx := I;
+        VisRows[VisCount].ItemIdx := ItemIdx;
+        VisRows[VisCount].Item := Item;
+        if HasCheckedItems then
+          VisRows[VisCount].IsSel := FSelectionManager.IsChecked(ItemScopeKey(Item.Id))
+        else
+          VisRows[VisCount].IsSel := False;
+        VisRows[VisCount].IsFoc := (I = FFocusedIndex);
+        RowRect := Rect(6, CurY, Width - 6, CurY + FRowHeight - 2);
+        VisRows[VisCount].RowRect := RowRect;
+        CheckRect := Rect(RowRect.Left + 8, RowRect.Top + (FRowHeight - 14) div 2,
+                          RowRect.Left + 22, RowRect.Top + (FRowHeight - 14) div 2 + 14);
+        VisRows[VisCount].CheckRect := CheckRect;
+        if Item.StatusShape <> ssNone then
+        begin
+          ShapeRect := Rect(CheckRect.Right + 8, RowRect.Top + (FRowHeight - 10) div 2,
+                            CheckRect.Right + 18, RowRect.Top + (FRowHeight - 10) div 2 + 10);
+          VisRows[VisCount].ShapeRect := ShapeRect;
+          VisRows[VisCount].TextRect := Rect(ShapeRect.Right + 8, RowRect.Top + 4, RowRect.Right - 160, RowRect.Bottom - 4);
+        end
+        else
+        begin
+          VisRows[VisCount].ShapeRect := Rect(0, 0, 0, 0);
+          VisRows[VisCount].TextRect := Rect(CheckRect.Right + 8, RowRect.Top + 4, RowRect.Right - 160, RowRect.Bottom - 4);
+        end;
+        Inc(VisCount);
+      end;
+      Inc(CurY, FRowHeight);
+    end;
 
-      RowRect := Rect(6, CurY, Width - 6, CurY + FRowHeight - 2);
+    if VisCount = 0 then
+      Exit;
 
-      // Row Background (US-08 focus vs checked separation)
-      if IsSel then
+    // Phase 2 (Batched): Row backgrounds
+    SelectObject(DC, FHBrRowAlt);
+    SelectObject(DC, FHPnBorder);
+    for K := 0 to VisCount - 1 do
+    begin
+      if (not VisRows[K].IsSel) and (not (VisRows[K].IsFoc and IsCtrlFocused)) then
+        Winapi.Windows.RoundRect(DC, VisRows[K].RowRect.Left, VisRows[K].RowRect.Top,
+          VisRows[K].RowRect.Right, VisRows[K].RowRect.Bottom, 6, 6);
+    end;
+    // Highlighted rows (selection / focus)
+    for K := 0 to VisCount - 1 do
+    begin
+      if VisRows[K].IsSel then
       begin
         SelectObject(DC, FHBrSoft);
-        if IsFoc and Focused then
+        if VisRows[K].IsFoc and IsCtrlFocused then
           SelectObject(DC, FHPnFocus)
         else
           SelectObject(DC, FHPnPrimary);
+        Winapi.Windows.RoundRect(DC, VisRows[K].RowRect.Left, VisRows[K].RowRect.Top,
+          VisRows[K].RowRect.Right, VisRows[K].RowRect.Bottom, 6, 6);
       end
-      else
+      else if VisRows[K].IsFoc and IsCtrlFocused then
       begin
         SelectObject(DC, FHBrRowAlt);
-        if IsFoc and Focused then
-          SelectObject(DC, FHPnFocus)
-        else
-          SelectObject(DC, FHPnBorder);
+        SelectObject(DC, FHPnFocus);
+        Winapi.Windows.RoundRect(DC, VisRows[K].RowRect.Left, VisRows[K].RowRect.Top,
+          VisRows[K].RowRect.Right, VisRows[K].RowRect.Bottom, 6, 6);
       end;
+    end;
 
-      Winapi.Windows.RoundRect(DC, RowRect.Left, RowRect.Top, RowRect.Right, RowRect.Bottom, 6, 6);
-
-      // 1. Leading Checkbox Slot
-      CheckRect := Rect(RowRect.Left + 8, RowRect.Top + (FRowHeight - 16) div 2,
-                        RowRect.Left + 24, RowRect.Top + (FRowHeight - 16) div 2 + 16);
-      SelectObject(DC, FHFontNorm);
-      if IsSel then
+    // Phase 3 (Batched): Checkboxes
+    SelectObject(DC, FHBrSurface);
+    SelectObject(DC, FHPnBorder);
+    for K := 0 to VisCount - 1 do
+    begin
+      if not VisRows[K].IsSel then
+        Winapi.Windows.RoundRect(DC, VisRows[K].CheckRect.Left, VisRows[K].CheckRect.Top,
+          VisRows[K].CheckRect.Right, VisRows[K].CheckRect.Bottom, 3, 3);
+    end;
+    // Checked boxes
+    if HasCheckedItems then
+    begin
+      SelectObject(DC, FHBrTone[btBrand]);
+      SelectObject(DC, FHPnTone[btBrand]);
+      for K := 0 to VisCount - 1 do
       begin
-        SetTextColor(DC, ColPrimary);
-        CbStr := '☑';
-      end
-      else
-      begin
-        SetTextColor(DC, ColInkMuted);
-        CbStr := '☐';
+        if VisRows[K].IsSel then
+          Winapi.Windows.RoundRect(DC, VisRows[K].CheckRect.Left, VisRows[K].CheckRect.Top,
+            VisRows[K].CheckRect.Right, VisRows[K].CheckRect.Bottom, 3, 3);
       end;
-      ExtTextOutW(DC, CheckRect.Left, CheckRect.Top, 0, nil, PWideChar(CbStr), 1, nil);
-
-      // 2. Status Shape Slot (Geometric WCAG non-color contrast)
-      if Item.StatusShape <> ssNone then
+      SelectObject(DC, FHPnWhite);
+      for K := 0 to VisCount - 1 do
       begin
-        ShapeRect := Rect(CheckRect.Right + 8, RowRect.Top + (FRowHeight - 10) div 2,
-                          CheckRect.Right + 18, RowRect.Top + (FRowHeight - 10) div 2 + 10);
-        DrawStatusShapeDC(DC, Item.StatusShape, Item.StatusTone, ShapeRect);
-        TextRect := Rect(ShapeRect.Right + 8, RowRect.Top + 4, RowRect.Right - 160, RowRect.Bottom - 4);
-      end
-      else
-        TextRect := Rect(CheckRect.Right + 8, RowRect.Top + 4, RowRect.Right - 160, RowRect.Bottom - 4);
+        if VisRows[K].IsSel then
+        begin
+          var Pts: array[0..2] of TPoint;
+          Pts[0] := Point(VisRows[K].CheckRect.Left + 3, VisRows[K].CheckRect.Top + 7);
+          Pts[1] := Point(VisRows[K].CheckRect.Left + 6, VisRows[K].CheckRect.Top + 10);
+          Pts[2] := Point(VisRows[K].CheckRect.Left + 11, VisRows[K].CheckRect.Top + 4);
+          Polyline(DC, Pts[0], 3);
+        end;
+      end;
+    end;
 
-      // 3. Main Text (Title)
-      SelectObject(DC, FHFontBold);
-      SetTextColor(DC, ColInk);
-      ExtTextOutW(DC, TextRect.Left, TextRect.Top + 2, 0, nil, PWideChar(Item.Title), Length(Item.Title), nil);
-
-      // Status text badge
-      if Item.StatusText <> '' then
+    // Phase 4: Status Shapes (batched by shape & tone)
+    for TIdx := Ord(Low(THbBadgeTone)) to Ord(High(THbBadgeTone)) do
+    begin
+      var ToneSelected := False;
+      for K := 0 to VisCount - 1 do
       begin
-        case Item.StatusTone of
+        if (VisRows[K].Item.StatusShape <> ssNone) and (VisRows[K].Item.StatusTone = THbBadgeTone(TIdx)) then
+        begin
+          if not ToneSelected then
+          begin
+            SelectObject(DC, FHBrTone[THbBadgeTone(TIdx)]);
+            SelectObject(DC, FHPnTone[THbBadgeTone(TIdx)]);
+            ToneSelected := True;
+          end;
+          var MidX := (VisRows[K].ShapeRect.Left + VisRows[K].ShapeRect.Right) div 2;
+          var MidY := (VisRows[K].ShapeRect.Top + VisRows[K].ShapeRect.Bottom) div 2;
+          var Rad := Min(VisRows[K].ShapeRect.Right - VisRows[K].ShapeRect.Left,
+                         VisRows[K].ShapeRect.Bottom - VisRows[K].ShapeRect.Top) div 2;
+          case VisRows[K].Item.StatusShape of
+            ssCircle:
+              Winapi.Windows.Ellipse(DC, MidX - Rad, MidY - Rad, MidX + Rad, MidY + Rad);
+            ssSquare:
+              Winapi.Windows.Rectangle(DC, MidX - Rad, MidY - Rad, MidX + Rad, MidY + Rad);
+            ssTriangle:
+            begin
+              var Pts: array[0..2] of TPoint;
+              Pts[0] := Point(MidX, MidY - Rad);
+              Pts[1] := Point(MidX + Rad, MidY + Rad);
+              Pts[2] := Point(MidX - Rad, MidY + Rad);
+              Winapi.Windows.Polygon(DC, Pts[0], 3);
+            end;
+          end;
+        end;
+      end;
+    end;
+
+    // Phase 5 (Batched): Titles
+    SelectObject(DC, FHFontBold);
+    SetTextColor(DC, ColInk);
+    for K := 0 to VisCount - 1 do
+    begin
+      ExtTextOutW(DC, VisRows[K].TextRect.Left, VisRows[K].TextRect.Top + 2, 0, nil,
+        PWideChar(VisRows[K].Item.Title), Length(VisRows[K].Item.Title), nil);
+    end;
+
+    // Phase 5b (Batched): Status Badges
+    for K := 0 to VisCount - 1 do
+    begin
+      if VisRows[K].Item.StatusText <> '' then
+      begin
+        case VisRows[K].Item.StatusTone of
           btSuccess: StatusColor := ColSuccess;
           btDanger:  StatusColor := ColDanger;
           btWarning: StatusColor := ColWarning;
         else
           StatusColor := ColPrimary;
         end;
-        GetTextExtentPoint32W(DC, PWideChar(Item.Title), Length(Item.Title), Sz);
-        StatusStr := '[' + Item.StatusText + ']';
+        GetTextExtentPoint32W(DC, PWideChar(VisRows[K].Item.Title), Length(VisRows[K].Item.Title), Sz);
+        StatusStr := '[' + VisRows[K].Item.StatusText + ']';
         SetTextColor(DC, StatusColor);
-        ExtTextOutW(DC, TextRect.Left + Sz.cx + 8, TextRect.Top + 3, 0, nil, PWideChar(StatusStr), Length(StatusStr), nil);
+        ExtTextOutW(DC, VisRows[K].TextRect.Left + Sz.cx + 8, VisRows[K].TextRect.Top + 3, 0, nil,
+          PWideChar(StatusStr), Length(StatusStr), nil);
       end;
+    end;
 
-      // 4. Secondary Text (SummaryLine1 & Line2 if height allows)
-      if (FDensity = ldComfort) or (FRowHeight >= 50) then
+    // Phase 6: Secondary text (Comfort / Standard density)
+    if (FDensity = ldComfort) or (FRowHeight >= 50) then
+    begin
+      SelectObject(DC, FHFontSmall);
+      for K := 0 to VisCount - 1 do
       begin
-        SelectObject(DC, FHFontSmall);
         SetTextColor(DC, ColInkMuted);
-        ExtTextOutW(DC, TextRect.Left, TextRect.Top + 20, 0, nil, PWideChar(Item.SummaryLine1), Length(Item.SummaryLine1), nil);
+        ExtTextOutW(DC, VisRows[K].TextRect.Left, VisRows[K].TextRect.Top + 20, 0, nil,
+          PWideChar(VisRows[K].Item.SummaryLine1), Length(VisRows[K].Item.SummaryLine1), nil);
 
-        // Tag chips
-        TagX := TextRect.Left;
-        SetTextColor(DC, ColInfo);
-        for TIdx := 0 to High(Item.Tags) do
+        if Length(VisRows[K].Item.Tags) > 0 then
         begin
-          if TagX > RowRect.Right - 180 then
-            Break;
-          TagStr := '#' + Item.Tags[TIdx];
-          ExtTextOutW(DC, TagX, TextRect.Top + 36, 0, nil, PWideChar(TagStr), Length(TagStr), nil);
-          GetTextExtentPoint32W(DC, PWideChar(TagStr), Length(TagStr), Sz);
-          Inc(TagX, Sz.cx + 10);
+          TagX := VisRows[K].TextRect.Left;
+          SetTextColor(DC, ColInfo);
+          for TIdx := 0 to High(VisRows[K].Item.Tags) do
+          begin
+            if TagX > VisRows[K].RowRect.Right - 180 then
+              Break;
+            TagStr := '#' + VisRows[K].Item.Tags[TIdx];
+            ExtTextOutW(DC, TagX, VisRows[K].TextRect.Top + 36, 0, nil, PWideChar(TagStr), Length(TagStr), nil);
+            GetTextExtentPoint32W(DC, PWideChar(TagStr), Length(TagStr), Sz);
+            Inc(TagX, Sz.cx + 10);
+          end;
         end;
-      end
-      else if (FDensity = ldStandard) or (FRowHeight >= 32) then
-      begin
-        // Standard 36 DIP: show compact summary next to or under title
-        SelectObject(DC, FHFontSmall);
-        SetTextColor(DC, ColInkMuted);
-        ExtTextOutW(DC, TextRect.Left, TextRect.Top + 16, 0, nil, PWideChar(Item.SummaryLine1), Length(Item.SummaryLine1), nil);
       end;
-
-      // 5. Trailer Action Slot (Configurable)
-      ActionList := FDefaultItemActions;
-      if Length(Item.Actions) > 0 then
+    end
+    else if (FDensity = ldStandard) or (FRowHeight >= 32) then
+    begin
+      SelectObject(DC, FHFontSmall);
+      SetTextColor(DC, ColInkMuted);
+      for K := 0 to VisCount - 1 do
       begin
-        ActX := RowRect.Right - Length(Item.Actions) * 75 - 8;
-        SelectObject(DC, FHFontSmallBold);
-        for ActIdx := 0 to High(Item.Actions) do
+        ExtTextOutW(DC, VisRows[K].TextRect.Left, VisRows[K].TextRect.Top + 16, 0, nil,
+          PWideChar(VisRows[K].Item.SummaryLine1), Length(VisRows[K].Item.SummaryLine1), nil);
+      end;
+    end;
+
+    // Phase 7 (Batched): Actions
+    if FDefaultItemActions.Count > 0 then
+    begin
+      SelectObject(DC, FHFontSmallBold);
+      for ActIdx := 0 to FDefaultItemActions.Count - 1 do
+      begin
+        case FDefaultItemActions[ActIdx].Tone of
+          btDanger:  SetTextColor(DC, ColDanger);
+          btSuccess: SetTextColor(DC, ColSuccess);
+          btWarning: SetTextColor(DC, ColWarning);
+        else
+          SetTextColor(DC, ColPrimary);
+        end;
+        ActCaption := FDefaultItemActions[ActIdx].Caption;
+        for K := 0 to VisCount - 1 do
         begin
-          case Item.Actions[ActIdx].Tone of
+          if Length(VisRows[K].Item.Actions) = 0 then
+          begin
+            ActX := VisRows[K].RowRect.Right - FDefaultItemActions.Count * 75 - 8 + ActIdx * 75;
+            ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (FRowHeight - 16) div 2, 0, nil,
+              PWideChar(ActCaption), Length(ActCaption), nil);
+          end;
+        end;
+      end;
+    end;
+
+    for K := 0 to VisCount - 1 do
+    begin
+      if Length(VisRows[K].Item.Actions) > 0 then
+      begin
+        SelectObject(DC, FHFontSmallBold);
+        ActX := VisRows[K].RowRect.Right - Length(VisRows[K].Item.Actions) * 75 - 8;
+        for ActIdx := 0 to High(VisRows[K].Item.Actions) do
+        begin
+          case VisRows[K].Item.Actions[ActIdx].Tone of
             btDanger:  SetTextColor(DC, ColDanger);
             btSuccess: SetTextColor(DC, ColSuccess);
             btWarning: SetTextColor(DC, ColWarning);
           else
             SetTextColor(DC, ColPrimary);
           end;
-          ActCaption := Item.Actions[ActIdx].Caption;
-          ExtTextOutW(DC, ActX, RowRect.Top + (FRowHeight - 16) div 2, 0, nil, PWideChar(ActCaption), Length(ActCaption), nil);
-          Inc(ActX, 75);
-        end;
-      end
-      else if ActionList.Count > 0 then
-      begin
-        ActX := RowRect.Right - ActionList.Count * 75 - 8;
-        SelectObject(DC, FHFontSmallBold);
-        for ActIdx := 0 to ActionList.Count - 1 do
-        begin
-          case ActionList[ActIdx].Tone of
-            btDanger:  SetTextColor(DC, ColDanger);
-            btSuccess: SetTextColor(DC, ColSuccess);
-            btWarning: SetTextColor(DC, ColWarning);
-          else
-            SetTextColor(DC, ColPrimary);
-          end;
-          ActCaption := ActionList[ActIdx].Caption;
-          ExtTextOutW(DC, ActX, RowRect.Top + (FRowHeight - 16) div 2, 0, nil, PWideChar(ActCaption), Length(ActCaption), nil);
+          ActCaption := VisRows[K].Item.Actions[ActIdx].Caption;
+          ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (FRowHeight - 16) div 2, 0, nil,
+            PWideChar(ActCaption), Length(ActCaption), nil);
           Inc(ActX, 75);
         end;
       end;
 
-      // 6. Custom Slot Draw Hook
       if Assigned(FOnDrawRowSlot) then
-        FOnDrawRowSlot(Self, Item, ItemIdx, RowRect, IsSel, IsFoc and Focused);
-
-      Inc(CurY, FRowHeight);
+        FOnDrawRowSlot(Self, VisRows[K].Item, VisRows[K].ItemIdx, VisRows[K].RowRect,
+          VisRows[K].IsSel, VisRows[K].IsFoc and IsCtrlFocused);
     end;
   finally
     SelectObject(DC, OldFont);

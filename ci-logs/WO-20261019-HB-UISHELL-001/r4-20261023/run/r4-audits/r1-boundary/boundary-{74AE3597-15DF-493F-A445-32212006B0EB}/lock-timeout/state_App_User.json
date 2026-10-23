@@ -1,0 +1,1 @@
+{"schema_version":1,"revision":1,"reset_epoch":0,"app_id":"App","user_id":"User","updated_utc":"2026-10-22T20:07:10.456Z","cells":[{"surface_id":"s","control_id":"c","field":"width","value":"123","gen":1,"rev":1,"op":"{EFF7BC9D-B3D2-44A3-A36F-D1C28785131C}","timestamp_utc":"2026-10-22T20:07:10.456Z"}],"op_log":["{EFF7BC9D-B3D2-44A3-A36F-D1C28785131C}"]}

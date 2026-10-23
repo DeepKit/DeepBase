@@ -18,7 +18,19 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BdsRoot = if ($env:BDS) { $env:BDS } else { 'D:\Program Files (x86)\Embarcadero\Studio\37.0' }
-$Dcc64Path = Join-Path $BdsRoot 'bin\dcc64.exe'
+
+# Support DCC_ToolExe or DCC_PreferredToolArchitecture to locate dcc64
+$Dcc64Path = if ($env:DCC_ToolExe -and (Test-Path $env:DCC_ToolExe)) {
+    $env:DCC_ToolExe
+} elseif ($env:DCC_PreferredToolArchitecture -eq 'x64' -and (Test-Path (Join-Path $BdsRoot 'bin64\dcc64.exe'))) {
+    Join-Path $BdsRoot 'bin64\dcc64.exe'
+} elseif (Test-Path (Join-Path $BdsRoot 'bin\dcc64.exe')) {
+    Join-Path $BdsRoot 'bin\dcc64.exe'
+} elseif (Test-Path (Join-Path $BdsRoot 'bin64\dcc64.exe')) {
+    Join-Path $BdsRoot 'bin64\dcc64.exe'
+} else {
+    Join-Path $BdsRoot 'bin\dcc64.exe'
+}
 $RsVarsBat = Join-Path $BdsRoot 'bin\rsvars.bat'
 
 $OutputRoot = Join-Path $RepoRoot 'TestResults'
@@ -178,17 +190,27 @@ function Invoke-PackageCompile {
     }
 
     $pkgLeaf = Split-Path $PackagePath -Leaf
+    $pkgBaseName = [System.IO.Path]::GetFileNameWithoutExtension($PackagePath)
+    $targetBpl = Join-Path $BplOutputPath "$pkgBaseName.bpl"
+    $targetDcp = Join-Path $DcpOutputPath "$pkgBaseName.dcp"
+    $prevBplTime = if (Test-Path $targetBpl) { (Get-Item $targetBpl).LastWriteTimeUtc } else { $null }
+    $prevDcpTime = if (Test-Path $targetDcp) { (Get-Item $targetDcp).LastWriteTimeUtc } else { $null }
+
     $Global:BuildStats.Total++
     Write-Host "[BUILD] $pkgLeaf START"
 
     $buildFlag = if ($BuildAll) { '-B' } else { '-M' }
-    $cmd = "call ""$RsVarsBat"" && dcc64 $buildFlag -Q -U""$SourceSearchPath"" -I""$SourceSearchPath"" -N0""$DcuOutputPath"" -LE""$BplOutputPath"" -LN""$DcpOutputPath"" ""$PackagePath"""
+    $cmd = "call ""$RsVarsBat"" && ""$Dcc64Path"" $buildFlag -Q -U""$SourceSearchPath"" -I""$SourceSearchPath"" -N0""$DcuOutputPath"" -LE""$BplOutputPath"" -LN""$DcpOutputPath"" ""$PackagePath"""
     
     $output = & cmd.exe /c $cmd 2>&1
     $exitCode = $LASTEXITCODE
 
+    $compilerRejected = $false
     foreach ($line in $output) {
         Write-Host $line
+        if ($line -match "does not support command line compiling" -or $line -match "Trial version has expired" -or $line -match "Invalid license") {
+            $compilerRejected = $true
+        }
         if ($line -match "Warning:\s*(W\d+)?\s*(.*)") {
             $Global:BuildStats.Warnings++
             $cat = if ($Matches[1]) { $Matches[1] } else { "General" }
@@ -202,13 +224,33 @@ function Invoke-PackageCompile {
         }
     }
 
+    $newBplExists = Test-Path $targetBpl
+    $newDcpExists = Test-Path $targetDcp
+    $bplUpdated = $newBplExists -and (($null -eq $prevBplTime) -or ((Get-Item $targetBpl).LastWriteTimeUtc -gt $prevBplTime))
+    $dcpUpdated = $newDcpExists -and (($null -eq $prevDcpTime) -or ((Get-Item $targetDcp).LastWriteTimeUtc -gt $prevDcpTime))
+    $artifactGenerated = $bplUpdated -or $dcpUpdated
+
+    if ($compilerRejected) {
+        $Global:BuildStats.Fail++
+        Write-Host "[BUILD] $pkgLeaf FAIL: Compiler rejected command line compiling (exit code: $exitCode, no artifacts produced)" -ForegroundColor Red
+        throw "Package compile failed: $pkgLeaf compiler rejected command-line compiling (exit code: $exitCode)"
+    }
+
     if ($exitCode -ne 0) {
         $Global:BuildStats.Fail++
         Write-Host "[BUILD] $pkgLeaf FAIL (exit code: $exitCode)" -ForegroundColor Red
         throw "Package compile failed: $pkgLeaf, exit code: $exitCode"
+    }
+
+    if (-not $artifactGenerated) {
+        $Global:BuildStats.Fail++
+        Write-Host "[BUILD] $pkgLeaf FAIL: Zero new artifacts produced (BPL/DCP missing or unchanged, exit code was $exitCode)" -ForegroundColor Red
+        throw "Package compile failed: $pkgLeaf produced no new artifacts (exit code: $exitCode)"
     } else {
         $Global:BuildStats.Ok++
-        Write-Host "[BUILD] $pkgLeaf OK" -ForegroundColor Green
+        $dcpHash = if ($newDcpExists) { (Get-FileHash -Path $targetDcp -Algorithm SHA256).Hash } else { "N/A" }
+        $bplHash = if ($newBplExists) { (Get-FileHash -Path $targetBpl -Algorithm SHA256).Hash } else { "N/A" }
+        Write-Host "[BUILD] $pkgLeaf OK (DCP=$dcpHash, BPL=$bplHash)" -ForegroundColor Green
     }
 
     foreach ($root in $SourceRoots) {

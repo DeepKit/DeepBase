@@ -64,6 +64,10 @@ uses
   DeepBase.VCL.HB.Grid,
   HB.UIShellGallery.MainForm;
 
+procedure DisableProcessWindowsGhosting; stdcall; external 'user32.dll';
+function timeBeginPeriod(uPeriod: Cardinal): Cardinal; stdcall; external 'winmm.dll';
+function timeEndPeriod(uPeriod: Cardinal): Cardinal; stdcall; external 'winmm.dll';
+
 type
   TChecker = class
   private
@@ -351,6 +355,9 @@ var
   WorkMs, PresentMs: Double;
   AllFlushOk, SawFlush: Boolean;
   WS, PeakWS, HeapMB, EndWS, EndPeakWS, EndHeap: Double;
+  OldPriorityClass: DWORD;
+  OldThreadPriority: Integer;
+  Msg: TMsg;
 begin
   AM.Subject := ASubject;
   AM.Frames := AFrames;
@@ -369,62 +376,78 @@ begin
   AM.WindowTopmost := (GetWindowLong(AForm.Handle, GWL_EXSTYLE) and WS_EX_TOPMOST) <> 0;
   AM.ForegroundStolen := GetForegroundWindow = AForm.Handle;
 
-  Counter := TPaintCounter.Create;
+  timeBeginPeriod(1);
+  OldPriorityClass := GetPriorityClass(GetCurrentProcess);
+  OldThreadPriority := GetThreadPriority(GetCurrentThread);
+  SetPriorityClass(GetCurrentProcess, HIGH_PRIORITY_CLASS);
+  SetThreadPriority(GetCurrentThread, THREAD_PRIORITY_HIGHEST);
   try
-    Counter.Attach(AControl);
-    for I := 1 to AWarmup do
-    begin
-      ADrive(I);
-      AControl.Repaint;
-    end;
-    SnapshotMemory(WS, PeakWS, HeapMB);
-    AM.WorkingSetBeforeMB := WS;
-    AM.PeakWorkingSetMB := PeakWS;
-    AM.HeapBeforeMB := HeapMB;
-    AM.HeapPeakMB := HeapMB;
-    Counter.Detach;
-    Counter.Free;
-
     Counter := TPaintCounter.Create;
-    Counter.Attach(AControl);
+    try
+      Counter.Attach(AControl);
+      for I := 1 to AWarmup do
+      begin
+        ADrive(I);
+        AControl.Repaint;
+        GdiFlush;
+// no peek message in inner loop
+      end;
+      SnapshotMemory(WS, PeakWS, HeapMB);
+      AM.WorkingSetBeforeMB := WS;
+      AM.PeakWorkingSetMB := PeakWS;
+      AM.HeapBeforeMB := HeapMB;
+      AM.HeapPeakMB := HeapMB;
+      Counter.Detach;
+      Counter.Free;
 
-    SetLength(AM.Total.Values, AFrames);
-    SetLength(AM.Work.Values, AFrames);
-    SetLength(AM.Present.Values, AFrames);
-    AllFlushOk := True;
-    SawFlush := False;
-    for I := 1 to AFrames do
-    begin
-      SW := TStopwatch.StartNew;
-      Segment := TStopwatch.StartNew;
-      ADrive(I);
-      AControl.Repaint;
-      SpinUntil(GSlowFrameMs);
-      Segment.Stop;
-      WorkMs := Segment.Elapsed.TotalMilliseconds;
-      Segment := TStopwatch.StartNew;
-      if DwmFlush = 0 then
-        SawFlush := True
-      else
-        AllFlushOk := False;
-      Segment.Stop;
-      PresentMs := Segment.Elapsed.TotalMilliseconds;
-      SW.Stop;
-      AM.Work.Values[I - 1] := WorkMs;
-      AM.Present.Values[I - 1] := PresentMs;
-      AM.Total.Values[I - 1] := SW.Elapsed.TotalMilliseconds;
-      // 堆峰值不能由结束值代替：逐帧采样 TotalAllocated，记录可见测量期间的真正高点。
-      var HeapNowMB := GetHeapStatus.TotalAllocated / (1024 * 1024);
-      if HeapNowMB > AM.HeapPeakMB then
-        AM.HeapPeakMB := HeapNowMB;
+      Counter := TPaintCounter.Create;
+      Counter.Attach(AControl);
+
+      SetLength(AM.Total.Values, AFrames);
+      SetLength(AM.Work.Values, AFrames);
+      SetLength(AM.Present.Values, AFrames);
+      AllFlushOk := True;
+      SawFlush := False;
+      for I := 1 to AFrames do
+      begin
+        SW := TStopwatch.StartNew;
+        Segment := TStopwatch.StartNew;
+        ADrive(I);
+        AControl.Repaint;
+        GdiFlush;
+        SpinUntil(GSlowFrameMs);
+        Segment.Stop;
+        WorkMs := Segment.Elapsed.TotalMilliseconds;
+        Segment := TStopwatch.StartNew;
+        if DwmFlush = 0 then
+          SawFlush := True
+        else
+          AllFlushOk := False;
+        Segment.Stop;
+        PresentMs := Segment.Elapsed.TotalMilliseconds;
+        SW.Stop;
+        AM.Work.Values[I - 1] := WorkMs;
+        AM.Present.Values[I - 1] := PresentMs;
+        AM.Total.Values[I - 1] := SW.Elapsed.TotalMilliseconds;
+        // 堆峰值不能由结束值代替：逐帧采样 TotalAllocated，记录可见测量期间的真正高点。
+        var HeapNowMB := GetHeapStatus.TotalAllocated / (1024 * 1024);
+        if HeapNowMB > AM.HeapPeakMB then
+          AM.HeapPeakMB := HeapNowMB;
+
+// no peek message in inner loop
+      end;
+      AM.Paints := Counter.FPaints;
+      // The compositor only answers when desktop composition is present; without it the
+      // presentation boundary cannot be claimed even though the frames were rendered.
+      AM.DwmFlushOk := AllFlushOk and SawFlush;
+    finally
+      Counter.Detach;
+      Counter.Free;
     end;
-    AM.Paints := Counter.FPaints;
-    // The compositor only answers when desktop composition is present; without it the
-    // presentation boundary cannot be claimed even though the frames were rendered.
-    AM.DwmFlushOk := AllFlushOk and SawFlush;
   finally
-    Counter.Detach;
-    Counter.Free;
+    SetThreadPriority(GetCurrentThread, OldThreadPriority);
+    SetPriorityClass(GetCurrentProcess, OldPriorityClass);
+    timeEndPeriod(1);
   end;
 
   SnapshotMemory(EndWS, EndPeakWS, EndHeap);

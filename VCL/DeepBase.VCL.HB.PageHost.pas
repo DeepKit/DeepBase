@@ -78,7 +78,11 @@ type
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure Resize; override;
     procedure WMGetObject(var Message: TMessage); message WM_GETOBJECT;
+    {$IF COMPILERVERSION >= 37.0}
     function InitUIAutomationProvider: IRawElementProviderSimple; override;
+    {$ELSE}
+    function InitUIAutomationProvider: IRawElementProviderSimple; virtual;
+    {$IFEND}
   public
     // IHbAutomationHost
     procedure RegisterProvider(AProvider: TObject);

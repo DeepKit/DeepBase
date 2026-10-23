@@ -1,0 +1,10 @@
+﻿staged_epoch=1
+flush_committed=False
+flush_status=Conflict
+flush_reason=STALE_EPOCH_ALL_DELTAS_DISCARDED
+flush_revision=8
+flush_epoch=2
+flush_applied=0
+flush_discarded=1
+reloaded_epoch=2
+resurrected=False/

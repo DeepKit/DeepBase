@@ -1,0 +1,143 @@
+# R4-E Win64 工具链阻塞 — 复验命令原始记录
+
+执行人：主控。工作区：`D:\_Progs\02Business\DeepBase`。
+时间：2026-10-23（Asia/Shanghai）。用户：`fuyi-2u\fuyi.it`。
+
+## 1. 路径存在性
+
+```text
+ROOT=D:\Program Files (x86)\Embarcadero\Studio\37.0 exists=True
+  bin exists=False
+ROOT=C:\Program Files (x86)\Embarcadero\Studio\37.0 exists=False
+  bin exists=False
+ROOT=D:\Program Files\Embarcadero\Studio\13.2 exists=True
+  bin exists=True
+  dcc* count=0
+ROOT=C:\Program Files (x86)\Embarcadero\Studio\13.2 exists=False
+  bin exists=False
+```
+
+## 2. Studio 37.0 根枚举（-Force）
+
+```text
+Name              Length Attributes
+----              ------ ----------
+bin64                     Directory
+CatalogRepository         Directory
+```
+
+`bin` 不存在。
+
+## 3. Studio 37.0\bin64 枚举
+
+```text
+total entries = 0
+Get-ChildItem: 找不到路径“D:\Program Files (x86)\Embarcadero\Studio\37.0\bin64”，因为该路径不存在。
+```
+
+## 4. 13.2\bin 枚举（-Force，29 项）
+
+```text
+Name                   Length Attributes
+----                   ------ ----------
+Android                         Directory
+Artwork                         Directory
+config                          Directory
+converters                      Directory
+DeploymentWizard                Directory
+ios                             Directory
+plugins                         Directory
+windows                         Directory
+Windows-Arm                     Directory
+bds.exe.bak            2217544    Archive
+dclFMXtee9370.bpl      166984     Archive
+dcltee9370.bpl         209992     Archive
+DelphiLSP.exe.bak      6263880    Archive
+FMXtee9370.bpl         1461832    Archive
+FMXtee9370.map         929013     Archive
+FMXteeui9370.bpl       853064     Archive
+FMXteeui9370.map       428358     Archive
+GetIt370.bpl.bak       2670664    Archive
+GetItCmd.exe           7926856    Archive
+GetItCmd.exe.bak       7926856    Archive
+getithelper370.dll     3394120    Archive
+LicenseManager.exe.bak 6211656    Archive
+rsvars.bat             576        Archive
+tee9370.bpl            1993800    Archive
+tee9370.map            1026038    Archive
+teedb9370.bpl          223304     Archive
+teedb9370.map          463203     Archive
+teedb9370.rsm          53212     Archive
+teeui9370.bpl          1329224    Archive
+teeui9370.map          1854612    Archive
+teeui9370.rsm          53136     Archive
+```
+
+`dcc*` 计数 = 0；`bds.exe` = False（仅 `bds.exe.bak`）。
+
+## 5. 13.2\bin64 枚举（23 项）
+
+```text
+Name                   Length
+----                   ------
+config
+bds.exe.bak            3058760
+cglm.ini               342
+DelphiLSP.exe.bak      9818696
+FMXTee9370.bpl         2019400
+FMXTee9370.map         3242883
+FMXTee9370.rsm         53136
+FMXTeeUI9370.bpl       1066056
+FMXTeeUI9370.map       1148117
+FMXTeeUI9370.rsm       53098
+GetIt370.bpl.bak       3987528
+LicenseManager.exe.bak 9764936
+rsvars64.bat           578
+sqlite3.dll            3174984
+Tee9370.bpl            2619976
+Tee9370.map            3673739
+Tee9370.rsm            53189
+TeeDB9370.bpl          313416
+TeeDB9370.map          463507     Archive
+TeeDB9370.rsm          53176     Archive
+TeeUI9370.bpl          1691720
+TeeUI9370.map          1854605
+TeeUI9370.rsm          53156
+```
+
+`dcc*` 计数 = 0；`bds.exe` = False。
+
+## 6. 写权限与完整性
+
+```text
+OPEN WRITE bin\dcc64.exe: DENIED -> Could not find a part of the path
+whoami
+fuyi-2u\fuyi.it
+BUILTIN\Administrators   Alias  S-1-5-32-544  Group used for deny only
+Mandatory Label\Medium Mandatory Level Label  S-1-16-8192
+BDS env = []
+```
+
+## 7. 官方门禁失败（历史日志，未重跑避免重复取证）
+
+`msbuild_w64.log`（2026/10/23 7:34:49）：
+
+```text
+C:\Program Files (x86)\Embarcadero\Studio\37.0\Bin\CodeGear.Delphi.Targets(434,5): error MSB6004:
+  The specified task executable location "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe" is invalid.
+=== MSBUILD_EXIT=1 ===
+```
+
+`license_test.log`：
+
+```text
+=== TEST 1: dcc64 from bin64 real compile ===
+This version of the product does not support command line compiling.
+=== DCC64_EXIT=0 ===
+=== TEST 2: dcc32 real compile (control) ===
+This version of the product does not support command line compiling.
+=== DCC32_EXIT=0 ===
+=== TEST 4: dcc64 -h (help/license banner) ===
+This version of the product does not support command line compiling.
+=== DCC64H_EXIT=0 ===
+```

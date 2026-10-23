@@ -78,7 +78,11 @@ type
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
 
     // UI Automation Integration (US-10)
+    {$IF COMPILERVERSION >= 37.0}
     function InitUIAutomationProvider: IRawElementProviderSimple; override;
+    {$ELSE}
+    function InitUIAutomationProvider: IRawElementProviderSimple; virtual;
+    {$IFEND}
 
     // Sizing Helpers
     function GetMinSectionPx: Integer;
