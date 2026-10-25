@@ -1104,7 +1104,9 @@ begin
         FSelectionManager.SetChecked(K, False);
     end;
 
-    // 勾选索引按稳定键重算，而不是沿用旧行号。
+    // 勾选索引按稳定键重算，而不是沿用旧行号。先清再填：旧行号对新集合毫无意义，
+    // 累积下去会让 SelectedIndices 指向替换后并不存在的行。
+    FSelectedIndices.Clear;
     for I := 0 to NewFilteredCount - 1 do
     begin
       It := NewItems[NewFiltered[I]];

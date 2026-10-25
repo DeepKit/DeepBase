@@ -2621,6 +2621,578 @@ begin
   end;
 end;
 
+{
+  D3A-1 / D3A-2: THbVirtualList bulk-replacement transaction regression.
+
+  314 裁定方案 A 的验收面。每条断言都对着契约的一条规则：事务中不发布半成品、ID 校验在
+  提交前失败且旧状态不变、按稳定 Id 迁移勾选与焦点、滚动按顶部稳定 Id + 行内偏移恢复、
+  嵌套与错配可诊断、ClearItems 仍是彻底清除。
+}
+procedure ProbeUS03B_VirtualListBatchReplace;
+var
+  TestForm: TNoActivateForm;
+  List: THbVirtualList;
+  I, TopIdx, LiveCount, FocusBefore, CheckedBefore, TotalBefore: Integer;
+  ScrollBefore: Integer;
+  ExCaught: Boolean;
+  ExMsg: string;
+  Rows: TArray<THbVirtualListItem>;
+  Scope: IHbVirtualListReplaceScope;
+
+  function Key(const AId: string): THbScopeKey;
+  begin
+    Result := THbScopeKey.Create('virtuallist', 'local', AId);
+  end;
+
+  function HasId(const AIds: TArray<string>; const AId: string): Boolean;
+  var
+    I: Integer;
+  begin
+    Result := False;
+    for I := 0 to High(AIds) do
+      if AIds[I] = AId then
+        Exit(True);
+  end;
+
+  function RowAt(const AId: string): Integer;
+  var
+    I: Integer;
+  begin
+    Result := -1;
+    for I := 0 to List.Items.Count - 1 do
+      if List.Items[I].Id = AId then
+        Exit(I);
+  end;
+
+  function TitleAt(const AIndex: Integer): string;
+  var
+    It: THbVirtualListItem;
+  begin
+    if List.GetItem(AIndex, It) then
+      Result := It.Title
+    else
+      Result := '<none>';
+  end;
+
+  function StageIds(const AIds: array of string): Boolean;
+  var
+    J: Integer;
+  begin
+    Result := False;
+    List.BeginReplaceItems;
+    for J := 0 to High(AIds) do
+      List.AddItem(AIds[J], 'grp', 'grp', 'title ' + AIds[J], 'summary ' + AIds[J], '',
+        btBrand, 'Active', nil, ssSquare);
+    List.EndReplaceItems;
+    Result := True;
+  end;
+
+  procedure Reset(const ACount: Integer; const ASelect, AFocus: Integer; const AScroll: Integer);
+  var
+    J: Integer;
+  begin
+    List.ClearItems;
+    List.SearchFilter := '';
+    List.BeginUpdate;
+    try
+      for J := 0 to ACount - 1 do
+        List.AddItem('r' + Format('%.2d', [J]), 'grp', 'grp', 'title r' + Format('%.2d', [J]),
+          'summary r' + Format('%.2d', [J]), '', btBrand, 'Active', nil, ssSquare);
+    finally
+      List.EndUpdate;
+    end;
+    if ASelect >= 0 then
+      List.SelectItem(ASelect, True);
+    if AFocus >= 0 then
+      List.FocusedIndex := AFocus;
+    if AScroll > 0 then
+      List.ScrollTo(AScroll);
+  end;
+
+  procedure ExpectReplaceFault(const AId, ADesc: string; const AIds: array of string);
+  var
+    ExCaught: Boolean;
+    ExMsg: string;
+  begin
+    ExCaught := False;
+    ExMsg := '';
+    try
+      StageIds(AIds);
+    except
+      on E: EHbVirtualListReplaceException do
+      begin
+        ExCaught := True;
+        ExMsg := E.Message;
+      end;
+    end;
+    GChk.Check(AId, ADesc + ' -> EHbVirtualListReplaceException',
+      ExCaught and (not List.InReplaceTransaction), ExMsg);
+  end;
+
+  // 漏结束必须由令牌析构收口：Scope 是局部接口变量，离开本过程即释放。
+  procedure LeakScope;
+  var
+    S: IHbVirtualListReplaceScope;
+  begin
+    S := List.BeginReplaceScope;
+    List.AddItem('leaked', 'grp', 'grp', 'title leaked', 'summary leaked', '',
+      btBrand, 'Active', nil, ssSquare);
+    // 故意不结束：S 在本过程返回时释放，令牌析构结束事务。
+  end;
+
+begin
+  GChk.Section('US-03B THbVirtualList Bulk Replacement Transaction (P2 / D3A-1)');
+
+  TestForm := TNoActivateForm.CreateNew(nil);
+  try
+    TestForm.SetBounds(100, 100, 800, 600);
+    List := THbVirtualList.Create(TestForm);
+    List.Parent := TestForm;
+    List.Density := ldCompact; // 28 DIP
+    List.SetBounds(0, 0, 780, 210);
+    TestForm.Show;
+    ShowWindow(TestForm.Handle, SW_SHOWNOACTIVATE);
+    Application.ProcessMessages;
+
+    // =====================================================================
+    // 1. 暂存事务：开始后不向外发布半成品
+    // =====================================================================
+    Reset(30, 5, 7, 280);
+    ScrollBefore := List.ScrollOffset;
+    LiveCount := List.Items.Count;
+    FocusBefore := List.FocusedIndex;
+    CheckedBefore := List.SelectionManager.TotalSelectedCount;
+    GChk.Check('P2-03-20a', 'the scroll anchor is non-zero, so the restore assertions below are meaningful',
+      ScrollBefore > 0, Format('scrollOffset=%d rowHeight=%d topRow=%d',
+        [ScrollBefore, List.RowHeight, ScrollBefore div List.RowHeight]));
+
+    List.BeginReplaceItems;
+    List.AddItem('r05', 'grp', 'grp', 'title r05', 'summary r05', '', btBrand, 'Active', nil, ssSquare);
+    GChk.Check('P2-03-20b',
+      'a staged item is not published before the commit: live count, checked, focus and scroll are all unchanged',
+      (List.Items.Count = LiveCount) and (List.FilteredCount = LiveCount) and
+      (List.SelectionManager.TotalSelectedCount = CheckedBefore) and
+      (List.FocusedIndex = FocusBefore) and (List.ScrollOffset = ScrollBefore) and
+      List.SelectionManager.IsChecked(Key('r05')),
+      Format('items=%d filtered=%d checked=%d focus=%d scroll=%d',
+        [List.Items.Count, List.FilteredCount, List.SelectionManager.TotalSelectedCount,
+         List.FocusedIndex, List.ScrollOffset]));
+    // 事务中不清正式列表：ClearItems + 重填在这里会立刻把列表清空，那不是原子替换。
+    GChk.Check('P2-03-20c', 'the transaction never empties the live list (no ClearItems-then-refill)',
+      List.Items.Count = LiveCount);
+    List.EndReplaceItems;
+
+    GChk.Check('P2-03-20d', 'after the commit the staged set is published exactly once',
+      (List.Items.Count = 1) and (List.FilteredCount = 1) and (not List.InReplaceTransaction));
+
+    // =====================================================================
+    // 2. 同序内容更新：Id 与顺序不变，只换内容 -> 交互状态逐项保留
+    // =====================================================================
+    Reset(30, 5, 7, 280);
+    ScrollBefore := List.ScrollOffset;
+    List.BeginUpdate;
+    try
+      List.BeginReplaceItems;
+      for I := 0 to 29 do
+        List.AddItem('r' + Format('%.2d', [I]), 'grp', 'grp', 'UPDATED r' + Format('%.2d', [I]),
+          'summary r' + Format('%.2d', [I]), '', btBrand, 'Active', nil, ssSquare);
+      List.EndReplaceItems;
+    finally
+      List.EndUpdate;
+    end;
+    GChk.Check('P2-03-20e',
+      'same-order content update: titles replaced, checked/focus/scroll carried over by stable Id',
+      (List.Items.Count = 30) and (TitleAt(7) = 'UPDATED r07') and
+      (List.FocusedIndex = 7) and List.SelectionManager.IsChecked(Key('r05')) and
+      (List.SelectionManager.TotalSelectedCount = 1) and (List.ScrollOffset = ScrollBefore),
+      Format('focus=%d checked=%d scroll=%d (was %d) title7=%s',
+        [List.FocusedIndex, List.SelectionManager.TotalSelectedCount, List.ScrollOffset,
+         ScrollBefore, TitleAt(7)]));
+
+    // =====================================================================
+    // 3. 增 / 删 / 重排
+    // =====================================================================
+    Reset(30, 5, 7, 0);
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r07', 'r08', 'r09',
+              'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29',
+              'r30', 'r31']);
+    GChk.Check('P2-03-21a', 'add: two new Ids appended, existing selection and focus survive',
+      (List.Items.Count = 32) and (RowAt('r31') = 31) and
+      List.SelectionManager.IsChecked(Key('r05')) and (List.FocusedIndex = 7) and
+      HasId(List.GetSelectedIds, 'r05'));
+
+    Reset(30, 5, 7, 0);
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r06', 'r07', 'r08', 'r09',
+              'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29']);
+    GChk.Check('P2-03-21b',
+      'delete: a removed checked key leaves the selection model, a surviving checked key stays',
+      (List.Items.Count = 29) and (List.SelectionManager.TotalSelectedCount = 0) and
+      (not HasId(List.GetSelectedIds, 'r05')) and (List.FocusedIndex = 6) and
+      (TitleAt(6) = 'title r07'),
+      Format('items=%d checked=%d focus=%d titleAtFocus=%s',
+        [List.Items.Count, List.SelectionManager.TotalSelectedCount, List.FocusedIndex,
+         TitleAt(6)]));
+
+    Reset(30, 5, 7, 0);
+    StageIds(['r29', 'r28', 'r27', 'r26', 'r25', 'r24', 'r23', 'r22', 'r21', 'r20',
+              'r19', 'r18', 'r17', 'r16', 'r15', 'r14', 'r13', 'r12', 'r11', 'r10',
+              'r09', 'r08', 'r07', 'r06', 'r05', 'r04', 'r03', 'r02', 'r01', 'r00']);
+    GChk.Check('P2-03-21c',
+      'reorder: focus follows the stable Id to its new position, the checked key set is unchanged',
+      (List.Items.Count = 30) and (List.FocusedIndex = 22) and
+      (TitleAt(22) = 'title r07') and List.SelectionManager.IsChecked(Key('r05')) and
+      (List.SelectionManager.TotalSelectedCount = 1) and
+      (List.SelectedIndices.Contains(24)),
+      Format('focus=%d titleAtFocus=%s checked=%d selectedIndices=%d',
+        [List.FocusedIndex, TitleAt(22), List.SelectionManager.TotalSelectedCount,
+         List.SelectedIndices.Count]));
+
+    // =====================================================================
+    // 4. 空集合 / 重复 ID / 空 ID / 异常回滚
+    // =====================================================================
+    Reset(30, 5, 7, 280);
+    ScrollBefore := List.ScrollOffset;
+    List.ReplaceItems(nil);
+    GChk.Check('P2-03-22a',
+      'empty set: zero rows, every removed key leaves the selection model, focus and scroll reset',
+      (List.Items.Count = 0) and (List.FilteredCount = 0) and
+      (List.SelectionManager.TotalSelectedCount = 0) and (List.FocusedIndex = -1) and
+      (List.ScrollOffset = 0) and (not List.SelectionManager.HasFocus) and
+      (not List.InReplaceTransaction),
+      Format('items=%d checked=%d focus=%d scroll=%d',
+        [List.Items.Count, List.SelectionManager.TotalSelectedCount, List.FocusedIndex,
+         List.ScrollOffset]));
+
+    Reset(30, 5, 7, 280);
+    ScrollBefore := List.ScrollOffset;
+    LiveCount := List.Items.Count;
+    FocusBefore := List.FocusedIndex;
+    TotalBefore := List.SelectionManager.TotalSelectedCount;
+    ExpectReplaceFault('P2-03-22b', 'a duplicated Id fails before the commit',
+      ['r00', 'r01', 'r02', 'r02']);
+    GChk.Check('P2-03-22c',
+      'after a duplicated-Id failure the old list and every interaction state are byte-identical',
+      (List.Items.Count = LiveCount) and (List.FilteredCount = LiveCount) and
+      (List.FocusedIndex = FocusBefore) and (List.ScrollOffset = ScrollBefore) and
+      (List.SelectionManager.TotalSelectedCount = TotalBefore) and
+      List.SelectionManager.IsChecked(Key('r05')) and (TitleAt(0) = 'title r00'),
+      Format('items=%d focus=%d scroll=%d checked=%d',
+        [List.Items.Count, List.FocusedIndex, List.ScrollOffset,
+         List.SelectionManager.TotalSelectedCount]));
+
+    ExpectReplaceFault('P2-03-22d', 'an empty Id fails before the commit',
+      ['r00', '', 'r02']);
+    GChk.Check('P2-03-22e',
+      'after an empty-Id failure the old list and every interaction state are unchanged',
+      (List.Items.Count = LiveCount) and (List.FilteredCount = LiveCount) and
+      (List.FocusedIndex = FocusBefore) and (List.ScrollOffset = ScrollBefore) and
+      (List.SelectionManager.TotalSelectedCount = TotalBefore) and
+      List.SelectionManager.IsChecked(Key('r05')));
+    // 失败之后列表仍可正常使用：事务已收口，不是永久暂存态。
+    GChk.Check('P2-03-22f', 'the list is fully usable after a failed replacement',
+      StageIds(['s0', 's1', 's2']) and (List.Items.Count = 3) and
+      (TitleAt(0) = 'title s0') and (not List.InReplaceTransaction));
+
+    // =====================================================================
+    // 5. 勾选：存活 / 删除 / 仅被过滤（hidden selected）
+    // =====================================================================
+    Reset(30, 5, 7, 0);
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r07', 'r08', 'r09',
+              'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29']);
+    GChk.Check('P2-03-23a', 'checked survives an identical replacement',
+      List.SelectionManager.IsChecked(Key('r05')) and
+      (List.SelectionManager.TotalSelectedCount = 1) and
+      (List.SelectionManager.VisibleSelectedCount = 1) and
+      (List.SelectionManager.HiddenSelectedCount = 0) and
+      HasId(List.GetSelectedIds, 'r05'));
+
+    // 过滤掉 r05：它仍在已加载集合里，因此是 hidden selected，不是被删除。
+    List.SearchFilter := 'title r06';
+    GChk.Check('P2-03-23b',
+      'a checked key that is only filtered out stays checked and counts as hidden selected',
+      (List.FilteredCount = 1) and (List.SelectionManager.TotalSelectedCount = 1) and
+      (List.SelectionManager.VisibleSelectedCount = 0) and
+      (List.SelectionManager.HiddenSelectedCount = 1) and
+      HasId(List.GetSelectedIds, 'r05'),
+      Format('filtered=%d total=%d visible=%d hidden=%d',
+        [List.FilteredCount, List.SelectionManager.TotalSelectedCount,
+         List.SelectionManager.VisibleSelectedCount,
+         List.SelectionManager.HiddenSelectedCount]));
+
+    // 过滤状态下刷新：r05 被过滤但仍在集合中 -> 仍是 hidden selected。
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r07', 'r08', 'r09',
+              'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29']);
+    GChk.Check('P2-03-23c',
+      'replacing while a filter is active keeps a filtered-but-loaded checked key as hidden selected',
+      (List.FilteredCount = 1) and (List.SelectionManager.TotalSelectedCount = 1) and
+      (List.SelectionManager.HiddenSelectedCount = 1) and
+      HasId(List.GetSelectedIds, 'r05'));
+
+    // 同一个刷新把 r05 从数据集里删掉 -> 必须从选择模型移除，而不是留成隐藏已选。
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r06', 'r07', 'r08', 'r09',
+              'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29']);
+    List.SearchFilter := '';
+    GChk.Check('P2-03-23d',
+      'a deleted key is removed from the selection model, not left as a phantom hidden selection',
+      (List.Items.Count = 29) and (List.SelectionManager.TotalSelectedCount = 0) and
+      (List.SelectionManager.HiddenSelectedCount = 0) and
+      (not HasId(List.GetSelectedIds, 'r05')) and (List.SelectedIndices.Count = 0),
+      Format('items=%d checked=%d hidden=%d selectedIndices=%d filtered=%d',
+        [List.Items.Count, List.SelectionManager.TotalSelectedCount,
+         List.SelectionManager.HiddenSelectedCount, List.SelectedIndices.Count,
+         List.FilteredCount]));
+
+    // =====================================================================
+    // 6. 焦点：存活 / 消失（禁止把行号焦点转给另一对象）
+    // =====================================================================
+    Reset(30, 5, 7, 0);
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r07', 'r08', 'r09',
+              'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29']);
+    GChk.Check('P2-03-24a', 'focus survives by stable Id (not by row number)',
+      (List.FocusedIndex = 7) and (TitleAt(7) = 'title r07') and
+      List.SelectionManager.HasFocus and
+      (List.SelectionManager.FocusedKey.ObjectRef = 'r07'));
+
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r08', 'r09',
+              'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29']);
+    GChk.Check('P2-03-24b',
+      'when the focused item disappears the focus is cleared, never transferred to another row',
+      (List.FocusedIndex = -1) and (not List.SelectionManager.HasFocus) and
+      (List.SelectionManager.FocusedKey.ObjectRef = ''),
+      Format('focus=%d hasFocus=%s focusedKey=[%s] row0=%s',
+        [List.FocusedIndex, BoolToStr(List.SelectionManager.HasFocus, True),
+         List.SelectionManager.FocusedKey.ObjectRef, TitleAt(0)]));
+
+    // =====================================================================
+    // 7. 滚动：顶部项存活 / 消失 / 数据缩短 / 零行
+    // =====================================================================
+    Reset(30, 5, 7, 280);
+    ScrollBefore := List.ScrollOffset;
+    TopIdx := ScrollBefore div List.RowHeight;
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r07', 'r08', 'r09',
+              'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29']);
+    GChk.Check('P2-03-25a',
+      'scroll is restored from the pre-replacement top stable Id plus the in-row offset',
+      (List.ScrollOffset = ScrollBefore) and
+      (List.ScrollOffset div List.RowHeight = TopIdx) and
+      (TitleAt(List.ScrollOffset div List.RowHeight) = 'title r10'),
+      Format('scroll=%d topRow=%d (was %d/%d) titleAtTop=%s',
+        [List.ScrollOffset, List.ScrollOffset div List.RowHeight, ScrollBefore, TopIdx,
+         TitleAt(List.ScrollOffset div List.RowHeight)]));
+
+    Reset(30, 5, 7, 280);
+    ScrollBefore := List.ScrollOffset;
+    // 顶部项 r10 消失：先前再后找最近存活项 -> r11 成为新的顶部行。
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r07', 'r08', 'r09',
+              'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29']);
+    GChk.Check('P2-03-25b',
+      'when the top item disappears the nearest surviving neighbour (forward first) becomes the top row',
+      (List.Items.Count = 29) and (List.ScrollOffset div List.RowHeight = 10) and
+      (TitleAt(10) = 'title r11') and (List.ScrollOffset = ScrollBefore),
+      Format('scroll=%d topRow=%d titleAtTop=%s (was %d)',
+        [List.ScrollOffset, List.ScrollOffset div List.RowHeight, TitleAt(10), ScrollBefore]));
+
+    Reset(30, 5, 7, 280);
+    StageIds(['z0', 'z1']);
+    GChk.Check('P2-03-25c',
+      'after the data shrinks to two rows the scroll offset is clamped inside the new range',
+      (List.Items.Count = 2) and (List.ScrollOffset >= 0) and
+      (List.ScrollOffset <= Max(0, 2 * List.RowHeight - (List.Height - 44))) and
+      (List.ScrollOffset = 0),
+      Format('items=%d scroll=%d rowHeight=%d',
+        [List.Items.Count, List.ScrollOffset, List.RowHeight]));
+
+    Reset(30, 5, 7, 280);
+    StageIds([]);
+    GChk.Check('P2-03-25d',
+      'zero rows after a replacement: offset is 0 and nothing is out of range',
+      (List.Items.Count = 0) and (List.FilteredCount = 0) and (List.ScrollOffset = 0) and
+      (List.FocusedIndex = -1));
+
+    // 密度/DPI 变化后不得越界：28 DIP -> 72 DIP 让总高度翻倍以上，偏移必须重新钳制。
+    Reset(30, 5, 7, 280);
+    List.Density := ldComfort; // 72 DIP
+    StageIds(['r00', 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r07', 'r08', 'r09',
+              'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19',
+              'r20', 'r21', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29']);
+    GChk.Check('P2-03-25e',
+      'after a density change the restored offset stays inside the new row-height range',
+      (List.RowHeight = 72) and (List.ScrollOffset >= 0) and
+      (List.ScrollOffset <= Max(0, 30 * 72 - (List.Height - 44))),
+      Format('rowHeight=%d scroll=%d items=%d',
+        [List.RowHeight, List.ScrollOffset, List.Items.Count]));
+
+    // =====================================================================
+    // 8. 嵌套 / 错配 / 放弃 / 作用域令牌
+    // =====================================================================
+    Reset(30, 5, 7, 0);
+    List.BeginReplaceItems;
+    List.BeginReplaceItems;
+    List.AddItem('n0', 'grp', 'grp', 'title n0', 'summary n0', '', btBrand, 'Active', nil, ssSquare);
+    List.EndReplaceItems; // 内层结束：不发布
+    GChk.Check('P2-03-26a',
+      'a nested inner EndReplaceItems publishes nothing; only the outermost one commits',
+      (List.Items.Count = 30) and List.InReplaceTransaction);
+    List.EndReplaceItems; // 外层结束：提交
+    GChk.Check('P2-03-26b',
+      'the outermost EndReplaceItems commits the staged set and closes the transaction',
+      (List.Items.Count = 1) and (TitleAt(0) = 'title n0') and (not List.InReplaceTransaction));
+
+    Reset(30, 5, 7, 280);
+    ScrollBefore := List.ScrollOffset;
+    LiveCount := List.Items.Count;
+    ExCaught := False;
+    ExMsg := '';
+    try
+      List.EndReplaceItems; // 没有打开的事务
+    except
+      on E: EHbVirtualListReplaceException do
+      begin
+        ExCaught := True;
+        ExMsg := E.Message;
+      end;
+    end;
+    GChk.Check('P2-03-26c',
+      'a duplicated end (EndReplaceItems with no open transaction) is a diagnosable failure',
+      ExCaught and (not List.InReplaceTransaction) and (List.Items.Count = LiveCount),
+      ExMsg);
+
+    Reset(30, 5, 7, 280);
+    ScrollBefore := List.ScrollOffset;
+    List.BeginReplaceItems;
+    List.AddItem('aborted', 'grp', 'grp', 'title aborted', 'summary aborted', '',
+      btBrand, 'Active', nil, ssSquare);
+    List.AbortReplaceItems;
+    GChk.Check('P2-03-26d',
+      'AbortReplaceItems discards the staged set and leaves the live list and its state untouched',
+      (List.Items.Count = LiveCount) and (List.FilteredCount = LiveCount) and
+      (List.ScrollOffset = ScrollBefore) and (not List.InReplaceTransaction) and
+      (RowAt('aborted') < 0),
+      Format('items=%d scroll=%d', [List.Items.Count, List.ScrollOffset]));
+
+    Reset(30, 5, 7, 0);
+    Scope := List.BeginReplaceScope;
+    try
+      List.AddItem('scoped', 'grp', 'grp', 'title scoped', 'summary scoped', '',
+        btBrand, 'Active', nil, ssSquare);
+    finally
+      Scope := nil; // 释放引用即结束事务
+    end;
+    GChk.Check('P2-03-26e',
+      'the scope token ends the transaction on release and publishes the staged set',
+      (List.Items.Count = 1) and (TitleAt(0) = 'title scoped') and
+      (not List.InReplaceTransaction) and (List.ReplaceFault = ''));
+
+    // 漏结束：令牌离开作用域时由析构收口，列表不会永久停在暂存态。
+    Reset(30, 5, 7, 0);
+    LeakScope;
+    GChk.Check('P2-03-26f',
+      'a forgotten EndReplaceItems is closed by the scope token destructor, not left in staging mode',
+      (List.Items.Count = 1) and (TitleAt(0) = 'title leaked') and
+      (not List.InReplaceTransaction) and (List.ReplaceFault = ''),
+      Format('items=%d fault=[%s]', [List.Items.Count, List.ReplaceFault]));
+
+    Reset(30, 5, 7, 0);
+    LiveCount := List.Items.Count;
+    ExCaught := False;
+    ExMsg := '';
+    try
+      List.BeginReplaceItems;
+      List.ClearItems;
+    except
+      on E: EHbVirtualListReplaceException do
+      begin
+        ExCaught := True;
+        ExMsg := E.Message;
+      end;
+    end;
+    // 事务被拒绝后仍然开着：清不清是调用方的决定，组件不替他决定。这里断言的是
+    // "ClearItems 没有真的清掉正式列表"——它一眼看过去像是清了，其实没有。
+    GChk.Check('P2-03-26g',
+      'ClearItems inside a replacement transaction is refused instead of silently discarding the staged set',
+      ExCaught and (List.Items.Count = LiveCount) and List.InReplaceTransaction,
+      Format('items=%d (was %d) inTransaction=%s msg=%s',
+        [List.Items.Count, LiveCount, BoolToStr(List.InReplaceTransaction, True), ExMsg]));
+    List.AbortReplaceItems;
+    GChk.Check('P2-03-26h', 'after the refusal the transaction can be aborted cleanly',
+      (not List.InReplaceTransaction) and (List.Items.Count = LiveCount));
+
+    // =====================================================================
+    // 9. ClearItems 仍是彻底清除语义
+    // =====================================================================
+    Reset(30, 5, 7, 280);
+    List.ClearItems;
+    GChk.Check('P2-03-27a',
+      'ClearItems stays a total clear: items, checked, focus and scroll all reset',
+      (List.Items.Count = 0) and (List.FilteredCount = 0) and
+      (List.SelectionManager.TotalSelectedCount = 0) and
+      (List.SelectionManager.VisibleSelectedCount = 0) and
+      (not List.SelectionManager.HasFocus) and (List.FocusedIndex = -1) and
+      (List.ScrollOffset = 0) and (List.SelectedIndices.Count = 0) and
+      (not List.InReplaceTransaction),
+      Format('items=%d checked=%d focus=%d scroll=%d',
+        [List.Items.Count, List.SelectionManager.TotalSelectedCount, List.FocusedIndex,
+         List.ScrollOffset]));
+
+    // =====================================================================
+    // 10. ReplaceItems 记录按原样入列（不由组件覆盖）
+    // =====================================================================
+    SetLength(Rows, 2);
+    Rows[0] := Default(THbVirtualListItem);
+    Rows[0].Id := 'verbatim_0';
+    Rows[0].Title := 'title verbatim_0';
+    Rows[0].SummaryLine1 := 'summary verbatim_0';
+    Rows[0].GroupTitle := 'grp';
+    Rows[0].StatusTone := btSuccess;
+    Rows[0].StatusShape := ssDiamond;
+    Rows[0].StatusText := 'Verified';
+    Rows[0].TimestampStr := 'FIXED-TIMESTAMP';
+    Rows[0].IsPinned := True;
+    Rows[0].IsSelected := True;
+    Rows[0].Payload := 'PAYLOAD-0';
+    SetLength(Rows[0].Tags, 2);
+    Rows[0].Tags[0] := 't0';
+    Rows[0].Tags[1] := 't1';
+    SetLength(Rows[0].Actions, 1);
+    Rows[0].Actions[0] := THbVirtualListAction.Create('approve', '采纳', btSuccess);
+    Rows[1] := Rows[0];
+    Rows[1].Id := 'verbatim_1';
+    Rows[1].Title := 'title verbatim_1';
+    Rows[1].SummaryLine1 := 'summary verbatim_1';
+
+    List.ClearItems;
+    List.ReplaceItems(Rows);
+    if List.GetItem(0, Rows[0]) then
+      GChk.Check('P2-03-27b',
+        'ReplaceItems takes the records verbatim: TimestampStr / IsPinned / Payload / Tags / Actions are the caller''s',
+        (Rows[0].TimestampStr = 'FIXED-TIMESTAMP') and Rows[0].IsPinned and
+        (Rows[0].Payload = 'PAYLOAD-0') and (Length(Rows[0].Tags) = 2) and
+        (Length(Rows[0].Actions) = 1) and (Rows[0].StatusShape = ssDiamond) and
+        (Rows[0].StatusText = 'Verified') and (Rows[0].Title = 'title verbatim_0'),
+        Format('ts=%s pinned=%s payload=%s tags=%d actions=%d shape=%d',
+          [Rows[0].TimestampStr, BoolToStr(Rows[0].IsPinned, True), Rows[0].Payload,
+           Length(Rows[0].Tags), Length(Rows[0].Actions), Ord(Rows[0].StatusShape)]))
+    else
+      GChk.Check('P2-03-27b', 'ReplaceItems takes the records verbatim', False, 'GetItem(0) failed');
+
+    GChk.Check('P2-03-27c',
+      'a one-shot ReplaceItems publishes the whole set in one step with no intermediate state',
+      (List.Items.Count = 2) and (TitleAt(1) = 'title verbatim_1') and
+      (not List.InReplaceTransaction) and (List.FilteredCount = 2));
+  finally
+    TestForm.Free;
+  end;
+end;
+
 procedure ProbeUS01_SectionContentHost;
 var
   TestForm: TForm;
@@ -3474,6 +4046,8 @@ begin
         ProbeUS06_FloatingWindowManager;
         Writeln('Running ProbeUS03...');
         ProbeUS03_VirtualListAndSlots;
+        Writeln('Running ProbeUS03B...');
+        ProbeUS03B_VirtualListBatchReplace;
 
         // P3 Probes
         Writeln('Running ProbeUS01...');
