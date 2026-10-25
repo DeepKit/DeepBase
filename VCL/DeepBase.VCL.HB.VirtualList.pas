@@ -100,15 +100,6 @@ type
     FHPnTone: array[THbBadgeTone] of HPEN;
     FGdiPPI: Integer;
     FGdiTokenRevision: Int64;
-    // 主题色到 GDI COLORREF 的换算结果。它与字体/画刷同寿，只在令牌修订号或 DPI 变化时
-    // 重算；每帧现算会让 28 行路径的绘制时间多出一份与绘制无关的整数运算开销。
-    FGdiInk: COLORREF;
-    FGdiInkMuted: COLORREF;
-    FGdiPrimary: COLORREF;
-    FGdiSuccess: COLORREF;
-    FGdiDanger: COLORREF;
-    FGdiWarning: COLORREF;
-    FGdiInfo: COLORREF;
 
     procedure EnsureGdiResources;
     procedure ReleaseGdiResources;
@@ -468,14 +459,6 @@ begin
     FHPnTone[T] := CreatePen(PS_SOLID, 1, ToneColor);
   end;
 
-  // 绘制阶段只读取这里的结果，避免每帧重复做 ARGB→COLORREF 转换。
-  FGdiInk := ColorToRGB(AlphaColorToColor(Tokens.Ink));
-  FGdiInkMuted := ColorToRGB(AlphaColorToColor(Tokens.InkMuted));
-  FGdiPrimary := ColorToRGB(AlphaColorToColor(Tokens.Primary));
-  FGdiSuccess := ColorToRGB(AlphaColorToColor(Tokens.Success));
-  FGdiDanger := ColorToRGB(AlphaColorToColor(Tokens.Danger));
-  FGdiWarning := ColorToRGB(AlphaColorToColor(Tokens.Warning));
-  FGdiInfo := ColorToRGB(AlphaColorToColor(Tokens.Info));
 end;
 
 procedure THbVirtualList.ReleaseGdiResources;
@@ -1747,8 +1730,11 @@ type
     StatusShape: THbStatusShape;
     IsSel: Boolean;
     IsFoc: Boolean;
-    // 整行数据随槽位一起保存，避免逐字段复制字符串带来的引用计数与分配开销
-    RowSlot: THbVirtualListItem;
+    Title: string;
+    StatusText: string;
+    SummaryLine1: string;
+    Tags: TArray<string>;
+    CustomActions: TArray<THbVirtualListAction>;
   end;
 
 procedure THbVirtualList.Paint;
@@ -1775,13 +1761,13 @@ begin
   DC := Canvas.Handle;
   EnsureGdiResources;
 
-  ColInk := FGdiInk;
-  ColInkMuted := FGdiInkMuted;
-  ColPrimary := FGdiPrimary;
-  ColSuccess := FGdiSuccess;
-  ColDanger := FGdiDanger;
-  ColWarning := FGdiWarning;
-  ColInfo := FGdiInfo;
+  ColInk := ColorToRGB(AlphaColorToColor(Tokens.Ink));
+  ColInkMuted := ColorToRGB(AlphaColorToColor(Tokens.InkMuted));
+  ColPrimary := ColorToRGB(AlphaColorToColor(Tokens.Primary));
+  ColSuccess := ColorToRGB(AlphaColorToColor(Tokens.Success));
+  ColDanger := ColorToRGB(AlphaColorToColor(Tokens.Danger));
+  ColWarning := ColorToRGB(AlphaColorToColor(Tokens.Warning));
+  ColInfo := ColorToRGB(AlphaColorToColor(Tokens.Info));
 
   if FPnlBatchBar.Visible then
     TopOffset := FPnlBatchBar.Height
@@ -1846,8 +1832,13 @@ begin
       begin
         VisRows[VisCount].Idx := I;
         VisRows[VisCount].ItemIdx := ItemIdx;
-        // 行内容原地搬运（GetItem 每次给出新记录，直接整体赋值不额外复制字符串）
-        VisRows[VisCount].RowSlot := Item;
+        VisRows[VisCount].Title := Item.Title;
+        VisRows[VisCount].StatusText := Item.StatusText;
+        VisRows[VisCount].StatusTone := Item.StatusTone;
+        VisRows[VisCount].StatusShape := Item.StatusShape;
+        VisRows[VisCount].SummaryLine1 := Item.SummaryLine1;
+        VisRows[VisCount].Tags := Item.Tags;
+        VisRows[VisCount].CustomActions := Item.Actions;
 
         if HasCheckedItems then
           VisRows[VisCount].IsSel := FSelectionManager.IsChecked(ItemScopeKey(Item.Id))
@@ -1900,12 +1891,8 @@ begin
           SelectObject(DC, FHPnPrimary);
         Winapi.Windows.RoundRect(DC, VisRows[K].RowRect.Left, VisRows[K].RowRect.Top,
           VisRows[K].RowRect.Right, VisRows[K].RowRect.Bottom, 6, 6);
-      end;
-    end;
-    // 焦点框单独遍历一遍：同一支画刷/画笔连用，避免逐行切换 GDI 对象
-    for K := 0 to VisCount - 1 do
-    begin
-      if (not VisRows[K].IsSel) and VisRows[K].IsFoc and IsCtrlFocused then
+      end
+      else if VisRows[K].IsFoc and IsCtrlFocused then
       begin
         SelectObject(DC, FHBrRowAlt);
         SelectObject(DC, FHPnFocus);
@@ -1952,19 +1939,19 @@ begin
     var CurTone: Integer := -1;
     for K := 0 to VisCount - 1 do
     begin
-      if VisRows[K].RowSlot.StatusShape <> ssNone then
+      if VisRows[K].StatusShape <> ssNone then
       begin
-        if Ord(VisRows[K].RowSlot.StatusTone) <> CurTone then
+        if Ord(VisRows[K].StatusTone) <> CurTone then
         begin
-          CurTone := Ord(VisRows[K].RowSlot.StatusTone);
-          SelectObject(DC, FHBrTone[VisRows[K].RowSlot.StatusTone]);
-          SelectObject(DC, FHPnTone[VisRows[K].RowSlot.StatusTone]);
+          CurTone := Ord(VisRows[K].StatusTone);
+          SelectObject(DC, FHBrTone[VisRows[K].StatusTone]);
+          SelectObject(DC, FHPnTone[VisRows[K].StatusTone]);
         end;
         var MidX := (VisRows[K].ShapeRect.Left + VisRows[K].ShapeRect.Right) div 2;
         var MidY := (VisRows[K].ShapeRect.Top + VisRows[K].ShapeRect.Bottom) div 2;
         var Rad := Min(VisRows[K].ShapeRect.Right - VisRows[K].ShapeRect.Left,
                        VisRows[K].ShapeRect.Bottom - VisRows[K].ShapeRect.Top) div 2;
-        case VisRows[K].RowSlot.StatusShape of
+        case VisRows[K].StatusShape of
           ssCircle:
             Winapi.Windows.Ellipse(DC, MidX - Rad, MidY - Rad, MidX + Rad, MidY + Rad);
           ssSquare:
@@ -1987,7 +1974,7 @@ begin
     for K := 0 to VisCount - 1 do
     begin
       ExtTextOutW(DC, VisRows[K].TextRect.Left, VisRows[K].TextRect.Top + 2, 0, nil,
-        PWideChar(VisRows[K].RowSlot.Title), Length(VisRows[K].RowSlot.Title), nil);
+        PWideChar(VisRows[K].Title), Length(VisRows[K].Title), nil);
     end;
 
     // Phase 5b (Batched): Status Badges
@@ -1997,12 +1984,12 @@ begin
     var LastTone: Integer := -1;
     for K := 0 to VisCount - 1 do
     begin
-      if VisRows[K].RowSlot.StatusText <> '' then
+      if VisRows[K].StatusText <> '' then
       begin
-        if Ord(VisRows[K].RowSlot.StatusTone) <> LastTone then
+        if Ord(VisRows[K].StatusTone) <> LastTone then
         begin
-          LastTone := Ord(VisRows[K].RowSlot.StatusTone);
-          case VisRows[K].RowSlot.StatusTone of
+          LastTone := Ord(VisRows[K].StatusTone);
+          case VisRows[K].StatusTone of
             btSuccess: StatusColor := ColSuccess;
             btDanger:  StatusColor := ColDanger;
             btWarning: StatusColor := ColWarning;
@@ -2011,16 +1998,16 @@ begin
           end;
           SetTextColor(DC, StatusColor);
         end;
-        if Length(VisRows[K].RowSlot.Title) <> LastTitleLen then
+        if Length(VisRows[K].Title) <> LastTitleLen then
         begin
-          GetTextExtentPoint32W(DC, PWideChar(VisRows[K].RowSlot.Title), Length(VisRows[K].RowSlot.Title), Sz);
-          LastTitleLen := Length(VisRows[K].RowSlot.Title);
+          GetTextExtentPoint32W(DC, PWideChar(VisRows[K].Title), Length(VisRows[K].Title), Sz);
+          LastTitleLen := Length(VisRows[K].Title);
         end;
-        if VisRows[K].RowSlot.StatusText = LastBadgeRaw then
+        if VisRows[K].StatusText = LastBadgeRaw then
           StatusStr := CachedBadgeStr
         else
         begin
-          LastBadgeRaw := VisRows[K].RowSlot.StatusText;
+          LastBadgeRaw := VisRows[K].StatusText;
           CachedBadgeStr := '[' + LastBadgeRaw + ']';
           StatusStr := CachedBadgeStr;
         end;
@@ -2033,22 +2020,21 @@ begin
     if (FDensity = ldComfort) or (FRowHeight >= 50) then
     begin
       SelectObject(DC, FHFontSmall);
-      // 摘要色整段不变，循环外设一次即可；tag 子分支自设 ColInfo 并在退出时还原
-      SetTextColor(DC, ColInkMuted);
       for K := 0 to VisCount - 1 do
       begin
+        SetTextColor(DC, ColInkMuted);
         ExtTextOutW(DC, VisRows[K].TextRect.Left, VisRows[K].TextRect.Top + 20, 0, nil,
-          PWideChar(VisRows[K].RowSlot.SummaryLine1), Length(VisRows[K].RowSlot.SummaryLine1), nil);
+          PWideChar(VisRows[K].SummaryLine1), Length(VisRows[K].SummaryLine1), nil);
 
-        if Length(VisRows[K].RowSlot.Tags) > 0 then
+        if Length(VisRows[K].Tags) > 0 then
         begin
           TagX := VisRows[K].TextRect.Left;
           SetTextColor(DC, ColInfo);
-          for TIdx := 0 to High(VisRows[K].RowSlot.Tags) do
+          for TIdx := 0 to High(VisRows[K].Tags) do
           begin
             if TagX > VisRows[K].RowRect.Right - 180 then
               Break;
-            TagStr := '#' + VisRows[K].RowSlot.Tags[TIdx];
+            TagStr := '#' + VisRows[K].Tags[TIdx];
             ExtTextOutW(DC, TagX, VisRows[K].TextRect.Top + 36, 0, nil, PWideChar(TagStr), Length(TagStr), nil);
             GetTextExtentPoint32W(DC, PWideChar(TagStr), Length(TagStr), Sz);
             Inc(TagX, Sz.cx + 10);
@@ -2064,19 +2050,11 @@ begin
       for K := 0 to VisCount - 1 do
       begin
         ExtTextOutW(DC, VisRows[K].TextRect.Left, VisRows[K].TextRect.Top + 16, 0, nil,
-          PWideChar(VisRows[K].RowSlot.SummaryLine1), Length(VisRows[K].RowSlot.SummaryLine1), nil);
+          PWideChar(VisRows[K].SummaryLine1), Length(VisRows[K].SummaryLine1), nil);
       end;
     end;
 
     // Phase 7 (Batched): Actions
-    var HasCustomActions := False;
-    for K := 0 to VisCount - 1 do
-      if Length(VisRows[K].RowSlot.Actions) > 0 then
-      begin
-        HasCustomActions := True;
-        Break;
-      end;
-
     if FDefaultItemActions.Count > 0 then
     begin
       SelectObject(DC, FHFontSmallBold);
@@ -2093,7 +2071,7 @@ begin
         ActCaption := FDefaultItemActions[ActIdx].Caption;
         for K := 0 to VisCount - 1 do
         begin
-          if (not HasCustomActions) or (Length(VisRows[K].RowSlot.Actions) = 0) then
+          if Length(VisRows[K].CustomActions) = 0 then
           begin
             ActX := VisRows[K].RowRect.Right - FDefaultItemActions.Count * 75 - 8 + ActIdx * 75;
             ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (FRowHeight - 16) div 2, 0, nil,
@@ -2103,23 +2081,22 @@ begin
       end;
     end;
 
-    if HasCustomActions then
-      SelectObject(DC, FHFontSmallBold);
     for K := 0 to VisCount - 1 do
     begin
-      if Length(VisRows[K].RowSlot.Actions) > 0 then
+      if Length(VisRows[K].CustomActions) > 0 then
       begin
-        ActX := VisRows[K].RowRect.Right - Length(VisRows[K].RowSlot.Actions) * 75 - 8;
-        for ActIdx := 0 to High(VisRows[K].RowSlot.Actions) do
+        SelectObject(DC, FHFontSmallBold);
+        ActX := VisRows[K].RowRect.Right - Length(VisRows[K].CustomActions) * 75 - 8;
+        for ActIdx := 0 to High(VisRows[K].CustomActions) do
         begin
-          case VisRows[K].RowSlot.Actions[ActIdx].Tone of
+          case VisRows[K].CustomActions[ActIdx].Tone of
             btDanger:  SetTextColor(DC, ColDanger);
             btSuccess: SetTextColor(DC, ColSuccess);
             btWarning: SetTextColor(DC, ColWarning);
           else
             SetTextColor(DC, ColPrimary);
           end;
-          ActCaption := VisRows[K].RowSlot.Actions[ActIdx].Caption;
+          ActCaption := VisRows[K].CustomActions[ActIdx].Caption;
           ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (FRowHeight - 16) div 2, 0, nil,
             PWideChar(ActCaption), Length(ActCaption), nil);
           Inc(ActX, 75);
