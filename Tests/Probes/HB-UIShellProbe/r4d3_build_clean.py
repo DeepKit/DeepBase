@@ -58,7 +58,20 @@ def main() -> int:
 
     archive_dir = ARCHIVE_ROOT / ("clean-" + args.label)
     if archive_dir.exists():
-        shutil.rmtree(archive_dir)
+        # Long-path safe cleanup: some committed evidence paths inside the archive exceed
+        # MAX_PATH and plain shutil.rmtree cannot unlink them on Windows.
+        import stat
+
+        def _onerror(func, path, _exc):
+            try:
+                os.chmod(path, stat.S_IWRITE)
+                func(path)
+            except OSError:
+                pass
+
+        shutil.rmtree("\\\\?\\" + str(archive_dir.resolve()), onerror=_onerror)
+        if archive_dir.exists():
+            shutil.rmtree(archive_dir, onerror=_onerror)
     archive_dir.mkdir(parents=True)
     tar_bytes = subprocess.check_output([GIT, "-C", str(REPO), "archive", "--format=tar", commit])
     # Extracted with Python's tarfile: the Windows tar.exe cannot read an archive from
