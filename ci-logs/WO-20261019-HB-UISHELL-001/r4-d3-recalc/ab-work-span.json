@@ -78,72 +78,72 @@
       "round": "r4-d3-official-normal1",
       "component": "VL",
       "n": 1000,
-      "work_p50": 5.8564,
-      "work_p95": 11.4706,
-      "work_max": 18.787,
-      "work_mean": 7.264734800000001,
-      "total_p95": 62.3341,
-      "present_p95": 55.5408
+      "work_p50": 5.9681,
+      "work_p95": 12.1397,
+      "work_max": 34.1061,
+      "work_mean": 7.443892999999998,
+      "total_p95": 61.1538,
+      "present_p95": 50.1902
     },
     {
       "side": "after",
       "round": "r4-d3-official-normal1",
       "component": "GR",
       "n": 1000,
-      "work_p50": 2.6242,
-      "work_p95": 5.0757,
-      "work_max": 14.1072,
-      "work_mean": 3.220140800000001,
-      "total_p95": 34.5766,
-      "present_p95": 31.8161
+      "work_p50": 2.6355,
+      "work_p95": 5.2872,
+      "work_max": 20.3595,
+      "work_mean": 3.1881568000000025,
+      "total_p95": 33.9752,
+      "present_p95": 31.3852
     },
     {
       "side": "after",
       "round": "r4-d3-official-normal2",
       "component": "VL",
       "n": 1000,
-      "work_p50": 5.9209,
-      "work_p95": 11.9261,
-      "work_max": 23.3251,
-      "work_mean": 7.337959699999991,
-      "total_p95": 62.736,
-      "present_p95": 56.2858
+      "work_p50": 5.7066,
+      "work_p95": 11.8967,
+      "work_max": 22.5138,
+      "work_mean": 6.992259000000008,
+      "total_p95": 35.4338,
+      "present_p95": 29.3643
     },
     {
       "side": "after",
       "round": "r4-d3-official-normal2",
       "component": "GR",
       "n": 1000,
-      "work_p50": 2.4805,
-      "work_p95": 5.273,
-      "work_max": 11.8764,
-      "work_mean": 3.1313992999999996,
-      "total_p95": 34.4737,
-      "present_p95": 31.6948
+      "work_p50": 2.6502,
+      "work_p95": 4.8705,
+      "work_max": 10.1732,
+      "work_mean": 3.1659264999999994,
+      "total_p95": 34.0873,
+      "present_p95": 31.4944
     },
     {
       "side": "after",
       "round": "r4-d3-official-normal3",
       "component": "VL",
       "n": 1000,
-      "work_p50": 6.0129,
-      "work_p95": 11.7555,
-      "work_max": 24.4215,
-      "work_mean": 7.4640002,
-      "total_p95": 63.5343,
-      "present_p95": 57.3961
+      "work_p50": 5.9754,
+      "work_p95": 11.5597,
+      "work_max": 29.625,
+      "work_mean": 7.2864238000000014,
+      "total_p95": 61.483,
+      "present_p95": 52.1228
     },
     {
       "side": "after",
       "round": "r4-d3-official-normal3",
       "component": "GR",
       "n": 1000,
-      "work_p50": 2.5919,
-      "work_p95": 4.8834,
-      "work_max": 13.2821,
-      "work_mean": 3.1880688999999998,
-      "total_p95": 34.5737,
-      "present_p95": 31.9201
+      "work_p50": 2.4832,
+      "work_p95": 5.3581,
+      "work_max": 14.2963,
+      "work_mean": 3.071485299999998,
+      "total_p95": 61.4475,
+      "present_p95": 57.9424
     }
   ]
 }

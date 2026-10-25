@@ -1,6 +1,6 @@
 {
-  "commit": "33831a6c9f0959d201cfc3476494ef7a919502fb",
-  "tree": "61c76620243ad22dcd9cbea2dc4b5793a7c92e54",
+  "commit": "50146bc63a187df531fb7a466fc753b154be3e0e",
+  "tree": "8c6a7062615c790db01500257a2010c8349ca625",
   "dpr": "Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr",
   "source_units_in_clean_tree": 1153,
   "inputs": [
@@ -4491,8 +4491,8 @@
     },
     {
       "path": "Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr",
-      "bytes": 148239,
-      "sha256": "CA581348E50951049DEEC7370A7523CEEB696F2B63C88B9EE16902FD4E05FAAF"
+      "bytes": 148778,
+      "sha256": "9E0E810EDA20DC7B7E03DFF56915AC1B178D42B0DFFBBE8C2F4E2E5C7D4E1273"
     },
     {
       "path": "Tests/Probes/HB-UIShellProbe/UIShell.ExternalUiaClient.dpr",

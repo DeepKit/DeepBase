@@ -1,0 +1,12 @@
+NOTE datagrid: n=1000 total p50=31.2851 p95=34.5766 p99=64.1635 max=66.1924 mean=32.2372 <=16.7ms=0
+NOTE virtuallist: n=1000 total p50=31.4060 p95=62.3341 p99=64.8910 max=91.7211 mean=34.5657 <=16.7ms=0
+NOTE p5: n=1001 visible=1001 paints=1001 p50=12.4397 p95=23.5057 p99=29.7116 max=35.6626 mean=13.8071
+FAIL p5: CSV sample count 1001 != expected 1000
+FAIL p5: CSV sample count 1001 != probe samples/iterations 1000/1000
+FAIL p5: instance_index 1 out of sequence at row 1001
+FAIL p5: CSV visible 1001 != probe visible_count 1000
+FAIL p5: CSV paints_total 1001 != probe paints_total 1000
+FAIL p5: mean recomputed 13.807052 != probe 13.805450
+FAIL p5: p95 recomputed 23.505700 != probe 23.694400
+FAIL p5: p99 recomputed 29.711600 != probe 29.807800
+RECALC verdict=FAIL failures=8 runs=1

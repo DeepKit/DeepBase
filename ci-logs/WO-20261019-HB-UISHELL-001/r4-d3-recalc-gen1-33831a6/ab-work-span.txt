@@ -1,0 +1,14 @@
+=== VL work-span p95 (ms) ===
+  before 11.6897 12.4435 11.2751  mean=11.8028  range=[11.2751, 12.4435]
+  after  11.4706 11.9261 11.7555  mean=11.7174  range=[11.4706, 11.9261]
+  delta mean=-0.0854 ms (-0.72%)
+=== GR work-span p95 (ms) ===
+  before 5.4854 7.6243 4.8066  mean=5.9721  range=[4.8066, 7.6243]
+  after  5.0757 5.2730 4.8834  mean=5.0774  range=[4.8834, 5.2730]
+  delta mean=-0.8947 ms (-14.98%)
+=== VL total p95 (ms, diagnostics only: environment is 32 Hz) ===
+  before 60.9044 60.3040 62.4898
+  after  62.3341 62.7360 63.5343
+=== GR total p95 (ms, diagnostics only: environment is 32 Hz) ===
+  before 63.3443 63.3809 35.2580
+  after  34.5766 34.4737 34.5737

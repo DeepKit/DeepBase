@@ -4,77 +4,77 @@
     {
       "round": "r4-d3-official-normal1",
       "scenario": "normal",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal1\\normal1-20261025-231114-50e31453",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal1\\normal1-20261025-235538-4d0c17e8",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-official-normal2",
       "scenario": "normal",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal2\\normal2-20261025-231243-549b03d3",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal2\\normal2-20261025-235706-7025b1b3",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-official-normal3",
       "scenario": "normal",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal3\\normal3-20261025-231421-29c61f8f",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal3\\normal3-20261025-235841-267fcd7a",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-official-mutation",
       "scenario": "normal",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-mutation\\mutation-20261025-231551-2048c894",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-mutation\\mutation-20261026-000012-4a43471a",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-fault-dwm",
       "scenario": "env-fault-dwm",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-dwm\\fault-dwm-20261025-231829-17480ca6",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-dwm\\fault-dwm-20261026-000235-251dc360",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-fault-qpf",
       "scenario": "env-fault-qpf",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-qpf\\fault-qpf-20261025-231957-3cdd00e9",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-qpf\\fault-qpf-20261026-000408-fdbae08b",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-fault-modehz",
       "scenario": "env-fault-modehz",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-modehz\\fault-modehz-20261025-232138-ef8b92cc",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-modehz\\fault-modehz-20261026-000549-882d4984",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-fault-monitor",
       "scenario": "env-fault-monitor",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-monitor\\fault-monitor-20261025-232306-d2183d3b",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-monitor\\fault-monitor-20261026-000716-19edff19",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-fault-quantum-fail",
       "scenario": "env-fault-quantum-fail",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-quantum-fail\\fault-qfail-20261025-232443-cc2c7736",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-quantum-fail\\fault-qfail-20261026-000850-051ca023",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-fault-quantum-mismatch",
       "scenario": "env-fault-quantum-mismatch",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-quantum-mismatch\\fault-qmis-20261025-232616-0b1a13e6",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-quantum-mismatch\\fault-qmis-20261026-001025-2d5750f9",
       "verify_exit": 0,
       "verdict": "PASS"
     },
     {
       "round": "r4-d3-fault-remote",
       "scenario": "env-fault-remote",
-      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-remote\\fault-remote-20261025-232753-fb4de1c2",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-remote\\fault-remote-20261026-001209-701c9e6a",
       "verify_exit": 0,
       "verdict": "PASS"
     },

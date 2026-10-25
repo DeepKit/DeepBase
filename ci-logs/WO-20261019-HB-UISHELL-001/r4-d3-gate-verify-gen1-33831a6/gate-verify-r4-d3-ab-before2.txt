@@ -1,0 +1,3 @@
+NOTE before2-20261025-233159-96984af6: scenario legacy has no environment gate (pre-D3 probe); gate assertions not applicable, checking no-product-PASS only
+NOTE before2-20261025-233159-96984af6: TOTAL=232 FAIL=2 exit=2
+GATE-VERIFY before2-20261025-233159-96984af6 verdict=PASS failures=0
