@@ -27,6 +27,9 @@ EXPECTED_NEEDLES = {
     "env-fault-quantum-mismatch": "disagrees with derived refresh period",
     "env-fault-remote": "remote session",
     "normal": "remote session",  # this host is a remote session; the natural reason
+    # The A/B baseline rounds run the pre-D3 probe, which has no environment gate at all;
+    # its product verdicts are plain FAILs, so only the no-PASS and receipt checks apply.
+    "legacy": None,
 }
 
 PRODUCT_IDS = ("P2-03-07", "P3-11-06")
@@ -41,10 +44,11 @@ def check_round(run_dir: pathlib.Path, scenario: str, failures: list, notes: lis
 
     gate_fail = re.search(r"\[FAIL\] P0-ENV-01", text)
     gate_pass = re.search(r"\[PASS\] P0-ENV-01", text)
-    needle = EXPECTED_NEEDLES.get(scenario)
+    needle = EXPECTED_NEEDLES.get(scenario, "normal")
     if needle is None:
-        notes.append("%s: scenario %s has no needle; gate_fail=%s" %
-                     (run_dir.name, scenario, bool(gate_fail)))
+        notes.append("%s: scenario %s has no environment gate (pre-D3 probe); gate "
+                     "assertions not applicable, checking no-product-PASS only"
+                     % (run_dir.name, scenario))
     else:
         if not gate_fail:
             failures.append("%s: environment gate is not red (gate_pass=%s)" %

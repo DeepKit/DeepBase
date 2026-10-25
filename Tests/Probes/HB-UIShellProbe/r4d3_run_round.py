@@ -112,9 +112,13 @@ def main() -> int:
         return 2
 
     evidence.mkdir(parents=True, exist_ok=True)
+    # Short id on purpose: the probe nests this name under both the evidence root and the
+    # scratch root, and the US-05 state files live three levels below that. A 38-character
+    # GUID pushed those paths past Windows MAX_PATH and the atomic write failed - that is a
+    # harness defect, not a product defect, and it must never be able to redden a round.
     run_id = "%s-%s-%s" % (args.label,
                            datetime.datetime.now().strftime("%Y%m%d-%H%M%S"),
-                           "{%s}" % str(uuid.uuid4()).upper())
+                           uuid.uuid4().hex[:8])
     run_dir = evidence / run_id
     if run_dir.exists():
         print("FAIL[SCRIPT_ERROR] run directory already exists: %s" % run_dir)
@@ -125,10 +129,18 @@ def main() -> int:
     stdout_path = run_dir / "probe.stdout.log"
     supports_run_id = bool(build_manifest.get("probe_supports_run_id", False))
 
+    # The scratch root deliberately lives outside the evidence tree. The US-05 state tests
+    # write an atomic temp file named <state file>.<GUID>.tmp three levels below the scratch
+    # root; nesting the scratch inside a deep evidence path pushed that name past Windows
+    # MAX_PATH and reddened the round for a harness reason. Keeping the scratch root short
+    # makes the state tests independent of how deep the evidence directory is.
+    scratch_root = (pathlib.Path(__file__).resolve().parents[2] / ".tmp" / "r4d3" /
+                    "scratch" / args.label)
+
     if args.program == "HB.UIShellProbe":
         argv = [str(exe),
                 "--log=%s" % log_path,
-                "--scratch=%s" % (run_dir / "scratch"),
+                "--scratch=%s" % scratch_root,
                 "--evidence=%s" % run_dir,
                 "--slowframe-ms=%s" % args.slowframe_ms]
         if supports_run_id:
