@@ -636,9 +636,21 @@ begin
       end;
     efMonitor:
       begin
+        // A real MonitorFromWindow failure means the window's monitor is unknown, so the
+        // monitor's mode, its DC and its DPI are unknown too - not merely flagged failed
+        // while the earlier reads stay visible.
         Result.WindowMonitorOk := False;
         Result.MonitorDcOk := False;
         Result.ModeOk := False;
+        Result.ModeHz := 0;
+        Result.EnumHz := 0;
+        Result.ModeW := 0;
+        Result.ModeH := 0;
+        Result.ModeBpp := 0;
+        Result.WindowDpi := 0;
+        Result.MonitorDevice := '';
+        Result.MonitorIsPrimary := False;
+        Result.MonitorBounds := Rect(0, 0, 0, 0);
       end;
     efQuantumFail:
       Result.QuantumUs := -1;
