@@ -61,13 +61,44 @@ def main() -> int:
         shutil.rmtree(archive_dir)
     archive_dir.mkdir(parents=True)
     tar_bytes = subprocess.check_output([GIT, "-C", str(REPO), "archive", "--format=tar", commit])
-    subprocess.run(["tar", "-x", "-C", str(archive_dir)], input=tar_bytes, check=True)
+    # Extracted with Python's tarfile: the Windows tar.exe cannot read an archive from
+    # stdin, and some committed evidence paths exceed MAX_PATH, so targets are opened
+    # through the \\?\ prefix.
+    import io
+    import tarfile
+
+    def long_path(p: str) -> str:
+        return "\\\\?\\" + os.path.abspath(p)
+
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as tf:
+        for member in tf.getmembers():
+            target = os.path.join(str(archive_dir), member.name)
+            if member.isdir():
+                os.makedirs(long_path(target), exist_ok=True)
+                continue
+            os.makedirs(long_path(os.path.dirname(target)), exist_ok=True)
+            src = tf.extractfile(member)
+            if src is None:
+                continue
+            with open(long_path(target), "wb") as out:
+                shutil.copyfileobj(src, out)
 
     # Every directory that holds Pascal sources becomes a -U entry, re-derived from the
-    # archive itself so the search path cannot drift from the tree that was built.
+    # archive itself so the search path cannot drift from the tree that was built. Evidence,
+    # document and tool-cache trees carry historical .pas snapshots that are not part of any
+    # build unit path and are excluded, matching the R4-D2 clean build's unit count.
+    SKIP_TOP = {"ci-logs", "docs", "CodeReview", "evidence", "scratch", ".tmp", ".ai",
+                ".workbuddy-ai", ".workbuddy", "__history", "__recovery", "TestResults",
+                ".dsh-acl-recovery", ".dsh-acl-repair", ".git", "BuildOutput", "bin",
+                "Output", "DCUOutput", "dcu"}
     src_dirs = set()
     for dirpath, dirnames, filenames in os.walk(archive_dir):
-        dirnames[:] = [d for d in dirnames if d not in ("__history", "__recovery")]
+        rel = os.path.relpath(dirpath, archive_dir)
+        top = rel.split(os.sep)[0] if rel != "." else ""
+        if top in SKIP_TOP:
+            dirnames[:] = []
+            continue
+        dirnames[:] = [d for d in dirnames if d not in SKIP_TOP]
         if any(f.lower().endswith((".pas", ".dpr", ".dpk")) for f in filenames):
             src_dirs.add(pathlib.Path(dirpath))
     ulist_dirs = sorted(str(d) for d in src_dirs)

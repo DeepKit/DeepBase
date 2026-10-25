@@ -208,6 +208,11 @@ def main() -> int:
             hc_check = {"error": "hc_state.json not found in %s" % run_dir}
     receipt["high_contrast_restore_check"] = hc_check
 
+    # The probe names its own evidence subdirectory; record it so the receipt points at the
+    # exact directory the child process wrote, whether it was supervisor-supplied or not.
+    internal = [d.name for d in run_dir.iterdir() if d.is_dir()]
+    receipt["probe_internal_run_id"] = internal[0] if len(internal) == 1 else internal
+
     receipt_path = run_dir / "receipt.json"
     receipt_path.write_text(json.dumps(receipt, indent=2, ensure_ascii=False), encoding="utf-8")
     exit_path = run_dir / "exit.txt"
