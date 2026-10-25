@@ -26,6 +26,8 @@ uses
   Winapi.UIAutomation,
   Winapi.PsAPI,
   Winapi.DwmApi,
+  // D3-1: MonitorFromWindow / GetMonitorInfo 住在这里，Winapi.Windows 不导出它们。
+  Winapi.MultiMon,
   System.SysUtils,
   System.Classes,
   System.IOUtils,
@@ -219,6 +221,39 @@ type
   // measurement, and it decides whether a performance assertion may close D/H at all.
   TEnvStratum = (esUnknown, esQualifiedAcceptance, esEnvironmentUnqualified);
 
+  // D3-1: one named way to force a single environment reading into its failure state. The
+  // gate has to be provably fail-safe, so every reading it depends on gets a counterexample
+  // that can be replayed on any host. Injection can only make the verdict worse - there is
+  // deliberately no switch that fabricates a qualified environment.
+  TEnvFault = (efNone, efDwm, efQpf, efModeHz, efMonitor, efQuantumFail, efQuantumMismatch,
+    efRemote);
+
+  // D3-1: every quantity the qualification decision depends on, in one record, read from
+  // the display path that actually presents the measured window. A zero/negative field is
+  // an explicit "unknown or failed" state, never a value to skip over: the judge fails
+  // closed on it.
+  TEnvRecord = record
+    RemoteSession: Integer;    // SM_REMOTESESSION; -1 = unreadable
+    MonitorCount: Integer;     // SM_CMONITORS; informational only, multi-monitor is not a disqualifier
+    WindowMonitorOk: Boolean;  // MonitorFromWindow(measurement HWND) + GetMonitorInfo succeeded
+    MonitorDcOk: Boolean;      // CreateDC for that monitor's device succeeded
+    ModeOk: Boolean;           // the display mode was read off the monitor DC
+    MonitorDevice: string;
+    MonitorBounds: TRect;
+    MonitorIsPrimary: Boolean;
+    ModeW, ModeH, ModeBpp: Integer;
+    ModeHz: Integer;           // VREFRESH, falling back to EnumDisplaySettings; 0 = no source reported a rate
+    EnumHz: Integer;           // EnumDisplaySettings frequency; 0 = that source unavailable
+    DwmOk: Boolean;
+    CRefresh: Integer;
+    QpcRefreshPeriod: Int64;   // 0 = DWM did not report one
+    QpfOk: Boolean;
+    Qpf: Int64;                // 0 = QueryPerformanceFrequency failed
+    RefreshPeriodMs: Double;   // 1000*qpcRefreshPeriod/QPF; 0 = underivable
+    QuantumUs: Integer;        // measured DwmFlush median; <= 0 = unavailable
+    WindowDpi: Integer;        // 0 = unavailable
+  end;
+
 var
   GChk: TChecker;
   GScratchDir: string;
@@ -229,6 +264,10 @@ var
   // performance assertion can be attributed to the product or to the desktop separately.
   EnvVerdict: TEnvStratum;
   EnvReasons: string;
+  // D3-1: the fault the operator asked to inject into the environment readings. Recorded
+  // in the log so a faulted run can never be mistaken for an environment measurement.
+  GEnvFault: TEnvFault;
+  GScenario: string;
   // HB_UISHELL_SLOWFRAME_MS injects real work inside every measured frame so the p95
   // criterion must go red. A gate that cannot fail proves nothing.
   GSlowFrameMs: Integer;
@@ -402,100 +441,516 @@ begin
 end;
 
 {
-  D2-1 acceptance-environment stratification. Everything is read before any product
-  measurement starts and frozen into the log, so a red performance assertion can always be
-  separated from "this desktop could never have satisfied 16.7 ms in the first place".
+  D3-1 acceptance-environment stratification, fail-safe.
+
+  Everything is read before any product measurement starts and frozen into the log, so a red
+  performance assertion can always be separated from "this desktop could never have satisfied
+  16.7 ms in the first place".
+
+  Two properties make the gate fail-safe:
+
+  1. The readings are bound to the HWND of the window that is actually measured
+     (MonitorFromWindow -> that monitor's device -> that monitor's display DC), not to the
+     first screen or the screen DC. A provisional stratum is taken through a probe window on
+     the same desktop, and then re-verified against each real measurement window before its
+     product verdict is emitted; any contradiction downgrades the stratum and turns red.
+  2. The decision itself is a pure function of one record (JudgeEnvironmentRecord), so every
+     failure mode - DWM failure, QPF failure, ModeHz=0, monitor read failure, frame-quantum
+     failure or disagreement, remote session - can be replayed deterministically as a
+     counterexample (RunEnvGateSelfTest) and end to end through fault injection
+     (--scenario=env-fault-*). An unknown, failed or mutually contradictory reading is a
+     disqualifier; 0 is never treated as an ignorable value.
 
   The refresh period is derived as 1000 * qpcRefreshPeriod / QueryPerformanceFrequency: the
   QPC tick unit is read from the machine instead of being assumed to be 100 ns. The derived
-  period is then cross-checked against the display mode's own refresh rate, and both are
-  reported even when they disagree - a disagreement is itself evidence about the path.
+  period is then cross-checked against the display mode's own refresh rate and against the
+  measured frame quantum, and all of them are reported even when they disagree - a
+  disagreement is itself evidence about the path.
 }
-function ProbeEnvironmentStratum: TEnvStratum;
+const
+  // Winapi.Windows ships EnumDisplaySettings but not this mode selector; -1 is the
+  // documented ENUM_CURRENT_SETTINGS value.
+  ENUM_CURRENT_SETTINGS = DWORD(-1);
+
+function EnvFaultName(AFault: TEnvFault): string;
+begin
+  case AFault of
+    efNone: Result := 'none';
+    efDwm: Result := 'dwm';
+    efQpf: Result := 'qpf';
+    efModeHz: Result := 'modehz';
+    efMonitor: Result := 'monitor';
+    efQuantumFail: Result := 'quantum-fail';
+    efQuantumMismatch: Result := 'quantum-mismatch';
+    efRemote: Result := 'remote';
+  else
+    Result := 'unknown';
+  end;
+end;
+
+function StratumName(AStratum: TEnvStratum): string;
+begin
+  case AStratum of
+    esQualifiedAcceptance: Result := 'QUALIFIED_ACCEPTANCE';
+    esEnvironmentUnqualified: Result := 'ENVIRONMENT_UNQUALIFIED';
+  else
+    Result := 'UNKNOWN';
+  end;
+end;
+
+{
+  Reads every quantity the qualification decision depends on, bound to the display path of
+  AHwnd. AQuantumUs > 0 adopts an already-measured frame quantum (the product measurement's
+  own reading) instead of taking a fresh one, so the verdict can be checked against the
+  quantum the measured run actually experienced.
+}
+function ReadEnvironmentRecord(AHwnd: HWND; AQuantumUs: Integer): TEnvRecord;
 var
-  Reasons: string;
-  RemoteSession, MonitorCount, ModeHz: Integer;
-  ModeW, ModeH, ModeBpp: Integer;
+  Mon: HMONITOR;
+  MonInfo: TMonitorInfoExW;
+  Dc: HDC;
+  Dm: TDeviceModeW;
   Timing: TDwmTimingInfo;
   Qpf: Int64;
-  RefreshPeriodMs: Double;
-  SysDpi: Integer;
-  ScreenDC: HDC;
   Hr: HRESULT;
-  Mon: TMonitor;
+  ModeHz, EnumHz: Integer;
 begin
-  Reasons := '';
-  RemoteSession := GetSystemMetrics(SM_REMOTESESSION);
-  MonitorCount := GetSystemMetrics(SM_CMONITORS);
-  GChk.Observe('P0-ENV-10', Format('SM_REMOTESESSION=%d (nonzero means this is a remote session)',
-    [RemoteSession]));
-  GChk.Observe('P0-ENV-11', Format('SM_CMONITORS=%d', [MonitorCount]));
-  if Screen.MonitorCount > 0 then
+  Result := Default(TEnvRecord);
+  Result.RemoteSession := -1;
+  Result.ModeHz := 0;
+  Result.EnumHz := 0;
+  Result.QpcRefreshPeriod := 0;
+  Result.Qpf := 0;
+  Result.RefreshPeriodMs := 0;
+  Result.QuantumUs := 0;
+  Result.WindowDpi := 0;
+  ModeHz := 0;
+
+  Result.RemoteSession := GetSystemMetrics(SM_REMOTESESSION);
+  Result.MonitorCount := GetSystemMetrics(SM_CMONITORS);
+
+  // The measurement window's own monitor, not "the first screen": this is the display path
+  // that actually presents the measured frames.
+  Mon := MonitorFromWindow(AHwnd, MONITOR_DEFAULTTONEAREST);
+  Result.WindowMonitorOk := Mon <> 0;
+  if Result.WindowMonitorOk then
   begin
-    Mon := Screen.Monitors[0];
-    GChk.Observe('P0-ENV-12', Format('primary monitor bounds=%d,%d,%d,%d primary=%s',
-      [Mon.Left, Mon.Top, Mon.Width, Mon.Height, BoolToStr(Mon.Primary, True)]));
+    FillChar(MonInfo, SizeOf(MonInfo), 0);
+    MonInfo.cbSize := SizeOf(MonInfo);
+    if GetMonitorInfo(Mon, @MonInfo) then
+    begin
+      Result.MonitorDevice := WideCharToString(MonInfo.szDevice);
+      Result.MonitorBounds := MonInfo.rcMonitor;
+      Result.MonitorIsPrimary := (MonInfo.dwFlags and MONITORINFOF_PRIMARY) <> 0;
+    end
+    else
+      Result.WindowMonitorOk := False;
   end;
 
-  // The display mode is read straight off the screen DC through GDI rather than through a
-  // device-name lookup, so it is the mode the compositor is actually presenting on this desktop.
-  ModeHz := 0;
-  ScreenDC := GetDC(0);
-  try
-    ModeW := GetDeviceCaps(ScreenDC, HORZRES);
-    ModeH := GetDeviceCaps(ScreenDC, VERTRES);
-    ModeBpp := GetDeviceCaps(ScreenDC, BITSPIXEL);
-    ModeHz := GetDeviceCaps(ScreenDC, VREFRESH);
-  finally
-    ReleaseDC(0, ScreenDC);
+  // The mode is read straight off that monitor's DC through GDI rather than through a
+  // device-name lookup, so it is the mode the compositor is actually presenting on the
+  // monitor the measurement runs on.
+  if Result.WindowMonitorOk then
+  begin
+    Dc := CreateDC(nil, PWideChar(Result.MonitorDevice), nil, nil);
+    Result.MonitorDcOk := Dc <> 0;
+    if Result.MonitorDcOk then
+    begin
+      try
+        Result.ModeOk := True;
+        Result.ModeW := GetDeviceCaps(Dc, HORZRES);
+        Result.ModeH := GetDeviceCaps(Dc, VERTRES);
+        Result.ModeBpp := GetDeviceCaps(Dc, BITSPIXEL);
+        ModeHz := GetDeviceCaps(Dc, VREFRESH);
+        Result.WindowDpi := GetDeviceCaps(Dc, LOGPIXELSX);
+      finally
+        DeleteDC(Dc);
+      end;
+    end;
   end;
   if ModeHz <= 1 then
     ModeHz := 0;
-  GChk.Observe('P0-ENV-13', Format('display mode=%dx%d x %dbpp @ %d Hz (VREFRESH, 0 means hardware default)',
-    [ModeW, ModeH, ModeBpp, ModeHz]));
 
-  RefreshPeriodMs := 0;
+  // Second, independent refresh-rate source: the driver's own report for this device. A rate
+  // is "known" when at least one authoritative source reports it, and "unknown" - never
+  // ignorable - only when neither does.
+  EnumHz := 0;
+  if Result.WindowMonitorOk and (Result.MonitorDevice <> '') then
+  begin
+    FillChar(Dm, SizeOf(Dm), 0);
+    Dm.dmSize := SizeOf(Dm);
+    if EnumDisplaySettings(PWideChar(Result.MonitorDevice), ENUM_CURRENT_SETTINGS, Dm) then
+    begin
+      EnumHz := Integer(Dm.dmDisplayFrequency);
+      if EnumHz <= 1 then
+        EnumHz := 0;
+    end;
+  end;
+  if (ModeHz = 0) and (EnumHz > 0) then
+    ModeHz := EnumHz;
+  Result.ModeHz := ModeHz;
+  Result.EnumHz := EnumHz;
+
   FillChar(Timing, SizeOf(Timing), 0);
   Timing.cbSize := SizeOf(Timing);
   Hr := DwmGetCompositionTimingInfo(0, Timing);
-  if Failed(Hr) then
-    GChk.Observe('P0-ENV-14', Format('DwmGetCompositionTimingInfo failed HRESULT=$%8.8x', [Hr]))
-  else if not QueryPerformanceFrequency(Qpf) or (Qpf <= 0) then
-    GChk.Observe('P0-ENV-14', 'QueryPerformanceFrequency failed or returned 0')
+  Result.DwmOk := Succeeded(Hr);
+  if Result.DwmOk then
+  begin
+    Result.CRefresh := Timing.cRefresh;
+    Result.QpcRefreshPeriod := Timing.qpcRefreshPeriod;
+  end;
+  Result.QpfOk := QueryPerformanceFrequency(Qpf) and (Qpf > 0);
+  if Result.QpfOk then
+    Result.Qpf := Qpf;
+  if Result.DwmOk and (Result.QpcRefreshPeriod > 0) and Result.QpfOk then
+    Result.RefreshPeriodMs := 1000 * Result.QpcRefreshPeriod / Result.Qpf;
+
+  if AQuantumUs > 0 then
+    Result.QuantumUs := AQuantumUs
+  else
+    Result.QuantumUs := MeasureFrameQuantumUs;
+
+  if Result.WindowDpi = 0 then
+    Result.WindowDpi := Integer(GetDpiForWindow(AHwnd));
+
+  // D3-1 fault injection: force exactly one reading into its failure state so the gate's
+  // fail-safe behaviour can be demonstrated end to end on any host.
+  case GEnvFault of
+    efDwm:
+      begin
+        Result.DwmOk := False;
+        Result.QpcRefreshPeriod := 0;
+        Result.RefreshPeriodMs := 0;
+      end;
+    efQpf:
+      begin
+        Result.QpfOk := False;
+        Result.Qpf := 0;
+        Result.RefreshPeriodMs := 0;
+      end;
+    efModeHz:
+      begin
+        Result.ModeHz := 0;
+        Result.EnumHz := 0;
+      end;
+    efMonitor:
+      begin
+        Result.WindowMonitorOk := False;
+        Result.MonitorDcOk := False;
+        Result.ModeOk := False;
+      end;
+    efQuantumFail:
+      Result.QuantumUs := -1;
+    efQuantumMismatch:
+      if Result.RefreshPeriodMs > 0 then
+        Result.QuantumUs := Round(Result.RefreshPeriodMs * 3 * 1000)
+      else
+        Result.QuantumUs := 50000;
+    efRemote:
+      Result.RemoteSession := 1;
+  end;
+end;
+
+procedure DumpEnvironmentRecord(const R: TEnvRecord; const APrefix: string);
+begin
+  GChk.Observe(APrefix + '0', Format('SM_REMOTESESSION=%d (nonzero means this is a remote session)',
+    [R.RemoteSession]));
+  GChk.Observe(APrefix + '1', Format('SM_CMONITORS=%d (informational only: multi-monitor is not itself a disqualifier, the target is the measurement window''s own monitor)',
+    [R.MonitorCount]));
+  GChk.Observe(APrefix + '2', Format('measurement-window monitor: ok=%s device=%s bounds=%d,%d,%d,%d primary=%s',
+    [BoolToStr(R.WindowMonitorOk, True), R.MonitorDevice, R.MonitorBounds.Left, R.MonitorBounds.Top,
+     R.MonitorBounds.Right, R.MonitorBounds.Bottom, BoolToStr(R.MonitorIsPrimary, True)]));
+  GChk.Observe(APrefix + '3', Format('target-monitor display mode=%dx%d x %dbpp @ %d Hz (VREFRESH, 0 means no source reported a rate), EnumDisplaySettings=%d Hz, monitor DC ok=%s',
+    [R.ModeW, R.ModeH, R.ModeBpp, R.ModeHz, R.EnumHz, BoolToStr(R.MonitorDcOk, True)]));
+  GChk.Observe(APrefix + '4', Format('DWM ok=%s cRefresh=%d qpcRefreshPeriod=%d QPF ok=%s QPF=%d => derived refresh period %.4f ms',
+    [BoolToStr(R.DwmOk, True), R.CRefresh, R.QpcRefreshPeriod, BoolToStr(R.QpfOk, True), R.Qpf,
+     R.RefreshPeriodMs]));
+  GChk.Observe(APrefix + '5', Format('window DPI=%d (monitor DC LOGPIXELSX / GetDpiForWindow)', [R.WindowDpi]));
+  GChk.Observe(APrefix + '6', Format('measured frame quantum=%d us (%.4f ms; DwmFlush zero-load median; <=0 means unavailable)',
+    [R.QuantumUs, R.QuantumUs / 1000]));
+  if GEnvFault <> efNone then
+    GChk.Observe(APrefix + '90', Format('injected environment fault=%s (test hook; the readings above are synthetic where the fault applies, so this run is NOT an environment measurement)',
+      [EnvFaultName(GEnvFault)]));
+end;
+
+{
+  The decision, as a pure function of the record. QUALIFIED_ACCEPTANCE requires all of:
+  non-remote session, the measurement window's monitor and its display DC readable, a
+  display refresh rate known from at least one source and >= 60 Hz, a derived refresh
+  period that is known and <= 16.7 ms, a measured frame quantum that is known and
+  <= 16.7 ms, and the three refresh-period statements mutually consistent within 1.0 ms.
+  Anything unknown, failed or contradictory is a disqualifier.
+}
+function JudgeEnvironmentRecord(const R: TEnvRecord; out AReasons: string): TEnvStratum;
+begin
+  AReasons := '';
+  if R.RemoteSession <> 0 then
+    AReasons := AReasons + Format('remote session (SM_REMOTESESSION=%d); ', [R.RemoteSession]);
+  if not R.WindowMonitorOk then
+    AReasons := AReasons + 'measurement-window monitor read failed; ';
+  if not R.MonitorDcOk then
+    AReasons := AReasons + 'target-monitor display DC creation failed; ';
+  if not R.ModeOk then
+    AReasons := AReasons + 'display mode read failed; ';
+  if R.ModeHz <= 0 then
+    AReasons := AReasons + 'display refresh rate unknown (no source reported one; 0 is not an ignorable value); '
   else
   begin
-    RefreshPeriodMs := 1000 * Timing.qpcRefreshPeriod / Qpf;
-    GChk.Observe('P0-ENV-14', Format('DWM cRefresh=%d qpcRefreshPeriod=%d QPF=%d => refresh period %.4f ms',
-      [Timing.cRefresh, Timing.qpcRefreshPeriod, Qpf, RefreshPeriodMs]));
+    if R.ModeHz < 60 then
+      AReasons := AReasons + Format('display mode %d Hz < 60; ', [R.ModeHz]);
+    if (R.EnumHz > 0) and (Abs(R.ModeHz - R.EnumHz) > 1) then
+      AReasons := AReasons + Format('display refresh sources disagree (VREFRESH vs EnumDisplaySettings: %d vs %d Hz); ',
+        [R.ModeHz, R.EnumHz]);
+  end;
+  if not R.DwmOk then
+    AReasons := AReasons + 'DwmGetCompositionTimingInfo failed; ';
+  if not R.QpfOk then
+    AReasons := AReasons + 'QueryPerformanceFrequency failed or returned 0; ';
+  if R.QpcRefreshPeriod <= 0 then
+    AReasons := AReasons + 'DWM refresh period unknown (qpcRefreshPeriod=0); ';
+  if R.RefreshPeriodMs <= 0 then
+    AReasons := AReasons + 'derived refresh period unknown; '
+  else
+  begin
+    if R.RefreshPeriodMs > 16.7 then
+      AReasons := AReasons + Format('derived refresh period %.4f ms > 16.7; ', [R.RefreshPeriodMs]);
+    if (R.ModeHz > 0) and (Abs(1000 / R.ModeHz - R.RefreshPeriodMs) > 1.0) then
+      AReasons := AReasons + Format('display mode %.4f ms vs derived refresh period %.4f ms disagree; ',
+        [1000 / R.ModeHz, R.RefreshPeriodMs]);
+  end;
+  if R.QuantumUs <= 0 then
+    AReasons := AReasons + 'measured frame quantum unknown; '
+  else
+  begin
+    if R.QuantumUs / 1000 > 16.7 then
+      AReasons := AReasons + Format('measured frame quantum %.4f ms > 16.7; ', [R.QuantumUs / 1000]);
+    if (R.RefreshPeriodMs > 0) and (Abs(R.QuantumUs / 1000 - R.RefreshPeriodMs) > 1.0) then
+      AReasons := AReasons + Format('measured frame quantum %.4f ms disagrees with derived refresh period %.4f ms; ',
+        [R.QuantumUs / 1000, R.RefreshPeriodMs]);
   end;
 
-  ScreenDC := GetDC(0);
-  try
-    SysDpi := GetDeviceCaps(ScreenDC, LOGPIXELSX);
-  finally
-    ReleaseDC(0, ScreenDC);
-  end;
-  GChk.Observe('P0-ENV-15', Format('screen DPI=%d', [SysDpi]));
-
-  if RemoteSession <> 0 then
-    Reasons := Reasons + 'remote session; ';
-  if MonitorCount > 1 then
-    Reasons := Reasons + Format('monitor count %d <> 1; ', [MonitorCount]);
-  if (ModeHz > 0) and (ModeHz < 60) then
-    Reasons := Reasons + Format('display mode %d Hz < 60; ', [ModeHz]);
-  if (RefreshPeriodMs > 0) and (RefreshPeriodMs > 16.7) then
-    Reasons := Reasons + Format('derived refresh period %.4f ms > 16.7; ', [RefreshPeriodMs]);
-  if (RefreshPeriodMs > 0) and (ModeHz > 0) and (Abs(1000 / ModeHz - RefreshPeriodMs) > 1.0) then
-    Reasons := Reasons + Format('display mode %.4f ms vs derived %.4f ms disagree; ',
-      [1000 / ModeHz, RefreshPeriodMs]);
-  if Reasons = '' then
-    Reasons := 'none';
-  EnvReasons := Reasons;
-
-  if Reasons = 'none' then
+  if AReasons = '' then
     Result := esQualifiedAcceptance
   else
     Result := esEnvironmentUnqualified;
+end;
+
+{
+  D3-1 counterexample matrix. Each case is a synthetic record fed to the very same pure
+  judge the live gate uses, so the fail-safe behaviour is deterministic and host-independent:
+  every failure mode must turn the gate red, and the two positive controls must stay green
+  (a healthy record, and a multi-monitor record whose target monitor is healthy).
+}
+procedure RunEnvGateSelfTest;
+
+  function MakeHealthy: TEnvRecord;
+  begin
+    Result := Default(TEnvRecord);
+    Result.RemoteSession := 0;
+    Result.MonitorCount := 1;
+    Result.WindowMonitorOk := True;
+    Result.MonitorDcOk := True;
+    Result.ModeOk := True;
+    Result.MonitorDevice := '\\\\.\\DISPLAY1';
+    Result.MonitorBounds := Rect(0, 0, 2560, 1440);
+    Result.MonitorIsPrimary := True;
+    Result.ModeW := 2560;
+    Result.ModeH := 1440;
+    Result.ModeBpp := 32;
+    Result.ModeHz := 60;
+    Result.EnumHz := 60;
+    Result.DwmOk := True;
+    Result.CRefresh := 2;
+    Result.QpcRefreshPeriod := 166667;
+    Result.QpfOk := True;
+    Result.Qpf := 10000000;
+    Result.RefreshPeriodMs := 1000 * 166667 / 10000000;
+    Result.QuantumUs := 16600;
+    Result.WindowDpi := 96;
+  end;
+
+  procedure ExpectCase(const AId, ADesc: string; const R: TEnvRecord; AExpected: TEnvStratum;
+    const AReasonNeedle: string = '');
+  var
+    Reasons: string;
+    V: TEnvStratum;
+  begin
+    V := JudgeEnvironmentRecord(R, Reasons);
+    GChk.Check(AId, Format('%s -> expected %s, got %s (reasons=[%s])',
+      [ADesc, StratumName(AExpected), StratumName(V), Reasons]),
+      (V = AExpected) and ((AReasonNeedle = '') or (Pos(AReasonNeedle, Reasons) > 0)));
+  end;
+
+var
+  R: TEnvRecord;
+begin
+  GChk.Section('D3-1 Environment Gate Counterexample Matrix (pure judge, synthetic records)');
+
+  ExpectCase('ST-ENV-01', 'healthy 60 Hz record', MakeHealthy, esQualifiedAcceptance);
+
+  R := MakeHealthy;
+  R.RemoteSession := 1;
+  ExpectCase('ST-ENV-02', 'remote session', R, esEnvironmentUnqualified, 'remote session');
+
+  R := MakeHealthy;
+  R.DwmOk := False;
+  R.QpcRefreshPeriod := 0;
+  R.RefreshPeriodMs := 0;
+  ExpectCase('ST-ENV-03', 'DwmGetCompositionTimingInfo failure', R, esEnvironmentUnqualified,
+    'DwmGetCompositionTimingInfo failed');
+
+  R := MakeHealthy;
+  R.QpfOk := False;
+  R.Qpf := 0;
+  R.RefreshPeriodMs := 0;
+  ExpectCase('ST-ENV-04', 'QueryPerformanceFrequency failure', R, esEnvironmentUnqualified,
+    'QueryPerformanceFrequency failed');
+
+  R := MakeHealthy;
+  R.ModeHz := 0;
+  R.EnumHz := 0;
+  ExpectCase('ST-ENV-05', 'ModeHz=0 (no refresh-rate source)', R, esEnvironmentUnqualified,
+    'refresh rate unknown');
+
+  R := MakeHealthy;
+  R.WindowMonitorOk := False;
+  R.MonitorDcOk := False;
+  R.ModeOk := False;
+  ExpectCase('ST-ENV-06', 'measurement-window monitor read failure', R, esEnvironmentUnqualified,
+    'monitor read failed');
+
+  R := MakeHealthy;
+  R.QuantumUs := -1;
+  ExpectCase('ST-ENV-07', 'frame quantum measurement failure', R, esEnvironmentUnqualified,
+    'frame quantum unknown');
+
+  R := MakeHealthy;
+  R.QuantumUs := 50000;
+  ExpectCase('ST-ENV-08', 'frame quantum disagrees with the derived refresh period', R,
+    esEnvironmentUnqualified, 'disagrees');
+
+  R := MakeHealthy;
+  R.ModeHz := 30;
+  R.EnumHz := 30;
+  ExpectCase('ST-ENV-09', 'target monitor 30 Hz', R, esEnvironmentUnqualified, '< 60');
+
+  R := MakeHealthy;
+  R.ModeHz := 30;
+  R.EnumHz := 30;
+  R.QpcRefreshPeriod := 333333;
+  R.RefreshPeriodMs := 1000 * 333333 / 10000000;
+  R.QuantumUs := 33300;
+  ExpectCase('ST-ENV-10', '30 Hz desktop: derived period and quantum both above 16.7 ms', R,
+    esEnvironmentUnqualified, 'derived refresh period');
+
+  R := MakeHealthy;
+  R.QpcRefreshPeriod := 333333;
+  R.RefreshPeriodMs := 1000 * 333333 / 10000000;
+  ExpectCase('ST-ENV-11', 'display mode 60 Hz contradicts a 33.3333 ms derived period', R,
+    esEnvironmentUnqualified, 'disagree');
+
+  R := MakeHealthy;
+  R.EnumHz := 0;
+  ExpectCase('ST-ENV-12', 'one refresh-rate source is enough when it reports a rate', R,
+    esQualifiedAcceptance);
+
+  R := MakeHealthy;
+  R.EnumHz := 30;
+  ExpectCase('ST-ENV-13', 'VREFRESH and EnumDisplaySettings disagree', R, esEnvironmentUnqualified,
+    'sources disagree');
+
+  R := MakeHealthy;
+  R.MonitorCount := 3;
+  ExpectCase('ST-ENV-14', 'multi-monitor with a healthy target monitor', R, esQualifiedAcceptance);
+
+  R := MakeHealthy;
+  R.QuantumUs := 17000;
+  ExpectCase('ST-ENV-15', 'frame quantum 17.0 ms is above the 16.7 ms budget', R,
+    esEnvironmentUnqualified, 'frame quantum');
+end;
+
+{
+  D3-1: the product performance verdict depends on the environment stratum. In an
+  unqualified environment this emits BLOCKED - never a PASS - and the measured numbers are
+  carried in the detail as diagnostics only.
+}
+procedure EmitProductPerformanceVerdict(const AId, ADesc: string; AOk: Boolean;
+  const ADetail: string);
+begin
+  if EnvVerdict = esQualifiedAcceptance then
+    GChk.Check(AId, ADesc, AOk, ADetail)
+  else
+    GChk.Blocked(AId, ADesc,
+      'product verdict BLOCKED: stratum=ENVIRONMENT_UNQUALIFIED; reasons=[' + EnvReasons +
+      ']; an unqualified environment can never produce a product PASS (' + ADetail + ')');
+end;
+
+{
+  D3-1: re-reads the environment bound to the real measurement window and cross-checks it
+  against the stratum the gate granted. If the window that was actually measured sits on a
+  display path that could not have satisfied 16.7 ms, the stratum is downgraded and this
+  check turns red - a gate that read the wrong monitor cannot sign a product PASS.
+}
+procedure VerifyMeasurementWindowEnvironment(AHwnd: HWND; const AQuantumUs: Integer;
+  const ATag: string);
+var
+  R: TEnvRecord;
+  Reasons: string;
+  V: TEnvStratum;
+begin
+  R := ReadEnvironmentRecord(AHwnd, AQuantumUs);
+  DumpEnvironmentRecord(R, 'P0-ENV-2');
+  V := JudgeEnvironmentRecord(R, Reasons);
+  if EnvVerdict <> esQualifiedAcceptance then
+  begin
+    // Already red: the measurement-window reading is still recorded as evidence, but a
+    // verdict decided before any product measurement can only be worsened by this check.
+    GChk.Observe('P0-ENV-03', Format(
+      'measurement window (%s) verification recorded; stratum is already ENVIRONMENT_UNQUALIFIED, measurement-window reasons=[%s]',
+      [ATag, Reasons]));
+    Exit;
+  end;
+  if V <> esQualifiedAcceptance then
+  begin
+    EnvVerdict := esEnvironmentUnqualified;
+    EnvReasons := EnvReasons + ' [measurement window ' + ATag + ': ' + Reasons + ']';
+    GChk.Check('P0-ENV-03',
+      Format('measurement window (%s) environment matches the qualified stratum', [ATag]), False,
+      'stratum downgraded to ENVIRONMENT_UNQUALIFIED; measurement-window reasons=[' + Reasons + ']');
+  end
+  else
+    GChk.Check('P0-ENV-03',
+      Format('measurement window (%s) environment matches the qualified stratum', [ATag]), True,
+      'measurement-window stratum=QUALIFIED_ACCEPTANCE');
+end;
+
+{
+  D3-1: the provisional stratum. It is read through a real, visible, unoccluded probe window
+  on the same desktop the product measurements run on, before any product measurement.
+}
+procedure ProbeAcceptanceEnvironment(AHwnd: HWND);
+var
+  R: TEnvRecord;
+begin
+  R := ReadEnvironmentRecord(AHwnd, 0);
+  DumpEnvironmentRecord(R, 'P0-ENV-1');
+  EnvVerdict := JudgeEnvironmentRecord(R, EnvReasons);
+  if EnvVerdict = esQualifiedAcceptance then
+  begin
+    EnvReasons := 'none';
+    GChk.Check('P0-ENV-01',
+      'acceptance environment is QUALIFIED_ACCEPTANCE (measurement-window monitor >= 60Hz, refresh period and measured frame quantum <= 16.7ms and mutually consistent)',
+      True, 'stratum=QUALIFIED_ACCEPTANCE')
+  end
+  else
+  begin
+    GChk.Check('P0-ENV-01',
+      'acceptance environment is QUALIFIED_ACCEPTANCE (measurement-window monitor >= 60Hz, refresh period and measured frame quantum <= 16.7ms and mutually consistent)',
+      False, 'stratum=ENVIRONMENT_UNQUALIFIED; reasons=[' + EnvReasons + ']');
+    GChk.Blocked('P0-ENV-02', 'environment gate is BLOCKED, product performance assertions are NOT closed by this run',
+      'stratum=ENVIRONMENT_UNQUALIFIED; reasons=[' + EnvReasons + ']');
+  end;
 end;
 
 {
@@ -510,6 +965,13 @@ end;
   recomputed from exactly those samples. Measurement integrity is asserted separately from the
   latency bound, so a slow desktop cannot be disguised as a measurement defect and a broken
   measurement cannot be hidden behind a comfortable latency number.
+
+  D3-2: the per-case samples are exported, not just kept in memory. Every instance contributes
+  one CSV row - its index, whether it really became visible, the paint count its own window
+  procedure reported, its start and end on the section clock and the total span between them -
+  and an independent tool recomputes the statistics from that file and reconciles them with
+  the summary written next to it. The per-instance assertion cannot be satisfied by an
+  aggregate paint total any more: every single instance must have painted at least once.
 }
 procedure ProbeP5_FormLifecycleLatency;
 const
@@ -517,20 +979,38 @@ const
 var
   Series: TFrameSeries;
   Sorted: TArray<Double>;
-  I, Painted, VisibleCount: Integer;
-  SW: TStopwatch;
+  I, Painted, VisibleCount, MinPaints, CsvLines: Integer;
+  Run: TStopwatch;
   Form: TPaintCountingForm;
   Panel: TPanel;
   RecomputedP95, ReportedP95: Double;
+  StartMs, EndMs: Double;
+  CaseStart, CaseEnd: TArray<Double>;
+  CasePaints: TArray<Integer>;
+  CaseVisible: TArray<Boolean>;
+  Csv: TStringList;
+  ArtPath: string;
+  P5Obj: TJSONObject;
+  Writer: TStreamWriter;
 begin
   SetLength(Series.Values, Iterations);
+  SetLength(CaseStart, Iterations);
+  SetLength(CaseEnd, Iterations);
+  SetLength(CasePaints, Iterations);
+  SetLength(CaseVisible, Iterations);
   Painted := 0;
   VisibleCount := 0;
+  MinPaints := MaxInt;
   DisableProcessWindowsGhosting;
+  // One clock for the whole section: start, end and the reported total are three readings
+  // of the same stopwatch, so an independent tool can verify total = end - start exactly
+  // (up to the 4-decimal export) instead of reconciling two clocks with different query
+  // points around the same span.
+  Run := TStopwatch.StartNew;
 
   for I := 0 to Iterations - 1 do
   begin
-    SW := TStopwatch.StartNew;
+    StartMs := Run.Elapsed.TotalMilliseconds;
     Form := TPaintCountingForm.CreateNew(nil);
     try
       Form.Width := 360;
@@ -548,14 +1028,20 @@ begin
       // UpdateWindow delivers WM_PAINT synchronously while the update region is non-empty, so
       // the paint happens inside the measured span instead of being deferred to an idle pump.
       UpdateWindow(Form.Handle);
-      if IsWindowVisible(Form.Handle) then
+      CaseVisible[I] := IsWindowVisible(Form.Handle);
+      if CaseVisible[I] then
         Inc(VisibleCount);
-      Inc(Painted, Form.PaintCount);
+      CasePaints[I] := Form.PaintCount;
+      Inc(Painted, CasePaints[I]);
+      if CasePaints[I] < MinPaints then
+        MinPaints := CasePaints[I];
     finally
       Form.Free;
     end;
-    SW.Stop;
-    Series.Values[I] := SW.Elapsed.TotalMilliseconds;
+    EndMs := Run.Elapsed.TotalMilliseconds;
+    CaseStart[I] := StartMs;
+    CaseEnd[I] := EndMs;
+    Series.Values[I] := EndMs - StartMs;
   end;
 
   Sorted := Copy(Series.Values);
@@ -574,6 +1060,49 @@ begin
   // reported under a p95 name without the two numbers visibly diverging.
   RecomputedP95 := Sorted[EnsureRange(Trunc(Length(Sorted) * 0.95), 0, High(Sorted))];
 
+  // D3-2: the per-case samples leave the process. One row per instance, written from the
+  // same arrays the summary is computed from, then read back so the assertion is about the
+  // file on disk rather than about the in-memory list.
+  Csv := TStringList.Create;
+  try
+    Csv.Add('instance_index,visible,paint_count,start_ms,end_ms,total_ms');
+    for I := 0 to Iterations - 1 do
+      Csv.Add(Format('%d,%s,%d,%.4f,%.4f,%.4f',
+        [I + 1, BoolToStr(CaseVisible[I], True), CasePaints[I], CaseStart[I], CaseEnd[I],
+         Series.Values[I]]));
+    ArtPath := TPath.Combine(GRunEvidenceDir, 'p5_form_lifecycle.csv');
+    ForceDirectories(ExtractFilePath(ArtPath));
+    Csv.SaveToFile(ArtPath, TEncoding.UTF8);
+    CsvLines := Length(TFile.ReadAllLines(ArtPath));
+  finally
+    Csv.Free;
+  end;
+
+  P5Obj := TJSONObject.Create;
+  Writer := TStreamWriter.Create(TPath.Combine(GRunEvidenceDir, 'p5_form_lifecycle.json'),
+    False, TEncoding.UTF8);
+  try
+    P5Obj.AddPair('run_id', GRunId);
+    P5Obj.AddPair('measured_at', DateToISO8601(Now, False));
+    P5Obj.AddPair('iterations', Iterations);
+    P5Obj.AddPair('samples', Length(Series.Values));
+    P5Obj.AddPair('visible_count', VisibleCount);
+    P5Obj.AddPair('paints_total', Painted);
+    P5Obj.AddPair('paints_min_per_instance', MinPaints);
+    P5Obj.AddPair('total_min_ms', Series.MinMs);
+    P5Obj.AddPair('total_mean_ms', Series.MeanMs);
+    P5Obj.AddPair('total_p50_ms', Series.P50Ms);
+    P5Obj.AddPair('total_p95_ms', ReportedP95);
+    P5Obj.AddPair('total_p99_ms', Series.P99Ms);
+    P5Obj.AddPair('total_max_ms', Series.MaxMs);
+    P5Obj.AddPair('per_case_csv', 'p5_form_lifecycle.csv');
+    Writer.Write(P5Obj.Format(2));
+  finally
+    Writer.Free;
+    P5Obj.Free;
+  end;
+  GChk.Note('P5 per-case artifacts in ' + ExtractFilePath(ArtPath));
+
   GChk.Check('P5-R1-Fa', Format(
     'P5-R1-F keeps 1000 per-case samples and the reported p95 is a p95 of those samples, not a mean ' +
     '(samples=%d p50=%.4f p95=%.4f p99=%.4f max=%.4f mean=%.4f)',
@@ -581,10 +1110,16 @@ begin
     (Length(Series.Values) = Iterations) and (Abs(ReportedP95 - RecomputedP95) < 1e-9));
 
   GChk.Check('P5-R1-Fb', Format(
-    'P5-R1-F every iteration really showed a window and really painted ' +
-    '(iterations=%d visible=%d paints=%d)',
-    [Iterations, VisibleCount, Painted]),
-    (VisibleCount = Iterations) and (Painted >= Iterations));
+    'P5-R1-F every iteration really showed a window and really painted at least once ' +
+    '(iterations=%d visible=%d paints=%d min_paints_per_instance=%d)',
+    [Iterations, VisibleCount, Painted, MinPaints]),
+    (VisibleCount = Iterations) and (MinPaints >= 1));
+
+  GChk.Check('P5-R1-Fd', Format(
+    'P5-R1-F the exported per-case CSV holds exactly one row per measured instance ' +
+    '(csv_lines=%d expected=%d, file=%s)',
+    [CsvLines, Iterations + 1, ArtPath]),
+    CsvLines = Iterations + 1);
 
   GChk.Check('P5-R1-Fc', Format(
     'P5-R1-F create-show-paint-destroy p95 <= 50ms (probe-side sanity bound, NOT the 16.7ms ' +
@@ -2043,11 +2578,16 @@ begin
       end);
     ExportFrameMeasurement(Meas, 'virtuallist', List, TestForm);
 
-    GChk.Check('P2-03-07', Format(
+    // D3-1: the verdict is bound to the window that was actually measured, and it depends
+    // on the environment stratum: an unqualified environment can never yield a product PASS.
+    VerifyMeasurementWindowEnvironment(TestForm.Handle, Meas.FrameQuantumUs, 'virtuallist');
+    EmitProductPerformanceVerdict('P2-03-07', Format(
       '20k rows / 28 DIP visible-path %d frames scrolling p95 <= 16.7ms (input->presented p95 %.2f ms, p50 %.2f, p99 %.2f, max %.2f; frame-quantum floor %d, p95/p99 within one quantum=%s; product work p95 %.2f, presentation wait p95 %.2f)',
       [Meas.Frames, Meas.P95Ms, Meas.P50Ms, Meas.P99Ms, Meas.MaxMs,
        Meas.FrameQuantumUs, BoolToStr(Meas.P95WithinQuantum, True),
-       Meas.Work.P95Ms, Meas.Present.P95Ms]), Meas.P95Ms <= 16.7);
+       Meas.Work.P95Ms, Meas.Present.P95Ms]), Meas.P95Ms <= 16.7,
+      Format('measured input->presented p95=%.4f ms against the 16.7 ms contract; work p95=%.4f ms, presentation wait p95=%.4f ms, frame quantum=%d us',
+        [Meas.P95Ms, Meas.Work.P95Ms, Meas.Present.P95Ms, Meas.FrameQuantumUs]));
 
     GChk.Check('P2-03-07a', Format(
       'the measured path was a real visible window that did not take the foreground (visible=%s, foregroundStolen=%s)',
@@ -2375,11 +2915,16 @@ begin
       end);
     ExportFrameMeasurement(Meas, 'datagrid', Grid, TestForm);
 
-    GChk.Check('P3-11-06', Format(
+    // D3-1: same binding for the grid benchmark - verdict against the measured window,
+    // never a PASS in an unqualified environment.
+    VerifyMeasurementWindowEnvironment(TestForm.Handle, Meas.FrameQuantumUs, 'datagrid');
+    EmitProductPerformanceVerdict('P3-11-06', Format(
       '10k rows virtual grid visible-path %d frames scrolling p95 <= 16.7ms (input->presented p95 %.2f ms, p50 %.2f, p99 %.2f, max %.2f; frame-quantum floor %d, p95/p99 within one quantum=%s; product work p95 %.2f, presentation wait p95 %.2f)',
       [Meas.Frames, Meas.P95Ms, Meas.P50Ms, Meas.P99Ms, Meas.MaxMs,
        Meas.FrameQuantumUs, BoolToStr(Meas.P95WithinQuantum, True),
-       Meas.Work.P95Ms, Meas.Present.P95Ms]), Meas.P95Ms <= 16.7);
+       Meas.Work.P95Ms, Meas.Present.P95Ms]), Meas.P95Ms <= 16.7,
+      Format('measured input->presented p95=%.4f ms against the 16.7 ms contract; work p95=%.4f ms, presentation wait p95=%.4f ms, frame quantum=%d us',
+        [Meas.P95Ms, Meas.Work.P95Ms, Meas.Present.P95Ms, Meas.FrameQuantumUs]));
 
     GChk.Check('P3-11-06a', Format(
       'the grid benchmark ran on a real visible window without stealing the foreground (visible=%s, foregroundStolen=%s)',
@@ -2754,14 +3299,48 @@ begin
       Exit(Copy(ParamStr(I), Length(Prefix) + 1, MaxInt));
 end;
 
+// D3-1: the scenario switch selects a fault to inject into the environment readings (or the
+// pure counterexample matrix). An unknown value is refused rather than silently treated as a
+// normal run.
+function ParseEnvFault(const AScenario: string; out AFault: TEnvFault): Boolean;
+begin
+  if SameText(AScenario, 'normal') or (AScenario = '') then
+  begin
+    AFault := efNone;
+    Exit(True);
+  end;
+  if SameText(AScenario, 'env-fault-dwm') then
+    AFault := efDwm
+  else if SameText(AScenario, 'env-fault-qpf') then
+    AFault := efQpf
+  else if SameText(AScenario, 'env-fault-modehz') then
+    AFault := efModeHz
+  else if SameText(AScenario, 'env-fault-monitor') then
+    AFault := efMonitor
+  else if SameText(AScenario, 'env-fault-quantum-fail') then
+    AFault := efQuantumFail
+  else if SameText(AScenario, 'env-fault-quantum-mismatch') then
+    AFault := efQuantumMismatch
+  else if SameText(AScenario, 'env-fault-remote') then
+    AFault := efRemote
+  else if SameText(AScenario, 'env-gate-selftest') then
+    AFault := efNone
+  else
+    Exit(False);
+  Result := True;
+end;
+
 var
-  LogFilePath, ScratchRoot, EvidenceRoot: string;
+  LogFilePath, ScratchRoot, EvidenceRoot, ExplicitRunId: string;
+  GateForm: TNoActivateForm;
+  ScenarioOk, SelfTestOnly: Boolean;
 begin
   DisableProcessWindowsGhosting;
   Writeln('MAIN BEGIN: HB.UIShellProbe started');
   LogFilePath := ProbeSwitchValue('log');
   ScratchRoot := ProbeSwitchValue('scratch');
   EvidenceRoot := ProbeSwitchValue('evidence');
+  ExplicitRunId := ProbeSwitchValue('run-id');
   GSlowFrameMs := StrToIntDef(ProbeSwitchValue('slowframe-ms'), -1);
   if GSlowFrameMs < 0 then
     GSlowFrameMs := StrToIntDef(GetEnvironmentVariable('HB_UISHELL_SLOWFRAME_MS'), 0);
@@ -2782,9 +3361,30 @@ begin
       Exit;
     end;
 
+    // An explicit --run-id is used verbatim as the evidence subdirectory so the supervisor's
+    // receipt can name the exact directory this process wrote. Anything that is not a single
+    // safe path segment is refused instead of being sanitised into something else.
+    if (ExplicitRunId <> '') and ((Pos('\', ExplicitRunId) > 0) or (Pos('/', ExplicitRunId) > 0) or
+      (Pos('..', ExplicitRunId) > 0) or (ExplicitRunId = '.')) then
+    begin
+      GChk := TChecker.Create(LogFilePath);
+      try
+        GChk.Check('P0-00-03', 'explicit --run-id must be a single safe path segment', False,
+          'run-id=[' + ExplicitRunId + ']');
+        Writeln(Format('TOTAL=%d FAIL=%d', [GChk.Total, GChk.Failed]));
+      finally
+        GChk.Free;
+      end;
+      ExitCode := 1;
+      Exit;
+    end;
+
     // Every run gets its own subdirectory under the given roots, so no archive is overwritten
     // and nothing is written back into an earlier round's path.
-    GRunId := FormatDateTime('yyyymmdd"-"hhnnss', Now) + '-' + TGuid.NewGuid.ToString;
+    if ExplicitRunId = '' then
+      GRunId := FormatDateTime('yyyymmdd"-"hhnnss', Now) + '-' + TGuid.NewGuid.ToString
+    else
+      GRunId := ExplicitRunId;
     GScratchDir := TPath.Combine(ScratchRoot, GRunId);
     GRunEvidenceDir := TPath.Combine(EvidenceRoot, GRunId);
     ForceDirectories(GScratchDir);
@@ -2803,59 +3403,81 @@ begin
         ' slow_frame_ms=' + IntToStr(GSlowFrameMs) +
         ' warmup=' + IntToStr(GWarmupFrames) + ' frames=' + IntToStr(GMeasuredFrames));
 
-      // D2-1: the acceptance environment is read and frozen before any product measurement,
-      // so the two performance assertions can never be blamed on a desktop that could not
-      // have satisfied 16.7 ms in the first place.
-      GChk.Section('D2-1 Acceptance Environment Stratification');
-      EnvVerdict := ProbeEnvironmentStratum;
-      if EnvVerdict = esQualifiedAcceptance then
-        GChk.Check('P0-ENV-01',
-          'acceptance environment is QUALIFIED_ACCEPTANCE (active monitor >= 60Hz, frame budget <= 16.7ms)',
-          True, 'stratum=QUALIFIED_ACCEPTANCE')
-      else
+      // D3-1: scenario handling - fault injection or the pure counterexample matrix.
+      GScenario := ProbeSwitchValue('scenario');
+      if GScenario = '' then
+        GScenario := 'normal';
+      ScenarioOk := ParseEnvFault(GScenario, GEnvFault);
+      SelfTestOnly := SameText(GScenario, 'env-gate-selftest');
+      if not ScenarioOk then
+        GChk.Check('P0-00-02', Format('unknown --scenario value [%s]', [GScenario]), False,
+          'known values: normal, env-gate-selftest, env-fault-dwm, env-fault-qpf, ' +
+          'env-fault-modehz, env-fault-monitor, env-fault-quantum-fail, ' +
+          'env-fault-quantum-mismatch, env-fault-remote');
+
+      if SelfTestOnly then
+        // D3-1 counterexample matrix: the same pure judge the live gate uses, fed synthetic
+        // records. No system reads and no product measurement, so it is host-independent.
+        RunEnvGateSelfTest;
+
+      if ScenarioOk and (not SelfTestOnly) then
       begin
-        GChk.Check('P0-ENV-01',
-          'acceptance environment is QUALIFIED_ACCEPTANCE (active monitor >= 60Hz, frame budget <= 16.7ms)',
-          False, 'stratum=ENVIRONMENT_UNQUALIFIED; reasons=[' + EnvReasons + ']');
-        GChk.Blocked('P0-ENV-02', 'environment gate is BLOCKED, product performance assertions are NOT closed by this run',
-          'stratum=ENVIRONMENT_UNQUALIFIED; reasons=[' + EnvReasons + ']');
+        // D3-1: the acceptance environment is read and frozen before any product measurement,
+        // through a real, visible, unoccluded window on the same desktop the product
+        // measurements run on, so the two performance assertions can never be blamed on a
+        // desktop that could not have satisfied 16.7 ms in the first place.
+        GateForm := TNoActivateForm.CreateNew(nil);
+        try
+          GateForm.SetBounds(100, 100, 800, 600);
+          ShowWindow(GateForm.Handle, SW_SHOWNOACTIVATE);
+          // 置顶只保证帧量子读数不被遮挡影响，同样不激活窗口，读完立即恢复。
+          SetWindowPos(GateForm.Handle, HWND_TOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW);
+          Application.ProcessMessages;
+          GChk.Section('D3-1 Acceptance Environment Stratification');
+          ProbeAcceptanceEnvironment(GateForm.Handle);
+        finally
+          SetWindowPos(GateForm.Handle, HWND_NOTOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+          GateForm.Free;
+        end;
+
+        RegisterBuiltInThemes;
+
+        Writeln('Running ProbeUS04...');
+        ProbeUS04_LayoutPresets;
+        Writeln('Running ProbeUS05...');
+        ProbeUS05_CrossProcessStateStorage;
+        Writeln('Running ProbeUS09...');
+        ProbeUS09_CommandRouter;
+        Writeln('Running ProbeUS10...');
+        ProbeUS10_AccessibilityAndContrast;
+
+        // P2 Probes
+        Writeln('Running ProbeUS08...');
+        ProbeUS08_SelectionSetAndScope;
+        Writeln('Running ProbeUS07...');
+        ProbeUS07_DataStateAndEmptyState;
+        Writeln('Running ProbeUS06...');
+        ProbeUS06_FloatingWindowManager;
+        Writeln('Running ProbeUS03...');
+        ProbeUS03_VirtualListAndSlots;
+
+        // P3 Probes
+        Writeln('Running ProbeUS01...');
+        ProbeUS01_SectionContentHost;
+        Writeln('Running ProbeUS02...');
+        ProbeUS02_PageViewHostAndTabBar;
+        Writeln('Running ProbeUS11...');
+        ProbeUS11_DataGridHosting;
+
+        // P4 Probes
+        Writeln('Running ProbeUS12...');
+        ProbeUS12_ComponentIntegrationAndGallery;
+
+        Writeln('Running ProbeP5...');
+        ProbeP5_FormLifecycleLatency;
       end;
-
-      RegisterBuiltInThemes;
-
-      Writeln('Running ProbeUS04...');
-      ProbeUS04_LayoutPresets;
-      Writeln('Running ProbeUS05...');
-      ProbeUS05_CrossProcessStateStorage;
-      Writeln('Running ProbeUS09...');
-      ProbeUS09_CommandRouter;
-      Writeln('Running ProbeUS10...');
-      ProbeUS10_AccessibilityAndContrast;
-
-      // P2 Probes
-      Writeln('Running ProbeUS08...');
-      ProbeUS08_SelectionSetAndScope;
-      Writeln('Running ProbeUS07...');
-      ProbeUS07_DataStateAndEmptyState;
-      Writeln('Running ProbeUS06...');
-      ProbeUS06_FloatingWindowManager;
-      Writeln('Running ProbeUS03...');
-      ProbeUS03_VirtualListAndSlots;
-
-      // P3 Probes
-      Writeln('Running ProbeUS01...');
-      ProbeUS01_SectionContentHost;
-      Writeln('Running ProbeUS02...');
-      ProbeUS02_PageViewHostAndTabBar;
-      Writeln('Running ProbeUS11...');
-      ProbeUS11_DataGridHosting;
-
-      // P4 Probes
-      Writeln('Running ProbeUS12...');
-      ProbeUS12_ComponentIntegrationAndGallery;
-
-      Writeln('Running ProbeP5...');
-      ProbeP5_FormLifecycleLatency;
 
       GChk.Section('Summary');
       GChk.Emit(Format('TOTAL=%d FAIL=%d', [GChk.Total, GChk.Failed]));
