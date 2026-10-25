@@ -1,0 +1,68 @@
+{
+  "schema": "r4d3-run-manifest/v1",
+  "label": "mutation",
+  "run_id": "mutation-20261025-230732-8b6920b0",
+  "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-mutation\\mutation-20261025-230732-8b6920b0",
+  "commit": "33831a6c9f0959d201cfc3476494ef7a919502fb",
+  "tree": "61c76620243ad22dcd9cbea2dc4b5793a7c92e54",
+  "exe_sha256": "AF5877132072A7EC1393D1257DB93296451BC30DA972372F0EF1EEA7EEFD511D",
+  "exit_code": 9,
+  "sealed_at": "2026-10-25T23:09:40.585+08:00",
+  "files": [
+    {
+      "path": "exit.txt",
+      "bytes": 3,
+      "sha256": "69FA4DD4FDC0B43BA7CA7C997539C4500F03AB9B220228E2B1E97BD305397806"
+    },
+    {
+      "path": "mutation-20261025-230732-8b6920b0/frame_latencies_datagrid.csv",
+      "bytes": 56422,
+      "sha256": "71F011DCBD1CBF93285C2F9A7334A6DE1EFBBB0B9A5F40D4E3C78B94715D73E4"
+    },
+    {
+      "path": "mutation-20261025-230732-8b6920b0/frame_latencies_virtuallist.csv",
+      "bytes": 57223,
+      "sha256": "EEC406C14348283F8F5E6A21BF3CD3B130EDBBCDEAA950AB0AF6FF846DADE6F7"
+    },
+    {
+      "path": "mutation-20261025-230732-8b6920b0/measurement_datagrid.json",
+      "bytes": 95281,
+      "sha256": "E222F988CCA5BEC89774B72D30317EF18B0465C920176436B1CB0D19D840D43A"
+    },
+    {
+      "path": "mutation-20261025-230732-8b6920b0/measurement_virtuallist.json",
+      "bytes": 96067,
+      "sha256": "63A2941459B0B978EF51A2D784BCA592B2A955ABC6193C973D87E36727BB14F4"
+    },
+    {
+      "path": "mutation-20261025-230732-8b6920b0/p5_form_lifecycle.csv",
+      "bytes": 40212,
+      "sha256": "B7B530BC8F41157E12E180FE66CFCF8BF8128ECA57BB9BE1B91474AE338A4009"
+    },
+    {
+      "path": "mutation-20261025-230732-8b6920b0/p5_form_lifecycle.json",
+      "bytes": 485,
+      "sha256": "9CD38E13DE6449318701C4C58EB20EF3A11AE2FFD8BD434720623F2108A38CAF"
+    },
+    {
+      "path": "probe.log",
+      "bytes": 25354,
+      "sha256": "2A77A3732CF4CC51718DCAE802C7A4678FAFA4189A7CEBED96F50BB46E174FF1"
+    },
+    {
+      "path": "probe.stdout.log",
+      "bytes": 25692,
+      "sha256": "C5DA422C54DAC41CB1B6F72A2249217896553FD81961D405ADF657EDAB9EF4BF"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 10075,
+      "sha256": "B5730073EF6A31787F66E7025E95694BD8B7932710919556E04E2D42A792FA32"
+    },
+    {
+      "path": "scratch/mutation-20261025-230732-8b6920b0/DisplayStateTest/state_DeepBaseTestApp_TestUserA.json.lock",
+      "bytes": 0,
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    }
+  ]
+}

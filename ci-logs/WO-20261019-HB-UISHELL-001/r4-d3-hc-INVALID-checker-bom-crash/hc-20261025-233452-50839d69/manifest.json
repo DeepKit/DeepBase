@@ -1,0 +1,33 @@
+{
+  "schema": "r4d3-run-manifest/v1",
+  "label": "hc",
+  "run_id": "hc-20261025-233452-50839d69",
+  "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-hc\\hc-20261025-233452-50839d69",
+  "commit": "33831a6c9f0959d201cfc3476494ef7a919502fb",
+  "tree": "61c76620243ad22dcd9cbea2dc4b5793a7c92e54",
+  "exe_sha256": "2E5BF5F58658CA0BAB5EBF3E1B445802425D40A5AFD3A7AD55D4A50717BCAFB9",
+  "exit_code": 0,
+  "sealed_at": "2026-10-25T23:34:58.621+08:00",
+  "files": [
+    {
+      "path": "exit.txt",
+      "bytes": 3,
+      "sha256": "13BF7B3039C63BF5A50491FA3CFD8EB4E699D1BA1436315AEF9CBE5711530354"
+    },
+    {
+      "path": "hc_state.json",
+      "bytes": 338,
+      "sha256": "86A6205CF5A802E8C7C36CD4472316F70E124EF5720B1A877DD7DA27D6C9187C"
+    },
+    {
+      "path": "probe.stdout.log",
+      "bytes": 4556,
+      "sha256": "A295EA8BF70A25CD46C68EA3ED822EEA3CD6108D3CD2869703975C31F667C62B"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 10573,
+      "sha256": "B9DB92BEC46986E70E62354C7D6381F6A222C58B7B57FA374B86AEF1AC012E9F"
+    }
+  ]
+}

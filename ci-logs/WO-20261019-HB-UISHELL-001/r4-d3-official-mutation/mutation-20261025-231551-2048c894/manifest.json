@@ -1,0 +1,63 @@
+{
+  "schema": "r4d3-run-manifest/v1",
+  "label": "mutation",
+  "run_id": "mutation-20261025-231551-2048c894",
+  "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-mutation\\mutation-20261025-231551-2048c894",
+  "commit": "33831a6c9f0959d201cfc3476494ef7a919502fb",
+  "tree": "61c76620243ad22dcd9cbea2dc4b5793a7c92e54",
+  "exe_sha256": "AF5877132072A7EC1393D1257DB93296451BC30DA972372F0EF1EEA7EEFD511D",
+  "exit_code": 1,
+  "sealed_at": "2026-10-25T23:18:05.558+08:00",
+  "files": [
+    {
+      "path": "exit.txt",
+      "bytes": 3,
+      "sha256": "F1B2F662800122BED0FF255693DF89C4487FBDCF453D3524A42D4EC20C3D9C04"
+    },
+    {
+      "path": "mutation-20261025-231551-2048c894/frame_latencies_datagrid.csv",
+      "bytes": 56457,
+      "sha256": "51C64DD09A477F3754D7CA6E6154BF0598848266D105D4DAA58BA9903C727E52"
+    },
+    {
+      "path": "mutation-20261025-231551-2048c894/frame_latencies_virtuallist.csv",
+      "bytes": 57204,
+      "sha256": "53EDD89AEB0F69D4E6B622AC2FA41EB19BD19BD1871943892E55503F9493BFBA"
+    },
+    {
+      "path": "mutation-20261025-231551-2048c894/measurement_datagrid.json",
+      "bytes": 95342,
+      "sha256": "D0406A95C0D8EC8643EC34D8969041534C06BE2C95CE439F9FACD08E13568459"
+    },
+    {
+      "path": "mutation-20261025-231551-2048c894/measurement_virtuallist.json",
+      "bytes": 96090,
+      "sha256": "72C92D5AD55A3C280F0718826D99FE48678625C96657435EA3A6C3FCE5A2D808"
+    },
+    {
+      "path": "mutation-20261025-231551-2048c894/p5_form_lifecycle.csv",
+      "bytes": 40499,
+      "sha256": "45DE0E9276334415AE64E41E025DFFF84A96882A1BEBD381E2370F035096390D"
+    },
+    {
+      "path": "mutation-20261025-231551-2048c894/p5_form_lifecycle.json",
+      "bytes": 468,
+      "sha256": "9D5A6178892D8D9A41FCEF0F16347566C6CF4949566A011AB851C89C3DD2654E"
+    },
+    {
+      "path": "probe.log",
+      "bytes": 25323,
+      "sha256": "F7F59000499886D952C164488240EB958A943D4CA36032DDE46BF1FE659D7178"
+    },
+    {
+      "path": "probe.stdout.log",
+      "bytes": 25661,
+      "sha256": "131F05FC069EDD35475582E978DF312A740BDBF80C565A81807F107D1854B5D0"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 9911,
+      "sha256": "78538058ACA321811E77728FE53D1C249CFBD3A039D19F5C77303F5561BC21EA"
+    }
+  ]
+}

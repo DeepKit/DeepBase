@@ -1,0 +1,73 @@
+{
+  "schema": "r4d3-run-manifest/v1",
+  "label": "normal2",
+  "run_id": "normal2-20261025-230423-f590d237",
+  "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal2\\normal2-20261025-230423-f590d237",
+  "commit": "33831a6c9f0959d201cfc3476494ef7a919502fb",
+  "tree": "61c76620243ad22dcd9cbea2dc4b5793a7c92e54",
+  "exe_sha256": "AF5877132072A7EC1393D1257DB93296451BC30DA972372F0EF1EEA7EEFD511D",
+  "exit_code": 1,
+  "sealed_at": "2026-10-25T23:05:52.703+08:00",
+  "files": [
+    {
+      "path": "exit.txt",
+      "bytes": 3,
+      "sha256": "F1B2F662800122BED0FF255693DF89C4487FBDCF453D3524A42D4EC20C3D9C04"
+    },
+    {
+      "path": "normal2-20261025-230423-f590d237/frame_latencies_datagrid.csv",
+      "bytes": 56036,
+      "sha256": "18654D01BDDFBCCF0E33E87B92A798B2A1955C8ECA3EFF66A082327212D953AB"
+    },
+    {
+      "path": "normal2-20261025-230423-f590d237/frame_latencies_virtuallist.csv",
+      "bytes": 56385,
+      "sha256": "1CF3D0C60468A864658E2BE177D94DB3949464234B084333C0EB133E8A6F72E5"
+    },
+    {
+      "path": "normal2-20261025-230423-f590d237/measurement_datagrid.json",
+      "bytes": 94921,
+      "sha256": "CFCF9D95DB474E569A9143C25FB6F1DFA3F7BC645B0BC045BAA41A89B707EAE5"
+    },
+    {
+      "path": "normal2-20261025-230423-f590d237/measurement_virtuallist.json",
+      "bytes": 95285,
+      "sha256": "85372F566B757F8B05CCE47DF68DF9E2A886B6F638418441648D8F90E2BCF8CB"
+    },
+    {
+      "path": "normal2-20261025-230423-f590d237/p5_form_lifecycle.csv",
+      "bytes": 40233,
+      "sha256": "419D0A315746C1B6EDCCEF02AA01F1B0942BFEC2FB96CFAAFEDE234050A394CB"
+    },
+    {
+      "path": "normal2-20261025-230423-f590d237/p5_form_lifecycle.json",
+      "bytes": 484,
+      "sha256": "D3326BF0B34D2BC68B57A70188F51162E20357A1758F7117D6AFD89A4D412EA3"
+    },
+    {
+      "path": "probe.log",
+      "bytes": 25366,
+      "sha256": "3B816EE466EE3EEB2606AAD4D0DA39F09E5F03E8B9573D8CF96E7CDF069C871C"
+    },
+    {
+      "path": "probe.stdout.log",
+      "bytes": 25704,
+      "sha256": "87F7FE84A7296E9902CCEA8A65341A13B06CA5A26D1AF0DBECB7E45787A3D0FB"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 10053,
+      "sha256": "CF7F7D17C9A61A0E993A2802825343B9133EB4D671F4D16425F62153A517743E"
+    },
+    {
+      "path": "scratch/normal2-20261025-230423-f590d237/DisplayStateTest/state_DeepBaseTestApp_TestUserA.json",
+      "bytes": 48538,
+      "sha256": "4C1847E315846B8C66F257FE77F04A0A9C3488C4EA1F7690100091F5EFAFA2EE"
+    },
+    {
+      "path": "scratch/normal2-20261025-230423-f590d237/DisplayStateTest/state_DeepBaseTestApp_TestUserA.json.lock",
+      "bytes": 0,
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    }
+  ]
+}

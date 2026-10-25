@@ -1,0 +1,58 @@
+{
+  "schema": "r4d3-run-receipt/v1",
+  "label": "before3",
+  "program": "HB.UIShellProbe",
+  "run_id": "before3-20261025-233333-4744fb1c",
+  "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before3\\before3-20261025-233333-4744fb1c",
+  "commit": "85c048d26d1f903879431d6b62c2decfe4981556",
+  "tree": "6d644696ff4151b85060741571d70cc56446d130",
+  "build_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before-build",
+  "build_manifest_sha256": "85B37B4D257F73F61E6235D31FB66118D36655F887E7908C82CCCD2D74BF0AAC",
+  "compiler": {
+    "path": "D:\\Program Files (x86)\\Embarcadero\\Studio\\37.0\\bin\\dcc64.exe",
+    "sha256": "7B46B599CB8A382453210E9AB7FE48ACA4C14F2BAF572080D782BD763EAA1339"
+  },
+  "dcc_argv": [
+    "D:\\Program Files (x86)\\Embarcadero\\Studio\\37.0\\bin\\dcc64.exe",
+    "-B",
+    "--codepage:65001",
+    "-UD:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Core;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\DeepAxis;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\DeepBaseRun;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\DeepFlow\\Source;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\DeepFlow\\Source\\AI;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\DeepFlow\\Source\\Core;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\DeepFlow\\Source\\Roles;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\DeepFlow\\Source\\Workflow;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\DeepFlow\\Tests;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\AIErrorHandlerDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\AutoFixDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\CommerceE2EDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\DataBindingDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\FMXDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\FullDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\HbColdStartProbe;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\HbSnapshotDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\MVVMDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\MicroserviceClientDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\MultiLanguageDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\Phase0Demo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\Phase1Demo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\PluginExample;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\Templates\\CRUDApp;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\Templates\\DataAnalyzer;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\Templates\\DocManager;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\Templates\\ECommerceApp;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\Templates\\RealtimeChatApp;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Examples\\VCLDeepShellDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\FMX;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Features;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Governance;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Libs;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Persistence;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Acceptance;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Architecture;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\AutoFix;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\AutoFix\\Fixtures;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\FMX;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\GUI;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Governance;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Imports;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Integration;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Plugins;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Plugins\\Fixture;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Probes\\HB-JudgeProbe;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Probes\\HB-JudgeProbe\\Controls;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Probes\\HB-UIShellProbe;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Regression;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Speech;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Stress;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\ThirdParty\\Cloud;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\ThirdParty\\DB;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\ThirdParty\\Payment;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\ThirdParty\\Social;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\ThirdParty\\UI;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\CLI;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\Calibration;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\DBClientStub;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\FMXGallery;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\Gallery;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\LogAnalyzer;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\SeedTool;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\Studio;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\Studio\\Forms;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\Studio\\Frames;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\Tray;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\Tray\\Automation;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\Tray\\Forms;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\Tray\\Frames;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\UIShellGallery;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\UniPublisher;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\UniPublisher\\Core;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\UniPublisher\\Forms;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\UpdaterHelper;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tools\\WebService;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\VCL;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\doQry;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\doQry\\examples\\DoQryDemo;D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\doQry\\src",
+    "-ED:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before-build",
+    "-NUD:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before-build\\dcu",
+    "D:\\_Progs\\02Business\\DeepBase\\.tmp\\r4d3\\clean-ab-before\\Tests\\Probes\\HB-UIShellProbe\\HB.UIShellProbe.dpr"
+  ],
+  "ulist_sha256": "2171822E9B7AE19DA44DA314B24DE83046B57DCDE27CFEF8826035C755D36F81",
+  "source_manifest_sha256": "8E0AEA3FC464144B9CF82EA9C7FDA1134223EC6387FF511BF90C555ECD7B4A17",
+  "exe": {
+    "path": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before-build\\HB.UIShellProbe.exe",
+    "sha256": "62BCE87C22A540A0AFBFE1B08CADED512AE975B450744CB75C7F386140701082"
+  },
+  "command_argv": [
+    "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before-build\\HB.UIShellProbe.exe",
+    "--log=D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before3\\before3-20261025-233333-4744fb1c\\probe.log",
+    "--scratch=D:\\_Progs\\02Business\\DeepBase\\Tests\\.tmp\\r4d3\\scratch\\before3",
+    "--evidence=D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before3\\before3-20261025-233333-4744fb1c",
+    "--slowframe-ms=0"
+  ],
+  "command_line": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before-build\\HB.UIShellProbe.exe --log=D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before3\\before3-20261025-233333-4744fb1c\\probe.log --scratch=D:\\_Progs\\02Business\\DeepBase\\Tests\\.tmp\\r4d3\\scratch\\before3 --evidence=D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before3\\before3-20261025-233333-4744fb1c --slowframe-ms=0",
+  "cwd": "D:\\_Progs\\02Business\\DeepBase",
+  "scenario": "normal",
+  "slow_frame_ms": "0",
+  "pid": 62996,
+  "started_at": "2026-10-25T23:33:33.552+08:00",
+  "ended_at": "2026-10-25T23:34:42.865+08:00",
+  "timeout_ms": 600000,
+  "timed_out": false,
+  "exit_code": 2,
+  "probe_log_summary": {
+    "total": 232,
+    "fail": 2,
+    "result": "FAIL"
+  },
+  "tool": {
+    "path": "D:\\_Progs\\02Business\\DeepBase\\Tests\\Probes\\HB-UIShellProbe\\r4d3_run_round.py",
+    "sha256": "E96686A627BF91C558AFF88C62260136664DB9EAE3097B415A7073E6EBEEFA54"
+  },
+  "high_contrast_restore_check": null,
+  "probe_internal_run_id": "20261025-233333-{541D7923-1330-41C1-ABB0-D1D3B25C2C8F}"
+}

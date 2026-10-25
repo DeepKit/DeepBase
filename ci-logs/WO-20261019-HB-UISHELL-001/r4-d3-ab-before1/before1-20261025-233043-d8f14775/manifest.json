@@ -1,0 +1,53 @@
+{
+  "schema": "r4d3-run-manifest/v1",
+  "label": "before1",
+  "run_id": "before1-20261025-233043-d8f14775",
+  "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before1\\before1-20261025-233043-d8f14775",
+  "commit": "85c048d26d1f903879431d6b62c2decfe4981556",
+  "tree": "6d644696ff4151b85060741571d70cc56446d130",
+  "exe_sha256": "62BCE87C22A540A0AFBFE1B08CADED512AE975B450744CB75C7F386140701082",
+  "exit_code": 2,
+  "sealed_at": "2026-10-25T23:31:58.902+08:00",
+  "files": [
+    {
+      "path": "20261025-233043-{E4440E9C-5ED0-4EA2-A477-CB0E15644067}/frame_latencies_datagrid.csv",
+      "bytes": 28041,
+      "sha256": "ED85DAC9505332B0FDDBB9167F5A5874C5EED996D1ED0328CCC4E97F7607BF37"
+    },
+    {
+      "path": "20261025-233043-{E4440E9C-5ED0-4EA2-A477-CB0E15644067}/frame_latencies_virtuallist.csv",
+      "bytes": 28092,
+      "sha256": "AEF438C372F51145FEF8C413882A4BEE06E77DE4809D300E16DDA4BEEDAAE2F5"
+    },
+    {
+      "path": "20261025-233043-{E4440E9C-5ED0-4EA2-A477-CB0E15644067}/measurement_datagrid.json",
+      "bytes": 42661,
+      "sha256": "AFF8785C810B9699ECB0ED6AB1B739F08B3B04F252A184BA66FB591D207FEE73"
+    },
+    {
+      "path": "20261025-233043-{E4440E9C-5ED0-4EA2-A477-CB0E15644067}/measurement_virtuallist.json",
+      "bytes": 42740,
+      "sha256": "B06C42CAB834E9EC3E1FCE14C10C31765E504C2A64C71D53A846C61B888C9EB2"
+    },
+    {
+      "path": "exit.txt",
+      "bytes": 3,
+      "sha256": "DF4E26A04A444901B95AFEF44E4A96CFAE34690FFF2AD2C66389C70079CDFF2B"
+    },
+    {
+      "path": "probe.log",
+      "bytes": 19505,
+      "sha256": "FBCA3E16157C0DC641A83C4E52A81E70812CF832E4C048403A21ED5D6F167FA9"
+    },
+    {
+      "path": "probe.stdout.log",
+      "bytes": 19823,
+      "sha256": "57BDD0CB856A161A38C41107C37792BC13B431A3A2EA2B842BDC27C126EF5396"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 10183,
+      "sha256": "6AAF567618E6CCFE1121439762A2678924AFF9F45B29913D8297C8C11C61A006"
+    }
+  ]
+}

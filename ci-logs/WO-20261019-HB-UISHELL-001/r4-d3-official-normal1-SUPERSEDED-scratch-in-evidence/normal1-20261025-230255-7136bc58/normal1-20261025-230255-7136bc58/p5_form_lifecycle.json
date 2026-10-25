@@ -1,0 +1,16 @@
+﻿{
+  "run_id": "normal1-20261025-230255-7136bc58",
+  "measured_at": "2026-10-25T23:04:23.546+08:00",
+  "iterations": 1000,
+  "samples": 1000,
+  "visible_count": 1000,
+  "paints_total": 1000,
+  "paints_min_per_instance": 1,
+  "total_min_ms": 9.97050000000036,
+  "total_mean_ms": 13.0692454,
+  "total_p50_ms": 11.7714000000005,
+  "total_p95_ms": 21.8984,
+  "total_p99_ms": 28.3512000000001,
+  "total_max_ms": 34.402399999999,
+  "per_case_csv": "p5_form_lifecycle.csv"
+}

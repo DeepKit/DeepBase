@@ -1,0 +1,16 @@
+﻿{
+  "run_id": "fault-qfail-20261025-232443-cc2c7736",
+  "measured_at": "2026-10-25T23:26:16.065+08:00",
+  "iterations": 1000,
+  "samples": 1000,
+  "visible_count": 1000,
+  "paints_total": 1000,
+  "paints_min_per_instance": 1,
+  "total_min_ms": 9.88779999999951,
+  "total_mean_ms": 13.3367361,
+  "total_p50_ms": 12.0569999999998,
+  "total_p95_ms": 20.9670000000006,
+  "total_p99_ms": 34.0144,
+  "total_max_ms": 65.0095000000001,
+  "per_case_csv": "p5_form_lifecycle.csv"
+}

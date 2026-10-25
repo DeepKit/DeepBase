@@ -1,0 +1,10 @@
+﻿{
+  "audit": "UIShell.R4DpiThemeAudit / D3-3.1 high contrast software loop",
+  "original_highcontrast_flags": 0,
+  "original_highcontrast_active": false,
+  "restored_highcontrast_flags": 0,
+  "restored_highcontrast_active": false,
+  "restored_exactly": true,
+  "theme_at_exit": "huanjin-gold",
+  "token_revision_at_exit": 22
+}

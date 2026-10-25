@@ -1,0 +1,2 @@
+NOTE fault-monitor-20261025-232306-d2183d3b: TOTAL=235 FAIL=1 exit=1
+GATE-VERIFY fault-monitor-20261025-232306-d2183d3b verdict=PASS failures=0

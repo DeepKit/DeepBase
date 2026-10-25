@@ -1,0 +1,2 @@
+NOTE fault-qmis-20261025-232616-0b1a13e6: TOTAL=235 FAIL=1 exit=1
+GATE-VERIFY fault-qmis-20261025-232616-0b1a13e6 verdict=PASS failures=0

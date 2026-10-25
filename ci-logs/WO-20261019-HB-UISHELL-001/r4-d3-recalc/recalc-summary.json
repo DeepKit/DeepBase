@@ -1,0 +1,170 @@
+{
+  "tool": "D:\\_Progs\\02Business\\DeepBase\\Tests\\Probes\\HB-UIShellProbe\\r4d3_recalc.py",
+  "rounds": [
+    {
+      "round": "r4-d3-official-normal1",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal1\\normal1-20261025-231114-50e31453",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.2851 p95=34.5766 p99=64.1635 max=66.1924 mean=32.2372 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.4060 p95=62.3341 p99=64.8910 max=91.7211 mean=34.5657 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=12.4397 p95=23.6944 p99=29.8078 max=35.6626 mean=13.8055"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-official-normal2",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal2\\normal2-20261025-231243-549b03d3",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.2795 p95=34.4737 p99=63.1521 max=65.8205 mean=32.0178 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.4659 p95=62.7360 p99=65.8868 max=94.8349 mean=35.1630 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=12.2692 p95=23.4428 p99=29.8508 max=43.2799 mean=13.6781"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-official-normal3",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-normal3\\normal3-20261025-231421-29c61f8f",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.2031 p95=34.5737 p99=64.1575 max=67.6022 mean=32.1718 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.4966 p95=63.5343 p99=86.3249 max=95.9410 mean=35.5388 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=12.7318 p95=22.0908 p99=28.5916 max=47.2578 mean=13.8285"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-official-mutation",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-official-mutation\\mutation-20261025-231551-2048c894",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=32.3366 p95=63.7985 p99=66.6560 max=1182.9394 mean=45.4860 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=62.6390 p95=93.5637 p99=96.0764 max=127.6984 mean=65.6635 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=12.7990 p95=25.3026 p99=31.7511 max=41.4959 mean=14.8762"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-fault-dwm",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-dwm\\fault-dwm-20261025-231829-17480ca6",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.2536 p95=33.4614 p99=61.9766 max=94.0408 mean=31.8272 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.3925 p95=62.4303 p99=64.9549 max=91.2725 mean=34.5351 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=12.1721 p95=23.9327 p99=33.6426 max=44.5507 mean=13.6576"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-fault-qpf",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-qpf\\fault-qpf-20261025-231957-3cdd00e9",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.2357 p95=33.2919 p99=62.9881 max=95.0755 mean=31.8518 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.3200 p95=62.7783 p99=68.7189 max=94.7211 mean=34.5623 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=12.1394 p95=23.0142 p99=33.8583 max=48.4108 mean=13.5286"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-fault-modehz",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-modehz\\fault-modehz-20261025-232138-ef8b92cc",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.2810 p95=34.1266 p99=63.3282 max=66.4551 mean=32.0109 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.3308 p95=62.2370 p99=64.3593 max=88.7270 mean=34.0373 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=12.0440 p95=21.4419 p99=34.3336 max=39.6279 mean=13.2784"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-fault-monitor",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-monitor\\fault-monitor-20261025-232306-d2183d3b",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.3873 p95=62.2416 p99=64.6043 max=95.7711 mean=34.3918 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.3453 p95=61.2718 p99=63.8321 max=92.6046 mean=33.2848 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=12.4322 p95=23.2407 p99=33.8737 max=71.2447 mean=13.7596"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-fault-quantum-fail",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-quantum-fail\\fault-qfail-20261025-232443-cc2c7736",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.3733 p95=61.5616 p99=65.2949 max=244.7032 mean=34.5476 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.4424 p95=63.6735 p99=92.7217 max=98.9776 mean=36.4724 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=12.0570 p95=20.9670 p99=34.0144 max=65.0095 mean=13.3367"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-fault-quantum-mismatch",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-quantum-mismatch\\fault-qmis-20261025-232616-0b1a13e6",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.3014 p95=59.4585 p99=65.0167 max=103.0925 mean=32.9841 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.4421 p95=63.1363 p99=81.4278 max=96.0417 mean=35.3787 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=11.8904 p95=19.9663 p99=27.0077 max=34.5565 mean=12.8888"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-fault-remote",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-fault-remote\\fault-remote-20261025-232753-fb4de1c2",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.3151 p95=61.0562 p99=64.1612 max=67.2021 mean=33.2313 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.4413 p95=63.0366 p99=91.6213 max=97.7140 mean=35.2904 <=16.7ms=0",
+        "p5: n=1000 visible=1000 paints=1000 p50=13.5377 p95=48.7720 p99=101.9107 max=199.0673 mean=19.4113"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-ab-before1",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before1\\before1-20261025-233043-d8f14775",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.3619 p95=63.3443 p99=263.4659 max=608.9089 mean=39.3175 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.2567 p95=60.9044 p99=64.0032 max=96.2483 mean=33.1115 <=16.7ms=0"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-ab-before2",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before2\\before2-20261025-233159-96984af6",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.3858 p95=63.3809 p99=357.9740 max=1320.0820 mean=43.5001 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.2996 p95=60.3040 p99=69.3198 max=447.0306 mean=33.8744 <=16.7ms=0"
+      ],
+      "failures": []
+    },
+    {
+      "round": "r4-d3-ab-before3",
+      "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3-ab-before3\\before3-20261025-233333-4744fb1c",
+      "recalc_exit": 0,
+      "verdict": "PASS",
+      "notes": [
+        "datagrid: n=1000 total p50=31.2725 p95=35.2580 p99=63.7863 max=431.0677 mean=33.0188 <=16.7ms=0",
+        "virtuallist: n=1000 total p50=31.3667 p95=62.4898 p99=64.4753 max=93.5844 mean=34.3454 <=16.7ms=0"
+      ],
+      "failures": []
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+NOTE fault-qpf-20261025-231957-3cdd00e9: TOTAL=235 FAIL=1 exit=1
+GATE-VERIFY fault-qpf-20261025-231957-3cdd00e9 verdict=PASS failures=0
