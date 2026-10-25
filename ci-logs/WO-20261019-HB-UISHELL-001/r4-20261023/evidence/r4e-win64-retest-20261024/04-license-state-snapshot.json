@@ -1,0 +1,12 @@
+{
+  "snapshot_utc": "2026-10-24T16:32:53Z",
+  "snapshot_local_asia_shanghai": "2026-10-25T00:32:53",
+  "cglm_ini_path": "D:\\Program Files (x86)\\Embarcadero\\Studio\\37.0\\bin\\cglm.ini",
+  "cglm_sha256": "A587CA48779070996AB3D0015C70AD61BA4E15BF61D088F31A3B55B7EA2E3F14",
+  "product_id": "8224",
+  "sku_id": "52",
+  "serial_numbers_section": "(empty)",
+  "slip_files_section": "SLIPFile= (empty)",
+  "empirical_license_state": "ACTIVE — licensed (non-demo) Win64 command-line compile proven by 03-probe-write-output-evidence.json",
+  "note": "A license-state snapshot is only valid at this timestamp; the Studio install tree mutates between probes."
+}

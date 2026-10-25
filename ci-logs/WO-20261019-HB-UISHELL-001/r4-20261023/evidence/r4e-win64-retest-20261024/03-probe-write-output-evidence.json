@@ -1,0 +1,10 @@
+{
+  "source_lines": 6,
+  "exe_bytes": 80384,
+  "pe_machine": "0x8664",
+  "exe_sha256": "6A50299B8352A9A773CE9BA52CBDE41496A53FE6E81C7BFFD299661CB57FC785",
+  "compiler": "D:\\Program Files (x86)\\Embarcadero\\Studio\\37.0\\bin\\dcc64.exe",
+  "compiler_sha256": "7B46B599CB8A382453210E9AB7FE48ACA4C14F2BAF572080D782BD763EAA1339",
+  "run_output": "R4E-RETEST-PROBE-OK",
+  "run_exit": 0
+}
