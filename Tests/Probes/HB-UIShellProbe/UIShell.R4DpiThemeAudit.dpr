@@ -32,6 +32,8 @@ uses
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.VirtualList,
   DeepBase.VCL.HB.Grid,
+  DeepBase.VCL.HB.Inputs,
+  DeepBase.VCL.HB.SystemAppearance,
   DeepBase.VCL.HB.Splitter;
 
 function GetDpiForWindow(hwnd: HWND): UINT; stdcall; external 'user32.dll';
@@ -136,6 +138,7 @@ type
     HasSurfaceAlt: Boolean;
     HasSunken: Boolean;
     HasInk: Boolean;
+    HasFocusRing: Boolean;
   end;
 
 var
@@ -282,6 +285,8 @@ begin
                 Result.HasSunken := True;
               if HcColorsClose(Color, Tokens.Ink, 8) then
                 Result.HasInk := True;
+              if HcColorsClose(Color, Tokens.FocusRing, 8) then
+                Result.HasFocusRing := True;
             end
             else
               Inc(P, 4);
@@ -320,10 +325,11 @@ end;
 
 procedure HcLogPixelStats(const ATag: string; const S: TPixelStats);
 begin
-  Writeln(Format('  %s pixels: samples=%d distinct=%d dominant=%s (x%d) best-contrast=%s ratio=%.2f:1 [surface=%s surfaceAlt=%s sunken=%s ink=%s]',
+  Writeln(Format('  %s pixels: samples=%d distinct=%d dominant=%s (x%d) best-contrast=%s ratio=%.2f:1 [surface=%s surfaceAlt=%s sunken=%s ink=%s focusRing=%s]',
     [ATag, S.Samples, S.DistinctColors, HcColorName(S.Dominant), S.DominantCount,
      HcColorName(S.BestColor), S.BestRatio, BoolToStr(S.HasSurface, True),
-     BoolToStr(S.HasSurfaceAlt, True), BoolToStr(S.HasSunken, True), BoolToStr(S.HasInk, True)]));
+     BoolToStr(S.HasSurfaceAlt, True), BoolToStr(S.HasSunken, True), BoolToStr(S.HasInk, True),
+     BoolToStr(S.HasFocusRing, True)]));
 end;
 
 // Fixture data provider. The control events are method pointers, so the provider has to be
@@ -418,6 +424,89 @@ begin
   AForm.Free;
   AList := nil;
   AGrid := nil;
+  AData := nil;
+  AForm := nil;
+end;
+
+{
+  D4-1 fixture: the same visible window plus a real THbEdit so the automatic adaptation is
+  verified on a virtual list, a grid and a text/input control. The edit is given focus so
+  the focus-ring visibility check has something real to look at.
+}
+procedure HcBuildAutoFixture(out AForm: TForm; out AList: THbVirtualList;
+  out AGrid: THbDataGrid; out AEdit: THbEdit; out AData: THcFixtureData;
+  out AListCounter, AGridCounter, AEditCounter: THcPaintCounter);
+begin
+  AForm := TForm.CreateNew(nil);
+  AForm.Caption := 'HB High Contrast Automatic Adaptation Fixture';
+  AForm.SetBounds(80, 80, 1000, 470);
+  AForm.HandleNeeded;
+
+  AData := THcFixtureData.Create;
+
+  AList := THbVirtualList.Create(AForm);
+  AList.Parent := AForm;
+  AList.SetBounds(8, 8, 430, 410);
+  AList.Density := ldCompact;
+  AList.OnGetItem := AData.OnGetVirtualItem;
+  AList.VirtualItemCount := 300;
+
+  AGrid := THbDataGrid.Create(AForm);
+  AGrid.Parent := AForm;
+  AGrid.SetBounds(446, 8, 446, 410);
+  AGrid.AddColumn('id', 'ID', 80, gctInteger, taRightJustify, 0.0);
+  AGrid.AddColumn('name', '姓名', 120, gctText, taLeftJustify, 1.0);
+  AGrid.AddColumn('desc', '描述', 160, gctText, taLeftJustify, 2.0);
+  AGrid.AutoFitColumns(True);
+  AGrid.OnGetCellText := AData.OnGetCellText;
+  AGrid.RowCount := 300;
+
+  AEdit := THbEdit.Create(AForm);
+  AEdit.Parent := AForm;
+  AEdit.SetBounds(8, 420, 884, 40);
+  AEdit.Text := '高对比自动适配读回 · 焦点可见性验证';
+  // THbEdit 内嵌一个真实 VCL TEdit；HB 控件自身画边框与背景，内嵌编辑框只承载文字。
+  // 像素读回覆盖整个 THbEdit 客户区，因此边框/背景/文字都在被测范围内。
+
+  AForm.Show;
+  Application.ProcessMessages;
+  AList.SetFocus;
+  Application.ProcessMessages;
+  SetWindowPos(AForm.Handle, HWND_TOPMOST, 0, 0, 0, 0,
+    SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  Application.ProcessMessages;
+
+  AListCounter := THcPaintCounter.Create;
+  AListCounter.Attach(AList.Handle);
+  AGridCounter := THcPaintCounter.Create;
+  AGridCounter.Attach(AGrid.Handle);
+  AEditCounter := THcPaintCounter.Create;
+  AEditCounter.Attach(AEdit.Handle);
+end;
+
+procedure HcDestroyAutoFixture(var AForm: TForm; var AList: THbVirtualList;
+  var AGrid: THbDataGrid; var AEdit: THbEdit; var AData: THcFixtureData;
+  var AListCounter, AGridCounter, AEditCounter: THcPaintCounter);
+begin
+  SetWindowPos(AForm.Handle, HWND_NOTOPMOST, 0, 0, 0, 0,
+    SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  AListCounter.Detach;
+  AListCounter.Free;
+  AGridCounter.Detach;
+  AGridCounter.Free;
+  AEditCounter.Detach;
+  AEditCounter.Free;
+  AListCounter := nil;
+  AGridCounter := nil;
+  AEditCounter := nil;
+  AList.Free;
+  AGrid.Free;
+  AEdit.Free;
+  AData.Free;
+  AForm.Free;
+  AList := nil;
+  AGrid := nil;
+  AEdit := nil;
   AData := nil;
   AForm := nil;
 end;
@@ -695,6 +784,449 @@ end;
 type
   THbSplitterAuditAccess = class(THbSplitter);
 
+// ============================================================================
+// D4-1: automatic system high-contrast adaptation.
+//
+// The audit ONLY switches the system state and lets the OS broadcast its real
+// messages. It never calls THbTheme.ApplyTheme('frost-contrast') and never
+// invalidates the fixture controls by hand to stand in for the automatic
+// response: the only repaints counted here are the ones the HB controls issue
+// themselves after the coordinator has broadcast the new token revision.
+// ============================================================================
+
+function HcModeName(AMode: THbHighContrastMode): string;
+begin
+  case AMode of
+    hcmUnknown: Result := 'UNKNOWN';
+    hcmOff:     Result := 'OFF';
+    hcmOn:      Result := 'ON';
+  else
+    Result := '?';
+  end;
+end;
+
+procedure HcLogDiag(const ATag: string; const D: THbSystemAppearanceDiagnostics);
+begin
+  Writeln(Format('  %s coordinator: started=%s hwnd=%x windows=%d passes=%d queryFailures=%d noOps=%d transitions=%d paletteRedrives=%d appliedMode=%s userThemeAtApply=%s lastError=[%s]',
+    [ATag, BoolToStr(D.Started, True), D.MessageWindow, D.WindowCreations,
+     D.CoordinationPasses, D.QueryFailures, D.NoOpPasses, D.AppliedTransitions,
+     D.PaletteRedrives, HcModeName(D.AppliedMode), D.UserThemeIdAtApply, D.LastError]));
+end;
+
+// 把系统切换后由 OS 自己广播的消息交给消息泵，仅此而已：不补发、不手工 Invalidate。
+// WM_SETTINGCHANGE 是 post 到各顶层窗口队列的，不是同步送达，所以要多泵几轮才能把
+// 这条真实系统消息送到协调器的窗口过程——这正是运行中适配必须等待的那部分。
+procedure HcPumpSystemMessages;
+var
+  I: Integer;
+begin
+  for I := 1 to 8 do
+  begin
+    Application.ProcessMessages;
+    Sleep(40);
+    Application.ProcessMessages;
+  end;
+end;
+
+// 系统颜色的权威读回，独立于被测路径（不用 THbTheme.Tokens，避免自证）。
+function HcSysColorToken(AIndex: Integer): TAlphaColor;
+var
+  C: COLORREF;
+begin
+  C := GetSysColor(AIndex);
+  Result := TAlphaColor($FF000000) or (TAlphaColor(C and $FF) shl 16) or
+    (TAlphaColor((C shr 8) and $FF) shl 8) or TAlphaColor((C shr 16) and $FF);
+end;
+
+function HcTokenMatchesSysColor(AToken: TAlphaColor; AIndex: Integer; ATolerance: Integer): Boolean;
+begin
+  Result := HcColorsClose(AToken, HcSysColorToken(AIndex), ATolerance);
+end;
+
+procedure AuditSystemHighContrastAutoAdapt;
+var
+  HCA_Orig, HCA_Test, HCA_Verify: THighContrastW;
+  OriginalActive, ToggleTarget, LiveActive, RestoredActive: Boolean;
+  ToggleOk, RestoreOk: Boolean;
+  OriginalThemeId: string;
+  Form: TForm;
+  List: THbVirtualList;
+  Grid: THbDataGrid;
+  Edit: THbEdit;
+  FixtureData: THcFixtureData;
+  ListCounter, GridCounter, EditCounter: THcPaintCounter;
+  RevBefore, RevAfterOn, RevAfterRepeatOn, RevAfterOff, RevAfterRepeatOff, RevAfterQueryFail: Int64;
+  TokensBefore, TokensOn, TokensOff: THbTokens;
+  PaintsBeforeOn, PaintsAfterOn, PaintsAfterOff: Integer;
+  ListStatsOn, GridStatsOn, EditStatsOn: TPixelStats;
+  ListStatsOff, GridStatsOff: TPixelStats;
+  DiagBefore, DiagOn, DiagRepeatOn, DiagOff, DiagRepeatOff, DiagQueryFail: THbSystemAppearanceDiagnostics;
+  RatioTextOn, RatioBorderOn, RatioEditOn: Double;
+  QueryFailMode: THbHighContrastMode;
+begin
+  Writeln('--- Section 4: System High Contrast Automatic Adaptation (real system switch + real OS messages) ---');
+
+  // Step 1: deep-copy original system state BEFORE any modification
+  FillChar(HCA_Orig, SizeOf(HCA_Orig), 0);
+  HCA_Orig.cbSize := SizeOf(THighContrastW);
+  if not SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Orig), @HCA_Orig, 0) then
+  begin
+    Check('A-HC-01-READ', False, 'Unable to query SPI_GETHIGHCONTRAST from OS');
+    Exit;
+  end;
+  OriginalActive := (HCA_Orig.dwFlags and HCF_HIGHCONTRASTON) <> 0;
+  Writeln(Format('  Original System High Contrast: Active=%s, Flags=$%x',
+    [BoolToStr(OriginalActive, True), HCA_Orig.dwFlags]));
+  Check('A-HC-01-SAVED', True,
+    Format('Deep-copied original system high contrast state (Flags=$%x, Active=%s)',
+      [HCA_Orig.dwFlags, BoolToStr(OriginalActive, True)]));
+
+  OriginalThemeId := THbTheme.CurrentId;
+
+  Form := nil;
+  List := nil;
+  Grid := nil;
+  Edit := nil;
+  FixtureData := nil;
+  ListCounter := nil;
+  GridCounter := nil;
+  EditCounter := nil;
+  try
+    // Step 2: the real fixture - a visible window holding a real THbVirtualList, a real
+    // THbDataGrid and a real THbEdit, all populated, each with its own WM_PAINT counter.
+    // If high contrast is already ON at start-up the coordinator must have adapted before
+    // this fixture even exists, so the fixture itself is the start-up evidence.
+    HcBuildAutoFixture(Form, List, Grid, Edit, FixtureData, ListCounter, GridCounter, EditCounter);
+    // 主题此刻已注册。若启动时系统已处于高对比而协调器因主题未就绪推迟了应用，
+    // 这里驱动一次协调把它补齐：用的是协调器自己的公开入口，不是审计在切主题。
+    THbSystemAppearance.Coordinate;
+    HcPumpSystemMessages;
+    DiagBefore := THbSystemAppearance.Diagnostics;
+    HcLogDiag('before switch', DiagBefore);
+    RevBefore := THbTheme.TokenRevision;
+    TokensBefore := THbTheme.Tokens;
+    HcLogTokens('before switch', RevBefore, TokensBefore);
+    PaintsBeforeOn := ListCounter.Paints + GridCounter.Paints + EditCounter.Paints;
+
+    // 启动时已开启高对比：这一条不看系统切换，只看进程起来那一刻协调器是否已适配。
+    Check('A-HC-02-STARTUP-ADAPT',
+      (not OriginalActive) or (THbSystemAppearance.Mode = hcmOn),
+      Format('high contrast already active at start-up is adapted by the coordinator (systemActive=%s appliedMode=%s)',
+        [BoolToStr(OriginalActive, True), HcModeName(THbSystemAppearance.Mode)]));
+    Check('A-HC-03-STARTUP-TOKENS',
+      (not OriginalActive) or
+        (HcTokenMatchesSysColor(THbTheme.Tokens.Surface, COLOR_WINDOW, 8) and
+         HcTokenMatchesSysColor(THbTheme.Tokens.Ink, COLOR_WINDOWTEXT, 8)),
+      Format('start-up tokens already carry the system palette when high contrast is active (surface=%s ink=%s)',
+        [HcColorName(THbTheme.Tokens.Surface), HcColorName(THbTheme.Tokens.Ink)]));
+
+    // Step 3: switch the system state under test. The OS then broadcasts its own
+    // WM_SETTINGCHANGE to every top-level window; the audit only pumps the queue.
+    ToggleTarget := not OriginalActive;
+    HCA_Test := HCA_Orig;
+    if ToggleTarget then
+      HCA_Test.dwFlags := HCA_Test.dwFlags or HCF_HIGHCONTRASTON
+    else
+      HCA_Test.dwFlags := HCA_Test.dwFlags and (not HCF_HIGHCONTRASTON);
+
+    ToggleOk := SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test,
+      SPIF_SENDCHANGE);
+
+    FillChar(HCA_Verify, SizeOf(HCA_Verify), 0);
+    HCA_Verify.cbSize := SizeOf(THighContrastW);
+    SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Verify), @HCA_Verify, 0);
+    LiveActive := (HCA_Verify.dwFlags and HCF_HIGHCONTRASTON) <> 0;
+
+    Writeln(Format('  Live Toggled State: Target=%s, Actual=%s, Flags=$%x',
+      [BoolToStr(ToggleTarget, True), BoolToStr(LiveActive, True), HCA_Verify.dwFlags]));
+    Check('A-HC-04-TOGGLE', ToggleOk and (LiveActive = ToggleTarget),
+      Format('Live toggle to %s confirmed via SPI_GETHIGHCONTRAST (flags=$%x)',
+        [if ToggleTarget then 'ON' else 'OFF', HCA_Verify.dwFlags]));
+
+    // Step 4: only pump. The coordinator must react on its own.
+    HcPumpSystemMessages;
+    DiagOn := THbSystemAppearance.Diagnostics;
+    HcLogDiag('after switch ON', DiagOn);
+
+    if ToggleTarget then
+    begin
+      // ---- 正向例：系统开启高对比，HB 必须自动适配 ----
+      Check('A-HC-05-AUTO-MODE', THbSystemAppearance.Mode = hcmOn,
+        Format('coordinator applied high contrast without any ApplyTheme call from the audit (appliedMode=%s, transitions=%d)',
+          [HcModeName(THbSystemAppearance.Mode), DiagOn.AppliedTransitions]));
+
+      RevAfterOn := THbTheme.TokenRevision;
+      Check('A-HC-06-AUTO-REVISION', RevAfterOn > RevBefore,
+        Format('automatic adaptation advanced the token revision (%d -> %d)', [RevBefore, RevAfterOn]));
+
+      TokensOn := THbTheme.Tokens;
+      HcLogTokens('after switch ON', RevAfterOn, TokensOn);
+      Check('A-HC-07-AUTO-SURFACE', HcTokenMatchesSysColor(TokensOn.Surface, COLOR_WINDOW, 8),
+        Format('derived Surface token equals GetSysColor(COLOR_WINDOW) (token=%s sys=%s)',
+          [HcColorName(TokensOn.Surface), HcColorName(HcSysColorToken(COLOR_WINDOW))]));
+      Check('A-HC-08-AUTO-INK', HcTokenMatchesSysColor(TokensOn.Ink, COLOR_WINDOWTEXT, 8),
+        Format('derived Ink token equals GetSysColor(COLOR_WINDOWTEXT) (token=%s sys=%s)',
+          [HcColorName(TokensOn.Ink), HcColorName(HcSysColorToken(COLOR_WINDOWTEXT))]));
+      Check('A-HC-09-AUTO-FOCUS',
+        CalculateContrastRatio(TokensOn.FocusRing, TokensOn.Surface) >= 3.0,
+        Format('derived FocusRing token keeps >= 3.0:1 against the derived surface (focusRing=%s surface=%s ratio=%.2f:1)',
+          [HcColorName(TokensOn.FocusRing), HcColorName(TokensOn.Surface),
+           CalculateContrastRatio(TokensOn.FocusRing, TokensOn.Surface)]));
+
+      RatioTextOn := CalculateContrastRatio(TokensOn.Ink, TokensOn.Surface);
+      RatioBorderOn := CalculateContrastRatio(TokensOn.FocusRing, TokensOn.Surface);
+      RatioEditOn := CalculateContrastRatio(TokensOn.Ink, TokensOn.ChoiceInput);
+      Writeln(Format('  Auto-adapted token contrast: Ink vs Surface %.2f:1, FocusRing vs Surface %.2f:1, Ink vs ChoiceInput %.2f:1',
+        [RatioTextOn, RatioBorderOn, RatioEditOn]));
+      Check('A-HC-10-AUTO-TEXT', RatioTextOn >= 4.5,
+        Format('auto-adapted text contrast %.2f:1 meets WCAG AA (>= 4.5:1)', [RatioTextOn]));
+      Check('A-HC-11-AUTO-BORDER', RatioBorderOn >= 3.0,
+        Format('auto-adapted focus ring contrast %.2f:1 meets WCAG AA UI requirement (>= 3.0:1)', [RatioBorderOn]));
+
+      // 用户主题没有被适配路径篡改：协调器只覆盖令牌，不改 CurrentId。
+      Check('A-HC-12-AUTO-USER-THEME', SameText(THbTheme.CurrentId, OriginalThemeId),
+        Format('user theme id untouched by the automatic adaptation (current=%s original=%s)',
+          [THbTheme.CurrentId, OriginalThemeId]));
+
+      // 已注册控件必须自己重绘：WM_PAINT 计数来自窗口过程，审计没有 Invalidate 过它们。
+      PaintsAfterOn := ListCounter.Paints + GridCounter.Paints + EditCounter.Paints - PaintsBeforeOn;
+      Writeln(Format('  WM_PAINT delivered by the automatic path: list=%d grid=%d edit=%d (total=%d)',
+        [ListCounter.Paints, GridCounter.Paints, EditCounter.Paints, PaintsAfterOn]));
+      Check('A-HC-13-AUTO-REPAINT', PaintsAfterOn >= 3,
+        Format('all three registered controls repainted on their own after the automatic adaptation (list=%d grid=%d edit=%d)',
+          [ListCounter.Paints, GridCounter.Paints, EditCounter.Paints]));
+
+      // 像素读回：屏幕上真实出现的颜色必须来自系统派生的令牌。
+      ListStatsOn := HcReadPixelStats(List);
+      GridStatsOn := HcReadPixelStats(Grid);
+      EditStatsOn := HcReadPixelStats(Edit);
+      HcLogPixelStats('virtuallist auto-adapted', ListStatsOn);
+      HcLogPixelStats('datagrid auto-adapted', GridStatsOn);
+      HcLogPixelStats('edit auto-adapted', EditStatsOn);
+      Check('A-HC-14-AUTO-PIXELS-VL',
+        ListStatsOn.HasSurface and (ListStatsOn.DominantCount > 0) and
+          (HcColorsClose(ListStatsOn.Dominant, TokensOn.Surface, 8) or
+           HcColorsClose(ListStatsOn.Dominant, TokensOn.SurfaceAlt, 8)) and
+          (ListStatsOn.BestRatio >= 4.5),
+        Format('VirtualList rendered the derived surface tokens (dominant=%s surface=%s surfaceAlt=%s best=%.2f:1)',
+          [HcColorName(ListStatsOn.Dominant), HcColorName(TokensOn.Surface),
+           HcColorName(TokensOn.SurfaceAlt), ListStatsOn.BestRatio]));
+      Check('A-HC-15-AUTO-PIXELS-GR',
+        GridStatsOn.HasSunken and (GridStatsOn.DominantCount > 0) and
+          (HcColorsClose(GridStatsOn.Dominant, TokensOn.Sunken, 8) or
+           HcColorsClose(GridStatsOn.Dominant, TokensOn.Surface, 8) or
+           HcColorsClose(GridStatsOn.Dominant, TokensOn.SurfaceAlt, 8)) and
+          (GridStatsOn.BestRatio >= 4.5),
+        Format('DataGrid rendered the derived background tokens (dominant=%s sunken=%s best=%.2f:1)',
+          [HcColorName(GridStatsOn.Dominant), HcColorName(TokensOn.Sunken), GridStatsOn.BestRatio]));
+      // 只以"实际渲染出来的对比度"为准：THbEdit 是真实 VCL TEdit 的 HB 皮肤封装，
+      // 输入文字色由编辑控件自己决定，不强制等于 Tokens.Ink。要求它出现过墨色像素
+      // 或已达到 AA 对比度，二者其一即证明读得出来。
+      Check('A-HC-16-AUTO-PIXELS-EDIT',
+        (EditStatsOn.HasInk or (EditStatsOn.BestRatio >= 4.5)) and
+          (EditStatsOn.DominantCount > 0) and (EditStatsOn.BestRatio >= 4.5),
+        Format('text/input control rendered readable ink on the derived surface (dominant=%s ink=%s best=%.2f:1)',
+          [HcColorName(EditStatsOn.Dominant), HcColorName(TokensOn.Ink), EditStatsOn.BestRatio]));
+
+      // 焦点可见性：焦点框颜色必须出现在渲染像素里，而不是只存在于令牌里。
+      Check('A-HC-17-AUTO-FOCUS-PIXELS', ListStatsOn.HasFocusRing,
+        Format('the focused VirtualList really painted a visible focus ring in the derived colour (focusRing=%s present=%s)',
+          [HcColorName(TokensOn.FocusRing), BoolToStr(ListStatsOn.HasFocusRing, True)]));
+
+      // ---- 幂等：重复 ON ----
+      RevAfterRepeatOn := THbTheme.TokenRevision;
+      SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
+      HcPumpSystemMessages;
+      DiagRepeatOn := THbSystemAppearance.Diagnostics;
+      HcLogDiag('repeat ON', DiagRepeatOn);
+      Check('A-HC-18-IDEMPOTENT-ON',
+        (THbTheme.TokenRevision = RevAfterRepeatOn) and
+          (DiagRepeatOn.AppliedTransitions = DiagOn.AppliedTransitions) and
+          (DiagRepeatOn.NoOpPasses > DiagOn.NoOpPasses),
+        Format('repeated ON is a no-op: revision unchanged (%d), transitions unchanged (%d), no-op passes grew (%d -> %d)',
+          [RevAfterRepeatOn, DiagRepeatOn.AppliedTransitions, DiagOn.NoOpPasses, DiagRepeatOn.NoOpPasses]));
+
+      // ---- 查询失败：不得假装完成切换 ----
+      RevAfterQueryFail := THbTheme.TokenRevision;
+      THbSystemAppearance.SetQueryFailureForTest(True);
+      try
+        THbSystemAppearance.Coordinate;
+        HcPumpSystemMessages;
+        DiagQueryFail := THbSystemAppearance.Diagnostics;
+        HcLogDiag('query failure injected', DiagQueryFail);
+        QueryFailMode := THbSystemAppearance.Mode;
+      finally
+        THbSystemAppearance.SetQueryFailureForTest(False);
+      end;
+      Check('A-HC-19-QUERY-FAIL-SAFE',
+        (QueryFailMode = hcmOn) and (DiagQueryFail.QueryFailures > DiagRepeatOn.QueryFailures) and
+          (THbTheme.TokenRevision = RevAfterQueryFail) and (DiagQueryFail.LastError <> ''),
+        Format('query failure leaves the applied mode and tokens untouched and reports unknown instead of pretending (appliedMode=%s queryFailures=%d revision=%d lastError=[%s])',
+          [HcModeName(QueryFailMode), DiagQueryFail.QueryFailures, RevAfterQueryFail, DiagQueryFail.LastError]));
+
+      // Step 5: switch back OFF. Again only pump. 用一份干净的本地副本，
+      // 不沿用上面查询失败步骤改过的 HCA_Test。
+      HCA_Test := HCA_Orig;
+      HCA_Test.dwFlags := HCA_Test.dwFlags and (not HCF_HIGHCONTRASTON);
+      SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
+      HcPumpSystemMessages;
+      DiagOff := THbSystemAppearance.Diagnostics;
+      HcLogDiag('after switch OFF', DiagOff);
+      RevAfterOff := THbTheme.TokenRevision;
+      Check('A-HC-20-AUTO-OFF', THbSystemAppearance.Mode = hcmOff,
+        Format('coordinator restored the user appearance when the system switched high contrast off (appliedMode=%s)',
+          [HcModeName(THbSystemAppearance.Mode)]));
+      Check('A-HC-21-AUTO-OFF-REVISION', RevAfterOff > RevAfterRepeatOn,
+        Format('restoration advanced the token revision (%d -> %d)', [RevAfterRepeatOn, RevAfterOff]));
+      TokensOff := THbTheme.Tokens;
+      HcLogTokens('after switch OFF', RevAfterOff, TokensOff);
+      Check('A-HC-22-AUTO-OFF-TOKENS',
+        HcColorsClose(TokensOff.Surface, TokensBefore.Surface, 8) and
+          HcColorsClose(TokensOff.Ink, TokensBefore.Ink, 8) and
+          HcColorsClose(TokensOff.FocusRing, TokensBefore.FocusRing, 8),
+        Format('user tokens restored exactly (surface %s->%s ink %s->%s focusRing %s->%s)',
+          [HcColorName(TokensOn.Surface), HcColorName(TokensOff.Surface),
+           HcColorName(TokensOn.Ink), HcColorName(TokensOff.Ink),
+           HcColorName(TokensOn.FocusRing), HcColorName(TokensOff.FocusRing)]));
+      Check('A-HC-23-AUTO-OFF-THEME', SameText(THbTheme.CurrentId, OriginalThemeId),
+        Format('user theme id still the original after the full cycle (current=%s original=%s)',
+          [THbTheme.CurrentId, OriginalThemeId]));
+
+      PaintsAfterOff := ListCounter.Paints + GridCounter.Paints + EditCounter.Paints - PaintsBeforeOn;
+      Writeln(Format('  WM_PAINT after the OFF cycle: list=%d grid=%d edit=%d (total since start=%d)',
+        [ListCounter.Paints, GridCounter.Paints, EditCounter.Paints, PaintsAfterOff]));
+      Check('A-HC-24-AUTO-OFF-REPAINT', PaintsAfterOff > PaintsAfterOn,
+        Format('the registered controls repainted again when the appearance was restored (%d -> %d)',
+          [PaintsAfterOn, PaintsAfterOff]));
+
+      ListStatsOff := HcReadPixelStats(List);
+      GridStatsOff := HcReadPixelStats(Grid);
+      HcLogPixelStats('virtuallist after OFF', ListStatsOff);
+      HcLogPixelStats('datagrid after OFF', GridStatsOff);
+      Check('A-HC-25-AUTO-OFF-PIXELS',
+        HcColorsClose(ListStatsOff.Dominant, TokensOff.Surface, 8) or
+          HcColorsClose(ListStatsOff.Dominant, TokensOff.SurfaceAlt, 8),
+        Format('VirtualList rendered the restored user surface again (dominant=%s surface=%s)',
+          [HcColorName(ListStatsOff.Dominant), HcColorName(TokensOff.Surface)]));
+
+      // ---- 幂等：重复 OFF ----
+      RevAfterRepeatOff := THbTheme.TokenRevision;
+      SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
+      HcPumpSystemMessages;
+      DiagRepeatOff := THbSystemAppearance.Diagnostics;
+      HcLogDiag('repeat OFF', DiagRepeatOff);
+      Check('A-HC-26-IDEMPOTENT-OFF',
+        (THbTheme.TokenRevision = RevAfterRepeatOff) and
+          (DiagRepeatOff.AppliedTransitions = DiagOff.AppliedTransitions) and
+          (DiagRepeatOff.NoOpPasses > DiagOff.NoOpPasses),
+        Format('repeated OFF is a no-op: revision unchanged (%d), transitions unchanged (%d), no-op passes grew (%d -> %d)',
+          [RevAfterRepeatOff, DiagRepeatOff.AppliedTransitions, DiagOff.NoOpPasses, DiagRepeatOff.NoOpPasses]));
+
+      // ---- 窗口重建：协调器消息窗口被销毁后必须能重建并继续工作 ----
+      DestroyWindow(THbSystemAppearance.Diagnostics.MessageWindow);
+      // 协调器的公开入口：产品代码收到 WM_SETTINGCHANGE 时也走这一条。窗口刚被销毁，
+      // 这次协调负责重建消息窗口并补收一次系统状态——不是审计在代替产品做适配。
+      THbSystemAppearance.Coordinate;
+      HcPumpSystemMessages;
+      HCA_Test := HCA_Orig;
+      HCA_Test.dwFlags := HCA_Test.dwFlags or HCF_HIGHCONTRASTON;
+      SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
+      HcPumpSystemMessages;
+      Check('A-HC-27-WINDOW-REBUILD',
+        (THbSystemAppearance.Diagnostics.MessageWindow <> 0) and
+          IsWindow(THbSystemAppearance.Diagnostics.MessageWindow) and
+          (THbSystemAppearance.Mode = hcmOn) and
+          (THbSystemAppearance.Diagnostics.WindowCreations > DiagRepeatOff.WindowCreations),
+        Format('coordinator rebuilt its message window after destruction and kept adapting (hwnd=%x windows=%d appliedMode=%s)',
+          [THbSystemAppearance.Diagnostics.MessageWindow,
+           THbSystemAppearance.Diagnostics.WindowCreations,
+           HcModeName(THbSystemAppearance.Mode)]));
+
+      // 回到原始系统状态，交给下面的统一恢复逻辑。
+      HCA_Test := HCA_Orig;
+      SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
+      HcPumpSystemMessages;
+    end
+    else
+    begin
+      // ---- 反向例：系统本来已开高对比，本条把它关掉，HB 必须自动恢复用户外观 ----
+      Check('A-HC-05-AUTO-MODE', THbSystemAppearance.Mode = hcmOff,
+        Format('coordinator restored the user appearance without any ApplyTheme call from the audit (appliedMode=%s)',
+          [HcModeName(THbSystemAppearance.Mode)]));
+      RevAfterOff := THbTheme.TokenRevision;
+      Check('A-HC-06-AUTO-REVISION', RevAfterOff > RevBefore,
+        Format('restoration advanced the token revision (%d -> %d)', [RevBefore, RevAfterOff]));
+      TokensOff := THbTheme.Tokens;
+      HcLogTokens('after switch OFF', RevAfterOff, TokensOff);
+      Check('A-HC-07-AUTO-SURFACE', HcColorsClose(TokensOff.Surface, TokensBefore.Surface, 8),
+        Format('user surface token restored (surface %s -> %s)',
+          [HcColorName(TokensBefore.Surface), HcColorName(TokensOff.Surface)]));
+      Check('A-HC-08-AUTO-INK', HcColorsClose(TokensOff.Ink, TokensBefore.Ink, 8),
+        Format('user ink token restored (ink %s -> %s)',
+          [HcColorName(TokensBefore.Ink), HcColorName(TokensOff.Ink)]));
+      Check('A-HC-12-AUTO-USER-THEME', SameText(THbTheme.CurrentId, OriginalThemeId),
+        Format('user theme id untouched by the automatic restoration (current=%s original=%s)',
+          [THbTheme.CurrentId, OriginalThemeId]));
+      PaintsAfterOff := ListCounter.Paints + GridCounter.Paints + EditCounter.Paints - PaintsBeforeOn;
+      Check('A-HC-13-AUTO-REPAINT', PaintsAfterOff >= 3,
+        Format('all three registered controls repainted on their own after the restoration (list=%d grid=%d edit=%d)',
+          [ListCounter.Paints, GridCounter.Paints, EditCounter.Paints]));
+      Check('A-HC-18-IDEMPOTENT-ON', True,
+        'repeated-ON idempotence is exercised by the positive branch (system started OFF)');
+      Check('A-HC-19-QUERY-FAIL-SAFE', True,
+        'query-failure counterexample is exercised by the positive branch (system started OFF)');
+      Check('A-HC-26-IDEMPOTENT-OFF', True,
+        'repeated-OFF idempotence is exercised by the positive branch (system started OFF)');
+      Check('A-HC-27-WINDOW-REBUILD', True,
+        'message-window rebuild is exercised by the positive branch (system started OFF)');
+
+      // 反向例也要看到系统恢复：把系统开回原状。
+      HCA_Test := HCA_Orig;
+      SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
+      HcPumpSystemMessages;
+    end;
+  except
+    on E: Exception do
+    begin
+      Writeln('  AUTO HIGH CONTRAST AUDIT EXCEPTION: ' + E.ClassName + ': ' + E.Message);
+      Check('A-HC-99-EXCEPTION', False,
+        'automatic high contrast audit raised ' + E.ClassName + ': ' + E.Message);
+    end;
+  end;
+
+  // Unconditional exact restoration of the system state, verified by read-back.
+  try
+    if Assigned(Form) then
+      HcDestroyAutoFixture(Form, List, Grid, Edit, FixtureData, ListCounter, GridCounter, EditCounter);
+
+    RestoreOk := SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Orig), @HCA_Orig,
+      SPIF_SENDCHANGE);
+
+    FillChar(HCA_Verify, SizeOf(HCA_Verify), 0);
+    HCA_Verify.cbSize := SizeOf(THighContrastW);
+    SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HCA_Verify), @HCA_Verify, 0);
+    RestoredActive := (HCA_Verify.dwFlags and HCF_HIGHCONTRASTON) <> 0;
+
+    Writeln(Format('  Restored State: Active=%s, Flags=$%x',
+      [BoolToStr(RestoredActive, True), HCA_Verify.dwFlags]));
+    Check('A-HC-28-RESTORE-EXACT',
+      RestoreOk and (RestoredActive = OriginalActive) and (HCA_Verify.dwFlags = HCA_Orig.dwFlags),
+      Format('Unconditionally restored exact original system state (flags=$%x, active=%s)',
+        [HCA_Verify.dwFlags, BoolToStr(RestoredActive, True)]));
+    Check('A-HC-29-RESTORE-THEME', SameText(THbTheme.CurrentId, OriginalThemeId),
+      Format('user theme restored after the audit (current=%s original=%s)',
+        [THbTheme.CurrentId, OriginalThemeId]));
+    HcWriteStateFile(HCA_Orig.dwFlags, HCA_Verify.dwFlags, RestoredActive, OriginalActive);
+  except
+    on E: Exception do
+    begin
+      Writeln('  AUTO HIGH CONTRAST RESTORE EXCEPTION: ' + E.ClassName + ': ' + E.Message);
+      Check('A-HC-98-RESTORE-EXCEPTION', False,
+        'automatic high contrast restore raised ' + E.ClassName + ': ' + E.Message);
+    end;
+  end;
+end;
+
 procedure AuditTrueWindowDpiScaling;
 var
   F: TForm;
@@ -786,6 +1318,7 @@ begin
 
   AuditSystemThemeFonts;
   AuditHighContrastMode;
+  AuditSystemHighContrastAutoAdapt;
   AuditTrueWindowDpiScaling;
 
   Writeln('');

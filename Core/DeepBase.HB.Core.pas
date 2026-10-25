@@ -194,6 +194,13 @@ type
 
   THbOverrideHook = reference to procedure(const AThemeId: string; var ATokens: THbTokens);
   THbWindowRefreshHook = procedure;
+  /// <summary>
+  /// 系统外观覆盖钩子。与 THbOverrideHook 分开占位：业务侧的按主题覆盖由
+  /// RegisterOverride/RegisterOverrideHook 承担，操作系统强制的外观（当前即系统高对比）
+  /// 由 RegisterSystemAppearanceHook 的唯一占位者承担，两者互不覆盖。
+  /// 钩子在令牌解析末端执行，因此系统外观永远压过用户主题与业务覆盖。
+  /// </summary>
+  THbSystemAppearanceHook = reference to procedure(var ATokens: THbTokens);
 
 const
   HB_DEFAULT_FONT_FAMILY = 'Microsoft YaHei UI';
@@ -233,6 +240,7 @@ type
 
     class var FOverrides: TDictionary<string, THbTokens>;
     class var FOverrideHook: THbOverrideHook;
+    class var FSystemAppearanceHook: THbSystemAppearanceHook;
     class var FWindowRefreshHook: THbWindowRefreshHook;
 
     class procedure EnsureInitialized;
@@ -251,6 +259,7 @@ type
 
     class procedure RegisterOverride(const AThemeId: string; const AOverrideTokens: THbTokens); static;
     class procedure RegisterOverrideHook(AHook: THbOverrideHook); static;
+    class procedure RegisterSystemAppearanceHook(AHook: THbSystemAppearanceHook); static;
     class procedure ClearOverrides; static;
     class procedure RegisterWindowRefreshHook(AHook: THbWindowRefreshHook); static;
 
@@ -1250,6 +1259,20 @@ begin
   BroadcastChange;
 end;
 
+// 系统外观钩子只应由 HB 主题基础层的系统外观协调入口注册（见
+// DeepBase.VCL.HB.SystemAppearance）。业务应用不得自行注册，否则会出现第二套系统
+// 外观适配，正是本机制要消除的分叉。
+class procedure THbTheme.RegisterSystemAppearanceHook(AHook: THbSystemAppearanceHook);
+begin
+  FLock.Enter;
+  try
+    FSystemAppearanceHook := AHook;
+  finally
+    FLock.Leave;
+  end;
+  BroadcastChange;
+end;
+
 class procedure THbTheme.ClearOverrides;
 begin
   FLock.Enter;
@@ -1279,6 +1302,9 @@ begin
       Result := OverrideTokens;
     if Assigned(FOverrideHook) then
       FOverrideHook(FCurrentThemeId, Result);
+    // 系统外观最后执行：它压过用户主题与业务覆盖，且关闭时只需摘掉钩子即可还原。
+    if Assigned(FSystemAppearanceHook) then
+      FSystemAppearanceHook(Result);
 
     CurrentDen := FCurrentDensity;
   finally

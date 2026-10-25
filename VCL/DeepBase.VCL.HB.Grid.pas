@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   DeepBase.VCL.HB.Grid - High-Performance Virtual Data Grid for VCL
 
   Version: 1.2 (Delphi 13.1 on Win64)
@@ -160,6 +160,9 @@ type
     procedure SetRowHeight(Value: Integer);
     procedure SetHeaderHeight(Value: Integer);
     procedure UpdateScrollBars;
+    // 令牌变化统一通知：THbDataGrid 是已注册控件，必须和 THbCustomControl 一样
+    // 在系统外观/主题变化时重绘，否则高对比自动适配后网格仍是旧配色。
+    procedure OnThemeChangedNotification(Sender: TObject);
   protected
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -327,6 +330,8 @@ begin
   TabStop := True;
   FRegisteredProviders := TList<TObject>.Create;
 
+  THbTheme.AddListener(OnThemeChangedNotification);
+
   FEditor := TEdit.Create(Self);
   FEditor.Parent := Self;
   FEditor.BorderStyle := bsNone;
@@ -340,6 +345,7 @@ var
   Prov: TObject;
 begin
   FreeGdiPlusResources;
+  THbTheme.RemoveListener(OnThemeChangedNotification);
   if Assigned(FRegisteredProviders) then
   begin
     for Prov in FRegisteredProviders.ToArray do
@@ -355,6 +361,11 @@ begin
   FSelectedRows.Free;
   FColumns.Free;
   inherited Destroy;
+end;
+
+procedure THbDataGrid.OnThemeChangedNotification(Sender: TObject);
+begin
+  Invalidate;
 end;
 
 procedure THbDataGrid.FreeGdiPlusResources;

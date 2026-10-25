@@ -17,7 +17,8 @@ uses
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
-  DeepBase.HB.Core;
+  DeepBase.HB.Core,
+  DeepBase.VCL.HB.SystemAppearance;
 
 const
   WM_HB_THEME_CHANGED = WM_USER + $07B1;
@@ -111,8 +112,12 @@ end;
 
 initialization
   THbTheme.RegisterWindowRefreshHook(RefreshOpenVclForms);
+  // HB 主题基础层的唯一系统外观协调入口在这一处启动：任何 uses 了本单元的 HB 控件
+  // 都会连带链接它，业务应用因此不可能漏接，也不必各自监听系统设置变化。
+  THbSystemAppearance.EnsureStarted;
 
 finalization
+  THbSystemAppearance.EnsureStopped;
   THbTheme.RegisterWindowRefreshHook(nil);
 
 end.
