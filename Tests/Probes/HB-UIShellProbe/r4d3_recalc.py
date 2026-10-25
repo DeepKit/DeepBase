@@ -68,10 +68,30 @@ def check_frame_csv(run_dir: pathlib.Path, csv_path: pathlib.Path, json_path: pa
     stem = csv_path.stem  # frame_latencies_<subject>
     subject = stem.replace("frame_latencies_", "")
     header, rows = read_csv_rows(csv_path)
-    expected_header = ["frame_index", "total_to_present_ms", "product_work_ms",
-                       "presentation_wait_ms", "input_dispatch_ms",
-                       "data_selection_update_ms", "layout_ms", "paint_request_ms"]
-    if header != expected_header:
+    # Two probe generations exist in this work order's evidence chain: the R4-D2 probe
+    # exported four columns, the R4-D3 probe exports the five-stage split. Both carry the
+    # same three headline series with the same names, so both are reconciled.
+    headline = {
+        "total": (1, "total_unfiltered", "total_"),
+        "work": (2, "work_unfiltered", "work_"),
+        "presentation": (3, "presentation_unfiltered", "presentation_"),
+    }
+    stages = {
+        "input_dispatch": (4, "input_dispatch_unfiltered", "input_dispatch_"),
+        "data_selection_update": (5, "data_selection_update_unfiltered",
+                                  "data_selection_update_"),
+        "layout": (6, "layout_unfiltered", "layout_"),
+        "paint_request": (7, "paint_request_unfiltered", "paint_request_"),
+    }
+    headline_cols = ["frame_index", "total_to_present_ms", "product_work_ms",
+                     "presentation_wait_ms"]
+    if header == headline_cols:
+        cols = headline
+    elif header == headline_cols + ["input_dispatch_ms", "data_selection_update_ms",
+                                    "layout_ms", "paint_request_ms"]:
+        cols = dict(headline)
+        cols.update(stages)
+    else:
         failures.append("%s: unexpected CSV header %s" % (subject, header))
         return
     if not json_path.exists():
@@ -85,17 +105,10 @@ def check_frame_csv(run_dir: pathlib.Path, csv_path: pathlib.Path, json_path: pa
     if n != j.get("frame_count"):
         failures.append("%s: CSV sample count %d != probe frame_count %s"
                         % (subject, n, j.get("frame_count")))
+    if any(len(r) != len(header) for r in rows):
+        failures.append("%s: a CSV row does not have %d fields" % (subject, len(header)))
+        return
 
-    cols = {
-        "total": (1, "total_unfiltered", "total_"),
-        "work": (2, "work_unfiltered", "work_"),
-        "presentation": (3, "presentation_unfiltered", "presentation_"),
-        "input_dispatch": (4, "input_dispatch_unfiltered", "input_dispatch_"),
-        "data_selection_update": (5, "data_selection_update_unfiltered",
-                                  "data_selection_update_"),
-        "layout": (6, "layout_unfiltered", "layout_"),
-        "paint_request": (7, "paint_request_unfiltered", "paint_request_"),
-    }
     recomputed = {}
     for name, (idx, arr_key, prefix) in cols.items():
         vals = [float(r[idx]) for r in rows]
