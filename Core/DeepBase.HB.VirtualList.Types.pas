@@ -116,6 +116,23 @@ type
   THbGetSummaryPopupTextEvent = procedure(Sender: TObject; const AItem: THbVirtualListItem;
     out APopupText: string) of object;
 
+  /// <summary>
+  /// Raised when a bulk item replacement cannot be committed: an empty or duplicated
+  /// Item.Id, a mismatched Begin/End pair, a ClearItems inside a transaction, or a
+  /// replacement against a virtual callback data source. The list, its selection, focus
+  /// and scroll position are left exactly as they were before the call.
+  /// </summary>
+  EHbVirtualListReplaceException = class(Exception);
+
+  /// <summary>
+  /// Scope token paired with THbVirtualList.BeginReplaceItems. Releasing the last
+  /// reference ends the transaction, so a forgotten EndReplaceItems cannot leave the
+  /// list permanently in staging mode.
+  /// </summary>
+  IHbVirtualListReplaceScope = interface
+    ['{7A3E5C21-9B4D-4E6F-8A1C-2D3E4F5A6B7C}']
+  end;
+
 implementation
 
 { THbVirtualListAction }

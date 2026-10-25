@@ -52,6 +52,14 @@ type
     FFocusedIndex: Integer;
     FUpdateCount: Integer;
 
+    // 批量替换事务（D3A-1）。替换期间新条目只进 FReplaceStaging，正式列表、勾选、焦点、
+    // 滚动在提交前一律保持替换前的样子；FReplaceDepth 是嵌套深度，只有最外层结束才提交。
+    FReplaceDepth: Integer;
+    FReplaceStaging: TList<THbVirtualListItem>;
+    // 最近一次替换事务异常的诊断文本。作用域令牌在析构里结束事务，异常不能穿过析构函数，
+    // 所以落到这里供调用方读取，而不是被静默吞掉。
+    FReplaceFault: string;
+
     // Selection & DataState Integration
     FSelectionManager: THbSelectionManager;
     FOwnsSelectionManager: Boolean;
@@ -122,6 +130,17 @@ type
     procedure UpdateBatchBar;
     procedure RebuildBatchBarButtons;
 
+    // 过滤判据单一真相源：AddItem 的增量插入、RebuildFilteredIndices 的全量重建和批量
+    // 替换提交后的重建必须用同一个谓词，否则刷新一次就会让可见集合和三处索引漂移。
+    function ItemMatchesFilter(const AItem: THbVirtualListItem): Boolean;
+    // 条目落点：替换事务进行中只进暂存集合，否则进正式列表并增量维护过滤索引。
+    procedure AppendItem(const AItem: THbVirtualListItem);
+    procedure DiscardReplaceStaging;
+    procedure ValidateReplaceStaging(const AStaging: TList<THbVirtualListItem>);
+    procedure CommitReplaceItems(const AStaging: TList<THbVirtualListItem>);
+    procedure ApplyCommittedFocus(AIndex: Integer; const AItemId: string);
+    function GetInReplaceTransaction: Boolean;
+
     procedure OnSearchDebounceTimer(Sender: TObject);
     procedure OnSummaryHoverTimer(Sender: TObject);
     procedure OnBatchButtonClick(Sender: TObject);
@@ -157,6 +176,34 @@ type
       const ATags: TArray<string> = nil;
       AShape: THbStatusShape = ssNone);
     procedure ClearItems;
+    /// <summary>
+    /// 批量替换事务。开始后新条目只进暂存集合：正式列表、勾选、焦点、滚动在提交前对外
+    /// 完全不变，任何一方都看不到半成品。可嵌套，只有最外层 EndReplaceItems 提交。
+    /// </summary>
+    procedure BeginReplaceItems;
+    /// <summary>
+    /// 提交批量替换。校验（Item.Id 非空且一次替换内唯一）在任何正式状态被改动之前完成；
+    /// 失败抛 EHbVirtualListReplaceException，旧列表与交互状态保持原样。成功时一次性换入
+    /// 新集合并同步选择、批次栏、滚动条与重绘。没有打开的事务时调用它同样抛异常——
+    /// 重复结束与漏结束都必须是可诊断的，不能被静默当成空操作。
+    /// </summary>
+    procedure EndReplaceItems;
+    /// <summary>
+    /// 放弃已开始的替换事务并丢弃暂存集合，正式列表与交互状态保持原样。用于"开始后又
+    /// 决定不替换"——否则只能靠 EndReplaceItems 提交一个可能并不想要的集合。
+    /// </summary>
+    procedure AbortReplaceItems;
+    /// <summary>
+    /// 作用域令牌：释放最后一个引用即结束事务，漏写 EndReplaceItems 也不会把列表永久留在
+    /// 暂存态。仍建议用 try/finally 显式配对，令牌只是第二道保险。
+    /// </summary>
+    function BeginReplaceScope: IHbVirtualListReplaceScope;
+    /// <summary>
+    /// 一次调用完成整批替换：等价于 BeginReplaceItems + 逐条 AppendItem + EndReplaceItems，
+    /// 但没有对外可见的中间态。条目记录按原样入列，TimestampStr / IsPinned / IsSelected /
+    /// Payload / Actions 全部由调用方给定，不由组件覆盖。
+    /// </summary>
+    procedure ReplaceItems(const AItems: TArray<THbVirtualListItem>);
     procedure SelectItem(AIndex: Integer; AAccumulate: Boolean = False);
     procedure DeselectAll;
     function GetItem(AIndex: Integer; out AItem: THbVirtualListItem): Boolean;
@@ -176,6 +223,10 @@ type
     property FilteredCount: Integer read GetFilteredCount;
     property FocusedIndex: Integer read FFocusedIndex write SetFocusedIndex;
     property ScrollOffset: Integer read FScrollOffset;
+    /// <summary>替换事务是否处于打开状态。漏结束时它为 True，是可观测的诊断位。</summary>
+    property InReplaceTransaction: Boolean read GetInReplaceTransaction;
+    /// <summary>最近一次替换事务失败的诊断文本（作用域令牌在析构中结束事务时写入）。</summary>
+    property ReplaceFault: string read FReplaceFault;
     property SelectionManager: THbSelectionManager read FSelectionManager write SetSelectionManager;
     property DataState: THbDataState read FDataState write SetDataState;
   published
@@ -199,6 +250,43 @@ uses
 
 {$WARN IMPLICIT_STRING_CAST OFF}
 
+type
+  /// <summary>
+  /// IHbVirtualListReplaceScope 的实现。析构即结束事务：调用方漏写 EndReplaceItems 时，
+  /// 引用计数归零会把列表从暂存态放出来，不会永久停在"开始后不发布"的中间状态。
+  /// 异常不能穿过析构函数（会在栈展开时终止进程），所以失败原因落到属主的
+  /// ReplaceFault 上供读取，而不是被吞掉。
+  /// </summary>
+  THbVirtualListReplaceScope = class(TInterfacedObject, IHbVirtualListReplaceScope)
+  private
+    FOwner: THbVirtualList;
+    FCommitted: Boolean;
+  public
+    constructor Create(AOwner: THbVirtualList);
+    destructor Destroy; override;
+  end;
+
+constructor THbVirtualListReplaceScope.Create(AOwner: THbVirtualList);
+begin
+  inherited Create;
+  FOwner := AOwner;
+  FCommitted := False;
+end;
+
+destructor THbVirtualListReplaceScope.Destroy;
+begin
+  if (not FCommitted) and (FOwner <> nil) and FOwner.InReplaceTransaction then
+  try
+    FOwner.EndReplaceItems;
+  except
+    on E: Exception do
+      // private（非 strict private）成员在同单元内可见，令牌类直接落诊断文本。
+      FOwner.FReplaceFault := E.Message;
+  end;
+  FCommitted := True;
+  inherited;
+end;
+
 { THbVirtualList }
 
 constructor THbVirtualList.Create(AOwner: TComponent);
@@ -219,6 +307,9 @@ begin
   FItems := TList<THbVirtualListItem>.Create;
   FFilteredIndices := TList<Integer>.Create;
   FSelectedIndices := TList<Integer>.Create;
+  FReplaceDepth := 0;
+  FReplaceStaging := nil;
+  FReplaceFault := '';
   FBatchActions := TList<THbVirtualListAction>.Create;
   FDefaultItemActions := TList<THbVirtualListAction>.Create;
   FBatchActionButtons := TList<THbButton>.Create;
@@ -303,6 +394,10 @@ begin
   FSelectedIndices.Free;
   FFilteredIndices.Free;
   FItems.Free;
+  // 漏结束的替换事务：暂存集合是记录列表，没有对象所有权，直接释放即不留悬空。
+  FReplaceStaging.Free;
+  FReplaceStaging := nil;
+  FReplaceDepth := 0;
 
   if FOwnsSelectionManager then
     FreeAndNil(FSelectionManager);
@@ -658,17 +753,11 @@ end;
 procedure THbVirtualList.RebuildFilteredIndices;
 var
   I: Integer;
-  Item: THbVirtualListItem;
-  Q: string;
 begin
   FFilteredIndices.Clear;
-  Q := LowerCase(Trim(FSearchFilter));
   for I := 0 to FItems.Count - 1 do
-  begin
-    Item := FItems[I];
-    if (Q = '') or (Pos(Q, LowerCase(Item.Title + ' ' + Item.SummaryLine1 + ' ' + Item.GroupTitle)) > 0) then
+    if ItemMatchesFilter(FItems[I]) then
       FFilteredIndices.Add(I);
-  end;
   SyncSelectionManagerContext;
 end;
 
@@ -731,6 +820,338 @@ begin
     UpdateBatchBar;
     Invalidate;
   end;
+end;
+
+/// <summary>
+/// 过滤判据的单一真相源。AddItem 的增量插入、RebuildFilteredIndices 的全量重建和批量
+/// 替换提交后的重建共用它；三处各写一遍谓词，刷新一次就会让可见集合与索引互相漂移。
+/// </summary>
+function THbVirtualList.ItemMatchesFilter(const AItem: THbVirtualListItem): Boolean;
+var
+  Q: string;
+begin
+  Q := LowerCase(Trim(FSearchFilter));
+  Result := (Q = '') or
+    (Pos(Q, LowerCase(AItem.Title + ' ' + AItem.SummaryLine1 + ' ' + AItem.GroupTitle)) > 0);
+end;
+
+/// <summary>
+/// 条目的唯一落点。替换事务进行中只进暂存集合——正式列表、勾选、焦点、滚动在提交前
+/// 完全不变，因此事务中途没有任何一方能观察到半成品。否则进正式列表并增量维护过滤索引，
+/// 与原有 BeginUpdate/EndUpdate 语义一致。
+/// </summary>
+procedure THbVirtualList.AppendItem(const AItem: THbVirtualListItem);
+var
+  NewIdx: Integer;
+begin
+  if FReplaceDepth > 0 then
+  begin
+    FReplaceStaging.Add(AItem);
+    Exit;
+  end;
+
+  NewIdx := FItems.Add(AItem);
+  if ItemMatchesFilter(AItem) then
+    FFilteredIndices.Add(NewIdx);
+
+  if FUpdateCount = 0 then
+  begin
+    SyncSelectionManagerContext;
+    UpdateScrollBars;
+    Invalidate;
+  end;
+end;
+
+function THbVirtualList.GetInReplaceTransaction: Boolean;
+begin
+  Result := FReplaceDepth > 0;
+end;
+
+procedure THbVirtualList.DiscardReplaceStaging;
+begin
+  FreeAndNil(FReplaceStaging);
+  FReplaceDepth := 0;
+end;
+
+procedure THbVirtualList.BeginReplaceItems;
+begin
+  // 最早可诊断点：虚拟回调数据源的条目不归本列表所有，替换契约不适用。
+  if Assigned(FOnGetItem) or (FVirtualItemCount > 0) then
+    raise EHbVirtualListReplaceException.Create(
+      'THbVirtualList.BeginReplaceItems: bulk replacement is not available for a virtual ' +
+      'callback data source (OnGetItem / VirtualItemCount). Detach the callback first.');
+  if FReplaceStaging = nil then
+    FReplaceStaging := TList<THbVirtualListItem>.Create;
+  Inc(FReplaceDepth);
+end;
+
+procedure THbVirtualList.EndReplaceItems;
+begin
+  if FReplaceDepth <= 0 then
+    raise EHbVirtualListReplaceException.Create(
+      'THbVirtualList.EndReplaceItems: no replacement transaction is open (a duplicated end, ' +
+      'or an end without a matching BeginReplaceItems). InReplaceTransaction=' +
+      BoolToStr(GetInReplaceTransaction, True));
+  Dec(FReplaceDepth);
+  // 嵌套替换：只有最外层结束才提交，内层结束不发布任何东西。
+  if FReplaceDepth > 0 then
+    Exit;
+  try
+    CommitReplaceItems(FReplaceStaging);
+  finally
+    DiscardReplaceStaging;
+  end;
+end;
+
+procedure THbVirtualList.AbortReplaceItems;
+begin
+  if FReplaceDepth <= 0 then
+    raise EHbVirtualListReplaceException.Create(
+      'THbVirtualList.AbortReplaceItems: no replacement transaction is open.');
+  // 丢弃暂存集合即回滚：正式列表与交互状态自始至终没被碰过。
+  DiscardReplaceStaging;
+end;
+
+procedure THbVirtualList.ReplaceItems(const AItems: TArray<THbVirtualListItem>);
+var
+  It: THbVirtualListItem;
+begin
+  BeginReplaceItems;
+  try
+    // 记录按原样入列：TimestampStr / IsPinned / IsSelected / Payload / Actions 由调用方给定。
+    for It in AItems do
+      AppendItem(It);
+    EndReplaceItems;
+  except
+    DiscardReplaceStaging;
+    raise;
+  end;
+end;
+
+function THbVirtualList.BeginReplaceScope: IHbVirtualListReplaceScope;
+begin
+  BeginReplaceItems;
+  Result := THbVirtualListReplaceScope.Create(Self);
+end;
+
+/// <summary>
+/// ID 校验，在任何正式状态被改动之前完成。空 Id 没有稳定身份，重复 Id 让勾选/焦点/滚动
+/// 的迁移出现歧义；两者都必须在提交前失败，而不是在提交后把歧义留给用户。
+/// </summary>
+procedure THbVirtualList.ValidateReplaceStaging(const AStaging: TList<THbVirtualListItem>);
+var
+  I: Integer;
+  Seen: TDictionary<string, Integer>;
+  It: THbVirtualListItem;
+begin
+  if AStaging = nil then
+    raise EHbVirtualListReplaceException.Create(
+      'THbVirtualList: replacement transaction has no staged items.');
+  Seen := TDictionary<string, Integer>.Create;
+  try
+    for I := 0 to AStaging.Count - 1 do
+    begin
+      It := AStaging[I];
+      if Trim(It.Id) = '' then
+        raise EHbVirtualListReplaceException.CreateFmt(
+          'THbVirtualList: staged item %d has an empty Id. Item.Id is the stable identity that ' +
+          'selection, focus and scroll state migrate by; an item without one cannot take part ' +
+          'in a bulk replacement.', [I]);
+      if Seen.ContainsKey(It.Id) then
+        raise EHbVirtualListReplaceException.CreateFmt(
+          'THbVirtualList: staged item %d repeats Id [%s] (first seen at staged index %d). ' +
+          'Ids must be unique within one replacement.', [I, It.Id, Seen[It.Id]]);
+      Seen.Add(It.Id, I);
+    end;
+  finally
+    Seen.Free;
+  end;
+end;
+
+/// <summary>
+/// 提交批量替换。所有可能失败的步骤（校验、锚点读取、迁移计算）都在改动正式状态之前完成；
+/// 之后的 Clear/AddRange 只搬已经算好的数据。因此任何异常都留在旧列表与旧交互状态上。
+/// </summary>
+procedure THbVirtualList.CommitReplaceItems(const AStaging: TList<THbVirtualListItem>);
+var
+  OldIds, NewIds: TDictionary<string, Integer>;
+  NewItems: TArray<THbVirtualListItem>;
+  NewFiltered: TArray<Integer>;
+  CheckedKeys: TArray<THbScopeKey>;
+  TopRowIndex, RowOffset, NewTopIndex, NewFocusIndex, NewScrollOffset: Integer;
+  FocusId, AnchorId: string;
+  HasFocusAnchor: Boolean;
+  I, N, NewFilteredCount, MaxOffset, VisH, TopOffset: Integer;
+  K: THbScopeKey;
+  It: THbVirtualListItem;
+begin
+  ValidateReplaceStaging(AStaging);
+  if Assigned(FOnGetItem) or (FVirtualItemCount > 0) then
+    raise EHbVirtualListReplaceException.Create(
+      'THbVirtualList: a virtual callback data source was attached during the replacement ' +
+      'transaction. Bulk replacement cannot be committed against a virtual data source.');
+
+  N := AStaging.Count;
+  SetLength(NewItems, N);
+  SetLength(NewFiltered, N);
+  NewIds := TDictionary<string, Integer>.Create;
+  OldIds := TDictionary<string, Integer>.Create;
+  try
+    // ---- 新集合与 Id -> 新下标 映射 ----
+    NewFilteredCount := 0;
+    for I := 0 to N - 1 do
+    begin
+      It := AStaging[I];
+      NewItems[I] := It;
+      NewIds.Add(It.Id, I);
+      if ItemMatchesFilter(It) then
+      begin
+        NewFiltered[NewFilteredCount] := I;
+        Inc(NewFilteredCount);
+      end;
+    end;
+    SetLength(NewFiltered, NewFilteredCount);
+
+    // ---- 迁移源：提交前一刻的正式列表 ----
+    for I := 0 to FItems.Count - 1 do
+    begin
+      It := FItems[I];
+      // 旧集合自身不保证 Id 唯一（历史数据由 AddItem 逐条加入，未做唯一性约束）。锚点以
+      // 第一次出现者为凭：确定性优先，不做静默猜测。
+      if not OldIds.ContainsKey(It.Id) then
+        OldIds.Add(It.Id, I);
+    end;
+
+    // 焦点锚点是稳定 Id，不是行号。
+    FocusId := '';
+    HasFocusAnchor := False;
+    if (FFocusedIndex >= 0) and (FFocusedIndex < FItems.Count) then
+    begin
+      FocusId := FItems[FFocusedIndex].Id;
+      HasFocusAnchor := Trim(FocusId) <> '';
+    end;
+
+    // 滚动锚点：替换前顶部行的稳定 Id + 行内像素偏移。
+    TopRowIndex := 0;
+    RowOffset := FScrollOffset;
+    if FRowHeight > 0 then
+    begin
+      TopRowIndex := FScrollOffset div FRowHeight;
+      RowOffset := FScrollOffset mod FRowHeight;
+    end;
+    if FItems.Count = 0 then
+      TopRowIndex := 0
+    else
+      TopRowIndex := EnsureRange(TopRowIndex, 0, FItems.Count - 1);
+    AnchorId := '';
+    if TopRowIndex < FItems.Count then
+      AnchorId := FItems[TopRowIndex].Id;
+
+    // ---- 焦点：按稳定 Id 落到新集合中的过滤位置；行号本身从不作为身份传递 ----
+    NewFocusIndex := -1;
+    if HasFocusAnchor and NewIds.ContainsKey(FocusId) then
+      for I := 0 to NewFilteredCount - 1 do
+        if NewFiltered[I] = NewIds[FocusId] then
+        begin
+          NewFocusIndex := I;
+          Break;
+        end;
+
+    // ---- 滚动：顶部 Id 存活即原位恢复；消失则先前再后找最近存活项；全灭回 0 ----
+    NewTopIndex := -1;
+    if (AnchorId <> '') and NewIds.ContainsKey(AnchorId) then
+      NewTopIndex := NewIds[AnchorId]
+    else
+    begin
+      for I := TopRowIndex + 1 to FItems.Count - 1 do
+        if NewIds.ContainsKey(FItems[I].Id) then
+        begin
+          NewTopIndex := NewIds[FItems[I].Id];
+          Break;
+        end;
+      if NewTopIndex < 0 then
+        for I := TopRowIndex - 1 downto 0 do
+          if NewIds.ContainsKey(FItems[I].Id) then
+          begin
+            NewTopIndex := NewIds[FItems[I].Id];
+            Break;
+          end;
+      if NewTopIndex < 0 then
+        NewTopIndex := 0;
+    end;
+    // 行内偏移按提交后的行高钳制：密度/DPI 变化后不会把偏移送出新行高。
+    if FRowHeight > 0 then
+      RowOffset := EnsureRange(RowOffset, 0, FRowHeight - 1)
+    else
+      RowOffset := 0;
+    NewScrollOffset := NewTopIndex * FRowHeight + RowOffset;
+
+    // ---- 到这里才动正式状态 ----
+    FItems.Clear;
+    FItems.Capacity := N;
+    FItems.AddRange(NewItems);
+    FFilteredIndices.Clear;
+    FFilteredIndices.AddRange(NewFiltered);
+
+    // 已删除的 key 必须从选择模型移除；仅被过滤但仍在已加载集合中的 key 才会被
+    // SyncSelectionManagerContext 算成 hidden selected。
+    CheckedKeys := FSelectionManager.GetCheckedKeys;
+    for K in CheckedKeys do
+    begin
+      if K.ScopeRef <> 'virtuallist' then
+        Continue; // 不是本列表的键，不代他人清理
+      if not NewIds.ContainsKey(K.ObjectRef) then
+        FSelectionManager.SetChecked(K, False);
+    end;
+
+    // 勾选索引按稳定键重算，而不是沿用旧行号。
+    for I := 0 to NewFilteredCount - 1 do
+    begin
+      It := NewItems[NewFiltered[I]];
+      if FSelectionManager.IsChecked(ItemScopeKey(It.Id)) then
+        FSelectedIndices.Add(I);
+    end;
+
+    ApplyCommittedFocus(NewFocusIndex, FocusId);
+
+    // 数据缩短、零行、DPI/密度变化后不得越界。
+    if FPnlBatchBar.Visible then
+      TopOffset := FPnlBatchBar.Height
+    else
+      TopOffset := 0;
+    VisH := Max(1, Height - TopOffset);
+    MaxOffset := Max(0, NewFilteredCount * FRowHeight - VisH);
+    FScrollOffset := EnsureRange(NewScrollOffset, 0, MaxOffset);
+  finally
+    NewIds.Free;
+    OldIds.Free;
+  end;
+
+  if FUpdateCount = 0 then
+  begin
+    SyncSelectionManagerContext;
+    UpdateBatchBar;
+    UpdateScrollBars;
+    Invalidate;
+  end;
+end;
+
+procedure THbVirtualList.ApplyCommittedFocus(AIndex: Integer; const AItemId: string);
+var
+  Key: THbScopeKey;
+begin
+  // 焦点项消失时清焦点：禁止把行号焦点转给另一个对象。
+  FFocusedIndex := AIndex;
+  if AIndex >= 0 then
+  begin
+    Key := ItemScopeKey(AItemId);
+    if Key.IsValid then
+      FSelectionManager.SetFocus(AIndex, Key)
+    else
+      FSelectionManager.ClearFocus;
+  end
+  else
+    FSelectionManager.ClearFocus;
 end;
 
 procedure THbVirtualList.OnSearchDebounceTimer(Sender: TObject);
@@ -944,8 +1365,6 @@ procedure THbVirtualList.AddItem(const AId, AGroupKey, AGroupTitle, ATitle, ASum
   AShape: THbStatusShape);
 var
   Item: THbVirtualListItem;
-  NewIdx: Integer;
-  Q: string;
 begin
   Item := Default(THbVirtualListItem);
   Item.Id := AId;
@@ -961,19 +1380,7 @@ begin
   Item.TimestampStr := FormatDateTime('hh:nn:ss', Now);
   Item.IsSelected := False;
 
-  NewIdx := FItems.Add(Item);
-
-  // Incremental filter insertion
-  Q := LowerCase(Trim(FSearchFilter));
-  if (Q = '') or (Pos(Q, LowerCase(Item.Title + ' ' + Item.SummaryLine1 + ' ' + Item.GroupTitle)) > 0) then
-    FFilteredIndices.Add(NewIdx);
-
-  if FUpdateCount = 0 then
-  begin
-    SyncSelectionManagerContext;
-    UpdateScrollBars;
-    Invalidate;
-  end;
+  AppendItem(Item);
 end;
 
 procedure THbVirtualList.BeginUpdate;
@@ -989,6 +1396,10 @@ begin
     if FUpdateCount = 0 then
     begin
       SyncSelectionManagerContext;
+      // 批次栏必须一起同步：批量替换契约要求"成功时一次性同步选择、批次栏、滚动条与重绘"，
+      // 而 DeepAxis 的刷新是 BeginUpdate 包住 BeginReplaceItems 的，缺这一步批次栏会停在
+      // 替换前的文案上。
+      UpdateBatchBar;
       UpdateScrollBars;
       Invalidate;
     end;
@@ -997,6 +1408,12 @@ end;
 
 procedure THbVirtualList.ClearItems;
 begin
+  if FReplaceDepth > 0 then
+    raise EHbVirtualListReplaceException.Create(
+      'THbVirtualList.ClearItems cannot be called inside a replacement transaction. ' +
+      'ClearItems is a total clear (selection, focus and scroll included); mixing it into a ' +
+      'staged replacement would silently discard the staged set. Call AbortReplaceItems ' +
+      'first, or stage an empty set to replace with nothing.');
   FItems.Clear;
   FFilteredIndices.Clear;
   FSelectedIndices.Clear;
