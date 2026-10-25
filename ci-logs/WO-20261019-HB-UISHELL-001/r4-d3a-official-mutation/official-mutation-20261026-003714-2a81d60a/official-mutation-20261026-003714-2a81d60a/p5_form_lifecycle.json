@@ -1,0 +1,16 @@
+﻿{
+  "run_id": "official-mutation-20261026-003714-2a81d60a",
+  "measured_at": "2026-10-26T00:39:24.226+08:00",
+  "iterations": 1000,
+  "samples": 1000,
+  "visible_count": 1000,
+  "paints_total": 1000,
+  "paints_min_per_instance": 1,
+  "total_min_ms": 11.9352999999992,
+  "total_mean_ms": 19.5071222,
+  "total_p50_ms": 14.2372999999989,
+  "total_p95_ms": 44.9408000000003,
+  "total_p99_ms": 70.3621999999996,
+  "total_max_ms": 118.8594,
+  "per_case_csv": "p5_form_lifecycle.csv"
+}

@@ -1,0 +1,16 @@
+﻿{
+  "run_id": "fault-remote-20261026-003118-286005d5",
+  "measured_at": "2026-10-26T00:32:44.663+08:00",
+  "iterations": 1000,
+  "samples": 1000,
+  "visible_count": 1000,
+  "paints_total": 1000,
+  "paints_min_per_instance": 1,
+  "total_min_ms": 11.8107,
+  "total_mean_ms": 15.4639751,
+  "total_p50_ms": 13.999600000001,
+  "total_p95_ms": 26.027,
+  "total_p99_ms": 32.4936000000016,
+  "total_max_ms": 42.9898999999987,
+  "per_case_csv": "p5_form_lifecycle.csv"
+}

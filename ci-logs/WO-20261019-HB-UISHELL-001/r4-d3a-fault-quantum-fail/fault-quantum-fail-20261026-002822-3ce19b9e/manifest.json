@@ -1,0 +1,63 @@
+{
+  "schema": "r4d3-run-manifest/v1",
+  "label": "fault-quantum-fail",
+  "run_id": "fault-quantum-fail-20261026-002822-3ce19b9e",
+  "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3a-fault-quantum-fail\\fault-quantum-fail-20261026-002822-3ce19b9e",
+  "commit": "077d2d9d3ec35dd4c41457ec5a9df0de6622e3f5",
+  "tree": "5406b762b2e05f467480e7bf0abbcf67bc0e1164",
+  "exe_sha256": "CDF62A34163EF4787805B31CA2669AD4C5E8BE4C47C855DBA177F9A81BE8FA36",
+  "exit_code": 1,
+  "sealed_at": "2026-10-26T00:29:49.082+08:00",
+  "files": [
+    {
+      "path": "exit.txt",
+      "bytes": 3,
+      "sha256": "F1B2F662800122BED0FF255693DF89C4487FBDCF453D3524A42D4EC20C3D9C04"
+    },
+    {
+      "path": "fault-quantum-fail-20261026-002822-3ce19b9e/frame_latencies_datagrid.csv",
+      "bytes": 56044,
+      "sha256": "197A4440009526512EBD8F2B623F56439D135019757A64E01CFC4B44149E15D0"
+    },
+    {
+      "path": "fault-quantum-fail-20261026-002822-3ce19b9e/frame_latencies_virtuallist.csv",
+      "bytes": 56522,
+      "sha256": "7B72BA75150034518C69978E1EB9F9630C956FFDD365657B8EE772561F36D167"
+    },
+    {
+      "path": "fault-quantum-fail-20261026-002822-3ce19b9e/measurement_datagrid.json",
+      "bytes": 94950,
+      "sha256": "9CE7D6D38EB2FCEF30409CBBAC6C5C5BF78BFE354EB641CF952AAD153E931E4F"
+    },
+    {
+      "path": "fault-quantum-fail-20261026-002822-3ce19b9e/measurement_virtuallist.json",
+      "bytes": 95425,
+      "sha256": "74C06DA3834B8158CBC88941F2B119ED4A4C55E9E37F0226252A629DE1DF1D0A"
+    },
+    {
+      "path": "fault-quantum-fail-20261026-002822-3ce19b9e/p5_form_lifecycle.csv",
+      "bytes": 40547,
+      "sha256": "F12CD2F8C569ABB7665AB87A550CDC47BC03C85C1AB85321095FD239FC23EE92"
+    },
+    {
+      "path": "fault-quantum-fail-20261026-002822-3ce19b9e/p5_form_lifecycle.json",
+      "bytes": 496,
+      "sha256": "D3921E0D3B90CBFFB986827631DB3A6296E40D3A121FEF00FE54A1E9BF63D6E8"
+    },
+    {
+      "path": "probe.log",
+      "bytes": 31297,
+      "sha256": "CECB48AD6163AAE1F2A8F04541DF415519420BAB10AFA1587DD879DBDB5D3762"
+    },
+    {
+      "path": "probe.stdout.log",
+      "bytes": 31658,
+      "sha256": "66525E282C66A122587D4DF10570A9B79821F61CB2BB0D6C8BFECE9FA163BF87"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 9970,
+      "sha256": "B3B3D2802C988A84C592E2321DB85392158843AAC6488F03976F957D42DBF03E"
+    }
+  ]
+}

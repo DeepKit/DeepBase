@@ -1,0 +1,63 @@
+{
+  "schema": "r4d3-run-manifest/v1",
+  "label": "fault-modehz",
+  "run_id": "fault-modehz-20261026-002528-c6aa8c44",
+  "run_dir": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3a-fault-modehz\\fault-modehz-20261026-002528-c6aa8c44",
+  "commit": "077d2d9d3ec35dd4c41457ec5a9df0de6622e3f5",
+  "tree": "5406b762b2e05f467480e7bf0abbcf67bc0e1164",
+  "exe_sha256": "CDF62A34163EF4787805B31CA2669AD4C5E8BE4C47C855DBA177F9A81BE8FA36",
+  "exit_code": 1,
+  "sealed_at": "2026-10-26T00:26:55.063+08:00",
+  "files": [
+    {
+      "path": "exit.txt",
+      "bytes": 3,
+      "sha256": "F1B2F662800122BED0FF255693DF89C4487FBDCF453D3524A42D4EC20C3D9C04"
+    },
+    {
+      "path": "fault-modehz-20261026-002528-c6aa8c44/frame_latencies_datagrid.csv",
+      "bytes": 56037,
+      "sha256": "3D6815AA0D4E4788E064BEBD690AC3941A1411D74F1AD76432323C2FFF3EEBEC"
+    },
+    {
+      "path": "fault-modehz-20261026-002528-c6aa8c44/frame_latencies_virtuallist.csv",
+      "bytes": 56814,
+      "sha256": "6D8EF006F98F64CB5476CB53303F25E09A93BBDEB8F3645B579F8295A2776477"
+    },
+    {
+      "path": "fault-modehz-20261026-002528-c6aa8c44/measurement_datagrid.json",
+      "bytes": 94880,
+      "sha256": "0727E992989ACE2ABF2D3B2E26105D5ABC4AA8590275DE39FD2FCC2654E24AB1"
+    },
+    {
+      "path": "fault-modehz-20261026-002528-c6aa8c44/measurement_virtuallist.json",
+      "bytes": 95645,
+      "sha256": "0271141B622AFD7A8A4901C3F74FB6CFDAE9D2259FA8254841E48FC97617F70B"
+    },
+    {
+      "path": "fault-modehz-20261026-002528-c6aa8c44/p5_form_lifecycle.csv",
+      "bytes": 40471,
+      "sha256": "BDC12B10899A1B86F8B15C7DBED821A0447CFAD7240479F125837909C3794A0B"
+    },
+    {
+      "path": "fault-modehz-20261026-002528-c6aa8c44/p5_form_lifecycle.json",
+      "bytes": 490,
+      "sha256": "834DD15D5126BDCBE4243E1E0F5610F2577FC9CCCEF95F21C018936574B62046"
+    },
+    {
+      "path": "probe.log",
+      "bytes": 31588,
+      "sha256": "7087A69E17D79840CD7789FDD82361DA2F0BF377968E14DF6703642645EE0788"
+    },
+    {
+      "path": "probe.stdout.log",
+      "bytes": 31949,
+      "sha256": "067A33BBBD0F7721C6C915628DFCBC7B3BE92DCE13132568621AA74318D8EB7B"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 9850,
+      "sha256": "EE89B354382BD362418221B2F2E029D95CED5AEC73E8BADF827F4A2A09684F36"
+    }
+  ]
+}

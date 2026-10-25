@@ -1,0 +1,16 @@
+﻿{
+  "run_id": "fault-quantum-mismatch-20261026-002949-8424f94c",
+  "measured_at": "2026-10-26T00:31:17.779+08:00",
+  "iterations": 1000,
+  "samples": 1000,
+  "visible_count": 1000,
+  "paints_total": 1000,
+  "paints_min_per_instance": 1,
+  "total_min_ms": 11.6592999999993,
+  "total_mean_ms": 16.9572682,
+  "total_p50_ms": 15.6727,
+  "total_p95_ms": 27.1975000000002,
+  "total_p99_ms": 32.1337999999996,
+  "total_max_ms": 40.8606,
+  "per_case_csv": "p5_form_lifecycle.csv"
+}

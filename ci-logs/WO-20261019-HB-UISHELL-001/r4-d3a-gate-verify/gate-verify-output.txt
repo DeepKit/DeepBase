@@ -1,0 +1,33 @@
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-official-normal1=normal D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-official-normal1\official-normal1-20261026-003245-97505481
+NOTE official-normal1-20261026-003245-97505481: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY official-normal1-20261026-003245-97505481 verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-official-normal2=normal D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-official-normal2\official-normal2-20261026-003414-cf086db0
+NOTE official-normal2-20261026-003414-cf086db0: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY official-normal2-20261026-003414-cf086db0 verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-official-normal3=normal D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-official-normal3\official-normal3-20261026-003546-db0b3022
+NOTE official-normal3-20261026-003546-db0b3022: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY official-normal3-20261026-003546-db0b3022 verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-official-mutation=normal D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-official-mutation\official-mutation-20261026-003714-2a81d60a
+NOTE official-mutation-20261026-003714-2a81d60a: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY official-mutation-20261026-003714-2a81d60a verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-fault-dwm=env-fault-dwm D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-fault-dwm\fault-dwm-20261026-002235-a70ece2e
+NOTE fault-dwm-20261026-002235-a70ece2e: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY fault-dwm-20261026-002235-a70ece2e verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-fault-qpf=env-fault-qpf D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-fault-qpf\fault-qpf-20261026-002401-3a56b2dc
+NOTE fault-qpf-20261026-002401-3a56b2dc: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY fault-qpf-20261026-002401-3a56b2dc verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-fault-modehz=env-fault-modehz D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-fault-modehz\fault-modehz-20261026-002528-c6aa8c44
+NOTE fault-modehz-20261026-002528-c6aa8c44: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY fault-modehz-20261026-002528-c6aa8c44 verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-fault-monitor=env-fault-monitor D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-fault-monitor\fault-monitor-20261026-002655-e218776b
+NOTE fault-monitor-20261026-002655-e218776b: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY fault-monitor-20261026-002655-e218776b verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-fault-quantum-fail=env-fault-quantum-fail D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-fault-quantum-fail\fault-quantum-fail-20261026-002822-3ce19b9e
+NOTE fault-quantum-fail-20261026-002822-3ce19b9e: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY fault-quantum-fail-20261026-002822-3ce19b9e verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-fault-quantum-mismatch=env-fault-quantum-mismatch D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-fault-quantum-mismatch\fault-quantum-mismatch-20261026-002949-8424f94c
+NOTE fault-quantum-mismatch-20261026-002949-8424f94c: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY fault-quantum-mismatch-20261026-002949-8424f94c verdict=PASS failures=0
++ C:\Users\fuyi.it\AppData\Local\Programs\Python\Python311\python.exe D:\_Progs\02Business\DeepBase\Tests\Probes\HB-UIShellProbe\r4d3_verify_gate.py --scenario r4-d3a-fault-remote=env-fault-remote D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-d3a-fault-remote\fault-remote-20261026-003118-286005d5
+NOTE fault-remote-20261026-003118-286005d5: TOTAL=271 FAIL=1 exit=1
+GATE-VERIFY fault-remote-20261026-003118-286005d5 verdict=PASS failures=0

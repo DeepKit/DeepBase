@@ -1,0 +1,35 @@
+{
+  "source_round": "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261019-HB-UISHELL-001\\r4-d3a-official-normal1\\official-normal1-20261026-003245-97505481\\official-normal1-20261026-003245-97505481",
+  "cases": [
+    {
+      "case": "control-untouched",
+      "recalc_exit": 0,
+      "verdict_line": "RECALC verdict=PASS failures=0 runs=1"
+    },
+    {
+      "case": "tamper-delete-row",
+      "recalc_exit": 1,
+      "verdict_line": "RECALC verdict=FAIL failures=504 runs=1"
+    },
+    {
+      "case": "tamper-change-value",
+      "recalc_exit": 1,
+      "verdict_line": "RECALC verdict=FAIL failures=2 runs=1"
+    },
+    {
+      "case": "tamper-duplicate-row",
+      "recalc_exit": 1,
+      "verdict_line": "RECALC verdict=FAIL failures=8 runs=1"
+    },
+    {
+      "case": "tamper-paint-count-zero",
+      "recalc_exit": 1,
+      "verdict_line": "RECALC verdict=FAIL failures=2 runs=1"
+    },
+    {
+      "case": "tamper-break-span",
+      "recalc_exit": 1,
+      "verdict_line": "RECALC verdict=FAIL failures=1 runs=1"
+    }
+  ]
+}

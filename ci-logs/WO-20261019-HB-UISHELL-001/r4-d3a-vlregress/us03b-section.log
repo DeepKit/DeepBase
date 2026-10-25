@@ -1,0 +1,38 @@
+=== US-03B THbVirtualList Bulk Replacement Transaction (P2 / D3A-1) ===
+[PASS] P2-03-20a - the scroll anchor is non-zero, so the restore assertions below are meaningful (scrollOffset=280 rowHeight=28 topRow=10)
+[PASS] P2-03-20b - a staged item is not published before the commit: live count, checked, focus and scroll are all unchanged (items=30 filtered=30 checked=1 focus=7 scroll=280)
+[PASS] P2-03-20c - the transaction never empties the live list (no ClearItems-then-refill)
+[PASS] P2-03-20d - after the commit the staged set is published exactly once
+[PASS] P2-03-20e - same-order content update: titles replaced, checked/focus/scroll carried over by stable Id (focus=7 checked=1 scroll=280 (was 280) title7=UPDATED r07)
+[PASS] P2-03-21a - add: two new Ids appended, existing selection and focus survive
+[PASS] P2-03-21b - delete: a removed checked key leaves the selection model, a surviving checked key stays (items=29 checked=0 focus=6 titleAtFocus=title r07)
+[PASS] P2-03-21c - reorder: focus follows the stable Id to its new position, the checked key set is unchanged (focus=22 titleAtFocus=title r07 checked=1 selectedIndices=1)
+[PASS] P2-03-22a - empty set: zero rows, every removed key leaves the selection model, focus and scroll reset (items=0 checked=0 focus=-1 scroll=0)
+[PASS] P2-03-22b - a duplicated Id fails before the commit -> EHbVirtualListReplaceException (THbVirtualList: staged item 3 repeats Id [r02] (first seen at staged index 2). Ids must be unique within one replacement.)
+[PASS] P2-03-22c - after a duplicated-Id failure the old list and every interaction state are byte-identical (items=30 focus=7 scroll=280 checked=1)
+[PASS] P2-03-22d - an empty Id fails before the commit -> EHbVirtualListReplaceException (THbVirtualList: staged item 1 has an empty Id. Item.Id is the stable identity that selection, focus and scroll state migrate by; an item without one cannot take part in a bulk replacement.)
+[PASS] P2-03-22e - after an empty-Id failure the old list and every interaction state are unchanged
+[PASS] P2-03-22f - the list is fully usable after a failed replacement (items=3 checked=0)
+[PASS] P2-03-23a - checked survives an identical replacement
+[PASS] P2-03-23b - a checked key that is only filtered out stays checked and counts as hidden selected (filtered=1 total=1 visible=0 hidden=1)
+[PASS] P2-03-23c - replacing while a filter is active keeps a filtered-but-loaded checked key as hidden selected
+[PASS] P2-03-23d - a deleted key is removed from the selection model, not left as a phantom hidden selection (items=29 checked=0 hidden=0 selectedIndices=0 filtered=29)
+[PASS] P2-03-24a - focus survives by stable Id (not by row number)
+[PASS] P2-03-24b - when the focused item disappears the focus is cleared, never transferred to another row (focus=-1 hasFocus=False focusedKey=[] row0=title r00)
+[PASS] P2-03-25a - scroll is restored from the pre-replacement top stable Id plus the in-row offset (scroll=280 topRow=10 (was 280/10) titleAtTop=title r10)
+[PASS] P2-03-25b - when the top item disappears the nearest surviving neighbour (forward first) becomes the top row (scroll=280 topRow=10 titleAtTop=title r11 (was 280))
+[PASS] P2-03-25c - after the data shrinks to two rows the scroll offset is clamped inside the new range (items=2 scroll=0 rowHeight=28)
+[PASS] P2-03-25d - zero rows after a replacement: offset is 0 and nothing is out of range
+[PASS] P2-03-25e - after a density change the restored offset stays inside the new row-height range (rowHeight=72 scroll=280 items=30)
+[PASS] P2-03-26a - a nested inner EndReplaceItems publishes nothing; only the outermost one commits
+[PASS] P2-03-26b - the outermost EndReplaceItems commits the staged set and closes the transaction
+[PASS] P2-03-26c - a duplicated end (EndReplaceItems with no open transaction) is a diagnosable failure (THbVirtualList.EndReplaceItems: no replacement transaction is open (a duplicated end, or an end without a matching BeginReplaceItems). InReplaceTransaction=False)
+[PASS] P2-03-26d - AbortReplaceItems discards the staged set and leaves the live list and its state untouched (items=30 scroll=280)
+[PASS] P2-03-26e - the scope token ends the transaction on release and publishes the staged set
+[PASS] P2-03-26f - a forgotten EndReplaceItems is closed by the scope token destructor, not left in staging mode (items=1 fault=[])
+[PASS] P2-03-26g - ClearItems inside a replacement transaction is refused instead of silently discarding the staged set (items=30 (was 30) inTransaction=True msg=THbVirtualList.ClearItems cannot be called inside a replacement transaction. ClearItems is a total clear (selection, focus and scroll included); mixing it into a staged replacement would silently discard the staged set. Call AbortReplaceItems first, or stage an empty set to replace with nothing.)
+[PASS] P2-03-26h - after the refusal the transaction can be aborted cleanly
+[PASS] P2-03-27a - ClearItems stays a total clear: items, checked, focus and scroll all reset (items=0 checked=0 focus=-1 scroll=0)
+[PASS] P2-03-27b - ReplaceItems takes the records verbatim: TimestampStr / IsPinned / Payload / Tags / Actions are the caller's (ts=FIXED-TIMESTAMP pinned=True payload=PAYLOAD-0 tags=2 actions=1 shape=4)
+[PASS] P2-03-27c - a one-shot ReplaceItems publishes the whole set in one step with no intermediate state
+
