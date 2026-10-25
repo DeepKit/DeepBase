@@ -1276,6 +1276,11 @@ var
   CellBool: Boolean;
   HdrRect, ColRect, RowRect, BarTrack, CellRect, PillR, BoxR: TGPRectF;
   Path: TGPGraphicsPath;
+  // 列分隔线与未存标记都是同一支笔、互不重叠的几何体，逐格 DrawLine/FillPolygon 会把
+  // N 次 GDI+ 调用拆成 N 份固定开销；收进同一条路径后用一次 DrawPath/FillPath 输出等价。
+  SepPath: TGPGraphicsPath;
+  MarkPath: TGPGraphicsPath;
+  MarkCount: Integer;
   KnobDiameter, KnobX, KnobY, BoxSz: Single;
   SortSymbol: string;
   EmptyRect: TGPRectF;
@@ -1284,6 +1289,9 @@ begin
   EnsureGdiPlusResources;
   Tokens := THbTheme.Tokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
+  SepPath := TGPGraphicsPath.Create;
+  MarkPath := TGPGraphicsPath.Create;
+  MarkCount := 0;
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
@@ -1315,9 +1323,12 @@ begin
       Graphics.DrawString(Col.Title + SortSymbol, Length(Col.Title + SortSymbol),
         FFontHdr, ColRect, FStrFmtNear, FBrushInk);
 
-      Graphics.DrawLine(FPenBorder, CurX + Col.Width, 0.0, CurX + Col.Width, Single(FHeaderHeight));
+      SepPath.AddLine(CurX + Col.Width, 0.0, CurX + Col.Width, Single(FHeaderHeight));
       CurX := CurX + Col.Width;
     end;
+    // 一次 DrawPath 画完所有列分隔线：同一支笔、同一颜色、互不相交，输出与逐条 DrawLine 一致。
+    if FColumns.Count > 0 then
+      Graphics.DrawPath(FPenBorder, SepPath);
 
     // 2. Draw Empty State if RowCount = 0
     if FRowCount = 0 then
@@ -1452,7 +1463,8 @@ begin
           Pts[0] := MakePoint(CurX + Col.Width - 7.0, CurY);
           Pts[1] := MakePoint(CurX + Col.Width - 1.0, CurY);
           Pts[2] := MakePoint(CurX + Col.Width - 1.0, CurY + 6.0);
-          Graphics.FillPolygon(FBrushWarning, PGPPointF(@Pts[0]), 3);
+          MarkPath.AddPolygon(PGPPointF(@Pts[0]), 3);
+          Inc(MarkCount);
         end;
 
         // Draw Active Editing Focus Ring
@@ -1464,11 +1476,21 @@ begin
         CurX := CurX + Col.Width;
       end;
 
+      // 本行所有未存三角一次填充：FillPath 对互不相交的子路径逐个填充，与逐格 FillPolygon 等价。
+      if MarkCount > 0 then
+      begin
+        Graphics.FillPath(FBrushWarning, MarkPath);
+        MarkPath.Reset;
+        MarkCount := 0;
+      end;
+
       // Bottom border
       Graphics.DrawLine(FPenBorder, 0.0, CurY + FRowHeight, Single(Width), CurY + FRowHeight);
     end;
 
   finally
+    MarkPath.Free;
+    SepPath.Free;
     Graphics.Free;
   end;
 end;

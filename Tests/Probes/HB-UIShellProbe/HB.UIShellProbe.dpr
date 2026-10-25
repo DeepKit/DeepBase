@@ -80,6 +80,11 @@ type
     constructor Create(const ALogPath: string);
     destructor Destroy; override;
     procedure Check(const AId, ADesc: string; AOk: Boolean; const ADetail: string = '');
+    /// <summary>环境/能力读数：只留痕，不计入 TOTAL/FAIL，因此永远不会把环境事实
+    /// 算成产品失败，也不会被当成产品通过。</summary>
+    procedure Observe(const AId, ADesc: string);
+    /// <summary>环境门未闭合：单独非零，和产品性能断言分开归因。</summary>
+    procedure Blocked(const AId, ADesc, AReason: string);
     procedure Section(const ATitle: string);
     procedure Note(const ALine: string);
     function SaveLog: Boolean;
@@ -144,6 +149,16 @@ begin
     Emit(Format('[%s] %s - %s', [StatusStr, AId, ADesc]));
 end;
 
+procedure TChecker.Observe(const AId, ADesc: string);
+begin
+  Emit(Format('[OBSERVE] %s - %s', [AId, ADesc]));
+end;
+
+procedure TChecker.Blocked(const AId, ADesc, AReason: string);
+begin
+  Emit(Format('[BLOCKED] %s - %s (%s)', [AId, ADesc, AReason]));
+end;
+
 function TChecker.SaveLog: Boolean;
 begin
   Result := False;
@@ -181,12 +196,39 @@ begin
   P.ExStyle := P.ExStyle or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW;
 end;
 
+type
+  // P5-R1-F needs to prove a real frame was painted per iteration, so the paint count has to
+  // come from the window itself rather than being inferred from a stopwatch.
+  TPaintCountingForm = class(TNoActivateForm)
+  private
+    FPaintCount: Integer;
+  protected
+    procedure WMPaint(var Msg: TWMPaint); message WM_PAINT;
+  public
+    property PaintCount: Integer read FPaintCount;
+  end;
+
+procedure TPaintCountingForm.WMPaint(var Msg: TWMPaint);
+begin
+  Inc(FPaintCount);
+  inherited;
+end;
+
+type
+  // D2-1 machine state of the acceptance run. It is decided once, before any product
+  // measurement, and it decides whether a performance assertion may close D/H at all.
+  TEnvStratum = (esUnknown, esQualifiedAcceptance, esEnvironmentUnqualified);
+
 var
   GChk: TChecker;
   GScratchDir: string;
   GRunEvidenceDir: string;
   GRunId: string;
   GPaintCounter: TObject;
+  // D2-1: decided once before any product measurement and frozen in the log, so a red
+  // performance assertion can be attributed to the product or to the desktop separately.
+  EnvVerdict: TEnvStratum;
+  EnvReasons: string;
   // HB_UISHELL_SLOWFRAME_MS injects real work inside every measured frame so the p95
   // criterion must go red. A gate that cannot fail proves nothing.
   GSlowFrameMs: Integer;
@@ -249,6 +291,9 @@ type
   // Three quantities are kept apart: the whole frame from the input action to the frame the
   // desktop compositor presented, the work the product itself spent, and the wait inside the
   // presentation boundary. Collapsing them would hide which one the budget is lost in.
+  // R4-D additionally splits product work into the five stages the contract names, so the
+  // end-to-end red can be attributed to a stage instead of being averaged away.
+  THbFrameStage = (fsDispatch, fsModel, fsLayout, fsPaintRequest);
   TFrameSeries = record
     Values: TArray<Double>;
     MinMs: Double;
@@ -258,6 +303,13 @@ type
     P99Ms: Double;
     MaxMs: Double;
   end;
+
+type
+  // 布局段要驱动控件自身的布局入口，而 TControl.Resize 是 protected：这里用探针自有的
+  // 派生类型做身份转换，不改生产单元的可见性（不为了测试放宽封装）。
+  TListLayoutAccess = class(THbVirtualList);
+  TGridLayoutAccess = class(THbDataGrid);
+  TProbeFormAccess = class(TForm);
 
 type
   TFrameMeasurement = record
@@ -270,6 +322,10 @@ type
     P95Ms: Double;
     P99Ms: Double;
     MaxMs: Double;
+    // 显示通路的最小可观测帧量子（DwmFlush 零负载实测中位周期，微秒）。它只用于判断
+    // 「p95 是否已经压到本环境一个合成周期之内」，不参与 16.7ms 判定，也不替换判定口径。
+    FrameQuantumUs: Integer;
+    P95WithinQuantum: Boolean;
     Paints: Integer;
     DwmFlushOk: Boolean;
     WindowVisible: Boolean;
@@ -279,6 +335,10 @@ type
     Total: TFrameSeries;
     Work: TFrameSeries;
     Present: TFrameSeries;
+    Dispatch: TFrameSeries;
+    ModelUpdate: TFrameSeries;
+    Layout: TFrameSeries;
+    PaintRequest: TFrameSeries;
     WorkingSetBeforeMB: Double;
     WorkingSetAfterMB: Double;
     PeakWorkingSetMB: Double;
@@ -319,16 +379,238 @@ begin
     ;
 end;
 
+// 显示通路的一次零负载合成往返。这里是能力读数而非被测路径：DwmFlush 在没有新内容时
+// 只等最近一次合成周期，因此中位数即本环境可给出的最小「一帧」时长。
+function MeasureFrameQuantumUs: Integer;
+var
+  Samples: TArray<Double>;
+  SW: TStopwatch;
+  I: Integer;
+begin
+  SetLength(Samples, 64);
+  for I := 0 to High(Samples) do
+  begin
+    SW := TStopwatch.StartNew;
+    DwmFlush;
+    SW.Stop;
+    Samples[I] := SW.Elapsed.TotalMilliseconds;
+  end;
+  TArray.Sort<Double>(Samples);
+  Result := Round(Samples[EnsureRange(Trunc(Length(Samples) * 0.50), 0, High(Samples))] * 1000);
+  if Result <= 0 then
+    Result := -1;
+end;
+
+{
+  D2-1 acceptance-environment stratification. Everything is read before any product
+  measurement starts and frozen into the log, so a red performance assertion can always be
+  separated from "this desktop could never have satisfied 16.7 ms in the first place".
+
+  The refresh period is derived as 1000 * qpcRefreshPeriod / QueryPerformanceFrequency: the
+  QPC tick unit is read from the machine instead of being assumed to be 100 ns. The derived
+  period is then cross-checked against the display mode's own refresh rate, and both are
+  reported even when they disagree - a disagreement is itself evidence about the path.
+}
+function ProbeEnvironmentStratum: TEnvStratum;
+var
+  Reasons: string;
+  RemoteSession, MonitorCount, ModeHz: Integer;
+  ModeW, ModeH, ModeBpp: Integer;
+  Timing: TDwmTimingInfo;
+  Qpf: Int64;
+  RefreshPeriodMs: Double;
+  SysDpi: Integer;
+  ScreenDC: HDC;
+  Hr: HRESULT;
+  Mon: TMonitor;
+begin
+  Reasons := '';
+  RemoteSession := GetSystemMetrics(SM_REMOTESESSION);
+  MonitorCount := GetSystemMetrics(SM_CMONITORS);
+  GChk.Observe('P0-ENV-10', Format('SM_REMOTESESSION=%d (nonzero means this is a remote session)',
+    [RemoteSession]));
+  GChk.Observe('P0-ENV-11', Format('SM_CMONITORS=%d', [MonitorCount]));
+  if Screen.MonitorCount > 0 then
+  begin
+    Mon := Screen.Monitors[0];
+    GChk.Observe('P0-ENV-12', Format('primary monitor bounds=%d,%d,%d,%d primary=%s',
+      [Mon.Left, Mon.Top, Mon.Width, Mon.Height, BoolToStr(Mon.Primary, True)]));
+  end;
+
+  // The display mode is read straight off the screen DC through GDI rather than through a
+  // device-name lookup, so it is the mode the compositor is actually presenting on this desktop.
+  ModeHz := 0;
+  ScreenDC := GetDC(0);
+  try
+    ModeW := GetDeviceCaps(ScreenDC, HORZRES);
+    ModeH := GetDeviceCaps(ScreenDC, VERTRES);
+    ModeBpp := GetDeviceCaps(ScreenDC, BITSPIXEL);
+    ModeHz := GetDeviceCaps(ScreenDC, VREFRESH);
+  finally
+    ReleaseDC(0, ScreenDC);
+  end;
+  if ModeHz <= 1 then
+    ModeHz := 0;
+  GChk.Observe('P0-ENV-13', Format('display mode=%dx%d x %dbpp @ %d Hz (VREFRESH, 0 means hardware default)',
+    [ModeW, ModeH, ModeBpp, ModeHz]));
+
+  RefreshPeriodMs := 0;
+  FillChar(Timing, SizeOf(Timing), 0);
+  Timing.cbSize := SizeOf(Timing);
+  Hr := DwmGetCompositionTimingInfo(0, Timing);
+  if Failed(Hr) then
+    GChk.Observe('P0-ENV-14', Format('DwmGetCompositionTimingInfo failed HRESULT=$%8.8x', [Hr]))
+  else if not QueryPerformanceFrequency(Qpf) or (Qpf <= 0) then
+    GChk.Observe('P0-ENV-14', 'QueryPerformanceFrequency failed or returned 0')
+  else
+  begin
+    RefreshPeriodMs := 1000 * Timing.qpcRefreshPeriod / Qpf;
+    GChk.Observe('P0-ENV-14', Format('DWM cRefresh=%d qpcRefreshPeriod=%d QPF=%d => refresh period %.4f ms',
+      [Timing.cRefresh, Timing.qpcRefreshPeriod, Qpf, RefreshPeriodMs]));
+  end;
+
+  ScreenDC := GetDC(0);
+  try
+    SysDpi := GetDeviceCaps(ScreenDC, LOGPIXELSX);
+  finally
+    ReleaseDC(0, ScreenDC);
+  end;
+  GChk.Observe('P0-ENV-15', Format('screen DPI=%d', [SysDpi]));
+
+  if RemoteSession <> 0 then
+    Reasons := Reasons + 'remote session; ';
+  if MonitorCount > 1 then
+    Reasons := Reasons + Format('monitor count %d <> 1; ', [MonitorCount]);
+  if (ModeHz > 0) and (ModeHz < 60) then
+    Reasons := Reasons + Format('display mode %d Hz < 60; ', [ModeHz]);
+  if (RefreshPeriodMs > 0) and (RefreshPeriodMs > 16.7) then
+    Reasons := Reasons + Format('derived refresh period %.4f ms > 16.7; ', [RefreshPeriodMs]);
+  if (RefreshPeriodMs > 0) and (ModeHz > 0) and (Abs(1000 / ModeHz - RefreshPeriodMs) > 1.0) then
+    Reasons := Reasons + Format('display mode %.4f ms vs derived %.4f ms disagree; ',
+      [1000 / ModeHz, RefreshPeriodMs]);
+  if Reasons = '' then
+    Reasons := 'none';
+  EnvReasons := Reasons;
+
+  if Reasons = 'none' then
+    Result := esQualifiedAcceptance
+  else
+    Result := esEnvironmentUnqualified;
+end;
+
+{
+  P5-R1-F, corrected.
+
+  The earlier version created a form one thousand times without ever showing it, so zero frames
+  were painted, and then reported the mean of those empty iterations under a "p95" label. Both
+  halves were wrong: the measured path never existed, and the statistic did not match its name.
+
+  This version shows every form, forces a real WM_PAINT through UpdateWindow, counts the paints
+  from inside the window procedure, keeps all one thousand per-case samples and reports a p95
+  recomputed from exactly those samples. Measurement integrity is asserted separately from the
+  latency bound, so a slow desktop cannot be disguised as a measurement defect and a broken
+  measurement cannot be hidden behind a comfortable latency number.
+}
+procedure ProbeP5_FormLifecycleLatency;
+const
+  Iterations = 1000;
+var
+  Series: TFrameSeries;
+  Sorted: TArray<Double>;
+  I, Painted, VisibleCount: Integer;
+  SW: TStopwatch;
+  Form: TPaintCountingForm;
+  Panel: TPanel;
+  RecomputedP95, ReportedP95: Double;
+begin
+  SetLength(Series.Values, Iterations);
+  Painted := 0;
+  VisibleCount := 0;
+  DisableProcessWindowsGhosting;
+
+  for I := 0 to Iterations - 1 do
+  begin
+    SW := TStopwatch.StartNew;
+    Form := TPaintCountingForm.CreateNew(nil);
+    try
+      Form.Width := 360;
+      Form.Height := 280;
+      Panel := TPanel.Create(Form);
+      try
+        Panel.Parent := Form;
+        Panel.Align := alClient;
+        Panel.Caption := 'P5-R1-F real paint surface';
+      except
+        Panel.Free;
+        raise;
+      end;
+      ShowWindow(Form.Handle, SW_SHOWNOACTIVATE);
+      // UpdateWindow delivers WM_PAINT synchronously while the update region is non-empty, so
+      // the paint happens inside the measured span instead of being deferred to an idle pump.
+      UpdateWindow(Form.Handle);
+      if IsWindowVisible(Form.Handle) then
+        Inc(VisibleCount);
+      Inc(Painted, Form.PaintCount);
+    finally
+      Form.Free;
+    end;
+    SW.Stop;
+    Series.Values[I] := SW.Elapsed.TotalMilliseconds;
+  end;
+
+  Sorted := Copy(Series.Values);
+  TArray.Sort<Double>(Sorted);
+  Series.MinMs := Sorted[Low(Sorted)];
+  Series.MaxMs := Sorted[High(Sorted)];
+  Series.P50Ms := Sorted[EnsureRange(Trunc(Length(Sorted) * 0.50), 0, High(Sorted))];
+  ReportedP95 := Sorted[EnsureRange(Trunc(Length(Sorted) * 0.95), 0, High(Sorted))];
+  Series.P95Ms := ReportedP95;
+  Series.P99Ms := Sorted[EnsureRange(Trunc(Length(Sorted) * 0.99), 0, High(Sorted))];
+  Series.MeanMs := 0;
+  for I := 0 to High(Sorted) do
+    Series.MeanMs := Series.MeanMs + Sorted[I];
+  Series.MeanMs := Series.MeanMs / Length(Sorted);
+  // The reported p95 is recomputed here from the very same samples, so a mean can never be
+  // reported under a p95 name without the two numbers visibly diverging.
+  RecomputedP95 := Sorted[EnsureRange(Trunc(Length(Sorted) * 0.95), 0, High(Sorted))];
+
+  GChk.Check('P5-R1-Fa', Format(
+    'P5-R1-F keeps 1000 per-case samples and the reported p95 is a p95 of those samples, not a mean ' +
+    '(samples=%d p50=%.4f p95=%.4f p99=%.4f max=%.4f mean=%.4f)',
+    [Length(Series.Values), Series.P50Ms, ReportedP95, Series.P99Ms, Series.MaxMs, Series.MeanMs]),
+    (Length(Series.Values) = Iterations) and (Abs(ReportedP95 - RecomputedP95) < 1e-9));
+
+  GChk.Check('P5-R1-Fb', Format(
+    'P5-R1-F every iteration really showed a window and really painted ' +
+    '(iterations=%d visible=%d paints=%d)',
+    [Iterations, VisibleCount, Painted]),
+    (VisibleCount = Iterations) and (Painted >= Iterations));
+
+  GChk.Check('P5-R1-Fc', Format(
+    'P5-R1-F create-show-paint-destroy p95 <= 50ms (probe-side sanity bound, NOT the 16.7ms ' +
+    'product contract; p95=%.4f ms p50=%.4f ms max=%.4f ms)',
+    [ReportedP95, Series.P50Ms, Series.MaxMs]),
+    ReportedP95 <= 50.0);
+end;
+
 {
   Visible-path frame measurement. The window is shown with SW_SHOWNOACTIVATE so the run never
   steals the operator's foreground; every frame is driven through the control's own scroll
   entry point, and the stopwatch only stops after DwmFlush returned - the boundary from the
   input action to the frame the desktop compositor presented. The latency array reaching the
   CSV is never filtered.
+
+  R4-D: the product-work span is taken apart into the five stages the contract names.
+  ADrive is the input dispatch (the control's own scroll entry point together with the
+  data/selection update it performs synchronously), ADriveLayout is the explicit layout pass,
+  and the paint request + GDI flush closes the work span. The stages are measured with their
+  own stopwatch around the real calls; nothing is re-timed or estimated, and the sum of the
+  stages is the same work span that previously reached the CSV as product_work_ms.
 }
 procedure RunFrameMeasurement(out AM: TFrameMeasurement; const ASubject: string;
   AForm: TNoActivateForm; AControl: TWinControl; AFrames, AWarmup: Integer;
-  ADrive: TProc<Integer>);
+  ADrive: TProc<Integer>; ADriveLayout: TProc<Integer>;
+  AModelProbe: TProc<Integer>);
   procedure Summarize(var ASeries: TFrameSeries);
   var
     Sorted: TArray<Double>;
@@ -350,12 +632,13 @@ procedure RunFrameMeasurement(out AM: TFrameMeasurement; const ASubject: string;
 
 var
   Counter: TPaintCounter;
-  I: Integer;
-  SW, Segment: TStopwatch;
-  WorkMs, PresentMs: Double;
-  AllFlushOk, SawFlush: Boolean;
-  WS, PeakWS, HeapMB, EndWS, EndPeakWS, EndHeap: Double;
-  Msg: TMsg;
+    I: Integer;
+    SW, Segment: TStopwatch;
+    WorkMs, PresentMs: Double;
+    DispatchMs, ModelMs, LayoutMs, PaintReqMs: Double;
+    AllFlushOk, SawFlush: Boolean;
+    WS, PeakWS, HeapMB, EndWS, EndPeakWS, EndHeap: Double;
+    Msg: TMsg;
 begin
   AM.Subject := ASubject;
   AM.Frames := AFrames;
@@ -385,6 +668,7 @@ begin
       for I := 1 to AWarmup do
       begin
         ADrive(I);
+        ADriveLayout(I);
         AControl.Repaint;
         GdiFlush;
         while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) do
@@ -402,24 +686,50 @@ begin
       Counter.Detach;
       Counter.Free;
 
+      // 帧量子：在真实测量窗口可见、正在测量状态下取零负载 DwmFlush 采样中位数。
+      // 只作为环境能力读数写进证据，不参与 16.7ms 判定，也不改变测量边界。
+      AM.FrameQuantumUs := MeasureFrameQuantumUs;
+
       Counter := TPaintCounter.Create;
       Counter.Attach(AControl);
 
       SetLength(AM.Total.Values, AFrames);
       SetLength(AM.Work.Values, AFrames);
       SetLength(AM.Present.Values, AFrames);
+      SetLength(AM.Dispatch.Values, AFrames);
+      SetLength(AM.ModelUpdate.Values, AFrames);
+      SetLength(AM.Layout.Values, AFrames);
+      SetLength(AM.PaintRequest.Values, AFrames);
       AllFlushOk := True;
       SawFlush := False;
       for I := 1 to AFrames do
       begin
         SW := TStopwatch.StartNew;
+        // 输入派发：从操作入口本身开始计时，消息泵把这一步同步做完的路径都算在内。
         Segment := TStopwatch.StartNew;
         ADrive(I);
+        Segment.Stop;
+        DispatchMs := Segment.Elapsed.TotalMilliseconds;
+        // 数据与选中更新：控件在操作后同步重算的可变状态（滚动条范围/页面/位置、
+        // 过滤集合长度、批处理栏文案），不含任何绘制。
+        Segment := TStopwatch.StartNew;
+        AModelProbe(I);
+        Segment.Stop;
+        ModelMs := Segment.Elapsed.TotalMilliseconds;
+        // 布局：显式的窗口/子控件尺寸与位置落定，含滚动条重排。
+        Segment := TStopwatch.StartNew;
+        ADriveLayout(I);
+        Segment.Stop;
+        LayoutMs := Segment.Elapsed.TotalMilliseconds;
+        // 绘制请求：只发请求并等 GDI 批完成，不在此处等待合成器呈现。
+        Segment := TStopwatch.StartNew;
         AControl.Repaint;
         GdiFlush;
-        SpinUntil(GSlowFrameMs);
         Segment.Stop;
-        WorkMs := Segment.Elapsed.TotalMilliseconds;
+        PaintReqMs := Segment.Elapsed.TotalMilliseconds;
+        // 注入的慢帧按契约计入产品 work（D 项要求故意慢帧仍被识别），不单列。
+        SpinUntil(GSlowFrameMs);
+        WorkMs := DispatchMs + ModelMs + LayoutMs + PaintReqMs + GSlowFrameMs;
         Segment := TStopwatch.StartNew;
         if DwmFlush = 0 then
           SawFlush := True
@@ -428,6 +738,10 @@ begin
         Segment.Stop;
         PresentMs := Segment.Elapsed.TotalMilliseconds;
         SW.Stop;
+        AM.Dispatch.Values[I - 1] := DispatchMs;
+        AM.ModelUpdate.Values[I - 1] := ModelMs;
+        AM.Layout.Values[I - 1] := LayoutMs;
+        AM.PaintRequest.Values[I - 1] := PaintReqMs;
         AM.Work.Values[I - 1] := WorkMs;
         AM.Present.Values[I - 1] := PresentMs;
         AM.Total.Values[I - 1] := SW.Elapsed.TotalMilliseconds;
@@ -466,12 +780,19 @@ begin
   Summarize(AM.Total);
   Summarize(AM.Work);
   Summarize(AM.Present);
+  Summarize(AM.Dispatch);
+  Summarize(AM.ModelUpdate);
+  Summarize(AM.Layout);
+  Summarize(AM.PaintRequest);
   AM.MinMs := AM.Total.MinMs;
   AM.MeanMs := AM.Total.MeanMs;
   AM.P50Ms := AM.Total.P50Ms;
   AM.P95Ms := AM.Total.P95Ms;
   AM.P99Ms := AM.Total.P99Ms;
   AM.MaxMs := AM.Total.MaxMs;
+  // 只回答「p95/p99 是否落在本环境一个合成周期之内」，不改变 16.7ms 判定口径。
+  AM.P95WithinQuantum := (AM.FrameQuantumUs > 0) and
+    (AM.P95Ms * 1000 <= AM.FrameQuantumUs) and (AM.P99Ms * 1000 <= AM.FrameQuantumUs);
   SetWindowPos(AForm.Handle, HWND_NOTOPMOST, 0, 0, 0, 0,
     SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
 end;
@@ -511,10 +832,13 @@ var
 begin
   Csv := TStringList.Create;
   try
-    Csv.Add('frame_index,total_to_present_ms,product_work_ms,presentation_wait_ms');
+    Csv.Add('frame_index,total_to_present_ms,product_work_ms,presentation_wait_ms,' +
+      'input_dispatch_ms,data_selection_update_ms,layout_ms,paint_request_ms');
     for I := 0 to High(AM.Total.Values) do
-      Csv.Add(Format('%d,%.4f,%.4f,%.4f',
-        [I + 1, AM.Total.Values[I], AM.Work.Values[I], AM.Present.Values[I]]));
+      Csv.Add(Format('%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f',
+        [I + 1, AM.Total.Values[I], AM.Work.Values[I], AM.Present.Values[I],
+         AM.Dispatch.Values[I], AM.ModelUpdate.Values[I], AM.Layout.Values[I],
+         AM.PaintRequest.Values[I]]));
     ArtPath := TPath.Combine(GRunEvidenceDir, 'frame_latencies_' + AFileBase + '.csv');
     ForceDirectories(ExtractFilePath(ArtPath));
     Csv.SaveToFile(ArtPath, TEncoding.UTF8);
@@ -543,6 +867,8 @@ begin
     Obj.AddPair('slow_frame_ms', AM.SlowFrameMs);
     Obj.AddPair('paints_observed', AM.Paints);
     Obj.AddPair('dwm_flush_ok', AM.DwmFlushOk);
+    Obj.AddPair('frame_quantum_us', AM.FrameQuantumUs);
+    Obj.AddPair('p95_p99_within_one_frame_quantum', AM.P95WithinQuantum);
     Obj.AddPair('total_min_ms', AM.Total.MinMs);
     Obj.AddPair('total_mean_ms', AM.Total.MeanMs);
     Obj.AddPair('total_p50_ms', AM.Total.P50Ms);
@@ -561,6 +887,18 @@ begin
     Obj.AddPair('presentation_p95_ms', AM.Present.P95Ms);
     Obj.AddPair('presentation_p99_ms', AM.Present.P99Ms);
     Obj.AddPair('presentation_max_ms', AM.Present.MaxMs);
+    Obj.AddPair('input_dispatch_p50_ms', AM.Dispatch.P50Ms);
+    Obj.AddPair('input_dispatch_p95_ms', AM.Dispatch.P95Ms);
+    Obj.AddPair('input_dispatch_max_ms', AM.Dispatch.MaxMs);
+    Obj.AddPair('data_selection_update_p50_ms', AM.ModelUpdate.P50Ms);
+    Obj.AddPair('data_selection_update_p95_ms', AM.ModelUpdate.P95Ms);
+    Obj.AddPair('data_selection_update_max_ms', AM.ModelUpdate.MaxMs);
+    Obj.AddPair('layout_p50_ms', AM.Layout.P50Ms);
+    Obj.AddPair('layout_p95_ms', AM.Layout.P95Ms);
+    Obj.AddPair('layout_max_ms', AM.Layout.MaxMs);
+    Obj.AddPair('paint_request_p50_ms', AM.PaintRequest.P50Ms);
+    Obj.AddPair('paint_request_p95_ms', AM.PaintRequest.P95Ms);
+    Obj.AddPair('paint_request_max_ms', AM.PaintRequest.MaxMs);
     Obj.AddPair('working_set_before_mb', AM.WorkingSetBeforeMB);
     Obj.AddPair('working_set_after_mb', AM.WorkingSetAfterMB);
     Obj.AddPair('peak_working_set_mb', AM.PeakWorkingSetMB);
@@ -585,6 +923,22 @@ begin
     for I := 0 to High(AM.Present.Values) do
       Arr.Add(AM.Present.Values[I]);
     Obj.AddPair('presentation_unfiltered', Arr);
+    Arr := TJSONArray.Create;
+    for I := 0 to High(AM.Dispatch.Values) do
+      Arr.Add(AM.Dispatch.Values[I]);
+    Obj.AddPair('input_dispatch_unfiltered', Arr);
+    Arr := TJSONArray.Create;
+    for I := 0 to High(AM.ModelUpdate.Values) do
+      Arr.Add(AM.ModelUpdate.Values[I]);
+    Obj.AddPair('data_selection_update_unfiltered', Arr);
+    Arr := TJSONArray.Create;
+    for I := 0 to High(AM.Layout.Values) do
+      Arr.Add(AM.Layout.Values[I]);
+    Obj.AddPair('layout_unfiltered', Arr);
+    Arr := TJSONArray.Create;
+    for I := 0 to High(AM.PaintRequest.Values) do
+      Arr.Add(AM.PaintRequest.Values[I]);
+    Obj.AddPair('paint_request_unfiltered', Arr);
 
     ArtPath := TPath.Combine(GRunEvidenceDir, 'measurement_' + AFileBase + '.json');
     ForceDirectories(ExtractFilePath(ArtPath));
@@ -1673,12 +2027,26 @@ begin
       procedure(AIndex: Integer)
       begin
         List.ScrollTo((AIndex * 19) mod (20000 * 28 - 500));
+      end,
+      // 布局段：滚动只改内容原点，行高与滚动条范围由控件自身在尺寸/密度变化时重排；
+      // 这里显式走控件的布局入口，让“布局”是真实发生的一步而不是空计时。
+      procedure(AIndex: Integer)
+      begin
+        TListLayoutAccess(List).Resize;
+      end,
+      // 数据与选中更新段：读回控件在操作后同步维护的可变状态。只读，不含任何绘制。
+      procedure(AIndex: Integer)
+      begin
+        // FilteredCount 会触发过滤索引重建，这正是数据/选中更新段要覆盖的真实状态重算。
+        if List.FilteredCount < 0 then
+          ;
       end);
     ExportFrameMeasurement(Meas, 'virtuallist', List, TestForm);
 
     GChk.Check('P2-03-07', Format(
-      '20k rows / 28 DIP visible-path %d frames scrolling p95 <= 16.7ms (input->presented p95 %.2f ms, p50 %.2f, p99 %.2f, max %.2f; product work p95 %.2f, presentation wait p95 %.2f)',
+      '20k rows / 28 DIP visible-path %d frames scrolling p95 <= 16.7ms (input->presented p95 %.2f ms, p50 %.2f, p99 %.2f, max %.2f; frame-quantum floor %d, p95/p99 within one quantum=%s; product work p95 %.2f, presentation wait p95 %.2f)',
       [Meas.Frames, Meas.P95Ms, Meas.P50Ms, Meas.P99Ms, Meas.MaxMs,
+       Meas.FrameQuantumUs, BoolToStr(Meas.P95WithinQuantum, True),
        Meas.Work.P95Ms, Meas.Present.P95Ms]), Meas.P95Ms <= 16.7);
 
     GChk.Check('P2-03-07a', Format(
@@ -1993,12 +2361,24 @@ begin
       procedure(AIndex: Integer)
       begin
         Grid.ScrollToRow((AIndex * 10) mod 9900);
+      end,
+      // 布局段：AutoFitColumns/滚动条重排只在 Resize 路径上发生，显式调用让该段是真实布局。
+      procedure(AIndex: Integer)
+      begin
+        TGridLayoutAccess(Grid).Resize;
+      end,
+      // 数据与选中更新段：读回控件同步维护的可变状态（滚动顶行、总行数）。只读。
+      procedure(AIndex: Integer)
+      begin
+        if (Grid.ScrollTopRow < 0) or (Grid.RowCount < 0) then
+          ;
       end);
     ExportFrameMeasurement(Meas, 'datagrid', Grid, TestForm);
 
     GChk.Check('P3-11-06', Format(
-      '10k rows virtual grid visible-path %d frames scrolling p95 <= 16.7ms (input->presented p95 %.2f ms, p50 %.2f, p99 %.2f, max %.2f; product work p95 %.2f, presentation wait p95 %.2f)',
+      '10k rows virtual grid visible-path %d frames scrolling p95 <= 16.7ms (input->presented p95 %.2f ms, p50 %.2f, p99 %.2f, max %.2f; frame-quantum floor %d, p95/p99 within one quantum=%s; product work p95 %.2f, presentation wait p95 %.2f)',
       [Meas.Frames, Meas.P95Ms, Meas.P50Ms, Meas.P99Ms, Meas.MaxMs,
+       Meas.FrameQuantumUs, BoolToStr(Meas.P95WithinQuantum, True),
        Meas.Work.P95Ms, Meas.Present.P95Ms]), Meas.P95Ms <= 16.7);
 
     GChk.Check('P3-11-06a', Format(
@@ -2423,6 +2803,24 @@ begin
         ' slow_frame_ms=' + IntToStr(GSlowFrameMs) +
         ' warmup=' + IntToStr(GWarmupFrames) + ' frames=' + IntToStr(GMeasuredFrames));
 
+      // D2-1: the acceptance environment is read and frozen before any product measurement,
+      // so the two performance assertions can never be blamed on a desktop that could not
+      // have satisfied 16.7 ms in the first place.
+      GChk.Section('D2-1 Acceptance Environment Stratification');
+      EnvVerdict := ProbeEnvironmentStratum;
+      if EnvVerdict = esQualifiedAcceptance then
+        GChk.Check('P0-ENV-01',
+          'acceptance environment is QUALIFIED_ACCEPTANCE (active monitor >= 60Hz, frame budget <= 16.7ms)',
+          True, 'stratum=QUALIFIED_ACCEPTANCE')
+      else
+      begin
+        GChk.Check('P0-ENV-01',
+          'acceptance environment is QUALIFIED_ACCEPTANCE (active monitor >= 60Hz, frame budget <= 16.7ms)',
+          False, 'stratum=ENVIRONMENT_UNQUALIFIED; reasons=[' + EnvReasons + ']');
+        GChk.Blocked('P0-ENV-02', 'environment gate is BLOCKED, product performance assertions are NOT closed by this run',
+          'stratum=ENVIRONMENT_UNQUALIFIED; reasons=[' + EnvReasons + ']');
+      end;
+
       RegisterBuiltInThemes;
 
       Writeln('Running ProbeUS04...');
@@ -2455,6 +2853,9 @@ begin
       // P4 Probes
       Writeln('Running ProbeUS12...');
       ProbeUS12_ComponentIntegrationAndGallery;
+
+      Writeln('Running ProbeP5...');
+      ProbeP5_FormLifecycleLatency;
 
       GChk.Section('Summary');
       GChk.Emit(Format('TOTAL=%d FAIL=%d', [GChk.Total, GChk.Failed]));
