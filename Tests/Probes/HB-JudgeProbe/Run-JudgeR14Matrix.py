@@ -496,6 +496,12 @@ def main() -> int:
                    "declared_count": 2, "declared_fail": 0,
                    "result": "PASS", "validation_ok": True, "run_exit": 0}))
         steps.append(control_step(
+            "ctl-legal-repeated-labels", "legal-repeated-labels",
+            expect_exit="zero", result="PASS", failures=0,
+            probe={"classification": "PASS", "build": "PASS",
+                   "declared_count": 3, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": True, "run_exit": 0}))
+        steps.append(control_step(
             "ctl-clean-fail", "clean-fail",
             probe={"classification": "TEST_FAILED", "build": "PASS",
                    "declared_count": 1, "declared_fail": 1,
@@ -570,12 +576,46 @@ def main() -> int:
             mutants={"status": "NOT_RUN", "accepted": False},
             mutants_enabled=True, mutant_dir=str(mutant_dir)))
 
+
+        # --- Same-line protocol controls (P1 rework) ----------------
+        steps.append(control_step(
+            "ctl-same-line-duplicate-summary", "same-line-duplicate-summary",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 2, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
+            "ctl-same-line-duplicate-result", "same-line-duplicate-result",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 2, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
+            "ctl-same-line-summary-result", "same-line-summary-result",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 2, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
+            "ctl-same-line-assert-after-result", "same-line-assert-after-result",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 2, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(control_step(
+            "ctl-same-line-duplicate-same-value", "same-line-duplicate-same-value",
+            probe={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                   "declared_count": 140, "declared_fail": 0,
+                   "result": "PASS", "validation_ok": False, "run_exit": 0}))
+
         # --- Consume protocol controls (isomorphic / 同构) ---
         steps.append(consume_control_step(
             "ctl-consume-legal-pass", "legal-pass", expect_exit="zero",
             result="PASS", failures=0,
             consume={"classification": "PASS", "build": "PASS",
                      "declared_count": 2, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": True, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-legal-repeated-labels", "legal-repeated-labels",
+            expect_exit="zero", result="PASS", failures=0,
+            consume={"classification": "PASS", "build": "PASS",
+                     "declared_count": 3, "declared_fail": 0,
                      "result": "PASS", "validation_ok": True, "run_exit": 0}))
         steps.append(consume_control_step(
             "ctl-consume-duplicate-same", "duplicate-same",
@@ -602,6 +642,71 @@ def main() -> int:
             consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
                      "declared_count": 1, "declared_fail": 0,
                      "result": "PASS", "validation_ok": False, "run_exit": 0}))
+
+
+        steps.append(consume_control_step(
+            "ctl-consume-same-line-duplicate-summary", "same-line-duplicate-summary",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 2, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-same-line-duplicate-result", "same-line-duplicate-result",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 2, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-same-line-summary-result", "same-line-summary-result",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 2, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-same-line-assert-after-result", "same-line-assert-after-result",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 2, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-same-line-duplicate-same-value", "same-line-duplicate-same-value",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 140, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+
+        # Consume gap-fill: the cross-line negatives already proven on Probe.
+        steps.append(consume_control_step(
+            "ctl-consume-contradictory", "contradictory",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 2, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-summary-result-mismatch", "summary-result-mismatch",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 1, "declared_fail": 0,
+                     "result": "FAIL", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-inflated", "inflated",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 140, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-no-summary", "no-summary",
+            consume={"classification": "NO_SUMMARY", "build": "PASS",
+                     "validation_ok": False, "run_exit": 0}))
+        steps.append(consume_control_step(
+            "ctl-consume-exit-mismatch", "exit-mismatch",
+            consume={"classification": "PROTOCOL_MISMATCH", "build": "PASS",
+                     "declared_count": 1, "declared_fail": 0,
+                     "result": "PASS", "validation_ok": False, "run_exit": 7}))
+        steps.append(consume_control_step(
+            "ctl-consume-timeout", "timeout", timeout=20,
+            consume={"classification": "TIMED_OUT", "build": "PASS",
+                     "validation_ok": False}))
+        steps.append(consume_control_step(
+            "ctl-consume-native-142", "native-142",
+            consume={"classification": "NATIVE_EXCEPTION", "build": "PASS",
+                     "validation_ok": False}))
+        steps.append(consume_control_step(
+            "ctl-consume-native-0005", "native-0005",
+            consume={"classification": "NATIVE_EXCEPTION", "build": "PASS",
+                     "validation_ok": False}))
 
         # --- Mutant negative: legal baseline -> real mutant started -> 3 lines claiming 140 rejected ---
         steps.append(control_step(

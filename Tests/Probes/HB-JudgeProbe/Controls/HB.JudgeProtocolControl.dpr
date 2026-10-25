@@ -1,4 +1,4 @@
-﻿program HB.JudgeProtocolControl;
+program HB.JudgeProtocolControl;
 
 {$APPTYPE CONSOLE}
 
@@ -74,6 +74,19 @@ begin
     Emit('[PASS] ctl-a');
     Emit('[PASS] ctl-b');
     Emit(LTag + '=2 FAIL=0');
+    Emit('RESULT: PASS');
+    Halt(0);
+  end;
+
+  // Legal repeated assertion labels with a free descriptive tail: the same-line rule
+  // must stay invisible here, otherwise the real Probe output (140 assertions,
+  // 113 distinct labels) would be rejected wholesale.
+  if LMode = 'legal-repeated-labels' then
+  begin
+    Emit('[PASS] ctl-a');
+    Emit('[PASS] ctl-a');
+    Emit('[PASS] ctl-a    repeated label, free descriptive tail');
+    Emit(LTag + '=3 FAIL=0');
     Emit('RESULT: PASS');
     Halt(0);
   end;
@@ -185,6 +198,55 @@ begin
       Emit('RESULT: PASS');
       Halt(0);
     end;
+  end;
+
+
+  // --- Same-line protocol violations (P1 rework) ---------------------
+  // Each of these puts two protocol items, or a protocol item plus
+  // appended content, on ONE line. A parser that searches per line and
+  // keeps the first match banks a legal prefix and signs PASS.
+  if LMode = 'same-line-duplicate-summary' then
+  begin
+    Emit('[PASS] ctl-a');
+    Emit('[PASS] ctl-b');
+    Emit(LTag + '=2 FAIL=0 ' + LTag + '=140 FAIL=1');
+    Emit('RESULT: PASS');
+    Halt(0);
+  end;
+
+  if LMode = 'same-line-duplicate-result' then
+  begin
+    Emit('[PASS] ctl-a');
+    Emit('[PASS] ctl-b');
+    Emit(LTag + '=2 FAIL=0');
+    Emit('RESULT: PASS RESULT: FAIL');
+    Halt(0);
+  end;
+
+  if LMode = 'same-line-summary-result' then
+  begin
+    Emit('[PASS] ctl-a');
+    Emit('[PASS] ctl-b');
+    Emit(LTag + '=2 FAIL=0 RESULT: PASS');
+    Halt(0);
+  end;
+
+  if LMode = 'same-line-assert-after-result' then
+  begin
+    Emit('[PASS] ctl-a');
+    Emit('[PASS] ctl-b');
+    Emit(LTag + '=2 FAIL=0');
+    Emit('RESULT: PASS [FAIL] ctl-x | appended');
+    Halt(0);
+  end;
+
+  if LMode = 'same-line-duplicate-same-value' then
+  begin
+    Emit('[PASS] ctl-a');
+    Emit('[PASS] ctl-b');
+    Emit(LTag + '=140 FAIL=0 ' + LTag + '=2 FAIL=0');
+    Emit('RESULT: PASS');
+    Halt(0);
   end;
 
   if LMode = 'no-summary' then

@@ -420,6 +420,147 @@ def main() -> int:
                  e["classification"] == "PROTOCOL_MISMATCH",
                  json.dumps(e["validation"]["failures"]))
 
+
+        # 13. Same-line duplicate summary (Probe TOTAL): the master's P1
+        # counterexample. Per-line search consumed only the first match, so
+        # TOTAL=2 FAIL=0 was banked from a line carrying two declarations.
+        sl_dup_summary_text = (
+            "[PASS] ctl-a\r\n[PASS] ctl-b\r\n"
+            "TOTAL=2 FAIL=0 TOTAL=140 FAIL=1\r\n"
+            "RESULT: PASS\r\n"
+        )
+        e = make_custom_entry(sl_dup_summary_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-same-line-duplicate-summary",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 14. Same-line duplicate RESULT (Probe TOTAL): the master's second P1
+        # counterexample. result_count must be 2, not the single first match.
+        sl_dup_result_text = (
+            "[PASS] ctl-a\r\n[PASS] ctl-b\r\n"
+            "TOTAL=2 FAIL=0\r\n"
+            "RESULT: PASS RESULT: FAIL\r\n"
+        )
+        e = make_custom_entry(sl_dup_result_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-same-line-duplicate-result",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 15. Same-line summary next to RESULT (Probe TOTAL): two distinct
+        # protocol items concatenated on one protocol line.
+        sl_sum_result_text = (
+            "[PASS] ctl-a\r\n[PASS] ctl-b\r\n"
+            "TOTAL=2 FAIL=0 RESULT: PASS\r\n"
+        )
+        e = make_custom_entry(sl_sum_result_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-same-line-summary-result",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 16. Assertion appended after a legal RESULT on the same line
+        # (Probe TOTAL): an anchored assertion cannot own the RESULT line, so
+        # the line is neither an assertion line nor a complete RESULT line.
+        sl_assert_after_result_text = (
+            "[PASS] ctl-a\r\n[PASS] ctl-b\r\n"
+            "TOTAL=2 FAIL=0\r\n"
+            "RESULT: PASS [FAIL] ctl-x | appended\r\n"
+        )
+        e = make_custom_entry(sl_assert_after_result_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-same-line-assert-after-result",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 17. Same-line same-value duplicates in the opposite order
+        # (Probe TOTAL): no legal prefix may be truncated to sign a PASS.
+        sl_dup_same_value_text = (
+            "[PASS] ctl-a\r\n[PASS] ctl-b\r\n"
+            "TOTAL=140 FAIL=0 TOTAL=2 FAIL=0\r\n"
+            "RESULT: PASS\r\n"
+        )
+        e = make_custom_entry(sl_dup_same_value_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.reject-same-line-duplicate-same-value",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 18. CONSUME isomorphic: same-line duplicate summary (SCENARIOS)
+        sl_consume_dup_summary_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=1 FAIL=0 SCENARIOS=11 FAIL=1\r\n"
+            "RESULT: PASS\r\n"
+        )
+        e = make_custom_entry(sl_consume_dup_summary_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.reject-same-line-duplicate-summary",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 19. CONSUME isomorphic: same-line duplicate RESULT (SCENARIOS)
+        sl_consume_dup_result_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=1 FAIL=0\r\n"
+            "RESULT: PASS RESULT: FAIL\r\n"
+        )
+        e = make_custom_entry(sl_consume_dup_result_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.reject-same-line-duplicate-result",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 20. CONSUME isomorphic: same-line summary next to RESULT (SCENARIOS)
+        sl_consume_sum_result_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=1 FAIL=0 RESULT: PASS\r\n"
+        )
+        e = make_custom_entry(sl_consume_sum_result_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.reject-same-line-summary-result",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 21. CONSUME isomorphic: assertion appended after a legal RESULT on
+        # the same line (SCENARIOS)
+        sl_consume_assert_after_result_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=1 FAIL=0\r\n"
+            "RESULT: PASS [FAIL] S2.item | appended\r\n"
+        )
+        e = make_custom_entry(sl_consume_assert_after_result_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.reject-same-line-assert-after-result",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 22. CONSUME isomorphic: same-line same-value duplicates, reversed
+        # order (SCENARIOS)
+        sl_consume_dup_same_value_text = (
+            "[PASS] S1.item\r\n"
+            "SCENARIOS=11 FAIL=0 SCENARIOS=1 FAIL=0\r\n"
+            "RESULT: PASS\r\n"
+        )
+        e = make_custom_entry(sl_consume_dup_same_value_text, CONSUME_SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.consume.reject-same-line-duplicate-same-value",
+                 e["classification"] == "PROTOCOL_MISMATCH",
+                 json.dumps(e["validation"]["failures"]))
+
+        # 23. Control: a legal repeated assertion label on its own line stays a
+        # multiset. Same-line rejection must never kill legal repeats.
+        sl_control_repeat_text = (
+            "[PASS] V-1.1    DeepBase.Judge.Types: no VCL/FMX or unknown units\r\n"
+            "[PASS] V-1.1    DeepBase.Judge.Types: no VCL/FMX or unknown units\r\n"
+            "TOTAL=2 FAIL=0\r\nRESULT: PASS\r\n"
+        )
+        e = make_custom_entry(sl_control_repeat_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.allow-same-line-free-descriptive-tail",
+                 e["classification"] == "PASS" and
+                 e["parsed"]["statuses"].get("V-1.1") == ["PASS", "PASS"],
+                 str(e["parsed"]["statuses"].get("V-1.1")))
+
+        # 24. Control: a descriptive tail carrying no protocol marker is legal.
+        sl_control_tail_text = (
+            "[PASS] T02c-cancelled cancelled request is refused by the exported query\r\n"
+            "TOTAL=1 FAIL=0\r\nRESULT: PASS\r\n"
+        )
+        e = make_custom_entry(sl_control_tail_text, SUMMARY, exit_code=0)
+        ck.check("UNIT", "protocol.allow-descriptive-tail-without-marker",
+                 e["classification"] == "PASS",
+                 json.dumps(e["validation"]["failures"]))
+
         # ---------------- [UNIT] mutant contract -------------------------
         base = make_entry(["E12", "R3E", "J03", "J03b"], [])
         good = make_entry(["E12", "J03", "J03b"], ["R3E"], exit_code=1)

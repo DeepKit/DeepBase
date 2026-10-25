@@ -405,12 +405,27 @@ def parse_results(text: str, summary_pattern: str) -> dict:
     summary_matches: list[tuple[int, int, int, str]] = []
     result_matches: list[tuple[int, str, str]] = []
     assertion_lines: list[tuple[int, str, str]] = []
+    same_line_conflicts: list[str] = []
+    summary_same_line = False
+    result_same_line = False
 
     lines = text.splitlines()
     for line_no, line in enumerate(lines):
         m = ASSERTION_LINE.match(line)
         if m:
             verdict, ident = m.group(1), m.group(2)
+            # An assertion line may carry a free descriptive tail, but never a
+            # second protocol marker: "[PASS] x RESULT: PASS" would otherwise
+            # bank one legal assertion and one legal result from a single line.
+            tail = line[m.end():]
+            tail_summary = summary_re.search(tail)
+            tail_result = RESULT_LINE.search(tail)
+            if tail_summary or tail_result:
+                same_line_conflicts.append(
+                    f"line {line_no + 1}: assertion line carries an embedded "
+                    f"protocol marker: {line.strip()!r}")
+                summary_same_line = summary_same_line or bool(tail_summary)
+                result_same_line = result_same_line or bool(tail_result)
             assertion_lines.append((line_no, verdict, ident))
             statuses.setdefault(ident, []).append(verdict)
             if verdict == "PASS":
@@ -420,16 +435,39 @@ def parse_results(text: str, summary_pattern: str) -> dict:
                 failed.append(ident)
             continue
 
+        summary_hits = list(summary_re.finditer(line))
+        result_hits = list(RESULT_LINE.finditer(line))
+        if not summary_hits and not result_hits:
+            if line.startswith("[ERROR]"):
+                error_lines += 1
+            continue
+
         if line.startswith("[ERROR]"):
             error_lines += 1
 
-        sm = summary_re.search(line)
-        if sm:
-            summary_matches.append((line_no, int(sm.group(1)), int(sm.group(2)), line.strip()))
-
-        rm = RESULT_LINE.search(line)
-        if rm:
-            result_matches.append((line_no, rm.group(1), line.strip()))
+        # A protocol line is exactly one protocol item and nothing else. Two
+        # summaries, two results, a summary next to a result, or any appended
+        # text make the line illegal as a whole: it is rejected, never
+        # truncated to its legal prefix to sign a PASS.
+        stripped = line.strip()
+        well_formed = (
+            (len(summary_hits) == 1 and not result_hits
+             and stripped == summary_hits[0].group(0))
+            or (len(result_hits) == 1 and not summary_hits
+                and stripped == result_hits[0].group(0))
+        )
+        if not well_formed:
+            same_line_conflicts.append(
+                f"line {line_no + 1}: protocol line is not exactly one "
+                f"protocol item: {stripped!r}")
+            if summary_hits:
+                summary_same_line = True
+            if result_hits:
+                result_same_line = True
+        for sm in summary_hits:
+            summary_matches.append((line_no, int(sm.group(1)), int(sm.group(2)), stripped))
+        for rm in result_hits:
+            result_matches.append((line_no, rm.group(1), stripped))
 
     first_summary_line = summary_matches[0][0] if summary_matches else None
     first_result_line = result_matches[0][0] if result_matches else None
@@ -462,6 +500,10 @@ def parse_results(text: str, summary_pattern: str) -> dict:
         "result_count": len(result_matches),
         "trailing_assertions": trailing_assertions,
         "summary_before_result": summary_before_result,
+        "summary_same_line": summary_same_line,
+        "result_same_line": result_same_line,
+        "same_line_conflict": bool(same_line_conflicts),
+        "same_line_conflicts": same_line_conflicts,
         "summary_matches": summary_matches,
         "result_matches": result_matches,
     }
@@ -502,6 +544,8 @@ def validate_run(rec: dict, parsed: dict | None) -> dict:
             parsed["declared_fail"] == fail_count,
         "result_present": result_count > 0 and parsed["result"] in ("PASS", "FAIL"),
         "result_unique": result_count == 1,
+        "summary_full_line": not parsed.get("summary_same_line"),
+        "result_full_line": not parsed.get("result_same_line"),
         "summary_before_result": parsed.get("summary_before_result") is True,
         "result_matches_fail":
             (parsed["result"] == "PASS") == (fail_count == 0),
