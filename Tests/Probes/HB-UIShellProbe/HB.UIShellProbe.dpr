@@ -2674,19 +2674,16 @@ var
       Result := '<none>';
   end;
 
-  function StageIds(const AIds: array of string): Boolean;
+  procedure StageIds(const AIds: array of string);
   var
     J: Integer;
   begin
-    Result := False;
     List.BeginReplaceItems;
     for J := 0 to High(AIds) do
       List.AddItem(AIds[J], 'grp', 'grp', 'title ' + AIds[J], 'summary ' + AIds[J], '',
         btBrand, 'Active', nil, ssSquare);
     List.EndReplaceItems;
-    Result := True;
   end;
-
   procedure Reset(const ACount: Integer; const ASelect, AFocus: Integer; const AScroll: Integer);
   var
     J: Integer;
@@ -2853,7 +2850,6 @@ begin
     // 4. 空集合 / 重复 ID / 空 ID / 异常回滚
     // =====================================================================
     Reset(30, 5, 7, 280);
-    ScrollBefore := List.ScrollOffset;
     List.ReplaceItems(nil);
     GChk.Check('P2-03-22a',
       'empty set: zero rows, every removed key leaves the selection model, focus and scroll reset',
@@ -2891,9 +2887,12 @@ begin
       (List.SelectionManager.TotalSelectedCount = TotalBefore) and
       List.SelectionManager.IsChecked(Key('r05')));
     // 失败之后列表仍可正常使用：事务已收口，不是永久暂存态。
+    StageIds(['s0', 's1', 's2']);
     GChk.Check('P2-03-22f', 'the list is fully usable after a failed replacement',
-      StageIds(['s0', 's1', 's2']) and (List.Items.Count = 3) and
-      (TitleAt(0) = 'title s0') and (not List.InReplaceTransaction));
+      (List.Items.Count = 3) and (TitleAt(0) = 'title s0') and
+      (not List.InReplaceTransaction) and (List.SelectionManager.TotalSelectedCount = 0),
+      Format('items=%d checked=%d', [List.Items.Count,
+        List.SelectionManager.TotalSelectedCount]));
 
     // =====================================================================
     // 5. 勾选：存活 / 删除 / 仅被过滤（hidden selected）
@@ -3048,7 +3047,6 @@ begin
       (List.Items.Count = 1) and (TitleAt(0) = 'title n0') and (not List.InReplaceTransaction));
 
     Reset(30, 5, 7, 280);
-    ScrollBefore := List.ScrollOffset;
     LiveCount := List.Items.Count;
     ExCaught := False;
     ExMsg := '';
