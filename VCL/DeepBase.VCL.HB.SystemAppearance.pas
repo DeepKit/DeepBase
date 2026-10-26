@@ -36,9 +36,39 @@ uses
   // 自有消息窗口一条路径，功能不因缺少 Application 而报错。
   Vcl.Forms;
 
+const
+  /// <summary>
+  /// 稳定窗长度（毫秒）。相反读数必须从首次出现起持续这么久才被采纳为真实转移。
+  /// 提至 interface：审计器需要用它推进注入时钟，且它本身是契约的一部分。
+  /// </summary>
+  HC_STABILITY_WINDOW_MS = 2000;
+
 type
   /// <summary>系统高对比的权威状态。hcmUnknown 表示这一轮读不出来，不是"关闭"。</summary>
   THbHighContrastMode = (hcmUnknown, hcmOff, hcmOn);
+
+  /// <summary>
+  /// 系统状态读取 seam。生产端读 SPI_GETHIGHCONTRAST；测试端注入脚本序列，
+  /// 因此自动化完全不触碰操作系统设置。
+  /// </summary>
+  THbSystemModeReader = reference to function: THbHighContrastMode;
+
+  /// <summary>
+  /// 系统颜色读取 seam。返回 HB 关注的三个索引处的 COLORREF，供调色板指纹使用。
+  /// </summary>
+  THbSystemColorReader = reference to function(AIndex: Integer): COLORREF;
+
+  /// <summary>
+  /// 单调时钟 seam。返回毫秒。测试端用它驱动"稳定窗"而不做真实 sleep，
+  /// 因此反例可以在零等待内复现。
+  /// </summary>
+  THbMonotonicClockMs = reference to function: UInt64;
+
+  /// <summary>
+  /// 消息投递 seam。生产端由消息窗口/主窗口钩子触发；测试端直接调用，
+  /// 因此不需要创建任何窗口就能驱动状态机。
+  /// </summary>
+  THbSettingChangeNotify = reference to procedure;
 
   /// <summary>协调器的可观测计数。审计只读这些数，不修改任何产品路径。</summary>
   THbSystemAppearanceDiagnostics = record
@@ -53,12 +83,21 @@ type
     AppliedMode: THbHighContrastMode;
     UserThemeIdAtApply: string;
     LastError: string;
+    /// <summary>进入稳定窗待决状态的次数（一次延迟复核安排一次）。</summary>
+    PendingConfirmations: Integer;
+    /// <summary>稳定窗内被判定为"瞬时抖动"而丢弃的候选读数次数。</summary>
+    RejectedTransients: Integer;
+    /// <summary>已安排的延迟复核次数（每次待决一次，稳定态不轮询）。</summary>
+    ScheduledRechecks: Integer;
+    /// <summary>测试端注入的时钟当前读数，便于审计核对时序。</summary>
+    InjectedClockMs: UInt64;
+    /// <summary>测试端注入的读取序列是否仍有余量。</summary>
+    InjectedReadsRemaining: Integer;
   end;
 
   THbSystemAppearance = class
   private
     class function ReadSystemMode: THbHighContrastMode; static;
-    class function ConfirmTransition(ACandidate: THbHighContrastMode): Boolean; static;
     class function PaletteStamp: TArray<COLORREF>; static;
     class function StampMatches: Boolean; static;
     class procedure RememberStamp; static;
@@ -67,12 +106,34 @@ type
     class procedure RestoreUserAppearance; static;
     class procedure EnsureMessageWindow; static;
     class procedure DestroyMessageWindow; static;
+    /// <summary>稳定窗：相反读数必须持续到窗尾才采纳。返回是否已稳定。</summary>
+    class function StabilityWindowElapsed: Boolean; static;
+    class function NowMs: UInt64; static;
+    class procedure ScheduleDelayedRecheck; static;
+    class procedure CancelDelayedRecheck; static;
   public
     class procedure EnsureStarted; static;
     class procedure EnsureStopped; static;
 
     /// <summary>唯一协调入口：读权威系统状态，按需应用/撤回/空转。</summary>
     class procedure Coordinate; static;
+
+    /// <summary>
+    /// 安装测试 seam。四个参数都可为 nil：nil 表示该维度继续走生产端实现。
+    /// 安装后协调器完全不碰操作系统，测试端用脚本序列驱动。
+    /// </summary>
+    class procedure InstallTestSeams(AModeReader: THbSystemModeReader;
+      AColorReader: THbSystemColorReader; AClockMs: THbMonotonicClockMs;
+      ANotify: THbSettingChangeNotify); static;
+    /// <summary>卸下测试 seam，恢复生产端实现。</summary>
+    class procedure RemoveTestSeams; static;
+    /// <summary>
+    /// 测试端专用：把协调器重置到"未启动、未应用、无待决"的干净状态，并清零计数。
+    /// 不碰操作系统、不恢复用户主题（那正是反例之间要隔离的东西）。
+    /// </summary>
+    class procedure ResetForTest; static;
+    /// <summary>推进注入时钟并触发一次延迟复核（测试端专用，不碰操作系统）。</summary>
+    class procedure FireDelayedRecheck; static;
 
     /// <summary>主窗口消息钩子：仅在自有消息窗口失效时兜底重建并补收一次协调。
     /// 签名必须是 `function(var Message: TMessage): Boolean of object`：
@@ -101,6 +162,8 @@ const
   // 状态未变时的最小协调间隔（毫秒）。批量创建顶层窗口会让每个窗口都触发一次
   // WM_SETTINGCHANGE；没有这条节流，生命周期基准会被自己的窗口创建拖慢一个数量级。
   HC_MIN_COORDINATE_INTERVAL_MS = 250;
+  // 稳定窗到尾时的一次性复核定时器 ID。窗内只会有一个，到点即取消。
+  HC_RECHECK_TIMER_ID = 2;
   // 调色板指纹取这三项：它们决定整套派生的形态（表面/墨色/强调色），
   // 任一变化都必须重新派生，否则用户在高对比开启时换一套高对比主题不会生效。
   StampColorIndex: array[0..2] of Integer = (COLOR_WINDOW, COLOR_WINDOWTEXT, COLOR_HIGHLIGHT);
@@ -129,6 +192,21 @@ var
   GSelfHealPending: Boolean = False;
   // 上一次真正读取系统状态的时刻，用于状态未变时的节流。
   GLastCoordinateTick: UInt64 = 0;
+  // ---- 测试 seam（D6-1.2）：nil 表示该维度走生产端 -------------------------------
+  GModeReader: THbSystemModeReader = nil;
+  GColorReader: THbSystemColorReader = nil;
+  GClockMs: THbMonotonicClockMs = nil;
+  GNotify: THbSettingChangeNotify = nil;
+  GInjectedReadsRemaining: Integer = 0;
+  // ---- 稳定窗（D6-1.4）---------------------------------------------------------
+  // 相反读数必须先持续 HC_STABILITY_WINDOW_MS 才被采纳。窗口起点由注入时钟记录，
+  // 因此"持续"是可验证的单调时间，不是两次紧邻读取。
+  GPendingMode: THbHighContrastMode = hcmUnknown;
+  GPendingSinceMs: UInt64 = 0;
+  GPendingActive: Boolean = False;
+  GPendingConfirmations: Integer = 0;
+  GRejectedTransients: Integer = 0;
+  GScheduledRechecks: Integer = 0;
 
 // 消息窗口自愈：外部销毁消息窗口后，由窗口过程的 WM_DESTROY 同步调用。
 // 必须是模块级过程且前向声明：Delphi 不允许类方法前向声明，而窗口过程位于类实现之前，
@@ -156,6 +234,14 @@ begin
         GWindow := 0;
         GSelfHealPending := True;
       end;
+    WM_TIMER:
+      if AWParam = HC_RECHECK_TIMER_ID then
+      begin
+        // 稳定窗到尾的一次性复核：窗内只会有这一个定时器，到点即由 Coordinate 取消。
+        KillTimer(AHwnd, HC_RECHECK_TIMER_ID);
+        THbSystemAppearance.Coordinate;
+        Exit;
+      end;
   end;
   Result := DefWindowProc(AHwnd, AMsg, AWParam, ALParam);
 end;
@@ -175,6 +261,16 @@ begin
   THbSystemAppearance.EnsureStopped;
 end;
 
+// 模块级辅助：把模式枚举转成可读名字，供诊断信息使用。
+function HcModeName(AMode: THbHighContrastMode): string;
+begin
+  case AMode of
+    hcmUnknown: Result := 'unknown';
+    hcmOff:     Result := 'off';
+    hcmOn:      Result := 'on';
+  end;
+end;
+
 
 
 class function THbSystemAppearance.ReadSystemMode: THbHighContrastMode;
@@ -182,6 +278,14 @@ var
   HC: THighContrastW;
   Ok: Boolean;
 begin
+  // 测试 seam 优先：安装后完全不碰 SPI，测试端用脚本序列驱动状态机。
+  if Assigned(GModeReader) then
+  begin
+    if GInjectedReadsRemaining > 0 then
+      Dec(GInjectedReadsRemaining);
+    Exit(GModeReader);
+  end;
+
   if GInjectQueryFailure then
   begin
     Inc(GQueryFailures);
@@ -205,30 +309,100 @@ begin
     Result := hcmOff;
 end;
 
-// 只在"准备做一次真实转移"之前调它。Windows 对同一次设置变更会发出多条
-// WM_SETTINGCHANGE，其中先到的那几条里 SPI 还可能返回上一次的状态；把这种抖动当成
-// 事实就会触发一次多余转移，把刚应用好的模式又覆盖回旧值（实测表现为"重复 ON 之后
-// appliedMode 掉回 OFF、transitions 多一次"）。
-// 这里要求候选值与当前已应用模式不同，且连续两次读取都给同一个候选值，才认定这是一次
-// 真实转移。候选值等于当前模式时不是转移，直接放行，保持普通读取的快速路径。
-class function THbSystemAppearance.ConfirmTransition(ACandidate: THbHighContrastMode): Boolean;
-var
-  HC: THighContrastW;
-  I, Same: Integer;
+// 稳定窗判据（D6-1.4）。相反读数必须从首次出现起持续 HC_STABILITY_WINDOW_MS 才被
+// 采纳。用单调时钟度量"持续"，因此它不是两次紧邻读取冒充的稳定；D4 实测本机存在约
+// 1600ms 的系统瞬态，窗长 2000ms 必须大于它。
+// 窗内读数回到当前已应用模式 => 这一次相反读数是瞬态，丢弃并取消待决。
+class function THbSystemAppearance.StabilityWindowElapsed: Boolean;
 begin
-  if (ACandidate = hcmUnknown) or (ACandidate = GMode) then
-    Exit(True);
-  Same := 0;
-  for I := 1 to 2 do
-  begin
-    FillChar(HC, SizeOf(HC), 0);
-    HC.cbSize := SizeOf(THighContrastW);
-    if not SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(HC), @HC, 0) then
-      Exit(False);
-    if ((HC.dwFlags and HCF_HIGHCONTRASTON) <> 0) = (ACandidate = hcmOn) then
-      Inc(Same);
-  end;
-  Result := Same = 2;
+  Result := (NowMs - GPendingSinceMs) >= HC_STABILITY_WINDOW_MS;
+end;
+
+class function THbSystemAppearance.NowMs: UInt64;
+begin
+  if Assigned(GClockMs) then
+    Exit(GClockMs);
+  Result := GetTickCount64;
+end;
+
+class procedure THbSystemAppearance.InstallTestSeams(AModeReader: THbSystemModeReader;  AColorReader: THbSystemColorReader; AClockMs: THbMonotonicClockMs;
+  ANotify: THbSettingChangeNotify);
+begin
+  GModeReader := AModeReader;
+  GColorReader := AColorReader;
+  GClockMs := AClockMs;
+  GNotify := ANotify;
+  GInjectedReadsRemaining := 0;
+  // 装上 seam 后不再需要消息窗口：测试端直接驱动 Coordinate，不创建任何窗口，
+  // 因此自动测试对老板桌面零干扰（D6-Q）。
+  DestroyMessageWindow;
+  CancelDelayedRecheck;
+end;
+
+class procedure THbSystemAppearance.RemoveTestSeams;
+begin
+  GModeReader := nil;
+  GColorReader := nil;
+  GClockMs := nil;
+  GNotify := nil;
+  GInjectedReadsRemaining := 0;
+  CancelDelayedRecheck;
+end;
+
+class procedure THbSystemAppearance.ResetForTest;
+begin
+  // 只重置本单元自己的状态：不摘 THbTheme 上的系统外观钩子（那属于产品侧，且摘了会
+  // 让后续反例的 revision 基准随主题恢复而漂移），不改用户主题，不碰操作系统。
+  RemoveTestSeams;
+  GStarted := False;
+  GWindow := 0;
+  GClassAtom := 0;
+  GMode := hcmUnknown;
+  GUserThemeIdAtApply := '';
+  GDerivedValid := False;
+  GStampValid := False;
+  GCoordinationPasses := 0;
+  GQueryFailures := 0;
+  GNoOpPasses := 0;
+  GAppliedTransitions := 0;
+  GPaletteRedrives := 0;
+  GWindowCreations := 0;
+  GLastError := '';
+  GInjectQueryFailure := False;
+  GInCoordinate := False;
+  GSelfHealPending := False;
+  GLastCoordinateTick := 0;
+  GPendingActive := False;
+  GPendingMode := hcmUnknown;
+  GPendingSinceMs := 0;
+  GPendingConfirmations := 0;
+  GRejectedTransients := 0;
+  GScheduledRechecks := 0;
+end;
+
+class procedure THbSystemAppearance.ScheduleDelayedRecheck;
+begin
+  // 只在转移待决时安排一次性复核：稳定态不安排，因此不存在永久 200/250ms 轮询。
+  Inc(GScheduledRechecks);
+  if Assigned(GNotify) then
+    GNotify
+  else if GWindow <> 0 then
+    SetTimer(GWindow, HC_RECHECK_TIMER_ID, HC_STABILITY_WINDOW_MS, nil);
+end;
+
+class procedure THbSystemAppearance.CancelDelayedRecheck;
+begin
+  GPendingActive := False;
+  GPendingMode := hcmUnknown;
+  GPendingSinceMs := 0;
+  if (GWindow <> 0) and not Assigned(GNotify) then
+    KillTimer(GWindow, HC_RECHECK_TIMER_ID);
+end;
+
+class procedure THbSystemAppearance.FireDelayedRecheck;
+begin
+  // 测试端专用：推进注入时钟后调用，等价于生产端定时器到点。不碰操作系统。
+  Coordinate;
 end;
 
 class function THbSystemAppearance.PaletteStamp: TArray<COLORREF>;
@@ -237,7 +411,10 @@ var
 begin
   SetLength(Result, Length(StampColorIndex));
   for I := 0 to High(StampColorIndex) do
-    Result[I] := GetSysColor(StampColorIndex[I]);
+    if Assigned(GColorReader) then
+      Result[I] := GColorReader(StampColorIndex[I])
+    else
+      Result[I] := GetSysColor(StampColorIndex[I]);
 end;
 
 class function THbSystemAppearance.StampMatches: Boolean;
@@ -258,10 +435,17 @@ end;
 
 class procedure THbSystemAppearance.RememberStamp;
 var
+  Cur: TArray<COLORREF>;
   I: Integer;
 begin
-  for I := 0 to High(StampColorIndex) do
-    GStamp[I] := GetSysColor(StampColorIndex[I]);
+  // 必须走 PaletteStamp 而不是直接 GetSysColor：PaletteStamp 是唯一读系统色的入口，
+  // 它同时服务生产端与测试 seam。若这里直接读 GetSysColor，指纹记的是真实桌面色而
+  // 比对走 seam 注入色，两侧永远不同源，每次协调都判定"调色板变了"而白推进 revision
+  // （实测：调色板未变那次也 +1，redrive 恒增长）。
+  Cur := THbSystemAppearance.PaletteStamp;
+  for I := 0 to High(GStamp) do
+    if I < Length(Cur) then
+      GStamp[I] := Cur[I];
   GStampValid := True;
 end;
 
@@ -496,24 +680,79 @@ begin
     Exit;
   end;
 
+  // ---- 待决状态的结算优先于节流 ------------------------------------------------
+  // 稳定窗已经开着时，这一轮的职责是"推进或终结那个窗口"，与节流无关。若把节流放在
+  // 前面，窗内读数一旦回到当前已应用模式就会被节流直接吞掉，瞬态永远不被记录
+  // （实测：rejected 计数恒为 0，A-HC-18 的重复 ON 也因同一原因不被判为 no-op）。
+  if GPendingActive then
+  begin
+    if SysMode = GMode then
+    begin
+      // 读数回到当前已应用模式：刚才那次相反读数是系统瞬态。
+      Inc(GRejectedTransients);
+      CancelDelayedRecheck;
+      GLastError := '';
+      Inc(GNoOpPasses);
+      Exit;
+    end;
+
+    if SysMode <> GPendingMode then
+    begin
+      // 窗内候选值本身变了：重新计时，绝不把两次不同的相反读数拼成一次"稳定"。
+      GPendingMode := SysMode;
+      GPendingSinceMs := NowMs;
+      Inc(GRejectedTransients);
+      GLastError := 'candidate changed inside the stability window; window restarted';
+      Exit;
+    end;
+
+    if not StabilityWindowElapsed then
+    begin
+      GLastError := 'candidate held but stability window not yet elapsed';
+      Exit;
+    end;
+
+    // 窗尾仍相反且持续足够：取消待决，进入真正的转移。
+    CancelDelayedRecheck;
+  end
+  else if SysMode <> GMode then
+  begin
+    // 稳定态下首次看到相反读数：进入待决并安排一次性复核。
+    GPendingActive := True;
+    GPendingMode := SysMode;
+    GPendingSinceMs := NowMs;
+    Inc(GPendingConfirmations);
+    ScheduleDelayedRecheck;
+    GLastError := Format('candidate %s pending stability window (%d ms)',
+      [HcModeName(SysMode), HC_STABILITY_WINDOW_MS]);
+    Exit;
+  end;
+
+  // 调色板检查必须早于节流：节流的判据是"系统状态与已应用模式一致"，而调色板变化恰恰
+  // 发生在 ON/OFF 不变的前提下。若先节流，用户在高对比期间换一套高对比主题永远不被
+  // 检出（实测：redrive 恒为 0，revision 不动）。
+  if (SysMode = GMode) and (SysMode = hcmOn) and (not StampMatches) then
+  begin
+    Inc(GPaletteRedrives);
+    ApplyHighContrast;
+    GLastCoordinateTick := NowMs;
+    GLastError := '';
+    THbTheme.BroadcastChange;
+    Exit;
+  end;
+
   // 节流的判据是"系统状态与当前已应用模式一致"，不是时间。批量创建顶层窗口会让每个
   // 窗口都触发一次 WM_SETTINGCHANGE，而那些触发的系统状态一次都没变，跳过它们不为降低
   // 真实性；真正的切换必然读出不同状态，因此永远不会被这条优化吞掉。用时间做判据会漏掉
   // 紧随上一次协调的真实切换（实测：启动后 250ms 内的切换被整片跳过）。
-  if (SysMode = GMode) and (GetTickCount64 - GLastCoordinateTick < HC_MIN_COORDINATE_INTERVAL_MS) then
+  // 时钟一律走 NowMs（生产端 GetTickCount64、测试端注入时钟）：混用两套时钟会让测试端
+  // 的节流判据永远不成立，从而把反例的时序打乱（实测：on 的待决起点被推到窗尾之后）。
+  if (SysMode = GMode) and (NowMs - GLastCoordinateTick < HC_MIN_COORDINATE_INTERVAL_MS) then
   begin
     Inc(GNoOpPasses);
     Exit;
   end;
-  GLastCoordinateTick := GetTickCount64;
-
-  // 候选转移先用 ConfirmTransition 做两次一致读取，滤掉 Windows 重复设置同一值时的
-  // 瞬时抖动；确认不通过就当这一轮什么都没发生，不应用也不撤回，更不虚增 transitions。
-  if (SysMode <> GMode) and (not ConfirmTransition(SysMode)) then
-  begin
-    GLastError := 'system high contrast read unstable; transition not confirmed this pass';
-    Exit;
-  end;
+  GLastCoordinateTick := NowMs;
 
   // 重入守卫只保护"装卸钩子 + 广播"这一段。ApplyHighContrast/RestoreUserAppearance 现在
   // 是纯计算，唯一还能触发同步回调的是 RegisterSystemAppearanceHook 与 BroadcastChange；
@@ -525,14 +764,8 @@ begin
     if SysMode = GMode then
     begin
       // 重复 ON / 重复 OFF / 与己无关的设置变更：空转，不推进令牌修订号。
+      // 调色板变化已在节流前单独处理，这里只剩真正的空转。
       Inc(GNoOpPasses);
-      if (SysMode = hcmOn) and (not StampMatches) then
-      begin
-        // 用户在高对比开启期间换了一套高对比主题：调色板变了，重新派生并广播。
-        Inc(GPaletteRedrives);
-        ApplyHighContrast;
-        THbTheme.BroadcastChange;
-      end;
       Exit;
     end;
 
@@ -640,6 +873,11 @@ begin
   Result.AppliedMode := GMode;
   Result.UserThemeIdAtApply := GUserThemeIdAtApply;
   Result.LastError := GLastError;
+  Result.PendingConfirmations := GPendingConfirmations;
+  Result.RejectedTransients := GRejectedTransients;
+  Result.ScheduledRechecks := GScheduledRechecks;
+  Result.InjectedClockMs := NowMs;
+  Result.InjectedReadsRemaining := GInjectedReadsRemaining;
 end;
 
 class procedure THbSystemAppearance.SetQueryFailureForTest(AFail: Boolean);

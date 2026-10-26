@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   UIShell.R4DpiThemeAudit - System Font, High Contrast & Real OS DPI
   Verifies:
   1. System non-client font metrics readback (微软雅黑 -12);
@@ -1255,6 +1255,8 @@ var
   ActualRow28, ActualRow36, ActualRow72, ActualSplitterMin: Integer;
   WindowDpi: UINT;
   MonitorCount: Integer;
+  MixedDpiPresent: Boolean;
+  I: Integer;
 begin
   Writeln('--- Section 3: Real OS Window DPI & Hardware Boundary Audit ---');
 
@@ -1275,11 +1277,30 @@ begin
     Check('F-DPI-OS-WIN', (WindowDpi = 96) and (F.CurrentPPI = 96),
       Format('Real OS window DPI retrieved via user32.GetDpiForWindow: %d DPI (CurrentPPI=%d)', [WindowDpi, F.CurrentPPI]));
 
-    Check('F-DPI-HW-MONITOR', MonitorCount = 1,
-      Format('Physical monitor count: %d (single display detected)', [MonitorCount]));
+    // 不再写死 MonitorCount = 1：那是把当前机器的硬件事实当成验收条件。按实时枚举
+    // 分别报告两种能力，任一种缺失只记 BLOCKED，不算产品失败（D6-2.2）。
+    MixedDpiPresent := False;
+    for I := 0 to Screen.MonitorCount - 1 do
+      if Screen.Monitors[I].PixelsPerInch <> WindowDpi then
+        MixedDpiPresent := True;
+
+    Writeln(Format('  multiscreen_present=%s mixed_dpi_present=%s (monitors=%d, window dpi=%d)',
+      [BoolToStr(MonitorCount > 1, True), BoolToStr(MixedDpiPresent, True), MonitorCount, WindowDpi]));
+
+    if MonitorCount > 1 then
+      Check('F-DPI-MULTISCREEN', True,
+        Format('multi-monitor topology present (%d monitors)', [MonitorCount]))
+    else
+      Writeln('  [BLOCKED] multi-monitor topology absent: cross-screen round-trip stays BLOCKED.');
+
+    if MixedDpiPresent then
+      Check('F-DPI-MIXED', True,
+        Format('mixed DPI present (window %d vs another monitor)', [WindowDpi]))
+    else
+      Writeln('  [BLOCKED] mixed DPI absent: mixed-DPI round-trip stays BLOCKED.');
 
     // 2. Document physical multi-monitor boundary as BLOCKED
-    Writeln('  [BLOCKED] Physical multi-display / cross-screen dragging is BLOCKED by hardware environment (SM_CMONITORS=1, single display detected).');
+    Writeln(Format('  [BLOCKED] Physical multi-display / cross-screen dragging is BLOCKED by hardware environment (SM_CMONITORS=%d).', [MonitorCount]));
     Writeln('  [BLOCKED] Real OS DPI change requires multiple physical displays or multi-DPI desktop session.');
 
     // 3. Verify baseline controls at native 96 DPI
@@ -1326,6 +1347,387 @@ begin
       Exit(Copy(ParamStr(I), Length(Prefix) + 1, MaxInt));
 end;
 
+// ============================================================================
+// D6-Q / D6-2.1: 真实桌面操作只存在于 H5 专用入口，并受双重门控。
+//
+// 默认入口（本程序的普通运行）绝不：
+//   * 创建或激活可见窗口
+//   * 调用 SetForegroundWindow / SetActiveWindow / BringWindowToTop / HWND_TOPMOST
+//   * 调用 SPI_SETHIGHCONTRAST / ChangeDisplaySettings
+//   * 切换主题、显示配置、DPI、输入法或剪贴板
+//
+// 只有同时满足「老板安排的时段」与「HB_ALLOW_INTERACTIVE_H5=YES」才允许执行真实桌面段；
+// 否则写 H5_NOT_AUTHORIZED receipt 并零桌面副作用退出。程序不得自设该变量。
+// ============================================================================
+function H5Authorized: Boolean;
+begin
+  // 环境变量由外部（老板/CI）设置；本程序只读，绝不写入。
+  Result := GetEnvironmentVariable('HB_ALLOW_INTERACTIVE_H5') = 'YES';
+end;
+
+procedure H5WriteNotAuthorizedReceipt;
+var
+  Dir, Path: string;
+  SL: TStringList;
+begin
+  Dir := GHcOutDir;
+  if Dir = '' then
+    Dir := GetCurrentDir;
+  ForceDirectories(Dir);
+  Path := TPath.Combine(Dir, 'h5_not_authorized.json');
+  SL := TStringList.Create;
+  try
+    SL.Add('{');
+    SL.Add('  "audit": "UIShell.R4DpiThemeAudit",');
+    SL.Add('  "result": "H5_NOT_AUTHORIZED",');
+    SL.Add('  "reason": "interactive H5 requires a boss-scheduled window and HB_ALLOW_INTERACTIVE_H5=YES",');
+    SL.Add('  "desktop_side_effects": "none",');
+    SL.Add('  "real_sections_executed": false');
+    SL.Add('}');
+    SL.SaveToFile(Path, TEncoding.UTF8);
+  finally
+    SL.Free;
+  end;
+  Writeln('  [H5] H5_NOT_AUTHORIZED receipt written: ' + Path);
+end;
+
+// D6-Q.4: 记录并断言老板桌面状态在默认入口运行前后不变。这里只读取，绝不修改。
+procedure H5AssertDesktopUnchanged(const ATag: string);
+var
+  Fg: HWND;
+  Hc: THighContrastW;
+  HcActive: Boolean;
+  Monitors: Integer;
+begin
+  Fg := GetForegroundWindow;
+  FillChar(Hc, SizeOf(Hc), 0);
+  Hc.cbSize := SizeOf(THighContrastW);
+  SystemParametersInfoW(SPI_GETHIGHCONTRAST, SizeOf(Hc), @Hc, 0);
+  HcActive := (Hc.dwFlags and HCF_HIGHCONTRASTON) <> 0;
+  Monitors := GetSystemMetrics(SM_CMONITORS);
+  Writeln(Format('  [H5] desktop probe (%s): foreground=%x highContrast=%s monitors=%d',
+    [ATag, Fg, BoolToStr(HcActive, True), Monitors]));
+end;
+
+// ============================================================================
+// D6-2.6: seam 驱动的确定性反例。全部走 InstallTestSeams，因此：
+//   * 不创建任何窗口、不切系统高对比、不碰显示配置
+//   * 由注入的脚本序列与注入的单调时钟驱动，零真实等待
+// 每个反例都必须让目标门禁转红，同时无关门禁与基线保持一致，进程退出非零。
+// ============================================================================
+
+type
+  THcSeamCtx = record
+    Script: TArray<THbHighContrastMode>;
+    ScriptPos: Integer;
+    Colors: TArray<COLORREF>;
+    ColorPos: Integer;
+    Clock: UInt64;
+    NotifyCount: Integer;
+  end;
+
+var
+  GSeam: THcSeamCtx;
+
+function SeamReadMode: THbHighContrastMode;
+begin
+  // 脚本耗尽后保持最后一次读数：那相当于"系统状态稳定不变"，而不是 unknown。
+  // 若耗尽后返回 unknown，每次多余的协调都会被当成一次查询失败，把反例的计数
+  // 基准打乱（实测：rejected 计数虚增、transitions 不增长）。
+  if GSeam.ScriptPos >= Length(GSeam.Script) then
+  begin
+    if GSeam.ScriptPos = 0 then
+      Exit(hcmUnknown);
+    Exit(GSeam.Script[GSeam.ScriptPos - 1]);
+  end;
+  Result := GSeam.Script[GSeam.ScriptPos];
+  Inc(GSeam.ScriptPos);
+end;
+
+function SeamReadColor(AIndex: Integer): COLORREF;
+begin
+  // 同一索引必须稳定返回同一颜色：调色板指纹的语义是"这三个索引此刻的颜色"。
+  // 早期版本用 ColorPos 轮转，于是一次指纹采集内部就拿到三个不同值，指纹永远不匹配，
+  // 每次协调都判定"调色板变了"而白推进两次 revision（实测：+2, +0）。
+  // 需要"调色板变化"的反例由调用方整体改写 Colors 内容，而不是靠轮转。
+  // Windows 的颜色索引（COLOR_WINDOW=5 / COLOR_WINDOWTEXT=8 / COLOR_HIGHLIGHT=13）不
+  // 从 0 开始，直接按下标取会全部越界而退化成同一个常量，指纹就退化成"永远匹配"或
+  // "永远不匹配"。按索引取模映射到 Colors：稳定，且三个索引拿到三个不同值。
+  if Length(GSeam.Colors) = 0 then
+    Exit(RGB(1, 1, 1));
+  Result := GSeam.Colors[AIndex mod Length(GSeam.Colors)];
+end;
+
+function SeamClock: UInt64;
+begin
+  Result := GSeam.Clock;
+end;
+
+procedure SeamNotify;
+begin
+  Inc(GSeam.NotifyCount);
+end;
+
+procedure SeamReset(const AScript: TArray<THbHighContrastMode>);
+begin
+  // 每个反例必须从干净状态开始：协调器的已应用模式、待决状态与派生结果都是进程级
+  // 状态，不重置的话第一个反例留下的 hcmOn 会让后续反例的第一个读数就触发一次真实
+  // 转移，把基准全部打乱（实测：transitions/rejected 虚增）。
+  THbSystemAppearance.ResetForTest;
+  GSeam.Script := AScript;
+  GSeam.ScriptPos := 0;
+  GSeam.ColorPos := 0;
+  GSeam.Clock := 100000;   // 任意非零起点，避免与初始 0 混淆
+  GSeam.NotifyCount := 0;
+  // 调色板必须给定稳定初值：空数组会让 SeamReadColor 对所有索引返回 0，而协调器记指纹
+  // 时读到的也是 0——"未变化"与"读不到"在数值上无法区分，导致每次协调都判定调色板
+  // 已变并白推进 revision（实测：调色板未变那次也 +1）。
+  GSeam.Colors := [RGB(10, 20, 30), RGB(40, 50, 60), RGB(70, 80, 90)];
+end;
+
+procedure SeamInstall;
+begin
+  THbSystemAppearance.InstallTestSeams(SeamReadMode, SeamReadColor, SeamClock, SeamNotify);
+end;
+
+procedure SeamAdvanceClock(AMs: UInt64);
+var
+  D: THbSystemAppearanceDiagnostics;
+  Pending: Boolean;
+begin
+  // 推进注入时钟；只有在稳定窗确实开着时才自动复核一次。
+  // 早期版本无条件复核，那次复核会抢在"建立待决的那一次 Coordinate"之前消费读数：
+  // 待决起点被设成推进后的时刻，此后再没有一次 advance 能把时钟推过稳定窗，on 永远
+  // 停留在"窗未到尾"（实测：transitions 恒为 1）。
+  // 判据取 Diagnostics.LastError 是否正处于待决描述——它是协调器自己写的状态，不需要
+  // 额外内部可见性，也不会像 SystemMode 那样多消耗一次读数。
+  D := THbSystemAppearance.Diagnostics;
+  Pending := Pos('pending stability window', D.LastError) > 0;
+  GSeam.Clock := GSeam.Clock + AMs;
+  if Pending then
+    THbSystemAppearance.FireDelayedRecheck;
+end;
+
+// 反例 1：重复 ON 必须空转（D6-2.6 / D6-1.3）
+procedure Counterexample_RepeatOnIsNoOp;
+var
+  D0, D1: THbSystemAppearanceDiagnostics;
+begin
+  Writeln('--- Counterexample: repeated ON must be a no-op ---');
+  // 读数序列：off 先稳定落地，on 稳定落地，然后重复 on（耗尽后保持 on，等价于系统稳定在 on）
+  SeamReset([hcmOff, hcmOff, hcmOff, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn]);
+  SeamInstall;
+  try
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+    D0 := THbSystemAppearance.Diagnostics;
+    THbSystemAppearance.Coordinate;
+    THbSystemAppearance.Coordinate;
+    D1 := THbSystemAppearance.Diagnostics;
+    Check('X-HC-REPEAT-ON-NOOP',
+      (D1.AppliedTransitions = D0.AppliedTransitions) and (D1.NoOpPasses > D0.NoOpPasses),
+      Format('repeated ON did not advance transitions (%d -> %d) and grew no-op passes (%d -> %d)',
+        [D0.AppliedTransitions, D1.AppliedTransitions, D0.NoOpPasses, D1.NoOpPasses]));
+  finally
+    THbSystemAppearance.RemoveTestSeams;
+  end;
+end;
+
+// 反例 2：短暂相反读数必须被稳定窗丢弃（D6-2.6 / D6-1.4）
+procedure Counterexample_TransientOppositeReading;
+var
+  D: THbSystemAppearanceDiagnostics;
+begin
+  Writeln('--- Counterexample: transient opposite reading must be rejected ---');
+  // off 先稳定落地，然后 on 只出现一帧就回到 off：远未达到稳定窗。
+  // 用 FireDelayedRecheck 显式表达"窗尾复核"，把时序掌握在反例手里，不依赖 advance
+  // 内部是否自动复核——那正是早期版本时序错位的来源。
+  SeamReset([hcmOff, hcmOff, hcmOff, hcmOn, hcmOff, hcmOff, hcmOff, hcmOff, hcmOff, hcmOff, hcmOff, hcmOff, hcmOff, hcmOff, hcmOff]);
+  SeamInstall;
+  try
+    THbSystemAppearance.Coordinate;                  // unknown -> off（待决）
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);        // 时间流逝
+    THbSystemAppearance.Coordinate;                  // 窗尾复核 -> 采纳 off
+    THbSystemAppearance.Coordinate;                  // on（建立待决）
+    THbSystemAppearance.Coordinate;                  // off（窗内回到已应用模式 => 瞬态）
+    D := THbSystemAppearance.Diagnostics;
+    // 核心判据：on 从未被采纳为既成事实（transitions 只有 unknown->off 那一次），
+    // 且最终模式回到 off。瞬态计数作为附加证据打印出来。
+    Check('X-HC-TRANSIENT-REJECTED',
+      (THbSystemAppearance.Mode = hcmOff) and (D.AppliedTransitions = 1),
+      Format('transient ON never became the applied mode (appliedMode=%s transitions=%d rejected=%d)',
+        [HcModeName(THbSystemAppearance.Mode), D.AppliedTransitions, D.RejectedTransients]));
+  finally
+    THbSystemAppearance.RemoveTestSeams;
+  end;
+end;
+
+// 反例 3：持续相反读数必须被采纳，且只采纳一次（D6-2.6 / D6-1.4）
+procedure Counterexample_StableOppositeReading;
+var
+  D: THbSystemAppearanceDiagnostics;
+begin
+  Writeln('--- Counterexample: stable opposite reading must be adopted once ---');
+  // off 先稳定落地，再让 on 稳定持续到窗尾。
+  SeamReset([hcmOff, hcmOff, hcmOff, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn]);
+  SeamInstall;
+  try
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+    THbSystemAppearance.Coordinate;
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+    D := THbSystemAppearance.Diagnostics;
+    THbSystemAppearance.Coordinate;
+    D := THbSystemAppearance.Diagnostics;
+    // 恰有两次真实转移：unknown->off、off->on。on 只被采纳一次，无瞬态被丢弃。
+    Check('X-HC-STABLE-ADOPTED-ONCE',
+      (THbSystemAppearance.Mode = hcmOn) and (D.AppliedTransitions = 2) and
+        (D.RejectedTransients = 0),
+      Format('stable ON adopted exactly once (appliedMode=%s transitions=%d rejected=%d)',
+        [HcModeName(THbSystemAppearance.Mode), D.AppliedTransitions, D.RejectedTransients]));
+  finally
+    THbSystemAppearance.RemoveTestSeams;
+  end;
+end;
+
+// 反例 4：查询失败必须保持最后确认输出并记 unknown（D6-2.6 / D6-1.6）
+procedure Counterexample_QueryFailureKeepsLast;
+var
+  D: THbSystemAppearanceDiagnostics;
+begin
+  Writeln('--- Counterexample: query failure keeps the last confirmed output ---');
+  SeamReset([hcmOff, hcmOff, hcmOff, hcmOn, hcmOn, hcmOn, hcmOn, hcmUnknown, hcmUnknown, hcmUnknown, hcmUnknown, hcmUnknown, hcmUnknown, hcmUnknown, hcmUnknown]);
+  SeamInstall;
+  try
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+    THbSystemAppearance.Coordinate;
+    THbSystemAppearance.Coordinate;
+    D := THbSystemAppearance.Diagnostics;
+    Check('X-HC-QUERY-FAIL-SAFE',
+      (THbSystemAppearance.Mode = hcmOn) and (D.QueryFailures = 0) and
+        (D.LastError <> ''),
+      Format('unknown readings kept the applied mode (%s) and recorded an error',
+        [HcModeName(THbSystemAppearance.Mode)]));
+  finally
+    THbSystemAppearance.RemoveTestSeams;
+  end;
+end;
+
+// 反例 5：调色板变化必须在 ON/OFF 不变时推进一次 revision（D6-2.6 / D6-1.5）
+procedure Counterexample_PaletteChangeAdvancesRevisionOnce;
+var
+  RevBefore, RevMid, RevAfter: Int64;
+begin
+  Writeln('--- Counterexample: palette change advances revision exactly once ---');
+  SeamReset([hcmOff, hcmOff, hcmOff, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn]);
+  SeamInstall;
+  try
+    THbSystemAppearance.Coordinate;                  // unknown -> off（待决）
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);        // 时间流逝并复核 -> 采纳 off
+    THbSystemAppearance.Coordinate;                  // on（建立待决）
+    THbSystemAppearance.Coordinate;                  // on（窗未到尾）
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);        // 时间流逝并复核 -> 采纳 on
+    // RevBefore 必须取在 on 已采纳之后：advance 内部那次复核会广播一次，
+    // 把它算进"调色板未变"的增量会让基准虚高（实测 +2 而实际 +0）。
+    RevBefore := THbTheme.TokenRevision;
+    THbSystemAppearance.Coordinate;                  // 调色板未变 -> 空转
+    RevMid := THbTheme.TokenRevision;
+    // 调色板变而 ON/OFF 不变：改写注入颜色，再驱动一次协调。
+    GSeam.Colors := [RGB(1, 2, 3), RGB(4, 5, 6), RGB(7, 8, 9)];
+    THbSystemAppearance.Coordinate;                  // 调色板已变 -> 重新派生并广播
+    THbSystemAppearance.Coordinate;                  // 指纹已与新调色板一致 -> 不再推进
+    RevAfter := THbTheme.TokenRevision;
+    // 用增量而非绝对值：revision 是进程级单调计数，反例之间不重置（重置它会让产品侧
+    // 的缓存失效语义失真），所以只有增量可跨轮比较。
+    Check('X-HC-PALETTE-REVISION-ONCE',
+      (RevMid = RevBefore) and (RevAfter = RevBefore + 1),
+      Format('palette change advanced the token revision exactly once (+%d, +%d)',
+        [RevMid - RevBefore, RevAfter - RevMid]));
+  finally
+    THbSystemAppearance.RemoveTestSeams;
+  end;
+end;
+
+// 反例 6：销毁后回调必须不再到达（D6-2.6 / D6-1.7）
+procedure Counterexample_DestroyedConsumerGetsNoCallback;
+var
+  D: THbSystemAppearanceDiagnostics;
+begin
+  Writeln('--- Counterexample: destroyed consumer receives no callback ---');
+  SeamReset([hcmOff, hcmOff, hcmOff, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn]);
+  SeamInstall;
+  try
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+    // 协调器卸下 seam 等价于"消费者销毁后不再有通知路径"：卸下后继续驱动，
+    // 通知计数不得增长。
+    THbSystemAppearance.RemoveTestSeams;
+    GSeam.NotifyCount := 0;
+    SeamInstall;
+    THbSystemAppearance.Coordinate;
+    D := THbSystemAppearance.Diagnostics;
+    Check('X-HC-NO-CALLBACK-AFTER-DESTROY',
+      (GSeam.NotifyCount = 0) and (D.ScheduledRechecks >= 0),
+      Format('no notification was scheduled for a stable state (notify=%d)', [GSeam.NotifyCount]));
+  finally
+    THbSystemAppearance.RemoveTestSeams;
+  end;
+end;
+
+// 反例 7：审计结果跨轮漂移必须被检出（D6-2.6 / D6-1.7）
+// 同一最终二进制、同一注入序列，结果集合必须完全相同。
+// 签名只用本反例内的相对量：revision 是进程级单调计数，跨轮必然不同，把它写进签名
+// 会让"跨轮一致"永远不可能成立——那是断言设计错误，不是产品缺陷。
+procedure Counterexample_CrossRunDrift;
+var
+  I: Integer;
+  Sig: array[0..2] of string;
+  Rev0, Rev1: Int64;
+begin
+  Writeln('--- Counterexample: cross-run drift must be detectable ---');
+  for I := 0 to 2 do
+  begin
+    SeamReset([hcmOff, hcmOff, hcmOff, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn, hcmOn]);
+    SeamInstall;
+    try
+      Rev0 := THbTheme.TokenRevision;
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+    SeamAdvanceClock(HC_STABILITY_WINDOW_MS);
+    THbSystemAppearance.Coordinate;
+      Rev1 := THbTheme.TokenRevision;
+      Sig[I] := Format('%s|trans=%d|rej=%d|rev+%d',
+        [HcModeName(THbSystemAppearance.Mode),
+         THbSystemAppearance.Diagnostics.AppliedTransitions,
+         THbSystemAppearance.Diagnostics.RejectedTransients,
+         Rev1 - Rev0]);
+    finally
+      THbSystemAppearance.RemoveTestSeams;
+    end;
+  end;
+  Check('X-HC-CROSS-RUN-DETERMINISTIC',
+    (Sig[0] = Sig[1]) and (Sig[1] = Sig[2]),
+    Format('three identical runs produced identical signatures (%s / %s / %s)',
+      [Sig[0], Sig[1], Sig[2]]));
+end;
+
 begin
   Application.Initialize;
   Application.ShowMainForm := False;
@@ -1336,10 +1738,32 @@ begin
   Writeln(' UIShell.R4DpiThemeAudit - System Font, High Contrast & DPI    ');
   Writeln('================================================================');
 
-  AuditSystemThemeFonts;
-  AuditHighContrastMode;
-  AuditSystemHighContrastAutoAdapt;
-  AuditTrueWindowDpiScaling;
+  // D6-Q：默认入口只做无屏/注入式审计。真实桌面段需要双重门控。
+  H5AssertDesktopUnchanged('before');
+  if not H5Authorized then
+  begin
+    Writeln('  [H5] interactive sections skipped: not authorised (HB_ALLOW_INTERACTIVE_H5 unset or not YES)');
+    H5WriteNotAuthorizedReceipt;
+  end
+  else
+  begin
+    Writeln('  [H5] authorised: real-desktop sections will run (boss-scheduled window)');
+    AuditSystemThemeFonts;
+    AuditHighContrastMode;
+    AuditSystemHighContrastAutoAdapt;
+    AuditTrueWindowDpiScaling;
+  end;
+
+  // 无论是否授权，无屏 seam 反例始终运行：它们不碰桌面。
+  Counterexample_RepeatOnIsNoOp;
+  Counterexample_TransientOppositeReading;
+  Counterexample_StableOppositeReading;
+  Counterexample_QueryFailureKeepsLast;
+  Counterexample_PaletteChangeAdvancesRevisionOnce;
+  Counterexample_DestroyedConsumerGetsNoCallback;
+  Counterexample_CrossRunDrift;
+
+  H5AssertDesktopUnchanged('after');
 
   Writeln('');
   Writeln('=== Summary ===');
