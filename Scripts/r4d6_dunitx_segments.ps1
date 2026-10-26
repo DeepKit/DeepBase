@@ -60,43 +60,57 @@ foreach ($alias in $aliases) {
     $reachedSummary = $text -match 'Final Summary'
     # DUnitX CI prints "Tests: N, Passed: N, Failed: N, Ignored: N" style summaries;
     # accept either shape rather than guessing one format.
-    $tests = $null; $passed = $null; $failed = $null; $ignored = $null
-    $m = [regex]::Match($text, 'Tests:\s*(\d+)\s*,\s*Passed:\s*(\d+)\s*,\s*Failed:\s*(\d+)\s*,\s*Ignored:\s*(\d+)')
-    if ($m.Success) {
-        $tests = [int]$m.Groups[1].Value; $passed = [int]$m.Groups[2].Value
-        $failed = [int]$m.Groups[3].Value; $ignored = [int]$m.Groups[4].Value
+    # DUnitX CI prints "Tests Found : N", "Tests Passed : N", "Tests Failed : N",
+    # "Tests Errored : N". Errored counts as a red: an errored test is a test that
+    # did not pass, and reporting it separately is DUnitX's own distinction, not a
+    # licence to call the segment green.
+    $tests = $null; $passed = $null; $failed = $null; $errored = $null
+    $mFound = [regex]::Match($text, 'Tests\s+Found\s*:\s*(\d+)')
+    $mPass = [regex]::Match($text, 'Tests\s+Passed\s*:\s*(\d+)')
+    $mFail = [regex]::Match($text, 'Tests\s+Failed\s*:\s*(\d+)')
+    $mErr = [regex]::Match($text, 'Tests\s+Errored\s*:\s*(\d+)')
+    if ($mFound.Success) {
+        $tests = [int]$mFound.Groups[1].Value
+        if ($mPass.Success) { $passed = [int]$mPass.Groups[1].Value }
+        if ($mFail.Success) { $failed = [int]$mFail.Groups[1].Value }
+        if ($mErr.Success) { $errored = [int]$mErr.Groups[1].Value }
     }
-    $completed = $reachedSummary -and ($proc.ExitCode -eq 0 -or $failed -gt 0)
-    $status = if ($completed) { 'COMPLETED' } else { 'NOT-COMPLETED' }
+    $redCount = 0
+    if ($null -ne $failed) { $redCount += $failed }
+    if ($null -ne $errored) { $redCount += $errored }
+    $completed = $reachedSummary -and ($null -ne $tests)
+    $status = if (-not $completed) { 'NOT-COMPLETED' } elseif ($redCount -gt 0) { 'RED' } else { 'COMPLETED' }
 
     $results.Add([pscustomobject]@{
         alias = $alias
         exit_code = $proc.ExitCode
         status = $status
         reached_final_summary = [bool]$reachedSummary
-        tests = $tests; passed = $passed; failed = $failed; ignored = $ignored
+        tests = $tests; passed = $passed; failed = $failed; errored = $errored
+        red_count = $redCount
         log = $log
     })
     $t = if ($null -ne $tests) { "$tests" } else { "?" }
-    $f = if ($null -ne $failed) { "$failed" } else { "?" }
-    Write-Host ("[{0}] {1,-11} exit={2} tests={3} failed={4} summary={5}" -f $status, $alias, $proc.ExitCode, $t, $f, $reachedSummary)
+    $r = if ($null -ne $redCount) { "$redCount" } else { "?" }
+    Write-Host ("[{0}] {1,-11} exit={2} tests={3} red={4} summary={5}" -f $status, $alias, $proc.ExitCode, $t, $r, $reachedSummary)
 }
 
-$ok = @($results | Where-Object { $_.status -eq 'COMPLETED' -and $_.failed -eq 0 })
+$ok = @($results | Where-Object { $_.status -eq 'COMPLETED' })
 $notCompleted = @($results | Where-Object { $_.status -ne 'COMPLETED' })
-$redSegments = @($results | Where-Object { $_.status -eq 'COMPLETED' -and $_.failed -gt 0 })
+$redSegments = @($results | Where-Object { $_.status -eq 'RED' })
 $summary = [pscustomobject]@{
     generated_at = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
     suite_timeout_ms = 0
     segments = $results.Count
-    completed = $ok.Count
+    completed_clean = $ok.Count
+    red_segments = $redSegments.Count
     not_completed = $notCompleted.Count
-    segments_with_failures = $redSegments.Count
     total_tests = ($results | Measure-Object -Property tests -Sum).Sum
-    total_failed = ($results | Measure-Object -Property failed -Sum).Sum
+    total_red = ($results | Measure-Object -Property red_count -Sum).Sum
     results = $results
 }
 $summary | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $OutDir 'segments-summary.json') -Encoding UTF8
-Write-Host ("TOTAL={0} COMPLETED={1} NOT_COMPLETED={2} RED={3}" -f $results.Count, $ok.Count, $notCompleted.Count, $redSegments.Count)
+Write-Host ("TOTAL={0} CLEAN={1} RED={2} NOT_COMPLETED={3} TESTS={4} REDCOUNT={5}" -f `
+    $results.Count, $ok.Count, $redSegments.Count, $notCompleted.Count, $summary.total_tests, $summary.total_red)
 if ($notCompleted.Count -gt 0 -or $redSegments.Count -gt 0) { exit 1 }
 exit 0

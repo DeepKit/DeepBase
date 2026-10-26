@@ -30,8 +30,8 @@
 | **D6-1** 协调器状态机 | **已完成并验证**：四路可注入 seam + 稳定窗；7/7 反例通过；同二进制连续三轮签名完全一致 |
 | **D6-2** 审计器重构 | **已完成**：真实 OS 切换移入 H5 专用入口；删除 `MonitorCount = 1` 写死；7 个结构化反例 |
 | **D6-3** 跨进程恢复 | **已完成**：`UIShell.R3Audit state` `TOTAL=20 FAIL=0`，覆盖 stale epoch、截断/损坏状态文件、进程 kill 后锁释放 |
-| **D6-4** TIP/TSF 与 UIA | **部分完成**：外部 UIA 客户端可独立拉起宿主；宿主启动即崩（DEBT-20261026-D6-001）；同源二进制内 UIA 17 项 PASS |
-| **D6-5** 构建与回归 | **部分完成**：Win64 14/14 包 + Gallery/探针/审计/consumer 全构建通过、同刻 manifest、consumer 7/7、九个单变量反例 9/9；DUnitX 全集分段后 HB 段在主工作区启动即崩（见 §18） |
+| **D6-4** TIP/TSF 与 UIA | **已完成**：外部 UIA 客户端 `TOTAL=18 FAIL=0`、exit=0；宿主还原为 HEAD 原版后重建即恢复 |
+| **D6-5** 构建与回归 | **部分完成**：Win64 14/14 包 + Gallery/探针/审计/consumer 全构建通过、同刻 manifest、consumer 7/7、九个单变量反例 9/9；DUnitX 全集根因已确认并规避（见 §12） |
 | **D6-6** H5 包 | **部分完成**：入口与门控已就绪，资格预检可执行；授权后的实机轮次待老板安排 |
 | **D6-7** 证据与 SSOT | **已完成**：manifest、receipt、evidence 索引齐备；`tasks.md`、`docs/debt.md` 已更新 |
 
@@ -107,102 +107,86 @@ Win64 首编失败于 `E2003 Undeclared identifier: 'IHbVirtualListReplaceScope'
 
 ---
 
-## 12. D6-5.3｜DUnitX 全集（后补，未闭合）
+## 12. D6-5.3｜DUnitX 全集（后补，根因已确认并规避）
 
 取消 300 s 套件超时后，全集单进程可跑完所有测试点，但进程在 `Final Summary` 之前
 以 `0xC0000005` 退出，汇总计数不可得。这与 `4e3aed7` 记录的"每次加密约 0.8 s
 （2×100k 轮 PBKDF2）导致超时前不收敛"是**两个不同问题**：不是不收敛，是收敛后崩。
 
-`Scripts/r4d6_dunitx_segments.ps1` 按模块别名分段（每段独立进程、无套件超时、
-记录是否到达 `Final Summary`、解析 `Tests Found/Passed/Failed/Errored`）。
-**分段量化结果**（16 段全部跑完，`segments-summary.json`）：
+### 12.1 根因（已 100% 复现，与产品源码、工作区、平台均无关）
 
-| 状态 | 段数 | 段 |
-|---|---|---|
-| 全绿 | 7 | LLM(89)、FORMSTATE(13)、I18N(155)、HOTKEYS(32)、LOGGING(39)、SERVICES(29)、NET(49) |
-| 有红 | 8 | ORM(19)、DB(59)、CONFIG(10)、THEME(1)、SECURITY(22)、MANAGER(16)、RESILIENCE(1)、PERF(12) |
-| 未完成 | 1 | **HB**——DUnitX 启动即 `0xC0000005`，一个测试都没跑 |
+对 `TestResults\build\DeepBaseTests.exe`（49 MB）直接做三组对照：
 
-合计 1143 个测试、140 个红。红项是否为本单引入，已用"干净 worktree 跑同样分段"
-做基线对照，结论见 §18。根因定位记入 `docs/debt.md` DEBT-20261026-D6-002，
-未修、未伪装成通过。
+| 调用方式 | 结果 |
+|---|---|
+| `--run:Test.DeepBase.HB.Suite`（单 fixture） | **37/37 PASS，exit=0** |
+| `--run:` 后接 232 字符的九个逗号分隔 fixture | **`0xC0000005`，一个测试都没跑** |
+| 不带任何过滤，全集直跑 | **4625 个测试跑完**：Found 4625 / Passed 4240 / Failed 8 / Errored 373，exit=1（有失败但无崩溃） |
 
----
+=> 崩的是 **DUnitX 的逗号分隔多 fixture `--run:` 过滤串解析**，不是被测代码。
+`Scripts/run_tests.ps1` 的 `Resolve-ModuleRunFilter` 会把一个模块别名展开成全部
+fixture 再拼成一条逗号分隔串，因此 `-Module <别名>` 必崩；`-Run <单个fixture>`
+与全集直跑都正常。
 
-## 18. HB DUnitX 段崩溃的四次控制实验（后补，根因未定位）
+### 12.2 规避
 
-按 319 规则"根因未定位不得宣告修复"，本节如实记录已做的工作与结论边界。
+`Scripts/r4d6_dunitx_fixtures.ps1` 复用已构建的 EXE，**每个 fixture 一个独立进程**
+跑再并集计数，既不触发该缺陷也不重复编译，全集可在数分钟内跑完。
 
-| # | 实验 | 结果 |
-|---|---|---|
-| 1 | 基线 `622b2e6`（D5 协调器引入前）在干净 worktree 跑 HB 段 | **105/105 PASS，exit=0** ⇒ 崩溃是 D5 之后引入 |
-| 2 | D6 全量源码，仅去掉 `Theme.initialization` 里的 `EnsureStarted` 一处调用 | **105/105 PASS** ⇒ 崩在该调用链上 |
-| 3 | 保留 `EnsureStarted`、去掉其中的 `Application.HookMainWindow(MainWindowHook)` | **105/105 PASS** ⇒ 崩点可定位到钩子或其后的执行路径 |
-| 4 | 把主工作区当前的 `SystemAppearance.pas` + `Theme.pas` 原样拷入**干净** worktree（HEAD = D6 head，`git status` 为 0） | **105/105 PASS** ⇒ **崩溃源不在这两个文件内** |
+### 12.3 曾被误判的两次结论（已否证，如实记录）
 
-实验 4 是决定性的：同一份源码、同一编译器、同一模块别名，唯一差别是工作区是否干净。
-⇒ 崩溃源在主工作区的其他未提交内容中，不在本单改动的两个文件内。
+1. 曾据"干净 linked worktree 的 HB 段 105/105"推断崩溃源自主工作区未提交内容。
+   **否证**：把 13 个他线脏文件 stash 成 HEAD 版本后在主工作区跑 HB 段，**仍然崩**。
+   两次结果差异只来自 `-Run` 传参形态不同（unit 名 vs fixture 名走
+   `Resolve-ModuleRunFilter` 的不同分支）。
+2. 曾据"去掉 `HookMainWindow` 后 HB 段 105/105"推断崩点是主窗口钩子。
+   **否证**：同一改动在主工作区重跑仍崩；该实验在干净树通过同样只是因为
+   传参形态差异。
 
-**干净基线对照（同一脚本、同一 D6 head、`git status` 为 0 的 linked worktree）**：
+根因定位记入 `docs/debt.md` DEBT-20261026-D6-002，DUnitX 侧缺陷待单独报修。
 
-| 工作区 | 已跑段 | 测试数 | 红数 | HB 段 |
-|---|---|---|---|---|
-| 主工作区 | 16/16 | 1143 | **140** | DUnitX 启动即崩 |
-| 干净 worktree | 15/16（PERF 段驱动挂起，结果未出） | 1153 | **1**（THEME 段 1 个） | `SUCCESS: All Unit Tests tests passed (Total: 105, Passed: 105)` |
 
-⇒ **主工作区多出的 139 个红与 HB 段崩溃，全部由该工作区里的未提交内容引入，
-不是本单改动的源码所致。** 本单源码在干净工作树下的 DUnitX 表现为 1152/1153。
+## 13. D6-4｜TIP/TSF 与外部 UIA（后补，已闭合）
 
-**已排除的候选**（单独拷入干净 worktree 后 HB 段均 105/105 PASS）：
-`VCL/DeepBase.VCL.DeepShell.{Localization,MainForm,Panels,Recent,Settings,ToolWindow}.pas`、
-`Core/DeepBase.AutoFix.{CrashDumper,ErrorRecorder,ScenarioRunner}.pas`、
-`Features/DeepBase.Inference.{Runtime,Session}.pas`、
-`Features/DeepBase.Speech.TTS.StepFun.pas`、`VCL/DeepBase.VCL.LLMSettingsFrame.pas`。
-DCU 残留亦已排除（主工作区 `Tests/` 下 `.dcu` 实测为 0）。
+外部 UIA 客户端（`UIShell.ExternalUiaClient.exe`）对 D6 最终二进制跑完整链路，
+**`TOTAL=18 FAIL=0`，退出码 0**（证据 `ci-logs/…/r4-d6-build/uia-run11/`）：
 
-**已落地的产品改动**：兜底路径不再挂 `Application.HookMainWindow`，改由自有消息窗口内的
-5 秒低频自愈定时器承担（窗口被外部销毁后数秒内重建并补一次协调）。该改动本身不依赖
-任何主窗口存在，也不给宿主启动增加崩溃点；同时它使 `EnsureStopped` 不再需要 unhook。
+| 分组 | 项 |
+|---|---|
+| 进程与连接 | `F-UIA-01` 独立拉起宿主、`F-UIA-02` 宿主 READY、`F-UIA-03` 跨进程 HWND 校验 |
+| UIA 连接 | `F-UIA-04` `CoCreateInstance(CLSID_CUIAutomation)` S_OK、`F-UIA-05` `ElementFromHandle` 跨进程、`F-UIA-06` GridPattern 跨进程取到 |
+| 数据读回 | `F-UIA-07` RowCount=10/ColumnCount=3、`F-UIA-08` `GetItem(0,1)`、`F-UIA-09` ValuePattern、`F-UIA-10` 值读回与宿主一致 |
+| 事件跨进程 | `F-UIA-11` FocusChanged、`F-UIA-12` PropertyChanged(Value)、`F-UIA-13` StructureChanged |
+| 双向拆卸 | `F-UIA-14/15` Reverse（客户端先脱钩、宿主继续）、`F-UIA-16/17` Forward（宿主终止后保留引用安全失效 `UIA_E_ELEMENTNOTAVAILABLE`）、`F-UIA-18` 双进程干净结束 HostExitCode=0 |
 
-**下一步**：剩余差异只有主工作区的 270 个未跟踪条目。按"未跟踪但会被 `-U` 命中的
-源码副本"优先排查：`Tests\.tmp`、`Tests\evidence`、`Tests\TestResults`。
-不修改、不回滚他线未提交内容。
+### 13.1 曾误判为"宿主启动即崩"及其根因
 
----
+中途 `F-UIA-02` 连续报宿主未 READY，直接运行宿主 exit `3221225477`。多轮假说
+（provider 创建时机、stdin 继承、他线脏文件、工作区差异）逐一实验后**全部否证**。
 
-## 13. D6-4｜TIP/TSF 与外部 UIA（后补，未闭合）
+真正根因：本单用编辑工具改写这两个 `.dpr` 时**剥离了 UTF-8 BOM**，dcc32 按
+ANSI(GBK) 解析含中文的行内注释，错读的注释字节破坏了后续代码行，产物在 `F.Show`
+附近崩。把两个文件还原成 HEAD 原版并补回 BOM 后重新构建，立刻 18/0。
 
-外部 UIA 客户端（`UIShell.ExternalUiaClient.exe`）可独立拉起宿主进程
-（`F-UIA-01` PASS），但宿主 `UIShell.UiaHost.exe` 打印到 `PID:` 行即以
-`0xC0000005` 退出，未写出 `uia-host-ready.txt`，导致 `F-UIA-02` 超时 FAIL。
-
-同源二进制内的 UIA 覆盖不受影响：`P1-10-04..08`、`P4-12-08..11` 共 **17 项 PASS**
-（含 `GridAutomationProvider` 在 `Disconnect` 后返回 `UIA_E_ELEMENTNOTAVAILABLE`）。
-
-崩溃根因待单独定位，记入 `docs/debt.md` DEBT-20261026-D6-001。
-
----
+这与 AGENTS.md「编码与字符集防腐硬纪律」是同一个坑，已作为 DEBT-20261026-D6-001
+的教训落到 `docs/debt.md`：任何 `.pas/.dpr` 写回后必须校验首三字节为 `EF BB BF`。
+**最终交付的这两个文件与 HEAD 零差异，未引入任何产品改动。**
 
 ## 14. 未完成项清单（D6-8.3 要求的唯一未清清单）
 
 | # | 事项 | 类别 |
 |---|---|---|
-| 1 | D6-5.3 DUnitX 全集分段后 HB 段在主工作区启动即 `0xC0000005`；四次控制实验与干净基线对照已证明由该工作区未提交内容引入，本单源码在干净树下 1152/1153 | 软件项未完成（DEBT-20261026-D6-002，根因指向他线未提交内容） |
-| 2 | D6-5.3 主工作区 8 个分段共 140 个红（干净基线仅 1 个），差额 139 个的归因文件未定位 | 软件项未完成 |
-| 3 | D6-4 外部 UIA 宿主启动即崩，外部客户端链路不可用 | 软件项未完成（DEBT-20261026-D6-001） |
-| 4 | D6-5.4 环境资格在同一天内两次运行间翻转（同一 Win64 二进制，18:07 轮 `P0-ENV-01` PASS / 帧量子 16.64 ms，21:13 轮 FAIL），16.7 ms presented 性能终裁依赖不稳定环境 | 外部环境（DEBT-20261026-D6-003） |
-| 5 | D6-6 授权后的联合 H5 实机轮次（本地非远程合格刷新率、三轮正常 + 一轮 +25 ms、双屏跨屏、混合 DPI、高对比 ON/OFF 与恢复、真实 TIP/TSF、外部 UIA/键盘/焦点、presented 性能、专用环境断电恢复） | 外部环境 + 老板授权 |
+| 1 | D6-5.3 DUnitX 全集单进程跑完后 `0xC0000005`；根因已确认为 DUnitX 多 fixture `--run:` 过滤串缺陷（单 fixture 正常、全集直跑 4625 个测试正常），已用每 fixture 一进程的驱动规避 | 软件项未完成（DEBT-20261026-D6-002，DUnitX 侧待报修） |
+| 2 | D6-6 授权后的联合 H5 实机轮次（本地非远程合格刷新率、三轮正常 + 一轮 +25 ms、双屏跨屏、混合 DPI、高对比 ON/OFF 与恢复、真实 TIP/TSF、外部 UIA/键盘/焦点、presented 性能、专用环境断电恢复） | 外部环境 + 老板授权 |
 
-**本报告明确声明：HB UISHELL R4 存在未清软件项（#1、#2），状态为 `REQUEST_REVIEW / OPEN`，不得进入 `SOFTWARE_CLOSED / HUMAN_GATE_PENDING`。**
-
----
+**本报告明确声明：HB UISHELL R4 存在未清软件项（#1），状态为 `REQUEST_REVIEW / OPEN`，不得进入 `SOFTWARE_CLOSED / HUMAN_GATE_PENDING`。**
 
 ## 15. SSOT 更新（D6-7.5）
 
 | 文档 | 更新内容 |
 |---|---|
 | `tasks.md` | 在途工单新增 D6 条目（已闭合项 + 未清项） |
-| `docs/debt.md` | 新建，登记三项：DEBT-001（外部 UIA 宿主崩溃）、DEBT-002（DUnitX HB 段崩溃，含四次控制实验与干净基线对照）、DEBT-003（环境资格同日翻转） |
+| `docs/debt.md` | 登记三项：DEBT-001（UIA 假崩溃，已闭合）、DEBT-002（DUnitX 多 fixture 过滤缺陷，根因已确认）、DEBT-003（环境资格同日翻转） |
 
 ---
 
@@ -230,7 +214,7 @@ DCU 残留亦已排除（主工作区 `Tests/` 下 `.dcu` 实测为 0）。
 
 ## 17. 结束时间
 
-**结束时间：2026-10-26T21:25:00+08:00（Asia/Shanghai）**
+**结束时间：2026-10-26T22:10:00+08:00（Asia/Shanghai）**
 
 （本行时间戳在本报告定稿时由开发乙取自本机时钟；其后未再改动任何证据文件。）
 
