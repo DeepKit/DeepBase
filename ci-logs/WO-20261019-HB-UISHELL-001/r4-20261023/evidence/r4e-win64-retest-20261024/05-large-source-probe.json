@@ -1,0 +1,50 @@
+{
+  "artifact": "05-large-source-probe.json",
+  "purpose": "Rule out a demo/trial build ceiling on source size or statement count: compile and RUN an 18,016-line generated unit and verify the arithmetic result is correct.",
+  "judgement_discipline": "Exit code alone is never sufficient. A verdict requires all of: banner identifies a 37.0 Win64 compiler, error_count == 0, a real artifact exists on disk with non-trivial size, its PE Machine field is 0x8664, and the binary RUNS and prints the arithmetically correct value.",
+  "measured_utc": "2026-10-25T04:12:47Z",
+  "measured_local_asia_shanghai": "2026-10-25T12:12:47+08:00",
+  "workdir_outside_repo": "C:\\Users\\fuyi.it\\AppData\\Local\\Temp\\hb-r4e-repro3-20261025-114247",
+  "repository_untouched": true,
+  "source": {
+    "unit_file": "BigUnit.pas",
+    "unit_source_lines": 18016,
+    "project_file": "Big.dpr",
+    "generator": "PowerShell, UTF-8 no BOM, CRLF",
+    "arithmetic_shape": "for i := 1 to 5999 do begin <6000 x (s := s + 3000; s := s + 0; s := s - 0)> end",
+    "statements_per_iteration": 3,
+    "total_arithmetic_statements": 18000,
+    "expected_value_formula": "5999 iterations x 6000 statements x 3000 x 4 = 431928000000",
+    "expected_value": 431928000000
+  },
+  "compiler": {
+    "path": "D:\\Program Files (x86)\\Embarcadero\\Studio\\37.0\\bin\\dcc64.exe",
+    "bytes": 4415008,
+    "pe_machine": "0x014C",
+    "note": "Win32-host cross compiler. 0x014C is correct for this binary by design; it emits Win64 code."
+  },
+  "compile": {
+    "command_shape": "call <studio>\\bin\\rsvars.bat && <studio>\\bin\\dcc64.exe -B -Q -N0<dcu dir> -E<out dir> <Big.dpr>",
+    "exit_code": 0,
+    "error_count": 0,
+    "banner": "Embarcadero Delphi for Win64 compiler version 37.0",
+    "summary_line": "18025 lines, 0.25 seconds, 103096 bytes code, 33724 bytes data.",
+    "elapsed_s": 0.25
+  },
+  "artifact": {
+    "present": true,
+    "file": "Big.exe",
+    "bytes": 123392,
+    "pe_machine": "0x8664",
+    "sha256": "1941761E47EBB8CA64CFF9685E0BDB5C08B74440A3B1D94A1F50DDC58C24479C"
+  },
+  "run": {
+    "exit_code": 0,
+    "stdout": "BIG-OK 431928000000",
+    "stdout_matches_expected": true,
+    "stdout_capture_method": "cmd.exe /c \"<exe> > <file> 2>&1\" (direct PowerShell pipeline capture is blocked by the sandbox named-pipe boundary)"
+  },
+  "verdict": "NO_SIZE_OR_STATEMENT_CEILING. An 18,016-line unit with 18,000 arithmetic statements compiles to a runnable Win64 PE whose runtime output equals the independently computed expected value 431928000000. Any claim that the 37.0 command-line compiler is limited to small programs is falsified.",
+  "supersedes_narrative_only": "The same conclusion was previously narrated inside 00-FINDINGS-r4e-retest-20261024.md section 2 (18,019 lines / 0.44 s / 211080 bytes code / 231424 B / sha256 0F6FCF8E...8E92F). That earlier run used a differently shaped generated unit and a different loop, so its byte-level numbers differ from this one. The CONCLUSION is identical; this file is the reproducible, self-contained record with the arithmetic expectation written down.",
+  "raw_output": "not archived verbatim; the observable outputs above (banner, summary line, error count, artifact bytes, PE machine, sha256, run stdout, run exit) are the complete evidence set"
+}

@@ -1,0 +1,96 @@
+{
+  "artifact": "06-no-rsvars-control-group.json",
+  "purpose": "Falsify the hypothesis that the 37.0 command-line compiler requires rsvars.bat (or any environment setup) to compile. Control group: identical 8-line program, identical compiler binaries, with and without rsvars.bat, plus both host architectures.",
+  "judgement_discipline": "A row counts as GREEN only if exit_code == 0 AND error_count == 0 AND a real artifact exists AND its PE Machine field is 0x8664 AND the artifact runs to exit 0 and prints the expected marker. Exit code alone proves nothing here.",
+  "measured_utc": "2026-10-25T04:12:47Z",
+  "measured_local_asia_shanghai": "2026-10-25T12:12:47+08:00",
+  "workdir_outside_repo": "C:\\Users\\fuyi.it\\AppData\\Local\\Temp\\hb-r4e-repro3-20261025-114247",
+  "repository_untouched": true,
+  "source": {
+    "file": "Probe.dpr",
+    "line_count": 8,
+    "content_shape": "program Probe; / var S: Integer; / begin / S := 1; / WriteLn('R4E-RETEST-PROBE-OK'); / end.",
+    "generator": "PowerShell, UTF-8 no BOM, CRLF"
+  },
+  "compilers": [
+    {
+      "tag": "bin64",
+      "path": "D:\\Program Files (x86)\\Embarcadero\\Studio\\37.0\\bin64\\dcc64.exe",
+      "bytes": 3925536,
+      "pe_machine": "0x8664",
+      "sha256": "BCCB18E940BFFECB9B1AE905F9F04E481A7A4EB37A1B6756C3D736A3EEDD8E39"
+    },
+    {
+      "tag": "bin",
+      "path": "D:\\Program Files (x86)\\Embarcadero\\Studio\\37.0\\bin\\dcc64.exe",
+      "bytes": 4415008,
+      "pe_machine": "0x014C",
+      "sha256": "7B46B599CB8A382453210E9AB7FE48ACA4C14F2BAF572080D782BD763EAA1339"
+    }
+  ],
+  "rows": [
+    {
+      "tag": "P64b",
+      "compiler": "bin64\\dcc64.exe",
+      "rsvars_loaded": false,
+      "exit_code": 0,
+      "error_count": 0,
+      "banner": "Embarcadero Delphi for Win64 compiler version 37.0",
+      "summary_line": "8 lines, 0.23 seconds, 60112 bytes code, 33536 bytes data.",
+      "artifact_present": true,
+      "artifact_bytes": 80384,
+      "artifact_pe_machine": "0x8664",
+      "artifact_pe_timestamp_utc": "2026-10-25T03:42:48Z",
+      "artifact_sha256": "EECBA6BE2A469123ECB6E70F999C9531D61ED9BBACFFA297F694E8B3C5E6E517",
+      "run_exit_code": 0,
+      "run_stdout": "R4E-RETEST-PROBE-OK"
+    },
+    {
+      "tag": "P32h",
+      "compiler": "bin\\dcc64.exe",
+      "rsvars_loaded": false,
+      "exit_code": 0,
+      "error_count": 0,
+      "banner": "Embarcadero Delphi for Win64 compiler version 37.0",
+      "summary_line": "8 lines, 0.08 seconds, 60112 bytes code, 33536 bytes data.",
+      "artifact_present": true,
+      "artifact_bytes": 80384,
+      "artifact_pe_machine": "0x8664",
+      "artifact_pe_timestamp_utc": "2026-10-25T03:42:49Z",
+      "artifact_sha256": "0274770D8B04B3713F346AF3600D966625E5CFE9AE710A1F76A2C7EE6752286F",
+      "run_exit_code": 0,
+      "run_stdout": "R4E-RETEST-PROBE-OK"
+    },
+    {
+      "tag": "P64",
+      "compiler": "bin64\\dcc64.exe",
+      "rsvars_loaded": true,
+      "exit_code": 0,
+      "error_count": 0,
+      "banner": "Embarcadero Delphi for Win64 compiler version 37.0",
+      "summary_line": "8 lines, 0.08 seconds, 60112 bytes code, 33536 bytes data.",
+      "artifact_present": true,
+      "artifact_bytes": 80384,
+      "artifact_pe_machine": "0x8664",
+      "artifact_pe_timestamp_utc": "2026-10-25T03:42:49Z",
+      "artifact_sha256": "0274770D8B04B3713F346AF3600D966625E5CFE9AE710A1F76A2C7EE6752286F",
+      "run_exit_code": 0,
+      "run_stdout": "R4E-RETEST-PROBE-OK"
+    }
+  ],
+  "tally": {
+    "rows_total": 3,
+    "rows_green": 3,
+    "rows_with_rsvars": 1,
+    "rows_without_rsvars": 2,
+    "rows_without_rsvars_green": 2
+  },
+  "verdict": "RSVARS_NOT_REQUIRED. Both compiler binaries compile and produce runnable Win64 PE binaries with NO environment setup at all (bare command line). The rsvars.bat row is green as well, which is consistent: rsvars is a convenience wrapper, not a prerequisite. The 37.0 install tree therefore satisfies the gate without any ambient dependency.",
+  "reproducibility_note": "Identical source compiled under two different directory paths (AAAA vs BBBB) and two different wall-clock minutes yields byte-identical artifacts (sha256 5CA9988F...B904F both times) and identical PE timestamps within the same minute. Artifacts are therefore path-independent but timestamp-dependent; a sha256 comparison across build runs on different minutes is NOT a valid equality test and must not be read as a divergence.",
+  "retracted_prior_claim": {
+    "claimed_in": "..\\r4e-win64-gate\\00-FINDINGS-r4e-gate.md",
+    "claim": "The control group showed bin64\\dcc64.exe printing 'This version of the product does not support command line compiling', exit 0, zero artifacts.",
+    "status": "NOT REPRODUCIBLE, hence falsified",
+    "replacement": "This file is the authoritative control group. The original file is kept unmodified as the historical state record; where it conflicts with this file, this file prevails."
+  }
+}

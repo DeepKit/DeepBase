@@ -641,7 +641,7 @@ JUDGE/AXIS产品代码本轮零修改，DeepAxis外部开发暂存清单只登�
 
 ### 17.7 R4 续办交付状态回写（开发乙，2026-10-23）
 
-**交付状态：`R4_COMPLETED / AWAIT_SUPERVISOR_REVIEW`。** R4-E 已于 2026-10-24 复测解除（见 §17.7 末段），A–H 全部具备交付证据；其余 not_verified 逐条列于本节末尾，属保留口径而非交付债务。送审报告：[20261023-HB-UISHELL-R4-开发乙-请求审核报告](D:/_Progs/02Business/DeepBase/CodeReview/20261023-HB-UISHELL-R4-开发乙-请求审核报告.md)、[20261023-HB-UISHELL-R4-开发乙-终态请求审核报告](D:/_Progs/02Business/DeepBase/CodeReview/20261023-HB-UISHELL-R4-开发乙-终态请求审核报告.md)；证据根 `ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/`。**本单不自行宣告 CLOSE，交主控复验后由主控裁定。**
+**交付状态：`R4_COMPLETED / AWAIT_SUPERVISOR_REVIEW`。** R4-E 已于 2026-10-24 复测解除（见 §17.7 末段），A–H 全部具备交付证据；其余 not_verified 逐条列于本节末尾，属保留口径而非交付债务。R4-A 于 2026-10-26 在当前 HEAD `3a6f046` 上重编译并重跑控制器审计复核闭合：`TOTAL=12 FAIL=0`、进程 EXIT=0，唯一领域提交门 `TryCommitCellValue` 的六条入口路径（UIA `SetCellText`、`CommitEdit`、编辑器回车、`WM_CHAR` 回车、`StartEdit` 切换、结构变化/清列/鼠标切格经 `TryLeaveEditSession`）全部经该门取得同一决定，门代码自 `886258b` 落地后逐字节未变，证据 `evidence/r4a-closure-20261026/`。送审报告：[20261023-HB-UISHELL-R4-开发乙-请求审核报告](D:/_Progs/02Business/DeepBase/CodeReview/20261023-HB-UISHELL-R4-开发乙-请求审核报告.md)、[20261023-HB-UISHELL-R4-开发乙-终态请求审核报告](D:/_Progs/02Business/DeepBase/CodeReview/20261023-HB-UISHELL-R4-开发乙-终态请求审核报告.md)；证据根 `ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/`。**本单不自行宣告 CLOSE，交主控复验后由主控裁定。**
 
 终态实测（收尾前仓库外 scratch 重跑，直接退出码）：探针 `TOTAL=232 FAIL=2 EXIT=2`（Win32 RTL 37.0），两条 FAIL 即原始红 P2-03-07（列表 input→presented p95 63.72ms）、P3-11-06（表格 62.79ms）> 16.7ms，**未抹除、未抬目标、未重生成基线、未筛选分母**；慢帧变异轮 `FAIL=3 EXIT=3`（P3-11-06b paints 792<1000 翻红，证明可证伪）。审计套件 10 入口合计 **145 项、全部 FAIL=0、全部 EXIT=0**（provider 24 / editor 28 / focus 6 / state 20 / pagehost 7 / command 23 / dualproc 19 / P1 9 / R1Boundary 5 / desktop-choice 4），以 `evidence/r4h-full-entry/` 各入口 stdout 为准。
 

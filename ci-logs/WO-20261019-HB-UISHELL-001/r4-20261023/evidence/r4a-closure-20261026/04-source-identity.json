@@ -1,0 +1,73 @@
+{
+  "artifact_id": "04-source-identity.json",
+  "purpose": "Byte-level identity of everything the R4-A re-audit depended on, plus the proof that the R4-A gate code has not changed since it landed.",
+  "measured_utc": "2026-10-26T01:51:19Z",
+  "measured_local_asia_shanghai": "2026-10-26T09:51:19+08:00",
+  "head_commit": "3a6f046",
+  "head_subject": "chore(hb): #R4-D5 restore UTF-8 BOM on the two units edited through tooling",
+  "grid": {
+    "clean_vs_head": true,
+    "lines": 1703,
+    "sha256": "A7A8A09785013FAEEE6C040F873AA8D0F2DDDC8D26E52BB4BAD3DAE85046071D",
+    "path": "VCL\\DeepBase.VCL.HB.Grid.pas"
+  },
+  "command_router": {
+    "sha256": "C19CF1BE20E595D1040654389BC8C363B9327390C43599094BF9203CBB202A19",
+    "path": "Core\\DeepBase.HB.Command.Router.pas"
+  },
+  "compiler": {
+    "sha256": "BCCB18E940BFFECB9B1AE905F9F04E481A7A4EB37A1B6756C3D736A3DEDD8E39",
+    "compile_exit": 0,
+    "path": "D:\\Program Files (x86)\\Embarcadero\\Studio\\37.0\\bin64\\dcc64.exe",
+    "compile_errors": 0,
+    "search_paths": [
+      "Core",
+      "VCL",
+      "Features",
+      "Persistence",
+      "include"
+    ],
+    "banner": "Embarcadero Delphi for Win64 compiler version 37.0",
+    "compile_summary": "18146 lines, 3.74 seconds, 4645892 bytes code, 515576 bytes data."
+  },
+  "built_binary": {
+    "pe_machine": "0x8664",
+    "bytes": 5663232,
+    "audit_fail": 0,
+    "path": "UIShell.R3ControllerAuditV2.exe",
+    "pe_timestamp_utc": "2026-10-26T01:51:19Z",
+    "audit_total": 12,
+    "run_exit": 0,
+    "sha256": "20D51A4E51F93471270ED41F3B1C46F9A2D4535B51C48C4728D17A169A537AA1"
+  },
+  "audit_source": {
+    "note": "Copied to a repo-external scratch directory before compiling. Repository working tree was not written to.",
+    "sha256": "96862326D4851DA8BD0306B1FDF749D3450EAD065820B1392146ED4395CFB4CF",
+    "bytes": 3933,
+    "path": "ci-logs\\WO-20261019-HB-UISHELL-001\\review-p5-r3-20261021-072353\\UIShell.R3ControllerAuditV2.dpr"
+  },
+  "gate_code_unchanged_proof": {
+    "command": "git diff 886258b..HEAD -- VCL\\DeepBase.VCL.HB.Grid.pas",
+    "hits": 0,
+    "symbols_searched": [
+      "TryCommitCellValue",
+      "TryLeaveEditSession",
+      "CommitEdit",
+      "StartEdit",
+      "CELL_OUT_OF_RANGE",
+      "CELL_READ_ONLY",
+      "CELL_VALIDATION_REJECTED",
+      "FOnCellValidate",
+      "FOnCellCommit",
+      "CancelEdit"
+    ],
+    "meaning": "The single-gate logic is byte-identical since it landed at 886258b. The 4 hunks introduced by R4-D2/D4/D5 all sit in the L160-L365 declaration and private-field region."
+  },
+  "prior_superseded_evidence": {
+    "collected_utc": "2026-10-23T15:22:48Z",
+    "prior_fail": 0,
+    "status": "Retained unmodified as the historical record. It predates three later commits that touched Grid.pas, so it cannot by itself speak for the current HEAD; this artifact replaces it for that purpose.",
+    "prior_total": 12,
+    "path": "..\\r4h-full-entry\\controller_v2.stdout.log"
+  }
+}
