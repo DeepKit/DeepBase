@@ -1,0 +1,4 @@
+one_EncryptBytes_ms=826
+one_DecryptBytes_ms=805
+roundtrip_len_p=1024 len_d=1024
+roundtrip_ok=True
