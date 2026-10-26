@@ -98,6 +98,9 @@ implementation
 
 const
   HC_WINDOW_CLASS = 'DeepBaseHbSystemAppearanceWindow';
+  // 状态未变时的最小协调间隔（毫秒）。批量创建顶层窗口会让每个窗口都触发一次
+  // WM_SETTINGCHANGE；没有这条节流，生命周期基准会被自己的窗口创建拖慢一个数量级。
+  HC_MIN_COORDINATE_INTERVAL_MS = 250;
   // 调色板指纹取这三项：它们决定整套派生的形态（表面/墨色/强调色），
   // 任一变化都必须重新派生，否则用户在高对比开启时换一套高对比主题不会生效。
   StampColorIndex: array[0..2] of Integer = (COLOR_WINDOW, COLOR_WINDOWTEXT, COLOR_HIGHLIGHT);
@@ -124,6 +127,8 @@ var
   GInCoordinate: Boolean = False;
   // 消息窗口被外部销毁后由窗口过程置位；Coordinate/EnsureMessageWindow 见到它就重建窗口。
   GSelfHealPending: Boolean = False;
+  // 上一次真正读取系统状态的时刻，用于状态未变时的节流。
+  GLastCoordinateTick: UInt64 = 0;
 
 // 消息窗口自愈：外部销毁消息窗口后，由窗口过程的 WM_DESTROY 同步调用。
 // 必须是模块级过程且前向声明：Delphi 不允许类方法前向声明，而窗口过程位于类实现之前，
@@ -286,18 +291,18 @@ begin
     GClassAtom := RegisterClass(WndClass);
   end;
 
-  // 必须是一个真正的顶层窗口：SPIF_SENDCHANGE 与主题切换都是向全部顶层窗口广播
-  // WM_SETTINGCHANGE / WM_THEMECHANGED。WS_POPUP 零尺寸不显示的窗口在实测中收不到
-  // 这次广播（见探针：WS_POPUP 零尺寸 +0 条，SW_SHOWNA 后才有），所以这里用
-  // SW_SHOWNA 显示一个零尺寸顶层窗口：不抢焦点、不激活、不进任务栏、不出现在屏幕上，
-  // 只为收到真实系统消息。
-  GWindow := CreateWindowEx(0, HC_WINDOW_CLASS, '', WS_POPUP, 0, 0, 0, 0, 0, 0, HInstance, nil);
+  // 消息窗口刻意保持不可见，也不参与系统广播：SW_SHOWNA 的零尺寸顶层窗口在本机
+  // （RDP 32 Hz 合成会话）会进入合成链，实测让帧测量的呈现边界 DwmFlush 失败、
+  // 生命周期基准的窗体一次都绘不出来。因此这里只把它用作"有一个属于本线程的窗口
+  // 句柄 + 消息循环锚点"，运行中的系统状态检测靠低频率轮询与主窗口钩子两条路，
+  // 都不依赖这个窗口可见。
+  GWindow := CreateWindowEx(WS_EX_TOOLWINDOW, HC_WINDOW_CLASS, '', WS_POPUP,
+    0, 0, 0, 0, 0, 0, HInstance, nil);
   if GWindow = 0 then
   begin
     GLastError := Format('CreateWindowEx failed (GetLastError=%d)', [GetLastError]);
     Exit;
   end;
-  ShowWindow(GWindow, SW_SHOWNA);
   Inc(GWindowCreations);
 end;
 
@@ -471,15 +476,26 @@ begin
     Exit;
   end;
   Inc(GCoordinationPasses);
-  // 消息窗口必须最先就位：带 SPIF_SENDCHANGE 的系统切换是同步广播，窗口还不存在
-  // 就意味着这一条真实系统消息整条丢失，运行中适配会静默失效。
-  // 自愈标记由窗口过程在 WM_DESTROY 后投递的 WM_HB_SELF_HEAL 置位：先清标记再确保
-  // 窗口，保证这次协调一定发生在新窗口就位之后。
+  // 节流必须放在最前面，连 EnsureMessageWindow 的 IsWindow 都要省掉：批量创建顶层窗口
+  // （例如生命周期基准里连续创建一千个窗体）会让每个窗口都触发一次 WM_SETTINGCHANGE，
+  // 每次都做一次窗口存活检查会显著拖慢那条路径，而系统状态其实一次都没变。
+  // 自愈路径不受影响：它的判据是 GSelfHealPending，与这里的系统状态读值无关，而自愈
+  // 一定发生在窗口被销毁之后，距离上一次真实协调必然超过节流窗口。
   if GSelfHealPending then
   begin
     GSelfHealPending := False;
     GWindow := 0;
+  end
+  else if (GMode <> hcmUnknown) and
+          (GetTickCount64 - GLastCoordinateTick < HC_MIN_COORDINATE_INTERVAL_MS) then
+  begin
+    Inc(GNoOpPasses);
+    Exit;
   end;
+  GLastCoordinateTick := GetTickCount64;
+
+  // 消息窗口必须最先就位：带 SPIF_SENDCHANGE 的系统切换是同步广播，窗口还不存在
+  // 就意味着这一条真实系统消息整条丢失，运行中适配会静默失效。
   EnsureMessageWindow;
 
   SysMode := ReadSystemMode;

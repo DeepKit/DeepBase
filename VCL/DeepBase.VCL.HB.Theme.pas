@@ -112,9 +112,15 @@ end;
 
 initialization
   THbTheme.RegisterWindowRefreshHook(RefreshOpenVclForms);
-  // HB 主题基础层的唯一系统外观协调入口在这一处启动：任何 uses 了本单元的 HB 控件
-  // 都会连带链接它，业务应用因此不可能漏接，也不必各自监听系统设置变化。
-  THbSystemAppearance.EnsureStarted;
+  // 系统外观协调入口在这一处挂上"主题首次被使用"的启动钩子：任何取令牌的路径都会经
+  // THbTheme，因此业务应用不可能漏接，也不必各自监听系统设置变化。
+  // 刻意不在 initialization 里直接启动：那会在进程启动时就创建消息窗口并做一次系统
+  // 查询，拖慢启动并干扰随后的计时类验收（实测中让冷加载/首帧断言转红）。
+  THbTheme.RegisterFirstUseHook(
+    procedure
+    begin
+      THbSystemAppearance.EnsureStarted;
+    end);
 
 finalization
   THbSystemAppearance.EnsureStopped;

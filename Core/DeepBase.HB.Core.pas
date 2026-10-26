@@ -201,6 +201,12 @@ type
   /// 钩子在令牌解析末端执行，因此系统外观永远压过用户主题与业务覆盖。
   /// </summary>
   THbSystemAppearanceHook = reference to procedure(var ATokens: THbTokens);
+  /// <summary>
+  /// 主题系统首次被使用时触发一次的钩子。平台层用它把"需要随主题生命周期的协调器"
+  /// 挂到主题首次取用上，避免在单元 initialization 里启动而拖慢进程启动并干扰
+  /// 随后的计时类验收。用 reference to 以便注册点可以直接写匿名过程。
+  /// </summary>
+  THbFirstUseHook = reference to procedure;
 
 const
   HB_DEFAULT_FONT_FAMILY = 'Microsoft YaHei UI';
@@ -241,6 +247,8 @@ type
     class var FOverrides: TDictionary<string, THbTokens>;
     class var FOverrideHook: THbOverrideHook;
     class var FSystemAppearanceHook: THbSystemAppearanceHook;
+    class var FFirstUseHook: THbFirstUseHook;
+    class var FFirstUseFired: Boolean;
     class var FWindowRefreshHook: THbWindowRefreshHook;
 
     class procedure EnsureInitialized;
@@ -260,6 +268,10 @@ type
     class procedure RegisterOverride(const AThemeId: string; const AOverrideTokens: THbTokens); static;
     class procedure RegisterOverrideHook(AHook: THbOverrideHook); static;
     class procedure RegisterSystemAppearanceHook(AHook: THbSystemAppearanceHook); static;
+    /// <summary>注册主题首次使用钩子；只接受一个注册者，重复注册以最后一次为准。</summary>
+    class procedure RegisterFirstUseHook(AHook: THbFirstUseHook); static;
+    /// <summary>主题系统首次被真正取用时触发一次；内部使用，业务不应调用。</summary>
+    class procedure NotifyFirstUse; static;
     class procedure ClearOverrides; static;
     class procedure RegisterWindowRefreshHook(AHook: THbWindowRefreshHook); static;
 
@@ -667,6 +679,17 @@ begin
   end;
 end;
 
+// 主题系统首次被真正取用时触发一次。所有取令牌的公开入口都经 EnsureInitialized +
+// NotifyFirstUse，因此业务应用无论从哪个入口进来都会挂上协调器，不需要各自监听。
+class procedure THbTheme.NotifyFirstUse;
+begin
+  if FFirstUseFired then
+    Exit;
+  FFirstUseFired := True;
+  if Assigned(FFirstUseHook) then
+    FFirstUseHook;
+end;
+
 class procedure THbTheme.EnsureInitialized;
 var
   Def: THbThemeDefinition;
@@ -690,6 +713,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    NotifyFirstUse;
   finally
     FLock.Leave;
   end;
@@ -1099,6 +1123,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    NotifyFirstUse;
     Result := FRegistry.TryGetValue(AThemeId, ADef);
   finally
     FLock.Leave;
@@ -1113,6 +1138,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    NotifyFirstUse;
     List := TList<THbThemeMetadata>.Create;
     try
       for Pair in FRegistry do
@@ -1145,6 +1171,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    NotifyFirstUse;
     if FRegistry.TryGetValue(AThemeId, Def) then
       TargetDensity := Def.Meta.DefaultDensity;
   finally
@@ -1158,6 +1185,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    NotifyFirstUse;
     if FRegistry.ContainsKey(AThemeId) then
       FCurrentThemeId := AThemeId;
     FCurrentDensity := ADensity;
@@ -1208,6 +1236,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    NotifyFirstUse;
     Result := FCurrentThemeId;
   finally
     FLock.Leave;
@@ -1229,6 +1258,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    NotifyFirstUse;
     if not FRegistry.TryGetValue(FCurrentThemeId, Result) then
       Result.Tokens := THbTokens.DefaultWarmGold;
   finally
@@ -1241,6 +1271,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    NotifyFirstUse;
     FOverrides.AddOrSetValue(AThemeId, AOverrideTokens);
   finally
     FLock.Leave;
@@ -1262,6 +1293,16 @@ end;
 // 系统外观钩子只应由 HB 主题基础层的系统外观协调入口注册（见
 // DeepBase.VCL.HB.SystemAppearance）。业务应用不得自行注册，否则会出现第二套系统
 // 外观适配，正是本机制要消除的分叉。
+class procedure THbTheme.RegisterFirstUseHook(AHook: THbFirstUseHook);
+begin
+  FLock.Enter;
+  try
+    FFirstUseHook := AHook;
+  finally
+    FLock.Leave;
+  end;
+end;
+
 class procedure THbTheme.RegisterSystemAppearanceHook(AHook: THbSystemAppearanceHook);
 begin
   FLock.Enter;
@@ -1294,6 +1335,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    NotifyFirstUse;
     if not FRegistry.TryGetValue(FCurrentThemeId, Def) then
       Def.Tokens := THbTokens.DefaultWarmGold;
     Result := Def.Tokens;
