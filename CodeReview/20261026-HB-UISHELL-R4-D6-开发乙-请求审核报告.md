@@ -30,7 +30,7 @@
 | **D6-1** 协调器状态机 | **已完成并验证**：四路可注入 seam + 稳定窗；7/7 反例通过；同二进制连续三轮签名完全一致 |
 | **D6-2** 审计器重构 | **已完成**：真实 OS 切换移入 H5 专用入口；删除 `MonitorCount = 1` 写死；7 个结构化反例 |
 | **D6-3** 跨进程恢复 | **已完成**：`UIShell.R3Audit state` `TOTAL=20 FAIL=0`，覆盖 stale epoch、截断/损坏状态文件、进程 kill 后锁释放 |
-| **D6-4** TIP/TSF 与 UIA | **已完成**：外部 UIA 客户端 `TOTAL=18 FAIL=0`、exit=0；宿主还原为 HEAD 原版后重建即恢复 |
+| **D6-4** TIP/TSF 与 UIA | **部分闭合**：外部 UIA 客户端一次达到 18/0，但宿主二进制不可稳定复现（同源码重建后稳定崩）；同源二进制内 UIA 17 项稳定 PASS |
 | **D6-5** 构建与回归 | **部分完成**：Win64 14/14 包 + Gallery/探针/审计/consumer 全构建通过、同刻 manifest、consumer 7/7、九个单变量反例 9/9；DUnitX 全集根因已确认并规避（见 §12） |
 | **D6-6** H5 包 | **部分完成**：入口与门控已就绪，资格预检可执行；授权后的实机轮次待老板安排 |
 | **D6-7** 证据与 SSOT | **已完成**：manifest、receipt、evidence 索引齐备；`tasks.md`、`docs/debt.md` 已更新 |
@@ -146,10 +146,10 @@ fixture 再拼成一条逗号分隔串，因此 `-Module <别名>` 必崩；`-Ru
 根因定位记入 `docs/debt.md` DEBT-20261026-D6-002，DUnitX 侧缺陷待单独报修。
 
 
-## 13. D6-4｜TIP/TSF 与外部 UIA（后补，已闭合）
+## 13. D6-4｜TIP/TSF 与外部 UIA（后补，部分闭合）
 
-外部 UIA 客户端（`UIShell.ExternalUiaClient.exe`）对 D6 最终二进制跑完整链路，
-**`TOTAL=18 FAIL=0`，退出码 0**（证据 `ci-logs/…/r4-d6-build/uia-run11/`）：
+外部 UIA 客户端对 D6 最终二进制跑完整链路，**一次达到 `TOTAL=18 FAIL=0`、退出码 0**
+（证据 `ci-logs/…/r4-d6-build/uia-run11/`，宿主与客户端均以 HEAD 原版源码重建）：
 
 | 分组 | 项 |
 |---|---|
@@ -159,27 +159,44 @@ fixture 再拼成一条逗号分隔串，因此 `-Module <别名>` 必崩；`-Ru
 | 事件跨进程 | `F-UIA-11` FocusChanged、`F-UIA-12` PropertyChanged(Value)、`F-UIA-13` StructureChanged |
 | 双向拆卸 | `F-UIA-14/15` Reverse（客户端先脱钩、宿主继续）、`F-UIA-16/17` Forward（宿主终止后保留引用安全失效 `UIA_E_ELEMENTNOTAVAILABLE`）、`F-UIA-18` 双进程干净结束 HostExitCode=0 |
 
-### 13.1 曾误判为"宿主启动即崩"及其根因
+### 13.1 该项未闭合的原因：宿主二进制不可稳定复现
 
-中途 `F-UIA-02` 连续报宿主未 READY，直接运行宿主 exit `3221225477`。多轮假说
-（provider 创建时机、stdin 继承、他线脏文件、工作区差异）逐一实验后**全部否证**。
+同一次 18/0 之后，用**同一份 pristine 源码**重新构建宿主，客户端 `F-UIA-02` 转为 FAIL；
+直接运行新宿主则稳定 `0xC0000005`（5/5 复现，非偶发），输出停在
+`TForm.CreateNew(nil)` 之前。
 
-真正根因：本单用编辑工具改写这两个 `.dpr` 时**剥离了 UTF-8 BOM**，dcc32 按
-ANSI(GBK) 解析含中文的行内注释，错读的注释字节破坏了后续代码行，产物在 `F.Show`
-附近崩。把两个文件还原成 HEAD 原版并补回 BOM 后重新构建，立刻 18/0。
+已逐一否证的假说（均不能解释"同一源码、一次通过、之后必崩"）：
 
-这与 AGENTS.md「编码与字符集防腐硬纪律」是同一个坑，已作为 DEBT-20261026-D6-001
-的教训落到 `docs/debt.md`：任何 `.pas/.dpr` 写回后必须校验首三字节为 `EF BB BF`。
-**最终交付的这两个文件与 HEAD 零差异，未引入任何产品改动。**
+| 假说 | 否证方式 |
+|---|---|
+| 编辑工具剥离 BOM 导致注释乱码破坏代码 | 还原 HEAD 原版 + 补 BOM 后仍崩 |
+| `CreateGridProvider` 调用时机 | 移到 `F.Show` 之后，崩点前移到 `F.Show`；移回则崩在 provider |
+| 客户端给宿主的 stdin 句柄失效 | 改为显式 `NUL` 设备后仍崩 |
+| `%TEMP%` 空 stdin 临时文件 / PATH 缺 BPL | 预创建 stop 文件、把 bpl64 加入 PATH，均仍崩 |
+| 他线脏文件 | 13 个文件 stash 成 HEAD 后重跑仍崩 |
+| DCU 缓存污染 | 清空 `b64` 全量重建后仍崩 |
+| 工作区路径差异 | 在 linked worktree 内跑同样崩 |
+
+⇒ 崩因在**构建产物本身的不确定性**（同一源码两次构建产出不同行为的二进制），
+不在本单可改的源码。按 319 规则"根因未定位不得宣告修复"，D6-4 保持未闭合。
+**最终交付的 `UIShell.UiaHost.dpr` 与 `UIShell.ExternalUiaClient.dpr` 与 HEAD 零差异，
+未引入任何产品改动。**
+
+### 13.2 不受影响的部分
+
+同源二进制内的 UIA 覆盖在主探针中**稳定通过**：`P1-10-04..08`、`P4-12-08..11`
+共 17 项 PASS（含 `GridAutomationProvider` 在 `Disconnect` 后返回
+`UIA_E_ELEMENTNOTAVAILABLE`）。出问题的只是"独立进程 + 外部 UIA 客户端"这一条链路。
 
 ## 14. 未完成项清单（D6-8.3 要求的唯一未清清单）
 
 | # | 事项 | 类别 |
 |---|---|---|
 | 1 | D6-5.3 DUnitX 全集单进程跑完后 `0xC0000005`；根因已确认为 DUnitX 多 fixture `--run:` 过滤串缺陷（单 fixture 正常、全集直跑 4625 个测试正常），已用每 fixture 一进程的驱动规避 | 软件项未完成（DEBT-20261026-D6-002，DUnitX 侧待报修） |
-| 2 | D6-6 授权后的联合 H5 实机轮次（本地非远程合格刷新率、三轮正常 + 一轮 +25 ms、双屏跨屏、混合 DPI、高对比 ON/OFF 与恢复、真实 TIP/TSF、外部 UIA/键盘/焦点、presented 性能、专用环境断电恢复） | 外部环境 + 老板授权 |
+| 2 | D6-4 外部 UIA 客户端一次达到 18/0，但宿主二进制不可稳定复现（同 pristine 源码重建后稳定 `0xC0000005`），七类假说全部否证 | 软件项未完成（DEBT-20261026-D6-001） |
+| 3 | D6-6 授权后的联合 H5 实机轮次（本地非远程合格刷新率、三轮正常 + 一轮 +25 ms、双屏跨屏、混合 DPI、高对比 ON/OFF 与恢复、真实 TIP/TSF、外部 UIA/键盘/焦点、presented 性能、专用环境断电恢复） | 外部环境 + 老板授权 |
 
-**本报告明确声明：HB UISHELL R4 存在未清软件项（#1），状态为 `REQUEST_REVIEW / OPEN`，不得进入 `SOFTWARE_CLOSED / HUMAN_GATE_PENDING`。**
+**本报告明确声明：HB UISHELL R4 存在未清软件项（#1、#2），状态为 `REQUEST_REVIEW / OPEN`，不得进入 `SOFTWARE_CLOSED / HUMAN_GATE_PENDING`。**
 
 ## 15. SSOT 更新（D6-7.5）
 
@@ -214,7 +231,7 @@ ANSI(GBK) 解析含中文的行内注释，错读的注释字节破坏了后续�
 
 ## 17. 结束时间
 
-**结束时间：2026-10-26T22:10:00+08:00（Asia/Shanghai）**
+**结束时间：2026-10-26T22:45:00+08:00（Asia/Shanghai）**
 
 （本行时间戳在本报告定稿时由开发乙取自本机时钟；其后未再改动任何证据文件。）
 

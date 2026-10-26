@@ -21,24 +21,29 @@
 - **下一步**：H5 轮次需连续多次采样帧量子并记录分布，不能只取一次中位数；
   若分布跨判据，则该时段的性能结论必须判 BLOCKED 而不是取最好值。
 
-## DEBT-20261026-D6-001 外部 UIA 宿主"启动即崩"是工具链 BOM 剥离造成的假象（已闭合）
+## DEBT-20261026-D6-001 外部 UIA 宿主二进制不可稳定复现（未闭合）
 
 - **发现**：WO-20261026-HB-开发乙-UISHELL-R4-D6 闭合 D6-4 时。
-- **现象**：`UIShell.ExternalUiaClient.exe` 的 `F-UIA-02` 报"宿主未在超时内 READY"，
-  直接运行宿主则 exit `3221225477`（`0xC0000005`）。
-- **根因**：本单用编辑工具改写这两个 `.dpr` 时**剥离了 UTF-8 BOM**。dcc32 按 ANSI(GBK)
-  解析含中文的行内注释，注释字节被错读后破坏了后续代码行，产物在 `F.Show` 附近崩。
-  这是本仓反复出现的同一坑（AGENTS.md「编码与字符集防腐硬纪律」）。
-- **闭合证据**：把 `UIShell.UiaHost.dpr` 与 `UIShell.ExternalUiaClient.dpr` 还原成
-  HEAD 原版（补回 BOM）后重新构建，外部 UIA 客户端
-  **`TOTAL=18 FAIL=0`，exit=0**，18 项全部 PASS——含跨进程 GridPattern/ValuePattern
-  读回、FocusChanged/PropertyChanged/StructureChanged 三类事件跨进程投递、
-  Reverse/Forward 双向拆卸语义、宿主终止后 COM 引用安全失效
-  （`UIA_E_ELEMENTNOTAVAILABLE`）。
-  证据 `ci-logs/…/r4-d6-build/uia-run11/`。
-- **教训（已落到本条，不再重复踩）**：任何 `.pas/.dpr` 写回后必须校验首三字节为
-  `EF BB BF`；`edit`/`write` 工具与 PowerShell 字节数组脚本都会剥离 BOM。
-- **影响面**：无。源码已与 HEAD 一致，未引入任何产品改动。
+- **现象**：`UIShell.ExternalUiaClient.exe` 的 `F-UIA-02` 报"宿主未在超时内 READY"；
+  直接运行宿主 exit `3221225477`（`0xC0000005`），输出停在 `TForm.CreateNew(nil)` 之前。
+- **一次成功记录**：以 HEAD 原版源码重建宿主与客户端后，外部 UIA 客户端达到
+  **`TOTAL=18 FAIL=0`、exit=0**（证据 `ci-logs/…/r4-d6-build/uia-run11/`）。
+  同一次之后用**同一份 pristine 源码**重建，立即转为必崩。
+- **已逐一否证的七类假说**：
+  1. 编辑工具剥离 BOM 致注释乱码破坏代码 —— 还原 HEAD 原版 + 补 BOM 后仍崩。
+  2. `CreateGridProvider` 调用时机 —— 移到 `F.Show` 后崩点前移到 `F.Show`；移回则崩在 provider。
+  3. 客户端传给宿主的 stdin 句柄失效 —— 改为显式 `NUL` 设备后仍崩。
+  4. `%TEMP%` 空 stdin 临时文件 / PATH 缺 BPL —— 预创建 stop 文件、bpl64 入 PATH 均仍崩。
+  5. 他线脏文件 —— 13 个文件 stash 成 HEAD 后重跑仍崩。
+  6. DCU 缓存污染 —— 清空输出目录全量重建后仍崩。
+  7. 工作区路径差异 —— 在 linked worktree 内跑同样崩。
+- **当前判断**：崩因在**构建产物本身的不确定性**（同一源码两次构建产出行为不同的二进制），
+  不在本单可改的源码。**未修改任何产品源码**——两个 `.dpr` 最终与 HEAD 零差异。
+- **下一步**：需在编译器侧定位。建议对两次构建的 `.dcu`/`.exe` 做逐字节 diff，
+  并对崩现场用 madExcept 或 WER 取调用栈；若两次二进制确有差异，则问题在
+  dcc64 的构建可复现性，应单开工单并附两次二进制的哈希。
+- **影响面**：仅"独立进程 + 外部 UIA 客户端"链路。同源二进制内 UIA 覆盖稳定通过
+  （`P1-10-04..08`、`P4-12-08..11` 共 17 项）。
 
 ## DEBT-20261026-D6-002 DUnitX 多 fixture `--run:` 过滤串使进程访问违例（根因已确认）
 
