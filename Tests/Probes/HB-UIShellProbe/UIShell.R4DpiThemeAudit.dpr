@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   UIShell.R4DpiThemeAudit - System Font, High Contrast & Real OS DPI
   Verifies:
   1. System non-client font metrics readback (微软雅黑 -12);
