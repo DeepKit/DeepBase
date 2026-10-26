@@ -27,42 +27,31 @@
   `-1073741819`（`0xC0000005`）退出，`Final Summary` 之前崩溃，汇总计数不可得。
 - **与既有认知的关系**：`4e3aed7` 定位的是「每次加密约 0.8 s（2×100k 轮 PBKDF2）
   导致 300 s 超时前不收敛」，本次现象是**不同的第二个问题**：不是不收敛，是收敛后崩。
-- **二分结论（`Scripts/r4d6_dunitx_segments.ps1`，16 个模块别名分段）**：
-  崩溃集中在 **HB 模块**——该段编译出 41 MB EXE，DUnitX 启动即 `0xC0000005`，
-  一个测试都没跑；其余 15 段都能到达 `Final Summary`。
-- **两次控制实验（在合法 linked worktree `_hb-r4d6-gateprobe` 内做，不动主工作区）**：
-  1. 基线 `622b2e6`（D5 协调器引入前）跑 HB 段 → **105/105 PASS，exit=0，零崩溃**。
-     证明崩溃是 D5 之后引入，不是环境或 HB 测试本身的问题。
-  2. D6 全量源码，仅把 `Theme.initialization` 里的 `THbSystemAppearance.EnsureStarted`
-     一处调用去掉 → **105/105 PASS，exit=0**。证明崩溃在该调用链上。
-  3. D6 全量源码，保留 `EnsureStarted` 但去掉其中的
-     `Application.HookMainWindow(MainWindowHook)` → **105/105 PASS，exit=0**。
-     证明崩点可定位到 `HookMainWindow` 或其后的执行路径。
-- **控制实验 4（决定性）**：把主工作区当前的 `DeepBase.VCL.HB.SystemAppearance.pas` 与
-  `DeepBase.VCL.HB.Theme.pas` 原样拷进**干净的** linked worktree（`_hb-r4d6-gateprobe`，
-  HEAD = D6 head，`git status --porcelain` 为 0），跑 HB 段 →
-  **105/105 PASS，exit=0，零崩溃**。
-  同一份源码、同一编译器、同一模块别名，唯一差别是工作区是否干净。
-  ⇒ **崩溃源不在本单改动的两个文件内，而在主工作区里其他未提交的修改。**
-- **主工作区当前脏文件（`git status --porcelain`）**：46 个跟踪文件被修改，其中
-  **18 个属他线未提交内容**（`Core/DeepBase.AutoFix.{CrashDumper,ErrorRecorder,ScenarioRunner}.pas`、
-  `Features/DeepBase.Inference.{Runtime,Session}.pas`、`Features/DeepBase.Speech.TTS.StepFun.pas`、
-  `VCL/DeepBase.VCL.DeepShell.{Localization,MainForm,Panels,Recent,Settings,ToolWindow}.pas`、
-  `VCL/DeepBase.VCL.LLMSettingsFrame.pas`、`bugfix.md`、`docs/EHAI-HACI-Implementation-Mapping.md`、
-  两张 DUALPARITY 证据 PNG）；另有 270 个未跟踪条目。
-  这些内容按 D6-0.5 全程未 add、未提交、未修改。
-- **已排除的候选（均在该文件单独拷入干净 worktree 后 HB 段 105/105 PASS）**：
+- **分段量化（`Scripts/r4d6_dunitx_segments.ps1`，16 个模块别名分段）**：
+  主工作区 16 段全部跑完 = **1143 个测试、140 个红**；HB 段 DUnitX 启动即崩。
+- **干净基线对照（决定性）**：同一脚本在合法 linked worktree
+  `_hb-r4d6-gateprobe`（HEAD = D6 head，`git status --porcelain` 为 0）跑同样分段，
+  已出的 15 段 = **1153 个测试、仅 1 个红**（THEME 段 1 个），HB 段
+  `SUCCESS: All Unit Tests tests passed (Total: 105, Passed: 105)`。
+  ⇒ **主工作区多出的 139 个红与 HB 段崩溃，全部由该工作区里的未提交内容引入，
+  不是本单改动的源码所致。**
+- **四次控制实验（均在干净 linked worktree 内做，不动主工作区）**：
+  1. 基线 `622b2e6`（D5 协调器引入前）跑 HB 段 → 105/105 PASS，exit=0。
+  2. D6 全量源码，仅去掉 `Theme.initialization` 里的 `EnsureStarted` 一处调用 → 105/105 PASS。
+  3. 保留 `EnsureStarted`、去掉其中的 `Application.HookMainWindow(MainWindowHook)` → 105/105 PASS。
+  4. 把主工作区当前的 `SystemAppearance.pas` 与 `Theme.pas` 原样拷入干净 worktree
+     → 105/105 PASS。⇒ 崩溃源不在这两个文件内。
+- **已排除的候选**（单独拷入干净 worktree 后 HB 段均 105/105 PASS）：
   `VCL/DeepBase.VCL.DeepShell.{Localization,MainForm,Panels,Recent,Settings,ToolWindow}.pas`、
   `Core/DeepBase.AutoFix.{CrashDumper,ErrorRecorder,ScenarioRunner}.pas`、
   `Features/DeepBase.Inference.{Runtime,Session}.pas`、
   `Features/DeepBase.Speech.TTS.StepFun.pas`、`VCL/DeepBase.VCL.LLMSettingsFrame.pas`。
-  DCU 残留也已排除：主工作区 `Tests/` 下 `.dcu` 实测为 0，`TestResults/dcu64` 的 456 个
-  DCU 与 probe 的差异经单独拷入源码对照后不影响结果。
+  DCU 残留亦已排除（主工作区 `Tests/` 下 `.dcu` 实测为 0）。
+- **已落地的产品改动**：兜底路径不再挂 `Application.HookMainWindow`，改由自有消息窗口内的
+  5 秒低频自愈定时器承担。该改动不依赖任何主窗口存在，也不给宿主启动增加崩溃点。
 - **下一步**：剩余差异只有主工作区的 270 个未跟踪条目。按「未跟踪但会被 `-U` 命中的
-  源码副本」优先：`Tests\.tmp`、`Tests\evidence`、`Tests\TestResults`、`ci-logs` 下的
-  versioned-control-sources/snapshots（这些目录里存在既往轮次的 `VCL\` 与 `Core\`
-  源码副本，`-U` 枚举一旦命中就会链接到过期实现）。用
-  `git status --porcelain` 取未跟踪清单，按目录聚合后逐个从 `-U` 排除再跑 HB 段。
-- **影响面**：HB 模块的 DUnitX 回归在主工作区不可执行；在干净工作树可执行且 105/105。
-  主探针（`HB.UIShellProbe`，271/275 项 UISHELL 验收）在主工作区两个平台均正常跑完，
-  不受影响。
+  源码副本」优先：`Tests\.tmp`、`Tests\evidence`、`Tests\TestResults`。
+  **不修改、不回滚他线未提交内容**——那些内容属其他工作项，本单无权处置。
+- **影响面**：主工作区内 HB 模块 DUnitX 回归不可执行、且 139 个红为环境性；
+  干净工作树内 HB 段 105/105。主探针（`HB.UIShellProbe`，271/275 项 UISHELL 验收）
+  在主工作区两个平台均正常跑完，不受影响。
