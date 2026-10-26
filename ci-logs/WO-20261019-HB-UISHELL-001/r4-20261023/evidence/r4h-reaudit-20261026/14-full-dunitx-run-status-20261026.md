@@ -33,16 +33,25 @@ powershell -ExecutionPolicy Bypass -File .\Scripts\run_tests.ps1 -Type Unit -CI 
 | 观测项 | 值 |
 |---|---|
 | 启动 | 2026-10-26T10:32:06（本地） |
-| 累计 CPU | 1245.5 s |
-| 墙钟 | 43.7 min（观测时刻仍在跑） |
+| 累计 CPU | 1313.3 s（终值） |
+| 墙钟 | **54.6 min**（终值，人工终止） |
 | 线程数 | 47 |
-| 近 5 秒 CPU 增量 | 1.06 s（约 21%，未死锁但已远非满负荷） |
-| `TestResults\UnitTestResults.xml` | 3 B，mtime 2026-10-26T02:32:07Z（= 启动同一秒），**被进程独占锁住** |
+| 近 5 秒 CPU 增量 | 0.47 s（约 9%，已接近停滞） |
+| `TestResults\UnitTestResults.xml` | 3 B，mtime 2026-10-26T02:32:07Z（= 启动同一秒），**自始至终被进程独占锁住** |
 | `TestResults` 近 10 分钟新文件 | 无 |
+
+中间观测（2026-10-26T11:16:56 本地， elapsed 43.7 min）：CPU 1245.5s、47 线程、
+近 5 秒 CPU +1.06s、`UnitTestResults.xml` 仍 3 B 且被锁、近 10 分钟无新文件。
+终值观测（elapsed 54.6 min）：CPU 1313.3s、近 5 秒 CPU +0.47s，XML 仍 3 B 且被锁。
+两次观测形态一致：**进程活着、几乎不推进、零结果产出**。据此人工终止。
+
+终止后读取 `TestResults\UnitTestResults.xml`：字节为 `EF BB BF`，即**只有一个 UTF-8 BOM，
+3 字节，零条测试结果**；`TestResults` 与 `BuildOutput` 在该时段内均无其它新产物。
+⇒ 54.6 分钟的运行**没有产出任何可判定的测试结果**。
 
 **对比**：上轮记录的全量运行是「5,384 例、301.19 秒、`timed_out=true`，
 断在 `Crypto.PBT.Property8_EncryptDecryptRoundTrip`」——那 301.19s 是**自设上限**，
-不是套件自然结束。本轮撤掉该上限后，套件在 43.7 分钟时**仍未完成**。
+不是套件自然结束。本轮撤掉该上限后，套件在 54.6 分钟时**一次结果都没产出**。
 
 ## 3. 这对裁定意味着什么
 
