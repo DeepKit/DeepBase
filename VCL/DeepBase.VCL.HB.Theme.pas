@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   DeepBase.VCL.HB.Theme - VCL Adapter for HB Visual Infrastructure Theme Engine
 
   Version: 1.0 (Delphi 13.1 on Win64)
@@ -112,15 +112,12 @@ end;
 
 initialization
   THbTheme.RegisterWindowRefreshHook(RefreshOpenVclForms);
-  // 系统外观协调入口在这一处挂上"主题首次被使用"的启动钩子：任何取令牌的路径都会经
-  // THbTheme，因此业务应用不可能漏接，也不必各自监听系统设置变化。
-  // 刻意不在 initialization 里直接启动：那会在进程启动时就创建消息窗口并做一次系统
-  // 查询，拖慢启动并干扰随后的计时类验收（实测中让冷加载/首帧断言转红）。
-  THbTheme.RegisterFirstUseHook(
-    procedure
-    begin
-      THbSystemAppearance.EnsureStarted;
-    end);
+  // 系统外观协调入口在这一处启动。必须在 initialization 而不是等主题首次取用：本机
+  // RDP 会话只把"进程启动时就已登记的顶层窗口"纳入设置变更广播列表，晚建的窗口收不到
+  // WM_SETTINGCHANGE，运行中适配会静默失效（实测：晚建窗口的协调次数不随系统切换增长）。
+  // 启动开销由 Coordinate 内部的节流控制：启动只建窗口并读一次系统状态，不做多余工作。
+  // THbTheme 的 first-use 钩子仍然保留，供平台层挂其它需随主题生命周期的协调器。
+  THbSystemAppearance.EnsureStarted;
 
 finalization
   THbSystemAppearance.EnsureStopped;

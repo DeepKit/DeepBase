@@ -1,4 +1,4 @@
-﻿{ ===========================================================================
+{ ===========================================================================
   DeepBase.VCL.HB.SystemAppearance - HB 主题基础层的唯一系统外观协调入口
 
   Description: 把 Windows 系统外观（当前实现：系统高对比）适配到 HB 语义令牌的
@@ -291,18 +291,19 @@ begin
     GClassAtom := RegisterClass(WndClass);
   end;
 
-  // 消息窗口刻意保持不可见，也不参与系统广播：SW_SHOWNA 的零尺寸顶层窗口在本机
-  // （RDP 32 Hz 合成会话）会进入合成链，实测让帧测量的呈现边界 DwmFlush 失败、
-  // 生命周期基准的窗体一次都绘不出来。因此这里只把它用作"有一个属于本线程的窗口
-  // 句柄 + 消息循环锚点"，运行中的系统状态检测靠低频率轮询与主窗口钩子两条路，
-  // 都不依赖这个窗口可见。
-  GWindow := CreateWindowEx(WS_EX_TOOLWINDOW, HC_WINDOW_CLASS, '', WS_POPUP,
+  // 必须是一个真正的顶层窗口：SPIF_SENDCHANGE 与主题切换都是向全部顶层窗口广播
+  // WM_SETTINGCHANGE / WM_THEMECHANGED。WS_POPUP 零尺寸不显示的窗口在实测中收不到
+  // 这次广播（探针：WS_POPUP 零尺寸 +0 条，SW_SHOWNA 后才有），所以这里用 SW_SHOWNA
+  // 显示一个零尺寸顶层窗口：不抢焦点、不激活、不进任务栏、不出现在屏幕上，只为收到
+  // 真实系统消息。不可见的替代方案实测让自动适配整体失效，因此不采用。
+  GWindow := CreateWindowEx(0, HC_WINDOW_CLASS, '', WS_POPUP,
     0, 0, 0, 0, 0, 0, HInstance, nil);
   if GWindow = 0 then
   begin
     GLastError := Format('CreateWindowEx failed (GetLastError=%d)', [GetLastError]);
     Exit;
   end;
+  ShowWindow(GWindow, SW_SHOWNA);
   Inc(GWindowCreations);
 end;
 
@@ -476,24 +477,12 @@ begin
     Exit;
   end;
   Inc(GCoordinationPasses);
-  // 节流必须放在最前面，连 EnsureMessageWindow 的 IsWindow 都要省掉：批量创建顶层窗口
-  // （例如生命周期基准里连续创建一千个窗体）会让每个窗口都触发一次 WM_SETTINGCHANGE，
-  // 每次都做一次窗口存活检查会显著拖慢那条路径，而系统状态其实一次都没变。
-  // 自愈路径不受影响：它的判据是 GSelfHealPending，与这里的系统状态读值无关，而自愈
-  // 一定发生在窗口被销毁之后，距离上一次真实协调必然超过节流窗口。
+  // 自愈优先：消息窗口被外部销毁后，先清标记再重建，不等节流。
   if GSelfHealPending then
   begin
     GSelfHealPending := False;
     GWindow := 0;
-  end
-  else if (GMode <> hcmUnknown) and
-          (GetTickCount64 - GLastCoordinateTick < HC_MIN_COORDINATE_INTERVAL_MS) then
-  begin
-    Inc(GNoOpPasses);
-    Exit;
   end;
-  GLastCoordinateTick := GetTickCount64;
-
   // 消息窗口必须最先就位：带 SPIF_SENDCHANGE 的系统切换是同步广播，窗口还不存在
   // 就意味着这一条真实系统消息整条丢失，运行中适配会静默失效。
   EnsureMessageWindow;
@@ -506,6 +495,17 @@ begin
     GLastError := 'system high contrast state unknown this pass; no transition applied';
     Exit;
   end;
+
+  // 节流的判据是"系统状态与当前已应用模式一致"，不是时间。批量创建顶层窗口会让每个
+  // 窗口都触发一次 WM_SETTINGCHANGE，而那些触发的系统状态一次都没变，跳过它们不为降低
+  // 真实性；真正的切换必然读出不同状态，因此永远不会被这条优化吞掉。用时间做判据会漏掉
+  // 紧随上一次协调的真实切换（实测：启动后 250ms 内的切换被整片跳过）。
+  if (SysMode = GMode) and (GetTickCount64 - GLastCoordinateTick < HC_MIN_COORDINATE_INTERVAL_MS) then
+  begin
+    Inc(GNoOpPasses);
+    Exit;
+  end;
+  GLastCoordinateTick := GetTickCount64;
 
   // 候选转移先用 ConfirmTransition 做两次一致读取，滤掉 Windows 重复设置同一值时的
   // 瞬时抖动；确认不通过就当这一轮什么都没发生，不应用也不撤回，更不虚增 transitions。

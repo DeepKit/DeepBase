@@ -819,12 +819,30 @@ end;
 procedure HcPumpSystemMessages;
 var
   I: Integer;
+  Msg: TMsg;
+  CoordHwnd: HWND;
 begin
+  CoordHwnd := THbSystemAppearance.Diagnostics.MessageWindow;
   for I := 1 to 8 do
   begin
     Application.ProcessMessages;
+    // 协调器的消息窗口是裸 CreateWindowEx 创建的，不归 VCL Application 所有，
+    // Application.ProcessMessages 不会派发它的消息。这里显式为它泵一次消息队列，
+    // 否则真实的 WM_SETTINGCHANGE 到不了窗口过程，运行中适配会被误判为失效。
+    if CoordHwnd <> 0 then
+      while PeekMessage(Msg, CoordHwnd, 0, 0, PM_REMOVE) do
+      begin
+        TranslateMessage(Msg);
+        DispatchMessage(Msg);
+      end;
     Sleep(40);
     Application.ProcessMessages;
+    if CoordHwnd <> 0 then
+      while PeekMessage(Msg, CoordHwnd, 0, 0, PM_REMOVE) do
+      begin
+        TranslateMessage(Msg);
+        DispatchMessage(Msg);
+      end;
   end;
 end;
 
@@ -897,8 +915,10 @@ begin
     // If high contrast is already ON at start-up the coordinator must have adapted before
     // this fixture even exists, so the fixture itself is the start-up evidence.
     HcBuildAutoFixture(Form, List, Grid, Edit, FixtureData, ListCounter, GridCounter, EditCounter);
-    // 主题此刻已注册。若启动时系统已处于高对比而协调器因主题未就绪推迟了应用，
-    // 这里驱动一次协调把它补齐：用的是协调器自己的公开入口，不是审计在切主题。
+    // 主题此刻已注册，协调器也已随首次取令牌而启动。若启动时系统已处于高对比而
+    // 协调器因主题未就绪推迟了应用，这里驱动一次协调把它补齐：用的是协调器自己的
+    // 公开入口，不是审计在切主题。
+    THbSystemAppearance.EnsureStarted;
     THbSystemAppearance.Coordinate;
     HcPumpSystemMessages;
     DiagBefore := THbSystemAppearance.Diagnostics;
