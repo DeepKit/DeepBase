@@ -92,6 +92,9 @@ contains
   DeepBase.VCL.DeepShell.MainForm in 'VCL\DeepBase.VCL.DeepShell.MainForm.pas',
   DeepBase.VCL.DeepShell in 'VCL\DeepBase.VCL.DeepShell.pas',
   DeepBase.VCL.HB.Theme in 'VCL\DeepBase.VCL.HB.Theme.pas',
+  // 系统外观协调入口与 Theme 同包：Theme 的 initialization 启动它，业务应用只要
+  // uses 了 Theme 就必然链接到唯一协调器，不可能各自监听系统设置变化。
+  DeepBase.VCL.HB.SystemAppearance in 'VCL\DeepBase.VCL.HB.SystemAppearance.pas',
   DeepBase.VCL.HB.Palettes in 'VCL\DeepBase.VCL.HB.Palettes.pas',
   DeepBase.VCL.HB.Controls in 'VCL\DeepBase.VCL.HB.Controls.pas',
   DeepBase.VCL.HB.Cards in 'VCL\DeepBase.VCL.HB.Cards.pas',
