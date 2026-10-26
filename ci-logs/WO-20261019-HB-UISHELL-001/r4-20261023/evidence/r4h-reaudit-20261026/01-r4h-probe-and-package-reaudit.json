@@ -1,0 +1,155 @@
+{
+  "artifact_id": "01-r4h-probe-and-package-reaudit.json",
+  "purpose": "Machine-readable R4-H record: exit codes, artifact hashes, assertion counts, and the post-gate disk state of every runtime package.",
+  "measured_utc": "2026-10-26T02:17:06Z",
+  "measured_local_asia_shanghai": "2026-10-26T10:17:06+08:00",
+  "head_commit": "3a6f046",
+  "scratch_outside_repo": "C:\\Users\\fuyi.it\\AppData\\Local\\Temp\\hb-r3-reaudit-20261026-095708",
+  "repository_source_written": false,
+  "note_about_testresults": "The official gate and the package consumer write into TestResults\\bpl64, TestResults\\dcu64 and TestResults\\dcp64. These are gitignored build-output directories, not tracked sources; the gate is the sanctioned writer.",
+  "compiler": {
+    "path": "D:\\Program Files (x86)\\Embarcadero\\Studio\\37.0\\bin64\\dcc64.exe",
+    "sha256": "BCCB18E940BFFECB9B1AE905F9F04E481A7A4EB37A1B6756C3D736A3EEDD8E39",
+    "banner": "Embarcadero Delphi for Win64 compiler version 37.0"
+  },
+  "runs": [
+    {
+      "entry": "build_packages_win64.ps1 -Profile All",
+      "run_exit": 0,
+      "elapsed_s": 184.6,
+      "summary": "packages=14 ok=14 fail=0 error=0 warning=86",
+      "banners": 14,
+      "log": "02-gate-all-20261026.log"
+    },
+    {
+      "entry": "HB.UIShellProbe --run-id=r4h-20261026",
+      "run_exit": 2,
+      "total": 275,
+      "fail": 2,
+      "fail_ids": "P2-03-07,P3-11-06",
+      "log": "04-probe-20261026.stdout.log"
+    },
+    {
+      "entry": "HB.UIShellProbe --run-id=r4h-slowframe25 --slowframe-ms=25",
+      "run_exit": 2,
+      "total": 275,
+      "fail": 2,
+      "fail_ids": "P2-03-07,P3-11-06",
+      "p2_03_07_p95_ms": 49.36,
+      "p3_11_06_p95_ms": 34.47,
+      "log": "05-probe-slowframe-20261026.stdout.log"
+    },
+    {
+      "entry": "UIShell.VclPackageConsumer",
+      "run_exit": 1,
+      "total": 7,
+      "fail": 1,
+      "fail_ids": "C-PKG-03",
+      "log": "03-consumer-run-20261026.stdout.log"
+    }
+  ],
+  "probe_binary": {
+    "path": "HB.UIShellProbe.exe",
+    "bytes": 6516736,
+    "pe_machine": "0x8664",
+    "sha256": "8D3194B0D9FFA7B314FCCC334FACD508C0BC1299A0C8C5B6FD5BB8609FA348F5",
+    "compile_summary": "31628 lines, 3.25 seconds, 5392204 bytes code, 562064 bytes data.",
+    "compile_exit": 0,
+    "compile_errors": 0,
+    "switch_syntax_note": "Switches are --name=value (ProbeSwitchValue L3872-3882 matches a --<name>= prefix). Passing --log <path> with a space silently yields empty roots and a single P0-00-01 FAIL."
+  },
+  "consumer_binary": {
+    "path": "TestResults\\bpl64\\UIShell.VclPackageConsumer.exe",
+    "bytes": 59392,
+    "sha256": "9157D7043CA55A2AECF3985F87BCE45124ED3FA04E7A32CD9FDB72B7447D17FD",
+    "build_recipe": "dcc64 -M -Q -LU\"rtl;vcl;DeepBaseCore;DeepBaseVCL\" -U\"Core;VCL;Persistence;DeepAxis;Features;include;<scratch dcu>;TestResults\\dcp64\" -I\"include;VCL\" -R\"include;VCL\" -N0\"<scratch dcu>\" -E\"TestResults\\bpl64\" Tests\\Probes\\HB-UIShellProbe\\UIShell.VclPackageConsumer.dpr",
+    "compile_summary": "211087 lines, 21.38 seconds, 24824 bytes code, 1440 bytes data."
+  },
+  "retained_performance_reds": [
+    {
+      "id": "P2-03-07",
+      "p95_ms": 17.3957,
+      "p50_ms": 16.64,
+      "p99_ms": 18.1,
+      "max_ms": 20.65,
+      "contract_ms": 16.7,
+      "product_work_p95_ms": 6.1708,
+      "presentation_wait_p95_ms": 13.0708,
+      "frame_quantum_us": 16655
+    },
+    {
+      "id": "P3-11-06",
+      "p95_ms": 18.5765,
+      "p50_ms": 16.62,
+      "p99_ms": 20.41,
+      "max_ms": 22.62,
+      "contract_ms": 16.7,
+      "product_work_p95_ms": 3.0552,
+      "presentation_wait_p95_ms": 16.4978,
+      "frame_quantum_us": 16586
+    }
+  ],
+  "falsifiability": {
+    "slowframe_ms": 25,
+    "p2_03_07_p95_ms": 49.36,
+    "p3_11_06_p95_ms": 34.47,
+    "verdict": "The probe degrades as expected under injected slowframe, so the two reds are not vacuous."
+  },
+  "run_to_run_divergence": [
+    {
+      "id": "P3-11-06b",
+      "prior_round": "FAIL paints 792<1000 (slowframe round, 2026-10-23)",
+      "this_round": "PASS paints=1000 frames=1000 dwmFlush=True in BOTH rounds",
+      "status": "NOT REPRODUCED this round; recorded as divergence, neither claimed fixed nor claimed stable"
+    }
+  ],
+  "stale_dcp_finding": {
+    "symptom": "E2003 Undeclared identifier RegisterSystemAppearanceHook at DeepBase.VCL.HB.SystemAppearance.pas(554)/(567), then F2063 and F2220 Could not compile package DeepBaseVCL, when building an exe with -LU against stale DCPs in -M mode.",
+    "root_cause": "TestResults\\dcp64\\DeepBaseCore.dcp predates the introduction of THbTheme.RegisterSystemAppearanceHook (declared Core\\DeepBase.HB.Core.pas L270, implemented L1306), so the DCP interface seen by the compiler lacked the method.",
+    "source_is_sound": [
+      "Core\\DeepBase.HB.Core.pas L270 declares class procedure RegisterSystemAppearanceHook(AHook: THbSystemAppearanceHook); static;",
+      "VCL\\DeepBase.VCL.HB.Theme.pas L37 aliases THbTheme = DeepBase.HB.Core.THbTheme;",
+      "VCL\\DeepBase.VCL.HB.SystemAppearance.pas interface uses only DeepBase.HB.Core (L34); no cycle with Theme."
+    ],
+    "proof": "The official gate rebuilds RuntimePackages with -B and reports packages=14 ok=14 fail=0, which refreshes DeepBaseCore and makes the same consumer build succeed.",
+    "lesson": "An incremental -M build with -LU against stale DCPs reports missing symbols as E2003 and looks exactly like a source regression. When E2003 names a symbol that demonstrably exists in source, suspect stale DCP/BPL first."
+  },
+  "post_gate_disk_state": [
+    { "base_name": "DeepAxis", "bpl_bytes": 237568, "bpl_mtime_utc": null, "bpl_sha256": "B67804AE9109C051", "bpl_pe_machine": "0x8664", "dcp_present": true, "dcp_bytes": 363035, "dcp_mtime_utc": null, "dcp_sha256": null },
+    { "base_name": "DeepBaseBrowser", "bpl_bytes": 1082368, "bpl_sha256": "43BE43AACDC5EF2E", "bpl_pe_machine": "0x8664", "dcp_bytes": 2310337 },
+    { "base_name": "DeepBaseCommerce", "bpl_bytes": 819712, "bpl_sha256": "3BE7AA0821A33CDD", "bpl_pe_machine": "0x8664", "dcp_bytes": 1559010 },
+    { "base_name": "DeepBaseCore", "bpl_bytes": 6473216, "bpl_sha256": "5D6BD13B36735FFC", "bpl_pe_machine": "0x8664", "dcp_bytes": 18527220 },
+    { "base_name": "DeepBaseDataPlatform", "bpl_bytes": 62464, "bpl_sha256": "7E8A9B55DEBD01FF", "bpl_pe_machine": "0x8664", "dcp_bytes": 25490 },
+    { "base_name": "DeepBaseFeatures", "bpl_bytes": 13312, "bpl_sha256": "34C3A2E5473119E7", "bpl_pe_machine": "0x8664", "dcp_bytes": 1923 },
+    { "base_name": "DeepBaseFMX", "bpl_bytes": 1608192, "bpl_sha256": "A1594F53C7E4B68E", "bpl_pe_machine": "0x8664", "dcp_bytes": 3749417 },
+    { "base_name": "DeepBaseInference", "bpl_bytes": 76800, "bpl_sha256": "10CF3B75A4DD96D3", "bpl_pe_machine": "0x8664", "dcp_bytes": 141288 },
+    { "base_name": "DeepBaseIntentClarification", "bpl_bytes": 1531392, "bpl_sha256": "BF46C98F524969DF", "bpl_pe_machine": "0x8664", "dcp_bytes": 4357829 },
+    { "base_name": "DeepBaseLLM", "bpl_bytes": 1080320, "bpl_sha256": "FCF9953E6F626A33", "bpl_pe_machine": "0x8664", "dcp_bytes": 2194827 },
+    { "base_name": "DeepBasePersistence", "bpl_bytes": 1437696, "bpl_sha256": "DD7021ED0F9B589C", "bpl_pe_machine": "0x8664", "dcp_bytes": 3156386 },
+    { "base_name": "DeepBasePlatform", "bpl_bytes": 1560064, "bpl_sha256": "029C591FD1FD91AB", "bpl_pe_machine": "0x8664", "dcp_bytes": 3711748 },
+    { "base_name": "DeepBaseServices", "bpl_bytes": 3529216, "bpl_sha256": "BDA38CF1579D6FAD", "bpl_pe_machine": "0x8664", "dcp_bytes": 8574015 },
+    { "base_name": "DeepBaseSpeechCore", "bpl_bytes": 263168, "bpl_sha256": "71AD6C55E9DD400A", "bpl_pe_machine": "0x8664", "dcp_bytes": 520009 },
+    { "base_name": "DeepBaseVCL", "bpl_bytes": 3723776, "bpl_sha256": "D99BF5A7E270E024", "bpl_pe_machine": "0x8664", "dcp_bytes": 9592392 }
+  ],
+  "post_gate_deepbasevcl": {
+    "bpl_bytes": 3723776,
+    "bpl_sha256": "D99BF5A7E270E02439FED7D757786BC05D40ED020CF4D2DD80CF8191C61FAD5D",
+    "bpl_pe_machine": "0x8664",
+    "bpl_mtime_utc": "2026-10-26T02:17:06Z",
+    "dcp_bytes": 9592392,
+    "dcp_sha256": "ECCB8EDBCCD18010B942F53124E76F8281A7AAF84ACCAA77DD2FA7C30031E1E8"
+  },
+  "stale_manifest_consequence": {
+    "manifest": "..\\r4e-win64-build\\manifest-win64-14pkgs.json",
+    "manifest_generated_at_utc": "2026-10-23T22:00:27Z",
+    "manifest_deepbasevcl_bpl_sha256": "24A819FF0F28A72E9AA00EB25576E66F2FBAAE70E1D9906A57E495CE18C4E587",
+    "consumer_assertion": "C-PKG-03 compares the loaded BPL hash against that frozen manifest",
+    "result": "FAIL after the 2026-10-26 rebuild; build chronology, not a product defect",
+    "correct_fix": "Generate a manifest timestamped with this gate run. Do not weaken the assertion or change source."
+  },
+  "r4h_remaining": [
+    "Full DUnitX suite (300s TIMEOUT original definition retained; prior round 5384 cases timed out at 301.19s on Crypto.PBT.Property8_EncryptDecryptRoundTrip)",
+    "Old/new Gallery force-builds",
+    "A manifest timestamped with the 2026-10-26 gate run"
+  ]
+}
