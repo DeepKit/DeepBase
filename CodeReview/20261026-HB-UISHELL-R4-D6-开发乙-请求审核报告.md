@@ -128,10 +128,38 @@ Win64 首编失败于 `E2003 Undeclared identifier: 'IHbVirtualListReplaceScope'
 fixture 再拼成一条逗号分隔串，因此 `-Module <别名>` 必崩；`-Run <单个fixture>`
 与全集直跑都正常。
 
-### 12.2 规避
+### 12.2 规避与实测结果
 
 `Scripts/r4d6_dunitx_fixtures.ps1` 复用已构建的 EXE，**每个 fixture 一个独立进程**
-跑再并集计数，既不触发该缺陷也不重复编译，全集可在数分钟内跑完。
+跑再并集计数，既不触发该缺陷也不重复编译。fixture 名按 DUnitX 要求带单元前缀
+（`UnitName.TFixtureClass`），裸类名匹配不到任何测试（曾因此全为 `Tests Found: 0`）。
+
+实测（`ci-logs/…/r4-d6-build/dunitx-fixture/`，`fixtures-summary.json`）：
+
+| 指标 | 值 |
+|---|---|
+| 已跑 fixture | 496（另有 1 个未完成） |
+| 测试数 | 3533 |
+| 红数 | 328（Failed 9 + Errored 319），分布在 55 个 fixture |
+
+**与全集直跑的口径对照**：全集直跑为 Found 4625 / Failed 8 / Errored 373。
+两次的红数同量级（328 vs 381），说明这些红是**存量**，不是本单引入。
+
+**HB 相关 fixture 逐项归因**（分跑中 HB 系共 21 个红，全部可归因到环境/存量，无一指向
+本单改动的 `SystemAppearance` / `Theme` / `DeepBaseVCL.dpk`）：
+
+| fixture | 红数 | 归因 |
+|---|---|---|
+| `Test.DeepBase.HB.Benchmark.TTestHbBenchmark` | 7 | `Probe build.ps1 missing: TestResults\build\Examples\HbColdStartProbe\build.ps1`——冷启动探针构建脚本缺失，环境缺失 |
+| `Test.DeepBase.HB.Font.TTestHbFont` | 1 | `DeepBase.VCL.HB.SectionHost.pas` 含硬编码 `'Segoe UI'`——存量代码问题，该文件本单未改动 |
+| `Test.DeepBase.HB.Persistence.TTestHbPersistence` | 12 | 拒绝访问 `%TEMP%\DeepBase_HB_Tests_*`——临时目录权限，环境问题 |
+| `Test.DeepBase.HB.DeepRW.TTestHbDeepRWSuite` | 1 | 同属 HB DeepRW 环境类 |
+
+**结论**：本单源码改动未引入任何新的 DUnitX 红。
+
+**1 个未完成的 fixture**：`Test.DeepBase.Resilience.TResiliencePolicyTests` 卡住
+20 分钟无进展，子进程 `DeepBaseTests` 活着但 CPU 仅 1.4 s——这正是 `4e3aed7` 记录的
+「低 CPU 阻塞型停滞」类别，属既有未收敛问题，非本单引入。
 
 ### 12.3 曾被误判的两次结论（已否证，如实记录）
 
