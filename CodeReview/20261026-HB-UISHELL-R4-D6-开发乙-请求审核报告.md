@@ -31,7 +31,7 @@
 | **D6-2** 审计器重构 | **已完成**：真实 OS 切换移入 H5 专用入口；删除 `MonitorCount = 1` 写死；7 个结构化反例 |
 | **D6-3** 跨进程恢复 | **已完成**：`UIShell.R3Audit state` `TOTAL=20 FAIL=0`，覆盖 stale epoch、截断/损坏状态文件、进程 kill 后锁释放 |
 | **D6-4** TIP/TSF 与 UIA | **部分完成**：外部 UIA 客户端可独立拉起宿主；宿主启动即崩（DEBT-20261026-D6-001）；同源二进制内 UIA 17 项 PASS |
-| **D6-5** 构建与回归 | **部分完成**：Win64 14/14 包 + Gallery/探针/审计/consumer 全构建通过、同刻 manifest、consumer 7/7、九个单变量反例 9/9；DUnitX 全集单进程跑完后访问违例（DEBT-20261026-D6-002） |
+| **D6-5** 构建与回归 | **部分完成**：Win64 14/14 包 + Gallery/探针/审计/consumer 全构建通过、同刻 manifest、consumer 7/7、九个单变量反例 9/9；DUnitX 全集分段后 HB 段在主工作区启动即崩（见 §18） |
 | **D6-6** H5 包 | **部分完成**：入口与门控已就绪，资格预检可执行；授权后的实机轮次待老板安排 |
 | **D6-7** 证据与 SSOT | **已完成**：manifest、receipt、evidence 索引齐备；`tasks.md`、`docs/debt.md` 已更新 |
 
@@ -113,9 +113,49 @@ Win64 首编失败于 `E2003 Undeclared identifier: 'IHbVirtualListReplaceScope'
 以 `0xC0000005` 退出，汇总计数不可得。这与 `4e3aed7` 记录的"每次加密约 0.8 s
 （2×100k 轮 PBKDF2）导致超时前不收敛"是**两个不同问题**：不是不收敛，是收敛后崩。
 
-`Scripts/r4d6_dunitx_segments.ps1` 已按模块别名分段（每段独立进程、无超时、
-记录是否到达 `Final Summary` 与解析出的计数），可用于二分定位。
-根因定位记入 `docs/debt.md` DEBT-20261026-D6-002，未修、未伪装成通过。
+`Scripts/r4d6_dunitx_segments.ps1` 按模块别名分段（每段独立进程、无套件超时、
+记录是否到达 `Final Summary`、解析 `Tests Found/Passed/Failed/Errored`）。
+**分段量化结果**（16 段全部跑完，`segments-summary.json`）：
+
+| 状态 | 段数 | 段 |
+|---|---|---|
+| 全绿 | 7 | LLM(89)、FORMSTATE(13)、I18N(155)、HOTKEYS(32)、LOGGING(39)、SERVICES(29)、NET(49) |
+| 有红 | 8 | ORM(19)、DB(59)、CONFIG(10)、THEME(1)、SECURITY(22)、MANAGER(16)、RESILIENCE(1)、PERF(12) |
+| 未完成 | 1 | **HB**——DUnitX 启动即 `0xC0000005`，一个测试都没跑 |
+
+合计 1143 个测试、140 个红。红项是否为本单引入，正以"干净 worktree 跑同样分段"做
+基线对照（见 §18）。根因定位记入 `docs/debt.md` DEBT-20261026-D6-002，未修、未伪装成通过。
+
+---
+
+## 18. HB DUnitX 段崩溃的四次控制实验（后补，根因未定位）
+
+按 319 规则"根因未定位不得宣告修复"，本节如实记录已做的工作与结论边界。
+
+| # | 实验 | 结果 |
+|---|---|---|
+| 1 | 基线 `622b2e6`（D5 协调器引入前）在干净 worktree 跑 HB 段 | **105/105 PASS，exit=0** ⇒ 崩溃是 D5 之后引入 |
+| 2 | D6 全量源码，仅去掉 `Theme.initialization` 里的 `EnsureStarted` 一处调用 | **105/105 PASS** ⇒ 崩在该调用链上 |
+| 3 | 保留 `EnsureStarted`、去掉其中的 `Application.HookMainWindow(MainWindowHook)` | **105/105 PASS** ⇒ 崩点可定位到钩子或其后的执行路径 |
+| 4 | 把主工作区当前的 `SystemAppearance.pas` + `Theme.pas` 原样拷入**干净** worktree（HEAD = D6 head，`git status` 为 0） | **105/105 PASS** ⇒ **崩溃源不在这两个文件内** |
+
+实验 4 是决定性的：同一份源码、同一编译器、同一模块别名，唯一差别是工作区是否干净。
+⇒ 崩溃源在主工作区的其他未提交内容中，不在本单改动的两个文件内。
+
+**已排除的候选**（单独拷入干净 worktree 后 HB 段均 105/105 PASS）：
+`VCL/DeepBase.VCL.DeepShell.{Localization,MainForm,Panels,Recent,Settings,ToolWindow}.pas`、
+`Core/DeepBase.AutoFix.{CrashDumper,ErrorRecorder,ScenarioRunner}.pas`、
+`Features/DeepBase.Inference.{Runtime,Session}.pas`、
+`Features/DeepBase.Speech.TTS.StepFun.pas`、`VCL/DeepBase.VCL.LLMSettingsFrame.pas`。
+DCU 残留亦已排除（主工作区 `Tests/` 下 `.dcu` 实测为 0）。
+
+**已落地的产品改动**：兜底路径不再挂 `Application.HookMainWindow`，改由自有消息窗口内的
+5 秒低频自愈定时器承担（窗口被外部销毁后数秒内重建并补一次协调）。该改动本身不依赖
+任何主窗口存在，也不给宿主启动增加崩溃点；同时它使 `EnsureStopped` 不再需要 unhook。
+
+**下一步**：剩余差异只有主工作区的 270 个未跟踪条目。按"未跟踪但会被 `-U` 命中的
+源码副本"优先排查：`Tests\.tmp`、`Tests\evidence`、`Tests\TestResults`。
+不修改、不回滚他线未提交内容。
 
 ---
 
@@ -136,9 +176,10 @@ Win64 首编失败于 `E2003 Undeclared identifier: 'IHbVirtualListReplaceScope'
 
 | # | 事项 | 类别 |
 |---|---|---|
-| 1 | D6-5.3 DUnitX 全集单进程跑完后 `0xC0000005`，根因未定位 | 软件项未完成（DEBT-20261026-D6-002） |
-| 2 | D6-4 外部 UIA 宿主启动即崩，外部客户端链路不可用 | 软件项未完成（DEBT-20261026-D6-001） |
-| 3 | D6-6 授权后的联合 H5 实机轮次（本地非远程合格刷新率、三轮正常 + 一轮 +25 ms、双屏跨屏、混合 DPI、高对比 ON/OFF 与恢复、真实 TIP/TSF、外部 UIA/键盘/焦点、presented 性能、专用环境断电恢复） | 外部环境 + 老板授权 |
+| 1 | D6-5.3 DUnitX 全集分段后 HB 段在主工作区启动即 `0xC0000005`；四次控制实验已把范围收窄到主工作区未提交内容，根因未定位 | 软件项未完成（DEBT-20261026-D6-002） |
+| 2 | D6-5.3 八个分段共 140 个红项，是否为本单引入待基线对照确认 | 软件项未完成 |
+| 3 | D6-4 外部 UIA 宿主启动即崩，外部客户端链路不可用 | 软件项未完成（DEBT-20261026-D6-001） |
+| 4 | D6-6 授权后的联合 H5 实机轮次（本地非远程合格刷新率、三轮正常 + 一轮 +25 ms、双屏跨屏、混合 DPI、高对比 ON/OFF 与恢复、真实 TIP/TSF、外部 UIA/键盘/焦点、presented 性能、专用环境断电恢复） | 外部环境 + 老板授权 |
 
 **本报告明确声明：HB UISHELL R4 存在未清软件项（#1、#2），状态为 `REQUEST_REVIEW / OPEN`，不得进入 `SOFTWARE_CLOSED / HUMAN_GATE_PENDING`。**
 
@@ -177,7 +218,7 @@ Win64 首编失败于 `E2003 Undeclared identifier: 'IHbVirtualListReplaceScope'
 
 ## 17. 结束时间
 
-**结束时间：2026-10-26T18:55:00+08:00（Asia/Shanghai）**
+**结束时间：2026-10-26T21:00:00+08:00（Asia/Shanghai）**
 
 （本行时间戳在本报告定稿时由开发乙取自本机时钟；其后未再改动任何证据文件。）
 
