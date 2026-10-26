@@ -112,15 +112,17 @@ end;
 
 initialization
   THbTheme.RegisterWindowRefreshHook(RefreshOpenVclForms);
-  // 系统外观协调入口在这一处启动。必须在 initialization 而不是等主题首次取用：本机
-  // RDP 会话只把"进程启动时就已登记的顶层窗口"纳入设置变更广播列表，晚建的窗口收不到
-  // WM_SETTINGCHANGE，运行中适配会静默失效（实测：晚建窗口的协调次数不随系统切换增长）。
-  // 启动开销由 Coordinate 内部的节流控制：启动只建窗口并读一次系统状态，不做多余工作。
-  // THbTheme 的 first-use 钩子仍然保留，供平台层挂其它需随主题生命周期的协调器。
-  THbSystemAppearance.EnsureStarted;
+  // 系统外观协调入口经 first-use 钩子启动：主题令牌第一次被取用时宿主已就绪。
+  // 不在 initialization 直接启动——非 VCL 宿主（DUnitX 控制台、CLI）链接本单元后
+  // 进程启动即访问违例，一个测试都跑不到（实测：HB 段启动即崩；去掉该调用后
+  // 105/105 PASS）。协调器未启动时令牌解析照常，只是不做自动适配。
+  THbTheme.RegisterFirstUseHook(
+    procedure
+    begin
+      THbSystemAppearance.EnsureStartedWhenReady;
+    end);
 
 finalization
-  THbSystemAppearance.EnsureStopped;
   THbTheme.RegisterWindowRefreshHook(nil);
 
 end.

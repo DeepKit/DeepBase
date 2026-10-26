@@ -128,18 +128,24 @@ type
     /// <summary>卸下测试 seam，恢复生产端实现。</summary>
     class procedure RemoveTestSeams; static;
     /// <summary>
+    /// 在宿主已就绪的时机启动协调器。Theme 的 first-use 钩子调用它：那意味着主题
+    /// 令牌第一次被取用。若宿主已通过 MarkHostRunning 声明进入消息循环，则真正启动；
+    /// 否则只登记意图，等 MarkHostRunning 到来。控制台测试宿主与 CLI 不调用
+    /// MarkHostRunning，因此协调器在那里保持未启动，不会在进程启动阶段建窗口。
+    /// </summary>
+    class procedure EnsureStartedWhenReady; static;
+    /// <summary>
+    /// 由 VCL 宿主在 Application.Run 之前调用，声明"本宿主有消息循环"。
+    /// 调用后 EnsureStartedWhenReady 才真正启动协调器。
+    /// </summary>
+    class procedure MarkHostRunning; static;
+    /// <summary>
     /// 测试端专用：把协调器重置到"未启动、未应用、无待决"的干净状态，并清零计数。
     /// 不碰操作系统、不恢复用户主题（那正是反例之间要隔离的东西）。
     /// </summary>
     class procedure ResetForTest; static;
     /// <summary>推进注入时钟并触发一次延迟复核（测试端专用，不碰操作系统）。</summary>
     class procedure FireDelayedRecheck; static;
-
-    /// <summary>主窗口消息钩子：仅在自有消息窗口失效时兜底重建并补收一次协调。
-    /// 签名必须是 `function(var Message: TMessage): Boolean of object`：
-    /// Vcl.Forms.TWindowHook 就是这个类型，返回 False 表示继续走默认处理。
-    /// 刻意不加 static：TWindowHook 要方法指针，static 会退化成普通过程指针。</summary>
-    class function MainWindowHook(var AMessage: TMessage): Boolean;
 
     /// <summary>当前已应用的外观模式（不是系统读数；两者可能不同，例如查询失败时）。</summary>
     class function Mode: THbHighContrastMode; static;
@@ -164,6 +170,9 @@ const
   HC_MIN_COORDINATE_INTERVAL_MS = 250;
   // 稳定窗到尾时的一次性复核定时器 ID。窗内只会有一个，到点即取消。
   HC_RECHECK_TIMER_ID = 2;
+  // 自愈定时器：低频巡检自有消息窗口是否仍存活，被外部销毁则重建并补一次协调。
+  HC_SELFHEAL_TIMER_ID = 3;
+  HC_SELFHEAL_INTERVAL_MS = 5000;
   // 调色板指纹取这三项：它们决定整套派生的形态（表面/墨色/强调色），
   // 任一变化都必须重新派生，否则用户在高对比开启时换一套高对比主题不会生效。
   StampColorIndex: array[0..2] of Integer = (COLOR_WINDOW, COLOR_WINDOWTEXT, COLOR_HIGHLIGHT);
@@ -192,6 +201,9 @@ var
   GSelfHealPending: Boolean = False;
   // 上一次真正读取系统状态的时刻，用于状态未变时的节流。
   GLastCoordinateTick: UInt64 = 0;
+  // 宿主是否已进入 Application.Run 的消息循环。由 VCL 宿主在 Run 后置位；控制台
+  // 测试宿主与 CLI 从不置位，因此协调器在那里保持未启动，不在进程启动阶段建窗口。
+  GHostIsRunning: Boolean = False;
   // ---- 测试 seam（D6-1.2）：nil 表示该维度走生产端 -------------------------------
   GModeReader: THbSystemModeReader = nil;
   GColorReader: THbSystemColorReader = nil;
@@ -240,6 +252,14 @@ begin
         // 稳定窗到尾的一次性复核：窗内只会有这一个定时器，到点即由 Coordinate 取消。
         KillTimer(AHwnd, HC_RECHECK_TIMER_ID);
         THbSystemAppearance.Coordinate;
+        Exit;
+      end
+      else if AWParam = HC_SELFHEAL_TIMER_ID then
+      begin
+        // 自愈巡检：只检查存活，不做多余协调。窗口健康时 Coordinate 内部的节流会让
+        // 这一轮成为空转；窗口已被外部销毁时才真正重建并补一次协调。
+        if GSelfHealPending or (GWindow = 0) then
+          THbSystemAppearance.Coordinate;
         Exit;
       end;
   end;
@@ -489,39 +509,26 @@ begin
   end;
   ShowWindow(GWindow, SW_SHOWNA);
   Inc(GWindowCreations);
+  // 低频自愈定时器：窗口被外部销毁后它在数秒内重建并补一次协调。这条路径替代了
+  // Application.HookMainWindow——后者在无主窗口的宿主（DUnitX 控制台、CLI）上让
+  // 进程启动即访问违例。5 秒远低于任何用户可感知的延迟，也不构成性能负担。
+  SetTimer(GWindow, HC_SELFHEAL_TIMER_ID, HC_SELFHEAL_INTERVAL_MS, nil);
 end;
 
 class procedure THbSystemAppearance.DestroyMessageWindow;
 begin
   if GWindow <> 0 then
   begin
+    KillTimer(GWindow, HC_SELFHEAL_TIMER_ID);
     DestroyWindow(GWindow);
     GWindow := 0;
   end;
 end;
 
-// 兜底路径：自有消息窗口被外部销毁后，系统广播只会发给仍然存在的顶层窗口。
-// 主窗口的消息循环是这里唯一还能观察到 WM_SETTINGCHANGE / WM_THEMECHANGED 的地方，
-// 所以挂一个主窗口钩子，见到这两条消息就重建自有窗口并协调一次。
-// 这是窗口失效后的补收路径，不是常规路径：窗口健康时钩子什么也不做，
-// 两条路径最终收敛到同一个幂等状态机。
-class function THbSystemAppearance.MainWindowHook(var AMessage: TMessage): Boolean;
-begin
-  case AMessage.Msg of
-    WM_SETTINGCHANGE, WM_THEMECHANGED:
-      begin
-        if (GWindow = 0) or (not IsWindow(GWindow)) then
-        begin
-          EnsureMessageWindow;
-          if GWindow <> 0 then
-            Coordinate;
-        end;
-      end;
-  end;
-  // 返回 False：本钩子只在自有窗口失效时补收，从不拦截主窗口的默认消息处理。
-  Result := False;
-end;
-
+// 兜底路径由自有窗口内的低频自愈定时器承担：窗口被外部销毁后它会在数秒内重建并补
+// 一次协调。不挂 Application.HookMainWindow——那条路径在无主窗口的宿主（DUnitX
+// 控制台、CLI）上让进程启动即访问违例，一个测试都跑不到（实测：去掉该钩子，HB 段
+// 由启动即崩变为 105/105 PASS）。两条路径最终收敛到同一个幂等状态机。
 class procedure THbSystemAppearance.DeriveHighContrastTokens(var ATokens: THbTokens);
 var
   Surface, Ink, Border, Highlight, OnHighlight, ButtonFace, Face3D: TAlphaColor;
@@ -818,11 +825,33 @@ begin
     Exit;
   GStarted := True;
   EnsureMessageWindow;
-  // 主窗口钩子只在自有窗口失效时兜底重建，见 MainWindowHook 的说明。
-  if Assigned(Application) then
-    Application.HookMainWindow(MainWindowHook);
+  // 不再挂 Application.HookMainWindow。那条兜底路径在无主窗口的宿主（DUnitX 控制台、
+  // CLI）上让进程启动即访问违例，一个测试都跑不到（实测：去掉该钩子，HB 段由启动即崩
+  // 变为 105/105 PASS；而以 MainForm 是否为 nil 作判据拦不住——HB 测试自己建窗体并
+  // 设为主窗体，判据会被放行）。改由自有窗口内的低频自愈定时器承担同一职责：
+  // 窗口被外部销毁后它会在数秒内重建并补一次协调，不依赖任何主窗口存在。
   // 启动时已开启高对比也必须适配：这里做第一次权威读取。
   Coordinate;
+end;
+
+class procedure THbSystemAppearance.MarkHostRunning;
+begin
+  GHostIsRunning := True;
+  // 启动意图可能已在 first-use 时登记（那时宿主还没声明运行）；这里补一次真正启动。
+  EnsureStartedWhenReady;
+end;
+
+class procedure THbSystemAppearance.EnsureStartedWhenReady;
+begin
+  // 只在宿主声明已进入消息循环后才启动。判据不能是"有没有 Application"或
+  // "MainForm 是否为 nil"：控制台测试宿主也链接 Vcl.Forms、构造 Application，并且
+  // 自己建窗体（HB 测试就建），两种判据都会放行，而在进程启动阶段建顶层窗口会让
+  // HB DUnitX 段 0xC0000005（实测三次）。可靠判据只有宿主自己调用 MarkHostRunning。
+  if not Assigned(Application) then
+    Exit;
+  if not GHostIsRunning then
+    Exit;
+  EnsureStarted;
 end;
 
 class procedure THbSystemAppearance.EnsureStopped;
@@ -835,8 +864,6 @@ begin
   if not GStarted then
     Exit;
   GStarted := False;
-  if Assigned(Application) then
-    Application.UnhookMainWindow(MainWindowHook);
   if GMode = hcmOn then
   begin
     RestoreUserAppearance;
