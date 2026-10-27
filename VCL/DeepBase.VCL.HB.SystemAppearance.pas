@@ -252,6 +252,10 @@ begin
         // 稳定窗到尾的一次性复核：窗内只会有这一个定时器，到点即由 Coordinate 取消。
         KillTimer(AHwnd, HC_RECHECK_TIMER_ID);
         THbSystemAppearance.Coordinate;
+        // WM_TIMER 的标准返回值是 0。此处必须显式赋值：这两条 Exit 是 function
+        // 的独立出口，不给 Result 会让窗口过程向 Windows 返回未初始化的 LRESULT
+        // （编译器 W1035，DeepBase #R4-D7）。
+        Result := 0;
         Exit;
       end
       else if AWParam = HC_SELFHEAL_TIMER_ID then
@@ -260,6 +264,7 @@ begin
         // 这一轮成为空转；窗口已被外部销毁时才真正重建并补一次协调。
         if GSelfHealPending or (GWindow = 0) then
           THbSystemAppearance.Coordinate;
+        Result := 0;
         Exit;
       end;
   end;
