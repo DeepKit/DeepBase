@@ -9,7 +9,29 @@
     L2: System.ExceptProc (global unhandled, all threads)
     L3: SafeRun wrapper (DeepBase managed threads) -- via RecordFromSafeRun
 
-  All handlers chain-call the previous handler after recording.
+  Handler contract (WO-20261031-AUTOFIX-DIFF, hardening design §2):
+    The L2 hook is installed unconditionally at Install time (not gated on
+    --autofix-mode). Its body is allocation-free: it asks the wired
+    TUnhandledRecordProc (implemented by CrashDumper, composing unit = the
+    facade) to append one preallocated-buffer record, then ALWAYS falls
+    back -- ChainedExceptProc when a host opted in, else the RTL handler
+    captured at Install (System.SysUtils's ExceptHandler = ShowException +
+    Halt), else a bare ShowException + TerminateAtFault last resort. This
+    restores the pre-work-order baseline behaviour (§4.2 of round 3).
+
+    WHY the fallback is back: the round-2 theory that ShowException's modal
+    MessageBox deadlocks via TSF/loader-lock was superseded by the round-4
+    closure -- the crash cause was jpTSF.ime's own DllMain (NULL_CLASS_PTR_
+    READ under LdrpCallInitRoutine), our handlers are not on that stack, and
+    the baseline world ran this exact fallback for years on machines with
+    the same IME installed. Recording stays one-shot per process; a healthy
+    launch still performs zero file IO (Property 19).
+
+    The confirmed-fatal contract is preserved without managed code: when
+    SelfTerminator.IsFatal AND TerminationConfirmed, the record is marked
+    fatal_confirmed and the handler terminates the process with exit code 2
+    instead of falling back (the old path called HandleFatal, which built
+    strings and wrote exit-reason.json from inside the exception dispatcher).
 
   Usage:
     TAutoFixErrorRecorder.Install;  // one line in .dpr (or AutoFix.Install facade)
@@ -31,6 +53,15 @@ uses
 type
   TExceptProcType = procedure(ExceptObject: TObject; ExceptAddr: Pointer);
 
+  /// <summary>Writer for the ExceptProc termination path's minimal record.
+  /// Implemented by DeepBase.AutoFix.CrashDumper.WriteUnhandledRecordRaw (the
+  /// single fault-log writer) and wired by the DeepBase.AutoFix facade at
+  /// Install. This unit must NOT import CrashDumper: CrashDumper already
+  /// imports this unit, and a second direction is a circular unit
+  /// reference.</summary>
+  TUnhandledRecordProc = procedure(AExceptObject: TObject;
+    AExceptAddr: Pointer; AIsMainThread, AFatalConfirmed: Boolean);
+
   TAutoFixErrorRecorder = class
   private class var
     FInstalled: Boolean;
@@ -45,6 +76,8 @@ type
     FLock: TCriticalSection;
     FFileStream: TStreamWriter;
     FOldExceptProc: TExceptProcType;
+    FChainedExceptProc: TExceptProcType;
+    FUnhandledRecordProc: TUnhandledRecordProc;
   private
     class procedure ParseCommandLine;
     class procedure OpenLogFile;
@@ -72,8 +105,27 @@ type
     /// <summary>Internal hook used by AutoFixGlobalExceptHandler. Public so
     /// the handler procedure (file scope) can chain the previous handler.</summary>
     class property OldExceptProc: TExceptProcType read FOldExceptProc;
+    /// <summary>Downstream hook the global handler calls after recording.
+    /// nil by default, and nil is the correct value: the RTL default
+    /// (System.SysUtils.ExceptHandler) ends in a modal MessageBox that
+    /// WO-20261028-CRASH-013 proved causes a loader-lock deadlock. Hosts
+    /// opt in explicitly with SetFallbackExceptProc before Install.</summary>
+    class property ChainedExceptProc: TExceptProcType read FChainedExceptProc;
+    /// <summary>Opt in to a downstream ExceptProc hook. Must be called
+    /// BEFORE Install. Pass nil to clear. When no hook is opted in, the
+    /// handler falls back to the RTL handler captured at Install
+    /// (ShowException + Halt) -- baseline behaviour.</summary>
+    class procedure SetFallbackExceptProc(AProc: TExceptProcType);
+    /// <summary>Wire the minimal unhandled-record writer (composer = the
+    /// DeepBase.AutoFix facade; implementation = CrashDumper). Nil (default)
+    /// means the handler falls back without recording.</summary>
+    class procedure SetUnhandledRecordWriter(AProc: TUnhandledRecordProc);
     /// <summary>True if autofix mode is active.</summary>
     class property Active: Boolean read FActive;
+    /// <summary>True once the global hook has been installed. Read by hosts
+    /// that want to prove the guard was in place before their own startup
+    /// code ran (a .dpr cannot observe unit initialization any other way).</summary>
+    class property Installed: Boolean read FInstalled;
     /// <summary>Current run ID (UUID v4 string, lower-case, no braces).</summary>
     class property RunId: string read FRunId;
     /// <summary>Current iteration number.</summary>
@@ -100,6 +152,12 @@ type
     /// level field touched by ActivateForTest / Install. Safe to call when
     /// nothing was activated.</summary>
     class procedure ResetForTest;
+    /// <summary>Test scaffold: puts Install back to its pre-install state --
+    /// FInstalled/FActive cleared, hook state dropped, and System.ExceptProc
+    /// restored to the value Install captured (the RTL handler). ResetForTest
+    /// alone cannot do this because Install replaces the hook even without
+    /// --autofix-mode. Test code only; never call at runtime.</summary>
+    class procedure ResetInstallStateForTest;
   end;
 
 implementation
@@ -111,33 +169,119 @@ uses
 threadvar
   GInHandler: Boolean;
 
-{ Global ExceptProc handler -- must be a standalone procedure }
+procedure AutoFixGlobalExceptHandler(ExceptObject: TObject; ExceptAddr: Pointer); forward;
+
+/// <summary>End the process at the point of failure, without running unit
+/// finalization. Halt() looks equivalent but it runs every unit's finalization
+/// section, which tears FMX down and unloads the TSF client DLLs while the
+/// state that raised the exception is still live. On this host that produced a
+/// *second* fault inside ntdll!RtlAllocateHeap+0x20
+/// (cmp dword ptr [rbx+10h],0DDEEDDEEh -- the heap-signature check) stacked on
+/// top of the original one, i.e. one defect reported as two crashes.
+/// TerminateProcess ends the process where it broke; the recorder's writer is
+/// AutoFlush, so nothing that was already written is lost.</summary>
+procedure TerminateAtFault(ACode: Integer);
+begin
+  TerminateProcess(GetCurrentProcess, DWORD(ACode));
+  // TerminateProcess only returns when it fails (e.g. access denied on a
+  // protected handle). Fall back to the abrupt RTL exit so the process still
+  // cannot resume an unwound exception dispatcher.
+  ExitProcess(DWORD(ACode));
+end;
+
+{ Global ExceptProc handler -- standalone procedure with the exact TExceptProc
+  signature, forward-declared above so Install can take its address with @.
+  Contract (unit header): one allocation-free minimal record, then ALWAYS fall
+  back. Runs inside the exception dispatcher -- nothing here may allocate,
+  take a lock, or perform file IO directly. }
 procedure AutoFixGlobalExceptHandler(ExceptObject: TObject; ExceptAddr: Pointer);
 var
-  LThread: string;
+  LMask:  UINT;
+  LChain: TExceptProcType;
+  LWriter: TUnhandledRecordProc;
+  LReentrant, LFatalConfirmed: Boolean;
 begin
-  if TAutoFixErrorRecorder.Active and (ExceptObject is Exception) then
+  // Re-entry guard. A fault inside our own record path lands back here;
+  // recursing would turn a single error into unbounded exception nesting
+  // (the 0xC00000FD class).
+  LReentrant := GInHandler;
+  if not LReentrant then
   begin
-    if (TThread.CurrentThread = nil) or
-       (TThread.CurrentThread.ThreadID = MainThreadID) then
-      LThread := 'main'
-    else
-      LThread := 'thread-' + TThread.CurrentThread.ThreadID.ToString;
+    GInHandler := True;
+    try
+      if (ExceptObject is Exception) then
+      begin
+        // 确认型自杀契约（A2-03）：IsFatal 且宿主已 ConfirmTermination 时，
+        // 记录带 fatal_confirmed 标记后以码 2 终止——不回落弹窗。判定全部是
+        // 类层次只读操作；TerminateAtFault 不运行任何 finalization。
+        LFatalConfirmed :=
+          TAutoFixSelfTerminator.IsFatal(Exception(ExceptObject)) and
+          TAutoFixSelfTerminator.TerminationConfirmed;
 
-    TAutoFixErrorRecorder.WriteRecord(
-      Exception(ExceptObject), ExceptAddr, '', LThread);
+        // 最小记录走预分配缓冲 + 单一写者（CrashDumper，经 facade 接线）。
+        // 未接线（nil）时跳过记录直接回落。线程名用裸比较，不碰
+        // TThread.CurrentThread（它会为当前线程构造 TThread 实例——分配）。
+        LWriter := TAutoFixErrorRecorder.FUnhandledRecordProc;
+        if Assigned(LWriter) then
+          LWriter(ExceptObject, ExceptAddr,
+            GetCurrentThreadId = MainThreadID, LFatalConfirmed);
 
-    if TAutoFixSelfTerminator.IsFatal(Exception(ExceptObject)) then
-      TAutoFixSelfTerminator.HandleFatal(Exception(ExceptObject), ExceptAddr);
+        if LFatalConfirmed then
+        begin
+          LMask := SetErrorMode(SEM_FAILCRITICALERRORS or SEM_NOGPFAULTERRORBOX);
+          if LMask <> (LMask or SEM_FAILCRITICALERRORS or SEM_NOGPFAULTERRORBOX) then
+            SetErrorMode(LMask or SEM_FAILCRITICALERRORS or SEM_NOGPFAULTERRORBOX);
+          TerminateAtFault(2);
+        end;
+      end;
+    finally
+      GInHandler := False;
+    end;
   end;
 
-  // Chain old handler (reached for non-fatal, or fatal while the host has
-  // not confirmed self-termination -- HandleFatal then records and returns)
-  if Assigned(TAutoFixErrorRecorder.OldExceptProc) then
-    TAutoFixErrorRecorder.OldExceptProc(ExceptObject, ExceptAddr);
+  // A nested failure means our own recording path is broken. Retrying the
+  // chain would just re-enter it; fail fast and silently instead.
+  if LReentrant then
+  begin
+    SetErrorMode(SEM_FAILCRITICALERRORS or SEM_NOGPFAULTERRORBOX);
+    TerminateAtFault(1);
+  end;
+
+  // 兜底永在（硬约束 2）：宿主显式接管 > Install 时捕获的 RTL 处理器
+  // （SysUtils ExceptHandler = ShowException + Halt，基线行为）> 裸 System
+  // 宿主的等价兜底。不再有「为空则 TerminateAtFault」的静默终局。
+  LChain := TAutoFixErrorRecorder.ChainedExceptProc;
+  if not Assigned(LChain) then
+    LChain := TAutoFixErrorRecorder.OldExceptProc;
+  if Assigned(LChain) then
+  begin
+    LChain(ExceptObject, ExceptAddr);
+    Exit;
+  end;
+
+  // 裸 System 宿主（理论分支，SysUtils 未初始化）：等价 RTL 兜底。
+  // SEM_* flags mask Win32 error dialogs only; they never touch the Delphi
+  // exception path, so ordinary except blocks still see exceptions normally.
+  if ExceptObject is Exception then
+    ShowException(Exception(ExceptObject), ExceptAddr);
+  LMask := SetErrorMode(SEM_FAILCRITICALERRORS or SEM_NOGPFAULTERRORBOX);
+  if LMask <> (LMask or SEM_FAILCRITICALERRORS or SEM_NOGPFAULTERRORBOX) then
+    SetErrorMode(LMask or SEM_FAILCRITICALERRORS or SEM_NOGPFAULTERRORBOX);
+  TerminateAtFault(1);
 end;
 
 { TAutoFixErrorRecorder }
+
+class procedure TAutoFixErrorRecorder.SetFallbackExceptProc(AProc: TExceptProcType);
+begin
+  FChainedExceptProc := AProc;
+end;
+
+class procedure TAutoFixErrorRecorder.SetUnhandledRecordWriter(
+  AProc: TUnhandledRecordProc);
+begin
+  FUnhandledRecordProc := AProc;
+end;
 
 class procedure TAutoFixErrorRecorder.Install;
 begin
@@ -145,6 +289,29 @@ begin
   FInstalled := True;
 
   ParseCommandLine;
+
+  // L2: System.ExceptProc, replaced unconditionally (WO-20261031-AUTOFIX-DIFF).
+  // The 15:25 gate (if FActive) is removed together with the "39/40 vs 20/20"
+  // data it cited -- retracted in round 3 (§5: same-window A and C were both
+  // 20/20; the crash differences between groups were IME load-rate drift, and
+  // round 4 + the minidump pinned the cause on jpTSF.ime's DllMain, not on
+  // anything this hook does). With the hardened handler (allocation-free
+  // record + unconditional fallback) the hook is baseline-parity: an escaped
+  // exception is recorded once and the RTL's own ShowException+Halt path
+  // still runs.
+  if not Assigned(FLock) then
+    FLock := TCriticalSection.Create;
+
+  // Capture the previous value (the RTL handler installed by
+  // System.SysUtils.InitExceptions: ExceptHandler = ShowException + Halt).
+  // It is the fallback the handler chains to when no host opted in via
+  // SetFallbackExceptProc. ResetInstallStateForTest restores it.
+  @FOldExceptProc := System.ExceptProc;
+  // FChainedExceptProc is left alone here: SetFallbackExceptProc may have
+  // registered a downstream hook; nil (the default) means "fall to
+  // FOldExceptProc".
+  System.ExceptProc := @AutoFixGlobalExceptHandler;
+
   if not FActive then Exit;
 
   if FRunId = '' then
@@ -152,12 +319,28 @@ begin
 
   FShuttingDown := False;
   FActiveWriters := 0;
-  FLock := TCriticalSection.Create;
   OpenLogFile;
+end;
 
-  // L2: System.ExceptProc (chain old) -- works for both VCL and FMX
-  @FOldExceptProc := System.ExceptProc;
-  System.ExceptProc := @AutoFixGlobalExceptHandler;
+class procedure TAutoFixErrorRecorder.ResetInstallStateForTest;
+begin
+  FInstalled := False;
+  FActive := False;
+  FRunId := '';
+  FIteration := 1;
+  FOutputDir := '';
+  FCurrentScenario := '';
+  FTotalErrors := 0;
+  // 恢复 Install 捕获的前值（RTL ExceptHandler），而不是硬编码 @ShowException：
+  // Install 替换的是「当时的」ExceptProc，恢复也应对称地还原当时的值。
+  // 过程变量经 @ 取其码地址（{$T-} 下为无类型指针），不能直接与 nil 比较。
+  if @FOldExceptProc <> nil then
+    System.ExceptProc := @FOldExceptProc
+  else
+    System.ExceptProc := @ShowException;
+  FOldExceptProc := nil;
+  FChainedExceptProc := nil;
+  FUnhandledRecordProc := nil;
 end;
 
 class procedure TAutoFixErrorRecorder.ParseCommandLine;
@@ -306,14 +489,17 @@ end;
 
 class procedure TAutoFixErrorRecorder.WriteRecord(E: Exception;
   AExceptAddr: Pointer; const AContext, AThread: string;
-  const AParams: string; const AState: string);
+  const AParams: string = ''; const AState: string = '');
 var
   LModuleName: string;
   LModuleBase, LRva: NativeUInt;
   LStack: TArray<TStackFrame>;
   LStackTruncated: Boolean;
 begin
-  if GInHandler or FShuttingDown then Exit;
+  // 休眠模式完全无操作（P19 契约：inactive 时连内存计数也不动）。此前只有
+  // 文件写入被 FFileStream=nil 兜住，TotalErrors 仍会增长——diff 自带的
+  // Property19 断言锁定的就是这个缺口。
+  if (not FActive) or GInHandler or FShuttingDown then Exit;
   TInterlocked.Increment(FActiveWriters);
   GInHandler := True;
   try
@@ -330,12 +516,10 @@ begin
         LStackTruncated := False;
       end;
 
-      var LLevel: string :=
-        {$WARN SYMBOL_DEPRECATED OFF}
-        if (E is EAccessViolation) or (E is EOutOfMemory) or
-           (E is EStackOverflow) or (E is EExternalException)
-        then 'fatal' else 'error';
-        {$WARN SYMBOL_DEPRECATED DEFAULT}
+      var LLevel: string;
+      if (E is EAccessViolation) or (E is EOutOfMemory) or
+         (E is EStackOverflow) or (E is EExternalException)
+      then LLevel := 'fatal' else LLevel := 'error';
 
       var LScenario: string;
       LScenario := GetCurrentScenarioSafe;
@@ -411,7 +595,7 @@ begin
 
   FInstalled := True;
   FActive := True;
-  FRunId := if ARunId = '' then NewRunId else ARunId;
+  if ARunId = '' then FRunId := NewRunId else FRunId := ARunId;
   FOutputDir := AOutputDir;
   FIteration := AIteration;
   FCurrentScenario := '';
@@ -442,8 +626,8 @@ begin
   FActiveWriters := 0;
   FShuttingDown := False;
   // Note: System.ExceptProc is intentionally not restored here. Tests that
-  // exercise Install do so against a fresh class state and the global hook
-  // is re-chained idempotently via FInstalled.
+  // exercise Install call ResetInstallStateForTest first, which is the only
+  // scaffold that clears FInstalled and drops the hook.
 end;
 
 initialization

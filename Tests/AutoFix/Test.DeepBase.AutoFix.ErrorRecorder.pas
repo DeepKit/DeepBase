@@ -27,6 +27,7 @@ uses
   DeepBase.AutoFix.ErrorRecorder,
   DeepBase.AutoFix.HealthSignal,
   DeepBase.AutoFix.ScenarioRunner,
+  DeepBase.AutoFix.CrashDumper,
   DeepBase.AutoFix;
 
 type
@@ -57,6 +58,10 @@ type
     procedure Property18_InstallIdempotentAndScenarioReplacement;
     [Test]
     procedure Property19_ZeroIoWithoutAutofixMode;
+    [Test]
+    procedure Crash013_ModalExceptProcPathSuppressed;
+    [Test]
+    procedure UnhandledRecordRaw_AppendsLineToCrashLog;
   end;
 
 implementation
@@ -294,10 +299,12 @@ begin
   for var I := 1 to 100 do
   begin
     TAutoFixErrorRecorder.ResetForTest;
+    TAutoFixErrorRecorder.ResetInstallStateForTest;
 
-    // Capture System.ExceptProc baseline. Without --autofix-mode on the cmd
-    // line, Install must not replace the global hook even after repeated
-    // calls (FInstalled gates the hook, FActive gates the replacement).
+    // The hook is installed unconditionally (hardening design §2: handler
+    // body is allocation-free with an unconditional fallback, so replacing
+    // in every mode is baseline-parity). Idempotency is what we guarantee:
+    // repeated Install must not re-hook.
     var LBefore: Pointer := System.ExceptProc;
 
     AutoFix.Install;
@@ -307,12 +314,18 @@ begin
     AutoFix.Install;
     var LAfter3: Pointer := System.ExceptProc;
 
-    Assert.IsTrue(LBefore = LAfter1,
-      Format('Iter %d: ExceptProc unexpectedly replaced after first Install', [I]));
+    Assert.IsTrue(LBefore <> LAfter1,
+      Format('Iter %d: Install must replace the RTL ExceptProc ' +
+             '(hardening contract: record-then-fallback)', [I]));
     Assert.IsTrue(LAfter1 = LAfter2,
       Format('Iter %d: ExceptProc replaced on second Install', [I]));
     Assert.IsTrue(LAfter2 = LAfter3,
       Format('Iter %d: ExceptProc replaced on third Install', [I]));
+
+    // No host opted in, so the handler falls back to FOldExceptProc (the
+    // captured RTL handler) at runtime; ChainedExceptProc stays nil.
+    Assert.IsNull(Pointer(TAutoFixErrorRecorder.ChainedExceptProc),
+      Format('Iter %d: no host opt-in means ChainedExceptProc stays nil', [I]));
 
     // Re-register same name with two different callbacks; the second must
     // win (dictionary AddOrSetValue semantics in RegisterScenario).
@@ -354,6 +367,10 @@ begin
       Assert.IsFalse(TAutoFixErrorRecorder.Active,
         Format('Iter %d: Active should be False before Install', [I]));
 
+      // WO-20261028-CRASH-013: Install now also hooks System.ExceptProc in
+      // non-autofix mode (that is the crash fix). P19 still governs *file IO*,
+      // so the assertion below is unchanged; state is restored in the finally.
+      TAutoFixErrorRecorder.ResetInstallStateForTest;
       AutoFix.Install;
       Assert.IsFalse(TAutoFixErrorRecorder.Active,
         Format('Iter %d: Active should remain False after Install (no cmdline)', [I]));
@@ -385,10 +402,111 @@ begin
         Format('Iter %d: health-signal.json was written when inactive', [I]));
       Assert.IsFalse(TFile.Exists(TPath.Combine(LDir, 'scenario-results.jsonl')),
         Format('Iter %d: scenario-results.jsonl was written when inactive', [I]));
+      Assert.IsTrue(TAutoFixErrorRecorder.TotalErrors = 0,
+        Format('Iter %d: TotalErrors must stay 0 when inactive', [I]));
     finally
+      TAutoFixErrorRecorder.ResetInstallStateForTest;
       if TDirectory.Exists(LDir) then
         try TDirectory.Delete(LDir, True); except end;
     end;
+  end;
+end;
+
+// WO-20261031-AUTOFIX-DIFF contract: Install replaces ExceptProc, keeps the
+// captured RTL handler as the fallback (no host opt-in -> ChainedExceptProc
+// nil), and ResetInstallStateForTest restores the exact captured value.
+procedure TAutoFixErrorRecorderPropertyTests.Crash013_ModalExceptProcPathSuppressed;
+begin
+  for var I := 1 to 100 do
+  begin
+    TAutoFixErrorRecorder.ResetForTest;
+    TAutoFixErrorRecorder.ResetInstallStateForTest;
+
+    var LRtlDefault: Pointer := System.ExceptProc;
+    AutoFix.Install;
+
+    // 1) The hook is in place, with or without --autofix-mode.
+    Assert.IsTrue(System.ExceptProc <> LRtlDefault,
+      Format('Iter %d: Install did not replace System.ExceptProc', [I]));
+
+    // 2) No opt-in: the handler will fall back to the captured RTL handler
+    //    (ShowException + Halt) -- baseline behaviour restored.
+    Assert.IsNull(Pointer(TAutoFixErrorRecorder.ChainedExceptProc),
+      Format('Iter %d: ChainedExceptProc must stay nil without opt-in', [I]));
+
+    // 3) The captured old value is the fallback target.
+    Assert.IsNotNull(Pointer(TAutoFixErrorRecorder.OldExceptProc),
+      Format('Iter %d: OldExceptProc should record the previous hook', [I]));
+
+    // 4) Idempotent: a second Install must not re-hook.
+    var LFirst: Pointer := System.ExceptProc;
+    AutoFix.Install;
+    Assert.IsTrue(System.ExceptProc = LFirst,
+      Format('Iter %d: second Install re-hooked ExceptProc', [I]));
+
+    // 5) ResetInstallStateForTest restores exactly what Install captured.
+    TAutoFixErrorRecorder.ResetInstallStateForTest;
+    Assert.IsTrue(System.ExceptProc = LRtlDefault,
+      Format('Iter %d: ResetInstallStateForTest lost the captured handler', [I]));
+  end;
+end;
+
+// WO-20261031-AUTOFIX-DIFF: the ExceptProc termination path's minimal record
+// must append one level="unhandled" line (with the real class name) to
+// crash-stacks.jsonl through the single writer, without touching the
+// runtime-errors.jsonl pipeline. Runs the real CrashDumper (its VEH is an
+// inert observer), then reads the file back.
+procedure TAutoFixErrorRecorderPropertyTests.UnhandledRecordRaw_AppendsLineToCrashLog;
+var
+  LCrashLog: string;
+  LFound: Boolean;
+  LExc: EAccessViolation;
+begin
+  TAutoFixErrorRecorder.ResetForTest;
+  TAutoFixErrorRecorder.ResetInstallStateForTest;
+  TAutoFixCrashDumper.Uninstall;
+  try
+    AutoFix.Install;   // facade wires the record writer + installs the dumper
+    LCrashLog := TAutoFixCrashDumper.OutputPath;
+    Assert.IsNotEmpty(LCrashLog, 'dumper must be installed with an output path');
+
+    LExc := EAccessViolation.Create('wo013f raw record probe');
+    try
+      WriteUnhandledRecordRawForHandler(LExc, Pointer($1234), True, False);
+    finally
+      LExc.Free;
+    end;
+
+    Assert.IsTrue(TFile.Exists(LCrashLog), 'crash-stacks.jsonl must exist after the raw record');
+    // BUG-282 同款读法：写句柄仍被 dumper 缓存持有，读取必须 fmShareDenyNone
+    // （TFile/LoadFromFile 的默认共享模式会撞上它）。
+    var LStream := TFileStream.Create(LCrashLog, fmOpenRead or fmShareDenyNone);
+    try
+      var LReader := TStreamReader.Create(LStream, TEncoding.UTF8, False, 4096);
+      try
+        LFound := False;
+        while not LReader.EndOfStream do
+        begin
+          var LLine := LReader.ReadLine;
+          if LLine.Contains('"level":"unhandled"') and
+             LLine.Contains('"source":"exceptproc"') and
+             LLine.Contains('"class":"EAccessViolation"') then
+          begin
+            LFound := True;
+            Break;
+          end;
+        end;
+        Assert.IsTrue(LFound, 'raw unhandled record with class name must be in crash-stacks.jsonl');
+      finally
+        LReader.Free;
+      end;
+    finally
+      LStream.Free;
+    end;
+  finally
+    TAutoFixCrashDumper.Uninstall;
+    TAutoFixErrorRecorder.ResetForTest;
+    TAutoFixErrorRecorder.ResetInstallStateForTest;
   end;
 end;
 

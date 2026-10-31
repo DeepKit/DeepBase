@@ -43,6 +43,16 @@ type
     class procedure NotifyShellShown; static;
     /// <summary>True when --autofix-mode is on the command line.</summary>
     class function Active: Boolean; static;
+    /// <summary>True once the global crash guard is installed. A GUI host is
+    /// guarded during unit initialization (before FMX), so by the time the
+    /// .dpr's begin block runs this must already be True. Logged at bootstrap
+    /// as proof that the guard covers the unit-initialization phase.</summary>
+    class function GuardInstalled: Boolean; static;
+    /// <summary>Write the loaded-module manifest next to crash-stacks.jsonl so
+    /// the raw addresses a crash record contains can be resolved offline.
+    /// Safe context only: call once the module set has settled (after
+    /// Application.Initialize). No-op when the dumper is not active.</summary>
+    class procedure WriteModuleManifest; static;
     /// <summary>Host opt-in for SelfTerminator's fatal path (exit-reason.json
     /// + Halt 2). --autofix-mode alone never terminates the process; the
     /// ASource names the confirming component for the audit trail.</summary>
@@ -64,6 +74,10 @@ class procedure AutoFix.Install;
 begin
   TAutoFixErrorRecorder.Install;
   TAutoFixCrashDumper.Install;
+  // WO-20261031-AUTOFIX-DIFF：ExceptProc 终止路径的最小记录写者由 facade
+  // 接线——ErrorRecorder 不得 import CrashDumper（后者已 import 它，
+  // 反向即循环单元引用）。
+  TAutoFixErrorRecorder.SetUnhandledRecordWriter(WriteUnhandledRecordRawForHandler);
   TAutoFixScenarioRunner.Initialize;
 end;
 
@@ -95,9 +109,41 @@ begin
   Result := TAutoFixErrorRecorder.Active;
 end;
 
+class function AutoFix.GuardInstalled: Boolean;
+begin
+  Result := TAutoFixErrorRecorder.Installed;
+end;
+
+class procedure AutoFix.WriteModuleManifest;
+begin
+  TAutoFixCrashDumper.WriteModuleManifest;
+end;
+
 class procedure AutoFix.ConfirmSelfTermination(const ASource: string);
 begin
   TAutoFixSelfTerminator.ConfirmTermination(ASource);
 end;
+
+initialization
+  // Install during unit initialization, not from the .dpr's begin block.
+  //
+  // A .dpr's first statement still runs *after* every unit in its uses clause
+  // has been initialized, so a .dpr-level Install leaves the whole unit
+  // initialization phase -- FMX, FireDAC, the app's own forms and frames --
+  // running with the RTL's default System.ExceptProc. An exception raised
+  // there reaches ShowException, whose non-console branch builds a modal
+  // MessageBox, which is exactly the loader-lock deadlock chain
+  // WO-20261028-CRASH-013 documents. Those launches left no Bootstrap log line
+  // and no stack, which is why the crash looked like it "moved around".
+  //
+  // This unit must be listed before FMX in the host's uses clause for the
+  // window to actually close; DeepSync.dpr does that.
+  //
+  // Only GUI hosts install here. The MessageBox path above exists only in the
+  // non-console branch of ShowException, so a console host gains nothing and a
+  // test runner would get its global ExceptProc replaced by a library unit it
+  // is trying to test in isolation.
+  if not IsConsole then
+    AutoFix.Install;
 
 end.

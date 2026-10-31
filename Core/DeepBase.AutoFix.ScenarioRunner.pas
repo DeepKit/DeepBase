@@ -136,6 +136,15 @@ class procedure TAutoFixScenarioRunner.Run;
 begin
   if not TAutoFixErrorRecorder.Active then Exit;
 
+  // No --autofix-scenario= at all: this is *observation* mode, not a CI run.
+  // Return without halting so the host keeps executing its real startup path.
+  // Halting here truncated the process at ~1s, which is why an earlier round
+  // recorded empty runtime-errors.jsonl and 0-byte crash-stacks.jsonl and then
+  // reported "10/10 survived" -- the process was being ended by us, before the
+  // failure window the measurement was supposed to cover had even opened.
+  // (WO-20261028-CRASH-013 rework, review items 7 and 9.)
+  if Length(FRequestedScenarios) = 0 then Exit;
+
   if Length(FRequestedScenarios) > 0 then
   begin
     for var LName in FRequestedScenarios do
@@ -180,11 +189,17 @@ begin
     end;
   end;
 
-  // All scenarios done: exit with 0 (clean) or 1 (errors recorded)
+  // Scenarios were requested and have all run: exit with 0 (clean) or 1
+  // (errors recorded) so a CI driver can read the outcome from the exit code.
+  // Reached only on the --autofix-scenario= path (see the early Exit above).
+  // WO-20261028-CRASH-013: LCode was computed and then discarded -- the Halt
+  // call was missing entirely, so a --autofix-mode host that recorded errors
+  // still exited 0 and Property 5 (exit code matches scenario) could not
+  // hold. Restored here.
   if TAutoFixErrorRecorder.Active then
   begin
-    var LCode :=
-      if TAutoFixErrorRecorder.TotalErrors > 0 then 1 else 0;
+    var LCode: Integer;
+    if TAutoFixErrorRecorder.TotalErrors > 0 then LCode := 1 else LCode := 0;
     Halt(LCode);
   end;
 end;
