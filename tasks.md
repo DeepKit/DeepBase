@@ -145,3 +145,12 @@
 3. Probe/Consume 同构覆盖：协议夹具 HB.JudgeProtocolControl.dpr 统管双入口，CLI 矩阵对称覆盖 Probe/Consume 协议反例；自检 TOTAL=47 FAIL=0。
 4. 终态矩阵 38 步全绿（failures=0，RESULT: PASS），汇总 SHA-256 a80d94873e556f3fc733c2b1af50f6b1b53b5a7e98fc45c19d22ebefec90fd4a。Core 零改动、13 源码闭包与三真实变异保持精确。
 交付报告落盘 [CodeReview/20261023-HB-JUDGE-R14-开发甲-终态请求审核报告.md](CodeReview/20261023-HB-JUDGE-R14-开发甲-终态请求审核报告.md)。
+
+## 2026-11-05 主控登记（全库审阅 + 包 A 落地）
+
+- 实测基线：`master` @ `6898e1af`（10:39:45）；staged 空；43 件 ` M`；未跟踪**逐文件 21,432**（`git status --porcelain` 折叠目录后为 276 行，两个数量级错配）；worktree 4 个。
+- 全库机械体检：已跟踪 Delphi 源件 1,175 个 / 590,516 行；U+FFFD 0、多重 CR 0；含中文无 BOM 工作树 63 / HEAD 57；4 个 `.dpr` HEAD 即非 UTF-8（GBK / 原始字节）。门禁 ENC=1、EOL=1（红），`--root` 不存在两门均 `EXIT=3`（9 月 fail-open P0 已闭环）；负样本全套因 `Z:\Temp` EPERM 未取得结论。
+- 审阅结论件 [20261105-AUDIT-主控-全库代码独立审阅报告.md](CodeReview/20261105-AUDIT-主控-全库代码独立审阅报告.md)：4 真安全洞（治理默认 observe / GateResolver 零条件放行 / Unlock 硬编码种子 / ProjectionResolver fail-open）、5 真缺陷、3 设计问题；逐条 HEAD `file:line` 亲核。**语义审阅仅 30/1,175 源件，不是全库逐行审阅**。
+- 包 A 三件清单：[43 件只读定性冻结清单](CodeReview/20261105-AUDIT-主控-工作树43件只读定性冻结清单.md)、[未跟踪件分类登记](CodeReview/20261105-AUDIT-主控-未跟踪件分类登记.md)、本报告；同轮派单 [WO-20261105-MC2](docs/ui/work-orders/WO-20261105-MC2-主控-全库缺陷与设计优化收口总单.md) 状态 `ISSUED / QUEUED`，解锁前置为「WO-20261105-MC 包 A 登记完成 + D7 终态释放唯一写入者」。
+- **本台账不改写**：`CodeReview/20261018-AUDIT-主控-未完成工作总表.md` 属 43 件在制品（H2），其滚动由审阅报告 §二/§六 与 MC2 包 C 承接；此为 WO-20261105-MC 包 A 第 2/4 条的内部错配，已登记不静默修正。
+- 在途权威仍为：D7 总工单 `PARTIAL_ACCEPT / REQUEST_CHANGES / OPEN`；DeepAxis 334 封版 `NOT_READY` / 生产 `NO-GO`，阻断 B1～B5 + H1～H5。本轮不改 D7 状态、不签 SOFTWARE_CLOSED、不授权 H5。
