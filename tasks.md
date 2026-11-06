@@ -154,3 +154,12 @@
 - 包 A 三件清单：[43 件只读定性冻结清单](CodeReview/20261105-AUDIT-主控-工作树43件只读定性冻结清单.md)、[未跟踪件分类登记](CodeReview/20261105-AUDIT-主控-未跟踪件分类登记.md)、本报告；同轮派单 [WO-20261105-MC2](docs/ui/work-orders/WO-20261105-MC2-主控-全库缺陷与设计优化收口总单.md) 状态 `ISSUED / QUEUED`，解锁前置为「WO-20261105-MC 包 A 登记完成 + D7 终态释放唯一写入者」。
 - **本台账不改写**：`CodeReview/20261018-AUDIT-主控-未完成工作总表.md` 属 43 件在制品（H2），其滚动由审阅报告 §二/§六 与 MC2 包 C 承接；此为 WO-20261105-MC 包 A 第 2/4 条的内部错配，已登记不静默修正。
 - 在途权威仍为：D7 总工单 `PARTIAL_ACCEPT / REQUEST_CHANGES / OPEN`；DeepAxis 334 封版 `NOT_READY` / 生产 `NO-GO`，阻断 B1～B5 + H1～H5。本轮不改 D7 状态、不签 SOFTWARE_CLOSED、不授权 H5。
+
+## 2026-11-06 主控登记（多模型会议 + 全库缺陷修复总单）
+
+- 基线复测：`master` @ `9436d2b5`（00:15:57）；staged 空；43 件 ` M` 集合 hash `1805d2b0…` 未变；未跟踪逐文件 21,432。
+- 三组多模型会议（安全洞方案 / 缺陷与门禁方案 / 派单与验证裁决）；争议锚点全部经 `git show HEAD:` 逐行亲核。审核结果：4 安全洞 + 5 真缺陷 + 3 设计问题成立；**锚点错配更正 4 处**（Serialization 裸 `[0]` 7 处、WorkerQueue 裸吞 11 处、HB.Core 异常起点 :1456/:1464/:1474/:1492、Authorization :1648/:1747 与 :1614 不冲突）；**新发现 3 条**（AGENTS.md:165 引用的 Python BOM 执法器 HEAD 与工作树均不存在且 AGENTS 为自动生成、`Lifecycle.pas:204` legacy 路径整块跳过 5 个 fail-closed 组件、`hardUtf8Exceptions`「3 件死条目」实为 1 件死条目 + 2 件 G3 真违规）。
+- **主控裁决 A1**：否决会议一组「删除整条 observe 链」，改采最小充分集（缺省 → enforce、legacy 路径补 fail-closed、持久化覆写与 `SwitchMode` 降级加显式授权，保留 observe 产品能力）。依据：`ObserveGateResolver.pas:3-9` 是有意产品能力、`:67-74` 无 provider 已 fail-closed、L8 `OBSERVATION ACTIVE` / EHAI FROZEN v1.0、MC2 D-1a 在册判据要求「显式开启 observe 才记录影响」；删链构成未授权产品干预。
+- **裁决 C 组**：C1+C2（读数可信，仍红）与 C3（消项转绿）分笔提交；不预设「恰 6 项」，改为 `violations[]` 修前修后集合相等；全库绿口径 = 隔离 `--detach` @ 目标 commit 的提交段门禁绿，主树 6 项 G3 属 D7 独占存量、记一笔即止。
+- 新大工单 [WO-20261106-MC3](docs/ui/work-orders/WO-20261106-MC3-主控-全库缺陷修复总单.md) `ISSUED`：P0~P6 阶段门控、整改五件套 12 条、Q1~Q6 先证后修补证令、D1~D9 DoD；登记**产品干预 INT-20261106-01**。唯一写入者仍为 D7 开发乙，43 件/21,432 件降为只读锚点。
+- 本轮未向老板提问：补证后无确证战略问题；Human Gate 与商用签名默认拒绝，不阻塞软件项收口、阻塞总签与发布。
