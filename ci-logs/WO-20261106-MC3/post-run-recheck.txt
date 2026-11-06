@@ -1,0 +1,48 @@
+=== 收工复测 (所有主树操作完成后) ===
+TIME_ISO=2026-11-06 11:09:25 +0800
+HEAD=63454d33a0d4252e7f25a0cf06253dc61d50d388
+STAGED_COUNT=0
+warning: in the working copy of 'DeepFlow/Source/DeepFlow.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/AutoFixDemo/AutoFixDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FMXDemo/FMXPlatformDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FullDemo/FullDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Inference.Session.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Speech.TTS.StepFun.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tests/Acceptance/DeepBaseAcceptanceTest.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tools/UIShellGallery/HB.UIShellGallery.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Panels.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Recent.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Settings.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.ToolWindow.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.HB.PageControl.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.LLMSettingsFrame.pas', LF will be replaced by CRLF the next time Git touches it
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+warning: in the working copy of 'DeepFlow/Source/DeepFlow.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/AutoFixDemo/AutoFixDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FMXDemo/FMXPlatformDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FullDemo/FullDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Inference.Session.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Speech.TTS.StepFun.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tests/Acceptance/DeepBaseAcceptanceTest.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tools/UIShellGallery/HB.UIShellGallery.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Panels.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Recent.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Settings.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.ToolWindow.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.HB.PageControl.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.LLMSettingsFrame.pas', LF will be replaced by CRLF the next time Git touches it
+SET43_COUNT=43
+UNTRACKED_FILES=21432
+PORCELAIN_FOLDED=319
+--- 分类 ---
+     43  M
+    276 ??
+--- 最近 6 笔 commit 链 ---
+63454d33 | 2026-11-06 10:21:21 +0800 | docs(wo): 20261106 全库缺陷修复总单 WO-20261106-MC3（多模型会议裁决 + 同轮派单）
+9436d2b5 | 2026-11-06 00:15:57 +0800 | docs(audit): 20261105 全库代码审阅结论与包A三件清单，同轮派单 WO-20261105-MC2
+6898e1af | 2026-11-05 10:39:45 +0800 | docs(wo): WO-20261105-MC 包A第1条改为核对同轮提交 b621a76c，避免重复落盘
+b621a76c | 2026-11-05 10:37:51 +0800 | docs(audit): 20261105 主控审核结论 REQUEST_CHANGES/OPEN 与同轮派单 WO-20261105-MC
+5992abf6 | 2026-10-31 14:05:53 +0800 | refactor(autofix): WO-20261031-DeepSync-AUTOFIX-DIFF — 处理器加固按硬约束收敛
+7e993e8e | 2026-10-29 10:19:42 +0800 | docs(policy): confine development workspaces to DeepBase

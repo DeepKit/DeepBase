@@ -1,0 +1,17 @@
+# D0-Q4 默认放行点表
+HEAD:Governance/DeepBase.Governance.Actor.pas:130:      Exit(True);
+HEAD:Governance/DeepBase.Governance.ComponentAdapter.pas:458:      Exit(True);
+HEAD:Governance/DeepBase.Governance.GateResolver.pas:98:    Exit(gsOpen);
+HEAD:Governance/DeepBase.Governance.GateResolver.pas:113:    Result := gsOpen
+HEAD:Governance/DeepBase.Governance.GateResolver.pas:144:  // override State to gsOpen and still have actions available for routing.
+HEAD:Governance/DeepBase.Governance.ObserveGateResolver.pas:5://     and then forced to gsOpen so the action proceeds (no user-visible block).
+HEAD:Governance/DeepBase.Governance.ObserveGateResolver.pas:31:  /// the resolution to gsOpen. In enforce mode it pass-throughs unchanged.
+HEAD:Governance/DeepBase.Governance.ObserveGateResolver.pas:81:  if IsObserveMode and (Result.State <> gsOpen) then
+HEAD:Governance/DeepBase.Governance.ObserveGateResolver.pas:96:    Result.State := gsOpen;
+HEAD:Governance/DeepBase.Governance.ProjectionResolver.pas:93:    Exit(True); // 无绑定时默认启用
+HEAD:Governance/DeepBase.Governance.ProjectionResolver.pas:97:  Result := LResolution.State = gsOpen;
+HEAD:Governance/DeepBase.Governance.ProjectionResolver.pas:118:    if LResolution.State <> gsOpen then
+HEAD:Governance/DeepBase.Governance.ProjectionResolver.pas:126:    gsOpen:     LStateStr := 'Open';
+HEAD:Governance/DeepBase.Governance.Runtime.pas:99:  if LResolution.State <> gsOpen then
+HEAD:Governance/DeepBase.Governance.Seal.pas:224:      Exit(True);
+HEAD:Governance/DeepBase.Governance.Types.pas:17:    gsOpen,       // 可进入
