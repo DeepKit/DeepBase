@@ -1,0 +1,91 @@
+=== §11.10 只读复算清单（开发乙亲跑） TIME=2026-11-06 15:37:39 +0800 ===
+--- [1] git log -6 ---
+cad217b9 2026-11-06 15:11:39 +0800 docs(audit): 20261106 MC3 第二轮 P1 前置/C1C2 审核 NOT_VERIFIED，N4 噪声缺陷裁决与 §11 RE-OPEN 同轮派单
+b832fe57 2026-11-06 12:39:24 +0800 docs(report): MC3 开发乙请求审核报告措辞合规修订与结束时间终校
+b80767d5 2026-11-06 12:38:43 +0800 docs(report): MC3 开发乙请求审核报告校准结束时间与提交链（收工复测）
+aa3bebdd 2026-11-06 12:37:54 +0800 docs(report): MC3 开发乙 P1 前置补链与 C1+C2 判据链请求审核报告（NOT_VERIFIED）
+f23983d5 2026-11-06 12:35:42 +0800 docs(evidence): MC3 开发乙 P1 前置/BUILD_EXIT 基线/C1+C2 门禁读数原始证据 13 件与 manifest 入库
+3a5ff785 2026-11-06 12:15:36 +0800 docs(report): MC3 开发乙 D0 先证请求审核报告入库（仓外原件 sha256 7a1448fa 逐字节一致）
+--- [2] branch -a --contains f854cc25 ---
+  wo/WO-20261106-MC3-c1c2
+--- [3] show f854cc25 --stat ---
+Date:   Fri Nov 6 12:34:53 2026 +0800
+
+    fix(gate): MC3 C1+C2 门禁读数统一 GATE_SCAN（SKIP 12→14，两门共用 emitScan，红绿同 schema）
+
+ 09_工程脚本/encoding-gate/check_pas_encoding.js | 51 ++++++++++++++----
+ 09_工程脚本/eol-gate/check_eol.js               | 49 +++++++++++++----
+ 09_工程脚本/gate-scan-manifest.json             | 35 ++++++++++++
+ 09_工程脚本/gate-scan.js                        | 72 +++++++++++++++++++++++++
+ 09_工程脚本/gate-skip.js                        |  2 +
+ 5 files changed, 190 insertions(+), 19 deletions(-)
+--- [4] diff ced004b..HEAD -- check_build.js / T0 ---
+[4] DIFF_LINES=0
+--- [5] ls-tree .pas 计数 ---
+HEAD_PAS=1047
+--- [6][7] 隔离树两门（直取 EXIT） ---
+ENC_EXIT=0
+GATE_SCAN {"gate":"encoding","exit":0,"root":"D:\\_Progs\\02Business\\wo-mc3-20261106-detach","skipSetHash":"cf35ec3000d644e8e18d1fe56200ccf0ed8e70684328bac4cd71dc300fa59fa8","skipDirs":[".git",".tmp",".workbuddy","ci-logs"],"skippedFileCount":3661,"scannedFileCount":1994,"scannedPasCount":1046,"scannedByExt":{".md":777,".pas":1046,".dpk":25,".dpr":83,".fmx":7,".dfm":42,".sql":14},"scannedPathsHash":"e3583b01568ec1b2
+EOL_EXIT=0
+GATE_SCAN {"gate":"eol","exit":0,"root":"D:\\_Progs\\02Business\\wo-mc3-20261106-detach","skipSetHash":"cf35ec3000d644e8e18d1fe56200ccf0ed8e70684328bac4cd71dc300fa59fa8","skipDirs":[".git",".tmp",".workbuddy","ci-logs"],"skippedFileCount":3661,"scannedFileCount":1823,"scannedPasCount":1046,"scannedByExt":{".md":777,".pas":1046},"scannedPathsHash":"6acd644ad51a3f753dfd15d817de2f894bb842b4b39ea7517d891326825a50bb","bas
+--- [8] MANIFEST-sha256.txt ---
+Q1-observe-surface.txt: OK
+Q2-unlock-surface.txt: OK
+Q4-default-allow.txt: OK
+Q5-projection-surface.txt: OK
+Q6-currentuser-surface.txt: OK
+enc-pre.stdout.txt: OK
+eol-pre.stdout.txt: OK
+post-run-recheck.txt: OK
+--- [9] MANIFEST-evidence2-sha256.txt ---
+build-T0-tmpfix.exit.txt: OK
+build-T0-tmpfix.stdout.txt: OK
+build-pre.exit.txt: OK
+build-pre.stdout.txt: OK
+build-probe-default.txt: OK
+build-probe-tmpfix.txt: OK
+c1c2-patch-log.txt: OK
+enc-C1C2.stdout.txt: OK
+enc-root-missing.stdout.txt: OK
+eol-C1C2.stdout.txt: OK
+eol-root-missing.stdout.txt: OK
+probe-A-default.txt: OK
+probe-B-tmpfix.txt: OK
+--- [10] 主树基线 ---
+HEAD=cad217b96d39ea88db30db301fbe97bad23f0cf0
+STAGED=0
+warning: in the working copy of 'DeepFlow/Source/DeepFlow.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/AutoFixDemo/AutoFixDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FMXDemo/FMXPlatformDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FullDemo/FullDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Inference.Session.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Speech.TTS.StepFun.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tests/Acceptance/DeepBaseAcceptanceTest.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tools/UIShellGallery/HB.UIShellGallery.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Panels.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Recent.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Settings.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.ToolWindow.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.HB.PageControl.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.LLMSettingsFrame.pas', LF will be replaced by CRLF the next time Git touches it
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+warning: in the working copy of 'DeepFlow/Source/DeepFlow.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/AutoFixDemo/AutoFixDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FMXDemo/FMXPlatformDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FullDemo/FullDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Inference.Session.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Speech.TTS.StepFun.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tests/Acceptance/DeepBaseAcceptanceTest.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tools/UIShellGallery/HB.UIShellGallery.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Panels.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Recent.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Settings.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.ToolWindow.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.HB.PageControl.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.LLMSettingsFrame.pas', LF will be replaced by CRLF the next time Git touches it
+SET43=43
+UNTRACKED=21432
+PORCELAIN=319
+WT_DIRTY=0

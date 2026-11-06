@@ -1,0 +1,15 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Scheduler.pas(876) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1074) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.Security.MachineIdentity' implicitly imported into package 'DeepBaseServices'
+DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.SecureMemory' implicitly imported into package 'DeepBaseServices'
+Features\DeepBase.Speech.Runtime.pas(45) Hint: H2219 Private symbol 'ElapsedMs' declared but never used
+Features\DeepBase.Speech.TTS.Edge.pas(200) Hint: H2164 Variable 'All' is declared but never used in 'TEdgeTTSBackend.SupportedVoices'
+47474 lines, 9.67 seconds, 69436 bytes code, 7872 bytes data.

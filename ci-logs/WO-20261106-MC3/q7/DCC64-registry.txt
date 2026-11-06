@@ -1,0 +1,13 @@
+# DCC64 版本与运行前置登记（§11.2 编译器同版 / §11.4-③ 临时根）
+TIME=2026-11-06T07:48:04.163Z
+where dcc64=
+D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe
+D:\Program Files (x86)\Embarcadero\Studio\37.0\bin64\dcc64.exe
+dcc64.exe --version=
+dcc (Embarcadero Delphi for Windows) 37.0
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+DCC64_SHA256=7b46b599cb8a382453210e9ab7fe48aca4c14f2baf572080d782bd763eaa1339
+TMP/TEMP/TMPDIR=D:\Temp 时 os.tmpdir()=D:\Temp
+默认 TMP/TEMP/TMPDIR=z:\Temp（本机不可写，D3 已登记 EPERM）；Q7 两跑与旁路两跑统一用 D:\Temp。
+注=Q7 两跑与 raw 两跑均由同一 where.exe 解析到同一 dcc64.exe，PATH 未改。

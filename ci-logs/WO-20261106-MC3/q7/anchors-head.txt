@@ -1,0 +1,67 @@
+=== 10 条整改锚点现状 @ HEAD cad217b96d39ea88db30db301fbe97bad23f0cf0 ===
+  Governance/DeepBase.Governance.Lifecycle.pas:143 | begin
+  Governance/DeepBase.Governance.Lifecycle.pas:144 | inherited Create;
+  Governance/DeepBase.Governance.Lifecycle.pas:145 | FMode := gmObserve;
+  Governance/DeepBase.Governance.Lifecycle.pas:146 | FStarted := False;
+  Governance/DeepBase.Governance.Lifecycle.pas:202 | 
+  Governance/DeepBase.Governance.Lifecycle.pas:203 | // ConfigDB-backed wiring when a connection was provided.
+  Governance/DeepBase.Governance.Lifecycle.pas:204 | if FConfigDB <> nil then
+  Governance/DeepBase.Governance.Lifecycle.pas:205 | begin
+  Governance/DeepBase.Governance.Lifecycle.pas:206 | // A2-13: 证据链与挑战链必须是 keyed HMAC-SHA256。空 key 会把完整性退化为
+  Governance/DeepBase.Governance.ObserveGateResolver.pas:80 | 
+  Governance/DeepBase.Governance.ObserveGateResolver.pas:81 | if IsObserveMode and (Result.State <> gsOpen) then
+  Governance/DeepBase.Governance.ObserveGateResolver.pas:82 | begin
+  Governance/DeepBase.Governance.ObserveGateResolver.pas:95 | // Override to open so downstream EnterGate proceeds.
+  Governance/DeepBase.Governance.ObserveGateResolver.pas:96 | Result.State := gsOpen;
+  Governance/DeepBase.Governance.ObserveGateResolver.pas:97 | Result.BlockedReason := '';
+  Governance/DeepBase.Governance.ObserveGateResolver.pas:98 | end;
+  Governance/DeepBase.Governance.Runtime.pas:98 | // 2. 如果门禁不是 Open，返回阻挡结果
+  Governance/DeepBase.Governance.Runtime.pas:99 | if LResolution.State <> gsOpen then
+  Governance/DeepBase.Governance.Runtime.pas:100 | begin
+  Governance/DeepBase.Governance.GateResolver.pas:96 | 
+  Governance/DeepBase.Governance.GateResolver.pas:97 | if AGate.Conditions.Count = 0 then
+  Governance/DeepBase.Governance.GateResolver.pas:98 | Exit(gsOpen);
+  Governance/DeepBase.Governance.GateResolver.pas:99 | 
+  A3 UNLOCK_SECRET 命中行: 103,147,168,279,299,334,458,528
+  Governance/DeepBase.Governance.ProjectionResolver.pas:88 | // 检查缓存
+  Governance/DeepBase.Governance.ProjectionResolver.pas:89 | if (AContext = FCacheContext) and FCache.TryGetValue(AKey, Result) then
+  Governance/DeepBase.Governance.ProjectionResolver.pas:90 | Exit;
+  Governance/DeepBase.Governance.ProjectionResolver.pas:91 | 
+  Governance/DeepBase.Governance.ProjectionResolver.pas:92 | if not FBindings.TryGetValue(AKey, LBinding) then
+  Governance/DeepBase.Governance.ProjectionResolver.pas:93 | Exit(True); // 无绑定时默认启用
+  Governance/DeepBase.Governance.ProjectionResolver.pas:94 | 
+  Governance/DeepBase.Governance.ProjectionResolver.pas:99 | // 更新缓存
+  Governance/DeepBase.Governance.ProjectionResolver.pas:100 | FCacheContext := AContext;
+  Governance/DeepBase.Governance.ProjectionResolver.pas:101 | FCache.AddOrSetValue(AKey, Result);
+  Governance/DeepBase.Governance.ProjectionResolver.pas:102 | end;
+  Core/DeepBase.Authorization.pas:1629 | end;
+  Core/DeepBase.Authorization.pas:1630 | Result := Ctx.User;
+  Core/DeepBase.Authorization.pas:1631 | end
+  Core/DeepBase.Authorization.pas:1647 | Inc(FThreadEpoch);
+  Core/DeepBase.Authorization.pas:1648 | Ctx.User := AUser;
+  Core/DeepBase.Authorization.pas:1649 | Ctx.OwnerThread := TThread.CurrentThread;
+  Core/DeepBase.Authorization.pas:1746 | 
+  Core/DeepBase.Authorization.pas:1747 | SetCurrentUserForThread(LUser);
+  Core/DeepBase.Authorization.pas:1748 | LogAudit(AUsername, aaLogin, 'session', 'User logged in (token)', True);
+  B2 Serialization 裸 [0] 计数=9
+  Features/DeepBase.AntiTamper.pas:148 | raise EAntiTamperException.Create('AntiTamper image storage factory returned nil');
+  Features/DeepBase.AntiTamper.pas:149 | end;
+  Features/DeepBase.AntiTamper.pas:150 | class procedure TAntiTamperPackage.WriteLog(const AMessage: string);
+  Features/DeepBase.AntiTamper.pas:151 | {$IFNDEF NO_DEBUG_LOG}
+  Features/DeepBase.AntiTamper.pas:152 | var
+  Features/DeepBase.AntiTamper.pas:158 | Exit;
+  Features/DeepBase.AntiTamper.pas:159 | try
+  Features/DeepBase.AntiTamper.pas:160 | AssignFile(LogFile, FConfig.LogFileName);
+  Features/DeepBase.AntiTamper.pas:161 | if FileExists(FConfig.LogFileName) then
+  Features/DeepBase.AntiTamper.pas:162 | Append(LogFile)
+  Features/DeepBase.AntiTamper.pas:163 | else
+  Features/DeepBase.AntiTamper.pas:164 | Rewrite(LogFile);
+  Features/DeepBase.AntiTamper.pas:165 | WriteLn(LogFile, Format('[%s] %s', [DateTimeToStr(Now), AMessage]));
+  Features/DeepBase.AntiTamper.pas:166 | CloseFile(LogFile);
+  Features/DeepBase.AntiTamper.pas:167 | except
+  Features/DeepBase.AntiTamper.pas:168 | end;
+  B4 WorkerQueue except(1852..2100)=17
+  B5 HB.Core except(1432..1500)=4
+  C1 主树 gate-skip.js SKIP 项数=12
+  C1 主树 ci-logs/scratch grep -c=0
+  C3 AGENTS.md:165 Python 引用=check_pas_bom.py,check_exe_i18n.py

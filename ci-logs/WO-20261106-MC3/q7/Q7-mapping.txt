@@ -1,0 +1,52 @@
+=== Q7 逐条 文件:行号 映射（旁路观测器原始双流） ===
+A raw 件数=27 四码逐条行=657
+B raw 件数=27 四码逐条行=1366
+--- git diff ced004b..HEAD --numstat 按扩展名 ---
+  .dpk: files=3 +21/-3
+  .dpr: files=21 +12834/-0
+  .pas: files=58 +26593/-813
+  改动文件总数=82
+--- 四码按码汇总（逐条解析 vs stdout 按码行） ---
+  H2077: A逐条=431 B逐条=721 Δ=290
+  H2164: A逐条=51 B逐条=411 Δ=360
+  H2219: A逐条=155 B逐条=199 Δ=44
+  W1000: A逐条=20 B逐条=35 Δ=15
+--- 四码增量按文件聚合（仅列 Δ>0 或 Δ<0，按 |Δ| 降序前 40） ---
+  H2164 +288 A=0 B=288 diff面=IN Core/DeepBase.AutoFix.CrashDumper.pas
+  H2077 +88 A=12 B=100 diff面=OUT Core/DeepBase.Logging.pas
+  H2077 +66 A=3 B=69 diff面=OUT Core/DeepBase.Diff.pas
+  W1000 +24 A=0 B=24 diff面=IN Core/DeepBase.AutoFix.ErrorRecorder.pas
+  H2077 +22 A=2 B=24 diff面=OUT Core/DeepBase.FeatureFlags.pas
+  H2077 +22 A=3 B=25 diff面=OUT Core/DeepBase.Manager.Operational.pas
+  H2077 +22 A=3 B=25 diff面=OUT Core/DeepBase.Manager.pas
+  H2077 +22 A=3 B=25 diff面=OUT Core/DeepBase.PluginManager.pas
+  H2077 +22 A=2 B=24 diff面=OUT Core/DeepBase.SchemaAdapter.Registry.pas
+  H2077 +22 A=2 B=24 diff面=OUT Core/DeepBase.StateMachine.pas
+  H2164 +22 A=2 B=24 diff面=OUT Core/DeepBase.Collections.pas
+  H2164 +22 A=1 B=23 diff面=OUT Core/DeepBase.TestCenter.pas
+  H2164 +22 A=2 B=24 diff面=OUT Core/DeepBase.i18n.Gender.pas
+  H2219 +22 A=2 B=24 diff面=OUT Core/DeepBase.Cache.pas
+  H2219 +22 A=2 B=24 diff面=OUT Core/DeepBase.Collections.pas
+  W1000 -9 A=9 B=0 diff面=IN FMX/DeepBase.FMX.UpdateDialog.pas
+  H2077 +4 A=0 B=4 diff面=IN Persistence/DeepBase.Persistence.HB.DisplayState.FileJson.pas
+  H2164 +3 A=0 B=3 diff面=IN VCL/DeepBase.VCL.HB.Grid.pas
+  H2164 +3 A=0 B=3 diff面=IN VCL/DeepBase.VCL.HB.VirtualList.pas
+--- 归因覆盖率（Δ>0 条目，文件级） ---
+  IN_diff=5 条 / +322 噪声行；OUT_diff=13 条 / +396 噪声行
+  覆盖率=44.85%
+--- OUT_diff 明细（不可归因到 ced004b..HEAD 改动文件的增量） ---
+  H2077 +88 A=12 B=100 Core/DeepBase.Logging.pas
+  H2077 +66 A=3 B=69 Core/DeepBase.Diff.pas
+  H2077 +22 A=2 B=24 Core/DeepBase.FeatureFlags.pas
+  H2077 +22 A=3 B=25 Core/DeepBase.Manager.Operational.pas
+  H2077 +22 A=3 B=25 Core/DeepBase.Manager.pas
+  H2077 +22 A=3 B=25 Core/DeepBase.PluginManager.pas
+  H2077 +22 A=2 B=24 Core/DeepBase.SchemaAdapter.Registry.pas
+  H2077 +22 A=2 B=24 Core/DeepBase.StateMachine.pas
+  H2164 +22 A=2 B=24 Core/DeepBase.Collections.pas
+  H2164 +22 A=1 B=23 Core/DeepBase.TestCenter.pas
+  H2164 +22 A=2 B=24 Core/DeepBase.i18n.Gender.pas
+  H2219 +22 A=2 B=24 Core/DeepBase.Cache.pas
+  H2219 +22 A=2 B=24 Core/DeepBase.Collections.pas
+注：dcc64 逐条行含「同一单元被多个工程重复编译」的自然重复，故按码逐条数可能与 stdout 按码行同量级但不等；
+    行号受插入漂移影响，本表采用【文件级 + 码级】映射，不假设行号严格对齐。

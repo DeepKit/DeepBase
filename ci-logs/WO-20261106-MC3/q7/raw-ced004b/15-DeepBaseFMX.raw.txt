@@ -1,0 +1,74 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Scheduler.pas(876) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1074) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.Security.MachineIdentity' implicitly imported into package 'DeepBaseServices'
+DeepBaseServices.dpk(80) Warning: W1033 Unit 'DeepBase.SecureMemory' implicitly imported into package 'DeepBaseServices'
+Features\DeepBase.Net.pas(1472) Hint: H2077 Value assigned to 'TNetworkUtils.CanReach' never used
+Features\DeepBase.HttpServer.pas(1235) Hint: H2164 Variable 'QueryStr' is declared but never used in 'THttpServer.ProcessRequest'
+Features\DeepBase.AntiTamper.pas(486) Hint: H2077 Value assigned to 'TAntiTamperPackage.IsSecureImageEnabled' never used
+Features\DeepBase.CloudSync.pas(1132) Hint: H2077 Value assigned to 'TCloudSyncClient.UploadConfigs' never used
+Features\DeepBase.CloudSync.pas(1203) Hint: H2077 Value assigned to 'TCloudSyncClient.GetServerVersion' never used
+Features\DeepBase.Graph.pas(1242) Hint: H2077 Value assigned to 'DeepBase.Graph.TGraph<T>.IsConnected' never used
+Features\DeepBase.WindowMonitor.pas(210) Warning: W1073 Combining signed type and unsigned 64-bit type - treated as an unsigned type
+Features\DeepBase.WindowMonitor.pas(297) Hint: H2077 Value assigned to 'Running' never used
+Features\DeepBase.WindowMonitor.pas(66) Hint: H2219 Private symbol 'CheckHookHealth' declared but never used
+Features\DeepBase.UIA.Engine.pas(539) Warning: W1050 WideChar reduced to byte char in set expressions.  Consider using 'CharInSet' function in 'System.SysUtils' unit, or 'TCharHelper.IsInArray' function in 'System.Character' unit.
+Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned to 'TDesktopPerceptionEngine.CaptureToBitmap' never used
+Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
+DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Update.Contracts' implicitly imported into package 'DeepBasePlatform'
+DeepBasePlatform.dpk(72) Warning: W1033 Unit 'DeepBase.Gate.Verdict' implicitly imported into package 'DeepBasePlatform'
+Core\DeepBase.LLM.pas(625) Hint: H2077 Value assigned to 'TDeepBaseLLM.DoHttpRequest' never used
+Core\DeepBase.LLM.BillingClient.pas(1141) Hint: H2077 Value assigned to 'TBillingClient.HealthCheck' never used
+Features\DeepBase.LLM.Proxy.pas(121) Hint: H2077 Value assigned to 'TProxyLLMClient.Probe' never used
+Features\DeepBase.BrowserAutomation.pas(279) Hint: H2077 Value assigned to 'TryJsonString' never used
+Features\DeepBase.Browser.CDP.Adapter.pas(174) Hint: H2164 Variable 'WSUrl' is declared but never used in 'TCDPWebSocketSession.ConnectToBrowser'
+Features\DeepBase.Browser.CDP.Adapter.pas(259) Hint: H2077 Value assigned to 'TCDPWebSocketSession.NavigateTo' never used
+Features\DeepBase.Browser.CDP.Adapter.pas(110) Hint: H2219 Private symbol 'ProcessMessage' declared but never used
+Features\DeepBase.Browser.WebElement.pas(36) Hint: H2219 Private symbol 'FIsVisibleCached' declared but never used
+Features\DeepBase.Browser.WebElement.pas(37) Hint: H2219 Private symbol 'FRectCached' declared but never used
+Features\DeepBase.Browser.WebElement.pas(38) Hint: H2219 Private symbol 'FVisibilityChecked' declared but never used
+Features\DeepBase.Browser.Session.pas(74) Hint: H2219 Private symbol 'ParseJSONObject' declared but never used
+Features\DeepBase.Browser.PageDriver.pas(729) Hint: H2077 Value assigned to 'TPageDriver.CallPlanner' never used
+Features\DeepBase.Browser.PageDriver.pas(873) Hint: H2077 Value assigned to 'TPageDriver.ExecutePlan' never used
+DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.WebElement' implicitly imported into package 'DeepBaseBrowser'
+DeepBaseBrowser.dpk(56) Warning: W1033 Unit 'DeepBase.Browser.CDP.Adapter' implicitly imported into package 'DeepBaseBrowser'
+Features\DeepBase.Speech.Runtime.pas(45) Hint: H2219 Private symbol 'ElapsedMs' declared but never used
+DeepAxis\DeepBase.External.BCryptDecrypt.pas(222) Warning: W1024 Combining signed and unsigned types - widened both operands
+DeepAxis\DeepBase.External.BCryptDecrypt.pas(246) Hint: H2164 Variable 'Salt' is declared but never used in 'TryDecryptDB'
+DeepAxis\DeepBase.External.SQLiteReader.pas(642) Warning: W1035 Return value of function 'TExternalSQLiteReader.SafeQuery' might be undefined
+DeepAxis\DeepBase.External.SQLiteReader.pas(61) Hint: H2219 Private symbol 'ApplyReadOnlySafeguards' declared but never used
+DeepAxis\DeepBase.External.SQLiteReader.pas(62) Hint: H2219 Private symbol 'GetRawSQLiteHandle' declared but never used
+FMX\DeepBase.FMX.FormControls.pas(553) Warning: W1036 Variable 'LabelColor' might not have been initialized
+FMX\DeepBase.FMX.FormControls.pas(553) Warning: W1036 Variable 'UnderlineColor' might not have been initialized
+FMX\DeepBase.FMX.Platform.pas(133) Warning: W1010 Method 'FreeInstance' hides virtual method of base type 'TObject'
+FMX\DeepBase.FMX.Platform.pas(557) Hint: H2077 Value assigned to 'TUniPlatformAdapter.OpenURL' never used
+FMX\DeepBase.FMX.Platform.pas(111) Hint: H2219 Private symbol 'CheckAndroidPermission' declared but never used
+FMX\DeepBase.FMX.Platform.pas(117) Hint: H2219 Private symbol 'CheckiOSPermission' declared but never used
+FMX\DeepBase.FMX.Platform.pas(121) Hint: H2219 Private symbol 'RequestiOSPermission' declared but never used
+FMX\DeepBase.FMX.Theme.pas(92) Warning: W1010 Method 'FreeInstance' hides virtual method of base type 'TObject'
+FMX\DeepBase.FMX.ListView.pas(100) Hint: H2269 Overriding virtual method 'TUniListView.Resize' has lower visibility (protected) than base class 'TListView' (public)
+FMX\DeepBase.FMX.ListView.pas(97) Hint: H2219 Private symbol 'DoScrollChanged' declared but never used
+FMX\DeepBase.FMX.ConfigEdit.pas(52) Warning: W1010 Method 'DoExit' hides virtual method of base type 'TPresentedControl'
+FMX\DeepBase.FMX.ConfigEdit.pas(112) Warning: W1010 Method 'DoExit' hides virtual method of base type 'TPresentedControl'
+FMX\DeepBase.FMX.ConfigEdit.pas(149) Warning: W1010 Method 'DoSwitch' hides virtual method of base type 'TCustomSwitch'
+FMX\DeepBase.FMX.UpdateDialog.pas(256) Warning: W1000 Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'
+FMX\DeepBase.FMX.UpdateDialog.pas(331) Warning: W1000 Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'
+FMX\DeepBase.FMX.UpdateDialog.pas(347) Warning: W1000 Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'
+FMX\DeepBase.FMX.AutoUpdater.pas(63) Hint: H2219 Private symbol 'GetPlatformUpdateMethod' declared but never used
+FMX\DeepBase.FMX.LLMChatFrame.pas(515) Hint: H2164 Variable 'Messages' is declared but never used in 'TFMXLLMChatFrame.DoSendMessage'
+FMX\DeepBase.FMX.LLMChatFrame.pas(128) Hint: H2219 Private symbol 'UpdateStreamContent' declared but never used
+FMX\DeepBase.FMX.LLMConfigPanel.pas(113) Hint: H2219 Private symbol 'GetColumnValue' declared but never used
+FMX\DeepBase.FMX.HotkeyEditor.pas(515) Warning: W1000 Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'
+FMX\DeepBase.FMX.HotkeyEditor.pas(617) Warning: W1000 Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'
+FMX\DeepBase.FMX.HotkeyEditor.pas(693) Warning: W1000 Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'
+FMX\DeepBase.FMX.HB.Voice.pas(424) Hint: H2077 Value assigned to 'THbVoiceDialog.Execute' never used
+FMX\DeepBase.FMX.HB.Choice.pas(806) Warning: W1050 WideChar reduced to byte char in set expressions.  Consider using 'CharInSet' function in 'System.SysUtils' unit, or 'TCharHelper.IsInArray' function in 'System.Character' unit.
+FMX\DeepBase.FMX.HB.Dialogs.pas(384) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
+117855 lines, 29.23 seconds, 921340 bytes code, 74680 bytes data.

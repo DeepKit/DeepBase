@@ -1,0 +1,31 @@
+# X1 / D1：Win32/Win64 双模式判据实现入口
+TIME=2026-11-06T07:48:01.702Z
+check_build.js 中 platform|win32|win64|dcc32|dcc64 命中行数=25
+  :40 | // 与其余四道门共用 gate-skip 的目录名集（`Logs` 是本门专属：dcc64 的编译日志落处）。
+  :45 | // 源目录（BUG-285：dcc64 即使指定 -N0，也可能把早期依赖的 DCU 落进源目录，跑完须清掉【本次新产生】的那些）。
+  :54 | // 编译噪声基线（WO-20260924-AUDIT-甲-D9 段4 / 外单 DB-006）：dcc64 报出的 Hint/Warning 按码计数。
+  :112 | // 反向闸门先于编译与工具链解析：这条红线不依赖 dcc64，也不该为一棵已经红的树付编译成本。
+  :116 | if (!tools.dcc64) failScan(`找不到 dcc64.exe（设 PATH 或环境变量 DCC64；缺省回退 ${FALLBACK_BDS}\\bin\\dcc64.exe）`);
+  :126 | const noise = new Map(); // 编译噪声：dcc64 报出的 Hint/Warning 按码聚合（段4 可观测性，全量面下比对基线）
+  :163 | console.log(`编译门禁统计：判定面=${judgedTotal} 已跟踪=${trackedTotal} 清单来源=${declared.source} .res生成=${resGenerated} 编译器=${path.basename(tools.dcc64)} 陈旧DCU清理=${staleRemoved}`);
+  :209 | // dcc64 噪声行的真实形态是 `<file>(<line>) Hint: H2443 ...` / `<file>(<line>) Warning: W1035 ...`：
+  :516 | let dcc64 = null;
+  :517 | if (process.env.DCC64 && fs.existsSync(process.env.DCC64)) dcc64 = process.env.DCC64;
+  :518 | if (!dcc64) {
+  :519 | const where = spawnSync('where.exe', ['dcc64'], { encoding: 'utf8' });
+  :520 | if (where.status === 0) dcc64 = where.stdout.split(/\r?\n/).find(Boolean) || null;
+  :522 | if (!dcc64) {
+  :523 | const fb = path.join(FALLBACK_BDS, 'bin', 'dcc64.exe');
+  :524 | if (fs.existsSync(fb)) dcc64 = fb;
+  :526 | const bds = dcc64 ? path.resolve(path.dirname(dcc64), '..') : FALLBACK_BDS;
+  :532 | return { dcc64, bds, brcc32 };
+  :569 | // 与 compile_packages_win64.ps1 的 $LibPaths 同构：RTL/VCL 的 .dcu 在这里，缺了它们会把好工程误判成 F2613。
+  :570 | dirs.push(path.join(bds, 'lib', 'Win64', 'release'), path.join(bds, 'lib', 'Win64', 'debug'), DUNITX_SOURCE);
+  :571 | // 本轮包输出面：后面的包 requires 前面的包，dcc64 在单元/对象搜索路径上找 .dcp，缺了就会 F2613 假红。
+  :646 | // dcc64 展开 {$R *.res} 时的 `*` 取的是【声明的包名】（.dpk）或工程名（.dpr），两者通常同名不同源：
+  :664 | // dcc64 不会自己建嵌套输出目录（F2039 Could not create output file），每个工程的子目录先建出来。
+  :681 | // 包输出必须重定向：不指定 -LN/-LE 时 dcc64 把 .dcp/.bpl 落在 .dpk 自己的目录里，脏工作树，
+  :692 | const r = spawnSync(tools.dcc64, args, {
+09_工程脚本 下含 win32|dcc32|platform.*32 的脚本/文档=0
+T0 stdout Win32 命中=0 Win64 命中=0
+结论=check_build.js 仅解析 dcc64（where.exe dcc64 / FALLBACK_BDS\bin\dcc64.exe），无 Platform 分支与 dcc32 入口；双模式判据无实现入口，D1 标 UNVERIFIED。

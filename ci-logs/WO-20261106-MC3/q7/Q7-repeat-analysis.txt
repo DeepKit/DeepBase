@@ -1,0 +1,20 @@
+=== 重复编译次数取证（同一 code|file 出现在多少个不同工程 raw 中） ===
+  H2077 Core/DeepBase.Logging.pas: A 行=12 工程数=3 | B 行=100 工程数=25 | Δ行=88 Δ工程=22
+  H2077 Core/DeepBase.Diff.pas: A 行=3 工程数=1 | B 行=69 工程数=23 | Δ行=66 Δ工程=22
+  H2077 Core/DeepBase.FeatureFlags.pas: A 行=2 工程数=2 | B 行=24 工程数=24 | Δ行=22 Δ工程=22
+  H2164 Core/DeepBase.Collections.pas: A 行=2 工程数=2 | B 行=24 工程数=24 | Δ行=22 Δ工程=22
+  H2219 Core/DeepBase.Collections.pas: A 行=2 工程数=2 | B 行=24 工程数=24 | Δ行=22 Δ工程=22
+  H2219 Core/DeepBase.Cache.pas: A 行=2 工程数=2 | B 行=24 工程数=24 | Δ行=22 Δ工程=22
+  H2077 Core/DeepBase.Manager.pas: A 行=3 工程数=3 | B 行=25 工程数=25 | Δ行=22 Δ工程=22
+  H2164 Core/DeepBase.AutoFix.CrashDumper.pas: A 行=0 工程数=0 | B 行=288 工程数=24 | Δ行=288 Δ工程=24
+  W1000 Core/DeepBase.AutoFix.ErrorRecorder.pas: A 行=0 工程数=0 | B 行=24 工程数=24 | Δ行=24 Δ工程=24
+--- 全量：每个 code|file 的 Δ工程数 分布（仅列 Δ行>0） ---
+  Δ行=22 Δ工程=22 → 11 个 code|file
+  Δ行=3 Δ工程=3 → 2 个 code|file
+  Δ行=88 Δ工程=22 → 1 个 code|file
+  Δ行=66 Δ工程=22 → 1 个 code|file
+  Δ行=24 Δ工程=24 → 1 个 code|file
+  Δ行=288 Δ工程=24 → 1 个 code|file
+  Δ行=4 Δ工程=2 → 1 个 code|file
+--- 22 的倍数检验（Δ行>0 条目） ---
+  Δ行>0 条目=18，其中 Δ行 是 22 的倍数=13 (72.2%)

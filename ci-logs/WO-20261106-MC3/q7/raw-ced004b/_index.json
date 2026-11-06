@@ -1,0 +1,218 @@
+[
+  {
+    "seq": 1,
+    "file": "01-DeepBaseTests.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/Tests/DeepBaseTests.dpr",
+    "exit": 0,
+    "bytes": 56208,
+    "lines": 366
+  },
+  {
+    "seq": 2,
+    "file": "02-DeepBaseIntegrationTests.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/Tests/Integration/DeepBaseIntegrationTests.dpr",
+    "exit": 0,
+    "bytes": 13411,
+    "lines": 71
+  },
+  {
+    "seq": 3,
+    "file": "03-DeepBaseCore.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseCore.dpk",
+    "exit": 0,
+    "bytes": 2052,
+    "lines": 21
+  },
+  {
+    "seq": 4,
+    "file": "04-DeepBaseServices.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseServices.dpk",
+    "exit": 0,
+    "bytes": 1199,
+    "lines": 13
+  },
+  {
+    "seq": 5,
+    "file": "05-DeepAxis.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepAxis.dpk",
+    "exit": 0,
+    "bytes": 1833,
+    "lines": 18
+  },
+  {
+    "seq": 6,
+    "file": "06-DeepBaseBrowser.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseBrowser.dpk",
+    "exit": 0,
+    "bytes": 2612,
+    "lines": 25
+  },
+  {
+    "seq": 7,
+    "file": "07-DeepBaseCommerce.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseCommerce.dpk",
+    "exit": 0,
+    "bytes": 1197,
+    "lines": 13
+  },
+  {
+    "seq": 8,
+    "file": "08-DeepBasePlatform.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBasePlatform.dpk",
+    "exit": 0,
+    "bytes": 2941,
+    "lines": 27
+  },
+  {
+    "seq": 9,
+    "file": "09-DeepBaseDataPlatform.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseDataPlatform.dpk",
+    "exit": 0,
+    "bytes": 3574,
+    "lines": 32
+  },
+  {
+    "seq": 10,
+    "file": "10-DeepBaseLLM.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseLLM.dpk",
+    "exit": 0,
+    "bytes": 3252,
+    "lines": 30
+  },
+  {
+    "seq": 11,
+    "file": "11-DeepBaseIntentClarification.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseIntentClarification.dpk",
+    "exit": 0,
+    "bytes": 3252,
+    "lines": 30
+  },
+  {
+    "seq": 12,
+    "file": "12-DeepBaseInference.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseInference.dpk",
+    "exit": 0,
+    "bytes": 1195,
+    "lines": 13
+  },
+  {
+    "seq": 13,
+    "file": "13-DeepBaseSpeechCore.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseSpeechCore.dpk",
+    "exit": 0,
+    "bytes": 1301,
+    "lines": 14
+  },
+  {
+    "seq": 14,
+    "file": "14-DeepBaseFeatures.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseFeatures.dpk",
+    "exit": 0,
+    "bytes": 5402,
+    "lines": 48
+  },
+  {
+    "seq": 15,
+    "file": "15-DeepBaseFMX.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseFMX.dpk",
+    "exit": 0,
+    "bytes": 8542,
+    "lines": 74
+  },
+  {
+    "seq": 16,
+    "file": "16-DeepBasePersistence.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBasePersistence.dpk",
+    "exit": 0,
+    "bytes": 3159,
+    "lines": 29
+  },
+  {
+    "seq": 17,
+    "file": "17-DeepBaseGovernance.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseGovernance.dpk",
+    "exit": 0,
+    "bytes": 5245,
+    "lines": 46
+  },
+  {
+    "seq": 18,
+    "file": "18-DeepBaseSpeechASR.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseSpeechASR.dpk",
+    "exit": 0,
+    "bytes": 1528,
+    "lines": 16
+  },
+  {
+    "seq": 19,
+    "file": "19-DeepBaseSpeechTTS.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseSpeechTTS.dpk",
+    "exit": 0,
+    "bytes": 1433,
+    "lines": 15
+  },
+  {
+    "seq": 20,
+    "file": "20-DeepBaseSpeechVoice.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseSpeechVoice.dpk",
+    "exit": 0,
+    "bytes": 1302,
+    "lines": 14
+  },
+  {
+    "seq": 21,
+    "file": "21-DeepBaseSpeechWake.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseSpeechWake.dpk",
+    "exit": 0,
+    "bytes": 1409,
+    "lines": 15
+  },
+  {
+    "seq": 22,
+    "file": "22-DeepBaseVCL.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/DeepBaseVCL.dpk",
+    "exit": 0,
+    "bytes": 7500,
+    "lines": 66
+  },
+  {
+    "seq": 23,
+    "file": "23-SamplePluginPkg.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/Examples/PluginExample/SamplePluginPkg.dpk",
+    "exit": 0,
+    "bytes": 166,
+    "lines": 3
+  },
+  {
+    "seq": 24,
+    "file": "24-R7P4Probe.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/Tests/Regression/R7P4Probe.dpk",
+    "exit": 0,
+    "bytes": 367,
+    "lines": 5
+  },
+  {
+    "seq": 25,
+    "file": "25-dclDeepBaseCore.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/dclDeepBaseCore.dpk",
+    "exit": 0,
+    "bytes": 163,
+    "lines": 3
+  },
+  {
+    "seq": 26,
+    "file": "26-dclDeepBaseFMX.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/dclDeepBaseFMX.dpk",
+    "exit": 0,
+    "bytes": 8540,
+    "lines": 74
+  },
+  {
+    "seq": 27,
+    "file": "27-dclDeepBaseVCL.raw.txt",
+    "project": "D:/_Progs/02Business/wo-mc3-q7-ced004b/dclDeepBaseVCL.dpk",
+    "exit": 0,
+    "bytes": 7496,
+    "lines": 66
+  }
+]

@@ -1,0 +1,18 @@
+# X2：431 版 noise-baseline 的真实 commit 锚点
+TIME=2026-11-06T07:48:02.548Z
+ced004b commit 时刻=2026-10-17 17:37:10 +0800
+--- noise-baseline.json 提交史 ---
+24eee8e1 | 2026-10-17 20:37:34 +0800 | docs(build-gate): 订正 noise-baseline.json 台账署名并链接主控独立背书 (P2闭环)
+082b0582 | 2026-10-17 18:30:38 +0800 | fix(build-gate): 归因闭合10月初并网噪声增量并锁定降噪基线 (WO-20261017-HBMERGE-乙-NOISE)
+c614028f | 2026-09-29 11:45:07 +0800 | chore(build-gate): noise-baseline.json 主控人工抬升（A7-03 迁面增量归因闭合后）
+31272032 | 2026-09-24 12:58:55 +0800 | feat(audit-甲-D9): 发布治理与消费者契约四段（DB-002/004/006/007）
+--- 431 版首次出现（git log -S） ---
+082b0582 2026-10-17 18:30:38 +0800 fix(build-gate): 归因闭合10月初并网噪声增量并锁定降噪基线 (WO-20261017-HBMERGE-乙-NOISE)
+--- generatedFrom: git HEAD ced004b 首次出现 ---
+082b0582 2026-10-17 18:30:38 +0800 fix(build-gate): 归因闭合10月初并网噪声增量并锁定降噪基线 (WO-20261017-HBMERGE-乙-NOISE)
+--- 各版本读数 ---
+  ced004b: H2077=425 W1000=17 generatedFrom=git HEAD 08bf186e71c88d79f41e6a7e731af10fcbee9fa4 清单来源=manifest:T0-生产契约面.txt 已跟踪=90
+  082b0582: H2077=431 W1000=11 generatedFrom=git HEAD ced004b 清单来源=manifest:T0-生产契约面.txt 已跟踪=90
+  24eee8e1: H2077=431 W1000=11 generatedFrom=git HEAD ced004b 清单来源=manifest:T0-生产契约面.txt 已跟踪=90
+  HEAD: H2077=431 W1000=11 generatedFrom=git HEAD ced004b 清单来源=manifest:T0-生产契约面.txt 已跟踪=90
+结论=431 版 baseline 与 generatedFrom 串同笔落于 082b0582（晚于 ced004b）；ced004b 自带的是 425/47/141/17 旧版，按该串回溯取基线必错。X2 坐实。

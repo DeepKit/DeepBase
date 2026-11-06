@@ -1,0 +1,6 @@
+SKIP_SET=.claude,.git,.superpowers,.tmp,.workbuddy,BuildOutput,DCUOutput,TestResults,__history,bin,ci-logs,dcu,node_modules,scratch
+SCANNED_PAS=1046 TRACKED_PAS=1047
+TRACKED_BUT_NOT_SCANNED(1):
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/toolchain/uia-shim/Winapi.UIAutomation.pas
+SCANNED_BUT_UNTRACKED(0):
+SCANNED_TOTAL_FILES=1994
