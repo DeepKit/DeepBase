@@ -1,0 +1,23 @@
+--- PATCH 09_工程脚本/gate-skip.js ---
+  [C1 补 ci-logs / scratch] 1 处命中并替换
+  WROTE 09_工程脚本/gate-skip.js (1518 bytes)
+--- PATCH 09_工程脚本/encoding-gate/check_pas_encoding.js ---
+  [C2 引入 emitScan + GATE_CTX + emitAndExit] 1 处命中并替换
+  [C2 填 root / baselinePath] 1 处命中并替换
+  [C2 skippedFileCount 计数器] 1 处命中并替换
+  [C2 walk 累加跳过文件数] 1 处命中并替换
+  [C2 绑定 violations 与 scannedPaths] 1 处命中并替换
+  [C2 成功分支先 emit 再输出（占位，稍后移到末尾）] 1 处命中并替换
+  WROTE 09_工程脚本/encoding-gate/check_pas_encoding.js (14669 bytes)
+--- PATCH 09_工程脚本/eol-gate/check_eol.js ---
+  [C2 引入 emitScan + GATE_CTX + emitAndExit] 1 处命中并替换
+  [C2 填 root / baselinePath] 1 处命中并替换
+  [C2 skippedFileCount 计数器] 1 处命中并替换
+  [C2 walk 累加跳过文件数] 1 处命中并替换
+  [C2 绑定 scannedPaths] 1 处命中并替换
+  [C2 绑定 violations] 1 处命中并替换
+  WROTE 09_工程脚本/eol-gate/check_eol.js (9558 bytes)
+--- EXITS 09_工程脚本/encoding-gate/check_pas_encoding.js: process.exit 原有 8 处 → 统一 emitAndExit（保留定义体 1 处），成功分支末尾补 emitAndExit(0)
+--- EXITS 09_工程脚本/eol-gate/check_eol.js: process.exit 原有 7 处 → 统一 emitAndExit（保留定义体 1 处），成功分支末尾补 emitAndExit(0)
+--- NEW 09_工程脚本/gate-scan.js （唯一 emitScan 实现）---
+--- NEW 09_工程脚本/gate-scan-manifest.json （Gate 0 三行已随文件内 gate0 段登记）---

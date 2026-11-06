@@ -1,0 +1,338 @@
+[dpr 1/86] DeepBaseRun/DeepBaseRun.dpr CONFIG=DeepBaseRun.dproj BUILD_EXIT=1 HINT=9 WARN=0
+  DeepBaseRun/DeepBaseRun.dpr 编译失败：DeepBaseRun.dpr(49) Fatal: F2039 Could not create output file 'DeepBaseRun.drf'
+[dpr 2/86] DeepFlow/Source/DeepFlow.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  DeepFlow/Source/DeepFlow.dpr 编译失败：DeepFlow.dpr(7) Fatal: F1026 File not found: 'Source\Core\DeepFlow.Engine.pas'
+[dpr 3/86] Examples/AIErrorHandlerDemo/AIErrorHandlerDemo.dpr CONFIG=AIErrorHandlerDemo.dproj BUILD_EXIT=1 HINT=26 WARN=0
+  Examples/AIErrorHandlerDemo/AIErrorHandlerDemo.dpr 编译失败：AIErrorHandlerDemo.dpr(53) Fatal: F2039 Could not create output file 'AIErrorHandlerDemo.drf'
+[dpr 4/86] Examples/AutoFixDemo/AutoFixDemo.dpr CONFIG=AutoFixDemo.dproj BUILD_EXIT=1 HINT=12 WARN=1
+  Examples/AutoFixDemo/AutoFixDemo.dpr 编译失败：AutoFixDemo.dpr(68) Fatal: F2039 Could not create output file 'AutoFixDemo.drf'
+[dpr 5/86] Examples/DataBindingDemo/DataBindingDemo.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Examples/DataBindingDemo/DataBindingDemo.dpr 编译失败：DataBindingDemo.dpr(26) Fatal: F2039 Could not create output file 'DataBindingDemo.drf'
+[dpr 6/86] Examples/FMXDemo/FMXPlatformDemo.dpr CONFIG=default BUILD_EXIT=1 HINT=11 WARN=4
+  Examples/FMXDemo/FMXPlatformDemo.dpr 编译失败：FMXPlatformDemo.dpr(18) Fatal: F2039 Could not create output file 'FMXPlatformDemo.drf'
+[dpr 7/86] Examples/FullDemo/FullDemo.dpr CONFIG=FullDemo.dproj BUILD_EXIT=1 HINT=26 WARN=0
+  Examples/FullDemo/FullDemo.dpr 编译失败：FullDemo.dpr(35) Fatal: F2039 Could not create output file 'FullDemo.drf'
+[dpr 8/86] Examples/HbColdStartProbe/HbColdStartProbe.dpr CONFIG=default BUILD_EXIT=1 HINT=5 WARN=0
+  Examples/HbColdStartProbe/HbColdStartProbe.dpr 编译失败：HbColdStartProbe.dpr(92) Fatal: F2039 Could not create output file 'HbColdStartProbe.drf'
+[dpr 9/86] Examples/HbSnapshotDemo/HbSnapshotDemo.dpr CONFIG=HbSnapshotDemo.dproj BUILD_EXIT=1 HINT=5 WARN=0
+  Examples/HbSnapshotDemo/HbSnapshotDemo.dpr 编译失败：HbSnapshotDemo.dpr(163) Fatal: F2039 Could not create output file 'HbSnapshotDemo.drf'
+[dpr 10/86] Examples/MVVMDemo/MVVMDemo.dpr CONFIG=default BUILD_EXIT=1 HINT=1 WARN=0
+  Examples/MVVMDemo/MVVMDemo.dpr 编译失败：LoginViewModel.pas(66) Error: E2004 Identifier redeclared: 'System.Generics.Collections'
+[dpr 11/86] Examples/MicroserviceClientDemo/MicroserviceClientDemo.dpr CONFIG=default BUILD_EXIT=1 HINT=6 WARN=0
+  Examples/MicroserviceClientDemo/MicroserviceClientDemo.dpr 编译失败：MicroserviceClientDemo.dpr(17) Fatal: F2039 Could not create output file 'MicroserviceClientDemo.drf'
+[dpr 12/86] Examples/MultiLanguageDemo/MultiLanguageDemo.dpr CONFIG=default BUILD_EXIT=1 HINT=26 WARN=0
+  Examples/MultiLanguageDemo/MultiLanguageDemo.dpr 编译失败：MultiLanguageDemo.dpr(38) Fatal: F2039 Could not create output file 'MultiLanguageDemo.drf'
+[dpr 13/86] Examples/Phase0Demo/Phase0Demo.dpr CONFIG=Phase0Demo.dproj BUILD_EXIT=1 HINT=27 WARN=0
+  Examples/Phase0Demo/Phase0Demo.dpr 编译失败：Phase0Demo.dpr(36) Fatal: F2039 Could not create output file 'Phase0Demo.drf'
+[dpr 14/86] Examples/Phase1Demo/Phase1Demo.dpr CONFIG=default BUILD_EXIT=1 HINT=44 WARN=0
+  Examples/Phase1Demo/Phase1Demo.dpr 编译失败：Phase1Demo.dpr(31) Fatal: F2039 Could not create output file 'Phase1Demo.drf'
+[dpr 15/86] Examples/Templates/CRUDApp/CRUDApp.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Examples/Templates/CRUDApp/CRUDApp.dpr 编译失败：Entity.Customer.pas(38) Error: E2250 There is no overloaded version of 'Create' that can be called with these arguments
+[dpr 16/86] Examples/Templates/DataAnalyzer/DataAnalyzer.dpr CONFIG=default BUILD_EXIT=1 HINT=4 WARN=0
+  Examples/Templates/DataAnalyzer/DataAnalyzer.dpr 编译失败：DataAnalyzer.dpr(24) Fatal: F2039 Could not create output file 'DataAnalyzer.drf'
+[dpr 17/86] Examples/Templates/DocManager/DocManager.dpr CONFIG=default BUILD_EXIT=1 HINT=133 WARN=0
+  Examples/Templates/DocManager/DocManager.dpr 编译失败：DocManager.dpr(27) Fatal: F2039 Could not create output file 'DocManager.drf'
+[dpr 18/86] Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr CONFIG=VCLDeepShellDemo.dproj BUILD_EXIT=1 HINT=26 WARN=0
+  Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr 编译失败：VCLDeepShellDemo.dpr(48) Fatal: F2039 Could not create output file 'VCLDeepShellDemo.drf'
+[dpr 19/86] Tests/Acceptance/DeepBaseAcceptanceTest.dpr CONFIG=default BUILD_EXIT=1 HINT=4 WARN=1
+  Tests/Acceptance/DeepBaseAcceptanceTest.dpr 编译失败：DeepBaseAcceptanceTest.dpr(32) Fatal: F2039 Could not create output file 'DeepBaseAcceptanceTest.drf'
+[dpr 20/86] Tests/Architecture/DeepBaseArchitectureTests.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Architecture/DeepBaseArchitectureTests.dpr 编译失败：DeepBaseArchitectureTests.dpr(57) Fatal: F2039 Could not create output file 'DeepBaseArchitectureTests.drf'
+[dpr 21/86] Tests/AutoFix/Fixtures/AutoFixHarness.dpr CONFIG=AutoFixHarness.dproj BUILD_EXIT=1 HINT=12 WARN=1
+  Tests/AutoFix/Fixtures/AutoFixHarness.dpr 编译失败：AutoFixHarness.dpr(110) Fatal: F2039 Could not create output file 'AutoFixHarness.drf'
+[dpr 22/86] Tests/DebugTest.dpr CONFIG=default BUILD_EXIT=1 HINT=48 WARN=0
+  Tests/DebugTest.dpr 编译失败：DebugTest.dpr(14) Fatal: F2039 Could not create output file 'DebugTest.drf'
+[dpr 23/86] Tests/DebugTest2.dpr CONFIG=default BUILD_EXIT=1 HINT=49 WARN=0
+  Tests/DebugTest2.dpr 编译失败：DebugTest2.dpr(24) Fatal: F2039 Could not create output file 'DebugTest2.drf'
+[dpr 24/86] Tests/DebugTest3.dpr CONFIG=default BUILD_EXIT=1 HINT=49 WARN=0
+  Tests/DebugTest3.dpr 编译失败：DebugTest3.dpr(23) Fatal: F2039 Could not create output file 'DebugTest3.drf'
+[dpr 25/86] Tests/DebugTest4.dpr CONFIG=default BUILD_EXIT=1 HINT=48 WARN=0
+  Tests/DebugTest4.dpr 编译失败：DebugTest4.dpr(22) Fatal: F2039 Could not create output file 'DebugTest4.drf'
+[dpr 26/86] Tests/DebugTest5.dpr CONFIG=default BUILD_EXIT=1 HINT=8 WARN=0
+  Tests/DebugTest5.dpr 编译失败：DebugTest5.dpr(21) Fatal: F2039 Could not create output file 'DebugTest5.drf'
+[dpr 27/86] Tests/DebugTest6.dpr CONFIG=default BUILD_EXIT=1 HINT=8 WARN=0
+  Tests/DebugTest6.dpr 编译失败：DebugTest6.dpr(19) Fatal: F2039 Could not create output file 'DebugTest6.drf'
+[dpr 28/86] Tests/DeepBaseTests.dpr CONFIG=DeepBaseTests.dproj BUILD_EXIT=1 HINT=274 WARN=13
+  Tests/DeepBaseTests.dpr 编译失败：DeepBaseTests.dpr(635) Fatal: F2039 Could not create output file 'DeepBaseTests.drf'
+[dpr 29/86] Tests/FMX/TestFMXPlatformStandalone.dpr CONFIG=default BUILD_EXIT=1 HINT=4 WARN=1
+  Tests/FMX/TestFMXPlatformStandalone.dpr 编译失败：TestFMXPlatformStandalone.dpr(238) Fatal: F2039 Could not create output file 'TestFMXPlatformStandalone.drf'
+[dpr 30/86] Tests/GUI/DeepBaseGUITests.dpr CONFIG=default BUILD_EXIT=1 HINT=14 WARN=0
+  Tests/GUI/DeepBaseGUITests.dpr 编译失败：DeepBaseGUITests.dpr(179) Fatal: F2039 Could not create output file 'DeepBaseGUITests.drf'
+[dpr 31/86] Tests/Governance/ConfigRegistrarPBT.dpr CONFIG=default BUILD_EXIT=1 HINT=6 WARN=0
+  Tests/Governance/ConfigRegistrarPBT.dpr 编译失败：ConfigRegistrarPBT.dpr(368) Fatal: F2039 Could not create output file 'ConfigRegistrarPBT.drf'
+[dpr 32/86] Tests/InferenceTests.dpr CONFIG=default BUILD_EXIT=1 HINT=8 WARN=0
+  Tests/InferenceTests.dpr 编译失败：InferenceTests.dpr(72) Fatal: F2039 Could not create output file 'InferenceTests.drf'
+[dpr 33/86] Tests/Integration/DeepBaseIntegrationTests.dpr CONFIG=default BUILD_EXIT=1 HINT=68 WARN=0
+  Tests/Integration/DeepBaseIntegrationTests.dpr 编译失败：DeepBaseIntegrationTests.dpr(121) Fatal: F2039 Could not create output file 'DeepBaseIntegrationTests.drf'
+[dpr 34/86] Tests/MinimalDUnitX.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/MinimalDUnitX.dpr 编译失败：MinimalDUnitX.dpr(11) Fatal: F2039 Could not create output file 'MinimalDUnitX.drf'
+[dpr 35/86] Tests/Plugins/Fixture/TestPlugin11NoHealth.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Plugins/Fixture/TestPlugin11NoHealth.dpr 编译失败：TestPlugin11NoHealth.dpr(39) Fatal: F2039 Could not create output file 'TestPlugin11NoHealth.drf'
+[dpr 36/86] Tests/Plugins/Fixture/TestPlugin11NoInvoke.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Plugins/Fixture/TestPlugin11NoInvoke.dpr 编译失败：TestPlugin11NoInvoke.dpr(37) Fatal: F2039 Could not create output file 'TestPlugin11NoInvoke.drf'
+[dpr 37/86] Tests/Plugins/Fixture/TestPlugin77.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Plugins/Fixture/TestPlugin77.dpr 编译失败：TestPlugin77.dpr(45) Fatal: F2039 Could not create output file 'TestPlugin77.drf'
+[dpr 38/86] Tests/Plugins/Fixture/TestPluginABI10.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Plugins/Fixture/TestPluginABI10.dpr 编译失败：TestPluginABI10.dpr(37) Fatal: F2039 Could not create output file 'TestPluginABI10.drf'
+[dpr 39/86] Tests/Plugins/PluginLifecycleHarness.dpr CONFIG=default BUILD_EXIT=1 HINT=2 WARN=0
+  Tests/Plugins/PluginLifecycleHarness.dpr 编译失败：PluginLifecycleHarness.dpr(1376) Fatal: F2039 Could not create output file 'PluginLifecycleHarness.drf'
+[dpr 40/86] Tests/Probes/HB-JudgeProbe/Controls/HB.JudgeControlCompiler.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Probes/HB-JudgeProbe/Controls/HB.JudgeControlCompiler.dpr 编译失败：HB.JudgeControlCompiler.dpr(42) Fatal: F2039 Could not create output file 'HB.drf'
+[dpr 41/86] Tests/Probes/HB-JudgeProbe/Controls/HB.JudgeProtocolControl.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Probes/HB-JudgeProbe/Controls/HB.JudgeProtocolControl.dpr 编译失败：HB.JudgeProtocolControl.dpr(292) Fatal: F2039 Could not create output file 'HB.drf'
+[dpr 42/86] Tests/Probes/HB-JudgeProbe/HB.JudgeConsumeSample.dpr CONFIG=default BUILD_EXIT=1 HINT=2 WARN=0
+  Tests/Probes/HB-JudgeProbe/HB.JudgeConsumeSample.dpr 编译失败：HB.JudgeConsumeSample.dpr(247) Fatal: F2039 Could not create output file 'HB.drf'
+[dpr 43/86] Tests/Probes/HB-JudgeProbe/HB.JudgeDesktopProbe.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Probes/HB-JudgeProbe/HB.JudgeDesktopProbe.dpr 编译失败：HB.JudgeDesktopProbe.dpr(66) Fatal: F2039 Could not create output file 'HB.drf'
+[dpr 44/86] Tests/Probes/HB-JudgeProbe/HB.JudgeProbe.dpr CONFIG=default BUILD_EXIT=1 HINT=12 WARN=0
+  Tests/Probes/HB-JudgeProbe/HB.JudgeProbe.dpr 编译失败：HB.JudgeProbe.dpr(1641) Fatal: F2039 Could not create output file 'HB.drf'
+[dpr 45/86] Tests/Probes/HB-UIShellProbe/DwmFlushBaseline.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Probes/HB-UIShellProbe/DwmFlushBaseline.dpr 编译失败：DwmFlushBaseline.dpr(139) Fatal: F2039 Could not create output file 'DwmFlushBaseline.drf'
+[dpr 46/86] Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr CONFIG=default BUILD_EXIT=1 HINT=9 WARN=0
+  Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr 编译失败：HB.UIShellProbe.dpr(67) Fatal: F2613 Unit 'HB.UIShellGallery.MainForm' not found.
+[dpr 47/86] Tests/Probes/HB-UIShellProbe/UIShell.ExternalUiaClient.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Probes/HB-UIShellProbe/UIShell.ExternalUiaClient.dpr 编译失败：UIShell.ExternalUiaClient.dpr(425) Fatal: F2039 Could not create output file 'UIShellExternalUiaClient.drf'
+[dpr 48/86] Tests/Probes/HB-UIShellProbe/UIShell.P1Audit.dpr CONFIG=default BUILD_EXIT=1 HINT=3 WARN=0
+  Tests/Probes/HB-UIShellProbe/UIShell.P1Audit.dpr 编译失败：UIShell.P1Audit.dpr(100) Fatal: F2039 Could not create output file 'UIShellP1Audit.drf'
+[dpr 49/86] Tests/Probes/HB-UIShellProbe/UIShell.R1BoundaryAudit.dpr CONFIG=default BUILD_EXIT=1 HINT=2 WARN=0
+  Tests/Probes/HB-UIShellProbe/UIShell.R1BoundaryAudit.dpr 编译失败：UIShell.R1BoundaryAudit.dpr(103) Fatal: F2039 Could not create output file 'UIShellR1BoundaryAudit.drf'
+[dpr 50/86] Tests/Probes/HB-UIShellProbe/UIShell.R3Audit.dpr CONFIG=default BUILD_EXIT=1 HINT=8 WARN=0
+  Tests/Probes/HB-UIShellProbe/UIShell.R3Audit.dpr 编译失败：UIShell.R3Audit.dpr(2029) Fatal: F2039 Could not create output file 'UIShellR3Audit.drf'
+[dpr 51/86] Tests/Probes/HB-UIShellProbe/UIShell.R4Audit.dpr CONFIG=default BUILD_EXIT=1 HINT=10 WARN=0
+  Tests/Probes/HB-UIShellProbe/UIShell.R4Audit.dpr 编译失败：UIShell.R4Audit.dpr(967) Fatal: F2039 Could not create output file 'UIShellR4Audit.drf'
+[dpr 52/86] Tests/Probes/HB-UIShellProbe/UIShell.R4DesktopChoiceAudit.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Probes/HB-UIShellProbe/UIShell.R4DesktopChoiceAudit.dpr 编译失败：UIShell.R4DesktopChoiceAudit.dpr(361) Fatal: F2039 Could not create output file 'UIShellR4DesktopChoiceAudit.drf'
+[dpr 53/86] Tests/Probes/HB-UIShellProbe/UIShell.R4DpiThemeAudit.dpr CONFIG=default BUILD_EXIT=1 HINT=7 WARN=1
+  Tests/Probes/HB-UIShellProbe/UIShell.R4DpiThemeAudit.dpr 编译失败：UIShell.R4DpiThemeAudit.dpr(1777) Fatal: F2039 Could not create output file 'UIShellR4DpiThemeAudit.drf'
+[dpr 54/86] Tests/Probes/HB-UIShellProbe/UIShell.UiaHost.dpr CONFIG=default BUILD_EXIT=1 HINT=6 WARN=0
+  Tests/Probes/HB-UIShellProbe/UIShell.UiaHost.dpr 编译失败：UIShell.UiaHost.dpr(190) Fatal: F2039 Could not create output file 'UIShellUiaHost.drf'
+[dpr 55/86] Tests/Probes/HB-UIShellProbe/UIShell.VclPackageConsumer.dpr CONFIG=default BUILD_EXIT=1 HINT=8 WARN=0
+  Tests/Probes/HB-UIShellProbe/UIShell.VclPackageConsumer.dpr 编译失败：UIShell.VclPackageConsumer.dpr(205) Fatal: F2039 Could not create output file 'UIShellVclPackageConsumer.drf'
+[dpr 56/86] Tests/Probes/HB-UIShellProbe/test_vl_profile.dpr CONFIG=default BUILD_EXIT=1 HINT=7 WARN=0
+  Tests/Probes/HB-UIShellProbe/test_vl_profile.dpr 编译失败：test_vl_profile.dpr(169) Fatal: F2039 Could not create output file 'test_vl_profile.drf'
+[dpr 57/86] Tests/SimpleTest.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/SimpleTest.dpr 编译失败：SimpleTest.dpr(9) Fatal: F2039 Could not create output file 'SimpleTest.drf'
+[dpr 58/86] Tests/Speech/SpeechSpike.dpr CONFIG=default BUILD_EXIT=1 HINT=1 WARN=0
+  Tests/Speech/SpeechSpike.dpr 编译失败：SpeechSpike.dpr(332) Fatal: F2039 Could not create output file 'SpeechSpike.drf'
+[dpr 59/86] Tests/Speech/TestSpeechHeadless.dpr CONFIG=default BUILD_EXIT=1 HINT=12 WARN=12
+  Tests/Speech/TestSpeechHeadless.dpr 编译失败：TestSpeechHeadless.dpr(457) Fatal: F2039 Could not create output file 'TestSpeechHeadless.drf'
+[dpr 60/86] Tests/Stress/DeepBaseStressTests.dpr CONFIG=default BUILD_EXIT=1 HINT=13 WARN=2
+  Tests/Stress/DeepBaseStressTests.dpr 编译失败：DeepBaseStressTests.dpr(402) Fatal: F2039 Could not create output file 'DeepBaseStressTests.drf'
+[dpr 61/86] Tests/TestBplR7P4.dpr CONFIG=default BUILD_EXIT=1 HINT=5 WARN=0
+  Tests/TestBplR7P4.dpr 编译失败：TestBplR7P4.dpr(52) Fatal: F2039 Could not create output file 'TestBplR7P4.drf'
+[dpr 62/86] Tests/TestCryptoR7P1.dpr CONFIG=default BUILD_EXIT=1 HINT=1 WARN=0
+  Tests/TestCryptoR7P1.dpr 编译失败：TestCryptoR7P1.dpr(52) Fatal: F2039 Could not create output file 'TestCryptoR7P1.drf'
+[dpr 63/86] Tests/TestDeepBaseRSA.dpr CONFIG=default BUILD_EXIT=1 HINT=10 WARN=0
+  Tests/TestDeepBaseRSA.dpr 编译失败：TestDeepBaseRSA.dpr(39) Fatal: F2039 Could not create output file 'TestDeepBaseRSA.drf'
+[dpr 64/86] Tests/TestGateVerdictAndA8.dpr CONFIG=default BUILD_EXIT=1 HINT=12 WARN=0
+  Tests/TestGateVerdictAndA8.dpr 编译失败：TestGateVerdictAndA8.dpr(53) Fatal: F2039 Could not create output file 'TestGateVerdictAndA8.drf'
+[dpr 65/86] Tests/TestLLMClient.dpr CONFIG=default BUILD_EXIT=1 HINT=18 WARN=0
+  Tests/TestLLMClient.dpr 编译失败：TestLLMClient.dpr(192) Fatal: F2039 Could not create output file 'TestLLMClient.drf'
+[dpr 66/86] Tests/TestLLMProxyClient.dpr CONFIG=default BUILD_EXIT=1 HINT=6 WARN=0
+  Tests/TestLLMProxyClient.dpr 编译失败：TestLLMProxyClient.dpr(155) Fatal: F2039 Could not create output file 'TestLLMProxyClient.drf'
+[dpr 67/86] Tests/TestNetR7P2.dpr CONFIG=default BUILD_EXIT=1 HINT=2 WARN=0
+  Tests/TestNetR7P2.dpr 编译失败：TestNetR7P2.dpr(52) Fatal: F2039 Could not create output file 'TestNetR7P2.drf'
+[dpr 68/86] Tests/TestNewModules.dpr CONFIG=default BUILD_EXIT=1 HINT=5 WARN=0
+  Tests/TestNewModules.dpr 编译失败：TestNewModules.dpr(106) Fatal: F2039 Could not create output file 'TestNewModules.drf'
+[dpr 69/86] Tests/TestUpdateChainM1.dpr CONFIG=default BUILD_EXIT=1 HINT=10 WARN=0
+  Tests/TestUpdateChainM1.dpr 编译失败：TestUpdateChainM1.dpr(53) Fatal: F2039 Could not create output file 'TestUpdateChainM1.drf'
+[dpr 70/86] Tools/CLI/DeepBase.dpr CONFIG=default BUILD_EXIT=1 HINT=10 WARN=0
+  Tools/CLI/DeepBase.dpr 编译失败：DeepBase.dpr(40) Fatal: F2039 Could not create output file 'DeepBase.drf'
+[dpr 71/86] Tools/Calibration/Calib.Record.dpr CONFIG=default BUILD_EXIT=1 HINT=0 WARN=1
+  Tools/Calibration/Calib.Record.dpr 编译失败：Calib.Record.dpr(23) Error: E2029 Identifier expected but 'RECORD' found
+[dpr 72/86] Tools/Calibration/Calib.Sweep.dpr CONFIG=default BUILD_EXIT=1 HINT=8 WARN=0
+  Tools/Calibration/Calib.Sweep.dpr 编译失败：Calib.Sweep.dpr(83) Fatal: F2039 Could not create output file 'Calib.drf'
+[dpr 73/86] Tools/FMXGallery/hbtheme_fmx_gallery.dpr CONFIG=default BUILD_EXIT=1 HINT=5 WARN=0
+  Tools/FMXGallery/hbtheme_fmx_gallery.dpr 编译失败：hbtheme_fmx_gallery.dpr(21) Fatal: F2039 Could not create output file 'hbtheme_fmx_gallery.drf'
+[dpr 74/86] Tools/Gallery/hbtheme_gallery.dpr CONFIG=default BUILD_EXIT=1 HINT=6 WARN=0
+  Tools/Gallery/hbtheme_gallery.dpr 编译失败：hbtheme_gallery.dpr(18) Fatal: F2039 Could not create output file 'hbtheme_gallery.drf'
+[dpr 75/86] Tools/LogAnalyzer/LogAnalyzer.dpr CONFIG=default BUILD_EXIT=1 HINT=8 WARN=1
+  Tools/LogAnalyzer/LogAnalyzer.dpr 编译失败：LogAnalyzer.dpr(33) Fatal: F2039 Could not create output file 'LogAnalyzer.drf'
+[dpr 76/86] Tools/SeedTool/SeedTool.dpr CONFIG=SeedTool.dproj BUILD_EXIT=1 HINT=16 WARN=0
+  Tools/SeedTool/SeedTool.dpr 编译失败：SeedTool.dpr(19) Fatal: F2039 Could not create output file 'SeedTool.drf'
+[dpr 77/86] Tools/Studio/Studio.dpr CONFIG=Studio.dproj BUILD_EXIT=1 HINT=59 WARN=0
+  Tools/Studio/Studio.dpr 编译失败：Studio.dpr(78) Fatal: F2039 Could not create output file 'Studio.drf'
+[dpr 78/86] Tools/Tray/DeepBaseTray.dpr CONFIG=default BUILD_EXIT=1 HINT=40 WARN=0
+  Tools/Tray/DeepBaseTray.dpr 编译失败：DeepBaseTray.dpr(42) Fatal: F2039 Could not create output file 'DeepBaseTray.drf'
+[dpr 79/86] Tools/UIShellGallery/HB.UIShellGallery.dpr CONFIG=default BUILD_EXIT=1 HINT=9 WARN=0
+  Tools/UIShellGallery/HB.UIShellGallery.dpr 编译失败：HB.UIShellGallery.dpr(17) Fatal: F2039 Could not create output file 'HB.drf'
+[dpr 80/86] Tools/UniPublisher/DeepPublisher.dpr CONFIG=DeepPublisher.dproj BUILD_EXIT=1 HINT=9 WARN=1
+  Tools/UniPublisher/DeepPublisher.dpr 编译失败：Core\Publisher.Manifest.pas(15) Error: E2029 'UNIT' expected but ']' found
+[dpr 81/86] Tools/UpdaterHelper/UpdaterHelper.dpr CONFIG=default BUILD_EXIT=1 HINT=6 WARN=0
+  Tools/UpdaterHelper/UpdaterHelper.dpr 编译失败：UpdaterHelper.dpr(40) Fatal: F2039 Could not create output file 'UpdaterHelper.drf'
+[dpr 82/86] ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/w64test/W64Probe.dpr CONFIG=W64Probe.dproj BUILD_EXIT=1 HINT=0 WARN=0
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/w64test/W64Probe.dpr 编译失败：W64Probe.dpr(7) Fatal: F2039 Could not create output file 'W64Probe.drf'
+[dpr 83/86] ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-gate/test-w64/W64Probe.dpr CONFIG=W64Probe.dproj BUILD_EXIT=1 HINT=0 WARN=0
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-gate/test-w64/W64Probe.dpr 编译失败：W64Probe.dpr(3) Fatal: F2039 Could not create output file 'W64Probe.drf'
+[dpr 84/86] ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-retest-20261024/msbuild-recheck/W64Probe.dpr CONFIG=W64Probe.dproj BUILD_EXIT=1 HINT=0 WARN=0
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-retest-20261024/msbuild-recheck/W64Probe.dpr 编译失败：W64Probe.dpr(3) Fatal: F2039 Could not create output file 'W64Probe.drf'
+[dpr 85/86] doQry/examples/DoQryDemo/DoQryDemo.dpr CONFIG=default BUILD_EXIT=1 HINT=14 WARN=4
+  doQry/examples/DoQryDemo/DoQryDemo.dpr 编译失败：DoQryDemo.dpr(107) Fatal: F2039 Could not create output file 'DoQryDemo.drf'
+[dpr 86/86] doQry/prjDoQry.dpr CONFIG=prjDoQry.dproj BUILD_EXIT=1 HINT=4 WARN=0
+  doQry/prjDoQry.dpr 编译失败：prjDoQry.dpr(17) Fatal: F2039 Could not create output file 'prjDoQry.drf'
+[dpk 1/25] DeepBaseCore.dpk CONFIG=DeepBaseCore.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseCore.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 2/25] DeepBaseServices.dpk CONFIG=DeepBaseServices.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseServices.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 3/25] DeepAxis.dpk CONFIG=DeepAxis.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepAxis.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 4/25] DeepBaseBrowser.dpk CONFIG=DeepBaseBrowser.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseBrowser.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 5/25] DeepBaseCommerce.dpk CONFIG=DeepBaseCommerce.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseCommerce.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 6/25] DeepBasePlatform.dpk CONFIG=DeepBasePlatform.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBasePlatform.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 7/25] DeepBaseDataPlatform.dpk CONFIG=DeepBaseDataPlatform.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseDataPlatform.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 8/25] DeepBaseLLM.dpk CONFIG=DeepBaseLLM.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseLLM.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 9/25] DeepBaseIntentClarification.dpk CONFIG=DeepBaseIntentClarification.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseIntentClarification.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 10/25] DeepBaseInference.dpk CONFIG=DeepBaseInference.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseInference.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 11/25] DeepBaseSpeechCore.dpk CONFIG=DeepBaseSpeechCore.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseSpeechCore.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 12/25] DeepBaseFeatures.dpk CONFIG=DeepBaseFeatures.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseFeatures.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 13/25] DeepBaseFMX.dpk CONFIG=DeepBaseFMX.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseFMX.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 14/25] DeepBasePersistence.dpk CONFIG=DeepBasePersistence.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBasePersistence.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 15/25] DeepBaseGovernance.dpk CONFIG=DeepBaseGovernance.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseGovernance.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 16/25] DeepBaseSpeechASR.dpk CONFIG=DeepBaseSpeechASR.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseSpeechASR.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 17/25] DeepBaseSpeechTTS.dpk CONFIG=DeepBaseSpeechTTS.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseSpeechTTS.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 18/25] DeepBaseSpeechVoice.dpk CONFIG=DeepBaseSpeechVoice.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseSpeechVoice.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 19/25] DeepBaseSpeechWake.dpk CONFIG=DeepBaseSpeechWake.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseSpeechWake.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 20/25] DeepBaseVCL.dpk CONFIG=DeepBaseVCL.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  DeepBaseVCL.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 21/25] Examples/PluginExample/SamplePluginPkg.dpk CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Examples/PluginExample/SamplePluginPkg.dpk 编译失败：SamplePluginPkg.dpk(37) Fatal: E2202 Required package 'DeepBaseCore' not found
+[dpk 22/25] Tests/Regression/R7P4Probe.dpk CONFIG=default BUILD_EXIT=1 HINT=0 WARN=0
+  Tests/Regression/R7P4Probe.dpk 编译失败：R7P4Probe.dpk(22) Fatal: F2039 Could not create output file 'R7P4Probe.drf'
+[dpk 23/25] dclDeepBaseCore.dpk CONFIG=dclDeepBaseCore.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  dclDeepBaseCore.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 24/25] dclDeepBaseFMX.dpk CONFIG=dclDeepBaseFMX.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  dclDeepBaseFMX.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+[dpk 25/25] dclDeepBaseVCL.dpk CONFIG=dclDeepBaseVCL.dproj BUILD_EXIT=1 HINT=30 WARN=1
+  dclDeepBaseVCL.dpk 编译失败：DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+编译门禁统计：DPR总数=86 成功=0 失败=86 被跳过=0 失败子路径=0
+编译门禁统计：DPK总数=25 成功=0 失败=25 被跳过=0 失败子路径=0
+编译门禁统计：判定面=111 已跟踪=111 清单来源=all .res生成=23 编译器=dcc64.exe 陈旧DCU清理=0
+编译门禁统计：编译噪声 Hint=2016 Warning=66 按码=H2443=746,H2077=710,H2164=432,H2219=124,W1000=33,W1057=14,W1010=5,W1073=5,H2269=4,W1036=4,W1011=2,W1023=1,W1024=1,W1050=1
+编译门禁失败：111 个工程编译不过
+  DeepBaseRun/DeepBaseRun.dpr EXIT=1  DeepBaseRun.dpr(49) Fatal: F2039 Could not create output file 'DeepBaseRun.drf'
+  DeepFlow/Source/DeepFlow.dpr EXIT=1  DeepFlow.dpr(7) Fatal: F1026 File not found: 'Source\Core\DeepFlow.Engine.pas'
+  Examples/AIErrorHandlerDemo/AIErrorHandlerDemo.dpr EXIT=1  AIErrorHandlerDemo.dpr(53) Fatal: F2039 Could not create output file 'AIErrorHandlerDemo.drf'
+  Examples/AutoFixDemo/AutoFixDemo.dpr EXIT=1  AutoFixDemo.dpr(68) Fatal: F2039 Could not create output file 'AutoFixDemo.drf'
+  Examples/DataBindingDemo/DataBindingDemo.dpr EXIT=1  DataBindingDemo.dpr(26) Fatal: F2039 Could not create output file 'DataBindingDemo.drf'
+  Examples/FMXDemo/FMXPlatformDemo.dpr EXIT=1  FMXPlatformDemo.dpr(18) Fatal: F2039 Could not create output file 'FMXPlatformDemo.drf'
+  Examples/FullDemo/FullDemo.dpr EXIT=1  FullDemo.dpr(35) Fatal: F2039 Could not create output file 'FullDemo.drf'
+  Examples/HbColdStartProbe/HbColdStartProbe.dpr EXIT=1  HbColdStartProbe.dpr(92) Fatal: F2039 Could not create output file 'HbColdStartProbe.drf'
+  Examples/HbSnapshotDemo/HbSnapshotDemo.dpr EXIT=1  HbSnapshotDemo.dpr(163) Fatal: F2039 Could not create output file 'HbSnapshotDemo.drf'
+  Examples/MVVMDemo/MVVMDemo.dpr EXIT=1  LoginViewModel.pas(66) Error: E2004 Identifier redeclared: 'System.Generics.Collections'
+  Examples/MicroserviceClientDemo/MicroserviceClientDemo.dpr EXIT=1  MicroserviceClientDemo.dpr(17) Fatal: F2039 Could not create output file 'MicroserviceClientDemo.drf'
+  Examples/MultiLanguageDemo/MultiLanguageDemo.dpr EXIT=1  MultiLanguageDemo.dpr(38) Fatal: F2039 Could not create output file 'MultiLanguageDemo.drf'
+  Examples/Phase0Demo/Phase0Demo.dpr EXIT=1  Phase0Demo.dpr(36) Fatal: F2039 Could not create output file 'Phase0Demo.drf'
+  Examples/Phase1Demo/Phase1Demo.dpr EXIT=1  Phase1Demo.dpr(31) Fatal: F2039 Could not create output file 'Phase1Demo.drf'
+  Examples/Templates/CRUDApp/CRUDApp.dpr EXIT=1  Entity.Customer.pas(38) Error: E2250 There is no overloaded version of 'Create' that can be called with these arguments
+  Examples/Templates/DataAnalyzer/DataAnalyzer.dpr EXIT=1  DataAnalyzer.dpr(24) Fatal: F2039 Could not create output file 'DataAnalyzer.drf'
+  Examples/Templates/DocManager/DocManager.dpr EXIT=1  DocManager.dpr(27) Fatal: F2039 Could not create output file 'DocManager.drf'
+  Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr EXIT=1  VCLDeepShellDemo.dpr(48) Fatal: F2039 Could not create output file 'VCLDeepShellDemo.drf'
+  Tests/Acceptance/DeepBaseAcceptanceTest.dpr EXIT=1  DeepBaseAcceptanceTest.dpr(32) Fatal: F2039 Could not create output file 'DeepBaseAcceptanceTest.drf'
+  Tests/Architecture/DeepBaseArchitectureTests.dpr EXIT=1  DeepBaseArchitectureTests.dpr(57) Fatal: F2039 Could not create output file 'DeepBaseArchitectureTests.drf'
+  Tests/AutoFix/Fixtures/AutoFixHarness.dpr EXIT=1  AutoFixHarness.dpr(110) Fatal: F2039 Could not create output file 'AutoFixHarness.drf'
+  Tests/DebugTest.dpr EXIT=1  DebugTest.dpr(14) Fatal: F2039 Could not create output file 'DebugTest.drf'
+  Tests/DebugTest2.dpr EXIT=1  DebugTest2.dpr(24) Fatal: F2039 Could not create output file 'DebugTest2.drf'
+  Tests/DebugTest3.dpr EXIT=1  DebugTest3.dpr(23) Fatal: F2039 Could not create output file 'DebugTest3.drf'
+  Tests/DebugTest4.dpr EXIT=1  DebugTest4.dpr(22) Fatal: F2039 Could not create output file 'DebugTest4.drf'
+  Tests/DebugTest5.dpr EXIT=1  DebugTest5.dpr(21) Fatal: F2039 Could not create output file 'DebugTest5.drf'
+  Tests/DebugTest6.dpr EXIT=1  DebugTest6.dpr(19) Fatal: F2039 Could not create output file 'DebugTest6.drf'
+  Tests/DeepBaseTests.dpr EXIT=1  DeepBaseTests.dpr(635) Fatal: F2039 Could not create output file 'DeepBaseTests.drf'
+  Tests/FMX/TestFMXPlatformStandalone.dpr EXIT=1  TestFMXPlatformStandalone.dpr(238) Fatal: F2039 Could not create output file 'TestFMXPlatformStandalone.drf'
+  Tests/GUI/DeepBaseGUITests.dpr EXIT=1  DeepBaseGUITests.dpr(179) Fatal: F2039 Could not create output file 'DeepBaseGUITests.drf'
+  Tests/Governance/ConfigRegistrarPBT.dpr EXIT=1  ConfigRegistrarPBT.dpr(368) Fatal: F2039 Could not create output file 'ConfigRegistrarPBT.drf'
+  Tests/InferenceTests.dpr EXIT=1  InferenceTests.dpr(72) Fatal: F2039 Could not create output file 'InferenceTests.drf'
+  Tests/Integration/DeepBaseIntegrationTests.dpr EXIT=1  DeepBaseIntegrationTests.dpr(121) Fatal: F2039 Could not create output file 'DeepBaseIntegrationTests.drf'
+  Tests/MinimalDUnitX.dpr EXIT=1  MinimalDUnitX.dpr(11) Fatal: F2039 Could not create output file 'MinimalDUnitX.drf'
+  Tests/Plugins/Fixture/TestPlugin11NoHealth.dpr EXIT=1  TestPlugin11NoHealth.dpr(39) Fatal: F2039 Could not create output file 'TestPlugin11NoHealth.drf'
+  Tests/Plugins/Fixture/TestPlugin11NoInvoke.dpr EXIT=1  TestPlugin11NoInvoke.dpr(37) Fatal: F2039 Could not create output file 'TestPlugin11NoInvoke.drf'
+  Tests/Plugins/Fixture/TestPlugin77.dpr EXIT=1  TestPlugin77.dpr(45) Fatal: F2039 Could not create output file 'TestPlugin77.drf'
+  Tests/Plugins/Fixture/TestPluginABI10.dpr EXIT=1  TestPluginABI10.dpr(37) Fatal: F2039 Could not create output file 'TestPluginABI10.drf'
+  Tests/Plugins/PluginLifecycleHarness.dpr EXIT=1  PluginLifecycleHarness.dpr(1376) Fatal: F2039 Could not create output file 'PluginLifecycleHarness.drf'
+  Tests/Probes/HB-JudgeProbe/Controls/HB.JudgeControlCompiler.dpr EXIT=1  HB.JudgeControlCompiler.dpr(42) Fatal: F2039 Could not create output file 'HB.drf'
+  Tests/Probes/HB-JudgeProbe/Controls/HB.JudgeProtocolControl.dpr EXIT=1  HB.JudgeProtocolControl.dpr(292) Fatal: F2039 Could not create output file 'HB.drf'
+  Tests/Probes/HB-JudgeProbe/HB.JudgeConsumeSample.dpr EXIT=1  HB.JudgeConsumeSample.dpr(247) Fatal: F2039 Could not create output file 'HB.drf'
+  Tests/Probes/HB-JudgeProbe/HB.JudgeDesktopProbe.dpr EXIT=1  HB.JudgeDesktopProbe.dpr(66) Fatal: F2039 Could not create output file 'HB.drf'
+  Tests/Probes/HB-JudgeProbe/HB.JudgeProbe.dpr EXIT=1  HB.JudgeProbe.dpr(1641) Fatal: F2039 Could not create output file 'HB.drf'
+  Tests/Probes/HB-UIShellProbe/DwmFlushBaseline.dpr EXIT=1  DwmFlushBaseline.dpr(139) Fatal: F2039 Could not create output file 'DwmFlushBaseline.drf'
+  Tests/Probes/HB-UIShellProbe/HB.UIShellProbe.dpr EXIT=1  HB.UIShellProbe.dpr(67) Fatal: F2613 Unit 'HB.UIShellGallery.MainForm' not found.
+  Tests/Probes/HB-UIShellProbe/UIShell.ExternalUiaClient.dpr EXIT=1  UIShell.ExternalUiaClient.dpr(425) Fatal: F2039 Could not create output file 'UIShellExternalUiaClient.drf'
+  Tests/Probes/HB-UIShellProbe/UIShell.P1Audit.dpr EXIT=1  UIShell.P1Audit.dpr(100) Fatal: F2039 Could not create output file 'UIShellP1Audit.drf'
+  Tests/Probes/HB-UIShellProbe/UIShell.R1BoundaryAudit.dpr EXIT=1  UIShell.R1BoundaryAudit.dpr(103) Fatal: F2039 Could not create output file 'UIShellR1BoundaryAudit.drf'
+  Tests/Probes/HB-UIShellProbe/UIShell.R3Audit.dpr EXIT=1  UIShell.R3Audit.dpr(2029) Fatal: F2039 Could not create output file 'UIShellR3Audit.drf'
+  Tests/Probes/HB-UIShellProbe/UIShell.R4Audit.dpr EXIT=1  UIShell.R4Audit.dpr(967) Fatal: F2039 Could not create output file 'UIShellR4Audit.drf'
+  Tests/Probes/HB-UIShellProbe/UIShell.R4DesktopChoiceAudit.dpr EXIT=1  UIShell.R4DesktopChoiceAudit.dpr(361) Fatal: F2039 Could not create output file 'UIShellR4DesktopChoiceAudit.drf'
+  Tests/Probes/HB-UIShellProbe/UIShell.R4DpiThemeAudit.dpr EXIT=1  UIShell.R4DpiThemeAudit.dpr(1777) Fatal: F2039 Could not create output file 'UIShellR4DpiThemeAudit.drf'
+  Tests/Probes/HB-UIShellProbe/UIShell.UiaHost.dpr EXIT=1  UIShell.UiaHost.dpr(190) Fatal: F2039 Could not create output file 'UIShellUiaHost.drf'
+  Tests/Probes/HB-UIShellProbe/UIShell.VclPackageConsumer.dpr EXIT=1  UIShell.VclPackageConsumer.dpr(205) Fatal: F2039 Could not create output file 'UIShellVclPackageConsumer.drf'
+  Tests/Probes/HB-UIShellProbe/test_vl_profile.dpr EXIT=1  test_vl_profile.dpr(169) Fatal: F2039 Could not create output file 'test_vl_profile.drf'
+  Tests/SimpleTest.dpr EXIT=1  SimpleTest.dpr(9) Fatal: F2039 Could not create output file 'SimpleTest.drf'
+  Tests/Speech/SpeechSpike.dpr EXIT=1  SpeechSpike.dpr(332) Fatal: F2039 Could not create output file 'SpeechSpike.drf'
+  Tests/Speech/TestSpeechHeadless.dpr EXIT=1  TestSpeechHeadless.dpr(457) Fatal: F2039 Could not create output file 'TestSpeechHeadless.drf'
+  Tests/Stress/DeepBaseStressTests.dpr EXIT=1  DeepBaseStressTests.dpr(402) Fatal: F2039 Could not create output file 'DeepBaseStressTests.drf'
+  Tests/TestBplR7P4.dpr EXIT=1  TestBplR7P4.dpr(52) Fatal: F2039 Could not create output file 'TestBplR7P4.drf'
+  Tests/TestCryptoR7P1.dpr EXIT=1  TestCryptoR7P1.dpr(52) Fatal: F2039 Could not create output file 'TestCryptoR7P1.drf'
+  Tests/TestDeepBaseRSA.dpr EXIT=1  TestDeepBaseRSA.dpr(39) Fatal: F2039 Could not create output file 'TestDeepBaseRSA.drf'
+  Tests/TestGateVerdictAndA8.dpr EXIT=1  TestGateVerdictAndA8.dpr(53) Fatal: F2039 Could not create output file 'TestGateVerdictAndA8.drf'
+  Tests/TestLLMClient.dpr EXIT=1  TestLLMClient.dpr(192) Fatal: F2039 Could not create output file 'TestLLMClient.drf'
+  Tests/TestLLMProxyClient.dpr EXIT=1  TestLLMProxyClient.dpr(155) Fatal: F2039 Could not create output file 'TestLLMProxyClient.drf'
+  Tests/TestNetR7P2.dpr EXIT=1  TestNetR7P2.dpr(52) Fatal: F2039 Could not create output file 'TestNetR7P2.drf'
+  Tests/TestNewModules.dpr EXIT=1  TestNewModules.dpr(106) Fatal: F2039 Could not create output file 'TestNewModules.drf'
+  Tests/TestUpdateChainM1.dpr EXIT=1  TestUpdateChainM1.dpr(53) Fatal: F2039 Could not create output file 'TestUpdateChainM1.drf'
+  Tools/CLI/DeepBase.dpr EXIT=1  DeepBase.dpr(40) Fatal: F2039 Could not create output file 'DeepBase.drf'
+  Tools/Calibration/Calib.Record.dpr EXIT=1  Calib.Record.dpr(23) Error: E2029 Identifier expected but 'RECORD' found
+  Tools/Calibration/Calib.Sweep.dpr EXIT=1  Calib.Sweep.dpr(83) Fatal: F2039 Could not create output file 'Calib.drf'
+  Tools/FMXGallery/hbtheme_fmx_gallery.dpr EXIT=1  hbtheme_fmx_gallery.dpr(21) Fatal: F2039 Could not create output file 'hbtheme_fmx_gallery.drf'
+  Tools/Gallery/hbtheme_gallery.dpr EXIT=1  hbtheme_gallery.dpr(18) Fatal: F2039 Could not create output file 'hbtheme_gallery.drf'
+  Tools/LogAnalyzer/LogAnalyzer.dpr EXIT=1  LogAnalyzer.dpr(33) Fatal: F2039 Could not create output file 'LogAnalyzer.drf'
+  Tools/SeedTool/SeedTool.dpr EXIT=1  SeedTool.dpr(19) Fatal: F2039 Could not create output file 'SeedTool.drf'
+  Tools/Studio/Studio.dpr EXIT=1  Studio.dpr(78) Fatal: F2039 Could not create output file 'Studio.drf'
+  Tools/Tray/DeepBaseTray.dpr EXIT=1  DeepBaseTray.dpr(42) Fatal: F2039 Could not create output file 'DeepBaseTray.drf'
+  Tools/UIShellGallery/HB.UIShellGallery.dpr EXIT=1  HB.UIShellGallery.dpr(17) Fatal: F2039 Could not create output file 'HB.drf'
+  Tools/UniPublisher/DeepPublisher.dpr EXIT=1  Core\Publisher.Manifest.pas(15) Error: E2029 'UNIT' expected but ']' found
+  Tools/UpdaterHelper/UpdaterHelper.dpr EXIT=1  UpdaterHelper.dpr(40) Fatal: F2039 Could not create output file 'UpdaterHelper.drf'
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/w64test/W64Probe.dpr EXIT=1  W64Probe.dpr(7) Fatal: F2039 Could not create output file 'W64Probe.drf'
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-gate/test-w64/W64Probe.dpr EXIT=1  W64Probe.dpr(3) Fatal: F2039 Could not create output file 'W64Probe.drf'
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-retest-20261024/msbuild-recheck/W64Probe.dpr EXIT=1  W64Probe.dpr(3) Fatal: F2039 Could not create output file 'W64Probe.drf'
+  doQry/examples/DoQryDemo/DoQryDemo.dpr EXIT=1  DoQryDemo.dpr(107) Fatal: F2039 Could not create output file 'DoQryDemo.drf'
+  doQry/prjDoQry.dpr EXIT=1  prjDoQry.dpr(17) Fatal: F2039 Could not create output file 'prjDoQry.drf'
+  DeepBaseCore.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseServices.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepAxis.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseBrowser.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseCommerce.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBasePlatform.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseDataPlatform.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseLLM.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseIntentClarification.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseInference.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseSpeechCore.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseFeatures.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseFMX.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBasePersistence.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseGovernance.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseSpeechASR.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseSpeechTTS.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseSpeechVoice.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseSpeechWake.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  DeepBaseVCL.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  Examples/PluginExample/SamplePluginPkg.dpk EXIT=1  SamplePluginPkg.dpk(37) Fatal: E2202 Required package 'DeepBaseCore' not found
+  Tests/Regression/R7P4Probe.dpk EXIT=1  R7P4Probe.dpk(22) Fatal: F2039 Could not create output file 'R7P4Probe.drf'
+  dclDeepBaseCore.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  dclDeepBaseFMX.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'
+  dclDeepBaseVCL.dpk EXIT=1  DeepBaseCore.dpk(149) Fatal: F2039 Could not create output file 'DeepBaseCore.drf'

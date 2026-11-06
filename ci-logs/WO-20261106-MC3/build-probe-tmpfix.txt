@@ -1,0 +1,17 @@
+D:\Program Files\WorkBuddy\resources\app.asar.unpacked\cli\vendor\shim\node-safe-delete-shim.cjs:243
+            throw new Error(detail);
+            ^
+
+Error: [safe-delete][SAFE_DELETE_BULK_GUARD_ERROR] EPERM: operation not permitted, mkdir 'z:\Temp\codebuddy-safe-delete-bulk\2d3cd6d19bbdc2a4f14d5762248265c3d8e7f5bff9ecdc4ca983313a10631077'
+    at checkBulkDeleteGuard (D:\Program Files\WorkBuddy\resources\app.asar.unpacked\cli\vendor\shim\node-safe-delete-shim.cjs:243:19)
+    at tryTrash (D:\Program Files\WorkBuddy\resources\app.asar.unpacked\cli\vendor\shim\node-safe-delete-shim.cjs:595:5)
+    at tryRm (D:\Program Files\WorkBuddy\resources\app.asar.unpacked\cli\vendor\shim\node-safe-delete-shim.cjs:806:5)
+    at Object.wrappedRmSync [as rmSync] (D:\Program Files\WorkBuddy\resources\app.asar.unpacked\cli\vendor\shim\node-safe-delete-shim.cjs:812:15)
+    at main (D:\_Progs\02Business\wo-mc3-20261106-detach\09_工程脚本\build-gate\check_build.js:120:40)
+    at Object.<anonymous> (D:\_Progs\02Business\wo-mc3-20261106-detach\09_工程脚本\build-gate\check_build.js:769:30)
+    at Module._compile (node:internal/modules/cjs/loader:1705:14)
+    at Object..js (node:internal/modules/cjs/loader:1838:10)
+    at Module.load (node:internal/modules/cjs/loader:1441:32)
+    at Function._load (node:internal/modules/cjs/loader:1263:12)
+
+Node.js v22.22.2
