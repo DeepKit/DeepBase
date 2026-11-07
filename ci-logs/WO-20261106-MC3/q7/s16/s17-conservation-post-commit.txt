@@ -1,0 +1,71 @@
+# S17 提交后守恒复算 · 开发乙 · 2026-11-07 23:01:30 +0800
+# 对应：s17-conservation-pre-commit.txt（22:56:38，sha 517952e0…）；§17.6 提交后登记
+# 本件不在 MANIFEST-s17-sha256.txt 范围内（该清单生成时点早于本件，禁覆写清单），sha256 单独登记
+
+## 1 提交链
+PARENT=724ba61f44699f325dd22dd916ece2249e4f0864
+HEAD=e882513e47835e9d5c36b2821fe2a35593524d33
+SHORT=e882513e
+COMMIT_FILES= 17 files changed, 1626 insertions(+)
+COMMIT_MSG=docs(mc3-s17): 开发乙 S17 第八轮 P0 收口（NOT_VERIFIED；P0-1 29条归因 / P0-2 线程反例 / P0-3 两门差集+候选门实跑；产品功能未推进；q10 只读封存未动）
+CMD=git diff --cached --name-only | wc -l -> 0
+
+## 2 主树守恒（与 pre 逐项对照）
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+SET43_STAT= 43 files changed, 279 insertions(+), 71 deletions(-)
+UNTRACKED=21674
+PORCELAIN_FOLDED=494
+WORKTREES=15
+PRE_UNTRACKED=21675  DELTA=-1
+  REVISION=1（23:03 订正；本件在订正时尚未入库、未被任何 MANIFEST 固定、无外部引用，故显式留痕后修订）
+  归因（逐件闭合，详见 s17-concurrent-write-disclosure-s17.txt §6）：
+    -14  H15 入库 17 件中，pre 已计入的 14 件 s17- 证据由未跟踪转 tracked
+     +0  H15 入库的另 3 件（candidate-gate-registration / MANIFEST-s17 / 报告）pre 后新增又同笔入库
+    +12  另一未归属通道 23:00:28–29 落盘的 s17-s161-* / s17-p0-2-src-* 共 12 件
+     +1  本件 s17-conservation-post-commit.txt
+    => 21675 -14 +12 +1 = 21674，DELTA=-1，实测吻合。
+  => 初稿「净额 -17」为未发现另一通道写入时的错误归因，已按零信任显式订正，不静默抹平。
+
+## 3 四常量 + 门禁脚本（逐件 sha256）
+0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc *09_工程脚本/build-gate/noise-baseline.json
+1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab *09_工程脚本/encoding-gate/pas_encoding_baseline.json
+6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3 *.gitignore
+6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5 *AGENTS.md
+65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa *09_工程脚本/build-gate/check_build.js
+7d4692b0210ec651f85274e5fb69be0f294f240a62238bcc3ade3bb59763ca59 *09_工程脚本/build-gate/contracts/T0-生产契约面.txt
+
+## 4 四份清单自校验
+q7/MANIFEST-q7-sha256.txt -> OK=89 FAIL=0
+q7/MANIFEST-Q8-sha256.txt -> OK=9 FAIL=0
+q7/s16/MANIFEST-s16-sha256.txt -> OK=125 FAIL=0
+q7/s16/MANIFEST-s17-sha256.txt -> OK=15 FAIL=0
+
+## 5 报告字节与入库 blob
+REPORT_WORKTREE_SHA256=5dab74c2515f888524aa1c69cdadb46de968858f5076faac9ade4db0ba98d38f
+REPORT_BLOB_SHA256=5dab74c2515f888524aa1c69cdadb46de968858f5076faac9ade4db0ba98d38f
+REPORT_LINES=240  REPORT_BYTES=29045
+  注：部分证据件工作树为 CRLF，git 入库按 core.autocrlf 归一为 LF ⇒ blob sha 与工作树 sha 可不同；
+      MANIFEST-s17-sha256.txt 固定的是工作树字节，提交后 sha256sum -c 仍 15/15 OK（见 §4）。
+
+## 6 q10 QUARANTINE 现场（提交后复核，仍只读）
+Q10_HEAD=fe091f99  Q10_DIRTY=4  Q10_DIFF_STAT= 3 files changed, 121 insertions(+), 24 deletions(-)
+SHA_dpr=6ef285d05071a4d737962aa13a4b5a6252bb14261d72c242b6bc4456cb76d90a
+SHA_rc=1a5116578bca3925db53a43e44ac0d7581d8871c268b391abb56db6086d59ede
+SHA_unlock=1957bb236e7785ccdd3b5d39a9766eec00b7386ac2ef9e7b8f4c3fb1909c4602
+SHA_mainform=e84ae39529c2aedb5704e1c3664c44a7b36d1aafc025d2a4acca1cfb292f86ba
+
+## 7 判定
+verdict=CONSERVED_POST_COMMIT  command=见各 CMD/读数行  exit_code=0
+not_verified=本件为提交后读数登记；第 2 笔 H15 提交后未跟踪数再变化，不改上述守恒项
+
+## 8 提交后发现的未归属写入（零信任披露，不冒认 / 不指认 / 不合并计数）
+H15 主提交 e882513e 完成后复算，发现 q7/s16/ 下 12 件 mtime 23:00:28–23:00:29 的
+s17-s161-* / s17-p0-2-src-* 证据**非本轮生成**，对应主树外另一干净检出
+D:/_MC3_S17_clean/fe091f99_s17（22:42–22:47 有 .rc / build-res.cmd / .dpr / .manifest /
+MainForm.pas / .res 产品侧写入）。12 件逐件 sha256、mtime、stepA/stepB/stepC 读数、
+与 q10 .rc 的字节对照、对已提交报告的时点差影响，全部登记于
+ci-logs/WO-20261106-MC3/q7/s16/s17-concurrent-write-disclosure-s17.txt 与同批补遗报告。
+处置：不回滚、不覆盖、不删除、不 git add 这 12 件、不纳入 MANIFEST-s17-sha256.txt、
+不与本轮 P0 证据合并计数；归属 UNVERIFIED，由主控裁定。
+本件 §2 初稿归因错误已按 REVISION=1 显式订正（见 §2）。
+END=2026-11-07 23:02:02 +0800  REVISION=2026-11-07 23:03:00 +0800
