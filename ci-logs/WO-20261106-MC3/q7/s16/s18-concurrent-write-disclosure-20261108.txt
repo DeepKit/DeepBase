@@ -1,0 +1,41 @@
+# S18 补遗A · 并行写入通道零信任披露与归属认领 · 开发乙（本通道） · 2026-11-08 00:08 +0800
+# 依据：§18.4 C5 归属零信任 / §18.1 第 1 条先例 / S17 批 s17-concurrent-write-disclosure-s17.txt 同型
+# 纪律：不冒认、不指认、不合并计数、不覆写、不回滚、不清理对方证据；自证文本不构成归属证明
+
+## 1 并行通道事实（本通道只读观察）
+- 2026-11-07 23:40–23:55，同仓出现 `s18-d7-` / `MANIFEST-s18-d7-*` 前缀批次（23 件落盘），
+  自称「开发乙（D7 / WR-20261106-01）」；S18 工单 §开篇亦载明「开发乙（唯一产品源码写入者，D7 / WR-20261106-01）」。
+- 该通道于 2026-11-08 00:0x 以 **`e1582108`** 入库 24 件（23 件 ci-logs/q7/s16 + 1 件
+  CodeReview/20261107-…-S18第九轮集中收口-请求审核报告.md），提交信息含
+  「16 件未归属 s18- 落盘按 C5 零信任登记」——即该通道同样把**本通道** 16 件按 C5 登记。
+- 双向对称：两通道互按 C5 登记对方为「无法独立验证归属的并行写入」。本披露即本通道侧登记。
+
+## 2 本通道归属认领（认领 ≠ 证明）
+本通道认领以下 16 件（开工 23:35 前后，先于 D7 通道 23:37:18 开工时点或与其交错）：
+  MANIFEST-s18-worktree-sha256.txt / MANIFEST-s18-blob-sha256.txt
+  s18-opening-facts.txt / s18-gate0-20261107.txt / s18-identity-table.txt
+  s18-recoverability.py / s18-recoverability-closure.txt / s18-recoverability-generator.stdout.txt
+  s18-p0-recovery.tar.gz.b64.txt / s18-p0-recovery-replay.stdout.txt
+  s18-q9-recovery.tar.gz.b64.txt / s18-q9-recovery-replay.stdout.txt / s18-q9-78-rehash.txt
+  s18-addendum2-post-commit-blobcheck.txt / s18-blob-manifest-verify.py / s18-blob-manifest-verify.stdout.txt
+- 认领依据：本通道会话内 TDD 不适用（纯证据件）、四元组见各件尾节、H15 入库随本批执行；
+  mtime、内容与 `s18-opening-facts.txt` §3 互证。
+- **按 C5，本认领仍属自证**：主控若另有裁定，以主控为准；两批内容重叠（同为 E2 闭包）
+  按「平行取证、不合并计数」处理，交付计数以主控裁定为准。
+
+## 3 对 D7 批的处理（只读 + 快照固定）
+- 本通道**未**创建、未覆写、未删除、未 `git add` 任何 `s18-d7-*` / `MANIFEST-s18-d7-*` 件；
+- 交叉复核前对 23 件做逐件快照（sha256 + CR 计数），见 `s18-crosscheck-raw.stdout.txt`
+  「D7 IN-PROGRESS SNAPSHOT」节（D7_SNAPSHOT_COUNT=23，快照时点 HEAD=e1582108）；
+- D7 批落盘期间部分件被其作者多次改写（如 s18-d7-opening-facts.txt 5778→6834 B），
+  本披露只认快照时点读数，不追认中间态。
+
+## 4 四元组
+verdict=PARALLEL_CHANNEL_MUTUALLY_DISCLOSED_AND_16_FILES_CLAIMED
+command=git show e1582108 --name-only --format="" ; git status --porcelain ci-logs/WO-20261106-MC3/q7/s16/ ; python s18-crosscheck.py（SNAPSHOT 节）
+exit_code=0
+evidence_sha256=由 MANIFEST-s18-continuation-sha256.txt 固定（本件不自证）
+scan_count=24 件 e1582108 清点 / 16 件认领 / 23 件 D7 快照 / 2 通道互登
+not_verified=
+  (1) D7 批作者身份与本通道作者身份均无法由仓内文本独立证明，归属最终以主控裁定为准；
+  (2) 两批 E2 证据重叠部分的取舍（并计/择一）不归开发侧自裁。

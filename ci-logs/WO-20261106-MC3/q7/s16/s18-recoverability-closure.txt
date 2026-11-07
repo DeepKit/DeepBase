@@ -1,0 +1,71 @@
+# s18-recoverability-closure.txt · E2 证据可恢复性闭合 · 开发乙 · 2026-11-07 23:40 +0800
+# 依据：§18.2 / §18.3 E2 / 6310f865 §3（E2 范围收窄）；不覆写任何既有件
+
+## 1 三份 S17 清单逐批身份（ANCHOR_HEAD=6310f865）
+P0: COUNT=15 BLOB_EQUAL=10 BLOB_DIFFER=5 WORKTREE_MATCH_DECLARED=15
+ADDENDUM: COUNT=15 BLOB_EQUAL=6 BLOB_DIFFER=9 WORKTREE_MATCH_DECLARED=15
+ADDENDUM2: COUNT=4 BLOB_EQUAL=4 BLOB_DIFFER=0 WORKTREE_MATCH_DECLARED=4
+TOTAL=34 BLOB_EQUAL=20 BLOB_DIFFER=14
+逐件明细见 s18-identity-table.txt；双清单见 MANIFEST-s18-{worktree,blob}-sha256.txt。
+
+## 2 两批缺口的恢复载体（各自独立，禁只补一批）
+P0 通道：s18-p0-recovery.tar.gz.b64.txt MEMBERS=15 TARGZ_BYTES=27238 TARGZ_SHA256=8b1ae629c0cdd8110b81eaf9aa041aa85a5cad2e5c6b226fc76b6e22d76bf2d1 B64_SHA256=1b4e381261fba997bb24f4a57b0dbe21b2c37ea92df11b5f85458282c7f071be CR_COUNT=0
+  含 P0 清单全部 15 件（不只 5 件缺陷件）；解码复跑 stdout 见 s18-p0-recovery-replay.stdout.txt
+ADDENDUM 批：s17-addendum-recovery.tar.gz.b64.txt（6e86ebf2 已入库，MEMBERS=15，主控独立复跑 RECOVER_OK=15/FAILED=0）
+  本件只读引用，不重做、不覆写；9 件 blob 缺陷依旧登记留痕，不算无缺陷
+Q9 78 件：s18-q9-recovery.tar.gz.b64.txt MEMBERS=78 TARGZ_BYTES=123468 TARGZ_SHA256=73c41401b2c4b8e8dc3e788a2265884e7f2c516659fd549dc605eead013be8b1 B64_SHA256=42fad0dda51400e87e9c23657c5045889991593fca314e5e28847143b9438f8d CR_COUNT=0
+  解码复跑 stdout 见 s18-q9-recovery-replay.stdout.txt；逐件重哈希见 s18-q9-78-rehash.txt
+
+## 3 ADDENDUM2 批（6e86ebf2 已闭合，只读引用）
+4 件 + 清单共 5 件入库，blob==worktree 5/5（s18-addendum2-post-commit-blobcheck.txt）；
+从入库 blob 解码恢复补遗 B 批 15 件：MEMBERS=15 OK=15 FAIL=0。按 6310f865 §3 不得重做。
+
+## 4 四元组
+verdict=E2_P0_RECOVERY_SUPPLIED_DUAL_MANIFESTS_ANCHORED_AND_CLOSURE_REGISTERED
+command=python s18-recoverability.py ; base64 -d | tar --force-local -xzf | sha256sum -c ; python s18-blob-manifest-verify.py
+exit_code=0（生成器/复跑/校验见各原始 stdout；本件为登记）
+evidence_sha256=由 MANIFEST-s18-sha256.txt 固定全批逐件（本件不自证）
+scan_count=34 件 blob 比对 / P0 恢复成员 15 / Q9 恢复成员 78 / Q9 重哈希 78 / 双清单 2 份
+not_verified=
+  (1) 恢复件与双清单入库后的 blob==worktree 由 s18-post-commit-blobcheck.txt 复算登记。
+  (2) 主控是否接受 .b64 恢复件 + 双清单作为 §18.2 可恢复性证明，仍由主控独立裁定。
+  (3) 三份 S17 清单一律不计入正式功能交付；12 件归属、S17-1 不计入的裁定不翻案。
+  (4) E1 / E3 / E4(D4 全量) / E5 未闭合，见 s18-e1e3e4e5-blockers-20261107.txt 与集中报告。
+
+## 5 附录 A · 34 件逐件 worktree / blob / 恢复结果（内存复跑，可重现）
+列：BATCH FILE WORK_SHA BLOB_SHA EQUAL RECOVER
+# RECOVER: OK=恢复件成员与工作树字节一致 / N/A_BLOB_EQUAL=本批 blob 已等于工作树，无需恢复 / MISSING|FAIL=缺口
+P0 ./s17-anchor-correction-20261107.txt 89946c4b37e70417b8d7473e956fbdc278b1c9d93885fed421c234158118cfd7 89946c4b37e70417b8d7473e956fbdc278b1c9d93885fed421c234158118cfd7 YES OK
+P0 ./s17-conservation-pre-commit.txt 517952e051138bae8111ff0765fc643bd7277bb3976dc1d04841c73902f3e645 517952e051138bae8111ff0765fc643bd7277bb3976dc1d04841c73902f3e645 YES OK
+P0 ./s17-d4-batch-disambiguation.txt 0ae6c1341e3cd6ef24a1445efa52486f532281119322769ad3ba0c482e55a32a 0ae6c1341e3cd6ef24a1445efa52486f532281119322769ad3ba0c482e55a32a YES OK
+P0 ./s17-gate0-addendum-20261107.txt c7ad9a2e698628cdd174c822e0327265556f8e699578fb14f747b2387612e84d c7ad9a2e698628cdd174c822e0327265556f8e699578fb14f747b2387612e84d YES OK
+P0 ./s17-opening-facts.txt 484329681b88cb7d5e7d615bccb79abff74e39adb7bb1d2c38293f8e0b1036e7 484329681b88cb7d5e7d615bccb79abff74e39adb7bb1d2c38293f8e0b1036e7 YES OK
+P0 ./s17-p0-2-build.stdout.txt 159346ce360445c028bed26877ec647970d2aecb234c75155ea4036c9109f1e5 159346ce360445c028bed26877ec647970d2aecb234c75155ea4036c9109f1e5 YES OK
+P0 ./s17-p0-2-dunitx.stdout.txt 66d77ec9fe39c50eed422c613c772fa75beda5c0b192fdd951ef886c8dea94a7 7c0786579d91b391f0f1dc715f6a08a752b2779b76a5c0c24c7df3f003c0d550 NO OK
+P0 ./s17-p0-2-dunitx.xml f3e941200ce3f3f476a3736858b879ffa111d87fb535811067541aedc8c3026a da28f244477fc11725e27eade56f345a9b673c91e93b9cc572b25b2c62fbe88d NO OK
+P0 ./s17-p0-3-candidate-gate-registration.txt afbe8ec67d01d16e05437e5c425801c7d49eb0b7c355250735d60342768e3051 afbe8ec67d01d16e05437e5c425801c7d49eb0b7c355250735d60342768e3051 YES OK
+P0 ./s17-p0-3-candidate-gate.stdout.txt d7aa971d716a65d988e0a4a115b2e6a6f5bd4d3a2e355834dae79da0f51f1327 d7aa971d716a65d988e0a4a115b2e6a6f5bd4d3a2e355834dae79da0f51f1327 YES OK
+P0 ./s17-p0-3-scan-contract-20261107.txt 66613c618cea71d67359798e2815f5a8e4ea82592b484d27f81a229e1adba84e fc8e546c019c74269687bf9b8e413bd989627a60861e26fc2815d180c7578ffa NO OK
+P0 ./s17-p0-3-scan-contract.py def247c4368588d009db4840fbc8797494477ad30b4cdba247b4c59131360c6d def247c4368588d009db4840fbc8797494477ad30b4cdba247b4c59131360c6d YES OK
+P0 ./s17-q12-error-attribution-20261107.txt 3e053d8c3fc5a08dae286fedd7cd2c28b53e4ef88afd9ac2f475f76585c69538 a97de1eaa849eefd7b324e29f40581fc92ef2aa076926a6330fc38871e29e958 NO OK
+P0 ./s17-q12-error-attribution-recheck-20261107.txt ab8af557e32b21d5719a8c3151c42e0ee73bfa1f6cec958be9915af9cc40026b e303018d3df5e31a073f21216eee5e4441224d05abb5eb3bcbffa3938469670e NO OK
+P0 ./s17-q12-error-attribution.py 890ac4b16bc14eac19d5b99d4bed056fceea3b83c0e586ca413590c7a2d44223 890ac4b16bc14eac19d5b99d4bed056fceea3b83c0e586ca413590c7a2d44223 YES OK
+ADDENDUM ./s17-p0-2-src-Q10Injection.pas.txt 4a392c32203540bdfa74e759f6ff880cfec887b3f6ebc5d65d6dfb617e3869ac 2ca2b6d40e4ffa7b3decb7b882371b5a48d7c1a0d31090ea554f86c37dc5fbdf NO OK
+ADDENDUM ./s17-p0-2-thread-counterexample-20261107.txt 641e90aac289ebd0c766ef76d52cb44a4f1ee371d63ecf042742c7de6498c5e2 641e90aac289ebd0c766ef76d52cb44a4f1ee371d63ecf042742c7de6498c5e2 YES OK
+ADDENDUM ./s17-s161-attribution-claim-20261107.txt d8d7a83f109677fe1d6bac482bb2e75257eccd327851f147dde4a3cebef406bc d8d7a83f109677fe1d6bac482bb2e75257eccd327851f147dde4a3cebef406bc YES OK
+ADDENDUM ./s17-s161-output-UniPublisher.res.txt 2b0a745e1633d5155e6778cead48b59a6d0ae9c4e3dab30a62dd0d24c28399cc 2b2178c688b184d99f6ac20f55668a9c77ca3f99be3d42ee4cf0e7d4790d7285 NO OK
+ADDENDUM ./s17-s161-resource-chain-20261107.txt f6be0ae5becaa3ab1ddecca4338f77417c622d59003d50ae5e64dfe1a015d4aa f6be0ae5becaa3ab1ddecca4338f77417c622d59003d50ae5e64dfe1a015d4aa YES OK
+ADDENDUM ./s17-s161-src-DeepPublisher.MainForm.pas.txt f978b05b6f05929b043dd77b2da6dc250e90eadc682157ec32485a61da2b530c 26cbde7a4c7acb11680a7a47721a01384fa68cf4847a10991d23a821556e63ab NO OK
+ADDENDUM ./s17-s161-src-DeepPublisher.dpr.txt 75c10495b717dd4b77c1c2a8040565bd26ee5d4daf079d3dc76255d695eea09a bef688a9492a989154f939cdd3c2e97d5ef6e44aa203dc031fc0358c39cc1b9f NO OK
+ADDENDUM ./s17-s161-src-DeepPublisher.ico.txt 0bf4211b115fe983ce395000f1b43c62ed32e1dcbb1ad38bd1fe1b1e8ae493d1 7deb0788e99541240c726a1abfbbb2230f54eb4fd68e28759cc6ff6c59146166 NO OK
+ADDENDUM ./s17-s161-src-DeepPublisher.manifest.txt 5af4422cacd99a59d82c413140649d18906ddf6f25201770a8f66a7c6e01e00e 5af4422cacd99a59d82c413140649d18906ddf6f25201770a8f66a7c6e01e00e YES OK
+ADDENDUM ./s17-s161-src-UniPublisher.rc.txt a37cc5f81ea363dadf1f82f14ef54998046f6bcbbbbef6b9eb628a60f2dc0ead a37cc5f81ea363dadf1f82f14ef54998046f6bcbbbbef6b9eb628a60f2dc0ead YES OK
+ADDENDUM ./s17-s161-src-build-res.cmd.txt 6a351a1dd1233ae11ba6ae50bbe1d070f55c75dd41cba1d004359551b5581983 6a351a1dd1233ae11ba6ae50bbe1d070f55c75dd41cba1d004359551b5581983 YES OK
+ADDENDUM ./s17-s161-stepA-baseline.stdout.txt 92043736ec8e35f03427367a857976486f2e0d5041d7069fc948a30b87567a21 a02062758adc7e6872575cfa1562999444b795a7c2388ca09796e2ea10fee938 NO OK
+ADDENDUM ./s17-s161-stepB-debug.stdout.txt c57d9680a37757843b5dd607f3b69e89a2609e278446b90fcbe800816230378e 6ad0430ba564cc9bea4159e2fef1901c9b237acba6a972b9f262c916afe4bfb8 NO OK
+ADDENDUM ./s17-s161-stepB-release.stdout.txt 5044dee2bd6be3ed1c7437dc91631ce6b3f4868f17b64869afb7301e3cf9665b ad9e638641369573a7276251131f4415da9c4479ef58eca6c1c6ee1c9045e6fa NO OK
+ADDENDUM ./s17-s161-stepC-rule-off.stdout.txt 96a67279709d353020ae8ff3416575ef6ad760a15f2e66e97d6b02ff08ca32a5 480bd739993be23e8a068580882f2518882f91ab092863febc08af2f1e67a209 NO OK
+ADDENDUM2 ./s17-addendum-recovery.tar.gz.b64.txt 75e93b8cf96d9496a8440f58c295eab7e38999d0eaf3973fcf63a9492d8cc6fc 75e93b8cf96d9496a8440f58c295eab7e38999d0eaf3973fcf63a9492d8cc6fc YES N/A_BLOB_EQUAL
+ADDENDUM2 ./s17-conservation-addendum-post-commit.txt d8bc4a8aa2127a0a811b2067a0138119393e4d1606747f3c0793b7a8d1c05036 d8bc4a8aa2127a0a811b2067a0138119393e4d1606747f3c0793b7a8d1c05036 YES N/A_BLOB_EQUAL
+ADDENDUM2 ./s17-s161-blob-identity-disclosure-20261107.txt 33ea3e830cf0c55f8b46b9a282aa00fb0b940c62e37d246ac73fe0fcb780fdf7 33ea3e830cf0c55f8b46b9a282aa00fb0b940c62e37d246ac73fe0fcb780fdf7 YES N/A_BLOB_EQUAL
+ADDENDUM2 ./s17-gate0-addendum2-20261107.txt c169f928b0f010212e5841ec484956da193ec43f98d7a4dc3118bdd9174c51af c169f928b0f010212e5841ec484956da193ec43f98d7a4dc3118bdd9174c51af YES N/A_BLOB_EQUAL

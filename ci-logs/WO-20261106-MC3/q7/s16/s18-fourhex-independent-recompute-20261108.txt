@@ -1,0 +1,49 @@
+# S18 补遗A · 4hex 三口径独立精算与存量/下游/限次同值复核 · 开发乙（本通道） · 2026-11-08 00:12 +0800
+# 依据：§18.3 E4 / s16-fourhex-probability-errata.txt（零覆写）/ s16-q11-boundary.txt §3
+# 纪律：不改 UNLOCK_MAC_LENGTH、不改码格式、不加兼容层/开关/fallback、不引入服务端限次；
+#       存量/下游/已发布码/泄露历史 NOT_VERIFIED 维持，不上报、不提问、不申请 Human Gate
+
+## 1 独立精算读数（Decimal，prec=40，复算器 s18-crosscheck.py §3，原始输出 raw §3）
+SPACE   = 2^16 = 65536
+SINGLE  = 1/65536 = 0.0000152587890625            （= 1.525878906250e-05，单次提交）
+BATCH9  = 1-(1-1/65536)^9 = 0.0001373207199577495793431384913474961368  （= 1.373207e-04）
+LINEAR  = 9/65536 = 0.0001373291015625            （= 1.373291e-04，批次线性上界）
+OVER    = LINEAR − BATCH9 = 8.3816047504206568615086525038632e-9（线性上界高估量）
+EXHAUST 单 payload 全空间 = 65536 次；期望命中位置 = 65536/2 = 32768 次
+EXHAUST 9 payload 全空间 = 9×65536 = 589824 次
+K3 线性 = 3/65536 = 0.0000457763671875
+⇒ 与 s16-fourhex-probability-errata.txt §3/§4 三口径**逐值一致**；原评估
+  「单次 p ≤ 9/65536 ≈ 1.373e-4」「期望 ≈ 6554 次」确为「批次/调用次数」口径错标，勘误成立。
+
+## 2 符号面同值复核（只读，2026-11-08 00:03 实测）
+- 主树 `Features/DeepBase.Unlock.pas`：UNLOCK_MAC_LENGTH / ComputeSignature / BuildPayload /
+  ConstantTimeEquals 均 **0 命中**；UNLOCK_SECRET 3、ComputeLegacyCheckChar 3、
+  GenerateCode 2、ValidateCode 3、ParseCode 3 ⇒ 主树仍是 `ProdLen+5` 旧格式 + 硬编码种子，
+  4hex 实证对象只能是只读 blob `fe091f99:Features/DeepBase.Unlock.pas`（:46 `UNLOCK_MAC_LENGTH = 4`，
+  :429/:466/:508/:509、:535 三月窗——与勘误 §2 行号表逐行吻合，本通道独立 `git show` 复核一致）。
+- 下游调用面（master 工作树，只读 grep）：
+  `DeepBase.Licensing.pas:551` `TDeepBaseUnlock.Create(FConfig.ProductCode)`、`:935` `FUnlock.ValidateCode`；
+  `Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas:1370` `GenerateCode`（旧模型签发入口）；
+  `Tests/Test.DeepBase.Unlock.pas` 6 处 GenerateCode / 多处 ValidateCode（测试面）。
+  ⇒ 真实下游产品清单仍不在本仓，`NOT_VERIFIED` 维持。
+- 限次面：`Features/DeepBase.Unlock.pas` 与 `Features/DeepBase.Licensing.pas` 内
+  ratelimit/attempt/throttl/MaxTries/MaxAttempts/FailCount/限次/失败次数/锁定/blacklist/cooldown
+  **0 命中**（两文件 COUNT=0）⇒ 「无在线失败限次」结论同值复核成立；
+  全仓其他 attempt/Retry 命中均在 Browser.Recovery / Commerce.SafeClient / Config.Upload 等
+  与解锁校验无关的重试路径，不得计入解锁限次。
+
+## 3 盘点结论（状态，非数字）
+- 存量用户数 / 下游产品清单 / 已发布码 / 泄露历史：**NOT_VERIFIED 维持**（仓内 0 件码清单、
+  0 件撤销表、0 件迁移脚本；不得把 CodeReview/ci-logs 证据文档命中当作产品存量盘点）；
+- `UNLOCK_MAC_LENGTH = 4` 冻结不变；格式升级属产品·不可逆迁移，维持 §16-A.5 挂起，
+  解锁条件 = 事实补齐后由老板专项产品会话立项或主动拍板；本轮不上报、不提问。
+
+## 4 四元组
+verdict=4HEX_THREE_CALIBERS_RECOMPUTED_MATCHES_ERRATA_INVENTORY_STILL_NOT_VERIFIED
+command=python s18-crosscheck.py（§3/§4 节）; git show fe091f99:Features/DeepBase.Unlock.pas | grep -nE 'UNLOCK_MAC_LENGTH|ComputeSignature|...' ; grep -c（限次关键词）
+exit_code=0
+evidence_sha256=s18-fourhex-independent-recompute-20261108.txt 与 s18-crosscheck-raw.stdout.txt 由 MANIFEST-s18-continuation-sha256.txt 固定（本件不自证）
+scan_count=9 个符号 × 主树 / 1 个 fe091f99 blob / 2 文件 × 11 关键词限次面 / 3 下游调用文件 / 8 项精算读数
+not_verified=
+  (1) 暴力耗时未实测、服务端签发/校验通道未核、仓外包装程序限次未核（沿 S15 未验项）；
+  (2) 存量/下游/已发布码/泄露历史 NOT_VERIFIED；格式升级 Human Gate 挂起不解锁。

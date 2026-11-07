@@ -1,0 +1,25 @@
+# S18 补遗A · E5 独立登记（P0-3 方案 A/B 维持只登记不实施） · 开发乙（本通道） · 2026-11-08 00:13 +0800
+# 依据：§18.3 E5 / §18.4 C3 / 724ba61f（唯一上位口径）/ s17-p0-3-scan-contract-20261107.txt（零覆写）
+# 纪律：不改 gate-skip.js / check_build.js / 四常量 / baseline；不新开任务；不实施方案 A/B
+
+## 1 两版扫描契约 sha 与绝对路径（2026-11-08 00:05 实测，复算器 raw §4）
+MAIN    sha=7e6449b8e567feb280ef9057d294f1922c8867bd27333fad5f64fc0434ff5d1b  path=D:\_Progs\02Business\DeepBase\09_工程脚本\gate-skip.js（GATE_SKIP_DIRS=12 项）
+CAND    sha=3d8dfb7d366f66f1244d5129587205d71f7d2add664b96b85973d70f32eb8795  path=D:\_MC3_S16_clean\fe091f99_s17\09_工程脚本\gate-skip.js（14 项）
+CAND    sha=3d8dfb7d366f66f1244d5129587205d71f7d2add664b96b85973d70f32eb8795  path=D:\_MC3_S17_clean\fe091f99_s17\09_工程脚本\gate-skip.js（同值）
+DIFF    = ci-logs、scratch 两项（候选门多出的排除目录）——与 s17-p0-3-scan-contract-20261107.txt
+  登记的差集同值，独立复核一致；候选门 GATE_EXIT=2 / onlyGit=3 维持原登记，本轮未复跑、不翻案。
+门禁主体 check_build.js sha=65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa（§18.0 禁改面，未变）。
+
+## 2 实施状态
+方案 A（候选 gate-skip.js 回滚到主仓 12 项同源口径）/ 方案 B（其他收口法）**均未实施**；
+主仓 gate-skip.js / check_build.js / 四常量 / noise-baseline.json / pas_encoding_baseline.json
+逐字节不变（raw §4 读数）。E5 按工单口径维持「只登记」，本件即登记本体，无新任务。
+
+## 3 四元组
+verdict=E5_REGISTERED_TWO_SCAN_CONTRACT_SHAS_MAINTAINED_NON_IMPLEMENTATION
+command=sha256sum（main 与两棵干净检出的 gate-skip.js / check_build.js）; python s18-crosscheck.py（§4 节）
+exit_code=0
+evidence_sha256=s18-e5-independent-registration-20261108.txt 由 MANIFEST-s18-continuation-sha256.txt 固定（本件不自证）
+scan_count=3 份 gate-skip.js / 1 份 check_build.js / 1 份差集 / 4 常量
+not_verified=候选门 GATE_EXIT=2 本次未复跑（沿用 s17-p0-3-candidate-gate.stdout.txt 原始登记）；
+  方案 A/B 的实施与否属主控裁定，本轮不申请、不提问。

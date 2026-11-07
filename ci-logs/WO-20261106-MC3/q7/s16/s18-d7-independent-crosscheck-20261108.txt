@@ -1,0 +1,48 @@
+# S18 补遗A · 对 S18 两批 E2 证据的独立交叉复核（第二通道） · 开发乙（本通道） · 2026-11-08 00:10 +0800
+# 复核器：s18-crosscheck.py（只读 + 内存回放 + 临时字典比对，零仓库写入）
+# 原始输出：s18-crosscheck-raw.stdout.txt（全文归档）；ANCHOR_HEAD=e1582108
+# 纪律：只复核、不采认、不翻案；全部结论标注「独立复算一致/不一致」，不替代主控裁定
+
+## 1 双清单独立复算（工作树字节 + committed blob 字节，两通道各一对）
+MANIFEST-s18-worktree-sha256.txt        ENTRIES=34 OK=34 FAIL=0 MISSING=0
+MANIFEST-s18-blob-sha256.txt            ENTRIES=34 OK=34 FAIL=0（ANCHOR=e1582108；原件锚 6310f865，跨提交 blob 字节未变）
+MANIFEST-s18-d7-worktree-sha256.txt     ENTRIES=34 OK=34 FAIL=0 MISSING=0
+MANIFEST-s18-d7-blob-sha256.txt         ENTRIES=34 OK=34 FAIL=0（ANCHOR=e1582108）
+⇒ 与两通道各自自报（15/15、15/15、4/4 合计 34）一致；A/B 口径差异（14 件 blob≠worktree）
+  不被 sha256sum -c 的 OK 掩盖，逐件明细见两份 identity-table。
+
+## 2 三份恢复件逐字节回放（base64 -d → gzip → tar，成员 sha256 对来源清单）
+REPLAY=P0_15                              MEMBERS=15 EXPECTED=15 OK=15 FAIL=0
+  来源清单 = MANIFEST-s17-sha256.txt（P0 通道 5 件 blob 缺口批，§18.2(3) 之一）
+REPLAY=ADDENDUM_15_FROM_COMMITTED_BLOB    MEMBERS=15 EXPECTED=15 OK=15 FAIL=0
+  恢复件取自 **committed blob** `6e86ebf2:ci-logs/.../s17-addendum-recovery.tar.gz.b64.txt`
+  （B64_SHA=75e93b8c…），非工作树副本 ⇒ 证明可从版本控制还原（§18.2 判据本体）
+REPLAY=Q9_78                              MEMBERS=78 EXPECTED=78 OK=78 FAIL=0
+  来源 = s18-d7-q9-78-rehash.txt 78 行「清单 sha256」列
+恢复件纯度：三件 B64 CR=0、NON_ASCII=0（s18-crosscheck-raw.stdout.txt B64_FILE 行）。
+
+## 3 守恒读数独立复算
+HEAD=e1582108f8a4bcb679a482282ad0f1bbf374247c   STAGED=0   CORE_AUTOCRLF=true
+SET43_COUNT=43 SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e（+279/−71 口径未复算短统计，集合 hash 与 §18.0 一致）
+WORKTREES=15；四常量逐字节不变（noise 0e6caa7d… / pas_encoding 1cec529b… / .gitignore 6b9eb747… / AGENTS 6b900618…，见 raw §4）；
+门禁脚本 check_build.js 65070d1c… 未变。
+
+## 4 复核结论（判定域仅限「独立复算一致」）
+- D7 批与 S17 批在案的三份清单/双清单/恢复件，**全部通过本通道独立复算**：
+  E2 的「两批 blob 缺口各自补证 + 双清单 blob 锚点 + closure」在**物证层**成立；
+- 仍按 §18.2(2) 与 §18.1 裁定口径：清单/恢复件**已入库**（e1582108）方可计入，
+  但「可恢复性成立」≠ 功能交付，三份 S17 清单不计入正式功能交付的裁定不翻案；
+- D7 批 `s18-d7-e1-structural-conflict.txt` / `s18-d7-e3-signing-chain-readonly.txt` /
+  `s18-d7-e4-matrix.txt` 的**文本结论**本通道未逐条重跑（属 E1/E3/E4 判定面），
+  仅对其中可独立复算的 4hex 精算与 E5 sha 做了同值复核（见另两件登记）。
+
+## 5 四元组
+verdict=E2_CROSSCHECKED_34_34_DUAL_MANIFESTS_AND_15_15_15_78_REPLAYS
+command=python s18-crosscheck.py > s18-crosscheck-raw.stdout.txt 2>&1（PY_EXIT=0，两跑：HEAD=6310f865 与 e1582108 各一次）
+exit_code=0
+evidence_sha256=s18-crosscheck-raw.stdout.txt 由 MANIFEST-s18-continuation-sha256.txt 固定（本件不自证）
+scan_count=4 份双清单 × 34 件 / 3 份恢复件 × (15+15+78) 成员 / 23 件 D7 快照 / 4 常量 / 43 件集合
+not_verified=
+  (1) 本复核为第二通道自证，主控是否采信两批重叠证据、如何计数，由主控独立裁定；
+  (2) E1/E3/E4 判定面文本结论未逐条重跑；D4 全量、Q8 3/17、N4-R、C3 维持未闭合；
+  (3) 恢复件「技术有效」不等于 14 件 blob≠worktree 缺陷消失，缺陷仍按原件留痕。

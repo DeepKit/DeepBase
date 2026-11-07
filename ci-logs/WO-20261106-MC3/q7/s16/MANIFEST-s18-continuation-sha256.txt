@@ -1,0 +1,31 @@
+# MANIFEST-s18-continuation-sha256.txt · S18 补遗A（本通道 s18- 前缀批次）· 2026-11-08
+# 范围：本通道 16 件既有 E2 证据 + 补遗A 新增件 + CodeReview 报告，共 26 件（清单自身除外，不自证）
+# 披露：3 件 stdout 捕获（blob-manifest-verify / crosscheck-raw / recoverability-generator）原为 CRLF，提交前已归一 LF，内容零改动
+# 口径：本清单固定【工作树字节】；committed blob 身份由提交后 s18-addendumA-post-commit-20261108.txt 逐件复算
+# 校验：cd ci-logs/WO-20261106-MC3/q7/s16 && sha256sum -c MANIFEST-s18-continuation-sha256.txt
+afcefa49cef434a8a653ef712af2149991735dac4f147c02fe3b584ee9491ba3 *MANIFEST-s18-worktree-sha256.txt
+a20e56b4adef7ff1167d4a3194daa41ed38688774d53b911aaf50d69761dccb6 *MANIFEST-s18-blob-sha256.txt
+011462577e02f3211e7358dbcfa761a8270f13e304f8328f7ce8e7deab719d5b *MANIFEST-s18-continuation-sha256.txt
+6dd859c1f5828d41a4f0b4227673c2349c6833b023d01dfa8fab1f60d5663128 *s18-addendum2-post-commit-blobcheck.txt
+44fc0f66a9a198b9063a7f57a07232b2f8896bb01dbec79b4178631b3a21ddba *s18-blob-manifest-verify.py
+8c8612611ac1cd2095de2649133f558ca49836aec7fb4899f30c6ad34ea6a0fb *s18-blob-manifest-verify.stdout.txt
+02632fc335bdd9a3c7a5beba2b7f1ea187e8658602a94bd147bdbd62d23dc5f6 *s18-concurrent-write-disclosure-20261108.txt
+23cb123d4f6e6221e25544d6b0afa2b4c49b2d24d89f96ff46196dc91cfcfd27 *s18-conservation-pre-commit-20261108.txt
+891611f064e7c15141fd0d56f8abe86f1b69a0fe99f68b4f7aafe8dc069f9a91 *s18-crosscheck.py
+12c569d8ea32af3c7d2fba431babc7b3e96ae08f819c72a81eb6c0600d48ff0a *s18-crosscheck-raw.stdout.txt
+432fec64d44cc27ab761ca1300b3c8ed687980bbfdc091920fa6a711318ca7fa *s18-d7-independent-crosscheck-20261108.txt
+f959d3571d2396ae4783eafe70e98f1862ddf950a8299a72d13fbf5499804537 *s18-e5-independent-registration-20261108.txt
+0ec02ab70f8320f4ea7150b859e264d5f9926e9a7c85f800e3d88598b4c54301 *s18-fourhex-independent-recompute-20261108.txt
+78f34697fd91924016d401f1f290d05b9d6c50f0a9cb9c7ac0a60cb2233b6f82 *s18-gate0-20261107.txt
+3f74f1571a19dd2ff90ef7044578bf21fa23600ecc268bc1014840dc960c8e0a *s18-gate0-continuation-20261108.txt
+230a15f22bc448acaae6f5c9ed10f40948c465ffdabdbcb795a0e25334a76290 *s18-identity-table.txt
+64584318db5a66a742b0942abc1d93c5ed33faa1339874a96acc76c543ad890d *s18-opening-facts.txt
+6d210118f8b87955226e563d4c8d5e840b5b181dc3a95a8ea8bd6d416db80235 *s18-p0-recovery-replay.stdout.txt
+1b4e381261fba997bb24f4a57b0dbe21b2c37ea92df11b5f85458282c7f071be *s18-p0-recovery.tar.gz.b64.txt
+abd7da0235ae092312c730f586c1c1ecbb76c666bb1e741b06921d187f8dd784 *s18-q9-78-rehash.txt
+39f1bded9f68e99b3c6501898ef6a52ae4e3a7c9d24b5530c72ee39a999308df *s18-q9-recovery-replay.stdout.txt
+42fad0dda51400e87e9c23657c5045889991593fca314e5e28847143b9438f8d *s18-q9-recovery.tar.gz.b64.txt
+28a30d27f05ebe6316ba825c9411f60c25e351902c9d189337832b8ee6229f9f *s18-recoverability-closure.txt
+76e55a16783e64228ecdfe40df1095043d22dccc8c944727c0ee9434464380fb *s18-recoverability-generator.stdout.txt
+51e856d2f9ce52bdea4b88c5870774d215d0599850b76636204df22bd040e71d *s18-recoverability.py
+74ac63dcd156415f7ff5d7d7d2060ac2d69d009bd89a278ecf0427aaa117f949 *../../../../CodeReview/20261108-WO-20261106-MC3-开发乙-S18第九轮补遗A-并发披露与独立交叉复核-请求审核报告.md

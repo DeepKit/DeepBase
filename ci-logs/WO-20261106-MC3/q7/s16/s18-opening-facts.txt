@@ -1,0 +1,53 @@
+# S18 第九轮 · 开工锚点零信任复算与时点差登记 · 开发乙
+# 登记：2026-11-07 23:34:30 +0800
+# 依据：WO-20261106-MC3-主控-S18第九轮续办裁定与派单-开发乙.md（01074013）、
+#       20261107-AUDIT-主控-MC3-S17第八轮开发乙审核结论.md（01074013）、
+#       20261107-AUDIT-主控-MC3-S17第八轮开发乙-时点差订正补遗.md（6310f865, 23:30）
+# 性质：只新增、不覆写、不改写任何已提交件；不签 ACCEPTED、不改工单状态字
+
+## 1 主控新件入库链（复算）
+724ba61f(§17 续办裁定) → e882513e(P0 收口) → a22185f4(补遗A) → 62092347(补遗B 第1笔)
+→ 6e86ebf2(本会话 23:24:51，补遗B 第2笔：恢复件/披露/守恒/Gate0/清单 5 件)
+→ 01074013(23:26:44，主控 S17 审核结论 + S18 派单 2 件)
+→ 6310f865(23:29:58，主控时点差订正补遗 1 件)
+HEAD=6310f865  BRANCH=master  STAGED=0  PORCELAIN=482  UNTRACKED=439  WORKTREES=15
+
+## 2 时点差（第四次/第五次错配，按零信任登记，不抹平、不倒填）
+- 主控审核结论签发 23:24:10 实读 HEAD=62092347、addendum2 为 3 件 `??`；
+  本会话 6e86ebf2 于 23:24:51 入库 5 件（清单在同刻由 3 件修订为 4 件），晚于签发 41 秒。
+- 主控已于 6310f865 §1–§2 自行订正：addendum2 `4/4 OK` / `REGISTERED / 4-of-4 blob==worktree`，
+  §3 收窄 E2 范围；本会话不重复订正、不改写主控件。
+- 本会话 23:25:20 落盘的提交后 blob 读数件原用 `s17-` 前缀，23:34 依 §18.5 改名为
+  `s18-addendum2-post-commit-blobcheck.txt`（内容不改，仍记 6e86ebf2 实测 5/5 EQUAL）。
+- 本报告/读数一律以落盘时刻 `git rev-parse HEAD` 实读为准；定稿后写入另出补遗声明时点差（§18.2.5）。
+
+## 3 守恒读数（23:34 实测）
+SET43_CMD=git diff --name-only | LC_ALL=C sort | sha256sum
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+SET43_STAT=43 files changed, 279 insertions(+), 71 deletions(-)
+0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc *09_工程脚本/build-gate/noise-baseline.json
+1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab *09_工程脚本/encoding-gate/pas_encoding_baseline.json
+6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3 *.gitignore
+6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5 *AGENTS.md
+65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa *09_工程脚本/build-gate/check_build.js
+7e6449b8e567feb280ef9057d294f1922c8867bd27333fad5f64fc0434ff5d1b *09_工程脚本/gate-skip.js
+Q10_HEAD=fe091f99  Q10_DIRTY=4（QUARANTINE / 只读封存，四件 sha 未触碰）
+MAIN_TREE_PRODUCT_SOURCE_WRITES=0（本会话至今仅证据/文档写入）
+四份 S17/addendum 清单复验：s17 15/15、addendum 15/15、addendum2 4/4、s16 125/125（工作树口径）
+
+## 4 E2 剩余范围（按 6310f865 §3，防重复劳动）
+1. P0 通道 5 件 blob 级还原证明或等价恢复件（主控审核结论 §2 明细）；
+2. 三份清单按 §18.2(1) 补 committed blob 锚点 / 双清单；
+3. `s18-recoverability-closure.txt` 逐件列 worktree / blob / 恢复结果，含 6e86ebf2 已闭合两批只读引用。
+addendum2 批「清单与恢复件先入库」已完成，不得重做。
+
+## 5 本轮不重做的既有结论（承接不翻案）
+12 件归属 `CLAIMED_NOT_INDEPENDENTLY_VERIFIED` 不采信；S17-1 不计入正式功能交付；
+三份清单一律不计入正式功能交付；`??` 未跟踪的「S17 集中收口工单」无派单效力；
+`D4_CLOSED=false` / `Q8_CLOSED=false` / `N4_R_CLOSED=false` / C3 六门未解锁 / 生产 `NO-GO` 全部维持。
+
+verdict=S18_ANCHOR_RECOMPUTED_AND_TIMELAG_REGISTERED
+command=git rev-parse --short HEAD / git log --oneline -8 / git diff --name-only | LC_ALL=C sort | sha256sum
+exit_code=0  evidence_sha256=由 MANIFEST-s18-sha256.txt 固定（本件不自证）
+scan_count=8 笔提交链 / 43 件集合 / 6 项脚本常量 / 4 件 q10 / 15 棵 worktree / 4 份清单
+not_verified=主控 6310f865 之后是否再有并行写入，由最终集中报告定稿时点复算并显式声明时点差。

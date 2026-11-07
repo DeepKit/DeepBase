@@ -1,0 +1,42 @@
+# S17 补遗 B · 第 2 笔 H15 提交后 blob 身份复算 · 开发乙
+# 登记：2026-11-07 23:25:20 +0800   对应提交：6e86ebf2（5 件，父 62092347）
+# 用途：闭合 s17-s161-blob-identity-disclosure-20261107.txt §5 not_verified(1)
+
+## 1 提交信息清洁度
+git log -1 --format=%B 6e86ebf2：首行主题、空行、正文，无字面 `@` 行（62092347 的瑕疵未重现、未改写）。
+CMD=git commit -m "..." -m "..."   EXIT=0   COMMIT_FILES=5   INSERTIONS=798
+
+## 2 逐件 worktree / blob 身份（实测，非预判）
+CMD=sha256sum <worktree> ; git show HEAD:<path> | sha256sum
+FILE                                             WORK_B  BLOB_B  EQUAL
+MANIFEST-s17-addendum2-sha256.txt                  964     964     YES
+s17-addendum-recovery.tar.gz.b64.txt            46107   46107     YES
+s17-conservation-addendum-post-commit.txt        2207    2207     YES
+s17-gate0-addendum2-20261107.txt                 3657    3657     YES
+s17-s161-blob-identity-disclosure-20261107.txt   7957    7957     YES
+EQUAL_COUNT=5 / 5
+=> 恢复件（`s17-addendum-recovery.tar.gz.b64.txt`）入库 blob 与工作树字节相同，
+   可从版本控制 `base64 -d | tar -xzf` 还原补遗 B 第 1 批 15 件原始字节。
+
+## 3 恢复链端到端复跑（提交后，从 blob 出发）
+CMD=git show HEAD:ci-logs/.../s17-addendum-recovery.tar.gz.b64.txt > <tmp>/r.b64.txt
+    base64 -d <tmp>/r.b64.txt | tar -xzf - -C <tmp>/out
+    cd <tmp>/out && sha256sum -c <q7/s16 绝对路径>/MANIFEST-s17-addendum-sha256.txt
+BLOB_B64_SHA=75e93b8cf96d9496a8440f58c295eab7e38999d0eaf3973fcf63a9492d8cc6fc
+RESULT=MEMBERS=15 OK=15 FAIL=0（tar 内仅 15 件证据，清单原件不入库 tar、不覆写；实测于 23:25 +0800）
+
+## 4 守恒读数（提交后）
+HEAD=6e86ebf2  STAGED=0  PORCELAIN=481  43 件集合 diffstat=43 files changed, 279 insertions(+), 71 deletions(-)
+四常量 / q10 QUARANTINE dirty=4 / 主树产品源码零写入：沿用 s17-conservation-addendum-post-commit.txt §2–§5，未改写。
+本件落盘后 PORCELAIN 预计 +1（本件自身），由最终集中交付批次统一登记。
+
+## 5 四元组
+verdict=ADDENDUM2_BLOB_IDENTITY_VERIFIED_5_OF_5_AND_RECOVERY_CHAIN_REPLAYED
+command=git show HEAD:<path> | sha256sum 逐件比对；base64 -d | tar -xzf | sha256sum -c
+exit_code=0
+evidence_sha256=由最终集中交付批次清单固定（本件不自证）
+scan_count=5 件 blob 比对 / 恢复 tar 成员 15 / 解码 OK 15 / 提交文件 5
+not_verified=
+  (1) 62092347 的 15 件 blob 缺陷本身未修、不回滚、不 amend；仅补可恢复副本，主控是否接受 .b64 形式待裁定。
+  (2) 并行通道 MANIFEST-s17-sha256.txt 的 15 件 P0 证据同类缺口未处置，本件不代其补。
+  (3) S17-2/3/4/7/8 未闭合；S17-1 产品源码未并入 master；生产准出维持 NO-GO。
