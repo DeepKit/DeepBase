@@ -1,0 +1,68 @@
+# WO-20261106-MC3 / S16 / §16-A.2 Q12 ② 统一 ERROR 分类器读数（可复跑）
+# 生成器：s16-q12-error-classifier.py  来源：q7/s14、q7/s15、q7/s16 只读原始件
+# 口径：C1=Test ERROR 诊断事件 / C2=Test FAIL 断言失败 / C3=CLI 文本（stdout 自打印）
+
+## 1 三口径归计数器（0 / 117 / 448 / 469 各自独立，不可相减）
+RUN                  SOURCE                                         TestERROR FAIL   IGNORE  PASS    BEGIN   END     REMAIN* ENV
+S14_240_EOF          s14-d4-eof-full.diaglog.txt                    0         4      29      1133    1167    1166    *       TMP=D:\Temp 修正后 / 240s / b9c35065
+S14_240_PIPE         s14-d4-openpipe-full.diaglog.txt               0         4      29      1133    1167    1166    *       TMP=D:\Temp 修正后 / 240s / b9c35065
+S14_240_BASEEOF      s14-d4-base-eof-full.diaglog.txt               0         4      29      1131    1165    1164    *       TMP=D:\Temp 修正后 / 240s / 166ff808
+S14_240_BASEPIPE     s14-d4-base-openpipe-full.diaglog.txt          0         4      29      1131    1165    1164    *       TMP=D:\Temp 修正后 / 240s / 166ff808
+S15_300_EOF          s15-d4-diagnostic-eof-300s.log                 117       4      29      1016    1167    1166    *       默认 z:\Temp / 300s / S15 q10 树
+S15_900_EOF          s15-d4-diagnostic-eof-900s.log                 448       12     36      4669    5166    5165    *       默认 z:\Temp / 900s / S15 q10 树
+S15_900_PIPE         s15-d4-diagnostic-openpipe-900s.log            469       13     36      4731    5250    5249    *       默认 z:\Temp / 900s / S15 q10 树
+S16_REPRO_Z_120S     s16-q12-repro-z-120s.diaglog.txt               117       4      29      1016    1167    1166    *       默认 z:\Temp (复现)
+S16_EOF_240S         s16-q12-eof-240s.diaglog.txt                   0         4      29      1133    1167    1166    *       TMP/TMPDIR=D:\Temp 隔离 / 240s / b9c35065
+S16_OPENPIPE_240S    s16-q12-openpipe-240s.diaglog.txt              0         4      29      1133    1167    1166    *       TMP/TMPDIR=D:\Temp 隔离 / 240s / b9c35065
+
+  * 0  -> S14_240_* 四份（TMP=D:\Temp 修正后，环境 IO 错误清零）
+  * 117-> S15_300_EOF；448 -> S15_900_EOF；469 -> S15_900_PIPE
+  * 四者均为 grep -c "Test ERROR"（诊断日志逐例事件行）读数，但分属不同运行，不是同一计数器。
+
+## 2 448 / 469 的 Test ERROR 原因分类（全部为环境 IO 事件，非断言失败）
+  -- S15_900_EOF (Test ERROR=448) --
+     ZTEMP_DENIED     336
+     SQLITE_IO        49
+     RESOURCE_TFORM   29
+     AV               26
+     OTHER_ENV_IO     8
+     断言失败 FAIL=12（逐例日志 Test FAIL 行，与 Test ERROR 不同类）
+  -- S15_900_PIPE (Test ERROR=469) --
+     ZTEMP_DENIED     357
+     SQLITE_IO        49
+     RESOURCE_TFORM   29
+     AV               26
+     OTHER_ENV_IO     8
+     断言失败 FAIL=13（逐例日志 Test FAIL 行，与 Test ERROR 不同类）
+  -- S15_300_EOF (Test ERROR=117) --
+     ZTEMP_DENIED     117
+     断言失败 FAIL=4（逐例日志 Test FAIL 行，与 Test ERROR 不同类）
+  注：主控审核 S15 一.4 复算「拒绝访问 327/348、Z:\Temp 299/320」；本脚本按原因块
+      关键词互斥优先级归类，计数因匹配口径（行 vs 原因块）略有差异，不强行凑同。
+
+## 3 CLI 文本（stdout 自打印，C3；不计入任何诊断事件/用例 P-F-E-I）
+  S14_240_EOF          s14-d4-eof-full.stdout.txt               ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  S14_240_PIPE         s14-d4-openpipe-full.stdout.txt          ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  S14_240_BASEEOF      s14-d4-base-eof-full.stdout.txt          ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  S14_240_BASEPIPE     s14-d4-base-openpipe-full.stdout.txt     ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  S15_300_EOF          s15-d4-eof-300s.stdout.txt               ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  S15_900_EOF          s15-d4-eof-900s.stdout.txt               ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  S15_900_PIPE         s15-d4-openpipe-900s.stdout.txt          ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  S16_REPRO_Z_120S     s16-q12-repro-z-120s.stdout.txt          ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  S16_EOF_240S         s16-q12-eof-240s.stdout.txt              ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  S16_OPENPIPE_240S    s16-q12-openpipe-240s.stdout.txt         ERROR: Unknown command=1, Available commands=1, Command          Description=1, Set myvar=1, Output format set to=1
+  例：s15 stdout 第 11 行 "ERROR: Unknown command: unknowncmd" + 帮助表 + "Set myvar=myvalue"
+      是 REPL 测试自打印文本；主控已裁定「stdout 交错测试进度与普通文本，不得按 F/E/I 字符数认定用例数」。
+
+## 4 为何 0 / 117 / 448 / 469 不可直接相减判回归
+  (1) 不同计数器/不同运行：四数分别是 4 组独立运行的累计诊断事件数，非同一集合的
+      同口径快照；448/469 是 900s 两形态各自累计，与 240s/300s 无包含关系。
+  (2) 截断位置不同：240s/300s 在 Property7 前截断（~1166 用例），900s 跑到 5165/5249；
+      事件数随时长/已执行用例数单调增长，差值主要是「多跑了多久」，不是「多失败了多少」。
+  (3) env 不同：240s 批次已设 TMP=D:\Temp（ERROR=0）；300s/900s 为默认 z:\Temp，
+      448/469 全为「拒绝访问 / SQLite / Resource TForm / AV / Z:\Temp」等环境 IO 事件。
+  (4) 源码树不同：240s 用 b9c35065 / 166ff808，900s 用 S15 q10 树（total=5413）；
+      跨轮次/跨树分母不同，P+F+E+I=END 只是算术恒等式，不构成回归判据。
+  => 结论：不得把 448/469 当断言失败，不得据 469-448、448-117、117-0 等差值判回归；
+     唯一可同 env 对照的是「240s 隔离 env 目标树 vs 240s 隔离 env 父基线」红集合（见 new-minus-base 组2）。
+

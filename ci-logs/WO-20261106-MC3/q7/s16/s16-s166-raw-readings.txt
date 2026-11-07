@@ -1,0 +1,156 @@
+# 全轮原始命令读数总档（跨 S16-2 / S16-5 / S16-6 / Q8）
+# 开发乙 · WO-20261106-MC3 §16 第七轮 · 只读补证
+# 归档说明（显式）：任务书限定新档前缀仅 s16-s162-* / s16-s165-* / s16-s166-*；
+#   本档内容跨三组，因前缀约束归入 s16-s166-* 组，**不是** S16-6 专属结论。
+#   各专题文件内已附各自的可复跑入口，本档给出全轮统一清单与逐条原始读数。
+
+## 0 环境与锚点读数（写入前）
+  pwd                       = /d/_Progs/02Business/DeepBase
+  git rev-parse --show-toplevel = D:/_Progs/02Business/DeepBase
+  git rev-parse --abbrev-ref HEAD = master
+  git rev-parse --short HEAD = 38366fcf
+  git worktree list | wc -l = 15                     （维持 15 棵，未 worktree add，未并入 master）
+  git diff --cached --name-only | wc -l = 0          （staged 0，未 git add/commit/checkout/reset）
+  隔离源提交 fe091f99   = fe091f99fe9c8e13cc2a167f544829f65e09f341（wo-mc3-s14-q10）
+  写入前 git ls-files --others --exclude-standard | wc -l = 21667
+  §16-A.6 生效未跟踪基线 = 21657；s16-baseline-recheck.txt 记 21658；本轮实测 21667
+      ⇒ 逐时点差额（+1 / +10）由并行写入通道推进产生，不强行归因、如实挂账。
+  s16/ 目录开工时 1 件（s16-baseline-recheck.txt），干跑前 7 项：
+      s16-baseline-recheck.txt / s16-opening-anchor.txt /
+      s16-q11-correction-01-conservation.txt / s16-q11-correction-02-anchor-miss.txt /
+      s16-q11-correction-03-exit2.txt / s16-s161-dryrun-filelist.txt / wip-bytes/
+      ⇒ 属并行通道（S16-1 / Q11 等）产物，本轮不覆盖、不修改、不纳入本轮 MANIFEST。
+
+## 1 干跑清单（写入前，硬纪律）
+  9 件逐件 EXISTS 检查，全部 NEW：
+    s16-s162-zeros-hit-recompute.txt        NEW
+    s16-s162-issuer-callchain.txt           NEW
+    s16-s162-gap-human-gate.txt             NEW
+    s16-s165-thread-risks.txt               NEW
+    s16-s165-state-machine.txt              NEW
+    s16-s166-gate-scan-contract.txt         NEW
+    s16-s166-q8-readonly-verdict.txt        NEW
+    s16-s166-raw-readings.txt               NEW
+    s16-s1656-MANIFEST-sha256.txt           NEW（最后生成）
+
+## 2 S16-2 原始命令读数
+  C1  git grep -nE "KeyManager.Initialize|TKeyManager.Initialize|KeyManager.Unlock" fe091f99 -- Tools/UniPublisher
+        stdout=空 / GREP_EXIT=1 / HIT_COUNT=0
+  C2  git grep -nE "GetActiveKeyForPurpose" fe091f99 -- Tools/UniPublisher
+        -> fe091f99:Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas:239:    Key := KeyManager.GetActiveKeyForPurpose(kpSigning);  / EXIT=0
+  C3  git show fe091f99:Tools/UniPublisher/DeepPublisher.MainForm.pas | sed -n '228,257p'
+        stderr: fatal: path 'Tools/UniPublisher/DeepPublisher.MainForm.pas' does not exist in 'fe091f99'
+  C4  git show fe091f99:Tools/UniPublisher/DeepPublisher.MainForm.pas | sed -n '1417,1447p'
+        stderr: 同上（路径错配，真实路径含 Forms/）
+  C5  git show fe091f99:Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas | sed -n '228,257p'
+        -> TPublisherUnlockIssuer.Issue 全文（try GetActiveKeyForPurpose / except AError / Length(Key)=0 / BuildPayload / ComputeSignature）
+  C6  git show fe091f99:Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas | sed -n '1417,1447p'
+        -> BtnGenerateUnlockClick 全文（Issue -> Code='' 失败提示 -> memUnlockCodes.Lines.Add）
+  C7  git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '542,570p'
+        -> TKeyStore.Initialize / GetKEK(:549-553 'Master key not available') / CreateKey(:557-570，内含 GetKEK + Save)
+  C8  git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '881,890p'
+        -> constructor TKeyManager.Create：FMasterKey := TMasterKey.Create; FKeyStore := TKeyStore.Create(AStorePath); FIsInitialized := False;
+  C9  git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '890,925p'
+        -> destructor / class function Instance（懒创建 .DeepBase_keys.json）/ class procedure SetInstance
+  C10 git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '926,960p'
+        -> procedure TKeyManager.Initialize(AMasterPassword)：LoadSealedState -> VerifyMachineBinding -> DeriveFromPassword -> FKeyStore.Initialize -> FIsInitialized:=True -> VerifyKeysDecryptable
+  C11 git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '1000,1050p'
+        -> GetDataKey / GetActiveKeyForPurpose(:1010-1017，缺键 CreateKey(365)) / RotateKey / RevokeKey / Encrypt
+  C12 git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '340,400p'
+        -> TMasterKey.Create(FIsUnlocked:=False) / Lock / GetKeyData(:390-391 'Master key is locked') / DeriveFromPassword
+  C13 git grep -nE "raise EKeyManagerException|IsUnlocked|Master key not available|not initialized|not unlocked" fe091f99 -- Core/DeepBase.KeyManager.pas
+        -> 26 行命中（:108/:120/:232/:358/:371/:379/:390/:391/:465/:551/:552/:692/:695/:808/:813/:818/:824/:827/:832/:851/:856/:957/:986/:1006/:1087/:1092/:1145 等）
+  C14 git grep -nE "GetKEK" fe091f99 -- Core/DeepBase.KeyManager.pas  -> :173/:549/:565/:581/:599/:619/:874（7 行）
+  C15 git show fe091f99:Features/DeepBase.Unlock.pas | sed -n '472,515p'
+        -> ValidateCode：ResolveSigningKey 失败即 uvsInvalidChecksum（注释「never ... fall back to a compiled-in seed」）/ ConstantTimeEquals
+  C16 git grep -nE "GetActiveKeyForPurpose|KeyManager|kpSigning" fe091f99 -- Features/DeepBase.Unlock.pas -> :17/:188/:377
+  C17 cat q7/s15/probe/S15IssuerProbe.dpr.template
+        -> 仅两行 Writeln('PRODUCT_VALIDATOR_MAC_LENGTH=', UNLOCK_MAC_LENGTH) / Writeln('TEST_ISSUER_MAC_LENGTH=', UNLOCK_MAC_LENGTH)
+  C18 cat q7/s15/s15-issuer-probe-run.stdout.txt
+        -> PRODUCT_VALIDATOR_MAC_LENGTH=4 / TEST_ISSUER_MAC_LENGTH=4
+  C19 cat q7/s15/s15-issuer-probe-run.exit.txt -> 0 ; cat .../s15-issuer-probe-build.exit.txt -> 0
+  C20 cat q7/s15/s15-issuer-probe-build.stdout.txt
+        -> 9 条 H2077/H2443 hint + "40840 lines, 3.03 seconds, 3628940 bytes code, 457608 bytes data."
+
+## 3 S16-5 原始命令读数
+  S1  git ls-files | grep -i Q10Injection                          -> NOT_IN_INDEX
+  S2  git ls-tree -r --name-only fe091f99 | grep -i Q10Injection  -> Tests/Test.DeepBase.MC3.S14.Q10Injection.pas
+  S3  git show fe091f99:Tests/Test.DeepBase.MC3.S14.Q10Injection.pas | wc -l -> 377
+  S4  git show ... | awk 'NR>=300 && NR<=380 {printf "%4d  %s\n", NR, $0}'
+        -> :300-377 原文（:322 CreateAnonymousThread / :327 FreeOnTerminate:=False / :329-344 bounded wait /
+           :353-359 超时兜底 FreeOnTerminate:=True + Assert.Fail / :368-370 finally）
+  S5  git show ... | awk 'NR>=1 && NR<=115 {printf "%4d  %s\n", NR, $0}'
+        -> 头注（S15-1/S15-5）/ 全局 GDiagCalls:GDiagStages / ThrowingListener / Setup(:85-100) / TearDown(:102-109)
+  S6  git show ... | awk 'NR>=270 && NR<=300 {...}'                -> B5 两用例入口
+  S7  git grep -ln "THbTheme.BroadcastChange\|THbTheme = class\|SetBroadcastDiagnostic" fe091f99
+        -> Core/DeepBase.HB.Core.pas / Tests/Test.DeepBase.HBThemeListenerIdentity.pas / Q10Injection.pas / VCL/... / 2 篇 AUDIT 文档 / 2 个 .exe（二进制命中，不计）
+  S8  git grep -nE "ForceQueue|BroadcastChange" fe091f99 -- "*.pas" | grep -iE "BroadcastChange|ForceQueue"
+        -> HB.Core.pas:313/1209/1221/1234/1292/1303/1327/1339/1468/1534 等
+  S9  git show fe091f99:Core/DeepBase.HB.Core.pas | awk 'NR>=1468 && NR<=1560 {printf "%4d  %s\n", NR, $0}'
+        -> BroadcastChange 实现：:1488 ListenersCopy := FListeners.ToArray / :1502-1510 遍历调用 /
+           :1534 TThread.ForceQueue / :1551 ReportBroadcastDiagnostic('window-refresh-async[-1]') / :1559-1560 聚合上报
+  S10 git grep -nE "class procedure THbTheme\.(SetBroadcastDiagnostic|AddListener|RemoveListener|RegisterWindowRefreshHook)|FListeners" fe091f99 -- Core/DeepBase.HB.Core.pas
+        -> :247/:632/:642/:1168/:1424/:1428/:1429/:1435/:1439/:1462/:1488
+  S11 head -6 q7/s15/s15-q10-9of9.xml
+        -> <test-results ... total="9" errors="0" failures="0" ignored="0" ... date="2026-11-07" time="11:59:56">
+  S12 grep -oE 'name="[^"]*"|result="[^"]*"' q7/s15/s15-q10-9of9.xml | head -40
+        -> 9 个 Test_Q10_* 用例（含 B5 两例），result 原文均记为 Success
+  S13 grep -iE "Tests|Passed|Failed" q7/s15/s15-q10-9of9.stdout.txt
+        -> Tests Found : 9 / Tests Passed : 9 / Tests Failed : 0 / Tests Errored : 0
+  S14 head -4 q7/s15/s15-q10-dunitx.xml -> total="0"（全量入口未跑用例，口径差异如实登记）
+  S15 cat q7/s15/s15-q10-9of9.exit.txt -> 0 ; s15-q10-dunitx.exit.txt -> 0 ; s15-combined.exit.txt -> 0
+
+## 4 S16-6 / Q8 原始命令读数
+  G1  sha256sum 09_工程脚本/gate-skip.js 09_工程脚本/build-gate/check_build.js
+        -> 7e6449b8e567feb280ef9057d294f1922c8867bd27333fad5f64fc0434ff5d1b / 65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa
+  G2  6 棵候选隔离树 gate-skip.js 逐棵 sha256 -> 全部 3d8dfb7d366f66f1244d5129587205d71f7d2add664b96b85973d70f32eb8795
+      2 棵 q7 老树（wo-mc3-q7-b832fe57 / wo-mc3-q7-ced004b）-> 7e6449b8…
+      3 棵候选隔离树 check_build.js -> 全部 65070d1c…
+  G3  diff <(sed -n '14,19p' 主仓 gate-skip.js) <(sed -n '14,21p' 候选 gate-skip.js)
+        -> 3a4,5 / >   'ci-logs', / >   'scratch',
+  G4  cd wo-mc3-s14-q10 && git rev-parse HEAD -> fe091f99fe9c8e13cc2a167f544829f65e09f341
+  G5  cd wo-mc3-s14-q10 && git ls-files -z -- '*.dpr' | tr '\0' '\n' | grep -c .  -> 86
+  G6  cd wo-mc3-s14-q10 && git ls-files -z -- '*.dpk' | tr '\0' '\n' | grep -c .  -> 25（合计 111）
+  G7  cd 主仓 && git ls-files -z -- '*.dpr' | tr '\0' '\n' | grep -c .            -> 86
+  G8  git ls-files '*.dpr' | grep -i W64Probe.dpr -> 3 条（ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/...）
+  G9  3 条逐件 [ -f ] 检查 -> 3×ON_DISK
+  G10 cat q7/s15/s15-gate-skip-divergence.txt（S15 原件，只读）
+        -> 两版 hash、check_build.js:44、onlyGit=3 ⇒ EXIT=2、主仓脚本口径已跟踪=111 自洽
+  G11 cat q7/s15/s15-build-tests-01.stdout.txt
+        -> 「编译门禁失败(fail-closed)：git 索引里有、工作树里却没有的 .dpr 共 3 个：」+ 3 条路径
+  G12 cat q7/s15/s15-build-tests-03.stdout.txt
+        -> [dpr 1/1] BUILD_EXIT=0 / DPR总数=1 / 判定面=1 已跟踪=111 清单来源=named .res生成=0 / 噪声跨面不可比
+  G13 grep -nE "GATE_SCAN|onlyGit|BUILD_ARTIFACT_DIRS|gateSkipSet|walkProjects|collectTargets|fail-closed|ls-files" check_build.js
+        -> :18/:44/:81/:88/:110/:292/:297/:307/:309-310/:317/:323/:338/:393/:395/:471/:473/:478/:492/:512/:536/:753
+  Q1  cd q7 && sha256sum -c MANIFEST-Q8-sha256.txt -> 9 行全 OK
+  Q2  cd q7 && ls -1 Q8/ | wc -l -> 9
+  Q3  cd q7 && sha256sum Q8/* -> 9 行（d8d6172b…/dfaeeb85…/7630ede0…/e6c12ee2…/ef4b028e…/37a74ac8…/a0fc4d88…/ce85f387…/1f65150a…）
+  Q4  grep -nE "SEMANTIC_JOIN_CLOSES_Q8|N4_R_CLOSED|3/17|归因闭合" q7/s14/s14-q8-verdict.txt
+        -> :4/:13/:16/:17/:18/:50/:52/:61/:62
+  Q5  grep -nE "N4_R_CLOSED|SEMANTIC_JOIN_CLOSES_Q8|noise-baseline" 工单 md -> :40 / :82
+  Q6  sha256sum 09_工程脚本/build-gate/noise-baseline.json 09_工程脚本/encoding-gate/pas_encoding_baseline.json .gitignore AGENTS.md
+        -> 0e6caa7d… / 1cec529b… / 6b9eb747… / 6b900618…
+  Q7  grep -nE "MATCHED_UNITS|SEMANTIC_JOIN_CLOSES_Q8|THREE_BUCKET_ZERO_RESIDUAL" q7/s14/s14-q8-semantic-join.txt
+        -> :3 MATCHED_UNITS=17/17 / :24 THREE_BUCKET_ZERO_RESIDUAL=FROM_Q8_ORIGINAL / :27 false
+  Q8  cat q7/Q8/Q8-binary-gate.txt
+        -> CLOSURE_DIFF_PAIRS=320 / MATCHED=2 UNMATCHED=318 / REAL_DPK_CONTAINS_ADDED=16 /
+           FOUR_CONSTANTS_BYTE_IDENTICAL_A_B=false / M2_CLOSURE_ATTRIBUTED=false /
+           ZERO_RESIDUAL=true / ATTRIBUTED_TO_SOURCE=false / ENV_EXCLUDED=false
+
+## 5 写入后校验（生成 MANIFEST 后执行）
+  cd q7/s16 && sha256sum -c s16-s1656-MANIFEST-sha256.txt -> 全 OK（逐件读数见交付结论）
+  git worktree list | wc -l -> 15（维持）
+  git diff --cached --name-only | wc -l -> 0（staged 0）
+
+## 6 纪律复核（逐条）
+  - 主树只读：全部产品/测试源码读取经 git show / cat / grep，未写入；
+  - 唯一写入目录：q7/s16/（9 件新档，含 MANIFEST）；
+  - 未 git worktree add（15 棵维持）、未 git add/commit/checkout/reset/并入 master；
+  - 未改：43 件在制品 / 四常量 / gate-skip.js / check_build.js / .gitignore / 任何 MANIFEST 原件 /
+          q7/s14、q7/s15、q7/Q8/ 原件 / 任何产品源码或测试源码；
+  - 未删用例、未改判据凑绿、未缩豁免面、未通过扩 skip/改去重/抬 baseline 过门；
+  - 不读/不复制/不提交真实密钥，未擅自创建生产密钥；
+  - 未终止用户进程，未操作隔离测试环境以外对象；
+  - 错配 / 漏项 / 根因显式披露（路径、编号、并行通道、S15-5 返修、缺键 CreateKey、三桶恒等式等）；
+  - 未使用 PASS / 全绿 / ACCEPTED 自报字样；原文转录的 `result="Success"`、`Tests Passed : 9` 等
+    均为被引证据读数，非本轮裁定。

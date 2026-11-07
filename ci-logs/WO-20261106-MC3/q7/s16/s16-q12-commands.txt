@@ -1,0 +1,54 @@
+# WO-20261106-MC3 / S16 / §16-A.2 Q12 可复跑命令清单
+# 执行者：开发乙  平台：Windows 10 Pro + Git Bash  日期：2026-11-07
+# 约定：给 Windows Python 的路径一律用 D:/ 正斜杠风格；Bash 侧用 /d/... 风格。
+Q7  = D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/q7
+S16 = D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/q7/s16
+R   = D:/_Progs/02Business/DeepBase
+PY  = /c/Users/fuyi.it/.workbuddy/binaries/python/versions/3.13.12/python
+# 复用隔离树（禁止 git worktree add，维持 15 棵；两树均 clean、exe 已存在）
+T13 = D:/_Progs/02Business/wo-mc3-s14-d4      @ b9c35065... (clean, 目标树)
+T12 = D:/_Progs/02Business/wo-mc3-s14-base    @ 166ff808... (clean, 父基线)
+EXE = D:/_Progs/02Business/wo-mc3-s14-d4/.tmp/build-gate/exe/Tests/DeepBaseTests.exe  (52657152 B)
+
+## 0 只读前置核验（开工前 / 收尾后各一次）
+  git -C "$R" worktree list --porcelain | grep -c '^worktree '       # = 15
+  git -C "$T13" rev-parse HEAD ; git -C "$T13" status --porcelain | wc -l   # b9c35065 / 0
+  git -C "$T12" rev-parse HEAD ; git -C "$T12" status --porcelain | wc -l   # 166ff808 / 0
+  git -C "$R" status --porcelain | grep '^ M' | wc -l                # 43（在制品，不触碰）
+  git -C "$R" log -1 --format='%H %P %ci'
+
+## 1 环境指纹 / Z:\Temp 拒绝访问复现（原生环境读取 + 写探测，见对应证据档）
+  # 父进程 env：读取 Machine/User/Process 三级 TEMP/TMP/TMPDIR（本机 TEMP=TMP=z:\Temp）
+  # 写探测：Z:\Temp\wo-mc3-q12-probe.tmp -> UnauthorizedAccessException "Access ... is denied"
+  #         D:\Temp\wo-mc3-q12-probe.tmp -> OK
+  # 子进程实际 env：运行器 .env.txt（父 env / 构造 env / 同 env 探测进程回显）
+  # 复现形态：默认 env 跑 exe 120s，诊断日志出现 -- 拒绝访问。[Z:\Temp\...]
+  # 修复形态：TEMP=TMP=TMPDIR=D:\Temp 隔离后跑 exe，环境 IO ERROR 归零
+
+## 2 ERROR 分类器（可复跑，生成 s16-q12-error-classifier-readings.txt）
+  "$PY" "$S16/s16-q12-error-classifier.py" "$Q7" "$S16/s16-q12-error-classifier-readings.txt"
+
+## 3 全量 P/F/E/I 逐例枚举 + new−base 归因（可复跑）
+  "$PY" "$S16/s16-q12-attribute.py" "$Q7" "$S16"
+  # 产出 s16-q12-per-case.tsv / s16-q12-new-minus-base.tsv /
+  #       s16-q12-per-case-enumeration.txt / s16-q12-new-minus-base.txt
+
+## 4 两形态受控运行（顺序三跑；单一受控上限 240s < 工具单次 600s；不并行、避免耗时干扰）
+  bash "$S16/s16-q12-run-all.sh"
+  # 或单独一形态（示例）：
+  timeout --kill-after=10s 190 "$PY" "$S16/s16-q12-runner.py" repro-z-120s repro_z "$EXE" "$S16" 120 default
+  timeout --kill-after=10s 310 "$PY" "$S16/s16-q12-runner.py" eof-240s      eof      "$EXE" "$S16" 240 isolated
+  timeout --kill-after=10s 310 "$PY" "$S16/s16-q12-runner.py" openpipe-240s openpipe "$EXE" "$S16" 240 isolated
+  # 运行器：固定子进程 env、真实退出码 .exit.txt / 超时标记 .timeout.txt 分离、诊断日志快照、XML 完整性判定
+
+## 5 证据完整性（在 s16 目录内执行）
+  cd /d/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/q7/s16
+  sha256sum $(ls s16-q12-* | grep -v 's16-q12-MANIFEST-sha256.txt') > s16-q12-MANIFEST-sha256.txt
+  sha256sum -c s16-q12-MANIFEST-sha256.txt
+
+## 6 禁令（全程硬纪律）
+  # 不 git add / commit / checkout / reset / 并入 master；不 git worktree add；
+  # 不覆写 q7/s14、q7/s15 任何原件与 MANIFEST、43 件在制品、四常量、run_tests.ps1、.gitignore；
+  # 不改产品源码、不删测试、不删/不跳/不 short-circuit 任何用例、不改用 -r 过滤；
+  # 不改 run_tests.ps1 判据凑绿、不把过滤集(9/9、26/26、31/31)冒充全量、不把部分读数当全量终值；
+  # 不伪造完整 XML、不自报 PASS / 全绿 / ACCEPTED；错配/漏项/根因显式披露。

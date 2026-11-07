@@ -1,0 +1,63 @@
+# S16-2 零命中独立复算 · 开发乙 · WO-20261106-MC3 §16 第七轮（只读补证）
+# 基线锚点：master HEAD 38366fcf；隔离源提交 fe091f99 = fe091f99fe9c8e13cc2a167f544829f65e09f341（wo-mc3-s14-q10）
+# 写入位置：ci-logs/WO-20261106-MC3/q7/s16/（本轮唯一允许写入目录）
+# 依据：S16 派单 §一 S16-2 行 / §16-A.6 反凑绿四不改 / 主控复核件 §2 S16-2 行 / S15 审核 二.2
+# 性质：只读复算 + 缺口登记；不写产品源码、不改四常量、不碰任何 MANIFEST 原件、不读/不复制/不提交真实密钥
+
+## 1 复算对象
+命令原样（cwd = D:/_Progs/02Business/DeepBase）：
+  git grep -nE "KeyManager.Initialize|TKeyManager.Initialize|KeyManager.Unlock" fe091f99 -- Tools/UniPublisher
+
+## 2 原始读数
+  stdout        = （空，0 行）
+  GREP_EXIT     = 1          # git grep 无匹配返回 1，等价于 0 命中
+  HIT_COUNT     = 0
+对照命令（证明扫描面有效、非空结果不是路径写错造成）：
+  git grep -nE "GetActiveKeyForPurpose" fe091f99 -- Tools/UniPublisher
+  stdout        = fe091f99:Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas:239:    Key := KeyManager.GetActiveKeyForPurpose(kpSigning);
+  EXIT          = 0
+
+## 3 裁定（登记，非自报通过）
+与主控复核件 §2「= 0 命中」一致：S16 派单 §一 S16-2「在 Tools/UniPublisher 中未发现
+KeyManager.Initialize / 解锁入口」成立。即 UniPublisher 目录内不存在对
+TKeyManager.Initialize / TKeyStore.Initialize / Unlock 的任何调用点，签发器在独立进程里
+没有可用的「初始化 + 解锁」前置步骤登记面。
+
+## 4 显式披露（错配 / 漏项，禁止静默修复）
+
+4.1 路径错配（本轮实测新检出）
+  派单行、复核件 §2、S15 审核 二.2 均把文件简写为 `DeepPublisher.MainForm.pas`；
+  实际 git 对象路径为 `Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas`（多一层 `Forms/`）。
+  以简写路径执行：
+    git show fe091f99:Tools/UniPublisher/DeepPublisher.MainForm.pas | sed -n '228,257p'
+    git show fe091f99:Tools/UniPublisher/DeepPublisher.MainForm.pas | sed -n '1417,1447p'
+  两次均得原始 stderr：
+    fatal: path 'Tools/UniPublisher/DeepPublisher.MainForm.pas' does not exist in 'fe091f99'
+  本档保留该读数；后续所有行截取改用真实 `Forms/` 路径（见 s16-s162-issuer-callchain.txt）。
+
+4.2 0 命中的定义域边界（防过度外推）
+  0 命中只证明「Tools/UniPublisher 目录内无初始化/解锁调用」，不证明「全仓没有初始化入口」：
+    fe091f99:Core/DeepBase.KeyManager.pas:926  procedure TKeyManager.Initialize(const AMasterPassword: string);
+    fe091f99:Core/DeepBase.KeyManager.pas:542  procedure TKeyStore.Initialize(AMasterKey: TMasterKey);
+  二者在被扫描目录之外，正是 S16-2「复用已有管理」待接的对象；不得据此宣称闭环已存在。
+
+4.3 编号错配（任务书「二.2/二.4/二.6」的口径）
+  S15 审核结论 §二 表格按「S16-N」编号：行2=S16-2 签发链、行4=S16-4 测试线程、行5=S16-5 4hex 勘误、行6=S16-6 门禁。
+  生效工单 §一 编号不同：S16-4=D4、S16-5=测试线程、S16-7=4hex 勘误与保全。
+  ⇒ 本轮任务书「二.2/二.4/二.6」指 S15 审核 §二 的数据行 2/4/6，分别对应本轮
+    S16-2 签发链 / S16-5 测试线程 / S16-6 门禁扫描契约。两处编号体系不一致，如实登记，不静默对齐。
+
+## 5 原始命令读数（可复跑入口）
+C1  git grep -nE "KeyManager.Initialize|TKeyManager.Initialize|KeyManager.Unlock" fe091f99 -- Tools/UniPublisher ; echo GREP_EXIT=$?
+      -> stdout(空) / GREP_EXIT=1 / HIT_COUNT=0
+C2  git grep -nE "GetActiveKeyForPurpose" fe091f99 -- Tools/UniPublisher ; echo EXIT=$?
+      -> 1 行命中（:239）/ EXIT=0
+C3  git show fe091f99:Tools/UniPublisher/DeepPublisher.MainForm.pas | sed -n '228,257p'
+      -> stderr: fatal: path ... does not exist in 'fe091f99'
+C4  git show fe091f99:Tools/UniPublisher/DeepPublisher.MainForm.pas | sed -n '1417,1447p'
+      -> stderr: fatal: path ... does not exist in 'fe091f99'
+C5  git grep -nE "GetKEK" fe091f99 -- Core/DeepBase.KeyManager.pas
+      -> :173/:549/:565/:581/:599/:619/:874 共 7 行；EXIT=0
+
+VERDICT（本轮裁定）：0 命中复算成立并登记；真实 issuer→validator 跨进程闭环仍 NOT_VERIFIED，
+缺口与可执行方案见 s16-s162-gap-human-gate.txt。

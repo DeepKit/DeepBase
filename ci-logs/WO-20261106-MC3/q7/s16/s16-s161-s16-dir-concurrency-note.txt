@@ -1,0 +1,27 @@
+# S16 目录并发写入观察与本轮证据边界 · 开发乙 · 2026-11-07
+# 显式披露，不静默消解；本档仅陈述观察与边界，不向用户提问、不上报、不代主控重裁。
+
+## 1 观察（末复核 ls 读数）
+q7/s16/ 下除本轮 s16-s161-* / s16-s163-* 外，另存在他会话/他轮次写入的文件，时间戳 20:44–20:54 与本轮重叠：
+  s16-s162-gap-human-gate.txt、s16-s162-issuer-callchain.txt、s16-s162-zeros-hit-recompute.txt
+  s16-s165-state-machine.txt、s16-s165-thread-risks.txt、s16-s1656-MANIFEST-sha256.txt
+  s16-s166-gate-scan-contract.txt、s16-s166-q8-readonly-verdict.txt、s16-s166-raw-readings.txt
+  s16-worktree-census.txt、wip-bytes/（目录）
+  s16-baseline-recheck.txt（本轮开工前已有基线件，20:32）
+⇒ 该目录存在并发写入者；本轮不对其来源、正确性作判定。
+
+## 2 本轮写入边界
+本轮仅新建 s16-s161-* / s16-s163-* 前缀证据文件与 s16-s1613-MANIFEST-sha256.txt；
+未读取、未修改、未删除上述他前缀文件；未覆写 s16-baseline-recheck.txt、q7/s14、q7/s15 及任何 MANIFEST 原件。
+本轮 MANIFEST 仅覆盖 s16-s161-* / s16-s163-* 文件，不含他前缀文件、不含 MANIFEST 自身（避免自引用循环）。
+干净检出目录 /d/_MC3_S16_clean/fe091f99_clean 位于主树之外，非 git worktree、非 .tmp；
+主树 /d/_Progs/02Business/DeepBase 全程只读（MAIN_TREE_NEW_BUILD_ARTIFACTS=0）。
+
+## 3 主树守恒末复核（只读）
+WORKTREE_DIFF_COUNT=43    STAGED=0    WORKTREE_COUNT=15（未执行 git worktree add，15 棵计数未变）
+四常量 sha 前 16 位：0e6caa7d8459725b / 1cec529bec617031 / 6b9eb747ccbc9902 / 6b90061867652fd5
+  与 s16-baseline-recheck.txt、本轮 s16-s163-recheck-raw.txt 逐字一致。
+check_build.js:675、.gitignore:74、gate-skip.js、43 件在制品、产品源码均零改动。
+
+## 4 性质
+本轮为 S16-1 / S16-3 的物侧取证与可复现实验；不签 ACCEPTED、不宣称 A3 边界闭合、不改源码消噪。

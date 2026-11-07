@@ -1,0 +1,111 @@
+# S16-2 真实 issuer→validator 跨进程闭环：缺口登记 + 可执行方案 + Human Gate 归属
+# 开发乙 · WO-20261106-MC3 §16 第七轮 · 只读补证（本轮不实施闭环、不运行签发、不建任何密钥）
+# 依据：S16 派单 §一 S16-2 验收行 / §16-A.1 / §16-A.5 / 主控复核件 §2 / S15 审核 二.2
+
+## 0 本轮登记口径（先声明边界）
+本轮任务 = 只读补证与缺口登记。下列「可执行方案」是**待执行的设计与步骤清单**，
+本开发乙本轮**不执行**：不创建假库、不生成/复制/提交任何真实或生产密钥、
+不调用签发器产生真实码、不启动验证进程、不改产品源码或测试源码。
+闭环的实际执行需要 Human Gate（见 §5）；本档只把「差什么、怎么做、谁批」写清。
+
+## 1 缺口登记（GAP 清单，逐项 NOT_VERIFIED）
+
+GAP-1 真实 issuer 路径未被跨进程执行
+  S15 唯一 tool 运行（s15-issuer-probe-run.stdout.txt）只打印两个共享常量；
+  Issue / ValidateCode / BuildPayload / ComputeSignature 一次都没有在 tool 入口被调用。
+  ⇒ 派单「真实 issuer 路径必须被测，不只抄写算法或打印常量」未达成。
+
+GAP-2 独立验证进程缺失
+  验收要求「以假库签发有效码，再用另一独立验证进程的授权测试数据验证同源、日期、级别」。
+  现有证据无任何第二进程、无跨进程授权测试数据、无日期/级别逐字段比对记录。
+
+GAP-3 隔离假密钥库未建立
+  Tools/UniPublisher 内 0 处 Initialize/Unlock（zeros-hit 档）；
+  TKeyManager.Instance 默认落点 = TPath.Combine(TPath.GetHomePath, '.DeepBase_keys.json')，
+  该路径指向用户主目录的真实凭据区，不得作为测试落点、不得读取。
+
+GAP-4 三类反例缺失
+  派单要求「缺失 / 锁定 / 不可读」均拒绝且不泄露；现有证据无任一反例的结构化记录
+  （无目录与身份、无初末状态、无日志/XML/退出码）。
+
+GAP-5 缺键自动产生新密钥（结构性冲突，见 callchain 档 D 段）
+  GetActiveKeyForPurpose:1010-1017 在缺 kpSigning 键时 CreateKey(365)+Save；
+  违反「不得让校验或缺键自动产生新生产密钥」。此项不是测试缺口，是产品行为待裁项。
+
+GAP-6 生产凭据交付与用户影响未定
+  派单跨仓边界要求「明确实际 issuer/validator 所需凭据交付与用户影响；重大不可逆迁移上交」；
+  存量/下游/已发布码事实在 §16-A.5 全为 NOT_VERIFIED，本轮不上报、不提问。
+
+## 2 可执行方案（登记，待 Gate 后由授权人实施；不在本轮执行）
+
+2.1 隔离假库：目录与身份
+  - 目录（建议，全部位于隔离测试区，不落在 GetHomePath）：
+      <隔离树根>/ci-logs/WO-20261106-MC3/q7/s16/fake-keystore/
+        fake-keys.json            # 假库密封状态（KDF salt / machine binding / 密文数据键，全为测试值）
+        fake-keystore.meta.json   # 身份卡：purpose=kpSigning、keyId、创建时间、初末哈希、owner=TEST_ONLY
+  - 身份：master password 用固定测试口令（例如 'S16-FAKE-MASTER-TEST-ONLY'，非任何真实口令）；
+    由 TKeyManager.Initialize(测试口令) 走 :926-960 正规入口产生 KEK，再由 FKeyStore.Initialize 绑定；
+    假库内 kpSigning 活动键由受控 CreateKey 预置一次并登记 keyId（避免每次取键触发 CreateKey）。
+  - 硬约束：绝对路径不得指向 `.DeepBase_keys.json` / 用户主目录 / 任何真实凭据文件；
+    启动前用 `TPath.GetHomePath` 对照断言「进程实际读取路径 ∈ 假库目录」。
+
+2.2 初末状态（每轮可复跑、可对账）
+  - 初态：fake-keys.json 的 sha256、字节数、mtime、密封头 KDF 参数、keyId 列表、IssuerProbe 进程 cwd/env。
+  - 末态：同组读数 + 是否新增文件 + 是否改动 keyId 列表。
+  - 判据：初末哈希一致（除预置的受控差异），且末态无「自动新增 kpSigning 键」；
+    若末态 keyId 增加 ⇒ 命中 GAP-5，须登记为 fail 而非静默接受。
+
+2.3 签发进程（issuer，独立进程 A）
+  - 入口：以隔离树 fe091f99 的 TPublisherUnlockIssuer.Issue 为唯一被测入口；
+    通过显式注入的 KeyManager 实例（其 StorePath 指向 2.1 假库）调用，而非 TKeyManager.Instance 默认落点。
+  - 授权测试数据：ProductCode='TK'、Date=固定日期（如 2026-11-07）、Level=ulShare（及 ulFree/ulFollow 各一组）。
+  - 输出：Code、Err、进程 EXIT、原始 stdout/stderr、假库初末哈希、所用脚本/DPR 绝对路径与 sha256。
+  - 禁止：不打印真实密钥字节；日志只留 Code 与 keyId，不留存 KeyData。
+
+2.4 独立验证进程（validator，独立进程 B）
+  - 与 A 不同进程、不同 cwd；从 2.1 假库独立 Initialize/解锁，调用
+    TDeepBaseUnlock.ValidateCode(Code, Info)（:472-515）。
+  - 逐字段验证：ProductCode 同源、Year2Digit/Month 与签发日期一致、Level 与签发级别一致、
+    Status=uvsOk、MAC4 用同一假库 kpSigning 键复算一致。
+  - 输出：每字段 A 侧值 / B 侧值 / 是否一致、Info.ErrorMessage、EXIT、XML、原始双流。
+  - 反证：用另一把假库（不同 master 口令）验证同一 Code 必须 uvsInvalidChecksum（同源性反例）。
+
+2.5 三类反例（各出结构化记录）
+  (a) 缺失：假库文件移除/路径指向不存在文件 → Initialize 或 LoadSealedState 失败 → Issue 返回 ''、
+      ValidateCode 返回 uvsInvalidChecksum；记录「不泄露」= 日志无 KeyData/无口令/无堆栈含密钥。
+  (b) 锁定：Initialize 后调用 TMasterKey.Lock（:369-372 ClearKey，FIsUnlocked:=False）→
+      GetKEK 抛 'Master key not available'（:551-552）/ GetKeyData 抛 'Master key is locked'（:390-391）→
+      Issue 捕获后返回空码。
+  (c) 不可读：假库文件权限置拒绝访问 / 内容截断为非法 JSON →
+      :808/:813/:818 抛错 → 同样 fail-closed，不产生新键、不落盘。
+  三例均须记录：初态、注入动作、末态哈希、EXIT、stdout/stderr、是否产生新文件/新 keyId。
+
+2.6 不得自动产生生产密钥（贯穿约束）
+  - 全程只用 2.1 假库；禁止 TKeyManager.Instance 默认主目录落点被写入；
+  - 若 GetActiveKeyForPurpose 走 CreateKey 分支（GAP-5），判为反例失败并登记，不得用作正例；
+  - 不读取、不复制、不提交任何真实密钥；本轮亦不擅自创建任何生产密钥。
+
+## 3 Human Gate 归属标注（显式）
+  - Human Gate / 人审：假库口令与身份的授权、真实 issuer/validator 凭据交付范围、
+    生产密钥边界（GAP-5 是否修、怎么修）、存量用户/下游影响、是否允许执行 2.3/2.4 真实签发-验证进程。
+  - §16-A.5：4hex 格式升级 / 商用签名 / 不可逆迁移默认拒绝、本轮不上报不提问；
+    解锁条件 = 存量事实补齐后老板专项立项或主动拍板。
+  - 本轮开发乙权限止于「只读补证 + 缺口登记」；不申请、不代替 Gate 决策、不越权执行闭环。
+  - 归属矩阵：GAP-1/2/3/4 → 软件项（Gate 批准后由开发乙按 2.x 执行）；
+    GAP-5/6 → Human Gate / 主控裁定（产品行为 + 凭据交付），本轮不处理。
+
+## 4 错配 / 漏项显式披露（不静默修复）
+  4.1 工单把 S16-2 写成「接好…签发路径」，但 §二 / §16-A.6 反凑绿四不改与「本轮只读补证」
+      的任务书限定本轮不改源码；⇒ 本档按「登记 + 方案」交付，不实施任何接线。
+  4.2 派单行号写 `DeepPublisher.MainForm.pas:228-257,1417-1447` 与 `Core/DeepBase.KeyManager.pas:542-552,898-906`；
+      前者真实路径含 `Forms/`（zeros-hit 档 4.1）；后者 :542-552 实为 TKeyStore.Initialize/GetKEK 段，
+      :898-906 实为 TKeyManager.Instance 懒创建段（均只读复算确认），按实测登记。
+  4.3 S15 审核 二.2 称「签发器捕获并返回空」；实测捕获点在 Issue（:235-242），
+      BtnGenerateUnlockClick 再显示失败；措辞层级差异如实登记。
+  4.4 并行写入通道：本轮开工时 q7/s16/ 仅 1 件（s16-baseline-recheck.txt），干跑前已增至 7 项
+      （S16-1/Q11 等并行产物）；写入前未跟踪逐文件 21,667，与 §16-A.6 生效基线 21,657、
+      s16-baseline-recheck 记录的 21,658 逐时点不同。差额不强行归因、如实挂账；
+      本轮 9 件新档不覆盖任何既有文件、不纳入本轮 MANIFEST 的既有件。
+
+VERDICT（本轮裁定）：S16-2 跨进程闭环缺口已登记（6 项 GAP + 可执行方案 + Human Gate 归属）；
+闭环本身 NOT_VERIFIED，未读/未复制/未提交真实密钥，未创建任何生产密钥。

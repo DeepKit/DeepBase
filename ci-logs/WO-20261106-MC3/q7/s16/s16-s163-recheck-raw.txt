@@ -1,0 +1,158 @@
+# S16-3 复算原始读数 · 开发乙 · 2026-11-07 20:57:22 +0800
+# 基线 commit: fe091f99 | 工作树主树只读 | 不读真实密钥
+
+## [1] 四常量 sha256 复算
+0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc *09_工程脚本/build-gate/noise-baseline.json
+1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab *09_工程脚本/encoding-gate/pas_encoding_baseline.json
+6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3 *.gitignore
+6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5 *AGENTS.md
+
+## [2] check_build.js:674-679 门禁宏
+  const args = [
+    '-Q', '-B', '-DDEBUG',
+    '-U' + ctx.searchPaths,
+    '-NS' + ctx.ns,
+    '-N0' + dcuOut,
+  ];
+
+## [3] 门禁 ensureProjectRes 定义域 (703-731 行关键)
+// `{$R *.res}`（以及设计包的 `{$R *.otares}`）引用的是 IDE 生成物且被 .gitignore 排除，干净检出里必然不存在。
+// 不补它就会把「代码没问题」的工程报成 E1026 假红，所以按 IDE 的行为补一个空资源件（落在 .gitignore 内，不脏工作树）。
+    if (fs.existsSync(target)) continue;
+    const scratch = path.join(outRoot, 'res');
+    fs.mkdirSync(scratch, { recursive: true });
+    const rc = path.join(scratch, ctx.fileBase + ext + '.rc');
+    fs.writeFileSync(rc, '// 门禁补生成的空资源件（等价于 IDE 新建工程时的 <project>.res 占位）\r\n', 'utf8');
+    const r = spawnSync(tools.brcc32, ['-fo' + target, rc], { cwd: scratch, encoding: 'utf8' });
+
+## [4] git grep -nE 'SetInstance|SetKeyManager' -- '*.pas' '*.dpr' '*.inc' (工作树全仓)
+Core/DeepBase.KeyManager.pas:226:    class procedure SetInstance(AInstance: TKeyManager);
+Core/DeepBase.KeyManager.pas:266:procedure SetKeyManager(AManager: TKeyManager);
+Core/DeepBase.KeyManager.pas:287:procedure SetKeyManager(AManager: TKeyManager);
+Core/DeepBase.KeyManager.pas:289:  TKeyManager.SetInstance(AManager);
+Core/DeepBase.KeyManager.pas:914:class procedure TKeyManager.SetInstance(AInstance: TKeyManager);
+Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:94:  // throwaway key store via the public SetInstance DI hook and restore
+Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:95:  // nil on teardown (SetInstance owns/frees the instance).
+Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:99:  TKeyManager.SetInstance(FKM);
+Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:116:  TKeyManager.SetInstance(nil);
+
+## [5] 同上 (fe091f99 全仓)
+fe091f99:Core/DeepBase.KeyManager.pas:226:    class procedure SetInstance(AInstance: TKeyManager);
+fe091f99:Core/DeepBase.KeyManager.pas:266:procedure SetKeyManager(AManager: TKeyManager);
+fe091f99:Core/DeepBase.KeyManager.pas:287:procedure SetKeyManager(AManager: TKeyManager);
+fe091f99:Core/DeepBase.KeyManager.pas:289:  TKeyManager.SetInstance(AManager);
+fe091f99:Core/DeepBase.KeyManager.pas:914:class procedure TKeyManager.SetInstance(AInstance: TKeyManager);
+fe091f99:Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:94:  // throwaway key store via the public SetInstance DI hook and restore
+fe091f99:Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:95:  // nil on teardown (SetInstance owns/frees the instance).
+fe091f99:Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:99:  TKeyManager.SetInstance(FKM);
+fe091f99:Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:116:  TKeyManager.SetInstance(nil);
+
+## [6] KeyManager 三处可替换接口原文 (工作树)
+    class function Instance: TKeyManager;
+    class procedure SetInstance(AInstance: TKeyManager);
+function KeyManager: TKeyManager;
+procedure SetKeyManager(AManager: TKeyManager);
+function KeyManager: TKeyManager;
+begin
+  Result := TKeyManager.Instance;
+end;
+
+procedure SetKeyManager(AManager: TKeyManager);
+begin
+  TKeyManager.SetInstance(AManager);
+end;
+class procedure TKeyManager.SetInstance(AInstance: TKeyManager);
+begin
+  FInstanceLock.Enter;
+  try
+    if FInstance <> nil then
+      FreeAndNil(FInstance);
+    FInstance := AInstance;
+  finally
+    FInstanceLock.Leave;
+  end;
+end;
+
+## [7] KeyManager fail-closed 链原文
+begin
+  if not FIsUnlocked then
+    raise EKeyManagerException.Create('Master key is locked');
+  Result := Copy(FKeyData);
+function TKeyStore.GetKEK: TBytes;
+begin
+  if (FMasterKey = nil) or not FMasterKey.IsUnlocked then
+    raise EKeyManagerException.Create('Master key not available');
+  Result := FMasterKey.GetKeyData;
+  if FInstance = nil then
+  begin
+    FInstanceLock.Enter;
+    try
+      if FInstance = nil then
+        FInstance := TKeyManager.Create(
+          TPath.Combine(TPath.GetHomePath, '.DeepBase_keys.json'));
+    finally
+      FInstanceLock.Leave;
+    end;
+  end;
+  Result := FInstance;
+end;
+function TKeyManager.GetActiveKeyForPurpose(APurpose: TKeyPurpose): TBytes;
+var
+  Key: TDataKey;
+begin
+  Key := FKeyStore.GetActiveKey(APurpose);
+  if Key = nil then
+    Key := FKeyStore.CreateKey(APurpose, 365);
+  Result := Key.KeyData;
+end;
+
+
+## [8] fe091f99 Unlock.pas 四组 IFDEF / 唯一 key 入口 行号
+fe091f99:Features/DeepBase.Unlock.pas:17:    (TKeyManager, kpSigning). No seed is compiled into this unit, and no issuer
+fe091f99:Features/DeepBase.Unlock.pas:88:{$IFDEF DEBUG}
+fe091f99:Features/DeepBase.Unlock.pas:95:{$ENDIF}
+fe091f99:Features/DeepBase.Unlock.pas:176:{$IFDEF DEBUG}
+fe091f99:Features/DeepBase.Unlock.pas:180:procedure SetUnlockKeyProvider(const AProvider: TUnlockKeyProvider);
+fe091f99:Features/DeepBase.Unlock.pas:181:{$ENDIF}
+fe091f99:Features/DeepBase.Unlock.pas:194:{$IFDEF DEBUG}
+fe091f99:Features/DeepBase.Unlock.pas:197:  GUnlockKeyProvider: TUnlockKeyProvider = nil;
+fe091f99:Features/DeepBase.Unlock.pas:199:procedure SetUnlockKeyProvider(const AProvider: TUnlockKeyProvider);
+fe091f99:Features/DeepBase.Unlock.pas:201:  GUnlockKeyProvider := AProvider;
+fe091f99:Features/DeepBase.Unlock.pas:203:{$ENDIF}
+fe091f99:Features/DeepBase.Unlock.pas:361:  {$IFDEF DEBUG}
+fe091f99:Features/DeepBase.Unlock.pas:364:  if Assigned(GUnlockKeyProvider) then
+fe091f99:Features/DeepBase.Unlock.pas:367:      AKey := GUnlockKeyProvider();
+fe091f99:Features/DeepBase.Unlock.pas:374:  {$ENDIF}
+fe091f99:Features/DeepBase.Unlock.pas:377:      AKey := KeyManager.GetActiveKeyForPurpose(kpSigning);
+
+## [9] fe091f99 Unlock.pas RELEASE 分支收尾 (374-383)
+  {$ENDIF}
+  begin
+    try
+      AKey := KeyManager.GetActiveKeyForPurpose(kpSigning);
+    except
+      on E: Exception do
+        AKey := nil; // locked / uninitialized keystore must not bypass validation
+    end;
+  end;
+  Result := Length(AKey) > 0;
+
+## [10] 工作树 vs fe091f99 Unlock.pas 版本差
+worktree_oid=feb2b7ca3992939ff47125cd2e723d9268171a7c
+fe091f99_oid=a2f9d473350d076b9152c819a41e24e69919fe55
+ Features/DeepBase.Unlock.pas | 331 ++++++++++++++++++++-----------------------
+ 1 file changed, 151 insertions(+), 180 deletions(-)
+
+## [11] 门禁 EXIT=0 定义域 (s15 原件 stdout/exit, 只读引用)
+[dpr 1/1] Tools/UniPublisher/DeepPublisher.dpr CONFIG=DeepPublisher.dproj BUILD_EXIT=0 HINT=16 WARN=2
+编译门禁统计：DPR总数=1 成功=1 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：DPK总数=0 成功=0 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：判定面=1 已跟踪=111 清单来源=named .res生成=0 编译器=dcc64.exe 陈旧DCU清理=0
+编译门禁统计：编译噪声 Hint=16 Warning=2 按码=H2077=13,H2443=3,W1000=2
+编译噪声基线未比对：本轮判定面「named」≠ 基线记录面「manifest:T0-生产契约面.txt」（跨面计数不可比）；噪声计数仅观测
+编译门禁通过：1 个工程全部 BUILD_EXIT=0（判定应来自隔离 --detach 工作树 @ 目标 commit）
+exit=0
+
+## [12] s15 seam-probe E2003 原件复算
+.tmp\s15-probe\S15SeamProbe.dpr(15) Error: E2003 Undeclared identifier: 'SetUnlockKeyProvider'
+debug_exit=0 release_exit=1

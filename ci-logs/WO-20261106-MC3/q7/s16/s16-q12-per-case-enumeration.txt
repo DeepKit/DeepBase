@@ -1,0 +1,26 @@
+# WO-20261106-MC3 / S16 / §16-A.2 Q12 ④ 全量 P/F/E/I 逐例可枚举（读数）
+# 生成器：s16-q12-attribute.py（静态归因，来源与时点逐行标明）
+# 明细：s16-q12-per-case.tsv（每行 = 一个已结束用例的 run/seq/test/status/reason）
+
+RUN              SOURCE                                       total   active  BEGIN   END     PASS    FAIL    ERROR   IGNORE  REMAIN  NOTE
+NEW_EOF900       s15-d4-diagnostic-eof-900s.log               5413    5377    5166    5165    4669    12      448     36      248     S15 q10 树 / 默认 z:\Temp / 900s / 12:16~12:31
+NEW_PIPE900      s15-d4-diagnostic-openpipe-900s.log          5413    5377    5250    5249    4731    13      469     36      164     S15 q10 树 / 默认 z:\Temp / 900s / 12:16~12:31
+NEW_EOF300       s15-d4-diagnostic-eof-300s.log               5413    5377    1167    1166    1016    4       117     29      4247    S15 q10 树 / 默认 z:\Temp / 300s / 12:09~12:14
+BASE_EOF240      s14-d4-base-eof-full.diaglog.txt             5386    5350    1165    1164    1131    4       0       29      4222    166ff808 / TMP=D:\Temp / 240s / 12:32~12:36
+BASE_PIPE240     s14-d4-base-openpipe-full.diaglog.txt        5386    5350    1165    1164    1131    4       0       29      4222    166ff808 / TMP=D:\Temp / 240s / 12:36~12:40
+NEW240_EOF       s14-d4-eof-full.diaglog.txt                  5404    5368    1167    1166    1133    4       0       29      4238    b9c35065 / TMP=D:\Temp / 240s / 12:23~12:27
+NEW240_PIPE      s14-d4-openpipe-full.diaglog.txt             5404    5368    1167    1166    1133    4       0       29      4238    b9c35065 / TMP=D:\Temp / 240s / 12:27~12:31
+S16_REPRO_Z      s16-q12-repro-z-120s.diaglog.txt             5404    5368    1167    1166    1016    4       117     29      4238    本轮 / 默认 z:\Temp 复现 / 120s / 20:5x
+S16_EOF240       s16-q12-eof-240s.diaglog.txt                 5404    5368    1167    1166    1133    4       0       29      4238    本轮 / 隔离 D:\Temp / 240s / 20:5x
+S16_PIPE240      s16-q12-openpipe-240s.diaglog.txt            5404    5368    1167    1166    1133    4       0       29      4238    本轮 / 隔离 D:\Temp / 240s / 20:5x
+
+per-case.tsv 逐例行数 = 19738（各 run 已结束用例逐条，P/F/E/I 可枚举）
+BEGIN=END 判定：见各 run BEGIN/END 列；900s/240s 均有 dangling BEGIN=1（截断），BEGIN≠END。
+REMAIN = total − END：900s EOF=248 / openpipe=164（S15）；240s 批次 ≈4240。
+
+## 禁令自检（全真）
+  不删/不跳/不 short-circuit 任何用例：本归因只读日志，未改 exe 参数、未加 -r 过滤。
+  不把过滤集(9/9、26/26、31/31)冒充全量：本表全部来自无 -r 全量面日志。
+  不把部分读数当全量终值：REMAIN>0、BEGIN≠END、XML 仅 BOM，均如实登记为「截至超时的部分读数」。
+  900s 逐例 log 为静态归因来源，时点 2026-11-07 12:16~12:31（S15 q10 树、默认 z:\Temp）；
+  本轮两形态运行为 b9c35065 树、隔离 D:\Temp、240s，三树/三 env 差异显式披露、不判回归。

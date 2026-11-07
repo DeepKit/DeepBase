@@ -1,0 +1,79 @@
+# S16-3 Unlock.pas 四组 IFDEF 合规复核 / RELEASE 唯一 key 入口 / fail-closed 静态证据链
+# 开发乙 · 2026-11-07 · 性质：取证与可复现实验，不改产品源码、不签 ACCEPTED、不宣称 A3 边界闭合。
+# 基线：fe091f99（隔离源码）。IFDEF 与 :377 均按 git grep / git show fe091f99 复算，原始读数见 s16-s163-recheck-raw.txt §[8][9][10]。
+
+## 1 四组 {$IFDEF DEBUG} 复算（fe091f99:Features/DeepBase.Unlock.pas）
+第 1 组 :88 / :95   —— TUnlockKeyProvider = reference to function: TBytes; 类型声明被夹在 IFDEF/ENDIF 内
+第 2 组 :176 / :181 —— procedure SetUnlockKeyProvider(const AProvider: TUnlockKeyProvider); 接口声明被夹住
+第 3 组 :194 / :203 —— implementation 段：GUnlockKeyProvider 变量 + SetUnlockKeyProvider 实现整体被夹住
+第 4 组 :361 / :374 —— ResolveSigningKey 内 provider 分支（if Assigned(GUnlockKeyProvider) then AKey := GUnlockKeyProvider()）
+                        与 else 前半被夹住；{$ENDIF} 后进入 RELEASE 唯一分支
+原文（fe091f99 :374-383）：
+  {$ENDIF}
+  begin
+    try
+      AKey := KeyManager.GetActiveKeyForPurpose(kpSigning);   ← :377 RELEASE 唯一 key 入口
+    except
+      on E: Exception do
+        AKey := nil; // locked / uninitialized keystore must not bypass validation
+    end;
+  end;
+  Result := Length(AKey) > 0;
+单元头注释（fe091f99 :1-20）声明：A3 signing key 只从 credential manager (TKeyManager, kpSigning) 解析，
+  无编译进单元的 seed、无 issuer；缺失/锁定/不可用凭据 fail closed 为 uvsInvalidChecksum。
+
+## 2 RELEASE 唯一 key 入口与独立探针反例（本轮复跑，非采信自述）
+在干净检出 /d/_MC3_S16_clean/fe091f99_clean 内独立编译 S16SeamProbe.dpr（调用 SetUnlockKeyProvider(nil)）：
+  DEBUG   -DDEBUG   → EXIT=0，产出 S16SeamProbe.exe 1,788,416 B
+                       原始 s16-s163-seam-probe-debug.stdout.txt / .stderr.txt / .exit.txt
+  RELEASE -DRELEASE → EXIT=1，E2003 Undeclared identifier: 'SetUnlockKeyProvider'，无 EXE
+                       原始 s16-s163-seam-probe-release.stdout.txt / .stderr.txt / .exit.txt
+与 s15 原件对照（只读引用）：s15-seam-probe-debug EXIT=0 / s15-seam-probe-release EXIT=1（E2003）逐字一致。
+⇒ 反例成立：RELEASE 下 provider seam 在编译期被物理排除，普通调用方拿不到 SetUnlockKeyProvider 符号。
+
+## 3 IFDEF 合规判定（§16-A.4(1) / 复核件 §4.2）
+四组 IFDEF 把 TUnlockKeyProvider / SetUnlockKeyProvider / GUnlockKeyProvider / provider 分支整体
+  编译期物理排除，RELEASE 仅 :377 KeyManager.GetActiveKeyForPurpose(kpSigning)；E2003 反例坐实。
+判定：**符合「调试区在发行版编译时物理排除」，不违反质量铁律**。
+「禁 {$IFDEF} 开关」出自 §14.1(D)，定义域**仅限 N4-R 消噪判据**（防把噪声移出判定面凑绿），
+  不得机械套用到产品单元；Tests/DeepBaseTests.dpr 的历史 IFDEF 同理不属被禁面。
+fallback 两处（:26 注释、:258 StrToUnlockLevel 旧版既有默认值）与密钥来源无关，不属被禁兜底。
+本轮不因该判定而宣称 A3 边界闭合（见 §5）。
+
+## 4 工作树版本差口径披露（不静默消解）
+工作树 Features/DeepBase.Unlock.pas 与 fe091f99 **不是同一字节**：
+  worktree_oid = feb2b7ca3992939ff47125cd2e723d9268171a7c
+  fe091f99_oid = a2f9d473350d076b9152c819a41e24e69919fe55
+  git diff --stat fe091f99 -- Features/DeepBase.Unlock.pas = 331 行变化（+151 / −180）
+  工作树 grep '{$IFDEF DEBUG}|SetUnlockKeyProvider|GetActiveKeyForPurpose|kpSigning' = 0 命中
+  该文件不在 43 件工作树 diff 中（即工作树版本与 master HEAD 一致，fe091f99 为隔离分支内容）。
+本轮 S16-3 的 IFDEF / :377 判定一律以受控基线 fe091f99 为准（干净检出即该版本）；
+  工作树 HEAD 版本不含该 seam 属版本树差异，如实登记、不追改、不代主控裁定其归属。
+
+## 5 无凭据 fail-closed 静态证据链（不读真实密钥、不静默创建生产密钥）
+静态链（均为只读源码复算，未运行签发/校验、未触碰任何 .DeepBase_keys.json）：
+  (1) fe091f99:Features/DeepBase.Unlock.pas:377  AKey := KeyManager.GetActiveKeyForPurpose(kpSigning)
+  (2) Core/DeepBase.KeyManager.pas:1010-1019   GetActiveKeyForPurpose → FKeyStore.GetActiveKey(kpSigning)
+  (3) :549-552  TKeyStore.GetKEK: (FMasterKey=nil) or not FMasterKey.IsUnlocked → raise 'Master key not available'
+  (4) :389-392  TMasterKey.GetKeyData: not FIsUnlocked → raise 'Master key is locked'
+  (5) Unlock.pas:378-380  try/except 捕获任意异常 → AKey := nil（注释明写不得绕过校验）
+  (6) :382  Result := Length(AKey) > 0 ⇒ 缺键/锁定/不可读一律返回 False，按 uvsInvalidChecksum 处理
+  (7) 单元头注释 :17-20 声明该 fail-closed 语义；无 seed 编译进单元、无 issuer 落在本单元
+⇒ 在「无凭据（未初始化/未解锁）」这一支上，静态链支持 fail-closed，且不读取、不复制真实密钥，
+  本轮也未创建任何生产密钥或假密钥库文件。
+
+## 6 缺口与根因（显式披露，不静默修复）
+(a) :1016  GetActiveKeyForPurpose 在 GetActiveKey 返回 nil 时执行 FKeyStore.CreateKey(APurpose, 365)
+      ⇒ 「已解锁但缺 kpSigning key」时会自动新建签名 key，与 S16-2 验收行
+        「不得让校验或缺键自动产生新生产密钥」存在静态冲突；运行时行为本轮未验证，标 NOT_VERIFIED。
+(b) :905-906  TKeyManager.Instance 在 FInstance=nil 时 Create(TPath.Combine(TPath.GetHomePath, '.DeepBase_keys.json'))，
+      自动绑定 home 路径，并非经显式 Initialize/Unlock 的可信入口；本轮未读/未写该路径。
+(c) SetInstance/SetKeyManager 全局可替换且实现无条件接管（详见 s16-s163-keymanager-callers.txt），
+      「不能由普通调用方切换为自选认证 key」的验收项无静态保障；正式门禁宏仍为 -DDEBUG。
+(d) 本轮未运行真实 issuer→validator 闭环、未验证发布二进制宏/符号/关键调用端（属 S16-2 / 跨仓边界），
+      均标 NOT_VERIFIED；重大不可逆迁移与真实凭据按原授权，不上报、不提问。
+
+## 7 A3 结论
+IFDEF 合规判定成立（调试区物理排除、不违反铁律）；静态 fail-closed 读取链在无凭据支成立；
+但「可信 key 来源 + 全局替换边界 + 实际发布入口配置」未闭合，自动建 key 缺口未验，
+正式门禁强制 -DDEBUG ⇒ **A3 生产密钥边界未闭合**。本轮不签 ACCEPTED、不宣称闭合、不改源码消噪。

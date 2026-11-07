@@ -1,0 +1,47 @@
+# WO-20261106-MC3 / S16 / §16-A.2 Q12 · D4_CLOSED 判据逐项裁定与取值
+# 执行者：开发乙  日期：2026-11-07 21:0x +0800
+# 决定性判据（§16-A.2）：
+#   D4_CLOSED = 两形态完整 XML ∧ 真实 EXIT≠124 ∧ BEGIN=END ∧ F/E/I 逐例归因
+#               ∧ new−base=∅ 或逐项处理
+
+## 逐项裁定
+① 两形态完整 XML（≠仅 BOM）：FALSE。
+   eof-240s / openpipe-240s 均 XML=3B(ef bb bf)、Tests Found=0、XML_COMPLETE=false；
+   240s 单一受控上限内 exe 未自然结束、XML logger 未 flush。
+   -> 按 Q12 ③ 标 TIMEOUT / NOT_VERIFIED，不伪造完整 XML、不以过滤集 XML 顶替。
+
+② 真实 EXIT≠124：部分达成，不构成闭合。
+   真实 CHILD_RETURNCODE=1 已与 TIMEOUT_SENTINEL=124 分离（.exit.txt / .timeout.txt），
+   1≠124 字面成立；但 TIMED_OUT=true / NATURAL_EXIT=false，进程被 kill、未自然结束，
+   「被测程序正常退出码」不可得；124 作为超时标记仍单独存在。如实登记，不据此凑绿。
+
+③ BEGIN=END：FALSE。两形态 BEGIN=1167 / END=1166（dangling=1，Property7），REMAIN=4238≠0。
+
+④ F/E/I 逐例归因：达成（截至超时的部分读数，非全量终值）。
+   s16-q12-per-case.tsv 共 19738 行逐例枚举；本轮两形态 1133/4/0/29 逐例可查；
+   900s 静态归因 4669/12/448/36 与 4731/13/469/36 来源（q7/s15 900s 逐例 log）与时点
+   （2026-11-07 12:16~12:31）已标明；ERROR 分类器把 0/117/448/469 归位并解释不可相减判回归。
+
+⑤ new−base=∅ 或逐项处理：达成。
+   组2（同 env / 同 240s 上限，唯一可对照口径）四组 NEW-BASE=0 / BASE-NEW=0：
+     NEW240_EOF·NEW240_PIPE·S16_EOF240·S16_PIPE240 分别对 BASE_EOF240·BASE_PIPE240，
+     共同用例 1164，红集合（4 FAIL + 29 IGNORE）逐项归因到 166ff808 既存 fixture，
+     preexist_sha 见 q7/s14/s14-d4-E3-FI-attribution.txt；ERROR=0 系环境修正。
+   组1（跨 env / 跨树）NEW-BASE=463/485 全为环境 IO 诱导，登记为不可判回归、不作回归判据。
+
+## 取值
+  D4_CLOSED = false（①③ 为假、② 未构成闭合；合取式不成立）
+  Q12_VERDICT = NOT_VERIFIED（两形态 TIMEOUT）
+  Q12 补证令 ①（环境指纹固定 / Z:\Temp 复现 + 隔离修复）、②（ERROR 分类器三口径）、
+  ④（全量逐例 + new−base）已给证；③ 如实标 TIMEOUT/NOT_VERIFIED 并保留可复跑入口与逐例读数。
+
+  DEADLOCK_DISPROVEN = true（背景实测，不重跑无必要的 900s 证明）
+  BLOCKING_POINT_CLOSED = 「Property7 单点已闭合」（已降级；两形态 EXIT=124 / XML 仅 BOM /
+    EOF 余 248、open-pipe 余 164 用例未执行，「无第二固定死锁点」只是未观察到）
+
+## 边界
+  不签 ACCEPTED / SOFTWARE_CLOSED；不自报 PASS / 全绿；不删/不跳/不 short-circuit 用例；
+  不改 run_tests.ps1 判据、不把过滤集冒充全量、不把部分读数当全量终值；
+  MC / MC2 / D7 / 334 状态字不动；不上报、不提问；主树源码零改动；
+  43 件在制品、四常量、.gitignore、任何 MANIFEST 原件、q7/s14 与 q7/s15 原件零覆写；
+  worktree 维持 15 棵、两棵复用隔离树 clean。

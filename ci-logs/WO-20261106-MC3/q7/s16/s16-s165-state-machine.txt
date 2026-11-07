@@ -1,0 +1,92 @@
+# S16-5 定向、可重复、不改源码的小反例：纯静态状态机推演（NOT 实测）
+# 开发乙 · WO-20261106-MC3 §16 第七轮
+# 严格声明：本档是**纯静态状态机推演**，未编译、未运行任何 Delphi/测试/产品进程，
+#   未注入真实挂起，未终止任何用户进程，未改任何源码，未操作隔离测试环境以外对象。
+#   推演读数 = 逻辑可达性计数，不是运行时观测值；**不能称已实测 UAF**。
+# 依据：派单 §一 S16-5「若能做定向、可重复、不改源码的小反例（例如…纯静态状态机推演），给出读数；
+#       不能则如实标 NOT_VERIFIED 并写清「未注入真实挂起，不能称已实测 UAF」」
+
+## 1 选择的形式与边界
+  采用「纯静态状态机推演」这一任务书明确列举的形式：把 :293-372 的用例、
+  :1468-1560 的 BroadcastChange、:85-109 的 Setup/TearDown 抽象为有限状态转移，
+  对超时兜底分支枚举所有交错（interleaving），输出可达状态计数。
+  不做独立 Delphi 最小程序、不跑脚本模拟进程——因为那需要构造/挂起真实线程，
+  超出「只读补证」与「仅隔离测试环境」边界；故同时保留 NOT_VERIFIED 标注（§6）。
+
+## 2 状态向量（每时刻一组布尔/枚举，全部来自静态源码事实）
+  W  : worker 状态        ∈ {NOT_STARTED, RUNNING_BC, FORCEQUEUE_QUEUED, FINISHED}
+       RUNNING_BC = 正在 BroadcastChange 的 :1502-1510 遍历 ListenersCopy
+  L  : ListenersCopy 快照  ∈ {EMPTY, HAS_THROWING}   （:1488 复制后不随 :369 RemoveListener 变化，F1）
+  Q  : ForceQueue 回调     ∈ {NONE, QUEUED, FIRED}    （:1534 → :1539-1554 → :1551，F2）
+  H  : FWindowRefreshHook  ∈ {SET, NIL}               （:309 置 / :370、:105 清）
+  D  : 诊断回调            ∈ {THIS_CASE, NIL, NEXT_CASE}（:301 注册 / :106 清 / 下一用例 :281 注册）
+  F  : fixture 实例        ∈ {ALIVE, FREED}            （TearDown 后由 DUnitX 释放）
+  G  : 全局 GDiagCalls/GDiagStages ∈ {OWNED_BY_CASE, CONTENDED}
+  T  : 主线程位置          ∈ {WAIT_LOOP, TIMEOUT_BRANCH, FINALLY, TEARDOWN, NEXT_CASE_SETUP, NEXT_CASE_ASSERT}
+
+## 3 转移规则（逐条锚定源码行，确定性）
+  R1  :328 Start            -> W=RUNNING_BC
+  R2  :1485-1494 (worker)  -> L=HAS_THROWING（快照固定，RemoveListener 不可撤销）
+  R3  :1502-1510 (worker)  -> 调 ListenersCopy[I](nil)；若 F=FREED 则命中 UAF-1
+  R4  :1534 (worker)       -> Q=QUEUED（ForceQueue 入主线程队列）
+  R5  :331/:362 CheckSynchronize -> 若 Q=QUEUED 则 Q=FIRED，执行 :1539-1554；
+                                 重读 H（:1541），H=NIL 则不调 hook；异常仍走 :1551 ReportBroadcastDiagnostic
+  R6  :356-358 超时兜底     -> T=TIMEOUT_BRANCH；W 仍 ∈ {RUNNING_BC, FORCEQUEUE_QUEUED}（未 Finished）
+                                FreeOnTerminate:=True；引用丢弃；Assert.Fail 抛异常
+  R7  :368-370 finally     -> T=FINALLY；H=NIL；FListeners 移除（L 不变，F1）
+  R8  TearDown :102-109    -> T=TEARDOWN；D=NIL；F=FREED（fixture 释放）；SetUnlockKeyProvider(nil)
+  R9  下一用例 Setup :85-100/:279-287 -> T=NEXT_CASE_SETUP；G 重置为 0/''；D=NEXT_CASE
+  R10 残留 Q=FIRED 于 D=NEXT_CASE 之后 -> :1551 写下一用例诊断闭包 -> POLL-1/POLL-2
+  R11 worker 最终结束       -> W=FINISHED，RTL 自释放 TThread（:356 语义）
+
+## 4 路径枚举与推演读数（定向 = 只注入「worker 在 :339-344 有界等待后仍未 Finished」这一条件）
+  注入条件 J：W 在 R6 时刻 ∉ {FINISHED}（即 :339 not Finished、:341 WaitForSingleObject 未返回 WAIT_OBJECT_0）。
+  在 J 下枚举 W 的两个可能位置与 Q 的三个可能位置，共 2×3 = 6 条交错主线：
+
+  #  | W@R6          | Q@R6   | T 推进顺序                          | 命中风险态                         | 计数
+  P1 | RUNNING_BC    | NONE   | R6→R7→R8(F=FREED)→R3              | UAF-1（对已释放 Self 调方法）      | 1
+  P2 | RUNNING_BC    | QUEUED | R6→R7→R8→R3→R4→R5(D=NIL/下一用例) | UAF-1 + POLL-1/2                  | 2
+  P3 | RUNNING_BC    | FIRED  | R6→R7→R8→R3                        | UAF-1（回调已写全局）              | 1
+  P4 | FORCEQUEUE_QUEUED | QUEUED | R6→R7→R8→R9(D=NEXT_CASE)→R5 | POLL-1/2/3（悬挂回调写下一用例）   | 2
+  P5 | FORCEQUEUE_QUEUED | FIRED  | R6→R7→R8→R9                    | POLL-1（全局计数竞态）              | 1
+  P6 | RUNNING_BC    | QUEUED | R6→R7→(R5 在 FINALLY 前)→R8      | POLL-1（G 与 :364 断言并发）        | 1
+
+  推演读数（纯逻辑计数，非运行时观测）：
+    INTERLEAVINGS_ENUMERATED        = 6
+    REACHABLE_UAF1_STATES           = 3   （P1/P2/P3：worker 持 ListenersCopy 快照且 F=FREED）
+    REACHABLE_CROSS_CASE_POLLUTION  = 5   （P2/P4/P5/P6 + P3 的全局写面）
+    REACHABLE_HANGING_WORKER        = 6   （全部 6 条：:356 丢弃引用后 W 仍非 FINISHED）
+    SAFE_JOIN_BEFORE_TEARDOWN       = 0   （J 条件下 :346-351 正常分支不可达）
+    LOCK_PROTECTING_GDIAG           = 0   （:71-73 全局无锁，:305-306 非原子）
+    REMOVELISTENER_INVALIDATES_SNAPSHOT = 0（F1：:1488 快照，:369 不可撤销）
+
+## 5 推演结论（定向、可重复、逻辑自洽）
+  在「worker 未在 bounded wait 内结束」这唯一的注入条件下，状态机给出：
+    - 3/6 条交错可达「对已释放 fixture 实例调用对象方法」的 UAF-1 态；
+    - 5/6 条交错可达跨用例污染态（全局计数/诊断回调/hook/provider）；
+    - 6/6 条交错存在悬挂 worker（:356 交所有权 + :357 丢弃引用，无 join 点）；
+    - 0/6 条能在 TearDown 前安全 join。
+  这些是**结构性可达**（由 F1 快照语义 + F2 ForceQueue 延迟 + 全局无锁共同决定），
+  不依赖特定调度运气；与 S15 审核 二.4「未注入真实挂起，不能称已实测 UAF」的限定一致。
+
+## 6 NOT_VERIFIED 声明（必须显式，防误读为实测）
+  NOT_VERIFIED = true
+  理由逐条：
+    (a) 本轮未编译、未运行 Q10Injection 测试，未启动任何 worker 线程；
+    (b) 未注入真实挂起（无阻塞/延迟注入使 :339-344 有界等待超时），
+        :353-359 超时兜底分支在全部既有证据中从未被触发；
+    (c) 既有 s15-q10-9of9.xml（9/9 过滤集、result 记 Success）只覆盖**正常路径**，
+        不能反推超时路径安全，也不能充当 UAF 实测；
+    (d) 4/5 节的读数是状态转移计数，不是 AV/异常/内存破坏的运行时观测；
+    (e) 因此显式写清：**未注入真实挂起，不能称已实测 UAF**；
+        本轮结论仅为「风险面静态可达 + 缺口登记」，线程安全与失败分支仍 NOT_VERIFIED。
+  禁止项复核：未终止用户进程、未删用例、未改判据、未缩豁免面、未操作隔离测试环境以外对象、
+    未改任何产品/测试源码。
+
+## 7 可重复入口（纯静态，可复跑得同一读数）
+  复跑 = 重新执行 s16-s165-thread-risks.txt §7 的 S1-S10 只读命令，
+  按本档 §2 状态向量 + §3 转移规则重排 §4 交错表；输入不变则 6/3/5/6/0/0 读数不变。
+  定向条件 J 与「不改源码」一致：J 是推演假设，不是对测试进程的真实注入。
+
+VERDICT（本轮裁定）：纯静态状态机反例已给出确定性读数（6 交错 / UAF 可达 3 / 污染可达 5 /
+悬挂 worker 6 / 安全 join 0）；NOT_VERIFIED=true，未注入真实挂起，不能称已实测 UAF。

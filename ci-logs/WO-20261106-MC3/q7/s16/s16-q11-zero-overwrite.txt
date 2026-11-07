@@ -1,0 +1,68 @@
+# WO-20261106-MC3 / S16 §16-A.1 Q11｜Q9 原件零覆写证明
+# 性质：新建证据（q7/s16/，s16-q11-* 前缀）；判据 = `git status` 下 Q9 原件零覆写
+# 实测时间：2026-11-07 20:46:18 +0800（date '+%Y-%m-%d %H:%M:%S %z'）
+# 执行者：开发乙
+
+## 1. 决定性判据三项的第三项
+工单 §16-A.1：`Q11_CLOSED` = 78 件索引可 `sha256sum -c` 全 OK
+  ∧ 三处订正档逐件可查 ∧ `git status` 下 Q9 原件零覆写。
+本档负责第三项，并给出第一项的哈希守恒佐证。
+
+## 2. 仓库状态实测（只读命令，未执行任何写/git 变更操作）
+  git -C /d/_Progs/02Business/DeepBase rev-parse HEAD      ⇒ 38366fcfcf28b22cb8a1c63f48a8ab777290edc6
+  git -C <repo> diff --cached --name-only | wc -l           ⇒ STAGED=0
+  git worktree list --porcelain | grep -c '^worktree '      ⇒ 15 棵（本轮未新建/未删，维持 15 棵计数）
+  [说明] 工单 §16-A 记复核基线 050ca4b4 / 派单基线 fe091f99；本轮实测 HEAD 已推进到 38366fcf，
+         属并行写入通道继续推进，按「不强行归因、如实挂账」披露，不据此改任何状态。
+
+## 3. 78 件逐件 git 状态分类（逐件可查）
+命令（cwd=q7/s14，逐行读 s14-q9-MANIFEST-sha256.txt）：
+  for p in 78 件相对路径; do
+    git -C <repo> ls-files --error-unmatch -- "ci-logs/WO-20261106-MC3/q7/s14/$p"
+    git -C <repo> status --porcelain -- "ci-logs/WO-20261106-MC3/q7/s14/$p"
+  done
+读数：
+  TOTAL                    = 78
+  GIT_TRACKED              = 0
+  GIT_TRACKED_AND_MODIFIED = 0     ← 决定性：无任何已跟踪 Q9 原件被修改
+  GIT_UNTRACKED            = 78     ← 78 件全部为未跟踪原始件（?? ）
+  OTHER                    = 0
+逐件结果见 s16-q11-78-index.txt 第 7 列（每件均标 git=UNTRACKED）。
+
+补充实测（避免误读）：
+  git -C <repo> status --porcelain -- "ci-logs/WO-20261106-MC3/q7/s14/" | grep -ci q9 ⇒ 24
+  这不是「只有 24 件 Q9 件」：git status 对未跟踪目录按目录折叠显示，
+  两个 raw 目录（29+29 件）各折叠为 1 行，故顶层 20 件 + 2 目录行 +
+  manifest 自身 + s14-q9-hint-attribution.txt + s14-q9-manifest-check.txt = 折叠后 24 行。
+  78 件的逐件判定来自上面的循环，不以折叠行数充当件数。
+  [披露] `git ls-files -- "ci-logs/WO-20261106-MC3/q7/s14/s14-q9-*"` 仅返回 1 件：
+  s14-q9-hint-attribution.txt（PARTIAL 批次，**不在 78 件 manifest 清单内**）。
+  故 78 件清单内已跟踪数 = 0 与该结果一致，二者不矛盾。
+
+## 4. 哈希守恒佐证（第一项判据）
+  cd /d/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/q7/s14
+  sha256sum -c s14-q9-MANIFEST-sha256.txt
+  ⇒ VERIFY_EXIT=0 / OK=78 / FAIL=0 / MANIFEST_LINES=78
+  ⇒ 78 件现存字节与 S14 固化时的 sha256 逐一相符，内容自固化后未被改动。
+  原始逐行输出见 s16-q11-78-verify.txt；交付索引见 s16-q11-78-index.txt。
+
+## 5. 写入面核对（本轮唯一写入目录 = q7/s16/）
+- 新建（s16-q11-* / s16-fourhex-* 前缀）：12 件 = dry-run 计划 11 件 + 事后追加 1 件
+  （并发披露档 s16-q11-concurrency-disclosure.txt，追加前核对无同名原件）；
+  清单见 s16-q11-commands.txt §0 与 s16-q11-concurrency-disclosure.txt §3。
+  并行通道另有 s16-q12-* / s16-s16* 等多件非本轮 Q11 产出，未修改/未覆写（见并发披露档 §2）。
+- 既有 s16 目录文件 `s16-baseline-recheck.txt`（7770 B，20:32）：**零改动**，不属于本轮产出。
+- 未写入 / 未覆写：主树 43 件 ` M` 在制品、四常量（noise-baseline.json /
+  pas_encoding_baseline.json / .gitignore / AGENTS.md）、任何 MANIFEST 原件、
+  q7/s14/ 与 q7/s15/ 下任何原有文件（含被订正的 3 件）、Q9 78 件原始件、
+  CodeReview 下任何既有报告、任何产品源码。
+- 未执行 git add / commit / worktree add / checkout / reset / 并入 master；staged 全程 0。
+
+## 6. 可恢复性与诚实边界
+- 78 件均为 git 未跟踪件 ⇒ **无 git 历史副本**；「可恢复」依赖现存绝对路径下的字节，
+  由 s14-q9-MANIFEST-sha256.txt 的 sha256 固定并可逐件校验。
+  可恢复绝对路径统一为：
+  /d/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/q7/s14/<manifest 相对路径>
+- 是否存在仓外第二副本、是否可从源码 blob 完整重建 raw 编译日志：NOT_VERIFIED，不冒充。
+- 结论（按判据逐项取值，非质量终局判定）：`git status` 下 Q9 原件零覆写成立
+  （已跟踪且被修改 = 0，78 件哈希守恒）。边界见 s16-q11-boundary.txt。

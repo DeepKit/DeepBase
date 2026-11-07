@@ -1,0 +1,47 @@
+# WO-20261106-MC3 / S16 / §16-A.2 Q12 ① Z:\Temp 拒绝访问复现 + 隔离修复证据
+# 执行者：开发乙  日期：2026-11-07  纪律：先复现拒绝访问，再给隔离修复；不得只改构建 TEMP 就宣称运行环境已修正
+
+## 1 复现（默认 env，真实 exe 运行；非仅写探测、非仅构建 TEMP）
+  命令：bash s16-q12-run-all.sh 第①跑
+        python s16-q12-runner.py repro-z-120s repro_z <EXE> <S16> 120 default
+  父/子 env（s16-q12-repro-z-120s.env.txt）：
+        PARENT_ENV / CHILD_ENV_ACTUAL_PROBE 均为 {"TEMP":"Z:\\Temp","TMP":"Z:\\Temp","TMPDIR":"Z:\\Temp"}
+        （env_preset=default，原样继承，未覆盖）
+  宿主写探测（本机原生环境读取工具）：
+        Set-Content 'Z:\Temp\wo-mc3-q12-probe.tmp'
+        -> System.UnauthorizedAccessException: "Access to the path 'Z:\Temp\...' is denied."
+        Z:\Temp 目录 Test-Path=True 且可列 => 拒绝的是「创建新文件」的写权限，不是盘符缺失。
+  真实 exe 逐例读数（s16-q12-repro-z-120s.diaglog.txt）：
+        TestingStarts total=5404 active=5368
+        BEGIN=1167  END=1166  PASS=1016  FAIL=4  Test ERROR=117  IGNORED=29
+        "拒绝访问" 命中 111；原因块含 [Z:\Temp\DeepBase_*] 路径
+        XML=3B(ef bb bf) 仅 BOM；TIMEOUT_SENTINEL=124；CHILD_RETURNCODE=1（被 kill，非自然退出）
+   ERROR 样本（与 S15 300s/900s 日志同形）：
+        2026-11-07 20:52:20.079  Test ERROR  Test.DeepBase.AppLifecycle.TTestAppLifecycle.AcquireSingleton_IsReentrantAndReleaseAllowsReacquire -- 拒绝访问。
+        [Z:\Temp\DeepBase_AppLifecycle_98591E46-7DFF-4EE7-B393-8A79F5213B6D]
+  => Z:\Temp 拒绝访问已在「真实运行环境的被测 exe」上复现；117 与 S15 300s EOF 口径 117 一致，
+     448/469 为其在 900s 两形态累计值（见 s16-q12-error-classifier-readings.txt）。
+
+## 2 隔离修复（子进程 env 固定，两形态真实 exe 运行）
+  命令：run-all.sh 第②③跑
+        python s16-q12-runner.py eof-240s      eof      <EXE> <S16> 240 isolated
+        python s16-q12-runner.py openpipe-240s openpipe <EXE> <S16> 240 isolated
+  子进程实际 env（.env.txt CHILD_ENV_ACTUAL_PROBE，PROBE_RC=0）：
+        eof-240s / openpipe-240s 均 = {"TEMP":"D:\\Temp","TMP":"D:\\Temp","TMPDIR":"D:\\Temp"}
+  父进程 env 仍为 {"TEMP":"Z:\\Temp",...}（未改系统级设置）=> 证明是「子进程级隔离固定」。
+  修复后两形态读数（原始 .diaglog.txt）：
+                     BEGIN   END   PASS   FAIL  TestERROR  IGNORED  拒绝访问  Z:\Temp原因块
+        eof-240s      1167   1166  1133     4       0        29        0          0
+        openpipe-240s 1167   1166  1133     4       0        29        0          0
+  对照：默认 env 117 个 Test ERROR / 111 条拒绝访问 -> 隔离 env 0 / 0；
+        PASS 1016 -> 1133（117 个环境 IO ERROR 用例转为 PASS）；
+        FAIL=4 / IGNORED=29 前后不变，属 166ff808 既存 fixture（见 new-minus-base 组2）。
+  => 环境 IO 错误归零，与 S14 240s 批次 ERROR=0 口径一致；这是运行器显式传子进程 env 的结果，
+     不是「改构建 TEMP」的宣称。
+
+## 3 结论
+  - Z:\Temp 拒绝访问：已复现（宿主写探测 + 真实 exe 运行双重，同形于 S15 历史日志）。
+  - 隔离修复：子进程 TEMP/TMP/TMPDIR 固定 D:\Temp（已验证可写），两形态真实 exe 环境 IO ERROR 归零。
+  - 环境指纹（父 env / 子 env 实际值 / 可写性 / 路径 sha 清单）：见 s16-q12-env-fingerprint.txt。
+  - 本修复只消除环境 IO 噪声，不消除全量时间截断：两形态仍 REMAIN=4238、XML 仅 BOM、
+    TIMED_OUT=true（见 s16-q12-two-shape-structure.txt）。不凑绿、不冒充 D4 闭合。

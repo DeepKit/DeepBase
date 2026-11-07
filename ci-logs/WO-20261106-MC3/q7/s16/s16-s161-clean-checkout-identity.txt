@@ -1,0 +1,73 @@
+# S16-1 干净检出身份与可复现命令 · 开发乙 · 2026-11-07
+# 性质声明：本轮为「物侧取证与可复现实验」。不改任何产品源码、不改四常量/check_build.js/gate-skip.js/.gitignore、
+#   不签 ACCEPTED、不宣称 A3 边界闭合、不覆盖 q7/s14 与 q7/s15 原件、不读/不复制/不提交真实密钥。
+# 基线 commit：fe091f99（隔离源码，branch wo/WO-20261106-MC3-s15-source，不并入 master）
+# 主树：/d/_Progs/02Business/DeepBase —— 只读
+
+## 1 干净检出身份（主树之外的独立干净目录）
+POSIX 绝对路径 : /d/_MC3_S16_clean/fe091f99_clean
+Windows 路径   : D:\_MC3_S16_clean\fe091f99_clean
+路径判定（干跑阶段已列出将写入目录与文件并确认后才执行）：
+  IN_MAIN_TREE=NO   —— 不在 /d/_Progs/02Business/DeepBase/ 前缀内，主树之外
+  UNDER_TMP=NO      —— 路径不含 .tmp 段（AGENTS LOCAL 2026-10-30 禁 .tmp 内 worktree）
+  GIT_WORKTREE=NO   —— 纯 tar 解压目录，HAS_GIT_DIR=NO；本轮未执行 git worktree add，
+                        git worktree list 计数执行前后均为 15（未改变 15 棵计数）
+  不借用旧工作树  —— 内容 100% 来自 git archive fe091f99，无工作树复制、无 ignored 前置
+
+## 2 干跑（先列后执行，确认不触碰主树）
+命令 : git archive fe091f99 | tar -t > ci-logs/WO-20261106-MC3/q7/s16/s16-s161-dryrun-filelist.txt
+原始清单 : s16-s161-dryrun-filelist.txt（5315 条 tar 条目）
+干跑读数 : TAR_ENTRIES=5315
+           Tools/UniPublisher 条目=10（3 目录 + 7 文件：3×Core/*.pas、DeepPublisher.dpr、
+             DeepPublisher.dproj、DeepPublisher.ico、Forms/DeepPublisher.MainForm.pas）
+           RES_ENTRIES=0（干跑即显示干净检出不含任何 .res）
+           ICO_ENTRIES=5（全树）
+干跑时目标根目录 /d/_MC3_S16_clean 尚不存在；证据仅写入 q7/s16，主树源码零写入。
+经上述判定确认后，才执行第 3 节的 tar -x。
+
+## 3 实际干净检出（决定性）
+cwd  : /d/_Progs/02Business/DeepBase（仅作 git archive 的源仓库；检出与编译均发生在主树外）
+命令 : mkdir -p /d/_MC3_S16_clean/fe091f99_clean
+       git archive fe091f99 | tar -x -C /d/_MC3_S16_clean/fe091f99_clean
+TAR_X_EXIT=0
+解压读数 : FILE_COUNT=4694    DIR_COUNT=622
+           HAS_GIT_DIR=NO     RES_FILE_COUNT=0（决定性：干净检出无任何 .res）
+           DCU_FILE_COUNT=0   EXE_FILE_COUNT=6（fe091f99 树内既有提交件，非本轮编译产物，见第 6 节）
+
+## 4 字节等价抽样（解压文件 git hash-object 与 fe091f99 blob OID 逐字一致）
+Tools/UniPublisher/DeepPublisher.dpr              30c10b2029c06b8e == 30c10b2029c06b8e
+Tools/UniPublisher/DeepPublisher.dproj            d2a403afd3600ae2 == d2a403afd3600ae2
+Tools/UniPublisher/DeepPublisher.ico              2116ee38f48d3404 == 2116ee38f48d3404
+Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas 5ff62ef759525cf2 == 5ff62ef759525cf2
+Features/DeepBase.Unlock.pas                      a2f9d473350d076b == a2f9d473350d076b
+Core/DeepBase.KeyManager.pas                      4ff65ef2c389e590 == 4ff65ef2c389e590
+09_工程脚本/build-gate/check_build.js             56f8103439edd1f7 == 56f8103439edd1f7
+⇒ 干净检出是 fe091f99 受控快照的字节等价副本，未混入工作树在制品。
+
+## 5 干净树 {$R *.res} 引用（原文）
+Tools/UniPublisher/DeepPublisher.dpr:9              {$R *.res}
+Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas:212 {$R *.res}
+dcc64 实测（见 s16-s161-build-debug.stdout.txt / -release）两处分别展开为：
+  dpr  -> UniPublisher.res          （取 program 声明名 UniPublisher，非文件名 DeepPublisher）
+  单元 -> DeepPublisher.MainForm.res（取单元名）
+两件在干净检出中均为 0 字节（缺失），报 E1026。
+
+## 6 编译前预置清单（无 ignored 前置）
+4694 文件 / 0 .res / 0 .dcu；6 个树内既有 .exe 为 fe091f99 历史提交件，逐件：
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-d2-clean/HB.UIShellProbe.exe
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-d3-ab-before-build/HB.UIShellProbe.exe
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-d3-clean/HB.UIShellProbe.exe
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-d3-clean-gen1-33831a6/HB.UIShellProbe.exe
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-d3-clean-hc/UIShell.R4DpiThemeAudit.exe
+  ci-logs/WO-20261019-HB-UISHELL-001/r4-d3-clean-hc-gen1-33831a6/UIShell.R4DpiThemeAudit.exe
+未预置任何 .res；未运行门禁 ensureProjectRes；未复制主树任何 ignored 文件到干净目录。
+
+## 7 编译前环境与超时
+TMP=D:\Temp  TEMP=D:\Temp  TMPDIR=D:\Temp（z:\Temp 不可写会触发 F2039；/d/Temp 已验证可写）
+timeout 300 单次上限；编译器 dcc64.exe version 37.0 @ D:\Program Files (x86)\Embarcadero\Studio\37.0\bin
+完整可复制命令 / cwd / 展开参数 / -U 搜索路径全文：s16-s161-build-commands.txt
+
+## 8 主树只读核验
+MAIN_TREE_NEW_BUILD_ARTIFACTS=0：对 Tools/UniPublisher Core Features VCL FMX Persistence Governance Tests
+  限于 maxdepth 4、mtime > 2026-11-07 20:44 的 .dcu/.exe/.res 计数为 0。
+全部构建输出（-N0 dcu / -E exe）以绝对路径指向主树外的干净检出目录；主树源码与在制品零改动。

@@ -1,0 +1,36 @@
+# S16 worktree census（只读）
+# generated=2026-11-07 20:47:25 +0800
+COUNT=15
+
+worktree D:/_Progs/02Business/DeepBase	HEAD 38366fcfcf28b22cb8a1c63f48a8ab777290edc6	branch refs/heads/master
+worktree D:/_Progs/02Business/_mc-x06-r9-20261021-095916-p5r1	HEAD 19c837f960cab6122962b79e23fb0497493ed897	branch refs/heads/codex/mc-x06-r9-20261021-095916-p5r1
+worktree D:/_Progs/02Business/_mc-x06-r9-20261021-095916-p5r2	HEAD a522c931555e891e95f9eeddc6d8fae189e6b0f5	branch refs/heads/codex/mc-x06-r9-20261021-095916-p5r2
+worktree D:/_Progs/02Business/hb-r4d7-baseline	HEAD ddc7247a2cdb62c23b5196dce3d58cc03584863d	detached
+worktree D:/_Progs/02Business/hb-r4d7-dev	HEAD 54309a16be4a0707dce225aafc37df924c5162fa	branch refs/heads/codex/hb-uishell-r4d7-delivery
+worktree D:/_Progs/02Business/wo-mc3-20261106-detach	HEAD f854cc25b15817fd97500450faa4db684131436d	detached
+worktree D:/_Progs/02Business/wo-mc3-q7-b832fe57	HEAD b832fe57005923ec26b4cb8aa9a434688eaee6b4	detached
+worktree D:/_Progs/02Business/wo-mc3-q7-ced004b	HEAD ced004b441fe0d9d9925be8a74e4e1290ce9980b	detached
+worktree D:/_Progs/02Business/wo-mc3-s12-fix	HEAD b9c3506519c754c0a391be6af3a0be3abf33fecf	detached
+worktree D:/_Progs/02Business/wo-mc3-s14-base	HEAD 166ff80823a78eb9793d240672462fb0cbe604a2	detached
+worktree D:/_Progs/02Business/wo-mc3-s14-d4	HEAD b9c3506519c754c0a391be6af3a0be3abf33fecf	detached
+worktree D:/_Progs/02Business/wo-mc3-s14-d4-base	HEAD 166ff80823a78eb9793d240672462fb0cbe604a2	detached
+worktree D:/_Progs/02Business/wo-mc3-s14-q10	HEAD fe091f99fe9c8e13cc2a167f544829f65e09f341	detached
+worktree D:/_Progs/02Business/wo-mc3-s14-q9	HEAD b9c3506519c754c0a391be6af3a0be3abf33fecf	detached
+worktree D:/_Progs/02Business/wo-mc3-s14-q9-base	HEAD 166ff80823a78eb9793d240672462fb0cbe604a2	detached
+
+== per-tree dirty counts ==
+38366fcf dirty=480 D:/_Progs/02Business/DeepBase
+NA dirty=0 D:/_Progs/02Business/_mc-x06-r9-20261021-095916-p5r1
+NA dirty=0 D:/_Progs/02Business/_mc-x06-r9-20261021-095916-p5r2
+ddc7247a dirty=0 D:/_Progs/02Business/hb-r4d7-baseline
+54309a16 dirty=2153 D:/_Progs/02Business/hb-r4d7-dev
+f854cc25 dirty=2 D:/_Progs/02Business/wo-mc3-20261106-detach
+b832fe57 dirty=0 D:/_Progs/02Business/wo-mc3-q7-b832fe57
+ced004b4 dirty=0 D:/_Progs/02Business/wo-mc3-q7-ced004b
+b9c35065 dirty=0 D:/_Progs/02Business/wo-mc3-s12-fix
+166ff808 dirty=0 D:/_Progs/02Business/wo-mc3-s14-base
+b9c35065 dirty=0 D:/_Progs/02Business/wo-mc3-s14-d4
+166ff808 dirty=0 D:/_Progs/02Business/wo-mc3-s14-d4-base
+fe091f99 dirty=0 D:/_Progs/02Business/wo-mc3-s14-q10
+b9c35065 dirty=0 D:/_Progs/02Business/wo-mc3-s14-q9
+166ff808 dirty=0 D:/_Progs/02Business/wo-mc3-s14-q9-base

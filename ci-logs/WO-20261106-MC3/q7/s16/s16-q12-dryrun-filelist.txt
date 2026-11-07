@@ -1,0 +1,75 @@
+# WO-20261106-MC3 / S16 / §16-A.2 Q12 补证令 · 写入前干跑（将新建文件清单 · 定稿）
+# 执行者：开发乙（独立完成，不提问、不上报）  平台：Windows 10 Pro + Git Bash
+# 时间：2026-11-07 20:3x +0800
+# 目标目录：D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/q7/s16/
+# 前缀：s16-q12-*  （唯一允许写入目录；主树只读；不触碰 q7/s14/、q7/s15/ 任何原件与 MANIFEST）
+
+## 说明
+本清单在任何 s16-q12-* 实质证据写入之前，先在终端以纯回显方式干跑列出（初版）。
+本档为定稿；与终端初版的差异显式披露在文末「差异披露」，无静默新增。
+共 39 件，分四类：文本/证据档 12、脚本/可复跑入口 4、运行器原始证据 21、逐例/归因机器可读 2。
+
+## A 文本 / 证据档（12）
+s16-q12-dryrun-filelist.txt
+s16-q12-env-fingerprint.txt
+s16-q12-ztemp-reproduce.txt
+s16-q12-error-classifier-readings.txt
+s16-q12-two-shape-structure.txt
+s16-q12-per-case-enumeration.txt
+s16-q12-new-minus-base.txt
+s16-q12-stdin-markers.txt
+s16-q12-commands.txt
+s16-q12-disclosure.txt
+s16-q12-verdict.txt
+s16-q12-MANIFEST-sha256.txt
+
+## B 脚本 / 可复跑入口（4）
+s16-q12-runner.py
+s16-q12-error-classifier.py
+s16-q12-attribute.py
+s16-q12-run-all.sh
+
+## C 运行器原始证据（3 形态 × 统一 7 件套 = 21）
+# 形态1 repro-z-120s：默认 env（TEMP=TMP=z:\Temp）复现 Z:\Temp 拒绝访问，stdin=DEVNULL，上限 120s
+s16-q12-repro-z-120s.stdout.txt
+s16-q12-repro-z-120s.exit.txt
+s16-q12-repro-z-120s.timeout.txt
+s16-q12-repro-z-120s.env.txt
+s16-q12-repro-z-120s.diaglog.txt
+s16-q12-repro-z-120s.xml
+s16-q12-repro-z-120s.timing.txt
+# 形态2 eof-240s：隔离 env（TEMP/TMP/TMPDIR=D:\Temp），stdin=DEVNULL，上限 240s
+s16-q12-eof-240s.stdout.txt
+s16-q12-eof-240s.exit.txt
+s16-q12-eof-240s.timeout.txt
+s16-q12-eof-240s.env.txt
+s16-q12-eof-240s.diaglog.txt
+s16-q12-eof-240s.xml
+s16-q12-eof-240s.timing.txt
+# 形态3 openpipe-240s：隔离 env，stdin=PIPE 永不写永不关，上限 240s
+s16-q12-openpipe-240s.stdout.txt
+s16-q12-openpipe-240s.exit.txt
+s16-q12-openpipe-240s.timeout.txt
+s16-q12-openpipe-240s.env.txt
+s16-q12-openpipe-240s.diaglog.txt
+s16-q12-openpipe-240s.xml
+s16-q12-openpipe-240s.timing.txt
+
+## D 逐例 / 归因机器可读（2）
+s16-q12-per-case.tsv
+s16-q12-new-minus-base.tsv
+
+## 差异披露（相对终端初版干跑输出）
+- 初版把 repro-z-120s 列为 6 件（漏 .timing.txt）。运行器按统一 7 件套产出，本定稿补齐
+  s16-q12-repro-z-120s.timing.txt；eof/openpipe 初版已列 .timing.txt，三者口径统一。
+- 初版曾考虑 .xml.meta.txt（XML 完整性元档）；定稿取消，改由静态分析直接读 .xml 原件
+  在 s16-q12-two-shape-structure.txt 内复算，不新增文件。
+- 除以上两点，无其它新增、无删除；不产生任何 s16-q12- 前缀之外的文件。
+
+## 禁令自检（写入前声明，全真）
+git add/commit/checkout/reset/并入 master = false
+git worktree add（维持 15 棵）= false
+改产品源码 / 删测试 / 改 run_tests.ps1 判据 = false
+覆写 q7/s14/、q7/s15/ 原件 / MANIFEST / 43 件在制品 / 四常量 / .gitignore = false
+过滤集（9/9、26/26、31/31）冒充全量 = false
+伪造完整 XML / 凑绿 / 自报 PASS·全绿·ACCEPTED = false

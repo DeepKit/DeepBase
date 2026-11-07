@@ -1,0 +1,59 @@
+# WO-20261106-MC3 / S16 / §16-A.2 Q12 ① 环境指纹（固定子进程 TEMP/TMP/TMPDIR）
+# 执行者：开发乙  平台：Windows 10 Pro + Git Bash
+# 时点：父 env 探测 2026-11-07 20:37 +0800；三形态运行 20:53:21 ~ 21:03:26 +0800
+
+## A 父进程 env（宿主原生环境读取，Machine / User / Process 三级）
+  TEMP   : Machine=[z:\Temp]  User=[z:\Temp]  Process=[z:\Temp]
+  TMP    : Machine=[z:\Temp]  User=[z:\Temp]  Process=[z:\Temp]
+  TMPDIR : Machine=[]  User=[]  Process=[z:\Temp]
+  Git Bash 回显：TEMP=Z:\Temp  TMP=Z:\Temp  TMPDIR=Z:\Temp（大小写归一，同一路径）
+  运行器 PARENT_ENV（三形态 .env.txt 逐字一致）：
+    {"TEMP": "Z:\\Temp", "TMP": "Z:\\Temp", "TMPDIR": "Z:\\Temp"}
+  => 本机当前 TEMP=TMP=z:\Temp 与工单描述一致，未改任何系统级/用户级环境变量。
+
+## B 子进程实际 env（运行器显式固定 + 同 env 探测进程回显）
+  ISOLATED_TMP = D:\Temp（工单 §16-A.2 / 方法纪律钦定值；S14 240s 批次已验证可写值）
+  构造：child_env = os.environ.copy()；env_preset=isolated 时 TEMP/TMP/TMPDIR := "D:\\Temp"；
+        env_preset=default 时原样继承（z:\Temp），仅用于复现，不覆盖。
+  .env.txt 三方指纹（父 env / 构造 env / 同 env 探测进程回显，PROBE_RC=0）：
+    repro-z-120s   CHILD_ENV_ACTUAL_PROBE = {"TEMP":"Z:\\Temp","TMP":"Z:\\Temp","TMPDIR":"Z:\\Temp"}
+    eof-240s       CHILD_ENV_ACTUAL_PROBE = {"TEMP":"D:\\Temp","TMP":"D:\\Temp","TMPDIR":"D:\\Temp"}
+    openpipe-240s  CHILD_ENV_ACTUAL_PROBE = {"TEMP":"D:\\Temp","TMP":"D:\\Temp","TMPDIR":"D:\\Temp"}
+  探测进程以同一 child_env 启动 `python -c "import os;print(...)"` 回显自身 os.environ，
+  非运行器构造侧自述，可独立复跑（s16-q12-runner.py）。
+  结论：两形态子进程实际 env 已固定为 D:\Temp；父进程 env 仍 Z:\Temp。
+
+## C 可写性探测（先复现拒绝访问，再确认隔离路径可写）
+  Z:\Temp：盘符 Z: 存在（Root=Z:\，Used/Free 正常）；Test-Path('Z:\Temp')=True；目录可列
+    （含 .tmp* 子目录）；但写新文件
+      Set-Content 'Z:\Temp\wo-mc3-q12-probe.tmp'
+    -> System.UnauthorizedAccessException: "Access to the path 'Z:\Temp\wo-mc3-q12-probe.tmp' is denied."
+    => 拒绝访问已复现（可列可读、不可创建，ACL/写权限拒绝，非盘符缺失）。
+  D:\Temp：盘符 D: 存在；Test-Path('D:\Temp')=True；
+      Set-Content 'D:\Temp\wo-mc3-q12-probe.tmp' -> OK
+      Bash: printf 'q12' > /d/Temp/wo-mc3-q12-wprobe.tmp -> WRITE_DTEMP_BASH=OK
+    => 已验证可写隔离路径。
+  宿主旁证：宿主 safe-delete 钩子试图 mkdir 'z:\Temp\codebuddy-safe-delete-bulk\<hash>' 亦 EPERM，
+    与 z:\Temp 写拒绝同源（见 s16-q12-disclosure.txt §3），进一步坐实环境根因。
+
+## D 路径 sha / 清单（取证时点 2026-11-07 20:59:37 +0800）
+  D:\Temp 顶层清单 sha256（文件名 LC_ALL=C 排序）
+    = f5e8dcac5d67317f74c07e864abc96b655c077efaa2b2d539ae4256a5fd18a83
+    注：D:\Temp 为共享系统临时区（含大量 autofix-scen-* 等他方产物），清单随时点变动，
+        仅作本时点指纹；本轮不声称其为专用隔离目录——隔离语义相对 z:\Temp 不可写而言，
+        且为工单钦定 / S14 240s 已验证的同口径值，保证可与父基线按相同配置对照。
+  路径字符串 sha256：
+    'D:\Temp' = 7ce1feff7b9990c46078ded03a20e4add56ff8e6cbf8a1412595032fe572de51
+    'z:\Temp' = e1e19dd52b66fd3451623548a51b1694a8555fc25ec24d008a54302aa8469a80
+  目标树 EXE sha256（wo-mc3-s14-d4 @ b9c35065）
+    = 19d03302d144ad57eca7be9890e011afeeba7f03e9346a226a43729b437fcb78  (52,657,152 B)
+  父基线 EXE sha256（wo-mc3-s14-base @ 166ff808）
+    = ddd9bc9ba1b2662011911e88d4b5d219ca78da931005838c9c3be572f1651b8c  (52,435,968 B)
+  三形态 .env/.exit/.timeout/.timing/.stdout/.xml/.diaglog 七件套逐件见 s16-q12-MANIFEST-sha256.txt。
+
+## E 固定声明（Q12 ① 结论）
+  两形态（eof-240s / openpipe-240s）子进程 TEMP/TMP/TMPDIR 已固定为已验证可写的 D:\Temp，
+  由 s16-q12-runner.py 显式传 env 给 Popen，不依赖父进程 env、不依赖构建期 TEMP；
+  父 env / 子 env 实际值 / 可写性探测 / 路径 sha 清单 / 真实 exe 运行读数五重证据齐备。
+  仅改构建 TEMP 不等于运行环境已修正——本轮以「子进程实际 env + 真实 exe 逐例读数」双重佐证，
+  复现与修复对照见 s16-q12-ztemp-reproduce.txt。

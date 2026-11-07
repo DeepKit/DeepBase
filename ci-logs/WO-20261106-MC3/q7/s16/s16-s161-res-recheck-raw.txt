@@ -1,0 +1,102 @@
+# S16-1 资源清单复算原始读数 · 开发乙 · 2026-11-07 20:56:37 +0800
+# 基线 commit: fe091f99 | 工作树: 主树只读
+
+## [1] 命令: git ls-tree -r fe091f99 | grep -i '\.res$'  (全仓读数)
+(0 命中: 空)
+COUNT=0
+
+## [2] 命令: git grep -n '{$R' fe091f99 -- Tools/UniPublisher
+fe091f99:Tools/UniPublisher/DeepPublisher.dpr:9:{$R *.res}
+fe091f99:Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas:212:{$R *.res}
+
+## [3] fe091f99 全仓 {$R *.res} 计数
+COUNT=24
+
+## [4] DeepPublisher.dproj 版本/图标/manifest/配置需求行
+4:    <MainSource>DeepPublisher.dpr</MainSource>
+5:    <Icon_MainIcon>DeepPublisher.ico</Icon_MainIcon>
+7:    <Config Condition="'$(Config)'==''">Debug</Config>
+8:    <ProjectName Condition="'$(ProjectName)'==''">UniPublisher</ProjectName>
+69:    <SanitizedProjectName>UniPublisher</SanitizedProjectName>
+71:    <VerInfo_Locale>2052</VerInfo_Locale>
+72:    <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
+77:    <BT_BuildType>Debug</BT_BuildType>
+78:    <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
+79:    <VerInfo_Keys>CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=;ProgramID=com.embarcadero.$(MSBuildProjectName)</VerInfo_Keys>
+80:    <VerInfo_Locale>1033</VerInfo_Locale>
+81:    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
+89:    <BT_BuildType>Debug</BT_BuildType>
+90:    <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
+91:    <VerInfo_Keys>CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProgramID=com.embarcadero.$(MSBuildProjectName);ProductName=$(MSBuildProjectName);ProductVersion=1.0.0.0;Comments=</VerInfo_Keys>
+92:    <VerInfo_Locale>1033</VerInfo_Locale>
+93:    <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
+96:    <DCC_Define>RELEASE;$(DCC_Define)</DCC_Define>
+108:    <DCC_Define>DEBUG;$(DCC_Define)</DCC_Define>
+121:    <DelphiCompile Include="$(MainSource)">
+122:      <MainSource>MainSource</MainSource>
+145:          <Source Name="MainSource">DeepPublisher.dpr</Source>
+
+## [5] 工作树 ignored .res 逐件 (git ls-files --others --ignored --exclude-standard | grep -i '\.res$')
+BYTES=154792  c6428415b5a67526f4fabf3da8c26971a6c81bbfc2bc6a782a3af3e8ca25c268 *.tmp/pagerepro/PageRepro.res
+BYTES=664  7aedce06259b58e4f70b38e2039109d18b70bc5bf9026e7e43d821d8e6708937 *.tmp/projtest/DeepBaseCore.res
+BYTES=152412  326483b74fa228a2a5507acf537519f0df45080bf4eafd646b3578f95adabf8b *.tmp/projtest/TestWin64.res
+BYTES=152412  1e4afed2e69555560cfcacfa4303c9723a5452866288bce672839ea174a879b5 *.tmp/projtest2/TestWin64b.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *DeepBaseCommerce.res
+BYTES=664  7aedce06259b58e4f70b38e2039109d18b70bc5bf9026e7e43d821d8e6708937 *DeepBaseCore.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *DeepBaseFMX.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *DeepBaseFeatures.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *DeepBasePersistence.res
+BYTES=3164  86623ce3b60332692a35e744b60363641005a059f3b09d8ebb1f304ea8574ced *DeepBaseRun/DeepBaseRun.res
+BYTES=688  f96d52486f5843016130262707f4f89f1ff7196aca261dbe48b9e77dfc3fbd26 *DeepBaseServices.res
+BYTES=588  01f3b4a0941552ac1105365e220c455fb8aec7f9520add8c389247bec8b3a868 *DeepBaseVCL.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *DeepFlow/Source/DeepFlow.res
+BYTES=2668  6259f09c1f561f0908e5c3f6d888c3c731f78a68b7537d53e1c6efae45506256 *Examples/AIErrorHandlerDemo/AIErrorHandlerDemo.res
+BYTES=2488  8ac0d4ac4e1e07a575b083f7fe366317154cf9eaa49448b64480f89df7f8d9ff *Examples/AutoFixDemo/AutoFixDemo.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Examples/DataBindingDemo/DataBindingDemo.res
+BYTES=96  09240938963606cd80ba7826059167fb3dce844d613aa93a2121f5cce163dcb6 *Examples/FullDemo/FullDemo.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Examples/MVVMDemo/MVVMDemo.res
+BYTES=96  09240938963606cd80ba7826059167fb3dce844d613aa93a2121f5cce163dcb6 *Examples/Phase0Demo/Phase0Demo.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Examples/Templates/CRUDApp/CRUDApp.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Examples/Templates/DataAnalyzer/DataAnalyzer.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Examples/Templates/DocManager/DocManager.res
+BYTES=2524  fad010db92ba94c0b1892f264a21becbe68ef44d321ffebc2c9161d807123336 *Examples/VCLDeepShellDemo/VCLDeepShellDemo.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Tests/Acceptance/DeepBaseAcceptanceTest.res
+BYTES=676  deb75b5f134c9c6c61a8cb7796a293cc934ab6ff94b78be5ec9591fac10caa82 *Tests/AutoFix/Fixtures/AutoFixHarness.res
+BYTES=152412  1e4afed2e69555560cfcacfa4303c9723a5452866288bce672839ea174a879b5 *Tests/DeepBaseTests.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Tests/GUI/DeepBaseGUITests.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Tests/Stress/DeepBaseStressTests.res
+BYTES=656  4abca0258ca4cea53b57d2bdf7de9d0b1cce6efc30adcc6a5a7d3185a5f89a64 *Tools/CLI/DeepBase.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Tools/LogAnalyzer/LogAnalyzer.res
+BYTES=2476  504927853edceba02bbb36fb9e18d61aabb68e65602f086910cd861f85af882b *Tools/SeedTool/SeedTool.res
+BYTES=2464  5e137b0fef4e046f7f5aa5f59eab3798d7649bcae58bcd2f8054bfd94169c18e *Tools/Studio/Studio.res
+BYTES=676  019e522a5688121e97a2da9b090ebfe753c615a32e9010101a52fd9ea79bf0ac *Tools/Tray/DeepBaseTray.res
+BYTES=2500  30f0debe39e827578ecc6fd43676eab268352068880575e85d9ca74738ef8098 *Tools/UniPublisher/DeepPublisher.res
+BYTES=2512  e56c67958e26e3cfc64337f9a7f66ef7d7d83de6f6133cddb76de41f984cc1a8 *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/proj/HBThemeGallery.res
+BYTES=2524  b4c7ff0bd8e9ed471dd18d12f593f5202a8f0b48ce9e885540e64c6f9d33f6e7 *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/proj/HBUIShellGallery.res
+BYTES=676  c5bdedf9e8c808f1c7d09281e9ea03967b8e9770a3173afe905669d44baa6c83 *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/proj/HBUIShellProbe.res
+BYTES=152992  f46a964d2e05c89964c99de7239aac2a77890cec2871042a6b571f47bbd94330 *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/proj/UIShellP1Audit.res
+BYTES=153040  b04e0376c2f39a4307d76fc86ca39eb97f641d7d7f2a9e350c985abf1e822792 *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/proj/UIShellR1BoundaryAudit.res
+BYTES=154828  07e1bbf149bfd8be0ec385d8d93f801460af3603d7b0c05b5faf90692c53fe4f *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/proj/UIShellR3Audit.res
+BYTES=154828  e1f49877027a505e49ace93024246c012a346f8d1255278deace04dd28014a73 *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/proj/UIShellR4Audit.res
+BYTES=153064  ff514bec529c8fdf2f28aae85030d2a15d438e8148f937f58f2d0ae87ab965cf *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/proj/UIShellR4DesktopChoiceAudit.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/w64test/W64Probe.res
+BYTES=96  79c6038fb6bafca6ddfb4aba58abedcf8fbb75ae4e98c734397a66884c568678 *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-gate/test-w64/W64Probe.res
+BYTES=96  79c6038fb6bafca6ddfb4aba58abedcf8fbb75ae4e98c734397a66884c568678 *ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-retest-20261024/msbuild-recheck/W64Probe.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *dclDeepBaseCore.res
+BYTES=32  5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *dclDeepBaseFMX.res
+BYTES=676  29fbaff1e377575c6866a28d9775f6c32b0ba03bcc2997e20f34c4b75f11a53d *dclDeepBaseVCL.res
+BYTES=154792  b0ff61ce069576958b84ee58fbb5bae4b4b4127a312acef75f461d8dd217c6dc *doQry/prjDoQry.res
+TOTAL_IGNORED_RES=49
+
+## [6] 工作树 Tools/UniPublisher/ 下全部 .res
+-rw-r--r-- 1 fuyi.it 197121 2500 May 28 14:59 Tools/UniPublisher/DeepPublisher.res
+30f0debe39e827578ecc6fd43676eab268352068880575e85d9ca74738ef8098 *Tools/UniPublisher/DeepPublisher.res
+
+## [7] s15 原件 s15-n10/n11-empty-res.sha256.txt 复算引用
+5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Tools/UniPublisher/Forms/DeepPublisher.MainForm.res
+5e743f477333066c29c3742cc8f9f64a8cb9c54b71dbc8c69af5025d31f8c121 *Tools/UniPublisher/UniPublisher.res
+
+## [8] 干净检出 dcc64 实测 {$R *.res} 展开缺件名 (DEBUG/RELEASE stdout)
+Error: E1026 File not found: 'DeepPublisher.MainForm.res'
+Error: E1026 File not found: 'UniPublisher.res'
+(RELEASE 同)

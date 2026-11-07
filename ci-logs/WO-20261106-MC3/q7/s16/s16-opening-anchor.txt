@@ -1,0 +1,24 @@
+# S16 开工锚点复算（第三次状态锚点差异，显式登记）
+# generated=2026-11-07 20:44:09 +0800
+USER_BRIEFED_BASE=050ca4b4
+MEASURED_HEAD=38366fcfcf28b22cb8a1c63f48a8ab777290edc6 @ 2026-11-07 17:10:19 +0800 docs(audit+order): 20261107 MC3 S15/S16 签发件零信任复核 ACCEPTED WITH CORRECTIONS，第二次状态错配披露与 §16-A 同轮补正
+  => 通报基线之后又前进 1 笔（§16-A 同轮补正 38366fcf），非源码缺陷，不静默吞掉
+STAGED_COUNT=0
+DIFF43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+MODIFIED_COUNT=43
+UNTRACKED_COUNT=21660
+WORKTREE_COUNT=15
+NOISE_SHA=0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc
+PAS_ENC_SHA=1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab
+GITIGNORE_SHA=6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3
+AGENTS_SHA=6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5
+ISO_HEAD=fe091f99fe9c8e13cc2a167f544829f65e09f341
+ISO_STATUS_LINES=0
+ISO_F3_REF=* (no branch)|  wo/WO-20261106-MC3-s15-source|
+TEMP=z:\Temp TMP=z:\Temp TMPDIR=z:\Temp
+
+=== Publisher .res 在隔离树的实测（S16-1 保全） ===
+32 /d/_Progs/02Business/wo-mc3-s14-q10/Tools/UniPublisher/DeepPublisher.res
+32 /d/_Progs/02Business/wo-mc3-s14-q10/Tools/UniPublisher/Forms/DeepPublisher.MainForm.res
+32 /d/_Progs/02Business/wo-mc3-s14-q10/Tools/UniPublisher/UniPublisher.res
+  复核件登记 1 件 2500 B，与本树 3 件 32 B 口径不同 => 序侧挂账，不消解外生依赖结论

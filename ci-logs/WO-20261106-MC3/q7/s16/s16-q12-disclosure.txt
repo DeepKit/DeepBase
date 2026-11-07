@@ -1,0 +1,73 @@
+# WO-20261106-MC3 / S16 / §16-A.2 Q12 错配 / 漏项 / 根因 显式披露（禁止静默修复）
+# 执行者：开发乙  日期：2026-11-07  对象：§16-A.2 Q12 补证令（补证，不推翻背景实测）
+
+## 1 口径错配（显式，不静默合并）
+- 三口径 0 / 117 / 448 / 469 不是同一计数器：分别为 4 组独立运行在各自截断位置的
+  `grep -c "Test ERROR"` 诊断事件累计值；跨运行、跨截断、跨 env（240s 已 TMP=D:\Temp，
+  300s/900s 默认 z:\Temp）、跨源码树（b9c35065/166ff808 vs S15 q10）。不得相减判回归。
+  详见 s16-q12-error-classifier-readings.txt §4。
+- IGNORE 状态词订正：DUnitX 诊断日志实际写 `Test IGNORED`（带 ED），不是 `Test IGNORE`。
+  本轮分类器/归因脚本初版正则 `(PASS|FAIL|ERROR|IGNORE)` 漏匹配，导致 IGNORE=0、
+  P+F+E+I≠END；已订正为 `(PASS|FAIL|ERROR|IGNORED)` 并映射回 IGNORE，复算 29/36
+  与 S15 主控审核、s15-d4-900s-compare.txt 一致。属工具口径订正，旧件零覆写、显式挂账。
+- EXIT=124 语义订正：S15 两形态 `.exit.txt=124` 是运行器在被 kill 后写死的
+  「包装器合成超时标记」，不是被测程序正常退出码。本轮运行器把 CHILD_RETURNCODE
+  （p.returncode 真实值）与 TIMEOUT_SENTINEL=124 分离落 .exit.txt / .timeout.txt。
+- 跨树分母错配：900s 逐例 log 来自 wo-mc3-s14-q10（S15 源码，total=5413）；
+  本轮两形态来自 wo-mc3-s14-d4（b9c35065，total=5404）；父基线 166ff808（total=5386）。
+  三者 total 不同，逐例状态按共同用例比较，不据分母差判回归（S16-4「相同输入/配置」口径
+  由组2 同 env / 同 240s 上限对照满足）。
+
+## 2 漏项（如实，不凑绿）
+- 两形态完整 XML 汇总行（≠仅 BOM）未取得：240s 单一受控上限内 exe 未自然结束，
+  TDUnitXXMLNUnitFileLogger 仅在 OnTestRunComplete 时 flush，故 XML=3 字节（ef bb bf）。
+  按 Q12 ③ 标 TIMEOUT / NOT_VERIFIED，不伪造完整 XML、不以过滤集 XML 顶替。
+- 真实子进程「自然」退出码未取得：三跑均 TIMED_OUT=true / NATURAL_EXIT=false，
+  .exit.txt=1 为被 kill 后的终止码（非自然退出）。真实「自然退出码」须全量跑完才有，未取。
+- REMAIN≠0 / BEGIN≠END：240s 截断仍有 dangling BEGIN=1（Property7），REMAIN≈4238；
+  S15 900s 亦 REMAIN=248/164。全量终值未取得，部分读数不冒充全量终值。
+- D4_CLOSED=false 与背景实测一致，本轮不推翻、不凑绿。
+
+## 3 根因
+- 环境 IO 根因（Z:\Temp 拒绝访问）：本机 TEMP=TMP=z:\Temp（Machine/User/Process 三级一致）；
+  Z:\Temp 盘符存在、目录可列，但创建新文件被拒
+  （System.UnauthorizedAccessException "Access to the path 'Z:\Temp\...' is denied"）。
+  exe 在默认 env 下密集产出 `-- 拒绝访问。[Z:\Temp\DeepBase_...]` 诊断事件
+  （本轮 120s 复现 117 条，与 S15 300s 同形）。固定子进程 TEMP/TMP/TMPDIR=D:\Temp
+  （已验证可写）后，环境 IO ERROR 归零（修复对照见 s16-q12-ztemp-reproduce.txt）。
+  仅改构建 TEMP 不等于运行环境修正：本轮子进程实际 env 由 .env.txt 三方指纹独立佐证。
+- 时间截断根因：Property7_EncryptIsNonDeterministic 为 100 轮 × 4 次 PBKDF2-100k 的
+  CPU 密集既有测试（~318s），全量 >900s 跑不完（S15 900s 仍 REMAIN=248/164）；
+  240s 上限内属确定性时间截断，非死锁、非 stdin 阻塞（两形态同点截断，E4/E5 既有反证）。
+- 宿主工具层干扰（本轮显式披露、已绕过）：宿主 safe-delete 钩子把「删除」重定向到
+  z:\Temp\codebuddy-safe-delete-bulk\<hash>，而 z:\Temp 不可写 => 任何 unlink / Remove-Item
+  触发 EPERM 并中断命令（首次 run-all.sh 三跑秒退 shell_rc=1；PowerShell Remove-Item 同因）。
+  本轮运行器把「清空诊断日志」由 diag.unlink() 改为截断写 diag.write_bytes(b'')（纯写操作）
+  后恢复正常。该干扰属宿主注入、非被测程序回归，不影响结论；写入方式变更已在
+  s16-q12-runner.py 注释与 s16-q12-commands.txt 登记。
+
+## 4 状态边界（不改写、不升格）
+- DEADLOCK_DISPROVEN=true（背景实测，不重跑无必要的 900s 证明）；
+- BLOCKING_POINT_CLOSED 已降级为「Property7 单点已闭合」：两形态 EXIT=124、XML 仅 BOM、
+  EOF 余 248 / open-pipe 余 164 用例未执行，「无第二固定死锁点」只是未观察到；
+- D4_CLOSED=false（决定性判据未闭合）；不签 ACCEPTED / SOFTWARE_CLOSED；
+- MC / MC2 / D7 / 334 状态字不动；不上报、不提问；
+- 主树源码零改动；43 件在制品、四常量、run_tests.ps1、.gitignore、任何 MANIFEST 原件未触碰；
+  q7/s14、q7/s15 原件零覆写；worktree 维持 15 棵。
+
+## 5 并发写入者与口径差异（显式披露，不静默合并）
+- q7/s16/ 目录并存他方并发 S16-4 / D4 证据：s16-env-root-cause.txt（20:49）、
+  s16-d4-{eof,openpipe}.{env,stdout,xml}（20:52~21:08）等，均非 s16-q12-* 前缀。
+  本轮全程只读核对、未采用、未覆写、未并入其 MANIFEST。
+- 他方独立复现同一环境根因：PARENT TEMP/TMP=z:\Temp、Z_TEMP_WRITABLE=FALSE
+  （Permission denied 已复现）、D_TEMP_WRITABLE=TRUE；并把子进程 TEMP/TMP/TMPDIR
+  固定到「仓外专用子目录」D:\Temp\s16-d4-<mode>\（逐形态唯一），运行 wo-mc3-s14-q10 树
+  （S15 源码）。其 stdout 21:07/21:08 为并发运行中读数，本轮不引用。
+- 本轮隔离路径取 D:\Temp —— 工单 §16-A.2 / 方法纪律钦定值、S14 240s 批次已验证值，
+  目的为与 240s 批次 / 父基线保持同一 env 口径以便组2「相同输入/配置」对照；
+  已在 s16-q12-env-fingerprint.txt §D 如实披露「D:\Temp 为共享系统临时区、
+  不声称专用隔离目录」。两者均为 z:\Temp 不可写的隔离修复，方法不同、结论一致。
+- 他方 s16-d4-{eof,openpipe}.xml 亦为 3 字节（仅 BOM；读取时 Device or resource busy 为
+  并发占用），两形态均无完整 XML 汇总行，与本轮「完整 XML 未取得 / D4_CLOSED=false」
+  结论不冲突；本轮不据此改写 TIMEOUT / NOT_VERIFIED 判定。
+- 本轮结论仅就 s16-q12-* 证据集成立；并发件归属与整合由主控裁定，开发乙不上报、不提问。

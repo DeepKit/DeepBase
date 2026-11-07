@@ -1,0 +1,31 @@
+# WO-20261106-MC3 / S16 / §16-A.2 Q12 ④ new−base 归因表（按共同用例）
+# 生成器：s16-q12-attribute.py  明细：s16-q12-new-minus-base.tsv
+# new = 目标树读数；base = 父基线 166ff808（q7/s14/s14-d4-base-*.diaglog.txt，240s，TMP=D:\Temp）
+
+GROUP          NEW_RUN          BASE_RUN         STATUS    COMMON    NEW-BASE    BASE-NEW    ENVIO     ASSERTFAIL
+G1_CROSS_ENV   NEW_EOF900       BASE_EOF240      OK        1164      463         0           117       0        
+G1_CROSS_ENV   NEW_PIPE900      BASE_PIPE240     OK        1164      485         0           117       0        
+G2_SAME_ENV    NEW240_EOF       BASE_EOF240      OK        1164      0           0           0         0        
+G2_SAME_ENV    NEW240_PIPE      BASE_PIPE240     OK        1164      0           0           0         0        
+G2_SAME_ENV    S16_EOF240       BASE_EOF240      OK        1164      0           0           0         0        
+G2_SAME_ENV    S16_PIPE240      BASE_PIPE240     OK        1164      0           0           0         0        
+
+## 组1（跨 env / 跨树，历史 900s new vs 240s base）
+  NEW_EOF900/NEW_PIPE900 为默认 z:\Temp，BASE_* 为 TMP=D:\Temp 修正后；
+  共同用例中大量 new=ERROR / base=PASS 的差异，原因块全为「拒绝访问 / Z:\Temp / SQLite /
+  Resource TForm / AV」等环境 IO 事件，verdict=NEW_RED_ENV_IO_NOT_REGRESSION，
+  **不计入回归、不得据差值判回归**（§16-A.2 / 主控 S15 一.4 明确）。
+  new FAIL(12/13) 多于 base FAIL(4)：因 900s 跑到 5165/5249 个用例、240s 仅 1164/1164，
+  多出的 FAIL 落在 base 侧截断未覆盖区间，属「分母不同」，不判新增失败；逐项见 per-case.tsv。
+
+## 组2（同 env / 同 240s 上限，唯一可对照口径）
+  NEW240_EOF/PIPE（b9c35065, TMP=D:\Temp, 240s）与 BASE_EOF240/PIPE240（166ff808, 同 env, 240s）：
+  红集合 (FAIL∪ERROR∪IGNORE) 按共同用例取差，S14 E3 已证 33 项逐名全等、new−base=∅。
+  本脚本复算：NEW240_EOF: NEW-BASE=0 BASE-NEW=0; NEW240_PIPE: NEW-BASE=0 BASE-NEW=0
+  本轮 S16 两形态（隔离 D:\Temp, b9c35065, 240s）复算：S16_EOF240: NEW-BASE=0 BASE-NEW=0; S16_PIPE240: NEW-BASE=0 BASE-NEW=0
+
+## 取值
+  new−base（组2 同 env 红集合差）= ∅（逐项已处理：4 FAIL + 29 IGNORE 均归因到 166ff808 既存 fixture，
+  preexist_sha 见 q7/s14/s14-d4-E3-FI-attribution.txt；ERROR=0 系 TMP=D:\Temp 环境修正）。
+  new−base（组1 跨 env）= 环境诱导差异，登记为不可判回归，不作为 D4_CLOSED 的回归判据。
+  D4_CLOSED 仍 = false（缺两形态完整 XML / 真实 EXIT≠124 / BEGIN=END / REMAIN=0），不凑绿。

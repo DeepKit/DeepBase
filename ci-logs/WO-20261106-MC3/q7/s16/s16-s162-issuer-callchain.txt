@@ -1,0 +1,113 @@
+# S16-2 真实调用链 / 抛错路径 / 未解锁行为 · 开发乙（只读静态取证）
+# 对象提交：fe091f99；源码一律由 `git show fe091f99:<path>` 只读取得，不改源码
+# 真实路径：Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas（工单简写省略 Forms/，见 zeros-hit 档 4.1）
+# 依据：S16 派单 §一 S16-2 行 / 主控复核件 §2 S16-2 行 / S15 审核 二.2
+
+## A 签发侧真实调用链（逐层，行号取自 fe091f99）
+
+A1 触发入口  BtnGenerateUnlockClick  —— MainForm.pas:1417-1447
+    Prod := Trim(edtProductCode.Text); 若空则 SetStatus 后 Exit
+    case cmbUnlockLevel.ItemIndex -> Level(ulFree/ulFollow/ulShare)
+    Code := TPublisherUnlockIssuer.Issue(Prod, dtpUnlockDate.Date, Level, Err);
+    if Code = '' then SetStatus('解锁码签发失败：' + Err, True); Exit;
+    memUnlockCodes.Lines.Add(...); SetStatus('已生成解锁码: ' + Code);
+
+A2 签发实体  TPublisherUnlockIssuer.Issue  —— MainForm.pas:228-257
+    Result := ''; AError := '';
+    try
+      Key := KeyManager.GetActiveKeyForPurpose(kpSigning);        <-- :239 唯一取键点（复核件 §2 亲核）
+    except on E: Exception do
+      AError := '读取签名凭据失败: ' + E.Message; Exit;          <-- 捕获后 fail-closed 返回空串
+    end;
+    if Length(Key) = 0 then
+      AError := '签名凭据为空，按 fail-closed 拒绝签发'; Exit;
+    DecodeDate(ADate, Y, M, D);
+    Payload := TDeepBaseUnlock.BuildPayload(AProductCode, Y mod 100, M, ALevel);
+    Result := Payload + Copy(TDeepBaseUnlock.ComputeSignature(Payload, Key), 1, UNLOCK_MAC_LENGTH);
+    （UNLOCK_MAC_LENGTH = 4，Features/DeepBase.Unlock.pas:46）
+
+A3 取键实现  TKeyManager.GetActiveKeyForPurpose  —— Core/DeepBase.KeyManager.pas:1010-1017
+    Key := FKeyStore.GetActiveKey(APurpose);
+    if Key = nil then
+      Key := FKeyStore.CreateKey(APurpose, 365);                 <-- 缺键时自动创建新密钥（见 D 段）
+    Result := Key.KeyData;
+    实例来源：TKeyManager.Instance（:898-906）懒创建
+      FInstance := TKeyManager.Create(TPath.Combine(TPath.GetHomePath, '.DeepBase_keys.json'));
+    构造（:881-887）：FMasterKey := TMasterKey.Create; FKeyStore := TKeyStore.Create(AStorePath);
+                     FIsInitialized := False;                    <-- 懒创建不调用 Initialize / 不解锁
+
+A4 校验侧取键  ResolveSigningKey  —— Features/DeepBase.Unlock.pas:377（RELEASE 路径）
+      AKey := KeyManager.GetActiveKeyForPurpose(kpSigning);
+    ValidateCode（:472-515）：
+      if not ResolveSigningKey(Key) then
+        Info.Status := uvsInvalidChecksum;
+        Info.ErrorMessage := 'Unlock signing credential is unavailable.'; Exit;   <-- 缺凭据拒绝，不跳过签名
+      Expected := Copy(ComputeSignature(Payload, Key), 1, UNLOCK_MAC_LENGTH);
+      if not ConstantTimeEquals(Expected, Mac) then ... uvsInvalidChecksum ...
+    :17 注释「(TKeyManager, kpSigning). No seed is compiled into this unit」；
+    :495 注释「A missing credential is a validation failure, never a reason to skip the
+          signature check or fall back to a compiled-in seed.」
+
+## B 未初始化 / 未解锁抛错路径（S16 派单指定 :542-552、:898-906）
+
+B1 TKeyStore.GetKEK —— KeyManager.pas:549-553（:542-552 段的实质）
+     if (FMasterKey = nil) or not FMasterKey.IsUnlocked then
+       raise EKeyManagerException.Create('Master key not available');
+     Result := FMasterKey.GetKeyData;
+   TKeyStore.Initialize（:542-547）才给 FMasterKey 赋值；懒创建的 Instance 从未调用它
+   ⇒ FMasterKey = nil，GetKEK 必抛。
+B2 TMasterKey.GetKeyData —— :388-392
+     if not FIsUnlocked then raise EKeyManagerException.Create('Master key is locked');
+   TMasterKey.Create（:356-360）FIsUnlocked := False；DeriveFromPassword（:375-381）才置 True。
+B3 放大路径：FKeyStore.CreateKey（:557-570）调用 GetKEK 加密新键并 Save（:565/:568）。
+   未初始化/未解锁时 A3 的 CreateKey 分支在 GetKEK 抛错，异常被 A2 的 try..except 捕获
+   ⇒ Issue 返回 ''，A1 显示「解锁码签发失败：读取签名凭据失败: Master key not available」。
+B4 其余 fail-closed 抛错点（C8 复算）：:692 'Keystore cannot be sealed without a master key'、
+   :695 KDF、:808/813/818/824/827/832/851/856 keystore 解析、:957、:1006/:1145 'Key not found'。
+   :986-988 TKeyManager.IsUnlocked := FMasterKey.IsUnlocked。
+B5 初始化唯一入口 —— TKeyManager.Initialize(AMasterPassword)：:926-960
+     LoadSealedState -> VerifyMachineBinding -> FMasterKey.DeriveFromPassword(AMasterPassword, Params)
+     -> FKeyStore.Initialize(FMasterKey) -> FIsInitialized := True
+     -> 若 HasSealedState 则 VerifyKeysDecryptable（错密码立即失败，不写新数据）
+   该入口需要人工主密码；Tools/UniPublisher 内 0 调用（zeros-hit 档）。
+
+## C 当前 S15 探针的实际覆盖面（登记漏项）
+   s15/probe/S15IssuerProbe.dpr.template 全文仅：
+     Writeln('PRODUCT_VALIDATOR_MAC_LENGTH=', UNLOCK_MAC_LENGTH);
+     Writeln('TEST_ISSUER_MAC_LENGTH=', UNLOCK_MAC_LENGTH);
+   s15-issuer-probe-run.stdout.txt = 两行常量；run.exit=0；build.exit=0；
+   build.stdout 仅 H2077 等 9 条 hint + 40840 lines 统计。
+   ⇒ 只证明编译与共享常量同源（两个常量都来自同一 Features/DeepBase.Unlock.pas:46），
+     没有调用 Issue、没有调用 ValidateCode、没有跨进程、没有假库、没有日期/级别/同源校验。
+     与 S15 审核 二.2「当前 tool 测试只证明编译及共享常量，未运行真实 issuer→validator 闭环」一致。
+
+## D 显式披露：缺键自动产生新生产密钥（与验收标准冲突）
+   派单 §一 S16-2 验收：「不得让校验或缺键自动产生新生产密钥」。
+   实测 A3（:1010-1017）：当 FKeyStore.GetActiveKey(kpSigning) 返回 nil 时，
+   GetActiveKeyForPurpose 主动 FKeyStore.CreateKey(APurpose, 365) 并 Save 落盘，
+   即「缺键」路径会写新密钥材料，不是 fail-closed 拒绝。
+   两种子情形：
+     (i) 未初始化/未解锁：CreateKey 内 GetKEK 抛错，异常上抛被 A2 捕获 -> 返回空码（不落盘）；
+     (ii) 已 Initialize 且解锁、但无 kpSigning 活动键：CreateKey 成功并 Save -> 自动产生新密钥。
+   情形 (ii) 在「校验或缺键」触发时与验收标准直接冲突；本轮只读登记，不改产品源码、
+   不擅自调整该分支。须由 Human Gate 归属的后续产品决策处理（见 gap-human-gate 档）。
+
+## E 原始命令读数（可复跑）
+E1  git show fe091f99:Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas | sed -n '228,257p'   -> A2 段
+E2  git show fe091f99:Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas | sed -n '1417,1447p' -> A1 段
+E3  git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '542,570p'  -> Initialize/GetKEK/CreateKey
+E4  git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '881,890p'   -> Create（FIsInitialized:=False）
+E5  git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '890,925p'   -> Instance / SetInstance
+E6  git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '926,960p'   -> Initialize
+E7  git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '1000,1050p' -> GetDataKey/GetActiveKeyForPurpose/Encrypt
+E8  git show fe091f99:Core/DeepBase.KeyManager.pas | sed -n '340,400p'   -> TMasterKey.Create/Lock/GetKeyData
+E9  git show fe091f99:Features/DeepBase.Unlock.pas | sed -n '472,515p'   -> ValidateCode
+E10 git grep -nE "GetActiveKeyForPurpose|KeyManager|kpSigning" fe091f99 -- Features/DeepBase.Unlock.pas
+      -> :17 / :188 / :377
+E11 cat ci-logs/WO-20261106-MC3/q7/s15/probe/S15IssuerProbe.dpr.template -> 两行 Writeln
+E12 cat ci-logs/WO-20261106-MC3/q7/s15/s15-issuer-probe-run.stdout.txt    -> 两行常量
+E13 git grep -nE "raise EKeyManagerException|IsUnlocked|Master key not available|not initialized|not unlocked" fe091f99 -- Core/DeepBase.KeyManager.pas
+      -> 26 行命中（含 :390/:391/:551/:552/:692/:695/:808 等）
+
+VERDICT（本轮裁定）：真实调用链、未初始化/未解锁抛错路径、TKeyStore.GetKEK 行为已静态登记；
+缺键自动 CreateKey 与验收标准冲突已显式披露；真实 issuer→validator 跨进程闭环 NOT_VERIFIED。

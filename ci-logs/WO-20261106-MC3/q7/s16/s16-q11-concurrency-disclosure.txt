@@ -1,0 +1,61 @@
+# WO-20261106-MC3 / S16 §16-A.1 Q11｜并发写入观察与错配披露（显式披露，禁止静默修复）
+# 性质：新建证据（q7/s16/，s16-q11-* 前缀）；执行者：开发乙
+# 观察时点：dry-run 2026-11-07 20:44 前后 / 终验 2026-11-07 20:52 后
+
+## 1. 错配事实（两个时点的目录状态不同）
+- DRY-RUN 时点（s16-q11-commands.txt §0）：`ls -1 $S16` 仅
+  `s16-baseline-recheck.txt`（7770 B，20:32，非本轮产出）；11 个计划新建文件全部 PLANNED、无 CONFLICT。
+- 终验时点（2026-11-07 20:52 后，本档触发点）：`ls -la $S16` 出现大量**非本轮 Q11 产出**的文件，
+  时间戳集中在 20:43–20:52，与本轮写入时段重叠。属并行写入通道在 S16 多任务同时推进，
+  与主控复核件 §1「并行写入通道在复核期间继续推进」同源：会话/仓库状态不同步，不是源码缺陷。
+
+## 2. 并行通道文件清单（终验实测，逐件可查；均非本轮 Q11 产出，未修改/未覆写）
+目录：`probe/`、`wip-bytes/`
+按前缀归类（均为 s16-q12-* / s16-s16* / s16-env / s16-opening / s16-preservation / s16-worktree-*）：
+  s16-env-root-cause.txt
+  s16-opening-anchor.txt
+  s16-preservation-presha.txt
+  s16-q12-dryrun-filelist.txt
+  s16-q12-eof-240s.env.txt
+  s16-q12-openpipe-240s.env.txt
+  s16-q12-error-classifier-readings.txt
+  s16-q12-error-classifier.py
+  s16-q12-run-all.sh
+  s16-q12-runner.py
+  s16-q12-repro-z-120s.{diaglog,env,exit,stdout,timeout,timing}.txt / .xml
+  s16-s161-build-commands.txt
+  s16-s161-build-debug.{exit,stderr,stdout}.txt
+  s16-s161-build-release.{exit,stderr,stdout}.txt
+  s16-s161-dryrun-filelist.txt
+  s16-s162-gap-human-gate.txt
+  s16-s162-issuer-callchain.txt
+  s16-s162-zeros-hit-recompute.txt
+  s16-s165-state-machine.txt
+  s16-s165-thread-risks.txt
+  s16-s166-gate-scan-contract.txt
+  s16-worktree-census.txt
+  （另有 s16-baseline-recheck.txt 为 dry-run 前既有件，本轮零改动）
+
+## 3. 无冲突判定（重要）
+- 本档为 dry-run 事后追加的第 12 件；追加前依据 20:52 终验 `ls -la $S16` 清单核对
+  `s16-q11-concurrency-disclosure.txt` 不存在（无同名原件），与 11 件计划文件及并行通道
+  文件均不冲突；已纳入重新生成的 `s16-q11-MANIFEST-sha256.txt`。
+- 本轮 Q11 交付使用 `s16-q11-*` 与 `s16-fourhex-*` 前缀；并行通道文件分属
+  `s16-q12-*` / `s16-s16*` / `s16-env-*` / `s16-opening-*` / `s16-preservation-*` /
+  `s16-worktree-*` / `s16-baseline-*`，**与 11 个计划文件名无一同名、无一被覆写**。
+- 本轮 `s16-q11-MANIFEST-sha256.txt` 只登记 78 件 Q9 原件（`../s14/<相对路径>`）+
+  本轮 Q11 交付证据（含本档），**不含**上述并行通道文件；自校验独立成立、不受其写入影响。
+- 本轮未读取、未修改、未删除、未清理任何并行通道文件；不静默合并、不据其改任何状态。
+
+## 4. 对 Q11_CLOSED 三项判据的影响：无
+- 78 件索引 `sha256sum -c`：在 q7/s14 内 VERIFY_EXIT=0 / OK=78 / FAIL=0（终验复跑一致）。
+- `s16-q11-MANIFEST-sha256.txt` 在 q7/s16 内：VERIFY_EXIT=0 / OK=88 / FAIL=0（含本档后）。
+- 三处订正档逐件可查；`git status` 下 Q9 原件已跟踪且被修改 = 0、78 件哈希守恒。
+- 主树 43 件集合 hash 终验 `1805d2b0…` 与工单 §16-A.6 一致；STAGED=0；worktree=15 棵；
+  HEAD=38366fcf…（工单记 050ca4b4 / fe091f99，属并行通道推进，不强行归因、如实挂账）。
+
+## 5. 边界
+- 本披露不升格阻断、不改任何工单/状态门；`SEMANTIC_JOIN_CLOSES_Q8=false`、
+  `N4_R_CLOSED=false` 保持；Q8 全 AND 前禁改源码消噪、禁抬 noise-baseline.json。
+- 本轮唯一写入目录仍为 q7/s16/；未执行 git add / commit / worktree add / checkout / reset / 并入 master。
+- 不上报、不提问；漏项/错配按「显式披露、不静默修复」处理。
