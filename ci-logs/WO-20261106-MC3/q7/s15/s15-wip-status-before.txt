@@ -1,0 +1,2 @@
+ M Tools/UniPublisher/Core/Publisher.Manifest.pas
+ M Tools/UniPublisher/Core/Publisher.Targets.pas

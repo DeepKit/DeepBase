@@ -1,0 +1,8 @@
+[dpr 1/1] Tests/DeepBaseTests.dpr CONFIG=DeepBaseTests.dproj BUILD_EXIT=1 HINT=17 WARN=3
+  Tests/DeepBaseTests.dpr 编译失败：LegacyUnlockFixture.pas(1) Error: E2029 'UNIT' expected but identifier '?' found
+编译门禁统计：DPR总数=1 成功=0 失败=1 被跳过=0 失败子路径=0
+编译门禁统计：DPK总数=0 成功=0 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：判定面=1 已跟踪=111 清单来源=named .res生成=0 编译器=dcc64.exe 陈旧DCU清理=0
+编译门禁统计：编译噪声 Hint=17 Warning=3 按码=H2077=12,H2219=4,H2164=1,W1000=1,W1011=1,W1058=1
+编译门禁失败：1 个工程编译不过
+  Tests/DeepBaseTests.dpr EXIT=1  LegacyUnlockFixture.pas(1) Error: E2029 'UNIT' expected but identifier '?' found

@@ -1,0 +1,57 @@
+# S15 报告证据锚点逐件落地核验（固定动作：先核锚点再采信结论）
+# generated=2026-11-07 12:29:42 +0800
+# 报告=/d/_Progs/02Business/DeepBase/CodeReview/20261107-WO-20261106-MC3-开发乙-S15第六轮集中返修-请求审核报告.md
+# 证据根=/d/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/q7/s15
+
+== 1. 报告内 s15- 引用存在性 ==
+GLOB s15-build-deeppublisher-*.stdout.txt -> 6 hit(s)
+MISS s15-build-deeppublisher-01..06
+OK   s15-build-deeppublisher-07.stdout.txt
+MISS s15-build-tests-01
+MISS s15-c3-whitelist-template.txt
+OK   s15-combined.xml
+OK   s15-conservation-q8q9.txt
+OK   s15-d4-blocking-point.txt
+OK   s15-d4-diagnostic-eof-300s.log
+OK   s15-gate-skip-divergence.txt
+OK   s15-issuer-probe-run.stdout.txt
+OK   s15-mac4-surface-clean.txt
+GLOB s15-n10-* -> 3 hit(s)
+GLOB s15-n11-* -> 3 hit(s)
+GLOB s15-postcommit-gate*.stdout.txt -> 0 hit(s)
+OK   s15-precommit-selfcheck.txt
+OK   s15-q10-9of9.xml
+OK   s15-seam-probe-debug-run.stdout.txt
+OK   s15-seam-probe-release.stdout.txt
+MISS s15-sha256.txt
+MISS s15-source
+OK   s15-source-commit.stdout.txt
+OK   s15-untracked-current.txt
+OK   s15-untracked-delta-vs-s14.txt
+OK   s15-wip-hashes.txt
+OK   s15-wip-publisher.patch
+OK   s15-wip-status-before.txt
+
+== 2. 三处引用不实及更正决议 ==
+[A] 报告 §2 S15-7 写 's15-c3-whitelist-template.txt（S14 原件只读）'
+    实测：q7/s15/ 无此件；真实原件 = q7/s14/s14-c3-whitelist-template.txt
+    决议：改为 q7/s14/s14-c3-whitelist-template.txt，并标注只读、零覆写。
+[B] 报告 §5 写 's15-build-deeppublisher-01..06'
+    实测：无 01；实有 s15-build-deeppublisher.stdout.txt（首轮）+ 02..06（失败留档）+ 07（终态绿）
+    决议：改为 's15-build-deeppublisher.stdout.txt + s15-build-deeppublisher-02..06.stdout.txt'。
+[C] 报告 §7 写 's15-postcommit-gate*.stdout.txt'，实测 0 命中
+    决议：本轮补跑提交段门禁并落盘 s15-postcommit-gate-tests / -deeppublisher 两形态，或删除引用。
+[D] 报告 §6 旧 manifest 只列文件名、未给路径基准
+    实测：MANIFEST-s13/Q8/q7 位于 q7/ 根；MANIFEST-s14 位于 q7/s14/。
+    决议：§6 补真实路径基准；复跑结果见 s15-old-manifest-verify.txt。
+
+== 3. 旧清单复跑计数（源自 s15-old-manifest-verify.txt） ==
+=== q7/MANIFEST-s13-sha256.txt (cwd=q7) ===
+OK=38 FAIL=0
+=== q7/MANIFEST-Q8-sha256.txt (cwd=q7) ===
+OK=9 FAIL=0
+=== q7/MANIFEST-q7-sha256.txt (cwd=q7) ===
+OK=89 FAIL=0
+=== q7/s14/MANIFEST-s14-sha256.txt (cwd=q7/s14) ===
+OK=25 FAIL=0
+=== q7/Q8/Q8-binary-gate.txt (单件读取，零覆写) ===

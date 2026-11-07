@@ -1,0 +1,17 @@
+program S15IssuerProbe;
+
+{$APPTYPE CONSOLE}
+
+{ S15-4 three-end SSOT reading, test-issuer side.
+  The product validator and the test issuer both resolve UNLOCK_MAC_LENGTH
+  from Features/DeepBase.Unlock.pas; print the value read by this build. }
+
+uses
+  System.SysUtils,
+  DeepBase.Unlock,
+  Test.DeepBase.Unlock;
+
+begin
+  Writeln('PRODUCT_VALIDATOR_MAC_LENGTH=', UNLOCK_MAC_LENGTH);
+  Writeln('TEST_ISSUER_MAC_LENGTH=', UNLOCK_MAC_LENGTH);
+end.

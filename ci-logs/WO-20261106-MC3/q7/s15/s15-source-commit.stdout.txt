@@ -1,0 +1,8 @@
+clean: in sync (D:/_Progs/02Business/DeepBase)
+source: D:\_Progs\00Common\skills  skills: 38
+planned: 0  errors: 0
+in sync
+[detached HEAD fe091f99] fix(mc3-s15): S15 集中返修（旧生成器真实字节反例 / DEBUG-only 密钥缝 / Publisher 编译链闭环 / B5 有界等待）
+ 8 files changed, 878 insertions(+), 69 deletions(-)
+ create mode 100644 Tests/LegacyUnlockFixture.pas
+ create mode 100644 Tests/Test.DeepBase.MC3.S15.LegacyFixture.pas

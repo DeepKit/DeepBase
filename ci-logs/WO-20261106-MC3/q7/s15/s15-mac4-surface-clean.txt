@@ -1,0 +1,36 @@
+Features/DeepBase.Unlock.pas:46:  UNLOCK_MAC_LENGTH = 4;
+Features/DeepBase.Unlock.pas:428:  // [Prod][YY][MM][LevelChar][MAC4] => ProdLen + 5 + UNLOCK_MAC_LENGTH
+Features/DeepBase.Unlock.pas:429:  if Length(Trimmed) <> ProdLen + 5 + UNLOCK_MAC_LENGTH then
+Features/DeepBase.Unlock.pas:432:      [ProdLen + 5 + UNLOCK_MAC_LENGTH, Prod]);
+Features/DeepBase.Unlock.pas:466:  Mac := UpperCase(Copy(Trimmed, ProdLen + 6, UNLOCK_MAC_LENGTH));
+Features/DeepBase.Unlock.pas:508:  Expected := Copy(ComputeSignature(Payload, Key), 1, UNLOCK_MAC_LENGTH);
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:242:    1, UNLOCK_MAC_LENGTH);
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:244:  Assert.AreEqual(Length(Payload) + UNLOCK_MAC_LENGTH, Length(HmacCode),
+Tests/Test.DeepBase.Unlock.pas:93:    1, UNLOCK_MAC_LENGTH);
+Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas:257:    1, UNLOCK_MAC_LENGTH);
+--- callers ---
+Features/DeepBase.Licensing.pas:907:  Result := FUnlock.ApplyCode(Code, Info);
+Features/DeepBase.Licensing.pas:935:  Result := FUnlock.ValidateCode(Code, Info);
+Features/DeepBase.Unlock.pas:472:function TDeepBaseUnlock.ValidateCode(const Code: string; out Info: TUnlockInfo): TUnlockValidationStatus;
+Features/DeepBase.Unlock.pas:551:function TDeepBaseUnlock.ApplyCode(const Code: string; out Info: TUnlockInfo): Boolean;
+VCL/DeepBase.VCL.UnlockDialog.pas:282:  if FUnlock.ApplyCode(Code, FLastInfo) then
+Tests/LegacyUnlockFixture.pas:414:function TDeepBaseUnlock.ValidateCode(const Code: string; out Info: TUnlockInfo): TUnlockValidationStatus;
+Tests/LegacyUnlockFixture.pas:508:function TDeepBaseUnlock.ApplyCode(const Code: string; out Info: TUnlockInfo): Boolean;
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:123:  Status := FUnlock.ValidateCode(Code, Info);
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:142:  Status := FUnlock.ValidateCode(Code, Info);
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:161:  Status := FUnlock.ValidateCode(Code, Info);
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:181:  Status := FUnlock.ValidateCode(OldCode, Info);
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:187:  Status := FUnlock.ValidateCode(PreCollisionCode, Info);
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:249:  Status := FUnlock.ValidateCode(HmacCode, Info);
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:254:  Status := FUnlock.ValidateCode(PlainHashCode, Info);
+Tests/Test.DeepBase.MC3.S14.Q10Injection.pas:269:  Status := FUnlock.ValidateCode(Code, Info);
+Tests/Test.DeepBase.Unlock.pas:137:    Status := FUnlock.ValidateCode(Code, Info);
+Tests/Test.DeepBase.Unlock.pas:158:  Status := FUnlock.ValidateCode(Code, Info);
+Tests/Test.DeepBase.Unlock.pas:175:    Status := OtherProduct.ValidateCode(Code, Info);
+Tests/Test.DeepBase.Unlock.pas:196:  Status := FUnlock.ValidateCode(Code, Info);
+Tests/Test.DeepBase.Unlock.pas:209:  Assert.IsTrue(FUnlock.ApplyCode(CodeFollow, Info), 'Follow code should apply successfully');
+Tests/Test.DeepBase.Unlock.pas:214:  Assert.IsTrue(FUnlock.ApplyCode(CodeShare, Info), 'Share code should apply successfully');
+Tests/Test.DeepBase.Unlock.pas:219:  Assert.IsTrue(FUnlock.ApplyCode(CodeFollow, Info), 'Reapplying follow code should still succeed logically');
+Tests/Test.DeepBase.Unlock.pas:231:  Status := FUnlock.ValidateCode(Code, Info);
+Tests/Test.DeepBase.Unlock.pas:240:  Status := FUnlock.ValidateCode(LegacyFormatCode, Info);
+Tests/Test.DeepBase.Unlock.pas:258:  Status := FUnlock.ValidateCode(Code, Info);

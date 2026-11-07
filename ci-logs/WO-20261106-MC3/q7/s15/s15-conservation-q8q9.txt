@@ -1,0 +1,52 @@
+## S15-7 conservation (main worktree, read-only)
+TIME=2026-11-07 12:12:08 +0800
+HEAD=dc2a81231ee7a9adedb9da1e4f5b573b4c4be7a9
+STAGED_COUNT=0
+warning: in the working copy of 'DeepFlow/Source/DeepFlow.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/AutoFixDemo/AutoFixDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FMXDemo/FMXPlatformDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FullDemo/FullDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Inference.Session.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Speech.TTS.StepFun.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tests/Acceptance/DeepBaseAcceptanceTest.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tools/UIShellGallery/HB.UIShellGallery.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Panels.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Recent.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Settings.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.ToolWindow.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.HB.PageControl.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.LLMSettingsFrame.pas', LF will be replaced by CRLF the next time Git touches it
+DIFF_NAME_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+MODIFIED_COUNT=43
+UNTRACKED_COUNT=21697
+NOISE_BASELINE_SHA=0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc
+sha256sum: pas_encoding_baseline.json: No such file or directory
+PAS_ENCODING_BASELINE_SHA=
+GITIGNORE_SHA=6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3
+AGENTS_SHA_WORKTREE=6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5
+
+## S15-7 C3 six AND (§14.4) -- NOT executed this round
+AND1_TEMPLATE_READY=true (s14/s14-c3-whitelist-template.txt, unchanged)
+AND2_ISOLATED_TREE=NOT_CREATED (no wo-mc3-s14-c3 tree created; master 43 items untouched)
+AND3_GEN_SOURCE_TRIPARTITE=PREPARED_ONLY (no regeneration, no AGENTS.md write)
+AND4_EXCEPTIONS=UNVERIFIED (no transcode, no baseline entry removal)
+AND5_DUAL_DIFF_COMMITS=NOT_DONE (C1+C2 / C3 split commit not executed)
+AND6_GATE_DETACH_EXIT=NOT_RUN (no detach worktree gate run for C3)
+=> C3_EXECUTABLE=false ; C3_EXECUTED=false ; 43-in-progress + generation source preserved
+
+## Q8/Q9 read-only recompute pointers
+Q8_17_UNIT_MAPPING=s14/s14-q8-unit-01..17.txt + s14/s14-q8-unit-mapping.txt (read, not overwritten)
+Q8_THREE_BUCKET=s14/s14-q8-three-bucket-recheck.txt (read, not overwritten)
+Q8_VERDICT_UPSTREAM=SEMANTIC_JOIN_CLOSES_Q8=false (s14/s14-q8-verdict.txt, 11:39)
+Q8_S15_DECISION=UNCHANGED ; N4_R_CLOSED=false ; noise baseline untouched
+Q9_24_PROJECT_MAP=s14/s14-q9-hint-attribution.txt (PLUS_ONE_PROJECTS=24 ZERO_RESIDUAL=True)
+Q9_SPECIFIC_HINT_LINE=NOT_VERIFIED (S12/S13 per-project line-level dcc64 logs were not retained)
+
+## Q9 mechanism evidence from THIS round (same named face, DeepBaseTests.dpr)
+S14_HINT_TOTAL=275 S14_H2077=90 (s14/s14-final-state-build.stdout.txt)
+S15_HINT_TOTAL=277 S15_H2077=92 (s15/s15-build-tests-03.stdout.txt)
+NEW_UNITS=2 (Test.DeepBase.MC3.S15.LegacyFixture.pas, LegacyUnlockFixture.pas)
+DELTA_H2077=+2 ; DELTA_HINT=+2 ; OTHER_CODES_UNCHANGED=true
+MECHANISM=one new compiled .pas with an unused-assignment hint adds +1 H2077 per project that compiles it
+LIMIT=this proves the amplification mechanism, NOT which S13 line produced the +24

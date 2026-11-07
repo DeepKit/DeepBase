@@ -1,0 +1,51 @@
+# S15-5 D4 全量面卡点定位（决定性的逐例证据，非字符计数）
+TIME=2026-11-07 12:09:15 +0800（卡点发生时刻） / 取证 12:14 +0800
+RUN=timeout 300 DeepBaseTests.exe -b -xml:s15-d4-eof-300s.xml < /dev/null
+EXIT=124（受控超时，非进程自行退出）
+XML_BYTES=3（未 flush，无完整字段）
+STDOUT_BYTES=4352
+
+## 1. 逐例可识别日志（本轮新增的决定性证据）
+SOURCE=隔离树 .tmp/build-gate/exe/Tests/Logs/test-diagnostic.log
+COPY=s15-d4-diagnostic-eof-300s.log（sha256 见 s15-d4-diagnostic-eof-300s.sha256.txt）
+FIRST_LINE="=== TestingStarts  total=5413 active=5377 ==="
+BEGIN_COUNT=1167  END_COUNT=1166  UNMATCHED_BEGIN=1
+LAST_UNMATCHED_BEGIN="2026-11-07 12:09:15.987  >> Test BEGIN  Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic"
+=> 卡点唯一落到具体 fixture + 具体 test；不是"2223 点后不知何处"的模糊死锁。
+
+## 2. 结构化结果计数（替代 stdout 字符计数）
+逐例日志 "Test PASS/FAIL/ERROR/IGNORE" 行计数，截至卡点：
+  PASS=1016  FAIL=4  ERROR=117  IGNORE=29  ENDED=1166（= END_COUNT，自洽）
+  REMAINING=5413-1166=4247（含全部 active 中尚未执行的用例）
+这是**部分结果**，不是全量汇总；不得冒充 F/E/I 最终值。
+主控指出的"stdout 交错测试进度与普通文本"已复现：同一 stdout 内出现
+  "[A13] P5 | offset_hours=8.0000 ..."（测试自打印）
+  "ERROR: Unknown command: unknowncmd" + CLI 帮助表 + "Set myvar=myvalue ="（REPL 测试自打印）
+故按 'F'/'E'/'I' 字符数统计用例数在方法上不成立；本件改用逐例日志行。
+
+## 3. 根因（源码定位，可复算）
+FILE=Tests/Test.DeepBase.Crypto.PBT.pas:150-196（TCryptoPropertyTests.Property7_EncryptIsNonDeterministic）
+LOOP=for Iter := 1 to 100，每轮 2× EncryptBytes + 2× DecryptBytes = 4 次 PBKDF2 路径
+HINT=同单元 :15-16 注释 "AES-256-CBC + HMAC-SHA256 + random per-message salt + PBKDF2-100k"
+=> 400 次 × 100k 迭代的 CPU 密集工作负载；从 12:09:15 到 12:13:52（277s）仍未返回。
+=> 定性：**CPU-bound 慢测试，不是已证实的死锁**；工单明令 150 秒未完不得直接定性死锁或无因果。
+   本轮把受控上限提到 900s 并用两形态独立进程复跑，取真实汇总 + 完整 XML 后再判。
+   若 900s 内完成 => D4 两形态可闭合；否则按实挂 NOT_VERIFIED，并给运行器超时/慢测分级的修复建议。
+
+## 4. 与 S15 B5 线程修复的关系（反证，不抢功）
+Q10Injection 在本次 300s 诊断日志中 Q10_LINES=0 ⇒ 全量执行尚未到达 Q10 fixture。
+=> S15 把 Test_Q10_B5_SyncAndAsyncThrow_MultipleReports 的无界 WaitFor 改成有界等待，
+   是**按 S15-5 要求修正的测试生命周期缺陷**，但**不是本次 300s 卡点**；
+   与上位审核结论"没有证据表明它就是 D4 当前卡点"一致，不拿它冒充 D4 已修好。
+
+## 5. 与父基线的因果
+S14 反证：`166ff808` 基线在同一 open-pipe / 150s 下同样无汇总（s14-d4-base-openpipe.stdout.txt RC=124）。
+本轮进一步把"同样卡住"细化为"同样卡在哪个测试待复核"；未对 base 复跑逐例日志 =>
+BASE_SAME_TEST=NOT_VERIFIED（不得把新树的 Property7 归因外推到父基线）。
+S15 新增 2 个 .pas 单元（LegacyFixture / LegacyUnlockFixture）仅注册进 DeepBaseTests.dpr，
+Q10 新增 3 个用例；全量总数 5413 与 S14 未直接可比（跨轮次/跨源码树），不判回归、不判无关。
+
+## 6. 禁用项自检（全真）
+删测试=false / 跳失败=false / 改 run_tests.ps1 判据=false / 改门禁去重口径=false /
+改 noise 或 encoding 基线=false / 以 9-9 或 26-26 过滤集冒充全量=false /
+改变系统桌面设置=false / 以 stdout 字符数认定 F/E/I=false

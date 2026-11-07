@@ -1,0 +1,58 @@
+﻿<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<test-results name="D:\_Progs\02Business\wo-mc3-s14-q10\.tmp\build-gate\exe\Tests\DeepBaseTests.exe" total="26" errors="0" failures="0" ignored="0" inconclusive="0" not-run="0" skipped="0" invalid="0" date="2026-11-07" time="11:59:57">
+  <culture-info current-culture="en" current-uiculture="en" />
+  <test-suite type="Assembly" name="DeepBaseTests.exe" executed="true" result="Success" success="True" time="11:59:57" asserts="0">
+    <results>
+        <test-suite type="Namespace" name="Test" executed="true" result="Success" success="True" time="0.400" asserts="0" >
+          <results>
+              <test-suite type="Namespace" name="DeepBase" executed="true" result="Success" success="True" time="0.400" asserts="0" >
+                <results>
+                    <test-suite type="Namespace" name="MC3" executed="true" result="Success" success="True" time="0.397" asserts="0" >
+                      <results>
+                          <test-suite type="Fixture" name="TTestMC3S13D5Injection" executed="True" result="Success" success="True" time="0.006" >
+                            <results>
+                              <test-case name="Test_A1_BlockedResolver_NoActionExecuted" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_A1_DefaultMode_IsEnforceNotObserve" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_A2_OneSatisfiedCondition_OpenControl" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_A2_ZeroConditionGate_FailClosed" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_A4_SameContextRef_ContentChange_InvalidatesCache" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_A4_UnboundKey_FailClosed_And_2x2x2Matrix" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_B2_NonEmptyRoundTrip_PreservesBytes" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_B2_ZeroLengthAndEmptyString_NoAV" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                              <test-case name="Test_B3_UnwritableLog_RepeatedCalls_RecordDiagnostics" executed="True" result="Success" success="True" time="0.005" asserts="0" />
+                              <test-case name="Test_B3_LoggingDisabled_ZeroDiagnostics" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestMC3S14Q10Injection" executed="True" result="Success" success="True" time="0.391" >
+                            <results>
+                              <test-case name="Test_Q10_LockedKeystore_FailClosed" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Q10_CredentialManagerThrows_FailClosed" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Q10_ProviderWrongKey_FailClosed" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Q10_LegacyFullConstruction_Rejected" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Q10_LegacyGeneratorBytes_ExactMatch" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Q10_LegacySeedHmac_VsPlainHash_Rejected" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                              <test-case name="Test_Q10_CorrectCredential_PositiveControl" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Q10_B5_NoException_ZeroDiagnostics" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Q10_B5_SyncAndAsyncThrow_MultipleReports" executed="True" result="Success" success="True" time="0.307" asserts="0" />
+                            </results>
+                          </test-suite>
+                      </results>
+                    </test-suite>
+                    <test-suite type="Fixture" name="TTestDeepBaseUnlock" executed="True" result="Success" success="True" time="0.003" >
+                      <results>
+                        <test-case name="Test_IssueAndValidate_AllLevels" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_ExpiredCode_Detected" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_ProductMismatch_Detected" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_InvalidChecksum_Detected" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_ApplyCode_PersistsLevelAndCode" executed="True" result="Success" success="True" time="0.003" asserts="0" />
+                        <test-case name="Test_LegacySeedCode_Rejected" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_MissingCredential_FailClosed" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                      </results>
+                    </test-suite>
+                </results>
+              </test-suite>
+          </results>
+        </test-suite>
+    </results>
+  </test-suite>
+</test-results>

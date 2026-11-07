@@ -1,0 +1,40 @@
+# S15-5 D4 两形态 900s 逐例对照（决定性证据，非 stdout 字符计数）
+# generated=2026-11-07 12:33:11 +0800
+# 口径：逐例日志行 >> Test BEGIN / << Test END / Test PASS|FAIL|ERROR|IGNORE；
+#       主控裁定「stdout 交错测试进度与普通文本，不得按 F/E/I 字符数认定用例数」已遵守。
+# 三份日志均为单次运行（TestingStarts=1）；300s 为 s15-d4-diagnostic-eof-300s.log。
+
+RUN             BEGIN      END     PASS   FAIL   ERROR  IGNORE   REMAIN       EXIT
+300s-eof         1167     1166     1016      4     117      29     4247        124
+900s-eof         5166     5165     4669     12     448      36      248        124
+900s-openpipe     5250     5249     4731     13     469      36      164        124
+
+== 自洽校验（PASS+FAIL+ERROR+IGNORE 应 = END） ==
+s15-d4-diagnostic-eof-300s.log  SUM=1166 END=1166 MATCH=TRUE
+s15-d4-diagnostic-eof-900s.log  SUM=5165 END=5165 MATCH=TRUE
+s15-d4-diagnostic-openpipe-900s.log  SUM=5249 END=5249 MATCH=TRUE
+
+== new - base（900s-eof 减 300s-eof） ==
+BEGIN +3999 / END +3999 / PASS +3653 / FAIL +8 / ERROR +331 / IGNORE +7 / REMAIN -3999
+== 两形态差（900s-openpipe 减 900s-eof） ==
+BEGIN +84 / END +84 / PASS +62 / FAIL +1 / ERROR +21 / IGNORE +0 / REMAIN -84
+
+== Property7 是否越过（300s 卡点） ==
+--- s15-d4-diagnostic-eof-900s.log ---
+2026-11-07 12:16:52.282  >> Test BEGIN      Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+2026-11-07 12:22:10.872     Test PASS       Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+2026-11-07 12:22:10.872  << Test END        Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+--- s15-d4-diagnostic-openpipe-900s.log ---
+2026-11-07 12:17:03.841  >> Test BEGIN      Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+2026-11-07 12:22:18.366     Test PASS       Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+2026-11-07 12:22:18.366  << Test END        Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+
+== 900s 末未闭合测试（超时截断位置，两形态不同） ==
+--- s15-d4-diagnostic-eof-900s.log ---
+2026-11-07 12:31:17.112  >> Test BEGIN      Test.Regression.BUG009_LoggingRace.TBug009_LoggingRaceTest.Test_ConcurrentLogging_NoCorruption.Test_ConcurrentLogging_NoCorruption-1-of-5
+--- s15-d4-diagnostic-openpipe-900s.log ---
+2026-11-07 12:31:28.662  >> Test BEGIN      Test.Regression.BUG324_WorkerQueueCallbackSafety.TBUG324_WorkerQueueCallbackSafetyTest.Test_OnCompletion_Exception_JobStaysCompleted
+
+== XML 完整性 ==
+eof: xml_bytes=3 (hex ef bb bf = 仅 BOM)，EXIT=124，MODE=eof EXIT=124 ELAPSED_S=900.48 TIMEOUT_S=900
+openpipe: xml_bytes=3 (hex ef bb bf = 仅 BOM)，EXIT=124，MODE=openpipe EXIT=124 ELAPSED_S=900.44 TIMEOUT_S=900

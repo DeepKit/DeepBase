@@ -1,0 +1,46 @@
+# S15 过程发现（显式披露，禁止静默修复）：隔离树门禁脚本存在扫描面缩水
+TIME=2026-11-07 12:00 +0800 前后（编译取证期间）
+
+## 现象
+用隔离树自带脚本编译测试工程：
+  node 09_工程脚本/build-gate/check_build.js --dpr Tests/DeepBaseTests.dpr --root <隔离树>
+  EXIT=2，且尚未进入任何编译：
+  "编译门禁失败(fail-closed)：git 索引里有、工作树里却没有的 .dpr 共 3 个：
+     ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/w64test/W64Probe.dpr
+     ci-logs/.../evidence/r4e-win64-gate/test-w64/W64Probe.dpr
+     ci-logs/.../evidence/r4e-win64-retest-20261024/msbuild-recheck/W64Probe.dpr"
+
+## 根因（逐层实测）
+1. 隔离树 09_工程脚本/gate-skip.js 相对主仓 HEAD 多两项：
+     + 'ci-logs'
+     + 'scratch'
+   实测 sha256：
+     隔离树 = 3d8dfb7d366f66f1244d5129587205d71f7d2add664b96b85973d70f32eb8795
+     主  仓 = 7e6449b8e567feb280ef9057d294f1922c8867bd27333fad5f64fc0434ff5d1b
+   两份 09_工程脚本/build-gate/check_build.js 相同：
+     65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa
+2. check_build.js:44 `BUILD_ARTIFACT_DIRS = gateSkipSet('Logs')` → walkProjects 跳过该目录名集；
+   加上 'ci-logs' 后，磁盘实扫完全不进入 ci-logs。
+3. collectTargets 却用 `git ls-files '*.dpr'` 取索引面（含 3 个已跟踪 ci-logs 下的 W64Probe.dpr），
+   onlyGit=3 ⇒ EXIT=2 fail-closed。**这是枚举面不一致，不是源码编译失败**。
+4. S14 能取得 BUILD_EXIT=0，是因为用的是**主仓门禁脚本 + --root 隔离树**：
+   主仓 gate-skip.js 不含 'ci-logs' ⇒ 索引面与磁盘面一致（已跟踪=111）。
+
+## 本轮处置（不改判据、不静默修复）
+- 全部编译证据按 S14 同口径：`node <主仓>/09_工程脚本/build-gate/check_build.js --root <隔离树>`。
+  实测本轮：DeepBaseTests.dpr EXIT=0、DeepPublisher.dpr EXIT=0，已跟踪=111，扫描面自洽。
+- **不改**隔离树 gate-skip.js、不改主仓脚本、不改去重口径、不抬基线：
+  改 SKIP 集会改变全库门禁的判定面，属超授权范围的产品干预，须主控登记后另单处理。
+- 登记为 S15 过程缺陷/治理风险：隔离树上的门禁脚本与主仓不同源，
+  同一命令在不同树会给出「EXIT=2 枚举红」与「EXIT=0 编译绿」两种结论，
+  未来引用隔离树门禁读数时须同时给出 gate-skip.js sha256 与所用脚本绝对路径。
+- 附带错配更正：S14 报告把 MainForm.pas:398 E2671 归因为
+  `FConfig.PublishTargets.GitHub.Owner := ...`；实测 pristine :398 是
+  `Parts := edtGitHubRepo.Text.Split(['/']);`，:401 才是 record-property 赋值。
+  本轮两处都修（Split → SplitString；record 副本 → 局部变量写回），见 s15-build-deeppublisher-07.stdout.txt。
+
+## 证据
+s15-build-tests-01.stdout.txt（EXIT=2 复现）
+s15-build-tests-03.stdout.txt（主仓脚本口径 EXIT=0）
+s15-build-deeppublisher-07.stdout.txt（EXIT=0）
+两份 gate-skip.js / check_build.js 的 sha256 见本件第 1 段，可 `sha256sum` 复算。
