@@ -1,0 +1,39 @@
+# S18 补遗A · 提交后读数 / 时点差声明 / 清单自引用缺陷披露 · 开发乙（本通道） · 2026-11-08 00:30 +0800
+# 依据：§18.2(2) 先入库再计入、§18.2(5) 终态读数纪律、§18.4 C4/C5；零改写已提交对象、不 amend
+
+## 1 提交后 blob 身份逐件复算（7aeb85a7）
+POST_COMMIT blob==worktree：**EQ=26 / NE=0**（逐件 `git rev-parse 7aeb85a7:<path>` vs
+`git hash-object <worktree>`；含 CodeReview 报告与 3 份 MANIFEST）。
+`sha256sum -c MANIFEST-s18-continuation-sha256.txt`：**25 OK / 1 FAILED**——唯一 FAILED 即下述自引用条目。
+⇒ 本批 26 件从版本控制逐字节可还原（blob==worktree），§18.2(1) 判据对本批成立。
+
+## 2 缺陷披露（不静默修复、不 amend）
+- `MANIFEST-s18-continuation-sha256.txt`（7aeb85a7 内）第 1 条为**清单自引用条目**
+  （生成时序缺陷：生成时对旧文件内容取哈希后覆写，self-hash 恒不匹配）。
+- 处置：已提交对象不改写（§18.2(4)）；修正版清单 `MANIFEST-s18-continuation2-sha256.txt`
+  随本件入库（25 条、无自引用、25/25 OK）；原清单缺陷留痕，不作「无缺陷」陈述。
+- 附带披露：3 件 stdout 捕获（s18-blob-manifest-verify / s18-crosscheck-raw /
+  s18-recoverability-generator 的 .stdout.txt）提交前由 CRLF 归一为 LF（Windows 重定向所致），
+  内容零改动，行尾差异 35/86/7 处；原 CRLF 字节未单独存档，以此行作为披露记录。
+
+## 3 时点差声明（§18.2.5）
+- 补遗A 报告定稿时终态 HEAD 实读 = `e1582108`；
+- 其后提交链：`dfacea2c`（D7 批提交后补遗，非本通道）→ `7aeb85a7`（本补遗A 26 件）→ 本件。
+- 报告不倒填、不把后续提交计入已定稿正文；本件即按时点差纪律另出的补遗。
+
+## 4 提交后守恒读数（00:30 实测）
+HEAD=7aeb85a7（本件落盘时点）  BRANCH=master  STAGED=0
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e（43 件在制品不变）
+四常量与门禁脚本 sha 未变（noise 0e6caa7d… / pas_encoding 1cec529b… / .gitignore 6b9eb747… /
+AGENTS 6b900618… / check_build 65070d1c… / gate-skip 7e6449b8…）；
+主树产品源码写入数=0；q10 dirty=4 未触碰；worktree 15。
+本件入库使 HEAD 再前移一笔，属本件自身，不再追尾声明。
+
+## 5 四元组
+verdict=ADDENDUM_A_POST_COMMIT_26_26_BLOB_IDENTITY_SELF_REFERENCE_DEFECT_DISCLOSED_AND_CORRECTED_MANIFEST_SUPPLIED
+command=git show 7aeb85a7 --name-only --format="" ; git rev-parse 7aeb85a7:<path> ; git hash-object <path> ; sha256sum -c（两份清单）
+exit_code=0
+evidence_sha256=本件由 MANIFEST-s18-continuation2-sha256.txt 不在列（清单外件），由后续主控复算固定
+scan_count=26 件 blob 比对 / 2 份清单校验（25 OK+1 自引 / 25 OK）/ 43 件集合 / 4 常量 / 2 门禁脚本
+not_verified=主控对补遗A 的采信、两通道重叠取证取舍、归属认领效力，均由主控独立裁定；
+  E1/E3/E4(D4,Q8,N4-R,C3)/E5(实施) 未闭合维持。
