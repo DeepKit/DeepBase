@@ -1,0 +1,56 @@
+# S19 §19-A A-2 · master...candidate 三点口径分类表（路径 + blob 双列）
+# 生成：2026-11-08 07:21:47 +0800  树：wo-mc3-s19-clean @ 2edfbb9f
+# merge-base(master, candidate) = 3a5ff7852d2e
+# 分类依据：master...b9c35065 = 继承段（S14 源码段及其上游）；b9c35065..HEAD = S19 自有改动
+# blob = git rev-parse <rev>:<path> 前 12 位；缺失记 -
+
+类别     path                                                     master_blob    cand_blob     
+---------- -------------------------------------------------------- -------------- --------------
+S19-owned  09_工程脚本/build-gate/check_build.js                56f8103439ed   b26717491857  
+继承     09_工程脚本/encoding-gate/check_pas_encoding.js      1813034a4b31   090aeddab124  
+继承     09_工程脚本/eol-gate/check_eol.js                    fbcf3fee072e   d1aaf3d31c24  
+继承     09_工程脚本/gate-scan-manifest.json                  -              6515604d6341  
+继承     09_工程脚本/gate-scan.js                             -              f314b50b43c5  
+继承     Core/DeepBase.Authorization.pas                          7bed7cf950ce   6dea286761f0  
+继承     Core/DeepBase.HB.Core.pas                                97246901e8bd   539dcaa2e8e9  
+继承     Core/DeepBase.Serialization.pas                          545ea0dbabb8   1f5d48111276  
+继承     Core/DeepBase.WorkerQueue.pas                            4d57852994f9   3ca937c869fe  
+继承     Features/DeepBase.AntiTamper.pas                         7adfe577d564   3380e6bcc566  
+继承     Features/DeepBase.Unlock.pas                             feb2b7ca3992   3db2f73c0c78  
+继承     Governance/DeepBase.Governance.GateResolver.pas          df54a3673600   39a93c5385c4  
+继承     Governance/DeepBase.Governance.Lifecycle.pas             216c2f51665f   a73b7e404a04  
+继承     Governance/DeepBase.Governance.ProjectionResolver.pas    9a3184e8659a   f4972f6a9128  
+继承     Scripts/run_tests.ps1                                    bb7c22c3b97c   7da42f0f6b9b  
+继承     Tests/DeepBaseTests.dpr                                  62e735ddc254   cf3d7c49d984  
+继承     Tests/Test.DeepBase.Authorization.pas                    ee39a6ac9882   2dcec78535ba  
+继承     Tests/Test.DeepBase.HBThemeListenerIdentity.pas          09a2fe91f409   1906b515e2ec  
+继承     Tests/Test.DeepBase.MC3.S13.D5Injection.pas              -              509024faee97  
+继承     Tests/Test.DeepBase.Unlock.pas                           6f0ce0fd83f0   f16ec02fb248  
+继承     Tests/Test.DeepBase.WorkerQueue.pas                      1d724f21bfaa   bd9408944db1  
+S19-owned  Tools/UniPublisher/Core/Publisher.Manifest.pas           00a839326489   2b6ab8b81198  
+S19-owned  Tools/UniPublisher/Core/Publisher.Targets.pas            325fb5c6c8c2   ee86b19af4c3  
+S19-owned  Tools/UniPublisher/DeepPublisher.dpr                     30c10b2029c0   b307bb7e4130  
+S19-owned  Tools/UniPublisher/DeepPublisher.manifest                -              30ea3c4e4965  
+S19+继承 Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas      e950eedc40c5   54859d22f511  
+S19-owned  Tools/UniPublisher/UniPublisher.rc                       -              ba3420849630  
+继承     VCL/DeepBase.VCL.UnlockDialog.pas                        210c5c75f7a4   5739a9b1f524  
+S19-owned  ci-logs/WO-20261106-MC3/s19/p01-ab-norc-project.txt      -              f35846941a21  
+S19-owned  ci-logs/WO-20261106-MC3/s19/p01-brcc32-probe.txt         -              3723d900a30e  
+S19-owned  ci-logs/WO-20261106-MC3/s19/p01-debug-build.txt          -              a243dcb579c9  
+S19-owned  ci-logs/WO-20261106-MC3/s19/p01-dual-config-build.txt    -              c7d8459bc553  
+S19-owned  ci-logs/WO-20261106-MC3/s19/p01-negative-cases.txt       -              2e6a449810b0  
+S19-owned  ci-logs/WO-20261106-MC3/s19/s19-baseline.txt             -              80b86c013663  
+
+## 计数（按类别，口径写死避免混算）
+A = master...b9c35065 = 23 件；B = b9c35065..HEAD = 14 件；A∩B = 2 件（MainForm.pas、gate-skip.js）
+A∪B = 35 件；三点面 master...HEAD = 34 件
+差 1 件 = 09_工程脚本/gate-skip.js：A 与 B 都改过，但候选终态与 master 同 blob ⇒ 三点面净零
+S19-owned（仅 B，不含交集）= 12 件；S19+继承（交集里的产品件）= 1 件（MainForm.pas）
+继承（仅 A）= 21 件；docs = 0 件（候选分支无 CodeReview/** 或 docs/** 改动）
+注：A-2 判据把 gate-skip.js 列入 S19-owned 验收面仍成立（它属本单改动面），只是相对 master 三点净零、相对 b9c35065 属收缩（14→12）。
+
+## gate-skip.js 归属核验（A 与 B 均出现，但三点面不出现）
+master gate-skip.js blob = cc4411cbc2d7
+cand   gate-skip.js blob = cc4411cbc2d7
+b9c35065 gate-skip.js blob = 02b76598b822
+⇒ 候选把继承段的 14 项名单改回 master 的 12 项：三点面净零，相对 b9c35065 属收缩。

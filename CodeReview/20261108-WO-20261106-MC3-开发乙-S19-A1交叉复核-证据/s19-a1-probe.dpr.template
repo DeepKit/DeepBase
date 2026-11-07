@@ -1,0 +1,81 @@
+program S19A1ReleaseProbe;
+
+{$APPTYPE CONSOLE}
+
+// S19 §19-A A-1 正反例探针（不入库、不参与判定面）。
+// 用途：以门禁真实 argv 的宏定义（debug=-DDEBUG / release=-DRELEASE）分别编译，
+//       运行期断言两条 RELEASE 条件编译路径的实际生效方向。
+// 断言①  SSRF 环境变量旁路：Features/DeepBase.Net.pas:2187 {$IFNDEF RELEASE}
+//         release 产物即使 env 置 1，GetSsrfAllowFlags 两 flag 也必须为 False。
+// 断言②  NO_DEBUG_LOG：Features/DeepBase.AntiTamper.pas:3-4 {$IFDEF RELEASE}{$DEFINE NO_DEBUG_LOG}
+//         release 产物 Initialize→WriteLog 不落盘；debug 产物落盘。
+
+uses
+  System.SysUtils,
+  System.Classes,
+  Winapi.Windows,
+  DeepBase.Net,
+  DeepBase.AntiTamper;
+
+var
+  Cfg: TAntiTamperConfig;
+  AllowPrivate, AllowLocalHost: Boolean;
+  LogPath: string;
+  LogSize: Int64;
+
+function FileBytes(const APath: string): Int64;
+var
+  F: TFileStream;
+begin
+  Result := -1;
+  if not FileExists(APath) then Exit;
+  F := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
+  try
+    Result := F.Size;
+  finally
+    F.Free;
+  end;
+end;
+
+begin
+  {$IFDEF RELEASE}
+  Writeln('COMPILE_RELEASE=1');
+  {$ELSE}
+  Writeln('COMPILE_RELEASE=0');
+  {$ENDIF}
+  {$IFDEF DEBUG}
+  Writeln('COMPILE_DEBUG=1');
+  {$ELSE}
+  Writeln('COMPILE_DEBUG=0');
+  {$ENDIF}
+
+  SetEnvironmentVariable(PChar('DeepBase_ALLOW_PRIVATE_NET_HTTP'), PChar('1'));
+  SetEnvironmentVariable(PChar('DeepBase_ALLOW_LOCALHOST_HTTP'), PChar('1'));
+  Writeln('ENV_PRIVATE=' + GetEnvironmentVariable('DeepBase_ALLOW_PRIVATE_NET_HTTP'));
+  Writeln('ENV_LOCALHOST=' + GetEnvironmentVariable('DeepBase_ALLOW_LOCALHOST_HTTP'));
+
+  TNetworkUtils.GetSsrfAllowFlags(AllowPrivate, AllowLocalHost);
+  Writeln('SSRF_ALLOW_PRIVATE=' + IntToStr(Ord(AllowPrivate)));
+  Writeln('SSRF_ALLOW_LOCALHOST=' + IntToStr(Ord(AllowLocalHost)));
+
+  LogPath := ParamStr(1);
+  if LogPath = '' then LogPath := 's19-a1-antitamper.log';
+  if System.SysUtils.FileExists(LogPath) then System.SysUtils.DeleteFile(LogPath);
+  Cfg := TAntiTamperPackage.GetDefaultConfig;
+  Cfg.Salt := 's19-a1-probe-salt';
+  Cfg.EnableLogging := True;
+  Cfg.LogFileName := LogPath;
+  try
+    // Initialize 内部即调用 WriteLog('AntiTamper package initialized')，
+    // 足以区分 NO_DEBUG_LOG 生效与否；WriteLog 为 private，探针不越界调用。
+    TAntiTamperPackage.Initialize(Cfg);
+    Writeln('INIT=ok');
+  except
+    on E: Exception do
+      Writeln('INIT=exception:' + E.ClassName + ':' + E.Message);
+  end;
+  LogSize := FileBytes(LogPath);
+  Writeln('ANTITAMPER_LOG_EXISTS=' + IntToStr(Ord(FileExists(LogPath))));
+  Writeln('ANTITAMPER_LOG_BYTES=' + IntToStr(LogSize));
+  Writeln('PROBE_DONE=1');
+end.

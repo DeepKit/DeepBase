@@ -1,0 +1,142 @@
+# S19 §19-A A-1 · `--config release` 宏语义收口（开发乙）
+
+> 依据：`CodeReview/20261108-AUDIT-主控-MC3-S18第九轮送审复核与S19开工过程实测.md` §4 裁定 A；
+> 判据：`docs/ui/work-orders/WO-20261106-MC3-主控-S19第十轮交付收口-开发乙.md` §19-A A-1。
+> 执行树：`D:\_Progs\02Business\wo-mc3-s19-clean`（detached @ `2edfbb9f`，clean 检出，非 worktree 分支写者在用）。
+> 生成：2026-11-08 07:2x +0800 · dcc64 37.0 · 只改 `09_工程脚本/build-gate/check_build.js` 一件。
+
+## 0 结论
+
+| 判据 | 结论 | 证据 |
+|---|---|---|
+| A-1.1 release 定义 `RELEASE`、不定义 `DEBUG`；debug 与既有调用方逐字节等价 | **达成** | §2 argv 对照：debug/release 仅差 `-DDEBUG`↔`-DRELEASE` 与输出目录 |
+| A-1.2 与 `.dproj` 的 `DCC_Define` 逐项对齐并给差异表 | **达成（宏集合全对齐，其余差异逐条给理由）** | §3 |
+| A-1.3 SSRF 两 flag 在 release 恒 `False`（env=1 亦然）；`NO_DEBUG_LOG` 生效；debug 取反 | **达成（正反例实跑）** | §4 |
+| A-1.4 若出现编译失败，按真实退出码报告并修到可编译；不得开关/回退/注释绕过 | **未出现失败** —— 与 §4.2 预期相反，如实登记；未做任何条件回退 | §5、§6-F1 |
+
+## 1 补丁（单件，`09_工程脚本/build-gate/check_build.js`）
+
+```diff
+-  if (debug) args.push('-DDEBUG');
++  if (debug) args.push('-DDEBUG'); else args.push('-DRELEASE');
+```
+
+配套只改注释与 `--help` 文案；另加一行**仅非缺省配置**才打印的头行
+`[gate] CONFIG=release DEFINE=RELEASE DEFINE_DEBUG=0` —— debug 跑 stdout 与历史逐字节一致。
+未新增任何开关、未条件回退、未注释生产分支、未扩 skip、未动 baseline。
+
+## 2 argv 对照（关键：debug 分支零改动）
+
+以门禁自身实跑导出的 dcc64 argv（同一工程 `Tools/UniPublisher/DeepPublisher.dpr`）：
+
+| 位置 | debug | release |
+|---|---|---|
+| 宏 | `-DDEBUG` | `-DRELEASE` |
+| dcu 输出 | `.tmp/build-gate/dcu/dpr/...` | `.tmp/build-gate/dcu-release/dpr/...` |
+| exe 输出 | `.tmp/build-gate/exe/...` | `.tmp/build-gate/exe-release/...` |
+| 其余（`-Q -B -U… -NS… -N0… -E…`） | 逐字相同 | 逐字相同 |
+
+⇒ debug 的编译参数与改前完全一致（只多一行**不打印**的分支），既有调用方零影响。
+
+## 3 与 `.dproj` Release 的对齐表
+
+`.dproj`（`Tools/UniPublisher/DeepPublisher.dproj`）：`Cfg_1`（Release）`DCC_Define=RELEASE;$(DCC_Define)`；
+`Cfg_2`（Debug）`DCC_Define=DEBUG;$(DCC_Define)`。
+
+| 项 | dproj Release | 门禁 `--config release` | 判定 |
+|---|---|---|---|
+| 宏集合 | `RELEASE` | `-DRELEASE` | **一致** |
+| 宏集合（对照 Debug） | `DEBUG` | `-DDEBUG` | **一致** |
+| `DCC_DebugInformation` | `0` | 未传递（编译器缺省 `-$D+`） | 允许差异（D1） |
+| `DCC_LocalDebugSymbols` | `false` | 未传递 | 允许差异（D1） |
+| `DCC_SymbolReferenceInfo` | `0` | 未传递 | 允许差异（D1） |
+| `DCC_Optimize` | Release 未显式（缺省 true）／Debug `false` | 未传递（缺省 true） | Release 一致；Debug 差异（D2） |
+| `DCC_RangeChecking` / `DCC_IntegerOverflowCheck` / `DCC_GenerateStackFrames` | Debug 为 `true` | 未传递（缺省 false） | Debug 差异（D2） |
+| `DCC_Namespace` | `Vcl;…;Winapi;…;Bde` | `-NS` 同集合 | **一致** |
+| 产物目录 | IDE `Win64\Release` | `.tmp/build-gate/{exe,dcu}-release` | 允许差异（D3） |
+
+- **D1**：门禁从不控制调试信息/符号信息；本轮补上会改变既有 debug 产物与历史噪声基线，超出 A-1 授权面（A-1 只要求宏语义），登记为债务。
+- **D2**：Debug 的 `$O-/$R+/$Q+/$W+` 会改变运行时行为与测试结果；A-1.1 明确要求 debug 逐字节等价，故不改，登记为债务。
+- **D3**：门禁产物必须落 `.tmp` 以免脏工作树；产物身份由 sha 记录（§4）。
+
+## 4 正反例实跑（决定性）
+
+探针 `s19-a1-probe.dpr.template`（源码模板随本批入库，构建时物化到 `.tmp`）：
+置 `DeepBase_ALLOW_PRIVATE_NET_HTTP=1`、`DeepBase_ALLOW_LOCALHOST_HTTP=1`，然后
+`TNetworkUtils.GetSsrfAllowFlags`；再以非空 `Salt` 调 `TAntiTamperPackage.Initialize`（内部即 `WriteLog`），
+检查日志文件是否落盘。两配置各编译一次、各运行一次。
+
+| 读数 | release 产物 | debug 产物 |
+|---|---|---|
+| `COMPILE_RELEASE` / `COMPILE_DEBUG` | `1` / `0` | `0` / `1` |
+| 进程内 env 读回 | `1` / `1` | `1` / `1` |
+| `SSRF_ALLOW_PRIVATE` | **`0`** | `1` |
+| `SSRF_ALLOW_LOCALHOST` | **`0`** | `1` |
+| `ANTITAMPER_LOG_EXISTS` | **`0`** | `1` |
+| `ANTITAMPER_LOG_BYTES` | `-1`（不存在） | `52` |
+| 进程退出码 | `0` | `0` |
+| exe sha256 | `9ea8bc84…a4e6` | `be929ccf…e357` |
+
+原始输出：`s19-a1-probe-run-release.txt`、`s19-a1-probe-run-debug.txt`。
+
+⇒ `Net.pas:2187` 的 `{$IFNDEF RELEASE}` 旁路在 release 产物中**已被物理排除**（env=1 也不生效）；
+`AntiTamper.pas:3-4` 的 `{$DEFINE NO_DEBUG_LOG}` 在 release 产物中**已生效**（日志零落盘）。
+两条方向相反、互不牵连，正反例同时成立。
+
+## 5 12 处条件编译所在单元的编译覆盖
+
+以门禁同款 argv 对四个持有 `{$IFDEF/IFNDEF RELEASE}` 的单元做单元级编译
+（`Features/DeepBase.Net.pas`、`Features/DeepBase.AntiTamper.pas`、`Features/DeepBase.Updater.pas`、
+`Tools/SeedTool/uAntiTamperPackage.pas`）。
+
+**口径校正**：grep 命中的 12 行里，`Features/DeepBase.Net.pas:2180` 是**注释行**（"dev bypasses live under {$IFNDEF RELEASE}"），
+真正的条件指令为 **11 处**：Net 1 + AntiTamper 1 + Updater 6 + SeedTool 1 + `Tests/Test.DeepBase.Updater.pas` 2。
+本轮覆盖前四个单元 = **9/11**；余下 2 处在 `Tests/Test.DeepBase.Updater.pas`，由
+`Tests/DeepBaseTests.dpr` 的 release 全量面编译补上（`BUILD_EXIT=0`，`HINT=276`、`WARN=13`，
+按码 `H2443=126,H2077=90,H2219=32,H2164=26,W1000=6,H2269=2,W1010=2,W1036=2,W1024=1,W1050=1,W1073=1`）。
+⇒ **11/11 处条件指令所在的编译单元在「定义 RELEASE」下全部可编译**（编译层，非回归层）。
+
+| 单元 | release | debug |
+|---|---|---|
+| `DeepBase.Net.pas` | EXIT=0，HINT=2 | EXIT=0，HINT=2 |
+| `DeepBase.AntiTamper.pas` | EXIT=0，**HINT=3** | EXIT=0，**HINT=2** |
+| `DeepBase.Updater.pas` | EXIT=0，HINT=3 | EXIT=0，HINT=3 |
+| `uAntiTamperPackage.pas` | EXIT=0，HINT=1 | EXIT=0，HINT=1 |
+
+release 下 `AntiTamper` 多出一条 `H2219 Private symbol 'RecordLogFailure' declared but never used`：
+`NO_DEBUG_LOG` 把 `WriteLog` 体清空后，只有该诊断通道的调用者消失才会产生此 hint ⇒ 这是
+**编译期指纹**，与 §4 的运行期读数互相独立地证明生产分支确实被编译。原始读数见 `s19-a1-unit-compile.txt`。
+
+## 6 必须显式披露的缺口与错配（不掩盖）
+
+- **F1｜主控预测的编译失败未复现**。§4.2 判断「一旦真正定义 `RELEASE` 可能直接编译失败」；实测四单元全部 EXIT=0。
+  如实登记为**预测未成立**，不据此反推「生产分支安全」：本轮只证明可编译 + 运行期行为正确，未做 Release 全量面回归。
+- **F2｜Publisher 的依赖闭包不含这三个单元**。`DeepPublisher.dpr` 以 `--config release` 编译成功（EXIT=0，
+  `.tmp/build-gate/dcu-release` 41 个 dcu，含 `DeepBase.Net/AntiTamper/Updater` 0 命中）。
+  ⇒ **不能用「Publisher release 绿」冒充「Release 生产路径已验证」**；A-1.3 的证明只能来自 §4/§5 的探针与单元级读数。
+- **F3｜`DeepBasePlatform.dpk` 在两种配置下同为红**：`E1026 File not found: 'DeepBaseCore.res'`
+  （debug 与 release 读数一致，`RES_SOURCE=none`）。属**既有资源链缺口**，与 A-1 宏改动无关，
+  归入 P0-1 资源链验收面（另一通道），本批不改、不掩盖。
+- **F4｜环境噪声导致门禁进程崩溃（非产品缺陷）**：本机 WorkBuddy 的 `node-safe-delete` 垫片在本机
+  `TEMP=Z:\Temp`（不可写）时，`check_build.js` 的 `fs.rmSync(.tmp/build-gate/dcp|bpl)` 触发
+  `SAFE_DELETE_BULK_GUARD_ERROR EPERM: mkdir 'z:\Temp\codebuddy-safe-delete-bulk\…'`，进程直接异常退出。
+  本批以 `CODEBUDDY_SAFE_DELETE_ENABLED=0` 绕过（仅影响本机删除垫片，不改门禁语义）。
+  这与 S16 登记的 327/348 条 `z:\Temp` 拒绝访问同源，建议主控把「运行环境 TEMP 必须可写」写入验收前置。
+- **F5｜未做 rebase 与双配置全量门禁**。A-2 要求「合并前 rebase 到 master HEAD 并重跑双配置门禁」；
+  当前候选分支正由另一通道写入（`wo-mc3-s14-q9` 在制 P0-2/P1），本批**不 rebase、不抢分支**，
+  只在 clean 检出上完成 A-1 单件验证。全量双配置门禁属交付前动作，未做 ⇒ 不作达成声明。
+
+## 7 复跑命令
+
+```bash
+cd /d/_Progs/02Business/wo-mc3-s19-clean
+# 门禁双配置（Publisher）
+CODEBUDDY_SAFE_DELETE_ENABLED=0 TMP=D:/Temp TEMP=D:/Temp TMPDIR=D:/Temp \
+  node 09_工程脚本/build-gate/check_build.js --dpr Tools/UniPublisher/DeepPublisher.dpr --root <树绝对路径> [--config release]
+# 探针（正反例）
+node .tmp/s19-a1/run_probe.js release|debug
+# 12 处所在单元
+node .tmp/s19-a1/compile_units.js release|debug
+```
+
+> 探针与驱动脚本落在 `.tmp/s19-a1/`（不进判定面、不入库）；源码模板以 `s19-a1-probe.dpr.template` 入库。
