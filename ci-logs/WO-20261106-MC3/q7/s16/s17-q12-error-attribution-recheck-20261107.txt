@@ -1,0 +1,121 @@
+# S17 P0-1 / S17-4 · Q12 1800s 剩余 ERROR=29 逐条归因 · 开发乙
+# 生成：2026-11-07 22:37:13 +0800
+# 身份：DeepBase master @ 724ba61f / staged=0 / 产品源码唯一写入者=开发乙
+# 输入：q7/s16/s16-d4-{eof,openpipe}.diagnostic.log（S16 原件，只读）
+# 依据：续办裁定 §17.3 P0-1「不许一句 TEMP 已修带过」；§17.5 C3 反凑绿
+
+## 0 结论先行
+两形态各 29 条 Test ERROR 全部为同一原因 `Resource TForm not found`，
+逐字同集合；分类 RESOURCE_TFORM=29、SQLITE_IO=0、AV=0、ZTEMP_DENIED=0、PATH_IO=0、OTHER=0。
+历史 2026-10-17 FLAKYAV pre-fix 全量 XML 中同类错误亦为 29 条且用例名逐字一致
+=> 属既存历史缺陷（FMX 测试夹具 TForm.Create(nil) 无窗体资源），
+   与 TEMP 环境、SQLite、AV、路径、拒绝访问均无关，非 S16/MC3 新增失败。
+   与 S16 已登记的 `new−base=∅`（共同用例 1,164）方向一致，不判回归。
+
+## 1 运行身份与环境（可复跑）
+CMD=python ci-logs/WO-20261106-MC3/q7/s16/s17-q12-error-attribution.py
+CWD=D:\_Progs\02Business\DeepBase
+REPO=D:/_Progs/02Business/DeepBase  HEAD=724ba61f  staged=0
+GIT_INPUT=fe091f99:CodeReview/20261017-AUDIT-乙-FLAKYAV-证据/00-pre-fix-UnitTestResults.xml
+GIT_INPUT_RC=0  GIT_INPUT_BYTES=1174072
+TEMP=D:\Temp  TMP=D:\Temp  TMPDIR=D:\Temp
+START=2026-11-07 22:37:13 +0800
+TIMEOUT_S=none（纯只读分析，无子进程长跑）  TIMED_OUT=0
+
+## 2 原始输入哈希（源件零覆写）
+7daee4159c08a27fabf52c5865d67f5203aecb3d6b477a9fb456a44aa9f912d3 *s16-d4-eof.diagnostic.log
+f33f3bfe43e9048364bd081a8428f806ab5d8637b7048858e761ca15d787f995 *s16-d4-openpipe.diagnostic.log
+b7369c0ccfb5380cbf97dde795eb017b4e12f86d94c914097e5b82f7d33d636f *fe091f99:CodeReview/20261017-AUDIT-乙-FLAKYAV-证据/00-pre-fix-UnitTestResults.xml (git blob bytes)
+8ccdf937622960e552da7d9d0d36c2f5936ac417039c3848fe042d2f6960af52 *fe091f99:Tests/Test.DeepBase.FMX.pas (git blob bytes)
+
+## 3 扫描计数（scan_count）
+eof       LINES=11294  TEST_ERROR=29  TEST_FAIL=6  TEST_IGNORED=32
+openpipe  LINES=11294  TEST_ERROR=29  TEST_FAIL=6  TEST_IGNORED=32
+hist_xml  TEST_CASE_WITH_RESOURCE_TFORM=29
+
+## 4 分类汇总（互斥，按原因原文）
+eof  RESOURCE_TFORM=29  SQLITE_IO=0  AV=0  ZTEMP_DENIED=0  PATH_IO=0  OTHER=0
+openpipe  RESOURCE_TFORM=29  SQLITE_IO=0  AV=0  ZTEMP_DENIED=0  PATH_IO=0  OTHER=0
+
+## 5 逐条归因（eof 29 条，行号/时间/用例/原因/分类）
+01  L7268    2026-11-07 21:06:31.589  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigEdit_Create              Resource TForm not found  RESOURCE_TFORM
+02  L7271    2026-11-07 21:06:31.629  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigEdit_ConfigKey           Resource TForm not found  RESOURCE_TFORM
+03  L7274    2026-11-07 21:06:31.685  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigCheckBox_Create          Resource TForm not found  RESOURCE_TFORM
+04  L7277    2026-11-07 21:06:31.733  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigCheckBox_ConfigKey       Resource TForm not found  RESOURCE_TFORM
+05  L7280    2026-11-07 21:06:31.795  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigSpinBox_Create           Resource TForm not found  RESOURCE_TFORM
+06  L7283    2026-11-07 21:06:31.856  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigSpinBox_ConfigKey        Resource TForm not found  RESOURCE_TFORM
+07  L7288    2026-11-07 21:06:31.910  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniMaterialEdit_Create              Resource TForm not found  RESOURCE_TFORM
+08  L7291    2026-11-07 21:06:31.969  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniMaterialEdit_FloatingLabel       Resource TForm not found  RESOURCE_TFORM
+09  L7294    2026-11-07 21:06:32.020  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniMaterialEdit_Validation          Resource TForm not found  RESOURCE_TFORM
+10  L7297    2026-11-07 21:06:32.072  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniSearchComboBox_Create            Resource TForm not found  RESOURCE_TFORM
+11  L7300    2026-11-07 21:06:32.123  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniSearchComboBox_Search            Resource TForm not found  RESOURCE_TFORM
+12  L7303    2026-11-07 21:06:32.169  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniLabeledSwitch_Create             Resource TForm not found  RESOURCE_TFORM
+13  L7306    2026-11-07 21:06:32.213  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniChipInput_Create                 Resource TForm not found  RESOURCE_TFORM
+14  L7309    2026-11-07 21:06:32.259  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniChipInput_AddReDeepMoveChip      Resource TForm not found  RESOURCE_TFORM
+15  L7312    2026-11-07 21:06:32.308  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniStarRating_Create                Resource TForm not found  RESOURCE_TFORM
+16  L7315    2026-11-07 21:06:32.354  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniStarRating_SetRating             Resource TForm not found  RESOURCE_TFORM
+17  L7320    2026-11-07 21:06:32.399  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nLabel_Create.CreateLabel     Resource TForm not found  RESOURCE_TFORM
+18  L7323    2026-11-07 21:06:32.444  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nLabel_TextKey                Resource TForm not found  RESOURCE_TFORM
+19  L7326    2026-11-07 21:06:32.488  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nButton_Create                Resource TForm not found  RESOURCE_TFORM
+20  L7329    2026-11-07 21:06:32.533  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nButton_TextKey               Resource TForm not found  RESOURCE_TFORM
+21  L7332    2026-11-07 21:06:32.570  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nLabel_RefreshTranslation     Resource TForm not found  RESOURCE_TFORM
+22  L7335    2026-11-07 21:06:32.611  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nButton_RefreshTranslation    Resource TForm not found  RESOURCE_TFORM
+23  L7340    2026-11-07 21:06:32.651  Test.DeepBase.FMX.TTestFMXListView.Test_UniListView_Create                      Resource TForm not found  RESOURCE_TFORM
+24  L7343    2026-11-07 21:06:32.699  Test.DeepBase.FMX.TTestFMXListView.Test_UniListView_PullRefresh                 Resource TForm not found  RESOURCE_TFORM
+25  L7346    2026-11-07 21:06:32.739  Test.DeepBase.FMX.TTestFMXListView.Test_UniListView_InfiniteScroll              Resource TForm not found  RESOURCE_TFORM
+26  L7349    2026-11-07 21:06:32.784  Test.DeepBase.FMX.TTestFMXListView.Test_UniListView_EmptyState                  Resource TForm not found  RESOURCE_TFORM
+27  L7354    2026-11-07 21:06:32.829  Test.DeepBase.FMX.TTestFMXMRUControls.Test_FMXMRUComboBox_Create                Resource TForm not found  RESOURCE_TFORM
+28  L7357    2026-11-07 21:06:32.879  Test.DeepBase.FMX.TTestFMXMRUControls.Test_FMXMRUComboBox_Category              Resource TForm not found  RESOURCE_TFORM
+29  L7360    2026-11-07 21:06:32.930  Test.DeepBase.FMX.TTestFMXMRUControls.Test_FMXMRUComboBox_MaxItems              Resource TForm not found  RESOURCE_TFORM
+
+## 6 两形态逐字比对
+EOF_CASE_SET == OPENPIPE_CASE_SET : YES
+EOF_CASE_COUNT=29  OPENPIPE_CASE_COUNT=29
+EOF_TIME_FIRST=2026-11-07 21:06:31.589  EOF_TIME_LAST=2026-11-07 21:06:32.930
+OPENPIPE_TIME_FIRST=2026-11-07 21:05:31.317  OPENPIPE_TIME_LAST=2026-11-07 21:05:31.622
+夹具分布：TTestFMXConfigControls=6  TTestFMXFormControls=10  TTestFMXI18nControls=6  TTestFMXListView=4  TTestFMXMRUControls=3
+注：按全名第 4 段直算，见 §5 逐条；全部落在 21:06:31.589–21:06:32.930（1.341s）批量 Setup 失败。
+
+## 7 历史同构比对（独立于 S16 的第二来源）
+HIST_XML=CodeReview/20261017-AUDIT-乙-FLAKYAV-证据/00-pre-fix-UnitTestResults.xml @ fe091f99
+HIST_RESOURCE_TFORM_CASE_COUNT=29
+HIST_CASE_SET == EOF_CASE_SET : YES
+历史用例名（排序）：Test_FMXConfigCheckBox_ConfigKey | Test_FMXConfigCheckBox_Create | Test_FMXConfigEdit_ConfigKey | Test_FMXConfigEdit_Create | Test_FMXConfigSpinBox_ConfigKey | Test_FMXConfigSpinBox_Create | Test_FMXMRUComboBox_Category | Test_FMXMRUComboBox_Create | Test_FMXMRUComboBox_MaxItems | Test_FMXi18nButton_Create | Test_FMXi18nButton_RefreshTranslation | Test_FMXi18nButton_TextKey | Test_FMXi18nLabel_Create.CreateLabel | Test_FMXi18nLabel_RefreshTranslation | Test_FMXi18nLabel_TextKey | Test_UniChipInput_AddReDeepMoveChip | Test_UniChipInput_Create | Test_UniLabeledSwitch_Create | Test_UniListView_Create | Test_UniListView_EmptyState | Test_UniListView_InfiniteScroll | Test_UniListView_PullRefresh | Test_UniMaterialEdit_Create | Test_UniMaterialEdit_FloatingLabel | Test_UniMaterialEdit_Validation | Test_UniSearchComboBox_Create | Test_UniSearchComboBox_Search | Test_UniStarRating_Create | Test_UniStarRating_SetRating
+=> 2026-10-17 的 pre-fix 全量 XML 已含同一 29 条，比 MC3/S16 早 21 天；
+   故 29 条不构成 S16-4/Q12 的新增失败，也不支持「TEMP 修复后仍残留环境 IO」的解读。
+
+## 8 根因（源码级，静态可核）
+git show fe091f99:Tests/Test.DeepBase.FMX.pas
+各 Fixture 的 [Setup] 直接构造 FMX 窗体；FMX TForm.Create 走 InitInheritedComponent
+查找与窗体同名的窗体资源，测试 EXE 未内嵌该资源时抛 EResNotFound。
+实测 TForm.Create(nil) 出现 5 处：
+  L281  FForm := TForm.Create(nil);
+  L381  FForm := TForm.Create(nil);
+  L474  FForm := TForm.Create(nil);
+  L527  FForm := TForm.Create(nil);
+  L702  FForm := TForm.Create(nil);
+=> 归因为「测试夹具构造方式缺窗体资源」，属 RESOURCE_TFORM，
+   不属 SQLite / AV / 路径 / 拒绝访问；与 D4 超时（Property7 单例 ~318s）无因果关系。
+
+## 9 6 条 Test FAIL 逐例登记（与 ERROR 不同类，不并入 29）
+01  L1577    Test.DeepBase.CLI.Interactive.TTestInteractiveCLI.Test_RegisterCommand_WithAlias  Condition is False when True expected. []
+02  L1586    Test.DeepBase.CLI.Interactive.TTestInteractiveCLI.Test_GetCommand_ByAlias       Object is Nil when Not Nil expected.
+03  L1616    Test.DeepBase.CLI.Interactive.TTestInteractiveCLI.Test_BuiltinSet               Expected [myvalue] but got []
+04  L3567    Test.DeepBase.Config.Upload.TConfigUploadTests.Canonicalize_Rfc8785NumberVector  Expected [[1e+30,4.5,0.002,1e-27]] but got [[333333333.333333,1e+30,4.5,0.002,1e-27]]
+05  L8296    Test.DeepBase.HB.Font.TTestHbFont.Test_NoHardcodedSegoeUI_InVclHBUnits          Condition is True when False expected. File DeepBase.VCL.HB.SectionHost.pas must not contain hardcoded 'Segoe UI'
+06  L8413    Test.DeepBase.HB.Persistence.TTestHbPersistence.Test_Core_AntiPollution_NoFireDACReferences  Expected [0] but got [1] Core layer uses clauses must have zero references to FireDAC/Database libraries
+openpipe FAIL 集合与 eof 逐字相同：YES
+
+## 10 判定与未验
+verdict=ATTRIBUTED_29_OF_29（逐条归因完成；非修复、非全量闭合）
+command=见 §1；生成器 s17-q12-error-attribution.py 可复跑
+exit_code=0（生成器）  evidence_sha256=由新 MANIFEST 单独固定本件
+scan_count=eof 11294 行 / openpipe 11294 行 / Test ERROR 29+29 / Test FAIL 6+6 / IGNORED 32+32
+not_verified=
+  (1) 未在真实运行器中注入/修复 FMX 夹具以验证抛错机理；§8 为源码静态定位 + 历史同构证据。
+  (2) 未改任何测试或产品源码；29 条仍会在后续全量中出现，D4_CLOSED 仍为 false。
+  (3) 未取得 D4 两形态完整 XML / 自然退出码 / REMAIN=0（本件只做归因，不冒充全量）。
+  (4) 32 条 IGNORED 未逐例列原因（S17-4 全量项另行处理）。
+
+END=2026-11-07 22:37:13 +0800  ELAPSED_S=0.255
+SELF_SHA256=FIXED_BY_s17-MANIFEST-sha256.txt（自引用由清单闭环，不在本件内自证）

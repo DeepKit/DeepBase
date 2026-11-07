@@ -1,0 +1,20 @@
+# MANIFEST-s17-sha256.txt · S17 第八轮（开发乙）新增证据清单 · 2026-11-07 22:57:47 +0800
+# 校验：cd ci-logs/WO-20261106-MC3/q7/s16 && sha256sum -c MANIFEST-s17-sha256.txt
+# 范围：生成时点目录内全部 s17- 前缀新增件（本清单自身、既有 s16-/S14/S15/S16 原件、提交后新增件均不在范围内）
+# 纪律：不覆写任何既有 MANIFEST* 与历史证据；提交后新增读数件单独登记，不回填本清单
+# 依据：§17.6 交付契约 / 交接 §5.3 / §17.5 C3
+89946c4b37e70417b8d7473e956fbdc278b1c9d93885fed421c234158118cfd7 *./s17-anchor-correction-20261107.txt
+517952e051138bae8111ff0765fc643bd7277bb3976dc1d04841c73902f3e645 *./s17-conservation-pre-commit.txt
+0ae6c1341e3cd6ef24a1445efa52486f532281119322769ad3ba0c482e55a32a *./s17-d4-batch-disambiguation.txt
+c7ad9a2e698628cdd174c822e0327265556f8e699578fb14f747b2387612e84d *./s17-gate0-addendum-20261107.txt
+484329681b88cb7d5e7d615bccb79abff74e39adb7bb1d2c38293f8e0b1036e7 *./s17-opening-facts.txt
+159346ce360445c028bed26877ec647970d2aecb234c75155ea4036c9109f1e5 *./s17-p0-2-build.stdout.txt
+66d77ec9fe39c50eed422c613c772fa75beda5c0b192fdd951ef886c8dea94a7 *./s17-p0-2-dunitx.stdout.txt
+f3e941200ce3f3f476a3736858b879ffa111d87fb535811067541aedc8c3026a *./s17-p0-2-dunitx.xml
+afbe8ec67d01d16e05437e5c425801c7d49eb0b7c355250735d60342768e3051 *./s17-p0-3-candidate-gate-registration.txt
+d7aa971d716a65d988e0a4a115b2e6a6f5bd4d3a2e355834dae79da0f51f1327 *./s17-p0-3-candidate-gate.stdout.txt
+66613c618cea71d67359798e2815f5a8e4ea82592b484d27f81a229e1adba84e *./s17-p0-3-scan-contract-20261107.txt
+def247c4368588d009db4840fbc8797494477ad30b4cdba247b4c59131360c6d *./s17-p0-3-scan-contract.py
+3e053d8c3fc5a08dae286fedd7cd2c28b53e4ef88afd9ac2f475f76585c69538 *./s17-q12-error-attribution-20261107.txt
+ab8af557e32b21d5719a8c3151c42e0ee73bfa1f6cec958be9915af9cc40026b *./s17-q12-error-attribution-recheck-20261107.txt
+890ac4b16bc14eac19d5b99d4bed056fceea3b83c0e586ca413590c7a2d44223 *./s17-q12-error-attribution.py
