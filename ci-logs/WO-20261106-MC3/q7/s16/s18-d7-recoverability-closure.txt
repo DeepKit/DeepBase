@@ -1,0 +1,37 @@
+# s18-d7-recoverability-closure.txt · E2 证据可恢复性补齐 · 开发乙 · 2026-11-07 23:41 +0800
+# 依据：§18.2 / §18.3 E2 / §18.4 C4 / 6310f865 §3（E2 范围收窄）；不覆写任何既有件
+# 纪律：清单、恢复件、守恒读数件须先经 H15 显式 pathspec 入库后方可计入（§18.2.2）
+
+## 1 三份 S17 清单逐批身份（ANCHOR_HEAD=6310f865，BLOB 面 = git show HEAD:<path>）
+P0: COUNT=15 BLOB_EQUAL=10 BLOB_DIFFER=5 WORKTREE_MATCH_DECLARED=15
+ADDENDUM: COUNT=15 BLOB_EQUAL=6 BLOB_DIFFER=9 WORKTREE_MATCH_DECLARED=15
+ADDENDUM2: COUNT=4 BLOB_EQUAL=4 BLOB_DIFFER=0 WORKTREE_MATCH_DECLARED=4
+TOTAL=34 BLOB_EQUAL=20 BLOB_DIFFER=14
+逐件明细：s18-d7-identity-table.txt；双清单：MANIFEST-s18-d7-{worktree,blob}-sha256.txt。
+A/B 两清单口径不同，差异不得被 sha256sum -c 的 OK 掩盖（§18.2.1）。
+
+## 2 两批 blob 缺口各自补证（§18.2(3) 禁只补一批）
+P0 通道（新补）：s18-d7-p0-recovery.tar.gz.b64.txt MEMBERS=15 TARGZ_BYTES=27235 TARGZ_SHA256=e8cf232e8ee36b12e74ea862a1607722cc505b78896f10d08898b562267b1554 B64_SHA256=65e3509c7b552e53bf959b9de48a04450868a125b46db839d293dee3ca675a10 CR_COUNT=0
+  含 MANIFEST-s17-sha256.txt 全部 15 件（不只 5 件缺陷件）；内存逐件比对 15/15 字节一致；原始复跑 stdout 见 s18-d7-p0-recovery-replay.stdout.txt
+ADDENDUM 批（既有、只读引用）：s17-addendum-recovery.tar.gz.b64.txt 已由 6e86ebf2 入库；
+  本会话从 committed blob 解码复核 MEMBERS=15 RECOVER_OK=15/15 FAILED=0；按 6310f865 §3 不重做、不覆写。
+  9 件 blob 缺陷依旧登记留痕，不算「无缺陷」；恢复件技术有效不等于缺陷消失。
+ADDENDUM2 批（既有、只读引用）：4 件 + 清单共 5 件已入库，blob==worktree 5/5；按 6310f865 §3 已完成。
+
+## 3 E4 的 Q9 78 件实际验证恢复
+s18-d7-q9-recovery.tar.gz.b64.txt MEMBERS=78 TARGZ_BYTES=123468 TARGZ_SHA256=73c41401b2c4b8e8dc3e788a2265884e7f2c516659fd549dc605eead013be8b1 B64_SHA256=42fad0dda51400e87e9c23657c5045889991593fca314e5e28847143b9438f8d CR_COUNT=0
+  逐件重哈希 RE_HASH_OK=78/78、内存恢复逐件字节一致 78/78；原始复跑 stdout 见 s18-d7-q9-recovery-replay.stdout.txt
+  注：既有 s14-q9-MANIFEST-sha256.txt 只固定工作树字节且无恢复载体，本件补的是「实际验证恢复」，非覆写。
+
+## 4 四元组
+verdict=E2_TWO_BATCH_RECOVERY_SUPPLIED_DUAL_BLOB_ANCHORED_MANIFESTS_AND_CLOSURE_REGISTERED
+command=python s18-d7-recoverability.py ; base64 -d | tar --force-local -xzf | sha256sum -c ; python s18-d7-blob-manifest-verify.py
+exit_code=0（生成器 / 复跑 / blob 清单校验的原始输出分别归档，本件为登记）
+evidence_sha256=由 MANIFEST-s18-d7-sha256.txt 固定全批逐件（本件不自证）
+scan_count=34 件 blob 比对 / 双清单 2 份 / P0 恢复成员 15 / ADDENDUM 恢复成员 15 / Q9 恢复成员 78 / Q9 重哈希 78
+not_verified=
+  (1) 清单、恢复件、closure 自身入库后的 blob==worktree 由 s18-d7-post-commit-blobcheck.txt 复算登记；
+      提交前的一切 OK 均只属工作树口径，按 §18.2.2 不计入交付。
+  (2) 主控是否接受 .b64 恢复件 + 双清单作为 §18.2 可恢复性证明，仍由主控独立裁定。
+  (3) 三份 S17 清单一律不计入正式功能交付；12 件归属、S17-1 不计入的裁定不翻案。
+  (4) E1 / E3 / E4(D4 全量、Q8 3/17、N4-R、C3) / E5 未闭合，见 s18-d7-blockers-20261107.txt 与集中报告。

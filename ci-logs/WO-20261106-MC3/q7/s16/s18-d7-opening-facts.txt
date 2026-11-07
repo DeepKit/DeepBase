@@ -1,0 +1,73 @@
+# S18 第九轮 · 开工锚点复算 / 时点差 / 未归属落盘零信任披露 · 开发乙（D7）
+# 落盘：2026-11-07 23:40 +0800   性质：只新增，不覆写、不改写、不删除任何既有件
+# 依据：01074013（S17 审核结论 + S18 派单）、6310f865（时点差订正补遗）、724ba61f（唯一上位口径）
+# 结论：NOT_VERIFIED；不签 ACCEPTED、不改工单状态字、不回问、不停等、不上报、不设 Gate
+
+## 1 开工锚点（23:37:18 实读，非记忆值）
+ANCHOR_TIME=2026-11-07 23:37:18 +0800
+HEAD=6310f86518e53ea2df0e6fc4a2db6f0c38e4643d   BRANCH=master   STAGED_COUNT=0
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+SET43_STAT=43 files changed, 279 insertions(+), 71 deletions(-)
+UNTRACKED=21664   WORKTREES=15   Q10_DIRTY=4（QUARANTINE / 只读封存，四件 sha 未触碰）
+四常量（逐字节不变）：
+  0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc *09_工程脚本/build-gate/noise-baseline.json
+  1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab *09_工程脚本/encoding-gate/pas_encoding_baseline.json
+  6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3 *.gitignore
+  6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5 *AGENTS.md
+门禁脚本（禁改面）：65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa *09_工程脚本/build-gate/check_build.js
+                    7e6449b8e567feb280ef9057d294f1922c8867bd27333fad5f64fc0434ff5d1b *09_工程脚本/gate-skip.js
+MAIN_TREE_PRODUCT_SOURCE_WRITES=0（本件落盘时点）
+
+## 2 时点差（零信任登记，不倒填、不静默抹平）
+- S18 派单 §18.0 与 S17 审核结论 §1 均以 23:24:10 时点实读 `62092347`；
+  派单自身已声明「不写死，本单自身提交会前移」，故本会话 23:37 实读 `6310f865` 属正常前移，非失真。
+- 提交链复算：724ba61f → e882513e → a22185f4 → 62092347 → 6e86ebf2 → 01074013 → 6310f865（7 笔）。
+- 6310f865 §3 已收窄 E2 范围：addendum2「清单与恢复件先入库」已完成，不得重做；
+  剩余 = P0 通道 5 件还原证明 + 三份清单 committed blob 锚点/双清单 + s18-recoverability-closure 逐件表。
+- §18.2.5：集中报告的「终态 HEAD」必须等于报告定稿时刻 `git rev-parse HEAD` 实读；
+  定稿后写入另出补遗并声明时点差，禁把后续提交计入已定稿报告。
+
+## 3 同仓既有 s18- 落盘的归属状态（C5 零信任）
+开工前目录内已存在 4 件 `s18-` 前缀件，本会话未创建、未覆写、未删除、未 `git add`：
+  s18-addendum2-post-commit-blobcheck.txt   23:26:17  2836 B  ?? 未跟踪
+  s18-opening-facts.txt                      23:35:39  4171 B  ?? 未跟踪
+  s18-gate0-20261107.txt                     23:36:10  4059 B  ?? 未跟踪
+  s18-recoverability.py                      23:37:52 11312 B  ?? 未跟踪（晚于本会话开工 23:37:18 共 34 秒）
+裁定：按 §18.4 C5 / §18.1 第 1 条先例，归属 `CLAIMED_NOT_INDEPENDENTLY_VERIFIED`。
+  - 仓库内文本自证不构成归属证明；文件 mtime 在本会话开工前后交错，无法独立验证写入者与写入时点的 TDD/四元组/H15 链。
+  - 不冒认、不指认、不合并计数、不纳入本会话交付清单、不覆写、不回滚、不采纳为正式修法。
+  - 仅作「可复跑观察记录 / 方向线索」只读引用；其中 §18.2 恢复载体范式（USTAR tar → gzip mtime=0 → base64 76 字符/LF/无 CR）属公开工程范式，本会话独立实现，不逐字节沿用其代码。
+  - 若主控后续另有裁定，以主控为准；本件不申请裁定、不设 Gate。
+
+## 4 Gate 0 三行（本会话独立证据）
+1) 复用检查：E2 的 P0 恢复件、双清单、逐件表、Q9 78 件实际恢复验证在既有件中均无同类可复用件；
+   `s17-addendum-recovery.tar.gz.b64.txt`（6e86ebf2）只含补遗 B 批 15 件，不含 P0 通道与 Q9 78 件；
+   三份 S17 清单均自述「固定工作树字节」，无 committed blob 锚点；既有 `MANIFEST*` 一律禁覆写。
+   => NO_REUSABLE_ARTIFACT；最近邻为上述恢复载体范式与清单范式。
+2) 不复用理由：① 范围不同（P0 批 / Q9 78 件 / 三清单 blob 面）；② §18.2(4) 禁改任何既有 MANIFEST* 原件；
+   ③ C5 要求新增件独立留痕，改旧件会静默抹平 23:24–23:37 时点差；④ 已提交对象不 amend、不改写；
+   ⑤ §18.2(3) 明确禁止只补一批。
+3) 落位：全部本会话证据落 `ci-logs/WO-20261106-MC3/q7/s16/`，统一 `s18-d7-` 前缀（与第 3 节未归属件物理隔离、零命名冲突）；
+   新增双清单 `MANIFEST-s18-d7-worktree-sha256.txt` / `MANIFEST-s18-d7-blob-sha256.txt` 与最终交付清单 `MANIFEST-s18-d7-sha256.txt`；
+   集中报告落 `CodeReview/20261107-WO-20261106-MC3-开发乙-S18第九轮集中收口-请求审核报告.md`。
+   禁写：主树产品源码、43 件在制品、q10 四件、12 件未归属历史件、任何既有 MANIFEST* 原件、
+        core.autocrlf / .gitattributes / 四常量 / .gitignore / check_build.js / gate-skip.js / baseline。
+
+## 5 四元组
+verdict=S18_ANCHOR_RECOMPUTED_TIMELAG_AND_UNATTRIBUTED_LANDFALL_DISCLOSED
+command=git rev-parse HEAD ; git diff --cached --name-only | wc -l ; git diff --name-only | sort | sha256sum ; git diff --shortstat ; ls -l --time-style
+exit_code=0
+evidence_sha256=由 MANIFEST-s18-d7-sha256.txt 固定（本件不自证）
+scan_count=7 笔提交链 / 43 件集合 / 6 项脚本与常量 / 4 件 q10 / 15 棵 worktree / 4 件未归属 s18- 落盘
+not_verified=定稿后是否再有并行写入，由集中报告定稿时点复算；若有，另出补遗显式声明时点差。
+
+## 6 REVISION=1（23:55 显式留痕；本件与下述两件修订时尚未入库、未被任何 MANIFEST 固定、无外部引用）
+首轮生成器与校验脚本在 Windows 下重定向 stdout 时由 Python 文本层把 `\n` 写成 `\r\n`，
+实测 `s18-d7-generator.stdout.txt CR=9`、`s18-d7-blob-manifest-verify.stdout.txt CR=38`。
+若原样提交，本机 `core.autocrlf=true` 会把 CRLF 归一为 LF ⇒ committed blob ≠ 工作树，
+重蹈 S17 §5 的「自证闭环」缺陷。处置：
+  - 两个 .py 生成器加入 `sys.stdout.reconfigure(newline="\n")` 后**重新运行**，stdout 为原生纯 LF；
+  - 生成器输出为确定性（USTAR/gzip mtime=0/base64 76 列），重跑前后 `TARGZ_SHA` 与各清单哈希不变；
+  - 复算全批 19 件 `WITH_CR=0`（逐件 CR 字节数见 `s18-d7-lineending-check.txt`）；
+  - 未改 core.autocrlf、未改 .gitattributes、未改 .gitignore、未改任何已提交对象（§18.2(4)）。
+本条为行尾归一修正，不改任何证据的语义内容；留痕供主控独立复跑。

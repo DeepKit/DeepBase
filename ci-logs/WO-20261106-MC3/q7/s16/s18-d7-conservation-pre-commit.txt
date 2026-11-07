@@ -1,0 +1,36 @@
+# S18 第九轮 · H15 提交前守恒读数 · 开发乙
+# REVISION=1（首版把 sha256sum -c 跑在仓库根，清单相对路径解析失败致 6 份清单读数全 FAIL；
+#   首版未入库、未被任何 MANIFEST 固定、无外部引用，故显式留痕后重生成。本版在各自清单目录内复跑。）
+TIME=2026-11-07 23:59:14 +0800
+HEAD=6310f86518e53ea2df0e6fc4a2db6f0c38e4643d
+BRANCH=master
+STAGED_COUNT=0
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+SET43_STAT= 43 files changed, 279 insertions(+), 71 deletions(-)
+UNTRACKED=21699
+WORKTREES=15
+Q10_DIRTY=4
+--- 四常量与门禁脚本 ---
+0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc *09_工程脚本/build-gate/noise-baseline.json
+1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab *09_工程脚本/encoding-gate/pas_encoding_baseline.json
+6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3 *.gitignore
+6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5 *AGENTS.md
+65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa *09_工程脚本/build-gate/check_build.js
+7e6449b8e567feb280ef9057d294f1922c8867bd27333fad5f64fc0434ff5d1b *09_工程脚本/gate-skip.js
+--- 六份既有清单（各自清单目录内复跑，工作树口径） ---
+MANIFEST-q7-sha256.txt OK=89 FAIL=0
+MANIFEST-Q8-sha256.txt OK=9 FAIL=0
+MANIFEST-s16-sha256.txt OK=125 FAIL=0
+MANIFEST-s17-sha256.txt OK=15 FAIL=0
+MANIFEST-s17-addendum-sha256.txt OK=15 FAIL=0
+MANIFEST-s17-addendum2-sha256.txt OK=4 FAIL=0
+--- 本会话双清单 ---
+WORKTREE_A_OK=34
+BLOB_B_OK=34
+BLOB_B_VERDICT=VERDICT=BLOB_MANIFEST_CONSISTENT
+--- 本会话新件 ---
+NEW_ARTIFACTS=22
+WITH_CR=0
+MAIN_TREE_PRODUCT_SOURCE_WRITES=0
+PROBE_CLEAN_CHECKOUT=D:/_MC3_S18_clean/fe091f99_e1probe HAS_GIT=NO 一次性判据探针（非基线）
+verdict=PRE_COMMIT_CONSERVATION_RECORDED_NOT_VERIFIED

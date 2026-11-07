@@ -1,0 +1,86 @@
+REPLAY_TIME=2026-11-07 23:44:36 +0800
+SOURCE=s18-d7-q9-recovery.tar.gz.b64.txt (worktree bytes, pre-commit replay)
+DEST=D:/Temp/s18d7-replay-234435/q9
+TAR_EXIT=0
+MEMBERS=78
+--- sha256sum -c s14-q9-MANIFEST-sha256.txt ---
+s14-q9-S12-gate.exit.txt: OK
+s14-q9-S12-gate.stdout.txt: OK
+s14-q9-S13-gate.exit.txt: OK
+s14-q9-S13-gate.stdout.txt: OK
+s14-q9-analyze.js: OK
+s14-q9-commands.txt: OK
+s14-q9-conservation.txt: OK
+s14-q9-diff-newlines.txt: OK
+s14-q9-diff-pas-U0.patch: OK
+s14-q9-diff-pas.patch: OK
+s14-q9-diff-scan.js: OK
+s14-q9-env.txt: OK
+s14-q9-new-hint-locate.txt: OK
+s14-q9-observe.js: OK
+s14-q9-perproject.txt: OK
+s14-q9-raw-166ff808/01-DeepBaseTests.raw.txt: OK
+s14-q9-raw-166ff808/02-DeepBaseIntegrationTests.raw.txt: OK
+s14-q9-raw-166ff808/03-DeepBaseCore.raw.txt: OK
+s14-q9-raw-166ff808/04-DeepBaseServices.raw.txt: OK
+s14-q9-raw-166ff808/05-DeepAxis.raw.txt: OK
+s14-q9-raw-166ff808/06-DeepBaseBrowser.raw.txt: OK
+s14-q9-raw-166ff808/07-DeepBaseCommerce.raw.txt: OK
+s14-q9-raw-166ff808/08-DeepBasePlatform.raw.txt: OK
+s14-q9-raw-166ff808/09-DeepBaseDataPlatform.raw.txt: OK
+s14-q9-raw-166ff808/10-DeepBaseLLM.raw.txt: OK
+s14-q9-raw-166ff808/11-DeepBaseIntentClarification.raw.txt: OK
+s14-q9-raw-166ff808/12-DeepBaseInference.raw.txt: OK
+s14-q9-raw-166ff808/13-DeepBaseSpeechCore.raw.txt: OK
+s14-q9-raw-166ff808/14-DeepBaseFeatures.raw.txt: OK
+s14-q9-raw-166ff808/15-DeepBaseFMX.raw.txt: OK
+s14-q9-raw-166ff808/16-DeepBasePersistence.raw.txt: OK
+s14-q9-raw-166ff808/17-DeepBaseGovernance.raw.txt: OK
+s14-q9-raw-166ff808/18-DeepBaseSpeechASR.raw.txt: OK
+s14-q9-raw-166ff808/19-DeepBaseSpeechTTS.raw.txt: OK
+s14-q9-raw-166ff808/20-DeepBaseSpeechVoice.raw.txt: OK
+s14-q9-raw-166ff808/21-DeepBaseSpeechWake.raw.txt: OK
+s14-q9-raw-166ff808/22-DeepBaseVCL.raw.txt: OK
+s14-q9-raw-166ff808/23-SamplePluginPkg.raw.txt: OK
+s14-q9-raw-166ff808/24-R7P4Probe.raw.txt: OK
+s14-q9-raw-166ff808/25-dclDeepBaseCore.raw.txt: OK
+s14-q9-raw-166ff808/26-dclDeepBaseFMX.raw.txt: OK
+s14-q9-raw-166ff808/27-dclDeepBaseVCL.raw.txt: OK
+s14-q9-raw-166ff808/_env.txt: OK
+s14-q9-raw-166ff808/_index.json: OK
+s14-q9-raw-b9c35065/01-DeepBaseTests.raw.txt: OK
+s14-q9-raw-b9c35065/02-DeepBaseIntegrationTests.raw.txt: OK
+s14-q9-raw-b9c35065/03-DeepBaseCore.raw.txt: OK
+s14-q9-raw-b9c35065/04-DeepBaseServices.raw.txt: OK
+s14-q9-raw-b9c35065/05-DeepAxis.raw.txt: OK
+s14-q9-raw-b9c35065/06-DeepBaseBrowser.raw.txt: OK
+s14-q9-raw-b9c35065/07-DeepBaseCommerce.raw.txt: OK
+s14-q9-raw-b9c35065/08-DeepBasePlatform.raw.txt: OK
+s14-q9-raw-b9c35065/09-DeepBaseDataPlatform.raw.txt: OK
+s14-q9-raw-b9c35065/10-DeepBaseLLM.raw.txt: OK
+s14-q9-raw-b9c35065/11-DeepBaseIntentClarification.raw.txt: OK
+s14-q9-raw-b9c35065/12-DeepBaseInference.raw.txt: OK
+s14-q9-raw-b9c35065/13-DeepBaseSpeechCore.raw.txt: OK
+s14-q9-raw-b9c35065/14-DeepBaseFeatures.raw.txt: OK
+s14-q9-raw-b9c35065/15-DeepBaseFMX.raw.txt: OK
+s14-q9-raw-b9c35065/16-DeepBasePersistence.raw.txt: OK
+s14-q9-raw-b9c35065/17-DeepBaseGovernance.raw.txt: OK
+s14-q9-raw-b9c35065/18-DeepBaseSpeechASR.raw.txt: OK
+s14-q9-raw-b9c35065/19-DeepBaseSpeechTTS.raw.txt: OK
+s14-q9-raw-b9c35065/20-DeepBaseSpeechVoice.raw.txt: OK
+s14-q9-raw-b9c35065/21-DeepBaseSpeechWake.raw.txt: OK
+s14-q9-raw-b9c35065/22-DeepBaseVCL.raw.txt: OK
+s14-q9-raw-b9c35065/23-SamplePluginPkg.raw.txt: OK
+s14-q9-raw-b9c35065/24-R7P4Probe.raw.txt: OK
+s14-q9-raw-b9c35065/25-dclDeepBaseCore.raw.txt: OK
+s14-q9-raw-b9c35065/26-dclDeepBaseFMX.raw.txt: OK
+s14-q9-raw-b9c35065/27-dclDeepBaseVCL.raw.txt: OK
+s14-q9-raw-b9c35065/_env.txt: OK
+s14-q9-raw-b9c35065/_index.json: OK
+s14-q9-readings.txt: OK
+s14-q9-source-context.txt: OK
+s14-q9-three-codes.txt: OK
+s14-q9-verdict.txt: OK
+s14-q9-zero-residual.txt: OK
+SHA256SUM_C_EXIT=0
+RECOVER_OK=78 FAILED=0

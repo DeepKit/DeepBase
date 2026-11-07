@@ -1,0 +1,36 @@
+# S18 · E5 P0-3 方案 A/B · 维持只登记不实施 · 开发乙
+# 落盘：2026-11-07 23:52 +0800   结论：NOT_VERIFIED（治理决策，本轮不实施）
+# 依据：§18.3 E5 / §18.4 C3 C6 / 01074013 §4「P0-3 方案 A/B 维持不实施」
+
+## 1 两版 gate-skip.js 的 sha 与绝对路径（本轮实读）
+主仓（唯一生效面，§18.0 禁改）：
+  7e6449b8e567feb280ef9057d294f1922c8867bd27333fad5f64fc0434ff5d1b *D:/_Progs/02Business/DeepBase/09_工程脚本/gate-skip.js
+  GATE_SKIP_DIRS = .git / .claude / __history / BuildOutput / DCUOutput / bin / dcu /
+                   node_modules / .tmp / .superpowers / .workbuddy / TestResults（12 项）
+候选（fe091f99 干净检出，仅方向线索、不采纳）：
+  3d8dfb7d366f66f1244d5129587205d71f7d2add664b96b85973d70f32eb8795 *D:/_MC3_S16_clean/fe091f99_s17/09_工程脚本/gate-skip.js
+  同 sha 亦见 D:/_MC3_S16_clean/fe091f99_clean/、D:/_MC3_S17_clean/fe091f99_s17/、
+              D:/_MC3_S18_clean/fe091f99_e1probe/ 三处 fe091f99 导出面（4 处一致，可复算）
+  差集 = 候选额外排除 `ci-logs` 与 `scratch` 两个目录名。
+
+## 2 差集与候选门实跑（引用既有件，零覆写、不重做）
+`s17-p0-3-scan-contract-20261107.txt`：IDX=111 / MAIN_DISK=111 / CAND_DISK=108 /
+  ONLYGIT_MAIN=0 / ONLYGIT_CAND=3 / DIFF_ITEMS=ci-logs,scratch / CHECK_BUILD_IDENTICAL=YES。
+  onlyGit 三件均为 `ci-logs/WO-20261019-HB-UISHELL-001/.../W64Probe.dpr`。
+`s17-p0-3-candidate-gate.stdout.txt`：候选门实跑 **GATE_EXIT=2**（枚举面 fail-closed，非编译失败、
+  非包装器超时）；`s17-p0-3-candidate-gate-registration.txt` 已闭合 P0-3 的 `not_verified(1)`。
+
+## 3 三方案处置（维持 §17 裁定，不实施、不新开任务）
+- 方案 A：候选 `gate-skip.js` 回退到主仓 12 项真源（去掉 `ci-logs`/`scratch`）——推荐但不实施。
+- 方案 B：治理侧处理 3 件 tracked `ci-logs/**/*.dpr` —— 超出本轮范围，不实施。
+- 方案 C：过滤 `gitTracked()` 侧 —— 已否决（会掩盖真实缺失文件、破坏 fail-closed），不实施。
+本轮禁改面：`gate-skip.js` / `check_build.js` / 四常量 / `noise-baseline.json` / baseline 全部不变；
+`check_build.js` sha=65070d1c…、`gate-skip.js` sha=7e6449b8… 与 §18.0 逐字吻合；43 件集合 hash 不变。
+
+## 4 四元组
+verdict=E5_TWO_GATE_SKIP_HASHES_REGISTERED_NO_IMPLEMENTATION
+command=sha256sum 09_工程脚本/gate-skip.js ; find D:/_MC3_*_clean -name gate-skip.js -type f -exec sha256sum {} \;
+exit_code=0（只读取证；候选门 GATE_EXIT=2 为既有件读数，非本轮新跑）
+evidence_sha256=由 MANIFEST-s18-d7-sha256.txt 固定（本件不自证）
+scan_count=2 个不同 sha / 5 处 gate-skip.js 实读 / 3 件 onlyGit / 3 个方案
+not_verified=方案 A/B 的实施属主控治理决策，本轮不上报、不提问、不设 Gate；候选门 `EXIT=2` 维持。

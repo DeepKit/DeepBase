@@ -1,0 +1,67 @@
+# S18 · E4 D4 全量 / Q8 / N4-R / C3 / S17-8 · 逐项挂账与本轮新增取证 · 开发乙
+# 落盘：2026-11-07 23:51 +0800   结论：NOT_VERIFIED（矩阵未闭合；本轮只补 S17-8 中的 Q9 恢复面）
+# 依据：§18.3 E4 / §18.4 C3 C4 C5 / 01074013 §7 / 交接 §2 §3
+
+## 1 D4 全量（S17-4）— 未闭合
+- 既有实跑：240s / 900s / **1800s** 三批两形态（EOF / open-pipe）全部 TIMED_OUT，XML 仅 3 B BOM；
+  `new−base=∅`（同 env 同上限口径）已达成，Q12 剩余 `ERROR=29` 已由 S17 P0-1 逐条归因
+  （`RESOURCE_TFORM=29`，见 s17-q12-error-attribution-20261107.txt）。
+- §18.3 E4 判据：两形态**完整 XML** ∧ 真实自然退出码（≠124）∧ BEGIN=END ∧ F/E/I 逐例归因 ∧ `REMAIN=0`。
+  本轮**未取得**；`REMAIN=0` 未复算，完整 XML 未获得。
+- 明确禁止项：不以抬高超时上限代替分组 / 分片；不删用例、不跳用例、不用过滤集冒充全量。
+  本轮未重跑全量（>1800s 预算在当前会话不可达），不以局部过滤集 11/11 或 52/52 冒充 D4 全量。
+- `D4_CLOSED=false` 维持；S17-5「全量面与发布构建线程生命周期」仍 `NOT_VERIFIED`。
+
+## 2 Q8 归因 / N4-R / C3 — 逐门挂账（只读复核，不追认闭合）
+Q8（引用 `s16-s166-q8-readonly-verdict.txt`，零覆写）：
+  17/17 行映射可判 [A-1/A-2 达成]；**归因闭合仅 3/17** [A-3 未达成]；
+  三桶零残差为**分类算术恒等式**，不构成 `ATTRIBUTED_TO_SOURCE` 证明；
+  `C-1 ATTRIBUTED_TO_SOURCE=false`、`C-2 ENV_EXCLUDED=false`；
+  `SEMANTIC_JOIN_CLOSES_Q8=false`、`Q8_CLOSED=false`。五项全 AND **未齐**。
+  q7/Q8/ 9 件零覆写；`sha256sum -c MANIFEST-Q8-sha256.txt` 9/9 OK（历史读数，本轮未重跑）。
+N4-R：`N4_R_CLOSED=false` 维持；Q8 全 AND 达成前**禁改任何源码消噪、禁抬 noise-baseline.json、
+  禁抑制、禁缩豁免面、禁扩 skip**。本轮未改源码、未抬基线。
+C3（§14.4 六条 AND 状态门）：未解锁；六条逐门挂账维持，本轮未转码、未改 `AGENTS.md`、
+  未动 43 件在制品中的 4 件 GBK `.dpr`；不硬闯状态门。
+
+## 3 S17-8 · 78 件 Q9 原件逐件重哈希 + 实际验证恢复（本轮新增，已做）
+来源清单：`ci-logs/WO-20261106-MC3/q7/s14/s14-q9-MANIFEST-sha256.txt`（78 行，禁覆写，本轮未改）。
+逐件读数：`s18-d7-q9-78-rehash.txt`
+  Q9_COUNT=78  RE_HASH_OK=78/78  FAIL=0  **GIT_TRACKED=0  UNTRACKED=78**
+  ⇒ **重大披露**：78 件 Q9 原件全部为 `??` 未跟踪，既有清单只固定本机工作树字节、
+    无版本控制锚点；与 §5「自证闭环」同类风险。本轮不覆写既有的 `s14-q9-MANIFEST-sha256.txt`。
+实际验证恢复：`s18-d7-q9-recovery.tar.gz.b64.txt`（78 成员，USTAR→gzip(mtime=0)→base64/76/LF，
+  CR_COUNT=0，`TARGZ_SHA256=73c41401b2c4b8e8dc3e788a2265884e7f2c516659fd549dc605eead013be8b1`）
+  原始复跑 stdout：`s18-d7-q9-recovery-replay.stdout.txt` → `TAR_EXIT=0 MEMBERS=78`
+  `sha256sum -c` → `RECOVER_OK=78 FAILED=0`、`SHA256SUM_C_EXIT=0`。
+  生成器内存逐件比对 78/78 字节一致（s18-d7-generator.stdout.txt）。
+  按 §18.2(2)，恢复件与清单须先经 H15 入库方可计入；提交后 blob 身份由 `s18-d7-post-commit-blobcheck.txt` 复算。
+
+## 4 4hex 存量 / 下游 / 限次盘点与概率勘误（本轮新增盘点，维持冻结）
+全仓 `UNLOCK_MAC_LENGTH|4hex|1/65536|9/65536|MAC_LENGTH` 命中文件清单（ripgrep，0 命中产品源码）：
+  - 产品源码 `.pas/.dpr`（Features / Tests / Tools / Core）：**0 命中**。
+    `Features/DeepBase.Unlock.pas` 主树为 `ProdLen + 5` 旧格式 + `UNLOCK_SECRET` + `ComputeLegacyCheckChar`，
+    不含 MAC4（与 `s16-fourhex-probability-errata.txt:31-33` 一致）；4hex 实证对象是**只读 git blob
+    `fe091f99:Features/DeepBase.Unlock.pas`**，不是主树工作树。
+  - 命中面全部落在 `ci-logs/**`（证据/探针模板）、`CodeReview/**`（评估与报告）、
+    `docs/ui/work-orders/**`（工单）、`tasks.md`、`docs/ui/work-orders/00-主控派单总表.md`。
+  ⇒ 存量/下游「已发布码 / 存量用户数 / 泄露历史」仍 `NOT_VERIFIED`；不得把证据文档命中当作产品存量盘点。
+概率勘误（引用 `s16-fourhex-probability-errata.txt`，零覆写）：
+  单次提交 = **1/65536 = 1.525878906250e-05**；批次 9 次独立调用 = 1-(1-1/2^16)^9 ≈ 1.373207e-04，
+  线性上界 9/65536 ≈ 1.373291e-04；覆盖单一 payload 全空间需 65536 次，9 个 payload 需 589824 次；
+  顺序穷举期望命中位置 32768 次（原评估 6554 次为口径错配）。
+  `UNLOCK_MAC_LENGTH = 4` 冻结；无在线失败限次（既有勘误 §6 全仓 grep 0 命中）；
+  `ConstantTimeEquals` 只防时序侧信道、不缩空间 ⇒ 仍不能宣称强认证。
+  §16-A.5 产品待裁项维持挂起，本轮不上报、不提问、不改码格式、不加兼容层/开关/fallback。
+
+## 5 四元组
+verdict=E4_MATRIX_MAINTAINED_Q9_78_REHASHED_AND_RECOVERY_REPLAYED_REST_NOT_VERIFIED
+command=python s18-d7-recoverability.py ; base64 -d | tar --force-local -xzf | sha256sum -c ; grep -rln 'UNLOCK_MAC_LENGTH|4hex|1/65536|9/65536|MAC_LENGTH' <repo> ; cat s16-s166-q8-readonly-verdict.txt
+exit_code=0（本轮新增取证链的自然退出码；D4 全量未重跑，不得读作全量 EXIT）
+evidence_sha256=s18-d7-q9-78-rehash.txt / s18-d7-q9-recovery-replay.stdout.txt 由 MANIFEST-s18-d7-sha256.txt 固定
+scan_count=78 件 Q9 重哈希 / 78 件恢复成员 / 78 次 sha256sum -c / 34 件三清单 blob 比对 / 4hex 全仓命中面 / Q8 五判据 / C3 六门
+not_verified=
+  (1) D4 两形态完整 XML、自然退出码、`REMAIN=0`、`new−base=∅` 逐例归因未闭合；禁抬超时上限代替分片。
+  (2) Q8 归因 3/17、N4_R_CLOSED=false、C3 六条 AND 未解锁；Q8 全 AND 前禁改源码消噪。
+  (3) 78 件 Q9 原件全为 `??` 未跟踪；本轮恢复件入库前，工作树一旦丢失仍无版本控制锚点（§18.2(2)）。
+  (4) 4hex 存量/下游/已发布码/泄露历史 NOT_VERIFIED；格式升级维持 Human Gate 挂起。

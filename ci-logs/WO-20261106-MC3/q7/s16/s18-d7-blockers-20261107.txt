@@ -1,0 +1,55 @@
+# S18 第九轮 · 未闭合矩阵与阻塞面汇总挂账 · 开发乙
+# 落盘：2026-11-07 23:56 +0800   结论：NOT_VERIFIED
+# 用途：给 s18-d7-recoverability-closure.txt §4 not_verified(4) 与集中报告提供单一挂账索引
+# 性质：只新增；不翻案 01074013 / 6310f865 的任何裁定，不改工单状态字
+
+## 1 本轮五项任务的 verdict（逐项详见对应证据件）
+| 任务 | verdict | 证据件 | 是否功能交付 |
+|---|---|---|---|
+| E1 产品源码入库 + 资源链 SSOT | `E1_STRUCTURAL_CONFLICT_LOCATED_NOT_IMPLEMENTED_NOT_VERIFIED` | s18-d7-e1-structural-conflict.txt / s18-d7-e1-gate-probe.stdout.txt | 否 |
+| E2 证据可恢复性补齐 | `E2_TWO_BATCH_RECOVERY_SUPPLIED_DUAL_BLOB_ANCHORED_MANIFESTS_AND_CLOSURE_REGISTERED` | s18-d7-recoverability-closure.txt / 双清单 / 两批恢复件 | 否（取证交付） |
+| E3 签发链端到端 + 生产密钥边界 | `E3_STATIC_SYMBOL_FACE_OBTAINED_RUNTIME_CHAIN_NOT_VERIFIED` | s18-d7-e3-signing-chain-readonly.txt | 否 |
+| E4 D4 / Q8 / N4-R / C3 / S17-8 | `E4_MATRIX_MAINTAINED_Q9_78_REHASHED_AND_RECOVERY_REPLAYED_REST_NOT_VERIFIED` | s18-d7-e4-matrix.txt / s18-d7-q9-78-rehash.txt / 复跑 stdout | 否（取证交付） |
+| E5 P0-3 方案 A/B | `E5_TWO_GATE_SKIP_HASHES_REGISTERED_NO_IMPLEMENTATION` | s18-d7-e5-scan-contract.txt | 否（只登记） |
+
+## 2 未闭合矩阵（全部维持，逐字承接 01074013 §7 / §18.1）
+- S17-1 产品源码正式入库与资源链 SSOT：未闭合；§17.4.1「.rc 唯一 tracked 真源」未成立。
+- S17-2 签发链端到端：未闭合；主树无新签发器（A3 仅在隔离树，禁并 master），跨进程闭环未跑。
+- S17-3 生产密钥边界：未闭合；`CreateKey` 自动建键路径未收窄，Release 宏反例未产出。
+- S17-4 D4 全量：未闭合；两形态完整 XML / 自然退出码 / `REMAIN=0` / 逐例归因未取得。
+- S17-5 全量面与发布构建线程生命周期：未闭合；过滤集不得冒充全量。
+- S17-6 扫描契约统一：方案 A/B 未实施，候选门 `GATE_EXIT=2`、`onlyGit=3` 维持。
+- S17-7 Q8 归因 3/17、`N4_R_CLOSED=false`、C3 六条 AND 未解锁。
+- S17-8 78 件 Q9 原件：本轮逐件重哈希 78/78、实际验证恢复 78/78；但 78 件全为 `??` 未跟踪，
+  且 4hex 存量/下游/已发布码/泄露历史仍 `NOT_VERIFIED` ⇒ 该项整体仍未闭合。
+- 三份 S17 清单：一律不计入正式功能交付；P0 通道 5 件 + addendum 批 9 件共 14 件 blob≠worktree 的
+  缺陷本身仍登记留痕（已补恢复载体，不等于缺陷消失）。
+- q10 四件归属 `UNVERIFIED` 永久封存；12 件 `s17-s161-*`/`s17-p0-2-src-*` 与认领件
+  `CLAIMED_NOT_INDEPENDENTLY_VERIFIED` 不采信，不采纳为正式修法。
+- `D4_CLOSED=false` / `Q8_CLOSED=false` / `SEMANTIC_JOIN_CLOSES_Q8=false` /
+  `N4_R_CLOSED=false` / 生产准出 `NO-GO` 全部维持。
+
+## 3 本轮 E1 结构性冲突（最高优先，显式披露不硬闯）
+干净检出实跑：门禁 `.res生成=1` → 32 B 空占位；`BUILD_EXIT=1` / `GATE_EXIT=1` /
+`E1026 File not found: 'DeepPublisher.MainForm.res'`。
+两处 `{$R *.res}`（.dpr:9、MainForm.pas:212）分别落在 43 件在制品与 tracked 未改文件上；
+`ensureProjectRes()` 只解析 .dpr 且不感知 .rc；`check_build.js` 属 §18.0 禁改面。
+⇒ 达成 E1 验收至少需解禁「43 件在制品」或「门禁脚本」之一，二者均被 C3/§18.0 明禁。
+本轮按 §18.6 不上报、不提问、不设 Gate、不硬闯；产品源码写入数 = 0，判据死锁登记留痕。
+
+## 4 边界与写入面
+- 主树产品源码写入数 = 0；43 件在制品、四常量、`.gitignore`、`check_build.js`、`gate-skip.js`、
+  baseline、`core.autocrlf`、`.gitattributes`、任何既有 `MANIFEST*` 原件、q10 四件、12 件未归属历史件全部只读。
+- 主树外一次性探针 `D:/_MC3_S18_clean/fe091f99_e1probe`：无 `.git`，运行后被 32 B 占位污染，
+  不作基线、不作交付物、不入库；禁 `git worktree add`（worktree 维持 15 棵）。
+- 本轮新增证据统一 `s18-d7-` 前缀；开工前已存在的 4 件 `s18-` 落盘归属
+  `CLAIMED_NOT_INDEPENDENTLY_VERIFIED`，只读、不冒认、不合并计数（见 s18-d7-opening-facts.txt §3）。
+- 不签 `ACCEPTED`、不改工单状态字、不重新签发派单、不申请 Human Gate、不代裁。
+
+## 5 四元组
+verdict=S18_UNCLOSED_MATRIX_MAINTAINED_AND_STRUCTURAL_BLOCKER_DISCLOSED
+command=汇总 5 份任务证据件 + 01074013 §7 + 6310f865 §3 + 干净检出门禁实跑
+exit_code=1（E1 门禁探针自然退出码；本汇总件本身为登记，无执行体）
+evidence_sha256=由 MANIFEST-s18-d7-sha256.txt 固定（本件不自证）
+scan_count=5 项任务 / 10 项未闭合矩阵 / 2 处 $R / 14 件 blob 缺陷 / 78 件 Q9 / 4 件未归属落盘
+not_verified=主控是否接受 .b64 恢复件 + 双清单形式、是否解禁 E1 禁改面，均由主控独立裁定；本轮不申请。
