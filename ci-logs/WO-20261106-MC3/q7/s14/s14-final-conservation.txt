@@ -1,0 +1,22 @@
+# s14-final-conservation.txt  开发乙亲跑 · §14.8 四不改 / F3 / 状态守恒
+TIME=2026-11-07T11:24:30+08:00
+HEAD=a548fd24 2026-11-07 11:05:52 +0800 docs(audit+order): 20261107 MC3 第四轮 S13 审核 NOT_VERIFIED，七项裁定（双判据死锁/C3有条件会签/N5）与 §14 第五轮派单
+MAIN_43_PATHSET_SHA256=1805d2b0163d4225 (完整值见 s14-untracked-*.txt 附注)
+MAIN_DIFF_SHORTSTAT=43 files changed, 279 insertions(+), 71 deletions(-)
+STAGED_COUNT=0
+NOISE_BASELINE_SHA256=0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc
+PAS_ENCODING_BASELINE_SHA256=1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab
+GITIGNORE_SHA256=6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3
+## F3 四分支（均不并入 master）
+f854cc25 -> wo/WO-20261106-MC3-c1c2 |   wo/WO-20261106-MC3-s12-source |   wo/WO-20261106-MC3-s13-source |   wo/WO-20261106-MC3-s14-source
+166ff808 -> wo/WO-20261106-MC3-s12-source |   wo/WO-20261106-MC3-s13-source |   wo/WO-20261106-MC3-s14-source
+b9c35065 -> wo/WO-20261106-MC3-s13-source |   wo/WO-20261106-MC3-s14-source
+06eefccb -> wo/WO-20261106-MC3-s14-source
+## 状态
+MC/MC2/D7/334 状态字段：零改动（本轮不写上位工单）
+ACCEPTED/SOFTWARE_CLOSED：不签；H5：不授权；第二同仓写入者：未新增
+INT-20261106-01 沿用；bomExceptions/hardUtf8Exceptions/GATE_SKIP_DIRS：零改动
+## 隔离树
+wo-mc3-s12-fix @ b9c35065 保持 clean（本轮未写）
+wo-mc3-s14-q10 @ 06eefccb：Q10 两件已提交；Publisher.Manifest/Targets 为验证用未提交改动（不构成交付）
+wo-mc3-s14-base @ 166ff808：D4 反证专用，未提交任何源码

@@ -1,0 +1,25 @@
+# s14-c3-whitelist-template.txt  开发乙亲跑 · §14.4 第 1 条（模板就位，不执行转码）
+# 状态：C3_EXECUTABLE=false（六条 AND 未全真；本件只交模板与三方比对准备）
+TIME=2026-11-07T11:21:33+08:00
+PATH	MAIN_WORKTREE_SHA256	BYTES	FIRST3	HEAD_BLOB_SHA256	BOM_AT_HEAD
+Examples/FullDemo/FullDemo.dpr	dac2ae6d9631f38abc6e9d44453669ec1a809b698975683ba3eda3ff64ceb563	878	7b203d	f171abc83c25a50afd18bffb9fede556f860a46335b7960df2393107d3745d8a	False
+Tests/Acceptance/DeepBaseAcceptanceTest.dpr	219c1315a35dfe7a092c6ea470124825c428a8e1e024336eb1f3e44d128d41ec	943	7b203d	1a6ae0f47951c323a21f5e694e43b7c69105bf08a9d57e1a7f65c441a4a6c647	False
+Tools/SeedTool/SeedTool.dpr	c574f518fd5b129a47d374d33fefc4de2b74a99602f24dc6a720df0285c90c99	477	70726f	c097800d6f2df4927a035451ee3d066ba1a5f2558e7534e64111e01527162dd6	False
+Tools/Studio/Studio.dpr	c7e8b52b6d3452f862b24c13a492f011eb8c5214b4b7877a0aa086c86f64c5ee	2325	70726f	cbc44a9338f5955c7c57578951eda4ff1604b72a33379875e3d974a929de3e8c	False
+AGENTS.md	6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5	12849	3c212d	8636beae8116b57cd5a223390e128a2e76034258b02119ef4ccf3efd5004166c	False
+Tools/LogAnalyzer/LogAnalyzer.dpr	b0a7b58de36646e20f71bf952ce2528ec3646bd7f952bcdc4770233d65d7ada9	1005	7b203d	2fe9dd0cb8827a4ed32cbf68e0496d4d5c9deaa81ae05804b248d387456bfdb2	False
+
+## 六条 AND 实测状态（§14.4）
+AND1_TEMPLATE_READY=true（本件）
+AND2_ISOLATED_TREE=NOT_CREATED（未建 wo-mc3-s14-c3 @ b9c35065 --detach；禁主树转码）
+AND3_GEN_SOURCE_TRIPARTITE=PREPARED_ONLY（生成源与 sync-agents.ps1 见下，未重生成、未覆盖 D7 半装配）
+AND4_EXCEPTIONS=UNVERIFIED（4 件 GBK .dpr 未转码；pas_encoding_baseline.json 条目 −4 未执行；noise-baseline.json 锁死）
+AND5_DUAL_DIFF_COMMITS=NOT_DONE（C1+C2 与 C3 分笔提交未执行）
+AND6_GATE_DETACH_EXIT=NOT_RUN（隔离 detach @ 目标 commit 的两门 EXIT 未取）
+=> C3_EXECUTABLE=false ；按 §14.4 挂 NOT_VERIFIED 转并行补证，不停等。
+
+## 生成源三方比对准备（只登记锚点，不执行生成）
+GEN_SOURCE=D:/_Progs/02Business/.ai-policy/projects/DeepBase.md exists=True
+SYNC_SCRIPT=sync-agents.ps1（仓内定位，见 s14-c3-gen-source-anchors.txt）
+TRIPARTITE=(生成源 diff) vs (重生成 AGENTS.md) vs (43 件在制品 AGENTS.md)；静默覆盖一律禁止
+AGENTS.md 禁直接改（AUTO-GENERATED）；本轮零改动

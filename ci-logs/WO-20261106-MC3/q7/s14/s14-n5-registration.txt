@@ -1,0 +1,21 @@
+# s14-n5-registration.txt  开发乙亲跑 · Q10.1 / §14.5 N5 五件套复核
+TIME=2026-11-07T11:21:42+08:00
+ORIGINAL_SHA256=d515a3d6f4f786998f9c17ca494baa9d27c4a4a872bceb6c84206d6c1cfdff6d  BYTES=15181  FIRST3=efbbbf
+ORIGINAL_LINE15='         "files": [{ "name": "...", "url": "...", "size": ..., "sha256": "..." }],'
+T0_PUBLISHER_HITS=0（T0 判定面外）
+IN_S13_13FILES=[]（空 ⇒ 本轮 13 件未改该文件）
+REPRO_LOG_S13=s13-a3-build-unipublisher.stdout.txt → E2029 'UNIT' expected but ']' found @ :15
+REPRO_LOG_S14=s14-n5-isolated-build.stdout.txt → 修复注释定界符后依次暴露 N6/N6b/N7
+
+## 隔离副本修复链（仅验证环境，主仓/主交付零改动，显式披露不静默修复）
+N5  Publisher.Manifest.pas:1/29  { } → (* *)  ⇒ E2029 消失
+N6  Publisher.Targets.pas uses +System.TimeSpan ⇒ TTimeSpan E2003 消失
+N6b Publisher.Targets.pas uses +System.Net.Mime ⇒ TMultipartFormData E2003 消失
+N7  DeepPublisher.MainForm.pas:398 E2671（FConfig.PublishTargets.GitHub.Owner）；核实不在 S13 13 件 diff 内 = HEAD 既存
+
+## Q10.1 二选一裁定
+CHOICE=登记面外豁免（不追修 UniPublisher 既存缺陷链）
+REASON=UniPublisher 从 HEAD 起即不可编译且不在 T0 27 件判定面；逐一修既存缺陷属扩项，超出 §14 软件项范围
+A3_TOOL_SIDE=UNVERIFIED（DeepPublisher.MainForm.pas 的 57 行 TPublisherUnlockIssuer 仍未取得成功编译证据）
+MAIN_TREE_N5_UNCHANGED=true；隔离树修复仅用于取编译链证据，不并入 master、不冒充主仓修复
+N7/N6 建议后续工单纳入（五件套见本报告 §6），本轮只登记

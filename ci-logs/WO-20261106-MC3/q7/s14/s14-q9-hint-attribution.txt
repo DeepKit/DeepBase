@@ -1,0 +1,65 @@
+# s14-q9-hint-attribution.txt  开发乙亲跑 · H2077 721→745 / Hint 1515→1539 (+24) 归因
+S12_LOG=s12-build-T0-verified.stdout.txt projects=27
+S13_LOG=s13-final-state-T0.stdout.txt projects=27
+PROJECT	S12_HINT	S13_HINT	DELTA
+DeepAxis.dpk	41	42	1
+DeepBaseBrowser.dpk	48	49	1
+DeepBaseCommerce.dpk	38	39	1
+DeepBaseCore.dpk	30	31	1
+DeepBaseDataPlatform.dpk	51	52	1
+DeepBaseFMX.dpk	77	78	1
+DeepBaseFeatures.dpk	65	66	1
+DeepBaseGovernance.dpk	69	70	1
+DeepBaseInference.dpk	38	39	1
+DeepBaseIntentClarification.dpk	51	52	1
+DeepBaseLLM.dpk	51	52	1
+DeepBasePersistence.dpk	56	57	1
+DeepBasePlatform.dpk	48	49	1
+DeepBaseServices.dpk	38	39	1
+DeepBaseSpeechASR.dpk	41	42	1
+DeepBaseSpeechCore.dpk	39	40	1
+DeepBaseSpeechTTS.dpk	40	41	1
+DeepBaseSpeechVoice.dpk	39	40	1
+DeepBaseSpeechWake.dpk	40	41	1
+DeepBaseVCL.dpk	83	84	1
+Examples/PluginExample/SamplePluginPkg.dpk	0	0	0
+Tests/DeepBaseTests.dpr	274	275	1
+Tests/Integration/DeepBaseIntegrationTests.dpr	68	68	0
+Tests/Regression/R7P4Probe.dpk	0	0	0
+dclDeepBaseCore.dpk	30	31	1
+dclDeepBaseFMX.dpk	77	78	1
+dclDeepBaseVCL.dpk	83	84	1
+
+PLUS_ONE_PROJECTS=24
+OTHER_DELTA_PROJECTS=0 []
+SUM_PLUS_ONE=24  TARGET_DELTA=24  ZERO_RESIDUAL=True
+H2164_H2219_W1000_UNCHANGED=（见 s13-final-state-T0.stdout.txt 与 s12 同面按码汇总）
+
+STATIC_ADDED_ASSIGNMENT_CANDIDATES=44（仅静态候选，未经逐条编译 hint 行印证 ⇒ 新增 hint 具体源码行 NOT_VERIFIED）
++        LUsername := '';
++  Result := nil;
++  LClone := nil;
++        LClone := nil;   // 所有权移交字典
++  LClone := nil;
++  Result := False;
++  DiagCount := 0;
++  DiagStages := '';
++  DiagClasses := '';
++  DiagMessages := '';
++  for I := 0 to High(ListenersCopy) do
++  Result := True;
++    Result := False;
++  KeyText := '';
++  for I := 0 to High(AKey) do
++  AKey := nil;
++        AKey := nil;
++        AKey := nil; // locked / uninitialized keystore must not bypass validation
++  Diff := 0;
++  Payload := '';
++  Mac := '';
++  Errors := 0;
++  FDiagCalls := 0;
++  FDiagCount := 0;
++  FDiagClasses := '';
+
+Q9_VERDICT=PARTIAL（24 工程各 +1 零残差已实证；新增那 1 条 hint 的源码行未定位，不并入 N4-R 零增长叙事）
