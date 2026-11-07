@@ -1,0 +1,150 @@
+# S18 · H15 提交后 blob 身份逐件复算（§18.2(2) 先入库后计入）· 开发乙
+# REVISION=1（首版恢复复跑段把 sha256sum -c 的清单路径写成了子 shell 的 $PWD 相对路径，两段均 No such file；
+#   该版未入库、未被任何清单固定、无外部引用，故显式留痕后重生成。本版使用绝对清单路径。）
+# 登记：2026-11-08 00:07 +0800   提交：e1582108（父 6310f865，24 files +4073，staged 0→0）
+# CMD=git show HEAD:<path> | sha256sum 逐件比对 MANIFEST-s18-d7-sha256.txt 声明值
+HEAD=e1582108f8a4bcb679a482282ad0f1bbf374247c
+PARENT=6310f86518e53ea2df0e6fc4a2db6f0c38e4643d
+
+## 1 清单 22 件逐件 blob 身份
+FILE WORK_B BLOB_B EQUAL
+MANIFEST-s18-d7-blob-sha256.txt 4001 4001 YES
+MANIFEST-s18-d7-worktree-sha256.txt 3949 3949 YES
+s18-d7-blob-manifest-verify.py 2316 2316 YES
+s18-d7-blob-manifest-verify.stdout.txt 6394 6394 YES
+s18-d7-blockers-20261107.txt 5000 5000 YES
+s18-d7-conservation-pre-commit.txt 1898 1898 YES
+s18-d7-e1-gate-probe.stdout.txt 1240 1240 YES
+s18-d7-e1-structural-conflict.txt 6136 6136 YES
+s18-d7-e3-signing-chain-readonly.txt 5330 5330 YES
+s18-d7-e4-matrix.txt 6183 6183 YES
+s18-d7-e5-scan-contract.txt 2929 2929 YES
+s18-d7-generator.stdout.txt 738 738 YES
+s18-d7-identity-table.txt 6751 6751 YES
+s18-d7-lineending-check.txt 1255 1255 YES
+s18-d7-opening-facts.txt 6834 6834 YES
+s18-d7-p0-recovery-replay.stdout.txt 829 829 YES
+s18-d7-p0-recovery.tar.gz.b64.txt 36794 36794 YES
+s18-d7-q9-78-rehash.txt 16645 16645 YES
+s18-d7-q9-recovery-replay.stdout.txt 3730 3730 YES
+s18-d7-q9-recovery.tar.gz.b64.txt 166791 166791 YES
+s18-d7-recoverability-closure.txt 3502 3502 YES
+s18-d7-recoverability.py 14618 14618 YES
+
+清单 22 件：EQUAL=22 NOT_EQUAL=0 MISSING=0
+## 2 集中报告 blob 身份
+20261107-WO-20261106-MC3-开发乙-S18第九轮集中收口-请求审核报告.md 25056 25056 YES
+报告 WORK_SHA=8430b08dc3a87a64c523296c12ea07047e1dbfc06f14c5f2c48714834fc1c81e
+报告 BLOB_SHA=8430b08dc3a87a64c523296c12ea07047e1dbfc06f14c5f2c48714834fc1c81e
+
+## 3 结论
+verdict=POST_COMMIT_BLOB_IDENTITY_VERIFIED_22_OF_22_REPORT_INCLUSIVE_PENDING_REPLAY
+not_verified=从 committed blob 出发的恢复链复跑读数见 §4 / §5；由本件原始输出归档。
+
+## 4 P0 批恢复链（从 committed blob 出发）：git show HEAD:ci-logs/WO-20261106-MC3/q7/s16/s18-d7-p0-recovery.tar.gz.b64.txt | base64 -d | tar --force-local -xzf - -C <tmp>
+DEST=D:/Temp/s18d7-postreplay-000700/p0
+TAR_EXIT=0
+MEMBERS=15
+--- sha256sum -c <EVID>/MANIFEST-s17-sha256.txt（原始输出，清单绝对路径=D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/q7/s16/MANIFEST-s17-sha256.txt） ---
+./s17-anchor-correction-20261107.txt: OK
+./s17-conservation-pre-commit.txt: OK
+./s17-d4-batch-disambiguation.txt: OK
+./s17-gate0-addendum-20261107.txt: OK
+./s17-opening-facts.txt: OK
+./s17-p0-2-build.stdout.txt: OK
+./s17-p0-2-dunitx.stdout.txt: OK
+./s17-p0-2-dunitx.xml: OK
+./s17-p0-3-candidate-gate-registration.txt: OK
+./s17-p0-3-candidate-gate.stdout.txt: OK
+./s17-p0-3-scan-contract-20261107.txt: OK
+./s17-p0-3-scan-contract.py: OK
+./s17-q12-error-attribution-20261107.txt: OK
+./s17-q12-error-attribution-recheck-20261107.txt: OK
+./s17-q12-error-attribution.py: OK
+SHA256SUM_C_EXIT=0
+
+## 5 Q9 批恢复链（从 committed blob 出发）：git show HEAD:ci-logs/WO-20261106-MC3/q7/s16/s18-d7-q9-recovery.tar.gz.b64.txt | base64 -d | tar --force-local -xzf - -C <tmp>
+DEST=D:/Temp/s18d7-postreplay-000700/q9
+TAR_EXIT=0
+MEMBERS=78
+--- sha256sum -c <Q9DIR>/s14-q9-MANIFEST-sha256.txt（原始输出，清单绝对路径=D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/q7/s14/s14-q9-MANIFEST-sha256.txt） ---
+s14-q9-S12-gate.exit.txt: OK
+s14-q9-S12-gate.stdout.txt: OK
+s14-q9-S13-gate.exit.txt: OK
+s14-q9-S13-gate.stdout.txt: OK
+s14-q9-analyze.js: OK
+s14-q9-commands.txt: OK
+s14-q9-conservation.txt: OK
+s14-q9-diff-newlines.txt: OK
+s14-q9-diff-pas-U0.patch: OK
+s14-q9-diff-pas.patch: OK
+s14-q9-diff-scan.js: OK
+s14-q9-env.txt: OK
+s14-q9-new-hint-locate.txt: OK
+s14-q9-observe.js: OK
+s14-q9-perproject.txt: OK
+s14-q9-raw-166ff808/01-DeepBaseTests.raw.txt: OK
+s14-q9-raw-166ff808/02-DeepBaseIntegrationTests.raw.txt: OK
+s14-q9-raw-166ff808/03-DeepBaseCore.raw.txt: OK
+s14-q9-raw-166ff808/04-DeepBaseServices.raw.txt: OK
+s14-q9-raw-166ff808/05-DeepAxis.raw.txt: OK
+s14-q9-raw-166ff808/06-DeepBaseBrowser.raw.txt: OK
+s14-q9-raw-166ff808/07-DeepBaseCommerce.raw.txt: OK
+s14-q9-raw-166ff808/08-DeepBasePlatform.raw.txt: OK
+s14-q9-raw-166ff808/09-DeepBaseDataPlatform.raw.txt: OK
+s14-q9-raw-166ff808/10-DeepBaseLLM.raw.txt: OK
+s14-q9-raw-166ff808/11-DeepBaseIntentClarification.raw.txt: OK
+s14-q9-raw-166ff808/12-DeepBaseInference.raw.txt: OK
+s14-q9-raw-166ff808/13-DeepBaseSpeechCore.raw.txt: OK
+s14-q9-raw-166ff808/14-DeepBaseFeatures.raw.txt: OK
+s14-q9-raw-166ff808/15-DeepBaseFMX.raw.txt: OK
+s14-q9-raw-166ff808/16-DeepBasePersistence.raw.txt: OK
+s14-q9-raw-166ff808/17-DeepBaseGovernance.raw.txt: OK
+s14-q9-raw-166ff808/18-DeepBaseSpeechASR.raw.txt: OK
+s14-q9-raw-166ff808/19-DeepBaseSpeechTTS.raw.txt: OK
+s14-q9-raw-166ff808/20-DeepBaseSpeechVoice.raw.txt: OK
+s14-q9-raw-166ff808/21-DeepBaseSpeechWake.raw.txt: OK
+s14-q9-raw-166ff808/22-DeepBaseVCL.raw.txt: OK
+s14-q9-raw-166ff808/23-SamplePluginPkg.raw.txt: OK
+s14-q9-raw-166ff808/24-R7P4Probe.raw.txt: OK
+s14-q9-raw-166ff808/25-dclDeepBaseCore.raw.txt: OK
+s14-q9-raw-166ff808/26-dclDeepBaseFMX.raw.txt: OK
+s14-q9-raw-166ff808/27-dclDeepBaseVCL.raw.txt: OK
+s14-q9-raw-166ff808/_env.txt: OK
+s14-q9-raw-166ff808/_index.json: OK
+s14-q9-raw-b9c35065/01-DeepBaseTests.raw.txt: OK
+s14-q9-raw-b9c35065/02-DeepBaseIntegrationTests.raw.txt: OK
+s14-q9-raw-b9c35065/03-DeepBaseCore.raw.txt: OK
+s14-q9-raw-b9c35065/04-DeepBaseServices.raw.txt: OK
+s14-q9-raw-b9c35065/05-DeepAxis.raw.txt: OK
+s14-q9-raw-b9c35065/06-DeepBaseBrowser.raw.txt: OK
+s14-q9-raw-b9c35065/07-DeepBaseCommerce.raw.txt: OK
+s14-q9-raw-b9c35065/08-DeepBasePlatform.raw.txt: OK
+s14-q9-raw-b9c35065/09-DeepBaseDataPlatform.raw.txt: OK
+s14-q9-raw-b9c35065/10-DeepBaseLLM.raw.txt: OK
+s14-q9-raw-b9c35065/11-DeepBaseIntentClarification.raw.txt: OK
+s14-q9-raw-b9c35065/12-DeepBaseInference.raw.txt: OK
+s14-q9-raw-b9c35065/13-DeepBaseSpeechCore.raw.txt: OK
+s14-q9-raw-b9c35065/14-DeepBaseFeatures.raw.txt: OK
+s14-q9-raw-b9c35065/15-DeepBaseFMX.raw.txt: OK
+s14-q9-raw-b9c35065/16-DeepBasePersistence.raw.txt: OK
+s14-q9-raw-b9c35065/17-DeepBaseGovernance.raw.txt: OK
+s14-q9-raw-b9c35065/18-DeepBaseSpeechASR.raw.txt: OK
+s14-q9-raw-b9c35065/19-DeepBaseSpeechTTS.raw.txt: OK
+s14-q9-raw-b9c35065/20-DeepBaseSpeechVoice.raw.txt: OK
+s14-q9-raw-b9c35065/21-DeepBaseSpeechWake.raw.txt: OK
+s14-q9-raw-b9c35065/22-DeepBaseVCL.raw.txt: OK
+s14-q9-raw-b9c35065/23-SamplePluginPkg.raw.txt: OK
+s14-q9-raw-b9c35065/24-R7P4Probe.raw.txt: OK
+s14-q9-raw-b9c35065/25-dclDeepBaseCore.raw.txt: OK
+s14-q9-raw-b9c35065/26-dclDeepBaseFMX.raw.txt: OK
+s14-q9-raw-b9c35065/27-dclDeepBaseVCL.raw.txt: OK
+s14-q9-raw-b9c35065/_env.txt: OK
+s14-q9-raw-b9c35065/_index.json: OK
+s14-q9-readings.txt: OK
+s14-q9-source-context.txt: OK
+s14-q9-three-codes.txt: OK
+s14-q9-verdict.txt: OK
+s14-q9-zero-residual.txt: OK
+SHA256SUM_C_EXIT=0
+FINAL_READS: SHA256SUM_OK_LINES=93

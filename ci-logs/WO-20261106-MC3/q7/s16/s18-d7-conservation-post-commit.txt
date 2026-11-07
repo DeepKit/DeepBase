@@ -1,0 +1,29 @@
+# S18 第九轮 · H15 提交后守恒读数 · 开发乙
+TIME=2026-11-08 00:07:31 +0800
+HEAD=e1582108f8a4bcb679a482282ad0f1bbf374247c
+PARENT=6310f86518e53ea2df0e6fc4a2db6f0c38e4643d
+COMMIT_STAT= 24 files changed, 4073 insertions(+)
+STAGED_COUNT=0
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+SET43_STAT= 43 files changed, 279 insertions(+), 71 deletions(-)
+UNTRACKED=21683
+WORKTREES=15
+Q10_DIRTY=4
+--- 四常量与门禁脚本（逐字节） ---
+0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc *09_工程脚本/build-gate/noise-baseline.json
+1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab *09_工程脚本/encoding-gate/pas_encoding_baseline.json
+6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3 *.gitignore
+6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5 *AGENTS.md
+65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa *09_工程脚本/build-gate/check_build.js
+7e6449b8e567feb280ef9057d294f1922c8867bd27333fad5f64fc0434ff5d1b *09_工程脚本/gate-skip.js
+--- 本会话清单（入库后工作树口径复跑） ---
+MANIFEST-s18-d7-sha256.txt OK=22 FAIL=0
+POST_COMMIT_BLOB_IDENTITY=22/22 EQUAL + REPORT EQUAL（s18-d7-post-commit-blobcheck.txt §1/§2）
+POST_REPLAY=P0 RECOVER_OK=15 FAILED=0 / Q9 RECOVER_OK=78 FAILED=0（§4/§5 原始输出归档）
+--- 提交后新增未入库件（本件与前两件，提交前为 ??） ---
+PENDING=s18-d7-post-commit-blobcheck.txt + s18-d7-conservation-post-commit.txt + 补遗报告（共 3 件，由第 2 笔 H15 显式 pathspec 入库）
+--- 未归属 s18- 落盘（无 -d7- 前缀，C5） ---
+UNATTRIBUTED_COUNT=20
+UNATTRIBUTED_TREATMENT=只读、不冒认、不指认、不合并计数、未 git add、未提交、不覆写、不删除
+MAIN_TREE_PRODUCT_SOURCE_WRITES=0
+verdict=POST_COMMIT_CONSERVATION_RECORDED_NOT_VERIFIED
