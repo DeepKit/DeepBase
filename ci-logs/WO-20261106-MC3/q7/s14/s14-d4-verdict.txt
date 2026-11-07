@@ -1,0 +1,37 @@
+# s14-d4-verdict.txt · §14.2 D4_CLOSED 判据逐项裁定（开发乙，2026-11-07）
+# 口径：§14 为当前生效口径；本批只依赖固定两 commit 166ff808 / b9c35065 与自建隔离树，
+#       不受主树 HEAD 前进（开工 dc2a8123 → 收尾 b231f732，并发写入者所致）影响。
+
+D4_CLOSED ⇔ ① 无 -r 全量面 EOF / open-pipe 两形态各产出完整汇总行
+          ∧ ② (failures/errors=0  ∨  F·I 逐项归因到具体 fixture)
+          ∧ ③ 红集合 new−base=∅
+          ∧ ④ 2223 点卡死定位到具体 fixture，且有反证复跑证明与本轮 13 件无关
+
+## 逐项裁定
+① 假。四份全量面 stdout（EOF/OPEN-PIPE × S13/BASE）均 2223 点截断、无六行汇总行、
+   EXIT=124（timeout 240s）、XML 仅 3 字节。两形态均未产出完整汇总行。（E1、E2）
+② 真（走「逐项归因」分支）。failures=4 ≠ 0，不判 0 失败；
+   F=4 / I=29 已逐项 {fixture, test, reason, preexist_sha} 归因到具体 fixture，ERROR=0（TMP=D:\Temp 后环境性错误清零），
+   红集合 33 项逐名可查，且 stdout 字符粗计 F=5/I=30/E=2 的口径错配已显式披露。（E3）
+③ 真。红集合（FAIL ∪ IGNORED ∪ ERROR，按 test 全名）S13_EOF=33 / BASE_EOF=33，
+   S13−BASE=[]、BASE−S13=[]，两形态之间亦全等，redHash 全为 b69a86dcd83ee80e。（E3）
+④ 真。2223 点截断精确落到 fixture Test.DeepBase.Crypto.PBT.TCryptoPropertyTests 的
+   Property7_EncryptIsNonDeterministic（单方法隔离 1/1 亦复现）；
+   二分 / 超时 / stdin 隔离三种反证齐备；BASE 166ff808 全量面两形态 + 单 fixture 均停在同一 test，
+   且 git diff 166ff808..b9c35065 -- '*.pas' 的 11 件不含该 fixture 与卡死相关源码、pre/post blob sha 全同
+   ⇒ 与本轮 13 件无因果关系。（E4、s14-d4-counterrun-base.txt）
+
+## 取值
+  D4_CLOSED = false（① 为假，合取式不成立）
+  D4_VERDICT = NOT_VERIFIED
+  不签 ACCEPTED / SOFTWARE_CLOSED；MC / MC2 / D7 / 334 状态字不动；不授权 H5；
+  不新增第二同仓写入者；不改产品源码、不消噪、不抬基线、不抑制、不缩豁免；
+  不删测试、不删 F 标记、不以 31/31 或 52/52 过滤集冒充全量、不改 run_tests.ps1 判据凑绿。
+
+## 显式披露（错配 / 漏项 / 根因）
+- 漏项：全量面两形态「完整汇总行 + XML 完整字段」未取得（E2 如实登记），过滤集仅作字段格式佐证。
+- 错配：历史 F=5/I=30/E=2 与 11:13/11:23 E=119/109 系 stdout 字符粗计 + z:\Temp 不可写环境噪声；
+  精确读数以诊断日志逐项事件为准（FAIL=4 / IGNORED=29 / ERROR=0）。详见 E3 第一节。
+- 根因：2223 点截断非死循环、非 stdin 阻塞，而是既有 PBKDF2 100000 轮 CPU 密集测试
+  （Property7 循环 100 轮 × 4 次加解密）在 240s 上限内跑不完；属既有测试面、preexist、与本轮无关。
+- 不做「PASS / 全绿」自报；判据未闭合即如实标 NOT_VERIFIED。

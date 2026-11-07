@@ -1,0 +1,7 @@
+﻿2026-11-07 12:45:32.662  === TestingStarts  total=1 active=1 ===
+2026-11-07 12:45:32.663  >> Fixture BEGIN  Test
+2026-11-07 12:45:32.663  >> Fixture BEGIN  DeepBase
+2026-11-07 12:45:32.663  >> Fixture BEGIN  Crypto
+2026-11-07 12:45:32.663  >> Fixture BEGIN  PBT
+2026-11-07 12:45:32.663  >> Fixture BEGIN  TCryptoPropertyTests
+2026-11-07 12:45:32.663  >> Test BEGIN      Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic

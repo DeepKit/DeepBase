@@ -1,0 +1,110 @@
+# s14-d4-commands.txt · §14.2 D4 全量面补证令 · 原始命令清单 / 合规声明 / 本批证据索引
+# 执行者：开发乙（独立完成，不提问）  平台：Windows 10 Pro + Git Bash  日期：2026-11-07
+R  = D:/_Progs/02Business/DeepBase
+BG = $R/09_工程脚本/build-gate
+S14= $R/ci-logs/WO-20261106-MC3/q7/s14
+T13= D:/_Progs/02Business/wo-mc3-s14-d4       @ b9c35065（本批自建自用）
+T12= D:/_Progs/02Business/wo-mc3-s14-d4-base  @ 166ff808（本批自建自用，反证）
+
+=== 一、只读前置核验 ===
+  git -C "$R" worktree list
+  git -C "$R" log -1 --format='%H %P %ci %s' b9c35065        # 直接父 166ff808
+  git -C "$R" diff 166ff808..b9c35065 --stat -- '*.pas'        # 11 files +1572/-276
+  git -C "$R" diff 166ff808..b9c35065 --name-only -- '*.pas'
+  git -C "$R" rev-parse 166ff808:<path> / b9c35065:<path>       # 6 个相关文件 SAME=YES
+
+=== 二、自建隔离树（仅 .git/worktrees 元数据，不动主树工作区/ref，不并入 master） ===
+  git -C "$R" worktree add --detach "$T13" b9c35065
+  git -C "$R" worktree add --detach "$T12" 166ff808
+  两树 rev-parse HEAD = b9c35065 / 166ff808；status --porcelain 行数均 0（clean）
+
+=== 三、编译（TMP 固化，避开 z:\Temp 不可写 F2039） ===
+  export TMP='D:\Temp' TEMP='D:\Temp' TMPDIR='D:\Temp'
+  cd "$BG"
+  node check_build.js --dpr Tests/DeepBaseTests.dpr --root "$T13"  > "$S14/s14-d4-build-b9c35065.stdout.txt" 2>&1 ; rc=$? ; printf '%s\n' "$rc" > ...exit.txt   # EXIT=0 HINT=275
+  node check_build.js --dpr Tests/DeepBaseTests.dpr --root "$T12"  > "$S14/s14-d4-build-166ff808.stdout.txt" 2>&1 ; rc=$? ; printf '%s\n' "$rc" > ...exit.txt   # EXIT=0 HINT=274
+
+=== 四、探针（验证 -b / -xml: / -r: 语法与 TMP 生效；过滤集，仅格式佐证） ===
+  timeout 150 "$T13/.tmp/build-gate/exe/Tests/DeepBaseTests.exe" -b -r:Test.DeepBase.CLI.Interactive.TTestInteractiveCLI -xml:"$S14/s14-d4-isolate-control.xml" </dev/null > "$S14/s14-d4-isolate-control.stdout.txt" 2>&1 ; rc=$? ; printf '%s\n' "$rc" > ...exit.txt
+  # EXIT=1；完整六行汇总 Found=22 Passed=19 Failed=3 Errored=0；XML 5000B 含完整字段
+
+=== 五、无 -r 全量面两形态（S13 树；EXIT 直取不经管道；timeout 240s） ===
+  # EOF 形态
+  : > Logs/test-diagnostic.log
+  timeout --kill-after=5s 240 "$EXE" -b -xml:"$S14/s14-d4-eof-full.xml" </dev/null > "$S14/s14-d4-eof-full.stdout.txt" 2>&1 ; rc=$? ; printf '%s\n' "$rc" > "$S14/s14-d4-eof-full.exit.txt"
+  cp Logs/test-diagnostic.log "$S14/s14-d4-eof-full.diaglog.txt"
+  # OPEN-PIPE 形态（stdin 保持打开无数据）
+  : > Logs/test-diagnostic.log
+  timeout --kill-after=5s 240 bash -c 'sleep 1000 | "$D4_EXE" -b -xml:"$D4_XML"' > "$S14/s14-d4-openpipe-full.stdout.txt" 2>&1 ; rc=$? ; printf '%s\n' "$rc" > "$S14/s14-d4-openpipe-full.exit.txt"
+  cp Logs/test-diagnostic.log "$S14/s14-d4-openpipe-full.diaglog.txt"
+
+=== 六、反证复跑（BASE 166ff808 树，同样两形态，同样 240s） ===
+  同第五节命令，替换 EXE 为 "$T12/.tmp/build-gate/exe/Tests/DeepBaseTests.exe"，
+  输出 s14-d4-base-eof-full.* / s14-d4-base-openpipe-full.*
+
+=== 七、隔离复跑（二分 / 超时 / stdin 隔离；每次 timeout 90s） ===
+  FIX=Test.DeepBase.Crypto.PBT.TCryptoPropertyTests
+  METHOD=Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+  -r:"$FIX"     EOF / OPEN-PIPE（S13 树）、EOF（BASE 树）
+  -r:"$METHOD"  EOF（S13 树，total=1 active=1）
+  输出 s14-d4-iso-crypto-eof.* / -pipe.* / -base-eof.* / -method-eof.*
+
+=== 八、逐项归因分析（只读 node -e / git，不写任何源码） ===
+  node -e '...'  读四份 .diaglog.txt 逐事件统计 FAIL/IGNORED/ERROR/PASS/BEGIN/END、dangling test、
+                  红集合差集（new−base=[]、redHash=b69a86dcd83ee80e）
+  node -e '...'  读 stdout 分解长点串段 vs 文本字母，核清 F=5/I=30/E=2 口径错配
+  sha256sum      四份 stdout / 四份 XML / 四份 .exit
+
+=== 九、证据完整性 ===
+  cd "$S14" && sha256sum <本批新增 s14-d4- 文件列表> > s14-d4-MANIFEST-sha256.txt
+  cd "$S14" && sha256sum -c s14-d4-MANIFEST-sha256.txt
+  # 实测：MANIFEST 47 行、sha256sum -c 47/47 全 OK、BAD_COUNT=0、SHA_CHECK_RC=0
+  # 排除项（他批已有件，只读引用、未覆写、未纳入本批 MANIFEST）：
+  #   s14-d4-base-build.stdout.txt / s14-d4-base-openpipe.stdout.txt / .xml /
+  #   s14-d4-full-face-evidence.txt / s14-d4-full-openpipe.stdout.txt / .xml
+  # 收尾只读守恒核验：主树 staged=0、43 件路径集合 hash 1805d2b0163d4225、+279/−71、
+  #   noise-baseline 0e6caa7d… / pas_encoding_baseline 1cec529b… / .gitignore 6b9eb747… 全未变；
+  #   两棵自用隔离树 dirty_lines=0；6 件已有 s14-d4 证据 sha256sum -c 全 OK。
+
+=== 十、合规声明（逐条对照派单硬纪律） ===
+  - 主树 "$R" 只读：未 git add / commit / checkout / reset / 并入 master；未动 43 件 ` M` 在制品。
+    本批仅在主树 .git/worktrees 下新增两个 detached worktree 元数据（工单 §14 反证段明确建议）。
+  - 唯一写入目录 "$S14/"，全部为新增 s14-d4- 前缀文件；两棵隔离树的 .tmp/build-gate 为 gitignore 排除的编译生成物。
+  - 未修改：主树 43 件在制品、noise-baseline.json、pas_encoding_baseline.json、check_build.js、
+    run_tests.ps1（含判据）、.gitignore、任何 MANIFEST 原件（MANIFEST-s14-sha256.txt / s14-q8-* / s14-q9-*）、
+    q7/ 下原有证据；s14-d4-full-openpipe.stdout.txt/.xml、s14-d4-base-openpipe.*、s14-d4-full-face-evidence.txt
+    等已有件只读引用，未覆写。
+  - 未改产品源码 / 测试源码、未消噪、未抬基线、未抑制、未缩豁免、未删测试、未删 F 标记、
+    未以 31/31 或 52/52 过滤集冒充全量（过滤集仅作 XML 字段与汇总行格式佐证，已在 E2 标注）。
+  - 全量面 EXIT=124 / 无汇总行 / XML 3B 如实保留；不凑绿、不自报 PASS / 全绿；判据未闭合标 NOT_VERIFIED。
+  - 结论仅就 D4 判据闭合与否作客观陈述；不签 ACCEPTED / SOFTWARE_CLOSED；MC / MC2 / D7 / 334 状态字不动；
+    不授权 H5；不新增第二同仓写入者；INT-20261106-01 沿用。
+
+=== 十一、并行写入者 / 读数错配披露（如实挂账） ===
+  - 本轮开工时主树 HEAD=dc2a8123，收尾时已前进至 b231f732（并发写入者持续提交，S15 已签发）；
+    本批只依赖固定两 commit 166ff808 / b9c35065 与自建隔离树，不受 HEAD 前进影响。
+  - s14/ 下已有他批 s14-q8-* / s14-q9-* / s14-c3-* / s14-n5-* / s14-final-* / s14-untracked-* 证据，
+    以及 s14-d4-full-face-evidence.txt（11:24，非本批产出，其结论「具体 fixture 名未定位」）。
+    本批未覆盖、未改动、未纳入本批 MANIFEST；以诊断日志 + 单方法隔离把卡死点推进到「fixture + test 精确定位」。
+  - 题目指定的 wo-mc3-s14-base（@166ff808）为他仓并发共用树；本批另建 wo-mc3-s14-d4-base，避免并发冲突。
+  - 11:13/11:23 两次既有 open-pipe 跑未固化 TMP（z:\Temp 不可写），E=119/109 为环境噪声；
+    本批全部跑设 TMP=D:\Temp，ERROR=0，口径差异已在 E3 第一节显式披露。
+
+=== 十二、本批 s14-d4- 证据索引（均为 "$S14/" 下新增文件） ===
+  5 件最小证据集：
+    s14-d4-E1-two-shape-stdout-exit.txt      ① 两形态原始 stdout 与 .exit
+    s14-d4-E2-dunitx-xml-summary.txt         ② DUnitX XML 完整字段 + 汇总行（未取得，如实）
+    s14-d4-E3-FI-attribution.txt             ③ F/I 逐项归因 + git diff 对照
+    s14-d4-E4-hangpoint-isolation.txt        ④ 卡死点定位 + 隔离复跑 log
+    s14-d4-E5-stdin-markers.txt              ⑤ 两形态 stdin 标记
+  反证 / 结论 / 命令：
+    s14-d4-counterrun-base.txt               反证复跑 log（BASE 166ff808）
+    s14-d4-verdict.txt                      D4_CLOSED 判据裁定
+    s14-d4-commands.txt                     本文件
+  原始运行证据（stdout / .exit / .xml / .diaglog 四件套 × 全量面 4 组 + 隔离 4 组 + 探针 + 编译 2 组）：
+    s14-d4-eof-full.* / s14-d4-openpipe-full.* / s14-d4-base-eof-full.* / s14-d4-base-openpipe-full.*
+    s14-d4-iso-crypto-eof.* / s14-d4-iso-crypto-pipe.* / s14-d4-iso-crypto-base-eof.* / s14-d4-iso-method-eof.*
+    s14-d4-isolate-control.stdout.txt / .exit.txt / .xml
+    s14-d4-build-b9c35065.stdout.txt / .exit.txt / s14-d4-build-166ff808.stdout.txt / .exit.txt
+  校验：
+    s14-d4-MANIFEST-sha256.txt              本批 sha256 清单（sha256sum -c 全 OK）

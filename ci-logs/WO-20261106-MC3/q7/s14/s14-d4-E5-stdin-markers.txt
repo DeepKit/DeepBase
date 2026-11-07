@@ -1,0 +1,35 @@
+# s14-d4-E5 · §14.2 最小证据集 ⑤ 两形态 stdin 标记
+# 执行者：开发乙  日期：2026-11-07
+
+## 形态 1 · EOF
+  STDIN_MARK = /dev/null（立即 EOF）
+  shell 写法：
+    timeout --kill-after=5s 240 "$EXE" -b -xml:"$D4_XML" </dev/null > "<stdout>" 2>&1
+  语义：stdin 指向字符设备空文件，任何 Read / ReadLn 立即返回 EOF，不存在「管道保持打开」情形。
+  证据：s14-d4-eof-full.stdout.txt / .exit.txt（S13）、s14-d4-base-eof-full.stdout.txt / .exit.txt（BASE 反证）
+
+## 形态 2 · OPEN-PIPE
+  STDIN_MARK = pipe kept open, no data（sleep 1000 | exe）
+  shell 写法：
+    timeout --kill-after=5s 240 bash -c 'sleep 1000 | "$D4_EXE" -b -xml:"$D4_XML"' > "<stdout>" 2>&1
+  语义：stdin 为保持打开且无数据写入的管道，不会给 EOF；若测试等待 stdin 输入将永久阻塞。
+  GNU timeout 默认把命令置于新进程组，超时向进程组发 TERM（加 --kill-after=5s 兜底 KILL），
+  确保 bash / sleep / DeepBaseTests.exe 一并终止，不留孤儿进程占 exe（历史 F2039 教训）。
+  证据：s14-d4-openpipe-full.stdout.txt / .exit.txt（S13）、s14-d4-base-openpipe-full.stdout.txt / .exit.txt（BASE 反证）
+
+## stdin 隔离反证读数
+  EOF 与 OPEN-PIPE 两形态（S13 与 BASE 各一组）均在同一 2223 点截断、无汇总行、EXIT=124，
+  诊断日志最后一行均为同一 dangling test：
+    >> Test BEGIN  Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+  单 fixture 隔离复跑两形态（s14-d4-iso-crypto-eof / s14-d4-iso-crypto-pipe）亦同点截断。
+  ⇒ 若卡死源于「等待 stdin 的 REPL/ReadLn」，EOF 形态应立即返回 EOF 而表现不同；实测两形态完全一致
+    ⇒ 排除 stdin 读取阻塞假设，stdin 隔离反证成立（详见 E4）。
+
+## EXIT 直取声明（不经管道）
+两形态 .exit 均由 `rc=$?; printf '%s\n' "$rc" > <file>` 直接写入，未经过管道、tee 或 PIPESTATUS。
+OPEN-PIPE 形态的 `$?` 取自 timeout 命令本身（124），不是 `sleep 1000` 或管道末端的退出码。
+四份 .exit 文件均为字面 "124"。
+
+## 脚本侧 stdin（仅登记，零修改）
+Scripts/run_tests.ps1 :707-710 以 GetTempFileName() 空文件作 RedirectStandardInput（hermetic stdin）。
+本批按工单口径直接调用 DeepBaseTests.exe，未改 run_tests.ps1 一字、未改其任何判据。

@@ -1,0 +1,98 @@
+# s14-d4-E3 · §14.2 最小证据集 ③ F=5 / I=30 逐项归因 + git diff 对照
+# 执行者：开发乙  日期：2026-11-07
+# 精确读数来源：DUnitX 诊断日志逐 test 事件（s14-d4-{eof,openpipe,base-eof,base-openpipe}-full.diaglog.txt）
+# 四份日志（TMP=D:\Temp 洁净环境）计数全同：PASS=1133/1131 FAIL=4 IGNORED=29 ERROR=0
+
+## 一、口径错配显式披露（不隐瞒、不凑绿）
+历史报数（工单 §14.0④ / 上位结论 §3-④ / S13 报告任务6 / s13-d4-full-regression-blocker.txt）：
+  EOF 全量面 dots=2223 / F=5 / I=30 / E=2；open-pipe 11:13 F=4 E=119 I=30、11:23 BASE F=4 E=109 I=30。
+本批 TMP=D:\Temp 洁净重跑四份全量面 stdout 字符粗计：.=2223 F=4 E=2 I=30。
+
+差异根因（对 s14-d4-eof-full.stdout.txt 实测分解）：
+  - stdout 全字符计数把测试自身 WriteLn 文本中的字母一并计入。长点串段（连续 [.FEI] 且 len>=4，共 4 段）
+    内 .=2175 F=3 E=0 I=29；段外（文本字母 + 被打断的短段）另含 F=1 E=2 I=1。
+    真实 IGNORED=29（点串中 16+13 两段 I），E=2 全部来自 "ERROR: Unknown command: unknowncmd" 等 CLI 文本，
+    真实 ERROR=0；I 多出的 1 个来自文本字母。
+  - 历史 S13(11-06 21:31) F=5 比本批 F=4 多 1。两次 stdout 均 4352B、点串同位置截断，
+    属字符级环境/输出差异；本批不追认 F=5、不删 F 标记、不判 0 失败，以逐项归因读数为准。
+  - 11:13/11:23 两次 open-pipe 在 z:\Temp 不可写下跑出 E=119/109（大量「拒绝访问」/
+    「Cannot create file Z:\Temp\...」），系环境性 ERROR，与本轮源码无关；
+    本批设 TMP=D:\Temp 后 ERROR 归零（诊断日志 ERROR=0、control 过滤集 Tests Errored=0）。
+⇒ F·I 逐项归因以诊断日志（BEGIN/PASS/FAIL/IGNORED/ERROR/END 逐事件）为准；
+  stdout 点串字符数仅作截断位置参照，不作「失败/忽略件数」判据。此为本轮显式披露的口径错配。
+
+## 二、F=4 逐项归因 {fixture, test, reason, preexist_sha}
+（四份全量面诊断日志与 control 过滤集 XML 交叉印证；failures≠0，故不判 0 失败）
+
+F1  fixture=Test.DeepBase.CLI.Interactive.TTestInteractiveCLI
+    test=Test_RegisterCommand_WithAlias
+    reason=Condition is False when True expected. []
+    preexist_sha=98e6dd239ee109b3e6f11894c041596a64962347  (Tests/Test.DeepBase.CLI.Interactive.pas @166ff808==@b9c35065)
+F2  fixture=Test.DeepBase.CLI.Interactive.TTestInteractiveCLI
+    test=Test_GetCommand_ByAlias
+    reason=Object is Nil when Not Nil expected.
+    preexist_sha=98e6dd239ee109b3e6f11894c041596a64962347
+F3  fixture=Test.DeepBase.CLI.Interactive.TTestInteractiveCLI
+    test=Test_BuiltinSet
+    reason=Expected [myvalue] but got []
+    preexist_sha=98e6dd239ee109b3e6f11894c041596a64962347
+F4  fixture=Test.DeepBase.Config.Upload.TConfigUploadTests
+    test=Canonicalize_Rfc8785NumberVector
+    reason=Expected [[1e+30,4.5,0.002,1e-27]] but got [[333333333.333333,1e+30,4.5,0.002,1e-27]]
+    preexist_sha=2931bd1b7c15d52b2662300aebb63ea7d9f39da2  (Tests/Test.DeepBase.Config.Upload.pas @166ff808==@b9c35065)
+交叉印证：s14-d4-isolate-control.xml（过滤集 22 件，failures=3）中的 3 件 FAIL 与 F1/F2/F3 同名同消息。
+
+## 三、I=29 逐项归因（真实 IGNORED，均为 [Ignore] 存量；stdout 粗计 I=30 中 1 个为文本字母）
+fixture=Test.DeepBase.Browser.Session.Impl.TTestBrowserSessionImpl（16 件）
+  TestOpenAndCloseValidURL / TestIsOpenAfterInitialization / TestReopenAfterClose /
+  TestGoBackFailsOnInitialNavigation / TestReloadPageUpdatesContent / TestGetURLMatchesCurrentLocation /
+  TestGetHTMLContentReturnsValidDOM / TestGetInnerTextExtractsTextOnly / TestTakeScreenshotReturnsPNGFormat /
+  TestContract_FindElementByCSS_AlwaysDefaultStub_SkeletonNotFunctional /
+  TestFindElementsReturnsArrayOnMultipleMatches / TestClickViaCSSSelectorTriggersEvent /
+  TestTypeTextViaCSSSelectorUpdatesValue / TestAddCookieToBrowserContext /
+  TestClearCookiesRemovesAllCookies / TestGetCookiesReturnsJSONArrayStructure
+  preexist_sha=86957d917104e2e82a2780d9f418ef483f0875e5 (Tests/Test.DeepBase.Browser.Session.Impl.pas)
+fixture=Test.DeepBase.Browser.WebElement.Impl.TTestWebWebElementImpl（13 件）
+  TestFindByCSSBasicSelector / TestFindByXPathRelativePath / TestFindByComplexNestedSelector /
+  TestFindByIDShortcut / TestGetAttributeStringValue / TestGetAttributeValueAttribute /
+  TestClickOnVisibleElement / TestTypeTextIntoInputField / TestSelectOptionInDropdown /
+  TestIsVisibleWithRectValidation / TestIsEnabledDisabledAttributeCheck /
+  TestToStringRepresentationAccuracy / TestGetHTMLContentExtraction
+  preexist_sha=bbb28182635b382ebf29c301c4498a6a399b85bf (Tests/Test.DeepBase.Browser.WebElement.Impl.pas)
+以上 4 个 preexist_sha 均为 git rev-parse 166ff808:<path> 与 git rev-parse b9c35065:<path> 同值（SAME=YES），
+即字节级未变，属 166ff808 既存（preexist），非本轮 13 件引入。
+ERROR 逐项：诊断日志 ERROR=0（四份全量面），无逐项可列；历史 E=119/109 为 z:\Temp 环境噪声，已隔离。
+
+## 四、红集合 new−base=∅（判据第③条）
+红集合 = (FAIL ∪ IGNORED ∪ ERROR) 的 test 全名集合，按名排序。
+  S13_EOF=33  S13_PIPE=33  BASE_EOF=33  BASE_PIPE=33
+  四者 redHash（sha256 前 16 位）全为 b69a86dcd83ee80e
+  S13_EOF − BASE_EOF = []（0 项）    BASE_EOF − S13_EOF = []（0 项）
+  S13_EOF vs S13_PIPE 全等；BASE_EOF vs BASE_PIPE 全等
+⇒ 红集合 new−base=∅（真）。逐项清单见本文件第二、三节，均带 preexist_sha。
+
+## 五、git diff 166ff808..b9c35065 -- '*.pas' 对照
+  git diff --stat：11 files changed, 1572 insertions(+), 276 deletions(-)
+  git diff --name-only（11 件，全部列出）：
+    Core/DeepBase.Authorization.pas
+    Core/DeepBase.HB.Core.pas
+    Core/DeepBase.WorkerQueue.pas
+    Features/DeepBase.Unlock.pas
+    Tests/Test.DeepBase.Authorization.pas
+    Tests/Test.DeepBase.HBThemeListenerIdentity.pas
+    Tests/Test.DeepBase.MC3.S13.D5Injection.pas
+    Tests/Test.DeepBase.Unlock.pas
+    Tests/Test.DeepBase.WorkerQueue.pas
+    Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas
+    VCL/DeepBase.VCL.UnlockDialog.pas
+  逐件比对结论：
+    - 第二节 F=4 涉及的 2 个 fixture 单元、第三节 I=29 涉及的 2 个 fixture 单元，
+      以及卡死点 Tests/Test.DeepBase.Crypto.PBT.pas、依赖 Core/DeepBase.Crypto.AES.pas
+      均不在以上 11 件 diff 内；
+    - 上述 6 个文件在 166ff808 与 b9c35065 的 blob sha 逐一相同（SAME=YES，见第二/三节与 E4）；
+    - b9c35065 直接父 = 166ff808（git log -1 --format='%H %P' 实测）。
+  ⇒ F·I 全部归因到 166ff808 既存 fixture，与本轮 13 件改动无因果关系；不删 F、不改判据凑绿。
+
+## 六、合规
+本文件所有 sha / diff 读数均为主树对象库只读 git 命令（git show / rev-parse / diff / log），
+未 git add / commit / checkout / reset / 并入 master，未改任何产品源码、测试、基线或判据。
