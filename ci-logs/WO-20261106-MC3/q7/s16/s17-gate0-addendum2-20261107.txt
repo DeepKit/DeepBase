@@ -1,0 +1,41 @@
+# Gate 0 · S17 补遗 B 第 2 批新制品准入声明 · 开发乙
+# 声明时间：2026-11-07 23:22:30 +0800   锚点：master HEAD=62092347 / staged=0 / q10 QUARANTINE dirty=4
+# 依据：WO-20261106-MC3-主控-S17第八轮集中收口-开发乙.md §三、续办裁定 §17.6 / §17.1 / §17.5 C3、交接 §5
+
+## 1 复用检查（reuse check）
+本批要解决的问题只有一个：62092347 入库时 `core.autocrlf=true` 造成 15 件证据 committed blob 与工作树字节不一致，
+`MANIFEST-s17-addendum-sha256.txt` 只固定工作树字节、不含从版本控制逐字节还原的载体。
+逐件检查既有制品：
+  (1) `q7/s16/MANIFEST-s17-sha256.txt`（P0 通道 15 件）：只固定路径+哈希，无恢复载体；且属并行通道清单，覆写即违规。
+  (2) `q7/s16/MANIFEST-s17-addendum-sha256.txt`（补遗 B 第 1 批 15 件）：同上；§17.6 明令禁覆写任何 MANIFEST 原件。
+  (3) `q7/s16/s17-s161-attribution-claim-20261107.txt`：只做 12 件写入归属认领，不含 blob 身份比对或恢复件。
+  (4) `q7/s16/s17-conservation-addendum-post-commit.txt`：只做提交后守恒读数，明写「不在 MANIFEST 范围内」。
+  (5) `CodeReview/...S17第八轮补遗B...请求审核报告.md`：已提交、且成稿于缺陷发现前，不含缺陷披露；不改已提交报告。
+结论：`NO_REUSABLE_ARTIFACT`；不存在可承载「字节级恢复 + 缺陷披露 + 新清单」的既有件。
+
+## 2 最近邻与不可复用理由（nearest neighbor / non-reuse rationale）
+最近邻 = `MANIFEST-s17-addendum-sha256.txt`（同批证据的逐件哈希）。
+不可复用理由：① 它是清单而非数据载体，哈希值不能反推被归一的字节；② 禁覆写既有 MANIFEST（§17.6）；
+③ 零信任要求缺陷显性化，改旧件等于静默抹平；④ 补遗 B 第 1 笔提交对象已固化，优先新提交、不 amend。
+因此必须新增独立制品，且恢复件必须满足「入库后 blob==worktree」：纯 ASCII、纯 LF、CR_COUNT=0、
+不含被 Git 当作行尾归一处理的 0D 字节；采用 USTAR tar + gzip(mtime=0) + base64(76 字符/行)。
+
+## 3 白名单落点（whitelist）
+- 证据（4 件）：`ci-logs/WO-20261106-MC3/q7/s16/`
+  `s17-addendum-recovery.tar.gz.b64.txt`
+  `s17-s161-blob-identity-disclosure-20261107.txt`
+  `s17-conservation-addendum-post-commit.txt`
+  `s17-gate0-addendum2-20261107.txt`（本件）
+- 清单（1 件）：`ci-logs/WO-20261106-MC3/q7/s16/MANIFEST-s17-addendum2-sha256.txt`
+- 报告：本批不新增报告；缺陷、恢复与裁决请求并入后续「一次集中交付」请求审核报告（§17.6 / §三）。
+- 全部 `s17-` 前缀、白名单目录内；禁写 `docs/`、`CodeReview/` 之外任何位置；禁写主树产品源码；禁写 q10 四件。
+
+## 4 冲突优先级与边界
+- 与 `724ba61f` 新裁定冲突时以 §17.1 / §17.2 / §17.6 为准：q10 四件只读封存、干净基线为 `git archive fe091f99`、
+  `.rc` 唯一 tracked 真源、证据只增不覆写。
+- 不改 `core.autocrlf`、不改 `.gitattributes`、不改四常量、不改 43 件集合 hash、不改任何门禁脚本。
+- 不签 `ACCEPTED`、不改工单状态字、不申请 Human Gate、不替换生产 EXE；`NOT_VERIFIED` / 生产 `NO-GO` 维持。
+- H15：逐文件 `git add -- <path>`，禁 `-A` / `.` / bulk staging；提交后单独复算 blob 身份并登记读数。
+
+verdict=ADMITTED_FOR_ADDENDUM2_ARTIFACTS  command=本件为声明，无执行体  exit_code=n/a
+not_verified=恢复件入库后的 blob 一致性由提交后读数件复算；主控是否接受 .b64 作为可恢复性证明仍待裁定。

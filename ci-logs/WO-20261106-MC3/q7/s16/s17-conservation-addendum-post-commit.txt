@@ -1,0 +1,44 @@
+# S17 补遗 B · 第 1 笔提交后守恒复算 · 开发乙 · 2026-11-07 23:10:00 +0800
+# 对应：s17-conservation-addendum-pre-commit.txt（23:07，REVISION=1）；对象提交=62092347
+# 本件为提交后读数登记；自身由第 2 笔 H15 提交入库，不在 MANIFEST-s17-addendum-sha256.txt 范围内
+
+## 1 提交链
+PARENT=a22185f41736964fa9a064d46dd01aed6c327949
+HEAD=62092347  COMMIT_FILES=18  COMMIT_INSERTIONS=3020
+CMD=git diff --cached --name-only | wc -l -> 0
+
+## 2 主树守恒（与 pre 逐项对照）
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+SET43_STAT=43 files changed, 279 insertions(+), 71 deletions(-)
+STAGED_COUNT=0
+UNTRACKED=21663
+PORCELAIN=483
+WORKTREES=15
+PRE_PORCELAIN=498  PRE_UNTRACKED=21678
+  归因：18 件由未跟踪转 tracked；随后新增 3 件（恢复件/披露件/本件）+ 1 件清单 => 净 -18+4。
+
+## 3 四常量 + 门禁脚本
+0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc *09_工程脚本/build-gate/noise-baseline.json
+1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab *09_工程脚本/encoding-gate/pas_encoding_baseline.json
+6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3 *.gitignore
+6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5 *AGENTS.md
+65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa *09_工程脚本/build-gate/check_build.js
+7d4692b0210ec651f85274e5fb69be0f294f240a62238bcc3ade3bb59763ca59 *09_工程脚本/build-gate/contracts/T0-生产契约面.txt
+
+## 4 清单自校验（各目录下 sha256sum -c）
+q7/MANIFEST-q7-sha256.txt -> OK=89
+q7/MANIFEST-Q8-sha256.txt -> OK=9
+q7/s16/MANIFEST-s16-sha256.txt -> OK=125
+q7/s16/MANIFEST-s17-sha256.txt -> OK=15
+q7/s16/MANIFEST-s17-addendum-sha256.txt -> OK=15
+
+## 5 q10 QUARANTINE（只读）
+Q10_HEAD=fe091f99
+Q10_DIRTY=4
+
+## 6 已披露缺陷（详见 s17-s161-blob-identity-disclosure-20261107.txt）
+BLOB_EQUAL_COUNT=0/15（core.autocrlf=true 归一）；恢复件解码 15/15 OK；提交信息首尾多 @
+
+## 7 判定
+verdict=CONSERVED_POST_ADDENDUM_COMMIT  exit_code=0
+not_verified=第 2 笔提交后读数（恢复件 blob 一致性）待单独复算，不回填本件

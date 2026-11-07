@@ -1,0 +1,9 @@
+# MANIFEST-s17-addendum2-sha256.txt · S17 补遗B 第 2 批（blob 缺陷披露 + 字节级恢复 + Gate 0 补声明） · 2026-11-07 23:23:10 +0800
+# 校验：cd ci-logs/WO-20261106-MC3/q7/s16 && sha256sum -c MANIFEST-s17-addendum2-sha256.txt
+# 范围：仅本批 4 件；与前两份 S17 清单分离、零覆写、不合并计数
+# 依据：§17.6 交付契约 / §17.1 零信任 / 交接 §5.3 H15 显式 pathspec
+# 备注：4 件 CR_COUNT=0；恢复件为纯 ASCII/LF，其余 3 件为 UTF-8/LF（非 CRLF，不触发归一）
+75e93b8cf96d9496a8440f58c295eab7e38999d0eaf3973fcf63a9492d8cc6fc *./s17-addendum-recovery.tar.gz.b64.txt
+d8bc4a8aa2127a0a811b2067a0138119393e4d1606747f3c0793b7a8d1c05036 *./s17-conservation-addendum-post-commit.txt
+33ea3e830cf0c55f8b46b9a282aa00fb0b940c62e37d246ac73fe0fcb780fdf7 *./s17-s161-blob-identity-disclosure-20261107.txt
+c169f928b0f010212e5841ec484956da193ec43f98d7a4dc3118bdd9174c51af *./s17-gate0-addendum2-20261107.txt
