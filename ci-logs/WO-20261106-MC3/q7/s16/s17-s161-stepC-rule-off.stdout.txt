@@ -1,0 +1,21 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+D:\_MC3_S17_clean\fe091f99_s17\Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+D:\_MC3_S17_clean\fe091f99_s17\Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+D:\_MC3_S17_clean\fe091f99_s17\Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+D:\_MC3_S17_clean\fe091f99_s17\Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+D:\_MC3_S17_clean\fe091f99_s17\Core\DeepBase.PluginManager.pas(1125) Hint: H2077 Value assigned to 'TDeepBasePluginManager.IsValidPluginPath' never used
+D:\_MC3_S17_clean\fe091f99_s17\Core\DeepBase.FormState.pas(412) Hint: H2443 Inline function 'TRttiType.GetHandle' has not been expanded because unit 'System.TypInfo' is not specified in USES list
+D:\_MC3_S17_clean\fe091f99_s17\Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+D:\_MC3_S17_clean\fe091f99_s17\Core\DeepBase.Manager.pas(578) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+D:\_MC3_S17_clean\fe091f99_s17\Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+D:\_MC3_S17_clean\fe091f99_s17\Tools\UniPublisher\Core\Publisher.Config.pas(466) Hint: H2077 Value assigned to 'TPublishConfig.SaveToFile' never used
+D:\_MC3_S17_clean\fe091f99_s17\Tools\UniPublisher\Core\Publisher.Manifest.pas(330) Hint: H2077 Value assigned to 'TVersionManifest.SaveToFile' never used
+D:\_MC3_S17_clean\fe091f99_s17\Tools\UniPublisher\Core\Publisher.Manifest.pas(458) Hint: H2077 Value assigned to 'TManifestGenerator.SaveLegacyManifest' never used
+D:\_MC3_S17_clean\fe091f99_s17\Tools\UniPublisher\Core\Publisher.Targets.pas(744) Hint: H2443 Inline function 'THTTPClient.SetContentType' has not been expanded because unit 'System.Net.URLClient' is not specified in USES list
+D:\_MC3_S17_clean\fe091f99_s17\Tools\UniPublisher\Forms\DeepPublisher.MainForm.pas(307) Warning: W1000 Symbol 'ForceDirectories' is deprecated: 'Use SysUtils.ForceDirectories instead'
+D:\_MC3_S17_clean\fe091f99_s17\Tools\UniPublisher\Forms\DeepPublisher.MainForm.pas(1615) Warning: W1000 Symbol 'ForceDirectories' is deprecated: 'Use SysUtils.ForceDirectories instead'
+D:\_MC3_S17_clean\fe091f99_s17\Tools\UniPublisher\Forms\DeepPublisher.MainForm.pas(1577) Hint: H2077 Value assigned to 'TfrmUniPublisherMain.GenerateVersionJson' never used
+D:\_MC3_S17_clean\fe091f99_s17\Tools\UniPublisher\Forms\DeepPublisher.MainForm.pas(1704) Hint: H2443 Inline function 'THTTPClient.SetContentType' has not been expanded because unit 'System.Net.URLClient' is not specified in USES list
+D:\_MC3_S17_clean\fe091f99_s17\Tools\UniPublisher\Forms\DeepPublisher.MainForm.pas(1690) Hint: H2077 Value assigned to 'TfrmUniPublisherMain.PublishToGitee' never used
+Error: E1026 File not found: 'UniPublisher.res'

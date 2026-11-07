@@ -1,0 +1,22 @@
+program UniPublisher;
+
+{$APPTYPE GUI}
+
+uses
+  Vcl.Forms,
+  DeepPublisher.MainForm in 'Forms\DeepPublisher.MainForm.pas';
+
+{ S17-1: the project resource is no longer an implicit, IDE-generated
+  *.res resolved by program name. UniPublisher.rc is the single tracked
+  source of truth; Tools/UniPublisher/build-res.cmd compiles the ignored
+  UniPublisher.res before dcc64 runs. An empty 32-byte placeholder is not
+  accepted: the .res must carry VERSIONINFO + MAINICON + RT_MANIFEST. }
+{$R 'UniPublisher.res'}
+
+begin
+  Application.Initialize;
+  Application.MainFormOnTaskbar := True;
+  Application.Title := 'UniPublisher';
+  Application.CreateForm(TfrmUniPublisherMain, frmUniPublisherMain);
+  Application.Run;
+end.

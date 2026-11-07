@@ -1,0 +1,130 @@
+# S17 P0-2 / S17-5 · 超时线程安全定向反例实测登记 · 开发乙
+# 登记：2026-11-07 23:02:05 +0800
+# 身份：DeepBase master @ 724ba61f / staged=0 / 产品源码唯一写入者=开发乙
+# 依据：续办裁定 §17.3 P0-2；S17 集中收口工单 §二 S17-5；交接 §3 P0-2 / §5 十条禁令
+# 口径：只动测试、不动产品；本件补登记既有 22:44–22:47 实跑，不覆写任何原始 stdout/XML
+# 对应原件：s17-p0-2-build.stdout.txt / s17-p0-2-dunitx.stdout.txt / s17-p0-2-dunitx.xml
+#      （三件已在 MANIFEST-s17-sha256.txt 内逐件固定，本件只读引用）
+
+## 0 结论先行
+已在 `git archive fe091f99` 主树外干净检出内注入**可控阻塞 worker**，实测：有限时间收尾、
+用例返回时 worker 仍在阻塞态、不 WaitFor/Free 运行中的线程对象、释放阻塞后无悬挂 worker、
+注销 hook 并释放探针对象后无残留回调、无访问已释放对象、独立下一用例无跨用例污染；
+正常异步诊断用例 `Test_Q10_B5_SyncAndAsyncThrow_MultipleReports` 仍通过。
+DUnitX 过滤集 11/11 成功、`TEST_EXIT=0`；编译门禁 `GATE_EXIT=0`。
+**本件是定向反例，不是 D4 全量，也不冒充 UAF 已在产品层修复。**
+
+## 1 运行身份与命令（可复跑）
+CLEAN=D:/_MC3_S16_clean/fe091f99_s17   （git archive fe091f99 | tar -x，无 .git，主树外）
+GIT_INDEX_BORROW=GIT_DIR=D:/_Progs/02Business/DeepBase/.git/worktrees/wo-mc3-s14-q10
+                 GIT_WORK_TREE=D:/_MC3_S16_clean/fe091f99_s17   （只读借索引用）
+TMP=TEMP=TMPDIR=D:/Temp
+BUILD：node check_build.js --dpr Tests/DeepBaseTests.dpr --root <clean>
+   stdout=s17-p0-2-build.stdout.txt   START=22:44:26  END=22:45:09
+   [dpr 1/1] Tests/DeepBaseTests.dpr CONFIG=DeepBaseTests.dproj BUILD_EXIT=0 HINT=279 WARN=13
+   编译门禁统计：判定面=1 已跟踪=111 清单来源=named .res生成=0 编译器=dcc64.exe
+   GATE_EXIT=0
+RUN：DeepBaseTests.exe -b -r:Test.DeepBase.MC3.S14.Q10Injection.TTestMC3S14Q10Injection
+     -xml:s17-p0-2-dunitx.xml </dev/null
+   stdout=s17-p0-2-dunitx.stdout.txt  START=22:47:14  END=22:47:18
+   Tests Found=11 Ignored=0 Passed=11 Leaked=0 Failed=0 Errored=0  TEST_EXIT=0
+   XML：total=11 errors=0 failures=0 ignored=0 not-run=0 skipped=0 invalid=0
+        result=Success success=True，name 指向 <clean>\.tmp\build-gate\exe\Tests\DeepBaseTests.exe
+TIMEOUT_S=none（子进程自然退出，未用 1800s 长跑包装器）  TIMED_OUT=0  NATURAL_EXIT=true
+
+## 2 「只动测试」逐字节证明（零信任复算）
+CMD=git show fe091f99:Tests/Test.DeepBase.MC3.S14.Q10Injection.pas > D:/Temp/q10_base_s17.pas
+BAS_BLOB_SHA256=32e7f51fda71d35644856d1499fcd2d361a43e71d03a9c0f9bdc2a2882998046
+WORK_UNIT_SHA256=4a392c32203540bdfa74e759f6ff880cfec887b3f6ebc5d65d6dfb617e3869ac
+  证据镜像=s17-p0-2-src-Q10Injection.pas.txt（同哈希）
+BASE bytes=13165 CRLF=0 LF=377 ；WORK bytes=20609 CRLF=574 LF=574
+归一化（CRLF→LF）后：base_lines=377 work_lines=574 **ADDED=197 REMOVED=0**
+=> 纯追加，无删改原有用例、无删/跳/short-circuit、无改判据。
+
+借索引 `git status --porcelain` 得 3 项 M：
+  M CodeReview/20260923-AUDIT-乙-D6-证据/判据1-第四层遮蔽件-DeepBaseAcceptanceTest-dpr-无祖先补回.txt
+  M CodeReview/_audit_recheck/乙-R2-E2-残留逐行登记.txt
+  M Tests/Test.DeepBase.MC3.S14.Q10Injection.pas
+前两件为 `git archive` 导出时的 EOL 转换假象，逐件归一化哈希与 fe091f99 blob 完全一致：
+  505537f6a89f2cdc31c68a2d9edcddd370c855f95edd72282d59c45365b1732f  BLOB==DISK（第 1 件）
+  f84c5895e14f9fbf727398efb0ddfd3960c7e05f2bfe6a5f865110d3e73bd1f9  BLOB==DISK（第 2 件）
+=> 真实写入仅 1 件且为 Tests/ 下测试单元；产品源码、四常量、gate-skip.js、
+   check_build.js、noise-baseline.json、任何 MANIFEST 原件均零写入。
+主树 `git diff --name-only | LC_ALL=C sort | sha256sum` 仍为 1805d2b0…（43 件集合未变）。
+
+## 3 反例设计（新增 2 个 DUnitX 用例，197 行）
+新增全局（测试单元内，非产品）：GBlockEvent / GWorkerFinished / GRefreshHookCalls /
+GProbeObject / GPreviousCaseRan，以及非抛错探针 hook `S16CountingRefreshHook`。
+探针 hook 在 UAF 窗口内解引用测试自有对象；若 ForceQueue 残留回调在对象释放后触发，
+守卫必抛异常并由 BroadcastDiagnostic 计数 => 把 UAF 窗口变成**运行时可观测量**，
+不再停留在 S16 的静态状态机推演。
+
+用例 A `Test_S16_5_BlockingWorker_BoundedWait_NoHang`：
+  worker = CreateAnonymousThread → BroadcastChange 一次 → GBlockEvent.WaitFor(30000) 阻塞
+  FreeOnTerminate=False；主线程 40 轮 CheckSynchronize(10)+Sleep(5) 有限轮询，
+  再 WaitForSingleObject(Handle,200) 有界等待；断言
+    (a) LTimedOut=true（注入阻塞必须长于有界等待）
+    (b) LElapsedMs<3000（有限时间返回，不挂套件）
+    (c) GWorkerFinished=false（用例返回时 worker 仍阻塞）
+  未完成线程**不 WaitFor、不 Free**，改 FreeOnTerminate=True 交 RTL（同 S15-5 所有权交接）
+  然后：断言 GRefreshHookCalls=1（一次广播恰一次异步回调）
+  注销 hook + FreeAndNil(GProbeObject) + 再排空 ⇒ 断言仍为 1、GDiagCalls=0
+    （无残留回调、无访问已释放对象）
+  SetEvent 释放阻塞 ⇒ 断言 GWorkerFinished=true（无悬挂 worker）、GDiagCalls=0
+  用例内确定性「下一用例边界」：重置计数后 BroadcastChange ⇒ 断言 0 回调 / 0 诊断 /
+    无 window-refresh-async 阶段泄漏
+  finally 无条件 SetEvent / 注销 hook / 清 diagnostic / 释放探针与事件，失败断言也不留污染
+用例 B `Test_S16_5_NextCase_NoResidualCallback`：独立 DUnitX 用例，重新登记 diagnostic，
+  BroadcastChange 后排空，断言零残留回调、零泄漏诊断、无 async 阶段；
+  若 A 已运行（DUnitX 不承诺顺序，故用 GPreviousCaseRan 门控并显式披露）
+  则追加断言 GWorkerFinished=true（前例未留悬挂 worker）。
+
+## 4 实跑逐例（XML 原文，11/11 Success）
+01 Test_Q10_LockedKeystore_FailClosed                      Success 0.000
+02 Test_Q10_CredentialManagerThrows_FailClosed             Success 0.000
+03 Test_Q10_ProviderWrongKey_FailClosed                    Success 0.000
+04 Test_Q10_LegacyFullConstruction_Rejected                Success 0.000
+05 Test_Q10_LegacyGeneratorBytes_ExactMatch                Success 0.000
+06 Test_Q10_LegacySeedHmac_VsPlainHash_Rejected            Success 0.001
+07 Test_Q10_CorrectCredential_PositiveControl              Success 0.000
+08 Test_Q10_B5_NoException_ZeroDiagnostics                 Success 0.000
+09 Test_Q10_B5_SyncAndAsyncThrow_MultipleReports           Success 0.295  ← 正常异步诊断路径仍过
+10 Test_S16_5_BlockingWorker_BoundedWait_NoHang            Success 2.657  ← 注入阻塞反例
+11 Test_S16_5_NextCase_NoResidualCallback                  Success 0.306  ← 跨用例无污染
+Fixture 总耗时 3.355s；`Tests Leaked=0`（无内存/线程对象泄漏计数）。
+
+## 5 判据映射
+| S17-5 / P0-2 要求 | 实测落点 | 结果 |
+|---|---|---|
+| 注入可控阻塞 | GBlockEvent.WaitFor(30000) + LTimedOut 断言 | 达成 |
+| 有限时间安全收尾 | LElapsedMs<3000；用例 A 2.657s；TEST_EXIT=0 | 达成 |
+| 超时后下一用例不受污染 | 用例 A 用例内边界 + 用例 B 独立断言，0 回调/0 诊断 | 达成 |
+| 无悬挂 worker | SetEvent 后 GWorkerFinished=true + 用例 B 门控断言 | 达成 |
+| 无访问已释放对象 | 探针守卫 + 释放后 GDiagCalls=0 | 达成（受控窗口内） |
+| 无残留回调 | 注销 hook 前后 GRefreshHookCalls 恒为 1 | 达成 |
+| 正常路径仍通过 | 用例 09 Success | 达成 |
+| 只动测试、不动产品 | §2 逐字节证明 | 达成 |
+| 不把静态推演说成实测 UAF | 本件为运行时注入实测；未宣称产品层 UAF 已修复 | 达成 |
+
+## 6 四元组
+verdict=COUNTEREXAMPLE_INJECTED_AND_BOUNDED_CLEANUP_OBSERVED
+command=见 §1（node check_build.js --dpr …；DeepBaseTests.exe -b -r:… -xml:…）
+exit_code=0（GATE_EXIT=0 / TEST_EXIT=0 均为子进程自然退出码，非包装器超时）
+evidence_sha256=
+  159346ce360445c028bed26877ec647970d2aecb234c75155ea4036c9109f1e5 *s17-p0-2-build.stdout.txt
+  66d77ec9fe39c50eed422c613c772fa75beda5c0b192fdd951ef886c8dea94a7 *s17-p0-2-dunitx.stdout.txt
+  f3e941200ce3f3f476a3736858b879ffa111d87fb535811067541aedc8c3026a *s17-p0-2-dunitx.xml
+  4a392c32203540bdfa74e759f6ff880cfec887b3f6ebc5d65d6dfb617e3869ac *s17-p0-2-src-Q10Injection.pas.txt
+  （前三件由 MANIFEST-s17-sha256.txt 固定；镜像件由 MANIFEST-s17-addendum-sha256.txt 固定）
+scan_count=DUnitX 过滤集 11 例（新增 2 / 原有 9）/ F=0 E=0 I=0 Leaked=0；
+  归一化测试单元 +197 −0 行；借索引 status 3 项（1 真实写入 + 2 EOL 假象）；门禁索引面 111
+not_verified=
+  (1) 本件为**过滤集定向反例**（11 例），按 §17.5 C3 明确不得冒充 D4 全量；D4_CLOSED 仍 false。
+  (2) 探针只在测试自有对象与 THbTheme 的 ForceQueue 回调窗口内观测；未证明产品线程模型
+      在所有调用方下无 UAF，也未做权限级/调度级故障注入。
+  (3) DUnitX 不保证用例顺序；跨用例污染采用「用例内确定性边界 + 独立用例门控」双证据，
+      未强制固定执行顺序。
+  (4) 干净检出非 Git 树，索引面借 q10 只读；测试单元改动未并入 master（C3 / 主树源码零改动），
+      合并通道属主控裁定，不在本轮授权内。
+
+SELF_SHA256=FIXED_BY_MANIFEST-s17-addendum-sha256.txt（自引用由清单闭环，不在本件内自证）

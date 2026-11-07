@@ -1,0 +1,123 @@
+# S17-1 / S16-1 · 干净检出资源链重写与 DEBUG+Release 双配置实跑登记 · 开发乙
+# 登记：2026-11-07 23:02:05 +0800
+# 身份：DeepBase master @ 724ba61f / staged=0 / 产品源码唯一写入者=开发乙
+# 依据：续办裁定 §17.2（干净基线唯一出口）/ §17.4.1（资源链 SSOT）/ §17.4.2（不得沿用 q10）/ §17.6
+#       S17 集中收口工单 §二 S17-1；交接 §5 十条禁令
+# 口径：`.rc` 唯一 tracked 真源 → tracked 构建规则产出被忽略 `.res`；
+#       禁 32 B 空占位、禁手工 tracked `.res`、禁把 E1026 当待修 bug 抹平。
+#       本件补登记 22:41–22:47 已完成的实跑，原始 stdout 与 SSOT 镜像逐件归档，零覆写。
+
+## 0 结论先行
+在主树外 `git archive fe091f99` 干净检出（`D:/_MC3_S17_clean/fe091f99_s17`，无 .git、初始 0 个 .res）
+上，重写 UniPublisher 资源链：**Step A 修前基线复现 `E1026` ×2 → Step B 规则开启 DEBUG/Release
+双配置各 `EXIT=0` 且产出真实 VERSIONINFO/PNG 图标/manifest → Step C 规则关闭恢复 `E1026` ×1**。
+`.res` 2904 B、可重复再生成且逐字节一致；两个 EXE 各 5,603,840 B、身份哈希不同，
+版本/公司/产品/manifest/图标在两配置中均可核。**未沿用 q10 四件、未使用空占位、主树零写入。**
+本件是候选实现与实测证据，**不等于已并入 master 或已准出**。
+
+## 1 干净基线与运行身份（可复跑）
+CMD=mkdir -p D:/_MC3_S17_clean/fe091f99_s17 && git archive fe091f99 | tar -x -C <clean>
+CLEAN=D:/_MC3_S17_clean/fe091f99_s17   4694 files（导出时点）/ RES_COUNT=0 / RC_COUNT=0 @ Tools/UniPublisher
+  含 Tests/Test.DeepBase.MC3.S14.Q10Injection.pas；非 worktree、无 .git；worktree 总数仍 15
+  旧干净检出 D:/_MC3_S16_clean/fe091f99_clean 因 2 个 32 B 假 .res 污染，按 §17.4.1 禁作基线，只读保留
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'  （dcc64 的 -N0D:/… / -ED:/… Windows 路径参数必需；
+  未加时首轮报 F2039 Could not create output file 'D:D:/ProgramData/…'）
+TEMP=TMP=TMPDIR=D:/Temp
+工具链：dcc64 37.0 @ D:/Program Files (x86)/Embarcadero/Studio/37.0/bin/dcc64.exe
+        brcc32 5.40（同目录）；Windows SDK rc.exe @
+        C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/rc.exe
+TIMEOUT_S=none（单工程编译自然退出）  TIMED_OUT=0  NATURAL_EXIT=true
+
+## 2 工具链兼容性探针（决定构建规则用哪个编译器）
+探针目录 D:/Temp/s17-res-probe/，三种 .rc：ver-only / ver-icon / ver-icon-manifest
+brcc32 5.40：ver-only EXIT=0（608 B）；ver-icon 与 ver-icon-manifest 均 `Error: Allocate failed` EXIT=50
+Windows SDK rc.exe：三种全部 EXIT=0，输出 624 B / 1280 B / 2756 B
+根因：tracked `DeepPublisher.ico` 文件头为 PNG 签名 `89504E47`（PNG 压缩图标），brcc32 5.40 不支持。
+=> tracked 构建规则 `build-res.cmd` 采用 Windows SDK `rc.exe`，并按
+   `S17_RC_EXE` → `%ProgramFiles(x86)%` → `%SystemDrive%\Program Files (x86)\Windows Kits\10\bin\…`
+   顺序探测。注意本机 `%ProgramFiles(x86)%` 指向 D:\，SDK 实装于 C:\，首次仅探前者会
+   `Windows SDK rc.exe not found`；已修正探测顺序后 `RULE_EXIT=0`。
+
+## 3 资源链重写（6 件，全部在干净检出内；主树未写）
+新增 3 件 tracked 输入 / 规则：
+  s17-s161-src-UniPublisher.rc.txt            1231 B  a37cc5f81ea363dadf1f82f14ef54998046f6bcbbbbef6b9eb628a60f2dc0ead
+  s17-s161-src-DeepPublisher.manifest.txt     1443 B  5af4422cacd99a59d82c413140649d18906ddf6f25201770a8f66a7c6e01e00e
+  s17-s161-src-build-res.cmd.txt              2247 B  6a351a1dd1233ae11ba6ae50bbe1d070f55c75dd41cba1d004359551b5581983
+  DeepPublisher.ico（既有 tracked 输入）        578 B  0bf4211b115fe983ce395000f1b43c62ed32e1dcbb1ad38bd1fe1b1e8ae493d1
+修改 2 件：
+  s17-s161-src-DeepPublisher.dpr.txt           735 B  75c10495b717dd4b77c1c2a8040565bd26ee5d4daf079d3dc76255d695eea09a
+    `{$R *.res}` → `{$R 'UniPublisher.res'}` + 说明注释（第 14 行）
+  s17-s161-src-DeepPublisher.MainForm.pas.txt 50361 B  f978b05b6f05929b043dd77b2da6dc250e90eadc682157ec32485a61da2b530c
+    删除按窗体名求 `.res` 的通配资源指令；窗体在运行时构造，无 per-form 资源（第 213–216 行注释）
+    注：注释初稿内出现字面 `{$R *.res}` 触发 Delphi 解析错误
+        （E2029 Declaration expected but identifier 'directive' found / E2038 Illegal character '}'），
+        已改为不含指令字面量的普通文字后编译恢复。
+`.rc` 内容 = `1 VERSIONINFO`（FILEVERSION/PRODUCTVERSION 1,0,0,0；CompanyName=DeepBase；
+  ProductName/FileDescription=UniPublisher；Translation 0x409,1200）
+  + `MAINICON ICON "DeepPublisher.ico"` + `1 24 "DeepPublisher.manifest"`（RT_MANIFEST）
+构建规则命令：`"%RC_EXE%" /foUniPublisher.res /nologo UniPublisher.rc`（缺失 .rc ⇒ EXIT=3，
+  rc.exe 失败/无输出 ⇒ EXIT=1，找不到 rc.exe ⇒ EXIT=2，成功 ⇒ EXIT=0）
+产物（被 .gitignore:74 `*.res` 忽略，**不 tracked**）：
+  s17-s161-output-UniPublisher.res.txt        2904 B  2b0a745e1633d5155e6778cead48b59a6d0ae9c4e3dab30a62dd0d24c28399cc
+
+## 4 三步实跑（原始 stdout 逐件归档，可复跑）
+Step A 修前基线（无 .res、无规则）：s17-s161-stepA-baseline.stdout.txt  92043736ec8e35f03427367a857976486f2e0d5041d7069fc948a30b87567a21
+  STEP_A_EXIT=1，EXE_COUNT=0
+  `Error: E1026 File not found: 'DeepPublisher.MainForm.res'`
+  `Error: E1026 File not found: 'UniPublisher.res'`
+Step B1 规则开启 + DEBUG：s17-s161-stepB-debug.stdout.txt  c57d9680a37757843b5dd607f3b69e89a2609e278446b90fcbe800816230378e
+  `build-res.cmd` RULE_EXIT=0 RES_SIZE=2904 RES_SHA256=2b0a745e…
+  `31443 lines, 2.55 seconds, 4572632 bytes code, 463020 bytes data.`  DEBUG EXIT=0
+Step B2 规则开启 + RELEASE：s17-s161-stepB-release.stdout.txt  5044dee2bd6be3ed1c7437dc91631ce6b3f4868f17b64869afb7301e3cf9665b
+  `31443 lines, 2.52 seconds, 4572576 bytes code, 462964 bytes data.`  RELEASE EXIT=0
+Step C 规则关闭反例（移走 .res）：s17-s161-stepC-rule-off.stdout.txt  96a67279709d353020ae8ff3416575ef6ad760a15f2e66e97d6b02ff08ca32a5
+  STEP_C_EXIT=1  `Error: E1026 File not found: 'UniPublisher.res'`
+  首轮因缺 dcu_counter 目录误报 F2039，mkdir -p 后重跑得到干净 E1026。
+  => 关闭规则即恢复 E1026，未把 E1026「抹平」；再运行规则重新生成同 2904 B / 同 2b0a745e… 哈希。
+
+## 5 产物身份与内容核验
+EXE（各 5,603,840 B）：
+  DEBUG   d15cf08b9624a705697520a42b7184e459da37d04d609ec231be28a83ca66624
+          D:/_MC3_S17_clean/fe091f99_s17/_s17_build_out/exe_debug/DeepPublisher.exe
+  RELEASE 0385147c1baf53a50e77311c83e83ea0a0957e965d66870f2ccb90cc2b67d1fd
+          D:/_MC3_S17_clean/fe091f99_s17/_s17_build_out/exe_release/DeepPublisher.exe
+`.res` 二进制内容（UTF-16 解码，非 grep -a）：SIZE=2904；
+  VS_VERSION_INFO=True CompanyName=True 1.0.0.0=True UniPublisher=True
+  PNG_ICON_PRESENT=True MANIFEST_PRESENT=True
+两配置 `FileVersionInfo` 实测：VERSION_FILE=1.0.0.0 / VERSION_PRODUCT=1.0.0.0 /
+  COMPANY=DeepBase / PRODUCT=UniPublisher / DESCRIPTION=UniPublisher /
+  MANIFEST_IN_EXE=True / PNG_ICON_IN_EXE=True
+=> 非空占位；版本、图标、manifest 均为真实需求与真实产物。
+
+## 6 干净检出真实写入面（借 q10 只读索引复算）
+GIT_DIR=<q10 gitdir> GIT_WORK_TREE=<clean> git status --porcelain → 7 项：
+  M Tools/UniPublisher/DeepPublisher.dpr                    ← 真实写入
+  M Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas    ← 真实写入
+  ?? Tools/UniPublisher/DeepPublisher.manifest             ← 新增
+  ?? Tools/UniPublisher/UniPublisher.rc                    ← 新增
+  ?? Tools/UniPublisher/build-res.cmd                      ← 新增
+  M CodeReview/20260923-AUDIT-乙-D6-证据/…txt              ← `git archive` EOL 假象（归一化后与 blob 同哈希）
+  M CodeReview/_audit_recheck/乙-R2-E2-残留逐行登记.txt     ← 同上
+q10 四件 QUARANTINE 现场未被写入/采纳/提交：HEAD=fe091f99 dirty=4，
+  `3 files changed, 121 insertions(+), 24 deletions(-)`，四件 pre-sha 与披露件一致。
+主树 43 件集合 hash 1805d2b0…、四常量、staged=0 均未变。
+
+## 7 四元组
+verdict=CLEAN_RESOURCE_CHAIN_REBUILT_DEBUG_RELEASE_EXIT0_AND_RULE_OFF_COUNTEREXAMPLE_E1026
+command=git archive fe091f99 | tar -x；build-res.cmd（rc.exe /foUniPublisher.res /nologo UniPublisher.rc）；
+        dcc64 DEBUG / RELEASE 双配置；PowerShell FileVersionInfo；Python .res UTF-16 内容核验
+exit_code=StepA=1（基线 E1026×2）/ StepB DEBUG=0 / StepB RELEASE=0 / StepC=1（规则关闭 E1026×1）
+evidence_sha256=见 §3 / §4 / §5 逐件；原始 stdout 与 SSOT 镜像由 MANIFEST-s17-addendum-sha256.txt 固定
+scan_count=干净检出新增 3 件 + 修改 2 件 + 忽略产物 1 件 = 6；4 份原始 stdout；
+  E1026 修前 2 条 / 修后 0 条 / 规则关闭 1 条；EXE 2 件；borrowed-index status 7 项（5 真实 + 2 EOL 假象）
+not_verified=
+  (1) 本实现落在**主树外干净检出**，未并入 master、未做 H15 产品源码提交；
+      §17.5 C3 与交接 §5 要求主树源码零改动、43 件在制品守恒，合并通道属主控裁定，本轮不擅自并。
+  (2) `build-res.cmd` 依赖 Windows SDK rc.exe（本机 10.0.26100.0），未在其他 SDK 版本 / 无 SDK
+      主机上验证；`S17_RC_EXE` 覆盖路径未实跑。
+  (3) 未走 `check_build.js` 门禁统一接入本规则（仅 named 单工程直接 dcc64），
+      不把 named 结果等同 T0 全面结果；门禁规则接入属后续授权。
+  (4) 未验证 Release 实际发布配置下的签名/时间戳/安装包链路；本件只到 EXE 构建与资源身份。
+  (5) S17-2/3（隔离假密钥库签发→验证、生产密钥边界）未在本件内实施，仍为独立未闭项。
+
+SELF_SHA256=FIXED_BY_MANIFEST-s17-addendum-sha256.txt（自引用由清单闭环，不在本件内自证）

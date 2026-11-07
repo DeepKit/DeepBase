@@ -1,0 +1,574 @@
+﻿unit Test.DeepBase.MC3.S14.Q10Injection;
+
+{ WO-20261106-MC3 S14 / Q10 with S15 RE-OPEN corrections.
+
+  S15-1: the retired producer emitted [Prod][YYMM][CheckChar] with NO
+  LevelChar and NO MAC4. S14 wrongly fed BuildPayload + a legacy check char.
+  The negative fixtures now use the byte-faithful reconstruction in
+  Test.DeepBase.MC3.S15.LegacyFixture, cross-checked at run time against the
+  real retired GenerateCode unit (Tests/LegacyUnlockFixture.pas = the
+  166ff808 unit with only its unit name changed).
+
+  S15-5: the B5 worker wait is bounded; an unfinished worker is never
+  WaitFor'd without a timeout and never freed while running.
+
+  Test-only runtime injections; no production key material is read. }
+
+interface
+
+uses
+  DUnitX.TestFramework,
+  System.SysUtils,
+  System.DateUtils,
+  System.Classes,
+  System.Hash,
+  System.SyncObjs,
+  Winapi.Windows,
+  LegacyUnlockFixture,
+  DeepBase.Manager,
+  DeepBase.Unlock,
+  DeepBase.HB.Core,
+  Test.DeepBase.MC3.S15.LegacyFixture,
+  Test.DeepBase.Unlock;
+
+type
+  EUnlockKeystoreLocked = class(Exception);
+  EUnlockCredentialUnavailable = class(Exception);
+
+  [TestFixture]
+  TTestMC3S14Q10Injection = class
+  private
+    FUnlock: TDeepBaseUnlock;
+    FKey: TBytes;
+    procedure ThrowingListener(Sender: TObject);
+  public
+    [Setup]
+    procedure Setup;
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure Test_Q10_LockedKeystore_FailClosed;
+    [Test]
+    procedure Test_Q10_CredentialManagerThrows_FailClosed;
+    [Test]
+    procedure Test_Q10_ProviderWrongKey_FailClosed;
+    [Test]
+    procedure Test_Q10_LegacyFullConstruction_Rejected;
+    [Test]
+    procedure Test_Q10_LegacyGeneratorBytes_ExactMatch;
+    [Test]
+    procedure Test_Q10_LegacySeedHmac_VsPlainHash_Rejected;
+    [Test]
+    procedure Test_Q10_CorrectCredential_PositiveControl;
+    [Test]
+    procedure Test_Q10_B5_NoException_ZeroDiagnostics;
+    [Test]
+    procedure Test_Q10_B5_SyncAndAsyncThrow_MultipleReports;
+    [Test]
+    procedure Test_S16_5_BlockingWorker_BoundedWait_NoHang;
+    [Test]
+    procedure Test_S16_5_NextCase_NoResidualCallback;
+  end;
+
+implementation
+
+var
+  GDiagCalls: Integer;
+  GDiagStages: string;
+  // S16-5 runtime-injection state. Test-only; no product key material.
+  GBlockEvent: TEvent;
+  GWorkerFinished: Boolean;
+  GRefreshHookCalls: Integer;
+  GProbeObject: TObject;
+  GPreviousCaseRan: Boolean;
+
+procedure S14ThrowingRefreshHook;
+begin
+  raise Exception.Create('Q10 B5 injected window-refresh failure');
+end;
+
+{ S16-5: a non-throwing probe hook. It dereferences a test-owned object inside
+  a guarded UAF window. If a residual ForceQueue callback fires after the
+  object was freed, the guard raises; BroadcastChange turns that into a
+  diagnostic, which the assertions below would catch. This makes the UAF
+  window observable at run time instead of statically inferred. }
+procedure S16CountingRefreshHook;
+begin
+  Inc(GRefreshHookCalls);
+  if GProbeObject = nil then
+    raise Exception.Create('S16-5 UAF window: callback reached a freed probe object');
+  if GProbeObject.ClassName = '' then
+    raise Exception.Create('S16-5: unexpected probe object state');
+end;
+
+procedure TTestMC3S14Q10Injection.ThrowingListener(Sender: TObject);
+begin
+  raise Exception.Create('Q10 B5 injected listener failure');
+end;
+
+procedure TTestMC3S14Q10Injection.Setup;
+begin
+  DeepBase.Manager.DeepBase.InitializeWithDB(':memory:');
+  FKey := TEncoding.UTF8.GetBytes('S14-Q10-UNIT-TEST-SIGNING-KEY');
+  SetUnlockKeyProvider(
+    function: TBytes
+    begin
+      Result := Copy(FKey, 0, Length(FKey));
+    end);
+  FUnlock := TDeepBaseUnlock.Create('TK');
+  GDiagCalls := 0;
+  GDiagStages := '';
+  THbTheme.SetBroadcastDiagnostic(nil);
+  THbTheme.RegisterWindowRefreshHook(nil);
+  THbTheme.RemoveListener(ThrowingListener);
+end;
+
+procedure TTestMC3S14Q10Injection.TearDown;
+begin
+  THbTheme.RemoveListener(ThrowingListener);
+  THbTheme.RegisterWindowRefreshHook(nil);
+  THbTheme.SetBroadcastDiagnostic(nil);
+  SetUnlockKeyProvider(nil);
+  FreeAndNil(FUnlock);
+end;
+
+procedure TTestMC3S14Q10Injection.Test_Q10_LockedKeystore_FailClosed;
+var
+  Code: string;
+  Info: TUnlockInfo;
+  Status: TUnlockValidationStatus;
+begin
+  Code := TTestUnlockIssuer.Issue('TK', Date, ulFollow, FKey);
+  SetUnlockKeyProvider(
+    function: TBytes
+    begin
+      raise EUnlockKeystoreLocked.Create('keystore locked by operator');
+    end);
+  Status := FUnlock.ValidateCode(Code, Info);
+  Assert.AreEqual(Ord(uvsInvalidChecksum), Ord(Status),
+    'Q10: a locked keystore must fail closed');
+  Assert.IsFalse(Info.IsValid, 'Q10: locked keystore must not validate');
+  Assert.IsNotEmpty(Info.ErrorMessage, 'Q10: failure reason must surface');
+end;
+
+procedure TTestMC3S14Q10Injection.Test_Q10_CredentialManagerThrows_FailClosed;
+var
+  Code: string;
+  Info: TUnlockInfo;
+  Status: TUnlockValidationStatus;
+begin
+  Code := TTestUnlockIssuer.Issue('TK', Date, ulShare, FKey);
+  SetUnlockKeyProvider(
+    function: TBytes
+    begin
+      raise EUnlockCredentialUnavailable.Create('credential manager unavailable');
+    end);
+  Status := FUnlock.ValidateCode(Code, Info);
+  Assert.AreEqual(Ord(uvsInvalidChecksum), Ord(Status),
+    'Q10: credential-manager exception must fail closed');
+  Assert.IsFalse(Info.IsValid, 'Q10: unavailable credential must not validate');
+  Assert.IsNotEmpty(Info.ErrorMessage, 'Q10: failure reason must surface');
+end;
+
+procedure TTestMC3S14Q10Injection.Test_Q10_ProviderWrongKey_FailClosed;
+var
+  Code: string;
+  Info: TUnlockInfo;
+  Status: TUnlockValidationStatus;
+begin
+  Code := TTestUnlockIssuer.Issue('TK', Date, ulFollow, FKey);
+  SetUnlockKeyProvider(
+    function: TBytes
+    begin
+      Result := TEncoding.UTF8.GetBytes('Q10-WRONG-SIGNING-KEY');
+    end);
+  Status := FUnlock.ValidateCode(Code, Info);
+  Assert.AreEqual(Ord(uvsInvalidChecksum), Ord(Status),
+    'Q10: a different credential must not validate a correctly signed code');
+end;
+
+{ S15-1: a genuine retired code, byte-for-byte from the retired producer, is
+  rejected by the new verifier. The retired format has no LevelChar and no
+  MAC4, so it fails the new length/level parse before any HMAC comparison. }
+procedure TTestMC3S14Q10Injection.Test_Q10_LegacyFullConstruction_Rejected;
+var
+  Y, M, D: Word;
+  Info: TUnlockInfo;
+  Status: TUnlockValidationStatus;
+  OldCode, PreCollisionCode: string;
+begin
+  DecodeDate(Date, Y, M, D);
+
+  OldCode := LegacyGenerateCode('TK', Y mod 100, M, ulShare);
+  Assert.AreEqual(Length('TK') + 5, Length(OldCode),
+    'retired producer emits [Prod][YY][MM][CheckChar], no LevelChar/MAC4');
+  Status := FUnlock.ValidateCode(OldCode, Info);
+  Assert.AreEqual(Ord(uvsInvalidFormat), Ord(Status),
+    'Q10.3: genuine retired code must be rejected by the new format parse');
+  Assert.IsFalse(Info.IsValid, 'Q10.3: legacy code must not be valid');
+
+  PreCollisionCode := LegacyGenerateCode('TK', Y mod 100, M, ulShare, True);
+  Status := FUnlock.ValidateCode(PreCollisionCode, Info);
+  Assert.AreEqual(Ord(uvsInvalidFormat), Ord(Status),
+    'Q10.3: pre-collision legacy variant must also be rejected');
+  Assert.IsFalse(Info.IsValid, 'Q10.3: pre-collision legacy code must not be valid');
+end;
+
+{ S15-1 decisive byte comparison: call the REAL retired GenerateCode (the
+  166ff808 unit, renamed only) and compare its bytes with the reconstruction
+  used by every S15 negative fixture. A fixed date keeps the fixture stable. }
+procedure TTestMC3S14Q10Injection.Test_Q10_LegacyGeneratorBytes_ExactMatch;
+var
+  Dt: TDateTime;
+  OldLevel: LegacyUnlockFixture.TUnlockLevel;
+  OldCode, Recon, PreCollision: string;
+begin
+  Dt := EncodeDate(2026, 11, 1);
+  OldLevel := LegacyUnlockFixture.TUnlockLevel(Ord(ulShare));
+  OldCode := LegacyUnlockFixture.TDeepBaseUnlock.GenerateCode('TK', Dt, OldLevel);
+  Recon := LegacyGenerateCode('TK', 26, 11, ulShare);
+
+  Assert.AreEqual(OldCode, Recon,
+    'S15-1: reconstruction must be byte-identical to 166ff808 GenerateCode');
+  Assert.AreEqual('TK2611', Copy(OldCode, 1, 6),
+    'S15-1: retired producer emits [Prod][YYMM] with no LevelChar');
+  Assert.AreEqual(Length('TK') + 5, Length(OldCode),
+    'S15-1: retired code length is ProdLen+4+1');
+  Assert.AreEqual(LegacyComputeCheckChar('TK', 26, 11, ulShare),
+    OldCode[Length(OldCode)],
+    'S15-1: trailing char is the retired ComputeCheckChar');
+
+  PreCollision := LegacyGenerateCode('TK', 26, 11, ulShare, True);
+  Assert.AreEqual(LegacyComputeOldCheckChar('TK', 26, 11, ulShare),
+    PreCollision[Length(PreCollision)],
+    'S15-1: pre-collision variant folds level into the hash seed');
+  Assert.AreNotEqual(OldCode, PreCollision,
+    'S15-1: the two retired algorithms are distinct negative fixtures');
+end;
+
+{ S15-1: under the NEW format, signing with the retired seed through a real
+  HMAC (test issuer) reaches the constant-time comparison and is rejected.
+  A plain SHA256 is a different byte string and is rejected as well; the two
+  must not be conflated as they were in S14. }
+procedure TTestMC3S14Q10Injection.Test_Q10_LegacySeedHmac_VsPlainHash_Rejected;
+var
+  Y, M, D: Word;
+  Info: TUnlockInfo;
+  Status: TUnlockValidationStatus;
+  Payload, HmacCode, PlainHashCode: string;
+begin
+  DecodeDate(Date, Y, M, D);
+  Payload := TDeepBaseUnlock.BuildPayload('TK', Y mod 100, M, ulShare);
+
+  HmacCode := TTestUnlockIssuer.IssueWithLegacySeed('TK', Date, ulShare);
+  PlainHashCode := Payload + Copy(UpperCase(THashSHA2.GetHashString(
+    Payload + LEGACY_UNLOCK_SECRET, THashSHA2.TSHA2Version.SHA256)),
+    1, UNLOCK_MAC_LENGTH);
+
+  Assert.AreEqual(Length(Payload) + UNLOCK_MAC_LENGTH, Length(HmacCode),
+    'S15-1: legacy-seed HMAC code has the new format length');
+  Assert.AreNotEqual(HmacCode, PlainHashCode,
+    'S15-1: HMAC-SHA256 is not a plain SHA256 of payload+seed');
+
+  Status := FUnlock.ValidateCode(HmacCode, Info);
+  Assert.AreEqual(Ord(uvsInvalidChecksum), Ord(Status),
+    'S15-1: legacy-seed HMAC must reach and fail the signature comparison');
+  Assert.IsFalse(Info.IsValid, 'S15-1: legacy-seed HMAC code must not validate');
+
+  Status := FUnlock.ValidateCode(PlainHashCode, Info);
+  Assert.AreEqual(Ord(uvsInvalidChecksum), Ord(Status),
+    'S15-1: plain-hash code must also be rejected');
+end;
+
+{ S15-1 positive control: the same verifier accepts a code signed with the
+  active test credential. Without this, "all legacy codes rejected" could be
+  a false green caused by an unavailable credential. }
+procedure TTestMC3S14Q10Injection.Test_Q10_CorrectCredential_PositiveControl;
+var
+  Code: string;
+  Info: TUnlockInfo;
+  Status: TUnlockValidationStatus;
+begin
+  Code := TTestUnlockIssuer.Issue('TK', Date, ulShare, FKey);
+  Status := FUnlock.ValidateCode(Code, Info);
+  Assert.AreEqual(Ord(uvsOk), Ord(Status),
+    'S15-1: a correctly signed code must pass under the active credential');
+  Assert.IsTrue(Info.IsValid, 'S15-1: positive control must be valid');
+  Assert.AreEqual(Ord(ulShare), Ord(Info.Level),
+    'S15-1: level must round-trip in the positive control');
+end;
+
+procedure TTestMC3S14Q10Injection.Test_Q10_B5_NoException_ZeroDiagnostics;
+begin
+  GDiagCalls := 0;
+  GDiagStages := '';
+  THbTheme.SetBroadcastDiagnostic(
+    procedure(const AStage: string; AIndex: Integer;
+      const AExceptionClass, AMessage: string)
+    begin
+      Inc(GDiagCalls);
+      GDiagStages := GDiagStages + AStage + ';';
+    end);
+  THbTheme.BroadcastChange;
+  Assert.AreEqual(0, GDiagCalls,
+    'B5: a clean broadcast must emit zero diagnostics');
+end;
+
+procedure TTestMC3S14Q10Injection.Test_Q10_B5_SyncAndAsyncThrow_MultipleReports;
+var
+  LThread: TThread;
+  I, LSyncCalls: Integer;
+  LWait: DWORD;
+begin
+  GDiagCalls := 0;
+  GDiagStages := '';
+  THbTheme.SetBroadcastDiagnostic(
+    procedure(const AStage: string; AIndex: Integer;
+      const AExceptionClass, AMessage: string)
+    begin
+      Inc(GDiagCalls);
+      GDiagStages := GDiagStages + AStage + ';';
+    end);
+  THbTheme.AddListener(ThrowingListener);
+  THbTheme.RegisterWindowRefreshHook(S14ThrowingRefreshHook);
+  try
+    // Main-thread path: listener + synchronous refresh hook -> one aggregate.
+    THbTheme.BroadcastChange;
+    LSyncCalls := GDiagCalls;
+    Assert.IsTrue(LSyncCalls >= 1,
+      'B5: synchronous exceptions must be reported');
+    Assert.IsTrue(Pos('window-refresh-sync', GDiagStages) > 0,
+      'B5: synchronous hook exception must be named in the report');
+
+    // Worker-thread path: the same hook is dispatched through ForceQueue and
+    // reports through the single write entry, OUTSIDE the synchronous end-of-
+    // broadcast aggregate. Expected count is therefore NOT hard-coded to 1.
+    LThread := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        THbTheme.BroadcastChange;
+      end);
+    LThread.FreeOnTerminate := False;
+    LThread.Start;
+    for I := 1 to 60 do
+    begin
+      CheckSynchronize(10);
+      if LThread.Finished then
+        Break;
+      Sleep(5);
+    end;
+
+    // S15-5: bounded wait only. Never call WaitFor on an unfinished worker,
+    // and never Free a thread object that is still running.
+    if not LThread.Finished then
+    begin
+      LWait := WaitForSingleObject(LThread.Handle, 2000);
+      if LWait = WAIT_OBJECT_0 then
+        LThread.WaitFor;
+    end;
+
+    if LThread.Finished then
+    begin
+      LThread.WaitFor; // already finished: returns immediately, releases handle
+      LThread.Free;
+      LThread := nil;
+    end
+    else
+    begin
+      // Hand ownership to the RTL so a still-running worker is never freed
+      // underneath itself; report the timeout instead of hanging the suite.
+      LThread.FreeOnTerminate := True;
+      LThread := nil;
+      Assert.Fail('B5: worker did not finish inside the bounded wait; no unbounded WaitFor');
+    end;
+
+    for I := 1 to 20 do
+      CheckSynchronize(10);
+
+    Assert.IsTrue(GDiagCalls > LSyncCalls,
+      'B5: the async refresh failure must add its own diagnostic report');
+    Assert.IsTrue(Pos('window-refresh-async', GDiagStages) > 0,
+      'B5: async hook exception must be named in a separate report');
+  finally
+    THbTheme.RemoveListener(ThrowingListener);
+    THbTheme.RegisterWindowRefreshHook(nil);
+  end;
+end;
+
+{ S16-5 / §17.3 P0-2: runtime-injected, controllable worker block. The worker
+  broadcasts once (which queues the async refresh hook) and then blocks on a
+  test-owned event. The bounded wait must time out, the case must return in
+  finite time without WaitFor/Free on a running thread, and the following
+  case must see no hung worker, no residual callback and no freed-object access.
+  Only this test unit is changed; no product source is touched. }
+procedure TTestMC3S14Q10Injection.Test_S16_5_BlockingWorker_BoundedWait_NoHang;
+var
+  LThread: TThread;
+  I, LElapsedMs: Integer;
+  LWait: DWORD;
+  LStart: Cardinal;
+  LTimedOut: Boolean;
+begin
+  GDiagCalls := 0;
+  GDiagStages := '';
+  GRefreshHookCalls := 0;
+  GWorkerFinished := False;
+  GProbeObject := TObject.Create;
+  GBlockEvent := TEvent.Create(nil, True, False, '');
+  try
+    THbTheme.SetBroadcastDiagnostic(
+      procedure(const AStage: string; AIndex: Integer;
+        const AExceptionClass, AMessage: string)
+      begin
+        Inc(GDiagCalls);
+        GDiagStages := GDiagStages + AStage + ';';
+      end);
+    THbTheme.RegisterWindowRefreshHook(S16CountingRefreshHook);
+
+    LThread := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        THbTheme.BroadcastChange;
+        GBlockEvent.WaitFor(30000);
+        GWorkerFinished := True;
+      end);
+    LThread.FreeOnTerminate := False;
+    LThread.Start;
+
+    LStart := GetTickCount;
+    for I := 1 to 40 do
+    begin
+      CheckSynchronize(10);
+      if LThread.Finished then
+        Break;
+      Sleep(5);
+    end;
+    if not LThread.Finished then
+    begin
+      LWait := WaitForSingleObject(LThread.Handle, 200);
+      if LWait = WAIT_OBJECT_0 then
+        LThread.WaitFor;
+    end;
+    LTimedOut := not LThread.Finished;
+    LElapsedMs := Integer(GetTickCount - LStart);
+
+    if LThread.Finished then
+    begin
+      LThread.WaitFor;
+      LThread.Free;
+      LThread := nil;
+    end
+    else
+    begin
+      // Same ownership hand-off as S15-5: never free a running thread object.
+      LThread.FreeOnTerminate := True;
+      LThread := nil;
+    end;
+
+    Assert.IsTrue(LTimedOut,
+      'S16-5: the injected block must outlast the bounded wait');
+    Assert.IsTrue(LElapsedMs < 3000,
+      'S16-5: bounded wait must return in finite time (ms=' + IntToStr(LElapsedMs) + ')');
+    Assert.IsFalse(GWorkerFinished,
+      'S16-5: worker must still be blocked when the case returns');
+
+    for I := 1 to 20 do
+      CheckSynchronize(10);
+    Assert.AreEqual(1, GRefreshHookCalls,
+      'S16-5: one broadcast must dispatch exactly one async refresh callback');
+
+    // Close the UAF window and drain again: any residual queued callback would
+    // now hit the freed probe object and surface as a diagnostic.
+    THbTheme.RegisterWindowRefreshHook(nil);
+    FreeAndNil(GProbeObject);
+    for I := 1 to 20 do
+      CheckSynchronize(10);
+    Assert.AreEqual(1, GRefreshHookCalls,
+      'S16-5: no residual callback after hook deregistration and object free');
+    Assert.AreEqual(0, GDiagCalls,
+      'S16-5: no residual callback accessed the freed probe object');
+
+    GBlockEvent.SetEvent;
+    for I := 1 to 100 do
+    begin
+      if GWorkerFinished then
+        Break;
+      Sleep(10);
+    end;
+    Assert.IsTrue(GWorkerFinished,
+      'S16-5: no hung worker after the injected block is released');
+    for I := 1 to 20 do
+      CheckSynchronize(10);
+    Assert.AreEqual(0, GDiagCalls,
+      'S16-5: a clean injection must not emit exception diagnostics');
+
+    // Deterministic in-case "next case" boundary. DUnitX does not promise case
+    // order, so the cross-case boundary is verified here as well as by the
+    // separate case below.
+    GDiagCalls := 0;
+    GDiagStages := '';
+    GRefreshHookCalls := 0;
+    THbTheme.BroadcastChange;
+    for I := 1 to 20 do
+      CheckSynchronize(10);
+    Assert.AreEqual(0, GRefreshHookCalls,
+      'S16-5: the next case must see zero residual refresh callbacks');
+    Assert.AreEqual(0, GDiagCalls,
+      'S16-5: the next case must see zero leaked diagnostics');
+    Assert.IsFalse(Pos('window-refresh-async', GDiagStages) > 0,
+      'S16-5: no async stage may leak into the next case');
+
+    GPreviousCaseRan := True;
+  finally
+    // Unconditional cleanup: a failing assertion must never leave a blocked
+    // worker or a registered hook behind for the next case.
+    if GBlockEvent <> nil then
+      GBlockEvent.SetEvent;
+    THbTheme.RegisterWindowRefreshHook(nil);
+    THbTheme.SetBroadcastDiagnostic(nil);
+    FreeAndNil(GProbeObject);
+    FreeAndNil(GBlockEvent);
+  end;
+end;
+
+{ S16-5 / §17.3 P0-2: independent cross-case pollution check. Runs as its own
+  DUnitX case; the order-dependent assertion is gated on the blocking case
+  having already run, and is disclosed as such in the evidence file. }
+procedure TTestMC3S14Q10Injection.Test_S16_5_NextCase_NoResidualCallback;
+var
+  I, LBefore: Integer;
+begin
+  GDiagCalls := 0;
+  GDiagStages := '';
+  GRefreshHookCalls := 0;
+  THbTheme.SetBroadcastDiagnostic(
+    procedure(const AStage: string; AIndex: Integer;
+      const AExceptionClass, AMessage: string)
+    begin
+      Inc(GDiagCalls);
+      GDiagStages := GDiagStages + AStage + ';';
+    end);
+  try
+    LBefore := GRefreshHookCalls;
+    THbTheme.BroadcastChange;
+    for I := 1 to 20 do
+      CheckSynchronize(10);
+    Assert.AreEqual(LBefore, GRefreshHookCalls,
+      'S16-5: the next case must see zero residual refresh callbacks');
+    Assert.AreEqual(0, GDiagCalls,
+      'S16-5: the next case must see zero leaked diagnostics');
+    Assert.IsFalse(Pos('window-refresh-async', GDiagStages) > 0,
+      'S16-5: no async stage leaked into the next case');
+    if GPreviousCaseRan then
+      Assert.IsTrue(GWorkerFinished,
+        'S16-5: the previous case must have left no hung worker');
+  finally
+    THbTheme.SetBroadcastDiagnostic(nil);
+  end;
+end;
+
+initialization
+  TDUnitX.RegisterTestFixture(TTestMC3S14Q10Injection);
+
+end.

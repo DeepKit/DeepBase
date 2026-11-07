@@ -1,0 +1,20 @@
+# MANIFEST-s17-addendum-sha256.txt · S17 补遗批（S17-1 资源链 + P0-2 反例归属登记） · 2026-11-07 23:06:00 +0800
+# 校验：cd ci-logs/WO-20261106-MC3/q7/s16 && sha256sum -c MANIFEST-s17-addendum-sha256.txt
+# 范围：仅本批 15 件；与 MANIFEST-s17-sha256.txt（15 件 P0 通道）分离、零覆写、不合并计数
+# 纪律：清单自身、提交后新增读数件、并行通道任何文件均不在范围内
+# 依据：§17.6 交付契约 / §17.1 零信任归属披露 / 交接 §5.3 H15 显式 pathspec
+4a392c32203540bdfa74e759f6ff880cfec887b3f6ebc5d65d6dfb617e3869ac *./s17-p0-2-src-Q10Injection.pas.txt
+641e90aac289ebd0c766ef76d52cb44a4f1ee371d63ecf042742c7de6498c5e2 *./s17-p0-2-thread-counterexample-20261107.txt
+d8d7a83f109677fe1d6bac482bb2e75257eccd327851f147dde4a3cebef406bc *./s17-s161-attribution-claim-20261107.txt
+2b0a745e1633d5155e6778cead48b59a6d0ae9c4e3dab30a62dd0d24c28399cc *./s17-s161-output-UniPublisher.res.txt
+f6be0ae5becaa3ab1ddecca4338f77417c622d59003d50ae5e64dfe1a015d4aa *./s17-s161-resource-chain-20261107.txt
+f978b05b6f05929b043dd77b2da6dc250e90eadc682157ec32485a61da2b530c *./s17-s161-src-DeepPublisher.MainForm.pas.txt
+75c10495b717dd4b77c1c2a8040565bd26ee5d4daf079d3dc76255d695eea09a *./s17-s161-src-DeepPublisher.dpr.txt
+0bf4211b115fe983ce395000f1b43c62ed32e1dcbb1ad38bd1fe1b1e8ae493d1 *./s17-s161-src-DeepPublisher.ico.txt
+5af4422cacd99a59d82c413140649d18906ddf6f25201770a8f66a7c6e01e00e *./s17-s161-src-DeepPublisher.manifest.txt
+a37cc5f81ea363dadf1f82f14ef54998046f6bcbbbbef6b9eb628a60f2dc0ead *./s17-s161-src-UniPublisher.rc.txt
+6a351a1dd1233ae11ba6ae50bbe1d070f55c75dd41cba1d004359551b5581983 *./s17-s161-src-build-res.cmd.txt
+92043736ec8e35f03427367a857976486f2e0d5041d7069fc948a30b87567a21 *./s17-s161-stepA-baseline.stdout.txt
+c57d9680a37757843b5dd607f3b69e89a2609e278446b90fcbe800816230378e *./s17-s161-stepB-debug.stdout.txt
+5044dee2bd6be3ed1c7437dc91631ce6b3f4868f17b64869afb7301e3cf9665b *./s17-s161-stepB-release.stdout.txt
+96a67279709d353020ae8ff3416575ef6ad760a15f2e66e97d6b02ff08ca32a5 *./s17-s161-stepC-rule-off.stdout.txt
