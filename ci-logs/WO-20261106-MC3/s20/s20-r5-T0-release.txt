@@ -1,0 +1,38 @@
+[dpr 1/2] Tests/DeepBaseTests.dpr CONFIG=DeepBaseTests.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=276 WARN=13
+[dpr 2/2] Tests/Integration/DeepBaseIntegrationTests.dpr CONFIG=default BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=68 WARN=0
+[dpk 1/25] DeepBaseCore.dpk CONFIG=DeepBaseCore.dproj BUILD_EXIT=0 RES_SOURCE=rc RES_PLACEHOLDER=0 HINT=31 WARN=1
+  RES_DETAIL DeepBaseCore.res bytes=724 sha256=edbd85676ec3fb08145e74343e4d56210942713cdbf0f744d0fd07e40bf60b10 proofs=VERSIONINFO tool=rc.exe
+[dpk 2/25] DeepBaseServices.dpk CONFIG=DeepBaseServices.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=39 WARN=3
+[dpk 3/25] DeepAxis.dpk CONFIG=DeepAxis.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=42 WARN=5
+[dpk 4/25] DeepBaseBrowser.dpk CONFIG=DeepBaseBrowser.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=49 WARN=5
+[dpk 5/25] DeepBaseCommerce.dpk CONFIG=DeepBaseCommerce.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=39 WARN=3
+[dpk 6/25] DeepBasePlatform.dpk CONFIG=DeepBasePlatform.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=50 WARN=7
+[dpk 7/25] DeepBaseDataPlatform.dpk CONFIG=DeepBaseDataPlatform.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=53 WARN=9
+[dpk 8/25] DeepBaseLLM.dpk CONFIG=DeepBaseLLM.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=53 WARN=7
+[dpk 9/25] DeepBaseIntentClarification.dpk CONFIG=DeepBaseIntentClarification.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=53 WARN=7
+[dpk 10/25] DeepBaseInference.dpk CONFIG=DeepBaseInference.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=39 WARN=3
+[dpk 11/25] DeepBaseSpeechCore.dpk CONFIG=DeepBaseSpeechCore.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=40 WARN=3
+[dpk 12/25] DeepBaseFeatures.dpk CONFIG=DeepBaseFeatures.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=67 WARN=11
+[dpk 13/25] DeepBaseFMX.dpk CONFIG=DeepBaseFMX.dproj BUILD_EXIT=0 RES_SOURCE=rc RES_PLACEHOLDER=0 HINT=79 WARN=21
+  RES_DETAIL DeepBaseFMX.res bytes=716 sha256=94fae284d7c83124e04053e393ed27357d609427876b78712bfc170a8cdd0654 proofs=VERSIONINFO tool=rc.exe
+[dpk 14/25] DeepBasePersistence.dpk CONFIG=DeepBasePersistence.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=57 WARN=3
+[dpk 15/25] DeepBaseGovernance.dpk CONFIG=DeepBaseGovernance.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=70 WARN=7
+[dpk 16/25] DeepBaseSpeechASR.dpk CONFIG=DeepBaseSpeechASR.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=42 WARN=3
+[dpk 17/25] DeepBaseSpeechTTS.dpk CONFIG=DeepBaseSpeechTTS.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=41 WARN=3
+[dpk 18/25] DeepBaseSpeechVoice.dpk CONFIG=DeepBaseSpeechVoice.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=40 WARN=3
+[dpk 19/25] DeepBaseSpeechWake.dpk CONFIG=DeepBaseSpeechWake.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=41 WARN=3
+[dpk 20/25] DeepBaseVCL.dpk CONFIG=DeepBaseVCL.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=85 WARN=12
+[dpk 21/25] Examples/PluginExample/SamplePluginPkg.dpk CONFIG=default BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=0 WARN=0
+[dpk 22/25] Tests/Regression/R7P4Probe.dpk CONFIG=default BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=0 WARN=2
+[dpk 23/25] dclDeepBaseCore.dpk CONFIG=dclDeepBaseCore.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=31 WARN=1
+[dpk 24/25] dclDeepBaseFMX.dpk CONFIG=dclDeepBaseFMX.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=79 WARN=21
+[dpk 25/25] dclDeepBaseVCL.dpk CONFIG=dclDeepBaseVCL.dproj BUILD_EXIT=0 RES_SOURCE=rc RES_PLACEHOLDER=0 HINT=85 WARN=12
+  RES_DETAIL dclDeepBaseVCL.res bytes=740 sha256=5a4993dffaf5802851072bb3f82d35c535206d6d88fd48b16e21a39fa8e36259 proofs=VERSIONINFO tool=rc.exe
+编译门禁统计：DPR总数=2 成功=2 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：DPK总数=25 成功=25 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：判定面=27 已跟踪=112 清单来源=manifest:T0-生产契约面.txt .res生成=3 占位资源工程=0 资源预生成=8 编译器=dcc64.exe 陈旧DCU清理=0
+编译门禁统计：资源预生成面（tracked .rc 全仓，与判定面正交）=DeepBaseCore.dpk <- DeepBaseCore.rc,DeepBaseFMX.dpk <- DeepBaseFMX.rc,DeepBaseRun/DeepBaseRun.dpr <- DeepBaseRun.rc,Tools/CLI/DeepBase.dpr <- DeepBase.rc,Tools/SeedTool/SeedTool.dpr <- SeedTool.rc,Tools/Tray/DeepBaseTray.dpr <- DeepBaseTray.rc,Tools/UniPublisher/DeepPublisher.dpr <- UniPublisher.rc,dclDeepBaseVCL.dpk <- dclDeepBaseVCL.rc
+编译门禁统计：编译噪声 Hint=1549 Warning=168 按码=H2077=745,H2164=411,H2219=209,H2443=178,W1033=77,W1000=35,W1010=14,W1050=10,W1073=10,W1024=8,W1035=7,H2269=6,W1036=6,W1057=1
+编译噪声基线未比对：本轮判定面「manifest:T0-生产契约面.txt|config:release」≠ 基线记录面「manifest:T0-生产契约面.txt」（跨面计数不可比）；噪声计数仅观测
+编译门禁通过：27 个工程全部 BUILD_EXIT=0（判定应来自隔离 --detach 工作树 @ 目标 commit）
+T0_release_EXIT=0

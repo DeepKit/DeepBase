@@ -1,0 +1,37 @@
+# S20 · 密钥边界（S19 审核「必须修复」第 2 条）改动与调用方清单 · 2026-11-08 10:52:20 +0800
+# 树：.tmp/s20-r2 @ dabebb73（重放基线 5bcdb4f8 = master a0902138 + 候选面）
+
+## A 改了什么
+1. Core/DeepBase.KeyManager.pas TKeyStore.GetActiveKey：删除 `if Result = nil then Result := CreateKey(APurpose, 365)` —— 读取不再隐式造键。
+2. Core/DeepBase.KeyManager.pas TKeyManager.GetActiveKeyForPurpose：无活动密钥时 raise EKeyManagerException（带 purpose 名），不再 FKeyStore.CreateKey 兜底。
+3. 新增 class function TKeyManager.HasInstance：只读判定，不走 Instance 的惰性创建（该分支会按 %HOME%\.DeepBase_keys.json 造默认库）。
+4. Tests/Test.DeepBase.KeyManager.pas：Test_GetActiveKey_CreatesWhenMissing → Test_GetActiveKey_ReturnsNilWhenMissing（旧断言把「静默创建生产密钥」记为期望行为）。
+5. Tools/UniPublisher/Core/Publisher.Keystore.pas（新增）：库位置/口令/解锁显式化 + fail-closed。
+6. Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas：BtnGenerateUnlockClick 在 Issue 前调 TKeystoreBootstrap.EnsureUnlocked，失败即拒绝签发。
+
+## B 调用方清单（改前 git grep，逐处影响）
+GetActiveKeyForPurpose（读签名密钥的 5 处）：
+  Core/DeepBase.KeyManager.pas:241:    function GetActiveKeyForPurpose(APurpose: TKeyPurpose): TBytes;
+  Core/DeepBase.KeyManager.pas:1022:function TKeyManager.GetActiveKeyForPurpose(APurpose: TKeyPurpose): TBytes;
+  Core/DeepBase.KeyManager.pas:1065:  KeyData := GetActiveKeyForPurpose(APurpose);
+  Core/DeepBase.KeyManager.pas:1112:  KeyData := GetActiveKeyForPurpose(APurpose);
+  Features/DeepBase.Unlock.pas:367:      AKey := KeyManager.GetActiveKeyForPurpose(kpSigning);
+  Governance/DeepBase.Governance.ConfigRegistrar.pas:976:    LKey := TKeyManager.Instance.GetActiveKeyForPurpose(kpSigning);
+  Governance/DeepBase.Governance.EvidenceStore.SQLite.pas:63:    /// 建议从 KeyManager.GetActiveKeyForPurpose(kpSigning) 获取。</param>
+  Governance/DeepBase.Governance.Lifecycle.pas:217:    LSigningKey := TKeyManager.Instance.GetActiveKeyForPurpose(kpSigning);
+  Tools/UniPublisher/Core/Publisher.Issuer.pas:44:    Key := KeyManager.GetActiveKeyForPurpose(kpSigning);
+GetActiveKey（非 Purpose 包装的直接调用 2 处）：
+  Core/DeepBase.KeyManager.pas:187:    function GetActiveKey(APurpose: TKeyPurpose): TDataKey;
+  Core/DeepBase.KeyManager.pas:591:function TKeyStore.GetActiveKey(APurpose: TKeyPurpose): TDataKey;
+  Core/DeepBase.KeyManager.pas:1026:  Key := FKeyStore.GetActiveKey(APurpose);
+  Tests/Test.DeepBase.KeyManager.pas:520:  Key := FStore.GetActiveKey(kpDatabase);
+
+影响判定：
+  · Features/DeepBase.Unlock.pas:367 已在 try/except 里把异常转成「密钥为空」→ 解锁码校验失败即拒（本就更严，行为不变：fail-closed）。
+  · Tools/UniPublisher/Core/Publisher.Issuer.pas:44 同样 try/except → AError='读取签名凭据失败'（fail-closed，不再静默造键）。
+  · Governance/*.pas:976,217 无 try/except ⇒ 无密钥时由「静默造键后继续」变为抛出，需调用方按缺键处理（登记为兼容性影响，见报告 §未完成）。
+  · Core 内部 1047/1094（Sign/Verify）继承新语义：缺键即抛。
+
+## C 与「不得读真实凭据」的边界
+Publisher.Keystore 只读 DEEPBASE_KEYSTORE_DIR / DEEPBASE_KEYSTORE_PASSWORD；
+库文件不存在时明确拒绝且不建库；口令不进日志（只回显异常类名与消息）。

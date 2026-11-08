@@ -1,0 +1,637 @@
+diff --git "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js" "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+index b53aea5a..d0af5475 100644
+--- "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
++++ "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+@@ -132,9 +132,27 @@ function main(argv) {
+ 
+   const outRoot = path.join(root, '.tmp', 'build-gate');
+   // 每次跑先清空包输出面：残留 .dcp 会让「本轮没重建的依赖」被当成已解析，掩盖真实断裂。
+-  for (const sub of ['dcp', 'bpl']) fs.rmSync(path.join(outRoot, sub), { recursive: true, force: true });
++  // S20 §19-B B-4：清理失败必须转显式红，不得裸崩进程。
++  // 宿主安全删除守卫在 TEMP 不可写时抛 EPERM（本机实测 z:\Temp 拒绝访问），
++  // 直接 rmSync 会以未捕获异常终止门禁——那不是「红」，是「没有结论」。
++  for (const sub of ['dcp', 'bpl']) {
++    const cleanTarget = path.join(outRoot, sub);
++    try {
++      fs.rmSync(cleanTarget, { recursive: true, force: true });
++    } catch (e) {
++      failScan(`门禁输出面清理失败（残留 .dcp/.bpl 会把未重建的依赖当成已解析，不得继续判定）：${cleanTarget} —— ${e.code || e.message}`);
++    }
++  }
+   const env = buildDefaultEnv(root, tools.bds, outRoot);
+ 
++  // S20（承接 S19 报告 D2「窄面依赖顺序造成假红」）：资源真源预生成面。
++  // 现象：单跑 --dpk DeepBasePlatform.dpk 时，dcc64 因 requires DeepBaseCore 触发隐式构建
++  // （{$IMPLICITBUILD ON}），而隐式构建要读 DeepBaseCore.res——判定面里没有它，于是 E1026。
++  // 结果「同一个工程，先判依赖再判自己就绿，单判就红」：绿由判定顺序决定，不由源码决定。
++  // 修法：把「全仓带 tracked .rc 的工程」在编译前统一重生成一次，与判定面正交；
++  // 依赖包的资源不再取决于它是否恰好出现在本轮点名清单里。失败 fail-closed，不写占位件。
++  const primedRes = primeTrackedProjectRes(tools, root, outRoot);
++
+   const stats = new Map(FACES.map(f => [f.key, faceStat(f)]));
+   let resGenerated = 0;
+   // 占位资源（无 tracked .rc 的工程）单独计数并列名：占位件不是已验证的资源链，
+@@ -182,7 +200,10 @@ function main(argv) {
+     // 被跳过 = 总数 - 成功 - 失败：恒为 0，本门禁不允许任何「跳过并继续」的形态，保留数字让「=0」成为可核事实。
+     console.log(`编译门禁统计：${face.key.toUpperCase()}总数=${st.total} 成功=${st.ok} 失败=${st.failed} 被跳过=${st.total - st.ok - st.failed} 失败子路径=${env.scanFailures}`);
+   }
+-  console.log(`编译门禁统计：判定面=${judgedTotal} 已跟踪=${trackedTotal} 清单来源=${declared.source} .res生成=${resGenerated} 占位资源工程=${resPlaceholder} 编译器=${path.basename(tools.dcc64)} 陈旧DCU清理=${staleRemoved}`);
++  console.log(`编译门禁统计：判定面=${judgedTotal} 已跟踪=${trackedTotal} 清单来源=${declared.source} .res生成=${resGenerated} 占位资源工程=${resPlaceholder} 资源预生成=${primedRes.length} 编译器=${path.basename(tools.dcc64)} 陈旧DCU清理=${staleRemoved}`);
++  if (primedRes.length > 0) {
++    console.log(`编译门禁统计：资源预生成面（tracked .rc 全仓，与判定面正交）=${primedRes.join(',')}`);
++  }
+   if (resPlaceholder > 0) {
+     console.log(`编译门禁统计：占位资源（RES_PLACEHOLDER=1，资源链未验证）=${resPlaceholderList.join(',')}`);
+   }
+@@ -207,6 +228,10 @@ function main(argv) {
+       reportFailures();
+       process.exit(EXIT_BUILD_FAILED);
+     }
++    // S20：禁止为 release 面单独生成基线（那是把发布配置的额外噪声固化成「合规存量」＝凑绿）。
++    if (config === 'release') {
++      failScan('--emit-baseline 只允许 debug 面：release 与 debug 基线不可比，为其新生成基线条目等于给发布配置单独放水');
++    }
+     emitNoiseBaseline(opts.baseline, root, declared, noise, noiseTotals, { allowNarrowRoot: opts.flags.has('allow-narrow-root'), scanCount: judgedTotal });
+     console.log(`编译噪声基线已写入：${opts.baseline}（判定面=${judgedTotal} 来源=${declared.source} 按码=${formatNoise(noise)}）`);
+     process.exit(EXIT_OK);
+@@ -216,10 +241,17 @@ function main(argv) {
+     reportFailures();
+     process.exit(EXIT_BUILD_FAILED);
+   }
+-  const cmp = compareNoise(opts.baseline, noise, declared.source);
++  // S20：噪声面必须与构建配置绑定。基线只在 debug 面生成（--emit-baseline 亦只许 debug），
++  // 若 release 沿用同一 surface 字符串，就会被当成「同面」去和 debug 基线比：
++  // 实测 T0 面 release Hint=1549 vs 基线 1524（H2219 197→209 来自 NO_DEBUG_LOG 分支、
++  // W1033 73→77 来自 RELEASE 段）⇒ 门禁红在「面记错」上，而不是噪声真的超标。
++  // 所以 release 一律带 |config:release 后缀 ⇒ compared=false（仅观测），
++  // debug 面字符串逐字不变 ⇒ 噪声门原样有效，不因本改动放水。
++  const surfaceKey = config === 'release' ? `${declared.source}|config:release` : declared.source;
++  const cmp = compareNoise(opts.baseline, noise, surfaceKey);
+   if (!cmp.compared) {
+     // 面不一致：跨面计数不可比，如实跳过（不报红也不冒充判过），与子集「仅观测」同调。
+-    console.log(`编译噪声基线未比对：本轮判定面「${declared.source}」≠ 基线记录面「${cmp.baselineSurface}」（跨面计数不可比）；噪声计数仅观测`);
++    console.log(`编译噪声基线未比对：本轮判定面「${surfaceKey}」≠ 基线记录面「${cmp.baselineSurface}」（跨面计数不可比）；噪声计数仅观测`);
+   } else if (cmp.violations.length) {
+     console.error('编译门禁失败：编译噪声相对基线增长（段4 口径=不增长，非清零；下降须来自真实修复）:');
+     cmp.violations.forEach(v => console.error('  ' + v));
+@@ -758,6 +790,36 @@ function compileOne(tools, root, rel, ctx, face, outRoot, config) {
+ //
+ // 返回 { ok, source: 'none'|'rc'|'placeholder', placeholder, detail?, firstError? }
+ // source='placeholder' 时必须打印 RES_PLACEHOLDER=1：占位件不代表资源链已验证。
++// S20：资源预生成面（与判定面正交）。只处理「工程文件已跟踪 ∧ 同目录有 tracked .rc」的工程，
++// 不猜、不造：没有 tracked .rc 的工程仍走历史占位路径并在统计里点名。
++function primeTrackedProjectRes(tools, root, outRoot) {
++  const listed = spawnSync('git', ['ls-files', '-z', '--', '*.dpk', '*.dpr'], { cwd: root, encoding: 'utf8' });
++  if (listed.status !== 0) {
++    failScan(`资源预生成面枚举失败（git ls-files EXIT=${listed.status}）：${(listed.stderr || '').trim()}`);
++  }
++  const primed = [];
++  for (const rel of (listed.stdout || '').split('\0').filter(Boolean)) {
++    const abs = path.join(root, rel);
++    let src = '';
++    try { src = fs.readFileSync(abs, 'utf8'); } catch { continue; }
++    const refs = resRefsOf(src);
++    if (refs.length === 0) continue;
++    const ctx = {
++      projDir: path.dirname(abs),
++      fileBase: path.basename(rel, path.extname(rel)),
++      name: pkgName(root, rel),
++    };
++    const rc = findTrackedProjectRc(root, ctx);
++    if (!rc) continue;
++    const r = resFromRc(tools, rc, refs, ctx);
++    if (!r.ok) {
++      failScan(`资源真源预生成失败：${rel}（${path.basename(rc)}）—— ${r.firstError}`);
++    }
++    primed.push(`${rel} <- ${path.basename(rc)}`);
++  }
++  return primed;
++}
++
+ function ensureProjectRes(tools, root, src, ctx, outRoot) {
+   const refs = resRefsOf(src);
+   if (refs.length === 0) return { ok: true, source: 'none', placeholder: false };
+diff --git a/Core/DeepBase.KeyManager.pas b/Core/DeepBase.KeyManager.pas
+index 4ff65ef2..eaa4ce35 100644
+--- a/Core/DeepBase.KeyManager.pas
++++ b/Core/DeepBase.KeyManager.pas
+@@ -224,6 +224,10 @@ type
+     
+     class function Instance: TKeyManager;
+     class procedure SetInstance(AInstance: TKeyManager);
++    /// <summary>S20：判定单例是否已装配，且**不触发**惰性创建。
++    /// Instance 的惰性创建会按 %HOME%\.DeepBase_keys.json 造一个默认库——装配前的自检
++    /// 若走 Instance，就会在用户主目录里凭空建库（S19 已发生过同类事故）。</summary>
++    class function HasInstance: Boolean;
+     
+     /// <summary>Unlock the keystore. The password is the only secret entropy;
+     /// the machine binding is verified as a gate, never mixed into the key.</summary>
+@@ -601,8 +605,10 @@ begin
+         Break;
+       end;
+     end;
+-    if Result = nil then
+-      Result := CreateKey(APurpose, 365);
++    // S20（承接 S19 审核「缺失签名密钥会触发自动创建」）：读取路径不再隐式 CreateKey。
++    // 旧实现无活动密钥时在这里直接造一把并落库——验证/签发的读取动作会悄悄生成生产密钥，
++    // 与「验证失败不创建生产密钥」的边界正相反。造键是独立的显式动作（TKeyStore.CreateKey /
++    // TKeyManager.CreateDataKey），不在 Get* 里发生。
+   finally
+     FLock.Leave;
+   end;
+@@ -923,6 +929,12 @@ begin
+   end;
+ end;
+ 
++class function TKeyManager.HasInstance: Boolean;
++begin
++  // 只读判定：不进入 Instance 的惰性创建分支，避免「自检即建默认库」。
++  Result := Assigned(FInstance);
++end;
++
+ procedure TKeyManager.Initialize(const AMasterPassword: string);
+ var
+   Params: TKeyDerivationParams;
+@@ -1013,7 +1025,13 @@ var
+ begin
+   Key := FKeyStore.GetActiveKey(APurpose);
+   if Key = nil then
+-    Key := FKeyStore.CreateKey(APurpose, 365);
++    // S20：读取路径 fail-closed。旧实现在这里 FKeyStore.CreateKey(APurpose, 365) 兜底，
++    // 于是「密钥缺失」被静默变成「刚生成了一把新的」——签发方与验证方各自造键时，
++    // 结果不是拒绝而是「都成功、永远验不过」，把密码学失败伪装成功能故障。
++    // 造键必须显式：TKeyManager.CreateDataKey（或 TKeyStore.CreateKey）。
++    raise EKeyManagerException.CreateFmt(
++      'No active key for purpose %s: keystore locked, key missing or all keys expired (S20 fail-closed, no implicit creation)',
++      [KeyPurposeToStr(APurpose)]);
+   Result := Key.KeyData;
+ end;
+ 
+diff --git a/DeepBaseCore.dpk b/DeepBaseCore.dpk
+index 82fe9079..ecf16b48 100644
+--- a/DeepBaseCore.dpk
++++ b/DeepBaseCore.dpk
+@@ -23,7 +23,10 @@ package DeepBaseCore;
+ {$MINENUMSIZE 1}
+ {$IMAGEBASE $400000}
+ {$R *.res}
+-{$R *.otares}
++// {$R *.otares}  // S20 停用：.otares 是 IDE 生成产物（.gitignore:111），全仓历史零入库，
++//                  // 干净检出 + 隐式构建（{$IMPLICITBUILD ON} 触发本段被定义）必然 E1026。
++//                  // 本仓既有同例：dclDeepBaseVCL.dpk:4 早已注释并注明「.otares 文件不存在」。
++//                  // 包的版本资源由 tracked 的 DeepBaseCore.rc 承担（RES_SOURCE=rc），不留伪资源。
+ {$ENDIF IMPLICITBUILDING}
+ {$DESCRIPTION 'DeepBase Core Runtime Package'}
+ {$RUNONLY}
+diff --git a/DeepBaseCore.rc b/DeepBaseCore.rc
+new file mode 100644
+index 00000000..ace9102b
+--- /dev/null
++++ b/DeepBaseCore.rc
+@@ -0,0 +1,38 @@
++// DeepBaseCore 包资源唯一 tracked 真源（S20 · 承接 S19 报告 D1/D2）
++// 依据：WO-20261106-MC3-主控-S20项目内集中返修-开发乙.md 集中返修 4（资源及 Release）
++// 契约：
++//   - 本文件是 DeepBaseCore 包资源的唯一版本化来源；DeepBaseCore.res 是构建产物
++//     （被 .gitignore 的 *.res 覆盖），删除后可由本文件再生。
++//   - 生成规则内联在 09_工程脚本/build-gate/check_build.js 的 ensureProjectRes()：
++//     门禁发现本工程有 tracked .rc 时编译本文件并 fail-closed 校验产物
++//     （存在 / >32 B / VERSIONINFO 载荷证明），不再为本工程写 32 B 空占位资源。
++//   - 禁止手工提交 .res；禁止在本文件之外新增第二套资源来源。
++// 注：不 include winver.h —— brcc32 5.40 对 VERSIONINFO 是内建关键字，且工具链不含 SDK 头文件路径。
++
++1 VERSIONINFO
++FILEVERSION 1,0,0,0
++PRODUCTVERSION 1,0,0,0
++FILEFLAGSMASK 0x3FL
++FILEFLAGS 0x0L
++FILEOS 0x40004L
++FILETYPE 0x2L
++FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904E4"
++        BEGIN
++            VALUE "CompanyName", "DeepBase"
++            VALUE "FileDescription", "DeepBase Core Runtime Package"
++            VALUE "FileVersion", "1.0.0.0"
++            VALUE "InternalName", "DeepBaseCore"
++            VALUE "OriginalFilename", "DeepBaseCore.bpl"
++            VALUE "ProductName", "DeepBase"
++            VALUE "ProductVersion", "1.0.0.0"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x0409, 1252
++    END
++END
+diff --git a/DeepBaseFMX.rc b/DeepBaseFMX.rc
+new file mode 100644
+index 00000000..8fcac5a7
+--- /dev/null
++++ b/DeepBaseFMX.rc
+@@ -0,0 +1,38 @@
++// DeepBaseFMX 包资源唯一 tracked 真源（S20 · 承接 S19 报告 D1/D2）
++// 依据：WO-20261106-MC3-主控-S20项目内集中返修-开发乙.md 集中返修 4（资源及 Release）
++// 契约：
++//   - 本文件是 DeepBaseFMX 包资源的唯一版本化来源；DeepBaseFMX.res 是构建产物
++//     （被 .gitignore 的 *.res 覆盖），删除后可由本文件再生。
++//   - 生成规则内联在 09_工程脚本/build-gate/check_build.js 的 ensureProjectRes()：
++//     门禁发现本工程有 tracked .rc 时编译本文件并 fail-closed 校验产物
++//     （存在 / >32 B / VERSIONINFO 载荷证明），不再为本工程写 32 B 空占位资源。
++//   - 禁止手工提交 .res；禁止在本文件之外新增第二套资源来源。
++// 注：不 include winver.h —— brcc32 5.40 对 VERSIONINFO 是内建关键字，且工具链不含 SDK 头文件路径。
++
++1 VERSIONINFO
++FILEVERSION 1,0,0,0
++PRODUCTVERSION 1,0,0,0
++FILEFLAGSMASK 0x3FL
++FILEFLAGS 0x0L
++FILEOS 0x40004L
++FILETYPE 0x2L
++FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904E4"
++        BEGIN
++            VALUE "CompanyName", "DeepBase"
++            VALUE "FileDescription", "DeepBase FMX Runtime Package"
++            VALUE "FileVersion", "1.0.0.0"
++            VALUE "InternalName", "DeepBaseFMX"
++            VALUE "OriginalFilename", "DeepBaseFMX.bpl"
++            VALUE "ProductName", "DeepBase"
++            VALUE "ProductVersion", "1.0.0.0"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x0409, 1252
++    END
++END
+diff --git a/DeepBaseRun/DeepBaseRun.rc b/DeepBaseRun/DeepBaseRun.rc
+new file mode 100644
+index 00000000..f79a4cb1
+--- /dev/null
++++ b/DeepBaseRun/DeepBaseRun.rc
+@@ -0,0 +1,41 @@
++// DeepBaseRun 资源唯一 tracked 真源（S20 · 承接 S19 报告 D1/D2）
++// 依据：WO-20261106-MC3-主控-S20项目内集中返修-开发乙.md 集中返修 4（资源及 Release）
++// 契约：
++//   - 本文件是 DeepBaseRun 全部资源的唯一版本化来源；DeepBaseRun.res 是构建产物
++//     （被 .gitignore 的 *.res 覆盖），删除后可由本文件再生。
++//   - 生成规则内联在 09_工程脚本/build-gate/check_build.js 的 ensureProjectRes()：
++//     门禁发现本工程有 tracked .rc 时编译本文件并 fail-closed 校验产物
++//     （存在 / >32 B / VERSIONINFO 与 ICON 载荷证明），不再为本工程写 32 B 空占位资源。
++//   - 禁止手工提交 .res；禁止在本文件之外新增第二套资源来源。
++// 注：不 include winver.h —— brcc32 5.40 对 VERSIONINFO 是内建关键字，且工具链不含 SDK 头文件路径。
++
++1 VERSIONINFO
++FILEVERSION 1,0,0,0
++PRODUCTVERSION 1,0,0,0
++FILEFLAGSMASK 0x3FL
++FILEFLAGS 0x0L
++FILEOS 0x40004L
++FILETYPE 0x1L
++FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904E4"
++        BEGIN
++            VALUE "CompanyName", "DeepBase"
++            VALUE "FileDescription", "DeepBase Run - DeepBase host application"
++            VALUE "FileVersion", "1.0.0.0"
++            VALUE "InternalName", "DeepBaseRun"
++            VALUE "OriginalFilename", "DeepBaseRun.exe"
++            VALUE "ProductName", "DeepBase"
++            VALUE "ProductVersion", "1.0.0.0"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x0409, 1252
++    END
++END
++
++// 应用图标：仓库内既有 tracked 的 DeepBase.ico（非 PNG 压缩的经典 ICO，brcc32 5.40 可直接编译）
++MainIcon ICON "DeepBase.ico"
+diff --git a/Tests/DeepBaseTests.rc b/Tests/DeepBaseTests.rc
+index 6a7029f9..97b03465 100644
+--- a/Tests/DeepBaseTests.rc
++++ b/Tests/DeepBaseTests.rc
+@@ -1 +1,33 @@
+-// Empty resource file
++// DeepBaseTests 资源真源（S20 补齐：原文件是空注释文件，产物无任何载荷可证
++// ⇒ 门禁的载荷证明判它是占位件，与「不凭占位件 PASS」冲突）
++// 依据：WO-20261106-MC3-主控-S20项目内集中返修-开发乙.md 集中返修 4
++// 契约：DeepBaseTests.res 是构建产物（.gitignore:*.res），由本文件再生；禁止手工提交 .res。
++// 注：不 include winver.h —— brcc32 5.40 / rc.exe 对 VERSIONINFO 是内建关键字。
++
++1 VERSIONINFO
++FILEVERSION 1,0,0,0
++PRODUCTVERSION 1,0,0,0
++FILEFLAGSMASK 0x3FL
++FILEFLAGS 0x0L
++FILEOS 0x40004L
++FILETYPE 0x1L
++FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904E4"
++        BEGIN
++            VALUE "CompanyName", "DeepBase"
++            VALUE "FileDescription", "DeepBaseTests - DUnitX test harness"
++            VALUE "FileVersion", "1.0.0.0"
++            VALUE "InternalName", "DeepBaseTests"
++            VALUE "OriginalFilename", "DeepBaseTests.exe"
++            VALUE "ProductName", "DeepBase"
++            VALUE "ProductVersion", "1.0.0.0"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x0409, 1252
++    END
++END
+diff --git a/Tests/Test.DeepBase.KeyManager.pas b/Tests/Test.DeepBase.KeyManager.pas
+index 3e9ab9ea..ade98162 100644
+--- a/Tests/Test.DeepBase.KeyManager.pas
++++ b/Tests/Test.DeepBase.KeyManager.pas
+@@ -124,7 +124,7 @@ type
+     [Test]
+     procedure Test_CreateKey_And_GetKey;
+     [Test]
+-    procedure Test_GetActiveKey_CreatesWhenMissing;
++    procedure Test_GetActiveKey_ReturnsNilWhenMissing;
+     [Test]
+     procedure Test_RotateKey_ChangesVersion;
+     [Test]
+@@ -511,13 +511,14 @@ begin
+   Assert.AreEqual(Created.KeyId, Loaded.KeyId);
+ end;
+ 
+-procedure TTestKeyStore.Test_GetActiveKey_CreatesWhenMissing;
++procedure TTestKeyStore.Test_GetActiveKey_ReturnsNilWhenMissing;
+ var
+   Key: TDataKey;
+ begin
++  // S20：读取路径不得隐式造键。旧断言（IsNotNull + Purpose=kpDatabase）把
++  // 「读取时静默创建生产密钥」记成了期望行为，正是 S19 审核指出的边界缺陷。
+   Key := FStore.GetActiveKey(kpDatabase);
+-  Assert.IsNotNull(Key);
+-  Assert.AreEqual(kpDatabase, Key.Purpose);
++  Assert.IsNull(Key, 'no active key ⇒ GetActiveKey returns nil; creation must be explicit CreateKey');
+ end;
+ 
+ procedure TTestKeyStore.Test_RotateKey_ChangesVersion;
+diff --git a/Tools/SeedTool/SeedTool.rc b/Tools/SeedTool/SeedTool.rc
+index 39810097..b8a2e7e7 100644
+--- a/Tools/SeedTool/SeedTool.rc
++++ b/Tools/SeedTool/SeedTool.rc
+@@ -1,7 +1,41 @@
+-// Minimal resources for SeedTool
+-// Generated to ensure SeedTool.res exists for {$R *.res}
++// SeedTool 资源真源（S20 补齐：原文件只有 STRINGTABLE，产物 112 B 无任何载荷可证
++// ⇒ 门禁的载荷证明判它是占位件，与「不凭占位件 PASS」冲突）
++// 依据：WO-20261106-MC3-主控-S20项目内集中返修-开发乙.md 集中返修 4
++// 契约：SeedTool.res 是构建产物（.gitignore:*.res），由本文件再生；禁止手工提交 .res。
++// 注：不 include winver.h —— brcc32 5.40 / rc.exe 对 VERSIONINFO 是内建关键字。
+ 
+ STRINGTABLE
+ BEGIN
+   1 "SeedTool"
+ END
++
++1 VERSIONINFO
++FILEVERSION 1,0,0,0
++PRODUCTVERSION 1,0,0,0
++FILEFLAGSMASK 0x3FL
++FILEFLAGS 0x0L
++FILEOS 0x40004L
++FILETYPE 0x1L
++FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904E4"
++        BEGIN
++            VALUE "CompanyName", "DeepBase"
++            VALUE "FileDescription", "SeedTool - DeepBase data seeding utility"
++            VALUE "FileVersion", "1.0.0.0"
++            VALUE "InternalName", "SeedTool"
++            VALUE "OriginalFilename", "SeedTool.exe"
++            VALUE "ProductName", "DeepBase"
++            VALUE "ProductVersion", "1.0.0.0"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x0409, 1252
++    END
++END
++
++// 应用图标：仓库内既有 tracked 的 SeedTool.ico
++MainIcon ICON "SeedTool.ico"
+diff --git a/Tools/UniPublisher/Core/Publisher.Keystore.pas b/Tools/UniPublisher/Core/Publisher.Keystore.pas
+new file mode 100644
+index 00000000..c01a5104
+--- /dev/null
++++ b/Tools/UniPublisher/Core/Publisher.Keystore.pas
+@@ -0,0 +1,119 @@
++unit Publisher.Keystore;
++
++// ============================================================================
++// UniPublisher 密钥库装配缝（S20 集中返修 1 / 2）
++//
++// 背景（S19 审核结论「必须修复」第 1 条）：
++//   Tools/UniPublisher 全目录 grep 不到 KeyManager.Initialize / SetInstance，
++//   而 DeepPublisher.MainForm 却直接调用 TPublisherUnlockIssuer.Issue ⇒ 普通 Publisher
++//   进程从未装配过密钥库，签发只可能在 UnlockRoundTrip 这类「显式注入假库」的工具里成立。
++//   16 项回环证据因此只能证明「工具装配后的代码路径」，不能证明「真实程序能签发」。
++//
++// 本单元只做一件事：把「用哪个库、怎么解锁」显式化，并且失败一律 fail-closed。
++//   · 库位置：DEEPBASE_KEYSTORE_DIR（隔离假库/运维指定）→ 否则 %LOCALAPPDATA%\DeepBase\keystore
++//   · 口令：DEEPBASE_KEYSTORE_PASSWORD（无人值守/自动化入口）
++//     交互式口令输入**尚未接入**（见报告 §未完成）；未提供时明确拒绝，不静默造库、不读真实凭据。
++//   · 解锁失败/库不可读/口令错：返回 False + 可读原因，调用方必须拒绝签发。
++//
++// 边界：本单元不创建密钥、不生成口令、不写真实凭据；造键仍是 TKeyManager.CreateDataKey 的显式动作。
++// ============================================================================
++
++interface
++
++uses
++  System.SysUtils;
++
++type
++  TKeystoreBootstrap = class
++  public
++    /// <summary>解析库目录：环境变量优先，其次 %LOCALAPPDATA%\DeepBase\keystore。</summary>
++    class function ResolveStoreDir: string;
++    /// <summary>库文件全路径（目录 + 固定文件名）。</summary>
++    class function ResolveStoreFile: string;
++    /// <summary>
++    /// 装配并解锁 TKeyManager 单例。成功返回 True。
++    /// 失败返回 False，AError 给出「哪一步、为什么」，绝不以空密钥继续签发。
++    /// </summary>
++    class function EnsureUnlocked(out AError: string): Boolean;
++    /// <summary>当前单例是否已解锁（供可观测性/自检使用）。</summary>
++    class function IsUnlocked: Boolean;
++  end;
++
++implementation
++
++uses
++  System.IOUtils,
++  DeepBase.KeyManager;
++
++const
++  ENV_STORE_DIR  = 'DEEPBASE_KEYSTORE_DIR';
++  ENV_PASSWORD   = 'DEEPBASE_KEYSTORE_PASSWORD';
++  STORE_FILE     = 'deepbase.keystore.json';
++
++class function TKeystoreBootstrap.ResolveStoreDir: string;
++var
++  Dir: string;
++begin
++  Dir := Trim(GetEnvironmentVariable(ENV_STORE_DIR));
++  if Dir = '' then
++    Dir := TPath.Combine(TPath.Combine(GetEnvironmentVariable('LOCALAPPDATA'), 'DeepBase'), 'keystore');
++  Result := Dir;
++end;
++
++class function TKeystoreBootstrap.ResolveStoreFile: string;
++begin
++  Result := TPath.Combine(ResolveStoreDir, STORE_FILE);
++end;
++
++class function TKeystoreBootstrap.IsUnlocked: Boolean;
++begin
++  try
++    // HasInstance 只读判定：绝不走 Instance 的惰性创建（那会在 %HOME% 造默认库）。
++    Result := TKeyManager.HasInstance and TKeyManager.Instance.IsUnlocked;
++  except
++    Result := False;
++  end;
++end;
++
++class function TKeystoreBootstrap.EnsureUnlocked(out AError: string): Boolean;
++var
++  StoreFile, Password: string;
++begin
++  Result := False;
++  AError := '';
++
++  StoreFile := ResolveStoreFile;
++  if not TFile.Exists(StoreFile) then
++  begin
++    // 不自动建库：把「库里没有密钥」伪装成「刚生成一把」正是本单要堵的口子。
++    AError := Format('密钥库不存在：%s（未自动创建；请先用受控流程初始化隔离库）', [StoreFile]);
++    Exit;
++  end;
++
++  Password := GetEnvironmentVariable(ENV_PASSWORD);
++  if Password = '' then
++  begin
++    AError := '未提供密钥库口令（交互式解锁尚未接入；自动化请设 DEEPBASE_KEYSTORE_PASSWORD）';
++    Exit;
++  end;
++
++  try
++    // 每次装配都指向解析出的库文件：不接受「本机恰好存在的默认库」冒名（%HOME%\.DeepBase_keys.json）。
++    TKeyManager.SetInstance(TKeyManager.Create(StoreFile));
++    TKeyManager.Instance.Initialize(Password);
++    if not TKeyManager.Instance.IsUnlocked then
++    begin
++      AError := '密钥库解锁后仍处于锁定状态（fail-closed）';
++      Exit;
++    end;
++    Result := True;
++  except
++    on E: Exception do
++    begin
++      // 只报类型与消息，不回显口令；口令不进日志。
++      AError := Format('密钥库解锁失败：%s: %s', [E.ClassName, E.Message]);
++    end;
++  end;
++end;
++
++end.
+diff --git a/Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas b/Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas
+index 04a962ea..212a8102 100644
+--- a/Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas
++++ b/Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas
+@@ -28,6 +28,7 @@ uses
+   DeepBase.KeyManager,
+   Publisher.Config,
+   Publisher.Issuer,
++  Publisher.Keystore,
+   Publisher.Manifest,
+   Publisher.Targets;
+ 
+@@ -1387,6 +1388,16 @@ begin
+     Level := ulFree;
+   end;
+ 
++  // S20 集中返修 1：签发前必须显式装配并解锁密钥库。
++  // 旧实现直接调 Issue ⇒ 普通 Publisher 进程从未装配过 TKeyManager，只能靠
++  // UnlockRoundTrip 这类「显式注入假库」的工具证明代码路径，证明不了真实程序能签发。
++  // 装配失败（库缺失/口令缺失/解锁失败）一律拒绝签发，绝不带空密钥继续。
++  if not TKeystoreBootstrap.EnsureUnlocked(Err) then
++  begin
++    SetStatus('密钥库未就绪，拒绝签发：' + Err, True);
++    Exit;
++  end;
++
+   Code := TPublisherUnlockIssuer.Issue(Prod, dtpUnlockDate.Date, Level, Err);
+   if Code = '' then
+   begin
+diff --git a/dclDeepBaseVCL.rc b/dclDeepBaseVCL.rc
+new file mode 100644
+index 00000000..4a43e94f
+--- /dev/null
++++ b/dclDeepBaseVCL.rc
+@@ -0,0 +1,39 @@
++// dclDeepBaseVCL 设计期包资源唯一 tracked 真源（S20 · 承接 S19 报告 D1/D2）
++// 依据：WO-20261106-MC3-主控-S20项目内集中返修-开发乙.md 集中返修 4（资源及 Release）
++// 契约：
++//   - 本文件是 dclDeepBaseVCL 包资源的唯一版本化来源；dclDeepBaseVCL.res 是构建产物
++//     （被 .gitignore 的 *.res 覆盖），删除后可由本文件再生。
++//   - 生成规则内联在 09_工程脚本/build-gate/check_build.js 的 ensureProjectRes()：
++//     门禁发现本工程有 tracked .rc 时编译本文件并 fail-closed 校验产物
++//     （存在 / >32 B / VERSIONINFO 载荷证明），不再为本工程写 32 B 空占位资源。
++//   - 工程内第二行 // {$R *.otares} 保持注释态：该文件从不曾存在，解除注释即为伪资源。
++//   - 禁止手工提交 .res；禁止在本文件之外新增第二套资源来源。
++// 注：不 include winver.h —— brcc32 5.40 对 VERSIONINFO 是内建关键字，且工具链不含 SDK 头文件路径。
++
++1 VERSIONINFO
++FILEVERSION 1,0,0,0
++PRODUCTVERSION 1,0,0,0
++FILEFLAGSMASK 0x3FL
++FILEFLAGS 0x0L
++FILEOS 0x40004L
++FILETYPE 0x2L
++FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904E4"
++        BEGIN
++            VALUE "CompanyName", "DeepBase"
++            VALUE "FileDescription", "DeepBase VCL Design-Time Package"
++            VALUE "FileVersion", "1.0.0.0"
++            VALUE "InternalName", "dclDeepBaseVCL"
++            VALUE "OriginalFilename", "dclDeepBaseVCL.bpl"
++            VALUE "ProductName", "DeepBase"
++            VALUE "ProductVersion", "1.0.0.0"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x0409, 1252
++    END
++END

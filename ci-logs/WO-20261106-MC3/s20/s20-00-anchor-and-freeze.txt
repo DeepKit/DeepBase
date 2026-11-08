@@ -1,0 +1,70 @@
+# S20 开工锚点复核 + 交叉复核件冻结确认 · 开发乙 · 2026-11-08 10:28:53 +0800
+
+## A 时点差（第八次，决定性）
+主控裁定件锚点 f9323f19 = 2026-11-08 10:23:51 +0800
+实测 master HEAD      = a0902138 @ 2026-11-08 10:25:23 +0800
+中间新增提交：
+a0902138 docs(mc3): review S19 and return delivery to project directory
+⇒ 该笔为并行主控签发：S19 第十轮审核结论（REQUEST_CHANGES）+ S20 项目内集中返修派单。
+⇒ 生效口径变更：§19-B 中「唯一写入面=项目外在途链 + rebase」被 S20「项目内 .tmp 普通导出目录 + 等价重放」取代。
+
+## B 冻结确认（wo-mc3-s19-clean，禁动）
+HEAD=2edfbb9f  status:
+ M 09_工程脚本/build-gate/check_build.js
+?? ci-logs/WO-20261106-MC3/s19/s19-a1-probe-run-debug.txt
+?? ci-logs/WO-20261106-MC3/s19/s19-a1-probe-run-release.txt
+?? ci-logs/WO-20261106-MC3/s19/s19-a1-probe.dpr.template
+?? ci-logs/WO-20261106-MC3/s19/s19-a1-release-macro-fix.txt
+?? ci-logs/WO-20261106-MC3/s19/s19-a1-tests-release.txt
+?? ci-logs/WO-20261106-MC3/s19/s19-a1-unit-compile.txt
+?? ci-logs/WO-20261106-MC3/s19/s19-a2-classification.txt
+--- 冻结件 sha256 ---
+a6116c00fa3ce4d5a3d833cfa1b63726565f46414ba070b30763b6f553df4f89 */d/_Progs/02Business/wo-mc3-s19-clean/09_工程脚本/build-gate/check_build.js
+--- 7 件未跟踪证据 sha256 ---
+f889a1b35fe40005d003bcfd1294a1d2a6374566e08620da4a2c8661e8a97516 */d/_Progs/02Business/wo-mc3-s19-clean/ci-logs/WO-20261106-MC3/s19/s19-a1-probe-run-debug.txt
+c173873413d0c892960d7491d0ffc238433b7fc716e3154f7e9e48004385a1d5 */d/_Progs/02Business/wo-mc3-s19-clean/ci-logs/WO-20261106-MC3/s19/s19-a1-probe-run-release.txt
+36a091918bef20a4e8c0cdad07a6b0000bfdeb35c58dd2f16a87ab953b2087e3 */d/_Progs/02Business/wo-mc3-s19-clean/ci-logs/WO-20261106-MC3/s19/s19-a1-probe.dpr.template
+bdb1669f5569e62455abd6887988522c9e54b99b64d41a81d2679234109db61d */d/_Progs/02Business/wo-mc3-s19-clean/ci-logs/WO-20261106-MC3/s19/s19-a1-release-macro-fix.txt
+00039010ea77e019e4f4f2ee09eb819a2eeace8495da5ced21d9d6cdfa86e017 */d/_Progs/02Business/wo-mc3-s19-clean/ci-logs/WO-20261106-MC3/s19/s19-a1-tests-release.txt
+7fe35634654382ac51095d619f2f75e0bb4827957095a3b6b6e8a1d28cb35715 */d/_Progs/02Business/wo-mc3-s19-clean/ci-logs/WO-20261106-MC3/s19/s19-a1-unit-compile.txt
+b0b029b110b533fef8fa9e0c17dc432d7d312a52daae7ba3058fd02abf455ea5 */d/_Progs/02Business/wo-mc3-s19-clean/ci-logs/WO-20261106-MC3/s19/s19-a2-classification.txt
+
+## C 口径自纠（主控已澄清，本人确认）
+1. a6116c00…/88a0a9d1… 为 sha256，非 git blob。现核：s19-clean 工作树件 sha256=a6116c00fa3ce4d5（一致）；
+   在途树 wo-mc3-s14-q9 工作树件 sha256=49acdc922b9e1f9d（主控报 49acdc92，一致），其 HEAD blob=b53aea5a64dcf2f6596611e21839ef7b8302ddca；
+2. 在途链实测末端 b86c7df0（bb699603 已把 --help/注释同步），我上轮所见 b60685f6 为过期基准，'授权 rebase 覆盖' 选项不成立——确认撤销该申请；
+warning: in the working copy of 'DeepFlow/Source/DeepFlow.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/AutoFixDemo/AutoFixDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FMXDemo/FMXPlatformDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FullDemo/FullDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Inference.Session.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Speech.TTS.StepFun.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tests/Acceptance/DeepBaseAcceptanceTest.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tools/UIShellGallery/HB.UIShellGallery.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Panels.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Recent.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Settings.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.ToolWindow.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.HB.PageControl.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.LLMSettingsFrame.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'DeepFlow/Source/DeepFlow.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/AutoFixDemo/AutoFixDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FMXDemo/FMXPlatformDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/FullDemo/FullDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Examples/VCLDeepShellDemo/VCLDeepShellDemo.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Inference.Session.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Features/DeepBase.Speech.TTS.StepFun.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tests/Acceptance/DeepBaseAcceptanceTest.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Tools/UIShellGallery/HB.UIShellGallery.dpr', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Panels.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Recent.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.Settings.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.DeepShell.ToolWindow.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.HB.PageControl.pas', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'VCL/DeepBase.VCL.LLMSettingsFrame.pas', LF will be replaced by CRLF the next time Git touches it
+3. 主树守恒：staged=0 / 43 件路径 hash=1805d2b0163d4225 /  43 files changed, 279 insertions(+), 71 deletions(-) / untracked=21671 / worktree=16
+
+## D 本轮写入面声明
+唯一写入根 = /d/_Progs/02Business/DeepBase（S20 最高执行约束）：证据 → ci-logs/WO-20261106-MC3/s20/，报告 → CodeReview/，隔离面 → .tmp/s20-*（普通导出目录 + 独立 git 仓，非 worktree）；
+不新增项目外工作树、不改主树索引（staged 恒 0）、不覆盖 43 件在制品与四常量。

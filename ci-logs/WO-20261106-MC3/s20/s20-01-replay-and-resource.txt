@@ -1,0 +1,41 @@
+# S20 · 项目内等价重放 + 资源链/门禁健壮性取证 · 开发乙 · 2026-11-08 10:44:46 +0800
+# 依据：WO-20261106-MC3-主控-S20项目内集中返修-开发乙.md（项目目录纠正 + 集中返修 4）
+# 隔离面：.tmp/s20-r2（git clone --shared，非 worktree，位于主树 .tmp/ 内；不触碰主树索引）
+
+## A 重放等价性（替代 rebase 的项目内做法）
+master HEAD            = a0902138 @ 2026-11-08 10:25:23 +0800
+候选                   = b86c7df0（ref wo/WO-20261106-MC3-s19-candidate）
+merge-base(master,候选) = 3a5ff7852d2edc0db9db811ceb4f3e7c48c642a5
+候选改动面              = 57 件
+其中与主树分歧          = 1 件（CodeReview/…S19第十轮…请求审核报告.md：主控已在 a0902138 按原字节归档）
+重放覆盖               = 56 件（候选面去掉该报告）
+重放校验               = 逐件 git blob 严格比对 MISMATCH=0；重放树 vs master 差异面 = 56 件（= 覆盖数，无额外漂移）
+重放树 HEAD            = 2f8b78e4（父 5bcdb4f8 = master 导出）
+工作树 clean           = NO
+# 结论：等价于把候选链按面重放到最新主树；未使用 rebase 命令（S20 允许以可核的等价集成替代）。
+
+## B D1/D2：包面资源链（伪绿/假红的实证与修复）
+### B-1 修前（改前实测）
+命令：--dpk DeepBaseCore.dpk --dpk DeepBaseFMX.dpk --dpk dclDeepBaseVCL.dpk --dpr DeepBaseRun/DeepBaseRun.dpr --config debug
+读数：DPR 1/1 绿；DPK 1/3 绿、2 红 → E1026 File not found: 'DeepBaseCore.otares'
+### B-2 修后（同命令）
+读数：4/4 BUILD_EXIT=0；RES_SOURCE=rc 4 件；RES_PLACEHOLDER=0；RES_DETAIL 见 s20-r1-dpk-debug-r2.txt
+### B-3 D2 顺序依赖（决定性反例）
+修前：单跑 --dpk DeepBasePlatform.dpk → EXIT=1 / E1026 DeepBaseCore.res（须先判依赖才绿）
+修后：单跑同命令 → EXIT=0；资源预生成=8 件（全仓 tracked .rc 与判定面正交）
+证据：s20-r2-platform-alone-debug.txt
+
+## C 改动清单（4 类，全部在隔离面，主树零改动）
+1. 新增 tracked .rc 4 件（包面资源唯一真源）：
+   DeepBaseCore.rc                            c0f6b3d7786a88dd 1579 B
+   DeepBaseFMX.rc                             b334a2ba1c7f659b 1573 B
+   dclDeepBaseVCL.rc                          e8301597d7436061 1720 B
+   DeepBaseRun/DeepBaseRun.rc                 fb4956bd46ae2569 1746 B
+2. DeepBaseCore.dpk：注释 {$R *.otares}（IDE 产物、.gitignore:111、全仓历史零入库；同仓先例 dclDeepBaseVCL.dpk:4）
+3. check_build.js：清理失败转 failScan（§19-B B-4）+ 资源预生成面 primeTrackedProjectRes（解 D2 顺序依赖）+ 统计行加 资源预生成=
+4. 既有伪资源补齐（预生成面首次暴露，非本单引入）：Tools/SeedTool/SeedTool.rc（STRINGTABLE→+VERSIONINFO+ICON，产物 112 B 无载荷可证）、Tests/DeepBaseTests.rc（空文件→+VERSIONINFO）
+
+## D 边界（不得表述为已达成）
+· release 面噪声：compareNoise 在 surface 不一致时 compared=false ⇒ release 的绿只等于「编译无错误 + 噪声未比对」；
+  本轮未新增 release surface 基线、未用 --allow-narrow-root，H2219 等归入「配置面差分清单」。
+· P0-1：dpr 面(UniPublisher)+dpk 面(4 包) 已绿；DeepBasePlatform 单跑绿依赖预生成面而非顺序 ⇒ 但「全库资源链 SSOT」仍不宣称收口。

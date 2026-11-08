@@ -1,0 +1,104 @@
+From 4fe0d4252db80281f69ff9ab473c8a09f3665965 Mon Sep 17 00:00:00 2001
+From: DeepBase Dev-B <dev-b@deepbase.local>
+Date: Sun, 8 Nov 2026 10:45:05 +0800
+Subject: [PATCH 3/5] =?UTF-8?q?S20:=20=E9=97=A8=E7=A6=81=E8=B5=84=E6=BA=90?=
+ =?UTF-8?q?=E9=A2=84=E7=94=9F=E6=88=90=E9=9D=A2=20+=20=E6=B8=85=E7=90=86?=
+ =?UTF-8?q?=E5=A4=B1=E8=B4=A5=E8=BD=AC=20failScan=EF=BC=9BDeepBaseCore.dpk?=
+ =?UTF-8?q?=20=E5=81=9C=E7=94=A8=20.otares=20=E6=82=AC=E7=A9=BA=E5=BC=95?=
+ =?UTF-8?q?=E7=94=A8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../build-gate/check_build.js"                | 43 ++++++++++++++++++-
+ DeepBaseCore.dpk                              |  5 ++-
+ 2 files changed, 46 insertions(+), 2 deletions(-)
+
+diff --git "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js" "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+index 52272ca6..6fe39db1 100644
+--- "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
++++ "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+@@ -145,6 +145,14 @@ function main(argv) {
+   }
+   const env = buildDefaultEnv(root, tools.bds, outRoot);
+ 
++  // S20（承接 S19 报告 D2「窄面依赖顺序造成假红」）：资源真源预生成面。
++  // 现象：单跑 --dpk DeepBasePlatform.dpk 时，dcc64 因 requires DeepBaseCore 触发隐式构建
++  // （{$IMPLICITBUILD ON}），而隐式构建要读 DeepBaseCore.res——判定面里没有它，于是 E1026。
++  // 结果「同一个工程，先判依赖再判自己就绿，单判就红」：绿由判定顺序决定，不由源码决定。
++  // 修法：把「全仓带 tracked .rc 的工程」在编译前统一重生成一次，与判定面正交；
++  // 依赖包的资源不再取决于它是否恰好出现在本轮点名清单里。失败 fail-closed，不写占位件。
++  const primedRes = primeTrackedProjectRes(tools, root, outRoot);
++
+   const stats = new Map(FACES.map(f => [f.key, faceStat(f)]));
+   let resGenerated = 0;
+   // 占位资源（无 tracked .rc 的工程）单独计数并列名：占位件不是已验证的资源链，
+@@ -192,7 +200,10 @@ function main(argv) {
+     // 被跳过 = 总数 - 成功 - 失败：恒为 0，本门禁不允许任何「跳过并继续」的形态，保留数字让「=0」成为可核事实。
+     console.log(`编译门禁统计：${face.key.toUpperCase()}总数=${st.total} 成功=${st.ok} 失败=${st.failed} 被跳过=${st.total - st.ok - st.failed} 失败子路径=${env.scanFailures}`);
+   }
+-  console.log(`编译门禁统计：判定面=${judgedTotal} 已跟踪=${trackedTotal} 清单来源=${declared.source} .res生成=${resGenerated} 占位资源工程=${resPlaceholder} 编译器=${path.basename(tools.dcc64)} 陈旧DCU清理=${staleRemoved}`);
++  console.log(`编译门禁统计：判定面=${judgedTotal} 已跟踪=${trackedTotal} 清单来源=${declared.source} .res生成=${resGenerated} 占位资源工程=${resPlaceholder} 资源预生成=${primedRes.length} 编译器=${path.basename(tools.dcc64)} 陈旧DCU清理=${staleRemoved}`);
++  if (primedRes.length > 0) {
++    console.log(`编译门禁统计：资源预生成面（tracked .rc 全仓，与判定面正交）=${primedRes.join(',')}`);
++  }
+   if (resPlaceholder > 0) {
+     console.log(`编译门禁统计：占位资源（RES_PLACEHOLDER=1，资源链未验证）=${resPlaceholderList.join(',')}`);
+   }
+@@ -768,6 +779,36 @@ function compileOne(tools, root, rel, ctx, face, outRoot, config) {
+ //
+ // 返回 { ok, source: 'none'|'rc'|'placeholder', placeholder, detail?, firstError? }
+ // source='placeholder' 时必须打印 RES_PLACEHOLDER=1：占位件不代表资源链已验证。
++// S20：资源预生成面（与判定面正交）。只处理「工程文件已跟踪 ∧ 同目录有 tracked .rc」的工程，
++// 不猜、不造：没有 tracked .rc 的工程仍走历史占位路径并在统计里点名。
++function primeTrackedProjectRes(tools, root, outRoot) {
++  const listed = spawnSync('git', ['ls-files', '-z', '--', '*.dpk', '*.dpr'], { cwd: root, encoding: 'utf8' });
++  if (listed.status !== 0) {
++    failScan(`资源预生成面枚举失败（git ls-files EXIT=${listed.status}）：${(listed.stderr || '').trim()}`);
++  }
++  const primed = [];
++  for (const rel of (listed.stdout || '').split('\0').filter(Boolean)) {
++    const abs = path.join(root, rel);
++    let src = '';
++    try { src = fs.readFileSync(abs, 'utf8'); } catch { continue; }
++    const refs = resRefsOf(src);
++    if (refs.length === 0) continue;
++    const ctx = {
++      projDir: path.dirname(abs),
++      fileBase: path.basename(rel, path.extname(rel)),
++      name: pkgName(root, rel),
++    };
++    const rc = findTrackedProjectRc(root, ctx);
++    if (!rc) continue;
++    const r = resFromRc(tools, rc, refs, ctx);
++    if (!r.ok) {
++      failScan(`资源真源预生成失败：${rel}（${path.basename(rc)}）—— ${r.firstError}`);
++    }
++    primed.push(`${rel} <- ${path.basename(rc)}`);
++  }
++  return primed;
++}
++
+ function ensureProjectRes(tools, root, src, ctx, outRoot) {
+   const refs = resRefsOf(src);
+   if (refs.length === 0) return { ok: true, source: 'none', placeholder: false };
+diff --git a/DeepBaseCore.dpk b/DeepBaseCore.dpk
+index 82fe9079..ecf16b48 100644
+--- a/DeepBaseCore.dpk
++++ b/DeepBaseCore.dpk
+@@ -23,7 +23,10 @@ package DeepBaseCore;
+ {$MINENUMSIZE 1}
+ {$IMAGEBASE $400000}
+ {$R *.res}
+-{$R *.otares}
++// {$R *.otares}  // S20 停用：.otares 是 IDE 生成产物（.gitignore:111），全仓历史零入库，
++//                  // 干净检出 + 隐式构建（{$IMPLICITBUILD ON} 触发本段被定义）必然 E1026。
++//                  // 本仓既有同例：dclDeepBaseVCL.dpk:4 早已注释并注明「.otares 文件不存在」。
++//                  // 包的版本资源由 tracked 的 DeepBaseCore.rc 承担（RES_SOURCE=rc），不留伪资源。
+ {$ENDIF IMPLICITBUILDING}
+ {$DESCRIPTION 'DeepBase Core Runtime Package'}
+ {$RUNONLY}
+-- 
+2.55.0.windows.3
+

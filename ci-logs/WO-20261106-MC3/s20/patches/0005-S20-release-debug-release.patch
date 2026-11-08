@@ -1,0 +1,54 @@
+From 7deafa2bb98dc080bdd7d0e9f8c33ff20b3c2e5c Mon Sep 17 00:00:00 2001
+From: DeepBase Dev-B <dev-b@deepbase.local>
+Date: Sun, 8 Nov 2026 10:57:08 +0800
+Subject: [PATCH 5/5] =?UTF-8?q?S20:=20=E5=99=AA=E5=A3=B0=E9=9D=A2=E4=B8=8E?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=E9=85=8D=E7=BD=AE=E7=BB=91=E5=AE=9A=EF=BC=88?=
+ =?UTF-8?q?release=3D=E4=BB=85=E8=A7=82=E6=B5=8B=EF=BC=9Bdebug=20=E9=9D=A2?=
+ =?UTF-8?q?=E9=80=90=E5=AD=97=E4=B8=8D=E5=8F=98=EF=BC=89+=20=E7=A6=81?=
+ =?UTF-8?q?=E4=B8=BA=20release=20=E7=94=9F=E6=88=90=E5=9F=BA=E7=BA=BF?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../build-gate/check_build.js"                    | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js" "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+index 6fe39db1..d0af5475 100644
+--- "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
++++ "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+@@ -228,6 +228,10 @@ function main(argv) {
+       reportFailures();
+       process.exit(EXIT_BUILD_FAILED);
+     }
++    // S20：禁止为 release 面单独生成基线（那是把发布配置的额外噪声固化成「合规存量」＝凑绿）。
++    if (config === 'release') {
++      failScan('--emit-baseline 只允许 debug 面：release 与 debug 基线不可比，为其新生成基线条目等于给发布配置单独放水');
++    }
+     emitNoiseBaseline(opts.baseline, root, declared, noise, noiseTotals, { allowNarrowRoot: opts.flags.has('allow-narrow-root'), scanCount: judgedTotal });
+     console.log(`编译噪声基线已写入：${opts.baseline}（判定面=${judgedTotal} 来源=${declared.source} 按码=${formatNoise(noise)}）`);
+     process.exit(EXIT_OK);
+@@ -237,10 +241,17 @@ function main(argv) {
+     reportFailures();
+     process.exit(EXIT_BUILD_FAILED);
+   }
+-  const cmp = compareNoise(opts.baseline, noise, declared.source);
++  // S20：噪声面必须与构建配置绑定。基线只在 debug 面生成（--emit-baseline 亦只许 debug），
++  // 若 release 沿用同一 surface 字符串，就会被当成「同面」去和 debug 基线比：
++  // 实测 T0 面 release Hint=1549 vs 基线 1524（H2219 197→209 来自 NO_DEBUG_LOG 分支、
++  // W1033 73→77 来自 RELEASE 段）⇒ 门禁红在「面记错」上，而不是噪声真的超标。
++  // 所以 release 一律带 |config:release 后缀 ⇒ compared=false（仅观测），
++  // debug 面字符串逐字不变 ⇒ 噪声门原样有效，不因本改动放水。
++  const surfaceKey = config === 'release' ? `${declared.source}|config:release` : declared.source;
++  const cmp = compareNoise(opts.baseline, noise, surfaceKey);
+   if (!cmp.compared) {
+     // 面不一致：跨面计数不可比，如实跳过（不报红也不冒充判过），与子集「仅观测」同调。
+-    console.log(`编译噪声基线未比对：本轮判定面「${declared.source}」≠ 基线记录面「${cmp.baselineSurface}」（跨面计数不可比）；噪声计数仅观测`);
++    console.log(`编译噪声基线未比对：本轮判定面「${surfaceKey}」≠ 基线记录面「${cmp.baselineSurface}」（跨面计数不可比）；噪声计数仅观测`);
+   } else if (cmp.violations.length) {
+     console.error('编译门禁失败：编译噪声相对基线增长（段4 口径=不增长，非清零；下降须来自真实修复）:');
+     cmp.violations.forEach(v => console.error('  ' + v));
+-- 
+2.55.0.windows.3
+

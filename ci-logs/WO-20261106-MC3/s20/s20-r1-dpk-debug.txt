@@ -1,0 +1,18 @@
+[dpr 1/1] DeepBaseRun/DeepBaseRun.dpr CONFIG=DeepBaseRun.dproj BUILD_EXIT=0 RES_SOURCE=rc RES_PLACEHOLDER=0 HINT=9 WARN=0
+  RES_DETAIL DeepBaseRun.res bytes=1416 sha256=ddedd8fd1d76a6565b5da35a3f0ece31f547aabe65cf64d0194bc2b6be15c50b proofs=VERSIONINFO,ICON:DeepBase.ico tool=rc.exe
+[dpk 1/3] DeepBaseCore.dpk CONFIG=DeepBaseCore.dproj BUILD_EXIT=0 RES_SOURCE=rc RES_PLACEHOLDER=0 HINT=31 WARN=1
+  RES_DETAIL DeepBaseCore.res bytes=724 sha256=edbd85676ec3fb08145e74343e4d56210942713cdbf0f744d0fd07e40bf60b10 proofs=VERSIONINFO tool=rc.exe
+[dpk 2/3] DeepBaseFMX.dpk CONFIG=DeepBaseFMX.dproj BUILD_EXIT=1 RES_SOURCE=rc RES_PLACEHOLDER=0 HINT=31 WARN=1
+  RES_DETAIL DeepBaseFMX.res bytes=716 sha256=94fae284d7c83124e04053e393ed27357d609427876b78712bfc170a8cdd0654 proofs=VERSIONINFO tool=rc.exe
+  DeepBaseFMX.dpk 编译失败：Error: E1026 File not found: 'DeepBaseCore.otares'
+[dpk 3/3] dclDeepBaseVCL.dpk CONFIG=dclDeepBaseVCL.dproj BUILD_EXIT=1 RES_SOURCE=rc RES_PLACEHOLDER=0 HINT=31 WARN=1
+  RES_DETAIL dclDeepBaseVCL.res bytes=740 sha256=5a4993dffaf5802851072bb3f82d35c535206d6d88fd48b16e21a39fa8e36259 proofs=VERSIONINFO tool=rc.exe
+  dclDeepBaseVCL.dpk 编译失败：Error: E1026 File not found: 'DeepBaseCore.otares'
+编译门禁统计：DPR总数=1 成功=1 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：DPK总数=3 成功=1 失败=2 被跳过=0 失败子路径=0
+编译门禁统计：判定面=4 已跟踪=112 清单来源=named .res生成=4 占位资源工程=0 编译器=dcc64.exe 陈旧DCU清理=0
+编译门禁统计：编译噪声 Hint=102 Warning=3 按码=H2077=49,H2164=45,H2219=7,W1000=3,H2443=1
+编译门禁失败：2 个工程编译不过
+  DeepBaseFMX.dpk EXIT=1  Error: E1026 File not found: 'DeepBaseCore.otares'
+  dclDeepBaseVCL.dpk EXIT=1  Error: E1026 File not found: 'DeepBaseCore.otares'
+DEBUG_EXIT=1
