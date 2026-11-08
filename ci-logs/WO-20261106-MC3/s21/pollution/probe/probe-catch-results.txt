@@ -1,0 +1,19 @@
+A-1 补充捕获探针（异常实文）
+配置: ①默认 / ②b -$R+ ; 探针 A/B 均带 try..except
+
+[01-gate-default ACatch] CMP_EXIT=0 RUN_EXIT=0
+  STDOUT: COMPILER_RANGE_CHECK=OFF
+ASSIGN=OK OVERLAY_HEX=FFFFFF10
+  CMPMSG: D:\_Progs\02Business\DeepBase\ci-logs\WO-20261106-MC3\s21\pollution\probe\ProbeOverlayACatch.dpr(18) Warning: W1012 Constant expression violates subrange bounds
+[01-gate-default BCatch] CMP_EXIT=0 RUN_EXIT=0
+  STDOUT: COMPILER_RANGE_CHECK=OFF
+ASSIGN=OK OVERLAY_HEX=FFFFFF10
+  CMPMSG: 
+[02b-semantic-R+ ACatch] CMP_EXIT=0 RUN_EXIT=0
+  STDOUT: COMPILER_RANGE_CHECK=ON
+ASSIGN=EXCEPTION CLASS=ERangeError MSG=Range check error
+  CMPMSG: D:\_Progs\02Business\DeepBase\ci-logs\WO-20261106-MC3\s21\pollution\probe\ProbeOverlayACatch.dpr(18) Warning: W1012 Constant expression violates subrange bounds
+[02b-semantic-R+ BCatch] CMP_EXIT=0 RUN_EXIT=0
+  STDOUT: COMPILER_RANGE_CHECK=ON
+ASSIGN=OK OVERLAY_HEX=FFFFFF10
+  CMPMSG: 

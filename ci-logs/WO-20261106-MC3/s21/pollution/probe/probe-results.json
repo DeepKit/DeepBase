@@ -1,0 +1,196 @@
+[
+  {
+    "cfg": "01-gate-default",
+    "cfg_args": [],
+    "cfg_desc": "门禁面：check_build.js 直调 dcc64，无任何范围检查开关",
+    "probe": "ProbeOverlayA.dpr",
+    "compile_args": [
+      "-Q",
+      "-B",
+      "-CC",
+      "-ED:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\01-gate-default_ProbeOverlayA",
+      "-N0D:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\01-gate-default_ProbeOverlayA",
+      "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayA.dpr"
+    ],
+    "compile_exit": 0,
+    "compile_stdout": "Embarcadero Delphi for Win64 compiler version 37.0\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\nD:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayA.dpr(21) Warning: W1012 Constant expression violates subrange bounds\n26 lines, 0.09 seconds, 189620 bytes code, 66572 bytes data.\n",
+    "compile_stderr": "",
+    "exe_exists": true,
+    "exe_sha256": "ce54af0ebe2ecdbd6574fb064a60ed1bdf0c760683825848ce4de3a750eecfe8",
+    "run_exit": 0,
+    "run_stdout": "COMPILER_RANGE_CHECK=OFF\nASSIGN=OK\nOVERLAY_HEX=FFFFFF10\n",
+    "run_stderr": ""
+  },
+  {
+    "cfg": "01-gate-default",
+    "cfg_args": [],
+    "cfg_desc": "门禁面：check_build.js 直调 dcc64，无任何范围检查开关",
+    "probe": "ProbeOverlayB.dpr",
+    "compile_args": [
+      "-Q",
+      "-B",
+      "-CC",
+      "-ED:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\01-gate-default_ProbeOverlayB",
+      "-N0D:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\01-gate-default_ProbeOverlayB",
+      "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayB.dpr"
+    ],
+    "compile_exit": 0,
+    "compile_stdout": "Embarcadero Delphi for Win64 compiler version 37.0\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\n23 lines, 0.09 seconds, 189620 bytes code, 66572 bytes data.\n",
+    "compile_stderr": "",
+    "exe_exists": true,
+    "exe_sha256": "28de855296444b74ed8041b269b1bba6be4546c191c6c92ece60163f90cc6669",
+    "run_exit": 0,
+    "run_stdout": "COMPILER_RANGE_CHECK=OFF\nASSIGN=OK\nOVERLAY_HEX=FFFFFF10\n",
+    "run_stderr": ""
+  },
+  {
+    "cfg": "02a-literal-VR+",
+    "cfg_args": [
+      "-VR+"
+    ],
+    "cfg_desc": "裁定件字面：加 -VR+",
+    "probe": "ProbeOverlayA.dpr",
+    "compile_args": [
+      "-Q",
+      "-B",
+      "-CC",
+      "-ED:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\02a-literal-VR+_ProbeOverlayA",
+      "-N0D:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\02a-literal-VR+_ProbeOverlayA",
+      "-VR+",
+      "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayA.dpr"
+    ],
+    "compile_exit": 0,
+    "compile_stdout": "Embarcadero Delphi for Win64 compiler version 37.0\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\nD:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayA.dpr(21) Warning: W1012 Constant expression violates subrange bounds\n26 lines, 0.11 seconds, 189620 bytes code, 66572 bytes data.\n",
+    "compile_stderr": "",
+    "exe_exists": true,
+    "exe_sha256": "ce54af0ebe2ecdbd6574fb064a60ed1bdf0c760683825848ce4de3a750eecfe8",
+    "run_exit": 0,
+    "run_stdout": "COMPILER_RANGE_CHECK=OFF\nASSIGN=OK\nOVERLAY_HEX=FFFFFF10\n",
+    "run_stderr": ""
+  },
+  {
+    "cfg": "02a-literal-VR+",
+    "cfg_args": [
+      "-VR+"
+    ],
+    "cfg_desc": "裁定件字面：加 -VR+",
+    "probe": "ProbeOverlayB.dpr",
+    "compile_args": [
+      "-Q",
+      "-B",
+      "-CC",
+      "-ED:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\02a-literal-VR+_ProbeOverlayB",
+      "-N0D:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\02a-literal-VR+_ProbeOverlayB",
+      "-VR+",
+      "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayB.dpr"
+    ],
+    "compile_exit": 0,
+    "compile_stdout": "Embarcadero Delphi for Win64 compiler version 37.0\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\n23 lines, 0.14 seconds, 189620 bytes code, 66572 bytes data.\n",
+    "compile_stderr": "",
+    "exe_exists": true,
+    "exe_sha256": "c7e0192a6f42b97a2f5ebe3b5a1b4960485bc8ed974dbeb564848f52988f4b8a",
+    "run_exit": 0,
+    "run_stdout": "COMPILER_RANGE_CHECK=OFF\nASSIGN=OK\nOVERLAY_HEX=FFFFFF10\n",
+    "run_stderr": ""
+  },
+  {
+    "cfg": "02b-semantic-R+",
+    "cfg_args": [
+      "-$R+"
+    ],
+    "cfg_desc": ".dproj DCC_RangeChecking=true 的真实等价开关",
+    "probe": "ProbeOverlayA.dpr",
+    "compile_args": [
+      "-Q",
+      "-B",
+      "-CC",
+      "-ED:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\02b-semantic-R+_ProbeOverlayA",
+      "-N0D:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\02b-semantic-R+_ProbeOverlayA",
+      "-$R+",
+      "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayA.dpr"
+    ],
+    "compile_exit": 0,
+    "compile_stdout": "Embarcadero Delphi for Win64 compiler version 37.0\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\nD:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayA.dpr(21) Warning: W1012 Constant expression violates subrange bounds\n26 lines, 0.09 seconds, 189668 bytes code, 66572 bytes data.\n",
+    "compile_stderr": "",
+    "exe_exists": true,
+    "exe_sha256": "09dece0f6e7e8a7a4666e9a91e474c07d1c55473d57bbef57e4b7404798187a8",
+    "run_exit": 1,
+    "run_stdout": "COMPILER_RANGE_CHECK=ON\n",
+    "run_stderr": "Exception ERangeError in module ProbeOverlayA.exe at 000000000002B7F7.\nRange check error.\n\n"
+  },
+  {
+    "cfg": "02b-semantic-R+",
+    "cfg_args": [
+      "-$R+"
+    ],
+    "cfg_desc": ".dproj DCC_RangeChecking=true 的真实等价开关",
+    "probe": "ProbeOverlayB.dpr",
+    "compile_args": [
+      "-Q",
+      "-B",
+      "-CC",
+      "-ED:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\02b-semantic-R+_ProbeOverlayB",
+      "-N0D:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\02b-semantic-R+_ProbeOverlayB",
+      "-$R+",
+      "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayB.dpr"
+    ],
+    "compile_exit": 0,
+    "compile_stdout": "Embarcadero Delphi for Win64 compiler version 37.0\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\n23 lines, 0.08 seconds, 189620 bytes code, 66572 bytes data.\n",
+    "compile_stderr": "",
+    "exe_exists": true,
+    "exe_sha256": "4fa9a641aebd9b1bd0cfe27d21336bafa238d09783f16684e50fb6c63a400129",
+    "run_exit": 0,
+    "run_stdout": "COMPILER_RANGE_CHECK=ON\nASSIGN=OK\nOVERLAY_HEX=FFFFFF10\n",
+    "run_stderr": ""
+  },
+  {
+    "cfg": "01b-explicit-R-",
+    "cfg_args": [
+      "-$R-"
+    ],
+    "cfg_desc": "对照：显式关闭，验证配置①默认就是 R-",
+    "probe": "ProbeOverlayA.dpr",
+    "compile_args": [
+      "-Q",
+      "-B",
+      "-CC",
+      "-ED:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\01b-explicit-R-_ProbeOverlayA",
+      "-N0D:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\01b-explicit-R-_ProbeOverlayA",
+      "-$R-",
+      "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayA.dpr"
+    ],
+    "compile_exit": 0,
+    "compile_stdout": "Embarcadero Delphi for Win64 compiler version 37.0\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\nD:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayA.dpr(21) Warning: W1012 Constant expression violates subrange bounds\n26 lines, 0.09 seconds, 189620 bytes code, 66572 bytes data.\n",
+    "compile_stderr": "",
+    "exe_exists": true,
+    "exe_sha256": "c1844bf5dc1c950d11631ecc48641db8bc175da90437a5e7f0dc4f686166ffb3",
+    "run_exit": 0,
+    "run_stdout": "COMPILER_RANGE_CHECK=OFF\nASSIGN=OK\nOVERLAY_HEX=FFFFFF10\n",
+    "run_stderr": ""
+  },
+  {
+    "cfg": "01b-explicit-R-",
+    "cfg_args": [
+      "-$R-"
+    ],
+    "cfg_desc": "对照：显式关闭，验证配置①默认就是 R-",
+    "probe": "ProbeOverlayB.dpr",
+    "compile_args": [
+      "-Q",
+      "-B",
+      "-CC",
+      "-ED:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\01b-explicit-R-_ProbeOverlayB",
+      "-N0D:\\_Progs\\02Business\\DeepBase\\.tmp\\s21\\probe-out\\01b-explicit-R-_ProbeOverlayB",
+      "-$R-",
+      "D:\\_Progs\\02Business\\DeepBase\\ci-logs\\WO-20261106-MC3\\s21\\pollution\\probe\\ProbeOverlayB.dpr"
+    ],
+    "compile_exit": 0,
+    "compile_stdout": "Embarcadero Delphi for Win64 compiler version 37.0\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\n23 lines, 0.09 seconds, 189620 bytes code, 66572 bytes data.\n",
+    "compile_stderr": "",
+    "exe_exists": true,
+    "exe_sha256": "03b386d090f24853417c915af26bf2cdf300a6903e1617d2ed129f48a682b84b",
+    "run_exit": 0,
+    "run_stdout": "COMPILER_RANGE_CHECK=OFF\nASSIGN=OK\nOVERLAY_HEX=FFFFFF10\n",
+    "run_stderr": ""
+  }
+]
