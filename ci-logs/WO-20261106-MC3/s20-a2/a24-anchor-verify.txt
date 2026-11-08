@@ -1,0 +1,70 @@
+# A-2.4 可核锚点：等价重放逐件校验（主仓内可直接复跑）
+# 生成时间 2026-11-08 11:49:13 +0800
+fatal: path '"$p"' does not exist in '5bcdb4f8'
+fatal: path '"$p"' does not exist in 'b86c7df0'
+# 命令：git diff --name-only a0902138 5bcdb4f8 | while read p; do a=5bcdb4f8:"$p"; b=b86c7df0:"$p"; [ "$a" = "$b" ] || echo MISMATCH; done
+
+ref wo/WO-20261106-MC3-s20-candidate = 9891e1e5bc2f4b6dec55ceac3767f007c6f37f20
+base a0902138 = a0902138b303460fb0bdf6ea5a1bd2b04c675b82
+candidate b86c7df0 = b86c7df08aaa78e1178c953fedc0e2e4a4f716ad
+replay 5bcdb4f8 = 5bcdb4f82d105f8ac4437dbdb177980a54112020
+
+## 逐件 blob 比对（5bcdb4f8 vs b86c7df0，差异面 56 件）
+EQUAL    b53aea5a64dc  09_工程脚本/build-gate/check_build.js
+EQUAL    090aeddab124  09_工程脚本/encoding-gate/check_pas_encoding.js
+EQUAL    d1aaf3d31c24  09_工程脚本/eol-gate/check_eol.js
+EQUAL    6515604d6341  09_工程脚本/gate-scan-manifest.json
+EQUAL    f314b50b43c5  09_工程脚本/gate-scan.js
+EQUAL    6dea286761f0  Core/DeepBase.Authorization.pas
+EQUAL    539dcaa2e8e9  Core/DeepBase.HB.Core.pas
+EQUAL    1f5d48111276  Core/DeepBase.Serialization.pas
+EQUAL    3ca937c869fe  Core/DeepBase.WorkerQueue.pas
+EQUAL    3380e6bcc566  Features/DeepBase.AntiTamper.pas
+EQUAL    4afb3f1f7bf3  Features/DeepBase.Unlock.pas
+EQUAL    39a93c5385c4  Governance/DeepBase.Governance.GateResolver.pas
+EQUAL    a73b7e404a04  Governance/DeepBase.Governance.Lifecycle.pas
+EQUAL    f4972f6a9128  Governance/DeepBase.Governance.ProjectionResolver.pas
+EQUAL    7da42f0f6b9b  Scripts/run_tests.ps1
+EQUAL    cf3d7c49d984  Tests/DeepBaseTests.dpr
+EQUAL    2dcec78535ba  Tests/Test.DeepBase.Authorization.pas
+EQUAL    1906b515e2ec  Tests/Test.DeepBase.HBThemeListenerIdentity.pas
+EQUAL    509024faee97  Tests/Test.DeepBase.MC3.S13.D5Injection.pas
+EQUAL    f16ec02fb248  Tests/Test.DeepBase.Unlock.pas
+EQUAL    bd9408944db1  Tests/Test.DeepBase.WorkerQueue.pas
+EQUAL    2e20abfac65f  Tools/UniPublisher/Core/Publisher.Issuer.pas
+EQUAL    2b6ab8b81198  Tools/UniPublisher/Core/Publisher.Manifest.pas
+EQUAL    ee86b19af4c3  Tools/UniPublisher/Core/Publisher.Targets.pas
+EQUAL    b307bb7e4130  Tools/UniPublisher/DeepPublisher.dpr
+EQUAL    30ea3c4e4965  Tools/UniPublisher/DeepPublisher.manifest
+EQUAL    04a962ea90d9  Tools/UniPublisher/Forms/DeepPublisher.MainForm.pas
+EQUAL    ba3420849630  Tools/UniPublisher/UniPublisher.rc
+EQUAL    c6220d2e5f6e  Tools/UnlockRoundTrip/UnlockRoundTrip.dpr
+EQUAL    5739a9b1f524  VCL/DeepBase.VCL.UnlockDialog.pas
+EQUAL    74f88c0e5b78  ci-logs/WO-20261106-MC3/s19/attachments/ReleaseProbe.dpr.template
+EQUAL    722a43122e4e  ci-logs/WO-20261106-MC3/s19/attachments/collect-a1.ps1.template
+EQUAL    e47c8d446be8  ci-logs/WO-20261106-MC3/s19/attachments/scan-compare.js.template
+EQUAL    5f282702bb03  ci-logs/WO-20261106-MC3/s19/d4-formA.xml
+EQUAL    7d893a7e8a26  ci-logs/WO-20261106-MC3/s19/d4-formB-eof.txt
+EQUAL    5f282702bb03  ci-logs/WO-20261106-MC3/s19/d4-formB.xml
+EQUAL    6c56869c012e  ci-logs/WO-20261106-MC3/s19/d4-locate-hang.txt
+EQUAL    f35846941a21  ci-logs/WO-20261106-MC3/s19/p01-ab-norc-project.txt
+EQUAL    3723d900a30e  ci-logs/WO-20261106-MC3/s19/p01-brcc32-probe.txt
+EQUAL    1ea7c9139a1c  ci-logs/WO-20261106-MC3/s19/p01-clean-checkout.txt
+EQUAL    a243dcb579c9  ci-logs/WO-20261106-MC3/s19/p01-debug-build.txt
+EQUAL    c7d8459bc553  ci-logs/WO-20261106-MC3/s19/p01-dual-config-build.txt
+EQUAL    2e6a449810b0  ci-logs/WO-20261106-MC3/s19/p01-negative-cases.txt
+EQUAL    8e7e5e87115f  ci-logs/WO-20261106-MC3/s19/p01-release-define-behavior.txt
+EQUAL    6e200f11493a  ci-logs/WO-20261106-MC3/s19/p01-release-define-equivalence.txt
+EQUAL    802f162c6357  ci-logs/WO-20261106-MC3/s19/p01-release-define-rerun.txt
+EQUAL    f0e37cb6388e  ci-logs/WO-20261106-MC3/s19/p01-release-define.txt
+EQUAL    de8bb6224dae  ci-logs/WO-20261106-MC3/s19/p02-build.txt
+EQUAL    37453df6c868  ci-logs/WO-20261106-MC3/s19/p02-roundtrip.txt
+EQUAL    fad240f40fc9  ci-logs/WO-20261106-MC3/s19/p1-d4-attempt.txt
+EQUAL    33f9d0ed06f6  ci-logs/WO-20261106-MC3/s19/p1-d4-run.txt
+EQUAL    272da80b539d  ci-logs/WO-20261106-MC3/s19/p11-scan-consistency.txt
+EQUAL    d729ea2f1bf4  ci-logs/WO-20261106-MC3/s19/p13-scan-surface.txt
+EQUAL    d0c3e6e67f11  ci-logs/WO-20261106-MC3/s19/p14-delivery-face.txt
+EQUAL    3462fa41fe57  ci-logs/WO-20261106-MC3/s19/p2-4hex-and-scope.txt
+EQUAL    80b86c013663  ci-logs/WO-20261106-MC3/s19/s19-baseline.txt
+
+合计=56 EQUAL=56 MISMATCH=0

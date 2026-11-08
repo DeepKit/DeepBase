@@ -1,0 +1,40 @@
+[dpr 1/2] Tests/DeepBaseTests.dpr CONFIG=DeepBaseTests.dproj BUILD_EXIT=1 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=188 WARN=3
+  Tests/DeepBaseTests.dpr 编译失败：D:\_Progs\02Business\DeepBase\.tmp\s20-base\VCL\DeepBase.VCL.HB.VirtualList.pas(31) Fatal: F2613 Unit 'DeepBase.HB.Selection.Types' not found.
+[dpr 2/2] Tests/Integration/DeepBaseIntegrationTests.dpr CONFIG=default BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=68 WARN=0
+[dpk 1/25] DeepBaseCore.dpk CONFIG=DeepBaseCore.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=18 WARN=0
+[dpk 2/25] DeepBaseServices.dpk CONFIG=DeepBaseServices.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=8 WARN=2
+[dpk 3/25] DeepAxis.dpk CONFIG=DeepAxis.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=11 WARN=4
+[dpk 4/25] DeepBaseBrowser.dpk CONFIG=DeepBaseBrowser.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=18 WARN=4
+[dpk 5/25] DeepBaseCommerce.dpk CONFIG=DeepBaseCommerce.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=8 WARN=2
+[dpk 6/25] DeepBasePlatform.dpk CONFIG=DeepBasePlatform.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=18 WARN=6
+[dpk 7/25] DeepBaseDataPlatform.dpk CONFIG=DeepBaseDataPlatform.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=21 WARN=8
+[dpk 8/25] DeepBaseLLM.dpk CONFIG=DeepBaseLLM.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=21 WARN=6
+[dpk 9/25] DeepBaseIntentClarification.dpk CONFIG=DeepBaseIntentClarification.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=21 WARN=6
+[dpk 10/25] DeepBaseInference.dpk CONFIG=DeepBaseInference.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=8 WARN=2
+[dpk 11/25] DeepBaseSpeechCore.dpk CONFIG=DeepBaseSpeechCore.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=9 WARN=2
+[dpk 12/25] DeepBaseFeatures.dpk CONFIG=DeepBaseFeatures.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=35 WARN=10
+[dpk 13/25] DeepBaseFMX.dpk CONFIG=DeepBaseFMX.dproj BUILD_EXIT=0 RES_SOURCE=placeholder RES_PLACEHOLDER=1 HINT=47 WARN=20
+[dpk 14/25] DeepBasePersistence.dpk CONFIG=DeepBasePersistence.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=24 WARN=2
+[dpk 15/25] DeepBaseGovernance.dpk CONFIG=DeepBaseGovernance.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=37 WARN=6
+[dpk 16/25] DeepBaseSpeechASR.dpk CONFIG=DeepBaseSpeechASR.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=11 WARN=2
+[dpk 17/25] DeepBaseSpeechTTS.dpk CONFIG=DeepBaseSpeechTTS.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=10 WARN=2
+[dpk 18/25] DeepBaseSpeechVoice.dpk CONFIG=DeepBaseSpeechVoice.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=9 WARN=2
+[dpk 19/25] DeepBaseSpeechWake.dpk CONFIG=DeepBaseSpeechWake.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=10 WARN=2
+[dpk 20/25] DeepBaseVCL.dpk CONFIG=DeepBaseVCL.dproj BUILD_EXIT=1 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=49 WARN=11
+  DeepBaseVCL.dpk 编译失败：VCL\DeepBase.VCL.HB.Grid.pas(40) Fatal: F2613 Unit 'DeepBase.HB.DataState.Types' not found.
+[dpk 21/25] Examples/PluginExample/SamplePluginPkg.dpk CONFIG=default BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=0 WARN=0
+[dpk 22/25] Tests/Regression/R7P4Probe.dpk CONFIG=default BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=0 WARN=2
+[dpk 23/25] dclDeepBaseCore.dpk CONFIG=dclDeepBaseCore.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=0 WARN=0
+[dpk 24/25] dclDeepBaseFMX.dpk CONFIG=dclDeepBaseFMX.dproj BUILD_EXIT=0 RES_SOURCE=none RES_PLACEHOLDER=0 HINT=47 WARN=20
+[dpk 25/25] dclDeepBaseVCL.dpk CONFIG=dclDeepBaseVCL.dproj BUILD_EXIT=1 RES_SOURCE=placeholder RES_PLACEHOLDER=1 HINT=49 WARN=11
+  dclDeepBaseVCL.dpk 编译失败：VCL\DeepBase.VCL.HB.Grid.pas(40) Fatal: F2613 Unit 'DeepBase.HB.DataState.Types' not found.
+编译门禁统计：DPR总数=2 成功=1 失败=1 被跳过=0 失败子路径=0
+编译门禁统计：DPK总数=25 成功=23 失败=2 被跳过=0 失败子路径=0
+编译门禁统计：判定面=27 已跟踪=100 清单来源=manifest:T0-生产契约面.txt .res生成=0 占位资源工程=2 资源预生成=3 编译器=dcc64.exe 陈旧DCU清理=0
+编译门禁统计：资源预生成面（tracked .rc 全仓，与判定面正交）=Tools/CLI/DeepBase.dpr <- DeepBase.rc,Tools/SeedTool/SeedTool.dpr <- SeedTool.rc,Tools/Tray/DeepBaseTray.dpr <- DeepBaseTray.rc
+编译门禁统计：占位资源（RES_PLACEHOLDER=1，资源链未验证）=DeepBaseFMX.dpk,dclDeepBaseVCL.dpk
+编译门禁统计：编译噪声 Hint=745 Warning=135 按码=H2077=403,H2443=157,H2219=137,W1033=77,H2164=43,W1010=12,W1050=10,W1073=10,W1000=7,W1024=7,W1035=7,H2269=5,W1036=4,W1057=1
+编译门禁失败：3 个工程编译不过
+  Tests/DeepBaseTests.dpr EXIT=1  D:\_Progs\02Business\DeepBase\.tmp\s20-base\VCL\DeepBase.VCL.HB.VirtualList.pas(31) Fatal: F2613 Unit 'DeepBase.HB.Selection.Types' not found.
+  DeepBaseVCL.dpk EXIT=1  VCL\DeepBase.VCL.HB.Grid.pas(40) Fatal: F2613 Unit 'DeepBase.HB.DataState.Types' not found.
+  dclDeepBaseVCL.dpk EXIT=1  VCL\DeepBase.VCL.HB.Grid.pas(40) Fatal: F2613 Unit 'DeepBase.HB.DataState.Types' not found.

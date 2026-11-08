@@ -1,0 +1,19 @@
+提交	条数	按码	提交日期	标题
+e80688d467d2f8d1305f99e63f7d5dbfe09ebdf1	216	H2164=216	2026-10-11 19:40:48 +0800	AutoFix: 新增CrashDumper一级故障现场栈捕获, Install统一接入
+7516962d5797bd319dad9dc9d41267dc67ce78de	132	H2219=44,H2077=88	2025-11-30 15:50:08 +0800	对齐任务文档，更新阶段统计和日期
+47d8d299f7c6f7824cb0d7b56b8ef9b1eac28c5b	88	H2077=88	2026-09-25 21:20:37 +0800	fix(core): A2-12 日志队列容量上限+丢弃计数，并修复停机排干短路
+5992abf660ddaa9ba02e664cf2878bfb470af69b	72	H2164=72	2026-10-31 14:24:28 +0800	refactor(autofix): WO-20261031-DeepSync-AUTOFIX-DIFF — 处理器加固按硬约束收敛
+ca3364ee55fdd243fc5985bc896ec051e6018968	44	H2077=44	2026-05-09 00:04:32 +0800	refactor: rename UniBase -> DeepBase, fix compilation errors
+ce010339d162bbb8bee1668522202182c4acf085	24	W1000=24	2026-05-17 08:18:28 +0800	autofix-runtime-errors: Phase 1-5 全部完成 (28 任务)
+dfa6b130789e944f623ace10a432a5520b06c070	23	H2164=22,H2443=1	2026-07-15 09:01:06 +0800	fix: REVIEW5-R2/R3 审阅修复闭环 + 异常悬垂(BUG-438/439) + 编译健康(BUG-446~448) + LLM 模板提取
+4266417792d500b6063f851b4555c22a5323126a	22	H2077=22	2025-12-18 07:11:27 +0800	feat: 深度代码审查与安全加固，修复71个安全漏洞，新增10项优化任务
+cd20ddc654075403f13311d051241bfcdded7ad2	22	H2077=22	2026-05-16 20:09:32 +0800	fix: round1 + round2 quality fixes (40+ delivered, 157+ items addressed)
+c44e4e250d7c8c1d715a58bc09e9dac7886953d8	22	H2164=22	2025-12-08 16:48:37 +0800	feat: FMX自动更新、电商/聊天模板、DB驱动、UI主题、云存储；修复9个Bug
+8093e857b4fa21712cf95e206154d92d31e4e55b	22	H2077=22	2026-06-15 00:21:28 +0800	feat: implement docs 32-36 data platform (v0.7)
+df7147aa0dfab7738efb67afea9d1ac0b5c09023	22	H2164=22	2025-12-11 23:37:41 +0800	PUBL-105/107/108: 发布目标系统、测试中心、5个工具项目AboutFrame集成规划文档
+99ec1e70ee7c0be868e15fdcab369f1b53934f44	8	H2164=3,H2077=5	2026-09-04 15:22:04 +0800	feat(hb): implement HB runtime contract, touchpoint telemetry engine, and 7-step lifecycle pipeline
+4fd996cce2fb2f219c39697a4ab85ba89d938a12	7	H2164=3,H2077=4	2026-10-20 22:21:29 +0800	test(hb): WO-20261019-HB-UISHELL-001 P5-R3 交付 — UIA 读写/生命周期、成熟输入路径、可见帧测量与双进程收口
+4a095b08f4f7bb626ac08dd0f66d841ed272d08a	3	H2443=3	2026-05-03 15:35:02 +0800	fix(payment,doqry,webapi): close signing gap and harden pooling/cors
+0f1f6408b90523b7ebae45e90200ca285e904ad3	2	W1000=2	2026-09-05 15:06:43 +0800	test(hb): add performance gates 1-6 benchmarks and cold-start probe (WO-20260905-002 Task A)
+d5889a7374609071a06115aaba823f35af737eaa	1	W1024=1	2026-09-05 16:53:23 +0800	feat(hb): align FMX lifecycle with Core THbLifecycleState SSOT (WO-20260905-002 Task B)
+NONE	1	H2077=1		

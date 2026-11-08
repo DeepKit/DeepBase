@@ -1,0 +1,53 @@
+# A-2.2 本轮 H2077 +24 逐条归因（结论：不是 D1/D2/D3 的贡献，是候选链 §13 B1 的继承面）
+# 生成时间见下方各次实测；门禁脚本：三棵树用同一份（9891e1e5 的 check_build.js，含 --noise-detail）
+
+## 一、三点实测（同一个工程、同一个门禁、同一份清单、同一份 .rc 形态）
+
+| 树 | 提交 | DeepBaseCore.dpk HINT | H2077 | H2164 | H2219 | W1000 |
+|---|---|---|---|---|---|---|
+| 纯 master | a0902138 | 30 | 13 | 15 | 2 | 1 |
+| 重放基线（master+候选56件，**无任何 S20 提交**） | 5bcdb4f8 | **31** | **14** | 15 | 2 | 1 |
+| S20 头部 | 9891e1e5 | 31 | 14 | 15 | 2 | 1 |
+
+⇒ 候选面一进来 H2077 就已经是 14；S20 三个提交（2f8b78e4→9891e1e5）把它从 14 改到 14，**贡献 0**。
+
+（测量口径披露：5bcdb4f8 与 ced004b 两棵测量树的 Tools/SeedTool/SeedTool.rc、Tests/DeepBaseTests.rc
+临时换成了修复后的版本——资源脚本不参与 Pascal 语义分析，不产生 Hint；不换则门禁的资源预生成面
+在修复前的 `.rc` 上 fail-closed，整轮跑不起来。产品 .pas/.dpr/.dpk 源码零改动。）
+
+## 二、全量 T0 集合差（每一条 Hint/Warning 的原文按「码+文件(行)+符号」归一化后做多重集比较）
+
+| 树 | 条目 | Hint | H2077 |
+|---|---|---|---|
+| 纯 master a0902138 | 1683 | 1515 | 721 |
+| S20 头部 9891e1e5 | 1707 | 1539 | 745 |
+
+差集（归一化后）：
+
+| 条数 | 条目 | 判定 |
+|---|---|---|
+| **+24** | `H2077 Core/DeepBase.Authorization.pas(1776) Value assigned to 'LClone' never used` | **真实新增**：24 个工程各编译一次该单元 |
+| ±22 | `H2077 ... WorkerQueue.pas 'LElapsed'` 1961 → 2035 | 行号漂移，同一条 Hint，不计增长 |
+| ±10 | `H2077 ... AntiTamper.pas 'IsSecureImageEnabled'` 486 → 529 | 行号漂移，同上 |
+| ±2 | `H2077 ... VCL.UnlockDialog.pas 'TUnlockDialog.Execute'` 343 → 350 | 行号漂移，同上 |
+
+净增 24 = 745 − 721。除这 4 条外，两侧集合完全一致（基线独有 = 只有上述三条漂移的旧行号）。
+
+## 三、24 条指向同一处：文件:符号
+
+- 文件:符号 = `Core/DeepBase.Authorization.pas(1776)` → `LClone`，
+  所在方法 `TAuthorizationManager.SetCurrentUserWithToken`（`Authorization.pas:1726`）。
+- 源码：`LClone := nil;` —— B1/§13 的 caller-owned clone 契约落地时新增的局部变量初始化，
+  该分支后续走 `Exit`，赋的值没被读过 ⇒ H2077。
+- 引入提交：`b9c35065` 2026-11-06 21:51:37 `fix(mc3): §13 A3/B1/B4/B5 + D4/D5 落地（隔离树，禁抬基线）`
+- 这条 Hint 在 24 个工程里各出现 1 次（每个工程编译该单元一次），所以是 24 条而不是 1 条。
+  dpr2（IntegrationTests）/ dpk21（SamplePluginPkg）/ dpk22（R7P4Probe）不编译该单元 ⇒ 恰少 3 个工程。
+
+## 四、结论
+
+1. 「本轮 H2077 +24」在**送审树 vs 纯 master** 这个比较面上成立（745−721=24），但**不能记到 S20 名下**：
+   S20 三项改动（D1 资源链、D2 预生成顺序、D3 密钥 fail-closed）在该单元上零改动，
+   5bcdb4f8 已复现 14/31。
+2. 这 24 条的真实债主是候选链的 `b9c35065`（§13 B1），属**继承债**，与本轮 43 件在制品同期发生。
+3. 若主控要求按「送审树」记账，则责任归属应为「候选链 b86c7df0 带入」，而不是「S20 新增」；
+   S20 若要清零，需在 Authorization.pas 上动源码——那属另一张单，本单不做（§20-A A-3.3 禁顺手消噪）。

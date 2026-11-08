@@ -1,0 +1,48 @@
+W1000	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.ErrorRecorder.pas(521)	24	W1000|521|W1000 Symbol 'EStackOverflow' is deprecated
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.Logging.pas(411)	22	H2077|411|H2077 Value assigned to 'DroppedDelta' never used
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.Logging.pas(790)	22	H2077|790|H2077 Value assigned to 'List' never used
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.Logging.pas(805)	22	H2077|805|H2077 Value assigned to 'List' never used
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.Logging.pas(819)	22	H2077|819|H2077 Value assigned to 'List' never used
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.PluginManager.pas(1125)	22	H2077|1125|H2077 Value assigned to 'TDeepBasePluginManager.IsValidPluginPath' never used
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.Collections.pas(728)	22	H2164|728|H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+H2219	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.Collections.pas(116)	22	H2219|116|H2219 Private symbol 'Evict' declared but never used
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.Manager.Operational.pas(56)	22	H2077|56|H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.Manager.pas(578)	22	H2077|578|H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.StateMachine.pas(867)	22	H2077|867|H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+H2219	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.Cache.pas(181)	22	H2219|181|H2219 Private symbol 'DoEvict' declared but never used
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.FeatureFlags.pas(957)	22	H2077|957|H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.i18n.Gender.pas(583)	22	H2164|583|H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+H2443	Test.DeepBase.DB.DoQry.pas(643)	1	H2443|643|H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+H2443	Test.DeepBase.DB.DoQry.pas(743)	1	H2443|743|H2443 Inline function 'TTask.Run' has not been expanded because unit 'System.Classes' is not specified in USES list
+H2443	Test.DeepBase.DB.DoQry.pas(943)	1	H2443|943|H2443 Inline function 'TTask.Run' has not been expanded because unit 'System.Classes' is not specified in USES list
+H2443	Test.DeepBase.DB.DoQry.pas(1352)	1	H2443|1352|H2443 Inline function 'TTask.Run' has not been expanded because unit 'System.Classes' is not specified in USES list
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\VCL\DeepBase.VCL.HB.VirtualList.pas(1753)	3	H2164|1753|H2164 Variable 'ActionList' is declared but never used in 'THbVirtualList.Paint'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\VCL\DeepBase.VCL.HB.Grid.pas(1289)	3	H2164|1289|H2164 Variable 'Path' is declared but never used in 'THbDataGrid.Paint'
+W1024	Test.DeepBase.HB.Benchmark.pas(458)	1	W1024|458|W1024 Combining signed and unsigned types - widened both operands
+W1000	Test.DeepBase.HB.Benchmark.pas(1202)	1	W1000|1202|W1000 Symbol 'AllocMemSize' is deprecated
+W1000	Test.DeepBase.HB.Benchmark.pas(1213)	1	W1000|1213|W1000 Symbol 'AllocMemSize' is deprecated
+H2077	Test.DeepBase.HB.Benchmark.pas(1350)	1	H2077|1350|H2077 Value assigned to 'AvgMs' never used
+H2077	Test.DeepBase.HB.Benchmark.pas(1348)	1	H2077|1348|H2077 Value assigned to 'P99' never used
+H2077	Test.DeepBase.HB.Benchmark.pas(1345)	1	H2077|1345|H2077 Value assigned to 'P90' never used
+H2077	Test.DeepBase.HB.Benchmark.pas(1344)	1	H2077|1344|H2077 Value assigned to 'P50' never used
+H2077	Test.DeepBase.HB.Benchmark.pas(1341)	1	H2077|1341|H2077 Value assigned to 'TotalElapsedMs' never used
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(625)	24	H2164|625|H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(626)	24	H2164|626|H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(627)	24	H2164|627|H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(628)	24	H2164|628|H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(628)	24	H2164|628|H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(628)	24	H2164|628|H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(629)	24	H2164|629|H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(630)	24	H2164|630|H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(631)	24	H2164|631|H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(632)	24	H2164|632|H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(633)	24	H2164|633|H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+H2164	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.AutoFix.CrashDumper.pas(661)	24	H2164|661|H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+H2077	D:\_Progs\02Business\DeepBase\.tmp\s20-base\Core\DeepBase.SchemaAdapter.Registry.pas(105)	22	H2077|105|H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+H2077	Regression\Test.Regression.BUG009_LoggingRace.pas(196)	1	H2077|196|H2077 Value assigned to 'Parsed' never used
+H2077	Core\DeepBase.Diff.pas(1364)	22	H2077|1364|H2077 Value assigned to 'LTheirIdx' never used
+H2077	Core\DeepBase.Diff.pas(1363)	22	H2077|1363|H2077 Value assigned to 'LOurIdx' never used
+H2077	Core\DeepBase.Diff.pas(1362)	22	H2077|1362|H2077 Value assigned to 'LBaseIdx' never used
+H2164	Core\DeepBase.TestCenter.pas(532)	22	H2164|532|H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+H2077	Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(273)	2	H2077|273|H2077 Value assigned to 'THbFileDisplayStateBackend.BackupCorruptUnlocked' never used
+H2077	Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(336)	2	H2077|336|H2077 Value assigned to 'THbFileDisplayStateBackend.PublishSnapshotUnlocked' never used

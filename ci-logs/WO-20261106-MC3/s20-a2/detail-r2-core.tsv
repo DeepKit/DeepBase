@@ -1,0 +1,32 @@
+DeepBaseCore.dpk	Core\DeepBase.Logging.pas(411)	H2077	Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+DeepBaseCore.dpk	Core\DeepBase.Logging.pas(790)	H2077	Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+DeepBaseCore.dpk	Core\DeepBase.Logging.pas(805)	H2077	Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+DeepBaseCore.dpk	Core\DeepBase.Logging.pas(819)	H2077	Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+DeepBaseCore.dpk	Core\DeepBase.PluginManager.pas(1125)	H2077	Core\DeepBase.PluginManager.pas(1125) Hint: H2077 Value assigned to 'TDeepBasePluginManager.IsValidPluginPath' never used
+DeepBaseCore.dpk	Core\DeepBase.Manager.Operational.pas(56)	H2077	Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+DeepBaseCore.dpk	Core\DeepBase.Manager.pas(578)	H2077	Core\DeepBase.Manager.pas(578) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+DeepBaseCore.dpk	Core\DeepBase.FeatureFlags.pas(957)	H2077	Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+DeepBaseCore.dpk	Core\DeepBase.Collections.pas(728)	H2164	Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+DeepBaseCore.dpk	Core\DeepBase.Collections.pas(116)	H2219	Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+DeepBaseCore.dpk	Core\DeepBase.Diff.pas(1364)	H2077	Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+DeepBaseCore.dpk	Core\DeepBase.Diff.pas(1363)	H2077	Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+DeepBaseCore.dpk	Core\DeepBase.Diff.pas(1362)	H2077	Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+DeepBaseCore.dpk	Core\DeepBase.StateMachine.pas(867)	H2077	Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+DeepBaseCore.dpk	Core\DeepBase.i18n.Gender.pas(583)	H2164	Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+DeepBaseCore.dpk	Core\DeepBase.Authorization.pas(1776)	H2077	Core\DeepBase.Authorization.pas(1776) Hint: H2077 Value assigned to 'LClone' never used
+DeepBaseCore.dpk	Core\DeepBase.TestCenter.pas(532)	H2164	Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+DeepBaseCore.dpk	Core\DeepBase.Cache.pas(181)	H2219	Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.ErrorRecorder.pas(521)	W1000	Core\DeepBase.AutoFix.ErrorRecorder.pas(521) Warning: W1000 Symbol 'EStackOverflow' is deprecated
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(625)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(626)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(627)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(628)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(628)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(628)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(629)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(630)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(631)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(632)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(633)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+DeepBaseCore.dpk	Core\DeepBase.AutoFix.CrashDumper.pas(661)	H2164	Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+DeepBaseCore.dpk	Core\DeepBase.SchemaAdapter.Registry.pas(105)	H2077	Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
