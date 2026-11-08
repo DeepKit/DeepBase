@@ -1,0 +1,4 @@
+﻿RESULT=OK
+ACTION=provision-signing-key
+KEYID=16C94BC06AF74DBCA7F5C25CCD0D054D
+STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json

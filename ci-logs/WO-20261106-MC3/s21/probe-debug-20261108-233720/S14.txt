@@ -1,0 +1,6 @@
+﻿RESULT=OK
+ACTION=verify
+STATUS=Ok
+LEVEL=Share
+VALID_THRU=2026-11 鏈堟湯
+STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261108-233720\profile\AppData\Roaming\.DeepBase_keys.json

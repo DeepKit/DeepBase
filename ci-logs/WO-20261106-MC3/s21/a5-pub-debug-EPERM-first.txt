@@ -1,0 +1,1 @@
+编译门禁失败(fail-closed)：门禁输出面清理失败（残留 .dcp/.bpl 会把未重建的依赖当成已解析，不得继续判定）：D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\build-gate\dcp —— [safe-delete][SAFE_DELETE_BULK_GUARD_ERROR] EPERM: operation not permitted, mkdir 'z:\Temp\codebuddy-safe-delete-bulk\2d3cd6d19bbdc2a4f14d5762248265c3d8e7f5bff9ecdc4ca983313a10631077'

@@ -1,0 +1,174 @@
+W-3 判据 B：新树串行 Debug D4 非绿用例逐例归类（判据面 Debug）
+判据面 = Debug | 基准值 5414 / Success 5330 / Ignored 36 / Failure 16 / Error 32 / root total 5378
+归类来源 = ci-logs/WO-20261106-MC3/s21/d4-a5-self.xml
+归类依据 = 每个 test-case 的 message/failure 实文；本单只归类不修复
+串行窗口 = 01:03:42 CLEAN（A-5 完成 + 三形态结束 + 全机无 DeepBaseTests.exe）
+
+[既有债] Failure  DeepBaseTests.exe/Test/DeepBase/CLI/Interactive/TTestInteractiveCLI/Test_RegisterCommand_WithAlias
+        依据: 断言失败，判据基准面即红（未检出环境依赖特征）
+        实文: Condition is False when True expected. []
+[既有债] Failure  DeepBaseTests.exe/Test/DeepBase/CLI/Interactive/TTestInteractiveCLI/Test_GetCommand_ByAlias
+        依据: 断言失败，判据基准面即红（未检出环境依赖特征）
+        实文: Object is Nil when Not Nil expected.
+[既有债] Failure  DeepBaseTests.exe/Test/DeepBase/CLI/Interactive/TTestInteractiveCLI/Test_BuiltinSet
+        依据: 断言失败，判据基准面即红（未检出环境依赖特征）
+        实文: Expected [myvalue] but got []
+[既有债] Failure  DeepBaseTests.exe/Test/DeepBase/Config/TConfigUploadTests/Canonicalize_Rfc8785NumberVector
+        依据: 断言失败，判据基准面即红（未检出环境依赖特征）
+        实文: Expected [[1e+30,4.5,0.002,1e-27]] but got [[333333333.333333,1e+30,4.5,0.002,1e-27]]
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/Conformance/TTestHbSurfaceVectorsTierB/Test_HBV001_FreeInputTextEntry_OwnsKeyboard_ShortcutSuspension
+        依据: [FireDAC][Phys][SQLite] attempt to write a readonly database（TEMP/DB 落点只读）
+        实文: [FireDAC][Phys][SQLite] ERROR: attempt to write a readonly database
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls/Test_FMXConfigEdit_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls/Test_FMXConfigEdit_ConfigKey
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls/Test_FMXConfigCheckBox_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls/Test_FMXConfigCheckBox_ConfigKey
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls/Test_FMXConfigSpinBox_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls/Test_FMXConfigSpinBox_ConfigKey
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniMaterialEdit_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniMaterialEdit_FloatingLabel
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniMaterialEdit_Validation
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniSearchComboBox_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniSearchComboBox_Search
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniLabeledSwitch_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniChipInput_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniChipInput_AddReDeepMoveChip
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniStarRating_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls/Test_UniStarRating_SetRating
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls/Test_FMXi18nLabel_Create.CreateLabel
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls/Test_FMXi18nLabel_TextKey
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls/Test_FMXi18nButton_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls/Test_FMXi18nButton_TextKey
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls/Test_FMXi18nLabel_RefreshTranslation
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls/Test_FMXi18nButton_RefreshTranslation
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXListView/Test_UniListView_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXListView/Test_UniListView_PullRefresh
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXListView/Test_UniListView_InfiniteScroll
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXListView/Test_UniListView_EmptyState
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXMRUControls/Test_FMXMRUComboBox_Create
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXMRUControls/Test_FMXMRUComboBox_Category
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXMRUControls/Test_FMXMRUComboBox_MaxItems
+        依据: FMX 窗体资源/样式未在测试宿主初始化
+        实文: Resource TForm not found
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/HB/TTestHbBenchmark/BenchmarkTouchpointAggregation_100kRows_LatencyP95Under2ms
+        依据: [FireDAC][Phys][SQLite] attempt to write a readonly database（TEMP/DB 落点只读）
+        实文: [FireDAC][Phys][SQLite] ERROR: attempt to write a readonly database
+[既有债] Failure  DeepBaseTests.exe/Test/DeepBase/HB/TTestHbFont/Test_NoHardcodedSegoeUI_InVclHBUnits
+        依据: VCL HB 单元仍含硬编码 Segoe UI（源码扫描断言）
+        实文: Condition is True when False expected. File DeepBase.VCL.HB.SectionHost.pas must not contain hardcoded 'Segoe UI'
+[既有债] Failure  DeepBaseTests.exe/Test/DeepBase/HB/TTestHbPersistence/Test_Core_AntiPollution_NoFireDACReferences
+        依据: Core uses 子句仍含 1 处 FireDAC 引用（源码扫描断言）
+        实文: Expected [0] but got [1] Core layer uses clauses must have zero references to FireDAC/Database libraries
+[路线B采纳项/夹具缺口] Error    DeepBaseTests.exe/Test/DeepBase/KeyManager/TTestKeyManager/Test_EncryptDecrypt_String
+        依据: S20 D3 fail-closed 已验收：Encrypt 改用 GetActiveKeyForPurpose，测试 SetUp 未预建 kpEncryption ⇒ 显式拒绝。非 S21 新引入
+        实文: No active key for purpose Encryption: keystore locked, key missing or all keys expired (S20 fail-closed, no implicit creation)
+[路线B采纳项/夹具缺口] Error    DeepBaseTests.exe/Test/DeepBase/TTestKeyManagerFormatFailClosed/Test_ValidGCM_Roundtrip
+        依据: S20 D3 fail-closed 已验收：Encrypt 改用 GetActiveKeyForPurpose，测试 SetUp 未预建 kpEncryption ⇒ 显式拒绝。非 S21 新引入
+        实文: No active key for purpose Encryption: keystore locked, key missing or all keys expired (S20 fail-closed, no implicit creation)
+[路线B采纳项/夹具缺口] Error    DeepBaseTests.exe/Test/DeepBase/TTestKeyManagerFormatFailClosed/Test_TamperedMarker_Rejects
+        依据: S20 D3 fail-closed 已验收：Encrypt 改用 GetActiveKeyForPurpose，测试 SetUp 未预建 kpEncryption ⇒ 显式拒绝。非 S21 新引入
+        实文: No active key for purpose Encryption: keystore locked, key missing or all keys expired (S20 fail-closed, no implicit creation)
+[路线B采纳项/夹具缺口] Error    DeepBaseTests.exe/Test/DeepBase/TTestKeyManagerFormatFailClosed/Test_TruncatedPayload_Rejects
+        依据: S20 D3 fail-closed 已验收：Encrypt 改用 GetActiveKeyForPurpose，测试 SetUp 未预建 kpEncryption ⇒ 显式拒绝。非 S21 新引入
+        实文: No active key for purpose Encryption: keystore locked, key missing or all keys expired (S20 fail-closed, no implicit creation)
+[环境依赖] Failure  DeepBaseTests.exe/Test/DeepBase/Performance/TTestConfigPerformance/Benchmark_ConfigWrite
+        依据: 性能阈值/SQLite 只读；串行窗口 CLEAN 后结果与基准同型（非并行污染），数值仍受环境限制
+        实文: Condition is False when True expected. [Config write should exceed 4K ops/sec, got 3462]
+[环境依赖] Failure  DeepBaseTests.exe/Test/DeepBase/Performance/TTestConfigPerformance/Benchmark_ConfigWrite_Batch
+        依据: 性能阈值/SQLite 只读；串行窗口 CLEAN 后结果与基准同型（非并行污染），数值仍受环境限制
+        实文: Condition is False when True expected. [Batch write should exceed 4K effective ops/sec]
+[环境依赖] Failure  DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests/Test_RealBpl_LoadCallUnload
+        依据: R7P4Probe.bpl fixture 缺失：路径硬编码到冻结树 .tmp/mc3-s20/Tests/Regression/
+        实文: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+[环境依赖] Failure  DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests/Test_RealBpl_ReloadAfterUnload
+        依据: R7P4Probe.bpl fixture 缺失：路径硬编码到冻结树 .tmp/mc3-s20/Tests/Regression/
+        实文: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+[环境依赖] Failure  DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests/Test_LoadPlugin_UnsignedFixture_FailClosed
+        依据: R7P4Probe.bpl fixture 缺失：路径硬编码到冻结树 .tmp/mc3-s20/Tests/Regression/
+        实文: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+[环境依赖] Failure  DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests/Test_Contract_Lifecycle_PODOnly
+        依据: R7P4Probe.bpl fixture 缺失：路径硬编码到冻结树 .tmp/mc3-s20/Tests/Regression/
+        实文: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+[环境依赖] Failure  DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests/Test_LoadedBpl_IsLocked_NegativeControl
+        依据: R7P4Probe.bpl fixture 缺失：路径硬编码到冻结树 .tmp/mc3-s20/Tests/Regression/
+        实文: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+[环境依赖] Error    DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests/Test_UnloadedBpl_FileReleasedAndDeletable
+        依据: R7P4Probe.bpl fixture 缺失：路径硬编码到冻结树 .tmp/mc3-s20/Tests/Regression/
+        实文: The specified file was not found [D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+[既有债] Failure  DeepBaseTests.exe/Test/DeepBase/TTestDeepBaseTheme/Test_SavedTheme_Persists
+        依据: 主题持久化 application theme 未成为 current theme
+        实文: Expected [Windows11Dark] but got [system] applied theme should become current theme
+[既有债] Failure  DeepBaseTests.exe/Test/Regression/TBUG324_WorkerQueueCallbackSafetyTest/Test_SaveJob_PreExec_Exception_JobStillCompletes
+        依据: SaveJob 抛异常时 job 落 jsDeadLetter 而非 jsCompleted
+        实文: Expected [jsCompleted] but got [jsDeadLetter] Job should complete despite SaveJob throwing
+[既有债] Failure  DeepBaseTests.exe/Test/Regression/TBUG324_WorkerQueueCallbackSafetyTest/Test_AllCallbacksThrow_JobStateCorrect
+        依据: SaveJob 抛异常时 job 落 jsDeadLetter 而非 jsCompleted
+        实文: Expected [jsCompleted] but got [jsDeadLetter] Job should be completed even when ALL callbacks and storage throw
+[路线B采纳项/夹具缺口] Error    DeepBaseTests.exe/Test/Regression/TBUG327_KeyManagerAEADTest/Test_EmptyPlaintext_GCMRoundtrip
+        依据: S20 D3 fail-closed 已验收：Encrypt 改用 GetActiveKeyForPurpose，测试 SetUp 未预建 kpEncryption ⇒ 显式拒绝。非 S21 新引入
+        实文: No active key for purpose Encryption: keystore locked, key missing or all keys expired (S20 fail-closed, no implicit creation)
+
+=== 汇总 ===
+NONGREEN_TOTAL=53  {'Failure': 16, 'Error': 37}
+  既有债 = 9
+  环境依赖 = 39
+  路线B采纳项/夹具缺口 = 5
+  S21 本单新引入 = 0
+  基准 48 例 = 既有债 9 / 环境依赖 39；本单实测 53 例 = 48 + 5
+  NOT_VERIFIED(并行窗口) = 0：串行窗口 CLEAN 后 3 例时序与基准同型，撤销标注

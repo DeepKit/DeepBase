@@ -1,0 +1,45 @@
+=== S21 W-4 Publisher 跨进程探针（route-B 树 / 单写入者通道）===
+RUN_ID=20261109-003925
+TIME_START=2026-11-09T00:39:25
+EXE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\build-gate\exe-release\Tools_UniPublisher\DeepPublisher.exe
+EXE_SHA256=ED3CE83069F4601BC9CF7C55A9F774FDFAC3810FAA05B66F7C912A5991640EFF
+ISOLATED_PROFILE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile
+STORE_PATH_SEEN_BY_PROCESS=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json
+REAL_PROFILE_STORE=C:\Users\fuyi.it\AppData\Roaming\.DeepBase_keys.json | EXISTS_BEFORE=False
+STORE_ABSENT_AT_START=True
+
+S1 | 未初始化·无密码通道·unlock-check | EXIT=3 | SHA_BEFORE=(absent) | SHA_AFTER=(absent) | KEYS (absent)->(absent) | SIGN_KEYS=(absent) | RESULT=FAIL | REASON=鏈彁渚?--password-stdin | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S2 | 未初始化·有密码·unlock-check | EXIT=4 | SHA_BEFORE=(absent) | SHA_AFTER=(absent) | KEYS (absent)->(absent) | SIGN_KEYS=(absent) | RESULT=FAIL | REASON=瀵嗛挜搴撳皻鏈垵濮嬪寲锛?s 涓嶅瓨鍦級锛涙湰绋嬪簭涓嶄細鍦ㄧ鍙戣矾寰勪笂鑷姩寤哄簱銆? | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S3 | 未初始化·有密码·issue | EXIT=4 | SHA_BEFORE=(absent) | SHA_AFTER=(absent) | KEYS (absent)->(absent) | SIGN_KEYS=(absent) | RESULT=FAIL | REASON=瀵嗛挜搴撳皻鏈垵濮嬪寲锛?s 涓嶅瓨鍦級锛涙湰绋嬪簭涓嶄細鍦ㄧ鍙戣矾寰勪笂鑷姩寤哄簱銆? | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S4 | 未初始化·有密码·provision-signing-key | EXIT=4 | SHA_BEFORE=(absent) | SHA_AFTER=(absent) | KEYS (absent)->(absent) | SIGN_KEYS=(absent) | RESULT=FAIL | REASON=瀵嗛挜搴撳皻鏈垵濮嬪寲锛?s 涓嶅瓨鍦級锛涙湰绋嬪簭涓嶄細鍦ㄧ鍙戣矾寰勪笂鑷姩寤哄簱銆? | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S5 | init-store·只给一行 | EXIT=4 | SHA_BEFORE=(absent) | SHA_AFTER=(absent) | KEYS (absent)->(absent) | SIGN_KEYS=(absent) | RESULT=FAIL | REASON=涓ゆ杈撳叆鐨勪富瀵嗙爜涓嶄竴鑷达紝鎷掔粷鍒濆鍖? | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S6 | init-store·口令过短 | EXIT=4 | SHA_BEFORE=(absent) | SHA_AFTER=(absent) | KEYS (absent)->(absent) | SIGN_KEYS=(absent) | RESULT=FAIL | REASON=涓诲瘑鐮佽繃鐭紙鑷冲皯 12 涓瓧绗︼級锛氬簱閲屾墍鏈夋暟鎹瘑閽ラ兘鐢卞畠娲剧敓锛屽急瀵嗙爜绛変簬娌℃湁鍔犲瘑銆? | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S7 | init-store·两次不一致 | EXIT=4 | SHA_BEFORE=(absent) | SHA_AFTER=(absent) | KEYS (absent)->(absent) | SIGN_KEYS=(absent) | RESULT=FAIL | REASON=涓ゆ杈撳叆鐨勪富瀵嗙爜涓嶄竴鑷达紝鎷掔粷鍒濆鍖? | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S8 | init-store·正常 | EXIT=0 | SHA_BEFORE=(absent) | SHA_AFTER=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A | KEYS (absent)->3 | SIGN_KEYS=0 | RESULT=OK | ACTION=init-store | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S9 | init-store·库已存在 | EXIT=4 | SHA_BEFORE=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A | SHA_AFTER=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A | KEYS 3->3 | SIGN_KEYS=0 | RESULT=FAIL | REASON=瀵嗛挜搴撳凡瀛樺湪锛?s锛夛紝鏈懡浠や笉瑕嗙洊鏃㈡湁搴擄紱濡傞渶閲嶅缓璇峰厛鐢变汉宸ュ浠藉苟绉婚櫎鏃у簱銆? | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S10 | 已建库·错密码·issue | EXIT=4 | SHA_BEFORE=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A | SHA_AFTER=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A | KEYS 3->3 | SIGN_KEYS=0 | RESULT=FAIL | REASON=瀵嗛挜搴撹В閿佸け璐ワ細主密码错误或密钥材料损坏：无法用当前 KEK 解密存量密钥。BCryptDecrypt GCM failed (tag mismatch?): -1073700862 | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S11 | 已建库·无签名密钥·issue | EXIT=5 | SHA_BEFORE=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A | SHA_AFTER=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A | KEYS 3->3 | SIGN_KEYS=0 | RESULT=FAIL | REASON=璇诲彇绛惧悕鍑嵁澶辫触: No active key for purpose Signing: keystore locked, key missing or all keys expired (S20 fail-closed, no implicit creation) | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S12 | 已建库·显式建签名密钥 | EXIT=0 | SHA_BEFORE=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A | SHA_AFTER=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | KEYS 3->4 | SIGN_KEYS=1 | RESULT=OK | ACTION=provision-signing-key | KEYID=16C94BC06AF74DBCA7F5C25CCD0D054D | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S13 | 已建库·有签名密钥·issue | EXIT=0 | SHA_BEFORE=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | SHA_AFTER=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | KEYS 4->4 | SIGN_KEYS=1 | RESULT=OK | ACTION=issue | CODE=DEEPBASE2611S1E45 | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S14 | 独立进程·verify 刚签发的码 | EXIT=0 | SHA_BEFORE=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | SHA_AFTER=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | KEYS 4->4 | SIGN_KEYS=1 | RESULT=OK | ACTION=verify | STATUS=Ok | LEVEL=Share | VALID_THRU=2026-11 鏈堟湯 | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S15 | 独立进程·verify 篡改末位的码 | EXIT=2 | SHA_BEFORE=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | SHA_AFTER=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | KEYS 4->4 | SIGN_KEYS=1 | RESULT=FAIL | ACTION=verify | STATUS=InvalidChecksum | LEVEL=Free | VALID_THRU=1999--1 鏈堟湯 | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S16 | 独立进程·verify 错产品码的码 | EXIT=2 | SHA_BEFORE=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | SHA_AFTER=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | KEYS 4->4 | SIGN_KEYS=1 | RESULT=FAIL | ACTION=verify | STATUS=InvalidFormat | LEVEL=Free | VALID_THRU=1999--1 鏈堟湯 | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S17 | issue·未来月份 | EXIT=0 | SHA_BEFORE=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | SHA_AFTER=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | KEYS 4->4 | SIGN_KEYS=1 | RESULT=OK | ACTION=issue | CODE=DEEPBASE2612F1973 | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+S18 | verify·未来月份的码 | EXIT=2 | SHA_BEFORE=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | SHA_AFTER=2F3F980C8DAE3C65782F0FC43A08B20EAB45563C8B1CBD8F889D7592C5A82124 | KEYS 4->4 | SIGN_KEYS=1 | RESULT=FAIL | ACTION=verify | STATUS=Expired | LEVEL=Free | VALID_THRU=2026-12 鏈堟湯 | STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json | 
+
+ISSUED_CODE=DEEPBASE2611S1E45
+FUTURE_MONTH_CODE=DEEPBASE2612F1973
+STORE_SHA_AFTER_INIT=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A
+STORE_SHA_AFTER_S11=3EF6271FF466D7CD1E3DA00DD86537142BA80D7D9B2F22E6745636F0E648DA6A
+S11_STORE_UNCHANGED_FROM_INIT=True
+REAL_PROFILE_STORE_EXISTS_AFTER=False
+FINAL_KEY_COUNT=4
+FINAL_SIGNING_COUNT=1
+TIME_END=2026-11-09T00:39:44
+
+=== 密钥库 JSON 结构（脱敏：只列 purpose/长度/创建时间，不含密钥材料）===
+KEY purpose=2(kpSigning) id=16C94BC06AF74DBCA7F5C25CCD0D054D | purpose=1 status=1 created=19 expires=19 version=1 data=86
+KEY purpose=3(kpConfig) id=1F08D8BB37BD4F08B6988A33D4788D2C | purpose=1 status=1 created=19 expires=19 version=1 data=86
+KEY purpose=4(kpDatabase) id=9CAD9180619F4D77A639996B328A1F5A | purpose=1 status=1 created=19 expires=19 version=1 data=86
+KEY purpose=5(kpBackup) id=608BD5014F464CC9B1A54230558F0B37 | purpose=1 status=1 created=19 expires=19 version=1 data=86
+SEALED_HEAD_FIELDS=version,kdf,binding

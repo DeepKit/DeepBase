@@ -1,0 +1,30 @@
+# S21 W-1 受控件恢复：三行证据
+# 依据 WO-20261106-MC3-主控-S21单写入者收口-开发乙.md §21.3 W-1 / 裁定件 §4③
+# 生成 2026-11-08 23:1x +0800
+
+MANIFEST_BEFORE_SHA256=f9ce7e469b6b79380c31f41afbbe0c6f793806ee1064332aad7ebf0ccfc4f23c   (341 条 / 344 行 / 33526 B，第三方就地改写态)
+MANIFEST_AFTER_SHA256 =09a4f5893871538244811458fbe2eb3958900f5be088fcb42565895426b5707e   (20 条 / 22 行，git show add7b720:<path> 原文)
+CONSERVE_44_TO_43    =git diff --name-only | wc -l : 44 -> 43 ; hash 1805d2b0163d4225 ; numstat +279/-71 ; staged=0
+
+## 动作顺序（干跑预演在前，覆盖在后）
+1. 先算恢复前 sha256 / 行数 / 字节数，并 cp 到 MANIFEST-s20-merged.txt。
+2. 干跑校验：cmp -s 原件与另存件 EXIT=0；合并清单 sha256sum -c = 341/341 OK。确认 341 条一件不丢。
+3. 才用 `git show add7b720:ci-logs/WO-20261106-MC3/s20/MANIFEST-sha256.txt > MANIFEST-sha256.txt` 恢复原文（未手工重打）。
+4. 恢复后：`git diff --quiet -- <path>` EXIT=0（与 HEAD 版本逐字节一致）；sha256sum -c = 20/20 OK。
+
+## 载体处置
+- 合并版另存：`ci-logs/WO-20261106-MC3/s20/MANIFEST-s20-merged.txt`（341 条，未跟踪新件，不覆盖任何 tracked 文件）。
+- `README-证据分期.md` 按裁定件 §4③ / 工单 §21.2 改写：第一阶段 = 本单采纳路线 B；第二阶段 = 仅作交叉校验、不入交付面；删除「已被取代」「不要拿它复核最终代码」两句；补记 146 件 0 字节空捕获不计入证据厚度（N-3）与两份清单的分工。
+- 未跟踪 21,991 -> 21,992（+1 = 另存的 merged 清单），符合「内容保留、载体更换」。
+
+## 冻结面
+.tmp/mc3-s20 及其 c7ccc3c / 309d7cb / 15537c5 全程只读，未提交、未覆盖、未删除、未合并、未 cherry-pick。
+
+## 补记：合并清单 README 一条 hash 的同步（不静默放过）
+W-1 改写 README-证据分期.md 后，合并清单里该条 hash 过期，实测 `sha256sum -c` = 340 OK / 1 FAILED（`./README-证据分期.md`）。
+处置：
+- 恢复时点原样快照另存 `MANIFEST-s20-merged-at-restore.txt`（341 条，sha256 f9ce7e469b6b79380c31f41afbbe0c6f793806ee1064332aad7ebf0ccfc4f23c）。
+- `MANIFEST-s20-merged.txt` 只把该条 hash 由 205f4566… 改为 bebe15ae…（README 改写后的实值），并更新 3 行注释；条目数仍 341、旧 20 条逐字节不变。
+- 复核：`sha256sum -c MANIFEST-s20-merged.txt` = **341/341 OK / 0 FAILED**；`diff` 两份快照 = 1 条 hash + 3 行注释，无其它差异。
+- 最终 sha256 `7c2882b2cb667ed2bf796dd499cef50f545d465998023ed53df50b723ba65d1e`。
+⇒ 主控亲核的「341/341 校验通过」在 W-1 之后依然成立；差异可逐行复核，不是静默修复。

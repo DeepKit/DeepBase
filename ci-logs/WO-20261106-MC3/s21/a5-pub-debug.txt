@@ -1,0 +1,9 @@
+[dpr 1/1] Tools/UniPublisher/DeepPublisher.dpr CONFIG=DeepPublisher.dproj BUILD_EXIT=0 RES_SOURCE=rc RES_PLACEHOLDER=0 HINT=16 WARN=14
+  RES_DETAIL UniPublisher.res bytes=2780 sha256=281e6e8387cb49532f6b7fcc1f728b94bc897afb8a12d0837a3ec1f8b54636af proofs=VERSIONINFO,ICON:DeepPublisher.ico,type24:DeepPublisher.manifest tool=rc.exe
+编译门禁统计：DPR总数=1 成功=1 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：DPK总数=0 成功=0 失败=0 被跳过=0 失败子路径=0
+编译门禁统计：判定面=1 已跟踪=116 清单来源=named .res生成=1 占位资源工程=0 资源预生成=8 编译器=dcc64.exe 陈旧DCU清理=0
+编译门禁统计：资源预生成面（tracked .rc 全仓，与判定面正交）=DeepBaseCore.dpk <- DeepBaseCore.rc,DeepBaseFMX.dpk <- DeepBaseFMX.rc,DeepBaseRun/DeepBaseRun.dpr <- DeepBaseRun.rc,Tools/CLI/DeepBase.dpr <- DeepBase.rc,Tools/SeedTool/SeedTool.dpr <- SeedTool.rc,Tools/Tray/DeepBaseTray.dpr <- DeepBaseTray.rc,Tools/UniPublisher/DeepPublisher.dpr <- UniPublisher.rc,dclDeepBaseVCL.dpk <- dclDeepBaseVCL.rc
+编译门禁统计：编译噪声 Hint=16 Warning=14 按码=H2077=13,W1057=12,H2443=3,W1000=2
+编译噪声基线未比对：本轮判定面「named」≠ 基线记录面「manifest:T0-生产契约面.txt」（跨面计数不可比）；噪声计数仅观测
+编译门禁通过：1 个工程全部 BUILD_EXIT=0（判定应来自隔离 --detach 工作树 @ 目标 commit）

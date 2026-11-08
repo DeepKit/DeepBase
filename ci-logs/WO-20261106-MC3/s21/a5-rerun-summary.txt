@@ -1,0 +1,22 @@
+A5_RERUN_START=2026-11-09T00:24:40+08:00
+REBASED_HEAD=70ed115488d9bc27954a4bdfc0a26f7d790a88fa
+BASE=17da5978e706b378735c2ff32ec929d62ba3fce8
+T0_MANIFEST=09_工程脚本/build-gate/contracts/T0-生产契约面.txt
+--- 1/4 T0 debug ---
+A5_T0_DEBUG_EXIT=1
+--- 2/4 T0 release ---
+A5_RELEASE_FIRST_EPERM_EXIT=2 (首跑原件已另存)
+MOVED_TO_TRASH=.tmp/build-gate/dcp -> .tmp/s21-trash/20261109-003056
+MOVED_TO_TRASH=.tmp/build-gate/bpl -> .tmp/s21-trash/20261109-003056
+A5_RELEASE_RETRY_AFTER_EPERM=0
+A5_T0_RELEASE_EXIT=0
+--- 3/4 Publisher Debug ---
+A5_PUB_DEBUG_EXIT=2
+--- 4/4 Publisher Release ---
+A5_PUB_RELEASE_EXIT=2
+A5_RERUN_END=2026-11-09T00:37:13+08:00
+--- EXE SHA256 ---
+fc85973f98024881106f87a5caa57addc82ddcc3e383e01a4c20c8f3e6b6f5bc *.tmp/build-gate/exe/Tests/DeepBaseTests.exe
+2691b81dd41c368fb08dca297efc5330fd82d98c999711368306bf4dec24eb69 *.tmp/build-gate/exe-release/Tests/DeepBaseTests.exe
+a8aae801ae26a25c68d0b01f638338c7847b211c4767eaa601ecf25dce6f6e39 *.tmp/build-gate/exe/Tools_UniPublisher/DeepPublisher.exe
+4c5363fdf1dec6c01dc965656c11036b9b296ec49357a981595b76207d332076 *.tmp/build-gate/exe-release/Tools_UniPublisher/DeepPublisher.exe

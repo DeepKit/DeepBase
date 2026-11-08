@@ -1,0 +1,12 @@
+A5_PUB_RERUN_START=2026-11-09T00:38:33+08:00
+TREE_HEAD=70ed115488d9bc27954a4bdfc0a26f7d790a88fa
+MOVED_TO_TRASH=.tmp/build-gate/dcp -> .tmp/s21-trash/pub-debug-20261109-003834
+MOVED_TO_TRASH=.tmp/build-gate/bpl -> .tmp/s21-trash/pub-debug-20261109-003834
+A5_PUB_debug_RERUN_EXIT=0
+A5_PUB_release_RERUN_EXIT=0
+A5_PUB_RERUN_END=2026-11-09T00:38:48+08:00
+--- EXE 状态 ---
+2026-11-09 00:38:41.384007200 +0800 6276096 .tmp/build-gate/exe/Tools_UniPublisher/DeepPublisher.exe
+2026-11-09 00:38:48.050268100 +0800 6274048 .tmp/build-gate/exe-release/Tools_UniPublisher/DeepPublisher.exe
+3d174f44655581832d1ac3f1fb0e7bc0827a6f43be1ebce998555094b20cda19 *.tmp/build-gate/exe/Tools_UniPublisher/DeepPublisher.exe
+ed3ce83069f4601bc9cf7c55a9f774fdfac3810faa05b66f7c912a5991640eff *.tmp/build-gate/exe-release/Tools_UniPublisher/DeepPublisher.exe

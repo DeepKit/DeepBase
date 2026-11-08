@@ -1,0 +1,3 @@
+﻿RESULT=FAIL
+REASON=瀵嗛挜搴撹В閿佸け璐ワ細主密码错误或密钥材料损坏：无法用当前 KEK 解密存量密钥。BCryptDecrypt GCM failed (tag mismatch?): -1073700862
+STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261108-233814\profile\AppData\Roaming\.DeepBase_keys.json
