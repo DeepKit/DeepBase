@@ -97,3 +97,24 @@
   该反例写成「门禁已判红」，只能写「门禁如实标出占位，但 EXIT 仍为 0」。
 - **后续单**：见 `docs/ui/work-orders/WO-20261106-MC3-主控-S22冻结收口与W3判据重钉-开发乙.md`
   §22.4；本条不修、不解冻第三仓、不新建 `s20b-*.patch` / bundle。
+
+## DEBT-20261108-S20-009 状态更新（S22 唯一写入者追加，2026-11-09；只加不改）
+
+- 主控已于 09:22 裁决：唯一生效单
+  `docs/ui/work-orders/WO-20261106-MC3-主控-S22冻结收口与W3判据重钉-开发乙.md` §22.7
+  把「占位资源并入最终红条件」列为本单 P1，并据实测把适用面扩到**交付候选**
+  `70ed1154`（该树门禁 1073 行，缺 tracked `.rc` 时同样 `EXIT=0`）。
+  上文「仍待主控裁决」「S22 未改任何门禁脚本」两句自本节起失效；按只加不改原则保留原文，不删不改写。
+- 本节实际执行（产品树内，不碰主树）：`.tmp/s20-r2` @ `c25c1f5a`，
+  `09_工程脚本/build-gate/check_build.js` 最终红条件改为
+  `failed > 0 ∨ resPlaceholder > 0`，错误信息逐件点名工程与缺失 tracked `.rc`；
+  `--emit-baseline` 同步 fail-closed。**未**引入 `RES_BROKEN` 兼容态（把占位判红是收紧，不是放宽）、
+  **未**改 `noise-baseline.json`、**未**新增 skip 目录；主树 771 行门禁仍未改。
+- 真跑证据（绝对路径，原文入档）：
+  `D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s22/s22-p1-r1-before-missing.txt`
+  （改前：缺 `.rc` ⇒ `EXIT=0 RES_PLACEHOLDER=1`）；
+  `D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s22/s22-p1-r3-after-missing.txt`
+  （改后：`EXIT=1` 且点名工程与缺失 `.rc`）；
+  `D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s22/s22-p1-r4-after-restored.txt`
+  （放回 `.rc` ⇒ `EXIT=0`，`.rc` sha256 前后逐字节相同）。
+- 本条仍不修改主树门禁；第三仓继续冻结、不新建 `s20b-*.patch` / bundle。
