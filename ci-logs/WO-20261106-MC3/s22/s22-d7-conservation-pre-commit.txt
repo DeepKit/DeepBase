@@ -1,0 +1,22 @@
+# S22 · H15 提交前守恒读数 · 开发乙（本通道）
+TIME=2026-11-09 09:47:12 +0800
+HEAD=83be11e10fbf32831c93f72d04923eda0bf49357
+STAGED=0
+DIFF_TOTAL=45（45=43 子集+第44/45件，收编后回 43）
+SET43_EXCL44_45=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+SET43_STAT= 43 files changed, 279 insertions(+), 71 deletions(-)
+WORKTREES=16
+Q10_DIRTY=4
+--- 四常量与主树门禁 ---
+0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc *09_工程脚本/build-gate/noise-baseline.json
+1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab *09_工程脚本/encoding-gate/pas_encoding_baseline.json
+6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3 *.gitignore
+6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5 *AGENTS.md
+65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa *09_工程脚本/build-gate/check_build.js
+--- 候选树 ---
+S20R2_HEAD=81147345f889fb02917db775c26d8a6c72595dfa DIRTY=0
+MC3S20B_HEAD=9aa057b0b802d2a102a1333e9012376202dc9ade（冻结维持）
+--- s22 证据件行尾 ---
+FILES=30 TOTAL_CR=0
+MAIN_TREE_PRODUCT_SOURCE_WRITES=0（本轮主树产品源码写入数=0；唯一产品改动在候选树门禁脚本）
+verdict=PRE_COMMIT_CONSERVATION_RECORDED

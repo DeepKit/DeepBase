@@ -1,0 +1,23 @@
+# S22 开工锚点与前置登记（唯一生效单：WO-20261106-MC3-主控-S22冻结收口与W3判据重钉-开发乙.md）
+TIME=2026-11-09 09:33 +0800
+WRITER=D7 开发乙（唯一产品源码写入者）
+
+[P-1] worktree=16, main staged=0  -> PASS（09:30:29 实读）
+[P-2] 产品树 .tmp/s20-r2 @ 70ed115488d9bc27954a4bdfc0a26f7d790a88fa，status 干净 -> PASS
+[P-3] CODEBUDDY_SAFE_DELETE_ENABLED=1（实读登记；本值不计入交付、不盖缺陷）
+      TMP/TEMP/TMPDIR=z:\Temp（实读登记；本会话脚本一律显式 D:/Temp 规避 node-safe-delete-shim EPERM，已知问题）
+
+主树守恒：HEAD=83be11e1，43 件 1805d2b0163d4225… / +279-71，四常量逐字节不变。
+
+## 并行通道状态（C5 零信任）
+- 唯一生效单 = S22冻结收口与W3判据重钉（§22.6 为合并版）。
+- WO-20261106-MC3-主控-S22夹具适配与判据重定-开发乙.md 已置 SUPERSEDED，仅留档，不据此判红判绿。
+- 第 44 件 docs/debt.md（DEBT-20261108-S20-009，+30 行，09:19:53 并行通道写入）已随 83be11e1 入库，
+  主树 diff 回落 43 件；写入方记为「未归因，已收编留证」。
+
+## 工单范围确认（不做什么）
+- S23 夹具修复（三处 SetUp + Encrypt 缺钥反例）：本单只点名，不实施（§22.3/§22.4）。
+- 不解冻 .tmp/mc3-s20b；不新建 s20b-*.patch/bundle；不改主树 check_build.js；不引入 RES_BROKEN。
+- 5325/37 只作「过渡判据，S23 作废」署名引用，禁写「新基准/稳定线/可接受红线」。
+
+verdict=S22_OPENING_PRECONDITIONS_RECORDED

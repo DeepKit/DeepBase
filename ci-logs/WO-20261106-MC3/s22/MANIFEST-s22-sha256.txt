@@ -1,0 +1,19 @@
+# MANIFEST-s22-sha256.txt · S22 冻结收口交付清单（s22-d7 通道 · REVISION=1 d7 范围）· 2026-11-09 09:5x +0800
+# 校验：cd ci-logs/WO-20261106-MC3/s22 && sha256sum -c MANIFEST-s22-sha256.txt
+# 锚点语义：固定 committed blob 字节。全批 CR=0（纯 LF）⇒ core.autocrlf 下 blob==worktree，
+#   由 s22-d7-post-commit-blobcheck.txt 在 H15 提交后逐件复算。
+# 范围（REVISION=1，见 s22-d7-collect-revision.txt）：仅本通道 s22-d7- 前缀件。
+#   并行通道件（21 件）与其规范路径报告、第 44/45 件不在本清单，由其通道自行提交或主控收编。
+#   早前 32 件全目录版本未入库、无外部哈希引用，就此作废。
+# 纪律：禁覆写任何既有 MANIFEST* 原件；先入库后计入。
+738d9d4cf6b1b599c0eb3b2c437404b33857951b265063fd9b424fabbe546dd6 *./s22-d7-a3-reuse-verdict.txt
+204bdbf8ba22cd890be5d0815ee09255bcf5100054c30bed34f9f6f112b46038 *./s22-d7-collect-registration.txt
+f69daf4befaadec1ef1d0be92698c93095fd952e0677308bbccf9d0a6758ddf7 *./s22-d7-collect-revision.txt
+9bb8fb930b87d67b1c6c146f6d2aacc27ab37964f8b7df7179d730ded36c66a2 *./s22-d7-conservation-pre-commit.txt
+e5e1b556f134650426ebb8a88d6d17bd944f8adb75920feb96be6e2f510bb92d *./s22-d7-opening.txt
+ccfc5a68de93471c801f513a0a663f5d7f8722012b9fb0f32a85d14a15efc8ef *./s22-d7-p1-recheck.txt
+69529f7c5c6ba94599f66ffa4199b78857b33e263c7799b701e9ef909eb86598 *./s22-d7-verdict.txt
+6fc1d49c50b1377c28f4ca661b1abda2d2aff18eaa0cdf81b88987a6b13275a6 *./s22-d7-w1-basis.txt
+300099e8b801cf68094045281784899bc6a44638076ab8c80e31b0d4e4ca26a5 *./s22-d7-w2-w3-registration.txt
+3bf63df5885a421a22fca5472411a853259f6b3d812d0539f20eb763a72feded *./s22-d7-w4-no-port.txt
+# TOTAL=10

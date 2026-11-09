@@ -1,0 +1,28 @@
+# S22 · 收编执行修订（REVISION=1，对 s22-d7-collect-registration.txt §4 的执行变更）· 开发乙
+TIME=2026-11-09 09:5x +0800
+
+背景：s22-d7-collect-registration.txt §4 原计划由本通道 H15「收编」并行通道 19 件证据、
+其规范路径报告与第 44/45 件一并入库。该件已被并行通道 s22-parallel-d7-disclosure-2.txt
+（09:48）以 sha256 204bdbf8… 引用登记，故不改动原文，以本件显式修订执行口径。
+
+## 修订（尊重并行通道明示异议）
+并行通道 s22-parallel-d7-disclosure-2.txt 与 s22-w5-rebaseline-final.txt 明示：
+「不授权、不追认他方代提交本通道产物；只提交本通道新出的未跟踪件；若他方先行提交，
+按实际 HEAD 复基线并如实登记」。据此本通道执行口径改为「各自提交、主控归并」：
+
+1. 本通道 H15 只提交：s22-d7- 前缀证据（含本件）+ MANIFEST-s22-sha256.txt
+   （重出为 d7 范围：仅固定 s22-d7- 前缀件的 committed blob 字节；原 32 件版本未入库、
+   未被任何外部哈希引用，作废不留痕负担）+ 本通道报告
+   （CodeReview/20261109-WO-20261106-MC3-开发乙-S22-请求审核报告-s22-d7通道.md）。
+2. 并行通道 21 件证据、其规范路径报告、第 44 件（debt.md 状态更新）与第 45 件
+   （S21 工单勘误引文）：**不入本通道 pathspec**，维持工作树 WIP，由其通道自行提交或主控收编
+   （W-7 先例：主控曾收编该通道 debt.md 追加段）。
+3. collect-registration.txt §4 的收编意图就此被本件替代；「未归因收编」改为「各自提交」；
+   归属两记并存的事实登记不变。
+
+## 影响面
+- 提交后主树 tracked_dirty 预期维持 45 件（43 子集 + 第 44/45 件 WIP）+ 并行通道件按其提交节奏自行变化。
+- 本通道对 §22.7 的独立复跑结论（p1-recheck）不受影响——复跑对象是候选树门禁字节，
+  与主树提交归属无关。
+
+verdict=S22_COLLECT_REVISED_TO_SELF_SUBMISSION_PER_PEER_OBJECTION
