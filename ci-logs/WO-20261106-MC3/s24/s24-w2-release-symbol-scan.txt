@@ -1,0 +1,16 @@
+S24 W-2 RELEASE 测试缝符号 / DCU 扫描（开发乙亲跑，非自报）
+生成时刻: 2026-11-09 16:28:17 +0800
+扫描方法: 逐文件读取原始 bytes，bytes.count(ASCII 符号字面量)；非 grep 行计数。
+符号集: SetInstance, SetKeyManager, TKeyManagerInstallAuthority, keymanager.instance.replace, KEYMGR_SCOPE_REPLACE, GInstallAuthorityScope
+
+FILE                                               BYTES SHA256                                                           HITS
+RELEASE / DeepBase.KeyManager.dcu                 375561 5d15666f63f168f01847a7cb70ba52fbf531ad3849d75ffea069e8c64d2835f6 SetInstance=0 SetKeyManager=0 TKeyManagerInstallAuthority=0 keymanager.instance.replace=0 KEYMGR_SCOPE_REPLACE=0 GInstallAuthorityScope=0
+RELEASE / S24W2ReleaseProbe.exe                  2082816 0fc24fcd03e70bad42e857745690921db6cd4a1e015aa0f979cc20a9ad7a6780 SetInstance=0 SetKeyManager=0 TKeyManagerInstallAuthority=0 keymanager.instance.replace=0 KEYMGR_SCOPE_REPLACE=0 GInstallAuthorityScope=0
+DEBUG   / DeepBase.KeyManager.dcu (control)       380300 30c3b7e23e9d000d5f69ce3532754b51fa2c807185690a12f7104cc51203bf0f SetInstance=6 SetKeyManager=4 TKeyManagerInstallAuthority=8 keymanager.instance.replace=1 KEYMGR_SCOPE_REPLACE=1 GInstallAuthorityScope=1
+DEBUG   / S24W2GuardProbe.exe (control)          2087936 f16116a0b09858ddcbf5c8db33829e9c8097bbed02a0ef62ca04d6967bda0f6d SetInstance=1 SetKeyManager=0 TKeyManagerInstallAuthority=1 keymanager.instance.replace=1 KEYMGR_SCOPE_REPLACE=0 GInstallAuthorityScope=0
+
+结论: RELEASE 侧 DeepBase.KeyManager.dcu 与 probe .exe 六个测试缝符号全部 0 命中；
+      DEBUG 侧同类文件命中 > 0（对照组），证明「0 命中」不是扫描方法失效造成的假阴性。
+口径披露: RELEASE 版 DeepBase.KeyManager.dcu 的字节数相对改源码前 baseline 有变化
+          （源码插入使行号表偏移），本结论只主张「符号面 0 命中」，不主张二进制逐字节恒定。
+原始产物绝对路径: D:/_Progs/02Business/DeepBase\.tmp\s20-r2\.tmp\s24-w2\release-out

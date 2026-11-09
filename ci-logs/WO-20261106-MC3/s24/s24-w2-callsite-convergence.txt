@@ -1,0 +1,52 @@
+S24 W-2：既有合法调用点收敛与成对编译（生成时刻 2026-11-09 16:28:30 +0800）
+
+=== 为什么必须收敛（不是可选优化）===
+守卫落地前的第一笔候选子提交 f8ac24fa 只改了 Core/DeepBase.KeyManager.pas。
+独立复扫发现：候选树另有 5 处【既有合法初始化路径】直接调用
+TKeyManager.SetInstance，且都在 {$IFDEF DEBUG} 内。若无票据，它们会被新守卫拒绝，
+直接违反 §24.2 W-2「合法初始化路径不受影响」。故第二笔子提交 d92a0703 把这 5 处
+收敛到同单元唯一受控签发入口 SetKeyManager（语义等价，且 RELEASE 下同样不存在）。
+
+=== 收敛前 5 处（实测原文）===
+  Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:104:  TKeyManager.SetInstance(FKM);
+  Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:123:  TKeyManager.SetInstance(nil);
+  Tools/UnlockRoundTrip/UnlockRoundTrip.dpr:117:  TKeyManager.SetInstance(TKeyManager.Create(AStorePath));
+  Tools/UnlockRoundTrip/UnlockRoundTrip.dpr:149:    TKeyManager.SetInstance(TKeyManager.Create(Store));
+  Tools/UnlockRoundTrip/UnlockRoundTrip.dpr:233:    TKeyManager.SetInstance(TKeyManager.Create(Store));
+=== 收敛后（实测 grep 原文）===
+  Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:104:  SetKeyManager(FKM);
+  Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas:123:  SetKeyManager(nil);
+  Tools/UnlockRoundTrip/UnlockRoundTrip.dpr:117:  SetKeyManager(TKeyManager.Create(AStorePath));
+  Tools/UnlockRoundTrip/UnlockRoundTrip.dpr:149:    SetKeyManager(TKeyManager.Create(Store));
+  Tools/UnlockRoundTrip/UnlockRoundTrip.dpr:233:    SetKeyManager(TKeyManager.Create(Store));
+=== 全库剩余直接 SetInstance( 命中（应只剩 KeyManager.pas 的声明 / 单元内签发 / 实现）===
+  ./Core/DeepBase.KeyManager.pas:255:    class procedure SetInstance(AInstance: TKeyManager);
+  ./Core/DeepBase.KeyManager.pas:363:    TKeyManager.SetInstance(AManager);
+  ./Core/DeepBase.KeyManager.pas:1031:class procedure TKeyManager.SetInstance(AInstance: TKeyManager);
+
+=== 成对编译验证（DEBUG，TMP/TEMP/TMPDIR=D:/Temp）===
+Tools/UnlockRoundTrip/UnlockRoundTrip.dpr          dcc64 EXIT=0  日志 sha256=6624cf663529f6f98ca972fca65a35e5e2a17d3eb219560175bc2d9f7a03fdfc
+Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas  dcc64 EXIT=0  日志 sha256=b5ad00bb9a8c1e6a6636b0a7a58b85bc2c12c8c88953ac1304222a367aae6618
+日志原件: s24-w2-unlock-compile.stdout.txt / s24-w2-fixture-compile.stdout.txt
+DEBUG 正反例 probe（收敛后重跑）关键行:
+  COVERS_EMPTY_SCOPE=False
+  COVERS_EMPTY_QUERY=False
+  COVERS_WRONG_SCOPE=False
+  COVERS_VALID_SCOPE=True
+  COVERS_EMPTY_QUERY_ON_VALID=False
+  POSITIVE_SETKEYMANAGER=OK
+  POSITIVE_SAME_INSTANCE=True
+  FINSTANCE_BEFORE=000002245CBFC670
+  NEGATIVE_SETINSTANCE=REJECTED
+  NEGATIVE_EXCEPTION_CLASS=EKeyManagerException
+  NEGATIVE_EXCEPTION_MSG=S24 W-2: unauthorized TKeyManager.SetInstance - no valid install authority (fail-closed)
+  FINSTANCE_AFTER=000002245CBFC670
+  FINSTANCE_UNCHANGED=True
+  POSITIVE_AFTER_NEGATIVE=True
+  END=OK
+
+=== NOT_VERIFIED（不盖总体通过）===
+本轮未跑【全部 KeyManager 相关夹具的运行期】（D4 XML / DeepBaseTests.exe 本轮编译与运行）。
+缺的原件: 本轮 D4 运行期 XML、DeepBaseTests.exe 编译/运行日志、夹具逐例 Success 清单。
+已覆盖: 上述两处既有调用点所在程序/单元 DEBUG 编译 EXIT=0 + 正负向 probe 运行期原文。
+故 §24.3 判据 3「全部 KeyManager 相关夹具仍通过」的运行期子项记 NOT_VERIFIED。

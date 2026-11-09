@@ -1,0 +1,71 @@
+S24 §24.0-U / W-1.3 F3 加性载体（开发乙 / S22 主通道，唯一写入者；2026-11-09 12:48–12:50 +0800）
+授权 = WO-20261106-MC3-主控-S24-门禁发布面承接与KeyManager敞口-开发乙.md §24.0-U；
+      主控 2026-11-09 派单「父提交保持 81147345，4 件 WIP 作新提交，加性 fetch 到 refs/audit/mc3-s24-gate；禁止强推 wo/WO-20261106-MC3-s21-rebased；master 合入时刻不定」。
+
+【§1 产品树提交（显式 pathspec，父钉死 81147345）】
+  仓库 = D:/_Progs/02Business/DeepBase/.tmp/s20-r2（独立 .git，不是主仓 git worktree）
+  提交前：HEAD=81147345f889fb02917db775c26d8a6c72595dfa  BRANCH=s21-rebased  STAGED=0  DIRTY=4
+  git rev-parse HEAD^ = 990daa1569bd71cbcf490e271c3ebca0bbf33cfc（81147345 的父，仅作谱系核对）
+  4 件 WIP 提交前工作树原始字节 sha256 / 行数：
+    4596b56d9cf2fee72ac66c5304769cec029ce2292d4eabc12426bbe96cc4a53c  1107  09_工程脚本/build-gate/check_build.js
+    f2f9206b57c928023e9d50a0ff6722abced39e8f2e858a460ac4c06ddeaaa1f4   288  Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas
+    08e3d89aeb9ccfa12f555bc1150be60d991b356134dc8798257d575dc87126af  1241  Tests/Test.DeepBase.KeyManager.pas
+    9f0329d9033c8d6673745d608048edb0cadda0bcd7a48d1e9b146a65fcf1b9f1   137  Tests/Test.DeepBase.KeyManagerFormat.pas
+  命令形态（前后各核 git diff --cached --name-only）：
+    git add -- <4 件逐件>
+    git commit --only -m ... -- <同一 4 件逐件>
+    AFTER_ADD_STAGED=4 → COMMIT_EXIT=0 → 提交后 STAGED=0 / DIRTY=0
+  新提交 = 7ecaec44ce78f5a02f2f11c815afd51b06eac44e
+  父提交 = 81147345f889fb02917db775c26d8a6c72595dfa（逐位相等，历史未改写）
+  git show --stat = 4 files changed, 105 insertions(+), 17 deletions(-)
+  提交身份 = DeepBase Dev-B <dev-b@deepbase.local>（产品树既有配置，未改）
+  说明：§22.7 最终红条件 failed>0 ∨ resPlaceholder>0 已在父提交 81147345 中；本笔只把 A-2 告警失真修正
+        （按 git 索引查 tracked *.rc 并逐件点名）与 S23 A-4 ADOPT 署名的 3 件夹具入库。
+
+【§2 加性 fetch 到主仓新专用 ref】
+  fetch 前：refs/audit/mc3-s24-gate = fatal: ambiguous argument（不存在，故为新增 ref，无需 force）
+            refs/heads/wo/WO-20261106-MC3-s21-rebased = 70ed115488d9bc27954a4bdfc0a26f7d790a88fa
+  命令：git -C D:/_Progs/02Business/DeepBase fetch D:/_Progs/02Business/DeepBase/.tmp/s20-r2 \
+          refs/heads/s21-rebased:refs/audit/mc3-s24-gate
+  输出：* [new branch] s21-rebased -> refs/audit/mc3-s24-gate    FETCH_EXIT=0
+  fetch 后：refs/audit/mc3-s24-gate = 7ecaec44ce78f5a02f2f11c815afd51b06eac44e
+            refs/heads/wo/WO-20261106-MC3-s21-rebased = 70ed115488d9bc27954a4bdfc0a26f7d790a88fa（未动）
+            master HEAD = 556b9ebdd0e1f63121b5c740137b235e4ad3d5d7（未动）；STAGED=0
+  未使用 --force / 未推任何既有 ref / 未合入 master。
+
+【§3 contains 与 bundle verify（判据 4）】
+  动作：git -C <主仓> branch audit/mc3-s24-gate 7ecaec44ce78f5a02f2f11c815afd51b06eac44e
+        （refs/audit/* 不被 branch -a 列出，故另建本地分支；新增分支，不覆盖既有）
+  git branch -a --contains 7ecaec44ce78f5a02f2f11c815afd51b06eac44e
+    输出：`  audit/mc3-s24-gate`（非空）
+  bundle：git -C <产品树> bundle create \
+            D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/s24-f3-carrier.bundle \
+            70ed1154..s21-rebased                                → BUNDLE_EXIT=0
+  verify：git -C <主仓> bundle verify <上述 bundle>                → VERIFY_EXIT=0
+    原文：`The bundle contains this ref: 7ecaec44ce78f5a02f2f11c815afd51b06eac44e refs/heads/s21-rebased`
+          `The bundle requires this ref: 17da5978e706b378735c2ff32ec929d62ba3fce8`
+          `ci-logs/WO-20261106-MC3/s24/s24-f3-carrier.bundle is okay`
+  载体绝对路径 = D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/s24-f3-carrier.bundle
+    bytes=319929  sha256=3f4b30896e2b81f3a95de07aa5f1f632090e0c9826a23d3bcca0ddaa6a5e1846
+
+【§4 复现配方（任何人可独立复算）】
+  1) git -C D:/_Progs/02Business/DeepBase rev-parse refs/audit/mc3-s24-gate
+     期望 7ecaec44ce78f5a02f2f11c815afd51b06eac44e
+  2) git -C D:/_Progs/02Business/DeepBase/.tmp/s20-r2 rev-parse HEAD^
+     期望 81147345f889fb02917db775c26d8a6c72595dfa
+  3) git -C D:/_Progs/02Business/DeepBase rev-parse refs/heads/wo/WO-20261106-MC3-s21-rebased
+     期望 70ed115488d9bc27954a4bdfc0a26f7d790a88fa（未被强推）
+  4) git -C D:/_Progs/02Business/DeepBase branch -a --contains 7ecaec44ce78f5a02f2f11c815afd51b06eac44e
+     期望至少一行 audit/mc3-s24-gate
+  5) git -C D:/_Progs/02Business/DeepBase bundle verify <s24>/s24-f3-carrier.bundle
+     期望 `is okay`
+  6) sha256sum <s24>/s24-f3-carrier.bundle
+     期望 3f4b30896e2b81f3a95de07aa5f1f632090e0c9826a23d3bcca0ddaa6a5e1846
+
+【§5 书面合并路径与时刻（W-1.1，由主控裁定，通道不自行拍板）】
+  已由主控书面确认：合并路径 = 加性载体（本件 §2/§3），父 81147345；时刻 = §24.0-U「本段写入即开工」。
+  master 合入时刻 **不定**，本单不越线、不申请、不实施；发布门禁候选仅存在于产品树新提交与
+  refs/audit/mc3-s24-gate。判据 1 的「合并路径与时刻由主控书面确认」在加性载体面成立，
+  在 master 合入面明确 NOT ESTABLISHED（主控裁定为不定）；通道不自报 PASS。
+
+verdict: S24_F3_ADDITIVE_CARRIER_NEW_REF_BUNDLE_VERIFY_OK_NO_MASTER_MERGE

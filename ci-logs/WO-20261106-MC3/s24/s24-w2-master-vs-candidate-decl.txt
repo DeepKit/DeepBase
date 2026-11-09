@@ -1,0 +1,81 @@
+S24 W-2：master :226 与候选树声明面收窄前后原文
+生成时刻: 2026-11-09 16:28:18 +0800
+master 文件: D:/_Progs/02Business/DeepBase/Core/DeepBase.KeyManager.pas (HEAD e3af4f9f)
+候选 文件: D:/_Progs/02Business/DeepBase/.tmp/s20-r2/Core/DeepBase.KeyManager.pas (d92a0703)
+候选 blob sha256=51a249c859287b6f0f5319960a0876ad450092c1e4858bca0498879f74b21b25
+
+--- master :220-230（无条件 public）---
+   220 |     
+   221 |   public
+   222 |     constructor Create(const AStorePath: string);
+   223 |     destructor Destroy; override;
+   224 |     
+   225 |     class function Instance: TKeyManager;
+   226 |     class procedure SetInstance(AInstance: TKeyManager);
+   227 |     
+   228 |     /// <summary>Unlock the keystore. The password is the only secret entropy;
+   229 |     /// the machine binding is verified as a gate, never mixed into the key.</summary>
+   230 |     procedure Initialize(const AMasterPassword: string);
+--- master :910-925（实现仅加锁，无守卫）---
+   910 |   end;
+   911 |   Result := FInstance;
+   912 | end;
+   913 | 
+   914 | class procedure TKeyManager.SetInstance(AInstance: TKeyManager);
+   915 | begin
+   916 |   FInstanceLock.Enter;
+   917 |   try
+   918 |     if FInstance <> nil then
+   919 |       FreeAndNil(FInstance);
+   920 |     FInstance := AInstance;
+   921 |   finally
+   922 |     FInstanceLock.Leave;
+   923 |   end;
+   924 | end;
+   925 | 
+--- 候选 :245-260（IFDEF DEBUG 收窄 + S24 W-2 运行期授权注释）---
+   245 |   public
+   246 |     constructor Create(const AStorePath: string);
+   247 |     destructor Destroy; override;
+   248 |     
+   249 |     class function Instance: TKeyManager;
+   250 | {$IFDEF DEBUG}
+   251 |     /// <summary>S21 W-2c: process-local replacement entry, DEBUG builds only.
+   252 |     /// RELEASE builds do not compile this method at all.
+   253 |     /// S24 W-2: additionally fail-closed at runtime - a call without a valid
+   254 |     /// single-use install authority is rejected before FInstance is touched.</summary>
+   255 |     class procedure SetInstance(AInstance: TKeyManager);
+   256 | {$ENDIF}
+   257 |     /// <summary>S21 W-2b：生产密钥库位置的唯一真源。取不到主目录直接抛，
+   258 |     /// 绝不退化成相对路径（那等于把密钥来源交给进程当前目录）。</summary>
+   259 |     class function DefaultStorePath: string; static;
+   260 |     class function RequireAbsoluteStorePath(const APath: string): string; static;
+--- 候选 :1028-1050（SetInstance 授权前 fail-closed 实现）---
+  1028 | end;
+  1029 | 
+  1030 | {$IFDEF DEBUG}
+  1031 | class procedure TKeyManager.SetInstance(AInstance: TKeyManager);
+  1032 | var
+  1033 |   LAuthority: TKeyManagerInstallAuthority;
+  1034 | begin
+  1035 |   // S24 W-2: fail-closed BEFORE touching FInstance. An unauthorized call must
+  1036 |   // leave the global key source exactly as it was.
+  1037 |   LAuthority := TKeyManagerInstallAuthority.Create(string(GInstallAuthorityScope));
+  1038 |   if not LAuthority.Covers(KEYMGR_SCOPE_REPLACE) then
+  1039 |     raise EKeyManagerException.Create(
+  1040 |       'S24 W-2: unauthorized TKeyManager.SetInstance - no valid install authority (fail-closed)');
+  1041 | 
+  1042 |   // Single-use ticket: consume before entering the lock.
+  1043 |   GInstallAuthorityScope := '';
+  1044 |   FInstanceLock.Enter;
+  1045 |   try
+  1046 |     if FInstance <> nil then
+  1047 |       FreeAndNil(FInstance);
+  1048 |     FInstance := AInstance;
+  1049 |   finally
+  1050 |     FInstanceLock.Leave;
+
+完整 diff 原件: D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/s24-w2-guard-source.patch
+结论: master 的 public SetInstance 在候选树被 {$IFDEF DEBUG} 编译期收窄，
+      并在 DEBUG 面增加「无授权即抛异常且不动 FInstance」的运行期守卫。
+      改动只在候选树；master 文件本轮未动。

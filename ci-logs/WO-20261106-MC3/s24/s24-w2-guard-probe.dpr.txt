@@ -1,0 +1,65 @@
+program S24W2GuardProbe;
+{$APPTYPE CONSOLE}
+uses
+  System.SysUtils,
+  DeepBase.KeyManager;
+
+const
+  STORE = 'D:\Temp\S24W2Probe\no-real-keys.json';
+
+var
+  LBase, LBefore, LAfter, LIntruder: TKeyManager;
+  LAuth: TKeyManagerInstallAuthority;
+begin
+  Writeln('=== S24 W-2 SetInstance guard runtime probe (DEBUG) ===');
+
+  LAuth := TKeyManagerInstallAuthority.Create('');
+  Writeln('COVERS_EMPTY_SCOPE=' + BoolToStr(LAuth.Covers(KEYMGR_SCOPE_REPLACE), True));
+  Writeln('COVERS_EMPTY_QUERY=' + BoolToStr(LAuth.Covers(''), True));
+  LAuth := TKeyManagerInstallAuthority.Create('wrong.scope');
+  Writeln('COVERS_WRONG_SCOPE=' + BoolToStr(LAuth.Covers(KEYMGR_SCOPE_REPLACE), True));
+  LAuth := TKeyManagerInstallAuthority.Create(KEYMGR_SCOPE_REPLACE);
+  Writeln('COVERS_VALID_SCOPE=' + BoolToStr(LAuth.Covers(KEYMGR_SCOPE_REPLACE), True));
+  LAuth := TKeyManagerInstallAuthority.Create(KEYMGR_SCOPE_REPLACE);
+  Writeln('COVERS_EMPTY_QUERY_ON_VALID=' + BoolToStr(LAuth.Covers(''), True));
+
+  // Positive: the existing unit-level SetKeyManager chain (master :289 equivalent).
+  LBase := TKeyManager.Create(STORE);
+  SetKeyManager(LBase);
+  LBefore := TKeyManager.Instance;
+  Writeln('POSITIVE_SETKEYMANAGER=OK');
+  Writeln('POSITIVE_SAME_INSTANCE=' + BoolToStr(LBefore = LBase, True));
+  Writeln('HASINSTANCE=' + BoolToStr(TKeyManager.HasInstance, True));
+  Writeln('FINSTANCE_BEFORE=' + IntToHex(NativeUInt(LBefore), 16));
+
+  // Negative: a direct, unauthorized replacement of the global key source.
+  LIntruder := TKeyManager.Create(STORE);
+  try
+    TKeyManager.SetInstance(LIntruder);
+    Writeln('NEGATIVE_SETINSTANCE=NOT_REJECTED_FAIL');
+  except
+    on E: Exception do
+    begin
+      Writeln('NEGATIVE_SETINSTANCE=REJECTED');
+      Writeln('NEGATIVE_EXCEPTION_CLASS=' + E.ClassName);
+      Writeln('NEGATIVE_EXCEPTION_MSG=' + E.Message);
+    end;
+  end;
+  LAfter := TKeyManager.Instance;
+  Writeln('FINSTANCE_AFTER=' + IntToHex(NativeUInt(LAfter), 16));
+  Writeln('FINSTANCE_UNCHANGED=' + BoolToStr(LBefore = LAfter, True));
+
+  // The ticket is single-use: a second direct call is still rejected.
+  try
+    TKeyManager.SetInstance(LIntruder);
+    Writeln('SECOND_DIRECT_CALL=NOT_REJECTED_FAIL');
+  except
+    on E: Exception do
+      Writeln('SECOND_DIRECT_CALL=REJECTED class=' + E.ClassName);
+  end;
+
+  // Positive again: the legal chain still works after a rejection.
+  SetKeyManager(LIntruder);
+  Writeln('POSITIVE_AFTER_NEGATIVE=' + BoolToStr(TKeyManager.Instance = LIntruder, True));
+  Writeln('END=OK');
+end.

@@ -1,0 +1,28 @@
+S24 W-2 复现配方（开发乙，2026-11-09 2026-11-09 16:28:25 +0800）
+
+# 0) 环境：Delphi 37.0 Win64 dcc64 在 PATH；TMP 必须显式指到可写盘（默认 z:\Temp 不可写，
+#    否则 dcc64 报 F2039 Could not create output file *.drf）。
+export TMP="D:/Temp" TEMP="D:/Temp" TMPDIR="D:/Temp"
+cd "D:/_Progs/02Business/DeepBase/.tmp/s20-r2/.tmp/s24-w2"
+CORE="D:/_Progs/02Business/DeepBase/.tmp/s20-r2/Core"
+
+# 1) DEBUG 正反例（守卫生效面）
+dcc64 -B -DDEBUG -U"$CORE" -I"$CORE" -Edebug-out -N0debug-out S24W2GuardProbe.dpr
+./debug-out/S24W2GuardProbe.exe        # EXIT=0；负向 REJECTED、FINSTANCE_UNCHANGED=True
+
+# 2) RELEASE 符号面（测试缝编译期消除）
+dcc64 -B -DRELEASE -U"$CORE" -I"$CORE" -Erelease-out -N0release-out S24W2ReleaseProbe.dpr
+./release-out/S24W2ReleaseProbe.exe     # EXIT=0
+# 扫描 release-out/DeepBase.KeyManager.dcu 与 .exe 中六个测试缝符号 ⇒ 各 0 命中；
+# DEBUG 同类文件命中 > 0 作对照（见 s24-w2-release-symbol-scan.txt）。
+
+# 3) 源码与载体
+git -C "D:/_Progs/02Business/DeepBase/.tmp/s20-r2" show d92a0703 -- Core/DeepBase.KeyManager.pas
+git -C "D:/_Progs/02Business/DeepBase" rev-parse refs/audit/mc3-s24-gate
+git -C "D:/_Progs/02Business/DeepBase" bundle verify ci-logs/WO-20261106-MC3/s24/s24-f3-carrier.bundle
+
+probe 源码原件: s24-w2-guard-probe.dpr.txt / s24-w2-release-probe.dpr.txt
+编译日志原件: s24-w2-debug-compile.stdout.txt / s24-w2-release-compile.stdout.txt
+运行期原件: s24-w2-guard-runtime.stdout.txt / s24-w2-release-runtime.stdout.txt
+注: probe 只用不存在的临时 store 路径 D:\Temp\S24W2Probe\no-real-keys.json，
+    构造函数不读盘；不读任何真实凭据、不解锁任何真实密钥库。

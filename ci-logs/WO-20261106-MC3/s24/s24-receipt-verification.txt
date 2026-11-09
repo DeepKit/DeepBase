@@ -1,0 +1,75 @@
+S24 收件核验（开发乙 / S22 主通道，唯一写入者；2026-11-09 12:44–12:47 +0800）
+性质 = 只读收件交叉核对，不是本通道重新出具 S23 判词；S23 判词以主控 ACCEPTED_WITH_OPEN 为准，通道不自报 PASS。
+授权 = WO-20261106-MC3-主控-S24-门禁发布面承接与KeyManager敞口-开发乙.md §24.0-U（本段写入即开工）。
+
+【§1 主控交付件身份（收件时点实测，不代主控提交、不冒认 WIP）】
+  D:/_Progs/02Business/DeepBase/CodeReview/20261109-AUDIT-主控-MC3-S23验收结论.md
+    bytes=2002  mtime=2026-11-09 12:34:07.098235500 +0800
+    sha256=88af59be9c0c115d85e0c24f721569a4aef09f9ae77660845bde50ba03646848
+    git 状态 = ??（未跟踪，主控在飞写入；本通道不 add、不 commit、不改写）
+  D:/_Progs/02Business/DeepBase/docs/ui/work-orders/WO-20261106-MC3-主控-S24-门禁发布面承接与KeyManager敞口-开发乙.md
+    bytes=8879  mtime=2026-11-09 12:34:16.920665900 +0800
+    sha256=812ad2423e6ef6d5d95faeabb4ed9173df2e04bae4f6185697ed6ae7c9b17885
+    git 状态 = M（工作树已改、未提交；§24.0-U 解锁段由此件承载）
+  D:/_Progs/02Business/DeepBase/CodeReview/20261109-WO-20261106-MC3-开发乙-S23-请求审核报告.md
+    bytes=20352  LINES=306  mtime=2026-11-09 12:19:01.096544800 +0800
+    sha256=9dd5a4d3c708969dcb3abf595d4f60e880d0fa977584116adf4e89a8acf231f2
+    = 主控验收件 §0 / S23 后置逐件复算件 §2 钉死的冻结快照，逐位一致；提交后未再写入。
+
+【§2 A-8 六行读数只读复算（对照主控验收件 §1 与在盘原件，不出新裁定）】
+  行 1 守恒
+    HEAD=556b9ebdd0e1f63121b5c740137b235e4ad3d5d7；STAGED=0（git diff --cached --name-only | wc -l）
+    git worktree list | wc -l = 16（验收件「worktree=16」即此口径，不是脏文件数）
+    43 件受控子集（固定成员口径：git diff --name-only 排除 docs/debt.md 与 docs/ui/work-orders/ 下 2 件在飞工单，
+      其余按 LC_ALL=C sort 的字节流含尾换行做 sha256）
+      COUNT=43  sha256=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+      逐件 numstat 合计 = +279 -71（不用 --shortstat）
+    四常量逐字节 sha256（与 S23 s23-w4-conservation.txt 逐位相同）
+      0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc  09_工程脚本/build-gate/noise-baseline.json
+      1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab  09_工程脚本/encoding-gate/pas_encoding_baseline.json
+      6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3  .gitignore
+      6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5  AGENTS.md
+    ⇒ 与验收件「43 件 1805d2b0… / +279−71」逐位一致，四常量未变。
+  行 2 W-1/W-2 缺钥反例
+    ci-logs/WO-20261106-MC3/s23/s23-a5-runtime.txt（sha256=1d99eba2a94b2f026c4e53cb5c39faac2b25a1fbf39369fc0b29e2f2648cf6c9）
+    [S23-W2] 运行期原文 8 行：STORE_SHA256_BEFORE=9f8924e401b3da70c5fef0bc277a0018936fedbd944e43dcec558bd6eee6def0
+    = AFTER；ENCRYPT_RAISED=True EXC_CLASS=EKeyManagerException；GETACTIVE_RAISED=True；
+    ACTIVE_KPENCRYPTION=0、KEYCOUNT 3→3。XML 中该例 result=Success。与验收件一致。
+  行 3 D4
+    ci-logs/WO-20261106-MC3/s23/s23-d4-self.meta.txt（sha256=ff408f4719fb93bc8f0966e9722512a526831aff3d3caacf4f87c7b609d226d0）
+    CRITERION=5415 total；nongreen set == 48-case baseline；classify 9/39/0/0；
+    START=2026-11-09T11:47:34.945977+08:00  END=2026-11-09T12:15:47.731980+08:00  DURATION_S=1692.8；
+    REAL_EXIT=1 如实登记，不作否决。与验收件一致。
+  行 4 分类
+    非绿集合与 48 例基线相同 ⇒ 夹具缺口 0、本单新引入 0；5 例在 BASE 与 MINE 均为 Success、TRANS 为 Error。
+    （读数取自 S23 送审报告 §3 与 s23-d4-verdict.txt；本件只作收件对照，不重跑 D4。）
+  行 5 书面项
+    路线 T 成立；audit/mc3-s23-a3-carrier 含 81147345（refs/audit/mc3-s22-a3-carrier=81147345、
+    refs/heads/audit/mc3-s23-a3-carrier=81147345）；A-6 敞口与 A-7 自定位均已书面回答。
+  行 6 OPEN
+    维持：生产 NO-GO；master 与 70ed1154 的门禁红条件、SetInstance 敞口未闭合。本单不代为主控闭合。
+
+【§3 EOL / 产品树 / 冻结面】
+  ci-logs/WO-20261106-MC3/s23/s23-post-commit-blobcheck.txt
+    sha256=2a3e70413ac15907dc5d409c32a411d9c93ef709b59a66b7db2a6303416b95b3
+    RAW_EQUAL=26/41、EOL_NORMALIZED_EQUAL=41/41、CRLF_LOSSLESS_RECONSTRUCTIBLE=15、UNRESOLVED=0
+    ⇒ 主控按 S21 同型接受；钉死哈希一律以工作树原始字节为准。
+  .tmp/s20-r2 @ 81147345f889fb02917db775c26d8a6c72595dfa，dirty=4
+    4 件 = 09_工程脚本/build-gate/check_build.js + Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas
+          + Tests/Test.DeepBase.KeyManager.pas + Tests/Test.DeepBase.KeyManagerFormat.pas
+  .tmp/mc3-s20  @ 309d7cb727f634983264a973d1770e1830fcc4c9（只读冻结）
+  .tmp/mc3-s20b @ 9aa057b0b802d2a102a1333e9012376202dc9ade（只读冻结）
+  s22-d7 通道维持只读冻结，不认领、不引用、不改写、不提交。
+
+【§4 时点差披露（不写成基准漂移）】
+  本轮 12:44 复基线时 git status --porcelain | grep -v '^??' = 47；S23 12:04 的 tracked_dirty=44。
+  差额来自主控 12:34 两件在飞写入（验收件 ??、S24 工单 M）与工单在飞件，属时点差；
+  43 件受控子集按固定成员复算仍为 1805d2b0… / +279−71，未被污染。
+  HEAD 未移动（556b9ebd），主控未新增提交；本件不把在飞 WIP 记作已交付提交。
+
+【§5 结论】
+  收件核验完成：主控 ACCEPTED_WITH_OPEN 与 §24.0-U 解锁件在盘可读、六行读数与在盘原件一致；
+  本通道据 §24.0-U「本段写入即开工」进入 S24，不自报 S23 总体 PASS，不申请生产放行。
+  生产 NO-GO 维持；不合并 master；不强推既有 ref。
+
+verdict: S24_RECEIPT_READ_ONLY_CROSSCHECK_OK_NO_NEW_RULING

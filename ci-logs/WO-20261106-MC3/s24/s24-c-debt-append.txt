@@ -1,0 +1,14 @@
+S24 C 块：docs/debt.md 只追加核验（生成时刻 2026-11-09 16:28:18 +0800）
+绝对路径: D:/_Progs/02Business/DeepBase/docs/debt.md
+追加前: 13704 B / 166 行 / sha256 1b1e54d87455b26267e4972e7e7bf840aaa31f33c9cd697610cc5cf4812dfff2
+追加后: 16323 B / 197 行 / sha256 76699bee31f8ed7c067cca11ab0f2335ddba9c1191b8ff83d5b3da7703743154
+只追加校验: 追加后前 13704 bytes == 追加前全文 ⇒ 历史段逐字节未变。
+git diff --numstat: 77	0	docs/debt.md
+新增债条标题: ## DEBT-20261109-S24-W2-001 候选树 `TKeyManager.SetInstance` 装配授权守卫
+            （P0 安全洞 / 产品干预 / 发布面前置）
+A-2 / A-6 两条既有债条状态行（未改写）:
+122:## DEBT-20261109-S23-A2-001 §22.7 红条件修复未进发布面（S23 §23-A A-2 路线 T · 产品干预 / 未闭合）
+150:## DEBT-20261109-S23-A6-001 master `TKeyManager.SetInstance` 无守卫敞口（P0 安全洞 / 产品干预）
+172:  `DEBT-20261109-S23-A2-001` / `DEBT-20261109-S23-A6-001` 任何历史段。
+入库处置: 按 §24.4「第 44 件 docs/debt.md 保持 WIP」与 S23 W-4 惯例，
+          本条仅追加在工作树、不随终稿入库；入库与否由主控裁定。

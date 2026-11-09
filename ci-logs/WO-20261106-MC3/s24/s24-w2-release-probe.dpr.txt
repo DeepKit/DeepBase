@@ -1,0 +1,9 @@
+program S24W2ReleaseProbe;
+{$APPTYPE CONSOLE}
+uses
+  System.SysUtils,
+  DeepBase.KeyManager;
+begin
+  Writeln('S24_W2_RELEASE_PROBE=OK');
+  Writeln('HASINSTANCE=' + BoolToStr(TKeyManager.HasInstance, True));
+end.

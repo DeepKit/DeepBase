@@ -1,0 +1,30 @@
+S24 证据目录清单（生成时刻 2026-11-09 16:28:30 +0800）
+绝对路径: D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/
+FILE                                                         BYTES SHA256                                                          
+s24-a-gate-matrix.txt                                         4978 3978b8b068f8b60bbc1e213911d57a12be20fc56a0e9bb6a0438f86b60f2f1df
+s24-c-debt-append.txt                                         1200 72bdd51a2f8caef38d773d3eef14b138b76a11d056e9d38cdc97f9a3b892f346
+s24-d-conservation.txt                                        2960 cbea8ca782a26111e383227ae7042ed9814714a3d0fdf9a32746332ad3cf8720
+s24-f3-carrier.bundle                                       319929 3f4b30896e2b81f3a95de07aa5f1f632090e0c9826a23d3bcca0ddaa6a5e1846
+s24-f3-carrier.txt                                            5590 7128ec80d65318d2a4679699ba861d9127b39c82016fd097460a69aa051c21e0
+s24-receipt-verification.txt                                  6010 d27bf464a410147b3c9274a52f66b1d84a566e126e99f63613d204100dbc1d21
+s24-w1-r0-positive-before.stdout.txt                          1462 37bbcf46ed34f4428b4ea101af8fc47c08cb05daf5a9900c2bb6e33b3a55c09f
+s24-w1-r1-negative-missing.stdout.txt                         1305 47e4b93b921d128b716c950e0e6a8058de04912f82b0568b98ec23139d77580d
+s24-w1-r2-positive-restored.stdout.txt                        1462 37bbcf46ed34f4428b4ea101af8fc47c08cb05daf5a9900c2bb6e33b3a55c09f
+s24-w1-sample-exits.txt                                         30 aad09985f972ec7363fed33d95cbb038e3f436fc6baeaf0c7c76a75ec2efef53
+s24-w1-sample-identity.txt                                     261 dff863c56ac3fda2317232c8392b1ccd4b319d973e6fe1eaaf113ccc2ede9ed1
+s24-w2-callsite-convergence.txt                               3574 654ed25b33d43565691c83bab23d95496da827c9e6608d05286a42e860e812fe
+s24-w2-debug-compile.stdout.txt                                324 124bd7ea7355f6dd817ef776fd92bbb2625ea431c819654a317e6dbbcfd49f83
+s24-w2-debug-tests-build.stdout.txt                             32 1b49dc6f9104710a71e1578bd29e0d55281797855e59f93890042612a69d7518
+s24-w2-fixture-compile.stdout.txt                             1276 b5ad00bb9a8c1e6a6636b0a7a58b85bc2c12c8c88953ac1304222a367aae6618
+s24-w2-guard-probe.dpr.txt                                    2516 3412535b5cb122440d8075ff30a6d798559db0c7d5a970f1b7b2ed3aaea22597
+s24-w2-guard-runtime.stdout.txt                                649 354f753a9d45d71b1126769c6f940cf5a9730944af72fcc9bc1c8eeb06ce8bc0
+s24-w2-guard-source.patch                                     6092 2cedf4c610ae16ccd4b10f64eda1a0cdab91a73f3ea47f7872b03e4168ec37b3
+s24-w2-master-vs-candidate-decl.txt                           3914 7046bcebdafee7fb4e51a517f197403fcb58ecf04ab4774c0c4c43fd7d1cdb8d
+s24-w2-release-compile.stdout.txt                              324 d06f1630bbe2d878b3318c99e17b0d13b2eb73eff8968a6ff3e1338da76d6e4e
+s24-w2-release-probe.dpr.txt                                   212 695949fc11c1256619988d7fac2aee394f781e1abc56af45d667b788f2056d18
+s24-w2-release-runtime.stdout.txt                               44 9011e44f974f1c2bd389555e3d84a426c61638cf1471ed24e460c8e11f078c48
+s24-w2-release-symbol-scan.txt                                2075 563fe19fdad9a9a3c3398f24510a909318c2dc2599ebfca0a065e12a18c74872
+s24-w2-repro-recipe.txt                                       1741 8bb922c246f57e3fc9dd0e07defa189085d282e7df714434fe7561d9116fe3f0
+s24-w2-unlock-compile.stdout.txt                              1700 6624cf663529f6f98ca972fca65a35e5e2a17d3eb219560175bc2d9f7a03fdfc
+
+文件数=25（W-1 原件 8 件 + W-2/A/C/D 新增 17 件）；目录实际 26 件，本清单自身不计入枚举。

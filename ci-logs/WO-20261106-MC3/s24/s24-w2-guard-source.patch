@@ -1,0 +1,161 @@
+diff --git a/Core/DeepBase.KeyManager.pas b/Core/DeepBase.KeyManager.pas
+index 9aa85aee..acbf541a 100644
+--- a/Core/DeepBase.KeyManager.pas
++++ b/Core/DeepBase.KeyManager.pas
+@@ -42,6 +42,25 @@ uses
+ type
+   EKeyManagerException = class(Exception);
+ 
++{$IFDEF DEBUG}
++const
++  /// <summary>S24 W-2: the only scope authorizing a replacement of the global
++  /// keystore instance. No scope = no authorization.</summary>
++  KEYMGR_SCOPE_REPLACE = 'keymanager.instance.replace';
++
++type
++  /// <summary>S24 W-2: install authority. Same fail-closed family as
++  /// TEhaiAuthorityBasis.Covers(): an empty Scope covers nothing; no wildcard,
++  /// no prefix match, no fallback.</summary>
++  TKeyManagerInstallAuthority = record
++  private
++    FScope: string;
++  public
++    constructor Create(const AScope: string);
++    function Covers(const ARequiredScope: string): Boolean;
++  end;
++{$ENDIF}
++
+ const
+   /// <summary>On-disk keystore format. v1 sealed the KEK with machine-fingerprint
+   /// password entropy and wrapped DEKs without a machine binding, so this build
+@@ -229,8 +248,10 @@ type
+     
+     class function Instance: TKeyManager;
+ {$IFDEF DEBUG}
+-    /// <summary>S21 W-2c：进程内替换全局密钥库实例的入口，仅 DEBUG 构建存在。
+-    /// RELEASE 构建不编译本方法 —— 生产二进制里没有第二条密钥来源。</summary>
++    /// <summary>S21 W-2c: process-local replacement entry, DEBUG builds only.
++    /// RELEASE builds do not compile this method at all.
++    /// S24 W-2: additionally fail-closed at runtime - a call without a valid
++    /// single-use install authority is rejected before FInstance is touched.</summary>
+     class procedure SetInstance(AInstance: TKeyManager);
+ {$ENDIF}
+     /// <summary>S21 W-2b：生产密钥库位置的唯一真源。取不到主目录直接抛，
+@@ -304,6 +325,29 @@ uses
+ var
+   GKeyManager: TKeyManager = nil;
+ 
++{$IFDEF DEBUG}
++threadvar
++  /// <summary>S24 W-2: single-use, thread-local install ticket. Only
++  /// SetKeyManager in this same unit can issue it; RELEASE has no such slot.</summary>
++  GInstallAuthorityScope: string[63];
++{$ENDIF}
++
++{$IFDEF DEBUG}
++{ TKeyManagerInstallAuthority }
++
++constructor TKeyManagerInstallAuthority.Create(const AScope: string);
++begin
++  FScope := AScope;
++end;
++
++function TKeyManagerInstallAuthority.Covers(const ARequiredScope: string): Boolean;
++begin
++  // Fail-closed: empty Scope / empty query / mismatch = no authorization.
++  // No '*', no prefix match, no SameText: a scope is a capability, not a pattern.
++  Result := (FScope <> '') and (ARequiredScope <> '') and (FScope = ARequiredScope);
++end;
++{$ENDIF}
++
+ function KeyManager: TKeyManager;
+ begin
+   Result := TKeyManager.Instance;
+@@ -312,7 +356,14 @@ end;
+ {$IFDEF DEBUG}
+ procedure SetKeyManager(AManager: TKeyManager);
+ begin
+-  TKeyManager.SetInstance(AManager);
++  // S24 W-2: the single controlled issuance point. The ticket is thread-local
++  // and single-use; there is no switch, no compatibility layer, no fallback.
++  GInstallAuthorityScope := KEYMGR_SCOPE_REPLACE;
++  try
++    TKeyManager.SetInstance(AManager);
++  finally
++    GInstallAuthorityScope := '';
++  end;
+ end;
+ {$ENDIF}
+ 
+@@ -978,7 +1029,18 @@ end;
+ 
+ {$IFDEF DEBUG}
+ class procedure TKeyManager.SetInstance(AInstance: TKeyManager);
++var
++  LAuthority: TKeyManagerInstallAuthority;
+ begin
++  // S24 W-2: fail-closed BEFORE touching FInstance. An unauthorized call must
++  // leave the global key source exactly as it was.
++  LAuthority := TKeyManagerInstallAuthority.Create(string(GInstallAuthorityScope));
++  if not LAuthority.Covers(KEYMGR_SCOPE_REPLACE) then
++    raise EKeyManagerException.Create(
++      'S24 W-2: unauthorized TKeyManager.SetInstance - no valid install authority (fail-closed)');
++
++  // Single-use ticket: consume before entering the lock.
++  GInstallAuthorityScope := '';
+   FInstanceLock.Enter;
+   try
+     if FInstance <> nil then
+diff --git a/Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas b/Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas
+index 9bf1d08a..85cc7fb0 100644
+--- a/Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas
++++ b/Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas
+@@ -101,7 +101,7 @@ begin
+   // fail-closed 抛错，模式签名永远为空（不是本 fixture 要测的语义）。
+   FKM.EnsureActiveKeyForPurpose(kpSigning);
+ {$IFDEF DEBUG}
+-  TKeyManager.SetInstance(FKM);
++  SetKeyManager(FKM);
+ {$ENDIF}
+   FKM := nil; // ownership now with the singleton
+ 
+@@ -120,7 +120,7 @@ begin
+   FActionGrid.Free; // chain-releases DueChecker + KeyResolver (see harness notes)
+   FConnection.Free;
+ {$IFDEF DEBUG}
+-  TKeyManager.SetInstance(nil);
++  SetKeyManager(nil);
+ {$ENDIF}
+   if (FTempDir <> '') and TDirectory.Exists(FTempDir) then
+     TDirectory.Delete(FTempDir, True);
+diff --git a/Tools/UnlockRoundTrip/UnlockRoundTrip.dpr b/Tools/UnlockRoundTrip/UnlockRoundTrip.dpr
+index 18456eb0..70e0237f 100644
+--- a/Tools/UnlockRoundTrip/UnlockRoundTrip.dpr
++++ b/Tools/UnlockRoundTrip/UnlockRoundTrip.dpr
+@@ -114,7 +114,7 @@ end;
+ function InstallFakeStore(const AStorePath, APassword: string): Boolean;
+ begin
+ {$IFDEF DEBUG}
+-  TKeyManager.SetInstance(TKeyManager.Create(AStorePath));
++  SetKeyManager(TKeyManager.Create(AStorePath));
+ {$ELSE}
+   WriteLn(ErrOutput, 'ERR=release-build: 本工具依赖 DEBUG-only 的密钥库替换入口；请用 DeepPublisher 的 --issue/--verify');
+   Halt(5);
+@@ -146,7 +146,7 @@ begin
+   end;
+   try
+ {$IFDEF DEBUG}
+-    TKeyManager.SetInstance(TKeyManager.Create(Store));
++    SetKeyManager(TKeyManager.Create(Store));
+ {$ELSE}
+     WriteLn(ErrOutput, 'ERR=release-build: 本工具依赖 DEBUG-only 的密钥库替换入口；请用 DeepPublisher 的 --issue/--verify');
+     Halt(5);
+@@ -230,7 +230,7 @@ begin
+   else
+   begin
+ {$IFDEF DEBUG}
+-    TKeyManager.SetInstance(TKeyManager.Create(Store));
++    SetKeyManager(TKeyManager.Create(Store));
+ {$ELSE}
+     WriteLn(ErrOutput, 'ERR=release-build: 本工具依赖 DEBUG-only 的密钥库替换入口；请用 DeepPublisher 的 --issue/--verify');
+     Halt(5);
