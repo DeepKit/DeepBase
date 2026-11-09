@@ -1,0 +1,39 @@
+S22 W-5 收口守恒复核（唯一写入者 / 开发乙，2026-11-09；提交前读数）
+
+主树 HEAD = 83be11e10fbf32831c93f72d04923eda0bf49357
+staged = 0
+git worktree list = 16
+tracked_dirty = 45（43 件受控子集 + 第 44/45 件状态追加）
+43 件受控子集 name-only sha256 = 1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+43 件受控子集 numstat = +279 -71
+  口径：git diff --name-only / --numstat 中排除 docs/debt.md 与 S21 工单两件；
+  与工单 §22.5 钉死的 1805d2b0163d4225… / +279-71 逐位相同。
+四常量（逐字节复算，未变）：
+  0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc  09_工程脚本/build-gate/noise-baseline.json
+  1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab  09_工程脚本/encoding-gate/pas_encoding_baseline.json
+  6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3  .gitignore
+  6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5  AGENTS.md
+
+【第 44/45 件 A-1 归属登记（第二次追加，均为「只加不改」状态段）】
+第 44 件 docs/debt.md
+  归属 = 本通道 S22 唯一写入者按合并单 §22.7 / W-3 授权写入；非外部写入、非污染件。
+  写入前 HEAD blob = 6261ed9d（DEBT-009 原文，由 83be11e1 收编）
+  写入后工作树 sha256 = bb01d0f9ec25ce5136a77e87a312c9fa3fc01c522c7bd1cfd67f1dd2a04cf918
+  内容 = DEBT-009 状态更新段（主控已裁决 + 门禁改动落点 + 三条真跑证据绝对路径）。
+第 45 件 docs/ui/work-orders/WO-20261106-MC3-主控-S21单写入者收口-开发乙.md
+  归属 = 本通道 S22 唯一写入者按合并单 §22.6 A-1 授权写入；非外部写入、非污染件。
+  写入前 HEAD blob = 8c8403c7（§22 判据文字勘误段，由 67fcbe44 收编）
+  写入后工作树 sha256 = 5ac16ed799f06ddd98e2a1effd6776ebc6748784141cc72de121655151fe8e00
+  内容 = 「状态更新」引文：5325/37 改署过渡判据，S23 必做，原段保留不改写。
+  说明：首轮的 s22-44th-diff.txt 是第一次追加的 diff 原件；s22-45th-diff.txt 已用
+        git show 67fcbe44 -- <path> 的原文补齐，不再是 0 B 空件。
+
+【产品树 / 冻结面】
+  .tmp/s20-r2 @ c25c1f5a8396249652ef69119a2f0c0e2b234448（dirty=0 / staged=0），唯一产品改动 = 09_工程脚本/build-gate/check_build.js
+  .tmp/mc3-s20b @ 9aa057b0（dirty=1，唯一未跟踪留证目录）冻结维持
+  .tmp/mc3-s20 只读冻结维持
+
+【禁用口径】本报告不写「门禁通过」；编译结果只写「编译 1/1 达成；噪声维度不参与本单判定」。
+  占位符 = 0；绝对路径索引见送审报告 §6。
+
+verdict: W5_CONSERVATION_43_SUBSET_INTACT_44TH_45TH_OWNERSHIP_REGISTERED

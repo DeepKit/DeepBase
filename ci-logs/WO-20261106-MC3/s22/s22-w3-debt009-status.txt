@@ -1,0 +1,13 @@
+S22 W-3 DEBT-009 状态收口（P1，不解冻；2026-11-09）
+
+债条位置 = D:/_Progs/02Business/DeepBase/docs/debt.md（HEAD 83be11e1 的 §DEBT-20261108-S20-009）
+  来源只读 = .tmp/mc3-s20b @ 9aa057b + ci-logs/WO-20261106-MC3/s20b/meta/res-negative.log
+  第三方 HEAD = 9aa057b0，dirty = 1（唯一未跟踪留证目录），零 commit、零新 patch/bundle，冻结维持。
+  绝对路径反例索引已在债条正文内，未改 check_build.js 为 RES_BROKEN 口径。
+
+【状态更新】主控 83be11e1 §7.3 与合并单 §22.7 已裁决「占位不判红」在交付候选 70ed1154 同样成立，
+  并把「占位并入最终红条件 + 两条负向样本」列为本单 P1。原债条中「仍待主控裁决」
+  与「S22 未改任何门禁脚本」两句自本节起失效；按只加不改原则在债条末尾追加「状态更新」段，
+  不删、不改写原文。门禁改动落在产品树 .tmp/s20-r2 @ c25c1f5a，主树 771 行门禁仍未改。
+
+verdict: W3_DEBT009_IN_HEAD_STATUS_ADDENDUM_APPENDED_FREEZE_HELD

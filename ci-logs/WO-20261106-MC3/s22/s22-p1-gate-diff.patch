@@ -1,0 +1,62 @@
+diff --git "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js" "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+index a7a7c678..bf5f50fc 100644
+--- "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
++++ "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+@@ -241,16 +241,34 @@ function main(argv) {
+       console.error(`  ${x.rel} EXIT=${x.exit}${x.killed ? ' (超时被终止)' : ''}  ${x.firstError}`);
+     }
+   };
++  // S22 §22.7（授权：WO-20261106-MC3-主控-S22冻结收口与W3判据重钉-开发乙.md §22.7；
++  // 改前真跑反例见 ci-logs/WO-20261106-MC3/s22/s22-p1-r1-before-missing.txt）：
++  // 改前「占位资源工程=1 / RES_PLACEHOLDER=1」仍 EXIT=0——缺 tracked .rc 的工程静默退回占位，
++  // 资源链其实未验证却照样放行。把占位并入最终红条件：这是收紧判定，不是 RES_BROKEN 式
++  // 「标记但仍绿」的放宽；错误信息逐件点名工程与它目录下应有而未有的 tracked .rc。
++  const reportResPlaceholders = () => {
++    console.error(`编译门禁失败：占位资源工程 ${resPlaceholder} 个（RES_PLACEHOLDER=1，资源链未验证，缺 tracked .rc）：`);
++    for (const rel of resPlaceholderList) {
++      const dir = path.dirname(rel);
++      const want = path.basename(rel, path.extname(rel)) + '.rc';
++      console.error(`  ${rel} 缺 tracked .rc：${dir}/${want}（或同目录任一 tracked .rc）不存在，RES_SOURCE=placeholder`);
++    }
++  };
++  const placeholderBlocked = resPlaceholder > 0;
+ 
+   // 编译失败与噪声增长是两条正交的红（都记 EXIT 1）；噪声基线绑定【判定面身份】declared.source：
+   // 只有同一面 emit 与 compare 的按码计数才可比。--all 是超集且在本仓含 T1 观测面的在册红件（恒非全绿），
+   // 不能作基线面；生产噪声基线取自全绿的 T0 生产契约面（all-dpk + DeepBaseTests.dpr）。
+   if (opts.flags.has('emit-baseline')) {
+-    if (failed > 0) {
+-      console.error(`编译噪声基线未写入：判定面「${declared.source}」有 ${failed} 个工程编译失败。` +
+-        `失败单元不产出 Hint/Warning，据此写基线会系统性少计、把噪声藏进"缺失"——基线必须来自全绿编译面。` +
+-        `请用全绿判定面（如 --manifest contracts/T0-生产契约面.txt）重跑 --emit-baseline。`);
+-      reportFailures();
++    // S22 §22.7：占位资源面未验证时不得写噪声基线（否则把「资源链未验证」固化成合规存量）。
++    if (failed > 0 || placeholderBlocked) {
++      if (failed > 0) {
++        console.error(`编译噪声基线未写入：判定面「${declared.source}」有 ${failed} 个工程编译失败。` +
++          `失败单元不产出 Hint/Warning，据此写基线会系统性少计、把噪声藏进"缺失"——基线必须来自全绿编译面。` +
++          `请用全绿判定面（如 --manifest contracts/T0-生产契约面.txt）重跑 --emit-baseline。`);
++        reportFailures();
++      }
++      if (placeholderBlocked) reportResPlaceholders();
+       process.exit(EXIT_BUILD_FAILED);
+     }
+     // S20：禁止为 release 面单独生成基线（那是把发布配置的额外噪声固化成「合规存量」＝凑绿）。
+@@ -261,9 +279,14 @@ function main(argv) {
+     console.log(`编译噪声基线已写入：${opts.baseline}（判定面=${judgedTotal} 来源=${declared.source} 按码=${formatNoise(noise)}）`);
+     process.exit(EXIT_OK);
+   }
+-  if (failed > 0) {
+-    console.error('编译门禁失败：' + failed + ' 个工程编译不过');
+-    reportFailures();
++  // S22 §22.7：最终红条件 = failed > 0 ∨ resPlaceholder > 0。两者正交，各自独立打印原因；
++  // 编译全绿但存在占位资源时同样判红（EXIT_BUILD_FAILED=1），不再由日志单独保证 D1。
++  if (failed > 0 || placeholderBlocked) {
++    if (failed > 0) {
++      console.error('编译门禁失败：' + failed + ' 个工程编译不过');
++      reportFailures();
++    }
++    if (placeholderBlocked) reportResPlaceholders();
+     process.exit(EXIT_BUILD_FAILED);
+   }
+   // S20：噪声面必须与构建配置绑定。基线只在 debug 面生成（--emit-baseline 亦只许 debug），

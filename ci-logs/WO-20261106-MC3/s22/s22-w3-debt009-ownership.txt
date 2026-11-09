@@ -1,0 +1,31 @@
+S22 W-3 DEBT-009 主树落地与第 44/45 件归属登记（P1，2026-11-09 09:20:48 +0800）
+
+债条：DEBT-20261108-S20-009「缺 tracked .rc → RES_PLACEHOLDER=1 且 GATE_EXIT=0」
+  落点 = D://_Progs//02Business//DeepBase//docs//debt.md（文件末尾追加，未改任何既有条目）
+  来源（只读）= D://_Progs//02Business//DeepBase//.tmp//mc3-s20b commit 9aa057b0b802d2a102a1333e9012376202dc9ade
+  反例索引（绝对路径）= D://_Progs//02Business//DeepBase//.tmp//mc3-s20b//ci-logs//WO-20261106-MC3//s20b//meta//res-negative.log
+  反例读数 = BUILD_EXIT=0 RES_SOURCE=placeholder RES_PLACEHOLDER=1 占位资源工程=1 资源预生成=7 GATE_EXIT=0
+  恢复 .rc 后 = RES_SOURCE=rc RES_PLACEHOLDER=0（cmp 逐字节一致）
+  适用面限定 = 第三仓 9aa057b 门禁脚本 sha 45a6d90b…（1048 行，:207/:239）；
+                主树 HEAD caeeec8c 门禁脚本 sha 65070d1c…（771 行）不含 resPlaceholder 计数面，行号不可套用。
+
+【禁止项逐条确认（本单全部未做）】
+  未改 09_工程脚本/build-gate/check_build.js（前后 sha 65070d1c… 不变），未改 RES_BROKEN 口径；
+  未解冻第三仓：HEAD 仍 9aa057b、dirty 仍 1（唯一未跟踪留证目录）、零 commit、零新补丁；
+  未新建 s20b-*.patch / bundle；未把第三仓材料计入交付/验收计数。
+
+【A-1 归属登记】（docs/debt.md 与 S21 工单勘误段均原为 tracked 且干净 ⇒ 各产生一件新修改）
+第 44 件 docs/debt.md
+  归属 = 本通道（S22 唯一写入者 / 开发乙）按工单 §22.2 W-3 / W-2 授权写入；非外部写入、非污染件。
+  HEAD blob（写入前） = 22081e6e77a41bb13841133eb109c8a6673388d1
+  工作树 sha256（写入后） = 1623a4737270fdc8b496e07fd1f45682c252f29d7d0c4d000ef06259a2bcb87f
+  diff 原件 = D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s22/s22-44th-diff.txt（3139 B / sha256 746cd98b2ae92afa33e013eeb6b2752461bd4cb3c878d614e267bf92914b7b49）
+  处置 = 快照先行 + 归属登记后按 H15 显式 pathspec 原子提交收编（A-1 口径）。
+第 45 件 docs/ui/work-orders/WO-20261106-MC3-主控-S21单写入者收口-开发乙.md
+  归属 = 本通道（S22 唯一写入者 / 开发乙）按工单 §22.2 W-3 / W-2 授权写入；非外部写入、非污染件。
+  HEAD blob（写入前） = 8c8403c728b35af3c64185d181c2f7a381628e41
+  工作树 sha256（写入后） = 8b40f7b2a64a5d66f8588527d0d7d4179a5dd8e9273ddcf097016729f91d3277
+  diff 原件 = D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s22/s22-45th-diff.txt（0 B / sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855）
+  处置 = 快照先行 + 归属登记后按 H15 显式 pathspec 原子提交收编（A-1 口径）。
+
+verdict: W3_DEBT009_LANDED_44TH_45TH_OWNERSHIP_REGISTERED_FREEZE_HELD

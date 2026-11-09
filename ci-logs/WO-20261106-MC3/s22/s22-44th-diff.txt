@@ -1,0 +1,38 @@
+diff --git a/docs/debt.md b/docs/debt.md
+index 22081e6e..6261ed9d 100644
+--- a/docs/debt.md
++++ b/docs/debt.md
+@@ -67,3 +67,33 @@
+ - **待办**：DUnitX 侧的多 fixture 过滤缺陷需单独报修或升级；本单只做规避。
+ - **影响面**：`-Module <别名>` 形式的任何分段都不可用；`-Run <单个fixture>` 与
+   全集直跑不受影响。
++
++## DEBT-20261108-S20-009 缺 tracked `.rc` 时编译门禁仍 `EXIT=0`（路线 B 反向假绿缺口）
++
++- **来源**：S20 A-4 路线 B 冻结态留证（第三方仓 `9aa057b0b802d2a102a1333e9012376202dc9ade`
++  的可逆反例）。按 `CodeReview/20261109-AUDIT-主控-MC3-S20-A4路线B冻结态留证审核.md` R-2，
++  由 S22 唯一写入者按 `git show 9aa057b` + 反例日志自建债条；第三仓**继续冻结**、不进交付面、
++  不计入验收计数。
++- **真跑反例（非推断）**：临时移开 `Tools/UniPublisher/UniPublisher.rc` 后执行
++  `node 09_工程脚本/build-gate/check_build.js --dpr Tools/UniPublisher/DeepPublisher.dpr --config release`
++  ⇒ `BUILD_EXIT=0 RES_SOURCE=placeholder RES_PLACEHOLDER=1`、
++  `占位资源工程=1 资源预生成=7`、`GATE_EXIT=0`；恢复 `.rc` 后 `cmp` 逐字节一致，
++  再跑 ⇒ `RES_SOURCE=rc RES_PLACEHOLDER=0`。即：门禁**如实标出占位，但最终 EXIT 仍为 0**。
++- **反例索引（绝对路径，只读）**：
++  `D:\_Progs\02Business\DeepBase\.tmp\mc3-s20b\ci-logs\WO-20261106-MC3\s20b\meta\res-negative.log`
++  （原始 stdout 原件）；载体提交 `9aa057b`（第三仓 HEAD，冻结）；
++  `D:\_Progs\02Business\DeepBase\.tmp\mc3-s20b\ci-logs\WO-20261106-MC3\s20b\s20b-incremental.patch`
++  **不含**本债条（主控审核 §1 `grep` = 0），故不可按 patch 移植。
++- **根因与适用面限定**：反例所属树 `9aa057b` 的 `09_工程脚本/build-gate/check_build.js`
++  （sha256 `45a6d90bbd481bc6d8fcf4e53bef3894a7c0a97f945ed58835fe8e7b653a5bbb`，1048 行）
++  `:207` 对 `resPlaceholder > 0` 只打日志、`:239` 附近最终 EXIT 只看 `failed > 0`；
++  `resPlaceholder()` 自设 `ok: true`。**主树 HEAD `caeeec8c` 的 `check_build.js`**
++  （sha256 `65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa`，771 行）
++  **不含该资源计数面**，上述行号与结论不可等价套用到主树；主树门禁现状需另单核对。
++- **为什么不修**：`CodeReview/20261108-AUDIT-主控-MC3-S20-A2审核与双写入者路线裁定.md` §4①
++  与 S22 工单 §22.3 均明令「不得把门禁改成 `RES_BROKEN` 口径」。路线 B 的合规解法是
++  tracked `.rc` 入库（资源预生成面无占位），不是改判红条件。S22 **未改任何门禁脚本**。
++- **仍待主控裁决**：是否另开工单让 `RES_PLACEHOLDER>0` 直接判红。在此之前，任何报告不得把
++  该反例写成「门禁已判红」，只能写「门禁如实标出占位，但 EXIT 仍为 0」。
++- **后续单**：见 `docs/ui/work-orders/WO-20261106-MC3-主控-S22冻结收口与W3判据重钉-开发乙.md`
++  §22.4；本条不修、不解冻第三仓、不新建 `s20b-*.patch` / bundle。

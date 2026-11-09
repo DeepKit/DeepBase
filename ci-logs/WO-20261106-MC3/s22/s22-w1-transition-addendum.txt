@@ -1,0 +1,44 @@
+S22 W-1 追加：过渡判据署名 · 5 例第四桶 · D4 复用举证（唯一写入者 / 开发乙，2026-11-09）
+
+判据面 = Debug
+新基准 = 5414 / Success 5325 / Ignored 36 / Failure 16 / Error 37 / root total 5378
+         【过渡判据，待夹具适配后作废；S23 作废】（路线 B + D3 落地 + 夹具未适配）
+历史对照（route-A，不作本单达标线）= 5414 / 5330 / 36 / 16 / 32 / root 5378
+
+署名规则（唯一生效单 §22.6 A-1）：引用 5325/37 必须同时写「过渡判据，待夹具适配后作废」；
+  不得写成「新基准 / 稳定线 / 已知可接受红线」；禁止新增任何「预期红」桶；
+  S23 必做（三处 SetUp 显式建 kpEncryption + 补 Test_Encrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey
+  + 重跑 D4 使非绿集合与 48 例基线逐例相等），未实施即欠账，5325/37 不得转正。
+
+5 例具名（第四桶「D3 fail-closed × 夹具未建 kpEncryption」，不得并入既有 48 例）：
+  1. TTestKeyManager/Test_EncryptDecrypt_String
+  2. TTestKeyManagerFormatFailClosed/Test_TamperedMarker_Rejects
+  3. TTestKeyManagerFormatFailClosed/Test_TruncatedPayload_Rejects
+  4. TTestKeyManagerFormatFailClosed/Test_ValidGCM_Roundtrip
+  5. TBUG327_KeyManagerAEADTest/Test_EmptyPlaintext_GCMRoundtrip
+  错误实文逐字同一：No active key for purpose Encryption: keystore locked, key missing or all keys expired (S20 fail-closed, no implicit creation)
+分类：非绿 53 例 = 既有债 9 + 环境依赖 39 + 夹具缺口 5 + 本单新引入 0（Failure 16 + Error 37）。
+  原件 D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s21/d4-a5-53-classify.txt（桶名原文「路线B采纳项/夹具缺口」）。
+
+【D4 复用举证（§22.6 A-3）】
+  A-3 字面命令 = git diff --name-only 70ed1154..<rebase后HEAD> | grep -vE '^(docs/|CodeReview/|ci-logs/)'
+  本单**未做 rebase**：工单未派 rebase 动作，且 70ed1154 是已交付 S21 的既定身份，不得重写。
+  ⇒ 字面命令的前置条件不成立，登记 NOT_VERIFIED，不冒充「输出为空」。
+  对当前 master HEAD 83be11e1 跑同名比较：非文档差异 44 件，全部来自「master 尚未含 S21 产品分支
+  的产品改动」这一分支分叉，不是本单造成的 blob 变化，不得据此判 D4。
+  改用等价强度的直接举证（在 .tmp/s20-r2 内实测）：
+    git diff --name-only 70ed1154..c25c1f5a
+        = 1 件：09_工程脚本/build-gate/check_build.js
+    git diff --name-only 70ed1154..c25c1f5a -- '*.pas' '*.dpr' '*.dpk' '*.rc' '*.dfm' '*.fmx' '*.dproj'
+        = 0 件
+    git ls-files '*.pas' '*.dpr' '*.dpk' '*.rc' | wc -l = 1178
+    grep -n check_build Scripts/run_tests.ps1 = 0 命中（D4 串行运行器不调用编译门禁脚本）
+  ⇒ 本单对被测二进制的产品源件 blob 改动数 = 0；唯一改动是门禁脚本，不是 D4 输入。
+  按 §22.2 W-1「已有串行原件可复用，本项不要求重跑 D4——除非你改了产品源码」，允许复用，不重跑。
+复用原件 = D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s21/d4-a5-self.xml
+  sha256 = f9ba6264200f7b0d88e968596057ccbea6a1e8283d2e32610518a7f7247c7c96 / REAL_EXIT=1 / 串行窗口 01:03:42 CLEAN → 01:28:47.425
+
+禁止项确认（本单全部未做）：未回退 D3；未把 Encrypt 改回 EnsureActiveKeyForPurpose；
+  未为凑 5330/32 改夹具；未修 48 例既有非绿；未把 5 例塞进既有债。
+
+verdict: W1_WRITTEN_RERPIN_PASS_TRANSITION_SIGNED_A3_LITERAL_NOT_VERIFIED_EQUIVALENT_PROOF_SUPPLIED

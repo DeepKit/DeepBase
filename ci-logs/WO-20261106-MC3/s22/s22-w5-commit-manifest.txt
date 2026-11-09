@@ -1,0 +1,30 @@
+S22 H15 提交清单（本通道 / 开发乙，2026-11-09 09:49 +0800）
+口径：git commit --only <下列显式 pathspec>；sha256 为提交前工作树字节。
+本件自身不列入清单（避免自引用缺陷）；其 blob 由后置证据 s22-w5-post-commit-blobcheck.txt 逐件复算。
+不含 s22-d7-*（并行通道产物，不认领/不引用/不提交）；不含 43 件受控子集与第 44/45 件（保持 WIP）。
+PATHSPEC_COUNT_EXCLUDING_SELF=24
+
+b3771e81a197287713519280807c0403af0e65ae5bd39b1f0272a38e0752b001  CodeReview/20261109-WO-20261106-MC3-开发乙-S22-请求审核报告.md
+746cd98b2ae92afa33e013eeb6b2752461bd4cb3c878d614e267bf92914b7b49  ci-logs/WO-20261106-MC3/s22/s22-44th-diff.txt
+09057cb364b17e6c9076104ce9e4a2b9933cd5e1cabdbe454ea4bf4383a0a0d3  ci-logs/WO-20261106-MC3/s22/s22-45th-diff.txt
+604daccd70d37a53623ab1e45b7fa3ccd9a8ebe3f329c865708f844cc0b822a1  ci-logs/WO-20261106-MC3/s22/s22-concurrent-rebaseline.txt
+47cf5d9ee289e5cc3c09fea2dc090603994d0e3dd451d1f818550312af89aa54  ci-logs/WO-20261106-MC3/s22/s22-opening-facts.txt
+793d1047cb5a8391090691c0e4607e529f40b3c4cb821f9820e219fe1c404d58  ci-logs/WO-20261106-MC3/s22/s22-p1-gate-diff.patch
+5b767629813f68e7766b373951d2c3018370254e38bab5f46a3d62b8a758f2da  ci-logs/WO-20261106-MC3/s22/s22-p1-gate-verdict.txt
+eac17144a7dcfcd55cd63c8764cbd1e1ec24edc3e66d599c057aa997352df94a  ci-logs/WO-20261106-MC3/s22/s22-p1-r0-before-present.txt
+21b882c0f975a07906865286bc9e8e524b91faee7248cadce6f955b252e2bd0b  ci-logs/WO-20261106-MC3/s22/s22-p1-r1-before-missing.txt
+b77cb1c18566c733079163abaf96dd3fbc368d63f2498fc11209fe5d822b432e  ci-logs/WO-20261106-MC3/s22/s22-p1-r2-after-present.txt
+c7f06b68af32cef39d3addcb2545b1a78f1ce55a038a8525782db215263f064e  ci-logs/WO-20261106-MC3/s22/s22-p1-r3-after-missing.txt
+bcc879d415f7278f7e3a3b4398ee625d62bfe930e3f1b87d6daac8e5eeb63bcc  ci-logs/WO-20261106-MC3/s22/s22-p1-r4-after-restored.txt
+5fd7ee4391bd67cb3c72b45a856bc87caff167547e7b5044963b14375f80f8a3  ci-logs/WO-20261106-MC3/s22/s22-parallel-d7-disclosure-2.txt
+26bc54c40f6228ce33ef7a5261a912dff3700106fb7a6191fbf1ee32b31c3ca4  ci-logs/WO-20261106-MC3/s22/s22-parallel-d7-disclosure.txt
+2c8cfdd40fb0d3c0d590f3fdb6386d81cfa3e07fff2f48cfdd51cf3ec2710a60  ci-logs/WO-20261106-MC3/s22/s22-w1-transition-addendum.txt
+9eda2e13ea2e5df20cbd98afaf0c8471854bae047b400123316b68f606007a9d  ci-logs/WO-20261106-MC3/s22/s22-w1-verdict-rerpin.txt
+f570fdeee95b27e920d3ba087b968dcf4c9a2e6a37b39bd699d9a69cff8cc35f  ci-logs/WO-20261106-MC3/s22/s22-w2-criteria-errata.txt
+335ea4af5441ca8a01c3377174408f553072ded4860105903d8a188f4eb0012d  ci-logs/WO-20261106-MC3/s22/s22-w3-debt009-ownership.txt
+489e89ea31931863dad9c0de94b95a5c526b67f80e4492fa4939bb67e5657c10  ci-logs/WO-20261106-MC3/s22/s22-w3-debt009-status.txt
+bef9e1dc856e7c780e9a18a655ff34769bcd123c2f271142a954488cb7e12c18  ci-logs/WO-20261106-MC3/s22/s22-w4-ensureunlocked.txt
+ed26d74413f44d6c998e586237638fa66ffc0516e33e1cf340685853b061601b  ci-logs/WO-20261106-MC3/s22/s22-w4-eval-addendum.txt
+1ec5c8fca628857d805188d677f53de7f9183922810ba6dbdbc660001d60f679  ci-logs/WO-20261106-MC3/s22/s22-w4-incremental-eval.txt
+9fd3ebcee66ddfc13f4ca3e4541761d56244174136d1911063fd477073cdb21f  ci-logs/WO-20261106-MC3/s22/s22-w5-conservation.txt
+3ecf95847a484c80d82ba0c4e88f8f2d4cfae879885571dc82e7c4634287195f  ci-logs/WO-20261106-MC3/s22/s22-w5-rebaseline-final.txt
