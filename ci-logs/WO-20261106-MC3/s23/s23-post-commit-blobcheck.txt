@@ -1,0 +1,76 @@
+S23 交付提交后置逐件复算（开发乙 / S22 主通道，唯一写入者；2026-11-09T12:30:51.394611+08:00）
+对象提交 = 70cdc416715a60a19f5f4108c40bf91c1acd7763（41 件显式 pathspec）；本件由第二笔显式 pathspec 单独入库，不在该提交内，避免自引用。
+依据 = D:/_Progs/02Business/DeepBase/CodeReview/20261109-AUDIT-主控-MC3-S23让路裁定与飞行中态独立复核.md §4「唯一写入者最小收尾」。
+
+【§1 提交面身份（前后各核 git diff --cached --name-only）】
+  提交前 staged=0 → git add -- 逐件 41 件后 staged=41（集合与 s23-pathspec.txt 逐件相等） → 提交后 staged=0
+  命令形态 = git add -- 逐件路径；git commit --only -m 提交说明 -- 同一逐件路径（S22 745a1133 / 83342ada 同型先例）
+  COMMIT_EXIT=0；COMMITTED_FILES=41；集合与 pathspec 相等=True；提交时刻=2026-11-09T12:29:17+08:00
+  HEAD_BEFORE=e001106014c34d02dcbf3474ae82dc3e6dfe069f；交付提交哈希=70cdc416715a60a19f5f4108c40bf91c1acd7763（本件生成时点 HEAD）
+  本件自身入库后会再移动 HEAD；按 S22 后置证据先例，该第二笔哈希不写入本件，只在交付回执中给出。
+
+【§2 冻结送审报告固定快照（§4 ①：停写、冻结，给固定快照）】
+  D:/_Progs/02Business/DeepBase/CodeReview/20261109-WO-20261106-MC3-开发乙-S23-请求审核报告.md
+  BYTES=20352  LINES=306  SHA256=9dd5a4d3c708969dcb3abf595d4f60e880d0fa977584116adf4e89a8acf231f2  CRLF=0  MTIME=2026-11-09T12:19:01.096545+08:00
+  冻结判定：报告 mtime 12:19:01 早于交付提交 12:29:17，提交前后未再写入；§3 占位符已回填且 0 命中。
+  报告 §8 六行留待主控独立复算后落判词；本通道不自报 PASS（A-9）。
+
+【§3 交付 41 件 blob==工作树 逐件复算（§4 ②）】
+  RAW_EQUAL=26/41（纯 LF 原件 25 + 二进制原件 1）  EOL_NORMALIZED_EQUAL=41/41
+  CRLF_LOSSLESS_RECONSTRUCTIBLE=15  UNRESOLVED=0
+  成因（实测，非推断）：core.autocrlf=true + .gitattributes `*.txt / *.xml = text eol=lf`，
+  git add 的 clean 过滤器把工作树原件 CRLF 归一为 LF 入库；故 15 件 CRLF 原件 RAW_EQUAL=False 而 NORM_EQUAL=True。
+  历史同型先例：ci-logs/WO-20261106-MC3/s21/d4-a5-self.xml 已提交 blob=LF、工作树=CRLF（RAW_EQUAL=False / NORM_EQUAL=True）。
+  口径：报告 / s23-d4-self.meta.txt / s23-commit-manifest.txt 钉的 sha256 一律为【工作树原始字节】，逐件命中清单 40/40；
+  入库 blob 为 git 归一形态，二者不混用。复原配方（15/15 实测成立）：
+  worktree_raw == committed_blob.replace(b'\n', b'\r\n')；即由入库 blob 可无损重建原件并复算钉死 sha256。
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-a2-negative.exit.txt | CRLF_COUNT=1 | RAW_SHA256=f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04 | BLOB_SHA256=4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-aborted-run-113147.log | CRLF_COUNT=33 | RAW_SHA256=4fd12d00eebf9f9248a5989a9884fd9a3391c10898f102923bd20935e1c60b1f | BLOB_SHA256=c902333214db8ace7dbf3411a545740956c5ba03ab633289e58b84c0d9079604
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-aborted-run-113147.window.txt | CRLF_COUNT=6 | RAW_SHA256=5b8ad3de24b6f22d798a303dd6ef61dc4ee2145b59f4905abbb9e6472693f6ff | BLOB_SHA256=507b5bd97d8079a1a000a65f86de2cd890689f95ff0df096a3ebfe6f34d5bc9f
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-d4-self.log | CRLF_COUNT=326 | RAW_SHA256=b83ec421ed72fdfdeeec1fc222255baec07889934dff9d73ff463cc59df8c780 | BLOB_SHA256=7bc693f7ca253de58aad6ada2b232bda8cd37865f887cdd9757538991ba71235
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-d4-self.meta.txt | CRLF_COUNT=15 | RAW_SHA256=ff408f4719fb93bc8f0966e9722512a526831aff3d3caacf4f87c7b609d226d0 | BLOB_SHA256=61768d35f97f771676979f0df2d291902adf648486920f0b07556065adb2d34c
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-d4-self.xml | CRLF_COUNT=11379 | RAW_SHA256=e3ca9876b6dc8222c71420af93eec0ab96541704b2bcbe705b6e59a61c1ee633 | BLOB_SHA256=cf410755b7959b66b0cf5124297a174337df92cad4d6b17edecab990e78f4040
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-probe-fixture1.log | CRLF_COUNT=10 | RAW_SHA256=0b84ef825b05226ce9e5ee7f64f1668b2f7725129ec130c8ef39c85743dc18ea | BLOB_SHA256=14d7d7a64a770b2da7cc7c4c79f51b9a9ff9d1597ba13c9750c0d52b5fa4f3fa
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-probe-fixture1.xml | CRLF_COUNT=49 | RAW_SHA256=3b1bae6f7c6d32b76c2d7984578b8a1c178be947526d97c7d8b18b8a0e65708b | BLOB_SHA256=00c3c2f538de7c08447e2743e9d9fd25ab6f9c071688ca823b9b7fc86fee67b2
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-probe-fixture2.log | CRLF_COUNT=10 | RAW_SHA256=d39af40741701369029cb48a77d4f0bbafdb91500c4e6e7ffd9abbaeb98faed8 | BLOB_SHA256=cdfe00e78d45eb9eb7e46ad358a6d764d802b71f144551184e32c50e2a772783
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-probe-fixture2.xml | CRLF_COUNT=19 | RAW_SHA256=aa50e8d45ef29a597598157c9e147e675a13ae4d51adbd27a14f85f6cece3b34 | BLOB_SHA256=124683352b69420e85d4329bbf57754c1d5635cc5faa152e524559fb7dab70ac
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-probe-fixture3.log | CRLF_COUNT=10 | RAW_SHA256=f372b2ece058569ab116e29f18f47fb2cc439e3425594320e9526991f5f4dfef | BLOB_SHA256=074f0da7ded44de705795c6a5f17af48d4356e608d0c10980617e29bfecb896f
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-probe-fixture3.xml | CRLF_COUNT=49 | RAW_SHA256=5badfeedb7e6e5679d7aeb0fa572670fdd4d6149f35c71e47023da61216fde80 | BLOB_SHA256=30c5a8e6e904a7db735c50fb4739daaa74ccf615540a266229f2dc616fab93a7
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-probe-readpath.log | CRLF_COUNT=10 | RAW_SHA256=f372b2ece058569ab116e29f18f47fb2cc439e3425594320e9526991f5f4dfef | BLOB_SHA256=074f0da7ded44de705795c6a5f17af48d4356e608d0c10980617e29bfecb896f
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-probe-readpath.xml | CRLF_COUNT=22 | RAW_SHA256=b94730684b46899d845d460c99246a9a5e4f8aa1870ae63ff748155cf0cc472a | BLOB_SHA256=4cf7848d6b7dfa6a0c5e18193975551bf7bef6729b720489065db4690bcceb6f
+  CRLF ci-logs/WO-20261106-MC3/s23/s23-serial-window.txt | CRLF_COUNT=13 | RAW_SHA256=e45b7ad07cfbf89835f1c496ba071eb174751688bf523491f8488d0695fdb2ca | BLOB_SHA256=4fe6f60d34d7d29bef9a67e1f9c1502212eb04317962f24935be6e7b18efa5db
+  BINARY ci-logs/WO-20261106-MC3/s23/s23-a3-f3-carrier.bundle | BYTES=315213 | RAW_SHA256=5075cf6d74eb13e51b4aac4709d55f2fb5634d45ad0aed1806ee35a0e679eb2e | BLOB_SHA256=5075cf6d74eb13e51b4aac4709d55f2fb5634d45ad0aed1806ee35a0e679eb2e | RAW_EQUAL=True（text=auto 判二进制，未归一）
+  其余 25 件纯 LF 原件 RAW_EQUAL=True，逐件 sha256 见 s23-commit-manifest.txt；UNRESOLVED=0。
+
+【§4 提交后守恒复算（W-4，对交付提交同一组命令重跑）】
+  STAGED=0  TRACKED_DIRTY=44（43 件受控子集 + 第 44 件 docs/debt.md）  WORKTREE=16
+  43 件受控子集 name-only sha256=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e  numstat=+279 -71
+  四常量逐字节未变：
+    0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc  09_工程脚本/build-gate/noise-baseline.json
+    1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab  09_工程脚本/encoding-gate/pas_encoding_baseline.json
+    6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3  .gitignore
+    6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5  AGENTS.md
+  主树门禁 65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa / 771 行 / 42610 B（§22.7 修复未获，不写「门禁已修」）
+  产品树 .tmp/s20-r2 HEAD=81147345f889fb02917db775c26d8a6c72595dfa  DIRTY=4（3 测试 .pas + check_build.js，S23 未在产品树提交）
+  第三仓只读：.tmp/mc3-s20b=9aa057b0b802d2a102a1333e9012376202dc9ade  .tmp/mc3-s20=309d7cb727f634983264a973d1770e1830fcc4c9
+  43 件受控子集与 docs/debt.md 保持工作树 WIP 不入库；未改 .gitignore / noise-baseline.json / 四常量 / skip。
+
+【§5 并发提交与新 HEAD 复基线（零信任披露）】
+  主控独立提交 e001106014c34d02dcbf3474ae82dc3e6dfe069f（2026-11-09 12:22:54 +0800）移动主树 HEAD：
+  新增 2 件 = 20261109-AUDIT-主控-MC3-S23让路裁定与飞行中态独立复核.md（155 行）+ WO-...-S24-门禁发布面承接与KeyManager敞口-开发乙.md（121 行）。
+  本通道不认领、不改写、不回退该提交；复基线时点 2026-11-09T12:30:51.394611+08:00 在 e0011060 上重算 §4 全部读数，与主控 §3 12:20:33 快照一致。
+  S23 唯一生效工单仍是 e498a893 的 156 行版（含 §23-A A-1..A-9），e0011060 未改写该工单；
+  报告 :7 / :184 的 e498a893 为 12:19:01 时点读数，按主控 §4「口径钉死」不作永久基准，验收按提交后新 HEAD 复算。
+  S24 状态 = ISSUED / BLOCKED（§24.0：S23 验收结论 + 主控书面确认合并路径与时刻前不生效）；
+  本单未开工、未 commit、未写产品树、未并行执行；生产 NO-GO 维持。
+
+【§6 索引、禁用字面与自引用披露（提交后复扫）】
+  §9 绝对路径索引 35 条，缺件 0；占位符 D4_SECTION_PLACEHOLDER / TODO / TBD / 待填 / 待补 命中 0；
+  禁用字面「门禁已修 / 全库资源链收口 / 门禁通过 / 总体通过」命中 0。
+  唯一 `<rebase后HEAD>` 字样在报告 :153，为「不用 <rebase后HEAD>」的说明性引述，非未填占位；按 §4 ① 报告已冻结，不改写。
+  本件是交付提交之后产生的后置证据，按 S22 后置证据先例不进报告 §9 索引（该索引在报告冻结时已定稿）；
+  本件自身由第二笔显式 pathspec 单独入库，该笔哈希不写入本件。s22-d7-* 与冻结树产物不索引、不认领、不提交。
+
+【§7 判词】
+  verdict: S23_DELIVERY_COMMITTED_41_PATHSPEC_BLOB_RECOMPUTED_FROZEN_SNAPSHOT_REBASELINED_E0011060_S24_BLOCKED_NOT_STARTED_NO_SELF_PASS
+  本件只记录提交后实测，不签 ACCEPTED、不写总体「通过」、不新增「预期红」桶；验收权归主控独立复算。
