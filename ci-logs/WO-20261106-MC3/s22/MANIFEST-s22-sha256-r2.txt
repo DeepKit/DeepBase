@@ -1,0 +1,18 @@
+# MANIFEST-s22-sha256-r2.txt · S22 d7 范围清单 REVISION=2（committed blob 锚定）· 2026-11-09 09:5x +0800
+# 背景：r1 的 10 件中 9 件 blob==worktree EQUAL；s22-d7-conservation-pre-commit.txt 工作树含 1 个 CR
+#   字节（1272B），r1 按工作树（含 CR）取值，提交被 core.autocrlf 归一剥离（blob 1271B）= blob!=worktree。
+#   CR 进入时点在 09:47 零 CR 复算之后、09:50 r1 生成之前；进入来源未定位，如实登记不冒认。
+# r2 语义：本清单逐件固定 committed blob（HEAD 16a0cf9a 时刻）原始字节；工作树已同步剥 CR 使 worktree==blob。
+#   r1 保留不覆写；两清单冲突处以 r2 为准（仅该 1 件差异）。
+# 范围：与 r1 同（10 件 s22-d7- 已入库件）；s22-d7-post-commit-blobcheck.txt 与本 r2 属第二批 H15。
+738d9d4cf6b1b599c0eb3b2c437404b33857951b265063fd9b424fabbe546dd6 *./s22-d7-a3-reuse-verdict.txt
+204bdbf8ba22cd890be5d0815ee09255bcf5100054c30bed34f9f6f112b46038 *./s22-d7-collect-registration.txt
+f69daf4befaadec1ef1d0be92698c93095fd952e0677308bbccf9d0a6758ddf7 *./s22-d7-collect-revision.txt
+abe5e9abcedc287a16aabfc0285161ec62aa47fc5a0e109bb82fffb6dcb2c26d *./s22-d7-conservation-pre-commit.txt
+e5e1b556f134650426ebb8a88d6d17bd944f8adb75920feb96be6e2f510bb92d *./s22-d7-opening.txt
+ccfc5a68de93471c801f513a0a663f5d7f8722012b9fb0f32a85d14a15efc8ef *./s22-d7-p1-recheck.txt
+69529f7c5c6ba94599f66ffa4199b78857b33e263c7799b701e9ef909eb86598 *./s22-d7-verdict.txt
+6fc1d49c50b1377c28f4ca661b1abda2d2aff18eaa0cdf81b88987a6b13275a6 *./s22-d7-w1-basis.txt
+300099e8b801cf68094045281784899bc6a44638076ab8c80e31b0d4e4ca26a5 *./s22-d7-w2-w3-registration.txt
+3bf63df5885a421a22fca5472411a853259f6b3d812d0539f20eb763a72feded *./s22-d7-w4-no-port.txt
+# TOTAL=10

@@ -1,0 +1,21 @@
+# S22 · s22-d7 通道 H15 提交后守恒读数 · 开发乙
+TIME=2026-11-09 09:54:49 +0800
+HEAD=16a0cf9a2da10ffc562c6e389c5902ee59e7cfef（=16a0cf9a…，本通道批次；父 83342ada=并行通道复算笔）
+STAGED=0
+SET43_HASH=1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e
+SET43_STAT= 43 files changed, 279 insertions(+), 71 deletions(-)
+DIFF_TOTAL=45（含第 44/45 件 WIP，按 REVISION=1 不由本通道代提交）
+WORKTREES=16
+Q10_DIRTY=4
+0e6caa7d8459725b89133d62682c6cf191369bae613b95efef063eb8923f0ddc *09_工程脚本/build-gate/noise-baseline.json
+1cec529bec6170319c1f939d6b4de837e50184910066434df01de6c5d143b0ab *09_工程脚本/encoding-gate/pas_encoding_baseline.json
+6b9eb747ccbc9902b4ddb640a8d31d11167a0a1e9650e24c960f0c86078ee2f3 *.gitignore
+6b90061867652fd500461cdea4ae65356f5a7fb558fe9dd7fbd01bb5f98e94e5 *AGENTS.md
+65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa *09_工程脚本/build-gate/check_build.js
+S20R2_HEAD=81147345f889fb02917db775c26d8a6c72595dfa DIRTY=0
+--- 清单状态 ---
+R1: 10 件声明，提交后复算 9 EQUAL / 1 NOT_EQUAL（conservation-pre-commit 工作树 1 CR 被 autocrlf 剥离）
+R2: committed blob 锚定 10/10 OK（REVISION=2，s22-d7-collect-revision 链）；工作树已剥 CR 使 worktree==blob
+PARALLEL_CHANNEL=745a1133（其主批次）+ 83342ada（其 blobcheck 25/25）已入库；其报告在规范路径
+MAIN_TREE_PRODUCT_SOURCE_WRITES=0
+verdict=POST_COMMIT_CONSERVATION_RECORDED_NOT_VERIFIED
