@@ -1,0 +1,67 @@
+S23 §23-A A-4：产品树 3 件无主 WIP 的 adopt-or-discard 书面裁定
+本通道 = 开发乙 / S22 主通道（唯一写入者，745a1133 / 83342ada）
+裁定 = **ADOPT**（承认并纳入本单 W-1 / W-2，补署名）；不 discard、不 clobber、不默认归给任一通道。
+时点 = 2026-11-09 11:35–11:36，复基线后执行；产品树 HEAD = 81147345（未移动）
+
+一、开工前事实（A-4 给定的半成品状态）
+  `.tmp/s20-r2` git status = 3 件 ` M`（+73/−14），注释自称「S23 W-1」，未提交、无署名：
+    Tests/Test.DeepBase.KeyManagerFormat.pas
+    Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas
+    Tests/Test.DeepBase.KeyManager.pas
+  含 `FKM.CreateDataKey(kpEncryption, 365)` 与
+  `Test_Encrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey`。
+
+二、逐件核读（全文件扫描，非只看 diff）
+  文件① Tests/Test.DeepBase.KeyManagerFormat.pas
+    UTF-8 无 BOM；CRLF 137 / LF 137；Assert. 行数按全文件扫描登记。
+    改前 sha256 8f2077979510fb04f00941072b7fed63ec3d361cb1ad317d7f477b9483079982
+    首轮编辑后   8ab8fca2b63781db57fb89e01bcd3f367bbc5f6140bee905aa5f70e66b528d6d
+    A-4 署名后   9f0329d9033c8d6673745d608048edb0cadda0bcd7a48d1e9b146a65fcf1b9f1
+    署名行 :55 `// 署名：开发乙 / S22 主通道（唯一写入者）；§23-A A-4 裁定 = ADOPT，2026-11-09。`
+    落点：TTestKeyManagerFormatFailClosed.SetUp 内 `Initialize` 之后显式
+          `FKM.CreateDataKey(kpEncryption, 365)`。
+  文件② Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas
+    UTF-8 带 BOM；CRLF 288 / LF 288。
+    改前 sha256 a36eb88d4302f971dcc72b21dc2a0bc4938c5546c872636c84abacdee151508e
+    首轮编辑+缩进复原 e5b569d46e4ebfbf56ddc0c13d5c582af89902f68939fe9de8a14c6d0137162d
+    A-4 署名后   f2f9206b57c928023e9d50a0ff6722abced39e8f2e858a460ac4c06ddeaaa1f4
+    署名行 :113（同上文字）
+    落点：TBUG327_KeyManagerAEADTest.SetUp 建 `FKM` / `FKMStorePath`、
+          Initialize、显式 `FKM.CreateDataKey(kpEncryption, 365)`；TearDown 释放并删库。
+    落点偏差如实登记：工单把该 fixture 写成只改 SetUp 即可，但
+          `Test_EmptyPlaintext_GCMRoundtrip` 原在方法体内自建局部 `KM`；
+          为使显式建钥真正生效，改为 `KM := FKM;` 复用 SetUp 实例，
+          **既有断言行逐字未改**（见下第四节）。
+  文件③ Tests/Test.DeepBase.KeyManager.pas
+    UTF-8 无 BOM；CRLF 1241 / LF 1241。
+    改前 sha256 3dd9a1b460549c5831822a5b58e795efd0764efb3c91a86f3137979cf6e5773a
+    首轮编辑后   f4d05a450321796f2b6feb3094bfc58aae4e5a94f8ca1f82aae2291f501159e0
+    A-4/A-5 后   08e3d89aeb9ccfa12f555bc1150be60d991b356134dc8798257d575dc87126af
+    署名行 :838（同上文字）
+    落点：TTestKeyManager.Setup 显式 `FManager.CreateDataKey(kpEncryption, 365)`；
+          `TTestKeyManagerReadPath` 仍**不建** kpEncryption，供 W-2 缺钥反例使用。
+    新增 `[Test] Test_Encrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey`（:223 声明 / :1085 实现）。
+
+三、A-5 运行期原文注入（同一批 adopt 内完成）
+  反例体内 `System.Writeln('[S23-W2] …')` 输出：CASE / STORE / STORE_SHA256_BEFORE /
+  KEYCOUNT_BEFORE / ENCRYPT_RAISED + EXC_CLASS / STORE_SHA256_AFTER /
+  GETACTIVE_RAISED / ACTIVE_KPENCRYPTION / KEYCOUNT_AFTER。
+  运行期原件取自判据跑 `s23-d4-self.log` 的 `[S23-W2]` 段，另见 `s23-a5-runtime.txt`。
+
+四、既有断言逐字未改的机械核验
+  `s23-final-source.patch`（209 行，sha256 1ba1dda17c13fb35d6ea53cf325ec44ad94f4aec88fa8307235bd0fa72baf724）：
+    删除行中含 `Assert.` 的条数 = **0**；
+    新增行中含 `Assert.` 的 5 条**全部来自新反例**（①/②/③ 及两条辅助计数断言）；
+    BUG327 的 4 条既有断言在 patch 中是**上下文行**（`Assert.IsTrue(Length(Enc)=29 …)`、
+    `Assert.IsTrue(Enc[0]=$02 …)`、`Assert.IsTrue(Length(Dec)=0 …)`、
+    `Assert.AreEqual('', …)`），缩进与字面保持原样。
+  首轮曾把断言行缩进由 4 空格改成 2 空格，随后恢复；恢复后的 patch 证明删除行 0 命中。
+
+五、后续
+  3 件 adopt 后连同 A-2 修的 `09_工程脚本/build-gate/check_build.js`
+  （sha256 4596b56d9cf2fee72ac66c5304769cec029ce2292d4eabc12426bbe96cc4a53c）共 4 件 ` M`；
+  11:37:55–11:38:45 重编 Debug `DeepBaseTests.exe`（BUILD_EXIT=0，
+  sha256 9c8f98421b9c4487a9bcbfa96ca4d75c2c6d43e781b48f58beb02d9f4a71a105，52680704 B）；
+  11:47:34 起跑判据面 D4。产品树未提交，HEAD 仍 81147345。
+
+verdict: A4_ADOPT_SIGNED_3_FILES_ASSERTIONS_BYTE_UNCHANGED

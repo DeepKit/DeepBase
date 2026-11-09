@@ -1,0 +1,326 @@
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+.....................................................[A13] P1 | offset_hours=8.0000 | result=OK | trusted=-1 | server_offset_hours=0.0000 | LKG_minus_now_hours=-8.0000 | LKG_minus_utcnow_hours=0.0000 | watermark_raw=2026-11-09T03:47:35.851Z
+..[A13] P2 | offset_hours=8.0000 | result=OK | trusted=-1 | server_offset_hours=0.0000 | LKG_minus_now_hours=-8.0000 | LKG_minus_utcnow_hours=0.0000 | watermark_raw=2026-11-09T03:47:35.852Z
+..[A13] P3 wire Date=Mon, 09 Nov 2026 03:47:35 GMT | true UTC now as numbers=2026-11-09 03:47:35 | server local clock=2026-11-09 11:47:35
+[A13] P3 | offset_hours=8.0000 | result=OK | trusted=-1 | server_offset_hours=-0.0002 | LKG_minus_now_hours=-8.0002 | LKG_minus_utcnow_hours=-0.0002 | watermark_raw=2026-11-09T03:47:35.000Z
+..[A13] P4.step1 | offset_hours=8.0000 | result=MajorSkew | trusted=0 | server_offset_hours=0.9998 | LKG_minus_now_hours=-7.0002 | LKG_minus_utcnow_hours=0.9998 | watermark_raw=2026-11-09T04:47:35.000Z
+[A13] P4.step2 | offset_hours=8.0000 | result=ClockRewound | trusted=0 | server_offset_hours=0.0000 | LKG_minus_now_hours=-7.0002 | LKG_minus_utcnow_hours=0.9998 | watermark_raw=2026-11-09T04:47:35.000Z
+..[A13] P5 | offset_hours=8.0000 | result=Offline | trusted=-1 | server_offset_hours=0.0000 | LKG_minus_now_hours=-16.0000 | LKG_minus_utcnow_hours=-8.0000 | watermark_raw=2026-11-09T03:47:35.875+08:00
+...........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................IIIIIIIIIIIIIIII..............................................................IIIIIIIIIIIII...............................................................................................................................F.....F...........[31mERROR: Unknown command: unknowncmd[0m
+....Available commands:
+
+Command          Description                                       
+---------------  --------------------------------------------------
+clear            Clear the screen                                  
+exit             Exit the CLI                                      
+format           Set output format                                 
+history          Show command history                              
+set              Set a variable                                    
+help             Show help for commands                            
+
+
+Type "help <command>" for more information.
+..   1  command1
+   2  command2
+..[32mSet myvar=myvalue = [0m
+F.[32mOutput format set to: json[0m
+............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................F.............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................E..................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................IIIEEEEEEEEEEEEEEEEEEEEEEEEEEEEE.............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................  HB Gate #1: sample 1/20 ...
+  HB Gate #1: sample 2/20 ...
+  HB Gate #1: sample 3/20 ...
+  HB Gate #1: sample 4/20 ...
+  HB Gate #1: sample 5/20 ...
+  HB Gate #1: sample 6/20 ...
+  HB Gate #1: sample 7/20 ...
+  HB Gate #1: sample 8/20 ...
+  HB Gate #1: sample 9/20 ...
+  HB Gate #1: sample 10/20 ...
+  HB Gate #1: sample 11/20 ...
+  HB Gate #1: sample 12/20 ...
+  HB Gate #1: sample 13/20 ...
+  HB Gate #1: sample 14/20 ...
+  HB Gate #1: sample 15/20 ...
+  HB Gate #1: sample 16/20 ...
+  HB Gate #1: sample 17/20 ...
+  HB Gate #1: sample 18/20 ...
+  HB Gate #1: sample 19/20 ...
+  HB Gate #1: sample 20/20 ...
+
+================================================================
+  HB Gate #1: Cold Start First Paint
+================================================================
+  Samples : 20
+  P50     : 83.16 ms
+  P95     : 106.33 ms [Threshold <= 800 ms]
+  Max     : 112.52 ms
+================================================================
+..  HB Gate #2 diag entry: phase=after-show | form vis=True showing=True hwnd=0000000000B70834 alloc=True iswin=True isvis=True wsvis=True iconic=False enabled=True wr=(130,170)-(1046,809) 916x639 cr=(0,0)-(900,600) 900x600 showcmd=1 upd=False upr=(0,0)-(0,0) 0x0 | grid hwnd=00000000000A0E7A alloc=True vis=True showing=True isvis=True wsvis=True parent=0000000000B70834 cr=(0,0)-(883,600) 883x600 upd=False upr=(0,0)-(0,0) 0x0 paints=1 formupdnow=False | app modal=0 term=False forms=0 activeform=<nil> fg=0000000000B70834/pid16704 active=0000000000B70834/pid16704 | desktop=Default wstation=WinSta0 gdi=94 user=64 procwnd=12/11
+
+================================================================
+  HB Gate #2: 100k Grid Scroll Frame Budget
+================================================================
+  Frames  : 500 (paint-only)
+  Worst   : 2.389 ms [Threshold <= 16.6 ms]
+  P95     : 1.646 ms
+================================================================
+..
+================================================================
+  HB Gate #3: Theme Switch Broadcast
+================================================================
+  Palette 1 : 4.012 ms [Threshold <= 100 ms]
+  Palette 2 : 1.358 ms [Threshold <= 100 ms]
+  Palette 3 : 1.310 ms [Threshold <= 100 ms]
+  Palette 4 : 1.346 ms [Threshold <= 100 ms]
+  Palette 5 : 1.345 ms [Threshold <= 100 ms]
+  Palette 6 : 1.315 ms [Threshold <= 100 ms]
+  Palette 7 : 1.288 ms [Threshold <= 100 ms]
+  Palette 8 : 1.239 ms [Threshold <= 100 ms]
+  Palette 9 : 4.390 ms [Threshold <= 100 ms]
+  Palette 10 : 5.834 ms [Threshold <= 100 ms]
+================================================================
+..
+================================================================
+  HB Gate #4: DPI Switch Relayout
+================================================================
+  Step 1 : 0.038 ms [Threshold <= 30 ms]
+  Step 2 : 6.823 ms [Threshold <= 30 ms]
+================================================================
+..  HB Gate #5: step 0/500 ...
+  HB Gate #5: step 100/500 ...
+  HB Gate #5: step 200/500 ...
+  HB Gate #5: step 300/500 ...
+  HB Gate #5: step 400/500 ...
+
+================================================================
+  HB Gate #5: Resize Interaction Budget
+================================================================
+  Steps : 500 (post warm-up)
+  Worst : 3.784 ms [Threshold <= 16.6 ms]
+================================================================
+..  HB Gate #6 warm-up: 400 instances (not gated) ...
+  HB Gate #6: churned 0/400 ...
+  HB Gate #6 round 1 attempt 1: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 1 attempt 1: GDI 95->95 USER 60->60 Heap 0->0 (created 10000)
+  Gate #6 round 1 attempt 1 census: windows 12->12 top-level 12->12 | top: [TCustomForm(0x3B0E6E) ""; TFMAppClass(0x620E3C) "Deepbasetests"; TPUtilWindow(0x210A36) ""; TPUtilWindow(0x700E04) ""; GDI+ Hook Window Class(0x240632) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x60E5E) ""; SoWB_Status(0x560E36) ""; MSCTFIME UI(0x180D68) "MSCTFIME UI"; SoWB_UI(0x40E26) ""; Sogou_TSF_UI(0x1A0D66) "Sogou_TSF_UI"; IME(0x130944) "Default IME"; IME(0x2F0E1A) "Default IME"]
+  Gate #6 round 1 attempt 1 census delta: 
+  Gate #6 round 1 attempt 1 census hist before: TCustomForm=1; TFMAppClass=1; TPUtilWindow=3; GDI+ Hook Window Class=1; SoWB_Status=1; MSCTFIME UI=1; SoWB_UI=1; Sogou_TSF_UI=1; IME=2
+  Gate #6 round 1 attempt 1 census hist after : TCustomForm=1; TFMAppClass=1; TPUtilWindow=3; GDI+ Hook Window Class=1; SoWB_Status=1; MSCTFIME UI=1; SoWB_UI=1; Sogou_TSF_UI=1; IME=2
+  HB Gate #6 round 2 attempt 1: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  HB Gate #6: drained 1 message pass(es) before sampling
+  HB Gate #6: drained 1 message pass(es) before sampling
+  Gate #6 round 2 attempt 1: GDI 95->95 USER 60->61 Heap 0->0 (created 10000)
+  Gate #6 round 2 attempt 1 census: windows 12->12 top-level 12->12 | top: [TCustomForm(0x3B0E6E) ""; TFMAppClass(0x620E3C) "Deepbasetests"; TPUtilWindow(0x210A36) ""; TPUtilWindow(0x700E04) ""; GDI+ Hook Window Class(0x240632) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x60E5E) ""; SoWB_Status(0x560E36) ""; MSCTFIME UI(0x180D68) "MSCTFIME UI"; SoWB_UI(0x40E26) ""; Sogou_TSF_UI(0x1A0D66) "Sogou_TSF_UI"; IME(0x130944) "Default IME"; IME(0x2F0E1A) "Default IME"]
+  Gate #6 round 2 attempt 1 census delta: 
+  Gate #6 round 2 attempt 1 census hist before: TCustomForm=1; TFMAppClass=1; TPUtilWindow=3; GDI+ Hook Window Class=1; SoWB_Status=1; MSCTFIME UI=1; SoWB_UI=1; Sogou_TSF_UI=1; IME=2
+  Gate #6 round 2 attempt 1 census hist after : TCustomForm=1; TFMAppClass=1; TPUtilWindow=3; GDI+ Hook Window Class=1; SoWB_Status=1; MSCTFIME UI=1; SoWB_UI=1; Sogou_TSF_UI=1; IME=2
+  HB Gate #6 round 2 attempt 1: sample discarded ¡ª handle growth is not attributable to HB (windows 12->12, class delta empty) []
+  HB Gate #6 round 2 attempt 2: created 0/10000 ...
+  HB Gate #6: churned 0/10000 ...
+  HB Gate #6: churned 2000/10000 ...
+  HB Gate #6: churned 4000/10000 ...
+  HB Gate #6: churned 6000/10000 ...
+  HB Gate #6: churned 8000/10000 ...
+  Gate #6 round 2 attempt 2: GDI 95->95 USER 61->61 Heap 0->0 (created 10000)
+  Gate #6 round 2 attempt 2 census: windows 12->12 top-level 12->12 | top: [TFMAppClass(0x620E3C) "Deepbasetests"; TCustomForm(0x3B0E6E) ""; TPUtilWindow(0x210A36) ""; TPUtilWindow(0x700E04) ""; GDI+ Hook Window Class(0x240632) "GDI+ Window (DeepBaseTests.exe)"; TPUtilWindow(0x60E5E) ""; SoWB_Status(0x560E36) ""; MSCTFIME UI(0x180D68) "MSCTFIME UI"; SoWB_UI(0x40E26) ""; Sogou_TSF_UI(0x1A0D66) "Sogou_TSF_UI"; IME(0x130944) "Default IME"; IME(0x2F0E1A) "Default IME"]
+  Gate #6 round 2 attempt 2 census delta: 
+  Gate #6 round 2 attempt 2 census hist before: TCustomForm=1; TFMAppClass=1; TPUtilWindow=3; GDI+ Hook Window Class=1; SoWB_Status=1; MSCTFIME UI=1; SoWB_UI=1; Sogou_TSF_UI=1; IME=2
+  Gate #6 round 2 attempt 2 census hist after : TFMAppClass=1; TCustomForm=1; TPUtilWindow=3; GDI+ Hook Window Class=1; SoWB_Status=1; MSCTFIME UI=1; SoWB_UI=1; Sogou_TSF_UI=1; IME=2
+..E...............................................F.....................................................................F.....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................[S23-W2] CASE=Test_Encrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey
+[S23-W2] STORE=D:\_Progs\02Business\DeepBase\.tmp\s23\testtmp\db_kmread_{98371FB9-023E-4E59-A5CD-F660C3389EA0}\keys.json
+[S23-W2] STORE_SHA256_BEFORE=9f8924e401b3da70c5fef0bc277a0018936fedbd944e43dcec558bd6eee6def0
+[S23-W2] KEYCOUNT_BEFORE=3
+[S23-W2] ENCRYPT_RAISED=True EXC_CLASS=EKeyManagerException
+[S23-W2] STORE_SHA256_AFTER=9f8924e401b3da70c5fef0bc277a0018936fedbd944e43dcec558bd6eee6def0
+[S23-W2] GETACTIVE_RAISED=True
+[S23-W2] ACTIVE_KPENCRYPTION=0 KEYCOUNT_AFTER=3
+....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................F.F...................................................................................................................................................................................F.F.F.F.F.E........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................I........................II...............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................F......................................................................................................................................................................................I.........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................F.........F..........................................................................................................................................................................................................................................................................................................................
+
+Tests Found   : 5415
+Tests Ignored : 36
+Tests Passed  : 5331
+Tests Leaked  : 0
+Tests Failed  : 16
+Tests Errored : 32
+
+Failing Tests
+
+  Test.DeepBase.CLI.Interactive.TTestInteractiveCLI.Test_RegisterCommand_WithAlias
+  Message: Condition is False when True expected. []
+
+  Test.DeepBase.CLI.Interactive.TTestInteractiveCLI.Test_GetCommand_ByAlias
+  Message: Object is Nil when Not Nil expected.
+
+  Test.DeepBase.CLI.Interactive.TTestInteractiveCLI.Test_BuiltinSet
+  Message: Expected [myvalue] but got [] 
+
+  Test.DeepBase.Config.Upload.TConfigUploadTests.Canonicalize_Rfc8785NumberVector
+  Message: Expected [[1e+30,4.5,0.002,1e-27]] but got [[333333333.333333,1e+30,4.5,0.002,1e-27]] 
+
+  Test.DeepBase.HB.Font.TTestHbFont.Test_NoHardcodedSegoeUI_InVclHBUnits
+  Message: Condition is True when False expected. File DeepBase.VCL.HB.SectionHost.pas must not contain hardcoded 'Segoe UI'
+
+  Test.DeepBase.HB.Persistence.TTestHbPersistence.Test_Core_AntiPollution_NoFireDACReferences
+  Message: Expected [0] but got [1] Core layer uses clauses must have zero references to FireDAC/Database libraries
+
+  Test.DeepBase.Performance.TTestConfigPerformance.Benchmark_ConfigWrite
+  Message: Condition is False when True expected. [Config write should exceed 4K ops/sec, got 3107]
+
+  Test.DeepBase.Performance.TTestConfigPerformance.Benchmark_ConfigWrite_Batch
+  Message: Condition is False when True expected. [Batch write should exceed 4K effective ops/sec]
+
+  Test.DeepBase.PluginBplUnload.TPluginBplUnloadTests.Test_RealBpl_LoadCallUnload
+  Message: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+
+  Test.DeepBase.PluginBplUnload.TPluginBplUnloadTests.Test_RealBpl_ReloadAfterUnload
+  Message: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+
+  Test.DeepBase.PluginBplUnload.TPluginBplUnloadTests.Test_LoadPlugin_UnsignedFixture_FailClosed
+  Message: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+
+  Test.DeepBase.PluginBplUnload.TPluginBplUnloadTests.Test_Contract_Lifecycle_PODOnly
+  Message: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+
+  Test.DeepBase.PluginBplUnload.TPluginBplUnloadTests.Test_LoadedBpl_IsLocked_NegativeControl
+  Message: Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+
+  Test.DeepBase.Theme.TTestDeepBaseTheme.Test_SavedTheme_Persists
+  Message: Expected [Windows11Dark] but got [system] applied theme should become current theme
+
+  Test.Regression.BUG324_WorkerQueueCallbackSafety.TBUG324_WorkerQueueCallbackSafetyTest.Test_SaveJob_PreExec_Exception_JobStillCompletes
+  Message: Expected [jsCompleted] but got [jsDeadLetter] Job should complete despite SaveJob throwing
+
+  Test.Regression.BUG324_WorkerQueueCallbackSafety.TBUG324_WorkerQueueCallbackSafetyTest.Test_AllCallbacksThrow_JobStateCorrect
+  Message: Expected [jsCompleted] but got [jsDeadLetter] Job should be completed even when ALL callbacks and storage throw
+
+
+
+Tests With Errors
+
+  Test.DeepBase.EHAI.Conformance.TTestHbSurfaceVectorsTierB.Test_HBV001_FreeInputTextEntry_OwnsKeyboard_ShortcutSuspension
+  Message: [FireDAC][Phys][SQLite] ERROR: attempt to write a readonly database
+
+  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigEdit_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigEdit_ConfigKey
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigCheckBox_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigCheckBox_ConfigKey
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigSpinBox_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXConfigControls.Test_FMXConfigSpinBox_ConfigKey
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniMaterialEdit_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniMaterialEdit_FloatingLabel
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniMaterialEdit_Validation
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniSearchComboBox_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniSearchComboBox_Search
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniLabeledSwitch_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniChipInput_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniChipInput_AddReDeepMoveChip
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniStarRating_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXFormControls.Test_UniStarRating_SetRating
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nLabel_Create.CreateLabel
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nLabel_TextKey
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nButton_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nButton_TextKey
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nLabel_RefreshTranslation
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXI18nControls.Test_FMXi18nButton_RefreshTranslation
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXListView.Test_UniListView_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXListView.Test_UniListView_PullRefresh
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXListView.Test_UniListView_InfiniteScroll
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXListView.Test_UniListView_EmptyState
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXMRUControls.Test_FMXMRUComboBox_Create
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXMRUControls.Test_FMXMRUComboBox_Category
+  Message: Resource TForm not found
+
+  Test.DeepBase.FMX.TTestFMXMRUControls.Test_FMXMRUComboBox_MaxItems
+  Message: Resource TForm not found
+
+  Test.DeepBase.HB.Benchmark.TTestHbBenchmark.BenchmarkTouchpointAggregation_100kRows_LatencyP95Under2ms
+  Message: [FireDAC][Phys][SQLite] ERROR: attempt to write a readonly database
+
+  Test.DeepBase.PluginBplUnload.TPluginBplUnloadTests.Test_UnloadedBpl_FileReleasedAndDeletable
+  Message: The specified file was not found
+[D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl]
+
+
+Unexpected Memory Leak
+An unexpected memory leak has occurred. The unexpected small block leaks are:
+
+9 - 24 bytes: TCR017Entity x 1, TA5R04Address x 1, UnicodeString x 3
+25 - 40 bytes: TCR016Entity x 3, TJSONObject x 33, TJSONPair x 16, TJSONString x 29, UnicodeString x 15342
+41 - 56 bytes: TCSVFormatter x 1, TFakeTimeGuardStore x 1, CreateIntentLLMBackend$ActRec x 1, TTestIntentLLMBackend.Test_Backend_ChatFuncRaises_ExceptionPropagates$ActRec x 1, UnicodeString x 10216, Unknown x 7
+57 - 72 bytes: TMapResult x 2, TStringStream x 1, TA5R04Order x 19, TBug073_EventTypeInjectionTest.Test_MaliciousEventType_IsRejected$ActRec x 1, UnicodeString x 2, Unknown x 1
+73 - 88 bytes: TBackupVersion x 1, TList<System.string> x 100, TAction x 100, TList<System.JSON.TJSONPair> x 33, TTestIntentParser.Test_ConcurrentRegisterAndParse$ActRec x 1, UnicodeString x 1
+89 - 104 bytes: TObjectList<DeepBase.CloudSync.TConfigItem> x 2, TDictionary<System.string,System.Variant> x 8, TObjectList<DeepBase.FeatureFlags.TFlagVariant> x 7, TObjectList<DeepBase.FeatureFlags.TTargetingRule> x 7, TDictionary<System.string,System.string> x 27, UnicodeString x 2
+105 - 120 bytes: TFeatureFlag x 7, Unknown x 1
+169 - 184 bytes: Unknown x 3
+201 - 216 bytes: Unknown x 1
+313 - 344 bytes: Unknown x 5
+377 - 408 bytes: Unknown x 1

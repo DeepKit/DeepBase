@@ -1,0 +1,32 @@
+S23 §23-A A-6：master `SetInstance` 敞口独立复核（送审报告「发布面前置（未闭合）」依据）
+本通道 = 开发乙 / S22 主通道；时点 2026-11-09；主树 HEAD = e498a893da7d2611a24c53c2d2e314534f4b2e7a
+口径 = 逐条独立重跑，不引用 A-6 原文结论作为证据
+
+一、复核命令与原文结果
+  1) git -C <主树> rev-parse HEAD:Core/DeepBase.KeyManager.pas
+     → 4ff65ef2c389e5902d06b01dd49b622c78b53a9f（与 A-6 所述 blob `4ff65ef2` 一致）
+  2) 全文关键字计数（grep -c）：
+     IFDEF 0 / IFNDEF 0 / InstallInstance 0 / FInstanceInstalled 0 /
+     IsInstalled 0 / RequireAbsoluteStorePath 0 / EnsureUnlocked 0
+     ⇒ **0 命中**，master 无任何安装守卫 / 条件编译隔离。
+  3) grep -n "SetInstance" Core/DeepBase.KeyManager.pas
+     → 226:    class procedure SetInstance(AInstance: TKeyManager);   （public 声明）
+       289:  TKeyManager.SetInstance(AManager);                      （现存调用）
+       914:class procedure TKeyManager.SetInstance(AInstance: TKeyManager);（实现，仅加锁无守卫）
+  4) grep -n -- "-DDEBUG" 09_工程脚本/build-gate/check_build.js
+     → 675:    '-Q', '-B', '-DDEBUG',
+     grep -rn -- '-DRELEASE' 09_工程脚本/build-gate/ | wc -l → **0**
+     主树门禁 sha256 65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa / 771 行
+     ⇒ 编译面恒 DEBUG，Release 缺符号前提**在 master 不成立**。
+
+二、结论（报告必写，逐字要点）
+  · master 存在**无守卫的全局密钥源替换入口**（`TKeyManager.SetInstance` public、仅加锁）。
+  · S22 W-4「Release 缺符号」判词**仅适用于候选树 `70ed1154` / `81147345`**
+    （该两树以 `{$IFDEF DEBUG}` 包住 `SetInstance` 测试缝），**在 master 不成立**。
+  · 合入 master 属**发布决策**；生产 `NO-GO` 维持；**本单不要求合入**。
+  · 不得把本条降格为「S23 债候选」或「DEBUG 面残留」；定级 = **P0 安全洞 / 产品干预**，
+    状态 = **发布面前置（未闭合）**。
+  · `docs/debt.md` 已按只加不改追加 `DEBT-20261109-S23-A6-001`（P0 条），
+    见 `s23-44th-diff.txt` 的 diff 原件。
+
+verdict: A6_MASTER_SETINSTANCE_UNGUARDED_CONFIRMED_NO_GO_MAINTAINED

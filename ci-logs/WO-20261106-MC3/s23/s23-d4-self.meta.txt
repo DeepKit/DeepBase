@@ -1,0 +1,15 @@
+JUDGE_FACE=Debug
+CRITERION=5415 total; nongreen set == 48-case baseline; classify 9/39/0/0
+TREE_HEAD=81147345f889fb02917db775c26d8a6c72595dfa
+EXE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\build-gate\exe\Tests\DeepBaseTests.exe
+EXE_BYTES=52680704
+EXE_SHA256=9c8f98421b9c4487a9bcbfa96ca4d75c2c6d43e781b48f58beb02d9f4a71a105
+ARGS=--xmlfile:D:\_Progs\02Business\DeepBase\ci-logs\WO-20261106-MC3\s23\s23-d4-self.xml --exitbehavior:Continue
+TEMP=D:\_Progs\02Business\DeepBase\.tmp\s23\testtmp
+START=2026-11-09T11:47:34.945977+08:00
+END=2026-11-09T12:15:47.731980+08:00
+DURATION_S=1692.8
+REAL_EXIT=1
+XML=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261106-MC3\s23\s23-d4-self.xml bytes=1194341 sha256=e3ca9876b6dc8222c71420af93eec0ab96541704b2bcbe705b6e59a61c1ee633
+LOG=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261106-MC3\s23\s23-d4-self.log bytes=29633
+STDIN_NOTE=open-pipe, 8 LF fed, writer held open until wait returned

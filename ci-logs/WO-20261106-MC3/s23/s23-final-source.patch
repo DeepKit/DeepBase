@@ -1,0 +1,209 @@
+diff --git "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js" "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+index bf5f50fc..a6ecec8d 100644
+--- "a/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
++++ "b/09_\345\267\245\347\250\213\350\204\232\346\234\254/build-gate/check_build.js"
+@@ -249,9 +249,20 @@ function main(argv) {
+   const reportResPlaceholders = () => {
+     console.error(`编译门禁失败：占位资源工程 ${resPlaceholder} 个（RES_PLACEHOLDER=1，资源链未验证，缺 tracked .rc）：`);
+     for (const rel of resPlaceholderList) {
+-      const dir = path.dirname(rel);
+-      const want = path.basename(rel, path.extname(rel)) + '.rc';
+-      console.error(`  ${rel} 缺 tracked .rc：${dir}/${want}（或同目录任一 tracked .rc）不存在，RES_SOURCE=placeholder`);
++      const dir = path.dirname(rel).split(path.sep).join('/');
++      // S23-A A-2：不再按工程 basename 猜 <工程>.rc，也不用「或同目录任一 tracked .rc」兜底。
++      // 直接问 git 索引要该目录下真实 tracked 的 .rc 全路径，逐件点名；索引里没有就如实报空。
++      const q = spawnSync('git', ['-c', 'core.quotePath=false', 'ls-files', '-z', '--', dir + '/*.rc'],
++        { cwd: root, encoding: 'utf8' });
++      const tracked = (q.stdout || '').split('\0').filter(Boolean).filter(x => /\.rc$/i.test(x));
++      if (q.status !== 0 || tracked.length === 0) {
++        console.error(`  ${rel} 缺 tracked .rc：git 索引中 ${dir}/ 下无任何 *.rc（EXIT=${q.status}），RES_SOURCE=placeholder`);
++        continue;
++      }
++      for (const rc of tracked) {
++        const present = fs.existsSync(path.join(root, rc));
++        console.error(`  ${rel} 缺 tracked .rc：${rc}（git 已跟踪；工作树${present ? '存在但未被采纳' : '缺失'}），RES_SOURCE=placeholder`);
++      }
+     }
+   };
+   const placeholderBlocked = resPlaceholder > 0;
+diff --git a/Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas b/Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas
+index 39f8889a..2f460550 100644
+--- a/Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas
++++ b/Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas
+@@ -32,6 +32,8 @@ type
+   TBUG327_KeyManagerAEADTest = class(TRegressionTestBase)
+   private
+     FKEK: TBytes;
++    FKM: TKeyManager;
++    FKMStorePath: string;
+   protected
+     function GetBugNumber: string; override;
+     function GetBugDescription: string; override;
+@@ -108,11 +110,22 @@ begin
+   inherited;
+   // Generate a random 256-bit KEK for testing
+   FKEK := TRandomGenerator.RandomBytes(32);
++  // 署名：开发乙 / S22 主通道（唯一写入者）；§23-A A-4 裁定 = ADOPT，2026-11-09。
++  // S23 W-1：Test_EmptyPlaintext_GCMRoundtrip 走 TKeyManager.Encrypt（D3 只读取钥），
++  // 装配期须显式建 kpEncryption；实例由夹具持有，TearDown 统一释放。
++  FKMStorePath := TPath.Combine(TPath.GetTempPath,
++    Format('bug327_km_%d.json', [Random(MaxInt)]));
++  FKM := TKeyManager.Create(FKMStorePath);
++  FKM.Initialize('test-master-password-wo20260902');
++  FKM.CreateDataKey(kpEncryption, 365);
+ end;
+ 
+ procedure TBUG327_KeyManagerAEADTest.TearDown;
+ begin
+   FKEK := nil;
++  FKM.Free;
++  if TFile.Exists(FKMStorePath) then
++    TFile.Delete(FKMStorePath);
+   inherited;
+ end;
+ 
+@@ -198,18 +211,13 @@ end;
+ procedure TBUG327_KeyManagerAEADTest.Test_EmptyPlaintext_GCMRoundtrip;
+ var
+   KM: TKeyManager;
+-  StorePath: string;
+   Enc, Dec: TBytes;
+ begin
+-  StorePath := TPath.Combine(TPath.GetTempPath,
+-    Format('bug327_km_%d.json', [Random(MaxInt)]));
+-
+-  KM := TKeyManager.Create(StorePath);
+-  try
+-    KM.Initialize('test-master-password-wo20260902');
++  // S23 W-1：复用 SetUp 已显式建好 kpEncryption 的实例；以下断言行逐字未改。
++  KM := FKM;
+ 
+-    SetLength(Enc, 0);
+-    Enc := KM.Encrypt(Enc, kpEncryption);
++  SetLength(Enc, 0);
++  Enc := KM.Encrypt(Enc, kpEncryption);
+     Assert.IsTrue(Length(Enc) = 29, 'Empty GCM payload: 1 + 12 + 0 + 16');
+     Assert.IsTrue(Enc[0] = $02, 'Version byte must be $02 (GCM)');
+ 
+@@ -217,11 +225,6 @@ begin
+     Assert.IsTrue(Length(Dec) = 0, 'Empty plaintext roundtrip');
+ 
+     Assert.AreEqual('', KM.DecryptString(KM.EncryptString('', kpEncryption), kpEncryption));
+-  finally
+-    KM.Free;
+-    if TFile.Exists(StorePath) then
+-      TFile.Delete(StorePath);
+-  end;
+ end;
+ 
+ procedure TBUG327_KeyManagerAEADTest.Test_Rotate_ProducesGCMFormat;
+diff --git a/Tests/Test.DeepBase.KeyManager.pas b/Tests/Test.DeepBase.KeyManager.pas
+index 5f995c47..64390bf2 100644
+--- a/Tests/Test.DeepBase.KeyManager.pas
++++ b/Tests/Test.DeepBase.KeyManager.pas
+@@ -220,6 +220,8 @@ type
+     [Test]
+     procedure Test_Decrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey;
+     [Test]
++    procedure Test_Encrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey;
++    [Test]
+     procedure Test_EnsureActiveKey_Explicit_CreatesExactlyOnce;
+     [Test]
+     procedure Test_ReadActiveKey_ExistingKey_ReturnsSameBytesWithoutMutation;
+@@ -833,6 +835,10 @@ begin
+     TFile.Delete(FStorePath + '.bak');
+   FManager := TKeyManager.Create(FStorePath);
+   FManager.Initialize('test-password');
++  // 署名：开发乙 / S22 主通道（唯一写入者）；§23-A A-4 裁定 = ADOPT，2026-11-09。
++  // S23 W-1：Encrypt 走 D3 只读取钥并 fail-closed，装配期显式建 kpEncryption，
++  // 不得借 Encrypt 隐式造键；既有断言不改。
++  FManager.CreateDataKey(kpEncryption, 365);
+ end;
+ 
+ procedure TTestKeyManager.TearDown;
+@@ -1076,6 +1082,70 @@ begin
+   Assert.AreEqual(CountBefore, KeyCount, '解密失败不得改变密钥数量');
+ end;
+ 
++procedure TTestKeyManagerReadPath.Test_Encrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey;
++var
++  Data: TBytes;
++  Before: string;
++  CountBefore, ActiveCount, I: Integer;
++  LRaised: Boolean;
++  LExcClass: string;
++  Infos: TArray<TKeyInfo>;
++begin
++  // 与 Test_Decrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey 同型：
++  // 本 fixture 的 Setup 只 Initialize（预建 kpConfig/kpDatabase/kpBackup），不建 kpEncryption。
++  // D3 之后 Encrypt 走只读 GetActiveKeyForPurpose，缺钥必须显式拒绝，且不得隐式造键。
++  SetLength(Data, 8);
++  FillChar(Data[0], Length(Data), 0);
++  Before := StoreHash;
++  CountBefore := KeyCount;
++  System.Writeln('[S23-W2] CASE=Test_Encrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey');
++  System.Writeln('[S23-W2] STORE=' + FStorePath);
++  System.Writeln('[S23-W2] STORE_SHA256_BEFORE=' + Before);
++  System.Writeln('[S23-W2] KEYCOUNT_BEFORE=' + IntToStr(CountBefore));
++
++  // ① 抛 EKeyManagerException
++  LRaised := False;
++  LExcClass := '(none)';
++  try
++    FManager.Encrypt(Data, kpEncryption);
++  except
++    on E: EKeyManagerException do
++    begin
++      LRaised := True;
++      LExcClass := E.ClassName;
++    end;
++  end;
++  System.Writeln('[S23-W2] ENCRYPT_RAISED=' + BoolToStr(LRaised, True) +
++    ' EXC_CLASS=' + LExcClass);
++  Assert.IsTrue(LRaised,
++    'Encrypt 缺 kpEncryption 必须抛 EKeyManagerException（D3 fail-closed，不得隐式建钥）');
++
++  // ② 密钥库文件前后哈希不变
++  System.Writeln('[S23-W2] STORE_SHA256_AFTER=' + StoreHash);
++  Assert.AreEqual(Before, StoreHash, '加密失败不得改写密钥库文件');
++
++  // ③ GetActiveKeyForPurpose(kpEncryption) 仍为空
++  LRaised := False;
++  try
++    FManager.GetActiveKeyForPurpose(kpEncryption);
++  except
++    on E: EKeyManagerException do
++      LRaised := True;
++  end;
++  Assert.IsTrue(LRaised,
++    'Encrypt 失败后 GetActiveKeyForPurpose(kpEncryption) 仍须为空（读取路径仍 fail-closed）');
++  System.Writeln('[S23-W2] GETACTIVE_RAISED=' + BoolToStr(LRaised, True));
++  ActiveCount := 0;
++  Infos := FManager.GetAllKeyInfo;
++  for I := 0 to High(Infos) do
++    if (Infos[I].Purpose = kpEncryption) and (Infos[I].Status = ksActive) then
++      Inc(ActiveCount);
++  System.Writeln('[S23-W2] ACTIVE_KPENCRYPTION=' + IntToStr(ActiveCount) +
++    ' KEYCOUNT_AFTER=' + IntToStr(KeyCount));
++  Assert.AreEqual(0, ActiveCount, '库内不得出现活动 kpEncryption 密钥');
++  Assert.AreEqual(CountBefore, KeyCount, '加密失败不得改变密钥数量');
++end;
++
+ procedure TTestKeyManagerReadPath.Test_EnsureActiveKey_Explicit_CreatesExactlyOnce;
+ var
+   K1, K2: TBytes;
+diff --git a/Tests/Test.DeepBase.KeyManagerFormat.pas b/Tests/Test.DeepBase.KeyManagerFormat.pas
+index ccb1d3b3..fec9143f 100644
+--- a/Tests/Test.DeepBase.KeyManagerFormat.pas
++++ b/Tests/Test.DeepBase.KeyManagerFormat.pas
+@@ -52,6 +52,10 @@ begin
+     Format('a204_km_%d.json', [Random(MaxInt)]));
+   FKM := TKeyManager.Create(FStorePath);
+   FKM.Initialize('a204-master-password');
++  // 署名：开发乙 / S22 主通道（唯一写入者）；§23-A A-4 裁定 = ADOPT，2026-11-09。
++  // S23 W-1: after D3, Encrypt reads via GetActiveKeyForPurpose and fails closed.
++  // The fixture must provision kpEncryption explicitly; never rely on Encrypt to create it.
++  FKM.CreateDataKey(kpEncryption, 365);
+ end;
+ 
+ procedure TTestKeyManagerFormatFailClosed.TearDown;

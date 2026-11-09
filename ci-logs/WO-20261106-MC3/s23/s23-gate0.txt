@@ -1,0 +1,72 @@
+S23 Gate 0 · 新建证据目录复用检查（开发乙 / S22 主通道）
+工单 = docs/ui/work-orders/WO-20261106-MC3-主控-S23夹具适配与D4重定-开发乙.md
+落位 = ci-logs/WO-20261106-MC3/s23/
+生成 = 2026-11-09 (Asia/Shanghai)
+
+一、复用检查（按近邻优先）
+  近邻 1 = ci-logs/WO-20261106-MC3/s22/（已读 s22-w5-conservation.txt、
+           s22-w5-post-commit-blobcheck.txt、s22-p1-r3-after-missing.txt 等）
+  近邻 2 = ci-logs/WO-20261106-MC3/s21/（d4-a5-self.xml、d4-48-tri-bucket.txt、
+           d4-a5-53-classify.txt、w3-serial-window.txt、a5-d4-verdict.txt）
+  近邻 3 = ci-logs/WO-20261106-MC3/s20/（d4-full-final2.xml，route-A 基准，冻结）
+
+二、不复用理由
+  1. 工单 §23.1 W-3 明文「证据入 .../s23/」；写入 s22 目录会破坏 S19/S20/S21/S22
+     既有按轮次分目录的批次边界，也会污染 S22 已闭合的守恒/清单口径。
+  2. s21 的 XML 是「夹具未适配 + 5 例 Error」的过渡读数（5325/37），工单 §23.0
+     要求本单收口后作废，不得当达标线；s21 只作为「改前」对照来源被只读引用。
+  3. s20 的 d4-full-final2.xml 是 route-A 树基准，属冻结只读面，本单不写。
+
+三、落位声明
+  新建 ci-logs/WO-20261106-MC3/s23/（与 S19/S20/S21/S22 同构，按轮次分批）。
+  s21/s22/s20 全程只读；不改写、不覆盖、不删除其既有条目。
+
+四、本批证据索引（滚动补齐）
+  s23-tests.patch                = 三处夹具改动的逐字 git diff
+  s23-gate0.txt                  = 本件
+  s23-opening-facts.txt          = 起跑事实（HEAD/EXE/串行窗口前置）
+  s23-build-debug.stdout.txt     = Debug 编译门禁原样输出
+  s23-build-debug.exit.txt       = 编译门禁真实退出码
+  s23-d4-self.xml                = 本单 Debug D4 全量 XML
+  s23-d4-self.log                = 本单 Debug D4 控制台日志
+  s23-d4-self.meta.txt           = 真实退出码 / 起止时刻 / EXE 与 XML 哈希
+  s23-d4-verdict.txt             = W-3 五条判据逐项裁决
+  s23-d4-nongreen-classify.txt   = 非绿集合逐例归类与 48 例基线差集
+  s23-d4-five-cases.txt          = 5 例 Error -> Success 前后对照
+  s23-conservation.txt           = W-4 守恒复算
+  MANIFEST-sha256.txt            = 本批清单
+
+verdict: GATE0_S23_NEW_BATCH_ADMITTED_NO_REUSE
+
+────────────────────────────────────────────────────────────────
+【续工段 Gate 0 追加声明（2026-11-09 12:04 +0800，只加不改，不改上文）】
+本段 = 判据面 D4 长跑期间的收口出件；不新建目录、不改工单、不改产品源码、不动冻结树。
+
+一、复用检查（实际读取的最近邻）
+  守恒件近邻 = ci-logs/WO-20261106-MC3/s22/s22-w5-conservation.txt
+  清单件近邻 = ci-logs/WO-20261106-MC3/s22/s22-w5-commit-manifest.txt
+  判词件近邻 = ci-logs/WO-20261106-MC3/s21/a5-d4-verdict.txt
+  报告件近邻 = CodeReview/20261109-WO-20261106-MC3-开发乙-S22-请求审核报告.md
+二、不复用理由
+  上述三件分属 S21 / S22 已闭合批次，承载各自轮次的 HEAD / 时标 / 哈希口径；
+  覆写或复用会污染其守恒与清单，且 S23 §23.1 W-3 要求独立批次的可核运行身份。
+  S22 报告承载的是 S22 结论，不承载 S23 结果；本单送审报告为独立新件。
+三、落位
+  全部续工件仍落既有 ci-logs/WO-20261106-MC3/s23/；送审报告落既有 CodeReview/；
+  不新增顶层目录、不改 .gitignore、不改四常量。
+
+【§四 滚动索引的名称归并（防止出现「索引列出但文件不存在」）】
+  s23-opening-facts.txt            → 实际件 s23-serial-window.txt + s23-aborted-run.txt
+  s23-d4-nongreen-classify.txt     → 合并进 s23-d4-verdict.txt（s23-d4-compare.py 输出）
+  s23-d4-five-cases.txt            → 合并进 s23-d4-verdict.txt（5 例逐例对照段）
+  s23-conservation.txt             → 实际件 s23-w4-conservation.txt
+  MANIFEST-sha256.txt              → 实际件 s23-commit-manifest.txt（含逐件 sha256）
+  s23-d4-self.meta.txt             → 判据跑结束后由 s23-run-d4.py 写出
+  s23-d4-verdict.txt               → 判据跑结束后由 s23-d4-compare.py 写出
+  s23-a5-runtime.txt               → 取自判据跑日志 [S23-W2] 段，判据跑结束后写出
+  A-2/A-3/A-4/A-6/A-7 书面件     → s23-a2-route-T.txt / s23-a3-f3-carrier.txt(+.bundle) /
+                                     s23-a4-adopt.txt / s23-a6-security-hole.txt /
+                                     s23-a7-selfcheck.txt(+.py)
+  最终以送审报告 §9「证据绝对路径索引」为准，交付前逐条核存在性。
+
+verdict: GATE0_CONTINUATION_NO_NEW_DIR_NO_REUSE_INDEX_RECONCILED

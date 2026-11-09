@@ -1,0 +1,73 @@
+S23 W-4 / A-1 第 44 件归属登记（只加不改状态段，非外部写入、非污染件）
+本通道 = 开发乙 / S22 主通道（唯一写入者，745a1133 / 83342ada）
+时点 = 2026-11-09；主树 HEAD = e498a893da7d2611a24c53c2d2e314534f4b2e7a
+
+第 44 件 = docs/debt.md
+  归属 = 本通道按 S23 §23-A A-2（路线 T 转出登记）与 A-6（P0 安全洞 / 产品干预）授权写入；
+         非外部写入、非并行通道产物。
+  写入前工作树 sha256 = bb01d0f9ec25ce5136a77e87a312c9fa3fc01c522c7bd1cfd67f1dd2a04cf918
+  写入后工作树 sha256 = 1b1e54d87455b26267e4972e7e7bf840aaa31f33c9cd697610cc5cf4812dfff2
+  写入形态 = 文件末尾追加 46 行（LF、UTF-8 无 BOM），历史原文一字未改、未删、未覆写。
+  新增两条：
+    DEBT-20261109-S23-A2-001  §22.7 红条件修复未进发布面（路线 T / OPEN / 未进发布面）
+    DEBT-20261109-S23-A6-001  master TKeyManager.SetInstance 无守卫敞口（P0 安全洞 / 产品干预）
+  守恒口径 = 43 件受控子集按固定成员计算，已排除 docs/debt.md；
+            追加本件后 tracked_dirty 由 43 → 44，受控子集读数仍为
+            1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e / +279 -71，
+            staged=0、worktree=16、四常量逐字节不变。
+
+=== git diff -- docs/debt.md 原件（只加不改） ===
+diff --git a/docs/debt.md b/docs/debt.md
+index be21de4e..7501c658 100644
+--- a/docs/debt.md
++++ b/docs/debt.md
+@@ -118,3 +118,49 @@
+   `D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s22/s22-p1-r4-after-restored.txt`
+   （放回 `.rc` ⇒ `EXIT=0`，`.rc` sha256 前后逐字节相同）。
+ - 本条仍不修改主树门禁；第三仓继续冻结、不新建 `s20b-*.patch` / bundle。
++
++## DEBT-20261109-S23-A2-001 §22.7 红条件修复未进发布面（S23 §23-A A-2 路线 T · 产品干预 / 未闭合）
++
++- **定级与状态**：P1 / OPEN「未进发布面」；生产 `NO-GO` 维持。本条由 S23 唯一写入者
++  （开发乙 / S22 主通道）按 `WO-20261106-MC3-主控-S23夹具适配与D4重定-开发乙.md`
++  §23-A A-2 **路线 T** 书面登记，只加不改、不改写上文任何历史段。
++- **三版门禁实测（本轮独立复核）**：
++  master（`e498a893`）`09_工程脚本/build-gate/check_build.js` = 771 行 /
++  `65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa`，
++  **无资源计数面**；`70ed1154`（S21 既定交付候选）1073 行 / `7609995d…`，
++  `resPlaceholder > 0` 仅日志不判红；产品树 `81147345` 1096 行 / `44f4a726…`
++  （S23 A-2 告警失真修正后 1107 行 / `4596b56d9cf2fee72ac66c5304769cec029ce2292d4eabc12426bbe96cc4a53c`）
++  才把 `failed > 0 ∨ resPlaceholder > 0` 真正判红。主仓 `wo/WO-20261106-MC3-s21-rebased`
++  顶端为 `70ed1154`（**另一 lineage**），不得强推覆盖。
++- **转出落点（路线 T）**：转出标识 `TRANSFER-20261109-S23-A2-01`。
++  **另立单号与承接人均由主控派发**：本通道无派单权、不自任承接人、不代写主控工单；
++  建议编号段 `WO-20261106-MC3-主控-S24-门禁发布面承接`（待主控确认后方可生效）。
++  在单号/承接人/合并路径与时刻由主控书面确认之前，该修复**只在产品树**，
++  master 与既定交付候选 `70ed1154` 均未获得，**未进发布面**。
++- **禁止表述**：本条及 S23 送审报告均不得写「门禁已修」「全库资源链收口」
++  「§22.7 已 PASS 即已交付」；红条件本身不回改、不引入 `RES_BROKEN` 兼容态、
++  不改 `noise-baseline.json`、不新增 skip 目录。负向样本只在 `.tmp/` 跑。
++- **A-2 告警失真已修（仅产品树）**：`reportResPlaceholders` 不再按
++  `basename(dpr,'.dpr') + '.rc'` 猜 `DeepPublisher.rc`，改为向 git 索引查该目录真实
++  tracked `*.rc` 并逐件点名；真跑负向样本 `EXIT=1` 且点名
++  `Tools/UniPublisher/UniPublisher.rc`，正向对照 `EXIT=0`、`.rc` 原位 sha256 前后一致。
++  原件：`D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s23/s23-a2-negative.stdout.txt`
++  与 `s23-a2-positive.stdout.txt`。
++
++## DEBT-20261109-S23-A6-001 master `TKeyManager.SetInstance` 无守卫敞口（P0 安全洞 / 产品干预）
++
++- **定级**：**P0 安全洞 / 产品干预**；状态 `发布面前置（未闭合）`；生产 `NO-GO` 维持，
++  本单**不要求合入 master**，合入属发布决策、由主控裁定。
++- **独立复核事实（2026-11-09，主树 HEAD `e498a893`）**：
++  `Core/DeepBase.KeyManager.pas` blob = `4ff65ef2c389e5902d06b01dd49b622c78b53a9f`；
++  全文 `IFDEF` / `IFNDEF` / `InstallInstance` / `FInstanceInstalled` / `IsInstalled` /
++  `RequireAbsoluteStorePath` / `EnsureUnlocked` **命中均为 0**；
++  `SetInstance` 声明 `:226` 为 public、实现 `:914` 起仅加锁无守卫，另有 `:289` 现存调用；
++  主树门禁 `09_工程脚本/build-gate/check_build.js:675` 恒 `-DDEBUG`，
++  全门禁目录 `-DRELEASE` 命中 0。
++- **后果与适用面**：master 存在**无守卫的全局密钥源替换入口**；
++  S22 W-4「Release 缺符号」判词**仅适用于候选树 `70ed1154` / `81147345`**（该两树以
++  `{$IFDEF DEBUG}` 包住 `SetInstance` 等测试缝），**在 master 不成立**。
++  不得把本条降格为「S23 债候选」或「DEBUG 面残留」。
++- **报告要求**：S23 送审报告单列一节「发布面前置（未闭合）」，写明本敞口、
++  W-4 判词适用面限定、以及「合入 master 属发布决策，`NO-GO` 维持，本单不要求合入」。
