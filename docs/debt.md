@@ -118,3 +118,86 @@
   `D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s22/s22-p1-r4-after-restored.txt`
   （放回 `.rc` ⇒ `EXIT=0`，`.rc` sha256 前后逐字节相同）。
 - 本条仍不修改主树门禁；第三仓继续冻结、不新建 `s20b-*.patch` / bundle。
+
+## DEBT-20261109-S23-A2-001 §22.7 红条件修复未进发布面（S23 §23-A A-2 路线 T · 产品干预 / 未闭合）
+
+- **定级与状态**：P1 / OPEN「未进发布面」；生产 `NO-GO` 维持。本条由 S23 唯一写入者
+  （开发乙 / S22 主通道）按 `WO-20261106-MC3-主控-S23夹具适配与D4重定-开发乙.md`
+  §23-A A-2 **路线 T** 书面登记，只加不改、不改写上文任何历史段。
+- **三版门禁实测（本轮独立复核）**：
+  master（`e498a893`）`09_工程脚本/build-gate/check_build.js` = 771 行 /
+  `65070d1c7ab6681bbb1c521ece00699527954773de7659838dad5269dd451cfa`，
+  **无资源计数面**；`70ed1154`（S21 既定交付候选）1073 行 / `7609995d…`，
+  `resPlaceholder > 0` 仅日志不判红；产品树 `81147345` 1096 行 / `44f4a726…`
+  （S23 A-2 告警失真修正后 1107 行 / `4596b56d9cf2fee72ac66c5304769cec029ce2292d4eabc12426bbe96cc4a53c`）
+  才把 `failed > 0 ∨ resPlaceholder > 0` 真正判红。主仓 `wo/WO-20261106-MC3-s21-rebased`
+  顶端为 `70ed1154`（**另一 lineage**），不得强推覆盖。
+- **转出落点（路线 T）**：转出标识 `TRANSFER-20261109-S23-A2-01`。
+  **另立单号与承接人均由主控派发**：本通道无派单权、不自任承接人、不代写主控工单；
+  建议编号段 `WO-20261106-MC3-主控-S24-门禁发布面承接`（待主控确认后方可生效）。
+  在单号/承接人/合并路径与时刻由主控书面确认之前，该修复**只在产品树**，
+  master 与既定交付候选 `70ed1154` 均未获得，**未进发布面**。
+- **禁止表述**：本条及 S23 送审报告均不得写「门禁已修」「全库资源链收口」
+  「§22.7 已 PASS 即已交付」；红条件本身不回改、不引入 `RES_BROKEN` 兼容态、
+  不改 `noise-baseline.json`、不新增 skip 目录。负向样本只在 `.tmp/` 跑。
+- **A-2 告警失真已修（仅产品树）**：`reportResPlaceholders` 不再按
+  `basename(dpr,'.dpr') + '.rc'` 猜 `DeepPublisher.rc`，改为向 git 索引查该目录真实
+  tracked `*.rc` 并逐件点名；真跑负向样本 `EXIT=1` 且点名
+  `Tools/UniPublisher/UniPublisher.rc`，正向对照 `EXIT=0`、`.rc` 原位 sha256 前后一致。
+  原件：`D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s23/s23-a2-negative.stdout.txt`
+  与 `s23-a2-positive.stdout.txt`。
+
+## DEBT-20261109-S23-A6-001 master `TKeyManager.SetInstance` 无守卫敞口（P0 安全洞 / 产品干预）
+
+- **定级**：**P0 安全洞 / 产品干预**；状态 `发布面前置（未闭合）`；生产 `NO-GO` 维持，
+  本单**不要求合入 master**，合入属发布决策、由主控裁定。
+- **独立复核事实（2026-11-09，主树 HEAD `e498a893`）**：
+  `Core/DeepBase.KeyManager.pas` blob = `4ff65ef2c389e5902d06b01dd49b622c78b53a9f`；
+  全文 `IFDEF` / `IFNDEF` / `InstallInstance` / `FInstanceInstalled` / `IsInstalled` /
+  `RequireAbsoluteStorePath` / `EnsureUnlocked` **命中均为 0**；
+  `SetInstance` 声明 `:226` 为 public、实现 `:914` 起仅加锁无守卫，另有 `:289` 现存调用；
+  主树门禁 `09_工程脚本/build-gate/check_build.js:675` 恒 `-DDEBUG`，
+  全门禁目录 `-DRELEASE` 命中 0。
+- **后果与适用面**：master 存在**无守卫的全局密钥源替换入口**；
+  S22 W-4「Release 缺符号」判词**仅适用于候选树 `70ed1154` / `81147345`**（该两树以
+  `{$IFDEF DEBUG}` 包住 `SetInstance` 等测试缝），**在 master 不成立**。
+  不得把本条降格为「S23 债候选」或「DEBUG 面残留」。
+- **报告要求**：S23 送审报告单列一节「发布面前置（未闭合）」，写明本敞口、
+  W-4 判词适用面限定、以及「合入 master 属发布决策，`NO-GO` 维持，本单不要求合入」。
+
+## DEBT-20261109-S24-W2-001 候选树 `TKeyManager.SetInstance` 装配授权守卫（P0 安全洞 / 产品干预 / 发布面前置）
+
+- **定级**：**P0 安全洞 / 产品干预**；状态 `发布面前置（未闭合）`；生产 `NO-GO` 维持。
+  本条**不要求、不得合入 master**；合入属发布决策，由主控裁定。本条只追加，不改写
+  `DEBT-20261109-S23-A2-001` / `DEBT-20261109-S23-A6-001` 任何历史段。
+- **本次开发物**：候选树 `.tmp/s20-r2` 加性子提交链
+  `81147345 → 7ecaec44 → f8ac24fa → d92a0703`
+  （终态 `d92a07039bea55a61d579fd6d3ef3404b3015e74`），快进 `refs/audit/mc3-s24-gate`；
+  候选侧 3 文件：`Core/DeepBase.KeyManager.pas`（+65 −3）、
+  `Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas`、`Tools/UnlockRoundTrip/UnlockRoundTrip.dpr`
+  （5 处既有 DEBUG 直接 `SetInstance` 收敛到唯一受控入口 `SetKeyManager`）。DEBUG 面 `TKeyManager.SetInstance` 在替换
+  `FInstance` 前校验单用途线程票据 +
+  `TKeyManagerInstallAuthority.Covers('keymanager.instance.replace')`，无授权抛
+  `EKeyManagerException` 且 `FInstance` 不变；RELEASE 面整套测试缝由 `{$IFDEF DEBUG}`
+  编译期消除。禁兼容层 / 开关 / fallback；空 Scope、空查询、错 Scope 一律 fail-closed。
+- **实测锚点（2026-11-09 16:06–16:25 +0800）**：DEBUG 编译 `EXIT=0`、正反例 probe
+  `EXIT=0`，负向 `NEGATIVE_SETINSTANCE=REJECTED` / `FINSTANCE_UNCHANGED=True`；
+  既有调用点所在工具 `UnlockRoundTrip.dpr` 与夹具单元
+  `Test.DeepBase.ConfigRegistrarDefaultMode.pas` DEBUG 编译各 `EXIT=0`；
+  RELEASE 编译 `EXIT=0`，`DeepBase.KeyManager.dcu` 与 probe `.exe` 中
+  `SetInstance` / `SetKeyManager` / `TKeyManagerInstallAuthority` / 授权 Scope 字面量
+  **各 0 命中**（DEBUG 同类文件命中 >0 作对照）。原件：
+  `D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/s24-w2-*.txt`。
+- **适用面与边界**：守卫只在候选树；master `Core/DeepBase.KeyManager.pas:226` 仍是
+  无条件 public `SetInstance`、master 门禁 `:675` 恒 `-DDEBUG` ⇒ **master 敞口未闭合**。
+  `refs/heads/audit/mc3-s24-gate` 仍停在 `7ecaec44`（与 `refs/audit/mc3-s24-gate` 同名后缀，
+  双 ref 错配）；`s24-f3-carrier.bundle` 只含 `7ecaec44`，不含 `f8ac24fa` / `d92a0703`，按 §24.6-B B-1
+  未重出第二套载体，完整 W-2 载体覆盖待主控裁定。
+  **主控 2026-11-09 22:06 实测补注（只澄清、不改写上文）**：
+  `git reflog show refs/heads/audit/mc3-s24-gate` = `d92a0703 … {2026-11-09 16:44:30}: branch: Reset to d92a0703`
+  ⇒ 该 heads ref 已与 `refs/audit/mc3-s24-gate` 同指 `d92a0703`，`git branch -a --contains d92a0703` 现**非空**；
+  上文「仍停在 `7ecaec44`」在本条入库时刻已不成立（ref 更新发生在 S24 报告冻结后 1 分钟，未回填）。
+  双 ref 错配本身已消失；**bundle 覆盖缺口仍成立**，由 `WO-20261106-MC3-主控-S25-KM夹具全覆盖与F3载体补齐-开发乙.md` §25.2 承接。
+  评审：`CodeReview/20261109-AUDIT-主控-MC3-S24验收结论与S25派单.md` §3.1。
+- **出件**：`CodeReview/20261109-WO-20261106-MC3-开发乙-S24-请求审核报告.md`
+  （`REQUEST_RULING`，通道不自报 PASS，验收由主控独立复算）。

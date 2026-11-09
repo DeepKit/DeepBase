@@ -154,3 +154,69 @@ S23 报告 §8 `[OPEN] master 与 70ed1154 的 §22.7 / KeyManager 敞口未闭�
 | D | 守恒：`git diff --name-only` 排除 `docs/debt.md` 后 = 43 / `1805d2b0…` / `+279−71`；staged=0；worktree=16；四常量不变。本段入库后用这条命令，不要再减「在飞工单」 |
 
 做不到的块写 `NOT_VERIFIED` 并列出缺的原件。禁止用总体「通过」盖住缺块。禁止写「门禁已修」「全库资源链收口」。
+
+---
+
+### §24.6-B 大工单（W-1 / W-2 / W-3 合并一次出件）
+
+- 归属：主控 2026-11-09 15:2x 追加。**本段是工作树 WIP（` M`），本轮不补提交**；不新开 S25，不改 §24.6 已入库正文，不建第三份判词。
+  - **主控 22:18 收编补注**：本段已由主控 H15 原子提交入库（不再是在飞 WIP），使派工入口不悬空；正文 B-1..B-5 一字不改，作为历史留证。残余项（判据 3 覆盖面收口、F3 载体补齐、勘误与可复跑性）由 `WO-20261106-MC3-主控-S25-KM夹具全覆盖与F3载体补齐-开发乙.md` 承接；S24 判词见 `CodeReview/20261109-AUDIT-主控-MC3-S24验收结论与S25派单.md`（`ACCEPTED_WITH_OPEN`）。
+- **收件人：开发乙 / S22 主通道（唯一写入者）**。s22-d7 通道与 `.tmp/mc3-s20` / `.tmp/mc3-s20b` 维持只读冻结。
+- **一次出件（硬约束）**：W-1 / W-2 / W-3 **禁止分开送审、禁止分批 REQUEST_RULING**。只允许一份终稿、一次冻结快照、一次送审。W-3 不是独立送审件，只是终稿里的出件段。
+- 终稿路径：`D:/_Progs/02Business/DeepBase/CodeReview/20261109-WO-20261106-MC3-开发乙-S24-请求审核报告.md`（编号日期按实际出件日），结论写 `REQUEST_RULING`，**通道不自报 PASS**，验收由主控独立复算。
+- 证据落点：`D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/`；每条结论附绝对路径 + sha256 + EXIT + 起止时刻 + 原件。
+
+#### B-1 已钉死，写进终稿即可，禁止再送来问、禁止为送审重做
+
+| 锚点 | 15:26 主控实测值 | 终稿处置 |
+|---|---|---|
+| 发布门禁候选 | `refs/audit/mc3-s24-gate = 7ecaec44ce78f5a02f2f11c815afd51b06eac44e`，父 `81147345`，产品树 `.tmp/s20-r2` dirty=0 | **只允许在该 ref 上加新提交再加性快进**；父须仍满足 `git branch -a --contains 81147345` 非空。不得改写 `81147345` 历史 |
+| F3 载体 | `s24-f3-carrier.bundle` 319929 B / sha256 `3f4b30896e2b81f3a95de07aa5f1f632090e0c9826a23d3bcca0ddaa6a5e1846`；`git bundle verify = is okay`，含 ref `7ecaec44` | 直接引用原件，不出第二套载体 |
+| W-1 三样本 | `s24-w1-sample-exits.txt`：**`R0_EXIT=0` / `R1_EXIT=1` / `R2_EXIT=0`**；R1 负向点名 `Tools/UniPublisher/UniPublisher.rc`（`RES_PLACEHOLDER=1`），R0/R2 `RES_SOURCE=rc`、`RES_PLACEHOLDER=0`、`.res` sha256 `281e6e83…` | 写入终稿即可，**不重做**；候选 `check_build.js` 15:26 复算仍 1107 行 / `4596b56d…` 未变 |
+| 禁止强推 | `wo/WO-20261106-MC3-s21-rebased = 70ed1154`（另一 lineage） | 一字不改，禁止 force |
+| 合入面 | master 合入时刻 **不定**；`branch -a --contains 7ecaec44` 仅 `audit/mc3-s24-gate`；生产 **NO-GO** | 本单不合 master、不申请合入 |
+
+**唯一重跑条件**：只有再改 `09_工程脚本/build-gate/check_build.js` 时，才重跑 R0/R1/R2、重钉载体 SHA、重出三版门禁矩阵；未改则上述读数直接引用。
+
+#### B-2 终稿同包交付（缺一即 `NOT_VERIFIED`，不得用总体「通过」盖住）
+
+| 块 | 必须同包给出的内容 |
+|---|---|
+| **A 三版门禁矩阵** | master 当前 HEAD（`e3af4f9f` 或其后续）、`70ed1154`、候选 `7ecaec44` 或其快进子提交，**逐版**写绝对路径 / 行数 / sha256 / `:675` 编译定义 / `-DRELEASE` 命中数 / `failed>0 ∨ resPlaceholder>0` 真判红是否具备。基线（15:26 实测）：master 771 行 / `65070d1c` / 恒 `-DDEBUG` / `-DRELEASE` 0 命中 / **无资源计数面**；`70ed1154` 1073 行 / `7609995d` / `resPlaceholder>0` **仅日志不判红**；候选 1107 行 / `4596b56d` / `:275`+`:295` 真判红 + `primeTrackedProjectRes`。**必须逐版点名 master 与 `70ed1154` 仍未获得真判红**，不得用「同型缺陷」一句带过，不得含糊成「发布面已获得」 |
+| **B 候选树 `SetInstance` 守卫** | 守卫方案与 diff 原件 + **负向运行期原文**（非授权调用被拒且 `FInstance` 未被替换）+ `:289` 既有调用链正向 + `-DRELEASE` 编译 `EXIT=0` 且测试缝符号 / DCU **0 命中**。改动只在候选树，**不进 master**；禁加兼容层 / 开关 / fallback，`Covers()` 类授权空 Scope 必须 fail-closed |
+| **C `docs/debt.md`** | **只追加**产品干预条（P0 安全洞 / 产品干预 / 发布面前置），不改任何历史段。当前 166 行、末条 `DEBT-20261109-S23-A6-001` @`:150`；新条只能追加在文件尾。A-2 / A-6 两条既有债条状态不得改写 |
+| **D 守恒与 F3** | `staged=0`；`worktree=16`；四常量逐字节不变；43 件受控子集 `1805d2b0…` / `+279−71`（命令见 B-3）；`refs/audit/mc3-s24-gate` 快进前后 `bundle verify = is okay`、载体 sha256 锚进 s24 证据；`git commit --only` 显式 pathspec，前后各核 `git diff --cached --name-only` |
+
+#### B-3 守恒命令（本段 WIP 期间「暂时再排除这一件工单 diff」）
+
+本段追加后 S24 工单重新成为 ` M`，动态「全量 diff 减 1 件」口径**再次**被撑大（12:34 两件在飞工单之后第二次）。入库前必须用下面的临时口径，入库后恢复 §24.6 D 块的简单口径：
+
+```bash
+# 【当前】§24.6-B 未提交期间：排除第 44 件 + 本件在飞工单
+git -c core.quotepath=false diff --name-only \
+  | grep -v '^docs/debt.md$' \
+  | grep -v '^docs/ui/work-orders/WO-20261106-MC3-主控-S24-' \
+  | LC_ALL=C sort | sha256sum            # 期望 43 件 / 1805d2b0163d4225…
+git diff --numstat | grep -v 'docs/debt.md$' | grep -v 'WO-20261106-MC3-主控-S24-' \
+  | awk '{a+=$1;d+=$2} END{print a,d}'   # 期望 279 71
+
+# 【本段入库后】恢复简单口径，不要再减「在飞工单」
+git -c core.quotepath=false diff --name-only | grep -v '^docs/debt.md$' | LC_ALL=C sort | sha256sum
+```
+
+**口径是条件性的，不是恒定二选一**（与 `20261109-AUDIT-主控-MC3-S23验收终态独立复核与重复投递处置.md` §2 自纠 2 一致）：12:20 简单口径成立 → 12:34 两件在飞工单使其失效（45 件 / `d5a85c67…`）→ 15:09 `7b4742f3` 入库后回落 44、恢复简单口径 → 15:2x 本段 WIP 再次失效 → 本段入库后再次恢复。**43 件受控子集本体始终 `1805d2b0…` / `+279−71`，守恒从未被破坏。**
+
+#### B-4 零信任披露（不静默修复）
+
+1. §24.6 **已由 `e3af4f9f` @15:25:28 入库**；「工作树未提交」只指本段 B 追加，不是整节未交付。15:19 复核件 §3.5 记「§24.6 仍 ` M` 未生效」属其自身时点读数，已闭合。
+2. 主树 HEAD 已由 `7b4742f3` → **`e3af4f9f`**；A 块「master 当前 HEAD」须填实际值，不得照抄 `556b9ebd` 或 `7b4742f3`。
+3. 主树 `Tools/UniPublisher/` tracked **无任何 `.rc`**，候选树才有 `Tools/UniPublisher/UniPublisher.rc`。R1 负向样本在隔离 detach 树上跑，主树缺 `.rc` 是既定事实、不是本单缺陷；不得据此写「主树资源链缺失待修」。
+4. `s24/` 8 件证据仍 `??`、无 S24 送审报告 ⇒ 物不回退、不抹除、不代交，由唯一写入者随终稿按显式 pathspec 入库。
+
+#### B-5 不做 / 判词边界
+
+- 沿用 §24.4 / §24.5 全部约束：不解冻第三仓、不改 43 件受控面与 `docs/debt.md` 历史段、不改四常量 / `.gitignore` / `noise-baseline.json`、不新增 skip、不动既有 `Assert.` 行、不放宽三断言反例、不读真实凭据。
+- 红条件不回改、不引入 `RES_BROKEN` 兼容态；**禁写**「门禁已修」「全库资源链收口」「§22.7 已 PASS 即已交付」「总体通过」；不得把 `5325/37` 或 `5415` 写成新基准 / 稳定线 / 已知可接受红线；不得新增「预期红」桶。
+- 做不到的块写 `NOT_VERIFIED` 并列出缺的原件。禁止 `checkout --` / `restore` / `clean` / `reset --hard` 处置非本单改动。
+- 验收：终稿冻结提交后，主控按 §24.3 六判据 + §24.6 A–D + 本段 B-2 独立复算；判「未过 / 还有下一步」当场落 RE-OPEN 段或新单并提交。
+
