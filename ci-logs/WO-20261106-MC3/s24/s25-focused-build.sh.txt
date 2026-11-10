@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# S25 A-1 focused full-suite build (6 KM-related units / 85 [Test]).
+# Replicates gate UNIT_DIRS / DUNITX_SOURCE / default namespace; compiles the
+# untracked focused runner directly with dcc64 (gate --dpr rejects untracked .dpr).
+# ASCII-only. No `in` clauses: units resolve via candidate -U search path.
+set -u
+ROOT="D:/_Progs/02Business/DeepBase/.tmp/s20-r2"
+BDS="D:/Program Files (x86)/Embarcadero/Studio/37.0"
+DUNITX="D:/ProgramData/delphi/DUnitX/Source"
+
+# Writable TMP (D:/Temp root denies Delphi .json.tmp writes -> 34 errors in S24).
+export TMP="$ROOT/.tmp/s25-w2/tmp"
+export TEMP="$ROOT/.tmp/s25-w2/tmp"
+export TMPDIR="$ROOT/.tmp/s25-w2/tmp"
+export MSYS2_ARG_CONV_EXCL="*"
+export MSYS_NO_PATHCONV=1
+mkdir -p "$TMP"
+
+cd "$ROOT" || exit 9
+MODE="${1:-debug}"
+if [ "$MODE" = "debug" ]; then
+  DEF="DEBUG"; OUT=".tmp/s25-w2/focused-debug-out"
+else
+  DEF="RELEASE"; OUT=".tmp/s25-w2/focused-release-out"
+fi
+mkdir -p "$OUT"
+
+U=""
+for d in Core Features Persistence VCL FMX Governance doQry ThirdParty/Payment ThirdParty/Social Tools/CLI Tools/WebService Tools/SeedTool Tests Tests/Regression Tests/Integration; do
+  U="$U;$ROOT/$d"
+done
+U="$U;$DUNITX;$BDS/lib/Win64/release;$BDS/lib/Win64/debug;$ROOT/.tmp/build-gate/dcp"
+U="${U#;}"
+NS="System;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Shell;Data;FireDAC;FireDAC.Comp;FireDAC.DApt;FireDAC.Stan;Xml;Web;Soap;Winapi;System.Win"
+
+echo "[S25-BUILD] MODE=$MODE DEF=$DEF OUT=$OUT TMP=$TMP"
+dcc64 -B -Q -D"$DEF" -U"$U" -I"$U" -NS"$NS" -E"$OUT" -N0"$OUT" "$ROOT/.tmp/s25-w2/KeyManagerFullSuite.dpr"
+echo "DCC_EXIT=$?"

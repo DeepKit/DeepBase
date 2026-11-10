@@ -1,0 +1,26 @@
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+[S25-A1] KM_FULL_SUITE START config=DEBUG
+DUnitX - [KeyManagerFullSuite.exe] - Starting Tests.
+
+.................................................................[S23-W2] CASE=Test_Encrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey
+[S23-W2] STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\s25-w2\tmp\db_kmread_{7D0F3183-CAFA-4E4A-863D-FEBCD187302E}\keys.json
+[S23-W2] STORE_SHA256_BEFORE=3c3bb4ba3a0f90168220e09b1feda68651c90e29ee62a756d491a4bc85b6dd0a
+[S23-W2] KEYCOUNT_BEFORE=3
+[S23-W2] ENCRYPT_RAISED=True EXC_CLASS=EKeyManagerException
+[S23-W2] STORE_SHA256_AFTER=3c3bb4ba3a0f90168220e09b1feda68651c90e29ee62a756d491a4bc85b6dd0a
+[S23-W2] GETACTIVE_RAISED=True
+[S23-W2] ACTIVE_KPENCRYPTION=0 KEYCOUNT_AFTER=3
+.........................................................................................................
+
+Tests Found   : 85
+Tests Ignored : 0
+Tests Passed  : 85
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+[S25-A1] KM_FULL_SUITE AllPassed=TRUE

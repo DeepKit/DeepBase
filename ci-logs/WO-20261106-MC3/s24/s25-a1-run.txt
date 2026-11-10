@@ -1,0 +1,91 @@
+S25 A-1 运行期证据（开发乙亲跑，候选 HEAD=d92a07039bea55a61d579fd6d3ef3404b3015e74）
+================================================================================
+
+[时刻] XML date=2026-11-10 time=08:56:22 +0800；编译 2026-11-10 08:55 +0800
+[配置] DEBUG（-DDEBUG）；dcc64 = Embarcadero Delphi for Win64 compiler version 37.0
+[候选树] D:/_Progs/02Business/DeepBase/.tmp/s20-r2（dirty=0 / staged=0）
+
+--------------------------------------------------------------------------------
+构建命令（原件 s25-a1-build-debug.log.txt）
+--------------------------------------------------------------------------------
+cd D:/_Progs/02Business/DeepBase/.tmp/s20-r2
+bash .tmp/s25-w2/build-full.sh debug
+  export TMP/TEMP/TMPDIR = D:/_Progs/02Business/DeepBase/.tmp/s20-r2/.tmp/s25-w2/tmp
+  export MSYS2_ARG_CONV_EXCL="*" MSYS_NO_PATHCONV=1
+  dcc64 -B -Q -DDEBUG -U<UNIT_DIRS;DUNITX;BDS/lib;...> -I<同> -NS<默认命名空间>
+        -E.tmp/s25-w2/focused-debug-out -N0.tmp/s25-w2/focused-debug-out
+        .tmp/s25-w2/KeyManagerFullSuite.dpr
+DCC_EXIT=0
+37468 lines, 2.95 seconds, 6907192 bytes code, 715360 bytes data.
+主树绝对路径泄漏计数 = 0（grep 排除 .tmp/s20-r2 后命中 0；单元经候选 -U 搜索路径解析）
+
+--------------------------------------------------------------------------------
+运行命令（原件 s25-a1-km-full-suite-debug.stdout.txt）
+--------------------------------------------------------------------------------
+cd D:/_Progs/02Business/DeepBase/.tmp/s20-r2
+export TMP/TEMP/TMPDIR = D:/_Progs/02Business/DeepBase/.tmp/s20-r2/.tmp/s25-w2/tmp
+export MSYS2_ARG_CONV_EXCL="*" MSYS_NO_PATHCONV=1
+./.tmp/s25-w2/focused-debug-out/KeyManagerFullSuite.exe \
+  --exitbehavior:Continue \
+  --xmlfile:D:/_Progs/02Business/DeepBase/.tmp/s20-r2/.tmp/s25-w2/km-full-suite-debug.xml
+RUN_EXIT=0
+
+运行期 stdout 原文（逐字）:
+  [S25-A1] KM_FULL_SUITE START config=DEBUG
+  Tests Found   : 85
+  Tests Ignored : 0
+  Tests Passed  : 85
+  Tests Leaked  : 0
+  Tests Failed  : 0
+  Tests Errored : 0
+  [S25-A1] KM_FULL_SUITE AllPassed=TRUE
+
+--------------------------------------------------------------------------------
+NUnit XML 自洽（原件 s25-a1-km-full-suite-debug.xml）
+--------------------------------------------------------------------------------
+root: total=85 errors=0 failures=0 ignored=0 inconclusive=0 not-run=0 skipped=0 invalid=0
+      date=2026-11-10 time=08:56:22
+test-case 元素计数 = 85；逐例 result 全 = Success（NON_SUCCESS=0）
+test-suite type=Fixture 计数 = 17（跨 6 单元）
+
+--------------------------------------------------------------------------------
+逐单元映射（运行期 case 数 == 机械 [Test] 数；原件 s25-a1-per-fixture-count.txt）
+--------------------------------------------------------------------------------
+单元                                          夹具(case 拆分)                         运行  机械
+Test.DeepBase.KeyManager.pas                  TTestDataKey5+TTestKeyDerivationParams2
+                                              +TTestKeyEnums4+TTestKeyInfoHelpers4
+                                              +TTestKeyManager10+TTestKeyManagerReadPath6
+                                              +TTestKeyManagerStorePathGuard5
+                                              +TTestKeyStore6+TTestKeyStoreSealedState6
+                                              +TTestMasterKey4                        52    52
+Test.DeepBase.KeyManagerFormat.pas            TTestKeyManagerFormatFailClosed3         3     3
+Test.DeepBase.ConfigRegistrarDefaultMode.pas  TTestConfigRegistrarDefaultModeA214 4    4     4
+Test.Regression.BUG327_KeyManagerAEAD.pas     TBUG327_KeyManagerAEADTest6              6     6
+Test.Regression.CR20260824_P0Batch2.pas       TCR20260824P0Batch2Test2                 2     2
+Test.DeepBase.TimeSource.pas                  TTimeSourceContractTests7
+                                              +TLicenseClockRollbackTests6
+                                              +TKeyClockRollbackTests5                18    18
+合计                                                                                  85    85
+
+判定: 6 单元 / 85 例同一 runner 全部 Success；TimeSource 用合成 TEST_LICENSE_SECRET
+      （非真实凭据）在同一 runner 跑通，无需独立 runner。无第 7 单元、无静默调数。
+      未重写夹具、未放宽断言、未新增 skip（仅扩 focused runner 的 uses）。
+
+--------------------------------------------------------------------------------
+产物与配方 sha256（A-3 可复跑性锚）
+--------------------------------------------------------------------------------
+exe   D:/_Progs/02Business/DeepBase/.tmp/s20-r2/.tmp/s25-w2/focused-debug-out/KeyManagerFullSuite.exe
+      sha256=1266ae6b39425fa4752214c6cd5a7edd0768aeba994533d6925ace23bd6b5c16  bytes=8333312
+dpr   .tmp/s20-r2/.tmp/s25-w2/KeyManagerFullSuite.dpr
+      sha256=b81ecb4c054e7a8996ceb8f70bf1833c9c7e89acfff37786db0458da169ae563  bytes=1853
+sh    .tmp/s20-r2/.tmp/s25-w2/build-full.sh
+      sha256=1bacaeafacdcaf5f4df24082429a31344abed149ee1fc81a0cfb1d7ca7a8a12e
+
+--------------------------------------------------------------------------------
+原件 sha256 / 字节（ci-logs/WO-20261106-MC3/s24/）
+--------------------------------------------------------------------------------
+a1a872e0c387a9114babb1ad65d12f34ddfa639d34c33e76b914a58946869a19     21578  s25-a1-km-full-suite-debug.xml
+a9813b8f3987f4c04e6b3239c43af984d5121ebdee2cf21d6b99598f53398be9      1354  s25-a1-km-full-suite-debug.stdout.txt
+5366d946f6fffa833ad3d2c1f49e9bdc04fae4b190fc5249bac2332bf89da6cb      2932  s25-a1-build-debug.log.txt
+26106353e2d20afbdf202a245566f1a1f5bae744bedb2f5b8dec2172d745bd6e      1121  s25-a1-per-fixture-count.txt
+1a973bf991058d7ac8b41039f43fd918aee28a8e90642154b60c3c32677ce31a      1137  s25-a1-mechanical-list.txt

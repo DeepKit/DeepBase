@@ -1,0 +1,21 @@
+S25 A-1 机械清单（开发乙亲跑，2026-11-09 22:23:51 +0800，候选 HEAD=d92a07039bea55a61d579fd6d3ef3404b3015e74）
+
+命令1: git -C .tmp/s20-r2 grep -l -E 'DeepBase\.KeyManager|TKeyManager' -- 'Tests/*.pas' 'Tests/**/*.pas' | LC_ALL=C sort
+Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas
+Tests/Regression/Test.Regression.CR20260824_P0Batch2.pas
+Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas
+Tests/Test.DeepBase.KeyManager.pas
+Tests/Test.DeepBase.KeyManagerFormat.pas
+Tests/Test.DeepBase.TimeSource.pas
+
+命令2: 逐单元 [Test] 计数 = git show d92a0703:<unit> | grep -cE '^\s*\[Test\]'
+6  Tests/Regression/Test.Regression.BUG327_KeyManagerAEAD.pas
+2  Tests/Regression/Test.Regression.CR20260824_P0Batch2.pas
+4  Tests/Test.DeepBase.ConfigRegistrarDefaultMode.pas
+52  Tests/Test.DeepBase.KeyManager.pas
+3  Tests/Test.DeepBase.KeyManagerFormat.pas
+18  Tests/Test.DeepBase.TimeSource.pas
+TOTAL_[Test]=85
+
+判定: 6 单元 / 85 [Test]，与工单 §25.1 表逐行一致；无第 7 单元。
+      S24 实跑 59 = 52(KeyManager)+3(Format)+4(ConfigRegistrar)；缺口 26 = 6(BUG327)+2(CR20260824)+18(TimeSource)。

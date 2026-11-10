@@ -1,0 +1,99 @@
+S25 A-3 勘误与可复跑性证据（开发乙亲跑，2026-11-10 09:08 +0800）
+================================================================================
+本件以新证据回答 S24 三项勘误；不改写 252c1450 已入库的 S24 报告与债条正文。
+
+================================================================================
+A-3#1 双 ref 陈述 —— 归属与冲突如实披露
+================================================================================
+主控勘误（S24 验收件 §3.1）：S24 报告 §5.3#1 与 docs/debt.md 称「heads 仍停在
+7ecaec44」「branch -a --contains d92a0703 为空」，在入库时刻已不成立。
+
+本通道亲跑复核（主仓 D:/_Progs/02Business/DeepBase）:
+  git reflog show --date=iso refs/heads/audit/mc3-s24-gate
+    d92a0703 refs/heads/audit/mc3-s24-gate@{2026-11-09 16:44:30 +0800}: branch: Reset to d92a0703
+    7ecaec44 refs/heads/audit/mc3-s24-gate@{2026-11-09 12:48:47 +0800}: branch: Created from 7ecaec44…
+  git log -g --format='%gd | %gn <%ge> | %gs' refs/heads/audit/mc3-s24-gate
+    heads/audit/mc3-s24-gate@{0} | DeepBase Dev-B <dev-b@deepbase.local> | branch: Reset to d92a0703
+    heads/audit/mc3-s24-gate@{1} | DeepBase Dev-B <dev-b@deepbase.local> | branch: Created from 7ecaec44…
+
+[归属] reset 操作者 = DeepBase Dev-B <dev-b@deepbase.local> = 本通道（开发乙）。
+[时刻] 2026-11-09 16:44:30 +0800（reflog 条目时刻；与主控勘误所引一致）。
+[性质] 7ecaec44 → d92a0703 为加性快进（d92a0703 是 7ecaec44 的后代：
+       7ecaec44→f8ac24fa→d92a0703），非历史改写、非强推；wo/…s21-rebased(70ed1154) 一字未动。
+[冲突如实披露] 本通道确于 16:44:30 快进了 refs/heads/audit/mc3-s24-gate。S24 报告
+       「未擅自快进 heads 分支」自述与该事实冲突，自述不实。成因：报告正文在 16:44:30
+       之前冻结（彼时 heads 尚在 7ecaec44），随后本通道快进 heads，16:45:24 入库时
+       未回填正文 —— 属「移动快照未回填」+「自述过保守/失实」。本通道不静默、不改写
+       已入库正文，仅以本新证据如实更正。方向上该快进使判据 4 反而成立（contains 非空），
+       但自述失实本身是序侧纪律缺陷，登记不讳。
+[现状] refs/heads/audit/mc3-s24-gate = d92a0703；refs/audit/mc3-s24-gate = d92a0703；
+       git branch -a --contains d92a0703 → audit/mc3-s24-gate（非空）。
+
+================================================================================
+A-3#2 :675 读数更正
+================================================================================
+对象: git show d92a0703:09_工程脚本/build-gate/check_build.js（1107 行，
+      blob sha256=4596b56d9cf2fee72ac66c5304769cec029ce2292d4eabc12426bbe96cc4a53c）
+
+  sed -n '675p' 原文（逐字，含缩进）:
+      }
+
+  :673-677 上下文:
+    673       base = value;
+    674       continue;
+    675     }
+    676     byProject.set(line.slice(0, sep).trim().split(path.sep).join('/').toLowerCase(), value);
+    677   }
+
+[更正] S24 报告把 :675 写成 byProject.set(...) 系读数误差；byProject.set(...) 实在 :676，
+       :675 实为闭合花括号 }。
+[结论不变] 「编译定义实际在 :806」结论不受影响：
+  sed -n '806p' 原文:
+    if (debug) args.push('-DDEBUG'); else args.push('-DRELEASE');
+
+================================================================================
+A-3#3 可复跑性 —— 证据文本入库 + 一次重建成功 + 差异范围
+================================================================================
+.tmp/s24-w2 已删除（S24 聚焦 runner 不可复跑）。本轮按首选方案：把 S25 聚焦 runner
+与构建脚本作为证据文本入库（不进产品代码、不进 Tests/），并实证一次重建成功。
+
+[证据文本原件]（ci-logs/WO-20261106-MC3/s24/，与候选树工作源逐字节 cmp 一致）
+  s25-focused-runner.dpr.txt  sha256=b81ecb4c054e7a8996ceb8f70bf1833c9c7e89acfff37786db0458da169ae563  bytes=1853
+  s25-focused-build.sh.txt    sha256=1bacaeafacdcaf5f4df24082429a31344abed149ee1fc81a0cfb1d7ca7a8a12e  bytes=1570
+
+[重建命令]（主控可按此一次重建；候选树 .tmp/s20-r2 @ d92a0703 须在位）
+  cd D:/_Progs/02Business/DeepBase
+  # 1) 由证据文本还原源（byte-identical）:
+  cp ci-logs/WO-20261106-MC3/s24/s25-focused-runner.dpr.txt .tmp/s20-r2/.tmp/s25-w2/KeyManagerFullSuite.dpr
+  cp ci-logs/WO-20261106-MC3/s24/s25-focused-build.sh.txt   .tmp/s20-r2/.tmp/s25-w2/build-full.sh
+  # 2) 构建（脚本内已设 TMP/TEMP/TMPDIR=.tmp/s25-w2/tmp、MSYS2_ARG_CONV_EXCL="*"、
+  #    MSYS_NO_PATHCONV=1、UNIT_DIRS、DUNITX_SOURCE=D:/ProgramData/delphi/DUnitX/Source、
+  #    默认命名空间 NS、-DDEBUG）:
+  cd .tmp/s20-r2 && bash .tmp/s25-w2/build-full.sh debug
+  # 3) 运行:
+  export TMP/TEMP/TMPDIR=D:/_Progs/02Business/DeepBase/.tmp/s20-r2/.tmp/s25-w2/tmp
+  ./.tmp/s25-w2/focused-debug-out/KeyManagerFullSuite.exe --exitbehavior:Continue \
+    --xmlfile:<abs>/km-full-suite-rebuild.xml
+  实测: DCC_EXIT=0；RUN_EXIT=0；Tests Found=85 Passed=85 Failed=0 Errored=0 Ignored=0 AllPassed=TRUE
+  重建运行原件: s25-a3-rebuild-run.stdout.txt / s25-a3-rebuild-run.xml（total=85 errors=0 failures=0）
+              s25-a3-rebuild-build.log.txt（37468 lines, 6907192 bytes code, 715360 bytes data）
+
+[重建产物 sha256 与差异范围]
+  A-1 原始 exe (08:55 构建): 1266ae6b39425fa4752214c6cd5a7edd0768aeba994533d6925ace23bd6b5c16  8333312 B
+  重建 exe-A (09:07 构建):   8f82c4569860d8edbc2c7b797a7187aeef99432798ab9d320a40c0695149f73b  8333312 B
+  重建 exe-B (09:08 构建):   9b7298a6a83c70f5e1d6e097df6e52ff2095cff714a79c2b6ea98c4ccd57f924  8333312 B
+  三者字节数全等(8333312)、code/data 段大小全等(6907192/715360)、源码逐字节相同(sha256 锚定)。
+  exe-A vs exe-B 逐字节 diff: DIFF_BYTE_COUNT=117
+    - 0x108 (1 byte) = PE TimeDateStamp 字段（pe+8；TimeDateStamp 随构建时刻变化，
+      exe-A 实测 = 2026-11-10T01:07:06 UTC = 09:07:06 +0800）
+    - 0x7e0c04..0x7e130d (116 bytes，2-byte 对、stride 0x18) = Delphi 调试符号信息时间戳表
+      （位于 exe 尾部调试区，远超 code 段 0x697bb8）
+  [差异范围声明] 差异仅限 PE 头时间戳 + Delphi 调试信息时间戳表；code 段（前 6907192 字节）
+    逐字节相同，非确定性来源是 dcc64 每次构建嵌入的时间戳，非源码分叉。功能等价已由两次
+    重建均 85/85 Success 实证。故「重建产物 sha256 与原件不同」属预期二进制时间戳差异，
+    不影响可复跑性结论：证据文本可一次重建出功能等价的 runner。
+
+[原件 sha256/字节]
+  1241a5541c47069a5742eec25c3d97d1d275d4e01f77d0f642d80b50f743ca7b  1354  s25-a3-rebuild-run.stdout.txt
+  c3debc268348174243bad4b96ea71f94c6d93416a39ea76c94944f1535a58680  21578  s25-a3-rebuild-run.xml
+  a3a19672d2920177bfcfe5d0d2e50a42be93f6869abfeca89ebe01f2901f0d35  2932  s25-a3-rebuild-build.log.txt

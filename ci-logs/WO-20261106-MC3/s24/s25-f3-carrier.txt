@@ -1,0 +1,65 @@
+S25 A-2 F3 增量载体证据（开发乙亲跑，2026-11-10 09:04:23 +0800）
+================================================================================
+
+[关系声明（工单 §25.2#4 口径，非「重出/替换」）]
+  旧 s24-f3-carrier.bundle  sha256=3f4b30896e2b81f3a95de07aa5f1f632090e0c9826a23d3bcca0ddaa6a5e1846
+                            bytes=319929  tip=7ecaec44  ref=refs/heads/s21-rebased
+                            = W-1 冻结载体（一字未动，本轮复核 sha256/字节均不变）
+  新 s25-w2-carrier.bundle  sha256=35895d98e195a4a9180772426c85f36a76c4c502f6a9d826c6ae739ba9f2ecb2
+                            bytes=2698  base=7ecaec44  tip=d92a0703  ref=refs/audit/mc3-s24-gate
+                            = W-2 增量覆盖（7ecaec44 → f8ac24fa → d92a0703，同一 lineage 补覆盖）
+  两者非平行载体：新 bundle 以旧 tip 7ecaec44 为 prerequisite，加性补齐 W-2 两子提交。
+
+[lineage] git log --oneline 7ecaec44..d92a0703
+  d92a07039 core(mc3-s24): W-2 调用点收敛（5 处 DEBUG SetInstance 改走 SetKeyManager）
+  f8ac24fab core(mc3-s24): W-2 SetInstance 装配授权 fail-closed 守卫
+
+--------------------------------------------------------------------------------
+命令与 EXIT（绝对路径）
+--------------------------------------------------------------------------------
+NEW = D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/s25-w2-carrier.bundle
+OLD = D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/s24-f3-carrier.bundle
+MAIN= D:/_Progs/02Business/DeepBase
+
+(1) 创建（在主仓，base..tip 显式 ref）:
+    git bundle create "$NEW" 7ecaec44..refs/audit/mc3-s24-gate
+    CREATE_EXIT=0
+
+(2) 主仓 verify（主仓含 prerequisite）:
+    git bundle verify "$NEW"
+    → The bundle contains this ref: d92a07039… refs/audit/mc3-s24-gate
+      The bundle requires this ref: 7ecaec44ce78…
+      "$NEW" is okay
+    VERIFY_EXIT=0
+
+(3) list-heads:
+    git bundle list-heads "$NEW"
+    → d92a07039bea55a61d579fd6d3ef3404b3015e74 refs/audit/mc3-s24-gate
+    （含目标 ref）
+
+(4) 增量自足证明（临时 bare 仓 .tmp/s25-f3-verify，非 worktree；验毕已 rm 清理）:
+    git init --bare .tmp/s25-f3-verify                                  INIT_EXIT=0
+    # 仅喂 prerequisite 7ecaec44（SHA-want 经 --upload-pack 子进程配置，不改任何仓 config）:
+    git -C .tmp/s25-f3-verify fetch \
+      --upload-pack="git -c uploadpack.allowAnySHA1InWant=true upload-pack" \
+      "$MAIN" 7ecaec44ce78f5a02f2f11c815afd51b06eac44e:refs/heads/base   SEED_EXIT=0
+    git -C .tmp/s25-f3-verify cat-file -e d92a07039…                    ABSENT_EXIT=1   ← 喂新载体前不存在
+    git -C .tmp/s25-f3-verify cat-file -e f8ac24fab                     F8_ABSENT_EXIT=128 ← 同上
+    git -C .tmp/s25-f3-verify bundle verify "$NEW"                      VERIFY_EXIT=0   ← is okay（prerequisite 已具备）
+    git -C .tmp/s25-f3-verify fetch "$NEW" refs/audit/mc3-s24-gate:refs/audit/mc3-s24-gate
+                                                                        FETCH_EXIT=0
+    git -C .tmp/s25-f3-verify cat-file -e d92a07039…                    PRESENT_EXIT=0  ← 喂新载体后可取
+    git -C .tmp/s25-f3-verify cat-file -e f8ac24fab                     F8_PRESENT_EXIT=0 ← 两子提交均落地
+    结论: 新 bundle 在仅含 base 7ecaec44 的仓中独立补齐 f8ac24fa+d92a0703，增量自足成立。
+
+(5) 旧载体未改动复核:
+    sha256sum "$OLD" = 3f4b30896e2b81f3a95de07aa5f1f632090e0c9826a23d3bcca0ddaa6a5e1846
+    wc -c "$OLD"     = 319929   （与 W-1 冻结锚逐字节一致）
+
+--------------------------------------------------------------------------------
+原件落点
+--------------------------------------------------------------------------------
+D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/s25-w2-carrier.bundle
+  sha256=35895d98e195a4a9180772426c85f36a76c4c502f6a9d826c6ae739ba9f2ecb2  bytes=2698
+D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s24/s24-f3-carrier.bundle（旧，未动）
+  sha256=3f4b30896e2b81f3a95de07aa5f1f632090e0c9826a23d3bcca0ddaa6a5e1846  bytes=319929

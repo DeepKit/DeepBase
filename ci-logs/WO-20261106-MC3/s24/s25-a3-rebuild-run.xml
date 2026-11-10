@@ -1,0 +1,219 @@
+﻿<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<test-results name="D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\s25-w2\focused-debug-out\KeyManagerFullSuite.exe" total="85" errors="0" failures="0" ignored="0" inconclusive="0" not-run="0" skipped="0" invalid="0" date="2026-11-10" time="09:07:31">
+  <culture-info current-culture="en" current-uiculture="en" />
+  <test-suite type="Assembly" name="KeyManagerFullSuite.exe" executed="true" result="Success" success="True" time="09:07:31" asserts="0">
+    <results>
+        <test-suite type="Namespace" name="Test" executed="true" result="Success" success="True" time="76.253" asserts="0" >
+          <results>
+              <test-suite type="Namespace" name="DeepBase" executed="true" result="Success" success="True" time="60.367" asserts="0" >
+                <results>
+                    <test-suite type="Fixture" name="TTestConfigRegistrarDefaultModeA214" executed="True" result="Success" success="True" time="6.965" >
+                      <results>
+                        <test-case name="Test_FreshStore_DefaultsToEnforce" executed="True" result="Success" success="True" time="0.003" asserts="0" />
+                        <test-case name="Test_TamperedMode_ResetsToEnforce" executed="True" result="Success" success="True" time="0.014" asserts="0" />
+                        <test-case name="Test_ModeRowWithoutSignature_Enforce" executed="True" result="Success" success="True" time="0.006" asserts="0" />
+                        <test-case name="Test_ExplicitObserve_SurvivesGetMode" executed="True" result="Success" success="True" time="0.011" asserts="0" />
+                      </results>
+                    </test-suite>
+                    <test-suite type="Namespace" name="KeyManager" executed="true" result="Success" success="True" time="46.460" asserts="0" >
+                      <results>
+                          <test-suite type="Fixture" name="TTestDataKey" executed="True" result="Success" success="True" time="0.000" >
+                            <results>
+                              <test-case name="Test_Create_Defaults" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Generate_Length" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_EncryptDecrypt_RoundTrip" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_UnwrapWithForeignBinding_Raises" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Rotate_IncrementsVersion" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestKeyDerivationParams" executed="True" result="Success" success="True" time="0.000" >
+                            <results>
+                              <test-case name="Test_Default_Params" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_High_Params" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestKeyEnums" executed="True" result="Success" success="True" time="0.000" >
+                            <results>
+                              <test-case name="Test_KeyPurpose_Ordinals" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_KeyStatus_Ordinals" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_KeyPurposeToStr" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_KeyStatusToStr" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestKeyInfoHelpers" executed="True" result="Success" success="True" time="0.000" >
+                            <results>
+                              <test-case name="Test_IsExpired_FalseWhenNoExpiry" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_IsExpired_TrueWhenPast" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_DaysUntilExpiry_NoExpiry" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_DaysUntilExpiry_Positive" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestKeyManager" executed="True" result="Success" success="True" time="19.716" >
+                            <results>
+                              <test-case name="Test_Initialize_And_IsUnlocked" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_CreateDataKey_And_GetDataKey" executed="True" result="Success" success="True" time="0.010" asserts="0" />
+                              <test-case name="Test_EncryptDecrypt_String" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_EncryptDecrypt_Config" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_GetAllKeyInfo_NotEmpty" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_GetExpiringKeys" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_Initialize_ReopenWithSamePassword_ReturnsSameDEK" executed="True" result="Success" success="True" time="1.699" asserts="0" />
+                              <test-case name="Test_Initialize_WrongPassword_FailsFast" executed="True" result="Success" success="True" time="1.592" asserts="0" />
+                              <test-case name="Test_Initialize_ForeignMachineBinding_FailsClosed" executed="True" result="Success" success="True" time="0.008" asserts="0" />
+                              <test-case name="Test_GetMachineFingerprint_NotEmpty" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestKeyManagerReadPath" executed="True" result="Success" success="True" time="9.926" >
+                            <results>
+                              <test-case name="Test_ReadActiveKey_MissingPurpose_RaisesAndDoesNotTouchStore" executed="True" result="Success" success="True" time="0.003" asserts="0" />
+                              <test-case name="Test_ReadActiveKey_LockedManager_RaisesAndDoesNotTouchStore" executed="True" result="Success" success="True" time="0.006" asserts="0" />
+                              <test-case name="Test_Decrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey" executed="True" result="Success" success="True" time="0.002" asserts="0" />
+                              <test-case name="Test_Encrypt_MissingPurposeKey_RaisesAndDoesNotCreateKey" executed="True" result="Success" success="True" time="0.013" asserts="0" />
+                              <test-case name="Test_EnsureActiveKey_Explicit_CreatesExactlyOnce" executed="True" result="Success" success="True" time="0.011" asserts="0" />
+                              <test-case name="Test_ReadActiveKey_ExistingKey_ReturnsSameBytesWithoutMutation" executed="True" result="Success" success="True" time="0.015" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestKeyManagerStorePathGuard" executed="True" result="Success" success="True" time="0.015" >
+                            <results>
+                              <test-case name="Test_RequireAbsoluteStorePath_Empty_Raises" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_RequireAbsoluteStorePath_BareFileName_Raises" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_RequireAbsoluteStorePath_RelativeWithSubdir_Raises" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Test_RequireAbsoluteStorePath_Absolute_ReturnsUnchanged" executed="True" result="Success" success="True" time="0.009" asserts="0" />
+                              <test-case name="Test_DefaultStorePath_IsAbsoluteAndNamed" executed="True" result="Success" success="True" time="0.005" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestKeyStore" executed="True" result="Success" success="True" time="2.829" >
+                            <results>
+                              <test-case name="Test_Initialize_LoadsOrCreatesFile" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                              <test-case name="Test_CreateKey_And_GetKey" executed="True" result="Success" success="True" time="0.002" asserts="0" />
+                              <test-case name="Test_GetActiveKey_MissingPurpose_ReturnsNilWithoutWrite" executed="True" result="Success" success="True" time="0.003" asserts="0" />
+                              <test-case name="Test_RotateKey_ChangesVersion" executed="True" result="Success" success="True" time="0.011" asserts="0" />
+                              <test-case name="Test_RevokeKey_ChangesStatus" executed="True" result="Success" success="True" time="0.009" asserts="0" />
+                              <test-case name="Test_SaveAndLoad_PersistsKeys" executed="True" result="Success" success="True" time="0.395" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestKeyStoreSealedState" executed="True" result="Success" success="True" time="9.966" >
+                            <results>
+                              <test-case name="Test_Save_SealsKdfParamsAndMachineBinding" executed="True" result="Success" success="True" time="0.003" asserts="0" />
+                              <test-case name="Test_LoadSealedState_ReproducesKdfParams" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                              <test-case name="Test_LoadSealedState_RejectsForeignFormatVersion" executed="True" result="Success" success="True" time="0.004" asserts="0" />
+                              <test-case name="Test_LoadSealedState_RejectsMissingBinding" executed="True" result="Success" success="True" time="0.003" asserts="0" />
+                              <test-case name="Test_LoadSealedState_RejectsMissingKdf" executed="True" result="Success" success="True" time="0.003" asserts="0" />
+                              <test-case name="Test_VerifyMachineBinding_RejectsForeignFingerprint" executed="True" result="Success" success="True" time="0.006" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTestMasterKey" executed="True" result="Success" success="True" time="4.008" >
+                            <results>
+                              <test-case name="Test_DeriveFromPassword_SetsKeyData" executed="True" result="Success" success="True" time="0.454" asserts="0" />
+                              <test-case name="Test_DeriveFromPassword_IsReproducible" executed="True" result="Success" success="True" time="3.163" asserts="0" />
+                              <test-case name="Test_Lock_ClearsKey" executed="True" result="Success" success="True" time="0.391" asserts="0" />
+                              <test-case name="Test_GetKeyData_RaisesWhenLocked.LockedRaises" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                            </results>
+                          </test-suite>
+                      </results>
+                    </test-suite>
+                    <test-suite type="Fixture" name="TTestKeyManagerFormatFailClosed" executed="True" result="Success" success="True" time="4.735" >
+                      <results>
+                        <test-case name="Test_ValidGCM_Roundtrip" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_TamperedMarker_Rejects" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_TruncatedPayload_Rejects" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                      </results>
+                    </test-suite>
+                    <test-suite type="Namespace" name="TimeSource" executed="true" result="Success" success="True" time="2.207" asserts="0" >
+                      <results>
+                          <test-suite type="Fixture" name="TKeyClockRollbackTests" executed="True" result="Success" success="True" time="2.206" >
+                            <results>
+                              <test-case name="ExpiredKeyInfo_StaysExpired_AfterRollback" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="DaysUntilExpiry_CountsFromWatermark" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="MasterKeyCreatedAt_ComesFromSharedClock" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="DataKeyCreatedAt_ComesFromSharedClock" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="CreatedKeyExpiryWindow_ComesFromSharedClock" executed="True" result="Success" success="True" time="0.003" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TLicenseClockRollbackTests" executed="True" result="Success" success="True" time="0.001" >
+                            <results>
+                              <test-case name="ExpiredLicense_StaysExpired_AfterThirtyDayRollback" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="DaysRemaining_CountsFromWatermark_NotFromRolledBackClock" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="OlderGenuineLicense_WithLowerLastSeen_DoesNotLowerWatermark" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="LegacyLicense_WithoutLastSeenField_StillJudgedByWatermark" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="GenerateLicenseKey_PersistsLastSeenField" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                              <test-case name="ForgedLowerLastSeen_IsRejected_AndWatermarkUnchanged" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                            </results>
+                          </test-suite>
+                          <test-suite type="Fixture" name="TTimeSourceContractTests" executed="True" result="Success" success="True" time="0.000" >
+                            <results>
+                              <test-case name="Default_Reading_TracksWallClock" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Injected_Reading_ReplacesWallClock" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="NilFunc_RestoresWallClock" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Rollback_ReturnsWatermark_AndIsCounted" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="Watermark_NeverRetreatsAcrossMixedReads" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="SeedWatermark_RaisesOnly" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                              <test-case name="SeedWatermark_IgnoresUnassignedValue" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                            </results>
+                          </test-suite>
+                      </results>
+                    </test-suite>
+                </results>
+              </test-suite>
+              <test-suite type="Namespace" name="Regression" executed="true" result="Success" success="True" time="15.886" asserts="0" >
+                <results>
+                    <test-suite type="Fixture" name="TBUG327_KeyManagerAEADTest" executed="True" result="Success" success="True" time="9.531" >
+                      <categories>
+                        <category name="regression" />
+                      </categories>
+                      <results>
+                        <test-case name="Test_EncryptWith_ProducesGCMFormat" executed="True" result="Success" success="True" time="0.000" asserts="0" >
+                          <categories>
+                            <category name="regression" />
+                          </categories>
+                        </test-case>
+                        <test-case name="Test_EncryptDecrypt_Roundtrip" executed="True" result="Success" success="True" time="0.000" asserts="0" >
+                          <categories>
+                            <category name="regression" />
+                          </categories>
+                        </test-case>
+                        <test-case name="Test_TamperedCiphertext_RaisesOnDecrypt" executed="True" result="Success" success="True" time="0.000" asserts="0" >
+                          <categories>
+                            <category name="regression" />
+                          </categories>
+                        </test-case>
+                        <test-case name="Test_Rotate_ProducesGCMFormat" executed="True" result="Success" success="True" time="0.000" asserts="0" >
+                          <categories>
+                            <category name="regression" />
+                          </categories>
+                        </test-case>
+                        <test-case name="Test_EmptyPlaintext_GCMRoundtrip" executed="True" result="Success" success="True" time="0.000" asserts="0" >
+                          <categories>
+                            <category name="regression" />
+                          </categories>
+                        </test-case>
+                        <test-case name="Test_MultipleCycles_WorkCorrectly" executed="True" result="Success" success="True" time="0.000" asserts="0" >
+                          <categories>
+                            <category name="regression" />
+                          </categories>
+                        </test-case>
+                      </results>
+                    </test-suite>
+                    <test-suite type="Fixture" name="TCR20260824P0Batch2Test" executed="True" result="Success" success="True" time="6.355" >
+                      <categories>
+                        <category name="regression" />
+                      </categories>
+                      <results>
+                        <test-case name="Test_CR001_KEK_Reproducible_AcrossSessions" executed="True" result="Success" success="True" time="3.143" asserts="0" >
+                          <categories>
+                            <category name="regression" />
+                          </categories>
+                        </test-case>
+                        <test-case name="Test_CR001_WrongPassword_FailsFastAtInitialize" executed="True" result="Success" success="True" time="3.212" asserts="0" >
+                          <categories>
+                            <category name="regression" />
+                          </categories>
+                        </test-case>
+                      </results>
+                    </test-suite>
+                </results>
+              </test-suite>
+          </results>
+        </test-suite>
+    </results>
+  </test-suite>
+</test-results>
