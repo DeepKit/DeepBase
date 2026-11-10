@@ -34,6 +34,14 @@ DUAL_REL = 'ci-logs/WO-20261106-MC3/r4/r4-5-MANIFEST-dual-sha256.txt'
 TABLE_REL = 'ci-logs/WO-20261106-MC3/r4/r4-4-tsv-36-table.tsv'
 ANCHOR_RE = re.compile(rb'^([0-9a-f]{64}) \*(.+)$')
 
+# Windows 上 sys.stdout 默认把 \n 转成 \r\n；证据 .txt 件受 `*.txt text eol=lf` 约束，
+# git add 会把 CRLF 归一成 LF 入 blob，导致「工作树字节 != blob」，且 MANIFEST 在复算机
+# 重取（LF）时会 3 条 FAILED —— 即 R-4 自己复刻了它要闭环的缺陷。
+# 固定 stdout 为 LF，使复跑输出的证据文件与 blob 口径一致；只改行尾，不改任何读数逻辑。
+# （R-4 第二笔修正提交：v1 生成的三件原件已做纯行尾归一，字符内容零改动。）
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(newline='\n')
+
 
 def fwd(p):
     return p.replace('\\', '/')
