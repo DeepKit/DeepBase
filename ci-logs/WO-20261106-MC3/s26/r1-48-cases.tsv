@@ -1,0 +1,49 @@
+idx	result	name	suite	msg
+1	Failure	Test_RegisterCommand_WithAlias	DeepBaseTests.exe/Test/DeepBase/CLI/Interactive/TTestInteractiveCLI	Condition is False when True expected. []
+2	Failure	Test_GetCommand_ByAlias	DeepBaseTests.exe/Test/DeepBase/CLI/Interactive/TTestInteractiveCLI	Object is Nil when Not Nil expected.
+3	Failure	Test_BuiltinSet	DeepBaseTests.exe/Test/DeepBase/CLI/Interactive/TTestInteractiveCLI	Expected [myvalue] but got []
+4	Failure	Canonicalize_Rfc8785NumberVector	DeepBaseTests.exe/Test/DeepBase/Config/TConfigUploadTests	Expected [[1e+30,4.5,0.002,1e-27]] but got [[333333333.333333,1e+30,4.5,0.002,1e-27]]
+5	Error	Test_HBV001_FreeInputTextEntry_OwnsKeyboard_ShortcutSuspension	DeepBaseTests.exe/Test/DeepBase/Conformance/TTestHbSurfaceVectorsTierB	[FireDAC][Phys][SQLite] ERROR: attempt to write a readonly database
+6	Error	Test_FMXConfigEdit_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls	Resource TForm not found
+7	Error	Test_FMXConfigEdit_ConfigKey	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls	Resource TForm not found
+8	Error	Test_FMXConfigCheckBox_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls	Resource TForm not found
+9	Error	Test_FMXConfigCheckBox_ConfigKey	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls	Resource TForm not found
+10	Error	Test_FMXConfigSpinBox_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls	Resource TForm not found
+11	Error	Test_FMXConfigSpinBox_ConfigKey	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXConfigControls	Resource TForm not found
+12	Error	Test_UniMaterialEdit_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+13	Error	Test_UniMaterialEdit_FloatingLabel	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+14	Error	Test_UniMaterialEdit_Validation	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+15	Error	Test_UniSearchComboBox_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+16	Error	Test_UniSearchComboBox_Search	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+17	Error	Test_UniLabeledSwitch_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+18	Error	Test_UniChipInput_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+19	Error	Test_UniChipInput_AddReDeepMoveChip	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+20	Error	Test_UniStarRating_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+21	Error	Test_UniStarRating_SetRating	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXFormControls	Resource TForm not found
+22	Error	Test_FMXi18nLabel_Create.CreateLabel	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls	Resource TForm not found
+23	Error	Test_FMXi18nLabel_TextKey	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls	Resource TForm not found
+24	Error	Test_FMXi18nButton_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls	Resource TForm not found
+25	Error	Test_FMXi18nButton_TextKey	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls	Resource TForm not found
+26	Error	Test_FMXi18nLabel_RefreshTranslation	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls	Resource TForm not found
+27	Error	Test_FMXi18nButton_RefreshTranslation	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXI18nControls	Resource TForm not found
+28	Error	Test_UniListView_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXListView	Resource TForm not found
+29	Error	Test_UniListView_PullRefresh	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXListView	Resource TForm not found
+30	Error	Test_UniListView_InfiniteScroll	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXListView	Resource TForm not found
+31	Error	Test_UniListView_EmptyState	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXListView	Resource TForm not found
+32	Error	Test_FMXMRUComboBox_Create	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXMRUControls	Resource TForm not found
+33	Error	Test_FMXMRUComboBox_Category	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXMRUControls	Resource TForm not found
+34	Error	Test_FMXMRUComboBox_MaxItems	DeepBaseTests.exe/Test/DeepBase/FMX/TTestFMXMRUControls	Resource TForm not found
+35	Error	BenchmarkTouchpointAggregation_100kRows_LatencyP95Under2ms	DeepBaseTests.exe/Test/DeepBase/HB/TTestHbBenchmark	[FireDAC][Phys][SQLite] ERROR: attempt to write a readonly database
+36	Failure	Test_NoHardcodedSegoeUI_InVclHBUnits	DeepBaseTests.exe/Test/DeepBase/HB/TTestHbFont	Condition is True when False expected. File DeepBase.VCL.HB.SectionHost.pas must not contain hardcoded 'Segoe UI'
+37	Failure	Test_Core_AntiPollution_NoFireDACReferences	DeepBaseTests.exe/Test/DeepBase/HB/TTestHbPersistence	Expected [0] but got [1] Core layer uses clauses must have zero references to FireDAC/Database libraries
+38	Failure	Benchmark_ConfigWrite	DeepBaseTests.exe/Test/DeepBase/Performance/TTestConfigPerformance	Condition is False when True expected. [Config write should exceed 4K ops/sec, got 3426]
+39	Failure	Benchmark_ConfigWrite_Batch	DeepBaseTests.exe/Test/DeepBase/Performance/TTestConfigPerformance	Condition is False when True expected. [Batch write should exceed 4K effective ops/sec]
+40	Failure	Test_RealBpl_LoadCallUnload	DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests	Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\.tmp\mc3-s20\Tests\Regression\R7P4Probe.bpl]
+41	Failure	Test_RealBpl_ReloadAfterUnload	DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests	Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\.tmp\mc3-s20\Tests\Regression\R7P4Probe.bpl]
+42	Failure	Test_LoadPlugin_UnsignedFixture_FailClosed	DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests	Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\.tmp\mc3-s20\Tests\Regression\R7P4Probe.bpl]
+43	Failure	Test_Contract_Lifecycle_PODOnly	DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests	Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\.tmp\mc3-s20\Tests\Regression\R7P4Probe.bpl]
+44	Failure	Test_LoadedBpl_IsLocked_NegativeControl	DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests	Condition is False when True expected. [fixture BPL missing: D:\_Progs\02Business\DeepBase\.tmp\mc3-s20\Tests\Regression\R7P4Probe.bpl]
+45	Error	Test_UnloadedBpl_FileReleasedAndDeletable	DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests	The specified file was not found [D:\_Progs\02Business\DeepBase\.tmp\mc3-s20\Tests\Regression\R7P4Probe.bpl]
+46	Failure	Test_SavedTheme_Persists	DeepBaseTests.exe/Test/DeepBase/TTestDeepBaseTheme	Expected [Windows11Dark] but got [system] applied theme should become current theme
+47	Failure	Test_SaveJob_PreExec_Exception_JobStillCompletes	DeepBaseTests.exe/Test/Regression/TBUG324_WorkerQueueCallbackSafetyTest	Expected [jsCompleted] but got [jsDeadLetter] Job should complete despite SaveJob throwing
+48	Failure	Test_AllCallbacksThrow_JobStateCorrect	DeepBaseTests.exe/Test/Regression/TBUG324_WorkerQueueCallbackSafetyTest	Expected [jsCompleted] but got [jsDeadLetter] Job should be completed even when ALL callbacks and storage throw

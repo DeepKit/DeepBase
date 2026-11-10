@@ -1,0 +1,33 @@
+S26 R-1 基线固化与复算说明（开发乙亲跑，2026-11-10 17:28:00 +0800）
+================================================================================
+[唯一基准 / SSOT]
+  ci-logs/WO-20261106-MC3/s20/d4-full-final2.xml
+  sha256   = ee393e0969289b69526240de11d90c4a0937eec5016d53923966f8fd39d3ba09
+  bytes    = 1194233
+  root name= .tmp\mc3-s20\...\DeepBaseTests.exe  (route-A 冻结树)
+  test-case= 5414 ; Success 5330 / Ignored 36 / Failure 16 / Error 32 ; root total 5378
+  非绿     = 48 = Failure 16 + Error 32
+  Ignored 36 另计；非 Success 合计 84 不得混用为「非绿」；root total 5378 不作总数判据。
+  依据：主控 d1d59e93 §1.2 钉死；S23 s23-d4-self.xml (e3ca9876...) 的 5415 为历史读数，永不转正。
+
+[基线文件]
+  D:/_Progs/02Business/DeepBase/ci-logs/WO-20261106-MC3/s26/r1-baseline-48.txt
+  sha256   = 70d497fae567e74f96db62aa62e769011363bd74f974f0248ef27532b1d0e551
+  bytes    = 1874
+  lines    = 48 (每行 = 用例名<TAB>result，按字符串排序；无第 49 例、无「预期红」桶)
+  用途     = **历史索引**。不作新基准 / 稳定线 / D4 判据基准 / 门禁通过标准。
+  route-A 边界 = 该 XML 仅作 48 例集合枚举来源；S21 W-7「撤回 route-A 判据基准、路线 B 唯一有效」继续有效。
+  禁       = 改写 XML、重跑 D4、新增「预期红」桶、把 85/85 写成新基准、把 48 例当豁免。
+
+[复算命令（绝对路径，可重放）]
+  cd /d/_Progs/02Business/DeepBase
+  python ci-logs/WO-20261106-MC3/s26/r1-verify.py
+  预期: TOTAL_TEST_CASES=5414 / NONGREEN=48 / MATCH=True / VERDICT=PASS
+  脚本为独立文件，不带缩进、零写入；开发乙已亲跑，退出码 0。
+
+[git diff 定义域]
+  43 件固定成员 = `git diff --name-only | grep -v '^docs/debt.md$' | LC_ALL=C sort | sha256sum`
+  基线锚        = 1805d2b0163d42250d8426ab23b7c9629b0b057eabf0298248485a90034fec8e / +279 -71
+  本目录 s26/ 为新建交付件，属 H15 显式 pathspec 提交范围，**不在 43 件受控面内**；
+  提交前后各核 `git diff --cached --name-only`；post staged=0 / worktree=16 / 四常量不变。
+  本目录不构成对 43 件在制品的任何改写、不触碰四常量、不改工单或判词正文。
