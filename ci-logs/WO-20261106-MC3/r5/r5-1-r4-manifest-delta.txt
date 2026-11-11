@@ -1,0 +1,18 @@
+R4_MANIFEST_DELTA 2026-11-11 10:09:38 +0800  HEAD=83c6094eeef26c7f1ad34298c05f621e0f3b4ba4
+$ sha256sum -c ci-logs/WO-20261106-MC3/r4/MANIFEST-sha256.txt   # cwd=repo root
+.gitattributes: OK
+09_工程脚本/eol-gate/check_tsv_eol.js: FAILED
+09_工程脚本/eol-gate/test_tsv_negative_sample.js: FAILED
+CodeReview/20261110-WO-20261106-MC3-开发乙-R4-请求审核报告.md: OK
+ci-logs/WO-20261106-MC3/r4/r4-verify.py: FAILED
+ci-logs/WO-20261106-MC3/r4/r4-verify-before.txt: OK
+ci-logs/WO-20261106-MC3/r4/r4-verify-after.txt: OK
+ci-logs/WO-20261106-MC3/r4/r4-1-gitattributes-diff.txt: OK
+ci-logs/WO-20261106-MC3/r4/r4-3-eol-gate-negative.txt: OK
+ci-logs/WO-20261106-MC3/r4/r4-4-impact.txt: OK
+ci-logs/WO-20261106-MC3/r4/r4-4-tsv-36-table.tsv: OK
+ci-logs/WO-20261106-MC3/r4/r4-5-MANIFEST-dual-sha256.txt: OK
+ci-logs/WO-20261106-MC3/r4/r4-5-manifest-replay.txt: OK
+ci-logs/WO-20261106-MC3/r4/r4-5-core-eol-probe-before.txt: OK
+sha256sum: WARNING: 3 computed checksums did NOT match
+EXIT=1

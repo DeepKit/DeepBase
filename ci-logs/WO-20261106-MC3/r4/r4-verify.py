@@ -5,15 +5,23 @@ MC3 S26 裁定件 §5 派单 R-4 · 可复算采集脚本（开发乙）
 
 用法:
   python r4-verify.py --phase before     # 立法前基线（必须在改 .gitattributes 之前跑）
-  python r4-verify.py --phase after      # 立法后终态
-  python r4-verify.py --check-manifest  # 双口径锚独立复算
+  python r4-verify.py --phase after      # 立法后终态（默认只写 .tmp 探针，不改交付件）
+  python r4-verify.py --check-manifest  # 双口径锚独立复算（只读）
+  python r4-verify.py --phase after --emit-delivery   # 显式重写 r4 交付锚（默认关闭）
+  python r4-verify.py --phase after --table-out <path>  # 另存逐件表（P-2 用 .txt，不新增 .tsv）
 
 性质:
-  - 只读仓库 tracked 内容；只写本目录交付件与 .tmp 探针。
+  - 只读仓库 tracked 内容；默认只写 .tmp 探针，不覆盖任何已入库证据正文。
   - 隔离探针固定在 <repo>/.tmp/mc3-s26-r4-probe/，被 .gitignore:138 .tmp/ 覆盖，
     不进交付面、不作证据源；此处仅用于「复算机 core.autocrlf 重取」的隔离复现。
   - 不改任何已入库正文，不做全库 checkout / renormalize。
   - 输出为采集读数，不是判据 PASS；结论一律 REQUEST_RULING 交主控裁定。
+
+R-5 P-1 根因闭环（2026-11-11）:
+  原先 replay() 用 shutil.rmtree + os.remove 清旧探针，在本机触发环境 safe-delete 守卫
+  （删 z:\Temp 报 EPERM），`--phase after` 在 [2] 首行中断 EXIT=1。现改为「每次运行唯一
+  探针目录 + 唯一索引名，不删除任何文件」，并把交付件写入改为默认关闭的 --emit-delivery，
+  使 --phase after 成为只读可重建入口（只写 .tmp）。读数逻辑未改。
 """
 import argparse
 import datetime
@@ -21,9 +29,9 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # r4 -> WO-20261106-MC3 -> ci-logs -> <repo root>
@@ -37,10 +45,11 @@ ANCHOR_RE = re.compile(rb'^([0-9a-f]{64}) \*(.+)$')
 # Windows 上 sys.stdout 默认把 \n 转成 \r\n；证据 .txt 件受 `*.txt text eol=lf` 约束，
 # git add 会把 CRLF 归一成 LF 入 blob，导致「工作树字节 != blob」，且 MANIFEST 在复算机
 # 重取（LF）时会 3 条 FAILED —— 即 R-4 自己复刻了它要闭环的缺陷。
-# 固定 stdout 为 LF，使复跑输出的证据文件与 blob 口径一致；只改行尾，不改任何读数逻辑。
+# 固定 stdout 为 UTF-8 + LF，使复跑输出的证据文件与 blob 口径一致；只改编码/行尾，
+# 不改任何读数逻辑。重定向到文件时 Windows 默认用 cp936(GBK)，故显式指定 utf-8。
 # （R-4 第二笔修正提交：v1 生成的三件原件已做纯行尾归一，字符内容零改动。）
 if hasattr(sys.stdout, 'reconfigure'):
-    sys.stdout.reconfigure(newline='\n')
+    sys.stdout.reconfigure(encoding='utf-8', newline='\n')
 
 
 def fwd(p):
@@ -89,15 +98,17 @@ def manifest_bytes(anchors, only_tsv=False):
 
 
 def replay(phase, val, tag, anchors):
-    """隔离索引 + core.autocrlf=<val> checkout-index，复现复算机重取。"""
-    idx = fwd(os.path.join(PROBE, 'index.%s.%s' % (phase, tag)))
-    dst_dir = os.path.join(PROBE, phase, tag)
+    """隔离索引 + core.autocrlf=<val> checkout-index，复现复算机重取。
+
+    R-5 P-1：每次运行用唯一目录/索引名，不删除任何已有文件 —— 旧实现 rmtree/os.remove
+    会撞环境 safe-delete 守卫（z:\\Temp EPERM），导致 --phase after 在 [2] 首行中断。
+    """
+    run_id = '%s-%s-%s-%d' % (phase, tag, time.strftime('%Y%m%d%H%M%S'), os.getpid())
+    idx = fwd(os.path.join(PROBE, 'index.%s' % run_id))
+    dst_dir = os.path.join(PROBE, 'replay', run_id)
     dst = fwd(dst_dir) + '/'
-    shutil.rmtree(dst_dir, ignore_errors=True)
     for rel in anchors:
         os.makedirs(os.path.join(dst_dir, *rel.split('/')[:-1]), exist_ok=True)
-    if os.path.exists(idx):
-        os.remove(idx)
     env = {'GIT_INDEX_FILE': idx}
     r1 = git('read-tree', 'HEAD', env=env)
     show_cmd('GIT_INDEX_FILE=%s git read-tree HEAD' % idx, r1)
@@ -131,7 +142,7 @@ def replay(phase, val, tag, anchors):
 
 
 def tsv_table():
-    """36 件 tracked .tsv 逐件 blobCR / wtCR（字节级，不看 git diff）。"""
+    """tracked .tsv 逐件 blobCR / wtCR（字节级，不看 git diff）。"""
     lp = git('-c', 'core.quotepath=false', 'ls-files', '-z', '--', '*.tsv')
     paths_b = [x for x in lp.stdout.split(b'\0') if x]
     eol_map = {}
@@ -161,19 +172,19 @@ def tsv_table():
     return rows
 
 
-def write_table(rows):
+def write_table(rows, out_path, comments=()):
     head = 'path\tblob_bytes\tblobCR\tblobLF\tblob_sha256\twt_bytes\twtCR\twtLF\twt_sha256\tlsfiles_eol'
-    lines = [head]
+    lines = list(comments) + [head]
     for r in rows:
         lines.append('\t'.join(str(r[k]) for k in (
             'path', 'blob_bytes', 'blob_cr', 'blob_lf', 'blob_sha',
             'wt_bytes', 'wt_cr', 'wt_lf', 'wt_sha', 'lsfiles_eol')))
-    with open(os.path.join(REPO, *TABLE_REL.split('/')), 'wb') as f:
+    with open(out_path, 'wb') as f:
         f.write(('\n'.join(lines) + '\n').encode('utf-8'))
     return head
 
 
-def write_dual(anchors):
+def write_dual(anchors, out_path):
     lines = [
         '# R-4.5 双口径锚（新增补证件；不改 S26 MANIFEST-sha256.txt 正文）',
         '# 格式: <blob_sha256> <worktree_sha256> *<path>',
@@ -186,7 +197,7 @@ def write_dual(anchors):
         with open(os.path.join(REPO, *rel.split('/')), 'rb') as f:
             w = f.read()
         lines.append('%s %s *%s' % (sha(bp.stdout), sha(w), rel))
-    with open(os.path.join(REPO, *DUAL_REL.split('/')), 'wb') as f:
+    with open(out_path, 'wb') as f:
         f.write(('\n'.join(lines) + '\n').encode('utf-8'))
 
 
@@ -275,6 +286,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--phase', choices=['before', 'after'])
     ap.add_argument('--check-manifest', action='store_true')
+    ap.add_argument('--emit-delivery', action='store_true',
+                    help='显式重写 r4 交付锚（默认只写 .tmp 探针，不改已入库证据正文）')
+    ap.add_argument('--table-out', default=None,
+                    help='逐件表另存路径（相对仓库根解析；.txt 不新增 tracked .tsv）')
     opt = ap.parse_args()
     if opt.check_manifest:
         return check_manifest()
@@ -282,11 +297,12 @@ def main():
         ap.error('需要 --phase before|after 或 --check-manifest')
 
     phase = opt.phase
+    head = git('rev-parse', 'HEAD').stdout.decode().strip()
     print('=' * 78)
     print('R-4 可复算采集  PHASE=%s' % phase.upper())
     print('TIME_BEGIN = %s' % now())
     print('REPO = %s' % REPO)
-    print('HEAD = %s' % git('rev-parse', 'HEAD').stdout.decode().strip())
+    print('HEAD = %s' % head)
     print('core.autocrlf = %s' % git('config', '--get', 'core.autocrlf').stdout.decode().strip())
     print('命令原文均以  $  开头；子进程 stdout/stderr 原文以  |  开头；EXIT 逐条给出。')
     print('=' * 78)
@@ -319,9 +335,27 @@ def main():
             print('  TSV3_MATCH = %d/3 ; ALL15_MATCH = %d/15'
                   % (sum(v['match'] for _, v in tsv), sum(v['match'] for v in res.values())))
 
-    print('\n[3] R-4.4 全库 36 件 tracked .tsv 逐件 blobCR / wtCR')
+    os.makedirs(PROBE, exist_ok=True)
+    if opt.emit_delivery:
+        table_out = os.path.join(REPO, *TABLE_REL.split('/'))
+        dual_out = os.path.join(REPO, *DUAL_REL.split('/'))
+        table_comments = ()
+    else:
+        table_out = os.path.join(PROBE, 'r5-4-tsv-table.tsv')
+        dual_out = os.path.join(PROBE, 'r5-5-MANIFEST-dual-sha256.txt')
+        table_comments = ()
+    if opt.table_out:
+        table_out = os.path.abspath(opt.table_out)
+        table_comments = (
+            '# R-5 P-2 逐件表：域 = 终态 tracked .tsv；立法前域为 36 件',
+            '# 采集: git -c core.quotepath=false ls-files -z -- "*.tsv" ; git show HEAD:<f> ; open(<f>,"rb")',
+            '# 时点: %s  HEAD=%s' % (now(), head),
+            '# 本件为 .txt（TSV 内容），不新增 tracked .tsv，避免定义域继续漂移',
+        )
+
+    print('\n[3] R-4.4 全库 tracked .tsv 逐件 blobCR / wtCR')
     rows = tsv_table()
-    write_table(rows)
+    write_table(rows, table_out, table_comments)
     blob_lf = sum(1 for r in rows if r['blob_cr'] == 0)
     wt_cr_pos = [r for r in rows if r['wt_cr'] > 0]
     wt_mixed = [r for r in rows if r['lsfiles_eol'].startswith('w/mixed')]
@@ -333,12 +367,12 @@ def main():
         print('    wtCR=%-5d %-9s %s' % (r['wt_cr'], r['lsfiles_eol'], r['path']))
     print('  WT_MIXED = %d 件' % len(wt_mixed))
     print('  BLOB_RC_NONZERO = %d' % sum(1 for r in rows if r['blob_rc'] != 0))
-    print('  逐件全表见 %s' % TABLE_REL)
+    print('  逐件全表见 %s' % fwd(table_out))
 
     print('\n[4] R-4.5 双口径锚')
-    write_dual(anchors)
+    write_dual(anchors, dual_out)
     print('  $ python r4-verify.py --check-manifest  ->  见 r4-5-manifest-replay.txt')
-    print('  新增补证件 = %s' % DUAL_REL)
+    print('  双口径锚写入 = %s%s' % (fwd(dual_out), '' if opt.emit_delivery else '（探针，未改交付件）'))
 
     print('\n[5] 守恒（简单口径 / 固定成员口径）')
     c = conservation()
@@ -363,10 +397,16 @@ def main():
         if os.path.exists(snap):
             with open(snap, encoding='utf-8') as f:
                 base = json.load(f)
+            base_set = base['tsv']
+            added = [r['path'] for r in rows if r['path'] not in base_set]
             diff = [r['path'] for r in rows
-                    if base['tsv'].get(r['path']) != r['blob_sha']]
+                    if r['path'] in base_set and base_set[r['path']] != r['blob_sha']]
             print('  立法前快照 HEAD = %s' % base['head'])
-            print('  36 件 .tsv blob sha 变化件数 = %d' % len(diff))
+            print('  立法前域 = %d 件 ; 终态域 = %d 件 ; 新增件 = %d'
+                  % (len(base_set), len(rows), len(added)))
+            for p in added:
+                print('    ADDED ' + p)
+            print('  既有件 blob sha 变化件数 = %d' % len(diff))
             for p in diff:
                 print('    CHANGED ' + p)
         else:

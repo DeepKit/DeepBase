@@ -1,0 +1,85 @@
+P3 2026-11-11 10:08:42 +0800  HEAD=83c6094eeef26c7f1ad34298c05f621e0f3b4ba4
+$ node 09_工程脚本/eol-gate/test_tsv_negative_sample.js
+PASS  正对照：3 件全 LF 应 EXIT=0  |  EXIT=0 SCANNED=3
+PASS  正对照扫描计数 = 3  |  SCANNED=3
+PASS  负样本[全 CRLF] 应 EXIT=1  |  EXIT=1 SCANNED=2
+PASS  负样本[全 CRLF] 必须点名 Bad_CRLF.tsv
+PASS  负样本[全 CRLF] 扫描计数 = 2（非 0 / 非吞异常）  |  SCANNED=2
+PASS  负样本[全 CRLF] 给出字节级 CR 计数
+      SCANNED=2 ROOT=D:\_Progs\02Business\DeepBase\.tmp\mc3-s26-r4-probe\tsveol-samples\negA-Th86ST SKIPPED_DIRS=0 [] BUILD_OUTPUT_DIRS_SCANNED=0
+      CR_VIOLATIONS=1
+        CR=3  Bad_CRLF.tsv
+      TSV_EOL_GATE 失败：1 件 .tsv 工作树字节含 CR（立法要求 LF）。
+      注：立法后 git 会归一隐藏这些 CR；以上为工作树原始字节读数，不得隐身。
+PASS  负样本[CRLF/LF 混用] 应 EXIT=1  |  EXIT=1 SCANNED=2
+PASS  负样本[CRLF/LF 混用] 必须点名 Bad_Mixed.tsv
+PASS  负样本[CRLF/LF 混用] 扫描计数 = 2（非 0 / 非吞异常）  |  SCANNED=2
+PASS  负样本[CRLF/LF 混用] 给出字节级 CR 计数
+      SCANNED=2 ROOT=D:\_Progs\02Business\DeepBase\.tmp\mc3-s26-r4-probe\tsveol-samples\negB-qVYL4f SKIPPED_DIRS=0 [] BUILD_OUTPUT_DIRS_SCANNED=0
+      CR_VIOLATIONS=1
+        CR=2  Bad_Mixed.tsv
+      TSV_EOL_GATE 失败：1 件 .tsv 工作树字节含 CR（立法要求 LF）。
+      注：立法后 git 会归一隐藏这些 CR；以上为工作树原始字节读数，不得隐身。
+PASS  负样本[单个 CR（最易被归一隐身）] 应 EXIT=1  |  EXIT=1 SCANNED=2
+PASS  负样本[单个 CR（最易被归一隐身）] 必须点名 Bad_OneCR.tsv
+PASS  负样本[单个 CR（最易被归一隐身）] 扫描计数 = 2（非 0 / 非吞异常）  |  SCANNED=2
+PASS  负样本[单个 CR（最易被归一隐身）] 给出字节级 CR 计数
+      SCANNED=2 ROOT=D:\_Progs\02Business\DeepBase\.tmp\mc3-s26-r4-probe\tsveol-samples\negC-kMolUR SKIPPED_DIRS=0 [] BUILD_OUTPUT_DIRS_SCANNED=0
+      CR_VIOLATIONS=1
+        CR=1  Bad_OneCR.tsv
+      TSV_EOL_GATE 失败：1 件 .tsv 工作树字节含 CR（立法要求 LF）。
+      注：立法后 git 会归一隐藏这些 CR；以上为工作树原始字节读数，不得隐身。
+PASS  fail-closed①：--root 指向不存在目录应 EXIT=3  |  EXIT=3
+PASS  fail-closed②：存在但 0 个 .tsv 的目录应 EXIT=3（空扫描不是通过）  |  EXIT=3
+PASS  fail-closed③ 参数[未知参数] 应 EXIT=3  |  EXIT=3
+PASS  fail-closed③ 参数[已知参数缺值] 应 EXIT=3  |  EXIT=3
+PASS  fail-closed③ 参数[裸位置参数] 应 EXIT=3  |  EXIT=3
+PASS  fail-closed③ 参数[值形似参数] 应 EXIT=3  |  EXIT=3
+PASS  ⑤[构建输出 bin/（旧 SKIP 集，现必须扫描）] CRLF .tsv 不得被吞，应 EXIT=1  |  EXIT=1
+PASS  ⑤[构建输出 bin/（旧 SKIP 集，现必须扫描）] 必须点名 bin/Bad_In_Bin.tsv
+PASS  ⑤[构建输出 bin/（旧 SKIP 集，现必须扫描）] 扫描计数 = 2（构建目录内 .tsv 也被计入）  |  SCANNED=2
+PASS  ⑤[构建输出 bin/（旧 SKIP 集，现必须扫描）] 显式给出构建目录扫描计数
+      SCANNED=2 ROOT=D:\_Progs\02Business\DeepBase\.tmp\mc3-s26-r4-probe\tsveol-samples\skipBin-6c6HJY SKIPPED_DIRS=0 [] BUILD_OUTPUT_DIRS_SCANNED=1
+      CR_VIOLATIONS=1
+        CR=2  bin/Bad_In_Bin.tsv
+      TSV_EOL_GATE 失败：1 件 .tsv 工作树字节含 CR（立法要求 LF）。
+PASS  ⑤[构建输出 Output/（旧 SKIP 集，现必须扫描）] CRLF .tsv 不得被吞，应 EXIT=1  |  EXIT=1
+PASS  ⑤[构建输出 Output/（旧 SKIP 集，现必须扫描）] 必须点名 Output/Bad_In_Output.tsv
+PASS  ⑤[构建输出 Output/（旧 SKIP 集，现必须扫描）] 扫描计数 = 2（构建目录内 .tsv 也被计入）  |  SCANNED=2
+PASS  ⑤[构建输出 Output/（旧 SKIP 集，现必须扫描）] 显式给出构建目录扫描计数
+      SCANNED=2 ROOT=D:\_Progs\02Business\DeepBase\.tmp\mc3-s26-r4-probe\tsveol-samples\skipOut-pXxSgb SKIPPED_DIRS=0 [] BUILD_OUTPUT_DIRS_SCANNED=1
+      CR_VIOLATIONS=1
+        CR=2  Output/Bad_In_Output.tsv
+      TSV_EOL_GATE 失败：1 件 .tsv 工作树字节含 CR（立法要求 LF）。
+PASS  ⑤[.tmp 探针区] 排除为 EXIT=0（不把探针样本误报为仓内违规）  |  EXIT=0
+PASS  ⑤[.tmp 探针区] 扫描计数 = 1（仅 Ok.tsv）  |  SCANNED=1
+PASS  ⑤[.tmp 探针区] 必须显式 SKIPPED_PROBE 告警（非静默）
+      SCANNED=1 ROOT=D:\_Progs\02Business\DeepBase\.tmp\mc3-s26-r4-probe\tsveol-samples\skipTmp-BXXjD4 SKIPPED_DIRS=1 [.tmp] BUILD_OUTPUT_DIRS_SCANNED=0
+      SKIPPED_PROBE=.tmp 探针区按 .gitignore:138 排除，其内 .tsv 不计入仓内违规（显式告警，非静默）
+      CR_VIOLATIONS=0
+      真实仓 git ls-files "*.tsv" = 37 件
+      SCANNED=37 ROOT=D:\_Progs\02Business\DeepBase SKIPPED_DIRS=3 [.git,.tmp,__pycache__] BUILD_OUTPUT_DIRS_SCANNED=1312
+      SKIPPED_PROBE=.tmp 探针区按 .gitignore:138 排除，其内 .tsv 不计入仓内违规（显式告警，非静默）
+      CR_VIOLATIONS=14
+        CR=25  CodeReview/20261002-AUDIT-甲-MOE-EV-证据/03-算术自证-零残差复核.tsv
+        CR=35  CodeReview/20261002-AUDIT-甲-MOE-EV-证据/本机-packed4bit-GEMM-基线.tsv
+        CR=9  CodeReview/20261002-AUDIT-甲-MOE-EV-证据/正对照-本机读数.tsv
+        CR=17  CodeReview/20261002-AUDIT-甲-MOE-EV-证据/负样本-A卡30toks.tsv
+        CR=17  CodeReview/20261002-AUDIT-甲-MOE-EV-证据/负样本-场景A-tok_s.tsv
+        CR=26  CodeReview/20261003-AUDIT-甲-ORPHANREG-证据/04-22单逐单读数-纠偏对照.tsv
+        CR=24  CodeReview/20261003-AUDIT-甲-ORPHANREG-证据/04-22单逐单读数.tsv
+        CR=24  CodeReview/20261003-AUDIT-甲-ORPHANREG-证据/04b-判据4纠偏-CWD复跑-原始.tsv
+        CR=9  CodeReview/20261003-AUDIT-甲-ORPHANREG-证据/08-阴性对照.tsv
+        CR=5  CodeReview/20261004-AUDIT-甲-CLASSG-R-证据/B类处置台账.tsv
+        CR=1  CodeReview/20261004-AUDIT-甲-CLASSG-证据/00-类G权威清单.tsv
+        CR=105  CodeReview/20261004-AUDIT-甲-CLASSG-证据/04-判据1-逐件处置台账.tsv
+        CR=6985  ci-logs/WO-20261106-MC3/q7/s16/s16-q12-new-minus-base.tsv
+        CR=19739  ci-logs/WO-20261106-MC3/q7/s16/s16-q12-per-case.tsv
+      TSV_EOL_GATE 失败：14 件 .tsv 工作树字节含 CR（立法要求 LF）。
+      注：立法后 git 会归一隐藏这些 CR；以上为工作树原始字节读数，不得隐身。
+PASS  真实仓扫描计数 > 0（无「扫 0 文件假绿」）  |  SCANNED=37
+PASS  真实仓扫描计数与 .tsv 规模同量级  |  SCANNED=37 / tracked=37
+PASS  14 件 wtCR>0 存量被逐件点名、不得隐身  |  CR_VIOLATIONS=14
+PASS  真实仓 14 件存量属预期红（派单禁全库 renormalize，本轮不修）  |  EXIT=1
+TSV_NEGATIVE_TEST: PASS
+TESTER_EXIT=0

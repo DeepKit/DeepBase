@@ -10,6 +10,15 @@
 // 与既有 check_eol.js 的关系：既有门禁 walk() 只收 .pas/.md，**不扫 .tsv**；
 //   本件是独立新增门禁，不改既有门禁、不改其基线、不动 43 件受控面。
 //
+// R-5 P-3（OPEN-8）SKIP 加固：
+//   旧 SKIP 集把 BuildOutput/bin/Output/DCUOutput/dcu 一并静默跳过 —— 若交付面 .tsv 落进
+//   这些目录会被吞且 SCANNED 仍 > 0（fail-open 变体）。现改为：
+//    ① VCS/依赖目录（.git/node_modules/__pycache__）仍跳过；
+//    ② 构建输出目录（BuildOutput/bin/Output/DCUOutput/dcu）**不再跳过，纳入扫描**，
+//       其内 CRLF .tsv 按违规 EXIT=1 点名（实测全仓 82,664 文件仍仅 37 件 .tsv，耗时 +1s）；
+//    ③ .tmp 是 .gitignore:138 覆盖的探针区（R-4 会刻意生成 CRLF 样本），继续排除，
+//       但打印显式 SKIPPED_PROBE 告警，不再静默。
+//
 // 用法: node check_tsv_eol.js [--root <dir>] [--quiet]
 // EXIT: 0 全 LF 通过；1 发现 CR（逐件点名）；3 扫描自身失败（fail-closed，绝不放行）
 const fs = require('fs');
@@ -37,13 +46,14 @@ let QUIET = false;
   }
 }
 
-// .tmp 必须跳过：R-4 的 core.autocrlf 隔离复现探针会刻意生成 CRLF .tsv 副本，
-// 它不是交付面文件，扫进来会把「复现样本」误报成仓内违规。
-const SKIP = new Set([
-  '.git', 'node_modules', '__pycache__', '.tmp',
-  'BuildOutput', 'bin', 'Output', 'DCUOutput', 'dcu',
-]);
+// VCS / 依赖 / 字节码目录：非交付面，跳过。
+const SKIP_VCS = new Set(['.git', 'node_modules', '__pycache__']);
+// .tmp：探针区（.gitignore:138），R-4 复现样本会被刻意写成 CRLF，排除但显式告警。
+const PROBE_DIRS = new Set(['.tmp']);
+// 构建输出目录：历史上被静默跳过（OPEN-8 fail-open 变体），现纳入扫描。
+const BUILD_OUTPUT_DIRS = new Set(['BuildOutput', 'bin', 'Output', 'DCUOutput', 'dcu']);
 const skippedDirs = new Set();
+let buildDirsScanned = 0;
 
 function walk(dir, out) {
   let ents;
@@ -55,10 +65,12 @@ function walk(dir, out) {
     process.exit(3);
   }
   for (const e of ents) {
-    if (SKIP.has(e.name)) { skippedDirs.add(e.name); continue; }
+    if (SKIP_VCS.has(e.name) || PROBE_DIRS.has(e.name)) { skippedDirs.add(e.name); continue; }
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) walk(p, out);
-    else if (e.isFile() && path.extname(e.name).toLowerCase() === '.tsv') out.push(p);
+    if (e.isDirectory()) {
+      if (BUILD_OUTPUT_DIRS.has(e.name)) buildDirsScanned++;
+      walk(p, out);
+    } else if (e.isFile() && path.extname(e.name).toLowerCase() === '.tsv') out.push(p);
   }
   return out;
 }
@@ -70,7 +82,11 @@ if (files.length === 0) {
   process.exit(3);
 }
 files.sort();
-console.log('SCANNED=' + files.length + ' ROOT=' + ROOT + ' SKIPPED_DIRS=' + skippedDirs.size);
+console.log('SCANNED=' + files.length + ' ROOT=' + ROOT + ' SKIPPED_DIRS=' + skippedDirs.size
+  + ' [' + Array.from(skippedDirs).sort().join(',') + '] BUILD_OUTPUT_DIRS_SCANNED=' + buildDirsScanned);
+if (skippedDirs.has('.tmp')) {
+  console.log('SKIPPED_PROBE=.tmp 探针区按 .gitignore:138 排除，其内 .tsv 不计入仓内违规（显式告警，非静默）');
+}
 
 function countCR(buf) {
   let n = 0;

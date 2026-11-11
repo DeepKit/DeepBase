@@ -1,0 +1,21 @@
+双口径锚复算  HEAD=83c6094eeef26c7f1ad34298c05f621e0f3b4ba4  TIME=2026-11-11 10:07:12 +0800
+$ python r4-verify.py --check-manifest
+  BLOB_OK WT_OK CodeReview/20261110-WO-20261106-MC3-开发乙-S26-请求审核报告.md
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/post-commit-verify.txt
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-48-attribution.md
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-48-attribution.tsv
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-48-cases.json
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-48-cases.tsv
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-baseline-48.txt
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-first-commit.json
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-name-to-file.json
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-tests-zero.txt
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-verify.py
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r1-verify.txt
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r2-a3-exe-withdraw.txt
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r2-eol-table.tsv
+  BLOB_OK WT_OK ci-logs/WO-20261106-MC3/s26/r2-misc.txt
+BLOB 口径 : 15/15 OK
+WORKTREE 口径 : 15/15 OK
+CHECK_DONE / 不自报 PASS
+SHELL_EXIT=0
