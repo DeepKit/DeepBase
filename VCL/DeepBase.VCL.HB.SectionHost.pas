@@ -719,7 +719,7 @@ begin
     FocusPen := TGPPen.Create(THbTheme.Tokens.FocusRing, 2);
     TextBrush := TGPSolidBrush.Create(THbTheme.Tokens.Ink);
     MutedBrush := TGPSolidBrush.Create(THbTheme.Tokens.InkMuted);
-    FontFam := TGPFontFamily.Create('Segoe UI');
+    FontFam := TGPFontFamily.Create(Font.Name);
     TitleFont := TGPFont.Create(FontFam, 10, FontStyleBold, UnitPoint);
     SubFont := TGPFont.Create(FontFam, 9, FontStyleRegular, UnitPoint);
     try

@@ -211,10 +211,10 @@ begin
   end;
 
   if Success then
-  begin
-    FCurrentThemeName := ActiveThemeName;
-    DoThemeChanged;
-  end;
+    FCurrentThemeName := ActiveThemeName
+  else
+    FCurrentThemeName := FPendingThemeName;
+  DoThemeChanged;
 end;
 
 function TDeepBaseTheme.GetSystemThemeInfo(const StyleName: string): TThemeInfo;
