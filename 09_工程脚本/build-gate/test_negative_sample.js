@@ -25,6 +25,32 @@ const BAD_DPR = 'program BadProj;\nbegin\n  this is not valid pascal\nend.\n';
 // 包面样本（WO-20260923-AUDIT-甲-D4 §3.3）：合法最小包同时走 {$R *.res} 补生成路径；
 // 改坏的包用的是单元里的类型错误（E2010），不是缺文件——判据 3 要的是「真在编译包」，F 类不算。
 const OK_DPK = 'package OkPkg;\n{$R *.res}\nrequires\n  rtl;\nend.\n';
+// 占位资源已单独判红。合法包的正对照必须自带 tracked .rc，否则绿被占位规则吃掉，分不清「包编过了」和「恒红」。
+const OK_RC = [
+  '1 VERSIONINFO',
+  'FILEVERSION 1,0,0,0',
+  'PRODUCTVERSION 1,0,0,0',
+  'FILEFLAGSMASK 0x3fL',
+  'FILEFLAGS 0x0L',
+  'FILEOS 0x40004L',
+  'FILETYPE 0x1L',
+  'FILESUBTYPE 0x0L',
+  'BEGIN',
+  'BLOCK "StringFileInfo"',
+  'BEGIN',
+  'BLOCK "040904E4"',
+  'BEGIN',
+  'VALUE "CompanyName", "DeepBase"',
+  'VALUE "FileDescription", "OkPkg"',
+  'VALUE "FileVersion", "1.0.0.0"',
+  'END',
+  'END',
+  'BLOCK "VarFileInfo"',
+  'BEGIN',
+  'VALUE "Translation", 0x0409, 1252',
+  'END',
+  'END',
+].join('\n') + '\n';
 const BAD_DPK = 'package BadPkg;\n{$R *.res}\nrequires\n  rtl;\ncontains\n  BadUnit in \'BadUnit.pas\';\nend.\n';
 const BAD_UNIT = 'unit BadUnit;\ninterface\nvar X: Integer;\nimplementation\ninitialization\n  X := \'not-a-number\';\nend.\n';
 // 命名空间样本（WO-20260924-AUDIT-甲-D7 段4）：DBClient 只有加进 -NS 才解析得了，StrUtils 靠缺省集里的 System。
@@ -185,8 +211,8 @@ function writeManifest(root, name, text) {
 // ⓬包面正对照：合法最小 .dpk 必须编过（顺带走 {$R *.res} 补生成路径）。缺了它，包面的「红」无法区分
 // 「拦住了断裂」与「包面根本编不了所以恒红」。
 {
-  const root = makeRepo('dpk-ok', { 'OkPkg.dpk': OK_DPK });
-  expectExit('包面正对照⓬合法包', runGate(['--all', '--root', root]), 0, ['DPK总数=1', '成功=1', '被跳过=0']);
+  const root = makeRepo('dpk-ok', { 'OkPkg.dpk': OK_DPK, 'OkPkg.rc': OK_RC });
+  expectExit('包面正对照⓬合法包', runGate(['--all', '--root', root]), 0, ['DPK总数=1', '成功=1', '被跳过=0', 'RES_SOURCE=rc', 'RES_PLACEHOLDER=0']);
 }
 
 // ⓭包面 fail-closed·BUILD_EXIT：故意改坏一个 .dpk（单元里放类型错误），必须在包面真红，且红的是 E 类编译错误
@@ -395,6 +421,24 @@ for (const p of trashFiles) {
 }
 for (const p of trash) {
   try { fs.rmSync(p, { recursive: true, force: true }); } catch (e) { bug(`临时样本清理失败 ${p}: ${e.code || e.message}`); }
+}
+
+// 占位资源负样本：无 tracked .rc 的 {$R *.res} 必须 EXIT≠0，且日志留下 RES_PLACEHOLDER=1。
+// 同一工程补上 .rc 后再跑，必须回到 EXIT=0（正向对照，证明不是恒红）。
+{
+  const src = 'program Place;\n{$APPTYPE CONSOLE}\n{$R *.res}\nbegin\nend.\n';
+  const root = makeRepo('placeholder', { 'Place.dpr': src });
+  expectExit('负样本占位资源', runGate(['--all', '--root', root]), 1, ['RES_PLACEHOLDER=1', '占位资源不得与通过共存']);
+  fs.writeFileSync(path.join(root, 'Place.rc'), OK_RC, 'utf8');
+  git(root, ['add', '-f', '--', 'Place.rc']);
+  expectExit('正对照移除占位', runGate(['--all', '--root', root]), 0, ['RES_SOURCE=rc', 'RES_PLACEHOLDER=0', 'BUILD_EXIT=0']);
+}
+
+// POSIX --root 扫 0 文件：用正斜杠路径指向一个空 git 仓库，不得 EXIT=0。
+{
+  const root = makeRepo('posix0', {});
+  const posix = root.replace(/\\/g, '/');
+  expectExit('负样本 POSIX --root 扫 0 文件', runGate(['--all', '--root', posix]), 2, ['待编译 .dpr 计数为 0', 'SCANNED_DPR=0']);
 }
 
 say(failed ? 'NEGATIVE-TEST: FAIL' : 'NEGATIVE-TEST: PASS');

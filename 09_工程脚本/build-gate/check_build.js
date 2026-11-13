@@ -44,6 +44,10 @@ const EVIDENCE_FACE_REJECT = '证据附件不得进生产编译面（口径唯�
 const BUILD_ARTIFACT_DIRS = gateSkipSet('Logs');
 // 源目录（BUG-285：dcc64 即使指定 -N0，也可能把早期依赖的 DCU 落进源目录，跑完须清掉【本次新产生】的那些）。
 const SOURCE_DIRS = ['Core', 'Features', 'Persistence', 'VCL', 'FMX', 'Governance', 'Tests', 'Tools', 'Examples', 'DeepFlow', 'DeepBaseRun', 'doQry', 'ThirdParty'];
+// 历史快照 .dpr 堆在证据/临时目录里，永远不可能整目录入库。把它们算进「磁盘 − git」
+// 会让真实主树永久 fail-closed，主树从此只能靠 git archive 自证。豁免只限这五个根，
+// 且必须打印计数；源目录以及任何未列入的路径仍走原 fail-closed，禁止静默放行。
+const EXEMPT_SCAN_ROOTS = ['ci-logs', 'evidence', 'scratch', 'TestResults', '__history'];
 // 无 .dproj 工程的缺省单元面：与 Scripts/run_tests.ps1 的 $UnitPaths 同构（相对 root 解析，故隔离工作树同样可用）。
 const UNIT_DIRS = ['Core', 'Features', 'Persistence', 'VCL', 'FMX', 'Governance', 'doQry', 'ThirdParty/Payment', 'ThirdParty/Social', 'Tools/CLI', 'Tools/WebService', 'Tools/SeedTool', 'Tests', 'Tests/Regression', 'Tests/Integration'];
 // 无 .dproj 工程的缺省命名空间：外置到 contracts/ 声明文件（WO-20260924-AUDIT-甲-D7 段4），
@@ -66,7 +70,7 @@ const EXIT_OK = 0, EXIT_BUILD_FAILED = 1, EXIT_SCAN_FAILED = 2, EXIT_BAD_ARGS = 
 
 function usage() {
   console.log([
-    '编译门禁 用法: node check_build.js (--all | --dpr <path>... | --dpk <path>... | --manifest <file>...) [--root <dir>] [--baseline <file>] [--emit-baseline] [--allow-narrow-root] [--help]',
+    '编译门禁 用法: node check_build.js (--all | --dpr <path>... | --dpk <path>... | --manifest <file>...) [--config debug|release] [--root <dir>] [--baseline <file>] [--emit-baseline] [--allow-narrow-root] [--help]',
     '',
     '  两种模式的适用场景、实测耗时与判定口径见 README-编译门禁.md（本目录）。',
     '',
@@ -89,6 +93,30 @@ function failScan(msg) {
   process.exit(EXIT_SCAN_FAILED);
 }
 
+// 缺省 debug：不传 --config 时与改前逐字相同，仍注入 -DDEBUG。release 不注入该定义，
+// 用来把只在 DEBUG 才编进来的依赖（例如 Vcl.Forms）暴露出来。非法值 EXIT=3，不回落。
+function resolveBuildConfig(opts) {
+  const vals = opts.values.get('config') || [];
+  if (vals.length > 1) {
+    console.error('编译门禁失败：--config 只接受一次（debug|release）');
+    process.exit(EXIT_BAD_ARGS);
+  }
+  const c = (vals[0] || 'debug').toLowerCase();
+  if (c !== 'debug' && c !== 'release') {
+    console.error(`编译门禁失败：--config 只接受 debug 或 release，收到 ${vals[0]}`);
+    process.exit(EXIT_BAD_ARGS);
+  }
+  return c;
+}
+
+function exemptScanRoot(rel) {
+  const top = rel.split('/')[0];
+  for (const d of EXEMPT_SCAN_ROOTS) {
+    if (top.toLowerCase() === d.toLowerCase()) return d;
+  }
+  return '';
+}
+
 // argv 显式入参：注入式负样本（test_negative_sample.js ⑦/⓯/⓳-㉖）在【门禁自身进程】内替换 fs 后
 // 调用本函数——main 挂在 require.main 守卫后，require 不触发判定，静默 EXIT=0 就是假绿。
 function main(argv) {
@@ -97,10 +125,11 @@ function main(argv) {
     root: REPO_ROOT,
     baseline: NOISE_BASELINE,
     extra: ['all', 'emit-baseline', 'allow-narrow-root'],
-    valued: ['dpr', 'dpk', 'manifest'],
+    valued: ['dpr', 'dpk', 'manifest', 'config'],
   });
   if (opts.flags.has('help')) { usage(); process.exit(EXIT_OK); }
 
+  const buildConfig = resolveBuildConfig(opts);
   const root = opts.root;
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
     failScan(`--root 不是存在的目录：${root}`);
@@ -122,6 +151,7 @@ function main(argv) {
 
   const stats = new Map(FACES.map(f => [f.key, faceStat(f)]));
   let resGenerated = 0;
+  let resPlaceholder = 0;
   const failures = [];
   const noise = new Map(); // 编译噪声：dcc64 报出的 Hint/Warning 按码聚合（段4 可观测性，全量面下比对基线）
 
@@ -131,11 +161,12 @@ function main(argv) {
     st.total = targets.length;
     targets.forEach((rel, i) => {
       const ctx = projectEnv(root, rel, env, face);
-      const res = compileOne(tools, root, rel, ctx, face, outRoot);
+      const res = compileOne(tools, root, rel, ctx, face, outRoot, buildConfig);
       const nh = sumCodes(res.codes);
-      console.log(`[${face.key} ${i + 1}/${targets.length}] ${rel} CONFIG=${ctx.configTag} BUILD_EXIT=${res.exit} HINT=${nh.hints} WARN=${nh.warnings}`);
+      console.log(`[${face.key} ${i + 1}/${targets.length}] ${rel} CONFIG=${ctx.configTag} BUILD_CONFIG=${buildConfig} BUILD_EXIT=${res.exit} HINT=${nh.hints} WARN=${nh.warnings} RES_SOURCE=${res.resSource} RES_PLACEHOLDER=${res.resPlaceholder}`);
       for (const [code, n] of Object.entries(res.codes)) noise.set(code, (noise.get(code) || 0) + n);
       if (res.resGenerated) resGenerated++;
+      if (res.resPlaceholder > 0) resPlaceholder++;
       if (res.exit === 0) { st.ok++; return; }
       st.failed++;
       st.items.push({ rel, exit: res.exit, firstError: res.firstError, killed: res.killed });
@@ -160,7 +191,12 @@ function main(argv) {
     // 被跳过 = 总数 - 成功 - 失败：恒为 0，本门禁不允许任何「跳过并继续」的形态，保留数字让「=0」成为可核事实。
     console.log(`编译门禁统计：${face.key.toUpperCase()}总数=${st.total} 成功=${st.ok} 失败=${st.failed} 被跳过=${st.total - st.ok - st.failed} 失败子路径=${env.scanFailures}`);
   }
-  console.log(`编译门禁统计：判定面=${judgedTotal} 已跟踪=${trackedTotal} 清单来源=${declared.source} .res生成=${resGenerated} 编译器=${path.basename(tools.dcc64)} 陈旧DCU清理=${staleRemoved}`);
+  console.log(`编译门禁统计：判定面=${judgedTotal} 已跟踪=${trackedTotal} 清单来源=${declared.source} BUILD_CONFIG=${buildConfig} .res生成=${resGenerated} RES_PLACEHOLDER=${resPlaceholder} 编译器=${path.basename(tools.dcc64)} 陈旧DCU清理=${staleRemoved}`);
+  if (resPlaceholder > 0) {
+    console.log('资源链未验证：判定面内存在无 tracked .rc 的 {$R}（占位资源不得作为资源链通过依据）');
+  } else {
+    console.log('资源链已验证：判定面内没有占位资源');
+  }
   const noiseTotals = sumCodes(Object.fromEntries(noise));
   console.log(`编译门禁统计：编译噪声 Hint=${noiseTotals.hints} Warning=${noiseTotals.warnings} 按码=${formatNoise(noise)}`);
 
@@ -174,10 +210,12 @@ function main(argv) {
   // 编译失败与噪声增长是两条正交的红（都记 EXIT 1）；噪声基线绑定【判定面身份】declared.source：
   // 只有同一面 emit 与 compare 的按码计数才可比。--all 是超集且在本仓含 T1 观测面的在册红件（恒非全绿），
   // 不能作基线面；生产噪声基线取自全绿的 T0 生产契约面（all-dpk + DeepBaseTests.dpr）。
+  // 占位资源单独判红：编译过了也不能 EXIT=0。无 tracked .rc 的 {$R} 以前能和通过共存。
+  const placeholderBlocked = resPlaceholder > 0;
   if (opts.flags.has('emit-baseline')) {
-    if (failed > 0) {
-      console.error(`编译噪声基线未写入：判定面「${declared.source}」有 ${failed} 个工程编译失败。` +
-        `失败单元不产出 Hint/Warning，据此写基线会系统性少计、把噪声藏进"缺失"——基线必须来自全绿编译面。` +
+    if (failed > 0 || placeholderBlocked) {
+      console.error(`编译噪声基线未写入：判定面「${declared.source}」有 ${failed} 个工程编译失败，RES_PLACEHOLDER=${resPlaceholder}。` +
+        `失败单元不产出 Hint/Warning，占位资源也不是全绿面——基线必须来自编译与资源链都通过的判定面。` +
         `请用全绿判定面（如 --manifest contracts/T0-生产契约面.txt）重跑 --emit-baseline。`);
       reportFailures();
       process.exit(EXIT_BUILD_FAILED);
@@ -189,6 +227,10 @@ function main(argv) {
   if (failed > 0) {
     console.error('编译门禁失败：' + failed + ' 个工程编译不过');
     reportFailures();
+    process.exit(EXIT_BUILD_FAILED);
+  }
+  if (placeholderBlocked) {
+    console.error(`编译门禁失败：RES_PLACEHOLDER=${resPlaceholder}（占位资源不得与通过共存；补 tracked .rc 后才算资源链已验证）`);
     process.exit(EXIT_BUILD_FAILED);
   }
   const cmp = compareNoise(opts.baseline, noise, declared.source);
@@ -302,16 +344,39 @@ function collectTargets(root, opts) {
     failScan(`readdir 失败子路径 ${readdirFailures.length} 个（部分扫描不得报绿）`);
   }
 
+  // 先把豁免面从 onlyDisk 里拿开再判红。源目录和任何不在 EXEMPT_SCAN_ROOTS 的路径
+  // 仍是原来的 fail-closed 文案；豁免计数必须在 failScan 之前打印，失败的那一轮也看得见。
+  let exemptedDpr = 0;
+  const exemptedDirs = new Set();
+  const gitOnly = [];
+  const diskOnly = [];
   for (const face of FACES) {
     const gitSet = new Set(tracked[face.key]), diskSet = new Set(scanned[face.key]);
     const onlyGit = tracked[face.key].filter(p => !diskSet.has(p));
-    const onlyDisk = scanned[face.key].filter(p => !gitSet.has(p));
-    if (onlyGit.length > 0) {
-      failScan(`git 索引里有、工作树里却没有的 ${face.label} 共 ${onlyGit.length} 个：\n  ${onlyGit.join('\n  ')}`);
+    const onlyDisk = [];
+    for (const p of scanned[face.key]) {
+      if (gitSet.has(p)) continue;
+      const exempt = exemptScanRoot(p);
+      if (exempt) {
+        if (face.key === 'dpr') {
+          exemptedDpr++;
+          exemptedDirs.add(exempt);
+        }
+        continue;
+      }
+      onlyDisk.push(p);
     }
-    if (onlyDisk.length > 0) {
-      failScan(`未跟踪但存在的 ${face.label} 共 ${onlyDisk.length} 个（绕开了编译判定，先 git add 或删除）：\n  ${onlyDisk.join('\n  ')}`);
-    }
+    if (onlyGit.length > 0) gitOnly.push({ face, items: onlyGit });
+    if (onlyDisk.length > 0) diskOnly.push({ face, items: onlyDisk });
+  }
+  console.log(`EXEMPTED_DIRS=${exemptedDirs.size} EXEMPTED_DPR=${exemptedDpr} SCANNED_DPR=${scanned.dpr.length} SCANNED_DPK=${scanned.dpk.length} TRACKED_DPR=${tracked.dpr.length} TRACKED_DPK=${tracked.dpk.length}`);
+  if (gitOnly.length > 0) {
+    const x = gitOnly[0];
+    failScan(`git 索引里有、工作树里却没有的 ${x.face.label} 共 ${x.items.length} 个：\n  ${x.items.join('\n  ')}`);
+  }
+  if (diskOnly.length > 0) {
+    const x = diskOnly[0];
+    failScan(`未跟踪但存在的 ${x.face.label} 共 ${x.items.length} 个（绕开了编译判定，先 git add 或删除）：\n  ${x.items.join('\n  ')}`);
   }
 
   // --all 的 fail-closed：整个扫描面为空＝枚举坏了，不是「全都通过」。单面为 0 由统计行如实打印（DPK总数=0）。
@@ -647,9 +712,12 @@ function projectEnv(root, rel, env, face) {
 // dclDeepBaseFMX 之类设计包的 requires 会把资源要成 DeepBaseFMX.res。按声明取，别按文件名猜。
 function pkgName(root, rel) {
   const fallback = path.basename(rel, path.extname(rel));
-  if (path.extname(rel).toLowerCase() !== '.dpk') return fallback;
+  const ext = path.extname(rel).toLowerCase();
+  const keyword = ext === '.dpk' ? 'package' : (ext === '.dpr' ? 'program' : '');
+  if (!keyword) return fallback;
   try {
-    const m = /\bpackage\s+([A-Za-z_][\w.]*)\s*;/i.exec(fs.readFileSync(path.join(root, rel), 'utf8'));
+    const m = new RegExp('\\b' + keyword + '\\s+([A-Za-z_][\\w.]*)\\s*;', 'i')
+      .exec(fs.readFileSync(path.join(root, rel), 'utf8'));
     if (m) return m[1];
   } catch { /* 读不到就退回文件名，真实红会由编译本身暴露 */ }
   return fallback;
@@ -660,7 +728,7 @@ function decodeXml(s) {
 }
 
 // ---- 单文件编译 ----
-function compileOne(tools, root, rel, ctx, face, outRoot) {
+function compileOne(tools, root, rel, ctx, face, outRoot, buildConfig) {
   // dcc64 不会自己建嵌套输出目录（F2039 Could not create output file），每个工程的子目录先建出来。
   const sub = rel.split('/').slice(0, -1).join('_') || '_';
   const dcuOut = path.join(outRoot, 'dcu', face.key, sub);
@@ -669,14 +737,12 @@ function compileOne(tools, root, rel, ctx, face, outRoot) {
   fs.mkdirSync(exeOut, { recursive: true });
 
   const src = fs.readFileSync(path.join(root, rel), 'utf8');
-  const resGenerated = ensureProjectRes(tools, src, ctx, outRoot);
+  const resInfo = ensureProjectRes(tools, root, src, ctx, outRoot);
 
-  const args = [
-    '-Q', '-B', '-DDEBUG',
-    '-U' + ctx.searchPaths,
-    '-NS' + ctx.ns,
-    '-N0' + dcuOut,
-  ];
+  const args = ['-Q', '-B'];
+  // debug 才注入 -DDEBUG（位置与改前一致：紧跟 -B）；release 不定义它。-B 两种配置都保留。
+  if (buildConfig !== 'release') args.push('-DDEBUG');
+  args.push('-U' + ctx.searchPaths, '-NS' + ctx.ns, '-N0' + dcuOut);
   if (face.key === 'dpk') {
     // 包输出必须重定向：不指定 -LN/-LE 时 dcc64 把 .dcp/.bpl 落在 .dpk 自己的目录里，脏工作树，
     // 而且下一轮会被当成「已解析的依赖」，把真断裂掩成假绿。
@@ -697,38 +763,106 @@ function compileOne(tools, root, rel, ctx, face, outRoot) {
   });
   const out = (r.stdout || '') + (r.stderr || '');
   const firstError = firstErrorLine(out) || (r.error ? 'spawn 失败: ' + r.error.message : '');
-  return { exit: r.status === null ? (r.signal ? 124 : 1) : r.status, firstError, killed: !!r.signal, resGenerated, codes: parseNoise(out) };
+  return {
+    exit: r.status === null ? (r.signal ? 124 : 1) : r.status,
+    firstError,
+    killed: !!r.signal,
+    resGenerated: resInfo.made > 0,
+    resPlaceholder: resInfo.placeholder,
+    resSource: resInfo.source,
+    codes: parseNoise(out),
+  };
 }
 
-// `{$R *.res}`（以及设计包的 `{$R *.otares}`）引用的是 IDE 生成物且被 .gitignore 排除，干净检出里必然不存在。
-// 不补它就会把「代码没问题」的工程报成 E1026 假红，所以按 IDE 的行为补一个空资源件（落在 .gitignore 内，不脏工作树）。
-function ensureProjectRes(tools, src, ctx, outRoot) {
+// `{$R *.res}` 的 `*` 取工程/包名。同名 tracked .rc 才是资源链真源。没有 .rc 时仍补空占位，
+// 让失败停留在「占位」而不是 E1026；RES_PLACEHOLDER>0 在汇总处单独判红，不能和 EXIT=0 共存。
+function ensureProjectRes(tools, root, src, ctx, outRoot) {
+  const none = { made: 0, placeholder: 0, source: 'none' };
   const refs = [...src.matchAll(/\{\$R\s+([^}\s]+)\}/gi)]
     .map(m => m[1])
     .filter(t => /\.(res|otares)$/i.test(t));
-  if (refs.length === 0) return false;
+  if (refs.length === 0) return none;
   if (!tools.brcc32) {
     for (const t of refs) ctx.warnings.push('  缺 brcc32.exe：无法补生成 ' + t + '（E1026 属环境缺失，非代码断裂）');
-    return false;
+    return { made: 0, placeholder: refs.length, source: 'placeholder' };
   }
   let made = 0;
+  let placeholder = 0;
+  let fromRc = 0;
+  const workTree = isGitWorkTree(root);
   for (const ref of refs) {
     const ext = ref.replace(/^.*?(\.\w+)$/, '$1').toLowerCase();
+    // `*` 展开成 program/package 声明名。DeepPublisher.dpr 的声明是 UniPublisher，
+    // 跟踪的 .rc 仍用工程文件名，两边都要认，否则真源编进了编译器不读的文件。
     const fileName = ref.startsWith('*') ? ctx.name + ext : ref.replace(/^\*\./, ctx.name + '.');
     const target = path.join(ctx.projDir, fileName);
-    if (fs.existsSync(target)) continue;
-    const scratch = path.join(outRoot, 'res');
-    fs.mkdirSync(scratch, { recursive: true });
-    const rc = path.join(scratch, ctx.fileBase + ext + '.rc');
-    fs.writeFileSync(rc, '// 门禁补生成的空资源件（等价于 IDE 新建工程时的 <project>.res 占位）\r\n', 'utf8');
-    const r = spawnSync(tools.brcc32, ['-fo' + target, rc], { cwd: scratch, encoding: 'utf8' });
-    if (r.status !== 0 || !fs.existsSync(target)) {
-      ctx.warnings.push('  brcc32 生成 ' + fileName + ' 失败 EXIT=' + r.status + '：' + ((r.stdout || '') + (r.stderr || '')).trim().split(/\r?\n/).filter(Boolean).pop());
+    const declaredRc = fileName.replace(/\.(res|otares)$/i, '.rc');
+    const rcNames = [declaredRc];
+    const stemRc = ctx.fileBase + '.rc';
+    if (stemRc.toLowerCase() !== declaredRc.toLowerCase()) rcNames.push(stemRc);
+    let trackedRc = '';
+    let rcName = declaredRc;
+    for (const candidate of rcNames) {
+      const rcAbs = path.join(ctx.projDir, candidate);
+      const rcRel = path.relative(root, rcAbs).split(path.sep).join('/');
+      const hit = projectRcSource(root, rcAbs, rcRel, workTree);
+      if (hit) { trackedRc = hit; rcName = candidate; break; }
+    }
+    if (!trackedRc) {
+      // 无真源：已有的 .res 可能是上次的 32 字节占位，不能据此宣称资源链已验证。
+      placeholder++;
+      if (fs.existsSync(target)) continue;
+      const scratch = path.join(outRoot, 'res');
+      fs.mkdirSync(scratch, { recursive: true });
+      const rc = path.join(scratch, ctx.fileBase + ext + '.rc');
+      fs.writeFileSync(rc, '// 门禁补生成的空资源件（等价于 IDE 新建工程时的 <project>.res 占位）\r\n', 'utf8');
+      const r = spawnBrcc(tools, ctx.projDir, fileName, rc);
+      if (r.status !== 0 || !fs.existsSync(target)) {
+        ctx.warnings.push('  brcc32 生成 ' + fileName + ' 失败 EXIT=' + r.status + '：' + ((r.stdout || '') + (r.stderr || '')).trim().split(/\r?\n/).filter(Boolean).pop());
+        continue;
+      }
+      made++;
       continue;
     }
+    // 有 tracked .rc 就覆盖生成，避免磁盘上残留的空占位挡住真源。
+    // brcc32 把 -fo 参数里的盘符冒号吃掉，绝对路径会编出 32 字节空资源，所以参数必须相对 cwd。
+    const r = spawnBrcc(tools, ctx.projDir, fileName, trackedRc);
+    if (r.status !== 0 || !fs.existsSync(target)) {
+      ctx.warnings.push('  brcc32 编译 ' + rcName + ' 失败 EXIT=' + r.status + '：' + ((r.stdout || '') + (r.stderr || '')).trim().split(/\r?\n/).filter(Boolean).pop());
+      placeholder++;
+      continue;
+    }
+    if (fs.statSync(target).size <= 32) {
+      // 空资源头是 32 字节。brcc32 读不到 .rc 时仍 EXIT=0，不能把空文件当成真源。
+      placeholder++;
+      ctx.warnings.push('  brcc32 产出的 ' + fileName + ' 只有空资源大小，资源链未验证');
+      continue;
+    }
+    fromRc++;
     made++;
   }
-  return made > 0;
+  const source = fromRc > 0 && placeholder === 0 ? 'rc' : (placeholder > 0 ? 'placeholder' : 'none');
+  return { made, placeholder, source };
+}
+
+function spawnBrcc(tools, cwd, outName, rcPath) {
+  const rcArg = path.isAbsolute(rcPath) ? path.relative(cwd, rcPath) : rcPath;
+  return spawnSync(tools.brcc32, ['-fo' + outName, rcArg], { cwd, encoding: 'utf8' });
+}
+
+function isGitWorkTree(root) {
+  const r = spawnSync('git', ['-C', root, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' });
+  return r.status === 0 && r.stdout.trim() === 'true';
+}
+
+// 工作树里只认 git 已跟踪的同名 .rc。归档检出没有 .git，文件能出现在工程目录里就是当时的跟踪内容。
+function projectRcSource(root, rcAbs, rcRel, workTree) {
+  if (!fs.existsSync(rcAbs)) return '';
+  if (!workTree) return rcAbs;
+  const listed = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', 'ls-files', '-z', '--', rcRel], { encoding: 'utf8' });
+  if (listed.status !== 0) return '';
+  const hit = listed.stdout.split('\0').filter(Boolean);
+  return hit.includes(rcRel) ? rcAbs : '';
 }
 
 function firstErrorLine(out) {
