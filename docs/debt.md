@@ -232,3 +232,8 @@
 
 - **落地**：`ec2608f6` 起，`RES_PLACEHOLDER>0` 单独使编译门禁 `EXIT=1`，不再与 `EXIT=0` 共存。证据在 `ci-logs/WO-20261113-MC3/r1-2-negative-suite.log`。
 - **不自报闭合**。S20-009 / S23-A2-001 是否闭合由主控验收裁定。上文「EXIT 仍可以是 0」是该段写入时的事实，本条不改写它。
+
+## DEBT-20261113-MC3-D-08 权益消费
+
+- **索引**：`Features/DeepBase.Commerce.Adapter.Supabase.pas` 的 `ConsumeEntitlement`；本单 `docs/ui/work-orders/WO-20261113-MC3-主控-全库优化收官大总单-开发乙.md` §4 D；原单 `docs/ui/work-orders/WO-20260921-AUDIT-Top20-08-Commerce权益消费收口.md`。
+- **状态**：执行段 `67b0b682`。不自报闭合。
