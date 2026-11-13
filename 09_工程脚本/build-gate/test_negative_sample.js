@@ -61,6 +61,26 @@ let failed = false;
 const trash = [];
 const trashFiles = [];
 
+// 样本仓根不可写时不得把异常栈当成结论。直接退出并写明 TMP，调用方能区分「环境不支持」和「用例失败」。
+try {
+  const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'buildgate-writable-'));
+  fs.rmSync(probe, { recursive: true, force: true });
+} catch (e) {
+  const repo = path.resolve(HERE, '..', '..');
+  const tmp = os.tmpdir();
+  const rel = path.relative(repo, tmp);
+  const inside = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  console.error(`NEGATIVE-TEST: 样本仓临时目录不可写 TMP=${process.env.TMP || ''} TEMP=${process.env.TEMP || ''} TMPDIR=${process.env.TMPDIR || ''} os.tmpdir=${tmp} inside_worktree=${inside} code=${e.code || e.message}`);
+  process.exit(2);
+}
+{
+  const repo = path.resolve(HERE, '..', '..');
+  const tmp = os.tmpdir();
+  const rel = path.relative(repo, tmp);
+  const inside = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  say(`ENV_ANCHOR TMP=${process.env.TMP || ''} TEMP=${process.env.TEMP || ''} TMPDIR=${process.env.TMPDIR || ''} os.tmpdir=${tmp} inside_worktree=${inside}`);
+}
+
 function say(msg) { console.log(msg); }
 function bug(msg) { console.error('✗ ' + msg); failed = true; }
 

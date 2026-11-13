@@ -12,6 +12,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseGateArgs } = require('../gate-args.js');
@@ -826,7 +827,7 @@ function ensureProjectRes(tools, root, src, ctx, outRoot) {
     }
     // 有 tracked .rc 就覆盖生成，避免磁盘上残留的空占位挡住真源。
     // brcc32 把 -fo 参数里的盘符冒号吃掉，绝对路径会编出 32 字节空资源，所以参数必须相对 cwd。
-    const r = spawnBrcc(tools, ctx.projDir, fileName, trackedRc);
+    const r = spawnBrcc(tools, ctx.projDir, fileName, trackedRc, { tracked: true });
     if (r.status !== 0 || !fs.existsSync(target)) {
       ctx.warnings.push('  brcc32 编译 ' + rcName + ' 失败 EXIT=' + r.status + '：' + ((r.stdout || '') + (r.stderr || '')).trim().split(/\r?\n/).filter(Boolean).pop());
       placeholder++;
@@ -845,9 +846,56 @@ function ensureProjectRes(tools, root, src, ctx, outRoot) {
   return { made, placeholder, source };
 }
 
-function spawnBrcc(tools, cwd, outName, rcPath) {
+function pathHasDotTmpSegment(abs) {
+  return String(abs).split(/[\\/]/).some(seg => seg.toLowerCase() === '.tmp');
+}
+
+// brcc32 5.40 把目录段 `.tmp` 当成自己的临时后缀：cwd 或 .rc 落在这种目录下时
+// 仍 EXIT=0，但写出 32 字节空资源。tracked 真源会被上面的尺寸守卫记成占位，
+// 样本仓若建在主仓 .tmp 里就假红。改道到不含该段的临时目录再把 .res 拷回。
+function spawnBrcc(tools, cwd, outName, rcPath, opts) {
   const rcArg = path.isAbsolute(rcPath) ? path.relative(cwd, rcPath) : rcPath;
+  const rcAbs = path.resolve(cwd, rcArg);
+  const outAbs = path.resolve(cwd, outName);
+  if (opts && opts.tracked && (pathHasDotTmpSegment(cwd) || pathHasDotTmpSegment(rcAbs))) {
+    return spawnBrccAwayFromDotTmp(tools, rcAbs, outAbs);
+  }
   return spawnSync(tools.brcc32, ['-fo' + outName, rcArg], { cwd, encoding: 'utf8' });
+}
+
+function brccStageDir() {
+  const local = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Temp') : '';
+  const seen = new Set();
+  for (const c of [os.tmpdir(), process.env.TEMP || '', process.env.TMP || '', local]) {
+    if (!c || pathHasDotTmpSegment(c)) continue;
+    const key = c.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    try {
+      fs.mkdirSync(c, { recursive: true });
+      return fs.mkdtempSync(path.join(c, 'deepbase-brcc-'));
+    } catch { /* 不可写或本身含 .tmp，换下一个 */ }
+  }
+  return '';
+}
+
+function spawnBrccAwayFromDotTmp(tools, rcAbs, outAbs) {
+  const stage = brccStageDir();
+  if (!stage) {
+    const anchor = `TMP=${process.env.TMP || ''} TEMP=${process.env.TEMP || ''} TMPDIR=${process.env.TMPDIR || ''} os.tmpdir=${os.tmpdir()}`;
+    return { status: 1, stdout: '', stderr: `brcc32 在路径段 .tmp 下会写出 32 字节空资源且 EXIT=0；没有不含 .tmp 的可写临时目录可改道（${anchor}）` };
+  }
+  try {
+    const rcName = path.basename(rcAbs);
+    const outName = path.basename(outAbs);
+    fs.copyFileSync(rcAbs, path.join(stage, rcName));
+    const r = spawnSync(tools.brcc32, ['-fo' + outName, rcName], { cwd: stage, encoding: 'utf8' });
+    const stagedOut = path.join(stage, outName);
+    if (r.status === 0 && fs.existsSync(stagedOut)) fs.copyFileSync(stagedOut, outAbs);
+    return r;
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
 }
 
 function isGitWorkTree(root) {
