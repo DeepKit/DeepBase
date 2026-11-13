@@ -50,7 +50,7 @@ const SOURCE_DIRS = ['Core', 'Features', 'Persistence', 'VCL', 'FMX', 'Governanc
 // 且必须打印计数；源目录以及任何未列入的路径仍走原 fail-closed，禁止静默放行。
 const EXEMPT_SCAN_ROOTS = ['ci-logs', 'evidence', 'scratch', 'TestResults', '__history'];
 // 无 .dproj 工程的缺省单元面：与 Scripts/run_tests.ps1 的 $UnitPaths 同构（相对 root 解析，故隔离工作树同样可用）。
-const UNIT_DIRS = ['Core', 'Features', 'Persistence', 'VCL', 'FMX', 'Governance', 'doQry', 'ThirdParty/Payment', 'ThirdParty/Social', 'Tools/CLI', 'Tools/WebService', 'Tools/SeedTool', 'Tests', 'Tests/Regression', 'Tests/Integration'];
+const UNIT_DIRS = ['Core', 'Features', 'Persistence', 'VCL', 'FMX', 'Governance', 'doQry', 'ThirdParty/Payment', 'ThirdParty/Social', 'Tools/CLI', 'Tools/WebService', 'Tools/SeedTool', 'Tests', 'Tests/Regression', 'Tests/Integration', 'DeepFlow/Source/Core', 'DeepFlow/Source/AI', 'DeepFlow/Source/Roles', 'DeepFlow/Source/Workflow'];
 // 无 .dproj 工程的缺省命名空间：外置到 contracts/ 声明文件（WO-20260924-AUDIT-甲-D7 段4），
 // 与契约清单同族同位置。留在代码里时「门禁缺一个命名空间」会伪装成源码的 F2613 假红。
 const NS_CONTRACT = path.join(HERE, 'contracts', '命名空间声明.txt');
@@ -92,6 +92,27 @@ function usage() {
 function failScan(msg) {
   console.error('编译门禁失败(fail-closed)：' + msg);
   process.exit(EXIT_SCAN_FAILED);
+}
+
+function envAnchor() {
+  return `TMP=${process.env.TMP || ''} TEMP=${process.env.TEMP || ''} TMPDIR=${process.env.TMPDIR || ''} os.tmpdir=${os.tmpdir()}`;
+}
+
+function failEnvironment(msg) {
+  console.error(`编译门禁失败(环境)：${msg}（${envAnchor()}）`);
+  process.exit(EXIT_SCAN_FAILED);
+}
+
+function assertWritableDir(dir, label) {
+  let probe;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    probe = path.join(dir, '.deepbase-gate-writable-' + process.pid);
+    fs.writeFileSync(probe, 'ok');
+    fs.rmSync(probe, { force: true });
+  } catch (e) {
+    failEnvironment(`${label} 不可写 ${dir}：${e.code || e.message}`);
+  }
 }
 
 // 缺省 debug：不传 --config 时与改前逐字相同，仍注入 -DDEBUG。release 不注入该定义，
@@ -136,6 +157,10 @@ function main(argv) {
     failScan(`--root 不是存在的目录：${root}`);
   }
 
+  // dcc64 的中间文件落在系统临时目录。那里不可写时失败形态是 F2039，和源码编译失败同码。
+  // 先把环境问题单独判成扫描失败，不让它伪装成「编译失败」。
+  assertWritableDir(os.tmpdir(), '系统临时目录');
+
   // 判定面前置：--all 与 --dpr/--dpk/--manifest 互斥（同时给无法确定判定覆盖的是哪个面）。
   const declared = collectTargets(root, opts);
 
@@ -147,7 +172,14 @@ function main(argv) {
 
   const outRoot = path.join(root, '.tmp', 'build-gate');
   // 每次跑先清空包输出面：残留 .dcp 会让「本轮没重建的依赖」被当成已解析，掩盖真实断裂。
-  for (const sub of ['dcp', 'bpl']) fs.rmSync(path.join(outRoot, sub), { recursive: true, force: true });
+  for (const sub of ['dcp', 'bpl']) {
+    const target = path.join(outRoot, sub);
+    try {
+      fs.rmSync(target, { recursive: true, force: true });
+    } catch (e) {
+      failEnvironment(`清理 ${target} 失败：${e.code || e.message}`);
+    }
+  }
   const env = buildDefaultEnv(root, tools.bds, outRoot);
 
   const stats = new Map(FACES.map(f => [f.key, faceStat(f)]));
@@ -338,6 +370,12 @@ function collectTargets(root, opts) {
   const readdirFailures = [];
   for (const face of FACES) tracked[face.key] = gitTracked(root, face);
   walkProjects(root, scanned, readdirFailures);
+  // 豁免根里未跟踪的工程随证据目录增减。它们不进 fail-closed，
+  // 若仍计入扫描数，同一 HEAD 的读数会跟着归档变。已跟踪的留下，缺文件仍是 onlyGit。
+  for (const face of FACES) {
+    const gitSet = new Set(tracked[face.key]);
+    scanned[face.key] = scanned[face.key].filter(p => gitSet.has(p) || !exemptScanRoot(p));
+  }
   const totalTracked = tracked.dpr.length + tracked.dpk.length;
 
   for (const d of readdirFailures) console.error('  readdir 失败：' + d);

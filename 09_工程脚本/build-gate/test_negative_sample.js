@@ -461,5 +461,15 @@ for (const p of trash) {
   expectExit('负样本 POSIX --root 扫 0 文件', runGate(['--all', '--root', posix]), 2, ['待编译 .dpr 计数为 0', 'SCANNED_DPR=0']);
 }
 
+{
+  const root = makeRepo('envtmp', { 'OkProj.dpr': OK_DPR });
+  const blocker = path.join(root, 'not-a-directory');
+  fs.writeFileSync(blocker, 'x');
+  expectExit('负样本临时目录不可写', runGate(['--dpr', 'OkProj.dpr', '--root', root], {
+    TMP: blocker,
+    TEMP: blocker,
+  }), 2, ['编译门禁失败(环境)']);
+}
+
 say(failed ? 'NEGATIVE-TEST: FAIL' : 'NEGATIVE-TEST: PASS');
 process.exit(failed ? 1 : 0);
