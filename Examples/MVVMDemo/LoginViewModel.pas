@@ -62,9 +62,6 @@ type
 
 implementation
 
-uses
-  System.Generics.Collections;
-
 { TLoginViewModel }
 
 constructor TLoginViewModel.Create;

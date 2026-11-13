@@ -35,9 +35,9 @@ type
   /// Customer entity class with ORM mapping
   /// </summary>
   [Table('Customers')]
-  [Index('IX_Customers_Email', 'Email', True)]  // Unique index on email
-  [Index('IX_Customers_Name', 'LastName, FirstName')]
-  [Index('IX_Customers_Status', 'Status')]
+  [CompositeIndex('IX_Customers_Email', ['Email'], True)]  // Unique index on email
+  [CompositeIndex('IX_Customers_Name', ['LastName', 'FirstName'])]
+  [CompositeIndex('IX_Customers_Status', ['Status'])]
   TCustomer = class
   private
     [PrimaryKey]
