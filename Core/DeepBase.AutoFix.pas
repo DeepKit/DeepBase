@@ -127,7 +127,7 @@ end;
 initialization
   // Install during unit initialization, not from the .dpr's begin block.
   //
-  // A .dpr's first statement still runs *after* every unit in its uses clause
+  // A .dpr's first statement still runs *after* every unit listed in the program
   // has been initialized, so a .dpr-level Install leaves the whole unit
   // initialization phase -- FMX, FireDAC, the app's own forms and frames --
   // running with the RTL's default System.ExceptProc. An exception raised

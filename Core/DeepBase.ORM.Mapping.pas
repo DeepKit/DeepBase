@@ -314,6 +314,8 @@ type
     constructor Create(const AIndexName: string; const AColumns: array of string); overload;
     constructor Create(const AIndexName: string; const AColumns: array of string; 
       AUnique: Boolean); overload;
+    constructor Create(const AIndexName, AColumnList: string); overload;
+    constructor Create(const AIndexName, AColumnList: string; AUnique: Boolean); overload;
     
     property IndexName: string read FIndexName;
     property Columns: TArray<string> read FColumns;
@@ -680,6 +682,44 @@ end;
 // ============================================================================
 // CompositeIndexAttribute
 // ============================================================================
+
+constructor CompositeIndexAttribute.Create(const AIndexName, AColumnList: string);
+var
+  Rest, Piece: string;
+  I: Integer;
+begin
+  inherited Create;
+  FIndexName := AIndexName;
+  SetLength(FColumns, 0);
+  Rest := AColumnList;
+  while Rest <> '' do
+  begin
+    I := Pos(',', Rest);
+    if I = 0 then
+    begin
+      Piece := Rest;
+      Rest := '';
+    end
+    else
+    begin
+      Piece := Copy(Rest, 1, I - 1);
+      Rest := Copy(Rest, I + 1, MaxInt);
+    end;
+    Piece := Trim(Piece);
+    if Piece = '' then
+      Continue;
+    SetLength(FColumns, Length(FColumns) + 1);
+    FColumns[High(FColumns)] := Piece;
+  end;
+  FUnique := False;
+end;
+
+constructor CompositeIndexAttribute.Create(const AIndexName, AColumnList: string;
+  AUnique: Boolean);
+begin
+  Create(AIndexName, AColumnList);
+  FUnique := AUnique;
+end;
 
 constructor CompositeIndexAttribute.Create(const AIndexName: string; 
   const AColumns: array of string);
