@@ -1177,21 +1177,25 @@ end;
 function TInteractiveCLI.GetCommand(const Name: string): TCommandDef;
 var
   RealName: string;
+  Cmd: TCommandDef;
 begin
-  // Check direct name
   if FCommands.TryGetValue(Name, Result) then
     Exit;
-  
-  // Check aliases
+
   if FAliasMap.TryGetValue(Name, RealName) then
-    FCommands.TryGetValue(RealName, Result)
-  else
-    Result := nil;
+    if FCommands.TryGetValue(RealName, Result) then
+      Exit;
+
+  for Cmd in FCommands.Values do
+    if Cmd.Aliases.Contains(Name) then
+      Exit(Cmd);
+
+  Result := nil;
 end;
 
 function TInteractiveCLI.CommandExists(const Name: string): Boolean;
 begin
-  Result := FCommands.ContainsKey(Name) or FAliasMap.ContainsKey(Name);
+  Result := GetCommand(Name) <> nil;
 end;
 
 procedure TInteractiveCLI.Run;
@@ -1610,6 +1614,11 @@ begin
   
   Name := Context.GetArg(0);
   Value := Context.GetRemainingArgs(1);
+  if (Value = '') and (Pos('=', Name) > 1) then
+  begin
+    Value := Copy(Name, Pos('=', Name) + 1, MaxInt);
+    Name := Copy(Name, 1, Pos('=', Name) - 1);
+  end;
   
   if Name = '' then
   begin
