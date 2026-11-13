@@ -52,9 +52,7 @@ type
     function TableName(const ABase: string): string;
     function BuildUrl(const ATable: string; const AParams: string = ''): string;
     function AddAuthHeaders: TNetHeaders;
-    function SupabaseGet(const AUrl: string): TJSONObject;
     function SupabasePost(const AUrl: string; ABody: TJSONObject): TJSONObject;
-    function SupabasePatch(const AUrl: string; ABody: TJSONObject): TJSONObject;
     function SingleOrNull(Arr: TJSONArray): TJSONObject;
     function ParseUser(Obj: TJSONObject): TCommerceUserData;
     function ParseOrder(Obj: TJSONObject): TCommerceOrderData;
@@ -67,6 +65,9 @@ type
     function ProductToJson(const AProduct: TCommerceProductData): TJSONObject;
     function EntitlementToJson(const AEntitlement: TCommerceEntitlementData): TJSONObject;
     function IdentityToJson(const AIdentity: TCommerceIdentityData): TJSONObject;
+  protected
+    function SupabaseGet(const AUrl: string): TJSONObject; virtual;
+    function SupabasePatch(const AUrl: string; ABody: TJSONObject): TJSONObject; virtual;
   public
     constructor Create(const AConfig: TSupabaseConfig);
     destructor Destroy; override;
@@ -724,6 +725,7 @@ function TSupabaseCommerceStorage.ConsumeEntitlement(const AEntitlementId: strin
 var
   Body: TJSONObject;
   Obj: TJSONObject;
+  Patched: TJSONObject;
   LFilter: string;
   NewQuota: Integer;
 begin
@@ -755,20 +757,26 @@ begin
   Body := TJSONObject.Create;
   try
     Body.AddPair('remaining_quota', TJSONNumber.Create(NewQuota));
-    SupabasePatch(BuildUrl(TableName('entitlements'), LFilter), Body);
+    Patched := SupabasePatch(BuildUrl(TableName('entitlements'), LFilter), Body);
   finally
     Body.Free;
   end;
+  // 空数组是 0 行命中，不是成功。并发把额度改掉时过滤条件落空，必须对外失败。
+  if not Assigned(Patched) then
+    Exit(False);
+  Patched.Free;
 
-  // Re-read to confirm the update took effect
   Obj := SupabaseGet(BuildUrl(TableName('entitlements'),
     'entitlement_id=eq.' + TNetEncoding.URL.Encode(AEntitlementId)));
-  if Assigned(Obj) then
+  if not Assigned(Obj) then
+    Exit(False);
   try
     AEntitlement := ParseEntitlement(Obj);
   finally
     Obj.Free;
   end;
+  if AEntitlement.RemainingQuota <> NewQuota then
+    Exit(False);
   Result := True;
 
   if AEntitlement.RemainingQuota = 0 then
@@ -776,12 +784,16 @@ begin
     Body := TJSONObject.Create;
     try
       Body.AddPair('status', 'consumed');
-      SupabasePatch(BuildUrl(TableName('entitlements'),
+      Patched := SupabasePatch(BuildUrl(TableName('entitlements'),
         'entitlement_id=eq.' + TNetEncoding.URL.Encode(AEntitlementId)), Body);
     finally
       Body.Free;
     end;
-    AEntitlement.Status := cesConsumed;
+    if Assigned(Patched) then
+    begin
+      Patched.Free;
+      AEntitlement.Status := cesConsumed;
+    end;
   end;
 end;
 

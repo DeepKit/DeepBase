@@ -3,6 +3,7 @@
 interface
 
 uses
+  System.JSON,
   System.SysUtils,
   System.DateUtils,
   System.Generics.Collections,
@@ -186,6 +187,18 @@ type
 
     [Test]
     procedure Test_SupabaseAdapter_CreateServerOnly_AllowsConstruction;
+
+    [Test]
+    procedure Test_SupabaseConsume_ZeroRowPatch_ReturnsFalse;
+
+    [Test]
+    procedure Test_SupabaseConsume_ReadBackMissing_ReturnsFalse;
+
+    [Test]
+    procedure Test_SupabaseConsume_QuotaMismatch_ReturnsFalse;
+
+    [Test]
+    procedure Test_SupabaseConsume_MatchingQuota_ReturnsTrue;
 
     [Test]
     procedure Test_FirebaseAdapter_DefaultConfig_BlockedAsServerOnlyPrototype;
@@ -2468,6 +2481,105 @@ begin
   Assert.IsTrue(Abs(Parsed - CommerceNowUtc) * 86400000 < 1,
     'Granted last_validated must round-trip to the injected clock (got ' +
     Entitlements[0].LastValidatedISO + ')');
+end;
+
+type
+  TScriptedSupabase = class(TSupabaseCommerceStorage)
+  public
+    Mode: Integer;
+    Gets: Integer;
+    function SupabaseGet(const AUrl: string): TJSONObject; override;
+    function SupabasePatch(const AUrl: string; ABody: TJSONObject): TJSONObject; override;
+  end;
+
+function ScriptedEntitlement(AQuota: Integer): TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.AddPair('entitlement_id', 'ent_1');
+  Result.AddPair('status', 'active');
+  Result.AddPair('remaining_quota', TJSONNumber.Create(AQuota));
+end;
+
+function TScriptedSupabase.SupabaseGet(const AUrl: string): TJSONObject;
+begin
+  Inc(Gets);
+  if (Mode = 1) and (Gets > 1) then
+    Exit(nil);
+  if Mode = 2 then
+    Exit(ScriptedEntitlement(5));
+  if Gets = 1 then
+    Exit(ScriptedEntitlement(5))
+  else
+    Exit(ScriptedEntitlement(4));
+end;
+
+function TScriptedSupabase.SupabasePatch(const AUrl: string;
+  ABody: TJSONObject): TJSONObject;
+begin
+  if Mode = 0 then
+    Exit(nil);
+  Result := TJSONObject.Create;
+  Result.AddPair('ok', TJSONBool.Create(True));
+end;
+
+function ScriptedStorage(AMode: Integer): TScriptedSupabase;
+begin
+  Result := TScriptedSupabase.Create(
+    TSupabaseConfig.CreateServerOnly('https://example.test', 'key'));
+  Result.Mode := AMode;
+end;
+
+procedure TCommerceServiceTests.Test_SupabaseConsume_ZeroRowPatch_ReturnsFalse;
+var
+  Storage: TScriptedSupabase;
+  Ent: TCommerceEntitlementData;
+begin
+  Storage := ScriptedStorage(0);
+  try
+    Assert.IsFalse(Storage.ConsumeEntitlement('ent_1', 1, Ent));
+  finally
+    Storage.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_SupabaseConsume_ReadBackMissing_ReturnsFalse;
+var
+  Storage: TScriptedSupabase;
+  Ent: TCommerceEntitlementData;
+begin
+  Storage := ScriptedStorage(1);
+  try
+    Assert.IsFalse(Storage.ConsumeEntitlement('ent_1', 1, Ent));
+  finally
+    Storage.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_SupabaseConsume_QuotaMismatch_ReturnsFalse;
+var
+  Storage: TScriptedSupabase;
+  Ent: TCommerceEntitlementData;
+begin
+  Storage := ScriptedStorage(2);
+  try
+    Assert.IsFalse(Storage.ConsumeEntitlement('ent_1', 1, Ent));
+  finally
+    Storage.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_SupabaseConsume_MatchingQuota_ReturnsTrue;
+var
+  Storage: TScriptedSupabase;
+  Ent: TCommerceEntitlementData;
+begin
+  Storage := ScriptedStorage(3);
+  try
+    Assert.IsTrue(Storage.ConsumeEntitlement('ent_1', 1, Ent));
+    Assert.AreEqual<Integer>(4, Ent.RemainingQuota);
+  finally
+    Storage.Free;
+  end;
 end;
 
 initialization
