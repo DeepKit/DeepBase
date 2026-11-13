@@ -17,6 +17,7 @@ uses
   Vcl.Controls,
   Vcl.Forms,
   Vcl.Dialogs,
+  Vcl.FileCtrl,
   Vcl.StdCtrls,
   Vcl.ExtCtrls,
   Vcl.ComCtrls,
@@ -206,8 +207,6 @@ var
 
 implementation
 
-{$R *.res}
-
 { TfrmUniPublisherMain }
 
 constructor TfrmUniPublisherMain.Create(AOwner: TComponent);
@@ -340,34 +339,53 @@ end;
 
 procedure TfrmUniPublisherMain.UIToConfig;
 var
-  Parts: TArray<string>;
+  Slash: Integer;
+  Rest: string;
+  Targets: TPublishTargets;
+  GitHub: TGitHubTarget;
+  Gitee: TGiteeTarget;
 begin
   FConfig.Dproj := edtDprojPath.Text;
   FConfig.OutputDir := edtSourceDir.Text;
+  Targets := FConfig.PublishTargets;
 
-  // Parse GitHub repo
+  // PublishTargets 是返回 record 的属性，嵌套字段不能直接赋值（E2064）。
+  // TStringHelper.Split 在这套 dcc64 下不可见（E2671），用 Pos 取前两段。
   if edtGitHubRepo.Text <> '' then
   begin
-    Parts := edtGitHubRepo.Text.Split(['/']);
-    if Length(Parts) >= 2 then
+    Slash := Pos('/', edtGitHubRepo.Text);
+    if Slash > 0 then
     begin
-      FConfig.PublishTargets.GitHub.Owner := Parts[0];
-      FConfig.PublishTargets.GitHub.Repo := Parts[1];
-      FConfig.PublishTargets.GitHub.Enabled := True;
+      Rest := Copy(edtGitHubRepo.Text, Slash + 1, MaxInt);
+      GitHub := Targets.GitHub;
+      GitHub.Owner := Copy(edtGitHubRepo.Text, 1, Slash - 1);
+      Slash := Pos('/', Rest);
+      if Slash > 0 then
+        Rest := Copy(Rest, 1, Slash - 1);
+      GitHub.Repo := Rest;
+      GitHub.Enabled := True;
+      Targets.GitHub := GitHub;
     end;
   end;
 
-  // Parse Gitee repo
   if edtGiteeRepo.Text <> '' then
   begin
-    Parts := edtGiteeRepo.Text.Split(['/']);
-    if Length(Parts) >= 2 then
+    Slash := Pos('/', edtGiteeRepo.Text);
+    if Slash > 0 then
     begin
-      FConfig.PublishTargets.Gitee.Owner := Parts[0];
-      FConfig.PublishTargets.Gitee.Repo := Parts[1];
-      FConfig.PublishTargets.Gitee.Enabled := edtGiteeToken.Text <> '';
+      Rest := Copy(edtGiteeRepo.Text, Slash + 1, MaxInt);
+      Gitee := Targets.Gitee;
+      Gitee.Owner := Copy(edtGiteeRepo.Text, 1, Slash - 1);
+      Slash := Pos('/', Rest);
+      if Slash > 0 then
+        Rest := Copy(Rest, 1, Slash - 1);
+      Gitee.Repo := Rest;
+      Gitee.Enabled := edtGiteeToken.Text <> '';
+      Targets.Gitee := Gitee;
     end;
   end;
+
+  FConfig.PublishTargets := Targets;
 end;
 
 procedure TfrmUniPublisherMain.CreateUI;
@@ -1132,7 +1150,11 @@ begin
   // Publish
   Publisher := TUnifiedPublisher.Create(FConfig);
   try
-    Publisher.OnLog := AppendLog;
+    Publisher.OnLog :=
+      procedure(Msg: string)
+      begin
+        AppendLog(Msg);
+      end;
     Publisher.OnProgress := 
       procedure(const TargetName: string; Progress: Integer; const StatusText: string)
       begin
