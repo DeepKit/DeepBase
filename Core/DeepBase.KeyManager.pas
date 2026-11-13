@@ -42,6 +42,21 @@ uses
 type
   EKeyManagerException = class(Exception);
 
+{$IFDEF DEBUG}
+const
+  // 替换全局密钥源的唯一授权范围。空 Scope 覆盖不了任何事，没有通配、没有前缀、没有回落。
+  KEYMGR_SCOPE_REPLACE = 'keymanager.instance.replace';
+
+type
+  TKeyManagerInstallAuthority = record
+  private
+    FScope: string;
+  public
+    constructor Create(const AScope: string);
+    function Covers(const ARequiredScope: string): Boolean;
+  end;
+{$ENDIF}
+
 const
   /// <summary>On-disk keystore format. v1 sealed the KEK with machine-fingerprint
   /// password entropy and wrapped DEKs without a machine binding, so this build
@@ -223,7 +238,10 @@ type
     destructor Destroy; override;
     
     class function Instance: TKeyManager;
+{$IFDEF DEBUG}
+    // RELEASE 不编译本方法：生产二进制里没有第二条密钥来源。
     class procedure SetInstance(AInstance: TKeyManager);
+{$ENDIF}
     
     /// <summary>Unlock the keystore. The password is the only secret entropy;
     /// the machine binding is verified as a gate, never mixed into the key.</summary>
@@ -263,7 +281,9 @@ type
   end;
 
 function KeyManager: TKeyManager;
+{$IFDEF DEBUG}
 procedure SetKeyManager(AManager: TKeyManager);
+{$ENDIF}
 
 function KeyPurposeToStr(APurpose: TKeyPurpose): string;
 function KeyStatusToStr(AStatus: TKeyStatus): string;
@@ -279,15 +299,40 @@ uses
 var
   GKeyManager: TKeyManager = nil;
 
+{$IFDEF DEBUG}
+threadvar
+  // 短字符串：threadvar 不能放托管 string。只有本单元的 SetKeyManager 能签发，单次使用。
+  GInstallAuthorityScope: string[63];
+
+constructor TKeyManagerInstallAuthority.Create(const AScope: string);
+begin
+  FScope := AScope;
+end;
+
+function TKeyManagerInstallAuthority.Covers(const ARequiredScope: string): Boolean;
+begin
+  // 空 Scope、空查询、不相等，一律没有授权。不做大小写折叠，范围是能力名不是模式。
+  Result := (FScope <> '') and (ARequiredScope <> '') and (FScope = ARequiredScope);
+end;
+{$ENDIF}
+
 function KeyManager: TKeyManager;
 begin
   Result := TKeyManager.Instance;
 end;
 
+{$IFDEF DEBUG}
 procedure SetKeyManager(AManager: TKeyManager);
 begin
-  TKeyManager.SetInstance(AManager);
+  // 全单元唯一签发点。票据是线程局部且单次使用，没有开关，没有兼容层。
+  GInstallAuthorityScope := KEYMGR_SCOPE_REPLACE;
+  try
+    TKeyManager.SetInstance(AManager);
+  finally
+    GInstallAuthorityScope := '';
+  end;
 end;
+{$ENDIF}
 
 function KeyPurposeToStr(APurpose: TKeyPurpose): string;
 begin
@@ -911,8 +956,19 @@ begin
   Result := FInstance;
 end;
 
+{$IFDEF DEBUG}
 class procedure TKeyManager.SetInstance(AInstance: TKeyManager);
+var
+  LAuthority: TKeyManagerInstallAuthority;
 begin
+  // 先判定授权，再动 FInstance。无授权必须让全局密钥源保持原样。
+  LAuthority := TKeyManagerInstallAuthority.Create(string(GInstallAuthorityScope));
+  if not LAuthority.Covers(KEYMGR_SCOPE_REPLACE) then
+    raise EKeyManagerException.Create(
+      'unauthorized TKeyManager.SetInstance - no valid install authority (fail-closed)');
+
+  // 单次票据：进锁之前消耗掉，避免同一次调用里重入再次放行。
+  GInstallAuthorityScope := '';
   FInstanceLock.Enter;
   try
     if FInstance <> nil then
@@ -922,6 +978,7 @@ begin
     FInstanceLock.Leave;
   end;
 end;
+{$ENDIF}
 
 procedure TKeyManager.Initialize(const AMasterPassword: string);
 var
