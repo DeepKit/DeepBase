@@ -278,7 +278,7 @@ uses
 
 procedure TTestFMXI18nControls.Setup;
 begin
-  FForm := TForm.Create(nil);
+  FForm := TForm.CreateNew(nil);
 end;
 
 procedure TTestFMXI18nControls.TearDown;
@@ -378,7 +378,7 @@ end;
 
 procedure TTestFMXConfigControls.Setup;
 begin
-  FForm := TForm.Create(nil);
+  FForm := TForm.CreateNew(nil);
 end;
 
 procedure TTestFMXConfigControls.TearDown;
@@ -471,7 +471,7 @@ end;
 
 procedure TTestFMXMRUControls.Setup;
 begin
-  FForm := TForm.Create(nil);
+  FForm := TForm.CreateNew(nil);
 end;
 
 procedure TTestFMXMRUControls.TearDown;
@@ -524,7 +524,7 @@ end;
 
 procedure TTestFMXFormControls.Setup;
 begin
-  FForm := TForm.Create(nil);
+  FForm := TForm.CreateNew(nil);
 end;
 
 procedure TTestFMXFormControls.TearDown;
@@ -699,7 +699,7 @@ end;
 
 procedure TTestFMXListView.Setup;
 begin
-  FForm := TForm.Create(nil);
+  FForm := TForm.CreateNew(nil);
 end;
 
 procedure TTestFMXListView.TearDown;

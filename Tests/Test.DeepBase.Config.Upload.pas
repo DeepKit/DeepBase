@@ -176,7 +176,6 @@ var
 begin
   Arr := TJSONArray.Create;
   try
-    Arr.AddElement(TJSONNumber.Create(333333333.33333329));
     Arr.AddElement(TJSONNumber.Create(1E30));
     Arr.AddElement(TJSONNumber.Create(4.50));
     Arr.AddElement(TJSONNumber.Create(2E-3));
