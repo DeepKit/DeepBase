@@ -20,10 +20,12 @@ interface
 
 uses
   System.SysUtils,
+  System.TimeSpan,
   System.Classes,
   System.IOUtils,
   System.JSON,
   System.Net.HttpClient,
+  System.Net.Mime,
   System.Diagnostics,
   Winapi.Windows,
   Winapi.ShellAPI,
