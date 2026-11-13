@@ -233,7 +233,7 @@ procedure TCustomerEditForm.BtnOKClick(Sender: TObject);
 begin
   if ValidateInput then
   begin
-    Log.Debug('Customer validated: %s', [FCustomer.DisplayName]);
+    Logger.DebugFmt('Customer validated: %s', [FCustomer.DisplayName]);
     ModalResult := mrOK;
   end;
 end;

@@ -152,7 +152,7 @@ begin
   SetupGrid;
   LoadFormState;
   
-  Log.Info('Main form created');
+  Logger.Info('Main form created');
 end;
 
 procedure TMainForm.FormDestroy(Sender: TObject);
@@ -160,7 +160,7 @@ begin
   SaveFormState;
   FSearchTimer.Free;
   FCustomers.Free;
-  Log.Info('Main form destroyed');
+  Logger.Info('Main form destroyed');
 end;
 
 procedure TMainForm.FormShow(Sender: TObject);
@@ -237,7 +237,7 @@ begin
   except
     on E: Exception do
     begin
-      Log.Error('Failed to load customers: %s', [E.Message]);
+      Logger.ErrorFmt('Failed to load customers: %s', [E.Message]);
       MessageDlg('Failed to load customers: ' + E.Message, mtError, [mbOK], 0);
     end;
   end;
@@ -372,7 +372,7 @@ begin
       begin
         DataMod.SaveCustomer(Customer);
         LoadCustomers;
-        Log.Info('Customer added: %s', [Customer.DisplayName]);
+        Logger.InfoFmt('Customer added: %s', [Customer.DisplayName]);
       end;
     finally
       EditForm.Free;
@@ -410,7 +410,7 @@ begin
       begin
         DataMod.SaveCustomer(Customer);
         LoadCustomers;
-        Log.Info('Customer edited: %s', [Customer.DisplayName]);
+        Logger.InfoFmt('Customer edited: %s', [Customer.DisplayName]);
       end;
     finally
       EditForm.Free;
@@ -434,12 +434,12 @@ begin
   begin
     try
       DataMod.DeleteCustomer(Customer.Id);
-      Log.Info('Customer deleted: %s', [Customer.DisplayName]);
+      Logger.InfoFmt('Customer deleted: %s', [Customer.DisplayName]);
       LoadCustomers;
     except
       on E: Exception do
       begin
-        Log.Error('Failed to delete customer: %s', [E.Message]);
+        Logger.ErrorFmt('Failed to delete customer: %s', [E.Message]);
         MessageDlg('Failed to delete customer: ' + E.Message, mtError, [mbOK], 0);
       end;
     end;
