@@ -18,6 +18,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Generics.Collections,
   DeepBase.ORM.Mapping;
 
 type
@@ -35,9 +36,9 @@ type
   /// Customer entity class with ORM mapping
   /// </summary>
   [Table('Customers')]
-  [CompositeIndex('IX_Customers_Email', ['Email'], True)]  // Unique index on email
-  [CompositeIndex('IX_Customers_Name', ['LastName', 'FirstName'])]
-  [CompositeIndex('IX_Customers_Status', ['Status'])]
+  [CompositeIndex('IX_Customers_Email', 'Email', True)]  // Unique index on email
+  [CompositeIndex('IX_Customers_Name', 'LastName, FirstName')]
+  [CompositeIndex('IX_Customers_Status', 'Status')]
   TCustomer = class
   private
     [PrimaryKey]
@@ -171,7 +172,6 @@ type
 implementation
 
 uses
-  System.Generics.Collections,
   System.RegularExpressions;
 
 { TCustomer }

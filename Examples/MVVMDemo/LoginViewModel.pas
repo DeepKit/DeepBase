@@ -105,20 +105,16 @@ end;
 
 procedure TLoginViewModel.SetUsername(const Value: string);
 begin
-  if SetField<string>(FUsername, Value, 'Username') then
-  begin
-    ValidateProperty('Username');
-    FLoginCommand.RaiseCanExecuteChanged;
-  end;
+  SetField<string>(FUsername, Value, 'Username');
+  ValidateProperty('Username');
+  FLoginCommand.RaiseCanExecuteChanged;
 end;
 
 procedure TLoginViewModel.SetPassword(const Value: string);
 begin
-  if SetField<string>(FPassword, Value, 'Password') then
-  begin
-    ValidateProperty('Password');
-    FLoginCommand.RaiseCanExecuteChanged;
-  end;
+  SetField<string>(FPassword, Value, 'Password');
+  ValidateProperty('Password');
+  FLoginCommand.RaiseCanExecuteChanged;
 end;
 
 procedure TLoginViewModel.SetRememberMe(const Value: Boolean);
