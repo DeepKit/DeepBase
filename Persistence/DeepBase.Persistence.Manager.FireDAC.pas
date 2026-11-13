@@ -15,6 +15,7 @@ uses
   FireDAC.Comp.Client;
 
 function CreateManagerStorage(AConnection: TFDConnection): IManagerStorage;
+function CreateManagerConnection(const DBPath: string): TFDConnection;
 procedure RegisterManagerStorageFactory;
 procedure RegisterManagerConnectionAdapter;
 

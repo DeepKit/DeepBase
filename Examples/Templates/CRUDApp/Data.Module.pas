@@ -126,11 +126,11 @@ begin
     CreateCustomersTable;
     
     FInitialized := True;
-    Log.Info('Database initialized: %s', [FDatabasePath]);
+    Logger.InfoFmt('Database initialized: %s', [FDatabasePath]);
   except
     on E: Exception do
     begin
-      Log.Error('Failed to initialize database: %s', [E.Message]);
+      Logger.ErrorFmt('Failed to initialize database: %s', [E.Message]);
       raise;
     end;
   end;
@@ -141,7 +141,7 @@ var
   Conn: TFDConnection;
   Query: TFDQuery;
 begin
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -175,9 +175,10 @@ begin
       'CREATE INDEX IF NOT EXISTS IX_Customers_Status ON Customers(Status)';
     Query.ExecSQL;
     
-    Log.Debug('Customers table created/verified');
+    Logger.Debug('Customers table created/verified');
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -189,7 +190,7 @@ var
 begin
   Result := TObjectList<TCustomer>.Create(True);  // Owns objects
   
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -220,6 +221,7 @@ begin
     end;
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -230,7 +232,7 @@ var
 begin
   Result := nil;
   
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -258,6 +260,7 @@ begin
     end;
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -269,7 +272,7 @@ var
 begin
   Result := TObjectList<TCustomer>.Create(True);
   
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -292,6 +295,7 @@ begin
     end;
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -313,7 +317,7 @@ begin
   
   SearchPattern := '%' + ASearchText + '%';
   
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -345,6 +349,7 @@ begin
     end;
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -357,7 +362,7 @@ begin
   IsNew := not CustomerExists(ACustomer.Id);
   ACustomer.UpdatedAt := Now;
   
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -401,11 +406,12 @@ begin
     Query.ExecSQL;
     
     if IsNew then
-      Log.Info('Customer created: %s', [ACustomer.DisplayName])
+      Logger.InfoFmt('Customer created: %s', [ACustomer.DisplayName])
     else
-      Log.Info('Customer updated: %s', [ACustomer.DisplayName]);
+      Logger.InfoFmt('Customer updated: %s', [ACustomer.DisplayName]);
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -414,7 +420,7 @@ var
   Conn: TFDConnection;
   Query: TFDQuery;
 begin
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -426,9 +432,10 @@ begin
     Query.ParamByName('Id').AsString := AId;
     Query.ExecSQL;
     
-    Log.Info('Customer deleted: %s', [AId]);
+    Logger.InfoFmt('Customer deleted: %s', [AId]);
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -437,7 +444,7 @@ var
   Conn: TFDConnection;
   Query: TFDQuery;
 begin
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -447,6 +454,7 @@ begin
     Result := Query.Fields[0].AsInteger > 0;
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -455,7 +463,7 @@ var
   Conn: TFDConnection;
   Query: TFDQuery;
 begin
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -472,6 +480,7 @@ begin
     Result := Query.Fields[0].AsInteger > 0;
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -480,7 +489,7 @@ var
   Conn: TFDConnection;
   Query: TFDQuery;
 begin
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -490,6 +499,7 @@ begin
     Result := Query.Fields[0].AsInteger;
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
@@ -498,7 +508,7 @@ var
   Conn: TFDConnection;
   Query: TFDQuery;
 begin
-  Conn := DeepBase.Manager.DeepBase.Connection;
+  Conn := CreateManagerConnection(FDatabasePath);
   Query := TFDQuery.Create(nil);
   try
     Query.Connection := Conn;
@@ -508,6 +518,7 @@ begin
     Result := Query.Fields[0].AsInteger;
   finally
     Query.Free;
+    Conn.Free;
   end;
 end;
 
