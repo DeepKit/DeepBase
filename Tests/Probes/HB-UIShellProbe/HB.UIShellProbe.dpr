@@ -64,7 +64,7 @@ uses
   DeepBase.VCL.HB.PageControl,
   DeepBase.VCL.HB.PageHost,
   DeepBase.VCL.HB.Grid,
-  HB.UIShellGallery.MainForm;
+  HB.UIShellGallery.MainForm in '..\..\..\Tools\UIShellGallery\HB.UIShellGallery.MainForm.pas';
 
 procedure DisableProcessWindowsGhosting; stdcall; external 'user32.dll';
 function timeBeginPeriod(uPeriod: Cardinal): Cardinal; stdcall; external 'winmm.dll';
