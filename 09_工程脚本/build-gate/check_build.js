@@ -65,9 +65,10 @@ const NOISE_BASELINE = path.join(HERE, 'noise-baseline.json');
 
 // 退出码：0=通过 / 1=门禁报红（有工程编译失败 或 全量面编译噪声相对基线增长）/ 2=枚举或输入面不可信
 //         （readdir 失败、计数为 0、清单与索引不一致、包依赖成环、找不到编译器、清单/噪声基线读不到或不可信）/ 3=参数不合法
+//         4=另一个门禁进程正在运行（R1-5 输出面互斥；不是编译失败，也不是扫描面不可信）
 // 注意：单个工程是否「编译通过」只看 BUILD_EXIT=0；Hint/Warning 从不把一次成功的编译改判为编译失败（段4 口径=先报不修）。
 //       噪声「增长」只影响门禁整体放行（EXIT 1），不改变任何工程的编译判定语义。
-const EXIT_OK = 0, EXIT_BUILD_FAILED = 1, EXIT_SCAN_FAILED = 2, EXIT_BAD_ARGS = 3;
+const EXIT_OK = 0, EXIT_BUILD_FAILED = 1, EXIT_SCAN_FAILED = 2, EXIT_BAD_ARGS = 3, EXIT_GATE_BUSY = 4;
 
 function usage() {
   console.log([
@@ -85,7 +86,7 @@ function usage() {
     '              换判定面重生成基线属人工动作（先移除旧基线文件再 --emit-baseline），自动路径不得跨面改写。',
     '  三种范围声明互斥且必须给一种；本门禁 fail-closed，不提供「跳过并继续报绿」的任何形态。',
     '',
-    'EXIT: 0=通过 1=编译失败或噪声增长 2=枚举/输入面不可信 3=参数不合法',
+    'EXIT: 0=通过 1=编译失败或噪声增长 2=枚举/输入面不可信 3=参数不合法 4=另一个门禁进程正在运行',
   ].join('\n'));
 }
 
@@ -139,6 +140,72 @@ function exemptScanRoot(rel) {
   return '';
 }
 
+// ---- R1-5：门禁输出面互斥 ----
+// outRoot = <root>/.tmp/build-gate 对【所有】门禁进程共用，而 main() 每次启动都会
+// fs.rmSync(outRoot/dcp|bpl)。两个进程并发跑门禁时，后启动者会清掉前者正在写入的
+// .dcp/.bpl，产生 F2039「Could not create output file」假红且归因模糊。
+// 这里用 .gate.lock 的 wx 原子创建做互斥：CLI 入口先占锁，第二进程直接以
+// EXIT_GATE_BUSY(4) 退出，根本不进入清理/编译。所有退出路径（含各处 process.exit）
+// 由 'exit' 钩子同步清锁；持有者被强杀留下的陈旧锁按 PID 存活检测回收。
+// 只在 require.main === module 时生效：test_negative_sample.js 在进程内替换 fs 后
+// 直接调用 main()，不占锁，负样本注入面不受影响。
+let heldGateLock = '';
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; }
+  catch (e) { return e.code === 'EPERM'; } // 存在但无权限：仍算活着，不回收
+}
+
+function acquireGateLockOrExit(root) {
+  const lock = path.join(root, '.tmp', 'build-gate', '.gate.lock');
+  try { fs.mkdirSync(path.dirname(lock), { recursive: true }); }
+  catch (e) { failEnvironment(`创建门禁锁目录失败：${e.code || e.message}`); }
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let fd;
+    try { fd = fs.openSync(lock, 'wx'); }
+    catch (e) {
+      if (e.code !== 'EEXIST') failEnvironment(`创建门禁锁失败 ${lock}：${e.code || e.message}`);
+      let staleRaw = '';
+      try { staleRaw = fs.readFileSync(lock, 'utf8').trim(); }
+      catch { continue; }
+      let owner = null;
+      try { owner = JSON.parse(staleRaw); } catch { owner = null; }
+      if (owner && isPidAlive(owner.pid)) {
+        console.error(`编译门禁失败(并发)：另一个门禁进程正在运行（pid=${owner.pid}，锁 ${lock}）。` +
+          `本次不启动，避免与共用输出面 ${path.dirname(lock)} 互毁；请等待其退出后重试。`);
+        process.exit(EXIT_GATE_BUSY);
+      }
+      // 陈旧锁（持有者已不在 / 内容损坏）：只在内容仍未变时删，避免误删别人刚抢到的新锁
+      try {
+        if (fs.readFileSync(lock, 'utf8').trim() === staleRaw) fs.unlinkSync(lock);
+      } catch { /* 已被其它进程清掉 */ }
+      continue;
+    }
+    const payload = JSON.stringify({
+      pid: process.pid, startedAt: new Date().toISOString(), argv: process.argv.slice(2),
+    }) + '\n';
+    try { fs.writeSync(fd, payload); }
+    finally { fs.closeSync(fd); }
+    heldGateLock = lock;
+    return;
+  }
+  console.error(`编译门禁失败(并发)：无法取得门禁锁 ${lock}（持续被占用或回收竞态）`);
+  process.exit(EXIT_GATE_BUSY);
+}
+
+function releaseGateLock() {
+  const lock = heldGateLock;
+  heldGateLock = '';
+  if (!lock) return;
+  try {
+    const raw = fs.readFileSync(lock, 'utf8').trim();
+    const owner = JSON.parse(raw);
+    if (owner && owner.pid === process.pid) fs.unlinkSync(lock);
+  } catch { /* 幂等：锁已不存在或内容已变 */ }
+}
+
 // argv 显式入参：注入式负样本（test_negative_sample.js ⑦/⓯/⓳-㉖）在【门禁自身进程】内替换 fs 后
 // 调用本函数——main 挂在 require.main 守卫后，require 不触发判定，静默 EXIT=0 就是假绿。
 function main(argv) {
@@ -156,6 +223,10 @@ function main(argv) {
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
     failScan(`--root 不是存在的目录：${root}`);
   }
+
+  // R1-5：CLI 入口先占锁，再进入任何 outRoot 清理/编译。负样本在进程内直接调 main() 时
+  // require.main !== module，跳过本行，注入面不受锁影响。
+  if (require.main === module) acquireGateLockOrExit(root);
 
   // dcc64 的中间文件落在系统临时目录。那里不可写时失败形态是 F2039，和源码编译失败同码。
   // 先把环境问题单独判成扫描失败，不让它伪装成「编译失败」。
@@ -986,6 +1057,10 @@ function cleanSourceDcus(root, before) {
   return n;
 }
 
-if (require.main === module) main();
+if (require.main === module) {
+  // 同步清锁：main() 各处 process.exit 都会触发 exit 事件，锁不会残留。
+  process.on('exit', releaseGateLock);
+  main();
+}
 
 module.exports = { main, parseNoise, sumCodes, compareAgainstBaseline, compareNoise };
