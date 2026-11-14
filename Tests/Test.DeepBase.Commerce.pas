@@ -15,6 +15,7 @@ uses
   DeepBase.Commerce.Types,
   DeepBase.Commerce.Backend.Contract,
   DeepBase.Commerce.Backend.Http,
+  DeepBase.Commerce.JsonUtil,
   DeepBase.Commerce.SafeClient,
   DeepBase.Commerce.Permissions,
   DeepBase.Commerce.UpgradeFlow,
@@ -199,6 +200,34 @@ type
 
     [Test]
     procedure Test_SupabaseConsume_MatchingQuota_ReturnsTrue;
+
+    // Top20 #08 P1/P2/P3/P4 负向与正向回归（原单 §四）
+    [Test]
+    procedure Test_OrderStatusFromString_EmptyAndUnknown_FailClosed;
+    [Test]
+    procedure Test_OrderStatusFromString_Refunded_StillParses;
+    [Test]
+    procedure Test_SupabaseParseOrder_MissingStatus_FailsClosed;
+    [Test]
+    procedure Test_SupabaseParseOrder_UnknownStatus_FailsClosed;
+    [Test]
+    procedure Test_SupabaseParseOrder_KnownStatus_ReadBack;
+    [Test]
+    procedure Test_SupabaseParseEntitlement_MissingGovernanceField_FailsClosed;
+    [Test]
+    procedure Test_SupabaseParseEntitlement_AllFourFields_ReadBack;
+    [Test]
+    procedure Test_FirebaseParseOrder_MissingStatus_FailsClosed;
+    [Test]
+    procedure Test_FirebaseParseOrder_UnknownStatus_FailsClosed;
+    [Test]
+    procedure Test_FirebaseParseEntitlement_MissingGovernanceField_FailsClosed;
+    [Test]
+    procedure Test_FirebaseParseEntitlement_AllFourFields_ReadBack;
+    [Test]
+    procedure Test_FirebaseConsume_ConcurrentDoubleSpend_OnlyOneSucceeds;
+    [Test]
+    procedure Test_FirebaseConsume_StalePrecondition_ReturnsFalse;
 
     [Test]
     procedure Test_FirebaseAdapter_DefaultConfig_BlockedAsServerOnlyPrototype;
@@ -2498,6 +2527,11 @@ begin
   Result.AddPair('entitlement_id', 'ent_1');
   Result.AddPair('status', 'active');
   Result.AddPair('remaining_quota', TJSONNumber.Create(AQuota));
+  // 治理字段已是读侧必填项：fixture 必须提供合法记录，才能测到消费路径本身。
+  Result.AddPair('tier', 'pro');
+  Result.AddPair('max_devices', TJSONNumber.Create(3));
+  Result.AddPair('offline_grace_days', TJSONNumber.Create(7));
+  Result.AddPair('last_validated', '2026-11-14T00:00:00Z');
 end;
 
 function TScriptedSupabase.SupabaseGet(const AUrl: string): TJSONObject;
@@ -2579,6 +2613,371 @@ begin
     Assert.AreEqual<Integer>(4, Ent.RemainingQuota);
   finally
     Storage.Free;
+  end;
+end;
+
+{ Top20 #08 原单 §四：双适配器 P1/P2/P4 与 Firebase P3 并发 CAS 回归桩 }
+
+type
+  TPayloadSupabase = class(TSupabaseCommerceStorage)
+  public
+    Payload: string;
+    function SupabaseGet(const AUrl: string): TJSONObject; override;
+  end;
+
+  TScriptedFirestore = class
+  public
+    Quota: Integer;
+    Version: string;
+    PinnedVersion: string;
+    SuccessPatches: Integer;
+    ForceConflict: Boolean;
+    constructor Create(AQuota: Integer);
+    function Snapshot: TJSONObject;
+  end;
+
+  TScriptedFirebase = class(TFirebaseCommerceStorage)
+  public
+    Shared: TScriptedFirestore;
+    function FirestoreGet(const AUrl: string): TJSONObject; override;
+    function FirestorePatchWithPrecondition(const AUrl, AUpdateTime: string;
+      ABody: TJSONObject): TJSONObject; override;
+  end;
+
+function TPayloadSupabase.SupabaseGet(const AUrl: string): TJSONObject;
+begin
+  Result := TJSONObject(TJSONObject.ParseJSONValue(Payload));
+end;
+
+constructor TScriptedFirestore.Create(AQuota: Integer);
+begin
+  inherited Create;
+  Quota := AQuota;
+  Version := 'v1';
+  PinnedVersion := 'v1';
+  SuccessPatches := 0;
+  ForceConflict := False;
+end;
+
+function TScriptedFirestore.Snapshot: TJSONObject;
+var
+  Fld: TJSONObject;
+begin
+  Fld := TJSONObject.Create;
+  Fld.AddPair('entitlement_id', TFirebaseFieldCodec.WrapValue('ent_1'));
+  Fld.AddPair('status', TFirebaseFieldCodec.WrapValue('active'));
+  Fld.AddPair('remaining_quota', TFirebaseFieldCodec.WrapValue(Quota));
+  Fld.AddPair('tier', TFirebaseFieldCodec.WrapValue('pro'));
+  Fld.AddPair('max_devices', TFirebaseFieldCodec.WrapValue(3));
+  Fld.AddPair('offline_grace_days', TFirebaseFieldCodec.WrapValue(7));
+  Fld.AddPair('last_validated',
+    TFirebaseFieldCodec.WrapValue('2026-11-14T00:00:00Z'));
+  Result := TJSONObject.Create;
+  Result.AddPair('name',
+    'projects/p/databases/(default)/documents/entitlements/ent_1');
+  Result.AddPair('updateTime', PinnedVersion);
+  Result.AddPair('fields', Fld);
+end;
+
+function TScriptedFirebase.FirestoreGet(const AUrl: string): TJSONObject;
+begin
+  Result := Shared.Snapshot;
+end;
+
+function TScriptedFirebase.FirestorePatchWithPrecondition(
+  const AUrl, AUpdateTime: string; ABody: TJSONObject): TJSONObject;
+var
+  Fld: TJSONObject;
+begin
+  if Shared.ForceConflict then
+    Exit(nil);
+  if AUpdateTime <> Shared.Version then
+    Exit(nil);
+  if not ABody.TryGetValue<TJSONObject>('fields', Fld) then
+    Exit(nil);
+  Shared.Quota := TFirebaseFieldCodec.IntField(Fld, 'remaining_quota');
+  Inc(Shared.SuccessPatches);
+  Shared.Version := 'v' + IntToStr(Shared.SuccessPatches + 1);
+  Result := TJSONObject.Create;
+  Result.AddPair('name',
+    'projects/p/databases/(default)/documents/entitlements/ent_1');
+end;
+
+function PayloadStorage(const APayload: string): TPayloadSupabase;
+begin
+  Result := TPayloadSupabase.Create(
+    TSupabaseConfig.CreateServerOnly('https://example.test', 'key'));
+  Result.Payload := APayload;
+end;
+
+function FirebaseStorage(AShared: TScriptedFirestore): TScriptedFirebase;
+begin
+  Result := TScriptedFirebase.Create(
+    TFirebaseConfig.CreateServerOnly('project_001', 'access_token'));
+  Result.Shared := AShared;
+end;
+
+procedure TCommerceServiceTests.Test_OrderStatusFromString_EmptyAndUnknown_FailClosed;
+var
+  Raised: Boolean;
+begin
+  Raised := False;
+  try
+    OrderStatusFromString('');
+  except
+    on E: EDeepBaseCommerceValidationError do
+      Raised := True;
+  end;
+  Assert.IsTrue(Raised, '空 status 不得默认 cosRefunded');
+
+  Raised := False;
+  try
+    OrderStatusFromString('mystery_status');
+  except
+    on E: EDeepBaseCommerceValidationError do
+      Raised := True;
+  end;
+  Assert.IsTrue(Raised, '未知 status 不得默认 cosRefunded');
+end;
+
+procedure TCommerceServiceTests.Test_OrderStatusFromString_Refunded_StillParses;
+begin
+  Assert.IsTrue(OrderStatusFromString('refunded') = cosRefunded);
+end;
+
+procedure TCommerceServiceTests.Test_SupabaseParseOrder_MissingStatus_FailsClosed;
+var
+  Storage: TPayloadSupabase;
+  Order: TCommerceOrderData;
+  Raised: Boolean;
+begin
+  Storage := PayloadStorage('{"order_id":"o1"}');
+  try
+    Raised := False;
+    try
+      Storage.FindOrderById('o1', Order);
+    except
+      on E: EDeepBaseCommerceValidationError do
+        Raised := True;
+    end;
+    Assert.IsTrue(Raised, 'Supabase 缺 status 的订单必须拒绝');
+  finally
+    Storage.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_SupabaseParseOrder_UnknownStatus_FailsClosed;
+var
+  Storage: TPayloadSupabase;
+  Order: TCommerceOrderData;
+  Raised: Boolean;
+begin
+  Storage := PayloadStorage('{"order_id":"o1","status":"mystery"}');
+  try
+    Raised := False;
+    try
+      Storage.FindOrderById('o1', Order);
+    except
+      on E: EDeepBaseCommerceValidationError do
+        Raised := True;
+    end;
+    Assert.IsTrue(Raised, 'Supabase 未知 status 不得落 cosCreated');
+  finally
+    Storage.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_SupabaseParseOrder_KnownStatus_ReadBack;
+var
+  Storage: TPayloadSupabase;
+  Order: TCommerceOrderData;
+begin
+  Storage := PayloadStorage('{"order_id":"o1","status":"paid"}');
+  try
+    Assert.IsTrue(Storage.FindOrderById('o1', Order));
+    Assert.IsTrue(Order.Status = cosPaid, 'status 必须精确读回');
+  finally
+    Storage.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_SupabaseParseEntitlement_MissingGovernanceField_FailsClosed;
+var
+  Storage: TPayloadSupabase;
+  Ent: TCommerceEntitlementData;
+  Raised: Boolean;
+begin
+  Storage := PayloadStorage(
+    '{"entitlement_id":"ent_1","status":"active","remaining_quota":5}');
+  try
+    Raised := False;
+    try
+      Storage.FindEntitlement('u', 'a', 'c', Ent);
+    except
+      on E: EDeepBaseCommerceValidationError do
+        Raised := True;
+    end;
+    Assert.IsTrue(Raised, 'Supabase 缺治理字段的权益必须拒绝');
+  finally
+    Storage.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_SupabaseParseEntitlement_AllFourFields_ReadBack;
+var
+  Storage: TPayloadSupabase;
+  Ent: TCommerceEntitlementData;
+begin
+  Storage := PayloadStorage(
+    '{"entitlement_id":"ent_1","status":"active","remaining_quota":5,' +
+    '"tier":"pro","max_devices":3,"offline_grace_days":7,' +
+    '"last_validated":"2026-11-14T00:00:00Z"}');
+  try
+    Assert.IsTrue(Storage.FindEntitlement('u', 'a', 'c', Ent));
+    Assert.AreEqual('pro', Ent.Tier);
+    Assert.AreEqual<Integer>(3, Ent.MaxDevices);
+    Assert.AreEqual<Integer>(7, Ent.OfflineGraceDays);
+    Assert.AreEqual('2026-11-14T00:00:00Z', Ent.LastValidatedISO);
+  finally
+    Storage.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_FirebaseParseOrder_MissingStatus_FailsClosed;
+var
+  Fields: TJSONObject;
+  Raised: Boolean;
+begin
+  Fields := TJSONObject.Create;
+  try
+    Fields.AddPair('order_id', TFirebaseFieldCodec.WrapValue('o1'));
+    Raised := False;
+    try
+      TFirebaseFieldCodec.ParseOrder(Fields);
+    except
+      on E: EDeepBaseCommerceValidationError do
+        Raised := True;
+    end;
+    Assert.IsTrue(Raised, 'Firebase 缺 status 的订单必须拒绝');
+  finally
+    Fields.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_FirebaseParseOrder_UnknownStatus_FailsClosed;
+var
+  Fields: TJSONObject;
+  Raised: Boolean;
+begin
+  Fields := TJSONObject.Create;
+  try
+    Fields.AddPair('order_id', TFirebaseFieldCodec.WrapValue('o1'));
+    Fields.AddPair('status', TFirebaseFieldCodec.WrapValue('mystery'));
+    Raised := False;
+    try
+      TFirebaseFieldCodec.ParseOrder(Fields);
+    except
+      on E: EDeepBaseCommerceValidationError do
+        Raised := True;
+    end;
+    Assert.IsTrue(Raised, 'Firebase 未知 status 不得落 cosCreated');
+  finally
+    Fields.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_FirebaseParseEntitlement_MissingGovernanceField_FailsClosed;
+var
+  Fields: TJSONObject;
+  Raised: Boolean;
+begin
+  Fields := TJSONObject.Create;
+  try
+    Fields.AddPair('entitlement_id', TFirebaseFieldCodec.WrapValue('ent_1'));
+    Fields.AddPair('status', TFirebaseFieldCodec.WrapValue('active'));
+    Fields.AddPair('remaining_quota', TFirebaseFieldCodec.WrapValue(5));
+    Raised := False;
+    try
+      TFirebaseFieldCodec.ParseEntitlement(Fields);
+    except
+      on E: EDeepBaseCommerceValidationError do
+        Raised := True;
+    end;
+    Assert.IsTrue(Raised, 'Firebase 缺治理字段的权益必须拒绝');
+  finally
+    Fields.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_FirebaseParseEntitlement_AllFourFields_ReadBack;
+var
+  Fields: TJSONObject;
+  Ent: TCommerceEntitlementData;
+begin
+  Fields := TJSONObject.Create;
+  try
+    Fields.AddPair('entitlement_id', TFirebaseFieldCodec.WrapValue('ent_1'));
+    Fields.AddPair('status', TFirebaseFieldCodec.WrapValue('active'));
+    Fields.AddPair('remaining_quota', TFirebaseFieldCodec.WrapValue(5));
+    Fields.AddPair('tier', TFirebaseFieldCodec.WrapValue('pro'));
+    Fields.AddPair('max_devices', TFirebaseFieldCodec.WrapValue(3));
+    Fields.AddPair('offline_grace_days', TFirebaseFieldCodec.WrapValue(7));
+    Fields.AddPair('last_validated',
+      TFirebaseFieldCodec.WrapValue('2026-11-14T00:00:00Z'));
+    Ent := TFirebaseFieldCodec.ParseEntitlement(Fields);
+    Assert.AreEqual('pro', Ent.Tier);
+    Assert.AreEqual<Integer>(3, Ent.MaxDevices);
+    Assert.AreEqual<Integer>(7, Ent.OfflineGraceDays);
+    Assert.AreEqual('2026-11-14T00:00:00Z', Ent.LastValidatedISO);
+  finally
+    Fields.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_FirebaseConsume_ConcurrentDoubleSpend_OnlyOneSucceeds;
+var
+  Shared: TScriptedFirestore;
+  ConsumerA, ConsumerB: TScriptedFirebase;
+  EntA, EntB: TCommerceEntitlementData;
+  OkA, OkB: Boolean;
+begin
+  Shared := TScriptedFirestore.Create(5);
+  ConsumerA := FirebaseStorage(Shared);
+  ConsumerB := FirebaseStorage(Shared);
+  try
+    // 两路都基于同一版本 v1 读到 quota=5：A 提交后版本前进，B 的
+    // currentDocument.updateTime 前置条件落空 ⇒ 必须失败，合计只能扣一次。
+    OkA := ConsumerA.ConsumeEntitlement('ent_1', 1, EntA);
+    OkB := ConsumerB.ConsumeEntitlement('ent_1', 1, EntB);
+    Assert.IsTrue(OkA, '先提交的消费者应成功');
+    Assert.IsFalse(OkB, '并发落空的消费者必须失败，不得双花');
+    Assert.AreEqual<Integer>(4, Shared.Quota, '合计只扣一次');
+    Assert.AreEqual<Integer>(1, Shared.SuccessPatches, '只有一次写生效');
+    Assert.AreEqual<Integer>(4, EntA.RemainingQuota);
+  finally
+    ConsumerB.Free;
+    ConsumerA.Free;
+    Shared.Free;
+  end;
+end;
+
+procedure TCommerceServiceTests.Test_FirebaseConsume_StalePrecondition_ReturnsFalse;
+var
+  Shared: TScriptedFirestore;
+  Storage: TScriptedFirebase;
+  Ent: TCommerceEntitlementData;
+begin
+  Shared := TScriptedFirestore.Create(5);
+  Shared.ForceConflict := True;
+  Storage := FirebaseStorage(Shared);
+  try
+    Assert.IsFalse(Storage.ConsumeEntitlement('ent_1', 1, Ent),
+      '前置条件落空即 0 行命中，必须返回 False');
+    Assert.AreEqual<Integer>(5, Shared.Quota);
+    Assert.AreEqual<Integer>(0, Shared.SuccessPatches);
+  finally
+    Storage.Free;
+    Shared.Free;
   end;
 end;
 

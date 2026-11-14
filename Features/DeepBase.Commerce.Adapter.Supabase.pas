@@ -26,7 +26,8 @@ uses
   System.Net.URLClient,
   System.NetEncoding,
   DeepBase.Commerce.Types,
-  DeepBase.Commerce.Storage;
+  DeepBase.Commerce.Storage,
+  DeepBase.Commerce.JsonUtil;
 
 type
   TSupabaseConfig = record
@@ -296,6 +297,25 @@ begin
   Result := 0;
 end;
 
+// 治理字段是安全相关的必填项：缺失或错型不能静默落 0/''，否则设备上限、离线宽限
+// 与分级鉴权会被放宽。走类型化异常，由调用方的既有分支 fail-closed（Top20 #08 P2）。
+function RequiredStr(Obj: TJSONObject; const AKey: string): string;
+begin
+  if not Obj.TryGetValue<string>(AKey, Result) then
+    raise EDeepBaseCommerceValidationError.CreateFmt(
+      'entitlement 缺少必需字段 %s', [AKey]);
+end;
+
+function RequiredInt(Obj: TJSONObject; const AKey: string): Integer;
+var
+  V: Integer;
+begin
+  if not Obj.TryGetValue<Integer>(AKey, V) then
+    raise EDeepBaseCommerceValidationError.CreateFmt(
+      'entitlement 缺少必需字段 %s', [AKey]);
+  Result := V;
+end;
+
 { Record parsers }
 
 function TSupabaseCommerceStorage.ParseUser(Obj: TJSONObject): TCommerceUserData;
@@ -311,6 +331,7 @@ end;
 
 function TSupabaseCommerceStorage.ParseOrder(Obj: TJSONObject): TCommerceOrderData;
 begin
+  Result := Default(TCommerceOrderData);
   Result.OrderId := Str(Obj, 'order_id');
   Result.UserId := Str(Obj, 'user_id');
   Result.AppId := Str(Obj, 'app_id');
@@ -319,6 +340,8 @@ begin
   Result.Title := Str(Obj, 'title');
   Result.AmountMinor := Int64Val(Obj, 'amount_minor');
   Result.Currency := Str(Obj, 'currency');
+  // 缺 status 与未知值都不能落 cosCreated：那会让失败/退款订单继续发放权益。
+  Result.Status := OrderStatusFromString(Str(Obj, 'status'));
   Result.CreatedAtISO := Str(Obj, 'created_at');
   Result.PaidAtISO := Str(Obj, 'paid_at');
 end;
@@ -356,6 +379,7 @@ end;
 
 function TSupabaseCommerceStorage.ParseEntitlement(Obj: TJSONObject): TCommerceEntitlementData;
 begin
+  Result := Default(TCommerceEntitlementData);
   Result.EntitlementId := Str(Obj, 'entitlement_id');
   Result.UserId := Str(Obj, 'user_id');
   Result.AppId := Str(Obj, 'app_id');
@@ -366,6 +390,10 @@ begin
   Result.ValidUntilISO := Str(Obj, 'valid_until');
   Result.RemainingQuota := IntVal(Obj, 'remaining_quota');
   Result.SourceOrderId := Str(Obj, 'source_order_id');
+  Result.Tier := RequiredStr(Obj, 'tier');
+  Result.MaxDevices := RequiredInt(Obj, 'max_devices');
+  Result.OfflineGraceDays := RequiredInt(Obj, 'offline_grace_days');
+  Result.LastValidatedISO := RequiredStr(Obj, 'last_validated');
 end;
 
 { Record serializers }
@@ -457,6 +485,10 @@ begin
     Result.AddPair('valid_until', AEntitlement.ValidUntilISO);
   Result.AddPair('remaining_quota', TJSONNumber.Create(AEntitlement.RemainingQuota));
   Result.AddPair('source_order_id', AEntitlement.SourceOrderId);
+  Result.AddPair('tier', AEntitlement.Tier);
+  Result.AddPair('max_devices', TJSONNumber.Create(AEntitlement.MaxDevices));
+  Result.AddPair('offline_grace_days', TJSONNumber.Create(AEntitlement.OfflineGraceDays));
+  Result.AddPair('last_validated', AEntitlement.LastValidatedISO);
 end;
 
 function TSupabaseCommerceStorage.IdentityToJson(

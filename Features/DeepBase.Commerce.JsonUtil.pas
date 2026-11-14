@@ -254,8 +254,13 @@ begin
     Result := cosClosed
   else if SameText(AValue, 'failed') then
     Result := cosFailed
+  else if SameText(AValue, 'refunded') then
+    Result := cosRefunded
   else
-    Result := cosRefunded;
+    // 未知/空状态不能猜成已退款：那会把已付款用户误撤权。缺字段与脏值一律在
+    // 解析入口拒绝，由调用方的既有异常分支 fail-closed（Top20 #08 §二 4 / H8）。
+    raise EDeepBaseCommerceValidationError.CreateFmt(
+      '订单状态不可判定：%s', [AValue]);
 end;
 
 function PaymentStatusFromString(const AValue: string): TCommercePaymentStatus;

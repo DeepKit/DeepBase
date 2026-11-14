@@ -29,7 +29,8 @@ uses
   System.Net.URLClient,
   System.NetEncoding,
   DeepBase.Commerce.Types,
-  DeepBase.Commerce.Storage;
+  DeepBase.Commerce.Storage,
+  DeepBase.Commerce.JsonUtil;
 
 type
   TFirebaseConfig = record
@@ -58,6 +59,8 @@ type
     class function Int64Field(Fields: TJSONObject; const AKey: string): Int64;
     class function IntField(Fields: TJSONObject; const AKey: string): Integer;
     class function BoolField(Fields: TJSONObject; const AKey: string): Boolean;
+    class function RequiredStrField(Fields: TJSONObject; const AKey: string): string;
+    class function RequiredIntField(Fields: TJSONObject; const AKey: string): Integer;
     class function WrapValue(const AValue: string): TJSONObject; overload;
     class function WrapValue(AValue: Int64): TJSONObject; overload;
     class function WrapValue(AValue: Integer): TJSONObject; overload;
@@ -83,10 +86,13 @@ type
     function DocUrl(const ACollection, ADocId: string): string;
     function QueryUrl(const ACollection: string): string;
     function AuthHeaders: TNetHeaders;
-    function FirestoreGet(const AUrl: string): TJSONObject;
     function FirestorePatch(const AUrl: string; ABody: TJSONObject): TJSONObject;
     function FirestoreQuery(const ACollection: string;
       AQuery: TJSONObject): TJSONArray;
+  protected
+    function FirestoreGet(const AUrl: string): TJSONObject; virtual;
+    function FirestorePatchWithPrecondition(const AUrl, AUpdateTime: string;
+      ABody: TJSONObject): TJSONObject; virtual;
   public
     constructor Create(const AConfig: TFirebaseConfig);
     destructor Destroy; override;
@@ -235,6 +241,39 @@ begin
   Result := TJSONObject(LValue);
 end;
 
+function TFirebaseCommerceStorage.FirestorePatchWithPrecondition(
+  const AUrl, AUpdateTime: string; ABody: TJSONObject): TJSONObject;
+var
+  Response: IHTTPResponse;
+  BodyStream: TStringStream;
+  Url: string;
+begin
+  if AUpdateTime = '' then
+    raise EDeepBaseCommerceValidationError.Create('Firestore CAS 缺少 updateTime');
+  // currentDocument.updateTime 由服务端在写前校验：两次读之间文档被别的消费者改过，
+  // 前置条件落空返回 409/412，等价于 0 行命中。必须与成功显式区分，否则并发双花。
+  Url := AUrl + '?updateMask.fieldPaths=&currentDocument.updateTime=' +
+    TNetEncoding.URL.Encode(AUpdateTime);
+  BodyStream := TStringStream.Create(ABody.ToJSON, TEncoding.UTF8);
+  try
+    Response := FClient.Patch(Url, BodyStream, nil, AuthHeaders);
+  finally
+    BodyStream.Free;
+  end;
+  if (Response.StatusCode = 409) or (Response.StatusCode = 412) then
+    Exit(nil);
+  if Response.StatusCode >= 300 then
+    raise EDeepBaseCommerceError.CreateFmt('Firestore PATCH(CAS): %d',
+      [Response.StatusCode]);
+  var LValue := TJSONObject.ParseJSONValue(Response.ContentAsString(TEncoding.UTF8));
+  if not (LValue is TJSONObject) then
+  begin
+    LValue.Free;
+    Exit(nil);
+  end;
+  Result := TJSONObject(LValue);
+end;
+
 
 function TFirebaseCommerceStorage.FirestoreQuery(const ACollection: string;
   AQuery: TJSONObject): TJSONArray;
@@ -304,6 +343,32 @@ begin
       Exit(StrToIntDef(S, 0));
   end;
   Result := 0;
+end;
+
+class function TFirebaseFieldCodec.RequiredStrField(Fields: TJSONObject;
+  const AKey: string): string;
+var
+  Fld: TJSONObject;
+begin
+  if Fields.TryGetValue<TJSONObject>(AKey, Fld) and
+     Fld.TryGetValue<string>('stringValue', Result) then
+    Exit;
+  // 治理字段缺失/错型不能静默放宽设备上限与离线宽限（Top20 #08 P2 / H8）。
+  raise EDeepBaseCommerceValidationError.CreateFmt(
+    'entitlement 缺少必需字段 %s', [AKey]);
+end;
+
+class function TFirebaseFieldCodec.RequiredIntField(Fields: TJSONObject;
+  const AKey: string): Integer;
+var
+  Fld: TJSONObject;
+  S: string;
+begin
+  if Fields.TryGetValue<TJSONObject>(AKey, Fld) and
+     Fld.TryGetValue<string>('integerValue', S) then
+    Exit(StrToIntDef(S, 0));
+  raise EDeepBaseCommerceValidationError.CreateFmt(
+    'entitlement 缺少必需字段 %s', [AKey]);
 end;
 
 class function TFirebaseFieldCodec.BoolField(Fields: TJSONObject;
@@ -382,6 +447,7 @@ end;
 
 class function TFirebaseFieldCodec.ParseOrder(Fields: TJSONObject): TCommerceOrderData;
 begin
+  Result := Default(TCommerceOrderData);
   Result.OrderId := StrField(Fields, 'order_id');
   Result.UserId := StrField(Fields, 'user_id');
   Result.AppId := StrField(Fields, 'app_id');
@@ -390,6 +456,8 @@ begin
   Result.Title := StrField(Fields, 'title');
   Result.AmountMinor := Int64Field(Fields, 'amount_minor');
   Result.Currency := StrField(Fields, 'currency');
+  // 缺 status 与未知值都不能落 cosCreated：支付/退款守卫依赖这个终态分支。
+  Result.Status := OrderStatusFromString(StrField(Fields, 'status'));
   Result.CreatedAtISO := StrField(Fields, 'created_at');
   Result.PaidAtISO := StrField(Fields, 'paid_at');
 end;
@@ -427,6 +495,7 @@ end;
 
 class function TFirebaseFieldCodec.ParseEntitlement(Fields: TJSONObject): TCommerceEntitlementData;
 begin
+  Result := Default(TCommerceEntitlementData);
   Result.EntitlementId := StrField(Fields, 'entitlement_id');
   Result.UserId := StrField(Fields, 'user_id');
   Result.AppId := StrField(Fields, 'app_id');
@@ -437,6 +506,10 @@ begin
   Result.ValidUntilISO := StrField(Fields, 'valid_until');
   Result.RemainingQuota := IntField(Fields, 'remaining_quota');
   Result.SourceOrderId := StrField(Fields, 'source_order_id');
+  Result.Tier := RequiredStrField(Fields, 'tier');
+  Result.MaxDevices := RequiredIntField(Fields, 'max_devices');
+  Result.OfflineGraceDays := RequiredIntField(Fields, 'offline_grace_days');
+  Result.LastValidatedISO := RequiredStrField(Fields, 'last_validated');
 end;
 
 { Record serializers }
@@ -518,6 +591,10 @@ begin
   Result.AddPair('valid_until', WrapValue(AEntitlement.ValidUntilISO));
   Result.AddPair('remaining_quota', WrapValue(AEntitlement.RemainingQuota));
   Result.AddPair('source_order_id', WrapValue(AEntitlement.SourceOrderId));
+  Result.AddPair('tier', WrapValue(AEntitlement.Tier));
+  Result.AddPair('max_devices', WrapValue(AEntitlement.MaxDevices));
+  Result.AddPair('offline_grace_days', WrapValue(AEntitlement.OfflineGraceDays));
+  Result.AddPair('last_validated', WrapValue(AEntitlement.LastValidatedISO));
 end;
 
 { ICommerceStorage implementation }
@@ -893,17 +970,19 @@ function TFirebaseCommerceStorage.ConsumeEntitlement(const AEntitlementId: strin
 var
   Doc: TJSONObject;
   Fields: TJSONObject;
+  Body, NewFields, Patched: TJSONObject;
+  UpdateTime: string;
   NewQuota: Integer;
-  Body: TJSONObject;
 begin
-  // NOTE: Firestore REST API does not support atomic read-modify-write transactions.
-  // For production, use the backend HTTP adapter (TDeepKitSafeClient) which can run
-  // Firestore transactions server-side. This implementation is safe for single-instance
-  // deployments but may race under concurrent consumers.
+  Result := False;
   Doc := FirestoreGet(DocUrl('entitlements', AEntitlementId));
   if not Assigned(Doc) then
     Exit(False);
   try
+    // updateTime 是服务端 CAS 的版本守卫。文档没带版本的旧数据不能参与原子扣减。
+    if not Doc.TryGetValue<string>('updateTime', UpdateTime) or
+       (UpdateTime = '') then
+      Exit(False);
     Fields := TFirebaseFieldCodec.ExtractFields(Doc);
     if not Assigned(Fields) then
       Exit(False);
@@ -912,7 +991,6 @@ begin
     if AEntitlement.Status <> cesActive then
       Exit(False);
 
-    // Unlimited quota (-1): skip deduction, always succeed
     if AEntitlement.RemainingQuota < 0 then
       Exit(True);
 
@@ -923,28 +1001,28 @@ begin
   end;
 
   NewQuota := AEntitlement.RemainingQuota - ACount;
-
+  // 额度与终态在同一次带前置条件的写里提交：拆成两次会留下中间态，
+  // 且第二次写没有版本守卫。前置条件落空 = 0 行命中，必须对外失败。
+  NewFields := TJSONObject.Create;
+  NewFields.AddPair('remaining_quota',
+    TFirebaseFieldCodec.WrapValue(NewQuota));
+  if NewQuota = 0 then
+    NewFields.AddPair('status', TFirebaseFieldCodec.WrapValue('consumed'));
   Body := TJSONObject.Create;
-  Body.AddPair('fields', TJSONObject.Create
-    .AddPair('remaining_quota', TFirebaseFieldCodec.WrapValue(NewQuota)));
+  Body.AddPair('fields', NewFields);
   try
-    FirestorePatch(DocUrl('entitlements', AEntitlementId), Body);
+    Patched := FirestorePatchWithPrecondition(
+      DocUrl('entitlements', AEntitlementId), UpdateTime, Body);
   finally
     Body.Free;
   end;
+  if not Assigned(Patched) then
+    Exit(False);
+  Patched.Free;
+
   AEntitlement.RemainingQuota := NewQuota;
   if NewQuota = 0 then
-  begin
     AEntitlement.Status := cesConsumed;
-    Body := TJSONObject.Create;
-    Body.AddPair('fields', TJSONObject.Create
-      .AddPair('status', TFirebaseFieldCodec.WrapValue('consumed')));
-    try
-      FirestorePatch(DocUrl('entitlements', AEntitlementId), Body);
-    finally
-      Body.Free;
-    end;
-  end;
   Result := True;
 end;
 
