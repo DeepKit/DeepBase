@@ -176,11 +176,15 @@ var
 begin
   Arr := TJSONArray.Create;
   try
+    // RTL 的 TJSONNumber.Create(Double) 走 FloatToJson(Precision=15)，会把
+    // 333333333.33333329 先截成 333333333.333333，信息在进入 Canonicalize 前就丢了。
+    // RFC 8785 官方向量必须用原文字符串构造，才测得到 16 位的最短往返表示。
+    Arr.AddElement(TJSONNumber.Create('333333333.33333329'));
     Arr.AddElement(TJSONNumber.Create(1E30));
     Arr.AddElement(TJSONNumber.Create(4.50));
     Arr.AddElement(TJSONNumber.Create(2E-3));
     Arr.AddElement(TJSONNumber.Create(0.000000000000000000000000001));
-    Assert.AreEqual('[1e+30,4.5,0.002,1e-27]',
+    Assert.AreEqual('[333333333.3333333,1e+30,4.5,0.002,1e-27]',
       TJsonCanonicalizer.Canonicalize(Arr));
   finally
     Arr.Free;

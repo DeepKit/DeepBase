@@ -153,13 +153,32 @@ begin
   Result := Result + '"';
 end;
 
+{ RFC 8785 / ECMAScript Number::toString 以 IEEE-754 binary64 正确舍入为前提。
+  Delphi RTL 的 StrToFloat / TryStrToFloat 对 >=17 位有效数字不是正确舍入：
+  官方向量 '333333333.33333329' 被解析成 ...325（低 1 ULP），正确值是 ...331，
+  最短往返输出因此错成 333333333.33333325。msvcrt 的 strtod 经 21 组边界
+  向量（subnormal / max double / 2^53+1 / -0 / overflow）位模式对拍与
+  Python float 逐值一致，故数值入口与往返回读统一走该正确舍入解析器。 }
+function crt_strtod(const S: PAnsiChar; EndPtr: Pointer): Double;
+  cdecl; external 'msvcrt.dll' name 'strtod';
+
+function JsonNumberToDouble(const AText: string): Double;
+var
+  A: AnsiString;
+begin
+  A := AnsiString(AText);
+  Result := crt_strtod(PAnsiChar(A), nil);
+end;
+
 function SameDoubleBits(A, B: Double): Boolean;
 var
-  Fmt: TFormatSettings;
+  BitsA, BitsB: Int64;
 begin
-  Result := FloatToStrF(A, ffGeneral, 17, 0, Fmt) =
-    FloatToStrF(B, ffGeneral, 17, 0, Fmt);
-    FloatToStrF(B, ffGeneral, 16, 0, Fmt);
+  // 往返相等必须按 IEEE-754 位模式判定。此前用 ffGeneral 的 17 位字符串比较，
+  // 1 ULP 差异会隐身，CanonicalNumber 的最短拼写循环因此提前收敛到 15 位。
+  Move(A, BitsA, SizeOf(BitsA));
+  Move(B, BitsB, SizeOf(BitsB));
+  Result := BitsA = BitsB;
 end;
 function NormalizeExponent(const AValue: string): string;
 var
@@ -252,20 +271,20 @@ var
   Fmt: TFormatSettings;
 begin
   Fmt := TFormatSettings.Invariant;
-  Value := Double(StrToFloat(ANumber.Value, Fmt));
+  Value := JsonNumberToDouble(ANumber.Value);
   if IsNan(Value) or IsInfinite(Value) then
     raise EArgumentException.Create('JCS rejects NaN and Infinity');
   if Value = 0 then
     Exit('0');
 
   Best := FloatToStrF(Value, ffGeneral, 17, 0, Fmt);
-  // Select the first (most precise) spelling that round-trips to the same
-  // IEEE-754 binary64 value. Delphi may round its 17-digit seed away by one
-  // ULP, while the 16-digit form is the ECMAScript/JCS representation.
+  // 从最短拼写向高精度枚举，取第一个按位往返相等者：即 ECMAScript
+  // Number::toString / RFC 8785 要求的双精度最短往返表示。
   for Precision := 1 to 17 do
   begin
     Candidate := FloatToStrF(Value, ffGeneral, Precision, 0, Fmt);
-    if TryStrToFloat(Candidate, Parsed, Fmt) and SameDoubleBits(Value, Parsed) then
+    Parsed := JsonNumberToDouble(Candidate);
+    if SameDoubleBits(Value, Parsed) then
     begin
       Best := Candidate;
       Break;

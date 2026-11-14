@@ -30,8 +30,8 @@ import sys
 # ---- 权威向量（来源：Tests/Test.DeepBase.Config.Upload.pas 既有断言）----
 # V1: 键排序 + 转义。Delphi 输入 z = 'line'#10'quote"slash\'（换行+引号+反斜杠）
 V1_DELPHI_EXPECT = '{"a":1,"z":"line\\nquote\\"slash\\\\"}'
-# V2: RFC 8785 数字规范。Delphi 输入 [333333333.333333, 1e30, 4.50, 2e-3, 1e-27]
-V2_DELPHI_EXPECT = "[333333333.333333,1e+30,4.5,0.002,1e-27]"
+# V2: RFC 8785 数字规范。Delphi 输入 [333333333.33333329, 1e30, 4.50, 2e-3, 1e-27]
+V2_DELPHI_EXPECT = "[333333333.3333333,1e+30,4.5,0.002,1e-27]"
 # V3: SHA-256 已知向量。Delphi 输入 {"a":1,"b":2}
 V3_DELPHI_SHA256 = "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777"
 
@@ -66,7 +66,7 @@ def main() -> int:
             print("  V1 PASS")
 
         # V2
-        c2 = jcs.canonicalize([333333333.333333, 1e30, 4.50, 2e-3, 1e-27]).decode()
+        c2 = jcs.canonicalize([333333333.33333329, 1e30, 4.50, 2e-3, 1e-27]).decode()
         print(f"V2 python : {c2!r}")
         print(f"V2 delphi : {V2_DELPHI_EXPECT!r}")
         if c2 != V2_DELPHI_EXPECT:
