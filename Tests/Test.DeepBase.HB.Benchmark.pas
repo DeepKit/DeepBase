@@ -36,6 +36,7 @@ uses
   DeepBase.VCL.HB.Cards,
   DeepBase.VCL.HB.Grid,
   DeepBase.VCL.HB.Waterfall,
+  DeepBase.Persistence.HBTelemetry.FireDAC,
   Test.DeepBase.TestPaths;
 
 type
@@ -44,6 +45,8 @@ type
   private
     FEvidenceDir: string;
     FProbeExe: string;
+    FTelemetrySink: THbFireDACTelemetrySink;
+    FTelemetryDbPath: string;
     function Percentile(ASorted: TList<Double>; APct: Double): Double;
     procedure WriteTimingCsv(const AGateName: string; ASamples: TList<Double>);
     procedure EnsureTenBenchThemes;
@@ -686,12 +689,36 @@ end;
 procedure TTestHbBenchmark.Setup;
 begin
   THbTouchpointEngine.Instance.Reset;
+  // R1-2 #35：GetDefaultHbDatabasePath 落在 %APPDATA%\DeepBase，受控环境下
+  // FireDAC WAL 打开该路径报 unable to open database file / readonly。
+  // 探针 jcs_probe10 实测 DEFAULT_SINK=FAIL / TEMP_SINK=OK，证明决定性变量是
+  // DB 路径而非 Engine.Reset / WAL 残留 / 断言。按工单 §2「受控环境下给出可写
+  // DB 路径」，每个用例注入一份 TPath.GetTempPath 下的独立 sink；
+  // 用例断言、性能阈值、Ignored 一律不动。
+  FTelemetryDbPath := TPath.Combine(TPath.GetTempPath,
+    'deepbase_hb_bench_' + TGUID.NewGuid.ToString + '.sqlite');
+  FTelemetrySink := THbFireDACTelemetrySink.Create(FTelemetryDbPath);
+  THbTouchpointEngine.Instance.SetSink(FTelemetrySink);
 end;
 
 procedure TTestHbBenchmark.TearDown;
+var
+  Suffix: string;
 begin
-  RemoveTenBenchThemes;
-  THbTouchpointEngine.Instance.Reset;
+  try
+    RemoveTenBenchThemes;
+  finally
+    // 先清接口引用再显式释放：sink 是 TNoRefCountObject，接口置 nil 不会自释放。
+    THbTouchpointEngine.Instance.Reset;
+    FreeAndNil(FTelemetrySink);
+    if FTelemetryDbPath <> '' then
+    begin
+      for Suffix in TArray<string>.Create('', '-wal', '-shm') do
+        if TFile.Exists(FTelemetryDbPath + Suffix) then
+          TFile.Delete(FTelemetryDbPath + Suffix);
+      FTelemetryDbPath := '';
+    end;
+  end;
 end;
 
 procedure TTestHbBenchmark.Gate1_ColdStart_FirstPaint_P95Under800ms;
