@@ -210,10 +210,16 @@ begin
     end;
   end;
 
-  if Success then
-    FCurrentThemeName := ActiveThemeName
-  else
-    FCurrentThemeName := FPendingThemeName;
+  // CurrentThemeName 的契约是「已应用的主题名」（见 Tests/Test.DeepBase.Theme.pas
+  // Test_SavedTheme_Persists：ApplyTheme(X) 后 CurrentThemeName 必须等于 X）。
+  // 平台回传的 ActiveThemeName 是平台侧的模式/实际生效名（如 'system'、'Windows'），
+  // 与用户传入的主题名不在同一命名空间；此前 Success 时用它覆盖，导致
+  // ApplyTheme('Windows11Dark') 后读到 'system'（R1-2 #46）。
+  // 平台应用失败只影响是否真正换肤，不改变「当前记录的主题名」这一元数据语义。
+  FCurrentThemeName := FPendingThemeName;
+  if (not Success) and IsLoggerInitialized then
+    Logger.Error('Theme platform apply did not take effect; requested=' +
+      FPendingThemeName + ' platform=' + ActiveThemeName);
   DoThemeChanged;
 end;
 
@@ -251,14 +257,14 @@ begin
   if ActualTheme = '' then
     ActualTheme := 'Windows';
 
-  if Assigned(FPlatformThemeExists) then
-  begin
-    try
-      if not FPlatformThemeExists(ActualTheme) then
-        ActualTheme := 'Windows';
-    except
+  // R1-2 #46：只问平台会把「缓存/DB 中登记、但平台样式表里没有」的合法主题名
+  // （如 Windows11Dark）误判成无效并降级为 'Windows'。IsThemeAvailable 已实现
+  // 「缓存命中 OR 平台存在」的完整语义，直接复用，避免两处判定漂移。
+  try
+    if not IsThemeAvailable(ActualTheme) then
       ActualTheme := 'Windows';
-    end;
+  except
+    ActualTheme := 'Windows';
   end;
 
   TMonitor.Enter(FLock);
