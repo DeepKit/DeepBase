@@ -67,7 +67,8 @@ implementation
 uses
   System.SysUtils,
   System.IOUtils,
-  Winapi.Windows;
+  Winapi.Windows,
+  Test.DeepBase.TestPaths;
 
 { TTestPluginUnloadOrderA206 }
 
@@ -107,11 +108,10 @@ end;
 
 function TTestPluginUnloadOrderA206.FixtureBplPath: string;
 begin
-  // Committed real fixture package (same file as the D2 end-to-end suite);
-  // runners execute with the repo root as working directory.
-  Result := TPath.GetFullPath(
-    TPath.Combine('Tests' + TPath.DirectorySeparatorChar + 'Regression',
-    'R7P4Probe.bpl'));
+  // 相对 exe / 工程根解析，不依赖进程 cwd：fixture 是受控入库资产（tracked
+  // binary fixture），随任意工作树一并部署，故隔离 --detach worktree 下同样
+  // 可达。单一路径、无 fallback 链。
+  Result := TTestPaths.RepoPath('Tests\Regression\R7P4Probe.bpl');
 end;
 
 procedure TTestPluginUnloadOrderA206.Test_UnloadAll_EmptyManager_FiresNoCallbacks;
@@ -149,16 +149,16 @@ begin
     Assert.IsFalse(Mgr.LoadPlugin(BadPath));
     Assert.AreEqual(0, Mgr.PluginCount);
 
-    if TFile.Exists(FixtureBplPath) then
-    begin
-      // Rooted at FTempDir, the out-of-tree fixture must be refused by the
-      // path gate (the signature-gate refusal is pinned by
-      // Test.DeepBase.PluginBplUnload). Both are pre-BPL early Exits through
-      // the same finally block.
-      Assert.IsFalse(Mgr.LoadPlugin(FixtureBplPath),
-        'out-of-tree BPL must be rejected by the path gate');
-      Assert.AreEqual(0, Mgr.PluginCount);
-    end;
+    // Rooted at FTempDir, the out-of-tree fixture must be refused by the
+    // path gate (the signature-gate refusal is pinned by
+    // Test.DeepBase.PluginBplUnload). Both are pre-BPL early Exits through
+    // the same finally block.
+    // 断言无条件执行：fixture 受控入库，缺失即为部署缺口，不得条件跳过。
+    Assert.IsTrue(TFile.Exists(FixtureBplPath),
+      'fixture BPL missing: ' + FixtureBplPath);
+    Assert.IsFalse(Mgr.LoadPlugin(FixtureBplPath),
+      'out-of-tree BPL must be rejected by the path gate');
+    Assert.AreEqual(0, Mgr.PluginCount);
 
     // Repeated unload against an empty registry must not AV or fire callbacks
     Mgr.OnPluginUnloaded := OnUnloaded;
@@ -207,11 +207,9 @@ begin
   // still mapped, and only then is the package unloaded. Memory pressure
   // after unload turns a stray finalizer into an immediate AV.
   BplPath := FixtureBplPath;
-  if not TFile.Exists(BplPath) then
-  begin
-    Assert.IsFalse(TFile.Exists(BplPath), 'fixture-skipped');
-    Exit;
-  end;
+  // fixture 是受控入库资产，必须在任意工作树可达；缺失即为真实缺陷，
+  // 不得静默 Exit 伪装成绿灯（那正是「小面绿/全量红」的掩盖机制）。
+  Assert.IsTrue(TFile.Exists(BplPath), 'fixture BPL missing: ' + BplPath);
 
   Handle := LoadPackage(BplPath);
   Assert.IsTrue(Handle <> 0, 'LoadPackage must return a real module handle');

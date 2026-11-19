@@ -62,7 +62,8 @@ implementation
 
 uses
   System.SysUtils, System.IOUtils, Winapi.Windows,
-  DeepBase.Plugin, DeepBase.PluginManager;
+  DeepBase.Plugin, DeepBase.PluginManager,
+  Test.DeepBase.TestPaths;
 
 type
   TProbeAddFunc = function(A, B: Integer): Integer; stdcall;
@@ -70,11 +71,10 @@ type
 
 function TPluginBplUnloadTests.FixtureBplPath: string;
 begin
-  // Test runners execute with the repo root as working directory
-  // (same convention as the HB benchmark evidence/probe paths).
-  Result := TPath.GetFullPath(
-    TPath.Combine('Tests' + TPath.DirectorySeparatorChar + 'Regression',
-    'R7P4Probe.bpl'));
+  // 相对 exe / 工程根解析，不依赖进程 cwd：fixture 是受控入库资产（tracked
+  // binary fixture），随任意工作树一并部署，故隔离 --detach worktree 下同样
+  // 可达。单一路径、无 fallback 链。
+  Result := TTestPaths.RepoPath('Tests\Regression\R7P4Probe.bpl');
 end;
 
 function TPluginBplUnloadTests.TryExclusiveOpen(const APath: string;
