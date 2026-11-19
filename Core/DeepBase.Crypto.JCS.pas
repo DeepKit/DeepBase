@@ -6,9 +6,9 @@
   79.protocol §13：所有制品（参数、规则、DSL、JS、DLL、PluginHost、EXE）
   的统一 Manifest 使用同一 JCS 规范化后再签名/哈希，保证跨实现一致性。
 
-  本单元由 Features/DeepBase.Config.Upload.pas 的 TJsonCanonicalizer 及辅助
-  函数 1:1 抽离而来，保持行为不变（勿在本单元做行为重构；如需修改请先改
-  测试基线）。
+  本单元是 RFC 8785 JCS 的唯一真相源。此前 Features/DeepBase.Config.Upload.pas
+  持有同一份实现的副本（双实现 SSOT 漂移面），已收敛为 uses 引用本单元：
+  不留兼容层、不留双写。
   ============================================================================ }
 
 interface
@@ -82,16 +82,39 @@ end;
   官方向量 '333333333.33333329' 被解析成 ...325（低 1 ULP），正确值是 ...331，
   最短往返输出因此错成 333333333.33333325。msvcrt 的 strtod 经 21 组边界
   向量（subnormal / max double / 2^53+1 / -0 / overflow）位模式对拍与
-  Python float 逐值一致，故数值入口与往返回读统一走该正确舍入解析器。 }
-function crt_strtod(const S: PAnsiChar; EndPtr: Pointer): Double;
-  cdecl; external 'msvcrt.dll' name 'strtod';
+  Python float 逐值一致，故数值入口与往返回读统一走该正确舍入解析器。
+
+  locale 加固（R2-7）：数值入口不再依赖进程/线程的运行时 locale。裸 strtod
+  的小数点语义由 CRT 依 LC_NUMERIC 决定，属于「读全局可变状态」——它在不同
+  区域设置下的行为不是本单元可证明的性质。改用 _strtod_l + 显式创建的
+  C locale（_create_locale(LC_ALL, 'C')）在数值入口前置锁定十进制点语义：
+  与运行时 locale 完全解耦，且只依赖 msvcrt 的 _l 族接口，不引入任何平台
+  fallback、条件编译分支或第二套解析器。}
+function crt_create_locale(Category: Integer; const LocaleName: PAnsiChar): Pointer;
+  cdecl; external 'msvcrt.dll' name '_create_locale';
+
+procedure crt_free_locale(Locale: Pointer);
+  cdecl; external 'msvcrt.dll' name '_free_locale';
+
+function crt_strtod_l(const S: PAnsiChar; EndPtr: Pointer; Locale: Pointer): Double;
+  cdecl; external 'msvcrt.dll' name '_strtod_l';
+
+const
+  { LC_ALL = 0, LC_NUMERIC = 1（msvcrt 分类常量）。 }
+  CRT_LC_ALL = 0;
+
+var
+  { 显式 C locale：数值入口唯一的小数点语义来源。
+    单元初始化时创建、finalization 时释放，生命周期覆盖所有调用点。 }
+  GCNumericLocale: Pointer = nil;
 
 function JsonNumberToDouble(const AText: string): Double;
 var
   A: AnsiString;
 begin
   A := AnsiString(AText);
-  Result := crt_strtod(PAnsiChar(A), nil);
+  // 前置固定十进制点语义：使用显式 C locale 解析，不读运行时 locale。
+  Result := crt_strtod_l(PAnsiChar(A), nil, GCNumericLocale);
 end;
 
 function SameDoubleBits(A, B: Double): Boolean;
@@ -324,5 +347,21 @@ class function TJsonCanonicalizer.Sha256(AValue: TJSONValue): string;
 begin
   Result := THashUtils.SHA256(Canonicalize(AValue));
 end;
+
+initialization
+  // 数值入口的十进制点语义在此显式锁定为 C locale：_create_locale 失败
+  // （本机 msvcrt 必提供 'C'）即抛错，绝不降级到「读运行时 locale」——
+  // 那会让数值结果取决于调用方的区域设置。
+  GCNumericLocale := crt_create_locale(CRT_LC_ALL, 'C');
+  if GCNumericLocale = nil then
+    raise EArgumentException.Create(
+      'JCS requires an explicit C locale for numeric parsing');
+
+finalization
+  if GCNumericLocale <> nil then
+  begin
+    crt_free_locale(GCNumericLocale);
+    GCNumericLocale := nil;
+  end;
 
 end.

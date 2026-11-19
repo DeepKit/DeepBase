@@ -13,7 +13,8 @@ uses
   System.Generics.Collections,
   System.Net.URLClient,
   DeepBase.Net.Transport,
-  DeepBase.Config.Upload;
+  DeepBase.Config.Upload,
+  DeepBase.Crypto.JCS;
 
 type
   TFakeConfigTransport = class(TInterfacedObject, IDeepBaseHttpTransport)
@@ -48,6 +49,7 @@ type
     [TearDown] procedure TearDown;
     [Test] procedure Canonicalize_SortsKeysAndEscapes;
     [Test] procedure Canonicalize_Rfc8785NumberVector;
+    [Test] procedure Canonicalize_Rfc8785NumberVector_UnderNonCLocale;
     [Test] procedure Canonicalize_RejectsInvalidUnicode;
     [Test] procedure Sha256_KnownVector;
     [Test] procedure Upload_UsesCanonicalBodyAndStableIdempotencyKey;
@@ -58,6 +60,15 @@ type
   end;
 
 implementation
+
+{ msvcrt locale 控制：用于把进程切到非 C locale，验证 JCS 数值入口的
+  十进制点语义与运行时 locale 解耦。LC_ALL=0 / LC_NUMERIC=1。 }
+function crt_setlocale(Category: Integer; const LocaleName: PAnsiChar): PAnsiChar;
+  cdecl; external 'msvcrt.dll' name 'setlocale';
+
+const
+  CRT_LC_ALL = 0;
+  CRT_LC_NUMERIC = 1;
 
 { TFakeConfigTransport }
 
@@ -188,6 +199,51 @@ begin
       TJsonCanonicalizer.Canonicalize(Arr));
   finally
     Arr.Free;
+  end;
+end;
+
+procedure TConfigUploadTests.Canonicalize_Rfc8785NumberVector_UnderNonCLocale;
+var
+  Arr: TJSONArray;
+  Saved: PAnsiChar;
+  Switched: Boolean;
+begin
+  // 把进程切到非 C locale（逗号小数点的德语区域），再断言 17 位官方向量
+  // 仍输出 333333333.3333333：JCS 数值入口必须用显式 C locale 解析，
+  // 不得读运行时 locale。这一条钉住的是「不依赖运行时 locale」这一性质
+  // 本身 —— 无论 CRT 在该 locale 下是否恰好仍接受 '.'，数值结果都不得
+  // 随之变化。
+  Saved := crt_setlocale(CRT_LC_ALL, 'C');
+  try
+    Switched := crt_setlocale(CRT_LC_NUMERIC, 'German_Germany.1252') <> nil;
+    try
+      if not Switched then
+      begin
+        // 本机 msvcrt 不提供该 locale 名时无法构造非 C 前提，
+        // 不得把「没测到」伪装成绿灯 —— 明确失败。
+        Assert.IsTrue(Switched,
+          'non-C locale must be available to exercise the locale guard');
+        Exit;
+      end;
+
+      Arr := TJSONArray.Create;
+      try
+        Arr.AddElement(TJSONNumber.Create('333333333.33333329'));
+        Arr.AddElement(TJSONNumber.Create(1E30));
+        Arr.AddElement(TJSONNumber.Create(4.50));
+        Arr.AddElement(TJSONNumber.Create(2E-3));
+        Arr.AddElement(TJSONNumber.Create(0.000000000000000000000000001));
+        Assert.AreEqual('[333333333.3333333,1e+30,4.5,0.002,1e-27]',
+          TJsonCanonicalizer.Canonicalize(Arr));
+      finally
+        Arr.Free;
+      end;
+    finally
+      crt_setlocale(CRT_LC_ALL, 'C');
+    end;
+  finally
+    if Saved <> nil then
+      crt_setlocale(CRT_LC_ALL, Saved);
   end;
 end;
 
