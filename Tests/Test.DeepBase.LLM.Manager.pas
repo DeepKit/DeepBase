@@ -21,7 +21,6 @@ uses
   System.Variants,
   System.Classes,
   System.Generics.Collections,
-  Data.DB,
   DeepBase.LLM,
   DeepBase.LLM.Manager;
 
@@ -90,7 +89,7 @@ type
   end;
 
   /// <summary>
-  /// Records every Execute/OpenDataSet/ExecuteScalar SQL call. Used by
+  /// Records every Execute/OpenRows/ExecuteScalar SQL call. Used by
   /// TTestLLMManagerBatchOps to assert SetProductionVersion issues a single
   /// atomic UPDATE and DeleteVersions collapses to a single DELETE + IN.
   /// </summary>
@@ -110,8 +109,8 @@ type
     function IsConnected: Boolean;
     function TableExists(const TableName: string): Boolean;
     function TableHasColumn(const TableName, ColumnName: string): Boolean;
-    function OpenDataSet(const SQL: string;
-      const Params: array of TLLMStorageParam): TDataSet;
+    function OpenRows(const SQL: string;
+      const Params: array of TLLMStorageParam): ILLMRowSet;
     function Execute(const SQL: string;
       const Params: array of TLLMStorageParam): Integer;
     function ExecuteScalar(const SQL: string;
@@ -141,7 +140,6 @@ type
 implementation
 
 uses
-  Datasnap.DBClient,
   FireDAC.Comp.Client,
   DeepBase.Persistence.LLM.FireDAC,
   DeepBase.Exceptions;
@@ -152,8 +150,8 @@ type
     function IsConnected: Boolean;
     function TableExists(const TableName: string): Boolean;
     function TableHasColumn(const TableName, ColumnName: string): Boolean;
-    function OpenDataSet(const SQL: string;
-      const Params: array of TLLMStorageParam): TDataSet;
+    function OpenRows(const SQL: string;
+      const Params: array of TLLMStorageParam): ILLMRowSet;
     function Execute(const SQL: string;
       const Params: array of TLLMStorageParam): Integer;
     function ExecuteScalar(const SQL: string;
@@ -177,10 +175,10 @@ begin
   Result := False;
 end;
 
-function TMockDisconnectedLLMStorage.OpenDataSet(const SQL: string;
-  const Params: array of TLLMStorageParam): TDataSet;
+function TMockDisconnectedLLMStorage.OpenRows(const SQL: string;
+  const Params: array of TLLMStorageParam): ILLMRowSet;
 begin
-  raise EInvalidOperationException.Create('OpenDataSet should not be called for disconnected storage');
+  raise EInvalidOperationException.Create('OpenRows should not be called for disconnected storage');
 end;
 
 function TMockDisconnectedLLMStorage.Execute(const SQL: string;
@@ -239,16 +237,11 @@ begin
   Result := True;
 end;
 
-function TRecordingLLMStorage.OpenDataSet(const SQL: string;
-  const Params: array of TLLMStorageParam): TDataSet;
+function TRecordingLLMStorage.OpenRows(const SQL: string;
+  const Params: array of TLLMStorageParam): ILLMRowSet;
 begin
   FSQLCalls.Add(SQL);
-  // Initialize's LoadCategories / LoadMetaPrompts / LoadPrompts need a TDataSet,
-  // but for our batch-ops tests we never iterate the result — we only care that
-  // GetPrompt returns the seeded prompt from the cache, which we bypass by
-  // seeding the cache directly via the test accessor. Return an empty dataset
-  // to satisfy the caller.
-  Result := TClientDataSet.Create(nil);
+  Result := TEmptyLLMRowSet.Create;
 end;
 
 function TRecordingLLMStorage.Execute(const SQL: string;

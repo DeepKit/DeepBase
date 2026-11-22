@@ -15,7 +15,6 @@ uses
   System.SysUtils,
   System.JSON,
   System.Generics.Collections,
-  Data.DB,
   DeepBase.LLM.Types;
 
 // ============================================================================
@@ -50,20 +49,20 @@ function DeepBaseTableExists(const Storage: ILLMStorage;
   const TableName: string): Boolean;
 function DeepBaseTableHasColumn(const Storage: ILLMStorage;
   const TableName, ColumnName: string): Boolean;
-function QueryFieldString(Query: TDataSet; const FieldName: string;
+function QueryFieldString(const Row: ILLMRowSet; const FieldName: string;
   const DefaultValue: string = ''): string;
-function QueryFieldInteger(Query: TDataSet; const FieldName: string;
+function QueryFieldInteger(const Row: ILLMRowSet; const FieldName: string;
   DefaultValue: Integer = 0): Integer;
-function QueryFieldBoolean(Query: TDataSet; const FieldName: string;
+function QueryFieldBoolean(const Row: ILLMRowSet; const FieldName: string;
   DefaultValue: Boolean = False): Boolean;
-function QueryFieldFloat(Query: TDataSet; const FieldName: string;
+function QueryFieldFloat(const Row: ILLMRowSet; const FieldName: string;
   DefaultValue: Double = 0): Double;
-function QueryFieldDateTime(Query: TDataSet; const FieldName: string): TDateTime;
+function QueryFieldDateTime(const Row: ILLMRowSet; const FieldName: string): TDateTime;
 function GetLLMConfigTableName(const Storage: ILLMStorage): string;
 function GetLLMCallsSelectSQL(const Storage: ILLMStorage;
   const ConfigName: string): string;
-procedure LoadConfigFromQuery(Query: TDataSet; const Storage: ILLMStorage;
-  var Config: TLLMConfig);
+procedure LoadConfigFromRow(const Row: ILLMRowSet; const Storage: ILLMStorage;
+  out Config: TLLMConfig);
 
 // ============================================================================
 // L3/Proxy config — TLLMConfigStore
@@ -137,82 +136,33 @@ begin
   Result := Assigned(Storage) and Storage.TableHasColumn(TableName, ColumnName);
 end;
 
-function QueryFieldString(Query: TDataSet; const FieldName: string;
+function QueryFieldString(const Row: ILLMRowSet; const FieldName: string;
   const DefaultValue: string): string;
-var
-  Field: TField;
 begin
-  Result := DefaultValue;
-  Field := Query.FindField(FieldName);
-  if Assigned(Field) and not Field.IsNull then
-    Result := Field.AsString;
+  Result := Row.GetString(FieldName, DefaultValue);
 end;
 
-function QueryFieldInteger(Query: TDataSet; const FieldName: string;
+function QueryFieldInteger(const Row: ILLMRowSet; const FieldName: string;
   DefaultValue: Integer): Integer;
-var
-  Field: TField;
 begin
-  Result := DefaultValue;
-  Field := Query.FindField(FieldName);
-  if Assigned(Field) and not Field.IsNull then
-    Result := Field.AsInteger;
+  Result := Row.GetInteger(FieldName, DefaultValue);
 end;
 
-function QueryFieldBoolean(Query: TDataSet; const FieldName: string;
+function QueryFieldBoolean(const Row: ILLMRowSet; const FieldName: string;
   DefaultValue: Boolean): Boolean;
-var
-  Field: TField;
-  Value: string;
 begin
-  Result := DefaultValue;
-  Field := Query.FindField(FieldName);
-  if not Assigned(Field) or Field.IsNull then
-    Exit;
-
-  try
-    Result := Field.AsBoolean;
-    Exit;
-  except
-    // Some SQLite/FireDAC field mappings reject AsBoolean for INTEGER/TEXT.
-  end;
-
-  try
-    Result := Field.AsInteger <> 0;
-    Exit;
-  except
-    Value := Trim(Field.AsString);
-  end;
-
-  Result := SameText(Value, 'true') or SameText(Value, 'yes') or
-    SameText(Value, 'y') or SameText(Value, 'on') or (Value = '1');
+  Result := Row.GetBoolean(FieldName, DefaultValue);
 end;
 
-function QueryFieldFloat(Query: TDataSet; const FieldName: string;
+function QueryFieldFloat(const Row: ILLMRowSet; const FieldName: string;
   DefaultValue: Double): Double;
-var
-  Field: TField;
 begin
-  Result := DefaultValue;
-  Field := Query.FindField(FieldName);
-  if Assigned(Field) and not Field.IsNull then
-    Result := Field.AsFloat;
+  Result := Row.GetFloat(FieldName, DefaultValue);
 end;
 
-function QueryFieldDateTime(Query: TDataSet; const FieldName: string): TDateTime;
-var
-  Field: TField;
+function QueryFieldDateTime(const Row: ILLMRowSet; const FieldName: string): TDateTime;
 begin
-  Result := 0;
-  Field := Query.FindField(FieldName);
-  if Assigned(Field) and not Field.IsNull then
-  begin
-    try
-      Result := Field.AsDateTime;
-    except
-      Result := 0;
-    end;
-  end;
+  Result := Row.GetDateTime(FieldName);
 end;
 
 function GetLLMConfigTableName(const Storage: ILLMStorage): string;
@@ -324,7 +274,7 @@ end;
 function TryLoadLLMApiKeyByName(const Storage: ILLMStorage;
   const ApiKeyName: string; out ApiKey: string): Boolean;
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   StoredApiKey: string;
 begin
   Result := False;
@@ -333,20 +283,16 @@ begin
     not DeepBaseTableExists(Storage, 'LLMApiKeys') then
     Exit;
 
-  Query := Storage.OpenDataSet(
+  Rows := Storage.OpenRows(
     'SELECT ApiKey FROM LLMApiKeys ' +
     'WHERE Name = :Name AND IsEnabled ' + IfThen(Storage.IsPostgreSQL, '= TRUE', '= 1') + ' ' +
     'ORDER BY IsDefault DESC, Id LIMIT 1',
     [LLMParam('Name', ApiKeyName)]);
-  try
-    if not Query.Eof then
-    begin
-      StoredApiKey := QueryFieldString(Query, 'ApiKey', '');
-      ApiKey := ResolveLLMCredentialOrRaw(StoredApiKey);
-      Result := True;
-    end;
-  finally
-    Query.Free;
+  if not Rows.Eof then
+  begin
+    StoredApiKey := Rows.GetString('ApiKey', '');
+    ApiKey := ResolveLLMCredentialOrRaw(StoredApiKey);
+    Result := True;
   end;
 end;
 
@@ -371,23 +317,18 @@ end;
 function ReadStoredApiKeyRefFromConfig(const Storage: ILLMStorage;
   const ConfigTable, ConfigName: string): string;
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
 begin
   Result := '';
   if not Assigned(Storage) or not Storage.IsConnected or
     not DeepBaseTableExists(Storage, ConfigTable) then
     Exit;
 
-  Query := Storage.OpenDataSet(
+  Rows := Storage.OpenRows(
     Format('SELECT * FROM %s WHERE Name = :Name', [ConfigTable]),
     [LLMParam('Name', ConfigName)]);
-  try
-    if not Query.Eof then
-      Result := QueryFieldString(Query, 'ApiKeyRef',
-        QueryFieldString(Query, 'ApiKey', ''));
-  finally
-    Query.Free;
-  end;
+  if not Rows.Eof then
+    Result := Rows.GetString('ApiKeyRef', Rows.GetString('ApiKey', ''));
 end;
 
 function PersistLLMApiKey(const Storage: ILLMStorage;
@@ -425,36 +366,32 @@ begin
   {$ENDIF}
 end;
 
-procedure LoadConfigFromQuery(Query: TDataSet; const Storage: ILLMStorage;
-  var Config: TLLMConfig);
+procedure LoadConfigFromRow(const Row: ILLMRowSet; const Storage: ILLMStorage;
+  out Config: TLLMConfig);
 var
   InputPricePer1M: Double;
   OutputPricePer1M: Double;
   StoredApiKey: string;
 begin
   Config.Init;
-  Config.Name := QueryFieldString(Query, 'Name', Config.Name);
+  Config.Name := Row.GetString('Name', Config.Name);
   Config.Provider := TLLMConfig.StrToProvider(
-    QueryFieldString(Query, 'ProviderCode',
-      QueryFieldString(Query, 'Provider', Config.ProviderToStr)));
-  Config.BaseUrl := QueryFieldString(Query, 'BaseUrl',
-    QueryFieldString(Query, 'ApiUrl', Config.BaseUrl));
-  StoredApiKey := QueryFieldString(Query, 'ApiKeyRef',
-    QueryFieldString(Query, 'ApiKey', Config.ApiKey));
+    Row.GetString('ProviderCode', Row.GetString('Provider', Config.ProviderToStr)));
+  Config.BaseUrl := Row.GetString('BaseUrl', Row.GetString('ApiUrl', Config.BaseUrl));
+  StoredApiKey := Row.GetString('ApiKeyRef', Row.GetString('ApiKey', Config.ApiKey));
   Config.ApiKey := ResolveLLMApiKey(Storage, Config.Name, StoredApiKey);
-  Config.Model := QueryFieldString(Query, 'ModelId',
-    QueryFieldString(Query, 'Model', Config.Model));
-  Config.MaxTokens := QueryFieldInteger(Query, 'MaxTokens', Config.MaxTokens);
-  Config.Temperature := QueryFieldFloat(Query, 'Temperature', Config.Temperature);
-  Config.SystemPrompt := QueryFieldString(Query, 'SystemPrompt', Config.SystemPrompt);
-  Config.IsEnabled := QueryFieldBoolean(Query, 'IsEnabled', Config.IsEnabled);
-  Config.IsDefault := QueryFieldBoolean(Query, 'IsDefault', Config.IsDefault);
+  Config.Model := Row.GetString('ModelId', Row.GetString('Model', Config.Model));
+  Config.MaxTokens := Row.GetInteger('MaxTokens', Config.MaxTokens);
+  Config.Temperature := Row.GetFloat('Temperature', Config.Temperature);
+  Config.SystemPrompt := Row.GetString('SystemPrompt', Config.SystemPrompt);
+  Config.IsEnabled := Row.GetBoolean('IsEnabled', Config.IsEnabled);
+  Config.IsDefault := Row.GetBoolean('IsDefault', Config.IsDefault);
 
-  Config.InputTokenPrice := QueryFieldFloat(Query, 'InputTokenPrice', Config.InputTokenPrice);
-  Config.OutputTokenPrice := QueryFieldFloat(Query, 'OutputTokenPrice', Config.OutputTokenPrice);
+  Config.InputTokenPrice := Row.GetFloat('InputTokenPrice', Config.InputTokenPrice);
+  Config.OutputTokenPrice := Row.GetFloat('OutputTokenPrice', Config.OutputTokenPrice);
 
-  InputPricePer1M := QueryFieldFloat(Query, 'InputPricePer1M', -1);
-  OutputPricePer1M := QueryFieldFloat(Query, 'OutputPricePer1M', -1);
+  InputPricePer1M := Row.GetFloat('InputPricePer1M', -1);
+  OutputPricePer1M := Row.GetFloat('OutputPricePer1M', -1);
   if InputPricePer1M >= 0 then
     Config.InputTokenPrice := InputPricePer1M / 1000.0;
   if OutputPricePer1M >= 0 then

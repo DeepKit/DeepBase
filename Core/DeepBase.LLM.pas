@@ -23,7 +23,6 @@ uses
   System.SysUtils,
   System.Classes,
   System.JSON,
-  Data.DB,
   System.Net.HttpClient,
   System.Net.HttpClientComponent,
   System.Net.URLClient,
@@ -84,6 +83,8 @@ type
   // Storage types
   TLLMStorageParam = DeepBase.LLM.Types.TLLMStorageParam;
   TLLMStorageParams = DeepBase.LLM.Types.TLLMStorageParams;
+  ILLMRowSet = DeepBase.LLM.Types.ILLMRowSet;
+  TEmptyLLMRowSet = DeepBase.LLM.Types.TEmptyLLMRowSet;
   ILLMStorage = DeepBase.LLM.Types.ILLMStorage;
 
   /// <summary>
@@ -353,7 +354,7 @@ end;
 procedure TDeepBaseLLM.RefreshConfigCache;
 var
   Storage: ILLMStorage;
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   Config: TLLMConfig;
   ConfigTable: string;
 begin
@@ -368,18 +369,14 @@ begin
     if not DeepBaseTableExists(Storage, ConfigTable) then
       Exit;
 
-    Query := Storage.OpenDataSet(
+    Rows := Storage.OpenRows(
       Format('SELECT * FROM %s WHERE IsEnabled ' + IfThen(Storage.IsPostgreSQL, '= TRUE', '= 1'), [ConfigTable]),
       []);
-    try
-      while not Query.Eof do
-      begin
-        LoadConfigFromQuery(Query, Storage, Config);
-        FConfigCache.AddOrSetValue(Config.Name, Config);
-        Query.Next;
-      end;
-    finally
-      Query.Free;
+    while not Rows.Eof do
+    begin
+      LoadConfigFromRow(Rows, Storage, Config);
+      FConfigCache.AddOrSetValue(Config.Name, Config);
+      Rows.Next;
     end;
   finally
     FCacheLock.Leave;
@@ -978,7 +975,7 @@ end;
 function TDeepBaseLLM.GetCallHistory(ALimit: Integer; const ConfigName: string): TLLMCallRecordArray;
 var
   Storage: ILLMStorage;
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   List: TList<TLLMCallRecord>;
   Rec: TLLMCallRecord;
 begin
@@ -991,37 +988,33 @@ begin
   List := TList<TLLMCallRecord>.Create;
   try
     if ConfigName <> '' then
-      Query := Storage.OpenDataSet(
+      Rows := Storage.OpenRows(
         GetLLMCallsSelectSQL(Storage, ConfigName),
         [LLMParam('ConfigName', ConfigName), LLMParam('Limit', ALimit)])
     else
-      Query := Storage.OpenDataSet(
+      Rows := Storage.OpenRows(
         GetLLMCallsSelectSQL(Storage, ''),
         [LLMParam('Limit', ALimit)]);
-    try
-      while not Query.Eof do
-      begin
-        Rec.Id := QueryFieldInteger(Query, 'Id');
-        Rec.ConfigName := QueryFieldString(Query, 'ConfigName');
-        Rec.Provider := QueryFieldString(Query, 'Provider');
-        Rec.Model := QueryFieldString(Query, 'Model');
-        Rec.Prompt := QueryFieldString(Query, 'Prompt');
-        Rec.Response := QueryFieldString(Query, 'Response');
-        Rec.InputTokens := QueryFieldInteger(Query, 'InputTokens');
-        Rec.OutputTokens := QueryFieldInteger(Query, 'OutputTokens');
-        Rec.TotalTokens := QueryFieldInteger(Query, 'TotalTokens');
-        Rec.EstimatedCost := QueryFieldFloat(Query, 'EstimatedCost');
-        Rec.DurationMs := QueryFieldInteger(Query, 'DurationMs');
-        Rec.Success := QueryFieldBoolean(Query, 'Success', Rec.Success);
-        Rec.ErrorCode := QueryFieldString(Query, 'ErrorCode');
-        Rec.ErrorMessage := QueryFieldString(Query, 'ErrorMessage');
-        Rec.CallTime := QueryFieldDateTime(Query, 'CallTime');
+    while not Rows.Eof do
+    begin
+      Rec.Id := Rows.GetInteger('Id');
+      Rec.ConfigName := Rows.GetString('ConfigName');
+      Rec.Provider := Rows.GetString('Provider');
+      Rec.Model := Rows.GetString('Model');
+      Rec.Prompt := Rows.GetString('Prompt');
+      Rec.Response := Rows.GetString('Response');
+      Rec.InputTokens := Rows.GetInteger('InputTokens');
+      Rec.OutputTokens := Rows.GetInteger('OutputTokens');
+      Rec.TotalTokens := Rows.GetInteger('TotalTokens');
+      Rec.EstimatedCost := Rows.GetFloat('EstimatedCost');
+      Rec.DurationMs := Rows.GetInteger('DurationMs');
+      Rec.Success := Rows.GetBoolean('Success', Rec.Success);
+      Rec.ErrorCode := Rows.GetString('ErrorCode');
+      Rec.ErrorMessage := Rows.GetString('ErrorMessage');
+      Rec.CallTime := Rows.GetDateTime('CallTime');
 
-        List.Add(Rec);
-        Query.Next;
-      end;
-    finally
-      Query.Free;
+      List.Add(Rec);
+      Rows.Next;
     end;
 
     Result := List.ToArray;
@@ -1034,7 +1027,7 @@ procedure TDeepBaseLLM.GetUsageStats(const ConfigName: string; DaysBack: Integer
   out TotalCalls: Integer; out TotalTokens: Integer; out TotalCost: Double);
 var
   Storage: ILLMStorage;
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   CutoffDate: string;
 begin
   TotalCalls := 0;
@@ -1049,24 +1042,20 @@ begin
   CutoffDate := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now - DaysBack);
 
   if ConfigName <> '' then
-    Query := Storage.OpenDataSet(
+    Rows := Storage.OpenRows(
       'SELECT COUNT(*) AS Calls, COALESCE(SUM(TotalTokens), 0) AS Tokens, ' +
       'COALESCE(SUM(EstimatedCost), 0) AS Cost FROM LLMCalls ' +
       'WHERE ConfigName = :ConfigName AND CallTime >= :CutoffDate',
       [LLMParam('ConfigName', ConfigName), LLMParam('CutoffDate', CutoffDate)])
   else
-    Query := Storage.OpenDataSet(
+    Rows := Storage.OpenRows(
       'SELECT COUNT(*) AS Calls, COALESCE(SUM(TotalTokens), 0) AS Tokens, ' +
       'COALESCE(SUM(EstimatedCost), 0) AS Cost FROM LLMCalls ' +
       'WHERE CallTime >= :CutoffDate',
       [LLMParam('CutoffDate', CutoffDate)]);
-  try
-    TotalCalls := Query.FieldByName('Calls').AsInteger;
-    TotalTokens := Query.FieldByName('Tokens').AsInteger;
-    TotalCost := Query.FieldByName('Cost').AsFloat;
-  finally
-    Query.Free;
-  end;
+  TotalCalls := Rows.GetInteger('Calls');
+  TotalTokens := Rows.GetInteger('Tokens');
+  TotalCost := Rows.GetFloat('Cost');
 end;
 
 procedure TDeepBaseLLM.ClearOldCalls(DaysToKeep: Integer);

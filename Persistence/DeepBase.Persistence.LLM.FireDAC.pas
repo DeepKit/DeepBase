@@ -27,6 +27,23 @@ uses
   DeepBase.SQL.Utils;
 
 type
+  TFireDACLLMRowSet = class(TInterfacedObject, ILLMRowSet)
+  private
+    FQuery: TFDQuery;
+  public
+    constructor Create(AQuery: TFDQuery);
+    destructor Destroy; override;
+    function Eof: Boolean;
+    procedure Next;
+    function HasField(const FieldName: string): Boolean;
+    function IsNull(const FieldName: string): Boolean;
+    function GetString(const FieldName: string; const DefaultValue: string = ''): string;
+    function GetInteger(const FieldName: string; DefaultValue: Integer = 0): Integer;
+    function GetBoolean(const FieldName: string; DefaultValue: Boolean = False): Boolean;
+    function GetFloat(const FieldName: string; DefaultValue: Double = 0): Double;
+    function GetDateTime(const FieldName: string): TDateTime;
+  end;
+
   TFireDACLLMStorage = class(TInterfacedObject, ILLMStorage)
   private
     FConnection: TFDConnection;
@@ -37,14 +54,130 @@ type
     function IsConnected: Boolean;
     function TableExists(const TableName: string): Boolean;
     function TableHasColumn(const TableName, ColumnName: string): Boolean;
-    function OpenDataSet(const SQL: string;
-      const Params: array of TLLMStorageParam): TDataSet;
+    function OpenRows(const SQL: string;
+      const Params: array of TLLMStorageParam): ILLMRowSet;
     function Execute(const SQL: string;
       const Params: array of TLLMStorageParam): Integer;
     function ExecuteScalar(const SQL: string;
       const Params: array of TLLMStorageParam): Variant;
     function IsPostgreSQL: Boolean;
   end;
+
+constructor TFireDACLLMRowSet.Create(AQuery: TFDQuery);
+begin
+  inherited Create;
+  if AQuery = nil then
+    raise EArgumentNilException.Create('AQuery');
+  FQuery := AQuery;
+end;
+
+destructor TFireDACLLMRowSet.Destroy;
+begin
+  FreeAndNil(FQuery);
+  inherited;
+end;
+
+function TFireDACLLMRowSet.Eof: Boolean;
+begin
+  Result := FQuery.Eof;
+end;
+
+procedure TFireDACLLMRowSet.Next;
+begin
+  FQuery.Next;
+end;
+
+function TFireDACLLMRowSet.HasField(const FieldName: string): Boolean;
+begin
+  Result := FQuery.FindField(FieldName) <> nil;
+end;
+
+function TFireDACLLMRowSet.IsNull(const FieldName: string): Boolean;
+var
+  Field: TField;
+begin
+  Field := FQuery.FindField(FieldName);
+  Result := (Field = nil) or Field.IsNull;
+end;
+
+function TFireDACLLMRowSet.GetString(const FieldName: string;
+  const DefaultValue: string): string;
+var
+  Field: TField;
+begin
+  Result := DefaultValue;
+  Field := FQuery.FindField(FieldName);
+  if (Field = nil) or Field.IsNull then
+    Exit;
+  Result := Field.AsString;
+end;
+
+function TFireDACLLMRowSet.GetInteger(const FieldName: string;
+  DefaultValue: Integer): Integer;
+var
+  Field: TField;
+begin
+  Result := DefaultValue;
+  Field := FQuery.FindField(FieldName);
+  if (Field = nil) or Field.IsNull then
+    Exit;
+  Result := Field.AsInteger;
+end;
+
+function TFireDACLLMRowSet.GetBoolean(const FieldName: string;
+  DefaultValue: Boolean): Boolean;
+var
+  Field: TField;
+  Value: string;
+begin
+  Result := DefaultValue;
+  Field := FQuery.FindField(FieldName);
+  if (Field = nil) or Field.IsNull then
+    Exit;
+
+  try
+    Result := Field.AsBoolean;
+    Exit;
+  except
+    // Some SQLite/FireDAC field mappings reject AsBoolean for INTEGER/TEXT.
+  end;
+
+  try
+    Result := Field.AsInteger <> 0;
+    Exit;
+  except
+    Value := Trim(Field.AsString);
+  end;
+
+  Result := SameText(Value, 'true') or (Value = '1') or SameText(Value, 'yes');
+end;
+
+function TFireDACLLMRowSet.GetFloat(const FieldName: string;
+  DefaultValue: Double): Double;
+var
+  Field: TField;
+begin
+  Result := DefaultValue;
+  Field := FQuery.FindField(FieldName);
+  if (Field = nil) or Field.IsNull then
+    Exit;
+  Result := Field.AsFloat;
+end;
+
+function TFireDACLLMRowSet.GetDateTime(const FieldName: string): TDateTime;
+var
+  Field: TField;
+begin
+  Result := 0;
+  Field := FQuery.FindField(FieldName);
+  if (Field = nil) or Field.IsNull then
+    Exit;
+  try
+    Result := Field.AsDateTime;
+  except
+    Result := 0;
+  end;
+end;
 
 constructor TFireDACLLMStorage.Create(AConnection: TFDConnection);
 begin
@@ -117,15 +250,15 @@ begin
   end;
 end;
 
-function TFireDACLLMStorage.OpenDataSet(const SQL: string;
-  const Params: array of TLLMStorageParam): TDataSet;
+function TFireDACLLMStorage.OpenRows(const SQL: string;
+  const Params: array of TLLMStorageParam): ILLMRowSet;
 var
   Query: TFDQuery;
 begin
   Query := PrepareQuery(SQL, Params);
   try
     Query.Open;
-    Result := Query;
+    Result := TFireDACLLMRowSet.Create(Query);
   except
     Query.Free;
     raise;
@@ -177,7 +310,7 @@ end;
 
 function TFireDACLLMStorage.TableExists(const TableName: string): Boolean;
 var
-  DataSet: TDataSet;
+  Rows: ILLMRowSet;
   Query: TFDQuery;
 begin
   Result := False;
@@ -202,14 +335,10 @@ begin
     end
     else
     begin
-      DataSet := OpenDataSet(
+      Rows := OpenRows(
         'SELECT name FROM sqlite_master WHERE type = ''table'' AND name = :Name',
         [TLLMStorageParam.Create('Name', TableName)]);
-      try
-        Result := not DataSet.Eof;
-      finally
-        DataSet.Free;
-      end;
+      Result := not Rows.Eof;
     end;
   except
     Result := False;
@@ -219,7 +348,7 @@ end;
 function TFireDACLLMStorage.TableHasColumn(const TableName,
   ColumnName: string): Boolean;
 var
-  DataSet: TDataSet;
+  Rows: ILLMRowSet;
 begin
   Result := False;
 
@@ -230,15 +359,11 @@ begin
   if not TableExists(TableName) then
     Exit;
 
-  DataSet := OpenDataSet(Format('SELECT * FROM %s WHERE 1 = 0', [TableName]), []);
   try
-    try
-      Result := Assigned(DataSet.FindField(ColumnName));
-    except
-      Result := False;
-    end;
-  finally
-    DataSet.Free;
+    Rows := OpenRows(Format('SELECT * FROM %s WHERE 1 = 0', [TableName]), []);
+    Result := Rows.HasField(ColumnName);
+  except
+    Result := False;
   end;
 end;
 

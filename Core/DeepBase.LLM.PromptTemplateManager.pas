@@ -32,7 +32,6 @@ uses
   System.SysUtils,
   System.Classes,
   System.JSON,
-  Data.DB,
   System.Generics.Collections,
   DeepBase.LLM.Types;
 
@@ -96,37 +95,37 @@ end;
 
 // --- Implementation-internal helpers -----------------------------------------
 
-/// <summary>Populate a TLLMPromptTemplate record from the current query row.</summary>
-procedure LoadTemplateFromQuery(Query: TDataSet; var Template: TLLMPromptTemplate);
+/// <summary>Populate a TLLMPromptTemplate record from the current row.</summary>
+procedure LoadTemplateFromQuery(const Row: ILLMRowSet; var Template: TLLMPromptTemplate);
 var
   VarJson, IncJson, DefJson: TJSONValue;
   I: Integer;
   Pair: TJSONPair;
 begin
   Template.Init;
-  Template.Id := Query.FieldByName('Id').AsInteger;
-  Template.Name := Query.FieldByName('Name').AsString;
-  Template.Category := Query.FieldByName('Category').AsString;
-  Template.Description := Query.FieldByName('Description').AsString;
-  Template.SystemPrompt := Query.FieldByName('SystemPrompt').AsString;
-  Template.UserPromptTemplate := Query.FieldByName('UserPromptTemplate').AsString;
-  Template.RecommendedConfig := Query.FieldByName('RecommendedConfig').AsString;
-  Template.RecommendedModel := Query.FieldByName('RecommendedModel').AsString;
-  Template.MaxTokens := Query.FieldByName('MaxTokens').AsInteger;
-  Template.Temperature := Query.FieldByName('Temperature').AsFloat;
-  Template.ParentTemplate := Query.FieldByName('ParentTemplate').AsString;
-  Template.OutputFormat := Query.FieldByName('OutputFormat').AsString;
-  Template.ValidationRegex := Query.FieldByName('ValidationRegex').AsString;
-  Template.Examples := Query.FieldByName('Examples').AsString;
-  Template.IsEnabled := QueryFieldBoolean(Query, 'IsEnabled', Template.IsEnabled);
-  Template.IsBuiltIn := QueryFieldBoolean(Query, 'IsBuiltIn', Template.IsBuiltIn);
-  Template.SortOrder := Query.FieldByName('SortOrder').AsInteger;
+  Template.Id := Row.GetInteger('Id');
+  Template.Name := Row.GetString('Name');
+  Template.Category := Row.GetString('Category');
+  Template.Description := Row.GetString('Description');
+  Template.SystemPrompt := Row.GetString('SystemPrompt');
+  Template.UserPromptTemplate := Row.GetString('UserPromptTemplate');
+  Template.RecommendedConfig := Row.GetString('RecommendedConfig');
+  Template.RecommendedModel := Row.GetString('RecommendedModel');
+  Template.MaxTokens := Row.GetInteger('MaxTokens');
+  Template.Temperature := Row.GetFloat('Temperature');
+  Template.ParentTemplate := Row.GetString('ParentTemplate');
+  Template.OutputFormat := Row.GetString('OutputFormat');
+  Template.ValidationRegex := Row.GetString('ValidationRegex');
+  Template.Examples := Row.GetString('Examples');
+  Template.IsEnabled := Row.GetBoolean('IsEnabled', Template.IsEnabled);
+  Template.IsBuiltIn := Row.GetBoolean('IsBuiltIn', Template.IsBuiltIn);
+  Template.SortOrder := Row.GetInteger('SortOrder');
 
   // Parse Variables JSON array
   VarJson := nil;
   try
     try
-      VarJson := TJSONObject.ParseJSONValue(Query.FieldByName('Variables').AsString);
+      VarJson := TJSONObject.ParseJSONValue(Row.GetString('Variables'));
       if VarJson is TJSONArray then
       begin
         SetLength(Template.Variables, TJSONArray(VarJson).Count);
@@ -144,7 +143,7 @@ begin
   DefJson := nil;
   try
     try
-      DefJson := TJSONObject.ParseJSONValue(Query.FieldByName('DefaultValues').AsString);
+      DefJson := TJSONObject.ParseJSONValue(Row.GetString('DefaultValues'));
       if DefJson is TJSONObject then
       begin
         Template.DefaultValues := TDictionary<string, string>.Create;
@@ -162,7 +161,7 @@ begin
   IncJson := nil;
   try
     try
-      IncJson := TJSONObject.ParseJSONValue(Query.FieldByName('IncludeTemplates').AsString);
+      IncJson := TJSONObject.ParseJSONValue(Row.GetString('IncludeTemplates'));
       if IncJson is TJSONArray then
       begin
         SetLength(Template.IncludeTemplates, TJSONArray(IncJson).Count);
@@ -191,27 +190,23 @@ end;
 
 function TLLMPromptTemplateManager.GetTemplate(const TemplateName: string): TLLMPromptTemplate;
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
 begin
   Result.Init;
 
   if not Assigned(FStorage) or not FStorage.IsConnected then
     Exit;
 
-  Query := FStorage.OpenDataSet(
+  Rows := FStorage.OpenRows(
     'SELECT * FROM LLMPromptTemplates WHERE Name = :Name AND IsEnabled ' + IfThen(FStorage.IsPostgreSQL, '= TRUE', '= 1'),
     [LLMParam('Name', TemplateName)]);
-  try
-    if not Query.Eof then
-      LoadTemplateFromQuery(Query, Result);
-  finally
-    Query.Free;
-  end;
+  if not Rows.Eof then
+    LoadTemplateFromQuery(Rows, Result);
 end;
 
 function TLLMPromptTemplateManager.GetAllTemplates: TLLMPromptTemplateArray;
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   List: TList<TLLMPromptTemplate>;
   Template: TLLMPromptTemplate;
 begin
@@ -222,18 +217,14 @@ begin
 
   List := TList<TLLMPromptTemplate>.Create;
   try
-    Query := FStorage.OpenDataSet(
+    Rows := FStorage.OpenRows(
       'SELECT * FROM LLMPromptTemplates WHERE IsEnabled ' + IfThen(FStorage.IsPostgreSQL, '= TRUE', '= 1') + ' ORDER BY SortOrder, Name',
       []);
-    try
-      while not Query.Eof do
-      begin
-        LoadTemplateFromQuery(Query, Template);
-        List.Add(Template);
-        Query.Next;
-      end;
-    finally
-      Query.Free;
+    while not Rows.Eof do
+    begin
+      LoadTemplateFromQuery(Rows, Template);
+      List.Add(Template);
+      Rows.Next;
     end;
 
     Result := List.ToArray;
@@ -244,7 +235,7 @@ end;
 
 function TLLMPromptTemplateManager.GetTemplatesByCategory(const Category: string): TLLMPromptTemplateArray;
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   List: TList<TLLMPromptTemplate>;
   Template: TLLMPromptTemplate;
 begin
@@ -255,18 +246,14 @@ begin
 
   List := TList<TLLMPromptTemplate>.Create;
   try
-    Query := FStorage.OpenDataSet(
+    Rows := FStorage.OpenRows(
       'SELECT * FROM LLMPromptTemplates WHERE Category = :Category AND IsEnabled ' + IfThen(FStorage.IsPostgreSQL, '= TRUE', '= 1') + ' ORDER BY SortOrder, Name',
       [LLMParam('Category', Category)]);
-    try
-      while not Query.Eof do
-      begin
-        LoadTemplateFromQuery(Query, Template);
-        List.Add(Template);
-        Query.Next;
-      end;
-    finally
-      Query.Free;
+    while not Rows.Eof do
+    begin
+      LoadTemplateFromQuery(Rows, Template);
+      List.Add(Template);
+      Rows.Next;
     end;
 
     Result := List.ToArray;

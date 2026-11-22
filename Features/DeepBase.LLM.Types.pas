@@ -17,7 +17,6 @@ uses
   System.SysUtils,
   System.Classes,
   System.JSON,
-  Data.DB,
   System.Generics.Collections,
   System.DateUtils;
 
@@ -224,6 +223,39 @@ type
   TLLMStorageParams = TArray<TLLMStorageParam>;
 
   /// <summary>
+  /// Pure-RTL row cursor abstraction used by LLM Core/Features code.
+  /// Data-aware adapters (FireDAC, etc.) implement this in Persistence/.
+  /// </summary>
+  ILLMRowSet = interface
+    ['{8B4F2C10-5E3A-4D7B-9A12-3C6E8F0B4D21}']
+    function Eof: Boolean;
+    procedure Next;
+    function HasField(const FieldName: string): Boolean;
+    function IsNull(const FieldName: string): Boolean;
+    function GetString(const FieldName: string; const DefaultValue: string = ''): string;
+    function GetInteger(const FieldName: string; DefaultValue: Integer = 0): Integer;
+    function GetBoolean(const FieldName: string; DefaultValue: Boolean = False): Boolean;
+    function GetFloat(const FieldName: string; DefaultValue: Double = 0): Double;
+    function GetDateTime(const FieldName: string): TDateTime;
+  end;
+
+  /// <summary>
+  /// Minimal empty ILLMRowSet implementation for mocks and disconnected storages.
+  /// </summary>
+  TEmptyLLMRowSet = class(TInterfacedObject, ILLMRowSet)
+  public
+    function Eof: Boolean;
+    procedure Next;
+    function HasField(const FieldName: string): Boolean;
+    function IsNull(const FieldName: string): Boolean;
+    function GetString(const FieldName: string; const DefaultValue: string = ''): string;
+    function GetInteger(const FieldName: string; DefaultValue: Integer = 0): Integer;
+    function GetBoolean(const FieldName: string; DefaultValue: Boolean = False): Boolean;
+    function GetFloat(const FieldName: string; DefaultValue: Double = 0): Double;
+    function GetDateTime(const FieldName: string): TDateTime;
+  end;
+
+  /// <summary>
   /// Abstract storage contract for LLM module (ARCH-039).
   /// FireDAC implementation should live in Persistence/.
   /// </summary>
@@ -232,8 +264,8 @@ type
     function IsConnected: Boolean;
     function TableExists(const TableName: string): Boolean;
     function TableHasColumn(const TableName, ColumnName: string): Boolean;
-    function OpenDataSet(const SQL: string;
-      const Params: array of TLLMStorageParam): TDataSet;
+    function OpenRows(const SQL: string;
+      const Params: array of TLLMStorageParam): ILLMRowSet;
     function Execute(const SQL: string;
       const Params: array of TLLMStorageParam): Integer;
     function ExecuteScalar(const SQL: string;
@@ -326,6 +358,56 @@ implementation
 
 uses
   System.Variants;
+
+{ TEmptyLLMRowSet }
+
+function TEmptyLLMRowSet.Eof: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TEmptyLLMRowSet.Next;
+begin
+end;
+
+function TEmptyLLMRowSet.HasField(const FieldName: string): Boolean;
+begin
+  Result := False;
+end;
+
+function TEmptyLLMRowSet.IsNull(const FieldName: string): Boolean;
+begin
+  Result := True;
+end;
+
+function TEmptyLLMRowSet.GetString(const FieldName: string;
+  const DefaultValue: string): string;
+begin
+  Result := DefaultValue;
+end;
+
+function TEmptyLLMRowSet.GetInteger(const FieldName: string;
+  DefaultValue: Integer): Integer;
+begin
+  Result := DefaultValue;
+end;
+
+function TEmptyLLMRowSet.GetBoolean(const FieldName: string;
+  DefaultValue: Boolean): Boolean;
+begin
+  Result := DefaultValue;
+end;
+
+function TEmptyLLMRowSet.GetFloat(const FieldName: string;
+  DefaultValue: Double): Double;
+begin
+  Result := DefaultValue;
+end;
+
+function TEmptyLLMRowSet.GetDateTime(const FieldName: string): TDateTime;
+begin
+  Result := 0;
+end;
 
 { Helper Functions }
 

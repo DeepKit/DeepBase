@@ -403,7 +403,6 @@ function VariablesToJson(const Variables: TPromptVariableArray): string;
 implementation
 
 uses
-  Data.DB,
   System.Variants,
   System.StrUtils,
   DeepBase.Schema,
@@ -825,154 +824,138 @@ end;
 
 procedure TLLMManager.LoadCategories;
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   Cat: TPromptCategory;
 begin
   if not HasActiveConnection then
     Exit;
 
   if IsPG then
-    Query := FStorage.OpenDataSet(
+    Rows := FStorage.OpenRows(
       'SELECT * FROM PromptCategories WHERE IsActive = TRUE ORDER BY Level, SortOrder, Name',
       [])
   else
-    Query := FStorage.OpenDataSet(
+    Rows := FStorage.OpenRows(
       'SELECT * FROM PromptCategories WHERE IsActive = 1 ORDER BY Level, SortOrder, Name',
       []);
-  try
-    while not Query.Eof do
-    begin
-      Cat.Id := Query.FieldByName('Id').AsInteger;
-      Cat.ParentId := Query.FieldByName('ParentId').AsInteger;
-      Cat.Level := Query.FieldByName('Level').AsInteger;
-      Cat.Code := Query.FieldByName('Code').AsString;
-      Cat.Name := Query.FieldByName('Name').AsString;
-      Cat.Description := Query.FieldByName('Description').AsString;
-      Cat.SortOrder := Query.FieldByName('SortOrder').AsInteger;
-      if IsPG then Cat.IsActive := Query.FieldByName('IsActive').AsBoolean else Cat.IsActive := Query.FieldByName('IsActive').AsInteger = 1;
+  while not Rows.Eof do
+  begin
+    Cat.Id := Rows.GetInteger('Id');
+    Cat.ParentId := Rows.GetInteger('ParentId');
+    Cat.Level := Rows.GetInteger('Level');
+    Cat.Code := Rows.GetString('Code');
+    Cat.Name := Rows.GetString('Name');
+    Cat.Description := Rows.GetString('Description');
+    Cat.SortOrder := Rows.GetInteger('SortOrder');
+    Cat.IsActive := Rows.GetBoolean('IsActive');
 
-      FCategoryCache.AddOrSetValue(Cat.Id, Cat);
-      Query.Next;
-    end;
-  finally
-    Query.Free;
+    FCategoryCache.AddOrSetValue(Cat.Id, Cat);
+    Rows.Next;
   end;
 end;
 
 procedure TLLMManager.LoadMetaPrompts;
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   Meta: TMetaPrompt;
 begin
   if not HasActiveConnection then
     Exit;
 
   if IsPG then
-    Query := FStorage.OpenDataSet(
+    Rows := FStorage.OpenRows(
       'SELECT * FROM PromptMeta WHERE IsActive = TRUE ORDER BY Priority',
       [])
   else
-    Query := FStorage.OpenDataSet(
+    Rows := FStorage.OpenRows(
       'SELECT * FROM PromptMeta WHERE IsActive = 1 ORDER BY Priority',
       []);
-  try
-    while not Query.Eof do
-    begin
-      Meta.Id := Query.FieldByName('Id').AsInteger;
-      Meta.InternalCode := Query.FieldByName('InternalCode').AsString;
-      Meta.Name := Query.FieldByName('Name').AsString;
-      Meta.Category := TMetaPrompt.StrToCategory(Query.FieldByName('Category').AsString);
-      Meta.Content := Query.FieldByName('Content').AsString;
-      Meta.MergeMode := TMetaPrompt.StrToMergeMode(Query.FieldByName('MergeMode').AsString);
-      Meta.Priority := Query.FieldByName('Priority').AsInteger;
-      Meta.Level := Query.FieldByName('Level').AsInteger;
-      if IsPG then Meta.IsActive := Query.FieldByName('IsActive').AsBoolean else Meta.IsActive := Query.FieldByName('IsActive').AsInteger = 1;
+  while not Rows.Eof do
+  begin
+    Meta.Id := Rows.GetInteger('Id');
+    Meta.InternalCode := Rows.GetString('InternalCode');
+    Meta.Name := Rows.GetString('Name');
+    Meta.Category := TMetaPrompt.StrToCategory(Rows.GetString('Category'));
+    Meta.Content := Rows.GetString('Content');
+    Meta.MergeMode := TMetaPrompt.StrToMergeMode(Rows.GetString('MergeMode'));
+    Meta.Priority := Rows.GetInteger('Priority');
+    Meta.Level := Rows.GetInteger('Level');
+    Meta.IsActive := Rows.GetBoolean('IsActive');
 
-      FMetaCache.AddOrSetValue(Meta.Id, Meta);
-      Query.Next;
-    end;
-  finally
-    Query.Free;
+    FMetaCache.AddOrSetValue(Meta.Id, Meta);
+    Rows.Next;
   end;
 end;
 
 procedure TLLMManager.LoadPrompts;
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   Prompt: TPrompt;
 begin
   if not HasActiveConnection then
     Exit;
 
   if IsPG then
-    Query := FStorage.OpenDataSet(
+    Rows := FStorage.OpenRows(
       'SELECT * FROM Prompts WHERE IsActive = TRUE ORDER BY InternalCode',
       [])
   else
-    Query := FStorage.OpenDataSet(
+    Rows := FStorage.OpenRows(
       'SELECT * FROM Prompts WHERE IsActive = 1 ORDER BY InternalCode',
       []);
-  try
-    while not Query.Eof do
-    begin
-      Prompt.Id := Query.FieldByName('Id').AsInteger;
-      Prompt.CategoryId := Query.FieldByName('CategoryId').AsInteger;
-      Prompt.InternalCode := Query.FieldByName('InternalCode').AsString;
-      Prompt.Name := Query.FieldByName('Name').AsString;
-      Prompt.Description := Query.FieldByName('Description').AsString;
-      Prompt.BoundQueryName := Query.FieldByName('BoundQueryName').AsString;
-      Prompt.Variables := ParseVariablesJson(Query.FieldByName('VariablesJson').AsString);
-      if IsPG then Prompt.IsActive := Query.FieldByName('IsActive').AsBoolean else Prompt.IsActive := Query.FieldByName('IsActive').AsInteger = 1;
-      Prompt.CreatedAt := Query.FieldByName('CreatedAt').AsDateTime;
-      Prompt.UpdatedAt := Query.FieldByName('UpdatedAt').AsDateTime;
-      Prompt.CategoryPath := BuildCategoryPath(Prompt.CategoryId);
+  while not Rows.Eof do
+  begin
+    Prompt.Id := Rows.GetInteger('Id');
+    Prompt.CategoryId := Rows.GetInteger('CategoryId');
+    Prompt.InternalCode := Rows.GetString('InternalCode');
+    Prompt.Name := Rows.GetString('Name');
+    Prompt.Description := Rows.GetString('Description');
+    Prompt.BoundQueryName := Rows.GetString('BoundQueryName');
+    Prompt.Variables := ParseVariablesJson(Rows.GetString('VariablesJson'));
+    Prompt.IsActive := Rows.GetBoolean('IsActive');
+    Prompt.CreatedAt := Rows.GetDateTime('CreatedAt');
+    Prompt.UpdatedAt := Rows.GetDateTime('UpdatedAt');
+    Prompt.CategoryPath := BuildCategoryPath(Prompt.CategoryId);
 
-      // Load versions and meta bindings
-      LoadPromptVersions(Prompt);
-      LoadPromptMetaBindings(Prompt);
+    // Load versions and meta bindings
+    LoadPromptVersions(Prompt);
+    LoadPromptMetaBindings(Prompt);
 
-      FPromptCache.AddOrSetValue(Prompt.InternalCode, Prompt);
-      Query.Next;
-    end;
-  finally
-    Query.Free;
+    FPromptCache.AddOrSetValue(Prompt.InternalCode, Prompt);
+    Rows.Next;
   end;
 end;
 
 procedure TLLMManager.LoadPromptVersions(var Prompt: TPrompt);
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   V: TPromptVersion;
   List: TList<TPromptVersion>;
 begin
   List := TList<TPromptVersion>.Create;
   try
-    Query := FStorage.OpenDataSet(
+    Rows := FStorage.OpenRows(
       'SELECT * FROM PromptVersions WHERE PromptId = :PromptId ORDER BY VersionNumber',
       [LLMParam('PromptId', Prompt.Id)]);
-    try
-      while not Query.Eof do
-      begin
-        V.Id := Query.FieldByName('Id').AsInteger;
-        V.PromptId := Query.FieldByName('PromptId').AsInteger;
-        V.VersionNumber := Query.FieldByName('VersionNumber').AsInteger;
-        V.Content := Query.FieldByName('Content').AsString;
-        if IsPG then V.IsProduction := Query.FieldByName('IsProduction').AsBoolean else V.IsProduction := Query.FieldByName('IsProduction').AsInteger = 1;
-        V.TestCount := Query.FieldByName('TestCount').AsInteger;
-        V.SuccessCount := Query.FieldByName('SuccessCount').AsInteger;
-        V.TotalTokens := Query.FieldByName('TotalTokens').AsInteger;
-        V.TotalCost := Query.FieldByName('TotalCost').AsFloat;
-        V.AvgDuration := Query.FieldByName('AvgDuration').AsFloat;
-        V.LastTestedAt := Query.FieldByName('LastTestedAt').AsDateTime;
-        V.LastResponse := Query.FieldByName('LastResponse').AsString;
-        V.CreatedAt := Query.FieldByName('CreatedAt').AsDateTime;
-        V.UpdatedAt := Query.FieldByName('UpdatedAt').AsDateTime;
+    while not Rows.Eof do
+    begin
+      V.Id := Rows.GetInteger('Id');
+      V.PromptId := Rows.GetInteger('PromptId');
+      V.VersionNumber := Rows.GetInteger('VersionNumber');
+      V.Content := Rows.GetString('Content');
+      V.IsProduction := Rows.GetBoolean('IsProduction');
+      V.TestCount := Rows.GetInteger('TestCount');
+      V.SuccessCount := Rows.GetInteger('SuccessCount');
+      V.TotalTokens := Rows.GetInteger('TotalTokens');
+      V.TotalCost := Rows.GetFloat('TotalCost');
+      V.AvgDuration := Rows.GetFloat('AvgDuration');
+      V.LastTestedAt := Rows.GetDateTime('LastTestedAt');
+      V.LastResponse := Rows.GetString('LastResponse');
+      V.CreatedAt := Rows.GetDateTime('CreatedAt');
+      V.UpdatedAt := Rows.GetDateTime('UpdatedAt');
 
-        List.Add(V);
-        Query.Next;
-      end;
-    finally
-      Query.Free;
+      List.Add(V);
+      Rows.Next;
     end;
 
     Prompt.Versions := List.ToArray;
@@ -983,44 +966,40 @@ end;
 
 procedure TLLMManager.LoadPromptMetaBindings(var Prompt: TPrompt);
 var
-  Query: TDataSet;
+  Rows: ILLMRowSet;
   Meta: TMetaPrompt;
   List: TList<TMetaPrompt>;
 begin
   List := TList<TMetaPrompt>.Create;
   try
     if IsPG then
-      Query := FStorage.OpenDataSet(
+      Rows := FStorage.OpenRows(
         'SELECT m.* FROM PromptMeta m ' +
         'INNER JOIN PromptMetaBinding b ON m.Id = b.MetaPromptId ' +
         'WHERE b.PromptId = :PromptId AND b.IsEnabled = TRUE AND m.IsActive = TRUE ' +
         'ORDER BY m.Priority, b.OrderIndex',
         [LLMParam('PromptId', Prompt.Id)])
     else
-      Query := FStorage.OpenDataSet(
+      Rows := FStorage.OpenRows(
         'SELECT m.* FROM PromptMeta m ' +
         'INNER JOIN PromptMetaBinding b ON m.Id = b.MetaPromptId ' +
         'WHERE b.PromptId = :PromptId AND b.IsEnabled = 1 AND m.IsActive = 1 ' +
         'ORDER BY m.Priority, b.OrderIndex',
         [LLMParam('PromptId', Prompt.Id)]);
-    try
-      while not Query.Eof do
-      begin
-        Meta.Id := Query.FieldByName('Id').AsInteger;
-        Meta.InternalCode := Query.FieldByName('InternalCode').AsString;
-        Meta.Name := Query.FieldByName('Name').AsString;
-        Meta.Category := TMetaPrompt.StrToCategory(Query.FieldByName('Category').AsString);
-        Meta.Content := Query.FieldByName('Content').AsString;
-        Meta.MergeMode := TMetaPrompt.StrToMergeMode(Query.FieldByName('MergeMode').AsString);
-        Meta.Priority := Query.FieldByName('Priority').AsInteger;
-        Meta.Level := Query.FieldByName('Level').AsInteger;
-        Meta.IsActive := True;
+    while not Rows.Eof do
+    begin
+      Meta.Id := Rows.GetInteger('Id');
+      Meta.InternalCode := Rows.GetString('InternalCode');
+      Meta.Name := Rows.GetString('Name');
+      Meta.Category := TMetaPrompt.StrToCategory(Rows.GetString('Category'));
+      Meta.Content := Rows.GetString('Content');
+      Meta.MergeMode := TMetaPrompt.StrToMergeMode(Rows.GetString('MergeMode'));
+      Meta.Priority := Rows.GetInteger('Priority');
+      Meta.Level := Rows.GetInteger('Level');
+      Meta.IsActive := True;
 
-        List.Add(Meta);
-        Query.Next;
-      end;
-    finally
-      Query.Free;
+      List.Add(Meta);
+      Rows.Next;
     end;
 
     Prompt.MetaPrompts := List.ToArray;

@@ -208,8 +208,8 @@ type
     function IsConnected: Boolean;
     function TableExists(const TableName: string): Boolean;
     function TableHasColumn(const TableName, ColumnName: string): Boolean;
-    function OpenDataSet(const SQL: string;
-      const Params: array of TLLMStorageParam): TDataSet;
+    function OpenRows(const SQL: string;
+      const Params: array of TLLMStorageParam): ILLMRowSet;
     function Execute(const SQL: string;
       const Params: array of TLLMStorageParam): Integer;
     function ExecuteScalar(const SQL: string;
@@ -241,10 +241,10 @@ begin
   Result := False;
 end;
 
-function TMockDisconnectedLLMStorage.OpenDataSet(const SQL: string;
-  const Params: array of TLLMStorageParam): TDataSet;
+function TMockDisconnectedLLMStorage.OpenRows(const SQL: string;
+  const Params: array of TLLMStorageParam): ILLMRowSet;
 begin
-  raise EInvalidOperationException.Create('OpenDataSet should not be called for disconnected storage');
+  raise EInvalidOperationException.Create('OpenRows should not be called for disconnected storage');
 end;
 
 function TMockDisconnectedLLMStorage.Execute(const SQL: string;
