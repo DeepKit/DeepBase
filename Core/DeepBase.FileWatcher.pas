@@ -682,7 +682,7 @@ begin
     Exit;
   LGuard := FOwner.FGuard;              // ref-count bump
   LInfo := AInfo;                       // capture by value
-  TThread.Queue(nil,
+  TThread.ForceQueue(nil,
     procedure
     var
       LW: TFileWatcher;
@@ -706,7 +706,7 @@ begin
     Exit;
   LGuard := FOwner.FGuard;
   LMsg := AError;
-  TThread.Queue(nil,
+  TThread.ForceQueue(nil,
     procedure
     var
       LW: TFileWatcher;

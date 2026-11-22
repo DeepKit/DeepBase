@@ -982,7 +982,7 @@ begin
               TrackAsyncEnd;
             end;
           end;
-        TThread.Queue(nil, QueueProc);
+        TThread.ForceQueue(nil, QueueProc);
       end;
   end;
 end;

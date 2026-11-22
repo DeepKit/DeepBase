@@ -424,7 +424,7 @@ begin
   LPoint := PointF(LControl.AbsoluteRect.Left + LControl.AbsoluteRect.Width / 2,
                    LControl.AbsoluteRect.Top + LControl.AbsoluteRect.Height / 2);
 
-  TThread.Queue(nil,
+  TThread.ForceQueue(nil,
     procedure
     begin
       TProbeControlAccess(LControl).Click;

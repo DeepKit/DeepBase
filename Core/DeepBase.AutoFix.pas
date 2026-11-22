@@ -97,7 +97,7 @@ begin
   // the scenario runner executes on the main thread. ForceQueue uses the thread
   // pool, and if TAutoFixScenarioRunner.Run calls Halt (via HandleFatal),
   // non-main-thread Halt can cause incomplete process cleanup.
-  TThread.Queue(nil,
+  TThread.ForceQueue(nil,
     procedure
     begin
       TAutoFixScenarioRunner.Run;

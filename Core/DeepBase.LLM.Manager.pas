@@ -2021,7 +2021,7 @@ begin
       try
         Response := Execute(InternalCode, ParamsCopy, VersionNum, ConfigName);
 
-        TThread.Queue(nil,
+        TThread.ForceQueue(nil,
           procedure
           begin
             if Assigned(OnComplete) then

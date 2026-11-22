@@ -751,7 +751,7 @@ begin
           LErr := E.Message;
         end;
       end;
-      TThread.Queue(nil,
+      TThread.ForceQueue(nil,
         procedure
         begin
           Ctx.Finish(LState, LErr);

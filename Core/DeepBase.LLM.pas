@@ -413,7 +413,7 @@ begin
   try
     if not FConfigCache.TryGetValue(AConfigName, Result) then
     begin
-      // Return default
+      // Use default config
       Result.Name := AConfigName;
     end;
   finally
@@ -868,7 +868,7 @@ begin
       try
         Success := Chat(Prompt, Response, ConfigName);
 
-        TThread.Queue(nil,
+        TThread.ForceQueue(nil,
           procedure
           begin
             if Assigned(OnComplete) then

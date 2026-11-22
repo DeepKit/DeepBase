@@ -147,7 +147,7 @@ begin
           if TThread.CurrentThread.ThreadID = MainThreadID then
             FOnDoubleClick
           else
-            TThread.Queue(nil, FOnDoubleClick);
+            TThread.ForceQueue(nil, FOnDoubleClick);
         end;
 
       WM_RBUTTONUP:
@@ -172,7 +172,7 @@ begin
           if TThread.CurrentThread.ThreadID = MainThreadID then
             FOnBalloonClick
           else
-            TThread.Queue(nil, FOnBalloonClick);
+            TThread.ForceQueue(nil, FOnBalloonClick);
         end;
     end;
     Result := 0;

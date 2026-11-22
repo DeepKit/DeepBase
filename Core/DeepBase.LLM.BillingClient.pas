@@ -1013,7 +1013,7 @@ begin
       if Assigned(Callback) then
       begin
         RespCopy := Response;
-        TThread.Queue(nil, TThreadProcedure(
+        TThread.ForceQueue(nil, TThreadProcedure(
           procedure
           begin
             Callback(RespCopy);
