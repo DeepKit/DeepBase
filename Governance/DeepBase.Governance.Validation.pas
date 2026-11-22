@@ -9,7 +9,7 @@
 //   INV-5: Gate 无 Action（孤立门禁）
 //   INV-6: Action 有 BridgeKey 但 Bridge 未注册
 //   INV-7: Key 命名非法或重复
-// 其余 8 条（INV-8 至 INV-15）保留骨架，Phase 后续填充。
+// P1 修复：实现 8 条治理规则（INV-8 至 INV-15），通过 RegisterExtendedRules 显式注册。
 
 unit DeepBase.Governance.Validation;
 
@@ -55,6 +55,8 @@ type
     // ValidateSevere don't re-run the full O(rules*items) validation.
     FCachedResult: TArray<TValidationIssue>;
     FCacheValid: Boolean;
+    FRouteRules: TList<TRouteRule>;
+    FExtendedRulesRegistered: Boolean;
     procedure RegisterBuiltinRules;
     procedure InvalidateCache;
 
@@ -72,7 +74,7 @@ type
     function RuleINV6_UnregisteredBridge: TArray<TValidationIssue>;
     function RuleINV7_InvalidKey: TArray<TValidationIssue>;
 
-    // P1 骨架（后续 Phase 填充）
+    // P1 规则（通过 RegisterExtendedRules 显式注册）
     function RuleINV8_DuplicateKey: TArray<TValidationIssue>;
     function RuleINV9_CircularRoute: TArray<TValidationIssue>;
     function RuleINV10_UnreachableGate: TArray<TValidationIssue>;
@@ -86,6 +88,9 @@ type
     destructor Destroy; override;
 
     procedure RegisterRule(const ARuleId: string; ARule: TValidationRule);
+    procedure RegisterExtendedRules;
+    procedure AddRouteRule(ARule: TRouteRule);
+    procedure ClearRouteRules;
 
     function Validate: TArray<TValidationIssue>;
     function ValidateSevere: TArray<TValidationIssue>;
@@ -96,6 +101,8 @@ type
 
     /// <summary>Force the next Validate() call to re-run rules from scratch.</summary>
     procedure ResetCache;
+
+    property ExtendedRulesRegistered: Boolean read FExtendedRulesRegistered;
   end;
 
 implementation
@@ -109,11 +116,14 @@ begin
   FRules := TList<TPair<string, TValidationRule>>.Create;
   FCachedResult := nil;
   FCacheValid := False;
+  FRouteRules := TList<TRouteRule>.Create;
+  FExtendedRulesRegistered := False;
   RegisterBuiltinRules;
 end;
 
 destructor TGateValidationEngine.Destroy;
 begin
+  FRouteRules.Free;
   FRules.Free;
   inherited;
 end;
@@ -136,37 +146,46 @@ begin
   RegisterRule('INV-7', function(AKR: TKeyResolver): TArray<TValidationIssue>
     begin Result := RuleINV7_InvalidKey; end);
 
-  // REVIEW5-GOV-004: P1 骨架规则暂时降级，不注册到规则引擎中。
-  // 这些规则当前返回空结果（Result := nil），会假装参与 release gate 判断。
-  // 待相应 Phase 实现后，取消注释以下行以重新注册：
-  //
-  // INV-8: 检查重复 Key（Phase P01 框架下 TObjectDictionary 自动防护）
-  // RegisterRule('INV-8', function(AKR: TKeyResolver): TArray<TValidationIssue>
-  //   begin Result := RuleINV8_DuplicateKey; end);
-  //
-  // INV-9, INV-10: RouteImpact 分析（Phase P09）
-  // RegisterRule('INV-9', function(AKR: TKeyResolver): TArray<TValidationIssue>
-  //   begin Result := RuleINV9_CircularRoute; end);
-  // RegisterRule('INV-10', function(AKR: TKeyResolver): TArray<TValidationIssue>
-  //   begin Result := RuleINV10_UnreachableGate; end);
-  //
-  // INV-11, INV-13: UI 层反馈和投射检查（Phase P07）
-  // RegisterRule('INV-11', function(AKR: TKeyResolver): TArray<TValidationIssue>
-  //   begin Result := RuleINV11_MissingFeedback; end);
-  // RegisterRule('INV-13', function(AKR: TKeyResolver): TArray<TValidationIssue>
-  //   begin Result := RuleINV13_MissingProjection; end);
-  //
-  // INV-12: L3 高风险封存检查（Phase P10）
-  // RegisterRule('INV-12', function(AKR: TKeyResolver): TArray<TValidationIssue>
-  //   begin Result := RuleINV12_L3NoSeal; end);
-  //
-  // INV-14: 风险等级匹配检查（Phase P03）
-  // RegisterRule('INV-14', function(AKR: TKeyResolver): TArray<TValidationIssue>
-  //   begin Result := RuleINV14_RiskMismatch; end);
-  //
-  // INV-15: 治理配置空字段检查（Phase P06）
-  // RegisterRule('INV-15', function(AKR: TKeyResolver): TArray<TValidationIssue>
-  //   begin Result := RuleINV15_EmptyField; end);
+  // P1 rules INV-8..INV-15 are intentionally opt-in. Existing callers keep the
+  // P0-only rule set; call RegisterExtendedRules to add them.
+end;
+
+procedure TGateValidationEngine.RegisterExtendedRules;
+begin
+  if not FExtendedRulesRegistered then
+  begin
+    RegisterRule('INV-8', function(AKR: TKeyResolver): TArray<TValidationIssue>
+      begin Result := RuleINV8_DuplicateKey; end);
+    RegisterRule('INV-9', function(AKR: TKeyResolver): TArray<TValidationIssue>
+      begin Result := RuleINV9_CircularRoute; end);
+    RegisterRule('INV-10', function(AKR: TKeyResolver): TArray<TValidationIssue>
+      begin Result := RuleINV10_UnreachableGate; end);
+    RegisterRule('INV-11', function(AKR: TKeyResolver): TArray<TValidationIssue>
+      begin Result := RuleINV11_MissingFeedback; end);
+    RegisterRule('INV-12', function(AKR: TKeyResolver): TArray<TValidationIssue>
+      begin Result := RuleINV12_L3NoSeal; end);
+    RegisterRule('INV-13', function(AKR: TKeyResolver): TArray<TValidationIssue>
+      begin Result := RuleINV13_MissingProjection; end);
+    RegisterRule('INV-14', function(AKR: TKeyResolver): TArray<TValidationIssue>
+      begin Result := RuleINV14_RiskMismatch; end);
+    RegisterRule('INV-15', function(AKR: TKeyResolver): TArray<TValidationIssue>
+      begin Result := RuleINV15_EmptyField; end);
+    FExtendedRulesRegistered := True;
+  end;
+  InvalidateCache;
+end;
+
+procedure TGateValidationEngine.AddRouteRule(ARule: TRouteRule);
+begin
+  if ARule <> nil then
+    FRouteRules.Add(ARule);
+  InvalidateCache;
+end;
+
+procedure TGateValidationEngine.ClearRouteRules;
+begin
+  FRouteRules.Clear;
+  InvalidateCache;
 end;
 
 procedure TGateValidationEngine.RegisterRule(const ARuleId: string;
@@ -430,62 +449,458 @@ begin
   end;
 end;
 
-// ========== P1 骨架（后续 Phase 填充） ==========
-// DATA2-032: 以下 8 条规则为骨架实现，当前返回 nil（不报告任何问题），
-// 且未在 RegisterBuiltinRules 中注册，不会影响 CanRelease 判断。
-// 每个骨架都标注了对应 Phase，便于追踪；实现后取消 RegisterRule 注释即可。
-// 注意：若需要 fail-closed 行为（规则未实现时阻止封版），可在注册后改为
-// 返回包含 vsSevere 的 Issue 数组。
+// ========== P1 规则实现（INV-8 至 INV-15，需显式注册） ==========
 
 function TGateValidationEngine.RuleINV8_DuplicateKey: TArray<TValidationIssue>;
+var
+  LIssues: TList<TValidationIssue>;
+  LNamespaces: TDictionary<string, string>;
+  LGate: TAccessGate;
+  LAction: TAction;
+  LAbility: TAbility;
+  LField: TContextField;
+
+  procedure AddKey(const AKey, ANamespace: string);
+  var
+    LExisting: string;
+  begin
+    if AKey = '' then
+      Exit;
+
+    if LNamespaces.TryGetValue(AKey, LExisting) then
+      LIssues.Add(MakeIssue('INV-8', vsSevere,
+        Format('Duplicate key "%s" across namespaces: %s and %s',
+          [AKey, LExisting, ANamespace]),
+        AKey,
+        'Use a globally unique key or add an explicit namespace prefix'))
+    else
+      LNamespaces.Add(AKey, ANamespace);
+  end;
+
 begin
-  // TODO(DATA2-032): implement INV-8 — check duplicate keys across namespaces.
-  // 注：当前 TKeyResolver 使用 TObjectDictionary，不允许重复 Key（自动覆盖），
-  // 所以此规则在 P01 框架下实际不会触发，保留供未来多命名空间检查。
-  Result := nil;
+  LIssues := TList<TValidationIssue>.Create;
+  LNamespaces := TDictionary<string, string>.Create;
+  try
+    for LGate in FKeyResolver.GetAllGates do
+      if LGate <> nil then
+        AddKey(LGate.Key, 'Gate');
+
+    for LAction in FKeyResolver.GetAllActions do
+      if LAction <> nil then
+        AddKey(LAction.Key, 'Action');
+
+    for LAbility in FKeyResolver.GetAllAbilities do
+      if LAbility <> nil then
+        AddKey(LAbility.Key, 'Ability');
+
+    for LField in FKeyResolver.GetAllFields do
+      if LField <> nil then
+        AddKey(LField.Key, 'Field');
+
+    Result := LIssues.ToArray;
+  finally
+    LNamespaces.Free;
+    LIssues.Free;
+  end;
 end;
 
 function TGateValidationEngine.RuleINV9_CircularRoute: TArray<TValidationIssue>;
+var
+  LIssues: TList<TValidationIssue>;
+  LParentColor: TDictionary<string, Integer>;
+  LRouteColor: TDictionary<string, Integer>;
+  LRouteGraph: TObjectDictionary<string, TList<string>>;
+  LGate: TAccessGate;
+  LRule: TRouteRule;
+  LVertex: string;
+
+  procedure VisitParent(const AKey: string);
+  var
+    LNode: TAccessGate;
+    LParentNode: TAccessGate;
+    LParentKey: string;
+  begin
+    if not LParentColor.ContainsKey(AKey) then
+      LParentColor.Add(AKey, 0);
+    if LParentColor[AKey] <> 0 then
+      Exit;
+
+    LParentColor[AKey] := 1;
+    LNode := FKeyResolver.ResolveGateKey(AKey);
+    if LNode <> nil then
+    begin
+      LParentKey := LNode.ParentKey;
+      if LParentKey <> '' then
+      begin
+        LParentNode := FKeyResolver.ResolveGateKey(LParentKey);
+        if LParentNode <> nil then
+        begin
+          if not LParentColor.ContainsKey(LParentKey) then
+            LParentColor.Add(LParentKey, 0);
+          case LParentColor[LParentKey] of
+            0: VisitParent(LParentKey);
+            1: LIssues.Add(MakeIssue('INV-9', vsSevere,
+              Format('Circular gate parent hierarchy detected: "%s" -> "%s"',
+                [AKey, LParentKey]),
+              AKey,
+              'Break the ParentKey cycle between access gates'));
+          end;
+        end;
+      end;
+    end;
+    LParentColor[AKey] := 2;
+  end;
+
+  procedure EnsureRouteVertex(const AKey: string);
+  begin
+    if not LRouteGraph.ContainsKey(AKey) then
+      LRouteGraph.Add(AKey, TList<string>.Create);
+    if not LRouteColor.ContainsKey(AKey) then
+      LRouteColor.Add(AKey, 0);
+  end;
+
+  procedure AddRouteEdge(const ASource, ATarget: string);
+  var
+    LList: TList<string>;
+  begin
+    EnsureRouteVertex(ASource);
+    EnsureRouteVertex(ATarget);
+    if LRouteGraph.TryGetValue(ASource, LList) then
+      LList.Add(ATarget);
+  end;
+
+  procedure VisitRoute(const AKey: string);
+  var
+    LList: TList<string>;
+    LNextKey: string;
+  begin
+    if not LRouteColor.ContainsKey(AKey) then
+      LRouteColor.Add(AKey, 0);
+    if LRouteColor[AKey] <> 0 then
+      Exit;
+
+    LRouteColor[AKey] := 1;
+    if LRouteGraph.TryGetValue(AKey, LList) then
+    begin
+      for LNextKey in LList do
+      begin
+        if not LRouteColor.ContainsKey(LNextKey) then
+          LRouteColor.Add(LNextKey, 0);
+        case LRouteColor[LNextKey] of
+          0: VisitRoute(LNextKey);
+          1: LIssues.Add(MakeIssue('INV-9', vsSevere,
+            Format('Circular route graph detected: "%s" -> "%s"',
+              [AKey, LNextKey]),
+            AKey,
+            'Remove or disable route rules that form a cycle'));
+        end;
+      end;
+    end;
+    LRouteColor[AKey] := 2;
+  end;
+
 begin
-  // TODO(DATA2-032): implement INV-9 — cycle detection in route graph (Phase P09).
-  // Fail-closed when implemented: return vsSevere for any cycle found.
-  Result := nil;
+  LIssues := TList<TValidationIssue>.Create;
+  LParentColor := TDictionary<string, Integer>.Create;
+  LRouteColor := TDictionary<string, Integer>.Create;
+  LRouteGraph := TObjectDictionary<string, TList<string>>.Create([doOwnsValues]);
+  try
+    for LGate in FKeyResolver.GetAllGates do
+    begin
+      if LGate = nil then
+        Continue;
+      if not LParentColor.ContainsKey(LGate.Key) then
+        LParentColor.Add(LGate.Key, 0);
+      if LParentColor[LGate.Key] = 0 then
+        VisitParent(LGate.Key);
+    end;
+
+    for LRule in FRouteRules do
+      if (LRule <> nil) and LRule.Enabled and (LRule.TargetType = rttGate) then
+        AddRouteEdge(LRule.SourceGateKey, LRule.TargetKey);
+
+    for LVertex in LRouteGraph.Keys do
+      if LRouteColor[LVertex] = 0 then
+        VisitRoute(LVertex);
+
+    Result := LIssues.ToArray;
+  finally
+    LRouteGraph.Free;
+    LRouteColor.Free;
+    LParentColor.Free;
+    LIssues.Free;
+  end;
 end;
 
 function TGateValidationEngine.RuleINV10_UnreachableGate: TArray<TValidationIssue>;
+var
+  LIssues: TList<TValidationIssue>;
+  LReferenced: TDictionary<string, Boolean>;
+  LGate: TAccessGate;
+  LAction: TAction;
+  LField: TContextField;
+  LKey: string;
+  LRule: TRouteRule;
 begin
-  // TODO(DATA2-032): implement INV-10 — detect gates with no incoming route (Phase P09).
-  Result := nil;
+  LIssues := TList<TValidationIssue>.Create;
+  LReferenced := TDictionary<string, Boolean>.Create;
+  try
+    for LAction in FKeyResolver.GetAllActions do
+      if (LAction <> nil) and (LAction.GateKey <> '') then
+        LReferenced.AddOrSetValue(LAction.GateKey, True);
+
+    for LField in FKeyResolver.GetAllFields do
+      if LField <> nil then
+        for LKey in LField.GateKeys do
+          if LKey <> '' then
+            LReferenced.AddOrSetValue(LKey, True);
+
+    for LRule in FRouteRules do
+      if (LRule <> nil) and LRule.Enabled and (LRule.TargetType = rttGate) then
+        LReferenced.AddOrSetValue(LRule.TargetKey, True);
+
+    for LGate in FKeyResolver.GetAllGates do
+    begin
+      if LGate = nil then
+        Continue;
+
+      if (LGate.GateType <> gtEntry) and (LGate.ParentKey = '') and
+         (not LReferenced.ContainsKey(LGate.Key)) then
+        LIssues.Add(MakeIssue('INV-10', vsWarning,
+          Format('Unreachable Gate: "%s" has no parent, action, field, or enabled route reference',
+            [LGate.Key]),
+          LGate.Key,
+          'Add an entry path, link an action/field, or target this gate with an enabled route rule'));
+
+      if (LGate.ParentKey <> '') and
+         (FKeyResolver.ResolveGateKey(LGate.ParentKey) = nil) then
+        LIssues.Add(MakeIssue('INV-10', vsWarning,
+          Format('Gate "%s" references missing parent gate "%s"',
+            [LGate.Key, LGate.ParentKey]),
+          LGate.Key,
+          'Register the parent gate or clear the broken ParentKey'));
+    end;
+
+    Result := LIssues.ToArray;
+  finally
+    LReferenced.Free;
+    LIssues.Free;
+  end;
 end;
 
 function TGateValidationEngine.RuleINV11_MissingFeedback: TArray<TValidationIssue>;
+var
+  LIssues: TList<TValidationIssue>;
+  LGate: TAccessGate;
+  LCond: TGateCondition;
+  LAction: TAction;
 begin
-  // TODO(DATA2-032): implement INV-11 — UI feedback for every action (Phase P07).
-  Result := nil;
+  LIssues := TList<TValidationIssue>.Create;
+  try
+    for LGate in FKeyResolver.GetAllGates do
+      if LGate <> nil then
+        for LCond in LGate.Conditions do
+          if (LCond <> nil) and (Trim(LCond.BlockedMessage) = '') then
+            LIssues.Add(MakeIssue('INV-11', vsWarning,
+              Format('Gate "%s" condition kind=%d has no BlockedMessage',
+                [LGate.Key, Ord(LCond.Kind)]),
+              LGate.Key,
+              'Provide a BlockedMessage so blocked users receive actionable feedback'));
+
+    for LAction in FKeyResolver.GetAllActions do
+      if (LAction <> nil) and (not LAction.Enabled) and
+         (Trim(LAction.DisabledReason) = '') then
+        LIssues.Add(MakeIssue('INV-11', vsWarning,
+          Format('Disabled Action "%s" has no DisabledReason', [LAction.Key]),
+          LAction.Key,
+          'Explain why this action is disabled'));
+
+    Result := LIssues.ToArray;
+  finally
+    LIssues.Free;
+  end;
 end;
 
 function TGateValidationEngine.RuleINV12_L3NoSeal: TArray<TValidationIssue>;
+var
+  LIssues: TList<TValidationIssue>;
+  LAction: TAction;
+  LGate: TAccessGate;
+  LCond: TGateCondition;
+  LHasSeal: Boolean;
 begin
-  // TODO(DATA2-032): implement INV-12 — L3 high-risk actions must be sealed (Phase P10).
-  Result := nil;
+  LIssues := TList<TValidationIssue>.Create;
+  try
+    for LAction in FKeyResolver.GetAllActions do
+    begin
+      if (LAction = nil) or (LAction.RiskLevel <> rlL3) then
+        Continue;
+
+      LGate := nil;
+      LHasSeal := False;
+      if LAction.GateKey <> '' then
+      begin
+        LGate := FKeyResolver.ResolveGateKey(LAction.GateKey);
+        if LGate <> nil then
+          for LCond in LGate.Conditions do
+            if (LCond <> nil) and (LCond.Kind = gckSeal) then
+            begin
+              LHasSeal := True;
+              Break;
+            end;
+      end;
+
+      if (LGate = nil) or (not LHasSeal) then
+        LIssues.Add(MakeIssue('INV-12', vsSevere,
+          Format('L3 Action "%s" must be guarded by a registered gate with a gckSeal condition',
+            [LAction.Key]),
+          LAction.Key,
+          'Bind this L3 action to a registered gate that includes a seal condition'));
+    end;
+
+    Result := LIssues.ToArray;
+  finally
+    LIssues.Free;
+  end;
 end;
 
 function TGateValidationEngine.RuleINV13_MissingProjection: TArray<TValidationIssue>;
+var
+  LIssues: TList<TValidationIssue>;
+  LFields: TArray<TContextField>;
+  LGate: TAccessGate;
+  LField: TContextField;
+  LKey: string;
+  LProblem: string;
+  LListed: Boolean;
 begin
-  // TODO(DATA2-032): implement INV-13 — UI projection for every gate (Phase P07).
-  Result := nil;
+  LIssues := TList<TValidationIssue>.Create;
+  try
+    LFields := FKeyResolver.GetAllFields;
+    for LGate in FKeyResolver.GetAllGates do
+    begin
+      if LGate = nil then
+        Continue;
+
+      LProblem := '';
+      if Trim(LGate.DisplayName) = '' then
+        LProblem := 'empty DisplayName'
+      else if LGate.FieldKey <> '' then
+      begin
+        if FKeyResolver.ResolveField(LGate.FieldKey) = nil then
+          LProblem := Format('missing ContextField "%s"', [LGate.FieldKey]);
+      end
+      else if Length(LFields) > 0 then
+      begin
+        LListed := False;
+        for LField in LFields do
+        begin
+          if LField <> nil then
+            for LKey in LField.GateKeys do
+              if LKey = LGate.Key then
+              begin
+                LListed := True;
+                Break;
+              end;
+          if LListed then
+            Break;
+        end;
+
+        if not LListed then
+          LProblem := 'no ContextField projection';
+      end;
+
+      if LProblem <> '' then
+        LIssues.Add(MakeIssue('INV-13', vsWarning,
+          Format('Missing gate projection for "%s": %s', [LGate.Key, LProblem]),
+          LGate.Key,
+          'Set DisplayName and bind the gate through FieldKey or ContextField.GateKeys'));
+    end;
+
+    Result := LIssues.ToArray;
+  finally
+    LIssues.Free;
+  end;
 end;
 
 function TGateValidationEngine.RuleINV14_RiskMismatch: TArray<TValidationIssue>;
+var
+  LIssues: TList<TValidationIssue>;
+  LAction: TAction;
+  LGate: TAccessGate;
+  LRule: TRouteRule;
+  LTargetAction: TAction;
 begin
-  // TODO(DATA2-032): implement INV-14 — risk level consistency check (Phase P03).
-  Result := nil;
+  LIssues := TList<TValidationIssue>.Create;
+  try
+    for LAction in FKeyResolver.GetAllActions do
+    begin
+      if (LAction = nil) or (LAction.RiskLevel < rlL2) or
+         (LAction.GateKey = '') then
+        Continue;
+
+      LGate := FKeyResolver.ResolveGateKey(LAction.GateKey);
+      if (LGate <> nil) and (LGate.GateType in [gtAction, gtRoute]) and
+         (LGate.Conditions.Count = 0) then
+        LIssues.Add(MakeIssue('INV-14', vsSevere,
+          Format('High-risk Action "%s" is guarded by empty gate "%s"',
+            [LAction.Key, LAction.GateKey]),
+          LAction.Key,
+          'Add conditions to the gate before executing this L2+ action'));
+    end;
+
+    for LRule in FRouteRules do
+    begin
+      if (LRule = nil) or (not LRule.Enabled) or
+         (LRule.TargetType <> rttAction) then
+        Continue;
+
+      LTargetAction := FKeyResolver.ResolveActionKey(LRule.TargetKey);
+      if (LTargetAction <> nil) and
+         (Ord(LRule.RiskLevel) < Ord(LTargetAction.RiskLevel)) then
+        LIssues.Add(MakeIssue('INV-14', vsSevere,
+          Format('Route rule "%s" risk L%d is lower than target Action "%s" risk L%d',
+            [LRule.Id, Ord(LRule.RiskLevel), LTargetAction.Key,
+             Ord(LTargetAction.RiskLevel)]),
+          LTargetAction.Key,
+          'Raise the route rule risk level to match or exceed the target action risk'));
+    end;
+
+    Result := LIssues.ToArray;
+  finally
+    LIssues.Free;
+  end;
 end;
 
 function TGateValidationEngine.RuleINV15_EmptyField: TArray<TValidationIssue>;
+var
+  LIssues: TList<TValidationIssue>;
+  LField: TContextField;
+  LAbility: TAbility;
 begin
-  // TODO(DATA2-032): implement INV-15 — governance config empty field check (Phase P06).
-  Result := nil;
+  LIssues := TList<TValidationIssue>.Create;
+  try
+    for LField in FKeyResolver.GetAllFields do
+      if (LField <> nil) and
+         ((Trim(LField.DisplayName) = '') or
+          ((LField.GateKeys.Count = 0) and (LField.ActionKeys.Count = 0))) then
+        LIssues.Add(MakeIssue('INV-15', vsWarning,
+          Format('ContextField "%s" has an empty DisplayName or no GateKey/ActionKey projection',
+            [LField.Key]),
+          LField.Key,
+          'Provide a DisplayName and link at least one gate or action'));
+
+    for LAbility in FKeyResolver.GetAllAbilities do
+      if (LAbility <> nil) and (Trim(LAbility.DisplayName) = '') then
+        LIssues.Add(MakeIssue('INV-15', vsWarning,
+          Format('Ability "%s" has an empty DisplayName', [LAbility.Key]),
+          LAbility.Key,
+          'Provide a DisplayName for this ability'));
+
+    Result := LIssues.ToArray;
+  finally
+    LIssues.Free;
+  end;
 end;
 
 // ========== 执行与统计 ==========
