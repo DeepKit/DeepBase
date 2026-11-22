@@ -184,6 +184,17 @@ type
 
 implementation
 
+function HbCardShadowColor(AColor: TAlphaColor; AOpacity: Single): TAlphaColor;
+var
+  C: TAlphaColorRec;
+begin
+  C.Color := AColor;
+  if C.A = 0 then
+    C.Color := $FF000000;
+  C.A := Byte(Round(255.0 * Max(0.0, Min(1.0, AOpacity))));
+  Result := C.Color;
+end;
+
 { THbCard }
 
 constructor THbCard.Create(AOwner: TComponent);
@@ -225,9 +236,11 @@ end;
 
 procedure THbCard.DrawHbControl(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens);
 var
-  R, ShadowR: TRectF;
+  R, AmbientR, KeyR, HighlightR: TRectF;
   Radius: Single;
   BgColor, BorderColor, ShadowColor: TAlphaColor;
+  AmbientAlpha, KeyAlpha: Single;
+  KeyOffset: Integer;
   Grad: TGradient;
 begin
   R := ARect;
@@ -239,19 +252,44 @@ begin
     else Radius := Tokens.RadiusM;
   end;
 
-  // Drop Shadow
+  // Ambient + key dual-layer soft shadow
   if FElevation <> elNone then
   begin
     case FElevation of
-      elHigh:   ShadowColor := Tokens.Elevation3;
-      elMedium: ShadowColor := Tokens.Elevation2;
-      else      ShadowColor := Tokens.Elevation1;
+      elHigh:
+        begin
+          ShadowColor := Tokens.Elevation3;
+          AmbientAlpha := 0.12;
+          KeyAlpha := 0.20;
+          KeyOffset := 6;
+        end;
+      elMedium:
+        begin
+          ShadowColor := Tokens.Elevation2;
+          AmbientAlpha := 0.09;
+          KeyAlpha := 0.15;
+          KeyOffset := 4;
+        end;
+      else
+        begin
+          ShadowColor := Tokens.Elevation1;
+          AmbientAlpha := 0.06;
+          KeyAlpha := 0.10;
+          KeyOffset := 2;
+        end;
     end;
-    ShadowR := R;
-    ShadowR.Offset(0, 2);
-    Canvas.Fill.Color := ShadowColor;
+
+    AmbientR := R;
+    AmbientR.Inflate(1, 1);
+    AmbientR.Offset(0, 1);
+    Canvas.Fill.Color := HbCardShadowColor(ShadowColor, AmbientAlpha);
     Canvas.Fill.Kind := TBrushKind.Solid;
-    Canvas.FillRect(ShadowR, Radius, Radius, AllCorners, 1.0);
+    Canvas.FillRect(AmbientR, Radius + 1, Radius + 1, AllCorners, 1.0);
+
+    KeyR := R;
+    KeyR.Offset(0, KeyOffset);
+    Canvas.Fill.Color := HbCardShadowColor(ShadowColor, KeyAlpha);
+    Canvas.FillRect(KeyR, Radius, Radius, AllCorners, 1.0);
   end;
 
   // Background and Border
@@ -312,6 +350,19 @@ begin
     Canvas.Stroke.Thickness := Tokens.BorderWidth;
     Canvas.Stroke.Kind := TBrushKind.Solid;
     Canvas.DrawRect(R, Radius, Radius, AllCorners, 1.0);
+  end;
+
+  // Crisp web-grade top highlight hairline inside the card border
+  HighlightR := R;
+  HighlightR.Inflate(-1, -1);
+  if HighlightR.Width > Radius * 2.0 then
+  begin
+    Canvas.Stroke.Color := $20FFFFFF;
+    Canvas.Stroke.Thickness := 1.0;
+    Canvas.Stroke.Kind := TBrushKind.Solid;
+    Canvas.Stroke.Cap := TStrokeCap.Round;
+    Canvas.DrawLine(TPointF.Create(HighlightR.Left + Radius, HighlightR.Top + 0.5),
+      TPointF.Create(HighlightR.Right - Radius, HighlightR.Top + 0.5), 1.0);
   end;
 end;
 

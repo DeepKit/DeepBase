@@ -43,6 +43,7 @@ type
   THbAvatarStatus = (sdNone, sdOnline, sdAway, sdOffline);
   THbToastKind = (tkSuccess, tkWarning, tkDanger, tkInfo);
   THbSkeletonShape = (skLine, skCircle, skCard);
+  THbFlexDirection = (fdHorizontal, fdVertical);
 
   THbLifecyclePhase = DeepBase.HB.Runtime.THbLifecyclePhase;
   EHbLifecycleViolation = DeepBase.HB.Runtime.EHbLifecycleViolation;
@@ -117,6 +118,40 @@ type
   end;
 
   /// <summary>
+  /// THbFlexPanel: Gap/padding/direction/wrap automatic child layout container.
+  /// </summary>
+  THbFlexPanel = class(THbFmxControl)
+  private
+    FDirection: THbFlexDirection;
+    FGap: Single;
+    FWrap: Boolean;
+    FContentPadding: Single;
+    FAutoHeight: Boolean;
+    FLayouting: Boolean;
+    procedure SetDirection(const Value: THbFlexDirection);
+    procedure SetGap(const Value: Single);
+    procedure SetWrap(const Value: Boolean);
+    procedure SetContentPadding(const Value: Single);
+    procedure SetAutoHeight(const Value: Boolean);
+  protected
+    procedure DrawHbControl(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens); override;
+    procedure DoRealign; override;
+    procedure Resize; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Relayout;
+  published
+    property Align;
+    property Anchors;
+    property AutoHeight: Boolean read FAutoHeight write SetAutoHeight default False;
+    property ContentPadding: Single read FContentPadding write SetContentPadding;
+    property Direction: THbFlexDirection read FDirection write SetDirection default fdHorizontal;
+    property Gap: Single read FGap write SetGap;
+    property Visible;
+    property Wrap: Boolean read FWrap write SetWrap default True;
+  end;
+
+  /// <summary>
   /// THbButton: Primary, Ghost, Soft, Danger button with Pill and 3-size support.
   /// </summary>
   THbButton = class(THbFmxControl)
@@ -125,20 +160,27 @@ type
     FSize: THbButtonSize;
     FPill: Boolean;
     FCaption: string;
+    FIconName: string;
+    FAutoFitPadding: Boolean;
     procedure SetKind(const Value: THbButtonKind);
     procedure SetSize(const Value: THbButtonSize);
     procedure SetPill(const Value: Boolean);
     procedure SetCaption(const Value: string);
+    procedure SetIconName(const Value: string);
+    procedure SetAutoFitPadding(const Value: Boolean);
   protected
     procedure DrawHbControl(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens); override;
   public
     constructor Create(AOwner: TComponent); override;
     procedure Click; override;
+    procedure RecalcAutoFitSize;
   published
     property Align;
     property Anchors;
+    property AutoFitPadding: Boolean read FAutoFitPadding write SetAutoFitPadding default False;
     property Caption: string read FCaption write SetCaption;
     property Enabled;
+    property IconName: string read FIconName write SetIconName;
     property Kind: THbButtonKind read FKind write SetKind default bkPrimary;
     property Size: THbButtonSize read FSize write SetSize default bsMedium;
     property Pill: Boolean read FPill write SetPill default False;
@@ -376,7 +418,217 @@ type
     property OnLinkClick: TNotifyEvent read FOnLinkClick write FOnLinkClick;
   end;
 
+procedure DrawHbVectorIcon(const Canvas: TCanvas; const Center: TPointF;
+  ASize: Single; const AIconName: string; AColor: TAlphaColor);
+
 implementation
+
+function HbScaleAlpha(AColor: TAlphaColor; AOpacity: Single): TAlphaColor;
+var
+  C: TAlphaColorRec;
+  A: Single;
+begin
+  if AColor = TAlphaColors.Null then
+    Exit(TAlphaColors.Null);
+  A := Max(0.0, Min(1.0, AOpacity));
+  C.Color := AColor;
+  C.A := Byte(Round(C.A * A));
+  Result := C.Color;
+end;
+
+procedure DrawHbVectorIcon(const Canvas: TCanvas; const Center: TPointF;
+  ASize: Single; const AIconName: string; AColor: TAlphaColor);
+var
+  SaveColor: TAlphaColor;
+  SaveThickness: Single;
+  SaveCap: TStrokeCap;
+  SaveJoin: TStrokeJoin;
+  SaveKind: TBrushKind;
+  IconName: string;
+  S, H, X, Y: Single;
+  I: Integer;
+  Ang, Cs, Sn: Single;
+  R: TRectF;
+
+  procedure Seg(AX1, AY1, AX2, AY2: Single);
+  begin
+    Canvas.DrawLine(TPointF.Create(AX1, AY1), TPointF.Create(AX2, AY2), 1.0);
+  end;
+
+  procedure ArcLike(const Points: array of TPointF);
+  var
+    J: Integer;
+  begin
+    if Length(Points) < 2 then
+      Exit;
+    for J := 0 to High(Points) - 1 do
+      Canvas.DrawLine(Points[J], Points[J + 1], 1.0);
+  end;
+
+  procedure Circle(const CR: TRectF);
+  begin
+    Canvas.DrawEllipse(CR, 1.0);
+  end;
+
+  procedure Box(const BR: TRectF);
+  begin
+    Canvas.DrawRect(BR, 0, 0, AllCorners, 1.0);
+  end;
+
+begin
+  if (Canvas = nil) or (ASize <= 0) then
+    Exit;
+
+  SaveColor := Canvas.Stroke.Color;
+  SaveThickness := Canvas.Stroke.Thickness;
+  SaveCap := Canvas.Stroke.Cap;
+  SaveJoin := Canvas.Stroke.Join;
+  SaveKind := Canvas.Stroke.Kind;
+  try
+    Canvas.Stroke.Kind := TBrushKind.Solid;
+    Canvas.Stroke.Color := AColor;
+    Canvas.Stroke.Thickness := 1.6 * (ASize / 16.0);
+    Canvas.Stroke.Cap := TStrokeCap.Round;
+    Canvas.Stroke.Join := TStrokeJoin.Round;
+
+    IconName := LowerCase(AIconName);
+    S := ASize;
+    H := S / 2.0;
+    X := Center.X;
+    Y := Center.Y;
+    R := RectF(X - H, Y - H, X + H, Y + H);
+
+    if IconName = 'check' then
+    begin
+      Seg(X - S * 0.30, Y + S * 0.02, X - S * 0.08, Y + S * 0.24);
+      Seg(X - S * 0.08, Y + S * 0.24, X + S * 0.32, Y - S * 0.24);
+    end
+    else if IconName = 'plus' then
+    begin
+      Seg(X - S * 0.30, Y, X + S * 0.30, Y);
+      Seg(X, Y - S * 0.30, X, Y + S * 0.30);
+    end
+    else if IconName = 'close' then
+    begin
+      Seg(X - S * 0.28, Y - S * 0.28, X + S * 0.28, Y + S * 0.28);
+      Seg(X + S * 0.28, Y - S * 0.28, X - S * 0.28, Y + S * 0.28);
+    end
+    else if IconName = 'search' then
+    begin
+      Circle(RectF(X - S * 0.30, Y - S * 0.30, X + S * 0.10, Y + S * 0.10));
+      Seg(X + S * 0.07, Y + S * 0.07, X + S * 0.34, Y + S * 0.34);
+    end
+    else if IconName = 'settings' then
+    begin
+      Circle(RectF(X - S * 0.18, Y - S * 0.18, X + S * 0.18, Y + S * 0.18));
+      for I := 0 to 7 do
+      begin
+        Ang := I * Pi / 4.0;
+        Cs := Cos(Ang);
+        Sn := Sin(Ang);
+        Seg(X + Cs * S * 0.22, Y + Sn * S * 0.22, X + Cs * S * 0.36, Y + Sn * S * 0.36);
+      end;
+    end
+    else if IconName = 'chevron-right' then
+    begin
+      Seg(X - S * 0.08, Y - S * 0.28, X + S * 0.20, Y);
+      Seg(X + S * 0.20, Y, X - S * 0.08, Y + S * 0.28);
+    end
+    else if IconName = 'chevron-down' then
+    begin
+      Seg(X - S * 0.28, Y - S * 0.08, X, Y + S * 0.20);
+      Seg(X, Y + S * 0.20, X + S * 0.28, Y - S * 0.08);
+    end
+    else if IconName = 'arrow-right' then
+    begin
+      Seg(X - S * 0.34, Y, X + S * 0.32, Y);
+      Seg(X + S * 0.10, Y - S * 0.22, X + S * 0.32, Y);
+      Seg(X + S * 0.10, Y + S * 0.22, X + S * 0.32, Y);
+    end
+    else if IconName = 'refresh' then
+    begin
+      ArcLike([
+        TPointF.Create(X + S * 0.30, Y - S * 0.10),
+        TPointF.Create(X + S * 0.22, Y - S * 0.28),
+        TPointF.Create(X, Y - S * 0.36),
+        TPointF.Create(X - S * 0.26, Y - S * 0.24),
+        TPointF.Create(X - S * 0.36, Y),
+        TPointF.Create(X - S * 0.24, Y + S * 0.26),
+        TPointF.Create(X, Y + S * 0.36),
+        TPointF.Create(X + S * 0.26, Y + S * 0.24),
+        TPointF.Create(X + S * 0.34, Y + S * 0.04)
+      ]);
+      Seg(X + S * 0.34, Y + S * 0.04, X + S * 0.34, Y - S * 0.16);
+      Seg(X + S * 0.34, Y + S * 0.04, X + S * 0.15, Y + S * 0.06);
+    end
+    else if IconName = 'copy' then
+    begin
+      Box(RectF(X - S * 0.30, Y - S * 0.28, X + S * 0.10, Y + S * 0.12));
+      Box(RectF(X - S * 0.10, Y - S * 0.08, X + S * 0.30, Y + S * 0.32));
+    end
+    else if IconName = 'trash' then
+    begin
+      Seg(X - S * 0.32, Y - S * 0.24, X + S * 0.32, Y - S * 0.24);
+      Seg(X - S * 0.08, Y - S * 0.34, X + S * 0.08, Y - S * 0.34);
+      Box(RectF(X - S * 0.24, Y - S * 0.16, X + S * 0.24, Y + S * 0.34));
+      Seg(X - S * 0.10, Y - S * 0.06, X - S * 0.10, Y + S * 0.22);
+      Seg(X + S * 0.10, Y - S * 0.06, X + S * 0.10, Y + S * 0.22);
+    end
+    else if IconName = 'edit' then
+    begin
+      Seg(X - S * 0.32, Y + S * 0.32, X - S * 0.04, Y + S * 0.04);
+      Seg(X - S * 0.04, Y + S * 0.04, X + S * 0.30, Y - S * 0.30);
+      Seg(X + S * 0.14, Y - S * 0.34, X + S * 0.34, Y - S * 0.14);
+      Seg(X + S * 0.30, Y - S * 0.30, X + S * 0.34, Y - S * 0.34);
+    end
+    else if IconName = 'info' then
+    begin
+      Circle(R);
+      Circle(RectF(X - 0.8, Y - S * 0.20 - 0.8, X + 0.8, Y - S * 0.20 + 0.8));
+      Seg(X, Y - S * 0.04, X, Y + S * 0.28);
+    end
+    else if IconName = 'warning' then
+    begin
+      Seg(X, Y - S * 0.34, X + S * 0.36, Y + S * 0.28);
+      Seg(X + S * 0.36, Y + S * 0.28, X - S * 0.36, Y + S * 0.28);
+      Seg(X - S * 0.36, Y + S * 0.28, X, Y - S * 0.34);
+      Seg(X, Y - S * 0.12, X, Y + S * 0.08);
+      Circle(RectF(X - 0.8, Y + S * 0.22 - 0.8, X + 0.8, Y + S * 0.22 + 0.8));
+    end
+    else if IconName = 'sparkle' then
+    begin
+      Seg(X, Y - S * 0.36, X + S * 0.08, Y - S * 0.08);
+      Seg(X + S * 0.08, Y - S * 0.08, X + S * 0.36, Y);
+      Seg(X + S * 0.36, Y, X + S * 0.08, Y + S * 0.08);
+      Seg(X + S * 0.08, Y + S * 0.08, X, Y + S * 0.36);
+      Seg(X, Y + S * 0.36, X - S * 0.08, Y + S * 0.08);
+      Seg(X - S * 0.08, Y + S * 0.08, X - S * 0.36, Y);
+      Seg(X - S * 0.36, Y, X - S * 0.08, Y - S * 0.08);
+      Seg(X - S * 0.08, Y - S * 0.08, X, Y - S * 0.36);
+    end
+    else if IconName = 'folder' then
+    begin
+      Seg(X - S * 0.36, Y - S * 0.24, X - S * 0.08, Y - S * 0.24);
+      Seg(X - S * 0.08, Y - S * 0.24, X + S * 0.02, Y - S * 0.10);
+      Seg(X + S * 0.02, Y - S * 0.10, X + S * 0.36, Y - S * 0.10);
+      Seg(X + S * 0.36, Y - S * 0.10, X + S * 0.36, Y + S * 0.28);
+      Seg(X + S * 0.36, Y + S * 0.28, X - S * 0.36, Y + S * 0.28);
+      Seg(X - S * 0.36, Y + S * 0.28, X - S * 0.36, Y - S * 0.24);
+    end
+    else
+    begin
+      Circle(R);
+      Seg(X, Y - S * 0.18, X, Y - S * 0.16);
+      Seg(X, Y - S * 0.04, X, Y + S * 0.28);
+    end;
+  finally
+    Canvas.Stroke.Kind := SaveKind;
+    Canvas.Stroke.Color := SaveColor;
+    Canvas.Stroke.Thickness := SaveThickness;
+    Canvas.Stroke.Cap := SaveCap;
+    Canvas.Stroke.Join := SaveJoin;
+  end;
+end;
 
 { THbFmxControl }
 
@@ -712,6 +964,158 @@ begin
   end;
 end;
 
+{ THbFlexPanel }
+
+constructor THbFlexPanel.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FDirection := fdHorizontal;
+  FGap := 8.0;
+  FWrap := True;
+  FContentPadding := 0.0;
+  FAutoHeight := False;
+  FLayouting := False;
+end;
+
+procedure THbFlexPanel.SetDirection(const Value: THbFlexDirection);
+begin
+  if FDirection <> Value then
+  begin
+    FDirection := Value;
+    Relayout;
+  end;
+end;
+
+procedure THbFlexPanel.SetGap(const Value: Single);
+begin
+  if Abs(FGap - Value) > 0.001 then
+  begin
+    FGap := Value;
+    Relayout;
+  end;
+end;
+
+procedure THbFlexPanel.SetWrap(const Value: Boolean);
+begin
+  if FWrap <> Value then
+  begin
+    FWrap := Value;
+    Relayout;
+  end;
+end;
+
+procedure THbFlexPanel.SetContentPadding(const Value: Single);
+begin
+  if Abs(FContentPadding - Value) > 0.001 then
+  begin
+    FContentPadding := Value;
+    Relayout;
+  end;
+end;
+
+procedure THbFlexPanel.SetAutoHeight(const Value: Boolean);
+begin
+  if FAutoHeight <> Value then
+  begin
+    FAutoHeight := Value;
+    Relayout;
+  end;
+end;
+
+procedure THbFlexPanel.DrawHbControl(const Canvas: TCanvas; const ARect: TRectF;
+  const Tokens: THbTokens);
+begin
+end;
+
+procedure THbFlexPanel.DoRealign;
+begin
+  inherited DoRealign;
+  Relayout;
+end;
+
+procedure THbFlexPanel.Resize;
+begin
+  inherited Resize;
+  Relayout;
+end;
+
+procedure THbFlexPanel.Relayout;
+var
+  I: Integer;
+  Child: TControl;
+  X, Y, LineExtent, Needed, Pad, GapValue: Single;
+begin
+  if FLayouting then
+    Exit;
+
+  FLayouting := True;
+  try
+    Pad := Max(0.0, FContentPadding);
+    GapValue := Max(0.0, FGap);
+
+    if FDirection = fdHorizontal then
+    begin
+      X := Pad;
+      Y := Pad;
+      LineExtent := 0.0;
+      Needed := Pad * 2.0;
+
+      for I := 0 to ControlsCount - 1 do
+      begin
+        Child := Controls[I];
+        if (Child = nil) or (not Child.Visible) then
+          Continue;
+
+        if FWrap and (LineExtent > 0.0) and (X + Child.Width > Width - Pad) then
+        begin
+          X := Pad;
+          Y := Y + LineExtent + GapValue;
+          LineExtent := 0.0;
+        end;
+
+        Child.SetBounds(X, Y, Child.Width, Child.Height);
+        X := X + Child.Width + GapValue;
+        LineExtent := Max(LineExtent, Child.Height);
+      end;
+
+      Needed := Y + LineExtent + Pad;
+      if FAutoHeight and (Abs(Height - Needed) > 0.5) then
+        Height := Needed;
+    end
+    else
+    begin
+      X := Pad;
+      Y := Pad;
+      LineExtent := 0.0;
+      Needed := Pad * 2.0;
+
+      for I := 0 to ControlsCount - 1 do
+      begin
+        Child := Controls[I];
+        if (Child = nil) or (not Child.Visible) then
+          Continue;
+
+        if FWrap and (LineExtent > 0.0) and (Y + Child.Height > Height - Pad) then
+        begin
+          Y := Pad;
+          X := X + LineExtent + GapValue;
+          LineExtent := 0.0;
+        end;
+
+        Child.SetBounds(X, Y, Child.Width, Child.Height);
+        LineExtent := Max(LineExtent, Child.Width);
+        Y := Y + Child.Height + GapValue;
+        Needed := Max(Needed, Y - GapValue + Pad);
+      end;
+
+      if FAutoHeight and (not FWrap) and (Abs(Height - Needed) > 0.5) then
+        Height := Needed;
+    end;
+  finally
+    FLayouting := False;
+  end;
+end;
+
 { THbButton }
 
 constructor THbButton.Create(AOwner: TComponent);
@@ -721,6 +1125,9 @@ begin
   FSize := bsMedium;
   FPill := False;
   FCaption := 'Action';
+  FIconName := '';
+  FAutoFitPadding := False;
+  Cursor := crHandPoint;
   Width := 96;
   Height := 36;
 end;
@@ -744,6 +1151,8 @@ begin
       bsMedium: Height := 36;
       bsLarge: Height := 44;
     end;
+    if FAutoFitPadding then
+      RecalcAutoFitSize;
     Repaint;
   end;
 end;
@@ -762,8 +1171,98 @@ begin
   if FCaption <> Value then
   begin
     FCaption := Value;
+    if FAutoFitPadding then
+      RecalcAutoFitSize;
     Repaint;
   end;
+end;
+
+procedure THbButton.SetIconName(const Value: string);
+begin
+  if FIconName <> Value then
+  begin
+    FIconName := Value;
+    if FAutoFitPadding then
+      RecalcAutoFitSize;
+    Repaint;
+  end;
+end;
+
+procedure THbButton.SetAutoFitPadding(const Value: Boolean);
+begin
+  if FAutoFitPadding <> Value then
+  begin
+    FAutoFitPadding := Value;
+    if FAutoFitPadding then
+      RecalcAutoFitSize;
+    Repaint;
+  end;
+end;
+
+procedure THbButton.RecalcAutoFitSize;
+var
+  Tokens: THbTokens;
+  TextW, FontSize, IconW, IconGap, Pad, TargetWidth: Single;
+  Ch: Char;
+  OldFamily: string;
+  OldSize: Single;
+  OldStyle: TFontStyles;
+begin
+  Tokens := THbTheme.Tokens;
+  FontSize := Tokens.SizeM;
+
+  TextW := 0.0;
+  if FCaption <> '' then
+  begin
+    if (Scene <> nil) and (Canvas <> nil) then
+    begin
+      OldFamily := Canvas.Font.Family;
+      OldSize := Canvas.Font.Size;
+      OldStyle := Canvas.Font.Style;
+      try
+        Canvas.Font.Family := Tokens.FontFamily;
+        Canvas.Font.Size := FontSize;
+        Canvas.Font.Style := [TFontStyle.fsBold];
+        TextW := Canvas.TextWidth(FCaption);
+      finally
+        Canvas.Font.Family := OldFamily;
+        Canvas.Font.Size := OldSize;
+        Canvas.Font.Style := OldStyle;
+      end;
+    end
+    else
+    begin
+      for Ch in FCaption do
+      begin
+        if Ord(Ch) >= $2E80 then
+          TextW := TextW + FontSize
+        else
+          TextW := TextW + FontSize * 0.58;
+      end;
+    end;
+  end;
+
+  IconW := 0.0;
+  IconGap := 0.0;
+  if FIconName <> '' then
+  begin
+    IconW := 20.0;
+    if FCaption <> '' then
+      IconGap := 8.0;
+  end;
+
+  case FSize of
+    bsSmall: Pad := 20.0;
+    bsLarge: Pad := 40.0;
+  else
+    Pad := 32.0;
+  end;
+
+  TargetWidth := TextW + IconW + IconGap + Pad;
+  if TargetWidth < 32.0 then
+    TargetWidth := 32.0;
+  if Abs(Width - TargetWidth) > 0.5 then
+    Width := TargetWidth;
 end;
 
 procedure THbButton.Click;
@@ -802,12 +1301,13 @@ procedure THbButton.DrawHbControl(const Canvas: TCanvas; const ARect: TRectF; co
 var
   EffState: THbControlState;
   BgColor, BorderColor, TextColor: TAlphaColor;
-  Radius: Single;
-  R: TRectF;
+  Radius, AlphaMul, IconSize, IconGap, TextWidthValue, GroupWidth, GroupLeft, CenterY: Single;
+  R, TextR: TRectF;
 begin
   EffState := GetEffectiveState;
   R := ARect;
   R.Inflate(-1, -1);
+  CenterY := (R.Top + R.Bottom) / 2.0;
 
   if FPill then
     Radius := R.Height / 2.0
@@ -821,7 +1321,6 @@ begin
         case EffState of
           stHover:   BgColor := Tokens.PrimaryHover;
           stPressed: BgColor := Tokens.PrimaryPressed;
-          stDisabled: BgColor := $33808080;
           else       BgColor := Tokens.Primary;
         end;
         BorderColor := TAlphaColors.Null;
@@ -832,7 +1331,6 @@ begin
         case EffState of
           stHover:   BgColor := Tokens.Soft;
           stPressed: BgColor := Tokens.Sunken;
-          stDisabled: BgColor := TAlphaColors.Null;
           else       BgColor := TAlphaColors.Null;
         end;
         BorderColor := Tokens.Border;
@@ -843,7 +1341,6 @@ begin
         case EffState of
           stHover:   BgColor := Tokens.SurfaceAlt;
           stPressed: BgColor := Tokens.Sunken;
-          stDisabled: BgColor := $1A808080;
           else       BgColor := Tokens.Soft;
         end;
         BorderColor := TAlphaColors.Null;
@@ -854,7 +1351,6 @@ begin
         case EffState of
           stHover:   BgColor := $FFE11D48;
           stPressed: BgColor := $FF9F1239;
-          stDisabled: BgColor := $33808080;
           else       BgColor := Tokens.Danger;
         end;
         BorderColor := TAlphaColors.Null;
@@ -865,18 +1361,23 @@ begin
         case EffState of
           stHover:   begin BgColor := Tokens.PrimaryHover; BorderColor := Tokens.PrimaryHover; TextColor := Tokens.OnPrimary; end;
           stPressed: begin BgColor := Tokens.PrimaryPressed; BorderColor := Tokens.PrimaryPressed; TextColor := Tokens.OnPrimary; end;
-          stDisabled: begin BgColor := Tokens.Soft; BorderColor := Tokens.Border; TextColor := Tokens.InkMuted; end;
           else       begin BgColor := Tokens.Soft; BorderColor := Tokens.Primary; TextColor := Tokens.Primary; end;
         end;
       end;
-    else
-      BgColor := Tokens.Primary;
-      BorderColor := TAlphaColors.Null;
-      TextColor := Tokens.OnPrimary;
+  else
+    BgColor := Tokens.Primary;
+    BorderColor := TAlphaColors.Null;
+    TextColor := Tokens.OnPrimary;
   end;
 
-  if not Enabled then
-    TextColor := Tokens.InkMuted;
+  if EffState = stDisabled then
+    AlphaMul := 0.40
+  else
+    AlphaMul := 1.0;
+
+  BgColor := HbScaleAlpha(BgColor, AlphaMul);
+  BorderColor := HbScaleAlpha(BorderColor, AlphaMul);
+  TextColor := HbScaleAlpha(TextColor, AlphaMul);
 
   // Fill Background
   if BgColor <> TAlphaColors.Null then
@@ -895,14 +1396,56 @@ begin
     Canvas.DrawRect(R, Radius, Radius, AllCorners, 1.0);
   end;
 
-  // Text
-  if FCaption <> '' then
+  // Top specular highlight for solid elevated button kinds
+  if FKind in [bkPrimary, bkDanger, bkRecommended] then
+  begin
+    if R.Width > Radius * 2.0 then
+    begin
+      Canvas.Stroke.Color := HbScaleAlpha($24FFFFFF, AlphaMul);
+      Canvas.Stroke.Thickness := 1.0;
+      Canvas.Stroke.Kind := TBrushKind.Solid;
+      Canvas.Stroke.Cap := TStrokeCap.Round;
+      Canvas.DrawLine(TPointF.Create(R.Left + Radius, R.Top + 1.0),
+        TPointF.Create(R.Right - Radius, R.Top + 1.0), 1.0);
+    end;
+  end;
+
+  // Icon + Text
+  if (FIconName <> '') or (FCaption <> '') then
   begin
     Canvas.Fill.Color := TextColor;
     Canvas.Font.Family := Tokens.FontFamily;
     Canvas.Font.Size := Tokens.SizeM;
     Canvas.Font.Style := [TFontStyle.fsBold];
-    Canvas.FillText(R, FCaption, False, 1.0, [], TTextAlign.Center, TTextAlign.Center);
+
+    if FIconName <> '' then
+    begin
+      IconSize := Min(16.0, Max(12.0, R.Height * 0.45));
+      IconGap := 6.0;
+      if FCaption <> '' then
+        TextWidthValue := Canvas.TextWidth(FCaption)
+      else
+        TextWidthValue := 0.0;
+
+      GroupWidth := IconSize;
+      if FCaption <> '' then
+        GroupWidth := GroupWidth + IconGap + TextWidthValue;
+      GroupLeft := R.Left + (R.Width - GroupWidth) / 2.0;
+
+      DrawHbVectorIcon(Canvas,
+        TPointF.Create(GroupLeft + IconSize / 2.0, CenterY),
+        IconSize, FIconName, TextColor);
+
+      if FCaption <> '' then
+      begin
+        TextR := TRectF.Create(GroupLeft + IconSize + IconGap, R.Top,
+          GroupLeft + GroupWidth, R.Bottom);
+        Canvas.FillText(TextR, FCaption, False, 1.0, [],
+          TTextAlign.Leading, TTextAlign.Center);
+      end;
+    end
+    else
+      Canvas.FillText(R, FCaption, False, 1.0, [], TTextAlign.Center, TTextAlign.Center);
   end;
 end;
 
