@@ -51,6 +51,8 @@ EHAI 体系（L1～L8）是经过工程实证、严格冻结的跨语言人机�
 | **6** | **Difference Context**<br>(差异显影与自觉) | **L6 §6.2 认知漂移识别**<br>**L6 §6.4 差异分析** | `Difference Engine`<br>• `.AsWish/difference.yaml`<br>• 影响分析 (Impact Analysis) | **Difference $\ne$ Error**；<br>严禁未经比对直接覆写基线；<br>Impact 当前属展示层，暂不入库。 |
 | **7** | **Evidence Loop**<br>(客观证据驱动闭环) | **L8 §8.1 客观证据不可替代**<br>**L8 §8.3 经验反馈回流** | `Outcome Feedback & Receipts`<br>• `evidence/` 版本受控库<br>• `flight-receipt.json` | **Agent Claim $\ne$ Evidence**；<br>严禁模型自我证明；<br>证据带 SHA256 哈希与签名。 |
 
+> **本表未覆盖的一块**：上表第 3 行只确立「判断与授权分离」的法源，未涉及**判读信号如何产生、封装、呈现与留痕**。该部分单独登记于 [`EHAI-判读服务适配矩阵与语义摩擦登记-20261018.md`](EHAI-判读服务适配矩阵与语义摩擦登记-20261018.md)（`EHAI-NOTE-JUDGE-001`，非规范性）。两份文件不重叠；冲突时以本文件与母规范为准。注意：该文登记判读服务规划，**不解除**本文件 §二 第 3 行「`IDecisionModel` 本轮严禁代码」的约束，是否解除须单独裁定。
+
 ---
 
 ## 三、条款法源深度阐释

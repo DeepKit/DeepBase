@@ -13,7 +13,7 @@
 param(
     [switch]$Verbose,
     [switch]$SkipTests,
-    [string]$OutputDir = ".\reports",
+    [string]$OutputDir = ".\TestResults",
     [string]$ReportPath
 )
 
