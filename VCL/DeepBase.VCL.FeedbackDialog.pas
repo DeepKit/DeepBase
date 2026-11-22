@@ -56,6 +56,7 @@ type
     FBtnCancel: TButton;
     FProgressBar: TProgressBar;
     FLblStatus: TLabel;
+    FCloseTimer: TTimer;
     
     FFeedbackUrl: string;
     FAppName: string;
@@ -67,6 +68,7 @@ type
     procedure HandleSubmitClick(Sender: TObject);
     procedure HandleCancelClick(Sender: TObject);
     procedure HandleTypeChange(Sender: TObject);
+    procedure HandleAutoCloseTimer(Sender: TObject);
     procedure UpdateSubmitButton;
     function CollectSystemInfo: string;
     function GetFeedbackTypeName(FT: TFeedbackType): string;
@@ -334,16 +336,13 @@ begin
         FProgressBar.Visible := False;
         
         // 延迟关闭
-        TThread.CreateAnonymousThread(
-          procedure
-          begin
-            Sleep(1500);
-            TThread.Queue(nil,
-              procedure
-              begin
-                Self.ModalResult := mrOk;
-              end);
-          end).Start;
+        if FCloseTimer = nil then
+        begin
+          FCloseTimer := TTimer.Create(Self);
+          FCloseTimer.OnTimer := HandleAutoCloseTimer;
+        end;
+        FCloseTimer.Interval := 1500;
+        FCloseTimer.Enabled := True;
       end
       else
       begin
@@ -353,6 +352,13 @@ begin
         FBtnSubmit.Enabled := True;
       end;
     end);
+end;
+
+procedure TFeedbackDialog.HandleAutoCloseTimer(Sender: TObject);
+begin
+  if Assigned(FCloseTimer) then
+    FCloseTimer.Enabled := False;
+  ModalResult := mrOk;
 end;
 
 procedure TFeedbackDialog.HandleCancelClick(Sender: TObject);
@@ -414,7 +420,6 @@ begin
       if LFeedbackUrl = '' then
       begin
         // 无提交 URL，模拟成功
-        Sleep(1000);
         Success := True;
         Msg := 'Feedback saved locally';
       end
@@ -470,7 +475,7 @@ begin
         end;
       end;
 
-      TThread.Queue(nil,
+      TThread.ForceQueue(nil,
         procedure
         begin
           if Assigned(Callback) then

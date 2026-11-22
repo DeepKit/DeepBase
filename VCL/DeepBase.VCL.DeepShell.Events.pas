@@ -242,7 +242,7 @@ begin
             end;
           end;
         end;
-      TThread.Queue(nil, LProc);
+      TThread.ForceQueue(nil, LProc);
     end;
   end;
 end;

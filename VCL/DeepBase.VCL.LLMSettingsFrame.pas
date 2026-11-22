@@ -265,7 +265,7 @@ begin
   TThread.CreateAnonymousThread(procedure
   begin
     DoFetchModels(LProviderName);
-    TThread.Queue(nil, procedure
+    TThread.ForceQueue(nil, procedure
     begin
       BtnFetchModels.Enabled := True;
       BtnFetchModels.Caption := 'Models';
@@ -291,7 +291,7 @@ begin
   TThread.CreateAnonymousThread(procedure
   begin
     DoFetchModels(N);
-    TThread.Queue(nil, procedure
+    TThread.ForceQueue(nil, procedure
     begin
       RefreshAllModelList;
       RefreshAllTierLists;
@@ -524,7 +524,7 @@ begin
     Dur: Integer; Err: string; OK: Boolean;
   begin
     OK := LLMAdmin.TestConnection(ProvName, ModelId, Dur, Err);
-    TThread.Queue(nil, procedure
+    TThread.ForceQueue(nil, procedure
     begin
       LblElapsed.Caption := Format('Done: %ds', [SecondsBetween(Now, Started)]);
       if OK then

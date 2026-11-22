@@ -122,7 +122,7 @@ begin
     if LIsMain then
       try LHandler(LId) except end
     else
-      TThread.Queue(nil,
+      TThread.ForceQueue(nil,
         procedure
         begin
           try LHandler(LId) except end;

@@ -148,7 +148,7 @@ begin
           if FCancelRequested then
             Abort;  // Abort the download
 
-          TThread.Queue(TThread.CurrentThread, procedure
+          TThread.ForceQueue(TThread.CurrentThread, procedure
           begin
             if TotalCount > 0 then
               pbDownload.Position := Round((ReadCount / TotalCount) * 100);

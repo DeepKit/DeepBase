@@ -224,7 +224,7 @@ begin
     if LIsMain then
       try LHandler(LLocaleId) except end
     else
-      TThread.Queue(nil,
+      TThread.ForceQueue(nil,
         procedure
         begin
           try LHandler(LLocaleId) except end;

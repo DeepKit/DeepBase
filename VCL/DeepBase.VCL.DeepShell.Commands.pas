@@ -394,7 +394,7 @@ procedure TShellCommandManager.Execute(const ACommandId: string);
 begin
   // Commands frequently touch UI (menus / status bar / dialogs). Force
   // execution to the main thread so background-thread callers cannot
-  // accidentally drive UI from a worker. Using TThread.Queue (async)
+  // accidentally drive UI from a worker. Using TThread.ForceQueue (async)
   // rather than Synchronize avoids deadlock if the main thread is itself
   // waiting on something. Use ExecuteSync if you need to block until the
   // handler has finished.
@@ -404,7 +404,7 @@ begin
   begin
     var LCapturedId := ACommandId;
     var LSelfRef: IShellCommandManager := Self;
-    TThread.Queue(nil,
+    TThread.ForceQueue(nil,
       procedure
       begin
         if LSelfRef <> nil then
