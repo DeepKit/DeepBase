@@ -13,12 +13,33 @@
 param(
     [switch]$Verbose,
     [switch]$SkipTests,
-    [string]$OutputDir = ".\reports"
+    [string]$OutputDir = ".\reports",
+    [string]$ReportPath
 )
 
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent $ScriptDir
+
+$SourceRoots = @(
+    'Core',
+    'Features',
+    'Persistence',
+    'VCL',
+    'FMX',
+    'Governance'
+)
+
+function Get-DeepBasePasFiles {
+    foreach ($Root in $SourceRoots) {
+        $FullRoot = Join-Path $ProjectRoot $Root
+        if (-not (Test-Path -LiteralPath $FullRoot)) {
+            continue
+        }
+
+        Get-ChildItem -LiteralPath $FullRoot -Filter '*.pas' -File -Recurse
+    }
+}
 
 Write-Host "============================================" -ForegroundColor Cyan
 Write-Host "  DeepBase Low-Entropy Check Suite" -ForegroundColor Cyan
@@ -52,23 +73,23 @@ $ProhibitedTerms = @{
     "Task" = "FlowInstance (in workflow context)"
 }
 
-$SourcePath = Join-Path $ProjectRoot "docs\deepBase\Source"
-if (Test-Path $SourcePath) {
-    Get-ChildItem -Path $SourcePath -Filter "*.pas" -Recurse | ForEach-Object {
-        $Content = Get-Content $_.FullName -Raw
-        foreach ($Term in $ProhibitedTerms.Keys) {
-            # 只检查用户可见字符串（单引号内）
-            $Pattern = "'[^']*\b$Term\b[^']*'"
-            $Matches = [regex]::Matches($Content, $Pattern)
-            foreach ($Match in $Matches) {
-                # 排除已修复的情况
-                if ($Match.Value -notmatch "Flow(Definition|Instance)") {
-                    $GlossaryViolations += [PSCustomObject]@{
-                        File = $_.Name
-                        Term = $Term
-                        Suggestion = $ProhibitedTerms[$Term]
-                        Context = $Match.Value.Substring(0, [Math]::Min(50, $Match.Value.Length))
-                    }
+$WorkflowContextPattern = '(?i)(DeepFlow|workflow|FlowDefinition|FlowInstance)'
+
+foreach ($File in Get-DeepBasePasFiles) {
+    $Content = Get-Content -LiteralPath $File.FullName -Raw
+    foreach ($Term in $ProhibitedTerms.Keys) {
+        # 只检查 DeepFlow/workflow 语境中的用户可见字符串（单引号内）。
+        $Pattern = "(?i)'[^'\r\n]*\b$Term\b[^'\r\n]*'"
+        $StringMatches = [regex]::Matches($Content, $Pattern)
+        foreach ($StringMatch in $StringMatches) {
+            $StringValue = $StringMatch.Value
+            if (($StringValue -notmatch '(?i)Flow(Definition|Instance)') -and
+                ($StringValue -match $WorkflowContextPattern)) {
+                $GlossaryViolations += [PSCustomObject]@{
+                    File = $File.Name
+                    Term = $Term
+                    Suggestion = $ProhibitedTerms[$Term]
+                    Context = $StringValue.Substring(0, [Math]::Min(50, $StringValue.Length))
                 }
             }
         }
@@ -97,21 +118,19 @@ Write-Host "`n[2/4] Checking error code format..." -ForegroundColor Yellow
 $ErrorCodeViolations = @()
 $ValidPattern = "^(DeepBase|Skill|External)/[A-Za-z]+/[A-Za-z]+$"
 
-if (Test-Path $SourcePath) {
-    Get-ChildItem -Path $SourcePath -Filter "*.pas" -Recurse | ForEach-Object {
-        $Content = Get-Content $_.FullName -Raw
-        # 查找 TStepResult.Fail 调用
-        $Pattern = "TStepResult\.Fail\s*\(\s*'([^']+)'"
-        $Matches = [regex]::Matches($Content, $Pattern)
-        foreach ($Match in $Matches) {
-            $ErrorCode = $Match.Groups[1].Value
-            # 检查是否为常量引用
-            if ($ErrorCode -notmatch "^ERR_" -and $ErrorCode -notmatch $ValidPattern) {
-                $ErrorCodeViolations += [PSCustomObject]@{
-                    File = $_.Name
-                    ErrorCode = $ErrorCode
-                    Issue = "Invalid format (should be {Source}/{Category}/{Specific})"
-                }
+foreach ($File in Get-DeepBasePasFiles) {
+    $Content = Get-Content -LiteralPath $File.FullName -Raw
+    # 查找 TStepResult.Fail 调用
+    $Pattern = "TStepResult\.Fail\s*\(\s*'([^']+)'"
+    $StringMatches = [regex]::Matches($Content, $Pattern)
+    foreach ($StringMatch in $StringMatches) {
+        $ErrorCode = $StringMatch.Groups[1].Value
+        # 检查是否为常量引用
+        if ($ErrorCode -notmatch "^ERR_" -and $ErrorCode -notmatch $ValidPattern) {
+            $ErrorCodeViolations += [PSCustomObject]@{
+                File = $File.Name
+                ErrorCode = $ErrorCode
+                Issue = "Invalid format (should be {Source}/{Category}/{Specific})"
             }
         }
     }
@@ -137,20 +156,70 @@ if ($ErrorCodeViolations.Count -gt 0) {
 Write-Host "`n[3/4] Checking layer violations..." -ForegroundColor Yellow
 
 $LayerScript = Join-Path $ScriptDir "check-layer-violations.ps1"
-if (Test-Path $LayerScript) {
+$LayerErrors = 0
+$LayerDetails = @()
+$LayerExitCode = 0
+$LASTEXITCODE = 0
+
+if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
+    $LayerReportPath = $ReportPath
+} else {
+    $LayerReportPath = Join-Path $OutputDir "architecture-layer-report.json"
+}
+
+$LayerReportDir = Split-Path -Parent $LayerReportPath
+if (-not [string]::IsNullOrWhiteSpace($LayerReportDir) -and -not (Test-Path -LiteralPath $LayerReportDir)) {
+    New-Item -ItemType Directory -Path $LayerReportDir -Force | Out-Null
+}
+
+if (Test-Path -LiteralPath $LayerScript) {
     try {
-        # 运行分层检查脚本（无 -Quiet 参数）
-        $null = & $LayerScript 2>&1
-        # 简化：假设脚本成功则无违规
-        $Results.LayerViolations = @{ Violations = 0; Details = @() }
-        Write-Host "  Layer check: PASSED" -ForegroundColor Green
+        $LayerOutput = & $LayerScript -SourcePath $ProjectRoot -ReportPath $LayerReportPath -FailOnViolation 2>&1
+        $LayerExitCode = $LASTEXITCODE
+
+        if (Test-Path -LiteralPath $LayerReportPath) {
+            $LayerJson = Get-Content -LiteralPath $LayerReportPath -Raw | ConvertFrom-Json
+            $LayerErrors = [int]$LayerJson.ErrorCount
+            if ($null -ne $LayerJson.Violations) {
+                $LayerDetails = @($LayerJson.Violations | Where-Object { $_.Severity -eq 'Error' })
+            }
+        } else {
+            $LayerErrors = 1
+            $LayerDetails = @([PSCustomObject]@{
+                Rule = 'LayerReportMissing'
+                Message = "Layer script did not write report: $LayerReportPath"
+            })
+        }
+
+        if ($Verbose -and $LayerOutput) {
+            $LayerOutput | ForEach-Object { Write-Host $_ }
+        }
     } catch {
-        Write-Host "  Layer check: SKIPPED (script error: $_)" -ForegroundColor Yellow
-        $Results.LayerViolations = @{ Violations = 0; Details = @() }
+        $LayerErrors = 1
+        $LayerDetails = @([PSCustomObject]@{
+            Rule = 'LayerCheckFailed'
+            Message = "Layer check threw an exception: $_"
+        })
+        Write-Host "  Layer check: FAILED (script error: $_)" -ForegroundColor Red
     }
 } else {
-    Write-Host "  Layer check: SKIPPED (script not found)" -ForegroundColor Yellow
-    $Results.LayerViolations = @{ Violations = 0; Details = @() }
+    $LayerErrors = 1
+    $LayerDetails = @([PSCustomObject]@{
+        Rule = 'LayerScriptMissing'
+        Message = "Layer script not found: $LayerScript"
+    })
+    Write-Host "  Layer check: FAILED (script not found)" -ForegroundColor Red
+}
+
+$Results.LayerViolations = @{
+    Violations = $LayerErrors
+    Details = $LayerDetails
+}
+
+if (($LayerErrors -gt 0) -or ($LayerExitCode -ne 0)) {
+    Write-Host "  Layer check: FAILED ($LayerErrors errors)" -ForegroundColor Red
+} else {
+    Write-Host "  Layer check: PASSED" -ForegroundColor Green
 }
 
 # ============================================================================
@@ -161,22 +230,39 @@ Write-Host "`n[4/4] Checking for duplicate code patterns..." -ForegroundColor Ye
 $DuplicatePatterns = @()
 
 # 检查重复的类型定义
-$TypeDefinitions = @{}
-if (Test-Path $SourcePath) {
-    Get-ChildItem -Path $SourcePath -Filter "*.pas" -Recurse | ForEach-Object {
-        $Content = Get-Content $_.FullName -Raw
-        $Pattern = "^\s*(T[A-Z][a-zA-Z0-9]+)\s*=\s*(class|record|interface)"
-        $Matches = [regex]::Matches($Content, $Pattern, [System.Text.RegularExpressions.RegexOptions]::Multiline)
-        foreach ($Match in $Matches) {
-            $TypeName = $Match.Groups[1].Value
-            if ($TypeDefinitions.ContainsKey($TypeName)) {
-                $DuplicatePatterns += [PSCustomObject]@{
-                    Type = $TypeName
-                    Files = @($TypeDefinitions[$TypeName], $_.Name)
-                }
-            } else {
-                $TypeDefinitions[$TypeName] = $_.Name
-            }
+$DuplicateTypeGroups = @{}
+$DuplicatePatternRegex = '(?m)^\s*(T[A-Z][a-zA-Z0-9]+)\s*=\s*(class|record|interface)'
+
+foreach ($File in Get-DeepBasePasFiles) {
+    # Helper/test types are intentionally duplicated in this repository and are not architecture noise.
+    if ($File.Name -match '(?i)(^Test\.|\.Test\.|TestHelper|Helper|FmxProbe|Dummy|Mock|Fixture)') {
+        continue
+    }
+
+    $Content = Get-Content -LiteralPath $File.FullName -Raw
+    $TypeMatches = [regex]::Matches($Content, $DuplicatePatternRegex)
+    foreach ($TypeMatch in $TypeMatches) {
+        $TypeName = $TypeMatch.Groups[1].Value
+        if ($TypeName -match '(?i)(Test|Helper|Mock|Dummy|Fixture)') {
+            continue
+        }
+
+        if (-not $DuplicateTypeGroups.ContainsKey($TypeName)) {
+            $DuplicateTypeGroups[$TypeName] = @()
+        }
+
+        if ($DuplicateTypeGroups[$TypeName] -notcontains $File.FullName) {
+            $DuplicateTypeGroups[$TypeName] = @($DuplicateTypeGroups[$TypeName] + $File.FullName)
+        }
+    }
+}
+
+foreach ($TypeName in $DuplicateTypeGroups.Keys) {
+    $DuplicateFiles = @($DuplicateTypeGroups[$TypeName])
+    if ($DuplicateFiles.Count -gt 1) {
+        $DuplicatePatterns += [PSCustomObject]@{
+            Type = $TypeName
+            Files = @($DuplicateFiles | ForEach-Object { [System.IO.Path]::GetFileName($_) })
         }
     }
 }

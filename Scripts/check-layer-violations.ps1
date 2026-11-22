@@ -2,7 +2,8 @@ param(
     [string]$SourcePath,
     [string]$ReportPath,
     [switch]$FailOnViolation,
-    [switch]$IncludeKnownDebt
+    [switch]$IncludeKnownDebt,
+    [switch]$ReportOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -559,7 +560,7 @@ foreach ($Violation in $Violations) {
     Write-Host ("[{0}] {1} {2}: {3}" -f $Violation.Severity, $Violation.Rule, $Violation.Subject, $Violation.Message) -ForegroundColor $Color
 }
 
-if ($FailOnViolation -and $ErrorCount -gt 0) {
+if (($ErrorCount -gt 0) -and (-not $ReportOnly)) {
     exit 1
 }
 

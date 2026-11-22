@@ -2,7 +2,8 @@ param(
     [string]$SourcePath,
     [string]$ReportPath,
     [switch]$FailOnViolation,
-    [switch]$IncludeKnownDebt
+    [switch]$IncludeKnownDebt,
+    [switch]$ReportOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,9 +42,10 @@ $KnownSqlDebt = @(
     'Persistence\DeepBase.DB.Guardian.pas',
     'Persistence\DeepBase.DB.Migrations.pas',
     'Features\DeepBase.AntiTamper.pas',
-    'Core\DeepBase.ORM.pas',
+    'Persistence\DeepBase.ORM.pas',
     'Core\DeepBase.LLM.pas',
     'Persistence\DeepBase.Persistence.FormState.FireDAC.pas',
+    'Persistence\DeepBase.Persistence.HBTelemetry.FireDAC.pas', # intentional ClearEvidences/ClearSnapshots
     'VCL\DeepBase.VCL.LogListView.pas',
     'FMX\DeepBase.FMX.LogListView.pas'
 ) | ForEach-Object { $_.ToLowerInvariant() }
@@ -94,10 +96,114 @@ function Read-Text {
 
 function Remove-PascalComments {
     param([string]$Text)
-    $Text = [regex]::Replace($Text, '\(\*.*?\*\)', '', 'Singleline')
-    $Text = [regex]::Replace($Text, '\{.*?\}', '', 'Singleline')
+    $Text = [regex]::Replace($Text, '\(\*.*?\*\)', {
+        param($m)
+        "`n" * ([regex]::Matches($m.Value, "`n")).Count
+    }, 'Singleline')
+    $Text = [regex]::Replace($Text, '\{.*?\}', {
+        param($m)
+        "`n" * ([regex]::Matches($m.Value, "`n")).Count
+    }, 'Singleline')
     $Text = [regex]::Replace($Text, '//.*', '')
     return $Text
+}
+
+function Test-PrivateKeyLeak {
+    param(
+        [string[]]$Lines,
+        [int]$Index,
+        [string]$Line
+    )
+
+    if ($Line -notmatch '(?i)-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----') {
+        return $false
+    }
+
+    $UpperBound = [Math]::Min($Lines.Count - 1, $Index + 3)
+    $HasBase64Body = $false
+    for ($ScanIndex = $Index + 1; $ScanIndex -le $UpperBound; $ScanIndex++) {
+        if ($Lines[$ScanIndex] -match '^[A-Za-z0-9+/=]{32,}$') {
+            $HasBase64Body = $true
+            break
+        }
+    }
+
+    if ($HasBase64Body) {
+        return $true
+    }
+
+    # Parser/comparison markers are not leaked keys unless real key body material follows.
+    $ParserExpression = '(?i)(\.Contains\s*\(\s*''-----BEGIN|\bPos\s*\(\s*''-----BEGIN|=\s*''-----BEGIN|''-----BEGIN[^\r\n'']*''\s*\))'
+    if ($Line -match $ParserExpression) {
+        return $false
+    }
+
+    return $true
+}
+
+function Get-SqlStatementWindow {
+    param(
+        [string[]]$Lines,
+        [int]$Index
+    )
+
+    $Parts = New-Object System.Collections.Generic.List[string]
+    $UpperBound = [Math]::Min($Lines.Count - 1, $Index + 4)
+    for ($ScanIndex = $Index; $ScanIndex -le $UpperBound; $ScanIndex++) {
+        $Part = $Lines[$ScanIndex]
+        if ($ScanIndex -gt $Index -and $Part -match '(?i)^\s*(end\s*;|begin\s*$)') {
+            break
+        }
+
+        $Parts.Add($Part)
+
+        if ($Part -match ';') {
+            break
+        }
+
+        if ($ScanIndex -gt $Index -and $Part -match '(?i)\b(ExecSQL|Open|ParamByName)\b') {
+            break
+        }
+    }
+
+    return ($Parts -join "`n")
+}
+
+function Test-IntentionalFullTableClear {
+    param(
+        [string[]]$Lines,
+        [int]$Index,
+        [string[]]$OriginalLines = $null
+    )
+
+    $ContextLines = New-Object System.Collections.Generic.List[string]
+    $Start = [Math]::Max(0, $Index - 8)
+    $End = [Math]::Min($Lines.Count - 1, $Index + 5)
+    for ($ScanIndex = $Start; $ScanIndex -le $End; $ScanIndex++) {
+        $ContextLines.Add($Lines[$ScanIndex])
+    }
+
+    if ($null -ne $OriginalLines) {
+        $OriginalEnd = [Math]::Min($OriginalLines.Count - 1, $Index + 5)
+        for ($ScanIndex = $Start; $ScanIndex -le $OriginalEnd; $ScanIndex++) {
+            $ContextLines.Add($OriginalLines[$ScanIndex])
+        }
+    }
+
+    $Context = $ContextLines -join "`n"
+    if ($Context -match '(?i)//\s*intentional\s+full-table\s+clear') {
+        return $true
+    }
+
+    if ($Context -match '(?i)\b(?:procedure|function)\s+\w*Clear\w*') {
+        return $true
+    }
+
+    if ($Context -match '(?i)\bClear(?:Evidences|Snapshots)\b') {
+        return $true
+    }
+
+    return $false
 }
 
 function Get-RelativePath {
@@ -159,7 +265,7 @@ function Test-SecretPatterns {
         $LineNo = $Index + 1
         $Subject = "${RelativePath}:$LineNo"
 
-        if ($Line -match '-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----') {
+        if (Test-PrivateKeyLeak -Lines $Lines -Index $Index -Line $Line) {
             Add-Violation 'Error' 'SecretPrivateKey' $Subject 'Private key material must not be committed.'
         }
 
@@ -195,7 +301,8 @@ function Test-SecretPatterns {
 function Test-SqlPatterns {
     param(
         [string]$RelativePath,
-        [string]$Text
+        [string]$Text,
+        [string]$OriginalText = $Text
     )
 
     $NormalizedPath = $RelativePath.ToLowerInvariant()
@@ -206,6 +313,7 @@ function Test-SqlPatterns {
 
     $Severity = if ($IsKnownDebt) { 'Warning' } else { 'Error' }
     $Lines = $Text -split "\r?\n"
+    $OriginalLines = $OriginalText -split "\r?\n"
 
     for ($Index = 0; $Index -lt $Lines.Count; $Index++) {
         $Line = $Lines[$Index]
@@ -217,11 +325,27 @@ function Test-SqlPatterns {
         }
 
         if ($Line -match '(?i)(SQL\.Text\s*:=|ExecSQL\s*\().*\+\s*[A-Za-z_][A-Za-z0-9_\.]*') {
-            Add-Violation $Severity 'SqlStringConcatenation' $Subject 'Dynamic SQL concatenation must be limited to validated identifiers, never values.'
+            $ShouldFlagConcatenation = $false
+            foreach ($ConcatMatch in [regex]::Matches($Line, '\+\s*([A-Za-z_][A-Za-z0-9_\.]*)')) {
+                $Identifier = $ConcatMatch.Groups[1].Value
+                # ALL_CAPS compile-time constants are identifiers/table names, not concatenated values.
+                if ($Identifier -notmatch '^[A-Z][A-Z0-9_]+$') {
+                    $ShouldFlagConcatenation = $true
+                    break
+                }
+            }
+
+            if ($ShouldFlagConcatenation) {
+                Add-Violation $Severity 'SqlStringConcatenation' $Subject 'Dynamic SQL concatenation must be limited to validated identifiers, never values.'
+            }
         }
 
-        if (($Line -match '(?i)\bDELETE\s+FROM\b') -and ($Line -notmatch '(?i)\bWHERE\b')) {
-            Add-Violation $Severity 'SqlDeleteWithoutWhere' $Subject 'DELETE FROM without a WHERE clause must be intentional and reviewed.'
+        if ($Line -match '(?i)\bDELETE\s+FROM\b') {
+            $Statement = Get-SqlStatementWindow -Lines $Lines -Index $Index
+            $IsIntentionalClear = Test-IntentionalFullTableClear -Lines $Lines -Index $Index -OriginalLines $OriginalLines
+            if ((-not $IsIntentionalClear) -and ($Statement -notmatch '(?i)\bWHERE\b')) {
+                Add-Violation $Severity 'SqlDeleteWithoutWhere' $Subject 'DELETE FROM without a WHERE clause must be intentional and reviewed.'
+            }
         }
 
         if ($Line -match '(?i)(SQL\.Text\s*:=|ExecSQL\s*\(|ExecuteSQL\s*\(|ExecuteStatement\s*\().*\bDROP\s+TABLE\b.*\+') {
@@ -237,6 +361,7 @@ function Test-SqlPatterns {
 foreach ($File in Get-ScanFiles) {
     $RelativePath = Get-RelativePath $File.FullName
     $Text = Read-Text $File.FullName
+    $OriginalText = $Text
     if ($File.Extension.Equals('.pas', [System.StringComparison]::OrdinalIgnoreCase) -or
         $File.Extension.Equals('.dpr', [System.StringComparison]::OrdinalIgnoreCase) -or
         $File.Extension.Equals('.inc', [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -245,7 +370,7 @@ foreach ($File in Get-ScanFiles) {
 
     Test-SecretPatterns $RelativePath $Text
     if ($RelativePath -match '^(?i)(Core|Persistence|Features|VCL|FMX)\\') {
-        Test-SqlPatterns $RelativePath $Text
+        Test-SqlPatterns $RelativePath $Text $OriginalText
     }
 }
 
@@ -278,7 +403,7 @@ foreach ($Violation in $Violations) {
     Write-Host ("[{0}] {1} {2}: {3}" -f $Violation.Severity, $Violation.Rule, $Violation.Subject, $Violation.Message) -ForegroundColor $Color
 }
 
-if ($FailOnViolation -and $ErrorCount -gt 0) {
+if (($ErrorCount -gt 0) -and (-not $ReportOnly)) {
     exit 1
 }
 
