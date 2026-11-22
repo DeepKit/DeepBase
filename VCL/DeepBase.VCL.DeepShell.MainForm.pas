@@ -81,6 +81,7 @@ type
     FMainViewProviders: TList<IShellMainViewProvider>;
     FInspectorProviders: TList<IShellInspectorProvider>;
     FCurrentMainView: TControl;
+    FCurrentMainViewProvider: IShellMainViewProvider;
 
     // UI structure
     FCommandBar: TPanel;
@@ -162,6 +163,7 @@ type
     procedure RegisterMainViewProvider(const AProvider: IShellMainViewProvider);
     procedure RegisterInspectorProvider(const AProvider: IShellInspectorProvider);
     procedure RegisterSettingsPageProvider(const AProvider: ISettingsPageProvider);
+    function MainViewProviderCount: Integer;
     procedure SetGovernance(const AGovernance: IGovernanceService);
 
     /// <summary>
@@ -221,6 +223,7 @@ type
     // Main view dispatch
     procedure OpenView(const ARef: TShellObjectRef);
     procedure ClearMainView;
+    function UnregisterMainViewProvider(const AProvider: IShellMainViewProvider): Boolean;
 
     // Settings dialog
     procedure OpenSettingsDialog;
@@ -1238,8 +1241,30 @@ end;
 
 procedure TDeepMainForm.RegisterMainViewProvider(
   const AProvider: IShellMainViewProvider);
+var
+  I: Integer;
 begin
-  if AProvider <> nil then FMainViewProviders.Add(AProvider);
+  if AProvider = nil then
+    Exit;
+
+  if FMainViewProviders <> nil then
+    for I := 0 to FMainViewProviders.Count - 1 do
+      if IInterface(FMainViewProviders[I]) = IInterface(AProvider) then
+      begin
+        if FStatus <> nil then
+          FStatus.Warning('main.view', Format('duplicate main view provider rejected %s', [AProvider.ProviderId]));
+        Exit;
+      end;
+
+  FMainViewProviders.Add(AProvider);
+end;
+
+function TDeepMainForm.MainViewProviderCount: Integer;
+begin
+  if FMainViewProviders = nil then
+    Result := 0
+  else
+    Result := FMainViewProviders.Count;
 end;
 
 procedure TDeepMainForm.RegisterInspectorProvider(
@@ -1280,6 +1305,34 @@ begin
     FCurrentMainView.Free;
     FCurrentMainView := nil;
   end;
+  FCurrentMainViewProvider := nil;
+end;
+
+function TDeepMainForm.UnregisterMainViewProvider(
+  const AProvider: IShellMainViewProvider): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if AProvider = nil then
+  begin
+    if FStatus <> nil then
+      FStatus.Warning('main.view', 'unregister rejected nil main view provider');
+    Exit(False);
+  end;
+
+  if FMainViewProviders = nil then
+    Exit(False);
+
+  for I := 0 to FMainViewProviders.Count - 1 do
+    if IInterface(FMainViewProviders[I]) = IInterface(AProvider) then
+    begin
+      FMainViewProviders.Delete(I);
+      if (FCurrentMainViewProvider <> nil) and
+         (IInterface(FCurrentMainViewProvider) = IInterface(AProvider)) then
+        ClearMainView;
+      Exit(True);
+    end;
 end;
 
 procedure TDeepMainForm.OpenView(const ARef: TShellObjectRef);
@@ -1336,6 +1389,7 @@ begin
           LCtl.Parent := FMiddleHost;
           LCtl.Align := alClient;
           FCurrentMainView := LCtl;
+          FCurrentMainViewProvider := LProvider;
         end
         else if FStatus <> nil then
           FStatus.Warning('main.view',
@@ -1351,6 +1405,7 @@ begin
         LMemo.ScrollBars := ssBoth;
         LMemo.Lines.Text := LInfo.Content;
         FCurrentMainView := LMemo;
+        FCurrentMainViewProvider := LProvider;
       end;
     svkExternal:
       begin

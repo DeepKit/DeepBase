@@ -38,6 +38,7 @@ uses
   Vcl.ExtCtrls,
   Vcl.StdCtrls,
   DeepBase.HB.Core,
+  DeepBase.HB.DataState.Types,
   DeepBase.HB.Touchpoint.Types,
   DeepBase.HB.Touchpoint.Engine,
   DeepBase.HB.Waterfall.Types,
@@ -101,8 +102,14 @@ type
     FLblTitle: TLabel;
     FLblSummary: TLabel;
     FLblDetails: TLabel;
+    FLblStateBadge: TLabel;
+    FStateText: string;
+    FStateColor: TColor;
+    FStateWidth, FStateTextWidth, FStateRight: Integer;
   public
     constructor Create(AOwner: TComponent); override;
+    function GetStateSignal(out AText: string; out AColor: TColor;
+      out AWidth, ATextWidth, ARight: Integer): Boolean;
     procedure UpdateCard(const AItem: THbWaterfallCardData; AMode: THbWaterfallMode;
       const ATokens: THbTokens; APPI: Integer; AIndex: Integer;
       AOnFold, AOnDetail: TNotifyEvent);
@@ -127,6 +134,8 @@ type
     FOnFilterChanged: THbFacetFilterEvent;
     FOnCardSelected: THbCardSelectEvent;
     FOnLinkClick: THbCardLinkEvent;
+    FDataState: THbDataState;
+    FDiagnostics: TList<string>;
 
     // UI layout sub-panels
     FPnlLeftRail: THbWaterfallSubPanel;
@@ -162,6 +171,10 @@ type
     procedure OnOpenLinkClick(Sender: TObject);
     procedure OnFullscreenClick(Sender: TObject);
     function MaxDepthForGranularity(AGranularity: THbGranularity): Integer;
+    procedure SetDataState(const Value: THbDataState);
+    function GetStatusText: string;
+    procedure UpdateStatusLabel;
+    procedure AddDiagnostic(const ALine: string);
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
@@ -199,6 +212,16 @@ type
     function IsCategoryVisible(const ACategoryId: string): Boolean;
     function GetVisibleCardCount: Integer;
 
+    procedure ReplaceCards(const ACards: TArray<THbWaterfallCardData>);
+    function SetCardState(const ACardId: string; AState: THbWaterfallItemState): Boolean;
+    function DiagnosticLines: TArray<string>;
+    function VisibleCardIds: TArray<string>;
+    function CardStateSignals(const ACardId: string; out AText: string;
+      out AColor: TColor; out AWidth, ATextWidth, ARight: Integer): Boolean;
+
+    property DataState: THbDataState read FDataState write SetDataState;
+    property StatusText: string read GetStatusText;
+
     // IHbSnapshotProvider
     function GetSurfaceId: string;
     function GetControlId: string;
@@ -235,6 +258,88 @@ type
   end;
 
 implementation
+
+function JsonStr(AObj: TJSONObject; const AName: string): string;
+var
+  V: TJSONValue;
+begin
+  Result := '';
+  if AObj = nil then
+    Exit;
+  V := AObj.Values[AName];
+  if V <> nil then
+    Result := V.Value;
+end;
+
+function JsonBool(AObj: TJSONObject; const AName: string; ADefault: Boolean): Boolean;
+var
+  V: TJSONValue;
+begin
+  Result := ADefault;
+  if AObj = nil then
+    Exit;
+  V := AObj.Values[AName];
+  if V is TJSONBool then
+    Result := TJSONBool(V).AsBoolean;
+end;
+
+function JsonInt64(AObj: TJSONObject; const AName: string; ADefault: Int64): Int64;
+var
+  V: TJSONValue;
+begin
+  Result := ADefault;
+  if AObj = nil then
+    Exit;
+  V := AObj.Values[AName];
+  if V is TJSONNumber then
+    Result := TJSONNumber(V).AsInt64;
+end;
+
+function DataStateKindToText(AKind: THbDataStateKind): string;
+begin
+  case AKind of
+    dskUnloaded: Result := 'dskUnloaded';
+    dskEmptyRecords: Result := 'dskEmptyRecords';
+    dskUnsupportedSource: Result := 'dskUnsupportedSource';
+    dskFetchFailed: Result := 'dskFetchFailed';
+    dskVerifiedEmpty: Result := 'dskVerifiedEmpty';
+    dskUnknown: Result := 'dskUnknown';
+    dskHasData: Result := 'dskHasData';
+  else
+    Result := 'dskUnknown';
+  end;
+end;
+
+function TextToDataStateKind(const AStr: string): THbDataStateKind;
+begin
+  if AStr = 'dskUnloaded' then Result := dskUnloaded
+  else if AStr = 'dskEmptyRecords' then Result := dskEmptyRecords
+  else if AStr = 'dskUnsupportedSource' then Result := dskUnsupportedSource
+  else if AStr = 'dskFetchFailed' then Result := dskFetchFailed
+  else if AStr = 'dskVerifiedEmpty' then Result := dskVerifiedEmpty
+  else if AStr = 'dskHasData' then Result := dskHasData
+  else Result := dskUnknown;
+end;
+
+function QualificationToText(AQualification: THbCountQualification): string;
+begin
+  case AQualification of
+    cqExact: Result := 'cqExact';
+    cqEstimated: Result := 'cqEstimated';
+    cqAtLeast: Result := 'cqAtLeast';
+    cqUnknown: Result := 'cqUnknown';
+  else
+    Result := 'cqUnknown';
+  end;
+end;
+
+function TextToQualification(const AStr: string): THbCountQualification;
+begin
+  if AStr = 'cqExact' then Result := cqExact
+  else if AStr = 'cqEstimated' then Result := cqEstimated
+  else if AStr = 'cqAtLeast' then Result := cqAtLeast
+  else Result := cqUnknown;
+end;
 
 { THbWaterfallSubPanel }
 
@@ -353,6 +458,15 @@ begin
   FLblDetails := TLabel.Create(Self);
   FLblDetails.Parent := Self;
   FLblDetails.Font.Color := clGray;
+
+  FLblStateBadge := TLabel.Create(Self);
+  FLblStateBadge.Parent := Self;
+  FLblStateBadge.AutoSize := False;
+  FLblStateBadge.Alignment := taCenter;
+  FLblStateBadge.Layout := tlCenter;
+  FLblStateBadge.Font.Style := [fsBold];
+  FLblStateBadge.Transparent := False;
+  FLblStateBadge.Visible := False;
 end;
 
 procedure THbWaterfallCard.UpdateCard(const AItem: THbWaterfallCardData;
@@ -362,6 +476,10 @@ var
   DpiScale: Double;
   IndentPx, CardHeightPx: Integer;
   TitleStr, DetailTextStr: string;
+  LStateText: string;
+  LStateColor: TColor;
+  LTextW, LBadgeW, LBadgeH, LBadgeRight, LBadgeLeft, LParentW: Integer;
+  Bmp: TBitmap;
 begin
   DpiScale := APPI / 96.0;
   Tag := AIndex;
@@ -418,6 +536,82 @@ begin
   else
     FBtnDetail.Caption := '▾';
 
+  case AItem.State of
+    wisActive:
+      begin
+        LStateText := '当前';
+        LStateColor := AlphaColorToColor(ATokens.Primary);
+      end;
+    wisCompleted:
+      begin
+        LStateText := '完成';
+        LStateColor := AlphaColorToColor(ATokens.Success);
+      end;
+    wisWarning:
+      begin
+        LStateText := '警告';
+        LStateColor := AlphaColorToColor(ATokens.Warning);
+      end;
+    wisBlocked:
+      begin
+        LStateText := '堵住';
+        LStateColor := AlphaColorToColor(ATokens.Danger);
+      end;
+    wisDiscarded:
+      begin
+        LStateText := '丢弃';
+        LStateColor := AlphaColorToColor(ATokens.InkMuted);
+      end;
+    wisNormal:
+      begin
+        LStateText := '';
+        FStateText := '';
+        FLblStateBadge.Visible := False;
+      end;
+  end;
+
+  if LStateText <> '' then
+  begin
+    FLblStateBadge.Caption := LStateText;
+    FLblStateBadge.Color := LStateColor;
+    FLblStateBadge.Font.Color := clWhite;
+    FLblStateBadge.Font.Height := -MulDiv(9, Max(96, APPI), 72);
+
+    Bmp := TBitmap.Create;
+    try
+      Bmp.Canvas.Font.Assign(FLblStateBadge.Font);
+      LTextW := Bmp.Canvas.TextWidth(LStateText);
+    finally
+      Bmp.Free;
+    end;
+
+    LBadgeW := Max(Round(44 * DpiScale), LTextW + Round(16 * DpiScale));
+    LBadgeH := Round(22 * DpiScale);
+    LParentW := 0;
+    if Parent <> nil then
+      LParentW := Parent.ClientWidth;
+    if LParentW <= 0 then
+      LParentW := Max(Width, 400);
+
+    LBadgeRight := Max(LBadgeW + Round(8 * DpiScale),
+      LParentW - FBtnDetail.Width - Round(16 * DpiScale) - Margins.Left - Margins.Right);
+    LBadgeLeft := Max(Round(68 * DpiScale), LBadgeRight - LBadgeW);
+    FLblStateBadge.SetBounds(LBadgeLeft, Round(8 * DpiScale), LBadgeW, LBadgeH);
+
+    FStateRight := Margins.Left + FLblStateBadge.Left + FLblStateBadge.Width;
+    if FStateRight > LParentW then
+    begin
+      FLblStateBadge.Left := Max(0, FLblStateBadge.Left - (FStateRight - LParentW));
+      FStateRight := Margins.Left + FLblStateBadge.Left + FLblStateBadge.Width;
+    end;
+
+    FLblStateBadge.Visible := True;
+    FStateText := LStateText;
+    FStateColor := LStateColor;
+    FStateWidth := FLblStateBadge.Width;
+    FStateTextWidth := LTextW;
+  end;
+
   // 6. Title and Summary Text
   if AMode = wmTimeline then
   begin
@@ -459,6 +653,66 @@ begin
     FLblDetails.Visible := False;
 end;
 
+function THbWaterfallCard.GetStateSignal(out AText: string; out AColor: TColor;
+  out AWidth, ATextWidth, ARight: Integer): Boolean;
+begin
+  Result := FStateText <> '';
+  AText := FStateText;
+  AColor := FStateColor;
+  AWidth := FStateWidth;
+  ATextWidth := FStateTextWidth;
+  ARight := FStateRight;
+end;
+
+procedure THbFacetWaterfall.SetDataState(const Value: THbDataState);
+var
+  LValue: THbDataState;
+begin
+  LValue := Value;
+  LValue.Validate;
+  FDataState := LValue;
+  UpdateStatusLabel;
+end;
+
+function THbFacetWaterfall.GetStatusText: string;
+begin
+  if Assigned(FLblStatus) then
+    Result := FLblStatus.Caption
+  else
+    Result := '';
+end;
+
+procedure THbFacetWaterfall.UpdateStatusLabel;
+var
+  VisCount: Integer;
+  LBase: string;
+begin
+  if not Assigned(FLblStatus) then
+    Exit;
+
+  VisCount := GetVisibleCardCount;
+  if FFocusedCategoryId <> '' then
+    LBase := '正向聚焦: ' + FFocusedCategoryId + ' (共 ' + IntToStr(VisCount) + ' 项)'
+  else
+    LBase := '瀑布信息流 (共 ' + IntToStr(VisCount) + ' 项有效)';
+
+  case FDataState.Kind of
+    dskUnloaded: FLblStatus.Caption := 'Unloaded | ' + LBase;
+    dskEmptyRecords: FLblStatus.Caption := 'EmptyRecords | ' + LBase;
+    dskUnsupportedSource: FLblStatus.Caption := 'UnsupportedSource | ' + FDataState.ErrorReason + ' | ' + LBase;
+    dskFetchFailed: FLblStatus.Caption := 'FetchFailed: ' + FDataState.ErrorReason + ' | ' + LBase;
+    dskVerifiedEmpty: FLblStatus.Caption := 'VerifiedEmpty (' + FDataState.VerifiedEmptyBasis + ') | ' + LBase;
+    dskUnknown: FLblStatus.Caption := 'Unknown | ' + LBase;
+    dskHasData: FLblStatus.Caption := LBase;
+  end;
+end;
+
+procedure THbFacetWaterfall.AddDiagnostic(const ALine: string);
+begin
+  if FDiagnostics <> nil then
+    FDiagnostics.Add(ALine);
+end;
+
 { THbFacetWaterfall }
 
 constructor THbFacetWaterfall.Create(AOwner: TComponent);
@@ -477,6 +731,8 @@ begin
   FRestoreNotice := '';
   FFacets := TList<THbFacetCategory>.Create;
   FItems := TList<THbWaterfallCardData>.Create;
+  FDataState := THbDataState.CreateUnloaded('waterfall');
+  FDiagnostics := TList<string>.Create;
 
   DoubleBuffered := True;
   ControlStyle := ControlStyle + [csAcceptsControls, csOpaque] - [csParentBackground];
@@ -593,12 +849,14 @@ begin
   // Initialize view
   RebuildLeftRail;
   RebuildWaterfall;
+  UpdateStatusLabel;
 end;
 
 destructor THbFacetWaterfall.Destroy;
 begin
   FItems.Free;
   FFacets.Free;
+  FDiagnostics.Free;
   inherited;
 end;
 
@@ -1259,6 +1517,240 @@ begin
   end;
 end;
 
+procedure THbFacetWaterfall.ReplaceCards(const ACards: TArray<THbWaterfallCardData>);
+var
+  I, K, LSteps, LParentIdx, LDepth: Integer;
+  LId, LParentId: string;
+  LIdMap: TDictionary<string, Integer>;
+  LVisited: TDictionary<string, Boolean>;
+  LDepths: TArray<Integer>;
+  LHasChildren: TArray<Boolean>;
+  LNewCard, LOldCard: THbWaterfallCardData;
+  LExisting: TDictionary<string, THbWaterfallCardData>;
+  LStateFacet: THbFacetCategory;
+begin
+  SetLength(LDepths, Length(ACards));
+  SetLength(LHasChildren, Length(ACards));
+  for I := 0 to High(ACards) do
+  begin
+    LDepths[I] := 0;
+    LHasChildren[I] := False;
+  end;
+
+  LIdMap := TDictionary<string, Integer>.Create;
+  LVisited := TDictionary<string, Boolean>.Create;
+  try
+    for I := 0 to High(ACards) do
+    begin
+      LId := ACards[I].Id;
+      if Trim(LId) = '' then
+      begin
+        AddDiagnostic('replace-rejected reason=empty-id');
+        Exit;
+      end;
+      if LIdMap.ContainsKey(LId) then
+      begin
+        AddDiagnostic('replace-rejected reason=duplicate-id');
+        Exit;
+      end;
+      LIdMap.Add(LId, I);
+    end;
+
+    for I := 0 to High(ACards) do
+    begin
+      LParentId := ACards[I].ParentId;
+      if (LParentId <> '') and (not LIdMap.ContainsKey(LParentId)) then
+      begin
+        AddDiagnostic('replace-rejected reason=orphan-parent');
+        Exit;
+      end;
+    end;
+
+    for I := 0 to High(ACards) do
+    begin
+      LVisited.Clear;
+      LParentId := ACards[I].ParentId;
+      LSteps := 0;
+      LDepth := 0;
+      while LParentId <> '' do
+      begin
+        Inc(LSteps);
+        if (LSteps > Length(ACards)) or LVisited.ContainsKey(LParentId) then
+        begin
+          AddDiagnostic('replace-rejected reason=cycle');
+          Exit;
+        end;
+        LVisited.Add(LParentId, True);
+        LParentIdx := LIdMap[LParentId];
+        Inc(LDepth);
+        LParentId := ACards[LParentIdx].ParentId;
+      end;
+      LDepths[I] := LDepth;
+    end;
+
+    for I := 0 to High(ACards) do
+      if ACards[I].ParentId <> '' then
+        LHasChildren[LIdMap[ACards[I].ParentId]] := True;
+
+    LExisting := TDictionary<string, THbWaterfallCardData>.Create;
+    try
+      for I := 0 to FItems.Count - 1 do
+        if not LExisting.ContainsKey(FItems[I].Id) then
+          LExisting.Add(FItems[I].Id, FItems[I]);
+
+      if (FSelectedCardId <> '') and (not LIdMap.ContainsKey(FSelectedCardId)) then
+        FSelectedCardId := '';
+
+      FItems.Clear;
+      for I := 0 to High(ACards) do
+      begin
+        LNewCard := ACards[I];
+        if LNewCard.Depth < 0 then
+          LNewCard.Depth := LDepths[I];
+        LNewCard.HasChildren := LHasChildren[I];
+        if LExisting.TryGetValue(LNewCard.Id, LOldCard) then
+        begin
+          LNewCard.Collapsed := LOldCard.Collapsed;
+          LNewCard.IsExpanded := LOldCard.IsExpanded;
+        end;
+        FItems.Add(LNewCard);
+      end;
+    finally
+      LExisting.Free;
+    end;
+
+    for K := 0 to FFacets.Count - 1 do
+    begin
+      LStateFacet := FFacets[K];
+      LStateFacet.Count := 0;
+      FFacets[K] := LStateFacet;
+    end;
+    for I := 0 to FItems.Count - 1 do
+      for K := 0 to FFacets.Count - 1 do
+        if FFacets[K].Id = FItems[I].CategoryId then
+        begin
+          LStateFacet := FFacets[K];
+          Inc(LStateFacet.Count);
+          FFacets[K] := LStateFacet;
+          Break;
+        end;
+
+    RebuildLeftRail;
+    RebuildWaterfall;
+    UpdateInspectorPanel;
+  finally
+    LVisited.Free;
+    LIdMap.Free;
+  end;
+end;
+
+function THbFacetWaterfall.SetCardState(const ACardId: string;
+  AState: THbWaterfallItemState): Boolean;
+var
+  I, J: Integer;
+  Item: THbWaterfallCardData;
+  Card: THbWaterfallCard;
+  LFound: Boolean;
+begin
+  Result := False;
+  for I := 0 to FItems.Count - 1 do
+  begin
+    if FItems[I].Id = ACardId then
+    begin
+      Item := FItems[I];
+      Item.State := AState;
+      FItems[I] := Item;
+
+      LFound := False;
+      if Assigned(FScrollWaterfall) then
+        for J := 0 to FScrollWaterfall.ControlCount - 1 do
+          if FScrollWaterfall.Controls[J] is THbWaterfallCard then
+          begin
+            Card := THbWaterfallCard(FScrollWaterfall.Controls[J]);
+            if Card.Tag = I then
+            begin
+              Card.UpdateCard(Item, FMode, THbTheme.Tokens, CurrentPPI, I,
+                OnCardFoldToggleClick, OnCardDetailToggleClick);
+              LFound := True;
+              Break;
+            end;
+          end;
+      if not LFound then
+        RebuildWaterfall;
+      Exit(True);
+    end;
+  end;
+  AddDiagnostic('set-state-miss id=' + ACardId);
+end;
+
+function THbFacetWaterfall.DiagnosticLines: TArray<string>;
+begin
+  if FDiagnostics <> nil then
+    Result := FDiagnostics.ToArray
+  else
+    Result := nil;
+end;
+
+function THbFacetWaterfall.VisibleCardIds: TArray<string>;
+var
+  I, K: Integer;
+begin
+  K := 0;
+  SetLength(Result, FItems.Count);
+  for I := 0 to FItems.Count - 1 do
+    if IsCardVisible(FItems[I]) then
+    begin
+      Result[K] := FItems[I].Id;
+      Inc(K);
+    end;
+  SetLength(Result, K);
+end;
+
+function THbFacetWaterfall.CardStateSignals(const ACardId: string;
+  out AText: string; out AColor: TColor;
+  out AWidth, ATextWidth, ARight: Integer): Boolean;
+var
+  I, LRight, LOrigin, LAvail: Integer;
+  Card: THbWaterfallCard;
+begin
+  Result := False;
+  AText := '';
+  AColor := clBlack;
+  AWidth := 0;
+  ATextWidth := 0;
+  ARight := 0;
+  if not Assigned(FScrollWaterfall) then
+    Exit;
+
+  for I := 0 to FScrollWaterfall.ControlCount - 1 do
+  begin
+    if not (FScrollWaterfall.Controls[I] is THbWaterfallCard) then
+      Continue;
+    Card := THbWaterfallCard(FScrollWaterfall.Controls[I]);
+    if (Card.Tag >= 0) and (Card.Tag < FItems.Count) and
+       (FItems[Card.Tag].Id = ACardId) and IsCardVisible(FItems[Card.Tag]) then
+    begin
+      if Card.GetStateSignal(AText, AColor, AWidth, ATextWidth, LRight) then
+      begin
+        LOrigin := 0;
+        if Assigned(FPnlCenterArea) then
+          LOrigin := LOrigin + FPnlCenterArea.Left
+        else if Assigned(FPnlLeftRail) then
+          LOrigin := LOrigin + FPnlLeftRail.Width;
+        if Assigned(FScrollWaterfall) then
+          LOrigin := LOrigin + FScrollWaterfall.Left;
+
+        LAvail := Max(120, ClientWidth - LOrigin);
+        ARight := LOrigin + Min(LRight, LAvail);
+        if (ClientWidth > 0) and (ARight > ClientWidth) then
+          ARight := ClientWidth;
+        Result := True;
+        Exit;
+      end;
+    end;
+  end;
+end;
+
 procedure THbFacetWaterfall.RebuildLeftRail;
 var
   I: Integer;
@@ -1368,17 +1860,13 @@ end;
 
 procedure THbFacetWaterfall.RebuildWaterfall;
 var
-  I, VisIndex, VisCount: Integer;
+  I, VisIndex: Integer;
   Card: THbWaterfallCard;
   Item: THbWaterfallCardData;
   Tokens: THbTokens;
 begin
   Tokens := THbTheme.Tokens;
-  VisCount := GetVisibleCardCount;
-  if FFocusedCategoryId <> '' then
-    FLblStatus.Caption := '正向聚焦: ' + FFocusedCategoryId + ' (共 ' + IntToStr(VisCount) + ' 项)'
-  else
-    FLblStatus.Caption := '瀑布信息流 (共 ' + IntToStr(VisCount) + ' 项有效)';
+  UpdateStatusLabel;
 
   if not Assigned(FScrollWaterfall) then
     Exit;
@@ -1450,6 +1938,7 @@ function THbFacetWaterfall.CaptureSnapshot: string;
 var
   Obj: TJSONObject;
   ExArr, ColArr, ExpArr: TJSONArray;
+  CardStatesObj, DataObj: TJSONObject;
   I: Integer;
 begin
   Obj := TJSONObject.Create;
@@ -1462,6 +1951,11 @@ begin
     Obj.AddPair('selected_card', FSelectedCardId);
     Obj.AddPair('timestamp_utc', TJSONNumber.Create(DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000));
 
+    CardStatesObj := TJSONObject.Create;
+    DataObj := TJSONObject.Create;
+    Obj.AddPair('card_states', CardStatesObj);
+    Obj.AddPair('data_state', DataObj);
+
     ExArr := TJSONArray.Create;
     for I := 0 to FFacets.Count - 1 do
       if FFacets[I].IsExcluded then
@@ -1472,6 +1966,7 @@ begin
     ExpArr := TJSONArray.Create;
     for I := 0 to FItems.Count - 1 do
     begin
+      CardStatesObj.AddPair(FItems[I].Id, TJSONNumber.Create(Ord(FItems[I].State)));
       if FItems[I].Collapsed then
         ColArr.Add(FItems[I].Id);
       if FItems[I].IsExpanded then
@@ -1479,6 +1974,15 @@ begin
     end;
     Obj.AddPair('collapsed_cards', ColArr);
     Obj.AddPair('expanded_cards', ExpArr);
+
+    DataObj.AddPair('kind', DataStateKindToText(FDataState.Kind));
+    DataObj.AddPair('source_ref', FDataState.SourceRef);
+    DataObj.AddPair('error_reason', FDataState.ErrorReason);
+    DataObj.AddPair('verified_empty_basis', FDataState.VerifiedEmptyBasis);
+    DataObj.AddPair('has_count', TJSONBool.Create(FDataState.QualifiedCount.HasCount));
+    DataObj.AddPair('count', TJSONNumber.Create(FDataState.QualifiedCount.Count));
+    DataObj.AddPair('qualification', QualificationToText(FDataState.QualifiedCount.Qualification));
+    DataObj.AddPair('is_stale', TJSONBool.Create(FDataState.IsStale));
 
     Result := Obj.ToJSON;
   finally
@@ -1491,9 +1995,12 @@ var
   Val: TJSONValue;
   Obj: TJSONObject;
   ExArr, ColArr, ExpArr: TJSONArray;
+  CardStatesObj, DataObj: TJSONObject;
   I, J: Integer;
   Cat: THbFacetCategory;
   Item: THbWaterfallCardData;
+  LQCount: THbQualifiedCount;
+  LDataState: THbDataState;
 begin
   FRestoreNotice := '';
   if Trim(APayload) = '' then
@@ -1539,6 +2046,9 @@ begin
       // Collapsed and expanded cards
       ColArr := nil;
       ExpArr := nil;
+      CardStatesObj := nil;
+      if Obj.Values['card_states'] is TJSONObject then
+        CardStatesObj := TJSONObject(Obj.Values['card_states']);
       if Obj.Values['collapsed_cards'] is TJSONArray then
         ColArr := TJSONArray(Obj.Values['collapsed_cards']);
       if Obj.Values['expanded_cards'] is TJSONArray then
@@ -1567,7 +2077,52 @@ begin
               Break;
             end;
         end;
+        if (CardStatesObj <> nil) and (CardStatesObj.Values[Item.Id] is TJSONNumber) then
+          Item.State := THbWaterfallItemState(TJSONNumber(CardStatesObj.Values[Item.Id]).AsInt);
         FItems[I] := Item;
+      end;
+
+      if Obj.Values['data_state'] is TJSONObject then
+      begin
+        DataObj := TJSONObject(Obj.Values['data_state']);
+        LQCount.HasCount := JsonBool(DataObj, 'has_count', False);
+        LQCount.Count := JsonInt64(DataObj, 'count', 0);
+        LQCount.Qualification := TextToQualification(JsonStr(DataObj, 'qualification'));
+        if not LQCount.HasCount then
+          LQCount := THbQualifiedCount.Unknown;
+
+        case TextToDataStateKind(JsonStr(DataObj, 'kind')) of
+          dskUnloaded:
+            LDataState := THbDataState.CreateUnloaded(JsonStr(DataObj, 'source_ref'));
+          dskEmptyRecords:
+            begin
+              if LQCount.HasCount then
+                LDataState := THbDataState.CreateEmptyRecords(JsonStr(DataObj, 'source_ref'), LQCount)
+              else
+                LDataState := THbDataState.CreateEmptyRecords(JsonStr(DataObj, 'source_ref'));
+            end;
+          dskUnsupportedSource:
+            LDataState := THbDataState.CreateUnsupportedSource(
+              JsonStr(DataObj, 'source_ref'), JsonStr(DataObj, 'error_reason'));
+          dskFetchFailed:
+            begin
+              if LQCount.HasCount then
+                LDataState := THbDataState.CreateFetchFailed(
+                  JsonStr(DataObj, 'source_ref'), JsonStr(DataObj, 'error_reason'),
+                  LQCount, JsonBool(DataObj, 'is_stale', True))
+              else
+                LDataState := THbDataState.CreateFetchFailed(
+                  JsonStr(DataObj, 'source_ref'), JsonStr(DataObj, 'error_reason'));
+            end;
+          dskVerifiedEmpty:
+            LDataState := THbDataState.CreateVerifiedEmpty(
+              JsonStr(DataObj, 'source_ref'), JsonStr(DataObj, 'verified_empty_basis'));
+          dskHasData:
+            LDataState := THbDataState.CreateHasData(LQCount, JsonStr(DataObj, 'source_ref'));
+        else
+          LDataState := THbDataState.CreateUnknown(JsonStr(DataObj, 'source_ref'));
+        end;
+        FDataState := LDataState;
       end;
 
       FRestoreNotice := '已为您恢复上次推演进度';
