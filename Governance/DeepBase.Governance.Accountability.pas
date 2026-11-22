@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Accountability.pas
 // P03：责任追踪层 — L2+ 无 Actor 时 Blocked，L3 等待审核时 Frozen
 

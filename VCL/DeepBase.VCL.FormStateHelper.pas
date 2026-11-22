@@ -17,6 +17,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Types,
   Vcl.Forms,
   DeepBase.Manager,
   DeepBase.FormState,
@@ -82,6 +83,10 @@ type
     /// </summary>
     procedure DeleteSavedState;
     
+    class function EncodeDpiExtra(ASavedPPI, AWidthDip, AHeightDip: Integer; const AUserExtra: string): string; static;
+    class function DecodeDpiExtra(const ARawExtra: string; out ASavedPPI, AWidthDip, AHeightDip: Integer; out AUserExtra: string): Boolean; static;
+    class procedure ClampBoundsToWorkarea(var ALeft, ATop, AWidth, AHeight: Integer; const AWorkarea: TRect; ATargetPPI: Integer; AMaxRatio: Double = 0.92); static;
+    
   published
     /// <summary>
     /// 窗体关闭时自动保存状态
@@ -116,8 +121,84 @@ uses
   Winapi.MultiMon,
   Vcl.Controls,
   System.Math,
-  System.Types,
   DeepBase.Logging;  // BUG-023 FIX: 添加日志支持
+
+class function TFormStateHelper.EncodeDpiExtra(ASavedPPI, AWidthDip, AHeightDip: Integer;
+  const AUserExtra: string): string;
+begin
+  Result := '__HB_DPI__:' + IntToStr(ASavedPPI) + ',' + IntToStr(AWidthDip) + ',' + IntToStr(AHeightDip) + '|' + AUserExtra;
+end;
+
+class function TFormStateHelper.DecodeDpiExtra(const ARawExtra: string;
+  out ASavedPPI, AWidthDip, AHeightDip: Integer; out AUserExtra: string): Boolean;
+var
+  Payload, NumText: string;
+  P, V1, V2, V3: Integer;
+begin
+  ASavedPPI := 0;
+  AWidthDip := 0;
+  AHeightDip := 0;
+  AUserExtra := ARawExtra;
+  Result := False;
+
+  if not ARawExtra.StartsWith('__HB_DPI__:') then
+    Exit;
+
+  Payload := Copy(ARawExtra, Length('__HB_DPI__:') + 1, MaxInt);
+
+  P := Pos(',', Payload);
+  if P <= 0 then
+    Exit;
+  NumText := Trim(Copy(Payload, 1, P - 1));
+  if (not TryStrToInt(NumText, V1)) or (V1 <= 0) then
+    Exit;
+  Delete(Payload, 1, P);
+
+  P := Pos(',', Payload);
+  if P <= 0 then
+    Exit;
+  NumText := Trim(Copy(Payload, 1, P - 1));
+  if (not TryStrToInt(NumText, V2)) or (V2 <= 0) then
+    Exit;
+  Delete(Payload, 1, P);
+
+  P := Pos('|', Payload);
+  if P <= 0 then
+    Exit;
+  NumText := Trim(Copy(Payload, 1, P - 1));
+  if (not TryStrToInt(NumText, V3)) or (V3 <= 0) then
+    Exit;
+
+  ASavedPPI := V1;
+  AWidthDip := V2;
+  AHeightDip := V3;
+  AUserExtra := Copy(Payload, P + 1, MaxInt);
+  Result := True;
+end;
+
+class procedure TFormStateHelper.ClampBoundsToWorkarea(var ALeft, ATop, AWidth, AHeight: Integer;
+  const AWorkarea: TRect; ATargetPPI: Integer; AMaxRatio: Double);
+const
+  MIN_VISIBLE_HEIGHT = 40;
+  MIN_VISIBLE_WIDTH = 100;
+var
+  MaxW, MaxH, MinW, MinH: Integer;
+begin
+  MaxW := Max(1, Round(AWorkarea.Width * AMaxRatio));
+  MaxH := Max(1, Round(AWorkarea.Height * AMaxRatio));
+  MinW := Min(AWorkarea.Width, Max(240, Round(320.0 * Max(96, ATargetPPI) / 96.0)));
+  MinH := Min(AWorkarea.Height, Max(180, Round(200.0 * Max(96, ATargetPPI) / 96.0)));
+
+  AWidth := Max(Min(AWidth, MaxW), MinW);
+  AHeight := Max(Min(AHeight, MaxH), MinH);
+  AWidth := Max(1, Min(AWidth, AWorkarea.Width));
+  AHeight := Max(1, Min(AHeight, AWorkarea.Height));
+
+  ALeft := Max(AWorkarea.Left - AWidth + MIN_VISIBLE_WIDTH,
+    Min(ALeft, AWorkarea.Right - MIN_VISIBLE_WIDTH));
+  ATop := Max(AWorkarea.Top,
+    Min(ATop, AWorkarea.Bottom - MIN_VISIBLE_HEIGHT));
+end;
 
 { TFormStateHelper }
 
@@ -302,6 +383,11 @@ var
   BestOverlap: Integer;
   CurrentOverlap: Integer;
   TargetMonitor: TMonitor;
+  TargetPPI: Integer;
+  SavedPPI: Integer;
+  WidthDip: Integer;
+  HeightDip: Integer;
+  ExtraData: string;
 begin
   // 策略：确保窗体标题栏区域有足够的可见部分让用户能够拖动
   // 标题栏区域定义为窗体顶部 MIN_VISIBLE_HEIGHT 像素
@@ -361,27 +447,15 @@ begin
   
   TargetMonitor := Screen.Monitors[BestMonitor];
   MonitorRect := TargetMonitor.WorkareaRect;
+  TargetPPI := Max(96, TargetMonitor.PixelsPerInch);
   
-  // 确保窗体尺寸不超出目标显示器
-  if Data.Width > MonitorRect.Width - 20 then
-    Data.Width := MonitorRect.Width - 20;
-  if Data.Height > MonitorRect.Height - 20 then
-    Data.Height := MonitorRect.Height - 20;
+  if DecodeDpiExtra(Data.Extra, SavedPPI, WidthDip, HeightDip, ExtraData) then
+  begin
+    Data.Width := Round(WidthDip * TargetPPI / 96.0);
+    Data.Height := Round(HeightDip * TargetPPI / 96.0);
+  end;
+  ClampBoundsToWorkarea(Data.Left, Data.Top, Data.Width, Data.Height, MonitorRect, TargetPPI, 0.92);
   
-  // 确保标题栏完全在显示器内
-  // 左边界：至少 MIN_VISIBLE_WIDTH 像素在屏幕内
-  if Data.Left < MonitorRect.Left - Data.Width + MIN_VISIBLE_WIDTH then
-    Data.Left := MonitorRect.Left;
-  // 右边界：至少 MIN_VISIBLE_WIDTH 像素在屏幕内
-  if Data.Left > MonitorRect.Right - MIN_VISIBLE_WIDTH then
-    Data.Left := MonitorRect.Right - Data.Width;
-  // 上边界：标题栏必须在屏幕内
-  if Data.Top < MonitorRect.Top then
-    Data.Top := MonitorRect.Top;
-  // 下边界：至少 MIN_VISIBLE_HEIGHT 像素在屏幕内
-  if Data.Top > MonitorRect.Bottom - MIN_VISIBLE_HEIGHT then
-    Data.Top := MonitorRect.Bottom - Data.Height;
-    
   Data.MonitorIndex := BestMonitor;
 end;
 
@@ -395,6 +469,9 @@ var
   NormalRect: TRect;
   Mon: HMONITOR;
   MonInfo: TMonitorInfo;
+  SavedPPI: Integer;
+  WidthDip: Integer;
+  HeightDip: Integer;
 begin
   if FForm = nil then Exit;
   if not DeepBase.Manager.DeepBase.IsInitialized then Exit;
@@ -449,7 +526,15 @@ begin
   ExtraData := '';
   if Assigned(FOnSaveExtra) then
     FOnSaveExtra(Self, ExtraData);
-  Data.Extra := ExtraData;
+
+  SavedPPI := FForm.CurrentPPI;
+  if (SavedPPI <= 0) and (FForm.Monitor <> nil) then
+    SavedPPI := FForm.Monitor.PixelsPerInch;
+  if SavedPPI <= 0 then
+    SavedPPI := 96;
+  WidthDip := Round(Data.Width * 96.0 / SavedPPI);
+  HeightDip := Round(Data.Height * 96.0 / SavedPPI);
+  Data.Extra := EncodeDpiExtra(SavedPPI, WidthDip, HeightDip, ExtraData);
   
   FormState.SaveState(EffectiveName, Data);
 end;
@@ -459,6 +544,10 @@ var
   Data: TFormStateData;
   FormState: TDeepBaseFormState;
   EffectiveName: string;
+  SavedPPI: Integer;
+  WidthDip: Integer;
+  HeightDip: Integer;
+  UserExtra: string;
 begin
   if FForm = nil then Exit;
   if not DeepBase.Manager.DeepBase.IsInitialized then Exit;
@@ -485,8 +574,10 @@ begin
     end;
     
     // 恢复额外数据
-    if Assigned(FOnRestoreExtra) and (Data.Extra <> '') then
-      FOnRestoreExtra(Self, Data.Extra);
+    UserExtra := '';
+    DecodeDpiExtra(Data.Extra, SavedPPI, WidthDip, HeightDip, UserExtra);
+    if Assigned(FOnRestoreExtra) and (UserExtra <> '') then
+      FOnRestoreExtra(Self, UserExtra);
   end;
 end;
 

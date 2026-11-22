@@ -157,7 +157,12 @@ implementation
 function ScaleDIP(APixels: Single; APPI: Integer = 0): Single;
 begin
   if APPI <= 0 then
-    APPI := Screen.PixelsPerInch;
+  begin
+    if (Screen <> nil) and (Screen.PrimaryMonitor <> nil) and (Screen.PrimaryMonitor.PixelsPerInch > 0) then
+      APPI := Screen.PrimaryMonitor.PixelsPerInch
+    else
+      APPI := 96;
+  end;
   Result := APixels * (APPI / 96.0);
 end;
 
@@ -299,7 +304,10 @@ begin
   else
   begin
     MonRect := Screen.WorkAreaRect;
-    LPPI := Screen.PixelsPerInch;
+    if (Screen <> nil) and (Screen.PrimaryMonitor <> nil) and (Screen.PrimaryMonitor.PixelsPerInch > 0) then
+      LPPI := Screen.PrimaryMonitor.PixelsPerInch
+    else
+      LPPI := 96;
   end;
 
   CalcW := ScalePixels(280, LPPI);
@@ -359,8 +367,10 @@ begin
   Graphics := TGPGraphics.Create(Canvas.Handle);
   FItemRects.Clear;
   LPPI := CurrentPPI;
+  if (LPPI <= 0) and (Monitor <> nil) then
+    LPPI := Monitor.PixelsPerInch;
   if LPPI <= 0 then
-    LPPI := Screen.PixelsPerInch;
+    LPPI := 96;
 
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);

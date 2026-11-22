@@ -33,6 +33,8 @@ type
     FOnVisibleChange: TProc<Boolean>;
     procedure DoFormClose(Sender: TObject; var Action: TCloseAction);
     procedure ApplyPinned(AValue: Boolean);
+  protected
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
   public
     constructor CreateForShell(AOwner: TComponent; const AWindowId, ATitle: string);
     procedure SetPinned(AValue: Boolean);
@@ -72,9 +74,16 @@ begin
 
   // Scale default size by current screen DPI so the tool window stays usable
   // on 4K / 200% DPI displays. Falls back to 96 DPI defaults.
-  LDPI := if (Screen <> nil) and (Screen.PixelsPerInch > 0)
-    then Screen.PixelsPerInch
-    else 96;
+  if (AOwner is TCustomForm) and (TCustomForm(AOwner).Monitor <> nil) and
+     (TCustomForm(AOwner).Monitor.PixelsPerInch > 0) then
+    LDPI := TCustomForm(AOwner).Monitor.PixelsPerInch
+  else if CurrentPPI > 0 then
+    LDPI := CurrentPPI
+  else if (Screen <> nil) and (Screen.PrimaryMonitor <> nil) and
+          (Screen.PrimaryMonitor.PixelsPerInch > 0) then
+    LDPI := Screen.PrimaryMonitor.PixelsPerInch
+  else
+    LDPI := 96;
   Width := MulDiv(DEFAULT_TOOL_WIDTH_96, LDPI, 96);
   Height := MulDiv(DEFAULT_TOOL_HEIGHT_96, LDPI, 96);
 
@@ -107,6 +116,18 @@ begin
   FState := TShellToolWindowState.Make(AWindowId);
   FState.Width := Width;
   FState.Height := Height;
+end;
+
+procedure TDeepShellToolWindow.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange and (FLower <> nil) then
+  begin
+    var LPPI := CurrentPPI;
+    if LPPI <= 0 then
+      LPPI := 96;
+    FLower.Height := MulDiv(140, LPPI, 96);
+  end;
 end;
 
 procedure TDeepShellToolWindow.DoFormClose(Sender: TObject; var Action: TCloseAction);

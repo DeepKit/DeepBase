@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.AI.ProposalQueue.pas
 // P15：AI-Proposal 队列 — AI 建议进入队列，人审批准转 ChangeSet
 

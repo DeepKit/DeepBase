@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   Test.DeepBase.PluginUnloadOrder - A2-06 / B-PM-06 regression
 
   Pins the fail-before-unload invariant introduced in TDeepBasePluginManager:

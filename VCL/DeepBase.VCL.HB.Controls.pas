@@ -48,6 +48,10 @@ uses
 
 function GetCachedFontFamily(const AName: string): TGPFontFamily;
 function GetCachedFont(const AName: string; ASize: Single; AStyle: Integer): TGPFont;
+procedure HbDrawWebRoundedSurface(AGraphics: TGPGraphics; const ARect: TGPRectF;
+  ARadius: Single; ABgColor, ABorderColor: TAlphaColor; AElevation: Integer; AIsDark: Boolean);
+procedure HbDrawVectorIcon(AGraphics: TGPGraphics; const ARect: TGPRectF;
+  const AIconName: string; AColor: TAlphaColor; AStrokeWidth: Single);
 
 type
   THbControlState = (csNormal, csHover, csPressed, csDisabled);
@@ -57,6 +61,10 @@ type
 
   THbBtnKind = (bkPrimary, bkGhost, bkSoft, bkDanger, bkRecommended);
   THbBtnSize = (bsS, bsM, bsL);
+
+  THbFlexDirection = (fdRow, fdColumn);
+  THbFlexAlign = (faStart, faCenter, faStretch);
+  THbFlexJustify = (fjStart, fjCenter, fjEnd, fjSpaceBetween);
 
   THbChipTone = (ttNeutral, ttBrand, ttSuccess, ttWarning, ttDanger, ttChange, ttNotice, ttUnresolved);
   THbBadgeTone = DeepBase.HB.Core.THbBadgeTone;
@@ -78,6 +86,11 @@ type
     FIsHovered: Boolean;
     FIsPressed: Boolean;
     FHasFocus: Boolean;
+    FHoverProgress: Single;
+    FTargetHover: Single;
+    FHoverTimer: TTimer;
+    procedure OnHoverAnimTimer(Sender: TObject);
+    procedure StartHoverTransition(ATarget: Single);
     procedure CMMouseEnter(var Message: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
     procedure WMSetFocus(var Message: TWMSetFocus); message WM_SETFOCUS;
@@ -111,6 +124,10 @@ type
     function GetTokens: THbTokens; virtual;
     function ScaleDIP(AValue: Single): Single; virtual;
     function ScalePixels(AValue: Single): Integer; virtual;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
+    procedure UpdateDpiMetrics(ANewPPI: Integer); virtual;
+    function GetControlPPI: Integer; virtual;
+    property HoverProgress: Single read FHoverProgress;
 
     // GDI+ Drawing Helpers
     procedure CreateParams(var Params: TCreateParams); override;
@@ -125,6 +142,10 @@ type
     // Surface Provider & Background Resolution
     function GetContainerBgColor: TAlphaColor; virtual;
     function GetSurfaceColor: TAlphaColor; virtual;
+    procedure DrawWebRoundedSurface(AGraphics: TGPGraphics; const ARect: TGPRectF;
+      ARadius: Single; ABgColor, ABorderColor: TAlphaColor; AElevation: Integer; AIsDark: Boolean);
+    procedure DrawHbVectorIcon(AGraphics: TGPGraphics; const ARect: TGPRectF;
+      const AIconName: string; AColor: TAlphaColor; AStrokeWidth: Single);
 
     // IHbTouchpoint
     function GetID: string; virtual;
@@ -158,12 +179,22 @@ type
     FSize: THbBtnSize;
     FCaption: string;
     FPill: Boolean;
+    FIconName: string;
+    FAutoFitPadding: Boolean;
+    FBaseWidthDip: Single;
+    FBaseHeightDip: Single;
+    FUpdatingDpiMetrics: Boolean;
     procedure SetKind(Value: THbBtnKind);
     procedure SetSize(Value: THbBtnSize);
     procedure SetCaption(const Value: string);
     procedure SetPill(Value: Boolean);
+    procedure SetIconName(const Value: string);
+    procedure SetAutoFitPadding(Value: Boolean);
+    procedure RecalcAutoFitSize;
   protected
     procedure Paint; override;
+    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
+    procedure UpdateDpiMetrics(ANewPPI: Integer); override;
     function GetDefaultSize: TSize;
   public
     constructor Create(AOwner: TComponent); override;
@@ -172,6 +203,8 @@ type
     property Kind: THbBtnKind read FKind write SetKind default bkPrimary;
     property Size: THbBtnSize read FSize write SetSize default bsM;
     property Caption: string read FCaption write SetCaption;
+    property IconName: string read FIconName write SetIconName;
+    property AutoFitPadding: Boolean read FAutoFitPadding write SetAutoFitPadding default False;
     property Pill: Boolean read FPill write SetPill default True;
     property Enabled;
     property TabStop default True;
@@ -413,6 +446,43 @@ type
     property Visible;
   end;
 
+  { --------------------------------------------------------------------------
+    THbFlexPanel - Lightweight flex container
+    -------------------------------------------------------------------------- }
+  THbFlexPanel = class(THbCustomControl)
+  private
+    FDirection: THbFlexDirection;
+    FGapDip: Single;
+    FPaddingDip: Single;
+    FAlignItems: THbFlexAlign;
+    FJustifyContent: THbFlexJustify;
+    FIsReflowing: Boolean;
+    procedure SetDirection(Value: THbFlexDirection);
+    procedure SetGap(Value: Single);
+    procedure SetFlexPadding(Value: Single);
+    procedure SetAlignItems(Value: THbFlexAlign);
+    procedure SetJustifyContent(Value: THbFlexJustify);
+  protected
+    procedure Resize; override;
+    procedure AlignControls(AControl: TControl; var Rect: TRect); override;
+    procedure UpdateDpiMetrics(ANewPPI: Integer); override;
+    procedure Paint; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Reflow;
+    function GetSurfaceColor: TAlphaColor; override;
+  published
+    property Direction: THbFlexDirection read FDirection write SetDirection default fdRow;
+    property Gap: Single read FGapDip write SetGap;
+    property FlexPadding: Single read FPaddingDip write SetFlexPadding;
+    property AlignItems: THbFlexAlign read FAlignItems write SetAlignItems default faCenter;
+    property JustifyContent: THbFlexJustify read FJustifyContent write SetJustifyContent default fjStart;
+    property Align;
+    property Anchors;
+    property Enabled;
+    property Visible;
+  end;
+
 // HB VCL 面唯一的 token 色 -> GDI+ ARGB 打包；透明度覆盖语义走 DeepBase.HB.Core.HbColorWithAlpha（SSOT）
 function ColorToARGB(AColor: TAlphaColor; AAlphaOverride: Byte = 0): ARGB;
 
@@ -477,6 +547,9 @@ begin
   FIsHovered := False;
   FIsPressed := False;
   FHasFocus := False;
+  FHoverProgress := 0.0;
+  FTargetHover := 0.0;
+  FHoverTimer := nil;
   FTouchpoint := nil;
 
   try
@@ -715,6 +788,7 @@ begin
     Exit;
   FLife.Dispose;
   THbTheme.RemoveListener(OnThemeChangedNotification);
+  FreeAndNil(FHoverTimer);
   FTouchpoint := nil;
 end;
 
@@ -743,6 +817,7 @@ procedure THbCustomControl.CMMouseEnter(var Message: TMessage);
 begin
   inherited;
   FIsHovered := True;
+  StartHoverTransition(1.0);
   Invalidate;
 end;
 
@@ -751,6 +826,33 @@ begin
   inherited;
   FIsHovered := False;
   FIsPressed := False;
+  StartHoverTransition(0.0);
+  Invalidate;
+end;
+
+procedure THbCustomControl.StartHoverTransition(ATarget: Single);
+begin
+  FTargetHover := ATarget;
+  if (not THbPerfTier.CanAnimate) or (csDesigning in ComponentState) or (not HandleAllocated) then
+  begin
+    if FHoverTimer <> nil then FHoverTimer.Enabled := False;
+    FHoverProgress := ATarget; Invalidate; Exit;
+  end;
+  if FHoverTimer = nil then
+  begin
+    FHoverTimer := TTimer.Create(Self); FHoverTimer.Interval := 16; FHoverTimer.OnTimer := OnHoverAnimTimer;
+  end;
+  FHoverTimer.Enabled := True;
+end;
+
+procedure THbCustomControl.OnHoverAnimTimer(Sender: TObject);
+begin
+  if Abs(FTargetHover - FHoverProgress) < 0.001 then
+  begin FHoverProgress := FTargetHover; FHoverTimer.Enabled := False; Exit; end;
+  if FHoverProgress < FTargetHover then FHoverProgress := Min(FHoverProgress + 0.12, FTargetHover)
+  else FHoverProgress := Max(FHoverProgress - 0.12, FTargetHover);
+  if Abs(FTargetHover - FHoverProgress) < 0.001 then
+  begin FHoverProgress := FTargetHover; FHoverTimer.Enabled := False; end;
   Invalidate;
 end;
 
@@ -853,14 +955,39 @@ begin
   Canvas.FillRect(ClientRect);
 end;
 
+function THbCustomControl.GetControlPPI: Integer;
+var LForm: TCustomForm; Mon: TMonitor;
+begin
+  if CurrentPPI > 0 then Exit(CurrentPPI);
+  LForm := GetParentForm(Self);
+  if (LForm <> nil) and (LForm.Monitor <> nil) and (LForm.Monitor.PixelsPerInch > 0) then Exit(LForm.Monitor.PixelsPerInch);
+  if HandleAllocated and (Screen <> nil) then
+  begin
+    Mon := Screen.MonitorFromWindow(Handle);
+    if (Mon <> nil) and (Mon.PixelsPerInch > 0) then Exit(Mon.PixelsPerInch);
+  end;
+  Result := 96;
+end;
+
+procedure THbCustomControl.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange then UpdateDpiMetrics(GetControlPPI);
+end;
+
+procedure THbCustomControl.UpdateDpiMetrics(ANewPPI: Integer);
+begin
+  Invalidate;
+end;
+
 function THbCustomControl.ScaleDIP(AValue: Single): Single;
 begin
-  Result := THbTheme.GetScaledDIP(AValue, CurrentPPI);
+  Result := THbTheme.GetScaledDIP(AValue, GetControlPPI);
 end;
 
 function THbCustomControl.ScalePixels(AValue: Single): Integer;
 begin
-  Result := THbTheme.GetScaledPixels(AValue, CurrentPPI);
+  Result := THbTheme.GetScaledPixels(AValue, GetControlPPI);
 end;
 
 function ColorToARGB(AColor: TAlphaColor; AAlphaOverride: Byte): ARGB;
@@ -874,26 +1001,123 @@ begin
             ARGB(TAlphaColorRec(T).B);
 end;
 
-function THbCustomControl.CreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
-var
-  R2: Single;
+function HbCreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
+var R2: Single;
 begin
-  Result := TGPGraphicsPath.Create;
-  R2 := ARadius * 2;
+  Result := TGPGraphicsPath.Create; R2 := ARadius * 2;
   if R2 > ARect.Width then R2 := ARect.Width;
   if R2 > ARect.Height then R2 := ARect.Height;
-
-  if R2 <= 0.1 then
+  if R2 <= 0.1 then Result.AddRectangle(ARect) else
   begin
-    Result.AddRectangle(ARect);
-    Exit;
+    Result.AddArc(ARect.X, ARect.Y, R2, R2, 180, 90);
+    Result.AddArc(ARect.X + ARect.Width - R2, ARect.Y, R2, R2, 270, 90);
+    Result.AddArc(ARect.X + ARect.Width - R2, ARect.Y + ARect.Height - R2, R2, R2, 0, 90);
+    Result.AddArc(ARect.X, ARect.Y + ARect.Height - R2, R2, R2, 90, 90);
+    Result.CloseFigure;
   end;
+end;
 
-  Result.AddArc(ARect.X, ARect.Y, R2, R2, 180, 90);
-  Result.AddArc(ARect.X + ARect.Width - R2, ARect.Y, R2, R2, 270, 90);
-  Result.AddArc(ARect.X + ARect.Width - R2, ARect.Y + ARect.Height - R2, R2, R2, 0, 90);
-  Result.AddArc(ARect.X, ARect.Y + ARect.Height - R2, R2, R2, 90, 90);
-  Result.CloseFigure;
+procedure HbDrawWebRoundedSurface(AGraphics: TGPGraphics; const ARect: TGPRectF;
+  ARadius: Single; ABgColor, ABorderColor: TAlphaColor; AElevation: Integer; AIsDark: Boolean);
+var
+  BR, SR: TGPRectF; HR, X1, X2: Single;
+  Path: TGPGraphicsPath; Brush: TGPSolidBrush; Pen: TGPPen; BC: TAlphaColor;
+begin
+  AGraphics.SetSmoothingMode(SmoothingModeAntiAlias); AGraphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+  if (ARect.Width <= 0) or (ARect.Height <= 0) then Exit;
+  if (AElevation > 0) and THbPerfTier.CanMultiShadow then
+  begin
+    SR := ARect; SR.Y := ARect.Y + 2; Path := HbCreateRoundRectPath(SR, ARadius);
+    try
+      if AIsDark then Brush := TGPSolidBrush.Create(TAlphaColor($55000000)) else Brush := TGPSolidBrush.Create(TAlphaColor($2A000000));
+      try AGraphics.FillPath(Brush, Path); finally Brush.Free; end;
+    finally Path.Free; end;
+    SR.Y := ARect.Y + 1; Path := HbCreateRoundRectPath(SR, ARadius);
+    try
+      if AIsDark then Brush := TGPSolidBrush.Create(TAlphaColor($33000000)) else Brush := TGPSolidBrush.Create(TAlphaColor($1F000000));
+      try AGraphics.FillPath(Brush, Path); finally Brush.Free; end;
+    finally Path.Free; end;
+  end;
+  BR := ARect; BR.X := ARect.X + 0.5; BR.Y := ARect.Y + 0.5;
+  BR.Width := ARect.Width - 1; BR.Height := ARect.Height - 1;
+  if (BR.Width <= 0) or (BR.Height <= 0) then Exit;
+  HR := Max(0.5, ARadius - 0.5);
+  if HR > BR.Width * 0.5 then HR := BR.Width * 0.5;
+  if HR > BR.Height * 0.5 then HR := BR.Height * 0.5;
+  Path := HbCreateRoundRectPath(BR, HR);
+  try
+    if ABgColor <> TAlphaColors.Null then
+    begin
+      Brush := TGPSolidBrush.Create(ColorToARGB(ABgColor));
+      try AGraphics.FillPath(Brush, Path); finally Brush.Free; end;
+      if AIsDark then BC := TAlphaColor($28FFFFFF) else BC := TAlphaColor($38FFFFFF);
+      Pen := TGPPen.Create(ColorToARGB(BC), 1.0);
+      try
+        X1 := BR.X + HR; X2 := BR.X + BR.Width - HR;
+        if X2 > X1 then AGraphics.DrawLine(Pen, MakePoint(X1, BR.Y + 1), MakePoint(X2, BR.Y + 1));
+      finally Pen.Free; end;
+    end;
+    if ABorderColor <> TAlphaColors.Null then BC := ABorderColor
+    else if AElevation > 0 then
+    begin
+      if AIsDark then BC := TAlphaColor($14FFFFFF) else BC := TAlphaColor($12000000);
+    end else BC := TAlphaColors.Null;
+    if BC <> TAlphaColors.Null then
+    begin
+      Pen := TGPPen.Create(ColorToARGB(BC), 1.0);
+      try AGraphics.DrawPath(Pen, Path); finally Pen.Free; end;
+    end;
+  finally Path.Free; end;
+end;
+
+procedure HbDrawVectorIcon(AGraphics: TGPGraphics; const ARect: TGPRectF;
+  const AIconName: string; AColor: TAlphaColor; AStrokeWidth: Single);
+var Name: string; Pen: TGPPen;
+  function CR(CX, CY, R: Single): TGPRectF;
+  var RR: Single;
+  begin RR := R * Min(ARect.Width, ARect.Height); Result := MakeRect(ARect.X + CX * ARect.Width - RR, ARect.Y + CY * ARect.Height - RR, RR * 2, RR * 2); end;
+  function Pt(X, Y: Single): TGPPointF; begin Result := MakePoint(ARect.X + X * ARect.Width, ARect.Y + Y * ARect.Height); end;
+  procedure L(X1, Y1, X2, Y2: Single); begin AGraphics.DrawLine(Pen, Pt(X1, Y1), Pt(X2, Y2)); end;
+  procedure Star(CX, CY, R: Single); begin L(CX - R, CY, CX + R, CY); L(CX, CY - R, CX, CY + R); end;
+begin
+  if (ARect.Width <= 0) or (ARect.Height <= 0) then Exit;
+  Name := LowerCase(AIconName); Pen := TGPPen.Create(ColorToARGB(AColor), AStrokeWidth);
+  try
+    Pen.SetStartCap(LineCapRound); Pen.SetEndCap(LineCapRound); Pen.SetLineJoin(LineJoinRound);
+    if Name = 'search' then begin AGraphics.DrawEllipse(Pen, CR(0.42, 0.42, 0.25)); L(0.60, 0.60, 0.86, 0.86); end
+    else if Name = 'check' then begin L(0.18, 0.52, 0.42, 0.76); L(0.42, 0.76, 0.84, 0.24); end
+    else if Name = 'close' then begin L(0.22, 0.22, 0.78, 0.78); L(0.78, 0.22, 0.22, 0.78); end
+    else if Name = 'plus' then begin L(0.50, 0.18, 0.50, 0.82); L(0.18, 0.50, 0.82, 0.50); end
+    else if Name = 'refresh' then begin AGraphics.DrawArc(Pen, CR(0.50, 0.50, 0.29), -60, 300); AGraphics.DrawArc(Pen, CR(0.50, 0.50, 0.15), 120, 220); L(0.70, 0.16, 0.84, 0.22); L(0.84, 0.22, 0.81, 0.36); L(0.30, 0.84, 0.16, 0.78); L(0.16, 0.78, 0.19, 0.64); end
+    else if Name = 'settings' then begin AGraphics.DrawEllipse(Pen, CR(0.50, 0.50, 0.29)); AGraphics.DrawEllipse(Pen, CR(0.50, 0.50, 0.12)); L(0.50, 0.10, 0.50, 0.21); L(0.50, 0.79, 0.50, 0.90); L(0.10, 0.50, 0.21, 0.50); L(0.79, 0.50, 0.90, 0.50); L(0.22, 0.22, 0.30, 0.30); L(0.70, 0.70, 0.78, 0.78); L(0.78, 0.22, 0.70, 0.30); L(0.30, 0.70, 0.22, 0.78); end
+    else if Name = 'sparkles' then begin Star(0.36, 0.38, 0.18); Star(0.72, 0.66, 0.12); Star(0.74, 0.24, 0.07); end
+    else if Name = 'alert-triangle' then begin L(0.50, 0.14, 0.88, 0.82); L(0.88, 0.82, 0.12, 0.82); L(0.12, 0.82, 0.50, 0.14); L(0.50, 0.40, 0.50, 0.63); AGraphics.DrawEllipse(Pen, CR(0.50, 0.74, 0.025)); end
+    else if Name = 'info' then begin AGraphics.DrawEllipse(Pen, CR(0.50, 0.50, 0.34)); L(0.50, 0.42, 0.50, 0.72); AGraphics.DrawEllipse(Pen, CR(0.50, 0.28, 0.025)); end
+    else if Name = 'chevron-right' then begin L(0.36, 0.20, 0.64, 0.50); L(0.64, 0.50, 0.36, 0.80); end
+    else if Name = 'chevron-down' then begin L(0.20, 0.36, 0.50, 0.64); L(0.50, 0.64, 0.80, 0.36); end
+    else if Name = 'filter' then begin L(0.16, 0.28, 0.84, 0.28); L(0.28, 0.50, 0.72, 0.50); L(0.40, 0.72, 0.60, 0.72); end
+    else if Name = 'trash' then begin L(0.20, 0.28, 0.80, 0.28); L(0.38, 0.18, 0.62, 0.18); L(0.28, 0.28, 0.32, 0.86); L(0.72, 0.28, 0.68, 0.86); L(0.32, 0.86, 0.68, 0.86); L(0.44, 0.42, 0.44, 0.74); L(0.56, 0.42, 0.56, 0.74); end
+    else if Name = 'external-link' then begin L(0.62, 0.18, 0.84, 0.18); L(0.84, 0.18, 0.84, 0.40); L(0.84, 0.18, 0.48, 0.54); L(0.62, 0.30, 0.22, 0.30); L(0.22, 0.30, 0.22, 0.82); L(0.22, 0.82, 0.74, 0.82); L(0.74, 0.82, 0.74, 0.50); end
+    else if Name = 'user' then begin AGraphics.DrawEllipse(Pen, CR(0.50, 0.34, 0.18)); AGraphics.DrawArc(Pen, CR(0.50, 0.82, 0.32), 200, 140); end
+    else if Name = 'shield' then begin L(0.50, 0.12, 0.84, 0.26); L(0.84, 0.26, 0.76, 0.62); L(0.76, 0.62, 0.50, 0.90); L(0.50, 0.90, 0.24, 0.62); L(0.24, 0.62, 0.16, 0.26); L(0.16, 0.26, 0.50, 0.12); end;
+  finally Pen.Free; end;
+end;
+
+function THbCustomControl.CreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
+begin
+  Result := HbCreateRoundRectPath(ARect, ARadius);
+end;
+
+procedure THbCustomControl.DrawWebRoundedSurface(AGraphics: TGPGraphics; const ARect: TGPRectF;
+  ARadius: Single; ABgColor, ABorderColor: TAlphaColor; AElevation: Integer; AIsDark: Boolean);
+begin
+  HbDrawWebRoundedSurface(AGraphics, ARect, ARadius, ABgColor, ABorderColor, AElevation, AIsDark);
+end;
+
+procedure THbCustomControl.DrawHbVectorIcon(AGraphics: TGPGraphics; const ARect: TGPRectF;
+  const AIconName: string; AColor: TAlphaColor; AStrokeWidth: Single);
+begin
+  HbDrawVectorIcon(AGraphics, ARect, AIconName, AColor, AStrokeWidth);
 end;
 
 procedure THbCustomControl.DrawFocusRing(AGraphics: TGPGraphics; const ARect: TGPRectF; ARadius: Single);
@@ -936,11 +1160,9 @@ end;
 constructor THbButton.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FKind := bkPrimary;
-  FSize := bsM;
-  FPill := True;
-  FCaption := 'Button';
-  TabStop := True;
+  FKind := bkPrimary; FSize := bsM; FPill := True; FCaption := 'Button';
+  FIconName := ''; FAutoFitPadding := False; FUpdatingDpiMetrics := False;
+  Cursor := crHandPoint; TabStop := True;
   var DefSz := GetDefaultSize;
   SetBounds(0, 0, DefSz.cx, DefSz.cy);
 end;
@@ -970,26 +1192,62 @@ begin
     FSize := Value;
     var Sz := GetDefaultSize;
     SetBounds(Left, Top, Sz.cx, Sz.cy);
-    Invalidate;
+    if FAutoFitPadding then RecalcAutoFitSize else Invalidate;
   end;
 end;
 
 procedure THbButton.SetCaption(const Value: string);
 begin
-  if FCaption <> Value then
-  begin
-    FCaption := Value;
-    Invalidate;
-  end;
+  if FCaption <> Value then begin FCaption := Value; if FAutoFitPadding then RecalcAutoFitSize else Invalidate; end;
+end;
+
+procedure THbButton.SetIconName(const Value: string);
+begin
+  if FIconName <> Value then begin FIconName := Value; if FAutoFitPadding then RecalcAutoFitSize else Invalidate; end;
+end;
+
+procedure THbButton.SetAutoFitPadding(Value: Boolean);
+begin
+  if FAutoFitPadding <> Value then begin FAutoFitPadding := Value; if FAutoFitPadding then RecalcAutoFitSize else Invalidate; end;
 end;
 
 procedure THbButton.SetPill(Value: Boolean);
 begin
-  if FPill <> Value then
+  if FPill <> Value then begin FPill := Value; Invalidate; end;
+end;
+
+procedure THbButton.RecalcAutoFitSize;
+var Tokens: THbTokens; FontSize, W, H: Single; Ch: Char;
+begin
+  Tokens := GetTokens;
+  case FSize of bsS: FontSize := Tokens.SizeS; bsL: FontSize := Tokens.SizeL; else FontSize := Tokens.SizeM; end;
+  W := 0.0; for Ch in FCaption do if Ord(Ch) > 127 then W := W + FontSize * 1.05 else W := W + FontSize * 0.62;
+  if FIconName <> '' then W := W + FontSize * 2.0;
+  W := W + Tokens.SpaceL * 2;
+  H := 36.0; case FSize of bsS: H := 26.0; bsL: H := 46.0; end;
+  FBaseWidthDip := Max(56.0, W); FBaseHeightDip := Max(H, FontSize * 1.8 + Tokens.SpaceS);
+  FUpdatingDpiMetrics := True;
+  try SetBounds(Left, Top, ScalePixels(FBaseWidthDip), ScalePixels(FBaseHeightDip)); finally FUpdatingDpiMetrics := False; end;
+  Invalidate;
+end;
+
+procedure THbButton.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
+var PPI: Integer;
+begin
+  inherited SetBounds(ALeft, ATop, AWidth, AHeight);
+  if FUpdatingDpiMetrics or (csDestroying in ComponentState) then Exit;
+  PPI := Max(1, GetControlPPI);
+  FBaseWidthDip := AWidth * 96.0 / PPI; FBaseHeightDip := AHeight * 96.0 / PPI;
+end;
+
+procedure THbButton.UpdateDpiMetrics(ANewPPI: Integer);
+begin
+  if FAutoFitPadding then RecalcAutoFitSize else
   begin
-    FPill := Value;
-    Invalidate;
+    FUpdatingDpiMetrics := True;
+    try SetBounds(Left, Top, THbTheme.GetScaledPixels(FBaseWidthDip, ANewPPI), THbTheme.GetScaledPixels(FBaseHeightDip, ANewPPI)); finally FUpdatingDpiMetrics := False; end;
   end;
+  inherited UpdateDpiMetrics(ANewPPI);
 end;
 
 procedure THbButton.Click;
@@ -1026,159 +1284,82 @@ end;
 
 procedure THbButton.Paint;
 var
-  Tokens: THbTokens;
-  RadiusVal: Integer;
-  BgColor, TextColor, BorderColor: TAlphaColor;
-  FontSize: Single;
-  R: TRect;
-  RadiusPx: Single;
-  DC: HDC;
-  ParentBg: TAlphaColor;
+  Tokens: THbTokens; RadiusPx: Single;
+  BgColor, NormalBg, HoverBg, TextColor, NormalText, HoverText, BorderColor: TAlphaColor;
+  NormalBorder, HoverBorder, ParentBg: TAlphaColor;
+  SurfaceRect, IconRect, TextRect: TGPRectF;
+  Graphics: TGPGraphics; Font: TGPFont; StrFmt: TGPStringFormat; TextBrush: TGPSolidBrush;
+  FontStyle: Integer; FontSize: Single; IsDark: Boolean; Elev: Integer; IconW, IconGap: Single;
 begin
-  inherited Paint;
-  Tokens := GetTokens;
-
-  if FPill then
-    RadiusPx := Height * 0.5
-  else
-    RadiusPx := ScaleDIP(Tokens.RadiusM);
-  RadiusVal := Round(RadiusPx);
-
-  // Determine colors by Kind & State
-  BgColor := Tokens.Primary;
-  TextColor := Tokens.OnPrimary;
-  BorderColor := TAlphaColors.Null;
+  inherited Paint; Tokens := GetTokens; ParentBg := GetContainerBgColor;
+  IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
+  RadiusPx := IfThen(FPill, Height * 0.5, ScaleDIP(Tokens.RadiusM));
+  SurfaceRect := MakeRect(0.5, 0.5, Width - 1.0, Height - 1.0);
+  NormalBg := Tokens.Primary; HoverBg := Tokens.PrimaryHover; NormalText := Tokens.OnPrimary; HoverText := Tokens.OnPrimary;
+  NormalBorder := TAlphaColors.Null; HoverBorder := TAlphaColors.Null;
   case FKind of
-    bkPrimary:
-    begin
-      case CurrentState of
-        csNormal:   BgColor := Tokens.Primary;
-        csHover:    BgColor := Tokens.PrimaryHover;
-        csPressed:  BgColor := Tokens.PrimaryPressed;
-        csDisabled: BgColor := Tokens.Primary;
-      end;
-      TextColor := Tokens.OnPrimary;
-    end;
-    bkGhost:
-    begin
-      BgColor := TAlphaColors.Null;
-      case CurrentState of
-        csNormal:   TextColor := Tokens.Primary;
-        csHover:    TextColor := Tokens.PrimaryHover;
-        csPressed:  TextColor := Tokens.PrimaryPressed;
-        csDisabled: TextColor := Tokens.InkMuted;
-      end;
-      BorderColor := TextColor;
-    end;
-    bkSoft:
-    begin
-      case CurrentState of
-        csNormal:   BgColor := Tokens.Soft;
-        csHover:    BgColor := Tokens.PrimaryHover;
-        csPressed:  BgColor := Tokens.PrimaryPressed;
-        csDisabled: BgColor := Tokens.Soft;
-      end;
-      if CurrentState in [csHover, csPressed] then
-        TextColor := Tokens.OnPrimary
-      else
-        TextColor := Tokens.Primary;
-    end;
-    bkDanger:
-    begin
-      case CurrentState of
-        csNormal:   BgColor := Tokens.Danger;
-        csHover:    BgColor := BlendAlphaColor(Tokens.Danger, $FF000000, 0.15);
-        csPressed:  BgColor := BlendAlphaColor(Tokens.Danger, $FF000000, 0.30);
-        csDisabled: BgColor := Tokens.Danger;
-      end;
-      TextColor := Tokens.OnPrimary;
-    end;
-    bkRecommended:
-    begin
-      case CurrentState of
-        csNormal:
-        begin
-          BgColor := Tokens.Soft;
-          BorderColor := Tokens.Primary;
-          TextColor := Tokens.Primary;
-        end;
-        csHover:
-        begin
-          BgColor := Tokens.PrimaryHover;
-          BorderColor := Tokens.PrimaryHover;
-          TextColor := Tokens.OnPrimary;
-        end;
-        csPressed:
-        begin
-          BgColor := Tokens.PrimaryPressed;
-          BorderColor := Tokens.PrimaryPressed;
-          TextColor := Tokens.OnPrimary;
-        end;
-        csDisabled:
-        begin
-          BgColor := Tokens.Soft;
-          BorderColor := Tokens.Border;
-          TextColor := Tokens.InkMuted;
-        end;
-      end;
-    end;
+    bkGhost: begin NormalBg := TAlphaColors.Null; HoverBg := Tokens.PrimaryHover; NormalText := Tokens.Primary; HoverText := Tokens.OnPrimary; NormalBorder := Tokens.Primary; HoverBorder := Tokens.PrimaryHover; end;
+    bkSoft: begin NormalBg := Tokens.Soft; HoverBg := Tokens.PrimaryHover; NormalText := Tokens.Primary; HoverText := Tokens.OnPrimary; end;
+    bkDanger: begin NormalBg := Tokens.Danger; HoverBg := BlendAlphaColor(Tokens.Danger, TAlphaColor($FF000000), 0.12); NormalText := Tokens.OnPrimary; HoverText := Tokens.OnPrimary; end;
+    bkRecommended: begin NormalBg := Tokens.Soft; HoverBg := Tokens.PrimaryHover; NormalText := Tokens.Primary; HoverText := Tokens.OnPrimary; NormalBorder := Tokens.Primary; HoverBorder := Tokens.PrimaryHover; end;
   end;
-
-  DC := Canvas.Handle;
-  ParentBg := GetContainerBgColor;
-
-  // 1. Fill background with parent container color using fast DC_BRUSH
-  SelectObject(DC, GetStockObject(DC_BRUSH));
-  SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(ParentBg)));
-  R := ClientRect;
-  Winapi.Windows.FillRect(DC, R, GetStockObject(DC_BRUSH));
-
-  // 2. Draw Button Pill / Rounded Rect
-  if BgColor <> TAlphaColors.Null then
+  if CurrentState = csDisabled then
+    case FKind of
+      bkPrimary: begin BgColor := BlendAlphaColor(ParentBg, Tokens.Primary, 0.40); TextColor := BlendAlphaColor(BgColor, Tokens.OnPrimary, 0.55); BorderColor := TAlphaColors.Null; end;
+      bkDanger: begin BgColor := BlendAlphaColor(ParentBg, Tokens.Danger, 0.40); TextColor := BlendAlphaColor(BgColor, Tokens.OnPrimary, 0.55); BorderColor := TAlphaColors.Null; end;
+      bkSoft: begin BgColor := BlendAlphaColor(ParentBg, Tokens.Soft, 0.50); TextColor := Tokens.InkMuted; BorderColor := TAlphaColors.Null; end;
+      bkGhost: begin BgColor := TAlphaColors.Null; TextColor := Tokens.InkMuted; BorderColor := Tokens.Border; end;
+    else
+      BgColor := Tokens.Soft; TextColor := Tokens.InkMuted; BorderColor := Tokens.Border;
+    end
+  else if CurrentState = csPressed then
   begin
-    SelectObject(DC, GetStockObject(DC_BRUSH));
-    SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(BgColor)));
+    BgColor := NormalBg; TextColor := NormalText; BorderColor := NormalBorder;
+    case FKind of
+      bkPrimary: BgColor := Tokens.PrimaryPressed;
+      bkDanger: BgColor := BlendAlphaColor(Tokens.Danger, TAlphaColor($FF000000), 0.30);
+      bkSoft: begin BgColor := Tokens.PrimaryPressed; TextColor := Tokens.OnPrimary; end;
+      bkRecommended: begin BgColor := Tokens.PrimaryPressed; BorderColor := Tokens.PrimaryPressed; TextColor := Tokens.OnPrimary; end;
+      bkGhost: begin BgColor := Tokens.PrimaryPressed; BorderColor := Tokens.PrimaryPressed; TextColor := Tokens.OnPrimary; end;
+    end;
   end
   else
-    SelectObject(DC, GetStockObject(NULL_BRUSH));
-
-  if BorderColor <> TAlphaColors.Null then
   begin
-    SelectObject(DC, GetStockObject(DC_PEN));
-    SetDCPenColor(DC, ColorToRGB(AlphaColorToColor(BorderColor)));
-  end
-  else
-    SelectObject(DC, GetStockObject(NULL_PEN));
-
-  if (BgColor <> TAlphaColors.Null) or (BorderColor <> TAlphaColors.Null) then
-  begin
-    Winapi.Windows.RoundRect(DC, 0, 0, Width, Height, RadiusVal * 2, RadiusVal * 2);
+    BgColor := NormalBg; TextColor := NormalText; BorderColor := NormalBorder;
+    if FHoverProgress > 0.001 then
+    begin
+      if NormalBg = TAlphaColors.Null then BgColor := BlendAlphaColor(ParentBg, HoverBg, FHoverProgress)
+      else BgColor := BlendAlphaColor(NormalBg, HoverBg, FHoverProgress);
+      TextColor := BlendAlphaColor(NormalText, HoverText, FHoverProgress);
+      if NormalBorder <> TAlphaColors.Null then BorderColor := BlendAlphaColor(NormalBorder, HoverBorder, FHoverProgress);
+    end;
   end;
-
-  // 3. Draw Focus Ring if needed
-  if FHasFocus and (CurrentState <> csDisabled) then
-  begin
-    SelectObject(DC, GetStockObject(NULL_BRUSH));
-    SelectObject(DC, GetStockObject(DC_PEN));
-    SetDCPenColor(DC, ColorToRGB(AlphaColorToColor(Tokens.FocusRing)));
-    Winapi.Windows.RoundRect(DC, 1, 1, Width - 1, Height - 1, RadiusVal * 2, RadiusVal * 2);
-  end;
-
-  // 4. Draw Text
-  case FSize of
-    bsS: FontSize := Tokens.SizeS;
-    bsM: FontSize := Tokens.SizeM;
-    bsL: FontSize := Tokens.SizeL;
-  else
-    FontSize := Tokens.SizeM;
-  end;
-
-  Canvas.Font.Name := Tokens.FontFamily;
-  Canvas.Font.Height := -Round(ScaleDIP(FontSize));
-  Canvas.Font.Style := [fsBold];
-  Canvas.Font.Color := AlphaColorToColor(TextColor);
-  SetBkMode(DC, TRANSPARENT);
-  DrawTextW(DC, PWideChar(FCaption), -1, R, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+  Elev := 0; if (FKind in [bkPrimary, bkDanger]) and (CurrentState in [csNormal, csHover]) then Elev := 1;
+  Graphics := TGPGraphics.Create(Canvas.Handle);
+  try
+    Graphics.SetSmoothingMode(SmoothingModeAntiAlias); Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+    Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+    EraseBackground(Graphics);
+    DrawWebRoundedSurface(Graphics, SurfaceRect, RadiusPx, BgColor, BorderColor, Elev, IsDark);
+    if FHasFocus and (CurrentState <> csDisabled) then DrawFocusRing(Graphics, SurfaceRect, RadiusPx);
+    case FSize of bsS: FontSize := Tokens.SizeS; bsL: FontSize := Tokens.SizeL; else FontSize := Tokens.SizeM; end;
+    if FKind in [bkPrimary, bkDanger, bkRecommended] then FontStyle := FontStyleBold else FontStyle := FontStyleRegular;
+    Font := GetCachedFont(Tokens.FontFamily, ScaleDIP(FontSize), FontStyle);
+    IconGap := 0.0;
+    if FIconName <> '' then
+    begin
+      IconW := ScaleDIP(FontSize * 1.55); IconGap := IconW + ScaleDIP(Tokens.SpaceXS);
+      IconRect := MakeRect(SurfaceRect.X + ScaleDIP(Tokens.SpaceS), SurfaceRect.Y + (SurfaceRect.Height - IconW) * 0.5, IconW, IconW);
+      DrawHbVectorIcon(Graphics, IconRect, FIconName, TextColor, Max(1.0, ScaleDIP(1.6)));
+    end;
+    TextRect := SurfaceRect; TextRect.X := TextRect.X + IconGap; TextRect.Width := Max(1.0, TextRect.Width - IconGap);
+    StrFmt := TGPStringFormat.Create;
+    try
+      StrFmt.SetAlignment(StringAlignmentCenter); StrFmt.SetLineAlignment(StringAlignmentCenter);
+      TextBrush := TGPSolidBrush.Create(ColorToARGB(TextColor));
+      try Graphics.DrawString(FCaption, -1, Font, TextRect, StrFmt, TextBrush); finally TextBrush.Free; end;
+    finally StrFmt.Free; end;
+  finally Graphics.Free; end;
 end;
 
 { --------------------------------------------------------------------------
@@ -1188,6 +1369,7 @@ end;
 constructor THbDualButton.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  Cursor := crHandPoint;
   FCaptionFree := '开场白 · 免费';
   FCaptionPoints := 'AI 方案';
   FPointsCost := 5;
@@ -1415,6 +1597,7 @@ end;
 constructor THbChip.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  Cursor := crHandPoint;
   FTone := ttNeutral;
   FSelected := False;
   FClosable := False;
@@ -2481,6 +2664,94 @@ begin
   finally
     Graphics.Free;
   end;
+end;
+
+{ THbFlexPanel Implementation }
+
+constructor THbFlexPanel.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  ControlStyle := ControlStyle + [csAcceptsControls];
+  FDirection := fdRow; FGapDip := 8.0; FPaddingDip := 14.0;
+  FAlignItems := faCenter; FJustifyContent := fjStart; FIsReflowing := False;
+end;
+
+procedure THbFlexPanel.SetDirection(Value: THbFlexDirection);
+begin if FDirection <> Value then begin FDirection := Value; Reflow; Invalidate; end; end;
+
+procedure THbFlexPanel.SetGap(Value: Single);
+begin if FGapDip <> Value then begin FGapDip := Value; Reflow; Invalidate; end; end;
+
+procedure THbFlexPanel.SetFlexPadding(Value: Single);
+begin if FPaddingDip <> Value then begin FPaddingDip := Value; Reflow; Invalidate; end; end;
+
+procedure THbFlexPanel.SetAlignItems(Value: THbFlexAlign);
+begin if FAlignItems <> Value then begin FAlignItems := Value; Reflow; Invalidate; end; end;
+
+procedure THbFlexPanel.SetJustifyContent(Value: THbFlexJustify);
+begin if FJustifyContent <> Value then begin FJustifyContent := Value; Reflow; Invalidate; end; end;
+
+function THbFlexPanel.GetSurfaceColor: TAlphaColor;
+begin Result := GetTokens.Surface; end;
+
+procedure THbFlexPanel.Resize;
+begin inherited; Reflow; end;
+
+procedure THbFlexPanel.AlignControls(AControl: TControl; var Rect: TRect);
+begin inherited; if not FIsReflowing then Reflow; end;
+
+procedure THbFlexPanel.UpdateDpiMetrics(ANewPPI: Integer);
+begin Reflow; inherited UpdateDpiMetrics(ANewPPI); end;
+
+procedure THbFlexPanel.Reflow;
+var
+  I, N, PadPx, GapPx, MainAvail, CrossAvail, MainUsed, GapActual, FreeSpace: Integer;
+  Pos, CrossSize, CrossPos, MainSize: Integer; C: TControl;
+begin
+  if FIsReflowing or (csDestroying in ComponentState) then Exit;
+  FIsReflowing := True;
+  try
+    N := 0; for I := 0 to ControlCount - 1 do if Controls[I].Visible then Inc(N);
+    if N = 0 then Exit;
+    PadPx := ScalePixels(FPaddingDip); GapPx := ScalePixels(FGapDip);
+    if FDirection = fdRow then begin MainAvail := Width - PadPx * 2; CrossAvail := Height - PadPx * 2; end
+    else begin MainAvail := Height - PadPx * 2; CrossAvail := Width - PadPx * 2; end;
+    MainUsed := 0;
+    for I := 0 to ControlCount - 1 do if Controls[I].Visible then
+      if FDirection = fdRow then Inc(MainUsed, Controls[I].Width) else Inc(MainUsed, Controls[I].Height);
+    FreeSpace := MainAvail - MainUsed - GapPx * (N - 1);
+    case FJustifyContent of
+      fjCenter: begin GapActual := GapPx; Pos := PadPx + Max(0, FreeSpace div 2); end;
+      fjEnd: begin GapActual := GapPx; Pos := PadPx + Max(0, FreeSpace); end;
+      fjSpaceBetween: begin GapActual := GapPx; if N > 1 then GapActual := Max(GapPx, GapPx + FreeSpace div (N - 1)); Pos := PadPx; end;
+    else
+      GapActual := GapPx; Pos := PadPx;
+    end;
+    for I := 0 to ControlCount - 1 do
+    begin
+      C := Controls[I]; if not C.Visible then Continue;
+      if FDirection = fdRow then MainSize := C.Width else MainSize := C.Height;
+      if FAlignItems = faStretch then CrossSize := Max(0, CrossAvail)
+      else if FDirection = fdRow then CrossSize := C.Height else CrossSize := C.Width;
+      CrossPos := PadPx;
+      if FAlignItems = faCenter then CrossPos := PadPx + Max(0, (CrossAvail - CrossSize) div 2);
+      if FDirection = fdRow then C.SetBounds(Pos, CrossPos, MainSize, CrossSize)
+      else C.SetBounds(CrossPos, Pos, CrossSize, MainSize);
+      Pos := Pos + MainSize + GapActual;
+    end;
+  finally FIsReflowing := False; end;
+end;
+
+procedure THbFlexPanel.Paint;
+var Graphics: TGPGraphics; Brush: TGPSolidBrush; R: TGPRectF;
+begin
+  inherited Paint; Graphics := TGPGraphics.Create(Canvas.Handle);
+  try
+    Graphics.SetSmoothingMode(SmoothingModeAntiAlias); Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+    EraseBackground(Graphics); R := MakeRect(0.5, 0.5, Width - 1.0, Height - 1.0);
+    Brush := TGPSolidBrush.Create(ColorToARGB(GetSurfaceColor));
+    try Graphics.FillRectangle(Brush, R); finally Brush.Free; end;
+  finally Graphics.Free; end;
 end;
 
 initialization

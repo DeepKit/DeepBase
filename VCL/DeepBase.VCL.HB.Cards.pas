@@ -61,6 +61,7 @@ type
     procedure OnThemeChangedNotification(Sender: TObject);
   protected
     procedure CreateParams(var Params: TCreateParams); override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure Paint; override;
     function CreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
     function GetParentSurfaceColor: TAlphaColor;
@@ -241,6 +242,13 @@ begin
   Params.WindowClass.Style := Params.WindowClass.Style and not (CS_HREDRAW or CS_VREDRAW);
 end;
 
+procedure THbCard.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange then
+    Invalidate;
+end;
+
 destructor THbCard.Destroy;
 begin
   THbTheme.RemoveListener(OnThemeChangedNotification);
@@ -370,8 +378,9 @@ var
   RectF: TGPRectF;
   Path: TGPGraphicsPath;
   GradBrush: TGPLinearGradientBrush;
-  DC: HDC;
   ParentBg: TAlphaColor;
+  IsDark: Boolean;
+  Pad: Single;
 begin
   Tokens := THbTheme.Tokens;
 
@@ -386,11 +395,11 @@ begin
     Graphics := TGPGraphics.Create(Canvas.Handle);
     try
       Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-      RectF := MakeRect(1.0, 1.0, Width - 2.0, Height - 2.0);
+      RectF := MakeRect(1.0, 1.0, Single(Width - 2), Single(Height - 2));
       Path := CreateRoundRectPath(RectF, RadiusVal);
       try
         GradBrush := TGPLinearGradientBrush.Create(
-          MakeRect(0.0, 0.0, Width, Height),
+          MakeRect(0.0, 0.0, Single(Width), Single(Height)),
           ColorToARGB(Tokens.HeroGradFrom),
           ColorToARGB(Tokens.HeroGradTo),
           LinearGradientModeForwardDiagonal
@@ -437,19 +446,28 @@ begin
       end;
     end;
 
-    DC := Canvas.Handle;
     ParentBg := GetParentSurfaceColor;
 
-    SelectObject(DC, GetStockObject(DC_BRUSH));
-    SelectObject(DC, GetStockObject(DC_PEN));
+    Canvas.Brush.Color := AlphaColorToColor(ParentBg);
+    Canvas.FillRect(ClientRect);
 
-    SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(ParentBg)));
-    SetDCPenColor(DC, ColorToRGB(AlphaColorToColor(ParentBg)));
-    Winapi.Windows.FillRect(DC, ClientRect, GetStockObject(DC_BRUSH));
+    IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
+    Pad := IfThen(FElevation > 0, Min(Single(FElevation) * 2.0, 6.0) * (Max(96, CurrentPPI) / 96.0), 0.0);
 
-    SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(BgColor)));
-    SetDCPenColor(DC, ColorToRGB(AlphaColorToColor(BorderColor)));
-    Winapi.Windows.RoundRect(DC, 0, 0, Width, Height, RadiusVal * 2, RadiusVal * 2);
+    Graphics := TGPGraphics.Create(Canvas.Handle);
+    try
+      Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+      HbDrawWebRoundedSurface(
+        Graphics,
+        MakeRect(Pad, Pad, Max(Single(2.0), Single(Width) - Pad * 2.0), Max(Single(2.0), Single(Height) - Pad * 2.0)),
+        Single(RadiusVal),
+        BgColor,
+        BorderColor,
+        FElevation,
+        IsDark);
+    finally
+      Graphics.Free;
+    end;
   end;
 end;
 

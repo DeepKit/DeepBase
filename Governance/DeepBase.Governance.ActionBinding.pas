@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.ActionBinding.pas
 // P02：入口绑定 — TAction/Button/MenuItem → ActionKey/GateKey 映射
 

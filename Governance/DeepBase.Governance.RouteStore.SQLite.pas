@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.RouteStore.SQLite.pas
 // 第五层：RouteRule 表 CRUD + 版本管理（SQLite）
 // 依赖 Persistence + Model

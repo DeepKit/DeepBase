@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.KeyResolver.pas
 // 第四层：Key → 对象引用查找
 // 依赖 Model，其他 Engine 都需要它

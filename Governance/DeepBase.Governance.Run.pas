@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Run.pas
 // P08：运行实例层 — ActionRun / AbilityRun / BridgeCall / ExecutionAttempt
 

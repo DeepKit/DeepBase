@@ -30,6 +30,7 @@ uses
   Vcl.Controls,
   Vcl.Graphics,
   Vcl.Forms,
+  System.Math,
   DeepBase.HB.Core,
   DeepBase.HB.PageControl.Types,
   DeepBase.VCL.HB.Controls,
@@ -49,6 +50,7 @@ type
     FActiveTabIndex: Integer;
     FHoverIndex: Integer;
     FTabHeight: Integer;
+    FTabHeightDip: Single;
     FMaxVisibleTabs: Integer;
     FOnTabChange: THbTabChangeEvent;
     FOnTabClose: THbTabCloseEvent;
@@ -58,12 +60,14 @@ type
     procedure SetTabStyle(Value: THbTabStyle);
     procedure SetActiveTabIndex(Value: Integer);
     procedure SetMaxVisibleTabs(Value: Integer);
+    procedure SetTabHeight(Value: Integer);
     function GetTabRect(Index: Integer): TRect;
     function GetTabAt(X, Y: Integer): Integer;
     function HasOverflow: Boolean;
     function GetOverflowRect: TRect;
   protected
     procedure Paint; override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -85,7 +89,7 @@ type
     property Anchors;
     property TabStyle: THbTabStyle read FTabStyle write SetTabStyle default tsUnderline;
     property ActiveTabIndex: Integer read FActiveTabIndex write SetActiveTabIndex default 0;
-    property TabHeight: Integer read FTabHeight write FTabHeight default 38;
+    property TabHeight: Integer read FTabHeight write SetTabHeight default 38;
     property MaxVisibleTabs: Integer read FMaxVisibleTabs write SetMaxVisibleTabs default 0;
     property OnTabChange: THbTabChangeEvent read FOnTabChange write FOnTabChange;
     property OnTabClose: THbTabCloseEvent read FOnTabClose write FOnTabClose;
@@ -104,6 +108,16 @@ begin
   Result := APixels * (CurrentPPI / 96.0);
 end;
 
+procedure THbPageControl.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange then
+  begin
+    FTabHeight := Max(24, Round(FTabHeightDip * Max(96, CurrentPPI) / 96.0));
+    Invalidate;
+  end;
+end;
+
 function THbPageControl.GetSurfaceColor: TAlphaColor;
 begin
   Result := THbTheme.Tokens.Surface;
@@ -118,6 +132,7 @@ begin
   FActiveTabIndex := 0;
   FHoverIndex := -1;
   FTabHeight := 38;
+  FTabHeightDip := 38.0;
   FMaxVisibleTabs := 0;
   FTabs := TList<THbTabItemData>.Create;
 
@@ -138,6 +153,13 @@ begin
     FTabStyle := Value;
     Invalidate;
   end;
+end;
+
+procedure THbPageControl.SetTabHeight(Value: Integer);
+begin
+  FTabHeight := Value;
+  FTabHeightDip := Value * 96.0 / Max(96, CurrentPPI);
+  Invalidate;
 end;
 
 procedure THbPageControl.SetMaxVisibleTabs(Value: Integer);

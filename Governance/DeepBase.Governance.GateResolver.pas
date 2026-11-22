@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.GateResolver.pas
 // 第四层：门禁状态解析
 // 依赖 Interfaces + Model + KeyResolver

@@ -139,6 +139,7 @@ type
     procedure RegisterCommands; virtual;
     procedure RegisterProviders; virtual;
     procedure BuildShellUI; virtual;
+    procedure ApplyHbShellTheme; virtual;
     procedure LoadShellState; virtual;
     procedure AfterShellShown; virtual;
     procedure BeforeShellClose; virtual;
@@ -237,6 +238,8 @@ uses
   System.IOUtils,
   Vcl.Dialogs,
   Vcl.Graphics,
+  DeepBase.HB.Core,
+  DeepBase.VCL.HB.Theme,
   DeepBase.VCL.DeepShell; // [i18n 2026-08-25] RegisterDefaultShellTexts（implementation 循环引用合法）
 
 type
@@ -294,8 +297,8 @@ constructor TDeepMainForm.Create(AOwner: TComponent);
 var
   LGuid: TGUID;
 begin
-  // DFM streaming: if a descendant ships a .dfm resource matching its
-  // class name, route through TForm.Create which calls
+  // DFM streaming: if a descendant ships a .dfm resource matching its class name,
+  // route through TForm.Create which calls
   // InitInheritedComponent and streams components. If there is no DFM
   // resource for the actual class (our base, or a code-only descendant),
   // fall back to CreateNew to avoid "Resource <ClassName> not found".
@@ -478,6 +481,7 @@ end;
 procedure TDeepMainForm.DoShow;
 begin
   inherited DoShow;
+  ApplyHbShellTheme;
   if FShownOnce then
     Exit;
   FShownOnce := True;
@@ -563,7 +567,7 @@ begin
   FTopPanel.Parent := Self;
   FTopPanel.Align := alTop;
   FTopPanel.Height := DEFAULT_TOP_HEIGHT;
-  FTopPanel.BevelOuter := bvLowered;
+  FTopPanel.BevelOuter := bvNone;
 
   FTopSummary := TLabel.Create(Self);
   FTopSummary.Parent := FTopPanel;
@@ -587,7 +591,7 @@ begin
   FBottomPanel.Parent := Self;
   FBottomPanel.Align := alBottom;
   FBottomPanel.Height := DEFAULT_BOTTOM_HEIGHT;
-  FBottomPanel.BevelOuter := bvLowered;
+  FBottomPanel.BevelOuter := bvNone;
 
   FBottomSummary := TLabel.Create(Self);
   FBottomSummary.Parent := FBottomPanel;
@@ -674,6 +678,93 @@ begin
   FInspectorGrid.Cells[1, 0] := ShellText('shell.inspector.col.value', 'Value');
   FInspectorGrid.Options := FInspectorGrid.Options + [goRowSelect, goColSizing];
   FInspectorGrid.DefaultDrawing := True;
+  ApplyHbShellTheme;
+end;
+
+procedure TDeepMainForm.ApplyHbShellTheme;
+var
+  LTokens: THbTokens;
+begin
+  LTokens := THbTheme.Tokens;
+
+  Self.Color := AlphaColorToColor(LTokens.Surface);
+
+  if Assigned(FCommandBar) then
+  begin
+    FCommandBar.ParentBackground := False;
+    FCommandBar.Color := AlphaColorToColor(LTokens.SurfaceAlt);
+  end;
+
+  if Assigned(FTopPanel) then
+  begin
+    FTopPanel.ParentBackground := False;
+    FTopPanel.Color := AlphaColorToColor(LTokens.SurfaceAlt);
+  end;
+  if Assigned(FTopHost) then
+  begin
+    FTopHost.ParentBackground := False;
+    FTopHost.Color := AlphaColorToColor(LTokens.Surface);
+  end;
+  if Assigned(FMiddlePanel) then
+  begin
+    FMiddlePanel.ParentBackground := False;
+    FMiddlePanel.Color := AlphaColorToColor(LTokens.Surface);
+  end;
+  if Assigned(FMiddleHost) then
+  begin
+    FMiddleHost.ParentBackground := False;
+    FMiddleHost.Color := AlphaColorToColor(LTokens.Surface);
+  end;
+  if Assigned(FBottomPanel) then
+  begin
+    FBottomPanel.ParentBackground := False;
+    FBottomPanel.Color := AlphaColorToColor(LTokens.SurfaceAlt);
+  end;
+  if Assigned(FBottomHost) then
+  begin
+    FBottomHost.ParentBackground := False;
+    FBottomHost.Color := AlphaColorToColor(LTokens.Surface);
+  end;
+
+  if Assigned(FTopSplitter) then
+    FTopSplitter.Color := AlphaColorToColor(LTokens.Border);
+  if Assigned(FBottomSplitter) then
+    FBottomSplitter.Color := AlphaColorToColor(LTokens.Border);
+
+  if Assigned(FBottomLog) then
+  begin
+    FBottomLog.Color := AlphaColorToColor(LTokens.Sunken);
+    FBottomLog.Font.Color := AlphaColorToColor(LTokens.Ink);
+  end;
+
+  if Assigned(FStructureTree) then
+  begin
+    FStructureTree.Color := AlphaColorToColor(LTokens.Surface);
+    FStructureTree.Font.Color := AlphaColorToColor(LTokens.Ink);
+  end;
+
+  if Assigned(FInspectorGrid) then
+  begin
+    FInspectorGrid.Color := AlphaColorToColor(LTokens.Surface);
+    FInspectorGrid.FixedColor := AlphaColorToColor(LTokens.SurfaceAlt);
+    FInspectorGrid.Font.Color := AlphaColorToColor(LTokens.Ink);
+  end;
+
+  if Assigned(FTopSummary) then
+  begin
+    FTopSummary.Font.Color := AlphaColorToColor(LTokens.InkMuted);
+    FTopSummary.Transparent := True;
+  end;
+  if Assigned(FMiddleSummary) then
+  begin
+    FMiddleSummary.Font.Color := AlphaColorToColor(LTokens.InkMuted);
+    FMiddleSummary.Transparent := True;
+  end;
+  if Assigned(FBottomSummary) then
+  begin
+    FBottomSummary.Font.Color := AlphaColorToColor(LTokens.InkMuted);
+    FBottomSummary.Transparent := True;
+  end;
 end;
 
 procedure TDeepMainForm.LoadShellState;

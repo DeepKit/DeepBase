@@ -30,6 +30,7 @@ uses
   System.UITypes,
   System.Generics.Collections,
   System.DateUtils,
+  System.Math,
   System.JSON,
   Vcl.Controls,
   Vcl.Graphics,
@@ -166,6 +167,7 @@ type
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
     procedure Paint; override;
     procedure Resize; override;
+    procedure UpdateDpiMetrics(ANewPPI: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -629,8 +631,72 @@ end;
 procedure THbFacetWaterfall.Resize;
 begin
   inherited;
-  if Assigned(FPnlLeftRail) and (FPnlLeftRail.Width <> FFacetWidth) then
-    FPnlLeftRail.Width := FFacetWidth;
+  var LScaledW := Round(FFacetWidth * Max(96, GetControlPPI) / 96.0);
+  if Assigned(FPnlLeftRail) and (FPnlLeftRail.Width <> LScaledW) then
+    FPnlLeftRail.Width := LScaledW;
+end;
+
+procedure THbFacetWaterfall.UpdateDpiMetrics(ANewPPI: Integer);
+var
+  LScale: Double;
+begin
+  LScale := Max(96, ANewPPI) / 96.0;
+
+  if Assigned(FPnlToolbar) then
+    FPnlToolbar.Height := Round(42 * LScale);
+
+  if Assigned(FLblStatus) then
+    FLblStatus.SetBounds(Round(12 * LScale), Round(12 * LScale),
+      Round(70 * LScale), Round(20 * LScale));
+
+  if Assigned(FBtnModeTime) then
+  begin
+    FBtnModeTime.Width := Round(90 * LScale);
+    FBtnModeTime.Margins.SetBounds(Round(4 * LScale), Round(4 * LScale),
+      Round(8 * LScale), Round(4 * LScale));
+  end;
+
+  if Assigned(FBtnModeSec) then
+  begin
+    FBtnModeSec.Width := Round(90 * LScale);
+    FBtnModeSec.Margins.SetBounds(Round(4 * LScale), Round(4 * LScale),
+      Round(4 * LScale), Round(4 * LScale));
+  end;
+
+  if Assigned(FLblInspTitle) then
+    FLblInspTitle.SetBounds(Round(12 * LScale), Round(12 * LScale),
+      Round(236 * LScale), Round(20 * LScale));
+
+  if Assigned(FLblInspDepth) then
+    FLblInspDepth.SetBounds(Round(12 * LScale), Round(36 * LScale),
+      Round(236 * LScale), Round(20 * LScale));
+
+  if Assigned(FLblInspLink) then
+    FLblInspLink.SetBounds(Round(12 * LScale), Round(56 * LScale),
+      Round(236 * LScale), Round(20 * LScale));
+
+  if Assigned(FBtnOpenLink) then
+    FBtnOpenLink.SetBounds(Round(12 * LScale), Round(80 * LScale),
+      Round(110 * LScale), Round(28 * LScale));
+
+  if Assigned(FBtnFullscreen) then
+    FBtnFullscreen.SetBounds(Round(130 * LScale), Round(80 * LScale),
+      Round(110 * LScale), Round(28 * LScale));
+
+  if Assigned(FMemoProperties) then
+    FMemoProperties.SetBounds(Round(12 * LScale), Round(120 * LScale),
+      Round(236 * LScale), Round(200 * LScale));
+
+  if Assigned(FPnlLeftRail) then
+    FPnlLeftRail.Width := Round(FFacetWidth * LScale);
+
+  if Assigned(FPnlRightInspector) then
+    if FPnlRightInspector.Visible then
+      FPnlRightInspector.Width := Round(FInspectorWidth * LScale);
+
+  RebuildLeftRail;
+  RebuildWaterfall;
+  inherited UpdateDpiMetrics(ANewPPI);
 end;
 
 procedure THbFacetWaterfall.SetMode(Value: THbWaterfallMode);
@@ -658,7 +724,7 @@ begin
   begin
     FFacetWidth := Value;
     if Assigned(FPnlLeftRail) then
-      FPnlLeftRail.Width := FFacetWidth;
+      FPnlLeftRail.Width := Round(FFacetWidth * Max(96, GetControlPPI) / 96.0);
   end;
 end;
 

@@ -15,6 +15,8 @@ interface
 uses
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -152,6 +154,7 @@ type
       const ARect: TRect);
     procedure DrawStatusShapeDC(DC: HDC; AShape: THbStatusShape; ATone: THbBadgeTone;
       const ARect: TRect);
+    procedure UpdateDpiMetrics(ANewPPI: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -283,6 +286,7 @@ end;
 constructor THbVirtualList.Create(AOwner: TComponent);
 var
   T: THbBadgeTone;
+  NewCol: TColor;
 begin
   inherited Create(AOwner);
   Width := 750;
@@ -327,12 +331,27 @@ begin
   FPnlBatchBar.BevelOuter := bvNone;
   FPnlBatchBar.Visible := False;
   FPnlBatchBar.Parent := Self;
+  if Assigned(FPnlBatchBar) then
+  begin
+    NewCol := AlphaColorToColor(THbTheme.Tokens.SurfaceAlt);
+    if FPnlBatchBar.ParentBackground then
+      FPnlBatchBar.ParentBackground := False;
+    if FPnlBatchBar.Color <> NewCol then
+      FPnlBatchBar.Color := NewCol;
+  end;
 
   FLblBatchStats := TLabel.Create(FPnlBatchBar);
   FLblBatchStats.Align := alLeft;
   FLblBatchStats.Caption := '  已选中 0 项:';
   FLblBatchStats.Font.Style := [fsBold];
   FLblBatchStats.Parent := FPnlBatchBar;
+  if Assigned(FLblBatchStats) then
+  begin
+    NewCol := AlphaColorToColor(THbTheme.Tokens.Ink);
+    if FLblBatchStats.Font.Color <> NewCol then
+      FLblBatchStats.Font.Color := NewCol;
+    FLblBatchStats.Transparent := True;
+  end;
 
   FBtnSelectAll := THbButton.Create(FPnlBatchBar);
   FBtnSelectAll.Align := alRight;
@@ -503,6 +522,16 @@ begin
   FRowHeight := MulDiv(DIP, CurrentPPI, 96);
   UpdateScrollBars;
   Invalidate;
+end;
+
+procedure THbVirtualList.UpdateDpiMetrics(ANewPPI: Integer);
+begin
+  RecalculateRowHeight;
+  ReleaseGdiResources;
+  if Assigned(FPnlBatchBar) then
+    FPnlBatchBar.Height := Max(36, Round(44.0 * ANewPPI / 96.0));
+  UpdateScrollBars;
+  inherited UpdateDpiMetrics(ANewPPI);
 end;
 
 procedure THbVirtualList.SetDensity(Value: THbListDensity);
@@ -1171,24 +1200,32 @@ end;
 procedure THbVirtualList.UpdateBatchBar;
 var
   TotalSel, HiddenSel: Integer;
-  Tokens: THbTokens;
+  NewCol: TColor;
 begin
   TotalSel := FSelectionManager.TotalSelectedCount;
   HiddenSel := FSelectionManager.HiddenSelectedCount;
-  Tokens := THbTheme.Tokens;
 
   if Assigned(FPnlBatchBar) then
   begin
     FPnlBatchBar.Visible := (TotalSel > 0);
-    FPnlBatchBar.Color := TColor(Tokens.SurfaceAlt and $00FFFFFF);
-    FPnlBatchBar.ParentBackground := False;
+    if Assigned(FPnlBatchBar) then
+    begin
+      NewCol := AlphaColorToColor(THbTheme.Tokens.SurfaceAlt);
+      if FPnlBatchBar.ParentBackground then
+        FPnlBatchBar.ParentBackground := False;
+      if FPnlBatchBar.Color <> NewCol then
+        FPnlBatchBar.Color := NewCol;
+    end;
     if Assigned(FLblBatchStats) then
     begin
       if HiddenSel > 0 then
         FLblBatchStats.Caption := Format('  已选中 %d 项 (隐藏 %d 项):', [TotalSel, HiddenSel])
       else
         FLblBatchStats.Caption := Format('  已选中 %d 项:', [TotalSel]);
-      FLblBatchStats.Font.Color := TColor(Tokens.Ink and $00FFFFFF);
+      NewCol := AlphaColorToColor(THbTheme.Tokens.Ink);
+      if FLblBatchStats.Font.Color <> NewCol then
+        FLblBatchStats.Font.Color := NewCol;
+      FLblBatchStats.Transparent := True;
     end;
   end;
 
@@ -1677,12 +1714,29 @@ procedure THbVirtualList.DrawStatusShapeDC(DC: HDC; AShape: THbStatusShape;
   ATone: THbBadgeTone; const ARect: TRect);
 var
   MidX, MidY, R: Integer;
+  Tokens: THbTokens;
+  ToneColor: TColor;
+  Graphics: TGPGraphics;
+  Brush: TGPSolidBrush;
 begin
   if AShape = ssNone then
     Exit;
 
   if FHFontNorm = 0 then
     EnsureGdiResources;
+  Tokens := THbTheme.Tokens;
+  case ATone of
+    btNeutral: ToneColor := AlphaColorToColor(Tokens.InkMuted);
+    btBrand: ToneColor := AlphaColorToColor(Tokens.Primary);
+    btSuccess: ToneColor := AlphaColorToColor(Tokens.Success);
+    btWarning: ToneColor := AlphaColorToColor(Tokens.Warning);
+    btDanger: ToneColor := AlphaColorToColor(Tokens.Danger);
+    btChange: ToneColor := AlphaColorToColor(Tokens.Change);
+    btNotice: ToneColor := AlphaColorToColor(Tokens.Notice);
+    btUnresolved: ToneColor := AlphaColorToColor(Tokens.Unresolved);
+  else
+    ToneColor := AlphaColorToColor(Tokens.InkMuted);
+  end;
   SelectObject(DC, FHBrTone[ATone]);
   SelectObject(DC, FHPnTone[ATone]);
 
@@ -1692,7 +1746,22 @@ begin
 
   case AShape of
     ssCircle:
-      Winapi.Windows.Ellipse(DC, MidX - R, MidY - R, MidX + R, MidY + R);
+    begin
+      Graphics := TGPGraphics.Create(DC);
+      try
+        Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+        Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+        Brush := TGPSolidBrush.Create(ColorToARGB(ToneColor));
+        try
+          Graphics.FillEllipse(Brush, Single(MidX - R), Single(MidY - R),
+            Single(R * 2), Single(R * 2));
+        finally
+          Brush.Free;
+        end;
+      finally
+        Graphics.Free;
+      end;
+    end;
 
     ssSquare:
       Winapi.Windows.Rectangle(DC, MidX - R, MidY - R, MidX + R, MidY + R);
@@ -1747,10 +1816,13 @@ var
   TopOffset, StartIdx, I, ItemIdx, CurY, TotalCount, VisCount, K: Integer;
   Item: THbVirtualListItem;
   RowRect, CheckRect, ShapeRect: TRect;
-  HasCheckedItems, IsCtrlFocused: Boolean;
+  HasCheckedItems, IsCtrlFocused, IsDark: Boolean;
   TagX, TIdx, ActIdx, ActX: Integer;
   StatusColor: COLORREF;
-  ActionList: TList<THbVirtualListAction>;
+  NewCol: TColor;
+  BgColor, BorderColor, ToneColor: ARGB;
+  Graphics: TGPGraphics;
+  Brush: TGPSolidBrush;
   ColInk, ColPrimary, ColSuccess, ColDanger, ColWarning, ColInfo, ColInkMuted: COLORREF;
   StatusStr, TagStr, ActCaption: string;
   Sz: TSize;
@@ -1760,6 +1832,22 @@ begin
   Tokens := THbTheme.Tokens;
   DC := Canvas.Handle;
   EnsureGdiResources;
+
+  if Assigned(FPnlBatchBar) then
+  begin
+    NewCol := AlphaColorToColor(THbTheme.Tokens.SurfaceAlt);
+    if FPnlBatchBar.ParentBackground then
+      FPnlBatchBar.ParentBackground := False;
+    if FPnlBatchBar.Color <> NewCol then
+      FPnlBatchBar.Color := NewCol;
+  end;
+  if Assigned(FLblBatchStats) then
+  begin
+    NewCol := AlphaColorToColor(THbTheme.Tokens.Ink);
+    if FLblBatchStats.Font.Color <> NewCol then
+      FLblBatchStats.Font.Color := NewCol;
+    FLblBatchStats.Transparent := True;
+  end;
 
   ColInk := ColorToRGB(AlphaColorToColor(Tokens.Ink));
   ColInkMuted := ColorToRGB(AlphaColorToColor(Tokens.InkMuted));
@@ -1870,57 +1958,93 @@ begin
     if VisCount = 0 then
       Exit;
 
-    // Phase 2 (Batched): Row backgrounds
+    // Pass A (GDI): outer background and unselected / unfocused row backgrounds only.
     SelectObject(DC, FHBrRowAlt);
     SelectObject(DC, FHPnBorder);
     for K := 0 to VisCount - 1 do
-    begin
       if (not VisRows[K].IsSel) and (not (VisRows[K].IsFoc and IsCtrlFocused)) then
         Winapi.Windows.Rectangle(DC, VisRows[K].RowRect.Left, VisRows[K].RowRect.Top,
           VisRows[K].RowRect.Right, VisRows[K].RowRect.Bottom);
-    end;
-    // Highlighted rows (selection / focus)
-    for K := 0 to VisCount - 1 do
-    begin
-      if VisRows[K].IsSel then
-      begin
-        SelectObject(DC, FHBrSoft);
-        if VisRows[K].IsFoc and IsCtrlFocused then
-          SelectObject(DC, FHPnFocus)
-        else
-          SelectObject(DC, FHPnPrimary);
-        Winapi.Windows.RoundRect(DC, VisRows[K].RowRect.Left, VisRows[K].RowRect.Top,
-          VisRows[K].RowRect.Right, VisRows[K].RowRect.Bottom, 6, 6);
-      end
-      else if VisRows[K].IsFoc and IsCtrlFocused then
-      begin
-        SelectObject(DC, FHBrRowAlt);
-        SelectObject(DC, FHPnFocus);
-        Winapi.Windows.RoundRect(DC, VisRows[K].RowRect.Left, VisRows[K].RowRect.Top,
-          VisRows[K].RowRect.Right, VisRows[K].RowRect.Bottom, 6, 6);
-      end;
-    end;
 
-    // Phase 3 (Batched): Checkboxes
-    SelectObject(DC, FHBrSurface);
-    SelectObject(DC, FHPnBorder);
-    for K := 0 to VisCount - 1 do
-    begin
-      if not VisRows[K].IsSel then
-        Winapi.Windows.Rectangle(DC, VisRows[K].CheckRect.Left, VisRows[K].CheckRect.Top,
-          VisRows[K].CheckRect.Right, VisRows[K].CheckRect.Bottom);
-    end;
-    // Checked boxes
-    if HasCheckedItems then
-    begin
-      SelectObject(DC, FHBrTone[btBrand]);
-      SelectObject(DC, FHPnTone[btBrand]);
+    // Pass B (GDI+): highlighted backgrounds, checked boxes and circle status dots.
+    IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
+    Graphics := TGPGraphics.Create(DC);
+    try
+      Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+      Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+
       for K := 0 to VisCount - 1 do
       begin
         if VisRows[K].IsSel then
-          Winapi.Windows.RoundRect(DC, VisRows[K].CheckRect.Left, VisRows[K].CheckRect.Top,
-            VisRows[K].CheckRect.Right, VisRows[K].CheckRect.Bottom, 3, 3);
+        begin
+          BgColor := ColorToARGB(AlphaColorToColor(Tokens.Soft));
+          if VisRows[K].IsFoc and IsCtrlFocused then
+            BorderColor := ColorToARGB(AlphaColorToColor(Tokens.FocusRing))
+          else
+            BorderColor := ColorToARGB(AlphaColorToColor(Tokens.Primary));
+        end
+        else if VisRows[K].IsFoc and IsCtrlFocused then
+        begin
+          BgColor := ColorToARGB(AlphaColorToColor(Tokens.SurfaceAlt));
+          BorderColor := ColorToARGB(AlphaColorToColor(Tokens.FocusRing));
+        end
+        else
+          Continue;
+
+        DrawWebRoundedSurface(Graphics,
+          MakeRect(Single(VisRows[K].RowRect.Left), Single(VisRows[K].RowRect.Top),
+            Single(VisRows[K].RowRect.Width), Single(VisRows[K].RowRect.Height)),
+          6.0, BgColor, BorderColor, 0, IsDark);
       end;
+
+      if HasCheckedItems then
+      begin
+        for K := 0 to VisCount - 1 do
+          if VisRows[K].IsSel then
+            DrawWebRoundedSurface(Graphics,
+              MakeRect(Single(VisRows[K].CheckRect.Left), Single(VisRows[K].CheckRect.Top),
+                Single(VisRows[K].CheckRect.Width), Single(VisRows[K].CheckRect.Height)),
+              3.0, ColorToARGB(AlphaColorToColor(Tokens.Primary)),
+              ColorToARGB(AlphaColorToColor(Tokens.Primary)), 0, IsDark);
+      end;
+
+      for K := 0 to VisCount - 1 do
+      begin
+        if VisRows[K].StatusShape <> ssCircle then
+          Continue;
+
+        ToneColor := AlphaColorToColor(Tokens.InkMuted);
+        case VisRows[K].StatusTone of
+          btBrand, btChange: ToneColor := AlphaColorToColor(Tokens.Primary);
+          btSuccess: ToneColor := AlphaColorToColor(Tokens.Success);
+          btWarning: ToneColor := AlphaColorToColor(Tokens.Warning);
+          btDanger: ToneColor := AlphaColorToColor(Tokens.Danger);
+          btNotice: ToneColor := AlphaColorToColor(Tokens.Notice);
+          btUnresolved: ToneColor := AlphaColorToColor(Tokens.Unresolved);
+        end;
+        Brush := TGPSolidBrush.Create(ColorToARGB(ToneColor));
+        try
+          Graphics.FillEllipse(Brush,
+            Single(VisRows[K].ShapeRect.Left), Single(VisRows[K].ShapeRect.Top),
+            Single(VisRows[K].ShapeRect.Width), Single(VisRows[K].ShapeRect.Height));
+        finally
+          Brush.Free;
+        end;
+      end;
+    finally
+      Graphics.Free;
+    end;
+
+    // Pass C (GDI, after GDI+): unchecked boxes, checkmarks and non-circle status shapes.
+    SelectObject(DC, FHBrSurface);
+    SelectObject(DC, FHPnBorder);
+    for K := 0 to VisCount - 1 do
+      if not VisRows[K].IsSel then
+        Winapi.Windows.Rectangle(DC, VisRows[K].CheckRect.Left, VisRows[K].CheckRect.Top,
+          VisRows[K].CheckRect.Right, VisRows[K].CheckRect.Bottom);
+
+    if HasCheckedItems then
+    begin
       SelectObject(DC, FHPnWhite);
       for K := 0 to VisCount - 1 do
       begin
@@ -1935,11 +2059,10 @@ begin
       end;
     end;
 
-    // Phase 4: Status Shapes (single pass with tone caching)
     var CurTone: Integer := -1;
     for K := 0 to VisCount - 1 do
     begin
-      if VisRows[K].StatusShape <> ssNone then
+      if (VisRows[K].StatusShape <> ssNone) and (VisRows[K].StatusShape <> ssCircle) then
       begin
         if Ord(VisRows[K].StatusTone) <> CurTone then
         begin
@@ -1952,8 +2075,6 @@ begin
         var Rad := Min(VisRows[K].ShapeRect.Right - VisRows[K].ShapeRect.Left,
                        VisRows[K].ShapeRect.Bottom - VisRows[K].ShapeRect.Top) div 2;
         case VisRows[K].StatusShape of
-          ssCircle:
-            Winapi.Windows.Ellipse(DC, MidX - Rad, MidY - Rad, MidX + Rad, MidY + Rad);
           ssSquare:
             Winapi.Windows.Rectangle(DC, MidX - Rad, MidY - Rad, MidX + Rad, MidY + Rad);
           ssTriangle:
@@ -1963,6 +2084,15 @@ begin
             Pts[1] := Point(MidX + Rad, MidY + Rad);
             Pts[2] := Point(MidX - Rad, MidY + Rad);
             Winapi.Windows.Polygon(DC, Pts[0], 3);
+          end;
+          ssDiamond:
+          begin
+            var Pts: array[0..3] of TPoint;
+            Pts[0] := Point(MidX, MidY - Rad);
+            Pts[1] := Point(MidX + Rad, MidY);
+            Pts[2] := Point(MidX, MidY + Rad);
+            Pts[3] := Point(MidX - Rad, MidY);
+            Winapi.Windows.Polygon(DC, Pts[0], 4);
           end;
         end;
       end;

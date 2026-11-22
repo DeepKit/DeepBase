@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.ConfigLoader.pas
 // P06：治理配置层 — 从 JSON 文件加载所有治理对象到 KeyResolver
 

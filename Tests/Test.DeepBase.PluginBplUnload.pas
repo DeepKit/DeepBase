@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   Test.DeepBase.PluginBplUnload - R7-P4 / D2 (A18) end-to-end BPL unload
 
   Loads the REAL fixture package Tests/Regression/R7P4Probe.bpl (built with the

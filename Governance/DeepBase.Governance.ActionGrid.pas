@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.ActionGrid.pas
 // 第四层：行为网格 — 行为注册、分发、启停
 // 依赖 Interfaces + Model

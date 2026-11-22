@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Interfaces.pas
 // 第二层：接口定义（依赖 Types）
 // 10 个核心接口

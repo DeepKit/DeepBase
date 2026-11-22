@@ -18,6 +18,8 @@ interface
 uses
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -45,6 +47,8 @@ type
     FSelectedIndex: Integer;
     FRowHeightCollapsed: Integer;
     FRowHeightExpanded: Integer;
+    FRowCollapsedDip: Single;
+    FRowExpandedDip: Single;
     FOnJump: THbGateJumpEvent;
     FOnAction: THbGateActionEvent;
 
@@ -65,10 +69,12 @@ type
     procedure OnFilterPassClick(Sender: TObject);
     procedure OnWaiverClick(Sender: TObject);
     procedure OnRecheckClick(Sender: TObject);
+    procedure SyncThemeColors;
     function IsRowVisible(const ARule: THbGateRowItem): Boolean;
     function GetSeverityBadgeText(ASeverity: THbGateSeverity): string;
     function GetSeverityColor(ASeverity: THbGateSeverity): TAlphaColor;
   protected
+    procedure UpdateDpiMetrics(ANewPPI: Integer); override;
     procedure Paint; override;
     procedure Resize; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -103,8 +109,8 @@ begin
   inherited Create(AOwner);
   Width := 750;
   Height := 500;
-  FRowHeightCollapsed := Round(ScaleDIP(42.0));
-  FRowHeightExpanded := Round(ScaleDIP(130.0));
+  FRowCollapsedDip := 42.0;
+  FRowExpandedDip := 130.0;
   FFilterSeverity := -1; // All
   FSelectedIndex := -1;
   FRules := TList<THbGateRowItem>.Create;
@@ -117,6 +123,8 @@ begin
   FPnlSummaryBar.Height := 44;
   FPnlSummaryBar.BevelOuter := bvNone;
   FPnlSummaryBar.Parent := Self;
+  FPnlSummaryBar.ParentBackground := False;
+  FPnlSummaryBar.Color := AlphaColorToColor(THbTheme.Tokens.Surface);
 
   FBtnFilterAll := THbButton.Create(FPnlSummaryBar);
   FBtnFilterAll.Align := alLeft;
@@ -156,6 +164,8 @@ begin
   FPnlActionSlot.Height := 46;
   FPnlActionSlot.BevelOuter := bvNone;
   FPnlActionSlot.Parent := Self;
+  FPnlActionSlot.ParentBackground := False;
+  FPnlActionSlot.Color := AlphaColorToColor(THbTheme.Tokens.Surface);
 
   FBtnWaiverAction := THbButton.Create(FPnlActionSlot);
   FBtnWaiverAction.Align := alRight;
@@ -172,6 +182,44 @@ begin
   FBtnRecheck.Kind := bkPrimary;
   FBtnRecheck.OnClick := OnRecheckClick;
   FBtnRecheck.Parent := FPnlActionSlot;
+
+  UpdateDpiMetrics(GetControlPPI);
+  SyncThemeColors;
+end;
+
+procedure THbGatePanel.UpdateDpiMetrics(ANewPPI: Integer);
+begin
+  FRowHeightCollapsed := Max(28, Round(FRowCollapsedDip * ANewPPI / 96.0));
+  FRowHeightExpanded := Max(80, Round(FRowExpandedDip * ANewPPI / 96.0));
+  if Assigned(FPnlSummaryBar) then
+    FPnlSummaryBar.Height := Max(36, Round(44.0 * ANewPPI / 96.0));
+  if Assigned(FPnlActionSlot) then
+    FPnlActionSlot.Height := Max(36, Round(46.0 * ANewPPI / 96.0));
+  inherited UpdateDpiMetrics(ANewPPI);
+end;
+
+procedure THbGatePanel.SyncThemeColors;
+var
+  Tokens: THbTokens;
+  NewColor: TColor;
+begin
+  Tokens := THbTheme.Tokens;
+
+  if Assigned(FPnlSummaryBar) then
+  begin
+    FPnlSummaryBar.ParentBackground := False;
+    NewColor := AlphaColorToColor(Tokens.Surface);
+    if FPnlSummaryBar.Color <> NewColor then
+      FPnlSummaryBar.Color := NewColor;
+  end;
+
+  if Assigned(FPnlActionSlot) then
+  begin
+    FPnlActionSlot.ParentBackground := False;
+    NewColor := AlphaColorToColor(Tokens.Surface);
+    if FPnlActionSlot.Color <> NewColor then
+      FPnlActionSlot.Color := NewColor;
+  end;
 end;
 
 destructor THbGatePanel.Destroy;
@@ -390,21 +438,75 @@ procedure THbGatePanel.Paint;
 var
   Tokens: THbTokens;
   CanvasObj: TCanvas;
+  Graphics: TGPGraphics;
+  IsDark: Boolean;
   TopOffset, CurY, I, RowH: Integer;
   R: THbGateRowItem;
   RowRect: TRect;
   SevColor: TColor;
 begin
   inherited;
+  SyncThemeColors;
   Tokens := THbTheme.Tokens;
   CanvasObj := Canvas;
   TopOffset := FPnlSummaryBar.Height;
 
   // Background
+  CanvasObj.Brush.Style := bsSolid;
   CanvasObj.Brush.Color := AlphaColorToColor(Tokens.Surface);
   CanvasObj.Pen.Color := AlphaColorToColor(Tokens.Border);
   CanvasObj.Pen.Width := 1;
   CanvasObj.Rectangle(0, TopOffset, Width, Height - FPnlActionSlot.Height);
+
+  // Pass 1: GDI+ rule row cards. No VCL text while TGPGraphics is alive.
+  Graphics := TGPGraphics.Create(CanvasObj.Handle);
+  try
+    Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+    IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
+    CurY := TopOffset + 6;
+    for I := 0 to FRules.Count - 1 do
+    begin
+      R := FRules[I];
+      if not IsRowVisible(R) then
+        Continue;
+
+      if R.IsExpanded then
+        RowH := FRowHeightExpanded
+      else
+        RowH := FRowHeightCollapsed;
+
+      if CurY + RowH > Height - FPnlActionSlot.Height then
+        Break;
+
+      RowRect := Rect(10, CurY, Width - 10, CurY + RowH);
+      if I = FSelectedIndex then
+        DrawWebRoundedSurface(
+          Graphics,
+          MakeRect(Single(RowRect.Left), Single(RowRect.Top), Single(RowRect.Width), Single(RowRect.Height)),
+          ScaleDIP(6.0),
+          Tokens.Soft,
+          Tokens.FocusRing,
+          0,
+          IsDark)
+      else
+        DrawWebRoundedSurface(
+          Graphics,
+          MakeRect(Single(RowRect.Left), Single(RowRect.Top), Single(RowRect.Width), Single(RowRect.Height)),
+          ScaleDIP(6.0),
+          Tokens.SurfaceAlt,
+          Tokens.Border,
+          0,
+          IsDark);
+
+      Inc(CurY, RowH + 4);
+    end;
+  finally
+    Graphics.Free;
+  end;
+
+  // Pass 2: VCL text and lines.
+  CanvasObj.Brush.Style := bsClear;
+  SetBkMode(CanvasObj.Handle, TRANSPARENT);
 
   if FRules.Count = 0 then
   begin
@@ -432,19 +534,8 @@ begin
     RowRect := Rect(10, CurY, Width - 10, CurY + RowH);
 
     // Row Background & Border
-    if I = FSelectedIndex then
-    begin
-      CanvasObj.Brush.Color := AlphaColorToColor(Tokens.Soft);
-      CanvasObj.Pen.Color := AlphaColorToColor(Tokens.FocusRing);
-      CanvasObj.Pen.Width := 2;
-    end
-    else
-    begin
-      CanvasObj.Brush.Color := AlphaColorToColor(Tokens.SurfaceAlt);
-      CanvasObj.Pen.Color := AlphaColorToColor(Tokens.Border);
-      CanvasObj.Pen.Width := 1;
-    end;
-    CanvasObj.RoundRect(RowRect.Left, RowRect.Top, RowRect.Right, RowRect.Bottom, 6, 6);
+    // Selected row card was drawn in GDI+ Pass 1.
+    // VCL row card background is not drawn in the text pass.
 
     // 1. RuleID (Monospace)
     CanvasObj.Font.Name := 'Consolas';

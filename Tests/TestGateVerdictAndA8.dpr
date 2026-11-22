@@ -1,4 +1,4 @@
-program TestGateVerdictAndA8;
+﻿program TestGateVerdictAndA8;
 
 { Minimal DUnitX runner for WO-20260919-AUDIT-甲 A6+A8 test cases. }
 

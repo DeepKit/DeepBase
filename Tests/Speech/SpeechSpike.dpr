@@ -1,4 +1,4 @@
-program SpeechSpike;
+﻿program SpeechSpike;
 
 {$APPTYPE CONSOLE}
 

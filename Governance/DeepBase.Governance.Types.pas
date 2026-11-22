@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Types.pas
 // 第一层：基础类型（无依赖）
 // 枚举、记录类型定义

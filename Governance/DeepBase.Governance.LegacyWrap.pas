@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.LegacyWrap.pas
 // P02：旧事件函数包装 Bridge — 让老代码先进入治理链路
 

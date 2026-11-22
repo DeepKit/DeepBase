@@ -18,6 +18,8 @@ interface
 uses
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -29,7 +31,8 @@ uses
   Vcl.Imaging.pngimage,
   DeepBase.HB.Core,
   DeepBase.HB.ShareCard.Types,
-  DeepBase.VCL.HB.Theme;
+  DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.Controls;
 
 type
   /// <summary>
@@ -101,6 +104,8 @@ var
   W, H, I, CurY: Integer;
   Bmp: TBitmap;
   Tokens: THbTokens;
+  Graphics: TGPGraphics;
+  IsDark: Boolean;
   TitleText, SubText, FootNote: string;
 begin
   GetDimensions(AFormat, W, H);
@@ -131,15 +136,39 @@ begin
     // Fill Background
     Bmp.Canvas.Brush.Color := AlphaColorToColor(Tokens.Surface);
     Bmp.Canvas.FillRect(Rect(0, 0, W, H));
-    Bmp.Canvas.Pen.Color := AlphaColorToColor(Tokens.Border);
-    Bmp.Canvas.Pen.Width := 4;
-    Bmp.Canvas.RoundRect(16, 16, W - 16, H - 16, 32, 32);
 
-    // Inner Card Container
-    Bmp.Canvas.Brush.Color := AlphaColorToColor(Tokens.SurfaceAlt);
-    Bmp.Canvas.Pen.Color := AlphaColorToColor(Tokens.Border);
-    Bmp.Canvas.Pen.Width := 2;
-    Bmp.Canvas.RoundRect(48, 48, W - 48, H - 48, 24, 24);
+    // Pass 1: GDI+ rounded surfaces. No VCL text while TGPGraphics is alive.
+    Graphics := TGPGraphics.Create(Bmp.Canvas.Handle);
+    try
+      Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+      Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+      IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
+
+      HbDrawWebRoundedSurface(
+        Graphics,
+        MakeRect(16.0, 16.0, Single(W - 32), Single(H - 32)),
+        16.0,
+        Tokens.Surface,
+        Tokens.Border,
+        0,
+        IsDark);
+      HbDrawWebRoundedSurface(
+        Graphics,
+        MakeRect(48.0, 48.0, Single(W - 96), Single(H - 96)),
+        12.0,
+        Tokens.SurfaceAlt,
+        Tokens.Border,
+        2,
+        IsDark);
+    finally
+      Graphics.Free;
+    end;
+
+    // Pass 2: VCL text and lines.
+    Bmp.Canvas.Brush.Style := bsClear;
+    SetBkMode(Bmp.Canvas.Handle, TRANSPARENT);
+
+    // Inner card container was drawn in the GDI+ pass above.
 
     // Header Category Pill
     if AData.HeaderCategory <> '' then

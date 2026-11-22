@@ -1,4 +1,4 @@
-program DeepBaseTests;
+﻿program DeepBaseTests;
 
 {$IFNDEF TESTDeepInsight}
 {$APPTYPE CONSOLE}

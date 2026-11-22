@@ -79,6 +79,8 @@ type
     FRowCount: Integer;
     FRowHeight: Integer;
     FHeaderHeight: Integer;
+    FRowHeightDip: Single;
+    FHeaderHeightDip: Single;
     FSelection: THbGridSelection;
     FSelectedRows: TList<Integer>;
     FSelectedCol: Integer;
@@ -165,6 +167,7 @@ type
     procedure OnThemeChangedNotification(Sender: TObject);
   protected
     procedure Paint; override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure Resize; override;
@@ -309,6 +312,8 @@ begin
   FRowCount := 0;
   FRowHeight := 34;
   FHeaderHeight := 36;
+  FRowHeightDip := 34.0;
+  FHeaderHeightDip := 36.0;
   FScrollTopRow := 0;
   FSelectedCol := 0;
   FColumns := TList<THbGridColumnDef>.Create;
@@ -516,6 +521,7 @@ end;
 
 procedure THbDataGrid.SetRowHeight(Value: Integer);
 begin
+  FRowHeightDip := Value * 96.0 / Max(96, CurrentPPI);
   if FRowHeight <> Value then
   begin
     FRowHeight := Value;
@@ -526,6 +532,7 @@ end;
 
 procedure THbDataGrid.SetHeaderHeight(Value: Integer);
 begin
+  FHeaderHeightDip := Value * 96.0 / Max(96, CurrentPPI);
   if FHeaderHeight <> Value then
   begin
     FHeaderHeight := Value;
@@ -595,6 +602,19 @@ begin
   FRowHeight := Round(ScaleDIP(34.0));
   FHeaderHeight := Round(ScaleDIP(36.0));
   UpdateScrollBars;
+end;
+
+procedure THbDataGrid.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange then
+  begin
+    var LPPI := Max(96, CurrentPPI);
+    FRowHeight := Max(20, Round(FRowHeightDip * LPPI / 96.0));
+    FHeaderHeight := Max(24, Round(FHeaderHeightDip * LPPI / 96.0));
+    FGdiResourcesValid := False;
+    Invalidate;
+  end;
 end;
 
 procedure THbDataGrid.WMVScroll(var Message: TWMVScroll);

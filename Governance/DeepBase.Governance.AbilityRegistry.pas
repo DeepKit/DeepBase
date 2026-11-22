@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.AbilityRegistry.pas
 // P04：能力注册表 — 全局 Ability 登记、契约验证、DryRun 支持
 

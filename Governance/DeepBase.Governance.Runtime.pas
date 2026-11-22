@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Runtime.pas
 // 第四层：总协调器（EnterGate 入口）
 // 依赖所有 Engine

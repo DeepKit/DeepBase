@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.EvidenceRecorder.pas
 // 第四层：证据记录（异步写入，风险分层，脱敏，失败回调）
 // 依赖 Interfaces + EvidenceRecorder

@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Purpose.pas
 // P03：目的对象 — 回答"为什么要做"
 

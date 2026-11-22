@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.EvidenceStore.SQLite.pas
 // 第五层：Evidence 表 CRUD（SQLite）
 // 依赖 Persistence + EvidenceRecorder

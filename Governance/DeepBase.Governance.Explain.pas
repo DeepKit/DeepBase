@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Explain.pas
 // P11：审计与解释层 — ExplainRecord / AuditReport
 

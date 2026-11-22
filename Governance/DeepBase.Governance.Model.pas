@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Model.pas
 // 第三层：数据模型（依赖 Types）
 // Action / Ability / AccessGate / ContextField / RouteRule 数据类

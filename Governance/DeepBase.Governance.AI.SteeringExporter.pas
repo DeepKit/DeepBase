@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.AI.SteeringExporter.pas
 // P13：AI-Steering 生成器 — 从治理模型导出 .kiro/steering/*.md
 

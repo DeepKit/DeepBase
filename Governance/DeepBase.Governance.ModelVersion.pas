@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.ModelVersion.pas
 // P09：元模型与版本层 — KeyPolicy / ModelVersion / ChangeSet / RouteVersion
 

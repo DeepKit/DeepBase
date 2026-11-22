@@ -162,6 +162,7 @@ Gate 0 三行缺失即违反，不是风格问题。
 
 ## 项目专属条款
 
+* 【覆盖通用条款 · Delphi 单文件行数阈值（老板指令 2026-11-22）】本仓 Delphi（`.pas`/`.dpr`）单文件结构审查阈值放宽至 **3000 行**（其他语言维持 2000 行）；超出 3000 行须按职责、层次与领域边界审查拆分。
 * 【编码与字符集防腐硬纪律】所有含中文的 Delphi 源码（.pas/.dpr/.dfm）必须强制带 UTF-8 BOM（\xef\xbb\xbf），严禁剥离 BOM 导致 dcc64 按系统 ANSI(GBK) 编译产生二进制乱码；编译前必须执行 BOM 守卫（python scripts/check_pas_bom.py --fix），编译后产物必须经 check_exe_i18n.py 扫描确保 0 乱码。
 
 ### 会话章程与跨线移交纪律（BOUNDARY-20260905-001，2026-09-05）
@@ -174,4 +175,23 @@ Gate 0 三行缺失即违反，不是风格问题。
 <!-- END MANAGED: PROJECT -->
 
 <!-- BEGIN LOCAL -->
+<!-- BEGIN LOCAL: tmp-worktree -->
+## .tmp / worktree 纪律（2026-10-30 事故约束）
+
+- `.tmp/` 只放临时产物；禁止在其中长期堆积构建目录、CI evidence、探针输出。任务收尾即清理，不得留存超过当前迭代。
+- **禁止在 `.tmp/` 内创建 git worktree**；worktree 建到仓库外。清理 worktree 必须先 `git worktree remove`（失效时删目录后 `git worktree prune`），不得只删目录留下悬空登记。
+- 构建产物目录必须被 `.gitignore`/`.git/info/exclude` 覆盖。IDE 的 `--ignored=matching` 全量扫描会枚举 ignored 文件，`.tmp` 体量直接决定 git 扫描耗时与整机卡顿（2026-10-30 实测：DeepAxis 22.7s 扫描拖垮全机）。
+<!-- END LOCAL: tmp-worktree -->
+<!-- BEGIN LOCAL: hb-webgrade-discipline -->
+## HB Web 级视觉渲染、人机交互语义与多屏 DPI 自适应硬纪律（老板指令 2026-11-22）
+
+- **单文件行数上限**：Delphi（`.pas`/`.dpr`）单文件结构审查阈值放宽至 **3000 行**（其他语言维持 2000 行）。
+- **严禁 GDI 锯齿退化**：`VCL/DeepBase.VCL.HB.*.pas` 所有矢量控件在 `Paint` 中严禁退化调用无抗锯齿的 Win32 整数 GDI `RoundRect` / `Ellipse` 或通过 `ColorToRGB` 剥离 Alpha 通道；必须统一走亚像素抗锯齿矢量管线（`+0.5f` 像素中心对齐、Ambient+Key 双层柔光阴影、1px Alpha 发丝边框与顶部微高光）。
+- **人机交互语义完备**：可点击交互控件默认 `Cursor := crHandPoint`；五态（`Normal` / `Hover` / `Pressed` / `Focus-Visible` / `Disabled` 40% Alpha 降噪）必须具有明确视觉区分与 120~180ms 缓动过渡；按钮与标签按字重语义区分（主操作 Medium/SemiBold，次级操作 Regular），支持 `AutoFitPadding` 与内置矢量线性图标。
+- **零原生灰底旧控件混排**：HB 视觉面与 `DeepShell` 主壳禁止直接暴露未主题化的 Win95 原生 `TPanel` / `TStatusBar` / `TStringGrid` / `TTreeView` / 经典滚动条。
+- **Per-Monitor v2 高 DPI 与多屏自适应硬纪律**：
+  1. 严禁在 VCL/HB 控件中读取静态主屏 `Screen.PixelsPerInch`（必须统一走 `GetControlPPI` / `CurrentPPI` / `MonitorFromWindow`）；
+  2. `THbCustomControl` 及所有派生复合控件必须覆写 `ChangeScale(M, D, isDpiChange)` 并实现 `UpdateDpiMetrics(NewPPI)`，所有设计尺寸（行高、表头高、Gap、Padding、圆角）必须存为 **96-DPI 基准 `Single` 浮点 DIP**，在 `UpdateDpiMetrics` 中按 `NewPPI / 96.0` 单次映射为物理像素，严禁在 `Create` 中一次性算死物理像素或用整数乘除累乘 `M / D`；
+  3. 窗体位置与尺寸持久化（`TFormStateHelper`）必须按 **96-DPI 逻辑 DIP（`WidthDip` / `HeightDip`）+ `SavedPPI`** 存储，恢复与跨屏（`WM_DPICHANGED`）时按目标 `Monitor.WorkareaRect` 执行 $\le 92\%$ 工作区比例夹紧，杜绝跨屏爆窗或缩成邮票。
+<!-- END LOCAL: hb-webgrade-discipline -->
 <!-- END LOCAL -->

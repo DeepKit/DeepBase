@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Actor.pas
 // P03：主体责任对象 — 谁发起、谁代理、谁负责
 

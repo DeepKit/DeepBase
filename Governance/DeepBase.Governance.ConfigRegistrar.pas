@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 
 // DeepBase.Governance.ConfigRegistrar.pas
 // Code-first governance configuration registrar backed by ConfigDB (SQLite).

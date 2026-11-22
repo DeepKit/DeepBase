@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Output.pas
 // P05：产出物层 — OutputDef / OutputInstance / OutputAcceptance
 

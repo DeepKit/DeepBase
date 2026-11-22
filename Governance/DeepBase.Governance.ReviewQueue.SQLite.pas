@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.ReviewQueue.SQLite.pas
 // ASY-GOV-006 阶段2：主权 review queue 的 SQLite 实现。
 // 两张表：

@@ -1,4 +1,4 @@
-program TestSpeechHeadless;
+﻿program TestSpeechHeadless;
 
 {$APPTYPE CONSOLE}
 

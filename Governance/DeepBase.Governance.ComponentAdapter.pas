@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.ComponentAdapter.pas
 // P02：组件适配层 — DFM 解析 + 运行时钩子 + 三源合并
 // 扫描策略：RTTI（NativeRegistry）+ DFM 解析（本单元）+ 运行时钩子（本单元）

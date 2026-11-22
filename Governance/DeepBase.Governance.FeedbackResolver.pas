@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.FeedbackResolver.pas
 // 第四层：阻挡反馈解析
 // 依赖 Interfaces + Types

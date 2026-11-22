@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.ProjectionResolver.pas
 // 第四层：GateState → UI 属性映射
 // 依赖 Interfaces + GateResolver

@@ -134,6 +134,7 @@ type
   protected
     procedure Paint; override;
     procedure Resize; override;
+    procedure UpdateDpiMetrics(ANewPPI: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure WMSetFocus(var Message: TWMSetFocus); message WM_SETFOCUS;
   public
@@ -253,6 +254,7 @@ constructor THbCheckBox.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle - [csAcceptsControls] + [csOpaque];
+  Cursor := crHandPoint;
   FChecked := False;
   FCaption := 'HbCheckBox';
   Width := ScalePixels(120);
@@ -438,6 +440,7 @@ constructor THbToggleSwitch.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle - [csAcceptsControls] + [csOpaque];
+  Cursor := crHandPoint;
   FChecked := False;
   FShowText := True;
   FOnText := 'ON';
@@ -692,6 +695,12 @@ begin
   UpdateInnerEditBounds;
 end;
 
+procedure THbEdit.UpdateDpiMetrics(ANewPPI: Integer);
+begin
+  UpdateInnerEditBounds;
+  inherited UpdateDpiMetrics(ANewPPI);
+end;
+
 procedure THbEdit.WMSetFocus(var Message: TWMSetFocus);
 begin
   inherited;
@@ -714,10 +723,11 @@ begin
   else
     PadR := ScalePixels(Tokens.SpaceS);
 
+  FInnerEdit.Height := Max(16, Round((Tokens.SizeM + 6.0) * GetControlPPI / 96.0));
   FInnerEdit.SetBounds(PadL, (Height - FInnerEdit.Height) div 2, Max(10, Width - PadL - PadR), FInnerEdit.Height);
   FInnerEdit.Color := AlphaColorToColor(Tokens.Surface);
   FInnerEdit.Font.Name := Tokens.FontFamily;
-  FInnerEdit.Font.Size := Round(Tokens.SizeM);
+  FInnerEdit.Font.Height := -Max(10, Round(Tokens.SizeM * GetControlPPI / 96.0));
   FInnerEdit.Font.Color := AlphaColorToColor(Tokens.Ink);
   FInnerEdit.ReadOnly := FReadOnly;
   FInnerEdit.PasswordChar := FPasswordChar;

@@ -17,6 +17,8 @@ interface
 uses
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -51,6 +53,9 @@ type
     FMaxVisibleItems: Integer;
     FRowHeight: Integer;
     FHeaderHeight: Integer;
+    FRowHeightDip: Single;
+    FHeaderHeightDip: Single;
+    FSearchHeightDip: Single;
     FOnCommandExecute: THbCommandExecuteEvent;
 
     // Subcomponents
@@ -66,8 +71,10 @@ type
     procedure OnSearchDebounceTimer(Sender: TObject);
     procedure OnSearchChange(Sender: TObject);
     procedure OnSearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure SyncThemeColors;
     function HitTestRow(Y: Integer): Integer;
   protected
+    procedure UpdateDpiMetrics(ANewPPI: Integer); override;
     procedure Paint; override;
     procedure Resize; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -119,8 +126,9 @@ begin
   inherited Create(AOwner);
   Width := 600;
   Height := 420;
-  FRowHeight := 44;
-  FHeaderHeight := 28;
+  FRowHeightDip := 44.0;
+  FHeaderHeightDip := 28.0;
+  FSearchHeightDip := 52.0;
   FMaxVisibleItems := 8;
   FSelectedIndex := 0;
   FSearchText := '';
@@ -137,17 +145,24 @@ begin
   FPnlSearchBox.Height := 52;
   FPnlSearchBox.BevelOuter := bvNone;
   FPnlSearchBox.Parent := Self;
+  FPnlSearchBox.ParentBackground := False;
+  FPnlSearchBox.Color := AlphaColorToColor(THbTheme.Tokens.SurfaceAlt);
 
   FLblHint := TLabel.Create(FPnlSearchBox);
   FLblHint.Align := alRight;
   FLblHint.Width := 90;
   FLblHint.Caption := 'ESC 关闭 / ↵ 执行';
   FLblHint.Font.Size := 9;
+  FLblHint.Font.Color := AlphaColorToColor(THbTheme.Tokens.InkMuted);
+  FLblHint.Transparent := True;
   FLblHint.Parent := FPnlSearchBox;
 
   FEdtSearch := TEdit.Create(FPnlSearchBox);
   FEdtSearch.Align := alClient;
   FEdtSearch.Font.Size := 12;
+  FEdtSearch.Color := AlphaColorToColor(THbTheme.Tokens.Sunken);
+  FEdtSearch.Font.Color := AlphaColorToColor(THbTheme.Tokens.Ink);
+  FEdtSearch.BorderStyle := bsNone;
   FEdtSearch.OnChange := OnSearchChange;
   FEdtSearch.OnKeyDown := OnSearchKeyDown;
   FEdtSearch.Parent := FPnlSearchBox;
@@ -156,6 +171,57 @@ begin
   FSearchDebounceTimer.Interval := 80;
   FSearchDebounceTimer.Enabled := False;
   FSearchDebounceTimer.OnTimer := OnSearchDebounceTimer;
+
+  UpdateDpiMetrics(GetControlPPI);
+  SyncThemeColors;
+end;
+
+procedure THbCommandPalette.UpdateDpiMetrics(ANewPPI: Integer);
+begin
+  FRowHeight := Max(24, Round(FRowHeightDip * ANewPPI / 96.0));
+  FHeaderHeight := Max(18, Round(FHeaderHeightDip * ANewPPI / 96.0));
+  if Assigned(FPnlSearchBox) then
+    FPnlSearchBox.Height := Max(36, Round(FSearchHeightDip * ANewPPI / 96.0));
+  if Assigned(FEdtSearch) then
+    FEdtSearch.Font.Height := -Max(11, Round(14.0 * ANewPPI / 96.0));
+  inherited UpdateDpiMetrics(ANewPPI);
+end;
+
+procedure THbCommandPalette.SyncThemeColors;
+var
+  Tokens: THbTokens;
+  NewColor: TColor;
+begin
+  Tokens := THbTheme.Tokens;
+
+  if Assigned(FPnlSearchBox) then
+  begin
+    FPnlSearchBox.ParentBackground := False;
+    NewColor := AlphaColorToColor(Tokens.SurfaceAlt);
+    if FPnlSearchBox.Color <> NewColor then
+      FPnlSearchBox.Color := NewColor;
+  end;
+
+  if Assigned(FEdtSearch) then
+  begin
+    NewColor := AlphaColorToColor(Tokens.Sunken);
+    if FEdtSearch.Color <> NewColor then
+      FEdtSearch.Color := NewColor;
+    NewColor := AlphaColorToColor(Tokens.Ink);
+    if FEdtSearch.Font.Color <> NewColor then
+      FEdtSearch.Font.Color := NewColor;
+    if FEdtSearch.BorderStyle <> bsNone then
+      FEdtSearch.BorderStyle := bsNone;
+  end;
+
+  if Assigned(FLblHint) then
+  begin
+    NewColor := AlphaColorToColor(Tokens.InkMuted);
+    if FLblHint.Font.Color <> NewColor then
+      FLblHint.Font.Color := NewColor;
+    if not FLblHint.Transparent then
+      FLblHint.Transparent := True;
+  end;
 end;
 
 destructor THbCommandPalette.Destroy;
@@ -462,21 +528,69 @@ procedure THbCommandPalette.Paint;
 var
   Tokens: THbTokens;
   CanvasObj: TCanvas;
+  Graphics: TGPGraphics;
+  IsDark: Boolean;
   ListTop, I, ItemIdx, CurY: Integer;
   Item: THbCommandItem;
   ItemRect: TRect;
   LastGroup, CurGroup: string;
 begin
   inherited;
+  SyncThemeColors;
   Tokens := THbTheme.Tokens;
   CanvasObj := Canvas;
   ListTop := FPnlSearchBox.Height;
 
-  // Background surface
-  CanvasObj.Brush.Color := AlphaColorToColor(Tokens.Surface);
-  CanvasObj.Pen.Color := AlphaColorToColor(Tokens.Border);
-  CanvasObj.Pen.Width := 1;
-  CanvasObj.RoundRect(0, 0, Width, Height, Round(Tokens.RadiusM), Round(Tokens.RadiusM));
+  // Pass 1: GDI+ rounded surfaces. No VCL text while TGPGraphics is alive.
+  Graphics := TGPGraphics.Create(CanvasObj.Handle);
+  try
+    Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+    IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
+    DrawWebRoundedSurface(
+      Graphics,
+      MakeRect(0.0, 0.0, Single(Width), Single(Height)),
+      ScaleDIP(Tokens.RadiusM),
+      Tokens.Surface,
+      Tokens.Border,
+      2,
+      IsDark);
+
+    CurY := ListTop + 4;
+    LastGroup := '';
+    for I := 0 to FFilteredIndices.Count - 1 do
+    begin
+      if CurY + FRowHeight > Height then
+        Break;
+
+      ItemIdx := FFilteredIndices[I];
+      Item := FItems[ItemIdx];
+      CurGroup := Item.VerbGroup;
+      if (CurGroup <> '') and (CurGroup <> LastGroup) then
+      begin
+        Inc(CurY, FHeaderHeight);
+        LastGroup := CurGroup;
+      end;
+
+      ItemRect := Rect(8, CurY, Width - 8, CurY + FRowHeight - 4);
+      if I = FSelectedIndex then
+        DrawWebRoundedSurface(
+          Graphics,
+          MakeRect(Single(ItemRect.Left), Single(ItemRect.Top), Single(ItemRect.Width), Single(ItemRect.Height)),
+          ScaleDIP(6.0),
+          Tokens.Soft,
+          Tokens.FocusRing,
+          0,
+          IsDark);
+
+      Inc(CurY, FRowHeight);
+    end;
+  finally
+    Graphics.Free;
+  end;
+
+  // Pass 2: VCL text.
+  CanvasObj.Brush.Style := bsClear;
+  SetBkMode(CanvasObj.Handle, TRANSPARENT);
 
   if FFilteredIndices.Count = 0 then
   begin
@@ -512,18 +626,8 @@ begin
     ItemRect := Rect(8, CurY, Width - 8, CurY + FRowHeight - 4);
 
     // Selected / Hovered Row styling
-    if I = FSelectedIndex then
-    begin
-      CanvasObj.Brush.Color := AlphaColorToColor(Tokens.Soft);
-      CanvasObj.Pen.Color := AlphaColorToColor(Tokens.FocusRing);
-      CanvasObj.Pen.Width := 2;
-      CanvasObj.RoundRect(ItemRect.Left, ItemRect.Top, ItemRect.Right, ItemRect.Bottom, 6, 6);
-    end
-    else
-    begin
-      CanvasObj.Brush.Color := AlphaColorToColor(Tokens.Surface);
-      CanvasObj.Pen.Color := clNone;
-    end;
+    // Selected row highlight was drawn in GDI+ Pass 1.
+    // No VCL row background is drawn in the text pass.
 
     // Icon + Caption
     if Item.Enabled then

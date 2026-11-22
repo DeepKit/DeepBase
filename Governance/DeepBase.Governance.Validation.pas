@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Validation.pas
 // 第六层：GateValidationEngine
 // P0 修复：实现 7 条核心规则（之前为空壳）

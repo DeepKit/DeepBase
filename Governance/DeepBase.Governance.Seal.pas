@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.Seal.pas
 // P10：封存补救层 — SealRecord / RemediationRecord / Waiver
 

@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.AI.ViewScopeEnforcer.pas
 // P14：AI-ViewScope 强制 — AI 不可见 Locked Gate，不可读高敏感 Evidence
 

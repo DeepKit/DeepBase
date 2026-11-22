@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.RouteResolver.pas
 // 第四层：路由解析（调用 JsonLogic）
 // P1 修复：ReloadRules 打通 RouteStore

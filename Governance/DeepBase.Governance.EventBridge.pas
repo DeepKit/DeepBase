@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.EventBridge.pas
 // P02：事件桥 — 把 Delphi 原生事件转换为 Runtime.EnterGate 请求
 

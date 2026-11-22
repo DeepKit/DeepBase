@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.JsonLogic.pas
 // 第四层：JsonLogic 表达式引擎（20 个操作符）
 // 路由条件的核心引擎

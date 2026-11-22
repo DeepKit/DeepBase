@@ -536,7 +536,12 @@ begin
   try
     PPI := DlgForm.PixelsPerInch;
     if PPI <= 0 then
-      PPI := Screen.PixelsPerInch;
+    begin
+      if (Screen <> nil) and (Screen.ActiveForm <> nil) and (Screen.ActiveForm.Monitor <> nil) and (Screen.ActiveForm.Monitor.PixelsPerInch > 0) then
+        PPI := Screen.ActiveForm.Monitor.PixelsPerInch
+      else if (Screen <> nil) and (Screen.PrimaryMonitor <> nil) and (Screen.PrimaryMonitor.PixelsPerInch > 0) then
+        PPI := Screen.PrimaryMonitor.PixelsPerInch;
+    end;
     if PPI <= 0 then
       PPI := 96;
 

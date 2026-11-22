@@ -1,4 +1,4 @@
-object frmAcceptanceMain: TfrmAcceptanceMain
+﻿object frmAcceptanceMain: TfrmAcceptanceMain
   Left = 0
   Top = 0
   Caption = 'DeepBase 可视化验收测试工具'

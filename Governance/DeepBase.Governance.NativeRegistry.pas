@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.NativeRegistry.pas
 // P02：原生入口与适配层 — NativeObject / NativeEvent / NativeRoutine 登记
 // 扫描策略：RTTI（本单元）+ DFM 解析（单独单元）+ 运行时钩子（单独单元）

@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.DueChecker.pas
 // 第四层：合当判定（PASS/FAIL/FREEZE/CONFLICT）
 // 依赖 Interfaces + Model

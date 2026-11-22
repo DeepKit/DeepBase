@@ -59,8 +59,10 @@ type
     procedure SetIsCollapsed(Value: Boolean);
     procedure SetSearchFilter(const Value: string);
     function GetItemAt(X, Y: Integer): Integer;
+    function ScaleDIP(APixels: Single): Single;
   protected
     procedure Paint; override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
@@ -91,12 +93,22 @@ type
 
 implementation
 
-function ScaleDIP(APixels: Single): Single;
+{ THbNavTree }
+
+function THbNavTree.ScaleDIP(APixels: Single): Single;
 begin
-  Result := APixels * (Screen.PixelsPerInch / 96.0);
+  var LPPI := CurrentPPI;
+  if LPPI <= 0 then
+    LPPI := 96;
+  Result := APixels * (LPPI / 96.0);
 end;
 
-{ THbNavTree }
+procedure THbNavTree.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange then
+    Invalidate;
+end;
 
 constructor THbNavTree.Create(AOwner: TComponent);
 begin
