@@ -1496,7 +1496,7 @@ begin
     if TThread.CurrentThread.ThreadID = MainThreadID then
       FOnProgress(Self, LProgress)
     else
-      TThread.Queue(nil,
+      TThread.ForceQueue(nil,
         procedure
         begin
           if Assigned(FOnProgress) then
@@ -1517,7 +1517,7 @@ begin
     if TThread.CurrentThread.ThreadID = MainThreadID then
       FOnComplete(Self, LSuccess, LErrorMsg)
     else
-      TThread.Queue(nil,
+      TThread.ForceQueue(nil,
         procedure
         begin
           if Assigned(FOnComplete) then

@@ -257,7 +257,7 @@ begin
           Logger.ErrorFmt('NotifyCallbacks exception: %s', [E.Message], 'WindowMonitor');
       end;
     end;
-    TThread.Queue(nil, LProc);
+    TThread.ForceQueue(nil, LProc);
   end;
 end;
 

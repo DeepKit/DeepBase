@@ -992,7 +992,7 @@ begin
           if LSelf.FDetached then
           begin
             if Assigned(LCallbackRef) then
-              TThread.Queue(nil,
+              TThread.ForceQueue(nil,
                 procedure
                 begin
                   LCallbackRef(False, '{"error":"detached"}');
@@ -1006,7 +1006,7 @@ begin
           if LLiveCDP = nil then
           begin
             if Assigned(LCallbackRef) then
-              TThread.Queue(nil,
+              TThread.ForceQueue(nil,
                 procedure
                 begin
                   LCallbackRef(False, '{"error":"detached"}');
@@ -1035,7 +1035,7 @@ begin
               if LNodeId > 0 then
               begin
                 if Assigned(LCallbackRef) then
-                  TThread.Queue(nil,
+                  TThread.ForceQueue(nil,
                     procedure
                     begin
                       LCallbackRef(True, LResult);
@@ -1053,7 +1053,7 @@ begin
         until LElapsed >= ATimeoutMs;
 
         if Assigned(LCallbackRef) then
-          TThread.Queue(nil,
+          TThread.ForceQueue(nil,
             procedure
             begin
               LCallbackRef(False, '{"error":"timeout"}');
@@ -1064,7 +1064,7 @@ begin
           begin
             // Capture message so the closure below sees the right text
             var LMsg := E.Message;
-            TThread.Queue(nil,
+            TThread.ForceQueue(nil,
               procedure
               begin
                 LCallbackRef(False, '{"error":' +

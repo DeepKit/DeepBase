@@ -355,7 +355,7 @@ begin
     begin
       Speak(AText, AOptions);
       if Assigned(AOnDone) then
-        TThread.Queue(nil,
+        TThread.ForceQueue(nil,
           procedure
           begin
             AOnDone();

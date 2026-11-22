@@ -328,7 +328,7 @@ end;
 procedure TFMXAutoUpdater.HandleProgress(const Progress: TUpdateProgress);
 begin
   if Assigned(FOnProgress) then
-    TThread.Queue(nil,
+    TThread.ForceQueue(nil,
       procedure
       begin
         FOnProgress(Self, Progress);
@@ -354,7 +354,7 @@ begin
       FIsDownloading := False;
       
       if Assigned(FOnUpdateComplete) then
-        TThread.Queue(nil,
+        TThread.ForceQueue(nil,
           procedure
           begin
             FOnUpdateComplete(Self, Success, ErrorMessage);
@@ -375,7 +375,7 @@ begin
       FIsDownloading := False;
       
       if Assigned(FOnUpdateComplete) then
-        TThread.Queue(nil,
+        TThread.ForceQueue(nil,
           procedure
           begin
             FOnUpdateComplete(Self, Success, ErrorMessage);
