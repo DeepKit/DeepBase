@@ -512,6 +512,8 @@ var
   K: THbScopeKey;
   Cnt: Integer;
 begin
+  if FCheckedMap.Count = 0 then
+    Exit(0);
   Cnt := 0;
   for K in FVisibleKeys do
   begin

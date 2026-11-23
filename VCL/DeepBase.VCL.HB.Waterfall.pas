@@ -135,6 +135,11 @@ type
     FRestoreNotice: string;
     FFacets: TList<THbFacetCategory>;
     FItems: TList<THbWaterfallCardData>;
+    FCardIndexById: TDictionary<string, Integer>;
+    FFacetIndexById: TDictionary<string, Integer>;
+    FUpdateCount: Integer;
+    FPendingLeftRailRebuild: Boolean;
+    FPendingWaterfallRebuild: Boolean;
     FMode: THbWaterfallMode;
     FSortOrder: THbWaterfallSortOrder;
     FFacetWidth: Integer;
@@ -208,6 +213,8 @@ type
       const AParentId: string = ''; ADepth: Integer = -1;
       ALinkKind: THbWaterfallLinkKind = wlkNone; const ALinkTarget: string = '';
       const AProperties: TArray<THbCardProperty> = nil);
+    procedure BeginUpdate;
+    procedure EndUpdate;
     procedure Clear;
     procedure ClearCards;
 
@@ -858,6 +865,11 @@ begin
   FRestoreNotice := '';
   FFacets := TList<THbFacetCategory>.Create;
   FItems := TList<THbWaterfallCardData>.Create;
+  FCardIndexById := TDictionary<string, Integer>.Create;
+  FFacetIndexById := TDictionary<string, Integer>.Create;
+  FUpdateCount := 0;
+  FPendingLeftRailRebuild := False;
+  FPendingWaterfallRebuild := False;
   FDataState := THbDataState.CreateUnloaded('waterfall');
   FDiagnostics := TList<string>.Create;
 
@@ -996,6 +1008,8 @@ end;
 
 destructor THbFacetWaterfall.Destroy;
 begin
+  FCardIndexById.Free;
+  FFacetIndexById.Free;
   FItems.Free;
   FFacets.Free;
   FDiagnostics.Free;
@@ -1229,6 +1243,7 @@ end;
 procedure THbFacetWaterfall.AddFacet(const AId, ATitle: string; ACount: Integer);
 var
   Facet: THbFacetCategory;
+  NewIdx: Integer;
 begin
   Facet.Id := AId;
   Facet.Title := ATitle;
@@ -1236,7 +1251,9 @@ begin
   Facet.IconSvg := '';
   Facet.IsExcluded := False;
   Facet.IsFocused := False;
-  FFacets.Add(Facet);
+  NewIdx := FFacets.Add(Facet);
+  if FFacetIndexById <> nil then
+    FFacetIndexById.AddOrSetValue(AId, NewIdx);
   RebuildLeftRail;
 end;
 
@@ -1284,22 +1301,36 @@ begin
   else
     Card.Depth := 0;
 
-  // Mark parent has children
+  // Mark parent has children via O(1) hash lookup with fallback
   if AParentId <> '' then
   begin
-    for I := 0 to FItems.Count - 1 do
+    if (FCardIndexById <> nil) and FCardIndexById.TryGetValue(AParentId, I) and
+       (I >= 0) and (I < FItems.Count) and (FItems[I].Id = AParentId) then
     begin
-      if FItems[I].Id = AParentId then
+      ParentCard := FItems[I];
+      ParentCard.HasChildren := True;
+      FItems[I] := ParentCard;
+    end
+    else
+    begin
+      for I := 0 to FItems.Count - 1 do
       begin
-        ParentCard := FItems[I];
-        ParentCard.HasChildren := True;
-        FItems[I] := ParentCard;
-        Break;
+        if FItems[I].Id = AParentId then
+        begin
+          ParentCard := FItems[I];
+          ParentCard.HasChildren := True;
+          FItems[I] := ParentCard;
+          if FCardIndexById <> nil then
+            FCardIndexById.AddOrSetValue(AParentId, I);
+          Break;
+        end;
       end;
     end;
   end;
 
-  FItems.Add(Card);
+  I := FItems.Add(Card);
+  if FCardIndexById <> nil then
+    FCardIndexById.AddOrSetValue(Card.Id, I);
   RebuildWaterfall;
 end;
 
@@ -1307,11 +1338,19 @@ function THbFacetWaterfall.FindCard(const ACardId: string; out ACard: THbWaterfa
 var
   I: Integer;
 begin
+  if (FCardIndexById <> nil) and FCardIndexById.TryGetValue(ACardId, I) and
+     (I >= 0) and (I < FItems.Count) and (FItems[I].Id = ACardId) then
+  begin
+    ACard := FItems[I];
+    Exit(True);
+  end;
   Result := False;
   for I := 0 to FItems.Count - 1 do
   begin
     if FItems[I].Id = ACardId then
     begin
+      if FCardIndexById <> nil then
+        FCardIndexById.AddOrSetValue(ACardId, I);
       ACard := FItems[I];
       Exit(True);
     end;
@@ -1613,10 +1652,34 @@ begin
   Result := True;
 end;
 
+procedure THbFacetWaterfall.BeginUpdate;
+begin
+  Inc(FUpdateCount);
+end;
+
+procedure THbFacetWaterfall.EndUpdate;
+begin
+  if FUpdateCount > 0 then
+  begin
+    Dec(FUpdateCount);
+    if FUpdateCount = 0 then
+    begin
+      if FPendingLeftRailRebuild then
+        RebuildLeftRail;
+      if FPendingWaterfallRebuild then
+        RebuildWaterfall;
+    end;
+  end;
+end;
+
 procedure THbFacetWaterfall.Clear;
 begin
   FFacets.Clear;
   FItems.Clear;
+  if FFacetIndexById <> nil then
+    FFacetIndexById.Clear;
+  if FCardIndexById <> nil then
+    FCardIndexById.Clear;
   FFocusedCategoryId := '';
   FSelectedCardId := '';
   UpdateInspectorPanel;
@@ -1627,6 +1690,8 @@ end;
 procedure THbFacetWaterfall.ClearCards;
 begin
   FItems.Clear;
+  if FCardIndexById <> nil then
+    FCardIndexById.Clear;
   FSelectedCardId := '';
   UpdateInspectorPanel;
   RebuildWaterfall;
@@ -1702,10 +1767,16 @@ begin
   if (FFocusedCategoryId <> '') and (FFocusedCategoryId <> ACategoryId) then
     Exit(False);
 
+  if (FFacetIndexById <> nil) and FFacetIndexById.TryGetValue(ACategoryId, I) and
+     (I >= 0) and (I < FFacets.Count) and (FFacets[I].Id = ACategoryId) then
+    Exit(not FFacets[I].IsExcluded);
+
   for I := 0 to FFacets.Count - 1 do
   begin
     if FFacets[I].Id = ACategoryId then
     begin
+      if FFacetIndexById <> nil then
+        FFacetIndexById.AddOrSetValue(ACategoryId, I);
       if FFacets[I].IsExcluded then
         Exit(False);
       Break;
@@ -1810,6 +1881,8 @@ begin
         FSelectedCardId := '';
 
       FItems.Clear;
+      if FCardIndexById <> nil then
+        FCardIndexById.Clear;
       for I := 0 to High(ACards) do
       begin
         LNewCard := ACards[I];
@@ -1822,6 +1895,8 @@ begin
           LNewCard.IsExpanded := LOldCard.IsExpanded;
         end;
         FItems.Add(LNewCard);
+        if FCardIndexById <> nil then
+          FCardIndexById.AddOrSetValue(LNewCard.Id, I);
       end;
     finally
       LExisting.Free;
@@ -1971,10 +2046,19 @@ var
   Btn: THbButton;
   Facet: THbFacetCategory;
 begin
+  if FUpdateCount > 0 then
+  begin
+    FPendingLeftRailRebuild := True;
+    Exit;
+  end;
+  FPendingLeftRailRebuild := False;
   if not Assigned(FPnlLeftRail) then
     Exit;
 
-  FPnlLeftRail.LockDrawing;
+  var LLockRail := FPnlLeftRail.HandleAllocated;
+  if LLockRail then
+    FPnlLeftRail.LockDrawing;
+  FPnlLeftRail.DisableAlign;
   try
     while FPnlLeftRail.ControlCount > 0 do
       FPnlLeftRail.Controls[0].Free;
@@ -2002,7 +2086,9 @@ begin
       Btn.OnClick := OnFacetButtonClick;
     end;
   finally
-    FPnlLeftRail.UnlockDrawing;
+    FPnlLeftRail.EnableAlign;
+    if LLockRail then
+      FPnlLeftRail.UnlockDrawing;
   end;
 end;
 
@@ -2080,13 +2166,22 @@ var
   Item: THbWaterfallCardData;
   Tokens: THbTokens;
 begin
+  if FUpdateCount > 0 then
+  begin
+    FPendingWaterfallRebuild := True;
+    Exit;
+  end;
+  FPendingWaterfallRebuild := False;
   Tokens := THbTheme.Tokens;
   UpdateStatusLabel;
 
   if not Assigned(FScrollWaterfall) then
     Exit;
 
-  FScrollWaterfall.LockDrawing;
+  var LLockScroll := FScrollWaterfall.HandleAllocated;
+  if LLockScroll then
+    FScrollWaterfall.LockDrawing;
+  FScrollWaterfall.DisableAlign;
   try
     VisIndex := 0;
     for Step := 0 to FItems.Count - 1 do
@@ -2123,7 +2218,9 @@ begin
     for var J := FScrollWaterfall.ControlCount - 1 downto VisIndex do
       FScrollWaterfall.Controls[J].Free;
   finally
-    FScrollWaterfall.UnlockDrawing;
+    FScrollWaterfall.EnableAlign;
+    if LLockScroll then
+      FScrollWaterfall.UnlockDrawing;
   end;
 end;
 

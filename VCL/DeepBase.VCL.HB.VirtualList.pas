@@ -46,6 +46,7 @@ type
     FFilteredIndices: TList<Integer>;
     FSelectedIndices: TList<Integer>;
     FSearchFilter: string;
+    FSearchFilterLower: string;
     FRowHeight: Integer;
     FHeaderHeight: Integer;
     FScrollOffset: Integer;
@@ -297,6 +298,7 @@ begin
   FHeaderHeight := 32;
   FScrollOffset := 0;
   FSearchFilter := '';
+  FSearchFilterLower := '';
   FFocusedIndex := -1;
   FHoveredRowIndex := -1;
 
@@ -868,6 +870,7 @@ begin
   if FSearchFilter <> Value then
   begin
     FSearchFilter := Value;
+    FSearchFilterLower := LowerCase(Trim(Value));
     if Assigned(FSearchDebounceTimer) then
       FSearchDebounceTimer.Enabled := False;
     RebuildFilteredIndices;
@@ -882,12 +885,12 @@ end;
 /// 替换提交后的重建共用它；三处各写一遍谓词，刷新一次就会让可见集合与索引互相漂移。
 /// </summary>
 function THbVirtualList.ItemMatchesFilter(const AItem: THbVirtualListItem): Boolean;
-var
-  Q: string;
 begin
-  Q := LowerCase(Trim(FSearchFilter));
-  Result := (Q = '') or
-    (Pos(Q, LowerCase(AItem.Title + ' ' + AItem.SummaryLine1 + ' ' + AItem.GroupTitle)) > 0);
+  if FSearchFilterLower = '' then
+    Exit(True);
+  Result := (Pos(FSearchFilterLower, LowerCase(AItem.Title)) > 0) or
+            (Pos(FSearchFilterLower, LowerCase(AItem.SummaryLine1)) > 0) or
+            (Pos(FSearchFilterLower, LowerCase(AItem.GroupTitle)) > 0);
 end;
 
 /// <summary>
@@ -2025,7 +2028,7 @@ begin
           VisRows[K].RowRect.Right, VisRows[K].RowRect.Bottom);
 
     // Pass B (GDI+): highlighted backgrounds, checked boxes and circle status dots.
-    IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
+    IsDark := THbTheme.IsDarkSurface;
     Graphics := TGPGraphics.Create(DC);
     try
       Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -2066,28 +2069,32 @@ begin
               ColorToARGB(AlphaColorToColor(Tokens.Primary)), 0, IsDark);
       end;
 
-      for K := 0 to VisCount - 1 do
-      begin
-        if VisRows[K].StatusShape <> ssCircle then
-          Continue;
+      Brush := nil;
+      try
+        for K := 0 to VisCount - 1 do
+        begin
+          if VisRows[K].StatusShape <> ssCircle then
+            Continue;
 
-        ToneColor := AlphaColorToColor(Tokens.InkMuted);
-        case VisRows[K].StatusTone of
-          btBrand, btChange: ToneColor := AlphaColorToColor(Tokens.Primary);
-          btSuccess: ToneColor := AlphaColorToColor(Tokens.Success);
-          btWarning: ToneColor := AlphaColorToColor(Tokens.Warning);
-          btDanger: ToneColor := AlphaColorToColor(Tokens.Danger);
-          btNotice: ToneColor := AlphaColorToColor(Tokens.Notice);
-          btUnresolved: ToneColor := AlphaColorToColor(Tokens.Unresolved);
-        end;
-        Brush := TGPSolidBrush.Create(ColorToARGB(ToneColor));
-        try
+          ToneColor := AlphaColorToColor(Tokens.InkMuted);
+          case VisRows[K].StatusTone of
+            btBrand, btChange: ToneColor := AlphaColorToColor(Tokens.Primary);
+            btSuccess: ToneColor := AlphaColorToColor(Tokens.Success);
+            btWarning: ToneColor := AlphaColorToColor(Tokens.Warning);
+            btDanger: ToneColor := AlphaColorToColor(Tokens.Danger);
+            btNotice: ToneColor := AlphaColorToColor(Tokens.Notice);
+            btUnresolved: ToneColor := AlphaColorToColor(Tokens.Unresolved);
+          end;
+          if Brush = nil then
+            Brush := TGPSolidBrush.Create(ColorToARGB(ToneColor))
+          else
+            Brush.SetColor(ColorToARGB(ToneColor));
           Graphics.FillEllipse(Brush,
             Single(VisRows[K].ShapeRect.Left), Single(VisRows[K].ShapeRect.Top),
             Single(VisRows[K].ShapeRect.Width), Single(VisRows[K].ShapeRect.Height));
-        finally
-          Brush.Free;
         end;
+      finally
+        Brush.Free;
       end;
     finally
       Graphics.Free;
