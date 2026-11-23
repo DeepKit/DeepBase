@@ -868,6 +868,7 @@ procedure THbCustomControl.OnHoverAnimTick(ADeltaMs: Double);
 var
   Step: Single;
 begin
+  THbPerfTier.RecordTick;
   Step := Max(0.02, ADeltaMs / 133.0);
   if (not THbPerfTier.CanAnimate) or (Abs(FTargetHover - FHoverProgress) < 0.001) then
   begin
