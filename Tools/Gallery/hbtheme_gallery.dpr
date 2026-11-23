@@ -1,14 +1,50 @@
-program hbtheme_gallery;
+﻿program hbtheme_gallery;
 
 uses
+  Winapi.Windows,
   Vcl.Forms,
   Gallery.MainForm in 'Gallery.MainForm.pas' {GalleryMainForm},
   DeepBase.VCL.HB.Theme in '..\..\VCL\DeepBase.VCL.HB.Theme.pas',
   DeepBase.VCL.HB.Palettes in '..\..\VCL\DeepBase.VCL.HB.Palettes.pas',
   DeepBase.VCL.HB.Controls in '..\..\VCL\DeepBase.VCL.HB.Controls.pas',
-  DeepBase.VCL.HB.Cards in '..\..\VCL\DeepBase.VCL.HB.Cards.pas';
+  DeepBase.VCL.HB.Cards in '..\..\VCL\DeepBase.VCL.HB.Cards.pas',
+  DeepBase.VCL.HB.Inputs in '..\..\VCL\DeepBase.VCL.HB.Inputs.pas',
+  DeepBase.VCL.HB.Text in '..\..\VCL\DeepBase.VCL.HB.Text.pas',
+  DeepBase.VCL.HB.Status in '..\..\VCL\DeepBase.VCL.HB.Status.pas',
+  DeepBase.VCL.HB.Glass in '..\..\VCL\DeepBase.VCL.HB.Glass.pas',
+  DeepBase.VCL.HB.NavTree in '..\..\VCL\DeepBase.VCL.HB.NavTree.pas',
+  DeepBase.VCL.HB.PageControl in '..\..\VCL\DeepBase.VCL.HB.PageControl.pas',
+  DeepBase.VCL.HB.SectionHost in '..\..\VCL\DeepBase.VCL.HB.SectionHost.pas',
+  DeepBase.VCL.HB.Splitter in '..\..\VCL\DeepBase.VCL.HB.Splitter.pas',
+  DeepBase.VCL.HB.VirtualList in '..\..\VCL\DeepBase.VCL.HB.VirtualList.pas',
+  DeepBase.VCL.HB.Grid in '..\..\VCL\DeepBase.VCL.HB.Grid.pas',
+  DeepBase.VCL.HB.Waterfall in '..\..\VCL\DeepBase.VCL.HB.Waterfall.pas',
+  DeepBase.VCL.HB.Dialogs in '..\..\VCL\DeepBase.VCL.HB.Dialogs.pas',
+  DeepBase.VCL.HB.Choice in '..\..\VCL\DeepBase.VCL.HB.Choice.pas',
+  DeepBase.VCL.HB.CommandPalette in '..\..\VCL\DeepBase.VCL.HB.CommandPalette.pas',
+  DeepBase.VCL.HB.Gate in '..\..\VCL\DeepBase.VCL.HB.Gate.pas',
+  DeepBase.VCL.HB.AI in '..\..\VCL\DeepBase.VCL.HB.AI.pas',
+  DeepBase.VCL.HB.Terminal in '..\..\VCL\DeepBase.VCL.HB.Terminal.pas',
+  DeepBase.VCL.HB.Voice in '..\..\VCL\DeepBase.VCL.HB.Voice.pas';
+
+procedure EnablePerMonitorV2Dpi;
+type
+  TSetProcessDpiAwarenessContext = function(Value: THandle): BOOL; stdcall;
+var
+  LUser32: HMODULE;
+  LProc: TSetProcessDpiAwarenessContext;
+begin
+  LUser32 := GetModuleHandle('user32.dll');
+  if LUser32 <> 0 then
+  begin
+    @LProc := GetProcAddress(LUser32, 'SetProcessDpiAwarenessContext');
+    if Assigned(LProc) then
+      LProc(THandle(-4)); // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+  end;
+end;
 
 begin
+  EnablePerMonitorV2Dpi;
   Application.Initialize;
   Application.MainFormOnTaskbar := True;
   Application.CreateForm(TGalleryMainForm, GalleryMainForm);
