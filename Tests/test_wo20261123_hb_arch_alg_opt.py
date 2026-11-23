@@ -85,6 +85,9 @@ def test_wp2_counterfactual_waterfall_uses_o1_hash_index_and_begin_end_update() 
     assert "FCardIndexById" in txt and "FFacetIndexById" in txt, (
         "THbFacetWaterfall must maintain O(1) FCardIndexById and FFacetIndexById hash maps"
     )
+    assert "DisableAlign" in txt and "EnableAlign" in txt, (
+        "RebuildWaterfall/RebuildLeftRail must batch layout with DisableAlign/EnableAlign"
+    )
     assert "procedure BeginUpdate;" in txt and "procedure EndUpdate;" in txt, (
         "THbFacetWaterfall must support BeginUpdate/EndUpdate batch rebuild coalescing"
     )
@@ -137,4 +140,4 @@ def test_wp2_hb_arch_alg_opt_delphi_runtime_suite() -> None:
         assert exe.is_file(), "Compiled test exe missing"
         run_cp = subprocess.run([str(exe)], cwd=str(out_bin), capture_output=True, text=True, timeout=60)
         assert run_cp.returncode == 0, f"Runtime test failed (exit={run_cp.returncode}):\n{run_cp.stdout}\n{run_cp.stderr}"
-        assert "ALL 12/12 HB ARCH/ALG/IMPL OPTIMIZATION TESTS PASSED" in run_cp.stdout, run_cp.stdout
+        assert "ALL 15/15 HB ARCH/ALG/IMPL OPTIMIZATION TESTS PASSED" in run_cp.stdout, run_cp.stdout
