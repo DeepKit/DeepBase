@@ -1,4 +1,4 @@
-unit DeepBase.HB.StyleResolver;
+﻿unit DeepBase.HB.StyleResolver;
 
 interface
 

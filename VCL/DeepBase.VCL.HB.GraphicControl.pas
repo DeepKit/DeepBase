@@ -1,4 +1,4 @@
-unit DeepBase.VCL.HB.GraphicControl;
+﻿unit DeepBase.VCL.HB.GraphicControl;
 
 interface
 
