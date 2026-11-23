@@ -1430,15 +1430,15 @@ class function THbTheme.IsDarkSurface: Boolean;
 var
   T: THbTokens;
 begin
-  T := Tokens;
   FLock.Enter;
   try
     if (not Assigned(FOverrideHook)) and (not Assigned(FSystemAppearanceHook)) and
-       (FCachedTokensRevision = FTokenRevision) then
+       (FCachedTokensRevision = FTokenRevision) and (FRegistry.Count > 0) then
       Exit(FCachedIsDarkSurface);
   finally
     FLock.Leave;
   end;
+  T := Tokens;
   Result := RelativeLuminance(T.Surface) < 0.2;
 end;
 
