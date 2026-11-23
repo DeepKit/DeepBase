@@ -41,6 +41,7 @@ uses
   DeepBase.HB.DataState.Types,
   DeepBase.HB.Touchpoint.Types,
   DeepBase.HB.Touchpoint.Engine,
+  DeepBase.HB.ViewportEngine,
   DeepBase.HB.Waterfall.Types,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls,
@@ -86,13 +87,19 @@ type
   /// Internal high-performance flicker-free scrollbox with clipped children.
   /// </summary>
   THbWaterfallScrollBox = class(TScrollBox, IHbSurfaceProvider)
+  private
+    FOnViewportScroll: TNotifyEvent;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
+    procedure WMVScroll(var Message: TWMVScroll); message WM_VSCROLL;
+    function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
+      MousePos: TPoint): Boolean; override;
     procedure PaintWindow(DC: HDC); override;
   public
     constructor Create(AOwner: TComponent); override;
     function GetSurfaceColor: TAlphaColor;
+    property OnViewportScroll: TNotifyEvent read FOnViewportScroll write FOnViewportScroll;
   end;
 
   /// <summary>
@@ -137,6 +144,11 @@ type
     FItems: TList<THbWaterfallCardData>;
     FCardIndexById: TDictionary<string, Integer>;
     FFacetIndexById: TDictionary<string, Integer>;
+    FViewportEngine: THbViewportEngine;
+    FVisibleItemIndices: TList<Integer>;
+    FCardPool: TList<THbWaterfallCard>;
+    FLastFirstVisIdx: Integer;
+    FLastLastVisIdx: Integer;
     FUpdateCount: Integer;
     FPendingLeftRailRebuild: Boolean;
     FPendingWaterfallRebuild: Boolean;
@@ -179,6 +191,8 @@ type
     procedure SetGranularity(Value: THbGranularity);
     procedure RebuildLeftRail;
     procedure RebuildWaterfall;
+    procedure SyncVisibleViewport(AForceUpdate: Boolean);
+    procedure OnWaterfallScroll(Sender: TObject);
     procedure UpdateInspectorPanel;
     procedure OnFacetButtonClick(Sender: TObject);
     procedure OnModeSecClick(Sender: TObject);
@@ -424,6 +438,36 @@ end;
 procedure THbWaterfallScrollBox.WMEraseBkgnd(var Message: TWMEraseBkgnd);
 begin
   Message.Result := 1;
+end;
+
+procedure THbWaterfallScrollBox.WMVScroll(var Message: TWMVScroll);
+begin
+  inherited;
+  if Assigned(FOnViewportScroll) then
+    FOnViewportScroll(Self);
+end;
+
+function THbWaterfallScrollBox.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
+  MousePos: TPoint): Boolean;
+var
+  NewPos: Integer;
+begin
+  Result := inherited DoMouseWheel(Shift, WheelDelta, MousePos);
+  if not Result then
+  begin
+    NewPos := VertScrollBar.Position - (WheelDelta div 2);
+    if NewPos < 0 then
+      NewPos := 0
+    else if NewPos > VertScrollBar.Range - ClientHeight then
+      NewPos := Max(0, VertScrollBar.Range - ClientHeight);
+    if NewPos <> VertScrollBar.Position then
+    begin
+      VertScrollBar.Position := NewPos;
+      Result := True;
+    end;
+  end;
+  if Assigned(FOnViewportScroll) then
+    FOnViewportScroll(Self);
 end;
 
 procedure THbWaterfallScrollBox.PaintWindow(DC: HDC);
@@ -867,6 +911,11 @@ begin
   FItems := TList<THbWaterfallCardData>.Create;
   FCardIndexById := TDictionary<string, Integer>.Create;
   FFacetIndexById := TDictionary<string, Integer>.Create;
+  FViewportEngine := THbViewportEngine.Create;
+  FVisibleItemIndices := TList<Integer>.Create;
+  FCardPool := TList<THbWaterfallCard>.Create;
+  FLastFirstVisIdx := -1;
+  FLastLastVisIdx := -1;
   FUpdateCount := 0;
   FPendingLeftRailRebuild := False;
   FPendingWaterfallRebuild := False;
@@ -942,6 +991,8 @@ begin
   FScrollWaterfall := THbWaterfallScrollBox.Create(FPnlCenterArea);
   FScrollWaterfall.Parent := FPnlCenterArea;
   FScrollWaterfall.Align := alClient;
+  FScrollWaterfall.VertScrollBar.Tracking := True;
+  FScrollWaterfall.OnViewportScroll := OnWaterfallScroll;
 
   // 5. Right Inspector Panel
   FPnlRightInspector := THbWaterfallSubPanel.Create(Self);
@@ -1008,6 +1059,9 @@ end;
 
 destructor THbFacetWaterfall.Destroy;
 begin
+  FCardPool.Free;
+  FVisibleItemIndices.Free;
+  FViewportEngine.Free;
   FCardIndexById.Free;
   FFacetIndexById.Free;
   FItems.Free;
@@ -1048,6 +1102,7 @@ begin
   var LScaledW := Round(FFacetWidth * Max(96, GetControlPPI) / 96.0);
   if Assigned(FPnlLeftRail) and (FPnlLeftRail.Width <> LScaledW) then
     FPnlLeftRail.Width := LScaledW;
+  SyncVisibleViewport(True);
 end;
 
 procedure THbFacetWaterfall.UpdateDpiMetrics(ANewPPI: Integer);
@@ -1950,7 +2005,7 @@ begin
           if FScrollWaterfall.Controls[J] is THbWaterfallCard then
           begin
             Card := THbWaterfallCard(FScrollWaterfall.Controls[J]);
-            if Card.Tag = I then
+            if Card.Visible and (Card.Tag = I) then
             begin
               Card.UpdateCard(Item, FMode, THbTheme.Tokens, CurrentPPI, I,
                 OnCardFoldToggleClick, OnCardDetailToggleClick);
@@ -2016,6 +2071,8 @@ begin
     if not (FScrollWaterfall.Controls[I] is THbWaterfallCard) then
       Continue;
     Card := THbWaterfallCard(FScrollWaterfall.Controls[I]);
+    if not Card.Visible then
+      Continue;
     if (Card.Tag >= 0) and (Card.Tag < FItems.Count) and
        (FItems[Card.Tag].Id = ACardId) and IsCardVisible(FItems[Card.Tag]) then
     begin
@@ -2159,12 +2216,86 @@ begin
     PreviewFullscreen(FSelectedCardId);
 end;
 
+procedure THbFacetWaterfall.OnWaterfallScroll(Sender: TObject);
+begin
+  SyncVisibleViewport(False);
+end;
+
+procedure THbFacetWaterfall.SyncVisibleViewport(AForceUpdate: Boolean);
+var
+  ViewportH, ScrollPos: Integer;
+  FirstIdx, LastIdx, NeedCount, Slot, ItemIdx: Integer;
+  Card: THbWaterfallCard;
+  Tokens: THbTokens;
+  LLockScroll: Boolean;
+begin
+  if (not Assigned(FScrollWaterfall)) or (FViewportEngine = nil) or (FVisibleItemIndices = nil) then
+    Exit;
+
+  if FVisibleItemIndices.Count = 0 then
+  begin
+    FLastFirstVisIdx := 0;
+    FLastLastVisIdx := -1;
+    for Slot := 0 to FCardPool.Count - 1 do
+      FCardPool[Slot].Visible := False;
+    Exit;
+  end;
+
+  ViewportH := Max(320, FScrollWaterfall.ClientHeight);
+  ScrollPos := FScrollWaterfall.VertScrollBar.Position;
+  FViewportEngine.GetVisibleRange(ScrollPos, ViewportH, 2, FirstIdx, LastIdx);
+
+  if (not AForceUpdate) and (FirstIdx = FLastFirstVisIdx) and (LastIdx = FLastLastVisIdx) then
+    Exit;
+
+  FLastFirstVisIdx := FirstIdx;
+  FLastLastVisIdx := LastIdx;
+  NeedCount := Max(0, LastIdx - FirstIdx + 1);
+  Tokens := THbTheme.Tokens;
+
+  LLockScroll := FScrollWaterfall.HandleAllocated;
+  if LLockScroll then
+    FScrollWaterfall.LockDrawing;
+  FScrollWaterfall.DisableAlign;
+  try
+    while FCardPool.Count < NeedCount do
+    begin
+      Card := THbWaterfallCard.Create(FScrollWaterfall);
+      Card.Align := alNone;
+      Card.Parent := FScrollWaterfall;
+      Card.OnClick := OnCardClick;
+      FCardPool.Add(Card);
+    end;
+
+    for Slot := 0 to NeedCount - 1 do
+    begin
+      ItemIdx := FVisibleItemIndices[FirstIdx + Slot];
+      Card := FCardPool[Slot];
+      Card.Align := alNone;
+      Card.UpdateCard(FItems[ItemIdx], FMode, Tokens, CurrentPPI, ItemIdx,
+        OnCardFoldToggleClick, OnCardDetailToggleClick);
+      Card.SetBounds(
+        Card.Margins.Left,
+        FViewportEngine.GetItemTop(FirstIdx + Slot) - ScrollPos + Card.Margins.Top,
+        Max(200, FScrollWaterfall.ClientWidth - Card.Margins.Left - Card.Margins.Right),
+        Card.Height);
+      Card.Visible := True;
+    end;
+
+    for Slot := NeedCount to FCardPool.Count - 1 do
+      FCardPool[Slot].Visible := False;
+  finally
+    FScrollWaterfall.EnableAlign;
+    if LLockScroll then
+      FScrollWaterfall.UnlockDrawing;
+  end;
+end;
+
 procedure THbFacetWaterfall.RebuildWaterfall;
 var
-  Step, I, VisIndex: Integer;
-  Card: THbWaterfallCard;
+  Step, I, CardSlotHeight, TotalH: Integer;
   Item: THbWaterfallCardData;
-  Tokens: THbTokens;
+  DpiScale: Double;
 begin
   if FUpdateCount > 0 then
   begin
@@ -2172,18 +2303,16 @@ begin
     Exit;
   end;
   FPendingWaterfallRebuild := False;
-  Tokens := THbTheme.Tokens;
   UpdateStatusLabel;
 
-  if not Assigned(FScrollWaterfall) then
+  if (not Assigned(FScrollWaterfall)) or (FViewportEngine = nil) or (FVisibleItemIndices = nil) then
     Exit;
 
-  var LLockScroll := FScrollWaterfall.HandleAllocated;
-  if LLockScroll then
-    FScrollWaterfall.LockDrawing;
-  FScrollWaterfall.DisableAlign;
+  DpiScale := Max(96, CurrentPPI) / 96.0;
+  FVisibleItemIndices.Clear;
+  FViewportEngine.BeginUpdate;
+  FViewportEngine.Clear;
   try
-    VisIndex := 0;
     for Step := 0 to FItems.Count - 1 do
     begin
       if FSortOrder = wsoDescending then
@@ -2195,33 +2324,20 @@ begin
       if not IsCardVisible(Item) then
         Continue;
 
-      if VisIndex < FScrollWaterfall.ControlCount then
-      begin
-        Card := THbWaterfallCard(FScrollWaterfall.Controls[VisIndex]);
-        Card.Visible := True;
-      end
-      else
-      begin
-        Card := THbWaterfallCard.Create(FScrollWaterfall);
-        Card.Parent := FScrollWaterfall;
-        Card.OnClick := OnCardClick;
-      end;
-
-      Card.UpdateCard(Item, FMode, Tokens, CurrentPPI, I,
-        OnCardFoldToggleClick, OnCardDetailToggleClick);
-      Card.Top := VisIndex * 10000;
-
-      Inc(VisIndex);
+      FVisibleItemIndices.Add(I);
+      CardSlotHeight := Round(IfThen(Item.IsExpanded, 152, 92) * DpiScale);
+      FViewportEngine.AddItem(Item.Id, CardSlotHeight);
     end;
-
-    // Remove remaining extra controls
-    for var J := FScrollWaterfall.ControlCount - 1 downto VisIndex do
-      FScrollWaterfall.Controls[J].Free;
   finally
-    FScrollWaterfall.EnableAlign;
-    if LLockScroll then
-      FScrollWaterfall.UnlockDrawing;
+    FViewportEngine.EndUpdate;
   end;
+
+  TotalH := FViewportEngine.TotalHeight;
+  FScrollWaterfall.VertScrollBar.Range := TotalH;
+  if FScrollWaterfall.VertScrollBar.Position > TotalH then
+    FScrollWaterfall.VertScrollBar.Position := Max(0, TotalH - FScrollWaterfall.ClientHeight);
+
+  SyncVisibleViewport(True);
 end;
 
 procedure THbFacetWaterfall.OnModeSecClick(Sender: TObject);
