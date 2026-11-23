@@ -106,6 +106,11 @@ type
     FStateText: string;
     FStateColor: TColor;
     FStateWidth, FStateTextWidth, FStateRight: Integer;
+    FLastPPI: Integer;
+    FLastIsExpanded: Boolean;
+    procedure RelayoutInnerControls;
+  protected
+    procedure Resize; override;
   public
     constructor Create(AOwner: TComponent); override;
     function GetStateSignal(out AText: string; out AColor: TColor;
@@ -181,6 +186,7 @@ type
     procedure Paint; override;
     procedure Resize; override;
     procedure UpdateDpiMetrics(ANewPPI: Integer); override;
+    procedure ThemeChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -442,22 +448,31 @@ begin
   FBtnFold.Parent := Self;
   FBtnFold.Kind := bkGhost;
 
+  // Fixed compact top-right toggle button (never stretches vertically when card expands)
   FBtnDetail := THbButton.Create(Self);
   FBtnDetail.Parent := Self;
-  FBtnDetail.Align := alRight;
-  FBtnDetail.Kind := bkGhost;
-  FBtnDetail.AlignWithMargins := True;
+  FBtnDetail.Kind := bkSoft;
+  FBtnDetail.Pill := True;
+  FBtnDetail.Anchors := [akTop, akRight];
 
   FLblTitle := TLabel.Create(Self);
   FLblTitle.Parent := Self;
+  FLblTitle.AutoSize := False;
+  FLblTitle.Transparent := True;
+  FLblTitle.EllipsisPosition := epEndEllipsis;
   FLblTitle.Font.Style := [fsBold];
 
   FLblSummary := TLabel.Create(Self);
   FLblSummary.Parent := Self;
+  FLblSummary.AutoSize := False;
+  FLblSummary.Transparent := True;
+  FLblSummary.EllipsisPosition := epEndEllipsis;
 
   FLblDetails := TLabel.Create(Self);
   FLblDetails.Parent := Self;
-  FLblDetails.Font.Color := clGray;
+  FLblDetails.AutoSize := False;
+  FLblDetails.Transparent := True;
+  FLblDetails.WordWrap := True;
 
   FLblStateBadge := TLabel.Create(Self);
   FLblStateBadge.Parent := Self;
@@ -467,6 +482,87 @@ begin
   FLblStateBadge.Font.Style := [fsBold];
   FLblStateBadge.Transparent := False;
   FLblStateBadge.Visible := False;
+  FLastPPI := 96;
+  FLastIsExpanded := False;
+end;
+
+procedure THbWaterfallCard.Resize;
+begin
+  inherited;
+  RelayoutInnerControls;
+end;
+
+procedure THbWaterfallCard.RelayoutInnerControls;
+var
+  DpiScale: Double;
+  CardW, BtnW, BtnH, PadR, TextLeft, TitleRightLimit, BodyW: Integer;
+  BadgeW, BadgeH, BadgeLeft, ParentW: Integer;
+  CalcR: TRect;
+  Bmp: TBitmap;
+  DetailTop, DetailH: Integer;
+begin
+  if not Assigned(FBtnDetail) then
+    Exit;
+  DpiScale := Max(96, FLastPPI) / 96.0;
+  ParentW := 0;
+  if Parent <> nil then
+    ParentW := Parent.ClientWidth;
+  CardW := Width;
+  if (CardW <= 0) and (ParentW > 0) then
+    CardW := Max(240, ParentW - Margins.Left - Margins.Right);
+  if CardW <= 0 then
+    CardW := Round(480 * DpiScale);
+
+  BtnW := Round(32 * DpiScale);
+  BtnH := Round(26 * DpiScale);
+  PadR := Round(12 * DpiScale);
+  FBtnDetail.SetBounds(Max(Round(72 * DpiScale), CardW - BtnW - PadR), Round(11 * DpiScale), BtnW, BtnH);
+
+  TextLeft := Round(46 * DpiScale);
+  if Assigned(FBtnFold) and FBtnFold.Visible then
+    TextLeft := Round(72 * DpiScale);
+
+  TitleRightLimit := FBtnDetail.Left - Round(10 * DpiScale);
+  if Assigned(FLblStateBadge) and FLblStateBadge.Visible then
+  begin
+    BadgeW := FLblStateBadge.Width;
+    BadgeH := FLblStateBadge.Height;
+    BadgeLeft := Max(TextLeft + Round(60 * DpiScale), FBtnDetail.Left - BadgeW - Round(8 * DpiScale));
+    FLblStateBadge.SetBounds(BadgeLeft, Round(12 * DpiScale), BadgeW, BadgeH);
+    FStateRight := Margins.Left + FLblStateBadge.Left + FLblStateBadge.Width;
+    if (ParentW > 0) and (FStateRight > ParentW) then
+    begin
+      FLblStateBadge.Left := Max(0, FLblStateBadge.Left - (FStateRight - ParentW));
+      FStateRight := Margins.Left + FLblStateBadge.Left + FLblStateBadge.Width;
+    end;
+    TitleRightLimit := FLblStateBadge.Left - Round(8 * DpiScale);
+  end;
+
+  if Assigned(FLblTitle) then
+    FLblTitle.SetBounds(TextLeft, Round(12 * DpiScale), Max(Round(80 * DpiScale), TitleRightLimit - TextLeft), Round(24 * DpiScale));
+
+  BodyW := Max(Round(100 * DpiScale), FBtnDetail.Left - TextLeft - Round(10 * DpiScale));
+  if Assigned(FLblSummary) then
+    FLblSummary.SetBounds(TextLeft, Round(42 * DpiScale), BodyW, Round(24 * DpiScale));
+
+  if FLastIsExpanded and Assigned(FLblDetails) and FLblDetails.Visible then
+  begin
+    DetailTop := Round(72 * DpiScale);
+    Bmp := TBitmap.Create;
+    try
+      Bmp.Canvas.Font.Assign(FLblDetails.Font);
+      CalcR := Rect(0, 0, BodyW, 0);
+      DrawTextW(Bmp.Canvas.Handle, PWideChar(FLblDetails.Caption), Length(FLblDetails.Caption),
+        CalcR, DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
+      DetailH := Max(Round(36 * DpiScale), CalcR.Height + Round(8 * DpiScale));
+    finally
+      Bmp.Free;
+    end;
+    FLblDetails.SetBounds(TextLeft, DetailTop, BodyW, DetailH);
+    var DesiredH := Max(Round(126 * DpiScale), DetailTop + DetailH + Round(14 * DpiScale));
+    if Height <> DesiredH then
+      Height := DesiredH;
+  end;
 end;
 
 procedure THbWaterfallCard.UpdateCard(const AItem: THbWaterfallCardData;
@@ -477,11 +573,14 @@ var
   IndentPx, CardHeightPx: Integer;
   TitleStr, DetailTextStr: string;
   LStateText: string;
-  LStateColor: TColor;
+  LStateColor, LStateFg: TColor;
+  LStateAlpha: TAlphaColor;
   LTextW, LBadgeW, LBadgeH, LBadgeRight, LBadgeLeft, LParentW: Integer;
   Bmp: TBitmap;
 begin
-  DpiScale := APPI / 96.0;
+  FLastPPI := Max(96, APPI);
+  FLastIsExpanded := AItem.IsExpanded;
+  DpiScale := FLastPPI / 96.0;
   Tag := AIndex;
 
   // 1. Exact 28px Indentation per depth level
@@ -489,28 +588,30 @@ begin
 
   // 2. Dynamic card height when DetailText is expanded
   if AItem.IsExpanded then
-    CardHeightPx := Round(116 * DpiScale)
+    CardHeightPx := Round(132 * DpiScale)
   else
-    CardHeightPx := Round(68 * DpiScale);
+    CardHeightPx := Round(78 * DpiScale);
 
   Height := CardHeightPx;
   Margins.SetBounds(Round(8 * DpiScale) + IndentPx,
-                    Round(4 * DpiScale),
+                    Round(5 * DpiScale),
                     Round(8 * DpiScale),
-                    Round(4 * DpiScale));
+                    Round(5 * DpiScale));
 
   // 3. Setup 28px numeric level badge
-  FPnlBadge.Left := Round(6 * DpiScale);
-  FPnlBadge.Top := Round(10 * DpiScale);
-  FPnlBadge.Width := Round(28 * DpiScale);
-  FPnlBadge.Height := Round(28 * DpiScale);
+  FPnlBadge.Left := Round(10 * DpiScale);
+  FPnlBadge.Top := Round(12 * DpiScale);
+  FPnlBadge.Width := Round(26 * DpiScale);
+  FPnlBadge.Height := Round(26 * DpiScale);
   FPnlBadge.Color := AlphaColorToColor(ATokens.GetLevelColor(AItem.Depth));
   FLblBadge.Caption := IntToStr(AItem.Depth);
+  FLblBadge.Font.Name := ATokens.FontFamily;
+  FLblBadge.Font.Height := -MulDiv(9, FLastPPI, 72);
   FLblBadge.Font.Color := clWhite;
 
   // 4. Setup fold button
-  FBtnFold.Left := Round(38 * DpiScale);
-  FBtnFold.Top := Round(12 * DpiScale);
+  FBtnFold.Left := Round(42 * DpiScale);
+  FBtnFold.Top := Round(13 * DpiScale);
   FBtnFold.Width := Round(24 * DpiScale);
   FBtnFold.Height := Round(24 * DpiScale);
   FBtnFold.Tag := AIndex;
@@ -526,41 +627,41 @@ begin
   else
     FBtnFold.Visible := False;
 
-  // 5. Setup detail button
-  FBtnDetail.Width := Round(36 * DpiScale);
-  FBtnDetail.Margins.SetBounds(0, Round(6 * DpiScale), Round(6 * DpiScale), Round(6 * DpiScale));
+  // 5. Setup compact fixed-size detail toggle button (never stretches with card height)
   FBtnDetail.Tag := AIndex;
   FBtnDetail.OnClick := AOnDetail;
+  FBtnDetail.Kind := bkSoft;
   if AItem.IsExpanded then
     FBtnDetail.Caption := '▴'
   else
     FBtnDetail.Caption := '▾';
 
+  LStateAlpha := ATokens.Primary;
   case AItem.State of
     wisActive:
       begin
         LStateText := '当前';
-        LStateColor := AlphaColorToColor(ATokens.Primary);
+        LStateAlpha := ATokens.Primary;
       end;
     wisCompleted:
       begin
         LStateText := '完成';
-        LStateColor := AlphaColorToColor(ATokens.Success);
+        LStateAlpha := ATokens.Success;
       end;
     wisWarning:
       begin
         LStateText := '警告';
-        LStateColor := AlphaColorToColor(ATokens.Warning);
+        LStateAlpha := ATokens.Warning;
       end;
     wisBlocked:
       begin
         LStateText := '堵住';
-        LStateColor := AlphaColorToColor(ATokens.Danger);
+        LStateAlpha := ATokens.Danger;
       end;
     wisDiscarded:
       begin
         LStateText := '丢弃';
-        LStateColor := AlphaColorToColor(ATokens.InkMuted);
+        LStateAlpha := ATokens.InkMuted;
       end;
     wisNormal:
       begin
@@ -572,10 +673,17 @@ begin
 
   if LStateText <> '' then
   begin
+    LStateColor := AlphaColorToColor(LStateAlpha);
+    if RelativeLuminance(LStateAlpha) > 0.42 then
+      LStateFg := AlphaColorToColor($FF0F172A)
+    else
+      LStateFg := clWhite;
+
     FLblStateBadge.Caption := LStateText;
     FLblStateBadge.Color := LStateColor;
-    FLblStateBadge.Font.Color := clWhite;
-    FLblStateBadge.Font.Height := -MulDiv(9, Max(96, APPI), 72);
+    FLblStateBadge.Font.Name := ATokens.FontFamily;
+    FLblStateBadge.Font.Color := LStateFg;
+    FLblStateBadge.Font.Height := -MulDiv(9, FLastPPI, 72);
 
     Bmp := TBitmap.Create;
     try
@@ -594,9 +702,9 @@ begin
       LParentW := Max(Width, 400);
 
     LBadgeRight := Max(LBadgeW + Round(8 * DpiScale),
-      LParentW - FBtnDetail.Width - Round(16 * DpiScale) - Margins.Left - Margins.Right);
+      LParentW - Round(52 * DpiScale) - Margins.Left - Margins.Right);
     LBadgeLeft := Max(Round(68 * DpiScale), LBadgeRight - LBadgeW);
-    FLblStateBadge.SetBounds(LBadgeLeft, Round(8 * DpiScale), LBadgeW, LBadgeH);
+    FLblStateBadge.SetBounds(LBadgeLeft, Round(12 * DpiScale), LBadgeW, LBadgeH);
 
     FStateRight := Margins.Left + FLblStateBadge.Left + FLblStateBadge.Width;
     if FStateRight > LParentW then
@@ -612,15 +720,15 @@ begin
     FStateTextWidth := LTextW;
   end;
 
-  // 6. Title and Summary Text
+  // 6. Title and Summary Text with theme-contrast ink & comfortable typography
   if AMode = wmTimeline then
   begin
     Kind := ckOutline;
     Radius := rsS;
     if AItem.TimestampStr <> '' then
-      TitleStr := '⏱ [' + AItem.TimestampStr + '] ' + AItem.Title
+      TitleStr := '• [' + AItem.TimestampStr + '] ' + AItem.Title
     else
-      TitleStr := '⏱ ' + AItem.Title;
+      TitleStr := '• ' + AItem.Title;
   end
   else
   begin
@@ -629,28 +737,35 @@ begin
     TitleStr := '[' + AItem.CategoryTitle + '] ' + AItem.Title;
   end;
 
-  FLblTitle.Left := Round(68 * DpiScale);
-  FLblTitle.Top := Round(10 * DpiScale);
+  FLblTitle.Font.Name := ATokens.FontFamily;
+  FLblTitle.Font.Height := -MulDiv(10, FLastPPI, 72);
+  FLblTitle.Font.Style := [fsBold];
+  FLblTitle.Font.Color := AlphaColorToColor(ATokens.Ink);
   FLblTitle.Caption := TitleStr;
 
-  FLblSummary.Left := Round(68 * DpiScale);
-  FLblSummary.Top := Round(34 * DpiScale);
+  FLblSummary.Font.Name := ATokens.FontFamily;
+  FLblSummary.Font.Height := -MulDiv(9, FLastPPI, 72);
+  FLblSummary.Font.Style := [];
+  FLblSummary.Font.Color := AlphaColorToColor(ATokens.InkMuted);
   FLblSummary.Caption := AItem.SummaryText;
 
-  // 7. Expanded Details Area
+  // 7. Expanded Details Area (wrapped, high-contrast ink, readable line break for quote)
   if AItem.IsExpanded then
   begin
     FLblDetails.Visible := True;
-    FLblDetails.Left := Round(68 * DpiScale);
-    FLblDetails.Top := Round(60 * DpiScale);
-    FLblDetails.Width := Round(400 * DpiScale);
-    DetailTextStr := '详情: ' + AItem.DetailText;
+    FLblDetails.Font.Name := ATokens.FontFamily;
+    FLblDetails.Font.Height := -MulDiv(9, FLastPPI, 72);
+    FLblDetails.Font.Style := [];
+    FLblDetails.Font.Color := AlphaColorToColor(ATokens.Ink);
+    DetailTextStr := '详情：' + AItem.DetailText;
     if AItem.QuoteSource <> '' then
-      DetailTextStr := DetailTextStr + ' (来源: ' + AItem.QuoteSource + ')';
+      DetailTextStr := DetailTextStr + sLineBreak + '引用：' + AItem.QuoteSource;
     FLblDetails.Caption := DetailTextStr;
   end
   else
     FLblDetails.Visible := False;
+
+  RelayoutInnerControls;
 end;
 
 function THbWaterfallCard.GetStateSignal(out AText: string; out AColor: TColor;
@@ -756,11 +871,16 @@ begin
 
   FLblStatus := TLabel.Create(FPnlToolbar);
   FLblStatus.Parent := FPnlToolbar;
+  FLblStatus.Align := alClient;
+  FLblStatus.AlignWithMargins := True;
+  FLblStatus.Margins.SetBounds(Round(12 * (CurrentPPI / 96.0)), 0, Round(8 * (CurrentPPI / 96.0)), 0);
+  FLblStatus.Layout := tlCenter;
   FLblStatus.AutoSize := False;
-  FLblStatus.Left := Round(12 * (CurrentPPI / 96.0));
-  FLblStatus.Top := Round(12 * (CurrentPPI / 96.0));
-  FLblStatus.Width := Round(70 * (CurrentPPI / 96.0));
-  FLblStatus.Height := Round(20 * (CurrentPPI / 96.0));
+  FLblStatus.EllipsisPosition := epEndEllipsis;
+  FLblStatus.Font.Name := THbTheme.Tokens.FontFamily;
+  FLblStatus.Font.Height := -MulDiv(9, Max(96, CurrentPPI), 72);
+  FLblStatus.Font.Style := [fsBold];
+  FLblStatus.Font.Color := AlphaColorToColor(THbTheme.Tokens.Ink);
   FLblStatus.Caption := '瀑布信息流';
   FLblStatus.Transparent := True;
 
@@ -823,8 +943,8 @@ begin
   FBtnOpenLink.Left := Round(12 * (CurrentPPI / 96.0));
   FBtnOpenLink.Top := Round(80 * (CurrentPPI / 96.0));
   FBtnOpenLink.Width := Round(110 * (CurrentPPI / 96.0));
-  FBtnOpenLink.Caption := '🔗 打开链接';
-  FBtnOpenLink.Kind := bkGhost;
+  FBtnOpenLink.Caption := '↗ 打开链接';
+  FBtnOpenLink.Kind := bkSoft;
   FBtnOpenLink.OnClick := OnOpenLinkClick;
   FBtnOpenLink.Visible := False;
 
@@ -833,7 +953,7 @@ begin
   FBtnFullscreen.Left := Round(130 * (CurrentPPI / 96.0));
   FBtnFullscreen.Top := Round(80 * (CurrentPPI / 96.0));
   FBtnFullscreen.Width := Round(110 * (CurrentPPI / 96.0));
-  FBtnFullscreen.Caption := '⛶ 全屏预览';
+  FBtnFullscreen.Caption := '⤢ 全屏预览';
   FBtnFullscreen.Kind := bkGhost;
   FBtnFullscreen.OnClick := OnFullscreenClick;
 
@@ -904,8 +1024,10 @@ begin
     FPnlToolbar.Height := Round(42 * LScale);
 
   if Assigned(FLblStatus) then
-    FLblStatus.SetBounds(Round(12 * LScale), Round(12 * LScale),
-      Round(70 * LScale), Round(20 * LScale));
+  begin
+    FLblStatus.Font.Height := -MulDiv(9, Max(96, ANewPPI), 72);
+    FLblStatus.Margins.SetBounds(Round(12 * LScale), 0, Round(8 * LScale), 0);
+  end;
 
   if Assigned(FBtnModeTime) then
   begin
@@ -955,6 +1077,34 @@ begin
   RebuildLeftRail;
   RebuildWaterfall;
   inherited UpdateDpiMetrics(ANewPPI);
+end;
+
+procedure THbFacetWaterfall.ThemeChanged;
+var
+  Tokens: THbTokens;
+  LInk, LMuted, LSunken: TColor;
+begin
+  Tokens := THbTheme.Tokens;
+  LInk := AlphaColorToColor(Tokens.Ink);
+  LMuted := AlphaColorToColor(Tokens.InkMuted);
+  LSunken := AlphaColorToColor(Tokens.Sunken);
+
+  if Assigned(FLblStatus) then FLblStatus.Font.Color := LInk;
+  if Assigned(FLblInspTitle) then FLblInspTitle.Font.Color := LInk;
+  if Assigned(FLblInspDepth) then FLblInspDepth.Font.Color := LMuted;
+  if Assigned(FLblInspLink) then FLblInspLink.Font.Color := LMuted;
+  if Assigned(FMemoProperties) then
+  begin
+    FMemoProperties.Color := LSunken;
+    FMemoProperties.Font.Color := LInk;
+  end;
+
+  RebuildWaterfall;
+  if Assigned(FPnlLeftRail) then FPnlLeftRail.Invalidate;
+  if Assigned(FPnlToolbar) then FPnlToolbar.Invalidate;
+  if Assigned(FScrollWaterfall) then FScrollWaterfall.Invalidate;
+  if Assigned(FPnlRightInspector) then FPnlRightInspector.Invalidate;
+  inherited ThemeChanged;
 end;
 
 procedure THbFacetWaterfall.SetMode(Value: THbWaterfallMode);

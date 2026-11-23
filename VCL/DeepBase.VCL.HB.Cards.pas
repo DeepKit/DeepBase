@@ -392,10 +392,15 @@ begin
 
   if FKind = ckHero then
   begin
+    // Paint outer corners with parent surface color so rounded corners blend cleanly
+    ParentBg := GetParentSurfaceColor;
+    Canvas.Brush.Color := AlphaColorToColor(ParentBg);
+    Canvas.FillRect(ClientRect);
+
     Graphics := TGPGraphics.Create(Canvas.Handle);
     try
       Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-      RectF := MakeRect(1.0, 1.0, Single(Width - 2), Single(Height - 2));
+      RectF := MakeRect(0.5, 0.5, Max(Single(2.0), Single(Width) - 1.0), Max(Single(2.0), Single(Height) - 1.0));
       Path := CreateRoundRectPath(RectF, RadiusVal);
       try
         GradBrush := TGPLinearGradientBrush.Create(
@@ -539,22 +544,61 @@ var
   ValFont, CapFont, TrendFont: TGPFont;
   StrFmt: TGPStringFormat;
   ValBrush, CapBrush, TrendBrush: TGPSolidBrush;
-  ValColor, TrendColor: TAlphaColor;
+  GradBrush: TGPLinearGradientBrush;
+  ValColor, CapColor, TrendColor: TAlphaColor;
   ValHeight: Single;
   TrendStr: string;
   ValBoundingBox, LayoutRect: TGPRectF;
+  OnHeroCard: Boolean;
 begin
   Tokens := GetTokens;
+  OnHeroCard := (Parent is THbCard) and (THbCard(Parent).Kind = ckHero);
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    EraseBackground(Graphics);
 
-    if FEmphasis = peHero then
-      ValColor := Tokens.Primary
+    if OnHeroCard then
+    begin
+      // Align gradient coordinates with parent Hero card so THbStatBig blends seamlessly
+      GradBrush := TGPLinearGradientBrush.Create(
+        MakeRect(-Single(Left), -Single(Top), Max(Single(1.0), Single(Parent.Width)), Max(Single(1.0), Single(Parent.Height))),
+        ColorToARGB(Tokens.HeroGradFrom),
+        ColorToARGB(Tokens.HeroGradTo),
+        LinearGradientModeForwardDiagonal
+      );
+      try
+        Graphics.FillRectangle(GradBrush, MakeRect(0.0, 0.0, Single(Width), Single(Height)));
+      finally
+        GradBrush.Free;
+      end;
+    end
     else
+      EraseBackground(Graphics);
+
+    if OnHeroCard then
+    begin
+      if RelativeLuminance(Tokens.HeroGradFrom) < 0.35 then
+      begin
+        ValColor := $FFFFFFFF;
+        CapColor := $E6F1F5F9;
+      end
+      else
+      begin
+        ValColor := Tokens.Ink;
+        CapColor := Tokens.InkMuted;
+      end;
+    end
+    else if FEmphasis = peHero then
+    begin
+      ValColor := Tokens.Primary;
+      CapColor := Tokens.InkMuted;
+    end
+    else
+    begin
       ValColor := Tokens.Ink;
+      CapColor := Tokens.InkMuted;
+    end;
 
     FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
     try
@@ -595,7 +639,7 @@ begin
               else
               begin
                 TrendStr := FTrendText;
-                TrendColor := Tokens.InkMuted;
+                TrendColor := CapColor;
               end;
             end;
 
@@ -610,7 +654,7 @@ begin
           end;
 
           // 3. Draw Caption
-          CapBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
+          CapBrush := TGPSolidBrush.Create(ColorToARGB(CapColor));
           try
             Graphics.DrawString(FCaption, -1, CapFont, MakeRect(0.0, ValHeight * 1.1 + ScaleDIP(Tokens.SpaceXS * 0.5), Width, Height - ValHeight * 1.1), StrFmt, CapBrush);
           finally
@@ -888,8 +932,17 @@ begin
           StrFmt.SetAlignment(StringAlignmentCenter);
           StrFmt.SetLineAlignment(StringAlignmentCenter);
 
-          // Avatar Initial Text
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary, Round(255 * AlphaMult)));
+          // Avatar Initial Text (guarantee readable contrast on pastel seed circle)
+          var SeedBg := GetSeedColor(FAvatarSeed);
+          var AvInk: TAlphaColor := Tokens.Primary;
+          if CalculateContrastRatio(AvInk, SeedBg) < 4.5 then
+          begin
+            if RelativeLuminance(SeedBg) > 0.5 then
+              AvInk := $FF1E293B
+            else
+              AvInk := $FFFFFFFF;
+          end;
+          TextBrush := TGPSolidBrush.Create(ColorToARGB(AvInk, Round(255 * AlphaMult)));
           try
             var Initial := FTitle;
             if Initial.Length > 0 then Initial := Initial.Substring(0, 1);
@@ -898,32 +951,95 @@ begin
             TextBrush.Free;
           end;
 
-          // 3. Draw Title Text
-          StrFmt.SetAlignment(StringAlignmentNear);
+          // 3. Draw Title Text & Badge 1 dynamically measured so they never collide at any DPI
           var ContentX := AvRect.X + AvSize + ScaleDIP(Tokens.SpaceM);
+          var MaxContentRight := Single(Width) - ScaleDIP(198);
+          var TitleTop := ScaleDIP(Tokens.SpaceS);
+          var TitleH := ScaleDIP(20);
+          var BadgeW: Single := 0.0;
+          var BadgeH := ScaleDIP(18);
+          var BadgeBox, TitleBox: TGPRectF;
+
+          StrFmt.SetAlignment(StringAlignmentNear);
+          StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+          StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
+
+          if FBadge1Text <> '' then
+          begin
+            Graphics.MeasureString(FBadge1Text, Length(FBadge1Text), SubFont,
+              MakeRect(0.0, 0.0, ScaleDIP(160), BadgeH), StrFmt, BadgeBox);
+            BadgeW := Max(ScaleDIP(42), BadgeBox.Width + ScaleDIP(14));
+          end;
+
+          var MaxTitleW := MaxContentRight - ContentX;
+          if BadgeW > 0 then
+            MaxTitleW := MaxTitleW - BadgeW - ScaleDIP(10);
+          if MaxTitleW < ScaleDIP(60) then
+            MaxTitleW := ScaleDIP(60);
+
+          Graphics.MeasureString(FTitle, Length(FTitle), TitleFont,
+            MakeRect(0.0, 0.0, MaxTitleW, TitleH), StrFmt, TitleBox);
+          var DrawTitleW := Min(MaxTitleW, TitleBox.Width + ScaleDIP(4));
+
           TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink, Round(255 * AlphaMult)));
           try
-            Graphics.DrawString(FTitle, -1, TitleFont, MakeRect(ContentX, ScaleDIP(Tokens.SpaceS), ScaleDIP(120), ScaleDIP(18)), StrFmt, TextBrush);
+            Graphics.DrawString(FTitle, Length(FTitle), TitleFont,
+              MakeRect(ContentX, TitleTop, DrawTitleW, TitleH), StrFmt, TextBrush);
           finally
             TextBrush.Free;
           end;
 
-          // 4. Draw Badge 1 (if present)
+          // 4. Draw Badge 1 (positioned immediately after measured title width, honoring FBadge1Tone)
           if FBadge1Text <> '' then
           begin
-            var BadgeRect := MakeRect(ContentX + ScaleDIP(50), ScaleDIP(Tokens.SpaceS), ScaleDIP(60), ScaleDIP(16));
-            var BadgePath := CreateRoundRectPath(BadgeRect, ScaleDIP(Tokens.SpaceXS));
+            var IsDarkTheme := RelativeLuminance(Tokens.Surface) < 0.25;
+            var BadgeAccent, BadgeBg: TAlphaColor;
+            var BadgeBgAlpha: Byte;
+            case FBadge1Tone of
+              btBrand, btChange:
+                begin
+                  BadgeAccent := Tokens.Primary;
+                  if IsDarkTheme then begin BadgeBg := Tokens.Primary; BadgeBgAlpha := 48; end
+                  else begin BadgeBg := Tokens.Soft; BadgeBgAlpha := 255; end;
+                end;
+              btSuccess:
+                begin
+                  BadgeAccent := Tokens.Success;
+                  if IsDarkTheme then begin BadgeBg := Tokens.Success; BadgeBgAlpha := 48; end
+                  else begin BadgeBg := Tokens.SuccessSoft; BadgeBgAlpha := 255; end;
+                end;
+              btWarning, btUnresolved:
+                begin
+                  BadgeAccent := Tokens.Warning;
+                  if IsDarkTheme then begin BadgeBg := Tokens.Warning; BadgeBgAlpha := 48; end
+                  else begin BadgeBg := Tokens.WarningSoft; BadgeBgAlpha := 255; end;
+                end;
+              btDanger:
+                begin
+                  BadgeAccent := Tokens.Danger;
+                  if IsDarkTheme then begin BadgeBg := Tokens.Danger; BadgeBgAlpha := 48; end
+                  else begin BadgeBg := Tokens.DangerSoft; BadgeBgAlpha := 255; end;
+                end;
+            else
+              BadgeAccent := Tokens.InkMuted;
+              BadgeBg := Tokens.Soft;
+              BadgeBgAlpha := 255;
+            end;
+
+            var BadgeX := ContentX + DrawTitleW + ScaleDIP(8);
+            var BadgeRect := MakeRect(BadgeX, TitleTop + (TitleH - BadgeH) * 0.5, BadgeW, BadgeH);
+            var BadgePath := CreateRoundRectPath(BadgeRect, ScaleDIP(4));
             try
-              Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.DangerSoft, Round(255 * AlphaMult)));
+              Brush := TGPSolidBrush.Create(ColorToARGB(BadgeBg, Round(BadgeBgAlpha * AlphaMult)));
               try Graphics.FillPath(Brush, BadgePath); finally Brush.Free; end;
             finally
               BadgePath.Free;
             end;
 
             StrFmt.SetAlignment(StringAlignmentCenter);
-            TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Danger, Round(255 * AlphaMult)));
+            TextBrush := TGPSolidBrush.Create(ColorToARGB(BadgeAccent, Round(255 * AlphaMult)));
             try
-              Graphics.DrawString(FBadge1Text, -1, SubFont, BadgeRect, StrFmt, TextBrush);
+              Graphics.DrawString(FBadge1Text, Length(FBadge1Text), SubFont, BadgeRect, StrFmt, TextBrush);
             finally
               TextBrush.Free;
             end;
@@ -933,7 +1049,9 @@ begin
           StrFmt.SetAlignment(StringAlignmentNear);
           TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted, Round(255 * AlphaMult)));
           try
-            Graphics.DrawString(FContextText, -1, SubFont, MakeRect(ContentX, ScaleDIP(Tokens.SpaceL + Tokens.SpaceS * 0.75), Width - ContentX - ScaleDIP(195), ScaleDIP(20)), StrFmt, TextBrush);
+            var SubTop := TitleTop + TitleH + ScaleDIP(4);
+            Graphics.DrawString(FContextText, Length(FContextText), SubFont,
+              MakeRect(ContentX, SubTop, Max(ScaleDIP(80), MaxContentRight - ContentX), ScaleDIP(20)), StrFmt, TextBrush);
           finally
             TextBrush.Free;
           end;

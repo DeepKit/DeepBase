@@ -65,6 +65,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    function GetSurfaceColor: TAlphaColor; override;
 
     procedure FadeIn(ADurationMs: Integer = 150);
     procedure FadeOut(ADurationMs: Integer = 150);
@@ -157,6 +158,11 @@ procedure THbGlassPanel.SetOpacity(Value: Single);
 begin
   FOpacity := EnsureRange(Value, 0.0, 1.0);
   Invalidate;
+end;
+
+function THbGlassPanel.GetSurfaceColor: TAlphaColor;
+begin
+  Result := GetTokens.Surface;
 end;
 
 function THbGlassPanel.GetShadowOffset: Single;

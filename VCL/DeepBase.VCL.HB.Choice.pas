@@ -120,6 +120,8 @@ type
     procedure WMSetFocus(var Message: TWMSetFocus); message WM_SETFOCUS;
     procedure WMKillFocus(var Message: TWMKillFocus); message WM_KILLFOCUS;
     procedure Resize; override;
+    procedure UpdateDpiMetrics(ANewPPI: Integer); override;
+    procedure ThemeChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -303,6 +305,30 @@ begin
   Invalidate;
 end;
 
+procedure THbChoiceDeck.UpdateDpiMetrics(ANewPPI: Integer);
+begin
+  FItemHeight := Max(36, Round(46.0 * Max(96, ANewPPI) / 96.0));
+  FItemSpacing := Max(4, Round(7.0 * Max(96, ANewPPI) / 96.0));
+  if FState = csFreeInput then
+    UpdateInlineEditLayout;
+  inherited UpdateDpiMetrics(ANewPPI);
+end;
+
+procedure THbChoiceDeck.ThemeChanged;
+var
+  Tokens: THbTokens;
+begin
+  Tokens := GetTokens;
+  if Assigned(FInlineEdit) then
+  begin
+    FInlineEdit.Color := AlphaColorToColor(Tokens.SurfaceAlt);
+    FInlineEdit.Font.Color := AlphaColorToColor(Tokens.Ink);
+    FInlineEdit.Font.Name := Tokens.FontFamily;
+    FInlineEdit.Font.Height := -MulDiv(9, Max(96, GetControlPPI), 72);
+  end;
+  inherited ThemeChanged;
+end;
+
 procedure THbChoiceDeck.Clear;
 begin
   FItems.Clear;
@@ -449,11 +475,11 @@ end;
 
 procedure THbChoiceDeck.AddStandardControls(AHasRegenerate, AHasInput, AHasBack: Boolean);
 begin
-  if AHasRegenerate then
+  if AHasRegenerate and (IndexOfKey(8) < 0) then
     AddOption(8, GetDefaultKeyLabel(8), '在当前上下文换一组候选');
-  if AHasInput then
+  if AHasInput and (IndexOfKey(9) < 0) then
     AddOption(9, GetDefaultKeyLabel(9), '手动输入或打破预设框架');
-  if AHasBack then
+  if AHasBack and (IndexOfKey(0) < 0) then
     AddOption(0, GetDefaultKeyLabel(0), '返回上一步');
 end;
 
@@ -762,14 +788,20 @@ end;
 procedure THbChoiceDeck.UpdateInlineEditLayout;
 var
   HdrH, Y, InputW: Integer;
+  Tokens: THbTokens;
 begin
+  Tokens := GetTokens;
   HdrH := GetHeaderHeight;
-  Y := HdrH + ScalePixels(8);
-  InputW := Width - ScalePixels(170);
+  Y := HdrH + ScalePixels(6);
+  InputW := Max(ScalePixels(100), Width - ScalePixels(170));
 
-  FInlineEdit.SetBounds(ScalePixels(12), Y, InputW, ScalePixels(32));
-  FBtnSubmit.SetBounds(ScalePixels(16) + InputW, Y, ScalePixels(68), ScalePixels(32));
-  FBtnCancel.SetBounds(ScalePixels(90) + InputW, Y, ScalePixels(68), ScalePixels(32));
+  FInlineEdit.Color := AlphaColorToColor(Tokens.SurfaceAlt);
+  FInlineEdit.Font.Color := AlphaColorToColor(Tokens.Ink);
+  FInlineEdit.Font.Name := Tokens.FontFamily;
+  FInlineEdit.Font.Height := -MulDiv(9, Max(96, GetControlPPI), 72);
+  FInlineEdit.SetBounds(ScalePixels(10), Y, InputW, ScalePixels(30));
+  FBtnSubmit.SetBounds(ScalePixels(16) + InputW, Y, ScalePixels(68), ScalePixels(30));
+  FBtnCancel.SetBounds(ScalePixels(90) + InputW, Y, ScalePixels(68), ScalePixels(30));
 end;
 
 procedure THbChoiceDeck.OnInlineEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -804,6 +836,9 @@ begin
     Exit(Rect(0, 0, 0, 0));
 
   HdrH := GetHeaderHeight;
+  // Reserve dedicated vertical slot for inline edit bar so it never obscures option #1
+  if FState = csFreeInput then
+    Inc(HdrH, ScalePixels(40));
 
   case FLayoutMode of
     clmDeck:
@@ -1080,8 +1115,8 @@ begin
     begin
       FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
       try
-        TitleFont := TGPFont.Create(FontFam, Tokens.SizeM, FontStyleBold, UnitPoint);
-        StepFont := TGPFont.Create(FontFam, Tokens.SizeS, FontStyleRegular, UnitPoint);
+        TitleFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
+        StepFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeXS), FontStyleRegular, UnitPixel);
         FormatLeft := TGPStringFormat.Create;
         FormatLeft.SetAlignment(StringAlignmentNear);
         FormatLeft.SetLineAlignment(StringAlignmentCenter);
@@ -1159,14 +1194,15 @@ var
 begin
   FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
   try
-    MainFont := TGPFont.Create(FontFam, Tokens.SizeM, FontStyleRegular, UnitPoint);
-    KeyFont := TGPFont.Create(FontFam, Tokens.SizeM, FontStyleBold, UnitPoint);
-    DescFont := TGPFont.Create(FontFam, Tokens.SizeS, FontStyleRegular, UnitPoint);
-    BadgeFont := TGPFont.Create(FontFam, Tokens.SizeXS, FontStyleBold, UnitPoint);
+    MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
+    KeyFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
+    DescFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeXS * 0.92), FontStyleRegular, UnitPixel);
+    BadgeFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeXS * 0.9), FontStyleBold, UnitPixel);
     FormatLeft := TGPStringFormat.Create;
     FormatLeft.SetAlignment(StringAlignmentNear);
     FormatLeft.SetLineAlignment(StringAlignmentCenter);
     FormatLeft.SetFormatFlags(StringFormatFlagsNoWrap);
+    FormatLeft.SetTrimming(StringTrimmingEllipsisCharacter);
 
     FormatCenter := TGPStringFormat.Create;
     FormatCenter.SetAlignment(StringAlignmentCenter);
@@ -1260,9 +1296,13 @@ begin
         end;
 
         // Key Badge [1..7, 8, 9, 0] or Checkbox badge in multi-choice
+        var BadgeTextColor := AccentColor;
+        if CalculateContrastRatio(BadgeTextColor, Tokens.Surface) < 4.2 then
+          BadgeTextColor := Tokens.Ink;
+
         BadgeBox := MakeRect(ItemBox.X + ScaleDIP(8),
-                             ItemBox.Y + (ItemBox.Height - ScaleDIP(28)) * 0.5,
-                             ScaleDIP(32), ScaleDIP(28));
+                             ItemBox.Y + (ItemBox.Height - ScaleDIP(26)) * 0.5,
+                             ScaleDIP(28), ScaleDIP(26));
         BadgePath := CreateRoundRectPath(BadgeBox, ScaleDIP(Tokens.RadiusS));
         try
           if (FCardinality = ecMultiple) and (Item.Kind = ckOption) then
@@ -1301,7 +1341,7 @@ begin
               end;
 
               KeyStr := IntToStr(Item.Key);
-              TextBrush := TGPSolidBrush.Create(ColorToARGB(AccentColor, Round(255 * DimAlphaFactor)));
+              TextBrush := TGPSolidBrush.Create(ColorToARGB(BadgeTextColor, Round(255 * DimAlphaFactor)));
               try
                 Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox, FormatCenter, TextBrush);
               finally
@@ -1326,7 +1366,7 @@ begin
             end;
 
             KeyStr := IntToStr(Item.Key);
-            TextBrush := TGPSolidBrush.Create(ColorToARGB(AccentColor, Round(255 * DimAlphaFactor)));
+            TextBrush := TGPSolidBrush.Create(ColorToARGB(BadgeTextColor, Round(255 * DimAlphaFactor)));
             try
               Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox, FormatCenter, TextBrush);
             finally
@@ -1337,19 +1377,22 @@ begin
           BadgePath.Free;
         end;
 
-        // Text & Description
-        var TextLeft := ItemBox.X + ScaleDIP(48);
+        // Text & Description (clean vertical proportions for crisp readability at any DPI)
+        var TextLeft := ItemBox.X + ScaleDIP(46);
         var TextRight := ItemBox.Width - ScaleDIP(56);
         if Item.IsRecommended then
-          TextRight := TextRight - ScaleDIP(60);
+          TextRight := TextRight - ScaleDIP(58);
+        if TextRight < ScaleDIP(60) then
+          TextRight := ScaleDIP(60);
 
         var TextRect := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(4), TextRight, ItemBox.Height - ScaleDIP(8));
         TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink, Round(255 * DimAlphaFactor)));
         try
           if Item.Description <> '' then
           begin
-            var TitleR := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(5), TextRight, ScaleDIP(18));
-            var DescR := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(23), TextRight, ScaleDIP(16));
+            var HalfH := (ItemBox.Height - ScaleDIP(8)) * 0.52;
+            var TitleR := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(4), TextRight, HalfH);
+            var DescR := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(4) + HalfH, TextRight, ItemBox.Height - ScaleDIP(8) - HalfH);
 
             Graphics.DrawString(PWideChar(Item.Text), Length(Item.Text), MainFont, TitleR, FormatLeft, TextBrush);
 
@@ -1431,7 +1474,7 @@ var
 begin
   FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
   try
-    MainFont := TGPFont.Create(FontFam, Tokens.SizeS, FontStyleBold, UnitPoint);
+    MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
     FormatCenter := TGPStringFormat.Create;
     FormatCenter.SetAlignment(StringAlignmentCenter);
     FormatCenter.SetLineAlignment(StringAlignmentCenter);
@@ -1522,8 +1565,8 @@ var
 begin
   FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
   try
-    MainFont := TGPFont.Create(FontFam, Tokens.SizeM, FontStyleRegular, UnitPoint);
-    KeyFont := TGPFont.Create(FontFam, Tokens.SizeM, FontStyleBold, UnitPoint);
+    MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
+    KeyFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
     FormatLeft := TGPStringFormat.Create;
     FormatLeft.SetAlignment(StringAlignmentNear);
     FormatLeft.SetLineAlignment(StringAlignmentCenter);
@@ -1597,7 +1640,7 @@ var
 begin
   FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
   try
-    MainFont := TGPFont.Create(FontFam, Tokens.SizeS, FontStyleBold, UnitPoint);
+    MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
     FormatCenter := TGPStringFormat.Create;
     FormatCenter.SetAlignment(StringAlignmentCenter);
     FormatCenter.SetLineAlignment(StringAlignmentCenter);

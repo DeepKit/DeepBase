@@ -126,6 +126,7 @@ type
     function ScalePixels(AValue: Single): Integer; virtual;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure UpdateDpiMetrics(ANewPPI: Integer); virtual;
+    procedure ThemeChanged; virtual;
     function GetControlPPI: Integer; virtual;
     property HoverProgress: Single read FHoverProgress;
 
@@ -798,9 +799,14 @@ begin
   inherited Destroy;
 end;
 
-procedure THbCustomControl.OnThemeChangedNotification(Sender: TObject);
+procedure THbCustomControl.ThemeChanged;
 begin
   Invalidate;
+end;
+
+procedure THbCustomControl.OnThemeChangedNotification(Sender: TObject);
+begin
+  ThemeChanged;
 end;
 
 procedure THbCustomControl.WMEraseBkgnd(var Message: TWMEraseBkgnd);
@@ -810,7 +816,7 @@ end;
 
 procedure THbCustomControl.WMHbThemeChanged(var Message: TMessage);
 begin
-  Invalidate;
+  ThemeChanged;
 end;
 
 procedure THbCustomControl.CMMouseEnter(var Message: TMessage);
@@ -2013,24 +2019,38 @@ begin
     RectF := MakeRect(1.0, 1.0, Width - 2.0, Height - 2.0);
 
     // Draw Circular Base
-    Brush := TGPSolidBrush.Create(ColorToARGB(GetSeedColor(FSeed)));
+    var SeedBg := GetSeedColor(FSeed);
+    Brush := TGPSolidBrush.Create(ColorToARGB(SeedBg));
     try
       Graphics.FillEllipse(Brush, RectF);
     finally
       Brush.Free;
     end;
 
-    // Draw Initials
+    // Draw Initials (Width/Height are already DPI-scaled pixels; do not re-scale via ScaleDIP)
     FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
     try
-      Font := TGPFont.Create(FontFamily, ScaleDIP(Width * 0.42), FontStyleBold, UnitPixel);
+      var AvDiameter := Single(Min(Width, Height)) - 2.0;
+      var FontPx := Max(9.0, AvDiameter * 0.42);
+      if Length(FInitials) > 1 then
+        FontPx := Max(8.0, AvDiameter * 0.34);
+      Font := TGPFont.Create(FontFamily, FontPx, FontStyleBold, UnitPixel);
       try
         StrFmt := TGPStringFormat.Create;
         try
           StrFmt.SetAlignment(StringAlignmentCenter);
           StrFmt.SetLineAlignment(StringAlignmentCenter);
 
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
+          var TextColor: TAlphaColor := Tokens.Primary;
+          if CalculateContrastRatio(TextColor, SeedBg) < 4.5 then
+          begin
+            if RelativeLuminance(SeedBg) > 0.5 then
+              TextColor := $FF1E293B
+            else
+              TextColor := $FFFFFFFF;
+          end;
+
+          TextBrush := TGPSolidBrush.Create(ColorToARGB(TextColor));
           try Graphics.DrawString(FInitials, -1, Font, RectF, StrFmt, TextBrush); finally TextBrush.Free; end;
         finally
           StrFmt.Free;
@@ -2632,10 +2652,15 @@ begin
           else
             TitleText := FTitle;
 
+          StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+          StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
+          var TitleW := Single(Width);
+          if FTrailingLink <> '' then
+            TitleW := Single(Width) * 0.72;
           TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
           try
             StrFmt.SetAlignment(StringAlignmentNear);
-            Graphics.DrawString(TitleText, -1, Font, MakeRect(0.0, 0.0, Width * 0.6, Height), StrFmt, TextBrush);
+            Graphics.DrawString(TitleText, -1, Font, MakeRect(0.0, 0.0, TitleW, Single(Height)), StrFmt, TextBrush);
           finally
             TextBrush.Free;
           end;

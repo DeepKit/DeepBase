@@ -155,6 +155,7 @@ type
     procedure DrawStatusShapeDC(DC: HDC; AShape: THbStatusShape; ATone: THbBadgeTone;
       const ARect: TRect);
     procedure UpdateDpiMetrics(ANewPPI: Integer); override;
+    procedure ThemeChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -342,8 +343,13 @@ begin
 
   FLblBatchStats := TLabel.Create(FPnlBatchBar);
   FLblBatchStats.Align := alLeft;
-  FLblBatchStats.Caption := '  已选中 0 项:';
+  FLblBatchStats.Layout := tlCenter;
+  FLblBatchStats.AlignWithMargins := True;
+  FLblBatchStats.Margins.SetBounds(ScalePixels(10), 0, ScalePixels(12), 0);
+  FLblBatchStats.Caption := '已选中 0 项:';
+  FLblBatchStats.Font.Name := THbTheme.Tokens.FontFamily;
   FLblBatchStats.Font.Style := [fsBold];
+  FLblBatchStats.Font.Height := -MulDiv(9, Max(96, CurrentPPI), 72);
   FLblBatchStats.Parent := FPnlBatchBar;
   if Assigned(FLblBatchStats) then
   begin
@@ -355,7 +361,9 @@ begin
 
   FBtnSelectAll := THbButton.Create(FPnlBatchBar);
   FBtnSelectAll.Align := alRight;
-  FBtnSelectAll.Width := 90;
+  FBtnSelectAll.AlignWithMargins := True;
+  FBtnSelectAll.Margins.SetBounds(ScalePixels(6), ScalePixels(6), ScalePixels(10), ScalePixels(6));
+  FBtnSelectAll.Width := ScalePixels(100);
   FBtnSelectAll.Caption := '全选/反选';
   FBtnSelectAll.Kind := bkSoft;
   FBtnSelectAll.OnClick := OnSelectAllClick;
@@ -525,13 +533,42 @@ begin
 end;
 
 procedure THbVirtualList.UpdateDpiMetrics(ANewPPI: Integer);
+var
+  LScale: Double;
+  Btn: THbButton;
+  I: Integer;
 begin
+  LScale := Max(96, ANewPPI) / 96.0;
   RecalculateRowHeight;
   ReleaseGdiResources;
   if Assigned(FPnlBatchBar) then
-    FPnlBatchBar.Height := Max(36, Round(44.0 * ANewPPI / 96.0));
+    FPnlBatchBar.Height := Max(36, Round(46.0 * LScale));
+  if Assigned(FLblBatchStats) then
+  begin
+    FLblBatchStats.Font.Height := -MulDiv(9, Max(96, ANewPPI), 72);
+    FLblBatchStats.Margins.SetBounds(Round(10 * LScale), 0, Round(12 * LScale), 0);
+  end;
+  if Assigned(FBtnSelectAll) then
+  begin
+    FBtnSelectAll.Width := Round(100 * LScale);
+    FBtnSelectAll.Margins.SetBounds(Round(6 * LScale), Round(6 * LScale), Round(10 * LScale), Round(6 * LScale));
+  end;
+  for I := 0 to FBatchActionButtons.Count - 1 do
+  begin
+    Btn := FBatchActionButtons[I];
+    Btn.Margins.SetBounds(Round(4 * LScale), Round(6 * LScale), Round(4 * LScale), Round(6 * LScale));
+    if I < FBatchActions.Count then
+      Btn.Width := Max(Round(96 * LScale), Round((Length(FBatchActions[I].Caption) * 14 + 34) * LScale));
+  end;
   UpdateScrollBars;
   inherited UpdateDpiMetrics(ANewPPI);
+end;
+
+procedure THbVirtualList.ThemeChanged;
+begin
+  ReleaseGdiResources;
+  UpdateBatchBar;
+  inherited ThemeChanged;
 end;
 
 procedure THbVirtualList.SetDensity(Value: THbListDensity);
@@ -631,12 +668,18 @@ begin
     Btn.Free;
   FBatchActionButtons.Clear;
 
+  if Assigned(FLblBatchStats) then
+    FLblBatchStats.Left := 0;
+
   for I := 0 to FBatchActions.Count - 1 do
   begin
     Act := FBatchActions[I];
     Btn := THbButton.Create(FPnlBatchBar);
     Btn.Align := alLeft;
-    Btn.Width := 110;
+    Btn.AlignWithMargins := True;
+    Btn.Margins.SetBounds(ScalePixels(4), ScalePixels(6), ScalePixels(4), ScalePixels(6));
+    Btn.Width := Max(ScalePixels(96), ScalePixels(Length(Act.Caption) * 14 + 34));
+    Btn.Left := 10000 + I;
     Btn.Caption := Act.Caption;
     case Act.Tone of
       btBrand, btChange: Btn.Kind := bkPrimary;
@@ -1933,22 +1976,37 @@ begin
         else
           VisRows[VisCount].IsSel := False;
         VisRows[VisCount].IsFoc := (I = FFocusedIndex);
-        RowRect := Rect(6, CurY, Width - 6, CurY + FRowHeight - 2);
+        var PadX := ScalePixels(6);
+        var GapY := Max(2, ScalePixels(3));
+        var ChkSz := ScalePixels(15);
+        var ShpSz := ScalePixels(10);
+        var ActReserve: Integer;
+        if Length(Item.Actions) > 0 then
+          ActReserve := Length(Item.Actions) * ScalePixels(78) + ScalePixels(14)
+        else if FDefaultItemActions.Count > 0 then
+          ActReserve := FDefaultItemActions.Count * ScalePixels(78) + ScalePixels(14)
+        else
+          ActReserve := ScalePixels(12);
+
+        RowRect := Rect(PadX, CurY, Width - PadX, CurY + FRowHeight - GapY);
         VisRows[VisCount].RowRect := RowRect;
-        CheckRect := Rect(RowRect.Left + 8, RowRect.Top + (FRowHeight - 14) div 2,
-                          RowRect.Left + 22, RowRect.Top + (FRowHeight - 14) div 2 + 14);
+        var RowInnerH := Max(1, RowRect.Height);
+        CheckRect := Rect(RowRect.Left + ScalePixels(10), RowRect.Top + (RowInnerH - ChkSz) div 2,
+                          RowRect.Left + ScalePixels(10) + ChkSz, RowRect.Top + (RowInnerH - ChkSz) div 2 + ChkSz);
         VisRows[VisCount].CheckRect := CheckRect;
         if Item.StatusShape <> ssNone then
         begin
-          ShapeRect := Rect(CheckRect.Right + 8, RowRect.Top + (FRowHeight - 10) div 2,
-                            CheckRect.Right + 18, RowRect.Top + (FRowHeight - 10) div 2 + 10);
+          ShapeRect := Rect(CheckRect.Right + ScalePixels(8), RowRect.Top + (RowInnerH - ShpSz) div 2,
+                            CheckRect.Right + ScalePixels(8) + ShpSz, RowRect.Top + (RowInnerH - ShpSz) div 2 + ShpSz);
           VisRows[VisCount].ShapeRect := ShapeRect;
-          VisRows[VisCount].TextRect := Rect(ShapeRect.Right + 8, RowRect.Top + 4, RowRect.Right - 160, RowRect.Bottom - 4);
+          VisRows[VisCount].TextRect := Rect(ShapeRect.Right + ScalePixels(10), RowRect.Top + ScalePixels(2),
+                                             Max(ShapeRect.Right + ScalePixels(40), RowRect.Right - ActReserve), RowRect.Bottom - ScalePixels(2));
         end
         else
         begin
           VisRows[VisCount].ShapeRect := Rect(0, 0, 0, 0);
-          VisRows[VisCount].TextRect := Rect(CheckRect.Right + 8, RowRect.Top + 4, RowRect.Right - 160, RowRect.Bottom - 4);
+          VisRows[VisCount].TextRect := Rect(CheckRect.Right + ScalePixels(10), RowRect.Top + ScalePixels(2),
+                                             Max(CheckRect.Right + ScalePixels(40), RowRect.Right - ActReserve), RowRect.Bottom - ScalePixels(2));
         end;
         Inc(VisCount);
       end;
@@ -2050,10 +2108,11 @@ begin
       begin
         if VisRows[K].IsSel then
         begin
+          var CR := VisRows[K].CheckRect;
           var Pts: array[0..2] of TPoint;
-          Pts[0] := Point(VisRows[K].CheckRect.Left + 3, VisRows[K].CheckRect.Top + 7);
-          Pts[1] := Point(VisRows[K].CheckRect.Left + 6, VisRows[K].CheckRect.Top + 10);
-          Pts[2] := Point(VisRows[K].CheckRect.Left + 11, VisRows[K].CheckRect.Top + 4);
+          Pts[0] := Point(CR.Left + MulDiv(CR.Width, 22, 100), CR.Top + MulDiv(CR.Height, 50, 100));
+          Pts[1] := Point(CR.Left + MulDiv(CR.Width, 44, 100), CR.Top + MulDiv(CR.Height, 72, 100));
+          Pts[2] := Point(CR.Left + MulDiv(CR.Width, 80, 100), CR.Top + MulDiv(CR.Height, 28, 100));
           Polyline(DC, Pts[0], 3);
         end;
       end;
@@ -2098,40 +2157,64 @@ begin
       end;
     end;
 
-    // Phase 5 (Batched): Titles
+    // Compute DPI-aware line Y offsets strictly from logical density (never raw physical FRowHeight >= 50)
+    var DipRowH := MulDiv(FRowHeight, 96, Max(96, CurrentPPI));
+    var TitleYOffset, SummaryYOffset, TagsYOffset: Integer;
+    var ShowSummary, ShowTags: Boolean;
+    var BoldTm, SmallTm: TTextMetricW;
     SelectObject(DC, FHFontBold);
-    SetTextColor(DC, ColInk);
-    for K := 0 to VisCount - 1 do
+    GetTextMetricsW(DC, BoldTm);
+    SelectObject(DC, FHFontSmall);
+    GetTextMetricsW(DC, SmallTm);
+
+    if (FDensity = ldComfort) or (DipRowH >= 60) then
     begin
-      ExtTextOutW(DC, VisRows[K].TextRect.Left, VisRows[K].TextRect.Top + 2, 0, nil,
-        PWideChar(VisRows[K].Title), Length(VisRows[K].Title), nil);
+      ShowSummary := True;
+      ShowTags := True;
+      TitleYOffset := ScalePixels(5);
+      SummaryYOffset := TitleYOffset + BoldTm.tmHeight + ScalePixels(3);
+      TagsYOffset := SummaryYOffset + SmallTm.tmHeight + ScalePixels(3);
+    end
+    else if (FDensity = ldStandard) or (DipRowH >= 34) then
+    begin
+      ShowSummary := True;
+      ShowTags := False;
+      var PairH := BoldTm.tmHeight + SmallTm.tmHeight + ScalePixels(1);
+      TitleYOffset := Max(ScalePixels(1), (FRowHeight - ScalePixels(4) - PairH) div 2);
+      SummaryYOffset := TitleYOffset + BoldTm.tmHeight + ScalePixels(1);
+      TagsYOffset := 0;
+    end
+    else
+    begin
+      ShowSummary := False;
+      ShowTags := False;
+      TitleYOffset := Max(0, (FRowHeight - ScalePixels(4) - BoldTm.tmHeight) div 2);
+      SummaryYOffset := 0;
+      TagsYOffset := 0;
     end;
 
-    // Phase 5b (Batched): Status Badges
-    var LastTitleLen := -1;
+    // Phase 5 (Batched): Titles + inline Status Badges (measured per-row, clipped inside TextRect)
     var LastBadgeRaw := '';
     var CachedBadgeStr := '';
-    var LastTone: Integer := -1;
+    var BadgeGap := ScalePixels(8);
     for K := 0 to VisCount - 1 do
     begin
+      var ClipR := VisRows[K].TextRect;
+      var TitleY := VisRows[K].TextRect.Top + TitleYOffset;
+      SelectObject(DC, FHFontBold);
+      SetTextColor(DC, ColInk);
+      ExtTextOutW(DC, ClipR.Left, TitleY, ETO_CLIPPED, @ClipR,
+        PWideChar(VisRows[K].Title), Length(VisRows[K].Title), nil);
+
       if VisRows[K].StatusText <> '' then
       begin
-        if Ord(VisRows[K].StatusTone) <> LastTone then
-        begin
-          LastTone := Ord(VisRows[K].StatusTone);
-          case VisRows[K].StatusTone of
-            btSuccess: StatusColor := ColSuccess;
-            btDanger:  StatusColor := ColDanger;
-            btWarning: StatusColor := ColWarning;
-          else
-            StatusColor := ColPrimary;
-          end;
-          SetTextColor(DC, StatusColor);
-        end;
-        if Length(VisRows[K].Title) <> LastTitleLen then
-        begin
-          GetTextExtentPoint32W(DC, PWideChar(VisRows[K].Title), Length(VisRows[K].Title), Sz);
-          LastTitleLen := Length(VisRows[K].Title);
+        GetTextExtentPoint32W(DC, PWideChar(VisRows[K].Title), Length(VisRows[K].Title), Sz);
+        case VisRows[K].StatusTone of
+          btSuccess: StatusColor := ColSuccess;
+          btDanger:  StatusColor := ColDanger;
+          btWarning: StatusColor := ColWarning;
+        else
+          StatusColor := ColPrimary;
         end;
         if VisRows[K].StatusText = LastBadgeRaw then
           StatusStr := CachedBadgeStr
@@ -2141,54 +2224,55 @@ begin
           CachedBadgeStr := '[' + LastBadgeRaw + ']';
           StatusStr := CachedBadgeStr;
         end;
-        ExtTextOutW(DC, VisRows[K].TextRect.Left + Sz.cx + 8, VisRows[K].TextRect.Top + 3, 0, nil,
-          PWideChar(StatusStr), Length(StatusStr), nil);
+        var BadgeX := ClipR.Left + Sz.cx + BadgeGap;
+        if BadgeX < ClipR.Right - ScalePixels(24) then
+        begin
+          SelectObject(DC, FHFontSmallBold);
+          SetTextColor(DC, StatusColor);
+          ExtTextOutW(DC, BadgeX, TitleY + Max(0, (BoldTm.tmHeight - SmallTm.tmHeight) div 2), ETO_CLIPPED, @ClipR,
+            PWideChar(StatusStr), Length(StatusStr), nil);
+        end;
       end;
     end;
 
-    // Phase 6: Secondary text (Comfort / Standard density)
-    if (FDensity = ldComfort) or (FRowHeight >= 50) then
+    // Phase 6: Secondary text (Summary & Tags with guaranteed non-overlapping DPI vertical spacing)
+    if ShowSummary then
     begin
       SelectObject(DC, FHFontSmall);
       for K := 0 to VisCount - 1 do
       begin
-        SetTextColor(DC, ColInkMuted);
-        ExtTextOutW(DC, VisRows[K].TextRect.Left, VisRows[K].TextRect.Top + 20, 0, nil,
-          PWideChar(VisRows[K].SummaryLine1), Length(VisRows[K].SummaryLine1), nil);
-
-        if Length(VisRows[K].Tags) > 0 then
+        var ClipR := VisRows[K].TextRect;
+        if VisRows[K].SummaryLine1 <> '' then
         begin
-          TagX := VisRows[K].TextRect.Left;
+          SetTextColor(DC, ColInkMuted);
+          ExtTextOutW(DC, ClipR.Left, VisRows[K].TextRect.Top + SummaryYOffset, ETO_CLIPPED, @ClipR,
+            PWideChar(VisRows[K].SummaryLine1), Length(VisRows[K].SummaryLine1), nil);
+        end;
+
+        if ShowTags and (Length(VisRows[K].Tags) > 0) then
+        begin
+          TagX := ClipR.Left;
           SetTextColor(DC, ColInfo);
           for TIdx := 0 to High(VisRows[K].Tags) do
           begin
-            if TagX > VisRows[K].RowRect.Right - 180 then
+            if TagX > ClipR.Right - ScalePixels(36) then
               Break;
             TagStr := '#' + VisRows[K].Tags[TIdx];
-            ExtTextOutW(DC, TagX, VisRows[K].TextRect.Top + 36, 0, nil, PWideChar(TagStr), Length(TagStr), nil);
+            ExtTextOutW(DC, TagX, VisRows[K].TextRect.Top + TagsYOffset, ETO_CLIPPED, @ClipR,
+              PWideChar(TagStr), Length(TagStr), nil);
             GetTextExtentPoint32W(DC, PWideChar(TagStr), Length(TagStr), Sz);
-            Inc(TagX, Sz.cx + 10);
+            Inc(TagX, Sz.cx + ScalePixels(10));
           end;
-          SetTextColor(DC, ColInkMuted);
         end;
-      end;
-    end
-    else if (FDensity = ldStandard) or (FRowHeight >= 32) then
-    begin
-      SelectObject(DC, FHFontSmall);
-      SetTextColor(DC, ColInkMuted);
-      for K := 0 to VisCount - 1 do
-      begin
-        ExtTextOutW(DC, VisRows[K].TextRect.Left, VisRows[K].TextRect.Top + 16, 0, nil,
-          PWideChar(VisRows[K].SummaryLine1), Length(VisRows[K].SummaryLine1), nil);
       end;
     end;
 
-    // Phase 7 (Batched): Actions
+    // Phase 7 (Batched): Actions (DPI-scaled horizontal step & vertically centered)
+    var ActStep := ScalePixels(78);
+    var ActRightPad := ScalePixels(8);
     if FDefaultItemActions.Count > 0 then
     begin
       SelectObject(DC, FHFontSmallBold);
-      // 默认动作只作用于没有自定义动作的行；逐层判断仅在全表都无自定义动作时才需要
       for ActIdx := 0 to FDefaultItemActions.Count - 1 do
       begin
         case FDefaultItemActions[ActIdx].Tone of
@@ -2203,8 +2287,8 @@ begin
         begin
           if Length(VisRows[K].CustomActions) = 0 then
           begin
-            ActX := VisRows[K].RowRect.Right - FDefaultItemActions.Count * 75 - 8 + ActIdx * 75;
-            ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (FRowHeight - 16) div 2, 0, nil,
+            ActX := VisRows[K].RowRect.Right - FDefaultItemActions.Count * ActStep - ActRightPad + ActIdx * ActStep;
+            ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (VisRows[K].RowRect.Height - SmallTm.tmHeight) div 2, 0, nil,
               PWideChar(ActCaption), Length(ActCaption), nil);
           end;
         end;
@@ -2216,7 +2300,7 @@ begin
       if Length(VisRows[K].CustomActions) > 0 then
       begin
         SelectObject(DC, FHFontSmallBold);
-        ActX := VisRows[K].RowRect.Right - Length(VisRows[K].CustomActions) * 75 - 8;
+        ActX := VisRows[K].RowRect.Right - Length(VisRows[K].CustomActions) * ActStep - ActRightPad;
         for ActIdx := 0 to High(VisRows[K].CustomActions) do
         begin
           case VisRows[K].CustomActions[ActIdx].Tone of
@@ -2227,9 +2311,9 @@ begin
             SetTextColor(DC, ColPrimary);
           end;
           ActCaption := VisRows[K].CustomActions[ActIdx].Caption;
-          ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (FRowHeight - 16) div 2, 0, nil,
+          ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (VisRows[K].RowRect.Height - SmallTm.tmHeight) div 2, 0, nil,
             PWideChar(ActCaption), Length(ActCaption), nil);
-          Inc(ActX, 75);
+          Inc(ActX, ActStep);
         end;
       end;
 

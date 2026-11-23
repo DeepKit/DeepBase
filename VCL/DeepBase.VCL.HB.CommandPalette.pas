@@ -150,16 +150,19 @@ begin
 
   FLblHint := TLabel.Create(FPnlSearchBox);
   FLblHint.Align := alRight;
-  FLblHint.Width := 90;
+  FLblHint.Layout := tlCenter;
+  FLblHint.Alignment := taCenter;
+  FLblHint.Width := 116;
   FLblHint.Caption := 'ESC 关闭 / ↵ 执行';
-  FLblHint.Font.Size := 9;
+  FLblHint.Font.Name := THbTheme.Tokens.FontFamily;
   FLblHint.Font.Color := AlphaColorToColor(THbTheme.Tokens.InkMuted);
   FLblHint.Transparent := True;
   FLblHint.Parent := FPnlSearchBox;
 
   FEdtSearch := TEdit.Create(FPnlSearchBox);
   FEdtSearch.Align := alClient;
-  FEdtSearch.Font.Size := 12;
+  FEdtSearch.AlignWithMargins := True;
+  FEdtSearch.Font.Name := THbTheme.Tokens.FontFamily;
   FEdtSearch.Color := AlphaColorToColor(THbTheme.Tokens.Sunken);
   FEdtSearch.Font.Color := AlphaColorToColor(THbTheme.Tokens.Ink);
   FEdtSearch.BorderStyle := bsNone;
@@ -177,13 +180,26 @@ begin
 end;
 
 procedure THbCommandPalette.UpdateDpiMetrics(ANewPPI: Integer);
+var
+  LPpi: Integer;
+  LScale: Double;
 begin
-  FRowHeight := Max(24, Round(FRowHeightDip * ANewPPI / 96.0));
-  FHeaderHeight := Max(18, Round(FHeaderHeightDip * ANewPPI / 96.0));
+  LPpi := Max(96, ANewPPI);
+  LScale := LPpi / 96.0;
+  FRowHeight := Max(24, Round(FRowHeightDip * LScale));
+  FHeaderHeight := Max(18, Round(FHeaderHeightDip * LScale));
   if Assigned(FPnlSearchBox) then
-    FPnlSearchBox.Height := Max(36, Round(FSearchHeightDip * ANewPPI / 96.0));
+    FPnlSearchBox.Height := Max(36, Round(44.0 * LScale));
   if Assigned(FEdtSearch) then
-    FEdtSearch.Font.Height := -Max(11, Round(14.0 * ANewPPI / 96.0));
+  begin
+    FEdtSearch.Font.Height := -MulDiv(10, LPpi, 72);
+    FEdtSearch.Margins.SetBounds(Round(12 * LScale), Round(10 * LScale), Round(8 * LScale), Round(8 * LScale));
+  end;
+  if Assigned(FLblHint) then
+  begin
+    FLblHint.Font.Height := -MulDiv(8, LPpi, 72);
+    FLblHint.Width := Round(124 * LScale);
+  end;
   inherited UpdateDpiMetrics(ANewPPI);
 end;
 

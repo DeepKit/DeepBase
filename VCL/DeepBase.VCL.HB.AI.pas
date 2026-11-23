@@ -20,6 +20,7 @@ uses
   System.Classes,
   System.Types,
   System.UITypes,
+  System.Math,
   System.Generics.Collections,
   Vcl.Controls,
   Vcl.Graphics,
@@ -77,9 +78,13 @@ type
     procedure OnAdoptBtnClick(Sender: TObject);
     procedure OnPromptKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure UpdateModelButtonCaption;
+    procedure OnThemeChangedNotification(Sender: TObject);
+    procedure ApplyThemeColors;
+    function ScalePx(ADip: Integer): Integer;
   protected
     procedure Resize; override;
     procedure CreateHandle; override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -126,13 +131,16 @@ begin
   // 1. Top Toolbar (Model & Pricing Switcher)
   FPnlTopToolbar := TPanel.Create(Self);
   FPnlTopToolbar.Align := alTop;
-  FPnlTopToolbar.Height := 42;
+  FPnlTopToolbar.Height := ScalePx(44);
   FPnlTopToolbar.BevelOuter := bvNone;
+  FPnlTopToolbar.ParentBackground := False;
   FPnlTopToolbar.Parent := Self;
 
   FBtnModel := THbButton.Create(FPnlTopToolbar);
   FBtnModel.Align := alLeft;
-  FBtnModel.Width := 300;
+  FBtnModel.AlignWithMargins := True;
+  FBtnModel.Margins.SetBounds(ScalePx(8), ScalePx(6), ScalePx(8), ScalePx(6));
+  FBtnModel.Width := ScalePx(280);
   FBtnModel.Kind := bkSoft;
   FBtnModel.OnClick := OnModelBtnClick;
   FBtnModel.Parent := FPnlTopToolbar;
@@ -140,12 +148,16 @@ begin
 
   FLblTokenStats := TLabel.Create(FPnlTopToolbar);
   FLblTokenStats.Align := alLeft;
+  FLblTokenStats.Layout := tlCenter;
+  FLblTokenStats.Transparent := True;
   FLblTokenStats.Caption := '  消耗: 0 Tokens (预估: ¥0.00)';
   FLblTokenStats.Parent := FPnlTopToolbar;
 
   FBtnToggleAux := THbButton.Create(FPnlTopToolbar);
   FBtnToggleAux.Align := alRight;
-  FBtnToggleAux.Width := 120;
+  FBtnToggleAux.AlignWithMargins := True;
+  FBtnToggleAux.Margins.SetBounds(ScalePx(6), ScalePx(6), ScalePx(8), ScalePx(6));
+  FBtnToggleAux.Width := ScalePx(132);
   FBtnToggleAux.Caption := '▶ 旁路推演抽屉';
   FBtnToggleAux.Kind := bkSoft;
   FBtnToggleAux.OnClick := OnToggleAuxClick;
@@ -155,35 +167,45 @@ begin
   FPnlSplitHost := TPanel.Create(Self);
   FPnlSplitHost.Align := alClient;
   FPnlSplitHost.BevelOuter := bvNone;
+  FPnlSplitHost.ParentBackground := False;
   FPnlSplitHost.Parent := Self;
 
   // 3. Right Aux Drawer
   FPnlRightAux := TPanel.Create(FPnlSplitHost);
   FPnlRightAux.Align := alRight;
-  FPnlRightAux.Width := FAuxDrawerWidth;
+  FPnlRightAux.Width := ScalePx(FAuxDrawerWidth);
   FPnlRightAux.BevelOuter := bvNone;
+  FPnlRightAux.ParentBackground := False;
+  FPnlRightAux.Padding.SetBounds(ScalePx(6), ScalePx(6), ScalePx(6), ScalePx(6));
   FPnlRightAux.Parent := FPnlSplitHost;
 
   FMmoScratchpad := TMemo.Create(FPnlRightAux);
   FMmoScratchpad.Align := alClient;
+  FMmoScratchpad.BorderStyle := bsSingle;
+  FMmoScratchpad.ScrollBars := ssVertical;
   FMmoScratchpad.Parent := FPnlRightAux;
 
   // 4. Left Main Workspace
   FPnlLeftMain := TPanel.Create(FPnlSplitHost);
   FPnlLeftMain.Align := alClient;
   FPnlLeftMain.BevelOuter := bvNone;
+  FPnlLeftMain.ParentBackground := False;
   FPnlLeftMain.Parent := FPnlSplitHost;
 
   // 5. Prompt Bar
   FPnlPromptBar := TPanel.Create(FPnlLeftMain);
   FPnlPromptBar.Align := alBottom;
-  FPnlPromptBar.Height := 46;
+  FPnlPromptBar.Height := ScalePx(44);
   FPnlPromptBar.BevelOuter := bvNone;
+  FPnlPromptBar.ParentBackground := False;
+  FPnlPromptBar.Padding.SetBounds(ScalePx(8), ScalePx(6), ScalePx(8), ScalePx(6));
   FPnlPromptBar.Parent := FPnlLeftMain;
 
   FBtnSend := THbButton.Create(FPnlPromptBar);
   FBtnSend.Align := alRight;
-  FBtnSend.Width := 80;
+  FBtnSend.AlignWithMargins := True;
+  FBtnSend.Margins.SetBounds(ScalePx(8), 0, 0, 0);
+  FBtnSend.Width := ScalePx(88);
   FBtnSend.Caption := '发送 ▶';
   FBtnSend.Kind := bkPrimary;
   FBtnSend.OnClick := OnSendClick;
@@ -197,21 +219,122 @@ begin
   // 6. Main Scrollbox (Thoughts + Diff cards)
   FScrollMain := TScrollBox.Create(FPnlLeftMain);
   FScrollMain.Align := alClient;
+  FScrollMain.BorderStyle := bsNone;
   FScrollMain.Parent := FPnlLeftMain;
+
+  THbTheme.AddListener(OnThemeChangedNotification);
+  ApplyThemeColors;
 end;
 
 destructor THbAIConsole.Destroy;
 begin
+  THbTheme.RemoveListener(OnThemeChangedNotification);
   FThoughts.Free;
   FProposals.Free;
   inherited;
+end;
+
+function THbAIConsole.ScalePx(ADip: Integer): Integer;
+begin
+  Result := MulDiv(ADip, Max(96, CurrentPPI), 96);
+end;
+
+procedure THbAIConsole.OnThemeChangedNotification(Sender: TObject);
+begin
+  ApplyThemeColors;
+  Invalidate;
+end;
+
+procedure THbAIConsole.ApplyThemeColors;
+var
+  Tokens: THbTokens;
+  LSurf, LAlt, LSunken, LInk, LMuted: TColor;
+  I, J: Integer;
+  CardCtrl, SubCtrl: TControl;
+  PPI: Integer;
+begin
+  Tokens := THbTheme.Tokens;
+  LSurf := AlphaColorToColor(Tokens.Surface);
+  LAlt := AlphaColorToColor(Tokens.SurfaceAlt);
+  LSunken := AlphaColorToColor(Tokens.Sunken);
+  LInk := AlphaColorToColor(Tokens.Ink);
+  LMuted := AlphaColorToColor(Tokens.InkMuted);
+  PPI := Max(96, CurrentPPI);
+
+  Color := LSurf;
+  if Assigned(FPnlTopToolbar) then FPnlTopToolbar.Color := LAlt;
+  if Assigned(FPnlSplitHost) then FPnlSplitHost.Color := LSurf;
+  if Assigned(FPnlLeftMain) then FPnlLeftMain.Color := LSurf;
+  if Assigned(FPnlRightAux) then FPnlRightAux.Color := LAlt;
+  if Assigned(FPnlPromptBar) then FPnlPromptBar.Color := LAlt;
+  if Assigned(FScrollMain) then FScrollMain.Color := LSurf;
+
+  if Assigned(FLblTokenStats) then
+  begin
+    FLblTokenStats.Font.Name := Tokens.FontFamily;
+    FLblTokenStats.Font.Height := -MulDiv(9, PPI, 72);
+    FLblTokenStats.Font.Color := LMuted;
+  end;
+  if Assigned(FMmoScratchpad) then
+  begin
+    FMmoScratchpad.Color := LSunken;
+    FMmoScratchpad.Font.Name := Tokens.FontFamily;
+    FMmoScratchpad.Font.Height := -MulDiv(9, PPI, 72);
+    FMmoScratchpad.Font.Color := LInk;
+  end;
+  if Assigned(FEdtPrompt) then
+  begin
+    FEdtPrompt.Color := LSunken;
+    FEdtPrompt.Font.Name := Tokens.FontFamily;
+    FEdtPrompt.Font.Height := -MulDiv(9, PPI, 72);
+    FEdtPrompt.Font.Color := LInk;
+  end;
+
+  if Assigned(FScrollMain) then
+  begin
+    for I := 0 to FScrollMain.ControlCount - 1 do
+    begin
+      CardCtrl := FScrollMain.Controls[I];
+      if CardCtrl is TWinControl then
+      begin
+        for J := 0 to TWinControl(CardCtrl).ControlCount - 1 do
+        begin
+          SubCtrl := TWinControl(CardCtrl).Controls[J];
+          if SubCtrl is TLabel then
+          begin
+            TLabel(SubCtrl).Font.Name := Tokens.FontFamily;
+            if SubCtrl.Tag = 2 then
+              TLabel(SubCtrl).Font.Color := LMuted
+            else
+              TLabel(SubCtrl).Font.Color := LInk;
+          end;
+        end;
+        CardCtrl.Invalidate;
+      end;
+    end;
+  end;
+end;
+
+procedure THbAIConsole.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited;
+  if isDpiChange then
+  begin
+    if Assigned(FPnlTopToolbar) then FPnlTopToolbar.Height := ScalePx(44);
+    if Assigned(FBtnModel) then FBtnModel.Width := ScalePx(280);
+    if Assigned(FBtnToggleAux) then FBtnToggleAux.Width := ScalePx(132);
+    if Assigned(FPnlPromptBar) then FPnlPromptBar.Height := ScalePx(44);
+    if Assigned(FBtnSend) then FBtnSend.Width := ScalePx(88);
+    if Assigned(FPnlRightAux) then FPnlRightAux.Width := ScalePx(FAuxDrawerWidth);
+    ApplyThemeColors;
+  end;
 end;
 
 procedure THbAIConsole.Resize;
 begin
   inherited;
   if Assigned(FPnlRightAux) then
-    FPnlRightAux.Width := FAuxDrawerWidth;
+    FPnlRightAux.Width := Min(Width div 2, ScalePx(FAuxDrawerWidth));
 end;
 
 procedure THbAIConsole.CreateHandle;
@@ -221,6 +344,7 @@ begin
     FMmoScratchpad.Lines.Text := FScratchpadText;
   if Assigned(FEdtPrompt) then
     FEdtPrompt.TextHint := '输入指令或输入 / 呼出 Slash 快捷指令 (Enter 发送)...';
+  ApplyThemeColors;
 end;
 
 procedure THbAIConsole.UpdateModelButtonCaption;
@@ -229,9 +353,9 @@ begin
     Exit;
 
   case FSelectedModel of
-    aimLocal8B:    FBtnModel.Caption := '⚡ 本地离线 8B (SenseVoice/0延迟) ▼';
-    aimCloudPro:   FBtnModel.Caption := '🚀 云端深度推理 (DeepSeek-R1) ▼';
-    aimCloudFlash: FBtnModel.Caption := '⚡ 云端快速轻量 (Claude 3.5) ▼';
+    aimLocal8B:    FBtnModel.Caption := '● 本地离线 8B (SenseVoice/0延迟) ▼';
+    aimCloudPro:   FBtnModel.Caption := '◆ 云端深度推理 (DeepSeek-R1) ▼';
+    aimCloudFlash: FBtnModel.Caption := '▸ 云端快速轻量 (Claude 3.5) ▼';
   end;
 end;
 
@@ -340,26 +464,37 @@ begin
 
   if Assigned(FScrollMain) then
   begin
+    var Tokens := THbTheme.Tokens;
+    var PPI := Max(96, CurrentPPI);
     Card := THbCard.Create(FScrollMain);
     Card.Parent := FScrollMain;
     Card.Align := alTop;
-    Card.Height := Round(56 * (CurrentPPI / 96.0));
-    Card.Margins.SetBounds(Round(8 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)), Round(8 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)));
+    Card.Height := ScalePx(64);
+    Card.Margins.SetBounds(ScalePx(8), ScalePx(4), ScalePx(8), ScalePx(4));
     Card.AlignWithMargins := True;
     Card.Kind := ckSurface;
 
     LblTitle := TLabel.Create(Card);
     LblTitle.Parent := Card;
-    LblTitle.Left := Round(12 * (CurrentPPI / 96.0));
-    LblTitle.Top := Round(8 * (CurrentPPI / 96.0));
+    LblTitle.Tag := 1;
+    LblTitle.Transparent := True;
+    LblTitle.Left := ScalePx(12);
+    LblTitle.Top := ScalePx(10);
+    LblTitle.Font.Name := Tokens.FontFamily;
+    LblTitle.Font.Height := -MulDiv(9, PPI, 72);
     LblTitle.Font.Style := [fsBold];
-    LblTitle.Caption := Format('🧠 思考节点 #%d [%dms | %d证据]: %s', [Step.StepIndex, ADurationMs, AEvidenceCount, ASummary]);
+    LblTitle.Font.Color := AlphaColorToColor(Tokens.Ink);
+    LblTitle.Caption := Format('● 思考节点 #%d [%dms | %d证据]: %s', [Step.StepIndex, ADurationMs, AEvidenceCount, ASummary]);
 
     LblDetail := TLabel.Create(Card);
     LblDetail.Parent := Card;
-    LblDetail.Left := Round(12 * (CurrentPPI / 96.0));
-    LblDetail.Top := Round(30 * (CurrentPPI / 96.0));
-    LblDetail.Font.Size := 9;
+    LblDetail.Tag := 2;
+    LblDetail.Transparent := True;
+    LblDetail.Left := ScalePx(12);
+    LblDetail.Top := ScalePx(36);
+    LblDetail.Font.Name := Tokens.FontFamily;
+    LblDetail.Font.Height := -MulDiv(9, PPI, 72);
+    LblDetail.Font.Color := AlphaColorToColor(Tokens.InkMuted);
     LblDetail.Caption := ADetails;
   end;
 end;
@@ -383,35 +518,53 @@ begin
 
   if Assigned(FScrollMain) then
   begin
+    var Tokens := THbTheme.Tokens;
+    var PPI := Max(96, CurrentPPI);
     Card := THbCard.Create(FScrollMain);
     Card.Parent := FScrollMain;
     Card.Align := alTop;
-    Card.Height := Round(84 * (CurrentPPI / 96.0));
-    Card.Margins.SetBounds(Round(8 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)), Round(8 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)));
+    Card.Height := ScalePx(76);
+    Card.Margins.SetBounds(ScalePx(8), ScalePx(4), ScalePx(8), ScalePx(4));
     Card.AlignWithMargins := True;
     Card.Kind := ckSurface;
 
-    LblTitle := TLabel.Create(Card);
-    LblTitle.Parent := Card;
-    LblTitle.Left := Round(12 * (CurrentPPI / 96.0));
-    LblTitle.Top := Round(8 * (CurrentPPI / 96.0));
-    LblTitle.Font.Style := [fsBold];
-    LblTitle.Caption := '📝 方案建议: ' + ATargetLabel + ' (' + AReason + ')';
-
-    LblDiff := TLabel.Create(Card);
-    LblDiff.Parent := Card;
-    LblDiff.Left := Round(12 * (CurrentPPI / 96.0));
-    LblDiff.Top := Round(30 * (CurrentPPI / 96.0));
-    LblDiff.Caption := '原值: ' + AOldVal + '  ➔  新值: ' + ANewVal;
-
+    var BtnW := ScalePx(104);
+    var BtnH := ScalePx(30);
     BtnAdopt := THbButton.Create(Card);
     BtnAdopt.Parent := Card;
-    BtnAdopt.SetBounds(Card.Width - Round(120 * (CurrentPPI / 96.0)), Round(16 * (CurrentPPI / 96.0)), Round(100 * (CurrentPPI / 96.0)), Round(32 * (CurrentPPI / 96.0)));
+    BtnAdopt.SetBounds(Max(ScalePx(180), Card.ClientWidth - BtnW - ScalePx(14)), ScalePx(22), BtnW, BtnH);
     BtnAdopt.Anchors := [akTop, akRight];
     BtnAdopt.Caption := '✓ 一键采纳';
     BtnAdopt.Kind := bkPrimary;
     BtnAdopt.Tag := FProposals.Count - 1;
     BtnAdopt.OnClick := OnAdoptBtnClick;
+
+    LblTitle := TLabel.Create(Card);
+    LblTitle.Parent := Card;
+    LblTitle.Tag := 1;
+    LblTitle.Transparent := True;
+    LblTitle.AutoSize := False;
+    LblTitle.EllipsisPosition := epEndEllipsis;
+    LblTitle.SetBounds(ScalePx(12), ScalePx(12), Max(ScalePx(160), BtnAdopt.Left - ScalePx(22)), ScalePx(22));
+    LblTitle.Anchors := [akLeft, akTop, akRight];
+    LblTitle.Font.Name := Tokens.FontFamily;
+    LblTitle.Font.Height := -MulDiv(9, PPI, 72);
+    LblTitle.Font.Style := [fsBold];
+    LblTitle.Font.Color := AlphaColorToColor(Tokens.Ink);
+    LblTitle.Caption := '◆ 方案建议: ' + ATargetLabel + ' (' + AReason + ')';
+
+    LblDiff := TLabel.Create(Card);
+    LblDiff.Parent := Card;
+    LblDiff.Tag := 2;
+    LblDiff.Transparent := True;
+    LblDiff.AutoSize := False;
+    LblDiff.EllipsisPosition := epEndEllipsis;
+    LblDiff.SetBounds(ScalePx(12), ScalePx(40), Max(ScalePx(160), BtnAdopt.Left - ScalePx(22)), ScalePx(22));
+    LblDiff.Anchors := [akLeft, akTop, akRight];
+    LblDiff.Font.Name := Tokens.FontFamily;
+    LblDiff.Font.Height := -MulDiv(9, PPI, 72);
+    LblDiff.Font.Color := AlphaColorToColor(Tokens.InkMuted);
+    LblDiff.Caption := '原值: ' + AOldVal + '  →  新值: ' + ANewVal;
   end;
 end;
 

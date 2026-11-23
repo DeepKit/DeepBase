@@ -237,7 +237,7 @@ begin
         begin
           FStatusText := 'Active';
           FStatusTone := btBrand;
-          FIsExpanded := True;
+          SetIsExpanded(True);
         end;
       ssCompleted:
         begin
@@ -262,16 +262,16 @@ begin
     if FOrientation = woVertical then
     begin
       if FIsExpanded then
-        Height := FExpandedSize
+        Height := ScalePixels(FExpandedSize)
       else
-        Height := FCollapsedSize;
+        Height := ScalePixels(FCollapsedSize);
     end
     else
     begin
       if FIsExpanded then
-        Width := FExpandedSize
+        Width := ScalePixels(FExpandedSize)
       else
-        Width := FCollapsedSize;
+        Width := ScalePixels(FCollapsedSize);
     end;
     Invalidate;
     if Assigned(FOnToggle) then
@@ -296,13 +296,15 @@ end;
 procedure THbSummaryBar.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
   OldHover: Boolean;
+  HeaderPx: Integer;
 begin
   inherited MouseMove(Shift, X, Y);
   OldHover := FHoverToggle;
+  HeaderPx := Min(Height, ScalePixels(FCollapsedSize));
   if FOrientation = woVertical then
-    FHoverToggle := (Y <= FCollapsedSize) and (X >= Width - ScaleDIP(100.0))
+    FHoverToggle := (Y <= HeaderPx) and (X >= Width - ScalePixels(96))
   else
-    FHoverToggle := (X <= FCollapsedSize) and (Y >= Height - ScaleDIP(40.0));
+    FHoverToggle := (X <= Min(Width, ScalePixels(FCollapsedSize))) and (Y >= Height - ScalePixels(40));
   if OldHover <> FHoverToggle then
     Invalidate;
 end;
@@ -315,13 +317,16 @@ begin
 end;
 
 procedure THbSummaryBar.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  HeaderPx: Integer;
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if (Button = mbLeft) and Enabled then
   begin
-    if (FOrientation = woVertical) and (Y <= FCollapsedSize) then
+    HeaderPx := ScalePixels(FCollapsedSize);
+    if (FOrientation = woVertical) and (Y <= Min(Height, HeaderPx)) then
       Toggle
-    else if (FOrientation = woHorizontal) and (X <= FCollapsedSize) then
+    else if (FOrientation = woHorizontal) and (X <= Min(Width, HeaderPx)) then
       Toggle;
   end;
 end;
@@ -331,31 +336,38 @@ var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
   BrushBg, BrushInk, BrushMuted: TGPSolidBrush;
+  BorderPen, IndicatorPen: TGPPen;
   FontTitle, FontSummary, FontBadge: TGPFont;
   FontFamily: TGPFontFamily;
-  StrFmt: TGPStringFormat;
-  R, HeaderRect, DetailRect: TGPRectF;
+  StrFmt, DetailFmt: TGPStringFormat;
+  R, DetailRect, TitleBox: TGPRectF;
+  OuterPath, TogglePath, DetailPath: TGPGraphicsPath;
   IndicatorColor: TAlphaColor;
-  IndicatorPen: TGPPen;
-  BtnText: string;
+  BtnText, DetailText: string;
+  HeaderH: Single;
 begin
   Tokens := GetTokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+    EraseBackground(Graphics);
 
-    R := MakeRect(0.0, 0.0, Single(Width), Single(Height));
+    R := MakeRect(0.5, 0.5, Max(Single(2.0), Single(Width) - 1.0), Max(Single(2.0), Single(Height) - 1.0));
 
-    // Outer Background
-    BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
+    // Rounded Card Background & Border
+    OuterPath := CreateRoundRectPath(R, ScaleDIP(Tokens.RadiusM));
     try
-      Graphics.FillRectangle(BrushBg, R);
+      BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
+      try Graphics.FillPath(BrushBg, OuterPath); finally BrushBg.Free; end;
+
+      BorderPen := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
+      try Graphics.DrawPath(BorderPen, OuterPath); finally BorderPen.Free; end;
     finally
-      BrushBg.Free;
+      OuterPath.Free;
     end;
 
-    // State Border Indicator
+    // State Left Accent Bar
     case FState of
       ssCompleted: IndicatorColor := Tokens.Success;
       ssActive: IndicatorColor := Tokens.Primary;
@@ -363,21 +375,21 @@ begin
       else IndicatorColor := Tokens.Border;
     end;
 
-    IndicatorPen := TGPPen.Create(ColorToARGB(IndicatorColor), ScaleDIP(Tokens.SpaceXS));
+    var BarW := ScaleDIP(4.0);
+    IndicatorPen := TGPPen.Create(ColorToARGB(IndicatorColor), BarW);
     try
       if FOrientation = woVertical then
-        Graphics.DrawLine(IndicatorPen, ScaleDIP(Tokens.SpaceXS * 0.5), 0.0, ScaleDIP(Tokens.SpaceXS * 0.5), Single(Height))
+        Graphics.DrawLine(IndicatorPen, BarW * 0.5 + 1.0, ScaleDIP(6.0), BarW * 0.5 + 1.0, Max(ScaleDIP(8.0), Single(Height) - ScaleDIP(6.0)))
       else
-        Graphics.DrawLine(IndicatorPen, 0.0, ScaleDIP(Tokens.SpaceXS * 0.5), Single(Width), ScaleDIP(Tokens.SpaceXS * 0.5));
+        Graphics.DrawLine(IndicatorPen, ScaleDIP(6.0), BarW * 0.5 + 1.0, Max(ScaleDIP(8.0), Single(Width) - ScaleDIP(6.0)), BarW * 0.5 + 1.0);
     finally
       IndicatorPen.Free;
     end;
 
-    // Header Summary Row
-    if FOrientation = woVertical then
-      HeaderRect := MakeRect(ScaleDIP(Tokens.SpaceM), 0.0, Width - ScaleDIP(Tokens.SpaceM * 2), Single(FCollapsedSize))
-    else
-      HeaderRect := MakeRect(ScaleDIP(Tokens.SpaceM), 0.0, Single(FCollapsedSize), Single(Height));
+    // DPI-scaled Header Height (clamped to control Height when collapsed)
+    HeaderH := ScaleDIP(Max(44, FCollapsedSize));
+    if (not FIsExpanded) or (Single(Height) <= HeaderH + ScaleDIP(8.0)) then
+      HeaderH := Single(Height);
 
     FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
     try
@@ -389,10 +401,13 @@ begin
       StrFmt := TGPStringFormat.Create;
       try
         StrFmt.SetLineAlignment(StringAlignmentCenter);
+        StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+        StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
 
         // Step Badge Circle
-        var BadgeRect := MakeRect(ScaleDIP(Tokens.SpaceM), (FCollapsedSize - ScaleDIP(Tokens.SpaceL)) / 2.0, ScaleDIP(Tokens.SpaceL), ScaleDIP(Tokens.SpaceL));
-        var BadgeBrush := TGPSolidBrush.Create(ColorToARGB(IndicatorColor, 40));
+        var BadgeD := ScaleDIP(24.0);
+        var BadgeRect := MakeRect(ScaleDIP(14.0), (HeaderH - BadgeD) * 0.5, BadgeD, BadgeD);
+        var BadgeBrush := TGPSolidBrush.Create(ColorToARGB(IndicatorColor, 56));
         try Graphics.FillEllipse(BadgeBrush, BadgeRect); finally BadgeBrush.Free; end;
 
         StrFmt.SetAlignment(StringAlignmentCenter);
@@ -401,18 +416,20 @@ begin
           StepStr := #$2713;
         Graphics.DrawString(StepStr, Length(StepStr), FontBadge, BadgeRect, StrFmt, BrushInk);
 
-        // Title + Summary Text
-        StrFmt.SetAlignment(StringAlignmentNear);
-        var TitleRect := MakeRect(ScaleDIP(Tokens.SpaceM * 3.14), 0.0, ScaleDIP(180.0), Single(FCollapsedSize));
-        Graphics.DrawString(FTitle, Length(FTitle), FontTitle, TitleRect, StrFmt, BrushInk);
-
-        var SummaryRect := MakeRect(ScaleDIP(230.0), 0.0, Width - ScaleDIP(340.0), Single(FCollapsedSize));
-        Graphics.DrawString(FSummaryText, Length(FSummaryText), FontSummary, SummaryRect, StrFmt, BrushMuted);
-
-        // Toggle Button
-        var ToggleRect := MakeRect(Width - ScaleDIP(90.0), (FCollapsedSize - ScaleDIP(Tokens.SpaceL + Tokens.SpaceXS * 0.5)) / 2.0, ScaleDIP(78.0), ScaleDIP(Tokens.SpaceL + Tokens.SpaceXS * 0.5));
-        var BtnBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-        try Graphics.FillRectangle(BtnBrush, ToggleRect); finally BtnBrush.Free; end;
+        // Toggle Button on Right
+        var ToggleW := ScaleDIP(72.0);
+        var ToggleH := ScaleDIP(26.0);
+        var ToggleRect := MakeRect(Single(Width) - ToggleW - ScaleDIP(12.0), (HeaderH - ToggleH) * 0.5, ToggleW, ToggleH);
+        TogglePath := CreateRoundRectPath(ToggleRect, ScaleDIP(Tokens.RadiusS));
+        try
+          var BtnBgColor := Tokens.Soft;
+          if FHoverToggle then
+            BtnBgColor := Tokens.Border;
+          var BtnBrush := TGPSolidBrush.Create(ColorToARGB(BtnBgColor));
+          try Graphics.FillPath(BtnBrush, TogglePath); finally BtnBrush.Free; end;
+        finally
+          TogglePath.Free;
+        end;
 
         if FIsExpanded then
           BtnText := '收起 ' + #$25B2
@@ -422,12 +439,60 @@ begin
         StrFmt.SetAlignment(StringAlignmentCenter);
         Graphics.DrawString(BtnText, Length(BtnText), FontSummary, ToggleRect, StrFmt, BrushInk);
 
-        // Detail Content Area (when expanded)
-        if FIsExpanded and (Height > FCollapsedSize) then
+        // Title + Summary Text (stacked cleanly inside HeaderH when narrow, or measured side-by-side when wide)
+        var ContentLeft := BadgeRect.X + BadgeRect.Width + ScaleDIP(10.0);
+        var ContentRight := ToggleRect.X - ScaleDIP(10.0);
+        var AvailW := Max(ScaleDIP(60.0), ContentRight - ContentLeft);
+        StrFmt.SetAlignment(StringAlignmentNear);
+
+        if HeaderH >= ScaleDIP(46.0) then
         begin
-          DetailRect := MakeRect(ScaleDIP(Tokens.SpaceS + Tokens.SpaceXS), Single(FCollapsedSize) + ScaleDIP(Tokens.SpaceXS), Width - ScaleDIP((Tokens.SpaceS + Tokens.SpaceXS) * 2), Height - FCollapsedSize - ScaleDIP(Tokens.SpaceS));
-          var DetailBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-          try Graphics.FillRectangle(DetailBrush, DetailRect); finally DetailBrush.Free; end;
+          // Two-line crisp header: Title top, Summary bottom — zero horizontal collision & zero clipping
+          var Line1H := HeaderH * 0.50;
+          var TitleRect := MakeRect(ContentLeft, ScaleDIP(4.0), AvailW, Line1H - ScaleDIP(2.0));
+          var SummaryRect := MakeRect(ContentLeft, Line1H + ScaleDIP(1.0), AvailW, HeaderH - Line1H - ScaleDIP(5.0));
+          Graphics.DrawString(FTitle, Length(FTitle), FontTitle, TitleRect, StrFmt, BrushInk);
+          if FSummaryText <> '' then
+            Graphics.DrawString(FSummaryText, Length(FSummaryText), FontSummary, SummaryRect, StrFmt, BrushMuted);
+        end
+        else
+        begin
+          // Single-line compact bar: measure Title width dynamically before placing Summary
+          Graphics.MeasureString(FTitle, Length(FTitle), FontTitle, MakeRect(0, 0, AvailW * 0.62, HeaderH), StrFmt, TitleBox);
+          var TitleW := Min(AvailW, TitleBox.Width + ScaleDIP(6.0));
+          Graphics.DrawString(FTitle, Length(FTitle), FontTitle, MakeRect(ContentLeft, 0.0, TitleW, HeaderH), StrFmt, BrushInk);
+          var RemW := AvailW - TitleW - ScaleDIP(10.0);
+          if (FSummaryText <> '') and (RemW > ScaleDIP(48.0)) then
+            Graphics.DrawString(FSummaryText, Length(FSummaryText), FontSummary,
+              MakeRect(ContentLeft + TitleW + ScaleDIP(10.0), 0.0, RemW, HeaderH), StrFmt, BrushMuted);
+        end;
+
+        // Detail Content Area (when expanded and taller than header)
+        if FIsExpanded and (Single(Height) > HeaderH + ScaleDIP(12.0)) then
+        begin
+          DetailRect := MakeRect(ScaleDIP(14.0), HeaderH + ScaleDIP(4.0),
+            Max(ScaleDIP(40.0), Single(Width) - ScaleDIP(28.0)),
+            Max(ScaleDIP(16.0), Single(Height) - HeaderH - ScaleDIP(14.0)));
+          DetailPath := CreateRoundRectPath(DetailRect, ScaleDIP(Tokens.RadiusS));
+          try
+            var DetailBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
+            try Graphics.FillPath(DetailBrush, DetailPath); finally DetailBrush.Free; end;
+          finally
+            DetailPath.Free;
+          end;
+
+          DetailFmt := TGPStringFormat.Create;
+          try
+            DetailFmt.SetAlignment(StringAlignmentNear);
+            DetailFmt.SetLineAlignment(StringAlignmentNear);
+            DetailText := Format('状态：%s   |   %s', [FStatusText, FSummaryText]);
+            var InnerR := MakeRect(DetailRect.X + ScaleDIP(10.0), DetailRect.Y + ScaleDIP(8.0),
+              Max(ScaleDIP(20.0), DetailRect.Width - ScaleDIP(20.0)),
+              Max(ScaleDIP(16.0), DetailRect.Height - ScaleDIP(16.0)));
+            Graphics.DrawString(DetailText, Length(DetailText), FontSummary, InnerR, DetailFmt, BrushMuted);
+          finally
+            DetailFmt.Free;
+          end;
         end;
       finally
         StrFmt.Free;

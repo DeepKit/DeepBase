@@ -328,27 +328,27 @@ const
     '  "description": "企业稳健 · 金融与企业应用",' +
     '  "isDark": true,' +
     '  "surface": {' +
-    '    "surface": "#0C1322",' +
-    '    "surfaceAlt": "#172338",' +
-    '    "border": "#233857",' +
-    '    "soft": "#1A2840",' +
-    '    "sunken": "#070B14",' +
+    '    "surface": "#182842",' +
+    '    "surfaceAlt": "#213554",' +
+    '    "border": "#3B5984",' +
+    '    "soft": "#2A4369",' +
+    '    "sunken": "#122036",' +
     '    "elevation1": "#33000000",' +
     '    "elevation2": "#4D000000",' +
     '    "elevation3": "#66000000"' +
     '  },' +
     '  "ink": {' +
-    '    "ink": "#F0F6FC",' +
-    '    "inkMuted": "#8B949E"' +
+    '    "ink": "#F4F8FC",' +
+    '    "inkMuted": "#B6C8DF"' +
     '  },' +
     '  "brand": {' +
-    '    "primary": "#58A6FF",' +
-    '    "primaryHover": "#79B8FF",' +
-    '    "primaryPressed": "#388BFD",' +
-    '    "onPrimary": "#0C1322",' +
-    '    "heroGradFrom": "#1F3B64",' +
-    '    "heroGradTo": "#58A6FF",' +
-    '    "focusRing": "#58A6FF"' +
+    '    "primary": "#60A5FA",' +
+    '    "primaryHover": "#7BB8FC",' +
+    '    "primaryPressed": "#3B82F6",' +
+    '    "onPrimary": "#0D1B2E",' +
+    '    "heroGradFrom": "#1D4ED8",' +
+    '    "heroGradTo": "#38BDF8",' +
+    '    "focusRing": "#60A5FA"' +
     '  }' +
     '}';
 

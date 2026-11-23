@@ -128,7 +128,8 @@ begin
 
   FBtnFilterAll := THbButton.Create(FPnlSummaryBar);
   FBtnFilterAll.Align := alLeft;
-  FBtnFilterAll.Width := 90;
+  FBtnFilterAll.AlignWithMargins := True;
+  FBtnFilterAll.Width := 92;
   FBtnFilterAll.Caption := '全部 (0)';
   FBtnFilterAll.Kind := bkPrimary;
   FBtnFilterAll.OnClick := OnFilterAllClick;
@@ -136,7 +137,9 @@ begin
 
   FBtnFilterError := THbButton.Create(FPnlSummaryBar);
   FBtnFilterError.Align := alLeft;
-  FBtnFilterError.Width := 100;
+  FBtnFilterError.AlignWithMargins := True;
+  FBtnFilterError.Left := 1000;
+  FBtnFilterError.Width := 108;
   FBtnFilterError.Caption := '✕ 阻断 (0)';
   FBtnFilterError.Kind := bkSoft;
   FBtnFilterError.OnClick := OnFilterErrorClick;
@@ -144,7 +147,9 @@ begin
 
   FBtnFilterWarn := THbButton.Create(FPnlSummaryBar);
   FBtnFilterWarn.Align := alLeft;
-  FBtnFilterWarn.Width := 100;
+  FBtnFilterWarn.AlignWithMargins := True;
+  FBtnFilterWarn.Left := 2000;
+  FBtnFilterWarn.Width := 108;
   FBtnFilterWarn.Caption := '⚠ 警告 (0)';
   FBtnFilterWarn.Kind := bkSoft;
   FBtnFilterWarn.OnClick := OnFilterWarnClick;
@@ -152,13 +157,15 @@ begin
 
   FBtnFilterPass := THbButton.Create(FPnlSummaryBar);
   FBtnFilterPass.Align := alLeft;
-  FBtnFilterPass.Width := 100;
+  FBtnFilterPass.AlignWithMargins := True;
+  FBtnFilterPass.Left := 3000;
+  FBtnFilterPass.Width := 108;
   FBtnFilterPass.Caption := '✓ 通过 (0)';
   FBtnFilterPass.Kind := bkSoft;
   FBtnFilterPass.OnClick := OnFilterPassClick;
   FBtnFilterPass.Parent := FPnlSummaryBar;
 
-  // 2. Bottom Action Slot
+  // 2. Bottom Action Slot (BMP-safe symbols only, zero Emoji tofu)
   FPnlActionSlot := TPanel.Create(Self);
   FPnlActionSlot.Align := alBottom;
   FPnlActionSlot.Height := 46;
@@ -169,16 +176,18 @@ begin
 
   FBtnWaiverAction := THbButton.Create(FPnlActionSlot);
   FBtnWaiverAction.Align := alRight;
-  FBtnWaiverAction.Width := 140;
-  FBtnWaiverAction.Caption := '📝 申请书面豁免...';
+  FBtnWaiverAction.AlignWithMargins := True;
+  FBtnWaiverAction.Width := 148;
+  FBtnWaiverAction.Caption := '申请书面豁免...';
   FBtnWaiverAction.Kind := bkSoft;
   FBtnWaiverAction.OnClick := OnWaiverClick;
   FBtnWaiverAction.Parent := FPnlActionSlot;
 
   FBtnRecheck := THbButton.Create(FPnlActionSlot);
   FBtnRecheck.Align := alRight;
-  FBtnRecheck.Width := 120;
-  FBtnRecheck.Caption := '🔄 重新体检';
+  FBtnRecheck.AlignWithMargins := True;
+  FBtnRecheck.Width := 118;
+  FBtnRecheck.Caption := '↻ 重新体检';
   FBtnRecheck.Kind := bkPrimary;
   FBtnRecheck.OnClick := OnRecheckClick;
   FBtnRecheck.Parent := FPnlActionSlot;
@@ -188,13 +197,49 @@ begin
 end;
 
 procedure THbGatePanel.UpdateDpiMetrics(ANewPPI: Integer);
+var
+  LScale: Double;
+  MGap, MVert: Integer;
 begin
-  FRowHeightCollapsed := Max(28, Round(FRowCollapsedDip * ANewPPI / 96.0));
-  FRowHeightExpanded := Max(80, Round(FRowExpandedDip * ANewPPI / 96.0));
+  LScale := Max(96, ANewPPI) / 96.0;
+  MGap := Round(6 * LScale);
+  MVert := Round(6 * LScale);
+  FRowHeightCollapsed := Max(30, Round(FRowCollapsedDip * LScale));
+  FRowHeightExpanded := Max(90, Round(FRowExpandedDip * LScale));
   if Assigned(FPnlSummaryBar) then
-    FPnlSummaryBar.Height := Max(36, Round(44.0 * ANewPPI / 96.0));
+    FPnlSummaryBar.Height := Max(36, Round(46.0 * LScale));
   if Assigned(FPnlActionSlot) then
-    FPnlActionSlot.Height := Max(36, Round(46.0 * ANewPPI / 96.0));
+    FPnlActionSlot.Height := Max(36, Round(46.0 * LScale));
+  if Assigned(FBtnFilterAll) then
+  begin
+    FBtnFilterAll.Width := Round(96 * LScale);
+    FBtnFilterAll.Margins.SetBounds(MGap, MVert, MGap, MVert);
+  end;
+  if Assigned(FBtnFilterError) then
+  begin
+    FBtnFilterError.Width := Round(110 * LScale);
+    FBtnFilterError.Margins.SetBounds(0, MVert, MGap, MVert);
+  end;
+  if Assigned(FBtnFilterWarn) then
+  begin
+    FBtnFilterWarn.Width := Round(110 * LScale);
+    FBtnFilterWarn.Margins.SetBounds(0, MVert, MGap, MVert);
+  end;
+  if Assigned(FBtnFilterPass) then
+  begin
+    FBtnFilterPass.Width := Round(110 * LScale);
+    FBtnFilterPass.Margins.SetBounds(0, MVert, MGap, MVert);
+  end;
+  if Assigned(FBtnWaiverAction) then
+  begin
+    FBtnWaiverAction.Width := Round(152 * LScale);
+    FBtnWaiverAction.Margins.SetBounds(MGap, MVert, MGap, MVert);
+  end;
+  if Assigned(FBtnRecheck) then
+  begin
+    FBtnRecheck.Width := Round(124 * LScale);
+    FBtnRecheck.Margins.SetBounds(MGap, MVert, 0, MVert);
+  end;
   inherited UpdateDpiMetrics(ANewPPI);
 end;
 
@@ -411,7 +456,8 @@ begin
   if Y < TopOffset then
     Exit;
 
-  CurY := TopOffset;
+  var RowGap := ScalePixels(6);
+  CurY := TopOffset + ScalePixels(6);
   for I := 0 to FRules.Count - 1 do
   begin
     R := FRules[I];
@@ -426,11 +472,11 @@ begin
     if (Y >= CurY) and (Y < CurY + RowH) then
     begin
       ToggleRowExpand(I);
-      if (R.JumpRef <> '') and (X > Width - Round(ScaleDIP(100.0))) and Assigned(FOnJump) then
+      if (R.JumpRef <> '') and (X > Width - ScalePixels(128)) and Assigned(FOnJump) then
         FOnJump(Self, R.JumpRef);
       Break;
     end;
-    Inc(CurY, RowH + 4);
+    Inc(CurY, RowH + RowGap);
   end;
 end;
 
@@ -462,8 +508,10 @@ begin
   Graphics := TGPGraphics.Create(CanvasObj.Handle);
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-    IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
-    CurY := TopOffset + 6;
+    var PadX := ScalePixels(10);
+    var RowGap := ScalePixels(6);
+    IsDark := RelativeLuminance(Tokens.Surface) < 0.25;
+    CurY := TopOffset + ScalePixels(6);
     for I := 0 to FRules.Count - 1 do
     begin
       R := FRules[I];
@@ -478,7 +526,7 @@ begin
       if CurY + RowH > Height - FPnlActionSlot.Height then
         Break;
 
-      RowRect := Rect(10, CurY, Width - 10, CurY + RowH);
+      RowRect := Rect(PadX, CurY, Width - PadX, CurY + RowH);
       if I = FSelectedIndex then
         DrawWebRoundedSurface(
           Graphics,
@@ -498,25 +546,30 @@ begin
           0,
           IsDark);
 
-      Inc(CurY, RowH + 4);
+      Inc(CurY, RowH + RowGap);
     end;
   finally
     Graphics.Free;
   end;
 
-  // Pass 2: VCL text and lines.
+  // Pass 2: VCL text and lines (all positions DPI-scaled and dynamically measured to prevent column collisions)
   CanvasObj.Brush.Style := bsClear;
   SetBkMode(CanvasObj.Handle, TRANSPARENT);
+  var PPI := Max(96, GetControlPPI);
 
   if FRules.Count = 0 then
   begin
+    CanvasObj.Font.Name := Tokens.FontFamily;
+    CanvasObj.Font.Height := -MulDiv(10, PPI, 72);
     CanvasObj.Font.Color := AlphaColorToColor(Tokens.InkMuted);
-    CanvasObj.Font.Size := 10;
-    CanvasObj.TextOut(24, TopOffset + 30, '暂无门禁检查项 (点击「重新体检」执行全量规则扫描)...');
+    CanvasObj.TextOut(ScalePixels(24), TopOffset + ScalePixels(28), '暂无门禁检查项 (点击「重新体检」执行全量规则扫描)...');
     Exit;
   end;
 
-  CurY := TopOffset + 6;
+  var PadX := ScalePixels(10);
+  var RowGap := ScalePixels(6);
+  var HeaderH := FRowHeightCollapsed;
+  CurY := TopOffset + ScalePixels(6);
   for I := 0 to FRules.Count - 1 do
   begin
     R := FRules[I];
@@ -531,77 +584,96 @@ begin
     if CurY + RowH > Height - FPnlActionSlot.Height then
       Break;
 
-    RowRect := Rect(10, CurY, Width - 10, CurY + RowH);
+    RowRect := Rect(PadX, CurY, Width - PadX, CurY + RowH);
+    var TextPadL := ScalePixels(14);
+    var ColGap := ScalePixels(14);
+    var RightLimit := RowRect.Right - ScalePixels(34);
+    if R.JumpRef <> '' then
+      RightLimit := RowRect.Right - ScalePixels(126);
 
-    // Row Background & Border
-    // Selected row card was drawn in GDI+ Pass 1.
-    // VCL row card background is not drawn in the text pass.
-
-    // 1. RuleID (Monospace)
+    // 1. RuleID (Monospace, fixed minimum + dynamic measure)
     CanvasObj.Font.Name := 'Consolas';
-    CanvasObj.Font.Size := 10;
+    CanvasObj.Font.Height := -MulDiv(9, PPI, 72);
     CanvasObj.Font.Style := [fsBold];
     CanvasObj.Font.Color := AlphaColorToColor(Tokens.Primary);
-    CanvasObj.TextOut(RowRect.Left + 14, RowRect.Top + 11, R.RuleID);
+    var RuleW := Max(ScalePixels(92), CanvasObj.TextWidth(R.RuleID) + ColGap);
+    var RuleR := Rect(RowRect.Left + TextPadL, RowRect.Top, RowRect.Left + TextPadL + RuleW, RowRect.Top + HeaderH);
+    DrawTextW(CanvasObj.Handle, PWideChar(R.RuleID), Length(R.RuleID), RuleR, DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
 
-    // 2. Severity Badge (Triple redundancy)
+    // 2. Severity Badge (positioned cleanly after RuleID)
+    var SevText := GetSeverityBadgeText(R.Severity);
     SevColor := AlphaColorToColor(GetSeverityColor(R.Severity));
     CanvasObj.Font.Name := Tokens.FontFamily;
-    CanvasObj.Font.Size := 9;
+    CanvasObj.Font.Height := -MulDiv(9, PPI, 72);
     CanvasObj.Font.Style := [fsBold];
     CanvasObj.Font.Color := SevColor;
-    CanvasObj.TextOut(RowRect.Left + 80, RowRect.Top + 12, GetSeverityBadgeText(R.Severity));
+    var SevX := RuleR.Right;
+    var SevW := Max(ScalePixels(96), CanvasObj.TextWidth(SevText) + ColGap);
+    var SevR := Rect(SevX, RowRect.Top, SevX + SevW, RowRect.Top + HeaderH);
+    DrawTextW(CanvasObj.Handle, PWideChar(SevText), Length(SevText), SevR, DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
 
-    // 3. Title
-    CanvasObj.Font.Size := 10;
+    // 3. Title (positioned cleanly after Severity Badge, ellipsis-clipped before right action)
+    CanvasObj.Font.Height := -MulDiv(9, PPI, 72);
     CanvasObj.Font.Style := [];
     CanvasObj.Font.Color := AlphaColorToColor(Tokens.Ink);
-    CanvasObj.TextOut(RowRect.Left + 180, RowRect.Top + 11, R.Title);
+    var TitleR := Rect(SevR.Right, RowRect.Top, Max(SevR.Right + ScalePixels(40), RightLimit), RowRect.Top + HeaderH);
+    DrawTextW(CanvasObj.Handle, PWideChar(R.Title), Length(R.Title), TitleR,
+      DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
 
     // 4. Accordion Toggle icon on right
     CanvasObj.Font.Color := AlphaColorToColor(Tokens.InkMuted);
+    var ChevR := Rect(RowRect.Right - ScalePixels(30), RowRect.Top, RowRect.Right - ScalePixels(10), RowRect.Top + HeaderH);
+    var ChevStr := '▼';
     if R.IsExpanded then
-      CanvasObj.TextOut(RowRect.Right - 30, RowRect.Top + 11, '▲')
-    else
-      CanvasObj.TextOut(RowRect.Right - 30, RowRect.Top + 11, '▼');
+      ChevStr := '▲';
+    DrawTextW(CanvasObj.Handle, PWideChar(ChevStr), Length(ChevStr), ChevR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
 
     // 5. Jump link if present
     if R.JumpRef <> '' then
     begin
       CanvasObj.Font.Color := AlphaColorToColor(Tokens.Primary);
-      CanvasObj.TextOut(RowRect.Right - 110, RowRect.Top + 11, '定位溯源 ↗');
+      var JumpR := Rect(RowRect.Right - ScalePixels(122), RowRect.Top, RowRect.Right - ScalePixels(34), RowRect.Top + HeaderH);
+      var JumpStr := '定位溯源 ↗';
+      DrawTextW(CanvasObj.Handle, PWideChar(JumpStr), Length(JumpStr), JumpR, DT_RIGHT or DT_VCENTER or DT_SINGLELINE);
     end;
 
     // 6. Expanded Accordion Drawer Details
     if R.IsExpanded then
     begin
-      // Divider line
+      var DivY := RowRect.Top + HeaderH;
       CanvasObj.Pen.Color := AlphaColorToColor(Tokens.Border);
       CanvasObj.Pen.Width := 1;
-      CanvasObj.MoveTo(RowRect.Left + 14, RowRect.Top + 38);
-      CanvasObj.LineTo(RowRect.Right - 14, RowRect.Top + 38);
+      CanvasObj.MoveTo(RowRect.Left + TextPadL, DivY);
+      CanvasObj.LineTo(RowRect.Right - TextPadL, DivY);
 
-      // Reason text
-      CanvasObj.Font.Size := 9;
+      var LineH := ScalePixels(24);
+      var DetailY := DivY + ScalePixels(8);
+      CanvasObj.Font.Height := -MulDiv(9, PPI, 72);
       CanvasObj.Font.Color := AlphaColorToColor(Tokens.Ink);
-      CanvasObj.TextOut(RowRect.Left + 20, RowRect.Top + 46, '【为什么触发】 ' + R.ReasonText);
+      var ReasonR := Rect(RowRect.Left + ScalePixels(20), DetailY, RowRect.Right - TextPadL, DetailY + LineH);
+      var ReasonStr := '【为什么触发】 ' + R.ReasonText;
+      DrawTextW(CanvasObj.Handle, PWideChar(ReasonStr), Length(ReasonStr), ReasonR, DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+      Inc(DetailY, LineH + ScalePixels(2));
 
-      // Fix hint
       if R.FixHint <> '' then
       begin
         CanvasObj.Font.Color := AlphaColorToColor(Tokens.Warning);
-        CanvasObj.TextOut(RowRect.Left + 20, RowRect.Top + 70, '【修复建议】 ' + R.FixHint);
+        var FixR := Rect(RowRect.Left + ScalePixels(20), DetailY, RowRect.Right - TextPadL, DetailY + LineH);
+        var FixStr := '【修复建议】 ' + R.FixHint;
+        DrawTextW(CanvasObj.Handle, PWideChar(FixStr), Length(FixStr), FixR, DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+        Inc(DetailY, LineH + ScalePixels(2));
       end;
 
-      // Target snippet
       if R.TargetText <> '' then
       begin
         CanvasObj.Font.Color := AlphaColorToColor(Tokens.InkMuted);
-        CanvasObj.TextOut(RowRect.Left + 20, RowRect.Top + 94, '【触发上下文】 ' + R.TargetText);
+        var CtxR := Rect(RowRect.Left + ScalePixels(20), DetailY, RowRect.Right - TextPadL, DetailY + LineH);
+        var CtxStr := '【触发上下文】 ' + R.TargetText;
+        DrawTextW(CanvasObj.Handle, PWideChar(CtxStr), Length(CtxStr), CtxR, DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
       end;
     end;
 
-    Inc(CurY, RowH + 4);
+    Inc(CurY, RowH + RowGap);
   end;
 end;
 

@@ -77,9 +77,12 @@ type
 
     FNavTree: THbNavTree;
     FContentHost: TPanel;
+    FPagesOwner: TComponent;
     FPages: array[0..7] of TPanel;
     FPageIds: array[0..7] of string;
     FActivePageIndex: Integer;
+    FAppliedDensity: THbDensity;
+    FUseDensityScale: Boolean;
 
     // Interactive references for Data page & Voice page
     FVirtualList: THbVirtualList;
@@ -93,10 +96,14 @@ type
     FCaptureIndex: Integer;
     FCaptureTimer: TTimer;
     FInitialPageId: string;
+    FInitialThemeId: string;
+    FInitialDensity: THbDensity;
 
     function S(ADip: Integer): Integer;
     procedure BuildTopBar;
     procedure BuildNavAndPages;
+    procedure RebuildAllPages;
+    procedure SyncThemeTree(AContainer: TWinControl; ASurf, AAlt, AInk: TColor);
     function CreateScrollPage(AIndex: Integer; const AId, ATitle, ASubtitle: string): TScrollBox;
     function CreateDirectPage(AIndex: Integer; const AId, ATitle, ASubtitle: string): TPanel;
     procedure BuildPageControls(AIndex: Integer);
@@ -149,9 +156,14 @@ const
 function TGalleryMainForm.S(ADip: Integer): Integer;
 var
   LPpi: Integer;
+  LDensityFactor: Double;
 begin
   LPpi := Max(96, CurrentPPI);
-  Result := MulDiv(ADip, LPpi, 96);
+  if FUseDensityScale and (THbTheme.CurrentDensity = hdCompact) then
+    LDensityFactor := 0.84
+  else
+    LDensityFactor := 1.0;
+  Result := Round(ADip * LDensityFactor * (LPpi / 96.0));
 end;
 
 procedure TGalleryMainForm.ParseCommandLine;
@@ -159,6 +171,8 @@ var
   I: Integer;
 begin
   FInitialPageId := 'cat_controls';
+  FInitialThemeId := 'huanjin-gold';
+  FInitialDensity := hdComfortable;
   FCaptureDir := '';
   I := 1;
   while I <= ParamCount do
@@ -166,6 +180,19 @@ begin
     if SameText(ParamStr(I), '--page') and (I < ParamCount) then
     begin
       FInitialPageId := ParamStr(I + 1);
+      Inc(I, 2);
+    end
+    else if SameText(ParamStr(I), '--theme') and (I < ParamCount) then
+    begin
+      FInitialThemeId := ParamStr(I + 1);
+      Inc(I, 2);
+    end
+    else if SameText(ParamStr(I), '--density') and (I < ParamCount) then
+    begin
+      if SameText(ParamStr(I + 1), 'compact') then
+        FInitialDensity := hdCompact
+      else
+        FInitialDensity := hdComfortable;
       Inc(I, 2);
     end
     else if SameText(ParamStr(I), '--capture-all') and (I < ParamCount) then
@@ -186,6 +213,9 @@ begin
   inherited DoCreate;
   RegisterBuiltInThemes;
   ParseCommandLine;
+  FUseDensityScale := False;
+  FAppliedDensity := FInitialDensity;
+  THbTheme.ApplyTheme(FInitialThemeId, FInitialDensity);
 
   Caption := 'DeepBase VCL HB 全量组件交互展厅 (8 大类 · PerMonitorV2 HiDPI)';
   LWork := Monitor.WorkareaRect;
@@ -225,6 +255,7 @@ begin
   if Assigned(FCaptureTimer) then
     FCaptureTimer.Enabled := False;
   THbTheme.RemoveListener(OnThemeChanged);
+  FreeAndNil(FPagesOwner);
   inherited DoDestroy;
 end;
 
@@ -345,14 +376,81 @@ begin
   FContentHost.BevelOuter := bvNone;
   FContentHost.ParentBackground := False;
 
-  BuildPageControls(0);
-  BuildPageInputs(1);
-  BuildPageCards(2);
-  BuildPageData(3);
-  BuildPageWaterfall(4);
-  BuildPageShell(5);
-  BuildPageFlows(6);
-  BuildPageAiVoice(7);
+  RebuildAllPages;
+end;
+
+procedure TGalleryMainForm.RebuildAllPages;
+var
+  I: Integer;
+  LPrevIdx: Integer;
+begin
+  LPrevIdx := FActivePageIndex;
+  if (LPrevIdx < Low(FPages)) or (LPrevIdx > High(FPages)) then
+    LPrevIdx := 0;
+
+  if Assigned(FContentHost) then
+    FContentHost.LockDrawing;
+  try
+    FVirtualList := nil;
+    FDataGrid := nil;
+    FVoiceWave := nil;
+    FLblFeedback := nil;
+    for I := Low(FPages) to High(FPages) do
+      FPages[I] := nil;
+    FreeAndNil(FPagesOwner);
+    FPagesOwner := TComponent.Create(Self);
+
+    FUseDensityScale := True;
+    try
+      BuildPageControls(0);
+      BuildPageInputs(1);
+      BuildPageCards(2);
+      BuildPageData(3);
+      BuildPageWaterfall(4);
+      BuildPageShell(5);
+      BuildPageFlows(6);
+      BuildPageAiVoice(7);
+    finally
+      FUseDensityScale := False;
+    end;
+
+    FAppliedDensity := THbTheme.CurrentDensity;
+    SyncThemeTree(FContentHost,
+      AlphaColorToColor(THbTheme.Tokens.Surface),
+      AlphaColorToColor(THbTheme.Tokens.SurfaceAlt),
+      AlphaColorToColor(THbTheme.Tokens.Ink));
+    ShowPageById(FPageIds[LPrevIdx]);
+  finally
+    if Assigned(FContentHost) then
+      FContentHost.UnlockDrawing;
+  end;
+end;
+
+procedure TGalleryMainForm.SyncThemeTree(AContainer: TWinControl; ASurf, AAlt, AInk: TColor);
+var
+  I: Integer;
+  LC: TControl;
+begin
+  if AContainer = nil then Exit;
+  for I := 0 to AContainer.ControlCount - 1 do
+  begin
+    LC := AContainer.Controls[I];
+    if LC is TScrollBox then
+    begin
+      TScrollBox(LC).Color := ASurf;
+      SyncThemeTree(TWinControl(LC), ASurf, AAlt, AInk);
+    end
+    else if (LC is TPanel) and not (LC is THbCustomControl) then
+    begin
+      TPanel(LC).ParentBackground := False;
+      TPanel(LC).Color := ASurf;
+      SyncThemeTree(TWinControl(LC), ASurf, AAlt, AInk);
+    end
+    else if LC is TLabel then
+      TLabel(LC).Font.Color := AInk
+    else if (LC is TWinControl) and not (LC is THbAIConsole) and not (LC is THbFacetWaterfall) and not (LC is THbGatePanel) then
+      SyncThemeTree(TWinControl(LC), ASurf, AAlt, AInk);
+  end;
 end;
 
 function TGalleryMainForm.CreateScrollPage(AIndex: Integer; const AId, ATitle,
@@ -363,7 +461,7 @@ var
   LSub: THbText;
 begin
   FPageIds[AIndex] := AId;
-  LPage := TPanel.Create(Self);
+  LPage := TPanel.Create(FPagesOwner);
   LPage.Parent := FContentHost;
   LPage.Align := alClient;
   LPage.BevelOuter := bvNone;
@@ -371,28 +469,29 @@ begin
   LPage.Visible := False;
   FPages[AIndex] := LPage;
 
-  LHdr := TPanel.Create(Self);
+  LHdr := TPanel.Create(FPagesOwner);
   LHdr.Parent := LPage;
   LHdr.Align := alTop;
   LHdr.Height := S(64);
   LHdr.BevelOuter := bvNone;
   LHdr.ParentBackground := False;
 
-  LTitle := THbText.Create(Self);
+  LTitle := THbText.Create(FPagesOwner);
   LTitle.Parent := LHdr;
   LTitle.AutoSize := False;
   LTitle.Role := trHeading;
   LTitle.Caption := ATitle;
   LTitle.SetBounds(S(20), S(8), S(900), S(28));
 
-  LSub := THbText.Create(Self);
+  LSub := THbText.Create(FPagesOwner);
   LSub.Parent := LHdr;
   LSub.AutoSize := False;
   LSub.Role := trMuted;
   LSub.Caption := ASubtitle;
-  LSub.SetBounds(S(20), S(38), S(960), S(20));
+  LSub.SetBounds(S(20), S(38), S(1040), S(22));
+  LSub.Anchors := [akLeft, akTop, akRight];
 
-  Result := TScrollBox.Create(Self);
+  Result := TScrollBox.Create(FPagesOwner);
   Result.Parent := LPage;
   Result.Align := alClient;
   Result.BorderStyle := bsNone;
@@ -406,7 +505,7 @@ var
   LTitle, LSub: THbText;
 begin
   FPageIds[AIndex] := AId;
-  LPage := TPanel.Create(Self);
+  LPage := TPanel.Create(FPagesOwner);
   LPage.Parent := FContentHost;
   LPage.Align := alClient;
   LPage.BevelOuter := bvNone;
@@ -414,28 +513,29 @@ begin
   LPage.Visible := False;
   FPages[AIndex] := LPage;
 
-  LHdr := TPanel.Create(Self);
+  LHdr := TPanel.Create(FPagesOwner);
   LHdr.Parent := LPage;
   LHdr.Align := alTop;
   LHdr.Height := S(64);
   LHdr.BevelOuter := bvNone;
   LHdr.ParentBackground := False;
 
-  LTitle := THbText.Create(Self);
+  LTitle := THbText.Create(FPagesOwner);
   LTitle.Parent := LHdr;
   LTitle.AutoSize := False;
   LTitle.Role := trHeading;
   LTitle.Caption := ATitle;
   LTitle.SetBounds(S(20), S(8), S(900), S(28));
 
-  LSub := THbText.Create(Self);
+  LSub := THbText.Create(FPagesOwner);
   LSub.Parent := LHdr;
   LSub.AutoSize := False;
   LSub.Role := trMuted;
   LSub.Caption := ASubtitle;
-  LSub.SetBounds(S(20), S(38), S(960), S(20));
+  LSub.SetBounds(S(20), S(38), S(1040), S(22));
+  LSub.Anchors := [akLeft, akTop, akRight];
 
-  Result := TPanel.Create(Self);
+  Result := TPanel.Create(FPagesOwner);
   Result.Parent := LPage;
   Result.Align := alClient;
   Result.BevelOuter := bvNone;
@@ -464,132 +564,132 @@ begin
     '涵盖 THbButton(含内置矢量图标与胶囊)、THbDualButton、THbChip、THbBadge、THbAvatar、THbProgressRing、THbSkeleton、THbToast、THbText、THbStatusDot、THbFlexPanel');
 
   LY := S(12);
-  LSec := THbSectionHeader.Create(Self);
+  LSec := THbSectionHeader.Create(FPagesOwner);
   LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(960), S(28));
   LSec.Title := 'THbButton · 5 种语义样式 + 矢量图标 + 胶囊态 + THbDualButton';
   LSec.Count := 6;
   Inc(LY, S(38));
 
-  LBtn := THbButton.Create(Self); LBtn.Parent := LBox; LBtn.SetBounds(S(20), LY, S(124), S(36));
+  LBtn := THbButton.Create(FPagesOwner); LBtn.Parent := LBox; LBtn.SetBounds(S(20), LY, S(124), S(36));
   LBtn.Caption := '主操作'; LBtn.Kind := bkPrimary; LBtn.IconName := 'check';
 
-  LBtn := THbButton.Create(Self); LBtn.Parent := LBox; LBtn.SetBounds(S(156), LY, S(124), S(36));
+  LBtn := THbButton.Create(FPagesOwner); LBtn.Parent := LBox; LBtn.SetBounds(S(156), LY, S(124), S(36));
   LBtn.Caption := '柔和按钮'; LBtn.Kind := bkSoft; LBtn.IconName := 'search';
 
-  LBtn := THbButton.Create(Self); LBtn.Parent := LBox; LBtn.SetBounds(S(292), LY, S(124), S(36));
+  LBtn := THbButton.Create(FPagesOwner); LBtn.Parent := LBox; LBtn.SetBounds(S(292), LY, S(124), S(36));
   LBtn.Caption := '幽灵按钮'; LBtn.Kind := bkGhost; LBtn.IconName := 'settings';
 
-  LBtn := THbButton.Create(Self); LBtn.Parent := LBox; LBtn.SetBounds(S(428), LY, S(124), S(36));
+  LBtn := THbButton.Create(FPagesOwner); LBtn.Parent := LBox; LBtn.SetBounds(S(428), LY, S(124), S(36));
   LBtn.Caption := '危险操作'; LBtn.Kind := bkDanger;
 
-  LBtn := THbButton.Create(Self); LBtn.Parent := LBox; LBtn.SetBounds(S(564), LY, S(130), S(36));
+  LBtn := THbButton.Create(FPagesOwner); LBtn.Parent := LBox; LBtn.SetBounds(S(564), LY, S(130), S(36));
   LBtn.Caption := '胶囊主按钮'; LBtn.Kind := bkPrimary; LBtn.Pill := True;
 
-  LDual := THbDualButton.Create(Self); LDual.Parent := LBox; LDual.SetBounds(S(708), LY, S(268), S(36));
+  LDual := THbDualButton.Create(FPagesOwner); LDual.Parent := LBox; LDual.SetBounds(S(708), LY, S(268), S(36));
   LDual.CaptionFree := '开场白 · 免费'; LDual.CaptionPoints := 'AI 方案'; LDual.PointsCost := 5;
   Inc(LY, S(52));
 
   // Chips, Badges, Avatars, StatusDots
-  LSec := THbSectionHeader.Create(Self);
+  LSec := THbSectionHeader.Create(FPagesOwner);
   LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(960), S(28));
   LSec.Title := 'THbChip / THbBadge / THbAvatar / THbStatusDot';
   LSec.Count := 14;
   Inc(LY, S(38));
 
-  LChip := THbChip.Create(Self); LChip.Parent := LBox; LChip.SetBounds(S(20), LY, S(84), S(30));
+  LChip := THbChip.Create(FPagesOwner); LChip.Parent := LBox; LChip.SetBounds(S(20), LY, S(84), S(30));
   LChip.Caption := '全部'; LChip.Selected := True;
 
-  LChip := THbChip.Create(Self); LChip.Parent := LBox; LChip.SetBounds(S(114), LY, S(122), S(30));
+  LChip := THbChip.Create(FPagesOwner); LChip.Parent := LBox; LChip.SetBounds(S(114), LY, S(122), S(30));
   LChip.Caption := '高价值客户'; LChip.Tone := ttBrand; LChip.Closable := True;
 
-  LChip := THbChip.Create(Self); LChip.Parent := LBox; LChip.SetBounds(S(246), LY, S(94), S(30));
+  LChip := THbChip.Create(FPagesOwner); LChip.Parent := LBox; LChip.SetBounds(S(246), LY, S(94), S(30));
   LChip.Caption := '已跟进'; LChip.Tone := DeepBase.VCL.HB.Controls.ttSuccess;
 
-  LChip := THbChip.Create(Self); LChip.Parent := LBox; LChip.SetBounds(S(350), LY, S(94), S(30));
+  LChip := THbChip.Create(FPagesOwner); LChip.Parent := LBox; LChip.SetBounds(S(350), LY, S(94), S(30));
   LChip.Caption := '待挽回'; LChip.Tone := DeepBase.VCL.HB.Controls.ttDanger;
 
-  LBadge := THbBadge.Create(Self); LBadge.Parent := LBox; LBadge.SetBounds(S(468), LY + S(3), S(86), S(24));
+  LBadge := THbBadge.Create(FPagesOwner); LBadge.Parent := LBox; LBadge.SetBounds(S(468), LY + S(3), S(86), S(24));
   LBadge.Caption := '失联97天'; LBadge.Tone := btDanger;
 
-  LBadge := THbBadge.Create(Self); LBadge.Parent := LBox; LBadge.SetBounds(S(564), LY + S(3), S(78), S(24));
+  LBadge := THbBadge.Create(FPagesOwner); LBadge.Parent := LBox; LBadge.SetBounds(S(564), LY + S(3), S(78), S(24));
   LBadge.Caption := 'VIP客户'; LBadge.Tone := btBrand;
 
-  LBadge := THbBadge.Create(Self); LBadge.Parent := LBox; LBadge.SetBounds(S(652), LY + S(3), S(82), S(24));
+  LBadge := THbBadge.Create(FPagesOwner); LBadge.Parent := LBox; LBadge.SetBounds(S(652), LY + S(3), S(82), S(24));
   LBadge.Caption := '方形徽章'; LBadge.Shape := hpSquare; LBadge.Tone := btSuccess;
 
-  LAv := THbAvatar.Create(Self); LAv.Parent := LBox; LAv.SetBounds(S(756), LY - S(2), S(36), S(36));
+  LAv := THbAvatar.Create(FPagesOwner); LAv.Parent := LBox; LAv.SetBounds(S(756), LY - S(2), S(36), S(36));
   LAv.Initials := '张'; LAv.Seed := '张'; LAv.StatusDot := sdOnline;
 
-  LAv := THbAvatar.Create(Self); LAv.Parent := LBox; LAv.SetBounds(S(804), LY - S(2), S(36), S(36));
+  LAv := THbAvatar.Create(FPagesOwner); LAv.Parent := LBox; LAv.SetBounds(S(804), LY - S(2), S(36), S(36));
   LAv.Initials := '李'; LAv.Seed := '李'; LAv.Size := avsL; LAv.StatusDot := sdAway;
 
-  LAv := THbAvatar.Create(Self); LAv.Parent := LBox; LAv.SetBounds(S(852), LY - S(2), S(36), S(36));
+  LAv := THbAvatar.Create(FPagesOwner); LAv.Parent := LBox; LAv.SetBounds(S(852), LY - S(2), S(36), S(36));
   LAv.Initials := '王'; LAv.Seed := '王'; LAv.Size := avsL; LAv.StatusDot := sdOffline;
   Inc(LY, S(46));
 
-  LDot := THbStatusDot.Create(Self); LDot.Parent := LBox; LDot.SetBounds(S(20), LY, S(140), S(24));
+  LDot := THbStatusDot.Create(FPagesOwner); LDot.Parent := LBox; LDot.SetBounds(S(20), LY, S(140), S(24));
   LDot.Status := sdSuccess; LDot.Pulse := True; LDot.ShowLabel := True; LDot.Caption := '服务运行中 (呼吸)';
 
-  LDot := THbStatusDot.Create(Self); LDot.Parent := LBox; LDot.SetBounds(S(180), LY, S(120), S(24));
+  LDot := THbStatusDot.Create(FPagesOwner); LDot.Parent := LBox; LDot.SetBounds(S(180), LY, S(120), S(24));
   LDot.Status := sdWarning; LDot.ShowLabel := True; LDot.Caption := '待审核队列';
 
-  LDot := THbStatusDot.Create(Self); LDot.Parent := LBox; LDot.SetBounds(S(316), LY, S(120), S(24));
+  LDot := THbStatusDot.Create(FPagesOwner); LDot.Parent := LBox; LDot.SetBounds(S(316), LY, S(120), S(24));
   LDot.Status := sdDanger; LDot.ShowLabel := True; LDot.Caption := '门禁拦截';
 
-  LDot := THbStatusDot.Create(Self); LDot.Parent := LBox; LDot.SetBounds(S(452), LY, S(120), S(24));
+  LDot := THbStatusDot.Create(FPagesOwner); LDot.Parent := LBox; LDot.SetBounds(S(452), LY, S(120), S(24));
   LDot.Status := sdMuted; LDot.ShowLabel := True; LDot.Caption := '已离线';
   Inc(LY, S(40));
 
   // ProgressRing, Skeleton, Toast
-  LSec := THbSectionHeader.Create(Self);
+  LSec := THbSectionHeader.Create(FPagesOwner);
   LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(960), S(28));
   LSec.Title := 'THbProgressRing / THbSkeleton / THbToast / THbText / THbFlexPanel';
   LSec.Count := 8;
   Inc(LY, S(38));
 
-  LRing := THbProgressRing.Create(Self); LRing.Parent := LBox; LRing.SetBounds(S(20), LY, S(68), S(68));
+  LRing := THbProgressRing.Create(FPagesOwner); LRing.Parent := LBox; LRing.SetBounds(S(20), LY, S(68), S(68));
   LRing.Percent := 78.0;
 
-  LRing := THbProgressRing.Create(Self); LRing.Parent := LBox; LRing.SetBounds(S(104), LY, S(68), S(68));
+  LRing := THbProgressRing.Create(FPagesOwner); LRing.Parent := LBox; LRing.SetBounds(S(104), LY, S(68), S(68));
   LRing.Indeterminate := True;
 
-  LSkel := THbSkeleton.Create(Self); LSkel.Parent := LBox; LSkel.SetBounds(S(194), LY + S(8), S(240), S(18));
-  LSkel := THbSkeleton.Create(Self); LSkel.Parent := LBox; LSkel.SetBounds(S(194), LY + S(38), S(170), S(18));
+  LSkel := THbSkeleton.Create(FPagesOwner); LSkel.Parent := LBox; LSkel.SetBounds(S(194), LY + S(8), S(240), S(18));
+  LSkel := THbSkeleton.Create(FPagesOwner); LSkel.Parent := LBox; LSkel.SetBounds(S(194), LY + S(38), S(170), S(18));
 
-  LToast := THbToast.Create(Self); LToast.Parent := LBox; LToast.SetBounds(S(460), LY, S(480), S(36));
+  LToast := THbToast.Create(FPagesOwner); LToast.Parent := LBox; LToast.SetBounds(S(460), LY, S(480), S(36));
   LToast.Kind := tkSuccess; LToast.MessageText := 'THbToast (Success)：已通过合规检查并保存快照';
 
-  LToast := THbToast.Create(Self); LToast.Parent := LBox; LToast.SetBounds(S(460), LY + S(44), S(480), S(36));
+  LToast := THbToast.Create(FPagesOwner); LToast.Parent := LBox; LToast.SetBounds(S(460), LY + S(44), S(480), S(36));
   LToast.Kind := tkWarning; LToast.MessageText := 'THbToast (Warning)：检测到新 DPI 档位，已自动缩放';
   Inc(LY, S(96));
 
   // THbText typography roles
-  LTxt := THbText.Create(Self); LTxt.Parent := LBox; LTxt.AutoSize := False;
+  LTxt := THbText.Create(FPagesOwner); LTxt.Parent := LBox; LTxt.AutoSize := False;
   LTxt.SetBounds(S(20), LY, S(220), S(26)); LTxt.Role := trHeading; LTxt.Caption := 'THbText · Heading';
 
-  LTxt := THbText.Create(Self); LTxt.Parent := LBox; LTxt.AutoSize := False;
+  LTxt := THbText.Create(FPagesOwner); LTxt.Parent := LBox; LTxt.AutoSize := False;
   LTxt.SetBounds(S(250), LY + S(2), S(200), S(24)); LTxt.Role := trSubheading; LTxt.Caption := 'Subheading 副标题';
 
-  LTxt := THbText.Create(Self); LTxt.Parent := LBox; LTxt.AutoSize := False;
+  LTxt := THbText.Create(FPagesOwner); LTxt.Parent := LBox; LTxt.AutoSize := False;
   LTxt.SetBounds(S(460), LY + S(2), S(150), S(24)); LTxt.Role := trSuccess; LTxt.Caption := 'Success 语义绿';
 
-  LTxt := THbText.Create(Self); LTxt.Parent := LBox; LTxt.AutoSize := False;
+  LTxt := THbText.Create(FPagesOwner); LTxt.Parent := LBox; LTxt.AutoSize := False;
   LTxt.SetBounds(S(620), LY + S(2), S(150), S(24)); LTxt.Role := trWarning; LTxt.Caption := 'Warning 警示琥珀';
 
-  LTxt := THbText.Create(Self); LTxt.Parent := LBox; LTxt.AutoSize := False;
+  LTxt := THbText.Create(FPagesOwner); LTxt.Parent := LBox; LTxt.AutoSize := False;
   LTxt.SetBounds(S(780), LY + S(2), S(150), S(24)); LTxt.Role := trDanger; LTxt.Caption := 'Danger 危险红';
   Inc(LY, S(40));
 
   // THbFlexPanel
-  LFlex := THbFlexPanel.Create(Self);
+  LFlex := THbFlexPanel.Create(FPagesOwner);
   LFlex.Parent := LBox;
   LFlex.SetBounds(S(20), LY, S(940), S(54));
   for var K := 1 to 5 do
   begin
-    LBtn := THbButton.Create(Self);
+    LBtn := THbButton.Create(FPagesOwner);
     LBtn.Parent := LFlex;
     LBtn.Caption := Format('Flex 子项 %d', [K]);
     LBtn.Width := S(128);
@@ -614,17 +714,17 @@ begin
     '涵盖 THbEdit、THbComboBox、THbCheckBox、THbToggleSwitch、THbThemeSelector（均可实时交互）');
 
   LY := S(16);
-  LSec := THbSectionHeader.Create(Self); LSec.Parent := LBox;
+  LSec := THbSectionHeader.Create(FPagesOwner); LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbEdit · 单行矢量输入框 & THbComboBox · 矢量下拉框';
   Inc(LY, S(40));
 
-  LEdt := THbEdit.Create(Self); LEdt.Parent := LBox; LEdt.SetBounds(S(20), LY, S(300), S(38));
+  LEdt := THbEdit.Create(FPagesOwner); LEdt.Parent := LBox; LEdt.SetBounds(S(20), LY, S(300), S(38));
   LEdt.PlaceholderText := '输入联系人称谓或关键词搜索...';
 
-  LEdt := THbEdit.Create(Self); LEdt.Parent := LBox; LEdt.SetBounds(S(340), LY, S(300), S(38));
+  LEdt := THbEdit.Create(FPagesOwner); LEdt.Parent := LBox; LEdt.SetBounds(S(340), LY, S(300), S(38));
   LEdt.Text := '已填写内容（支持焦点描边与高亮）';
 
-  LCmb := THbComboBox.Create(Self); LCmb.Parent := LBox; LCmb.SetBounds(S(660), LY, S(280), S(38));
+  LCmb := THbComboBox.Create(FPagesOwner); LCmb.Parent := LBox; LCmb.SetBounds(S(660), LY, S(280), S(38));
   LCmb.PlaceholderText := '选择筛选条件';
   LCmb.Items.Add('全部活跃联系人');
   LCmb.Items.Add('近 7 天纪念日提醒');
@@ -632,28 +732,28 @@ begin
   LCmb.ItemIndex := 0;
   Inc(LY, S(58));
 
-  LSec := THbSectionHeader.Create(Self); LSec.Parent := LBox;
+  LSec := THbSectionHeader.Create(FPagesOwner); LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbCheckBox · 复选框 & THbToggleSwitch · 胶囊开关';
   Inc(LY, S(40));
 
-  LChk := THbCheckBox.Create(Self); LChk.Parent := LBox; LChk.SetBounds(S(20), LY, S(210), S(30));
+  LChk := THbCheckBox.Create(FPagesOwner); LChk.Parent := LBox; LChk.SetBounds(S(20), LY, S(210), S(30));
   LChk.Caption := '已勾选：启用本地 DPAPI 加密'; LChk.Checked := True;
 
-  LChk := THbCheckBox.Create(Self); LChk.Parent := LBox; LChk.SetBounds(S(250), LY, S(210), S(30));
+  LChk := THbCheckBox.Create(FPagesOwner); LChk.Parent := LBox; LChk.SetBounds(S(250), LY, S(210), S(30));
   LChk.Caption := '未勾选：静默后台校验'; LChk.Checked := False;
 
-  LTog := THbToggleSwitch.Create(Self); LTog.Parent := LBox; LTog.SetBounds(S(490), LY, S(160), S(30));
+  LTog := THbToggleSwitch.Create(FPagesOwner); LTog.Parent := LBox; LTog.SetBounds(S(490), LY, S(160), S(30));
   LTog.Checked := True; LTog.OnText := '合规开启'; LTog.OffText := '已关闭';
 
-  LTog := THbToggleSwitch.Create(Self); LTog.Parent := LBox; LTog.SetBounds(S(670), LY, S(160), S(30));
+  LTog := THbToggleSwitch.Create(FPagesOwner); LTog.Parent := LBox; LTog.SetBounds(S(670), LY, S(160), S(30));
   LTog.Checked := False; LTog.OnText := '自动备份'; LTog.OffText := '手动模式';
   Inc(LY, S(56));
 
-  LSec := THbSectionHeader.Create(Self); LSec.Parent := LBox;
+  LSec := THbSectionHeader.Create(FPagesOwner); LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbThemeSelector · 内置主题色板选择器（点击实时切换全窗体主题）';
   Inc(LY, S(40));
 
-  LThemeSel := THbThemeSelector.Create(Self);
+  LThemeSel := THbThemeSelector.Create(FPagesOwner);
   LThemeSel.Parent := LBox;
   LThemeSel.SetBounds(S(20), LY, S(340), S(42));
 end;
@@ -674,27 +774,27 @@ begin
     '涵盖 THbCard (Hero / Surface)、THbStatBig、THbListRow、THbEmptyState、THbGlassPanel');
 
   LY := S(16);
-  LCard := THbCard.Create(Self); LCard.Parent := LBox; LCard.SetBounds(S(20), LY, S(450), S(92));
+  LCard := THbCard.Create(FPagesOwner); LCard.Parent := LBox; LCard.SetBounds(S(20), LY, S(450), S(92));
   LCard.Kind := ckHero;
-  LStat := THbStatBig.Create(Self); LStat.Parent := LCard; LStat.SetBounds(S(18), S(14), S(240), S(64));
+  LStat := THbStatBig.Create(FPagesOwner); LStat.Parent := LCard; LStat.SetBounds(S(18), S(14), S(240), S(64));
   LStat.Value := '6,580'; LStat.Caption := '已建索核心联系人 (THbCard Hero)'; LStat.Emphasis := peHero;
 
-  LCard := THbCard.Create(Self); LCard.Parent := LBox; LCard.SetBounds(S(490), LY, S(450), S(92));
+  LCard := THbCard.Create(FPagesOwner); LCard.Parent := LBox; LCard.SetBounds(S(490), LY, S(450), S(92));
   LCard.Kind := ckSurface;
-  LStat := THbStatBig.Create(Self); LStat.Parent := LCard; LStat.SetBounds(S(18), S(14), S(200), S(64));
+  LStat := THbStatBig.Create(FPagesOwner); LStat.Parent := LCard; LStat.SetBounds(S(18), S(14), S(200), S(64));
   LStat.Value := '61'; LStat.Caption := '原生微信标签组';
-  LStat := THbStatBig.Create(Self); LStat.Parent := LCard; LStat.SetBounds(S(230), S(14), S(200), S(64));
+  LStat := THbStatBig.Create(FPagesOwner); LStat.Parent := LCard; LStat.SetBounds(S(230), S(14), S(200), S(64));
   LStat.Value := '100%'; LStat.Caption := 'BSK2 盲检对账一致'; LStat.Emphasis := peNormal;
   Inc(LY, S(110));
 
   // ListRows
-  LRow := THbListRow.Create(Self); LRow.Parent := LBox; LRow.SetBounds(S(20), LY, S(920), S(60));
+  LRow := THbListRow.Create(FPagesOwner); LRow.Parent := LBox; LRow.SetBounds(S(20), LY, S(920), S(60));
   LRow.AvatarSeed := '陈'; LRow.Title := '陈架构师'; LRow.Badge1Text := '核心贵人'; LRow.Badge1Tone := btBrand;
   LRow.ContextText := '上次致谢：2026-10-01 寄送明前龙井 · 纪念日 11-28';
   LRow.FreeButtonText := '看 30 秒小抄'; LRow.PointsButtonText := '破冰递笔'; LRow.PointsCost := 0;
   Inc(LY, S(68));
 
-  LRow := THbListRow.Create(Self); LRow.Parent := LBox; LRow.SetBounds(S(20), LY, S(920), S(60));
+  LRow := THbListRow.Create(FPagesOwner); LRow.Parent := LBox; LRow.SetBounds(S(20), LY, S(920), S(60));
   LRow.AvatarSeed := '林'; LRow.Title := '林法务顾问'; LRow.Badge1Text := '已跟进'; LRow.Badge1Tone := btSuccess;
   LRow.ContextText := '合规合同条款逐字把关 · 数据隐私协议已确认';
   LRow.FreeButtonText := '查看记录'; LRow.PointsButtonText := '追记近况'; LRow.PointsCost := 2;
@@ -702,17 +802,17 @@ begin
   Inc(LY, S(78));
 
   // EmptyState + GlassPanel side by side
-  LEmpty := THbEmptyState.Create(Self); LEmpty.Parent := LBox; LEmpty.SetBounds(S(20), LY, S(450), S(176));
+  LEmpty := THbEmptyState.Create(FPagesOwner); LEmpty.Parent := LBox; LEmpty.SetBounds(S(20), LY, S(450), S(176));
   LEmpty.Glyph := '✓'; LEmpty.Title := 'THbEmptyState · 当前清单已清空';
   LEmpty.Hint := '所有待回访贵人都在健康联系节奏内，无需焦虑打扰';
   LEmpty.ActionCaption := '查看全部历史记录';
 
-  LGlass := THbGlassPanel.Create(Self); LGlass.Parent := LBox; LGlass.SetBounds(S(490), LY, S(450), S(176));
+  LGlass := THbGlassPanel.Create(FPagesOwner); LGlass.Parent := LBox; LGlass.SetBounds(S(490), LY, S(450), S(176));
   LGlass.Acrylic := True; LGlass.DropShadow := True;
-  LTxt := THbText.Create(Self); LTxt.Parent := LGlass; LTxt.AutoSize := False;
+  LTxt := THbText.Create(FPagesOwner); LTxt.Parent := LGlass; LTxt.AutoSize := False;
   LTxt.Role := trHeading; LTxt.Caption := 'THbGlassPanel · 柔光玻璃容器';
   LTxt.SetBounds(S(20), S(24), S(400), S(30));
-  LTxt := THbText.Create(Self); LTxt.Parent := LGlass; LTxt.AutoSize := False;
+  LTxt := THbText.Create(FPagesOwner); LTxt.Parent := LGlass; LTxt.AutoSize := False;
   LTxt.Role := trMuted; LTxt.WordWrap := True;
   LTxt.Caption := '支持 Acrylic 透明层次、DropShadow 双层柔和阴影与 FadeIn/FadeOut 渐隐过渡，适合浮层卡片与详情抽屉。';
   LTxt.SetBounds(S(20), S(64), S(400), S(80));
@@ -728,7 +828,7 @@ begin
     '4. 虚拟列表与数据表格 (THbVirtualList / THbDataGrid)',
     '支持大规模虚拟滚动、分组、多选、结构化 DataState 状态切换（有数据 / 空状态 / 未加载 / 失败）');
 
-  LBar := TPanel.Create(Self);
+  LBar := TPanel.Create(FPagesOwner);
   LBar.Parent := LHost;
   LBar.Align := alTop;
   LBar.Height := S(46);
@@ -737,7 +837,7 @@ begin
 
   for I := 0 to 3 do
   begin
-    LBtn := THbButton.Create(Self);
+    LBtn := THbButton.Create(FPagesOwner);
     LBtn.Parent := LBar;
     LBtn.Tag := I;
     LBtn.OnClick := OnDataStateBtnClick;
@@ -750,17 +850,21 @@ begin
     end;
   end;
 
-  LSplit := TPanel.Create(Self);
+  LSplit := TPanel.Create(FPagesOwner);
   LSplit.Parent := LHost;
   LSplit.Align := alClient;
   LSplit.BevelOuter := bvNone;
   LSplit.ParentBackground := False;
   LSplit.Padding.SetBounds(S(20), S(8), S(20), S(16));
 
-  FVirtualList := THbVirtualList.Create(Self);
+  FVirtualList := THbVirtualList.Create(FPagesOwner);
   FVirtualList.Parent := LSplit;
   FVirtualList.Align := alLeft;
   FVirtualList.Width := S(420);
+  if THbTheme.CurrentDensity = hdCompact then
+    FVirtualList.Density := ldCompact
+  else
+    FVirtualList.Density := ldComfort;
   FVirtualList.AddItem('vl-1', 'g1', '今日可走动', '赵总监 · 供应链负责人', '正在筹备年底华东仓扩建', '上次互动 3 天前', btBrand, '小抄就绪');
   FVirtualList.AddItem('vl-2', 'g1', '今日可走动', '陈架构师 · 天使引荐人', '11-28 重要纪念日临近', '已记致谢 2 次', btSuccess, '贵人');
   FVirtualList.AddItem('vl-3', 'g2', '近期新动态', '林法务顾问 · 隐私合规', '协助梳理数据隐私协议', '上次互动 8 天前', btNeutral, '温和');
@@ -777,15 +881,26 @@ begin
   FGridRows[6] := ['R-007', 'TFireDACConfigStorage', 'DeepBase C1', '16,143 ops/s (4.4x)'];
   FGridRows[7] := ['R-008', 'ILLMRowSet', 'DeepBase B1', '零 Data.DB 耦合'];
 
-  FDataGrid := THbDataGrid.Create(Self);
+  FDataGrid := THbDataGrid.Create(FPagesOwner);
   FDataGrid.Parent := LSplit;
   FDataGrid.Align := alClient;
   FDataGrid.Margins.Left := S(16);
   FDataGrid.AlignWithMargins := True;
-  FDataGrid.AddColumn('id', '编号', 90);
-  FDataGrid.AddColumn('mod', '模块 / 组件', 190);
-  FDataGrid.AddColumn('layer', '所属层', 130);
-  FDataGrid.AddColumn('status', '验收实测结论', 220);
+  FDataGrid.FillColumnsToClientWidth := True;
+  if THbTheme.CurrentDensity = hdCompact then
+  begin
+    FDataGrid.RowHeight := S(30);
+    FDataGrid.HeaderHeight := S(32);
+  end
+  else
+  begin
+    FDataGrid.RowHeight := S(38);
+    FDataGrid.HeaderHeight := S(38);
+  end;
+  FDataGrid.AddColumn('id', '编号', S(82), gctText, taLeftJustify, 0.7);
+  FDataGrid.AddColumn('mod', '模块 / 组件', S(190), gctText, taLeftJustify, 1.5);
+  FDataGrid.AddColumn('layer', '所属层', S(128), gctText, taLeftJustify, 1.0);
+  FDataGrid.AddColumn('status', '验收实测结论', S(230), gctText, taLeftJustify, 1.8);
   FDataGrid.RowCount := Length(FGridRows);
   FDataGrid.OnGetCellText := OnGridGetCellText;
   FDataGrid.DataState := THbDataState.CreateHasData(THbQualifiedCount.Exact(Length(FGridRows)), 'demo:grid');
@@ -826,7 +941,7 @@ begin
     '左侧分面过滤导轨 + 中部嵌套卡片流（支持分类分段 / 时间轴流切换与展开折叠）+ 右侧检视面板');
 
   LHost.Padding.SetBounds(S(20), S(8), S(20), S(16));
-  LWF := THbFacetWaterfall.Create(Self);
+  LWF := THbFacetWaterfall.Create(FPagesOwner);
   LWF.Parent := LHost;
   LWF.Align := alClient;
   LWF.FacetWidth := 148;      // 传 96-DPI 逻辑 DIP（THbFacetWaterfall 内部自动按 DPI 缩放）
@@ -855,6 +970,7 @@ begin
 
   LWF.DataState := THbDataState.CreateHasData(THbQualifiedCount.Exact(6), 'gallery:waterfall');
   LWF.FocusFacet('start');
+  LWF.SetCardDetailExpanded('wf-2', True);
 end;
 
 procedure TGalleryMainForm.BuildPageShell(AIndex: Integer);
@@ -872,7 +988,7 @@ begin
 
   LHost.Padding.SetBounds(S(20), S(8), S(20), S(16));
 
-  LTabs := THbPageControl.Create(Self);
+  LTabs := THbPageControl.Create(FPagesOwner);
   LTabs.Parent := LHost;
   LTabs.Align := alTop;
   LTabs.Height := S(42);
@@ -882,7 +998,7 @@ begin
   LTabs.AddTab('t4', '合规审计日志', 0, True);
   LTabs.ActiveTabIndex := 0;
 
-  LLeft := TPanel.Create(Self);
+  LLeft := TPanel.Create(FPagesOwner);
   LLeft.Parent := LHost;
   LLeft.Align := alLeft;
   LLeft.Width := S(440);
@@ -890,50 +1006,53 @@ begin
   LLeft.ParentBackground := False;
   LLeft.Padding.Top := S(12);
 
-  LSecHost := THbSectionHost.Create(Self);
+  LSecHost := THbSectionHost.Create(FPagesOwner);
   LSecHost.Parent := LLeft;
   LSecHost.Align := alClient;
   LSecHost.AddSection('sec_a', '可折叠分区 A · 布局与状态持久化', 32, 180);
   LSecHost.AddSection('sec_b', '可折叠分区 B · PerMonitorV2 缩放信息', 32, 160);
 
-  LSec1Body := TPanel.Create(Self); LSec1Body.BevelOuter := bvNone; LSec1Body.ParentBackground := False;
-  LTxt := THbText.Create(Self); LTxt.Parent := LSec1Body; LTxt.AutoSize := False; LTxt.WordWrap := True;
+  LSec1Body := TPanel.Create(FPagesOwner); LSec1Body.BevelOuter := bvNone; LSec1Body.ParentBackground := False;
+  LTxt := THbText.Create(FPagesOwner); LTxt.Parent := LSec1Body; LTxt.AutoSize := False; LTxt.WordWrap := True;
   LSec1Body.Padding.SetBounds(S(12), S(10), S(12), S(10)); LTxt.Align := alClient;
   LTxt.Caption := '点击标题栏可平滑折叠/展开。THbSectionHost 支持与 THbDisplayStateManager 联动，自动跨进程记忆展开高度。';
   LSecHost.AttachContent('sec_a', LSec1Body);
 
-  LSec2Body := TPanel.Create(Self); LSec2Body.BevelOuter := bvNone; LSec2Body.ParentBackground := False;
-  LTxt := THbText.Create(Self); LTxt.Parent := LSec2Body; LTxt.AutoSize := False; LTxt.WordWrap := True;
+  LSec2Body := TPanel.Create(FPagesOwner); LSec2Body.BevelOuter := bvNone; LSec2Body.ParentBackground := False;
+  LTxt := THbText.Create(FPagesOwner); LTxt.Parent := LSec2Body; LTxt.AutoSize := False; LTxt.WordWrap := True;
   LSec2Body.Padding.SetBounds(S(12), S(10), S(12), S(10)); LTxt.Align := alClient;
   LTxt.Caption := Format('当前窗体 CurrentPPI = %d (%d%% 缩放)。拖动中间的 THbSplitter 可实时调整左右分栏比例。',
     [CurrentPPI, Round(CurrentPPI * 100 / 96)]);
   LSecHost.AttachContent('sec_b', LSec2Body);
 
-  LSplit := THbSplitter.Create(Self);
+  LSplit := THbSplitter.Create(FPagesOwner);
   LSplit.Parent := LHost;
   LSplit.Align := alLeft;
   LSplit.TargetControl := LLeft;
 
-  LRight := TPanel.Create(Self);
+  LRight := TPanel.Create(FPagesOwner);
   LRight.Parent := LHost;
   LRight.Align := alClient;
   LRight.BevelOuter := bvNone;
   LRight.ParentBackground := False;
   LRight.Padding.SetBounds(S(16), S(12), S(8), S(8));
 
-  LSum1 := THbSummaryBar.Create(Self); LSum1.Parent := LRight; LSum1.Align := alTop; LSum1.Height := S(64);
+  LSum1 := THbSummaryBar.Create(FPagesOwner); LSum1.Parent := LRight; LSum1.Align := alTop;
+  LSum1.CollapsedSize := 54; LSum1.ExpandedSize := 112; LSum1.Height := S(54);
   LSum1.StepIndex := 1; LSum1.Title := '步骤一：契约冻结与只读基线检查';
   LSum1.SummaryText := '已锁定允许写路径与保护测试集'; LSum1.StatusText := '已完成';
   LSum1.StatusTone := btSuccess; LSum1.State := DeepBase.HB.Dialogs.Types.ssCompleted;
   LSum1.Margins.Bottom := S(8); LSum1.AlignWithMargins := True;
 
-  LSum2 := THbSummaryBar.Create(Self); LSum2.Parent := LRight; LSum2.Align := alTop; LSum2.Height := S(64);
+  LSum2 := THbSummaryBar.Create(FPagesOwner); LSum2.Parent := LRight; LSum2.Align := alTop;
+  LSum2.CollapsedSize := 54; LSum2.ExpandedSize := 112; LSum2.Height := S(54);
   LSum2.StepIndex := 2; LSum2.Title := '步骤二：SPW 独立沙盒与反事实门禁';
-  LSum2.SummaryText := '双跑一致、静态边界与复杂度检查进行中'; LSum2.StatusText := '进行中';
-  LSum2.StatusTone := btBrand; LSum2.State := ssActive;
+  LSum2.SummaryText := '双跑一致、静态边界与复杂度检查进行中';
+  LSum2.State := ssActive; LSum2.StatusText := '进行中'; LSum2.StatusTone := btBrand;
   LSum2.Margins.Bottom := S(8); LSum2.AlignWithMargins := True;
 
-  LSum3 := THbSummaryBar.Create(Self); LSum3.Parent := LRight; LSum3.Align := alTop; LSum3.Height := S(64);
+  LSum3 := THbSummaryBar.Create(FPagesOwner); LSum3.Parent := LRight; LSum3.Align := alTop;
+  LSum3.CollapsedSize := 54; LSum3.ExpandedSize := 112; LSum3.Height := S(54);
   LSum3.StepIndex := 3; LSum3.Title := '步骤三：异族模型复核与精确提交';
   LSum3.SummaryText := '待前序门禁通过后自动触发'; LSum3.StatusText := '等待中';
   LSum3.StatusTone := btNeutral; LSum3.State := ssPending;
@@ -953,34 +1072,33 @@ begin
     '涵盖 0-9 键盘快选流 THbChoiceDeck、实时模糊检索 THbCommandPalette、编译器风格门禁面板 THbGatePanel');
 
   LY := S(12);
-  LSec := THbSectionHeader.Create(Self); LSec.Parent := LBox;
+  LSec := THbSectionHeader.Create(FPagesOwner); LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbChoiceDeck · 0-9 数字键快选决策卡 & THbCommandPalette · 命令面板';
   Inc(LY, S(36));
 
-  LChoice := THbChoiceDeck.Create(Self);
+  LChoice := THbChoiceDeck.Create(FPagesOwner);
   LChoice.Parent := LBox;
-  LChoice.SetBounds(S(20), LY, S(460), S(300));
+  LChoice.SetBounds(S(20), LY, S(460), S(416));
   LChoice.ContextTitle := '破冰语气快选（支持点击或按 1-4）';
   LChoice.StepInfo := '第 2 / 3 步';
   LChoice.SetOptions(['自然家常 · 温和寒暄', '克制得体 · 商务问候', '温暖关切 · 纪念日致谢', '简明直达 · 分享线索'], 1);
-  LChoice.AddStandardControls(True);
 
-  LPal := THbCommandPalette.Create(Self);
+  LPal := THbCommandPalette.Create(FPagesOwner);
   LPal.Parent := LBox;
-  LPal.SetBounds(S(500), LY, S(460), S(300));
+  LPal.SetBounds(S(500), LY, S(460), S(416));
   LPal.AddCommand('cmd.cue', '打开 30 秒记忆小抄搜索', '导航', 'Ctrl+Shift+M', 'search');
   LPal.AddCommand('cmd.patron', '切换至恩情贵人簿', '导航', 'Ctrl+2', 'star');
   LPal.AddCommand('cmd.backup', '立即执行 DPAPI 加密本地备份', '数据', 'Ctrl+B', 'shield');
   LPal.AddCommand('cmd.gate', '运行 V1–V6 合规门禁自检', '合规', 'F7', 'check');
   LPal.AddCommand('cmd.theme', '切换亮色/暗色主题', '外观', 'Ctrl+T', 'sun');
   LPal.ShowPalette;
-  Inc(LY, S(318));
+  Inc(LY, S(434));
 
-  LSec := THbSectionHeader.Create(Self); LSec.Parent := LBox;
+  LSec := THbSectionHeader.Create(FPagesOwner); LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbGatePanel · 编译器风格合规与工程门禁面板';
   Inc(LY, S(36));
 
-  LGate := THbGatePanel.Create(Self);
+  LGate := THbGatePanel.Create(FPagesOwner);
   LGate.Parent := LBox;
   LGate.SetBounds(S(20), LY, S(940), S(240));
   LGate.AddRule('V1-SEND', '零自动外发守卫通过', sePass, '全仓不含自动发送消息分支，最终由本人亲手发出。');
@@ -1006,56 +1124,56 @@ begin
     '涵盖 THbAIConsole、THbKeyValRow (掩码/一键复制)、THbStreamBlock (思考折叠)、THbVoiceWaveform、THbVoiceFieldCard');
 
   LY := S(12);
-  LSec := THbSectionHeader.Create(Self); LSec.Parent := LBox;
+  LSec := THbSectionHeader.Create(FPagesOwner); LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbAIConsole · 思考链 + 结构化 Diff 提案交互台';
   Inc(LY, S(36));
 
-  LAI := THbAIConsole.Create(Self);
+  LAI := THbAIConsole.Create(FPagesOwner);
   LAI.Parent := LBox;
-  LAI.SetBounds(S(20), LY, S(940), S(230));
+  LAI.SetBounds(S(20), LY, S(940), S(308));
   LAI.TokenCount := 1842;
   LAI.AddThoughtStep('已读取本地 30 秒记忆小抄与近 30 天客观互动摘要', '零原始聊天正文外发，仅保留结构化要点。', 142, 3);
   LAI.AddThoughtStep('生成温和开场白草稿，通过 V1/V2 语气自检', '零感叹号、零催办词汇。', 218, 2);
   LAI.AddDiffProposal('prop-1', 'recent_concern', '最近关心事项', '筹备仓储方案', '年底华东仓扩建（12月初定址）', '依据刚刚记录的跟进纪要补全客观时间节点');
-  Inc(LY, S(318));
+  Inc(LY, S(326));
 
-  LSec := THbSectionHeader.Create(Self); LSec.Parent := LBox;
+  LSec := THbSectionHeader.Create(FPagesOwner); LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbKeyValRow (脱敏与复制) & THbStreamBlock (流式思考折叠)';
   Inc(LY, S(36));
 
-  LKV1 := THbKeyValRow.Create(Self); LKV1.Parent := LBox; LKV1.SetBounds(S(20), LY, S(455), S(38));
+  LKV1 := THbKeyValRow.Create(FPagesOwner); LKV1.Parent := LBox; LKV1.SetBounds(S(20), LY, S(455), S(38));
   LKV1.KeyText := '当前发布指纹'; LKV1.ValueText := 'sha256:20dbcb4b...047e17a8'; LKV1.IsMonospace := True;
   LKV1.BadgeText := '已签名'; LKV1.BadgeTone := btSuccess; LKV1.CanCopy := True;
 
-  LKV2 := THbKeyValRow.Create(Self); LKV2.Parent := LBox; LKV2.SetBounds(S(495), LY, S(465), S(38));
+  LKV2 := THbKeyValRow.Create(FPagesOwner); LKV2.Parent := LBox; LKV2.SetBounds(S(495), LY, S(465), S(38));
   LKV2.KeyText := 'DPAPI 保护密钥'; LKV2.ValueText := 'dpapi:v1:local-machine-secret-token';
   LKV2.IsMasked := True; LKV2.BadgeText := '本机加密'; LKV2.BadgeTone := btBrand;
   Inc(LY, S(48));
 
-  LStream := THbStreamBlock.Create(Self); LStream.Parent := LBox; LStream.SetBounds(S(20), LY, S(940), S(116));
+  LStream := THbStreamBlock.Create(FPagesOwner); LStream.Parent := LBox; LStream.SetBounds(S(20), LY, S(940), S(116));
   LStream.Stage := DeepBase.HB.Terminal.Types.ssCompleted;
   LStream.ThoughtDurationSec := 1.4;
   LStream.ThoughtText := '已核对 32 个 VCL HB 单元接口与 200% HiDPI 缩放比例，无二次缩放冲突。';
   LStream.ContentText := 'THbStreamBlock 输出示例：支持流式输出阶段切换（Thinking / Committed / Completed / Error）与点击折叠思考过程。';
   Inc(LY, S(132));
 
-  LSec := THbSectionHeader.Create(Self); LSec.Parent := LBox;
+  LSec := THbSectionHeader.Create(FPagesOwner); LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbVoiceWaveform (声波录制) & THbVoiceFieldCard (语音抽取确认卡)';
   Inc(LY, S(36));
 
-  FVoiceWave := THbVoiceWaveform.Create(Self);
+  FVoiceWave := THbVoiceWaveform.Create(FPagesOwner);
   FVoiceWave.Parent := LBox;
-  FVoiceWave.SetBounds(S(20), LY, S(340), S(86));
+  FVoiceWave.SetBounds(S(20), LY, S(340), S(104));
   FVoiceWave.DurationSec := 18;
 
-  LBtnRec := THbButton.Create(Self);
+  LBtnRec := THbButton.Create(FPagesOwner);
   LBtnRec.Parent := LBox;
-  LBtnRec.SetBounds(S(374), LY + S(24), S(116), S(36));
+  LBtnRec.SetBounds(S(374), LY + S(32), S(116), S(36));
   LBtnRec.Caption := '演示声波';
   LBtnRec.Kind := bkSoft;
   LBtnRec.OnClick := OnVoiceToggleClick;
 
-  LVCard := THbVoiceFieldCard.Create(Self);
+  LVCard := THbVoiceFieldCard.Create(FPagesOwner);
   LVCard.Parent := LBox;
   LVCard.SetBounds(S(506), LY, S(454), S(118));
   LVItem := Default(THbVoiceFieldItem);
@@ -1070,12 +1188,12 @@ begin
   LVItem.Status := vfsPending;
   LVCard.Item := LVItem;
 
-  FLblFeedback := THbText.Create(Self);
+  FLblFeedback := THbText.Create(FPagesOwner);
   FLblFeedback.Parent := LBox;
   FLblFeedback.AutoSize := False;
   FLblFeedback.Role := trMuted;
   FLblFeedback.Caption := '提示：点击“演示声波”可切换动态波形动画，点击语音卡可直接就地编辑或确认。';
-  FLblFeedback.SetBounds(S(20), LY + S(96), S(470), S(24));
+  FLblFeedback.SetBounds(S(20), LY + S(114), S(470), S(24));
 end;
 
 procedure TGalleryMainForm.OnVoiceToggleClick(Sender: TObject);
@@ -1153,14 +1271,19 @@ begin
 
   Color := LSurf;
   if Assigned(FTopBar) then FTopBar.Color := LAlt;
-  if Assigned(FContentHost) then FContentHost.Color := LSurf;
+  if Assigned(FContentHost) then
+  begin
+    FContentHost.Color := LSurf;
+    SyncThemeTree(FContentHost, LSurf, LAlt, LInk);
+  end;
   if Assigned(FLblTheme) then FLblTheme.Font.Color := LInk;
   if Assigned(FLblDensity) then FLblDensity.Font.Color := LInk;
-  for I := Low(FPages) to High(FPages) do
-    if Assigned(FPages[I]) then
-      FPages[I].Color := LSurf;
 
-  // Sync combo if theme changed via THbThemeSelector
+  // Rebuild page layout when density changes so [密度] toggle visibly adapts all 8 pages
+  if Assigned(FContentHost) and (FAppliedDensity <> THbTheme.CurrentDensity) then
+    RebuildAllPages;
+
+  // Sync theme combo if changed via THbThemeSelector
   if Assigned(FCmbTheme) then
     for I := Low(THEME_IDS) to High(THEME_IDS) do
       if SameText(THEME_IDS[I], THbTheme.CurrentId) then
@@ -1177,6 +1300,23 @@ begin
         Break;
       end;
 
+  // Sync density combo
+  if Assigned(FCmbDensity) then
+  begin
+    var DesiredIdx := 0;
+    if THbTheme.CurrentDensity = hdCompact then
+      DesiredIdx := 1;
+    if FCmbDensity.ItemIndex <> DesiredIdx then
+    begin
+      FCmbDensity.OnChange := nil;
+      try
+        FCmbDensity.ItemIndex := DesiredIdx;
+      finally
+        FCmbDensity.OnChange := OnDensityComboChange;
+      end;
+    end;
+  end;
+
   UpdateWcagLabel;
   Invalidate;
 end;
@@ -1191,8 +1331,11 @@ begin
   Valid := Tokens.ValidateWcagAA(Reason);
   if Valid then
   begin
-    FLblWcag.Caption := Format('✓ WCAG AA (≥4.5:1) · DPI %d (%d%%) · 共 8 大类 37 项活体组件',
-      [CurrentPPI, Round(CurrentPPI * 100 / 96)]);
+    var DensLabel := '舒适';
+    if THbTheme.CurrentDensity = hdCompact then
+      DensLabel := '紧凑';
+    FLblWcag.Caption := Format('✓ WCAG AA (≥4.5:1) · DPI %d (%d%%) · 密度: %s · 8 大类 37 组件',
+      [CurrentPPI, Round(CurrentPPI * 100 / 96), DensLabel]);
     FLblWcag.Font.Color := AlphaColorToColor(Tokens.Success);
   end
   else

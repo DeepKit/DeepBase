@@ -276,43 +276,51 @@ begin
 
     R := MakeRect(0.0, 0.0, Single(Width), Single(Height));
 
-    // Outer Background
-    BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
+    EraseBackground(Graphics);
+
+    // Rounded Outer Background
+    var BgPath := CreateRoundRectPath(MakeRect(0.5, 0.5, Max(Single(2.0), Single(Width) - 1.0), Max(Single(2.0), Single(Height) - 1.0)), ScaleDIP(Tokens.RadiusM));
     try
-      Graphics.FillRectangle(BrushBg, R);
+      BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
+      try Graphics.FillPath(BrushBg, BgPath); finally BrushBg.Free; end;
+      var BgPen := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
+      try Graphics.DrawPath(BgPen, BgPath); finally BgPen.Free; end;
     finally
-      BrushBg.Free;
+      BgPath.Free;
     end;
 
     FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
     try
-      FontTimer := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeL), FontStyleBold, UnitPixel);
+      FontTimer := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
       FontBadge := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeXS), FontStyleRegular, UnitPixel);
       BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
       BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
       BrushBrand := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-      PenWave := TGPPen.Create(ColorToARGB(Tokens.Primary), 3.0);
+      PenWave := TGPPen.Create(ColorToARGB(Tokens.Primary), Max(2.0, ScaleDIP(2.5)));
       StrFmt := TGPStringFormat.Create;
       try
         StrFmt.SetAlignment(StringAlignmentCenter);
         StrFmt.SetLineAlignment(StringAlignmentCenter);
 
-        // Top Privacy Trust Badge
-        PrivacyStr := '🔒 本地安全沙箱处理 · 录音不外泄';
-        PrivacyRect := MakeRect(0.0, ScaleDIP(10.0), Single(Width), ScaleDIP(20.0));
+        // Top Privacy Trust Badge (BMP-safe symbol, zero Emoji tofu)
+        PrivacyStr := '◆ 本地安全沙箱处理 · 录音不外泄';
+        PrivacyRect := MakeRect(0.0, ScaleDIP(6.0), Single(Width), ScaleDIP(18.0));
         Graphics.DrawString(PrivacyStr, Length(PrivacyStr), FontBadge, PrivacyRect, StrFmt, BrushMuted);
 
-        // Center Waveform Bars (24 bars)
-        CenterY := Height / 2.0 + ScaleDIP(4.0);
+        // Center Waveform Bars (24 bars, dynamically bounded between header and timer)
+        CenterY := Single(Height) * 0.50;
+        var MaxBarAmp := Max(ScaleDIP(8.0), (Single(Height) - ScaleDIP(56.0)) * 0.42);
+        var BarStep := Min(ScaleDIP(12.0), Max(ScaleDIP(6.0), (Single(Width) - ScaleDIP(32.0)) / 24.0));
+        var StartX := (Single(Width) - BarStep * 23.0) * 0.5;
         for I := 0 to 23 do
         begin
-          BarX := Width / 2.0 - ScaleDIP(140.0) + I * ScaleDIP(12.0);
+          BarX := StartX + I * BarStep;
           if FIsRecording and not FIsPaused then
-            BarH := ScaleDIP(8.0) + ScaleDIP(26.0) * Abs(Sin(FAnimPhase + I * 0.35))
+            BarH := ScaleDIP(6.0) + MaxBarAmp * Abs(Sin(FAnimPhase + I * 0.35))
           else
             BarH := ScaleDIP(6.0);
 
-          Graphics.DrawLine(PenWave, BarX, CenterY - BarH / 2.0, BarX, CenterY + BarH / 2.0);
+          Graphics.DrawLine(PenWave, BarX, CenterY - BarH * 0.5, BarX, CenterY + BarH * 0.5);
         end;
 
         // Bottom Timer String (e.g. 00:23 / 02:00)
@@ -322,7 +330,7 @@ begin
         var MaxSec := FMaxDurationSec mod 60;
         TimerStr := Format('%.2d:%.2d / %.2d:%.2d', [MinVal, SecVal, MaxMin, MaxSec]);
 
-        TimerRect := MakeRect(0.0, Single(Height) - ScaleDIP(34.0), Single(Width), ScaleDIP(26.0));
+        TimerRect := MakeRect(0.0, Single(Height) - ScaleDIP(28.0), Single(Width), ScaleDIP(22.0));
         Graphics.DrawString(TimerStr, Length(TimerStr), FontTimer, TimerRect, StrFmt, BrushInk);
       finally
         StrFmt.Free;

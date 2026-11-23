@@ -707,31 +707,78 @@ begin
   Canvas.Font.Style := [TFontStyle.fsBold];
   Canvas.FillText(AvatarR, FAvatarSeed, False, Opacity, [], TTextAlign.Center, TTextAlign.Center);
 
-  // 2. Title & Context
-  TitleR := TRectF.Create(R.Left + 54, R.Top + 8, R.Left + 180, R.Top + 28);
-  TextColor := Tokens.Ink;
-  Canvas.Fill.Color := TextColor;
-  Canvas.Font.Size := Tokens.SizeM;
-  Canvas.Font.Style := [TFontStyle.fsBold];
-  Canvas.FillText(TitleR, FTitle, False, Opacity, [], TTextAlign.Leading, TTextAlign.Center);
-
-  ContextR := TRectF.Create(R.Left + 54, R.Top + 28, R.Right - 200, R.Top + 48);
-  Canvas.Fill.Color := Tokens.InkMuted;
-  Canvas.Font.Size := Tokens.SizeXS;
-  Canvas.Font.Style := [];
-  Canvas.FillText(ContextR, FContextText, False, Opacity, [], TTextAlign.Leading, TTextAlign.Center);
-
-  // 3. Badges
+  // 2. Title & Badges (dynamically measure Title & Badge so they never overlap)
+  var ContentLeft := R.Left + 56.0;
+  var ContentRight := R.Right - 200.0;
+  var BadgeW: Single := 0.0;
   if FBadge1Text <> '' then
   begin
-    BadgeR := TRectF.Create(R.Left + 140, R.Top + 10, R.Left + 210, R.Top + 26);
-    Canvas.Fill.Color := Tokens.DangerSoft;
-    Canvas.FillRect(BadgeR, 8, 8, AllCorners, Opacity);
-    Canvas.Fill.Color := Tokens.Danger;
+    Canvas.Font.Family := Tokens.FontFamily;
+    Canvas.Font.Size := Tokens.SizeXS;
+    Canvas.Font.Style := [TFontStyle.fsBold];
+    BadgeW := Max(52.0, Canvas.TextWidth(FBadge1Text) + 18.0);
+  end;
+
+  Canvas.Font.Family := Tokens.FontFamily;
+  Canvas.Font.Size := Tokens.SizeM;
+  Canvas.Font.Style := [TFontStyle.fsBold];
+  var MaxTitleW := ContentRight - ContentLeft;
+  if BadgeW > 0 then
+    MaxTitleW := MaxTitleW - BadgeW - 10.0;
+  if MaxTitleW < 60.0 then
+    MaxTitleW := 60.0;
+  var ActualTitleW := Min(MaxTitleW, Canvas.TextWidth(FTitle) + 6.0);
+
+  TitleR := TRectF.Create(ContentLeft, R.Top + 8, ContentLeft + ActualTitleW, R.Top + 28);
+  TextColor := Tokens.Ink;
+  Canvas.Fill.Color := TextColor;
+  Canvas.FillText(TitleR, FTitle, False, Opacity, [], TTextAlign.Leading, TTextAlign.Center);
+
+  // 3. Badges (placed immediately after TitleR.Right, honoring FBadge1Tone)
+  if FBadge1Text <> '' then
+  begin
+    var BadgeBg, BadgeFg: TAlphaColor;
+    var IsDark := RelativeLuminance(Tokens.Surface) < 0.25;
+    case FBadge1Tone of
+      btBrand, btChange:
+        begin
+          BadgeFg := Tokens.Primary;
+          if IsDark then BadgeBg := HbColorWithAlpha(Tokens.Primary, 48) else BadgeBg := Tokens.Soft;
+        end;
+      btSuccess:
+        begin
+          BadgeFg := Tokens.Success;
+          if IsDark then BadgeBg := HbColorWithAlpha(Tokens.Success, 48) else BadgeBg := Tokens.SuccessSoft;
+        end;
+      btWarning, btUnresolved:
+        begin
+          BadgeFg := Tokens.Warning;
+          if IsDark then BadgeBg := HbColorWithAlpha(Tokens.Warning, 48) else BadgeBg := Tokens.WarningSoft;
+        end;
+      btDanger:
+        begin
+          BadgeFg := Tokens.Danger;
+          if IsDark then BadgeBg := HbColorWithAlpha(Tokens.Danger, 48) else BadgeBg := Tokens.DangerSoft;
+        end;
+    else
+      BadgeFg := Tokens.InkMuted;
+      BadgeBg := Tokens.Soft;
+    end;
+
+    BadgeR := TRectF.Create(TitleR.Right + 8, R.Top + 9, Min(ContentRight, TitleR.Right + 8 + BadgeW), R.Top + 27);
+    Canvas.Fill.Color := BadgeBg;
+    Canvas.FillRect(BadgeR, 6, 6, AllCorners, Opacity);
+    Canvas.Fill.Color := BadgeFg;
     Canvas.Font.Size := Tokens.SizeXS;
     Canvas.Font.Style := [TFontStyle.fsBold];
     Canvas.FillText(BadgeR, FBadge1Text, False, Opacity, [], TTextAlign.Center, TTextAlign.Center);
   end;
+
+  ContextR := TRectF.Create(ContentLeft, R.Top + 30, ContentRight, R.Top + 48);
+  Canvas.Fill.Color := Tokens.InkMuted;
+  Canvas.Font.Size := Tokens.SizeXS;
+  Canvas.Font.Style := [];
+  Canvas.FillText(ContextR, FContextText, False, Opacity, [], TTextAlign.Leading, TTextAlign.Center);
 
   // 4. Action Buttons (Right side)
   BtnFreeR := TRectF.Create(R.Right - 190, R.Top + 12, R.Right - 100, R.Bottom - 12);
