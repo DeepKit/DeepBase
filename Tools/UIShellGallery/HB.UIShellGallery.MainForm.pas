@@ -150,6 +150,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure BeforeDestruction; override;
 
     property SectionHost: THbSectionHost read FSectionHost;
     property MainSplitter: THbSplitter read FMainSplitter;
@@ -240,6 +241,18 @@ begin
   ApplyThemeToForm(Self);
 end;
 
+procedure THbUIShellGalleryForm.BeforeDestruction;
+begin
+  if Assigned(FCaptureTimer) then
+    FCaptureTimer.Enabled := False;
+  THbTheme.RemoveListener(ApplyThemeToForm);
+  try
+    ActiveControl := nil;
+  except
+  end;
+  inherited BeforeDestruction;
+end;
+
 destructor THbUIShellGalleryForm.Destroy;
 begin
   if Assigned(FCaptureTimer) then
@@ -297,6 +310,8 @@ begin
     if FCaptureStep <= High(TAB_IDS) then
     begin
       FPageViewHost.SelectPage(TAB_IDS[FCaptureStep]);
+      if (FCaptureStep = 1) and Assigned(FReviewScroll) and (FReviewScroll.ControlCount > 3) then
+        OnReviewFilterClick(FReviewScroll.Controls[3]); // click 已通过 (3)
       FCaptureTimer.Enabled := True;
     end
     else
@@ -1001,11 +1016,13 @@ end;
 
 procedure THbUIShellGalleryForm.OnReviewFilterClick(Sender: TObject);
 var
-  I, LMode: Integer;
+  I, LMode, LY: Integer;
   LC: TControl;
 begin
   if not (Sender is THbButton) then Exit;
   LMode := THbButton(Sender).Tag;
+  FReviewScroll.VertScrollBar.Position := 0;
+  LY := S(122);
   for I := 0 to FReviewScroll.ControlCount - 1 do
   begin
     LC := FReviewScroll.Controls[I];
@@ -1024,8 +1041,15 @@ begin
       else
         LC.Visible := True;
       end;
+      if LC.Visible then
+      begin
+        LC.SetBounds(S(20), LY, LC.Width, S(104));
+        Inc(LY, S(116));
+      end;
     end;
   end;
+  FReviewScroll.Realign;
+  FReviewScroll.Invalidate;
 end;
 
 procedure THbUIShellGalleryForm.OnBatchListAction(Sender: TObject;

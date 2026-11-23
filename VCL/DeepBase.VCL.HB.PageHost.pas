@@ -203,7 +203,8 @@ begin
       if Slot.Ownership = poCallerOwned then
       begin
         Ctrl.RemoveFreeNotification(Self);
-        Ctrl.Parent := nil;
+        if (Owner = nil) or not (csDestroying in Owner.ComponentState) then
+          Ctrl.Parent := nil;
         Slot.Content := nil;
       end
       else

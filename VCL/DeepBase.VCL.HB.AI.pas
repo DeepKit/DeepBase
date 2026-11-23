@@ -469,8 +469,9 @@ begin
     Card := THbCard.Create(FScrollMain);
     Card.Parent := FScrollMain;
     Card.Align := alTop;
-    Card.Height := ScalePx(64);
-    Card.Margins.SetBounds(ScalePx(8), ScalePx(4), ScalePx(8), ScalePx(4));
+    Card.Height := ScalePx(68);
+    Card.Top := FScrollMain.ControlCount * 10000;
+    Card.Margins.SetBounds(ScalePx(8), ScalePx(5), ScalePx(8), ScalePx(5));
     Card.AlignWithMargins := True;
     Card.Kind := ckSurface;
 
@@ -478,8 +479,8 @@ begin
     LblTitle.Parent := Card;
     LblTitle.Tag := 1;
     LblTitle.Transparent := True;
-    LblTitle.Left := ScalePx(12);
-    LblTitle.Top := ScalePx(10);
+    LblTitle.Left := ScalePx(14);
+    LblTitle.Top := ScalePx(11);
     LblTitle.Font.Name := Tokens.FontFamily;
     LblTitle.Font.Height := -MulDiv(9, PPI, 72);
     LblTitle.Font.Style := [fsBold];
@@ -490,8 +491,8 @@ begin
     LblDetail.Parent := Card;
     LblDetail.Tag := 2;
     LblDetail.Transparent := True;
-    LblDetail.Left := ScalePx(12);
-    LblDetail.Top := ScalePx(36);
+    LblDetail.Left := ScalePx(14);
+    LblDetail.Top := ScalePx(40);
     LblDetail.Font.Name := Tokens.FontFamily;
     LblDetail.Font.Height := -MulDiv(9, PPI, 72);
     LblDetail.Font.Color := AlphaColorToColor(Tokens.InkMuted);
@@ -523,8 +524,9 @@ begin
     Card := THbCard.Create(FScrollMain);
     Card.Parent := FScrollMain;
     Card.Align := alTop;
-    Card.Height := ScalePx(76);
-    Card.Margins.SetBounds(ScalePx(8), ScalePx(4), ScalePx(8), ScalePx(4));
+    Card.Height := ScalePx(78);
+    Card.Top := FScrollMain.ControlCount * 10000;
+    Card.Margins.SetBounds(ScalePx(8), ScalePx(5), ScalePx(8), ScalePx(5));
     Card.AlignWithMargins := True;
     Card.Kind := ckSurface;
 
@@ -532,7 +534,7 @@ begin
     var BtnH := ScalePx(30);
     BtnAdopt := THbButton.Create(Card);
     BtnAdopt.Parent := Card;
-    BtnAdopt.SetBounds(Max(ScalePx(180), Card.ClientWidth - BtnW - ScalePx(14)), ScalePx(22), BtnW, BtnH);
+    BtnAdopt.SetBounds(Max(ScalePx(180), Card.ClientWidth - BtnW - ScalePx(14)), ScalePx(24), BtnW, BtnH);
     BtnAdopt.Anchors := [akTop, akRight];
     BtnAdopt.Caption := '✓ 一键采纳';
     BtnAdopt.Kind := bkPrimary;
@@ -545,7 +547,7 @@ begin
     LblTitle.Transparent := True;
     LblTitle.AutoSize := False;
     LblTitle.EllipsisPosition := epEndEllipsis;
-    LblTitle.SetBounds(ScalePx(12), ScalePx(12), Max(ScalePx(160), BtnAdopt.Left - ScalePx(22)), ScalePx(22));
+    LblTitle.SetBounds(ScalePx(14), ScalePx(12), Max(ScalePx(160), BtnAdopt.Left - ScalePx(22)), ScalePx(22));
     LblTitle.Anchors := [akLeft, akTop, akRight];
     LblTitle.Font.Name := Tokens.FontFamily;
     LblTitle.Font.Height := -MulDiv(9, PPI, 72);
@@ -559,7 +561,7 @@ begin
     LblDiff.Transparent := True;
     LblDiff.AutoSize := False;
     LblDiff.EllipsisPosition := epEndEllipsis;
-    LblDiff.SetBounds(ScalePx(12), ScalePx(40), Max(ScalePx(160), BtnAdopt.Left - ScalePx(22)), ScalePx(22));
+    LblDiff.SetBounds(ScalePx(14), ScalePx(44), Max(ScalePx(160), BtnAdopt.Left - ScalePx(22)), ScalePx(22));
     LblDiff.Anchors := [akLeft, akTop, akRight];
     LblDiff.Font.Name := Tokens.FontFamily;
     LblDiff.Font.Height := -MulDiv(9, PPI, 72);

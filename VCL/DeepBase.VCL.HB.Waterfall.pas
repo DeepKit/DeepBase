@@ -65,6 +65,11 @@ type
     AKind: THbWaterfallLinkKind; const ATarget: string) of object;
 
   /// <summary>
+  /// Card display order inside THbFacetWaterfall: ascending (1..N) or descending (N..1).
+  /// </summary>
+  THbWaterfallSortOrder = (wsoAscending, wsoDescending);
+
+  /// <summary>
   /// Internal high-performance flicker-free subpanel with clipped children.
   /// </summary>
   THbWaterfallSubPanel = class(THbCustomControl, IHbSurfaceProvider)
@@ -131,6 +136,7 @@ type
     FFacets: TList<THbFacetCategory>;
     FItems: TList<THbWaterfallCardData>;
     FMode: THbWaterfallMode;
+    FSortOrder: THbWaterfallSortOrder;
     FFacetWidth: Integer;
     FInspectorWidth: Integer;
     FFocusedCategoryId: string;
@@ -150,6 +156,7 @@ type
     FPnlRightInspector: THbWaterfallSubPanel;
     FBtnModeSec: THbButton;
     FBtnModeTime: THbButton;
+    FBtnSortOrder: THbButton;
     FLblStatus: TLabel;
 
     // Inspector controls
@@ -161,6 +168,7 @@ type
     FMemoProperties: TMemo;
 
     procedure SetMode(Value: THbWaterfallMode);
+    procedure SetSortOrder(Value: THbWaterfallSortOrder);
     procedure SetFacetWidth(Value: Integer);
     procedure SetInspectorWidth(Value: Integer);
     procedure SetGranularity(Value: THbGranularity);
@@ -170,6 +178,7 @@ type
     procedure OnFacetButtonClick(Sender: TObject);
     procedure OnModeSecClick(Sender: TObject);
     procedure OnModeTimeClick(Sender: TObject);
+    procedure OnSortOrderClick(Sender: TObject);
     procedure OnCardClick(Sender: TObject);
     procedure OnCardDetailToggleClick(Sender: TObject);
     procedure OnCardFoldToggleClick(Sender: TObject);
@@ -205,6 +214,7 @@ type
     procedure ExcludeFacet(const ACategoryId: string; AExclude: Boolean = True);
     procedure FocusFacet(const ACategoryId: string);
     procedure ResetFilter;
+    procedure ToggleSortOrder;
 
     procedure ToggleCardCollapse(const ACardId: string);
     procedure SetCardCollapsed(const ACardId: string; ACollapsed: Boolean);
@@ -257,6 +267,7 @@ type
     property FacetWidth: Integer read FFacetWidth write SetFacetWidth default 220;
     property InspectorWidth: Integer read FInspectorWidth write SetInspectorWidth default 260;
     property Mode: THbWaterfallMode read FMode write SetMode default wmSectioned;
+    property SortOrder: THbWaterfallSortOrder read FSortOrder write SetSortOrder default wsoAscending;
     property Granularity: THbGranularity read FGranularity write SetGranularity default gMedium;
     property OnFilterChanged: THbFacetFilterEvent read FOnFilterChanged write FOnFilterChanged;
     property OnCardSelected: THbCardSelectEvent read FOnCardSelected write FOnCardSelected;
@@ -543,23 +554,23 @@ begin
 
   BodyW := Max(Round(100 * DpiScale), FBtnDetail.Left - TextLeft - Round(10 * DpiScale));
   if Assigned(FLblSummary) then
-    FLblSummary.SetBounds(TextLeft, Round(42 * DpiScale), BodyW, Round(24 * DpiScale));
+    FLblSummary.SetBounds(TextLeft, Round(44 * DpiScale), BodyW, Round(24 * DpiScale));
 
   if FLastIsExpanded and Assigned(FLblDetails) and FLblDetails.Visible then
   begin
-    DetailTop := Round(72 * DpiScale);
+    DetailTop := Round(76 * DpiScale);
     Bmp := TBitmap.Create;
     try
       Bmp.Canvas.Font.Assign(FLblDetails.Font);
       CalcR := Rect(0, 0, BodyW, 0);
       DrawTextW(Bmp.Canvas.Handle, PWideChar(FLblDetails.Caption), Length(FLblDetails.Caption),
         CalcR, DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
-      DetailH := Max(Round(36 * DpiScale), CalcR.Height + Round(8 * DpiScale));
+      DetailH := Max(Round(42 * DpiScale), CalcR.Height + Round(12 * DpiScale));
     finally
       Bmp.Free;
     end;
     FLblDetails.SetBounds(TextLeft, DetailTop, BodyW, DetailH);
-    var DesiredH := Max(Round(126 * DpiScale), DetailTop + DetailH + Round(14 * DpiScale));
+    var DesiredH := Max(Round(138 * DpiScale), DetailTop + DetailH + Round(16 * DpiScale));
     if Height <> DesiredH then
       Height := DesiredH;
   end;
@@ -588,9 +599,9 @@ begin
 
   // 2. Dynamic card height when DetailText is expanded
   if AItem.IsExpanded then
-    CardHeightPx := Round(132 * DpiScale)
+    CardHeightPx := Round(142 * DpiScale)
   else
-    CardHeightPx := Round(78 * DpiScale);
+    CardHeightPx := Round(82 * DpiScale);
 
   Height := CardHeightPx;
   Margins.SetBounds(Round(8 * DpiScale) + IndentPx,
@@ -759,7 +770,7 @@ begin
     FLblDetails.Font.Color := AlphaColorToColor(ATokens.Ink);
     DetailTextStr := '详情：' + AItem.DetailText;
     if AItem.QuoteSource <> '' then
-      DetailTextStr := DetailTextStr + sLineBreak + '引用：' + AItem.QuoteSource;
+      DetailTextStr := DetailTextStr + sLineBreak + sLineBreak + '引用：' + AItem.QuoteSource;
     FLblDetails.Caption := DetailTextStr;
   end
   else
@@ -838,6 +849,7 @@ begin
   FFacetWidth := 220;
   FInspectorWidth := 260;
   FMode := wmSectioned;
+  FSortOrder := wsoAscending;
   FGranularity := gMedium;
   FFocusedCategoryId := '';
   FSelectedCardId := '';
@@ -903,6 +915,16 @@ begin
   FBtnModeSec.OnClick := OnModeSecClick;
   FBtnModeSec.Margins.SetBounds(Round(4 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)));
   FBtnModeSec.AlignWithMargins := True;
+
+  FBtnSortOrder := THbButton.Create(FPnlToolbar);
+  FBtnSortOrder.Parent := FPnlToolbar;
+  FBtnSortOrder.Align := alRight;
+  FBtnSortOrder.Width := Round(88 * (CurrentPPI / 96.0));
+  FBtnSortOrder.Caption := '正序 ↑';
+  FBtnSortOrder.Kind := bkSoft;
+  FBtnSortOrder.OnClick := OnSortOrderClick;
+  FBtnSortOrder.Margins.SetBounds(Round(4 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)), Round(4 * (CurrentPPI / 96.0)));
+  FBtnSortOrder.AlignWithMargins := True;
 
   // 4. Scrollable Content Area
   FScrollWaterfall := THbWaterfallScrollBox.Create(FPnlCenterArea);
@@ -1043,6 +1065,13 @@ begin
       Round(4 * LScale), Round(4 * LScale));
   end;
 
+  if Assigned(FBtnSortOrder) then
+  begin
+    FBtnSortOrder.Width := Round(88 * LScale);
+    FBtnSortOrder.Margins.SetBounds(Round(4 * LScale), Round(4 * LScale),
+      Round(4 * LScale), Round(4 * LScale));
+  end;
+
   if Assigned(FLblInspTitle) then
     FLblInspTitle.SetBounds(Round(12 * LScale), Round(12 * LScale),
       Round(236 * LScale), Round(20 * LScale));
@@ -1124,6 +1153,35 @@ begin
     end;
     RebuildWaterfall;
   end;
+end;
+
+procedure THbFacetWaterfall.SetSortOrder(Value: THbWaterfallSortOrder);
+begin
+  if FSortOrder <> Value then
+  begin
+    FSortOrder := Value;
+    if Assigned(FBtnSortOrder) then
+    begin
+      if FSortOrder = wsoAscending then
+        FBtnSortOrder.Caption := '正序 ↑'
+      else
+        FBtnSortOrder.Caption := '倒序 ↓';
+    end;
+    RebuildWaterfall;
+  end;
+end;
+
+procedure THbFacetWaterfall.ToggleSortOrder;
+begin
+  if FSortOrder = wsoAscending then
+    SetSortOrder(wsoDescending)
+  else
+    SetSortOrder(wsoAscending);
+end;
+
+procedure THbFacetWaterfall.OnSortOrderClick(Sender: TObject);
+begin
+  ToggleSortOrder;
 end;
 
 procedure THbFacetWaterfall.SetFacetWidth(Value: Integer);
@@ -1843,16 +1901,22 @@ end;
 
 function THbFacetWaterfall.VisibleCardIds: TArray<string>;
 var
-  I, K: Integer;
+  Step, I, K: Integer;
 begin
   K := 0;
   SetLength(Result, FItems.Count);
-  for I := 0 to FItems.Count - 1 do
+  for Step := 0 to FItems.Count - 1 do
+  begin
+    if FSortOrder = wsoDescending then
+      I := FItems.Count - 1 - Step
+    else
+      I := Step;
     if IsCardVisible(FItems[I]) then
     begin
       Result[K] := FItems[I].Id;
       Inc(K);
     end;
+  end;
   SetLength(Result, K);
 end;
 
@@ -1934,6 +1998,7 @@ begin
 
       Btn.Caption := Format('%s (%d)', [Facet.Title, Facet.Count]);
       Btn.Tag := I;
+      Btn.Top := I * 1000;
       Btn.OnClick := OnFacetButtonClick;
     end;
   finally
@@ -2010,7 +2075,7 @@ end;
 
 procedure THbFacetWaterfall.RebuildWaterfall;
 var
-  I, VisIndex: Integer;
+  Step, I, VisIndex: Integer;
   Card: THbWaterfallCard;
   Item: THbWaterfallCardData;
   Tokens: THbTokens;
@@ -2024,8 +2089,13 @@ begin
   FScrollWaterfall.LockDrawing;
   try
     VisIndex := 0;
-    for I := 0 to FItems.Count - 1 do
+    for Step := 0 to FItems.Count - 1 do
     begin
+      if FSortOrder = wsoDescending then
+        I := FItems.Count - 1 - Step
+      else
+        I := Step;
+
       Item := FItems[I];
       if not IsCardVisible(Item) then
         Continue;
@@ -2044,6 +2114,7 @@ begin
 
       Card.UpdateCard(Item, FMode, Tokens, CurrentPPI, I,
         OnCardFoldToggleClick, OnCardDetailToggleClick);
+      Card.Top := VisIndex * 10000;
 
       Inc(VisIndex);
     end;

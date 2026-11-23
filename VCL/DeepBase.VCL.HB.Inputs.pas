@@ -1355,7 +1355,7 @@ begin
       FSelectedIndex := MI.Tag;
       TargetId := FThemeIds[FSelectedIndex];
       if FAutoBroadcast then
-        THbTheme.ApplyTheme(TargetId);
+        THbTheme.ApplyTheme(TargetId, THbTheme.CurrentDensity);
       Invalidate;
       if Assigned(FOnChange) then
         FOnChange(Self);

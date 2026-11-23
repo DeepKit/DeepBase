@@ -440,9 +440,9 @@ begin
   inherited;
   if Assigned(FEditBox) then
   begin
-    FEditBox.Left := ScalePixels(140);
-    FEditBox.Top := ScalePixels(22);
-    FEditBox.Width := Width - ScalePixels(320);
+    FEditBox.Left := ScalePixels(16);
+    FEditBox.Top := ScalePixels(42);
+    FEditBox.Width := Max(ScalePixels(100), Width - ScalePixels(32));
     FEditBox.Height := ScalePixels(26);
   end;
 end;
@@ -452,12 +452,12 @@ begin
   inherited MouseDown(Button, Shift, X, Y);
   if (Button = mbLeft) and Enabled then
   begin
-    // Check Action Buttons on Right
-    if (X >= Width - ScalePixels(60)) and (X <= Width - ScalePixels(14)) and (Y >= ScalePixels(14)) and (Y <= ScalePixels(40)) then
+    // Check Action Buttons on Right (DPI-scaled hit regions)
+    if (X >= Width - ScalePixels(60)) and (X <= Width - ScalePixels(12)) and (Y >= ScalePixels(12)) and (Y <= ScalePixels(42)) then
       Discard
-    else if (X >= Width - ScalePixels(110)) and (X <= Width - ScalePixels(66)) and (Y >= ScalePixels(14)) and (Y <= ScalePixels(40)) then
+    else if (X >= Width - ScalePixels(114)) and (X <= Width - ScalePixels(66)) and (Y >= ScalePixels(12)) and (Y <= ScalePixels(42)) then
       BeginEdit
-    else if (X >= Width - ScalePixels(160)) and (X <= Width - ScalePixels(116)) and (Y >= ScalePixels(14)) and (Y <= ScalePixels(40)) then
+    else if (X >= Width - ScalePixels(168)) and (X <= Width - ScalePixels(120)) and (Y >= ScalePixels(12)) and (Y <= ScalePixels(42)) then
       Accept;
   end;
 end;
@@ -467,12 +467,13 @@ var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
   BrushBg, BrushInk, BrushMuted: TGPSolidBrush;
+  BorderPen, IndicatorPen: TGPPen;
   FontLabel, FontVal, FontSmall: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
   R, LabelRect, ValRect, DiffRect, QuoteRect: TGPRectF;
+  OuterPath, BtnPath: TGPGraphicsPath;
   IndicatorColor: TAlphaColor;
-  IndicatorPen: TGPPen;
   DiffStr: string;
 begin
   Tokens := GetTokens;
@@ -480,15 +481,19 @@ begin
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+    EraseBackground(Graphics);
 
-    R := MakeRect(0.0, 0.0, Single(Width), Single(Height));
+    R := MakeRect(0.5, 0.5, Max(Single(2.0), Single(Width) - 1.0), Max(Single(2.0), Single(Height) - 1.0));
 
-    // Outer Background
-    BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
+    // Rounded Outer Background & Border
+    OuterPath := CreateRoundRectPath(R, ScaleDIP(Tokens.RadiusM));
     try
-      Graphics.FillRectangle(BrushBg, R);
+      BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
+      try Graphics.FillPath(BrushBg, OuterPath); finally BrushBg.Free; end;
+      BorderPen := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
+      try Graphics.DrawPath(BorderPen, OuterPath); finally BorderPen.Free; end;
     finally
-      BrushBg.Free;
+      OuterPath.Free;
     end;
 
     // Status Indicator Line
@@ -504,7 +509,7 @@ begin
 
     IndicatorPen := TGPPen.Create(ColorToARGB(IndicatorColor), ScaleDIP(4.0));
     try
-      Graphics.DrawLine(IndicatorPen, ScaleDIP(2.0), 0.0, ScaleDIP(2.0), Single(Height));
+      Graphics.DrawLine(IndicatorPen, ScaleDIP(2.5), ScaleDIP(6.0), ScaleDIP(2.5), Max(ScaleDIP(8.0), Single(Height) - ScaleDIP(6.0)));
     finally
       IndicatorPen.Free;
     end;
@@ -519,47 +524,56 @@ begin
       StrFmt := TGPStringFormat.Create;
       try
         StrFmt.SetLineAlignment(StringAlignmentCenter);
+        StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+        StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
 
-        // 1. Field Label
+        var LabelX := ScaleDIP(16.0);
+        var RightReserve := ScaleDIP(176.0);
+        var HeaderAvailW := Max(ScaleDIP(100.0), Single(Width) - LabelX - RightReserve);
+        var FullLineW := Max(ScaleDIP(120.0), Single(Width) - LabelX - ScaleDIP(16.0));
+
+        // 1. Header Row (Top = 12 DIP): Field Label on left + Action Buttons on right
         StrFmt.SetAlignment(StringAlignmentNear);
-        LabelRect := MakeRect(16.0, 14.0, 120.0, 24.0);
+        LabelRect := MakeRect(LabelX, ScaleDIP(12.0), HeaderAvailW, ScaleDIP(24.0));
         Graphics.DrawString(FItem.FieldLabel, Length(FItem.FieldLabel), FontLabel, LabelRect, StrFmt, BrushInk);
 
-        // 2. Extracted / Current Value (if not editing)
+        // 2. Extracted / Current Value Row (Top = 42 DIP, full card width, generous gap below header)
         if not FIsEditing then
         begin
-          ValRect := MakeRect(140.0, 14.0, Width - 320.0, 24.0);
+          ValRect := MakeRect(LabelX, ScaleDIP(42.0), FullLineW, ScaleDIP(24.0));
           var ValText := FItem.CurrentValue;
           if FItem.Status = vfsDiscarded then
             ValText := ValText + ' (已丢弃)';
           Graphics.DrawString(ValText, Length(ValText), FontVal, ValRect, StrFmt, BrushInk);
         end;
 
-        // 3. Diff View Sub-line (OldValue vs ExtractedValue)
+        // 3. Diff View Sub-line (Top = 70 DIP, full card width, clear breathing space below Value Row)
+        var NextLineY := ScaleDIP(70.0);
         if FItem.OldValue <> '' then
         begin
-          DiffStr := Format('原值: %s → 提议更新: %s', [FItem.OldValue, FItem.ExtractedValue]);
-          DiffRect := MakeRect(140.0, 40.0, Width - 320.0, 18.0);
+          DiffStr := Format('原值: %s  →  提议更新: %s', [FItem.OldValue, FItem.ExtractedValue]);
+          DiffRect := MakeRect(LabelX, NextLineY, FullLineW, ScaleDIP(22.0));
           var DiffBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Warning));
           try
             Graphics.DrawString(DiffStr, Length(DiffStr), FontSmall, DiffRect, StrFmt, DiffBrush);
           finally
             DiffBrush.Free;
           end;
-        end
-        else if FItem.OriginalQuote <> '' then
+          NextLineY := NextLineY + ScaleDIP(26.0);
+        end;
+
+        if (FItem.OriginalQuote <> '') and (Single(Height) >= NextLineY + ScaleDIP(18.0)) then
         begin
-          // Quote snippet
-          DiffStr := '原话摘录: "' + FItem.OriginalQuote + '"';
-          QuoteRect := MakeRect(140.0, 40.0, Width - 320.0, 18.0);
+          DiffStr := '原话摘录: ' + FItem.OriginalQuote;
+          QuoteRect := MakeRect(LabelX, NextLineY, FullLineW, ScaleDIP(22.0));
           Graphics.DrawString(DiffStr, Length(DiffStr), FontSmall, QuoteRect, StrFmt, BrushMuted);
         end;
 
         // 4. Low Confidence Warning Badge
         if FItem.IsLowConfidence and (FItem.Status = vfsPending) then
         begin
-          var BadgeRect := MakeRect(16.0, 42.0, 70.0, 18.0);
-          var BadgeBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Warning, 40));
+          var BadgeRect := MakeRect(Single(Width) - RightReserve - ScaleDIP(74.0), ScaleDIP(14.0), ScaleDIP(68.0), ScaleDIP(20.0));
+          var BadgeBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Warning, 45));
           try Graphics.FillRectangle(BadgeBrush, BadgeRect); finally BadgeBrush.Free; end;
 
           var BadgeText: string := '请核对';
@@ -572,27 +586,51 @@ begin
           end;
         end;
 
-        // 5. Action Buttons (Accept / Edit / Discard)
+        // 5. Action Buttons (Accept / Edit / Discard — DPI-scaled 48x26 DIP rounded pills)
         StrFmt.SetAlignment(StringAlignmentCenter);
-        
+        var BtnW := ScaleDIP(48.0);
+        var BtnH := ScaleDIP(26.0);
+        var BtnY := ScaleDIP(13.0);
+        var BtnRad := ScaleDIP(Tokens.RadiusS);
+
         // Accept Button
-        var BtnAcceptRect := MakeRect(Width - 160.0, 14.0, 42.0, 24.0);
-        var BtnAccBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Success, 40));
-        try Graphics.FillRectangle(BtnAccBrush, BtnAcceptRect); finally BtnAccBrush.Free; end;
+        var BtnAcceptRect := MakeRect(Single(Width) - ScaleDIP(168.0), BtnY, BtnW, BtnH);
+        BtnPath := CreateRoundRectPath(BtnAcceptRect, BtnRad);
+        try
+          var BtnAccBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Success, 48));
+          try Graphics.FillPath(BtnAccBrush, BtnPath); finally BtnAccBrush.Free; end;
+        finally
+          BtnPath.Free;
+        end;
         var AccText: string := #$2713;
-        Graphics.DrawString(AccText, Length(AccText), FontLabel, BtnAcceptRect, StrFmt, BrushInk);
+        var AccInkBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Success));
+        try
+          Graphics.DrawString(AccText, Length(AccText), FontLabel, BtnAcceptRect, StrFmt, AccInkBrush);
+        finally
+          AccInkBrush.Free;
+        end;
 
         // Edit Button
-        var BtnEditRect := MakeRect(Width - 110.0, 14.0, 42.0, 24.0);
-        var BtnEditBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-        try Graphics.FillRectangle(BtnEditBrush, BtnEditRect); finally BtnEditBrush.Free; end;
+        var BtnEditRect := MakeRect(Single(Width) - ScaleDIP(114.0), BtnY, BtnW, BtnH);
+        BtnPath := CreateRoundRectPath(BtnEditRect, BtnRad);
+        try
+          var BtnEditBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Soft));
+          try Graphics.FillPath(BtnEditBrush, BtnPath); finally BtnEditBrush.Free; end;
+        finally
+          BtnPath.Free;
+        end;
         var EditText: string := '修改';
         Graphics.DrawString(EditText, Length(EditText), FontSmall, BtnEditRect, StrFmt, BrushInk);
 
         // Discard Button
-        var BtnDiscRect := MakeRect(Width - 60.0, 14.0, 42.0, 24.0);
-        var BtnDiscBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Border));
-        try Graphics.FillRectangle(BtnDiscBrush, BtnDiscRect); finally BtnDiscBrush.Free; end;
+        var BtnDiscRect := MakeRect(Single(Width) - ScaleDIP(60.0), BtnY, BtnW, BtnH);
+        BtnPath := CreateRoundRectPath(BtnDiscRect, BtnRad);
+        try
+          var BtnDiscBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Border));
+          try Graphics.FillPath(BtnDiscBrush, BtnPath); finally BtnDiscBrush.Free; end;
+        finally
+          BtnPath.Free;
+        end;
         var DiscText: string := '丢弃';
         Graphics.DrawString(DiscText, Length(DiscText), FontSmall, BtnDiscRect, StrFmt, BrushInk);
       finally

@@ -1448,13 +1448,24 @@ begin
     FLock.Leave;
   end;
 
-  // 1. Direct callback listeners
+  // 1. Direct callback listeners (verify listener was not unregistered during earlier callback)
   for Listener in ListenersCopy do
   begin
+    var StillRegistered := False;
+    FLock.Enter;
     try
-      Listener(nil);
-    except
-      // Keep broadcasting to others
+      if Assigned(FListeners) then
+        StillRegistered := FListeners.Contains(Listener);
+    finally
+      FLock.Leave;
+    end;
+    if StillRegistered then
+    begin
+      try
+        Listener(nil);
+      except
+        // Keep broadcasting to others
+      end;
     end;
   end;
 
