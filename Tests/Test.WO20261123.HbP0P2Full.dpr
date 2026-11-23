@@ -380,6 +380,7 @@ begin
     for I := 1 to 100 do
       Btn.PaintTo(Bmp.Canvas.Handle, 0, 0);
 
+    FrameMs.Capacity := 500;
     Gdi0 := GetProcessGdiCount;
     User0 := GetProcessUserCount;
     Blk0 := GetAllocatedBlockCount;
