@@ -17,6 +17,7 @@ uses
   DeepBase.HB.Palettes,
   DeepBase.HB.PerfTier,
   DeepBase.HB.Selection.Types,
+  DeepBase.HB.Waterfall.Types,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Waterfall,
   DeepBase.VCL.HB.VirtualList;
