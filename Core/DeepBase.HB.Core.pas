@@ -231,6 +231,11 @@ type
     public
       function Compare(const Left, Right: TNotifyEvent): Integer; override;
     end;
+    TListenerEqualityComparer = class(TEqualityComparer<TNotifyEvent>)
+    public
+      function Equals(const Left, Right: TNotifyEvent): Boolean; override;
+      function GetHashCode(const Value: TNotifyEvent): Integer; override;
+    end;
 
     class var FLock: TCriticalSection;
     class var FRegistry: TDictionary<string, THbThemeDefinition>;
@@ -238,11 +243,15 @@ type
     class var FCurrentDensity: THbDensity;
     class var FGranularity: THbGranularity;
     class var FListeners: TList<TNotifyEvent>;
+    class var FListenerSet: TDictionary<TNotifyEvent, Boolean>;
     class var FSettingsBridge: TObject;
     class var FCachedDefaultFontFamily: string;
     /// 令牌代次：任何会影响已缓存 GDI/画刷/字体令牌的变更都会递增它。
     /// 缓存方以 (TokenRevision, PPI) 为键，而不是挑几个颜色字段做特例比较。
     class var FTokenRevision: Int64;
+    class var FCachedTokens: THbTokens;
+    class var FCachedTokensRevision: Int64;
+    class var FCachedIsDarkSurface: Boolean;
 
     class var FOverrides: TDictionary<string, THbTokens>;
     class var FOverrideHook: THbOverrideHook;
@@ -289,6 +298,7 @@ type
     class function Current: THbThemeDefinition; static;
     class function Tokens: THbTokens; static;
     class function IsDark: Boolean; static;
+    class function IsDarkSurface: Boolean; static;
 
     class function GetScaledDIP(AValue: Single; APPI: Integer = 96): Single; static;
     class function GetScaledPixels(AValue: Single; APPI: Integer = 96): Integer; static;
@@ -605,9 +615,29 @@ begin
   Result := 0;
 end;
 
+function THbTheme.TListenerEqualityComparer.Equals(const Left, Right: TNotifyEvent): Boolean;
+var
+  LM, RM: TMethod;
+begin
+  LM := TMethod(Left);
+  RM := TMethod(Right);
+  Result := (LM.Code = RM.Code) and (LM.Data = RM.Data);
+end;
+
+function THbTheme.TListenerEqualityComparer.GetHashCode(const Value: TNotifyEvent): Integer;
+var
+  M: TMethod;
+  H: NativeUInt;
+begin
+  M := TMethod(Value);
+  H := (NativeUInt(M.Code) shr 3) xor (NativeUInt(M.Data) * NativeUInt(2654435761));
+  Result := Integer(H xor (H shr 32));
+end;
+
 class constructor THbTheme.Create;
 var
   Comparer: IComparer<TNotifyEvent>;
+  EqComparer: IEqualityComparer<TNotifyEvent>;
 begin
   FLock := TCriticalSection.Create;
   FRegistry := TDictionary<string, THbThemeDefinition>.Create;
@@ -616,16 +646,21 @@ begin
   // 显式接口变量：TList<T>.Create 多重载下嵌套类实例的隐式接口转换会报
   // E2250（重载解析不识别），先绑定 IComparer<TNotifyEvent>。
   Comparer := TListenerComparer.Create;
+  EqComparer := TListenerEqualityComparer.Create;
   FListeners := TList<TNotifyEvent>.Create(Comparer);
+  FListenerSet := TDictionary<TNotifyEvent, Boolean>.Create(EqComparer);
   FCurrentThemeId := 'huanjin-gold';
   FCurrentDensity := hdComfortable;
   FGranularity := gMedium;
   FSettingsBridge := nil;
   FCachedDefaultFontFamily := '';
+  FCachedTokensRevision := -1;
+  FCachedIsDarkSurface := False;
 end;
 
 class destructor THbTheme.Destroy;
 begin
+  FListenerSet.Free;
   FListeners.Free;
   FOverrides.Free;
   FRegistry.Free;
@@ -1331,11 +1366,16 @@ var
   Def: THbThemeDefinition;
   OverrideTokens: THbTokens;
   CurrentDen: THbDensity;
+  CanCache: Boolean;
 begin
   FLock.Enter;
   try
     EnsureInitialized;
     NotifyFirstUse;
+    CanCache := (not Assigned(FOverrideHook)) and (not Assigned(FSystemAppearanceHook));
+    if CanCache and (FCachedTokensRevision = FTokenRevision) then
+      Exit(FCachedTokens);
+
     if not FRegistry.TryGetValue(FCurrentThemeId, Def) then
       Def.Tokens := THbTokens.DefaultWarmGold;
     Result := Def.Tokens;
@@ -1349,35 +1389,57 @@ begin
       FSystemAppearanceHook(Result);
 
     CurrentDen := FCurrentDensity;
+    if CurrentDen = hdCompact then
+    begin
+      Result.RowHeightScale := 0.85;
+      Result.SpaceScale := 0.85;
+      Result.PadScale := 0.85;
+      Result.ControlHeightScale := 0.85;
+      Result.RadiusS := 0.0;
+      Result.SpaceXS := Result.SpaceXS * 0.85;
+      Result.SpaceS := Result.SpaceS * 0.85;
+      Result.SpaceM := Result.SpaceM * 0.85;
+      Result.SpaceL := Result.SpaceL * 0.85;
+      Result.SpaceXL := Result.SpaceXL * 0.85;
+    end
+    else
+    begin
+      Result.RowHeightScale := 1.0;
+      Result.SpaceScale := 1.0;
+      Result.PadScale := 1.0;
+      Result.ControlHeightScale := 1.0;
+    end;
+
+    if CanCache then
+    begin
+      FCachedTokens := Result;
+      FCachedIsDarkSurface := RelativeLuminance(Result.Surface) < 0.2;
+      FCachedTokensRevision := FTokenRevision;
+    end;
   finally
     FLock.Leave;
-  end;
-
-  if CurrentDen = hdCompact then
-  begin
-    Result.RowHeightScale := 0.85;
-    Result.SpaceScale := 0.85;
-    Result.PadScale := 0.85;
-    Result.ControlHeightScale := 0.85;
-    Result.RadiusS := 0.0;
-    Result.SpaceXS := Result.SpaceXS * 0.85;
-    Result.SpaceS := Result.SpaceS * 0.85;
-    Result.SpaceM := Result.SpaceM * 0.85;
-    Result.SpaceL := Result.SpaceL * 0.85;
-    Result.SpaceXL := Result.SpaceXL * 0.85;
-  end
-  else
-  begin
-    Result.RowHeightScale := 1.0;
-    Result.SpaceScale := 1.0;
-    Result.PadScale := 1.0;
-    Result.ControlHeightScale := 1.0;
   end;
 end;
 
 class function THbTheme.IsDark: Boolean;
 begin
   Result := Current.Meta.IsDark;
+end;
+
+class function THbTheme.IsDarkSurface: Boolean;
+var
+  T: THbTokens;
+begin
+  T := Tokens;
+  FLock.Enter;
+  try
+    if (not Assigned(FOverrideHook)) and (not Assigned(FSystemAppearanceHook)) and
+       (FCachedTokensRevision = FTokenRevision) then
+      Exit(FCachedIsDarkSurface);
+  finally
+    FLock.Leave;
+  end;
+  Result := RelativeLuminance(T.Surface) < 0.2;
 end;
 
 class function THbTheme.GetScaledDIP(AValue: Single; APPI: Integer): Single;
@@ -1412,8 +1474,11 @@ class procedure THbTheme.AddListener(AListener: TNotifyEvent);
 begin
   FLock.Enter;
   try
-    if not FListeners.Contains(AListener) then
+    if not FListenerSet.ContainsKey(AListener) then
+    begin
+      FListenerSet.Add(AListener, True);
       FListeners.Add(AListener);
+    end;
   finally
     FLock.Leave;
   end;
@@ -1423,7 +1488,11 @@ class procedure THbTheme.RemoveListener(AListener: TNotifyEvent);
 begin
   FLock.Enter;
   try
-    FListeners.Remove(AListener);
+    if FListenerSet.ContainsKey(AListener) then
+    begin
+      FListenerSet.Remove(AListener);
+      FListeners.Remove(AListener);
+    end;
   finally
     FLock.Leave;
   end;
@@ -1454,8 +1523,8 @@ begin
     var StillRegistered := False;
     FLock.Enter;
     try
-      if Assigned(FListeners) then
-        StillRegistered := FListeners.Contains(Listener);
+      if Assigned(FListenerSet) then
+        StillRegistered := FListenerSet.ContainsKey(Listener);
     finally
       FLock.Leave;
     end;

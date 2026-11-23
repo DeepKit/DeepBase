@@ -37,6 +37,7 @@ type
     UPGRADE_REQUIRED_STREAKS = 3;
     THRESHOLD_FULL_MS = 20.0;    // >= 50 fps
     THRESHOLD_REDUCED_MS = 40.0; // >= 25 fps
+    IDLE_GAP_RESET_MS = 250.0;   // Ignore idle gaps between separate animations
   private
     class var FLock: TCriticalSection;
     class var FCurrentTier: THbPerfTierLevel;
@@ -187,6 +188,8 @@ begin
     ElapsedMs := FStopwatch.Elapsed.TotalMilliseconds;
     FStopwatch.Reset;
     FStopwatch.Start;
+    if ElapsedMs > IDLE_GAP_RESET_MS then
+      Exit;
     RecordFrameInterval(ElapsedMs);
   finally
     FLock.Leave;

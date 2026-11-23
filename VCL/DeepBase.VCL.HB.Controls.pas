@@ -518,17 +518,21 @@ end;
 
 function GetCachedFont(const AName: string; ASize: Single; AStyle: Integer): TGPFont;
 var
-  Key: string;
+  FontName, Key: string;
   Family: TGPFontFamily;
   IntSize: Integer;
 begin
+  if AName <> '' then
+    FontName := AName
+  else
+    FontName := THbTheme.Tokens.FontFamily;
   IntSize := Round(ASize * 10);
-  Key := Format('%s_%d_%d', [AName, IntSize, AStyle]);
+  Key := FontName + '#' + IntToStr(IntSize) + '#' + IntToStr(AStyle);
   EnterCriticalSection(GFontCacheLock);
   try
     if not GFontCache.TryGetValue(Key, Result) then
     begin
-      Family := GetCachedFontFamily(AName);
+      Family := GetCachedFontFamily(FontName);
       Result := TGPFont.Create(Family, ASize, AStyle, UnitPixel);
       GFontCache.Add(Key, Result);
     end;
@@ -853,8 +857,9 @@ end;
 
 procedure THbCustomControl.OnHoverAnimTimer(Sender: TObject);
 begin
-  if Abs(FTargetHover - FHoverProgress) < 0.001 then
-  begin FHoverProgress := FTargetHover; FHoverTimer.Enabled := False; Exit; end;
+  THbPerfTier.RecordTick;
+  if (not THbPerfTier.CanAnimate) or (Abs(FTargetHover - FHoverProgress) < 0.001) then
+  begin FHoverProgress := FTargetHover; FHoverTimer.Enabled := False; Invalidate; Exit; end;
   if FHoverProgress < FTargetHover then FHoverProgress := Min(FHoverProgress + 0.12, FTargetHover)
   else FHoverProgress := Max(FHoverProgress - 0.12, FTargetHover);
   if Abs(FTargetHover - FHoverProgress) < 0.001 then
@@ -1294,11 +1299,11 @@ var
   BgColor, NormalBg, HoverBg, TextColor, NormalText, HoverText, BorderColor: TAlphaColor;
   NormalBorder, HoverBorder, ParentBg: TAlphaColor;
   SurfaceRect, IconRect, TextRect: TGPRectF;
-  Graphics: TGPGraphics; Font: TGPFont; StrFmt: TGPStringFormat; TextBrush: TGPSolidBrush;
+  Graphics: TGPGraphics; Font: TGPFont; TextBrush: TGPSolidBrush;
   FontStyle: Integer; FontSize: Single; IsDark: Boolean; Elev: Integer; IconW, IconGap: Single;
 begin
   inherited Paint; Tokens := GetTokens; ParentBg := GetContainerBgColor;
-  IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
+  IsDark := THbTheme.IsDarkSurface;
   RadiusPx := IfThen(FPill, Height * 0.5, ScaleDIP(Tokens.RadiusM));
   SurfaceRect := MakeRect(0.5, 0.5, Width - 1.0, Height - 1.0);
   NormalBg := Tokens.Primary; HoverBg := Tokens.PrimaryHover; NormalText := Tokens.OnPrimary; HoverText := Tokens.OnPrimary;
@@ -1359,12 +1364,8 @@ begin
       DrawHbVectorIcon(Graphics, IconRect, FIconName, TextColor, Max(1.0, ScaleDIP(1.6)));
     end;
     TextRect := SurfaceRect; TextRect.X := TextRect.X + IconGap; TextRect.Width := Max(1.0, TextRect.Width - IconGap);
-    StrFmt := TGPStringFormat.Create;
-    try
-      StrFmt.SetAlignment(StringAlignmentCenter); StrFmt.SetLineAlignment(StringAlignmentCenter);
-      TextBrush := TGPSolidBrush.Create(ColorToARGB(TextColor));
-      try Graphics.DrawString(FCaption, -1, Font, TextRect, StrFmt, TextBrush); finally TextBrush.Free; end;
-    finally StrFmt.Free; end;
+    TextBrush := TGPSolidBrush.Create(ColorToARGB(TextColor));
+    try Graphics.DrawString(FCaption, -1, Font, TextRect, GStringFormatCenter, TextBrush); finally TextBrush.Free; end;
   finally Graphics.Free; end;
 end;
 
