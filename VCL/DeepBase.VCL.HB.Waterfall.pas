@@ -74,13 +74,20 @@ type
   /// Internal high-performance flicker-free subpanel with clipped children.
   /// </summary>
   THbWaterfallSubPanel = class(THbCustomControl, IHbSurfaceProvider)
+  private
+    FUseCustomBg: Boolean;
+    FCustomBg: TAlphaColor;
+    FCornerRadiusDip: Integer;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
     procedure Paint; override;
   public
     constructor Create(AOwner: TComponent); override;
+    procedure SetBadgeSurface(AColor: TAlphaColor; ARadiusDip: Integer = 6);
     function GetSurfaceColor: TAlphaColor; override;
+    property UseCustomBg: Boolean read FUseCustomBg;
+    property CustomBg: TAlphaColor read FCustomBg;
   end;
 
   /// <summary>
@@ -127,6 +134,7 @@ type
     constructor Create(AOwner: TComponent); override;
     function GetStateSignal(out AText: string; out AColor: TColor;
       out AWidth, ATextWidth, ARight: Integer): Boolean;
+    function GetLevelBadgeVisual(out ABgColor: TAlphaColor; out AFgColor: TColor): Boolean;
     procedure UpdateCard(const AItem: THbWaterfallCardData; AMode: THbWaterfallMode;
       const ATokens: THbTokens; APPI: Integer; AIndex: Integer;
       AOnFold, AOnDetail: TNotifyEvent);
@@ -297,6 +305,11 @@ type
 
 implementation
 
+uses
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
+  DeepBase.VCL.HB.RenderInfra;
+
 function JsonStr(AObj: TJSONObject; const AName: string): string;
 var
   V: TJSONValue;
@@ -402,19 +415,51 @@ begin
   Message.Result := 1;
 end;
 
+procedure THbWaterfallSubPanel.SetBadgeSurface(AColor: TAlphaColor; ARadiusDip: Integer);
+begin
+  FUseCustomBg := True;
+  FCustomBg := AColor;
+  FCornerRadiusDip := Max(0, ARadiusDip);
+  Color := AlphaColorToColor(AColor);
+  Invalidate;
+end;
+
 procedure THbWaterfallSubPanel.Paint;
 var
   DC: HDC;
+  Scope: THbPaintScope;
+  ParentBg: TAlphaColor;
 begin
   DC := Canvas.Handle;
   SelectObject(DC, GetStockObject(DC_BRUSH));
-  SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(THbTheme.Tokens.Surface)));
+  if not FUseCustomBg then
+  begin
+    SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(THbTheme.Tokens.Surface)));
+    Winapi.Windows.FillRect(DC, ClientRect, GetStockObject(DC_BRUSH));
+    Exit;
+  end;
+
+  // Fill parent card surface first so rounded badge corners have zero rectangular bleed.
+  ParentBg := GetContainerBgColor;
+  SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(ParentBg)));
   Winapi.Windows.FillRect(DC, ClientRect, GetStockObject(DC_BRUSH));
+
+  Scope := THbPaintScope.BeginPaint(Canvas, ClientRect);
+  try
+    HbDrawWebRoundedSurface(Scope.Graphics,
+      MakeRect(0.5, 0.5, Max(1.0, Width - 1.0), Max(1.0, Height - 1.0)),
+      ScaleDIP(FCornerRadiusDip), FCustomBg, TAlphaColors.Null, 0, THbTheme.IsDarkSurface);
+  finally
+    Scope.EndPaint;
+  end;
 end;
 
 function THbWaterfallSubPanel.GetSurfaceColor: TAlphaColor;
 begin
-  Result := THbTheme.Tokens.Surface;
+  if FUseCustomBg then
+    Result := FCustomBg
+  else
+    Result := THbTheme.Tokens.Surface;
 end;
 
 { THbWaterfallScrollBox }
@@ -548,6 +593,21 @@ begin
   FLastIsExpanded := False;
 end;
 
+function THbWaterfallCard.GetLevelBadgeVisual(out ABgColor: TAlphaColor; out AFgColor: TColor): Boolean;
+begin
+  Result := Assigned(FPnlBadge) and Assigned(FLblBadge) and FPnlBadge.UseCustomBg;
+  if Result then
+  begin
+    ABgColor := FPnlBadge.CustomBg;
+    AFgColor := FLblBadge.Font.Color;
+  end
+  else
+  begin
+    ABgColor := TAlphaColors.Null;
+    AFgColor := clNone;
+  end;
+end;
+
 procedure THbWaterfallCard.Resize;
 begin
   inherited;
@@ -660,16 +720,20 @@ begin
                     Round(8 * DpiScale),
                     Round(5 * DpiScale));
 
-  // 3. Setup 28px numeric level badge
+  // 3. Setup 28px numeric level badge with real level color + luminance-adaptive contrast
+  var LBadgeAlpha := ATokens.GetLevelColor(AItem.Depth);
   FPnlBadge.Left := Round(10 * DpiScale);
   FPnlBadge.Top := Round(12 * DpiScale);
   FPnlBadge.Width := Round(26 * DpiScale);
   FPnlBadge.Height := Round(26 * DpiScale);
-  FPnlBadge.Color := AlphaColorToColor(ATokens.GetLevelColor(AItem.Depth));
+  FPnlBadge.SetBadgeSurface(LBadgeAlpha, 6);
   FLblBadge.Caption := IntToStr(AItem.Depth);
   FLblBadge.Font.Name := ATokens.FontFamily;
   FLblBadge.Font.Height := -MulDiv(9, FLastPPI, 72);
-  FLblBadge.Font.Color := clWhite;
+  if RelativeLuminance(LBadgeAlpha) > 0.42 then
+    FLblBadge.Font.Color := AlphaColorToColor($FF0F172A)
+  else
+    FLblBadge.Font.Color := clWhite;
 
   // 4. Setup fold button
   FBtnFold.Left := Round(42 * DpiScale);

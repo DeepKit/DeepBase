@@ -67,6 +67,9 @@ type
     FSelectionManager: THbSelectionManager;
     FOwnsSelectionManager: Boolean;
     FDataState: THbDataState;
+    FEmptyTitleRect: TRect;
+    FEmptyHintRect: TRect;
+    FEmptyActionRect: TRect;
 
     // Configurable Actions
     FBatchActions: TList<THbVirtualListAction>;
@@ -212,6 +215,7 @@ type
     procedure SaveStateToManager(AManager: THbDisplayStateManager; const AListId: string);
     procedure LoadStateFromManager(AManager: THbDisplayStateManager; const AListId: string);
     function CreateSelectionProvider: TObject;
+    procedure GetEmptyStateRects(out ATitleRect, AHintRect, AActionRect: TRect);
 
     property Items: TList<THbVirtualListItem> read FItems;
     property SearchFilter: string read FSearchFilter write SetSearchFilter;
@@ -616,6 +620,13 @@ begin
   Value.Validate;
   FDataState := Value;
   Invalidate;
+end;
+
+procedure THbVirtualList.GetEmptyStateRects(out ATitleRect, AHintRect, AActionRect: TRect);
+begin
+  ATitleRect := FEmptyTitleRect;
+  AHintRect := FEmptyHintRect;
+  AActionRect := FEmptyActionRect;
 end;
 
 procedure THbVirtualList.SetSelectionManager(const Value: THbSelectionManager);
@@ -1919,20 +1930,55 @@ begin
     TotalCount := GetFilteredCount;
     if TotalCount = 0 then
     begin
-      // US-07 structured empty state presentation
-      SelectObject(DC, FHFontBold);
-      SetTextColor(DC, ColInk);
-      ExtTextOutW(DC, 24, TopOffset + 30, 0, nil, PWideChar(FDataState.Title), Length(FDataState.Title), nil);
+      // US-07 structured empty state presentation: DPI-scaled & word-wrapped to prevent overlap on narrow/HiDPI columns
+      var LPadX := ScalePixels(24);
+      var LGapY := ScalePixels(8);
+      var LRight := Max(LPadX + ScalePixels(100), Width - LPadX);
+      var LEmptyY := TopOffset + ScalePixels(28);
+      FEmptyTitleRect := TRect.Empty;
+      FEmptyHintRect := TRect.Empty;
+      FEmptyActionRect := TRect.Empty;
 
-      SelectObject(DC, FHFontNorm);
-      SetTextColor(DC, ColInkMuted);
-      ExtTextOutW(DC, 24, TopOffset + 54, 0, nil, PWideChar(FDataState.Hint), Length(FDataState.Hint), nil);
+      if FDataState.Title <> '' then
+      begin
+        SelectObject(DC, FHFontBold);
+        SetTextColor(DC, ColInk);
+        var RTitle := Rect(LPadX, LEmptyY, LRight, LEmptyY);
+        DrawTextW(DC, PWideChar(FDataState.Title), Length(FDataState.Title), RTitle,
+          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX or DT_CALCRECT);
+        RTitle.Right := LRight;
+        DrawTextW(DC, PWideChar(FDataState.Title), Length(FDataState.Title), RTitle,
+          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX);
+        FEmptyTitleRect := RTitle;
+        LEmptyY := RTitle.Bottom + LGapY;
+      end;
+
+      if FDataState.Hint <> '' then
+      begin
+        SelectObject(DC, FHFontNorm);
+        SetTextColor(DC, ColInkMuted);
+        var RHint := Rect(LPadX, LEmptyY, LRight, LEmptyY);
+        DrawTextW(DC, PWideChar(FDataState.Hint), Length(FDataState.Hint), RHint,
+          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX or DT_CALCRECT);
+        RHint.Right := LRight;
+        DrawTextW(DC, PWideChar(FDataState.Hint), Length(FDataState.Hint), RHint,
+          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX);
+        FEmptyHintRect := RHint;
+        LEmptyY := RHint.Bottom + LGapY;
+      end;
 
       if FDataState.ActionCaption <> '' then
       begin
         ActCaption := '[' + FDataState.ActionCaption + ']';
+        SelectObject(DC, FHFontNorm);
         SetTextColor(DC, ColPrimary);
-        ExtTextOutW(DC, 24, TopOffset + 76, 0, nil, PWideChar(ActCaption), Length(ActCaption), nil);
+        var RAct := Rect(LPadX, LEmptyY, LRight, LEmptyY);
+        DrawTextW(DC, PWideChar(ActCaption), Length(ActCaption), RAct,
+          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX or DT_CALCRECT);
+        RAct.Right := LRight;
+        DrawTextW(DC, PWideChar(ActCaption), Length(ActCaption), RAct,
+          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX);
+        FEmptyActionRect := RAct;
       end;
       Exit;
     end;

@@ -196,11 +196,11 @@ type
     procedure RecalcAutoFitSize;
   protected
     procedure Paint; override;
-    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
     procedure UpdateDpiMetrics(ANewPPI: Integer); override;
     function GetDefaultSize: TSize;
   public
     constructor Create(AOwner: TComponent); override;
+    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
     procedure Click; override;
   published
     property Kind: THbBtnKind read FKind write SetKind default bkPrimary;

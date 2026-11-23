@@ -1115,10 +1115,10 @@ constructor THbEmptyState.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   TabStop := True;
-  FGlyph := '🪙';
-  FTitle := '还没有沉睡客户';
-  FHint := '你的联系人都在活跃期，这是好事';
-  FActionCaption := '去邀请朋友扫描';
+  FGlyph := '';
+  FTitle := '暂无内容';
+  FHint := '';
+  FActionCaption := '';
   FActionHovered := False;
   FActionPressed := False;
   SetBounds(0, 0, ScalePixels(300), ScalePixels(160));

@@ -31,6 +31,7 @@ uses
   Vcl.Graphics,
   Vcl.Imaging.pngimage,
   DeepBase.HB.Core,
+  DeepBase.HB.DataState.Types,
   DeepBase.HB.Waterfall.Types,
   DeepBase.HB.Grid.Types,
   DeepBase.HB.AI.Types,
@@ -205,6 +206,16 @@ type
 
     [Test]
     procedure Test_HbChoice_Text_Entry_Suspension_And_Active_Surface;
+
+    // WO-20261123-DEEPBASE-HB-VCL-POLISH-001
+    [Test]
+    procedure Test_Waterfall_LevelBadge_CustomBg_And_Contrast;
+
+    [Test]
+    procedure Test_VirtualList_EmptyState_HiDpi_Narrow_NoOverlap;
+
+    [Test]
+    procedure Test_HbEmptyState_Default_ActionCaption_Empty;
   end;
 
 implementation
@@ -848,6 +859,8 @@ begin
 
     Edt.PlaceholderText := '请输入关键字...';
     Assert.AreEqual(string('请输入关键字...'), Edt.PlaceholderText);
+    Assert.AreEqual(string('请输入关键字...'), Edt.InnerEdit.TextHint,
+      'InnerEdit.TextHint must stay synchronized with THbEdit.PlaceholderText');
 
     Edt.Text := '测试内容';
     Assert.AreEqual(string('测试内容'), Edt.Text);
@@ -1684,6 +1697,108 @@ begin
     Msg.CharCode := Ord('3');
     Deck.Dispatch(Msg);
     Assert.AreEqual(3, FLastChoiceKey);
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_Waterfall_LevelBadge_CustomBg_And_Contrast;
+var
+  Form: TCustomForm;
+  Card: THbWaterfallCard;
+  Item: THbWaterfallCardData;
+  Tokens: THbTokens;
+  BgCol: TAlphaColor;
+  FgCol: TColor;
+  ExpectedFg: TColor;
+begin
+  THbTheme.ApplyTheme('jade-emerald', hdComfortable);
+  Tokens := THbTheme.Tokens;
+  Form := TCustomForm.CreateNew(nil);
+  try
+    Form.SetBounds(0, 0, 520, 220);
+    Card := THbWaterfallCard.Create(Form);
+    Card.Parent := Form;
+    Card.SetBounds(8, 8, 480, 96);
+    Form.HandleNeeded;
+    Card.HandleNeeded;
+
+    Item := Default(THbWaterfallCardData);
+    Item.Id := 'c_lvl0';
+    Item.CategoryId := 'cat';
+    Item.Title := 'L0 标题';
+    Item.SummaryText := 'L0 摘要';
+    Item.Depth := 0;
+    Card.UpdateCard(Item, wmSectioned, Tokens, 96, 0, nil, nil);
+
+    Assert.IsTrue(Card.GetLevelBadgeVisual(BgCol, FgCol), 'Level badge must use custom surface color');
+    Assert.AreEqual(Tokens.GetLevelColor(0), BgCol, 'Badge bg must equal Tokens.GetLevelColor(0)');
+    Assert.AreNotEqual(Tokens.Surface, BgCol, 'Badge bg must not be overwritten by Tokens.Surface');
+    if RelativeLuminance(BgCol) > 0.42 then
+      ExpectedFg := AlphaColorToColor($FF0F172A)
+    else
+      ExpectedFg := clWhite;
+    Assert.AreEqual(ExpectedFg, FgCol, 'Badge foreground must adapt by luminance');
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_VirtualList_EmptyState_HiDpi_Narrow_NoOverlap;
+var
+  Form: TCustomForm;
+  VL: THbVirtualList;
+  Bmp: TBitmap;
+  DS: THbDataState;
+  RT, RH, RA: TRect;
+begin
+  THbTheme.ApplyTheme('jade-emerald', hdComfortable);
+  Form := TCustomForm.CreateNew(nil);
+  Bmp := TBitmap.Create;
+  try
+    Form.SetBounds(0, 0, 680, 520);
+    VL := THbVirtualList.Create(Form);
+    VL.Parent := Form;
+    VL.SetBounds(0, 0, 280, 420);
+    Form.HandleNeeded;
+    VL.HandleNeeded;
+    VL.ScaleForPPI(216);
+
+    DS := THbDataState.CreateEmptyRecords('sessions');
+    DS.Title := '未加载数据';
+    DS.Hint := '点击加载或等待数据源连接';
+    DS.ActionCaption := '立即加载';
+    VL.DataState := DS;
+
+    Bmp.SetSize(VL.Width, VL.Height);
+    VL.PaintTo(Bmp.Canvas.Handle, 0, 0);
+    VL.GetEmptyStateRects(RT, RH, RA);
+
+    Assert.IsTrue(RT.Height > 0, 'Title rect must be measured');
+    Assert.IsTrue(RH.Height > 0, 'Hint rect must be measured');
+    Assert.IsTrue(RA.Height > 0, 'Action rect must be measured');
+    Assert.IsTrue(RH.Top >= RT.Bottom, Format('Hint top (%d) must not overlap Title bottom (%d)', [RH.Top, RT.Bottom]));
+    Assert.IsTrue(RA.Top >= RH.Bottom, Format('Action top (%d) must not overlap Hint bottom (%d)', [RA.Top, RH.Bottom]));
+    Assert.IsTrue((RT.Right <= VL.Width) and (RH.Right <= VL.Width) and (RA.Right <= VL.Width),
+      'Empty state text rects must stay inside narrow column width');
+  finally
+    Bmp.Free;
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_HbEmptyState_Default_ActionCaption_Empty;
+var
+  Form: TCustomForm;
+  ES: THbEmptyState;
+begin
+  Form := TCustomForm.CreateNew(nil);
+  try
+    ES := THbEmptyState.Create(Form);
+    ES.Parent := Form;
+    Assert.AreEqual(string(''), ES.ActionCaption, 'Default THbEmptyState.ActionCaption must be empty');
+    Assert.AreEqual(string('暂无内容'), ES.Title, 'Default THbEmptyState.Title must be neutral');
+    Assert.AreEqual(string(''), ES.Hint, 'Default THbEmptyState.Hint must be empty');
   finally
     Form.Free;
   end;

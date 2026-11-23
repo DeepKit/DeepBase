@@ -731,6 +731,7 @@ begin
   FInnerEdit.Font.Color := AlphaColorToColor(Tokens.Ink);
   FInnerEdit.ReadOnly := FReadOnly;
   FInnerEdit.PasswordChar := FPasswordChar;
+  FInnerEdit.TextHint := FPlaceholderText;
 end;
 
 function THbEdit.GetText: string;
@@ -755,6 +756,8 @@ begin
   if FPlaceholderText <> Value then
   begin
     FPlaceholderText := Value;
+    if Assigned(FInnerEdit) then
+      FInnerEdit.TextHint := FPlaceholderText;
     Invalidate;
   end;
 end;
