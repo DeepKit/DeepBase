@@ -2747,13 +2747,26 @@ begin Reflow; inherited UpdateDpiMetrics(ANewPPI); end;
 
 procedure THbFlexPanel.Reflow;
 var
-  I, N, PadPx, GapPx, MainAvail, CrossAvail, MainUsed, GapActual, FreeSpace: Integer;
-  Pos, CrossSize, CrossPos, MainSize: Integer; C: TControl;
+  I, N, WinCount, PadPx, GapPx, MainAvail, CrossAvail, MainUsed, GapActual, FreeSpace: Integer;
+  Pos, CrossSize, CrossPos, MainSize, L, T, W, H: Integer;
+  C: TControl;
+  LDefer: Winapi.Windows.HDWP;
 begin
   if FIsReflowing or (csDestroying in ComponentState) then Exit;
   FIsReflowing := True;
   try
-    N := 0; for I := 0 to ControlCount - 1 do if Controls[I].Visible then Inc(N);
+    N := 0;
+    WinCount := 0;
+    for I := 0 to ControlCount - 1 do
+    begin
+      C := Controls[I];
+      if C.Visible then
+      begin
+        Inc(N);
+        if (C is TWinControl) and TWinControl(C).HandleAllocated then
+          Inc(WinCount);
+      end;
+    end;
     if N = 0 then Exit;
     PadPx := ScalePixels(FPaddingDip); GapPx := ScalePixels(FGapDip);
     if FDirection = fdRow then begin MainAvail := Width - PadPx * 2; CrossAvail := Height - PadPx * 2; end
@@ -2769,17 +2782,47 @@ begin
     else
       GapActual := GapPx; Pos := PadPx;
     end;
-    for I := 0 to ControlCount - 1 do
-    begin
-      C := Controls[I]; if not C.Visible then Continue;
-      if FDirection = fdRow then MainSize := C.Width else MainSize := C.Height;
-      if FAlignItems = faStretch then CrossSize := Max(0, CrossAvail)
-      else if FDirection = fdRow then CrossSize := C.Height else CrossSize := C.Width;
-      CrossPos := PadPx;
-      if FAlignItems = faCenter then CrossPos := PadPx + Max(0, (CrossAvail - CrossSize) div 2);
-      if FDirection = fdRow then C.SetBounds(Pos, CrossPos, MainSize, CrossSize)
-      else C.SetBounds(CrossPos, Pos, CrossSize, MainSize);
-      Pos := Pos + MainSize + GapActual;
+
+    if HandleAllocated and (WinCount > 0) then
+      LDefer := BeginDeferWindowPos(WinCount)
+    else
+      LDefer := 0;
+    try
+      for I := 0 to ControlCount - 1 do
+      begin
+        C := Controls[I]; if not C.Visible then Continue;
+        if FDirection = fdRow then MainSize := C.Width else MainSize := C.Height;
+        if FAlignItems = faStretch then CrossSize := Max(0, CrossAvail)
+        else if FDirection = fdRow then CrossSize := C.Height else CrossSize := C.Width;
+        CrossPos := PadPx;
+        if FAlignItems = faCenter then CrossPos := PadPx + Max(0, (CrossAvail - CrossSize) div 2);
+        if FDirection = fdRow then
+        begin
+          L := Pos;
+          T := CrossPos;
+          W := MainSize;
+          H := CrossSize;
+        end
+        else
+        begin
+          L := CrossPos;
+          T := Pos;
+          W := CrossSize;
+          H := MainSize;
+        end;
+        if (LDefer <> 0) and (C is TWinControl) and TWinControl(C).HandleAllocated then
+        begin
+          LDefer := DeferWindowPos(LDefer, TWinControl(C).Handle, 0, L, T, W, H, SWP_NOZORDER or SWP_NOACTIVATE);
+          if LDefer = 0 then
+            C.SetBounds(L, T, W, H);
+        end
+        else
+          C.SetBounds(L, T, W, H);
+        Pos := Pos + MainSize + GapActual;
+      end;
+    finally
+      if LDefer <> 0 then
+        EndDeferWindowPos(LDefer);
     end;
   finally FIsReflowing := False; end;
 end;

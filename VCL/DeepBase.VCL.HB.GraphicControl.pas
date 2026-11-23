@@ -9,6 +9,8 @@ uses
   System.Classes,
   System.Types,
   System.UITypes,
+  System.Math,
+  System.DateUtils,
   Vcl.Controls,
   Vcl.Graphics,
   Vcl.Forms,
@@ -17,6 +19,229 @@ uses
   DeepBase.HB.Touchpoint.Types,
   DeepBase.VCL.HB.Controls;
 
+type
+  THbGraphicControl = class(TGraphicControl, IHbTouchpoint)
+  private
+    FLife: THbLifecycleState;
+    FCurrentPPI: Integer;
+    FIsHovered: Boolean;
+    FIsPressed: Boolean;
+    procedure OnThemeChanged(Sender: TObject);
+    procedure CMMouseEnter(var Message: TMessage); message CM_MOUSEENTER;
+    procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
+  protected
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure RelayoutMetrics(ANewPPI: Integer); virtual;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
+    procedure Paint; override;
+    property IsHovered: Boolean read FIsHovered;
+    property IsPressed: Boolean read FIsPressed;
+    property CurrentControlPPI: Integer read FCurrentPPI;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+
+    function GetContainerBgColor: TAlphaColor;
+    function ScaleDIP(ADip: Single): Single;
+    function ScalePixels(ADip: Integer): Integer;
+    procedure NotifyDpiChanged(ANewPPI: Integer);
+
+    { IHbTouchpoint }
+    function GetID: string; virtual;
+    function GetLevel: THbTouchpointLevel; virtual;
+    function GetBeforeState: string; virtual;
+    function GetAction: string; reintroduce; virtual;
+    function GetAfterState: string; virtual;
+    function GetMeasure: TMetricDefinition; virtual;
+    function EmitEvidence: TTouchEvidence; virtual;
+    procedure ExecuteNextAction; virtual;
+    procedure ExecuteFallbackAction; virtual;
+  end;
+
 implementation
+
+{ THbGraphicControl }
+
+constructor THbGraphicControl.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FLife.ResetCreated;
+  FLife.BindToken;
+  FLife.BindState;
+  FCurrentPPI := 96;
+  FIsHovered := False;
+  FIsPressed := False;
+  THbTheme.AddListener(OnThemeChanged);
+end;
+
+destructor THbGraphicControl.Destroy;
+begin
+  THbTheme.RemoveListener(OnThemeChanged);
+  FLife.Dispose;
+  inherited Destroy;
+end;
+
+procedure THbGraphicControl.OnThemeChanged(Sender: TObject);
+begin
+  Invalidate;
+end;
+
+procedure THbGraphicControl.CMMouseEnter(var Message: TMessage);
+begin
+  inherited;
+  FIsHovered := True;
+  Invalidate;
+end;
+
+procedure THbGraphicControl.CMMouseLeave(var Message: TMessage);
+begin
+  inherited;
+  FIsHovered := False;
+  FIsPressed := False;
+  Invalidate;
+end;
+
+procedure THbGraphicControl.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited;
+  if (Button = mbLeft) and Enabled then
+  begin
+    FIsPressed := True;
+    Invalidate;
+  end;
+end;
+
+procedure THbGraphicControl.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited;
+  if Button = mbLeft then
+  begin
+    FIsPressed := False;
+    Invalidate;
+  end;
+end;
+
+function THbGraphicControl.GetContainerBgColor: TAlphaColor;
+var
+  P: TControl;
+  SP: IHbSurfaceProvider;
+begin
+  P := Parent;
+  while P <> nil do
+  begin
+    if Supports(P, IHbSurfaceProvider, SP) then
+      Exit(SP.GetSurfaceColor);
+    P := P.Parent;
+  end;
+  Result := THbTheme.Tokens.Surface;
+end;
+
+function THbGraphicControl.ScaleDIP(ADip: Single): Single;
+var
+  PPI: Integer;
+begin
+  PPI := FCurrentPPI;
+  if PPI <= 0 then
+    PPI := 96;
+  Result := ADip * (PPI / 96.0);
+end;
+
+function THbGraphicControl.ScalePixels(ADip: Integer): Integer;
+begin
+  Result := Round(ScaleDIP(ADip));
+end;
+
+procedure THbGraphicControl.RelayoutMetrics(ANewPPI: Integer);
+begin
+  if ANewPPI > 0 then
+    FCurrentPPI := ANewPPI;
+  Invalidate;
+end;
+
+procedure THbGraphicControl.NotifyDpiChanged(ANewPPI: Integer);
+begin
+  if ANewPPI > 0 then
+  begin
+    FCurrentPPI := ANewPPI;
+    RelayoutMetrics(ANewPPI);
+    Invalidate;
+  end;
+end;
+
+procedure THbGraphicControl.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange then
+    NotifyDpiChanged(CurrentPPI);
+end;
+
+procedure THbGraphicControl.Paint;
+begin
+  FLife.AssertPaintAllowed(ClassName);
+  FLife.MarkRendered;
+end;
+
+function THbGraphicControl.GetID: string;
+begin
+  if FLife.TouchpointId <> '' then
+    Result := FLife.TouchpointId
+  else
+    Result := 'tp_' + LowerCase(ClassName);
+end;
+
+function THbGraphicControl.GetLevel: THbTouchpointLevel;
+begin
+  Result := tlStandard;
+end;
+
+function THbGraphicControl.GetBeforeState: string;
+begin
+  Result := 'Ready';
+end;
+
+function THbGraphicControl.GetAction: string;
+begin
+  Result := 'Interact';
+end;
+
+function THbGraphicControl.GetAfterState: string;
+begin
+  if FLife.TargetState <> '' then
+    Result := FLife.TargetState
+  else
+    Result := 'Completed';
+end;
+
+function THbGraphicControl.GetMeasure: TMetricDefinition;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.MetricKey := GetID;
+  Result.TargetValue := 1.0;
+end;
+
+function THbGraphicControl.EmitEvidence: TTouchEvidence;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.TouchpointId := GetID;
+  Result.SurfaceId := FLife.SurfaceId;
+  Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Result.DwellTimeMs := 0;
+  Result.Success := True;
+  Result.BeforeState := GetBeforeState;
+  Result.AfterState := GetAfterState;
+  Result.ActionType := GetAction;
+  Result.ExitPosition := '';
+  Result.ErrorCode := 0;
+  Result.SupportDeflected := True;
+end;
+
+procedure THbGraphicControl.ExecuteNextAction;
+begin
+end;
+
+procedure THbGraphicControl.ExecuteFallbackAction;
+begin
+end;
 
 end.
