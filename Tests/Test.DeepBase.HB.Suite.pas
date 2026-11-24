@@ -216,6 +216,18 @@ type
 
     [Test]
     procedure Test_HbEmptyState_Default_ActionCaption_Empty;
+
+    // 2026-11-24 Waterfall flat-mode badge hiding & compact-vs-expanded visual contrast
+    [Test]
+    procedure Test_Waterfall_FlatMode_HidesLevelBadge_And_ReclaimsLeftGutter;
+
+    [Test]
+    procedure Test_Waterfall_CompactVsExpanded_HeightAndVisualContrast;
+
+    [Test]
+    procedure Test_Waterfall_NestedContainment_And_HairlineRowSpacing;
+    [Test]
+    procedure Test_Waterfall_CustomActionButtons_EmptyTransparent_And_ClickHint;
   end;
 
 implementation
@@ -1800,6 +1812,295 @@ begin
     Assert.AreEqual(string('暂无内容'), ES.Title, 'Default THbEmptyState.Title must be neutral');
     Assert.AreEqual(string(''), ES.Hint, 'Default THbEmptyState.Hint must be empty');
   finally
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_Waterfall_FlatMode_HidesLevelBadge_And_ReclaimsLeftGutter;
+var
+  Form: TCustomForm;
+  WF: THbFacetWaterfall;
+  CardH, TextLeft, Elev: Integer;
+  BadgeVis, IsExp: Boolean;
+  CardKind: THbCardKind;
+begin
+  THbTheme.ApplyTheme('jade-emerald', hdComfortable);
+  Form := TCustomForm.CreateNew(nil);
+  try
+    Form.Scaled := False;
+    Form.SetBounds(0, 0, 960, 620);
+    WF := THbFacetWaterfall.Create(Form);
+    WF.Parent := Form;
+    WF.Align := alClient;
+    Form.HandleNeeded;
+    WF.HandleNeeded;
+    WF.ScaleForPPI(96);
+
+    WF.AddFacet('core', '核心');
+    WF.AddCard('f1', 'core', '核心', '平铺卡片一', '摘要一', '详情内容一');
+    WF.AddCard('f2', 'core', '核心', '平铺卡片二', '摘要二', '详情内容二');
+
+    Assert.IsFalse(WF.HasHierarchy, 'Flat waterfall with only Depth=0 items must report HasHierarchy=False');
+    Assert.IsTrue(WF.TryGetCardVisualMetrics('f1', CardH, BadgeVis, IsExp, CardKind, Elev, TextLeft),
+      'Card f1 must be present in visible pool');
+    Assert.IsFalse(BadgeVis, 'Flat waterfall must hide level number badge (no redundant 0)');
+    Assert.IsTrue(TextLeft <= 24, Format('Flat waterfall must reclaim left gutter (got TextLeft=%d)', [TextLeft]));
+
+    // Counterfactual: once a child item introduces hierarchy, level badges must appear automatically.
+    WF.AddCard('f1_child', 'core', '核心', '子级卡片', '子摘要', '子详情', '', wisNormal, btBrand, 'f1', 1);
+    Assert.IsTrue(WF.HasHierarchy, 'Waterfall with child card must report HasHierarchy=True');
+    Assert.IsTrue(WF.TryGetCardVisualMetrics('f1', CardH, BadgeVis, IsExp, CardKind, Elev, TextLeft));
+    Assert.IsTrue(BadgeVis, 'Hierarchical waterfall must show level badge');
+    Assert.IsTrue(TextLeft >= 40, Format('Hierarchical card must reserve badge/fold gutter (got TextLeft=%d)', [TextLeft]));
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_Waterfall_CompactVsExpanded_HeightAndVisualContrast;
+var
+  Form: TCustomForm;
+  WF: THbFacetWaterfall;
+  CompactH, ExpandedH, CollapsedBackH: Integer;
+  TextLeft1, TextLeft2, ElevCompact, ElevExpanded: Integer;
+  BadgeVis, IsExp: Boolean;
+  KindCompact, KindExpanded: THbCardKind;
+  Rect1, Rect2: TRect;
+begin
+  THbTheme.ApplyTheme('jade-emerald', hdComfortable);
+  Form := TCustomForm.CreateNew(nil);
+  try
+    Form.Scaled := False;
+    Form.SetBounds(0, 0, 960, 680);
+    WF := THbFacetWaterfall.Create(Form);
+    WF.Parent := Form;
+    WF.Align := alClient;
+    Form.HandleNeeded;
+    WF.HandleNeeded;
+    WF.ScaleForPPI(96);
+
+    WF.AddFacet('core', '核心');
+    WF.AddCard('c1', 'core', '核心', '主任务卡片', '紧凑一行预览摘要',
+      '这里是较长的展开详情正文，包含上下文说明、执行结果与关键观察指标，用于在扩展态与收紧态形成鲜明的高度与层次反差。',
+      '来源：DeepBase VCL HB 瀑布流实测');
+    WF.AddCard('c2', 'core', '核心', '后续紧凑卡片', '第二项摘要', '第二项详情');
+
+    Assert.IsTrue(WF.TryGetCardVisualMetrics('c1', CompactH, BadgeVis, IsExp, KindCompact, ElevCompact, TextLeft1));
+    Assert.IsFalse(IsExp);
+    Assert.IsTrue(CompactH <= 52, Format('Compact card height must be significantly tighter (<=52px at 96DPI, got %d)', [CompactH]));
+    Assert.AreEqual(Ord(ckQuiet), Ord(KindCompact), 'Compact card must use low-emphasis ckQuiet surface');
+    Assert.AreEqual(0, ElevCompact, 'Compact card must have Elevation=0');
+
+    WF.SetCardDetailExpanded('c1', True);
+    Assert.IsTrue(WF.TryGetCardVisualMetrics('c1', ExpandedH, BadgeVis, IsExp, KindExpanded, ElevExpanded, TextLeft2));
+    Assert.IsTrue(IsExp);
+    Assert.IsTrue(ExpandedH >= CompactH * 3,
+      Format('Expanded height (%d) must be at least 3x compact height (%d) for strong visual contrast', [ExpandedH, CompactH]));
+    Assert.AreEqual(Ord(ckSurface), Ord(KindExpanded), 'Expanded card must switch to prominent ckSurface');
+    Assert.IsTrue(ElevExpanded >= 2, Format('Expanded card must elevate (Elevation>=2, got %d)', [ElevExpanded]));
+    Assert.AreNotEqual(Ord(KindCompact), Ord(KindExpanded), 'Compact and expanded must differ in card kind');
+
+    Assert.IsTrue(WF.TryGetCardBounds('c1', Rect1) and WF.TryGetCardBounds('c2', Rect2));
+    Assert.IsTrue(Rect2.Top >= Rect1.Bottom,
+      Format('Neighbor card c2.Top (%d) must never overlap expanded c1.Bottom (%d)', [Rect2.Top, Rect1.Bottom]));
+
+    // Collapse back to compact and verify full restoration
+    WF.SetCardDetailExpanded('c1', False);
+    Assert.IsTrue(WF.TryGetCardVisualMetrics('c1', CollapsedBackH, BadgeVis, IsExp, KindCompact, ElevCompact, TextLeft1));
+    Assert.IsFalse(IsExp);
+    Assert.AreEqual(CompactH, CollapsedBackH, 'Collapsing must restore exact compact height');
+    Assert.AreEqual(0, ElevCompact);
+
+    // Dark-theme regression guard: ckQuiet compact cards must stay dark in ocean-deep (never white-on-white).
+    THbTheme.ApplyTheme('ocean-deep', hdComfortable);
+    Assert.IsTrue(RelativeLuminance(THbTheme.Tokens.SurfaceQuiet) < 0.2,
+      'Dark theme SurfaceQuiet must remain dark for ckQuiet compact waterfall cards');
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_Waterfall_NestedContainment_And_HairlineRowSpacing;
+var
+  Form: TCustomForm;
+  WFFlat, WFTree: THbFacetWaterfall;
+  R1, R2, RL0, RL1, RL2a, RL2b, RL1b: TRect;
+  F0, F1, F2a, F2b: TRect;
+  B0, B1, B2a, B2b: Integer;
+  H0, H2a, H2b, TL, Elev: Integer;
+  BV, Exp: Boolean;
+  CK: THbCardKind;
+begin
+  THbTheme.ApplyTheme('jade-emerald', hdComfortable);
+  Form := TCustomForm.CreateNew(nil);
+  try
+    Form.Scaled := False;
+    Form.SetBounds(0, 0, 960, 680);
+
+    // 1. Flat mode: rows separated only by hairline (zero gap), compact height <= 42px at 96DPI
+    WFFlat := THbFacetWaterfall.Create(Form);
+    WFFlat.Parent := Form;
+    WFFlat.SetBounds(0, 0, 960, 320);
+    Form.HandleNeeded;
+    WFFlat.HandleNeeded;
+    WFFlat.ScaleForPPI(96);
+    WFFlat.AddFacet('core', '核心');
+    WFFlat.AddCard('a1', 'core', '核心', '行一', '摘要一', '详情一');
+    WFFlat.AddCard('a2', 'core', '核心', '行二', '摘要二', '详情二');
+
+    Assert.IsTrue(WFFlat.TryGetCardBounds('a1', R1) and WFFlat.TryGetCardBounds('a2', R2));
+    Assert.AreEqual(R1.Bottom, R2.Top, 'Flat waterfall rows must be hairline-flush with zero gap');
+    Assert.IsTrue(R1.Height <= 42, Format('Compact hairline row height must be <=42px at 96DPI (got %d)', [R1.Height]));
+
+    // 2. Hierarchical mode: L0 wraps L1 which wraps L2 (shared outer Left, nested inner FrameRect L0 > L1 > L2, hairline L2 siblings)
+    WFTree := THbFacetWaterfall.Create(Form);
+    WFTree.Parent := Form;
+    WFTree.SetBounds(0, 340, 960, 340);
+    WFTree.HandleNeeded;
+    WFTree.ScaleForPPI(96);
+    WFTree.AddFacet('arch', '架构');
+    WFTree.AddCard('t0', 'arch', '架构', 'L0 根', '根摘要', '根详情', '', wisNormal, btBrand, '', 0);
+    WFTree.AddCard('t1', 'arch', '架构', 'L1 子', '子摘要', '子详情', '', wisNormal, btBrand, 't0', 1);
+    WFTree.AddCard('t2a', 'arch', '架构', 'L2 孙一', '孙一摘要', '孙一详情', '', wisNormal, btBrand, 't1', 2);
+    WFTree.AddCard('t2b', 'arch', '架构', 'L2 孙二', '孙二摘要', '孙二详情', '', wisNormal, btBrand, 't1', 2);
+    WFTree.AddCard('t3', 'arch', '架构', 'L1 弟', '弟摘要', '弟详情', '', wisNormal, btBrand, 't0', 1);
+
+    Assert.IsTrue(WFTree.HasHierarchy);
+    Assert.IsTrue(WFTree.TryGetCardBounds('t0', RL0) and WFTree.TryGetCardBounds('t1', RL1) and
+                  WFTree.TryGetCardBounds('t2a', RL2a) and WFTree.TryGetCardBounds('t2b', RL2b) and
+                  WFTree.TryGetCardBounds('t3', RL1b));
+    Assert.AreEqual(RL0.Left, RL1.Left, 'L1 row must span outer L0 containment frame Left');
+    Assert.AreEqual(RL0.Left, RL2a.Left, 'L2 row must span outer L0 containment frame Left');
+    Assert.AreEqual(RL0.Bottom, RL1.Top, 'L0 and child L1 frames must connect seamlessly without gap');
+    Assert.AreEqual(RL1.Bottom, RL2a.Top, 'L1 and child L2 frames must connect seamlessly without gap');
+    Assert.AreEqual(RL2a.Bottom, RL2b.Top, 'Sibling L2 rows must be hairline-flush inside L1/L0');
+    Assert.AreEqual(RL2b.Bottom, RL1b.Top, 'Closing L1 frame and next L1 sibling inside L0 must connect seamlessly');
+
+    Assert.IsTrue(WFTree.TryGetCardContainment('t0', F0, B0) and
+                  WFTree.TryGetCardContainment('t1', F1, B1) and
+                  WFTree.TryGetCardContainment('t2a', F2a, B2a) and
+                  WFTree.TryGetCardContainment('t2b', F2b, B2b));
+    Assert.IsTrue((F0.Left < F1.Left) and (F1.Left < F2a.Left),
+      Format('Outer containment frame Left must strictly wrap inner (L0=%d, L1=%d, L2=%d)', [F0.Left, F1.Left, F2a.Left]));
+    Assert.IsTrue((F0.Right > F1.Right) and (F1.Right > F2a.Right),
+      Format('Outer containment frame Right must strictly wrap inner (L0=%d, L1=%d, L2=%d)', [F0.Right, F1.Right, F2a.Right]));
+    Assert.IsTrue((B0 < B1) and (B1 < B2a),
+      Format('Level badges must indent monotonically inside nested frames (L0=%d, L1=%d, L2=%d)', [B0, B1, B2a]));
+    Assert.AreEqual(F2a.Left, F2b.Left, 'Sibling L2 rows must align on identical containment frame Left');
+
+    Assert.IsTrue(WFTree.TryGetCardVisualMetrics('t0', H0, BV, Exp, CK, Elev, TL));
+    Assert.IsTrue(WFTree.TryGetCardVisualMetrics('t2a', H2a, BV, Exp, CK, Elev, TL));
+    Assert.IsTrue(WFTree.TryGetCardVisualMetrics('t2b', H2b, BV, Exp, CK, Elev, TL));
+    Assert.IsTrue(H2b > H2a,
+      Format('Closing nested L2 sibling (%d) must include bottom containment padding > non-closing L2 sibling (%d)', [H2b, H2a]));
+  finally
+    Form.Free;
+  end;
+end;
+
+type
+  TWfActionClickRecorder = class
+  public
+    LastCardId: string;
+    LastSlot: Integer;
+    LastActionId: string;
+    ClickCount: Integer;
+    procedure OnActionClick(Sender: TObject; const ACardId: string;
+      ASlotIndex: Integer; const AActionId: string);
+  end;
+
+procedure TWfActionClickRecorder.OnActionClick(Sender: TObject; const ACardId: string;
+  ASlotIndex: Integer; const AActionId: string);
+begin
+  Inc(ClickCount);
+  LastCardId := ACardId;
+  LastSlot := ASlotIndex;
+  LastActionId := AActionId;
+end;
+
+procedure TTestHbSuite.Test_Waterfall_CustomActionButtons_EmptyTransparent_And_ClickHint;
+var
+  Form: TCustomForm;
+  WF: THbFacetWaterfall;
+  Rec: TWfActionClickRecorder;
+  Vis0, En0, Vis1, En1: Boolean;
+  Cap0, Icon0, Hint0, Cap1, Icon1, Hint1: string;
+  B0, B1: TRect;
+begin
+  THbTheme.ApplyTheme('jade-emerald', hdComfortable);
+  Form := TCustomForm.CreateNew(nil);
+  Rec := TWfActionClickRecorder.Create;
+  try
+    Form.Scaled := False;
+    Form.SetBounds(0, 0, 960, 520);
+    WF := THbFacetWaterfall.Create(Form);
+    WF.Parent := Form;
+    WF.Align := alClient;
+    WF.OnCardActionClick := Rec.OnActionClick;
+    Form.HandleNeeded;
+    WF.HandleNeeded;
+    WF.ScaleForPPI(96);
+
+    WF.AddFacet('core', '核心');
+    WF.AddCard('c_empty', 'core', '核心', '无按钮卡片', '两个自定义位应空白透明不可点', '详情');
+    WF.AddCard('c_one', 'core', '核心', '单按钮卡片', '仅左槽位有内容，右槽位透明', '详情');
+    WF.AddCard('c_both', 'core', '核心', '双按钮卡片', '两个自定义按钮均可见可点且带 Hint', '详情');
+
+    // 1. Unbound slots must be invisible, disabled, empty hint, and non-clickable
+    Assert.IsTrue(WF.TryGetCardCustomActionMetrics('c_empty', 0, Vis0, En0, Cap0, Icon0, Hint0, B0));
+    Assert.IsTrue(WF.TryGetCardCustomActionMetrics('c_empty', 1, Vis1, En1, Cap1, Icon1, Hint1, B1));
+    Assert.IsFalse(Vis0, 'Unbound slot 0 must be hidden/transparent');
+    Assert.IsFalse(Vis1, 'Unbound slot 1 must be hidden/transparent');
+    Assert.IsFalse(En0, 'Unbound slot 0 must not be enabled');
+    Assert.IsFalse(En1, 'Unbound slot 1 must not be enabled');
+    Assert.AreEqual(string(''), Hint0);
+    Assert.AreEqual(string(''), Hint1);
+    Assert.IsFalse(WF.TriggerCardCustomAction('c_empty', 0), 'Clicking unbound slot 0 must do nothing');
+    Assert.IsFalse(WF.TriggerCardCustomAction('c_empty', 1), 'Clicking unbound slot 1 must do nothing');
+    Assert.AreEqual(0, Rec.ClickCount);
+
+    // 2. Bind single slot on c_one and both slots on c_both (caption + vector icon)
+    WF.SetCardCustomAction('c_one', 0, 'pin', '★', '置顶该条目');
+    WF.SetCardCustomAction('c_both', 0, 'refresh', '', '重新执行当前任务', 'refresh');
+    WF.SetCardCustomAction('c_both', 1, 'open_ext', '', '在外部文档中打开', 'external-link');
+
+    Assert.IsTrue(WF.TryGetCardCustomActionMetrics('c_one', 0, Vis0, En0, Cap0, Icon0, Hint0, B0));
+    Assert.IsTrue(WF.TryGetCardCustomActionMetrics('c_one', 1, Vis1, En1, Cap1, Icon1, Hint1, B1));
+    Assert.IsTrue(Vis0 and En0, 'Bound slot 0 on c_one must be visible and clickable');
+    Assert.AreEqual(string('★'), Cap0);
+    Assert.AreEqual(string('置顶该条目'), Hint0);
+    Assert.IsFalse(Vis1, 'Unbound slot 1 on c_one must stay blank/transparent');
+
+    Assert.IsTrue(WF.TryGetCardCustomActionMetrics('c_both', 0, Vis0, En0, Cap0, Icon0, Hint0, B0));
+    Assert.IsTrue(WF.TryGetCardCustomActionMetrics('c_both', 1, Vis1, En1, Cap1, Icon1, Hint1, B1));
+    Assert.IsTrue(Vis0 and En0 and Vis1 and En1, 'Both bound slots on c_both must be visible and clickable');
+    Assert.AreEqual(string('refresh'), Icon0);
+    Assert.AreEqual(string('重新执行当前任务'), Hint0);
+    Assert.AreEqual(string('external-link'), Icon1);
+    Assert.AreEqual(string('在外部文档中打开'), Hint1);
+    Assert.IsTrue(B0.Right < B1.Left, Format('Slot 0 (%d) must sit strictly left of Slot 1 (%d)', [B0.Right, B1.Left]));
+
+    // 3. Clicking triggers consumer callback with exact CardId, SlotIndex, ActionId
+    Assert.IsTrue(WF.TriggerCardCustomAction('c_both', 0));
+    Assert.AreEqual(1, Rec.ClickCount);
+    Assert.AreEqual(string('c_both'), Rec.LastCardId);
+    Assert.AreEqual(0, Rec.LastSlot);
+    Assert.AreEqual(string('refresh'), Rec.LastActionId);
+
+    Assert.IsTrue(WF.TriggerCardCustomAction('c_both', 1));
+    Assert.AreEqual(2, Rec.ClickCount);
+    Assert.AreEqual(string('c_both'), Rec.LastCardId);
+    Assert.AreEqual(1, Rec.LastSlot);
+    Assert.AreEqual(string('open_ext'), Rec.LastActionId);
+
+    // 4. Clearing a custom action restores invisible/transparent state
+    WF.ClearCardCustomAction('c_both', 0);
+    Assert.IsTrue(WF.TryGetCardCustomActionMetrics('c_both', 0, Vis0, En0, Cap0, Icon0, Hint0, B0));
+    Assert.IsFalse(Vis0, 'Cleared slot 0 must return to blank/transparent');
+    Assert.IsFalse(WF.TriggerCardCustomAction('c_both', 0));
+    Assert.AreEqual(2, Rec.ClickCount);
+  finally
+    Rec.Free;
     Form.Free;
   end;
 end;

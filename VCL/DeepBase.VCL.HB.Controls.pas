@@ -1301,15 +1301,28 @@ begin
     if FIconName <> '' then
     begin
       IconW := ScaleDIP(FontSize * 1.55);
-      IconGap := IconW + ScaleDIP(Tokens.SpaceXS);
-      IconRect := MakeRect(SurfaceRect.X + ScaleDIP(Tokens.SpaceS), SurfaceRect.Y + (SurfaceRect.Height - IconW) * 0.5, IconW, IconW);
-      DrawHbVectorIcon(Scope.Graphics, IconRect, FIconName, Style.TextColor, Max(1.0, ScaleDIP(1.6)));
+      if FCaption = '' then
+      begin
+        IconRect := MakeRect(SurfaceRect.X + (SurfaceRect.Width - IconW) * 0.5,
+          SurfaceRect.Y + (SurfaceRect.Height - IconW) * 0.5, IconW, IconW);
+        DrawHbVectorIcon(Scope.Graphics, IconRect, FIconName, Style.TextColor, Max(1.0, ScaleDIP(1.6)));
+      end
+      else
+      begin
+        IconGap := IconW + ScaleDIP(Tokens.SpaceXS);
+        IconRect := MakeRect(SurfaceRect.X + ScaleDIP(Tokens.SpaceS),
+          SurfaceRect.Y + (SurfaceRect.Height - IconW) * 0.5, IconW, IconW);
+        DrawHbVectorIcon(Scope.Graphics, IconRect, FIconName, Style.TextColor, Max(1.0, ScaleDIP(1.6)));
+      end;
     end;
-    TextRect := SurfaceRect;
-    TextRect.X := TextRect.X + IconGap;
-    TextRect.Width := Max(1.0, TextRect.Width - IconGap);
-    TextBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Style.TextColor));
-    Scope.Graphics.DrawString(FCaption, -1, Font, TextRect, GStringFormatCenter, TextBrush);
+    if FCaption <> '' then
+    begin
+      TextRect := SurfaceRect;
+      TextRect.X := TextRect.X + IconGap;
+      TextRect.Width := Max(1.0, TextRect.Width - IconGap);
+      TextBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Style.TextColor));
+      Scope.Graphics.DrawString(FCaption, -1, Font, TextRect, GStringFormatCenter, TextBrush);
+    end;
   finally
     Scope.EndPaint;
   end;

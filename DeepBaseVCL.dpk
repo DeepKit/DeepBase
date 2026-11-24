@@ -106,6 +106,7 @@ contains
   DeepBase.VCL.HB.Inputs in 'VCL\DeepBase.VCL.HB.Inputs.pas',
   DeepBase.VCL.HB.Glass in 'VCL\DeepBase.VCL.HB.Glass.pas',
   DeepBase.VCL.HB.Grid in 'VCL\DeepBase.VCL.HB.Grid.pas',
+  DeepBase.VCL.HB.Waterfall.Card in 'VCL\DeepBase.VCL.HB.Waterfall.Card.pas',
   DeepBase.VCL.HB.Waterfall in 'VCL\DeepBase.VCL.HB.Waterfall.pas',
   DeepBase.VCL.HB.PageControl in 'VCL\DeepBase.VCL.HB.PageControl.pas',
   DeepBase.VCL.HB.NavTree in 'VCL\DeepBase.VCL.HB.NavTree.pas',

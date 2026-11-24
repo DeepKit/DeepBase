@@ -819,7 +819,10 @@ begin
     if SubObj.Values['elevation3'] <> nil then
       ATokens.Elevation3 := ParseColor(SubObj.Values['elevation3'].Value, ATokens.Elevation3);
     if SubObj.Values['surfaceQuiet'] <> nil then
-      ATokens.SurfaceQuiet := ParseColor(SubObj.Values['surfaceQuiet'].Value, ATokens.SurfaceQuiet);
+      ATokens.SurfaceQuiet := ParseColor(SubObj.Values['surfaceQuiet'].Value, ATokens.SurfaceQuiet)
+    else
+      // Derive quiet surface from active theme surface so dark themes never inherit light default white.
+      ATokens.SurfaceQuiet := ATokens.Surface;
   end;
 
   // Ink

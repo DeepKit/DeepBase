@@ -46,6 +46,7 @@ uses
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Cards,
+  DeepBase.VCL.HB.Waterfall.Card,
   DeepBase.VCL.HB.Dialogs;
 
 type
@@ -66,79 +67,22 @@ type
     AKind: THbWaterfallLinkKind; const ATarget: string) of object;
 
   /// <summary>
+  /// Event fired when user clicks one of the 2 custom action buttons (ASlotIndex: 0 or 1)
+  /// located to the left of the first-row expand button.
+  /// </summary>
+  THbCardActionEvent = procedure(Sender: TObject; const ACardId: string;
+    ASlotIndex: Integer; const AActionId: string) of object;
+
+  /// <summary>
   /// Card display order inside THbFacetWaterfall: ascending (1..N) or descending (N..1).
   /// </summary>
   THbWaterfallSortOrder = (wsoAscending, wsoDescending);
 
-  /// <summary>
-  /// Internal high-performance flicker-free subpanel with clipped children.
-  /// </summary>
-  THbWaterfallSubPanel = class(THbCustomControl, IHbSurfaceProvider)
-  private
-    FUseCustomBg: Boolean;
-    FCustomBg: TAlphaColor;
-    FCornerRadiusDip: Integer;
-  protected
-    procedure CreateParams(var Params: TCreateParams); override;
-    procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
-    procedure Paint; override;
-  public
-    constructor Create(AOwner: TComponent); override;
-    procedure SetBadgeSurface(AColor: TAlphaColor; ARadiusDip: Integer = 6);
-    function GetSurfaceColor: TAlphaColor; override;
-    property UseCustomBg: Boolean read FUseCustomBg;
-    property CustomBg: TAlphaColor read FCustomBg;
-  end;
-
-  /// <summary>
-  /// Internal high-performance flicker-free scrollbox with clipped children.
-  /// </summary>
-  THbWaterfallScrollBox = class(TScrollBox, IHbSurfaceProvider)
-  private
-    FOnViewportScroll: TNotifyEvent;
-  protected
-    procedure CreateParams(var Params: TCreateParams); override;
-    procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
-    procedure WMVScroll(var Message: TWMVScroll); message WM_VSCROLL;
-    function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
-      MousePos: TPoint): Boolean; override;
-    procedure PaintWindow(DC: HDC); override;
-  public
-    constructor Create(AOwner: TComponent); override;
-    function GetSurfaceColor: TAlphaColor;
-    property OnViewportScroll: TNotifyEvent read FOnViewportScroll write FOnViewportScroll;
-  end;
-
-  /// <summary>
-  /// Strongly-typed child card widget inside THbFacetWaterfall.
-  /// </summary>
-  THbWaterfallCard = class(THbCard)
-  private
-    FPnlBadge: THbWaterfallSubPanel;
-    FLblBadge: TLabel;
-    FBtnFold: THbButton;
-    FBtnDetail: THbButton;
-    FLblTitle: TLabel;
-    FLblSummary: TLabel;
-    FLblDetails: TLabel;
-    FLblStateBadge: TLabel;
-    FStateText: string;
-    FStateColor: TColor;
-    FStateWidth, FStateTextWidth, FStateRight: Integer;
-    FLastPPI: Integer;
-    FLastIsExpanded: Boolean;
-    procedure RelayoutInnerControls;
-  protected
-    procedure Resize; override;
-  public
-    constructor Create(AOwner: TComponent); override;
-    function GetStateSignal(out AText: string; out AColor: TColor;
-      out AWidth, ATextWidth, ARight: Integer): Boolean;
-    function GetLevelBadgeVisual(out ABgColor: TAlphaColor; out AFgColor: TColor): Boolean;
-    procedure UpdateCard(const AItem: THbWaterfallCardData; AMode: THbWaterfallMode;
-      const ATokens: THbTokens; APPI: Integer; AIndex: Integer;
-      AOnFold, AOnDetail: TNotifyEvent);
-  end;
+  // Backward-compatible type aliases (extracted to DeepBase.VCL.HB.Waterfall.Card)
+  THbWaterfallSubPanel = DeepBase.VCL.HB.Waterfall.Card.THbWaterfallSubPanel;
+  THbWaterfallScrollBox = DeepBase.VCL.HB.Waterfall.Card.THbWaterfallScrollBox;
+  THbWaterfallRowVisual = DeepBase.VCL.HB.Waterfall.Card.THbWaterfallRowVisual;
+  THbWaterfallCard = DeepBase.VCL.HB.Waterfall.Card.THbWaterfallCard;
 
   /// <summary>
   /// THbFacetWaterfall: Modern Faceted Waterfall Container for VCL.
@@ -154,6 +98,7 @@ type
     FFacetIndexById: TDictionary<string, Integer>;
     FViewportEngine: THbViewportEngine;
     FVisibleItemIndices: TList<Integer>;
+    FVisibleRowVisuals: TList<THbWaterfallRowVisual>;
     FCardPool: TList<THbWaterfallCard>;
     FLastFirstVisIdx: Integer;
     FLastLastVisIdx: Integer;
@@ -170,8 +115,12 @@ type
     FOnFilterChanged: THbFacetFilterEvent;
     FOnCardSelected: THbCardSelectEvent;
     FOnLinkClick: THbCardLinkEvent;
+    FOnCardActionClick: THbCardActionEvent;
+    FDefaultCustomActions: THbWaterfallCardActions;
+    FHasCustomActions: Boolean;
     FDataState: THbDataState;
     FDiagnostics: TList<string>;
+    FHasHierarchy: Boolean;
 
     // UI layout sub-panels
     FPnlLeftRail: THbWaterfallSubPanel;
@@ -201,6 +150,8 @@ type
     procedure RebuildWaterfall;
     procedure SyncVisibleViewport(AForceUpdate: Boolean);
     procedure OnWaterfallScroll(Sender: TObject);
+    procedure OnWaterfallResize(Sender: TObject);
+    function FindVisiblePoolCard(const ACardId: string): THbWaterfallCard;
     procedure UpdateInspectorPanel;
     procedure OnFacetButtonClick(Sender: TObject);
     procedure OnModeSecClick(Sender: TObject);
@@ -209,6 +160,11 @@ type
     procedure OnCardClick(Sender: TObject);
     procedure OnCardDetailToggleClick(Sender: TObject);
     procedure OnCardFoldToggleClick(Sender: TObject);
+    procedure OnCardAction0Click(Sender: TObject);
+    procedure OnCardAction1Click(Sender: TObject);
+    procedure HandleCardActionClick(ACardIdx, ASlotIndex: Integer);
+    function ResolveCardActions(const AItem: THbWaterfallCardData): THbWaterfallCardActions;
+    procedure UpdateCustomActionsFlag;
     procedure OnOpenLinkClick(Sender: TObject);
     procedure OnFullscreenClick(Sender: TObject);
     function MaxDepthForGranularity(AGranularity: THbGranularity): Integer;
@@ -216,6 +172,7 @@ type
     function GetStatusText: string;
     procedure UpdateStatusLabel;
     procedure AddDiagnostic(const ALine: string);
+    procedure UpdateHierarchyFlag;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
@@ -249,6 +206,15 @@ type
     procedure SetCardCollapsed(const ACardId: string; ACollapsed: Boolean);
     procedure ToggleCardDetail(const ACardId: string);
     procedure SetCardDetailExpanded(const ACardId: string; AExpanded: Boolean);
+    procedure SetCardCustomAction(const ACardId: string; ASlotIndex: Integer;
+      const AAction: THbWaterfallCardAction); overload;
+    procedure SetCardCustomAction(const ACardId: string; ASlotIndex: Integer;
+      const AActionId, ACaption, AHint: string; const AIconName: string = ''); overload;
+    procedure ClearCardCustomAction(const ACardId: string; ASlotIndex: Integer);
+    procedure SetDefaultCustomAction(ASlotIndex: Integer; const AAction: THbWaterfallCardAction); overload;
+    procedure SetDefaultCustomAction(ASlotIndex: Integer; const AActionId, ACaption, AHint: string;
+      const AIconName: string = ''); overload;
+    procedure ClearDefaultCustomAction(ASlotIndex: Integer);
     procedure SelectCard(const ACardId: string);
     procedure PreviewFullscreen(const ACardId: string);
 
@@ -263,6 +229,18 @@ type
     function VisibleCardIds: TArray<string>;
     function CardStateSignals(const ACardId: string; out AText: string;
       out AColor: TColor; out AWidth, ATextWidth, ARight: Integer): Boolean;
+    function HasHierarchy: Boolean;
+    function TryGetCardVisualMetrics(const ACardId: string; out AHeight: Integer;
+      out ALevelBadgeVisible: Boolean; out AExpanded: Boolean;
+      out ACardKind: THbCardKind; out AElevation: Integer;
+      out ATextLeft: Integer): Boolean;
+    function TryGetCardBounds(const ACardId: string; out ABounds: TRect): Boolean;
+    function TryGetCardContainment(const ACardId: string; out AFrameRect: TRect;
+      out ABadgeLeft: Integer): Boolean;
+    function TryGetCardCustomActionMetrics(const ACardId: string; ASlotIndex: Integer;
+      out AVisible, AEnabled: Boolean; out ACaption, AIconName, AHint: string;
+      out ABounds: TRect): Boolean;
+    function TriggerCardCustomAction(const ACardId: string; ASlotIndex: Integer): Boolean;
 
     property DataState: THbDataState read FDataState write SetDataState;
     property StatusText: string read GetStatusText;
@@ -301,14 +279,10 @@ type
     property OnFilterChanged: THbFacetFilterEvent read FOnFilterChanged write FOnFilterChanged;
     property OnCardSelected: THbCardSelectEvent read FOnCardSelected write FOnCardSelected;
     property OnLinkClick: THbCardLinkEvent read FOnLinkClick write FOnLinkClick;
+    property OnCardActionClick: THbCardActionEvent read FOnCardActionClick write FOnCardActionClick;
   end;
 
 implementation
-
-uses
-  Winapi.GDIPAPI,
-  Winapi.GDIPOBJ,
-  DeepBase.VCL.HB.RenderInfra;
 
 function JsonStr(AObj: TJSONObject; const AName: string): string;
 var
@@ -392,515 +366,6 @@ begin
   else Result := cqUnknown;
 end;
 
-{ THbWaterfallSubPanel }
-
-constructor THbWaterfallSubPanel.Create(AOwner: TComponent);
-begin
-  inherited Create(AOwner);
-  // Parent THbFacetWaterfall is already DoubleBuffered; nested DB bitmaps
-  // realloc on every resize and dominate Gate #5 Form.Update cost.
-  DoubleBuffered := False;
-  ControlStyle := [csAcceptsControls, csCaptureMouse, csOpaque];
-end;
-
-procedure THbWaterfallSubPanel.CreateParams(var Params: TCreateParams);
-begin
-  inherited CreateParams(Params);
-  Params.Style := Params.Style or WS_CLIPCHILDREN or WS_CLIPSIBLINGS;
-  Params.WindowClass.Style := Params.WindowClass.Style and not (CS_HREDRAW or CS_VREDRAW);
-end;
-
-procedure THbWaterfallSubPanel.WMEraseBkgnd(var Message: TWMEraseBkgnd);
-begin
-  Message.Result := 1;
-end;
-
-procedure THbWaterfallSubPanel.SetBadgeSurface(AColor: TAlphaColor; ARadiusDip: Integer);
-begin
-  FUseCustomBg := True;
-  FCustomBg := AColor;
-  FCornerRadiusDip := Max(0, ARadiusDip);
-  Color := AlphaColorToColor(AColor);
-  Invalidate;
-end;
-
-procedure THbWaterfallSubPanel.Paint;
-var
-  DC: HDC;
-  Scope: THbPaintScope;
-  ParentBg: TAlphaColor;
-begin
-  DC := Canvas.Handle;
-  SelectObject(DC, GetStockObject(DC_BRUSH));
-  if not FUseCustomBg then
-  begin
-    SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(THbTheme.Tokens.Surface)));
-    Winapi.Windows.FillRect(DC, ClientRect, GetStockObject(DC_BRUSH));
-    Exit;
-  end;
-
-  // Fill parent card surface first so rounded badge corners have zero rectangular bleed.
-  ParentBg := GetContainerBgColor;
-  SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(ParentBg)));
-  Winapi.Windows.FillRect(DC, ClientRect, GetStockObject(DC_BRUSH));
-
-  Scope := THbPaintScope.BeginPaint(Canvas, ClientRect);
-  try
-    HbDrawWebRoundedSurface(Scope.Graphics,
-      MakeRect(0.5, 0.5, Max(1.0, Width - 1.0), Max(1.0, Height - 1.0)),
-      ScaleDIP(FCornerRadiusDip), FCustomBg, TAlphaColors.Null, 0, THbTheme.IsDarkSurface);
-  finally
-    Scope.EndPaint;
-  end;
-end;
-
-function THbWaterfallSubPanel.GetSurfaceColor: TAlphaColor;
-begin
-  if FUseCustomBg then
-    Result := FCustomBg
-  else
-    Result := THbTheme.Tokens.Surface;
-end;
-
-{ THbWaterfallScrollBox }
-
-constructor THbWaterfallScrollBox.Create(AOwner: TComponent);
-begin
-  inherited Create(AOwner);
-  // Nested double-buffer bitmaps realloc on resize; parent waterfall owns DB.
-  DoubleBuffered := False;
-  ControlStyle := ControlStyle + [csOpaque] - [csParentBackground];
-  BorderStyle := bsNone;
-end;
-
-procedure THbWaterfallScrollBox.CreateParams(var Params: TCreateParams);
-begin
-  inherited CreateParams(Params);
-  Params.Style := Params.Style or WS_CLIPCHILDREN or WS_CLIPSIBLINGS;
-  Params.WindowClass.Style := Params.WindowClass.Style and not (CS_HREDRAW or CS_VREDRAW);
-end;
-
-procedure THbWaterfallScrollBox.WMEraseBkgnd(var Message: TWMEraseBkgnd);
-begin
-  Message.Result := 1;
-end;
-
-procedure THbWaterfallScrollBox.WMVScroll(var Message: TWMVScroll);
-begin
-  inherited;
-  if Assigned(FOnViewportScroll) then
-    FOnViewportScroll(Self);
-end;
-
-function THbWaterfallScrollBox.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
-  MousePos: TPoint): Boolean;
-var
-  NewPos: Integer;
-begin
-  Result := inherited DoMouseWheel(Shift, WheelDelta, MousePos);
-  if not Result then
-  begin
-    NewPos := VertScrollBar.Position - (WheelDelta div 2);
-    if NewPos < 0 then
-      NewPos := 0
-    else if NewPos > VertScrollBar.Range - ClientHeight then
-      NewPos := Max(0, VertScrollBar.Range - ClientHeight);
-    if NewPos <> VertScrollBar.Position then
-    begin
-      VertScrollBar.Position := NewPos;
-      Result := True;
-    end;
-  end;
-  if Assigned(FOnViewportScroll) then
-    FOnViewportScroll(Self);
-end;
-
-procedure THbWaterfallScrollBox.PaintWindow(DC: HDC);
-var
-  R: TRect;
-begin
-  SelectObject(DC, GetStockObject(DC_BRUSH));
-  SetDCBrushColor(DC, ColorToRGB(AlphaColorToColor(THbTheme.Tokens.Surface)));
-  R := ClientRect;
-  Winapi.Windows.FillRect(DC, R, GetStockObject(DC_BRUSH));
-end;
-
-function THbWaterfallScrollBox.GetSurfaceColor: TAlphaColor;
-begin
-  Result := THbTheme.Tokens.Surface;
-end;
-
-{ THbWaterfallCard }
-
-constructor THbWaterfallCard.Create(AOwner: TComponent);
-begin
-  inherited Create(AOwner);
-  // Card base already DoubleBuffered; keep a single buffer layer under scroll host.
-  DoubleBuffered := False;
-  Align := alTop;
-  AlignWithMargins := True;
-
-  FPnlBadge := THbWaterfallSubPanel.Create(Self);
-  FPnlBadge.Parent := Self;
-
-  FLblBadge := TLabel.Create(FPnlBadge);
-  FLblBadge.Parent := FPnlBadge;
-  FLblBadge.Align := alClient;
-  FLblBadge.Alignment := taCenter;
-  FLblBadge.Layout := tlCenter;
-  FLblBadge.Font.Style := [fsBold];
-  FLblBadge.Transparent := True;
-
-  FBtnFold := THbButton.Create(Self);
-  FBtnFold.Parent := Self;
-  FBtnFold.Kind := bkGhost;
-
-  // Fixed compact top-right toggle button (never stretches vertically when card expands)
-  FBtnDetail := THbButton.Create(Self);
-  FBtnDetail.Parent := Self;
-  FBtnDetail.Kind := bkSoft;
-  FBtnDetail.Pill := True;
-  FBtnDetail.Anchors := [akTop, akRight];
-
-  FLblTitle := TLabel.Create(Self);
-  FLblTitle.Parent := Self;
-  FLblTitle.AutoSize := False;
-  FLblTitle.Transparent := True;
-  FLblTitle.EllipsisPosition := epEndEllipsis;
-  FLblTitle.Font.Style := [fsBold];
-
-  FLblSummary := TLabel.Create(Self);
-  FLblSummary.Parent := Self;
-  FLblSummary.AutoSize := False;
-  FLblSummary.Transparent := True;
-  FLblSummary.EllipsisPosition := epEndEllipsis;
-
-  FLblDetails := TLabel.Create(Self);
-  FLblDetails.Parent := Self;
-  FLblDetails.AutoSize := False;
-  FLblDetails.Transparent := True;
-  FLblDetails.WordWrap := True;
-
-  FLblStateBadge := TLabel.Create(Self);
-  FLblStateBadge.Parent := Self;
-  FLblStateBadge.AutoSize := False;
-  FLblStateBadge.Alignment := taCenter;
-  FLblStateBadge.Layout := tlCenter;
-  FLblStateBadge.Font.Style := [fsBold];
-  FLblStateBadge.Transparent := False;
-  FLblStateBadge.Visible := False;
-  FLastPPI := 96;
-  FLastIsExpanded := False;
-end;
-
-function THbWaterfallCard.GetLevelBadgeVisual(out ABgColor: TAlphaColor; out AFgColor: TColor): Boolean;
-begin
-  Result := Assigned(FPnlBadge) and Assigned(FLblBadge) and FPnlBadge.UseCustomBg;
-  if Result then
-  begin
-    ABgColor := FPnlBadge.CustomBg;
-    AFgColor := FLblBadge.Font.Color;
-  end
-  else
-  begin
-    ABgColor := TAlphaColors.Null;
-    AFgColor := clNone;
-  end;
-end;
-
-procedure THbWaterfallCard.Resize;
-begin
-  inherited;
-  RelayoutInnerControls;
-end;
-
-procedure THbWaterfallCard.RelayoutInnerControls;
-var
-  DpiScale: Double;
-  CardW, BtnW, BtnH, PadR, TextLeft, TitleRightLimit, BodyW: Integer;
-  BadgeW, BadgeH, BadgeLeft, ParentW: Integer;
-  LFontStyle: Integer;
-  LMeasured: TSize;
-  DetailTop, DetailH: Integer;
-begin
-  if not Assigned(FBtnDetail) then
-    Exit;
-  DpiScale := Max(96, FLastPPI) / 96.0;
-  ParentW := 0;
-  if Parent <> nil then
-    ParentW := Parent.ClientWidth;
-  CardW := Width;
-  if (CardW <= 0) and (ParentW > 0) then
-    CardW := Max(240, ParentW - Margins.Left - Margins.Right);
-  if CardW <= 0 then
-    CardW := Round(480 * DpiScale);
-
-  BtnW := Round(32 * DpiScale);
-  BtnH := Round(26 * DpiScale);
-  PadR := Round(12 * DpiScale);
-  FBtnDetail.SetBounds(Max(Round(72 * DpiScale), CardW - BtnW - PadR), Round(11 * DpiScale), BtnW, BtnH);
-
-  TextLeft := Round(46 * DpiScale);
-  if Assigned(FBtnFold) and FBtnFold.Visible then
-    TextLeft := Round(72 * DpiScale);
-
-  TitleRightLimit := FBtnDetail.Left - Round(10 * DpiScale);
-  if Assigned(FLblStateBadge) and FLblStateBadge.Visible then
-  begin
-    BadgeW := FLblStateBadge.Width;
-    BadgeH := FLblStateBadge.Height;
-    BadgeLeft := Max(TextLeft + Round(60 * DpiScale), FBtnDetail.Left - BadgeW - Round(8 * DpiScale));
-    FLblStateBadge.SetBounds(BadgeLeft, Round(12 * DpiScale), BadgeW, BadgeH);
-    FStateRight := Margins.Left + FLblStateBadge.Left + FLblStateBadge.Width;
-    if (ParentW > 0) and (FStateRight > ParentW) then
-    begin
-      FLblStateBadge.Left := Max(0, FLblStateBadge.Left - (FStateRight - ParentW));
-      FStateRight := Margins.Left + FLblStateBadge.Left + FLblStateBadge.Width;
-    end;
-    TitleRightLimit := FLblStateBadge.Left - Round(8 * DpiScale);
-  end;
-
-  if Assigned(FLblTitle) then
-    FLblTitle.SetBounds(TextLeft, Round(12 * DpiScale), Max(Round(80 * DpiScale), TitleRightLimit - TextLeft), Round(24 * DpiScale));
-
-  BodyW := Max(Round(100 * DpiScale), FBtnDetail.Left - TextLeft - Round(10 * DpiScale));
-  if Assigned(FLblSummary) then
-    FLblSummary.SetBounds(TextLeft, Round(44 * DpiScale), BodyW, Round(24 * DpiScale));
-
-  if FLastIsExpanded and Assigned(FLblDetails) and FLblDetails.Visible then
-  begin
-    DetailTop := Round(76 * DpiScale);
-    LFontStyle := 0;
-    if fsBold in FLblDetails.Font.Style then LFontStyle := LFontStyle or 1;
-    if fsItalic in FLblDetails.Font.Style then LFontStyle := LFontStyle or 2;
-    LMeasured := THbTextMeasureCache.MeasureText(0, FLblDetails.Caption,
-      FLblDetails.Font.Name, Abs(FLblDetails.Font.Height), LFontStyle, BodyW, True);
-    DetailH := Max(Round(42 * DpiScale), LMeasured.cy + Round(12 * DpiScale));
-    FLblDetails.SetBounds(TextLeft, DetailTop, BodyW, DetailH);
-    var DesiredH := Max(Round(138 * DpiScale), DetailTop + DetailH + Round(16 * DpiScale));
-    if Height <> DesiredH then
-      Height := DesiredH;
-  end;
-end;
-
-procedure THbWaterfallCard.UpdateCard(const AItem: THbWaterfallCardData;
-  AMode: THbWaterfallMode; const ATokens: THbTokens; APPI: Integer; AIndex: Integer;
-  AOnFold, AOnDetail: TNotifyEvent);
-var
-  DpiScale: Double;
-  IndentPx, CardHeightPx: Integer;
-  TitleStr, DetailTextStr: string;
-  LStateText: string;
-  LStateColor, LStateFg: TColor;
-  LStateAlpha: TAlphaColor;
-  LTextW, LBadgeW, LBadgeH, LBadgeRight, LBadgeLeft, LParentW: Integer;
-  LFontStyle: Integer;
-  LMeasured: TSize;
-begin
-  FLastPPI := Max(96, APPI);
-  FLastIsExpanded := AItem.IsExpanded;
-  DpiScale := FLastPPI / 96.0;
-  Tag := AIndex;
-
-  // 1. Exact 28px Indentation per depth level
-  IndentPx := AItem.Depth * Round(28 * DpiScale);
-
-  // 2. Dynamic card height when DetailText is expanded
-  if AItem.IsExpanded then
-    CardHeightPx := Round(142 * DpiScale)
-  else
-    CardHeightPx := Round(82 * DpiScale);
-
-  Height := CardHeightPx;
-  Margins.SetBounds(Round(8 * DpiScale) + IndentPx,
-                    Round(5 * DpiScale),
-                    Round(8 * DpiScale),
-                    Round(5 * DpiScale));
-
-  // 3. Setup 28px numeric level badge with real level color + luminance-adaptive contrast
-  var LBadgeAlpha := ATokens.GetLevelColor(AItem.Depth);
-  FPnlBadge.Left := Round(10 * DpiScale);
-  FPnlBadge.Top := Round(12 * DpiScale);
-  FPnlBadge.Width := Round(26 * DpiScale);
-  FPnlBadge.Height := Round(26 * DpiScale);
-  FPnlBadge.SetBadgeSurface(LBadgeAlpha, 6);
-  FLblBadge.Caption := IntToStr(AItem.Depth);
-  FLblBadge.Font.Name := ATokens.FontFamily;
-  FLblBadge.Font.Height := -MulDiv(9, FLastPPI, 72);
-  if RelativeLuminance(LBadgeAlpha) > 0.42 then
-    FLblBadge.Font.Color := AlphaColorToColor($FF0F172A)
-  else
-    FLblBadge.Font.Color := clWhite;
-
-  // 4. Setup fold button
-  FBtnFold.Left := Round(42 * DpiScale);
-  FBtnFold.Top := Round(13 * DpiScale);
-  FBtnFold.Width := Round(24 * DpiScale);
-  FBtnFold.Height := Round(24 * DpiScale);
-  FBtnFold.Tag := AIndex;
-  FBtnFold.OnClick := AOnFold;
-  if AItem.HasChildren then
-  begin
-    FBtnFold.Visible := True;
-    if AItem.Collapsed then
-      FBtnFold.Caption := '▶'
-    else
-      FBtnFold.Caption := '▼';
-  end
-  else
-    FBtnFold.Visible := False;
-
-  // 5. Setup compact fixed-size detail toggle button (never stretches with card height)
-  FBtnDetail.Tag := AIndex;
-  FBtnDetail.OnClick := AOnDetail;
-  FBtnDetail.Kind := bkSoft;
-  if AItem.IsExpanded then
-    FBtnDetail.Caption := '▴'
-  else
-    FBtnDetail.Caption := '▾';
-
-  LStateAlpha := ATokens.Primary;
-  case AItem.State of
-    wisActive:
-      begin
-        LStateText := '当前';
-        LStateAlpha := ATokens.Primary;
-      end;
-    wisCompleted:
-      begin
-        LStateText := '完成';
-        LStateAlpha := ATokens.Success;
-      end;
-    wisWarning:
-      begin
-        LStateText := '警告';
-        LStateAlpha := ATokens.Warning;
-      end;
-    wisBlocked:
-      begin
-        LStateText := '堵住';
-        LStateAlpha := ATokens.Danger;
-      end;
-    wisDiscarded:
-      begin
-        LStateText := '丢弃';
-        LStateAlpha := ATokens.InkMuted;
-      end;
-    wisNormal:
-      begin
-        LStateText := '';
-        FStateText := '';
-        FLblStateBadge.Visible := False;
-      end;
-  end;
-
-  if LStateText <> '' then
-  begin
-    LStateColor := AlphaColorToColor(LStateAlpha);
-    if RelativeLuminance(LStateAlpha) > 0.42 then
-      LStateFg := AlphaColorToColor($FF0F172A)
-    else
-      LStateFg := clWhite;
-
-    FLblStateBadge.Caption := LStateText;
-    FLblStateBadge.Color := LStateColor;
-    FLblStateBadge.Font.Name := ATokens.FontFamily;
-    FLblStateBadge.Font.Color := LStateFg;
-    FLblStateBadge.Font.Height := -MulDiv(9, FLastPPI, 72);
-
-    LFontStyle := 0;
-    if fsBold in FLblStateBadge.Font.Style then LFontStyle := LFontStyle or 1;
-    if fsItalic in FLblStateBadge.Font.Style then LFontStyle := LFontStyle or 2;
-    LMeasured := THbTextMeasureCache.MeasureText(0, LStateText,
-      FLblStateBadge.Font.Name, Abs(FLblStateBadge.Font.Height), LFontStyle, 0, False);
-    LTextW := LMeasured.cx;
-
-    LBadgeW := Max(Round(44 * DpiScale), LTextW + Round(16 * DpiScale));
-    LBadgeH := Round(22 * DpiScale);
-    LParentW := 0;
-    if Parent <> nil then
-      LParentW := Parent.ClientWidth;
-    if LParentW <= 0 then
-      LParentW := Max(Width, 400);
-
-    LBadgeRight := Max(LBadgeW + Round(8 * DpiScale),
-      LParentW - Round(52 * DpiScale) - Margins.Left - Margins.Right);
-    LBadgeLeft := Max(Round(68 * DpiScale), LBadgeRight - LBadgeW);
-    FLblStateBadge.SetBounds(LBadgeLeft, Round(12 * DpiScale), LBadgeW, LBadgeH);
-
-    FStateRight := Margins.Left + FLblStateBadge.Left + FLblStateBadge.Width;
-    if FStateRight > LParentW then
-    begin
-      FLblStateBadge.Left := Max(0, FLblStateBadge.Left - (FStateRight - LParentW));
-      FStateRight := Margins.Left + FLblStateBadge.Left + FLblStateBadge.Width;
-    end;
-
-    FLblStateBadge.Visible := True;
-    FStateText := LStateText;
-    FStateColor := LStateColor;
-    FStateWidth := FLblStateBadge.Width;
-    FStateTextWidth := LTextW;
-  end;
-
-  // 6. Title and Summary Text with theme-contrast ink & comfortable typography
-  if AMode = wmTimeline then
-  begin
-    Kind := ckOutline;
-    Radius := rsS;
-    if AItem.TimestampStr <> '' then
-      TitleStr := '• [' + AItem.TimestampStr + '] ' + AItem.Title
-    else
-      TitleStr := '• ' + AItem.Title;
-  end
-  else
-  begin
-    Kind := ckSurface;
-    Radius := rsM;
-    TitleStr := '[' + AItem.CategoryTitle + '] ' + AItem.Title;
-  end;
-
-  FLblTitle.Font.Name := ATokens.FontFamily;
-  FLblTitle.Font.Height := -MulDiv(10, FLastPPI, 72);
-  FLblTitle.Font.Style := [fsBold];
-  FLblTitle.Font.Color := AlphaColorToColor(ATokens.Ink);
-  FLblTitle.Caption := TitleStr;
-
-  FLblSummary.Font.Name := ATokens.FontFamily;
-  FLblSummary.Font.Height := -MulDiv(9, FLastPPI, 72);
-  FLblSummary.Font.Style := [];
-  FLblSummary.Font.Color := AlphaColorToColor(ATokens.InkMuted);
-  FLblSummary.Caption := AItem.SummaryText;
-
-  // 7. Expanded Details Area (wrapped, high-contrast ink, readable line break for quote)
-  if AItem.IsExpanded then
-  begin
-    FLblDetails.Visible := True;
-    FLblDetails.Font.Name := ATokens.FontFamily;
-    FLblDetails.Font.Height := -MulDiv(9, FLastPPI, 72);
-    FLblDetails.Font.Style := [];
-    FLblDetails.Font.Color := AlphaColorToColor(ATokens.Ink);
-    DetailTextStr := '详情：' + AItem.DetailText;
-    if AItem.QuoteSource <> '' then
-      DetailTextStr := DetailTextStr + sLineBreak + sLineBreak + '引用：' + AItem.QuoteSource;
-    FLblDetails.Caption := DetailTextStr;
-  end
-  else
-    FLblDetails.Visible := False;
-
-  RelayoutInnerControls;
-end;
-
-function THbWaterfallCard.GetStateSignal(out AText: string; out AColor: TColor;
-  out AWidth, ATextWidth, ARight: Integer): Boolean;
-begin
-  Result := FStateText <> '';
-  AText := FStateText;
-  AColor := FStateColor;
-  AWidth := FStateWidth;
-  ATextWidth := FStateTextWidth;
-  ARight := FStateRight;
-end;
-
 procedure THbFacetWaterfall.SetDataState(const Value: THbDataState);
 var
   LValue: THbDataState;
@@ -950,6 +415,28 @@ begin
     FDiagnostics.Add(ALine);
 end;
 
+procedure THbFacetWaterfall.UpdateHierarchyFlag;
+var
+  I: Integer;
+begin
+  FHasHierarchy := False;
+  if FItems = nil then
+    Exit;
+  for I := 0 to FItems.Count - 1 do
+  begin
+    if (FItems[I].Depth > 0) or (FItems[I].ParentId <> '') or FItems[I].HasChildren then
+    begin
+      FHasHierarchy := True;
+      Exit;
+    end;
+  end;
+end;
+
+function THbFacetWaterfall.HasHierarchy: Boolean;
+begin
+  Result := FHasHierarchy;
+end;
+
 { THbFacetWaterfall }
 
 constructor THbFacetWaterfall.Create(AOwner: TComponent);
@@ -973,6 +460,7 @@ begin
   FFacetIndexById := TDictionary<string, Integer>.Create;
   FViewportEngine := THbViewportEngine.Create;
   FVisibleItemIndices := TList<Integer>.Create;
+  FVisibleRowVisuals := TList<THbWaterfallRowVisual>.Create;
   FCardPool := TList<THbWaterfallCard>.Create;
   FLastFirstVisIdx := -1;
   FLastLastVisIdx := -1;
@@ -982,6 +470,10 @@ begin
   FDataState := THbDataState.CreateUnloaded('waterfall');
   FDiagnostics := TList<string>.Create;
 
+  ShowHint := True;
+  FHasCustomActions := False;
+  for var S := 0 to HB_WF_CUSTOM_ACTION_COUNT - 1 do
+    FDefaultCustomActions[S] := THbWaterfallCardAction.Empty;
   DoubleBuffered := True;
   ControlStyle := ControlStyle + [csAcceptsControls, csOpaque] - [csParentBackground];
 
@@ -1051,8 +543,10 @@ begin
   FScrollWaterfall := THbWaterfallScrollBox.Create(FPnlCenterArea);
   FScrollWaterfall.Parent := FPnlCenterArea;
   FScrollWaterfall.Align := alClient;
+  FScrollWaterfall.ShowHint := True;
   FScrollWaterfall.VertScrollBar.Tracking := True;
   FScrollWaterfall.OnViewportScroll := OnWaterfallScroll;
+  FScrollWaterfall.OnViewportResize := OnWaterfallResize;
 
   // 5. Right Inspector Panel
   FPnlRightInspector := THbWaterfallSubPanel.Create(Self);
@@ -1120,6 +614,7 @@ end;
 destructor THbFacetWaterfall.Destroy;
 begin
   FCardPool.Free;
+  FVisibleRowVisuals.Free;
   FVisibleItemIndices.Free;
   FViewportEngine.Free;
   FCardIndexById.Free;
@@ -1382,6 +877,7 @@ var
   I: Integer;
   CalculatedDepth: Integer;
 begin
+  Card := Default(THbWaterfallCardData);
   Card.Id := AId;
   Card.CategoryId := ACatId;
   Card.CategoryTitle := ACatTitle;
@@ -1550,6 +1046,107 @@ begin
   end;
 end;
 
+function THbFacetWaterfall.ResolveCardActions(const AItem: THbWaterfallCardData): THbWaterfallCardActions;
+var
+  S: Integer;
+begin
+  for S := 0 to HB_WF_CUSTOM_ACTION_COUNT - 1 do
+  begin
+    if AItem.CustomActions[S].Suppressed then
+      Result[S] := THbWaterfallCardAction.Empty
+    else if AItem.CustomActions[S].HasVisualContent then
+      Result[S] := AItem.CustomActions[S]
+    else if FDefaultCustomActions[S].HasVisualContent then
+      Result[S] := FDefaultCustomActions[S]
+    else
+      Result[S] := THbWaterfallCardAction.Empty;
+  end;
+end;
+
+procedure THbFacetWaterfall.UpdateCustomActionsFlag;
+var
+  I, S: Integer;
+  Resolved: THbWaterfallCardActions;
+begin
+  FHasCustomActions := False;
+  for S := 0 to HB_WF_CUSTOM_ACTION_COUNT - 1 do
+    if FDefaultCustomActions[S].HasVisualContent then
+    begin
+      FHasCustomActions := True;
+      Exit;
+    end;
+  if FItems = nil then
+    Exit;
+  for I := 0 to FItems.Count - 1 do
+  begin
+    Resolved := ResolveCardActions(FItems[I]);
+    for S := 0 to HB_WF_CUSTOM_ACTION_COUNT - 1 do
+      if Resolved[S].HasVisualContent then
+      begin
+        FHasCustomActions := True;
+        Exit;
+      end;
+  end;
+end;
+
+procedure THbFacetWaterfall.SetCardCustomAction(const ACardId: string; ASlotIndex: Integer;
+  const AAction: THbWaterfallCardAction);
+var
+  I: Integer;
+  Card: THbWaterfallCardData;
+begin
+  if (ASlotIndex < 0) or (ASlotIndex >= HB_WF_CUSTOM_ACTION_COUNT) then
+    Exit;
+  for I := 0 to FItems.Count - 1 do
+  begin
+    if FItems[I].Id = ACardId then
+    begin
+      Card := FItems[I];
+      Card.CustomActions[ASlotIndex] := AAction;
+      FItems[I] := Card;
+      RebuildWaterfall;
+      Break;
+    end;
+  end;
+end;
+
+procedure THbFacetWaterfall.SetCardCustomAction(const ACardId: string; ASlotIndex: Integer;
+  const AActionId, ACaption, AHint: string; const AIconName: string);
+begin
+  SetCardCustomAction(ACardId, ASlotIndex,
+    THbWaterfallCardAction.Create(AActionId, ACaption, AHint, AIconName, True));
+end;
+
+procedure THbFacetWaterfall.ClearCardCustomAction(const ACardId: string; ASlotIndex: Integer);
+var
+  EmptyAct: THbWaterfallCardAction;
+begin
+  EmptyAct := THbWaterfallCardAction.Empty;
+  EmptyAct.Suppressed := True;
+  SetCardCustomAction(ACardId, ASlotIndex, EmptyAct);
+end;
+
+procedure THbFacetWaterfall.SetDefaultCustomAction(ASlotIndex: Integer;
+  const AAction: THbWaterfallCardAction);
+begin
+  if (ASlotIndex < 0) or (ASlotIndex >= HB_WF_CUSTOM_ACTION_COUNT) then
+    Exit;
+  FDefaultCustomActions[ASlotIndex] := AAction;
+  RebuildWaterfall;
+end;
+
+procedure THbFacetWaterfall.SetDefaultCustomAction(ASlotIndex: Integer;
+  const AActionId, ACaption, AHint: string; const AIconName: string);
+begin
+  SetDefaultCustomAction(ASlotIndex,
+    THbWaterfallCardAction.Create(AActionId, ACaption, AHint, AIconName, True));
+end;
+
+procedure THbFacetWaterfall.ClearDefaultCustomAction(ASlotIndex: Integer);
+begin
+  SetDefaultCustomAction(ASlotIndex, THbWaterfallCardAction.Empty);
+end;
+
 procedure THbFacetWaterfall.SelectCard(const ACardId: string);
 begin
   FSelectedCardId := ACardId;
@@ -1646,7 +1243,9 @@ begin
     FPnlRightInspector.Visible := True;
     FPnlRightInspector.Width := Round(FInspectorWidth * (CurrentPPI / 96.0));
     FLblInspTitle.Caption := Card.Title;
-    FLblInspDepth.Caption := Format('层级: L%d (深度 %d)', [Card.Depth, Card.Depth]);
+    FLblInspDepth.Visible := FHasHierarchy;
+    if FHasHierarchy then
+      FLblInspDepth.Caption := Format('层级: L%d (深度 %d)', [Card.Depth, Card.Depth]);
 
     if Card.LinkTarget <> '' then
     begin
@@ -2067,8 +1666,13 @@ begin
             Card := THbWaterfallCard(FScrollWaterfall.Controls[J]);
             if Card.Visible and (Card.Tag = I) then
             begin
-              Card.UpdateCard(Item, FMode, THbTheme.Tokens, CurrentPPI, I,
-                OnCardFoldToggleClick, OnCardDetailToggleClick);
+              var LVisIdx := FVisibleItemIndices.IndexOf(I);
+              if (LVisIdx >= 0) and (LVisIdx < FVisibleRowVisuals.Count) then
+                Card.UpdateCard(Item, FMode, THbTheme.Tokens, CurrentPPI, I,
+                  OnCardFoldToggleClick, OnCardDetailToggleClick, FVisibleRowVisuals[LVisIdx])
+              else
+                Card.UpdateCard(Item, FMode, THbTheme.Tokens, CurrentPPI, I,
+                  OnCardFoldToggleClick, OnCardDetailToggleClick, FHasHierarchy);
               LFound := True;
               Break;
             end;
@@ -2155,6 +1759,101 @@ begin
       end;
     end;
   end;
+end;
+
+function THbFacetWaterfall.FindVisiblePoolCard(const ACardId: string): THbWaterfallCard;
+var
+  I: Integer;
+  Card: THbWaterfallCard;
+begin
+  Result := nil;
+  if not Assigned(FScrollWaterfall) then
+    Exit;
+  for I := 0 to FScrollWaterfall.ControlCount - 1 do
+  begin
+    if not (FScrollWaterfall.Controls[I] is THbWaterfallCard) then
+      Continue;
+    Card := THbWaterfallCard(FScrollWaterfall.Controls[I]);
+    if Card.Visible and (Card.Tag >= 0) and (Card.Tag < FItems.Count) and (FItems[Card.Tag].Id = ACardId) then
+      Exit(Card);
+  end;
+end;
+
+function THbFacetWaterfall.TryGetCardVisualMetrics(const ACardId: string;
+  out AHeight: Integer; out ALevelBadgeVisible: Boolean; out AExpanded: Boolean;
+  out ACardKind: THbCardKind; out AElevation: Integer;
+  out ATextLeft: Integer): Boolean;
+var
+  Card: THbWaterfallCard;
+begin
+  Card := FindVisiblePoolCard(ACardId);
+  Result := Card <> nil;
+  if Result then
+  begin
+    AHeight := Card.Height;
+    ALevelBadgeVisible := Card.IsLevelBadgeVisible;
+    AExpanded := FItems[Card.Tag].IsExpanded;
+    ACardKind := Card.Kind;
+    AElevation := Card.Elevation;
+    ATextLeft := Card.TextLeft;
+  end
+  else
+  begin
+    AHeight := 0; ALevelBadgeVisible := False; AExpanded := False;
+    ACardKind := ckSurface; AElevation := 0; ATextLeft := 0;
+  end;
+end;
+
+function THbFacetWaterfall.TryGetCardBounds(const ACardId: string;
+  out ABounds: TRect): Boolean;
+var
+  Card: THbWaterfallCard;
+begin
+  Card := FindVisiblePoolCard(ACardId);
+  Result := Card <> nil;
+  if Result then ABounds := Card.BoundsRect else ABounds := TRect.Empty;
+end;
+
+function THbFacetWaterfall.TryGetCardContainment(const ACardId: string;
+  out AFrameRect: TRect; out ABadgeLeft: Integer): Boolean;
+var
+  Card: THbWaterfallCard;
+begin
+  AFrameRect := TRect.Empty;
+  ABadgeLeft := 0;
+  Card := FindVisiblePoolCard(ACardId);
+  Result := Assigned(Card);
+  if Result then
+  begin
+    AFrameRect := Card.ContainmentRect;
+    ABadgeLeft := Card.BadgeLeft;
+  end;
+end;
+
+function THbFacetWaterfall.TryGetCardCustomActionMetrics(const ACardId: string;
+  ASlotIndex: Integer; out AVisible, AEnabled: Boolean;
+  out ACaption, AIconName, AHint: string; out ABounds: TRect): Boolean;
+var
+  Card: THbWaterfallCard;
+begin
+  AVisible := False;
+  AEnabled := False;
+  ACaption := '';
+  AIconName := '';
+  AHint := '';
+  ABounds := TRect.Empty;
+  Card := FindVisiblePoolCard(ACardId);
+  Result := Assigned(Card) and
+    Card.TryGetCustomActionMetrics(ASlotIndex, AVisible, AEnabled, ACaption, AIconName, AHint, ABounds);
+end;
+
+function THbFacetWaterfall.TriggerCardCustomAction(const ACardId: string;
+  ASlotIndex: Integer): Boolean;
+var
+  Card: THbWaterfallCard;
+begin
+  Card := FindVisiblePoolCard(ACardId);
+  Result := Assigned(Card) and Card.TriggerCustomAction(ASlotIndex);
 end;
 
 procedure THbFacetWaterfall.RebuildLeftRail;
@@ -2259,6 +1958,33 @@ begin
   end;
 end;
 
+procedure THbFacetWaterfall.HandleCardActionClick(ACardIdx, ASlotIndex: Integer);
+var
+  Resolved: THbWaterfallCardActions;
+begin
+  if (ACardIdx < 0) or (ACardIdx >= FItems.Count) then
+    Exit;
+  if (ASlotIndex < 0) or (ASlotIndex >= HB_WF_CUSTOM_ACTION_COUNT) then
+    Exit;
+  Resolved := ResolveCardActions(FItems[ACardIdx]);
+  if not Resolved[ASlotIndex].IsClickable then
+    Exit;
+  if Assigned(FOnCardActionClick) then
+    FOnCardActionClick(Self, FItems[ACardIdx].Id, ASlotIndex, Resolved[ASlotIndex].ActionId);
+end;
+
+procedure THbFacetWaterfall.OnCardAction0Click(Sender: TObject);
+begin
+  if Sender is THbButton then
+    HandleCardActionClick(THbButton(Sender).Tag, 0);
+end;
+
+procedure THbFacetWaterfall.OnCardAction1Click(Sender: TObject);
+begin
+  if Sender is THbButton then
+    HandleCardActionClick(THbButton(Sender).Tag, 1);
+end;
+
 procedure THbFacetWaterfall.OnOpenLinkClick(Sender: TObject);
 var
   Card: THbWaterfallCardData;
@@ -2281,13 +2007,19 @@ begin
   SyncVisibleViewport(False);
 end;
 
+procedure THbFacetWaterfall.OnWaterfallResize(Sender: TObject);
+begin
+  RebuildWaterfall;
+end;
+
 procedure THbFacetWaterfall.SyncVisibleViewport(AForceUpdate: Boolean);
 var
   ViewportH, ScrollPos: Integer;
   FirstIdx, LastIdx, NeedCount, Slot, ItemIdx: Integer;
   Card: THbWaterfallCard;
   Tokens: THbTokens;
-  LLockScroll: Boolean;
+  LLockScroll, HeightAdjusted: Boolean;
+  ActualSlotH: Integer;
 begin
   if (not Assigned(FScrollWaterfall)) or (FViewportEngine = nil) or (FVisibleItemIndices = nil) then
     Exit;
@@ -2301,7 +2033,10 @@ begin
     Exit;
   end;
 
-  ViewportH := Max(320, FScrollWaterfall.ClientHeight);
+  if FScrollWaterfall.HandleAllocated then
+    ViewportH := Max(320, FScrollWaterfall.ClientHeight)
+  else
+    ViewportH := Max(320, FScrollWaterfall.Height);
   ScrollPos := FScrollWaterfall.VertScrollBar.Position;
   FViewportEngine.GetVisibleRange(ScrollPos, ViewportH, 2, FirstIdx, LastIdx);
 
@@ -2327,19 +2062,49 @@ begin
       FCardPool.Add(Card);
     end;
 
+    HeightAdjusted := False;
     for Slot := 0 to NeedCount - 1 do
     begin
       ItemIdx := FVisibleItemIndices[FirstIdx + Slot];
       Card := FCardPool[Slot];
       Card.Align := alNone;
+      var LRowVis: THbWaterfallRowVisual;
+      if (FirstIdx + Slot >= 0) and (FirstIdx + Slot < FVisibleRowVisuals.Count) then
+        LRowVis := FVisibleRowVisuals[FirstIdx + Slot]
+      else
+        LRowVis := THbWaterfallRowVisual.DefaultFor(FItems[ItemIdx].Depth, FHasHierarchy);
       Card.UpdateCard(FItems[ItemIdx], FMode, Tokens, CurrentPPI, ItemIdx,
-        OnCardFoldToggleClick, OnCardDetailToggleClick);
+        OnCardFoldToggleClick, OnCardDetailToggleClick, LRowVis);
+      Card.UpdateCustomActions(ResolveCardActions(FItems[ItemIdx]), ItemIdx,
+        OnCardAction0Click, OnCardAction1Click, FHasCustomActions);
+      var LScrollW: Integer;
+      if FScrollWaterfall.HandleAllocated then
+        LScrollW := FScrollWaterfall.ClientWidth
+      else
+        LScrollW := FScrollWaterfall.Width;
+      var LCardW := Max(200, LScrollW - Card.Margins.Left - Card.Margins.Right);
       Card.SetBounds(
         Card.Margins.Left,
         FViewportEngine.GetItemTop(FirstIdx + Slot) - ScrollPos + Card.Margins.Top,
-        Max(200, FScrollWaterfall.ClientWidth - Card.Margins.Left - Card.Margins.Right),
+        LCardW,
         Card.Height);
+      Card.RelayoutInnerControls;
+      ActualSlotH := Card.Height + Card.Margins.Top + Card.Margins.Bottom;
+      if ActualSlotH <> FViewportEngine.GetItemHeight(FirstIdx + Slot) then
+      begin
+        FViewportEngine.SetItemHeight(FItems[ItemIdx].Id, ActualSlotH);
+        HeightAdjusted := True;
+      end;
       Card.Visible := True;
+    end;
+    if HeightAdjusted then
+    begin
+      for Slot := 0 to NeedCount - 1 do
+      begin
+        Card := FCardPool[Slot];
+        Card.Top := FViewportEngine.GetItemTop(FirstIdx + Slot) - ScrollPos + Card.Margins.Top;
+      end;
+      FScrollWaterfall.VertScrollBar.Range := FViewportEngine.TotalHeight;
     end;
 
     for Slot := NeedCount to FCardPool.Count - 1 do
@@ -2353,8 +2118,10 @@ end;
 
 procedure THbFacetWaterfall.RebuildWaterfall;
 var
-  Step, I, CardSlotHeight, TotalH: Integer;
+  Step, I, K, VisCount, CurDepth, ClosingAncestors, CardSlotHeight, TotalH, BaseAvailW, CardW: Integer;
   Item: THbWaterfallCardData;
+  RowVis: THbWaterfallRowVisual;
+  Tokens: THbTokens;
   DpiScale: Double;
 begin
   if FUpdateCount > 0 then
@@ -2363,29 +2130,75 @@ begin
     Exit;
   end;
   FPendingWaterfallRebuild := False;
+  UpdateHierarchyFlag;
+  UpdateCustomActionsFlag;
   UpdateStatusLabel;
 
   if (not Assigned(FScrollWaterfall)) or (FViewportEngine = nil) or (FVisibleItemIndices = nil) then
     Exit;
 
   DpiScale := Max(96, CurrentPPI) / 96.0;
+  Tokens := THbTheme.Tokens;
+  if FScrollWaterfall.HandleAllocated then
+    BaseAvailW := FScrollWaterfall.ClientWidth
+  else if FScrollWaterfall.Width > 0 then
+    BaseAvailW := FScrollWaterfall.Width
+  else
+    BaseAvailW := Round(640 * DpiScale);
+
   FVisibleItemIndices.Clear;
+  FVisibleRowVisuals.Clear;
+  for Step := 0 to FItems.Count - 1 do
+  begin
+    if FSortOrder = wsoDescending then
+      I := FItems.Count - 1 - Step
+    else
+      I := Step;
+    if IsCardVisible(FItems[I]) then
+      FVisibleItemIndices.Add(I);
+  end;
+
+  VisCount := FVisibleItemIndices.Count;
+  CardW := Max(200, BaseAvailW - Round(20 * DpiScale));
   FViewportEngine.BeginUpdate;
   FViewportEngine.Clear;
   try
-    for Step := 0 to FItems.Count - 1 do
+    for K := 0 to VisCount - 1 do
     begin
-      if FSortOrder = wsoDescending then
-        I := FItems.Count - 1 - Step
+      Item := FItems[FVisibleItemIndices[K]];
+      CurDepth := Max(0, Item.Depth);
+      RowVis.ShowLevelBadge := FHasHierarchy;
+      RowVis.ReserveCustomActions := FHasCustomActions;
+      RowVis.IsFirstVisible := (K = 0);
+      RowVis.IsLastVisible := (K = VisCount - 1);
+      if K > 0 then
+        RowVis.PrevDepth := Max(0, FItems[FVisibleItemIndices[K - 1]].Depth)
       else
-        I := Step;
+        RowVis.PrevDepth := -1;
+      if K + 1 < VisCount then
+        RowVis.NextDepth := Max(0, FItems[FVisibleItemIndices[K + 1]].Depth)
+      else
+        RowVis.NextDepth := -1;
 
-      Item := FItems[I];
-      if not IsCardVisible(Item) then
-        Continue;
+      // Separate distinct top-level L0 containment blocks in hierarchical mode; keep sibling rows hairline-flush.
+      if FHasHierarchy and (K > 0) and (CurDepth = 0) then
+        RowVis.TopGapPx := Round(HB_WF_ROOT_GAP_DIP * DpiScale)
+      else
+        RowVis.TopGapPx := 0;
 
-      FVisibleItemIndices.Add(I);
-      CardSlotHeight := Round(IfThen(Item.IsExpanded, 152, 92) * DpiScale);
+      if FHasHierarchy then
+      begin
+        if RowVis.NextDepth < 0 then
+          ClosingAncestors := CurDepth
+        else
+          ClosingAncestors := Max(0, CurDepth - RowVis.NextDepth);
+        RowVis.BottomNestPadPx := ClosingAncestors * Round(HB_WF_CLOSE_PAD_DIP * DpiScale);
+      end
+      else
+        RowVis.BottomNestPadPx := 0;
+
+      FVisibleRowVisuals.Add(RowVis);
+      CardSlotHeight := THbWaterfallCard.EstimateSlotHeight(Item, CardW, CurrentPPI, RowVis, Tokens);
       FViewportEngine.AddItem(Item.Id, CardSlotHeight);
     end;
   finally
