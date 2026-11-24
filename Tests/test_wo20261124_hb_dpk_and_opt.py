@@ -412,7 +412,7 @@ begin
     VList := THbVirtualList.Create(F);
     VList.Parent := F;
     VList.SetBounds(10, 260, 400, 240);
-    VList.AddItem('1', 'g1', 'Group 1', 'First Row', 'Sum1', '', btInfo, 'OK', nil);
+    VList.AddItem('1', 'g1', 'Group 1', 'First Row', 'Sum1', '', btBrand, 'OK', nil);
     VList.AddItem('2', 'g1', 'Group 1', 'Second Row', 'Sum2', '', btSuccess, 'OK', nil);
 
     if Sched.ActiveCount <> 0 then
