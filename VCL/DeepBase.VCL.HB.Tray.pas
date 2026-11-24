@@ -31,6 +31,7 @@ uses
   DeepBase.HB.Core,
   DeepBase.HB.PerfTier,
   DeepBase.HB.Tray.Types,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Theme;
 
@@ -351,7 +352,6 @@ procedure THbTrayMenuForm.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushBg, BrushInk, BrushMuted, BrushHover, BrushDestructive: TGPSolidBrush;
   PenBorder: TGPPen;
   FontFamily: TGPFontFamily;
   FontNormal, FontBold, FontSmall: TGPFont;
@@ -379,14 +379,12 @@ begin
     R := MakeRect(0.0, 0.0, Single(Width), Single(Height));
 
     // Outer surface
-    BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
     PenBorder := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
     try
-      Graphics.FillRectangle(BrushBg, R);
+      Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)), R);
       Graphics.DrawRectangle(PenBorder, 0.5, 0.5, Single(Width) - 1.0, Single(Height) - 1.0);
     finally
       PenBorder.Free;
-      BrushBg.Free;
     end;
 
     FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
@@ -394,10 +392,6 @@ begin
       FontNormal := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS, LPPI), FontStyleRegular, UnitPixel);
       FontBold := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS, LPPI), FontStyleBold, UnitPixel);
       FontSmall := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeXS, LPPI), FontStyleRegular, UnitPixel);
-      BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-      BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
-      BrushHover := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-      BrushDestructive := TGPSolidBrush.Create(ColorToARGB(Tokens.Danger, 30));
       StrFmtNear := TGPStringFormat.Create;
       StrFmtFar := TGPStringFormat.Create;
       StrFmtCenter := TGPStringFormat.Create;
@@ -415,27 +409,28 @@ begin
         if Assigned(FMenu) and FMenu.Header.Visible then
         begin
           HeaderRect := MakeRect(ScaleDIP(12.0, LPPI), CurY, Single(Width) - ScaleDIP(24.0, LPPI), ScaleDIP(48.0, LPPI));
-          var BrushHdrBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-          try Graphics.FillRectangle(BrushHdrBg, HeaderRect); finally BrushHdrBg.Free; end;
+          Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Sunken)), HeaderRect);
 
           // Header Title
           var HdrTitleRect := MakeRect(ScaleDIP(24.0, LPPI), CurY + ScaleDIP(6.0, LPPI), Single(Width) - ScaleDIP(48.0, LPPI), ScaleDIP(18.0, LPPI));
-          Graphics.DrawString(FMenu.Header.Title, Length(FMenu.Header.Title), FontBold, HdrTitleRect, StrFmtNear, BrushInk);
+          Graphics.DrawString(FMenu.Header.Title, Length(FMenu.Header.Title), FontBold, HdrTitleRect, StrFmtNear,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
 
           // Subtitle / Status
           var HdrSubRect := MakeRect(ScaleDIP(24.0, LPPI), CurY + ScaleDIP(26.0, LPPI), Single(Width) - ScaleDIP(48.0, LPPI), ScaleDIP(16.0, LPPI));
-          Graphics.DrawString(FMenu.Header.Subtitle, Length(FMenu.Header.Subtitle), FontSmall, HdrSubRect, StrFmtNear, BrushMuted);
+          Graphics.DrawString(FMenu.Header.Subtitle, Length(FMenu.Header.Subtitle), FontSmall, HdrSubRect, StrFmtNear,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
 
           // Breathing dot
           if FMenu.Header.HasBreathingDot and THbPerfTier.CanAnimate then
           begin
-            var DotBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Success));
-            try Graphics.FillEllipse(DotBrush, ScaleDIP(14.0, LPPI), CurY + ScaleDIP(11.0, LPPI), ScaleDIP(6.0, LPPI), ScaleDIP(6.0, LPPI)); finally DotBrush.Free; end;
+            Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Success)),
+              ScaleDIP(14.0, LPPI), CurY + ScaleDIP(11.0, LPPI), ScaleDIP(6.0, LPPI), ScaleDIP(6.0, LPPI));
           end
           else if FMenu.Header.HasBreathingDot then
           begin
-            var DotBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
-            try Graphics.FillEllipse(DotBrush, ScaleDIP(14.0, LPPI), CurY + ScaleDIP(11.0, LPPI), ScaleDIP(6.0, LPPI), ScaleDIP(6.0, LPPI)); finally DotBrush.Free; end;
+            Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)),
+              ScaleDIP(14.0, LPPI), CurY + ScaleDIP(11.0, LPPI), ScaleDIP(6.0, LPPI), ScaleDIP(6.0, LPPI));
           end;
 
           CurY := CurY + ScaleDIP(54.0, LPPI);
@@ -469,9 +464,9 @@ begin
               if I = FHoverIndex then
               begin
                 if Item.IsDestructive then
-                  Graphics.FillRectangle(BrushDestructive, ItemRect)
+                  Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Danger, 30)), ItemRect)
                 else
-                  Graphics.FillRectangle(BrushHover, ItemRect);
+                  Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), ItemRect);
               end;
 
               // Checkbox indicator
@@ -481,8 +476,8 @@ begin
                 begin
                   var CheckStr: string := #$2713;
                   var CheckRect := MakeRect(ScaleDIP(12.0, LPPI), CurY, ScaleDIP(20.0, LPPI), ScaleDIP(32.0, LPPI));
-                  var CheckBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-                  try Graphics.DrawString(CheckStr, Length(CheckStr), FontBold, CheckRect, StrFmtCenter, CheckBrush); finally CheckBrush.Free; end;
+                  Graphics.DrawString(CheckStr, Length(CheckStr), FontBold, CheckRect, StrFmtCenter,
+                    THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
                 end;
               end;
 
@@ -494,19 +489,21 @@ begin
 
               if Item.IsDestructive and (I = FHoverIndex) then
               begin
-                var DangerBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Danger));
-                try Graphics.DrawString(Item.Caption, Length(Item.Caption), FontToUse, CapRect, StrFmtNear, DangerBrush); finally DangerBrush.Free; end;
+                Graphics.DrawString(Item.Caption, Length(Item.Caption), FontToUse, CapRect, StrFmtNear,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Danger)));
               end
               else
               begin
-                Graphics.DrawString(Item.Caption, Length(Item.Caption), FontToUse, CapRect, StrFmtNear, BrushInk);
+                Graphics.DrawString(Item.Caption, Length(Item.Caption), FontToUse, CapRect, StrFmtNear,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
               end;
 
               // Shortcut Text
               if Item.ShortcutText <> '' then
               begin
                 var ShortRect := MakeRect(Single(Width) - ScaleDIP(100.0, LPPI), CurY, ScaleDIP(86.0, LPPI), ScaleDIP(32.0, LPPI));
-                Graphics.DrawString(Item.ShortcutText, Length(Item.ShortcutText), FontSmall, ShortRect, StrFmtFar, BrushMuted);
+                Graphics.DrawString(Item.ShortcutText, Length(Item.ShortcutText), FontSmall, ShortRect, StrFmtFar,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
               end;
 
               CurY := CurY + ScaleDIP(32.0, LPPI);
@@ -518,10 +515,6 @@ begin
         StrFmtCenter.Free;
         StrFmtFar.Free;
         StrFmtNear.Free;
-        BrushDestructive.Free;
-        BrushHover.Free;
-        BrushMuted.Free;
-        BrushInk.Free;
         FontSmall.Free;
         FontBold.Free;
         FontNormal.Free;

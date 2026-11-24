@@ -296,7 +296,6 @@ procedure THbKeyValRow.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushMuted, BrushVal: TGPSolidBrush;
   FontKey, FontVal: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
@@ -315,8 +314,6 @@ begin
     ValRect := MakeRect(ScaledLabelWidth + 8.0, 0.0, Width - ScaledLabelWidth - 36.0, Single(Height));
     CopyRect := MakeRect(Width - 24.0, (Height - 16.0) / 2.0, 18.0, 16.0);
 
-    BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
-    BrushVal := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
     StrFmt := TGPStringFormat.Create;
     try
       StrFmt.SetAlignment(StringAlignmentNear);
@@ -327,7 +324,8 @@ begin
       try
         FontKey := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS) * FFontScale, FontStyleBold, UnitPixel);
         try
-          Graphics.DrawString(FKeyText, Length(FKeyText), FontKey, KeyRect, StrFmt, BrushMuted);
+          Graphics.DrawString(FKeyText, Length(FKeyText), FontKey, KeyRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
         finally
           FontKey.Free;
         end;
@@ -343,7 +341,8 @@ begin
           FontVal := TGPFont.Create(ValFamily, ScaleDIP(Tokens.SizeS) * FFontScale, FontStyleRegular, UnitPixel);
           try
             DisplayVal := GetDisplayValue;
-            Graphics.DrawString(DisplayVal, Length(DisplayVal), FontVal, ValRect, StrFmt, BrushVal);
+            Graphics.DrawString(DisplayVal, Length(DisplayVal), FontVal, ValRect, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
           finally
             FontVal.Free;
           end;
@@ -355,14 +354,7 @@ begin
         if FCanCopy then
         begin
           if FHoverCopy then
-          begin
-            var HoverBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Soft));
-            try
-              Graphics.FillRectangle(HoverBg, CopyRect);
-            finally
-              HoverBg.Free;
-            end;
-          end;
+            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Soft)), CopyRect);
           // Draw crisp vector copy icon: two overlapping rectangles
           var PenCopy := TGPPen.Create(ColorToARGB(Tokens.InkMuted), 1.2);
           try
@@ -371,12 +363,7 @@ begin
             var IconX := CopyRect.X + (CopyRect.Width - IconW - 3.0) / 2.0;
             var IconY := CopyRect.Y + (CopyRect.Height - IconH - 3.0) / 2.0;
             Graphics.DrawRectangle(PenCopy, IconX + 3.0, IconY, IconW, IconH);
-            var BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
-            try
-              Graphics.FillRectangle(BrushBg, IconX, IconY + 3.0, IconW, IconH);
-            finally
-              BrushBg.Free;
-            end;
+            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)), IconX, IconY + 3.0, IconW, IconH);
             Graphics.DrawRectangle(PenCopy, IconX, IconY + 3.0, IconW, IconH);
           finally
             PenCopy.Free;
@@ -386,8 +373,6 @@ begin
         FontFamily.Free;
       end;
     finally
-      BrushMuted.Free;
-      BrushVal.Free;
       StrFmt.Free;
     end;
   finally
@@ -575,7 +560,6 @@ procedure THbStreamBlock.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushSunken, BrushInk, BrushMuted, BrushPulse: TGPSolidBrush;
   FontHeader, FontContent: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
@@ -595,24 +579,14 @@ begin
     R := MakeRect(0.0, 0.0, Single(Width), Single(Height));
 
     // 1. Outer Box
-    BrushSunken := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-    try
-      Graphics.FillRectangle(BrushSunken, R);
-    finally
-      BrushSunken.Free;
-    end;
+    Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Sunken)), R);
 
     // 2. Thought Section Header
     HeaderRect := MakeRect(8.0, 4.0, Width - 16.0, 24.0);
     if FStage = ssThinking then
     begin
       PulseAlpha := Byte(Round(120 + 80 * Sin(FAnimPhase)));
-      BrushPulse := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary, PulseAlpha));
-      try
-        Graphics.FillRectangle(BrushPulse, HeaderRect);
-      finally
-        BrushPulse.Free;
-      end;
+      Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary, PulseAlpha)), HeaderRect);
       HeaderTitle := Format(#$26A1 + ' 思考中 (%.1fs)... 点击折叠', [FThoughtDurationSec]);
     end
     else
@@ -623,8 +597,6 @@ begin
         HeaderTitle := Format(#$25BC + ' 收起思考过程 (%.1fs)', [FThoughtDurationSec]);
     end;
 
-    BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-    BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
     StrFmt := TGPStringFormat.Create;
     try
       FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
@@ -633,7 +605,8 @@ begin
         try
           StrFmt.SetAlignment(StringAlignmentNear);
           StrFmt.SetLineAlignment(StringAlignmentCenter);
-          Graphics.DrawString(HeaderTitle, Length(HeaderTitle), FontHeader, HeaderRect, StrFmt, BrushInk);
+          Graphics.DrawString(HeaderTitle, Length(HeaderTitle), FontHeader, HeaderRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
         finally
           FontHeader.Free;
         end;
@@ -643,9 +616,11 @@ begin
         FontContent := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
         try
           if (not FIsThoughtCollapsed) and (FThoughtText <> '') then
-            Graphics.DrawString(FThoughtText, Length(FThoughtText), FontContent, ContentRect, StrFmt, BrushMuted)
+            Graphics.DrawString(FThoughtText, Length(FThoughtText), FontContent, ContentRect, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)))
           else if FContentText <> '' then
-            Graphics.DrawString(FContentText, Length(FContentText), FontContent, ContentRect, StrFmt, BrushInk);
+            Graphics.DrawString(FContentText, Length(FContentText), FontContent, ContentRect, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
         finally
           FontContent.Free;
         end;
@@ -653,8 +628,6 @@ begin
         FontFamily.Free;
       end;
     finally
-      BrushInk.Free;
-      BrushMuted.Free;
       StrFmt.Free;
     end;
   finally

@@ -38,6 +38,7 @@ uses
   DeepBase.HB.Touchpoint.Types,
   DeepBase.HB.Touchpoint.Engine,
   DeepBase.HB.Dialogs.Types,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls,
   System.JSON;
@@ -335,7 +336,6 @@ procedure THbSummaryBar.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushBg, BrushInk, BrushMuted: TGPSolidBrush;
   BorderPen, IndicatorPen: TGPPen;
   FontTitle, FontSummary, FontBadge: TGPFont;
   FontFamily: TGPFontFamily;
@@ -358,8 +358,7 @@ begin
     // Rounded Card Background & Border
     OuterPath := CreateRoundRectPath(R, ScaleDIP(Tokens.RadiusM));
     try
-      BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-      try Graphics.FillPath(BrushBg, OuterPath); finally BrushBg.Free; end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), OuterPath);
 
       BorderPen := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
       try Graphics.DrawPath(BorderPen, OuterPath); finally BorderPen.Free; end;
@@ -396,8 +395,6 @@ begin
       FontTitle := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
       FontSummary := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeXS), FontStyleRegular, UnitPixel);
       FontBadge := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeXS), FontStyleBold, UnitPixel);
-      BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-      BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
       StrFmt := TGPStringFormat.Create;
       try
         StrFmt.SetLineAlignment(StringAlignmentCenter);
@@ -407,14 +404,14 @@ begin
         // Step Badge Circle
         var BadgeD := ScaleDIP(24.0);
         var BadgeRect := MakeRect(ScaleDIP(14.0), (HeaderH - BadgeD) * 0.5, BadgeD, BadgeD);
-        var BadgeBrush := TGPSolidBrush.Create(ColorToARGB(IndicatorColor, 56));
-        try Graphics.FillEllipse(BadgeBrush, BadgeRect); finally BadgeBrush.Free; end;
+        Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(IndicatorColor, 56)), BadgeRect);
 
         StrFmt.SetAlignment(StringAlignmentCenter);
         var StepStr := IntToStr(FStepIndex);
         if FState = ssCompleted then
           StepStr := #$2713;
-        Graphics.DrawString(StepStr, Length(StepStr), FontBadge, BadgeRect, StrFmt, BrushInk);
+        Graphics.DrawString(StepStr, Length(StepStr), FontBadge, BadgeRect, StrFmt,
+          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
 
         // Toggle Button on Right
         var ToggleW := ScaleDIP(72.0);
@@ -425,8 +422,7 @@ begin
           var BtnBgColor := Tokens.Soft;
           if FHoverToggle then
             BtnBgColor := Tokens.Border;
-          var BtnBrush := TGPSolidBrush.Create(ColorToARGB(BtnBgColor));
-          try Graphics.FillPath(BtnBrush, TogglePath); finally BtnBrush.Free; end;
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BtnBgColor)), TogglePath);
         finally
           TogglePath.Free;
         end;
@@ -437,7 +433,8 @@ begin
           BtnText := '展开 ' + #$25BC;
 
         StrFmt.SetAlignment(StringAlignmentCenter);
-        Graphics.DrawString(BtnText, Length(BtnText), FontSummary, ToggleRect, StrFmt, BrushInk);
+        Graphics.DrawString(BtnText, Length(BtnText), FontSummary, ToggleRect, StrFmt,
+          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
 
         // Title + Summary Text (stacked cleanly inside HeaderH when narrow, or measured side-by-side when wide)
         var ContentLeft := BadgeRect.X + BadgeRect.Width + ScaleDIP(10.0);
@@ -451,20 +448,24 @@ begin
           var Line1H := HeaderH * 0.50;
           var TitleRect := MakeRect(ContentLeft, ScaleDIP(4.0), AvailW, Line1H - ScaleDIP(2.0));
           var SummaryRect := MakeRect(ContentLeft, Line1H + ScaleDIP(1.0), AvailW, HeaderH - Line1H - ScaleDIP(5.0));
-          Graphics.DrawString(FTitle, Length(FTitle), FontTitle, TitleRect, StrFmt, BrushInk);
+          Graphics.DrawString(FTitle, Length(FTitle), FontTitle, TitleRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
           if FSummaryText <> '' then
-            Graphics.DrawString(FSummaryText, Length(FSummaryText), FontSummary, SummaryRect, StrFmt, BrushMuted);
+            Graphics.DrawString(FSummaryText, Length(FSummaryText), FontSummary, SummaryRect, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
         end
         else
         begin
           // Single-line compact bar: measure Title width dynamically before placing Summary
           Graphics.MeasureString(FTitle, Length(FTitle), FontTitle, MakeRect(0, 0, AvailW * 0.62, HeaderH), StrFmt, TitleBox);
           var TitleW := Min(AvailW, TitleBox.Width + ScaleDIP(6.0));
-          Graphics.DrawString(FTitle, Length(FTitle), FontTitle, MakeRect(ContentLeft, 0.0, TitleW, HeaderH), StrFmt, BrushInk);
+          Graphics.DrawString(FTitle, Length(FTitle), FontTitle, MakeRect(ContentLeft, 0.0, TitleW, HeaderH), StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
           var RemW := AvailW - TitleW - ScaleDIP(10.0);
           if (FSummaryText <> '') and (RemW > ScaleDIP(48.0)) then
             Graphics.DrawString(FSummaryText, Length(FSummaryText), FontSummary,
-              MakeRect(ContentLeft + TitleW + ScaleDIP(10.0), 0.0, RemW, HeaderH), StrFmt, BrushMuted);
+              MakeRect(ContentLeft + TitleW + ScaleDIP(10.0), 0.0, RemW, HeaderH), StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
         end;
 
         // Detail Content Area (when expanded and taller than header)
@@ -475,8 +476,7 @@ begin
             Max(ScaleDIP(16.0), Single(Height) - HeaderH - ScaleDIP(14.0)));
           DetailPath := CreateRoundRectPath(DetailRect, ScaleDIP(Tokens.RadiusS));
           try
-            var DetailBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-            try Graphics.FillPath(DetailBrush, DetailPath); finally DetailBrush.Free; end;
+            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Sunken)), DetailPath);
           finally
             DetailPath.Free;
           end;
@@ -489,15 +489,14 @@ begin
             var InnerR := MakeRect(DetailRect.X + ScaleDIP(10.0), DetailRect.Y + ScaleDIP(8.0),
               Max(ScaleDIP(20.0), DetailRect.Width - ScaleDIP(20.0)),
               Max(ScaleDIP(16.0), DetailRect.Height - ScaleDIP(16.0)));
-            Graphics.DrawString(DetailText, Length(DetailText), FontSummary, InnerR, DetailFmt, BrushMuted);
+            Graphics.DrawString(DetailText, Length(DetailText), FontSummary, InnerR, DetailFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
           finally
             DetailFmt.Free;
           end;
         end;
       finally
         StrFmt.Free;
-        BrushMuted.Free;
-        BrushInk.Free;
         FontBadge.Free;
         FontSummary.Free;
         FontTitle.Free;

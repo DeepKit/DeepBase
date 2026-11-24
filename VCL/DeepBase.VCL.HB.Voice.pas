@@ -294,7 +294,6 @@ procedure THbVoiceWaveform.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushBg, BrushInk, BrushMuted, BrushBrand: TGPSolidBrush;
   PenWave: TGPPen;
   FontTimer, FontBadge: TGPFont;
   FontFamily: TGPFontFamily;
@@ -320,8 +319,7 @@ begin
     // Rounded Outer Background
     var BgPath := CreateRoundRectPath(MakeRect(0.5, 0.5, Max(Single(2.0), Single(Width) - 1.0), Max(Single(2.0), Single(Height) - 1.0)), ScaleDIP(Tokens.RadiusM));
     try
-      BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-      try Graphics.FillPath(BrushBg, BgPath); finally BrushBg.Free; end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Sunken)), BgPath);
       var BgPen := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
       try Graphics.DrawPath(BgPen, BgPath); finally BgPen.Free; end;
     finally
@@ -332,9 +330,6 @@ begin
     try
       FontTimer := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
       FontBadge := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeXS), FontStyleRegular, UnitPixel);
-      BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-      BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
-      BrushBrand := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
       PenWave := TGPPen.Create(ColorToARGB(Tokens.Primary), Max(2.0, ScaleDIP(2.5)));
       StrFmt := TGPStringFormat.Create;
       try
@@ -344,7 +339,8 @@ begin
         // Top Privacy Trust Badge (BMP-safe symbol, zero Emoji tofu)
         PrivacyStr := '◆ 本地安全沙箱处理 · 录音不外泄';
         PrivacyRect := MakeRect(0.0, ScaleDIP(6.0), Single(Width), ScaleDIP(18.0));
-        Graphics.DrawString(PrivacyStr, Length(PrivacyStr), FontBadge, PrivacyRect, StrFmt, BrushMuted);
+        Graphics.DrawString(PrivacyStr, Length(PrivacyStr), FontBadge, PrivacyRect, StrFmt,
+          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
 
         // Center Waveform Bars (24 bars, dynamically bounded between header and timer)
         CenterY := Single(Height) * 0.50;
@@ -370,13 +366,11 @@ begin
         TimerStr := Format('%.2d:%.2d / %.2d:%.2d', [MinVal, SecVal, MaxMin, MaxSec]);
 
         TimerRect := MakeRect(0.0, Single(Height) - ScaleDIP(28.0), Single(Width), ScaleDIP(22.0));
-        Graphics.DrawString(TimerStr, Length(TimerStr), FontTimer, TimerRect, StrFmt, BrushInk);
+        Graphics.DrawString(TimerStr, Length(TimerStr), FontTimer, TimerRect, StrFmt,
+          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
       finally
         StrFmt.Free;
         PenWave.Free;
-        BrushBrand.Free;
-        BrushMuted.Free;
-        BrushInk.Free;
         FontBadge.Free;
         FontTimer.Free;
       end;
@@ -505,7 +499,6 @@ procedure THbVoiceFieldCard.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushBg, BrushInk, BrushMuted: TGPSolidBrush;
   BorderPen, IndicatorPen: TGPPen;
   FontLabel, FontVal, FontSmall: TGPFont;
   FontFamily: TGPFontFamily;
@@ -527,8 +520,7 @@ begin
     // Rounded Outer Background & Border
     OuterPath := CreateRoundRectPath(R, ScaleDIP(Tokens.RadiusM));
     try
-      BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-      try Graphics.FillPath(BrushBg, OuterPath); finally BrushBg.Free; end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), OuterPath);
       BorderPen := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
       try Graphics.DrawPath(BorderPen, OuterPath); finally BorderPen.Free; end;
     finally
@@ -558,8 +550,6 @@ begin
       FontLabel := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
       FontVal := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
       FontSmall := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeXS), FontStyleRegular, UnitPixel);
-      BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-      BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
       StrFmt := TGPStringFormat.Create;
       try
         StrFmt.SetLineAlignment(StringAlignmentCenter);
@@ -574,7 +564,8 @@ begin
         // 1. Header Row (Top = 12 DIP): Field Label on left + Action Buttons on right
         StrFmt.SetAlignment(StringAlignmentNear);
         LabelRect := MakeRect(LabelX, ScaleDIP(12.0), HeaderAvailW, ScaleDIP(24.0));
-        Graphics.DrawString(FItem.FieldLabel, Length(FItem.FieldLabel), FontLabel, LabelRect, StrFmt, BrushInk);
+        Graphics.DrawString(FItem.FieldLabel, Length(FItem.FieldLabel), FontLabel, LabelRect, StrFmt,
+          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
 
         // 2. Extracted / Current Value Row (Top = 42 DIP, full card width, generous gap below header)
         if not FIsEditing then
@@ -583,7 +574,8 @@ begin
           var ValText := FItem.CurrentValue;
           if FItem.Status = vfsDiscarded then
             ValText := ValText + ' (已丢弃)';
-          Graphics.DrawString(ValText, Length(ValText), FontVal, ValRect, StrFmt, BrushInk);
+          Graphics.DrawString(ValText, Length(ValText), FontVal, ValRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
         end;
 
         // 3. Diff View Sub-line (Top = 70 DIP, full card width, clear breathing space below Value Row)
@@ -592,12 +584,8 @@ begin
         begin
           DiffStr := Format('原值: %s  →  提议更新: %s', [FItem.OldValue, FItem.ExtractedValue]);
           DiffRect := MakeRect(LabelX, NextLineY, FullLineW, ScaleDIP(22.0));
-          var DiffBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Warning));
-          try
-            Graphics.DrawString(DiffStr, Length(DiffStr), FontSmall, DiffRect, StrFmt, DiffBrush);
-          finally
-            DiffBrush.Free;
-          end;
+          Graphics.DrawString(DiffStr, Length(DiffStr), FontSmall, DiffRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Warning)));
           NextLineY := NextLineY + ScaleDIP(26.0);
         end;
 
@@ -605,24 +593,20 @@ begin
         begin
           DiffStr := '原话摘录: ' + FItem.OriginalQuote;
           QuoteRect := MakeRect(LabelX, NextLineY, FullLineW, ScaleDIP(22.0));
-          Graphics.DrawString(DiffStr, Length(DiffStr), FontSmall, QuoteRect, StrFmt, BrushMuted);
+          Graphics.DrawString(DiffStr, Length(DiffStr), FontSmall, QuoteRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
         end;
 
         // 4. Low Confidence Warning Badge
         if FItem.IsLowConfidence and (FItem.Status = vfsPending) then
         begin
           var BadgeRect := MakeRect(Single(Width) - RightReserve - ScaleDIP(74.0), ScaleDIP(14.0), ScaleDIP(68.0), ScaleDIP(20.0));
-          var BadgeBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Warning, 45));
-          try Graphics.FillRectangle(BadgeBrush, BadgeRect); finally BadgeBrush.Free; end;
+          Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Warning, 45)), BadgeRect);
 
           var BadgeText: string := '请核对';
           StrFmt.SetAlignment(StringAlignmentCenter);
-          var TxtBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Warning));
-          try
-            Graphics.DrawString(BadgeText, Length(BadgeText), FontSmall, BadgeRect, StrFmt, TxtBrush);
-          finally
-            TxtBrush.Free;
-          end;
+          Graphics.DrawString(BadgeText, Length(BadgeText), FontSmall, BadgeRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Warning)));
         end;
 
         // 5. Action Buttons (Accept / Edit / Discard — DPI-scaled 48x26 DIP rounded pills)
@@ -636,46 +620,39 @@ begin
         var BtnAcceptRect := MakeRect(Single(Width) - ScaleDIP(168.0), BtnY, BtnW, BtnH);
         BtnPath := CreateRoundRectPath(BtnAcceptRect, BtnRad);
         try
-          var BtnAccBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Success, 48));
-          try Graphics.FillPath(BtnAccBrush, BtnPath); finally BtnAccBrush.Free; end;
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Success, 48)), BtnPath);
         finally
           BtnPath.Free;
         end;
         var AccText: string := #$2713;
-        var AccInkBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Success));
-        try
-          Graphics.DrawString(AccText, Length(AccText), FontLabel, BtnAcceptRect, StrFmt, AccInkBrush);
-        finally
-          AccInkBrush.Free;
-        end;
+        Graphics.DrawString(AccText, Length(AccText), FontLabel, BtnAcceptRect, StrFmt,
+          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Success)));
 
         // Edit Button
         var BtnEditRect := MakeRect(Single(Width) - ScaleDIP(114.0), BtnY, BtnW, BtnH);
         BtnPath := CreateRoundRectPath(BtnEditRect, BtnRad);
         try
-          var BtnEditBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Soft));
-          try Graphics.FillPath(BtnEditBrush, BtnPath); finally BtnEditBrush.Free; end;
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Soft)), BtnPath);
         finally
           BtnPath.Free;
         end;
         var EditText: string := '修改';
-        Graphics.DrawString(EditText, Length(EditText), FontSmall, BtnEditRect, StrFmt, BrushInk);
+        Graphics.DrawString(EditText, Length(EditText), FontSmall, BtnEditRect, StrFmt,
+          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
 
         // Discard Button
         var BtnDiscRect := MakeRect(Single(Width) - ScaleDIP(60.0), BtnY, BtnW, BtnH);
         BtnPath := CreateRoundRectPath(BtnDiscRect, BtnRad);
         try
-          var BtnDiscBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Border));
-          try Graphics.FillPath(BtnDiscBrush, BtnPath); finally BtnDiscBrush.Free; end;
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Border)), BtnPath);
         finally
           BtnPath.Free;
         end;
         var DiscText: string := '丢弃';
-        Graphics.DrawString(DiscText, Length(DiscText), FontSmall, BtnDiscRect, StrFmt, BrushInk);
+        Graphics.DrawString(DiscText, Length(DiscText), FontSmall, BtnDiscRect, StrFmt,
+          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
       finally
         StrFmt.Free;
-        BrushMuted.Free;
-        BrushInk.Free;
         FontSmall.Free;
         FontVal.Free;
         FontLabel.Free;

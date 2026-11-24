@@ -30,6 +30,7 @@ uses
   Vcl.StdCtrls,
   DeepBase.HB.Core,
   DeepBase.HB.NavTree.Types,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Theme;
 
@@ -312,7 +313,6 @@ procedure THbNavTree.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushBg, BrushHover, BrushSel, BrushInk, BrushMuted, BrushSection, BrushPrimary, DotBrush, BrushBdg: TGPSolidBrush;
   PenBorder, PenDiv: TGPPen;
   FontSection, FontItem, FontBold, FontBadge: TGPFont;
   CurY, ItemH: Single;
@@ -329,26 +329,18 @@ begin
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
     // Outer Background
-    BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
     PenBorder := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
     try
-      Graphics.FillRectangle(BrushBg, 0, 0, Width, Height);
+      Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)), 0, 0, Width, Height);
       Graphics.DrawRectangle(PenBorder, 0.5, 0.5, Width - 1.0, Height - 1.0);
     finally
       PenBorder.Free;
-      BrushBg.Free;
     end;
 
     FontSection := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeXS), FontStyleBold, UnitPixel);
     FontItem := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
     FontBold := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
     FontBadge := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeXS), FontStyleBold, UnitPixel);
-    BrushHover := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-    BrushSel := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-    BrushPrimary := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-    BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-    BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
-    BrushSection := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
     PenDiv := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
     try
       CurY := 8.0;
@@ -365,7 +357,8 @@ begin
           if not FIsCollapsed then
           begin
             SecRect := MakeRect(12.0, CurY, Single(Width) - 24.0, ItemH);
-            Graphics.DrawString(UpperCase(Item.Title), Length(Item.Title), FontSection, SecRect, FStrFmtNear, BrushSection);
+            Graphics.DrawString(UpperCase(Item.Title), Length(Item.Title), FontSection, SecRect, FStrFmtNear,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
           end;
         end
         else if Item.Kind = nnDivider then
@@ -381,13 +374,13 @@ begin
 
           if IsSel then
           begin
-            Graphics.FillRectangle(BrushSel, ItemRect);
+            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), ItemRect);
             // Left active vertical strip (3px)
-            Graphics.FillRectangle(BrushPrimary, 4.0, CurY + 4.0, 3.0, ItemH - 8.0);
+            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), 4.0, CurY + 4.0, 3.0, ItemH - 8.0);
           end
           else if I = FHoverIndex then
           begin
-            Graphics.FillRectangle(BrushHover, ItemRect);
+            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), ItemRect);
           end;
 
           if FIsCollapsed then
@@ -398,39 +391,35 @@ begin
               InitialChar := Item.Title.Substring(0, 1);
               MiniIconRect := MakeRect(4.0, CurY, Single(Width) - 8.0, ItemH);
               if IsSel then
-                Graphics.DrawString(InitialChar, Length(InitialChar), FontBold, MiniIconRect, FStrFmtCenter, BrushPrimary)
+                Graphics.DrawString(InitialChar, Length(InitialChar), FontBold, MiniIconRect, FStrFmtCenter,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)))
               else
-                Graphics.DrawString(InitialChar, Length(InitialChar), FontItem, MiniIconRect, FStrFmtCenter, BrushInk);
+                Graphics.DrawString(InitialChar, Length(InitialChar), FontItem, MiniIconRect, FStrFmtCenter,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
             end;
           end
           else
           begin
             // Expanded Mode: Icon / Indicator Dot + Title + Badge
-            DotBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-            try
-              Graphics.FillEllipse(DotBrush, 18.0, CurY + (ItemH - 6.0) / 2.0, 6.0, 6.0);
-            finally
-              DotBrush.Free;
-            end;
+            Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)),
+              18.0, CurY + (ItemH - 6.0) / 2.0, 6.0, 6.0);
 
             TitleRect := MakeRect(34.0, CurY, Single(Width) - 90.0, ItemH);
             if IsSel then
-              Graphics.DrawString(Item.Title, Length(Item.Title), FontBold, TitleRect, FStrFmtNear, BrushInk)
+              Graphics.DrawString(Item.Title, Length(Item.Title), FontBold, TitleRect, FStrFmtNear,
+                THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)))
             else
-              Graphics.DrawString(Item.Title, Length(Item.Title), FontItem, TitleRect, FStrFmtNear, BrushInk);
+              Graphics.DrawString(Item.Title, Length(Item.Title), FontItem, TitleRect, FStrFmtNear,
+                THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
 
             // Badge
             if Item.BadgeText <> '' then
             begin
               BadgeRect := MakeRect(Single(Width) - 48.0, CurY + (ItemH - 18.0) / 2.0, 36.0, 18.0);
-              BrushBdg := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-              try
-                Graphics.FillRectangle(BrushBdg, BadgeRect);
-                Graphics.DrawRectangle(PenDiv, BadgeRect);
-                Graphics.DrawString(Item.BadgeText, Length(Item.BadgeText), FontBadge, BadgeRect, FStrFmtCenter, BrushPrimary);
-              finally
-                BrushBdg.Free;
-              end;
+              Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Sunken)), BadgeRect);
+              Graphics.DrawRectangle(PenDiv, BadgeRect);
+              Graphics.DrawString(Item.BadgeText, Length(Item.BadgeText), FontBadge, BadgeRect, FStrFmtCenter,
+                THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
             end;
           end;
         end;
@@ -440,12 +429,6 @@ begin
 
     finally
       PenDiv.Free;
-      BrushSection.Free;
-      BrushMuted.Free;
-      BrushInk.Free;
-      BrushPrimary.Free;
-      BrushSel.Free;
-      BrushHover.Free;
       FontBadge.Free;
       FontBold.Free;
       FontItem.Free;

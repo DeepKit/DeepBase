@@ -32,6 +32,7 @@ uses
   DeepBase.HB.Core,
   DeepBase.HB.SectionHost.Types,
   DeepBase.HB.State.Storage,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Theme;
 
@@ -694,7 +695,6 @@ end;
 procedure THbSectionHost.Paint;
 var
   G: TGPGraphics;
-  BgBrush, HdrBrush, TextBrush, MutedBrush: TGPSolidBrush;
   BorderPen, FocusPen: TGPPen;
   FontFam: TGPFontFamily;
   TitleFont, SubFont: TGPFont;
@@ -709,17 +709,10 @@ begin
     G.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
     // Background
-    BgBrush := TGPSolidBrush.Create(THbTheme.Tokens.Surface);
-    try
-      G.FillRectangle(BgBrush, 0, 0, ClientWidth, ClientHeight);
-    finally
-      BgBrush.Free;
-    end;
+    G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.Surface), 0, 0, ClientWidth, ClientHeight);
 
     BorderPen := TGPPen.Create(THbTheme.Tokens.Border, 1);
     FocusPen := TGPPen.Create(THbTheme.Tokens.FocusRing, 2);
-    TextBrush := TGPSolidBrush.Create(THbTheme.Tokens.Ink);
-    MutedBrush := TGPSolidBrush.Create(THbTheme.Tokens.InkMuted);
     FontFam := TGPFontFamily.Create(Font.Name);
     TitleFont := TGPFont.Create(FontFam, 10, FontStyleBold, UnitPoint);
     SubFont := TGPFont.Create(FontFam, 9, FontStyleRegular, UnitPoint);
@@ -736,14 +729,9 @@ begin
 
         // Header Background
         if I = FHoverIndex then
-          HdrBrush := TGPSolidBrush.Create(THbTheme.Tokens.SurfaceAlt)
+          G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.SurfaceAlt), R.Left, R.Top, R.Width, R.Height)
         else
-          HdrBrush := TGPSolidBrush.Create(THbTheme.Tokens.Surface);
-        try
-          G.FillRectangle(HdrBrush, R.Left, R.Top, R.Width, R.Height);
-        finally
-          HdrBrush.Free;
-        end;
+          G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.Surface), R.Left, R.Top, R.Width, R.Height);
 
         // Bottom separator border
         G.DrawLine(BorderPen, R.Left, R.Bottom - 1, R.Right, R.Bottom - 1);
@@ -755,17 +743,20 @@ begin
           ArrowStr := #$25BC; // Black down-pointing triangle
 
         G.DrawString(ArrowStr, Length(ArrowStr), TitleFont,
-          MakePoint(Single(R.Left + ScaleDIP(10)), Single(R.Top + ScaleDIP(6))), TextBrush);
+          MakePoint(Single(R.Left + ScaleDIP(10)), Single(R.Top + ScaleDIP(6))),
+          THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.Ink));
 
         // Title
         G.DrawString(Slot.Def.Title, Length(Slot.Def.Title), TitleFont,
-          MakePoint(Single(R.Left + ScaleDIP(28)), Single(R.Top + ScaleDIP(6))), TextBrush);
+          MakePoint(Single(R.Left + ScaleDIP(28)), Single(R.Top + ScaleDIP(6))),
+          THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.Ink));
 
         // Subtitle
         if Slot.Def.Subtitle <> '' then
         begin
           G.DrawString(Slot.Def.Subtitle, Length(Slot.Def.Subtitle), SubFont,
-            MakePoint(Single(R.Left + ScaleDIP(150)), Single(R.Top + ScaleDIP(8))), MutedBrush);
+            MakePoint(Single(R.Left + ScaleDIP(150)), Single(R.Top + ScaleDIP(8))),
+            THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.InkMuted));
         end;
 
         // Focus Ring
@@ -778,8 +769,6 @@ begin
       SubFont.Free;
       TitleFont.Free;
       FontFam.Free;
-      MutedBrush.Free;
-      TextBrush.Free;
       FocusPen.Free;
       BorderPen.Free;
     end;

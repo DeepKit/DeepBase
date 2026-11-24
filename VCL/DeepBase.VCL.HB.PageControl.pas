@@ -33,6 +33,7 @@ uses
   System.Math,
   DeepBase.HB.Core,
   DeepBase.HB.PageControl.Types,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Theme;
 
@@ -438,7 +439,6 @@ procedure THbPageControl.Paint;
 var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
-  BrushBg, BrushPrimary, BrushInk, BrushMuted, BrushSeg, BrushOnPrimary, BrushCard: TGPSolidBrush;
   PenBorder, PenActive, PenCard, PenFocus: TGPPen;
   FontFamily: TGPFontFamily;
   FontNormal, FontBold, FontBadge: TGPFont;
@@ -456,15 +456,14 @@ begin
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
     // Background
-    BrushBg := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
     PenBorder := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
     try
-      Graphics.FillRectangle(BrushBg, MakeRect(0.0, 0.0, Single(Width), Single(Height)));
+      Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)),
+        MakeRect(0.0, 0.0, Single(Width), Single(Height)));
       // Header dividing line
       Graphics.DrawLine(PenBorder, 0.0, Single(FTabHeight), Single(Width), Single(FTabHeight));
     finally
       PenBorder.Free;
-      BrushBg.Free;
     end;
 
     FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
@@ -472,9 +471,6 @@ begin
       FontNormal := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
       FontBold := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
       FontBadge := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeXS), FontStyleBold, UnitPixel);
-      BrushPrimary := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-      BrushInk := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-      BrushMuted := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
       PenActive := TGPPen.Create(ColorToARGB(Tokens.Primary), 2.5);
       PenFocus := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2.0);
       StrFmtCenter := TGPStringFormat.Create;
@@ -494,12 +490,8 @@ begin
             begin
               if IsActive then
               begin
-                BrushSeg := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-                try
-                  Graphics.FillRectangle(BrushSeg, MakeRect(Single(TabRect.Left), Single(TabRect.Top) + 4.0, Single(TabRect.Width), Single(TabRect.Height) - 8.0));
-                finally
-                  BrushSeg.Free;
-                end;
+                Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)),
+                  MakeRect(Single(TabRect.Left), Single(TabRect.Top) + 4.0, Single(TabRect.Width), Single(TabRect.Height) - 8.0));
               end;
             end;
 
@@ -507,26 +499,21 @@ begin
             begin
               if IsActive then
               begin
-                BrushCard := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
                 PenCard := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
                 try
-                  Graphics.FillRectangle(BrushCard, MakeRect(Single(TabRect.Left), Single(TabRect.Top) + 2.0, Single(TabRect.Width), Single(TabRect.Height) - 2.0));
+                  Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)),
+                    MakeRect(Single(TabRect.Left), Single(TabRect.Top) + 2.0, Single(TabRect.Width), Single(TabRect.Height) - 2.0));
                   Graphics.DrawLine(PenCard, Single(TabRect.Left), Single(TabRect.Top) + 2.0, Single(TabRect.Left), Single(TabRect.Bottom));
                   Graphics.DrawLine(PenCard, Single(TabRect.Left), Single(TabRect.Top) + 2.0, Single(TabRect.Right), Single(TabRect.Top) + 2.0);
                   Graphics.DrawLine(PenCard, Single(TabRect.Right), Single(TabRect.Top) + 2.0, Single(TabRect.Right), Single(TabRect.Bottom));
                 finally
                   PenCard.Free;
-                  BrushCard.Free;
                 end;
               end
               else
               begin
-                BrushCard := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-                try
-                  Graphics.FillRectangle(BrushCard, MakeRect(Single(TabRect.Left), Single(TabRect.Top) + 4.0, Single(TabRect.Width), Single(TabRect.Height) - 4.0));
-                finally
-                  BrushCard.Free;
-                end;
+                Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)),
+                  MakeRect(Single(TabRect.Left), Single(TabRect.Top) + 4.0, Single(TabRect.Width), Single(TabRect.Height) - 4.0));
               end;
             end;
 
@@ -534,12 +521,8 @@ begin
             begin
               if IsActive then
               begin
-                BrushCard := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-                try
-                  Graphics.FillRectangle(BrushCard, MakeRect(Single(TabRect.Left), Single(TabRect.Top) + 2.0, Single(TabRect.Width), Single(TabRect.Height) - 2.0));
-                finally
-                  BrushCard.Free;
-                end;
+                Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)),
+                  MakeRect(Single(TabRect.Left), Single(TabRect.Top) + 2.0, Single(TabRect.Width), Single(TabRect.Height) - 2.0));
               end;
             end;
           end;
@@ -549,16 +532,13 @@ begin
           begin
             if FTabStyle = tsSegmented then
             begin
-              BrushOnPrimary := TGPSolidBrush.Create(ColorToARGB(Tokens.OnPrimary));
-              try
-                Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontBold, RTab, StrFmtCenter, BrushOnPrimary);
-              finally
-                BrushOnPrimary.Free;
-              end;
+              Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontBold, RTab, StrFmtCenter,
+                THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.OnPrimary)));
             end
             else
             begin
-              Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontBold, RTab, StrFmtCenter, BrushInk);
+              Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontBold, RTab, StrFmtCenter,
+                THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
               if FTabStyle = tsUnderline then
                 Graphics.DrawLine(PenActive, Single(TabRect.Left) + 8.0, Single(FTabHeight) - 1.0, Single(TabRect.Right) - 8.0, Single(FTabHeight) - 1.0);
             end;
@@ -569,7 +549,8 @@ begin
           end
           else
           begin
-            Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontNormal, RTab, StrFmtCenter, BrushMuted);
+            Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontNormal, RTab, StrFmtCenter,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
           end;
 
           // Draw Dynamic Badge Count
@@ -579,15 +560,9 @@ begin
             var BdgW := ScaleDIP(20.0);
             var BdgH := ScaleDIP(15.0);
             var BdgRect := MakeRect(Single(TabRect.Right) - BdgW - ScaleDIP(6.0), Single(TabRect.Top) + (FTabHeight - BdgH) * 0.5, BdgW, BdgH);
-            var BrushBdg := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-            var BrushBdgText := TGPSolidBrush.Create(ColorToARGB(Tokens.OnPrimary));
-            try
-              Graphics.FillRectangle(BrushBdg, BdgRect);
-              Graphics.DrawString(BdgText, Length(BdgText), FontBadge, BdgRect, StrFmtCenter, BrushBdgText);
-            finally
-              BrushBdgText.Free;
-              BrushBdg.Free;
-            end;
+            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), BdgRect);
+            Graphics.DrawString(BdgText, Length(BdgText), FontBadge, BdgRect, StrFmtCenter,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.OnPrimary)));
           end;
         end;
 
@@ -605,7 +580,8 @@ begin
 
           if IsActive then
           begin
-            Graphics.DrawString(OFTitle, Length(OFTitle), FontBold, RTab, StrFmtCenter, BrushInk);
+            Graphics.DrawString(OFTitle, Length(OFTitle), FontBold, RTab, StrFmtCenter,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
             if FTabStyle = tsUnderline then
               Graphics.DrawLine(PenActive, Single(OFRect.Left) + 8.0, Single(FTabHeight) - 1.0, Single(OFRect.Right) - 8.0, Single(FTabHeight) - 1.0);
 
@@ -614,7 +590,8 @@ begin
           end
           else
           begin
-            Graphics.DrawString(OFTitle, Length(OFTitle), FontNormal, RTab, StrFmtCenter, BrushMuted);
+            Graphics.DrawString(OFTitle, Length(OFTitle), FontNormal, RTab, StrFmtCenter,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
           end;
         end;
 
@@ -622,9 +599,6 @@ begin
         StrFmtCenter.Free;
         PenFocus.Free;
         PenActive.Free;
-        BrushMuted.Free;
-        BrushInk.Free;
-        BrushPrimary.Free;
         FontBadge.Free;
         FontBold.Free;
         FontNormal.Free;
