@@ -135,7 +135,7 @@ procedure THbStatusDot.UpdateAnimSubscription;
 var
   ShouldRun: Boolean;
 begin
-  ShouldRun := Showing and (not HandleAllocated or IsWindowVisible(Handle)) and
+  ShouldRun := Showing and ((not HandleAllocated) or (IsWindowVisible(Handle) and (not IsIconic(GetAncestor(Handle, GA_ROOT))))) and
     (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
     THbPerfTier.CanAnimate and FPulse and (FStatus in [sdDanger, sdWarning, sdSuccess, sdInfo]);
   if ShouldRun and (FAnimId = 0) then
@@ -206,7 +206,7 @@ end;
 
 procedure THbStatusDot.OnAnimTick(ADeltaMs: Double);
 begin
-  if (not Showing) or (HandleAllocated and (not IsWindowVisible(Handle))) then
+  if (not Showing) or (HandleAllocated and ((not IsWindowVisible(Handle)) or IsIconic(GetAncestor(Handle, GA_ROOT)))) then
   begin
     if FAnimId <> 0 then
     begin
