@@ -135,7 +135,7 @@ def test_wp2a_delphi_compile_and_hidden_zero_active_runtime() -> None:
 {$APPTYPE CONSOLE}
 uses
   System.SysUtils, Vcl.Forms, Vcl.ExtCtrls,
-  DeepBase.HB.Core, DeepBase.HB.PerfTier,
+  DeepBase.HB.Core, DeepBase.HB.PerfTier, DeepBase.HB.Waterfall.Types,
   DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
   DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Glass, DeepBase.VCL.HB.Status,
@@ -293,7 +293,7 @@ def test_wp2b_delphi_pacing_and_debounce_runtime() -> None:
 {$APPTYPE CONSOLE}
 uses
   System.SysUtils, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls,
-  DeepBase.HB.Core, DeepBase.HB.PerfTier,
+  DeepBase.HB.Core, DeepBase.HB.PerfTier, DeepBase.HB.Waterfall.Types,
   DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
   DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.CommandPalette, DeepBase.VCL.HB.VirtualList,
@@ -483,5 +483,172 @@ end.
         assert rcp.returncode == 0 and "WP2B_ZERO_TIMERS_AND_PACING_OK" in rcp.stdout, (
             f"Runtime failed (rc={rcp.returncode}):\n{rcp.stdout}\n{rcp.stderr}"
         )
+
+
+# --- DB-WP3A: Waterfall TextMeasureCache + Controls ShadowCache & Scratchpad + Ambient 60ms ---
+
+def test_wp3a_counterfactual_cache_and_scratchpad() -> None:
+    wf = _read_cand("VCL/DeepBase.VCL.HB.Waterfall.pas")
+    assert "TBitmap.Create" not in wf, "Waterfall.pas must replace TBitmap.Create text measurement with THbTextMeasureCache"
+    assert "THbTextMeasureCache.MeasureText" in wf, "Waterfall.pas must call THbTextMeasureCache.MeasureText"
+
+    ctrl = _read_cand("VCL/DeepBase.VCL.HB.Controls.pas")
+    assert "TGPSolidBrush.Create" not in ctrl, "Controls.pas must migrate all TGPSolidBrush.Create to THbGdiPlusScratchpad.SolidBrush"
+    assert "THbShadowCache.DrawShadow" in ctrl, "HbDrawWebRoundedSurface must delegate elevation shadows to THbShadowCache.DrawShadow"
+    assert ctrl.count("Subscribe(OnAnimTick, 60") + ctrl.count("Subscribe(OnAnimTick, 50") >= 2, (
+        "THbProgressRing and THbSkeleton in Controls.pas must use 50..60ms ambient pacing"
+    )
+
+
+def test_wp3a_delphi_compile_and_cache_runtime() -> None:
+    dcc64 = Path(r"D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe")
+    assert dcc64.is_file()
+    subs = ("Core", "VCL", "FMX", "Services", "Persistence", "Governance", "Features", "UI")
+    u_dirs = [str(CAND_ROOT / s) for s in subs if (CAND_ROOT / s).is_dir()] + [
+        str(REPO_ROOT / s) for s in subs if (REPO_ROOT / s).is_dir()
+    ]
+    u_path = ";".join(u_dirs)
+    ns = "Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;FMX"
+    dpr_code = """program ProbeWp3aCacheScratchpad;
+{$APPTYPE CONSOLE}
+uses
+  Winapi.GDIPAPI, Winapi.GDIPOBJ,
+  System.SysUtils, Vcl.Forms, Vcl.Graphics, Vcl.Controls,
+  DeepBase.HB.Core, DeepBase.HB.PerfTier, DeepBase.HB.Waterfall.Types,
+  DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
+  DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls,
+  DeepBase.VCL.HB.Waterfall;
+var
+  F: TForm;
+  Bmp: TBitmap;
+  G: TGPGraphics;
+  WF: THbFacetWaterfall;
+  Ring: THbProgressRing;
+  Skel: THbSkeleton;
+  Btn: THbButton;
+  Dual: THbDualButton;
+  Chip: THbChip;
+  Badge: THbBadge;
+  Av: THbAvatar;
+  Toast: THbToast;
+  Hdr: THbSectionHeader;
+  Flex: THbFlexPanel;
+begin
+  Application.Initialize;
+  RegisterBuiltInThemes;
+  THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+  THbAnimationScheduler.Instance.ClearAll;
+  THbShadowCache.Clear;
+  THbTextMeasureCache.Clear;
+
+  // 1. HbDrawWebRoundedSurface with Elevation>0 must populate THbShadowCache
+  Bmp := TBitmap.Create;
+  try
+    Bmp.SetSize(240, 120);
+    G := TGPGraphics.Create(Bmp.Canvas.Handle);
+    try
+      HbDrawWebRoundedSurface(G, MakeRect(16.0, 16.0, 180.0, 72.0), 12.0,
+        THbTheme.Tokens.SurfaceAlt, THbTheme.Tokens.Border, 2, False);
+    finally
+      G.Free;
+    end;
+    if THbShadowCache.CacheCount < 1 then
+    begin
+      Writeln('FAIL: HbDrawWebRoundedSurface did not populate THbShadowCache');
+      Halt(1);
+    end;
+  finally
+    Bmp.Free;
+  end;
+
+  // 2. Waterfall layout/update uses THbTextMeasureCache & Controls paint/pace cleanly
+  F := TForm.CreateNew(nil);
+  try
+    F.SetBounds(0, 0, 960, 640);
+    WF := THbFacetWaterfall.Create(F);
+    WF.Parent := F;
+    WF.SetBounds(8, 8, 520, 320);
+    WF.Granularity := gFinest;
+    WF.BeginUpdate;
+    try
+      WF.AddFacet('c1', 'Core', 2);
+      WF.AddCard('id1', 'c1', 'Core', 'Card One', 'Summary line 1',
+        'Detailed long description text to trigger wrapped text measurement in cache.', '',
+        Succ(wisNormal), btBrand);
+      WF.AddCard('id2', 'c1', 'Core', 'Card Two', 'Summary line 2',
+        'Second detail paragraph.', '', Succ(wisNormal), btSuccess);
+    finally
+      WF.EndUpdate;
+    end;
+
+    Btn := THbButton.Create(F); Btn.Parent := F; Btn.SetBounds(540, 8, 120, 34); Btn.Caption := 'OK';
+    Dual := THbDualButton.Create(F); Dual.Parent := F; Dual.SetBounds(540, 50, 220, 36);
+    Chip := THbChip.Create(F); Chip.Parent := F; Chip.SetBounds(540, 94, 110, 28); Chip.Caption := 'Chip';
+    Badge := THbBadge.Create(F); Badge.Parent := F; Badge.SetBounds(660, 94, 80, 24); Badge.Caption := 'NEW';
+    Av := THbAvatar.Create(F); Av.Parent := F; Av.SetBounds(750, 90, 36, 36); Av.Initials := 'FY';
+    Toast := THbToast.Create(F); Toast.Parent := F; Toast.SetBounds(540, 134, 340, 36); Toast.MessageText := 'Saved';
+    Hdr := THbSectionHeader.Create(F); Hdr.Parent := F; Hdr.SetBounds(540, 178, 340, 28); Hdr.Title := 'Section';
+    Flex := THbFlexPanel.Create(F); Flex.Parent := F; Flex.SetBounds(540, 212, 340, 44);
+    Ring := THbProgressRing.Create(F); Ring.Parent := F; Ring.SetBounds(540, 266, 68, 68); Ring.Indeterminate := True;
+    Skel := THbSkeleton.Create(F); Skel.Parent := F; Skel.SetBounds(620, 280, 180, 18); Skel.Animated := True;
+
+    F.Show;
+    Application.ProcessMessages;
+    F.Update;
+
+    if THbTextMeasureCache.CacheCount < 1 then
+    begin
+      Writeln('FAIL: Waterfall did not populate THbTextMeasureCache');
+      Halt(1);
+    end;
+
+    if THbAnimationScheduler.Instance.CurrentIntervalMs < 50 then
+    begin
+      Writeln('FAIL: Ring+Skeleton ambient pacing expected CurrentIntervalMs>=50, got ',
+        THbAnimationScheduler.Instance.CurrentIntervalMs);
+      Halt(1);
+    end;
+
+    THbAnimationScheduler.Instance.StepForTest(50.0);
+    THbAnimationScheduler.Instance.StepForTest(50.0);
+    F.Hide;
+    Application.ProcessMessages;
+    THbAnimationScheduler.Instance.StepForTest(50.0);
+    THbAnimationScheduler.Instance.StepForTest(50.0);
+    if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
+    begin
+      Writeln('FAIL: hidden form leaked active=', THbAnimationScheduler.Instance.ActiveCount);
+      Halt(1);
+    end;
+  finally
+    F.Free;
+  end;
+  if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
+  begin
+    Writeln('FAIL: leaked scheduler slot after destroy');
+    Halt(1);
+  end;
+  Writeln('WP3A_CACHE_AND_SCRATCHPAD_OK');
+end.
+"""
+    with tempfile.TemporaryDirectory(prefix="db_wp3a_") as td:
+        tmp = Path(td)
+        ob = tmp / "bin"; od = tmp / "dcu"
+        ob.mkdir(); od.mkdir()
+        dpr = tmp / "ProbeWp3aCacheScratchpad.dpr"
+        dpr.write_bytes(b"\xef\xbb\xbf" + dpr_code.encode("utf-8"))
+        cmd = [
+            str(dcc64), "-B", "-Q", "--codepage:65001",
+            f"-E{ob}", f"-N0{od}",
+            f"-U{u_path}", f"-I{u_path}", f"-R{u_path}",
+            f"-NS{ns}", str(dpr),
+        ]
+        cp = subprocess.run(cmd, cwd=str(tmp), capture_output=True, text=True, timeout=180)
+        assert cp.returncode == 0, f"dcc64 failed:\n{cp.stdout[-1500:]}\n{cp.stderr[-400:]}"
+        rcp = subprocess.run([str(ob / "ProbeWp3aCacheScratchpad.exe")], cwd=str(ob), capture_output=True, text=True, timeout=30)
+        assert rcp.returncode == 0 and "WP3A_CACHE_AND_SCRATCHPAD_OK" in rcp.stdout, (
+            f"Runtime failed (rc={rcp.returncode}):\n{rcp.stdout}\n{rcp.stderr}"
+        )
+
 
 
