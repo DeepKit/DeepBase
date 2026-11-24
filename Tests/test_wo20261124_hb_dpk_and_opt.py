@@ -189,10 +189,11 @@ begin
     THbAnimationScheduler.Instance.StepForTest(16.0);
     THbAnimationScheduler.Instance.StepForTest(16.0);
 
-    // Hide container tab + 1 scheduler tick -> IsWindowVisible(Handle)=False auto-unsubscribes all!
+    // Hide container tab + 2 scheduler ticks (>=60ms) -> IsWindowVisible(Handle)=False auto-unsubscribes all!
     TabPanel.Visible := False;
     Application.ProcessMessages;
-    THbAnimationScheduler.Instance.StepForTest(16.0);
+    THbAnimationScheduler.Instance.StepForTest(50.0);
+    THbAnimationScheduler.Instance.StepForTest(50.0);
     if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
     begin
       Writeln('FAIL: hidden tab leaked active=', THbAnimationScheduler.Instance.ActiveCount);
@@ -211,10 +212,11 @@ begin
       Halt(1);
     end;
 
-    // Hide top-level form + 1 tick -> IsWindowVisible(Handle)=False guard auto-unsubscribes all!
+    // Hide top-level form + 2 ticks (>=60ms) -> IsWindowVisible(Handle)=False guard auto-unsubscribes all!
     F.Hide;
     Application.ProcessMessages;
-    THbAnimationScheduler.Instance.StepForTest(16.0);
+    THbAnimationScheduler.Instance.StepForTest(50.0);
+    THbAnimationScheduler.Instance.StepForTest(50.0);
     if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
     begin
       Writeln('FAIL: hidden form leaked active=', THbAnimationScheduler.Instance.ActiveCount);
@@ -249,4 +251,237 @@ end.
         assert rcp.returncode == 0 and "WP2A_ALL_6_TIMERS_CONVERGED_OK" in rcp.stdout, (
             f"Runtime failed (rc={rcp.returncode}):\n{rcp.stdout}\n{rcp.stderr}"
         )
+
+
+# --- DB-WP2B: Eliminate last 3 debounce/hover TTimer.Create + Per-Slot Pacing ---
+
+def test_wp2b_counterfactual_zero_timers_across_all_hb() -> None:
+    vcl_dir = REPO_ROOT / "VCL"
+    offenders: list[str] = []
+    for p in sorted(vcl_dir.glob("DeepBase.VCL.HB.*.pas")):
+        if p.name == "DeepBase.VCL.HB.RenderInfra.pas":
+            continue
+        rel = f"VCL/{p.name}"
+        txt = _read_cand(rel)
+        if "TTimer.Create" in txt:
+            offenders.append(rel)
+    assert offenders == [], f"Standalone TTimer.Create remains outside RenderInfra: {offenders}"
+
+    infra = _read_cand("VCL/DeepBase.VCL.HB.RenderInfra.pas")
+    assert "AIntervalMs" in infra, "THbAnimationScheduler.Subscribe must support optional AIntervalMs pacing"
+    assert "CurrentIntervalMs" in infra, "THbAnimationScheduler must expose CurrentIntervalMs"
+    for rel in ("VCL/DeepBase.VCL.HB.CommandPalette.pas", "VCL/DeepBase.VCL.HB.VirtualList.pas"):
+        txt = _read_cand(rel)
+        assert "THbAnimationScheduler.Instance" in txt, f"{rel} must use THbAnimationScheduler.Instance"
+    for rel in ("VCL/DeepBase.VCL.HB.Status.pas", "VCL/DeepBase.VCL.HB.Terminal.pas", "VCL/DeepBase.VCL.HB.Voice.pas"):
+        txt = _read_cand(rel)
+        assert "Subscribe(OnAnimTick, 60" in txt or "Subscribe(OnAnimTick, 50" in txt, (
+            f"{rel} must pass ambient pacing interval (50..60ms) to THbAnimationScheduler.Subscribe"
+        )
+
+
+def test_wp2b_delphi_pacing_and_debounce_runtime() -> None:
+    dcc64 = Path(r"D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe")
+    assert dcc64.is_file()
+    subs = ("Core", "VCL", "FMX", "Services", "Persistence", "Governance", "Features", "UI")
+    u_dirs = [str(CAND_ROOT / s) for s in subs if (CAND_ROOT / s).is_dir()] + [
+        str(REPO_ROOT / s) for s in subs if (REPO_ROOT / s).is_dir()
+    ]
+    u_path = ";".join(u_dirs)
+    ns = "Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;FMX"
+    dpr_code = """program ProbeWp2bSchedDebounce;
+{$APPTYPE CONSOLE}
+uses
+  System.SysUtils, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls,
+  DeepBase.HB.Core, DeepBase.HB.PerfTier,
+  DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
+  DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls,
+  DeepBase.VCL.HB.CommandPalette, DeepBase.VCL.HB.VirtualList,
+  DeepBase.VCL.HB.Status, DeepBase.VCL.HB.Terminal, DeepBase.VCL.HB.Voice;
+
+type
+  TTickProbe = class
+  public
+    Count: Integer;
+    LastDelta: Double;
+    procedure OnTick(ADeltaMs: Double);
+  end;
+
+procedure TTickProbe.OnTick(ADeltaMs: Double);
+begin
+  Inc(Count);
+  LastDelta := ADeltaMs;
+end;
+
+function FindFirstEdit(AParent: TWinControl): TEdit;
+var
+  I: Integer;
+begin
+  Result := nil;
+  for I := 0 to AParent.ControlCount - 1 do
+  begin
+    if AParent.Controls[I] is TEdit then
+      Exit(TEdit(AParent.Controls[I]));
+    if AParent.Controls[I] is TWinControl then
+    begin
+      Result := FindFirstEdit(TWinControl(AParent.Controls[I]));
+      if Result <> nil then
+        Exit;
+    end;
+  end;
+end;
+
+var
+  Sched: THbAnimationScheduler;
+  SlowProbe, FastProbe: TTickProbe;
+  IdSlow, IdFast: Integer;
+  F: TForm;
+  Pal: THbCommandPalette;
+  VList: THbVirtualList;
+  Edt: TEdit;
+begin
+  Application.Initialize;
+  RegisterBuiltInThemes;
+  THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+  Sched := THbAnimationScheduler.Instance;
+  Sched.ClearAll;
+
+  // 1. Per-slot pacing & dynamic timer interval (ambient 60ms vs 60fps 0ms)
+  SlowProbe := TTickProbe.Create;
+  FastProbe := TTickProbe.Create;
+  try
+    IdSlow := Sched.Subscribe(SlowProbe.OnTick, 60.0);
+    if Sched.CurrentIntervalMs < 50 then
+    begin
+      Writeln('FAIL: ambient 60ms slot expected CurrentIntervalMs>=50, got ', Sched.CurrentIntervalMs);
+      Halt(1);
+    end;
+    Sched.StepForTest(30.0);
+    if SlowProbe.Count <> 0 then
+    begin
+      Writeln('FAIL: 60ms slot fired early at 30ms');
+      Halt(1);
+    end;
+    Sched.StepForTest(30.0);
+    if (SlowProbe.Count <> 1) or (SlowProbe.LastDelta < 59.0) then
+    begin
+      Writeln('FAIL: 60ms slot expected count=1 delta>=59, got ', SlowProbe.Count, ' ', SlowProbe.LastDelta:0:2);
+      Halt(1);
+    end;
+
+    IdFast := Sched.Subscribe(FastProbe.OnTick);
+    if Sched.CurrentIntervalMs <> 16 then
+    begin
+      Writeln('FAIL: fast 60fps slot expected CurrentIntervalMs=16, got ', Sched.CurrentIntervalMs);
+      Halt(1);
+    end;
+    Sched.StepForTest(500.0);
+    if (FastProbe.Count <> 1) or (FastProbe.LastDelta > 50.001) then
+    begin
+      Writeln('FAIL: fast slot 50ms clamp broken, delta=', FastProbe.LastDelta:0:2);
+      Halt(1);
+    end;
+
+    Sched.Unsubscribe(IdFast);
+    if Sched.CurrentIntervalMs < 50 then
+    begin
+      Writeln('FAIL: after unsubscribing fast slot, expected CurrentIntervalMs>=50, got ', Sched.CurrentIntervalMs);
+      Halt(1);
+    end;
+    Sched.Unsubscribe(IdSlow);
+    if (Sched.ActiveCount <> 0) or Sched.IsRunning then
+    begin
+      Writeln('FAIL: scheduler did not stop at 0 active');
+      Halt(1);
+    end;
+  finally
+    SlowProbe.Free;
+    FastProbe.Free;
+  end;
+
+  // 2. CommandPalette 80ms search debounce & VirtualList lifecycle
+  F := TForm.CreateNew(nil);
+  try
+    F.SetBounds(0, 0, 760, 560);
+    Pal := THbCommandPalette.Create(F);
+    Pal.Parent := F;
+    Pal.SetBounds(10, 10, 400, 240);
+    Pal.AddCommand('cmd.alpha', 'Alpha Action', 'General', 'Ctrl+A', '');
+    Pal.AddCommand('cmd.beta', 'Beta Action', 'General', 'Ctrl+B', '');
+
+    VList := THbVirtualList.Create(F);
+    VList.Parent := F;
+    VList.SetBounds(10, 260, 400, 240);
+    VList.AddItem('1', 'g1', 'Group 1', 'First Row', 'Sum1', '', btInfo, 'OK', nil);
+    VList.AddItem('2', 'g1', 'Group 1', 'Second Row', 'Sum2', '', btSuccess, 'OK', nil);
+
+    if Sched.ActiveCount <> 0 then
+    begin
+      Writeln('FAIL: idle CommandPalette+VirtualList has active slots=', Sched.ActiveCount);
+      Halt(1);
+    end;
+
+    Edt := FindFirstEdit(Pal);
+    if Edt = nil then
+    begin
+      Writeln('FAIL: CommandPalette internal TEdit not found');
+      Halt(1);
+    end;
+
+    if Pal.FilteredCount <> 2 then
+    begin
+      Writeln('FAIL: expected initial FilteredCount=2, got ', Pal.FilteredCount);
+      Halt(1);
+    end;
+
+    // Typing triggers 80ms debounce via THbAnimationScheduler
+    Edt.Text := 'nomatch_xyz';
+    if (Sched.ActiveCount <> 1) or (Pal.FilteredCount <> 2) then
+    begin
+      Writeln('FAIL: debounce did not defer rebuild: active=', Sched.ActiveCount, ' count=', Pal.FilteredCount);
+      Halt(1);
+    end;
+    Sched.StepForTest(40.0);
+    if (Sched.ActiveCount <> 1) or (Pal.FilteredCount <> 2) then
+    begin
+      Writeln('FAIL: debounce fired early at 40ms');
+      Halt(1);
+    end;
+    Sched.StepForTest(45.0);
+    if (Sched.ActiveCount <> 0) or Sched.IsRunning or (Pal.FilteredCount <> 0) then
+    begin
+      Writeln('FAIL: debounce did not fire/stop at 85ms: active=', Sched.ActiveCount, ' count=', Pal.FilteredCount);
+      Halt(1);
+    end;
+  finally
+    F.Free;
+  end;
+
+  if (Sched.ActiveCount <> 0) or Sched.IsRunning then
+  begin
+    Writeln('FAIL: leaked scheduler slot after destroy');
+    Halt(1);
+  end;
+  Writeln('WP2B_ZERO_TIMERS_AND_PACING_OK');
+end.
+"""
+    with tempfile.TemporaryDirectory(prefix="db_wp2b_") as td:
+        tmp = Path(td)
+        ob = tmp / "bin"; od = tmp / "dcu"
+        ob.mkdir(); od.mkdir()
+        dpr = tmp / "ProbeWp2bSchedDebounce.dpr"
+        dpr.write_bytes(b"\xef\xbb\xbf" + dpr_code.encode("utf-8"))
+        cmd = [
+            str(dcc64), "-B", "-Q", "--codepage:65001",
+            f"-E{ob}", f"-N0{od}",
+            f"-U{u_path}", f"-I{u_path}", f"-R{u_path}",
+            f"-NS{ns}", str(dpr),
+        ]
+        cp = subprocess.run(cmd, cwd=str(tmp), capture_output=True, text=True, timeout=180)
+        assert cp.returncode == 0, f"dcc64 failed:\n{cp.stdout[-1500:]}\n{cp.stderr[-400:]}"
+        rcp = subprocess.run([str(ob / "ProbeWp2bSchedDebounce.exe")], cwd=str(ob), capture_output=True, text=True, timeout=30)
+        assert rcp.returncode == 0 and "WP2B_ZERO_TIMERS_AND_PACING_OK" in rcp.stdout, (
+            f"Runtime failed (rc={rcp.returncode}):\n{rcp.stdout}\n{rcp.stderr}"
+        )
+
 
