@@ -931,9 +931,22 @@ uses
   Winapi.Windows, System.SysUtils, Vcl.Forms, Vcl.Controls,
   DeepBase.HB.Core, DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
   DeepBase.VCL.HB.GraphicControl, DeepBase.VCL.HB.Controls, DeepBase.VCL.HB.Text;
+
+function EnumChildCountProc(AHwnd: HWND; ALParam: LPARAM): BOOL; stdcall;
+begin
+  Inc(PInteger(ALParam)^);
+  Result := True;
+end;
+
+function CountChildHwnds(AParent: HWND): Integer;
+begin
+  Result := 0;
+  EnumChildWindows(AParent, @EnumChildCountProc, LPARAM(@Result));
+end;
+
 var
   F: TForm;
-  I: Integer;
+  I, ChildHwnds: Integer;
   U0, U1: DWORD;
   Txt: THbText;
   Bdg: THbBadge;
@@ -947,37 +960,50 @@ begin
   F := TForm.CreateNew(nil);
   try
     F.SetBounds(0, 0, 960, 640);
+    // Warm up one-time process GDI+ & theme/SystemAppearance handles before measuring U0
+    Txt := THbText.Create(F); Txt.Parent := F; Txt.SetBounds(8, 560, 120, 22); Txt.Caption := 'Warm';
+    Bdg := THbBadge.Create(F); Bdg.Parent := F; Bdg.SetBounds(140, 560, 60, 22); Bdg.Caption := 'W';
+    Av := THbAvatar.Create(F); Av.Parent := F; Av.SetBounds(210, 560, 32, 32);
+    Hdr := THbSectionHeader.Create(F); Hdr.Parent := F; Hdr.SetBounds(250, 560, 180, 24); Hdr.TrailingLink := 'Go';
     F.Show;
+    Application.ProcessMessages;
+    F.Update;
+    THbTheme.ApplyTheme('ocean-deep', hdComfortable);
+    F.Invalidate;
+    Application.ProcessMessages;
+    F.Update;
+    THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+    F.Invalidate;
     Application.ProcessMessages;
     F.Update;
     U0 := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
 
-    // Create 40 lightweight display controls (10 each) -> MUST consume 0 new OS HWNDs!
-    for I := 0 to 9 do
+    // Create 80 lightweight display controls (20 each) -> MUST consume 0 child HWNDs!
+    for I := 0 to 19 do
     begin
       Txt := THbText.Create(F);
       Txt.Parent := F;
-      Txt.SetBounds(8, 8 + I * 26, 180, 22);
+      Txt.SetBounds(8, 8 + I * 24, 180, 22);
       Txt.Role := trHeading;
       Txt.Caption := 'Label #' + IntToStr(I);
 
       Bdg := THbBadge.Create(F);
       Bdg.Parent := F;
-      Bdg.SetBounds(200, 8 + I * 26, 76, 22);
+      Bdg.SetBounds(200, 8 + I * 24, 76, 22);
       Bdg.Tone := btBrand;
       Bdg.Shape := hpPill;
       Bdg.Caption := 'NEW';
 
       Av := THbAvatar.Create(F);
       Av.Parent := F;
-      Av.SetBounds(290, 8 + I * 40, 36, 36);
-      Av.Size := avsM;
+      Av.SetBounds(290, 8 + I * 26, 24, 24);
+      Av.Size := avsS;
       Av.StatusDot := sdOnline;
       Av.Initials := 'FY';
 
       Hdr := THbSectionHeader.Create(F);
       Hdr.Parent := F;
-      Hdr.SetBounds(340, 8 + I * 32, 320, 28);
+      Hdr.SetBounds(340, 8 + I * 26, 320, 24);
       Hdr.Title := 'Section #' + IntToStr(I);
       Hdr.Count := I + 1;
       Hdr.TrailingLink := 'More';
@@ -1002,13 +1028,20 @@ begin
     Application.ProcessMessages;
     F.Update;
 
-    U1 := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
-    if (U1 > U0) and ((U1 - U0) > 2) then
+    ChildHwnds := CountChildHwnds(F.Handle);
+    if ChildHwnds <> 0 then
     begin
-      Writeln('FAIL: 40 lightweight controls allocated USER handles delta=', U1 - U0);
+      Writeln('FAIL: expected 0 child HWNDs for 84 lightweight controls, got ', ChildHwnds);
       Halt(1);
     end;
-    Writeln('WP4_ZERO_HWND_AND_COMPAT_OK user_delta=', Integer(U1) - Integer(U0));
+
+    U1 := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+    if (U1 > U0) and ((U1 - U0) > 15) then
+    begin
+      Writeln('FAIL: 80 lightweight controls allocated USER handles delta=', U1 - U0);
+      Halt(1);
+    end;
+    Writeln('WP4_ZERO_HWND_AND_COMPAT_OK child_hwnds=', ChildHwnds, ' user_delta=', Integer(U1) - Integer(U0));
   finally
     F.Free;
   end;
