@@ -1065,23 +1065,26 @@ end;
 procedure HbDrawWebRoundedSurface(AGraphics: TGPGraphics; const ARect: TGPRectF;
   ARadius: Single; ABgColor, ABorderColor: TAlphaColor; AElevation: Integer; AIsDark: Boolean);
 var
-  BR, SR: TGPRectF; HR, X1, X2: Single;
+  BR: TGPRectF; HR, X1, X2: Single;
+  LDC: HDC; LShadowRect: TRect;
   Path: TGPGraphicsPath; Brush: TGPSolidBrush; Pen: TGPPen; BC: TAlphaColor;
 begin
   AGraphics.SetSmoothingMode(SmoothingModeAntiAlias); AGraphics.SetPixelOffsetMode(PixelOffsetModeHalf);
   if (ARect.Width <= 0) or (ARect.Height <= 0) then Exit;
   if (AElevation > 0) and THbPerfTier.CanMultiShadow then
   begin
-    SR := ARect; SR.Y := ARect.Y + 2; Path := HbCreateRoundRectPath(SR, ARadius);
+    LDC := AGraphics.GetHDC;
+    if LDC <> 0 then
     try
-      if AIsDark then Brush := THbGdiPlusScratchpad.SolidBrush(TAlphaColor($55000000)) else Brush := THbGdiPlusScratchpad.SolidBrush(TAlphaColor($2A000000));
-      AGraphics.FillPath(Brush, Path);
-    finally Path.Free; end;
-    SR.Y := ARect.Y + 1; Path := HbCreateRoundRectPath(SR, ARadius);
-    try
-      if AIsDark then Brush := THbGdiPlusScratchpad.SolidBrush(TAlphaColor($33000000)) else Brush := THbGdiPlusScratchpad.SolidBrush(TAlphaColor($1F000000));
-      AGraphics.FillPath(Brush, Path);
-    finally Path.Free; end;
+      LShadowRect := Rect(
+        Floor(ARect.X) - 2,
+        Floor(ARect.Y),
+        Ceil(ARect.X + ARect.Width) + 2,
+        Ceil(ARect.Y + ARect.Height) + 3);
+      THbShadowCache.DrawShadow(LDC, LShadowRect, Max(2, Round(ARadius)), AElevation, AIsDark, 96);
+    finally
+      AGraphics.ReleaseHDC(LDC);
+    end;
   end;
   BR := ARect; BR.X := ARect.X + 0.5; BR.Y := ARect.Y + 0.5;
   BR.Width := ARect.Width - 1; BR.Height := ARect.Height - 1;
@@ -1530,12 +1533,10 @@ var
   LeftRect, RightRect: TGPRectF;
   Radius: Single;
   LeftPath, RightPath: TGPGraphicsPath;
-  LeftBrush, RightBrush: TGPSolidBrush;
   LeftPen: TGPPen;
   Font: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
-  TextBrush: TGPSolidBrush;
   PointsLabel: string;
 begin
   Tokens := GetTokens;
@@ -1558,8 +1559,7 @@ begin
         var LeftAlpha: Byte := 160;
         if (FHoverPart = 1) and (FPressPart = 1) then
           LeftAlpha := 255;
-        LeftBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.SuccessSoft, LeftAlpha));
-        try Graphics.FillPath(LeftBrush, LeftPath); finally LeftBrush.Free; end;
+        Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SuccessSoft, LeftAlpha)), LeftPath);
       end;
       LeftPen := TGPPen.Create(ColorToARGB(Tokens.Success), ScaleDIP(1.2));
       try Graphics.DrawPath(LeftPen, LeftPath); finally LeftPen.Free; end;
@@ -1576,8 +1576,7 @@ begin
       else if (FHoverPart = 2) then
         PriColor := Tokens.PrimaryHover;
 
-      RightBrush := TGPSolidBrush.Create(ColorToARGB(PriColor));
-      try Graphics.FillPath(RightBrush, RightPath); finally RightBrush.Free; end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(PriColor)), RightPath);
     finally
       RightPath.Free;
     end;
@@ -1593,8 +1592,8 @@ begin
           StrFmt.SetLineAlignment(StringAlignmentCenter);
 
           // Left Text (Success)
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Success));
-          try Graphics.DrawString(FCaptionFree, -1, Font, LeftRect, StrFmt, TextBrush); finally TextBrush.Free; end;
+          Graphics.DrawString(FCaptionFree, -1, Font, LeftRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Success)));
 
           // Right Text (OnPrimary)
           if FPointsCost > 0 then
@@ -1602,8 +1601,8 @@ begin
           else
             PointsLabel := FCaptionPoints;
 
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.OnPrimary));
-          try Graphics.DrawString(PointsLabel, -1, Font, RightRect, StrFmt, TextBrush); finally TextBrush.Free; end;
+          Graphics.DrawString(PointsLabel, -1, Font, RightRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.OnPrimary)));
         finally
           StrFmt.Free;
         end;
@@ -1743,12 +1742,10 @@ var
   RectF, TextRect, CloseR: TGPRectF;
   Radius: Single;
   Path: TGPGraphicsPath;
-  Brush, CloseBgBrush: TGPSolidBrush;
   ClosePen: TGPPen;
   Font: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
-  TextBrush: TGPSolidBrush;
   BgColor, TextColor: TAlphaColor;
   Pad: Single;
 begin
@@ -1783,8 +1780,7 @@ begin
 
     Path := CreateRoundRectPath(RectF, Radius);
     try
-      Brush := TGPSolidBrush.Create(ColorToARGB(BgColor));
-      try Graphics.FillPath(Brush, Path); finally Brush.Free; end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BgColor)), Path);
     finally
       Path.Free;
     end;
@@ -1808,17 +1804,14 @@ begin
             TextRect := RectF;
           end;
 
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(TextColor));
-          try Graphics.DrawString(FCaption, -1, Font, TextRect, StrFmt, TextBrush); finally TextBrush.Free; end;
+          Graphics.DrawString(FCaption, -1, Font, TextRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TextColor)));
 
           if FClosable then
           begin
             CloseR := GetCloseRect;
             if FCloseHovered or FClosePressed then
-            begin
-              CloseBgBrush := TGPSolidBrush.Create(ColorToARGB(TextColor, 40));
-              try Graphics.FillEllipse(CloseBgBrush, CloseR); finally CloseBgBrush.Free; end;
-            end;
+              Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TextColor, 40)), CloseR);
             ClosePen := TGPPen.Create(ColorToARGB(TextColor), 1.2);
             try
               Pad := ScaleDIP(3.5);
@@ -1889,11 +1882,9 @@ var
   RectF: TGPRectF;
   Radius: Single;
   Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
   Font: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
-  TextBrush: TGPSolidBrush;
   BgColor, TextColor: TAlphaColor;
 begin
   Tokens := GetTokens;
@@ -1922,8 +1913,7 @@ begin
 
     Path := CreateRoundRectPath(RectF, Radius);
     try
-      Brush := TGPSolidBrush.Create(ColorToARGB(BgColor));
-      try Graphics.FillPath(Brush, Path); finally Brush.Free; end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BgColor)), Path);
     finally
       Path.Free;
     end;
@@ -1937,8 +1927,8 @@ begin
           StrFmt.SetAlignment(StringAlignmentCenter);
           StrFmt.SetLineAlignment(StringAlignmentCenter);
 
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(TextColor));
-          try Graphics.DrawString(FCaption, -1, Font, RectF, StrFmt, TextBrush); finally TextBrush.Free; end;
+          Graphics.DrawString(FCaption, -1, Font, RectF, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TextColor)));
         finally
           StrFmt.Free;
         end;
@@ -2023,11 +2013,9 @@ var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
   RectF, DotRect: TGPRectF;
-  Brush: TGPSolidBrush;
   Font: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
-  TextBrush: TGPSolidBrush;
   DotPen: TGPPen;
   DotColor: TAlphaColor;
 begin
@@ -2042,12 +2030,7 @@ begin
 
     // Draw Circular Base
     var SeedBg := GetSeedColor(FSeed);
-    Brush := TGPSolidBrush.Create(ColorToARGB(SeedBg));
-    try
-      Graphics.FillEllipse(Brush, RectF);
-    finally
-      Brush.Free;
-    end;
+    Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(SeedBg)), RectF);
 
     // Draw Initials (Width/Height are already DPI-scaled pixels; do not re-scale via ScaleDIP)
     FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
@@ -2072,8 +2055,8 @@ begin
               TextColor := $FFFFFFFF;
           end;
 
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(TextColor));
-          try Graphics.DrawString(FInitials, -1, Font, RectF, StrFmt, TextBrush); finally TextBrush.Free; end;
+          Graphics.DrawString(FInitials, -1, Font, RectF, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TextColor)));
         finally
           StrFmt.Free;
         end;
@@ -2102,8 +2085,7 @@ begin
       try Graphics.DrawEllipse(DotPen, DotRect); finally DotPen.Free; end;
 
       // Inner Dot
-      Brush := TGPSolidBrush.Create(ColorToARGB(DotColor));
-      try Graphics.FillEllipse(Brush, DotRect); finally Brush.Free; end;
+      Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(DotColor)), DotRect);
     end;
   finally
     Graphics.Free;
@@ -2146,11 +2128,11 @@ procedure THbProgressRing.UpdateAnimSubscription;
 var
   ShouldRun: Boolean;
 begin
-  ShouldRun := Showing and (not HandleAllocated or IsWindowVisible(Handle)) and
+  ShouldRun := Showing and ((not HandleAllocated) or (IsWindowVisible(Handle) and (not IsIconic(GetAncestor(Handle, GA_ROOT))))) and
     (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
     THbPerfTier.CanAnimate and FIndeterminate;
   if ShouldRun and (FAnimId = 0) then
-    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick)
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick, 60.0)
   else if (not ShouldRun) and (FAnimId <> 0) then
   begin
     THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
@@ -2197,7 +2179,7 @@ end;
 
 procedure THbProgressRing.OnAnimTick(ADeltaMs: Double);
 begin
-  if (not Showing) or (HandleAllocated and (not IsWindowVisible(Handle))) then
+  if (not Showing) or (HandleAllocated and ((not IsWindowVisible(Handle)) or IsIconic(GetAncestor(Handle, GA_ROOT)))) then
   begin
     if FAnimId <> 0 then
     begin
@@ -2223,7 +2205,6 @@ var
   Font: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
-  TextBrush: TGPSolidBrush;
 begin
   if FAnimId = 0 then
     UpdateAnimSubscription;
@@ -2286,12 +2267,8 @@ begin
             StrFmt.SetAlignment(StringAlignmentCenter);
             StrFmt.SetLineAlignment(StringAlignmentCenter);
 
-            TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-            try
-              Graphics.DrawString(Format('%.0f%%', [FPercent]), -1, Font, RectF, StrFmt, TextBrush);
-            finally
-              TextBrush.Free;
-            end;
+            Graphics.DrawString(Format('%.0f%%', [FPercent]), -1, Font, RectF, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
           finally
             StrFmt.Free;
           end;
@@ -2353,12 +2330,10 @@ var
   Tokens: THbTokens;
   RectF, TextRect, IconRect: TGPRectF;
   Path: TGPGraphicsPath;
-  Brush, IconBgBrush: TGPSolidBrush;
   Pen, IconPen: TGPPen;
   Font: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
-  TextBrush: TGPSolidBrush;
   BgColor, BorderColor, TextColor: TAlphaColor;
   IconSz, IconX, IconY: Single;
 begin
@@ -2400,8 +2375,7 @@ begin
 
     Path := CreateRoundRectPath(RectF, ScaleDIP(Tokens.RadiusM));
     try
-      Brush := TGPSolidBrush.Create(ColorToARGB(BgColor));
-      try Graphics.FillPath(Brush, Path); finally Brush.Free; end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BgColor)), Path);
 
       Pen := TGPPen.Create(ColorToARGB(BorderColor), 1.0);
       try Graphics.DrawPath(Pen, Path); finally Pen.Free; end;
@@ -2415,12 +2389,7 @@ begin
     IconY := (Height - IconSz) * 0.5;
     IconRect := MakeRect(IconX, IconY, IconSz, IconSz);
 
-    IconBgBrush := TGPSolidBrush.Create(ColorToARGB(BorderColor, 35));
-    try
-      Graphics.FillEllipse(IconBgBrush, IconRect);
-    finally
-      IconBgBrush.Free;
-    end;
+    Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BorderColor, 35)), IconRect);
 
     IconPen := TGPPen.Create(ColorToARGB(BorderColor), 1.4);
     try
@@ -2461,12 +2430,8 @@ begin
 
           TextRect := MakeRect(IconX + IconSz + ScaleDIP(Tokens.SpaceS), 0.0, Width - (IconX + IconSz + ScaleDIP(Tokens.SpaceS * 2)), Height);
 
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(TextColor));
-          try
-            Graphics.DrawString(FMessageText, -1, Font, TextRect, StrFmt, TextBrush);
-          finally
-            TextBrush.Free;
-          end;
+          Graphics.DrawString(FMessageText, -1, Font, TextRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TextColor)));
         finally
           StrFmt.Free;
         end;
@@ -2516,11 +2481,11 @@ procedure THbSkeleton.UpdateAnimSubscription;
 var
   ShouldRun: Boolean;
 begin
-  ShouldRun := Showing and (not HandleAllocated or IsWindowVisible(Handle)) and
+  ShouldRun := Showing and ((not HandleAllocated) or (IsWindowVisible(Handle) and (not IsIconic(GetAncestor(Handle, GA_ROOT))))) and
     (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
     THbPerfTier.CanAnimate and FAnimated;
   if ShouldRun and (FAnimId = 0) then
-    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick)
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick, 60.0)
   else if (not ShouldRun) and (FAnimId <> 0) then
   begin
     THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
@@ -2549,7 +2514,7 @@ end;
 
 procedure THbSkeleton.OnAnimTick(ADeltaMs: Double);
 begin
-  if (not Showing) or (HandleAllocated and (not IsWindowVisible(Handle))) then
+  if (not Showing) or (HandleAllocated and ((not IsWindowVisible(Handle)) or IsIconic(GetAncestor(Handle, GA_ROOT)))) then
   begin
     if FAnimId <> 0 then
     begin
@@ -2572,7 +2537,6 @@ var
   RectF: TGPRectF;
   Radius: Single;
   Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
 begin
   if FAnimId = 0 then
     UpdateAnimSubscription;
@@ -2592,12 +2556,7 @@ begin
 
     Path := CreateRoundRectPath(RectF, Radius);
     try
-      Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Border));
-      try
-        Graphics.FillPath(Brush, Path);
-      finally
-        Brush.Free;
-      end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Border)), Path);
     finally
       Path.Free;
     end;
@@ -2722,7 +2681,6 @@ var
   Font: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
-  TextBrush: TGPSolidBrush;
   TitleText: string;
   TrailingR: TGPRectF;
 begin
@@ -2752,25 +2710,17 @@ begin
           var TitleW := Single(Width);
           if FTrailingLink <> '' then
             TitleW := Single(Width) * 0.72;
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-          try
-            StrFmt.SetAlignment(StringAlignmentNear);
-            Graphics.DrawString(TitleText, -1, Font, MakeRect(0.0, 0.0, TitleW, Single(Height)), StrFmt, TextBrush);
-          finally
-            TextBrush.Free;
-          end;
+          StrFmt.SetAlignment(StringAlignmentNear);
+          Graphics.DrawString(TitleText, -1, Font, MakeRect(0.0, 0.0, TitleW, Single(Height)), StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
 
           // Trailing Link
           if FTrailingLink <> '' then
           begin
             TrailingR := GetTrailingRect;
-            TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-            try
-              StrFmt.SetAlignment(StringAlignmentFar);
-              Graphics.DrawString(FTrailingLink, -1, Font, TrailingR, StrFmt, TextBrush);
-            finally
-              TextBrush.Free;
-            end;
+            StrFmt.SetAlignment(StringAlignmentFar);
+            Graphics.DrawString(FTrailingLink, -1, Font, TrailingR, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
           end;
         finally
           StrFmt.Free;
@@ -2906,14 +2856,13 @@ begin
 end;
 
 procedure THbFlexPanel.Paint;
-var Graphics: TGPGraphics; Brush: TGPSolidBrush; R: TGPRectF;
+var Graphics: TGPGraphics; R: TGPRectF;
 begin
   inherited Paint; Graphics := TGPGraphics.Create(Canvas.Handle);
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias); Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
     EraseBackground(Graphics); R := MakeRect(0.5, 0.5, Width - 1.0, Height - 1.0);
-    Brush := TGPSolidBrush.Create(ColorToARGB(GetSurfaceColor));
-    try Graphics.FillRectangle(Brush, R); finally Brush.Free; end;
+    Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(GetSurfaceColor)), R);
   finally Graphics.Free; end;
 end;
 

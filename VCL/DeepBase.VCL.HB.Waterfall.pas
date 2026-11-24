@@ -619,8 +619,8 @@ var
   DpiScale: Double;
   CardW, BtnW, BtnH, PadR, TextLeft, TitleRightLimit, BodyW: Integer;
   BadgeW, BadgeH, BadgeLeft, ParentW: Integer;
-  CalcR: TRect;
-  Bmp: TBitmap;
+  LFontStyle: Integer;
+  LMeasured: TSize;
   DetailTop, DetailH: Integer;
 begin
   if not Assigned(FBtnDetail) then
@@ -670,16 +670,12 @@ begin
   if FLastIsExpanded and Assigned(FLblDetails) and FLblDetails.Visible then
   begin
     DetailTop := Round(76 * DpiScale);
-    Bmp := TBitmap.Create;
-    try
-      Bmp.Canvas.Font.Assign(FLblDetails.Font);
-      CalcR := Rect(0, 0, BodyW, 0);
-      DrawTextW(Bmp.Canvas.Handle, PWideChar(FLblDetails.Caption), Length(FLblDetails.Caption),
-        CalcR, DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
-      DetailH := Max(Round(42 * DpiScale), CalcR.Height + Round(12 * DpiScale));
-    finally
-      Bmp.Free;
-    end;
+    LFontStyle := 0;
+    if fsBold in FLblDetails.Font.Style then LFontStyle := LFontStyle or 1;
+    if fsItalic in FLblDetails.Font.Style then LFontStyle := LFontStyle or 2;
+    LMeasured := THbTextMeasureCache.MeasureText(0, FLblDetails.Caption,
+      FLblDetails.Font.Name, Abs(FLblDetails.Font.Height), LFontStyle, BodyW, True);
+    DetailH := Max(Round(42 * DpiScale), LMeasured.cy + Round(12 * DpiScale));
     FLblDetails.SetBounds(TextLeft, DetailTop, BodyW, DetailH);
     var DesiredH := Max(Round(138 * DpiScale), DetailTop + DetailH + Round(16 * DpiScale));
     if Height <> DesiredH then
@@ -698,7 +694,8 @@ var
   LStateColor, LStateFg: TColor;
   LStateAlpha: TAlphaColor;
   LTextW, LBadgeW, LBadgeH, LBadgeRight, LBadgeLeft, LParentW: Integer;
-  Bmp: TBitmap;
+  LFontStyle: Integer;
+  LMeasured: TSize;
 begin
   FLastPPI := Max(96, APPI);
   FLastIsExpanded := AItem.IsExpanded;
@@ -811,13 +808,12 @@ begin
     FLblStateBadge.Font.Color := LStateFg;
     FLblStateBadge.Font.Height := -MulDiv(9, FLastPPI, 72);
 
-    Bmp := TBitmap.Create;
-    try
-      Bmp.Canvas.Font.Assign(FLblStateBadge.Font);
-      LTextW := Bmp.Canvas.TextWidth(LStateText);
-    finally
-      Bmp.Free;
-    end;
+    LFontStyle := 0;
+    if fsBold in FLblStateBadge.Font.Style then LFontStyle := LFontStyle or 1;
+    if fsItalic in FLblStateBadge.Font.Style then LFontStyle := LFontStyle or 2;
+    LMeasured := THbTextMeasureCache.MeasureText(0, LStateText,
+      FLblStateBadge.Font.Name, Abs(FLblStateBadge.Font.Height), LFontStyle, 0, False);
+    LTextW := LMeasured.cx;
 
     LBadgeW := Max(Round(44 * DpiScale), LTextW + Round(16 * DpiScale));
     LBadgeH := Round(22 * DpiScale);
