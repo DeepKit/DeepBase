@@ -770,5 +770,123 @@ end.
         )
 
 
+# --- DB-WP3C: Zero per-paint TGPSolidBrush.Create in Voice/PageControl/Tray/NavTree/Terminal/Dialogs/SectionHost ---
+
+_WP3C_FILES = (
+    "VCL/DeepBase.VCL.HB.Voice.pas",
+    "VCL/DeepBase.VCL.HB.PageControl.pas",
+    "VCL/DeepBase.VCL.HB.Tray.pas",
+    "VCL/DeepBase.VCL.HB.NavTree.pas",
+    "VCL/DeepBase.VCL.HB.Terminal.pas",
+    "VCL/DeepBase.VCL.HB.Dialogs.pas",
+    "VCL/DeepBase.VCL.HB.SectionHost.pas",
+)
+
+
+def test_wp3c_counterfactual_zero_brush_alloc_batch3() -> None:
+    offenders: list[str] = []
+    for rel in _WP3C_FILES:
+        txt = _read_cand(rel)
+        if "TGPSolidBrush.Create" in txt:
+            offenders.append(rel)
+        assert "THbGdiPlusScratchpad.SolidBrush" in txt, f"{rel} must use THbGdiPlusScratchpad.SolidBrush"
+    assert offenders == [], f"TGPSolidBrush.Create still present in WP3C files: {offenders}"
+
+
+def test_wp3c_delphi_compile_and_paint_batch3() -> None:
+    dcc64 = Path(r"D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe")
+    assert dcc64.is_file()
+    subs = ("Core", "VCL", "FMX", "Services", "Persistence", "Governance", "Features", "UI")
+    u_dirs = [str(CAND_ROOT / s) for s in subs if (CAND_ROOT / s).is_dir()] + [
+        str(REPO_ROOT / s) for s in subs if (REPO_ROOT / s).is_dir()
+    ]
+    u_path = ";".join(u_dirs)
+    ns = "Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;FMX"
+    dpr_code = """program ProbeWp3cBrushBatch3;
+{$APPTYPE CONSOLE}
+uses
+  System.SysUtils, Vcl.Forms, Vcl.Controls,
+  DeepBase.HB.Core, DeepBase.HB.PerfTier,
+  DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
+  DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls,
+  DeepBase.VCL.HB.Voice, DeepBase.VCL.HB.PageControl,
+  DeepBase.VCL.HB.Tray, DeepBase.VCL.HB.NavTree,
+  DeepBase.VCL.HB.Terminal, DeepBase.VCL.HB.Dialogs,
+  DeepBase.VCL.HB.SectionHost;
+var
+  F: TForm;
+  Wave: THbVoiceWaveform;
+  VCard: THbVoiceFieldCard;
+  Pg: THbPageControl;
+  Nav: THbNavTree;
+  KV: THbKeyValRow;
+  Blk: THbStreamBlock;
+  Sum: THbSummaryBar;
+  Sec: THbSectionHost;
+  TrayMenu: THbTrayMenu;
+begin
+  Application.Initialize;
+  RegisterBuiltInThemes;
+  THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+  THbAnimationScheduler.Instance.ClearAll;
+
+  F := TForm.CreateNew(nil);
+  try
+    F.SetBounds(0, 0, 1080, 740);
+    Wave := THbVoiceWaveform.Create(F); Wave.Parent := F; Wave.SetBounds(8, 8, 300, 96);
+    VCard := THbVoiceFieldCard.Create(F); VCard.Parent := F; VCard.SetBounds(320, 8, 320, 96);
+    Pg := THbPageControl.Create(F); Pg.Parent := F; Pg.SetBounds(8, 116, 480, 160);
+    Nav := THbNavTree.Create(F); Nav.Parent := F; Nav.SetBounds(500, 116, 220, 260);
+    KV := THbKeyValRow.Create(F); KV.Parent := F; KV.SetBounds(8, 290, 480, 36);
+    Blk := THbStreamBlock.Create(F); Blk.Parent := F; Blk.SetBounds(8, 336, 480, 120);
+    Sum := THbSummaryBar.Create(F); Sum.Parent := F; Sum.SetBounds(8, 468, 480, 44);
+    Sec := THbSectionHost.Create(F); Sec.Parent := F; Sec.SetBounds(500, 390, 480, 180);
+    TrayMenu := THbTrayMenu.Create(F);
+    TrayMenu.AddItem('Open Window', nil);
+    TrayMenu.AddItem('Exit', nil);
+
+    F.Show;
+    Application.ProcessMessages;
+    F.Update;
+    THbTheme.ApplyTheme('ocean-deep', hdComfortable);
+    F.Invalidate;
+    Application.ProcessMessages;
+    F.Update;
+    F.Hide;
+    Application.ProcessMessages;
+    THbAnimationScheduler.Instance.StepForTest(50.0);
+    THbAnimationScheduler.Instance.StepForTest(50.0);
+  finally
+    F.Free;
+  end;
+  if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
+  begin
+    Writeln('FAIL: leaked scheduler slot after WP3C destroy');
+    Halt(1);
+  end;
+  Writeln('WP3C_BRUSH_BATCH3_OK');
+end.
+"""
+    with tempfile.TemporaryDirectory(prefix="db_wp3c_") as td:
+        tmp = Path(td)
+        ob = tmp / "bin"; od = tmp / "dcu"
+        ob.mkdir(); od.mkdir()
+        dpr = tmp / "ProbeWp3cBrushBatch3.dpr"
+        dpr.write_bytes(b"\xef\xbb\xbf" + dpr_code.encode("utf-8"))
+        cmd = [
+            str(dcc64), "-B", "-Q", "--codepage:65001",
+            f"-E{ob}", f"-N0{od}",
+            f"-U{u_path}", f"-I{u_path}", f"-R{u_path}",
+            f"-NS{ns}", str(dpr),
+        ]
+        cp = subprocess.run(cmd, cwd=str(tmp), capture_output=True, text=True, timeout=180)
+        assert cp.returncode == 0, f"dcc64 failed:\n{cp.stdout[-1500:]}\n{cp.stderr[-400:]}"
+        rcp = subprocess.run([str(ob / "ProbeWp3cBrushBatch3.exe")], cwd=str(ob), capture_output=True, text=True, timeout=30)
+        assert rcp.returncode == 0 and "WP3C_BRUSH_BATCH3_OK" in rcp.stdout, (
+            f"Runtime failed (rc={rcp.returncode}):\n{rcp.stdout}\n{rcp.stderr}"
+        )
+
+
+
 
 
