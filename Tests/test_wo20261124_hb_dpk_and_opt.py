@@ -651,4 +651,124 @@ end.
         )
 
 
+# --- DB-WP3B: Zero per-paint TGPSolidBrush.Create in Inputs/Choice/Cards/Glass/Status/Text ---
+
+_WP3B_FILES = (
+    "VCL/DeepBase.VCL.HB.Inputs.pas",
+    "VCL/DeepBase.VCL.HB.Choice.pas",
+    "VCL/DeepBase.VCL.HB.Cards.pas",
+    "VCL/DeepBase.VCL.HB.Glass.pas",
+    "VCL/DeepBase.VCL.HB.Status.pas",
+    "VCL/DeepBase.VCL.HB.Text.pas",
+)
+
+
+def test_wp3b_counterfactual_zero_brush_alloc_batch2() -> None:
+    offenders: list[str] = []
+    for rel in _WP3B_FILES:
+        txt = _read_cand(rel)
+        if "TGPSolidBrush.Create" in txt:
+            offenders.append(rel)
+        assert "THbGdiPlusScratchpad.SolidBrush" in txt, f"{rel} must use THbGdiPlusScratchpad.SolidBrush"
+    assert offenders == [], f"TGPSolidBrush.Create still present in WP3B files: {offenders}"
+
+
+def test_wp3b_delphi_compile_and_paint_batch2() -> None:
+    dcc64 = Path(r"D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe")
+    assert dcc64.is_file()
+    subs = ("Core", "VCL", "FMX", "Services", "Persistence", "Governance", "Features", "UI")
+    u_dirs = [str(CAND_ROOT / s) for s in subs if (CAND_ROOT / s).is_dir()] + [
+        str(REPO_ROOT / s) for s in subs if (REPO_ROOT / s).is_dir()
+    ]
+    u_path = ";".join(u_dirs)
+    ns = "Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;FMX"
+    dpr_code = """program ProbeWp3bBrushBatch2;
+{$APPTYPE CONSOLE}
+uses
+  System.SysUtils, Vcl.Forms, Vcl.Controls,
+  DeepBase.HB.Core, DeepBase.HB.PerfTier,
+  DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
+  DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls,
+  DeepBase.VCL.HB.Inputs, DeepBase.VCL.HB.Choice,
+  DeepBase.VCL.HB.Cards, DeepBase.VCL.HB.Glass,
+  DeepBase.VCL.HB.Status, DeepBase.VCL.HB.Text;
+var
+  F: TForm;
+  Edt: THbEdit;
+  Cmb: THbComboBox;
+  Chk: THbCheckBox;
+  Tog: THbToggleSwitch;
+  Sel: THbThemeSelector;
+  Ch: THbChoiceDeck;
+  Card: THbCard;
+  Stat: THbStatBig;
+  Row: THbListRow;
+  Emp: THbEmptyState;
+  Gls: THbGlassPanel;
+  Dot: THbStatusDot;
+  Txt: THbText;
+begin
+  Application.Initialize;
+  RegisterBuiltInThemes;
+  THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+  THbAnimationScheduler.Instance.ClearAll;
+
+  F := TForm.CreateNew(nil);
+  try
+    F.SetBounds(0, 0, 1024, 720);
+    Edt := THbEdit.Create(F); Edt.Parent := F; Edt.SetBounds(8, 8, 220, 34); Edt.PlaceholderText := 'Search...';
+    Cmb := THbComboBox.Create(F); Cmb.Parent := F; Cmb.SetBounds(240, 8, 200, 34); Cmb.Items.Add('One'); Cmb.ItemIndex := 0;
+    Chk := THbCheckBox.Create(F); Chk.Parent := F; Chk.SetBounds(450, 12, 120, 26); Chk.Caption := 'Checked'; Chk.Checked := True;
+    Tog := THbToggleSwitch.Create(F); Tog.Parent := F; Tog.SetBounds(580, 12, 110, 28); Tog.Checked := True;
+    Sel := THbThemeSelector.Create(F); Sel.Parent := F; Sel.SetBounds(700, 8, 280, 36);
+
+    Ch := THbChoiceDeck.Create(F); Ch.Parent := F; Ch.SetBounds(8, 56, 360, 220); Ch.ContextTitle := 'Pick one';
+    Card := THbCard.Create(F); Card.Parent := F; Card.SetBounds(380, 56, 260, 96); Card.Elevation := 2;
+    Stat := THbStatBig.Create(F); Stat.Parent := Card; Stat.SetBounds(12, 12, 220, 68); Stat.Value := '99.9%'; Stat.Caption := 'Uptime';
+    Row := THbListRow.Create(F); Row.Parent := F; Row.SetBounds(380, 164, 580, 56); Row.Title := 'Alice'; Row.Badge1Text := 'VIP';
+    Emp := THbEmptyState.Create(F); Emp.Parent := F; Emp.SetBounds(8, 290, 360, 150); Emp.Title := 'Empty'; Emp.ActionCaption := 'Retry';
+    Gls := THbGlassPanel.Create(F); Gls.Parent := F; Gls.SetBounds(380, 232, 320, 120); Gls.Acrylic := True;
+    Dot := THbStatusDot.Create(F); Dot.Parent := F; Dot.SetBounds(720, 240, 140, 26); Dot.Status := sdSuccess; Dot.ShowLabel := True; Dot.Caption := 'Online';
+    Txt := THbText.Create(F); Txt.Parent := F; Txt.SetBounds(720, 280, 220, 28); Txt.Role := trHeading; Txt.Caption := 'Heading';
+
+    F.Show;
+    Application.ProcessMessages;
+    F.Update;
+    // Switch dark theme & repaint all 6 units to verify zero brush lifetime / color bugs
+    THbTheme.ApplyTheme('ocean-deep', hdComfortable);
+    F.Invalidate;
+    Application.ProcessMessages;
+    F.Update;
+  finally
+    F.Free;
+  end;
+  if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
+  begin
+    Writeln('FAIL: leaked scheduler slot after WP3B destroy');
+    Halt(1);
+  end;
+  Writeln('WP3B_BRUSH_BATCH2_OK');
+end.
+"""
+    with tempfile.TemporaryDirectory(prefix="db_wp3b_") as td:
+        tmp = Path(td)
+        ob = tmp / "bin"; od = tmp / "dcu"
+        ob.mkdir(); od.mkdir()
+        dpr = tmp / "ProbeWp3bBrushBatch2.dpr"
+        dpr.write_bytes(b"\xef\xbb\xbf" + dpr_code.encode("utf-8"))
+        cmd = [
+            str(dcc64), "-B", "-Q", "--codepage:65001",
+            f"-E{ob}", f"-N0{od}",
+            f"-U{u_path}", f"-I{u_path}", f"-R{u_path}",
+            f"-NS{ns}", str(dpr),
+        ]
+        cp = subprocess.run(cmd, cwd=str(tmp), capture_output=True, text=True, timeout=180)
+        assert cp.returncode == 0, f"dcc64 failed:\n{cp.stdout[-1500:]}\n{cp.stderr[-400:]}"
+        rcp = subprocess.run([str(ob / "ProbeWp3bBrushBatch2.exe")], cwd=str(ob), capture_output=True, text=True, timeout=30)
+        assert rcp.returncode == 0 and "WP3B_BRUSH_BATCH2_OK" in rcp.stdout, (
+            f"Runtime failed (rc={rcp.returncode}):\n{rcp.stdout}\n{rcp.stderr}"
+        )
+
+
+
 
