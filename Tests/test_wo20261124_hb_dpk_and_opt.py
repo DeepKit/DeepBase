@@ -188,18 +188,22 @@ begin
     THbAnimationScheduler.Instance.StepForTest(16.0);
     THbAnimationScheduler.Instance.StepForTest(16.0);
 
-    // Hide container tab -> CM_SHOWINGCHANGED fires immediately -> ActiveCount must hit 0 immediately!
+    // Hide container tab + 1 scheduler tick -> IsWindowVisible(Handle)=False auto-unsubscribes all!
     TabPanel.Visible := False;
     Application.ProcessMessages;
+    THbAnimationScheduler.Instance.StepForTest(16.0);
     if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
     begin
       Writeln('FAIL: hidden tab leaked active=', THbAnimationScheduler.Instance.ActiveCount);
       Halt(1);
     end;
 
-    // Show container tab again -> re-subscribes cleanly
+    // Show container tab again -> WM_PAINT / CM_SHOWINGCHANGED re-subscribes cleanly
     TabPanel.Visible := True;
+    F.Invalidate;
+    TabPanel.Invalidate;
     Application.ProcessMessages;
+    F.Update;
     if THbAnimationScheduler.Instance.ActiveCount < 4 then
     begin
       Writeln('FAIL: re-shown tab expected >=4 active animations, got ', THbAnimationScheduler.Instance.ActiveCount);
