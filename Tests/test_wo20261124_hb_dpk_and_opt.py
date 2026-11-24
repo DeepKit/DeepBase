@@ -101,3 +101,123 @@ def test_wp1_msbuild_win64_package_chain() -> None:
         assert cp.returncode == 0, f"MSBuild {proj} failed:\n{cp.stdout[-1500:]}\n{cp.stderr[-500:]}"
         for u in ("DeepBase.HB.StyleResolver", "DeepBase.HB.ViewportEngine", "DeepBase.VCL.HB.RenderInfra", "DeepBase.VCL.HB.GraphicControl"):
             assert f"W1033 Unit '{u}'" not in cp.stdout, f"Implicit import W1033 for {u} in {proj}"
+
+
+# --- DB-WP2A: Eliminate all 6 standalone animation TTimer.Create -> THbAnimationScheduler ---
+
+_WP2A_FILES = (
+    "VCL/DeepBase.VCL.HB.Glass.pas",
+    "VCL/DeepBase.VCL.HB.Status.pas",
+    "VCL/DeepBase.VCL.HB.Terminal.pas",
+    "VCL/DeepBase.VCL.HB.Voice.pas",
+    "VCL/DeepBase.VCL.HB.Controls.pas",
+)
+
+
+def test_wp2a_counterfactual_zero_anim_timers_and_scheduler_wired() -> None:
+    for rel in _WP2A_FILES:
+        txt = _read_cand(rel)
+        assert "TTimer.Create" not in txt, f"{rel} still creates standalone TTimer instead of using THbAnimationScheduler"
+        assert "THbAnimationScheduler" in txt, f"{rel} must wire animations through THbAnimationScheduler"
+        assert "CM_SHOWINGCHANGED" in txt, f"{rel} must unsubscribe animations when hidden (CM_SHOWINGCHANGED)"
+
+
+def test_wp2a_delphi_compile_and_hidden_zero_active_runtime() -> None:
+    dcc64 = Path(r"D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe")
+    assert dcc64.is_file()
+    subs = ("Core", "VCL", "FMX", "Services", "Persistence", "Governance", "Features", "UI")
+    u_dirs = [str(CAND_ROOT / s) for s in subs if (CAND_ROOT / s).is_dir()] + [
+        str(REPO_ROOT / s) for s in subs if (REPO_ROOT / s).is_dir()
+    ]
+    u_path = ";".join(u_dirs)
+    ns = "Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;FMX"
+    dpr_code = """program ProbeWp2aTimers;
+{$APPTYPE CONSOLE}
+uses
+  System.SysUtils, Vcl.Forms,
+  DeepBase.HB.Core, DeepBase.HB.PerfTier,
+  DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
+  DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls,
+  DeepBase.VCL.HB.Glass, DeepBase.VCL.HB.Status,
+  DeepBase.VCL.HB.Terminal, DeepBase.VCL.HB.Voice;
+var
+  F: TForm;
+  Ring: THbProgressRing;
+  Skel: THbSkeleton;
+  Glass: THbGlassPanel;
+  Dot: THbStatusDot;
+  Blk: THbStreamBlock;
+  Wave: THbVoiceWaveform;
+begin
+  Application.Initialize;
+  RegisterBuiltInThemes;
+  THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+  THbAnimationScheduler.Instance.ClearAll;
+
+  F := TForm.CreateNew(nil);
+  try
+    // Form is NOT shown -> all animation controls must hold 0 active scheduler subscriptions!
+    Ring := THbProgressRing.Create(F); Ring.Parent := F; Ring.Indeterminate := True;
+    Skel := THbSkeleton.Create(F); Skel.Parent := F; Skel.Animated := True;
+    Glass := THbGlassPanel.Create(F); Glass.Parent := F; Glass.FadeIn(150);
+    Dot := THbStatusDot.Create(F); Dot.Parent := F; Dot.Pulse := True;
+    Blk := THbStreamBlock.Create(F); Blk.Parent := F;
+    Wave := THbVoiceWaveform.Create(F); Wave.Parent := F; Wave.StartRecording;
+
+    if THbAnimationScheduler.Instance.ActiveCount <> 0 then
+    begin
+      Writeln('FAIL: hidden form has active animations = ', THbAnimationScheduler.Instance.ActiveCount);
+      Halt(1);
+    end;
+
+    // Show form -> animated controls subscribe to the single shared scheduler
+    F.Show;
+    Application.ProcessMessages;
+    if THbAnimationScheduler.Instance.ActiveCount < 4 then
+    begin
+      Writeln('FAIL: shown form expected >=4 active animations, got ', THbAnimationScheduler.Instance.ActiveCount);
+      Halt(1);
+    end;
+
+    // Step scheduler deterministically without AV
+    THbAnimationScheduler.Instance.StepForTest(16.0);
+    THbAnimationScheduler.Instance.StepForTest(16.0);
+
+    // Hide form -> all animations must unsubscribe cleanly (ActiveCount = 0, IsRunning = False)
+    F.Hide;
+    Application.ProcessMessages;
+    if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
+    begin
+      Writeln('FAIL: hidden form leaked active=', THbAnimationScheduler.Instance.ActiveCount);
+      Halt(1);
+    end;
+  finally
+    F.Free;
+  end;
+  if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
+  begin
+    Writeln('FAIL: after destroy leaked active=', THbAnimationScheduler.Instance.ActiveCount);
+    Halt(1);
+  end;
+  Writeln('WP2A_ALL_6_TIMERS_CONVERGED_OK');
+end.
+"""
+    with tempfile.TemporaryDirectory(prefix="db_wp2a_") as td:
+        tmp = Path(td)
+        ob = tmp / "bin"; od = tmp / "dcu"
+        ob.mkdir(); od.mkdir()
+        dpr = tmp / "ProbeWp2aTimers.dpr"
+        dpr.write_bytes(b"\xef\xbb\xbf" + dpr_code.encode("utf-8"))
+        cmd = [
+            str(dcc64), "-B", "-Q", "--codepage:65001",
+            f"-E{ob}", f"-N0{od}",
+            f"-U{u_path}", f"-I{u_path}", f"-R{u_path}",
+            f"-NS{ns}", str(dpr),
+        ]
+        cp = subprocess.run(cmd, cwd=str(tmp), capture_output=True, text=True, timeout=180)
+        assert cp.returncode == 0, f"dcc64 failed:\n{cp.stdout[-1500:]}\n{cp.stderr[-400:]}"
+        rcp = subprocess.run([str(ob / "ProbeWp2aTimers.exe")], cwd=str(ob), capture_output=True, text=True, timeout=30)
+        assert rcp.returncode == 0 and "WP2A_ALL_6_TIMERS_CONVERGED_OK" in rcp.stdout, (
+            f"Runtime failed (rc={rcp.returncode}):\n{rcp.stdout}\n{rcp.stderr}"
+        )
+
