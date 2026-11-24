@@ -887,6 +887,154 @@ end.
         )
 
 
+# --- DB-WP4: Zero-HWND THbGraphicControl Migration + Controls.pas Structural Slimming ---
+
+def test_wp4_counterfactual_lightweight_gc_and_controls_slimming() -> None:
+    gc = _read_cand("VCL/DeepBase.VCL.HB.GraphicControl.pas")
+    assert "DeepBase.VCL.HB.Controls" not in gc, "GraphicControl.pas must not depend on Controls.pas (circular dep)"
+
+    disp = _read_cand("VCL/DeepBase.VCL.HB.Display.pas")
+    for cls_decl in (
+        "THbBadge = class(THbGraphicControl)",
+        "THbAvatar = class(THbGraphicControl)",
+        "THbSectionHeader = class(THbGraphicControl)",
+    ):
+        assert cls_decl in disp, f"Display.pas must declare {cls_decl}"
+
+    txt_unit = _read_cand("VCL/DeepBase.VCL.HB.Text.pas")
+    assert "THbText = class(THbGraphicControl)" in txt_unit, "Text.pas must migrate THbText to THbGraphicControl"
+
+    dpk = _read_cand("DeepBaseVCL.dpk")
+    assert "DeepBase.VCL.HB.Display" in dpk, "DeepBaseVCL.dpk must register DeepBase.VCL.HB.Display"
+
+    ctrl = _read_cand("VCL/DeepBase.VCL.HB.Controls.pas")
+    ctrl_lines = len(ctrl.splitlines())
+    assert ctrl_lines <= 2600, f"Controls.pas must slim to <= 2600 LOC after extracting Display.pas, got {ctrl_lines}"
+    assert "THbBadge = DeepBase.VCL.HB.Display.THbBadge" in ctrl, "Controls.pas must re-export THbBadge alias"
+    assert "THbAvatar = DeepBase.VCL.HB.Display.THbAvatar" in ctrl, "Controls.pas must re-export THbAvatar alias"
+    assert "THbSectionHeader = DeepBase.VCL.HB.Display.THbSectionHeader" in ctrl, "Controls.pas must re-export THbSectionHeader alias"
+
+
+def test_wp4_delphi_zero_hwnd_and_compat_runtime() -> None:
+    dcc64 = Path(r"D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe")
+    assert dcc64.is_file()
+    subs = ("Core", "VCL", "FMX", "Services", "Persistence", "Governance", "Features", "UI")
+    u_dirs = [str(CAND_ROOT / s) for s in subs if (CAND_ROOT / s).is_dir()] + [
+        str(REPO_ROOT / s) for s in subs if (REPO_ROOT / s).is_dir()
+    ]
+    u_path = ";".join(u_dirs)
+    ns = "Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;FMX"
+    # Intentionally uses DeepBase.VCL.HB.Controls (NOT Display) to verify 100% backward compatibility
+    dpr_code = """program ProbeWp4ZeroHwnd;
+{$APPTYPE CONSOLE}
+uses
+  Winapi.Windows, System.SysUtils, Vcl.Forms, Vcl.Controls,
+  DeepBase.HB.Core, DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
+  DeepBase.VCL.HB.GraphicControl, DeepBase.VCL.HB.Controls, DeepBase.VCL.HB.Text;
+var
+  F: TForm;
+  I: Integer;
+  U0, U1: DWORD;
+  Txt: THbText;
+  Bdg: THbBadge;
+  Av: THbAvatar;
+  Hdr: THbSectionHeader;
+begin
+  Application.Initialize;
+  RegisterBuiltInThemes;
+  THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+
+  F := TForm.CreateNew(nil);
+  try
+    F.SetBounds(0, 0, 960, 640);
+    F.Show;
+    Application.ProcessMessages;
+    F.Update;
+    U0 := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+
+    // Create 40 lightweight display controls (10 each) -> MUST consume 0 new OS HWNDs!
+    for I := 0 to 9 do
+    begin
+      Txt := THbText.Create(F);
+      Txt.Parent := F;
+      Txt.SetBounds(8, 8 + I * 26, 180, 22);
+      Txt.Role := trHeading;
+      Txt.Caption := 'Label #' + IntToStr(I);
+
+      Bdg := THbBadge.Create(F);
+      Bdg.Parent := F;
+      Bdg.SetBounds(200, 8 + I * 26, 76, 22);
+      Bdg.Tone := btBrand;
+      Bdg.Shape := hpPill;
+      Bdg.Caption := 'NEW';
+
+      Av := THbAvatar.Create(F);
+      Av.Parent := F;
+      Av.SetBounds(290, 8 + I * 40, 36, 36);
+      Av.Size := avsM;
+      Av.StatusDot := sdOnline;
+      Av.Initials := 'FY';
+
+      Hdr := THbSectionHeader.Create(F);
+      Hdr.Parent := F;
+      Hdr.SetBounds(340, 8 + I * 32, 320, 28);
+      Hdr.Title := 'Section #' + IntToStr(I);
+      Hdr.Count := I + 1;
+      Hdr.TrailingLink := 'More';
+
+      if I = 0 then
+      begin
+        if (not (TControl(Txt) is THbGraphicControl)) or (TControl(Txt) is TWinControl) then
+        begin Writeln('FAIL: THbText is not zero-HWND THbGraphicControl'); Halt(1); end;
+        if (not (TControl(Bdg) is THbGraphicControl)) or (TControl(Bdg) is TWinControl) then
+        begin Writeln('FAIL: THbBadge is not zero-HWND THbGraphicControl'); Halt(1); end;
+        if (not (TControl(Av) is THbGraphicControl)) or (TControl(Av) is TWinControl) then
+        begin Writeln('FAIL: THbAvatar is not zero-HWND THbGraphicControl'); Halt(1); end;
+        if (not (TControl(Hdr) is THbGraphicControl)) or (TControl(Hdr) is TWinControl) then
+        begin Writeln('FAIL: THbSectionHeader is not zero-HWND THbGraphicControl'); Halt(1); end;
+      end;
+    end;
+
+    Application.ProcessMessages;
+    F.Update;
+    THbTheme.ApplyTheme('ocean-deep', hdComfortable);
+    F.Invalidate;
+    Application.ProcessMessages;
+    F.Update;
+
+    U1 := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+    if (U1 > U0) and ((U1 - U0) > 2) then
+    begin
+      Writeln('FAIL: 40 lightweight controls allocated USER handles delta=', U1 - U0);
+      Halt(1);
+    end;
+    Writeln('WP4_ZERO_HWND_AND_COMPAT_OK user_delta=', Integer(U1) - Integer(U0));
+  finally
+    F.Free;
+  end;
+end.
+"""
+    with tempfile.TemporaryDirectory(prefix="db_wp4_") as td:
+        tmp = Path(td)
+        ob = tmp / "bin"; od = tmp / "dcu"
+        ob.mkdir(); od.mkdir()
+        dpr = tmp / "ProbeWp4ZeroHwnd.dpr"
+        dpr.write_bytes(b"\xef\xbb\xbf" + dpr_code.encode("utf-8"))
+        cmd = [
+            str(dcc64), "-B", "-Q", "--codepage:65001",
+            f"-E{ob}", f"-N0{od}",
+            f"-U{u_path}", f"-I{u_path}", f"-R{u_path}",
+            f"-NS{ns}", str(dpr),
+        ]
+        cp = subprocess.run(cmd, cwd=str(tmp), capture_output=True, text=True, timeout=180)
+        assert cp.returncode == 0, f"dcc64 failed:\n{cp.stdout[-1500:]}\n{cp.stderr[-400:]}"
+        rcp = subprocess.run([str(ob / "ProbeWp4ZeroHwnd.exe")], cwd=str(ob), capture_output=True, text=True, timeout=30)
+        assert rcp.returncode == 0 and "WP4_ZERO_HWND_AND_COMPAT_OK" in rcp.stdout, (
+            f"Runtime failed (rc={rcp.returncode}):\n{rcp.stdout}\n{rcp.stderr}"
+        )
+
+
+
 
 
 
