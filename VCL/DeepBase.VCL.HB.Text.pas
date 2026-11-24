@@ -31,6 +31,7 @@ uses
   Vcl.Forms,
   DeepBase.HB.Core,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls;
 
 type
@@ -410,7 +411,6 @@ var
   Graphics: TGPGraphics;
   FontFamily: TGPFontFamily;
   Font: TGPFont;
-  Brush: TGPSolidBrush;
   StrFmt: TGPStringFormat;
   Tokens: THbTokens;
   DrawRect: TGPRectF;
@@ -431,41 +431,37 @@ begin
     try
       Font := TGPFont.Create(FontFamily, ScaleDIP(GetEffectiveFontSize), GetEffectiveFontStyle, UnitPixel);
       try
-        Brush := TGPSolidBrush.Create(ColorToARGB(GetEffectiveColor));
+        StrFmt := TGPStringFormat.Create;
         try
-          StrFmt := TGPStringFormat.Create;
-          try
-            // Horizontal Alignment
-            case FAlignment of
-              taLeftJustify:  StrFmt.SetAlignment(StringAlignmentNear);
-              taCenter:       StrFmt.SetAlignment(StringAlignmentCenter);
-              taRightJustify: StrFmt.SetAlignment(StringAlignmentFar);
-            end;
-
-            // Vertical Layout
-            case FLayout of
-              tlTop:    StrFmt.SetLineAlignment(StringAlignmentNear);
-              tlCenter: StrFmt.SetLineAlignment(StringAlignmentCenter);
-              tlBottom: StrFmt.SetLineAlignment(StringAlignmentFar);
-            end;
-
-            FmtFlags := StrFmt.GetFormatFlags;
-            if not FWordWrap then
-              FmtFlags := FmtFlags or StringFormatFlagsNoWrap;
-            StrFmt.SetFormatFlags(FmtFlags);
-
-            if FEllipsis then
-              StrFmt.SetTrimming(StringTrimmingEllipsisCharacter)
-            else
-              StrFmt.SetTrimming(StringTrimmingNone);
-
-            DrawRect := MakeRect(0.0, 0.0, Single(Width), Single(Height));
-            Graphics.DrawString(FCaption, Length(FCaption), Font, DrawRect, StrFmt, Brush);
-          finally
-            StrFmt.Free;
+          // Horizontal Alignment
+          case FAlignment of
+            taLeftJustify:  StrFmt.SetAlignment(StringAlignmentNear);
+            taCenter:       StrFmt.SetAlignment(StringAlignmentCenter);
+            taRightJustify: StrFmt.SetAlignment(StringAlignmentFar);
           end;
+
+          // Vertical Layout
+          case FLayout of
+            tlTop:    StrFmt.SetLineAlignment(StringAlignmentNear);
+            tlCenter: StrFmt.SetLineAlignment(StringAlignmentCenter);
+            tlBottom: StrFmt.SetLineAlignment(StringAlignmentFar);
+          end;
+
+          FmtFlags := StrFmt.GetFormatFlags;
+          if not FWordWrap then
+            FmtFlags := FmtFlags or StringFormatFlagsNoWrap;
+          StrFmt.SetFormatFlags(FmtFlags);
+
+          if FEllipsis then
+            StrFmt.SetTrimming(StringTrimmingEllipsisCharacter)
+          else
+            StrFmt.SetTrimming(StringTrimmingNone);
+
+          DrawRect := MakeRect(0.0, 0.0, Single(Width), Single(Height));
+          Graphics.DrawString(FCaption, Length(FCaption), Font, DrawRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(GetEffectiveColor)));
         finally
-          Brush.Free;
+          StrFmt.Free;
         end;
       finally
         Font.Free;

@@ -33,6 +33,7 @@ uses
   Vcl.Menus,
   DeepBase.HB.Core,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls;
 
 type
@@ -322,7 +323,6 @@ var
   Tokens: THbTokens;
   BoxRect, TextRect: TGPRectF;
   Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
   Pen: TGPPen;
   FontFamily: TGPFontFamily;
   Font: TGPFont;
@@ -345,14 +345,9 @@ begin
       begin
         // Checked: Primary background
         if not Enabled then
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted))
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)), Path)
         else
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-        try
-          Graphics.FillPath(Brush, Path);
-        finally
-          Brush.Free;
-        end;
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), Path);
 
         // Checkmark vector
         Pen := TGPPen.Create(ColorToARGB(Tokens.OnPrimary), 1.8);
@@ -369,14 +364,9 @@ begin
       begin
         // Unchecked: SurfaceAlt background + Border
         if CurrentState = csHover then
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt))
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), Path)
         else
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
-        try
-          Graphics.FillPath(Brush, Path);
-        finally
-          Brush.Free;
-        end;
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)), Path);
 
         if CurrentState = csHover then
           Pen := TGPPen.Create(ColorToARGB(Tokens.Primary), 1.2)
@@ -402,25 +392,22 @@ begin
       try
         Font := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleRegular, UnitPixel);
         try
-          if not Enabled then
-            Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted))
-          else
-            Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
+          StrFmt := TGPStringFormat.Create;
           try
-            StrFmt := TGPStringFormat.Create;
-            try
-              StrFmt.SetAlignment(StringAlignmentNear);
-              StrFmt.SetLineAlignment(StringAlignmentCenter);
-              StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+            StrFmt.SetAlignment(StringAlignmentNear);
+            StrFmt.SetLineAlignment(StringAlignmentCenter);
+            StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
 
-              TextRect := MakeRect(BoxRect.X + BoxSz + ScaleDIP(Tokens.SpaceS), 0.0,
-                                   Width - (BoxRect.X + BoxSz + ScaleDIP(Tokens.SpaceS)), Height);
-              Graphics.DrawString(FCaption, Length(FCaption), Font, TextRect, StrFmt, Brush);
-            finally
-              StrFmt.Free;
-            end;
+            TextRect := MakeRect(BoxRect.X + BoxSz + ScaleDIP(Tokens.SpaceS), 0.0,
+                                 Width - (BoxRect.X + BoxSz + ScaleDIP(Tokens.SpaceS)), Height);
+            if not Enabled then
+              Graphics.DrawString(FCaption, Length(FCaption), Font, TextRect, StrFmt,
+                THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)))
+            else
+              Graphics.DrawString(FCaption, Length(FCaption), Font, TextRect, StrFmt,
+                THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
           finally
-            Brush.Free;
+            StrFmt.Free;
           end;
         finally
           Font.Free;
@@ -529,7 +516,6 @@ var
   Tokens: THbTokens;
   PillRect, TextRect: TGPRectF;
   Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
   Pen: TGPPen;
   KnobDiameter, KnobX, KnobY: Single;
   FontFamily: TGPFontFamily;
@@ -552,23 +538,18 @@ begin
       if FChecked then
       begin
         if not Enabled then
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted))
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)), Path)
         else if CurrentState = csHover then
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary))
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), Path)
         else
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), Path);
       end
       else
       begin
         if CurrentState = csHover then
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt))
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), Path)
         else
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
-      end;
-      try
-        Graphics.FillPath(Brush, Path);
-      finally
-        Brush.Free;
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Sunken)), Path);
       end;
 
       // Track Border
@@ -596,12 +577,8 @@ begin
     else
       KnobX := PillRect.X + ScaleDIP(2.0);
 
-    Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
-    try
-      Graphics.FillEllipse(Brush, KnobX, KnobY, KnobDiameter, KnobDiameter);
-    finally
-      Brush.Free;
-    end;
+    Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)),
+      KnobX, KnobY, KnobDiameter, KnobDiameter);
 
     Pen := TGPPen.Create(ColorToARGB(Tokens.Border, 100), 1.0);
     try
@@ -624,25 +601,22 @@ begin
         try
           Font := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
           try
-            if FChecked then
-              Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary))
-            else
-              Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
+            StrFmt := TGPStringFormat.Create;
             try
-              StrFmt := TGPStringFormat.Create;
-              try
-                StrFmt.SetAlignment(StringAlignmentNear);
-                StrFmt.SetLineAlignment(StringAlignmentCenter);
-                StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+              StrFmt.SetAlignment(StringAlignmentNear);
+              StrFmt.SetLineAlignment(StringAlignmentCenter);
+              StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
 
-                TextRect := MakeRect(PillRect.X + PillRect.Width + ScaleDIP(Tokens.SpaceS), 0.0,
-                                     Width - (PillRect.X + PillRect.Width + ScaleDIP(Tokens.SpaceS)), Height);
-                Graphics.DrawString(LabelText, Length(LabelText), Font, TextRect, StrFmt, Brush);
-              finally
-                StrFmt.Free;
-              end;
+              TextRect := MakeRect(PillRect.X + PillRect.Width + ScaleDIP(Tokens.SpaceS), 0.0,
+                                   Width - (PillRect.X + PillRect.Width + ScaleDIP(Tokens.SpaceS)), Height);
+              if FChecked then
+                Graphics.DrawString(LabelText, Length(LabelText), Font, TextRect, StrFmt,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)))
+              else
+                Graphics.DrawString(LabelText, Length(LabelText), Font, TextRect, StrFmt,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
             finally
-              Brush.Free;
+              StrFmt.Free;
             end;
           finally
             Font.Free;
@@ -865,7 +839,6 @@ var
   Tokens: THbTokens;
   FrameRect, ClearR: TGPRectF;
   Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
   Pen: TGPPen;
   FontFamily: TGPFontFamily;
   Font: TGPFont;
@@ -885,14 +858,9 @@ begin
     try
       // Surface Background
       if not Enabled then
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt))
+        Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), Path)
       else
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
-      try
-        Graphics.FillPath(Brush, Path);
-      finally
-        Brush.Free;
-      end;
+        Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)), Path);
 
       // Border / Focus Ring
       IsInnerFocused := Assigned(FInnerEdit) and FInnerEdit.Focused;
@@ -934,22 +902,17 @@ begin
       try
         Font := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleRegular, UnitPixel);
         try
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
+          StrFmt := TGPStringFormat.Create;
           try
-            StrFmt := TGPStringFormat.Create;
-            try
-              StrFmt.SetAlignment(StringAlignmentNear);
-              StrFmt.SetLineAlignment(StringAlignmentCenter);
-              StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+            StrFmt.SetAlignment(StringAlignmentNear);
+            StrFmt.SetLineAlignment(StringAlignmentCenter);
+            StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
 
-              Graphics.DrawString(FPlaceholderText, Length(FPlaceholderText), Font,
-                                  MakeRect(ScaleDIP(Tokens.SpaceS), 0.0, Width - ScaleDIP(Tokens.SpaceS * 2), Height),
-                                  StrFmt, Brush);
-            finally
-              StrFmt.Free;
-            end;
+            Graphics.DrawString(FPlaceholderText, Length(FPlaceholderText), Font,
+                                MakeRect(ScaleDIP(Tokens.SpaceS), 0.0, Width - ScaleDIP(Tokens.SpaceS * 2), Height),
+                                StrFmt, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
           finally
-            Brush.Free;
+            StrFmt.Free;
           end;
         finally
           Font.Free;
@@ -963,12 +926,7 @@ begin
     if FClearButton and (Text <> '') and Enabled then
     begin
       ClearR := GetClearButtonRect;
-      Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt));
-      try
-        Graphics.FillEllipse(Brush, ClearR);
-      finally
-        Brush.Free;
-      end;
+      Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), ClearR);
 
       Pen := TGPPen.Create(ColorToARGB(Tokens.InkMuted), 1.2);
       try
@@ -1141,7 +1099,6 @@ var
   Tokens: THbTokens;
   FrameRect, TextRect: TGPRectF;
   Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
   Pen: TGPPen;
   FontFamily: TGPFontFamily;
   Font: TGPFont;
@@ -1162,16 +1119,11 @@ begin
     try
       // Background
       if not Enabled then
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt))
+        Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), Path)
       else if CurrentState = csHover then
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt))
+        Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), Path)
       else
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
-      try
-        Graphics.FillPath(Brush, Path);
-      finally
-        Brush.Free;
-      end;
+        Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)), Path);
 
       // Border / Focus Ring
       if Focused then
@@ -1215,25 +1167,22 @@ begin
     try
       Font := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleRegular, UnitPixel);
       try
-        if (FItemIndex >= 0) and Enabled then
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink))
-        else
-          Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
+        StrFmt := TGPStringFormat.Create;
         try
-          StrFmt := TGPStringFormat.Create;
-          try
-            StrFmt.SetAlignment(StringAlignmentNear);
-            StrFmt.SetLineAlignment(StringAlignmentCenter);
-            StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
-            StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
+          StrFmt.SetAlignment(StringAlignmentNear);
+          StrFmt.SetLineAlignment(StringAlignmentCenter);
+          StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+          StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
 
-            TextRect := MakeRect(ScaleDIP(Tokens.SpaceS), 0.0, Width - ScaleDIP(32.0), Height);
-            Graphics.DrawString(DispText, Length(DispText), Font, TextRect, StrFmt, Brush);
-          finally
-            StrFmt.Free;
-          end;
+          TextRect := MakeRect(ScaleDIP(Tokens.SpaceS), 0.0, Width - ScaleDIP(32.0), Height);
+          if (FItemIndex >= 0) and Enabled then
+            Graphics.DrawString(DispText, Length(DispText), Font, TextRect, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)))
+          else
+            Graphics.DrawString(DispText, Length(DispText), Font, TextRect, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
         finally
-          Brush.Free;
+          StrFmt.Free;
         end;
       finally
         Font.Free;
@@ -1430,7 +1379,6 @@ var
   Tokens: THbTokens;
   FrameRect, TextRect: TGPRectF;
   Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
   Pen: TGPPen;
   FontFamily: TGPFontFamily;
   Font: TGPFont;
@@ -1451,16 +1399,11 @@ begin
     try
       // Background
       if not Enabled then
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt))
+        Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), Path)
       else if CurrentState = csHover then
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt))
+        Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), Path)
       else
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
-      try
-        Graphics.FillPath(Brush, Path);
-      finally
-        Brush.Free;
-      end;
+        Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)), Path);
 
       // Border / Focus Ring
       if Focused then
@@ -1497,12 +1440,8 @@ begin
     // Theme Color Indicator Swatch Dot
     PaletteDotX := ScaleDIP(10.0);
     PaletteDotY := Height * 0.5;
-    Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
-    try
-      Graphics.FillEllipse(Brush, PaletteDotX - ScaleDIP(4.0), PaletteDotY - ScaleDIP(4.0), ScaleDIP(8.0), ScaleDIP(8.0));
-    finally
-      Brush.Free;
-    end;
+    Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)),
+      PaletteDotX - ScaleDIP(4.0), PaletteDotY - ScaleDIP(4.0), ScaleDIP(8.0), ScaleDIP(8.0));
 
     // Display Theme Name
     if (FSelectedIndex >= 0) and (FSelectedIndex < FThemeNames.Count) then
@@ -1514,22 +1453,18 @@ begin
     try
       Font := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleRegular, UnitPixel);
       try
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
+        StrFmt := TGPStringFormat.Create;
         try
-          StrFmt := TGPStringFormat.Create;
-          try
-            StrFmt.SetAlignment(StringAlignmentNear);
-            StrFmt.SetLineAlignment(StringAlignmentCenter);
-            StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
-            StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
+          StrFmt.SetAlignment(StringAlignmentNear);
+          StrFmt.SetLineAlignment(StringAlignmentCenter);
+          StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+          StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
 
-            TextRect := MakeRect(ScaleDIP(22.0), 0.0, Width - ScaleDIP(44.0), Height);
-            Graphics.DrawString(DispText, Length(DispText), Font, TextRect, StrFmt, Brush);
-          finally
-            StrFmt.Free;
-          end;
+          TextRect := MakeRect(ScaleDIP(22.0), 0.0, Width - ScaleDIP(44.0), Height);
+          Graphics.DrawString(DispText, Length(DispText), Font, TextRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
         finally
-          Brush.Free;
+          StrFmt.Free;
         end;
       finally
         Font.Free;

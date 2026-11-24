@@ -286,7 +286,6 @@ var
   ShOffset, Rad: Single;
   BodyRect, ShadowRect: TGPRectF;
   Path, ShadowPath: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
   Pen: TGPPen;
   I: Integer;
   ShadowAlpha, SurfaceAlpha: Byte;
@@ -321,12 +320,7 @@ begin
         ShadowPath := CreateRoundRectPath(ShadowRect, Rad + I * 1.5);
         try
           ShadowAlpha := Byte(Round(12 * FOpacity / I));
-          Brush := TGPSolidBrush.Create(ColorToARGB($FF000000, ShadowAlpha));
-          try
-            Graphics.FillPath(Brush, ShadowPath);
-          finally
-            Brush.Free;
-          end;
+          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB($FF000000, ShadowAlpha)), ShadowPath);
         finally
           ShadowPath.Free;
         end;
@@ -343,21 +337,14 @@ begin
           SurfaceAlpha := Byte(Round(215 * FOpacity))
         else
           SurfaceAlpha := Byte(Round(230 * FOpacity));
-
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface, SurfaceAlpha));
       end
       else
       begin
         Inc(FPaintSolidBrushCount);
         SurfaceAlpha := Byte(Round(255 * FOpacity));
-        Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface, SurfaceAlpha));
       end;
 
-      try
-        Graphics.FillPath(Brush, Path);
-      finally
-        Brush.Free;
-      end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface, SurfaceAlpha)), Path);
 
       // 3. Top-Lit Specular Inner Rim Highlight
       if IsDarkTheme then

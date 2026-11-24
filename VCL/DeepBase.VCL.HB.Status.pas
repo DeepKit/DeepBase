@@ -244,7 +244,6 @@ var
   DotDiameter, HaloDiameter: Single;
   DotCenterX, DotCenterY: Single;
   HaloAlpha: Byte;
-  DotBrush, HaloBrush, TextBrush: TGPSolidBrush;
   FontFamily: TGPFontFamily;
   Font: TGPFont;
   StrFmt: TGPStringFormat;
@@ -272,21 +271,13 @@ begin
       HaloAlpha := Byte(Round(25 + 45 * (0.5 + 0.5 * Sin(FAnimPhase))));
       HaloDiameter := DotDiameter * (1.8 + 0.4 * (0.5 + 0.5 * Sin(FAnimPhase)));
 
-      HaloBrush := TGPSolidBrush.Create(ColorToARGB(BaseColor, HaloAlpha));
-      try
-        Graphics.FillEllipse(HaloBrush, DotCenterX - HaloDiameter * 0.5, DotCenterY - HaloDiameter * 0.5, HaloDiameter, HaloDiameter);
-      finally
-        HaloBrush.Free;
-      end;
+      Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BaseColor, HaloAlpha)),
+        DotCenterX - HaloDiameter * 0.5, DotCenterY - HaloDiameter * 0.5, HaloDiameter, HaloDiameter);
     end;
 
     // 2. Solid Inner Dot
-    DotBrush := TGPSolidBrush.Create(ColorToARGB(BaseColor));
-    try
-      Graphics.FillEllipse(DotBrush, DotCenterX - DotDiameter * 0.5, DotCenterY - DotDiameter * 0.5, DotDiameter, DotDiameter);
-    finally
-      DotBrush.Free;
-    end;
+    Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BaseColor)),
+      DotCenterX - DotDiameter * 0.5, DotCenterY - DotDiameter * 0.5, DotDiameter, DotDiameter);
 
     // 3. Optional Label Text
     if FShowLabel and (FCaption <> '') then
@@ -295,22 +286,18 @@ begin
       try
         Font := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
         try
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
+          StrFmt := TGPStringFormat.Create;
           try
-            StrFmt := TGPStringFormat.Create;
-            try
-              StrFmt.SetAlignment(StringAlignmentNear);
-              StrFmt.SetLineAlignment(StringAlignmentCenter);
-              StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+            StrFmt.SetAlignment(StringAlignmentNear);
+            StrFmt.SetLineAlignment(StringAlignmentCenter);
+            StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
 
-              LabelRect := MakeRect(DotCenterX + DotDiameter * 0.8 + ScaleDIP(Tokens.SpaceXS), 0.0,
-                                    Width - (DotCenterX + DotDiameter * 0.8), Height);
-              Graphics.DrawString(FCaption, Length(FCaption), Font, LabelRect, StrFmt, TextBrush);
-            finally
-              StrFmt.Free;
-            end;
+            LabelRect := MakeRect(DotCenterX + DotDiameter * 0.8 + ScaleDIP(Tokens.SpaceXS), 0.0,
+                                  Width - (DotCenterX + DotDiameter * 0.8), Height);
+            Graphics.DrawString(FCaption, Length(FCaption), Font, LabelRect, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
           finally
-            TextBrush.Free;
+            StrFmt.Free;
           end;
         finally
           Font.Free;

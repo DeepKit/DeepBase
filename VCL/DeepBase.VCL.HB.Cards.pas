@@ -34,6 +34,7 @@ uses
   DeepBase.HB.DataState.Types,
   DeepBase.HB.Command.Router,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls;
 
 type
@@ -543,7 +544,6 @@ var
   FontFamily: TGPFontFamily;
   ValFont, CapFont, TrendFont: TGPFont;
   StrFmt: TGPStringFormat;
-  ValBrush, CapBrush, TrendBrush: TGPSolidBrush;
   GradBrush: TGPLinearGradientBrush;
   ValColor, CapColor, TrendColor: TAlphaColor;
   ValHeight: Single;
@@ -613,14 +613,10 @@ begin
           StrFmt.SetLineAlignment(StringAlignmentNear);
 
           // 1. Draw Large Number Value
-          ValBrush := TGPSolidBrush.Create(ColorToARGB(ValColor));
-          try
-            LayoutRect := MakeRect(0.0, 0.0, Single(Width), ValHeight * 1.2);
-            Graphics.DrawString(FValue, -1, ValFont, LayoutRect, StrFmt, ValBrush);
-            Graphics.MeasureString(FValue, Length(FValue), ValFont, LayoutRect, StrFmt, ValBoundingBox);
-          finally
-            ValBrush.Free;
-          end;
+          LayoutRect := MakeRect(0.0, 0.0, Single(Width), ValHeight * 1.2);
+          Graphics.DrawString(FValue, -1, ValFont, LayoutRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(ValColor)));
+          Graphics.MeasureString(FValue, Length(FValue), ValFont, LayoutRect, StrFmt, ValBoundingBox);
 
           // 2. Draw Trend (▲/▼ + FTrendText)
           if (FTrend <> trNone) or (FTrendText <> '') then
@@ -643,23 +639,15 @@ begin
               end;
             end;
 
-            TrendBrush := TGPSolidBrush.Create(ColorToARGB(TrendColor));
-            try
-              var TrendX := ValBoundingBox.Width + ScaleDIP(Tokens.SpaceS);
-              var TrendY := ValHeight * 0.4;
-              Graphics.DrawString(TrendStr, -1, TrendFont, MakeRect(TrendX, TrendY, Width - TrendX, ScaleDIP(20)), StrFmt, TrendBrush);
-            finally
-              TrendBrush.Free;
-            end;
+            var TrendX := ValBoundingBox.Width + ScaleDIP(Tokens.SpaceS);
+            var TrendY := ValHeight * 0.4;
+            Graphics.DrawString(TrendStr, -1, TrendFont, MakeRect(TrendX, TrendY, Width - TrendX, ScaleDIP(20)), StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TrendColor)));
           end;
 
           // 3. Draw Caption
-          CapBrush := TGPSolidBrush.Create(ColorToARGB(CapColor));
-          try
-            Graphics.DrawString(FCaption, -1, CapFont, MakeRect(0.0, ValHeight * 1.1 + ScaleDIP(Tokens.SpaceXS * 0.5), Width, Height - ValHeight * 1.1), StrFmt, CapBrush);
-          finally
-            CapBrush.Free;
-          end;
+          Graphics.DrawString(FCaption, -1, CapFont, MakeRect(0.0, ValHeight * 1.1 + ScaleDIP(Tokens.SpaceXS * 0.5), Width, Height - ValHeight * 1.1), StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(CapColor)));
         finally
           StrFmt.Free;
         end;
@@ -879,12 +867,10 @@ var
   Tokens: THbTokens;
   RowRect: TGPRectF;
   Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
   Pen: TGPPen;
   FontFamily: TGPFontFamily;
   TitleFont, SubFont, BtnFont: TGPFont;
   StrFmt: TGPStringFormat;
-  TextBrush: TGPSolidBrush;
   AlphaMult: Single;
 begin
   Tokens := GetTokens;
@@ -902,8 +888,7 @@ begin
     // 1. Draw Row Background
     Path := CreateRoundRectPath(RowRect, ScaleDIP(Tokens.RadiusM));
     try
-      Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.SurfaceAlt, Round(255 * AlphaMult)));
-      try Graphics.FillPath(Brush, Path); finally Brush.Free; end;
+      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt, Round(255 * AlphaMult))), Path);
 
       Pen := TGPPen.Create(ColorToARGB(Tokens.Border, Round(255 * AlphaMult)), 1.0);
       try Graphics.DrawPath(Pen, Path); finally Pen.Free; end;
@@ -914,12 +899,7 @@ begin
     // 2. Draw Avatar
     var AvSize := ScaleDIP(Tokens.SpaceXL);
     var AvRect := MakeRect(ScaleDIP(Tokens.SpaceM), (Height - AvSize) * 0.5, AvSize, AvSize);
-    Brush := TGPSolidBrush.Create(ColorToARGB(GetSeedColor(FAvatarSeed), Round(255 * AlphaMult)));
-    try
-      Graphics.FillEllipse(Brush, AvRect);
-    finally
-      Brush.Free;
-    end;
+    Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(GetSeedColor(FAvatarSeed), Round(255 * AlphaMult))), AvRect);
 
     FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
     try
@@ -942,14 +922,10 @@ begin
             else
               AvInk := $FFFFFFFF;
           end;
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(AvInk, Round(255 * AlphaMult)));
-          try
-            var Initial := FTitle;
-            if Initial.Length > 0 then Initial := Initial.Substring(0, 1);
-            Graphics.DrawString(Initial, -1, TitleFont, AvRect, StrFmt, TextBrush);
-          finally
-            TextBrush.Free;
-          end;
+          var Initial := FTitle;
+          if Initial.Length > 0 then Initial := Initial.Substring(0, 1);
+          Graphics.DrawString(Initial, -1, TitleFont, AvRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(AvInk, Round(255 * AlphaMult))));
 
           // 3. Draw Title Text & Badge 1 dynamically measured so they never collide at any DPI
           var ContentX := AvRect.X + AvSize + ScaleDIP(Tokens.SpaceM);
@@ -981,13 +957,9 @@ begin
             MakeRect(0.0, 0.0, MaxTitleW, TitleH), StrFmt, TitleBox);
           var DrawTitleW := Min(MaxTitleW, TitleBox.Width + ScaleDIP(4));
 
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink, Round(255 * AlphaMult)));
-          try
-            Graphics.DrawString(FTitle, Length(FTitle), TitleFont,
-              MakeRect(ContentX, TitleTop, DrawTitleW, TitleH), StrFmt, TextBrush);
-          finally
-            TextBrush.Free;
-          end;
+          Graphics.DrawString(FTitle, Length(FTitle), TitleFont,
+            MakeRect(ContentX, TitleTop, DrawTitleW, TitleH), StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink, Round(255 * AlphaMult))));
 
           // 4. Draw Badge 1 (positioned immediately after measured title width, honoring FBadge1Tone)
           if FBadge1Text <> '' then
@@ -1030,31 +1002,22 @@ begin
             var BadgeRect := MakeRect(BadgeX, TitleTop + (TitleH - BadgeH) * 0.5, BadgeW, BadgeH);
             var BadgePath := CreateRoundRectPath(BadgeRect, ScaleDIP(4));
             try
-              Brush := TGPSolidBrush.Create(ColorToARGB(BadgeBg, Round(BadgeBgAlpha * AlphaMult)));
-              try Graphics.FillPath(Brush, BadgePath); finally Brush.Free; end;
+              Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BadgeBg, Round(BadgeBgAlpha * AlphaMult))), BadgePath);
             finally
               BadgePath.Free;
             end;
 
             StrFmt.SetAlignment(StringAlignmentCenter);
-            TextBrush := TGPSolidBrush.Create(ColorToARGB(BadgeAccent, Round(255 * AlphaMult)));
-            try
-              Graphics.DrawString(FBadge1Text, Length(FBadge1Text), SubFont, BadgeRect, StrFmt, TextBrush);
-            finally
-              TextBrush.Free;
-            end;
+            Graphics.DrawString(FBadge1Text, Length(FBadge1Text), SubFont, BadgeRect, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BadgeAccent, Round(255 * AlphaMult))));
           end;
 
           // 5. Draw Context Subtitle Text
           StrFmt.SetAlignment(StringAlignmentNear);
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted, Round(255 * AlphaMult)));
-          try
-            var SubTop := TitleTop + TitleH + ScaleDIP(4);
-            Graphics.DrawString(FContextText, Length(FContextText), SubFont,
-              MakeRect(ContentX, SubTop, Max(ScaleDIP(80), MaxContentRight - ContentX), ScaleDIP(20)), StrFmt, TextBrush);
-          finally
-            TextBrush.Free;
-          end;
+          var SubTop := TitleTop + TitleH + ScaleDIP(4);
+          Graphics.DrawString(FContextText, Length(FContextText), SubFont,
+            MakeRect(ContentX, SubTop, Max(ScaleDIP(80), MaxContentRight - ContentX), ScaleDIP(20)), StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted, Round(255 * AlphaMult))));
 
           // 6. Draw Right Dual Buttons
           var BtnH := ScaleDIP(26);
@@ -1072,25 +1035,20 @@ begin
           end;
 
           StrFmt.SetAlignment(StringAlignmentCenter);
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Success, Round(255 * AlphaMult)));
-          try Graphics.DrawString(FFreeButtonText, -1, BtnFont, FreeBtnRect, StrFmt, TextBrush); finally TextBrush.Free; end;
+          Graphics.DrawString(FFreeButtonText, -1, BtnFont, FreeBtnRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Success, Round(255 * AlphaMult))));
 
           // Points Button (Solid Gold)
           var PointsPath := CreateRoundRectPath(PointsBtnRect, BtnH * 0.5);
           try
-            Brush := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary, Round(255 * AlphaMult)));
-            try Graphics.FillPath(Brush, PointsPath); finally Brush.Free; end;
+            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary, Round(255 * AlphaMult))), PointsPath);
           finally
             PointsPath.Free;
           end;
 
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.OnPrimary, Round(255 * AlphaMult)));
-          try
-            var PtLabel := Format('%s · %d点', [FPointsButtonText, FPointsCost]);
-            Graphics.DrawString(PtLabel, -1, BtnFont, PointsBtnRect, StrFmt, TextBrush);
-          finally
-            TextBrush.Free;
-          end;
+          var PtLabel := Format('%s · %d点', [FPointsButtonText, FPointsCost]);
+          Graphics.DrawString(PtLabel, -1, BtnFont, PointsBtnRect, StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.OnPrimary, Round(255 * AlphaMult))));
         finally
           StrFmt.Free;
         end;
@@ -1273,10 +1231,8 @@ var
   FontFamily: TGPFontFamily;
   GlyphFont, TitleFont, HintFont, BtnFont: TGPFont;
   StrFmt: TGPStringFormat;
-  TextBrush: TGPSolidBrush;
   BtnRect: TGPRectF;
   BtnPath: TGPGraphicsPath;
-  BtnBrush: TGPSolidBrush;
   GlyphStr: string;
   GlyphCol: TAlphaColor;
 begin
@@ -1308,28 +1264,16 @@ begin
           else
             GlyphCol := Tokens.Primary;
 
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(GlyphCol));
-          try
-            Graphics.DrawString(GlyphStr, -1, GlyphFont, MakeRect(0.0, ScaleDIP(8), Width, ScaleDIP(36)), StrFmt, TextBrush);
-          finally
-            TextBrush.Free;
-          end;
+          Graphics.DrawString(GlyphStr, -1, GlyphFont, MakeRect(0.0, ScaleDIP(8), Width, ScaleDIP(36)), StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(GlyphCol)));
 
           // 2. Draw Title
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.Ink));
-          try
-            Graphics.DrawString(FTitle, -1, TitleFont, MakeRect(0.0, ScaleDIP(46), Width, ScaleDIP(22)), StrFmt, TextBrush);
-          finally
-            TextBrush.Free;
-          end;
+          Graphics.DrawString(FTitle, -1, TitleFont, MakeRect(0.0, ScaleDIP(46), Width, ScaleDIP(22)), StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
 
           // 3. Draw Hint
-          TextBrush := TGPSolidBrush.Create(ColorToARGB(Tokens.InkMuted));
-          try
-            Graphics.DrawString(FHint, -1, HintFont, MakeRect(0.0, ScaleDIP(70), Width, ScaleDIP(20)), StrFmt, TextBrush);
-          finally
-            TextBrush.Free;
-          end;
+          Graphics.DrawString(FHint, -1, HintFont, MakeRect(0.0, ScaleDIP(70), Width, ScaleDIP(20)), StrFmt,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
 
           // 4. Draw Action Button (Soft Pill)
           if FActionCaption <> '' then
@@ -1343,12 +1287,7 @@ begin
               else if FActionHovered then
                 BgCol := Tokens.PrimaryHover;
 
-              BtnBrush := TGPSolidBrush.Create(ColorToARGB(BgCol));
-              try
-                Graphics.FillPath(BtnBrush, BtnPath);
-              finally
-                BtnBrush.Free;
-              end;
+              Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BgCol)), BtnPath);
             finally
               BtnPath.Free;
             end;
@@ -1357,12 +1296,8 @@ begin
             if FActionPressed or FActionHovered then
               TextCol := Tokens.OnPrimary;
 
-            TextBrush := TGPSolidBrush.Create(ColorToARGB(TextCol));
-            try
-              Graphics.DrawString(FActionCaption, -1, BtnFont, BtnRect, StrFmt, TextBrush);
-            finally
-              TextBrush.Free;
-            end;
+            Graphics.DrawString(FActionCaption, -1, BtnFont, BtnRect, StrFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TextCol)));
 
             // Focus ring for accessibility (US-10)
             if Focused then
