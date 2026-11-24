@@ -157,17 +157,18 @@ begin
 
   F := TForm.CreateNew(nil);
   try
+    F.SetBounds(0, 0, 760, 620);
     TabPanel := TPanel.Create(F);
     TabPanel.Parent := F;
-    TabPanel.SetBounds(0, 0, 600, 400);
+    TabPanel.SetBounds(0, 0, 720, 560);
 
     // Form is NOT shown -> all animation controls must hold 0 active scheduler subscriptions!
-    Ring := THbProgressRing.Create(F); Ring.Parent := TabPanel; Ring.Indeterminate := True;
-    Skel := THbSkeleton.Create(F); Skel.Parent := TabPanel; Skel.Animated := True;
-    Glass := THbGlassPanel.Create(F); Glass.Parent := TabPanel; Glass.FadeIn(150);
-    Dot := THbStatusDot.Create(F); Dot.Parent := TabPanel; Dot.Pulse := True;
-    Blk := THbStreamBlock.Create(F); Blk.Parent := TabPanel;
-    Wave := THbVoiceWaveform.Create(F); Wave.Parent := TabPanel; Wave.StartRecording;
+    Ring := THbProgressRing.Create(F); Ring.Parent := TabPanel; Ring.SetBounds(8, 8, 74, 74); Ring.Indeterminate := True;
+    Skel := THbSkeleton.Create(F); Skel.Parent := TabPanel; Skel.SetBounds(96, 8, 160, 20); Skel.Animated := True;
+    Glass := THbGlassPanel.Create(F); Glass.Parent := TabPanel; Glass.SetBounds(270, 8, 160, 80); Glass.FadeIn(150);
+    Dot := THbStatusDot.Create(F); Dot.Parent := TabPanel; Dot.SetBounds(450, 8, 32, 32); Dot.Pulse := True;
+    Blk := THbStreamBlock.Create(F); Blk.Parent := TabPanel; Blk.SetBounds(8, 110, 460, 150);
+    Wave := THbVoiceWaveform.Create(F); Wave.Parent := TabPanel; Wave.SetBounds(8, 280, 560, 120); Wave.StartRecording;
 
     if THbAnimationScheduler.Instance.ActiveCount <> 0 then
     begin
