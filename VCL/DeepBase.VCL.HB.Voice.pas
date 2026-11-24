@@ -32,10 +32,12 @@ uses
   Vcl.ExtCtrls,
   Vcl.StdCtrls,
   DeepBase.HB.Core,
+  DeepBase.HB.PerfTier,
   DeepBase.HB.Touchpoint.Types,
   DeepBase.HB.Touchpoint.Engine,
   DeepBase.HB.Voice.Types,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Terminal;
 
@@ -50,13 +52,15 @@ type
     FIsRecording: Boolean;
     FIsPaused: Boolean;
     FAnimPhase: Single;
-    FTimer: TTimer;
+    FAnimId: Integer;
     FOnFinish: TNotifyEvent;
     FOnCancel: TNotifyEvent;
     procedure SetDurationSec(Value: Integer);
     procedure SetIsRecording(Value: Boolean);
     procedure SetIsPaused(Value: Boolean);
-    procedure OnTimerTick(Sender: TObject);
+    procedure OnAnimTick(ADeltaMs: Double);
+    procedure UpdateAnimSubscription;
+    procedure CMShowingChanged(var Message: TMessage); message CM_SHOWINGCHANGED;
   protected
     procedure Paint; override;
   public
@@ -176,19 +180,41 @@ begin
   FIsRecording := False;
   FIsPaused := False;
   FAnimPhase := 0.0;
+  FAnimId := 0;
   Width := 560;
   Height := 140;
-
-  FTimer := TTimer.Create(Self);
-  FTimer.Interval := 60;
-  FTimer.Enabled := False;
-  FTimer.OnTimer := OnTimerTick;
 end;
 
 destructor THbVoiceWaveform.Destroy;
 begin
-  FTimer.Free;
+  if FAnimId <> 0 then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
   inherited;
+end;
+
+procedure THbVoiceWaveform.CMShowingChanged(var Message: TMessage);
+begin
+  inherited;
+  UpdateAnimSubscription;
+end;
+
+procedure THbVoiceWaveform.UpdateAnimSubscription;
+var
+  ShouldRun: Boolean;
+begin
+  ShouldRun := Showing and (not HandleAllocated or IsWindowVisible(Handle)) and
+    (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
+    THbPerfTier.CanAnimate and FIsRecording and (not FIsPaused);
+  if ShouldRun and (FAnimId = 0) then
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick)
+  else if (not ShouldRun) and (FAnimId <> 0) then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
 end;
 
 procedure THbVoiceWaveform.SetDurationSec(Value: Integer);
@@ -205,7 +231,7 @@ begin
   if FIsRecording <> Value then
   begin
     FIsRecording := Value;
-    FTimer.Enabled := FIsRecording and not FIsPaused;
+    UpdateAnimSubscription;
     Invalidate;
   end;
 end;
@@ -215,16 +241,26 @@ begin
   if FIsPaused <> Value then
   begin
     FIsPaused := Value;
-    FTimer.Enabled := FIsRecording and not FIsPaused;
+    UpdateAnimSubscription;
     Invalidate;
   end;
 end;
 
-procedure THbVoiceWaveform.OnTimerTick(Sender: TObject);
+procedure THbVoiceWaveform.OnAnimTick(ADeltaMs: Double);
 begin
+  if (not Showing) or (HandleAllocated and (not IsWindowVisible(Handle))) then
+  begin
+    if FAnimId <> 0 then
+    begin
+      THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+      FAnimId := 0;
+    end;
+    Exit;
+  end;
+
   if FIsRecording and not FIsPaused then
   begin
-    FAnimPhase := FAnimPhase + 0.15;
+    FAnimPhase := FAnimPhase + 0.15 * (ADeltaMs / 60.0);
     if FAnimPhase > 6.28318 then
       FAnimPhase := FAnimPhase - 6.28318;
     Invalidate;
@@ -268,6 +304,9 @@ var
   BarX, BarH, CenterY: Single;
   TimerStr, PrivacyStr: string;
 begin
+  if FAnimId = 0 then
+    UpdateAnimSubscription;
+
   Tokens := GetTokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try

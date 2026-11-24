@@ -26,11 +26,12 @@ uses
   Vcl.Controls,
   Vcl.Graphics,
   Vcl.Forms,
-  Vcl.ExtCtrls,
   Vcl.Clipbrd,
   DeepBase.HB.Core,
+  DeepBase.HB.PerfTier,
   DeepBase.HB.Terminal.Types,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls;
 
 type
@@ -96,14 +97,16 @@ type
     FThoughtDurationSec: Single;
     FIsThoughtCollapsed: Boolean;
     FHoverThoughtHeader: Boolean;
-    FAnimTimer: TTimer;
+    FAnimId: Integer;
     FAnimPhase: Single;
     procedure SetStage(const Value: THbStreamStage);
     procedure SetThoughtText(const Value: string);
     procedure SetContentText(const Value: string);
     procedure SetThoughtDurationSec(const Value: Single);
     procedure SetIsThoughtCollapsed(const Value: Boolean);
-    procedure OnAnimTimerTick(Sender: TObject);
+    procedure OnAnimTick(ADeltaMs: Double);
+    procedure UpdateAnimSubscription;
+    procedure CMShowingChanged(var Message: TMessage); message CM_SHOWINGCHANGED;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
   protected
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -404,29 +407,62 @@ begin
   FIsThoughtCollapsed := False;
   FHoverThoughtHeader := False;
   FAnimPhase := 0.0;
+  FAnimId := 0;
   Width := 460;
   Height := 160;
-
-  FAnimTimer := TTimer.Create(Self);
-  FAnimTimer.Interval := 60;
-  FAnimTimer.OnTimer := OnAnimTimerTick;
-  FAnimTimer.Enabled := True;
+  UpdateAnimSubscription;
 end;
 
 destructor THbStreamBlock.Destroy;
 begin
-  FAnimTimer.Free;
+  if FAnimId <> 0 then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
   inherited Destroy;
 end;
 
-procedure THbStreamBlock.OnAnimTimerTick(Sender: TObject);
+procedure THbStreamBlock.CMShowingChanged(var Message: TMessage);
 begin
+  inherited;
+  UpdateAnimSubscription;
+end;
+
+procedure THbStreamBlock.UpdateAnimSubscription;
+var
+  ShouldRun: Boolean;
+begin
+  ShouldRun := Showing and (not HandleAllocated or IsWindowVisible(Handle)) and
+    (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
+    THbPerfTier.CanAnimate and (FStage = ssThinking);
+  if ShouldRun and (FAnimId = 0) then
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick)
+  else if (not ShouldRun) and (FAnimId <> 0) then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
+end;
+
+procedure THbStreamBlock.OnAnimTick(ADeltaMs: Double);
+begin
+  if (not Showing) or (HandleAllocated and (not IsWindowVisible(Handle))) then
+  begin
+    if FAnimId <> 0 then
+    begin
+      THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+      FAnimId := 0;
+    end;
+    Exit;
+  end;
+
   if FStage = ssThinking then
   begin
-    FAnimPhase := FAnimPhase + 0.15;
+    FAnimPhase := FAnimPhase + 0.15 * (ADeltaMs / 60.0);
     if FAnimPhase > 6.28 then
-      FAnimPhase := 0.0;
-    FThoughtDurationSec := FThoughtDurationSec + 0.06;
+      FAnimPhase := FAnimPhase - 6.28;
+    FThoughtDurationSec := FThoughtDurationSec + 0.06 * (ADeltaMs / 60.0);
     Invalidate;
   end;
 end;
@@ -437,16 +473,8 @@ begin
   begin
     FStage := Value;
     if FStage in [ssCommitted, ssCompleted, ssError] then
-    begin
       FIsThoughtCollapsed := True;
-      if Assigned(FAnimTimer) then
-        FAnimTimer.Enabled := False;
-    end
-    else if FStage = ssThinking then
-    begin
-      if Assigned(FAnimTimer) then
-        FAnimTimer.Enabled := True;
-    end;
+    UpdateAnimSubscription;
     Invalidate;
   end;
 end;
@@ -503,6 +531,7 @@ begin
       FIsThoughtCollapsed := True;
     end;
   end;
+  UpdateAnimSubscription;
   Invalidate;
 end;
 
@@ -513,6 +542,7 @@ begin
   FThoughtDurationSec := 0.0;
   FStage := ssThinking;
   FIsThoughtCollapsed := False;
+  UpdateAnimSubscription;
   Invalidate;
 end;
 
@@ -553,6 +583,9 @@ var
   PulseAlpha: Byte;
   HeaderTitle: string;
 begin
+  if FAnimId = 0 then
+    UpdateAnimSubscription;
+
   Tokens := GetTokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try

@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   DeepBase.VCL.HB.Status - Token-Driven Status Dot & Indicator for VCL
 
   Version: 1.0 (Delphi 13.1 on Win64)
@@ -27,11 +27,11 @@ uses
   System.Math,
   Vcl.Controls,
   Vcl.Graphics,
-  Vcl.ExtCtrls,
   Vcl.Forms,
   DeepBase.HB.Core,
   DeepBase.HB.PerfTier,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls;
 
 type
@@ -56,7 +56,7 @@ type
     FDotSize: Single;
     FShowLabel: Boolean;
     FCaption: string;
-    FAnimTimer: TTimer;
+    FAnimId: Integer;
     FAnimPhase: Single;
 
     procedure SetStatus(Value: THbStatusDotState);
@@ -64,8 +64,10 @@ type
     procedure SetDotSize(Value: Single);
     procedure SetShowLabel(Value: Boolean);
     procedure SetCaption(const Value: string);
-    procedure OnAnimTimer(Sender: TObject);
+    procedure OnAnimTick(ADeltaMs: Double);
+    procedure UpdateAnimSubscription;
     procedure UpdateTimerState;
+    procedure CMShowingChanged(var Message: TMessage); message CM_SHOWINGCHANGED;
     function GetStatusColor: TAlphaColor;
   protected
     procedure Paint; override;
@@ -106,11 +108,7 @@ begin
   FShowLabel := False;
   FCaption := '';
   FAnimPhase := 0.0;
-
-  FAnimTimer := TTimer.Create(Self);
-  FAnimTimer.Interval := 60;
-  FAnimTimer.OnTimer := OnAnimTimer;
-  FAnimTimer.Enabled := False;
+  FAnimId := 0;
 
   Width := ScalePixels(24);
   Height := ScalePixels(24);
@@ -119,8 +117,34 @@ end;
 
 destructor THbStatusDot.Destroy;
 begin
-  FreeAndNil(FAnimTimer);
+  if FAnimId <> 0 then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
   inherited;
+end;
+
+procedure THbStatusDot.CMShowingChanged(var Message: TMessage);
+begin
+  inherited;
+  UpdateAnimSubscription;
+end;
+
+procedure THbStatusDot.UpdateAnimSubscription;
+var
+  ShouldRun: Boolean;
+begin
+  ShouldRun := Showing and (not HandleAllocated or IsWindowVisible(Handle)) and
+    (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
+    THbPerfTier.CanAnimate and FPulse and (FStatus in [sdDanger, sdWarning, sdSuccess, sdInfo]);
+  if ShouldRun and (FAnimId = 0) then
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick)
+  else if (not ShouldRun) and (FAnimId <> 0) then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
 end;
 
 procedure THbStatusDot.Resize;
@@ -177,13 +201,22 @@ end;
 
 procedure THbStatusDot.UpdateTimerState;
 begin
-  if Assigned(FAnimTimer) then
-    FAnimTimer.Enabled := FPulse and (FStatus in [sdDanger, sdWarning, sdSuccess, sdInfo]) and THbPerfTier.CanAnimate;
+  UpdateAnimSubscription;
 end;
 
-procedure THbStatusDot.OnAnimTimer(Sender: TObject);
+procedure THbStatusDot.OnAnimTick(ADeltaMs: Double);
 begin
-  FAnimPhase := FAnimPhase + 0.08;
+  if (not Showing) or (HandleAllocated and (not IsWindowVisible(Handle))) then
+  begin
+    if FAnimId <> 0 then
+    begin
+      THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+      FAnimId := 0;
+    end;
+    Exit;
+  end;
+
+  FAnimPhase := FAnimPhase + 0.08 * (ADeltaMs / 60.0);
   if FAnimPhase > 2.0 * Pi then
     FAnimPhase := FAnimPhase - 2.0 * Pi;
   Invalidate;
@@ -217,6 +250,9 @@ var
   StrFmt: TGPStringFormat;
   LabelRect: TGPRectF;
 begin
+  if FAnimId = 0 then
+    UpdateAnimSubscription;
+
   Tokens := GetTokens;
   BaseColor := GetStatusColor;
   Graphics := TGPGraphics.Create(Canvas.Handle);

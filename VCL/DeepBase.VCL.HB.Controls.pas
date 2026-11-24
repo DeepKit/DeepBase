@@ -350,13 +350,15 @@ type
     FThickness: Single;
     FIndeterminate: Boolean;
     FShowCaption: Boolean;
-    FAnimTimer: TTimer;
+    FAnimId: Integer;
     FAnimAngle: Single;
     procedure SetPercent(Value: Double);
     procedure SetThickness(Value: Single);
     procedure SetIndeterminate(Value: Boolean);
     procedure SetShowCaption(Value: Boolean);
-    procedure OnAnimTimer(Sender: TObject);
+    procedure OnAnimTick(ADeltaMs: Double);
+    procedure UpdateAnimSubscription;
+    procedure CMShowingChanged(var Message: TMessage); message CM_SHOWINGCHANGED;
   protected
     procedure Paint; override;
   public
@@ -403,11 +405,13 @@ type
   private
     FVariant: THbSkeletonVariant;
     FAnimated: Boolean;
-    FAnimTimer: TTimer;
+    FAnimId: Integer;
     FAnimOffset: Single;
     procedure SetVariant(Value: THbSkeletonVariant);
     procedure SetAnimated(Value: Boolean);
-    procedure OnAnimTimer(Sender: TObject);
+    procedure OnAnimTick(ADeltaMs: Double);
+    procedure UpdateAnimSubscription;
+    procedure CMShowingChanged(var Message: TMessage); message CM_SHOWINGCHANGED;
   protected
     procedure Paint; override;
   public
@@ -2118,17 +2122,40 @@ begin
   FIndeterminate := False;
   FShowCaption := True;
   FAnimAngle := 0.0;
-  FAnimTimer := TTimer.Create(Self);
-  FAnimTimer.Interval := 60;
-  FAnimTimer.OnTimer := OnAnimTimer;
-  FAnimTimer.Enabled := False;
+  FAnimId := 0;
   SetBounds(0, 0, ScalePixels(74), ScalePixels(74));
 end;
 
 destructor THbProgressRing.Destroy;
 begin
-  FreeAndNil(FAnimTimer);
+  if FAnimId <> 0 then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
   inherited;
+end;
+
+procedure THbProgressRing.CMShowingChanged(var Message: TMessage);
+begin
+  inherited;
+  UpdateAnimSubscription;
+end;
+
+procedure THbProgressRing.UpdateAnimSubscription;
+var
+  ShouldRun: Boolean;
+begin
+  ShouldRun := Showing and (not HandleAllocated or IsWindowVisible(Handle)) and
+    (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
+    THbPerfTier.CanAnimate and FIndeterminate;
+  if ShouldRun and (FAnimId = 0) then
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick)
+  else if (not ShouldRun) and (FAnimId <> 0) then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
 end;
 
 procedure THbProgressRing.SetPercent(Value: Double);
@@ -2154,7 +2181,7 @@ begin
   if FIndeterminate <> Value then
   begin
     FIndeterminate := Value;
-    FAnimTimer.Enabled := FIndeterminate;
+    UpdateAnimSubscription;
     Invalidate;
   end;
 end;
@@ -2168,9 +2195,19 @@ begin
   end;
 end;
 
-procedure THbProgressRing.OnAnimTimer(Sender: TObject);
+procedure THbProgressRing.OnAnimTick(ADeltaMs: Double);
 begin
-  FAnimAngle := FAnimAngle + 16.0;
+  if (not Showing) or (HandleAllocated and (not IsWindowVisible(Handle))) then
+  begin
+    if FAnimId <> 0 then
+    begin
+      THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+      FAnimId := 0;
+    end;
+    Exit;
+  end;
+
+  FAnimAngle := FAnimAngle + 16.0 * (ADeltaMs / 60.0);
   if FAnimAngle >= 360.0 then
     FAnimAngle := FAnimAngle - 360.0;
   Invalidate;
@@ -2188,6 +2225,9 @@ var
   StrFmt: TGPStringFormat;
   TextBrush: TGPSolidBrush;
 begin
+  if FAnimId = 0 then
+    UpdateAnimSubscription;
+
   Tokens := GetTokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try
@@ -2451,17 +2491,41 @@ begin
   FVariant := skLine;
   FAnimated := True;
   FAnimOffset := 0.0;
-  FAnimTimer := TTimer.Create(Self);
-  FAnimTimer.Interval := 60;
-  FAnimTimer.OnTimer := OnAnimTimer;
-  FAnimTimer.Enabled := FAnimated and THbPerfTier.CanAnimate;
+  FAnimId := 0;
   SetBounds(0, 0, ScalePixels(160), ScalePixels(14));
+  UpdateAnimSubscription;
 end;
 
 destructor THbSkeleton.Destroy;
 begin
-  FreeAndNil(FAnimTimer);
+  if FAnimId <> 0 then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
   inherited;
+end;
+
+procedure THbSkeleton.CMShowingChanged(var Message: TMessage);
+begin
+  inherited;
+  UpdateAnimSubscription;
+end;
+
+procedure THbSkeleton.UpdateAnimSubscription;
+var
+  ShouldRun: Boolean;
+begin
+  ShouldRun := Showing and (not HandleAllocated or IsWindowVisible(Handle)) and
+    (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
+    THbPerfTier.CanAnimate and FAnimated;
+  if ShouldRun and (FAnimId = 0) then
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick)
+  else if (not ShouldRun) and (FAnimId <> 0) then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
 end;
 
 procedure THbSkeleton.SetVariant(Value: THbSkeletonVariant);
@@ -2478,14 +2542,24 @@ begin
   if FAnimated <> Value then
   begin
     FAnimated := Value;
-    FAnimTimer.Enabled := FAnimated and THbPerfTier.CanAnimate;
+    UpdateAnimSubscription;
     Invalidate;
   end;
 end;
 
-procedure THbSkeleton.OnAnimTimer(Sender: TObject);
+procedure THbSkeleton.OnAnimTick(ADeltaMs: Double);
 begin
-  FAnimOffset := FAnimOffset + 0.08;
+  if (not Showing) or (HandleAllocated and (not IsWindowVisible(Handle))) then
+  begin
+    if FAnimId <> 0 then
+    begin
+      THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+      FAnimId := 0;
+    end;
+    Exit;
+  end;
+
+  FAnimOffset := FAnimOffset + 0.08 * (ADeltaMs / 60.0);
   if FAnimOffset > 1.5 then
     FAnimOffset := -0.5;
   Invalidate;
@@ -2500,6 +2574,9 @@ var
   Path: TGPGraphicsPath;
   Brush: TGPSolidBrush;
 begin
+  if FAnimId = 0 then
+    UpdateAnimSubscription;
+
   Tokens := GetTokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try

@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   DeepBase.VCL.HB.Glass - Windows 11 Fluent Acrylic / Frosted Glass Panel for VCL
 
   Version: 1.0 (Delphi 13.1 on Win64)
@@ -28,11 +28,11 @@ uses
   System.Math,
   Vcl.Controls,
   Vcl.Graphics,
-  Vcl.ExtCtrls,
   Vcl.Forms,
   DeepBase.HB.Core,
   DeepBase.HB.PerfTier,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls;
 
 type
@@ -49,7 +49,8 @@ type
     FDropShadow: Boolean;
     FRadius: Single;
     FOpacity: Single;
-    FAnimTimer: TTimer;
+    FAnimId: Integer;
+    FFading: Boolean;
     FTargetOpacity: Single;
     FAnimStep: Single;
 
@@ -57,7 +58,9 @@ type
     procedure SetDropShadow(Value: Boolean);
     procedure SetRadius(Value: Single);
     procedure SetOpacity(Value: Single);
-    procedure OnAnimTimer(Sender: TObject);
+    procedure OnAnimTick(ADeltaMs: Double);
+    procedure UpdateAnimSubscription;
+    procedure CMShowingChanged(var Message: TMessage); message CM_SHOWINGCHANGED;
     function GetShadowOffset: Single;
   protected
     procedure Paint; override;
@@ -104,11 +107,8 @@ begin
   FOpacity := 1.0;
   FTargetOpacity := 1.0;
   FAnimStep := 0.0;
-
-  FAnimTimer := TTimer.Create(Self);
-  FAnimTimer.Interval := 30;
-  FAnimTimer.OnTimer := OnAnimTimer;
-  FAnimTimer.Enabled := False;
+  FAnimId := 0;
+  FFading := False;
 
   Width := ScalePixels(240);
   Height := ScalePixels(160);
@@ -117,8 +117,34 @@ end;
 
 destructor THbGlassPanel.Destroy;
 begin
-  FreeAndNil(FAnimTimer);
+  if FAnimId <> 0 then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
   inherited;
+end;
+
+procedure THbGlassPanel.CMShowingChanged(var Message: TMessage);
+begin
+  inherited;
+  UpdateAnimSubscription;
+end;
+
+procedure THbGlassPanel.UpdateAnimSubscription;
+var
+  ShouldRun: Boolean;
+begin
+  ShouldRun := Showing and (not HandleAllocated or IsWindowVisible(Handle)) and
+    (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
+    THbPerfTier.CanAnimate and FFading;
+  if ShouldRun and (FAnimId = 0) then
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick)
+  else if (not ShouldRun) and (FAnimId <> 0) then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+    FAnimId := 0;
+  end;
 end;
 
 procedure THbGlassPanel.Resize;
@@ -188,7 +214,8 @@ begin
   begin
     FOpacity := 1.0;
     FTargetOpacity := 1.0;
-    FAnimTimer.Enabled := False;
+    FFading := False;
+    UpdateAnimSubscription;
     Invalidate;
     Exit;
   end;
@@ -197,7 +224,8 @@ begin
   FTargetOpacity := 1.0;
   Steps := Max(1, ADurationMs div 30);
   FAnimStep := 1.0 / Steps;
-  FAnimTimer.Enabled := True;
+  FFading := True;
+  UpdateAnimSubscription;
   Invalidate;
 end;
 
@@ -209,7 +237,8 @@ begin
   begin
     FOpacity := 0.0;
     FTargetOpacity := 0.0;
-    FAnimTimer.Enabled := False;
+    FFading := False;
+    UpdateAnimSubscription;
     Invalidate;
     Exit;
   end;
@@ -217,22 +246,35 @@ begin
   FTargetOpacity := 0.0;
   Steps := Max(1, ADurationMs div 30);
   FAnimStep := -1.0 / Steps;
-  FAnimTimer.Enabled := True;
+  FFading := True;
+  UpdateAnimSubscription;
   Invalidate;
 end;
 
-procedure THbGlassPanel.OnAnimTimer(Sender: TObject);
+procedure THbGlassPanel.OnAnimTick(ADeltaMs: Double);
 begin
-  FOpacity := FOpacity + FAnimStep;
+  if (not Showing) or (HandleAllocated and (not IsWindowVisible(Handle))) then
+  begin
+    if FAnimId <> 0 then
+    begin
+      THbAnimationScheduler.Instance.Unsubscribe(FAnimId);
+      FAnimId := 0;
+    end;
+    Exit;
+  end;
+
+  FOpacity := FOpacity + FAnimStep * (ADeltaMs / 30.0);
   if (FAnimStep > 0) and (FOpacity >= FTargetOpacity) then
   begin
     FOpacity := FTargetOpacity;
-    FAnimTimer.Enabled := False;
+    FFading := False;
+    UpdateAnimSubscription;
   end
   else if (FAnimStep < 0) and (FOpacity <= FTargetOpacity) then
   begin
     FOpacity := FTargetOpacity;
-    FAnimTimer.Enabled := False;
+    FFading := False;
+    UpdateAnimSubscription;
   end;
   Invalidate;
 end;
@@ -250,6 +292,9 @@ var
   ShadowAlpha, SurfaceAlpha: Byte;
   IsDarkTheme: Boolean;
 begin
+  if FAnimId = 0 then
+    UpdateAnimSubscription;
+
   Tokens := GetTokens;
   IsDarkTheme := RelativeLuminance(Tokens.Surface) < 0.5;
   Graphics := TGPGraphics.Create(Canvas.Handle);
