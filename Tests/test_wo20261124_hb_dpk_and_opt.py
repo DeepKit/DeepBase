@@ -86,7 +86,7 @@ def test_wp1_msbuild_win64_package_chain() -> None:
                     f"-U{u_path}", f"-I{u_path}", f"-R{u_path}",
                     f"-NS{ns}", str(dst_dpk),
                 ]
-                cp = subprocess.run(cmd, cwd=str(tmp), capture_output=True, text=True, timeout=240)
+                cp = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=240)
                 assert cp.returncode == 0, f"{dpk_name} compile failed:\n{cp.stdout[-1500:]}\n{cp.stderr[-500:]}"
                 for u in ("DeepBase.HB.StyleResolver", "DeepBase.HB.ViewportEngine", "DeepBase.VCL.HB.RenderInfra", "DeepBase.VCL.HB.GraphicControl"):
                     assert f"W1033 Unit '{u}'" not in cp.stdout, f"Implicit import W1033 for {u} in {dpk_name}"
