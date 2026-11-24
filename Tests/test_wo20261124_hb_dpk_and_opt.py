@@ -63,7 +63,9 @@ def test_wp1_msbuild_win64_package_chain() -> None:
             dcp = tmp / "dcp"
             bpl = tmp / "bpl"
             dcu.mkdir(); dcp.mkdir(); bpl.mkdir()
-            u_path = ";".join([str(dcp), str(dcu), *u_dirs])
+            for res_file in (*REPO_ROOT.glob("DeepBase*.res"), *REPO_ROOT.glob("DeepBase*.otares")):
+                shutil.copy2(res_file, tmp / res_file.name)
+            u_path = ";".join([str(dcp), str(dcu), str(REPO_ROOT), *u_dirs])
             ns = "Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell"
             for dpk_name in ("DeepBaseCore.dpk", "DeepBaseServices.dpk", "DeepBaseLLM.dpk", "DeepBaseFeatures.dpk", "DeepBaseVCL.dpk"):
                 src_dpk = (CAND_ROOT / dpk_name) if (CAND_ROOT / dpk_name).is_file() else (REPO_ROOT / dpk_name)
