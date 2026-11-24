@@ -34,6 +34,7 @@ uses
   DeepBase.HB.DataState.Types,
   DeepBase.HB.State.Storage,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls;
 
 type
@@ -88,8 +89,8 @@ type
     FLblBatchStats: TLabel;
     FBtnSelectAll: THbButton;
     FBatchActionButtons: TList<THbButton>;
-    FSearchDebounceTimer: TTimer;
-    FSummaryHoverTimer: TTimer;
+    FSearchDebounceAnimId: Integer;
+    FSummaryHoverAnimId: Integer;
     FHoveredRowIndex: Integer;
     FHFontNorm: HFONT;
     FHFontBold: HFONT;
@@ -138,8 +139,10 @@ type
     procedure ApplyCommittedFocus(AIndex: Integer; const AItemId: string);
     function GetInReplaceTransaction: Boolean;
 
-    procedure OnSearchDebounceTimer(Sender: TObject);
-    procedure OnSummaryHoverTimer(Sender: TObject);
+    procedure CancelSearchDebounce;
+    procedure CancelSummaryHover;
+    procedure OnSearchDebounceTick(ADeltaMs: Double);
+    procedure OnSummaryHoverTick(ADeltaMs: Double);
     procedure OnBatchButtonClick(Sender: TObject);
     procedure OnSelectAllClick(Sender: TObject);
     procedure UpdateScrollBars;
@@ -305,6 +308,8 @@ begin
   FSearchFilterLower := '';
   FFocusedIndex := -1;
   FHoveredRowIndex := -1;
+  FSearchDebounceAnimId := 0;
+  FSummaryHoverAnimId := 0;
 
   FItems := TList<THbVirtualListItem>.Create;
   FFilteredIndices := TList<Integer>.Create;
@@ -377,16 +382,6 @@ begin
 
   RebuildBatchBarButtons;
 
-  FSearchDebounceTimer := TTimer.Create(Self);
-  FSearchDebounceTimer.Interval := 100;
-  FSearchDebounceTimer.Enabled := False;
-  FSearchDebounceTimer.OnTimer := OnSearchDebounceTimer;
-
-  FSummaryHoverTimer := TTimer.Create(Self);
-  FSummaryHoverTimer.Interval := 400; // 400ms default summary popup delay (US-03)
-  FSummaryHoverTimer.Enabled := False;
-  FSummaryHoverTimer.OnTimer := OnSummaryHoverTimer;
-
   FHFontNorm := 0;
   FHFontBold := 0;
   FHFontSmall := 0;
@@ -410,8 +405,8 @@ end;
 destructor THbVirtualList.Destroy;
 begin
   ReleaseGdiResources;
-  FreeAndNil(FSummaryHoverTimer);
-  FreeAndNil(FSearchDebounceTimer);
+  CancelSummaryHover;
+  CancelSearchDebounce;
   FBatchActionButtons.Free;
   FDefaultItemActions.Free;
   FBatchActions.Free;
@@ -427,6 +422,24 @@ begin
     FreeAndNil(FSelectionManager);
 
   inherited;
+end;
+
+procedure THbVirtualList.CancelSearchDebounce;
+begin
+  if FSearchDebounceAnimId <> 0 then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FSearchDebounceAnimId);
+    FSearchDebounceAnimId := 0;
+  end;
+end;
+
+procedure THbVirtualList.CancelSummaryHover;
+begin
+  if FSummaryHoverAnimId <> 0 then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FSummaryHoverAnimId);
+    FSummaryHoverAnimId := 0;
+  end;
 end;
 
 procedure THbVirtualList.EnsureGdiResources;
@@ -882,8 +895,7 @@ begin
   begin
     FSearchFilter := Value;
     FSearchFilterLower := LowerCase(Trim(Value));
-    if Assigned(FSearchDebounceTimer) then
-      FSearchDebounceTimer.Enabled := False;
+    CancelSearchDebounce;
     RebuildFilteredIndices;
     UpdateScrollBars;
     UpdateBatchBar;
@@ -1225,21 +1237,21 @@ begin
     FSelectionManager.ClearFocus;
 end;
 
-procedure THbVirtualList.OnSearchDebounceTimer(Sender: TObject);
+procedure THbVirtualList.OnSearchDebounceTick(ADeltaMs: Double);
 begin
-  FSearchDebounceTimer.Enabled := False;
+  CancelSearchDebounce;
   RebuildFilteredIndices;
   UpdateScrollBars;
   UpdateBatchBar;
   Invalidate;
 end;
 
-procedure THbVirtualList.OnSummaryHoverTimer(Sender: TObject);
+procedure THbVirtualList.OnSummaryHoverTick(ADeltaMs: Double);
 var
   Item: THbVirtualListItem;
   PopupText: string;
 begin
-  FSummaryHoverTimer.Enabled := False;
+  CancelSummaryHover;
   if (FHoveredRowIndex >= 0) and GetItem(FHoveredRowIndex, Item) then
   begin
     PopupText := Item.Title + #13#10 + Item.SummaryLine1;
@@ -1435,7 +1447,7 @@ end;
 procedure THbVirtualList.CMMouseLeave(var Message: TMessage);
 begin
   inherited;
-  FSummaryHoverTimer.Enabled := False;
+  CancelSummaryHover;
   FHoveredRowIndex := -1;
 end;
 
@@ -1569,7 +1581,7 @@ begin
 
   if Y < TopOffset then
   begin
-    FSummaryHoverTimer.Enabled := False;
+    CancelSummaryHover;
     FHoveredRowIndex := -1;
     Exit;
   end;
@@ -1581,14 +1593,13 @@ begin
     if FHoveredRowIndex <> ClickedIdx then
     begin
       FHoveredRowIndex := ClickedIdx;
-      FSummaryHoverTimer.Enabled := False;
-      FSummaryHoverTimer.Interval := 400; // 400ms delay
-      FSummaryHoverTimer.Enabled := True;
+      CancelSummaryHover;
+      FSummaryHoverAnimId := THbAnimationScheduler.Instance.Subscribe(OnSummaryHoverTick, 400.0);
     end;
   end
   else
   begin
-    FSummaryHoverTimer.Enabled := False;
+    CancelSummaryHover;
     FHoveredRowIndex := -1;
   end;
 end;

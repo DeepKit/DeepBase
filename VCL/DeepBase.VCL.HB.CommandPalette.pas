@@ -37,6 +37,7 @@ uses
   DeepBase.HB.Touchpoint.Types,
   DeepBase.HB.Touchpoint.Engine,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls;
 
 type
@@ -62,13 +63,14 @@ type
     FPnlSearchBox: TPanel;
     FEdtSearch: TEdit;
     FLblHint: TLabel;
-    FSearchDebounceTimer: TTimer;
+    FSearchDebounceAnimId: Integer;
 
     procedure SetSearchText(const Value: string);
     function GetFilteredCount: Integer;
     procedure RebuildFilteredList;
     function MatchFuzzy(const AQuery, ATarget: string): Boolean;
-    procedure OnSearchDebounceTimer(Sender: TObject);
+    procedure CancelSearchDebounce;
+    procedure OnSearchDebounceTick(ADeltaMs: Double);
     procedure OnSearchChange(Sender: TObject);
     procedure OnSearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure SyncThemeColors;
@@ -132,6 +134,7 @@ begin
   FMaxVisibleItems := 8;
   FSelectedIndex := 0;
   FSearchText := '';
+  FSearchDebounceAnimId := 0;
   FItems := TList<THbCommandItem>.Create;
   FFilteredIndices := TList<Integer>.Create;
   FProviders := TList<IHbCommandProvider>.Create;
@@ -169,11 +172,6 @@ begin
   FEdtSearch.OnChange := OnSearchChange;
   FEdtSearch.OnKeyDown := OnSearchKeyDown;
   FEdtSearch.Parent := FPnlSearchBox;
-
-  FSearchDebounceTimer := TTimer.Create(Self);
-  FSearchDebounceTimer.Interval := 80;
-  FSearchDebounceTimer.Enabled := False;
-  FSearchDebounceTimer.OnTimer := OnSearchDebounceTimer;
 
   UpdateDpiMetrics(GetControlPPI);
   SyncThemeColors;
@@ -242,11 +240,20 @@ end;
 
 destructor THbCommandPalette.Destroy;
 begin
-  FreeAndNil(FSearchDebounceTimer);
+  CancelSearchDebounce;
   FItems.Free;
   FFilteredIndices.Free;
   FProviders.Free;
   inherited;
+end;
+
+procedure THbCommandPalette.CancelSearchDebounce;
+begin
+  if FSearchDebounceAnimId <> 0 then
+  begin
+    THbAnimationScheduler.Instance.Unsubscribe(FSearchDebounceAnimId);
+    FSearchDebounceAnimId := 0;
+  end;
 end;
 
 procedure THbCommandPalette.Resize;
@@ -328,16 +335,15 @@ begin
   if FSearchText <> Value then
   begin
     FSearchText := Value;
-    if Assigned(FSearchDebounceTimer) then
-      FSearchDebounceTimer.Enabled := False;
+    CancelSearchDebounce;
     RebuildFilteredList;
     Invalidate;
   end;
 end;
 
-procedure THbCommandPalette.OnSearchDebounceTimer(Sender: TObject);
+procedure THbCommandPalette.OnSearchDebounceTick(ADeltaMs: Double);
 begin
-  FSearchDebounceTimer.Enabled := False;
+  CancelSearchDebounce;
   RebuildFilteredList;
   Invalidate;
 end;
@@ -347,16 +353,8 @@ begin
   if FSearchText <> FEdtSearch.Text then
   begin
     FSearchText := FEdtSearch.Text;
-    if Assigned(FSearchDebounceTimer) then
-    begin
-      FSearchDebounceTimer.Enabled := False;
-      FSearchDebounceTimer.Enabled := True;
-    end
-    else
-    begin
-      RebuildFilteredList;
-      Invalidate;
-    end;
+    CancelSearchDebounce;
+    FSearchDebounceAnimId := THbAnimationScheduler.Instance.Subscribe(OnSearchDebounceTick, 80.0);
   end;
 end;
 

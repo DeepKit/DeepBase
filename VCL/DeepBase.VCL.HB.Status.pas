@@ -139,7 +139,7 @@ begin
     (not (csDesigning in ComponentState)) and (not (csDestroying in ComponentState)) and
     THbPerfTier.CanAnimate and FPulse and (FStatus in [sdDanger, sdWarning, sdSuccess, sdInfo]);
   if ShouldRun and (FAnimId = 0) then
-    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick)
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick, 60.0)
   else if (not ShouldRun) and (FAnimId <> 0) then
   begin
     THbAnimationScheduler.Instance.Unsubscribe(FAnimId);

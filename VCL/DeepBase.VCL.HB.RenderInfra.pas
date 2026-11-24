@@ -25,6 +25,8 @@ type
     Id: Integer;
     Callback: THbAnimTickProc;
     Alive: Boolean;
+    IntervalMs: Double;
+    AccumMs: Double;
   end;
 
   THbAnimationScheduler = class
@@ -38,18 +40,20 @@ type
     FLastTickSw: TStopwatch;
     procedure OnTimerTick(Sender: TObject);
     procedure CompactDeadSlots;
+    procedure UpdateTimerInterval;
   public
     constructor Create;
     destructor Destroy; override;
     class function Instance: THbAnimationScheduler; static;
     class procedure ReleaseInstance; static;
 
-    function Subscribe(const ACallback: THbAnimTickProc): Integer;
+    function Subscribe(const ACallback: THbAnimTickProc; AIntervalMs: Double = 0.0): Integer;
     procedure Unsubscribe(AHandleId: Integer);
     procedure ClearAll;
     procedure StepForTest(ARawDeltaMs: Double);
     function ActiveCount: Integer;
     function IsRunning: Boolean;
+    function CurrentIntervalMs: Integer;
   end;
 
   THbGdiPlusScratchpad = class
@@ -163,6 +167,40 @@ begin
   end;
 end;
 
+procedure THbAnimationScheduler.UpdateTimerInterval;
+var
+  I, TargetInt: Integer;
+  HasAlive: Boolean;
+  MinMs: Double;
+  Slot: THbAnimSlot;
+begin
+  HasAlive := False;
+  MinMs := 50.0;
+  for I := 0 to FSlots.Count - 1 do
+  begin
+    Slot := FSlots[I];
+    if Slot.Alive then
+    begin
+      HasAlive := True;
+      if Slot.IntervalMs <= 0.0 then
+        MinMs := 16.0
+      else
+        MinMs := Min(MinMs, Slot.IntervalMs);
+    end;
+  end;
+
+  if not HasAlive then
+  begin
+    if FTimer <> nil then
+      FTimer.Enabled := False;
+    Exit;
+  end;
+
+  TargetInt := EnsureRange(Round(MinMs), 16, 50);
+  if (FTimer <> nil) and (FTimer.Interval <> TargetInt) then
+    FTimer.Interval := TargetInt;
+end;
+
 function THbAnimationScheduler.ActiveCount: Integer;
 var
   I: Integer;
@@ -180,7 +218,15 @@ begin
   Result := (FTimer <> nil) and FTimer.Enabled;
 end;
 
-function THbAnimationScheduler.Subscribe(const ACallback: THbAnimTickProc): Integer;
+function THbAnimationScheduler.CurrentIntervalMs: Integer;
+begin
+  if FTimer <> nil then
+    Result := FTimer.Interval
+  else
+    Result := 16;
+end;
+
+function THbAnimationScheduler.Subscribe(const ACallback: THbAnimTickProc; AIntervalMs: Double): Integer;
 var
   Slot: THbAnimSlot;
 begin
@@ -194,8 +240,11 @@ begin
   Slot.Id := Result;
   Slot.Callback := ACallback;
   Slot.Alive := True;
+  Slot.IntervalMs := Max(0.0, AIntervalMs);
+  Slot.AccumMs := 0.0;
   FSlots.Add(Slot);
 
+  UpdateTimerInterval;
   if (FTimer <> nil) and (not FTimer.Enabled) then
   begin
     FLastTickSw := TStopwatch.StartNew;
@@ -227,8 +276,7 @@ begin
   if FDispatchDepth = 0 then
     CompactDeadSlots;
 
-  if (ActiveCount = 0) and (FTimer <> nil) then
-    FTimer.Enabled := False;
+  UpdateTimerInterval;
 end;
 
 procedure THbAnimationScheduler.ClearAll;
@@ -249,13 +297,12 @@ begin
       FSlots[I] := Slot;
     end;
   end;
-  if FTimer <> nil then
-    FTimer.Enabled := False;
+  UpdateTimerInterval;
 end;
 
 procedure THbAnimationScheduler.StepForTest(ARawDeltaMs: Double);
 var
-  DeltaMs: Double;
+  DeltaMs, FireDelta: Double;
   I, CountSnapshot: Integer;
   Slot: THbAnimSlot;
 begin
@@ -271,15 +318,30 @@ begin
         Break;
       Slot := FSlots[I];
       if Slot.Alive and Assigned(Slot.Callback) then
-        Slot.Callback(DeltaMs);
+      begin
+        if Slot.IntervalMs <= 0.0 then
+          Slot.Callback(DeltaMs)
+        else
+        begin
+          Slot.AccumMs := Slot.AccumMs + DeltaMs;
+          if Slot.AccumMs >= Slot.IntervalMs then
+          begin
+            FireDelta := Slot.AccumMs;
+            Slot.AccumMs := 0.0;
+            FSlots[I] := Slot;
+            Slot.Callback(FireDelta);
+          end
+          else
+            FSlots[I] := Slot;
+        end;
+      end;
     end;
   finally
     Dec(FDispatchDepth);
     if FDispatchDepth = 0 then
     begin
       CompactDeadSlots;
-      if (ActiveCount = 0) and (FTimer <> nil) then
-        FTimer.Enabled := False;
+      UpdateTimerInterval;
     end;
   end;
 end;
