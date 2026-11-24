@@ -7,7 +7,7 @@
                - Semantic text roles (Body, Heading, Subheading, Caption, Muted)
                - AutoSize, WordWrap, Multi-line, Alignment & Layout
                - High-DPI scaling & smooth ClearType / Anti-Aliased GDI+ rendering
-               - Zero flicker & WM_HB_THEME_CHANGED real-time broadcast update
+               - Zero-HWND THbGraphicControl + transparent parent DC rendering
   ============================================================================ }
 
 unit DeepBase.VCL.HB.Text;
@@ -32,6 +32,7 @@ uses
   DeepBase.HB.Core,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.RenderInfra,
+  DeepBase.VCL.HB.GraphicControl,
   DeepBase.VCL.HB.Controls;
 
 type
@@ -76,9 +77,9 @@ type
   );
 
   /// <summary>
-  /// THbText: Modern token-driven typography label component for VCL.
+  /// THbText: Modern token-driven typography label component for VCL (Zero-HWND).
   /// </summary>
-  THbText = class(THbCustomControl)
+  THbText = class(THbGraphicControl)
   private
     FCaption: string;
     FWordWrap: Boolean;
@@ -151,7 +152,7 @@ implementation
 constructor THbText.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  ControlStyle := ControlStyle - [csAcceptsControls] + [csOpaque];
+  ControlStyle := ControlStyle - [csOpaque];
   FCaption := 'HbText';
   FWordWrap := False;
   FAlignment := taLeftJustify;
@@ -165,7 +166,6 @@ begin
 
   Width := ScalePixels(80);
   Height := ScalePixels(24);
-  DoubleBuffered := True;
 end;
 
 procedure THbText.Loaded;
@@ -354,56 +354,32 @@ end;
 
 procedure THbText.AdjustBoundsForText;
 var
-  Graphics: TGPGraphics;
-  FontFamily: TGPFontFamily;
-  Font: TGPFont;
-  StrFmt: TGPStringFormat;
   Tokens: THbTokens;
-  BoundRect: TGPRectF;
-  LayoutWidth: Single;
+  LayoutWidth: Integer;
+  FontStyleMask: Integer;
+  Sz: TSize;
 begin
-  if (FCaption = '') or not HandleAllocated then
+  if FCaption = '' then
     Exit;
 
   Tokens := GetTokens;
-  Graphics := TGPGraphics.Create(Canvas.Handle);
-  try
-    Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-    Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+  if FWordWrap and (Width > 0) then
+    LayoutWidth := Width
+  else
+    LayoutWidth := 0;
 
-    FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
-    try
-      Font := TGPFont.Create(FontFamily, ScaleDIP(GetEffectiveFontSize), GetEffectiveFontStyle, UnitPixel);
-      try
-        StrFmt := TGPStringFormat.Create;
-        try
-          if FWordWrap and (Width > 0) then
-            LayoutWidth := Width
-          else
-            LayoutWidth := 0;
+  FontStyleMask := 0;
+  if (GetEffectiveFontStyle and FontStyleBold) <> 0 then
+    FontStyleMask := FontStyleMask or 1;
 
-          if not FWordWrap then
-            StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+  Sz := THbTextMeasureCache.MeasureText(0, FCaption, Tokens.FontFamily,
+    ScaleDIP(GetEffectiveFontSize), FontStyleMask, LayoutWidth, FWordWrap);
 
-          Graphics.MeasureString(FCaption, Length(FCaption), Font, MakePoint(0.0, 0.0), StrFmt, BoundRect);
-
-          if FWordWrap and (LayoutWidth > 0) then
-            SetBounds(Left, Top, Width, Max(ScalePixels(20), Ceil(BoundRect.Height) + ScalePixels(4)))
-          else
-            SetBounds(Left, Top, Max(ScalePixels(20), Ceil(BoundRect.Width) + ScalePixels(4)),
-                              Max(ScalePixels(18), Ceil(BoundRect.Height) + ScalePixels(4)));
-        finally
-          StrFmt.Free;
-        end;
-      finally
-        Font.Free;
-      end;
-    finally
-      FontFamily.Free;
-    end;
-  finally
-    Graphics.Free;
-  end;
+  if FWordWrap and (LayoutWidth > 0) then
+    SetBounds(Left, Top, Width, Max(ScalePixels(20), Sz.cy + ScalePixels(4)))
+  else
+    SetBounds(Left, Top, Max(ScalePixels(20), Sz.cx + ScalePixels(4)),
+                      Max(ScalePixels(18), Sz.cy + ScalePixels(4)));
 end;
 
 procedure THbText.Paint;
@@ -416,16 +392,15 @@ var
   DrawRect: TGPRectF;
   FmtFlags: Integer;
 begin
+  inherited Paint;
+  if FCaption = '' then
+    Exit;
+
   Tokens := GetTokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-
-    EraseBackground(Graphics);
-
-    if FCaption = '' then
-      Exit;
 
     FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
     try

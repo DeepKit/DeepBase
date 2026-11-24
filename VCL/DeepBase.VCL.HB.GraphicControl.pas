@@ -5,6 +5,8 @@ interface
 uses
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -17,7 +19,8 @@ uses
   DeepBase.HB.Core,
   DeepBase.HB.Lifecycle,
   DeepBase.HB.Touchpoint.Types,
-  DeepBase.VCL.HB.Controls;
+  DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra;
 
 type
   THbGraphicControl = class(TGraphicControl, IHbTouchpoint)
@@ -30,11 +33,16 @@ type
     procedure CMMouseEnter(var Message: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
   protected
+    procedure SetParent(AParent: TWinControl); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure RelayoutMetrics(ANewPPI: Integer); virtual;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure Paint; override;
+    function GetTokens: THbTokens;
+    function GetControlPPI: Integer;
+    function CreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
+    procedure EraseBackground(AGraphics: TGPGraphics);
     property IsHovered: Boolean read FIsHovered;
     property IsPressed: Boolean read FIsPressed;
     property CurrentControlPPI: Integer read FCurrentPPI;
@@ -82,6 +90,13 @@ begin
   inherited Destroy;
 end;
 
+procedure THbGraphicControl.SetParent(AParent: TWinControl);
+begin
+  inherited SetParent(AParent);
+  if (AParent <> nil) and (AParent.CurrentPPI > 0) then
+    FCurrentPPI := AParent.CurrentPPI;
+end;
+
 procedure THbGraphicControl.OnThemeChanged(Sender: TObject);
 begin
   Invalidate;
@@ -120,6 +135,29 @@ begin
     FIsPressed := False;
     Invalidate;
   end;
+end;
+
+function THbGraphicControl.GetTokens: THbTokens;
+begin
+  Result := THbTheme.Tokens;
+end;
+
+function THbGraphicControl.GetControlPPI: Integer;
+begin
+  if FCurrentPPI > 0 then
+    Result := FCurrentPPI
+  else
+    Result := 96;
+end;
+
+function THbGraphicControl.CreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
+begin
+  Result := HbCreateRoundRectPath(ARect, ARadius);
+end;
+
+procedure THbGraphicControl.EraseBackground(AGraphics: TGPGraphics);
+begin
+  // TGraphicControl naturally inherits parent background on parent DC without seams
 end;
 
 function THbGraphicControl.GetContainerBgColor: TAlphaColor;

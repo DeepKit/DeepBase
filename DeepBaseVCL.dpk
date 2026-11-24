@@ -98,6 +98,7 @@ contains
   DeepBase.VCL.HB.Palettes in 'VCL\DeepBase.VCL.HB.Palettes.pas',
   DeepBase.VCL.HB.RenderInfra in 'VCL\DeepBase.VCL.HB.RenderInfra.pas',
   DeepBase.VCL.HB.GraphicControl in 'VCL\DeepBase.VCL.HB.GraphicControl.pas',
+  DeepBase.VCL.HB.Display in 'VCL\DeepBase.VCL.HB.Display.pas',
   DeepBase.VCL.HB.Controls in 'VCL\DeepBase.VCL.HB.Controls.pas',
   DeepBase.VCL.HB.Cards in 'VCL\DeepBase.VCL.HB.Cards.pas',
   DeepBase.VCL.HB.Text in 'VCL\DeepBase.VCL.HB.Text.pas',

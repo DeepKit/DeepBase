@@ -46,7 +46,9 @@ uses
   DeepBase.HB.PerfTier,
   DeepBase.VCL.HB.Theme,
   DeepBase.HB.StyleResolver,
-  DeepBase.VCL.HB.RenderInfra;
+  DeepBase.VCL.HB.RenderInfra,
+  DeepBase.VCL.HB.GraphicControl,
+  DeepBase.VCL.HB.Display;
 
 function GetCachedFontFamily(const AName: string): TGPFontFamily;
 function GetCachedFont(const AName: string; ASize: Single; AStyle: Integer): TGPFont;
@@ -70,13 +72,29 @@ type
 
   THbChipTone = (ttNeutral, ttBrand, ttSuccess, ttWarning, ttDanger, ttChange, ttNotice, ttUnresolved);
   THbBadgeTone = DeepBase.HB.Core.THbBadgeTone;
-  THbBadgeShape = (hpPill, hpSquare);
-  THbAvatarSize = (avsS, avsM, avsL, avsXL);
-  THbAvatarStatus = (sdNone, sdOnline, sdAway, sdOffline);
+  THbBadgeShape = DeepBase.VCL.HB.Display.THbBadgeShape;
+  THbAvatarSize = DeepBase.VCL.HB.Display.THbAvatarSize;
+  THbAvatarStatus = DeepBase.VCL.HB.Display.THbAvatarStatus;
+  THbBadge = DeepBase.VCL.HB.Display.THbBadge;
+  THbAvatar = DeepBase.VCL.HB.Display.THbAvatar;
+  THbSectionHeader = DeepBase.VCL.HB.Display.THbSectionHeader;
 
   THbToastKind = (tkSuccess, tkWarning, tkDanger, tkInfo);
   THbSkeletonVariant = (skLine, skCard, skCircle);
 
+const
+  hpPill = DeepBase.VCL.HB.Display.hpPill;
+  hpSquare = DeepBase.VCL.HB.Display.hpSquare;
+  avsS = DeepBase.VCL.HB.Display.avsS;
+  avsM = DeepBase.VCL.HB.Display.avsM;
+  avsL = DeepBase.VCL.HB.Display.avsL;
+  avsXL = DeepBase.VCL.HB.Display.avsXL;
+  sdNone = DeepBase.VCL.HB.Display.sdNone;
+  sdOnline = DeepBase.VCL.HB.Display.sdOnline;
+  sdAway = DeepBase.VCL.HB.Display.sdAway;
+  sdOffline = DeepBase.VCL.HB.Display.sdOffline;
+
+type
   { --------------------------------------------------------------------------
     THbCustomControl - Base class for all HB vector-rendered controls
     -------------------------------------------------------------------------- }
@@ -292,56 +310,6 @@ type
   end;
 
   { --------------------------------------------------------------------------
-    THbBadge - Compact Status Badge
-    -------------------------------------------------------------------------- }
-  THbBadge = class(THbCustomControl)
-  private
-    FTone: THbBadgeTone;
-    FShape: THbBadgeShape;
-    FCaption: string;
-    procedure SetTone(Value: THbBadgeTone);
-    procedure SetShape(Value: THbBadgeShape);
-    procedure SetCaption(const Value: string);
-  protected
-    procedure Paint; override;
-  public
-    constructor Create(AOwner: TComponent); override;
-  published
-    property Tone: THbBadgeTone read FTone write SetTone default btNeutral;
-    property Shape: THbBadgeShape read FShape write SetShape default hpSquare;
-    property Caption: string read FCaption write SetCaption;
-    property Enabled;
-    property Visible;
-  end;
-
-  { --------------------------------------------------------------------------
-    THbAvatar - Hash Seeded Initials Avatar with Online Dot
-    -------------------------------------------------------------------------- }
-  THbAvatar = class(THbCustomControl)
-  private
-    FInitials: string;
-    FSeed: string;
-    FSize: THbAvatarSize;
-    FStatusDot: THbAvatarStatus;
-    procedure SetInitials(const Value: string);
-    procedure SetSeed(const Value: string);
-    procedure SetSize(Value: THbAvatarSize);
-    procedure SetStatusDot(Value: THbAvatarStatus);
-  protected
-    procedure Paint; override;
-    function GetSeedColor(const ASeed: string): TAlphaColor;
-  public
-    constructor Create(AOwner: TComponent); override;
-  published
-    property Initials: string read FInitials write SetInitials;
-    property Seed: string read FSeed write SetSeed;
-    property Size: THbAvatarSize read FSize write SetSize default avsM;
-    property StatusDot: THbAvatarStatus read FStatusDot write SetStatusDot default sdNone;
-    property Enabled;
-    property Visible;
-  end;
-
-  { --------------------------------------------------------------------------
     THbProgressRing - Conic/Arc Circular Progress
     -------------------------------------------------------------------------- }
   THbProgressRing = class(THbCustomControl)
@@ -420,35 +388,6 @@ type
   published
     property Variant: THbSkeletonVariant read FVariant write SetVariant default skLine;
     property Animated: Boolean read FAnimated write SetAnimated default True;
-    property Enabled;
-    property Visible;
-  end;
-
-  { --------------------------------------------------------------------------
-    THbSectionHeader - Section Header with Count Badge & Trailing Action
-    -------------------------------------------------------------------------- }
-  THbSectionHeader = class(THbCustomControl)
-  private
-    FTitle: string;
-    FCount: Integer;
-    FTrailingLink: string;
-    FOnTrailingClick: TNotifyEvent;
-    FTrailingPressed: Boolean;
-    function GetTrailingRect: TGPRectF;
-    procedure SetTitle(const Value: string);
-    procedure SetCount(Value: Integer);
-    procedure SetTrailingLink(const Value: string);
-  protected
-    procedure Paint; override;
-    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
-    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
-  public
-    constructor Create(AOwner: TComponent); override;
-  published
-    property Title: string read FTitle write SetTitle;
-    property Count: Integer read FCount write SetCount default -1;
-    property TrailingLink: string read FTrailingLink write SetTrailingLink;
-    property OnTrailingClick: TNotifyEvent read FOnTrailingClick write FOnTrailingClick;
     property Enabled;
     property Visible;
   end;
@@ -1036,30 +975,13 @@ begin
 end;
 
 function ColorToARGB(AColor: TAlphaColor; AAlphaOverride: Byte): ARGB;
-var
-  T: TAlphaColor;
 begin
-  T := HbColorWithAlpha(AColor, AAlphaOverride);
-  Result := (ARGB(TAlphaColorRec(T).A) shl 24) or
-            (ARGB(TAlphaColorRec(T).R) shl 16) or
-            (ARGB(TAlphaColorRec(T).G) shl 8) or
-            ARGB(TAlphaColorRec(T).B);
+  Result := HbColorToARGB(AColor, AAlphaOverride);
 end;
 
 function HbCreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
-var R2: Single;
 begin
-  Result := TGPGraphicsPath.Create; R2 := ARadius * 2;
-  if R2 > ARect.Width then R2 := ARect.Width;
-  if R2 > ARect.Height then R2 := ARect.Height;
-  if R2 <= 0.1 then Result.AddRectangle(ARect) else
-  begin
-    Result.AddArc(ARect.X, ARect.Y, R2, R2, 180, 90);
-    Result.AddArc(ARect.X + ARect.Width - R2, ARect.Y, R2, R2, 270, 90);
-    Result.AddArc(ARect.X + ARect.Width - R2, ARect.Y + ARect.Height - R2, R2, R2, 0, 90);
-    Result.AddArc(ARect.X, ARect.Y + ARect.Height - R2, R2, R2, 90, 90);
-    Result.CloseFigure;
-  end;
+  Result := DeepBase.VCL.HB.RenderInfra.HbCreateRoundRectPath(ARect, ARadius);
 end;
 
 procedure HbDrawWebRoundedSurface(AGraphics: TGPGraphics; const ARect: TGPRectF;
@@ -1836,263 +1758,6 @@ begin
 end;
 
 { --------------------------------------------------------------------------
-  THbBadge Implementation
-  -------------------------------------------------------------------------- }
-
-constructor THbBadge.Create(AOwner: TComponent);
-begin
-  inherited Create(AOwner);
-  FTone := btNeutral;
-  FShape := hpSquare;
-  FCaption := 'Badge';
-  SetBounds(0, 0, ScalePixels(56), ScalePixels(20));
-end;
-
-procedure THbBadge.SetTone(Value: THbBadgeTone);
-begin
-  if FTone <> Value then
-  begin
-    FTone := Value;
-    Invalidate;
-  end;
-end;
-
-procedure THbBadge.SetShape(Value: THbBadgeShape);
-begin
-  if FShape <> Value then
-  begin
-    FShape := Value;
-    Invalidate;
-  end;
-end;
-
-procedure THbBadge.SetCaption(const Value: string);
-begin
-  if FCaption <> Value then
-  begin
-    FCaption := Value;
-    Invalidate;
-  end;
-end;
-
-procedure THbBadge.Paint;
-var
-  Graphics: TGPGraphics;
-  Tokens: THbTokens;
-  RectF: TGPRectF;
-  Radius: Single;
-  Path: TGPGraphicsPath;
-  Font: TGPFont;
-  FontFamily: TGPFontFamily;
-  StrFmt: TGPStringFormat;
-  BgColor, TextColor: TAlphaColor;
-begin
-  Tokens := GetTokens;
-  Graphics := TGPGraphics.Create(Canvas.Handle);
-  try
-    Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-    Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    EraseBackground(Graphics);
-
-    RectF := MakeRect(1.0, 1.0, Width - 2.0, Height - 2.0);
-    if FShape = hpPill then
-      Radius := RectF.Height * 0.5
-    else
-      Radius := ScaleDIP(Tokens.RadiusS);
-
-    case FTone of
-      btBrand:      begin BgColor := Tokens.Soft; TextColor := Tokens.Primary; end;
-      btSuccess:    begin BgColor := Tokens.SuccessSoft; TextColor := Tokens.Success; end;
-      btWarning:    begin BgColor := Tokens.WarningSoft; TextColor := Tokens.Warning; end;
-      btDanger:     begin BgColor := Tokens.DangerSoft; TextColor := Tokens.Danger; end;
-      btChange:     begin BgColor := Tokens.ChangeSoft; TextColor := Tokens.Change; end;
-      btNotice:     begin BgColor := Tokens.NoticeSoft; TextColor := Tokens.Notice; end;
-      btUnresolved: begin BgColor := Tokens.UnresolvedSoft; TextColor := Tokens.Unresolved; end;
-      else          begin BgColor := Tokens.SurfaceAlt; TextColor := Tokens.InkMuted; end;
-    end;
-
-    Path := CreateRoundRectPath(RectF, Radius);
-    try
-      Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BgColor)), Path);
-    finally
-      Path.Free;
-    end;
-
-    FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
-    try
-      Font := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeXS * 0.95), FontStyleBold, UnitPixel);
-      try
-        StrFmt := TGPStringFormat.Create;
-        try
-          StrFmt.SetAlignment(StringAlignmentCenter);
-          StrFmt.SetLineAlignment(StringAlignmentCenter);
-
-          Graphics.DrawString(FCaption, -1, Font, RectF, StrFmt,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TextColor)));
-        finally
-          StrFmt.Free;
-        end;
-      finally
-        Font.Free;
-      end;
-    finally
-      FontFamily.Free;
-    end;
-  finally
-    Graphics.Free;
-  end;
-end;
-
-{ --------------------------------------------------------------------------
-  THbAvatar Implementation
-  -------------------------------------------------------------------------- }
-
-constructor THbAvatar.Create(AOwner: TComponent);
-begin
-  inherited Create(AOwner);
-  FInitials := '张';
-  FSeed := '张';
-  FSize := avsM;
-  FStatusDot := sdNone;
-  SetBounds(0, 0, ScalePixels(32), ScalePixels(32));
-end;
-
-procedure THbAvatar.SetInitials(const Value: string);
-begin
-  if FInitials <> Value then
-  begin
-    FInitials := Value;
-    Invalidate;
-  end;
-end;
-
-procedure THbAvatar.SetSeed(const Value: string);
-begin
-  if FSeed <> Value then
-  begin
-    FSeed := Value;
-    Invalidate;
-  end;
-end;
-
-procedure THbAvatar.SetSize(Value: THbAvatarSize);
-var
-  Dim: Integer;
-begin
-  if FSize <> Value then
-  begin
-    FSize := Value;
-    Dim := ScalePixels(32);
-    case FSize of
-      avsS: Dim := ScalePixels(24);
-      avsM: Dim := ScalePixels(32);
-      avsL: Dim := ScalePixels(42);
-      avsXL: Dim := ScalePixels(56);
-    end;
-    SetBounds(Left, Top, Dim, Dim);
-    Invalidate;
-  end;
-end;
-
-procedure THbAvatar.SetStatusDot(Value: THbAvatarStatus);
-begin
-  if FStatusDot <> Value then
-  begin
-    FStatusDot := Value;
-    Invalidate;
-  end;
-end;
-
-function THbAvatar.GetSeedColor(const ASeed: string): TAlphaColor;
-begin
-  Result := GetHbSeedColor(ASeed, GetTokens);
-end;
-
-procedure THbAvatar.Paint;
-var
-  Graphics: TGPGraphics;
-  Tokens: THbTokens;
-  RectF, DotRect: TGPRectF;
-  Font: TGPFont;
-  FontFamily: TGPFontFamily;
-  StrFmt: TGPStringFormat;
-  DotPen: TGPPen;
-  DotColor: TAlphaColor;
-begin
-  Tokens := GetTokens;
-  Graphics := TGPGraphics.Create(Canvas.Handle);
-  try
-    Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-    Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    EraseBackground(Graphics);
-
-    RectF := MakeRect(1.0, 1.0, Width - 2.0, Height - 2.0);
-
-    // Draw Circular Base
-    var SeedBg := GetSeedColor(FSeed);
-    Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(SeedBg)), RectF);
-
-    // Draw Initials (Width/Height are already DPI-scaled pixels; do not re-scale via ScaleDIP)
-    FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
-    try
-      var AvDiameter := Single(Min(Width, Height)) - 2.0;
-      var FontPx := Max(9.0, AvDiameter * 0.42);
-      if Length(FInitials) > 1 then
-        FontPx := Max(8.0, AvDiameter * 0.34);
-      Font := TGPFont.Create(FontFamily, FontPx, FontStyleBold, UnitPixel);
-      try
-        StrFmt := TGPStringFormat.Create;
-        try
-          StrFmt.SetAlignment(StringAlignmentCenter);
-          StrFmt.SetLineAlignment(StringAlignmentCenter);
-
-          var TextColor: TAlphaColor := Tokens.Primary;
-          if CalculateContrastRatio(TextColor, SeedBg) < 4.5 then
-          begin
-            if RelativeLuminance(SeedBg) > 0.5 then
-              TextColor := $FF1E293B
-            else
-              TextColor := $FFFFFFFF;
-          end;
-
-          Graphics.DrawString(FInitials, -1, Font, RectF, StrFmt,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TextColor)));
-        finally
-          StrFmt.Free;
-        end;
-      finally
-        Font.Free;
-      end;
-    finally
-      FontFamily.Free;
-    end;
-
-    // Draw Status Dot with surface cutout ring
-    if FStatusDot <> sdNone then
-    begin
-      DotColor := Tokens.Success;
-      case FStatusDot of
-        sdOnline:  DotColor := Tokens.Success;
-        sdAway:    DotColor := Tokens.Warning;
-        sdOffline: DotColor := Tokens.InkMuted;
-      end;
-
-      var DotD := Width * 0.28;
-      DotRect := MakeRect(Width - DotD - 1, Height - DotD - 1, DotD, DotD);
-
-      // Cutout Ring
-      DotPen := TGPPen.Create(ColorToARGB(Tokens.Surface), 2.0);
-      try Graphics.DrawEllipse(DotPen, DotRect); finally DotPen.Free; end;
-
-      // Inner Dot
-      Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(DotColor)), DotRect);
-    end;
-  finally
-    Graphics.Free;
-  end;
-end;
-
-{ --------------------------------------------------------------------------
   THbProgressRing Implementation
   -------------------------------------------------------------------------- }
 
@@ -2559,177 +2224,6 @@ begin
       Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Border)), Path);
     finally
       Path.Free;
-    end;
-  finally
-    Graphics.Free;
-  end;
-end;
-
-{ --------------------------------------------------------------------------
-  THbSectionHeader Implementation
-  -------------------------------------------------------------------------- }
-
-constructor THbSectionHeader.Create(AOwner: TComponent);
-begin
-  inherited Create(AOwner);
-  FTitle := '区段标题';
-  FCount := -1;
-  FTrailingLink := '';
-  FTrailingPressed := False;
-  SetBounds(0, 0, ScalePixels(240), ScalePixels(28));
-end;
-
-procedure THbSectionHeader.SetTitle(const Value: string);
-begin
-  if FTitle <> Value then
-  begin
-    FTitle := Value;
-    Invalidate;
-  end;
-end;
-
-procedure THbSectionHeader.SetCount(Value: Integer);
-begin
-  if FCount <> Value then
-  begin
-    FCount := Value;
-    Invalidate;
-  end;
-end;
-
-procedure THbSectionHeader.SetTrailingLink(const Value: string);
-begin
-  if FTrailingLink <> Value then
-  begin
-    FTrailingLink := Value;
-    Invalidate;
-  end;
-end;
-
-function THbSectionHeader.GetTrailingRect: TGPRectF;
-var
-  Tokens: THbTokens;
-  Graphics: TGPGraphics;
-  FontFamily: TGPFontFamily;
-  Font: TGPFont;
-  LayoutRect, BoundingBox: TGPRectF;
-  StrFmt: TGPStringFormat;
-begin
-  if FTrailingLink = '' then
-    Exit(MakeRect(0.0, 0.0, 0.0, 0.0));
-  Tokens := GetTokens;
-  Graphics := TGPGraphics.Create(Canvas.Handle);
-  try
-    FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
-    try
-      Font := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
-      try
-        StrFmt := TGPStringFormat.Create;
-        try
-          LayoutRect := MakeRect(0.0, 0.0, Single(Width), Single(Height));
-          Graphics.MeasureString(FTrailingLink, Length(FTrailingLink), Font, LayoutRect, StrFmt, BoundingBox);
-          var LinkW := BoundingBox.Width + ScaleDIP(Tokens.SpaceS);
-          Result := MakeRect(Width - LinkW - ScaleDIP(Tokens.SpaceXS), 0.0, LinkW, Single(Height));
-        finally
-          StrFmt.Free;
-        end;
-      finally
-        Font.Free;
-      end;
-    finally
-      FontFamily.Free;
-    end;
-  finally
-    Graphics.Free;
-  end;
-end;
-
-procedure THbSectionHeader.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var
-  R: TGPRectF;
-begin
-  inherited;
-  if (Button = mbLeft) and (FTrailingLink <> '') then
-  begin
-    R := GetTrailingRect;
-    FTrailingPressed := (X >= R.X) and (X <= R.X + R.Width) and (Y >= R.Y) and (Y <= R.Y + R.Height);
-  end
-  else
-    FTrailingPressed := False;
-end;
-
-procedure THbSectionHeader.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var
-  R: TGPRectF;
-  IsHit: Boolean;
-begin
-  inherited;
-  if (Button = mbLeft) and FTrailingPressed and (FTrailingLink <> '') then
-  begin
-    R := GetTrailingRect;
-    IsHit := (X >= R.X) and (X <= R.X + R.Width) and (Y >= R.Y) and (Y <= R.Y + R.Height);
-    if IsHit and Assigned(FOnTrailingClick) then
-      FOnTrailingClick(Self);
-  end;
-  FTrailingPressed := False;
-end;
-
-procedure THbSectionHeader.Paint;
-var
-  Graphics: TGPGraphics;
-  Tokens: THbTokens;
-  Font: TGPFont;
-  FontFamily: TGPFontFamily;
-  StrFmt: TGPStringFormat;
-  TitleText: string;
-  TrailingR: TGPRectF;
-begin
-  Tokens := GetTokens;
-  Graphics := TGPGraphics.Create(Canvas.Handle);
-  try
-    Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-    Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    EraseBackground(Graphics);
-
-    FontFamily := TGPFontFamily.Create(Tokens.FontFamily);
-    try
-      Font := TGPFont.Create(FontFamily, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
-      try
-        StrFmt := TGPStringFormat.Create;
-        try
-          StrFmt.SetLineAlignment(StringAlignmentCenter);
-
-          // Left Title + Count
-          if FCount >= 0 then
-            TitleText := Format('%s (%d)', [FTitle, FCount])
-          else
-            TitleText := FTitle;
-
-          StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
-          StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
-          var TitleW := Single(Width);
-          if FTrailingLink <> '' then
-            TitleW := Single(Width) * 0.72;
-          StrFmt.SetAlignment(StringAlignmentNear);
-          Graphics.DrawString(TitleText, -1, Font, MakeRect(0.0, 0.0, TitleW, Single(Height)), StrFmt,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
-
-          // Trailing Link
-          if FTrailingLink <> '' then
-          begin
-            TrailingR := GetTrailingRect;
-            StrFmt.SetAlignment(StringAlignmentFar);
-            Graphics.DrawString(FTrailingLink, -1, Font, TrailingR, StrFmt,
-              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
-          end;
-        finally
-          StrFmt.Free;
-        end;
-      finally
-        Font.Free;
-      end;
-    finally
-      FontFamily.Free;
     end;
   finally
     Graphics.Free;

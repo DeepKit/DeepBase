@@ -115,7 +115,41 @@ type
     class procedure ReleaseResources; static;
   end;
 
+function HbColorToARGB(AColor: TAlphaColor; AAlphaOverride: Byte = 0): ARGB;
+function HbCreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
+
 implementation
+
+function HbColorToARGB(AColor: TAlphaColor; AAlphaOverride: Byte): ARGB;
+var
+  T: TAlphaColor;
+begin
+  T := HbColorWithAlpha(AColor, AAlphaOverride);
+  Result := (ARGB(TAlphaColorRec(T).A) shl 24) or
+            (ARGB(TAlphaColorRec(T).R) shl 16) or
+            (ARGB(TAlphaColorRec(T).G) shl 8) or
+            ARGB(TAlphaColorRec(T).B);
+end;
+
+function HbCreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
+var
+  R2: Single;
+begin
+  Result := TGPGraphicsPath.Create;
+  R2 := ARadius * 2;
+  if R2 > ARect.Width then R2 := ARect.Width;
+  if R2 > ARect.Height then R2 := ARect.Height;
+  if R2 <= 0.1 then
+    Result.AddRectangle(ARect)
+  else
+  begin
+    Result.AddArc(ARect.X, ARect.Y, R2, R2, 180, 90);
+    Result.AddArc(ARect.X + ARect.Width - R2, ARect.Y, R2, R2, 270, 90);
+    Result.AddArc(ARect.X + ARect.Width - R2, ARect.Y + ARect.Height - R2, R2, R2, 0, 90);
+    Result.AddArc(ARect.X, ARect.Y + ARect.Height - R2, R2, R2, 90, 90);
+    Result.CloseFigure;
+  end;
+end;
 
 { THbAnimationScheduler }
 
