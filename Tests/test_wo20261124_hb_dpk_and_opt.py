@@ -134,7 +134,7 @@ def test_wp2a_delphi_compile_and_hidden_zero_active_runtime() -> None:
     dpr_code = """program ProbeWp2aTimers;
 {$APPTYPE CONSOLE}
 uses
-  System.SysUtils, Vcl.Forms,
+  System.SysUtils, Vcl.Forms, Vcl.ExtCtrls,
   DeepBase.HB.Core, DeepBase.HB.PerfTier,
   DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.Palettes,
   DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls,
@@ -142,6 +142,7 @@ uses
   DeepBase.VCL.HB.Terminal, DeepBase.VCL.HB.Voice;
 var
   F: TForm;
+  TabPanel: TPanel;
   Ring: THbProgressRing;
   Skel: THbSkeleton;
   Glass: THbGlassPanel;
@@ -156,13 +157,17 @@ begin
 
   F := TForm.CreateNew(nil);
   try
+    TabPanel := TPanel.Create(F);
+    TabPanel.Parent := F;
+    TabPanel.SetBounds(0, 0, 600, 400);
+
     // Form is NOT shown -> all animation controls must hold 0 active scheduler subscriptions!
-    Ring := THbProgressRing.Create(F); Ring.Parent := F; Ring.Indeterminate := True;
-    Skel := THbSkeleton.Create(F); Skel.Parent := F; Skel.Animated := True;
-    Glass := THbGlassPanel.Create(F); Glass.Parent := F; Glass.FadeIn(150);
-    Dot := THbStatusDot.Create(F); Dot.Parent := F; Dot.Pulse := True;
-    Blk := THbStreamBlock.Create(F); Blk.Parent := F;
-    Wave := THbVoiceWaveform.Create(F); Wave.Parent := F; Wave.StartRecording;
+    Ring := THbProgressRing.Create(F); Ring.Parent := TabPanel; Ring.Indeterminate := True;
+    Skel := THbSkeleton.Create(F); Skel.Parent := TabPanel; Skel.Animated := True;
+    Glass := THbGlassPanel.Create(F); Glass.Parent := TabPanel; Glass.FadeIn(150);
+    Dot := THbStatusDot.Create(F); Dot.Parent := TabPanel; Dot.Pulse := True;
+    Blk := THbStreamBlock.Create(F); Blk.Parent := TabPanel;
+    Wave := THbVoiceWaveform.Create(F); Wave.Parent := TabPanel; Wave.StartRecording;
 
     if THbAnimationScheduler.Instance.ActiveCount <> 0 then
     begin
@@ -183,9 +188,28 @@ begin
     THbAnimationScheduler.Instance.StepForTest(16.0);
     THbAnimationScheduler.Instance.StepForTest(16.0);
 
-    // Hide form -> all animations must unsubscribe cleanly (ActiveCount = 0, IsRunning = False)
+    // Hide container tab -> CM_SHOWINGCHANGED fires immediately -> ActiveCount must hit 0 immediately!
+    TabPanel.Visible := False;
+    Application.ProcessMessages;
+    if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
+    begin
+      Writeln('FAIL: hidden tab leaked active=', THbAnimationScheduler.Instance.ActiveCount);
+      Halt(1);
+    end;
+
+    // Show container tab again -> re-subscribes cleanly
+    TabPanel.Visible := True;
+    Application.ProcessMessages;
+    if THbAnimationScheduler.Instance.ActiveCount < 4 then
+    begin
+      Writeln('FAIL: re-shown tab expected >=4 active animations, got ', THbAnimationScheduler.Instance.ActiveCount);
+      Halt(1);
+    end;
+
+    // Hide top-level form + 1 tick -> IsWindowVisible(Handle)=False guard auto-unsubscribes all!
     F.Hide;
     Application.ProcessMessages;
+    THbAnimationScheduler.Instance.StepForTest(16.0);
     if (THbAnimationScheduler.Instance.ActiveCount <> 0) or THbAnimationScheduler.Instance.IsRunning then
     begin
       Writeln('FAIL: hidden form leaked active=', THbAnimationScheduler.Instance.ActiveCount);
