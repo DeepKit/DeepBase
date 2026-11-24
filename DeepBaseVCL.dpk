@@ -1,4 +1,4 @@
-package DeepBaseVCL;
+﻿package DeepBaseVCL;
 
 {$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
 {$ALIGN 8}
@@ -96,6 +96,8 @@ contains
   // uses 了 Theme 就必然链接到唯一协调器，不可能各自监听系统设置变化。
   DeepBase.VCL.HB.SystemAppearance in 'VCL\DeepBase.VCL.HB.SystemAppearance.pas',
   DeepBase.VCL.HB.Palettes in 'VCL\DeepBase.VCL.HB.Palettes.pas',
+  DeepBase.VCL.HB.RenderInfra in 'VCL\DeepBase.VCL.HB.RenderInfra.pas',
+  DeepBase.VCL.HB.GraphicControl in 'VCL\DeepBase.VCL.HB.GraphicControl.pas',
   DeepBase.VCL.HB.Controls in 'VCL\DeepBase.VCL.HB.Controls.pas',
   DeepBase.VCL.HB.Cards in 'VCL\DeepBase.VCL.HB.Cards.pas',
   DeepBase.VCL.HB.Text in 'VCL\DeepBase.VCL.HB.Text.pas',

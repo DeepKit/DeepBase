@@ -1,4 +1,4 @@
-package DeepBaseCore;
+﻿package DeepBaseCore;
 
 {$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
 {$ALIGN 8}
@@ -142,6 +142,9 @@ contains
   DeepBase.HB.SectionHost.Types in 'Core\DeepBase.HB.SectionHost.Types.pas',
   DeepBase.HB.Selection.Types in 'Core\DeepBase.HB.Selection.Types.pas',
   DeepBase.HB.State.Storage in 'Core\DeepBase.HB.State.Storage.pas',
+  DeepBase.SecureMemory in 'Core\DeepBase.SecureMemory.pas',
+  DeepBase.HB.StyleResolver in 'Core\DeepBase.HB.StyleResolver.pas',
+  DeepBase.HB.ViewportEngine in 'Core\DeepBase.HB.ViewportEngine.pas',
   DeepBase.EHAI.Types in 'Core\DeepBase.EHAI.Types.pas';
 
 end.
