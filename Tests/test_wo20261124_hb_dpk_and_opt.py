@@ -65,7 +65,7 @@ def test_wp1_msbuild_win64_package_chain() -> None:
             dcu.mkdir(); dcp.mkdir(); bpl.mkdir()
             for res_file in (*REPO_ROOT.glob("DeepBase*.res"), *REPO_ROOT.glob("DeepBase*.otares")):
                 shutil.copy2(res_file, tmp / res_file.name)
-            u_path = ";".join([str(dcp), str(dcu), str(REPO_ROOT), *u_dirs])
+            u_path = ";".join([str(dcp), str(dcu), str(tmp), *u_dirs, str(REPO_ROOT)])
             ns = "Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell"
             for dpk_name in ("DeepBaseCore.dpk", "DeepBaseServices.dpk", "DeepBaseLLM.dpk", "DeepBaseFeatures.dpk", "DeepBaseVCL.dpk"):
                 src_dpk = (CAND_ROOT / dpk_name) if (CAND_ROOT / dpk_name).is_file() else (REPO_ROOT / dpk_name)
@@ -80,8 +80,9 @@ def test_wp1_msbuild_win64_package_chain() -> None:
                 txt_abs = re.sub(r"in\s+'([^']+)'", _abs_in, txt)
                 dst_dpk = tmp / dpk_name
                 dst_dpk.write_bytes(b"\xef\xbb\xbf" + txt_abs.encode("utf-8"))
+                build_flag = ["-B"] if dpk_name == "DeepBaseCore.dpk" else []
                 cmd = [
-                    str(dcc64), "-B", "-Q", "--codepage:65001",
+                    str(dcc64), *build_flag, "-Q", "--codepage:65001",
                     f"-LE{bpl}", f"-LN{dcp}", f"-N0{dcu}",
                     f"-U{u_path}", f"-I{u_path}", f"-R{u_path}",
                     f"-NS{ns}", str(dst_dpk),
