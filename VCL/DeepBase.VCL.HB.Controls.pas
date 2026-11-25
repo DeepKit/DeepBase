@@ -944,12 +944,20 @@ var LForm: TCustomForm; Mon: TMonitor;
 begin
   if CurrentPPI > 0 then Exit(CurrentPPI);
   LForm := GetParentForm(Self);
-  if (LForm <> nil) and (LForm.Monitor <> nil) and (LForm.Monitor.PixelsPerInch > 0) then Exit(LForm.Monitor.PixelsPerInch);
+  if LForm <> nil then
+  begin
+    if LForm.CurrentPPI > 0 then Exit(LForm.CurrentPPI);
+    if LForm.HandleAllocated and (LForm.Monitor <> nil) and (LForm.Monitor.PixelsPerInch > 0) then
+      Exit(LForm.Monitor.PixelsPerInch);
+    if LForm.PixelsPerInch > 0 then Exit(LForm.PixelsPerInch);
+  end;
   if HandleAllocated and (Screen <> nil) then
   begin
     Mon := Screen.MonitorFromWindow(Handle);
     if (Mon <> nil) and (Mon.PixelsPerInch > 0) then Exit(Mon.PixelsPerInch);
   end;
+  if (Screen <> nil) and (Screen.PrimaryMonitor <> nil) and (Screen.PrimaryMonitor.PixelsPerInch > 0) then
+    Exit(Screen.PrimaryMonitor.PixelsPerInch);
   Result := 96;
 end;
 

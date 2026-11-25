@@ -827,7 +827,10 @@ begin
   // Two consumer-bound custom action slots immediately to the left of the first-row expand button.
   ActGap := Round(4 * DpiScale);
   ActW := Round(IfThen(FLastIsExpanded, 28, 24) * DpiScale);
-  Act1Left := Max(SelfLeft + Round(40 * DpiScale), FBtnDetail.Left - ActGap - ActW);
+  if FBtnDetail.Visible then
+    Act1Left := Max(SelfLeft + Round(40 * DpiScale), FBtnDetail.Left - ActGap - ActW)
+  else
+    Act1Left := Max(SelfLeft + Round(40 * DpiScale), SelfRight - PadR - ActW);
   Act0Left := Max(SelfLeft + Round(16 * DpiScale), Act1Left - ActGap - ActW);
   if Assigned(FBtnActions[1]) then
     FBtnActions[1].SetBounds(Act1Left, RowTop(BtnH), ActW, BtnH);
@@ -851,8 +854,10 @@ begin
 
   if FReserveCustomActions then
     RightAnchorLeft := Act0Left
+  else if FBtnDetail.Visible then
+    RightAnchorLeft := FBtnDetail.Left
   else
-    RightAnchorLeft := FBtnDetail.Left;
+    RightAnchorLeft := SelfRight - PadR;
 
   TitleRightLimit := RightAnchorLeft - Round(8 * DpiScale);
   if Assigned(FLblStateBadge) and FLblStateBadge.Visible then
@@ -998,27 +1003,48 @@ begin
 
   FBtnFold.Tag := AIndex;
   FBtnFold.OnClick := AOnFold;
+  FBtnDetail.Tag := AIndex;
   if AItem.HasChildren then
   begin
-    FBtnFold.Visible := True;
-    if AItem.Collapsed then FBtnFold.Caption := '▶' else FBtnFold.Caption := '▼';
-  end
-  else
+    // S31 #4: 有子步骤时把右侧按钮直接统一为“展开/收起子步骤”，隐藏左侧重复三角，避免展开空白详情区。
     FBtnFold.Visible := False;
-
-  FBtnDetail.Tag := AIndex;
-  FBtnDetail.OnClick := AOnDetail;
-  if AItem.IsExpanded then
-  begin
-    FBtnDetail.Kind := bkPrimary;
-    FBtnDetail.Caption := '▴';
-    FBtnDetail.Hint := '收起详情';
+    FBtnDetail.Visible := True;
+    FBtnDetail.OnClick := AOnFold;
+    if AItem.Collapsed then
+    begin
+      FBtnDetail.Kind := bkGhost;
+      FBtnDetail.Caption := '▾';
+      FBtnDetail.Hint := '展开子步骤';
+    end
+    else
+    begin
+      FBtnDetail.Kind := bkSoft;
+      FBtnDetail.Caption := '▴';
+      FBtnDetail.Hint := '收起子步骤';
+    end;
   end
   else
   begin
-    FBtnDetail.Kind := bkGhost;
-    FBtnDetail.Caption := '▾';
-    FBtnDetail.Hint := '展开详情';
+    FBtnFold.Visible := False;
+    FBtnDetail.OnClick := AOnDetail;
+    if (Trim(AItem.DetailText) <> '') or (Trim(AItem.QuoteSource) <> '') or AItem.IsExpanded then
+    begin
+      FBtnDetail.Visible := True;
+      if AItem.IsExpanded then
+      begin
+        FBtnDetail.Kind := bkPrimary;
+        FBtnDetail.Caption := '▴';
+        FBtnDetail.Hint := '收起详情';
+      end
+      else
+      begin
+        FBtnDetail.Kind := bkGhost;
+        FBtnDetail.Caption := '▾';
+        FBtnDetail.Hint := '展开详情';
+      end;
+    end
+    else
+      FBtnDetail.Visible := False;
   end;
   FReserveCustomActions := AVisual.ReserveCustomActions;
 

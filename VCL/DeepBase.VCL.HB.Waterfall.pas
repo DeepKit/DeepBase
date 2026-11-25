@@ -225,6 +225,7 @@ type
 
     procedure ReplaceCards(const ACards: TArray<THbWaterfallCardData>);
     function SetCardState(const ACardId: string; AState: THbWaterfallItemState): Boolean;
+    function UpdateCardTitleAndState(const ACardId, ATitle: string; AState: THbWaterfallItemState): Boolean;
     function DiagnosticLines: TArray<string>;
     function VisibleCardIds: TArray<string>;
     function CardStateSignals(const ACardId: string; out AText: string;
@@ -1685,6 +1686,54 @@ begin
   AddDiagnostic('set-state-miss id=' + ACardId);
 end;
 
+function THbFacetWaterfall.UpdateCardTitleAndState(const ACardId, ATitle: string;
+  AState: THbWaterfallItemState): Boolean;
+var
+  I, J, LVisIdx: Integer;
+  Item: THbWaterfallCardData;
+  Card: THbWaterfallCard;
+begin
+  I := -1;
+  if (FCardIndexById <> nil) and FCardIndexById.TryGetValue(ACardId, I) and
+     (I >= 0) and (I < FItems.Count) and (FItems[I].Id = ACardId) then
+  else
+  begin
+    I := -1;
+    for J := 0 to FItems.Count - 1 do
+      if FItems[J].Id = ACardId then
+      begin
+        I := J;
+        Break;
+      end;
+  end;
+  if I < 0 then
+    Exit(False);
+  Item := FItems[I];
+  if (Item.Title = ATitle) and (Item.State = AState) then
+    Exit(True);
+  Item.Title := ATitle;
+  Item.State := AState;
+  FItems[I] := Item;
+  if Assigned(FScrollWaterfall) then
+    for J := 0 to FScrollWaterfall.ControlCount - 1 do
+      if FScrollWaterfall.Controls[J] is THbWaterfallCard then
+      begin
+        Card := THbWaterfallCard(FScrollWaterfall.Controls[J]);
+        if Card.Visible and (Card.Tag = I) then
+        begin
+          LVisIdx := FVisibleItemIndices.IndexOf(I);
+          if (LVisIdx >= 0) and (LVisIdx < FVisibleRowVisuals.Count) then
+            Card.UpdateCard(Item, FMode, THbTheme.Tokens, CurrentPPI, I,
+              OnCardFoldToggleClick, OnCardDetailToggleClick, FVisibleRowVisuals[LVisIdx])
+          else
+            Card.UpdateCard(Item, FMode, THbTheme.Tokens, CurrentPPI, I,
+              OnCardFoldToggleClick, OnCardDetailToggleClick, FHasHierarchy);
+          Exit(True);
+        end;
+      end;
+  Result := True;
+end;
+
 function THbFacetWaterfall.DiagnosticLines: TArray<string>;
 begin
   if FDiagnostics <> nil then
@@ -1954,7 +2003,12 @@ begin
   begin
     CardIdx := THbButton(Sender).Tag;
     if (CardIdx >= 0) and (CardIdx < FItems.Count) then
-      ToggleCardDetail(FItems[CardIdx].Id);
+    begin
+      if FItems[CardIdx].HasChildren then
+        ToggleCardCollapse(FItems[CardIdx].Id)
+      else
+        ToggleCardDetail(FItems[CardIdx].Id);
+    end;
   end;
 end;
 

@@ -113,6 +113,7 @@ type
   THbDialog = class(TInterfacedObject, IHbTouchpoint)
   private
     class var FModalRunner: THbModalShowFunc;
+    class var FBeforeShowModalHook: TProc;
   private
     FTouchpointId: string;
     FSurfaceId: string;
@@ -149,6 +150,7 @@ type
     property OnFallbackAction: TProc read FOnFallbackAction write FOnFallbackAction;
 
     class property ModalRunner: THbModalShowFunc read FModalRunner write FModalRunner;
+    class procedure RegisterBeforeShowModalHook(const AHook: TProc); static;
     class function Execute(const AOptions: THbDialogOptions; var AInputValue: string): THbDialogResult;
     class procedure ShowInfo(const ATitle, AMessage: string);
     class function Confirm(const ATitle, AMessage: string; const ABoundaryNotice: string = ''): Boolean;
@@ -594,6 +596,8 @@ var
   end;
 begin
   Result := drCancel;
+  if Assigned(FBeforeShowModalHook) then
+    FBeforeShowModalHook();
   Tokens := THbTheme.Tokens;
 
   DlgForm := TForm.CreateNew(nil);
@@ -912,6 +916,11 @@ procedure THbDialog.ExecuteFallbackAction;
 begin
   if Assigned(FOnFallbackAction) then
     FOnFallbackAction();
+end;
+
+class procedure THbDialog.RegisterBeforeShowModalHook(const AHook: TProc);
+begin
+  FBeforeShowModalHook := AHook;
 end;
 
 class procedure THbDialog.ShowInfo(const ATitle, AMessage: string);

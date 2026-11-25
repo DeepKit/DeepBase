@@ -120,6 +120,7 @@ contains
   DeepBase.VCL.HB.Voice in 'VCL\DeepBase.VCL.HB.Voice.pas',
   DeepBase.VCL.HB.Choice in 'VCL\DeepBase.VCL.HB.Choice.pas',
   DeepBase.VCL.HB.Dialogs in 'VCL\DeepBase.VCL.HB.Dialogs.pas',
+  DeepBase.VCL.HB.Splash in 'VCL\DeepBase.VCL.HB.Splash.pas',
   DeepBase.VCL.HB.Accessibility in 'VCL\DeepBase.VCL.HB.Accessibility.pas',
   DeepBase.VCL.HB.Floating in 'VCL\DeepBase.VCL.HB.Floating.pas',
   DeepBase.VCL.HB.PageHost in 'VCL\DeepBase.VCL.HB.PageHost.pas',
