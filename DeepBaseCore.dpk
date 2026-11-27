@@ -88,6 +88,7 @@ contains
   DeepBase.Cache in 'Core\DeepBase.Cache.pas',
   DeepBase.Memory in 'Core\DeepBase.Memory.pas',
   DeepBase.Security in 'Core\DeepBase.Security.pas',
+  DeepBase.Crypto.Ed25519 in 'Core\DeepBase.Crypto.Ed25519.pas',
   DeepBase.Math in 'Core\DeepBase.Math.pas',
   DeepBase.Math.Geometry in 'Core\DeepBase.Math.Geometry.pas',
   DeepBase.Math.Statistics in 'Core\DeepBase.Math.Statistics.pas',

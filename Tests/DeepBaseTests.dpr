@@ -120,6 +120,7 @@ uses
   Test.DeepBase.Payment in 'Test.DeepBase.Payment.pas',
   Test.DeepBase.Payment.Integration in 'Test.DeepBase.Payment.Integration.pas',
   Test.DeepBase.Commerce in 'Test.DeepBase.Commerce.pas',
+  Test.DeepBase.Commerce.SDK in 'Test.DeepBase.Commerce.SDK.pas',
   Test.DeepBase.Commerce.PaymentBridge in 'Test.DeepBase.Commerce.PaymentBridge.pas',
   Test.DeepBase.Speech in 'Test.DeepBase.Speech.pas',
   Test.DeepBase.Speech.ASR.SenseVoice in 'Test.DeepBase.Speech.ASR.SenseVoice.pas',
