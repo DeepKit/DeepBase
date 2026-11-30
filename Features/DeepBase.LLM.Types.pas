@@ -343,6 +343,7 @@ type
     Endpoint: string;   // 'https://api-inference.modelscope.cn/v1'
     ApiFormat: string;  // 'openai' | 'anthropic'
     Priority: Integer;  // 0 = highest priority
+    HasApiKey: Boolean; // True when a non-empty encrypted API key is stored
   end;
 
   TModelInfo = record

@@ -6,8 +6,9 @@ interface
 
 uses
   System.SysUtils, System.Classes, System.Math, System.JSON, System.Generics.Collections,
-  System.Threading, System.DateUtils, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ComCtrls,
+  System.Threading, System.DateUtils, System.UITypes, Vcl.Forms, Vcl.Controls, Vcl.StdCtrls, Vcl.ComCtrls,
   Vcl.ExtCtrls, Vcl.Graphics, Vcl.Menus,
+  DeepBase.HB.Core, DeepBase.VCL.HB.Theme,
   DeepBase.LLM.Client, DeepBase.LLM.Types, DeepBase.LLM.Service;
 
 type
@@ -92,6 +93,8 @@ type
     procedure DoFetchModels(const AProvider: string);
     function ResolveEffectiveDpi: Integer;
     procedure EnsureInitializedUi;
+    procedure LocalizeChineseUI;
+    procedure HandleThemeChanged(Sender: TObject);
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure Loaded; override;
@@ -101,10 +104,17 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure ApplyTheme;
     procedure RelayoutForDpi(ADpi: Integer);
   end;
 
 implementation
+
+uses
+  Winapi.Windows, Winapi.Messages, Winapi.UxTheme;
+
+const
+  API_KEY_MASK_SENTINEL = '************';
 
 {$R *.dfm}
 
@@ -115,17 +125,162 @@ begin
   FProviderModels := TDictionary<string, TArray<string>>.Create;
   FLastLayoutDpi := 0;
   FInitializedUi := False;
+  DoubleBuffered := True;
+  THbTheme.AddListener(HandleThemeChanged);
 end;
 
 procedure TLLMSettingsFrame.CreateParams(var Params: TCreateParams);
 begin
   inherited;
-  // 高分屏下 TFrame 流式加载期间若触发 ScaleForPPI/HandleNeeded 而尚未赋 Parent，
-  // 仅当 Owner 存活且为窗体或已建句柄时借用其句柄，防止破坏销毁态或无父容器。
   if (Params.WndParent = 0) and (not (csDestroying in ComponentState)) and
      (Owner is TWinControl) and (not (csDestroying in Owner.ComponentState)) and
      ((Owner is TCustomForm) or TWinControl(Owner).HandleAllocated) then
     Params.WndParent := TWinControl(Owner).Handle;
+end;
+
+procedure TLLMSettingsFrame.LocalizeChineseUI;
+begin
+  if TabProviders <> nil then TabProviders.Caption := '模型服务商';
+  if TabTiers <> nil then TabTiers.Caption := '档位路由';
+  if TabTest <> nil then TabTest.Caption := '连通测试';
+
+  if BtnAddProvider <> nil then BtnAddProvider.Caption := '添加';
+  if BtnDeleteProvider <> nil then BtnDeleteProvider.Caption := '删除';
+  if LblProviderName <> nil then LblProviderName.Caption := '服务商名称：';
+  if LblEndpoint <> nil then LblEndpoint.Caption := '接口地址：';
+  if LblApiKey <> nil then LblApiKey.Caption := 'API 密钥：';
+  if LblApiFormat <> nil then LblApiFormat.Caption := '接口协议：';
+  if BtnSaveProvider <> nil then BtnSaveProvider.Caption := '保存配置';
+  if BtnFetchModels <> nil then BtnFetchModels.Caption := '拉取模型';
+  if LblProviderModels <> nil then LblProviderModels.Caption := '可用模型列表：';
+
+  if LblTierProvider <> nil then LblTierProvider.Caption := '服务商：';
+  if BtnRefreshModels <> nil then BtnRefreshModels.Caption := '刷新模型列表';
+  if LblAllModels <> nil then LblAllModels.Caption := '全部可用模型';
+  if LblSmartTitle <> nil then LblSmartTitle.Caption := '智能档 (Smart · 复杂推理)';
+  if LblBalancedTitle <> nil then LblBalancedTitle.Caption := '均衡档 (Balanced · 日常)';
+  if LblFastTitle <> nil then LblFastTitle.Caption := '极速档 (Fast · 轻量)';
+  if BtnToSmart <> nil then BtnToSmart.Caption := '加入智能 >>';
+  if BtnFromSmart <> nil then BtnFromSmart.Caption := '<< 移出';
+  if BtnToBalanced <> nil then BtnToBalanced.Caption := '加入均衡 >>';
+  if BtnFromBalanced <> nil then BtnFromBalanced.Caption := '<< 移出';
+  if BtnToFast <> nil then BtnToFast.Caption := '加入极速 >>';
+  if BtnFromFast <> nil then BtnFromFast.Caption := '<< 移出';
+  if BtnSmartUp <> nil then BtnSmartUp.Caption := '上移';
+  if BtnSmartDown <> nil then BtnSmartDown.Caption := '下移';
+  if BtnBalancedUp <> nil then BtnBalancedUp.Caption := '上移';
+  if BtnBalancedDown <> nil then BtnBalancedDown.Caption := '下移';
+  if BtnFastUp <> nil then BtnFastUp.Caption := '上移';
+  if BtnFastDown <> nil then BtnFastDown.Caption := '下移';
+  if MnuPrimary <> nil then MnuPrimary.Caption := '设为主用';
+  if MnuFallback <> nil then MnuFallback.Caption := '设为备用';
+  if MnuDisabled <> nil then MnuDisabled.Caption := '禁用此模型';
+
+  if LblTestProvider <> nil then LblTestProvider.Caption := '服务商';
+  if LblTestModel <> nil then LblTestModel.Caption := '选择模型';
+  if LblTestPrompt <> nil then LblTestPrompt.Caption := '测试提示词';
+  if BtnTest <> nil then BtnTest.Caption := '开始测试';
+end;
+
+procedure TLLMSettingsFrame.HandleThemeChanged(Sender: TObject);
+begin
+  if not (csDestroying in ComponentState) then
+    ApplyTheme;
+end;
+
+procedure TLLMSettingsFrame.ApplyTheme;
+var
+  LTok: THbTokens;
+  LSurf, LSurfAlt, LInk: TColor;
+  LIsDark: Boolean;
+  LThemeName: PWideChar;
+
+  procedure ApplyCtrl(ACtrl: TWinControl);
+  var
+    I: Integer;
+    LC: TControl;
+  begin
+    if ACtrl = nil then Exit;
+    for I := 0 to ACtrl.ControlCount - 1 do
+    begin
+      LC := ACtrl.Controls[I];
+      if LC is TLabel then
+      begin
+        TLabel(LC).Font.Color := LInk;
+        TLabel(LC).Transparent := True;
+      end
+      else if LC is TEdit then
+      begin
+        TEdit(LC).Color := LSurfAlt;
+        TEdit(LC).Font.Color := LInk;
+        if TEdit(LC).HandleAllocated then
+          SetWindowTheme(TEdit(LC).Handle, LThemeName, nil);
+      end
+      else if LC is TComboBox then
+      begin
+        TComboBox(LC).Color := LSurfAlt;
+        TComboBox(LC).Font.Color := LInk;
+        if TComboBox(LC).HandleAllocated then
+        begin
+          if LIsDark then
+            SetWindowTheme(TComboBox(LC).Handle, 'DarkMode_CFD', nil)
+          else
+            SetWindowTheme(TComboBox(LC).Handle, '', nil);
+        end;
+      end
+      else if LC is TListBox then
+      begin
+        TListBox(LC).Color := LSurfAlt;
+        TListBox(LC).Font.Color := LInk;
+        if TListBox(LC).HandleAllocated then
+          SetWindowTheme(TListBox(LC).Handle, LThemeName, nil);
+      end
+      else if LC is TMemo then
+      begin
+        TMemo(LC).Color := LSurfAlt;
+        TMemo(LC).Font.Color := LInk;
+        if TMemo(LC).HandleAllocated then
+          SetWindowTheme(TMemo(LC).Handle, LThemeName, nil);
+      end
+      else if LC is TButton then
+      begin
+        if TButton(LC).HandleAllocated then
+          SetWindowTheme(TButton(LC).Handle, LThemeName, nil);
+      end
+      else if LC is TTabSheet then
+      begin
+        TTabSheet(LC).Brush.Color := LSurf;
+      end;
+      if LC is TWinControl then
+        ApplyCtrl(TWinControl(LC));
+    end;
+  end;
+begin
+  if (csDestroying in ComponentState) or (csLoading in ComponentState) or (Parent = nil) or (PgSettings = nil) then Exit;
+  LTok := THbTheme.Tokens;
+  LSurf := AlphaColorToColor(LTok.Surface);
+  LSurfAlt := AlphaColorToColor(LTok.SurfaceAlt);
+  LInk := AlphaColorToColor(LTok.Ink);
+  LIsDark := THbTheme.IsDarkSurface;
+  if LIsDark then LThemeName := 'DarkMode_Explorer' else LThemeName := '';
+
+  Self.ParentBackground := False;
+  Self.Color := LSurf;
+  Self.Font.Color := LInk;
+  if Parent is TCustomForm then
+    TCustomForm(Parent).Color := LSurf;
+  if PgSettings.HandleAllocated then
+    SetWindowTheme(PgSettings.Handle, LThemeName, nil);
+  ApplyCtrl(PgSettings);
+
+  // 确保 API 密钥框在主题/句柄重建后始终以 '*' 号遮罩显示
+  if EdtApiKey <> nil then
+  begin
+    EdtApiKey.PasswordChar := '*';
+    if EdtApiKey.HandleAllocated then
+      SendMessage(EdtApiKey.Handle, EM_SETPASSWORDCHAR, WPARAM(Ord('*')), 0);
+  end;
+  Invalidate;
 end;
 
 procedure TLLMSettingsFrame.EnsureInitializedUi;
@@ -135,11 +290,13 @@ begin
      (csDestroying in ComponentState) then
     Exit;
   FInitializedUi := True;
+  LocalizeChineseUI;
   PgSettings.ActivePage := TabProviders;
   CmbApiFormat.Items.Clear;
   CmbApiFormat.Items.Add('openai');
   CmbApiFormat.Items.Add('anthropic');
   CmbApiFormat.ItemIndex := 0;
+  EdtApiKey.PasswordChar := '*';
   MemTestPrompt.Text := '你是什么模型？';
   RefreshProviderListBox;
   if LbProviders.Items.Count > 0 then
@@ -147,6 +304,7 @@ begin
     LbProviders.ItemIndex := 0;
     SyncProviderToFields;
   end;
+  ApplyTheme;
   RelayoutForDpi(ResolveEffectiveDpi);
 end;
 
@@ -252,33 +410,34 @@ begin
   LDpi := Max(96, ADpi);
   FLastLayoutDpi := LDpi;
 
-  // 统一舒适字号（11pt~12pt 等比 DPI 缩放），杜绝高分屏挤压裁切
+  // S42 #13: 适配 2/3 紧凑窗体 (786x560 DIP) 与双向 DPI 缩放，字号清晰且零挤压重叠
   PgSettings.Font.Name := 'Microsoft YaHei UI';
-  PgSettings.Font.Height := -S(15);
-  ApplyFontAll(PgSettings, S(15));
+  PgSettings.Font.Height := -S(13);
+  ApplyFontAll(PgSettings, S(13));
+  LocalizeChineseUI;
 
-  LPad := S(16);
-  LGap := S(12);
-  LEditH := S(32);
-  LBtnH := S(36);
-  LLblH := S(26);
-  LRowStep := S(44);
+  LPad := S(12);
+  LGap := S(8);
+  LEditH := S(28);
+  LBtnH := S(30);
+  LLblH := S(22);
+  LRowStep := S(36);
 
-  // ── 1. Providers Tab ──────────────────────────────────────────────
+  // ── 1. 模型服务商 Tab ──────────────────────────────────────────────
   if TabProviders <> nil then
   begin
-    LW := Max(S(640), TabProviders.ClientWidth);
-    LH := Max(S(460), TabProviders.ClientHeight);
-    LLeftW := EnsureRange(Round(LW * 0.28), S(200), S(320));
-    LbProviders.SetBounds(LPad, LPad, LLeftW, Max(S(200), LH - LPad * 2 - LBtnH - LGap));
+    LW := Max(S(540), TabProviders.ClientWidth);
+    LH := Max(S(360), TabProviders.ClientHeight);
+    LLeftW := EnsureRange(Round(LW * 0.27), S(156), S(230));
+    LbProviders.SetBounds(LPad, LPad, LLeftW, Max(S(160), LH - LPad * 2 - LBtnH - LGap));
     LBtnW := (LLeftW - LGap) div 2;
     BtnAddProvider.SetBounds(LPad, LbProviders.Top + LbProviders.Height + LGap, LBtnW, LBtnH);
     BtnDeleteProvider.SetBounds(LPad + LBtnW + LGap, BtnAddProvider.Top, LLeftW - LBtnW - LGap, LBtnH);
 
-    LRightX := LPad + LLeftW + S(24);
-    LRightW := Max(S(320), LW - LRightX - LPad);
-    LLblW := S(136);
-    LFieldW := Max(S(180), LRightW - LLblW - LGap);
+    LRightX := LPad + LLeftW + S(16);
+    LRightW := Max(S(260), LW - LRightX - LPad);
+    LLblW := S(92);
+    LFieldW := Max(S(150), LRightW - LLblW - LGap);
 
     LY := LPad;
     LblProviderName.SetBounds(LRightX, LY + S(2), LLblW, LEditH);
@@ -291,96 +450,104 @@ begin
 
     LblApiKey.SetBounds(LRightX, LY + S(2), LLblW, LEditH);
     EdtApiKey.SetBounds(LRightX + LLblW + LGap, LY, LFieldW, LEditH);
+    EdtApiKey.PasswordChar := '*';
+    if EdtApiKey.HandleAllocated then
+      SendMessage(EdtApiKey.Handle, EM_SETPASSWORDCHAR, WPARAM(Ord('*')), 0);
     Inc(LY, LRowStep);
 
     LblApiFormat.SetBounds(LRightX, LY + S(2), LLblW, LEditH);
-    CmbApiFormat.SetBounds(LRightX + LLblW + LGap, LY, Min(S(240), LFieldW), LEditH);
-    Inc(LY, LRowStep + S(4));
+    CmbApiFormat.SetBounds(LRightX + LLblW + LGap, LY, Min(S(180), LFieldW), LEditH);
+    Inc(LY, LRowStep + S(2));
 
-    LBtnW := Max(S(148), (Min(S(340), LFieldW) - LGap) div 2);
+    LBtnW := Max(S(110), (Min(S(260), LFieldW) - LGap) div 2);
     BtnSaveProvider.SetBounds(LRightX + LLblW + LGap, LY, LBtnW, LBtnH);
     BtnFetchModels.SetBounds(BtnSaveProvider.Left + LBtnW + LGap, LY, LBtnW, LBtnH);
-    Inc(LY, LBtnH + S(16));
+    Inc(LY, LBtnH + S(12));
 
     LblProviderModels.SetBounds(LRightX, LY, LRightW, LLblH);
-    Inc(LY, LLblH + S(6));
-    LbProviderModels.SetBounds(LRightX, LY, LRightW, Max(S(120), LH - LY - LPad));
+    Inc(LY, LLblH + S(4));
+    LbProviderModels.SetBounds(LRightX, LY, LRightW, Max(S(96), LH - LY - LPad));
   end;
 
-  // ── 2. Tiers Tab ──────────────────────────────────────────────────
+  // ── 2. 档位路由 Tab ────────────────────────────────────────────────
   if TabTiers <> nil then
   begin
-    LW := Max(S(640), TabTiers.ClientWidth);
-    LH := Max(S(460), TabTiers.ClientHeight);
-    LblTierProvider.SetBounds(LPad, LPad + S(2), S(86), LEditH);
-    CmbTierProvider.SetBounds(LblTierProvider.Left + LblTierProvider.Width + LGap, LPad, S(260), LEditH);
-    BtnRefreshModels.SetBounds(CmbTierProvider.Left + CmbTierProvider.Width + LGap, LPad - S(2), S(164), LBtnH);
+    LW := Max(S(540), TabTiers.ClientWidth);
+    LH := Max(S(360), TabTiers.ClientHeight);
+    LblTierProvider.SetBounds(LPad, LPad + S(2), S(64), LEditH);
+    CmbTierProvider.SetBounds(LblTierProvider.Left + LblTierProvider.Width + LGap, LPad, S(190), LEditH);
+    BtnRefreshModels.SetBounds(CmbTierProvider.Left + CmbTierProvider.Width + LGap, LPad - S(1), S(122), LBtnH);
 
-    LTopY := LPad + LBtnH + S(14);
-    LMidColW := S(116);
-    LUpDownW := S(68);
-    LAllW := EnsureRange(Round((LW - LPad * 2 - LMidColW - LUpDownW - LGap * 4) * 0.40), S(200), S(360));
+    LTopY := LPad + LBtnH + S(10);
+    LMidColW := S(96);
+    LUpDownW := S(54);
+    LAllW := EnsureRange(Round((LW - LPad * 2 - LMidColW - LUpDownW - LGap * 4) * 0.38), S(150), S(260));
     LblAllModels.SetBounds(LPad, LTopY, LAllW, LLblH);
-    LbAllModels.SetBounds(LPad, LTopY + LLblH + S(6), LAllW, Max(S(220), LH - (LTopY + LLblH + S(6)) - LPad));
+    LbAllModels.SetBounds(LPad, LTopY + LLblH + S(4), LAllW, Max(S(180), LH - (LTopY + LLblH + S(4)) - LPad));
 
     LTierX := LPad + LAllW + LGap + LMidColW + LGap;
-    LTierW := Max(S(200), LW - LTierX - LUpDownW - LGap - LPad);
-    LTierBoxH := Max(S(76), (LH - LTopY - LPad - (LLblH + S(6)) * 3 - LGap * 2) div 3);
+    LTierW := Max(S(160), LW - LTierX - LUpDownW - LGap - LPad);
+    LTierBoxH := Max(S(62), (LH - LTopY - LPad - (LLblH + S(4)) * 3 - LGap * 2) div 3);
 
     LY := LTopY;
     LblSmartTitle.SetBounds(LTierX, LY, LTierW, LLblH);
-    LbSmart.SetBounds(LTierX, LY + LLblH + S(4), LTierW, LTierBoxH);
-    BtnToSmart.SetBounds(LPad + LAllW + LGap, LbSmart.Top + S(4), LMidColW, S(32));
-    BtnFromSmart.SetBounds(LPad + LAllW + LGap, BtnToSmart.Top + S(38), LMidColW, S(32));
-    BtnSmartUp.SetBounds(LTierX + LTierW + LGap, LbSmart.Top + S(4), LUpDownW, S(32));
-    BtnSmartDown.SetBounds(LTierX + LTierW + LGap, BtnSmartUp.Top + S(38), LUpDownW, S(32));
+    LbSmart.SetBounds(LTierX, LY + LLblH + S(3), LTierW, LTierBoxH);
+    BtnToSmart.SetBounds(LPad + LAllW + LGap, LbSmart.Top + S(2), LMidColW, S(26));
+    BtnFromSmart.SetBounds(LPad + LAllW + LGap, BtnToSmart.Top + S(30), LMidColW, S(26));
+    BtnSmartUp.SetBounds(LTierX + LTierW + LGap, LbSmart.Top + S(2), LUpDownW, S(26));
+    BtnSmartDown.SetBounds(LTierX + LTierW + LGap, BtnSmartUp.Top + S(30), LUpDownW, S(26));
 
     LY := LbSmart.Top + LbSmart.Height + LGap;
     LblBalancedTitle.SetBounds(LTierX, LY, LTierW, LLblH);
-    LbBalanced.SetBounds(LTierX, LY + LLblH + S(4), LTierW, LTierBoxH);
-    BtnToBalanced.SetBounds(LPad + LAllW + LGap, LbBalanced.Top + S(4), LMidColW, S(32));
-    BtnFromBalanced.SetBounds(LPad + LAllW + LGap, BtnToBalanced.Top + S(38), LMidColW, S(32));
-    BtnBalancedUp.SetBounds(LTierX + LTierW + LGap, LbBalanced.Top + S(4), LUpDownW, S(32));
-    BtnBalancedDown.SetBounds(LTierX + LTierW + LGap, BtnBalancedUp.Top + S(38), LUpDownW, S(32));
+    LbBalanced.SetBounds(LTierX, LY + LLblH + S(3), LTierW, LTierBoxH);
+    BtnToBalanced.SetBounds(LPad + LAllW + LGap, LbBalanced.Top + S(2), LMidColW, S(26));
+    BtnFromBalanced.SetBounds(LPad + LAllW + LGap, BtnToBalanced.Top + S(30), LMidColW, S(26));
+    BtnBalancedUp.SetBounds(LTierX + LTierW + LGap, LbBalanced.Top + S(2), LUpDownW, S(26));
+    BtnBalancedDown.SetBounds(LTierX + LTierW + LGap, BtnBalancedUp.Top + S(30), LUpDownW, S(26));
 
     LY := LbBalanced.Top + LbBalanced.Height + LGap;
     LblFastTitle.SetBounds(LTierX, LY, LTierW, LLblH);
-    LbFast.SetBounds(LTierX, LY + LLblH + S(4), LTierW, Max(S(76), LH - (LY + LLblH + S(4)) - LPad));
-    BtnToFast.SetBounds(LPad + LAllW + LGap, LbFast.Top + S(4), LMidColW, S(32));
-    BtnFromFast.SetBounds(LPad + LAllW + LGap, BtnToFast.Top + S(38), LMidColW, S(32));
-    BtnFastUp.SetBounds(LTierX + LTierW + LGap, LbFast.Top + S(4), LUpDownW, S(32));
-    BtnFastDown.SetBounds(LTierX + LTierW + LGap, BtnFastUp.Top + S(38), LUpDownW, S(32));
+    LbFast.SetBounds(LTierX, LY + LLblH + S(3), LTierW, Max(S(62), LH - (LY + LLblH + S(3)) - LPad));
+    BtnToFast.SetBounds(LPad + LAllW + LGap, LbFast.Top + S(2), LMidColW, S(26));
+    BtnFromFast.SetBounds(LPad + LAllW + LGap, BtnToFast.Top + S(30), LMidColW, S(26));
+    BtnFastUp.SetBounds(LTierX + LTierW + LGap, LbFast.Top + S(2), LUpDownW, S(26));
+    BtnFastDown.SetBounds(LTierX + LTierW + LGap, BtnFastUp.Top + S(30), LUpDownW, S(26));
   end;
 
-  // ── 3. Test Tab ───────────────────────────────────────────────────
+  // ── 3. 连通测试 Tab ────────────────────────────────────────────────
   if TabTest <> nil then
   begin
-    LW := Max(S(640), TabTest.ClientWidth);
-    LH := Max(S(460), TabTest.ClientHeight);
-    LTopH := Max(S(180), Round((LH - LPad * 2 - LGap) * 0.46));
-    LCol1W := EnsureRange(Round((LW - LPad * 2 - LGap * 2) * 0.24), S(160), S(260));
-    LCol2W := EnsureRange(Round((LW - LPad * 2 - LGap * 2) * 0.32), S(200), S(340));
+    LW := Max(S(540), TabTest.ClientWidth);
+    LH := Max(S(360), TabTest.ClientHeight);
+    LTopH := Max(S(150), Round((LH - LPad * 2 - LGap) * 0.46));
+    LCol1W := EnsureRange(Round((LW - LPad * 2 - LGap * 2) * 0.24), S(130), S(200));
+    LCol2W := EnsureRange(Round((LW - LPad * 2 - LGap * 2) * 0.32), S(160), S(250));
     LCol3X := LPad + LCol1W + LGap + LCol2W + LGap;
-    LCol3W := Max(S(220), LW - LCol3X - LPad);
+    LCol3W := Max(S(180), LW - LCol3X - LPad);
 
     LblTestProvider.SetBounds(LPad, LPad, LCol1W, LLblH);
-    LbTestProviders.SetBounds(LPad, LPad + LLblH + S(4), LCol1W, LTopH - LLblH - S(4));
+    LbTestProviders.SetBounds(LPad, LPad + LLblH + S(3), LCol1W, LTopH - LLblH - S(3));
 
     LblTestModel.SetBounds(LPad + LCol1W + LGap, LPad, LCol2W, LLblH);
-    LbTestModels.SetBounds(LPad + LCol1W + LGap, LPad + LLblH + S(4), LCol2W, LTopH - LLblH - S(4));
+    LbTestModels.SetBounds(LPad + LCol1W + LGap, LPad + LLblH + S(3), LCol2W, LTopH - LLblH - S(3));
 
     LblTestPrompt.SetBounds(LCol3X, LPad, LCol3W, LLblH);
-    MemTestPrompt.SetBounds(LCol3X, LPad + LLblH + S(4), LCol3W, Max(S(80), LTopH - LLblH - S(4) - LBtnH - LGap));
-    BtnTest.SetBounds(LCol3X, MemTestPrompt.Top + MemTestPrompt.Height + LGap, S(124), LBtnH);
-    LblElapsed.SetBounds(BtnTest.Left + BtnTest.Width + LGap, BtnTest.Top + S(4), Max(S(80), LCol3W - S(124) - LGap), LLblH);
+    MemTestPrompt.SetBounds(LCol3X, LPad + LLblH + S(3), LCol3W, Max(S(64), LTopH - LLblH - S(3) - LBtnH - LGap));
+    BtnTest.SetBounds(LCol3X, MemTestPrompt.Top + MemTestPrompt.Height + LGap, S(104), LBtnH);
+    LblElapsed.SetBounds(BtnTest.Left + BtnTest.Width + LGap, BtnTest.Top + S(4), Max(S(68), LCol3W - S(104) - LGap), LLblH);
 
     LRespY := LPad + LTopH + LGap;
-    MemTestResponse.SetBounds(LPad, LRespY, LW - LPad * 2, Max(S(140), LH - LRespY - LPad));
+    MemTestResponse.SetBounds(LPad, LRespY, LW - LPad * 2, Max(S(110), LH - LRespY - LPad));
   end;
+  ApplyTheme;
 end;
 
 destructor TLLMSettingsFrame.Destroy;
 begin
+  try
+    THbTheme.RemoveListener(HandleThemeChanged);
+  except
+  end;
   FreeAndNil(FProviders);
   FreeAndNil(FProviderModels);
   inherited;
@@ -422,7 +589,13 @@ begin
   if P.Name <> Name then Exit;
   EdtProviderName.Text := P.Name;
   EdtEndpoint.Text := P.Endpoint;
-  EdtApiKey.Text := '';
+  EdtApiKey.PasswordChar := '*';
+  if EdtApiKey.HandleAllocated then
+    SendMessage(EdtApiKey.Handle, EM_SETPASSWORDCHAR, WPARAM(Ord('*')), 0);
+  if P.HasApiKey then
+    EdtApiKey.Text := API_KEY_MASK_SENTINEL
+  else
+    EdtApiKey.Text := '';
   CmbApiFormat.ItemIndex := 0;
   if P.ApiFormat = 'anthropic' then CmbApiFormat.ItemIndex := 1;
 
@@ -434,6 +607,8 @@ begin
 end;
 
 procedure TLLMSettingsFrame.SyncFieldsToProvider;
+var
+  LKeyInput: string;
 begin
   if LbProviders.ItemIndex < 0 then Exit;
   var OldName := LbProviders.Items[LbProviders.ItemIndex];
@@ -446,6 +621,10 @@ begin
   P.ApiFormat := 'openai';
   if CmbApiFormat.ItemIndex = 1 then P.ApiFormat := 'anthropic';
 
+  LKeyInput := Trim(EdtApiKey.Text);
+  if LKeyInput = API_KEY_MASK_SENTINEL then
+    LKeyInput := '';
+
   // Update local list
   if OldName <> NewName then
   begin
@@ -457,7 +636,7 @@ begin
       FProviderModels.AddOrSetValue(NewName, Models);
     end;
   end;
-  LLMAdmin.AddProvider(NewName, P.Endpoint, Trim(EdtApiKey.Text), P.ApiFormat);
+  LLMAdmin.AddProvider(NewName, P.Endpoint, LKeyInput, P.ApiFormat);
   RefreshProviderListBox;
   var Idx := LbProviders.Items.IndexOf(NewName);
   if Idx >= 0 then LbProviders.ItemIndex := Idx;
@@ -465,7 +644,7 @@ end;
 
 procedure TLLMSettingsFrame.BtnAddProviderClick(Sender: TObject);
 begin
-  LLMAdmin.AddProvider('NewProvider', '', '', 'openai');
+  LLMAdmin.AddProvider('新服务商', '', '', 'openai');
   RefreshProviderListBox;
   LbProviders.ItemIndex := LbProviders.Items.Count - 1;
   SyncProviderToFields;
@@ -522,7 +701,7 @@ begin
   SyncFieldsToProvider;
   if LbProviders.ItemIndex < 0 then Exit;
   BtnFetchModels.Enabled := False;
-  BtnFetchModels.Caption := 'Loading...';
+  BtnFetchModels.Caption := '拉取中...';
   LbProviderModels.Items.Clear;
   Application.ProcessMessages;
   // VCL-003: Capture VCL control value before spawning the worker; control
@@ -534,7 +713,7 @@ begin
     TThread.ForceQueue(nil, procedure
     begin
       BtnFetchModels.Enabled := True;
-      BtnFetchModels.Caption := 'Models';
+      BtnFetchModels.Caption := '拉取模型';
     end);
   end).Start;
 end;
@@ -552,7 +731,7 @@ begin
   var N := CmbTierProvider.Text;
   if N = '' then Exit;
   BtnRefreshModels.Enabled := False;
-  BtnRefreshModels.Caption := 'Loading...';
+  BtnRefreshModels.Caption := '刷新中...';
   Application.ProcessMessages;
   TThread.CreateAnonymousThread(procedure
   begin
@@ -562,7 +741,7 @@ begin
       RefreshAllModelList;
       RefreshAllTierLists;
       BtnRefreshModels.Enabled := True;
-      BtnRefreshModels.Caption := 'Refresh Models';
+      BtnRefreshModels.Caption := '刷新模型列表';
     end);
   end).Start;
 end;
@@ -779,7 +958,7 @@ begin
   end;
 
   BtnTest.Enabled := False;
-  BtnTest.Caption := 'Testing...';
+  BtnTest.Caption := '测试中...';
   MemTestResponse.Text := '';
   LblElapsed.Caption := '';
   Application.ProcessMessages;
@@ -792,13 +971,13 @@ begin
     OK := LLMAdmin.TestConnection(ProvName, ModelId, Dur, Err);
     TThread.ForceQueue(nil, procedure
     begin
-      LblElapsed.Caption := Format('Done: %ds', [SecondsBetween(Now, Started)]);
+      LblElapsed.Caption := Format('耗时 %ds', [SecondsBetween(Now, Started)]);
       if OK then
-        MemTestResponse.Text := Format('OK (%dms)', [Dur])
+        MemTestResponse.Text := Format('连接成功 (%dms)', [Dur])
       else
-        MemTestResponse.Text := 'FAILED: ' + Err;
+        MemTestResponse.Text := '连接失败：' + Err;
       BtnTest.Enabled := True;
-      BtnTest.Caption := 'Test';
+      BtnTest.Caption := '开始测试';
     end);
   end).Start;
 end;

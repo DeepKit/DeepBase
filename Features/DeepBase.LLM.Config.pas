@@ -462,13 +462,18 @@ begin
 end;
 
 procedure TLLMConfigStore.AddProvider(const AConfig: TProviderConfig; const AApiKey: string);
+var
+  LExisting: string;
 begin
-  // Replace if exists
+  // Replace if exists — 空密钥入参时保留已有加密密钥，避免仅改地址/名称时误清空 API Key
   for var I := 0 to FProviders.Count - 1 do
     if FProviders[I].Name = AConfig.Name then
     begin
       FProviders[I] := AConfig;
-      FKeys.AddOrSetValue(AConfig.Name, EncryptKey(AApiKey));
+      if AApiKey <> '' then
+        FKeys.AddOrSetValue(AConfig.Name, EncryptKey(AApiKey))
+      else if not FKeys.TryGetValue(AConfig.Name, LExisting) then
+        FKeys.AddOrSetValue(AConfig.Name, EncryptKey(''));
       Exit;
     end;
 
@@ -490,11 +495,14 @@ begin
 end;
 
 function TLLMConfigStore.GetProvider(const AName: string; out AConfig: TProviderConfig): Boolean;
+var
+  LRawKey: string;
 begin
   for var P in FProviders do
     if P.Name = AName then
     begin
       AConfig := P;
+      AConfig.HasApiKey := FKeys.TryGetValue(P.Name, LRawKey) and (Trim(DecryptKey(LRawKey)) <> '');
       Exit(True);
     end;
   Result := False;
@@ -508,8 +516,13 @@ begin
 end;
 
 function TLLMConfigStore.GetAllProviders: TArray<TProviderConfig>;
+var
+  I: Integer;
+  LRawKey: string;
 begin
   Result := FProviders.ToArray;
+  for I := 0 to High(Result) do
+    Result[I].HasApiKey := FKeys.TryGetValue(Result[I].Name, LRawKey) and (Trim(DecryptKey(LRawKey)) <> '');
 end;
 
 procedure TLLMConfigStore.SetTierModels(const ATier: string; const AModels: TArray<string>);

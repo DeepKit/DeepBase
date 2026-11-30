@@ -940,17 +940,46 @@ begin
 end;
 
 function THbCustomControl.GetControlPPI: Integer;
-var LForm: TCustomForm; Mon: TMonitor;
+type
+  TGetDpiForWindowFn = function(hwnd: HWND): UINT; stdcall;
+var
+  LForm: TCustomForm;
+  Mon: TMonitor;
+  LMod: HMODULE;
+  LFn: TGetDpiForWindowFn;
+  LDpi: UINT;
+  LTargetHwnd: HWND;
 begin
-  if CurrentPPI > 0 then Exit(CurrentPPI);
+  // S42 根治：在 Scaled=False 窗体或跨屏移动后，VCL 的 CurrentPPI 可能滞留在 96，
+  // 必须优先读取宿主窗体的实时 Win32 GetDpiForWindow，确保 THbButton/THbCard 在高分屏与跨屏后字号准确。
   LForm := GetParentForm(Self);
+  LTargetHwnd := 0;
+  if (LForm <> nil) and LForm.HandleAllocated then
+    LTargetHwnd := LForm.Handle
+  else if HandleAllocated then
+    LTargetHwnd := Handle;
+  if LTargetHwnd <> 0 then
+  begin
+    LMod := GetModuleHandle('user32.dll');
+    if LMod <> 0 then
+    begin
+      @LFn := GetProcAddress(LMod, 'GetDpiForWindow');
+      if Assigned(LFn) then
+      begin
+        LDpi := LFn(LTargetHwnd);
+        if LDpi >= 96 then
+          Exit(Integer(LDpi));
+      end;
+    end;
+  end;
   if LForm <> nil then
   begin
-    if LForm.CurrentPPI > 0 then Exit(LForm.CurrentPPI);
     if LForm.HandleAllocated and (LForm.Monitor <> nil) and (LForm.Monitor.PixelsPerInch > 0) then
       Exit(LForm.Monitor.PixelsPerInch);
+    if LForm.CurrentPPI > 0 then Exit(LForm.CurrentPPI);
     if LForm.PixelsPerInch > 0 then Exit(LForm.PixelsPerInch);
   end;
+  if CurrentPPI > 0 then Exit(CurrentPPI);
   if HandleAllocated and (Screen <> nil) then
   begin
     Mon := Screen.MonitorFromWindow(Handle);
