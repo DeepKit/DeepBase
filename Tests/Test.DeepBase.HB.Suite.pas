@@ -42,6 +42,7 @@ uses
   DeepBase.HB.VirtualList.Types,
   DeepBase.HB.CommandPalette.Types,
   DeepBase.HB.Dialogs.Types,
+  DeepBase.VCL.HB.Terminal,
   DeepBase.VCL.HB.Waterfall,
   DeepBase.VCL.HB.Grid,
   DeepBase.VCL.HB.AI,
@@ -233,6 +234,8 @@ type
     procedure Test_Waterfall_PanelVisibility_And_UpdateCard_ScrollToCard;
     [Test]
     procedure Test_HbChoice_MultiSelect_EnterSubmit_And_ExternalFreeInput;
+    [Test]
+    procedure Test_ToastHost_AutoDismiss_And_SafeHostDestroy;
   end;
 
 implementation
@@ -2225,6 +2228,37 @@ begin
     Assert.AreEqual('这组问题方向不对', Cap.LastAction.Text);
   finally
     Cap.Free;
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_ToastHost_AutoDismiss_And_SafeHostDestroy;
+var
+  Form: TForm;
+  Host: THbToastHost;
+  Deadline: UInt64;
+begin
+  Form := TForm.CreateNew(nil);
+  try
+    Form.SetBounds(0, 0, 640, 480);
+    Form.HandleNeeded;
+    Host := THbToastHost.Create(Form, Form);
+
+    Host.ShowToast('auto-dismiss toast', tkInfo, 120);
+    Assert.AreEqual(1, Host.ActiveCount, 'Toast should be active immediately');
+
+    Deadline := GetTickCount64 + 1500;
+    while (Host.ActiveCount > 0) and (GetTickCount64 < Deadline) do
+    begin
+      Application.ProcessMessages;
+      Sleep(20);
+    end;
+    Assert.AreEqual(0, Host.ActiveCount, 'Toast must auto-dismiss after duration');
+
+    // Add a live toast right before host form destruction to prove zero EInvalidPointer/double-free
+    Host.ShowToast('live-at-close toast', tkSuccess, 60000);
+    Assert.AreEqual(1, Host.ActiveCount);
+  finally
     Form.Free;
   end;
 end;

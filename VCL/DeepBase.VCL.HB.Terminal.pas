@@ -26,6 +26,7 @@ uses
   Vcl.Controls,
   Vcl.Graphics,
   Vcl.Forms,
+  Vcl.ExtCtrls,
   Vcl.Clipbrd,
   DeepBase.HB.Core,
   DeepBase.HB.PerfTier,
@@ -137,11 +138,20 @@ type
     FHostControl: TWinControl;
     FPosition: THbToastPosition;
     FActiveToasts: TList<THbToast>;
+    FExpireTicks: TDictionary<THbToast, UInt64>;
+    FTimer: TTimer;
+    procedure OnDismissTimer(Sender: TObject);
+    procedure DismissToast(AToast: THbToast);
     procedure RepositionToasts;
+    function GetActiveCount: Integer;
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent; AHostControl: TWinControl); reintroduce;
     destructor Destroy; override;
     procedure ShowToast(const AMessage: string; AKind: THbToastKind = tkSuccess; ADurationMs: Integer = 3000);
+    procedure DismissAll;
+    property ActiveCount: Integer read GetActiveCount;
     property Position: THbToastPosition read FPosition write FPosition default tpTopRight;
   end;
 
@@ -641,33 +651,149 @@ constructor THbToastHost.Create(AOwner: TComponent; AHostControl: TWinControl);
 begin
   inherited Create(AOwner);
   FHostControl := AHostControl;
+  if FHostControl <> nil then
+    FHostControl.FreeNotification(Self);
   FPosition := tpTopRight;
   FActiveToasts := TList<THbToast>.Create;
+  FExpireTicks := TDictionary<THbToast, UInt64>.Create;
+  FTimer := TTimer.Create(nil);
+  FTimer.Enabled := False;
+  FTimer.Interval := 100;
+  FTimer.OnTimer := OnDismissTimer;
 end;
 
 destructor THbToastHost.Destroy;
+begin
+  if FTimer <> nil then
+  begin
+    FTimer.Enabled := False;
+    FreeAndNil(FTimer);
+  end;
+  DismissAll;
+  FreeAndNil(FExpireTicks);
+  FreeAndNil(FActiveToasts);
+  inherited Destroy;
+end;
+
+procedure THbToastHost.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if Operation = opRemove then
+  begin
+    if AComponent = FHostControl then
+      FHostControl := nil
+    else if (AComponent is THbToast) and (FActiveToasts <> nil) then
+    begin
+      FActiveToasts.Remove(THbToast(AComponent));
+      if FExpireTicks <> nil then
+        FExpireTicks.Remove(THbToast(AComponent));
+      if (FTimer <> nil) and (FActiveToasts.Count = 0) then
+        FTimer.Enabled := False;
+    end;
+  end;
+end;
+
+function THbToastHost.GetActiveCount: Integer;
+begin
+  if FActiveToasts <> nil then
+    Result := FActiveToasts.Count
+  else
+    Result := 0;
+end;
+
+procedure THbToastHost.DismissToast(AToast: THbToast);
+begin
+  if AToast = nil then
+    Exit;
+  if FActiveToasts <> nil then
+    FActiveToasts.Remove(AToast);
+  if FExpireTicks <> nil then
+    FExpireTicks.Remove(AToast);
+  AToast.RemoveFreeNotification(Self);
+  AToast.Visible := False;
+  AToast.Parent := nil;
+  AToast.Free;
+end;
+
+procedure THbToastHost.DismissAll;
 var
+  Items: TArray<THbToast>;
   T: THbToast;
 begin
-  for T in FActiveToasts do
-    T.Free;
-  FActiveToasts.Free;
-  inherited Destroy;
+  if FTimer <> nil then
+    FTimer.Enabled := False;
+  if FActiveToasts = nil then
+    Exit;
+  Items := FActiveToasts.ToArray;
+  FActiveToasts.Clear;
+  if FExpireTicks <> nil then
+    FExpireTicks.Clear;
+  for T in Items do
+  begin
+    if T <> nil then
+    begin
+      T.RemoveFreeNotification(Self);
+      T.Visible := False;
+      T.Parent := nil;
+      T.Free;
+    end;
+  end;
+end;
+
+procedure THbToastHost.OnDismissTimer(Sender: TObject);
+var
+  NowTick, ExpireAt: UInt64;
+  I: Integer;
+  T: THbToast;
+  Changed: Boolean;
+begin
+  if (FActiveToasts = nil) or (FExpireTicks = nil) then
+    Exit;
+  NowTick := GetTickCount64;
+  Changed := False;
+  for I := FActiveToasts.Count - 1 downto 0 do
+  begin
+    T := FActiveToasts[I];
+    if (T = nil) or (not T.Visible) then
+    begin
+      DismissToast(T);
+      Changed := True;
+    end
+    else if FExpireTicks.TryGetValue(T, ExpireAt) and (ExpireAt > 0) and (NowTick >= ExpireAt) then
+    begin
+      DismissToast(T);
+      Changed := True;
+    end;
+  end;
+  if FActiveToasts.Count = 0 then
+    FTimer.Enabled := False;
+  if Changed then
+    RepositionToasts;
 end;
 
 procedure THbToastHost.ShowToast(const AMessage: string; AKind: THbToastKind; ADurationMs: Integer);
 var
   T: THbToast;
 begin
-  if FHostControl = nil then
+  if (FHostControl = nil) or (csDestroying in FHostControl.ComponentState) then
     Exit;
 
   T := THbToast.Create(nil);
+  T.FreeNotification(Self);
   T.Parent := FHostControl;
   T.MessageText := AMessage;
   T.Kind := AKind;
   T.Visible := True;
+  T.BringToFront;
   FActiveToasts.Add(T);
+  if ADurationMs > 0 then
+  begin
+    FExpireTicks.AddOrSetValue(T, GetTickCount64 + UInt64(ADurationMs));
+    if FTimer <> nil then
+      FTimer.Enabled := True;
+  end
+  else
+    FExpireTicks.AddOrSetValue(T, 0);
   RepositionToasts;
 end;
 
@@ -677,7 +803,7 @@ var
   T: THbToast;
   TopPos: Integer;
 begin
-  if FHostControl = nil then
+  if (FHostControl = nil) or (csDestroying in FHostControl.ComponentState) then
     Exit;
 
   TopPos := 16;
@@ -686,8 +812,7 @@ begin
     T := FActiveToasts[I];
     if not T.Visible then
     begin
-      FActiveToasts.Delete(I);
-      T.Free;
+      DismissToast(T);
       Continue;
     end;
 
@@ -708,6 +833,7 @@ begin
           T.Top := TopPos;
         end;
     end;
+    T.BringToFront;
     TopPos := TopPos + T.Height + 8;
   end;
 end;
