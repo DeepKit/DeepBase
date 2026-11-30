@@ -57,6 +57,7 @@ uses
   DeepBase.VCL.HB.Status,
   DeepBase.VCL.HB.Inputs,
   DeepBase.VCL.HB.Glass,
+  DeepBase.EHAI.Types,
   DeepBase.HB.Choice.Types,
   DeepBase.VCL.HB.Choice,
   DeepBase.VCL.HB.Theme;
@@ -228,6 +229,10 @@ type
     procedure Test_Waterfall_NestedContainment_And_HairlineRowSpacing;
     [Test]
     procedure Test_Waterfall_CustomActionButtons_EmptyTransparent_And_ClickHint;
+    [Test]
+    procedure Test_Waterfall_PanelVisibility_And_UpdateCard_ScrollToCard;
+    [Test]
+    procedure Test_HbChoice_MultiSelect_EnterSubmit_And_ExternalFreeInput;
   end;
 
 implementation
@@ -2101,6 +2106,125 @@ begin
     Assert.AreEqual(2, Rec.ClickCount);
   finally
     Rec.Free;
+    Form.Free;
+  end;
+end;
+
+type
+  TFreeInputCapture = class
+    RequestedCount: Integer;
+    ActionCount: Integer;
+    LastAction: THbChoiceAction;
+    procedure OnReq(Sender: TObject; var Handled: Boolean);
+    procedure OnAct(Sender: TObject; const AAction: THbChoiceAction);
+  end;
+
+procedure TFreeInputCapture.OnReq(Sender: TObject; var Handled: Boolean);
+begin
+  Inc(RequestedCount);
+  Handled := True;
+end;
+
+procedure TFreeInputCapture.OnAct(Sender: TObject; const AAction: THbChoiceAction);
+begin
+  Inc(ActionCount);
+  LastAction := AAction;
+end;
+
+procedure TTestHbSuite.Test_Waterfall_PanelVisibility_And_UpdateCard_ScrollToCard;
+var
+  Form: TCustomForm;
+  WF: THbFacetWaterfall;
+  Card: THbWaterfallCardData;
+  Props: TArray<THbCardProperty>;
+begin
+  Form := TCustomForm.CreateNew(nil);
+  try
+    WF := THbFacetWaterfall.Create(Form);
+    WF.Parent := Form;
+    WF.SetBounds(0, 0, 900, 500);
+    Assert.IsTrue(WF.ShowToolbar);
+    Assert.IsTrue(WF.ShowInspector);
+    Assert.IsTrue(WF.ShowLeftRail);
+
+    WF.ShowToolbar := False;
+    WF.ShowInspector := False;
+    WF.ShowLeftRail := False;
+    Assert.IsFalse(WF.ShowToolbar);
+    Assert.IsFalse(WF.ShowInspector);
+    Assert.IsFalse(WF.ShowLeftRail);
+
+    WF.AddFacet('f1', '探索', 1);
+    SetLength(Props, 1);
+    Props[0] := THbCardProperty.Create('角色', '文君');
+    WF.AddCard('c1', 'f1', '1 探索', '原问题', '进行中', '', '', wisActive, btBrand, '', 0, wlkNone, '', Props);
+    WF.SelectCard('c1');
+    Assert.IsTrue(WF.FindCard('c1', Card));
+    Card.Title := '更新后的问题';
+    Card.State := wisCompleted;
+    Assert.IsTrue(WF.UpdateCard(Card));
+    Assert.IsTrue(WF.FindCard('c1', Card));
+    Assert.AreEqual('更新后的问题', Card.Title);
+    Assert.AreEqual(Ord(wisCompleted), Ord(Card.State));
+    WF.ScrollToCard('c1');
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_HbChoice_MultiSelect_EnterSubmit_And_ExternalFreeInput;
+var
+  Form: TCustomForm;
+  Deck: THbChoiceDeck;
+  Cap: TFreeInputCapture;
+  Key: Word;
+  Msg: TWMKeyDown;
+begin
+  Form := TCustomForm.CreateNew(nil);
+  Cap := TFreeInputCapture.Create;
+  try
+    Deck := THbChoiceDeck.Create(Form);
+    Deck.Parent := Form;
+    Deck.Cardinality := ecMultiple;
+    Deck.FreeInputMode := fimExternal;
+    Deck.OnFreeInputRequested := Cap.OnReq;
+    Deck.OnAction := Cap.OnAct;
+    Deck.AddOption(1, '方案一');
+    Deck.AddOption(2, '方案二');
+    Deck.AddOption(3, '方案三');
+    Deck.AddStandardControls(True, True, True);
+
+    // 1. Multi-select via HandleExternalKey: 1, 3, then Enter submits [1, 3] instead of toggling 3 off
+    Key := Ord('1');
+    Assert.IsTrue(Deck.HandleExternalKey(Key, []));
+    Key := Ord('3');
+    Assert.IsTrue(Deck.HandleExternalKey(Key, []));
+    Assert.AreEqual(Integer(2), Integer(Length(Deck.SelectedKeys)));
+    Assert.AreEqual(Integer(0), Integer(Cap.ActionCount));
+
+    Key := VK_RETURN;
+    Assert.IsTrue(Deck.HandleExternalKey(Key, []));
+    Assert.AreEqual(Integer(1), Integer(Cap.ActionCount));
+    Assert.AreEqual(Integer(2), Integer(Length(Cap.LastAction.SelectedKeys)));
+    Assert.AreEqual(Integer(1), Integer(Cap.LastAction.SelectedKeys[0]));
+    Assert.AreEqual(Integer(3), Integer(Cap.LastAction.SelectedKeys[1]));
+
+    // 2. Key 9 in fimExternal with Handled=True delegates without prematurely firing OnAction
+    FillChar(Msg, SizeOf(Msg), 0);
+    Msg.Msg := WM_KEYDOWN;
+    Msg.CharCode := Ord('9');
+    Deck.Dispatch(Msg);
+    Assert.AreEqual(1, Cap.RequestedCount);
+    Assert.AreEqual(1, Cap.ActionCount, 'Pressing 9 in fimExternal must not prematurely fire OnAction');
+
+    // 3. Explicit SubmitFreeInputWithKind dispatches real human override with eokFrameRejection
+    Deck.SubmitFreeInputWithKind('这组问题方向不对', eokFrameRejection);
+    Assert.AreEqual(2, Cap.ActionCount);
+    Assert.AreEqual(Ord(cakFreeInput), Ord(Cap.LastAction.Kind));
+    Assert.AreEqual(Ord(eokFrameRejection), Ord(Cap.LastAction.OverrideKind));
+    Assert.AreEqual('这组问题方向不对', Cap.LastAction.Text);
+  finally
+    Cap.Free;
     Form.Free;
   end;
 end;

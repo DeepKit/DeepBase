@@ -152,6 +152,7 @@ type
       const AText: string; APayload: NativeInt; ASource: THbChoiceInputSource);
     procedure TriggerMultiAction(const ASelectedKeys: array of Integer;
       APayload: NativeInt; ASource: THbChoiceInputSource);
+    function HandleExternalKey(var Key: Word; Shift: TShiftState): Boolean;
     procedure SetItemEnabled(AKey: Integer; AEnabled: Boolean);
     function FindItemByKey(AKey: Integer; out AItem: THbChoiceItem): Boolean;
     function IndexOfKey(AKey: Integer): Integer;
@@ -635,6 +636,16 @@ var
   Action: THbChoiceAction;
   Handled: Boolean;
 begin
+  // External free-input mode: entering Key 9 delegates to host without prematurely firing OnAction
+  if (AKey = 9) and (FFreeInputMode = fimExternal) and (AProfile <> eipProvide) then
+  begin
+    Handled := False;
+    if Assigned(FOnFreeInputRequested) then
+      FOnFreeInputRequested(Self, Handled);
+    if Handled then
+      Exit;
+  end;
+
   Action := THbChoiceAction.Create(AKind, AKey, AText, APayload, ASource,
     AOverrideKind, ASemanticSource, AProfile, FContextBinding.ContextId);
 
@@ -652,7 +663,7 @@ begin
     FOnChoice(Self, AKey);
 
   // 3. Special handling for Key 9 (Free Input)
-  if AKey = 9 then
+  if (AKey = 9) and (AProfile <> eipProvide) then
   begin
     if Assigned(FOnCustomInput) then
       FOnCustomInput(Self, AText);
@@ -1047,17 +1058,23 @@ begin
       Exit;
     end;
 
-    VK_RETURN, VK_SPACE:
+    VK_SPACE:
+    begin
+      if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) and FItems[FSelectedIndex].Enabled then
+        DigitKey := FItems[FSelectedIndex].Key;
+    end;
+
+    VK_RETURN:
     begin
       if FCardinality = ecMultiple then
       begin
-        if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) and FItems[FSelectedIndex].Enabled then
-          DigitKey := FItems[FSelectedIndex].Key
-        else
+        if Length(GetSelectedKeys) > 0 then
         begin
           SubmitMultiChoice(cisKeyboard);
           Exit;
-        end;
+        end
+        else if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) and FItems[FSelectedIndex].Enabled then
+          DigitKey := FItems[FSelectedIndex].Key;
       end
       else
       begin
@@ -1088,6 +1105,51 @@ begin
   end
   else
     inherited;
+end;
+
+function THbChoiceDeck.HandleExternalKey(var Key: Word; Shift: TShiftState): Boolean;
+var
+  Msg: TWMKeyDown;
+  DigitKey: Integer;
+  Item: THbChoiceItem;
+  CanHandle: Boolean;
+begin
+  Result := False;
+  if (not Visible) or (not Enabled) or (not FIsActiveChoiceSurface) then
+    Exit;
+  if FState in [THbChoiceState.csFreeInput, THbChoiceState.csLoading, THbChoiceState.csRegenerating, THbChoiceState.csDisabled] then
+    Exit;
+  if Shift <> [] then
+    Exit;
+  // Avoid double-dispatch when this control already holds Win32 keyboard focus
+  if Focused then
+    Exit;
+
+  CanHandle := False;
+  DigitKey := -1;
+  if (Key >= Ord('0')) and (Key <= Ord('9')) then
+    DigitKey := Key - Ord('0')
+  else if (Key >= VK_NUMPAD0) and (Key <= VK_NUMPAD9) then
+    DigitKey := Key - VK_NUMPAD0;
+
+  if DigitKey >= 0 then
+    CanHandle := FindItemByKey(DigitKey, Item) and Item.Enabled
+  else if Key = VK_SPACE then
+    CanHandle := (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) and FItems[FSelectedIndex].Enabled
+  else if Key = VK_RETURN then
+    CanHandle := ((FCardinality = ecMultiple) and (Length(GetSelectedKeys) > 0))
+      or ((FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) and FItems[FSelectedIndex].Enabled);
+
+  if not CanHandle then
+    Exit;
+
+  FillChar(Msg, SizeOf(Msg), 0);
+  Msg.Msg := WM_KEYDOWN;
+  Msg.CharCode := Key;
+  Msg.KeyData := 1;
+  WMKeyDown(Msg);
+  Key := 0;
+  Result := True;
 end;
 
 procedure THbChoiceDeck.Paint;

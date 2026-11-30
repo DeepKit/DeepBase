@@ -109,6 +109,9 @@ type
     FSortOrder: THbWaterfallSortOrder;
     FFacetWidth: Integer;
     FInspectorWidth: Integer;
+    FShowToolbar: Boolean;
+    FShowInspector: Boolean;
+    FShowLeftRail: Boolean;
     FFocusedCategoryId: string;
     FSelectedCardId: string;
     FGranularity: THbGranularity;
@@ -145,6 +148,9 @@ type
     procedure SetSortOrder(Value: THbWaterfallSortOrder);
     procedure SetFacetWidth(Value: Integer);
     procedure SetInspectorWidth(Value: Integer);
+    procedure SetShowToolbar(Value: Boolean);
+    procedure SetShowInspector(Value: Boolean);
+    procedure SetShowLeftRail(Value: Boolean);
     procedure SetGranularity(Value: THbGranularity);
     procedure RebuildLeftRail;
     procedure RebuildWaterfall;
@@ -225,7 +231,9 @@ type
 
     procedure ReplaceCards(const ACards: TArray<THbWaterfallCardData>);
     function SetCardState(const ACardId: string; AState: THbWaterfallItemState): Boolean;
+    function UpdateCard(const ACard: THbWaterfallCardData): Boolean;
     function UpdateCardTitleAndState(const ACardId, ATitle: string; AState: THbWaterfallItemState): Boolean;
+    procedure ScrollToCard(const ACardId: string);
     function DiagnosticLines: TArray<string>;
     function VisibleCardIds: TArray<string>;
     function CardStateSignals(const ACardId: string; out AText: string;
@@ -274,6 +282,9 @@ type
     property Anchors;
     property FacetWidth: Integer read FFacetWidth write SetFacetWidth default 220;
     property InspectorWidth: Integer read FInspectorWidth write SetInspectorWidth default 260;
+    property ShowToolbar: Boolean read FShowToolbar write SetShowToolbar default True;
+    property ShowInspector: Boolean read FShowInspector write SetShowInspector default True;
+    property ShowLeftRail: Boolean read FShowLeftRail write SetShowLeftRail default True;
     property Mode: THbWaterfallMode read FMode write SetMode default wmSectioned;
     property SortOrder: THbWaterfallSortOrder read FSortOrder write SetSortOrder default wsoAscending;
     property Granularity: THbGranularity read FGranularity write SetGranularity default gMedium;
@@ -447,6 +458,9 @@ begin
   Height := 580;
   FFacetWidth := 220;
   FInspectorWidth := 260;
+  FShowToolbar := True;
+  FShowInspector := True;
+  FShowLeftRail := True;
   FMode := wmSectioned;
   FSortOrder := wsoAscending;
   FGranularity := gMedium;
@@ -721,11 +735,11 @@ begin
     FMemoProperties.SetBounds(Round(12 * LScale), Round(120 * LScale),
       Round(236 * LScale), Round(200 * LScale));
 
-  if Assigned(FPnlLeftRail) then
+  if Assigned(FPnlLeftRail) and FShowLeftRail then
     FPnlLeftRail.Width := Round(FFacetWidth * LScale);
 
   if Assigned(FPnlRightInspector) then
-    if FPnlRightInspector.Visible then
+    if FShowInspector and FPnlRightInspector.Visible then
       FPnlRightInspector.Width := Round(FInspectorWidth * LScale);
 
   RebuildLeftRail;
@@ -825,6 +839,45 @@ begin
   begin
     FInspectorWidth := Value;
     UpdateInspectorPanel;
+  end;
+end;
+
+procedure THbFacetWaterfall.SetShowToolbar(Value: Boolean);
+begin
+  if FShowToolbar <> Value then
+  begin
+    FShowToolbar := Value;
+    if Assigned(FPnlToolbar) then
+      FPnlToolbar.Visible := FShowToolbar;
+    Realign;
+    RebuildWaterfall;
+  end;
+end;
+
+procedure THbFacetWaterfall.SetShowInspector(Value: Boolean);
+begin
+  if FShowInspector <> Value then
+  begin
+    FShowInspector := Value;
+    UpdateInspectorPanel;
+    Realign;
+    RebuildWaterfall;
+  end;
+end;
+
+procedure THbFacetWaterfall.SetShowLeftRail(Value: Boolean);
+begin
+  if FShowLeftRail <> Value then
+  begin
+    FShowLeftRail := Value;
+    if Assigned(FPnlLeftRail) then
+    begin
+      FPnlLeftRail.Visible := FShowLeftRail;
+      if FShowLeftRail then
+        FPnlLeftRail.Width := Round(FFacetWidth * Max(96, GetControlPPI) / 96.0);
+    end;
+    Realign;
+    RebuildWaterfall;
   end;
 end;
 
@@ -1238,7 +1291,7 @@ var
   Card: THbWaterfallCardData;
   I: Integer;
 begin
-  if (FSelectedCardId <> '') and FindCard(FSelectedCardId, Card) and
+  if FShowInspector and (FSelectedCardId <> '') and FindCard(FSelectedCardId, Card) and
      ((Card.LinkTarget <> '') or (Length(Card.Properties) > 0)) then
   begin
     FPnlRightInspector.Visible := True;
@@ -1732,6 +1785,35 @@ begin
         end;
       end;
   Result := True;
+end;
+
+function THbFacetWaterfall.UpdateCard(const ACard: THbWaterfallCardData): Boolean;
+var
+  Idx: Integer;
+begin
+  Result := False;
+  if (FCardIndexById = nil) or (not FCardIndexById.TryGetValue(ACard.Id, Idx)) then
+    Exit;
+  if (Idx < 0) or (Idx >= FItems.Count) then
+    Exit;
+  FItems[Idx] := ACard;
+  RebuildWaterfall;
+  if FSelectedCardId = ACard.Id then
+    UpdateInspectorPanel;
+  Result := True;
+end;
+
+procedure THbFacetWaterfall.ScrollToCard(const ACardId: string);
+var
+  LTop, LMaxScroll: Integer;
+begin
+  if (not Assigned(FScrollWaterfall)) or (FViewportEngine = nil) or (Trim(ACardId) = '') then
+    Exit;
+  if not FViewportEngine.TryGetItemTop(ACardId, LTop) then
+    Exit;
+  LMaxScroll := Max(0, FViewportEngine.TotalHeight - FScrollWaterfall.ClientHeight);
+  FScrollWaterfall.VertScrollBar.Position := EnsureRange(LTop, 0, LMaxScroll);
+  SyncVisibleViewport(True);
 end;
 
 function THbFacetWaterfall.DiagnosticLines: TArray<string>;
