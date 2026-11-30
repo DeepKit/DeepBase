@@ -81,6 +81,8 @@ type
 
     procedure AddProvider(const AName, AEndpoint, AApiKey, AApiFormat: string;
       APriority: Integer = 0);
+    procedure RenameProvider(const AOldName, ANewName, AEndpoint, AApiKey, AApiFormat: string;
+      APriority: Integer = 0);
     procedure RemoveProvider(const AName: string);
     procedure SetProviderKey(const AName, AApiKey: string);
 

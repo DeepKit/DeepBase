@@ -67,6 +67,7 @@ type
 
     // ILLMAdmin
     procedure AddProvider(const AName, AEndpoint, AApiKey, AApiFormat: string; APriority: Integer = 0);
+    procedure RenameProvider(const AOldName, ANewName, AEndpoint, AApiKey, AApiFormat: string; APriority: Integer = 0);
     procedure RemoveProvider(const AName: string);
     procedure SetProviderKey(const AName, AApiKey: string);
     procedure SetTierModels(const ATier: TModelTier; const AModels: TArray<string>);
@@ -807,6 +808,18 @@ begin
   P.ApiFormat := AApiFormat;
   P.Priority := APriority;
   FConfig.AddProvider(P, AApiKey);
+end;
+
+procedure TLLMService.RenameProvider(const AOldName, ANewName, AEndpoint, AApiKey, AApiFormat: string;
+  APriority: Integer);
+var
+  P: TProviderConfig;
+begin
+  P.Name := ANewName;
+  P.Endpoint := AEndpoint;
+  P.ApiFormat := AApiFormat;
+  P.Priority := APriority;
+  FConfig.RenameProvider(AOldName, P, AApiKey);
 end;
 
 procedure TLLMService.RemoveProvider(const AName: string);

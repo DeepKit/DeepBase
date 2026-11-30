@@ -322,11 +322,41 @@ begin
 end;
 
 function TLLMSettingsFrame.ResolveEffectiveDpi: Integer;
+type
+  TGetDpiForWindowFn = function(hwnd: HWND): UINT; stdcall;
 var
   LForm: TCustomForm;
+  LTargetHwnd: HWND;
+  LMod: HMODULE;
+  LFn: TGetDpiForWindowFn;
+  LDpi: UINT;
 begin
-  Result := CurrentPPI;
+  // S42 SPW: Scaled=False 宿主窗在跨屏后 CurrentPPI 可能滞留旧值，必须优先查实时 Win32 GetDpiForWindow
   LForm := GetParentForm(Self);
+  LTargetHwnd := 0;
+  if (LForm <> nil) and LForm.HandleAllocated then
+    LTargetHwnd := LForm.Handle
+  else if HandleAllocated then
+    LTargetHwnd := Handle;
+  if LTargetHwnd <> 0 then
+  begin
+    LMod := GetModuleHandle('user32.dll');
+    if LMod <> 0 then
+    begin
+      @LFn := GetProcAddress(LMod, 'GetDpiForWindow');
+      if Assigned(LFn) then
+      begin
+        LDpi := LFn(LTargetHwnd);
+        if LDpi >= 96 then
+          Exit(Integer(LDpi));
+      end;
+    end;
+  end;
+  if FLastLayoutDpi >= 96 then
+    Exit(FLastLayoutDpi);
+  if (LForm <> nil) and LForm.HandleAllocated and (LForm.Monitor <> nil) and (LForm.Monitor.PixelsPerInch > 0) then
+    Exit(LForm.Monitor.PixelsPerInch);
+  Result := CurrentPPI;
   if (LForm <> nil) and (LForm.CurrentPPI > 0) then
     Result := LForm.CurrentPPI;
   if Result <= 0 then
@@ -625,18 +655,19 @@ begin
   if LKeyInput = API_KEY_MASK_SENTINEL then
     LKeyInput := '';
 
-  // Update local list
+  // Update local list — 重命名走 RenameProvider 以保留已有加密 API Key
   if OldName <> NewName then
   begin
-    LLMAdmin.RemoveProvider(OldName);
     if FProviderModels.ContainsKey(OldName) then
     begin
       var Models := FProviderModels[OldName];
       FProviderModels.Remove(OldName);
       FProviderModels.AddOrSetValue(NewName, Models);
     end;
-  end;
-  LLMAdmin.AddProvider(NewName, P.Endpoint, LKeyInput, P.ApiFormat);
+    LLMAdmin.RenameProvider(OldName, NewName, P.Endpoint, LKeyInput, P.ApiFormat);
+  end
+  else
+    LLMAdmin.AddProvider(NewName, P.Endpoint, LKeyInput, P.ApiFormat);
   RefreshProviderListBox;
   var Idx := LbProviders.Items.IndexOf(NewName);
   if Idx >= 0 then LbProviders.ItemIndex := Idx;

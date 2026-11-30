@@ -86,6 +86,7 @@ type
 
     // Provider management
     procedure AddProvider(const AConfig: TProviderConfig; const AApiKey: string);
+    procedure RenameProvider(const AOldName: string; const AConfig: TProviderConfig; const AApiKey: string);
     procedure RemoveProvider(const AName: string);
     procedure SetProviderKey(const AName, AApiKey: string);
     function GetProvider(const AName: string; out AConfig: TProviderConfig): Boolean;
@@ -479,6 +480,25 @@ begin
 
   FProviders.Add(AConfig);
   FKeys.AddOrSetValue(AConfig.Name, EncryptKey(AApiKey));
+end;
+
+procedure TLLMConfigStore.RenameProvider(const AOldName: string;
+  const AConfig: TProviderConfig; const AApiKey: string);
+var
+  LOldEncKey: string;
+  LHasOldKey: Boolean;
+begin
+  if AOldName = AConfig.Name then
+  begin
+    AddProvider(AConfig, AApiKey);
+    Exit;
+  end;
+  LHasOldKey := FKeys.TryGetValue(AOldName, LOldEncKey);
+  RemoveProvider(AOldName);
+  AddProvider(AConfig, AApiKey);
+  // 重命名且未重填明文 Key 时，完整迁移旧服务商的加密密钥，杜绝静默清空
+  if (AApiKey = '') and LHasOldKey and (Trim(DecryptKey(LOldEncKey)) <> '') then
+    FKeys.AddOrSetValue(AConfig.Name, LOldEncKey);
 end;
 
 procedure TLLMConfigStore.RemoveProvider(const AName: string);
