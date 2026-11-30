@@ -9,7 +9,6 @@
     Top = 0
     Width = 900
     Height = 600
-    ActivePage = TabProviders
     Align = alClient
     TabOrder = 0
     object TabProviders: TTabSheet
@@ -97,12 +96,7 @@
         Width = 160
         Height = 21
         Style = csDropDownList
-        ItemIndex = 0
         TabOrder = 6
-        Text = 'openai'
-        Items.Strings = (
-          'openai'
-          'anthropic')
       end
       object BtnSaveProvider: TButton
         Left = 340
@@ -384,8 +378,6 @@
         Top = 36
         Width = 340
         Height = 100
-        Lines.Strings = (
-          '你是什么模型？')
         TabOrder = 2
       end
       object BtnTest: TButton

@@ -64,6 +64,7 @@ type
     FCheckState: THbTreeCheckState;
     FExpanded: Boolean;
     FIsLocked: Boolean;
+    FIsSuggested: Boolean;
     FExclusiveGroup: Boolean;
     FTagInt: NativeInt;
     FTagStr: string;
@@ -89,6 +90,7 @@ type
     property CheckState: THbTreeCheckState read FCheckState write FCheckState;
     property Expanded: Boolean read FExpanded write FExpanded;
     property IsLocked: Boolean read FIsLocked write FIsLocked;
+    property IsSuggested: Boolean read FIsSuggested write FIsSuggested;
     property ExclusiveGroup: Boolean read FExclusiveGroup write FExclusiveGroup;
     property TagInt: NativeInt read FTagInt write FTagInt;
     property TagStr: string read FTagStr write FTagStr;
@@ -117,6 +119,7 @@ begin
   FCheckState := tcsNone;
   FExpanded := True;
   FIsLocked := False;
+  FIsSuggested := False;
   FExclusiveGroup := False;
 end;
 

@@ -749,7 +749,7 @@ end;
 procedure THbVirtualTree.Paint;
 var
   LTok: THbTokens;
-  LSurface, LSurfaceAlt, LBorder, LInk, LMuted, LAccent, LAccentInk, LDanger, LWarning: TColor;
+  LSurface, LSurfaceAlt, LBorder, LInk, LMuted, LAccent, LAccentInk, LDanger, LWarning, LSuccess, LInfo: TColor;
   LRowH, LIndent, LFirst, LLast, I, LY, LDepth, LX, LRightX, LBadgeW, LBarW, D: Integer;
   LNode: THbTreeNode;
   LRowR, LExpR, LChkR, LLockR, LTextR, LBadgeR: TRect;
@@ -765,6 +765,8 @@ begin
   LMuted := AlphaColorToColor(LTok.InkMuted);
   LDanger := AlphaColorToColor(LTok.Danger);
   LWarning := AlphaColorToColor(LTok.Warning);
+  LSuccess := AlphaColorToColor(LTok.Success);
+  LInfo := AlphaColorToColor(LTok.Info);
   LAccent := EffectiveAccentColor;
   LAccentInk := EffectiveAccentInk;
 
@@ -869,6 +871,16 @@ begin
             LBadgeBg := BlendClr(LSurface, LAccent, 0.14);
             LBadgeFg := LAccentInk;
           end;
+        btSuccess:
+          begin
+            LBadgeBg := BlendClr(LSurface, LSuccess, 0.16);
+            LBadgeFg := LSuccess;
+          end;
+        btNotice:
+          begin
+            LBadgeBg := BlendClr(LSurface, LInfo, 0.16);
+            LBadgeFg := LInfo;
+          end;
       else
         LBadgeBg := LSurfaceAlt;
         LBadgeFg := LMuted;
@@ -897,6 +909,21 @@ begin
       Canvas.Font.Color := LAccentInk;
     end
     else if LNode.Kind in [tnkRoot, tnkCategory] then
+    begin
+      Canvas.Font.Style := [fsBold];
+      Canvas.Font.Color := LInk;
+    end
+    else if LNode.Kind = tnkSubCategory then
+    begin
+      Canvas.Font.Style := [];
+      Canvas.Font.Color := BlendClr(LMuted, LInk, 0.72);
+    end
+    else if LNode.IsSuggested then
+    begin
+      Canvas.Font.Style := [fsItalic];
+      Canvas.Font.Color := BlendClr(LMuted, LInfo, IfThen(THbTheme.IsDarkSurface, 0.78, 0.85));
+    end
+    else if LNode.Kind = tnkGroup then
     begin
       Canvas.Font.Style := [fsBold];
       Canvas.Font.Color := LInk;
