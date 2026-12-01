@@ -133,6 +133,9 @@ type
     procedure Test_VirtualList_VirtualMode_And_Filtered_SelectAll;
 
     [Test]
+    procedure Test_VirtualList_ReplaceItems_Rejects_VirtualCallbackDS;
+
+    [Test]
     procedure Test_DataGrid_ZeroRows_Scrollbar_Hiding;
 
     [Test]
@@ -618,6 +621,45 @@ begin
     // Filtered mode
     VList.SearchFilter := 'A';
     Assert.AreEqual(Integer(2), Integer(VList.FilteredCount));
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_VirtualList_ReplaceItems_Rejects_VirtualCallbackDS;
+var
+  Form: TCustomForm;
+  VList: THbVirtualList;
+  Raised: Boolean;
+  Msg: string;
+  Rows: TArray<THbVirtualListItem>;
+begin
+  Form := TCustomForm.CreateNew(nil);
+  try
+    Form.HandleNeeded;
+    VList := THbVirtualList.Create(Form);
+    VList.Parent := Form;
+    VList.HandleNeeded;
+    VList.VirtualItemCount := 10;
+
+    Raised := False;
+    Msg := '';
+    try
+      SetLength(Rows, 1);
+      Rows[0] := Default(THbVirtualListItem);
+      Rows[0].Id := 'x';
+      Rows[0].Title := 'static';
+      VList.ReplaceItems(Rows);
+    except
+      on E: EHbVirtualListReplaceException do
+      begin
+        Raised := True;
+        Msg := E.Message;
+      end;
+    end;
+    Assert.IsTrue(Raised, 'ReplaceItems on virtual DS must raise EHbVirtualListReplaceException');
+    Assert.IsTrue(Pos('virtual', LowerCase(Msg)) > 0,
+      'exception message must mention virtual; got: ' + Msg);
   finally
     Form.Free;
   end;

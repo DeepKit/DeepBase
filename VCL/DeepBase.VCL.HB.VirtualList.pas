@@ -956,7 +956,7 @@ end;
 
 procedure THbVirtualList.BeginReplaceItems;
 begin
-  // 最早可诊断点：虚拟回调数据源的条目不归本列表所有，替换契约不适用。
+  // 显式拒绝：虚拟回调行由 OnGetItem 拥有，不是可暂存/整批替换的本地集合。
   if Assigned(FOnGetItem) or (FVirtualItemCount > 0) then
     raise EHbVirtualListReplaceException.Create(
       'THbVirtualList.BeginReplaceItems: bulk replacement is not available for a virtual ' +
