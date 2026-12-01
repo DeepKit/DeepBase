@@ -51,6 +51,70 @@ implementation
 
 {$WARN IMPLICIT_STRING_CAST OFF}
 
+function MaskWinPathMatch(const M: TMatch): string;
+var
+  S: string;
+  P: Integer;
+begin
+  S := M.Value;
+  P := LastDelimiter('\', S);
+  if P > 3 then
+    Result := Copy(S, 1, 3) + '***' + Copy(S, P, MaxInt)
+  else
+    Result := Copy(S, 1, 3) + '***';
+end;
+
+function MaskHomePathMatch(const M: TMatch): string;
+begin
+  Result := '/home/***';
+end;
+
+function MaskTokenMatch(const M: TMatch): string;
+var
+  S: string;
+  N: Integer;
+begin
+  S := M.Value;
+  N := Length(S);
+  if N < 16 then
+    Result := S
+  else
+    Result := Copy(S, 1, 2) + '***' + Copy(S, N - 1, 2);
+end;
+
+function MaskLabeledNameMatch(const M: TMatch): string;
+begin
+  Result := M.Groups[1].Value + '：' + StringOfChar('*', Length(M.Groups[2].Value));
+end;
+
+type
+  THbShareCardMaskEval = class
+    function WinPath(const M: TMatch): string;
+    function HomePath(const M: TMatch): string;
+    function Token(const M: TMatch): string;
+    function LabeledName(const M: TMatch): string;
+  end;
+
+function THbShareCardMaskEval.WinPath(const M: TMatch): string;
+begin
+  Result := MaskWinPathMatch(M);
+end;
+
+function THbShareCardMaskEval.HomePath(const M: TMatch): string;
+begin
+  Result := MaskHomePathMatch(M);
+end;
+
+function THbShareCardMaskEval.Token(const M: TMatch): string;
+begin
+  Result := MaskTokenMatch(M);
+end;
+
+function THbShareCardMaskEval.LabeledName(const M: TMatch): string;
+begin
+  Result := MaskLabeledNameMatch(M);
+end;
+
 { THbShareCardRenderer }
 
 class function THbShareCardRenderer.GetDimensions(AFormat: THbShareCardFormat; out AWidth, AHeight: Integer): Boolean;
@@ -81,8 +145,25 @@ end;
 class function THbShareCardRenderer.MaskSensitiveText(const AText: string): string;
 var
   I, DigitCount: Integer;
+  Eval: THbShareCardMaskEval;
 begin
+  // Best-effort share-card PII heuristics (digits / email / path / token / labeled
+  // Chinese names). Deterministic and pure, but not a compliance scrubber—callers
+  // must not treat residual plaintext as proven redacted.
   Result := AText;
+  Eval := THbShareCardMaskEval.Create;
+  try
+    Result := TRegEx.Replace(Result,
+      '([A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})',
+      '$1***@$2');
+    Result := TRegEx.Replace(Result, '[A-Za-z]:\\[^\s<>"|?*]+', Eval.WinPath);
+    Result := TRegEx.Replace(Result, '/home/[^\s<>"|?*]+', Eval.HomePath);
+    Result := TRegEx.Replace(Result, '[A-Za-z0-9_\-]{16,}', Eval.Token);
+    Result := TRegEx.Replace(Result, '(姓名|名称)\s*[:：]\s*(\S+)', Eval.LabeledName);
+  finally
+    FreeAndNil(Eval);
+  end;
+
   DigitCount := 0;
   for I := 1 to Length(Result) do
   begin

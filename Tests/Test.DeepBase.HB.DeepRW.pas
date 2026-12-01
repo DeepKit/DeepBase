@@ -66,6 +66,9 @@ type
     procedure Test_ShareCardRenderer_Portrait4x5_And_Watermark;
 
     [Test]
+    procedure Test_ShareCard_MaskSensitiveText_ExpandedPatterns;
+
+    [Test]
     procedure Test_TokenJson_Space_Motion_Shape_Parsing;
 
     [Test]
@@ -208,7 +211,7 @@ begin
   Assert.AreEqual(Integer(1080), Integer(W));
   Assert.AreEqual(Integer(1350), Integer(H));
 
-  // Test Auto-Masking
+  // Test Auto-Masking (digit runs)
   Masked := THbShareCardRenderer.MaskSensitiveText('用户手机号: 13812345678');
   Assert.AreEqual(string('用户手机号: 138********'), Masked);
 
@@ -234,6 +237,36 @@ begin
   finally
     Bmp.Free;
   end;
+end;
+
+procedure TTestHbDeepRWSuite.Test_ShareCard_MaskSensitiveText_ExpandedPatterns;
+var
+  Masked, Prose: string;
+begin
+  Masked := THbShareCardRenderer.MaskSensitiveText('联系邮箱 alice.smith@example.com 请查收');
+  Assert.IsTrue(Pos('@example.com', Masked) > 0, 'email domain preserved');
+  Assert.IsTrue(Pos('alice.smith@', Masked) = 0, 'email local part must be masked');
+  Assert.IsTrue(Pos('a***@example.com', Masked) > 0, 'email keeps first local char');
+
+  Masked := THbShareCardRenderer.MaskSensitiveText('路径 C:\Users\alice\secret\report.pdf 已归档');
+  Assert.IsTrue(Pos('C:\***\', Masked) > 0, 'Windows path middle masked');
+  Assert.IsTrue(Pos('alice', Masked) = 0, 'Windows path user segment masked');
+
+  Masked := THbShareCardRenderer.MaskSensitiveText('日志 /home/alice/app/config.json');
+  Assert.IsTrue(Pos('/home/***', Masked) > 0, 'POSIX home path masked');
+
+  Masked := THbShareCardRenderer.MaskSensitiveText('token=AbCdEfGhIjKlMnOpQrStUvWx');
+  Assert.IsTrue(Pos('Ab***Wx', Masked) > 0, 'long token keeps 2-char affixes');
+  Assert.IsTrue(Pos('AbCdEfGhIjKlMnOpQrStUvWx', Masked) = 0, 'raw token must not remain');
+
+  Masked := THbShareCardRenderer.MaskSensitiveText('姓名：张三 名称:李四丰');
+  Assert.IsTrue(Pos('姓名：**', Masked) > 0, '姓名 label masks Chinese name');
+  Assert.IsTrue(Pos('名称：**', Masked) > 0, '名称 label masks Chinese name');
+  Assert.IsTrue(Pos('张三', Masked) = 0, 'raw Chinese name must not remain');
+
+  Prose := '审计通过，请审阅本批主张';
+  Masked := THbShareCardRenderer.MaskSensitiveText(Prose);
+  Assert.AreEqual(Prose, Masked, 'plain prose largely preserved');
 end;
 
 procedure TTestHbDeepRWSuite.Test_TokenJson_Space_Motion_Shape_Parsing;
