@@ -137,3 +137,31 @@ DCUOutput/
 dcu/
 .tmp/
 
+# WO-20261130-007 A：本地工作现场 / 探针 / ACL 修复残留 / 大体积 CI 现场（不入库）
+.dsh-acl-recovery/
+.dsh-acl-repair/
+.workbuddy-ai/
+**/.workbuddy-ai/
+capability-probe-*.txt
+scratch/
+evidence/
+# 探针运行输出（保留 README 时可强制 ! 加回；默认整树忽略 out/）
+Tests/Probes/**/out/
+Tests/data/
+# ci-logs 体量过大且多为本机复现现场；需要入库的个别证据由主控显式 -f 添加
+ci-logs/
+
+# WO-20261130-007 A：本地工作现场 / 探针 / ACL 修复残留 / 大体积 CI 现场（不入库）
+.dsh-acl-recovery/
+.dsh-acl-repair/
+.workbuddy-ai/
+**/.workbuddy-ai/
+capability-probe-*.txt
+scratch/
+evidence/
+# 探针运行输出（保留 README 时可强制 ! 加回；默认整树忽略 out/）
+Tests/Probes/**/out/
+Tests/data/
+# ci-logs 体量过大且多为本机复现现场；需要入库的个别证据由主控显式 -f 添加
+ci-logs/
+
