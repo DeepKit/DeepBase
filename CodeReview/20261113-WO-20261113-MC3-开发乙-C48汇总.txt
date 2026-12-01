@@ -1,0 +1,14 @@
+C-48 逐例收口汇总（基于真实全量 DUnitX XML）
+XML=e-regression.xml sha256=9242094c3961fb8e7e5b2b420b003e03f5b4ad8f071b425a1c772f421b9855f1
+XML_HEADER total=5354 errors=453 failures=2 ignored=36 not-run=36
+XML_TEST_CASE_NODES=5390
+ORIGINAL_48 Failure=16 Error=32
+STILL_RED=6
+TURN_GREEN=42
+--- still non-green cases ---
+5 STILL_RED Test_HBV001_FreeInputTextEntry_OwnsKeyboard_ShortcutSuspension orig=Error new=Error DeepBaseTests.exe/Test/DeepBase/Conformance/TTestHbSurfaceVectorsTierB
+35 STILL_RED BenchmarkTouchpointAggregation_100kRows_LatencyP95Under2ms orig=Error new=Error DeepBaseTests.exe/Test/DeepBase/HB/TTestHbBenchmark
+38 STILL_RED Benchmark_ConfigWrite orig=Failure new=Error DeepBaseTests.exe/Test/DeepBase/Performance/TTestConfigPerformance
+39 STILL_RED Benchmark_ConfigWrite_Batch orig=Failure new=Error DeepBaseTests.exe/Test/DeepBase/Performance/TTestConfigPerformance
+45 STILL_RED Test_UnloadedBpl_FileReleasedAndDeletable orig=Error new=Error DeepBaseTests.exe/Test/DeepBase/TPluginBplUnloadTests
+46 STILL_RED Test_SavedTheme_Persists orig=Failure new=Failure DeepBaseTests.exe/Test/DeepBase/TTestDeepBaseTheme

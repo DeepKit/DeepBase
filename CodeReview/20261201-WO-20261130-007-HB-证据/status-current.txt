@@ -1,0 +1,113 @@
+ M .gitignore
+ M CodeReview/20261017-AUDIT-乙-DUALPARITY-证据/sharecard-vcl-portrait4x5.png
+ M Core/DeepBase.HB.Command.Router.pas
+ M Core/DeepBase.HB.CommandPalette.Types.pas
+ M Core/DeepBase.ManagedWorker.pas
+ M DeepBaseCommerce.dpk
+ M DeepBaseCommerce.dproj
+ M DeepBaseCore.dpk
+ M DeepBaseServices.dpk
+ M DeepBaseServices.dproj
+ M DeepBaseVCL.dpk
+ M Features/DeepBase.Commerce.JsonUtil.pas
+ M Features/DeepBase.Commerce.SafeClient.pas
+ M Features/DeepBase.Inference.Runtime.pas
+ M Features/DeepBase.Inference.Session.pas
+ M Features/DeepBase.Speech.TTS.StepFun.pas
+ M Tests/DeepBaseTests.dpr
+ M Tests/DeepBaseTests.dproj
+ M Tests/Test.DeepBase.Commerce.pas
+ M Tests/Test.DeepBase.HB.DeepRW.pas
+ M Tests/Test.DeepBase.HB.Suite.pas
+ M Tests/Test.DeepBase.HB.Tray.pas
+ M Tests/Test.DeepBase.ManagedWorker.pas
+ M VCL/DeepBase.VCL.HB.ShareCard.pas
+ M VCL/DeepBase.VCL.HB.SystemAppearance.pas
+ M VCL/DeepBase.VCL.HB.Tray.pas
+ M VCL/DeepBase.VCL.HB.VirtualList.pas
+ M ci-logs/WO-20261106-MC3/s22/s22-d7-conservation-pre-commit.txt
+ M docs/00.quickstart.AI集成总览-ai-one-file.md
+ M docs/05.overview.DeepBase架构全景.md
+ M docs/28.ui.HB视觉基础设施-下游软件集成统一指南.md
+ M docs/29.ui.HB视觉基础设施-总设计与原生桌面全景架构书.md
+ M docs/86.ops.AutoFix自动修复指南.md
+ M docs/debt.md
+?? CodeReview/20261019-HB-JUDGE-WP0WP1-R1-开发乙-请求审核报告.md
+?? CodeReview/20261019-HB-JUDGE-WP0WP1-R2-开发甲-请求审核报告.md
+?? CodeReview/20261019-HB-JUDGE-WP0WP1-R3-开发甲-请求审核报告.md
+?? CodeReview/20261019-HB-JUDGE-WP0WP1-R4-开发甲-请求审核报告.md
+?? CodeReview/20261019-HB-JUDGE-WP0WP1-R5-开发甲-请求审核报告.md
+?? CodeReview/20261019-HB-JUDGE-WP0WP1-主控独立复核报告.md
+?? CodeReview/20261019-HB-JUDGE-WP0WP1-开发乙-请求审核报告.md
+?? CodeReview/20261019-HB-UISHELL-001-主控工单审核报告.md
+?? CodeReview/20261019-HB-UISHELL-P0-开发乙-请求审核报告.md
+?? CodeReview/20261019-HB-UISHELL-P1-R1-开发乙-请求审核报告.md
+?? CodeReview/20261019-HB-UISHELL-P1-开发乙-请求审核报告.md
+?? CodeReview/20261019-HB-UISHELL-P2-开发乙-请求审核报告.md
+?? CodeReview/20261019-HB-UISHELL-P3-开发乙-请求审核报告.md
+?? CodeReview/20261019-HB-UISHELL-P4-开发乙-请求审核报告.md
+?? CodeReview/20261019-HB-UISHELL-P5-开发乙-请求审核报告.md
+?? CodeReview/20261020-HB-JUDGE-R10-开发甲-验证交付收口整包-交付报告.md
+?? CodeReview/20261020-HB-JUDGE-R11-开发甲-执行与证据验证整包-交付报告.md
+?? CodeReview/20261020-HB-JUDGE-R12-开发甲-原生执行与证据收口整包-交付报告.md
+?? CodeReview/20261020-HB-JUDGE-R13-开发甲-验证契约与执行证据-交付报告.md
+?? CodeReview/20261020-HB-JUDGE-R9-开发甲-Core离线交付整包-交付报告.md
+?? CodeReview/20261020-HB-JUDGE-WP0WP1-R6-开发甲-请求审核报告.md
+?? CodeReview/20261020-HB-JUDGE-WP0WP1-R7-开发甲-请求审核报告.md
+?? CodeReview/20261020-HB-JUDGE-WP0WP1-R8-开发甲-请求审核报告.md
+?? CodeReview/20261020-HB-UISHELL-P5-R1-开发乙-请求审核报告.md
+?? CodeReview/20261020-HB-UISHELL-P5-R2-开发乙-请求审核报告.md
+?? CodeReview/20261024-HB-JUDGE-R14同行协议续办-开发甲-请求审核报告.md
+?? CodeReview/20261024-HB-UISHELL-R4-D-开发乙-请求审核报告.md
+?? CodeReview/20261025-HB-UISHELL-R4-D2-开发乙-请求审核报告.md
+?? CodeReview/20261026-HB-UISHELL-R4-D4-开发乙-请求审核报告.md
+?? CodeReview/20261026-HB-UISHELL-R4-D5-开发乙-请求审核报告.md
+?? CodeReview/20261108-WO-20261106-MC3-开发乙-S20-A4路线B-请求审核报告.md
+?? CodeReview/20261108-WO-20261106-MC3-开发乙-S20集中返修-请求审核报告.md
+?? CodeReview/20261109-AUDIT-主控-MC3-S24一次出件验收.md
+?? CodeReview/20261112-WO-20261112-MC3-开发乙-请求审核报告.md
+?? CodeReview/20261113-WO-20261113-MC3-开发乙-C48汇总.txt
+?? CodeReview/20261113-WO-20261113-MC3-开发乙-C48逐例表.tsv
+?? CodeReview/20261113-WO-20261113-MC3-开发乙-R1-请求审核报告.md
+?? CodeReview/20261113-WO-20261113-MC3-开发乙-R2-请求审核报告.md
+?? CodeReview/20261113-WO-20261113-MC3-开发乙-收官大总单-请求审核报告.md
+?? CodeReview/20261114-WO-20261113-MC3-收官大总单-R1-开发乙-请求审核报告.md
+?? CodeReview/20261114-WO-20261114-MC3-收官大总单-R2-开发乙-请求审核报告.md
+?? Features/DeepBase.Commerce.EntitlementGate.pas
+?? Features/DeepBase.Commerce.MatrixRelay.pas
+?? Tests/Probes/HB-CapabilityProbe/README.md
+?? Tests/Test.DeepBase.HB.CommandRouter.pas
+?? Tests/Test.R6C.BlindIndex.pas
+?? docs/DeepBase-MoE端侧流式推理下沉基础架构讨论包-20260925.md
+?? docs/EHAI-判读服务适配矩阵与语义摩擦登记-20261018.md
+?? docs/HB-交互样本与接入障碍补充包-20261018.md
+?? docs/HB-判读服务与承载边界规划-20261018.md
+?? docs/HB-通用语义交互组件-承接与能力核对要求-20261018.md
+?? docs/HB-通用语义交互组件-承接核对与契约答复-20261018.md
+?? docs/HB-通用语义交互组件设计资料包-20261018.md
+?? docs/Jev判读适配-资料员交接-20261018/
+?? docs/WO-20260829-0230-开发甲-VCL-HB-视觉层全面修复交付报告.md
+?? docs/WO-20260830-003-审核-交付验收报告.md
+?? docs/WO-20260830-003-开发甲-HB视觉系统缺失组件补齐交付报告.md
+?? docs/WO-20260830-004-审核-最终裁决.md
+?? docs/WO-20260830-004-开发甲-HB审计文档整理交付报告.md
+?? docs/WO-20260830-005-审核-最终裁决.md
+?? docs/WO-20260830-005-开发甲-HB-0-9选择控件与嵌套瀑布与信息粒度交付报告.md
+?? docs/WO-20260830-005-开发甲-HB-0-9选择控件与嵌套瀑布与信息粒度工单.md
+?? docs/WO-20260830-005-开发甲-HB审计统计口径纠偏交付报告.md
+?? docs/WO-20260830-HB-交付报告纠偏-审核-最终裁决.md
+?? docs/WO-20260830-审核-交付验收-最终裁决.md
+?? docs/WO-20260830-文档整理-开发甲-交付报告.md
+?? docs/WO-20260830-最终验证-开发甲-交付报告.md
+?? docs/brief-WO-20260905-003-开发甲.md
+?? docs/brief-WO-20260905-004-开发甲.md
+?? docs/brief-WO-20260905-005-开发甲.md
+?? docs/evidence-dcc64-hb-005-34units.txt
+?? docs/evidence-dcc64-hb-32units.txt
+?? docs/ui/HB-HACI-Visual-Alignment.md
+?? docs/ui/work-orders/WO-20261019-HB-UISHELL-001/
+?? docs/ui/work-orders/WO-20261022-HB-乙-UISHELL-R4续办执行单.md
+?? docs/ui/work-orders/WO-20261106-MC3-主控-S17第八轮集中收口-开发乙.md
+?? docs/交接-20261019-主控-新会话提示词.md
+?? docs/交接-20261019-开发乙-新会话提示词.md
+?? docs/交接-20261019-开发甲-新会话提示词.md

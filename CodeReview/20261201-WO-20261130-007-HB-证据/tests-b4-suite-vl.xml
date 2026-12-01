@@ -1,0 +1,73 @@
+﻿<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<test-results name="D:\_Progs\02Business\DeepBase\Tests\DeepBaseTests.exe" total="48" errors="0" failures="1" ignored="0" inconclusive="0" not-run="0" skipped="0" invalid="0" date="2026-12-01" time="09:45:07">
+  <culture-info current-culture="en" current-uiculture="en" />
+  <test-suite type="Assembly" name="DeepBaseTests.exe" executed="true" result="Failure" success="False" time="09:45:07" asserts="0">
+    <results>
+        <test-suite type="Namespace" name="Test" executed="true" result="Failure" success="False" time="1.332" asserts="0" >
+          <results>
+              <test-suite type="Fixture" name="TTestHbSuite" executed="True" result="Failure" success="False" time="1.332" >
+                <results>
+                  <test-case name="Test_Waterfall_Facet_Exclude_And_Focus" executed="True" result="Success" success="True" time="0.130" asserts="0" />
+                  <test-case name="Test_DataGrid_VirtualRows_And_Stats" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_AIConsole_Thoughts_And_Proposals" executed="True" result="Success" success="True" time="0.108" asserts="0" />
+                  <test-case name="Test_NavTree_Sections_And_Collapse" executed="True" result="Success" success="True" time="0.031" asserts="0" />
+                  <test-case name="Test_PageControl_Tabs_And_Styles" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_Dock_Panels_And_Proportions" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_HB_Controls_EraseBackground_And_DPI_Scaling" executed="True" result="Success" success="True" time="0.014" asserts="0" />
+                  <test-case name="Test_HB_Controls_Mouse_Press_State_Transitions" executed="True" result="Success" success="True" time="0.016" asserts="0" />
+                  <test-case name="Test_HB_Button_Danger_Token_Alignment" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_HB_SummaryBar_And_Space_Tokens" executed="True" result="Success" success="True" time="0.012" asserts="0" />
+                  <test-case name="Test_VirtualList_ModeSwitch_And_StaleCache_Clearing" executed="True" result="Success" success="True" time="0.035" asserts="0" />
+                  <test-case name="Test_VirtualList_VirtualMode_And_Filtered_SelectAll" executed="True" result="Success" success="True" time="0.030" asserts="0" />
+                  <test-case name="Test_VirtualList_ReplaceItems_Rejects_VirtualCallbackDS" executed="True" result="Success" success="True" time="0.018" asserts="0" />
+                  <test-case name="Test_DataGrid_ZeroRows_Scrollbar_Hiding" executed="True" result="Success" success="True" time="0.015" asserts="0" />
+                  <test-case name="Test_Waterfall_FocusFacet_Single_SSOT" executed="True" result="Success" success="True" time="0.019" asserts="0" />
+                  <test-case name="Test_Waterfall_Timeline_TimestampStr" executed="True" result="Success" success="True" time="0.021" asserts="0" />
+                  <test-case name="Test_CommandPalette_MRU_Sorting_And_Timestamp" executed="True" result="Success" success="True" time="0.054" asserts="0" />
+                  <test-case name="Test_HbText_Roles_And_Tones" executed="True" result="Success" success="True" time="0.033" asserts="0" />
+                  <test-case name="Test_HbStatusDot_States_And_Pulse" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_HbCheckBox_Toggle_And_State" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_HbToggleSwitch_Toggle_And_Text" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                  <test-case name="Test_HbEdit_Placeholder_And_Clear" executed="True" result="Success" success="True" time="0.035" asserts="0" />
+                  <test-case name="Test_HbComboBox_Items_And_Selection" executed="True" result="Success" success="True" time="0.008" asserts="0" />
+                  <test-case name="Test_HbThemeSelector_ThemeList_And_Selection" executed="True" result="Success" success="True" time="0.010" asserts="0" />
+                  <test-case name="Test_HbGlassPanel_Opacity_And_Transitions" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                  <test-case name="Test_HbDataGrid_Inline_Toggle_And_Checkbox" executed="True" result="Success" success="True" time="0.022" asserts="0" />
+                  <test-case name="Test_HbChoiceDeck_Full_0_To_9_Matrix" executed="True" result="Success" success="True" time="0.012" asserts="0" />
+                  <test-case name="Test_HbWaterfall_28px_Indent_And_L0_L5_Level_Badges" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_HbWaterfall_Detail_Expansion_And_Inspector" executed="True" result="Success" success="True" time="0.090" asserts="0" />
+                  <test-case name="Test_HbWaterfall_Nested_Hierarchy_And_Collapse" executed="True" result="Success" success="True" time="0.018" asserts="0" />
+                  <test-case name="Test_HbGranularity_Six_Levels_And_Waterfall_Filter" executed="True" result="Success" success="True" time="0.022" asserts="0" />
+                  <test-case name="Test_SurfaceProvider_Resolution_AndCardContainerBg" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_SurfaceProvider_VisualVerification_ExportCardScreenshots" executed="True" result="Success" success="True" time="0.066" asserts="0" />
+                  <test-case name="Test_Extended_Semantic_Tones_And_Action_Hierarchy" executed="True" result="Success" success="True" time="0.037" asserts="0" />
+                  <test-case name="Test_HbChoice_Action_Intent_And_Input_Sources" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                  <test-case name="Test_HbChoice_Layout_Modes_And_Item_Rects" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                  <test-case name="Test_HbChoice_Truthful_State_Transitions" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_HbChoice_Text_Entry_Suspension_And_Active_Surface" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                  <test-case name="Test_Waterfall_LevelBadge_CustomBg_And_Contrast" executed="True" result="Success" success="True" time="0.028" asserts="0" />
+                  <test-case name="Test_VirtualList_EmptyState_HiDpi_Narrow_NoOverlap" executed="True" result="Success" success="True" time="0.064" asserts="0" />
+                  <test-case name="Test_HbEmptyState_Default_ActionCaption_Empty" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                  <test-case name="Test_Waterfall_FlatMode_HidesLevelBadge_And_ReclaimsLeftGutter" executed="True" result="Failure" success="False" time="0.030" asserts="0" >
+                    <failure>
+                      <message>
+                        <![CDATA[ Condition is False when True expected. [Hierarchical card must reserve badge/fold gutter (got TextLeft=38)] ]]>
+                      </message>
+                      <stack-trace>
+                        <![CDATA[  ]]>
+                      </stack-trace>
+                    </failure>
+                  </test-case>
+                  <test-case name="Test_Waterfall_CompactVsExpanded_HeightAndVisualContrast" executed="True" result="Success" success="True" time="0.045" asserts="0" />
+                  <test-case name="Test_Waterfall_NestedContainment_And_HairlineRowSpacing" executed="True" result="Success" success="True" time="0.051" asserts="0" />
+                  <test-case name="Test_Waterfall_CustomActionButtons_EmptyTransparent_And_ClickHint" executed="True" result="Success" success="True" time="0.024" asserts="0" />
+                  <test-case name="Test_Waterfall_PanelVisibility_And_UpdateCard_ScrollToCard" executed="True" result="Success" success="True" time="0.052" asserts="0" />
+                  <test-case name="Test_HbChoice_MultiSelect_EnterSubmit_And_ExternalFreeInput" executed="True" result="Success" success="True" time="0.001" asserts="0" />
+                  <test-case name="Test_ToastHost_AutoDismiss_And_SafeHostDestroy" executed="True" result="Success" success="True" time="0.172" asserts="0" />
+                </results>
+              </test-suite>
+          </results>
+        </test-suite>
+    </results>
+  </test-suite>
+</test-results>
