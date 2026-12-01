@@ -22,11 +22,13 @@ uses
   System.Classes,
   System.Types,
   System.UITypes,
+  System.Math,
   System.Generics.Collections,
   Vcl.Controls,
   Vcl.Graphics,
   Vcl.Forms,
   Vcl.ExtCtrls,
+  Vcl.ImgList,
   Vcl.Menus,
   DeepBase.HB.Core,
   DeepBase.HB.PerfTier,
@@ -128,6 +130,10 @@ type
     FBadgeCount: Integer;
     FBreathingDot: Boolean;
     FBaseToolTip: string;
+    FBaseIcon: TIcon;
+    FOverlayIcon: TIcon;
+    FBreathPhase: Single;
+    FBreathHandle: Integer;
     FOnDblClick: TNotifyEvent;
     procedure SetBadgeCount(Value: Integer);
     procedure SetBreathingDot(Value: Boolean);
@@ -139,10 +145,20 @@ type
     procedure SetToolTip(const Value: string);
     procedure OnTrayMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure OnTrayDblClick(Sender: TObject);
+    procedure UpdateHintText;
+    procedure EnsureBreathSubscription;
+    procedure ReleaseBreathSubscription;
+    procedure OnBreathTick(ADeltaMs: Double);
+    procedure ApplyOverlayIcon;
+    function ResolveTrayPPI: Integer;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure ShowBalloonHint(const ATitle, AMessage: string; AIcon: TBalloonFlags = bfInfo; ATimeoutMs: Integer = 3000);
+    /// <summary>Test/automation hook: paint badge/dot overlay onto ABase into a 32bpp bitmap.</summary>
+    class function RenderOverlayBitmap(ABase: TIcon; ABadgeCount: Integer; ABreathingDot: Boolean;
+      ABreathPhase: Single; APPI: Integer): TBitmap; static;
+    class function CountAccentPixels(ABmp: TBitmap): Integer; static;
   published
     property Active: Boolean read GetActive write SetActive default False;
     property BadgeCount: Integer read FBadgeCount write SetBadgeCount default 0;
@@ -157,19 +173,38 @@ implementation
 
 function ScaleDIP(APixels: Single; APPI: Integer = 0): Single;
 begin
+  // Callers must pass tray/notification-area PPI; never fall back to PrimaryMonitor
+  // (HB Per-Monitor v2 hard rule). Missing PPI → 96 DIP identity.
   if APPI <= 0 then
-  begin
-    if (Screen <> nil) and (Screen.PrimaryMonitor <> nil) and (Screen.PrimaryMonitor.PixelsPerInch > 0) then
-      APPI := Screen.PrimaryMonitor.PixelsPerInch
-    else
-      APPI := 96;
-  end;
+    APPI := 96;
   Result := APixels * (APPI / 96.0);
 end;
 
 function ScalePixels(APixels: Single; APPI: Integer = 0): Integer;
 begin
   Result := Round(ScaleDIP(APixels, APPI));
+end;
+
+function QueryWindowPPI(AWnd: HWND): Integer;
+type
+  TGetDpiForWindowFn = function(hwnd: HWND): UINT; stdcall;
+var
+  LMod: HMODULE;
+  LFn: TGetDpiForWindowFn;
+  LDpi: UINT;
+begin
+  Result := 0;
+  if AWnd = 0 then
+    Exit;
+  LMod := GetModuleHandle('user32.dll');
+  if LMod = 0 then
+    Exit;
+  @LFn := GetProcAddress(LMod, 'GetDpiForWindow');
+  if not Assigned(LFn) then
+    Exit;
+  LDpi := LFn(AWnd);
+  if LDpi >= 96 then
+    Result := Integer(LDpi);
 end;
 
 { THbTrayMenuItem }
@@ -626,13 +661,240 @@ begin
   FTrayIcon.OnMouseUp := OnTrayMouseUp;
   FTrayIcon.OnDblClick := OnTrayDblClick;
   FMenu := THbTrayMenu.Create(Self);
+  FBaseIcon := TIcon.Create;
+  FOverlayIcon := TIcon.Create;
   FBadgeCount := 0;
   FBreathingDot := False;
+  FBreathPhase := 0;
+  FBreathHandle := 0;
 end;
 
 destructor THbTrayIcon.Destroy;
 begin
+  ReleaseBreathSubscription;
+  FreeAndNil(FOverlayIcon);
+  FreeAndNil(FBaseIcon);
   inherited;
+end;
+
+function THbTrayIcon.ResolveTrayPPI: Integer;
+var
+  TrayWnd: HWND;
+  Mon: TMonitor;
+begin
+  // Prefer the notification-area window DPI; then MainForm monitor; never PrimaryMonitor-only.
+  TrayWnd := FindWindow('Shell_TrayWnd', nil);
+  Result := QueryWindowPPI(TrayWnd);
+  if Result >= 96 then
+    Exit;
+  if (Application <> nil) and (Application.MainForm <> nil) then
+  begin
+    if Application.MainForm.HandleAllocated then
+    begin
+      Result := QueryWindowPPI(Application.MainForm.Handle);
+      if Result >= 96 then
+        Exit;
+    end;
+    Mon := Application.MainForm.Monitor;
+    if (Mon <> nil) and (Mon.PixelsPerInch > 0) then
+      Exit(Mon.PixelsPerInch);
+  end;
+  Result := 96;
+end;
+
+procedure THbTrayIcon.UpdateHintText;
+begin
+  if FBadgeCount > 0 then
+    FTrayIcon.Hint := Format('%s (%d 条新通知)', [FBaseToolTip, FBadgeCount])
+  else
+    FTrayIcon.Hint := FBaseToolTip;
+end;
+
+class function THbTrayIcon.CountAccentPixels(ABmp: TBitmap): Integer;
+var
+  X, Y: Integer;
+  Line: PByteArray;
+  B, G, R, A: Byte;
+begin
+  Result := 0;
+  if (ABmp = nil) or (ABmp.Empty) then
+    Exit;
+  ABmp.PixelFormat := pf32bit;
+  for Y := 0 to ABmp.Height - 1 do
+  begin
+    Line := ABmp.ScanLine[Y];
+    for X := 0 to ABmp.Width - 1 do
+    begin
+      B := Line[X * 4 + 0];
+      G := Line[X * 4 + 1];
+      R := Line[X * 4 + 2];
+      A := Line[X * 4 + 3];
+      // Accent = reddish badge/dot. GDI bitmaps may keep A=0; RGB gate is enough.
+      if (R > 160) and (R > G + 40) and (R > B + 40) and ((A = 0) or (A > 120)) then
+        Inc(Result);
+    end;
+  end;
+end;
+
+class function THbTrayIcon.RenderOverlayBitmap(ABase: TIcon; ABadgeCount: Integer;
+  ABreathingDot: Boolean; ABreathPhase: Single; APPI: Integer): TBitmap;
+var
+  Size: Integer;
+  Graphics: TGPGraphics;
+  Brush: TGPSolidBrush;
+  Pen: TGPPen;
+  Cx, Cy, Radius, AlphaScale: Single;
+  BadgeText: string;
+  FontFamily: TGPFontFamily;
+  Font: TGPFont;
+  Format: TGPStringFormat;
+  TextBrush: TGPSolidBrush;
+  Layout: TGPRectF;
+  IconBmp: TBitmap;
+begin
+  if APPI <= 0 then
+    APPI := 96;
+  Size := Max(16, ScalePixels(16, APPI));
+  Result := TBitmap.Create;
+  Result.PixelFormat := pf32bit;
+  Result.SetSize(Size, Size);
+  Result.Canvas.Brush.Color := clNone;
+  Result.Canvas.FillRect(Rect(0, 0, Size, Size));
+
+  IconBmp := TBitmap.Create;
+  try
+    IconBmp.PixelFormat := pf32bit;
+    IconBmp.SetSize(Size, Size);
+    IconBmp.Canvas.Brush.Color := clNone;
+    IconBmp.Canvas.FillRect(Rect(0, 0, Size, Size));
+    if (ABase <> nil) and not ABase.Empty then
+      IconBmp.Canvas.Draw((Size - ABase.Width) div 2, (Size - ABase.Height) div 2, ABase)
+    else
+    begin
+      IconBmp.Canvas.Brush.Color := clNavy;
+      IconBmp.Canvas.Ellipse(2, 2, Size - 2, Size - 2);
+    end;
+    Result.Canvas.Draw(0, 0, IconBmp);
+  finally
+    IconBmp.Free;
+  end;
+
+  Graphics := TGPGraphics.Create(Result.Canvas.Handle);
+  try
+    Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+    Graphics.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+
+    if ABadgeCount > 0 then
+    begin
+      Radius := ScaleDIP(5.5, APPI);
+      Cx := Size - Radius - ScaleDIP(1.0, APPI);
+      Cy := Radius + ScaleDIP(1.0, APPI);
+      Brush := TGPSolidBrush.Create(MakeColor(235, 220, 50, 40));
+      try
+        Graphics.FillEllipse(Brush, Cx - Radius, Cy - Radius, Radius * 2, Radius * 2);
+      finally
+        Brush.Free;
+      end;
+      Pen := TGPPen.Create(MakeColor(220, 255, 255, 255), ScaleDIP(1.0, APPI));
+      try
+        Graphics.DrawEllipse(Pen, Cx - Radius, Cy - Radius, Radius * 2, Radius * 2);
+      finally
+        Pen.Free;
+      end;
+      if ABadgeCount > 99 then
+        BadgeText := '99+'
+      else
+        BadgeText := IntToStr(ABadgeCount);
+      FontFamily := TGPFontFamily.Create('Segoe UI');
+      Font := TGPFont.Create(FontFamily, ScaleDIP(7.0, APPI), FontStyleBold, UnitPixel);
+      Format := TGPStringFormat.Create;
+      TextBrush := TGPSolidBrush.Create(MakeColor(255, 255, 255, 255));
+      try
+        Format.SetAlignment(StringAlignmentCenter);
+        Format.SetLineAlignment(StringAlignmentCenter);
+        Layout := MakeRect(Cx - Radius, Cy - Radius, Radius * 2, Radius * 2);
+        Graphics.DrawString(BadgeText, -1, Font, Layout, Format, TextBrush);
+      finally
+        TextBrush.Free;
+        Format.Free;
+        Font.Free;
+        FontFamily.Free;
+      end;
+    end
+    else if ABreathingDot then
+    begin
+      AlphaScale := 0.45 + 0.55 * (0.5 + 0.5 * Sin(ABreathPhase));
+      Radius := ScaleDIP(3.2, APPI) * (0.85 + 0.15 * Sin(ABreathPhase));
+      Cx := Size - Radius - ScaleDIP(1.5, APPI);
+      Cy := Radius + ScaleDIP(1.5, APPI);
+      Brush := TGPSolidBrush.Create(MakeColor(Byte(Round(230 * AlphaScale)), 230, 60, 50));
+      try
+        Graphics.FillEllipse(Brush, Cx - Radius, Cy - Radius, Radius * 2, Radius * 2);
+      finally
+        Brush.Free;
+      end;
+    end;
+  finally
+    Graphics.Free;
+  end;
+end;
+
+procedure THbTrayIcon.ApplyOverlayIcon;
+var
+  Bmp: TBitmap;
+  Images: TImageList;
+begin
+  if FTrayIcon = nil then
+    Exit;
+  if (FBadgeCount <= 0) and (not FBreathingDot) then
+  begin
+    if (FBaseIcon <> nil) and not FBaseIcon.Empty then
+      FTrayIcon.Icon.Assign(FBaseIcon)
+    else if FTrayIcon.Icon <> nil then
+      FTrayIcon.Icon.Assign(nil);
+    Exit;
+  end;
+
+  Bmp := RenderOverlayBitmap(FBaseIcon, FBadgeCount, FBreathingDot, FBreathPhase, ResolveTrayPPI);
+  try
+    Images := TImageList.CreateSize(Bmp.Width, Bmp.Height);
+    try
+      Images.ColorDepth := cd32Bit;
+      Images.Add(Bmp, nil);
+      Images.GetIcon(0, FOverlayIcon);
+      FTrayIcon.Icon.Assign(FOverlayIcon);
+    finally
+      Images.Free;
+    end;
+  finally
+    Bmp.Free;
+  end;
+end;
+
+procedure THbTrayIcon.EnsureBreathSubscription;
+begin
+  if FBreathHandle <> 0 then
+    Exit;
+  if TThread.Current.ThreadID <> MainThreadID then
+    Exit;
+  FBreathHandle := THbAnimationScheduler.Instance.Subscribe(OnBreathTick, 33.0);
+end;
+
+procedure THbTrayIcon.ReleaseBreathSubscription;
+begin
+  if FBreathHandle = 0 then
+    Exit;
+  if TThread.Current.ThreadID = MainThreadID then
+    THbAnimationScheduler.Instance.Unsubscribe(FBreathHandle);
+  FBreathHandle := 0;
+end;
+
+procedure THbTrayIcon.OnBreathTick(ADeltaMs: Double);
+begin
+  FBreathPhase := FBreathPhase + Single(ADeltaMs / 450.0);
+  if FBreathPhase > (Pi * 2) then
+    FBreathPhase := FBreathPhase - Pi * 2;
+  ApplyOverlayIcon;
 end;
 
 function THbTrayIcon.GetActive: Boolean;
@@ -643,16 +905,22 @@ end;
 procedure THbTrayIcon.SetActive(Value: Boolean);
 begin
   FTrayIcon.Visible := Value;
+  if Value then
+    ApplyOverlayIcon;
 end;
 
 function THbTrayIcon.GetIcon: TIcon;
 begin
-  Result := FTrayIcon.Icon;
+  Result := FBaseIcon;
 end;
 
 procedure THbTrayIcon.SetIcon(Value: TIcon);
 begin
-  FTrayIcon.Icon := Value;
+  if Value <> nil then
+    FBaseIcon.Assign(Value)
+  else
+    FBaseIcon.Assign(nil);
+  ApplyOverlayIcon;
 end;
 
 function THbTrayIcon.GetToolTip: string;
@@ -663,27 +931,35 @@ end;
 procedure THbTrayIcon.SetToolTip(const Value: string);
 begin
   FBaseToolTip := Value;
-  if FBadgeCount > 0 then
-    FTrayIcon.Hint := Format('%s (%d 条新通知)', [FBaseToolTip, FBadgeCount])
-  else
-    FTrayIcon.Hint := FBaseToolTip;
+  UpdateHintText;
 end;
 
 procedure THbTrayIcon.SetBadgeCount(Value: Integer);
 begin
-  if FBadgeCount <> Value then
-  begin
-    FBadgeCount := Value;
-    if FBadgeCount > 0 then
-      FTrayIcon.Hint := Format('%s (%d 条新通知)', [FBaseToolTip, FBadgeCount])
-    else
-      FTrayIcon.Hint := FBaseToolTip;
-  end;
+  if Value < 0 then
+    Value := 0;
+  if FBadgeCount = Value then
+    Exit;
+  FBadgeCount := Value;
+  UpdateHintText;
+  // Badge overlay wins over breath animation when count > 0.
+  if (FBadgeCount > 0) and FBreathingDot then
+    ReleaseBreathSubscription
+  else if (FBadgeCount = 0) and FBreathingDot then
+    EnsureBreathSubscription;
+  ApplyOverlayIcon;
 end;
 
 procedure THbTrayIcon.SetBreathingDot(Value: Boolean);
 begin
+  if FBreathingDot = Value then
+    Exit;
   FBreathingDot := Value;
+  if FBreathingDot and (FBadgeCount = 0) then
+    EnsureBreathSubscription
+  else
+    ReleaseBreathSubscription;
+  ApplyOverlayIcon;
 end;
 
 procedure THbTrayIcon.ShowBalloonHint(const ATitle, AMessage: string; AIcon: TBalloonFlags; ATimeoutMs: Integer);
@@ -698,9 +974,7 @@ end;
 procedure THbTrayIcon.OnTrayMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   if Button = mbRight then
-  begin
     FMenu.PopupAtTray;
-  end;
 end;
 
 procedure THbTrayIcon.OnTrayDblClick(Sender: TObject);

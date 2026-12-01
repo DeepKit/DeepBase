@@ -14,6 +14,7 @@ uses
   DUnitX.TestFramework,
   System.SysUtils,
   System.Classes,
+  Vcl.Graphics,
   DeepBase.HB.Core,
   DeepBase.HB.Tray.Types,
   DeepBase.VCL.HB.Tray;
@@ -33,6 +34,12 @@ type
 
     [Test]
     procedure Test_TrayIcon_BadgeCount_Formatting;
+
+    [Test]
+    procedure Test_TrayIcon_BadgeOverlay_DrawsAccentPixels;
+
+    [Test]
+    procedure Test_TrayIcon_BreathingDot_DrawsAccentPixels;
   end;
 
 implementation
@@ -112,6 +119,49 @@ begin
     Assert.IsTrue(Pos('3 条新通知', Tray.ToolTip) > 0);
   finally
     Tray.Free;
+  end;
+end;
+
+procedure TTestHbTrayMenu.Test_TrayIcon_BadgeOverlay_DrawsAccentPixels;
+var
+  Base: TIcon;
+  Bmp, Baseline: TBitmap;
+  WithBadge, Without: Integer;
+begin
+  Base := TIcon.Create;
+  try
+    Baseline := THbTrayIcon.RenderOverlayBitmap(nil, 0, False, 0, 96);
+    try
+      Without := THbTrayIcon.CountAccentPixels(Baseline);
+    finally
+      Baseline.Free;
+    end;
+    Bmp := THbTrayIcon.RenderOverlayBitmap(Base, 3, False, 0, 96);
+    try
+      WithBadge := THbTrayIcon.CountAccentPixels(Bmp);
+      Assert.IsTrue(WithBadge > Without,
+        Format('badge overlay must paint accent pixels (with=%d without=%d)', [WithBadge, Without]));
+      Assert.IsTrue(WithBadge >= 8, 'badge overlay accent pixel count too low');
+    finally
+      Bmp.Free;
+    end;
+  finally
+    Base.Free;
+  end;
+end;
+
+procedure TTestHbTrayMenu.Test_TrayIcon_BreathingDot_DrawsAccentPixels;
+var
+  Bmp: TBitmap;
+  Count: Integer;
+begin
+  Bmp := THbTrayIcon.RenderOverlayBitmap(nil, 0, True, 1.2, 96);
+  try
+    Count := THbTrayIcon.CountAccentPixels(Bmp);
+    Assert.IsTrue(Count >= 4,
+      Format('breathing dot must paint accent pixels (count=%d)', [Count]));
+  finally
+    Bmp.Free;
   end;
 end;
 
