@@ -43,6 +43,8 @@ type
     procedure SpeakAsync(const AText: string; const AOptions: TTTSOptions;
       AOnDone: TProc);
     procedure Stop;
+    function SynthesizeToBytes(const AText: string;
+      const AOptions: TTTSOptions): TBytes;
 
     // Voice cloning
     function UploadFile(const AFilePath: string): string;
@@ -50,7 +52,9 @@ type
       const ADescription: string = ''): string;
     function DeleteVoice(const AVoiceID: string): Boolean;
     function PreviewVoice(const AVoiceID, AText: string): TBytes;
+    function ListClonedVoices: TArray<TTTSVoice>;
     property ApiKey: string read FApiKey write FApiKey;
+    property LastError: string read FLastError;
   end;
 
 implementation
@@ -301,11 +305,20 @@ begin
 end;
 
 procedure TStepFunTTSBackend.Speak(const AText: string; const AOptions: TTTSOptions);
+begin
+  // ITTSBackend.Speak discards audio per interface contract; downstream
+  // consumers use SynthesizeToBytes when they need the bytes.
+  SynthesizeToBytes(AText, AOptions);
+end;
+
+function TStepFunTTSBackend.SynthesizeToBytes(const AText: string;
+  const AOptions: TTTSOptions): TBytes;
 var
   ReqBody: TJSONObject;
   Response: IHTTPResponse;
   VoiceName: string;
 begin
+  Result := nil;
   FLastError := '';
 
   if Trim(AText) = '' then
@@ -344,6 +357,10 @@ begin
     FLastError := 'StepFun TTS: empty response';
     Exit;
   end;
+
+  RespStream.Position := 0;
+  SetLength(Result, RespStream.Size);
+  RespStream.Read(Result[0], RespStream.Size);
 end;
 
 procedure TStepFunTTSBackend.SpeakAsync(const AText: string;
@@ -510,6 +527,12 @@ begin
   RespStream.Position := 0;
   SetLength(Result, RespStream.Size);
   RespStream.Read(Result[0], RespStream.Size);
+end;
+
+function TStepFunTTSBackend.ListClonedVoices: TArray<TTTSVoice>;
+begin
+  FLastError := '';
+  Result := FetchClonedVoices;
 end;
 
 initialization
