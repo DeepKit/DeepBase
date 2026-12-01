@@ -71,14 +71,17 @@ type
   /// the router as a command source. It is the only place delegates are stored,
   /// so execution stays behind the IHbCommandSource seam.
   /// </summary>
-  THbDelegateCommandSource = class(TInterfacedObject, IHbCommandSource)
+  THbDelegateCommandSource = class(TInterfacedObject, IHbCommandSource, IHbCommandDisableInfo)
   private
     FCanExecute: TFunc<Boolean>;
     FExecute: TProc;
+    FGetDisabledReason: TFunc<string>;
   public
-    constructor Create(ACanExecute: TFunc<Boolean>; AExecute: TProc);
+    constructor Create(ACanExecute: TFunc<Boolean>; AExecute: TProc;
+      AGetDisabledReason: TFunc<string> = nil);
     function CanExecute(const ACommandId: string): Boolean;
     procedure Execute(const ACommandId: string; const APayload: string);
+    function GetDisabledReason(const ACommandId: string): string;
   end;
 
   /// <summary>
@@ -118,7 +121,8 @@ type
     procedure RegisterCommand(const ACommandId, ACaption, AVerbGroup, AShortcutText: string;
       APriority: THbCommandPriority; const AScopeId: string;
       ACanExecute: TFunc<Boolean>; AExecute: TProc;
-      AIsPublic: Boolean = True; AIsDevOnly: Boolean = False);
+      AIsPublic: Boolean = True; AIsDevOnly: Boolean = False;
+      AGetDisabledReason: TFunc<string> = nil);
     procedure RegisterCommandSource(const ACommandId, ACaption, AVerbGroup,
       AShortcutText: string; APriority: THbCommandPriority; const AScopeId: string;
       ASource: IHbCommandSource; AIsPublic: Boolean = True; AIsDevOnly: Boolean = False);
@@ -179,11 +183,13 @@ end;
 
 { THbDelegateCommandSource }
 
-constructor THbDelegateCommandSource.Create(ACanExecute: TFunc<Boolean>; AExecute: TProc);
+constructor THbDelegateCommandSource.Create(ACanExecute: TFunc<Boolean>; AExecute: TProc;
+  AGetDisabledReason: TFunc<string>);
 begin
   inherited Create;
   FCanExecute := ACanExecute;
   FExecute := AExecute;
+  FGetDisabledReason := AGetDisabledReason;
 end;
 
 function THbDelegateCommandSource.CanExecute(const ACommandId: string): Boolean;
@@ -199,6 +205,15 @@ procedure THbDelegateCommandSource.Execute(const ACommandId: string;
 begin
   if Assigned(FExecute) then
     FExecute();
+end;
+
+function THbDelegateCommandSource.GetDisabledReason(const ACommandId: string): string;
+begin
+  // Delegate source binds one command; command id is ignored by design.
+  if Assigned(FGetDisabledReason) then
+    Result := FGetDisabledReason()
+  else
+    Result := '';
 end;
 
 { THbCommandRouter }
@@ -237,12 +252,13 @@ end;
 
 procedure THbCommandRouter.RegisterCommand(const ACommandId, ACaption, AVerbGroup,
   AShortcutText: string; APriority: THbCommandPriority; const AScopeId: string;
-  ACanExecute: TFunc<Boolean>; AExecute: TProc; AIsPublic: Boolean; AIsDevOnly: Boolean);
+  ACanExecute: TFunc<Boolean>; AExecute: TProc; AIsPublic: Boolean; AIsDevOnly: Boolean;
+  AGetDisabledReason: TFunc<string>);
 var
   Source: IHbCommandSource;
 begin
-  if Assigned(ACanExecute) or Assigned(AExecute) then
-    Source := THbDelegateCommandSource.Create(ACanExecute, AExecute)
+  if Assigned(ACanExecute) or Assigned(AExecute) or Assigned(AGetDisabledReason) then
+    Source := THbDelegateCommandSource.Create(ACanExecute, AExecute, AGetDisabledReason)
   else
     Source := nil;
   RegisterCommandSource(ACommandId, ACaption, AVerbGroup, AShortcutText, APriority,
@@ -426,6 +442,7 @@ var
   UpperScope: string;
   Cand: TCommandCandidate;
   Item: THbCommandItem;
+  DisableInfo: IHbCommandDisableInfo;
   Prov: IHbCommandProvider;
   ExtItems: TArray<THbCommandItem>;
   ExtItem: THbCommandItem;
@@ -483,6 +500,20 @@ begin
       end
       else
         Item.Enabled := True;
+
+      // Registration stores DisabledReason:=''; refresh live reason when disabled.
+      if Item.Enabled then
+        Item.DisabledReason := ''
+      else if Supports(Cand.Source, IHbCommandDisableInfo, DisableInfo) then
+      begin
+        try
+          Item.DisabledReason := DisableInfo.GetDisabledReason(Item.CommandID);
+        except
+          Item.DisabledReason := '';
+        end;
+      end
+      else
+        Item.DisabledReason := '';
 
       List.Add(Item);
     end;

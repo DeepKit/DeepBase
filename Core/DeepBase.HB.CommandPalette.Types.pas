@@ -62,6 +62,15 @@ type
   end;
 
   /// <summary>
+  /// Optional companion to IHbCommandSource: live DisabledReason for searchable
+  /// catalog refresh without expanding the frozen IHbCommandSource GUID.
+  /// </summary>
+  IHbCommandDisableInfo = interface
+    ['{B7E4C2A1-9F30-4D6E-8A15-6C2D9E0F4B71}']
+    function GetDisabledReason(const ACommandId: string): string;
+  end;
+
+  /// <summary>
   /// Event callback when a command item is triggered.
   /// </summary>
   THbCommandExecuteEvent = procedure(Sender: TObject; const AItem: THbCommandItem) of object;

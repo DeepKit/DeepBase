@@ -372,6 +372,7 @@
     <DCCReference Include="Test.DeepBase.EHAI.Conformance.pas" />
     <DCCReference Include="Test.DeepBase.HB.DeepRW.pas" />
     <DCCReference Include="Test.DeepBase.HB.Suite.pas" />
+    <DCCReference Include="Test.DeepBase.HB.CommandRouter.pas" />
     <DCCReference Include="Test.DeepBase.HB.Tray.pas" />
     <DCCReference Include="Test.DeepBase.HB.Voice.CF.pas" />
     <DCCReference Include="Test.DeepBase.VCL.HB.Theme.pas" />
