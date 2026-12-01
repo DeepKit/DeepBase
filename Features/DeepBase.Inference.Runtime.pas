@@ -22,6 +22,10 @@ type
     FLock: TCriticalSection;
     FOptionsBuilt: Boolean;
     procedure AttachProviderCPU;
+    {$IFDEF HAS_ONNX}
+    procedure AttachProviderDML(ADeviceId: Integer);
+    procedure AttachProviderCUDA;
+    {$ENDIF}
     procedure ShutdownInternal;
   public
     constructor Create;
@@ -182,6 +186,50 @@ begin
   // CPU is the default; no provider attachment needed
   Logger.Info('Inference.Runtime: using CPU provider', 'Inference');
 end;
+
+{$IFDEF HAS_ONNX}
+procedure TInferenceRuntime.AttachProviderDML(ADeviceId: Integer);
+var
+  LDMLProv: POrtDmlApi;
+begin
+  // DML requires sequential execution and disabled memory patterns
+  DefaultSessionOptions.DisableMemPattern;
+  DefaultSessionOptions.SetExecutionMode(ORT_SEQUENTIAL);
+
+  // Resolve the DML extension API
+  ThrowOnError(
+    GetApi.GetExecutionProviderApi('DML', ORT_API_VERSION, @LDMLProv));
+
+  if LDMLProv = nil then
+    raise EInferenceProviderError.Create(
+      'Failed to resolve DirectML provider API. ' +
+      'Ensure onnxruntime.dll with DirectML support is available.');
+
+  ThrowOnError(
+    LDMLProv.SessionOptionsAppendExecutionProvider_DML(
+      DefaultSessionOptions.p_, ADeviceId));
+
+  Logger.InfoFmt('Inference.Runtime: DirectML attached (device %d)',
+    [ADeviceId], 'Inference');
+end;
+
+procedure TInferenceRuntime.AttachProviderCUDA;
+var
+  LCUDAOpts: OrtCUDAProviderOptionsV2;
+begin
+  FillChar(LCUDAOpts, SizeOf(LCUDAOpts), 0);
+  ThrowOnError(GetApi.CreateCUDAProviderOptions(@LCUDAOpts));
+  try
+    ThrowOnError(
+      GetApi.SessionOptionsAppendExecutionProvider_CUDA_V2(
+        DefaultSessionOptions.p_, @LCUDAOpts));
+  finally
+    GetApi.ReleaseCUDAProviderOptions(@LCUDAOpts);
+  end;
+
+  Logger.Info('Inference.Runtime: CUDA provider attached', 'Inference');
+end;
+{$ENDIF}
 
 
 

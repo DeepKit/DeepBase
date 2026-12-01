@@ -33,6 +33,7 @@ type
     FModelInfo: TInferenceModelInfo;
     FRuntime: IInferenceRuntime;
     FOrtSession: Pointer; // heap-allocated ^TORTSession; typed in impl
+    procedure ExtractModelInfo;
     procedure ReleaseOrtSession;
   public
     constructor CreateFromPath(const ARuntime: IInferenceRuntime;
@@ -240,6 +241,34 @@ begin
   Result := FModelInfo;
 end;
 
+
+procedure TInferenceSession.ExtractModelInfo;
+{$IFDEF HAS_ONNX}
+var
+  LMeta: TORTModelMetadata;
+{$ENDIF}
+begin
+  FModelInfo := TInferenceModelInfo.Empty;
+
+  {$IFDEF HAS_ONNX}
+  FModelInfo.InputCount :=
+    Integer(TORTSessionPtr(FOrtSession)^.GetInputCount);
+  FModelInfo.OutputCount :=
+    Integer(TORTSessionPtr(FOrtSession)^.GetOutputCount);
+
+  try
+    LMeta := TORTSessionPtr(FOrtSession)^.GetModelMetadata;
+    FModelInfo.ProducerName := string(AnsiString(
+      LMeta.GetProducerNameAllocated(DefaultAllocator).Instance));
+    FModelInfo.GraphName := string(AnsiString(
+      LMeta.GetGraphNameAllocated(DefaultAllocator).Instance));
+    FModelInfo.Description := string(AnsiString(
+      LMeta.GetDescriptionAllocated(DefaultAllocator).Instance));
+  except
+    // metadata extraction is non-critical
+  end;
+  {$ENDIF}
+end;
 
 function TInferenceSession.Run(const AInputNames: TArray<string>;
   const AInputValues: TArray<TBytes>;
