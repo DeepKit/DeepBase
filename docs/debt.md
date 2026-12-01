@@ -5,6 +5,13 @@
 > 范围外的规范问题记录到本文件，不改代码。
 > 修复请另开工单，不要在本文件里顺手改。
 
+## DEBT-20261127-OBJECTPOOL-TRYACQUIRE 全量套件在 ObjectPool 挂死
+
+- **对象**：`Tests/Test.DeepBase.ObjectPool.pas:636`（`TTestAdvancedObjectPool.Test_TryAcquire_Failure`）。
+- **现象**：2026-11-27 23:00 全量无过滤运行在此用例挂死（进程 `Responding=False`、CPU 876s、日志停止推进），被迫终止；终止前 3438 项通过、0 项 errored。
+- **归因**：`TObjectPool<TPoolTestItem>.TryAcquire` 在本用例的 `MaxSize=1` 配置下不返回；与 Ed25519 修复及目录完整性标签重标无关（主控终审裁定）。
+- **状态**：另案处理，不阻断本单合入。
+
 ## DEBT-20261026-D6-003 环境资格在同一天内两次运行间翻转
 
 - **发现**：WO-20261026-HB-开发乙-UISHELL-R4-D6 收尾复跑时。
@@ -237,3 +244,20 @@
 
 - **索引**：`Features/DeepBase.Commerce.Adapter.Supabase.pas` 的 `ConsumeEntitlement`；本单 `docs/ui/work-orders/WO-20261113-MC3-主控-全库优化收官大总单-开发乙.md` §4 D；原单 `docs/ui/work-orders/WO-20260921-AUDIT-Top20-08-Commerce权益消费收口.md`。
 - **状态**：执行段 `67b0b682`。不自报闭合。
+
+## DEBT-20261201-007-R1-001 全量包构建残留 Warning（非 B7/B8）
+
+- **发现**：WO-20261201-007-R1 修完 E2200 与 B7/B8 后，`Scripts\build_packages_win64.ps1 -Profile All` 仍为 `error=0 warning=36`，门禁脚本判定 **passed**。
+- **构成**（`CodeReview\20261201-WO-20261130-007-HB-证据\r1-build-all.log`）：W1033×22（包隐式导入）、W1050×5、W1073×5、W1024×2、W1035×2。样本含 `WindowMonitor`/`UIA.Engine`/`DeepBasePlatform.dpk` 隐式导入 / DeepAxis 外部单元等。
+- **B7/B8 状态**：日志对 `EStackOverflow` / `RenderInfra` 有符号比较 **0 命中**；二者已消。
+- **范围**：007-R1 只修包边界与点名两条 Warning，不扫库清 W1033 族。若 DeepPulse 001 的「严格 0 Warning」与本仓 package gate allowlist 不一致，另开清 Warning 单，不夹带本返修。
+- **状态**：OPEN。
+
+## DEBT-20261201-MASTER-001 全量 Unit 套件挂死在插件签名用例，无法充当提交门禁
+
+- **发现**（主控，2026-12-01）：`Scripts\run_tests.ps1 -Type Unit -CI -AllowFilteredCI -Platform Win64` 从 11:23:09 跑起，`Tests\Logs\Log_2026-12-01.txt` 最后一行停在 11:48:13 的 `[Plugin] Plugin signature verification failed (0x800B0100): Tests\Regression\R7P4Probe.bpl`，此后 30 分钟无任何输出；`DeepBaseTests.exe` 5 秒 CPU 增量为 0、`Responding=False`。最终以 `Exit code: -1` 结束，`TestResults\UnitTestResults.xml` 只有 3 字节，无法定位失败用例。
+- **根因线索**：`R7P4Probe.bpl` 已入库但 `NotSigned`（2026-11-13 构建），`Test.DeepBase.PluginBplUnload.pas` 在签名校验失败后没有快速失败。待证实。
+- **附带问题**：套件跑完至少 25 分钟；并发两次运行共用同一个 `Tests\DeepBaseTests.exe` 与结果 XML，会互相覆盖。
+- **影响**：主控提交 B / R1 / 在途各组时，门禁只能用「All Profile 包构建 error=0 + 定向测试 26/26 + Commerce 139/139」，全量套件未作为门禁。证据：`CodeReview\20261201-WO-20261130-007-HB-证据\master-full-unit-run1.log`。
+- **建议**：签名失败改为立即 FAIL 并跳过后续；给套件加超时；结果 XML 改为每用例落盘。
+- **状态**：OPEN。

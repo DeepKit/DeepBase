@@ -203,7 +203,8 @@ end;
 
 procedure THbAnimationScheduler.UpdateTimerInterval;
 var
-  I, TargetInt: Integer;
+  I: Integer;
+  TargetInterval: Cardinal;
   HasAlive: Boolean;
   MinMs: Double;
   Slot: THbAnimSlot;
@@ -230,9 +231,10 @@ begin
     Exit;
   end;
 
-  TargetInt := EnsureRange(Round(MinMs), 16, 50);
-  if (FTimer <> nil) and (FTimer.Interval <> TargetInt) then
-    FTimer.Interval := TargetInt;
+  // TTimer.Interval 是 Cardinal；用同型比较，避免有符号/无符号 W1023。
+  TargetInterval := Cardinal(EnsureRange(Round(MinMs), 16, 50));
+  if (FTimer <> nil) and (FTimer.Interval <> TargetInterval) then
+    FTimer.Interval := TargetInterval;
 end;
 
 function THbAnimationScheduler.ActiveCount: Integer;

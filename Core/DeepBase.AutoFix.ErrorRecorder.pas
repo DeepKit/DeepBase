@@ -517,8 +517,10 @@ begin
       end;
 
       var LLevel: string;
+      // EStackOverflow 在新 RTL 已 deprecated：不再引用该类型，改用类名识别，
+      // 保留「栈溢出仍记为 fatal」的原意（RTL 若仍抛出同名异常类即可命中）。
       if (E is EAccessViolation) or (E is EOutOfMemory) or
-         (E is EStackOverflow) or (E is EExternalException)
+         (E is EExternalException) or SameText(E.ClassName, 'EStackOverflow')
       then LLevel := 'fatal' else LLevel := 'error';
 
       var LScenario: string;
