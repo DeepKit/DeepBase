@@ -7,16 +7,17 @@
 
   纪律：把「取消 → WaitFor → 置 nil」三步封装进组件 Destroy，调用方只暴露
   必要生命周期与 API：
-    Create(proc) / Start / Cancel / Wait(ms) / Finished / Evacuate
+    Create(proc) / Start / Cancel / Wait(ms) / Finished / Evacuate / JoinTimeoutMs
   - FreeOnTerminate 恒为 False（消灭 RTL 自动释放与外部引用的竞态）；
   - 协作式取消：Cancel 置位 CancelEvent 并 Terminate；工作体用
     CancelEvent.WaitFor(ms) 替代 Sleep 即可协作退出（TThread.CheckTerminated 亦可）；
-  - Destroy 若线程未结束：Cancel → WaitFor → 释放，宿主销毁后不可能有线程在跑；
-  - Evacuate：超时抛弃场景的唯一合法出口。worker 移交类级隔离区，由看护线程
-    在其结束后回收；若永久挂起则对象保持有效（终态一致，无 UAF），进程退出由
-    OS 回收——把"运行中翻转 FreeOnTerminate"的竞态转为显式隔离。
+  - Destroy 默认 JoinTimeoutMs=0：Cancel → 无限 WaitFor → 释放（与改动前一致，
+    避免「Destroy 已返回但线程仍活着碰已释放状态」的所有权二义）；
+  - 仅当调用方显式 JoinTimeoutMs>0：Cancel → Wait(timeout)；成功则 WaitFor→释放；
+    超时则 detach 到隔离 twin，由看护回收。DeepPulse 是第一个真实使用方；
+  - Evacuate：显式超时抛弃出口（不等 Destroy）；移交后调用方不得再 Free 本对象。
 
-  法源：WO-20260919-AUDIT-乙 §B4；H9（质量优先：不留 FreeOnTerminate 兼容开关）。
+  法源：WO-20260919-AUDIT-乙 §B4；WO-20261201-007-R1；H9。
  ==============================================================================}
 unit DeepBase.ManagedWorker;
 
@@ -64,7 +65,10 @@ type
     FCancelEvent: TEvent;
     FDoneEvent: TEvent;
     FFinished: Boolean;          // 原子语义：仅由线程尾置 True，外部只读
-    FEvacuated: Boolean;         // 仅 FQuarantineLock 内读写
+    FEvacuated: Boolean;         // 仅 FQuarantineLock 内读写（或 Destroy detach 路径）
+    FJoinTimeoutMs: Cardinal;
+    /// <summary>隔离 twin：不创建新线程，仅承接 detach 的存活资源。</summary>
+    constructor CreateQuarantineShell(const AName: string);
     function GetFinished: Boolean;
   public
     /// <summary>仅供本单元 initialization/finalization 使用：类外无法触达 strict private 类变量，经此收口。</summary>
@@ -76,7 +80,7 @@ type
     class function QuarantinedWorkerCount: Integer; static;
     /// <summary>创建但不启动。AName 仅用于调试诊断。</summary>
     constructor Create(const AProcedure: TThreadProcedure; const AName: string = '');
-    /// <summary>线程未结束则先 Cancel 再 WaitFor（本组件不存在"销毁不等结束"路径）。</summary>
+    /// <summary>默认无限 WaitFor；仅 JoinTimeoutMs&gt;0 时有界等待并可 quarantine detach。</summary>
     destructor Destroy; override;
     procedure Start;
     /// <summary>协作式取消：置 CancelEvent + Terminate。不阻塞。</summary>
@@ -84,12 +88,14 @@ type
     /// <summary>等待结束。返回 True=已结束；False=超时（调用方可 Continue 等待或 Evacuate）。</summary>
     function Wait(ATimeoutMs: Cardinal): Boolean; overload;
     function Wait: Boolean; overload;
-    /// <summary>超时抛弃唯一合法出口：移交隔离区，本对象此后不得再被调用方引用。</summary>
+    /// <summary>显式超时抛弃出口：移交隔离区，本对象此后不得再被调用方 Free。</summary>
     procedure Evacuate;
     /// <summary>协作退出信号：工作体内 CancelEvent.WaitFor(INFINITE/超时) 检测。</summary>
     property CancelEvent: TEvent read FCancelEvent;
     property Finished: Boolean read GetFinished;
     property Name: string read FName;
+    /// <summary>0=Destroy 无限等待（默认）；&gt;0 才启用有界 Destroy+隔离移交。</summary>
+    property JoinTimeoutMs: Cardinal read FJoinTimeoutMs write FJoinTimeoutMs;
   end;
 
 implementation
@@ -214,20 +220,81 @@ constructor TManagedWorker.Create(const AProcedure: TThreadProcedure; const ANam
 begin
   inherited Create;
   FName := AName;
+  FJoinTimeoutMs := 0; // 默认无限等待：保持既有调用方 Destroy 语义
   FCancelEvent := TEvent.Create(nil, True, False, '');
   FDoneEvent := TEvent.Create(nil, True, False, '');
   FThread := TCoreThread.Create(AProcedure, Self, FDoneEvent);
   // FreeOnTerminate 恒 False：生命周期唯一真相源在本组件
 end;
 
-destructor TManagedWorker.Destroy;
+constructor TManagedWorker.CreateQuarantineShell(const AName: string);
 begin
+  // Gate 0：不新建单元；twin 仅承接已 detach 的存活线程资源，禁止再造 TCoreThread。
+  inherited Create;
+  FName := AName;
+  FJoinTimeoutMs := 0;
+  FThread := nil;
+  FCancelEvent := nil;
+  FDoneEvent := nil;
+  FFinished := False;
+  FEvacuated := True;
+end;
+
+destructor TManagedWorker.Destroy;
+var
+  Twin: TManagedWorker;
+  Joined: Boolean;
+begin
+  // 看护回收路径：对象已在隔离区，线程必已结束（Sweep 以 FFinished 为凭据）。
+  if FEvacuated then
+  begin
+    if FThread <> nil then
+    begin
+      FThread.WaitFor;
+      FreeAndNil(FThread);
+    end;
+    FreeAndNil(FCancelEvent);
+    FreeAndNil(FDoneEvent);
+    inherited;
+    Exit;
+  end;
+
   if FThread <> nil then
   begin
     if not FFinished then
       Cancel;
-    FThread.WaitFor;
-    FreeAndNil(FThread);
+    // 0 = 无限等待（不可写成 Wait(0)：TEvent.WaitFor(0) 是立即轮询）。
+    // 先等 DoneEvent，确保工作体已退出后再 WaitFor 收句柄——与改动前 Destroy 同序。
+    if FJoinTimeoutMs = 0 then
+      Joined := Wait(INFINITE)
+    else
+      Joined := Wait(FJoinTimeoutMs);
+
+    if Joined then
+    begin
+      FThread.WaitFor;
+      FreeAndNil(FThread);
+    end
+    else
+    begin
+      // 仅显式超时：detach 到隔离 twin，Destroy 有界返回。
+      Twin := TManagedWorker.CreateQuarantineShell(FName);
+      Twin.FThread := FThread;
+      Twin.FCancelEvent := FCancelEvent;
+      Twin.FDoneEvent := FDoneEvent;
+      Twin.FFinished := FFinished;
+      FThread.FOwner := Twin;
+      FThread := nil;
+      FCancelEvent := nil;
+      FDoneEvent := nil;
+      FQuarantineLock.Enter;
+      try
+        EnsureJanitor;
+        FQuarantine.Add(Twin);
+      finally
+        FQuarantineLock.Leave;
+      end;
+    end;
   end;
   FreeAndNil(FCancelEvent);
   FreeAndNil(FDoneEvent);

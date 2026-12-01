@@ -60,6 +60,12 @@ type
     procedure HostDestroyCancelsRunningWorkerAndJoins;
     [Test]
     procedure BoundedWaitEvacuateDropsLateCallbackAfterHostUnregister;
+    [Test]
+    procedure DestroyDefaultJoinTimeoutIsZero;
+    [Test]
+    procedure DestroyWithDefaultTimeoutWaitsUntilThreadEnds;
+    [Test]
+    procedure DestroyTimeoutDetachesUncooperativeWorkerToQuarantine;
   end;
 
 implementation
@@ -257,6 +263,90 @@ begin
   end;
   Assert.AreEqual(0, LCallbackApplied,
     'E8/frame 纪律: 宿主注销后的晚到回写必须被 TryBeginOwner 丢弃，不得触碰已释放宿主');
+end;
+
+[Test]
+procedure TTestManagedWorker.DestroyDefaultJoinTimeoutIsZero;
+var
+  LWorker: TManagedWorker;
+begin
+  LWorker := TManagedWorker.Create(
+    procedure
+    begin
+    end, 'DefaultTimeout');
+  try
+    Assert.AreEqual(Cardinal(0), LWorker.JoinTimeoutMs,
+      'JoinTimeoutMs default must be 0 (infinite Destroy join)');
+    // Must Start before Free: unstarted TThread.WaitFor can hang on some RTL builds.
+    LWorker.Start;
+    Assert.IsTrue(LWorker.Wait(5000), 'empty worker should finish promptly');
+  finally
+    LWorker.Free;
+  end;
+end;
+
+[Test]
+procedure TTestManagedWorker.DestroyWithDefaultTimeoutWaitsUntilThreadEnds;
+var
+  LWorker: TManagedWorker;
+  LSW: TStopwatch;
+  LElapsed: Int64;
+  LDone: TEvent;
+  LBaseQ: Integer;
+begin
+  // 默认 JoinTimeoutMs=0：Destroy 必须等到工作体结束，不得提前 quarantine。
+  // 用 TEvent 而非捕获 Integer：排除闭包捕获歧义，DoneEvent 语义与组件契约对齐。
+  LBaseQ := TManagedWorker.QuarantinedWorkerCount;
+  LDone := TEvent.Create(nil, True, False, '');
+  try
+    LWorker := TManagedWorker.Create(
+      procedure
+      begin
+        Sleep(300);
+        LDone.SetEvent;
+      end, 'DefaultJoinWaits');
+    Assert.AreEqual(Cardinal(0), LWorker.JoinTimeoutMs);
+    LWorker.Start;
+    Sleep(30); // 确保已进入工作体，避免 Start/Free 瞬时竞态掩盖等待语义
+    LSW := TStopwatch.StartNew;
+    LWorker.Free;
+    LElapsed := LSW.ElapsedMilliseconds;
+    Assert.AreEqual(wrSignaled, LDone.WaitFor(0),
+      'worker body must finish before Destroy returns under default join');
+    Assert.IsTrue(LElapsed >= 200,
+      'Destroy with default timeout must block until work ends, elapsed=' + LElapsed.ToString);
+    Assert.AreEqual(LBaseQ, TManagedWorker.QuarantinedWorkerCount,
+      'default Destroy must not quarantine');
+  finally
+    LDone.Free;
+  end;
+end;
+
+[Test]
+procedure TTestManagedWorker.DestroyTimeoutDetachesUncooperativeWorkerToQuarantine;
+var
+  LWorker: TManagedWorker;
+  LSW: TStopwatch;
+  LBase: Integer;
+  LElapsed: Int64;
+begin
+  // 显式 JoinTimeoutMs>0：Sleep 超过预算且不协作，Destroy 有界返回并 quarantine detach。
+  LBase := TManagedWorker.QuarantinedWorkerCount;
+  LWorker := TManagedWorker.Create(
+    procedure
+    begin
+      Sleep(2000);
+    end, 'UncoopJoin');
+  LWorker.JoinTimeoutMs := 200;
+  LWorker.Start;
+  Sleep(30);
+  LSW := TStopwatch.StartNew;
+  LWorker.Free;
+  LElapsed := LSW.ElapsedMilliseconds;
+  Assert.IsTrue(LElapsed < 1000,
+    'Destroy must return within ~1s on join timeout, elapsed=' + LElapsed.ToString);
+  Assert.IsTrue(TManagedWorker.QuarantinedWorkerCount >= LBase + 1,
+    'uncooperative Destroy must quarantine a twin worker');
 end;
 
 initialization
