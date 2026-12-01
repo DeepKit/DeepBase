@@ -377,7 +377,7 @@ begin
   Result := '{"snapshot_id":"lic_b10","issued_at":"' +
     UtcIso(IncDay(AExpiresLocalBare, -30)) + '","expires_at":"' +
     UtcIso(AExpiresLocalBare) +
-    '","payload":{"app_id":"deepbase_desktop","device_id":"dev_001","tier":"pro"},' +
+    '","payload":"{\"app_id\":\"deepbase_desktop\",\"device_id\":\"dev_001\",\"tier\":\"pro\"}",' +
     '"signature":"sig_001","key_id":"v1","schema_version":1,"revocation_version":0}';
 end;
 
@@ -1714,7 +1714,7 @@ begin
   Transport.QueueResponse(200,
     '{"items":[{"entitlement_id":"ent_001","user_id":"usr_001","app_id":"deepbase_desktop","product_id":"pro_monthly","code":"pro_full","status":"active","remaining_quota":-1}]}');
   Transport.QueueResponse(200,
-    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":{"app_id":"deepbase_desktop","device_id":"dev_001","tier":"pro"},"signature":"sig_001","key_id":"v1","schema_version":1,"revocation_version":0}');
+    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":"{\"app_id\":\"deepbase_desktop\",\"device_id\":\"dev_001\",\"tier\":\"pro\"}","signature":"sig_001","key_id":"v1","schema_version":1,"revocation_version":0}');
 
   Client := TDeepKitSafeClient.Create(CreateSnapshotVerifiedConfig, Transport);
   Flow := TDeepKitUpgradeFlowClient.Create(Client, 'deepbase_desktop',
@@ -1855,7 +1855,7 @@ var
 begin
   Transport := TFakeCommerceTransport.Create;
   Transport.QueueResponse(200,
-    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":{"app_id":"deepbase_desktop","device_id":"dev_001","tier":"pro"},"signature":"sig_001","key_id":"v1","schema_version":1,"revocation_version":2}');
+    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":"{\"app_id\":\"deepbase_desktop\",\"device_id\":\"dev_001\",\"tier\":\"pro\"}","signature":"sig_001","key_id":"v1","schema_version":1,"revocation_version":2}');
   Client := TDeepKitSafeClient.Create(CreateSnapshotVerifiedConfig, Transport);
   try
     Snapshot := Client.IssueLicenseSnapshot('deepbase_desktop', 'dev_001');
@@ -1887,7 +1887,7 @@ var
 begin
   Transport := TFakeCommerceTransport.Create;
   Transport.QueueResponse(200,
-    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":{"app_id":"deepbase_desktop","device_id":"dev_001","tier":"pro"},"signature":"sig_001","key_id":"v1","schema_version":1,"revocation_version":2}');
+    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":"{\"app_id\":\"deepbase_desktop\",\"device_id\":\"dev_001\",\"tier\":\"pro\"}","signature":"sig_001","key_id":"v1","schema_version":1,"revocation_version":2}');
   Client := TDeepKitSafeClient.Create(
     TDeepKitSafeClientConfig.CreateDeepKit('https://api.example.test',
       'atk_001'),
@@ -1916,7 +1916,7 @@ var
 begin
   Transport := TFakeCommerceTransport.Create;
   Transport.QueueResponse(200,
-    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":{"app_id":"deepbase_desktop","device_id":"dev_001","tier":"pro"},"key_id":"v1","schema_version":1,"revocation_version":2}');
+    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":"{\"app_id\":\"deepbase_desktop\",\"device_id\":\"dev_001\",\"tier\":\"pro\"}","key_id":"v1","schema_version":1,"revocation_version":2}');
   Client := TDeepKitSafeClient.Create(CreateSnapshotVerifiedConfig, Transport);
   try
     Raised := False;
@@ -1941,7 +1941,7 @@ var
 begin
   Transport := TFakeCommerceTransport.Create;
   Transport.QueueResponse(200,
-    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":{"app_id":"deepbase_desktop","device_id":"other_device","tier":"pro"},"signature":"sig_001","key_id":"v1","schema_version":1,"revocation_version":2}');
+    '{"snapshot_id":"lic_001","issued_at":"2026-05-08T10:00:00Z","expires_at":"2099-05-15T10:00:00Z","payload":"{\"app_id\":\"deepbase_desktop\",\"device_id\":\"other_device\",\"tier\":\"pro\"}","signature":"sig_001","key_id":"v1","schema_version":1,"revocation_version":2}');
   Client := TDeepKitSafeClient.Create(CreateSnapshotVerifiedConfig, Transport);
   try
     Raised := False;

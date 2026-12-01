@@ -10,7 +10,8 @@ uses
   DeepBase.Commerce.Backend.Http,
   DeepBase.Commerce.Backend.Contract,
   DeepBase.Commerce.JsonUtil,
-  DeepBase.Commerce.Idempotency;
+  DeepBase.Commerce.Idempotency,
+  DeepBase.Crypto.Ed25519;
 
 const
   SDeepKitRouteAuthLogin = '/auth/login';
@@ -21,6 +22,8 @@ const
   SDeepKitRouteLicenseSnapshotIssue = '/license/snapshot/issue';
   SDeepKitRouteLicenseSnapshotRefresh = '/license/snapshot/refresh';
   SDeepKitRouteUpdatesManifest = '/updates/manifest';
+  SDeepKitRouteCartQuote = '/commerce/cart/quote';
+  SDeepKitRouteCartOrder = '/commerce/cart/orders';
 
   SDeepKitFieldLoginType = 'login_type';
   SDeepKitFieldDeviceId = 'device_id';
@@ -33,6 +36,7 @@ const
   SDeepKitFieldIssuedAt = 'issued_at';
   SDeepKitFieldExpiresAt = 'expires_at';
   SDeepKitFieldPayload = 'payload';
+  SDeepKitFieldPayloadBase64 = 'payload_base64';
   SDeepKitFieldSignature = 'signature';
   SDeepKitFieldKeyId = 'key_id';
   SDeepKitFieldSchemaVersion = 'schema_version';
@@ -52,6 +56,16 @@ const
   SDeepKitFieldRequestId = 'request_id';
   SDeepKitFieldConsumedQuantity = 'consumed_quantity';
   SDeepKitFieldServerTime = 'server_time';
+  SDeepKitFieldQuoteId = 'quote_id';
+  SDeepKitFieldOrderLines = 'order_lines';
+  SDeepKitFieldTotalAmountMinor = 'total_amount_minor';
+  SDeepKitFieldDiscountBps = 'discount_bps';
+  SDeepKitFieldFinalAmountMinor = 'final_amount_minor';
+  SDeepKitFieldUnitAmountMinor = 'unit_amount_minor';
+  SDeepKitFieldSkuCode = 'sku_code';
+  SDeepKitFieldPriorOwnedCount = 'prior_owned_count';
+  SDeepKitFieldEntitlementEnvelopes = 'entitlement_envelopes';
+  SDeepKitFieldEntitlementDurationDays = 'entitlement_duration_days';
 
   // Invite / Referral routes
   SDeepKitRouteInviteGenerate = '/invite/generate';
@@ -80,6 +94,7 @@ type
     TimeoutMs: Integer;
     LicenseSnapshotVerifier: TDeepKitLicenseSnapshotVerifier;
     LicenseSnapshotPublicKeys: TArray<TDeepKitLicenseSnapshotPublicKey>;
+    Ed25519LicenseSnapshotKeys: TArray<TEd25519PublicKey>;
     class function Create(const ABaseUrl: string;
       const ABearerToken: string = ''; const AApiKey: string = '';
       ATimeoutMs: Integer = 30000;
@@ -114,6 +129,49 @@ type
     Status: TCommerceOrderStatus;
     CreatedAtISO: string;
     PaidAtISO: string;
+  end;
+
+  TDeepKitCartLineInput = record
+    AppId: string;
+    ProductId: string;
+    SkuCode: string;
+    class function Create(const AAppId, AProductId, ASkuCode: string): TDeepKitCartLineInput; static;
+  end;
+
+  TDeepKitCartQuoteLine = record
+    AppId: string;
+    ProductId: string;
+    SkuCode: string;
+    UnitAmountMinor: Int64;
+    DiscountBps: Integer;
+    FinalAmountMinor: Int64;
+    EntitlementCode: string;
+    EntitlementDurationDays: Integer;
+  end;
+
+  TDeepKitCartQuote = record
+    QuoteId: string;
+    ExpiresAtISO: string;
+    Currency: string;
+    TotalAmountMinor: Int64;
+    OrderLines: TArray<TDeepKitCartQuoteLine>;
+  end;
+
+  TDeepKitEntitlementEnvelope = record
+    AppId: string;
+    Payload: string;
+    Signature: string;
+    KeyId: string;
+  end;
+
+  TDeepKitCartOrder = record
+    OrderId: string;
+    QuoteId: string;
+    AmountMinor: Int64;
+    Currency: string;
+    Status: TCommerceOrderStatus;
+    OrderLines: TArray<TDeepKitCartQuoteLine>;
+    EntitlementEnvelopes: TArray<TDeepKitEntitlementEnvelope>;
   end;
 
   TDeepKitLicenseSnapshot = record
@@ -201,7 +259,13 @@ type
     function EnsureUser(AProvider: TCommerceAuthProvider;
       const AProviderUserId, AAppId: string;
       const AUnionId: string = ''): TDeepKitUserProfile;
-    function CreateOrder(const AUserId, AAppId, AProductId: string): TDeepKitOrder;
+    function CreateOrder(const AUserId, AAppId, AProductId: string;
+      const AIdempotencyKey: string = ''): TDeepKitOrder;
+    function QuoteCart(const AUserId: string;
+      const ALines: TArray<TDeepKitCartLineInput>;
+      APriorOwnedCount: Integer): TDeepKitCartQuote;
+    function CreateCartOrder(const AUserId, AQuoteId: string;
+      const AIdempotencyKey: string = ''): TDeepKitCartOrder;
     function GetOrder(const AOrderId: string): TDeepKitOrder;
     function CloseOrder(const AOrderId: string): TDeepKitOrder;
     function CreatePaymentIntent(const AOrderId: string;
@@ -263,6 +327,110 @@ begin
   Result.PaidAtISO := JsonValueAsString(AJson, SCommerceFieldPaidAt, '');
 end;
 
+class function TDeepKitCartLineInput.Create(const AAppId, AProductId,
+  ASkuCode: string): TDeepKitCartLineInput;
+begin
+  Result.AppId := AAppId;
+  Result.ProductId := AProductId;
+  Result.SkuCode := ASkuCode;
+end;
+
+function CartQuoteLinesFromJson(AJson: TJSONObject): TArray<TDeepKitCartQuoteLine>;
+var
+  Items: TJSONArray;
+  Line: TJSONObject;
+  I: Integer;
+  Bps, Duration: Integer;
+begin
+  SetLength(Result, 0);
+  Items := AJson.GetValue<TJSONArray>(SDeepKitFieldOrderLines, nil);
+  if Items = nil then
+    Exit;
+  SetLength(Result, Items.Count);
+  for I := 0 to Items.Count - 1 do
+  begin
+    if not (Items.Items[I] is TJSONObject) then
+      raise EDeepBaseCommerceValidationError.Create('cart order_lines must contain objects');
+    Line := TJSONObject(Items.Items[I]);
+    Bps := JsonValueAsInt(Line, SDeepKitFieldDiscountBps, -1);
+    Duration := JsonValueAsInt(Line, SDeepKitFieldEntitlementDurationDays, -1);
+    if (Bps < 0) or (Bps > 10000) or (Duration < 0) or
+      (JsonValueAsInt64(Line, SDeepKitFieldUnitAmountMinor, -1) < 0) or
+      (JsonValueAsInt64(Line, SDeepKitFieldFinalAmountMinor, -1) < 0) then
+      raise EDeepBaseCommerceValidationError.Create('cart order line has invalid commercial fields');
+    Result[I].AppId := JsonValueAsString(Line, SCommerceFieldAppId, '');
+    Result[I].ProductId := JsonValueAsString(Line, SCommerceFieldProductId, '');
+    Result[I].SkuCode := JsonValueAsString(Line, SDeepKitFieldSkuCode, '');
+    Result[I].UnitAmountMinor := JsonValueAsInt64(Line, SDeepKitFieldUnitAmountMinor, 0);
+    Result[I].DiscountBps := Bps;
+    Result[I].FinalAmountMinor := JsonValueAsInt64(Line, SDeepKitFieldFinalAmountMinor, 0);
+    Result[I].EntitlementCode := JsonValueAsString(Line, SCommerceFieldEntitlementCode, '');
+    Result[I].EntitlementDurationDays := Duration;
+    if (Result[I].AppId = '') or (Result[I].ProductId = '') or
+      (Result[I].EntitlementCode = '') then
+      raise EDeepBaseCommerceValidationError.Create('cart order line is missing identity');
+  end;
+end;
+
+function CartQuoteFromJson(AJson: TJSONObject): TDeepKitCartQuote;
+begin
+  Result.QuoteId := JsonValueAsString(AJson, SDeepKitFieldQuoteId, '');
+  Result.ExpiresAtISO := JsonValueAsString(AJson, SDeepKitFieldExpiresAt, '');
+  Result.Currency := JsonValueAsString(AJson, SCommerceFieldCurrency, '');
+  Result.TotalAmountMinor := JsonValueAsInt64(AJson, SDeepKitFieldTotalAmountMinor, -1);
+  Result.OrderLines := CartQuoteLinesFromJson(AJson);
+  if (Result.QuoteId = '') or (Result.ExpiresAtISO = '') or
+    (Result.Currency = '') or (Result.TotalAmountMinor < 0) then
+    raise EDeepBaseCommerceValidationError.Create('cart quote is incomplete');
+end;
+
+function EntitlementEnvelopesFromJson(AJson: TJSONObject): TArray<TDeepKitEntitlementEnvelope>;
+var
+  Items: TJSONArray;
+  Envelope: TJSONObject;
+  PayloadValue: TJSONValue;
+  I: Integer;
+begin
+  SetLength(Result, 0);
+  Items := AJson.GetValue<TJSONArray>(SDeepKitFieldEntitlementEnvelopes, nil);
+  if Items = nil then
+    Exit;
+  SetLength(Result, Items.Count);
+  for I := 0 to Items.Count - 1 do
+  begin
+    if not (Items.Items[I] is TJSONObject) then
+      raise EDeepBaseCommerceValidationError.Create('entitlement envelope must be an object');
+    Envelope := TJSONObject(Items.Items[I]);
+    PayloadValue := Envelope.FindValue(SDeepKitFieldPayload);
+    if not (PayloadValue is TJSONString) then
+      raise EDeepBaseCommerceValidationError.Create('entitlement envelope payload must be signed text');
+    Result[I].AppId := JsonValueAsString(Envelope, SCommerceFieldAppId, '');
+    Result[I].Payload := TJSONString(PayloadValue).Value;
+    Result[I].Signature := JsonValueAsString(Envelope, SDeepKitFieldSignature, '');
+    Result[I].KeyId := JsonValueAsString(Envelope, SDeepKitFieldKeyId, '');
+    if (Result[I].AppId = '') or (Result[I].Payload = '') or
+      (Result[I].Signature = '') or (Result[I].KeyId = '') then
+      raise EDeepBaseCommerceValidationError.Create('entitlement envelope is incomplete');
+  end;
+end;
+
+function CartOrderFromJson(AJson: TJSONObject): TDeepKitCartOrder;
+begin
+  Result.OrderId := JsonValueAsString(AJson, SCommerceFieldOrderId, '');
+  Result.QuoteId := JsonValueAsString(AJson, SDeepKitFieldQuoteId, '');
+  Result.AmountMinor := JsonValueAsInt64(AJson,
+    SDeepKitFieldTotalAmountMinor,
+    JsonValueAsInt64(AJson, SCommerceFieldAmountMinor, -1));
+  Result.Currency := JsonValueAsString(AJson, SCommerceFieldCurrency, '');
+  Result.Status := OrderStatusFromString(JsonValueAsString(AJson,
+    SCommerceFieldStatus, 'created'));
+  Result.OrderLines := CartQuoteLinesFromJson(AJson);
+  Result.EntitlementEnvelopes := EntitlementEnvelopesFromJson(AJson);
+  if (Result.OrderId = '') or (Result.QuoteId = '') or
+    (Result.AmountMinor < 0) or (Result.Currency = '') then
+    raise EDeepBaseCommerceValidationError.Create('cart order response is incomplete');
+end;
+
 function AuthSessionFromJson(AJson: TJSONObject): TDeepKitAuthSession;
 begin
   Result.UserId := JsonValueAsString(AJson, SCommerceFieldUserId, '');
@@ -293,11 +461,19 @@ begin
   Result.RevocationVersion := JsonValueAsInt(AJson, SDeepKitFieldRevocationVersion, 0);
   PayloadValue := AJson.FindValue(SDeepKitFieldPayload);
   if not Assigned(PayloadValue) or (PayloadValue is TJSONNull) then
+    PayloadValue := AJson.FindValue(SDeepKitFieldPayloadBase64);
+  if not Assigned(PayloadValue) or (PayloadValue is TJSONNull) then
     Result.Payload := ''
-  else if PayloadValue is TJSONObject then
-    Result.Payload := TJSONObject(PayloadValue).ToJSON
-  else
+  else if PayloadValue is TJSONString then
+  begin
     Result.Payload := PayloadValue.Value;
+    if not Assigned(AJson.FindValue(SDeepKitFieldPayload)) then
+      Result.Payload := TEncoding.UTF8.GetString(
+        TNetEncoding.Base64.DecodeStringToBytes(Result.Payload));
+  end
+  else
+    raise EDeepBaseCommerceValidationError.Create(
+      'License snapshot payload must be the exact signed UTF-8 byte string');
 end;
 
 function UpdateManifestFromJson(AJson: TJSONObject): TDeepKitUpdateManifest;
@@ -352,6 +528,7 @@ begin
   Result.TimeoutMs := ATimeoutMs;
   Result.LicenseSnapshotVerifier := nil;
   Result.LicenseSnapshotPublicKeys := nil;
+  Result.Ed25519LicenseSnapshotKeys := nil;
 end;
 
 class function TDeepKitSafeClientConfig.CreateDeepKit(const ABaseUrl,
@@ -756,11 +933,11 @@ begin
     raise EDeepBaseCommerceValidationError.Create('License snapshot has expired');
 
   PayloadAppId := SnapshotJsonField(ASnapshot.Payload, SCommerceFieldAppId);
-  if (PayloadAppId <> '') and (PayloadAppId <> AAppId) then
+  if PayloadAppId <> AAppId then
     raise EDeepBaseCommerceValidationError.Create('License snapshot app_id mismatch');
 
   PayloadDeviceId := SnapshotJsonField(ASnapshot.Payload, SDeepKitFieldDeviceId);
-  if (PayloadDeviceId <> '') and (PayloadDeviceId <> ADeviceId) then
+  if PayloadDeviceId <> ADeviceId then
     raise EDeepBaseCommerceValidationError.Create('License snapshot device_id mismatch');
 
   if Assigned(FConfig.LicenseSnapshotVerifier) then
@@ -769,6 +946,18 @@ begin
       ASnapshot.Signature, ASnapshot.KeyId, AAppId, ADeviceId) then
       raise EDeepBaseCommerceValidationError.Create('License snapshot signature verification failed');
     Exit;
+  end;
+
+  for I := 0 to Length(FConfig.Ed25519LicenseSnapshotKeys) - 1 do
+  begin
+    if not SameText(FConfig.Ed25519LicenseSnapshotKeys[I].KeyId, ASnapshot.KeyId) then
+      Continue;
+    if TEd25519Verifier.VerifyEncoded(TEncoding.UTF8.GetBytes(ASnapshot.Payload),
+      ASnapshot.Signature,
+      FConfig.Ed25519LicenseSnapshotKeys[I].PublicKeyBase64) then
+      Exit;
+    raise EDeepBaseCommerceValidationError.Create(
+      'License snapshot Ed25519 signature verification failed');
   end;
 
   Verified := False;
@@ -932,7 +1121,7 @@ begin
 end;
 
 function TDeepKitSafeClient.CreateOrder(const AUserId, AAppId,
-  AProductId: string): TDeepKitOrder;
+  AProductId, AIdempotencyKey: string): TDeepKitOrder;
 var
   Body: TJSONObject;
   Json: TJSONObject;
@@ -944,9 +1133,77 @@ begin
     Body.AddPair(SCommerceFieldProductId, AProductId);
 
     Json := ParseObjectResponse(SHttpPost, SCommerceRouteOrders,
-      SendJson(SHttpPost, SCommerceRouteOrders, Body));
+      SendJson(SHttpPost, SCommerceRouteOrders, Body, AIdempotencyKey));
     try
       Result := DeepKitOrderFromJson(Json);
+    finally
+      Json.Free;
+    end;
+  finally
+    Body.Free;
+  end;
+end;
+
+function TDeepKitSafeClient.QuoteCart(const AUserId: string;
+  const ALines: TArray<TDeepKitCartLineInput>;
+  APriorOwnedCount: Integer): TDeepKitCartQuote;
+var
+  Body, Line: TJSONObject;
+  Items: TJSONArray;
+  Input: TDeepKitCartLineInput;
+  Json: TJSONObject;
+begin
+  if AUserId = '' then
+    raise EDeepBaseCommerceValidationError.Create('cart user_id is required');
+  if Length(ALines) = 0 then
+    raise EDeepBaseCommerceValidationError.Create('cart must contain at least one line');
+  if APriorOwnedCount < 0 then
+    raise EDeepBaseCommerceValidationError.Create('prior_owned_count cannot be negative');
+  Body := TJSONObject.Create;
+  try
+    Body.AddPair(SCommerceFieldUserId, AUserId);
+    Body.AddPair(SDeepKitFieldPriorOwnedCount, TJSONNumber.Create(APriorOwnedCount));
+    Items := TJSONArray.Create;
+    Body.AddPair(SCommerceFieldItems, Items);
+    for Input in ALines do
+    begin
+      if (Input.AppId = '') or (Input.ProductId = '') then
+        raise EDeepBaseCommerceValidationError.Create('cart line identity is required');
+      Line := TJSONObject.Create;
+      Items.AddElement(Line);
+      Line.AddPair(SCommerceFieldAppId, Input.AppId);
+      Line.AddPair(SCommerceFieldProductId, Input.ProductId);
+      if Input.SkuCode <> '' then
+        Line.AddPair(SDeepKitFieldSkuCode, Input.SkuCode);
+    end;
+    Json := ParseObjectResponse(SHttpPost, SDeepKitRouteCartQuote,
+      SendJson(SHttpPost, SDeepKitRouteCartQuote, Body));
+    try
+      Result := CartQuoteFromJson(Json);
+    finally
+      Json.Free;
+    end;
+  finally
+    Body.Free;
+  end;
+end;
+
+function TDeepKitSafeClient.CreateCartOrder(const AUserId, AQuoteId: string;
+  const AIdempotencyKey: string): TDeepKitCartOrder;
+var
+  Body: TJSONObject;
+  Json: TJSONObject;
+begin
+  if (AUserId = '') or (AQuoteId = '') then
+    raise EDeepBaseCommerceValidationError.Create('cart order user_id and quote_id are required');
+  Body := TJSONObject.Create;
+  try
+    Body.AddPair(SCommerceFieldUserId, AUserId);
+    Body.AddPair(SDeepKitFieldQuoteId, AQuoteId);
+    Json := ParseObjectResponse(SHttpPost, SDeepKitRouteCartOrder,
+      SendJson(SHttpPost, SDeepKitRouteCartOrder, Body, AIdempotencyKey));
+    try
+      Result := CartOrderFromJson(Json);
     finally
       Json.Free;
     end;

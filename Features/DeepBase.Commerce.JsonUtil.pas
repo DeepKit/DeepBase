@@ -5,9 +5,11 @@ interface
 uses
   System.SysUtils,
   System.JSON,
+  System.IOUtils,
   System.Net.URLClient,
   DeepBase.Commerce.Types,
-  DeepBase.Commerce.Backend.Contract;
+  DeepBase.Commerce.Backend.Contract
+  {$IFDEF MSWINDOWS}, Winapi.Windows{$ENDIF};
 
 // JSON value extraction
 function JsonValueAsString(AJson: TJSONObject; const AName, ADefault: string): string;
@@ -15,6 +17,7 @@ function JsonValueAsInt(AJson: TJSONObject; const AName: string; ADefault: Integ
 function JsonValueAsInt64(AJson: TJSONObject; const AName: string; ADefault: Int64): Int64;
 function JsonValueAsBool(AJson: TJSONObject; const AName: string; ADefault: Boolean): Boolean;
 function ParseJsonObject(const ABody: string): TJSONObject;
+function AtomicWriteText(const APath, AContent: string): Boolean;
 
 // HTTP helpers
 function IsHttpSuccess(AStatusCode: Integer): Boolean;
@@ -129,6 +132,42 @@ begin
     raise EDeepBaseCommerceError.Create('Commerce backend returned invalid JSON object');
   end;
   Result := TJSONObject(Value);
+end;
+
+function AtomicWriteText(const APath, AContent: string): Boolean;
+var
+  Dir, Temp: string;
+begin
+  Result := False;
+  Temp := '';
+  if APath.Trim = '' then
+    Exit;
+  try
+    Dir := ExtractFileDir(APath);
+    if Dir <> '' then
+      ForceDirectories(Dir);
+    Temp := APath + '.' + TGUID.NewGuid.ToString + '.tmp';
+    TFile.WriteAllText(Temp, AContent, TEncoding.UTF8);
+    {$IFDEF MSWINDOWS}
+    Result := MoveFileEx(PChar(Temp), PChar(APath),
+      MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH);
+    {$ELSE}
+    if FileExists(APath) then
+      TFile.Delete(APath);
+    TFile.Move(Temp, APath);
+    Result := True;
+    {$ENDIF}
+  except
+    Result := False;
+  end;
+  if not Result then
+  begin
+    try
+      if (Temp <> '') and FileExists(Temp) then
+        TFile.Delete(Temp);
+    except
+    end;
+  end;
 end;
 
 { HTTP helpers }

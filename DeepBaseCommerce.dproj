@@ -119,6 +119,9 @@
         <DCCReference Include="Features\DeepBase.Commerce.SafeClient.pas"/>
         <DCCReference Include="Features\DeepBase.Commerce.Permissions.pas"/>
         <DCCReference Include="Features\DeepBase.Commerce.UpgradeFlow.pas"/>
+        <DCCReference Include="Features\DeepBase.Commerce.Cashier.pas"/>
+        <DCCReference Include="Features\DeepBase.Commerce.EntitlementGate.pas"/>
+        <DCCReference Include="Features\DeepBase.Commerce.MatrixRelay.pas"/>
         <DCCReference Include="Features\DeepBase.Unlock.pas"/>
         <DCCReference Include="Features\DeepBase.Licensing.pas"/>
         <DCCReference Include="Features\DeepBase.TimeGuard.pas"/>
