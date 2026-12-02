@@ -290,9 +290,16 @@
 ## DEBT-20261201-010-R1-001 WakeWord Start/Stop 句柄增长
 
 - **发现**：全量上下文曾见进程句柄 1121→1125；010-R1 孤立样本曾走 SAPI Start=False 跳过路径。
-- **结论文（011）**：非 CI 有效样本 ×20 全部 `START_OK=True` 且 `delta_settled=0` → **用例归因噪声**（未沉降的进程全局计数）。用例改为 Stop 后沉降再断言。
+- **结论文（011）**：非 CI 有效样本 ×20 全部 `START_OK=True` 且 `delta_settled=0` → **用例归因噪声**（未沉降的进程全局计数）。用例改为断言自有事件句柄 `OwnedEventHandleCount`，不再断言进程全局句柄数。
 - **指针**：`CodeReview\20261202-WO-20261202-011-HB-证据\_wakeword_judgment.md`；`Tests\Test.DeepBase.Speech.WakeWord.pas`。
 - **状态**：CLOSED（WO-20261202-011）。
+
+## DEBT-20261202-011-002 全量进程句柄增长 +3~6 未归因
+
+- **发现**：非 CI 全量下 `GetProcessHandleCount` 相邻采样增长 3~6（010-R1：1121→1125；011：1109→1115），与 WakeWord 无关（其自有事件句柄 Start=2 / Stop=0）。
+- **范围**：来源未定位，猜测为 SAPI/COM 异步拆除或其它用例的残留；未做句柄类型归因。
+- **指针**：`CodeReview\20261202-WO-20261202-011-HB-证据\_full_unit_noci_run2_fail_wakeword.log`。
+- **状态**：OPEN。
 
 ## DEBT-20261202-011-001 Regression R7P4Probe.bpl 入库未签名
 
