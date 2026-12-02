@@ -805,7 +805,7 @@ begin
         BadgeText := '99+'
       else
         BadgeText := IntToStr(ABadgeCount);
-      FontFamily := TGPFontFamily.Create('Segoe UI');
+      FontFamily := TGPFontFamily.Create(THbTheme.GetDefaultFontFamily);
       Font := TGPFont.Create(FontFamily, ScaleDIP(7.0, APPI), FontStyleBold, UnitPixel);
       Format := TGPStringFormat.Create;
       TextBrush := TGPSolidBrush.Create(MakeColor(255, 255, 255, 255));

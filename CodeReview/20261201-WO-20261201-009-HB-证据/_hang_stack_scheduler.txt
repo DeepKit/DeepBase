@@ -1,0 +1,54 @@
+STALL2_DETECTED=2026-12-01T13:31:45.9215648+08:00
+PID=908
+LastDiag=12/01/2026 13:06:20
+CONFIRMED_HUNG_TEST=Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.SchedulerComponent_StartsAndStopsScheduler
+CPU_delta_near_0 Responding=False Threads=49
+Prior Property7 hang was fixed; this is a second hang surfaced after Crypto.PBT.
+2026-12-01 13:06:02.166  >> Fixture BEGIN  Timeout
+2026-12-01 13:06:02.166  >> Fixture BEGIN  PBT
+2026-12-01 13:06:02.166  >> Fixture BEGIN  TTimeoutPolicyPropertyTests
+2026-12-01 13:06:02.166  >> Test BEGIN      Test.DeepBase.Resilience.Timeout.PBT.TTimeoutPolicyPropertyTests.Property5_ResultIsConsistent
+2026-12-01 13:06:13.507     Test PASS       Test.DeepBase.Resilience.Timeout.PBT.TTimeoutPolicyPropertyTests.Property5_ResultIsConsistent
+2026-12-01 13:06:13.522  << Test END        Test.DeepBase.Resilience.Timeout.PBT.TTimeoutPolicyPropertyTests.Property5_ResultIsConsistent
+2026-12-01 13:06:13.522  >> Test BEGIN      Test.DeepBase.Resilience.Timeout.PBT.TTimeoutPolicyPropertyTests.Property6_TimeoutCancelsBackgroundTask
+2026-12-01 13:06:19.791     Test PASS       Test.DeepBase.Resilience.Timeout.PBT.TTimeoutPolicyPropertyTests.Property6_TimeoutCancelsBackgroundTask
+2026-12-01 13:06:19.806  << Test END        Test.DeepBase.Resilience.Timeout.PBT.TTimeoutPolicyPropertyTests.Property6_TimeoutCancelsBackgroundTask
+2026-12-01 13:06:19.806  << Fixture END     TTimeoutPolicyPropertyTests
+2026-12-01 13:06:19.806  << Fixture END     PBT
+2026-12-01 13:06:19.807  << Fixture END     Timeout
+2026-12-01 13:06:19.807  << Fixture END     Resilience
+2026-12-01 13:06:19.807  >> Fixture BEGIN  RuntimeContext
+2026-12-01 13:06:19.807  >> Fixture BEGIN  TTestDeepBaseRuntimeContext
+2026-12-01 13:06:19.807  >> Test BEGIN      Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.StartAndShutdown_RunInDeterministicOrder
+2026-12-01 13:06:19.807     Test PASS       Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.StartAndShutdown_RunInDeterministicOrder
+2026-12-01 13:06:19.812  << Test END        Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.StartAndShutdown_RunInDeterministicOrder
+2026-12-01 13:06:19.812  >> Test BEGIN      Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.InitializeFailure_ShutsDownConfiguredComponentsInReverse
+2026-12-01 13:06:19.813     Test PASS       Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.InitializeFailure_ShutsDownConfiguredComponentsInReverse
+2026-12-01 13:06:19.820  << Test END        Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.InitializeFailure_ShutsDownConfiguredComponentsInReverse
+2026-12-01 13:06:19.820  >> Test BEGIN      Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.StartFailure_StopsStartedAndShutsDownConfiguredComponents
+2026-12-01 13:06:19.820     Test PASS       Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.StartFailure_StopsStartedAndShutsDownConfiguredComponents
+2026-12-01 13:06:19.828  << Test END        Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.StartFailure_StopsStartedAndShutsDownConfiguredComponents
+2026-12-01 13:06:19.828  >> Test BEGIN      Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.RegisterAfterConfigure_Raises
+2026-12-01 13:06:19.828     Test PASS       Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.RegisterAfterConfigure_Raises
+2026-12-01 13:06:19.834  << Test END        Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.RegisterAfterConfigure_Raises
+2026-12-01 13:06:19.834  >> Test BEGIN      Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.EventBusComponent_StartsStopsAndClears
+2026-12-01 13:06:19.835     Test PASS       Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.EventBusComponent_StartsStopsAndClears
+2026-12-01 13:06:19.842  << Test END        Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.EventBusComponent_StartsStopsAndClears
+2026-12-01 13:06:19.842  >> Test BEGIN      Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.WorkerQueueComponent_StartsAndStopsQueue
+2026-12-01 13:06:19.842     Test PASS       Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.WorkerQueueComponent_StartsAndStopsQueue
+2026-12-01 13:06:19.848  << Test END        Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.WorkerQueueComponent_StartsAndStopsQueue
+2026-12-01 13:06:19.849  >> Test BEGIN      Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.WorkerQueueComponent_Stop_DrainsRunningJobs
+2026-12-01 13:06:19.977     Test PASS       Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.WorkerQueueComponent_Stop_DrainsRunningJobs
+2026-12-01 13:06:19.993  << Test END        Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.WorkerQueueComponent_Stop_DrainsRunningJobs
+2026-12-01 13:06:19.993  >> Test BEGIN      Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.WorkerQueueComponent_CancelByTag_ThenStop_JoinsRunningJob
+2026-12-01 13:06:20.116     Test PASS       Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.WorkerQueueComponent_CancelByTag_ThenStop_JoinsRunningJob
+2026-12-01 13:06:20.132  << Test END        Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.WorkerQueueComponent_CancelByTag_ThenStop_JoinsRunningJob
+2026-12-01 13:06:20.132  >> Test BEGIN      Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.SchedulerComponent_StartsAndStopsScheduler
+UserRequest=46
+EventPairLow=3
+
+=== STALL2 RESOLVED ===
+Hung test: SchedulerComponent_StartsAndStopsScheduler / TTaskSchedulerExecutionTests.Test_Start_Stop
+Root: TTaskScheduler timer on TManagedWorker did not exit idle Start→Stop (DoneEvent never signalled; R1 infinite Join hung forever).
+Fix: restore pre-B4 TThread.CreateAnonymousThread(TimerProc)+FShutdownEvent (WO-20261201-009).
+Verified: Start_Stop and SchedulerComponent pass in <10ms (fix-scheduler-tthread.log).

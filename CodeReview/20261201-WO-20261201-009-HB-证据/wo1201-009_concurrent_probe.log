@@ -1,0 +1,19 @@
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: True
+Skip Compile: False
+No Rebuild: True
+Run Filter: Test.DeepBase.PluginBplUnload
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+REFUSED: DeepBaseTests already running (PID 50760). Kill it or wait; concurrent runs share exe/XML and corrupt results (WO-20261201-009).

@@ -1,0 +1,56 @@
+PBT iterations: 8 (CI reduced)
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: True
+Skip Compile: False
+No Rebuild: True
+Run Filter: Test.DeepBase.ManagedWorker
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+Compiling Unit Tests...
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Scheduler.pas(883) Hint: H2077 Value assigned to 'LThread' never used
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Scheduler.pas(1083) Hint: H2077 Value assigned to 'LTaskFailed' never used
+2726 lines, 4.36 seconds, 41757540 bytes code, 5214312 bytes data.
+SUCCESS: Unit Tests compiled
+
+Running Unit Tests...
+----------------------------------------------
+Test process timeout: 60000 ms (1.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..............
+
+Tests Found   : 7
+Tests Ignored : 0
+Tests Passed  : 7
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests tests passed (Total: 7, Passed: 7, Skipped: 0)
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        PASSED (Passed: 7, Skipped: 0, Total: 7)
+==============================================
+
+All tests passed!

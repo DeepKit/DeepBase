@@ -72,6 +72,10 @@ type
     /// <summary>Check if SAPI grammar recognition is available.</summary>
     function IsAvailable: Boolean;
 
+    /// <summary>Own event handles still open (0 or 2). For leak tests —
+    /// process-wide GetProcessHandleCount is not attributable under suite load.</summary>
+    function OwnedEventHandleCount: Integer;
+
     property Running: Boolean read FRunning;
     property Threshold: Double read FThreshold;
   end;
@@ -529,6 +533,20 @@ begin
     end;
 
     FRunning := False;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TDeepBaseWakeWord.OwnedEventHandleCount: Integer;
+begin
+  FLock.Enter;
+  try
+    Result := 0;
+    if FStopEvent <> 0 then
+      Inc(Result);
+    if FThreadDoneEvent <> 0 then
+      Inc(Result);
   finally
     FLock.Leave;
   end;

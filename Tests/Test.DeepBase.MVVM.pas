@@ -13,6 +13,7 @@ uses
   DUnitX.TestFramework,
   System.SysUtils,
   System.Classes,
+  System.Diagnostics,
   System.Rtti,
   System.Threading,
   System.Generics.Collections,
@@ -227,6 +228,9 @@ type
     
     [Test]
     procedure Test_Cancel_StopsExecution;
+
+    [Test]
+    procedure Test_ExecuteThenImmediateFree_JoinsWithinTwoSeconds;
   end;
   
   [TestFixture]
@@ -965,6 +969,32 @@ begin
     
     Assert.IsTrue(WasCancelled or (Command.State = acsCancelled), 
       'Command should have been cancelled');
+  finally
+    Command.Free;
+  end;
+end;
+
+procedure TTestAsyncCommand.Test_ExecuteThenImmediateFree_JoinsWithinTwoSeconds;
+var
+  Command: TAsyncCommand;
+  Sw: TStopwatch;
+begin
+  // Caller path for TAsyncCommand / TManagedWorker: Start then Free must Join <2s.
+  Command := TAsyncCommand.Create(FViewModel,
+    TAsyncExecuteProc(procedure(IsCancelled: TFunc<Boolean>)
+    begin
+      while not IsCancelled() do
+        Sleep(10);
+    end));
+  try
+    Command.Execute(TValue.Empty);
+    Sw := TStopwatch.StartNew;
+    Command.Free;
+    Command := nil;
+    Sw.Stop;
+    Assert.IsTrue(Sw.ElapsedMilliseconds < 2000,
+      Format('AsyncCommand Free after Execute took %d ms (bound 2000)',
+        [Sw.ElapsedMilliseconds]));
   finally
     Command.Free;
   end;

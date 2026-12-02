@@ -586,17 +586,30 @@ begin
 
       // 诊断日志记录器：把每个 fixture/test 事件写到文件，
       // 用于定位测试套件挂死的位置。
+      // Incremental XML: rewritten after every finished case so a killed
+      // process still leaves per-case results. Prefer the --xmlfile path;
+      // fall back beside the diagnostic log.
+      var LIncXml: string;
+      if TDUnitX.Options.XMLOutputFile <> '' then
+        LIncXml := TDUnitX.Options.XMLOutputFile
+      else
+        LIncXml := TPath.Combine(
+          TPath.Combine(ExtractFilePath(ParamStr(0)), 'Logs'),
+          'incremental-results.xml');
       var LDiagLogger: ITestLogger := TDunitXDiagnosticLogger.Create(
         TPath.Combine(
           TPath.Combine(ExtractFilePath(ParamStr(0)), 'Logs'),
-          'test-diagnostic.log'));
+          'test-diagnostic.log'),
+        LIncXml);
       LRunner.AddLogger(LDiagLogger);
 
-      // NUnit XML 日志记录器（用于 CI）
+      // Keep stock NUnit logger too when XML path set (final summary shape).
       var LNUnitLogger: ITestLogger := nil;
       if TDUnitX.Options.XMLOutputFile <> '' then
       begin
-        LNUnitLogger := TDUnitXXMLNUnitFileLogger.Create(TDUnitX.Options.XMLOutputFile);
+        // Write stock NUnit to a sibling so it does not clobber incremental XML.
+        LNUnitLogger := TDUnitXXMLNUnitFileLogger.Create(
+          TDUnitX.Options.XMLOutputFile + '.final.xml');
         LRunner.AddLogger(LNUnitLogger);
       end;
 

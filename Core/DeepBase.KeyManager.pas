@@ -25,6 +25,13 @@
 
 unit DeepBase.KeyManager;
 
+// Test harness DI (SetKeyManager/SetInstance) for DEBUG builds and the CI Unit
+// runner (-DCI). Release product binaries without either define get no second
+// key-source entry point.
+{$IF DEFINED(DEBUG) OR DEFINED(CI)}
+  {$DEFINE KEYMANAGER_TEST_DI}
+{$IFEND}
+
 interface
 
 uses
@@ -42,7 +49,7 @@ uses
 type
   EKeyManagerException = class(Exception);
 
-{$IFDEF DEBUG}
+{$IFDEF KEYMANAGER_TEST_DI}
 const
   // 替换全局密钥源的唯一授权范围。空 Scope 覆盖不了任何事，没有通配、没有前缀、没有回落。
   KEYMGR_SCOPE_REPLACE = 'keymanager.instance.replace';
@@ -238,7 +245,7 @@ type
     destructor Destroy; override;
     
     class function Instance: TKeyManager;
-{$IFDEF DEBUG}
+{$IFDEF KEYMANAGER_TEST_DI}
     // RELEASE 不编译本方法：生产二进制里没有第二条密钥来源。
     class procedure SetInstance(AInstance: TKeyManager);
 {$ENDIF}
@@ -281,7 +288,7 @@ type
   end;
 
 function KeyManager: TKeyManager;
-{$IFDEF DEBUG}
+{$IFDEF KEYMANAGER_TEST_DI}
 procedure SetKeyManager(AManager: TKeyManager);
 {$ENDIF}
 
@@ -299,7 +306,7 @@ uses
 var
   GKeyManager: TKeyManager = nil;
 
-{$IFDEF DEBUG}
+{$IFDEF KEYMANAGER_TEST_DI}
 threadvar
   // 短字符串：threadvar 不能放托管 string。只有本单元的 SetKeyManager 能签发，单次使用。
   GInstallAuthorityScope: string[63];
@@ -321,7 +328,7 @@ begin
   Result := TKeyManager.Instance;
 end;
 
-{$IFDEF DEBUG}
+{$IFDEF KEYMANAGER_TEST_DI}
 procedure SetKeyManager(AManager: TKeyManager);
 begin
   // 全单元唯一签发点。票据是线程局部且单次使用，没有开关，没有兼容层。
@@ -956,7 +963,7 @@ begin
   Result := FInstance;
 end;
 
-{$IFDEF DEBUG}
+{$IFDEF KEYMANAGER_TEST_DI}
 class procedure TKeyManager.SetInstance(AInstance: TKeyManager);
 var
   LAuthority: TKeyManagerInstallAuthority;

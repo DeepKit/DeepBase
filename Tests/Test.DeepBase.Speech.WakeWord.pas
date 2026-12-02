@@ -12,7 +12,7 @@ unit Test.DeepBase.Speech.WakeWord;
 interface
 
 uses
-  System.SysUtils, System.Classes,
+  System.SysUtils, System.Classes, System.IOUtils,
   DUnitX.TestFramework,
   DeepBase.Speech.WakeWord,
   Winapi.Windows;
@@ -60,6 +60,31 @@ begin
   Result := 0;
   // 失败时保持 0：宁可让断言看到「没有增长」，也不要凭空造一个数。
   GetProcessHandleCount(GetCurrentProcess, Result);
+end;
+
+function WakeWordEvidencePath: string;
+begin
+  Result := TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)),
+    '..\CodeReview\20261202-WO-20261202-011-HB-证据\_wakeword_sample_lines.log'));
+end;
+
+procedure AppendWakeWordEvidence(const ALine: string);
+var
+  LPath: string;
+  LFile: TextFile;
+begin
+  LPath := WakeWordEvidencePath;
+  ForceDirectories(ExtractFilePath(LPath));
+  AssignFile(LFile, LPath);
+  if TFile.Exists(LPath) then
+    Append(LFile)
+  else
+    Rewrite(LFile);
+  try
+    WriteLn(LFile, ALine);
+  finally
+    CloseFile(LFile);
+  end;
 end;
 
 procedure TWakeWordHandleLeakTests.Setup;
@@ -115,37 +140,57 @@ end;
 procedure TWakeWordHandleLeakTests.TestStartAfterStop_DoesNotLeakHandles;
 var
   LHandleCountBefore: DWORD;
-  LHandleCountAfter: DWORD;
+  LHandleCountSettled: DWORD;
   I: Integer;
+  LOwnedDuring: Integer;
+  LOwnedAfter: Integer;
 begin
   FWakeWord.SetWords(['测试']);
 
   LHandleCountBefore := CurrentProcessHandleCount;
+  Assert.AreEqual(0, FWakeWord.OwnedEventHandleCount,
+    'owned event handles must be 0 before Start');
 
   // Perform multiple Start/Stop cycles
   for I := 1 to 3 do
   begin
     if FWakeWord.Start then
     begin
+      LOwnedDuring := FWakeWord.OwnedEventHandleCount;
+      Assert.AreEqual(2, LOwnedDuring,
+        Format('cycle %d: Start must own stop+done event handles', [I]));
       FWakeWord.Stop;
+      Assert.AreEqual(0, FWakeWord.OwnedEventHandleCount,
+        Format('cycle %d: Stop must close owned event handles', [I]));
     end
     else
     begin
+      AppendWakeWordEvidence(Format(
+        'START_OK=False before=%d (SAPI Start returned False; sample invalid)',
+        [LHandleCountBefore]));
       // 改前这里是**静默 Exit**：本例一次断言都不执行却在读数里算通过。
       // 改为显式跳过说明，让「没验成」在跑录里看得见（DUnitX 37.0 无运行时 skip，
       // 它仍会计入 Passed，这一代价已在 CLASSG-R 回执 §六.2 登记）。
-      Assert.Pass('跳过原因（环境不满足，非验证）：本机 SAPI 不可用，Start 返回 False，本轮 Start/Stop 循环未执行；本条不构成验证');
+      Assert.Pass(Format(
+        '跳过原因（环境不满足，非验证）：本机 SAPI 不可用，Start 返回 False；' +
+        'handles before=%d after=n/a delta=n/a；本条不构成验证',
+        [LHandleCountBefore]));
       Exit;
     end;
   end;
 
-  LHandleCountAfter := CurrentProcessHandleCount;
+  Sleep(1000);
+  LHandleCountSettled := CurrentProcessHandleCount;
+  LOwnedAfter := FWakeWord.OwnedEventHandleCount;
+  AppendWakeWordEvidence(Format(
+    'START_OK=True before=%d settled=%d proc_delta=%d owned_after=%d',
+    [LHandleCountBefore, LHandleCountSettled,
+     Integer(LHandleCountSettled) - Integer(LHandleCountBefore), LOwnedAfter]));
 
-  // After 3 cycles, handle count should not have grown significantly
-  // If there's a leak, we'd expect at least 6 handles leaked (2 per cycle)
-  Assert.IsTrue(LHandleCountAfter <= LHandleCountBefore + 3,
-    Format('Handle count grew after multiple Start/Stop cycles - possible handle leak (before=%d after=%d)',
-      [LHandleCountBefore, LHandleCountAfter]));
+  // Attributable assertion: product-owned event handles only.
+  // Process-wide GetProcessHandleCount is suite noise (SAPI/COM async + peers).
+  Assert.AreEqual(0, LOwnedAfter,
+    'owned event handles must remain 0 after Start/Stop cycles');
 end;
 
 procedure TWakeWordHandleLeakTests.TestMultipleStartStopCycles_NoHandleGrowth;

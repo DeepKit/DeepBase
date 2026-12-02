@@ -50,7 +50,12 @@ param(
 
     [switch]$IncludeStubApis,
 
-    [switch]$IncludeEncoding
+    [switch]$IncludeEncoding,
+
+    # Wall-clock timeout for a single DeepBaseTests.exe invocation (seconds).
+    # 0 = auto: filtered runs 600s; full Unit suite 2700s (45 min).
+    # Healthy full Unit runs finish well under 45 min; this is the kill safety net.
+    [int]$TestTimeoutSec = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -69,7 +74,13 @@ $DcuOutputDir = Join-Path $BuildOutputDir "dcu\$Platform"
 $BdsRoot = if ($env:BDS) { $env:BDS } else { "D:\Program Files (x86)\Embarcadero\Studio\37.0" }
 $Dcc32 = Join-Path $BdsRoot "bin\dcc32.exe"
 $Dcc64 = Join-Path $BdsRoot "bin\dcc64.exe"
-$TestRunTimeoutMs = if ($env:DEEPBASE_TEST_RUN_TIMEOUT_MS) { [int]$env:DEEPBASE_TEST_RUN_TIMEOUT_MS } else { 300000 }
+# Prefer explicit -TestTimeoutSec; else env; else auto below once filters known.
+$TestRunTimeoutMs = 0
+if ($TestTimeoutSec -gt 0) {
+    $TestRunTimeoutMs = $TestTimeoutSec * 1000
+} elseif ($env:DEEPBASE_TEST_RUN_TIMEOUT_MS) {
+    $TestRunTimeoutMs = [int]$env:DEEPBASE_TEST_RUN_TIMEOUT_MS
+}
 
 # Module aliases for fast targeted regression
 $ModuleRunMap = [ordered]@{
@@ -437,6 +448,14 @@ if ($CI -and $hasFilteredRun -and -not $AllowFilteredCI) {
     throw "CI full gate does not allow filtered test runs. Use -AllowFilteredCI only for explicit targeted CI jobs."
 }
 
+if ($TestRunTimeoutMs -le 0) {
+    if ($hasFilteredRun) {
+        $TestRunTimeoutMs = 600000   # 10 min for targeted runs
+    } else {
+        $TestRunTimeoutMs = 2700000  # 45 min for full Unit suite
+    }
+}
+
 if ($Platform -eq 'Win64') {
     $DelphiCompiler = $Dcc64
 } else {
@@ -662,18 +681,36 @@ function Compile-TestProject {
     return $true
 }
 
+function Assert-NoConcurrentTestProcess {
+    param([string]$ExePath)
+    $exeName = [IO.Path]::GetFileNameWithoutExtension($ExePath)
+    $alive = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.Name -and ($_.Name -ieq ($exeName + '.exe')) -and
+            $_.CommandLine -and ($_.CommandLine -like ("*" + $ExePath + "*") -or $_.CommandLine -like ("*" + $exeName + ".exe*"))
+        })
+    if ($alive.Count -gt 0) {
+        $ids = ($alive | ForEach-Object { $_.ProcessId }) -join ', '
+        Write-Host "REFUSED: $exeName already running (PID $ids). Kill it or wait; concurrent runs share exe/XML and corrupt results." -ForegroundColor Red
+        exit 3
+    }
+}
+
 function Run-TestProject {
     param(
         [string]$ExePath,
         [string]$TestName,
         [string]$XmlOutput,
         [int]$MinimumTests = 1,
-        [string[]]$ExtraArgs = @()
+        [string[]]$ExtraArgs = @(),
+        [int]$TimeoutMs = 0
     )
     
     Write-Host ""
     Write-Host "Running $TestName..."
     Write-Host "----------------------------------------------"
+
+    Assert-NoConcurrentTestProcess -ExePath $ExePath
     
     $args = @()
     if ($XmlOutput) {
@@ -686,21 +723,67 @@ function Run-TestProject {
     if ($ExtraArgs -and $ExtraArgs.Length -gt 0) {
         $args += $ExtraArgs
     }
+
+    if ($TimeoutMs -le 0) {
+        $TimeoutMs = 2700000 # 45 min safety net
+    }
+    Write-Host ("Test process timeout: {0} ms ({1:n1} min)" -f $TimeoutMs, ($TimeoutMs / 60000.0))
     
     # Hermetic stdin: 重定向标准输入至空临时文件，杜绝非交互式测试子进程在 open-pipe 下阻塞挂起 REPL
     $emptyStdin = [System.IO.Path]::GetTempFileName()
+    $timedOut = $false
+    # CI PBT iters only for the child exe lifetime — restore after Wait so the
+    # caller's PowerShell session is not left with DEEPBASE_PBT_ITERS=8.
+    $prevPbtIters = $env:DEEPBASE_PBT_ITERS
+    $pbtMutated = $false
+    if ($CI) {
+        $env:DEEPBASE_PBT_ITERS = '8'
+        $pbtMutated = $true
+        Write-Host 'PBT iterations: 8 (CI reduced)'
+    }
     try {
-        $process = Start-Process -FilePath $ExePath -ArgumentList $args -RedirectStandardInput $emptyStdin -PassThru -NoNewWindow -Wait
-        # -Wait populates ExitCode reliably; without it, ExitCode stays null and
-        # every passing test is mis-reported as FAILED (BUG-285 follow-up).
-        $exitCode = $process.ExitCode
-        if ($exitCode -eq $null) { $exitCode = 0 }
+        $process = Start-Process -FilePath $ExePath -ArgumentList $args -RedirectStandardInput $emptyStdin -PassThru -NoNewWindow
+        if (-not $process.WaitForExit($TimeoutMs)) {
+            $timedOut = $true
+            Write-Host "TIMEOUT: $TestName exceeded $TimeoutMs ms — killing PID $($process.Id)" -ForegroundColor Red
+            try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch {}
+            Start-Sleep -Seconds 1
+            try { if (-not $process.HasExited) { $process.Kill() } } catch {}
+            $exitCode = -9
+        } else {
+            $exitCode = $process.ExitCode
+            if ($null -eq $exitCode) { $exitCode = 0 }
+        }
         $process.Dispose()
     } finally {
         if (Test-Path $emptyStdin) { Remove-Item $emptyStdin -Force -ErrorAction SilentlyContinue }
+        if ($pbtMutated) {
+            if ($null -eq $prevPbtIters -or $prevPbtIters -eq '') {
+                Remove-Item Env:DEEPBASE_PBT_ITERS -ErrorAction SilentlyContinue
+            } else {
+                $env:DEEPBASE_PBT_ITERS = $prevPbtIters
+            }
+        }
     }
 
     Write-Host ""
+
+    if ($timedOut) {
+        $diag = Join-Path $TestsDir "Logs\test-diagnostic.log"
+        Write-Host "TIMEOUT artifacts: xml=$XmlOutput diagnostic=$diag" -ForegroundColor Yellow
+        if (Test-Path $diag) {
+            Write-Host "---- diagnostic tail ----"
+            # Write-Host only: bare Get-Content would pollute the function pipeline
+            # and make `$Results.UnitTests = Run-TestProject ...` truthy on timeout.
+            Get-Content $diag -Tail 30 | ForEach-Object { Write-Host $_ }
+        }
+        if ($XmlOutput -and (Test-Path $XmlOutput)) {
+            Write-Host "---- incremental xml head ----"
+            Get-Content $XmlOutput -TotalCount 20 | ForEach-Object { Write-Host $_ }
+        }
+        Write-Host "FAILED: $TestName timed out (Exit code: $exitCode)" -ForegroundColor Red
+        return $false
+    }
 
     if ($exitCode -eq 0) {
         if ($XmlOutput -and -not (Test-XmlHasExecutedTests -Path $XmlOutput -MinimumTests $MinimumTests)) {
@@ -719,6 +802,12 @@ function Run-TestProject {
                 $total = $totalAttr + $ignored + $skipped
                 $passed = $totalAttr - ($errors + $failures)
                 $allSkipped = $ignored + $skipped
+                # Process exit 0 is not enough: DUnitX may still leave failures in XML
+                # while returning 0 (see runner ExitCode / AllPassed interaction).
+                if (($errors + $failures) -gt 0) {
+                    Write-Host "FAILED: $TestName XML reports errors=$errors failures=$failures (Passed: $passed, Skipped: $allSkipped, Total: $total)" -ForegroundColor Red
+                    return $false
+                }
                 Write-Host "SUCCESS: All $TestName tests passed (Total: $total, Passed: $passed, Skipped: $allSkipped)" -ForegroundColor Green
             } catch {
                 Write-Host "SUCCESS: All $TestName tests passed" -ForegroundColor Green
@@ -908,6 +997,9 @@ if ($Type -eq 'Unit' -or $Type -eq 'All') {
     $unitXml = Join-Path $OutputPath "UnitTestResults.xml"
     
     if (Test-Path $unitProject) {
+        # Refuse before compile: a live DeepBaseTests.exe locks the binary and
+        # would otherwise surface as F2039 instead of an explicit concurrent refuse.
+        Assert-NoConcurrentTestProcess -ExePath $unitExe
         $canRunUnit = $true
         if (-not $SkipCompile) {
             $canRunUnit = Compile-TestProject -ProjectFile $unitProject -ProjectName "Unit Tests"
@@ -924,7 +1016,7 @@ if ($Type -eq 'Unit' -or $Type -eq 'All') {
                 if (Test-HasRunFilter) {
                     $unitMinimumTests = 1
                 }
-                $Results.UnitTests = Run-TestProject -ExePath $unitExe -TestName "Unit Tests" -XmlOutput $unitXml -MinimumTests $unitMinimumTests
+                $Results.UnitTests = Run-TestProject -ExePath $unitExe -TestName "Unit Tests" -XmlOutput $unitXml -MinimumTests $unitMinimumTests -TimeoutMs $TestRunTimeoutMs
             } finally {
                 if ($sqliteCopied -and (Test-Path $sqliteInTests)) {
                     Remove-Item -Path $sqliteInTests -Force -ErrorAction SilentlyContinue
@@ -979,7 +1071,7 @@ if ($Type -eq 'Integration' -or $Type -eq 'All') {
                 if (Test-HasRunFilter) {
                     $integrationMinimumTests = 1
                 }
-                $Results.IntegrationTests = Run-TestProject -ExePath $intExe -TestName "Integration Tests" -XmlOutput $intXml -MinimumTests $integrationMinimumTests -ExtraArgs $extraArgs
+                $Results.IntegrationTests = Run-TestProject -ExePath $intExe -TestName "Integration Tests" -XmlOutput $intXml -MinimumTests $integrationMinimumTests -ExtraArgs $extraArgs -TimeoutMs $TestRunTimeoutMs
             } finally {
                 if ($null -eq $oldAllowLocalhost) {
                     Remove-Item Env:\DEEPBASE_ALLOW_LOCALHOST_HTTP -ErrorAction SilentlyContinue

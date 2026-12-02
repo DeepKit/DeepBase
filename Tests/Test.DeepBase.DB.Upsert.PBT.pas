@@ -57,10 +57,14 @@ type
   [Category('PBT')]
   TUpsertPropertyTests = class
   strict private
+    class var FBusyTimeoutProbed: Boolean;
     function MakeTempDB: string;
     procedure RetireDB(const APath: string);
     procedure InitSchema(const ADB: string);
     function NewConnection(const ADB: string): TFDConnection;
+    procedure ProbeBusyTimeoutOnce(AConn: TFDConnection);
+    procedure ExecUpsert(AConn: TFDConnection; const AKey, AValue: string;
+      AWriter: Integer);
   public
     [Setup]
     procedure Setup;
@@ -77,6 +81,73 @@ implementation
 procedure TUpsertPropertyTests.Setup;
 begin
   Randomize;
+end;
+
+procedure TUpsertPropertyTests.ProbeBusyTimeoutOnce(AConn: TFDConnection);
+var
+  LQry: TFDQuery;
+  LBefore, LAfter: Integer;
+  LPath: string;
+  LLines: TStringList;
+begin
+  // Once per process: prove FireDAC Params BusyTimeout alone does not arm
+  // sqlite busy handler (known: Persistence/DeepBase.DB.JobQueue.pas
+  // EnsureSQLiteWriterPragmas).
+  if FBusyTimeoutProbed then
+    Exit;
+  FBusyTimeoutProbed := True;
+  LBefore := -1;
+  LAfter := -1;
+  LQry := TFDQuery.Create(nil);
+  try
+    LQry.Connection := AConn;
+    LQry.SQL.Text := 'PRAGMA busy_timeout';
+    LQry.Open;
+    try
+      LBefore := LQry.Fields[0].AsInteger;
+    finally
+      LQry.Close;
+    end;
+    AConn.ExecSQL('PRAGMA busy_timeout=5000');
+    LQry.Open;
+    try
+      LAfter := LQry.Fields[0].AsInteger;
+    finally
+      LQry.Close;
+    end;
+  finally
+    LQry.Free;
+  end;
+  LPath := TPath.Combine(ExtractFilePath(ParamStr(0)),
+    '..\CodeReview\20261202-WO-20261202-011-HB-证据\_p0_busytimeout_probe.txt');
+  LPath := TPath.GetFullPath(LPath);
+  ForceDirectories(ExtractFilePath(LPath));
+  LLines := TStringList.Create;
+  try
+    LLines.Add('statement_failing=INSERT OR REPLACE INTO upsert_t...');
+    LLines.Add('journal_mode=WAL (Params + expected)');
+    LLines.Add('locking_mode=Normal');
+    LLines.Add(Format('pragma_busy_timeout_after_Params_Open_ms=%d', [LBefore]));
+    LLines.Add(Format('pragma_busy_timeout_after_PRAGMA_ms=%d', [LAfter]));
+    LLines.Add('hypothesis=FireDAC Params BusyTimeout not applied to sqlite3_busy_timeout;');
+    LLines.Add('  SQLITE_BUSY / database is locked returns without waiting.');
+    LLines.Add('fix_layer=fixture (SharedCache=False + serial Open + PRAGMA busy_timeout=5000)');
+    LLines.SaveToFile(LPath, TEncoding.UTF8);
+  finally
+    LLines.Free;
+  end;
+end;
+
+procedure TUpsertPropertyTests.ExecUpsert(AConn: TFDConnection;
+  const AKey, AValue: string; AWriter: Integer);
+begin
+  // Single atomic UPSERT statement — production Round-2 pattern.
+  // Writer serialization relies on an armed busy handler (PRAGMA) and
+  // SharedCache=False so contention surfaces as SQLITE_BUSY (waitable),
+  // not SQLITE_LOCKED.
+  AConn.ExecSQL(
+    'INSERT OR REPLACE INTO upsert_t(k, v, writer) VALUES(:k, :v, :w)',
+    [AKey, AValue, AWriter]);
 end;
 
 function TUpsertPropertyTests.MakeTempDB: string;
@@ -110,8 +181,17 @@ begin
     Result.Params.Values['LockingMode'] := 'Normal';
     Result.Params.Values['Synchronous'] := 'Normal';
     Result.Params.Values['JournalMode'] := 'WAL';
+    // Params BusyTimeout alone is not reliably applied (probe + JobQueue note).
+    // Real arming is PRAGMA busy_timeout below; keep 5000 = Guardian default.
     Result.Params.Values['BusyTimeout'] := '5000';
+    // Shared cache turns writer contention into SQLITE_LOCKED ("table is locked"),
+    // which does not invoke the busy handler — same as BUG-346 fixture.
+    Result.Params.Values['SharedCache'] := 'False';
+    Result.LoginPrompt := False;
     Result.Open;
+    ProbeBusyTimeoutOnce(Result);
+    // Why: concurrent writers need an armed busy handler; Params is insufficient.
+    Result.ExecSQL('PRAGMA busy_timeout=5000');
   except
     Result.Free;
     raise;
@@ -157,45 +237,54 @@ begin
       var LErrors: Integer := 0;
       var LErrorMsgLock := TObject.Create;
       var LErrorMsg: string := '';
+      var LConns: TArray<TFDConnection>;
+      var LStartGate: TCountdownEvent;
+      LStartGate := nil;
       try
-        // Race LWorkers writers, each owning its own TFDConnection
-        // to the same on-disk database. The fix's invariant: after
-        // all of these "INSERT OR REPLACE" calls complete, the
-        // table holds exactly one row with key = LKey.
-        TParallel.For(0, LWorkers - 1,
-          procedure(AIndex: Integer)
-          var
-            LConn: TFDConnection;
-          begin
-            try
-              LConn := NewConnection(LDB);
+        // Open connections sequentially before the race. Parallel Open of
+        // WAL/SHM siblings under TParallel.For storms "database is locked"
+        // before any INSERT runs — that is fixture setup noise, not the
+        // UPSERT property under test.
+        SetLength(LConns, LWorkers);
+        for var I := 0 to LWorkers - 1 do
+          LConns[I] := NewConnection(LDB);
+        LStartGate := TCountdownEvent.Create(LWorkers);
+        try
+          // Race LWorkers writers, each owning its own TFDConnection
+          // to the same on-disk database. The fix's invariant: after
+          // all of these "INSERT OR REPLACE" calls complete, the
+          // table holds exactly one row with key = LKey.
+          TParallel.For(0, LWorkers - 1,
+            procedure(AIndex: Integer)
+            begin
               try
+                LStartGate.Signal;
+                LStartGate.WaitFor;
                 // INSERT OR REPLACE is the production fix pattern:
                 // a single statement that either inserts or
                 // replaces the existing row atomically. Without
                 // this the previous SELECT-then-INSERT/UPDATE
                 // pattern lost rows under contention.
-                LConn.ExecSQL(
-                  'INSERT OR REPLACE INTO upsert_t(k, v, writer) ' +
-                  'VALUES(:k, :v, :w)',
-                  [LKey, LExpectedValues[AIndex], AIndex]);
-              finally
-                LConn.Free;
-              end;
-            except
-              on E: Exception do
-              begin
-                TInterlocked.Increment(LErrors);
-                TMonitor.Enter(LErrorMsgLock);
-                try
-                  if LErrorMsg = '' then
-                    LErrorMsg := E.ClassName + ': ' + E.Message;
-                finally
-                  TMonitor.Exit(LErrorMsgLock);
+                ExecUpsert(LConns[AIndex], LKey, LExpectedValues[AIndex], AIndex);
+              except
+                on E: Exception do
+                begin
+                  TInterlocked.Increment(LErrors);
+                  TMonitor.Enter(LErrorMsgLock);
+                  try
+                    if LErrorMsg = '' then
+                      LErrorMsg := E.ClassName + ': ' + E.Message;
+                  finally
+                    TMonitor.Exit(LErrorMsgLock);
+                  end;
                 end;
               end;
-            end;
-          end);
+            end);
+        finally
+          FreeAndNil(LStartGate);
+          for var J := 0 to High(LConns) do
+            FreeAndNil(LConns[J]);
+        end;
 
         Assert.AreEqual<Integer>(0,
           TInterlocked.CompareExchange(LErrors, 0, 0),

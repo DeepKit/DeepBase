@@ -1,0 +1,8 @@
+﻿statement_failing=INSERT OR REPLACE INTO upsert_t...
+journal_mode=WAL (Params + expected)
+locking_mode=Normal
+pragma_busy_timeout_after_Params_Open_ms=0
+pragma_busy_timeout_after_PRAGMA_ms=5000
+hypothesis=FireDAC Params BusyTimeout not applied to sqlite3_busy_timeout;
+  SQLITE_BUSY / database is locked returns without waiting.
+fix_layer=fixture (SharedCache=False + serial Open + PRAGMA busy_timeout=5000)

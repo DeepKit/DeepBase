@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   Test.DeepBase.ConfigRegistrarDefaultMode - A2-14 regression
 
   DATA2-023 pinned "default to enforce for safety" but the code persisted
@@ -96,9 +96,9 @@ begin
   FKMPath := TPath.Combine(FTempDir, 'a214_keys.json');
   FKM := TKeyManager.Create(FKMPath);
   FKM.Initialize('a214-test-master');
-{$IFDEF DEBUG}
+{$IF DEFINED(DEBUG) OR DEFINED(CI)}
   SetKeyManager(FKM);
-{$ENDIF}
+{$IFEND}
   FKM := nil; // ownership now with the singleton
 
   FKeyResolver := TKeyResolver.Create;
@@ -115,9 +115,9 @@ begin
   FPurposeSet.Free;
   FActionGrid.Free; // chain-releases DueChecker + KeyResolver (see harness notes)
   FConnection.Free;
-{$IFDEF DEBUG}
+{$IF DEFINED(DEBUG) OR DEFINED(CI)}
   SetKeyManager(nil);
-{$ENDIF}
+{$IFEND}
   if (FTempDir <> '') and TDirectory.Exists(FTempDir) then
     TDirectory.Delete(FTempDir, True);
 end;

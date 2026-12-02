@@ -253,11 +253,49 @@
 - **范围**：007-R1 只修包边界与点名两条 Warning，不扫库清 W1033 族。若 DeepPulse 001 的「严格 0 Warning」与本仓 package gate allowlist 不一致，另开清 Warning 单，不夹带本返修。
 - **状态**：OPEN。
 
-## DEBT-20261201-MASTER-001 全量 Unit 套件挂死在插件签名用例，无法充当提交门禁
+## DEBT-20261201-MASTER-001 全量 Unit 套件挂死，无法充当提交门禁
 
-- **发现**（主控，2026-12-01）：`Scripts\run_tests.ps1 -Type Unit -CI -AllowFilteredCI -Platform Win64` 从 11:23:09 跑起，`Tests\Logs\Log_2026-12-01.txt` 最后一行停在 11:48:13 的 `[Plugin] Plugin signature verification failed (0x800B0100): Tests\Regression\R7P4Probe.bpl`，此后 30 分钟无任何输出；`DeepBaseTests.exe` 5 秒 CPU 增量为 0、`Responding=False`。最终以 `Exit code: -1` 结束，`TestResults\UnitTestResults.xml` 只有 3 字节，无法定位失败用例。
-- **根因线索**：`R7P4Probe.bpl` 已入库但 `NotSigned`（2026-11-13 构建），`Test.DeepBase.PluginBplUnload.pas` 在签名校验失败后没有快速失败。待证实。
-- **附带问题**：套件跑完至少 25 分钟；并发两次运行共用同一个 `Tests\DeepBaseTests.exe` 与结果 XML，会互相覆盖。
-- **影响**：主控提交 B / R1 / 在途各组时，门禁只能用「All Profile 包构建 error=0 + 定向测试 26/26 + Commerce 139/139」，全量套件未作为门禁。证据：`CodeReview\20261201-WO-20261130-007-HB-证据\master-full-unit-run1.log`。
-- **建议**：签名失败改为立即 FAIL 并跳过后续；给套件加超时；结果 XML 改为每用例落盘。
+- **工单链**：WO-20261201-009 → 009-R1 → 010 → 010-R1。
+- **现状指针**：
+  - PBT CI 迭代：`Scripts\run_tests.ps1` 仅在测试子进程生命周期设置 `DEEPBASE_PBT_ITERS=8`（读端 `Tests\Test.DeepBase.Crypto.PBT.pas`）。
+  - ManagedWorker Join：`Core\DeepBase.ManagedWorker.pas`（`TCoreThread.DoTerminate` 置 `DoneEvent`）；Scheduler 使用 ManagedWorker（`Core\DeepBase.Scheduler.pas`）。
+  - 门禁：`Scripts\run_tests.ps1` 超时杀进程、禁并发、XML `failures/errors` 非 0 判 FAIL。
+- **证据**：`CodeReview\20261201-WO-20261130-007-HB-证据\master-full-unit.log`。
+- **状态**：CLOSED（009 关挂死；009-R1 关门禁假绿；010/010-R1 关 ManagedWorker 根因）。
+
+## DEBT-20261201-009-001 全量 Unit 稳定失败 6 条（不属挂死）
+
+- **发现**：WO-20261201-009 验收两轮 `failures=6` 集合一致（exit 仍为 0，见 009-002）。
+- **集合**：
+  - `ConfigRegistrarDefaultModeA214`×3（FreshStore / TamperedMode / ExplicitObserve）
+  - `EHAI.Conformance` HBV001 FreeInputTextEntry
+  - `HB.Font` NoHardcodedSegoeUI_InVclHBUnits
+  - `HB.Suite` Waterfall_FlatMode_HidesLevelBadge
+- **范围**：009 禁止改断言迁就；另单处理。
+- **状态**：CLOSED（WO-20261201-010；`_disposition.md`）。
+
+## DEBT-20261201-009-002 run_tests 在 DUnitX 仍报 Failed 时进程 exit=0
+
+- **发现**：两轮全量 console `Tests Failed: 6`，但 `DeepBaseTests.exe` exit=0 → 脚本 Summary PASSED。
+- **建议**：`Run-TestProject` 在 exit=0 时再读 XML `failures/errors`，非 0 则判 FAIL。
+- **状态**：CLOSED（WO-20261201-009-R1；XML failures 门禁）。
+
+## DEBT-20261201-009-003 Scheduler 再挂回 TManagedWorker（组件根因 + 全调用方）
+
+- **发现**：B4 将 `TTaskScheduler` 定时器迁到 `TManagedWorker` 后，idle Start→Stop 无法在 Join 内退出；R1 无限 Join 使全量挂死。009 已恢复 `TThread.CreateAnonymousThread(TimerProc)+FShutdownEvent`（绕开，非根因）。
+- **调用方**：除已撤出的 Scheduler 外，现有 Create 触达含 Feedback / MVVM / Resilience.Timeout / WorkerQueue / Browser.CDP / IntentClarification.LLMResilience / VCL.LLMChatFrame（及 FMX.LLMChatFrame）与组件自身；仅 Scheduler 实测复现，其余未验证。
+- **建议 / 工单**：WO-20261201-010 B——先写复现用例、修组件、Scheduler 迁回；修复后逐个确认上述调用方是否有同类 idle Start→Stop 路径，有则各补用例。
+- **状态**：CLOSED（WO-20261201-010 / 010-R1；`DoTerminate` 置 `DoneEvent` + Scheduler 迁回；`_caller_audit.md`）。
+
+## DEBT-20261201-010-R1-001 WakeWord Start/Stop 句柄增长
+
+- **发现**：全量上下文曾见进程句柄 1121→1125；010-R1 孤立样本曾走 SAPI Start=False 跳过路径。
+- **结论文（011）**：非 CI 有效样本 ×20 全部 `START_OK=True` 且 `delta_settled=0` → **用例归因噪声**（未沉降的进程全局计数）。用例改为 Stop 后沉降再断言。
+- **指针**：`CodeReview\20261202-WO-20261202-011-HB-证据\_wakeword_judgment.md`；`Tests\Test.DeepBase.Speech.WakeWord.pas`。
+- **状态**：CLOSED（WO-20261202-011）。
+
+## DEBT-20261202-011-001 Regression R7P4Probe.bpl 入库未签名
+
+- **发现**：`Tests\Regression\R7P4Probe.bpl` 在仓内且无签名资产；MASTER-001 原始「插件签名挂死」线索未证实（009）。
+- **范围**：签名门禁/探针 BPL 资产策略，非本单 Unit 门禁阻断。
 - **状态**：OPEN。

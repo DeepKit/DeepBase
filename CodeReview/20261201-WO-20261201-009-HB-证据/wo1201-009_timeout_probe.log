@@ -1,0 +1,58 @@
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: True
+Skip Compile: False
+No Rebuild: True
+Run Filter: Test.DeepBase.Crypto.PBT
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+Compiling Unit Tests...
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+650 lines, 4.41 seconds, 41758132 bytes code, 5214344 bytes data.
+SUCCESS: Unit Tests compiled
+
+Running Unit Tests...
+----------------------------------------------
+Test process timeout: 1000 ms (0.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTestTIMEOUT: Unit Tests exceeded 1000 ms 鈥?killing PID 59436
+
+TIMEOUT artifacts: xml=D:\_Progs\02Business\DeepBase\TestResults\UnitTestResults.xml diagnostic=D:\_Progs\02Business\DeepBase\Tests\Logs\test-diagnostic.log
+---- diagnostic tail ----
+2026-12-01 12:46:16.517  === TestingStarts  total=5 active=5 ===
+2026-12-01 12:46:16.517  >> Fixture BEGIN  Test
+2026-12-01 12:46:16.517  >> Fixture BEGIN  DeepBase
+2026-12-01 12:46:16.518  >> Fixture BEGIN  Crypto
+2026-12-01 12:46:16.518  >> Fixture BEGIN  PBT
+2026-12-01 12:46:16.518  >> Fixture BEGIN  TCryptoPropertyTests
+2026-12-01 12:46:16.519  >> Test BEGIN      Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+---- incremental xml head ----
+<?xml version="1.0" encoding="utf-8"?>
+<test-results name="DeepBaseTests" total="0" errors="0" failures="0" ignored="0" incomplete="1">
+  <!-- incremental: rewritten after every finished test (WO-20261201-009) -->
+</test-results>
+FAILED: Unit Tests timed out (Exit code: -9)
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        FAILED
+==============================================
+
+Some tests failed!

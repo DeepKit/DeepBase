@@ -1,0 +1,22 @@
+WakeWord TestStartAfterStop non-CI x20
+RUN 1 exit=0 ok=True line=START_OK=True before=390 after_immediate=390 after_settle_1000ms=390 delta_settled=0
+RUN 2 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 3 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 4 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 5 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 6 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 7 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 8 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 9 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 10 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 11 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 12 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 13 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 14 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 15 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 16 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 17 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 18 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 19 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+RUN 20 exit=0 ok=True line=START_OK=True before=277 after_immediate=277 after_settle_1000ms=277 delta_settled=0
+SUMMARY pass=20 fail=0 deltas=0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 min=0 max=0 avg=0

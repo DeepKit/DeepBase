@@ -1,0 +1,4 @@
+EXE Tests\DeepBaseTests.exe (53113856 bytes)
+OK   小启       utf16le命中=True  GBK误读='灏忓惎' 误读出现=False
+OK   跳过原因     utf16le命中=True  GBK误读='璺宠繃鍘熷洜' 误读出现=False
+RESULT OK

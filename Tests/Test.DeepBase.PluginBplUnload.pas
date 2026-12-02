@@ -33,16 +33,20 @@ unit Test.DeepBase.PluginBplUnload;
 interface
 
 uses
-  DUnitX.TestFramework;
+  DUnitX.TestFramework,
+  DeepBase.Plugin;
 
 type
   [TestFixture]
   TPluginBplUnloadTests = class
   private
+    FSigErrCount: Integer;
+    FSigLastError: string;
     function FixtureBplPath: string;
     function TryExclusiveOpen(const APath: string; out AErrorCode: Cardinal): Boolean;
     function TryDelete(const APath: string; out AErrorCode: Cardinal): Boolean;
     function CopyFixtureToTemp(out ATempDir: string): string;
+    procedure HandleSigError(Sender: TObject; const Args: TPluginErrorEventArgs);
   public
     [Test]
     procedure Test_RealBpl_LoadCallUnload;
@@ -62,12 +66,19 @@ implementation
 
 uses
   System.SysUtils, System.IOUtils, Winapi.Windows,
-  DeepBase.Plugin, DeepBase.PluginManager,
+  DeepBase.PluginManager,
   Test.DeepBase.TestPaths;
 
 type
   TProbeAddFunc = function(A, B: Integer): Integer; stdcall;
   TProbeCountFunc = function: Integer; stdcall;
+
+procedure TPluginBplUnloadTests.HandleSigError(Sender: TObject;
+  const Args: TPluginErrorEventArgs);
+begin
+  Inc(FSigErrCount);
+  FSigLastError := Args.ErrorMessage;
+end;
 
 function TPluginBplUnloadTests.FixtureBplPath: string;
 begin
@@ -165,13 +176,25 @@ begin
   // The unsigned fixture cannot satisfy the Authenticode gate, so the
   // public LoadPlugin path must refuse it (False) rather than load it.
   // The manager is rooted at the fixture directory so the path gate passes
-  // and the rejection provably comes from the signature gate.
+  // and the rejection provably comes from the signature gate — with file
+  // path and WinVerifyTrust status in the error text (no silent skip).
   BplPath := FixtureBplPath;
   Assert.IsTrue(TFile.Exists(BplPath), 'fixture BPL missing: ' + BplPath);
+  FSigErrCount := 0;
+  FSigLastError := '';
   Mgr := TDeepBasePluginManager.Create(ExtractFileDir(BplPath), nil);
   try
+    Mgr.OnPluginError := HandleSigError;
     Assert.IsFalse(Mgr.LoadPlugin(BplPath),
       'unsigned BPL must be rejected by the signature gate');
+    Assert.IsTrue(FSigErrCount > 0, 'signature failure must fire OnPluginError');
+    Assert.IsTrue(FSigLastError.Contains('signature verification failed'),
+      'error must name signature failure, got: ' + FSigLastError);
+    Assert.IsTrue(FSigLastError.Contains('0x'),
+      'error must include trust status hex, got: ' + FSigLastError);
+    Assert.IsTrue(FSigLastError.Contains(BplPath) or
+      FSigLastError.Contains(ExtractFileName(BplPath)),
+      'error must name the BPL file, got: ' + FSigLastError);
     Assert.AreEqual(HMODULE(0), GetModuleHandle(PChar('R7P4Probe.bpl')),
       'rejected plugin must not remain loaded');
   finally

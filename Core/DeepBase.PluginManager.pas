@@ -115,7 +115,9 @@ type
     procedure FirePluginUnloaded(const PluginID: TGUID);
     procedure FirePluginError(const PluginID: TGUID; const PluginName, ErrorMsg: string; IsFatal: Boolean);
     function IsValidPluginPath(const Path: string): Boolean;
-    function VerifyPluginSignature(const Path: string): Boolean;
+    /// <summary>Authenticode check. On False, ATrustStatus holds WinVerifyTrust
+    /// code (e.g. 0x800B0100 TRUST_E_NOSIGNATURE) for fail-closed error text.</summary>
+    function VerifyPluginSignature(const Path: string; out ATrustStatus: Longint): Boolean;
     function GetPluginEnabledSetting(const PluginID: TGUID): Boolean;
     procedure SetPluginEnabledSetting(const PluginID: TGUID; Enabled: Boolean);
     /// <summary>
@@ -643,10 +645,13 @@ begin
       Exit;
     end;
 
-    // 2. Validate plugin signature
-    if not VerifyPluginSignature(BPLPath) then
+    // 2. Validate plugin signature — fail closed with file + trust status;
+    // never soft-skip an unsigned / untrusted BPL.
+    var LTrustStatus: Longint := 0;
+    if not VerifyPluginSignature(BPLPath, LTrustStatus) then
     begin
-      ErrorMsg := 'Plugin signature verification failed: ' + BPLPath;
+      ErrorMsg := Format('Plugin signature verification failed (0x%.8x): %s',
+        [Cardinal(LTrustStatus), BPLPath]);
       ErrorID := TGUID.Empty;
       ErrorName := ExtractFileName(BPLPath);
       ErrorFatal := True;
@@ -1143,20 +1148,24 @@ begin
   end;
 end;
 
-function TDeepBasePluginManager.VerifyPluginSignature(const Path: string): Boolean;
+function TDeepBasePluginManager.VerifyPluginSignature(const Path: string;
+  out ATrustStatus: Longint): Boolean;
 {$IFDEF MSWINDOWS}
 var
   FileInfo: WINTRUST_FILE_INFO;
   TrustData: WINTRUST_DATA;
   ActionId: TGUID;
-  Status: Longint;
   // R7-P4: the path buffer must outlive both WinVerifyTrust calls.
   // PWideChar(WideString(Path)) took the address of a statement temporary
   // that the compiler frees immediately (use-after-free -> AV in wintrust).
   LPathW: WideString;
 begin
+  ATrustStatus := 0;
   if not FileExists(Path) then
+  begin
+    ATrustStatus := Longint($80070002); // ERROR_FILE_NOT_FOUND as HRESULT-ish
     Exit(False);
+  end;
 
   LPathW := WideString(Path);
   FillChar(FileInfo, SizeOf(FileInfo), 0);
@@ -1174,21 +1183,23 @@ begin
   TrustData.dwProvFlags := WTD_CACHE_ONLY_URL_RETRIEVAL;
 
   ActionId := WINTRUST_ACTION_GENERIC_VERIFY_V2;
-  Status := WinVerifyTrust(INVALID_HANDLE_VALUE, @ActionId, @TrustData);
+  ATrustStatus := WinVerifyTrust(INVALID_HANDLE_VALUE, @ActionId, @TrustData);
 
   // Close state handle
   TrustData.dwStateAction := WTD_STATEACTION_CLOSE;
   WinVerifyTrust(INVALID_HANDLE_VALUE, @ActionId, @TrustData);
 
-  Result := (Status = 0);
+  Result := (ATrustStatus = 0);
   if not Result then
   begin
     if DeepBase.Logging.Logger <> nil then
-      DeepBase.Logging.Logger.Warn(Format('Plugin signature verification failed (0x%.8x): %s', [Cardinal(Status), Path]), 'Plugin');
+      DeepBase.Logging.Logger.Warn(Format('Plugin signature verification failed (0x%.8x): %s',
+        [Cardinal(ATrustStatus), Path]), 'Plugin');
   end;
 end;
 {$ELSE}
 begin
+  ATrustStatus := 0;
   if DeepBase.Logging.Logger <> nil then
     DeepBase.Logging.Logger.Warn('Plugin signature verification not available on this platform: ' + Path, 'Plugin');
   Result := True;

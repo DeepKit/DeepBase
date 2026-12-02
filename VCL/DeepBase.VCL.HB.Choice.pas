@@ -662,18 +662,22 @@ begin
   if Assigned(FOnChoice) then
     FOnChoice(Self, AKey);
 
-  // 3. Special handling for Key 9 (Free Input)
-  if (AKey = 9) and (AProfile <> eipProvide) then
+  // 3. Key 9 free-input: OnCustomInput fires on submit text too (eipProvide).
+  // EnterFreeInput / OnFreeInputRequested only for the "enter mode" path.
+  if AKey = 9 then
   begin
-    if Assigned(FOnCustomInput) then
+    if Assigned(FOnCustomInput) and (AText <> '') then
       FOnCustomInput(Self, AText);
 
-    Handled := False;
-    if Assigned(FOnFreeInputRequested) then
-      FOnFreeInputRequested(Self, Handled);
+    if AProfile <> eipProvide then
+    begin
+      Handled := False;
+      if Assigned(FOnFreeInputRequested) then
+        FOnFreeInputRequested(Self, Handled);
 
-    if not Handled and (FFreeInputMode = fimBuiltIn) then
-      EnterFreeInput;
+      if not Handled and (FFreeInputMode = fimBuiltIn) then
+        EnterFreeInput;
+    end;
   end;
 end;
 

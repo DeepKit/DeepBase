@@ -18,6 +18,7 @@ uses
   DUnitX.TestFramework,
   System.SysUtils,
   System.Classes,
+  System.Diagnostics,
   System.JSON,
   System.Generics.Collections,
   DeepBase.Feedback;
@@ -134,6 +135,13 @@ type
     procedure Test_FeedbackStatus_Values;
     [Test]
     procedure Test_NotificationType_Values;
+  end;
+
+  [TestFixture]
+  TTestFeedbackManagerPollingLifecycle = class
+  public
+    [Test]
+    procedure StartNotificationPolling_ThenStop_JoinsWithinTwoSeconds;
   end;
 
 implementation
@@ -704,6 +712,26 @@ begin
   Assert.AreEqual(5, Ord(ntReminder));
 end;
 
+{ TTestFeedbackManagerPollingLifecycle }
+
+procedure TTestFeedbackManagerPollingLifecycle.StartNotificationPolling_ThenStop_JoinsWithinTwoSeconds;
+var
+  Mgr: TFeedbackManager;
+  Sw: TStopwatch;
+begin
+  Mgr := TFeedbackManager.Create(TFeedbackConfig.Default);
+  try
+    Mgr.StartNotificationPolling(1);
+    Sw := TStopwatch.StartNew;
+    Mgr.StopNotificationPolling;
+    Sw.Stop;
+    Assert.IsTrue(Sw.ElapsedMilliseconds < 2000,
+      Format('StopNotificationPolling took %d ms (bound 2000)', [Sw.ElapsedMilliseconds]));
+  finally
+    Mgr.Free;
+  end;
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TTestAttachmentInfo);
   TDUnitX.RegisterTestFixture(TTestSystemInfo);
@@ -711,5 +739,6 @@ initialization
   TDUnitX.RegisterTestFixture(TTestFeedbackComment);
   TDUnitX.RegisterTestFixture(TTestUserNotification);
   TDUnitX.RegisterTestFixture(TTestFeedbackEnums);
+  TDUnitX.RegisterTestFixture(TTestFeedbackManagerPollingLifecycle);
 
 end.

@@ -1,0 +1,16 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<test-results name="DeepBaseTests" total="12" errors="0" failures="1" ignored="0" incomplete="0">
+  <!-- incremental: rewritten after every finished test -->
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.NormalCompletionFinishesAndDestroyJoins" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.CancelStopsCooperativeWorker" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.HostDestroyCancelsRunningWorkerAndJoins" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.BoundedWaitEvacuateDropsLateCallbackAfterHostUnregister" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.DestroyDefaultJoinTimeoutIsZero" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.DestroyWithDefaultTimeoutWaitsUntilThreadEnds" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.DestroyTimeoutDetachesUncooperativeWorkerToQuarantine" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.IdleCancelEventLoop_DestroyJoinsWithinTwoSeconds" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.Order_StartThenImmediateFree_JoinsWithinTwoSeconds" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.Order_CancelBeforeStartThenFree_JoinsWithinTwoSeconds" result="Failure" time="0"><failure message="Order2 Cancel→Start→Free watchdog 2s; Started=True Finished=False Suspended=False Terminated=True"/></test-case>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.Order_CreateFreeNeverStarted_JoinsWithinTwoSeconds" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.ManagedWorker.TTestManagedWorker.Order_StartTwice_RaisesEThread" result="Success" time="0"/>
+</test-results>

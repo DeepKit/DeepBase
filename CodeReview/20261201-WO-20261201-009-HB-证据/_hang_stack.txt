@@ -1,0 +1,61 @@
+STALL_DETECTED=2026-12-01T12:38:47.5056013+08:00
+PID=54104 CPU=208.4375 Responding=True Threads=6
+LastDiagnosticChange=12/01/2026 12:35:47
+DiagSize=484625
+
+=== test-diagnostic.log tail ===
+2026-12-01 12:35:46.459     Test PASS       Test.DeepBase.Configuration.TTestStaticConfig.Test_Builder_ReturnsBuilder
+2026-12-01 12:35:46.459  << Test END        Test.DeepBase.Configuration.TTestStaticConfig.Test_Builder_ReturnsBuilder
+2026-12-01 12:35:46.459  << Fixture END     TTestStaticConfig
+2026-12-01 12:35:46.459  << Fixture END     Configuration
+2026-12-01 12:35:46.459  >> Fixture BEGIN  ConfigurationDecrypt
+2026-12-01 12:35:46.459  >> Fixture BEGIN  TTestEncryptedConfigFailClosed
+2026-12-01 12:35:46.459  >> Test BEGIN      Test.DeepBase.ConfigurationDecrypt.TTestEncryptedConfigFailClosed.Test_ValidCiphertext_Roundtrip
+2026-12-01 12:35:46.461     Test PASS       Test.DeepBase.ConfigurationDecrypt.TTestEncryptedConfigFailClosed.Test_ValidCiphertext_Roundtrip
+2026-12-01 12:35:46.461  << Test END        Test.DeepBase.ConfigurationDecrypt.TTestEncryptedConfigFailClosed.Test_ValidCiphertext_Roundtrip
+2026-12-01 12:35:46.461  >> Test BEGIN      Test.DeepBase.ConfigurationDecrypt.TTestEncryptedConfigFailClosed.Test_CorruptCiphertext_Raises
+2026-12-01 12:35:46.462     Test PASS       Test.DeepBase.ConfigurationDecrypt.TTestEncryptedConfigFailClosed.Test_CorruptCiphertext_Raises
+2026-12-01 12:35:46.462  << Test END        Test.DeepBase.ConfigurationDecrypt.TTestEncryptedConfigFailClosed.Test_CorruptCiphertext_Raises
+2026-12-01 12:35:46.462  >> Test BEGIN      Test.DeepBase.ConfigurationDecrypt.TTestEncryptedConfigFailClosed.Test_NonFlaggedKey_Passthrough
+2026-12-01 12:35:46.463     Test PASS       Test.DeepBase.ConfigurationDecrypt.TTestEncryptedConfigFailClosed.Test_NonFlaggedKey_Passthrough
+2026-12-01 12:35:46.463  << Test END        Test.DeepBase.ConfigurationDecrypt.TTestEncryptedConfigFailClosed.Test_NonFlaggedKey_Passthrough
+2026-12-01 12:35:46.463  << Fixture END     TTestEncryptedConfigFailClosed
+2026-12-01 12:35:46.463  << Fixture END     ConfigurationDecrypt
+2026-12-01 12:35:46.463  >> Fixture BEGIN  Consts
+2026-12-01 12:35:46.463  >> Fixture BEGIN  TTestDeepBaseConsts
+2026-12-01 12:35:46.464  >> Test BEGIN      Test.DeepBase.Consts.TTestDeepBaseConsts.ConfigKeys_AreNotEmpty_AndDistinct
+2026-12-01 12:35:46.464     Test PASS       Test.DeepBase.Consts.TTestDeepBaseConsts.ConfigKeys_AreNotEmpty_AndDistinct
+2026-12-01 12:35:46.464  << Test END        Test.DeepBase.Consts.TTestDeepBaseConsts.ConfigKeys_AreNotEmpty_AndDistinct
+2026-12-01 12:35:46.464  >> Test BEGIN      Test.DeepBase.Consts.TTestDeepBaseConsts.DefaultValues_AreExpected
+2026-12-01 12:35:46.464     Test PASS       Test.DeepBase.Consts.TTestDeepBaseConsts.DefaultValues_AreExpected
+2026-12-01 12:35:46.464  << Test END        Test.DeepBase.Consts.TTestDeepBaseConsts.DefaultValues_AreExpected
+2026-12-01 12:35:46.464  >> Test BEGIN      Test.DeepBase.Consts.TTestDeepBaseConsts.MRUCategories_AreExpected
+2026-12-01 12:35:46.464     Test PASS       Test.DeepBase.Consts.TTestDeepBaseConsts.MRUCategories_AreExpected
+2026-12-01 12:35:46.464  << Test END        Test.DeepBase.Consts.TTestDeepBaseConsts.MRUCategories_AreExpected
+2026-12-01 12:35:46.464  >> Test BEGIN      Test.DeepBase.Consts.TTestDeepBaseConsts.TableNames_AreNotEmpty_AndDistinct
+2026-12-01 12:35:46.464     Test PASS       Test.DeepBase.Consts.TTestDeepBaseConsts.TableNames_AreNotEmpty_AndDistinct
+2026-12-01 12:35:46.464  << Test END        Test.DeepBase.Consts.TTestDeepBaseConsts.TableNames_AreNotEmpty_AndDistinct
+2026-12-01 12:35:46.464  >> Test BEGIN      Test.DeepBase.Consts.TTestDeepBaseConsts.LogLevelStrings_AreUppercaseAndExpected
+2026-12-01 12:35:46.464     Test PASS       Test.DeepBase.Consts.TTestDeepBaseConsts.LogLevelStrings_AreUppercaseAndExpected
+2026-12-01 12:35:46.464  << Test END        Test.DeepBase.Consts.TTestDeepBaseConsts.LogLevelStrings_AreUppercaseAndExpected
+2026-12-01 12:35:46.464  << Fixture END     TTestDeepBaseConsts
+2026-12-01 12:35:46.464  << Fixture END     Consts
+2026-12-01 12:35:46.464  >> Fixture BEGIN  Crypto
+2026-12-01 12:35:46.464  >> Fixture BEGIN  PBT
+2026-12-01 12:35:46.464  >> Fixture BEGIN  TCryptoPropertyTests
+2026-12-01 12:35:46.464  >> Test BEGIN      Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+
+=== Thread WaitReason ===
+=1
+UserRequest=2
+EventPairLow=3
+MiniDump=D:\_Progs\02Business\DeepBase\CodeReview\20261201-WO-20261201-009-HB-证据\hang.minidump exists=False size=0
+
+=== Log_2026-12-01.txt last Plugin/WARN ===
+[11:48:13.583] [WARN] [66232] [Plugin] Plugin signature verification failed (0x800B0100): D:\\_Progs\\02Business\\DeepBase\\Tests\\Regression\\R7P4Probe.bpl
+[12:32:23.713] [WARN] [31356] [Plugin] Plugin signature verification failed (0x800B0100): D:\\_Progs\\02Business\\DeepBase\\Tests\\Regression\\R7P4Probe.bpl
+
+=== CONFIRMED HUNG TEST ===
+Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic
+Evidence: diagnostic BEGIN without END; CPU rising ~15s/15wall; Responding=True; busy-loop not wait-lock.
+Plugin signature clue NOT confirmed for this hang (last Logger.Warn may be earlier; hang is Crypto PBT).

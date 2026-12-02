@@ -42,12 +42,14 @@ type
     [Test] procedure TestWaitForSelector_DetachDuringPoll_CancelsWorkerSilently;
     [Test] procedure TestWaitForSelector_DestroyDuringPoll_DoesNotCrash;
     [Test] procedure TestWaitForSelector_AlreadyDetached_ReturnsErrorImmediately;
+    [Test] procedure TestWaitForSelector_StartThenImmediateDestroy_JoinsWithinTwoSeconds;
   end;
 
 implementation
 
 uses
   System.SysUtils,
+  System.Diagnostics,
   System.Generics.Collections;
 
 type
@@ -635,6 +637,35 @@ begin
   finally
     LAutoCDP.Free;
     LCDP.Free;
+  end;
+end;
+
+procedure TAutomationCDPLifecycleTests.TestWaitForSelector_StartThenImmediateDestroy_JoinsWithinTwoSeconds;
+var
+  LFake: TFakeCDPSession;
+  LCDP: TCDPStrategy;
+  LAutoCDP: TAutomationCDP;
+  LSession: IBrowserSession;
+  Sw: TStopwatch;
+begin
+  LFake := TFakeCDPSession.Create;
+  LSession := LFake;
+  LCDP := TCDPStrategy.Create(LFake);
+  LAutoCDP := TAutomationCDP.Create(LCDP);
+  try
+    LAutoCDP.RootNodeId := 1;
+    LAutoCDP.WaitForSelector('#test', 30000, nil);
+    Sw := TStopwatch.StartNew;
+    LAutoCDP.Free;
+    LAutoCDP := nil;
+    Sw.Stop;
+    Assert.IsTrue(Sw.ElapsedMilliseconds < 2000,
+      Format('TAutomationCDP Free during WaitForSelector took %d ms (bound 2000)',
+        [Sw.ElapsedMilliseconds]));
+  finally
+    LAutoCDP.Free;
+    LCDP.Free;
+    LSession := nil;
   end;
 end;
 

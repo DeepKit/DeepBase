@@ -1,0 +1,51 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<test-results name="DeepBaseTests" total="47" errors="0" failures="0" ignored="0" incomplete="1">
+  <!-- incremental: rewritten after every finished test -->
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_Parse_EveryMinute" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_Parse_EveryHour" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_Parse_DailyAt3AM" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_Parse_Every5Minutes" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_Parse_Weekdays9to5" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_Parse_SundayMidnight" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_Parse_Invalid" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_GetNextRun_EveryMinute" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_GetNextRun_DailyAt3AM" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TCronExpressionTests.Test_ToString" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TGlobalSchedulerTests.Test_GlobalScheduler_NotNil" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TGlobalSchedulerTests.Test_GlobalScheduler_SameInstance" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TRetryPolicyTests.Test_Default" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TRetryPolicyTests.Test_NoRetry" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TRetryPolicyTests.Test_GetDelay_FirstAttempt" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TRetryPolicyTests.Test_GetDelay_ExponentialBackoff" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TRetryPolicyTests.Test_GetDelay_MaxDelay" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_WithName" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_Delay" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_Every" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_Cron" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_Priority" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_MaxRuns" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_Retry" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_DependsOn" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_Tag" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TScheduledTaskFluentTests.Test_FluentChain" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskCallbackTests.Test_OnComplete_Called" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskCallbackTests.Test_OnComplete_Exception_DoesNotFailTask" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskCallbackTests.Test_OnError_Called" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskPriorityTests.Test_DefaultPriority_Normal" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskPriorityTests.Test_SetPriority_Low" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskPriorityTests.Test_SetPriority_High" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskPriorityTests.Test_SetPriority_Critical" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerBasicTests.Test_Create" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerBasicTests.Test_Schedule_ReturnsTask" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerBasicTests.Test_Schedule_UniqueId" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerBasicTests.Test_GetTask" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerBasicTests.Test_GetTask_NotFound" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerBasicTests.Test_HasTask" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerBasicTests.Test_CancelTask" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerBasicTests.Test_GetAllTasks" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerBasicTests.Test_GetTasksByTag" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerExecutionTests.Test_Run_DelayedTask" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerExecutionTests.Test_Run_ImmediateTask" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerExecutionTests.Test_Run_IntervalTask" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Scheduler.TTaskSchedulerExecutionTests.Test_Run_MaxRuns" result="Success" time="0"/>
+</test-results>

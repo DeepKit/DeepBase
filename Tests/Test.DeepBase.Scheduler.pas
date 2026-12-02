@@ -156,6 +156,8 @@ type
     procedure Test_Run_MaxRuns;
     [Test]
     procedure Test_Start_Stop;
+    [Test]
+    procedure Test_Start_Stop_TimeCritical_FiftyCycles;
   end;
 
   /// <summary>
@@ -684,6 +686,27 @@ begin
 
   FScheduler.Stop;
   Assert.IsFalse(FScheduler.Running);
+end;
+
+procedure TTaskSchedulerExecutionTests.Test_Start_Stop_TimeCritical_FiftyCycles;
+var
+  I: Integer;
+  PrevPri: TThreadPriority;
+begin
+  PrevPri := TThread.CurrentThread.Priority;
+  TThread.CurrentThread.Priority := tpTimeCritical;
+  try
+    FScheduler.Stop;
+    for I := 1 to 50 do
+    begin
+      FScheduler.Start;
+      Assert.IsTrue(FScheduler.Running, 'cycle ' + IntToStr(I) + ' Start');
+      FScheduler.Stop;
+      Assert.IsFalse(FScheduler.Running, 'cycle ' + IntToStr(I) + ' Stop');
+    end;
+  finally
+    TThread.CurrentThread.Priority := PrevPri;
+  end;
 end;
 
 // ============================================================================

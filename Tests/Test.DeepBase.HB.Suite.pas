@@ -1901,7 +1901,8 @@ begin
     Assert.IsTrue(WF.HasHierarchy, 'Waterfall with child card must report HasHierarchy=True');
     Assert.IsTrue(WF.TryGetCardVisualMetrics('f1', CardH, BadgeVis, IsExp, CardKind, Elev, TextLeft));
     Assert.IsTrue(BadgeVis, 'Hierarchical waterfall must show level badge');
-    Assert.IsTrue(TextLeft >= 40, Format('Hierarchical card must reserve badge/fold gutter (got TextLeft=%d)', [TextLeft]));
+    // Compact hierarchy gutter = badgeLeft(10)+badge(20)+gap(8) = 38 DIP@96.
+    Assert.IsTrue(TextLeft >= 38, Format('Hierarchical card must reserve badge/fold gutter (got TextLeft=%d)', [TextLeft]));
   finally
     Form.Free;
   end;

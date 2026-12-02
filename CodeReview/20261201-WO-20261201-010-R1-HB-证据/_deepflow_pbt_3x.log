@@ -1,0 +1,5 @@
+DeepFlow.PBT x3
+RUN 1 exit=0 elapsed_ms=87011 found=2 passed=2 failed=0
+RUN 2 exit=0 elapsed_ms=87939 found=2 passed=2 failed=0
+RUN 3 exit=0 elapsed_ms=85786 found=2 passed=2 failed=0
+CONCLUSION: no hang; Property18+19 Success x3

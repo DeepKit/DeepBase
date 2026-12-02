@@ -1,0 +1,34 @@
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: False
+No Rebuild: False
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+Compiling Unit Tests...
+SUCCESS: Unit Tests compiled
+
+Running Unit Tests...
+----------------------------------------------
+Test process timeout: 2700000 ms (45.0 min)
+
+FAILED: Some Unit Tests tests failed (Exit code: 1)
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        FAILED
+==============================================
+
+Some tests failed!
+EXIT=1

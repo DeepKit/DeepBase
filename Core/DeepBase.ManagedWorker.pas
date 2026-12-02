@@ -16,8 +16,11 @@
   - 仅当调用方显式 JoinTimeoutMs>0：Cancel → Wait(timeout)；成功则 WaitFor→释放；
     超时则 detach 到隔离 twin，由看护回收。DeepPulse 是第一个真实使用方；
   - Evacuate：显式超时抛弃出口（不等 Destroy）；移交后调用方不得再 Free 本对象。
+  - DoneEvent / FFinished 在 TCoreThread.DoTerminate 发布：RTL ThreadProc 的
+    finally 无条件调用 DoTerminate，即使 Terminate 抢在 Execute 之前（跳过
+    Execute）也会置位，Destroy Join 不会永久挂起。
 
-  法源：WO-20260919-AUDIT-乙 §B4；WO-20261201-007-R1；H9。
+  法源：WO-20260919-AUDIT-乙 §B4；H9。
  ==============================================================================}
 unit DeepBase.ManagedWorker;
 
@@ -27,7 +30,7 @@ interface
 
 uses
   System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections,
-  System.Threading;
+  System.Threading, Winapi.Windows;
 
 type
   /// <summary>单后台工作线程的生命周期管理器：取消→WaitFor→释放 内聚于 Destroy。</summary>
@@ -42,6 +45,7 @@ type
         FDoneEvent: TEvent;
       protected
         procedure Execute; override;
+        procedure DoTerminate; override;
       public
         constructor Create(const AProc: TThreadProcedure; AOwner: TManagedWorker;
           ADoneEvent: TEvent);
@@ -64,7 +68,7 @@ type
     FName: string;
     FCancelEvent: TEvent;
     FDoneEvent: TEvent;
-    FFinished: Boolean;          // 原子语义：仅由线程尾置 True，外部只读
+    FFinished: Boolean;          // 原子语义：仅由线程终态置 True，外部只读
     FEvacuated: Boolean;         // 仅 FQuarantineLock 内读写（或 Destroy detach 路径）
     FJoinTimeoutMs: Cardinal;
     /// <summary>隔离 twin：不创建新线程，仅承接 detach 的存活资源。</summary>
@@ -96,6 +100,10 @@ type
     property Name: string read FName;
     /// <summary>0=Destroy 无限等待（默认）；&gt;0 才启用有界 Destroy+隔离移交。</summary>
     property JoinTimeoutMs: Cardinal read FJoinTimeoutMs write FJoinTimeoutMs;
+    /// <summary>诊断：底层 TThread 状态（次序矩阵看门狗 FAIL 文案用）。</summary>
+    function CoreStarted: Boolean;
+    function CoreSuspended: Boolean;
+    function CoreTerminated: Boolean;
   end;
 
 implementation
@@ -261,6 +269,18 @@ begin
 
   if FThread <> nil then
   begin
+    // Never started (still create-suspended): do not Wait DoneEvent — Execute /
+    // DoTerminate never ran. Free the TThread; ShutdownThread Terminates,
+    // Resumes, and Joins (System.Classes TThread.ShutdownThread).
+    if not FThread.Started then
+    begin
+      FreeAndNil(FThread);
+      FreeAndNil(FCancelEvent);
+      FreeAndNil(FDoneEvent);
+      inherited;
+      Exit;
+    end;
+
     if not FFinished then
       Cancel;
     // 0 = 无限等待（不可写成 Wait(0)：TEvent.WaitFor(0) 是立即轮询）。
@@ -306,6 +326,21 @@ begin
   Result := FFinished;
 end;
 
+function TManagedWorker.CoreStarted: Boolean;
+begin
+  Result := (FThread <> nil) and FThread.Started;
+end;
+
+function TManagedWorker.CoreSuspended: Boolean;
+begin
+  Result := (FThread <> nil) and FThread.Suspended;
+end;
+
+function TManagedWorker.CoreTerminated: Boolean;
+begin
+  Result := (FThread <> nil) and FThread.Terminated;
+end;
+
 procedure TManagedWorker.Start;
 begin
   FThread.Start;
@@ -313,8 +348,10 @@ end;
 
 procedure TManagedWorker.Cancel;
 begin
-  FCancelEvent.SetEvent;
-  FThread.Terminate;
+  if FCancelEvent <> nil then
+    FCancelEvent.SetEvent;
+  if FThread <> nil then
+    FThread.Terminate;
 end;
 
 function TManagedWorker.Wait(ATimeoutMs: Cardinal): Boolean;
@@ -335,6 +372,16 @@ begin
     if FEvacuated then
       Exit; // 已隔离：重复 Evacuate 不得二次登记
     FEvacuated := True;
+    // Never-started：Cancel 只能 Terminate；须 Resume/Start 才会跑 ThreadProc→DoTerminate。
+    // 直接 Free 挂起壳，交 RTL ShutdownThread Join，避免隔离区永等 FFinished。
+    if (FThread <> nil) and not FThread.Started then
+    begin
+      FreeAndNil(FThread);
+      FFinished := True;
+      FreeAndNil(FCancelEvent);
+      FreeAndNil(FDoneEvent);
+      Exit;
+    end;
     Cancel;
     EnsureJanitor;
     FQuarantine.Add(Self);
@@ -357,16 +404,18 @@ end;
 
 procedure TManagedWorker.TCoreThread.Execute;
 begin
-  try
-    if Assigned(FProc) then
-      FProc();
-  finally
-    // 顺序契约：先发布 FFinished、后置完成事件（SetEvent 即发布点/内存屏障）。
-    // 反序会让 Wait 返回 True 后读 Finished 瞬时为 False（竞态）；
-    // Sweep 以 FFinished 为释放凭据，置位时线程体已出 Execute，WaitFor 立即返回。
-    FOwner.FFinished := True;
+  if Assigned(FProc) then
+    FProc();
+end;
+
+procedure TManagedWorker.TCoreThread.DoTerminate;
+begin
+  // RTL ThreadProc finally 无条件调用此处：Execute 被 Terminated 跳过时也走这里。
+  // 顺序契约：先 FFinished、后 DoneEvent（SetEvent 即发布点/内存屏障）。
+  FOwner.FFinished := True;
+  if FDoneEvent <> nil then
     FDoneEvent.SetEvent;
-  end;
+  inherited;
 end;
 
 { TManagedWorker.TJanitor }

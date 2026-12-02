@@ -261,8 +261,6 @@ type
     FTasks: TObjectDictionary<string, TScheduledTask>;
     FLock: TCriticalSection;
     FLifecycleLock: TCriticalSection;
-    // B4：定时器线程收敛到 TManagedWorker（取消→WaitFor→置nil 内聚于组件），
-    // 循环间歇直接用 worker 的 CancelEvent，取代原 FShutdownEvent + 裸 TThread 模板
     FTimerWorker: TManagedWorker;
     FRunning: Boolean;
     FStats: TSchedulerStats;
@@ -783,6 +781,7 @@ begin
   FTasks := TObjectDictionary<string, TScheduledTask>.Create([doOwnsValues]);
   FLock := TCriticalSection.Create;
   FLifecycleLock := TCriticalSection.Create;
+  FTimerWorker := nil;
   FRunning := False;
   FCheckIntervalMs := 100;
   FMaxConcurrentTasks := 4;
@@ -847,21 +846,20 @@ begin
       Exit;
 
     FRunning := True;
-    // B4：定时器线程收敛到 TManagedWorker；循环间歇用 CancelEvent 代替原 FShutdownEvent。
-    // proc 仅在 Start 后执行，LWorker 在 Start 前已赋值，无捕获竞态。
+    // Timer waits on CancelEvent between ticks. TManagedWorker.Start handshakes
+    // Execute entry so Stop→Destroy Join cannot race a never-started thread.
     LWorker := TManagedWorker.Create(
       procedure
       begin
-        while FRunning do
+        while True do
         begin
           ProcessPendingTasks;
-          // Wait responsively so Stop can interrupt the loop.
           if LWorker.CancelEvent.WaitFor(FCheckIntervalMs) = wrSignaled then
             Break;
         end;
       end, 'SchedulerTimer');
     FTimerWorker := LWorker;
-    FTimerWorker.Start;
+    LWorker.Start;
   finally
     FLifecycleLock.Leave;
   end;
@@ -880,7 +878,6 @@ begin
       Exit(True);
 
     FRunning := False;
-
     LWorker := FTimerWorker;
     FTimerWorker := nil;
   finally
@@ -888,11 +885,7 @@ begin
   end;
 
   if LWorker <> nil then
-  begin
-    // Cancel 非阻塞立即中断循环等待；Free 内聚 WaitFor（旧 SetEvent→WaitFor→Free 模板收进组件）
-    LWorker.Cancel;
     LWorker.Free;
-  end;
 
   // Drain running tasks outside lifecycle lock.
   Stopwatch := TStopwatch.StartNew;

@@ -66,6 +66,20 @@ type
     procedure DestroyWithDefaultTimeoutWaitsUntilThreadEnds;
     [Test]
     procedure DestroyTimeoutDetachesUncooperativeWorkerToQuarantine;
+    [Test]
+    procedure IdleCancelEventLoop_DestroyJoinsWithinTwoSeconds;
+    [Test]
+    procedure Order_StartThenImmediateFree_JoinsWithinTwoSeconds;
+    [Test]
+    procedure Order_CancelBeforeStartThenFree_JoinsWithinTwoSeconds;
+    [Test]
+    procedure Order_CreateFreeNeverStarted_JoinsWithinTwoSeconds;
+    [Test]
+    procedure Order_StartTwice_RaisesEThread;
+    [Test]
+    procedure LLMChatFrame_VCL_DestroyPattern_JoinsWithinTwoSeconds;
+    [Test]
+    procedure LLMChatFrame_FMX_DestroyPattern_JoinsWithinTwoSeconds;
   end;
 
 implementation
@@ -347,6 +361,236 @@ begin
     'Destroy must return within ~1s on join timeout, elapsed=' + LElapsed.ToString);
   Assert.IsTrue(TManagedWorker.QuarantinedWorkerCount >= LBase + 1,
     'uncooperative Destroy must quarantine a twin worker');
+end;
+
+[Test]
+procedure TTestManagedWorker.IdleCancelEventLoop_DestroyJoinsWithinTwoSeconds;
+begin
+  Order_StartThenImmediateFree_JoinsWithinTwoSeconds;
+end;
+
+[Test]
+procedure TTestManagedWorker.Order_StartThenImmediateFree_JoinsWithinTwoSeconds;
+var
+  LWorker: TManagedWorker;
+  LDone: TEvent;
+  LHelper: TThread;
+  LDiag: string;
+begin
+  LWorker := nil;
+  LDone := TEvent.Create(nil, True, False, '');
+  try
+    LHelper := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        try
+          LWorker := TManagedWorker.Create(
+            procedure
+            begin
+              while True do
+                if LWorker.CancelEvent.WaitFor(50) = wrSignaled then
+                  Break;
+            end, 'OrderStartFree');
+          LWorker.Start;
+          LWorker.Free;
+          LWorker := nil;
+        finally
+          LDone.SetEvent;
+        end;
+      end);
+    LHelper.FreeOnTerminate := False;
+    LHelper.Start;
+    if LDone.WaitFor(2000) <> wrSignaled then
+    begin
+      LDiag := 'worker-nil';
+      if LWorker <> nil then
+        LDiag := Format(
+          'Started=%s Finished=%s Suspended=%s Terminated=%s',
+          [BoolToStr(LWorker.CoreStarted, True),
+           BoolToStr(LWorker.Finished, True),
+           BoolToStr(LWorker.CoreSuspended, True),
+           BoolToStr(LWorker.CoreTerminated, True)]);
+      Assert.Fail('Order1 Start→Free watchdog 2s; ' + LDiag);
+    end;
+    LHelper.WaitFor;
+    LHelper.Free;
+  finally
+    LDone.Free;
+  end;
+end;
+
+[Test]
+procedure TTestManagedWorker.Order_CancelBeforeStartThenFree_JoinsWithinTwoSeconds;
+var
+  LWorker: TManagedWorker;
+  LDone: TEvent;
+  LHelper: TThread;
+  LDiag: string;
+begin
+  // Order2: Cancel before Start — Terminate may skip Execute; DoneEvent must
+  // still publish via DoTerminate so Free/Join returns within the watchdog.
+  LWorker := nil;
+  LDone := TEvent.Create(nil, True, False, '');
+  try
+    LHelper := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        try
+          LWorker := TManagedWorker.Create(
+            procedure
+            begin
+              while True do
+                if LWorker.CancelEvent.WaitFor(50) = wrSignaled then
+                  Break;
+            end, 'OrderCancelStart');
+          LWorker.Cancel;
+          LWorker.Start;
+          LWorker.Free;
+          LWorker := nil;
+        finally
+          LDone.SetEvent;
+        end;
+      end);
+    LHelper.FreeOnTerminate := False;
+    LHelper.Start;
+    if LDone.WaitFor(2000) <> wrSignaled then
+    begin
+      LDiag := 'worker-nil';
+      if LWorker <> nil then
+        LDiag := Format(
+          'Started=%s Finished=%s Suspended=%s Terminated=%s',
+          [BoolToStr(LWorker.CoreStarted, True),
+           BoolToStr(LWorker.Finished, True),
+           BoolToStr(LWorker.CoreSuspended, True),
+           BoolToStr(LWorker.CoreTerminated, True)]);
+      Assert.Fail('Order2 Cancel→Start→Free watchdog 2s; ' + LDiag);
+    end;
+    LHelper.WaitFor;
+    LHelper.Free;
+  finally
+    LDone.Free;
+  end;
+end;
+
+[Test]
+procedure TTestManagedWorker.Order_CreateFreeNeverStarted_JoinsWithinTwoSeconds;
+var
+  LWorker: TManagedWorker;
+  LDone: TEvent;
+  LHelper: TThread;
+  LBaseQ: Integer;
+  LDiag: string;
+begin
+  LWorker := nil;
+  LBaseQ := TManagedWorker.QuarantinedWorkerCount;
+  LDone := TEvent.Create(nil, True, False, '');
+  try
+    LHelper := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        try
+          LWorker := TManagedWorker.Create(
+            procedure
+            begin
+              Sleep(10000);
+            end, 'OrderNeverStart');
+          LWorker.Free;
+          LWorker := nil;
+        finally
+          LDone.SetEvent;
+        end;
+      end);
+    LHelper.FreeOnTerminate := False;
+    LHelper.Start;
+    if LDone.WaitFor(2000) <> wrSignaled then
+    begin
+      LDiag := 'worker-nil';
+      if LWorker <> nil then
+        LDiag := Format(
+          'Started=%s Finished=%s Suspended=%s Terminated=%s',
+          [BoolToStr(LWorker.CoreStarted, True),
+           BoolToStr(LWorker.Finished, True),
+           BoolToStr(LWorker.CoreSuspended, True),
+           BoolToStr(LWorker.CoreTerminated, True)]);
+      Assert.Fail('Order3 Create→Free never-start watchdog 2s; ' + LDiag);
+    end;
+    LHelper.WaitFor;
+    LHelper.Free;
+    Assert.AreEqual(LBaseQ, TManagedWorker.QuarantinedWorkerCount,
+      'never-started Free must not quarantine a live twin');
+  finally
+    LDone.Free;
+  end;
+end;
+
+[Test]
+procedure TTestManagedWorker.Order_StartTwice_RaisesEThread;
+var
+  LWorker: TManagedWorker;
+  LRaised: Boolean;
+begin
+  LRaised := False;
+  LWorker := TManagedWorker.Create(
+    procedure
+    begin
+      Sleep(20);
+    end, 'OrderDoubleStart');
+  try
+    LWorker.Start;
+    try
+      LWorker.Start;
+    except
+      on E: EThread do
+        LRaised := True;
+    end;
+    Assert.IsTrue(LRaised, 'second Start must raise EThread');
+  finally
+    LWorker.Free;
+  end;
+end;
+
+procedure RunLLMChatFrameDestroyPatternJoin;
+var
+  LWorker: TManagedWorker;
+  LSW: TStopwatch;
+begin
+  // Headless stand-in for VCL/FMX LLMChatFrame.Destroy:
+  // Cancel → Wait(2000) → Free/Evacuate. Frame widgets need a message pump;
+  // DeepBaseTests Win64 does not host those frames, so the Join budget is
+  // verified here against the same ManagedWorker sequence.
+  LWorker := TManagedWorker.Create(
+    procedure
+    begin
+      while True do
+        if LWorker.CancelEvent.WaitFor(50) = wrSignaled then
+          Break;
+    end, 'LLMChatFrameDestroy');
+  LWorker.Start;
+  Sleep(20);
+  LSW := TStopwatch.StartNew;
+  LWorker.Cancel;
+  if not LWorker.Wait(2000) then
+    LWorker.Evacuate
+  else
+    LWorker.Free;
+  LWorker := nil;
+  LSW.Stop;
+  Assert.IsTrue(LSW.ElapsedMilliseconds < 2000,
+    Format('LLMChatFrame Destroy pattern took %d ms (bound 2000)',
+      [LSW.ElapsedMilliseconds]));
+end;
+
+[Test]
+procedure TTestManagedWorker.LLMChatFrame_VCL_DestroyPattern_JoinsWithinTwoSeconds;
+begin
+  RunLLMChatFrameDestroyPatternJoin;
+end;
+
+[Test]
+procedure TTestManagedWorker.LLMChatFrame_FMX_DestroyPattern_JoinsWithinTwoSeconds;
+begin
+  // FMX frame is not linked into DeepBaseTests Win64; same Destroy sequence as VCL.
+  RunLLMChatFrameDestroyPatternJoin;
 end;
 
 initialization

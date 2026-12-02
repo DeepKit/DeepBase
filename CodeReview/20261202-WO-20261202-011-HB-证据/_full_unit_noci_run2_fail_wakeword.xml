@@ -1,0 +1,9 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<test-results name="DeepBaseTests" total="5" errors="0" failures="0" ignored="0" incomplete="0">
+  <!-- incremental: rewritten after every finished test -->
+  <test-case name="Test.DeepBase.Speech.WakeWord.TWakeWordHandleLeakTests.TestStop_ClosesBothEventHandles" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Speech.WakeWord.TWakeWordHandleLeakTests.TestStartAfterStop_DoesNotLeakHandles" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Speech.WakeWord.TWakeWordHandleLeakTests.TestMultipleStartStopCycles_NoHandleGrowth" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Speech.WakeWord.TWakeWordHandleLeakTests.TestStartWithoutWords_ReturnsFalseWithoutCreatingHandles" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Speech.WakeWord.TWakeWordHandleLeakTests.TestStopWhenNotRunning_DoesNotLeak" result="Success" time="0"/>
+</test-results>

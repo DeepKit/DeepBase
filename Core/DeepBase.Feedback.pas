@@ -2124,13 +2124,15 @@ begin
     var
       LWait: Cardinal;
     begin
-      // 协作式取消：用 CancelEvent 等待替代 Sleep，Stop/Destroy 的 Cancel 立即中断间歇
+      // Wait first so Stop/Destroy Cancel wakes before a blocking PollNotifications.
       LWait := Cardinal(FPollingInterval) * 1000;
       while FPollingEnabled and not TThread.CurrentThread.CheckTerminated do
       begin
-        PollNotifications;
         if LWorker.CancelEvent.WaitFor(LWait) = wrSignaled then
           Break;
+        if not FPollingEnabled then
+          Break;
+        PollNotifications;
       end;
     end, 'FeedbackPolling');
   FPollingWorker := LWorker;

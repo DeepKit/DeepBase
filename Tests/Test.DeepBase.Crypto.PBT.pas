@@ -43,6 +43,9 @@ type
     function RandomAsciiPassword(AMinLen, AMaxLen: Integer): string;
     function RandomMixedPayload(AIter: Integer): TBytes;
     function RandomAsciiString(ALen: Integer): string;
+    /// <summary>Default 100. CI sets DEEPBASE_PBT_ITERS=8 so PBKDF2@100k
+    /// properties cannot stall the full Unit suite.</summary>
+    function PbtIters: Integer;
   public
     [Setup]
     procedure Setup;
@@ -75,6 +78,21 @@ implementation
 procedure TCryptoPropertyTests.Setup;
 begin
   Randomize;
+end;
+
+function TCryptoPropertyTests.PbtIters: Integer;
+var
+  S: string;
+begin
+  S := GetEnvironmentVariable('DEEPBASE_PBT_ITERS');
+  if S = '' then
+    Result := 100
+  else
+  begin
+    Result := StrToIntDef(S, 100);
+    if Result < 1 then
+      Result := 100;
+  end;
 end;
 
 function TCryptoPropertyTests.RandomBytes(AMinLen, AMaxLen: Integer): TBytes;
@@ -147,9 +165,17 @@ end;
 // EncryptBytes called twice on the same input MUST produce different
 // ciphertexts (random salt + IV per call) AND both ciphertexts MUST decrypt
 // back to the original plaintext.
+//
+// Each Encrypt/Decrypt does 2× PBKDF2@100k. Default 100 iters is the property
+// budget; CI may set DEEPBASE_PBT_ITERS=8 so the full Unit suite is not stalled
+// by ~80M HMAC rounds of busy-CPU (diagnostic appears stuck on Test BEGIN).
 procedure TCryptoPropertyTests.Property7_EncryptIsNonDeterministic;
+var
+  LIters: Integer;
 begin
-  for var Iter := 1 to 100 do
+  LIters := PbtIters;
+  System.Writeln(Format('PBT Property7 iterations: %d', [LIters]));
+  for var Iter := 1 to LIters do
   begin
     var LPlain := RandomMixedPayload(Iter);
     var LPwd := RandomAsciiPassword(8, 32);
@@ -200,7 +226,8 @@ end;
 // the left inverse of EncryptBytes.
 procedure TCryptoPropertyTests.Property8_EncryptDecryptRoundTrip;
 begin
-  for var Iter := 1 to 100 do
+  // Same PBKDF2 cost model as Property7; iteration count via PbtIters.
+  for var Iter := 1 to PbtIters do
   begin
     var LPlain := RandomMixedPayload(Iter);
     // Vary password length per iter: short, medium, long (edge cases)
