@@ -21,68 +21,14 @@ SUCCESS: Unit Tests compiled
 Running Unit Tests...
 ----------------------------------------------
 Test process timeout: 2700000 ms (45.0 min)
-TIMEOUT: Unit Tests exceeded 2700000 ms — killing PID 59408
 
-TIMEOUT artifacts: xml=D:\_Progs\02Business\DeepBase\TestResults\UnitTestResults.xml diagnostic=D:\_Progs\02Business\DeepBase\Tests\Logs\test-diagnostic.log
----- diagnostic tail ----
-2026-12-02 15:23:19.841  >> Test BEGIN      Test.DeepBase.Graph.TTreeTests.Test_NodeCount
-2026-12-02 15:23:19.843     Test PASS       Test.DeepBase.Graph.TTreeTests.Test_NodeCount
-2026-12-02 15:23:19.974  << Test END        Test.DeepBase.Graph.TTreeTests.Test_NodeCount
-2026-12-02 15:23:19.975  >> Test BEGIN      Test.DeepBase.Graph.TTreeTests.Test_Height
-2026-12-02 15:23:19.977     Test PASS       Test.DeepBase.Graph.TTreeTests.Test_Height
-2026-12-02 15:23:20.013  << Test END        Test.DeepBase.Graph.TTreeTests.Test_Height
-2026-12-02 15:23:20.013  >> Test BEGIN      Test.DeepBase.Graph.TTreeTests.Test_Clear
-2026-12-02 15:23:20.013     Test PASS       Test.DeepBase.Graph.TTreeTests.Test_Clear
-2026-12-02 15:23:20.026  << Test END        Test.DeepBase.Graph.TTreeTests.Test_Clear
-2026-12-02 15:23:20.026  << Fixture END     TTreeTests
-2026-12-02 15:23:20.026  << Fixture END     Graph
-2026-12-02 15:23:20.026  >> Fixture BEGIN  HB
-2026-12-02 15:23:20.026  >> Fixture BEGIN  Benchmark
-2026-12-02 15:23:20.026  >> Fixture BEGIN  TTestHbBenchmark
-2026-12-02 15:23:20.031  >> Test BEGIN      Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate1_ColdStart_FirstPaint_P95Under800ms
-2026-12-02 15:23:43.330     Test FAIL       Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate1_ColdStart_FirstPaint_P95Under800ms -- Condition is False when True expected. [HB Gate #1 VIOLATION: Cold-start P95 (1744.67 ms) exceeds 800 ms]
-2026-12-02 15:23:43.411  << Test END        Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate1_ColdStart_FirstPaint_P95Under800ms
-2026-12-02 15:23:43.413  >> Test BEGIN      Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate2_DataGrid_100kScroll_AllFramesUnder16_6ms
-2026-12-02 15:24:05.891     Test PASS       Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate2_DataGrid_100kScroll_AllFramesUnder16_6ms
-2026-12-02 15:24:05.988  << Test END        Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate2_DataGrid_100kScroll_AllFramesUnder16_6ms
-2026-12-02 15:24:05.989  >> Test BEGIN      Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate3_ThemeSwitch_TenPalettes_EachUnder100ms
-2026-12-02 15:24:07.825     Test PASS       Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate3_ThemeSwitch_TenPalettes_EachUnder100ms
-2026-12-02 15:24:07.955  << Test END        Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate3_ThemeSwitch_TenPalettes_EachUnder100ms
-2026-12-02 15:24:07.957  >> Test BEGIN      Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate4_DpiSwitch_NoFlicker_NoJaggies_RelayoutUnder30ms
-2026-12-02 15:24:09.940     Test FAIL       Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate4_DpiSwitch_NoFlicker_NoJaggies_RelayoutUnder30ms -- Condition is False when True expected. [HB Gate #4 VIOLATION: relayout 196.851 ms > 30 ms]
-2026-12-02 15:24:10.023  << Test END        Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate4_DpiSwitch_NoFlicker_NoJaggies_RelayoutUnder30ms
-2026-12-02 15:24:10.024  >> Test BEGIN      Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate5_ResizeDrag_Composite_EachStepUnder16_6ms
-2026-12-02 15:26:17.170     Test FAIL       Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate5_ResizeDrag_Composite_EachStepUnder16_6ms -- Condition is False when True expected. [HB Gate #5 VIOLATION: step 3 = 50.705 ms > 16.6 ms]
-2026-12-02 15:26:17.181  << Test END        Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate5_ResizeDrag_Composite_EachStepUnder16_6ms
-2026-12-02 15:26:17.181  >> Test BEGIN      Test.DeepBase.HB.Benchmark.TTestHbBenchmark.Gate6_TenThousandInstances_ZeroGdiAndHeapLeak
----- incremental xml head ----
-<?xml version="1.0" encoding="utf-8"?>
-<test-results name="DeepBaseTests" total="2483" errors="0" failures="3" ignored="32" incomplete="1">
-  <!-- incremental: rewritten after every finished test -->
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.CorePackage_DoesNotRequireUiOrDesignPackages" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.CorePackage_DoesNotContainUiUnits" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.CorePackage_DoesNotContainOptionalFeatureUnits" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.ServicesPackage_DoesNotRequireUiOrDesignPackages" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.ServicesPackage_TracksKnownBoundaryViolations" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.ServicesProject_DoesNotReferenceUiOrDbRuntime" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.FeaturesMetaPackage_RequiresSubPackages" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.FeaturesMetaPackage_ContainsIntentClarificationSubpackage" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.FeaturesSource_OptionalFeatureImplementationsLiveUnderFeatures" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.PersistencePackage_ExposesSQLiteAndPostgreSQLRuntime" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.PersistenceSource_DatabaseImplementationsLiveUnderPersistence" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.LayerScript_TracksFireDacOutsidePersistenceDebt" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.TestRunner_UsesWin64CompilerOnly" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.RuntimePackages_DoNotContainTestHelperUnits" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.SourceDirectories_DoNotContainDcuArtifacts" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.CoreSource_UiDependenciesAreExplicitlyAllowlisted" result="Success" time="0"/>
-  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.CoreSource_DbRuntimeDependenciesAreExplicitlyAllowlisted" result="Success" time="0"/>
-FAILED: Unit Tests timed out (Exit code: -9)
+SUCCESS: All Unit Tests tests passed (Total: 5495, Passed: 5459, Skipped: 36)
 
 ==============================================
            Final Summary
 ==============================================
-Unit Tests:        FAILED
+Unit Tests:        PASSED (Passed: 5459, Skipped: 36, Total: 5495)
 ==============================================
 
-Some tests failed!
-EXIT=1
+All tests passed!
+EXIT=0
