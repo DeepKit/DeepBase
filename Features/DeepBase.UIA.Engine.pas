@@ -536,7 +536,8 @@ end;
 function TUIAEngineWin32.ContainsControlChars(const Value: string): Boolean;
 begin
   for var C in Value do
-    if (Ord(C) < 32) and (not (C in [#9, #10, #13])) then
+    // Why: W1050 — WideChar set membership; use CharInSet.
+    if (Ord(C) < 32) and (not CharInSet(C, [#9, #10, #13])) then
       Exit(True);
   Result := False;
 end;

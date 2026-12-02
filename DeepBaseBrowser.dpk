@@ -49,6 +49,9 @@ contains
   DeepBase.Browser.ScriptStore in 'Features\DeepBase.Browser.ScriptStore.pas',
   DeepBase.Browser.AutomationAdapter in 'Features\DeepBase.Browser.AutomationAdapter.pas',
   DeepBase.Browser.PageDriver in 'Features\DeepBase.Browser.PageDriver.pas',
-  DeepBase.Browser.IoC in 'Features\DeepBase.Browser.IoC.pas';
+  DeepBase.Browser.IoC in 'Features\DeepBase.Browser.IoC.pas',
+  // Explicit (was W1033 implicit): used by PageDriver/AutomationAdapter.
+  DeepBase.Browser.WebElement in 'Features\DeepBase.Browser.WebElement.pas',
+  DeepBase.Browser.CDP.Adapter in 'Features\DeepBase.Browser.CDP.Adapter.pas';
 
 end.

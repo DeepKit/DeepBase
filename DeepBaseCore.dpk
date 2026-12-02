@@ -43,6 +43,8 @@ contains
   DeepBase.ManagedWorker in 'Core\DeepBase.ManagedWorker.pas',
   DeepBase.Plugin in 'Core\DeepBase.Plugin.pas',
   DeepBase.PluginManager in 'Core\DeepBase.PluginManager.pas',
+  // Explicit (was W1033 into Platform): gate verdict types used by Updater.
+  DeepBase.Gate.Verdict in 'Core\DeepBase.Gate.Verdict.pas',
   DeepBase.Config in 'Core\DeepBase.Config.pas',
   DeepBase.i18n in 'Core\DeepBase.i18n.pas',
   DeepBase.FormState in 'Core\DeepBase.FormState.pas',

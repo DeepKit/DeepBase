@@ -1,0 +1,26 @@
+samples=5461
+start=201 end=1016 net=815
+delta_pos=82 delta_neg=42 delta_zero=5336
+max_up=246 max_down=-140
+verdict=BOUNDED_ONE_SHOT_OR_MIXED
+top_growth_points:
+  seq=3511 delta=246 count=914 name=Test.DeepBase.PerformanceSuite.TConcurrencyBenchmarkTests.Test_ThreadPoolTasks
+  seq=2188 delta=182 count=549 name=Test.DeepBase.FMX.HB.Dialogs.TTestFmxHbDialogs.Test_FMX_Dialog_Execute_OkPath
+  seq=4323 delta=151 count=1179 name=Test.DeepBase.Speech.PBT.TSpeechRegistryPBT.P2_Enable_Disable_Idempotent
+  seq=2502 delta=86 count=620 name=Test.DeepBase.HB.DualParity.TTestHbDualParity.Test_DualParity_FMX_GoldenHash_Portrait4x5
+  seq=30 delta=85 count=286 name=Test.DeepBase.A13TimeFraming.TA13TimeFramingTests.P3_RealTransportAgainstTruthfulServer_IsTrusted
+  seq=3512 delta=76 count=990 name=Test.DeepBase.PerformanceSuite.TConcurrencyBenchmarkTests.Test_EventSignaling
+  seq=3041 delta=61 count=704 name=Test.DeepBase.Logging.TTestDeepBaseLogging.Test_ThreadSafety_ConcurrentWrites_DoesNotRaise
+  seq=3505 delta=39 count=668 name=Test.DeepBase.Performance.TTestLoggingPerformance.Benchmark_LogWrite_Concurrent
+  seq=184 delta=28 count=341 name=Test.DeepBase.Browser.Async.TBrowserAsyncTests.Test_AsyncPattern_TTaskRun_TThreadQueue
+  seq=4346 delta=25 count=1204 name=Test.DeepBase.Speech.WakeWord.TWakeWordHandleLeakTests.TestStop_ClosesBothEventHandles
+  seq=1340 delta=23 count=354 name=Test.DeepBase.DB.ConnectionPool.PBT.TConnectionPoolPropertyTests.Property15_NoLostWakeupUnderContention
+  seq=3590 delta=21 count=1011 name=Test.DeepBase.PluginBplUnload.TPluginBplUnloadTests.Test_LoadPlugin_UnsignedFixture_FailClosed
+  seq=75 delta=18 count=309 name=Test.DeepBase.Authorization.TTestAuthorizationPG.Test_PG_DeleteRole_RemovesAssignmentsInTransaction
+  seq=5271 delta=18 count=1202 name=Test.Regression.BUG062_PluginSandbox.TBug062_PluginSandboxTest.Test_ValidPluginPath_ShouldBeAllowed
+  seq=3904 delta=14 count=1023 name=Test.DeepBase.RuntimeContext.TTestDeepBaseRuntimeContext.ShutdownWithoutStart_DoesNotStopGlobalWorkerQueue
+  seq=203 delta=9 count=348 name=Test.DeepBase.Browser.CDPSession.Impl.TTestCDPSessionImpl.TestContract_ConnectToBrowser_AlwaysFalse_SkeletonNotFunctional
+  seq=2748 delta=9 count=631 name=Test.DeepBase.IntentClarification.LLMResilience.TTestLLMResilienceHarness.Test_Timeout_KeepsContract_NoLeak
+  seq=1112 delta=8 count=365 name=Test.DeepBase.ConfigRegistrarDefaultMode.TTestConfigRegistrarDefaultModeA214.Test_FreshStore_DefaultsToEnforce
+  seq=2981 delta=7 count=635 name=Test.DeepBase.LicensingTimeSource.TLicensingTimeSourceTests.Test_TrialDays_FollowInjectedCoreClockNotWallClock
+  seq=2989 delta=6 count=643 name=Test.DeepBase.LockContention.TLockContentionBenchmark.Test_MREW_ReadHeavy

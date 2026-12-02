@@ -372,7 +372,8 @@ if ($Global:BuildStats.Warnings -gt 0) {
     }
 }
 
-if ($Global:BuildStats.Fail -gt 0 -or $Global:BuildStats.Errors -gt 0) {
+# WO-20261202-012 P5: zero-warning gate (no allowlist pass-through).
+if ($Global:BuildStats.Fail -gt 0 -or $Global:BuildStats.Errors -gt 0 -or $Global:BuildStats.Warnings -gt 0) {
     Write-Host ""
     Write-Host "Win64 package build gate FAILED." -ForegroundColor Red
     exit 1

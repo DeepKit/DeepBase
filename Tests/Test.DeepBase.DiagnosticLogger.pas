@@ -24,6 +24,7 @@ uses
   System.Classes,
   System.IOUtils,
   System.Generics.Collections,
+  {$IFDEF MSWINDOWS}Winapi.Windows,{$ENDIF}
   DUnitX.TestFramework,
   DUnitX.Loggers.Null;
 
@@ -35,10 +36,14 @@ type
     FResults: TList<string>; // one <test-case .../> element per finished test
     FTotal, FFailures, FErrors, FIgnored: Integer;
     FRunComplete: Boolean; // OnTestingEnds → True; Destroy must not re-mark incomplete
+    FHandleSeq: Integer;
+    FLastHandleCount: DWORD;
     procedure WriteLn(const ALine: string);
     procedure RecordCase(const AFullName, AResult: string; const AMessage: string = '');
     procedure FlushXml;
+    procedure SampleProcessHandles(const AWhere, AName: string);
     class function XmlEscape(const S: string): string; static;
+    class function CurrentProcessHandleCount: DWORD; static;
   public
     constructor Create(const ALogPath: string); overload;
     constructor Create(const ALogPath, AIncrementalXmlPath: string); overload;
@@ -77,6 +82,8 @@ begin
   FErrors := 0;
   FIgnored := 0;
   FRunComplete := False;
+  FHandleSeq := 0;
+  FLastHandleCount := 0;
   var LDir := TPath.GetDirectoryName(ALogPath);
   if (LDir <> '') and not TDirectory.Exists(LDir) then
     TDirectory.CreateDirectory(LDir);
@@ -106,6 +113,34 @@ class function TDunitXDiagnosticLogger.XmlEscape(const S: string): string;
 begin
   Result := S.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;')
     .Replace('"', '&quot;').Replace('''', '&apos;');
+end;
+
+class function TDunitXDiagnosticLogger.CurrentProcessHandleCount: DWORD;
+begin
+{$IFDEF MSWINDOWS}
+  if not GetProcessHandleCount(GetCurrentProcess, Result) then
+    Result := 0;
+{$ELSE}
+  Result := 0;
+{$ENDIF}
+end;
+
+procedure TDunitXDiagnosticLogger.SampleProcessHandles(const AWhere, AName: string);
+var
+  LCount: DWORD;
+  LDelta: Integer;
+begin
+  // Why: WO-20261202-012 process-handle attribution — one kernel query per
+  // finished case; cost is negligible vs fixture work.
+  Inc(FHandleSeq);
+  LCount := CurrentProcessHandleCount;
+  if FHandleSeq = 1 then
+    LDelta := 0
+  else
+    LDelta := Integer(LCount) - Integer(FLastHandleCount);
+  FLastHandleCount := LCount;
+  WriteLn(Format('HANDLE seq=%d where=%s count=%d delta=%d name=%s',
+    [FHandleSeq, AWhere, LCount, LDelta, AName]));
 end;
 
 procedure TDunitXDiagnosticLogger.WriteLn(const ALine: string);
@@ -171,6 +206,7 @@ procedure TDunitXDiagnosticLogger.OnTestingStarts(const threadId: TThreadID;
 begin
   inherited;
   WriteLn(Format('=== TestingStarts  total=%d active=%d ===', [testCount, testActiveCount]));
+  SampleProcessHandles('TestingStarts', '(suite)');
 end;
 
 procedure TDunitXDiagnosticLogger.OnStartTestFixture(const threadId: TThreadID;
@@ -192,6 +228,7 @@ procedure TDunitXDiagnosticLogger.OnEndTest(const threadId: TThreadID;
 begin
   inherited;
   WriteLn('<< Test END        ' + Test.Test.FullName);
+  SampleProcessHandles('TestEnd', Test.Test.FullName);
 end;
 
 procedure TDunitXDiagnosticLogger.OnTestSuccess(const threadId: TThreadID;
@@ -237,6 +274,7 @@ procedure TDunitXDiagnosticLogger.OnTestingEnds(const RunResults: IRunResults);
 begin
   inherited;
   WriteLn(Format('=== TestingEnds  allPassed=%s ===', [BoolToStr(RunResults.AllPassed, True)]));
+  SampleProcessHandles('TestingEnds', '(suite)');
   FRunComplete := True;
   FlushXml; // incomplete=0; Destroy must not flip it back
 end;

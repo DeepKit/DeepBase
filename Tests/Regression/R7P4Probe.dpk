@@ -2,8 +2,9 @@ package R7P4Probe;
 
 { R7-P4 / D2 (A18) fixture package.
 
-  Rebuild (Win64, from the repo root, after rsvars.bat):
-    dcc64 -B -Q -N0bld\dcu -LEbld\bpl -U"bld\dcu;Core" Tests\Regression\R7P4Probe.dpk
+  Rebuild (Win64, from the repo root):
+    python Scripts/check_r7p4probe_fixture.py
+    (dcc64 → .tmp\r7p4\bpl\R7P4Probe.bpl; compares CODE/.text to committed fixture)
   Output R7P4Probe.bpl is a committed test fixture (see .gitattributes *.bpl binary).
 
   DeepBase.Plugin / DeepBase.Types are deliberately NOT in `contains`: they are

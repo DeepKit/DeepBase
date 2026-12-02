@@ -639,6 +639,9 @@ begin
       on E: EExternalDBInvalidIdentifier do raise;
     end;
   end;
+  // Why: W1035 — loop always raises or Exit; keep definite assignment for compiler.
+  Result := nil;
+  raise EExternalDBBusy.Create('SafeQuery exhausted retries without result');
 end;
 
 function TExternalSQLiteReader.SafeQueryAsDict(const TableName: string;

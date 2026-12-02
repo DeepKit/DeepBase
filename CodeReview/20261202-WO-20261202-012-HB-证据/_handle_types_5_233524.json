@@ -1,0 +1,44 @@
+{
+  "pid": 4404,
+  "utc": "2026-12-02T16:10:37.006083+00:00",
+  "handles_listed": 357,
+  "by_type_index": {
+    "50": 126,
+    "16": 90,
+    "37": 27,
+    "8": 25,
+    "44": 20,
+    "36": 16,
+    "19": 13,
+    "42": 8,
+    "35": 7,
+    "46": 7,
+    "21": 6,
+    "17": 4,
+    "30": 3,
+    "3": 2,
+    "24": 2,
+    "25": 1
+  },
+  "type_index_names": {
+    "37": "DupFail",
+    "16": "DupFail",
+    "36": "DupFail",
+    "35": "DupFail",
+    "30": "DupFail",
+    "21": "DupFail",
+    "50": "DupFail",
+    "3": "DupFail",
+    "46": "DupFail",
+    "17": "DupFail",
+    "19": "DupFail",
+    "44": "DupFail",
+    "24": "DupFail",
+    "25": "DupFail",
+    "42": "DupFail",
+    "8": "DupFail"
+  },
+  "by_type": {
+    "DupFail": 1
+  }
+}

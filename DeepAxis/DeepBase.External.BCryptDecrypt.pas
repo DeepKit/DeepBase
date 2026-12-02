@@ -219,7 +219,8 @@ begin
         @AKey[0], KEY_SIZE, 0),
       'BCryptGenerateSymmetricKey');
     try
-      var InLen := PAGE_SIZE - AReserve - Offset;
+      // Why: W1024 — PAGE_SIZE/Offset DWORD vs signed AReserve; keep DWORD math.
+      var InLen: DWORD := DWORD(PAGE_SIZE) - DWORD(AReserve) - Offset;
       var IVCopy: TBytes := Copy(AIV);
 
       CheckNTSTATUS(

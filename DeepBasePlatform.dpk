@@ -46,6 +46,8 @@ contains
   DeepBase.Desktop.Lifecycle in 'Features\DeepBase.Desktop.Lifecycle.pas',
   DeepBase.Updater in 'Features\DeepBase.Updater.pas',
   DeepBase.AutoUpdate in 'Features\DeepBase.AutoUpdate.pas',
+  // Explicit (was W1033 implicit): Updater/AutoUpdate contract types.
+  DeepBase.Update.Contracts in 'Features\DeepBase.Update.Contracts.pas',
   DeepBase.AntiTamper in 'Features\DeepBase.AntiTamper.pas',
   // DeepBase.Unlock moved to DeepBaseCommerce.dpk
   DeepBase.CloudSync in 'Features\DeepBase.CloudSync.pas',

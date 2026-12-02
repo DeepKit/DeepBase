@@ -1,0 +1,13 @@
+﻿flags=WTD_REVOKE_NONE|WTD_CACHE_ONLY_URL_RETRIEVAL (match PluginManager.VerifyPluginSignature)
+unsigned=D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl
+signed=C:\Windows\System32\kernel32.dll
+missing=D:\_Progs\02Business\DeepBase\.tmp\r7p4\no_such_plugin.bpl
+max_ms=2671
+csv=D:\_Progs\02Business\DeepBase\CodeReview\20261202-WO-20261202-012-HB-证据\_signature_timing.csv
+unsigned_fixture/cold: n=10 min=0 max=1 avg=0.1
+unsigned_fixture/hot: n=10 min=0 max=1 avg=0.1
+signed_system/cold: n=10 min=11 max=2671 avg=277.1
+signed_system/hot: n=10 min=10 max=12 avg=10.7
+missing_path/cold: n=10 min=0 max=0 avg=0.0
+missing_path/hot: n=10 min=0 max=0 avg=0.0
+CONCLUSION=STOP_SECOND_SCALE

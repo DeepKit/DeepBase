@@ -1001,8 +1001,28 @@ if ($Type -eq 'Unit' -or $Type -eq 'All') {
         # would otherwise surface as F2039 instead of an explicit concurrent refuse.
         Assert-NoConcurrentTestProcess -ExePath $unitExe
         $canRunUnit = $true
+        # WO-20261202-012: committed R7P4Probe.bpl must match a fresh rebuild's
+        # CODE/.text (Plugin/Types are statically linked into the fixture).
         if (-not $SkipCompile) {
+            Write-Host "R7P4Probe fixture gate: rebuilding and comparing CODE/.text..."
+            $r7Guard = Join-Path $BaseDir "Scripts\check_r7p4probe_fixture.py"
+            if (-not (Test-Path -LiteralPath $r7Guard)) {
+                Write-Host "R7P4Probe fixture gate: FAILED - missing $r7Guard" -ForegroundColor Red
+                $canRunUnit = $false
+            } else {
+                & python $r7Guard
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "R7P4Probe fixture gate: FAILED (exit $LASTEXITCODE)" -ForegroundColor Red
+                    $canRunUnit = $false
+                } else {
+                    Write-Host "R7P4Probe fixture gate: PASSED" -ForegroundColor Green
+                }
+            }
+        }
+        if ($canRunUnit -and -not $SkipCompile) {
             $canRunUnit = Compile-TestProject -ProjectFile $unitProject -ProjectName "Unit Tests"
+        } elseif (-not $SkipCompile) {
+            # gate failed; skip compile
         } elseif (-not (Test-Path $unitExe)) {
             Write-Host "ERROR: Unit test executable not found (use without -SkipCompile first): $unitExe" -ForegroundColor Red
             $canRunUnit = $false

@@ -1,0 +1,5 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Tests\Regression\R7P4Probe.dpk(22) Warning: W1033 Unit 'DeepBase.Plugin' implicitly imported into package 'R7P4Probe'
+Tests\Regression\R7P4Probe.dpk(22) Warning: W1033 Unit 'DeepBase.Types' implicitly imported into package 'R7P4Probe'
+844 lines, 0.14 seconds, 21340 bytes code, 1872 bytes data.

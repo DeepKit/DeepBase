@@ -1,0 +1,15 @@
+committed=D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl size=43008
+rebuilt=D:\_Progs\02Business\DeepBase\.tmp\r7p4\bpl\R7P4Probe.bpl size=43008
+timedate committed=1794555941 rebuilt=1796219040
+code_sections=['.text'] match=True
+timestamp_normalized_full_match=False
+  section .bss: same=True {'same': True, 'rawsize_a': 0, 'rawsize_b': 0, 'sha256_a': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'sha256_b': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
+  section .data: same=True {'same': True, 'rawsize_a': 2048, 'rawsize_b': 2048, 'sha256_a': '625c7b67c08e73bf3db511213618f84f0e723c75df57d0ab1cd9b6ce982afb6c', 'sha256_b': '625c7b67c08e73bf3db511213618f84f0e723c75df57d0ab1cd9b6ce982afb6c'}
+  section .edata: same=True {'same': True, 'rawsize_a': 5632, 'rawsize_b': 5632, 'sha256_a': '5e52a9a3cc88ac74ef4022b0c6a636bf862f77a130785c1d9a98819fca1f5a1c', 'sha256_b': '5e52a9a3cc88ac74ef4022b0c6a636bf862f77a130785c1d9a98819fca1f5a1c'}
+  section .idata: same=True {'same': True, 'rawsize_a': 9216, 'rawsize_b': 9216, 'sha256_a': '0d720c945e787f3d3745405294f1b638ef503e149cd5149d83aae121c9a00f9a', 'sha256_b': '0d720c945e787f3d3745405294f1b638ef503e149cd5149d83aae121c9a00f9a'}
+  section .pdata: same=True {'same': True, 'rawsize_a': 1024, 'rawsize_b': 1024, 'sha256_a': 'c350056c2045c36c487321341362432a98dc85db9a6f1f001a23431712fee73d', 'sha256_b': 'c350056c2045c36c487321341362432a98dc85db9a6f1f001a23431712fee73d'}
+  section .rdata: same=True {'same': True, 'rawsize_a': 512, 'rawsize_b': 512, 'sha256_a': '1c446f1ac9f310bc7365c3cc10172728ccb5c82d3485cd669d27faa0ae146533', 'sha256_b': '1c446f1ac9f310bc7365c3cc10172728ccb5c82d3485cd669d27faa0ae146533'}
+  section .reloc: same=True {'same': True, 'rawsize_a': 1536, 'rawsize_b': 1536, 'sha256_a': 'e72c7f1fe1ede1215c9fddfe3da0344631f46640e2cbe4b8e131a18fe9434bd3', 'sha256_b': 'e72c7f1fe1ede1215c9fddfe3da0344631f46640e2cbe4b8e131a18fe9434bd3'}
+  section .rsrc: same=False {'same': False, 'rawsize_a': 512, 'rawsize_b': 512, 'sha256_a': '06c27ddd27ce9a1a7e809c63fc7ce82b543ce73a2bf73d63131eaa8f32f4e1d2', 'sha256_b': 'c732f2eb250ffa2192c4f079e84e4bb1ae7dd7cc7cbef47c8b8b637ff815927c'}
+  section .text: same=True {'same': True, 'rawsize_a': 21504, 'rawsize_b': 21504, 'sha256_a': '35dccadd4951b42d5abb5756cc3964ed533f44eab5cc289cd3aec5ebe883f58e', 'sha256_b': '35dccadd4951b42d5abb5756cc3964ed533f44eab5cc289cd3aec5ebe883f58e'}
+RESULT OK

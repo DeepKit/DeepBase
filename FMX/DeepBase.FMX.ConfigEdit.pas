@@ -49,7 +49,8 @@ type
     procedure SetConfigKey(const Value: string);
     procedure LoadValue;
     procedure DoChangeTracking(Sender: TObject);
-    procedure DoExit(Sender: TObject);
+    // Why: W1010 — name must not collide with TPresentedControl.DoExit.
+    procedure HandleAutoSaveExit(Sender: TObject);
     
   protected
     procedure Loaded; override;
@@ -109,7 +110,8 @@ type
     procedure SetConfigKey(const Value: string);
     procedure LoadValue;
     procedure DoChangeTracking(Sender: TObject);
-    procedure DoExit(Sender: TObject);
+    // Why: W1010 — name must not collide with TPresentedControl.DoExit.
+    procedure HandleAutoSaveExit(Sender: TObject);
     
   protected
     procedure Loaded; override;
@@ -146,7 +148,8 @@ type
     
     procedure SetConfigKey(const Value: string);
     procedure LoadValue;
-    procedure DoSwitch(Sender: TObject);
+    // Why: W1010 — name must not collide with TCustomSwitch.DoSwitch.
+    procedure HandleAutoSaveSwitch(Sender: TObject);
     
   protected
     procedure Loaded; override;
@@ -182,7 +185,7 @@ begin
   FLoaded := False;
   
   OnChangeTracking := DoChangeTracking;
-  OnExit := DoExit;
+  OnExit := HandleAutoSaveExit;
 end;
 
 procedure TFMXConfigEdit.Loaded;
@@ -243,7 +246,7 @@ begin
     SaveValue;
 end;
 
-procedure TFMXConfigEdit.DoExit(Sender: TObject);
+procedure TFMXConfigEdit.HandleAutoSaveExit(Sender: TObject);
 begin
   if FAutoSaveMode = asmOnExit then
     SaveValue;
@@ -262,7 +265,7 @@ begin
   FIsInteger := True;
   
   OnChange := DoChangeTracking;
-  OnExit := DoExit;
+  OnExit := HandleAutoSaveExit;
 end;
 
 procedure TFMXConfigSpinBox.Loaded;
@@ -331,7 +334,7 @@ begin
     SaveValue;
 end;
 
-procedure TFMXConfigSpinBox.DoExit(Sender: TObject);
+procedure TFMXConfigSpinBox.HandleAutoSaveExit(Sender: TObject);
 begin
   if FAutoSaveMode = asmOnExit then
     SaveValue;
@@ -348,7 +351,7 @@ begin
   FOriginalValue := False;
   FLoaded := False;
   
-  OnSwitch := DoSwitch;
+  OnSwitch := HandleAutoSaveSwitch;
 end;
 
 procedure TFMXConfigSwitch.Loaded;
@@ -403,7 +406,7 @@ begin
   IsChecked := FOriginalValue;
 end;
 
-procedure TFMXConfigSwitch.DoSwitch(Sender: TObject);
+procedure TFMXConfigSwitch.HandleAutoSaveSwitch(Sender: TObject);
 begin
   if FAutoSaveMode = asmOnChange then
     SaveValue;

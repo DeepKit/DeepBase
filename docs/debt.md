@@ -251,7 +251,8 @@
 - **构成**（`CodeReview\20261201-WO-20261130-007-HB-证据\r1-build-all.log`）：W1033×22（包隐式导入）、W1050×5、W1073×5、W1024×2、W1035×2。样本含 `WindowMonitor`/`UIA.Engine`/`DeepBasePlatform.dpk` 隐式导入 / DeepAxis 外部单元等。
 - **B7/B8 状态**：日志对 `EStackOverflow` / `RenderInfra` 有符号比较 **0 命中**；二者已消。
 - **范围**：007-R1 只修包边界与点名两条 Warning，不扫库清 W1033 族。若 DeepPulse 001 的「严格 0 Warning」与本仓 package gate allowlist 不一致，另开清 Warning 单，不夹带本返修。
-- **状态**：OPEN。
+- **结论文（012 P5）**：唯一根因已清；`build_packages_win64.ps1 -Profile All` → `error=0 warning=0`；门禁改为 warning>0 即 FAIL。指针：`CodeReview\20261202-WO-20261202-012-HB-证据\_p5_warnings.md`。
+- **状态**：CLOSED（WO-20261202-012）。
 
 ## DEBT-20261201-MASTER-001 全量 Unit 套件挂死，无法充当提交门禁
 
@@ -297,12 +298,17 @@
 ## DEBT-20261202-011-002 全量进程句柄增长 +3~6 未归因
 
 - **发现**：非 CI 全量下 `GetProcessHandleCount` 相邻采样增长 3~6（010-R1：1121→1125；011：1109→1115），与 WakeWord 无关（其自有事件句柄 Start=2 / Stop=0）。
-- **范围**：来源未定位，猜测为 SAPI/COM 异步拆除或其它用例的残留；未做句柄类型归因。
-- **指针**：`CodeReview\20261202-WO-20261202-011-HB-证据\_full_unit_noci_run2_fail_wakeword.log`。
-- **状态**：OPEN。
+- **结论文（012）**：全量 DiagnosticLogger 曲线 `samples=5461 start=201 end=1016 net=+815`，`delta_neg=42 max_down=-140`，抬升集中在可命名用例一次性峰（ThreadPool/FMX Dialog/Speech PBT 等）→ **BOUNDED_ONE_SHOT_OR_MIXED**，非单调泄漏，不改公共 API。
+- **指针**：`CodeReview\20261202-WO-20261202-012-HB-证据\_handle_judgment.md`；`_handle_curve_summary.txt`。
+- **状态**：CLOSED（WO-20261202-012）。
 
-## DEBT-20261202-011-001 Regression R7P4Probe.bpl 入库未签名
+## DEBT-20261202-011-001 Regression R7P4Probe.bpl 过期风险与「签名挂死」线索
 
-- **发现**：`Tests\Regression\R7P4Probe.bpl` 在仓内且无签名资产；MASTER-001 原始「插件签名挂死」线索未证实（009）。
-- **范围**：签名门禁/探针 BPL 资产策略，非本单 Unit 门禁阻断。
-- **状态**：OPEN。
+- **发现**：`Tests\Regression\R7P4Probe.bpl` 静态链入 `DeepBase.Plugin`/`Types`；仓内二进制可静默过期。MASTER-001「插件签名挂死」此前无计时数据。
+- **结论文（012 / C1）**：
+  - 过期守卫：`Scripts\check_r7p4probe_fixture.py`（重建比对 CODE/.text，已挂 `run_tests.ps1`）；当前 HEAD `.text` 一致。
+  - 签名计时：未签名/缺失路径 max≤1ms；已签名系统二进制进程内首次 VERIFY≈2.7s（热路径≈10ms），为 cryptsvc 一次性热身，**不构成挂死**。线索不成立。不改产品代码。
+- **指针**：`CodeReview\20261202-WO-20261202-012-HB-证据\_r7p4_compare.txt`；`_signature_timing_summary.txt`；`_p1_signature_stop.md`；C1 裁定。
+- **已知现象（最低优先级，不修）**：已签名二进制冷启动首次 VERIFY≈2.7s — `docs\debt.md` 本条附带说明。
+- **状态**：CLOSED（WO-20261202-012）。
+

@@ -1,0 +1,18 @@
+samples=2484
+start=201 end=557 net=356
+delta_pos=31 delta_neg=7 delta_zero=2445
+max_up=182 max_down=-30
+verdict=BOUNDED_ONE_SHOT_OR_MIXED
+top_growth_points:
+  seq=2188 delta=182 count=549 name=Test.DeepBase.FMX.HB.Dialogs.TTestFmxHbDialogs.Test_FMX_Dialog_Execute_OkPath
+  seq=30 delta=85 count=286 name=Test.DeepBase.A13TimeFraming.TA13TimeFramingTests.P3_RealTransportAgainstTruthfulServer_IsTrusted
+  seq=184 delta=28 count=341 name=Test.DeepBase.Browser.Async.TBrowserAsyncTests.Test_AsyncPattern_TTaskRun_TThreadQueue
+  seq=1340 delta=23 count=354 name=Test.DeepBase.DB.ConnectionPool.PBT.TConnectionPoolPropertyTests.Property15_NoLostWakeupUnderContention
+  seq=75 delta=18 count=309 name=Test.DeepBase.Authorization.TTestAuthorizationPG.Test_PG_DeleteRole_RemovesAssignmentsInTransaction
+  seq=203 delta=9 count=348 name=Test.DeepBase.Browser.CDPSession.Impl.TTestCDPSessionImpl.TestContract_ConnectToBrowser_AlwaysFalse_SkeletonNotFunctional
+  seq=1112 delta=8 count=365 name=Test.DeepBase.ConfigRegistrarDefaultMode.TTestConfigRegistrarDefaultModeA214.Test_FreshStore_DefaultsToEnforce
+  seq=2366 delta=5 count=555 name=Test.DeepBase.FormState.TTestDeepBaseFormState.Test_SaveFormState_Basic
+  seq=31 delta=4 count=290 name=Test.DeepBase.A13TimeFraming.TA13TimeFramingTests.P4_RewindSmallerThanUtcOffset_IsDetected
+  seq=1482 delta=4 count=360 name=Test.DeepBase.DB.Upsert.PBT.TUpsertPropertyTests.Property20_ConcurrentUpsertProducesExactlyOneRow
+  seq=1927 delta=4 count=366 name=Test.DeepBase.EHAI.Conformance.TTestHbSurfaceVectorsTierB.Test_HBV001_FreeInputTextEntry_OwnsKeyboard_ShortcutSuspension
+  seq=255 delta=3 count=353 name=Test.DeepBase.Browser.Recovery.Integration.TRecoveryIntegrationTests.Test_DoRecovery_FactoryAttempted_Success

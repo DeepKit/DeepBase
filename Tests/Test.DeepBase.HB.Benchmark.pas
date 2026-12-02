@@ -457,9 +457,11 @@ begin
     Def.Tokens := Base;
     // Vary Primary only — keep Surface/Ink WCAG AA so a leaked registry entry
     // cannot poison Test_WCAG_AA_Contrast_All_BuiltInThemes.
+    // Why: W1024 — keep color channel math in Cardinal.
     Def.Tokens.Primary := (Def.Tokens.Primary and $FF000000) or
-      ((($80 + I * 7) and $FF) shl 16) or ((($60 + I * 5) and $FF) shl 8) or
-      (($20 + I * 3) and $FF);
+      (Cardinal(($80 + I * 7) and $FF) shl 16) or
+      (Cardinal(($60 + I * 5) and $FF) shl 8) or
+      Cardinal(($20 + I * 3) and $FF);
     THbTheme.RegisterTheme(Def);
   end;
 end;

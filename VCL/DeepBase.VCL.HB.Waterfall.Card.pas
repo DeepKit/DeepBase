@@ -175,7 +175,9 @@ begin
   R := Round(((ABase shr 16) and $FF) * Inv + ((AOverlay shr 16) and $FF) * W);
   G := Round(((ABase shr 8) and $FF) * Inv + ((AOverlay shr 8) and $FF) * W);
   B := Round((ABase and $FF) * Inv + (AOverlay and $FF) * W);
-  Result := ($FF shl 24) or (Cardinal(R) shl 16) or (Cardinal(G) shl 8) or Cardinal(B);
+  // Why: W1024 — `$FF shl 24` is signed Integer shift; widen to Cardinal first.
+  Result := (Cardinal($FF) shl 24) or (Cardinal(R) shl 16) or
+    (Cardinal(G) shl 8) or Cardinal(B);
 end;
 
 class function THbWaterfallRowVisual.DefaultFor(ADepth: Integer;

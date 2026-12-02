@@ -207,7 +207,8 @@ end;
 procedure TWindowMonitor.HandleForegroundChange(hwnd: HWND);
 begin
   var NowTick := GetTickCount64;
-  if (NowTick - FLastCallbackTime < 200) then
+  // Why: W1073 — compare UInt64 delta to unsigned literal, not signed Integer 200.
+  if (NowTick - UInt64(FLastCallbackTime) < UInt64(200)) then
   begin
     var QuickProc := GetProcessNameFromHWND(hwnd);
     if SameText(QuickProc, FLastForegroundProc) then

@@ -98,6 +98,10 @@ run_tests.bat             :: 编译并运行 Unit 测试（按 Category 排除 D
 
 若 `BDS` 环境变量未设置，脚本回落到 `D:\Program Files (x86)\Embarcadero\Studio\37.0`（Delphi 13.1 Florence）。被 `contract/consumer-contract.json` 标记为 stable 的单元名含点号（`A.B.C`），消费者抓引用的正则须支持 `[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+`。
 
+### IDE / VS Code
+
+团队共享的 Cursor/VS Code 工作区设置见 [`.vscode/settings.json`](.vscode/settings.json)（当前仅 `git.ignoreLimitWarning`，避免本仓大 ignored 树触发 Git 警告弹窗）。个人偏好勿写入该文件。
+
 ### 1. 安装�?
 
 1. 基础能力：编�?`DeepBaseCore.dpk`
