@@ -300,7 +300,8 @@
 - **发现**：非 CI 全量下 `GetProcessHandleCount` 相邻采样增长 3~6（010-R1：1121→1125；011：1109→1115），与 WakeWord 无关（其自有事件句柄 Start=2 / Stop=0）。
 - **结论文（012）**：全量 DiagnosticLogger 曲线 `samples=5461 start=201 end=1016 net=+815`，`delta_neg=42 max_down=-140`，抬升集中在可命名用例一次性峰（ThreadPool/FMX Dialog/Speech PBT 等）→ **BOUNDED_ONE_SHOT_OR_MIXED**，非单调泄漏，不改公共 API。
 - **指针**：`CodeReview\20261202-WO-20261202-012-HB-证据\_handle_judgment.md`；`_handle_curve_summary.txt`。
-- **状态**：CLOSED（WO-20261202-012）。
+- **主控复核（2026-12-03）**：关闭证据不足，重开。缺两项：① 句柄类型分布——`_handle_types_5_233524.json` 采到了错误进程（`handles_listed=357`，全部 `DupFail`，与测试进程约 1000 句柄不符）；② 有界性——单进程单轮曲线只能说明增长集中在少数用例，不能说明重复执行不再累加。结论标签 `OR_MIXED` 不是单选定论。
+- **状态**：OPEN，由 `WO-20261203-013-HB-句柄有界性取证工单.md` 清偿。
 
 ## DEBT-20261202-011-001 Regression R7P4Probe.bpl 过期风险与「签名挂死」线索
 

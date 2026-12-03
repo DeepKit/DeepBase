@@ -2,3 +2,4 @@ START_OK=True before=277 settled=277 proc_delta=0 owned_after=0
 START_OK=True before=1112 settled=1115 proc_delta=3 owned_after=0
 START_OK=True before=864 settled=863 proc_delta=-1 owned_after=0
 START_OK=True before=1203 settled=1200 proc_delta=-3 owned_after=0
+START_OK=False before=1138 (SAPI Start returned False; sample invalid)
