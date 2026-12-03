@@ -124,6 +124,22 @@ type
   TPluginErrorEvent = procedure(Sender: TObject; const Args: TPluginErrorEventArgs) of object;
   TPluginMenuClickEvent = procedure(Sender: TObject; const MenuItemID: string) of object;
   TPluginToolbarClickEvent = procedure(Sender: TObject; const ToolbarItemID: string) of object;
+  TPluginStateChangedEvent = procedure(Sender: TObject; const PluginID: TGUID;
+    OldState, NewState: TPluginState) of object;
+
+  /// <summary>How a plugin enters the process (external BPL vs statically linked).</summary>
+  TPluginLoadKind = (plkExternalBpl, plkBuiltin);
+
+  /// <summary>Full descriptor for UI / host inventory (does not alter TPluginInfo layout).</summary>
+  TPluginDescriptor = record
+    Info: TPluginInfo;
+    LoadKind: TPluginLoadKind;
+    State: TPluginState;
+    Enabled: Boolean;
+    DefaultEnabled: Boolean;
+    SourcePath: string;   // BPL path; empty for builtin
+    LastError: string;
+  end;
   
   /// <summary>
   /// Base plugin interface - all plugins must implement this.
@@ -230,6 +246,15 @@ type
   IDeepBasePluginContextAware = interface
     ['{B5C6D7E8-F9A0-4B1C-2D3E-4F5A6B7C8D9E}']
     procedure SetContext(const AContext: IDeepBasePluginContext);
+  end;
+
+  /// <summary>
+  /// Optional: resolve host services registered on the plugin manager.
+  /// New GUID — negotiated via Supports on the context object.
+  /// </summary>
+  IDeepBasePluginServiceProvider = interface
+    ['{C6D7E8F9-A0B1-4C2D-3E4F-5A6B7C8D9E0F}']
+    function TryGetService(const AServiceId: string; out AService: IInterface): Boolean;
   end;
   
   /// <summary>

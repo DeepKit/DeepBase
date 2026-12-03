@@ -99,9 +99,9 @@ begin
   if Context <> nil then
     Context.Log('Sample Plugin initializing...', 1);
   
-  // Load saved counter from config
+  // Load saved counter from scoped plugin config (relative key -> Plugin.<ID>.Counter)
   if Context <> nil then
-    FCounter := StrToIntDef(Context.GetConfig('SamplePlugin.Counter', '0'), 0);
+    FCounter := StrToIntDef(Context.GetConfig('Counter', '0'), 0);
   
   Result := True;
   
@@ -114,7 +114,7 @@ begin
   // Save counter to config
   if Context <> nil then
   begin
-    Context.SetConfig('SamplePlugin.Counter', IntToStr(FCounter));
+    Context.SetConfig('Counter', IntToStr(FCounter));
     Context.Log('Sample Plugin finalizing...', 1);
   end;
   
@@ -226,13 +226,12 @@ end;
 
 procedure TSamplePlugin.OnConfigChanged(const Key, OldValue, NewValue: string);
 begin
-  // Only log non-plugin config changes to avoid recursion
-  if not Key.StartsWith('SamplePlugin.') then
-  begin
-    if Context <> nil then
-      Context.Log(Format('Sample Plugin: Config %s changed from "%s" to "%s"', 
-        [Key, OldValue, NewValue]), 0);
-  end;
+  // Ignore own plugin-scoped keys to avoid recursion noise
+  if Key.StartsWith('Plugin.', True) then
+    Exit;
+  if Context <> nil then
+    Context.Log(Format('Sample Plugin: Config %s changed from "%s" to "%s"',
+      [Key, OldValue, NewValue]), 0);
 end;
 
 end.

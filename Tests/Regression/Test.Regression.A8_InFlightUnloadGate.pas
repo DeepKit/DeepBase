@@ -133,10 +133,19 @@ var
 begin
   Mgr := TDeepBasePluginManager.Create(FPluginsDir, nil);
   try
+    Assert.IsTrue(Mgr.RegisterBuiltinPluginFactory(FIdA, MakeFactory(FIdA, 'A')));
+    Assert.IsTrue(Mgr.EnablePlugin(FIdA));
     Assert.AreEqual(0, Mgr.InFlightCount);
-    Assert.IsFalse(Mgr.AcquirePluginCall(FIdA), 'Inactive plugin must refuse Acquire');
+    Assert.IsTrue(Mgr.AcquirePluginCall(FIdA));
+    Assert.IsTrue(Mgr.AcquirePluginCall(FIdA));
+    Assert.IsTrue(Mgr.AcquirePluginCall(FIdA));
+    Assert.AreEqual(3, Mgr.InFlightCount);
+    Mgr.ReleasePluginCall(FIdA);
+    Assert.AreEqual(2, Mgr.InFlightCount);
+    Mgr.ReleasePluginCall(FIdA);
+    Mgr.ReleasePluginCall(FIdA);
+    Assert.AreEqual(0, Mgr.InFlightCount);
     Assert.IsFalse(Mgr.AcquirePluginCall(FIdB), 'Unknown plugin must refuse Acquire');
-    Assert.AreEqual(0, Mgr.InFlightCount);
   finally
     Mgr.Free;
   end;
@@ -145,12 +154,24 @@ end;
 procedure TA8_InFlightUnloadGateTest.Test_WaitForDrain_Timeout_WhenCallsPending;
 var
   Mgr: TDeepBasePluginManager;
+  Raised: Boolean;
 begin
   Mgr := TDeepBasePluginManager.Create(FPluginsDir, nil);
   try
     Mgr.UnloadTimeoutMS := 50;
-    Assert.IsFalse(Mgr.AcquirePluginCall(FIdA));
-    Assert.AreEqual(0, Mgr.InFlightCount);
+    Assert.IsTrue(Mgr.RegisterBuiltinPluginFactory(FIdA, MakeFactory(FIdA, 'A')));
+    Assert.IsTrue(Mgr.EnablePlugin(FIdA));
+    Assert.IsTrue(Mgr.AcquirePluginCall(FIdA));
+    Raised := False;
+    try
+      Mgr.DisablePlugin(FIdA);
+    except
+      on E: EPluginInUse do
+        Raised := True;
+    end;
+    Assert.IsTrue(Raised, 'Pending in-flight must raise EPluginInUse');
+    Assert.AreEqual(psActive, Mgr.GetPluginState(FIdA));
+    Mgr.ReleasePluginCall(FIdA);
   finally
     Mgr.Free;
   end;

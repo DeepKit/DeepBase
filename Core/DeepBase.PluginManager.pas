@@ -31,7 +31,7 @@ const
 
 type
   /// <summary>
-  /// Internal record to track a loaded plugin
+  /// Internal record to track a registered / loaded plugin
   /// </summary>
   TLoadedPlugin = record
     Plugin: IDeepBasePlugin;
@@ -39,8 +39,12 @@ type
     BPLPath: string;
     PackageHandle: HMODULE;
     LoadOrder: Integer;
+    LoadKind: TPluginLoadKind;
     State: TPluginState;
+    Enabled: Boolean;
+    DefaultEnabled: Boolean;
     LastError: string;
+    Factory: TFunc<IDeepBasePlugin>;
   end;
   
   // Callback types for plugin context
@@ -48,24 +52,38 @@ type
   TPluginSetConfigProc = reference to procedure(const Key, Value: string);
   TPluginTranslateFunc = reference to function(const Text: string): string;
   TPluginLogProc = reference to procedure(const Msg: string; Level: Integer);
+  TPluginTryGetServiceFunc = reference to function(const AServiceId: string;
+    out AService: IInterface): Boolean;
   
   /// <summary>
   /// Plugin context implementation providing access to framework services
   /// </summary>
-  TPluginContext = class(TInterfacedObject, IDeepBasePluginContext)
+  TPluginContext = class(TInterfacedObject, IDeepBasePluginContext, IDeepBasePluginServiceProvider)
   private
     FGetConfigFunc: TPluginGetConfigFunc;
     FSetConfigProc: TPluginSetConfigProc;
     FTranslateFunc: TPluginTranslateFunc;
     FLogProc: TPluginLogProc;
+    FTryGetServiceFunc: TPluginTryGetServiceFunc;
     FRootPath: string;
+    FPluginID: TGUID;
+    FHasPluginScope: Boolean;
+    function ScopedPrefix: string;
   public
     constructor Create(
       AGetConfigFunc: TPluginGetConfigFunc;
       ASetConfigProc: TPluginSetConfigProc;
       ATranslateFunc: TPluginTranslateFunc;
       ALogProc: TPluginLogProc;
-      const ARootPath: string);
+      const ARootPath: string); overload;
+    constructor Create(
+      AGetConfigFunc: TPluginGetConfigFunc;
+      ASetConfigProc: TPluginSetConfigProc;
+      ATranslateFunc: TPluginTranslateFunc;
+      ALogProc: TPluginLogProc;
+      const ARootPath: string;
+      const APluginID: TGUID;
+      ATryGetService: TPluginTryGetServiceFunc); overload;
     
     // IDeepBasePluginContext implementation
     function GetConfig(const Key: string; const Default: string = ''): string;
@@ -74,6 +92,8 @@ type
     procedure Log(const Message: string; Level: Integer = 1);
     function GetRootPath: string;
     function GetPluginDataPath(const PluginID: TGUID): string;
+    // IDeepBasePluginServiceProvider
+    function TryGetService(const AServiceId: string; out AService: IInterface): Boolean;
   end;
 
   /// <summary>
@@ -94,12 +114,14 @@ type
   private
     FPlugins: TDictionary<TGUID, TLoadedPlugin>;
     FLoadOrder: TList<TGUID>;
+    FBuiltinOrder: TList<TGUID>;
     FPluginsDir: string;
     FContext: IDeepBasePluginContext;
     FLock: TObject;
     FNextLoadOrder: Integer;
-    { Per-PluginID in-flight call counts (A8 / WO-014 P0). }
+    { Per-PluginID in-flight call counts (A8 / WO-014). }
     FInFlight: TDictionary<TGUID, Integer>;
+    FHostServices: TDictionary<string, IInterface>;
     FUnloadTimeoutMS: Cardinal;
     FOwnerThreadId: TThreadID;
     FDrainEvent: TEvent;
@@ -108,6 +130,7 @@ type
     FOnPluginLoaded: TPluginLoadedEvent;
     FOnPluginUnloaded: TPluginUnloadedEvent;
     FOnPluginError: TPluginErrorEvent;
+    FOnPluginStateChanged: TPluginStateChangedEvent;
     
     // Internal methods
     function LoadBPL(const Path: string): HMODULE;
@@ -118,18 +141,25 @@ type
     procedure FirePluginLoaded(const Info: TPluginInfo);
     procedure FirePluginUnloaded(const PluginID: TGUID);
     procedure FirePluginError(const PluginID: TGUID; const PluginName, ErrorMsg: string; IsFatal: Boolean);
+    procedure FirePluginStateChanged(const PluginID: TGUID; OldState, NewState: TPluginState);
     function IsValidPluginPath(const Path: string): Boolean;
     function VerifyPluginSignature(const Path: string; out ATrustStatus: Longint): Boolean;
-    function GetPluginEnabledSetting(const PluginID: TGUID): Boolean;
+    function GetPluginEnabledSetting(const PluginID: TGUID;
+      ADefaultEnabled: Boolean = True): Boolean;
     procedure SetPluginEnabledSetting(const PluginID: TGUID; Enabled: Boolean);
     function SnapshotLoadedPlugins: TArray<TLoadedPluginData>;
     function WaitForInFlightDrain(const PluginID: TGUID): Boolean;
     function GetInFlightCount: Integer;
     function GetInFlightFor(const PluginID: TGUID): Integer;
+    function CreateScopedContext(const APluginID: TGUID): IDeepBasePluginContext;
     function ActivatePluginInstance(const APlugin: IDeepBasePlugin;
-      const AInfo: TPluginInfo; const ASourcePath: string;
-      APackageHandle: HMODULE; out AErrorMsg: string): Boolean;
-    function DeactivatePlugin(const PluginID: TGUID): Boolean;
+      const AInfo: TPluginInfo; ALoadKind: TPluginLoadKind;
+      const ASourcePath: string; APackageHandle: HMODULE;
+      const APriorState: TPluginState; APersistEnabled: Boolean;
+      out AErrorMsg: string): Boolean;
+    function DeactivatePlugin(const PluginID: TGUID; ARemoveExternalEntry: Boolean;
+      APersistDisabled: Boolean = False): Boolean;
+    function TryGetHostServiceLocked(const AServiceId: string; out AService: IInterface): Boolean;
     procedure EnsureOwnerThread;
     
   public
@@ -138,22 +168,43 @@ type
     
     /// <summary>Synchronous, owner-thread only (VCL/FMX = main thread; raises EInvalidOperation on other threads). Loads a signed external BPL. Plugin Initialize must not long-block.</summary>
     function LoadPlugin(const BPLPath: string): Boolean;
-    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Unloads by ID. Plugin Finalize must not long-block.</summary>
+    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Unloads by ID (external BPL or builtin). Plugin Finalize must not long-block.</summary>
     function UnloadPlugin(const PluginID: TGUID): Boolean;
-    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Loads all BPLs in PluginsDir.</summary>
+    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Activates enabled builtins (registration order) then external BPLs.</summary>
     procedure LoadAllPlugins;
-    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Unloads all plugins in reverse load order.</summary>
+    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Deactivates all plugins in reverse load order.</summary>
     procedure UnloadAllPlugins;
     /// <summary>Thread-safe read-only query. Hosts must not hold returned reference across calls.</summary>
     function GetPlugin(const PluginID: TGUID): IDeepBasePlugin;
     /// <summary>Thread-safe read-only query of currently active plugins.</summary>
     function GetLoadedPlugins: TArray<TPluginInfo>;
+    /// <summary>Thread-safe read-only inventory of all registered/known plugins across all states.</summary>
+    function GetAllPlugins: TArray<TPluginDescriptor>;
+    /// <summary>Thread-safe read-only query of plugin lifecycle state.</summary>
+    function GetPluginState(const PluginID: TGUID): TPluginState;
     /// <summary>Thread-safe read-only query; True only when psActive.</summary>
     function IsPluginLoaded(const PluginID: TGUID): Boolean;
     /// <summary>Thread-safe read-only count of active plugins.</summary>
     function PluginCount: Integer;
+    /// <summary>Synchronous, owner-thread only (delegates to EnablePlugin / DisablePlugin).</summary>
     procedure SetPluginEnabled(const PluginID: TGUID; Enabled: Boolean);
+    /// <summary>Thread-safe read-only query of persisted/default enabled flag.</summary>
     function IsPluginEnabled(const PluginID: TGUID): Boolean;
+    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Hot-enable; config written only after success. Plugin Initialize must not long-block.</summary>
+    function EnablePlugin(const PluginID: TGUID): Boolean;
+    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Hot-disable; config written only after success. Plugin Finalize must not long-block.</summary>
+    function DisablePlugin(const PluginID: TGUID): Boolean;
+    /// <summary>
+    /// Synchronous, owner-thread only (raises EInvalidOperation on other threads).
+    /// Probes factory once for metadata then discards — plugin constructors must
+    /// have no side effects (threads/timers/hooks belong in Initialize).
+    /// </summary>
+    function RegisterBuiltinPluginFactory(const APluginID: TGUID;
+      const AFactory: TFunc<IDeepBasePlugin>; ADefaultEnabled: Boolean = True): Boolean;
+    /// <summary>Thread-safe host service registration resolved via IDeepBasePluginServiceProvider.</summary>
+    procedure RegisterHostService(const AServiceId: string; const AService: IInterface);
+    /// <summary>Thread-safe host service removal.</summary>
+    procedure UnregisterHostService(const AServiceId: string);
     procedure NotifyLanguageChanged(const NewLanguage: string);
     procedure NotifyThemeChanged(const NewTheme: string);
     procedure NotifyConfigChanged(const Key, OldValue, NewValue: string);
@@ -171,6 +222,7 @@ type
     property OnPluginLoaded: TPluginLoadedEvent read FOnPluginLoaded write FOnPluginLoaded;
     property OnPluginUnloaded: TPluginUnloadedEvent read FOnPluginUnloaded write FOnPluginUnloaded;
     property OnPluginError: TPluginErrorEvent read FOnPluginError write FOnPluginError;
+    property OnPluginStateChanged: TPluginStateChangedEvent read FOnPluginStateChanged write FOnPluginStateChanged;
   end;
 
   /// <summary>
@@ -292,15 +344,58 @@ begin
   FSetConfigProc := ASetConfigProc;
   FTranslateFunc := ATranslateFunc;
   FLogProc := ALogProc;
+  FTryGetServiceFunc := nil;
   FRootPath := ARootPath;
+  FPluginID := TGUID.Empty;
+  FHasPluginScope := False;
+end;
+
+constructor TPluginContext.Create(
+  AGetConfigFunc: TPluginGetConfigFunc;
+  ASetConfigProc: TPluginSetConfigProc;
+  ATranslateFunc: TPluginTranslateFunc;
+  ALogProc: TPluginLogProc;
+  const ARootPath: string;
+  const APluginID: TGUID;
+  ATryGetService: TPluginTryGetServiceFunc);
+begin
+  Create(AGetConfigFunc, ASetConfigProc, ATranslateFunc, ALogProc, ARootPath);
+  FPluginID := APluginID;
+  FHasPluginScope := True;
+  FTryGetServiceFunc := ATryGetService;
+end;
+
+function TPluginContext.ScopedPrefix: string;
+begin
+  Result := PLUGIN_CONFIG_PREFIX + GUIDToShortString(FPluginID) + '.';
 end;
 
 function TPluginContext.GetConfig(const Key: string; const Default: string): string;
 var
-  NormalizedKey: string;
+  NormalizedKey, ScopedKey: string;
 begin
   if not Assigned(FGetConfigFunc) then
     Exit(Default);
+
+  if FHasPluginScope then
+  begin
+    if Key.StartsWith(PLUGIN_CONFIG_PREFIX, True) then
+      ScopedKey := Key
+    else
+      ScopedKey := ScopedPrefix + Key;
+    Result := FGetConfigFunc(ScopedKey, Default);
+    // Fallback to legacy bare / unscoped key for non-sensitive reads only.
+    if (Result = Default) and (not IsSecurityConfigKey(ScopedKey)) then
+    begin
+      Result := FGetConfigFunc(Key, Default);
+      if (Result = Default) and (Key <> '') and (not Key.Contains('.')) then
+      begin
+        NormalizedKey := PLUGIN_CONFIG_PREFIX + Key;
+        Result := FGetConfigFunc(NormalizedKey, Default);
+      end;
+    end;
+    Exit;
+  end;
 
   Result := FGetConfigFunc(Key, Default);
   if (Result = Default) and (Key <> '') and (not Key.Contains('.')) then
@@ -312,9 +407,27 @@ end;
 
 procedure TPluginContext.SetConfig(const Key, Value: string);
 var
-  NormalizedKey: string;
+  NormalizedKey, Prefix: string;
 begin
-  NormalizedKey := NormalizePluginConfigKey(Key);
+  if FHasPluginScope then
+  begin
+    Prefix := ScopedPrefix;
+    if Key.StartsWith(PLUGIN_CONFIG_PREFIX, True) then
+    begin
+      if not Key.StartsWith(Prefix, True) then
+        raise EInvalidOpException.CreateFmt(
+          'Plugin cannot write another plugin''s configuration: %s', [Key]);
+      NormalizedKey := Key;
+    end
+    else
+      NormalizedKey := Prefix + Key;
+
+    if SameText(Key, 'Enabled') or NormalizedKey.EndsWith('.Enabled', True) then
+      raise EInvalidOpException.CreateFmt(
+        'Plugin cannot modify enable/disable control key: %s', [Key]);
+  end
+  else
+    NormalizedKey := NormalizePluginConfigKey(Key);
 
   if IsSecurityConfigKey(NormalizedKey) then
     raise EInvalidOpException.CreateFmt(
@@ -353,6 +466,15 @@ begin
     TDirectory.CreateDirectory(Result);
 end;
 
+function TPluginContext.TryGetService(const AServiceId: string; out AService: IInterface): Boolean;
+begin
+  AService := nil;
+  if Assigned(FTryGetServiceFunc) then
+    Result := FTryGetServiceFunc(AServiceId, AService)
+  else
+    Result := False;
+end;
+
 { TDeepBasePluginManager }
 
 constructor TDeepBasePluginManager.Create(const APluginsDir: string; 
@@ -361,7 +483,9 @@ begin
   inherited Create;
   FPlugins := TDictionary<TGUID, TLoadedPlugin>.Create;
   FLoadOrder := TList<TGUID>.Create;
+  FBuiltinOrder := TList<TGUID>.Create;
   FInFlight := TDictionary<TGUID, Integer>.Create;
+  FHostServices := TDictionary<string, IInterface>.Create;
   FPluginsDir := APluginsDir;
   FContext := AContext;
   FLock := TObject.Create;
@@ -375,7 +499,9 @@ destructor TDeepBasePluginManager.Destroy;
 begin
   UnloadAllPlugins;
   FreeAndNil(FDrainEvent);
+  FreeAndNil(FHostServices);
   FreeAndNil(FInFlight);
+  FreeAndNil(FBuiltinOrder);
   FreeAndNil(FLoadOrder);
   FreeAndNil(FPlugins);
   FreeAndNil(FLock);
@@ -457,6 +583,13 @@ begin
     if not IsPluginLoaded(DepID) then
       Exit(False);
   end;
+end;
+
+procedure TDeepBasePluginManager.FirePluginStateChanged(const PluginID: TGUID;
+  OldState, NewState: TPluginState);
+begin
+  if Assigned(FOnPluginStateChanged) and (OldState <> NewState) then
+    FOnPluginStateChanged(Self, PluginID, OldState, NewState);
 end;
 
 function TDeepBasePluginManager.CheckVersionCompatibility(const MinVersion: string): Boolean;
@@ -626,15 +759,73 @@ begin
   Result := True;
 end;
 
-function TDeepBasePluginManager.GetPluginEnabledSetting(const PluginID: TGUID): Boolean;
+function TDeepBasePluginManager.TryGetHostServiceLocked(const AServiceId: string;
+  out AService: IInterface): Boolean;
+begin
+  Result := FHostServices.TryGetValue(AServiceId, AService);
+end;
+
+function TDeepBasePluginManager.CreateScopedContext(const APluginID: TGUID): IDeepBasePluginContext;
+var
+  Host: IDeepBasePluginContext;
+  Root: string;
+begin
+  Host := FContext;
+  if Assigned(Host) then
+    Root := Host.GetRootPath
+  else
+    Root := '';
+
+  Result := TPluginContext.Create(
+    function(const Key, Default: string): string
+    begin
+      if Assigned(Host) then
+        Result := Host.GetConfig(Key, Default)
+      else
+        Result := Default;
+    end,
+    procedure(const Key, Value: string)
+    begin
+      if Assigned(Host) then
+        Host.SetConfig(Key, Value);
+    end,
+    function(const Text: string): string
+    begin
+      if Assigned(Host) then
+        Result := Host.Translate(Text)
+      else
+        Result := Text;
+    end,
+    procedure(const Msg: string; Level: Integer)
+    begin
+      if Assigned(Host) then
+        Host.Log(Msg, Level);
+    end,
+    Root,
+    APluginID,
+    function(const AServiceId: string; out AService: IInterface): Boolean
+    begin
+      TMonitor.Enter(FLock);
+      try
+        Result := TryGetHostServiceLocked(AServiceId, AService);
+      finally
+        TMonitor.Exit(FLock);
+      end;
+    end);
+end;
+
+function TDeepBasePluginManager.GetPluginEnabledSetting(const PluginID: TGUID;
+  ADefaultEnabled: Boolean): Boolean;
 var
   Key, Value: string;
 begin
   Key := PLUGIN_CONFIG_PREFIX + GUIDToShortString(PluginID) + '.Enabled';
   if Assigned(FContext) then
-    Value := FContext.GetConfig(Key, '1')
+    Value := FContext.GetConfig(Key, '')
   else
-    Value := '1';
+    Value := '';
+  if Value = '' then
+    Exit(ADefaultEnabled);
   Result := (Value = '1') or SameText(Value, 'true');
 end;
 
@@ -653,21 +844,27 @@ begin
 end;
 
 function TDeepBasePluginManager.ActivatePluginInstance(const APlugin: IDeepBasePlugin;
-  const AInfo: TPluginInfo; const ASourcePath: string;
-  APackageHandle: HMODULE; out AErrorMsg: string): Boolean;
+  const AInfo: TPluginInfo; ALoadKind: TPluginLoadKind;
+  const ASourcePath: string; APackageHandle: HMODULE;
+  const APriorState: TPluginState; APersistEnabled: Boolean;
+  out AErrorMsg: string): Boolean;
 var
   ContextAware: IDeepBasePluginContextAware;
+  ScopedCtx: IDeepBasePluginContext;
   Entry: TLoadedPlugin;
+  OldState: TPluginState;
   InfoCopy: TPluginInfo;
   InitOk: Boolean;
 begin
   Result := False;
   AErrorMsg := '';
   InfoCopy := AInfo;
+  ScopedCtx := CreateScopedContext(InfoCopy.ID);
 
   if Supports(APlugin, IDeepBasePluginContextAware, ContextAware) then
-    ContextAware.SetContext(FContext);
+    ContextAware.SetContext(ScopedCtx);
   ContextAware := nil;
+  ScopedCtx := nil;
 
   try
     InitOk := APlugin.Initialize;
@@ -689,41 +886,78 @@ begin
 
   TMonitor.Enter(FLock);
   try
-    if FPlugins.TryGetValue(InfoCopy.ID, Entry) and
-      (Entry.Plugin <> nil) and (Entry.State = psActive) then
+    // Re-check under lock before publish.
+    if FPlugins.TryGetValue(InfoCopy.ID, Entry) then
     begin
-      AErrorMsg := 'Plugin already loaded: ' + InfoCopy.Name;
-      Exit;
-    end;
-    Entry := Default(TLoadedPlugin);
-    Entry.Plugin := APlugin;
-    Entry.Info := InfoCopy;
-    Entry.BPLPath := ASourcePath;
-    Entry.PackageHandle := APackageHandle;
-    Entry.State := psActive;
-    Entry.LastError := '';
-    Entry.LoadOrder := FNextLoadOrder;
-    Inc(FNextLoadOrder);
-    FPlugins.AddOrSetValue(InfoCopy.ID, Entry);
-    if FLoadOrder.IndexOf(InfoCopy.ID) < 0 then
+      if (Entry.Plugin <> nil) and (Entry.State = psActive) then
+      begin
+        AErrorMsg := 'Plugin already loaded: ' + InfoCopy.Name;
+        Exit;
+      end;
+      // Report the state before the transient psLoading was applied, so
+      // subscribers observe Unloaded->Active / Error->Active (WO-014 P1-2).
+      OldState := APriorState;
+      Entry.Plugin := APlugin;
+      Entry.Info := InfoCopy;
+      Entry.BPLPath := ASourcePath;
+      Entry.PackageHandle := APackageHandle;
+      Entry.LoadKind := ALoadKind;
+      Entry.State := psActive;
+      Entry.Enabled := True;
+      Entry.LastError := '';
+      if Entry.LoadOrder < 0 then
+      begin
+        Entry.LoadOrder := FNextLoadOrder;
+        Inc(FNextLoadOrder);
+        if FLoadOrder.IndexOf(InfoCopy.ID) < 0 then
+          FLoadOrder.Add(InfoCopy.ID);
+      end;
+      FPlugins.AddOrSetValue(InfoCopy.ID, Entry);
+    end
+    else
+    begin
+      OldState := psUnloaded;
+      Entry := Default(TLoadedPlugin);
+      Entry.Plugin := APlugin;
+      Entry.Info := InfoCopy;
+      Entry.BPLPath := ASourcePath;
+      Entry.PackageHandle := APackageHandle;
+      Entry.LoadKind := ALoadKind;
+      Entry.State := psActive;
+      Entry.Enabled := True;
+      Entry.DefaultEnabled := True;
+      Entry.LastError := '';
+      Entry.LoadOrder := FNextLoadOrder;
+      Inc(FNextLoadOrder);
+      FPlugins.Add(InfoCopy.ID, Entry);
       FLoadOrder.Add(InfoCopy.ID);
+    end;
     Result := True;
   finally
     TMonitor.Exit(FLock);
   end;
 
   if Result then
+  begin
+    // R2-2: persist Enabled only after state commit, before notifying subscribers.
+    if APersistEnabled then
+      SetPluginEnabledSetting(InfoCopy.ID, True);
+    FirePluginStateChanged(InfoCopy.ID, OldState, psActive);
     FirePluginLoaded(InfoCopy);
+  end;
 end;
 
-function TDeepBasePluginManager.DeactivatePlugin(const PluginID: TGUID): Boolean;
+function TDeepBasePluginManager.DeactivatePlugin(const PluginID: TGUID;
+  ARemoveExternalEntry: Boolean; APersistDisabled: Boolean): Boolean;
 var
   Entry, Other: TLoadedPlugin;
   DepID: TGUID;
   DependentNames: string;
   PluginIntf: IDeepBasePlugin;
   PackageHandle: HMODULE;
+  LoadKind: TPluginLoadKind;
   PluginName: string;
+  OldState: TPluginState;
 begin
   Result := False;
   PluginIntf := nil;
@@ -736,7 +970,12 @@ begin
     if (Entry.State = psUnloading) or (Entry.State = psLoading) then
       Exit(False);
     if (Entry.Plugin = nil) or (Entry.State = psUnloaded) then
+    begin
+      Entry.Enabled := False;
+      Entry.State := psUnloaded;
+      FPlugins.AddOrSetValue(PluginID, Entry);
       Exit(True);
+    end;
 
     DependentNames := '';
     for Other in FPlugins.Values do
@@ -762,10 +1001,12 @@ begin
         'Cannot unload plugin "%s": the following loaded plugins depend on it: %s',
         [Entry.Info.Name, DependentNames]);
 
+    OldState := Entry.State;
     Entry.State := psUnloading;
     FPlugins.AddOrSetValue(PluginID, Entry);
     PluginIntf := Entry.Plugin;
     PackageHandle := Entry.PackageHandle;
+    LoadKind := Entry.LoadKind;
     PluginName := Entry.Info.Name;
   finally
     TMonitor.Exit(FLock);
@@ -803,11 +1044,26 @@ begin
     end;
   end;
 
-  // Stage 4: under lock remove entry; clear refs; UnloadBPL; event
+  // Stage 4: under lock remove/retain entry; then clear refs; UnloadBPL; events
   TMonitor.Enter(FLock);
   try
-    FPlugins.Remove(PluginID);
-    FLoadOrder.Remove(PluginID);
+    if FPlugins.TryGetValue(PluginID, Entry) then
+    begin
+      if (LoadKind = plkBuiltin) or (not ARemoveExternalEntry) then
+      begin
+        Entry.Plugin := nil;
+        Entry.PackageHandle := 0;
+        Entry.State := psUnloaded;
+        Entry.Enabled := False;
+        Entry.LastError := '';
+        FPlugins.AddOrSetValue(PluginID, Entry);
+      end
+      else
+      begin
+        FPlugins.Remove(PluginID);
+        FLoadOrder.Remove(PluginID);
+      end;
+    end;
     FInFlight.Remove(PluginID);
   finally
     TMonitor.Exit(FLock);
@@ -816,9 +1072,13 @@ begin
   PluginIntf := nil;
   Entry := Default(TLoadedPlugin);
 
-  if PackageHandle <> 0 then
+  if (LoadKind = plkExternalBpl) and (PackageHandle <> 0) then
     UnloadBPL(PackageHandle);
 
+  if APersistDisabled then
+    SetPluginEnabledSetting(PluginID, False);
+
+  FirePluginStateChanged(PluginID, OldState, psUnloaded);
   FirePluginUnloaded(PluginID);
   Result := True;
 end;
@@ -900,8 +1160,28 @@ begin
 
     if not GetPluginEnabledSetting(Info.ID) then
     begin
-      ErrorMsg := 'Plugin is disabled: ' + Info.Name;
-      Exit;
+      // Disabled: inventory only, no FirePluginError.
+      TMonitor.Enter(FLock);
+      try
+        if not FPlugins.ContainsKey(Info.ID) then
+        begin
+          Entry := Default(TLoadedPlugin);
+          Entry.Info := Info;
+          Entry.BPLPath := BPLPath;
+          Entry.LoadKind := plkExternalBpl;
+          Entry.State := psUnloaded;
+          Entry.Enabled := False;
+          Entry.DefaultEnabled := True;
+          Entry.LoadOrder := -1;
+          FPlugins.Add(Info.ID, Entry);
+        end;
+      finally
+        TMonitor.Exit(FLock);
+      end;
+      Plugin := nil;
+      UnloadBPL(Handle);
+      Handle := 0;
+      Exit(False);
     end;
 
     AlreadyActive := False;
@@ -933,9 +1213,10 @@ begin
       Exit;
     end;
 
-    if not ActivatePluginInstance(Plugin, Info, BPLPath, Handle, ErrorMsg) then
+    if not ActivatePluginInstance(Plugin, Info, plkExternalBpl, BPLPath, Handle, psUnloaded, False, ErrorMsg) then
       Exit;
 
+    // Ownership of Handle transferred into registry on success.
     Handle := 0;
     Plugin := nil;
     Result := True;
@@ -952,15 +1233,44 @@ end;
 function TDeepBasePluginManager.UnloadPlugin(const PluginID: TGUID): Boolean;
 begin
   EnsureOwnerThread;
-  Result := DeactivatePlugin(PluginID);
+  Result := DeactivatePlugin(PluginID, True);
 end;
 
 procedure TDeepBasePluginManager.LoadAllPlugins;
 var
   Files: TArray<string>;
   BPLPath: string;
+  Ids: TArray<TGUID>;
+  I: Integer;
+  Entry: TLoadedPlugin;
+  DefEnabled: Boolean;
 begin
   EnsureOwnerThread;
+  // Activate enabled builtins in registration order (R2-3).
+  TMonitor.Enter(FLock);
+  try
+    SetLength(Ids, FBuiltinOrder.Count);
+    for I := 0 to FBuiltinOrder.Count - 1 do
+      Ids[I] := FBuiltinOrder[I];
+  finally
+    TMonitor.Exit(FLock);
+  end;
+  for I := 0 to High(Ids) do
+  begin
+    TMonitor.Enter(FLock);
+    try
+      if not FPlugins.TryGetValue(Ids[I], Entry) then
+        Continue;
+      if (Entry.LoadKind <> plkBuiltin) or not Assigned(Entry.Factory) then
+        Continue;
+      DefEnabled := Entry.DefaultEnabled;
+    finally
+      TMonitor.Exit(FLock);
+    end;
+    if GetPluginEnabledSetting(Ids[I], DefEnabled) then
+      EnablePlugin(Ids[I]);
+  end;
+
   if not TDirectory.Exists(FPluginsDir) then
   begin
     TDirectory.CreateDirectory(FPluginsDir);
@@ -990,7 +1300,7 @@ begin
   for I := High(Ids) downto 0 do
   begin
     try
-      DeactivatePlugin(Ids[I]);
+      DeactivatePlugin(Ids[I], True);
     except
       on E: EPluginInUse do
         FirePluginError(Ids[I], 'UnloadAllPlugins', E.Message, True);
@@ -1034,6 +1344,48 @@ begin
   end;
 end;
 
+function TDeepBasePluginManager.GetAllPlugins: TArray<TPluginDescriptor>;
+var
+  I: Integer;
+  LoadedRec: TLoadedPlugin;
+  Desc: TPluginDescriptor;
+begin
+  TMonitor.Enter(FLock);
+  try
+    SetLength(Result, FPlugins.Count);
+    I := 0;
+    for LoadedRec in FPlugins.Values do
+    begin
+      Desc.Info := LoadedRec.Info;
+      Desc.LoadKind := LoadedRec.LoadKind;
+      Desc.State := LoadedRec.State;
+      Desc.Enabled := LoadedRec.Enabled;
+      Desc.DefaultEnabled := LoadedRec.DefaultEnabled;
+      Desc.SourcePath := LoadedRec.BPLPath;
+      Desc.LastError := LoadedRec.LastError;
+      Result[I] := Desc;
+      Inc(I);
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
+function TDeepBasePluginManager.GetPluginState(const PluginID: TGUID): TPluginState;
+var
+  LoadedRec: TLoadedPlugin;
+begin
+  TMonitor.Enter(FLock);
+  try
+    if FPlugins.TryGetValue(PluginID, LoadedRec) then
+      Result := LoadedRec.State
+    else
+      Result := psUnloaded;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
 function TDeepBasePluginManager.IsPluginLoaded(const PluginID: TGUID): Boolean;
 var
   LoadedRec: TLoadedPlugin;
@@ -1064,12 +1416,302 @@ end;
 
 procedure TDeepBasePluginManager.SetPluginEnabled(const PluginID: TGUID; Enabled: Boolean);
 begin
-  SetPluginEnabledSetting(PluginID, Enabled);
+  if Enabled then
+    EnablePlugin(PluginID)
+  else
+    DisablePlugin(PluginID);
 end;
 
 function TDeepBasePluginManager.IsPluginEnabled(const PluginID: TGUID): Boolean;
+var
+  Entry: TLoadedPlugin;
+  Def: Boolean;
 begin
-  Result := GetPluginEnabledSetting(PluginID);
+  Def := True;
+  TMonitor.Enter(FLock);
+  try
+    if FPlugins.TryGetValue(PluginID, Entry) then
+      Def := Entry.DefaultEnabled;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+  Result := GetPluginEnabledSetting(PluginID, Def);
+end;
+
+function TDeepBasePluginManager.RegisterBuiltinPluginFactory(const APluginID: TGUID;
+  const AFactory: TFunc<IDeepBasePlugin>; ADefaultEnabled: Boolean): Boolean;
+var
+  Entry: TLoadedPlugin;
+  Probe: IDeepBasePlugin;
+  Info: TPluginInfo;
+  Dup: Boolean;
+begin
+  EnsureOwnerThread;
+  Result := False;
+  if (APluginID = TGUID.Empty) or not Assigned(AFactory) then
+  begin
+    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
+      'PluginID empty or factory nil', False);
+    Exit;
+  end;
+
+  TMonitor.Enter(FLock);
+  try
+    Dup := FPlugins.ContainsKey(APluginID);
+  finally
+    TMonitor.Exit(FLock);
+  end;
+  if Dup then
+  begin
+    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
+      'Duplicate plugin ID', False);
+    Exit;
+  end;
+
+  // Probe for metadata only; discard — constructors must be side-effect free.
+  try
+    Probe := AFactory();
+  except
+    on E: Exception do
+    begin
+      FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
+        'Factory probe failed: ' + E.Message, False);
+      Exit;
+    end;
+  end;
+  if Probe = nil then
+  begin
+    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
+      'Factory returned nil', False);
+    Exit;
+  end;
+  Info := Probe.GetPluginInfo;
+  if Info.ID <> APluginID then
+  begin
+    Probe := nil;
+    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
+      'Factory plugin ID mismatch', False);
+    Exit;
+  end;
+  Probe := nil;
+
+  // R2-1: never force-write Enabled; honor stored config or DefaultEnabled.
+  Entry := Default(TLoadedPlugin);
+  Entry.Info := Info;
+  Entry.LoadKind := plkBuiltin;
+  Entry.State := psUnloaded;
+  Entry.DefaultEnabled := ADefaultEnabled;
+  Entry.Enabled := GetPluginEnabledSetting(APluginID, ADefaultEnabled);
+  Entry.Factory := AFactory;
+  Entry.LoadOrder := -1;
+
+  Dup := False;
+  TMonitor.Enter(FLock);
+  try
+    if FPlugins.ContainsKey(APluginID) then
+      Dup := True
+    else
+    begin
+      FPlugins.Add(APluginID, Entry);
+      FBuiltinOrder.Add(APluginID);
+      Result := True;
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+  if Dup then
+    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
+      'Duplicate plugin ID', False);
+end;
+
+function TDeepBasePluginManager.EnablePlugin(const PluginID: TGUID): Boolean;
+var
+  Entry: TLoadedPlugin;
+  Plugin: IDeepBasePlugin;
+  Factory: TFunc<IDeepBasePlugin>;
+  ErrorMsg: string;
+  Info: TPluginInfo;
+  Name: string;
+  Unknown: Boolean;
+  AlreadyActive: Boolean;
+  Busy: Boolean;
+  NoFactory: Boolean;
+  PriorState: TPluginState;
+begin
+  EnsureOwnerThread;
+  Plugin := nil;
+  Factory := nil;
+  Name := '';
+  Unknown := False;
+  AlreadyActive := False;
+  Busy := False;
+  NoFactory := False;
+  PriorState := psUnloaded;
+
+  TMonitor.Enter(FLock);
+  try
+    if not FPlugins.TryGetValue(PluginID, Entry) then
+      Unknown := True
+    else if (Entry.Plugin <> nil) and (Entry.State = psActive) then
+      AlreadyActive := True
+    else if (Entry.State = psLoading) or (Entry.State = psUnloading) then
+      Busy := True
+    else if not Assigned(Entry.Factory) then
+      NoFactory := True
+    else
+    begin
+      PriorState := Entry.State;
+      Entry.State := psLoading;
+      FPlugins.AddOrSetValue(PluginID, Entry);
+      Factory := Entry.Factory;
+      Info := Entry.Info;
+      Name := Entry.Info.Name;
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+
+  if Unknown then
+  begin
+    SetPluginEnabledSetting(PluginID, True);
+    Exit(True);
+  end;
+  if AlreadyActive then
+    Exit(True);
+  if Busy or NoFactory or not Assigned(Factory) then
+    Exit(False);
+
+  if not CheckDependencies(Info) then
+  begin
+    TMonitor.Enter(FLock);
+    try
+      if FPlugins.TryGetValue(PluginID, Entry) then
+      begin
+        Entry.State := psError;
+        Entry.LastError := 'Required dependencies not loaded';
+        FPlugins.AddOrSetValue(PluginID, Entry);
+      end;
+    finally
+      TMonitor.Exit(FLock);
+    end;
+    FirePluginError(PluginID, Name, 'Required dependencies not loaded', False);
+    Exit(False);
+  end;
+
+  try
+    Plugin := Factory();
+  except
+    on E: Exception do
+    begin
+      TMonitor.Enter(FLock);
+      try
+        if FPlugins.TryGetValue(PluginID, Entry) then
+        begin
+          Entry.State := psError;
+          Entry.LastError := 'Factory failed: ' + E.Message;
+          FPlugins.AddOrSetValue(PluginID, Entry);
+        end;
+      finally
+        TMonitor.Exit(FLock);
+      end;
+      FirePluginError(PluginID, Name, 'Factory failed: ' + E.Message, False);
+      Exit(False);
+    end;
+  end;
+  if Plugin = nil then
+  begin
+    TMonitor.Enter(FLock);
+    try
+      if FPlugins.TryGetValue(PluginID, Entry) then
+      begin
+        Entry.State := psError;
+        Entry.LastError := 'Factory returned nil';
+        FPlugins.AddOrSetValue(PluginID, Entry);
+      end;
+    finally
+      TMonitor.Exit(FLock);
+    end;
+    FirePluginError(PluginID, Name, 'Factory returned nil', False);
+    Exit(False);
+  end;
+
+  Info := Plugin.GetPluginInfo;
+  if not ActivatePluginInstance(Plugin, Info, plkBuiltin, '', 0, PriorState, True, ErrorMsg) then
+  begin
+    Plugin := nil;
+    TMonitor.Enter(FLock);
+    try
+      if FPlugins.TryGetValue(PluginID, Entry) then
+      begin
+        Entry.State := psError;
+        Entry.LastError := ErrorMsg;
+        FPlugins.AddOrSetValue(PluginID, Entry);
+      end;
+    finally
+      TMonitor.Exit(FLock);
+    end;
+    FirePluginError(PluginID, Name, ErrorMsg, False);
+    Exit(False);
+  end;
+  Plugin := nil;
+  Result := True;
+end;
+
+function TDeepBasePluginManager.DisablePlugin(const PluginID: TGUID): Boolean;
+var
+  Entry: TLoadedPlugin;
+  Unknown: Boolean;
+  AlreadyOff: Boolean;
+begin
+  EnsureOwnerThread;
+  Unknown := False;
+  AlreadyOff := False;
+
+  TMonitor.Enter(FLock);
+  try
+    if not FPlugins.TryGetValue(PluginID, Entry) then
+      Unknown := True
+    else if (Entry.Plugin = nil) or (Entry.State = psUnloaded) then
+    begin
+      Entry.Enabled := False;
+      Entry.State := psUnloaded;
+      FPlugins.AddOrSetValue(PluginID, Entry);
+      AlreadyOff := True;
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+
+  if Unknown or AlreadyOff then
+  begin
+    SetPluginEnabledSetting(PluginID, False);
+    Exit(True);
+  end;
+
+  Result := DeactivatePlugin(PluginID, False, True);
+end;
+
+procedure TDeepBasePluginManager.RegisterHostService(const AServiceId: string;
+  const AService: IInterface);
+begin
+  if AServiceId = '' then
+    Exit;
+  TMonitor.Enter(FLock);
+  try
+    FHostServices.AddOrSetValue(AServiceId, AService);
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
+procedure TDeepBasePluginManager.UnregisterHostService(const AServiceId: string);
+begin
+  TMonitor.Enter(FLock);
+  try
+    FHostServices.Remove(AServiceId);
+  finally
+    TMonitor.Exit(FLock);
+  end;
 end;
 
 procedure TDeepBasePluginManager.NotifyLanguageChanged(const NewLanguage: string);

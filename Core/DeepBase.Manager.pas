@@ -106,6 +106,7 @@ type
     FLogger: TDeepBaseLogger;
     FSecurity: TDeepBaseSecurity;
     FPluginManager: TDeepBasePluginManager;
+    FAutoLoadPlugins: Boolean;
     FFormState: TDeepBaseFormState;
     FMRU: TDeepBaseMRU;
     FHotkeys: TDeepBaseHotkeys;
@@ -134,7 +135,6 @@ type
     function GetAppDataDir: string;
     function CheckWritePermission(const Path: string): Boolean;
     function FindRootPath: string;
-    function CreatePluginContext: IDeepBasePluginContext;
     class function IsConnectionAlive(AConnection: TObject): Boolean; static;
     class procedure CloseConnection(var AConnection: TObject); static;
     
@@ -160,6 +160,11 @@ type
     procedure DoLanguageChanged;
     procedure DoThemeChanged;
     procedure DoConfigChanged(const Key, OldValue, NewValue: string);
+    /// <summary>
+    /// Host may override to supply plugin config/enable storage (e.g. pulse_settings).
+    /// Manager scopes keys to Plugin.&lt;GUIDShort&gt;.* before calling into this context.
+    /// </summary>
+    function CreatePluginContext: IDeepBasePluginContext; virtual;
     
   public
     constructor Create(AOwner: TComponent); override;
@@ -285,6 +290,12 @@ type
     property Logger: TDeepBaseLogger read FLogger;
     property Security: TDeepBaseSecurity read FSecurity;
     property PluginManager: TDeepBasePluginManager read FPluginManager;
+    /// <summary>
+    /// When True (default), InitializeModules calls LoadAllPlugins after creating
+    /// PluginManager. Set False before InitializeOrRaise to register host services
+    /// / builtin factories first, then call PluginManager.LoadAllPlugins explicitly.
+    /// </summary>
+    property AutoLoadPlugins: Boolean read FAutoLoadPlugins write FAutoLoadPlugins;
     property FormState: TDeepBaseFormState read FFormState;
     property MRU: TDeepBaseMRU read FMRU;
     property Hotkeys: TDeepBaseHotkeys read FHotkeys;
@@ -507,6 +518,7 @@ begin
   FPendingReadyTasks := TList<ITask>.Create;
   FReadyFired := False;
   FIsInitialized := False;
+  FAutoLoadPlugins := True;
   FModulesCreated := False;
   FInitErrorCode := ecUnknown;
   FLastError := '';
@@ -1089,12 +1101,14 @@ begin
   else
     FHotkeys := TDeepBaseHotkeys.Create(FConfigDB, FLock);
   
-  // 10. PluginManager - create and load plugins
+  // 10. PluginManager - create; optionally load plugins
   FPluginManager := TDeepBasePluginManager.Create(
     TPath.Combine(FRootPath, DEFAULT_PLUGINS_DIR),
     CreatePluginContext);
-  // Load plugins after core modules are ready
-  FPluginManager.LoadAllPlugins;
+  // Host may set AutoLoadPlugins=False before Initialize to register services /
+  // builtin factories first, then call LoadAllPlugins explicitly.
+  if FAutoLoadPlugins then
+    FPluginManager.LoadAllPlugins;
 end;
 
 function TDeepBaseManager.CreatePluginContext: IDeepBasePluginContext;

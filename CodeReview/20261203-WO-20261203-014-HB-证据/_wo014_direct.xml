@@ -1,0 +1,24 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<test-results name="DeepBaseTests" total="20" errors="0" failures="0" ignored="0" incomplete="0">
+  <!-- incremental: rewritten after every finished test -->
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P0_1_RefCount_BaseAndPureContextAware" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P0_2_InFlightIsolation_DisableAWhileBHeld" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P0_2_FinalizeReentersGetPluginState_NoDeadlock" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P0_2_InitializeReentersGetPlugin_NoDeadlock" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P0_2_TimeoutKeepsActive_ThenRetryOk" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P1_1_BuiltinInventory_DefaultOffNoError" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P1_2_HotEnableDisable_AndDepGuard" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P1_3_HostService_AndConfigIsolation" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P1_4_AutoLoadPlugins_False_DefersLoad" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P0_3_ThreadAffinity_Raises" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P0_3_DrainEvent_NoFixedPollDelay" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P0_4_NotifySkipsUnloadingPlugin" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P1_3b_ResourceReturnsToBaseline" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.P1_5_CreatePluginContextOverride" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.R2_1_EnabledSurvivesNewManager" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.R2_2_FailedDisableDoesNotWriteConfig" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.R2_3_LoadAllHonorsRegistrationOrder" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.R2_4_DuplicateRegisterReentrant_NoDeadlock" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.R2_4_ReentrantEnable_FactoryOnce" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.PluginFramework.WO014.TTestPluginFrameworkWO014.R2_5_ZeroTimeoutAndEventWake" result="Success" time="0"/>
+</test-results>
