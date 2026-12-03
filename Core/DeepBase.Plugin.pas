@@ -126,7 +126,11 @@ type
   TPluginToolbarClickEvent = procedure(Sender: TObject; const ToolbarItemID: string) of object;
   
   /// <summary>
-  /// Base plugin interface - all plugins must implement this
+  /// Base plugin interface - all plugins must implement this.
+  /// Thread contract (WO-014): Initialize/Finalize run on the PluginManager
+  /// creating thread. Finalize must not block waiting on worker exit — signal
+  /// stop and drop own refs only. Hosts must not keep IDeepBasePlugin refs
+  /// across calls; AcquirePluginCall sections must stay short and non-blocking.
   /// </summary>
   IDeepBasePlugin = interface
     ['{D1E2F3A4-B5C6-4D7E-8F9A-0B1C2D3E4F5A}']
@@ -135,13 +139,14 @@ type
     function GetPluginInfo: TPluginInfo;
     
     /// <summary>
-    /// Initialize the plugin. Called after loading.
+    /// Initialize the plugin. Called after loading on the manager owner thread.
     /// Return True if successful, False otherwise.
     /// </summary>
     function Initialize: Boolean;
     
     /// <summary>
-    /// Finalize the plugin. Called before unloading.
+    /// Finalize the plugin. Called before unloading on the manager owner thread.
+    /// Must not block waiting for worker threads; signal stop and release refs only.
     /// Return True if safe to unload, False to cancel unload.
     /// </summary>
     function Finalize: Boolean;
@@ -216,12 +221,22 @@ type
     /// <summary>Get plugin data directory (created if not exists)</summary>
     function GetPluginDataPath(const PluginID: TGUID): string;
   end;
+
+  /// <summary>
+  /// Optional: receive host context before Initialize.
+  /// New GUID — negotiated via Supports; does not alter IDeepBasePlugin.
+  /// Called on the PluginManager owner thread immediately before Initialize.
+  /// </summary>
+  IDeepBasePluginContextAware = interface
+    ['{B5C6D7E8-F9A0-4B1C-2D3E-4F5A6B7C8D9E}']
+    procedure SetContext(const AContext: IDeepBasePluginContext);
+  end;
   
   /// <summary>
   /// Base class for plugin implementations.
   /// Provides default implementations and helper methods.
   /// </summary>
-  TDeepBasePluginBase = class(TInterfacedObject, IDeepBasePlugin)
+  TDeepBasePluginBase = class(TInterfacedObject, IDeepBasePlugin, IDeepBasePluginContextAware)
   private
     FState: TPluginState;
     FLastError: string;
@@ -248,7 +263,7 @@ type
     constructor Create;
     
     /// <summary>Set the plugin context (called by PluginManager)</summary>
-    procedure SetContext(AContext: IDeepBasePluginContext);
+    procedure SetContext(const AContext: IDeepBasePluginContext);
     
     // IDeepBasePlugin implementation
     function GetPluginInfo: TPluginInfo;
@@ -357,7 +372,7 @@ begin
   FContext := nil;
 end;
 
-procedure TDeepBasePluginBase.SetContext(AContext: IDeepBasePluginContext);
+procedure TDeepBasePluginBase.SetContext(const AContext: IDeepBasePluginContext);
 begin
   FContext := AContext;
 end;

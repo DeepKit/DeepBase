@@ -31,7 +31,7 @@ const
 
 type
   /// <summary>
-  /// Internal record to track loaded plugin
+  /// Internal record to track a loaded plugin
   /// </summary>
   TLoadedPlugin = record
     Plugin: IDeepBasePlugin;
@@ -39,6 +39,8 @@ type
     BPLPath: string;
     PackageHandle: HMODULE;
     LoadOrder: Integer;
+    State: TPluginState;
+    LastError: string;
   end;
   
   // Callback types for plugin context
@@ -96,9 +98,11 @@ type
     FContext: IDeepBasePluginContext;
     FLock: TObject;
     FNextLoadOrder: Integer;
-    { A8 在途计数门禁：线程安全的插件调用在途计数，用于卸载前 drain。 }
-    FInFlightCount: Integer;
+    { Per-PluginID in-flight call counts (A8 / WO-014 P0). }
+    FInFlight: TDictionary<TGUID, Integer>;
     FUnloadTimeoutMS: Cardinal;
+    FOwnerThreadId: TThreadID;
+    FDrainEvent: TEvent;
     
     // Events
     FOnPluginLoaded: TPluginLoadedEvent;
@@ -115,110 +119,57 @@ type
     procedure FirePluginUnloaded(const PluginID: TGUID);
     procedure FirePluginError(const PluginID: TGUID; const PluginName, ErrorMsg: string; IsFatal: Boolean);
     function IsValidPluginPath(const Path: string): Boolean;
-    /// <summary>Authenticode check. On False, ATrustStatus holds WinVerifyTrust
-    /// code (e.g. 0x800B0100 TRUST_E_NOSIGNATURE) for fail-closed error text.</summary>
     function VerifyPluginSignature(const Path: string; out ATrustStatus: Longint): Boolean;
     function GetPluginEnabledSetting(const PluginID: TGUID): Boolean;
     procedure SetPluginEnabledSetting(const PluginID: TGUID; Enabled: Boolean);
-    /// <summary>
-    /// Capture a thread-safe snapshot of currently loaded plugins.
-    /// WARNING: the returned array holds IDeepBasePlugin references whose
-    /// _Release/destructor code lives inside the plugin BPL. Callers must
-    /// drop the array BEFORE the plugin is unloaded, or the final release
-    /// executes against unmapped code (use-after-free).
-    /// BIZ2-023: used to invoke callbacks outside FLock safely.
-    /// </summary>
     function SnapshotLoadedPlugins: TArray<TLoadedPluginData>;
-    /// A8: spin-wait until FInFlightCount=0 or timeout. True=drained, False=timeout.
-    function WaitForInFlightDrain: Boolean;
+    function WaitForInFlightDrain(const PluginID: TGUID): Boolean;
+    function GetInFlightCount: Integer;
+    function GetInFlightFor(const PluginID: TGUID): Integer;
+    function ActivatePluginInstance(const APlugin: IDeepBasePlugin;
+      const AInfo: TPluginInfo; const ASourcePath: string;
+      APackageHandle: HMODULE; out AErrorMsg: string): Boolean;
+    function DeactivatePlugin(const PluginID: TGUID): Boolean;
+    procedure EnsureOwnerThread;
     
   public
     constructor Create(const APluginsDir: string; AContext: IDeepBasePluginContext);
     destructor Destroy; override;
     
-    /// <summary>
-    /// Load a single plugin from BPL file
-    /// </summary>
+    /// <summary>Synchronous, owner-thread only (VCL/FMX = main thread; raises EInvalidOperation on other threads). Loads a signed external BPL. Plugin Initialize must not long-block.</summary>
     function LoadPlugin(const BPLPath: string): Boolean;
-    
-    /// <summary>
-    /// Unload a plugin by its ID
-    /// </summary>
+    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Unloads by ID. Plugin Finalize must not long-block.</summary>
     function UnloadPlugin(const PluginID: TGUID): Boolean;
-    
-    /// <summary>
-    /// Load all plugins from the plugins directory
-    /// </summary>
+    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Loads all BPLs in PluginsDir.</summary>
     procedure LoadAllPlugins;
-    
-    /// <summary>
-    /// Unload all plugins in reverse load order
-    /// </summary>
+    /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Unloads all plugins in reverse load order.</summary>
     procedure UnloadAllPlugins;
-    
-    /// <summary>
-    /// Get a loaded plugin by ID
-    /// </summary>
+    /// <summary>Thread-safe read-only query. Hosts must not hold returned reference across calls.</summary>
     function GetPlugin(const PluginID: TGUID): IDeepBasePlugin;
-    
-    /// <summary>
-    /// Get all loaded plugin infos
-    /// </summary>
+    /// <summary>Thread-safe read-only query of currently active plugins.</summary>
     function GetLoadedPlugins: TArray<TPluginInfo>;
-    
-    /// <summary>
-    /// Check if a plugin is loaded
-    /// </summary>
+    /// <summary>Thread-safe read-only query; True only when psActive.</summary>
     function IsPluginLoaded(const PluginID: TGUID): Boolean;
-    
-    /// <summary>
-    /// Get plugin count
-    /// </summary>
+    /// <summary>Thread-safe read-only count of active plugins.</summary>
     function PluginCount: Integer;
-    
-    /// <summary>
-    /// Enable or disable a plugin (affects next load)
-    /// </summary>
     procedure SetPluginEnabled(const PluginID: TGUID; Enabled: Boolean);
-    
-    /// <summary>
-    /// Check if a plugin is enabled
-    /// </summary>
     function IsPluginEnabled(const PluginID: TGUID): Boolean;
-    
-    /// <summary>
-    /// Notify plugins of language change
-    /// </summary>
     procedure NotifyLanguageChanged(const NewLanguage: string);
-    
-    /// <summary>
-    /// Notify plugins of theme change
-    /// </summary>
     procedure NotifyThemeChanged(const NewTheme: string);
-    
-    /// <summary>
-    /// Notify plugins of config change
-    /// </summary>
     procedure NotifyConfigChanged(const Key, OldValue, NewValue: string);
     
-    /// <summary>Plugins directory path</summary>
     property PluginsDir: string read FPluginsDir;
+    property OwnerThreadId: TThreadID read FOwnerThreadId;
 
-    /// <summary>A8 在途计数：调用方取得插件接口执行前 Acquire，执行后 Release。</summary>
-    procedure AcquirePluginCall;
-    procedure ReleasePluginCall;
-    /// <summary>A8 当前在途调用数（只读，供测试/监控）。</summary>
-    property InFlightCount: Integer read FInFlightCount;
-    /// <summary>A8 卸载超时（ms），可配置。</summary>
+    /// <summary>Thread-safe. Increments per-ID in-flight count only when psActive; protected section must stay short and non-blocking.</summary>
+    function AcquirePluginCall(const PluginID: TGUID): Boolean;
+    /// <summary>Thread-safe. Decrements per-ID in-flight count and wakes drain waiters when count hits zero.</summary>
+    procedure ReleasePluginCall(const PluginID: TGUID);
+    property InFlightCount: Integer read GetInFlightCount;
     property UnloadTimeoutMS: Cardinal read FUnloadTimeoutMS write FUnloadTimeoutMS;
     
-    /// <summary>Plugin loaded event</summary>
     property OnPluginLoaded: TPluginLoadedEvent read FOnPluginLoaded write FOnPluginLoaded;
-    
-    /// <summary>Plugin unloaded event</summary>
     property OnPluginUnloaded: TPluginUnloadedEvent read FOnPluginUnloaded write FOnPluginUnloaded;
-    
-    /// <summary>Plugin error event</summary>
     property OnPluginError: TPluginErrorEvent read FOnPluginError write FOnPluginError;
   end;
 
@@ -348,18 +299,17 @@ function TPluginContext.GetConfig(const Key: string; const Default: string): str
 var
   NormalizedKey: string;
 begin
-  if Assigned(FGetConfigFunc) then
+  if not Assigned(FGetConfigFunc) then
+    Exit(Default);
+
+  Result := FGetConfigFunc(Key, Default);
+  if (Result = Default) and (Key <> '') and (not Key.Contains('.')) then
   begin
-    Result := FGetConfigFunc(Key, Default);
-    if (Result = Default) and (Key <> '') and (not Key.Contains('.')) then
-    begin
-      NormalizedKey := NormalizePluginConfigKey(Key);
-      Result := FGetConfigFunc(NormalizedKey, Default);
-    end;
-  end
-  else
-    Result := Default;
+    NormalizedKey := NormalizePluginConfigKey(Key);
+    Result := FGetConfigFunc(NormalizedKey, Default);
+  end;
 end;
+
 procedure TPluginContext.SetConfig(const Key, Value: string);
 var
   NormalizedKey: string;
@@ -374,6 +324,7 @@ begin
   if Assigned(FSetConfigProc) then
     FSetConfigProc(NormalizedKey, Value);
 end;
+
 function TPluginContext.Translate(const Text: string): string;
 begin
   if Assigned(FTranslateFunc) then
@@ -398,7 +349,6 @@ begin
   Result := TPath.Combine(FRootPath, 'PluginData');
   Result := TPath.Combine(Result, GUIDToShortString(PluginID));
   
-  // Create directory if not exists
   if not TDirectory.Exists(Result) then
     TDirectory.CreateDirectory(Result);
 end;
@@ -411,21 +361,32 @@ begin
   inherited Create;
   FPlugins := TDictionary<TGUID, TLoadedPlugin>.Create;
   FLoadOrder := TList<TGUID>.Create;
+  FInFlight := TDictionary<TGUID, Integer>.Create;
   FPluginsDir := APluginsDir;
   FContext := AContext;
   FLock := TObject.Create;
+  FDrainEvent := TEvent.Create(nil, True, False, '');
   FNextLoadOrder := 0;
-  FInFlightCount := 0;
   FUnloadTimeoutMS := UNLOAD_DEFAULT_TIMEOUT_MS;
+  FOwnerThreadId := TThread.CurrentThread.ThreadID;
 end;
 
 destructor TDeepBasePluginManager.Destroy;
 begin
   UnloadAllPlugins;
+  FreeAndNil(FDrainEvent);
+  FreeAndNil(FInFlight);
   FreeAndNil(FLoadOrder);
   FreeAndNil(FPlugins);
   FreeAndNil(FLock);
   inherited;
+end;
+
+procedure TDeepBasePluginManager.EnsureOwnerThread;
+begin
+  if TThread.CurrentThread.ThreadID <> FOwnerThreadId then
+    raise EInvalidOperation.Create(
+      'PluginManager lifecycle methods must be called on the creating thread');
 end;
 
 function TDeepBasePluginManager.LoadBPL(const Path: string): HMODULE;
@@ -489,14 +450,12 @@ var
   DepID: TGUID;
 begin
   Result := True;
-  
   for DepID in Info.Dependencies do
   begin
+    if DepID = Info.ID then
+      Exit(False);
     if not IsPluginLoaded(DepID) then
-    begin
-      Result := False;
-      Exit;
-    end;
+      Exit(False);
   end;
 end;
 
@@ -542,47 +501,129 @@ var
 begin
   TMonitor.Enter(FLock);
   try
-    SetLength(Result, FPlugins.Count);
-    I := 0;
+    SetLength(Result, 0);
     for LoadedRec in FPlugins.Values do
     begin
+      if (LoadedRec.Plugin = nil) or (LoadedRec.State <> psActive) then
+        Continue;
+      I := Length(Result);
+      SetLength(Result, I + 1);
       Result[I].Info := LoadedRec.Info;
       Result[I].Plugin := LoadedRec.Plugin;
       Result[I].PackageHandle := LoadedRec.PackageHandle;
-      Inc(I);
     end;
   finally
     TMonitor.Exit(FLock);
   end;
 end;
 
-{ A8 在途计数门禁：调用方在取得 IDeepBasePlugin 并执行前 Acquire，执行完成后 Release。 }
-procedure TDeepBasePluginManager.AcquirePluginCall;
+function TDeepBasePluginManager.GetInFlightFor(const PluginID: TGUID): Integer;
 begin
-  System.SyncObjs.TInterlocked.Increment(FInFlightCount);
-end;
-
-procedure TDeepBasePluginManager.ReleasePluginCall;
-begin
-  System.SyncObjs.TInterlocked.Decrement(FInFlightCount);
-end;
-
-function TDeepBasePluginManager.WaitForInFlightDrain: Boolean;
-var
-  LDeadline, LRemaining: Cardinal;
-const
-  POLL_INTERVAL_MS = 10;
-begin
-  if FInFlightCount <= 0 then
-    Exit(True);
-  LDeadline := FUnloadTimeoutMS;
-  LRemaining := LDeadline;
-  while (FInFlightCount > 0) and (LRemaining > 0) do
-  begin
-    TThread.Sleep(POLL_INTERVAL_MS);
-    Dec(LRemaining, POLL_INTERVAL_MS);
+  TMonitor.Enter(FLock);
+  try
+    if not FInFlight.TryGetValue(PluginID, Result) then
+      Result := 0;
+  finally
+    TMonitor.Exit(FLock);
   end;
-  Result := (FInFlightCount <= 0);
+end;
+
+function TDeepBasePluginManager.GetInFlightCount: Integer;
+var
+  N: Integer;
+begin
+  Result := 0;
+  TMonitor.Enter(FLock);
+  try
+    for N in FInFlight.Values do
+      Inc(Result, N);
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
+function TDeepBasePluginManager.AcquirePluginCall(const PluginID: TGUID): Boolean;
+var
+  Entry: TLoadedPlugin;
+  N: Integer;
+begin
+  TMonitor.Enter(FLock);
+  try
+    if not FPlugins.TryGetValue(PluginID, Entry) then
+      Exit(False);
+    if (Entry.State <> psActive) or (Entry.Plugin = nil) then
+      Exit(False);
+    if not FInFlight.TryGetValue(PluginID, N) then
+      N := 0;
+    FInFlight.AddOrSetValue(PluginID, N + 1);
+    Result := True;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
+procedure TDeepBasePluginManager.ReleasePluginCall(const PluginID: TGUID);
+var
+  N: Integer;
+  HitZero: Boolean;
+begin
+  HitZero := False;
+  TMonitor.Enter(FLock);
+  try
+    if not FInFlight.TryGetValue(PluginID, N) then
+      Exit;
+    Dec(N);
+    if N <= 0 then
+    begin
+      FInFlight.Remove(PluginID);
+      HitZero := True;
+    end
+    else
+      FInFlight.AddOrSetValue(PluginID, N);
+  finally
+    TMonitor.Exit(FLock);
+  end;
+  if HitZero and Assigned(FDrainEvent) then
+    FDrainEvent.SetEvent;
+end;
+
+function TDeepBasePluginManager.WaitForInFlightDrain(const PluginID: TGUID): Boolean;
+var
+  LDeadline, LNow, LWait: Cardinal;
+  Wr: TWaitResult;
+begin
+  if GetInFlightFor(PluginID) <= 0 then
+    Exit(True);
+  // UnloadTimeoutMS=0 → immediate fail when still in-flight (no infinite wait).
+  if FUnloadTimeoutMS = 0 then
+    Exit(False);
+
+  LDeadline := TThread.GetTickCount + FUnloadTimeoutMS;
+  while GetInFlightFor(PluginID) > 0 do
+  begin
+    LNow := TThread.GetTickCount;
+    if Integer(LDeadline - LNow) <= 0 then
+      Exit(False);
+    LWait := LDeadline - LNow;
+    if Assigned(FDrainEvent) then
+    begin
+      FDrainEvent.ResetEvent;
+      // Re-check after reset to avoid missing a Set that raced Reset.
+      if GetInFlightFor(PluginID) <= 0 then
+        Exit(True);
+      Wr := FDrainEvent.WaitFor(LWait);
+      if Wr = wrError then
+        Exit(GetInFlightFor(PluginID) <= 0);
+    end
+    else
+    begin
+      if LWait > 10 then
+        TThread.Sleep(10)
+      else
+        TThread.Sleep(LWait);
+    end;
+  end;
+  Result := True;
 end;
 
 function TDeepBasePluginManager.GetPluginEnabledSetting(const PluginID: TGUID): Boolean;
@@ -594,7 +635,7 @@ begin
     Value := FContext.GetConfig(Key, '1')
   else
     Value := '1';
-  Result := (Value = '1') or (Value.ToLower = 'true');
+  Result := (Value = '1') or SameText(Value, 'true');
 end;
 
 procedure TDeepBasePluginManager.SetPluginEnabledSetting(const PluginID: TGUID; Enabled: Boolean);
@@ -611,85 +652,238 @@ begin
   end;
 end;
 
+function TDeepBasePluginManager.ActivatePluginInstance(const APlugin: IDeepBasePlugin;
+  const AInfo: TPluginInfo; const ASourcePath: string;
+  APackageHandle: HMODULE; out AErrorMsg: string): Boolean;
+var
+  ContextAware: IDeepBasePluginContextAware;
+  Entry: TLoadedPlugin;
+  InfoCopy: TPluginInfo;
+  InitOk: Boolean;
+begin
+  Result := False;
+  AErrorMsg := '';
+  InfoCopy := AInfo;
+
+  if Supports(APlugin, IDeepBasePluginContextAware, ContextAware) then
+    ContextAware.SetContext(FContext);
+  ContextAware := nil;
+
+  try
+    InitOk := APlugin.Initialize;
+  except
+    on E: Exception do
+    begin
+      AErrorMsg := 'Plugin initialization exception: ' + E.Message;
+      Exit;
+    end;
+  end;
+
+  if not InitOk then
+  begin
+    AErrorMsg := 'Plugin initialization failed';
+    if APlugin.GetLastError <> '' then
+      AErrorMsg := AErrorMsg + ': ' + APlugin.GetLastError;
+    Exit;
+  end;
+
+  TMonitor.Enter(FLock);
+  try
+    if FPlugins.TryGetValue(InfoCopy.ID, Entry) and
+      (Entry.Plugin <> nil) and (Entry.State = psActive) then
+    begin
+      AErrorMsg := 'Plugin already loaded: ' + InfoCopy.Name;
+      Exit;
+    end;
+    Entry := Default(TLoadedPlugin);
+    Entry.Plugin := APlugin;
+    Entry.Info := InfoCopy;
+    Entry.BPLPath := ASourcePath;
+    Entry.PackageHandle := APackageHandle;
+    Entry.State := psActive;
+    Entry.LastError := '';
+    Entry.LoadOrder := FNextLoadOrder;
+    Inc(FNextLoadOrder);
+    FPlugins.AddOrSetValue(InfoCopy.ID, Entry);
+    if FLoadOrder.IndexOf(InfoCopy.ID) < 0 then
+      FLoadOrder.Add(InfoCopy.ID);
+    Result := True;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+
+  if Result then
+    FirePluginLoaded(InfoCopy);
+end;
+
+function TDeepBasePluginManager.DeactivatePlugin(const PluginID: TGUID): Boolean;
+var
+  Entry, Other: TLoadedPlugin;
+  DepID: TGUID;
+  DependentNames: string;
+  PluginIntf: IDeepBasePlugin;
+  PackageHandle: HMODULE;
+  PluginName: string;
+begin
+  Result := False;
+  PluginIntf := nil;
+
+  // Stage 1: under lock — existence, reverse deps, mark unloading, snapshot, unlock
+  TMonitor.Enter(FLock);
+  try
+    if not FPlugins.TryGetValue(PluginID, Entry) then
+      Exit;
+    if (Entry.State = psUnloading) or (Entry.State = psLoading) then
+      Exit(False);
+    if (Entry.Plugin = nil) or (Entry.State = psUnloaded) then
+      Exit(True);
+
+    DependentNames := '';
+    for Other in FPlugins.Values do
+    begin
+      if Other.Info.ID = PluginID then
+        Continue;
+      if (Other.Plugin = nil) or (Other.State <> psActive) then
+        Continue;
+      for DepID in Other.Info.Dependencies do
+      begin
+        if DepID = PluginID then
+        begin
+          if DependentNames <> '' then
+            DependentNames := DependentNames + ', ';
+          DependentNames := DependentNames + Other.Info.Name;
+          Break;
+        end;
+      end;
+    end;
+    Other := Default(TLoadedPlugin);
+    if DependentNames <> '' then
+      raise EPluginInUse.CreateFmt(
+        'Cannot unload plugin "%s": the following loaded plugins depend on it: %s',
+        [Entry.Info.Name, DependentNames]);
+
+    Entry.State := psUnloading;
+    FPlugins.AddOrSetValue(PluginID, Entry);
+    PluginIntf := Entry.Plugin;
+    PackageHandle := Entry.PackageHandle;
+    PluginName := Entry.Info.Name;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+
+  // Stage 2: outside lock — drain in-flight for this ID only
+  if not WaitForInFlightDrain(PluginID) then
+  begin
+    TMonitor.Enter(FLock);
+    try
+      if FPlugins.TryGetValue(PluginID, Entry) then
+      begin
+        Entry.State := psActive;
+        Entry.LastError := Format(
+          'In-flight drain timeout (%d ms); plugin restored to active',
+          [FUnloadTimeoutMS]);
+        FPlugins.AddOrSetValue(PluginID, Entry);
+      end;
+    finally
+      TMonitor.Exit(FLock);
+    end;
+    raise EPluginInUse.CreateFmt(
+      'Cannot unload plugin "%s": %d in-flight call(s) still active after %d ms timeout',
+      [PluginName, GetInFlightFor(PluginID), FUnloadTimeoutMS]);
+  end;
+
+  // Stage 3: outside lock — Finalize
+  if PluginIntf <> nil then
+  begin
+    try
+      PluginIntf.Finalize;
+    except
+      on E: Exception do
+        FirePluginError(PluginID, PluginName, 'Finalize failed: ' + E.Message, False);
+    end;
+  end;
+
+  // Stage 4: under lock remove entry; clear refs; UnloadBPL; event
+  TMonitor.Enter(FLock);
+  try
+    FPlugins.Remove(PluginID);
+    FLoadOrder.Remove(PluginID);
+    FInFlight.Remove(PluginID);
+  finally
+    TMonitor.Exit(FLock);
+  end;
+
+  PluginIntf := nil;
+  Entry := Default(TLoadedPlugin);
+
+  if PackageHandle <> 0 then
+    UnloadBPL(PackageHandle);
+
+  FirePluginUnloaded(PluginID);
+  Result := True;
+end;
+
 function TDeepBasePluginManager.LoadPlugin(const BPLPath: string): Boolean;
 var
   Handle: HMODULE;
   RegisterFunc: TRegisterPluginFunc;
   Plugin: IDeepBasePlugin;
-  PluginBase: TDeepBasePluginBase;
   Info: TPluginInfo;
-  LoadedRec: TLoadedPlugin;
-  // BIZ2-023 fix: error details captured under lock, callback fired outside.
   ErrorMsg: string;
   ErrorID: TGUID;
   ErrorName: string;
   ErrorFatal: Boolean;
+  LTrustStatus: Longint;
+  Entry: TLoadedPlugin;
+  AlreadyActive: Boolean;
 begin
+  EnsureOwnerThread;
   Result := False;
-  Handle := 0;
   ErrorMsg := '';
   ErrorID := TGUID.Empty;
-  ErrorName := '';
+  ErrorName := ExtractFileName(BPLPath);
   ErrorFatal := False;
+  Plugin := nil;
+  Info := Default(TPluginInfo);
 
-  TMonitor.Enter(FLock);
+  // Path / signature / LoadBPL / Register / Initialize — all outside FLock.
+  if not IsValidPluginPath(BPLPath) then
+  begin
+    FirePluginError(TGUID.Empty, ErrorName,
+      'Invalid plugin path (potential path traversal): ' + BPLPath, True);
+    Exit;
+  end;
+
+  LTrustStatus := 0;
+  if not VerifyPluginSignature(BPLPath, LTrustStatus) then
+  begin
+    FirePluginError(TGUID.Empty, ErrorName,
+      Format('Plugin signature verification failed (0x%.8x): %s',
+        [Cardinal(LTrustStatus), BPLPath]), True);
+    Exit;
+  end;
+
+  Handle := LoadBPL(BPLPath);
+  if Handle = 0 then
+  begin
+    FirePluginError(TGUID.Empty, ErrorName, 'Failed to load BPL: ' + BPLPath, False);
+    Exit;
+  end;
+
   try
-    // 1. 验证插件文件路径安全性
-    if not IsValidPluginPath(BPLPath) then
-    begin
-      ErrorMsg := 'Invalid plugin path (potential path traversal): ' + BPLPath;
-      ErrorID := TGUID.Empty;
-      ErrorName := ExtractFileName(BPLPath);
-      ErrorFatal := True;
-      // No BPL loaded yet, nothing to clean up
-      Exit;
-    end;
-
-    // 2. Validate plugin signature — fail closed with file + trust status;
-    // never soft-skip an unsigned / untrusted BPL.
-    var LTrustStatus: Longint := 0;
-    if not VerifyPluginSignature(BPLPath, LTrustStatus) then
-    begin
-      ErrorMsg := Format('Plugin signature verification failed (0x%.8x): %s',
-        [Cardinal(LTrustStatus), BPLPath]);
-      ErrorID := TGUID.Empty;
-      ErrorName := ExtractFileName(BPLPath);
-      ErrorFatal := True;
-      Exit;
-    end;
-
-    // 3. Load BPL
-    Handle := LoadBPL(BPLPath);
-    if Handle = 0 then
-    begin
-      ErrorMsg := 'Failed to load BPL: ' + BPLPath;
-      ErrorID := TGUID.Empty;
-      ErrorName := ExtractFileName(BPLPath);
-      ErrorFatal := False;
-      Exit;
-    end;
-
-    // 4. Get RegisterPlugin function
     RegisterFunc := GetRegisterFunc(Handle);
     if not Assigned(RegisterFunc) then
     begin
       ErrorMsg := 'Plugin does not export RegisterPlugin function';
-      ErrorID := TGUID.Empty;
-      ErrorName := ExtractFileName(BPLPath);
-      ErrorFatal := False;
       Exit;
     end;
 
-    // 5. Call RegisterPlugin to get plugin instance
     try
       Plugin := RegisterFunc();
     except
       on E: Exception do
       begin
         ErrorMsg := 'RegisterPlugin failed: ' + E.Message;
-        ErrorID := TGUID.Empty;
-        ErrorName := ExtractFileName(BPLPath);
-        ErrorFatal := False;
         Exit;
       end;
     end;
@@ -697,205 +891,68 @@ begin
     if Plugin = nil then
     begin
       ErrorMsg := 'RegisterPlugin returned nil';
-      ErrorID := TGUID.Empty;
-      ErrorName := ExtractFileName(BPLPath);
-      ErrorFatal := False;
       Exit;
     end;
 
-    // 6. Get plugin info
     Info := Plugin.GetPluginInfo;
+    ErrorID := Info.ID;
+    ErrorName := Info.Name;
 
     if not GetPluginEnabledSetting(Info.ID) then
     begin
-      ErrorMsg := 'Plugin disabled by configuration: ' + Info.Name;
-      ErrorID := Info.ID;
-      ErrorName := Info.Name;
-      ErrorFatal := False;
+      ErrorMsg := 'Plugin is disabled: ' + Info.Name;
       Exit;
     end;
 
-    // Check if already loaded
-    if FPlugins.ContainsKey(Info.ID) then
+    AlreadyActive := False;
+    TMonitor.Enter(FLock);
+    try
+      if FPlugins.TryGetValue(Info.ID, Entry) and
+        (((Entry.Plugin <> nil) and (Entry.State = psActive)) or
+         (Entry.State in [psLoading, psUnloading])) then
+        AlreadyActive := True;
+    finally
+      TMonitor.Exit(FLock);
+    end;
+    if AlreadyActive then
     begin
       ErrorMsg := 'Plugin already loaded: ' + Info.Name;
-      ErrorID := Info.ID;
-      ErrorName := Info.Name;
-      ErrorFatal := False;
       Exit;
     end;
 
-    // 7. Check version compatibility
     if not CheckVersionCompatibility(Info.MinDeepBaseVersion) then
     begin
       ErrorMsg := Format('Plugin requires DeepBase %s, but current version is %s',
         [Info.MinDeepBaseVersion, DeepBase_VERSION]);
-      ErrorID := Info.ID;
-      ErrorName := Info.Name;
-      ErrorFatal := False;
       Exit;
     end;
 
-    // 8. Check dependencies
     if not CheckDependencies(Info) then
     begin
       ErrorMsg := 'Required dependencies not loaded';
-      ErrorID := Info.ID;
-      ErrorName := Info.Name;
-      ErrorFatal := False;
       Exit;
     end;
 
-    // 9. Set context (if TDeepBasePluginBase)
-    if Plugin.QueryInterface(IDeepBasePlugin, PluginBase) = S_OK then
-    begin
-      // Try to get the actual object
-    end;
-    // Use reflection to call SetContext if available
-    if Plugin is TDeepBasePluginBase then
-      TDeepBasePluginBase(Plugin).SetContext(FContext);
-
-    // 10. Initialize plugin
-    if not Plugin.Initialize then
-    begin
-      ErrorMsg := 'Plugin initialization failed';
-      if Plugin.GetLastError <> '' then
-        ErrorMsg := ErrorMsg + ': ' + Plugin.GetLastError;
-      ErrorID := Info.ID;
-      ErrorName := Info.Name;
-      ErrorFatal := False;
+    if not ActivatePluginInstance(Plugin, Info, BPLPath, Handle, ErrorMsg) then
       Exit;
-    end;
 
-    // 11. Add to loaded plugins
-    LoadedRec.Plugin := Plugin;
-    LoadedRec.Info := Info;
-    LoadedRec.BPLPath := BPLPath;
-    LoadedRec.PackageHandle := Handle;
-    LoadedRec.LoadOrder := FNextLoadOrder;
-    Inc(FNextLoadOrder);
-
-    FPlugins.Add(Info.ID, LoadedRec);
-    FLoadOrder.Add(Info.ID);
-    Result := True;
-
-  finally
-    // BIZ2-023 fix: release FLock BEFORE invoking any user callback.
-    // If the callback re-enters the manager (e.g. calls GetPluginState)
-    // it must not deadlock on FLock. Exit from try..finally runs the
-    // finally block first, so all post-lock work goes here.
-    TMonitor.Exit(FLock);
-
-    // A2-06/B-PM-06 fail-before-unload 范式：所有指向 BPL 侧代码的托管引用
-    // （接口局变量、含托管字段的 record）必须在 UnloadBPL 之前释放——否则
-    // 过程帧尾的 _Release/@FinalizeRecord 跳进已解映射的模块代码。
-    PluginBase := nil;
+    Handle := 0;
     Plugin := nil;
-
-    // Post-lock: clean up BPL on failure and fire callbacks lock-free
+    Result := True;
+  finally
+    Plugin := nil;
     if (not Result) and (Handle <> 0) then
       UnloadBPL(Handle);
-
     if (not Result) and (ErrorMsg <> '') then
-      FirePluginError(ErrorID, ErrorName, ErrorMsg, ErrorFatal)
-    else if Result then
-      FirePluginLoaded(Info);
-
-    // Info 的托管字段释放同样不得晚于帧尾；FirePluginLoaded 用完后立即清
+      FirePluginError(ErrorID, ErrorName, ErrorMsg, ErrorFatal);
     Info := Default(TPluginInfo);
   end;
 end;
 
 function TDeepBasePluginManager.UnloadPlugin(const PluginID: TGUID): Boolean;
-var
-  LoadedRec: TLoadedPlugin;
-  OtherRec: TLoadedPlugin;
-  DepID: TGUID;
-  DependentNames: string;
-  PluginInfo: TPluginInfo;
-  PackageHandle: HMODULE;
-  PluginIntf: IDeepBasePlugin;
 begin
-  Result := False;
-
-  TMonitor.Enter(FLock);
-  try
-    if not FPlugins.TryGetValue(PluginID, LoadedRec) then
-      Exit;
-
-    // BIZ2-024 fix: check reverse dependencies before unloading.
-    // If any loaded plugin declares a dependency on this one, refuse
-    // to unload (raises EPluginInUse so the caller can handle it).
-    DependentNames := '';
-    for OtherRec in FPlugins.Values do
-    begin
-      if OtherRec.Info.ID = PluginID then
-        Continue;
-      for DepID in OtherRec.Info.Dependencies do
-      begin
-        if DepID = PluginID then
-        begin
-          if DependentNames <> '' then
-            DependentNames := DependentNames + ', ';
-          DependentNames := DependentNames + OtherRec.Info.Name;
-          Break;
-        end;
-      end;
-    end;
-    if DependentNames <> '' then
-      raise EPluginInUse.CreateFmt(
-        'Cannot unload plugin "%s": the following loaded plugins depend on it: %s',
-        [LoadedRec.Info.Name, DependentNames]);
-
-    // Snapshot data needed for post-lock operations
-    PluginInfo := LoadedRec.Info;
-    PackageHandle := LoadedRec.PackageHandle;
-    PluginIntf := LoadedRec.Plugin;
-
-    // 依赖检查循环结束后立刻清掉循环变量的接口/托管拷贝（A2-06/B-PM-06：
-    // 任何 BPL 侧托管引用不得活过 UnloadBPL）
-    OtherRec := Default(TLoadedPlugin);
-
-    // Finalize plugin while BPL is still loaded
-    if PluginIntf <> nil then
-    begin
-      try
-        PluginIntf.Finalize;
-      except
-        on E: Exception do
-          FirePluginError(PluginID, PluginInfo.Name, 'Finalize failed: ' + E.Message, False);
-      end;
-    end;
-
-    // WO-20260902 FIX-11: drop dictionary + local interface refs before UnloadBPL
-    FPlugins.Remove(PluginID);
-    FLoadOrder.Remove(PluginID);
-    PluginIntf := nil;
-
-    // A8 在途计数门禁：等待已发出但尚未完成的插件调用归零，超时则拒绝卸载。
-    if not WaitForInFlightDrain then
-      raise EPluginInUse.CreateFmt(
-        'Cannot unload plugin "%s": %d in-flight call(s) still active after %d ms timeout',
-        [PluginInfo.Name, FInFlightCount, FUnloadTimeoutMS]);
-
-    // A2-06/B-PM-06 fail-before-unload：UnloadBPL 之前释放最后一份指向 BPL
-    // 侧代码的托管引用（LoadedRec 内含接口；PluginInfo 为 record 托管字段），
-    // 否则过程帧尾的 _Release/@FinalizeRecord 会跳进已解映射的模块。
-    LoadedRec := Default(TLoadedPlugin);
-    PluginInfo := Default(TPluginInfo);
-
-    UnloadBPL(PackageHandle);
-    Result := True;
-  finally
-    // BIZ2-023 fix: release FLock BEFORE invoking the Unloaded callback.
-    TMonitor.Exit(FLock);
-
-    // Fire callback lock-free. Only fires with Result=True on success;
-    // on the early Exit (plugin not found) Result stays False and the
-    // callback is skipped.
-    if Result then
-      FirePluginUnloaded(PluginID);
-  end;
+  EnsureOwnerThread;
+  Result := DeactivatePlugin(PluginID);
 end;
 
 procedure TDeepBasePluginManager.LoadAllPlugins;
@@ -903,87 +960,41 @@ var
   Files: TArray<string>;
   BPLPath: string;
 begin
+  EnsureOwnerThread;
   if not TDirectory.Exists(FPluginsDir) then
   begin
     TDirectory.CreateDirectory(FPluginsDir);
-    Exit; // No plugins to load
+    Exit;
   end;
-  
+
   Files := TDirectory.GetFiles(FPluginsDir, '*.bpl');
-  
   for BPLPath in Files do
-  begin
-    // Check if plugin is enabled
-    // For first-time loading, we load all by default
     LoadPlugin(BPLPath);
-  end;
 end;
 
 procedure TDeepBasePluginManager.UnloadAllPlugins;
 var
-  Snapshot: TArray<TLoadedPluginData>;
+  Ids: TArray<TGUID>;
   I: Integer;
-  LoadedRec: TLoadedPlugin;
-  CallbackID: TGUID;
-  UnloadedCallback: TPluginUnloadedEvent;
 begin
-  // BIZ2-023 fix: snapshot plugins and clear collections under lock,
-  // then finalize each plugin and fire callbacks outside the lock.
-  // This prevents deadlock if a callback re-enters the manager.
+  EnsureOwnerThread;
   TMonitor.Enter(FLock);
   try
-    SetLength(Snapshot, FLoadOrder.Count);
+    SetLength(Ids, FLoadOrder.Count);
     for I := 0 to FLoadOrder.Count - 1 do
-    begin
-      if FPlugins.TryGetValue(FLoadOrder[I], LoadedRec) then
-      begin
-        Snapshot[I].Info := LoadedRec.Info;
-        Snapshot[I].Plugin := LoadedRec.Plugin;
-        Snapshot[I].PackageHandle := LoadedRec.PackageHandle;
-      end;
-    end;
-    // A2-06/B-PM-06：复制循环的循环变量同样持有 BPL 侧接口引用，快照建完即清
-    LoadedRec := Default(TLoadedPlugin);
-    FPlugins.Clear;
-    FLoadOrder.Clear;
-    UnloadedCallback := FOnPluginUnloaded;
+      Ids[I] := FLoadOrder[I];
   finally
     TMonitor.Exit(FLock);
   end;
 
-  // A8 在途计数门禁：等待所有在途插件调用归零，超时则跳过 UnloadBPL（保留 BPL 映射不卸载）。
-  if not WaitForInFlightDrain then
+  for I := High(Ids) downto 0 do
   begin
-    // 无法安全卸载：已取出的 Snapshot 指向已移除的注册，但 BPL 内存仍有效。
-    // 记录错误并返回（不崩溃），由调用方决定后续动作。
-    FirePluginError(Default(TGUID), 'UnloadAllPlugins',
-      Format('In-flight drain timeout (%d ms): %d call(s) pending; BPL unload skipped',
-        [FUnloadTimeoutMS, FInFlightCount]), True);
-    Exit;
-  end;
-
-  // Finalize and unload in reverse load order, lock-free
-  for I := Length(Snapshot) - 1 downto 0 do
-  begin
-    if Snapshot[I].Plugin <> nil then
-    begin
-      try
-        Snapshot[I].Plugin.Finalize;
-      except
-        on E: Exception do
-          FirePluginError(Snapshot[I].Info.ID, Snapshot[I].Info.Name,
-            'Finalize failed: ' + E.Message, False);
-      end;
+    try
+      DeactivatePlugin(Ids[I]);
+    except
+      on E: EPluginInUse do
+        FirePluginError(Ids[I], 'UnloadAllPlugins', E.Message, True);
     end;
-    // A2-06/B-PM-06 fail-before-unload：逐项在 UnloadBPL 之前释放快照里的
-    // 接口与托管 record，最后的 _Release 必须发生在模块还映射在进程内时。
-    // GUID 是无托管字段的值类型，先行取出供卸载后的回调使用。
-    Snapshot[I].Plugin := nil;
-    CallbackID := Snapshot[I].Info.ID;
-    Snapshot[I].Info := Default(TPluginInfo);
-    UnloadBPL(Snapshot[I].PackageHandle);
-    if Assigned(UnloadedCallback) then
-      UnloadedCallback(Self, CallbackID);
   end;
 end;
 
@@ -992,10 +1003,9 @@ var
   LoadedRec: TLoadedPlugin;
 begin
   Result := nil;
-  
   TMonitor.Enter(FLock);
   try
-    if FPlugins.TryGetValue(PluginID, LoadedRec) then
+    if FPlugins.TryGetValue(PluginID, LoadedRec) and (LoadedRec.State = psActive) then
       Result := LoadedRec.Plugin;
   finally
     TMonitor.Exit(FLock);
@@ -1009,12 +1019,15 @@ var
 begin
   TMonitor.Enter(FLock);
   try
-    SetLength(Result, FPlugins.Count);
-    I := 0;
+    SetLength(Result, 0);
     for LoadedRec in FPlugins.Values do
     begin
-      Result[I] := LoadedRec.Info;
-      Inc(I);
+      if (LoadedRec.Plugin <> nil) and (LoadedRec.State = psActive) then
+      begin
+        I := Length(Result);
+        SetLength(Result, I + 1);
+        Result[I] := LoadedRec.Info;
+      end;
     end;
   finally
     TMonitor.Exit(FLock);
@@ -1022,20 +1035,28 @@ begin
 end;
 
 function TDeepBasePluginManager.IsPluginLoaded(const PluginID: TGUID): Boolean;
+var
+  LoadedRec: TLoadedPlugin;
 begin
   TMonitor.Enter(FLock);
   try
-    Result := FPlugins.ContainsKey(PluginID);
+    Result := FPlugins.TryGetValue(PluginID, LoadedRec) and
+      (LoadedRec.Plugin <> nil) and (LoadedRec.State = psActive);
   finally
     TMonitor.Exit(FLock);
   end;
 end;
 
 function TDeepBasePluginManager.PluginCount: Integer;
+var
+  LoadedRec: TLoadedPlugin;
 begin
+  Result := 0;
   TMonitor.Enter(FLock);
   try
-    Result := FPlugins.Count;
+    for LoadedRec in FPlugins.Values do
+      if (LoadedRec.Plugin <> nil) and (LoadedRec.State = psActive) then
+        Inc(Result);
   finally
     TMonitor.Exit(FLock);
   end;
@@ -1057,20 +1078,24 @@ var
   Item: TLoadedPluginData;
   EventHandler: IDeepBasePluginEvents;
 begin
-  // BIZ2-023 fix: snapshot plugins under lock, then invoke callbacks
-  // outside the lock to prevent deadlock if a handler re-enters FLock.
   Snapshot := SnapshotLoadedPlugins;
   for Item in Snapshot do
   begin
-    if Supports(Item.Plugin, IDeepBasePluginEvents, EventHandler) then
-    begin
-      try
-        EventHandler.OnLanguageChanged(NewLanguage);
-      except
-        on E: Exception do
-          FirePluginError(Item.Info.ID, Item.Info.Name,
-            'OnLanguageChanged error: ' + E.Message, False);
+    if not AcquirePluginCall(Item.Info.ID) then
+      Continue;
+    try
+      if Supports(Item.Plugin, IDeepBasePluginEvents, EventHandler) then
+      begin
+        try
+          EventHandler.OnLanguageChanged(NewLanguage);
+        except
+          on E: Exception do
+            FirePluginError(Item.Info.ID, Item.Info.Name,
+              'OnLanguageChanged error: ' + E.Message, False);
+        end;
       end;
+    finally
+      ReleasePluginCall(Item.Info.ID);
     end;
   end;
 end;
@@ -1081,20 +1106,24 @@ var
   Item: TLoadedPluginData;
   EventHandler: IDeepBasePluginEvents;
 begin
-  // BIZ2-023 fix: snapshot plugins under lock, then invoke callbacks
-  // outside the lock to prevent deadlock if a handler re-enters FLock.
   Snapshot := SnapshotLoadedPlugins;
   for Item in Snapshot do
   begin
-    if Supports(Item.Plugin, IDeepBasePluginEvents, EventHandler) then
-    begin
-      try
-        EventHandler.OnThemeChanged(NewTheme);
-      except
-        on E: Exception do
-          FirePluginError(Item.Info.ID, Item.Info.Name,
-            'OnThemeChanged error: ' + E.Message, False);
+    if not AcquirePluginCall(Item.Info.ID) then
+      Continue;
+    try
+      if Supports(Item.Plugin, IDeepBasePluginEvents, EventHandler) then
+      begin
+        try
+          EventHandler.OnThemeChanged(NewTheme);
+        except
+          on E: Exception do
+            FirePluginError(Item.Info.ID, Item.Info.Name,
+              'OnThemeChanged error: ' + E.Message, False);
+        end;
       end;
+    finally
+      ReleasePluginCall(Item.Info.ID);
     end;
   end;
 end;
@@ -1105,20 +1134,24 @@ var
   Item: TLoadedPluginData;
   EventHandler: IDeepBasePluginEvents;
 begin
-  // BIZ2-023 fix: snapshot plugins under lock, then invoke callbacks
-  // outside the lock to prevent deadlock if a handler re-enters FLock.
   Snapshot := SnapshotLoadedPlugins;
   for Item in Snapshot do
   begin
-    if Supports(Item.Plugin, IDeepBasePluginEvents, EventHandler) then
-    begin
-      try
-        EventHandler.OnConfigChanged(Key, OldValue, NewValue);
-      except
-        on E: Exception do
-          FirePluginError(Item.Info.ID, Item.Info.Name,
-            'OnConfigChanged error: ' + E.Message, False);
+    if not AcquirePluginCall(Item.Info.ID) then
+      Continue;
+    try
+      if Supports(Item.Plugin, IDeepBasePluginEvents, EventHandler) then
+      begin
+        try
+          EventHandler.OnConfigChanged(Key, OldValue, NewValue);
+        except
+          on E: Exception do
+            FirePluginError(Item.Info.ID, Item.Info.Name,
+              'OnConfigChanged error: ' + E.Message, False);
+        end;
       end;
+    finally
+      ReleasePluginCall(Item.Info.ID);
     end;
   end;
 end;
@@ -1127,8 +1160,6 @@ function TDeepBasePluginManager.IsValidPluginPath(const Path: string): Boolean;
 var
   CanonicalPath, PluginsCanonical: string;
 begin
-  Result := False;
-  
   try
     // 获取规范化路径
     CanonicalPath := TPath.GetFullPath(Path);
