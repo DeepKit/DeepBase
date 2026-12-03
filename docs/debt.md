@@ -301,7 +301,16 @@
 - **结论文（012）**：全量 DiagnosticLogger 曲线 `samples=5461 start=201 end=1016 net=+815`，`delta_neg=42 max_down=-140`，抬升集中在可命名用例一次性峰（ThreadPool/FMX Dialog/Speech PBT 等）→ **BOUNDED_ONE_SHOT_OR_MIXED**，非单调泄漏，不改公共 API。
 - **指针**：`CodeReview\20261202-WO-20261202-012-HB-证据\_handle_judgment.md`；`_handle_curve_summary.txt`。
 - **主控复核（2026-12-03）**：关闭证据不足，重开。缺两项：① 句柄类型分布——`_handle_types_5_233524.json` 采到了错误进程（`handles_listed=357`，全部 `DupFail`，与测试进程约 1000 句柄不符）；② 有界性——单进程单轮曲线只能说明增长集中在少数用例，不能说明重复执行不再累加。结论标签 `OR_MIXED` 不是单选定论。
-- **状态**：OPEN，由 `WO-20261203-013-HB-句柄有界性取证工单.md` 清偿。
+- **结论文（WO-20261203-013）**：
+  - 采样修复：查明 `DupFail` 源于 `Scripts\sample_handle_types.py` 未声明 Win64 `ctypes` 句柄 `argtypes`/`restype` 致句柄截断及 `by_type` 键覆盖，`pid=4404` 源于未校验可执行名采到他进程桌面窗口；改为 `NtQueryObject(0, ObjectTypesInformation=3)` 内核类型表 + 进程内探针（`Tests\Test.DeepBase.HandleBoundProbe.pas`，环境变量显式触发，默认不进全量）+ `--expected-exe` 校验，零 `DupFail`。
+  - 5×20 有界性实证（不沉降 0ms + 2000ms 沉降双对照，零 `LEAK`）：
+    1. `Test_ThreadPoolTasks` → **`BOUNDED_ONE_SHOT`**（RTL `TThreadPool.Default` 工作池 `Thread`+`Event` 1:1 一次性扩张，上界 ≤194/进程，iter 2..20 净增 0）。
+    2. `Test_FMX_Dialog_Execute_OkPath` → **`BOUNDED_ONE_SHOT`**（FMX/Direct2D/DirectWrite/COM/IME 首次初始化，上界 ≤331 冷启 / ≤182 全量增量，iter 2..20 净增 0 且 ~30s 回收 -10）。
+    3. `P2_Enable_Disable_Idempotent` → **`BOUNDED_ONE_SHOT`**（`TSpeechRegistry.Discover(sbkASR, True)` 触发 `DeepBase.Speech.ASR.SAPI` 首次 COM/SAPI 探测，不沉降上界 ≤181、iter 2..20 全 0；2s 沉降后约 128 个临时句柄释放，稳态上界 ≤54）。
+    4. `Test_DualParity_FMX_GoldenHash_Portrait4x5` → **`BOUNDED_ONE_SHOT`**（FMX Direct2D/D3D11/WARP 离屏光栅化驱动池首次初始化，上界 ≤245 冷启 / ≤86 增量，iter 5..20 净增 0）。
+    5. `P3_RealTransportAgainstTruthfulServer_IsTrusted` → **`BOUNDED_ONE_SHOT`**（WinHTTP/Winsock/Indy 首轮网络栈与 OS 线程池初始化，上界 ≤91 / 沉降 ≤86，iter 3..20 净增 0 且 ~30s 回收 -3 ALPC Port）。
+  - 指针：`CodeReview\20261203-WO-20261203-013-HB-交付报告.md`；`CodeReview\20261203-WO-20261203-013-HB-证据\_handle_type_diff_table.md`；各用例 `*_counts.csv` / `*_types.json`。
+- **状态**：CLOSED（WO-20261203-013；全部 5 个增长点均实证为 `BOUNDED_ONE_SHOT`，零产品侧 `LEAK`）。
 
 ## DEBT-20261202-011-001 Regression R7P4Probe.bpl 过期风险与「签名挂死」线索
 

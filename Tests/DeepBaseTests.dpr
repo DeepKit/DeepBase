@@ -551,7 +551,8 @@ uses
   DeepBase.WebAPI.Auth in '..\Tools\WebService\DeepBase.WebAPI.Auth.pas',
   DeepBase.WebAPI.WebSocket in '..\Tools\WebService\DeepBase.WebAPI.WebSocket.pas',
   DeepBase.WebAPI.OpenAPI in '..\Tools\WebService\DeepBase.WebAPI.OpenAPI.pas',
-  DeepBase.WebAPI.Observability in '..\Tools\WebService\DeepBase.WebAPI.Observability.pas';
+  DeepBase.WebAPI.Observability in '..\Tools\WebService\DeepBase.WebAPI.Observability.pas',
+  Test.DeepBase.HandleBoundProbe in 'Test.DeepBase.HandleBoundProbe.pas';
 
 {$IFNDEF TESTDeepInsight}
 {$ENDIF}
@@ -571,6 +572,13 @@ begin
   TestDeepInsight.DUnitX.RunRegisteredTests;
   {$ELSE}
   try
+    if GetEnvironmentVariable('DEEPBASE_HANDLE_PROBE_TARGET') <> '' then
+    begin
+      ReportMemoryLeaksOnShutdown := False;
+      if TryRunHandleBoundProbeFromEnv then
+        Exit;
+    end;
+
     // 检查是否有命令行参数
     TDUnitX.CheckCommandLine;
 

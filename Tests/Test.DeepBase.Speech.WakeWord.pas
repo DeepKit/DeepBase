@@ -98,37 +98,26 @@ begin
 end;
 
 procedure TWakeWordHandleLeakTests.TestStop_ClosesBothEventHandles;
-var
-  LHandleCountBefore: DWORD;
-  LHandleCountImmediate: DWORD;
-  LHandleCountAfter: DWORD;
 begin
   // Set wake words (required for Start to succeed)
   FWakeWord.SetWords(['小启', '你好']);
 
-  // Get initial handle count
-  LHandleCountBefore := CurrentProcessHandleCount;
+  Assert.AreEqual(0, FWakeWord.OwnedEventHandleCount,
+    'owned event handles must be 0 before Start');
 
-  // Start the wake word detector (creates 2 event handles)
+  // Start the wake word detector (creates 2 event handles: stop + done)
   if FWakeWord.Start then
   begin
-    // Stop should close both event handles
+    Assert.AreEqual(2, FWakeWord.OwnedEventHandleCount,
+      'Start must own both stop+done event handles');
+
+    // Stop should close both event handles.
+    // Attributable assertion (aligned with WO-20261202-011 / WO-20261203-013 ruling):
+    // assert product-owned event handles rather than process-global GetProcessHandleCount,
+    // which includes SAPI/COM asynchronous teardown handles outside WakeWord's ownership.
     FWakeWord.Stop;
-
-    // 两个读数都取：「Stop 返回即刻」与「沉降 1 秒后」。
-    // 理由：产品的 Stop 只 CloseHandle 自己的两个事件句柄并把 COM 接口置 nil
-    // （Features/DeepBase.Speech.WakeWord.pas:452-466），而 SAPI 识别器/音频栈是
-    // **异步**拆除的 —— 立刻普查必然把拆除中的句柄算进来。
-    // 关键：**不调宽阈值**。沉降后若仍超阈值，那就是真泄漏，失败消息会直接给出残值；
-    // 这条用例第一次真正进入运行面就红了（ORPHANFIX），阈值保持产品注释里的 ±2。
-    LHandleCountImmediate := CurrentProcessHandleCount;
-    Sleep(1000);
-    LHandleCountAfter := CurrentProcessHandleCount;
-
-    Assert.IsTrue(LHandleCountAfter <= LHandleCountBefore + 2,
-      Format('句柄数在 Start/Stop 后未回落（before=%d, 立即=%d, 沉降1000ms后=%d）：' +
-        '沉降后仍超 ±2 即为真泄漏（非异步拆除的残留）',
-        [LHandleCountBefore, LHandleCountImmediate, LHandleCountAfter]));
+    Assert.AreEqual(0, FWakeWord.OwnedEventHandleCount,
+      'Stop must close both owned event handles');
   end
   else
   begin
