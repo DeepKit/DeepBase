@@ -43,7 +43,7 @@ extern "C" {
 
 /* ------------------------------- ABI 版本 -------------------------------- */
 #define DBP_ABI_MAJOR 1u
-#define DBP_ABI_MINOR 1u
+#define DBP_ABI_MINOR 2u
 
 /* ------------------------------- 错误码 ---------------------------------- */
 #define DBP_OK                0   /* 成功                                    */
@@ -164,6 +164,43 @@ DBP_API int32_t dbp_invoke(dbp_plugin_handle handle, const dbp_buffer* request,
  *  本导出为 ABI 1.1 可选；缺失不影响基础生命周期加载。 */
 DBP_API int32_t dbp_invoke_alloc(dbp_plugin_handle handle, const dbp_buffer* request,
                                  dbp_out_buffer* out);
+
+/* ---------------------- 宿主反向回调表（ABI 1.2） -------------------------
+ * 供业务/任务型外部 DLL 回调单 EXE 宿主（日志、隔离配置、宿主服务调用）。
+ * 均采用纯 C 数据面；get_config/call_host 沿用 dbp_out_buffer 两次调用协议。
+ * dbp_set_host_api 为 ABI 1.2 可选导出；缺失时 ABI 1.0/1.1 插件照常加载。
+ */
+typedef int32_t (DBP_API *dbp_host_log_fn)(void* user_ctx, int32_t level,
+                                           const dbp_buffer* msg_utf8);
+typedef int32_t (DBP_API *dbp_host_get_config_fn)(void* user_ctx,
+                                                  const dbp_buffer* key_utf8,
+                                                  dbp_out_buffer* out_utf8);
+typedef int32_t (DBP_API *dbp_host_set_config_fn)(void* user_ctx,
+                                                  const dbp_buffer* key_utf8,
+                                                  const dbp_buffer* val_utf8);
+typedef int32_t (DBP_API *dbp_host_call_service_fn)(void* user_ctx,
+                                                    const dbp_buffer* service_id_utf8,
+                                                    const dbp_buffer* request,
+                                                    dbp_out_buffer* out_resp);
+
+typedef struct dbp_host_api {
+    uint32_t                 struct_size;
+    uint32_t                 _pad;
+    void*                    user_ctx;
+    dbp_host_log_fn          log;
+    dbp_host_get_config_fn   get_config;
+    dbp_host_set_config_fn   set_config;
+    dbp_host_call_service_fn call_host;
+} dbp_host_api;
+
+_Static_assert(offsetof(dbp_host_api, user_ctx) == 8,
+               "dbp_host_api.user_ctx offset broken");
+_Static_assert(offsetof(dbp_host_api, log) == 8 + sizeof(void*),
+               "dbp_host_api.log offset broken");
+_Static_assert(sizeof(dbp_host_api) == 8 + 5 * sizeof(void*),
+               "dbp_host_api size broken");
+
+DBP_API int32_t dbp_set_host_api(dbp_plugin_handle handle, const dbp_host_api* api);
 
 #ifdef __cplusplus
 }

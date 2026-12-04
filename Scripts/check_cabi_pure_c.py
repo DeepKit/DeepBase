@@ -122,6 +122,7 @@ C_SIGNATURES = {
     "dbp_free_buffer":    (1, [1], "void"),
     "dbp_invoke":         (3, [0, 1, 1], "i32"),   # ABI 1.1 可选导出
     "dbp_invoke_alloc":   (3, [0, 1, 1], "i32"),   # ABI 1.1 可选导出（插件分配归属，§F5）
+    "dbp_set_host_api":   (2, [0, 1], "i32"),      # ABI 1.2 可选导出（宿主反向回调表）
 }
 
 # ---- Delphi 类型声明解析：TDbpXxxFunc = function/procedure(...): RetType; stdcall; ----
@@ -153,7 +154,7 @@ DELPHI_RET_MAP = {
 }
 
 # 该 ABI 中"按指针传"的 Delphi 类型（C 侧为 X* / const X*）
-DELPHI_PTR_TYPES = {"Pdbp_buffer", "Pdbp_out_buffer", "Pdbp_health_info", "Pointer"}
+DELPHI_PTR_TYPES = {"Pdbp_buffer", "Pdbp_out_buffer", "Pdbp_health_info", "Pdbp_host_api", "Pointer"}
 
 
 def parse_delphi_param_ptr(param: str) -> int:
@@ -219,10 +220,16 @@ EXPORT_TO_DELPHI_TYPE = {
     "dbp_free_buffer":    "TDbpFreeBufferFunc",
     "dbp_invoke":         "TDbpInvokeFunc",
     "dbp_invoke_alloc":   "TDbpInvokeAllocFunc",
+    "dbp_set_host_api":   "TDbpSetHostApiFunc",
 }
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     issues = []
     if not C_HEADER.is_file() or not DELPHI.is_file():
         print("P0-001 契约门禁：失败（文件缺失）")

@@ -1,9 +1,5 @@
-﻿// [FROZEN — NOT IN BUILD — DO NOT USE IN PRODUCTION]
-// 法源：WO-20260919-AUDIT-乙 B3 / H10（主控终裁 2f011fd）：插件生产唯一真相源 =
-// 旧轨 Core\DeepBase.PluginManager.pas（BPL）。本单元冻结隔离：不进任何 .dpk/.dproj，
-// 禁止生产 uses；复活须满足 B3-C5 四条件。同名类已按 C1 消解（TDllPluginManager）。
-{ ============================================================================
-  DeepBase.Plugins.CAbiLoader - 宿主侧纯 C ABI 加载器（r2）
+﻿{ ============================================================================
+  DeepBase.Plugins.CAbiLoader - 宿主侧纯 C ABI 加载器（r2/1.2）
 
   权威：include/deepbase_plugins_c.h + Core/DeepBase.Plugins.CAbi.pas
   法源：docs/77.extend.PluginHotReload §5（纯 C 数据面）
@@ -23,8 +19,8 @@ unit DeepBase.Plugins.CAbiLoader;
 interface
 
 uses
-  System.SysUtils, Winapi.Windows,
-  DeepBase.Plugins.CAbi;
+  System.SysUtils, System.Classes, System.Generics.Collections, Winapi.Windows,
+  DeepBase.Plugin, DeepBase.Plugins.CAbi;
 
 type
   { 插件无 dbp_invoke 导出（加载的是 ABI 1.0 插件） }
@@ -60,7 +56,11 @@ type
     FFreeBuffer: TDbpFreeBufferFunc;
     FInvoke: TDbpInvokeFunc;          { ABI 1.1 可选，nil 表示无 dbp_invoke }
     FHasInvoke: Boolean;
+    FSetHostApi: TDbpSetHostApiFunc;  { ABI 1.2 可选，nil 表示无 dbp_set_host_api }
+    FHasHostApi: Boolean;
     FLoaded: Boolean;
+    FInitialized: Boolean;
+    FShutdownCalled: Boolean;
     function ResolveProc(const AName: string): Pointer;
     function ResolveOptionalProc(const AName: string): Pointer;
   public
@@ -73,8 +73,11 @@ type
 
     { dbp_invoke 可用性（ABI 1.1 可选导出） }
     property HasInvoke: Boolean read FHasInvoke;
+    { dbp_set_host_api 可用性（ABI 1.2 可选导出） }
+    property HasHostApi: Boolean read FHasHostApi;
 
     { 生命周期（返回 DBP_* 错误码） }
+    function SetHostApi(const AApi: Pdbp_host_api): Integer;
     function Initialize(const AConfigBytes: TBytes): Integer;
     function Shutdown: Integer;
     function ReloadConfig(const AConfigBytes: TBytes): Integer;
@@ -91,7 +94,65 @@ type
     procedure Invoke(const ARequest: TBytes; out AResponse: TBytes);
   end;
 
+  TPendingHostCallResp = record
+    ServiceId: string;
+    ReqBytes: TBytes;
+    RespBytes: TBytes;
+  end;
+
+  { Adapts an external pure C-ABI DLL (TCAbiPlugin) into the unified
+    IDeepBasePlugin / IDeepBasePluginContextAware / IDeepBaseInvokablePlugin
+    lifecycle so TDeepBasePluginManager enforces identical scoping, drain,
+    state tracking, and deterministic FreeLibrary unloading. }
+  TCAbiPluginAdapter = class(TInterfacedObject,
+    IDeepBasePlugin, IDeepBasePluginContextAware, IDeepBaseInvokablePlugin)
+  private
+    FCAbi: TCAbiPlugin;
+    FInfo: TPluginInfo;
+    FContext: IDeepBasePluginContext;
+    FState: TPluginState;
+    FLastError: string;
+    FLastInvokeError: string;
+    FHostApi: dbp_host_api;
+    FInvokeLock: TObject;
+    FHostCallLock: TObject;
+    FPendingHostCalls: TDictionary<TThreadID, TPendingHostCallResp>;
+    class function BytesEqual(const A, B: TBytes): Boolean; static;
+    class function ReadBufferBytes(const ABuf: Pdbp_buffer): TBytes; static;
+    class function ReadBufferUtf8(const ABuf: Pdbp_buffer): string; static;
+    class function WriteOutBuffer(const ABytes: TBytes; AOut: Pdbp_out_buffer): Int32; static;
+    class function HostApiLog(AUserCtx: Pointer; ALevel: Int32;
+      const AMsgUtf8: Pdbp_buffer): Int32; stdcall; static;
+    class function HostApiGetConfig(AUserCtx: Pointer; const AKeyUtf8: Pdbp_buffer;
+      AOutUtf8: Pdbp_out_buffer): Int32; stdcall; static;
+    class function HostApiSetConfig(AUserCtx: Pointer; const AKeyUtf8: Pdbp_buffer;
+      const AValUtf8: Pdbp_buffer): Int32; stdcall; static;
+    class function HostApiCallHost(AUserCtx: Pointer; const AServiceIdUtf8: Pdbp_buffer;
+      const ARequest: Pdbp_buffer; AOutResp: Pdbp_out_buffer): Int32; stdcall; static;
+  public
+    constructor Create(ACAbi: TCAbiPlugin; const AInfo: TPluginInfo);
+    destructor Destroy; override;
+
+    procedure SetContext(const AContext: IDeepBasePluginContext);
+    function GetPluginInfo: TPluginInfo;
+    function Initialize: Boolean;
+    function Finalize: Boolean;
+    function GetState: TPluginState;
+    function GetLastError: string;
+
+    function InvokeEx(const ARequest: TBytes; out AResponse: TBytes;
+      out AErrCode: Integer; out AErrMsg: string): Boolean;
+    function Invoke(const ARequest: TBytes; out AResponse: TBytes): Boolean;
+    function GetLastInvokeError: string;
+  end;
+
+function ParseCAbiMetadataToPluginInfo(const AMetaBytes: TBytes;
+  const ADllPath: string; out AInfo: TPluginInfo; out AErrorMsg: string): Boolean;
+
 implementation
+
+uses
+  System.JSON;
 
 { ============================================================================ }
 { 两次调用模式：先问长度，宿主分配缓冲，再取数据，最后释放插件缓冲。        }
@@ -101,8 +162,6 @@ function TwoPhaseFetch(AGet: TDbpGetMetadataFunc; AHandle: dbp_plugin_handle;
 var
   LOut: dbp_out_buffer;
   LNeed: Int32;
-  LFree: TDbpFreeBufferFunc;
-  P: Pointer;
   LRetries: Integer;
 begin
   Result := False;
@@ -117,6 +176,11 @@ begin
   begin
     AErrCode := LNeed;
     Exit;
+  end;
+  if LNeed = 0 then
+  begin
+    AErrCode := DBP_OK;
+    Exit(True);
   end;
 
   { Phase 2: 宿主分配缓冲，被调方只写；若返回所需长度 > capacity 说明容量不足，
@@ -155,12 +219,17 @@ end;
 { TCAbiPlugin                                                                    }
 { ============================================================================ }
 
+const
+  LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR = $00000100;
+  LOAD_LIBRARY_SEARCH_DEFAULT_DIRS = $00001000;
+
 constructor TCAbiPlugin.Create(const ADllPath: string);
 begin
   inherited Create;
-  FModule := LoadLibrary(PChar(ADllPath));
+  FModule := LoadLibraryEx(PChar(ADllPath), 0,
+    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR or LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
   if FModule = 0 then
-    raise Exception.CreateFmt('CAbiLoader: LoadLibrary 失败: %s (Win32 error %d)',
+    raise Exception.CreateFmt('CAbiLoader: LoadLibraryEx 失败: %s (Win32 error %d)',
       [ADllPath, GetLastError]);
 
   try
@@ -178,6 +247,10 @@ begin
     { dbp_invoke 为 ABI 1.1 可选导出：缺少时基础生命周期照常加载 }
     FInvoke     := TDbpInvokeFunc(ResolveOptionalProc(DBP_EXPORT_INVOKE));
     FHasInvoke  := Assigned(FInvoke);
+
+    { dbp_set_host_api 为 ABI 1.2 可选导出：缺少时向后兼容 ABI 1.0/1.1 }
+    FSetHostApi := TDbpSetHostApiFunc(ResolveOptionalProc(DBP_EXPORT_SET_HOST_API));
+    FHasHostApi := Assigned(FSetHostApi);
 
     { ABI 协商（77a §2.1） }
     FAbi := FGetAbi;
@@ -211,25 +284,39 @@ end;
 
 destructor TCAbiPlugin.Destroy;
 begin
-  if FHandle <> nil then
-  begin
-    if Assigned(FShutdown) then
-      FShutdown(FHandle);   { 尽力 shutdown，忽略错误 }
-    if Assigned(FDestroy) then
-      FDestroy(FHandle);    { 同模块销毁，禁止跨模块 }
-    FHandle := nil;
-  end;
-  if FModule <> 0 then
-  begin
-    FreeLibrary(FModule);
-    FModule := 0;
+  try
+    if FHandle <> nil then
+    begin
+      if FInitialized and (not FShutdownCalled) and Assigned(FShutdown) then
+      begin
+        FShutdownCalled := True;
+        try
+          FShutdown(FHandle);   { 尽力 shutdown，隔离异常确保 FreeLibrary 必执行 }
+        except
+        end;
+      end;
+      if Assigned(FDestroy) then
+      begin
+        try
+          FDestroy(FHandle);    { 同模块销毁，禁止跨模块 }
+        except
+        end;
+      end;
+      FHandle := nil;
+    end;
+  finally
+    if FModule <> 0 then
+    begin
+      FreeLibrary(FModule);
+      FModule := 0;
+    end;
   end;
   inherited Destroy;
 end;
 
 function TCAbiPlugin.ResolveProc(const AName: string): Pointer;
 begin
-  Result := GetProcAddress(FModule, PChar(AName));
+  Result := GetProcAddress(FModule, PAnsiChar(AnsiString(AName)));
   if Result = nil then
     raise Exception.CreateFmt('CAbiLoader: 缺少导出函数 %s (Win32 error %d)',
       [AName, GetLastError]);
@@ -237,8 +324,15 @@ end;
 
 function TCAbiPlugin.ResolveOptionalProc(const AName: string): Pointer;
 begin
-  Result := GetProcAddress(FModule, PChar(AName));
+  Result := GetProcAddress(FModule, PAnsiChar(AnsiString(AName)));
   { 可选导出：GetProcAddress 失败时返回 nil，不抛异常 }
+end;
+
+function TCAbiPlugin.SetHostApi(const AApi: Pdbp_host_api): Integer;
+begin
+  if not FHasHostApi then
+    Exit(DBP_OK);
+  Result := FSetHostApi(FHandle, AApi);
 end;
 
 function TCAbiPlugin.Initialize(const AConfigBytes: TBytes): Integer;
@@ -254,11 +348,16 @@ begin
     LBuf.length := Length(AConfigBytes);
   end;
   LCode := FInitialize(FHandle, @LBuf);
+  if LCode = DBP_OK then
+    FInitialized := True;
   Result := LCode;
 end;
 
 function TCAbiPlugin.Shutdown: Integer;
 begin
+  if (not FInitialized) or FShutdownCalled then
+    Exit(DBP_OK);
+  FShutdownCalled := True;
   Result := FShutdown(FHandle);
 end;
 
@@ -386,6 +485,479 @@ constructor EPluginInvokeError.Create(const ACode: Integer; const AMessage: stri
 begin
   FCode := ACode;
   inherited CreateFmt('dbp_invoke 调用失败 code=%d: %s', [ACode, AMessage]);
+end;
+
+function ParseCAbiMetadataToPluginInfo(const AMetaBytes: TBytes;
+  const ADllPath: string; out AInfo: TPluginInfo; out AErrorMsg: string): Boolean;
+var
+  LJsonText, LIdStr, LName, LVer, LAuthor, LDesc, LMinVer, LDepStr: string;
+  LRoot: TJSONValue;
+  LObj: TJSONObject;
+  LDepsVal: TJSONValue;
+  LDepsArr: TJSONArray;
+  LDeps: TList<TGUID>;
+  I: Integer;
+  LDepGuid: TGUID;
+begin
+  Result := False;
+  AInfo := Default(TPluginInfo);
+  AErrorMsg := '';
+
+  if Length(AMetaBytes) = 0 then
+  begin
+    AErrorMsg := 'C-ABI plugin returned empty metadata';
+    Exit;
+  end;
+
+  LJsonText := TEncoding.UTF8.GetString(AMetaBytes);
+  LRoot := TJSONObject.ParseJSONValue(LJsonText);
+  if (LRoot = nil) or (not (LRoot is TJSONObject)) then
+  begin
+    LRoot.Free;
+    AErrorMsg := 'C-ABI plugin metadata is not a valid JSON object';
+    Exit;
+  end;
+
+  LDeps := TList<TGUID>.Create;
+  try
+    LObj := TJSONObject(LRoot);
+    if (not LObj.TryGetValue<string>('id', LIdStr)) or (Trim(LIdStr) = '') then
+    begin
+      AErrorMsg := 'C-ABI plugin metadata missing required "id" GUID';
+      Exit;
+    end;
+    try
+      AInfo.ID := StringToGUID(Trim(LIdStr));
+    except
+      on E: Exception do
+      begin
+        AErrorMsg := 'C-ABI plugin metadata has invalid "id" GUID: ' + LIdStr;
+        Exit;
+      end;
+    end;
+    if AInfo.ID = TGUID.Empty then
+    begin
+      AErrorMsg := 'C-ABI plugin metadata "id" cannot be empty GUID';
+      Exit;
+    end;
+
+    if (not LObj.TryGetValue<string>('name', LName)) or (Trim(LName) = '') then
+      LName := ChangeFileExt(ExtractFileName(ADllPath), '');
+    if (not LObj.TryGetValue<string>('version', LVer)) or (Trim(LVer) = '') then
+      LVer := '1.0.0';
+    if not LObj.TryGetValue<string>('author', LAuthor) then
+      LAuthor := '';
+    if not LObj.TryGetValue<string>('description', LDesc) then
+      LDesc := '';
+    if (not LObj.TryGetValue<string>('min_deepbase_version', LMinVer)) or (Trim(LMinVer) = '') then
+      LMinVer := '0.3';
+
+    LDepsVal := LObj.GetValue('depends_on');
+    if (LDepsVal <> nil) and (LDepsVal is TJSONArray) then
+    begin
+      LDepsArr := TJSONArray(LDepsVal);
+      for I := 0 to LDepsArr.Count - 1 do
+      begin
+        LDepStr := Trim(LDepsArr.Items[I].Value);
+        if LDepStr = '' then
+          Continue;
+        try
+          LDepGuid := StringToGUID(LDepStr);
+        except
+          AErrorMsg := 'C-ABI plugin metadata has invalid dependency GUID: ' + LDepStr;
+          Exit;
+        end;
+        LDeps.Add(LDepGuid);
+      end;
+    end;
+
+    AInfo.Name := LName;
+    AInfo.Version := LVer;
+    AInfo.Author := LAuthor;
+    AInfo.Description := LDesc;
+    AInfo.MinDeepBaseVersion := LMinVer;
+    AInfo.Capabilities := [pcBackgroundTask];
+    AInfo.Dependencies := LDeps.ToArray;
+    Result := True;
+  finally
+    LDeps.Free;
+    LRoot.Free;
+  end;
+end;
+
+{ TCAbiPluginAdapter }
+
+constructor TCAbiPluginAdapter.Create(ACAbi: TCAbiPlugin; const AInfo: TPluginInfo);
+begin
+  inherited Create;
+  FCAbi := ACAbi;
+  FInfo := AInfo;
+  FState := psLoaded;
+  FLastError := '';
+  FLastInvokeError := '';
+  FInvokeLock := TObject.Create;
+  FHostCallLock := TObject.Create;
+  FPendingHostCalls := TDictionary<TThreadID, TPendingHostCallResp>.Create;
+  FillChar(FHostApi, SizeOf(FHostApi), 0);
+  FHostApi.struct_size := SizeOf(dbp_host_api);
+  FHostApi.user_ctx := Self;
+  FHostApi.log := HostApiLog;
+  FHostApi.get_config := HostApiGetConfig;
+  FHostApi.set_config := HostApiSetConfig;
+  FHostApi.call_host := HostApiCallHost;
+end;
+
+destructor TCAbiPluginAdapter.Destroy;
+begin
+  FContext := nil;
+  FreeAndNil(FCAbi);
+  FreeAndNil(FPendingHostCalls);
+  FreeAndNil(FHostCallLock);
+  FreeAndNil(FInvokeLock);
+  inherited Destroy;
+end;
+
+class function TCAbiPluginAdapter.BytesEqual(const A, B: TBytes): Boolean;
+begin
+  Result := Length(A) = Length(B);
+  if Result and (Length(A) > 0) then
+    Result := CompareMem(@A[0], @B[0], Length(A));
+end;
+
+class function TCAbiPluginAdapter.ReadBufferBytes(const ABuf: Pdbp_buffer): TBytes;
+begin
+  Result := nil;
+  if (ABuf = nil) or (ABuf^.data = nil) or (ABuf^.length = 0) then
+    Exit;
+  SetLength(Result, ABuf^.length);
+  Move(ABuf^.data^, Result[0], ABuf^.length);
+end;
+
+class function TCAbiPluginAdapter.ReadBufferUtf8(const ABuf: Pdbp_buffer): string;
+var
+  LBytes: TBytes;
+begin
+  LBytes := ReadBufferBytes(ABuf);
+  if Length(LBytes) = 0 then
+    Exit('');
+  Result := TEncoding.UTF8.GetString(LBytes);
+end;
+
+class function TCAbiPluginAdapter.WriteOutBuffer(const ABytes: TBytes;
+  AOut: Pdbp_out_buffer): Int32;
+var
+  LLen: Integer;
+begin
+  if AOut = nil then
+    Exit(DBP_ERR_INVALID_INPUT);
+  LLen := Length(ABytes);
+  if LLen = 0 then
+    Exit(0);
+  if (AOut^.data = nil) or (AOut^.capacity < UInt32(LLen)) then
+    Exit(Int32(LLen));
+  Move(ABytes[0], AOut^.data^, LLen);
+  Result := Int32(LLen);
+end;
+
+class function TCAbiPluginAdapter.HostApiLog(AUserCtx: Pointer; ALevel: Int32;
+  const AMsgUtf8: Pdbp_buffer): Int32; stdcall;
+var
+  LAdapter: TCAbiPluginAdapter;
+begin
+  try
+    if AUserCtx = nil then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LAdapter := TCAbiPluginAdapter(AUserCtx);
+    if LAdapter.FContext <> nil then
+      LAdapter.FContext.Log(ReadBufferUtf8(AMsgUtf8), ALevel);
+    Result := DBP_OK;
+  except
+    Result := DBP_ERR_INTERNAL;
+  end;
+end;
+
+class function TCAbiPluginAdapter.HostApiGetConfig(AUserCtx: Pointer;
+  const AKeyUtf8: Pdbp_buffer; AOutUtf8: Pdbp_out_buffer): Int32; stdcall;
+var
+  LAdapter: TCAbiPluginAdapter;
+  LStrictReader: IDeepBaseStrictConfigReader;
+  LKey, LVal, LOwnPrefix, LScopedKey: string;
+begin
+  try
+    if (AUserCtx = nil) or (AOutUtf8 = nil) then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LAdapter := TCAbiPluginAdapter(AUserCtx);
+    if LAdapter.FContext = nil then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LKey := ReadBufferUtf8(AKeyUtf8);
+    if LKey = '' then
+      Exit(DBP_ERR_INVALID_INPUT);
+
+    if Supports(LAdapter.FContext, IDeepBaseStrictConfigReader, LStrictReader) then
+      LVal := LStrictReader.GetStrictScopedConfig(LKey, '')
+    else
+    begin
+      LOwnPrefix := 'Plugin.' + GUIDToShortString(LAdapter.FInfo.ID) + '.';
+      if LKey.StartsWith('Plugin.', True) then
+      begin
+        if not LKey.StartsWith(LOwnPrefix, True) then
+          Exit(DBP_ERR_INVALID_INPUT);
+        LScopedKey := LKey;
+      end
+      else
+        LScopedKey := LOwnPrefix + LKey;
+      LVal := LAdapter.FContext.GetConfig(LScopedKey, '');
+    end;
+    Result := WriteOutBuffer(TEncoding.UTF8.GetBytes(LVal), AOutUtf8);
+  except
+    on EInvalidOpException do
+      Result := DBP_ERR_INVALID_INPUT;
+    else
+      Result := DBP_ERR_INTERNAL;
+  end;
+end;
+
+class function TCAbiPluginAdapter.HostApiSetConfig(AUserCtx: Pointer;
+  const AKeyUtf8, AValUtf8: Pdbp_buffer): Int32; stdcall;
+var
+  LAdapter: TCAbiPluginAdapter;
+  LKey, LVal: string;
+begin
+  try
+    if AUserCtx = nil then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LAdapter := TCAbiPluginAdapter(AUserCtx);
+    if LAdapter.FContext = nil then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LKey := ReadBufferUtf8(AKeyUtf8);
+    if LKey = '' then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LVal := ReadBufferUtf8(AValUtf8);
+    LAdapter.FContext.SetConfig(LKey, LVal);
+    Result := DBP_OK;
+  except
+    on EInvalidOpException do
+      Result := DBP_ERR_INVALID_INPUT;
+    else
+      Result := DBP_ERR_INTERNAL;
+  end;
+end;
+
+class function TCAbiPluginAdapter.HostApiCallHost(AUserCtx: Pointer;
+  const AServiceIdUtf8, ARequest: Pdbp_buffer; AOutResp: Pdbp_out_buffer): Int32; stdcall;
+var
+  LAdapter: TCAbiPluginAdapter;
+  LProvider: IDeepBasePluginServiceProvider;
+  LSvcIntf: IInterface;
+  LHandler: IDeepBaseHostCallService;
+  LServiceId: string;
+  LReqBytes, LRespBytes: TBytes;
+  LTid: TThreadID;
+  LPending: TPendingHostCallResp;
+  LHaveCached: Boolean;
+begin
+  try
+    if (AUserCtx = nil) or (AOutResp = nil) then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LAdapter := TCAbiPluginAdapter(AUserCtx);
+    if (LAdapter.FContext = nil) or
+       (not Supports(LAdapter.FContext, IDeepBasePluginServiceProvider, LProvider)) then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LServiceId := ReadBufferUtf8(AServiceIdUtf8);
+    if LServiceId = '' then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LReqBytes := ReadBufferBytes(ARequest);
+
+    LTid := TThread.CurrentThread.ThreadID;
+    if AOutResp^.data <> nil then
+    begin
+      LHaveCached := False;
+      TMonitor.Enter(LAdapter.FHostCallLock);
+      try
+        if LAdapter.FPendingHostCalls.TryGetValue(LTid, LPending) and
+           SameText(LPending.ServiceId, LServiceId) and
+           BytesEqual(LPending.ReqBytes, LReqBytes) then
+        begin
+          LHaveCached := True;
+          LRespBytes := LPending.RespBytes;
+        end;
+      finally
+        TMonitor.Exit(LAdapter.FHostCallLock);
+      end;
+      if LHaveCached then
+      begin
+        Result := WriteOutBuffer(LRespBytes, AOutResp);
+        if (Result >= 0) and (UInt32(Result) <= AOutResp^.capacity) then
+        begin
+          TMonitor.Enter(LAdapter.FHostCallLock);
+          try
+            LAdapter.FPendingHostCalls.Remove(LTid);
+          finally
+            TMonitor.Exit(LAdapter.FHostCallLock);
+          end;
+        end;
+        Exit;
+      end;
+    end;
+
+    if not LProvider.TryGetService(LServiceId, LSvcIntf) then
+      Exit(DBP_ERR_INVALID_INPUT);
+    if not Supports(LSvcIntf, IDeepBaseHostCallService, LHandler) then
+      Exit(DBP_ERR_INVALID_INPUT);
+    LRespBytes := nil;
+    if not LHandler.HandleHostCall(LReqBytes, LRespBytes) then
+      Exit(DBP_ERR_INTERNAL);
+
+    if (Length(LRespBytes) > 0) and
+       ((AOutResp^.data = nil) or (AOutResp^.capacity < UInt32(Length(LRespBytes)))) then
+    begin
+      LPending.ServiceId := LServiceId;
+      LPending.ReqBytes := LReqBytes;
+      LPending.RespBytes := LRespBytes;
+      TMonitor.Enter(LAdapter.FHostCallLock);
+      try
+        LAdapter.FPendingHostCalls.AddOrSetValue(LTid, LPending);
+      finally
+        TMonitor.Exit(LAdapter.FHostCallLock);
+      end;
+      Exit(Int32(Length(LRespBytes)));
+    end;
+
+    Result := WriteOutBuffer(LRespBytes, AOutResp);
+  except
+    Result := DBP_ERR_INTERNAL;
+  end;
+end;
+
+procedure TCAbiPluginAdapter.SetContext(const AContext: IDeepBasePluginContext);
+begin
+  FContext := AContext;
+end;
+
+function TCAbiPluginAdapter.GetPluginInfo: TPluginInfo;
+begin
+  Result := FInfo;
+end;
+
+function TCAbiPluginAdapter.Initialize: Boolean;
+var
+  LCode: Integer;
+begin
+  Result := False;
+  FLastError := '';
+  if FCAbi = nil then
+  begin
+    FState := psError;
+    FLastError := 'C-ABI plugin module is not loaded';
+    Exit;
+  end;
+
+  if FCAbi.HasHostApi then
+  begin
+    LCode := FCAbi.SetHostApi(@FHostApi);
+    if LCode <> DBP_OK then
+    begin
+      FState := psError;
+      FLastError := Format('dbp_set_host_api failed (code=%d): %s',
+        [LCode, FCAbi.GetLastErrorText]);
+      Exit;
+    end;
+  end;
+
+  LCode := FCAbi.Initialize(nil);
+  if LCode <> DBP_OK then
+  begin
+    FState := psError;
+    FLastError := Format('dbp_initialize failed (code=%d): %s',
+      [LCode, FCAbi.GetLastErrorText]);
+    Exit;
+  end;
+
+  FState := psActive;
+  Result := True;
+end;
+
+function TCAbiPluginAdapter.Finalize: Boolean;
+begin
+  if FCAbi <> nil then
+    FCAbi.Shutdown;
+  FState := psUnloaded;
+  Result := True;
+end;
+
+function TCAbiPluginAdapter.GetState: TPluginState;
+begin
+  Result := FState;
+end;
+
+function TCAbiPluginAdapter.GetLastError: string;
+begin
+  Result := FLastError;
+end;
+
+function TCAbiPluginAdapter.InvokeEx(const ARequest: TBytes; out AResponse: TBytes;
+  out AErrCode: Integer; out AErrMsg: string): Boolean;
+var
+  LTid: TThreadID;
+begin
+  AResponse := nil;
+  AErrCode := DBP_OK;
+  AErrMsg := '';
+  if FCAbi = nil then
+  begin
+    AErrCode := DBP_ERR_LOAD_FAILED;
+    AErrMsg := 'C-ABI plugin module is not loaded';
+    Exit(False);
+  end;
+
+  LTid := TThread.CurrentThread.ThreadID;
+  TMonitor.Enter(FInvokeLock);
+  try
+    try
+      FCAbi.Invoke(ARequest, AResponse);
+      Result := True;
+    except
+      on E: EPluginInvokeError do
+      begin
+        AErrCode := E.Code;
+        AErrMsg := E.Message;
+        Result := False;
+      end;
+      on E: EMissingInvoke do
+      begin
+        AErrCode := DBP_ERR_INVALID_INPUT;
+        AErrMsg := E.Message;
+        Result := False;
+      end;
+    end;
+    FLastInvokeError := AErrMsg;
+  finally
+    TMonitor.Exit(FInvokeLock);
+    TMonitor.Enter(FHostCallLock);
+    try
+      FPendingHostCalls.Remove(LTid);
+    finally
+      TMonitor.Exit(FHostCallLock);
+    end;
+  end;
+end;
+
+function TCAbiPluginAdapter.Invoke(const ARequest: TBytes; out AResponse: TBytes): Boolean;
+var
+  LCode: Integer;
+  LErr: string;
+begin
+  Result := InvokeEx(ARequest, AResponse, LCode, LErr);
+end;
+
+function TCAbiPluginAdapter.GetLastInvokeError: string;
+begin
+  TMonitor.Enter(FInvokeLock);
+  try
+    Result := FLastInvokeError;
+  finally
+    TMonitor.Exit(FInvokeLock);
+  end;
 end;
 
 end.

@@ -1,8 +1,4 @@
-﻿// [FROZEN — NOT IN BUILD — DO NOT USE IN PRODUCTION]
-// 法源：WO-20260919-AUDIT-乙 B3 / H10（主控终裁 2f011fd）：插件生产唯一真相源 =
-// 旧轨 Core\DeepBase.PluginManager.pas（BPL）。本单元冻结隔离：不进任何 .dpk/.dproj，
-// 禁止生产 uses；复活须满足 B3-C5 四条件。同名类已按 C1 消解（TDllPluginManager）。
-{ ============================================================================
+﻿{ ============================================================================
   DeepBase.Plugins.SafeGuard - 插件调用异常隔离层 + 熔断器
 
   法源：docs/77.extend.PluginHotReload §2（迁移自 Assayer.PluginSafeGuard）
@@ -189,8 +185,10 @@ procedure TPluginSafeGuard.ResetCrashCount(const APluginName: string);
 begin
   FLock.Enter;
   try
-    FCrashCount.AddOrSetValue(APluginName, 0);
-    FDisabledPlugins.Remove(APluginName);
+    // Do not silently re-enable an already-tripped circuit breaker;
+    // explicit ReEnablePlugin is required so racing in-flight calls cannot clear a trip.
+    if not FDisabledPlugins.Contains(APluginName) then
+      FCrashCount.AddOrSetValue(APluginName, 0);
   finally
     FLock.Leave;
   end;

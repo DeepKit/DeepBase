@@ -127,8 +127,8 @@ type
   TPluginStateChangedEvent = procedure(Sender: TObject; const PluginID: TGUID;
     OldState, NewState: TPluginState) of object;
 
-  /// <summary>How a plugin enters the process (external BPL vs statically linked).</summary>
-  TPluginLoadKind = (plkExternalBpl, plkBuiltin);
+  /// <summary>How a plugin enters the process (external BPL, statically linked builtin, or external pure C-ABI DLL).</summary>
+  TPluginLoadKind = (plkExternalBpl, plkBuiltin, plkExternalDll);
 
   /// <summary>Full descriptor for UI / host inventory (does not alter TPluginInfo layout).</summary>
   TPluginDescriptor = record
@@ -137,7 +137,7 @@ type
     State: TPluginState;
     Enabled: Boolean;
     DefaultEnabled: Boolean;
-    SourcePath: string;   // BPL path; empty for builtin
+    SourcePath: string;   // BPL/DLL path; empty for builtin
     LastError: string;
   end;
   
@@ -255,6 +255,43 @@ type
   IDeepBasePluginServiceProvider = interface
     ['{C6D7E8F9-A0B1-4C2D-3E4F-5A6B7C8D9E0F}']
     function TryGetService(const AServiceId: string; out AService: IInterface): Boolean;
+  end;
+
+  /// <summary>
+  /// Optional: byte-stream / JSON business task invocation (implemented by C-ABI DLL adapters or builtins).
+  /// New GUID — negotiated via Supports; does not alter IDeepBasePlugin.
+  /// </summary>
+  IDeepBaseInvokablePlugin = interface
+    ['{D7E8F9A0-B1C2-4D3E-4F5A-6B7C8D9E0F1A}']
+    function Invoke(const ARequest: TBytes; out AResponse: TBytes): Boolean;
+    function GetLastInvokeError: string;
+  end;
+
+  /// <summary>
+  /// Optional trust verifier injected into TDeepBasePluginManager for external C-ABI DLLs
+  /// (e.g. RSA-SHA256 signed manifest + SHA-256 hash check).
+  /// </summary>
+  IDeepBaseDllTrustVerifier = interface
+    ['{E8F9A0B1-C2D3-4E4F-5A6B-7C8D9E0F1A2B}']
+    function VerifyDllTrust(const ADllPath: string; out AReason: string): Boolean;
+  end;
+
+  /// <summary>
+  /// Optional interface for host services registered via RegisterHostService
+  /// so external C-ABI DLLs can call them via dbp_host_api.call_host.
+  /// </summary>
+  IDeepBaseHostCallService = interface
+    ['{F9A0B1C2-D3E4-4F5A-6B7C-8D9E0F1A2B3C}']
+    function HandleHostCall(const ARequest: TBytes; out AResponse: TBytes): Boolean;
+  end;
+
+  /// <summary>
+  /// Optional strict scoped config reader for external C-ABI DLLs:
+  /// enforces Plugin.&lt;OwnID&gt;.* scope with no cross-plugin or host-level fallback.
+  /// </summary>
+  IDeepBaseStrictConfigReader = interface
+    ['{A0B1C2D3-E4F5-4A6B-7C8D-9E0F1A2B3C4D}']
+    function GetStrictScopedConfig(const Key: string; const Default: string = ''): string;
   end;
   
   /// <summary>

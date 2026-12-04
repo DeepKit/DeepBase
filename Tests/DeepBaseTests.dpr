@@ -207,6 +207,7 @@ uses
   Test.DeepBase.Plugin in 'Test.DeepBase.Plugin.pas',
   Test.DeepBase.PluginManager in 'Test.DeepBase.PluginManager.pas',
   Test.DeepBase.PluginFramework.WO014 in 'Test.DeepBase.PluginFramework.WO014.pas',
+  Test.DeepBase.DllPlugin in 'Test.DeepBase.DllPlugin.pas',
   // HB Visual Infrastructure Tests
   Test.DeepBase.EHAI.Conformance in 'Test.DeepBase.EHAI.Conformance.pas',
   Test.DeepBase.HB.DeepRW in 'Test.DeepBase.HB.DeepRW.pas',

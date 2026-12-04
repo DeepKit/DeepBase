@@ -1,9 +1,5 @@
-﻿// [FROZEN — NOT IN BUILD — DO NOT USE IN PRODUCTION]
-// 法源：WO-20260919-AUDIT-乙 B3 / H10（主控终裁 2f011fd）：插件生产唯一真相源 =
-// 旧轨 Core\DeepBase.PluginManager.pas（BPL）。本单元冻结隔离：不进任何 .dpk/.dproj，
-// 禁止生产 uses；复活须满足 B3-C5 四条件。同名类已按 C1 消解（TDllPluginManager）。
-{ ============================================================================
-  DeepBase.Plugins.CAbi - 纯 C ABI 声明（r2 稳定契约）
+﻿{ ============================================================================
+  DeepBase.Plugins.CAbi - 纯 C ABI 声明（r2/1.2 稳定契约）
 
   权威：include/deepbase_plugins_c.h（C 头文件为本 ABI 唯一权威来源）
   法源：docs/77.extend.PluginHotReload §5（纯 C 数据面）
@@ -79,10 +75,35 @@ type
   TDbpInvokeAllocFunc = function(AHandle: dbp_plugin_handle;
     const ARequest: Pdbp_buffer; AOut: Pdbp_out_buffer): Int32; stdcall;
 
+  { ABI 1.2 宿主反向回调表（供外部业务/任务 DLL 调宿主日志、隔离配置与服务） }
+  TDbpHostLogFn = function(AUserCtx: Pointer; ALevel: Int32;
+    const AMsgUtf8: Pdbp_buffer): Int32; stdcall;
+  TDbpHostGetConfigFn = function(AUserCtx: Pointer; const AKeyUtf8: Pdbp_buffer;
+    AOutUtf8: Pdbp_out_buffer): Int32; stdcall;
+  TDbpHostSetConfigFn = function(AUserCtx: Pointer; const AKeyUtf8: Pdbp_buffer;
+    const AValUtf8: Pdbp_buffer): Int32; stdcall;
+  TDbpHostCallServiceFn = function(AUserCtx: Pointer; const AServiceIdUtf8: Pdbp_buffer;
+    const ARequest: Pdbp_buffer; AOutResp: Pdbp_out_buffer): Int32; stdcall;
+
+  dbp_host_api = record
+    struct_size: UInt32;
+    _pad: UInt32;
+    user_ctx: Pointer;
+    log: TDbpHostLogFn;
+    get_config: TDbpHostGetConfigFn;
+    set_config: TDbpHostSetConfigFn;
+    call_host: TDbpHostCallServiceFn;
+  end;
+  Pdbp_host_api = ^dbp_host_api;
+
+  { ABI 1.2 可选导出：注入宿主反向回调表 }
+  TDbpSetHostApiFunc = function(AHandle: dbp_plugin_handle;
+    const AApi: Pdbp_host_api): Int32; stdcall;
+
 const
   { ABI 版本（与 C 头文件 DBP_ABI_MAJOR/MINOR 严格一致） }
   DBP_ABI_MAJOR = 1;
-  DBP_ABI_MINOR = 1;
+  DBP_ABI_MINOR = 2;
 
   { 错误码（与 Contracts.PLUGIN_* 语义一一对应，见 77a §2.4） }
   DBP_OK                 = 0;
@@ -108,6 +129,7 @@ const
   DBP_EXPORT_FREE_BUFFER  = 'dbp_free_buffer';
   DBP_EXPORT_INVOKE       = 'dbp_invoke';
   DBP_EXPORT_INVOKE_ALLOC = 'dbp_invoke_alloc';
+  DBP_EXPORT_SET_HOST_API = 'dbp_set_host_api';
 
 implementation
 
