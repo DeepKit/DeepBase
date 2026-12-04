@@ -148,6 +148,9 @@ contains
   DeepBase.SecureMemory in 'Core\DeepBase.SecureMemory.pas',
   DeepBase.HB.StyleResolver in 'Core\DeepBase.HB.StyleResolver.pas',
   DeepBase.HB.ViewportEngine in 'Core\DeepBase.HB.ViewportEngine.pas',
+  DeepBase.HB.FourSelf.Metrics in 'Core\DeepBase.HB.FourSelf.Metrics.pas',
+  DeepBase.HB.FourSelf.Evolution in 'Core\DeepBase.HB.FourSelf.Evolution.pas',
+  DeepBase.HB.FourSelf.Scoring in 'Core\DeepBase.HB.FourSelf.Scoring.pas',
   DeepBase.EHAI.Types in 'Core\DeepBase.EHAI.Types.pas';
 
 end.

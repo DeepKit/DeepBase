@@ -72,9 +72,8 @@
   （unit 名 vs fixture 名走的是 `Resolve-ModuleRunFilter` 的不同分支）。
 - **规避**：`Scripts/r4d6_dunitx_fixtures.ps1` 改为**每个 fixture 一个独立进程**
   跑，再并集结果，既覆盖全部 fixture 又不触发该缺陷。
-- **待办**：DUnitX 侧的多 fixture 过滤缺陷需单独报修或升级；本单只做规避。
-- **影响面**：`-Module <别名>` 形式的任何分段都不可用；`-Run <单个fixture>` 与
-  全集直跑不受影响。
+- **结论文（WO-20261204-OPT / WP-OPT-5）**：`Scripts/run_tests.ps1` 的 `Run-TestProject` 已在检测到多 fixture 逗号过滤串时自动拆分为单 fixture 隔离进程顺序执行，并将各子进程 NUnit XML 汇总合并写入目标 XML（保留全部零错/零失败/最小用例数门禁），`-Module <别名>`、`-FromUnit`、`-FromGitChanged` 与逗号 `-Run` 均恢复可用（DUnitX 自身多过滤串 AV 已被 runner 层彻底屏蔽）。
+- **状态**：CLOSED（WO-20261204-OPT / WP-OPT-5；测试运行器侧已彻底修复 `-Module` 与多 fixture 过滤可用性）。
 
 ## DEBT-20261108-S20-009 缺 tracked `.rc` 时编译门禁仍 `EXIT=0`（路线 B 反向假绿缺口）
 

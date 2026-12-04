@@ -56,6 +56,8 @@ contains
   DeepBase.Security.DPAPI in 'Core\DeepBase.Security.DPAPI.pas',
   DeepBase.Security.MachineIdentity in 'Core\DeepBase.Security.MachineIdentity.pas',
   DeepBase.Security.SecretStore in 'Core\DeepBase.Security.SecretStore.pas',
+  DeepBase.Security.UBS2 in 'Core\DeepBase.Security.UBS2.pas',
+  DeepBase.Security.UBS2.Migration in 'Core\DeepBase.Security.UBS2.Migration.pas',
   DeepBase.TimeSource in 'Core\DeepBase.TimeSource.pas',
   DeepBase.KeyManager in 'Core\DeepBase.KeyManager.pas',
   DeepBase.FileWatcher in 'Core\DeepBase.FileWatcher.pas',

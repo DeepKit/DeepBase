@@ -528,9 +528,13 @@ if ($CI) {
 }
 
 function Get-CommonTestArgs {
+    param(
+        [string]$RunOverride = ''
+    )
+    $effectiveRun = if (-not [string]::IsNullOrEmpty($RunOverride)) { $RunOverride } else { $Run }
     $args = @()
-    if ($Run) {
-        $args += "--run:$Run"
+    if ($effectiveRun) {
+        $args += "--run:$effectiveRun"
     }
     if ($RunList) {
         $args += "--runlist:$RunList"
@@ -703,7 +707,8 @@ function Run-TestProject {
         [string]$XmlOutput,
         [int]$MinimumTests = 1,
         [string[]]$ExtraArgs = @(),
-        [int]$TimeoutMs = 0
+        [int]$TimeoutMs = 0,
+        [string]$SingleRunFilter = ''
     )
     
     Write-Host ""
@@ -711,6 +716,78 @@ function Run-TestProject {
     Write-Host "----------------------------------------------"
 
     Assert-NoConcurrentTestProcess -ExePath $ExePath
+
+    # DEBT-20261026-D6-002 fix: DUnitX crashes with 0xC0000005 when given a
+    # comma-separated multi-fixture --run: filter. Split into per-fixture child
+    # invocations and merge their NUnit XML reports into $XmlOutput.
+    $multiFixtures = @()
+    if ([string]::IsNullOrEmpty($SingleRunFilter) -and $Run -and $Run.Contains(',')) {
+        $multiFixtures = @($Run -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' } | Select-Object -Unique)
+    }
+    if ($multiFixtures.Count -gt 1) {
+        Write-Host "Multi-fixture filter detected ($($multiFixtures.Count) fixtures); running each fixture in an isolated process to avoid DUnitX multi-run AV." -ForegroundColor Cyan
+        $sumTotal = 0; $sumErrors = 0; $sumFailures = 0; $sumIgnored = 0; $sumSkipped = 0
+        $allOk = $true
+        $mergedDoc = New-Object System.Xml.XmlDocument
+        $mergedRoot = $mergedDoc.CreateElement('test-results')
+        [void]$mergedDoc.AppendChild($mergedRoot)
+        $partXmls = @()
+        try {
+            $idx = 0
+            foreach ($fx in $multiFixtures) {
+                $idx++
+                $partXml = if ($XmlOutput) { "$XmlOutput.part$idx.xml" } else { [System.IO.Path]::GetTempFileName() + '.xml' }
+                $partXmls += $partXml
+                Write-Host "[$idx/$($multiFixtures.Count)] Fixture: $fx" -ForegroundColor DarkCyan
+                $fxOk = Run-TestProject -ExePath $ExePath -TestName "$TestName [$fx]" -XmlOutput $partXml -MinimumTests 1 -ExtraArgs $ExtraArgs -TimeoutMs $TimeoutMs -SingleRunFilter $fx
+                if (-not $fxOk) { $allOk = $false }
+                if (Test-Path $partXml) {
+                    try {
+                        [xml]$px = Get-Content -Path $partXml -Raw
+                        $sumTotal    += [int]($px.DocumentElement.GetAttribute('total'))
+                        $sumErrors   += [int]($px.DocumentElement.GetAttribute('errors'))
+                        $sumFailures += [int]($px.DocumentElement.GetAttribute('failures'))
+                        $sumIgnored  += [int]($px.DocumentElement.GetAttribute('ignored'))
+                        $sumSkipped  += [int]($px.DocumentElement.GetAttribute('skipped'))
+                        foreach ($child in $px.DocumentElement.ChildNodes) {
+                            if ($child.NodeType -eq [System.Xml.XmlNodeType]::Element) {
+                                [void]$mergedRoot.AppendChild($mergedDoc.ImportNode($child, $true))
+                            }
+                        }
+                    } catch {
+                        $allOk = $false
+                    }
+                } else {
+                    $allOk = $false
+                }
+            }
+        } finally {
+            foreach ($p in $partXmls) {
+                if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue }
+            }
+        }
+        $mergedRoot.SetAttribute('name', $ExePath)
+        $mergedRoot.SetAttribute('total', [string]$sumTotal)
+        $mergedRoot.SetAttribute('errors', [string]$sumErrors)
+        $mergedRoot.SetAttribute('failures', [string]$sumFailures)
+        $mergedRoot.SetAttribute('ignored', [string]$sumIgnored)
+        $mergedRoot.SetAttribute('skipped', [string]$sumSkipped)
+        if ($XmlOutput) {
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            $sw = New-Object System.IO.StreamWriter($XmlOutput, $false, $utf8NoBom)
+            try { $mergedDoc.Save($sw) } finally { $sw.Dispose() }
+        }
+        $grandTotal = $sumTotal + $sumIgnored + $sumSkipped
+        $grandPassed = $sumTotal - ($sumErrors + $sumFailures)
+        $grandSkipped = $sumIgnored + $sumSkipped
+        if ($allOk -and (($sumErrors + $sumFailures) -eq 0) -and ($grandTotal -ge $MinimumTests)) {
+            Write-Host "SUCCESS: All $TestName multi-fixture tests passed (Fixtures: $($multiFixtures.Count), Total: $grandTotal, Passed: $grandPassed, Skipped: $grandSkipped)" -ForegroundColor Green
+            return $true
+        } else {
+            Write-Host "FAILED: $TestName multi-fixture run failed (Errors: $sumErrors, Failures: $sumFailures, Passed: $grandPassed, Total: $grandTotal)" -ForegroundColor Red
+            return $false
+        }
+    }
     
     $args = @()
     if ($XmlOutput) {
@@ -718,7 +795,7 @@ function Run-TestProject {
         $args += "--xmlfile:$XmlOutput"
     }
     $args += "--exitbehavior:Continue"
-    $args += Get-CommonTestArgs
+    $args += Get-CommonTestArgs -RunOverride $SingleRunFilter
 
     if ($ExtraArgs -and $ExtraArgs.Length -gt 0) {
         $args += $ExtraArgs
