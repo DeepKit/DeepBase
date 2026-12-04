@@ -69,23 +69,33 @@ type
     FMinWidthDip: Integer;
     FHiddenByUser: Boolean;
     FActiveSession: Boolean;
+    FUserMoved: Boolean;
+    FUsesDwmCorners: Boolean;
     FAnimId: Integer;
     FAnimPhase: Single;
+    FSpinnerAngleDeg: Single;
     FHideBtnRect: TRect;
+    FSpinnerRect: TRect;
     FHideBtnHover: Boolean;
     FHideBtnPressed: Boolean;
     FOnUserHide: TNotifyEvent;
 
     procedure TriggerUserHide;
     procedure OnAnimTick(ADeltaMs: Double);
+    procedure AdvanceAnimState(ADeltaMs: Double);
     procedure OnThemeChanged(Sender: TObject);
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
     procedure WMHbThemeChanged(var Message: TMessage); message WM_HB_THEME_CHANGED;
     procedure WMDpiChanged(var Message: TMessage); message WM_DPICHANGED;
+    procedure WMNCHitTest(var Message: TWMNCHitTest); message WM_NCHITTEST;
+    procedure WMExitSizeMove(var Message: TMessage); message WM_EXITSIZEMOVE;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
     procedure StartAnim;
     procedure StopAnim;
+    procedure ApplyWindowChrome(ARadiusPx: Integer);
     function EffectivePPI: Integer;
+    function GetIsAnimating: Boolean;
+    function GetOuterBorderWidthPx: Single;
     procedure RecalcBoundsAndPosition(AReposition: Boolean);
   protected
     procedure CreateParams(var Params: TCreateParams); override;
@@ -103,12 +113,25 @@ type
     procedure DismissSplash;
     procedure YieldForModal;
 
+    /// <summary>Compute high-contrast outer border color that separates the splash card from same-theme background windows.</summary>
+    class function ComputeOuterBorderColor(const ATokens: THbTokens; AIsDark: Boolean): TAlphaColor; static;
+    /// <summary>Prepare layout and hit-test rects without showing a desktop window (for headless/offscreen tests).</summary>
+    procedure PrepareLayoutForTest(const AOptions: THbSplashOptions);
+    /// <summary>Advance spinner angle and progress phase deterministically for offscreen testing.</summary>
+    procedure AdvanceAnimationForTest(ADeltaMs: Double);
+
     property TitleText: string read FTitle;
     property HighlightText: string read FHighlight;
     property DescriptionText: string read FDescription;
     property HideButtonRect: TRect read FHideBtnRect;
+    property SpinnerRect: TRect read FSpinnerRect;
     property HiddenByUser: Boolean read FHiddenByUser;
     property ActiveSession: Boolean read FActiveSession;
+    property UserMoved: Boolean read FUserMoved;
+    property AnimPhase: Single read FAnimPhase;
+    property SpinnerAngleDeg: Single read FSpinnerAngleDeg;
+    property IsAnimating: Boolean read GetIsAnimating;
+    property OuterBorderWidthPx: Single read GetOuterBorderWidthPx;
     property OnUserHide: TNotifyEvent read FOnUserHide write FOnUserHide;
   end;
 
@@ -141,6 +164,34 @@ implementation
 uses
   DeepBase.VCL.HB.Dialogs;
 
+const
+  DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+  DWMWCP_ROUND = 2;
+
+type
+  TDwmSetWindowAttributeFunc = function(hwnd: HWND; dwAttribute: DWORD;
+    pvAttribute: Pointer; cbAttribute: DWORD): HRESULT; stdcall;
+
+function TrySetDwmRoundedCorners(AWnd: HWND): Boolean;
+var
+  LHMod: HMODULE;
+  LFn: TDwmSetWindowAttributeFunc;
+  LPref: Cardinal;
+begin
+  Result := False;
+  if AWnd = 0 then Exit;
+  LHMod := GetModuleHandle('dwmapi.dll');
+  if LHMod = 0 then
+    LHMod := LoadLibrary('dwmapi.dll');
+  if LHMod = 0 then Exit;
+  @LFn := GetProcAddress(LHMod, 'DwmSetWindowAttribute');
+  if Assigned(LFn) then
+  begin
+    LPref := DWMWCP_ROUND;
+    Result := Succeeded(LFn(AWnd, DWMWA_WINDOW_CORNER_PREFERENCE, @LPref, SizeOf(LPref)));
+  end;
+end;
+
 { THbSplashOptions }
 
 class function THbSplashOptions.Create(const ATitle, AHighlight, ADescription: string;
@@ -172,9 +223,13 @@ begin
   FMinWidthDip := 440;
   FHiddenByUser := False;
   FActiveSession := False;
+  FUserMoved := False;
+  FUsesDwmCorners := False;
   FAnimId := 0;
   FAnimPhase := 0.0;
+  FSpinnerAngleDeg := 0.0;
   FHideBtnRect := TRect.Empty;
+  FSpinnerRect := TRect.Empty;
   FHideBtnHover := False;
   FHideBtnPressed := False;
 
@@ -201,6 +256,8 @@ begin
   inherited CreateParams(Params);
   Params.Style := (Params.Style and not WS_CAPTION and not WS_THICKFRAME) or WS_POPUP;
   Params.ExStyle := (Params.ExStyle or WS_EX_TOOLWINDOW) and not WS_EX_APPWINDOW;
+  // System drop shadow separates the floating splash card from same-theme host windows.
+  Params.WindowClass.Style := Params.WindowClass.Style or CS_DROPSHADOW;
   if (FOwnerForm <> nil) and FOwnerForm.HandleAllocated then
     Params.WndParent := FOwnerForm.Handle
   else if (Application <> nil) and (Application.MainForm <> nil) and
@@ -255,7 +312,6 @@ var
   LWork, LHostRect: TRect;
   LMon: TMonitor;
   LLeft, LTop, LBtnTop: Integer;
-  LRgn: HRGN;
   LRadius: Integer;
 begin
   LPpi := Max(96, EffectivePPI);
@@ -285,8 +341,10 @@ begin
   LBtnW := Round(62 * LScale);
   LBtnH := Round(28 * LScale);
 
+  // Reserve space on the left of the title row for the animated activity spinner.
   LSz := THbTextMeasureCache.MeasureText(0, FTitle, LTok.FontFamily,
-    LTok.SizeL * LScale, 1, Max(80, LContentW - LBtnW - Round(12 * LScale)), True);
+    LTok.SizeL * LScale, 1,
+    Max(80, LContentW - LBtnW - Round(42 * LScale)), True);
   LTitleH := Max(LBtnH, LSz.cy + Round(4 * LScale));
 
   if Trim(FHighlight) <> '' then
@@ -308,7 +366,7 @@ begin
     LDescH := 0;
 
   if FShowProgress then
-    LBarH := Round(6 * LScale)
+    LBarH := Round(7 * LScale)
   else
     LBarH := 0;
 
@@ -320,7 +378,7 @@ begin
   if LBarH > 0 then
     Inc(LH, Round(16 * LScale) + LBarH);
   Inc(LH, LPadY);
-  LH := EnsureRange(LH, Round(120 * LScale), Max(Round(240 * LScale), Round(LWork.Height * 0.6)));
+  LH := EnsureRange(LH, Round(124 * LScale), Max(Round(240 * LScale), Round(LWork.Height * 0.6)));
 
   if AReposition then
   begin
@@ -345,25 +403,86 @@ begin
 
   LBtnTop := LPadY + Max(0, (LTitleH - LBtnH) div 2);
   FHideBtnRect := Rect(LW - LPadX - LBtnW, LBtnTop, LW - LPadX, LBtnTop + LBtnH);
+  FSpinnerRect := Rect(LPadX, LPadY + Max(0, (LTitleH - Round(20 * LScale)) div 2),
+    LPadX + Round(20 * LScale),
+    LPadY + Max(0, (LTitleH - Round(20 * LScale)) div 2) + Round(20 * LScale));
 
   if HandleAllocated then
   begin
     LRadius := Round(LTok.RadiusL * LScale);
-    LRgn := CreateRoundRectRgn(0, 0, LW + 1, LH + 1, LRadius * 2, LRadius * 2);
-    if LRgn <> 0 then
-      SetWindowRgn(Handle, LRgn, True);
+    ApplyWindowChrome(LRadius);
   end;
 end;
 
-procedure THbSplashForm.StartAnim;
+procedure THbSplashForm.ApplyWindowChrome(ARadiusPx: Integer);
+var
+  LRgn: HRGN;
 begin
-  if (not FShowProgress) or (not THbPerfTier.CanAnimate) then
+  if not HandleAllocated then Exit;
+  // Prefer native Win11 DWM rounded corners + shadow so the border stays crisp;
+  // fall back to a Win32 rounded region on older Windows builds.
+  if TrySetDwmRoundedCorners(Handle) then
+  begin
+    if not FUsesDwmCorners then
+    begin
+      SetWindowRgn(Handle, 0, True);
+      FUsesDwmCorners := True;
+    end;
+  end
+  else
+  begin
+    FUsesDwmCorners := False;
+    LRgn := CreateRoundRectRgn(0, 0, Width + 1, Height + 1, ARadiusPx * 2, ARadiusPx * 2);
+    if LRgn <> 0 then
+    begin
+      if SetWindowRgn(Handle, LRgn, True) = 0 then
+        DeleteObject(LRgn);
+    end;
+  end;
+end;
+
+function THbSplashForm.GetIsAnimating: Boolean;
+begin
+  Result := FAnimId <> 0;
+end;
+
+function THbSplashForm.GetOuterBorderWidthPx: Single;
+var
+  LScale: Single;
+begin
+  LScale := Max(96, EffectivePPI) / 96.0;
+  Result := Max(2.0, 2.0 * LScale);
+end;
+
+class function THbSplashForm.ComputeOuterBorderColor(const ATokens: THbTokens;
+  AIsDark: Boolean): TAlphaColor;
+begin
+  // Deliberately high-contrast accent border so the floating splash never blends
+  // into a same-theme host window underneath it.
+  if AIsDark then
+    Result := BlendAlphaColor(ATokens.Primary, TAlphaColor($FFFFFFFF), 0.30)
+  else
+    Result := BlendAlphaColor(ATokens.Ink, ATokens.Primary, 0.45);
+end;
+
+procedure THbSplashForm.StartAnim;
+var
+  LIntervalMs: Double;
+begin
+  if not FShowProgress then
   begin
     StopAnim;
     Exit;
   end;
+  // A splash window's primary job is proving background work is alive: never
+  // freeze into a static image when PerfTier degrades (e.g. RDP); step down to
+  // a lightweight 120ms cadence instead.
+  if THbPerfTier.CanAnimate then
+    LIntervalMs := 33.0
+  else
+    LIntervalMs := 120.0;
   if FAnimId = 0 then
-    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick, 33.0);
+    FAnimId := THbAnimationScheduler.Instance.Subscribe(OnAnimTick, LIntervalMs);
 end;
 
 procedure THbSplashForm.StopAnim;
@@ -375,6 +494,18 @@ begin
   end;
 end;
 
+procedure THbSplashForm.AdvanceAnimState(ADeltaMs: Double);
+begin
+  if ADeltaMs <= 0 then Exit;
+  FAnimPhase := FAnimPhase + Single(ADeltaMs) / 1200.0;
+  if FAnimPhase >= 1.0 then
+    FAnimPhase := FAnimPhase - Floor(FAnimPhase);
+  // ~320 deg/sec smooth rotation for the activity spinner
+  FSpinnerAngleDeg := FSpinnerAngleDeg + Single(ADeltaMs) * 0.32;
+  if FSpinnerAngleDeg >= 360.0 then
+    FSpinnerAngleDeg := FSpinnerAngleDeg - Floor(FSpinnerAngleDeg / 360.0) * 360.0;
+end;
+
 procedure THbSplashForm.OnAnimTick(ADeltaMs: Double);
 begin
   if (not Visible) or (not FShowProgress) or (not HandleAllocated) then
@@ -382,10 +513,13 @@ begin
     StopAnim;
     Exit;
   end;
-  FAnimPhase := FAnimPhase + Single(ADeltaMs) / 1150.0;
-  if FAnimPhase >= 1.0 then
-    FAnimPhase := FAnimPhase - Floor(FAnimPhase);
+  AdvanceAnimState(ADeltaMs);
   Invalidate;
+end;
+
+procedure THbSplashForm.AdvanceAnimationForTest(ADeltaMs: Double);
+begin
+  AdvanceAnimState(ADeltaMs);
 end;
 
 procedure THbSplashForm.TriggerUserHide;
@@ -482,6 +616,62 @@ begin
   Invalidate;
 end;
 
+procedure THbSplashForm.WMNCHitTest(var Message: TWMNCHitTest);
+var
+  LPt: TPoint;
+begin
+  inherited;
+  LPt := ScreenToClient(Point(Message.XPos, Message.YPos));
+  if PtInRect(FHideBtnRect, LPt) then
+    Message.Result := HTCLIENT
+  else if PtInRect(ClientRect, LPt) then
+    Message.Result := HTCAPTION;
+end;
+
+procedure THbSplashForm.WMExitSizeMove(var Message: TMessage);
+var
+  LMon: TMonitor;
+  LWork: TRect;
+  LNewLeft, LNewTop: Integer;
+begin
+  inherited;
+  FUserMoved := True;
+  if not HandleAllocated then Exit;
+  LMon := Screen.MonitorFromWindow(Handle, mdNearest);
+  if LMon <> nil then
+  begin
+    LWork := LMon.WorkareaRect;
+    // Keep at least a 48px grip inside the monitor work area so the card can never be lost off-screen.
+    LNewLeft := EnsureRange(Left, LWork.Left - Width + 48, LWork.Right - 48);
+    LNewTop := EnsureRange(Top, LWork.Top, LWork.Bottom - 48);
+    if (LNewLeft <> Left) or (LNewTop <> Top) then
+      SetBounds(LNewLeft, LNewTop, Width, Height);
+  end;
+end;
+
+procedure THbSplashForm.PrepareLayoutForTest(const AOptions: THbSplashOptions);
+begin
+  FTitle := AOptions.Title;
+  FHighlight := AOptions.Highlight;
+  FDescription := AOptions.Description;
+  if AOptions.HideCaption <> '' then
+    FHideCaption := AOptions.HideCaption
+  else
+    FHideCaption := '隐藏';
+  FShowProgress := AOptions.ShowProgress;
+  if AOptions.MinWidthDip > 0 then
+    FMinWidthDip := AOptions.MinWidthDip
+  else
+    FMinWidthDip := 440;
+  FHiddenByUser := False;
+  FActiveSession := True;
+  FUserMoved := False;
+  FAnimPhase := 0.0;
+  FSpinnerAngleDeg := 0.0;
+  HandleNeeded;
+  RecalcBoundsAndPosition(True);
+end;
+
 procedure THbSplashForm.ShowSplash(const AOptions: THbSplashOptions);
 var
   LOldOwner: TCustomForm;
@@ -508,9 +698,11 @@ begin
 
   FHiddenByUser := False;
   FActiveSession := True;
+  FUserMoved := False;
   FHideBtnHover := False;
   FHideBtnPressed := False;
   FAnimPhase := 0.0;
+  FSpinnerAngleDeg := 0.0;
 
   if HandleAllocated and (LOldOwner <> FOwnerForm) then
     RecreateWnd;
@@ -573,9 +765,9 @@ var
   LScale: Single;
   LScope: THbPaintScope;
   LIsDark: Boolean;
-  LPadX, LPadY, LContentW, LCurY, LBtnW, LBtnH, LTitleH: Integer;
-  LRadius: Single;
-  LCardRect, LPillRect, LBtnRectF, LTrackRect, LThumbRect: TGPRectF;
+  LPadX, LPadY, LContentW, LCurY, LBtnW, LBtnH, LTitleH, LSpinnerSize, LTitleLeft: Integer;
+  LRadius, LOuterBorderW, LInset, LInnerInset: Single;
+  LCardRect, LInnerRect, LPillRect, LBtnRectF, LTrackRect, LThumbRect, LSpinnerRectF, LGripRect: TGPRectF;
   LPath: TGPGraphicsPath;
   LBrush: TGPSolidBrush;
   LPen: TGPPen;
@@ -583,9 +775,9 @@ var
   LDC: HDC;
   LFont, LOldFont: HFONT;
   LPrevBk: Integer;
-  LThumbW, LThumbX: Single;
+  LThumbW, LThumbX, LPhase2, LEased, LPulse, LDotSz, LHaloSz, LDotCX, LDotCY: Single;
   LSz: TSize;
-  LBorderColor, LPillBg, LPillBorder, LTrackBg: TAlphaColor;
+  LBorderColor, LInnerBorderColor, LGripColor, LPillBg, LPillBorder, LTrackBg, LHaloColor: TAlphaColor;
   LBtnFill, LBtnBorder, LBtnInk: TAlphaColor;
   LHideCap: string;
 begin
@@ -599,14 +791,18 @@ begin
   LContentW := Max(80, ClientWidth - LPadX * 2);
   LBtnW := Round(62 * LScale);
   LBtnH := Round(28 * LScale);
+  LSpinnerSize := Round(20 * LScale);
   LRadius := LTok.RadiusL * LScale;
+  LOuterBorderW := Max(2.0, 2.0 * LScale);
 
-  LBorderColor := LTok.Border;
+  LBorderColor := ComputeOuterBorderColor(LTok, LIsDark);
   if LIsDark then
   begin
+    LInnerBorderColor := BlendAlphaColor(LTok.SurfaceAlt, TAlphaColor($FFFFFFFF), 0.18);
+    LGripColor := BlendAlphaColor(LTok.SurfaceAlt, TAlphaColor($FFFFFFFF), 0.28);
     LPillBg := BlendAlphaColor(LTok.SurfaceAlt, LTok.Primary, 0.16);
     LPillBorder := BlendAlphaColor(LTok.Border, LTok.Primary, 0.42);
-    LTrackBg := BlendAlphaColor(LTok.Surface, LTok.Border, 0.45);
+    LTrackBg := BlendAlphaColor(LTok.Surface, LTok.Border, 0.50);
     if FHideBtnPressed then
     begin
       LBtnFill := BlendAlphaColor(LTok.SurfaceAlt, LTok.Primary, 0.30);
@@ -628,9 +824,11 @@ begin
   end
   else
   begin
+    LInnerBorderColor := BlendAlphaColor(LTok.SurfaceAlt, LTok.Primary, 0.24);
+    LGripColor := BlendAlphaColor(LTok.SurfaceAlt, LTok.Ink, 0.22);
     LPillBg := LTok.Soft;
     LPillBorder := BlendAlphaColor(LTok.Border, LTok.Primary, 0.28);
-    LTrackBg := BlendAlphaColor(LTok.Surface, LTok.Border, 0.60);
+    LTrackBg := BlendAlphaColor(LTok.Surface, LTok.Border, 0.65);
     if FHideBtnPressed then
     begin
       LBtnFill := BlendAlphaColor(LTok.Soft, LTok.Primary, 0.22);
@@ -660,32 +858,82 @@ begin
     LScope.Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     LScope.Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
 
-    // 1. Card background + accent top highlight + crisp border
-    LCardRect := MakeRect(0.5, 0.5, ClientWidth - 1.0, ClientHeight - 1.0);
-    LPath := HbCreateRoundRectPath(LCardRect, LRadius);
+    // 1. Card background + prominent high-contrast double border + top brand accent + drag grip
+    LInset := LOuterBorderW * 0.5;
+    LCardRect := MakeRect(LInset, LInset, Max(4.0, ClientWidth - LOuterBorderW), Max(4.0, ClientHeight - LOuterBorderW));
+    LPath := HbCreateRoundRectPath(LCardRect, Max(2.0, LRadius - LInset));
     try
       LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LTok.SurfaceAlt));
       LScope.Graphics.FillPath(LBrush, LPath);
 
-      LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LBorderColor), Max(1.0, LScale));
+      // Top brand accent ribbon clipped cleanly inside the rounded card top edge
+      LScope.Graphics.SetClip(LPath);
+      LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LTok.Primary));
+      LScope.Graphics.FillRectangle(LBrush,
+        MakeRect(0.0, 0.0, Single(ClientWidth), Max(3.5, 4.0 * LScale)));
+      LScope.Graphics.ResetClip;
+
+      // Prominent 2-DIP high-contrast outer boundary (prevents blending into background windows)
+      LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LBorderColor), LOuterBorderW);
       LScope.Graphics.DrawPath(LPen, LPath);
     finally
       LPath.Free;
     end;
 
-    // Top subtle brand bar (3 DIP accent line inside top edge)
-    LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LTok.Primary));
-    LScope.Graphics.FillRectangle(LBrush,
-      MakeRect(LRadius * 0.65, 1.0, Max(16.0, ClientWidth - LRadius * 1.3), Max(2.5, 3.0 * LScale)));
+    // Crisp inner hairline ring inset inside the outer border for elevated card depth
+    LInnerInset := LOuterBorderW + Max(1.0, LScale * 0.75);
+    LInnerRect := MakeRect(LInnerInset, LInnerInset,
+      Max(4.0, ClientWidth - LInnerInset * 2.0),
+      Max(4.0, ClientHeight - LInnerInset * 2.0));
+    LPath := HbCreateRoundRectPath(LInnerRect, Max(2.0, LRadius - LInnerInset));
+    try
+      LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LInnerBorderColor), Max(1.0, LScale * 0.85));
+      LScope.Graphics.DrawPath(LPen, LPath);
+    finally
+      LPath.Free;
+    end;
 
-    // 2. Self-painted zero-HWND "隐藏" pill button
+    // Subtle centered top drag-handle capsule indicating the splash card is movable
+    LGripRect := MakeRect((ClientWidth - 36.0 * LScale) * 0.5, Max(6.0, 7.5 * LScale),
+      36.0 * LScale, Max(2.5, 3.0 * LScale));
+    LPath := HbCreateRoundRectPath(LGripRect, LGripRect.Height * 0.5);
+    try
+      LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LGripColor));
+      LScope.Graphics.FillPath(LBrush, LPath);
+    finally
+      LPath.Free;
+    end;
+
+    // 2. Title row geometry: animated activity spinner (left) + self-painted "隐藏" button (right)
     LSz := THbTextMeasureCache.MeasureText(0, FTitle, LTok.FontFamily,
-      LTok.SizeL * LScale, 1, Max(80, LContentW - LBtnW - Round(12 * LScale)), True);
+      LTok.SizeL * LScale, 1, Max(80, LContentW - LBtnW - Round(42 * LScale)), True);
     LTitleH := Max(LBtnH, LSz.cy + Round(4 * LScale));
     FHideBtnRect := Rect(ClientWidth - LPadX - LBtnW,
       LPadY + Max(0, (LTitleH - LBtnH) div 2),
       ClientWidth - LPadX,
       LPadY + Max(0, (LTitleH - LBtnH) div 2) + LBtnH);
+    FSpinnerRect := Rect(LPadX,
+      LPadY + Max(0, (LTitleH - LSpinnerSize) div 2),
+      LPadX + LSpinnerSize,
+      LPadY + Max(0, (LTitleH - LSpinnerSize) div 2) + LSpinnerSize);
+
+    // Animated vector spinner ring proving background work is actively running
+    LSpinnerRectF := MakeRect(
+      Single(FSpinnerRect.Left) + 1.5 * LScale,
+      Single(FSpinnerRect.Top) + 1.5 * LScale,
+      Max(8.0, Single(FSpinnerRect.Width) - 3.0 * LScale),
+      Max(8.0, Single(FSpinnerRect.Height) - 3.0 * LScale));
+    LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LTrackBg), Max(2.0, 2.5 * LScale));
+    LScope.Graphics.DrawEllipse(LPen, LSpinnerRectF);
+    LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LTok.Primary), Max(2.0, 2.5 * LScale));
+    LPen.SetStartCap(LineCapRound);
+    LPen.SetEndCap(LineCapRound);
+    try
+      LScope.Graphics.DrawArc(LPen, LSpinnerRectF, FSpinnerAngleDeg, 250.0);
+    finally
+      LPen.SetStartCap(LineCapFlat);
+      LPen.SetEndCap(LineCapFlat);
+    end;
 
     LBtnRectF := MakeRect(
       Single(FHideBtnRect.Left) + 0.5,
@@ -702,7 +950,7 @@ begin
       LPath.Free;
     end;
 
-    // 3. Highlight pill box & progress bar geometry
+    // 3. Highlight pill box & pulsing active indicator dot
     LCurY := LPadY + LTitleH;
 
     if Trim(FHighlight) <> '' then
@@ -721,11 +969,18 @@ begin
       finally
         LPath.Free;
       end;
+      LPulse := 0.5 + 0.5 * Sin(FAnimPhase * 2.0 * Pi);
+      LDotSz := 8.0 * LScale;
+      LHaloSz := (10.0 + 5.0 * LPulse) * LScale;
+      LDotCX := LPillRect.X + 14.0 * LScale;
+      LDotCY := LPillRect.Y + LPillRect.Height * 0.5;
+      LHaloColor := BlendAlphaColor(LPillBg, LTok.Primary, 0.16 + 0.24 * (1.0 - LPulse));
+      LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LHaloColor));
+      LScope.Graphics.FillEllipse(LBrush,
+        MakeRect(LDotCX - LHaloSz * 0.5, LDotCY - LHaloSz * 0.5, LHaloSz, LHaloSz));
       LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LTok.Primary));
       LScope.Graphics.FillEllipse(LBrush,
-        MakeRect(LPillRect.X + Round(10 * LScale),
-                 LPillRect.Y + (LPillRect.Height - Round(8 * LScale)) * 0.5,
-                 Round(8 * LScale), Round(8 * LScale)));
+        MakeRect(LDotCX - LDotSz * 0.5, LDotCY - LDotSz * 0.5, LDotSz, LDotSz));
       LCurY := Round(LPillRect.Y + LPillRect.Height);
     end;
 
@@ -737,11 +992,11 @@ begin
       Inc(LCurY, Max(Round(20 * LScale), LSz.cy + Round(6 * LScale)));
     end;
 
-    // 4. Lightweight indeterminate progress bar
+    // 4. Dual-sweep eased indeterminate progress bar
     if FShowProgress then
     begin
       Inc(LCurY, Round(14 * LScale));
-      LTrackRect := MakeRect(Single(LPadX), Single(LCurY), Single(LContentW), Max(4.0, 5.0 * LScale));
+      LTrackRect := MakeRect(Single(LPadX), Single(LCurY), Single(LContentW), Max(5.0, 6.0 * LScale));
       LPath := HbCreateRoundRectPath(LTrackRect, LTrackRect.Height * 0.5);
       try
         LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LTrackBg));
@@ -750,18 +1005,42 @@ begin
         LPath.Free;
       end;
 
-      LThumbW := LContentW * 0.34;
-      LThumbX := LPadX + (LContentW + LThumbW) * FAnimPhase - LThumbW;
+      // Primary eased sweep bar
+      LEased := FAnimPhase * FAnimPhase * (3.0 - 2.0 * FAnimPhase);
+      LThumbW := LContentW * 0.36;
+      LThumbX := LPadX + (LContentW + LThumbW) * LEased - LThumbW;
       LThumbRect := MakeRect(
         Max(Single(LPadX), LThumbX),
         LTrackRect.Y,
-        Max(4.0, Min(Single(LPadX + LContentW), LThumbX + LThumbW) - Max(Single(LPadX), LThumbX)),
+        Max(0.0, Min(Single(LPadX + LContentW), LThumbX + LThumbW) - Max(Single(LPadX), LThumbX)),
         LTrackRect.Height);
       if LThumbRect.Width > 2.0 then
       begin
         LPath := HbCreateRoundRectPath(LThumbRect, LTrackRect.Height * 0.5);
         try
           LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LTok.Primary));
+          LScope.Graphics.FillPath(LBrush, LPath);
+        finally
+          LPath.Free;
+        end;
+      end;
+
+      // Secondary trailing pulse bar offset by half-cycle
+      LPhase2 := FAnimPhase + 0.5;
+      if LPhase2 >= 1.0 then LPhase2 := LPhase2 - 1.0;
+      LThumbW := LContentW * 0.20;
+      LThumbX := LPadX + (LContentW + LThumbW) * LPhase2 - LThumbW;
+      LThumbRect := MakeRect(
+        Max(Single(LPadX), LThumbX),
+        LTrackRect.Y,
+        Max(0.0, Min(Single(LPadX + LContentW), LThumbX + LThumbW) - Max(Single(LPadX), LThumbX)),
+        LTrackRect.Height);
+      if LThumbRect.Width > 2.0 then
+      begin
+        LPath := HbCreateRoundRectPath(LThumbRect, LTrackRect.Height * 0.5);
+        try
+          LBrush := THbGdiPlusScratchpad.SolidBrush(
+            ColorToARGB(BlendAlphaColor(LTrackBg, LTok.Primary, 0.55)));
           LScope.Graphics.FillPath(LBrush, LPath);
         finally
           LPath.Free;
@@ -776,14 +1055,15 @@ begin
   LDC := Canvas.Handle;
   LPrevBk := SetBkMode(LDC, TRANSPARENT);
   try
-    // Title
+    // Title (positioned to the right of the animated spinner ring)
+    LTitleLeft := FSpinnerRect.Right + Round(10 * LScale);
     LFont := CreateFontW(-Max(1, Round(LTok.SizeL * LScale)), 0, 0, 0, FW_BOLD,
       0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
       CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(LTok.FontFamily));
     LOldFont := SelectObject(LDC, LFont);
     try
       SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LTok.Ink)));
-      LTextRect := Rect(LPadX, LPadY, ClientWidth - LPadX - LBtnW - Round(10 * LScale),
+      LTextRect := Rect(LTitleLeft, LPadY, ClientWidth - LPadX - LBtnW - Round(10 * LScale),
         LPadY + LTitleH);
       DrawTextW(LDC, PChar(FTitle), Length(FTitle), LTextRect,
         DT_LEFT or DT_WORDBREAK or DT_VCENTER or DT_NOPREFIX);
@@ -880,7 +1160,7 @@ begin
   LOpts := AOptions;
   if TThread.CurrentThread.ThreadID <> MainThreadID then
   begin
-    TThread.Queue(nil, TThreadProcedure(
+    TThread.ForceQueue(nil, TThreadProcedure(
       procedure
       begin
         THbSplash.ShowOptions(LOpts);
@@ -899,7 +1179,7 @@ begin
   LD := ADescription;
   if TThread.CurrentThread.ThreadID <> MainThreadID then
   begin
-    TThread.Queue(nil, TThreadProcedure(
+    TThread.ForceQueue(nil, TThreadProcedure(
       procedure
       begin
         THbSplash.Update(LT, LH, LD);
@@ -924,7 +1204,7 @@ class procedure THbSplash.Dismiss;
 begin
   if TThread.CurrentThread.ThreadID <> MainThreadID then
   begin
-    TThread.Queue(nil, TThreadProcedure(
+    TThread.ForceQueue(nil, TThreadProcedure(
       procedure
       begin
         THbSplash.Dismiss;

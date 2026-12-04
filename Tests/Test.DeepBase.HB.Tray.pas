@@ -14,10 +14,16 @@ uses
   DUnitX.TestFramework,
   System.SysUtils,
   System.Classes,
+  System.Types,
+  System.UITypes,
+  Winapi.Windows,
+  Winapi.Messages,
   Vcl.Graphics,
   DeepBase.HB.Core,
   DeepBase.HB.Tray.Types,
-  DeepBase.VCL.HB.Tray;
+  DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.Tray,
+  DeepBase.VCL.HB.Splash;
 
 type
   [TestFixture]
@@ -40,6 +46,17 @@ type
 
     [Test]
     procedure Test_TrayIcon_BreathingDot_DrawsAccentPixels;
+  end;
+
+  [TestFixture]
+  TTestHbSplash = class
+  public
+    [Test]
+    procedure Test_Splash_HitTest_BodyIsMovableCaption_HideButtonIsClient;
+    [Test]
+    procedure Test_Splash_OuterBorder_HighContrastAndVisibleOnOffscreenRender;
+    [Test]
+    procedure Test_Splash_WorkingAnimation_AdvancesAndChangesRenderedFrames;
   end;
 
 implementation
@@ -165,7 +182,146 @@ begin
   end;
 end;
 
+{ TTestHbSplash }
+
+function ColorChannelDist(A, B: TAlphaColor): Integer;
+var
+  RA, GA, BA, RB, GB, BB: Integer;
+begin
+  RA := (A shr 16) and $FF;
+  GA := (A shr 8) and $FF;
+  BA := A and $FF;
+  RB := (B shr 16) and $FF;
+  GB := (B shr 8) and $FF;
+  BB := B and $FF;
+  Result := Abs(RA - RB) + Abs(GA - GB) + Abs(BA - BB);
+end;
+
+procedure TTestHbSplash.Test_Splash_HitTest_BodyIsMovableCaption_HideButtonIsClient;
+var
+  Splash: THbSplashForm;
+  Opts: THbSplashOptions;
+  BodyPt, BtnPt: TPoint;
+  BodyHit, BtnHit: LRESULT;
+begin
+  Splash := THbSplashForm.CreateNew(nil);
+  try
+    Opts := THbSplashOptions.Create('正在初始化引擎', '加载核心模块', '后台处理中，可拖动此窗口');
+    Splash.PrepareLayoutForTest(Opts);
+    Assert.IsFalse(Splash.Visible, 'Headless layout prep must not flash a desktop window');
+
+    // Body/title area must return HTCAPTION so users can drag the splash card.
+    BodyPt := Splash.ClientToScreen(Point(Splash.ClientWidth div 2, 16));
+    BodyHit := SendMessage(Splash.Handle, WM_NCHITTEST, 0, MakeLParam(BodyPt.X, BodyPt.Y));
+    Assert.AreEqual<NativeInt>(HTCAPTION, BodyHit,
+      'Splash card body must return HTCAPTION for native dragging');
+
+    // Hide pill button must return HTCLIENT so clicking it triggers hide instead of drag.
+    Assert.IsFalse(Splash.HideButtonRect.IsEmpty, 'HideButtonRect must be laid out');
+    BtnPt := Splash.ClientToScreen(Splash.HideButtonRect.CenterPoint);
+    BtnHit := SendMessage(Splash.Handle, WM_NCHITTEST, 0, MakeLParam(BtnPt.X, BtnPt.Y));
+    Assert.AreEqual<NativeInt>(HTCLIENT, BtnHit,
+      'Splash hide button must return HTCLIENT so click interactions work');
+  finally
+    Splash.Free;
+  end;
+end;
+
+procedure TTestHbSplash.Test_Splash_OuterBorder_HighContrastAndVisibleOnOffscreenRender;
+var
+  Splash: THbSplashForm;
+  Opts: THbSplashOptions;
+  Tok: THbTokens;
+  LightBorder, DarkBorder: TAlphaColor;
+  Bmp: TBitmap;
+  EdgePixel, CenterPixel: TColor;
+begin
+  Tok := THbTheme.Tokens;
+  LightBorder := THbSplashForm.ComputeOuterBorderColor(Tok, False);
+  DarkBorder := THbSplashForm.ComputeOuterBorderColor(Tok, True);
+
+  Assert.IsTrue(ColorChannelDist(LightBorder, Tok.SurfaceAlt) > ColorChannelDist(Tok.Border, Tok.SurfaceAlt),
+    'Light splash outer border must stand out more strongly than subtle Tokens.Border');
+  Assert.IsTrue(ColorChannelDist(DarkBorder, Tok.SurfaceAlt) >= 80,
+    'Dark splash outer border must have clear visual separation from SurfaceAlt');
+
+  Splash := THbSplashForm.CreateNew(nil);
+  try
+    Opts := THbSplashOptions.Create('后台同步中', '正在校验索引', '请稍候');
+    Splash.PrepareLayoutForTest(Opts);
+    Assert.IsTrue(Splash.OuterBorderWidthPx >= 2.0,
+      'Splash outer border must be at least 2 DIP wide');
+
+    Bmp := TBitmap.Create;
+    try
+      Bmp.PixelFormat := pf32bit;
+      Bmp.SetSize(Splash.ClientWidth, Splash.ClientHeight);
+      Splash.PaintTo(Bmp.Canvas.Handle, 0, 0);
+      // Mid-bottom edge pixel lies on the prominent outer border; interior pixel lies on card background.
+      EdgePixel := Bmp.Canvas.Pixels[Splash.ClientWidth div 2, Splash.ClientHeight - 1];
+      CenterPixel := Bmp.Canvas.Pixels[Splash.ClientWidth div 2, Splash.ClientHeight - 8];
+      Assert.AreNotEqual(EdgePixel, CenterPixel,
+        'Rendered splash border edge must visually contrast against interior card fill');
+    finally
+      Bmp.Free;
+    end;
+  finally
+    Splash.Free;
+  end;
+end;
+
+procedure TTestHbSplash.Test_Splash_WorkingAnimation_AdvancesAndChangesRenderedFrames;
+var
+  Splash: THbSplashForm;
+  Opts: THbSplashOptions;
+  Bmp1, Bmp2: TBitmap;
+  X, Y, DiffPixels: Integer;
+begin
+  Splash := THbSplashForm.CreateNew(nil);
+  try
+    Opts := THbSplashOptions.Create('正在后台构建', '处理中...', '请稍候');
+    Splash.PrepareLayoutForTest(Opts);
+    Assert.IsFalse(Splash.SpinnerRect.IsEmpty, 'Animated spinner rect must be laid out');
+    Assert.AreEqual<Single>(0.0, Splash.SpinnerAngleDeg);
+    Assert.AreEqual<Single>(0.0, Splash.AnimPhase);
+
+    Bmp1 := TBitmap.Create;
+    Bmp2 := TBitmap.Create;
+    try
+      Bmp1.PixelFormat := pf32bit;
+      Bmp1.SetSize(Splash.ClientWidth, Splash.ClientHeight);
+      Splash.PaintTo(Bmp1.Canvas.Handle, 0, 0);
+
+      Splash.AdvanceAnimationForTest(300.0);
+      Assert.IsTrue(Splash.SpinnerAngleDeg > 50.0, 'Spinner angle must advance on tick');
+      Assert.IsTrue(Splash.AnimPhase > 0.1, 'Progress sweep phase must advance on tick');
+
+      Bmp2.PixelFormat := pf32bit;
+      Bmp2.SetSize(Splash.ClientWidth, Splash.ClientHeight);
+      Splash.PaintTo(Bmp2.Canvas.Handle, 0, 0);
+
+      DiffPixels := 0;
+      for Y := 0 to Bmp1.Height - 1 do
+        for X := 0 to Bmp1.Width - 1 do
+          if Bmp1.Canvas.Pixels[X, Y] <> Bmp2.Canvas.Pixels[X, Y] then
+            Inc(DiffPixels);
+
+      Assert.IsTrue(DiffPixels >= 30,
+        Format('Working animation frames must visibly change rendered pixels (diff=%d)', [DiffPixels]));
+    finally
+      Bmp2.Free;
+      Bmp1.Free;
+    end;
+
+    Splash.DismissSplash;
+    Assert.IsFalse(Splash.IsAnimating, 'DismissSplash must stop animation scheduler subscription');
+  finally
+    Splash.Free;
+  end;
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TTestHbTrayMenu);
+  TDUnitX.RegisterTestFixture(TTestHbSplash);
 
 end.
