@@ -695,19 +695,24 @@ begin
   Pool := TObjectPool<TPoolTestItem>.Create(Factory, Config);
   try
     Item1 := Pool.Acquire;
+    Item2 := nil;
     Releaser := TTask.Run(
       procedure
       begin
         Sleep(80);
         Pool.Release(Item1);
       end);
-    Watch := TStopwatch.StartNew;
-    Assert.IsTrue(Pool.TryAcquire(Item2, 2000));
-    Assert.IsNotNull(Item2);
-    Assert.IsTrue(Watch.ElapsedMilliseconds < 1500,
-      Format('TryAcquire wakeup after release took too long: %dms', [Watch.ElapsedMilliseconds]));
-    Releaser.Wait;
-    Pool.Release(Item2);
+    try
+      Watch := TStopwatch.StartNew;
+      Assert.IsTrue(Pool.TryAcquire(Item2, 2000));
+      Assert.IsNotNull(Item2);
+      Assert.IsTrue(Watch.ElapsedMilliseconds < 1500,
+        Format('TryAcquire wakeup after release took too long: %dms', [Watch.ElapsedMilliseconds]));
+    finally
+      Releaser.Wait;
+      if Assigned(Item2) then
+        Pool.Release(Item2);
+    end;
   finally
     Pool.Free;
   end;

@@ -724,7 +724,10 @@ function Run-TestProject {
     if ([string]::IsNullOrEmpty($SingleRunFilter) -and $Run -and $Run.Contains(',')) {
         $multiFixtures = @($Run -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' } | Select-Object -Unique)
     }
-    if ($multiFixtures.Count -gt 1) {
+    if ($multiFixtures.Count -eq 1) {
+        # Strip trailing/duplicate commas so a single unique fixture never hits DUnitX's comma AV.
+        $SingleRunFilter = $multiFixtures[0]
+    } elseif ($multiFixtures.Count -gt 1) {
         Write-Host "Multi-fixture filter detected ($($multiFixtures.Count) fixtures); running each fixture in an isolated process to avoid DUnitX multi-run AV." -ForegroundColor Cyan
         $sumTotal = 0; $sumErrors = 0; $sumFailures = 0; $sumIgnored = 0; $sumSkipped = 0
         $allOk = $true
@@ -732,14 +735,17 @@ function Run-TestProject {
         $mergedRoot = $mergedDoc.CreateElement('test-results')
         [void]$mergedDoc.AppendChild($mergedRoot)
         $partXmls = @()
+        # Under -Type All, a filter list can span Unit + Integration binaries; enforce
+        # aggregate $MinimumTests at the merged level rather than failing cross-binary fixtures.
+        $perFixtureMin = if ($Type -eq 'All') { 0 } else { 1 }
         try {
             $idx = 0
             foreach ($fx in $multiFixtures) {
                 $idx++
-                $partXml = if ($XmlOutput) { "$XmlOutput.part$idx.xml" } else { [System.IO.Path]::GetTempFileName() + '.xml' }
+                $partXml = if ($XmlOutput) { "$XmlOutput.part$idx.xml" } else { Join-Path ([System.IO.Path]::GetTempPath()) ("dunitx_part_${idx}_" + [System.Guid]::NewGuid().ToString('N') + '.xml') }
                 $partXmls += $partXml
                 Write-Host "[$idx/$($multiFixtures.Count)] Fixture: $fx" -ForegroundColor DarkCyan
-                $fxOk = Run-TestProject -ExePath $ExePath -TestName "$TestName [$fx]" -XmlOutput $partXml -MinimumTests 1 -ExtraArgs $ExtraArgs -TimeoutMs $TimeoutMs -SingleRunFilter $fx
+                $fxOk = Run-TestProject -ExePath $ExePath -TestName "$TestName [$fx]" -XmlOutput $partXml -MinimumTests $perFixtureMin -ExtraArgs $ExtraArgs -TimeoutMs $TimeoutMs -SingleRunFilter $fx
                 if (-not $fxOk) { $allOk = $false }
                 if (Test-Path $partXml) {
                     try {
@@ -782,6 +788,9 @@ function Run-TestProject {
         $grandSkipped = $sumIgnored + $sumSkipped
         if ($allOk -and (($sumErrors + $sumFailures) -eq 0) -and ($grandTotal -ge $MinimumTests)) {
             Write-Host "SUCCESS: All $TestName multi-fixture tests passed (Fixtures: $($multiFixtures.Count), Total: $grandTotal, Passed: $grandPassed, Skipped: $grandSkipped)" -ForegroundColor Green
+            if ($Coverage) {
+                Run-CodeCoverage -ExePath $ExePath -CoverageName $TestName
+            }
             return $true
         } else {
             Write-Host "FAILED: $TestName multi-fixture run failed (Errors: $sumErrors, Failures: $sumFailures, Passed: $grandPassed, Total: $grandTotal)" -ForegroundColor Red
@@ -893,7 +902,7 @@ function Run-TestProject {
             Write-Host "SUCCESS: All $TestName tests passed" -ForegroundColor Green
         }
 
-        if ($Coverage) {
+        if ($Coverage -and [string]::IsNullOrEmpty($SingleRunFilter)) {
             Run-CodeCoverage -ExePath $ExePath -CoverageName $TestName
         }
 
