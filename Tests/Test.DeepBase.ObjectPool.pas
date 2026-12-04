@@ -21,6 +21,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Diagnostics,
   System.SyncObjs,
   System.Threading,
   DUnitX.TestFramework;
@@ -150,6 +151,12 @@ type
     [Test]
     procedure Test_TryAcquire_Failure;
     
+    [Test]
+    procedure Test_TryAcquire_ZeroAndNegativeTimeout_ReturnsImmediately;
+
+    [Test]
+    procedure Test_TryAcquire_WakesUpWhenReleased;
+
     [Test]
     procedure Test_TryAcquire_WithTimeout;
     
@@ -625,6 +632,34 @@ var
   Pool: TObjectPool<TPoolTestItem>;
   Config: TPoolConfig;
   Item1, Item2: TPoolTestItem;
+  Watch: TStopwatch;
+begin
+  Factory := TDefaultObjectFactory<TPoolTestItem>.Create;
+  Config := TPoolConfig.Default;
+  Config.MinSize := 1;
+  Config.MaxSize := 1;
+  Config.AcquireTimeoutMs := 150;
+  Pool := TObjectPool<TPoolTestItem>.Create(Factory, Config);
+  try
+    Item1 := Pool.Acquire;
+    Watch := TStopwatch.StartNew;
+    Assert.IsFalse(Pool.TryAcquire(Item2));
+    Assert.IsNull(Item2);
+    Assert.IsTrue(Watch.ElapsedMilliseconds < 1500,
+      Format('TryAcquire exceeded configured 150ms timeout bound: %dms', [Watch.ElapsedMilliseconds]));
+    Pool.Release(Item1);
+  finally
+    Pool.Free;
+  end;
+end;
+
+procedure TTestAdvancedObjectPool.Test_TryAcquire_ZeroAndNegativeTimeout_ReturnsImmediately;
+var
+  Factory: IObjectFactory<TPoolTestItem>;
+  Pool: TObjectPool<TPoolTestItem>;
+  Config: TPoolConfig;
+  Item1, Item2: TPoolTestItem;
+  Watch: TStopwatch;
 begin
   Factory := TDefaultObjectFactory<TPoolTestItem>.Create;
   Config := TPoolConfig.Default;
@@ -633,8 +668,46 @@ begin
   Pool := TObjectPool<TPoolTestItem>.Create(Factory, Config);
   try
     Item1 := Pool.Acquire;
-    Assert.IsFalse(Pool.TryAcquire(Item2));
+    Watch := TStopwatch.StartNew;
+    Assert.IsFalse(Pool.TryAcquire(Item2, 0));
+    Assert.IsFalse(Pool.TryAcquire(Item2, -1));
+    Assert.IsTrue(Watch.ElapsedMilliseconds < 500,
+      Format('Zero/negative timeout must not underflow into INFINITE wait: %dms', [Watch.ElapsedMilliseconds]));
     Pool.Release(Item1);
+  finally
+    Pool.Free;
+  end;
+end;
+
+procedure TTestAdvancedObjectPool.Test_TryAcquire_WakesUpWhenReleased;
+var
+  Factory: IObjectFactory<TPoolTestItem>;
+  Pool: TObjectPool<TPoolTestItem>;
+  Config: TPoolConfig;
+  Item1, Item2: TPoolTestItem;
+  Watch: TStopwatch;
+  Releaser: ITask;
+begin
+  Factory := TDefaultObjectFactory<TPoolTestItem>.Create;
+  Config := TPoolConfig.Default;
+  Config.MinSize := 1;
+  Config.MaxSize := 1;
+  Pool := TObjectPool<TPoolTestItem>.Create(Factory, Config);
+  try
+    Item1 := Pool.Acquire;
+    Releaser := TTask.Run(
+      procedure
+      begin
+        Sleep(80);
+        Pool.Release(Item1);
+      end);
+    Watch := TStopwatch.StartNew;
+    Assert.IsTrue(Pool.TryAcquire(Item2, 2000));
+    Assert.IsNotNull(Item2);
+    Assert.IsTrue(Watch.ElapsedMilliseconds < 1500,
+      Format('TryAcquire wakeup after release took too long: %dms', [Watch.ElapsedMilliseconds]));
+    Releaser.Wait;
+    Pool.Release(Item2);
   finally
     Pool.Free;
   end;

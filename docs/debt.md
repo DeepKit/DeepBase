@@ -9,8 +9,9 @@
 
 - **对象**：`Tests/Test.DeepBase.ObjectPool.pas:636`（`TTestAdvancedObjectPool.Test_TryAcquire_Failure`）。
 - **现象**：2026-11-27 23:00 全量无过滤运行在此用例挂死（进程 `Responding=False`、CPU 876s、日志停止推进），被迫终止；终止前 3438 项通过、0 项 errored。
-- **归因**：`TObjectPool<TPoolTestItem>.TryAcquire` 在本用例的 `MaxSize=1` 配置下不返回；与 Ed25519 修复及目录完整性标签重标无关（主控终审裁定）。
-- **状态**：另案处理，不阻断本单合入。
+- **归因**：`TObjectPool<T>.TryAcquire` 原实现使用墙钟 `Now`/`MilliSecondsBetween` 测超时且对 `ATimeoutMs - LElapsedMs <= 0` 缺少下溢守卫（可转 `Cardinal` 变成 `INFINITE`），`Destroy` 置位 `FShutdown` 时亦未唤醒 `FAvailable`；同时 `Test_TryAcquire_Failure` 未覆写 `TPoolConfig.Default.AcquireTimeoutMs`（默认 `30000ms`），每次全量运行干等 30 秒。
+- **结论文（WO-20261204-OPT / WP-OPT-2）**：`Core/DeepBase.ObjectPool.pas` 改用 `TStopwatch` 单调计时源、加 `LRemainingMs <= 0` 与 `FShutdown` 守卫、`Destroy` 唤醒 `FAvailable`；`Tests/Test.DeepBase.ObjectPool.pas` 为 `Test_TryAcquire_Failure` 设置 `150ms` 超时并补充零/负超时立即返回与并发释放唤醒单测。
+- **状态**：CLOSED（WO-20261204-OPT / WP-OPT-2）。
 
 ## DEBT-20261026-D6-003 环境资格在同一天内两次运行间翻转
 

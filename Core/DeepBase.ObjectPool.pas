@@ -20,7 +20,7 @@ interface
 
 uses
   System.SysUtils, System.Classes, System.Generics.Collections,
-  System.SyncObjs, System.DateUtils, System.Threading, System.Math;
+  System.SyncObjs, System.DateUtils, System.Diagnostics, System.Threading, System.Math;
 
 type
   EObjectPoolException = class(Exception);
@@ -484,6 +484,8 @@ begin
   TInterlocked.Exchange(FShutdown, 1);
   if Assigned(FShutdownEvent) then
     FShutdownEvent.SetEvent;
+  if Assigned(FAvailable) then
+    FAvailable.SetEvent;
   
   // Wait for cleanup task
   if Assigned(FCleanupTask) then
@@ -668,22 +670,29 @@ end;
 function TObjectPool<T>.TryAcquire(out AObject: T; ATimeoutMs: Integer): Boolean;
 var
   LPooled: TPooledObject<T>;
-  LStartTime: TDateTime;
+  LWatch: TStopwatch;
   LWaitResult: TWaitResult;
   LElapsedMs: Int64;
+  LRemainingMs: Int64;
   LFireAcquired: Boolean;
   LFireCreated: Boolean;
 begin
   Result := False;
   AObject := nil;
-  LStartTime := Now;
+  if TInterlocked.CompareExchange(FShutdown, 0, 0) <> 0 then
+    Exit;
 
-  while True do
+  LWatch := TStopwatch.StartNew;
+
+  while TInterlocked.CompareExchange(FShutdown, 0, 0) = 0 do
   begin
     LFireAcquired := False;
     LFireCreated := False;
     FLock.Enter;
     try
+      if TInterlocked.CompareExchange(FShutdown, 0, 0) <> 0 then
+        Exit(False);
+
       LPooled := FindAvailableObject;
 
       if Assigned(LPooled) then
@@ -699,7 +708,7 @@ begin
         if FStats.CurrentInUse > FStats.PeakUsage then
           FStats.PeakUsage := FStats.CurrentInUse;
 
-        LElapsedMs := MilliSecondsBetween(Now, LStartTime);
+        LElapsedMs := LWatch.ElapsedMilliseconds;
         FStats.AverageWaitTimeMs :=
           (FStats.AverageWaitTimeMs * (FStats.TotalAcquires - 1) + LElapsedMs) / FStats.TotalAcquires;
 
@@ -724,7 +733,7 @@ begin
         if FStats.CurrentInUse > FStats.PeakUsage then
           FStats.PeakUsage := FStats.CurrentInUse;
 
-        LElapsedMs := MilliSecondsBetween(Now, LStartTime);
+        LElapsedMs := LWatch.ElapsedMilliseconds;
         FStats.AverageWaitTimeMs :=
           (FStats.AverageWaitTimeMs * (FStats.TotalAcquires - 1) + LElapsedMs) / FStats.TotalAcquires;
 
@@ -747,17 +756,21 @@ begin
       Exit;
     end;
 
-    LElapsedMs := MilliSecondsBetween(Now, LStartTime);
-    if LElapsedMs >= ATimeoutMs then
+    LElapsedMs := LWatch.ElapsedMilliseconds;
+    LRemainingMs := Int64(ATimeoutMs) - LElapsedMs;
+    if LRemainingMs <= 0 then
     begin
-      Inc(FStats.TotalTimeouts);
+      TInterlocked.Increment(FStats.TotalTimeouts);
       Exit;
     end;
 
-    LWaitResult := FAvailable.WaitFor(ATimeoutMs - LElapsedMs);
+    if TInterlocked.CompareExchange(FShutdown, 0, 0) <> 0 then
+      Exit;
+
+    LWaitResult := FAvailable.WaitFor(Cardinal(LRemainingMs));
     if LWaitResult <> wrSignaled then
     begin
-      Inc(FStats.TotalTimeouts);
+      TInterlocked.Increment(FStats.TotalTimeouts);
       Exit;
     end;
   end;
