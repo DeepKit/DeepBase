@@ -81,6 +81,19 @@ type
   end;
 
   /// <summary>
+  /// VCL Multi-Monitor & Per-Monitor v2 visibility guard wrapping Core THbMonitorGuardMath.
+  /// </summary>
+  THbMonitorGuard = class
+  public
+    class function GetAllMonitorWorkareas: TArray<THbMonitorWorkareaInfo>;
+    class function EnsureWindowVisible(AForm: TCustomForm;
+      AMinVisibleTitlePx: Integer = 32): Boolean;
+    class function CapturePlacement(AForm: TCustomForm): THbMonitorPlacement;
+    class function RestorePlacement(AForm: TCustomForm;
+      const APlacement: THbMonitorPlacement; AMaxWorkareaRatio: Single = 0.92): Boolean;
+  end;
+
+  /// <summary>
   /// THbWindowProportionHelper: Multi-monitor consistent window sizing helper.
   /// </summary>
   THbWindowProportionHelper = class
@@ -257,37 +270,109 @@ begin
 end;
 
 class procedure THbWindowProportionHelper.RescueOffScreenWindow(AForm: TCustomForm);
+begin
+  THbMonitorGuard.EnsureWindowVisible(AForm, 32);
+end;
+
+{ THbMonitorGuard }
+
+class function THbMonitorGuard.GetAllMonitorWorkareas: TArray<THbMonitorWorkareaInfo>;
 var
-  I: Integer;
-  IsOnScreen: Boolean;
-  CenterPt: TPoint;
+  I, MonDpi: Integer;
   Mon: TMonitor;
 begin
-  if not Assigned(AForm) then
-    Exit;
-
-  CenterPt := Point(AForm.Left + AForm.Width div 2, AForm.Top + AForm.Height div 2);
-  IsOnScreen := False;
-
+  if (Screen = nil) or (Screen.MonitorCount <= 0) then
+    Exit(nil);
+  SetLength(Result, Screen.MonitorCount);
   for I := 0 to Screen.MonitorCount - 1 do
   begin
-    if PtInRect(Screen.Monitors[I].BoundsRect, CenterPt) then
+    Mon := Screen.Monitors[I];
+    Result[I].MonitorId := Format('MON_%d', [Mon.MonitorNum]);
+    Result[I].BoundsRect := Mon.BoundsRect;
+    Result[I].WorkareaRect := Mon.WorkareaRect;
+    MonDpi := Mon.PixelsPerInch;
+    if MonDpi <= 0 then
+      MonDpi := 96;
+    Result[I].DPI := MonDpi;
+    Result[I].IsPrimary := Mon.Primary;
+  end;
+end;
+
+class function THbMonitorGuard.EnsureWindowVisible(AForm: TCustomForm;
+  AMinVisibleTitlePx: Integer): Boolean;
+var
+  Mons: TArray<THbMonitorWorkareaInfo>;
+  CurRect, TargetRect: TRect;
+  Idx: Integer;
+begin
+  if (AForm = nil) then
+    Exit(False);
+  Mons := GetAllMonitorWorkareas;
+  if Length(Mons) = 0 then
+    Exit(False);
+  if AForm.HandleAllocated and GetWindowRect(AForm.Handle, CurRect) then
+  begin
+    // Use actual OS bounds when HWND exists
+  end
+  else
+    CurRect := AForm.BoundsRect;
+
+  if THbMonitorGuardMath.IsTitleBarSufficientlyVisible(CurRect, Mons, AMinVisibleTitlePx) then
+  begin
+    // Also enforce <= 92% workarea ratio on nearest monitor
+    Idx := THbMonitorGuardMath.SelectTargetMonitor(CurRect, Mons, '');
+    TargetRect := THbMonitorGuardMath.ClampWindowToWorkarea(
+      CurRect, Mons[Idx].WorkareaRect, Mons[Idx].DPI, AMinVisibleTitlePx, 0.92, 48.0, False);
+    if TargetRect <> CurRect then
     begin
-      IsOnScreen := True;
-      Break;
+      AForm.SetBounds(TargetRect.Left, TargetRect.Top, TargetRect.Width, TargetRect.Height);
+      Exit(True);
     end;
+    Exit(False);
   end;
 
-  if not IsOnScreen then
+  Idx := THbMonitorGuardMath.SelectTargetMonitor(CurRect, Mons, '');
+  TargetRect := THbMonitorGuardMath.ClampWindowToWorkarea(
+    CurRect, Mons[Idx].WorkareaRect, Mons[Idx].DPI, AMinVisibleTitlePx, 0.92, 48.0, False);
+  AForm.SetBounds(TargetRect.Left, TargetRect.Top, TargetRect.Width, TargetRect.Height);
+  Result := True;
+end;
+
+class function THbMonitorGuard.CapturePlacement(AForm: TCustomForm): THbMonitorPlacement;
+var
+  Mons: TArray<THbMonitorWorkareaInfo>;
+  CurRect: TRect;
+  Idx: Integer;
+begin
+  Result := THbMonitorPlacement.DefaultPlacement;
+  if AForm = nil then
+    Exit;
+  Mons := GetAllMonitorWorkareas;
+  if Length(Mons) = 0 then
+    Exit;
+  if AForm.HandleAllocated and GetWindowRect(AForm.Handle, CurRect) then
   begin
-    Mon := Screen.PrimaryMonitor;
-    AForm.SetBounds(
-      Mon.WorkareaRect.Left + (Mon.WorkareaRect.Width - AForm.Width) div 2,
-      Mon.WorkareaRect.Top + (Mon.WorkareaRect.Height - AForm.Height) div 2,
-      AForm.Width,
-      AForm.Height
-    );
-  end;
+  end
+  else
+    CurRect := AForm.BoundsRect;
+  Idx := THbMonitorGuardMath.SelectTargetMonitor(CurRect, Mons, '');
+  Result := THbMonitorGuardMath.CaptureRelativePlacement(CurRect, Mons[Idx]);
+end;
+
+class function THbMonitorGuard.RestorePlacement(AForm: TCustomForm;
+  const APlacement: THbMonitorPlacement; AMaxWorkareaRatio: Single): Boolean;
+var
+  Mons: TArray<THbMonitorWorkareaInfo>;
+  Resolved: TRect;
+begin
+  if AForm = nil then
+    Exit(False);
+  Mons := GetAllMonitorWorkareas;
+  if Length(Mons) = 0 then
+    Exit(False);
+  Resolved := THbMonitorGuardMath.ResolveRelativePlacement(APlacement, Mons, AMaxWorkareaRatio);
+  AForm.SetBounds(Resolved.Left, Resolved.Top, Resolved.Width, Resolved.Height);
+  Result := True;
 end;
 
 end.

@@ -2353,6 +2353,7 @@ begin
 
   // 1. Capacity Policy & Small Screen
   Policy := THbFloatingCapacityPolicy.DefaultPolicy;
+  Policy.RaiseOnExceeded := True;
   GChk.Check('P2-06-01a', 'Default normal capacity is 3', Policy.GetEffectiveCapacity(1920, 1080) = 3);
   GChk.Check('P2-06-01b', 'Small screen (1366x768) capacity is 2', Policy.GetEffectiveCapacity(1366, 768) = 2);
 

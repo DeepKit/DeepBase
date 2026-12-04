@@ -23,9 +23,12 @@ uses
   DeepBase.HB.Dock.Model,
   DeepBase.HB.Layout.Types,
   DeepBase.HB.State.Storage,
+  DeepBase.HB.Floating.Types,
   DeepBase.Persistence.HB.DisplayState.FileJson,
   DeepBase.HB.Tray.Types,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.Floating,
+  DeepBase.VCL.HB.Dock,
   DeepBase.VCL.HB.Tray,
   DeepBase.VCL.HB.TrayFlyout,
   DeepBase.VCL.HB.Splash,
@@ -86,6 +89,17 @@ type
     procedure Test_Limits_And_BadJson_RejectedSafely;
     [Test]
     procedure Test_DisplayStateManager_ftLayoutJson_And_PiiGuard;
+  end;
+
+  [TestFixture]
+  TTestHbFloatingAndMonitorGuard = class
+  public
+    [Test]
+    procedure Test_FloatingOptions_PercentToAlpha_And_CapacityPolicies;
+    [Test]
+    procedure Test_FloatingForm_Topmost_Alpha_ClickThrough_NoActivate_UpdateBounds;
+    [Test]
+    procedure Test_MonitorGuard_EnsureVisible_And_CaptureRestorePlacement;
   end;
 
 implementation
@@ -696,10 +710,171 @@ begin
   end;
 end;
 
+{ TTestHbFloatingAndMonitorGuard }
+
+procedure TTestHbFloatingAndMonitorGuard.Test_FloatingOptions_PercentToAlpha_And_CapacityPolicies;
+var
+  Opts: THbFloatingOptions;
+  Pol: THbFloatingCapacityPolicy;
+  Mgr: THbFloatingWindowManager;
+  I: Integer;
+  F: THbFloatingForm;
+  K: THbFloatingScopeKey;
+  Raised: Boolean;
+begin
+  Opts := THbFloatingOptions.DefaultOptions;
+  Assert.AreEqual<Byte>(255, Opts.Opacity);
+  Assert.IsFalse(Opts.Topmost);
+  Assert.IsFalse(Opts.ClickThrough);
+  Assert.IsFalse(Opts.NoActivate);
+
+  Assert.AreEqual<Byte>(102, THbFloatingOptions.PercentToAlpha(0));
+  Assert.AreEqual<Byte>(102, THbFloatingOptions.PercentToAlpha(40));
+  Assert.AreEqual<Byte>(204, THbFloatingOptions.PercentToAlpha(80));
+  Assert.AreEqual<Byte>(255, THbFloatingOptions.PercentToAlpha(100));
+  Assert.AreEqual<Byte>(255, THbFloatingOptions.PercentToAlpha(150));
+
+  // DefaultPolicy: RaiseOnExceeded = False -> returns nil gracefully when all pinned
+  Pol := THbFloatingCapacityPolicy.DefaultPolicy;
+  Assert.IsFalse(Pol.RaiseOnExceeded);
+  Pol.NormalCapacity := 2;
+  Pol.SmallScreenCapacity := 2;
+  Mgr := THbFloatingWindowManager.Create(nil, Pol);
+  try
+    for I := 1 to 2 do
+    begin
+      K := THbFloatingScopeKey.Create('app', 'acc', 'src', Format('obj%d', [I]));
+      F := Mgr.OpenOrShow(K, Format('F%d', [I]));
+      Assert.IsNotNull(F);
+      Mgr.SetPinned(K, True);
+    end;
+    F := Mgr.OpenOrShow(THbFloatingScopeKey.Create('app', 'acc', 'src', 'obj3'), 'F3');
+    Assert.IsNull(F, 'Capacity overflow without RaiseOnExceeded must return nil');
+  finally
+    Mgr.Free;
+  end;
+
+  // RaiseOnExceeded = True preserves legacy exception
+  Pol.RaiseOnExceeded := True;
+  Mgr := THbFloatingWindowManager.Create(nil, Pol);
+  try
+    for I := 1 to 2 do
+    begin
+      K := THbFloatingScopeKey.Create('app', 'acc', 'src', Format('ex%d', [I]));
+      Mgr.OpenOrShow(K, Format('EX%d', [I]));
+      Mgr.SetPinned(K, True);
+    end;
+    Raised := False;
+    try
+      Mgr.OpenOrShow(THbFloatingScopeKey.Create('app', 'acc', 'src', 'ex3'), 'EX3');
+    except
+      on E: EHbFloatingCapacityException do
+        Raised := True;
+    end;
+    Assert.IsTrue(Raised, 'RaiseOnExceeded=True must raise EHbFloatingCapacityException');
+  finally
+    Mgr.Free;
+  end;
+
+  // UnlimitedPolicy keeps Unlimited = True (not reset by Create constructor)
+  Mgr := THbFloatingWindowManager.Create(nil, THbFloatingCapacityPolicy.UnlimitedPolicy);
+  try
+    Assert.IsTrue(Mgr.Registry.Policy.Unlimited);
+    for I := 1 to 5 do
+    begin
+      F := Mgr.OpenOrShow(THbFloatingScopeKey.Create('app', 'acc', 'src', Format('u%d', [I])), Format('U%d', [I]));
+      Assert.IsNotNull(F);
+    end;
+    Assert.AreEqual(5, Mgr.GetOpenFormCount);
+  finally
+    Mgr.Free;
+  end;
+end;
+
+procedure TTestHbFloatingAndMonitorGuard.Test_FloatingForm_Topmost_Alpha_ClickThrough_NoActivate_UpdateBounds;
+var
+  Mgr: THbFloatingWindowManager;
+  K: THbFloatingScopeKey;
+  Form: THbFloatingForm;
+  HwndBefore, HwndAfter: HWND;
+  ExStyle: NativeInt;
+  Opts: THbFloatingOptions;
+  State: THbFloatingWindowState;
+  Hit: LRESULT;
+begin
+  THbTheme.Initialize;
+  Mgr := THbFloatingWindowManager.Create(nil);
+  try
+    K := THbFloatingScopeKey.Create('app', 'acc', 'src', 'item1');
+    Form := Mgr.OpenOrShow(K, 'FloatTest');
+    Assert.IsNotNull(Form);
+    Form.HandleNeeded;
+    HwndBefore := Form.Handle;
+
+    Opts := THbFloatingOptions.DefaultOptions;
+    Opts.Topmost := True;
+    Opts.Opacity := THbFloatingOptions.PercentToAlpha(70);
+    Opts.ClickThrough := True;
+    Opts.NoActivate := True;
+    Opts.Anchor := faTopRight;
+    Opts.AnchorOffsetDip := Point(16, 16);
+    Form.ApplyOptions(Opts);
+
+    HwndAfter := Form.Handle;
+    Assert.AreEqual<NativeUInt>(HwndBefore, HwndAfter, 'Topmost/Alpha/ClickThrough must NOT recreate HWND');
+
+    ExStyle := GetWindowLongPtr(Form.Handle, GWL_EXSTYLE);
+    Assert.AreNotEqual<NativeInt>(0, ExStyle and NativeInt(WS_EX_TOPMOST));
+    Assert.AreNotEqual<NativeInt>(0, ExStyle and NativeInt(WS_EX_LAYERED));
+    Assert.AreNotEqual<NativeInt>(0, ExStyle and NativeInt(WS_EX_TRANSPARENT));
+    Assert.AreNotEqual<NativeInt>(0, ExStyle and NativeInt(WS_EX_NOACTIVATE));
+
+    Hit := SendMessage(Form.Handle, WM_MOUSEACTIVATE, 0, MakeLParam(HTCLIENT, WM_LBUTTONDOWN));
+    Assert.AreEqual<NativeInt>(MA_NOACTIVATE, Hit);
+
+    Mgr.ResetAllClickThroughInteractive;
+    ExStyle := GetWindowLongPtr(Form.Handle, GWL_EXSTYLE);
+    Assert.AreEqual<NativeInt>(0, ExStyle and NativeInt(WS_EX_TRANSPARENT),
+      'ResetAllClickThroughInteractive must remove WS_EX_TRANSPARENT');
+
+    Form.SetBounds(Form.Left + 25, Form.Top + 30, 520, 380);
+    Assert.IsTrue(Mgr.Registry.TryGetWindow(K, State));
+    Assert.AreEqual(Form.Left, State.Left);
+    Assert.AreEqual(Form.Top, State.Top);
+    Assert.AreEqual(520, State.Width);
+    Assert.AreEqual(380, State.Height);
+  finally
+    Mgr.Free;
+  end;
+end;
+
+procedure TTestHbFloatingAndMonitorGuard.Test_MonitorGuard_EnsureVisible_And_CaptureRestorePlacement;
+var
+  Frm: TCustomForm;
+  Place: THbMonitorPlacement;
+begin
+  Frm := THbFloatingForm.CreateNew(nil);
+  try
+    Frm.SetBounds(-99999, -99999, 420, 320);
+    Assert.IsTrue(THbMonitorGuard.EnsureWindowVisible(Frm, 32));
+    Assert.IsTrue(Frm.Left > -99999, 'Offscreen window must be rescued');
+    Assert.IsTrue(THbMonitorGuardMath.IsTitleBarSufficientlyVisible(
+      Frm.BoundsRect, THbMonitorGuard.GetAllMonitorWorkareas, 32));
+
+    Place := THbMonitorGuard.CapturePlacement(Frm);
+    Frm.SetBounds(0, 0, 100, 100);
+    Assert.IsTrue(THbMonitorGuard.RestorePlacement(Frm, Place));
+    Assert.AreEqual(420, Frm.Width);
+  finally
+    Frm.Free;
+  end;
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TTestHbMonitorGuardMath);
   TDUnitX.RegisterTestFixture(TTestHbTrayFlyout);
   TDUnitX.RegisterTestFixture(TTestHbToastAndSplashD4b);
   TDUnitX.RegisterTestFixture(TTestHbDockLayoutModel);
+  TDUnitX.RegisterTestFixture(TTestHbFloatingAndMonitorGuard);
 
 end.

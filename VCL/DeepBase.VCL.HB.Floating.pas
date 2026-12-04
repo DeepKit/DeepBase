@@ -13,6 +13,8 @@ interface
 uses
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -23,8 +25,11 @@ uses
   Vcl.Controls,
   Vcl.Graphics,
   DeepBase.HB.Core,
+  DeepBase.HB.Dock.Types,
   DeepBase.HB.Floating.Types,
-  DeepBase.VCL.HB.Theme;
+  DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.Controls,
+  DeepBase.VCL.HB.RenderInfra;
 
 type
   THbFloatingForm = class;
@@ -35,32 +40,56 @@ type
   THbFloatingFormCloseEvent = procedure(Sender: TObject; const AKey: THbFloatingScopeKey) of object;
 
   /// <summary>
-  /// VCL Form base for managed floating windows.
+  /// VCL Form base for managed floating windows with multi-monitor clamping,
+  /// Topmost/Alpha/ClickThrough/NoActivate behavior, and Per-Monitor v2 DPI scaling.
   /// </summary>
   THbFloatingForm = class(TCustomForm)
   private
     FScopeKey: THbFloatingScopeKey;
     FIsPinned: Boolean;
+    FOptions: THbFloatingOptions;
     FOnFloatingClose: THbFloatingFormCloseEvent;
+    FOnBoundsChanged: TNotifyEvent;
     procedure SetIsPinned(Value: Boolean);
+    procedure OnThemeChanged(Sender: TObject);
+    function EffectivePPI: Integer;
+    procedure ApplyExStylesFromOptions;
+    procedure NotifyBoundsChanged;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
+    procedure CreateWnd; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure Paint; override;
+    procedure Resize; override;
     procedure WMActivate(var Message: TWMActivate); message WM_ACTIVATE;
+    procedure WMMouseActivate(var Message: TWMMouseActivate); message WM_MOUSEACTIVATE;
+    procedure WMWindowPosChanged(var Message: TWMWindowPosChanged); message WM_WINDOWPOSCHANGED;
+    procedure WMDpiChanged(var Message: TMessage); message WM_DPICHANGED;
+    procedure WMExitSizeMove(var Message: TMessage); message WM_EXITSIZEMOVE;
+    procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
   public
     constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
+    destructor Destroy; override;
     procedure ClampToMonitor;
     procedure ShowNoActivate;
+    procedure ApplyOptions(const AOptions: THbFloatingOptions);
+    procedure SetTopmost(ATopmost: Boolean);
+    procedure SetOpacity(AAlpha: Byte);
+    procedure SetClickThrough(AClickThrough: Boolean);
+    procedure ResetInteractive;
+    procedure SetNoActivate(ANoActivate: Boolean);
+    procedure SnapToAnchor(AAnchor: THbFloatingAnchor; const AOffsetDip: TPoint);
 
     property ScopeKey: THbFloatingScopeKey read FScopeKey write FScopeKey;
     property IsPinned: Boolean read FIsPinned write SetIsPinned;
+    property Options: THbFloatingOptions read FOptions;
     property OnFloatingClose: THbFloatingFormCloseEvent read FOnFloatingClose write FOnFloatingClose;
+    property OnBoundsChanged: TNotifyEvent read FOnBoundsChanged write FOnBoundsChanged;
   end;
 
   /// <summary>
   /// VCL Floating Window Manager orchestrating window reuse, capacity limits,
-  /// pinning, non-stealing focus, and main window lifecycle events.
+  /// pinning, non-stealing focus, bounds synchronization, and main window lifecycle events.
   /// </summary>
   THbFloatingWindowManager = class
   private
@@ -68,6 +97,7 @@ type
     FForms: TDictionary<string, THbFloatingForm>;
     FMainForm: TCustomForm;
     procedure OnFormClosed(Sender: TObject; const AKey: THbFloatingScopeKey);
+    procedure OnFormBoundsChanged(Sender: TObject);
   public
     constructor Create(AMainForm: TCustomForm = nil); overload;
     constructor Create(AMainForm: TCustomForm;
@@ -80,6 +110,7 @@ type
     procedure CloseAll;
     procedure SetPinned(const AKey: THbFloatingScopeKey; APinned: Boolean);
     procedure RebindFollowTarget(const AOldKey, ANewKey: THbFloatingScopeKey; const ANewTitle: string = '');
+    procedure ResetAllClickThroughInteractive;
 
     // Main window lifecycle synchronization
     procedure SyncMainFormMinimize;
@@ -109,12 +140,105 @@ begin
   Height := 340;
   DoubleBuffered := True;
   KeyPreview := True;
+  FOptions := THbFloatingOptions.DefaultOptions;
+  ControlStyle := ControlStyle + [csOpaque] - [csParentBackground];
+  THbTheme.AddListener(OnThemeChanged);
+end;
+
+destructor THbFloatingForm.Destroy;
+begin
+  try
+    THbTheme.RemoveListener(OnThemeChanged);
+  except
+  end;
+  inherited Destroy;
+end;
+
+procedure THbFloatingForm.OnThemeChanged(Sender: TObject);
+begin
+  if csDestroying in ComponentState then
+    Exit;
+  Color := AlphaColorToColor(THbTheme.Tokens.Surface);
+  if Visible then
+    Invalidate;
+end;
+
+function THbFloatingForm.EffectivePPI: Integer;
+var
+  Mon: TMonitor;
+begin
+  Result := 96;
+  if HandleAllocated then
+  begin
+    Result := HbGetDpiForWindow(Handle);
+    if Result > 0 then
+      Exit;
+  end;
+  if Screen <> nil then
+  begin
+    if HandleAllocated then
+      Mon := Screen.MonitorFromWindow(Handle, mdNearest)
+    else
+      Mon := Screen.PrimaryMonitor;
+    if (Mon <> nil) and (Mon.PixelsPerInch > 0) then
+      Exit(Mon.PixelsPerInch);
+  end;
 end;
 
 procedure THbFloatingForm.CreateParams(var Params: TCreateParams);
 begin
   inherited CreateParams(Params);
   Params.ExStyle := Params.ExStyle or WS_EX_TOOLWINDOW;
+  if FOptions.NoActivate then
+    Params.ExStyle := Params.ExStyle or WS_EX_NOACTIVATE;
+end;
+
+procedure THbFloatingForm.CreateWnd;
+begin
+  inherited CreateWnd;
+  ApplyExStylesFromOptions;
+  SetTopmost(FOptions.Topmost);
+end;
+
+procedure THbFloatingForm.ApplyExStylesFromOptions;
+var
+  ExStyle: NativeInt;
+  NormAlpha: Byte;
+  NeedsLayered: Boolean;
+begin
+  if not HandleAllocated then
+    Exit;
+  NormAlpha := THbFloatingOptions.NormalizeAlpha(FOptions.Opacity);
+  FOptions.Opacity := NormAlpha;
+  NeedsLayered := FOptions.ClickThrough or (NormAlpha < 255);
+
+  ExStyle := GetWindowLongPtr(Handle, GWL_EXSTYLE);
+  if FOptions.NoActivate then
+    ExStyle := ExStyle or NativeInt(WS_EX_NOACTIVATE)
+  else
+    ExStyle := ExStyle and not NativeInt(WS_EX_NOACTIVATE);
+
+  if FOptions.ClickThrough then
+    ExStyle := ExStyle or NativeInt(WS_EX_TRANSPARENT)
+  else
+    ExStyle := ExStyle and not NativeInt(WS_EX_TRANSPARENT);
+
+  if NeedsLayered then
+    ExStyle := ExStyle or NativeInt(WS_EX_LAYERED)
+  else
+    ExStyle := ExStyle and not NativeInt(WS_EX_LAYERED);
+
+  SetWindowLongPtr(Handle, GWL_EXSTYLE, ExStyle);
+  if NeedsLayered then
+    SetLayeredWindowAttributes(Handle, 0, NormAlpha, LWA_ALPHA);
+end;
+
+procedure THbFloatingForm.NotifyBoundsChanged;
+begin
+  if (csDestroying in ComponentState) or (not HandleAllocated) then
+    Exit;
+  if Assigned(FOnBoundsChanged) then
+    FOnBoundsChanged(Self);
 end;
 
 procedure THbFloatingForm.SetIsPinned(Value: Boolean);
@@ -145,59 +269,300 @@ begin
   Invalidate;
 end;
 
+procedure THbFloatingForm.WMMouseActivate(var Message: TWMMouseActivate);
+begin
+  if FOptions.NoActivate then
+    Message.Result := MA_NOACTIVATE
+  else
+    inherited;
+end;
+
+procedure THbFloatingForm.WMWindowPosChanged(var Message: TWMWindowPosChanged);
+begin
+  inherited;
+  NotifyBoundsChanged;
+end;
+
+procedure THbFloatingForm.WMDpiChanged(var Message: TMessage);
+var
+  Suggested: PRect;
+  Mon: TMonitor;
+  WorkR, Clamped: TRect;
+  NewPpi: Integer;
+begin
+  inherited;
+  NewPpi := LoWord(Message.WParam);
+  if NewPpi <= 0 then
+    NewPpi := EffectivePPI;
+
+  if Message.LParam <> 0 then
+  begin
+    Suggested := PRect(Message.LParam);
+    Mon := Screen.MonitorFromRect(Suggested^, mdNearest);
+    if Mon <> nil then
+      WorkR := Mon.WorkareaRect
+    else
+      WorkR := Suggested^;
+    Clamped := THbMonitorGuardMath.ClampWindowToWorkarea(
+      Suggested^, WorkR, NewPpi, 32.0, 0.92, 48.0, False);
+    SetWindowPos(Handle, 0, Clamped.Left, Clamped.Top, Clamped.Width, Clamped.Height,
+      SWP_NOZORDER or SWP_NOACTIVATE);
+  end
+  else
+    ClampToMonitor;
+
+  NotifyBoundsChanged;
+  Invalidate;
+end;
+
+procedure THbFloatingForm.WMExitSizeMove(var Message: TMessage);
+begin
+  inherited;
+  ClampToMonitor;
+  NotifyBoundsChanged;
+end;
+
+procedure THbFloatingForm.WMEraseBkgnd(var Message: TWMEraseBkgnd);
+begin
+  Message.Result := 1;
+end;
+
+procedure THbFloatingForm.Resize;
+begin
+  inherited;
+  NotifyBoundsChanged;
+  Invalidate;
+end;
+
 procedure THbFloatingForm.Paint;
 var
   Tokens: THbTokens;
+  Scope: THbPaintScope;
+  Ppi: Integer;
+  Scale: Single;
+  CardR, PillR: TGPRectF;
+  Path: TGPGraphicsPath;
+  Brush: TGPSolidBrush;
+  Pen: TGPPen;
+  LDC: HDC;
+  LFont, LOldFont: HFONT;
+  LPrevBk: Integer;
+  PillRectPx: TRect;
 begin
-  inherited;
   Tokens := THbTheme.Tokens;
-  Canvas.Brush.Color := AlphaColorToColor(Tokens.Surface);
-  Canvas.Pen.Color := AlphaColorToColor(Tokens.Border);
-  Canvas.Rectangle(0, 0, ClientWidth, ClientHeight);
+  Ppi := Max(96, EffectivePPI);
+  Scale := Ppi / 96.0;
 
-  // Pin indicator in upper right
+  Canvas.Brush.Style := bsSolid;
+  Canvas.Brush.Color := AlphaColorToColor(Tokens.Surface);
+  Canvas.FillRect(ClientRect);
+
+  Scope := THbPaintScope.BeginPaint(Canvas, ClientRect);
+  try
+    CardR := MakeRect(0.5, 0.5, Max(2.0, ClientWidth - 1.0), Max(2.0, ClientHeight - 1.0));
+    Brush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface));
+    Scope.Graphics.FillRectangle(Brush, CardR);
+    Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.Border), Max(1.0, Scale));
+    Scope.Graphics.DrawRectangle(Pen, CardR);
+
+    if FIsPinned then
+    begin
+      PillR := MakeRect(Max(8.0, ClientWidth - 58.0 * Scale), 8.0 * Scale,
+        46.0 * Scale, 20.0 * Scale);
+      Path := HbCreateRoundRectPath(PillR, PillR.Height * 0.5);
+      try
+        Brush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Soft));
+        Scope.Graphics.FillPath(Brush, Path);
+        Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.Primary), 1.0);
+        Scope.Graphics.DrawPath(Pen, Path);
+      finally
+        Path.Free;
+      end;
+    end;
+  finally
+    Scope.EndPaint;
+  end;
+
   if FIsPinned then
   begin
-    Canvas.Font.Size := 9;
-    Canvas.Font.Color := AlphaColorToColor(Tokens.Primary);
-    Canvas.TextOut(ClientWidth - 50, 8, '[PIN]');
+    LDC := Canvas.Handle;
+    LPrevBk := SetBkMode(LDC, TRANSPARENT);
+    try
+      LFont := CreateFontW(-Max(1, Round(11.0 * Scale)), 0, 0, 0, FW_SEMIBOLD,
+        0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(Tokens.FontFamily));
+      LOldFont := SelectObject(LDC, LFont);
+      try
+        SetTextColor(LDC, ColorToRGB(AlphaColorToColor(Tokens.Primary)));
+        PillRectPx := Rect(Max(8, ClientWidth - Round(58.0 * Scale)), Round(8.0 * Scale),
+          ClientWidth - Round(12.0 * Scale), Round(28.0 * Scale));
+        DrawTextW(LDC, 'PIN', 3, PillRectPx, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+      finally
+        SelectObject(LDC, LOldFont);
+        DeleteObject(LFont);
+      end;
+    finally
+      SetBkMode(LDC, LPrevBk);
+    end;
   end;
 end;
 
 procedure THbFloatingForm.ClampToMonitor;
 var
   Mon: TMonitor;
-  WorkR: TRect;
+  WorkR, CurR, Clamped: TRect;
+  Ppi: Integer;
 begin
-  Mon := Screen.MonitorFromWindow(Handle);
+  if HandleAllocated then
+    Mon := Screen.MonitorFromWindow(Handle, mdNearest)
+  else
+    Mon := Screen.MonitorFromRect(BoundsRect, mdNearest);
   if not Assigned(Mon) then
     Mon := Screen.PrimaryMonitor;
 
   if Assigned(Mon) then
   begin
     WorkR := Mon.WorkareaRect;
-    if Width > WorkR.Width then
-      Width := WorkR.Width;
-    if Height > WorkR.Height then
-      Height := WorkR.Height;
-
-    if Left < WorkR.Left then
-      Left := WorkR.Left;
-    if Top < WorkR.Top then
-      Top := WorkR.Top;
-    if Left + Width > WorkR.Right then
-      Left := WorkR.Right - Width;
-    if Top + Height > WorkR.Bottom then
-      Top := WorkR.Bottom - Height;
+    Ppi := EffectivePPI;
+    if HandleAllocated and GetWindowRect(Handle, CurR) then
+    begin
+    end
+    else
+      CurR := BoundsRect;
+    Clamped := THbMonitorGuardMath.ClampWindowToWorkarea(
+      CurR, WorkR, Ppi, 32.0, 0.92, 48.0, False);
+    if Clamped <> CurR then
+      SetBounds(Clamped.Left, Clamped.Top, Clamped.Width, Clamped.Height);
   end;
 end;
 
 procedure THbFloatingForm.ShowNoActivate;
+var
+  ExStyle, TempStyle: NativeInt;
 begin
   if not HandleAllocated then
     HandleNeeded;
-  ShowWindow(Handle, SW_SHOWNOACTIVATE);
+  // Temporarily set WS_EX_NOACTIVATE while flipping VCL Visible := True so VCL's
+  // internal SW_SHOW never steals foreground focus.
+  ExStyle := GetWindowLongPtr(Handle, GWL_EXSTYLE);
+  TempStyle := ExStyle or NativeInt(WS_EX_NOACTIVATE);
+  if TempStyle <> ExStyle then
+    SetWindowLongPtr(Handle, GWL_EXSTYLE, TempStyle);
   Visible := True;
+  ShowWindow(Handle, SW_SHOWNOACTIVATE);
+  SetWindowPos(Handle, HWND_TOP, Left, Top, Width, Height,
+    SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW);
+  if not FOptions.NoActivate then
+    SetWindowLongPtr(Handle, GWL_EXSTYLE, ExStyle);
+  NotifyBoundsChanged;
+end;
+
+procedure THbFloatingForm.SetTopmost(ATopmost: Boolean);
+var
+  InsertAfter: HWND;
+begin
+  FOptions.Topmost := ATopmost;
+  if not HandleAllocated then
+    Exit;
+  if ATopmost then
+    InsertAfter := HWND_TOPMOST
+  else
+    InsertAfter := HWND_NOTOPMOST;
+  SetWindowPos(Handle, InsertAfter, 0, 0, 0, 0,
+    SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+end;
+
+procedure THbFloatingForm.SetOpacity(AAlpha: Byte);
+begin
+  FOptions.Opacity := THbFloatingOptions.NormalizeAlpha(AAlpha);
+  ApplyExStylesFromOptions;
+end;
+
+procedure THbFloatingForm.SetClickThrough(AClickThrough: Boolean);
+begin
+  FOptions.ClickThrough := AClickThrough;
+  ApplyExStylesFromOptions;
+end;
+
+procedure THbFloatingForm.ResetInteractive;
+begin
+  SetClickThrough(False);
+end;
+
+procedure THbFloatingForm.SetNoActivate(ANoActivate: Boolean);
+begin
+  FOptions.NoActivate := ANoActivate;
+  ApplyExStylesFromOptions;
+end;
+
+procedure THbFloatingForm.SnapToAnchor(AAnchor: THbFloatingAnchor; const AOffsetDip: TPoint);
+var
+  Mon: TMonitor;
+  WorkR, CandR, Clamped: TRect;
+  Ppi: Integer;
+  Scale: Single;
+  Ox, Oy, LLeft, LTop: Integer;
+begin
+  FOptions.Anchor := AAnchor;
+  FOptions.AnchorOffsetDip := AOffsetDip;
+  if AAnchor = faNone then
+    Exit;
+
+  if HandleAllocated then
+    Mon := Screen.MonitorFromWindow(Handle, mdNearest)
+  else
+    Mon := Screen.PrimaryMonitor;
+  if Mon = nil then
+    Exit;
+
+  WorkR := Mon.WorkareaRect;
+  Ppi := Max(96, EffectivePPI);
+  Scale := Ppi / 96.0;
+  Ox := Round(AOffsetDip.X * Scale);
+  Oy := Round(AOffsetDip.Y * Scale);
+
+  case AAnchor of
+    faTopLeft:
+      begin
+        LLeft := WorkR.Left + Ox;
+        LTop := WorkR.Top + Oy;
+      end;
+    faTopRight:
+      begin
+        LLeft := WorkR.Right - Width - Ox;
+        LTop := WorkR.Top + Oy;
+      end;
+    faBottomLeft:
+      begin
+        LLeft := WorkR.Left + Ox;
+        LTop := WorkR.Bottom - Height - Oy;
+      end;
+    faBottomRight:
+      begin
+        LLeft := WorkR.Right - Width - Ox;
+        LTop := WorkR.Bottom - Height - Oy;
+      end;
+  else
+    // faCenter
+    LLeft := WorkR.Left + (WorkR.Width - Width) div 2 + Ox;
+    LTop := WorkR.Top + (WorkR.Height - Height) div 2 + Oy;
+  end;
+
+  CandR := Rect(LLeft, LTop, LLeft + Width, LTop + Height);
+  Clamped := THbMonitorGuardMath.ClampWindowToWorkarea(
+    CandR, WorkR, Ppi, 32.0, 0.92, 48.0, True);
+  SetBounds(Clamped.Left, Clamped.Top, Clamped.Width, Clamped.Height);
+  NotifyBoundsChanged;
+end;
+
+procedure THbFloatingForm.ApplyOptions(const AOptions: THbFloatingOptions);
+begin
+  FOptions := AOptions;
+  FOptions.Opacity := THbFloatingOptions.NormalizeAlpha(AOptions.Opacity);
+  SetTopmost(FOptions.Topmost);
+  ApplyExStylesFromOptions;
+  if FOptions.Anchor <> faNone then
+    SnapToAnchor(FOptions.Anchor, FOptions.AnchorOffsetDip);
 end;
 
 { THbFloatingWindowManager }
@@ -214,7 +579,7 @@ var
 begin
   inherited Create;
   FMainForm := AMainForm;
-  if APolicy.NormalCapacity > 0 then
+  if APolicy.Unlimited or (APolicy.NormalCapacity > 0) then
     Pol := APolicy
   else
     Pol := THbFloatingCapacityPolicy.DefaultPolicy;
@@ -229,6 +594,20 @@ begin
   FForms.Free;
   FRegistry.Free;
   inherited;
+end;
+
+procedure THbFloatingWindowManager.OnFormBoundsChanged(Sender: TObject);
+var
+  Form: THbFloatingForm;
+  Ppi: Integer;
+begin
+  if not (Sender is THbFloatingForm) then
+    Exit;
+  Form := THbFloatingForm(Sender);
+  if (FRegistry = nil) or (not Form.ScopeKey.IsValid) then
+    Exit;
+  Ppi := Form.EffectivePPI;
+  FRegistry.UpdateBounds(Form.ScopeKey, Form.Left, Form.Top, Form.Width, Form.Height, Ppi);
 end;
 
 function THbFloatingWindowManager.OpenOrShow(const AKey: THbFloatingScopeKey;
@@ -248,8 +627,9 @@ begin
   // Sync screen dimensions
   FRegistry.SetScreenDimensions(Screen.Width, Screen.Height);
 
-  // Register in registry (may throw EHbFloatingCapacityException)
-  FRegistry.RegisterOrReuse(AKey, TitleText, Reused, EvictedKey);
+  // Register in registry (returns False cleanly unless RaiseOnExceeded = True)
+  if not FRegistry.RegisterOrReuse(AKey, TitleText, Reused, EvictedKey) then
+    Exit(nil);
 
   // If a window was evicted, close and free its VCL form
   if EvictedKey.IsValid then
@@ -270,6 +650,7 @@ begin
       Form.Show
     else
       Form.ShowNoActivate;
+    OnFormBoundsChanged(Form);
     Result := Form;
     Exit;
   end;
@@ -279,6 +660,7 @@ begin
   Form.ScopeKey := AKey;
   Form.Caption := TitleText;
   Form.OnFloatingClose := OnFormClosed;
+  Form.OnBoundsChanged := OnFormBoundsChanged;
   Form.ClampToMonitor;
 
   FForms.Add(AKey.KeyString, Form);
@@ -288,6 +670,7 @@ begin
   else
     Form.ShowNoActivate;
 
+  OnFormBoundsChanged(Form);
   Result := Form;
 end;
 
@@ -350,6 +733,14 @@ begin
       Form.Caption := ANewTitle;
     FForms.Add(ANewKey.KeyString, Form);
   end;
+end;
+
+procedure THbFloatingWindowManager.ResetAllClickThroughInteractive;
+var
+  Pair: TPair<string, THbFloatingForm>;
+begin
+  for Pair in FForms do
+    Pair.Value.ResetInteractive;
 end;
 
 procedure THbFloatingWindowManager.SyncMainFormMinimize;

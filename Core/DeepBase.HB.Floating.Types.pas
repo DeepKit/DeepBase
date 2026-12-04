@@ -13,6 +13,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Types,
   System.Math,
   System.DateUtils,
   System.Generics.Collections;
@@ -54,8 +55,35 @@ type
     ceaReject               // Reject creation and raise exception
   );
 
+  THbFloatingAnchor = (
+    faNone,
+    faTopLeft,
+    faTopRight,
+    faBottomLeft,
+    faBottomRight,
+    faCenter
+  );
+
+  /// <summary>
+  /// Extended Win32 behavior options for THbFloatingForm.
+  /// Opacity is pinned to Win32 raw Alpha Byte [102..255] (default 255).
+  /// </summary>
+  THbFloatingOptions = record
+    Topmost: Boolean;
+    Opacity: Byte;
+    ClickThrough: Boolean;
+    NoActivate: Boolean;
+    Anchor: THbFloatingAnchor;
+    AnchorOffsetDip: TPoint;
+
+    class function DefaultOptions: THbFloatingOptions; static;
+    class function PercentToAlpha(APercent: Integer): Byte; static;
+    class function NormalizeAlpha(AAlpha: Byte): Byte; static;
+  end;
+
   /// <summary>
   /// Capacity and small-screen viewport policy. AXIS 271: normally 3, <=1366x768 is 2.
+  /// Hosts can opt into Unlimited mode or legacy RaiseOnExceeded behavior.
   /// </summary>
   THbFloatingCapacityPolicy = record
     NormalCapacity: Integer;
@@ -63,8 +91,11 @@ type
     SmallScreenWidth: Integer;
     SmallScreenHeight: Integer;
     ActionOnExceeded: THbCapacityExceededAction;
+    Unlimited: Boolean;
+    RaiseOnExceeded: Boolean;
 
     class function DefaultPolicy: THbFloatingCapacityPolicy; static;
+    class function UnlimitedPolicy(ARaiseOnExceeded: Boolean = False): THbFloatingCapacityPolicy; static;
     function GetEffectiveCapacity(AScreenW, AScreenH: Integer): Integer;
   end;
 
@@ -165,6 +196,33 @@ begin
   Result := not (A = B);
 end;
 
+{ THbFloatingOptions }
+
+class function THbFloatingOptions.DefaultOptions: THbFloatingOptions;
+begin
+  Result.Topmost := False;
+  Result.Opacity := 255;
+  Result.ClickThrough := False;
+  Result.NoActivate := False;
+  Result.Anchor := faNone;
+  Result.AnchorOffsetDip := Point(0, 0);
+end;
+
+class function THbFloatingOptions.PercentToAlpha(APercent: Integer): Byte;
+var
+  Clamped: Integer;
+begin
+  Clamped := EnsureRange(APercent, 40, 100);
+  Result := Byte(EnsureRange(Round(Clamped * 255.0 / 100.0), 102, 255));
+end;
+
+class function THbFloatingOptions.NormalizeAlpha(AAlpha: Byte): Byte;
+begin
+  if AAlpha = 0 then
+    Exit(255);
+  Result := Byte(EnsureRange(AAlpha, 102, 255));
+end;
+
 { THbFloatingCapacityPolicy }
 
 class function THbFloatingCapacityPolicy.DefaultPolicy: THbFloatingCapacityPolicy;
@@ -174,10 +232,23 @@ begin
   Result.SmallScreenWidth := 1366;
   Result.SmallScreenHeight := 768;
   Result.ActionOnExceeded := ceaReplaceLRUUnpinned;
+  Result.Unlimited := False;
+  Result.RaiseOnExceeded := False;
+end;
+
+class function THbFloatingCapacityPolicy.UnlimitedPolicy(ARaiseOnExceeded: Boolean): THbFloatingCapacityPolicy;
+begin
+  Result := DefaultPolicy;
+  Result.NormalCapacity := 0;
+  Result.SmallScreenCapacity := 0;
+  Result.Unlimited := True;
+  Result.RaiseOnExceeded := ARaiseOnExceeded;
 end;
 
 function THbFloatingCapacityPolicy.GetEffectiveCapacity(AScreenW, AScreenH: Integer): Integer;
 begin
+  if Unlimited then
+    Exit(High(Integer));
   if (AScreenW <= SmallScreenWidth) or (AScreenH <= SmallScreenHeight) then
     Result := SmallScreenCapacity
   else
@@ -263,22 +334,26 @@ begin
   Capacity := FPolicy.GetEffectiveCapacity(FScreenWidth, FScreenHeight);
 
   // Check capacity
-  if FWindows.Count >= Capacity then
+  if (not FPolicy.Unlimited) and (FWindows.Count >= Capacity) then
   begin
     case FPolicy.ActionOnExceeded of
       ceaReject:
       begin
-        raise EHbFloatingCapacityException.CreateFmt(
-          'Floating window capacity of %d reached; request rejected.', [Capacity]);
+        if FPolicy.RaiseOnExceeded then
+          raise EHbFloatingCapacityException.CreateFmt(
+            'Floating window capacity of %d reached; request rejected.', [Capacity]);
+        Exit(False);
       end;
 
       ceaReplaceLRUUnpinned:
       begin
         if not FindLRUUnpinned(LRUKey) then
         begin
-          // All existing windows are pinned! Pinning does not grant extra capacity!
-          raise EHbFloatingCapacityException.CreateFmt(
-            'Cannot open window: all %d windows are pinned and capacity is exhausted.', [Capacity]);
+          // All existing windows are pinned! Pinning does not grant extra capacity.
+          if FPolicy.RaiseOnExceeded then
+            raise EHbFloatingCapacityException.CreateFmt(
+              'Cannot open window: all %d windows are pinned and capacity is exhausted.', [Capacity]);
+          Exit(False);
         end;
         // Evict LRU unpinned window
         AEvictedKey := LRUKey;
