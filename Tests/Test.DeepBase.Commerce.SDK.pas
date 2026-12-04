@@ -21,6 +21,7 @@ uses
   DeepBase.Commerce.SafeClient,
   DeepBase.Commerce.Cashier,
   DeepBase.Commerce.EntitlementGate,
+  DeepBase.Commerce.Idempotency,
   DeepBase.Commerce.JsonUtil,
   DeepBase.Crypto.Ed25519,
   DeepBase.Security.DPAPI;
@@ -117,6 +118,17 @@ type
     procedure Test_PaidOrder_StaysPending_WhenProbeFalse;
     [Test]
     procedure Test_OpenCoffeeDonatePage_RejectsInvalidAppIds;
+  end;
+
+  [TestFixture]
+  TIdempotencyMonotonicTTLTests = class
+  public
+    [Test]
+    procedure Test_Expire_PurgesAfterMonotonicTTL_WithoutWallClockAdvance;
+    [Test]
+    procedure Test_Expire_RetainsEntryBeforeMonotonicTTL;
+    [Test]
+    procedure Test_Expire_DoesNotPurgeIncompleteEntryAfterTTL;
   end;
 
 implementation
@@ -842,9 +854,84 @@ begin
     'a query-bearing app id must be rejected');
 end;
 
+{ TIdempotencyMonotonicTTLTests }
+
+procedure TIdempotencyMonotonicTTLTests.Test_Expire_PurgesAfterMonotonicTTL_WithoutWallClockAdvance;
+var
+  Tracker: TIdempotencyNonceTracker;
+  Key: string;
+  NowMs: Int64;
+begin
+  NowMs := 1000;
+  Tracker := TIdempotencyNonceTracker.Create(5); // 5 minutes = 300000 ms
+  try
+    Tracker.SetElapsedMsFunc(function: Int64 begin Result := NowMs; end);
+    Key := Tracker.NewKey('create_order');
+    Tracker.RecordSuccess(Key, '{"ok":true}');
+    Assert.IsTrue(Tracker.IsAlreadyCompleted(Key));
+
+    // Advance only the monotonic clock past 5 minutes while wall clock stands still.
+    // Counterfactual: wall-clock PurgeExpired fails to evict this entry.
+    NowMs := 1000 + (5 * 60 * 1000) + 1;
+    Tracker.Expire;
+    Assert.IsFalse(Tracker.IsAlreadyCompleted(Key),
+      'Completed entry past monotonic TTL must be purged regardless of wall clock');
+    Assert.AreEqual(0, Tracker.Count);
+  finally
+    Tracker.Free;
+  end;
+end;
+
+procedure TIdempotencyMonotonicTTLTests.Test_Expire_RetainsEntryBeforeMonotonicTTL;
+var
+  Tracker: TIdempotencyNonceTracker;
+  Key: string;
+  NowMs: Int64;
+begin
+  NowMs := 5000;
+  Tracker := TIdempotencyNonceTracker.Create(5);
+  try
+    Tracker.SetElapsedMsFunc(function: Int64 begin Result := NowMs; end);
+    Key := Tracker.NewKey('consume_quota');
+    Tracker.RecordSuccess(Key, '{"quota":1}');
+
+    // Exactly at TTL boundary (> ExpiryMs is strict) must stay alive.
+    NowMs := 5000 + (5 * 60 * 1000);
+    Tracker.Expire;
+    Assert.IsTrue(Tracker.IsAlreadyCompleted(Key),
+      'Entry at or within monotonic TTL must not be prematurely purged');
+    Assert.AreEqual('{"quota":1}', Tracker.GetCachedResponse(Key));
+  finally
+    Tracker.Free;
+  end;
+end;
+
+procedure TIdempotencyMonotonicTTLTests.Test_Expire_DoesNotPurgeIncompleteEntryAfterTTL;
+var
+  Tracker: TIdempotencyNonceTracker;
+  Key: string;
+  NowMs: Int64;
+begin
+  NowMs := 0;
+  Tracker := TIdempotencyNonceTracker.Create(1);
+  try
+    Tracker.SetElapsedMsFunc(function: Int64 begin Result := NowMs; end);
+    Key := Tracker.NewKey('pending_op');
+
+    NowMs := 120000;
+    Tracker.Expire;
+    Assert.AreEqual(1, Tracker.Count,
+      'Incomplete entry must remain tracked until completed');
+    Assert.IsFalse(Tracker.IsAlreadyCompleted(Key));
+  finally
+    Tracker.Free;
+  end;
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TSdkEd25519Tests);
   TDUnitX.RegisterTestFixture(TSdkEntitlementGateTests);
   TDUnitX.RegisterTestFixture(TSdkCashierTests);
+  TDUnitX.RegisterTestFixture(TIdempotencyMonotonicTTLTests);
 
 end.

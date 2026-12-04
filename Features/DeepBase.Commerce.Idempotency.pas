@@ -25,7 +25,8 @@ uses
   System.SysUtils,
   System.Generics.Collections,
   System.SyncObjs,
-  System.DateUtils;
+  System.DateUtils,
+  System.Diagnostics;
 
 type
   TNonceRecord = record
@@ -33,6 +34,7 @@ type
     Operation: string;
     CreatedAt: TDateTime;
     CompletedAt: TDateTime;
+    CompletedElapsedMs: Int64;
     ResponseJson: string;
     Completed: Boolean;
   end;
@@ -47,7 +49,10 @@ type
     FLock: TCriticalSection;
     FExpiryMinutes: Integer;
     FCounter: Int64;
+    FClock: TStopwatch;
+    FElapsedMsFunc: TFunc<Int64>;
 
+    function ReadElapsedMs: Int64;
     procedure PurgeExpired;
   public
     constructor Create(AExpiryMinutes: Integer = 60);
@@ -88,6 +93,12 @@ type
 
     /// <summary>Expires completed entries older than ExpiryMinutes.</summary>
     procedure Expire;
+
+    /// <summary>
+    /// Overrides the monotonic elapsed-millisecond clock for deterministic testing.
+    /// Pass nil to restore the internal TStopwatch clock.
+    /// </summary>
+    procedure SetElapsedMsFunc(const AFunc: TFunc<Int64>);
   end;
 
 implementation
@@ -101,6 +112,8 @@ begin
   FLock := TCriticalSection.Create;
   FExpiryMinutes := AExpiryMinutes;
   FCounter := 0;
+  FClock := TStopwatch.StartNew;
+  FElapsedMsFunc := nil;
 end;
 
 destructor TIdempotencyNonceTracker.Destroy;
@@ -110,18 +123,30 @@ begin
   inherited;
 end;
 
+function TIdempotencyNonceTracker.ReadElapsedMs: Int64;
+begin
+  if Assigned(FElapsedMsFunc) then
+    Result := FElapsedMsFunc()
+  else
+    Result := FClock.ElapsedMilliseconds;
+end;
+
 procedure TIdempotencyNonceTracker.PurgeExpired;
 var
-  NowUtc: TDateTime;
+  LNowElapsedMs: Int64;
+  LExpiryMs: Int64;
   KeysToRemove: TList<string>;
   Pair: TPair<string, TNonceRecord>;
 begin
-  NowUtc := TTimeZone.Local.ToUniversalTime(Now);
+  // B12-02: use monotonic elapsed milliseconds so wall-clock jumps/rewinds
+  // cannot stall expiry or prematurely evict valid idempotency records.
+  LNowElapsedMs := ReadElapsedMs;
+  LExpiryMs := Int64(FExpiryMinutes) * 60 * 1000;
   KeysToRemove := TList<string>.Create;
   try
     for Pair in FNonces do
       if Pair.Value.Completed and
-         ((NowUtc - Pair.Value.CompletedAt) * MinsPerDay > FExpiryMinutes) then
+         ((LNowElapsedMs - Pair.Value.CompletedElapsedMs) > LExpiryMs) then
         KeysToRemove.Add(Pair.Key);
     var Key: string;
     for Key in KeysToRemove do
@@ -149,6 +174,7 @@ begin
     LRec.Operation := AOperation;
     LRec.CreatedAt := TTimeZone.Local.ToUniversalTime(Now);
     LRec.CompletedAt := 0;
+    LRec.CompletedElapsedMs := 0;
     LRec.ResponseJson := '';
     LRec.Completed := False;
     FNonces.AddOrSetValue(Result, LRec);
@@ -168,6 +194,7 @@ begin
     begin
       LRec.Completed := True;
       LRec.CompletedAt := TTimeZone.Local.ToUniversalTime(Now);
+      LRec.CompletedElapsedMs := ReadElapsedMs;
       LRec.ResponseJson := AResponseJson;
       FNonces.AddOrSetValue(AKey, LRec);
     end;
@@ -237,6 +264,16 @@ begin
   FLock.Enter;
   try
     PurgeExpired;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TIdempotencyNonceTracker.SetElapsedMsFunc(const AFunc: TFunc<Int64>);
+begin
+  FLock.Enter;
+  try
+    FElapsedMsFunc := AFunc;
   finally
     FLock.Leave;
   end;
