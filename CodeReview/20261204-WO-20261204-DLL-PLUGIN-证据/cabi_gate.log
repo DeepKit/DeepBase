@@ -1,0 +1,5 @@
+P0-001 契约门禁：通过
+  D:\_Progs\02Business\DeepBase\include\deepbase_plugins_c.h  (209 行)
+  D:\_Progs\02Business\DeepBase\Core\DeepBase.Plugins.CAbi.pas    (136 行)
+  ✓ 无管理类型 / 调用约定已钉死(DBP_API) / 导出函数齐全
+  ✓ 13 个导出函数签名逐参数 1:1 一致
