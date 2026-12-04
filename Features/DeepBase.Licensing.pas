@@ -331,6 +331,7 @@ implementation
 
 uses
   System.DateUtils,
+  System.Diagnostics,
   DeepBase.Config;
 
 const
@@ -1008,13 +1009,13 @@ begin
   if (FPermissions = nil) or (not FIsOnline) then
     Exit;
 
-  var StartTime := Now;
+  var LWatch := TStopwatch.StartNew;
   repeat
     RefreshCachedTier;
     if FCachedTier = ltPro then
       Exit(True);
 
-    if SecondsBetween(StartTime, Now) >= TimeoutSec then
+    if LWatch.Elapsed.TotalSeconds >= TimeoutSec then
       Break;
 
     Sleep(PURCHASE_POLL_INTERVAL_MS);

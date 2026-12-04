@@ -64,11 +64,13 @@ type
     [Test] procedure Test_MinorSkewClock_StillTrusted_TrialDaysUnchanged;
     [Test] procedure Test_MajorSkewClock_RefusedAndNotSeededIntoCoreClock;
     [Test] procedure Test_ServerCorrectedTime_SeededIntoCoreClockShortensTrial;
+    [Test] procedure Test_ConfirmPurchase_UsesMonotonicStopwatch_NotWallClock;
   end;
 
 implementation
 
 uses
+  System.IOUtils,
   FireDAC.Phys.SQLite,
   FireDAC.Phys.SQLiteDef,
   DeepBase.Config,
@@ -77,7 +79,8 @@ uses
   // DB adapter and SQLite driver link: with them linked the unit runs outside the
   // product dpr, and without them InitializeWithDB fails loud instead of silently
   // reporting "no expiry stored".
-  DeepBase.Persistence.Manager.FireDAC;
+  DeepBase.Persistence.Manager.FireDAC,
+  Test.DeepBase.TestPaths;
 
 const
   TRIAL_KEY_STARTED = 'Licensing.TrialStarted';
@@ -375,6 +378,39 @@ begin
   UseFakeClock(IncDay(WallNow, -5));
   Assert.AreEqual(3, FLicensing.GetTrialDaysRemaining,
     'The server-confirmed reading must shorten the verdict, not the fake clock behind it');
+end;
+
+procedure TLicensingTimeSourceTests.Test_ConfirmPurchase_UsesMonotonicStopwatch_NotWallClock;
+var
+  LSrcPath: string;
+  LSrc: string;
+  LStartPos: Integer;
+  LEndPos: Integer;
+  LBody: string;
+begin
+  // Offline facade must return False immediately without blocking.
+  Assert.IsFalse(FLicensing.ConfirmPurchase(0),
+    'Offline ConfirmPurchase(0) must return False immediately');
+
+  // Counterfactual structural guard (B12-01): reverting TStopwatch back to
+  // wall-clock SecondsBetween(StartTime, Now) must fail this test.
+  LSrcPath := TPath.Combine(TTestPaths.RepoRoot, 'Features\DeepBase.Licensing.pas');
+  Assert.IsTrue(TFile.Exists(LSrcPath), 'Missing Features\DeepBase.Licensing.pas: ' + LSrcPath);
+  LSrc := TFile.ReadAllText(LSrcPath, TEncoding.UTF8);
+  LStartPos := Pos('function TDeepLicensing.ConfirmPurchase(', LSrc);
+  Assert.IsTrue(LStartPos > 0, 'ConfirmPurchase implementation must be present');
+  LEndPos := Pos('function TDeepLicensing.RefreshLicense', LSrc, LStartPos);
+  Assert.IsTrue(LEndPos > LStartPos, 'ConfirmPurchase body terminator must be present');
+  LBody := Copy(LSrc, LStartPos, LEndPos - LStartPos);
+
+  Assert.IsTrue(Pos('TStopwatch.StartNew', LBody) > 0,
+    'ConfirmPurchase must use monotonic TStopwatch.StartNew');
+  Assert.IsTrue(Pos('Elapsed.TotalSeconds', LBody) > 0,
+    'ConfirmPurchase must compare TimeoutSec against monotonic Elapsed.TotalSeconds');
+  Assert.AreEqual(0, Pos('SecondsBetween', LBody),
+    'ConfirmPurchase must not measure elapsed timeout with wall-clock SecondsBetween');
+  Assert.AreEqual(0, Pos(':= Now', LBody),
+    'ConfirmPurchase must not capture wall-clock Now for timeout measurement');
 end;
 
 initialization
