@@ -6,8 +6,10 @@ uses
   System.SysUtils,
   System.DateUtils,
   System.TimeSpan,
+  System.JSON,
   System.Generics.Collections,
   DUnitX.TestFramework,
+  DeepBase.TimeSource,
   DeepBase.Payment,
   DeepBase.Payment.Alipay,
   DeepBase.Payment.WeChatPay,
@@ -134,11 +136,34 @@ type
 
     [Test]
     procedure Test_WeChat_TimeExpire_KeepsInstantThroughCallSiteConversion;
+
+    [Test]
+    procedure Test_Stripe_CreateCheckoutSession_CallSiteUsesUtcConvertedTimeSource;
+
+    [Test]
+    procedure Test_WeChat_CreateNativeOrder_CallSiteUsesUtcConvertedTimeSource;
   end;
 
 implementation
 
 type
+  TCapturingStripeClient = class(TStripeClient)
+  public
+    CapturedExpiresAt: string;
+  protected
+    function DoStripePost(const AEndpoint: string;
+      const AParams: TDictionary<string, string>;
+      const AIdempotencyKey: string = ''): TJSONObject; override;
+  end;
+
+  TCapturingWeChatPayClient = class(TWeChatPayClient)
+  public
+    CapturedTimeExpire: string;
+  protected
+    function DoWeChatPost(const AEndpoint: string;
+      ABody: TJSONObject): TJSONObject; override;
+  end;
+
   TTestableAlipayClient = class(TAlipayClient)
   public
     function PublicVerifySignature(const AParams: TDictionary<string, string>;
@@ -662,6 +687,126 @@ begin
   Assert.AreEqual(ExpectedWire,
     WeChatTimeExpire(TTimeZone.Local.ToUniversalTime(NowLocalBare), ExpireMinutes),
     'time_expire must name the same instant the local clock reading denotes');
+end;
+
+function TCapturingStripeClient.DoStripePost(const AEndpoint: string;
+  const AParams: TDictionary<string, string>;
+  const AIdempotencyKey: string): TJSONObject;
+begin
+  if AParams.ContainsKey('expires_at') then
+    CapturedExpiresAt := AParams['expires_at']
+  else
+    CapturedExpiresAt := '';
+  Result := TJSONObject.Create;
+  Result.AddPair('id', 'cs_test_b14');
+  Result.AddPair('url', 'https://checkout.stripe.test/b14');
+end;
+
+function TCapturingWeChatPayClient.DoWeChatPost(const AEndpoint: string;
+  ABody: TJSONObject): TJSONObject;
+begin
+  CapturedTimeExpire := ABody.GetValue<string>('time_expire', '');
+  Result := TJSONObject.Create;
+  Result.AddPair('code_url', 'weixin://wxpay/b14');
+end;
+
+procedure TPaymentWireTimeTests.Test_Stripe_CreateCheckoutSession_CallSiteUsesUtcConvertedTimeSource;
+const
+  ExpireMinutes = 45;
+var
+  Cfg: TStripeConfig;
+  Client: TCapturingStripeClient;
+  Order: TPaymentOrder;
+  Res: TPaymentResult;
+  InjectedLocal: TDateTime;
+  ExpectedUnix: Int64;
+begin
+  // B14-02 CF-5 counterfactual guard: reverting the Stripe call site to bare Now
+  // (or dropping ToUniversalTime) breaks this test immediately.
+  InjectedLocal := EncodeDateTime(2031, 7, 15, 10, 0, 0, 0);
+  ExpectedUnix := StripeExpiresAtUnix(TTimeZone.Local.ToUniversalTime(InjectedLocal), ExpireMinutes);
+  TDeepBaseTimeSource.Shared.Reset;
+  TDeepBaseTimeSource.Shared.SetNowFunc(function: TDateTime begin Result := InjectedLocal; end);
+  try
+    Cfg := TStripeConfig.Create;
+    try
+      Cfg.SecretKey := 'sk_test_b14';
+      Client := TCapturingStripeClient.Create(Cfg);
+      try
+        Order := Default(TPaymentOrder);
+        Order.Clear;
+        try
+          Order.OrderNo := 'ORD-STRIPE-B14';
+          Order.Amount := 10.00;
+          Order.Currency := 'USD';
+          Order.Subject := 'B14 Stripe TimeSource Test';
+          Order.ExpireMinutes := ExpireMinutes;
+          Res := Client.CreateCheckoutSession(Order);
+          Assert.IsTrue(Res.Success, 'Mocked CreateCheckoutSession must succeed');
+          Assert.AreEqual(IntToStr(ExpectedUnix), Client.CapturedExpiresAt,
+            'Stripe CreateCheckoutSession call site must pass UTC-converted TDeepBaseTimeSource.Shared.Now');
+        finally
+          Order.Release;
+        end;
+      finally
+        Client.Free;
+      end;
+    finally
+      Cfg.Free;
+    end;
+  finally
+    TDeepBaseTimeSource.Shared.Reset;
+  end;
+end;
+
+procedure TPaymentWireTimeTests.Test_WeChat_CreateNativeOrder_CallSiteUsesUtcConvertedTimeSource;
+const
+  ExpireMinutes = 45;
+var
+  Cfg: TWeChatPayConfig;
+  Client: TCapturingWeChatPayClient;
+  Order: TPaymentOrder;
+  Res: TPaymentResult;
+  InjectedLocal: TDateTime;
+  ExpectedWire: string;
+begin
+  // B14-02 CF-5 counterfactual guard: reverting the WeChat call site to bare Now
+  // (or dropping ToUniversalTime) breaks this test immediately.
+  InjectedLocal := EncodeDateTime(2031, 7, 15, 10, 0, 0, 0);
+  ExpectedWire := WeChatTimeExpire(TTimeZone.Local.ToUniversalTime(InjectedLocal), ExpireMinutes);
+  TDeepBaseTimeSource.Shared.Reset;
+  TDeepBaseTimeSource.Shared.SetNowFunc(function: TDateTime begin Result := InjectedLocal; end);
+  try
+    Cfg := TWeChatPayConfig.Create;
+    try
+      Cfg.AppId := 'wx_b14_app';
+      Cfg.MchId := '1900000001';
+      Client := TCapturingWeChatPayClient.Create(Cfg);
+      try
+        Order := Default(TPaymentOrder);
+        Order.Clear;
+        try
+          Order.OrderNo := 'ORD-WECHAT-B14';
+          Order.Amount := 10.00;
+          Order.Currency := 'CNY';
+          Order.Subject := 'B14 WeChat TimeSource Test';
+          Order.ExpireMinutes := ExpireMinutes;
+          Res := Client.CreateNativeOrder(Order);
+          Assert.IsTrue(Res.Success, 'Mocked CreateNativeOrder must succeed');
+          Assert.AreEqual(ExpectedWire, Client.CapturedTimeExpire,
+            'WeChat CreateNativeOrder call site must pass UTC-converted TDeepBaseTimeSource.Shared.Now');
+        finally
+          Order.Release;
+        end;
+      finally
+        Client.Free;
+      end;
+    finally
+      Cfg.Free;
+    end;
+  finally
+    TDeepBaseTimeSource.Shared.Reset;
+  end;
 end;
 
 initialization

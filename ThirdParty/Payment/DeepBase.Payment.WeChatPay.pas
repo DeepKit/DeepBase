@@ -72,11 +72,11 @@ type
     function GetApiUrl: string;
     function BuildAuthorizationHeader(const AMethod, AUrl, ABody: string): string;
     function GenerateNonceStr: string;
-    function DoWeChatPost(const AEndpoint: string; ABody: TJSONObject): TJSONObject;
     function DoWeChatGet(const AEndpoint: string): TJSONObject;
     function RSASign(const AContent: string): string;
     function ParseWeChatStatus(const AState: string): TPaymentStatus;
   protected
+    function DoWeChatPost(const AEndpoint: string; ABody: TJSONObject): TJSONObject; virtual;
     function SignRequest(const AParams: TDictionary<string, string>): string; override;
     function VerifySignature(const AParams: TDictionary<string, string>;
       const ASign: string): Boolean; override;
@@ -117,7 +117,7 @@ function WeChatTimeExpire(const ANowUtcBare: TDateTime;
 implementation
 
 uses
-  System.Hash, System.StrUtils, DeepBase.Crypto, DeepBase.Crypto.Platform,
+  System.Hash, System.StrUtils, DeepBase.TimeSource, DeepBase.Crypto, DeepBase.Crypto.Platform,
   DeepBase.Crypto.Encoding, DeepBase.Crypto.RSA;
 
 const
@@ -764,7 +764,7 @@ begin
 
     if AOrder.ExpireMinutes > 0 then
       ReqBody.AddPair('time_expire',
-        WeChatTimeExpire(TTimeZone.Local.ToUniversalTime(Now), AOrder.ExpireMinutes));
+        WeChatTimeExpire(TTimeZone.Local.ToUniversalTime(TDeepBaseTimeSource.Shared.Now), AOrder.ExpireMinutes));
 
     try
       RespObj := DoWeChatPost('/v3/pay/transactions/native', ReqBody);

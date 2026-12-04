@@ -55,12 +55,12 @@ type
   TStripeClient = class(TPaymentClient)
   private
     function GetApiUrl: string;
-    function DoStripePost(const AEndpoint: string;
-      const AParams: TDictionary<string, string>;
-      const AIdempotencyKey: string = ''): TJSONObject;
     function DoStripeGet(const AEndpoint: string): TJSONObject;
     function ParseStripeStatus(const AStatus: string): TPaymentStatus;
   protected
+    function DoStripePost(const AEndpoint: string;
+      const AParams: TDictionary<string, string>;
+      const AIdempotencyKey: string = ''): TJSONObject; virtual;
     function SignRequest(const AParams: TDictionary<string, string>): string; override;
     function VerifySignature(const AParams: TDictionary<string, string>;
       const ASign: string): Boolean; override;
@@ -110,7 +110,7 @@ function StripeExpiresAtUnix(const ANowUtcBare: TDateTime;
 implementation
 
 uses
-  System.Hash, System.StrUtils;
+  System.Hash, System.StrUtils, DeepBase.TimeSource;
 
 const
   STRIPE_API_URL = 'https://api.stripe.com/v1';
@@ -325,7 +325,7 @@ begin
 
     if AOrder.ExpireMinutes > 0 then
       Params.Add('expires_at', IntToStr(
-        StripeExpiresAtUnix(TTimeZone.Local.ToUniversalTime(Now), AOrder.ExpireMinutes)));
+        StripeExpiresAtUnix(TTimeZone.Local.ToUniversalTime(TDeepBaseTimeSource.Shared.Now), AOrder.ExpireMinutes)));
 
     try
       RespObj := DoStripePost('/checkout/sessions', Params,
