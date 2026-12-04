@@ -229,6 +229,7 @@
         <DCCReference Include="Core\DeepBase.SchemaAdapter.Registry.pas"/>
         <DCCReference Include="Core\DeepBase.SchemaAdapter.WeChat39x.pas"/>
         <DCCReference Include="Core\DeepBase.SchemaAdapter.WeChat4x.pas"/>
+        <DCCReference Include="Core\DeepBase.HB.Dock.Model.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

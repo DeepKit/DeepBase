@@ -36,7 +36,8 @@ type
     ftStringEnum,
     ftRatio,
     ftGeometry,
-    ftIdentifier
+    ftIdentifier,
+    ftLayoutJson
   );
 
   THbStateFieldDef = record
@@ -611,6 +612,29 @@ begin
             AErrorReason := 'IDENTIFIER_CHARSET_VIOLATION';
             Exit(False);
           end;
+      end;
+    ftLayoutJson:
+      begin
+        if TEncoding.UTF8.GetByteCount(AValue) > 65536 then
+        begin
+          AErrorReason := 'LAYOUT_JSON_TOO_LARGE';
+          Exit(False);
+        end;
+        var Parsed := TJSONObject.ParseJSONValue(AValue);
+        try
+          if Parsed = nil then
+          begin
+            AErrorReason := 'INVALID_LAYOUT_JSON_SYNTAX';
+            Exit(False);
+          end;
+          if not (Parsed is TJSONObject) then
+          begin
+            AErrorReason := 'LAYOUT_JSON_MUST_BE_OBJECT';
+            Exit(False);
+          end;
+        finally
+          Parsed.Free;
+        end;
       end;
   end;
 

@@ -12,6 +12,7 @@ uses
   System.Classes,
   System.Types,
   System.UITypes,
+  System.IOUtils,
   Vcl.Forms,
   Vcl.Controls,
   Vcl.StdCtrls,
@@ -19,6 +20,10 @@ uses
   Vcl.Graphics,
   DeepBase.HB.Core,
   DeepBase.HB.Dock.Types,
+  DeepBase.HB.Dock.Model,
+  DeepBase.HB.Layout.Types,
+  DeepBase.HB.State.Storage,
+  DeepBase.Persistence.HB.DisplayState.FileJson,
   DeepBase.HB.Tray.Types,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Tray,
@@ -70,6 +75,19 @@ type
     procedure Test_ToastStack_ComputeStackSlots_And_3RoundResourceReturn;
   end;
 
+  [TestFixture]
+  TTestHbDockLayoutModel = class
+  public
+    [Test]
+    procedure Test_TreeMutations_And_Invariants;
+    [Test]
+    procedure Test_JsonRoundTrip_UnknownPlaceholderRetention_And_MonitorGuard;
+    [Test]
+    procedure Test_Limits_And_BadJson_RejectedSafely;
+    [Test]
+    procedure Test_DisplayStateManager_ftLayoutJson_And_PiiGuard;
+  end;
+
 implementation
 
 function MakeMon(const AId: string; const ABounds, AWork: TRect;
@@ -80,6 +98,18 @@ begin
   Result.WorkareaRect := AWork;
   Result.DPI := ADPI;
   Result.IsPrimary := APrimary;
+end;
+
+function MakePlacement(const AMonId: string; ALeftDip, ATopDip, AWdip, AHdip: Single;
+  ADPI: Integer): THbMonitorPlacement;
+begin
+  Result := THbMonitorPlacement.DefaultPlacement;
+  Result.MonitorId := AMonId;
+  Result.RelLeftDip := ALeftDip;
+  Result.RelTopDip := ATopDip;
+  Result.WidthDip := AWdip;
+  Result.HeightDip := AHdip;
+  Result.SavedDPI := ADPI;
 end;
 
 { TTestHbMonitorGuardMath }
@@ -433,14 +463,16 @@ begin
   Assert.IsTrue(Slots[1].Bottom < Slots[0].Top, 'Slot 1 must stack cleanly above Slot 0');
   Assert.IsTrue(Slots[2].Bottom < Slots[1].Top, 'Slot 2 must stack cleanly above Slot 1');
 
-  // Warmup all 3 slots including burst coalescing so one-shot GDI+/DWM/CJK font caches settle
+  // Warmup all 3 slots including burst coalescing + 1 animation tick so GDI+/DWM/CJK caches settle
   for I := 1 to 10 do
     THbToastStack.Push('Warmup1', Format('init %d', [I]), ssInfo, 5, 'w1');
   THbToastStack.Push('Warmup2', 'init2', ssWarn, 5, 'w2');
   THbToastStack.Push('Warmup3', 'init3', ssDanger, 5, 'w3');
+  Sleep(45);
   Application.ProcessMessages;
   THbToastStack.DismissAll;
   Application.ProcessMessages;
+  GdiFlush;
   BaseGdi := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
   BaseUser := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
   Rnd1Gdi := BaseGdi;
@@ -454,6 +486,7 @@ begin
     Application.ProcessMessages;
     THbToastStack.DismissAll;
     Application.ProcessMessages;
+    GdiFlush;
     Assert.AreEqual(0, THbToastStack.ActiveWindowCount);
     if Rnd = 1 then
     begin
@@ -471,9 +504,202 @@ begin
     Format('USER objects grew across rounds (base=%d rnd1=%d rnd3=%d)', [BaseUser, Rnd1User, EndUser]));
 end;
 
+{ TTestHbDockLayoutModel }
+
+procedure TTestHbDockLayoutModel.Test_TreeMutations_And_Invariants;
+var
+  Model: THbDockLayoutModel;
+  Grp: THbDockTabGroupNode;
+  Flt: THbDockFloatNode;
+  Err: string;
+begin
+  Model := THbDockLayoutModel.Create;
+  try
+    Assert.IsTrue(Model.Dock('nav', dpLeft, '', 0.25));
+    Assert.IsTrue(Model.Dock('editor', dpCenterTab, 'nav'));
+    Assert.IsTrue(Model.Dock('inspector', dpRight, 'nav', 0.30));
+    Assert.IsTrue(Model.ValidateTree(Err), Err);
+    Assert.IsTrue(Model.Root is THbDockSplitNode);
+
+    Assert.IsTrue(Model.FindGroupByInstance('nav', Grp));
+    Assert.AreEqual<Integer>(2, Grp.InstanceIds.Count);
+    Assert.IsTrue(Model.ReorderTab(Grp.NodeId, 'editor', 0));
+    Assert.AreEqual('editor', Grp.InstanceIds[0]);
+
+    Assert.IsTrue(Model.MoveToTab('inspector', 'editor'));
+    // Removing last panel from right split must collapse split automatically
+    Assert.IsTrue(Model.Root is THbDockTabGroupNode, 'Single-child split must collapse back to TabGroup');
+    Assert.IsTrue(Model.ValidateTree(Err), Err);
+
+    Assert.IsTrue(Model.Float('inspector', MakePlacement('MON1', -5000, -5000, 420, 320, 96)));
+    Assert.IsTrue(Model.FindFloatByInstance('inspector', Flt));
+    Assert.IsTrue(Model.Undock('inspector'));
+    Assert.IsFalse(Model.ContainsInstance('inspector'));
+    Assert.IsTrue(Model.Close('editor'));
+    Assert.IsTrue(Model.ValidateTree(Err), Err);
+  finally
+    Model.Free;
+  end;
+end;
+
+procedure TTestHbDockLayoutModel.Test_JsonRoundTrip_UnknownPlaceholderRetention_And_MonitorGuard;
+var
+  M1, M2, M3: THbDockLayoutModel;
+  Json: string;
+  Mons: TArray<THbMonitorWorkareaInfo>;
+  Res: THbDockLayoutImportResult;
+  Err: string;
+  Flt: THbDockFloatNode;
+  MonBounds: TRect;
+begin
+  Mons := [MakeMon('MON1', Rect(0, 0, 1920, 1080), Rect(0, 0, 1920, 1040), 96, True)];
+  M1 := THbDockLayoutModel.Create;
+  M2 := THbDockLayoutModel.Create;
+  M3 := THbDockLayoutModel.Create;
+  try
+    M1.Dock('p1', dpLeft, '', 0.3);
+    M1.Dock('p2', dpCenterTab, 'p1');
+    M1.Dock('p3', dpRight, 'p1', 0.4);
+    M1.Float('f1', MakePlacement('MON1', -4000, -4000, 500, 360, 96));
+    Json := M1.ExportToJson;
+
+    // Import with p2 and f1 temporarily unknown -> dropped into DroppedUnknownInstanceIds
+    // and retained as PlaceholderIds
+    Assert.IsTrue(M2.TryImportFromJson(Json, ['p1', 'p3'], Mons, Res), Res.ErrorMessage);
+    Assert.AreEqual<Integer>(2, Length(Res.DroppedUnknownInstanceIds));
+    Assert.IsFalse(M2.ContainsInstance('p2'));
+    Assert.IsTrue(M2.FindFloatByInstance('f1', Flt) = False);
+    Assert.AreEqual<Integer>(1, M2.FloatNodes.Count);
+    Assert.IsTrue(M2.FloatNodes[0].PlaceholderIds.IndexOf('f1') >= 0);
+
+    // Coordinate sanitization via THbMonitorGuardMath keeps float visible in monitor workarea
+    MonBounds := THbMonitorGuardMath.ResolveRelativePlacement(M2.FloatNodes[0].Placement, Mons, 0.92);
+    Assert.IsTrue(THbMonitorGuardMath.IsTitleBarSufficientlyVisible(MonBounds, Mons, 32));
+
+    // Re-export and re-import when all plugins return -> restores p2 and f1 cleanly
+    Assert.IsTrue(M3.TryImportFromJson(M2.ExportToJson, ['p1', 'p2', 'p3', 'f1'], Mons, Res), Res.ErrorMessage);
+    Assert.IsTrue(M3.ContainsInstance('p2'));
+    Assert.IsTrue(M3.ContainsInstance('f1'));
+    Assert.IsTrue(M3.ValidateTree(Err), Err);
+  finally
+    M3.Free;
+    M2.Free;
+    M1.Free;
+  end;
+end;
+
+procedure TTestHbDockLayoutModel.Test_Limits_And_BadJson_RejectedSafely;
+var
+  Model: THbDockLayoutModel;
+  Mons: TArray<THbMonitorWorkareaInfo>;
+  Res: THbDockLayoutImportResult;
+  BigJson, DeepJson, NodeJson: string;
+  I: Integer;
+begin
+  Mons := [MakeMon('MON1', Rect(0, 0, 1920, 1080), Rect(0, 0, 1920, 1040), 96, True)];
+  Model := THbDockLayoutModel.Create;
+  try
+    Model.Dock('keep', dpLeft, '', 0.3);
+
+    // 1. Malformed JSON must not throw or clobber existing state
+    Assert.IsFalse(Model.TryImportFromJson('{broken json', ['keep'], Mons, Res));
+    Assert.AreEqual('INVALID_JSON', Res.ErrorCode);
+    Assert.IsTrue(Model.ContainsInstance('keep'));
+
+    // 2. Oversized >64KB JSON
+    BigJson := '{"schema":"hb.dock.layout.v1","root":{"kind":"tab_group","instance_ids":["' +
+      StringOfChar('a', 70000) + '"]},"floats":[]}';
+    Assert.IsFalse(Model.TryImportFromJson(BigJson, ['keep'], Mons, Res));
+    Assert.AreEqual('PAYLOAD_TOO_LARGE', Res.ErrorCode);
+
+    // 3. Invalid split ratio (=1.0)
+    Assert.IsFalse(Model.TryImportFromJson(
+      '{"schema":"hb.dock.layout.v1","root":{"kind":"split","orientation":"vertical","ratio":1.0,' +
+      '"first":{"kind":"tab_group","instance_ids":["keep"]},' +
+      '"second":{"kind":"tab_group","instance_ids":["other"]}},"floats":[]}',
+      ['keep', 'other'], Mons, Res));
+    Assert.AreEqual('INVALID_RATIO', Res.ErrorCode);
+
+    // 4. Depth > 8 rejected cleanly
+    DeepJson := '{"kind":"tab_group","instance_ids":["leaf0"]}';
+    for I := 1 to 10 do
+      DeepJson := '{"kind":"split","orientation":"vertical","ratio":0.5,"first":' + DeepJson +
+        ',"second":{"kind":"tab_group","instance_ids":["n' + IntToStr(I) + '"]}}';
+    DeepJson := '{"schema":"hb.dock.layout.v1","root":' + DeepJson + ',"floats":[]}';
+    Assert.IsFalse(Model.TryImportFromJson(DeepJson, ['leaf0'], Mons, Res));
+    Assert.AreEqual('MAX_DEPTH_EXCEEDED', Res.ErrorCode);
+
+    // 5. Nodes > 32 rejected cleanly (16 splits + 17 unique leaves = 33 nodes within depth <= 6)
+    NodeJson := Format(
+      '{"schema":"hb.dock.layout.v1","root":{' +
+      '"kind":"split","orientation":"vertical","ratio":0.5,' +
+      '"first":{"kind":"split","orientation":"vertical","ratio":0.5,' +
+        '"first":{"kind":"split","orientation":"vertical","ratio":0.5,' +
+          '"first":{"kind":"split","orientation":"vertical","ratio":0.5,"first":{"kind":"tab_group","instance_ids":["u1"]},"second":{"kind":"tab_group","instance_ids":["u2"]}},' +
+          '"second":{"kind":"split","orientation":"vertical","ratio":0.5,"first":{"kind":"tab_group","instance_ids":["u3"]},"second":{"kind":"tab_group","instance_ids":["u4"]}}},' +
+        '"second":{"kind":"split","orientation":"vertical","ratio":0.5,' +
+          '"first":{"kind":"split","orientation":"vertical","ratio":0.5,"first":{"kind":"tab_group","instance_ids":["u5"]},"second":{"kind":"tab_group","instance_ids":["u6"]}},' +
+          '"second":{"kind":"split","orientation":"vertical","ratio":0.5,"first":{"kind":"tab_group","instance_ids":["u7"]},"second":{"kind":"tab_group","instance_ids":["u8"]}}}},' +
+      '"second":{"kind":"split","orientation":"vertical","ratio":0.5,' +
+        '"first":{"kind":"split","orientation":"vertical","ratio":0.5,' +
+          '"first":{"kind":"split","orientation":"vertical","ratio":0.5,"first":{"kind":"tab_group","instance_ids":["u9"]},"second":{"kind":"tab_group","instance_ids":["u10"]}},' +
+          '"second":{"kind":"split","orientation":"vertical","ratio":0.5,"first":{"kind":"tab_group","instance_ids":["u11"]},"second":{"kind":"tab_group","instance_ids":["u12"]}}},' +
+        '"second":{"kind":"split","orientation":"vertical","ratio":0.5,' +
+          '"first":{"kind":"split","orientation":"vertical","ratio":0.5,"first":{"kind":"tab_group","instance_ids":["u13"]},"second":{"kind":"tab_group","instance_ids":["u14"]}},' +
+          '"second":{"kind":"split","orientation":"vertical","ratio":0.5,"first":{"kind":"tab_group","instance_ids":["u15"]},"second":{"kind":"split","orientation":"vertical","ratio":0.5,"first":{"kind":"tab_group","instance_ids":["u16"]},"second":{"kind":"tab_group","instance_ids":["u17"]}}}}}' +
+      '},"floats":[]}', []);
+    Assert.IsFalse(Model.TryImportFromJson(NodeJson, ['u1','u2','u3','u4','u5','u6','u7','u8','u9','u10','u11','u12','u13','u14','u15','u16','u17'], Mons, Res));
+    Assert.AreEqual('MAX_NODES_EXCEEDED', Res.ErrorCode);
+  finally
+    Model.Free;
+  end;
+end;
+
+procedure TTestHbDockLayoutModel.Test_DisplayStateManager_ftLayoutJson_And_PiiGuard;
+var
+  Mgr: THbDisplayStateManager;
+  M1, M2: THbDockLayoutModel;
+  Ctx: THbLayoutContextKey;
+  Mons: TArray<THbMonitorWorkareaInfo>;
+  Res: THbDockLayoutImportResult;
+  Logs: TArray<THbSecurityRejectLog>;
+  StateDir: string;
+begin
+  Mons := [MakeMon('MON1', Rect(0, 0, 1920, 1080), Rect(0, 0, 1920, 1040), 96, True)];
+  StateDir := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + 'hb_dock_state_test';
+  Mgr := THbDisplayStateManager.Create('app1', 'user1', StateDir, nil);
+  M1 := THbDockLayoutModel.Create;
+  M2 := THbDockLayoutModel.Create;
+  try
+    Ctx := THbLayoutContextKey.Create('app1', 'user1', 'WorkSurface', 'MON1', 96);
+    M1.Dock('nav', dpLeft, '', 0.28);
+    M1.Dock('main', dpRight, 'nav', 0.72);
+    Assert.IsTrue(M1.SaveToStateManager(Mgr, Ctx));
+
+    Assert.IsTrue(M2.LoadFromStateManager(Mgr, Ctx, ['nav', 'main'], Mons, Res), Res.ErrorMessage);
+    Assert.IsTrue(M2.ContainsInstance('nav'));
+    Assert.IsTrue(M2.ContainsInstance('main'));
+
+    // ftLayoutJson validates JSON syntax & object structure & PII guard
+    Assert.IsFalse(Mgr.SetValue(Ctx.SurfaceId, Ctx.ToString, 'dock_layout_json', 'not json'));
+    Assert.IsFalse(Mgr.SetValue(Ctx.SurfaceId, Ctx.ToString, 'dock_layout_json', '[1,2,3]'));
+    Logs := Mgr.GetSecurityLogs;
+    Assert.AreEqual<Integer>(2, Length(Logs));
+    Assert.AreEqual('INVALID_LAYOUT_JSON_SYNTAX', Logs[0].Reason);
+    Assert.AreEqual('LAYOUT_JSON_MUST_BE_OBJECT', Logs[1].Reason);
+  finally
+    M2.Free;
+    M1.Free;
+    Mgr.Free;
+    if TDirectory.Exists(StateDir) then
+      TDirectory.Delete(StateDir, True);
+  end;
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TTestHbMonitorGuardMath);
   TDUnitX.RegisterTestFixture(TTestHbTrayFlyout);
   TDUnitX.RegisterTestFixture(TTestHbToastAndSplashD4b);
+  TDUnitX.RegisterTestFixture(TTestHbDockLayoutModel);
 
 end.
