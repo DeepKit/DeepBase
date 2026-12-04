@@ -1,0 +1,2 @@
+构建归属门禁失败：生产单元 614，构建文件 2115，违规 1 项:
+  O1 FAIL 新增孤儿单元（不在基线）: Features/DeepBase.Browser.Engine.WebView2.pas (unit DeepBase.Browser.Engine.WebView2)

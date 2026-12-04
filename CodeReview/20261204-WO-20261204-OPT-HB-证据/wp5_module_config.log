@@ -1,0 +1,332 @@
+Skipped test units not referenced by active test project: Test.DeepBase.PublishConfig
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: True
+No Rebuild: False
+Run Filter: Test.DeepBase.Config.TTestDeepBaseConfig,Test.DeepBase.Configuration.TTestConfigValue,Test.DeepBase.Configuration.TTestMemoryConfigurationSource,Test.DeepBase.Configuration.TTestIniFileConfigurationSource,Test.DeepBase.Configuration.TTestJsonFileConfigurationSource,Test.DeepBase.Configuration.TTestConfigurationBuilder,Test.DeepBase.Configuration.TTestConfiguration,Test.DeepBase.Configuration.TTestConfigurationSection,Test.DeepBase.Configuration.TTestConfigurationChangeNotification,Test.DeepBase.Configuration.TTestConfigurationLayering,Test.DeepBase.Configuration.TTestConfigurationBinding,Test.DeepBase.Configuration.TTestStaticConfig,Test.DeepBase.Configuration.TTestConfigurationThreadSafety
+Module Aliases: CONFIG
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+
+Running Unit Tests...
+----------------------------------------------
+Multi-fixture filter detected (13 fixtures); running each fixture in an isolated process to avoid DUnitX multi-run AV.
+[1/13] Fixture: Test.DeepBase.Config.TTestDeepBaseConfig
+
+Running Unit Tests [Test.DeepBase.Config.TTestDeepBaseConfig]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+........
+
+Tests Found   : 4
+Tests Ignored : 0
+Tests Passed  : 4
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Config.TTestDeepBaseConfig] tests passed (Total: 4, Passed: 4, Skipped: 0)
+[2/13] Fixture: Test.DeepBase.Configuration.TTestConfigValue
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestConfigValue]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+................................
+
+Tests Found   : 16
+Tests Ignored : 0
+Tests Passed  : 16
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestConfigValue] tests passed (Total: 16, Passed: 16, Skipped: 0)
+[3/13] Fixture: Test.DeepBase.Configuration.TTestMemoryConfigurationSource
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestMemoryConfigurationSource]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+............
+
+Tests Found   : 6
+Tests Ignored : 0
+Tests Passed  : 6
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestMemoryConfigurationSource] tests passed (Total: 6, Passed: 6, Skipped: 0)
+[4/13] Fixture: Test.DeepBase.Configuration.TTestIniFileConfigurationSource
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestIniFileConfigurationSource]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+........
+
+Tests Found   : 4
+Tests Ignored : 0
+Tests Passed  : 4
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestIniFileConfigurationSource] tests passed (Total: 4, Passed: 4, Skipped: 0)
+[5/13] Fixture: Test.DeepBase.Configuration.TTestJsonFileConfigurationSource
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestJsonFileConfigurationSource]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+............
+
+Tests Found   : 6
+Tests Ignored : 0
+Tests Passed  : 6
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestJsonFileConfigurationSource] tests passed (Total: 6, Passed: 6, Skipped: 0)
+[6/13] Fixture: Test.DeepBase.Configuration.TTestConfigurationBuilder
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestConfigurationBuilder]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+................
+
+Tests Found   : 8
+Tests Ignored : 0
+Tests Passed  : 8
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestConfigurationBuilder] tests passed (Total: 8, Passed: 8, Skipped: 0)
+[7/13] Fixture: Test.DeepBase.Configuration.TTestConfiguration
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestConfiguration]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..............................................................................................
+
+Tests Found   : 47
+Tests Ignored : 0
+Tests Passed  : 47
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestConfiguration] tests passed (Total: 47, Passed: 47, Skipped: 0)
+[8/13] Fixture: Test.DeepBase.Configuration.TTestConfigurationSection
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestConfigurationSection]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..................
+
+Tests Found   : 9
+Tests Ignored : 0
+Tests Passed  : 9
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestConfigurationSection] tests passed (Total: 9, Passed: 9, Skipped: 0)
+[9/13] Fixture: Test.DeepBase.Configuration.TTestConfigurationChangeNotification
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestConfigurationChangeNotification]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+......
+
+Tests Found   : 3
+Tests Ignored : 0
+Tests Passed  : 3
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestConfigurationChangeNotification] tests passed (Total: 3, Passed: 3, Skipped: 0)
+[10/13] Fixture: Test.DeepBase.Configuration.TTestConfigurationLayering
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestConfigurationLayering]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+....
+
+Tests Found   : 2
+Tests Ignored : 0
+Tests Passed  : 2
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestConfigurationLayering] tests passed (Total: 2, Passed: 2, Skipped: 0)
+[11/13] Fixture: Test.DeepBase.Configuration.TTestConfigurationBinding
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestConfigurationBinding]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..........
+
+Tests Found   : 5
+Tests Ignored : 0
+Tests Passed  : 5
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestConfigurationBinding] tests passed (Total: 5, Passed: 5, Skipped: 0)
+[12/13] Fixture: Test.DeepBase.Configuration.TTestStaticConfig
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestStaticConfig]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+................
+
+Tests Found   : 8
+Tests Ignored : 0
+Tests Passed  : 8
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestStaticConfig] tests passed (Total: 8, Passed: 8, Skipped: 0)
+[13/13] Fixture: Test.DeepBase.Configuration.TTestConfigurationThreadSafety
+
+Running Unit Tests [Test.DeepBase.Configuration.TTestConfigurationThreadSafety]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+......
+
+Tests Found   : 3
+Tests Ignored : 0
+Tests Passed  : 3
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.Configuration.TTestConfigurationThreadSafety] tests passed (Total: 3, Passed: 3, Skipped: 0)
+SUCCESS: All Unit Tests multi-fixture tests passed (Fixtures: 13, Total: 121, Passed: 121, Skipped: 0)
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        PASSED (Passed: 121, Skipped: 0, Total: 121)
+==============================================
+
+All tests passed!
