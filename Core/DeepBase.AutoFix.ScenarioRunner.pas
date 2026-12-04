@@ -226,7 +226,7 @@ begin
   if FLock = nil then
     FLock := TCriticalSection.Create;
 
-  var LTs := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss.zzz"+08:00"', Now);
+  var LTs := TAutoFixErrorRecorder.FormatCurrentTimestamp;
   var LBuilder := TStringBuilder.Create;
   try
     LBuilder

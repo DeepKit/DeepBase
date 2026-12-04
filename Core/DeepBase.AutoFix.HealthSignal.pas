@@ -147,7 +147,7 @@ begin
       .Append(',"ready":true')
       .Append(',"pid":').Append(GetCurrentProcessId)
       .Append(',"timestamp":"')
-        .Append(FormatDateTime('yyyy-mm-dd"T"hh:nn:ss.zzz"+08:00"', Now)).Append('"')
+        .Append(TAutoFixErrorRecorder.FormatCurrentTimestamp).Append('"')
       .Append(',"version":"').Append(EscapeJson(LVersion)).Append('"')
       .Append(',"autofix_mode":true')
       .Append(',"scenarios":[').Append(LScenarios).Append(']')

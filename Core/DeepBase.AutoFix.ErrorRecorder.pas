@@ -78,6 +78,9 @@ type
     FOldExceptProc: TExceptProcType;
     FChainedExceptProc: TExceptProcType;
     FUnhandledRecordProc: TUnhandledRecordProc;
+    FHasTimestampOverride: Boolean;
+    FOverrideLocalTime: TDateTime;
+    FOverrideUtcOffsetMinutes: Integer;
   private
     class procedure ParseCommandLine;
     class procedure OpenLogFile;
@@ -158,12 +161,22 @@ type
     /// alone cannot do this because Install replaces the hook even without
     /// --autofix-mode. Test code only; never call at runtime.</summary>
     class procedure ResetInstallStateForTest;
+    /// <summary>Format a local timestamp with an explicit UTC offset (minutes).</summary>
+    class function FormatTimestampWithOffset(const ALocalTime: TDateTime;
+      AUtcOffsetMinutes: Integer): string; static;
+    /// <summary>Format current local time with the host's actual UTC offset (B14-01 SSOT).</summary>
+    class function FormatCurrentTimestamp: string; static;
+    /// <summary>Test seam: inject fixed local time and UTC offset minutes.</summary>
+    class procedure SetTimestampSourceForTest(const ALocalTime: TDateTime;
+      AUtcOffsetMinutes: Integer);
+    /// <summary>Test seam: restore live host clock and timezone offset.</summary>
+    class procedure ResetTimestampSourceForTest;
   end;
 
 implementation
 
 uses
-  System.IOUtils, System.StrUtils,
+  System.IOUtils, System.StrUtils, System.DateUtils,
   DeepBase.AutoFix.SelfTerminator;
 
 threadvar
@@ -526,7 +539,7 @@ begin
       var LScenario: string;
       LScenario := GetCurrentScenarioSafe;
       var LDedupKey := BuildDedupKey(E.ClassName, LModuleName, LRva, LScenario);
-      var LTs := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss.zzz"+08:00"', Now);
+      var LTs := FormatCurrentTimestamp;
 
       var LBuilder := TStringBuilder.Create;
       try
@@ -627,9 +640,63 @@ begin
   FTotalErrors := 0;
   FActiveWriters := 0;
   FShuttingDown := False;
+  FHasTimestampOverride := False;
+  FOverrideLocalTime := 0;
+  FOverrideUtcOffsetMinutes := 0;
   // Note: System.ExceptProc is intentionally not restored here. Tests that
   // exercise Install call ResetInstallStateForTest first, which is the only
   // scaffold that clears FInstalled and drops the hook.
+end;
+
+class function TAutoFixErrorRecorder.FormatTimestampWithOffset(
+  const ALocalTime: TDateTime; AUtcOffsetMinutes: Integer): string;
+var
+  LSign: Char;
+  LAbsMin: Integer;
+  LHours: Integer;
+  LMins: Integer;
+begin
+  if AUtcOffsetMinutes < 0 then
+  begin
+    LSign := '-';
+    LAbsMin := -AUtcOffsetMinutes;
+  end
+  else
+  begin
+    LSign := '+';
+    LAbsMin := AUtcOffsetMinutes;
+  end;
+  LHours := LAbsMin div 60;
+  LMins := LAbsMin mod 60;
+  Result := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss.zzz', ALocalTime) +
+    Format('%s%.2d:%.2d', [LSign, LHours, LMins]);
+end;
+
+class function TAutoFixErrorRecorder.FormatCurrentTimestamp: string;
+var
+  LNow: TDateTime;
+  LOffsetMin: Integer;
+begin
+  if FHasTimestampOverride then
+    Exit(FormatTimestampWithOffset(FOverrideLocalTime, FOverrideUtcOffsetMinutes));
+  LNow := Now;
+  LOffsetMin := Round(TTimeZone.Local.GetUtcOffset(LNow).TotalMinutes);
+  Result := FormatTimestampWithOffset(LNow, LOffsetMin);
+end;
+
+class procedure TAutoFixErrorRecorder.SetTimestampSourceForTest(
+  const ALocalTime: TDateTime; AUtcOffsetMinutes: Integer);
+begin
+  FOverrideLocalTime := ALocalTime;
+  FOverrideUtcOffsetMinutes := AUtcOffsetMinutes;
+  FHasTimestampOverride := True;
+end;
+
+class procedure TAutoFixErrorRecorder.ResetTimestampSourceForTest;
+begin
+  FHasTimestampOverride := False;
+  FOverrideLocalTime := 0;
+  FOverrideUtcOffsetMinutes := 0;
 end;
 
 initialization

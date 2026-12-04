@@ -197,7 +197,7 @@ begin
       .Append(',"scenario":"')
         .Append(EscapeJson(LScenario)).Append('"')
       .Append(',"timestamp":"')
-        .Append(FormatDateTime('yyyy-mm-dd"T"hh:nn:ss.zzz"+08:00"', Now)).Append('"')
+        .Append(TAutoFixErrorRecorder.FormatCurrentTimestamp).Append('"')
       .Append('}');
     LJson := LBuilder.ToString;
   finally

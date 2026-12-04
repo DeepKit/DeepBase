@@ -21,6 +21,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.DateUtils,
   System.IOUtils,
   System.RegularExpressions,
   DUnitX.TestFramework,
@@ -28,7 +29,8 @@ uses
   DeepBase.AutoFix.HealthSignal,
   DeepBase.AutoFix.ScenarioRunner,
   DeepBase.AutoFix.CrashDumper,
-  DeepBase.AutoFix;
+  DeepBase.AutoFix,
+  Test.DeepBase.TestPaths;
 
 type
   [TestFixture]
@@ -62,6 +64,10 @@ type
     procedure Crash013_ModalExceptProcPathSuppressed;
     [Test]
     procedure UnhandledRecordRaw_AppendsLineToCrashLog;
+    [Test]
+    procedure B14_01_FormatTimestampWithOffset_HandlesNegativeZeroAndPositiveOffsets;
+    [Test]
+    procedure B14_01_AllFourAutoFixWriters_RespectInjectedNonUtc8Offset;
   end;
 
 implementation
@@ -507,6 +513,99 @@ begin
     TAutoFixCrashDumper.Uninstall;
     TAutoFixErrorRecorder.ResetForTest;
     TAutoFixErrorRecorder.ResetInstallStateForTest;
+  end;
+end;
+
+procedure TAutoFixErrorRecorderPropertyTests.B14_01_FormatTimestampWithOffset_HandlesNegativeZeroAndPositiveOffsets;
+var
+  LAnchor: TDateTime;
+begin
+  LAnchor := EncodeDateTime(2031, 3, 1, 12, 34, 56, 789);
+  Assert.AreEqual('2031-03-01T12:34:56.789-05:00',
+    TAutoFixErrorRecorder.FormatTimestampWithOffset(LAnchor, -300));
+  Assert.AreEqual('2031-03-01T12:34:56.789+00:00',
+    TAutoFixErrorRecorder.FormatTimestampWithOffset(LAnchor, 0));
+  Assert.AreEqual('2031-03-01T12:34:56.789+05:30',
+    TAutoFixErrorRecorder.FormatTimestampWithOffset(LAnchor, 330));
+  Assert.AreEqual('2031-03-01T12:34:56.789+08:00',
+    TAutoFixErrorRecorder.FormatTimestampWithOffset(LAnchor, 480));
+end;
+
+procedure TAutoFixErrorRecorderPropertyTests.B14_01_AllFourAutoFixWriters_RespectInjectedNonUtc8Offset;
+const
+  ExpectedTs = '2031-03-01T12:34:56.789-05:00';
+var
+  LAnchor: TDateTime;
+  LExc: Exception;
+  LErrLine: string;
+  LHealthJson: string;
+  LScenarioText: string;
+  LUnitRel: string;
+  LSrc: string;
+  LStream: TFileStream;
+  LReader: TStreamReader;
+begin
+  // Inject a negative UTC-05:00 offset so tests bite on UTC+8 machines too:
+  // reverting any writer back to hardcoded "+08:00" fails immediately.
+  LAnchor := EncodeDateTime(2031, 3, 1, 12, 34, 56, 789);
+  TAutoFixErrorRecorder.ActivateForTest('b14-run-id', FTestDir, 1);
+  try
+    TAutoFixErrorRecorder.SetTimestampSourceForTest(LAnchor, -300);
+
+    // 1. ErrorRecorder -> runtime-errors.jsonl
+    LExc := Exception.Create('b14 timestamp probe');
+    try
+      TAutoFixErrorRecorder.WriteRecord(LExc, nil, 'B14Probe', 'main');
+    finally
+      LExc.Free;
+    end;
+    TAutoFixErrorRecorder.CloseLogFile;
+    LErrLine := ReadLastJsonlLine(TPath.Combine(FTestDir, 'runtime-errors.jsonl'));
+    Assert.AreEqual(ExpectedTs, ExtractJsonString(LErrLine, 'ts'),
+      'ErrorRecorder must emit injected non-UTC+8 offset');
+
+    // 2. HealthSignal -> health-signal.json
+    TAutoFixHealthSignal.Emit;
+    LHealthJson := TFile.ReadAllText(TPath.Combine(FTestDir, 'health-signal.json'), TEncoding.UTF8);
+    Assert.AreEqual(ExpectedTs, ExtractJsonString(LHealthJson, 'timestamp'),
+      'HealthSignal must emit injected non-UTC+8 offset');
+
+    // 3. ScenarioRunner -> scenario-results.jsonl
+    TAutoFixScenarioRunner.ResetForTest(['b14_ts_probe']);
+    AutoFixRegisterScenario('b14_ts_probe', procedure begin end);
+    TAutoFixScenarioRunner.RunForTest;
+    LStream := TFileStream.Create(TPath.Combine(FTestDir, 'scenario-results.jsonl'),
+      fmOpenRead or fmShareDenyNone);
+    try
+      LReader := TStreamReader.Create(LStream, TEncoding.UTF8, False, 4096);
+      try
+        LScenarioText := LReader.ReadToEnd;
+      finally
+        LReader.Free;
+      end;
+    finally
+      LStream.Free;
+    end;
+    Assert.IsTrue(LScenarioText.Contains('"ts":"' + ExpectedTs + '"'),
+      'ScenarioRunner must emit injected non-UTC+8 offset, got: ' + LScenarioText);
+
+    // 4. All four Core AutoFix units must have zero hardcoded "+08:00" literals
+    // (also covers SelfTerminator whose WriteExitReason terminates the process).
+    for LUnitRel in [
+      'Core\DeepBase.AutoFix.ErrorRecorder.pas',
+      'Core\DeepBase.AutoFix.HealthSignal.pas',
+      'Core\DeepBase.AutoFix.ScenarioRunner.pas',
+      'Core\DeepBase.AutoFix.SelfTerminator.pas'
+    ] do
+    begin
+      LSrc := TFile.ReadAllText(TPath.Combine(TTestPaths.RepoRoot, LUnitRel), TEncoding.UTF8);
+      Assert.AreEqual(0, Pos('"+08:00"', LSrc),
+        LUnitRel + ' must not contain hardcoded "+08:00" timestamp suffix');
+    end;
+  finally
+    TAutoFixScenarioRunner.ResetForTest([]);
+    TAutoFixErrorRecorder.ResetTimestampSourceForTest;
+    TAutoFixErrorRecorder.ResetForTest;
   end;
 end;
 
