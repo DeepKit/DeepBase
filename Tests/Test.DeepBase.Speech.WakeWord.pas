@@ -64,17 +64,22 @@ end;
 
 function WakeWordEvidencePath: string;
 begin
-  Result := TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)),
-    '..\CodeReview\20261202-WO-20261202-011-HB-证据\_wakeword_sample_lines.log'));
+  // Opt-in only: avoid mutating tracked CodeReview evidence files during routine test runs.
+  Result := Trim(GetEnvironmentVariable('DEEPBASE_WAKEWORD_EVIDENCE_LOG'));
 end;
 
 procedure AppendWakeWordEvidence(const ALine: string);
 var
   LPath: string;
+  LDir: string;
   LFile: TextFile;
 begin
   LPath := WakeWordEvidencePath;
-  ForceDirectories(ExtractFilePath(LPath));
+  if LPath = '' then
+    Exit;
+  LDir := ExtractFilePath(LPath);
+  if LDir <> '' then
+    ForceDirectories(LDir);
   AssignFile(LFile, LPath);
   if TFile.Exists(LPath) then
     Append(LFile)

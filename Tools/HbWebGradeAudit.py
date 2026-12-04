@@ -87,6 +87,9 @@ def audit_hb_webgrade(repo_root: str, max_delphi_loc: int = 3000) -> dict:
     controls_txt = _read_text_if_exists(
         vcl_dir / 'DeepBase.VCL.HB.Controls.pas'
     )
+    style_resolver_txt = _read_text_if_exists(
+        root / 'Core' / 'DeepBase.HB.StyleResolver.pas'
+    )
     cards_txt = _read_text_if_exists(
         vcl_dir / 'DeepBase.VCL.HB.Cards.pas'
     )
@@ -94,12 +97,21 @@ def audit_hb_webgrade(repo_root: str, max_delphi_loc: int = 3000) -> dict:
         vcl_dir / 'DeepBase.VCL.FormStateHelper.pas'
     )
 
+    disabled_alpha_dimming = (
+        'BlendAlphaColor(ParentBg, Tokens.Primary' in controls_txt
+        or (
+            'THbStyleResolver.ResolveButton' in controls_txt
+            and 'hbsDisabled' in style_resolver_txt
+            and 'BlendAlphaColor(AParentBg, ATokens.Primary, 0.40)' in style_resolver_txt
+        )
+    )
+
     webgrade_primitives = {
         'DrawWebRoundedSurface': 'DrawWebRoundedSurface' in controls_txt,
         'DrawHbVectorIcon': 'DrawHbVectorIcon' in controls_txt,
         'THbFlexPanel': 'THbFlexPanel' in controls_txt,
         'CursorHandPoint': 'crHandPoint' in controls_txt,
-        'DisabledAlphaDimming': 'BlendAlphaColor(ParentBg, Tokens.Primary' in controls_txt,
+        'DisabledAlphaDimming': disabled_alpha_dimming,
         'HoverTransition': 'FHoverProgress' in controls_txt,
         'AutoFitPadding': 'AutoFitPadding' in controls_txt,
         'CardElevationPaint': (

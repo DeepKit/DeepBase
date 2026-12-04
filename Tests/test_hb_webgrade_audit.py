@@ -184,3 +184,53 @@ def test_ignores_delphi_brace_block_comments_for_screen_ppi(tmp_path: Path) -> N
     report = audit.audit_hb_webgrade(str(repo))
     assert report["screen_ppi_hits"] == []
     assert report["all_pass"] is True
+
+
+def test_audit_passes_with_style_resolver_ssot(tmp_path: Path) -> None:
+    repo = _make_clean_repo(tmp_path)
+    controls_path = repo / "VCL" / "DeepBase.VCL.HB.Controls.pas"
+    controls_src = controls_path.read_text(encoding="utf-8-sig").replace(
+        "// BlendAlphaColor(ParentBg, Tokens.Primary, 0.40);",
+        "// Style := THbStyleResolver.ResolveButton(Tokens, FKind, State, FHoverProgress, ParentBg);",
+    )
+    controls_path.write_bytes(BOM + controls_src.encode("utf-8"))
+    core_dir = repo / "Core"
+    core_dir.mkdir(parents=True, exist_ok=True)
+    (core_dir / "DeepBase.HB.StyleResolver.pas").write_bytes(
+        BOM
+        + (
+            "unit DeepBase.HB.StyleResolver;\n"
+            "implementation\n"
+            "  if AState = hbsDisabled then\n"
+            "    Result.BgColor := BlendAlphaColor(AParentBg, ATokens.Primary, 0.40);\n"
+            "end.\n"
+        ).encode("utf-8")
+    )
+    report = audit.audit_hb_webgrade(str(repo))
+    assert report["webgrade_primitives"]["DisabledAlphaDimming"] is True
+    assert report["all_pass"] is True
+
+
+def test_counterfactual_detects_missing_disabled_alpha_dimming(tmp_path: Path) -> None:
+    repo = _make_clean_repo(tmp_path)
+    controls_path = repo / "VCL" / "DeepBase.VCL.HB.Controls.pas"
+    controls_src = controls_path.read_text(encoding="utf-8-sig").replace(
+        "// BlendAlphaColor(ParentBg, Tokens.Primary, 0.40);",
+        "// Style := THbStyleResolver.ResolveButton(Tokens, FKind, State, FHoverProgress, ParentBg);",
+    )
+    controls_path.write_bytes(BOM + controls_src.encode("utf-8"))
+    core_dir = repo / "Core"
+    core_dir.mkdir(parents=True, exist_ok=True)
+    (core_dir / "DeepBase.HB.StyleResolver.pas").write_bytes(
+        BOM
+        + (
+            "unit DeepBase.HB.StyleResolver;\n"
+            "implementation\n"
+            "  if AState = hbsDisabled then\n"
+            "    Result.BgColor := ATokens.Primary;\n"
+            "end.\n"
+        ).encode("utf-8")
+    )
+    report = audit.audit_hb_webgrade(str(repo))
+    assert report["webgrade_primitives"]["DisabledAlphaDimming"] is False
+    assert report["all_pass"] is False
