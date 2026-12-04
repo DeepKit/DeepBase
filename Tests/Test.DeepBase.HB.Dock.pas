@@ -22,7 +22,9 @@ uses
   DeepBase.HB.Tray.Types,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Tray,
-  DeepBase.VCL.HB.TrayFlyout;
+  DeepBase.VCL.HB.TrayFlyout,
+  DeepBase.VCL.HB.Splash,
+  DeepBase.VCL.HB.ToastStack;
 
 type
   [TestFixture]
@@ -53,6 +55,19 @@ type
     procedure Test_TrayFlyout_CallerOwned_Lifecycle_Safe;
     [Test]
     procedure Test_TrayIcon_SeverityColors_And_MultiLineToolTip;
+  end;
+
+  [TestFixture]
+  TTestHbToastAndSplashD4b = class
+  public
+    [Test]
+    procedure Test_Splash_StepCountdownMs_HoverPauses;
+    [Test]
+    procedure Test_Splash_FiveIncrements_ZeroChildHwnd_And_DefaultNonActivate;
+    [Test]
+    procedure Test_ToastStackModel_BurstCoalescing_And_HighSeverityProtection;
+    [Test]
+    procedure Test_ToastStack_ComputeStackSlots_And_3RoundResourceReturn;
   end;
 
 implementation
@@ -299,8 +314,166 @@ begin
   end;
 end;
 
+{ TTestHbToastAndSplashD4b }
+
+procedure TTestHbToastAndSplashD4b.Test_Splash_StepCountdownMs_HoverPauses;
+begin
+  Assert.AreEqual<Double>(4500.0, THbSplashForm.StepCountdownMs(5000.0, 500.0, False));
+  Assert.AreEqual<Double>(4500.0, THbSplashForm.StepCountdownMs(4500.0, 500.0, True),
+    'Countdown must pause while mouse hovers inside splash card');
+  Assert.AreEqual<Double>(0.0, THbSplashForm.StepCountdownMs(200.0, 500.0, False));
+end;
+
+procedure TTestHbToastAndSplashD4b.Test_Splash_FiveIncrements_ZeroChildHwnd_And_DefaultNonActivate;
+var
+  Splash: THbSplashForm;
+  Opts: THbSplashOptions;
+  I: Integer;
+  Pt: TPoint;
+  Hit: LRESULT;
+begin
+  THbTheme.Initialize;
+  Opts := THbSplashOptions.Create('高危告警', '检测到异常', '请确认是否继续');
+  Assert.IsFalse(Opts.AllowActivate, 'Default AllowActivate must be False (no focus stealing)');
+
+  Opts.Severity := ssDanger;
+  Opts.AutoCloseSec := 10;
+  Opts.Anchor := saBottomRight;
+  Opts.Actions := [
+    THbSplashAction.Create('approve', '批准', True, True),
+    THbSplashAction.Create('reject', '拒绝', False, True),
+    THbSplashAction.Create('later', '稍后', False, True)
+  ];
+
+  Splash := THbSplashForm.CreateNew(nil);
+  try
+    Splash.PrepareLayoutForTest(Opts);
+    Assert.AreEqual(0, Splash.ControlCount, 'THbSplashForm must keep zero child HWNDs');
+    Assert.AreEqual<Integer>(3, Length(Splash.ActionRects));
+    Assert.AreEqual<Double>(10000.0, Splash.CountdownRemainingMs);
+    for I := 0 to 2 do
+    begin
+      Pt := Splash.ClientToScreen(Splash.ActionRects[I].CenterPoint);
+      Hit := SendMessage(Splash.Handle, WM_NCHITTEST, 0, MakeLParam(Pt.X, Pt.Y));
+      Assert.AreEqual<NativeInt>(HTCLIENT, Hit, 'Action button must return HTCLIENT');
+    end;
+    Pt := Splash.ClientToScreen(Point(Splash.ClientWidth div 2, 12));
+    Hit := SendMessage(Splash.Handle, WM_NCHITTEST, 0, MakeLParam(Pt.X, Pt.Y));
+    Assert.AreEqual<NativeInt>(HTCAPTION, Hit, 'Card body must return HTCAPTION');
+  finally
+    Splash.Free;
+  end;
+end;
+
+procedure TTestHbToastAndSplashD4b.Test_ToastStackModel_BurstCoalescing_And_HighSeverityProtection;
+var
+  Model: THbToastStackModel;
+  I: Integer;
+  Items: TArray<THbToastItem>;
+  HasDanger: Boolean;
+begin
+  Model := THbToastStackModel.Create(3, 1500);
+  try
+    // 1. High-frequency burst (>= 10 items) must cap visible at 3 and coalesce
+    for I := 1 to 12 do
+      Model.Push(THbToastItem.Create('Sync', Format('Item %d', [I]), ssInfo, 5, 'sync'), 1000 + I * 50);
+    Assert.IsTrue(Model.VisibleCount <= 3, 'Visible toast count must never exceed 3');
+    Assert.IsTrue(Model.CoalescedOverflowCount >= 9, '12 similar items in 1500ms must coalesce >= 9');
+    Assert.IsTrue(Pos('条相似通知', THbToastStackModel.CoalescedSummaryText(Model.CoalescedOverflowCount)) > 0,
+      'CoalescedSummaryText must format Chinese summary text');
+
+    // 2. High-severity protection: low-severity pushes must NEVER evict active ssDanger
+    Model.Clear;
+    Model.Push(THbToastItem.Create('Critical', 'Disk full', ssDanger, 0, ''), 100);
+    Model.Push(THbToastItem.Create('Info1', 'msg1', ssInfo, 5, ''), 110);
+    Model.Push(THbToastItem.Create('Info2', 'msg2', ssInfo, 5, ''), 120);
+    for I := 1 to 8 do
+      Model.Push(THbToastItem.Create('Noise', Format('n%d', [I]), ssWarn, 5, ''), 130 + I * 10);
+
+    Items := Model.VisibleItems;
+    Assert.AreEqual<Integer>(3, Length(Items));
+    HasDanger := False;
+    for I := 0 to High(Items) do
+      if (Items[I].Severity = ssDanger) and (Items[I].Title = 'Critical') then
+        HasDanger := True;
+    Assert.IsTrue(HasDanger, 'Low-severity burst must never evict active ssDanger toast');
+
+    // 3. Incoming ssDanger preferentially replaces oldest low-severity slot
+    Model.Clear;
+    Model.Push(THbToastItem.Create('OldInfo', 'i1', ssInfo, 5, ''), 100);
+    Model.Push(THbToastItem.Create('Warn2', 'w2', ssWarn, 5, ''), 200);
+    Model.Push(THbToastItem.Create('Info3', 'i3', ssInfo, 5, ''), 300);
+    Model.Push(THbToastItem.Create('Urgent', 'danger', ssDanger, 0, ''), 400);
+    Items := Model.VisibleItems;
+    Assert.AreEqual<Integer>(3, Length(Items));
+    Assert.AreEqual(Ord(ssDanger), Ord(Items[0].Severity),
+      'New ssDanger must replace oldest low-severity slot (index 0)');
+  finally
+    Model.Free;
+  end;
+end;
+
+procedure TTestHbToastAndSplashD4b.Test_ToastStack_ComputeStackSlots_And_3RoundResourceReturn;
+var
+  Slots: TArray<TRect>;
+  Sizes: TArray<TSize>;
+  I, Rnd, BaseGdi, BaseUser, Rnd1Gdi, Rnd1User, EndGdi, EndUser: Integer;
+begin
+  THbTheme.Initialize;
+  Sizes := [TSize.Create(360, 110), TSize.Create(360, 110), TSize.Create(360, 110)];
+  Slots := THbToastStackModel.ComputeStackSlots(Sizes, Rect(-1920, 0, 0, 1040), 144);
+  Assert.AreEqual<Integer>(3, Length(Slots));
+  for I := 0 to 2 do
+  begin
+    Assert.IsTrue(Slots[I].Left >= -1920);
+    Assert.IsTrue(Slots[I].Right <= 0);
+    Assert.IsTrue(Slots[I].Top >= 0);
+    Assert.IsTrue(Slots[I].Bottom <= 1040);
+  end;
+  Assert.IsTrue(Slots[1].Bottom < Slots[0].Top, 'Slot 1 must stack cleanly above Slot 0');
+  Assert.IsTrue(Slots[2].Bottom < Slots[1].Top, 'Slot 2 must stack cleanly above Slot 1');
+
+  // Warmup all 3 slots including burst coalescing so one-shot GDI+/DWM/CJK font caches settle
+  for I := 1 to 10 do
+    THbToastStack.Push('Warmup1', Format('init %d', [I]), ssInfo, 5, 'w1');
+  THbToastStack.Push('Warmup2', 'init2', ssWarn, 5, 'w2');
+  THbToastStack.Push('Warmup3', 'init3', ssDanger, 5, 'w3');
+  Application.ProcessMessages;
+  THbToastStack.DismissAll;
+  Application.ProcessMessages;
+  BaseGdi := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+  BaseUser := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+  Rnd1Gdi := BaseGdi;
+  Rnd1User := BaseUser;
+
+  for Rnd := 1 to 3 do
+  begin
+    for I := 1 to 10 do
+      THbToastStack.Push('Burst', Format('msg %d', [I]), ssInfo, 5, 'burst');
+    Assert.IsTrue(THbToastStack.ActiveWindowCount <= 3, 'Active toast windows must cap at 3');
+    Application.ProcessMessages;
+    THbToastStack.DismissAll;
+    Application.ProcessMessages;
+    Assert.AreEqual(0, THbToastStack.ActiveWindowCount);
+    if Rnd = 1 then
+    begin
+      Rnd1Gdi := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+      Rnd1User := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+    end;
+  end;
+  EndGdi := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+  EndUser := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+  THbToastStack.ReleaseInstance;
+
+  Assert.IsTrue(EndGdi <= Rnd1Gdi + 2,
+    Format('GDI objects grew across rounds (base=%d rnd1=%d rnd3=%d)', [BaseGdi, Rnd1Gdi, EndGdi]));
+  Assert.IsTrue(EndUser <= Rnd1User + 2,
+    Format('USER objects grew across rounds (base=%d rnd1=%d rnd3=%d)', [BaseUser, Rnd1User, EndUser]));
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TTestHbMonitorGuardMath);
   TDUnitX.RegisterTestFixture(TTestHbTrayFlyout);
+  TDUnitX.RegisterTestFixture(TTestHbToastAndSplashD4b);
 
 end.

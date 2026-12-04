@@ -123,6 +123,7 @@ contains
   DeepBase.VCL.HB.Choice in 'VCL\DeepBase.VCL.HB.Choice.pas',
   DeepBase.VCL.HB.Dialogs in 'VCL\DeepBase.VCL.HB.Dialogs.pas',
   DeepBase.VCL.HB.Splash in 'VCL\DeepBase.VCL.HB.Splash.pas',
+  DeepBase.VCL.HB.ToastStack in 'VCL\DeepBase.VCL.HB.ToastStack.pas',
   DeepBase.VCL.HB.AI in 'VCL\DeepBase.VCL.HB.AI.pas',
   DeepBase.VCL.HB.Accessibility in 'VCL\DeepBase.VCL.HB.Accessibility.pas',
   DeepBase.VCL.HB.Floating in 'VCL\DeepBase.VCL.HB.Floating.pas',
