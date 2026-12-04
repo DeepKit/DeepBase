@@ -82,6 +82,7 @@ type
     FHoverIndex: Integer;
     FItemRects: TList<TRect>;
     procedure WMNCHitTest(var Msg: TWMNCHitTest); message WM_NCHITTEST;
+    procedure WMActivate(var Msg: TWMActivate); message WM_ACTIVATE;
     procedure WMActivateApp(var Msg: TWMActivateApp); message WM_ACTIVATEAPP;
     procedure WMKillFocus(var Msg: TWMKillFocus); message WM_KILLFOCUS;
   protected
@@ -128,14 +129,22 @@ type
     FTrayIcon: TTrayIcon;
     FMenu: THbTrayMenu;
     FBadgeCount: Integer;
+    FBadgeSeverity: THbTrayBadgeSeverity;
     FBreathingDot: Boolean;
     FBaseToolTip: string;
+    FToolTipLines: TStringList;
     FBaseIcon: TIcon;
     FOverlayIcon: TIcon;
     FBreathPhase: Single;
     FBreathHandle: Integer;
+    FClickDebounceMs: Integer;
+    FPendingLeftClick: Boolean;
+    FPendingLeftClickTick: UInt64;
+    FClickDebounceHandle: Integer;
+    FOnLeftClick: TNotifyEvent;
     FOnDblClick: TNotifyEvent;
     procedure SetBadgeCount(Value: Integer);
+    procedure SetBadgeSeverity(Value: THbTrayBadgeSeverity);
     procedure SetBreathingDot(Value: Boolean);
     function GetActive: Boolean;
     procedure SetActive(Value: Boolean);
@@ -143,12 +152,17 @@ type
     procedure SetIcon(Value: TIcon);
     function GetToolTip: string;
     procedure SetToolTip(const Value: string);
+    function GetToolTipLines: TStrings;
+    procedure OnToolTipLinesChanged(Sender: TObject);
     procedure OnTrayMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure OnTrayDblClick(Sender: TObject);
     procedure UpdateHintText;
     procedure EnsureBreathSubscription;
     procedure ReleaseBreathSubscription;
+    procedure EnsureClickDebounceSubscription;
+    procedure ReleaseClickDebounceSubscription;
     procedure OnBreathTick(ADeltaMs: Double);
+    procedure OnClickDebounceTick(ADeltaMs: Double);
     procedure ApplyOverlayIcon;
     function ResolveTrayPPI: Integer;
   public
@@ -157,15 +171,21 @@ type
     procedure ShowBalloonHint(const ATitle, AMessage: string; AIcon: TBalloonFlags = bfInfo; ATimeoutMs: Integer = 3000);
     /// <summary>Test/automation hook: paint badge/dot overlay onto ABase into a 32bpp bitmap.</summary>
     class function RenderOverlayBitmap(ABase: TIcon; ABadgeCount: Integer; ABreathingDot: Boolean;
-      ABreathPhase: Single; APPI: Integer): TBitmap; static;
+      ABreathPhase: Single; APPI: Integer): TBitmap; overload; static;
+    class function RenderOverlayBitmap(ABase: TIcon; ABadgeCount: Integer; ASeverity: THbTrayBadgeSeverity;
+      ABreathingDot: Boolean; ABreathPhase: Single; APPI: Integer): TBitmap; overload; static;
     class function CountAccentPixels(ABmp: TBitmap): Integer; static;
+    property ToolTipLines: TStrings read GetToolTipLines;
   published
     property Active: Boolean read GetActive write SetActive default False;
     property BadgeCount: Integer read FBadgeCount write SetBadgeCount default 0;
+    property BadgeSeverity: THbTrayBadgeSeverity read FBadgeSeverity write SetBadgeSeverity default tbsNone;
     property BreathingDot: Boolean read FBreathingDot write SetBreathingDot default False;
+    property ClickDebounceMs: Integer read FClickDebounceMs write FClickDebounceMs default 220;
     property Icon: TIcon read GetIcon write SetIcon;
     property Menu: THbTrayMenu read FMenu;
     property ToolTip: string read GetToolTip write SetToolTip;
+    property OnLeftClick: TNotifyEvent read FOnLeftClick write FOnLeftClick;
     property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
   end;
 
@@ -252,6 +272,19 @@ begin
   Msg.Result := HTCLIENT;
 end;
 
+procedure THbTrayMenuForm.WMActivate(var Msg: TWMActivate);
+var
+  IsChildWnd, IsOwnedWnd: Boolean;
+begin
+  inherited;
+  if (Msg.Active = WA_INACTIVE) and Visible then
+  begin
+    HbQueryWindowRelation(Handle, Msg.ActiveWindow, IsChildWnd, IsOwnedWnd);
+    if ShouldDismissTrayFlyout(NativeUInt(Msg.ActiveWindow), NativeUInt(Handle), IsChildWnd, IsOwnedWnd) then
+      Hide;
+  end;
+end;
+
 procedure THbTrayMenuForm.WMActivateApp(var Msg: TWMActivateApp);
 begin
   inherited;
@@ -260,9 +293,16 @@ begin
 end;
 
 procedure THbTrayMenuForm.WMKillFocus(var Msg: TWMKillFocus);
+var
+  IsChildWnd, IsOwnedWnd: Boolean;
 begin
   inherited;
-  Hide;
+  if (Msg.FocusedWnd <> 0) and Visible then
+  begin
+    HbQueryWindowRelation(Handle, Msg.FocusedWnd, IsChildWnd, IsOwnedWnd);
+    if ShouldDismissTrayFlyout(NativeUInt(Msg.FocusedWnd), NativeUInt(Handle), IsChildWnd, IsOwnedWnd) then
+      Hide;
+  end;
 end;
 
 procedure THbTrayMenuForm.MouseMove(Shift: TShiftState; X, Y: Integer);
@@ -379,6 +419,8 @@ begin
   Left := X;
   Top := Y;
   FHoverIndex := -1;
+  if HandleAllocated then
+    SetForegroundWindow(Handle);
   Show;
   SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_SHOWWINDOW);
 end;
@@ -663,15 +705,24 @@ begin
   FMenu := THbTrayMenu.Create(Self);
   FBaseIcon := TIcon.Create;
   FOverlayIcon := TIcon.Create;
+  FToolTipLines := TStringList.Create;
+  FToolTipLines.OnChange := OnToolTipLinesChanged;
   FBadgeCount := 0;
+  FBadgeSeverity := tbsNone;
   FBreathingDot := False;
   FBreathPhase := 0;
   FBreathHandle := 0;
+  FClickDebounceMs := 220;
+  FPendingLeftClick := False;
+  FPendingLeftClickTick := 0;
+  FClickDebounceHandle := 0;
 end;
 
 destructor THbTrayIcon.Destroy;
 begin
+  ReleaseClickDebounceSubscription;
   ReleaseBreathSubscription;
+  FreeAndNil(FToolTipLines);
   FreeAndNil(FOverlayIcon);
   FreeAndNil(FBaseIcon);
   inherited;
@@ -703,11 +754,27 @@ begin
 end;
 
 procedure THbTrayIcon.UpdateHintText;
+var
+  Summary: string;
+  Extra: string;
 begin
   if FBadgeCount > 0 then
-    FTrayIcon.Hint := Format('%s (%d 条新通知)', [FBaseToolTip, FBadgeCount])
+    Summary := Format('%s (%d 条新通知)', [FBaseToolTip, FBadgeCount])
   else
-    FTrayIcon.Hint := FBaseToolTip;
+    Summary := FBaseToolTip;
+
+  if (FToolTipLines <> nil) and (FToolTipLines.Count > 0) then
+  begin
+    Extra := TrimRight(FToolTipLines.Text);
+    if Extra <> '' then
+    begin
+      if Summary <> '' then
+        Summary := Summary + sLineBreak + Extra
+      else
+        Summary := Extra;
+    end;
+  end;
+  FTrayIcon.Hint := Summary;
 end;
 
 class function THbTrayIcon.CountAccentPixels(ABmp: TBitmap): Integer;
@@ -738,6 +805,13 @@ end;
 
 class function THbTrayIcon.RenderOverlayBitmap(ABase: TIcon; ABadgeCount: Integer;
   ABreathingDot: Boolean; ABreathPhase: Single; APPI: Integer): TBitmap;
+begin
+  Result := RenderOverlayBitmap(ABase, ABadgeCount, tbsNone, ABreathingDot, ABreathPhase, APPI);
+end;
+
+class function THbTrayIcon.RenderOverlayBitmap(ABase: TIcon; ABadgeCount: Integer;
+  ASeverity: THbTrayBadgeSeverity; ABreathingDot: Boolean; ABreathPhase: Single;
+  APPI: Integer): TBitmap;
 var
   Size: Integer;
   Graphics: TGPGraphics;
@@ -751,6 +825,7 @@ var
   TextBrush: TGPSolidBrush;
   Layout: TGPRectF;
   IconBmp: TBitmap;
+  DotR, DotG, DotB: Byte;
 begin
   if APPI <= 0 then
     APPI := 96;
@@ -760,6 +835,14 @@ begin
   Result.SetSize(Size, Size);
   Result.Canvas.Brush.Color := clNone;
   Result.Canvas.FillRect(Rect(0, 0, Size, Size));
+
+  case ASeverity of
+    tbsInfo:  begin DotR := 37;  DotG := 99;  DotB := 235; end;
+    tbsWarn:  begin DotR := 230; DotG := 148; DotB := 20;  end;
+  else
+    // tbsNone / tbsError preserve high-visibility red accent expected by badge tests.
+    DotR := 220; DotG := 50; DotB := 40;
+  end;
 
   IconBmp := TBitmap.Create;
   try
@@ -789,7 +872,7 @@ begin
       Radius := ScaleDIP(5.5, APPI);
       Cx := Size - Radius - ScaleDIP(1.0, APPI);
       Cy := Radius + ScaleDIP(1.0, APPI);
-      Brush := TGPSolidBrush.Create(MakeColor(235, 220, 50, 40));
+      Brush := TGPSolidBrush.Create(MakeColor(235, DotR, DotG, DotB));
       try
         Graphics.FillEllipse(Brush, Cx - Radius, Cy - Radius, Radius * 2, Radius * 2);
       finally
@@ -821,13 +904,21 @@ begin
         FontFamily.Free;
       end;
     end
-    else if ABreathingDot then
+    else if ABreathingDot or (ASeverity <> tbsNone) then
     begin
-      AlphaScale := 0.45 + 0.55 * (0.5 + 0.5 * Sin(ABreathPhase));
-      Radius := ScaleDIP(3.2, APPI) * (0.85 + 0.15 * Sin(ABreathPhase));
+      if ABreathingDot then
+      begin
+        AlphaScale := 0.45 + 0.55 * (0.5 + 0.5 * Sin(ABreathPhase));
+        Radius := ScaleDIP(3.2, APPI) * (0.85 + 0.15 * Sin(ABreathPhase));
+      end
+      else
+      begin
+        AlphaScale := 1.0;
+        Radius := ScaleDIP(3.4, APPI);
+      end;
       Cx := Size - Radius - ScaleDIP(1.5, APPI);
       Cy := Radius + ScaleDIP(1.5, APPI);
-      Brush := TGPSolidBrush.Create(MakeColor(Byte(Round(230 * AlphaScale)), 230, 60, 50));
+      Brush := TGPSolidBrush.Create(MakeColor(Byte(Round(235 * AlphaScale)), DotR, DotG, DotB));
       try
         Graphics.FillEllipse(Brush, Cx - Radius, Cy - Radius, Radius * 2, Radius * 2);
       finally
@@ -846,8 +937,9 @@ var
 begin
   if FTrayIcon = nil then
     Exit;
-  if (FBadgeCount <= 0) and (not FBreathingDot) then
+  if (FBadgeCount <= 0) and (not FBreathingDot) and (FBadgeSeverity = tbsNone) then
   begin
+    FOverlayIcon.Assign(nil);
     if (FBaseIcon <> nil) and not FBaseIcon.Empty then
       FTrayIcon.Icon.Assign(FBaseIcon)
     else if FTrayIcon.Icon <> nil then
@@ -855,12 +947,14 @@ begin
     Exit;
   end;
 
-  Bmp := RenderOverlayBitmap(FBaseIcon, FBadgeCount, FBreathingDot, FBreathPhase, ResolveTrayPPI);
+  Bmp := RenderOverlayBitmap(FBaseIcon, FBadgeCount, FBadgeSeverity, FBreathingDot, FBreathPhase, ResolveTrayPPI);
   try
     Images := TImageList.CreateSize(Bmp.Width, Bmp.Height);
     try
       Images.ColorDepth := cd32Bit;
       Images.Add(Bmp, nil);
+      // Release previous overlay handle before acquiring a new HICON to avoid GDI/USER drift.
+      FOverlayIcon.Assign(nil);
       Images.GetIcon(0, FOverlayIcon);
       FTrayIcon.Icon.Assign(FOverlayIcon);
     finally
@@ -950,6 +1044,24 @@ begin
   ApplyOverlayIcon;
 end;
 
+procedure THbTrayIcon.SetBadgeSeverity(Value: THbTrayBadgeSeverity);
+begin
+  if FBadgeSeverity = Value then
+    Exit;
+  FBadgeSeverity := Value;
+  ApplyOverlayIcon;
+end;
+
+function THbTrayIcon.GetToolTipLines: TStrings;
+begin
+  Result := FToolTipLines;
+end;
+
+procedure THbTrayIcon.OnToolTipLinesChanged(Sender: TObject);
+begin
+  UpdateHintText;
+end;
+
 procedure THbTrayIcon.SetBreathingDot(Value: Boolean);
 begin
   if FBreathingDot = Value then
@@ -960,6 +1072,40 @@ begin
   else
     ReleaseBreathSubscription;
   ApplyOverlayIcon;
+end;
+
+procedure THbTrayIcon.EnsureClickDebounceSubscription;
+begin
+  if FClickDebounceHandle <> 0 then
+    Exit;
+  if TThread.Current.ThreadID <> MainThreadID then
+    Exit;
+  FClickDebounceHandle := THbAnimationScheduler.Instance.Subscribe(OnClickDebounceTick, 25.0);
+end;
+
+procedure THbTrayIcon.ReleaseClickDebounceSubscription;
+begin
+  if FClickDebounceHandle = 0 then
+    Exit;
+  if TThread.Current.ThreadID = MainThreadID then
+    THbAnimationScheduler.Instance.Unsubscribe(FClickDebounceHandle);
+  FClickDebounceHandle := 0;
+end;
+
+procedure THbTrayIcon.OnClickDebounceTick(ADeltaMs: Double);
+begin
+  if not FPendingLeftClick then
+  begin
+    ReleaseClickDebounceSubscription;
+    Exit;
+  end;
+  if Int64(GetTickCount64 - FPendingLeftClickTick) >= Max(0, FClickDebounceMs) then
+  begin
+    FPendingLeftClick := False;
+    ReleaseClickDebounceSubscription;
+    if Assigned(FOnLeftClick) then
+      FOnLeftClick(Self);
+  end;
 end;
 
 procedure THbTrayIcon.ShowBalloonHint(const ATitle, AMessage: string; AIcon: TBalloonFlags; ATimeoutMs: Integer);
@@ -974,11 +1120,27 @@ end;
 procedure THbTrayIcon.OnTrayMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   if Button = mbRight then
-    FMenu.PopupAtTray;
+    FMenu.PopupAtTray
+  else if Button = mbLeft then
+  begin
+    if not Assigned(FOnLeftClick) then
+      Exit;
+    // Debounce left-click only when a double-click handler is also wired so single-click stays instant otherwise.
+    if (not Assigned(FOnDblClick)) or (FClickDebounceMs <= 0) then
+      FOnLeftClick(Self)
+    else
+    begin
+      FPendingLeftClick := True;
+      FPendingLeftClickTick := GetTickCount64;
+      EnsureClickDebounceSubscription;
+    end;
+  end;
 end;
 
 procedure THbTrayIcon.OnTrayDblClick(Sender: TObject);
 begin
+  FPendingLeftClick := False;
+  ReleaseClickDebounceSubscription;
   if Assigned(FOnDblClick) then
     FOnDblClick(Self)
   else if Assigned(Application.MainForm) then

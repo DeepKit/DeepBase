@@ -117,6 +117,10 @@ type
 
 function HbColorToARGB(AColor: TAlphaColor; AAlphaOverride: Byte = 0): ARGB;
 function HbCreateRoundRectPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
+procedure HbQueryWindowRelation(AParentWnd, ATargetWnd: HWND;
+  out AIsChild, AIsInOwnerChain: Boolean);
+function HbTrySetDwmRoundedCorners(AWnd: HWND): Boolean;
+function HbGetDpiForWindow(AWnd: HWND): Integer;
 
 implementation
 
@@ -902,6 +906,85 @@ class procedure THbTextMeasureCache.ReleaseResources;
 begin
   FreeAndNil(FLruOrder);
   FreeAndNil(FCache);
+end;
+
+procedure HbQueryWindowRelation(AParentWnd, ATargetWnd: HWND;
+  out AIsChild, AIsInOwnerChain: Boolean);
+var
+  Cur: HWND;
+  Depth: Integer;
+begin
+  AIsChild := False;
+  AIsInOwnerChain := False;
+  if (AParentWnd = 0) or (ATargetWnd = 0) then
+    Exit;
+
+  AIsChild := IsChild(AParentWnd, ATargetWnd);
+  if AIsChild then
+    Exit;
+
+  Cur := ATargetWnd;
+  for Depth := 1 to 16 do
+  begin
+    Cur := GetWindow(Cur, GW_OWNER);
+    if Cur = 0 then
+      Break;
+    if (Cur = AParentWnd) or IsChild(AParentWnd, Cur) then
+    begin
+      AIsInOwnerChain := True;
+      Exit;
+    end;
+  end;
+end;
+
+function HbTrySetDwmRoundedCorners(AWnd: HWND): Boolean;
+const
+  DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+  DWMWCP_ROUND = 2;
+type
+  TDwmSetWindowAttributeFunc = function(hwnd: HWND; dwAttribute: DWORD;
+    pvAttribute: Pointer; cbAttribute: DWORD): HRESULT; stdcall;
+var
+  LHMod: HMODULE;
+  LFn: TDwmSetWindowAttributeFunc;
+  LPref: Cardinal;
+begin
+  Result := False;
+  if AWnd = 0 then
+    Exit;
+  LHMod := GetModuleHandle('dwmapi.dll');
+  if LHMod = 0 then
+    LHMod := LoadLibrary('dwmapi.dll');
+  if LHMod = 0 then
+    Exit;
+  @LFn := GetProcAddress(LHMod, 'DwmSetWindowAttribute');
+  if Assigned(LFn) then
+  begin
+    LPref := DWMWCP_ROUND;
+    Result := Succeeded(LFn(AWnd, DWMWA_WINDOW_CORNER_PREFERENCE, @LPref, SizeOf(LPref)));
+  end;
+end;
+
+function HbGetDpiForWindow(AWnd: HWND): Integer;
+type
+  TGetDpiForWindowFn = function(hwnd: HWND): UINT; stdcall;
+var
+  LMod: HMODULE;
+  LFn: TGetDpiForWindowFn;
+  LDpi: UINT;
+begin
+  Result := 0;
+  if AWnd = 0 then
+    Exit;
+  LMod := GetModuleHandle('user32.dll');
+  if LMod = 0 then
+    Exit;
+  @LFn := GetProcAddress(LMod, 'GetDpiForWindow');
+  if not Assigned(LFn) then
+    Exit;
+  LDpi := LFn(AWnd);
+  if LDpi >= 96 then
+    Result := Integer(LDpi);
 end;
 
 initialization

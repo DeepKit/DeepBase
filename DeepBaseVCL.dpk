@@ -112,6 +112,7 @@ contains
   DeepBase.VCL.HB.NavTree in 'VCL\DeepBase.VCL.HB.NavTree.pas',
   DeepBase.VCL.HB.Dock in 'VCL\DeepBase.VCL.HB.Dock.pas',
   DeepBase.VCL.HB.Tray in 'VCL\DeepBase.VCL.HB.Tray.pas',
+  DeepBase.VCL.HB.TrayFlyout in 'VCL\DeepBase.VCL.HB.TrayFlyout.pas',
   DeepBase.VCL.HB.CommandPalette in 'VCL\DeepBase.VCL.HB.CommandPalette.pas',
   DeepBase.VCL.HB.Gate in 'VCL\DeepBase.VCL.HB.Gate.pas',
   DeepBase.VCL.HB.ShareCard in 'VCL\DeepBase.VCL.HB.ShareCard.pas',

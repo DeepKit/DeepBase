@@ -1,4 +1,4 @@
-﻿{ ============================================================================
+{ ============================================================================
   DeepBase.HB.Dock.Types - Docking, Monitor Guard & Panel Content Contracts
 
   Version: 2.0 (Delphi 13.1 on Win64 / Cross-Platform RTL)
@@ -97,7 +97,8 @@ type
       const APreferredMonitorId: string = ''): Integer; static;
     class function ClampWindowToWorkarea(const AWindowRect, AWorkarea: TRect;
       ATargetDPI: Integer; ATitleHeightDip: Single = 32.0;
-      AMaxWorkareaRatio: Single = 0.92; AMinVisibleWidthDip: Single = 64.0): TRect; static;
+      AMaxWorkareaRatio: Single = 0.92; AMinVisibleWidthDip: Single = 64.0;
+      AFullInside: Boolean = False): TRect; static;
     class function ClampOverlayToWorkarea(const ACandidateRect, AWorkarea: TRect;
       ATargetDPI: Integer; AMarginDip: Single = 8.0): TRect; static;
     class function CaptureRelativePlacement(const AWindowRect: TRect;
@@ -328,7 +329,7 @@ end;
 
 class function THbMonitorGuardMath.ClampWindowToWorkarea(const AWindowRect, AWorkarea: TRect;
   ATargetDPI: Integer; ATitleHeightDip: Single; AMaxWorkareaRatio: Single;
-  AMinVisibleWidthDip: Single): TRect;
+  AMinVisibleWidthDip: Single; AFullInside: Boolean): TRect;
 var
   Scale: Single;
   W, H, MaxW, MaxH, MinW, MinH: Integer;
@@ -365,16 +366,24 @@ begin
   L := AWindowRect.Left;
   T := AWindowRect.Top;
 
-  // Keep enough horizontal titlebar grip inside the workarea, or pull completely inside if off-screen.
-  HasEnoughOverlapX := (Min(L + W, AWorkarea.Right) - Max(L, AWorkarea.Left)) >= MinVisW;
-  if not HasEnoughOverlapX then
-    L := EnsureRange(L, AWorkarea.Left, Max(AWorkarea.Left, AWorkarea.Right - W))
-  else
-    L := EnsureRange(L, AWorkarea.Left - W + MinVisW, AWorkarea.Right - MinVisW);
-
-  // Never allow the titlebar above Workarea.Top or below Workarea.Bottom - TitleH.
-  if (T < AWorkarea.Top) or (T + TitleH > AWorkarea.Bottom) then
+  if AFullInside then
+  begin
+    L := EnsureRange(L, AWorkarea.Left, Max(AWorkarea.Left, AWorkarea.Right - W));
     T := EnsureRange(T, AWorkarea.Top, Max(AWorkarea.Top, AWorkarea.Bottom - H));
+  end
+  else
+  begin
+    // Keep enough horizontal titlebar grip inside the workarea, or pull completely inside if off-screen.
+    HasEnoughOverlapX := (Min(L + W, AWorkarea.Right) - Max(L, AWorkarea.Left)) >= MinVisW;
+    if not HasEnoughOverlapX then
+      L := EnsureRange(L, AWorkarea.Left, Max(AWorkarea.Left, AWorkarea.Right - W))
+    else
+      L := EnsureRange(L, AWorkarea.Left - W + MinVisW, AWorkarea.Right - MinVisW);
+
+    // Never allow the titlebar above Workarea.Top or below Workarea.Bottom - TitleH.
+    if (T < AWorkarea.Top) or (T + TitleH > AWorkarea.Bottom) then
+      T := EnsureRange(T, AWorkarea.Top, Max(AWorkarea.Top, AWorkarea.Bottom - H));
+  end;
 
   Result := Rect(L, T, L + W, T + H);
 end;
@@ -487,7 +496,8 @@ begin
     TargetDPI,
     32.0,
     AMaxWorkareaRatio,
-    64.0
+    64.0,
+    True
   );
 end;
 
