@@ -1,76 +1,42 @@
-﻿# DeepBase Plugin Example
+﻿# DeepBase Plugin Examples
 
-This example demonstrates how to create a plugin for the DeepBase framework.
+完整开发与单 EXE 下游适配手册见：[`docs/54a.extend.插件开发与单EXE适配指南-plugin-guide.md`](../../docs/54a.extend.插件开发与单EXE适配指南-plugin-guide.md)。
 
-## Files
+## 示例文件
 
-- `SamplePlugin.pas` - Plugin implementation
-- `SamplePluginPkg.dpk` - BPL package project
+| 文件 | 插件形态 | 适用场景 | 依赖 |
+| :--- | :--- | :--- | :--- |
+| **`SampleTaskDll.dpr`** | 外部纯 C-ABI 1.2 DLL（`plkExternalDll`） | **单 EXE 静态宿主**动态扩展无界面业务 / 任务插件（放入目录重启或热启停生效） | 零 `ShareMem`、零 `-LU` 运行时包 |
+| **`SamplePlugin.pas`** + **`SamplePluginPkg.dpk`** | 外部 Delphi BPL（`plkExternalBpl`） | 启用 `-LUrtl;vcl;DeepBaseCore` 运行时包的 Delphi 宿主 | 同版本 Delphi + 运行时包 + Authenticode 签名 |
 
-## Building the Plugin
+---
 
-1. Open `SamplePluginPkg.dpk` in RAD Studio
-2. Build the package (Ctrl+F9)
-3. The output `SamplePluginPkg.bpl` will be created
+## 1. 构建与使用纯 C-ABI 业务 DLL（推荐单 EXE 宿主）
 
-## Installing the Plugin
+### 编译（Win64，从仓库根目录）
 
-Copy `SamplePluginPkg.bpl` to your application's `Plugins` directory:
-
+```powershell
+dcc64 -B -Q -UCore -EOutput Examples\PluginExample\SampleTaskDll.dpr
 ```
+
+### 部署到单 EXE 宿主
+
+将编译产物与由宿主私钥签署的 `plugins.manifest.json`（格式见 `docs/54a` §4 与 `Tests/Test.DeepBase.DllPlugin.pas`）放入应用 `Plugins\` 目录：
+
+```text
 MyApp/
 ├── MyApp.exe
-├── config.db
 └── Plugins/
-    └── SamplePluginPkg.bpl
+    ├── plugins.manifest.json
+    └── SampleTaskDll.dll
 ```
 
-The plugin will be automatically loaded when the application starts.
+宿主配置 `TSignedManifestDllTrustVerifier` 并调用 `UBPlugins.LoadAllPlugins` 后即可自动验签加载，经 `UBPlugins.InvokePluginJson` 线程安全调用（支持 `ping`、`echo`、`config_roundtrip`、`config_read`、`call_host` 等示例动作，演示 ABI 1.2 `dbp_host_api` 日志、隔离配置与宿主服务反向调用）。
 
-## Plugin Features Demonstrated
+---
 
-### IDeepBasePlugin (Required)
-- `GetPluginInfo` - Returns plugin metadata (GUID, name, version, etc.)
-- `Initialize` - Called when plugin is loaded
-- `Finalize` - Called before plugin is unloaded
-- `GetState` - Returns current plugin state
+## 2. 构建外部 BPL 插件（仅限 `-LU` 运行时包宿主）
 
-### IDeepBasePluginUI (Optional)
-- `GetMenuItems` - Provides menu items to add to host application
-- `GetToolbarItems` - Provides toolbar buttons
-- `GetSettingsPage` - Provides a settings UI frame
-- `OnMenuClick` / `OnToolbarClick` - Handle user interactions
-
-### IDeepBasePluginEvents (Optional)
-- `OnLanguageChanged` - Notified when UI language changes
-- `OnThemeChanged` - Notified when theme changes
-- `OnConfigChanged` - Notified when config values change
-
-## Plugin Context
-
-The plugin receives an `IDeepBasePluginContext` that provides:
-
-```pascal
-// Get/Set configuration
-Context.GetConfig('Key', 'DefaultValue');
-Context.SetConfig('Key', 'Value');
-
-// Translation
-Context.Translate('Hello'); // Uses current language
-
-// Logging
-Context.Log('Message', 1); // 0=Debug, 1=Info, 2=Warn, 3=Error
-
-// Paths
-Context.GetRootPath;        // Application root directory
-Context.GetPluginDataPath;  // Plugin-specific data directory
-```
-
-## Best Practices
-
-1. **Use TDeepBasePluginBase** - Provides default implementations and state management
-2. **Handle nil Context** - Context may be nil if PluginManager doesn't provide one
-3. **Save state in Finalize** - Use Context.SetConfig to persist data
-4. **Use unique GUIDs** - Each plugin must have a unique GUID
-5. **Specify MinDeepBaseVersion** - Ensure compatibility with framework version
-6. **Handle exceptions** - Don't let exceptions propagate to the host
+1. 使用与宿主相同版本的 Delphi 编译 `SamplePluginPkg.dpk`（依赖 `rtl`、`vcl`、`DeepBaseCore`）。
+2. 使用受信任的代码签名证书对 `SamplePluginPkg.bpl` 进行 Authenticode 签名（`TDeepBasePluginManager.LoadPlugin` 默认走 `WinVerifyTrust` Fail-Closed）。
+3. 将已签名 `SamplePluginPkg.bpl` 放入宿主 `Plugins\` 目录，重启后自动加载。

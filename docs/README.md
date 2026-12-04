@@ -81,6 +81,7 @@
 - [52 BrowserAutomation 接入指南](./52.extend.BrowserAutomation接入指南.md)
 - [53 IntentClarification 接入指南](./53.extend.IntentClarification接入指南.md)
 - [54 Governance 代码注册示例](./54.extend.Governance代码注册示例-governance-setup-via-code.md)
+- [54a 插件开发与单 EXE 适配指南](./54a.extend.插件开发与单EXE适配指南-plugin-guide.md)
 
 ### vcl · DeepShell 桌面壳
 
