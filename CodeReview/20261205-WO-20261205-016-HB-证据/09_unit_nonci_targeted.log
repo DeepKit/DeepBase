@@ -1,0 +1,215 @@
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: True
+No Rebuild: False
+Run Filter: Test.DeepBase.VCL.HB.Theme,Test.DeepBase.HB.Suite,Test.DeepBase.HB.Dock,Test.DeepBase.HB.DualParity,Test.DeepBase.DllPlugin,Test.DeepBase.PluginManager,Test.DeepBase.PluginFramework.WO014,Test.Regression.A8_InFlightUnloadGate
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+
+Running Unit Tests...
+----------------------------------------------
+Multi-fixture filter detected (8 fixtures); running each fixture in an isolated process to avoid DUnitX multi-run AV.
+[1/8] Fixture: Test.DeepBase.VCL.HB.Theme
+
+Running Unit Tests [Test.DeepBase.VCL.HB.Theme]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+................................
+
+Tests Found   : 16
+Tests Ignored : 0
+Tests Passed  : 16
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.VCL.HB.Theme] tests passed (Total: 16, Passed: 16, Skipped: 0)
+[2/8] Fixture: Test.DeepBase.HB.Suite
+
+Running Unit Tests [Test.DeepBase.HB.Suite]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+................................................................................................
+
+Tests Found   : 48
+Tests Ignored : 0
+Tests Passed  : 48
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.HB.Suite] tests passed (Total: 48, Passed: 48, Skipped: 0)
+[3/8] Fixture: Test.DeepBase.HB.Dock
+
+Running Unit Tests [Test.DeepBase.HB.Dock]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+....................................................
+
+Tests Found   : 26
+Tests Ignored : 0
+Tests Passed  : 26
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.HB.Dock] tests passed (Total: 26, Passed: 26, Skipped: 0)
+[4/8] Fixture: Test.DeepBase.HB.DualParity
+
+Running Unit Tests [Test.DeepBase.HB.DualParity]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..............
+
+Tests Found   : 7
+Tests Ignored : 0
+Tests Passed  : 7
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.HB.DualParity] tests passed (Total: 7, Passed: 7, Skipped: 0)
+[5/8] Fixture: Test.DeepBase.DllPlugin
+
+Running Unit Tests [Test.DeepBase.DllPlugin]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+....................
+
+Tests Found   : 10
+Tests Ignored : 0
+Tests Passed  : 10
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.DllPlugin] tests passed (Total: 10, Passed: 10, Skipped: 0)
+[6/8] Fixture: Test.DeepBase.PluginManager
+
+Running Unit Tests [Test.DeepBase.PluginManager]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..............................................
+
+Tests Found   : 23
+Tests Ignored : 0
+Tests Passed  : 23
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.PluginManager] tests passed (Total: 23, Passed: 23, Skipped: 0)
+[7/8] Fixture: Test.DeepBase.PluginFramework.WO014
+
+Running Unit Tests [Test.DeepBase.PluginFramework.WO014]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+........................................
+
+Tests Found   : 20
+Tests Ignored : 0
+Tests Passed  : 20
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.PluginFramework.WO014] tests passed (Total: 20, Passed: 20, Skipped: 0)
+[8/8] Fixture: Test.Regression.A8_InFlightUnloadGate
+
+Running Unit Tests [Test.Regression.A8_InFlightUnloadGate]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+........
+
+Tests Found   : 4
+Tests Ignored : 0
+Tests Passed  : 4
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.Regression.A8_InFlightUnloadGate] tests passed (Total: 4, Passed: 4, Skipped: 0)
+SUCCESS: All Unit Tests multi-fixture tests passed (Fixtures: 8, Total: 154, Passed: 154, Skipped: 0)
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        PASSED (Passed: 154, Skipped: 0, Total: 154)
+==============================================
+
+All tests passed!
