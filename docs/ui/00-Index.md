@@ -202,7 +202,7 @@ for file in *.md; do mmdc -i "$file" -o "${file%.md}.png"; done
 - **EHAI 判读服务适配矩阵与语义摩擦登记**：[`../EHAI-判读服务适配矩阵与语义摩擦登记-20261018.md`](../EHAI-判读服务适配矩阵与语义摩擦登记-20261018.md)（`EHAI-NOTE-JUDGE-001` · 逐层适配矩阵、七项可恢复包络对照、E-1–E-8 摩擦与判定档位）
 - **通用语义交互与判读适配优化总工单**：[WO-20261018-HB-JUDGE-001](work-orders/WO-20261018-HB-JUDGE-001-通用语义交互与判读适配优化总工单.md)（唯一总单，WP0～WP6；框架公共能力、AsWish 三入口、双产品试点与运行验收）
 - **界面公共承载底座下放工单**：[WO-20261019-HB-UISHELL-001](work-orders/WO-20261019-HB-UISHELL-001-界面公共承载底座下放与AXIS消费工单.md)（OPEN；P0独立基础契约与盘点已复核，P1～P5未实施，真实组合保留A1/A2条件；实施入口与状态以原单为准）
-- **HB Dock/悬浮/托盘 Flyout 面板平台底座（D0 核实表与 API 草案）**：[`BRIEF-WO-20261204-DOCK.md`](work-orders/BRIEF-WO-20261204-DOCK.md)（对应工单 [`WO-20261204-DOCK-HB-面板平台底座工单.md`](work-orders/WO-20261204-DOCK-HB-面板平台底座工单.md)，当前 `D0_AWAIT_REVIEW`）
+- **HB Dock/悬浮/托盘 Flyout 面板平台底座（D0–D5 交付与契约索引）**：[`BRIEF-WO-20261204-DOCK.md`](work-orders/BRIEF-WO-20261204-DOCK.md)（对应工单 [`WO-20261204-DOCK-HB-面板平台底座工单.md`](work-orders/WO-20261204-DOCK-HB-面板平台底座工单.md)，涵盖 `Core/DeepBase.HB.Dock.Model.pas`、`Core/DeepBase.HB.Dock.Types.pas`、`VCL/DeepBase.VCL.HB.Dock.pas`、`VCL/DeepBase.VCL.HB.Floating.pas`、`VCL/DeepBase.VCL.HB.TrayFlyout.pas`、`VCL/DeepBase.VCL.HB.Splash.pas`、`VCL/DeepBase.VCL.HB.ToastStack.pas`）
 - **HB 判读服务与承载边界规划**：[`../HB-判读服务与承载边界规划-20261018.md`](../HB-判读服务与承载边界规划-20261018.md)（判读服务 / 公共编排 / HB 承载三层划分、能力三态表、J-1–J-5 契约增量、C07 专项）
 - **Jev 类判读适配·资料员交接索引**：[`../Jev判读适配-资料员交接-20261018/00-工程适配备忘与交接索引.md`](../Jev判读适配-资料员交接-20261018/00-工程适配备忘与交接索引.md)（当前工程状态、C01–C11 共同适配约束、四份接收方提示词入口、not_verified）
   - 01 给 HACI 资料员：[`工程观察与证据计划提示词`](../Jev判读适配-资料员交接-20261018/01-给HACI资料员-工程观察与证据计划提示词.md)（GG 五类案例的代码锚点、Q1–Q4 可证伪命题、三份反例要求）

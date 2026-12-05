@@ -13,6 +13,7 @@ uses
   System.Types,
   System.UITypes,
   System.IOUtils,
+  System.Generics.Collections,
   Vcl.Forms,
   Vcl.Controls,
   Vcl.StdCtrls,
@@ -100,6 +101,21 @@ type
     procedure Test_FloatingForm_Topmost_Alpha_ClickThrough_NoActivate_UpdateBounds;
     [Test]
     procedure Test_MonitorGuard_EnsureVisible_And_CaptureRestorePlacement;
+  end;
+
+  [TestFixture]
+  TTestHbDockSiteAndLifecycle = class
+  public
+    [Test]
+    procedure Test_DockSite_ModelDriven_SplitDepth2_GuideOverlay_HitTest;
+    [Test]
+    procedure Test_DockPanel_TearOff_DockBack_SiteFree_NoEInvalidPointer;
+    [Test]
+    procedure Test_DockPanel_OnClosingVeto_Ownership_And_Dispose;
+    [Test]
+    procedure Test_DockPanel_FaultCircuitBreaker_ForceQueue;
+    [Test]
+    procedure Test_DockSite_20Panels_3Rounds_ResourceReturn;
   end;
 
 implementation
@@ -870,11 +886,397 @@ begin
   end;
 end;
 
+{ Helper content mocks for D2/D5 tests }
+
+type
+  TMockDockContent = class(TCustomControl, IHbDockPanelContent)
+  private
+    FId: string;
+    FTitle: string;
+    FAttachedCount: Integer;
+    FBeforeReparentCount: Integer;
+    FAfterReparentCount: Integer;
+    FClosedCount: Integer;
+    FDisposeCount: Integer;
+    FDisposeOnMainThread: Boolean;
+    FAllowClose: Boolean;
+    FRaiseOnBeforeReparent: Boolean;
+    FLastSurface: THbDockPosition;
+    FUnsubscribed: Boolean;
+    FLogicalData: string;
+  public
+    constructor CreateContent(AOwner: TComponent; const AId, ATitle: string);
+    function GetInstanceId: string;
+    function GetTitle: string;
+    procedure OnAttached(const ASiteOrForm: TObject; const ASubscriptions: IHbDockSubscriptionBag);
+    procedure OnBeforeReparent(ANewSurface: THbDockPosition);
+    procedure OnAfterReparent(ANewSurface: THbDockPosition);
+    procedure OnBeforeClose(var ACanClose: Boolean);
+    procedure OnClosed;
+    procedure OnDispose;
+  end;
+
+constructor TMockDockContent.CreateContent(AOwner: TComponent; const AId, ATitle: string);
+begin
+  inherited Create(AOwner);
+  FId := AId;
+  FTitle := ATitle;
+  FAllowClose := True;
+  FLogicalData := 'state_' + AId;
+end;
+
+function TMockDockContent.GetInstanceId: string;
+begin
+  Result := FId;
+end;
+
+function TMockDockContent.GetTitle: string;
+begin
+  Result := FTitle;
+end;
+
+procedure TMockDockContent.OnAttached(const ASiteOrForm: TObject;
+  const ASubscriptions: IHbDockSubscriptionBag);
+begin
+  Inc(FAttachedCount);
+  if ASubscriptions <> nil then
+    ASubscriptions.Add(
+      procedure
+      begin
+        FUnsubscribed := True;
+      end);
+end;
+
+procedure TMockDockContent.OnBeforeReparent(ANewSurface: THbDockPosition);
+begin
+  Inc(FBeforeReparentCount);
+  if FRaiseOnBeforeReparent then
+    raise Exception.Create('Simulated plugin reparent fault');
+end;
+
+procedure TMockDockContent.OnAfterReparent(ANewSurface: THbDockPosition);
+begin
+  Inc(FAfterReparentCount);
+  FLastSurface := ANewSurface;
+end;
+
+procedure TMockDockContent.OnBeforeClose(var ACanClose: Boolean);
+begin
+  ACanClose := FAllowClose;
+end;
+
+procedure TMockDockContent.OnClosed;
+begin
+  Inc(FClosedCount);
+end;
+
+procedure TMockDockContent.OnDispose;
+begin
+  Inc(FDisposeCount);
+  FDisposeOnMainThread := (TThread.CurrentThread.ThreadID = MainThreadID);
+end;
+
+{ TTestHbDockSiteAndLifecycle }
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_ModelDriven_SplitDepth2_GuideOverlay_HitTest;
+var
+  HostForm: TForm;
+  Site: THbDockSite;
+  P1, P2, P3, P4, PBlocked: THbDockPanel;
+begin
+  THbTheme.Initialize;
+  HostForm := TForm.CreateNew(nil);
+  HostForm.SetBounds(100, 100, 900, 600);
+  try
+    Site := THbDockSite.Create(HostForm);
+    Site.Parent := HostForm;
+    Site.Align := alClient;
+    Assert.AreEqual(2, Site.MaxInteractiveSplitDepth, 'Default interactive split depth must be 2');
+
+    P1 := THbDockPanel.Create(Site);
+    P1.InstanceId := 'p1';
+    P1.Title := 'Panel 1';
+    P2 := THbDockPanel.Create(Site);
+    P2.InstanceId := 'p2';
+    P2.Title := 'Panel 2';
+    P3 := THbDockPanel.Create(Site);
+    P3.InstanceId := 'p3';
+    P3.Title := 'Panel 3';
+    P4 := THbDockPanel.Create(Site);
+    P4.InstanceId := 'p4';
+    P4.Title := 'Panel 4';
+
+    Assert.IsTrue(Site.DockPanel(P1, dpLeft, '', 0.30, True));
+    Assert.IsTrue(Site.DockPanel(P2, dpRight, 'p1', 0.35, True));
+    // Interactive split on P2 (depth=1 -> split creates depth=2)
+    Assert.IsTrue(Site.DockPanel(P3, dpBottom, 'p2', 0.40, True));
+    Assert.IsFalse(Site.CanSplitInteractive('p3'), 'Depth 2 leaf must block further interactive split');
+
+    // Interactive attempt to split P3 again degrades to CenterTab in P3 group
+    Assert.IsTrue(Site.DockPanel(P4, dpRight, 'p3', 0.35, True));
+    Assert.AreEqual<Integer>(2, Site.Model.GetSplitDepthForInstance('p4'));
+
+    // AllowedAreas check
+    PBlocked := THbDockPanel.Create(Site);
+    PBlocked.InstanceId := 'blocked';
+    PBlocked.AllowedAreas := [dpLeft, dpCenterTab];
+    Assert.IsFalse(Site.DockPanel(PBlocked, dpRight, 'p1', 0.35, False));
+
+    // Guide zone hit-testing & preview rect geometry
+    Assert.AreEqual(Ord(dgzLeft), Ord(Site.HitTestGuideZone(Point(10, Site.Height div 2))));
+    Assert.AreEqual(Ord(dgzRight), Ord(Site.HitTestGuideZone(Point(Site.Width - 10, Site.Height div 2))));
+    Assert.AreEqual(Ord(dgzCenterTab), Ord(Site.HitTestGuideZone(Point(Site.Width div 2, Site.Height div 2))));
+    Assert.IsTrue(Site.ComputeGuideZoneRect(dgzLeft).Width > 0);
+    Site.ActiveGuideZone := dgzLeft;
+    Site.ActiveGuideZone := dgzNone;
+  finally
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockPanel_TearOff_DockBack_SiteFree_NoEInvalidPointer;
+var
+  HostForm: TForm;
+  Site: THbDockSite;
+  Panel: THbDockPanel;
+  Content: TMockDockContent;
+  OriginalPtr: Pointer;
+begin
+  THbTheme.Initialize;
+  HostForm := TForm.CreateNew(nil);
+  HostForm.SetBounds(100, 100, 800, 500);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+
+  Panel := THbDockPanel.Create(Site);
+  Panel.InstanceId := 'tear_panel';
+  Panel.Title := 'Tearable';
+  Content := TMockDockContent.CreateContent(nil, 'tear_panel', 'Tearable');
+  OriginalPtr := Pointer(Content);
+  try
+    Panel.AttachContent(Content, dpoCallerOwned);
+    Site.DockPanel(Panel, dpLeft, '', 0.35);
+
+    // TearOff -> uses THbFloatingForm with Owner <> Parent and preserves business object
+    Panel.TearOffToFloat;
+    Assert.IsTrue(Panel.IsFloating);
+    Assert.IsNotNull(Panel.FloatForm);
+    Assert.IsTrue(Panel.Owner <> Panel.FloatForm, 'Owner <> Parent invariant must hold');
+    Assert.AreEqual<Pointer>(OriginalPtr, Pointer(Panel.ContentObject),
+      'Business object pointer must stay intact across TearOffToFloat');
+    Assert.AreEqual('state_tear_panel', Content.FLogicalData);
+    Assert.IsTrue(Content.FBeforeReparentCount >= 1);
+    Assert.IsTrue(Content.FAfterReparentCount >= 1);
+
+    // DockBack -> restores cleanly while keeping exact same Content object
+    Panel.DockBackTo(Site, dpCenterTab);
+    Assert.IsFalse(Panel.IsFloating);
+    Assert.IsNull(Panel.FloatForm);
+    Assert.AreEqual<Pointer>(OriginalPtr, Pointer(Panel.ContentObject));
+
+    // Re-tear off and destroy HostForm/Site directly (D0 EInvalidPointer regression guard!)
+    Panel.TearOffToFloat;
+    Assert.IsTrue(Panel.IsFloating);
+    HostForm.Free;
+    HostForm := nil;
+
+    Assert.AreEqual(1, Content.FClosedCount);
+    Assert.AreEqual(1, Content.FDisposeCount);
+    Assert.IsTrue(Content.FUnsubscribed);
+    Assert.IsTrue(Content.FDisposeOnMainThread);
+  finally
+    HostForm.Free;
+    Content.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockPanel_OnClosingVeto_Ownership_And_Dispose;
+var
+  Panel: THbDockPanel;
+  HostOwnedObj, CallerOwnedObj: TMockDockContent;
+begin
+  THbTheme.Initialize;
+
+  // 1. OnBeforeClose veto prevents closing
+  Panel := THbDockPanel.Create(nil);
+  CallerOwnedObj := TMockDockContent.CreateContent(nil, 'c1', 'Caller');
+  try
+    CallerOwnedObj.FAllowClose := False;
+    Panel.AttachContent(CallerOwnedObj, dpoCallerOwned);
+    Assert.IsFalse(Panel.RequestClose, 'Vetoed OnBeforeClose must abort close');
+    Assert.AreEqual(0, CallerOwnedObj.FClosedCount);
+
+    CallerOwnedObj.FAllowClose := True;
+    Assert.IsTrue(Panel.RequestClose);
+    Assert.AreEqual(1, CallerOwnedObj.FClosedCount);
+    Assert.AreEqual(1, CallerOwnedObj.FDisposeCount);
+    Assert.IsTrue(CallerOwnedObj.FUnsubscribed);
+  finally
+    Panel.Free;
+    CallerOwnedObj.Free;
+  end;
+
+  // 2. dpoHostOwned frees attached object once cleanly on close
+  Panel := THbDockPanel.Create(nil);
+  HostOwnedObj := TMockDockContent.CreateContent(nil, 'h1', 'HostOwned');
+  try
+    Panel.AttachContent(HostOwnedObj, dpoHostOwned);
+    Assert.IsTrue(Panel.RequestClose);
+    Assert.IsNull(Panel.ContentObject);
+  finally
+    Panel.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockPanel_FaultCircuitBreaker_ForceQueue;
+var
+  HostForm: TForm;
+  Site: THbDockSite;
+  Panel: THbDockPanel;
+  FaultContent: TMockDockContent;
+begin
+  THbTheme.Initialize;
+  HostForm := TForm.CreateNew(nil);
+  try
+    Site := THbDockSite.Create(HostForm);
+    Site.Parent := HostForm;
+    Site.Align := alClient;
+    Panel := THbDockPanel.Create(Site);
+    Panel.InstanceId := 'fault_p';
+    FaultContent := TMockDockContent.CreateContent(nil, 'fault_p', 'Fault');
+    try
+      FaultContent.FRaiseOnBeforeReparent := True;
+      Panel.AttachContent(FaultContent, dpoCallerOwned);
+      Assert.IsFalse(FaultContent.FUnsubscribed);
+
+      // Should isolate exception without crashing test runner / host
+      Site.DockPanel(Panel, dpLeft, '', 0.35);
+      Assert.AreEqual(Ord(dplsFaulted), Ord(Panel.LifecycleState));
+      Assert.AreEqual('OnBeforeReparent', Panel.LastFaultStep);
+      Assert.IsTrue(FaultContent.FUnsubscribed, 'Subscriptions must be disposed on fault');
+
+      // Pump queued TThread.ForceQueue async circuit breaker
+      CheckSynchronize(50);
+      Application.ProcessMessages;
+      Assert.IsTrue(Panel.CircuitTripped, 'Async ForceQueue must trip self-destruct circuit breaker');
+    finally
+      HostForm.Free;
+      FaultContent.Free;
+    end;
+  except
+    raise;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_20Panels_3Rounds_ResourceReturn;
+var
+  HostForm: TForm;
+  Site: THbDockSite;
+  RoundIdx, I, BaseGdi, BaseUser, Rnd1Gdi, Rnd1User, Rnd3Gdi, Rnd3User, EndGdi, EndUser: Integer;
+  Rnd3Handles, EndHandles: DWORD;
+  Created: TList<THbDockPanel>;
+  P: THbDockPanel;
+begin
+  THbTheme.Initialize;
+  HostForm := TForm.CreateNew(nil);
+  HostForm.SetBounds(50, 50, 1200, 800);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  Created := TList<THbDockPanel>.Create;
+  try
+    // Warmup 1 full 20-panel open/float/dockback/close cycle so one-shot GDI+/DWM/VCL caches settle
+    for I := 1 to 20 do
+    begin
+      P := THbDockPanel.Create(nil);
+      P.InstanceId := Format('w_%d', [I]);
+      P.Title := Format('Warm %d', [I]);
+      Site.DockPanel(P, THbDockPosition(I mod 5), '', 0.35);
+      Created.Add(P);
+    end;
+    for I := 0 to 3 do
+      Created[I].TearOffToFloat;
+    for I := 0 to 3 do
+      Created[I].DockBackTo(Site, dpCenterTab);
+    for I := 0 to Created.Count - 1 do
+    begin
+      Created[I].RequestClose;
+      Created[I].Free;
+    end;
+    Created.Clear;
+    Sleep(20);
+    Application.ProcessMessages;
+    GdiFlush;
+
+    BaseGdi := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+    BaseUser := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+    Rnd1Gdi := BaseGdi;
+    Rnd1User := BaseUser;
+    Rnd3Gdi := BaseGdi;
+    Rnd3User := BaseUser;
+    Rnd3Handles := 0;
+    EndHandles := 0;
+
+    for RoundIdx := 1 to 4 do
+    begin
+      for I := 1 to 20 do
+      begin
+        P := THbDockPanel.Create(nil);
+        P.InstanceId := Format('r%d_p%d', [RoundIdx, I]);
+        P.Title := Format('Panel %d', [I]);
+        Site.DockPanel(P, THbDockPosition(I mod 5), '', 0.35);
+        Created.Add(P);
+      end;
+      for I := 0 to 3 do
+        Created[I].TearOffToFloat;
+      for I := 0 to 3 do
+        Created[I].DockBackTo(Site, dpCenterTab);
+      for I := 0 to Created.Count - 1 do
+      begin
+        Created[I].RequestClose;
+        Created[I].Free;
+      end;
+      Created.Clear;
+      Application.ProcessMessages;
+      GdiFlush;
+
+      if RoundIdx = 1 then
+      begin
+        Rnd1Gdi := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+        Rnd1User := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+      end
+      else if RoundIdx = 3 then
+      begin
+        Rnd3Gdi := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+        Rnd3User := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+        GetProcessHandleCount(GetCurrentProcess, Rnd3Handles);
+      end;
+    end;
+
+    EndGdi := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+    EndUser := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+    GetProcessHandleCount(GetCurrentProcess, EndHandles);
+    Assert.IsTrue(EndGdi <= Rnd3Gdi + 2,
+      Format('20x3+ GDI handles leaked (base=%d rnd1=%d rnd3=%d rnd4=%d)', [BaseGdi, Rnd1Gdi, Rnd3Gdi, EndGdi]));
+    Assert.IsTrue(EndUser <= Rnd3User + 2,
+      Format('20x3+ USER handles leaked (base=%d rnd1=%d rnd3=%d rnd4=%d)', [BaseUser, Rnd1User, Rnd3User, EndUser]));
+    Assert.IsTrue(EndHandles <= Rnd3Handles + 4,
+      Format('20x3+ kernel handles leaked (rnd3=%d rnd4=%d)', [Rnd3Handles, EndHandles]));
+  finally
+    for I := 0 to Created.Count - 1 do
+      Created[I].Free;
+    Created.Free;
+    HostForm.Free;
+  end;
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TTestHbMonitorGuardMath);
   TDUnitX.RegisterTestFixture(TTestHbTrayFlyout);
   TDUnitX.RegisterTestFixture(TTestHbToastAndSplashD4b);
   TDUnitX.RegisterTestFixture(TTestHbDockLayoutModel);
   TDUnitX.RegisterTestFixture(TTestHbFloatingAndMonitorGuard);
+  TDUnitX.RegisterTestFixture(TTestHbDockSiteAndLifecycle);
 
 end.

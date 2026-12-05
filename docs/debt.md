@@ -322,3 +322,11 @@
 - **已知现象（最低优先级，不修）**：已签名二进制冷启动首次 VERIFY≈2.7s — `docs\debt.md` 本条附带说明。
 - **状态**：CLOSED（WO-20261202-012）。
 
+## DEBT-20261204-DOCK-FMX-PLACEHOLDER `FMX/DeepBase.FMX.HB.Dock.pas` 仍为占位实现未同步模型驱动
+
+- **对象**：`FMX/DeepBase.FMX.HB.Dock.pas`（`TFmxHbDockSite` / `TFmxHbDockPanel` 等 FMX 镜像）。
+- **现象**：WO-20261204-DOCK 本轮按边界先交付 Pure Core（`DeepBase.HB.Dock.Types` / `DeepBase.HB.Dock.Model` / `DeepBase.HB.Tray.Types` / `DeepBase.HB.Floating.Types`）与 Win64 VCL 宿主（`VCL/DeepBase.VCL.HB.Dock.pas` / `TrayFlyout.pas` / `Floating.pas` / `ToastStack.pas`）；FMX 侧 `FMX/DeepBase.FMX.HB.Dock.pas` 仍停留在简化占位状态，尚未消费 `THbDockLayoutModel` 与 `IHbDockPanelContent` 生命周期契约。
+- **范围**：按 WO-20261204-DOCK 明确排除本单直接修改 FMX 实现，避免跨框架双线回归；若后续跨平台产品需要 FMX 停靠工作台，应另开 FMX Dock 对齐工单。
+- **状态**：OPEN（WO-20261204-DOCK 范围外登记）。
+
+

@@ -85,6 +85,8 @@ type
     property Options: THbFloatingOptions read FOptions;
     property OnFloatingClose: THbFloatingFormCloseEvent read FOnFloatingClose write FOnFloatingClose;
     property OnBoundsChanged: TNotifyEvent read FOnBoundsChanged write FOnBoundsChanged;
+  published
+    property OnCloseQuery;
   end;
 
   /// <summary>
