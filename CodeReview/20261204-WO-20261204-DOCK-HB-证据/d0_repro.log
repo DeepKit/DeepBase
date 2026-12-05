@@ -1,0 +1,16 @@
+[1a] TearOffToFloat + Panel owned by Site -> Site.Free
+  After TearOff: IsFloating=TRUE Parent=TCustomForm
+  EXCEPTION during Site.Free: EInvalidPointer: Invalid pointer operation
+[1b] TearOffToFloat + FloatForm freed first -> Panel.Free
+  Freeing FloatForm directly (simulating caFree / external close): TCustomForm
+  REPRODUCED EXCEPTION: EInvalidPointer: Invalid pointer operation
+[2] RescueOffScreenWindow with titlebar above WorkareaRect.Top
+  OrigTop=-34 AfterRescue.Top=-34 WorkareaTop=46 Rescued=FALSE
+[3] THbFloatingWindowManager.Create with NormalCapacity=0
+  Requested NormalCapacity=0 -> Effective Registry NormalCapacity=3
+[4] THbTrayMenuForm.WMKillFocus hides when child gets focus
+  Before WM_KILLFOCUS(ChildBtn.Handle): Visible=TRUE
+  After WM_KILLFOCUS(ChildBtn.Handle): Visible=FALSE
+[5] THbDisplayStateManager.SetValue length limit for JSON dock layout
+  PayloadLen=67 ftGeometry=FALSE ftIdentifier=FALSE
+  Rejected: dock_geom -> GEOMETRY_STRING_TOO_LONG

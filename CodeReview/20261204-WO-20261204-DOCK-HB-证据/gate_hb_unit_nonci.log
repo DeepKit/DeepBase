@@ -1,0 +1,100 @@
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: True
+No Rebuild: False
+Run Filter: Test.DeepBase.HB.Dock,Test.DeepBase.HB.Tray,Test.DeepBase.HB.Persistence
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+
+Running Unit Tests...
+----------------------------------------------
+Multi-fixture filter detected (3 fixtures); running each fixture in an isolated process to avoid DUnitX multi-run AV.
+[1/3] Fixture: Test.DeepBase.HB.Dock
+
+Running Unit Tests [Test.DeepBase.HB.Dock]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+....................................................
+
+Tests Found   : 26
+Tests Ignored : 0
+Tests Passed  : 26
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.HB.Dock] tests passed (Total: 26, Passed: 26, Skipped: 0)
+[2/3] Fixture: Test.DeepBase.HB.Tray
+
+Running Unit Tests [Test.DeepBase.HB.Tray]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+..................
+
+Tests Found   : 9
+Tests Ignored : 0
+Tests Passed  : 9
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.HB.Tray] tests passed (Total: 9, Passed: 9, Skipped: 0)
+[3/3] Fixture: Test.DeepBase.HB.Persistence
+
+Running Unit Tests [Test.DeepBase.HB.Persistence]...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+................................
+
+Tests Found   : 16
+Tests Ignored : 0
+Tests Passed  : 16
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests [Test.DeepBase.HB.Persistence] tests passed (Total: 16, Passed: 16, Skipped: 0)
+SUCCESS: All Unit Tests multi-fixture tests passed (Fixtures: 3, Total: 51, Passed: 51, Skipped: 0)
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        PASSED (Passed: 51, Skipped: 0, Total: 51)
+==============================================
+
+All tests passed!

@@ -1,0 +1,7 @@
+AfterWarmup            GDI=35 USER=30 HANDLES=256
+AfterRound_1           GDI=54 USER=54 HANDLES=329
+AfterRound_2           GDI=54 USER=54 HANDLES=329
+AfterRound_3           GDI=54 USER=54 HANDLES=329
+AfterRound_4           GDI=54 USER=54 HANDLES=329
+AfterRound_5           GDI=54 USER=54 HANDLES=329
+AfterHostFree          GDI=54 USER=54 HANDLES=329

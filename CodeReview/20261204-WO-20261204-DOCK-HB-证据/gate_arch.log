@@ -1,0 +1,66 @@
+Compiling architecture test project...
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+1220 lines, 0.36 seconds, 3733972 bytes code, 427008 bytes data.
+Running architecture checks...
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseArchitectureTests.exe] - Starting Tests.
+
+..................................................
+
+Tests Found   : 25
+Tests Ignored : 0
+Tests Passed  : 25
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+Architecture checks passed.
+Running layer violation checks...
+DeepBase layer checks
+SourcePath: D:\_Progs\02Business\DeepBase
+ReportPath: D:\_Progs\02Business\DeepBase\TestResults\architecture-layer-report.json
+Errors: 0
+Warnings: 15
+[Warning] CoreHttpDependencyAllowlist .\Core\DeepBase.LogAggregator.pas: Forbidden source dependency matches \bSystem\.Net\.HttpClient\b
+[Warning] CoreHttpDependencyAllowlist .\Core\DeepBase.LogAlert.pas: Forbidden source dependency matches \bSystem\.Net\.HttpClient\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.Configuration.pas: Forbidden source dependency matches \bTThread\.CreateAnonymousThread\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.EventBus.pas: Forbidden source dependency matches \bTThread\.CreateAnonymousThread\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.LLM.BillingClient.pas: Forbidden source dependency matches \bTTask\.Run\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.LLM.Manager.pas: Forbidden source dependency matches \bTTask\.Run\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.LLM.pas: Forbidden source dependency matches \bTTask\.Run\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.LogAggregator.pas: Forbidden source dependency matches \bTThread\.CreateAnonymousThread\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.LogAlert.pas: Forbidden source dependency matches \bTThread\.CreateAnonymousThread\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.Logging.pas: Forbidden source dependency matches \bTThread\.CreateAnonymousThread\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.Manager.pas: Forbidden source dependency matches \bTTask\.Run\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.Resilience.Retry.pas: Forbidden source dependency matches \bTTask\.Run\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.Theme.pas: Forbidden source dependency matches \bTTask\.Run\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.UITest.FmxProbe.pas: Forbidden source dependency matches \bTThread\.CreateAnonymousThread\b
+[Warning] CoreBackgroundThreadAllowlist .\Core\DeepBase.Validation.pas: Forbidden source dependency matches \bTTask\.Run\b
+Running security pattern checks...
+DeepBase security pattern checks
+SourcePath: D:\_Progs\02Business\DeepBase
+ReportPath: D:\_Progs\02Business\DeepBase\TestResults\security-pattern-report.json
+Errors: 0
+Warnings: 16
+[Warning] SqlDeleteWithoutWhere Core\DeepBase.LLM.pas:1071: DELETE FROM without a WHERE clause must be intentional and reviewed.
+[Warning] SqlDynamicFormat Persistence\DeepBase.DB.AutoRefreshConfig.pas:343: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicFormat Persistence\DeepBase.DB.AutoRefreshConfig.pas:364: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicFormat Persistence\DeepBase.DB.Migrations.pas:691: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicFormat Persistence\DeepBase.DB.Migrations.pas:705: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicFormat Persistence\DeepBase.DB.StatusMachine.pas:342: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicFormat Persistence\DeepBase.DB.StatusMachine.pas:436: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicFormat Persistence\DeepBase.DB.StatusMachine.pas:529: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicDropTable Persistence\DeepBase.ORM.pas:1501: Dynamic DROP TABLE requires explicit schema/identifier validation.
+[Warning] SqlDynamicFormat Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas:198: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicFormat Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas:440: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicFormat Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas:583: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDynamicFormat Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas:689: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+[Warning] SqlDeleteWithoutWhere Persistence\DeepBase.Persistence.FormState.FireDAC.pas:184: DELETE FROM without a WHERE clause must be intentional and reviewed.
+[Warning] SqlDeleteWithoutWhere Persistence\DeepBase.Persistence.HBTelemetry.FireDAC.pas:747: DELETE FROM without a WHERE clause must be intentional and reviewed.
+[Warning] SqlDynamicFormat Persistence\DeepBase.Persistence.Manager.FireDAC.pas:232: Dynamic SQL via Format must validate identifiers and keep values parameterized.
+Architecture gate passed.
