@@ -1,4 +1,4 @@
-﻿package DeepBaseCore;
+package DeepBaseCore;
 
 {$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
 {$ALIGN 8}
@@ -45,6 +45,9 @@ contains
   DeepBase.Plugins.CAbi in 'Core\DeepBase.Plugins.CAbi.pas',
   DeepBase.Plugins.CAbiLoader in 'Core\DeepBase.Plugins.CAbiLoader.pas',
   DeepBase.Plugins.SafeGuard in 'Core\DeepBase.Plugins.SafeGuard.pas',
+  DeepBase.PluginManager.Context in 'Core\DeepBase.PluginManager.Context.pas',
+  DeepBase.PluginManager.Security in 'Core\DeepBase.PluginManager.Security.pas',
+  DeepBase.PluginManager.Discovery in 'Core\DeepBase.PluginManager.Discovery.pas',
   DeepBase.PluginManager in 'Core\DeepBase.PluginManager.pas',
   // Explicit (was W1033 into Platform): gate verdict types used by Updater.
   DeepBase.Gate.Verdict in 'Core\DeepBase.Gate.Verdict.pas',
@@ -116,6 +119,8 @@ contains
   DeepBase.SchemaAdapter.Registry in 'Core\DeepBase.SchemaAdapter.Registry.pas',
   DeepBase.SchemaAdapter.WeChat39x in 'Core\DeepBase.SchemaAdapter.WeChat39x.pas',
   DeepBase.SchemaAdapter.WeChat4x in 'Core\DeepBase.SchemaAdapter.WeChat4x.pas',
+  DeepBase.HB.Theme.Types in 'Core\DeepBase.HB.Theme.Types.pas',
+  DeepBase.HB.Theme.Parser in 'Core\DeepBase.HB.Theme.Parser.pas',
   DeepBase.HB.Core in 'Core\DeepBase.HB.Core.pas',
   DeepBase.HB.Palettes in 'Core\DeepBase.HB.Palettes.pas',
   DeepBase.HB.AI.Types in 'Core\DeepBase.HB.AI.Types.pas',

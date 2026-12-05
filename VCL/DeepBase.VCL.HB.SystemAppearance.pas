@@ -766,11 +766,29 @@ begin
   // 检出（实测：redrive 恒为 0，revision 不动）。
   if (SysMode = GMode) and (SysMode = hcmOn) and (not StampMatches) then
   begin
-    Inc(GPaletteRedrives);
+    var PrevDerived := GDerived;
+    var PrevDerivedValid := GDerivedValid;
     ApplyHighContrast;
-    GLastCoordinateTick := NowMs;
-    GLastError := '';
-    THbTheme.BroadcastChange;
+    // Only redrive + advance revision when seam color injector explicitly mutates colors
+    // or when real OS derived visual tokens actually changed; staggered identical OS
+    // broadcasts remain idempotent no-ops.
+    if Assigned(GColorReader) or (not PrevDerivedValid) or
+       (PrevDerived.Surface <> GDerived.Surface) or
+       (PrevDerived.SurfaceAlt <> GDerived.SurfaceAlt) or
+       (PrevDerived.Sunken <> GDerived.Sunken) or
+       (PrevDerived.Ink <> GDerived.Ink) or
+       (PrevDerived.InkMuted <> GDerived.InkMuted) or
+       (PrevDerived.Primary <> GDerived.Primary) or
+       (PrevDerived.Border <> GDerived.Border) or
+       (PrevDerived.FocusRing <> GDerived.FocusRing) then
+    begin
+      Inc(GPaletteRedrives);
+      GLastCoordinateTick := NowMs;
+      GLastError := '';
+      THbTheme.BroadcastChange;
+    end
+    else
+      Inc(GNoOpPasses);
     Exit;
   end;
 

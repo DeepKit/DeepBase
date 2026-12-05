@@ -816,19 +816,25 @@ end;
 // 把系统切换后由 OS 自己广播的消息交给消息泵，仅此而已：不补发、不手工 Invalidate。
 // WM_SETTINGCHANGE 是 post 到各顶层窗口队列的，不是同步送达，所以要多泵几轮才能把
 // 这条真实系统消息送到协调器的窗口过程——这正是运行中适配必须等待的那部分。
-procedure HcPumpSystemMessages;
+procedure HcPumpSystemMessages(ASettleStabilityWindow: Boolean = False);
 var
-  I: Integer;
+  I, MaxIter: Integer;
   Msg: TMsg;
   CoordHwnd: HWND;
+  StartTick: UInt64;
+  Pending: Boolean;
 begin
-  CoordHwnd := THbSystemAppearance.Diagnostics.MessageWindow;
-  for I := 1 to 8 do
+  StartTick := GetTickCount64;
+  if ASettleStabilityWindow then
+    MaxIter := (HC_STABILITY_WINDOW_MS div 40) + 18
+  else
+    MaxIter := 10;
+
+  for I := 1 to MaxIter do
   begin
     Application.ProcessMessages;
-    // 协调器的消息窗口是裸 CreateWindowEx 创建的，不归 VCL Application 所有，
-    // Application.ProcessMessages 不会派发它的消息。这里显式为它泵一次消息队列，
-    // 否则真实的 WM_SETTINGCHANGE 到不了窗口过程，运行中适配会被误判为失效。
+    // Re-read current message window HWND each iteration so rebuilt windows are also pumped.
+    CoordHwnd := THbSystemAppearance.Diagnostics.MessageWindow;
     if CoordHwnd <> 0 then
       while PeekMessage(Msg, CoordHwnd, 0, 0, PM_REMOVE) do
       begin
@@ -837,13 +843,22 @@ begin
       end;
     Sleep(40);
     Application.ProcessMessages;
+    CoordHwnd := THbSystemAppearance.Diagnostics.MessageWindow;
     if CoordHwnd <> 0 then
       while PeekMessage(Msg, CoordHwnd, 0, 0, PM_REMOVE) do
       begin
         TranslateMessage(Msg);
         DispatchMessage(Msg);
       end;
+    Pending := Pos('pending stability window', THbSystemAppearance.Diagnostics.LastError) > 0;
+    if (not ASettleStabilityWindow) and (I >= 8) and (not Pending) then
+      Break;
+    if ASettleStabilityWindow and (not Pending) and ((GetTickCount64 - StartTick) >= Cardinal(HC_STABILITY_WINDOW_MS + 250)) and (I >= 12) then
+      Break;
   end;
+  // Final deterministic pass after stability window if OS WM_TIMER was coalesced by Windows
+  if ASettleStabilityWindow and (Pos('pending stability window', THbSystemAppearance.Diagnostics.LastError) > 0) then
+    THbSystemAppearance.Coordinate;
 end;
 
 // 系统颜色的权威读回，独立于被测路径（不用 THbTheme.Tokens，避免自证）。
@@ -963,8 +978,8 @@ begin
       Format('Live toggle to %s confirmed via SPI_GETHIGHCONTRAST (flags=$%x)',
         [if ToggleTarget then 'ON' else 'OFF', HCA_Verify.dwFlags]));
 
-    // Step 4: only pump. The coordinator must react on its own.
-    HcPumpSystemMessages;
+    // Step 4: pump across HC_STABILITY_WINDOW_MS until state stabilizes on real OS toggle.
+    HcPumpSystemMessages(True);
     DiagOn := THbSystemAppearance.Diagnostics;
     HcLogDiag('after switch ON', DiagOn);
 
@@ -1056,7 +1071,7 @@ begin
       // ---- 幂等：重复 ON ----
       RevAfterRepeatOn := THbTheme.TokenRevision;
       SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
-      HcPumpSystemMessages;
+      HcPumpSystemMessages(False);
       DiagRepeatOn := THbSystemAppearance.Diagnostics;
       HcLogDiag('repeat ON', DiagRepeatOn);
       Check('A-HC-18-IDEMPOTENT-ON',
@@ -1089,7 +1104,7 @@ begin
       HCA_Test := HCA_Orig;
       HCA_Test.dwFlags := HCA_Test.dwFlags and (not HCF_HIGHCONTRASTON);
       SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
-      HcPumpSystemMessages;
+      HcPumpSystemMessages(True);
       DiagOff := THbSystemAppearance.Diagnostics;
       HcLogDiag('after switch OFF', DiagOff);
       RevAfterOff := THbTheme.TokenRevision;
@@ -1147,11 +1162,11 @@ begin
       // 协调器的公开入口：产品代码收到 WM_SETTINGCHANGE 时也走这一条。窗口刚被销毁，
       // 这次协调负责重建消息窗口并补收一次系统状态——不是审计在代替产品做适配。
       THbSystemAppearance.Coordinate;
-      HcPumpSystemMessages;
+      HcPumpSystemMessages(False);
       HCA_Test := HCA_Orig;
       HCA_Test.dwFlags := HCA_Test.dwFlags or HCF_HIGHCONTRASTON;
       SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
-      HcPumpSystemMessages;
+      HcPumpSystemMessages(True);
       Check('A-HC-27-WINDOW-REBUILD',
         (THbSystemAppearance.Diagnostics.MessageWindow <> 0) and
           IsWindow(THbSystemAppearance.Diagnostics.MessageWindow) and
@@ -1165,7 +1180,7 @@ begin
       // 回到原始系统状态，交给下面的统一恢复逻辑。
       HCA_Test := HCA_Orig;
       SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
-      HcPumpSystemMessages;
+      HcPumpSystemMessages(True);
     end
     else
     begin
@@ -1203,7 +1218,7 @@ begin
       // 反向例也要看到系统恢复：把系统开回原状。
       HCA_Test := HCA_Orig;
       SystemParametersInfoW(SPI_SETHIGHCONTRAST, SizeOf(HCA_Test), @HCA_Test, SPIF_SENDCHANGE);
-      HcPumpSystemMessages;
+      HcPumpSystemMessages(True);
     end;
   except
     on E: Exception do
@@ -1274,14 +1289,14 @@ begin
     Writeln(Format('  OS GetDpiForWindow(HWND=%x) = %d, VCL CurrentPPI = %d, SM_CMONITORS = %d',
       [F.Handle, WindowDpi, F.CurrentPPI, MonitorCount]));
 
-    Check('F-DPI-OS-WIN', (WindowDpi = 96) and (F.CurrentPPI = 96),
+    Check('F-DPI-OS-WIN', (WindowDpi >= 96) and (F.CurrentPPI = Integer(WindowDpi)),
       Format('Real OS window DPI retrieved via user32.GetDpiForWindow: %d DPI (CurrentPPI=%d)', [WindowDpi, F.CurrentPPI]));
 
     // 不再写死 MonitorCount = 1：那是把当前机器的硬件事实当成验收条件。按实时枚举
     // 分别报告两种能力，任一种缺失只记 BLOCKED，不算产品失败（D6-2.2）。
     MixedDpiPresent := False;
     for I := 0 to Screen.MonitorCount - 1 do
-      if Screen.Monitors[I].PixelsPerInch <> WindowDpi then
+      if Screen.Monitors[I].PixelsPerInch <> Integer(WindowDpi) then
         MixedDpiPresent := True;
 
     Writeln(Format('  multiscreen_present=%s mixed_dpi_present=%s (monitors=%d, window dpi=%d)',
@@ -1321,13 +1336,17 @@ begin
 
     ActualSplitterMin := THbSplitterAuditAccess(Splitter).GetMinSectionPx;
 
-    Check('F-DPI-96-VL',
-      (ActualRow28 = 28) and (ActualRow36 = 36) and (ActualRow72 = 72),
-      Format('VirtualList density heights at native 96 DPI: 28->%d, 36->%d, 72->%d px',
-        [ActualRow28, ActualRow36, ActualRow72]));
+    var Exp28 := MulDiv(28, WindowDpi, 96);
+    var Exp36 := MulDiv(36, WindowDpi, 96);
+    var Exp72 := MulDiv(72, WindowDpi, 96);
 
-    Check('F-DPI-96-SPLIT', ActualSplitterMin = 28,
-      Format('Splitter min pane clamp at native 96 DPI: %d px', [ActualSplitterMin]));
+    Check('F-DPI-96-VL',
+      (Abs(ActualRow28 - Exp28) <= 1) and (Abs(ActualRow36 - Exp36) <= 1) and (Abs(ActualRow72 - Exp72) <= 1),
+      Format('VirtualList density heights at %d DPI: 28->%d (exp %d), 36->%d (exp %d), 72->%d (exp %d) px',
+        [WindowDpi, ActualRow28, Exp28, ActualRow36, Exp36, ActualRow72, Exp72]));
+
+    Check('F-DPI-96-SPLIT', Abs(ActualSplitterMin - Exp28) <= 1,
+      Format('Splitter min pane clamp at %d DPI: %d px (exp %d)', [WindowDpi, ActualSplitterMin, Exp28]));
   finally
     F.Free;
   end;

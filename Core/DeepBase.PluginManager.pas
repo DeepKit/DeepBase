@@ -19,7 +19,8 @@ uses
   System.Generics.Collections,
   System.SyncObjs,
   DeepBase.Plugin,
-  DeepBase.Plugins.SafeGuard;
+  DeepBase.Plugins.SafeGuard,
+  DeepBase.PluginManager.Context;
 
 const
   /// <summary>Default plugins subdirectory name</summary>
@@ -47,58 +48,14 @@ type
     LastError: string;
     Factory: TFunc<IDeepBasePlugin>;
   end;
-  
-  // Callback types for plugin context
-  TPluginGetConfigFunc = reference to function(const Key, Default: string): string;
-  TPluginSetConfigProc = reference to procedure(const Key, Value: string);
-  TPluginTranslateFunc = reference to function(const Text: string): string;
-  TPluginLogProc = reference to procedure(const Msg: string; Level: Integer);
-  TPluginTryGetServiceFunc = reference to function(const AServiceId: string;
-    out AService: IInterface): Boolean;
-  
-  /// <summary>
-  /// Plugin context implementation providing access to framework services
-  /// </summary>
-  TPluginContext = class(TInterfacedObject, IDeepBasePluginContext,
-    IDeepBasePluginServiceProvider, IDeepBaseStrictConfigReader)
-  private
-    FGetConfigFunc: TPluginGetConfigFunc;
-    FSetConfigProc: TPluginSetConfigProc;
-    FTranslateFunc: TPluginTranslateFunc;
-    FLogProc: TPluginLogProc;
-    FTryGetServiceFunc: TPluginTryGetServiceFunc;
-    FRootPath: string;
-    FPluginID: TGUID;
-    FHasPluginScope: Boolean;
-    function ScopedPrefix: string;
-  public
-    constructor Create(
-      AGetConfigFunc: TPluginGetConfigFunc;
-      ASetConfigProc: TPluginSetConfigProc;
-      ATranslateFunc: TPluginTranslateFunc;
-      ALogProc: TPluginLogProc;
-      const ARootPath: string); overload;
-    constructor Create(
-      AGetConfigFunc: TPluginGetConfigFunc;
-      ASetConfigProc: TPluginSetConfigProc;
-      ATranslateFunc: TPluginTranslateFunc;
-      ALogProc: TPluginLogProc;
-      const ARootPath: string;
-      const APluginID: TGUID;
-      ATryGetService: TPluginTryGetServiceFunc); overload;
-    
-    // IDeepBasePluginContext implementation
-    function GetConfig(const Key: string; const Default: string = ''): string;
-    /// <summary>Strict scoped read for external C-ABI DLLs: no cross-plugin or unscoped host fallback.</summary>
-    function GetStrictScopedConfig(const Key: string; const Default: string = ''): string;
-    procedure SetConfig(const Key, Value: string);
-    function Translate(const Text: string): string;
-    procedure Log(const Message: string; Level: Integer = 1);
-    function GetRootPath: string;
-    function GetPluginDataPath(const PluginID: TGUID): string;
-    // IDeepBasePluginServiceProvider
-    function TryGetService(const AServiceId: string; out AService: IInterface): Boolean;
-  end;
+
+  // Callback types and TPluginContext re-exported from DeepBase.PluginManager.Context
+  TPluginGetConfigFunc = DeepBase.PluginManager.Context.TPluginGetConfigFunc;
+  TPluginSetConfigProc = DeepBase.PluginManager.Context.TPluginSetConfigProc;
+  TPluginTranslateFunc = DeepBase.PluginManager.Context.TPluginTranslateFunc;
+  TPluginLogProc = DeepBase.PluginManager.Context.TPluginLogProc;
+  TPluginTryGetServiceFunc = DeepBase.PluginManager.Context.TPluginTryGetServiceFunc;
+  TPluginContext = DeepBase.PluginManager.Context.TPluginContext;
 
   /// <summary>
   /// Immutable snapshot of a loaded plugin used by notification and
@@ -148,11 +105,11 @@ type
     procedure FirePluginUnloaded(const PluginID: TGUID);
     procedure FirePluginError(const PluginID: TGUID; const PluginName, ErrorMsg: string; IsFatal: Boolean);
     procedure FirePluginStateChanged(const PluginID: TGUID; OldState, NewState: TPluginState);
+    procedure DispatchPluginEvent(const AEventName: string;
+      const ACallback: TProc<IDeepBasePluginEvents>);
     function IsValidPluginPathWithExt(const Path, ExpectedExt: string): Boolean;
     function IsValidPluginPath(const Path: string): Boolean;
-    function IsValidDllPluginPath(const Path: string): Boolean;
     function VerifyPluginSignature(const Path: string; out ATrustStatus: Longint): Boolean;
-    function VerifyDllTrust(const Path: string; out AReason: string): Boolean;
     function LoadDllPluginInternal(const ADllPath: string;
       const AExpectedID: TGUID; AHasExpectedID: Boolean;
       const APriorState: TPluginState; APersistEnabled: Boolean;
@@ -270,315 +227,13 @@ uses
   Winapi.Windows,
   {$ENDIF}
   DeepBase.Consts, DeepBase.Logging,
-  DeepBase.Plugins.CAbi, DeepBase.Plugins.CAbiLoader;
-
-{$IFDEF MSWINDOWS}
-const
-  WINTRUST_ACTION_GENERIC_VERIFY_V2: TGUID = '{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}';
-
-type
-  WINTRUST_FILE_INFO = record
-    cbStruct: DWORD;
-    pcwszFilePath: PWideChar;
-    hFile: THandle;
-    pgKnownSubject: Pointer;
-  end;
-  PWINTRUST_FILE_INFO = ^WINTRUST_FILE_INFO;
-
-  WINTRUST_DATA = record
-    cbStruct: DWORD;
-    pPolicyCallbackData: Pointer;
-    pSIPClientData: Pointer;
-    dwUIChoice: DWORD;
-    fdwRevocationChecks: DWORD;
-    dwUnionChoice: DWORD;
-    // R7-P4: the SDK declares the five union members overlapped in ONE
-    // pointer slot. The previous declaration listed them as five sequential
-    // fields, shifting dwStateAction et al. by 32 bytes (wintrust AV).
-    // dwUnionChoice is always WTD_CHOICE_FILE here, so only pFile exists.
-    pFile: PWINTRUST_FILE_INFO;
-    dwStateAction: DWORD;
-    hWVTStateData: THandle;
-    pwszURLReference: PWideChar;
-    dwProvFlags: DWORD;
-    dwUIContext: DWORD;
-    pSignatureSettings: Pointer;
-  end;
-  PWINTRUST_DATA = ^WINTRUST_DATA;
-
-const
-  WTD_UI_NONE = 2;
-  WTD_REVOKE_NONE = 0;
-  WTD_CHOICE_FILE = 1;
-  WTD_STATEACTION_VERIFY = 1;
-  WTD_STATEACTION_CLOSE = 2;
-  // BIZ-R3-018: force WinVerifyTrust to only use cached URLs (no live CRL/OCSP
-  // network fetch). With WTD_REVOKE_NONE, revocation checking is already
-  // disabled, so a live network round-trip is unnecessary and would freeze the
-  // calling (often UI/main) thread on slow networks across many plugins.
-  WTD_CACHE_ONLY_URL_RETRIEVAL = $40;
-
-function WinVerifyTrust(hwnd: THandle; pgActionID: PGUID; pWVTData: Pointer): Longint;
-  stdcall; external 'wintrust.dll' name 'WinVerifyTrust';
-
-function GetFinalPathNameByHandleW(hFile: THandle; lpszFilePath: PWideChar;
-  cchFilePath: DWORD; dwFlags: DWORD): DWORD; stdcall;
-  external kernel32 name 'GetFinalPathNameByHandleW';
-
-function ResolveFinalWinPath(const APath: string; out AFinalPath: string): Boolean;
-var
-  LH: THandle;
-  LNeed: DWORD;
-  LBuf: string;
-begin
-  Result := False;
-  AFinalPath := '';
-  LH := CreateFileW(PChar(APath), 0,
-    FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
-    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
-  if LH = INVALID_HANDLE_VALUE then
-    Exit;
-  try
-    LNeed := GetFinalPathNameByHandleW(LH, nil, 0, 0);
-    if LNeed = 0 then
-      Exit;
-    SetLength(LBuf, LNeed);
-    LNeed := GetFinalPathNameByHandleW(LH, PChar(LBuf), LNeed, 0);
-    if LNeed = 0 then
-      Exit;
-    SetLength(LBuf, LNeed);
-    if LBuf.StartsWith('\\?\UNC\', True) then
-      LBuf := '\\' + LBuf.Substring(8)
-    else if LBuf.StartsWith('\\?\', True) then
-      LBuf := LBuf.Substring(4);
-    AFinalPath := ExcludeTrailingPathDelimiter(LBuf);
-    Result := AFinalPath <> '';
-  finally
-    CloseHandle(LH);
-  end;
-end;
-
-function OpenDllReadPinHandle(const ADllPath: string; out APinHandle: THandle): Boolean;
-begin
-  // Hold a read-only handle with FILE_SHARE_READ only (no write/delete share)
-  // across trust verification and LoadLibraryEx to close the TOCTOU swap window.
-  APinHandle := CreateFileW(PChar(ADllPath), GENERIC_READ, FILE_SHARE_READ, nil,
-    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
-  Result := APinHandle <> INVALID_HANDLE_VALUE;
-end;
-{$ENDIF}
+  DeepBase.Plugins.CAbi, DeepBase.Plugins.CAbiLoader,
+  DeepBase.PluginManager.Security, DeepBase.PluginManager.Discovery;
 
 const
   // FR-001 fix: use canonical DeepBase_VERSION_STRING from DeepBase.Consts.
   DeepBase_VERSION = DeepBase_VERSION_STRING;
   PLUGIN_CATEGORY = 'Plugins';
-  PLUGIN_CONFIG_PREFIX = 'Plugin.';
-
-function NormalizePluginConfigKey(const Key: string): string;
-begin
-  if Key.StartsWith(PLUGIN_CONFIG_PREFIX) then
-    Exit(Key);
-
-  if (Key <> '') and (not Key.Contains('.')) then
-    Exit(PLUGIN_CONFIG_PREFIX + Key);
-
-  raise EArgumentException.CreateFmt(
-    'Plugin configuration keys must start with Plugin. Invalid key: %s',
-    [Key]
-  );
-end;
-
-function IsSecurityConfigKey(const Key: string): Boolean;
-var
-  LowerKey: string;
-  Token: string;
-  Tokens: TArray<string>;
-begin
-  LowerKey := Key.ToLower;
-
-  if LowerKey.Contains('password') or LowerKey.Contains('secret') or
-    LowerKey.Contains('token') or LowerKey.Contains('credential') or
-    LowerKey.Contains('private') then
-    Exit(True);
-
-  Tokens := LowerKey.Split(['.', '_', '-', ' ', '/', #92, ':']);
-  for Token in Tokens do
-    if (Token = 'key') or (Token = 'auth') then
-      Exit(True);
-
-  Result := False;
-end;
-
-{ TPluginContext }
-
-constructor TPluginContext.Create(
-  AGetConfigFunc: TPluginGetConfigFunc;
-  ASetConfigProc: TPluginSetConfigProc;
-  ATranslateFunc: TPluginTranslateFunc;
-  ALogProc: TPluginLogProc;
-  const ARootPath: string);
-begin
-  inherited Create;
-  FGetConfigFunc := AGetConfigFunc;
-  FSetConfigProc := ASetConfigProc;
-  FTranslateFunc := ATranslateFunc;
-  FLogProc := ALogProc;
-  FTryGetServiceFunc := nil;
-  FRootPath := ARootPath;
-  FPluginID := TGUID.Empty;
-  FHasPluginScope := False;
-end;
-
-constructor TPluginContext.Create(
-  AGetConfigFunc: TPluginGetConfigFunc;
-  ASetConfigProc: TPluginSetConfigProc;
-  ATranslateFunc: TPluginTranslateFunc;
-  ALogProc: TPluginLogProc;
-  const ARootPath: string;
-  const APluginID: TGUID;
-  ATryGetService: TPluginTryGetServiceFunc);
-begin
-  Create(AGetConfigFunc, ASetConfigProc, ATranslateFunc, ALogProc, ARootPath);
-  FPluginID := APluginID;
-  FHasPluginScope := True;
-  FTryGetServiceFunc := ATryGetService;
-end;
-
-function TPluginContext.ScopedPrefix: string;
-begin
-  Result := PLUGIN_CONFIG_PREFIX + GUIDToShortString(FPluginID) + '.';
-end;
-
-function TPluginContext.GetConfig(const Key: string; const Default: string): string;
-var
-  NormalizedKey, ScopedKey: string;
-begin
-  if not Assigned(FGetConfigFunc) then
-    Exit(Default);
-
-  if FHasPluginScope then
-  begin
-    if Key.StartsWith(PLUGIN_CONFIG_PREFIX, True) then
-      ScopedKey := Key
-    else
-      ScopedKey := ScopedPrefix + Key;
-    Result := FGetConfigFunc(ScopedKey, Default);
-    // Fallback to legacy bare / unscoped key for non-sensitive reads only.
-    if (Result = Default) and (not IsSecurityConfigKey(ScopedKey)) then
-    begin
-      Result := FGetConfigFunc(Key, Default);
-      if (Result = Default) and (Key <> '') and (not Key.Contains('.')) then
-      begin
-        NormalizedKey := PLUGIN_CONFIG_PREFIX + Key;
-        Result := FGetConfigFunc(NormalizedKey, Default);
-      end;
-    end;
-    Exit;
-  end;
-
-  Result := FGetConfigFunc(Key, Default);
-  if (Result = Default) and (Key <> '') and (not Key.Contains('.')) then
-  begin
-    NormalizedKey := NormalizePluginConfigKey(Key);
-    Result := FGetConfigFunc(NormalizedKey, Default);
-  end;
-end;
-
-function TPluginContext.GetStrictScopedConfig(const Key: string;
-  const Default: string): string;
-var
-  ScopedKey: string;
-begin
-  if not Assigned(FGetConfigFunc) then
-    Exit(Default);
-  if FHasPluginScope then
-  begin
-    if Key.StartsWith(PLUGIN_CONFIG_PREFIX, True) then
-    begin
-      if not Key.StartsWith(ScopedPrefix, True) then
-        raise EInvalidOpException.CreateFmt(
-          'Plugin cannot read another plugin''s configuration: %s', [Key]);
-      ScopedKey := Key;
-    end
-    else
-      ScopedKey := ScopedPrefix + Key;
-    if IsSecurityConfigKey(ScopedKey) then
-      raise EInvalidOpException.CreateFmt(
-        'Plugin cannot read security-related configuration: %s', [Key]);
-    Exit(FGetConfigFunc(ScopedKey, Default));
-  end;
-  Result := Default;
-end;
-
-procedure TPluginContext.SetConfig(const Key, Value: string);
-var
-  NormalizedKey, Prefix: string;
-begin
-  if FHasPluginScope then
-  begin
-    Prefix := ScopedPrefix;
-    if Key.StartsWith(PLUGIN_CONFIG_PREFIX, True) then
-    begin
-      if not Key.StartsWith(Prefix, True) then
-        raise EInvalidOpException.CreateFmt(
-          'Plugin cannot write another plugin''s configuration: %s', [Key]);
-      NormalizedKey := Key;
-    end
-    else
-      NormalizedKey := Prefix + Key;
-
-    if SameText(Key, 'Enabled') or NormalizedKey.EndsWith('.Enabled', True) then
-      raise EInvalidOpException.CreateFmt(
-        'Plugin cannot modify enable/disable control key: %s', [Key]);
-  end
-  else
-    NormalizedKey := NormalizePluginConfigKey(Key);
-
-  if IsSecurityConfigKey(NormalizedKey) then
-    raise EInvalidOpException.CreateFmt(
-      'Plugin cannot modify security-related configuration: %s', [Key]
-    );
-
-  if Assigned(FSetConfigProc) then
-    FSetConfigProc(NormalizedKey, Value);
-end;
-
-function TPluginContext.Translate(const Text: string): string;
-begin
-  if Assigned(FTranslateFunc) then
-    Result := FTranslateFunc(Text)
-  else
-    Result := Text;
-end;
-
-procedure TPluginContext.Log(const Message: string; Level: Integer);
-begin
-  if Assigned(FLogProc) then
-    FLogProc(Message, Level);
-end;
-
-function TPluginContext.GetRootPath: string;
-begin
-  Result := FRootPath;
-end;
-
-function TPluginContext.GetPluginDataPath(const PluginID: TGUID): string;
-begin
-  Result := TPath.Combine(FRootPath, 'PluginData');
-  Result := TPath.Combine(Result, GUIDToShortString(PluginID));
-  
-  if not TDirectory.Exists(Result) then
-    TDirectory.CreateDirectory(Result);
-end;
-
-function TPluginContext.TryGetService(const AServiceId: string; out AService: IInterface): Boolean;
-begin
-  AService := nil;
-  if Assigned(FTryGetServiceFunc) then
-    Result := FTryGetServiceFunc(AServiceId, AService)
-  else
-    Result := False;
-end;
 
 { TDeepBasePluginManager }
 
@@ -1352,9 +1007,7 @@ function TDeepBasePluginManager.LoadDllPluginInternal(const ADllPath: string;
   const APriorState: TPluginState; APersistEnabled: Boolean;
   AHonorDisabledSetting: Boolean; out AErrorMsg: string): Boolean;
 var
-  LReason: string;
   LCAbi: TCAbiPlugin;
-  LMetaBytes: TBytes;
   LInfo: TPluginInfo;
   LAdapter: IDeepBasePlugin;
   LEntry: TLoadedPlugin;
@@ -1362,9 +1015,6 @@ var
   LErrorID: TGUID;
   LErrorName: string;
   LErrorFatal: Boolean;
-  {$IFDEF MSWINDOWS}
-  LPinHandle: THandle;
-  {$ENDIF}
 begin
   Result := False;
   AErrorMsg := '';
@@ -1375,65 +1025,14 @@ begin
   LErrorName := ExtractFileName(ADllPath);
   LErrorFatal := False;
 
-  if not IsValidDllPluginPath(ADllPath) then
+  if not ProbePinnedCAbiDll(ADllPath, FPluginsDir, FDllTrustVerifier, True,
+    LCAbi, LInfo, AErrorMsg, LErrorFatal) then
   begin
-    AErrorMsg := 'Invalid DLL plugin path (potential path traversal): ' + ADllPath;
-    LErrorFatal := True;
     FirePluginError(LErrorID, LErrorName, AErrorMsg, LErrorFatal);
     Exit;
   end;
 
-  {$IFDEF MSWINDOWS}
-  LPinHandle := INVALID_HANDLE_VALUE;
-  if not OpenDllReadPinHandle(ADllPath, LPinHandle) then
-  begin
-    AErrorMsg := Format('Failed to open/pin DLL for trust verification (Win32 error %d): %s',
-      [GetLastError, ADllPath]);
-    LErrorFatal := True;
-    FirePluginError(LErrorID, LErrorName, AErrorMsg, LErrorFatal);
-    Exit;
-  end;
   try
-  {$ENDIF}
-    if not VerifyDllTrust(ADllPath, LReason) then
-    begin
-      AErrorMsg := LReason;
-      LErrorFatal := True;
-      FirePluginError(LErrorID, LErrorName, AErrorMsg, LErrorFatal);
-      Exit;
-    end;
-
-    try
-      LCAbi := TCAbiPlugin.Create(ADllPath);
-    except
-      on E: Exception do
-      begin
-        AErrorMsg := 'Failed to load C-ABI DLL plugin: ' + E.Message;
-        FirePluginError(LErrorID, LErrorName, AErrorMsg, False);
-        Exit;
-      end;
-    end;
-  {$IFDEF MSWINDOWS}
-  finally
-    if LPinHandle <> INVALID_HANDLE_VALUE then
-      CloseHandle(LPinHandle);
-  end;
-  {$ENDIF}
-
-  try
-    try
-      LMetaBytes := LCAbi.GetMetadata;
-    except
-      on E: Exception do
-      begin
-        AErrorMsg := 'Failed to read C-ABI plugin metadata: ' + E.Message;
-        Exit;
-      end;
-    end;
-
-    if not ParseCAbiMetadataToPluginInfo(LMetaBytes, ADllPath, LInfo, AErrorMsg) then
-      Exit;
-
     LErrorID := LInfo.ID;
     LErrorName := LInfo.Name;
 
@@ -1565,180 +1164,19 @@ begin
 end;
 
 procedure TDeepBasePluginManager.DiscoverAndLoadExternalDlls;
-type
-  TDllCandidate = record
-    DllPath: string;
-    Info: TPluginInfo;
-  end;
 var
-  LFiles: TArray<string>;
-  LDllPath, LReason, LMetaErr: string;
-  LCandidates: TList<TDllCandidate>;
-  LIdToIdx: TDictionary<TGUID, Integer>;
-  LAdj: TArray<TList<Integer>>;
-  LInDegree: TArray<Integer>;
-  LQueue: TList<Integer>;
-  LOrdered: TList<Integer>;
-  LCAbi: TCAbiPlugin;
-  LMetaBytes: TBytes;
-  LCand: TDllCandidate;
-  I, J, LDepIdx, LCur, LNext, LHead: Integer;
-  LDepID: TGUID;
+  LOrderedPaths: TArray<string>;
+  LDllPath: string;
 begin
-  if not TDirectory.Exists(FPluginsDir) then
-    Exit;
-
-  LFiles := TDirectory.GetFiles(FPluginsDir, '*.dll');
-  if Length(LFiles) = 0 then
-    Exit;
-  TArray.Sort<string>(LFiles);
-
-  LCandidates := TList<TDllCandidate>.Create;
-  LIdToIdx := TDictionary<TGUID, Integer>.Create;
-  LQueue := TList<Integer>.Create;
-  LOrdered := TList<Integer>.Create;
-  try
-    // Phase 1: Path + pinned trust verification BEFORE LoadLibrary, then probe metadata.
-    for LDllPath in LFiles do
+  DiscoverAndSortCAbiDlls(FPluginsDir, FDllTrustVerifier,
+    procedure(const APluginID: TGUID; const APluginName, AErrorMsg: string; AIsFatal: Boolean)
     begin
-      if not IsValidDllPluginPath(LDllPath) then
-      begin
-        FirePluginError(TGUID.Empty, ExtractFileName(LDllPath),
-          'Invalid DLL plugin path (potential path traversal): ' + LDllPath, True);
-        Continue;
-      end;
+      FirePluginError(APluginID, APluginName, AErrorMsg, AIsFatal);
+    end,
+    LOrderedPaths);
 
-      LCAbi := nil;
-      try
-        {$IFDEF MSWINDOWS}
-        var LPinHandle: THandle := INVALID_HANDLE_VALUE;
-        if not OpenDllReadPinHandle(LDllPath, LPinHandle) then
-        begin
-          FirePluginError(TGUID.Empty, ExtractFileName(LDllPath),
-            Format('Failed to open/pin DLL for trust verification (Win32 error %d): %s',
-              [GetLastError, LDllPath]), True);
-          Continue;
-        end;
-        try
-        {$ENDIF}
-          if not VerifyDllTrust(LDllPath, LReason) then
-          begin
-            FirePluginError(TGUID.Empty, ExtractFileName(LDllPath), LReason, True);
-            Continue;
-          end;
-          try
-            LCAbi := TCAbiPlugin.Create(LDllPath);
-          except
-            on E: Exception do
-            begin
-              FirePluginError(TGUID.Empty, ExtractFileName(LDllPath),
-                'Failed to probe C-ABI DLL plugin: ' + E.Message, False);
-              Continue;
-            end;
-          end;
-        {$IFDEF MSWINDOWS}
-        finally
-          if LPinHandle <> INVALID_HANDLE_VALUE then
-            CloseHandle(LPinHandle);
-        end;
-        {$ENDIF}
-
-        try
-          LMetaBytes := LCAbi.GetMetadata;
-        except
-          on E: Exception do
-          begin
-            FirePluginError(TGUID.Empty, ExtractFileName(LDllPath),
-              'Failed to probe C-ABI DLL plugin metadata: ' + E.Message, False);
-            Continue;
-          end;
-        end;
-
-        if not ParseCAbiMetadataToPluginInfo(LMetaBytes, LDllPath, LCand.Info, LMetaErr) then
-        begin
-          FirePluginError(TGUID.Empty, ExtractFileName(LDllPath), LMetaErr, False);
-          Continue;
-        end;
-      finally
-        FreeAndNil(LCAbi);
-      end;
-
-      if LIdToIdx.ContainsKey(LCand.Info.ID) then
-      begin
-        FirePluginError(LCand.Info.ID, LCand.Info.Name,
-          'Duplicate external DLL plugin ID discovered: ' + GUIDToString(LCand.Info.ID), False);
-        Continue;
-      end;
-
-      LCand.DllPath := LDllPath;
-      LIdToIdx.Add(LCand.Info.ID, LCandidates.Count);
-      LCandidates.Add(LCand);
-    end;
-
-    if LCandidates.Count = 0 then
-      Exit;
-
-    // Phase 2: Kahn topological sort on intra-batch dependencies + cycle detection.
-    SetLength(LAdj, LCandidates.Count);
-    SetLength(LInDegree, LCandidates.Count);
-    for I := 0 to LCandidates.Count - 1 do
-    begin
-      LAdj[I] := TList<Integer>.Create;
-      LInDegree[I] := 0;
-    end;
-    try
-      for I := 0 to LCandidates.Count - 1 do
-      begin
-        for LDepID in LCandidates[I].Info.Dependencies do
-        begin
-          if LDepID = LCandidates[I].Info.ID then
-            Inc(LInDegree[I]) // self-cycle
-          else if LIdToIdx.TryGetValue(LDepID, LDepIdx) then
-          begin
-            LAdj[LDepIdx].Add(I);
-            Inc(LInDegree[I]);
-          end;
-        end;
-      end;
-
-      for I := 0 to LCandidates.Count - 1 do
-        if LInDegree[I] = 0 then
-          LQueue.Add(I);
-
-      LHead := 0;
-      while LHead < LQueue.Count do
-      begin
-        LCur := LQueue[LHead];
-        Inc(LHead);
-        LOrdered.Add(LCur);
-        for J := 0 to LAdj[LCur].Count - 1 do
-        begin
-          LNext := LAdj[LCur][J];
-          Dec(LInDegree[LNext]);
-          if LInDegree[LNext] = 0 then
-            LQueue.Add(LNext);
-        end;
-      end;
-
-      // Load acyclic DLLs in dependency order.
-      for I := 0 to LOrdered.Count - 1 do
-        LoadDllPlugin(LCandidates[LOrdered[I]].DllPath);
-
-      // Report any cyclic / cycle-blocked candidates.
-      for I := 0 to LCandidates.Count - 1 do
-        if LInDegree[I] > 0 then
-          FirePluginError(LCandidates[I].Info.ID, LCandidates[I].Info.Name,
-            'Dependency cycle detected among external DLL plugins', False);
-    finally
-      for I := 0 to High(LAdj) do
-        LAdj[I].Free;
-    end;
-  finally
-    LOrdered.Free;
-    LQueue.Free;
-    LIdToIdx.Free;
-    LCandidates.Free;
-  end;
+  for LDllPath in LOrderedPaths do
+    LoadDllPlugin(LDllPath);
 end;
 
 function TDeepBasePluginManager.InvokePlugin(const PluginID: TGUID;
@@ -2381,7 +1819,8 @@ begin
   end;
 end;
 
-procedure TDeepBasePluginManager.NotifyLanguageChanged(const NewLanguage: string);
+procedure TDeepBasePluginManager.DispatchPluginEvent(const AEventName: string;
+  const ACallback: TProc<IDeepBasePluginEvents>);
 var
   Snapshot: TArray<TLoadedPluginData>;
   Item: TLoadedPluginData;
@@ -2396,120 +1835,50 @@ begin
       if Supports(Item.Plugin, IDeepBasePluginEvents, EventHandler) then
       begin
         try
-          EventHandler.OnLanguageChanged(NewLanguage);
+          ACallback(EventHandler);
         except
           on E: Exception do
             FirePluginError(Item.Info.ID, Item.Info.Name,
-              'OnLanguageChanged error: ' + E.Message, False);
+              AEventName + ' error: ' + E.Message, False);
         end;
       end;
     finally
       ReleasePluginCall(Item.Info.ID);
     end;
   end;
+end;
+
+procedure TDeepBasePluginManager.NotifyLanguageChanged(const NewLanguage: string);
+begin
+  DispatchPluginEvent('OnLanguageChanged',
+    procedure(EventHandler: IDeepBasePluginEvents)
+    begin
+      EventHandler.OnLanguageChanged(NewLanguage);
+    end);
 end;
 
 procedure TDeepBasePluginManager.NotifyThemeChanged(const NewTheme: string);
-var
-  Snapshot: TArray<TLoadedPluginData>;
-  Item: TLoadedPluginData;
-  EventHandler: IDeepBasePluginEvents;
 begin
-  Snapshot := SnapshotLoadedPlugins;
-  for Item in Snapshot do
-  begin
-    if not AcquirePluginCall(Item.Info.ID) then
-      Continue;
-    try
-      if Supports(Item.Plugin, IDeepBasePluginEvents, EventHandler) then
-      begin
-        try
-          EventHandler.OnThemeChanged(NewTheme);
-        except
-          on E: Exception do
-            FirePluginError(Item.Info.ID, Item.Info.Name,
-              'OnThemeChanged error: ' + E.Message, False);
-        end;
-      end;
-    finally
-      ReleasePluginCall(Item.Info.ID);
-    end;
-  end;
+  DispatchPluginEvent('OnThemeChanged',
+    procedure(EventHandler: IDeepBasePluginEvents)
+    begin
+      EventHandler.OnThemeChanged(NewTheme);
+    end);
 end;
 
 procedure TDeepBasePluginManager.NotifyConfigChanged(const Key, OldValue, NewValue: string);
-var
-  Snapshot: TArray<TLoadedPluginData>;
-  Item: TLoadedPluginData;
-  EventHandler: IDeepBasePluginEvents;
 begin
-  Snapshot := SnapshotLoadedPlugins;
-  for Item in Snapshot do
-  begin
-    if not AcquirePluginCall(Item.Info.ID) then
-      Continue;
-    try
-      if Supports(Item.Plugin, IDeepBasePluginEvents, EventHandler) then
-      begin
-        try
-          EventHandler.OnConfigChanged(Key, OldValue, NewValue);
-        except
-          on E: Exception do
-            FirePluginError(Item.Info.ID, Item.Info.Name,
-              'OnConfigChanged error: ' + E.Message, False);
-        end;
-      end;
-    finally
-      ReleasePluginCall(Item.Info.ID);
-    end;
-  end;
+  DispatchPluginEvent('OnConfigChanged',
+    procedure(EventHandler: IDeepBasePluginEvents)
+    begin
+      EventHandler.OnConfigChanged(Key, OldValue, NewValue);
+    end);
 end;
 
 function TDeepBasePluginManager.IsValidPluginPathWithExt(const Path,
   ExpectedExt: string): Boolean;
-var
-  CanonicalPath, PluginsCanonical, TailPath: string;
-  {$IFDEF MSWINDOWS}
-  FinalFile, FinalPluginsDir: string;
-  {$ENDIF}
 begin
-  try
-    if Trim(Path) = '' then
-      Exit(False);
-
-    CanonicalPath := TPath.GetFullPath(Path);
-    PluginsCanonical := ExcludeTrailingPathDelimiter(TPath.GetFullPath(FPluginsDir));
-
-    // Reject NTFS Alternate Data Streams (any ':' after drive prefix "C:").
-    if (Length(CanonicalPath) >= 2) and (CanonicalPath[2] = ':') then
-      TailPath := CanonicalPath.Substring(2)
-    else
-      TailPath := CanonicalPath;
-    if TailPath.Contains(':') then
-      Exit(False);
-
-    // Must be strictly inside PluginsCanonical (case-insensitive on Windows).
-    Result := CanonicalPath.StartsWith(PluginsCanonical + TPath.DirectorySeparatorChar, True);
-
-    // Extension check on canonicalized path.
-    if Result then
-      Result := SameText(TPath.GetExtension(CanonicalPath), ExpectedExt);
-
-    {$IFDEF MSWINDOWS}
-    // Resolve symlinks / junctions when target exists so reparse points cannot escape FPluginsDir.
-    if Result and FileExists(CanonicalPath) then
-    begin
-      if (not ResolveFinalWinPath(PluginsCanonical, FinalPluginsDir)) or
-         (not ResolveFinalWinPath(CanonicalPath, FinalFile)) then
-        Exit(False);
-      Result := FinalFile.StartsWith(FinalPluginsDir + TPath.DirectorySeparatorChar, True) and
-                SameText(TPath.GetExtension(FinalFile), ExpectedExt);
-    end;
-    {$ENDIF}
-  except
-    on E: Exception do
-      Result := False;
-  end;
+  Result := IsValidPluginPathWithinDir(Path, FPluginsDir, ExpectedExt);
 end;
 
 function TDeepBasePluginManager.IsValidPluginPath(const Path: string): Boolean;
@@ -2517,98 +1886,10 @@ begin
   Result := IsValidPluginPathWithExt(Path, '.bpl');
 end;
 
-function TDeepBasePluginManager.IsValidDllPluginPath(const Path: string): Boolean;
-begin
-  Result := IsValidPluginPathWithExt(Path, '.dll');
-end;
-
-function TDeepBasePluginManager.VerifyDllTrust(const Path: string;
-  out AReason: string): Boolean;
-var
-  LVerifier: IDeepBaseDllTrustVerifier;
-  LManifestReason: string;
-  LTrustStatus: Longint;
-begin
-  Result := False;
-  AReason := '';
-  LManifestReason := '';
-
-  // When host injects a pinned DllTrustVerifier (e.g. RSA-2048 signed manifest
-  // + SHA-256 + anti-rollback + expiry), it is authoritative: do NOT fall back
-  // to unpinned WinVerifyTrust on rejection.
-  LVerifier := FDllTrustVerifier;
-  if LVerifier <> nil then
-  begin
-    if LVerifier.VerifyDllTrust(Path, LManifestReason) then
-      Exit(True);
-    AReason := Format('DLL trust verification failed (%s): %s', [LManifestReason, Path]);
-    Exit(False);
-  end;
-
-  LTrustStatus := 0;
-  if VerifyPluginSignature(Path, LTrustStatus) then
-    Exit(True);
-
-  AReason := Format('DLL trust verification failed (no manifest verifier; WinVerifyTrust: 0x%.8x): %s',
-    [Cardinal(LTrustStatus), Path]);
-end;
-
 function TDeepBasePluginManager.VerifyPluginSignature(const Path: string;
   out ATrustStatus: Longint): Boolean;
-{$IFDEF MSWINDOWS}
-var
-  FileInfo: WINTRUST_FILE_INFO;
-  TrustData: WINTRUST_DATA;
-  ActionId: TGUID;
-  // R7-P4: the path buffer must outlive both WinVerifyTrust calls.
-  // PWideChar(WideString(Path)) took the address of a statement temporary
-  // that the compiler frees immediately (use-after-free -> AV in wintrust).
-  LPathW: WideString;
 begin
-  ATrustStatus := 0;
-  if not FileExists(Path) then
-  begin
-    ATrustStatus := Longint($80070002); // ERROR_FILE_NOT_FOUND as HRESULT-ish
-    Exit(False);
-  end;
-
-  LPathW := WideString(Path);
-  FillChar(FileInfo, SizeOf(FileInfo), 0);
-  FileInfo.cbStruct := SizeOf(FileInfo);
-  FileInfo.pcwszFilePath := PWideChar(LPathW);
-
-  FillChar(TrustData, SizeOf(TrustData), 0);
-  TrustData.cbStruct := SizeOf(TrustData);
-  TrustData.dwUIChoice := WTD_UI_NONE;
-  TrustData.fdwRevocationChecks := WTD_REVOKE_NONE;
-  TrustData.dwUnionChoice := WTD_CHOICE_FILE;
-  TrustData.pFile := @FileInfo;
-  TrustData.dwStateAction := WTD_STATEACTION_VERIFY;
-  // BIZ-R3-018: avoid blocking CRL/OCSP network fetches on the calling thread.
-  TrustData.dwProvFlags := WTD_CACHE_ONLY_URL_RETRIEVAL;
-
-  ActionId := WINTRUST_ACTION_GENERIC_VERIFY_V2;
-  ATrustStatus := WinVerifyTrust(INVALID_HANDLE_VALUE, @ActionId, @TrustData);
-
-  // Close state handle
-  TrustData.dwStateAction := WTD_STATEACTION_CLOSE;
-  WinVerifyTrust(INVALID_HANDLE_VALUE, @ActionId, @TrustData);
-
-  Result := (ATrustStatus = 0);
-  if not Result then
-  begin
-    if DeepBase.Logging.Logger <> nil then
-      DeepBase.Logging.Logger.Warn(Format('Plugin signature verification failed (0x%.8x): %s',
-        [Cardinal(ATrustStatus), Path]), 'Plugin');
-  end;
+  Result := VerifyPluginSignatureAgainstWintrust(Path, ATrustStatus);
 end;
-{$ELSE}
-begin
-  ATrustStatus := Longint($80092026);
-  if DeepBase.Logging.Logger <> nil then
-    DeepBase.Logging.Logger.Warn('Plugin signature verification not available on this platform (fail-closed): ' + Path, 'Plugin');
-  Result := False;
-end;
-{$ENDIF}
 
 end.
