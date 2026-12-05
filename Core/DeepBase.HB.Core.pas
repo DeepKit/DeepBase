@@ -257,6 +257,7 @@ type
     class var FListeners: TList<TNotifyEvent>;
     class var FListenerSet: TDictionary<TNotifyEvent, Boolean>;
     class var FSettingsBridge: TObject;
+    class var FSettingsBridgeIntf: IHbThemeSettingsBridge;
     class var FCachedDefaultFontFamily: string;
     /// 令牌代次：任何会影响已缓存 GDI/画刷/字体令牌的变更都会递增它。
     /// 缓存方以 (TokenRevision, PPI) 为键，而不是挑几个颜色字段做特例比较。
@@ -333,6 +334,10 @@ type
     class procedure RegisterThemePair(const ALightThemeId, ADarkThemeId: string); static;
     class function PairedThemeId(const AThemeId: string): string; static;
     class function ApplySystemDarkPreference(AIsSystemDark: Boolean): Boolean; static;
+    /// <summary>
+    /// 挂接主题持久化桥接对象（实现 IHbThemeSettingsBridge）。
+    /// 若传入非引用计数对象（如 TNoRefCountObject/普通 TObject），调用方必须在释放该对象前调用 AttachSettings(nil) 解除挂接，避免悬空指针；传入引用计数对象时由接口字段持有生命周期。
+    /// </summary>
     class procedure AttachSettings(ASettings: TObject); static;
     class procedure ResetToDefaultForTest; static;
   end;
@@ -508,22 +513,22 @@ class function THbTokens.DefaultIOSLight: THbTokens;
 begin
   Result := Default(THbTokens);
 
-  // Surface Group (Apple HIG iOS Light Mode)
+  // Surface Group (WO-20261205-015 P0-1 Apple HIG iOS Light Mode)
   Result.Surface      := $FFFFFFFF;
   Result.SurfaceAlt   := $FFF2F2F7;
-  Result.Border       := $FFC6C6C8;
-  Result.Soft         := $FFE5F1FF;
-  Result.Sunken       := $FFE5E5EA;
-  Result.Elevation1   := $0D000000;
-  Result.Elevation2   := $1A000000;
-  Result.Elevation3   := $26000000;
+  Result.Border       := $FFD1D1D6;
+  Result.Soft         := $FFE5E5EA;
+  Result.Sunken       := $FFEBEBF0;
+  Result.Elevation1   := $14000000;
+  Result.Elevation2   := $1F000000;
+  Result.Elevation3   := $2E000000;
   Result.SurfaceQuiet := $FFFFFFFF;
 
-  // Choice Group
+  // Choice Group (沿用现有 10 套缺省派生基准)
   Result.ChoiceOption      := $FFF2F2F7;
-  Result.ChoiceRegenerate  := $FF5856D6;
-  Result.ChoiceInput       := $FF007AFF;
-  Result.ChoiceBack        := $FF6C6C70;
+  Result.ChoiceRegenerate  := $FF6366F1;
+  Result.ChoiceInput       := $FF0284C7;
+  Result.ChoiceBack        := $FF78716C;
   Result.ChoiceRecommended := $FF007AFF;
 
   // Ink Group
@@ -533,33 +538,33 @@ begin
 
   // Brand Group
   Result.Primary        := $FF007AFF;
-  Result.PrimaryHover   := $FF0051D5;
-  Result.PrimaryPressed := $FF0040B0;
+  Result.PrimaryHover   := $FF0066D6;
+  Result.PrimaryPressed := $FF0055B3;
   Result.OnPrimary      := $FFFFFFFF;
-  Result.HeroGradFrom   := $FF007AFF;
-  Result.HeroGradTo     := $FF5AC8FA;
-  Result.FocusRing      := $FF0051D5;
+  Result.HeroGradFrom   := $FF5856D6;
+  Result.HeroGradTo     := $FF007AFF;
+  Result.FocusRing      := $FF007AFF;
 
   // Status Group
   Result.Success        := $FF34C759;
-  Result.SuccessSoft    := $FFEAFBF0;
+  Result.SuccessSoft    := $FFE8F9ED;
   Result.Warning        := $FFFF9500;
-  Result.WarningSoft    := $FFFFF4E5;
+  Result.WarningSoft    := $FFFFF3E0;
   Result.Danger         := $FFFF3B30;
   Result.DangerSoft     := $FFFFEBEA;
   Result.Info           := $FF007AFF;
   Result.InfoSoft       := $FFE5F1FF;
-  Result.Change         := $FF30B0C7;
-  Result.ChangeSoft     := $FFE8F7FA;
-  Result.Notice         := $FF5856D6;
-  Result.NoticeSoft     := $FFEEEEFC;
-  Result.Unresolved     := $FFFF9500;
-  Result.UnresolvedSoft := $FFFFF4E5;
+  Result.Change         := $FF0F766E;
+  Result.ChangeSoft     := $FFF0FDFA;
+  Result.Notice         := $FF4F46E5;
+  Result.NoticeSoft     := $FFEEF2FF;
+  Result.Unresolved     := $FFD97706;
+  Result.UnresolvedSoft := $FFFEF9C3;
 
   // Shape Group
-  Result.RadiusS     := 6.0;
-  Result.RadiusM     := 10.0;
-  Result.RadiusL     := 16.0;
+  Result.RadiusS     := 8.0;
+  Result.RadiusM     := 12.0;
+  Result.RadiusL     := 20.0;
   Result.PillRatio   := 0.5;
   Result.BorderWidth := 1.0;
 
@@ -571,33 +576,33 @@ begin
     'Segoe UI'
   ]);
   Result.SizeXS     := 11.0;
-  Result.SizeS      := 12.5;
-  Result.SizeM      := 14.0;
+  Result.SizeS      := 12.0;
+  Result.SizeM      := 13.0;
   Result.SizeL      := 17.0;
   Result.SizeXL     := 22.0;
   Result.SizeXXL    := 34.0;
-  Result.WeightBold := 600;
+  Result.WeightBold := 700;
 
-  // Space Group
+  // Space Group (沿用现有 10 套基准)
   Result.SpaceXS := 4.0;
   Result.SpaceS  := 8.0;
-  Result.SpaceM  := 16.0;
-  Result.SpaceL  := 24.0;
+  Result.SpaceM  := 14.0;
+  Result.SpaceL  := 22.0;
   Result.SpaceXL := 32.0;
 
   // Motion Group
   Result.DurFast  := 120;
-  Result.DurNorm  := 220;
+  Result.DurNorm  := 200;
   Result.DurSlow  := 320;
   Result.EaseMode := emEaseOut;
 
-  // Level / Depth Group
-  Result.Level0 := $FFC6C6C8;
-  Result.Level1 := $FF007AFF;
-  Result.Level2 := $FF5856D6;
-  Result.Level3 := $FFAF52DE;
-  Result.Level4 := $FFFF9500;
-  Result.Level5 := $FFFF2D55;
+  // Level / Depth Group (沿用现有 10 套基准)
+  Result.Level0 := $FFD97706;
+  Result.Level1 := $FF4F46E5;
+  Result.Level2 := $FF0D9488;
+  Result.Level3 := $FFEA580C;
+  Result.Level4 := $FF9333EA;
+  Result.Level5 := $FF64748B;
 
   // Density Group
   Result.RowHeightScale := 1.0;
@@ -788,6 +793,7 @@ begin
   FCurrentDensity := hdComfortable;
   FGranularity := gMedium;
   FSettingsBridge := nil;
+  FSettingsBridgeIntf := nil;
   FHasExplicitTheme := False;
   FApplyingFromSettingsBridge := False;
   FApplyingSystemPreference := False;
@@ -798,6 +804,8 @@ end;
 
 class destructor THbTheme.Destroy;
 begin
+  FSettingsBridgeIntf := nil;
+  FSettingsBridge := nil;
   FThemePairs.Free;
   FListenerSet.Free;
   FListeners.Free;
@@ -867,13 +875,12 @@ end;
 class procedure THbTheme.EnsureInitialized;
 var
   Def: THbThemeDefinition;
-  Bridge: IHbThemeSettingsBridge;
   SavedId: string;
 begin
   if FRegistry.Count = 0 then
   begin
     Def.Meta.Id := HB_DEFAULT_THEME_ID;
-    Def.Meta.Name := 'iOS 浅色';
+    Def.Meta.Name := 'iOS·浅';
     Def.Meta.NameEn := 'iOS Light';
     Def.Meta.Description := 'Apple Human Interface Guidelines Light Mode';
     Def.Meta.InheritsId := '';
@@ -883,10 +890,9 @@ begin
     FRegistry.AddOrSetValue(Def.Meta.Id, Def);
   end;
 
-  if (not FHasExplicitTheme) and Assigned(FSettingsBridge) and
-     Supports(FSettingsBridge, IHbThemeSettingsBridge, Bridge) then
+  if (not FHasExplicitTheme) and Assigned(FSettingsBridgeIntf) then
   begin
-    SavedId := Trim(Bridge.LoadThemeId);
+    SavedId := Trim(FSettingsBridgeIntf.LoadThemeId);
     if (SavedId <> '') and FRegistry.ContainsKey(SavedId) then
       FCurrentThemeId := SavedId;
   end;
@@ -1206,16 +1212,14 @@ end;
 
 class procedure THbTheme.RegisterTheme(const ADef: THbThemeDefinition);
 var
-  Bridge: IHbThemeSettingsBridge;
   SavedId: string;
 begin
   FLock.Enter;
   try
     FRegistry.AddOrSetValue(ADef.Meta.Id, ADef);
-    if (not FHasExplicitTheme) and Assigned(FSettingsBridge) and
-       Supports(FSettingsBridge, IHbThemeSettingsBridge, Bridge) then
+    if (not FHasExplicitTheme) and Assigned(FSettingsBridgeIntf) then
     begin
-      SavedId := Trim(Bridge.LoadThemeId);
+      SavedId := Trim(FSettingsBridgeIntf.LoadThemeId);
       if (SavedId <> '') and SameText(SavedId, ADef.Meta.Id) then
         FCurrentThemeId := ADef.Meta.Id;
     end;
@@ -1401,9 +1405,8 @@ begin
       AppliedId := AThemeId;
       if AMarkExplicit then
         FHasExplicitTheme := True;
-      if ASaveToSettings and (not FApplyingFromSettingsBridge) and
-         Assigned(FSettingsBridge) then
-        Supports(FSettingsBridge, IHbThemeSettingsBridge, Bridge);
+      if ASaveToSettings and (not FApplyingFromSettingsBridge) then
+        Bridge := FSettingsBridgeIntf;
     end;
     FCurrentDensity := ADensity;
   finally
@@ -1858,10 +1861,13 @@ begin
   try
     EnsureInitialized;
     FSettingsBridge := ASettings;
+    FSettingsBridgeIntf := nil;
+    if Assigned(ASettings) and Supports(ASettings, IHbThemeSettingsBridge, Bridge) then
+      FSettingsBridgeIntf := Bridge;
     Density := FCurrentDensity;
-    if Assigned(FSettingsBridge) and Supports(FSettingsBridge, IHbThemeSettingsBridge, Bridge) then
+    if Assigned(FSettingsBridgeIntf) then
     begin
-      SavedId := Trim(Bridge.LoadThemeId);
+      SavedId := Trim(FSettingsBridgeIntf.LoadThemeId);
       if (SavedId <> '') and FRegistry.ContainsKey(SavedId) then
         NeedApplySaved := not SameText(FCurrentThemeId, SavedId)
       else if (SavedId = '') and (not FHasExplicitTheme) and (not SameText(FCurrentThemeId, HB_DEFAULT_THEME_ID)) then
@@ -1898,6 +1904,7 @@ begin
   FLock.Enter;
   try
     EnsureInitialized;
+    FSettingsBridgeIntf := nil;
     FSettingsBridge := nil;
     FHasExplicitTheme := False;
     FCurrentThemeId := HB_DEFAULT_THEME_ID;

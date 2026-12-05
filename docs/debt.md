@@ -329,4 +329,22 @@
 - **范围**：按 WO-20261204-DOCK 明确排除本单直接修改 FMX 实现，避免跨框架双线回归；若后续跨平台产品需要 FMX 停靠工作台，应另开 FMX Dock 对齐工单。
 - **状态**：OPEN（WO-20261204-DOCK 范围外登记）。
 
+## DEBT-20261205-015-01 `Core/DeepBase.HB.Core.pas` 接近 2000 行结构审查红线
+
+- **对象**：`Core/DeepBase.HB.Core.pas`（当前 ~1990 行；注：AGENTS 放宽 Delphi 上限至 3000 行，但仍建议按领域拆分）。
+- **现象**：承载令牌结构 `THbTokens`、JSON 解析/继承引擎、主题注册与监听订阅、`IHbThemeSettingsBridge`、`DefaultWarmGold` / `DefaultIOSLight` 以及配色工具函数，单一单元职责已偏重。
+- **建议**：后续再扩展主题服务（如多租户主题同步、持久化策略）时，将静态内建令牌基线或持久化适配器拆分至独立 `DeepBase.HB.Theme.*` 单元。
+- **状态**：OPEN（WO-20261205-015 P2 登记）。
+
+## DEBT-20261205-015-02 HB 控件与展厅在 `ios-light` / `ios-dark` 实屏走查深色/对比度 P1 遗留项
+
+- **发现**：WO-20261205-015 通过 `hbtheme_gallery` 采集并走查 `ios-light` / `ios-dark` 全 16 页实屏截图。
+- **现象清单**：
+  1. `Tools/Gallery/Gallery.MainForm.pas` 顶栏背景与原生 `TComboBox` 在 `ios-dark` 下仍为浅灰固定样式。
+  2. `VCL/DeepBase.VCL.HB.AI.pas`（`THbAIConsole`）输入区与草稿记事区混用原生 Win32 边框与经典滚动条，深色模式呈纯黑底白框。
+  3. `ios-dark` 下部分内凹容器消费 `surface.sunken`（`#000000`）时缺少微弱内框边框或对比度层级（含 `THbDataGrid` 尾行空白区、`THbWaterfall` 展开详情、`THbSummaryBar` Step 2、`THbCommandPalette` 搜索框、`THbStreamBlock`），另部分 `Soft`（`#3A3A3C`）底配 `#0A84FF` 蓝字对比度仅 ~3.1:1。
+  4. `VCL/DeepBase.VCL.HB.Cards.pas` Hero 卡片 `6,580` 大字上方存在一条细水平线痕迹；`VCL/DeepBase.VCL.HB.PageControl.pas`（`06_cat_shell.png`）蓝色计数徽章（`4`/`12`）与页签末尾文字重叠；`THbCheckBox`（`02_cat_inputs.png`）长标签末字截断、`THbDataGrid` 长字段折行、`THbChoiceDeck` 选项 `9/0` 副标题间距略紧。
+- **范围**：属既有控件与展厅适配问题，保持调色板严格遵循工单色表，不在主题单越界修改全部 VCL 控件；后续可开 P1 控件深色精修工单统一收口。
+- **状态**：OPEN（WO-20261205-015 P2 登记）。
+
 

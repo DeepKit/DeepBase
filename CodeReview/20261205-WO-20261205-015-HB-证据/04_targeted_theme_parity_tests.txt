@@ -8,7 +8,7 @@ Platform: Win64
 CI Mode: False
 Skip Compile: False
 No Rebuild: False
-Run Filter: Test.DeepBase.VCL.HB.Theme,Test.DeepBase.HB.DualParity,Test.DeepBase.HB.DeepRW
+Run Filter: Test.DeepBase.VCL.HB.Theme,Test.DeepBase.HB.DualParity
 Output: D:\_Progs\02Business\DeepBase\TestResults
 DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
 
@@ -19,7 +19,7 @@ DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
 R7P4Probe fixture gate: rebuilding and comparing CODE/.text...
 committed=D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl size=45056
 rebuilt=D:\_Progs\02Business\DeepBase\.tmp\r7p4\bpl\R7P4Probe.bpl size=45056
-timedate committed=1796372629 rebuilt=1796445155
+timedate committed=1796372629 rebuilt=1796450701
 code_sections=['.text'] match=True
 timestamp_normalized_full_match=False
   section .bss: same=True {'same': True, 'rawsize_a': 0, 'rawsize_b': 0, 'sha256_a': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'sha256_b': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
@@ -29,7 +29,7 @@ timestamp_normalized_full_match=False
   section .pdata: same=True {'same': True, 'rawsize_a': 1024, 'rawsize_b': 1024, 'sha256_a': '12964b99e0d465cc01cd17df24c648bf4562405dbe70417d398fd12b2d91d1af', 'sha256_b': '12964b99e0d465cc01cd17df24c648bf4562405dbe70417d398fd12b2d91d1af'}
   section .rdata: same=True {'same': True, 'rawsize_a': 512, 'rawsize_b': 512, 'sha256_a': '1c446f1ac9f310bc7365c3cc10172728ccb5c82d3485cd669d27faa0ae146533', 'sha256_b': '1c446f1ac9f310bc7365c3cc10172728ccb5c82d3485cd669d27faa0ae146533'}
   section .reloc: same=True {'same': True, 'rawsize_a': 1536, 'rawsize_b': 1536, 'sha256_a': 'fd5cf119cf94b87da436e3f1cfe5a162cfa4bd176334561a1949ff76cb9100eb', 'sha256_b': 'fd5cf119cf94b87da436e3f1cfe5a162cfa4bd176334561a1949ff76cb9100eb'}
-  section .rsrc: same=False {'same': False, 'rawsize_a': 512, 'rawsize_b': 512, 'sha256_a': '91158d4f7e2b1e86886e1cc9267654871d6358fd97d4b87452785ec554df5a4a', 'sha256_b': '67471c35b285e318f5f245f6a4679bfd57326e7a45ba294698132d4830369493'}
+  section .rsrc: same=False {'same': False, 'rawsize_a': 512, 'rawsize_b': 512, 'sha256_a': '91158d4f7e2b1e86886e1cc9267654871d6358fd97d4b87452785ec554df5a4a', 'sha256_b': '69b43a668b35ec3d4aeca8d3fcdac63e68b2a1e4bc22d40badeaa7c4f37f083c'}
   section .text: same=True {'same': True, 'rawsize_a': 23040, 'rawsize_b': 23040, 'sha256_a': 'a2215997a881f636f00292f7ad60edaaa4419350cebf2422c62718b2e43ba8ec', 'sha256_b': 'a2215997a881f636f00292f7ad60edaaa4419350cebf2422c62718b2e43ba8ec'}
 RESULT OK
 R7P4Probe fixture gate: PASSED
@@ -335,13 +335,13 @@ D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.TestHelper.FireDA
 D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.TestHelper.FireDAC.pas(96) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
 D:\_Progs\02Business\DeepBase\Features\DeepBase.Speech.TTS.Edge.pas(200) Hint: H2164 Variable 'All' is declared but never used in 'TEdgeTTSBackend.SupportedVoices'
 D:\_Progs\02Business\DeepBase\ThirdParty\Social\DeepBase.Social.QQ.pas(198) Hint: H2077 Value assigned to 'TQQClient.ParseCallbackJson' never used
-477870 lines, 41.53 seconds, 42572436 bytes code, 5273192 bytes data.
+477864 lines, 41.17 seconds, 42571412 bytes code, 5273200 bytes data.
 SUCCESS: Unit Tests compiled
 
 Running Unit Tests...
 ----------------------------------------------
-Multi-fixture filter detected (3 fixtures); running each fixture in an isolated process to avoid DUnitX multi-run AV.
-[1/3] Fixture: Test.DeepBase.VCL.HB.Theme
+Multi-fixture filter detected (2 fixtures); running each fixture in an isolated process to avoid DUnitX multi-run AV.
+[1/2] Fixture: Test.DeepBase.VCL.HB.Theme
 
 Running Unit Tests [Test.DeepBase.VCL.HB.Theme]...
 ----------------------------------------------
@@ -364,7 +364,7 @@ Tests Failed  : 0
 Tests Errored : 0
 
 SUCCESS: All Unit Tests [Test.DeepBase.VCL.HB.Theme] tests passed (Total: 14, Passed: 14, Skipped: 0)
-[2/3] Fixture: Test.DeepBase.HB.DualParity
+[2/2] Fixture: Test.DeepBase.HB.DualParity
 
 Running Unit Tests [Test.DeepBase.HB.DualParity]...
 ----------------------------------------------
@@ -387,35 +387,12 @@ Tests Failed  : 0
 Tests Errored : 0
 
 SUCCESS: All Unit Tests [Test.DeepBase.HB.DualParity] tests passed (Total: 7, Passed: 7, Skipped: 0)
-[3/3] Fixture: Test.DeepBase.HB.DeepRW
-
-Running Unit Tests [Test.DeepBase.HB.DeepRW]...
-----------------------------------------------
-Test process timeout: 600000 ms (10.0 min)
-**********************************************************************
-*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
-*                                                                    *
-*        License - http://www.apache.org/licenses/LICENSE-2.0        *
-**********************************************************************
-
-DUnitX - [DeepBaseTests.exe] - Starting Tests.
-
-........................
-
-Tests Found   : 12
-Tests Ignored : 0
-Tests Passed  : 12
-Tests Leaked  : 0
-Tests Failed  : 0
-Tests Errored : 0
-
-SUCCESS: All Unit Tests [Test.DeepBase.HB.DeepRW] tests passed (Total: 12, Passed: 12, Skipped: 0)
-SUCCESS: All Unit Tests multi-fixture tests passed (Fixtures: 3, Total: 33, Passed: 33, Skipped: 0)
+SUCCESS: All Unit Tests multi-fixture tests passed (Fixtures: 2, Total: 21, Passed: 21, Skipped: 0)
 
 ==============================================
            Final Summary
 ==============================================
-Unit Tests:        PASSED (Passed: 33, Skipped: 0, Total: 33)
+Unit Tests:        PASSED (Passed: 21, Skipped: 0, Total: 21)
 ==============================================
 
 All tests passed!

@@ -179,18 +179,41 @@ begin
   Assert.IsFalse(LightDef.Meta.IsDark, 'ios-light should be light');
   Assert.IsTrue(DarkDef.Meta.IsDark, 'ios-dark should be dark');
   Assert.AreEqual('ios-light', DarkDef.Meta.InheritsId);
+  Assert.AreEqual('iOS·浅', LightDef.Meta.Name);
+  Assert.AreEqual('iOS·深', DarkDef.Meta.Name);
 
   Assert.AreEqual(TAlphaColor($FFFFFFFF), LightDef.Tokens.Surface);
+  Assert.AreEqual(TAlphaColor($FFD1D1D6), LightDef.Tokens.Border);
+  Assert.AreEqual(TAlphaColor($FFE5E5EA), LightDef.Tokens.Soft);
+  Assert.AreEqual(TAlphaColor($FFEBEBF0), LightDef.Tokens.Sunken);
   Assert.AreEqual(TAlphaColor($FF007AFF), LightDef.Tokens.Primary);
+  Assert.AreEqual(TAlphaColor($FF0066D6), LightDef.Tokens.PrimaryHover);
+  Assert.AreEqual(TAlphaColor($FF0055B3), LightDef.Tokens.PrimaryPressed);
+  Assert.AreEqual(TAlphaColor($FF5856D6), LightDef.Tokens.HeroGradFrom);
+  Assert.AreEqual(TAlphaColor($FF007AFF), LightDef.Tokens.HeroGradTo);
+  Assert.AreEqual(TAlphaColor($FF007AFF), LightDef.Tokens.FocusRing);
   Assert.AreEqual(TAlphaColor($FF6C6C70), LightDef.Tokens.InkMuted);
 
   Assert.AreEqual(TAlphaColor($FF1C1C1E), DarkDef.Tokens.Surface);
+  Assert.AreEqual(TAlphaColor($FF38383A), DarkDef.Tokens.Border);
+  Assert.AreEqual(TAlphaColor($FF3A3A3C), DarkDef.Tokens.Soft);
   Assert.AreEqual(TAlphaColor($FF0A84FF), DarkDef.Tokens.Primary);
+  Assert.AreEqual(TAlphaColor($FF0071E3), DarkDef.Tokens.PrimaryPressed);
+  Assert.AreEqual(TAlphaColor($FF5E5CE6), DarkDef.Tokens.HeroGradFrom);
+  Assert.AreEqual(TAlphaColor($FF0A84FF), DarkDef.Tokens.HeroGradTo);
+  Assert.AreEqual(TAlphaColor($FF0A84FF), DarkDef.Tokens.FocusRing);
   Assert.AreEqual(TAlphaColor($FFAEAEB2), DarkDef.Tokens.InkMuted);
 
-  // Inherited typography, shape and spacing
+  // Shape, typography, space, motion strictly match WO-20261205-015 P0-1 and inherit cleanly
+  Assert.AreEqual(Single(8.0), LightDef.Tokens.RadiusS, 0.001);
+  Assert.AreEqual(Single(12.0), LightDef.Tokens.RadiusM, 0.001);
+  Assert.AreEqual(Single(20.0), LightDef.Tokens.RadiusL, 0.001);
+  Assert.AreEqual(Single(12.0), LightDef.Tokens.SizeS, 0.001);
+  Assert.AreEqual(Single(13.0), LightDef.Tokens.SizeM, 0.001);
+  Assert.AreEqual(Integer(200), LightDef.Tokens.DurNorm);
   Assert.AreEqual(LightDef.Tokens.FontFamily, DarkDef.Tokens.FontFamily);
   Assert.AreEqual(LightDef.Tokens.RadiusM, DarkDef.Tokens.RadiusM, 0.001);
+  Assert.AreEqual(LightDef.Tokens.SizeM, DarkDef.Tokens.SizeM, 0.001);
   Assert.AreEqual(LightDef.Tokens.SpaceM, DarkDef.Tokens.SpaceM, 0.001);
   Assert.AreEqual(LightDef.Tokens.WeightBold, DarkDef.Tokens.WeightBold);
 end;
@@ -212,8 +235,20 @@ begin
 
   IosTokens := THbTokens.DefaultIOSLight;
   Assert.AreEqual(TAlphaColor($FFFFFFFF), IosTokens.Surface);
+  Assert.AreEqual(TAlphaColor($FFE5E5EA), IosTokens.Soft);
+  Assert.AreEqual(TAlphaColor($FFD1D1D6), IosTokens.Border);
   Assert.AreEqual(TAlphaColor($FF007AFF), IosTokens.Primary);
+  Assert.AreEqual(TAlphaColor($FF0066D6), IosTokens.PrimaryHover);
+  Assert.AreEqual(TAlphaColor($FF0055B3), IosTokens.PrimaryPressed);
+  Assert.AreEqual(TAlphaColor($FF5856D6), IosTokens.HeroGradFrom);
+  Assert.AreEqual(TAlphaColor($FF007AFF), IosTokens.HeroGradTo);
+  Assert.AreEqual(TAlphaColor($FF007AFF), IosTokens.FocusRing);
   Assert.AreEqual(TAlphaColor($FF6C6C70), IosTokens.InkMuted);
+  Assert.AreEqual(Single(8.0), IosTokens.RadiusS, 0.001);
+  Assert.AreEqual(Single(12.0), IosTokens.RadiusM, 0.001);
+  Assert.AreEqual(Single(20.0), IosTokens.RadiusL, 0.001);
+  Assert.AreEqual(Single(13.0), IosTokens.SizeM, 0.001);
+  Assert.AreEqual(Integer(200), IosTokens.DurNorm);
 end;
 
 procedure TTestHbTheme.Test_SavedSelection_Priority_Via_SettingsBridge;
