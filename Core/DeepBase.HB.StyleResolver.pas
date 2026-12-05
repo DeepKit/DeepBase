@@ -57,7 +57,7 @@ begin
       begin
         NormalBg := TAlphaColors.Null;
         HoverBg := ATokens.PrimaryHover;
-        NormalText := ATokens.Primary;
+        NormalText := HbEnsureContrastColor(ATokens.Primary, AParentBg, ATokens.Ink, 4.5);
         HoverText := ATokens.OnPrimary;
         NormalBorder := ATokens.Primary;
         HoverBorder := ATokens.PrimaryHover;
@@ -66,7 +66,7 @@ begin
       begin
         NormalBg := ATokens.Soft;
         HoverBg := ATokens.PrimaryHover;
-        NormalText := ATokens.Primary;
+        NormalText := HbEnsureContrastColor(ATokens.Primary, NormalBg, ATokens.Ink, 4.5);
         HoverText := ATokens.OnPrimary;
       end;
     hbkDanger:
@@ -80,7 +80,7 @@ begin
       begin
         NormalBg := ATokens.Soft;
         HoverBg := ATokens.PrimaryHover;
-        NormalText := ATokens.Primary;
+        NormalText := HbEnsureContrastColor(ATokens.Primary, NormalBg, ATokens.Ink, 4.5);
         HoverText := ATokens.OnPrimary;
         NormalBorder := ATokens.Primary;
         HoverBorder := ATokens.PrimaryHover;
@@ -214,7 +214,7 @@ begin
     btBrand:
       begin
         Result.BgColor := ATokens.Soft;
-        Result.TextColor := ATokens.Primary;
+        Result.TextColor := HbEnsureContrastColor(ATokens.Primary, Result.BgColor, ATokens.Ink, 4.5);
         Result.BorderColor := ATokens.Primary;
       end;
   else
@@ -224,6 +224,7 @@ begin
       Result.BorderColor := ATokens.Border;
     end;
   end;
+  Result.TextColor := HbEnsureContrastColor(Result.TextColor, Result.BgColor, ATokens.Ink, 4.5);
 end;
 
 end.

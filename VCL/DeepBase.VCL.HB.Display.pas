@@ -215,6 +215,7 @@ begin
       btUnresolved: begin BgColor := Tokens.UnresolvedSoft; TextColor := Tokens.Unresolved; end;
       else          begin BgColor := Tokens.SurfaceAlt; TextColor := Tokens.InkMuted; end;
     end;
+    TextColor := HbEnsureContrastColor(TextColor, BgColor, Tokens.Ink, 4.5);
 
     Path := CreateRoundRectPath(RectF, Radius);
     try

@@ -859,8 +859,18 @@ begin
   case FLayoutMode of
     clmDeck:
     begin
-      Y := HdrH + ScalePixels(6) + AIndex * (FItemHeight + FItemSpacing);
-      Result := Rect(ScalePixels(8), Y, Width - ScalePixels(8), Y + FItemHeight);
+      var AccY := HdrH + ScalePixels(6);
+      var J, RowHDeck: Integer;
+      for J := 0 to AIndex do
+      begin
+        RowHDeck := FItemHeight;
+        if FItems[J].Description <> '' then
+          RowHDeck := Max(FItemHeight, ScalePixels(52));
+        if J = AIndex then
+          Exit(Rect(ScalePixels(8), AccY, Width - ScalePixels(8), AccY + RowHDeck));
+        Inc(AccY, RowHDeck + FItemSpacing);
+      end;
+      Result := Rect(0, 0, 0, 0);
     end;
 
     clmRow:
@@ -1348,9 +1358,8 @@ begin
         end;
 
         // Key Badge [1..7, 8, 9, 0] or Checkbox badge in multi-choice
-        var BadgeTextColor := AccentColor;
-        if CalculateContrastRatio(BadgeTextColor, Tokens.Surface) < 4.2 then
-          BadgeTextColor := Tokens.Ink;
+        var BadgeBgEffective := BlendAlphaColor(Tokens.Surface, AccentColor, 35.0 / 255.0);
+        var BadgeTextColor := HbEnsureContrastColor(AccentColor, BadgeBgEffective, Tokens.Ink, 4.5);
 
         BadgeBox := MakeRect(ItemBox.X + ScaleDIP(8),
                              ItemBox.Y + (ItemBox.Height - ScaleDIP(26)) * 0.5,
@@ -1413,9 +1422,13 @@ begin
         var TextRect := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(4), TextRight, ItemBox.Height - ScaleDIP(8));
         if Item.Description <> '' then
         begin
-          var HalfH := (ItemBox.Height - ScaleDIP(8)) * 0.52;
-          var TitleR := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(4), TextRight, HalfH);
-          var DescR := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(4) + HalfH, TextRight, ItemBox.Height - ScaleDIP(8) - HalfH);
+          var PadTop := ScaleDIP(5.0);
+          var PadGap := ScaleDIP(3.0);
+          var InnerH := Max(ScaleDIP(26.0), ItemBox.Height - PadTop * 2.0);
+          var TitleH := (InnerH - PadGap) * 0.50;
+          var DescH := InnerH - PadGap - TitleH;
+          var TitleR := MakeRect(TextLeft, ItemBox.Y + PadTop, TextRight, TitleH);
+          var DescR := MakeRect(TextLeft, ItemBox.Y + PadTop + TitleH + PadGap, TextRight, DescH);
 
           Graphics.DrawString(PWideChar(Item.Text), Length(Item.Text), MainFont, TitleR, FormatLeft,
             THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink, Round(255 * DimAlphaFactor))));
@@ -1444,8 +1457,10 @@ begin
             end;
 
             RecStr := '推荐';
+            var RecBgEffective := BlendAlphaColor(Tokens.Surface, Tokens.ChoiceRecommended, 30.0 / 255.0);
+            var RecTextColor := HbEnsureContrastColor(Tokens.ChoiceRecommended, RecBgEffective, Tokens.Ink, 4.5);
             Graphics.DrawString(PWideChar(RecStr), Length(RecStr), BadgeFont, RecBadgeBox, FormatCenter,
-              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.ChoiceRecommended, Round(255 * DimAlphaFactor))));
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(RecTextColor, Round(255 * DimAlphaFactor))));
           finally
             RecBadgePath.Free;
           end;

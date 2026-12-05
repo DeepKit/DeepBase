@@ -556,11 +556,13 @@ begin
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+    Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
     if OnHeroCard then
     begin
-      // Align gradient coordinates with parent Hero card so THbStatBig blends seamlessly
+      // Align gradient identically to THbCard.Paint (ForwardDiagonal over parent rect)
+      // while preventing WrapModeTile from wrapping row Y=0 onto the opposite stop.
       GradBrush := TGPLinearGradientBrush.Create(
         MakeRect(-Single(Left), -Single(Top), Max(Single(1.0), Single(Parent.Width)), Max(Single(1.0), Single(Parent.Height))),
         ColorToARGB(Tokens.HeroGradFrom),
@@ -568,6 +570,7 @@ begin
         LinearGradientModeForwardDiagonal
       );
       try
+        GradBrush.SetWrapMode(WrapModeTileFlipXY);
         Graphics.FillRectangle(GradBrush, MakeRect(0.0, 0.0, Single(Width), Single(Height)));
       finally
         GradBrush.Free;
@@ -999,6 +1002,8 @@ begin
             end;
 
             var BadgeX := ContentX + DrawTitleW + ScaleDIP(8);
+            var EffectiveBadgeBg := BlendAlphaColor(Tokens.SurfaceAlt, BadgeBg, BadgeBgAlpha / 255.0);
+            BadgeAccent := HbEnsureContrastColor(BadgeAccent, EffectiveBadgeBg, Tokens.Ink, 4.5);
             var BadgeRect := MakeRect(BadgeX, TitleTop + (TitleH - BadgeH) * 0.5, BadgeW, BadgeH);
             var BadgePath := CreateRoundRectPath(BadgeRect, ScaleDIP(4));
             try
@@ -1292,9 +1297,9 @@ begin
               BtnPath.Free;
             end;
 
-            var TextCol := Tokens.Primary;
-            if FActionPressed or FActionHovered then
-              TextCol := Tokens.OnPrimary;
+            var TextCol := Tokens.OnPrimary;
+            if not (FActionPressed or FActionHovered) then
+              TextCol := HbEnsureContrastColor(Tokens.Primary, Tokens.Soft, Tokens.Ink, 4.5);
 
             Graphics.DrawString(FActionCaption, -1, BtnFont, BtnRect, StrFmt,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(TextCol)));

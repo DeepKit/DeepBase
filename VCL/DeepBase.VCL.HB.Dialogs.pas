@@ -406,7 +406,14 @@ begin
         // Step Badge Circle
         var BadgeD := ScaleDIP(24.0);
         var BadgeRect := MakeRect(ScaleDIP(14.0), (HeaderH - BadgeD) * 0.5, BadgeD, BadgeD);
-        Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(IndicatorColor, 56)), BadgeRect);
+        var BadgeFill := BlendAlphaColor(Tokens.SurfaceAlt, IndicatorColor, 0.22);
+        Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BadgeFill)), BadgeRect);
+        var BadgePen := TGPPen.Create(ColorToARGB(IndicatorColor, 180), 1.0);
+        try
+          Graphics.DrawEllipse(BadgePen, BadgeRect);
+        finally
+          BadgePen.Free;
+        end;
 
         StrFmt.SetAlignment(StringAlignmentCenter);
         var StepStr := IntToStr(FStepIndex);
@@ -479,6 +486,12 @@ begin
           DetailPath := CreateRoundRectPath(DetailRect, ScaleDIP(Tokens.RadiusS));
           try
             Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Sunken)), DetailPath);
+            var DetailPen := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
+            try
+              Graphics.DrawPath(DetailPen, DetailPath);
+            finally
+              DetailPen.Free;
+            end;
           finally
             DetailPath.Free;
           end;

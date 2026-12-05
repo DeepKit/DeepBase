@@ -55,14 +55,21 @@ type
 
     // Sub-controls
     FPnlTopToolbar: TPanel;
+    FPnlTopDivider: TPanel;
     FPnlSplitHost: TPanel;
     FPnlLeftMain: TPanel;
     FPnlRightAux: TPanel;
+    FPnlAuxDivider: TPanel;
+    FPnlScratchFrame: TPanel;
+    FPnlScratchInner: TPanel;
     FBtnModel: THbButton;
     FLblTokenStats: TLabel;
     FBtnToggleAux: THbButton;
     FScrollMain: TScrollBox;
     FPnlPromptBar: TPanel;
+    FPnlPromptDivider: TPanel;
+    FPnlPromptFrame: TPanel;
+    FPnlPromptInner: TPanel;
     FEdtPrompt: TEdit;
     FBtnSend: THbButton;
     FMmoScratchpad: TMemo;
@@ -163,6 +170,13 @@ begin
   FBtnToggleAux.OnClick := OnToggleAuxClick;
   FBtnToggleAux.Parent := FPnlTopToolbar;
 
+  FPnlTopDivider := TPanel.Create(FPnlTopToolbar);
+  FPnlTopDivider.Align := alBottom;
+  FPnlTopDivider.Height := 1;
+  FPnlTopDivider.BevelOuter := bvNone;
+  FPnlTopDivider.ParentBackground := False;
+  FPnlTopDivider.Parent := FPnlTopToolbar;
+
   // 2. Split Host Container
   FPnlSplitHost := TPanel.Create(Self);
   FPnlSplitHost.Align := alClient;
@@ -170,20 +184,47 @@ begin
   FPnlSplitHost.ParentBackground := False;
   FPnlSplitHost.Parent := Self;
 
-  // 3. Right Aux Drawer
+  // 3. Right Aux Drawer (border divider + dark borderless wrapped TMemo)
   FPnlRightAux := TPanel.Create(FPnlSplitHost);
   FPnlRightAux.Align := alRight;
   FPnlRightAux.Width := ScalePx(FAuxDrawerWidth);
   FPnlRightAux.BevelOuter := bvNone;
   FPnlRightAux.ParentBackground := False;
-  FPnlRightAux.Padding.SetBounds(ScalePx(6), ScalePx(6), ScalePx(6), ScalePx(6));
+  FPnlRightAux.Padding.SetBounds(ScalePx(8), ScalePx(8), ScalePx(8), ScalePx(8));
   FPnlRightAux.Parent := FPnlSplitHost;
 
-  FMmoScratchpad := TMemo.Create(FPnlRightAux);
+  FPnlAuxDivider := TPanel.Create(FPnlRightAux);
+  FPnlAuxDivider.Align := alLeft;
+  FPnlAuxDivider.Width := 1;
+  FPnlAuxDivider.BevelOuter := bvNone;
+  FPnlAuxDivider.ParentBackground := False;
+  FPnlAuxDivider.Parent := FPnlRightAux;
+
+  FPnlScratchFrame := TPanel.Create(FPnlRightAux);
+  FPnlScratchFrame.Align := alClient;
+  FPnlScratchFrame.AlignWithMargins := True;
+  FPnlScratchFrame.Margins.SetBounds(ScalePx(8), 0, 0, 0);
+  FPnlScratchFrame.BevelOuter := bvNone;
+  FPnlScratchFrame.ParentBackground := False;
+  FPnlScratchFrame.Padding.SetBounds(1, 1, 1, 1);
+  FPnlScratchFrame.Parent := FPnlRightAux;
+
+  FPnlScratchInner := TPanel.Create(FPnlScratchFrame);
+  FPnlScratchInner.Align := alClient;
+  FPnlScratchInner.BevelOuter := bvNone;
+  FPnlScratchInner.ParentBackground := False;
+  FPnlScratchInner.Padding.SetBounds(ScalePx(6), ScalePx(6), ScalePx(6), ScalePx(6));
+  FPnlScratchInner.Parent := FPnlScratchFrame;
+
+  FMmoScratchpad := TMemo.Create(FPnlScratchInner);
   FMmoScratchpad.Align := alClient;
-  FMmoScratchpad.BorderStyle := bsSingle;
-  FMmoScratchpad.ScrollBars := ssVertical;
-  FMmoScratchpad.Parent := FPnlRightAux;
+  FMmoScratchpad.BorderStyle := bsNone;
+  FMmoScratchpad.BevelKind := bkNone;
+  FMmoScratchpad.Ctl3D := False;
+  // ssNone eliminates Win32 non-client light-grey scrollbar across unmanifested hosts while preserving ES_AUTOVSCROLL keyboard/wheel scrolling
+  FMmoScratchpad.ScrollBars := ssNone;
+  FMmoScratchpad.WordWrap := True;
+  FMmoScratchpad.Parent := FPnlScratchInner;
 
   // 4. Left Main Workspace
   FPnlLeftMain := TPanel.Create(FPnlSplitHost);
@@ -192,7 +233,7 @@ begin
   FPnlLeftMain.ParentBackground := False;
   FPnlLeftMain.Parent := FPnlSplitHost;
 
-  // 5. Prompt Bar
+  // 5. Prompt Bar (border divider + dark borderless wrapped TEdit)
   FPnlPromptBar := TPanel.Create(FPnlLeftMain);
   FPnlPromptBar.Align := alBottom;
   FPnlPromptBar.Height := ScalePx(44);
@@ -201,20 +242,46 @@ begin
   FPnlPromptBar.Padding.SetBounds(ScalePx(8), ScalePx(6), ScalePx(8), ScalePx(6));
   FPnlPromptBar.Parent := FPnlLeftMain;
 
+  FPnlPromptDivider := TPanel.Create(FPnlPromptBar);
+  FPnlPromptDivider.Align := alTop;
+  FPnlPromptDivider.Height := 1;
+  FPnlPromptDivider.BevelOuter := bvNone;
+  FPnlPromptDivider.ParentBackground := False;
+  FPnlPromptDivider.Parent := FPnlPromptBar;
+
   FBtnSend := THbButton.Create(FPnlPromptBar);
   FBtnSend.Align := alRight;
   FBtnSend.AlignWithMargins := True;
-  FBtnSend.Margins.SetBounds(ScalePx(8), 0, 0, 0);
+  FBtnSend.Margins.SetBounds(ScalePx(8), ScalePx(2), 0, 0);
   FBtnSend.Width := ScalePx(88);
   FBtnSend.Caption := '发送 ▶';
   FBtnSend.Kind := bkPrimary;
   FBtnSend.OnClick := OnSendClick;
   FBtnSend.Parent := FPnlPromptBar;
 
-  FEdtPrompt := TEdit.Create(FPnlPromptBar);
+  FPnlPromptFrame := TPanel.Create(FPnlPromptBar);
+  FPnlPromptFrame.Align := alClient;
+  FPnlPromptFrame.AlignWithMargins := True;
+  FPnlPromptFrame.Margins.SetBounds(0, ScalePx(2), 0, 0);
+  FPnlPromptFrame.BevelOuter := bvNone;
+  FPnlPromptFrame.ParentBackground := False;
+  FPnlPromptFrame.Padding.SetBounds(1, 1, 1, 1);
+  FPnlPromptFrame.Parent := FPnlPromptBar;
+
+  FPnlPromptInner := TPanel.Create(FPnlPromptFrame);
+  FPnlPromptInner.Align := alClient;
+  FPnlPromptInner.BevelOuter := bvNone;
+  FPnlPromptInner.ParentBackground := False;
+  FPnlPromptInner.Padding.SetBounds(ScalePx(8), ScalePx(4), ScalePx(8), ScalePx(2));
+  FPnlPromptInner.Parent := FPnlPromptFrame;
+
+  FEdtPrompt := TEdit.Create(FPnlPromptInner);
   FEdtPrompt.Align := alClient;
+  FEdtPrompt.BorderStyle := bsNone;
+  FEdtPrompt.BevelKind := bkNone;
+  FEdtPrompt.Ctl3D := False;
   FEdtPrompt.OnKeyDown := OnPromptKeyDown;
-  FEdtPrompt.Parent := FPnlPromptBar;
+  FEdtPrompt.Parent := FPnlPromptInner;
 
   // 6. Main Scrollbox (Thoughts + Diff cards)
   FScrollMain := TScrollBox.Create(FPnlLeftMain);
@@ -248,10 +315,11 @@ end;
 procedure THbAIConsole.ApplyThemeColors;
 var
   Tokens: THbTokens;
-  LSurf, LAlt, LSunken, LInk, LMuted: TColor;
+  LSurf, LAlt, LSunken, LInk, LMuted, LBorder: TColor;
   I, J: Integer;
   CardCtrl, SubCtrl: TControl;
   PPI: Integer;
+  IsDark: Boolean;
 begin
   Tokens := THbTheme.Tokens;
   LSurf := AlphaColorToColor(Tokens.Surface);
@@ -259,15 +327,31 @@ begin
   LSunken := AlphaColorToColor(Tokens.Sunken);
   LInk := AlphaColorToColor(Tokens.Ink);
   LMuted := AlphaColorToColor(Tokens.InkMuted);
+  LBorder := AlphaColorToColor(Tokens.Border);
+  IsDark := RelativeLuminance(Tokens.Surface) < 0.2;
   PPI := Max(96, CurrentPPI);
 
   Color := LSurf;
   if Assigned(FPnlTopToolbar) then FPnlTopToolbar.Color := LAlt;
+  if Assigned(FPnlTopDivider) then FPnlTopDivider.Color := LBorder;
   if Assigned(FPnlSplitHost) then FPnlSplitHost.Color := LSurf;
   if Assigned(FPnlLeftMain) then FPnlLeftMain.Color := LSurf;
   if Assigned(FPnlRightAux) then FPnlRightAux.Color := LAlt;
+  if Assigned(FPnlAuxDivider) then FPnlAuxDivider.Color := LBorder;
+  if Assigned(FPnlScratchFrame) then FPnlScratchFrame.Color := LBorder;
+  if Assigned(FPnlScratchInner) then FPnlScratchInner.Color := LSunken;
   if Assigned(FPnlPromptBar) then FPnlPromptBar.Color := LAlt;
-  if Assigned(FScrollMain) then FScrollMain.Color := LSurf;
+  if Assigned(FPnlPromptDivider) then FPnlPromptDivider.Color := LBorder;
+  if Assigned(FPnlPromptFrame) then FPnlPromptFrame.Color := LBorder;
+  if Assigned(FPnlPromptInner) then FPnlPromptInner.Color := LSunken;
+  if Assigned(FScrollMain) then
+  begin
+    FScrollMain.Color := LSurf;
+    if HandleAllocated then
+      FScrollMain.HandleNeeded;
+    if FScrollMain.HandleAllocated then
+      HbApplyDarkWin32Theme(FScrollMain.Handle, IsDark);
+  end;
 
   if Assigned(FLblTokenStats) then
   begin
@@ -281,6 +365,10 @@ begin
     FMmoScratchpad.Font.Name := Tokens.FontFamily;
     FMmoScratchpad.Font.Height := -MulDiv(9, PPI, 72);
     FMmoScratchpad.Font.Color := LInk;
+    if HandleAllocated then
+      FMmoScratchpad.HandleNeeded;
+    if FMmoScratchpad.HandleAllocated then
+      HbApplyDarkWin32Theme(FMmoScratchpad.Handle, IsDark);
   end;
   if Assigned(FEdtPrompt) then
   begin
@@ -288,6 +376,10 @@ begin
     FEdtPrompt.Font.Name := Tokens.FontFamily;
     FEdtPrompt.Font.Height := -MulDiv(9, PPI, 72);
     FEdtPrompt.Font.Color := LInk;
+    if HandleAllocated then
+      FEdtPrompt.HandleNeeded;
+    if FEdtPrompt.HandleAllocated then
+      HbApplyDarkWin32Theme(FEdtPrompt.Handle, IsDark);
   end;
 
   if Assigned(FScrollMain) then

@@ -41,6 +41,9 @@ function RelativeLuminance(AColor: TAlphaColor): Double; inline;
 function AlphaColorToColor(AColor: TAlphaColor): TColor; inline;
 function GetHbSeedColor(const ASeed: string; const ATokens: THbTokens): TAlphaColor; inline;
 function BlendAlphaColor(AColor1, AColor2: TAlphaColor; ARatio: Single): TAlphaColor; inline;
+function HbEnsureContrastColor(AForeground, ABackground, AFallbackInk: TAlphaColor;
+  AMinRatio: Double = 4.5): TAlphaColor; inline;
+procedure HbApplyDarkWin32Theme(AWnd: HWND; AIsDark: Boolean; AIsTopLevel: Boolean = False);
 procedure RegisterThemeOverride(const AThemeId: string; const AOverrideTokens: THbTokens); inline;
 procedure RegisterThemeOverrideHook(AHook: THbOverrideHook); inline;
 procedure ClearThemeOverrides; inline;
@@ -74,6 +77,91 @@ end;
 function BlendAlphaColor(AColor1, AColor2: TAlphaColor; ARatio: Single): TAlphaColor;
 begin
   Result := DeepBase.HB.Core.BlendAlphaColor(AColor1, AColor2, ARatio);
+end;
+
+function HbEnsureContrastColor(AForeground, ABackground, AFallbackInk: TAlphaColor;
+  AMinRatio: Double): TAlphaColor;
+begin
+  Result := DeepBase.HB.Core.HbEnsureContrastColor(AForeground, ABackground, AFallbackInk, AMinRatio);
+end;
+
+type
+  TSetWindowThemeProc = function(hwnd: HWND; pszSubAppName: PWideChar; pszSubIdList: PWideChar): HRESULT; stdcall;
+  TDwmSetWindowAttributeProc = function(hwnd: HWND; dwAttribute: DWORD; pvAttribute: Pointer; cbAttribute: DWORD): HRESULT; stdcall;
+  TAllowDarkModeForWindowProc = function(hwnd: HWND; allow: BOOL): BOOL; stdcall;
+  TSetPreferredAppModeProc = function(appMode: Integer): Integer; stdcall;
+  TFlushMenuThemesProc = procedure; stdcall;
+
+var
+  GUxThemeTried: Boolean = False;
+  GSetWindowTheme: TSetWindowThemeProc = nil;
+  GAllowDarkModeForWindow: TAllowDarkModeForWindowProc = nil;
+  GSetPreferredAppMode: TSetPreferredAppModeProc = nil;
+  GFlushMenuThemes: TFlushMenuThemesProc = nil;
+  GDwmAttrLoaded: Boolean = False;
+  GDwmSetWindowAttribute: TDwmSetWindowAttributeProc = nil;
+
+procedure HbApplyDarkWin32Theme(AWnd: HWND; AIsDark: Boolean; AIsTopLevel: Boolean);
+const
+  DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+  APPMODE_ALLOW_DARK = 1;
+  APPMODE_FORCE_LIGHT = 3;
+var
+  ModUx, ModDwm: HMODULE;
+  DarkVal: BOOL;
+begin
+  if AWnd = 0 then
+    Exit;
+
+  if not GUxThemeTried then
+  begin
+    GUxThemeTried := True;
+    ModUx := LoadLibraryW('uxtheme.dll');
+    if ModUx <> 0 then
+    begin
+      @GSetWindowTheme := GetProcAddress(ModUx, 'SetWindowTheme');
+      // Windows 10 1903+ undocumented ordinals required for Win32 Edit/Memo/ScrollBox dark scrollbars
+      @GAllowDarkModeForWindow := GetProcAddress(ModUx, PAnsiChar(133));
+      @GSetPreferredAppMode := GetProcAddress(ModUx, PAnsiChar(135));
+      @GFlushMenuThemes := GetProcAddress(ModUx, PAnsiChar(136));
+    end;
+  end;
+
+  if Assigned(GSetPreferredAppMode) then
+  begin
+    if AIsDark then
+      GSetPreferredAppMode(APPMODE_ALLOW_DARK)
+    else
+      GSetPreferredAppMode(APPMODE_FORCE_LIGHT);
+  end;
+  if Assigned(GAllowDarkModeForWindow) then
+    GAllowDarkModeForWindow(AWnd, AIsDark);
+  if Assigned(GSetWindowTheme) then
+  begin
+    if AIsDark then
+      GSetWindowTheme(AWnd, 'DarkMode_Explorer', nil)
+    else
+      GSetWindowTheme(AWnd, 'Explorer', nil);
+  end;
+  if Assigned(GFlushMenuThemes) then
+    GFlushMenuThemes;
+  SendMessageW(AWnd, WM_THEMECHANGED, 0, 0);
+
+  if AIsTopLevel then
+  begin
+    if not GDwmAttrLoaded then
+    begin
+      GDwmAttrLoaded := True;
+      ModDwm := LoadLibraryW('dwmapi.dll');
+      if ModDwm <> 0 then
+        @GDwmSetWindowAttribute := GetProcAddress(ModDwm, 'DwmSetWindowAttribute');
+    end;
+    if Assigned(GDwmSetWindowAttribute) then
+    begin
+      DarkVal := AIsDark;
+      GDwmSetWindowAttribute(AWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, @DarkVal, SizeOf(DarkVal));
+    end;
+  end;
 end;
 
 procedure RegisterThemeOverride(const AThemeId: string; const AOverrideTokens: THbTokens);

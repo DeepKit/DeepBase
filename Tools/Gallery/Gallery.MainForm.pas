@@ -73,10 +73,11 @@ type
     procedure DoDestroy; override;
   private
     FTopBar: TPanel;
+    FTopBarDivider: TPanel;
     FLblTheme: TLabel;
-    FCmbTheme: TComboBox;
+    FCmbTheme: THbComboBox;
     FLblDensity: TLabel;
-    FCmbDensity: TComboBox;
+    FCmbDensity: THbComboBox;
     FChkDisablePreview: THbCheckBox;
     FLblWcag: TLabel;
 
@@ -240,6 +241,7 @@ end;
 procedure TGalleryMainForm.DoShow;
 begin
   inherited DoShow;
+  OnThemeChanged(Self);
   if FCaptureDir <> '' then
   begin
     ForceDirectories(FCaptureDir);
@@ -322,43 +324,51 @@ begin
   FTopBar.BevelOuter := bvNone;
   FTopBar.ParentBackground := False;
 
+  FTopBarDivider := TPanel.Create(Self);
+  FTopBarDivider.Parent := FTopBar;
+  FTopBarDivider.Align := alBottom;
+  FTopBarDivider.Height := 1;
+  FTopBarDivider.BevelOuter := bvNone;
+  FTopBarDivider.ParentBackground := False;
+
   FLblTheme := TLabel.Create(Self);
   FLblTheme.Parent := FTopBar;
+  FLblTheme.Transparent := True;
   FLblTheme.Caption := '主题:';
   FLblTheme.SetBounds(S(16), S(17), S(44), S(22));
 
-  FCmbTheme := TComboBox.Create(Self);
+  FCmbTheme := THbComboBox.Create(Self);
   FCmbTheme.Parent := FTopBar;
-  FCmbTheme.Style := csDropDownList;
-  FCmbTheme.SetBounds(S(64), S(13), S(186), S(28));
+  FCmbTheme.SetBounds(S(64), S(11), S(186), S(32));
   for I := Low(THEME_NAMES) to High(THEME_NAMES) do
-    FCmbTheme.Items.Add(THEME_NAMES[I]);
+    FCmbTheme.AddItem(THEME_NAMES[I]);
   FCmbTheme.ItemIndex := 0;
   FCmbTheme.OnChange := OnThemeComboChange;
 
   FLblDensity := TLabel.Create(Self);
   FLblDensity.Parent := FTopBar;
+  FLblDensity.Transparent := True;
   FLblDensity.Caption := '密度:';
   FLblDensity.SetBounds(S(268), S(17), S(44), S(22));
 
-  FCmbDensity := TComboBox.Create(Self);
+  FCmbDensity := THbComboBox.Create(Self);
   FCmbDensity.Parent := FTopBar;
-  FCmbDensity.Style := csDropDownList;
-  FCmbDensity.SetBounds(S(314), S(13), S(116), S(28));
-  FCmbDensity.Items.Add('舒适 (默认)');
-  FCmbDensity.Items.Add('紧凑 (小屏)');
+  FCmbDensity.SetBounds(S(314), S(11), S(124), S(32));
+  FCmbDensity.AddItem('舒适 (默认)');
+  FCmbDensity.AddItem('紧凑 (小屏)');
   FCmbDensity.ItemIndex := 0;
   FCmbDensity.OnChange := OnDensityComboChange;
 
   FChkDisablePreview := THbCheckBox.Create(Self);
   FChkDisablePreview.Parent := FTopBar;
   FChkDisablePreview.Caption := '预览禁用态 (40% Alpha)';
-  FChkDisablePreview.SetBounds(S(448), S(13), S(210), S(28));
+  FChkDisablePreview.SetBounds(S(452), S(13), S(236), S(28));
   FChkDisablePreview.OnChange := OnDisablePreviewChange;
 
   FLblWcag := TLabel.Create(Self);
   FLblWcag.Parent := FTopBar;
-  FLblWcag.SetBounds(S(676), S(17), S(580), S(22));
+  FLblWcag.Transparent := True;
+  FLblWcag.SetBounds(S(702), S(17), S(560), S(22));
   FLblWcag.Font.Style := [fsBold];
 end;
 
@@ -555,6 +565,8 @@ begin
     if LC is TScrollBox then
     begin
       TScrollBox(LC).Color := ASurf;
+      if TScrollBox(LC).HandleAllocated then
+        HbApplyDarkWin32Theme(TScrollBox(LC).Handle, THbTheme.IsDarkSurface);
       SyncThemeTree(TWinControl(LC), ASurf, AAlt, AInk);
     end
     else if (LC is TPanel) and not (LC is THbCustomControl) then
@@ -678,7 +690,7 @@ var
 begin
   LBox := CreateScrollPage(AIndex, 'cat_controls',
     '1. 基础与反馈控件 (Controls / Text / Status)',
-    '涵盖 THbButton(含内置矢量图标与胶囊)、THbDualButton、THbChip、THbBadge、THbAvatar、THbProgressRing、THbSkeleton、THbToast、THbText、THbStatusDot、THbFlexPanel');
+    '涵盖 THbButton(矢量图标/胶囊)、THbDualButton、THbChip、THbBadge、THbAvatar、THbProgressRing、THbSkeleton、THbToast、THbText、THbStatusDot、THbFlexPanel');
 
   LY := S(12);
   LSec := THbSectionHeader.Create(Self);
@@ -853,16 +865,16 @@ begin
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbCheckBox · 复选框 & THbToggleSwitch · 胶囊开关';
   Inc(LY, S(40));
 
-  LChk := THbCheckBox.Create(Self); LChk.Parent := LBox; LChk.SetBounds(S(20), LY, S(210), S(30));
+  LChk := THbCheckBox.Create(Self); LChk.Parent := LBox; LChk.SetBounds(S(20), LY, S(245), S(30));
   LChk.Caption := '已勾选：启用本地 DPAPI 加密'; LChk.Checked := True;
 
-  LChk := THbCheckBox.Create(Self); LChk.Parent := LBox; LChk.SetBounds(S(250), LY, S(210), S(30));
+  LChk := THbCheckBox.Create(Self); LChk.Parent := LBox; LChk.SetBounds(S(280), LY, S(215), S(30));
   LChk.Caption := '未勾选：静默后台校验'; LChk.Checked := False;
 
-  LTog := THbToggleSwitch.Create(Self); LTog.Parent := LBox; LTog.SetBounds(S(490), LY, S(160), S(30));
+  LTog := THbToggleSwitch.Create(Self); LTog.Parent := LBox; LTog.SetBounds(S(510), LY, S(160), S(30));
   LTog.Checked := True; LTog.OnText := '合规开启'; LTog.OffText := '已关闭';
 
-  LTog := THbToggleSwitch.Create(Self); LTog.Parent := LBox; LTog.SetBounds(S(670), LY, S(160), S(30));
+  LTog := THbToggleSwitch.Create(Self); LTog.Parent := LBox; LTog.SetBounds(S(686), LY, S(160), S(30));
   LTog.Checked := False; LTog.OnText := '自动备份'; LTog.OffText := '手动模式';
   Inc(LY, S(56));
 
@@ -1195,21 +1207,21 @@ begin
 
   LChoice := THbChoiceDeck.Create(Self);
   LChoice.Parent := LBox;
-  LChoice.SetBounds(S(20), LY, S(460), S(416));
+  LChoice.SetBounds(S(20), LY, S(460), S(434));
   LChoice.ContextTitle := '破冰语气快选（支持点击或按 1-4）';
   LChoice.StepInfo := '第 2 / 3 步';
   LChoice.SetOptions(['自然家常 · 温和寒暄', '克制得体 · 商务问候', '温暖关切 · 纪念日致谢', '简明直达 · 分享线索'], 1);
 
   LPal := THbCommandPalette.Create(Self);
   LPal.Parent := LBox;
-  LPal.SetBounds(S(500), LY, S(460), S(416));
+  LPal.SetBounds(S(500), LY, S(460), S(434));
   LPal.AddCommand('cmd.cue', '打开 30 秒记忆小抄搜索', '导航', 'Ctrl+Shift+M', 'search');
   LPal.AddCommand('cmd.patron', '切换至恩情贵人簿', '导航', 'Ctrl+2', 'star');
   LPal.AddCommand('cmd.backup', '立即执行 DPAPI 加密本地备份', '数据', 'Ctrl+B', 'shield');
   LPal.AddCommand('cmd.gate', '运行 V1–V6 合规门禁自检', '合规', 'F7', 'check');
   LPal.AddCommand('cmd.theme', '切换亮色/暗色主题', '外观', 'Ctrl+T', 'sun');
   LPal.ShowPalette;
-  Inc(LY, S(434));
+  Inc(LY, S(452));
 
   LSec := THbSectionHeader.Create(Self); LSec.Parent := LBox;
   LSec.SetBounds(S(20), LY, S(940), S(28)); LSec.Title := 'THbGatePanel · 编译器风格合规与工程门禁面板';
@@ -1387,7 +1399,15 @@ begin
   LInk := AlphaColorToColor(Tokens.Ink);
 
   Color := LSurf;
-  if Assigned(FTopBar) then FTopBar.Color := LAlt;
+  if HandleAllocated then
+    HbApplyDarkWin32Theme(Handle, RelativeLuminance(Tokens.Surface) < 0.2, True);
+  if Assigned(FTopBar) then
+  begin
+    FTopBar.ParentBackground := False;
+    FTopBar.Color := LAlt;
+  end;
+  if Assigned(FTopBarDivider) then
+    FTopBarDivider.Color := AlphaColorToColor(Tokens.Border);
   if Assigned(FContentHost) then
   begin
     FContentHost.Color := LSurf;
@@ -1395,6 +1415,9 @@ begin
   end;
   if Assigned(FLblTheme) then FLblTheme.Font.Color := LInk;
   if Assigned(FLblDensity) then FLblDensity.Font.Color := LInk;
+  if Assigned(FCmbTheme) then FCmbTheme.Invalidate;
+  if Assigned(FCmbDensity) then FCmbDensity.Invalidate;
+  if Assigned(FChkDisablePreview) then FChkDisablePreview.Invalidate;
 
   // Relayout page controls in-place when density changes (zero control destruction)
   if Assigned(FContentHost) and (FAppliedDensity <> THbTheme.CurrentDensity) then

@@ -586,10 +586,16 @@ begin
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-    R := MakeRect(0.0, 0.0, Single(Width), Single(Height));
+    R := MakeRect(0.5, 0.5, Max(Single(2.0), Single(Width) - 1.0), Max(Single(2.0), Single(Height) - 1.0));
 
-    // 1. Outer Box
+    // 1. Outer Box with crisp border separation on dark sunken surfaces
     Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Sunken)), R);
+    var BorderPen := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
+    try
+      Graphics.DrawRectangle(BorderPen, R);
+    finally
+      BorderPen.Free;
+    end;
 
     // 2. Thought Section Header
     HeaderRect := MakeRect(8.0, 4.0, Width - 16.0, 24.0);

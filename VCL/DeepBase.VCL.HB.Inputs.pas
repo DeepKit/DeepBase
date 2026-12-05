@@ -397,9 +397,10 @@ begin
             StrFmt.SetAlignment(StringAlignmentNear);
             StrFmt.SetLineAlignment(StringAlignmentCenter);
             StrFmt.SetFormatFlags(StrFmt.GetFormatFlags or StringFormatFlagsNoWrap);
+            StrFmt.SetTrimming(StringTrimmingEllipsisCharacter);
 
             TextRect := MakeRect(BoxRect.X + BoxSz + ScaleDIP(Tokens.SpaceS), 0.0,
-                                 Width - (BoxRect.X + BoxSz + ScaleDIP(Tokens.SpaceS)), Height);
+                                 Max(Single(16.0), Width - (BoxRect.X + BoxSz + ScaleDIP(Tokens.SpaceS)) - ScaleDIP(4.0)), Height);
             if not Enabled then
               Graphics.DrawString(FCaption, Length(FCaption), Font, TextRect, StrFmt,
                 THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)))
@@ -611,7 +612,8 @@ begin
                                    Width - (PillRect.X + PillRect.Width + ScaleDIP(Tokens.SpaceS)), Height);
               if FChecked then
                 Graphics.DrawString(LabelText, Length(LabelText), Font, TextRect, StrFmt,
-                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)))
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(
+                    HbEnsureContrastColor(Tokens.Primary, GetSurfaceColor, Tokens.Ink, 4.5))))
               else
                 Graphics.DrawString(LabelText, Length(LabelText), Font, TextRect, StrFmt,
                   THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));

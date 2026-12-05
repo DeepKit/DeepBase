@@ -285,7 +285,10 @@ begin
     TextW := Canvas.TextWidth(FTabs[I].Title);
     TabW := TextW + Round(ScaleDIP(Tokens.SpaceM * 2));
     if FTabs[I].BadgeCount > 0 then
-      TabW := TabW + Round(ScaleDIP(24.0));
+    begin
+      var BdgChars := Length(IntToStr(FTabs[I].BadgeCount));
+      TabW := TabW + Round(ScaleDIP(Max(24.0, 14.0 + BdgChars * 8.0)));
+    end;
     if FTabs[I].IsClosable then
       TabW := TabW + Round(ScaleDIP(18.0));
     if TabW < Round(ScaleDIP(60.0)) then
@@ -320,7 +323,10 @@ begin
     TextW := Canvas.TextWidth(FTabs[I].Title);
     TabW := TextW + Round(ScaleDIP(Tokens.SpaceM * 2));
     if FTabs[I].BadgeCount > 0 then
-      TabW := TabW + Round(ScaleDIP(24.0));
+    begin
+      var BdgChars := Length(IntToStr(FTabs[I].BadgeCount));
+      TabW := TabW + Round(ScaleDIP(Max(24.0, 14.0 + BdgChars * 8.0)));
+    end;
     if FTabs[I].IsClosable then
       TabW := TabW + Round(ScaleDIP(18.0));
     if TabW < Round(ScaleDIP(60.0)) then
@@ -527,17 +533,34 @@ begin
             end;
           end;
 
+          // Draw Dynamic Badge Count (measure first so caption RText avoids overlap)
+          var BdgText := '';
+          var BdgW: Single := 0.0;
+          var BdgH: Single := ScaleDIP(16.0);
+          var RightReserved: Single := 0.0;
+          if FTabs[I].BadgeCount > 0 then
+          begin
+            BdgText := IntToStr(FTabs[I].BadgeCount);
+            BdgW := Max(ScaleDIP(20.0), ScaleDIP(10.0 + Length(BdgText) * 7.5));
+            RightReserved := RightReserved + BdgW + ScaleDIP(8.0);
+          end;
+          if FTabs[I].IsClosable then
+            RightReserved := RightReserved + ScaleDIP(18.0);
+
+          var RText := MakeRect(RTab.X + ScaleDIP(6.0), RTab.Y,
+            Max(ScaleDIP(16.0), RTab.Width - ScaleDIP(10.0) - RightReserved), RTab.Height);
+
           // Draw Caption
           if IsActive then
           begin
             if FTabStyle = tsSegmented then
             begin
-              Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontBold, RTab, StrFmtCenter,
+              Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontBold, RText, StrFmtCenter,
                 THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.OnPrimary)));
             end
             else
             begin
-              Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontBold, RTab, StrFmtCenter,
+              Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontBold, RText, StrFmtCenter,
                 THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
               if FTabStyle = tsUnderline then
                 Graphics.DrawLine(PenActive, Single(TabRect.Left) + 8.0, Single(FTabHeight) - 1.0, Single(TabRect.Right) - 8.0, Single(FTabHeight) - 1.0);
@@ -549,18 +572,20 @@ begin
           end
           else
           begin
-            Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontNormal, RTab, StrFmtCenter,
+            Graphics.DrawString(FTabs[I].Title, Length(FTabs[I].Title), FontNormal, RText, StrFmtCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
           end;
 
-          // Draw Dynamic Badge Count
+          // Draw Pill Badge Count on reserved right slot
           if FTabs[I].BadgeCount > 0 then
           begin
-            var BdgText := IntToStr(FTabs[I].BadgeCount);
-            var BdgW := ScaleDIP(20.0);
-            var BdgH := ScaleDIP(15.0);
             var BdgRect := MakeRect(Single(TabRect.Right) - BdgW - ScaleDIP(6.0), Single(TabRect.Top) + (FTabHeight - BdgH) * 0.5, BdgW, BdgH);
-            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), BdgRect);
+            var BdgPath := HbCreateRoundRectPath(BdgRect, BdgH * 0.5);
+            try
+              Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), BdgPath);
+            finally
+              BdgPath.Free;
+            end;
             Graphics.DrawString(BdgText, Length(BdgText), FontBadge, BdgRect, StrFmtCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.OnPrimary)));
           end;

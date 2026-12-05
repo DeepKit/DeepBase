@@ -61,7 +61,11 @@ type
 
     // Subcomponents
     FPnlSearchBox: TPanel;
+    FPnlSearchBorder: TPanel;
+    FPnlSearchFrame: TPanel;
+    FPnlSearchInner: TPanel;
     FEdtSearch: TEdit;
+    FLblPlaceholder: TLabel;
     FLblHint: TLabel;
     FSearchDebounceAnimId: Integer;
 
@@ -73,6 +77,8 @@ type
     procedure OnSearchDebounceTick(ADeltaMs: Double);
     procedure OnSearchChange(Sender: TObject);
     procedure OnSearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure OnPlaceholderClick(Sender: TObject);
+    procedure OnSearchEnterExit(Sender: TObject);
     procedure SyncThemeColors;
     function HitTestRow(Y: Integer): Integer;
   protected
@@ -151,6 +157,14 @@ begin
   FPnlSearchBox.ParentBackground := False;
   FPnlSearchBox.Color := AlphaColorToColor(THbTheme.Tokens.SurfaceAlt);
 
+  FPnlSearchBorder := TPanel.Create(FPnlSearchBox);
+  FPnlSearchBorder.Align := alBottom;
+  FPnlSearchBorder.Height := 1;
+  FPnlSearchBorder.BevelOuter := bvNone;
+  FPnlSearchBorder.ParentBackground := False;
+  FPnlSearchBorder.Color := AlphaColorToColor(THbTheme.Tokens.Border);
+  FPnlSearchBorder.Parent := FPnlSearchBox;
+
   FLblHint := TLabel.Create(FPnlSearchBox);
   FLblHint.Align := alRight;
   FLblHint.Layout := tlCenter;
@@ -162,16 +176,49 @@ begin
   FLblHint.Transparent := True;
   FLblHint.Parent := FPnlSearchBox;
 
-  FEdtSearch := TEdit.Create(FPnlSearchBox);
+  FPnlSearchFrame := TPanel.Create(FPnlSearchBox);
+  FPnlSearchFrame.Align := alClient;
+  FPnlSearchFrame.AlignWithMargins := True;
+  FPnlSearchFrame.BevelOuter := bvNone;
+  FPnlSearchFrame.ParentBackground := False;
+  FPnlSearchFrame.Padding.SetBounds(1, 1, 1, 1);
+  FPnlSearchFrame.Color := AlphaColorToColor(THbTheme.Tokens.Border);
+  FPnlSearchFrame.Parent := FPnlSearchBox;
+
+  FPnlSearchInner := TPanel.Create(FPnlSearchFrame);
+  FPnlSearchInner.Align := alClient;
+  FPnlSearchInner.BevelOuter := bvNone;
+  FPnlSearchInner.ParentBackground := False;
+  FPnlSearchInner.Padding.SetBounds(8, 4, 8, 4);
+  FPnlSearchInner.Color := AlphaColorToColor(THbTheme.Tokens.Sunken);
+  FPnlSearchInner.Parent := FPnlSearchFrame;
+  FPnlSearchInner.OnClick := OnPlaceholderClick;
+
+  FEdtSearch := TEdit.Create(FPnlSearchInner);
   FEdtSearch.Align := alClient;
-  FEdtSearch.AlignWithMargins := True;
   FEdtSearch.Font.Name := THbTheme.Tokens.FontFamily;
   FEdtSearch.Color := AlphaColorToColor(THbTheme.Tokens.Sunken);
   FEdtSearch.Font.Color := AlphaColorToColor(THbTheme.Tokens.Ink);
   FEdtSearch.BorderStyle := bsNone;
+  FEdtSearch.BevelKind := bkNone;
+  FEdtSearch.Ctl3D := False;
+  FEdtSearch.TextHint := '输入命令或拼音首字母搜索...';
   FEdtSearch.OnChange := OnSearchChange;
   FEdtSearch.OnKeyDown := OnSearchKeyDown;
-  FEdtSearch.Parent := FPnlSearchBox;
+  FEdtSearch.OnEnter := OnSearchEnterExit;
+  FEdtSearch.OnExit := OnSearchEnterExit;
+  FEdtSearch.Parent := FPnlSearchInner;
+
+  FLblPlaceholder := TLabel.Create(FPnlSearchInner);
+  FLblPlaceholder.Parent := FPnlSearchInner;
+  FLblPlaceholder.Align := alClient;
+  FLblPlaceholder.Layout := tlCenter;
+  FLblPlaceholder.Caption := '输入命令或拼音首字母搜索...';
+  FLblPlaceholder.Transparent := True;
+  FLblPlaceholder.Font.Name := THbTheme.Tokens.FontFamily;
+  FLblPlaceholder.Font.Color := AlphaColorToColor(THbTheme.Tokens.InkMuted);
+  FLblPlaceholder.Cursor := crIBeam;
+  FLblPlaceholder.OnClick := OnPlaceholderClick;
 
   UpdateDpiMetrics(GetControlPPI);
   SyncThemeColors;
@@ -188,11 +235,14 @@ begin
   FHeaderHeight := Max(18, Round(FHeaderHeightDip * LScale));
   if Assigned(FPnlSearchBox) then
     FPnlSearchBox.Height := Max(36, Round(44.0 * LScale));
+  if Assigned(FPnlSearchFrame) then
+    FPnlSearchFrame.Margins.SetBounds(Round(10 * LScale), Round(6 * LScale), Round(8 * LScale), Round(6 * LScale));
+  if Assigned(FPnlSearchInner) then
+    FPnlSearchInner.Padding.SetBounds(Round(8 * LScale), Round(4 * LScale), Round(8 * LScale), Round(3 * LScale));
   if Assigned(FEdtSearch) then
-  begin
     FEdtSearch.Font.Height := -MulDiv(10, LPpi, 72);
-    FEdtSearch.Margins.SetBounds(Round(12 * LScale), Round(10 * LScale), Round(8 * LScale), Round(8 * LScale));
-  end;
+  if Assigned(FLblPlaceholder) then
+    FLblPlaceholder.Font.Height := -MulDiv(10, LPpi, 72);
   if Assigned(FLblHint) then
   begin
     FLblHint.Font.Height := -MulDiv(8, LPpi, 72);
@@ -216,6 +266,30 @@ begin
       FPnlSearchBox.Color := NewColor;
   end;
 
+  if Assigned(FPnlSearchBorder) then
+  begin
+    FPnlSearchBorder.ParentBackground := False;
+    NewColor := AlphaColorToColor(Tokens.Border);
+    if FPnlSearchBorder.Color <> NewColor then
+      FPnlSearchBorder.Color := NewColor;
+  end;
+
+  if Assigned(FPnlSearchFrame) then
+  begin
+    FPnlSearchFrame.ParentBackground := False;
+    NewColor := AlphaColorToColor(Tokens.Border);
+    if FPnlSearchFrame.Color <> NewColor then
+      FPnlSearchFrame.Color := NewColor;
+  end;
+
+  if Assigned(FPnlSearchInner) then
+  begin
+    FPnlSearchInner.ParentBackground := False;
+    NewColor := AlphaColorToColor(Tokens.Sunken);
+    if FPnlSearchInner.Color <> NewColor then
+      FPnlSearchInner.Color := NewColor;
+  end;
+
   if Assigned(FEdtSearch) then
   begin
     NewColor := AlphaColorToColor(Tokens.Sunken);
@@ -226,6 +300,15 @@ begin
       FEdtSearch.Font.Color := NewColor;
     if FEdtSearch.BorderStyle <> bsNone then
       FEdtSearch.BorderStyle := bsNone;
+    FEdtSearch.Visible := (FEdtSearch.Text <> '') or (FEdtSearch.HandleAllocated and FEdtSearch.Focused);
+    if FEdtSearch.HandleAllocated then
+      HbApplyDarkWin32Theme(FEdtSearch.Handle, RelativeLuminance(Tokens.Surface) < 0.2);
+  end;
+
+  if Assigned(FLblPlaceholder) then
+  begin
+    FLblPlaceholder.Font.Color := AlphaColorToColor(Tokens.InkMuted);
+    FLblPlaceholder.Visible := Assigned(FEdtSearch) and (not FEdtSearch.Visible);
   end;
 
   if Assigned(FLblHint) then
@@ -348,8 +431,26 @@ begin
   Invalidate;
 end;
 
+procedure THbCommandPalette.OnPlaceholderClick(Sender: TObject);
+begin
+  if Assigned(FEdtSearch) then
+  begin
+    FEdtSearch.Visible := True;
+    if Assigned(FLblPlaceholder) then
+      FLblPlaceholder.Visible := False;
+    if FEdtSearch.CanFocus then
+      FEdtSearch.SetFocus;
+  end;
+end;
+
+procedure THbCommandPalette.OnSearchEnterExit(Sender: TObject);
+begin
+  SyncThemeColors;
+end;
+
 procedure THbCommandPalette.OnSearchChange(Sender: TObject);
 begin
+  SyncThemeColors;
   if FSearchText <> FEdtSearch.Text then
   begin
     FSearchText := FEdtSearch.Text;

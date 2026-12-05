@@ -18,7 +18,9 @@ uses
   System.UITypes,
   DeepBase.HB.Core,
   DeepBase.HB.Palettes,
+  DeepBase.HB.StyleResolver,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Palettes,
   DeepBase.VCL.HB.SystemAppearance;
 
@@ -73,6 +75,12 @@ type
 
     [Test]
     procedure Test_Theme_Change_Broadcast_Listener;
+
+    [Test]
+    procedure Test_Soft_Surface_Contrast_All_BuiltInThemes;
+
+    [Test]
+    procedure Test_ApplyTheme_UnregisteredId_LogsWarningAndKeepsCurrent;
   end;
 
 implementation
@@ -481,6 +489,53 @@ begin
   finally
     THbTheme.RemoveListener(OnThemeChanged);
   end;
+end;
+
+procedure TTestHbTheme.Test_Soft_Surface_Contrast_All_BuiltInThemes;
+var
+  Themes: TArray<THbThemeMetadata>;
+  Meta: THbThemeMetadata;
+  Def: THbThemeDefinition;
+  BtnSoft, BtnRec: THbResolvedButtonStyle;
+  Bdg: THbResolvedBadgeStyle;
+  Tone: THbBadgeTone;
+  Ratio: Double;
+begin
+  Themes := THbTheme.GetAvailableThemes;
+  for Meta in Themes do
+  begin
+    Assert.IsTrue(THbTheme.GetTheme(Meta.Id, Def));
+
+    BtnSoft := THbStyleResolver.ResolveButton(Def.Tokens, hbkSoft, hbsNormal, 0.0, Def.Tokens.Surface);
+    Ratio := CalculateContrastRatio(BtnSoft.TextColor, BtnSoft.BgColor);
+    Assert.IsTrue(Ratio >= 4.5,
+      Format('Theme "%s" Soft Button contrast %.2f:1 must be >= 4.5:1', [Meta.Id, Ratio]));
+
+    BtnRec := THbStyleResolver.ResolveButton(Def.Tokens, hbkRecommended, hbsNormal, 0.0, Def.Tokens.Surface);
+    Ratio := CalculateContrastRatio(BtnRec.TextColor, BtnRec.BgColor);
+    Assert.IsTrue(Ratio >= 4.5,
+      Format('Theme "%s" Recommended Button contrast %.2f:1 must be >= 4.5:1', [Meta.Id, Ratio]));
+
+    for Tone := Low(THbBadgeTone) to High(THbBadgeTone) do
+    begin
+      Bdg := THbStyleResolver.ResolveBadge(Def.Tokens, Tone);
+      Ratio := CalculateContrastRatio(Bdg.TextColor, Bdg.BgColor);
+      Assert.IsTrue(Ratio >= 4.5,
+        Format('Theme "%s" Badge tone %d contrast %.2f:1 must be >= 4.5:1', [Meta.Id, Ord(Tone), Ratio]));
+    end;
+  end;
+end;
+
+procedure TTestHbTheme.Test_ApplyTheme_UnregisteredId_LogsWarningAndKeepsCurrent;
+var
+  PrevId: string;
+begin
+  THbTheme.ApplyTheme('ios-light', hdComfortable);
+  PrevId := THbTheme.CurrentId;
+  THbTheme.ApplyTheme('nonexistent-legacy-theme-id', hdComfortable);
+  Assert.AreEqual(PrevId, THbTheme.CurrentId, 'Unregistered theme id must preserve active theme');
+  Assert.IsTrue(Pos('nonexistent-legacy-theme-id', THbTheme.LastWarning) > 0,
+    'Unregistered theme id must populate THbTheme.LastWarning diagnostic');
 end;
 
 initialization

@@ -438,14 +438,20 @@ begin
   FStrFmtNear := TGPStringFormat.Create;
   FStrFmtNear.SetAlignment(StringAlignmentNear);
   FStrFmtNear.SetLineAlignment(StringAlignmentCenter);
+  FStrFmtNear.SetFormatFlags(FStrFmtNear.GetFormatFlags or StringFormatFlagsNoWrap);
+  FStrFmtNear.SetTrimming(StringTrimmingEllipsisCharacter);
 
   FStrFmtFar := TGPStringFormat.Create;
   FStrFmtFar.SetAlignment(StringAlignmentFar);
   FStrFmtFar.SetLineAlignment(StringAlignmentCenter);
+  FStrFmtFar.SetFormatFlags(FStrFmtFar.GetFormatFlags or StringFormatFlagsNoWrap);
+  FStrFmtFar.SetTrimming(StringTrimmingEllipsisCharacter);
 
   FStrFmtCenter := TGPStringFormat.Create;
   FStrFmtCenter.SetAlignment(StringAlignmentCenter);
   FStrFmtCenter.SetLineAlignment(StringAlignmentCenter);
+  FStrFmtCenter.SetFormatFlags(FStrFmtCenter.GetFormatFlags or StringFormatFlagsNoWrap);
+  FStrFmtCenter.SetTrimming(StringTrimmingEllipsisCharacter);
   FSharedPath := TGPGraphicsPath.Create;
 
   FLastThemeRevision := Rev;
@@ -1319,13 +1325,13 @@ begin
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-    // Background
-    Graphics.FillRectangle(FBrushBg, 0, 0, Width, Height);
-    Graphics.DrawRectangle(FPenBorder, 0.5, 0.5, Width - 1.0, Height - 1.0);
+    // Background (use Surface in body below Header so dark-mode empty zone does not fuse into #000000)
+    Graphics.FillRectangle(FBrushSurface, 0, 0, Width, Height);
 
     // 1. Draw Header
     HdrRect := MakeRect(0.0, 0.0, Single(Width), Single(FHeaderHeight));
     Graphics.FillRectangle(FBrushHdr, HdrRect);
+    Graphics.DrawLine(FPenBorder, 0.0, Single(FHeaderHeight), Single(Width), Single(FHeaderHeight));
 
     CurX := 0.0;
     for C := 0 to FColumns.Count - 1 do
@@ -1498,6 +1504,9 @@ begin
       // Bottom border
       Graphics.DrawLine(FPenBorder, 0.0, CurY + FRowHeight, Single(Width), CurY + FRowHeight);
     end;
+
+    // Outer frame drawn last so borders never get overpainted by header/row fills
+    Graphics.DrawRectangle(FPenBorder, 0.5, 0.5, Single(Width) - 1.0, Single(Height) - 1.0);
 
   finally
     Graphics.Free;

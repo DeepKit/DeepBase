@@ -1748,6 +1748,7 @@ begin
         ttUnresolved: begin BgColor := Tokens.UnresolvedSoft; TextColor := Tokens.Unresolved; end;
         else          begin BgColor := Tokens.Soft; TextColor := Tokens.Ink; end;
       end;
+      TextColor := HbEnsureContrastColor(TextColor, BgColor, Tokens.Ink, 4.5);
     end;
 
     Path := CreateRoundRectPath(RectF, Radius);
@@ -2087,6 +2088,8 @@ begin
         TextColor := Tokens.Info;
       end;
     end;
+    TextColor := HbEnsureContrastColor(TextColor, BgColor, Tokens.Ink, 4.5);
+    BorderColor := HbEnsureContrastColor(BorderColor, BgColor, Tokens.Ink, 3.0);
 
     Path := CreateRoundRectPath(RectF, ScaleDIP(Tokens.RadiusM));
     try
