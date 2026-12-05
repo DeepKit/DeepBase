@@ -1,8 +1,8 @@
 ﻿{ ============================================================================
-  DeepBase.FMX.HB.Palettes - FMX Adapter for Built-in 10 Theme Palettes
+  DeepBase.FMX.HB.Palettes - FMX Adapter for Built-in 12 Theme Palettes
 
-  Version: 1.0 (Delphi 13.1 on Win64 / Cross-Platform FMX)
-  Description: Re-exports and registers the shared 10 built-in theme palettes
+  Version: 1.1 (Delphi 13.1 on Win64 / Cross-Platform FMX)
+  Description: Re-exports and registers the shared 12 built-in theme palettes
                from DeepBase.HB.Palettes for FireMonkey applications.
   ============================================================================ }
 

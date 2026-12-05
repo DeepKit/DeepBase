@@ -62,6 +62,9 @@ type
 
     [Test]
     procedure Test_DualParity_ReRegistration_Mechanism;
+
+    [Test]
+    procedure Test_DualParity_IOSLight_And_IOSDark;
   end;
 
 implementation
@@ -331,6 +334,35 @@ begin
     Assert.AreEqual(RegisteredHash, RecalculatedHash, 'Re-registration validation must match recomputed baseline');
   finally
     Bmp.Free;
+  end;
+end;
+
+procedure TTestHbDualParity.Test_DualParity_IOSLight_And_IOSDark;
+var
+  Data: THbShareCardData;
+  VclBmp: Vcl.Graphics.TBitmap;
+  FmxBmp: FMX.Graphics.TBitmap;
+  DiffRate: Double;
+  ThemeId: string;
+begin
+  Data := CreateStandardGoldenData;
+  for ThemeId in ['ios-light', 'ios-dark'] do
+  begin
+    THbTheme.ApplyTheme(ThemeId, hdComfortable);
+    ComputeVclHash(Data, scfPortrait4x5, VclBmp);
+    try
+      ComputeFmxHash(Data, scfPortrait4x5, FmxBmp);
+      try
+        DiffRate := CalculatePixelDifferenceRate(VclBmp, FmxBmp);
+        Assert.IsTrue(DiffRate < 0.05,
+          Format('Dual parity diff too high for %s: %.2f%% (threshold: 5.0%%)',
+            [ThemeId, DiffRate * 100.0]));
+      finally
+        FmxBmp.Free;
+      end;
+    finally
+      VclBmp.Free;
+    end;
   end;
 end;
 

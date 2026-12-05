@@ -1,0 +1,24 @@
+================================================================
+ UIShell.R4DpiThemeAudit - System Font, High Contrast & DPI    
+================================================================
+  [H5] desktop probe (before): foreground=0 highContrast=False monitors=1
+  [H5] interactive sections skipped: not authorised (HB_ALLOW_INTERACTIVE_H5 unset or not YES)
+  [H5] H5_NOT_AUTHORIZED receipt written: D:\_Progs\02Business\DeepBase\h5_not_authorized.json
+--- Counterexample: repeated ON must be a no-op ---
+[PASS] X-HC-REPEAT-ON-NOOP | repeated ON did not advance transitions (2 -> 2) and grew no-op passes (2 -> 4)
+--- Counterexample: transient opposite reading must be rejected ---
+[PASS] X-HC-TRANSIENT-REJECTED | transient ON never became the applied mode (appliedMode=OFF transitions=1 rejected=1)
+--- Counterexample: stable opposite reading must be adopted once ---
+[PASS] X-HC-STABLE-ADOPTED-ONCE | stable ON adopted exactly once (appliedMode=ON transitions=2 rejected=0)
+--- Counterexample: query failure keeps the last confirmed output ---
+[PASS] X-HC-QUERY-FAIL-SAFE | unknown readings kept the applied mode (ON) and recorded an error
+--- Counterexample: palette change advances revision exactly once ---
+[PASS] X-HC-PALETTE-REVISION-ONCE | palette change advanced the token revision exactly once (+0, +1)
+--- Counterexample: destroyed consumer receives no callback ---
+[PASS] X-HC-NO-CALLBACK-AFTER-DESTROY | no notification was scheduled for a stable state (notify=0)
+--- Counterexample: cross-run drift must be detectable ---
+[PASS] X-HC-CROSS-RUN-DETERMINISTIC | three identical runs produced identical signatures (OFF|trans=1|rej=0|rev+2 / OFF|trans=1|rej=0|rev+2 / OFF|trans=1|rej=0|rev+2)
+  [H5] desktop probe (after): foreground=0 highContrast=False monitors=1
+
+=== Summary ===
+TOTAL=7 FAIL=0

@@ -1,9 +1,10 @@
 ﻿{ ============================================================================
   Test.DeepBase.VCL.HB.Theme - DUnitX Unit Tests for HB Visual Infrastructure
 
-  Version: 1.0 (Delphi 13.1 on Win64)
-  Description: Tests for theme token engine, 10 built-in themes, JSON parsing,
-               inherits diff merging, 3-axis scaling, and WCAG AA contrast.
+  Version: 1.1 (Delphi 13.1 on Win64)
+  Description: Tests for theme token engine, 12 built-in themes, JSON parsing,
+               inherits diff merging, default ios-light, saved settings bridge,
+               light/dark pairing, 3-axis scaling, and WCAG AA contrast.
   ============================================================================ }
 
 unit Test.DeepBase.VCL.HB.Theme;
@@ -18,7 +19,8 @@ uses
   DeepBase.HB.Core,
   DeepBase.HB.Palettes,
   DeepBase.VCL.HB.Theme,
-  DeepBase.VCL.HB.Palettes;
+  DeepBase.VCL.HB.Palettes,
+  DeepBase.VCL.HB.SystemAppearance;
 
 type
   [TestFixture]
@@ -31,13 +33,25 @@ type
     procedure Setup;
 
     [Test]
-    procedure Test_BuiltInThemes_Count_AtLeast10;
+    procedure Test_BuiltInThemes_Count_AtLeast12;
 
     [Test]
-    procedure Test_BuiltInThemes_All10_Present;
+    procedure Test_BuiltInThemes_All12_Present;
 
     [Test]
     procedure Test_Inheritance_HuanjinNight_Inherits_HuanjinGold;
+
+    [Test]
+    procedure Test_Inheritance_IOSDark_Inherits_IOSLight;
+
+    [Test]
+    procedure Test_DefaultTheme_IOSLight_And_DefaultIOSLight;
+
+    [Test]
+    procedure Test_SavedSelection_Priority_Via_SettingsBridge;
+
+    [Test]
+    procedure Test_SystemDarkMode_IOSPair_And_NonPairedIsolation;
 
     [Test]
     procedure Test_Density_Scaling_Comfortable_And_Compact;
@@ -52,6 +66,9 @@ type
     procedure Test_WCAG_AA_Contrast_All_BuiltInThemes;
 
     [Test]
+    procedure Test_WCAG_AA_Counterexample_IOSMutedGray8E8E93_Fails;
+
+    [Test]
     procedure Test_Custom_Theme_Registration_And_Inherits;
 
     [Test]
@@ -60,23 +77,51 @@ type
 
 implementation
 
+type
+  TTestThemeSettingsBridge = class(TNoRefCountObject, IHbThemeSettingsBridge)
+  private
+    FSavedId: string;
+  public
+    constructor Create(const AInitialThemeId: string);
+    function LoadThemeId: string;
+    procedure SaveThemeId(const AThemeId: string);
+    property SavedId: string read FSavedId;
+  end;
+
+constructor TTestThemeSettingsBridge.Create(const AInitialThemeId: string);
+begin
+  inherited Create;
+  FSavedId := AInitialThemeId;
+end;
+
+function TTestThemeSettingsBridge.LoadThemeId: string;
+begin
+  Result := FSavedId;
+end;
+
+procedure TTestThemeSettingsBridge.SaveThemeId(const AThemeId: string);
+begin
+  FSavedId := AThemeId;
+end;
+
 { TTestHbTheme }
 
 procedure TTestHbTheme.Setup;
 begin
   RegisterBuiltInThemes;
-  THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+  THbTheme.ResetToDefaultForTest;
 end;
 
-procedure TTestHbTheme.Test_BuiltInThemes_Count_AtLeast10;
+procedure TTestHbTheme.Test_BuiltInThemes_Count_AtLeast12;
 var
   Themes: TArray<THbThemeMetadata>;
 begin
   Themes := THbTheme.GetAvailableThemes;
-  Assert.IsTrue(Length(Themes) >= 10, 'Expected at least 10 built-in themes registered');
+  Assert.IsTrue(Length(Themes) >= 12,
+    Format('Expected at least 12 built-in themes registered, got %d', [Length(Themes)]));
 end;
 
-procedure TTestHbTheme.Test_BuiltInThemes_All10_Present;
+procedure TTestHbTheme.Test_BuiltInThemes_All12_Present;
 var
   ExpectedIds: TArray<string>;
   Id: string;
@@ -92,7 +137,9 @@ begin
     'frost-contrast',
     'ocean-deep',
     'violet-dusk',
-    'tea-green'
+    'tea-green',
+    'ios-light',
+    'ios-dark'
   ];
 
   for Id in ExpectedIds do
@@ -120,6 +167,118 @@ begin
   // Night inherits typography and radius from Gold
   Assert.AreEqual(GoldDef.Tokens.FontFamily, NightDef.Tokens.FontFamily);
   Assert.AreEqual(GoldDef.Tokens.RadiusM, NightDef.Tokens.RadiusM);
+end;
+
+procedure TTestHbTheme.Test_Inheritance_IOSDark_Inherits_IOSLight;
+var
+  LightDef, DarkDef: THbThemeDefinition;
+begin
+  Assert.IsTrue(THbTheme.GetTheme('ios-light', LightDef));
+  Assert.IsTrue(THbTheme.GetTheme('ios-dark', DarkDef));
+
+  Assert.IsFalse(LightDef.Meta.IsDark, 'ios-light should be light');
+  Assert.IsTrue(DarkDef.Meta.IsDark, 'ios-dark should be dark');
+  Assert.AreEqual('ios-light', DarkDef.Meta.InheritsId);
+
+  Assert.AreEqual(TAlphaColor($FFFFFFFF), LightDef.Tokens.Surface);
+  Assert.AreEqual(TAlphaColor($FF007AFF), LightDef.Tokens.Primary);
+  Assert.AreEqual(TAlphaColor($FF6C6C70), LightDef.Tokens.InkMuted);
+
+  Assert.AreEqual(TAlphaColor($FF1C1C1E), DarkDef.Tokens.Surface);
+  Assert.AreEqual(TAlphaColor($FF0A84FF), DarkDef.Tokens.Primary);
+  Assert.AreEqual(TAlphaColor($FFAEAEB2), DarkDef.Tokens.InkMuted);
+
+  // Inherited typography, shape and spacing
+  Assert.AreEqual(LightDef.Tokens.FontFamily, DarkDef.Tokens.FontFamily);
+  Assert.AreEqual(LightDef.Tokens.RadiusM, DarkDef.Tokens.RadiusM, 0.001);
+  Assert.AreEqual(LightDef.Tokens.SpaceM, DarkDef.Tokens.SpaceM, 0.001);
+  Assert.AreEqual(LightDef.Tokens.WeightBold, DarkDef.Tokens.WeightBold);
+end;
+
+procedure TTestHbTheme.Test_DefaultTheme_IOSLight_And_DefaultIOSLight;
+var
+  GoldTokens, IosTokens: THbTokens;
+begin
+  THbTheme.ResetToDefaultForTest;
+  Assert.AreEqual('ios-light', THbTheme.DefaultThemeId);
+  Assert.AreEqual('ios-light', THbTheme.CurrentId);
+  Assert.IsFalse(THbTheme.IsDark);
+  Assert.AreEqual(TAlphaColor($FFFFFFFF), THbTheme.Tokens.Surface);
+  Assert.AreEqual(TAlphaColor($FF007AFF), THbTheme.Tokens.Primary);
+
+  GoldTokens := THbTokens.DefaultWarmGold;
+  Assert.AreEqual(TAlphaColor($FFFFFDF8), GoldTokens.Surface);
+  Assert.AreEqual(TAlphaColor($FFD97706), GoldTokens.Primary);
+
+  IosTokens := THbTokens.DefaultIOSLight;
+  Assert.AreEqual(TAlphaColor($FFFFFFFF), IosTokens.Surface);
+  Assert.AreEqual(TAlphaColor($FF007AFF), IosTokens.Primary);
+  Assert.AreEqual(TAlphaColor($FF6C6C70), IosTokens.InkMuted);
+end;
+
+procedure TTestHbTheme.Test_SavedSelection_Priority_Via_SettingsBridge;
+var
+  EmptyBridge, SavedBridge: TTestThemeSettingsBridge;
+begin
+  EmptyBridge := TTestThemeSettingsBridge.Create('');
+  SavedBridge := TTestThemeSettingsBridge.Create('huanjin-night');
+  try
+    THbTheme.ResetToDefaultForTest;
+    THbTheme.AttachSettings(EmptyBridge);
+    THbTheme.Initialize;
+    Assert.AreEqual('ios-light', THbTheme.CurrentId, 'No saved preference must stay ios-light');
+
+    THbTheme.ResetToDefaultForTest;
+    THbTheme.AttachSettings(SavedBridge);
+    THbTheme.Initialize;
+    Assert.AreEqual('huanjin-night', THbTheme.CurrentId, 'Saved preference must override default');
+
+    THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+    Assert.AreEqual('huanjin-gold', SavedBridge.SavedId, 'ApplyTheme must persist to attached bridge');
+  finally
+    THbTheme.AttachSettings(nil);
+    THbTheme.ResetToDefaultForTest;
+    SavedBridge.Free;
+    EmptyBridge.Free;
+  end;
+end;
+
+procedure TTestHbTheme.Test_SystemDarkMode_IOSPair_And_NonPairedIsolation;
+var
+  IsDarkFlag: Boolean;
+begin
+  Assert.AreEqual('ios-dark', THbTheme.PairedThemeId('ios-light'));
+  Assert.AreEqual('ios-light', THbTheme.PairedThemeId('ios-dark'));
+  Assert.AreEqual('', THbTheme.PairedThemeId('huanjin-gold'));
+
+  IsDarkFlag := True;
+  THbSystemAppearance.ResetForTest;
+  THbSystemAppearance.InstallDarkModeSeam(
+    function: THbSystemDarkMode
+    begin
+      if IsDarkFlag then
+        Result := sdmDark
+      else
+        Result := sdmLight;
+    end);
+  try
+    THbTheme.ApplyTheme('ios-light', hdComfortable);
+    THbSystemAppearance.SetFollowSystemDarkMode(True);
+    Assert.AreEqual('ios-dark', THbTheme.CurrentId, 'Dark system mode must map ios-light to ios-dark');
+
+    IsDarkFlag := False;
+    THbSystemAppearance.CoordinateDarkMode;
+    Assert.AreEqual('ios-light', THbTheme.CurrentId, 'Light system mode must map ios-dark back to ios-light');
+
+    // Non-paired themes must remain untouched under FollowSystemDarkMode
+    IsDarkFlag := True;
+    THbTheme.ApplyTheme('huanjin-gold', hdComfortable);
+    Assert.IsFalse(THbSystemAppearance.CoordinateDarkMode, 'Non-paired theme must not switch automatically');
+    Assert.AreEqual('huanjin-gold', THbTheme.CurrentId);
+  finally
+    THbSystemAppearance.ResetForTest;
+    THbTheme.ResetToDefaultForTest;
+  end;
 end;
 
 procedure TTestHbTheme.Test_Density_Scaling_Comfortable_And_Compact;
@@ -209,6 +368,35 @@ begin
     Assert.IsTrue(THbTheme.GetTheme(Meta.Id, Def));
     var Valid := Def.Tokens.ValidateWcagAA(Reason);
     Assert.IsTrue(Valid, Format('Theme "%s" failed WCAG AA: %s', [Meta.Id, Reason]));
+    Assert.IsTrue(
+      Def.Tokens.CalculateContrastRatio(Def.Tokens.InkMuted, Def.Tokens.SurfaceAlt) >= 4.5,
+      Format('Theme "%s" InkMuted on SurfaceAlt must be >= 4.5:1', [Meta.Id]));
+  end;
+end;
+
+procedure TTestHbTheme.Test_WCAG_AA_Counterexample_IOSMutedGray8E8E93_Fails;
+const
+  BAD_CONTRAST_JSON =
+    '{' +
+    '  "id": "bad-ios-muted-8e8e93",' +
+    '  "name": "iOS 灰度反例",' +
+    '  "inherits": "ios-light",' +
+    '  "surface": { "surface": "#FFFFFF" },' +
+    '  "ink": { "ink": "#1C1C1E", "inkMuted": "#8E8E93" }' +
+    '}';
+var
+  Id: string;
+  Def: THbThemeDefinition;
+  Reason: string;
+begin
+  Id := THbTheme.RegisterThemeFromJson(BAD_CONTRAST_JSON);
+  try
+    Assert.IsTrue(THbTheme.GetTheme(Id, Def));
+    Assert.IsFalse(Def.Tokens.ValidateWcagAA(Reason),
+      '#8E8E93 on #FFFFFF (~3.26:1) must be rejected by ValidateWcagAA');
+    Assert.IsTrue(Pos('InkMuted', Reason) > 0, 'Failure reason must cite InkMuted: ' + Reason);
+  finally
+    THbTheme.UnregisterTheme(Id);
   end;
 end;
 
@@ -229,13 +417,17 @@ var
   Def: THbThemeDefinition;
 begin
   Id := THbTheme.RegisterThemeFromJson(CUSTOM_JSON);
-  Assert.AreEqual('custom-brand', Id);
+  try
+    Assert.AreEqual('custom-brand', Id);
 
-  Assert.IsTrue(THbTheme.GetTheme('custom-brand', Def));
-  Assert.AreEqual(TAlphaColor($FF0284C7), Def.Tokens.Primary);
-  Assert.AreEqual(TAlphaColor($FFFFFFFF), Def.Tokens.OnPrimary);
-  // Inherited from huanjin-gold
-  Assert.AreEqual(TAlphaColor($FFFFFDF8), Def.Tokens.Surface);
+    Assert.IsTrue(THbTheme.GetTheme('custom-brand', Def));
+    Assert.AreEqual(TAlphaColor($FF0284C7), Def.Tokens.Primary);
+    Assert.AreEqual(TAlphaColor($FFFFFFFF), Def.Tokens.OnPrimary);
+    // Inherited from huanjin-gold
+    Assert.AreEqual(TAlphaColor($FFFFFDF8), Def.Tokens.Surface);
+  finally
+    THbTheme.UnregisterTheme('custom-brand');
+  end;
 end;
 
 procedure TTestHbTheme.OnThemeChanged(Sender: TObject);

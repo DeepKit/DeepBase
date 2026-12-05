@@ -47,6 +47,12 @@ type
   /// <summary>系统高对比的权威状态。hcmUnknown 表示这一轮读不出来，不是"关闭"。</summary>
   THbHighContrastMode = (hcmUnknown, hcmOff, hcmOn);
 
+  /// <summary>系统深浅色模式读数。</summary>
+  THbSystemDarkMode = (sdmUnknown, sdmLight, sdmDark);
+
+  /// <summary>系统深浅色模式读取 seam（仅用于自动化单测）。</summary>
+  THbSystemDarkModeReader = reference to function: THbSystemDarkMode;
+
   /// <summary>
   /// 系统状态读取 seam。生产端读 SPI_GETHIGHCONTRAST；测试端注入脚本序列，
   /// 因此自动化完全不触碰操作系统设置。
@@ -159,6 +165,14 @@ type
     /// 应用/撤回路径、消息路由或任何控件，也不改变系统状态本身。
     /// </summary>
     class procedure SetQueryFailureForTest(AFail: Boolean); static;
+
+    /// <summary>读取系统当前深浅色偏好（AppsUseLightTheme）。</summary>
+    class function ReadSystemDarkMode: THbSystemDarkMode; static;
+    /// <summary>开启/关闭跟随系统深浅色联动（仅对已配对主题如 ios-light/ios-dark 生效）。</summary>
+    class procedure SetFollowSystemDarkMode(AEnabled: Boolean); static;
+    class function FollowSystemDarkMode: Boolean; static;
+    class procedure InstallDarkModeSeam(AReader: THbSystemDarkModeReader); static;
+    class function CoordinateDarkMode: Boolean; static;
   end;
 
 implementation
@@ -219,6 +233,9 @@ var
   GPendingConfirmations: Integer = 0;
   GRejectedTransients: Integer = 0;
   GScheduledRechecks: Integer = 0;
+  // ---- 系统深浅色联动（仅在 FollowSystemDarkMode 开启且未处于高对比模式时协调已配对主题） ----
+  GFollowSystemDarkMode: Boolean = False;
+  GDarkModeReader: THbSystemDarkModeReader = nil;
 
 // 消息窗口自愈：外部销毁消息窗口后，由窗口过程的 WM_DESTROY 同步调用。
 // 必须是模块级过程且前向声明：Delphi 不允许类方法前向声明，而窗口过程位于类实现之前，
@@ -235,6 +252,8 @@ begin
       begin
         Result := DefWindowProc(AHwnd, AMsg, AWParam, ALParam);
         THbSystemAppearance.Coordinate;
+        if AMsg = WM_SETTINGCHANGE then
+          THbSystemAppearance.CoordinateDarkMode;
         Exit;
       end;
     WM_DESTROY:
@@ -370,6 +389,7 @@ begin
   GColorReader := nil;
   GClockMs := nil;
   GNotify := nil;
+  GDarkModeReader := nil;
   GInjectedReadsRemaining := 0;
   CancelDelayedRecheck;
 end;
@@ -379,6 +399,7 @@ begin
   // 只重置本单元自己的状态：不摘 THbTheme 上的系统外观钩子（那属于产品侧，且摘了会
   // 让后续反例的 revision 基准随主题恢复而漂移），不改用户主题，不碰操作系统。
   RemoveTestSeams;
+  GFollowSystemDarkMode := False;
   GStarted := False;
   GWindow := 0;
   GClassAtom := 0;
@@ -919,6 +940,63 @@ begin
     GLastError := '';
 end;
 
+class function THbSystemAppearance.ReadSystemDarkMode: THbSystemDarkMode;
+var
+  Key: HKEY;
+  Val, ValType, ValSize: DWORD;
+begin
+  if Assigned(GDarkModeReader) then
+    Exit(GDarkModeReader);
 
+  Result := sdmLight;
+  if RegOpenKeyExW(HKEY_CURRENT_USER,
+    'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize',
+    0, KEY_READ, Key) = ERROR_SUCCESS then
+  try
+    Val := 1;
+    ValType := 0;
+    ValSize := SizeOf(Val);
+    if RegQueryValueExW(Key, 'AppsUseLightTheme', nil, @ValType, @Val, @ValSize) = ERROR_SUCCESS then
+    begin
+      if Val = 0 then
+        Result := sdmDark
+      else
+        Result := sdmLight;
+    end;
+  finally
+    RegCloseKey(Key);
+  end;
+end;
+
+class procedure THbSystemAppearance.SetFollowSystemDarkMode(AEnabled: Boolean);
+begin
+  GFollowSystemDarkMode := AEnabled;
+  if AEnabled then
+    CoordinateDarkMode;
+end;
+
+class function THbSystemAppearance.FollowSystemDarkMode: Boolean;
+begin
+  Result := GFollowSystemDarkMode;
+end;
+
+class procedure THbSystemAppearance.InstallDarkModeSeam(AReader: THbSystemDarkModeReader);
+begin
+  GDarkModeReader := AReader;
+end;
+
+class function THbSystemAppearance.CoordinateDarkMode: Boolean;
+var
+  DarkMode: THbSystemDarkMode;
+begin
+  Result := False;
+  if (not GFollowSystemDarkMode) or (GMode = hcmOn) then
+    Exit(False);
+  DarkMode := ReadSystemDarkMode;
+  if DarkMode = sdmDark then
+    Result := THbTheme.ApplySystemDarkPreference(True)
+  else if DarkMode = sdmLight then
+    Result := THbTheme.ApplySystemDarkPreference(False);
+end;
 
 end.

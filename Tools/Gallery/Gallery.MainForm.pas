@@ -1,7 +1,7 @@
 ﻿{ ============================================================================
   Gallery.MainForm - DeepBase VCL HB 全量组件交互展厅
   - 覆盖 8 大类 35+ 活体交互 HB 组件，原生 PerMonitorV2 HiDPI 自适应
-  - 顶栏支持 10 套内置主题、舒适/紧凑密度、全局禁用态切换与实时 WCAG AA/DPI 状态
+  - 顶栏支持 12 套内置主题、舒适/紧凑密度、全局禁用态切换与实时 WCAG AA/DPI 状态
   - 支持命令行 --page <cat_id> 与 --capture-all <dir> 自动导出全部 8 页实屏截图
   ============================================================================ }
 
@@ -146,14 +146,16 @@ implementation
 function PrintWindow(hwnd: HWND; hdcBlt: HDC; nFlags: UINT): BOOL; stdcall; external 'user32.dll';
 
 const
-  THEME_IDS: array[0..9] of string = (
+  THEME_IDS: array[0..11] of string = (
+    'ios-light', 'ios-dark',
     'huanjin-gold', 'huanjin-night', 'deeparw-indigo', 'admin-graphite',
     'jade-emerald', 'rose-clay', 'frost-contrast', 'ocean-deep',
     'violet-dusk', 'tea-green'
   );
 
-  THEME_NAMES: array[0..9] of string = (
-    '暖金·曜 (默认亮色)', '墨金·夜 (暗色沉浸)', '数脉·靛 (科技商务)', '玄石·极 (中台后台)',
+  THEME_NAMES: array[0..11] of string = (
+    'iOS 浅色 (默认亮色)', 'iOS 深色 (深色联动)',
+    '暖金·曜 (经典暖金)', '墨金·夜 (暗色沉浸)', '数脉·靛 (科技商务)', '玄石·极 (中台后台)',
     '翠微·碧 (生机健康)', '赤陶·暮 (温暖消费)', '凝霜·素 (高对比可读)', '沧海·蓝 (企业稳健)',
     '紫暮·夜 (典雅智能)', '茶青·韵 (自然雅致)'
   );
@@ -171,7 +173,7 @@ var
   I: Integer;
 begin
   FInitialPageId := 'cat_controls';
-  FInitialThemeId := 'huanjin-gold';
+  FInitialThemeId := 'ios-light';
   FInitialDensity := hdComfortable;
   FCaptureDir := '';
   I := 1;

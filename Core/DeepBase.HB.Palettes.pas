@@ -1,8 +1,8 @@
 ﻿{ ============================================================================
-  DeepBase.HB.Palettes - Framework-Agnostic Built-in 10 Theme Palettes Registration
+  DeepBase.HB.Palettes - Framework-Agnostic Built-in 12 Theme Palettes Registration
 
-  Version: 1.0 (Delphi 13.1 on Win64 / Cross-Platform RTL)
-  Description: Registers 10 built-in theme JSONs into THbTheme registry.
+  Version: 1.1 (Delphi 13.1 on Win64 / Cross-Platform RTL)
+  Description: Registers 12 built-in theme JSONs into THbTheme registry.
                Pure RTL, shared across VCL and FMX.
   ============================================================================ }
 
@@ -416,6 +416,173 @@ const
     '  }' +
     '}';
 
+  JSON_IOS_LIGHT =
+    '{' +
+    '  "id": "ios-light",' +
+    '  "name": "iOS 浅色",' +
+    '  "nameEn": "iOS Light",' +
+    '  "description": "Apple Human Interface Guidelines Light Mode",' +
+    '  "isDark": false,' +
+    '  "surface": {' +
+    '    "surface": "#FFFFFF",' +
+    '    "surfaceAlt": "#F2F2F7",' +
+    '    "border": "#C6C6C8",' +
+    '    "soft": "#E5F1FF",' +
+    '    "sunken": "#E5E5EA",' +
+    '    "elevation1": "#0D000000",' +
+    '    "elevation2": "#1A000000",' +
+    '    "elevation3": "#26000000",' +
+    '    "surfaceQuiet": "#FFFFFF"' +
+    '  },' +
+    '  "ink": {' +
+    '    "ink": "#1C1C1E",' +
+    '    "inkMuted": "#6C6C70",' +
+    '    "fontScale": 1.0' +
+    '  },' +
+    '  "brand": {' +
+    '    "primary": "#007AFF",' +
+    '    "primaryHover": "#0051D5",' +
+    '    "primaryPressed": "#0040B0",' +
+    '    "onPrimary": "#FFFFFF",' +
+    '    "heroGradFrom": "#007AFF",' +
+    '    "heroGradTo": "#5AC8FA",' +
+    '    "focusRing": "#0051D5"' +
+    '  },' +
+    '  "status": {' +
+    '    "success": "#34C759",' +
+    '    "successSoft": "#EAFBF0",' +
+    '    "warning": "#FF9500",' +
+    '    "warningSoft": "#FFF4E5",' +
+    '    "danger": "#FF3B30",' +
+    '    "dangerSoft": "#FFEBEA",' +
+    '    "info": "#007AFF",' +
+    '    "infoSoft": "#E5F1FF",' +
+    '    "change": "#30B0C7",' +
+    '    "changeSoft": "#E8F7FA",' +
+    '    "notice": "#5856D6",' +
+    '    "noticeSoft": "#EEEEFC",' +
+    '    "unresolved": "#FF9500",' +
+    '    "unresolvedSoft": "#FFF4E5"' +
+    '  },' +
+    '  "choice": {' +
+    '    "option": "#F2F2F7",' +
+    '    "regenerate": "#5856D6",' +
+    '    "input": "#007AFF",' +
+    '    "back": "#6C6C70",' +
+    '    "recommended": "#007AFF"' +
+    '  },' +
+    '  "level": {' +
+    '    "level0": "#C6C6C8",' +
+    '    "level1": "#007AFF",' +
+    '    "level2": "#5856D6",' +
+    '    "level3": "#AF52DE",' +
+    '    "level4": "#FF9500",' +
+    '    "level5": "#FF2D55"' +
+    '  },' +
+    '  "shape": {' +
+    '    "radiusS": 6.0,' +
+    '    "radiusM": 10.0,' +
+    '    "radiusL": 16.0,' +
+    '    "pillRatio": 0.5,' +
+    '    "borderWidth": 1.0' +
+    '  },' +
+    '  "typography": {' +
+    '    "fontFamily": "Segoe UI Variable Text",' +
+    '    "sizeXS": 11.0,' +
+    '    "sizeS": 12.5,' +
+    '    "sizeM": 14.0,' +
+    '    "sizeL": 17.0,' +
+    '    "sizeXL": 22.0,' +
+    '    "sizeXXL": 34.0,' +
+    '    "weightBold": 600' +
+    '  },' +
+    '  "space": {' +
+    '    "spaceXS": 4.0,' +
+    '    "spaceS": 8.0,' +
+    '    "spaceM": 16.0,' +
+    '    "spaceL": 24.0,' +
+    '    "spaceXL": 32.0' +
+    '  },' +
+    '  "motion": {' +
+    '    "durFast": 120,' +
+    '    "durNorm": 220,' +
+    '    "durSlow": 320,' +
+    '    "easeMode": "EaseOut"' +
+    '  },' +
+    '  "density": {' +
+    '    "rowHeightScale": 1.0,' +
+    '    "spaceScale": 1.0,' +
+    '    "padScale": 1.0,' +
+    '    "controlHeightScale": 1.0' +
+    '  }' +
+    '}';
+
+  JSON_IOS_DARK =
+    '{' +
+    '  "id": "ios-dark",' +
+    '  "name": "iOS 深色",' +
+    '  "nameEn": "iOS Dark",' +
+    '  "description": "Apple Human Interface Guidelines Dark Mode",' +
+    '  "inherits": "ios-light",' +
+    '  "isDark": true,' +
+    '  "surface": {' +
+    '    "surface": "#1C1C1E",' +
+    '    "surfaceAlt": "#2C2C2E",' +
+    '    "border": "#38383A",' +
+    '    "soft": "#0A3055",' +
+    '    "sunken": "#000000",' +
+    '    "elevation1": "#33000000",' +
+    '    "elevation2": "#4D000000",' +
+    '    "elevation3": "#66000000",' +
+    '    "surfaceQuiet": "#1C1C1E"' +
+    '  },' +
+    '  "ink": {' +
+    '    "ink": "#F2F2F7",' +
+    '    "inkMuted": "#AEAEB2",' +
+    '    "fontScale": 1.0' +
+    '  },' +
+    '  "brand": {' +
+    '    "primary": "#0A84FF",' +
+    '    "primaryHover": "#409CFF",' +
+    '    "primaryPressed": "#0060DF",' +
+    '    "onPrimary": "#FFFFFF",' +
+    '    "heroGradFrom": "#0A84FF",' +
+    '    "heroGradTo": "#64D2FF",' +
+    '    "focusRing": "#409CFF"' +
+    '  },' +
+    '  "status": {' +
+    '    "success": "#30D158",' +
+    '    "successSoft": "#13351F",' +
+    '    "warning": "#FF9F0A",' +
+    '    "warningSoft": "#3A2810",' +
+    '    "danger": "#FF453A",' +
+    '    "dangerSoft": "#3A1614",' +
+    '    "info": "#0A84FF",' +
+    '    "infoSoft": "#0A3055",' +
+    '    "change": "#40CBE0",' +
+    '    "changeSoft": "#103238",' +
+    '    "notice": "#5E5CE6",' +
+    '    "noticeSoft": "#1D1D42",' +
+    '    "unresolved": "#FF9F0A",' +
+    '    "unresolvedSoft": "#3A2810"' +
+    '  },' +
+    '  "choice": {' +
+    '    "option": "#2C2C2E",' +
+    '    "regenerate": "#5E5CE6",' +
+    '    "input": "#0A84FF",' +
+    '    "back": "#AEAEB2",' +
+    '    "recommended": "#0A84FF"' +
+    '  },' +
+    '  "level": {' +
+    '    "level0": "#38383A",' +
+    '    "level1": "#0A84FF",' +
+    '    "level2": "#5E5CE6",' +
+    '    "level3": "#BF5AF2",' +
+    '    "level4": "#FF9F0A",' +
+    '    "level5": "#FF375F"' +
+    '  }' +
+    '}';
+
 procedure RegisterBuiltInThemes;
 begin
   THbTheme.RegisterThemeFromJson(JSON_HUANJIN_GOLD);
@@ -428,6 +595,9 @@ begin
   THbTheme.RegisterThemeFromJson(JSON_OCEAN_DEEP);
   THbTheme.RegisterThemeFromJson(JSON_VIOLET_DUSK);
   THbTheme.RegisterThemeFromJson(JSON_TEA_GREEN);
+  THbTheme.RegisterThemeFromJson(JSON_IOS_LIGHT);
+  THbTheme.RegisterThemeFromJson(JSON_IOS_DARK);
+  THbTheme.RegisterThemePair('ios-light', 'ios-dark');
 end;
 
 initialization

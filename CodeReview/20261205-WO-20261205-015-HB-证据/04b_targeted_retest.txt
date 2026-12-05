@@ -1,0 +1,169 @@
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\DeepBase
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: False
+No Rebuild: False
+Run Filter: Test.DeepBase.HB.DeepRW,Test.DeepBase.VCL.HB.Theme,Test.DeepBase.HB.DualParity
+Output: D:\_Progs\02Business\DeepBase\TestResults
+DCU Output: D:\_Progs\02Business\DeepBase\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+R7P4Probe fixture gate: rebuilding and comparing CODE/.text...
+committed=D:\_Progs\02Business\DeepBase\Tests\Regression\R7P4Probe.bpl size=45056
+rebuilt=D:\_Progs\02Business\DeepBase\.tmp\r7p4\bpl\R7P4Probe.bpl size=45056
+timedate committed=1796372629 rebuilt=1796445135
+code_sections=['.text'] match=True
+timestamp_normalized_full_match=False
+  section .bss: same=True {'same': True, 'rawsize_a': 0, 'rawsize_b': 0, 'sha256_a': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'sha256_b': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
+  section .data: same=True {'same': True, 'rawsize_a': 2048, 'rawsize_b': 2048, 'sha256_a': 'a5e849f9b501bcfc3b8c3543934ffac9dfea956cd96ee6250e72d765e87ac768', 'sha256_b': 'a5e849f9b501bcfc3b8c3543934ffac9dfea956cd96ee6250e72d765e87ac768'}
+  section .edata: same=True {'same': True, 'rawsize_a': 6144, 'rawsize_b': 6144, 'sha256_a': '30845a15fd45085b82ac20e5ccba0f23b1eb8959e19b1559ec23d90622cd657e', 'sha256_b': '30845a15fd45085b82ac20e5ccba0f23b1eb8959e19b1559ec23d90622cd657e'}
+  section .idata: same=True {'same': True, 'rawsize_a': 9216, 'rawsize_b': 9216, 'sha256_a': '833f82fe3ae7cda1ac3891da71575b312a0fb9dfd04d1ef457042417df5d6a51', 'sha256_b': '833f82fe3ae7cda1ac3891da71575b312a0fb9dfd04d1ef457042417df5d6a51'}
+  section .pdata: same=True {'same': True, 'rawsize_a': 1024, 'rawsize_b': 1024, 'sha256_a': '12964b99e0d465cc01cd17df24c648bf4562405dbe70417d398fd12b2d91d1af', 'sha256_b': '12964b99e0d465cc01cd17df24c648bf4562405dbe70417d398fd12b2d91d1af'}
+  section .rdata: same=True {'same': True, 'rawsize_a': 512, 'rawsize_b': 512, 'sha256_a': '1c446f1ac9f310bc7365c3cc10172728ccb5c82d3485cd669d27faa0ae146533', 'sha256_b': '1c446f1ac9f310bc7365c3cc10172728ccb5c82d3485cd669d27faa0ae146533'}
+  section .reloc: same=True {'same': True, 'rawsize_a': 1536, 'rawsize_b': 1536, 'sha256_a': 'fd5cf119cf94b87da436e3f1cfe5a162cfa4bd176334561a1949ff76cb9100eb', 'sha256_b': 'fd5cf119cf94b87da436e3f1cfe5a162cfa4bd176334561a1949ff76cb9100eb'}
+  section .rsrc: same=False {'same': False, 'rawsize_a': 512, 'rawsize_b': 512, 'sha256_a': '91158d4f7e2b1e86886e1cc9267654871d6358fd97d4b87452785ec554df5a4a', 'sha256_b': '5e75e73b8336454cca06a3f2a511f2b03d92d24e1eda523f0b880e2126523019'}
+  section .text: same=True {'same': True, 'rawsize_a': 23040, 'rawsize_b': 23040, 'sha256_a': 'a2215997a881f636f00292f7ad60edaaa4419350cebf2422c62718b2e43ba8ec', 'sha256_b': 'a2215997a881f636f00292f7ad60edaaa4419350cebf2422c62718b2e43ba8ec'}
+RESULT OK
+R7P4Probe fixture gate: PASSED
+Compiling Unit Tests...
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+D:\_Progs\02Business\DeepBase\Governance\DeepBase.Governance.ReviewQueue.SQLite.pas(827) Hint: H2077 Value assigned to 'TReviewQueueSQLite.MarkExecuted' never used
+D:\_Progs\02Business\DeepBase\Core\DeepBase.AutoFix.ErrorRecorder.pas(683) Hint: H2443 Inline function 'TTimeZone.GetUtcOffset' has not been expanded because unit 'System.TimeSpan' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+D:\_Progs\02Business\DeepBase\Governance\DeepBase.Governance.ActionGrid.pas(147) Hint: H2077 Value assigned to 'LEnabled' never used
+D:\_Progs\02Business\DeepBase\Governance\DeepBase.Governance.ActionGrid.pas(182) Hint: H2077 Value assigned to 'LEnabled' never used
+D:\_Progs\02Business\DeepBase\Governance\DeepBase.Governance.ActionGrid.pas(247) Hint: H2077 Value assigned to 'LRefCount' never used
+D:\_Progs\02Business\DeepBase\Governance\DeepBase.Governance.ActionGrid.pas(242) Hint: H2077 Value assigned to 'LEnabled' never used
+Test.DeepBase.ConfigRegistrarDefaultMode.pas(135) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.ConfigRegistrarDefaultMode.pas(156) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.ConfigRegistrarDefaultMode.pas(157) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(665) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(666) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(667) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(668) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(671) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(672) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(673) Hint: H2443 Inline function 'TFDParam.SetAsDateTime' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(674) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(675) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.SQLLogger.pas(685) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.Adapter.Firebase.pas(977) Hint: H2077 Value assigned to 'TFirebaseCommerceStorage.ConsumeEntitlement' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.WindowMonitor.pas(298) Hint: H2077 Value assigned to 'Running' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.WindowMonitor.pas(66) Hint: H2219 Private symbol 'CheckHookHealth' declared but never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.CDP.Adapter.pas(174) Hint: H2164 Variable 'WSUrl' is declared but never used in 'TCDPWebSocketSession.ConnectToBrowser'
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.CDP.Adapter.pas(259) Hint: H2077 Value assigned to 'TCDPWebSocketSession.NavigateTo' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.CDP.Adapter.pas(110) Hint: H2219 Private symbol 'ProcessMessage' declared but never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.WebElement.pas(36) Hint: H2219 Private symbol 'FIsVisibleCached' declared but never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.WebElement.pas(37) Hint: H2219 Private symbol 'FRectCached' declared but never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.WebElement.pas(38) Hint: H2219 Private symbol 'FVisibilityChecked' declared but never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.Session.pas(74) Hint: H2219 Private symbol 'ParseJSONObject' declared but never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Net.Transport.pas(196) Hint: H2443 Inline function 'THTTPClient.SetContentType' has not been expanded because unit 'System.NetConsts' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Net.Transport.pas(339) Hint: H2443 Inline function 'THTTPClient.SetContentType' has not been expanded because unit 'System.NetConsts' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.HTTP.pas(295) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.HTTP.pas(348) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.HTTP.pas(380) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.HTTP.pas(381) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.HTTP.pas(604) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.HTTP.pas(607) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.HTTP.pas(608) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.HTTP.pas(795) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+Test.DeepBase.DeepFlow.ContextResolve.pas(224) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\doQry\uDoQryLegacy.pas(856) Hint: H2077 Value assigned to 'doQry' never used
+D:\_Progs\02Business\DeepBase\doQry\uDoQryLegacy.pas(985) Hint: H2077 Value assigned to 'doQry' never used
+D:\_Progs\02Business\DeepBase\doQry\uDoQryLegacy.pas(868) Hint: H2077 Value assigned to 'doQry' never used
+D:\_Progs\02Business\DeepBase\VCL\DeepBase.VCL.MVVMControls.pas(201) Hint: H2269 Overriding virtual method 'TCommandButton.Click' has lower visibility (protected) than base class 'TButton' (public)
+D:\_Progs\02Business\DeepBase\Core\DeepBase.FormState.pas(412) Hint: H2443 Inline function 'TRttiType.GetHandle' has not been expanded because unit 'System.TypInfo' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Config.FireDAC.pas(358) Hint: H2077 Value assigned to 'Retry' never used
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Manager.FireDAC.pas(143) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Manager.FireDAC.pas(149) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Manager.FireDAC.pas(194) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Manager.FireDAC.pas(195) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Manager.FireDAC.pas(282) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Manager.FireDAC.pas(286) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Manager.FireDAC.pas(312) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Manager.FireDAC.pas(333) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.Persistence.Manager.FireDAC.pas(334) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(331) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(332) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(403) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(404) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(405) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(406) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(407) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(408) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(409) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(410) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(416) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(417) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(419) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(420) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(426) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(427) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(429) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(430) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(436) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(437) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(439) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+Test.DeepBase.Manager.pas(440) Hint: H2443 Inline function 'TFDParam.SetAsString' has not been expanded because unit 'FireDAC.Stan.Param' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.Backend.Http.pas(227) Hint: H2443 Inline function 'THTTPClient.SetContentType' has not been expanded because unit 'System.NetConsts' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.Backend.Http.pas(713) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.Backend.Http.pas(714) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.SafeClient.pas(352) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.SafeClient.pas(354) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.SafeClient.pas(401) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.SafeClient.pas(403) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.SafeClient.pas(1295) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.SafeClient.pas(1296) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.SafeClient.pas(1320) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Commerce.SafeClient.pas(1321) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.DB.DoQry.pas(1896) Hint: H2077 Value assigned to 'SkippedInUse' never used
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.DB.DoQry.pas(1889) Hint: H2077 Value assigned to 'SkippedInUse' never used
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.DB.Pool.pas(758) Hint: H2077 Value assigned to 'LDoReleaseStats' never used
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.DB.Migrations.pas(401) Hint: H2077 Value assigned to 'TMigrationEngine.AlreadyApplied' never used
+D:\_Progs\02Business\DeepBase\Persistence\DeepBase.DB.Migrations.pas(33) Hint: H2219 Private symbol 'CalculateChecksum' declared but never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.Providers.pas(177) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.LLM.Providers.pas(234) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Core\DeepBase.LLM.pas(622) Hint: H2077 Value assigned to 'TDeepBaseLLM.DoHttpRequest' never used
+D:\_Progs\02Business\DeepBase\Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.BrowserAutomation.pas(279) Hint: H2077 Value assigned to 'TryJsonString' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.PageDriver.pas(780) Hint: H2443 Inline function 'THTTPClient.SetContentType' has not been expanded because unit 'System.NetConsts' is not specified in USES list
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.PageDriver.pas(729) Hint: H2077 Value assigned to 'TPageDriver.CallPlanner' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Browser.PageDriver.pas(873) Hint: H2077 Value assigned to 'TPageDriver.ExecutePlan' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned to 'TDesktopPerceptionEngine.CaptureToBitmap' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
+Test.DeepBase.UIA.UnifiedActuator.pas(45) Hint: H2219 Private symbol 'HasDesktopSession' declared but never used
+Test.DeepBase.Browser.Session.Impl.pas(475) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+Test.DeepBase.Browser.Session.Impl.pas(475) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list
+Test.DeepBase.Browser.WebElement.Impl.pas(34) Hint: H2219 Private symbol 'FTestElement' declared but never used
+D:\_Progs\02Business\DeepBase\FMX\DeepBase.FMX.AutoUpdater.pas(63) Hint: H2219 Private symbol 'GetPlatformUpdateMethod' declared but never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Speech.WakeWord.pas(433) Hint: H2077 Value assigned to 'TDeepBaseWakeWord.Start' never used
+D:\_Progs\02Business\DeepBase\Tools\SeedTool\uAntiTamperPackage.pas(375) Hint: H2077 Value assigned to 'TAntiTamperPackage.UpgradeDatabase' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Inference.Session.pas(36) Hint: H2219 Private symbol 'ExtractModelInfo' declared but never used
+D:\_Progs\02Business\DeepBase\ThirdParty\Payment\DeepBase.Payment.Alipay.pas(317) Hint: H2077 Value assigned to 'TAlipayClient.ExecuteRequest' never used
+D:\_Progs\02Business\DeepBase\ThirdParty\Payment\DeepBase.Payment.Alipay.pas(590) Hint: H2077 Value assigned to 'TAlipayClient.CloseOrder' never used
+D:\_Progs\02Business\DeepBase\ThirdParty\Payment\DeepBase.Payment.WeChatPay.pas(640) Hint: H2077 Value assigned to 'TWeChatPayClient.DoWeChatPost' never used
+D:\_Progs\02Business\DeepBase\ThirdParty\Payment\DeepBase.Payment.WeChatPay.pas(677) Hint: H2077 Value assigned to 'TWeChatPayClient.DoWeChatGet' never used
+D:\_Progs\02Business\DeepBase\ThirdParty\Payment\DeepBase.Payment.WeChatPay.pas(1060) Hint: H2077 Value assigned to 'TWeChatPayClient.CloseOrder' never used
+D:\_Progs\02Business\DeepBase\ThirdParty\Payment\DeepBase.Payment.Stripe.pas(208) Hint: H2077 Value assigned to 'TStripeClient.DoStripePost' never used
+D:\_Progs\02Business\DeepBase\ThirdParty\Payment\DeepBase.Payment.Stripe.pas(242) Hint: H2077 Value assigned to 'TStripeClient.DoStripeGet' never used
+D:\_Progs\02Business\DeepBase\ThirdParty\Payment\DeepBase.Payment.Stripe.pas(446) Hint: H2077 Value assigned to 'TStripeClient.CancelPaymentIntent' never used
+D:\_Progs\02Business\DeepBase\ThirdParty\Payment\DeepBase.Payment.PayPal.pas(887) Hint: H2077 Value assigned to 'TPayPalClient.VerifyWebhookSignature' never used
+D:\_Progs\02Business\DeepBase\Features\DeepBase.Speech.ASR.Baidu.pas(414) Hint: H2443 Inline function 'TJSONArray.GetValue' has not been expanded because unit 'System.Generics.Collections' is not specified in USES list

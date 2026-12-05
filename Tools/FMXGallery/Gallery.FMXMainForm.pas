@@ -3,7 +3,7 @@
 
   Version: 1.0 (Delphi 13.1 on Win64 / Cross-Platform FMX)
   Description: Interactive visual acceptance test and showcase application for
-               all 12 vector-rendered HB components across all 10 built-in
+               all 12 vector-rendered HB components across all 12 built-in
                themes and density modes in FireMonkey.
   ============================================================================ }
 
@@ -95,7 +95,7 @@ implementation
 
 procedure TFMXGalleryMainForm.FormCreate(Sender: TObject);
 begin
-  // Register all 10 built-in themes
+  // Register all 12 built-in themes
   DeepBase.HB.Palettes.RegisterBuiltInThemes;
 
   // Listen to theme engine updates

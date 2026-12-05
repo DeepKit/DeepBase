@@ -47,6 +47,16 @@ type
   end;
 
   /// <summary>
+  /// Optional settings bridge interface passed via THbTheme.AttachSettings to
+  /// persist and restore user-selected theme identifiers across app launches.
+  /// </summary>
+  IHbThemeSettingsBridge = interface
+    ['{69611684-5658-4FE2-895C-6EF54C532002}']
+    function LoadThemeId: string;
+    procedure SaveThemeId(const AThemeId: string);
+  end;
+
+  /// <summary>
   /// Comprehensive Design Tokens structure for HB Visual Infrastructure.
   /// All dimensions in DIP (96 DPI base), all colors in TAlphaColor (ARGB).
   /// </summary>
@@ -144,6 +154,7 @@ type
     ControlHeightScale: Single;
 
     class function DefaultWarmGold: THbTokens; static;
+    class function DefaultIOSLight: THbTokens; static;
     function ScaleForDPI(APPI: Integer): THbTokens;
     function CalculateContrastRatio(AColor1, AColor2: TAlphaColor): Double;
     function ValidateWcagAA(out AReason: string): Boolean;
@@ -209,6 +220,7 @@ type
   THbFirstUseHook = reference to procedure;
 
 const
+  HB_DEFAULT_THEME_ID = 'ios-light';
   HB_DEFAULT_FONT_FAMILY = 'Microsoft YaHei UI';
   HB_FONT_FALLBACK_CANDIDATES: array[0..2] of string = (
     'Microsoft YaHei UI',
@@ -260,7 +272,14 @@ type
     class var FFirstUseFired: Boolean;
     class var FWindowRefreshHook: THbWindowRefreshHook;
 
+    class var FThemePairs: TDictionary<string, string>;
+    class var FHasExplicitTheme: Boolean;
+    class var FApplyingFromSettingsBridge: Boolean;
+    class var FApplyingSystemPreference: Boolean;
+
     class procedure EnsureInitialized;
+    class procedure ApplyThemeInternal(const AThemeId: string; ADensity: THbDensity;
+      ASaveToSettings, AMarkExplicit: Boolean); static;
     class procedure ParseTokensFromJson(AObj: TJSONObject; var ATokens: THbTokens); static;
     class function ParseColor(const AHex: string; ADefault: TAlphaColor = TAlphaColors.Null): TAlphaColor; static;
   public
@@ -310,7 +329,12 @@ type
     class procedure BroadcastChange; static;
     class function TokenRevision: Int64; static;
 
+    class function DefaultThemeId: string; static;
+    class procedure RegisterThemePair(const ALightThemeId, ADarkThemeId: string); static;
+    class function PairedThemeId(const AThemeId: string): string; static;
+    class function ApplySystemDarkPreference(AIsSystemDark: Boolean): Boolean; static;
     class procedure AttachSettings(ASettings: TObject); static;
+    class procedure ResetToDefaultForTest; static;
   end;
 
 function CalculateContrastRatio(AColor1, AColor2: TAlphaColor): Double;
@@ -480,6 +504,108 @@ begin
   Result.ControlHeightScale := 1.0;
 end;
 
+class function THbTokens.DefaultIOSLight: THbTokens;
+begin
+  Result := Default(THbTokens);
+
+  // Surface Group (Apple HIG iOS Light Mode)
+  Result.Surface      := $FFFFFFFF;
+  Result.SurfaceAlt   := $FFF2F2F7;
+  Result.Border       := $FFC6C6C8;
+  Result.Soft         := $FFE5F1FF;
+  Result.Sunken       := $FFE5E5EA;
+  Result.Elevation1   := $0D000000;
+  Result.Elevation2   := $1A000000;
+  Result.Elevation3   := $26000000;
+  Result.SurfaceQuiet := $FFFFFFFF;
+
+  // Choice Group
+  Result.ChoiceOption      := $FFF2F2F7;
+  Result.ChoiceRegenerate  := $FF5856D6;
+  Result.ChoiceInput       := $FF007AFF;
+  Result.ChoiceBack        := $FF6C6C70;
+  Result.ChoiceRecommended := $FF007AFF;
+
+  // Ink Group
+  Result.Ink        := $FF1C1C1E;
+  Result.InkMuted   := $FF6C6C70;
+  Result.FontScale  := 1.0;
+
+  // Brand Group
+  Result.Primary        := $FF007AFF;
+  Result.PrimaryHover   := $FF0051D5;
+  Result.PrimaryPressed := $FF0040B0;
+  Result.OnPrimary      := $FFFFFFFF;
+  Result.HeroGradFrom   := $FF007AFF;
+  Result.HeroGradTo     := $FF5AC8FA;
+  Result.FocusRing      := $FF0051D5;
+
+  // Status Group
+  Result.Success        := $FF34C759;
+  Result.SuccessSoft    := $FFEAFBF0;
+  Result.Warning        := $FFFF9500;
+  Result.WarningSoft    := $FFFFF4E5;
+  Result.Danger         := $FFFF3B30;
+  Result.DangerSoft     := $FFFFEBEA;
+  Result.Info           := $FF007AFF;
+  Result.InfoSoft       := $FFE5F1FF;
+  Result.Change         := $FF30B0C7;
+  Result.ChangeSoft     := $FFE8F7FA;
+  Result.Notice         := $FF5856D6;
+  Result.NoticeSoft     := $FFEEEEFC;
+  Result.Unresolved     := $FFFF9500;
+  Result.UnresolvedSoft := $FFFFF4E5;
+
+  // Shape Group
+  Result.RadiusS     := 6.0;
+  Result.RadiusM     := 10.0;
+  Result.RadiusL     := 16.0;
+  Result.PillRatio   := 0.5;
+  Result.BorderWidth := 1.0;
+
+  // Typography Group
+  Result.FontFamily := THbTheme.ResolveFontFamily([
+    'Segoe UI Variable Text',
+    HB_DEFAULT_FONT_FAMILY,
+    'Microsoft YaHei',
+    'Segoe UI'
+  ]);
+  Result.SizeXS     := 11.0;
+  Result.SizeS      := 12.5;
+  Result.SizeM      := 14.0;
+  Result.SizeL      := 17.0;
+  Result.SizeXL     := 22.0;
+  Result.SizeXXL    := 34.0;
+  Result.WeightBold := 600;
+
+  // Space Group
+  Result.SpaceXS := 4.0;
+  Result.SpaceS  := 8.0;
+  Result.SpaceM  := 16.0;
+  Result.SpaceL  := 24.0;
+  Result.SpaceXL := 32.0;
+
+  // Motion Group
+  Result.DurFast  := 120;
+  Result.DurNorm  := 220;
+  Result.DurSlow  := 320;
+  Result.EaseMode := emEaseOut;
+
+  // Level / Depth Group
+  Result.Level0 := $FFC6C6C8;
+  Result.Level1 := $FF007AFF;
+  Result.Level2 := $FF5856D6;
+  Result.Level3 := $FFAF52DE;
+  Result.Level4 := $FFFF9500;
+  Result.Level5 := $FFFF2D55;
+
+  // Density Group
+  Result.RowHeightScale := 1.0;
+  Result.SpaceScale := 1.0;
+  Result.PadScale := 1.0;
+  Result.ControlHeightScale := 1.0;
+end;
+
 function THbTokens.GetLevelColor(ADepth: Integer): TAlphaColor;
 begin
   case ADepth of
@@ -513,7 +639,15 @@ begin
     Exit(False);
   end;
 
-  // 2. OnPrimary on Primary (WCAG 2.1 AA UI Component / Bold Button Text >= 3.0:1)
+  // 2. Muted Text on Surface (WCAG 2.1 AA Body/Secondary Text >= 4.5:1)
+  var RatioMutedSur := CalculateContrastRatio(InkMuted, Surface);
+  if RatioMutedSur < 4.5 then
+  begin
+    AReason := Format('InkMuted on Surface contrast ratio (%.2f:1) is below WCAG AA 4.5:1', [RatioMutedSur]);
+    Exit(False);
+  end;
+
+  // 3. OnPrimary on Primary (WCAG 2.1 AA UI Component / Bold Button Text >= 3.0:1)
   var RatioOnPri := CalculateContrastRatio(OnPrimary, Primary);
   if RatioOnPri < 3.0 then
   begin
@@ -649,10 +783,14 @@ begin
   EqComparer := TListenerEqualityComparer.Create;
   FListeners := TList<TNotifyEvent>.Create(Comparer);
   FListenerSet := TDictionary<TNotifyEvent, Boolean>.Create(EqComparer);
-  FCurrentThemeId := 'huanjin-gold';
+  FThemePairs := TDictionary<string, string>.Create(TIStringComparer.Ordinal);
+  FCurrentThemeId := HB_DEFAULT_THEME_ID;
   FCurrentDensity := hdComfortable;
   FGranularity := gMedium;
   FSettingsBridge := nil;
+  FHasExplicitTheme := False;
+  FApplyingFromSettingsBridge := False;
+  FApplyingSystemPreference := False;
   FCachedDefaultFontFamily := '';
   FCachedTokensRevision := -1;
   FCachedIsDarkSurface := False;
@@ -660,6 +798,7 @@ end;
 
 class destructor THbTheme.Destroy;
 begin
+  FThemePairs.Free;
   FListenerSet.Free;
   FListeners.Free;
   FOverrides.Free;
@@ -728,18 +867,28 @@ end;
 class procedure THbTheme.EnsureInitialized;
 var
   Def: THbThemeDefinition;
+  Bridge: IHbThemeSettingsBridge;
+  SavedId: string;
 begin
   if FRegistry.Count = 0 then
   begin
-    Def.Meta.Id := 'huanjin-gold';
-    Def.Meta.Name := '暖金';
-    Def.Meta.NameEn := 'Warm Gold';
-    Def.Meta.Description := '唤金默认 · 温暖生意感';
+    Def.Meta.Id := HB_DEFAULT_THEME_ID;
+    Def.Meta.Name := 'iOS 浅色';
+    Def.Meta.NameEn := 'iOS Light';
+    Def.Meta.Description := 'Apple Human Interface Guidelines Light Mode';
     Def.Meta.InheritsId := '';
     Def.Meta.IsDark := False;
     Def.RawJson := '';
-    Def.Tokens := THbTokens.DefaultWarmGold;
+    Def.Tokens := THbTokens.DefaultIOSLight;
     FRegistry.AddOrSetValue(Def.Meta.Id, Def);
+  end;
+
+  if (not FHasExplicitTheme) and Assigned(FSettingsBridge) and
+     Supports(FSettingsBridge, IHbThemeSettingsBridge, Bridge) then
+  begin
+    SavedId := Trim(Bridge.LoadThemeId);
+    if (SavedId <> '') and FRegistry.ContainsKey(SavedId) then
+      FCurrentThemeId := SavedId;
   end;
 end;
 
@@ -955,7 +1104,13 @@ begin
   begin
     SubObj := TJSONObject(Val);
     if SubObj.Values['fontFamily'] <> nil then
-      ATokens.FontFamily := SubObj.Values['fontFamily'].Value;
+    begin
+      var FontCandidate := Trim(SubObj.Values['fontFamily'].Value);
+      if (FontCandidate <> '') and SystemFontExists(FontCandidate) then
+        ATokens.FontFamily := FontCandidate
+      else
+        ATokens.FontFamily := THbTheme.GetDefaultFontFamily;
+    end;
     if SubObj.Values['weightBold'] is TJSONNumber then
       ATokens.WeightBold := TJSONNumber(SubObj.Values['weightBold']).AsInt;
     if SubObj.Values['sizeXS'] is TJSONNumber then
@@ -1050,10 +1205,20 @@ begin
 end;
 
 class procedure THbTheme.RegisterTheme(const ADef: THbThemeDefinition);
+var
+  Bridge: IHbThemeSettingsBridge;
+  SavedId: string;
 begin
   FLock.Enter;
   try
     FRegistry.AddOrSetValue(ADef.Meta.Id, ADef);
+    if (not FHasExplicitTheme) and Assigned(FSettingsBridge) and
+       Supports(FSettingsBridge, IHbThemeSettingsBridge, Bridge) then
+    begin
+      SavedId := Trim(Bridge.LoadThemeId);
+      if (SavedId <> '') and SameText(SavedId, ADef.Meta.Id) then
+        FCurrentThemeId := ADef.Meta.Id;
+    end;
     Inc(FTokenRevision);
   finally
     FLock.Leave;
@@ -1143,7 +1308,7 @@ begin
     if (InheritsId <> '') and GetTheme(InheritsId, ParentDef) then
       Def.Tokens := ParentDef.Tokens
     else
-      Def.Tokens := THbTokens.DefaultWarmGold;
+      Def.Tokens := THbTokens.DefaultIOSLight;
 
     // 2. Parse overrides
     ParseTokensFromJson(Obj, Def.Tokens);
@@ -1218,20 +1383,42 @@ begin
   ApplyTheme(AThemeId, TargetDensity);
 end;
 
-class procedure THbTheme.ApplyTheme(const AThemeId: string; ADensity: THbDensity);
+class procedure THbTheme.ApplyThemeInternal(const AThemeId: string; ADensity: THbDensity;
+  ASaveToSettings, AMarkExplicit: Boolean);
+var
+  Bridge: IHbThemeSettingsBridge;
+  AppliedId: string;
 begin
+  AppliedId := '';
+  Bridge := nil;
   FLock.Enter;
   try
     EnsureInitialized;
     NotifyFirstUse;
     if FRegistry.ContainsKey(AThemeId) then
+    begin
       FCurrentThemeId := AThemeId;
+      AppliedId := AThemeId;
+      if AMarkExplicit then
+        FHasExplicitTheme := True;
+      if ASaveToSettings and (not FApplyingFromSettingsBridge) and
+         Assigned(FSettingsBridge) then
+        Supports(FSettingsBridge, IHbThemeSettingsBridge, Bridge);
+    end;
     FCurrentDensity := ADensity;
   finally
     FLock.Leave;
   end;
 
+  if Assigned(Bridge) and (AppliedId <> '') then
+    Bridge.SaveThemeId(AppliedId);
+
   BroadcastChange;
+end;
+
+class procedure THbTheme.ApplyTheme(const AThemeId: string; ADensity: THbDensity);
+begin
+  ApplyThemeInternal(AThemeId, ADensity, True, True);
 end;
 
 class procedure THbTheme.SetDensity(ADensity: THbDensity);
@@ -1298,7 +1485,7 @@ begin
     EnsureInitialized;
     NotifyFirstUse;
     if not FRegistry.TryGetValue(FCurrentThemeId, Result) then
-      Result.Tokens := THbTokens.DefaultWarmGold;
+      Result.Tokens := THbTokens.DefaultIOSLight;
   finally
     FLock.Leave;
   end;
@@ -1380,7 +1567,7 @@ begin
       Exit(FCachedTokens);
 
     if not FRegistry.TryGetValue(FCurrentThemeId, Def) then
-      Def.Tokens := THbTokens.DefaultWarmGold;
+      Def.Tokens := THbTokens.DefaultIOSLight;
     Result := Def.Tokens;
 
     if FOverrides.TryGetValue(FCurrentThemeId, OverrideTokens) then
@@ -1589,11 +1776,139 @@ begin
   end;
 end;
 
+class function THbTheme.DefaultThemeId: string;
+begin
+  Result := HB_DEFAULT_THEME_ID;
+end;
+
+class procedure THbTheme.RegisterThemePair(const ALightThemeId, ADarkThemeId: string);
+begin
+  if (ALightThemeId = '') or (ADarkThemeId = '') then
+    Exit;
+  FLock.Enter;
+  try
+    FThemePairs.AddOrSetValue(ALightThemeId, ADarkThemeId);
+    FThemePairs.AddOrSetValue(ADarkThemeId, ALightThemeId);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+class function THbTheme.PairedThemeId(const AThemeId: string): string;
+begin
+  Result := '';
+  if AThemeId = '' then
+    Exit;
+  FLock.Enter;
+  try
+    if not FThemePairs.TryGetValue(AThemeId, Result) then
+      Result := '';
+  finally
+    FLock.Leave;
+  end;
+end;
+
+class function THbTheme.ApplySystemDarkPreference(AIsSystemDark: Boolean): Boolean;
+var
+  CurDef, TargetDef: THbThemeDefinition;
+  TargetId: string;
+  Density: THbDensity;
+begin
+  TargetId := '';
+  FLock.Enter;
+  try
+    EnsureInitialized;
+    NotifyFirstUse;
+    if not FRegistry.TryGetValue(FCurrentThemeId, CurDef) then
+      Exit(False);
+    if CurDef.Meta.IsDark = AIsSystemDark then
+      Exit(False);
+    if not FThemePairs.TryGetValue(FCurrentThemeId, TargetId) then
+      Exit(False);
+    if (TargetId = '') or (not FRegistry.TryGetValue(TargetId, TargetDef)) then
+      Exit(False);
+    if TargetDef.Meta.IsDark <> AIsSystemDark then
+      Exit(False);
+    Density := FCurrentDensity;
+  finally
+    FLock.Leave;
+  end;
+
+  FApplyingSystemPreference := True;
+  try
+    ApplyThemeInternal(TargetId, Density, False, False);
+    Result := True;
+  finally
+    FApplyingSystemPreference := False;
+  end;
+end;
+
 class procedure THbTheme.AttachSettings(ASettings: TObject);
+var
+  Bridge: IHbThemeSettingsBridge;
+  SavedId: string;
+  NeedApplySaved: Boolean;
+  NeedResetDefault: Boolean;
+  Density: THbDensity;
+begin
+  SavedId := '';
+  NeedApplySaved := False;
+  NeedResetDefault := False;
+  FLock.Enter;
+  try
+    EnsureInitialized;
+    FSettingsBridge := ASettings;
+    Density := FCurrentDensity;
+    if Assigned(FSettingsBridge) and Supports(FSettingsBridge, IHbThemeSettingsBridge, Bridge) then
+    begin
+      SavedId := Trim(Bridge.LoadThemeId);
+      if (SavedId <> '') and FRegistry.ContainsKey(SavedId) then
+        NeedApplySaved := not SameText(FCurrentThemeId, SavedId)
+      else if (SavedId = '') and (not FHasExplicitTheme) and (not SameText(FCurrentThemeId, HB_DEFAULT_THEME_ID)) then
+        NeedResetDefault := True;
+    end;
+  finally
+    FLock.Leave;
+  end;
+
+  if NeedApplySaved then
+  begin
+    FApplyingFromSettingsBridge := True;
+    try
+      ApplyThemeInternal(SavedId, Density, False, False);
+    finally
+      FApplyingFromSettingsBridge := False;
+    end;
+  end
+  else if NeedResetDefault then
+  begin
+    FApplyingFromSettingsBridge := True;
+    try
+      ApplyThemeInternal(HB_DEFAULT_THEME_ID, Density, False, False);
+    finally
+      FApplyingFromSettingsBridge := False;
+    end;
+  end;
+end;
+
+class procedure THbTheme.ResetToDefaultForTest;
+var
+  Density: THbDensity;
 begin
   FLock.Enter;
   try
-    FSettingsBridge := ASettings;
+    EnsureInitialized;
+    FSettingsBridge := nil;
+    FHasExplicitTheme := False;
+    FCurrentThemeId := HB_DEFAULT_THEME_ID;
+    Density := hdComfortable;
+  finally
+    FLock.Leave;
+  end;
+  ApplyThemeInternal(HB_DEFAULT_THEME_ID, Density, False, False);
+  FLock.Enter;
+  try
+    FHasExplicitTheme := False;
   finally
     FLock.Leave;
   end;

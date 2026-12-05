@@ -1,0 +1,13 @@
+ThemeID | Ink/Surface | Ink/SurfaceAlt | InkMuted/Surface | InkMuted/SurfaceAlt | OnPrimary/Primary | Status
+huanjin-gold    |  14.92:1 |  14.14:1 |   4.89:1 |   4.63:1 |   3.19:1 | PASS
+huanjin-night   |  16.03:1 |  13.90:1 |   6.93:1 |   6.01:1 |   8.14:1 | PASS
+deeparw-indigo  |  17.06:1 |  16.30:1 |   4.90:1 |   4.68:1 |   6.29:1 | PASS
+admin-graphite  |  17.06:1 |  13.98:1 |   6.96:1 |   5.71:1 |   8.33:1 | PASS
+jade-emerald    |   9.68:1 |   9.23:1 |   5.24:1 |   4.99:1 |   3.77:1 | PASS
+rose-clay       |  14.23:1 |  13.02:1 |   7.30:1 |   6.68:1 |   4.70:1 | PASS
+frost-contrast  |  21.00:1 |  20.07:1 |   7.58:1 |   7.24:1 |   4.10:1 | PASS
+ocean-deep      |  13.85:1 |  11.56:1 |   8.67:1 |   7.24:1 |   6.81:1 | PASS
+violet-dusk     |  16.64:1 |  14.59:1 |   6.70:1 |   5.88:1 |   6.91:1 | PASS
+tea-green       |  11.67:1 |  10.80:1 |   5.05:1 |   4.68:1 |   4.98:1 | PASS
+ios-light       |  17.01:1 |  15.25:1 |   5.23:1 |   4.69:1 |   4.02:1 | PASS
+ios-dark        |  15.25:1 |  12.49:1 |   7.69:1 |   6.30:1 |   3.65:1 | PASS
