@@ -29,6 +29,7 @@ uses
   Vcl.Forms,
   Vcl.Controls,
   Vcl.Graphics,
+  Vcl.Clipbrd,
   Vcl.Imaging.pngimage,
   DeepBase.HB.Core,
   DeepBase.HB.DataState.Types,
@@ -250,6 +251,8 @@ type
     procedure Test_NavTree_MiniRailCaption_Footer_And_ThemeSubscription;
     [Test]
     procedure Test_Chip_SoftTinted_WCAG_LightAndDark;
+    [Test]
+    procedure Test_DataGrid_RowState_CtrlVPaste_And_ScrollToRow;
   end;
 
 implementation
@@ -2573,6 +2576,110 @@ begin
     Chip.Repaint;
   finally
     THbTheme.ApplyTheme(OrigTheme);
+    Form.Free;
+  end;
+end;
+
+type
+  THbDataGridCracker = class(THbDataGrid);
+
+  TGridPasteAndStateSpy = class
+  public
+    StateQueries: Integer;
+    PasteCount: Integer;
+    LastPasteText: string;
+    LastStartRow: Integer;
+    LastStartCol: Integer;
+    procedure HandleGetRowState(Sender: TObject; ARow: Integer; var AState: THbGridRowState);
+    procedure HandlePasteText(Sender: TObject; const AText: string;
+      AStartRow, AStartCol: Integer; var Handled: Boolean);
+  end;
+
+procedure TGridPasteAndStateSpy.HandleGetRowState(Sender: TObject; ARow: Integer;
+  var AState: THbGridRowState);
+begin
+  Inc(StateQueries);
+  if ARow = 2 then
+    AState := grsWarning
+  else if ARow = 5 then
+    AState := grsError
+  else
+    AState := grsNormal;
+end;
+
+procedure TGridPasteAndStateSpy.HandlePasteText(Sender: TObject; const AText: string;
+  AStartRow, AStartCol: Integer; var Handled: Boolean);
+begin
+  Inc(PasteCount);
+  LastPasteText := AText;
+  LastStartRow := AStartRow;
+  LastStartCol := AStartCol;
+  Handled := True;
+end;
+
+procedure TTestHbSuite.Test_DataGrid_RowState_CtrlVPaste_And_ScrollToRow;
+var
+  Form: TForm;
+  Grid: THbDataGrid;
+  Spy: TGridPasteAndStateSpy;
+  Key: Word;
+  Bmp: TBitmap;
+begin
+  Form := TForm.CreateNew(nil);
+  Spy := TGridPasteAndStateSpy.Create;
+  Bmp := TBitmap.Create;
+  try
+    Bmp.SetSize(640, 240);
+    Form.SetBounds(0, 0, 640, 240);
+    Grid := THbDataGrid.Create(Form);
+    Grid.Parent := Form;
+    Grid.Align := alClient;
+    Grid.AddColumn('c1', 'Col1', 120);
+    Grid.AddColumn('c2', 'Col2', 120);
+    Grid.RowCount := 50;
+    Grid.OnGetRowState := Spy.HandleGetRowState;
+    Grid.OnPasteText := Spy.HandlePasteText;
+    Form.HandleNeeded;
+    Grid.HandleNeeded;
+
+    // Row state callback invoked cleanly during PaintTo for warning/error rows
+    Grid.PaintTo(Bmp.Canvas.Handle, 0, 0);
+    Assert.IsTrue(Spy.StateQueries >= 3, 'OnGetRowState must be queried when painting visible rows');
+
+    // ScrollToRow overload safely clamps out-of-range indices and toggles selection
+    Grid.ScrollToRow(-10, True);
+    Assert.AreEqual<Integer>(0, Grid.ScrollTopRow);
+    Assert.AreEqual<Integer>(1, Grid.SelectedRows.Count);
+    Assert.AreEqual<Integer>(0, Grid.SelectedRows[0]);
+
+    Grid.ScrollToRow(999, True);
+    Assert.AreEqual<Integer>(1, Grid.SelectedRows.Count);
+    Assert.AreEqual<Integer>(49, Grid.SelectedRows[0], 'Out-of-range ScrollToRow must clamp to RowCount-1');
+    Assert.IsTrue(Grid.ScrollTopRow > 0);
+
+    Grid.ScrollToRow(10, False);
+    Assert.AreEqual<Integer>(49, Grid.SelectedRows[0], 'ScrollToRow(..., False) must preserve selection');
+
+    // Non-editing Ctrl+V triggers OnPasteText with Clipboard text and selected cell anchor
+    Clipboard.AsText := 'a1'#9'b1'#13#10'a2'#9'b2';
+    Grid.SelectRow(3, False);
+    Grid.SelectedCol := 1;
+    Key := Ord('V');
+    THbDataGridCracker(Grid).KeyDown(Key, [ssCtrl]);
+    Assert.AreEqual<Word>(0, Key, 'Handled Ctrl+V must consume Key');
+    Assert.AreEqual<Integer>(1, Spy.PasteCount);
+    Assert.AreEqual('a1'#9'b1'#13#10'a2'#9'b2', Spy.LastPasteText);
+    Assert.AreEqual<Integer>(3, Spy.LastStartRow);
+    Assert.AreEqual<Integer>(1, Spy.LastStartCol);
+
+    // Editing mode Ctrl+V counterfactual: must NOT invoke OnPasteText
+    Assert.IsTrue(Grid.StartEdit(3, 1));
+    Key := Ord('V');
+    THbDataGridCracker(Grid).KeyDown(Key, [ssCtrl]);
+    Assert.AreEqual<Integer>(1, Spy.PasteCount, 'In-place editing Ctrl+V must stay inside editor without triggering OnPasteText');
+  finally
+    Bmp.Free;
+    Spy.Free;
     Form.Free;
   end;
 end;

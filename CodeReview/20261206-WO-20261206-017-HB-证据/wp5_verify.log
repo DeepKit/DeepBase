@@ -1,0 +1,51 @@
+=== H2 HYGIENE + COMPILE ===
+{
+  "ok": true,
+  "stage": "h2",
+  "hygiene": {
+    "ok": true,
+    "checked_files": [
+      "Core/DeepBase.HB.Grid.Types.pas",
+      "VCL/DeepBase.VCL.HB.Grid.pas",
+      "Tests/Test.DeepBase.HB.Suite.pas"
+    ],
+    "findings": []
+  },
+  "units": [
+    {
+      "unit": "Core/DeepBase.HB.Grid.Types.pas",
+      "ok": true
+    },
+    {
+      "unit": "VCL/DeepBase.VCL.HB.Grid.pas",
+      "ok": true
+    },
+    {
+      "unit": "Tests/Test.DeepBase.HB.Suite.pas",
+      "ok": true
+    }
+  ]
+}
+=== H3 COUNTERFACTUAL + DUNITX ===
+{
+  "ok": true,
+  "stage": "h3",
+  "wp": "wp5",
+  "test_run": {
+    "ok": true,
+    "stage": "test_execute",
+    "returncode": 0,
+    "total_cases": 4,
+    "passed_count": 4,
+    "failed_cases": [],
+    "missing_required_tests": [],
+    "passed_names": [
+      "Test_DataGrid_VirtualRows_And_Stats",
+      "Test_DataGrid_ZeroRows_Scrollbar_Hiding",
+      "Test_HbDataGrid_Inline_Toggle_And_Checkbox",
+      "Test_DataGrid_RowState_CtrlVPaste_And_ScrollToRow"
+    ],
+    "stdout": "DUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\n---\nDUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\n---\nDUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\n---\nDUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+    "stderr": ""
+  }
+}

@@ -33,6 +33,7 @@ uses
   Vcl.Graphics,
   Vcl.Forms,
   Vcl.StdCtrls,
+  Vcl.Clipbrd,
   System.Math,
   System.DateUtils,
   DeepBase.HB.Core,
@@ -49,6 +50,9 @@ uses
 
 type
   THbDataGrid = class;
+  THbGridRowState = DeepBase.HB.Grid.Types.THbGridRowState;
+  THbGetRowStateEvent = DeepBase.HB.Grid.Types.THbGetRowStateEvent;
+  THbGridPasteTextEvent = DeepBase.HB.Grid.Types.THbGridPasteTextEvent;
 
   /// <summary>
   /// Callback to retrieve cell text for virtual rows.
@@ -93,6 +97,8 @@ type
     FOnCellCancel: THbCellCancelEvent;
     FOnColumnSort: THbGridSortEvent;
     FOnGetRowIdentity: THbGetRowIdentityEvent;
+    FOnGetRowState: THbGetRowStateEvent;
+    FOnPasteText: THbGridPasteTextEvent;
     FRowScopeRef: string;
     FRowDataSourceRef: string;
     FScrollTopRow: Integer;
@@ -136,6 +142,10 @@ type
     FBrushPrimary: TGPSolidBrush;
     FBrushSurface: TGPSolidBrush;
     FBrushSunken: TGPSolidBrush;
+    FBrushRowWarnTint: TGPSolidBrush;
+    FBrushRowWarnStrip: TGPSolidBrush;
+    FBrushRowErrTint: TGPSolidBrush;
+    FBrushRowErrStrip: TGPSolidBrush;
     FPenFocus: TGPPen;
     FPenOnPrimary: TGPPen;
     FStrFmtNear: TGPStringFormat;
@@ -205,7 +215,8 @@ type
     procedure SelectRow(ARowIndex: Integer; AAddToSelection: Boolean = False);
     procedure SelectRange(AStartRow, AEndRow: Integer);
     procedure ClearSelection;
-    procedure ScrollToRow(ARow: Integer);
+    procedure ScrollToRow(ARow: Integer); overload;
+    procedure ScrollToRow(ARow: Integer; ASelect: Boolean); overload;
 
     /// <summary>
     /// Stable identity of the object a view row currently stands for. Never built
@@ -279,6 +290,8 @@ type
     property OnCellCancel: THbCellCancelEvent read FOnCellCancel write FOnCellCancel;
     property OnColumnSort: THbGridSortEvent read FOnColumnSort write FOnColumnSort;
     property OnGetRowIdentity: THbGetRowIdentityEvent read FOnGetRowIdentity write FOnGetRowIdentity;
+    property OnGetRowState: THbGetRowStateEvent read FOnGetRowState write FOnGetRowState;
+    property OnPasteText: THbGridPasteTextEvent read FOnPasteText write FOnPasteText;
     property RowScopeRef: string read FRowScopeRef write FRowScopeRef;
     property RowDataSourceRef: string read FRowDataSourceRef write FRowDataSourceRef;
     property OnClick;
@@ -380,6 +393,10 @@ begin
   FreeAndNil(FStrFmtNear);
   FreeAndNil(FPenOnPrimary);
   FreeAndNil(FPenFocus);
+  FreeAndNil(FBrushRowErrStrip);
+  FreeAndNil(FBrushRowErrTint);
+  FreeAndNil(FBrushRowWarnStrip);
+  FreeAndNil(FBrushRowWarnTint);
   FreeAndNil(FBrushSunken);
   FreeAndNil(FBrushSurface);
   FreeAndNil(FBrushPrimary);
@@ -431,6 +448,10 @@ begin
   FBrushPrimary := TGPSolidBrush.Create(ColorToARGB(Tokens.Primary));
   FBrushSurface := TGPSolidBrush.Create(ColorToARGB(Tokens.Surface));
   FBrushSunken := TGPSolidBrush.Create(ColorToARGB(Tokens.Sunken));
+  FBrushRowWarnTint := TGPSolidBrush.Create(ColorToARGB(BlendAlphaColor(Tokens.Surface, Tokens.Warning, 0.12)));
+  FBrushRowWarnStrip := TGPSolidBrush.Create(ColorToARGB(Tokens.Warning));
+  FBrushRowErrTint := TGPSolidBrush.Create(ColorToARGB(BlendAlphaColor(Tokens.Surface, Tokens.Danger, 0.12)));
+  FBrushRowErrStrip := TGPSolidBrush.Create(ColorToARGB(Tokens.Danger));
 
   FPenFocus := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2.0);
   FPenOnPrimary := TGPPen.Create(ColorToARGB(Tokens.OnPrimary), 1.6);
@@ -581,6 +602,18 @@ begin
   UpdateScrollBars;
   PositionEditor;
   Invalidate;
+end;
+
+procedure THbDataGrid.ScrollToRow(ARow: Integer; ASelect: Boolean);
+var
+  TargetRow: Integer;
+begin
+  if FRowCount <= 0 then
+    Exit;
+  TargetRow := EnsureRange(ARow, 0, FRowCount - 1);
+  ScrollToRow(TargetRow);
+  if ASelect then
+    SelectRow(TargetRow, False);
 end;
 
 procedure THbDataGrid.Resize;
@@ -1169,7 +1202,9 @@ end;
 
 procedure THbDataGrid.KeyDown(var Key: Word; Shift: TShiftState);
 var
-  FirstRow, LastRow: Integer;
+  FirstRow, LastRow, StartRow, StartCol: Integer;
+  PasteText: string;
+  Handled: Boolean;
 begin
   inherited KeyDown(Key, Shift);
 
@@ -1180,6 +1215,33 @@ begin
     RelayKeyToEditor(Key, Shift);
     Key := 0;
     Exit;
+  end;
+
+  if (Key = Ord('V')) and (ssCtrl in Shift) and (not (ssAlt in Shift)) and (not (ssShift in Shift)) then
+  begin
+    if Assigned(FOnPasteText) then
+    begin
+      PasteText := '';
+      try
+        if Clipboard.HasFormat(CF_TEXT) then
+          PasteText := Clipboard.AsText;
+      except
+        PasteText := '';
+      end;
+      if FSelectedRows.Count > 0 then
+        StartRow := FSelectedRows[0]
+      else
+        StartRow := 0;
+      StartCol := EnsureRange(FSelectedCol, 0, Max(0, FColumns.Count - 1));
+      Handled := False;
+      FOnPasteText(Self, PasteText, StartRow, StartCol, Handled);
+      if Handled then
+      begin
+        Key := 0;
+        Invalidate;
+        Exit;
+      end;
+    end;
   end;
 
   case Key of
@@ -1312,11 +1374,11 @@ var
   CellFloat: Double;
   CellBool: Boolean;
   HdrRect, ColRect, RowRect, BarTrack, CellRect, PillR, BoxR: TGPRectF;
-  Path: TGPGraphicsPath;
   KnobDiameter, KnobX, KnobY, BoxSz: Single;
   SortSymbol: string;
   EmptyRect: TGPRectF;
   Pts: array[0..2] of TGPPointF;
+  RowState: THbGridRowState;
 begin
   EnsureGdiPlusResources;
   Tokens := THbTheme.Tokens;
@@ -1383,11 +1445,25 @@ begin
       CurY := FHeaderHeight + (R - FScrollTopRow) * FRowHeight;
       RowRect := MakeRect(0.0, CurY, Single(Width), Single(FRowHeight));
 
-      // Selection / Alternating background
-      if FSelectedRows.Contains(R) then
-        Graphics.FillRectangle(FBrushSel, RowRect)
+      RowState := THbGridRowState.grsNormal;
+      if Assigned(FOnGetRowState) then
+        FOnGetRowState(Self, R, RowState);
+
+      // Semantic row background / alternating background / Selection
+      if RowState = THbGridRowState.grsError then
+        Graphics.FillRectangle(FBrushRowErrTint, RowRect)
+      else if RowState = THbGridRowState.grsWarning then
+        Graphics.FillRectangle(FBrushRowWarnTint, RowRect)
       else if (R mod 2 = 1) then
         Graphics.FillRectangle(FBrushRowAlt, RowRect);
+
+      if FSelectedRows.Contains(R) then
+        Graphics.FillRectangle(FBrushSel, RowRect);
+
+      if RowState = THbGridRowState.grsError then
+        Graphics.FillRectangle(FBrushRowErrStrip, MakeRect(0.0, CurY, ScaleDIP(3.0), Single(FRowHeight)))
+      else if RowState = THbGridRowState.grsWarning then
+        Graphics.FillRectangle(FBrushRowWarnStrip, MakeRect(0.0, CurY, ScaleDIP(3.0), Single(FRowHeight)));
 
       // Cells
       CurX := 0.0;

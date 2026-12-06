@@ -151,6 +151,27 @@ type
     var AObjectRef: string) of object;
 
   /// <summary>
+  /// Row-level semantic state for conditional warning/error row highlighting.
+  /// </summary>
+  THbGridRowState = (
+    grsNormal,
+    grsWarning,
+    grsError
+  );
+
+  /// <summary>
+  /// Callback to query semantic highlight state for a virtual row.
+  /// </summary>
+  THbGetRowStateEvent = procedure(Sender: TObject; ARow: Integer;
+    var AState: THbGridRowState) of object;
+
+  /// <summary>
+  /// Callback invoked on non-editing Ctrl+V paste with clipboard text and anchor cell.
+  /// </summary>
+  THbGridPasteTextEvent = procedure(Sender: TObject; const AText: string;
+    AStartRow, AStartCol: Integer; var Handled: Boolean) of object;
+
+  /// <summary>
   /// Exception for data grid operations.
   /// </summary>
   EHbGridException = class(Exception);
