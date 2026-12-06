@@ -650,7 +650,7 @@ begin
           begin
             var AccArgb: TAlphaColor := FTabs[I].AccentColor;
             if (AccArgb and $FF000000) = 0 then
-              AccArgb := ColorToARGB(TColor(AccArgb));
+              AccArgb := AccArgb or $FF000000;
             if not IsActive then
             begin
               var AByte: Byte := (AccArgb shr 24) and $FF;

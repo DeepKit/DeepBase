@@ -55,6 +55,7 @@ type
     FOnBoundsChanged: TNotifyEvent;
     FClosingNotified: Boolean;
     FDeferredClosePending: Boolean;
+    FCloseGeneration: NativeUInt;
     procedure SetIsPinned(Value: Boolean);
     procedure OnThemeChanged(Sender: TObject);
     function EffectivePPI: Integer;
@@ -274,7 +275,7 @@ begin
   begin
     FDeferredClosePending := True;
     // Post callback outside Close/DoClose stack so handlers freeing Self cannot cause UAF.
-    if PostMessage(Handle, WM_HB_DEFERRED_FLOAT_CLOSE, 0, 0) then
+    if PostMessage(Handle, WM_HB_DEFERRED_FLOAT_CLOSE, WPARAM(FCloseGeneration), 0) then
       Exit;
     FDeferredClosePending := False;
   end;
@@ -294,14 +295,21 @@ begin
   inherited;
   if Showing then
   begin
+    Inc(FCloseGeneration);
     FClosingNotified := False;
     FDeferredClosePending := False;
   end;
 end;
 
 procedure THbFloatingForm.WMHbDeferredFloatClose(var Message: TMessage);
+var
+  IsStale: Boolean;
 begin
+  IsStale := (not FDeferredClosePending) or
+    (NativeUInt(Message.WParam) <> FCloseGeneration) or Showing;
   FDeferredClosePending := False;
+  if IsStale then
+    Exit;
   if not (csDestroying in ComponentState) and Assigned(FOnFloatingClose) then
     FOnFloatingClose(Self, FScopeKey);
 end;
@@ -502,6 +510,7 @@ var
   ExStyle, TempStyle, CurrentStyle: NativeInt;
   InsertAfter: HWND;
 begin
+  Inc(FCloseGeneration);
   FClosingNotified := False;
   FDeferredClosePending := False;
   if not HandleAllocated then

@@ -943,6 +943,15 @@ begin
     Application.ProcessMessages;
     Assert.AreEqual<Integer>(2, Tracker.Count, 'Re-shown floating form must notify once on subsequent close');
 
+    // Re-showing BEFORE queued deferred close runs must invalidate the stale close notification
+    Frm.ShowNoActivate;
+    Key := VK_ESCAPE;
+    THbFloatingFormCracker(Frm).KeyDown(Key, []);
+    Frm.ShowNoActivate;
+    Application.ProcessMessages;
+    Assert.AreEqual<Integer>(2, Tracker.Count, 'Stale deferred close message must be ignored after re-show');
+    Assert.IsTrue(Frm.Visible, 'Re-shown floating form must remain visible');
+
     // Handler freeing Sender inside OnFloatingClose must not cause Use-After-Free
     Tracker.Count := 0;
     Tracker.FreeOnClose := True;

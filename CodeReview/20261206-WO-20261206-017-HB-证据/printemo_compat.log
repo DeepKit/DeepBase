@@ -1,0 +1,201 @@
+[ENV] Delphi 13.1 Florence (BDS 37.0) loaded.
+[ENV] DeepBase DCU: D:\_Progs\02Business\DeepBase\TestResults\dcu64
+PASS: TestStudentAwardFullMode
+PASS: TestOverlayModeSkipsBackgroundAndFullElements
+PASS: TestCounterfactualInvalidTemplatesRejected
+PASS: TestStudentExamCard4UpBatchImposition
+PASS: TestCalibrationPageRender
+PASS: TestCanonicalPg16P2ptpSchemaAndPrefixSuffix
+PASS: TestPreviewPrintCoordinateConsistency
+PASS: TestToleranceIsNotRubberStamp
+PASS: TestPreviewFitsWindowAt100
+PASS: TestCode128RoundTrip
+PASS: TestEan13CheckDigitAndCounterfactual
+PASS: TestQrCodeEncodeDecodeRoundTrip
+PASS: TestBarcodeIntegerDotSnap
+PASS: TestChineseUpperAmountBoundaries
+PASS: TestSerialNumberAndLeadingZeros
+PASS: TestUndoStackMergeAndCapacity
+PASS: TestPhotoMatchAndMissingDuplicateBlock
+PASS: TestPdfExport1to1AndFontFallback
+PASS: TestLegacyTemplateJsonForwardCompat
+PASS: TestDevModeLockAndCounterfactualReject
+PASS: TestUnknownPaperRejectedAndPaperKeyDynamic
+PASS: TestCalibrationKeyUpgradeAndCustomPaperFallback
+PASS: TestSnapshotFreezeThreeStateAndReprint
+
+Results: 23 passed, 0 failed
+PASS: TestRfc7748X25519Vectors
+PASS: TestRfc8032Ed25519Vectors
+PASS: TestRfc5869HkdfSha256
+PASS: TestDeviceIdentityPersistence
+PASS: TestEd25519SignAndVerify
+PASS: TestOfflineFallbackPackAvailable
+PASS: TestPackSignedInstall
+PASS: TestPackTamper1ByteRejected
+PASS: TestPackUnsignedSmuggledFileRejected
+PASS: TestPackUnsafeManifestIdRejected
+PASS: TestPackZipSlipAndExecutableBlocked
+PASS: TestPackVersionIsolationAndRollback
+PASS: TestPackSafeRegexGuard
+
+CryptoSync Results: 13 passed, 0 failed
+=== P2PShellTests: WO-20261206-0001 Full Client Closed-Loop Tests ===
+
+PASS: A1 ��ʼ��Ϊ����
+PASS: A2 �е�ģ���
+PASS: A3 �е�������
+PASS: A4 �е���ҵ�쵫������ʱ����Ϊ��
+PASS: A5 �лش���
+PASS: B1 �����������ҵ��
+PASS: B2 �������������Ϊ�����
+PASS: B3 ������ģ����Ƶ�
+PASS: B4 ���ⰴģ����Ƶ�
+PASS: B5 ���ڶ����񲻸��ǵ�һ����
+PASS: B6 ֤������Ϊ��ɫ���� tsCard
+PASS: B7 ͬģ���ظ��򿪲�������ǩ
+PASS: B8 ��ģ������뱻����
+PASS: B9 �쳣���ǩ������
+PASS: C1 ���м��ǩ�󽹵������ڱ�ǩ
+PASS: C2 �رպ��ǩ����һ
+PASS: C3 ���׸���ǩ�󽹵�������
+PASS: C4 �����һ����ǩ��������
+PASS: C5 �����һ����ǩ���޻����
+PASS: C6 �����һ����ǩ���ǩ��Ϊ��
+PASS: C7 �ز��������񷵻� False
+PASS: D1 ���� A �ֳ�����
+PASS: D2 ���� B �ֳ�����
+PASS: D3 ���� C �ֳ�����
+PASS: D4 �л� A ���ֳ�ԭ���ָ�
+PASS: D5 ҳ��Ϊ�����뱻����
+PASS: D6 ���ŵ��� 25% ���뱻����
+PASS: D7 ���Ÿ��� 400% ���뱻����
+PASS: D8 ����δ֪������뱻����
+PASS: D9 ��ȡδ֪����״̬���뱻����
+PASS: D10 ��ǩԽ����뱻����
+PASS: E1 ������ʱ����ʾ����Ԥ��
+PASS: E2 ��ҵ�� + �� + ���������ʾ����Ԥ��
+PASS: E3 �İ�ʽģʽ����������Ԥ��
+PASS: E4 �ɹ�չ̨ģʽ����������Ԥ��
+PASS: E5 ��������������Ԥ��
+PASS: E6 ��������������Ԥ��
+PASS: E7 ��������������Ԥ��
+PASS: E8 �ص���ҵ��ָ�����Ԥ��
+PASS: G1 �ﵽ��ǩ����
+PASS: G2 �������ޱ��뱻����
+PASS: G3 �����غ��ǩ����������
+PASS: H1 δ֪ģ������ͻ�������
+PASS: H2 �ռ�����Ϊδ������ҵ
+PASS: H3 ģ�����Сд������
+PASS: H4 �����ü�����ʶ��
+PASS: I1 examcard ������ģ��
+PASS: I2 award ������ģ��
+PASS: I3 delivery ������ģ��
+PASS: I4 hangtag ������ģ��
+PASS: I5 badge ������ģ��
+PASS: I6 �ռ���ģ�壨����ʵ��
+PASS: I7 δ֪����ģ�壨����ʵ��
+PASS: I8 �ж���Сд������
+PASS: I9 award ����ģ�嵫���ĳ�����
+PASS: J1 ���ѿ���ҵʱȡ delivery
+PASS: J2 �ѿ� delivery ʱȡ examcard
+PASS: J3 �ѿ�ǰ����ʱȡ hangtag
+PASS: J4 ȫ���ѿ�ʱ���ؿմ�������ʵ��
+PASS: J5 ��Сд���ظ��Ӱ���ж�
+PASS: J6 �޹ؼ���ռλ������ʵ��
+PASS: J7 ���ؼ�������֪������
+PASS: K1 Ĭ�ϳߴ� 540��460
+PASS: K2 Ĭ������ 80% �ҿɼ�
+PASS: K3 ��С�ߴ粹�� 340��280
+PASS: K4 ��������ǯ�� 140%
+PASS: K5 ��������ǯ�� 50%
+PASS: K6 ���� 0 ����Ĭ�� 80%
+PASS: K7 ������ʾ������ʱ���ڸ���
+PASS: K8 ������ʾ���ε���ǯ������
+PASS: K9 ��ȫ��������ǯ��������������С�ߴ�
+PASS: K10 ��λ�������Ҳ�
+PASS: K11 ˫����ѡ������Ŀ��
+PASS: K12 �����޸���Ŀ�꣨����ʵ��
+PASS: K13 DPI �����ߴ粻����
+PASS: K14 ���������ͷֱ����
+PASS: K15 ��һ���񻥲���Ⱦ
+PASS: K16 �𻵼������Ĭ��ֵ������ʵ��
+PASS: F1 ios �������� HB ���ã�����ʱ���ף�
+PASS: F1b HB Ĭ������Ϊ ios-light
+PASS: F1c ios-light/ios-dark ˫�����
+PASS: F2 ios-light �ɶ�ȡ
+PASS: F3 ios-dark �ɶ�ȡ
+PASS: F4 ǳɫ���� Surface Ϊ��
+PASS: F5 ��ɫ���� Surface �ǰ�
+PASS: F6 ǳɫ���� #F2F2F7
+PASS: F7 ��ɫ����Ϊ����ϵ
+PASS: F8 ǳɫ��ɫ #007AFF
+PASS: F9 ��ɫ��ɫ #0A84FF
+PASS: F10 ǳɫ���ĶԱȶ� ��4.5
+PASS: F11 ��ɫ���ĶԱȶ� ��4.5
+PASS: F12 ����ɫ��Ч
+PASS: F13 ��ǳɫ��Ч
+PASS: F14 �л�ǰ������ id ��ͬ
+PASS: F15 ֽ���Լ�ͨ��
+PASS: F16 ��ɫ��ֽ����Ϊ��
+PASS: F17 ��ɫ��ֽ��īɫ��Ϊ����
+PASS: F18 �ͻ�������ɫΪ��
+PASS: F19 ֤������ɫΪ��
+PASS: F20 ���Ƴ���ɫΪ��
+PASS: F21 ���񳡾�ɫΪ��
+PASS: F22 �ĳ���ɫ������ͬ
+PASS: F23 ��ɫ����ɫ��ǳɫ��ͬ
+PASS: F24 �ǲ���ǳ�����Լ�ͨ��
+PASS: F25 ϵͳ��ɫƫ���Զ����� ios-dark
+PASS: F26 ϵͳǳɫƫ���Զ��л� ios-light
+PASS: F27 TogglePairedIosTheme �����л�
+PASS: F28 δ������ⲻ��ϵͳ��ɫ�ٳ֣�����ʵ��
+PASS: L1 �򵥲������Ԥ�����ɼ�
+PASS: L2 �İ�ʽ�����ش���Ԥ����
+PASS: L3 �ɹ�չ̨�����ش���Ԥ����
+PASS: L4 ����ҵ��ȫ����������Ԥ��������
+PASS: L5 �����۽�չ�� s2 �Զ����� s1
+PASS: L6 �رյ����۽���ͬʱչ���ಽ
+PASS: L7 ���̵������̹����̬��Ч
+PASS: L8 ΢�Ų��δȷ���Ͻ��뵥������ʵ��
+PASS: L9 ΢�Ų���˹�ȷ�Ϻ������뵥
+PASS: L10 200������ճ�� <=1000ms
+PASS: L11 �����ǰ�����ϸ���
+PASS: L12 ȱͼ��������첢������򣨷���ʵ��
+PASS: M1 ���������治��ԭ�����κ�����绰/���/·��������ʵ��
+PASS: M2 ��������ģ���Ƴ� QR Ԫ�أ�����������Ⱦ�����֣�
+PASS: M3 �ڲ��㱨�汣�������㱨ֵ���������������ȷ����
+PASS: M4 �ɹ�ժҪ��ͳ����ȷ�ϳ�ֽ����
+PASS: M5 �ϸ���������� Customer/Company/OrderNo/WeChat ��ȫ���������м�������ʵ��
+PASS: M6 �������ֶ�ֵ�д��ֻ��ű������������أ�����ʵ��
+PASS: N1 Aswish ��������ȷӳ����ó/���Ƴ���
+PASS: N2 Aswish ��ƥ�䷵�����߶��׷���
+PASS: N3 ��������ȷ�Ϸ�������� 100% һ�£�����δȷ��ҳ��
+PASS: N4 �������Ĭ�Ϲر�
+PASS: N5 �������δȷ��ӳ���Ͻ� Ctrl+Enter ��ֽ������ʵ��
+PASS: N6 ���㲻��¼�����Ͻ� Ctrl+Enter ��ֽ������ʵ��
+PASS: N7 ���� Excel �����ȷ���ռ��䲻ֱ�� + ȷ���Ҿ۽��ŷ���
+
+Shell Results: 133 passed, 0 failed
+form created
+client=1280x800 ppi=96
+rail gallery
+rail history
+rail workspace
+rail lobby
+mode design
+mode showcase
+mode print
+open delivery = TK  1
+open examcard = TK  2
+tab count = 2
+float preview renders=201 gdi before=52 after=52 delta=0
+single-focus 3-layer + float-preview auto-hide OK
+aswish offline rule triage + fallback OK
+showcase true-redaction clean PNG (15759 bytes, 0 metadata/PII) OK
+companion default-off + unconfirmed-print-blocked OK
+hb native ios + system dark sync OK
+theme dark = ios-dark
+theme light = ios-light
+RESULT: OK
+[BUILD OK] PrintEmo.exe (Debug + Release) and P2PCoreTests passed.
