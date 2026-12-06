@@ -246,6 +246,10 @@ type
     procedure Test_PageControl_CloseHit_Geometry_AccentColor_And_SingleHide;
     [Test]
     procedure Test_SectionHost_SingleFocus_StepMeta_Dpi_And_TabIntoChild;
+    [Test]
+    procedure Test_NavTree_MiniRailCaption_Footer_And_ThemeSubscription;
+    [Test]
+    procedure Test_Chip_SoftTinted_WCAG_LightAndDark;
   end;
 
 implementation
@@ -2476,6 +2480,99 @@ begin
     Assert.IsFalse(Host.IsSectionCollapsed('s2'));
     Assert.IsTrue(Host.IsSectionCollapsed('s1'));
   finally
+    Form.Free;
+  end;
+end;
+
+type
+  THbNavTreeCracker = class(THbNavTree);
+
+procedure TTestHbSuite.Test_NavTree_MiniRailCaption_Footer_And_ThemeSubscription;
+var
+  Form: TForm;
+  Nav: THbNavTree;
+  RTop, RFooter: TRect;
+  OrigTheme: string;
+  PrevCount: Integer;
+begin
+  OrigTheme := THbTheme.CurrentId;
+  Form := TForm.CreateNew(nil);
+  try
+    Form.SetBounds(0, 0, 320, 480);
+    Nav := THbNavTree.Create(Form);
+    Nav.Parent := Form;
+    Nav.Align := alLeft;
+    Nav.MiniRailShowCaption := True;
+    Nav.AddItem('home', 'Home Workspace');
+    Nav.AddFooterItem('settings', 'Settings', '', '');
+
+    Form.HandleNeeded;
+    Nav.HandleNeeded;
+    Nav.IsCollapsed := True;
+    Assert.IsTrue(Nav.Width >= 56, 'MiniRailShowCaption must support >= 56px collapsed rail width');
+
+    RTop := Nav.GetItemRect(0);
+    RFooter := Nav.GetItemRect(1);
+    Assert.IsTrue(RTop.Height >= 44, 'Mini rail caption item must have dual-line height');
+    Assert.IsTrue(RFooter.Bottom <= Nav.Height, 'Footer item must fit inside control');
+    Assert.IsTrue(RFooter.Top > Nav.Height div 2, 'Footer item must pin near bottom');
+    Assert.IsTrue(Nav.GetFooterDividerY > RTop.Bottom, 'Footer divider must sit below normal items');
+
+    // Hit-test footer item selects it
+    THbNavTreeCracker(Nav).MouseDown(mbLeft, [], RFooter.CenterPoint.X, RFooter.CenterPoint.Y);
+    Assert.AreEqual('settings', Nav.SelectedId, 'Clicking footer item rect must select footer node');
+
+    // Theme dynamic listener updates NavTree without leak
+    PrevCount := Nav.ThemeRefreshCount;
+    if SameText(OrigTheme, 'ios-dark') then
+      THbTheme.ApplyTheme('ios-light')
+    else
+      THbTheme.ApplyTheme('ios-dark');
+    Assert.IsTrue(Nav.ThemeRefreshCount > PrevCount, 'NavTree must react dynamically to THbTheme change');
+    Nav.Repaint;
+
+    // Free Nav and broadcast theme change -> must not AV (RemoveListener cleanup verified)
+    Nav.Free;
+    THbTheme.BroadcastChange;
+  finally
+    THbTheme.ApplyTheme(OrigTheme);
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_Chip_SoftTinted_WCAG_LightAndDark;
+var
+  Form: TForm;
+  Chip: THbChip;
+  OrigTheme: string;
+  Bg, Fg, Bdr: TAlphaColor;
+  Ratio: Double;
+begin
+  OrigTheme := THbTheme.CurrentId;
+  Form := TForm.CreateNew(nil);
+  try
+    Chip := THbChip.Create(Form);
+    Chip.Parent := Form;
+    Chip.Caption := 'Active Tag';
+    Chip.Selected := True;
+    Chip.SelectedStyle := csSoftTinted;
+    Form.HandleNeeded;
+
+    THbTheme.ApplyTheme('ios-light');
+    Chip.GetVisualColors(Bg, Fg, Bdr);
+    Assert.AreNotEqual<TAlphaColor>(THbTheme.Tokens.Primary, Bg, 'csSoftTinted must use soft tinted background, not solid Primary');
+    Assert.AreNotEqual<TAlphaColor>(0, Bdr, 'csSoftTinted must compute subtle border color');
+    Ratio := CalculateContrastRatio(Fg, Bg);
+    Assert.IsTrue(Ratio >= 4.5, Format('ios-light csSoftTinted contrast ratio %.2f < 4.5 WCAG AA', [Ratio]));
+    Chip.Repaint;
+
+    THbTheme.ApplyTheme('ios-dark');
+    Chip.GetVisualColors(Bg, Fg, Bdr);
+    Ratio := CalculateContrastRatio(Fg, Bg);
+    Assert.IsTrue(Ratio >= 4.5, Format('ios-dark csSoftTinted contrast ratio %.2f < 4.5 WCAG AA', [Ratio]));
+    Chip.Repaint;
+  finally
+    THbTheme.ApplyTheme(OrigTheme);
     Form.Free;
   end;
 end;

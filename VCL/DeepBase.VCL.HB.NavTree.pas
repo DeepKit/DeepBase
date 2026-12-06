@@ -48,7 +48,9 @@ type
     FIsCollapsed: Boolean;
     FExpandedWidth: Integer;
     FCollapsedWidth: Integer;
+    FMiniRailShowCaption: Boolean;
     FSearchFilter: string;
+    FThemeRefreshCount: Integer;
     FOnNodeSelect: THbNavNodeSelectEvent;
 
     // Cached GDI+ format objects
@@ -58,7 +60,11 @@ type
     FStrFmtCenter: TGPStringFormat;
 
     procedure SetIsCollapsed(Value: Boolean);
+    procedure SetMiniRailShowCaption(Value: Boolean);
     procedure SetSearchFilter(const Value: string);
+    procedure HandleThemeChanged(Sender: TObject);
+    function IsItemDisplayed(const AItem: THbNavItemData; const AQuery: string): Boolean;
+    function GetItemHeightPx(const AItem: THbNavItemData): Integer;
     function GetItemAt(X, Y: Integer): Integer;
     function ScaleDIP(APixels: Single): Single;
   protected
@@ -74,20 +80,26 @@ type
     procedure AddSection(const ATitle: string);
     procedure AddItem(const AId, ATitle: string; const ABadge: string = '';
       const AShortcut: string = ''; const AParentId: string = '');
+    procedure AddFooterItem(const AId, ATitle: string; const ABadge: string = '';
+      const AShortcut: string = '');
     procedure AddDivider;
     procedure Clear;
 
+    function GetItemRect(Index: Integer): TRect;
+    function GetFooterDividerY: Integer;
     procedure SelectNode(const AId: string);
     procedure ToggleRail;
 
     property Items: TList<THbNavItemData> read FItems;
     property SelectedId: string read FSelectedId write SelectNode;
+    property ThemeRefreshCount: Integer read FThemeRefreshCount;
   published
     property Align;
     property Anchors;
     property IsCollapsed: Boolean read FIsCollapsed write SetIsCollapsed default False;
     property ExpandedWidth: Integer read FExpandedWidth write FExpandedWidth default 230;
     property CollapsedWidth: Integer read FCollapsedWidth write FCollapsedWidth default 52;
+    property MiniRailShowCaption: Boolean read FMiniRailShowCaption write SetMiniRailShowCaption default False;
     property SearchFilter: string read FSearchFilter write SetSearchFilter;
     property OnNodeSelect: THbNavNodeSelectEvent read FOnNodeSelect write FOnNodeSelect;
   end;
@@ -119,9 +131,11 @@ begin
   Width := FExpandedWidth;
   Height := 500;
   FIsCollapsed := False;
+  FMiniRailShowCaption := False;
   FSelectedId := '';
   FHoverIndex := -1;
   FSearchFilter := '';
+  FThemeRefreshCount := 0;
   FItems := TList<THbNavItemData>.Create;
 
   FFontFamily := TGPFontFamily.Create(THbTheme.Tokens.FontFamily);
@@ -137,16 +151,28 @@ begin
 
   DoubleBuffered := True;
   TabStop := True;
+  THbTheme.AddListener(HandleThemeChanged);
 end;
 
 destructor THbNavTree.Destroy;
 begin
+  THbTheme.RemoveListener(HandleThemeChanged);
   FreeAndNil(FStrFmtCenter);
   FreeAndNil(FStrFmtFar);
   FreeAndNil(FStrFmtNear);
   FreeAndNil(FFontFamily);
   FItems.Free;
   inherited;
+end;
+
+procedure THbNavTree.HandleThemeChanged(Sender: TObject);
+begin
+  if csDestroying in ComponentState then
+    Exit;
+  FreeAndNil(FFontFamily);
+  FFontFamily := TGPFontFamily.Create(THbTheme.Tokens.FontFamily);
+  Inc(FThemeRefreshCount);
+  Invalidate;
 end;
 
 procedure THbNavTree.SetIsCollapsed(Value: Boolean);
@@ -158,6 +184,21 @@ begin
       Width := FCollapsedWidth
     else
       Width := FExpandedWidth;
+    Invalidate;
+  end;
+end;
+
+procedure THbNavTree.SetMiniRailShowCaption(Value: Boolean);
+begin
+  if FMiniRailShowCaption <> Value then
+  begin
+    FMiniRailShowCaption := Value;
+    if FMiniRailShowCaption and (FCollapsedWidth < 56) then
+    begin
+      FCollapsedWidth := 56;
+      if FIsCollapsed then
+        Width := FCollapsedWidth;
+    end;
     Invalidate;
   end;
 end;
@@ -199,6 +240,25 @@ begin
   N.ShortcutText := AShortcut;
   N.IsExpanded := True;
   N.IsVisible := True;
+  N.IsFooter := False;
+  FItems.Add(N);
+  Invalidate;
+end;
+
+procedure THbNavTree.AddFooterItem(const AId, ATitle, ABadge, AShortcut: string);
+var
+  N: THbNavItemData;
+begin
+  N := Default(THbNavItemData);
+  N.Id := AId;
+  N.Title := ATitle;
+  N.Kind := nnItem;
+  N.BadgeText := ABadge;
+  N.BadgeTone := btNeutral;
+  N.ShortcutText := AShortcut;
+  N.IsExpanded := True;
+  N.IsVisible := True;
+  N.IsFooter := True;
   FItems.Add(N);
   Invalidate;
 end;
@@ -250,32 +310,99 @@ begin
   end;
 end;
 
+function THbNavTree.IsItemDisplayed(const AItem: THbNavItemData; const AQuery: string): Boolean;
+begin
+  if not AItem.IsVisible then
+    Exit(False);
+  if (not AItem.IsFooter) and (AQuery <> '') and (AItem.Kind = nnItem) and
+     (Pos(AQuery, LowerCase(AItem.Title)) = 0) then
+    Exit(False);
+  Result := True;
+end;
+
+function THbNavTree.GetItemHeightPx(const AItem: THbNavItemData): Integer;
+begin
+  if AItem.Kind = nnSectionHeader then
+    Result := Round(ScaleDIP(28.0))
+  else if AItem.Kind = nnDivider then
+    Result := Round(ScaleDIP(9.0))
+  else if FIsCollapsed and FMiniRailShowCaption then
+    Result := Round(ScaleDIP(48.0))
+  else
+    Result := Round(ScaleDIP(36.0));
+end;
+
+function THbNavTree.GetFooterDividerY: Integer;
+var
+  I, TotalFooterH: Integer;
+  Q: string;
+begin
+  Q := LowerCase(Trim(FSearchFilter));
+  TotalFooterH := 0;
+  for I := 0 to FItems.Count - 1 do
+    if FItems[I].IsFooter and IsItemDisplayed(FItems[I], Q) then
+      Inc(TotalFooterH, GetItemHeightPx(FItems[I]));
+  if TotalFooterH <= 0 then
+    Exit(-1);
+  Result := Height - Round(ScaleDIP(8.0)) - TotalFooterH - Round(ScaleDIP(9.0));
+end;
+
+function THbNavTree.GetItemRect(Index: Integer): TRect;
+var
+  I, CurY, FooterY, H: Integer;
+  Q: string;
+begin
+  if (Index < 0) or (Index >= FItems.Count) then
+    Exit(TRect.Empty);
+  Q := LowerCase(Trim(FSearchFilter));
+  if not IsItemDisplayed(FItems[Index], Q) then
+    Exit(TRect.Empty);
+
+  if not FItems[Index].IsFooter then
+  begin
+    CurY := Round(ScaleDIP(8.0));
+    for I := 0 to FItems.Count - 1 do
+    begin
+      if FItems[I].IsFooter or (not IsItemDisplayed(FItems[I], Q)) then
+        Continue;
+      H := GetItemHeightPx(FItems[I]);
+      if I = Index then
+        Exit(Rect(Round(ScaleDIP(4.0)), CurY, Width - Round(ScaleDIP(4.0)), CurY + H));
+      Inc(CurY, H);
+    end;
+  end
+  else
+  begin
+    FooterY := GetFooterDividerY;
+    if FooterY < 0 then
+      Exit(TRect.Empty);
+    CurY := FooterY + Round(ScaleDIP(9.0));
+    for I := 0 to FItems.Count - 1 do
+    begin
+      if (not FItems[I].IsFooter) or (not IsItemDisplayed(FItems[I], Q)) then
+        Continue;
+      H := GetItemHeightPx(FItems[I]);
+      if I = Index then
+        Exit(Rect(Round(ScaleDIP(4.0)), CurY, Width - Round(ScaleDIP(4.0)), CurY + H));
+      Inc(CurY, H);
+    end;
+  end;
+  Result := TRect.Empty;
+end;
+
 function THbNavTree.GetItemAt(X, Y: Integer): Integer;
 var
   I: Integer;
-  CurY: Single;
-  ItemH: Single;
-  Q: string;
+  R: TRect;
 begin
   Result := -1;
-  CurY := 8.0;
-  Q := LowerCase(Trim(FSearchFilter));
+  if (X < 0) or (X >= Width) then
+    Exit;
   for I := 0 to FItems.Count - 1 do
   begin
-    if (Q <> '') and (FItems[I].Kind = nnItem) and (Pos(Q, LowerCase(FItems[I].Title)) = 0) then
-      Continue;
-
-    if FItems[I].Kind = nnSectionHeader then
-      ItemH := 28.0
-    else if FItems[I].Kind = nnDivider then
-      ItemH := 9.0
-    else
-      ItemH := 36.0;
-
-    if (Y >= CurY) and (Y < CurY + ItemH) then
+    R := GetItemRect(I);
+    if (not R.IsEmpty) and PtInRect(R, Point(X, Y)) then
       Exit(I);
-
-    CurY := CurY + ItemH;
   end;
 end;
 
@@ -285,6 +412,11 @@ var
 begin
   inherited;
   NewHover := GetItemAt(X, Y);
+  if (NewHover >= 0) and (FItems[NewHover].Kind = nnItem) then
+    Cursor := crHandPoint
+  else
+    Cursor := crDefault;
+
   if FHoverIndex <> NewHover then
   begin
     FHoverIndex := NewHover;
@@ -297,7 +429,7 @@ var
   Idx: Integer;
 begin
   inherited;
-  if CanFocus then SetFocus;
+  if CanFocus and Showing then SetFocus;
   if Button = mbLeft then
   begin
     Idx := GetItemAt(X, Y);
@@ -314,13 +446,15 @@ var
   Graphics: TGPGraphics;
   Tokens: THbTokens;
   PenBorder, PenDiv: TGPPen;
-  FontSection, FontItem, FontBold, FontBadge: TGPFont;
-  CurY, ItemH: Single;
-  I: Integer;
+  FontSection, FontItem, FontBold, FontBadge, FontMini: TGPFont;
+  StrFmtMini: TGPStringFormat;
+  R: TRect;
+  I, FooterDivY: Integer;
   Item: THbNavItemData;
   IsSel: Boolean;
-  SecRect, ItemRect, TitleRect, BadgeRect, MiniIconRect: TGPRectF;
-  InitialChar: string;
+  SecRect, ItemRect, TitleRect, BadgeRect, MiniIconRect, MiniCapRect: TGPRectF;
+  InitialChar, ShortText: string;
+  CurY, ItemH: Single;
 begin
   Tokens := THbTheme.Tokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
@@ -341,42 +475,52 @@ begin
     FontItem := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
     FontBold := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
     FontBadge := TGPFont.Create(FFontFamily, ScaleDIP(Tokens.SizeXS), FontStyleBold, UnitPixel);
+    FontMini := TGPFont.Create(FFontFamily, ScaleDIP(9.5), FontStyleRegular, UnitPixel);
+    StrFmtMini := TGPStringFormat.Create;
+    StrFmtMini.SetAlignment(StringAlignmentCenter);
+    StrFmtMini.SetLineAlignment(StringAlignmentCenter);
+    StrFmtMini.SetTrimming(StringTrimmingEllipsisCharacter);
+    StrFmtMini.SetFormatFlags(StringFormatFlagsNoWrap);
     PenDiv := TGPPen.Create(ColorToARGB(Tokens.Border), 1.0);
     try
-      CurY := 8.0;
-      var Q := LowerCase(Trim(FSearchFilter));
+      FooterDivY := GetFooterDividerY;
+      if FooterDivY >= 0 then
+        Graphics.DrawLine(PenDiv, ScaleDIP(8.0), Single(FooterDivY) + ScaleDIP(4.0),
+          Single(Width) - ScaleDIP(8.0), Single(FooterDivY) + ScaleDIP(4.0));
+
       for I := 0 to FItems.Count - 1 do
       begin
-        Item := FItems[I];
-        if (Q <> '') and (Item.Kind = nnItem) and (Pos(Q, LowerCase(Item.Title)) = 0) then
+        R := GetItemRect(I);
+        if R.IsEmpty then
           Continue;
+        Item := FItems[I];
+        CurY := Single(R.Top);
+        ItemH := Single(R.Height);
 
         if Item.Kind = nnSectionHeader then
         begin
-          ItemH := 28.0;
           if not FIsCollapsed then
           begin
-            SecRect := MakeRect(12.0, CurY, Single(Width) - 24.0, ItemH);
+            SecRect := MakeRect(ScaleDIP(12.0), CurY, Single(Width) - ScaleDIP(24.0), ItemH);
             Graphics.DrawString(UpperCase(Item.Title), Length(Item.Title), FontSection, SecRect, FStrFmtNear,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
           end;
         end
         else if Item.Kind = nnDivider then
         begin
-          ItemH := 9.0;
-          Graphics.DrawLine(PenDiv, 8.0, CurY + 4.0, Single(Width) - 8.0, CurY + 4.0);
+          Graphics.DrawLine(PenDiv, ScaleDIP(8.0), CurY + ScaleDIP(4.0),
+            Single(Width) - ScaleDIP(8.0), CurY + ScaleDIP(4.0));
         end
         else
         begin
-          ItemH := 36.0;
           IsSel := (Item.Id <> '') and (Item.Id = FSelectedId);
-          ItemRect := MakeRect(4.0, CurY, Single(Width) - 8.0, ItemH);
+          ItemRect := MakeRect(Single(R.Left), CurY, Single(R.Width), ItemH);
 
           if IsSel then
           begin
             Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), ItemRect);
-            // Left active vertical strip (3px)
-            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), 4.0, CurY + 4.0, 3.0, ItemH - 8.0);
+            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)),
+              ItemRect.X, CurY + ScaleDIP(4.0), ScaleDIP(3.0), ItemH - ScaleDIP(8.0));
           end
           else if I = FHoverIndex then
           begin
@@ -385,11 +529,34 @@ begin
 
           if FIsCollapsed then
           begin
-            // Mini Rail Mode: Center icon / initial char
-            if Item.Title <> '' then
+            if FMiniRailShowCaption then
             begin
               InitialChar := Item.Title.Substring(0, 1);
-              MiniIconRect := MakeRect(4.0, CurY, Single(Width) - 8.0, ItemH);
+              MiniIconRect := MakeRect(ItemRect.X, CurY + ScaleDIP(4.0), ItemRect.Width, ScaleDIP(20.0));
+              if IsSel then
+                Graphics.DrawString(InitialChar, Length(InitialChar), FontBold, MiniIconRect, FStrFmtCenter,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)))
+              else
+                Graphics.DrawString(InitialChar, Length(InitialChar), FontItem, MiniIconRect, FStrFmtCenter,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+
+              if Item.ShortCaption <> '' then
+                ShortText := Item.ShortCaption
+              else
+                ShortText := Item.Title;
+              MiniCapRect := MakeRect(ItemRect.X + ScaleDIP(2.0), CurY + ScaleDIP(25.0),
+                ItemRect.Width - ScaleDIP(4.0), ScaleDIP(16.0));
+              if IsSel then
+                Graphics.DrawString(ShortText, Length(ShortText), FontMini, MiniCapRect, StrFmtMini,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)))
+              else
+                Graphics.DrawString(ShortText, Length(ShortText), FontMini, MiniCapRect, StrFmtMini,
+                  THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
+            end
+            else if Item.Title <> '' then
+            begin
+              InitialChar := Item.Title.Substring(0, 1);
+              MiniIconRect := MakeRect(ItemRect.X, CurY, ItemRect.Width, ItemH);
               if IsSel then
                 Graphics.DrawString(InitialChar, Length(InitialChar), FontBold, MiniIconRect, FStrFmtCenter,
                   THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)))
@@ -400,11 +567,16 @@ begin
           end
           else
           begin
-            // Expanded Mode: Icon / Indicator Dot + Title + Badge
-            Graphics.FillEllipse(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)),
-              18.0, CurY + (ItemH - 6.0) / 2.0, 6.0, 6.0);
+            var DotD := ScaleDIP(6.0);
+            var DotPath := HbCreateRoundRectPath(
+              MakeRect(ScaleDIP(18.0), CurY + (ItemH - DotD) * 0.5, DotD, DotD), DotD * 0.5);
+            try
+              Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), DotPath);
+            finally
+              DotPath.Free;
+            end;
 
-            TitleRect := MakeRect(34.0, CurY, Single(Width) - 90.0, ItemH);
+            TitleRect := MakeRect(ScaleDIP(34.0), CurY, Single(Width) - ScaleDIP(90.0), ItemH);
             if IsSel then
               Graphics.DrawString(Item.Title, Length(Item.Title), FontBold, TitleRect, FStrFmtNear,
                 THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)))
@@ -412,10 +584,10 @@ begin
               Graphics.DrawString(Item.Title, Length(Item.Title), FontItem, TitleRect, FStrFmtNear,
                 THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
 
-            // Badge
             if Item.BadgeText <> '' then
             begin
-              BadgeRect := MakeRect(Single(Width) - 48.0, CurY + (ItemH - 18.0) / 2.0, 36.0, 18.0);
+              BadgeRect := MakeRect(Single(Width) - ScaleDIP(48.0), CurY + (ItemH - ScaleDIP(18.0)) * 0.5,
+                ScaleDIP(36.0), ScaleDIP(18.0));
               Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Sunken)), BadgeRect);
               Graphics.DrawRectangle(PenDiv, BadgeRect);
               Graphics.DrawString(Item.BadgeText, Length(Item.BadgeText), FontBadge, BadgeRect, FStrFmtCenter,
@@ -423,12 +595,12 @@ begin
             end;
           end;
         end;
-
-        CurY := CurY + ItemH;
       end;
 
     finally
       PenDiv.Free;
+      StrFmtMini.Free;
+      FontMini.Free;
       FontBadge.Free;
       FontBold.Free;
       FontItem.Free;

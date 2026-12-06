@@ -31,6 +31,7 @@ type
     Id: string;
     ParentId: string;
     Title: string;
+    ShortCaption: string;
     Kind: THbNavNodeKind;
     IconSvg: string;
     BadgeText: string;
@@ -39,6 +40,7 @@ type
     IsExpanded: Boolean;
     IsSelected: Boolean;
     IsVisible: Boolean;
+    IsFooter: Boolean;
     Tag: NativeInt;
   end;
 

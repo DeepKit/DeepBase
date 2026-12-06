@@ -1,0 +1,56 @@
+=== H2 HYGIENE + COMPILE ===
+{
+  "ok": true,
+  "stage": "h2",
+  "hygiene": {
+    "ok": true,
+    "checked_files": [
+      "Core/DeepBase.HB.NavTree.Types.pas",
+      "VCL/DeepBase.VCL.HB.NavTree.pas",
+      "VCL/DeepBase.VCL.HB.Controls.pas",
+      "Tests/Test.DeepBase.HB.Suite.pas"
+    ],
+    "findings": []
+  },
+  "units": [
+    {
+      "unit": "Core/DeepBase.HB.NavTree.Types.pas",
+      "ok": true
+    },
+    {
+      "unit": "VCL/DeepBase.VCL.HB.NavTree.pas",
+      "ok": true
+    },
+    {
+      "unit": "VCL/DeepBase.VCL.HB.Controls.pas",
+      "ok": true
+    },
+    {
+      "unit": "Tests/Test.DeepBase.HB.Suite.pas",
+      "ok": true
+    }
+  ]
+}
+=== H3 COUNTERFACTUAL + DUNITX ===
+{
+  "ok": true,
+  "stage": "h3",
+  "wp": "wp4",
+  "test_run": {
+    "ok": true,
+    "stage": "test_execute",
+    "returncode": 0,
+    "total_cases": 4,
+    "passed_count": 4,
+    "failed_cases": [],
+    "missing_required_tests": [],
+    "passed_names": [
+      "Test_NavTree_Sections_And_Collapse",
+      "Test_HB_Controls_EraseBackground_And_DPI_Scaling",
+      "Test_NavTree_MiniRailCaption_Footer_And_ThemeSubscription",
+      "Test_Chip_SoftTinted_WCAG_LightAndDark"
+    ],
+    "stdout": "DUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\n---\nDUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\n---\nDUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\n---\nDUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+    "stderr": ""
+  }
+}

@@ -276,10 +276,13 @@ type
   { --------------------------------------------------------------------------
     THbChip - Pill Filter Tag with Selected & Closable support
     -------------------------------------------------------------------------- }
+  THbChipSelectedStyle = (csSolid, csSoftTinted);
+
   THbChip = class(THbCustomControl)
   private
     FTone: THbChipTone;
     FSelected: Boolean;
+    FSelectedStyle: THbChipSelectedStyle;
     FClosable: Boolean;
     FCaption: string;
     FOnClose: TNotifyEvent;
@@ -288,6 +291,7 @@ type
     function GetCloseRect: TGPRectF;
     procedure SetTone(Value: THbChipTone);
     procedure SetSelected(Value: Boolean);
+    procedure SetSelectedStyle(Value: THbChipSelectedStyle);
     procedure SetClosable(Value: Boolean);
     procedure SetCaption(const Value: string);
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
@@ -298,9 +302,11 @@ type
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
+    procedure GetVisualColors(out ABgColor, ATextColor, ABorderColor: TAlphaColor);
   published
     property Tone: THbChipTone read FTone write SetTone default ttNeutral;
     property Selected: Boolean read FSelected write SetSelected default False;
+    property SelectedStyle: THbChipSelectedStyle read FSelectedStyle write SetSelectedStyle default csSolid;
     property Closable: Boolean read FClosable write SetClosable default False;
     property Caption: string read FCaption write SetCaption;
     property OnClose: TNotifyEvent read FOnClose write FOnClose;
@@ -1599,6 +1605,7 @@ begin
   Cursor := crHandPoint;
   FTone := ttNeutral;
   FSelected := False;
+  FSelectedStyle := csSolid;
   FClosable := False;
   FCaption := 'Chip';
   FClosePressed := False;
@@ -1620,6 +1627,51 @@ begin
   begin
     FSelected := Value;
     Invalidate;
+  end;
+end;
+
+procedure THbChip.SetSelectedStyle(Value: THbChipSelectedStyle);
+begin
+  if FSelectedStyle <> Value then
+  begin
+    FSelectedStyle := Value;
+    Invalidate;
+  end;
+end;
+
+procedure THbChip.GetVisualColors(out ABgColor, ATextColor, ABorderColor: TAlphaColor);
+var
+  Tokens: THbTokens;
+begin
+  Tokens := GetTokens;
+  ABorderColor := 0;
+  if FSelected then
+  begin
+    if FSelectedStyle = csSoftTinted then
+    begin
+      ABgColor := BlendAlphaColor(Tokens.Surface, Tokens.Primary, 0.14);
+      ATextColor := HbEnsureContrastColor(Tokens.Primary, ABgColor, Tokens.Ink, 4.5);
+      ABorderColor := BlendAlphaColor(ABgColor, Tokens.Primary, 0.45);
+    end
+    else
+    begin
+      ABgColor := Tokens.Primary;
+      ATextColor := Tokens.OnPrimary;
+    end;
+  end
+  else
+  begin
+    case FTone of
+      ttBrand:      begin ABgColor := Tokens.Soft; ATextColor := Tokens.Primary; end;
+      ttSuccess:    begin ABgColor := Tokens.SuccessSoft; ATextColor := Tokens.Success; end;
+      ttWarning:    begin ABgColor := Tokens.WarningSoft; ATextColor := Tokens.Warning; end;
+      ttDanger:     begin ABgColor := Tokens.DangerSoft; ATextColor := Tokens.Danger; end;
+      ttChange:     begin ABgColor := Tokens.ChangeSoft; ATextColor := Tokens.Change; end;
+      ttNotice:     begin ABgColor := Tokens.NoticeSoft; ATextColor := Tokens.Notice; end;
+      ttUnresolved: begin ABgColor := Tokens.UnresolvedSoft; ATextColor := Tokens.Unresolved; end;
+      else          begin ABgColor := Tokens.Soft; ATextColor := Tokens.Ink; end;
+    end;
+    ATextColor := HbEnsureContrastColor(ATextColor, ABgColor, Tokens.Ink, 4.5);
   end;
 end;
 
@@ -1718,7 +1770,8 @@ var
   Font: TGPFont;
   FontFamily: TGPFontFamily;
   StrFmt: TGPStringFormat;
-  BgColor, TextColor: TAlphaColor;
+  BgColor, TextColor, BorderColor: TAlphaColor;
+  BorderPen: TGPPen;
   Pad: Single;
 begin
   Tokens := GetTokens;
@@ -1731,29 +1784,20 @@ begin
     RectF := MakeRect(1.0, 1.0, Width - 2.0, Height - 2.0);
     Radius := RectF.Height * 0.5;
 
-    if FSelected then
-    begin
-      BgColor := Tokens.Primary;
-      TextColor := Tokens.OnPrimary;
-    end
-    else
-    begin
-      case FTone of
-        ttBrand:      begin BgColor := Tokens.Soft; TextColor := Tokens.Primary; end;
-        ttSuccess:    begin BgColor := Tokens.SuccessSoft; TextColor := Tokens.Success; end;
-        ttWarning:    begin BgColor := Tokens.WarningSoft; TextColor := Tokens.Warning; end;
-        ttDanger:     begin BgColor := Tokens.DangerSoft; TextColor := Tokens.Danger; end;
-        ttChange:     begin BgColor := Tokens.ChangeSoft; TextColor := Tokens.Change; end;
-        ttNotice:     begin BgColor := Tokens.NoticeSoft; TextColor := Tokens.Notice; end;
-        ttUnresolved: begin BgColor := Tokens.UnresolvedSoft; TextColor := Tokens.Unresolved; end;
-        else          begin BgColor := Tokens.Soft; TextColor := Tokens.Ink; end;
-      end;
-      TextColor := HbEnsureContrastColor(TextColor, BgColor, Tokens.Ink, 4.5);
-    end;
+    GetVisualColors(BgColor, TextColor, BorderColor);
 
     Path := CreateRoundRectPath(RectF, Radius);
     try
       Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BgColor)), Path);
+      if BorderColor <> 0 then
+      begin
+        BorderPen := TGPPen.Create(ColorToARGB(BorderColor), 1.0);
+        try
+          Graphics.DrawPath(BorderPen, Path);
+        finally
+          BorderPen.Free;
+        end;
+      end;
     finally
       Path.Free;
     end;
