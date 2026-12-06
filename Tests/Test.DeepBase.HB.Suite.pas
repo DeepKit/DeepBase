@@ -41,6 +41,9 @@ uses
   DeepBase.HB.Dock.Types,
   DeepBase.HB.VirtualList.Types,
   DeepBase.HB.CommandPalette.Types,
+  DeepBase.HB.SectionHost.Types,
+  DeepBase.VCL.HB.SectionHost,
+  Vcl.StdCtrls,
   DeepBase.HB.Dialogs.Types,
   DeepBase.VCL.HB.Terminal,
   DeepBase.VCL.HB.Waterfall,
@@ -241,6 +244,8 @@ type
     procedure Test_ToastHost_AutoDismiss_And_SafeHostDestroy;
     [Test]
     procedure Test_PageControl_CloseHit_Geometry_AccentColor_And_SingleHide;
+    [Test]
+    procedure Test_SectionHost_SingleFocus_StepMeta_Dpi_And_TabIntoChild;
   end;
 
 implementation
@@ -2395,6 +2400,82 @@ begin
     Assert.IsTrue(PC.GetCloseButtonRect(0).IsEmpty, 'HideCloseWhenSingleTab=True must hide close rect on single tab');
   finally
     Spy.Free;
+    Form.Free;
+  end;
+end;
+
+type
+  THbSectionHostCracker = class(THbSectionHost);
+
+procedure TTestHbSuite.Test_SectionHost_SingleFocus_StepMeta_Dpi_And_TabIntoChild;
+var
+  Form: TForm;
+  Host: THbSectionHost;
+  Ed1, Ed2: TEdit;
+  Def1, Def2: THbSectionDef;
+  Key: Word;
+begin
+  Form := TForm.CreateNew(nil);
+  try
+    Form.SetBounds(0, 0, 520, 480);
+    Host := THbSectionHost.Create(Form);
+    Host.Parent := Form;
+    Host.Align := alClient;
+
+    Host.AddSection('s1', 'Step One', 28, 120);
+    Host.AddSection('s2', 'Step Two', 28, 120);
+    Host.AddSection('s3', 'Step Three', 28, 120);
+
+    Ed1 := TEdit.Create(Form);
+    Ed2 := TEdit.Create(Form);
+    Host.AttachContent('s1', Ed1, soCallerOwned);
+    Host.AttachContent('s2', Ed2, soCallerOwned);
+
+    Host.SingleFocusMode := True;
+    Host.SetSectionCollapsed('s2', False);
+    Assert.IsFalse(Host.IsSectionCollapsed('s2'), 'Target section must be expanded');
+    Assert.IsTrue(Host.IsSectionCollapsed('s1'), 'SingleFocusMode must collapse other sections');
+    Assert.IsTrue(Host.IsSectionCollapsed('s3'), 'SingleFocusMode must collapse other sections');
+
+    Host.SetSectionCollapsed('s1', False);
+    Assert.IsFalse(Host.IsSectionCollapsed('s1'));
+    Assert.IsTrue(Host.IsSectionCollapsed('s2'));
+
+    Host.SetSectionStepBadge('s1', '01');
+    Host.SetSectionSummary('s2', '2 items configured');
+    Host.SetSectionStepState('s1', THbSectionStepState.ssCompleted);
+    Host.SetSectionStepState('s2', THbSectionStepState.ssActive);
+    Assert.IsTrue(Host.GetSectionDef('s1', Def1));
+    Assert.AreEqual('01', Def1.StepBadge);
+    Assert.AreEqual(Ord(THbSectionStepState.ssCompleted), Ord(Def1.StepState));
+    Assert.IsTrue(Host.GetSectionDef('s2', Def2));
+    Assert.AreEqual('2 items configured', Def2.SummaryText);
+    Assert.AreEqual(Ord(THbSectionStepState.ssActive), Ord(Def2.StepState));
+
+    Form.Show;
+    Host.Repaint;
+
+    // DPI ChangeScale recalculation check (simulated 144 DPI vs 96 DPI)
+    THbSectionHostCracker(Host).ChangeScale(144, 96, True);
+    Host.Repaint;
+
+    // Keyboard Up/Down, Space toggle, Tab into first focusable child
+    Host.SetFocus;
+    Host.FocusedIndex := 0;
+    Key := VK_TAB;
+    THbSectionHostCracker(Host).KeyDown(Key, []);
+    Assert.AreEqual<Word>(0, Key, 'VK_TAB on expanded section should focus child control');
+    Assert.IsTrue(Ed1.Focused, 'First focusable child in active expanded section must receive focus');
+
+    Host.SetFocus;
+    Key := VK_DOWN;
+    THbSectionHostCracker(Host).KeyDown(Key, []);
+    Assert.AreEqual<Integer>(1, Host.FocusedIndex);
+    Key := VK_SPACE;
+    THbSectionHostCracker(Host).KeyDown(Key, []);
+    Assert.IsFalse(Host.IsSectionCollapsed('s2'));
+    Assert.IsTrue(Host.IsSectionCollapsed('s1'));
+  finally
     Form.Free;
   end;
 end;

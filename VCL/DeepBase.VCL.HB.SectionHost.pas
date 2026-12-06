@@ -25,6 +25,7 @@ uses
   System.Classes,
   System.Types,
   System.UITypes,
+  System.Math,
   System.Generics.Collections,
   Vcl.Controls,
   Vcl.Graphics,
@@ -61,20 +62,26 @@ type
     FHeaderHeightDIP: Integer;
     FScrollOffsetY: Integer;
     FUpdateCount: Integer;
+    FSingleFocusMode: Boolean;
     FOnSectionCollapse: THbSectionCollapseEvent;
     FOnSectionLayoutChange: THbSectionLayoutChangeEvent;
 
     function ScaleDIP(APixels: Integer): Integer;
     function FindSlot(const AId: string; out AIndex: Integer): Boolean;
+    procedure SetSingleFocusMode(Value: Boolean);
     procedure UpdateScrollBars;
+    function FocusFirstChildInFocusedSection: Boolean;
   protected
     procedure Paint; override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure Resize; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure WMVScroll(var Message: TWMVScroll); message WM_VSCROLL;
+    procedure WMGetDlgCode(var Message: TWMGetDlgCode); message WM_GETDLGCODE;
+    procedure CMDialogKey(var Message: TCMDialogKey); message CM_DIALOGKEY;
     procedure CMMouseWheel(var Message: TCMMouseWheel); message CM_MOUSEWHEEL;
   public
     constructor Create(AOwner: TComponent); override;
@@ -94,6 +101,10 @@ type
     procedure ToggleSection(const ASectionId: string);
     function IsSectionCollapsed(const ASectionId: string): Boolean;
     procedure SetSectionHeight(const ASectionId: string; ADesiredHeight: Integer);
+    procedure SetSectionStepBadge(const ASectionId, ABadge: string);
+    procedure SetSectionSummary(const ASectionId, ASummary: string);
+    procedure SetSectionStepState(const ASectionId: string; AState: THbSectionStepState);
+    procedure SetSectionMetadata(const ASectionId, ABadge, ASummary: string; AState: THbSectionStepState);
 
     function GetSectionDef(const ASectionId: string; out ADef: THbSectionDef): Boolean;
     function GetSectionContent(const ASectionId: string): TControl;
@@ -118,6 +129,7 @@ type
     property Visible;
     property TabStop;
     property HeaderHeightDIP: Integer read FHeaderHeightDIP write FHeaderHeightDIP default 32;
+    property SingleFocusMode: Boolean read FSingleFocusMode write SetSingleFocusMode default False;
     property OnSectionCollapse: THbSectionCollapseEvent read FOnSectionCollapse write FOnSectionCollapse;
     property OnSectionLayoutChange: THbSectionLayoutChangeEvent read FOnSectionLayoutChange write FOnSectionLayoutChange;
   end;
@@ -155,6 +167,7 @@ begin
   FHeaderHeightDIP := 32;
   FScrollOffsetY := 0;
   FUpdateCount := 0;
+  FSingleFocusMode := False;
 end;
 
 destructor THbSectionHost.Destroy;
@@ -363,25 +376,103 @@ begin
     RecalculateLayout;
 end;
 
+procedure THbSectionHost.SetSingleFocusMode(Value: Boolean);
+var
+  I, KeepIdx: Integer;
+begin
+  if FSingleFocusMode <> Value then
+  begin
+    FSingleFocusMode := Value;
+    if FSingleFocusMode then
+    begin
+      KeepIdx := -1;
+      if (FFocusedIndex >= 0) and (FFocusedIndex < FSections.Count) and
+         (not FSections[FFocusedIndex].Def.IsCollapsed) then
+        KeepIdx := FFocusedIndex
+      else
+      begin
+        for I := 0 to FSections.Count - 1 do
+          if not FSections[I].Def.IsCollapsed then
+          begin
+            KeepIdx := I;
+            Break;
+          end;
+      end;
+
+      if KeepIdx >= 0 then
+      begin
+        BeginUpdate;
+        try
+          for I := 0 to FSections.Count - 1 do
+          begin
+            if (I <> KeepIdx) and FSections[I].Def.IsCollapsible and (not FSections[I].Def.IsCollapsed) then
+            begin
+              FSections[I].Def.IsCollapsed := True;
+              if Assigned(FSections[I].ContentControl) then
+                FSections[I].ContentControl.Visible := False;
+              if Assigned(FOnSectionCollapse) then
+                FOnSectionCollapse(Self, FSections[I].Def.Id, True);
+            end;
+          end;
+        finally
+          EndUpdate;
+        end;
+      end;
+    end;
+  end;
+end;
+
 procedure THbSectionHost.SetSectionCollapsed(const ASectionId: string; ACollapsed: Boolean);
 var
-  Idx: Integer;
-  Slot: THbSectionSlot;
+  Idx, I: Integer;
+  Slot, OtherSlot: THbSectionSlot;
 begin
   if FindSlot(ASectionId, Idx) then
   begin
     Slot := FSections[Idx];
     if Slot.Def.IsCollapsible and (Slot.Def.IsCollapsed <> ACollapsed) then
     begin
-      Slot.Def.IsCollapsed := ACollapsed;
-      if Assigned(Slot.ContentControl) then
-        Slot.ContentControl.Visible := not ACollapsed;
+      if FSingleFocusMode and (not ACollapsed) then
+      begin
+        BeginUpdate;
+        try
+          for I := 0 to FSections.Count - 1 do
+          begin
+            if I <> Idx then
+            begin
+              OtherSlot := FSections[I];
+              if OtherSlot.Def.IsCollapsible and (not OtherSlot.Def.IsCollapsed) then
+              begin
+                OtherSlot.Def.IsCollapsed := True;
+                if Assigned(OtherSlot.ContentControl) then
+                  OtherSlot.ContentControl.Visible := False;
+                if Assigned(FOnSectionCollapse) then
+                  FOnSectionCollapse(Self, OtherSlot.Def.Id, True);
+              end;
+            end;
+          end;
+          Slot.Def.IsCollapsed := False;
+          if Assigned(Slot.ContentControl) then
+            Slot.ContentControl.Visible := True;
+          FFocusedIndex := Idx;
+        finally
+          EndUpdate;
+        end;
+        if Assigned(FOnSectionCollapse) then
+          FOnSectionCollapse(Self, ASectionId, False);
+      end
+      else
+      begin
+        Slot.Def.IsCollapsed := ACollapsed;
+        if Assigned(Slot.ContentControl) then
+          Slot.ContentControl.Visible := not ACollapsed;
 
-      if FUpdateCount = 0 then
-        RecalculateLayout;
+        if FUpdateCount = 0 then
+          RecalculateLayout;
 
-      if Assigned(FOnSectionCollapse) then
-        FOnSectionCollapse(Self, ASectionId, ACollapsed);
+        if Assigned(FOnSectionCollapse) then
+          FOnSectionCollapse(Self, ASectionId, ACollapsed);
+      end;
     end;
   end;
 end;
@@ -424,6 +515,53 @@ begin
       if Assigned(FOnSectionLayoutChange) then
         FOnSectionLayoutChange(Self, ASectionId, ADesiredHeight);
     end;
+  end;
+end;
+
+procedure THbSectionHost.SetSectionStepBadge(const ASectionId, ABadge: string);
+var
+  Idx: Integer;
+begin
+  if FindSlot(ASectionId, Idx) and (FSections[Idx].Def.StepBadge <> ABadge) then
+  begin
+    FSections[Idx].Def.StepBadge := ABadge;
+    Invalidate;
+  end;
+end;
+
+procedure THbSectionHost.SetSectionSummary(const ASectionId, ASummary: string);
+var
+  Idx: Integer;
+begin
+  if FindSlot(ASectionId, Idx) and (FSections[Idx].Def.SummaryText <> ASummary) then
+  begin
+    FSections[Idx].Def.SummaryText := ASummary;
+    Invalidate;
+  end;
+end;
+
+procedure THbSectionHost.SetSectionStepState(const ASectionId: string; AState: THbSectionStepState);
+var
+  Idx: Integer;
+begin
+  if FindSlot(ASectionId, Idx) and (FSections[Idx].Def.StepState <> AState) then
+  begin
+    FSections[Idx].Def.StepState := AState;
+    Invalidate;
+  end;
+end;
+
+procedure THbSectionHost.SetSectionMetadata(const ASectionId, ABadge, ASummary: string;
+  AState: THbSectionStepState);
+var
+  Idx: Integer;
+begin
+  if FindSlot(ASectionId, Idx) then
+  begin
+    FSections[Idx].Def.StepBadge := ABadge;
+    FSections[Idx].Def.SummaryText := ASummary;
+    FSections[Idx].Def.StepState := AState;
+    Invalidate;
   end;
 end;
 
@@ -576,6 +714,16 @@ begin
   RecalculateLayout;
 end;
 
+procedure THbSectionHost.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange or (M <> D) then
+  begin
+    RecalculateLayout;
+    Invalidate;
+  end;
+end;
+
 procedure THbSectionHost.WMVScroll(var Message: TWMVScroll);
 var
   NewOffset: Integer;
@@ -624,7 +772,8 @@ begin
   inherited MouseDown(Button, Shift, X, Y);
   if Button = mbLeft then
   begin
-    SetFocus;
+    if CanFocus and Showing then
+      SetFocus;
     for I := 0 to FSections.Count - 1 do
     begin
       Slot := FSections[I];
@@ -657,6 +806,11 @@ begin
     end;
   end;
 
+  if NewHover >= 0 then
+    Cursor := crHandPoint
+  else
+    Cursor := crDefault;
+
   if NewHover <> FHoverIndex then
   begin
     FHoverIndex := NewHover;
@@ -664,30 +818,117 @@ begin
   end;
 end;
 
+function FindFirstFocusableWinControl(ACtrl: TControl): TWinControl;
+var
+  I: Integer;
+  WC: TWinControl;
+  List: TList;
+  Child: TControl;
+begin
+  Result := nil;
+  if (ACtrl = nil) or (not ACtrl.Visible) or (not ACtrl.Enabled) then
+    Exit;
+  if ACtrl is TWinControl then
+  begin
+    WC := TWinControl(ACtrl);
+    List := TList.Create;
+    try
+      WC.GetTabOrderList(List);
+      for I := 0 to List.Count - 1 do
+      begin
+        Child := TControl(List[I]);
+        if (Child is TWinControl) and TWinControl(Child).TabStop and TWinControl(Child).CanFocus then
+          Exit(TWinControl(Child));
+      end;
+    finally
+      List.Free;
+    end;
+    if WC.TabStop and WC.CanFocus then
+      Exit(WC);
+  end;
+end;
+
+function THbSectionHost.FocusFirstChildInFocusedSection: Boolean;
+var
+  Slot: THbSectionSlot;
+  Target: TWinControl;
+begin
+  Result := False;
+  if (FFocusedIndex < 0) or (FFocusedIndex >= FSections.Count) then
+    Exit;
+  Slot := FSections[FFocusedIndex];
+  if (not Slot.Def.IsVisible) or Slot.Def.IsCollapsed or (Slot.ContentControl = nil) then
+    Exit;
+  Target := FindFirstFocusableWinControl(Slot.ContentControl);
+  if (Target <> nil) and Target.CanFocus then
+  begin
+    if Target.Showing then
+      Target.SetFocus;
+    Result := True;
+  end;
+end;
+
+procedure THbSectionHost.WMGetDlgCode(var Message: TWMGetDlgCode);
+begin
+  inherited;
+  Message.Result := Message.Result or DLGC_WANTARROWS;
+end;
+
+procedure THbSectionHost.CMDialogKey(var Message: TCMDialogKey);
+begin
+  if Focused and (Message.CharCode = VK_TAB) and (GetKeyState(VK_SHIFT) >= 0) then
+  begin
+    if FocusFirstChildInFocusedSection then
+    begin
+      Message.Result := 1;
+      Exit;
+    end;
+  end;
+  inherited;
+end;
+
 procedure THbSectionHost.KeyDown(var Key: Word; Shift: TShiftState);
+var
+  NextIdx: Integer;
 begin
   inherited KeyDown(Key, Shift);
   case Key of
     VK_UP:
       begin
-        if FFocusedIndex > 0 then
+        NextIdx := FFocusedIndex - 1;
+        while (NextIdx >= 0) and (not FSections[NextIdx].Def.IsVisible) do
+          Dec(NextIdx);
+        if NextIdx >= 0 then
         begin
-          Dec(FFocusedIndex);
+          FFocusedIndex := NextIdx;
+          Key := 0;
           Invalidate;
         end;
       end;
     VK_DOWN:
       begin
-        if FFocusedIndex < FSections.Count - 1 then
+        NextIdx := FFocusedIndex + 1;
+        while (NextIdx < FSections.Count) and (not FSections[NextIdx].Def.IsVisible) do
+          Inc(NextIdx);
+        if NextIdx < FSections.Count then
         begin
-          Inc(FFocusedIndex);
+          FFocusedIndex := NextIdx;
+          Key := 0;
           Invalidate;
         end;
       end;
     VK_SPACE, VK_RETURN:
       begin
         if (FFocusedIndex >= 0) and (FFocusedIndex < FSections.Count) then
+        begin
           ToggleSection(FSections[FFocusedIndex].Def.Id);
+          Key := 0;
+        end;
+      end;
+    VK_TAB:
+      begin
+        if (Shift = []) and FocusFirstChildInFocusedSection then
+          Key := 0;
       end;
   end;
 end;
@@ -695,27 +936,42 @@ end;
 procedure THbSectionHost.Paint;
 var
   G: TGPGraphics;
-  BorderPen, FocusPen: TGPPen;
+  BorderPen, FocusPen, ActivePen, CheckPen: TGPPen;
   FontFam: TGPFontFamily;
-  TitleFont, SubFont: TGPFont;
+  TitleFont, SubFont, BadgeFont: TGPFont;
+  StrFmtBadge: TGPStringFormat;
   I: Integer;
   Slot: THbSectionSlot;
   R: TRect;
-  ArrowStr: string;
+  ArrowStr, InfoText: string;
+  CurX, RightEdge, BadgeW, BadgeH, TextMaxW: Single;
+  TitleSize, InfoSize: TGPRectF;
+  Tokens: THbTokens;
+  BadgeBg, BadgeFg: TAlphaColor;
 begin
+  Tokens := THbTheme.Tokens;
   G := TGPGraphics.Create(Canvas.Handle);
   try
     G.SetSmoothingMode(SmoothingModeAntiAlias);
     G.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
     // Background
-    G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.Surface), 0, 0, ClientWidth, ClientHeight);
+    G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)), 0, 0, ClientWidth, ClientHeight);
 
-    BorderPen := TGPPen.Create(THbTheme.Tokens.Border, 1);
-    FocusPen := TGPPen.Create(THbTheme.Tokens.FocusRing, 2);
-    FontFam := TGPFontFamily.Create(Font.Name);
-    TitleFont := TGPFont.Create(FontFam, 10, FontStyleBold, UnitPoint);
-    SubFont := TGPFont.Create(FontFam, 9, FontStyleRegular, UnitPoint);
+    BorderPen := TGPPen.Create(ColorToARGB(Tokens.Border), 1);
+    FocusPen := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2);
+    ActivePen := TGPPen.Create(ColorToARGB(Tokens.Primary), 1.5);
+    CheckPen := TGPPen.Create(ColorToARGB(Tokens.Success), Max(1.6, ScaleDIP(2) * 1.0));
+    CheckPen.SetStartCap(LineCapRound);
+    CheckPen.SetEndCap(LineCapRound);
+    CheckPen.SetLineJoin(LineJoinRound);
+    FontFam := TGPFontFamily.Create(Tokens.FontFamily);
+    TitleFont := TGPFont.Create(FontFam, ScaleDIP(13), FontStyleBold, UnitPixel);
+    SubFont := TGPFont.Create(FontFam, ScaleDIP(12), FontStyleRegular, UnitPixel);
+    BadgeFont := TGPFont.Create(FontFam, ScaleDIP(11), FontStyleBold, UnitPixel);
+    StrFmtBadge := TGPStringFormat.Create;
+    StrFmtBadge.SetAlignment(StringAlignmentCenter);
+    StrFmtBadge.SetLineAlignment(StringAlignmentCenter);
     try
       for I := 0 to FSections.Count - 1 do
       begin
@@ -729,46 +985,134 @@ begin
 
         // Header Background
         if I = FHoverIndex then
-          G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.SurfaceAlt), R.Left, R.Top, R.Width, R.Height)
+          G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt)), R.Left, R.Top, R.Width, R.Height)
         else
-          G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.Surface), R.Left, R.Top, R.Width, R.Height);
+          G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface)), R.Left, R.Top, R.Width, R.Height);
+
+        // Active / Single-Focus Highlight Border
+        if Slot.Def.StepState = ssActive then
+        begin
+          G.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)),
+            MakeRect(Single(R.Left), Single(R.Top) + 2.0, Single(ScaleDIP(3)), Single(R.Height) - 4.0));
+          G.DrawRectangle(ActivePen, R.Left + 1, R.Top + 1, R.Width - 2, R.Height - 2);
+        end;
 
         // Bottom separator border
         G.DrawLine(BorderPen, R.Left, R.Bottom - 1, R.Right, R.Bottom - 1);
 
         // Arrow indicator: > if collapsed, v if expanded
         if Slot.Def.IsCollapsed then
-          ArrowStr := #$25B6  // Black right-pointing triangle
+          ArrowStr := #$25B6
         else
-          ArrowStr := #$25BC; // Black down-pointing triangle
+          ArrowStr := #$25BC;
 
+        CurX := R.Left + ScaleDIP(10);
         G.DrawString(ArrowStr, Length(ArrowStr), TitleFont,
-          MakePoint(Single(R.Left + ScaleDIP(10)), Single(R.Top + ScaleDIP(6))),
-          THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.Ink));
+          MakePoint(CurX, Single(R.Top) + (R.Height - ScaleDIP(16)) * 0.5),
+          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+        CurX := CurX + ScaleDIP(18);
+
+        // Optional Step Badge
+        if Slot.Def.StepBadge <> '' then
+        begin
+          BadgeH := Max(Single(ScaleDIP(18)), 16.0);
+          G.MeasureString(Slot.Def.StepBadge, Length(Slot.Def.StepBadge), BadgeFont,
+            MakePoint(0.0, 0.0), TitleSize);
+          BadgeW := Max(BadgeH, TitleSize.Width + ScaleDIP(10));
+          case Slot.Def.StepState of
+            ssActive:
+              begin BadgeBg := Tokens.Primary; BadgeFg := Tokens.OnPrimary; end;
+            ssCompleted:
+              begin BadgeBg := Tokens.Success; BadgeFg := Tokens.OnPrimary; end;
+            ssWarning:
+              begin BadgeBg := Tokens.Warning; BadgeFg := Tokens.OnPrimary; end;
+          else
+            BadgeBg := Tokens.SurfaceAlt;
+            BadgeFg := Tokens.Ink;
+          end;
+          BadgeFg := HbEnsureContrastColor(BadgeFg, BadgeBg, Tokens.Ink, 4.5);
+          var BadgeRect := MakeRect(CurX, Single(R.Top) + (R.Height - BadgeH) * 0.5, BadgeW, BadgeH);
+          var BadgePath := HbCreateRoundRectPath(BadgeRect, BadgeH * 0.5);
+          try
+            G.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BadgeBg)), BadgePath);
+            if Slot.Def.StepState = ssNormal then
+              G.DrawPath(BorderPen, BadgePath);
+          finally
+            BadgePath.Free;
+          end;
+          G.DrawString(Slot.Def.StepBadge, Length(Slot.Def.StepBadge), BadgeFont,
+            BadgeRect, StrFmtBadge, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BadgeFg)));
+          CurX := CurX + BadgeW + ScaleDIP(8);
+        end;
+
+        // Right-side Completion Checkmark / Warning indicator
+        RightEdge := R.Right - ScaleDIP(12);
+        if Slot.Def.StepState = ssCompleted then
+        begin
+          var MidY := Single(R.Top) + R.Height * 0.5;
+          var Cx := RightEdge - ScaleDIP(10);
+          var Pts: array[0..2] of TGPPointF;
+          Pts[0] := MakePoint(Cx - ScaleDIP(5), MidY);
+          Pts[1] := MakePoint(Cx - ScaleDIP(1), MidY + ScaleDIP(4));
+          Pts[2] := MakePoint(Cx + ScaleDIP(6), MidY - ScaleDIP(4));
+          G.DrawLines(CheckPen, PGPPointF(@Pts[0]), 3);
+          RightEdge := Cx - ScaleDIP(12);
+        end
+        else if Slot.Def.StepState = ssWarning then
+        begin
+          var DotD := Single(ScaleDIP(8));
+          var DotRect := MakeRect(RightEdge - DotD, Single(R.Top) + (R.Height - DotD) * 0.5, DotD, DotD);
+          var DotPath := HbCreateRoundRectPath(DotRect, DotD * 0.5);
+          try
+            G.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Warning)), DotPath);
+          finally
+            DotPath.Free;
+          end;
+          RightEdge := RightEdge - DotD - ScaleDIP(8);
+        end;
 
         // Title
+        G.MeasureString(Slot.Def.Title, Length(Slot.Def.Title), TitleFont, MakePoint(0.0, 0.0), TitleSize);
+        TextMaxW := Max(Single(ScaleDIP(40)), RightEdge - CurX);
+        var TitleRect := MakeRect(CurX, Single(R.Top) + (R.Height - ScaleDIP(18)) * 0.5,
+          Min(TextMaxW, TitleSize.Width + ScaleDIP(6)), Single(ScaleDIP(20)));
         G.DrawString(Slot.Def.Title, Length(Slot.Def.Title), TitleFont,
-          MakePoint(Single(R.Left + ScaleDIP(28)), Single(R.Top + ScaleDIP(6))),
-          THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.Ink));
+          TitleRect, nil, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+        CurX := TitleRect.X + TitleRect.Width + ScaleDIP(8);
 
-        // Subtitle
-        if Slot.Def.Subtitle <> '' then
+        // SummaryText (preferred) or Subtitle
+        if Slot.Def.SummaryText <> '' then
+          InfoText := Slot.Def.SummaryText
+        else
+          InfoText := Slot.Def.Subtitle;
+        if (InfoText <> '') and (CurX < RightEdge - ScaleDIP(20)) then
         begin
-          G.DrawString(Slot.Def.Subtitle, Length(Slot.Def.Subtitle), SubFont,
-            MakePoint(Single(R.Left + ScaleDIP(150)), Single(R.Top + ScaleDIP(8))),
-            THbGdiPlusScratchpad.SolidBrush(THbTheme.Tokens.InkMuted));
+          G.MeasureString(InfoText, Length(InfoText), SubFont, MakePoint(0.0, 0.0), InfoSize);
+          var InfoFmt := TGPStringFormat.Create;
+          try
+            InfoFmt.SetTrimming(StringTrimmingEllipsisCharacter);
+            InfoFmt.SetFormatFlags(StringFormatFlagsNoWrap);
+            var InfoRect := MakeRect(CurX, Single(R.Top) + (R.Height - ScaleDIP(16)) * 0.5,
+              Max(4.0, RightEdge - CurX), Single(ScaleDIP(18)));
+            G.DrawString(InfoText, Length(InfoText), SubFont, InfoRect, InfoFmt,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
+          finally
+            InfoFmt.Free;
+          end;
         end;
 
         // Focus Ring
         if Focused and (I = FFocusedIndex) then
-        begin
           G.DrawRectangle(FocusPen, R.Left + 2, R.Top + 2, R.Width - 4, R.Height - 4);
-        end;
       end;
     finally
+      StrFmtBadge.Free;
+      BadgeFont.Free;
       SubFont.Free;
       TitleFont.Free;
       FontFam.Free;
+      CheckPen.Free;
+      ActivePen.Free;
       FocusPen.Free;
       BorderPen.Free;
     end;

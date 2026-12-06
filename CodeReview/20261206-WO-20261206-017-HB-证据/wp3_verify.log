@@ -1,0 +1,48 @@
+=== H2 HYGIENE + COMPILE ===
+{
+  "ok": true,
+  "stage": "h2",
+  "hygiene": {
+    "ok": true,
+    "checked_files": [
+      "Core/DeepBase.HB.SectionHost.Types.pas",
+      "VCL/DeepBase.VCL.HB.SectionHost.pas",
+      "Tests/Test.DeepBase.HB.Suite.pas"
+    ],
+    "findings": []
+  },
+  "units": [
+    {
+      "unit": "Core/DeepBase.HB.SectionHost.Types.pas",
+      "ok": true
+    },
+    {
+      "unit": "VCL/DeepBase.VCL.HB.SectionHost.pas",
+      "ok": true
+    },
+    {
+      "unit": "Tests/Test.DeepBase.HB.Suite.pas",
+      "ok": true
+    }
+  ]
+}
+=== H3 COUNTERFACTUAL + DUNITX ===
+{
+  "ok": true,
+  "stage": "h3",
+  "wp": "wp3",
+  "test_run": {
+    "ok": true,
+    "stage": "test_execute",
+    "returncode": 0,
+    "total_cases": 1,
+    "passed_count": 1,
+    "failed_cases": [],
+    "missing_required_tests": [],
+    "passed_names": [
+      "Test_SectionHost_SingleFocus_StepMeta_Dpi_And_TabIntoChild"
+    ],
+    "stdout": "DUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+    "stderr": ""
+  }
+}

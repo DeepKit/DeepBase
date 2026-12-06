@@ -66,7 +66,6 @@ type
     procedure SetTabHeight(Value: Integer);
     procedure SetHideCloseWhenSingleTab(Value: Boolean);
     function IsTabCloseVisible(Index: Integer): Boolean;
-    function GetTabAt(X, Y: Integer): Integer;
     function HasOverflow: Boolean;
     function GetOverflowRect: TRect;
   protected
@@ -89,6 +88,7 @@ type
     function GetTabRect(Index: Integer): TRect;
     function GetCloseButtonRect(Index: Integer): TRect;
     function HitTestTab(X, Y: Integer): Integer;
+    function GetTabAt(X, Y: Integer): Integer;
     function GetTabById(const AId: string; out AIndex: Integer): Boolean;
     function GetEffectiveVisibleCount: Integer;
 

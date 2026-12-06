@@ -28,12 +28,25 @@ type
   THbSectionOwnership = (soCallerOwned, soHostOwned);
 
   /// <summary>
+  /// Visual step state for wizard/workflow sections inside THbSectionHost.
+  /// </summary>
+  THbSectionStepState = (
+    ssNormal,
+    ssActive,
+    ssCompleted,
+    ssWarning
+  );
+
+  /// <summary>
   /// Section display definition and state.
   /// </summary>
   THbSectionDef = record
     Id: string;
     Title: string;
     Subtitle: string;
+    StepBadge: string;
+    SummaryText: string;
+    StepState: THbSectionStepState;
     IsCollapsed: Boolean;
     IsCollapsible: Boolean;
     MinHeight: Integer;       // Minimum section height in DIP (default >= 28)
@@ -86,6 +99,9 @@ begin
   Result.Id := AId;
   Result.Title := ATitle;
   Result.Subtitle := '';
+  Result.StepBadge := '';
+  Result.SummaryText := '';
+  Result.StepState := ssNormal;
   Result.IsCollapsed := False;
   Result.IsCollapsible := True;
   if AMinHeight < 28 then
