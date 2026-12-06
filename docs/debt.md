@@ -334,7 +334,7 @@
 - **对象**：`Core/DeepBase.HB.Core.pas`（当前 ~1990 行；注：AGENTS 放宽 Delphi 上限至 3000 行，但仍建议按领域拆分）。
 - **现象**：承载令牌结构 `THbTokens`、JSON 解析/继承引擎、主题注册与监听订阅、`IHbThemeSettingsBridge`、`DefaultWarmGold` / `DefaultIOSLight` 以及配色工具函数，单一单元职责已偏重。
 - **建议**：后续再扩展主题服务（如多租户主题同步、持久化策略）时，将静态内建令牌基线或持久化适配器拆分至独立 `DeepBase.HB.Theme.*` 单元。
-- **状态**：OPEN（WO-20261205-015 P2 登记）。
+- **状态**：CLOSED（2026-12-06 主控核签；`WO-20261205-016` 提交 `2197da90` 已将 `Core/DeepBase.HB.Core.pas` 拆至 1064 行 + `Theme.Types.pas` 792 行 + `Theme.Parser.pas` 417 行，均 < 2000 行）。
 
 ## DEBT-20261205-015-02 HB 控件与展厅在 `ios-light` / `ios-dark` 实屏走查深色/对比度 P1 遗留项
 
@@ -345,6 +345,18 @@
   3. `ios-dark` 下部分内凹容器消费 `surface.sunken`（`#000000`）时缺少微弱内框边框或对比度层级（含 `THbDataGrid` 尾行空白区、`THbWaterfall` 展开详情、`THbSummaryBar` Step 2、`THbCommandPalette` 搜索框、`THbStreamBlock`），另部分 `Soft`（`#3A3A3C`）底配 `#0A84FF` 蓝字对比度仅 ~3.1:1。
   4. `VCL/DeepBase.VCL.HB.Cards.pas` Hero 卡片 `6,580` 大字上方存在一条细水平线痕迹；`VCL/DeepBase.VCL.HB.PageControl.pas`（`06_cat_shell.png`）蓝色计数徽章（`4`/`12`）与页签末尾文字重叠；`THbCheckBox`（`02_cat_inputs.png`）长标签末字截断、`THbDataGrid` 长字段折行、`THbChoiceDeck` 选项 `9/0` 副标题间距略紧。
 - **范围**：属既有控件与展厅适配问题，保持调色板严格遵循工单色表，不在主题单越界修改全部 VCL 控件；后续可开 P1 控件深色精修工单统一收口。
-- **状态**：OPEN（WO-20261205-015 P2 登记）。
+- **状态**：CLOSED（2026-12-06 主控核签；`WO-20261205-016` 提交 `3b6147f7` 已全部根治，12 套主题 Soft/Badge AA 单测与 16 张 Gallery 实屏截图均通过，证据 `CodeReview/20261205-WO-20261205-016-HB-证据/`）。
+
+---
+
+## 主控终审统一核签销账（2026-12-06 · 伴随 `WO-20261205-016` CLOSE）
+
+> 遵循历史段落「只加不改」纪律，以下 6 条历史债务经主控逐一核对 `master` 源码锚点与 `WO-20261205-016`（`31c51243`）全量门禁，正式核签 **CLOSED**：
+>
+> - **`DEBT-20261109-S23-A6-001`、`DEBT-20261109-S24-W2-001`**：`CLOSED` — `Core/DeepBase.KeyManager.pas`（`L52-58, L248-251, L291-340, L966-988`）已落地 `{$IFDEF KEYMANAGER_TEST_DI}` 编译门与 `TKeyManagerInstallAuthority.Covers(KEYMGR_SCOPE_REPLACE)` Fail-Closed 守卫（`cba6e9bb` / `1330baf6`）。
+> - **`DEBT-20261108-S20-009`、`DEBT-20261109-S23-A2-001`、`DEBT-20261113-MC3-R1-2`**：`CLOSED` — `09_工程脚本/build-gate/check_build.js`（`L258, L273, L318-339, L881`）已落地 `placeholderBlocked = resPlaceholder > 0` 同步阻断基线写入与编译门禁通过（`ec2608f6` / `b58bf532`）。
+> - **`DEBT-20261113-MC3-D-08`**：`CLOSED` — `Features/DeepBase.Commerce.Adapter.Supabase.pas`（`L102-103, L755-780`）`ConsumeEntitlement` 已落地前置校验、原子扣减与回读一致性防护（`67b0b682` / `f6669c65`）。
+> - 同批关闭：`DEBT-20261205-015-01`、`DEBT-20261205-015-02`（见上文）。
+
 
 
