@@ -17,6 +17,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.UITypes,
   DeepBase.HB.Core;
 
 type
@@ -53,6 +54,7 @@ type
     IsClosable: Boolean;
     IsEnabled: Boolean;
     IsVisible: Boolean;
+    AccentColor: TAlphaColor;
     Tag: NativeInt;
     class function Create(const AId, ATitle: string; ABadgeCount: Integer = 0;
       AClosable: Boolean = False): THbTabItemData; static;
@@ -105,6 +107,7 @@ begin
   Result.IsClosable := AClosable;
   Result.IsEnabled := True;
   Result.IsVisible := True;
+  Result.AccentColor := 0;
   Result.Tag := 0;
 end;
 

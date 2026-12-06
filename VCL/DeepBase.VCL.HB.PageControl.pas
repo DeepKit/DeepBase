@@ -50,6 +50,8 @@ type
     FTabStyle: THbTabStyle;
     FActiveTabIndex: Integer;
     FHoverIndex: Integer;
+    FCloseHoverIndex: Integer;
+    FHideCloseWhenSingleTab: Boolean;
     FTabHeight: Integer;
     FTabHeightDip: Single;
     FMaxVisibleTabs: Integer;
@@ -62,7 +64,8 @@ type
     procedure SetActiveTabIndex(Value: Integer);
     procedure SetMaxVisibleTabs(Value: Integer);
     procedure SetTabHeight(Value: Integer);
-    function GetTabRect(Index: Integer): TRect;
+    procedure SetHideCloseWhenSingleTab(Value: Boolean);
+    function IsTabCloseVisible(Index: Integer): Boolean;
     function GetTabAt(X, Y: Integer): Integer;
     function HasOverflow: Boolean;
     function GetOverflowRect: TRect;
@@ -71,6 +74,7 @@ type
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -80,7 +84,11 @@ type
     function AddTab(const AId, ATitle: string; ABadgeCount: Integer = 0; AClosable: Boolean = False): Integer;
     procedure RemoveTab(Index: Integer);
     procedure ClearTabs;
+    procedure SetTabAccentColor(Index: Integer; AColor: TAlphaColor);
 
+    function GetTabRect(Index: Integer): TRect;
+    function GetCloseButtonRect(Index: Integer): TRect;
+    function HitTestTab(X, Y: Integer): Integer;
     function GetTabById(const AId: string; out AIndex: Integer): Boolean;
     function GetEffectiveVisibleCount: Integer;
 
@@ -92,6 +100,7 @@ type
     property ActiveTabIndex: Integer read FActiveTabIndex write SetActiveTabIndex default 0;
     property TabHeight: Integer read FTabHeight write SetTabHeight default 38;
     property MaxVisibleTabs: Integer read FMaxVisibleTabs write SetMaxVisibleTabs default 0;
+    property HideCloseWhenSingleTab: Boolean read FHideCloseWhenSingleTab write SetHideCloseWhenSingleTab default False;
     property OnTabChange: THbTabChangeEvent read FOnTabChange write FOnTabChange;
     property OnTabClose: THbTabCloseEvent read FOnTabClose write FOnTabClose;
     property OnOverflowClick: THbTabOverflowEvent read FOnOverflowClick write FOnOverflowClick;
@@ -132,6 +141,8 @@ begin
   FTabStyle := tsUnderline;
   FActiveTabIndex := 0;
   FHoverIndex := -1;
+  FCloseHoverIndex := -1;
+  FHideCloseWhenSingleTab := False;
   FTabHeight := 38;
   FTabHeightDip := 38.0;
   FMaxVisibleTabs := 0;
@@ -174,6 +185,22 @@ begin
   end;
 end;
 
+procedure THbPageControl.SetHideCloseWhenSingleTab(Value: Boolean);
+begin
+  if FHideCloseWhenSingleTab <> Value then
+  begin
+    FHideCloseWhenSingleTab := Value;
+    FCloseHoverIndex := -1;
+    Invalidate;
+  end;
+end;
+
+function THbPageControl.IsTabCloseVisible(Index: Integer): Boolean;
+begin
+  Result := (Index >= 0) and (Index < FTabs.Count) and FTabs[Index].IsClosable and
+    (not (FHideCloseWhenSingleTab and (FTabs.Count <= 1)));
+end;
+
 function THbPageControl.HasOverflow: Boolean;
 begin
   Result := (FMaxVisibleTabs > 0) and (FTabs.Count > FMaxVisibleTabs);
@@ -209,11 +236,28 @@ begin
   T.IsClosable := AClosable;
   T.IsEnabled := True;
   T.IsVisible := True;
+  T.AccentColor := 0;
   T.Tag := 0;
   Result := FTabs.Add(T);
   if FTabs.Count = 1 then
     FActiveTabIndex := 0;
   Invalidate;
+end;
+
+procedure THbPageControl.SetTabAccentColor(Index: Integer; AColor: TAlphaColor);
+var
+  Item: THbTabItemData;
+begin
+  if (Index >= 0) and (Index < FTabs.Count) then
+  begin
+    Item := FTabs[Index];
+    if Item.AccentColor <> AColor then
+    begin
+      Item.AccentColor := AColor;
+      FTabs[Index] := Item;
+      Invalidate;
+    end;
+  end;
 end;
 
 procedure THbPageControl.RemoveTab(Index: Integer);
@@ -226,11 +270,15 @@ begin
     if Assigned(FOnTabClose) then
       FOnTabClose(Self, Index, CanClose);
 
-    if CanClose then
+    if CanClose and (Index >= 0) and (Index < FTabs.Count) then
     begin
       FTabs.Delete(Index);
-      if FActiveTabIndex >= FTabs.Count then
+      if FActiveTabIndex > Index then
+        Dec(FActiveTabIndex)
+      else if FActiveTabIndex >= FTabs.Count then
         FActiveTabIndex := FTabs.Count - 1;
+      FHoverIndex := -1;
+      FCloseHoverIndex := -1;
       Invalidate;
     end;
   end;
@@ -241,6 +289,7 @@ begin
   FTabs.Clear;
   FActiveTabIndex := -1;
   FHoverIndex := -1;
+  FCloseHoverIndex := -1;
   Invalidate;
 end;
 
@@ -289,7 +338,7 @@ begin
       var BdgChars := Length(IntToStr(FTabs[I].BadgeCount));
       TabW := TabW + Round(ScaleDIP(Max(24.0, 14.0 + BdgChars * 8.0)));
     end;
-    if FTabs[I].IsClosable then
+    if IsTabCloseVisible(I) then
       TabW := TabW + Round(ScaleDIP(18.0));
     if TabW < Round(ScaleDIP(60.0)) then
       TabW := Round(ScaleDIP(60.0));
@@ -299,6 +348,22 @@ begin
     Inc(CurX, TabW + Round(ScaleDIP(6.0)));
   end;
   Result := Rect(0, 0, 0, 0);
+end;
+
+function THbPageControl.GetCloseButtonRect(Index: Integer): TRect;
+var
+  TabR: TRect;
+  BtnSize, RightPad, TopY: Integer;
+begin
+  if (Index < 0) or (Index >= GetEffectiveVisibleCount) or (not IsTabCloseVisible(Index)) then
+    Exit(TRect.Empty);
+  TabR := GetTabRect(Index);
+  if TabR.IsEmpty then
+    Exit(TRect.Empty);
+  BtnSize := Max(12, Round(ScaleDIP(16.0)));
+  RightPad := Round(ScaleDIP(4.0));
+  TopY := TabR.Top + Max(1, (TabR.Height - BtnSize) div 2);
+  Result := Rect(TabR.Right - RightPad - BtnSize, TopY, TabR.Right - RightPad, TopY + BtnSize);
 end;
 
 function THbPageControl.GetOverflowRect: TRect;
@@ -327,7 +392,7 @@ begin
       var BdgChars := Length(IntToStr(FTabs[I].BadgeCount));
       TabW := TabW + Round(ScaleDIP(Max(24.0, 14.0 + BdgChars * 8.0)));
     end;
-    if FTabs[I].IsClosable then
+    if IsTabCloseVisible(I) then
       TabW := TabW + Round(ScaleDIP(18.0));
     if TabW < Round(ScaleDIP(60.0)) then
       TabW := Round(ScaleDIP(60.0));
@@ -339,13 +404,13 @@ begin
   Result := Rect(CurX, 0, CurX + OverflowW, FTabHeight);
 end;
 
-function THbPageControl.GetTabAt(X, Y: Integer): Integer;
+function THbPageControl.HitTestTab(X, Y: Integer): Integer;
 var
   I, EffCount: Integer;
   R: TRect;
 begin
   Result := -1;
-  if Y <= FTabHeight then
+  if (Y >= 0) and (Y <= FTabHeight) then
   begin
     EffCount := GetEffectiveVisibleCount;
     for I := 0 to EffCount - 1 do
@@ -360,7 +425,6 @@ begin
       R := GetOverflowRect;
       if PtInRect(R, Point(X, Y)) then
       begin
-        // If an overflow tab was already active, return that one; else return first hidden tab index
         if FActiveTabIndex >= EffCount then
           Exit(FActiveTabIndex)
         else
@@ -370,29 +434,67 @@ begin
   end;
 end;
 
+function THbPageControl.GetTabAt(X, Y: Integer): Integer;
+begin
+  Result := HitTestTab(X, Y);
+end;
+
 procedure THbPageControl.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
-  NewHover: Integer;
+  I, EffCount, NewHover, NewCloseHover: Integer;
+  Pt: TPoint;
 begin
   inherited;
-  NewHover := GetTabAt(X, Y);
-  if FHoverIndex <> NewHover then
+  Pt := Point(X, Y);
+  NewHover := HitTestTab(X, Y);
+  NewCloseHover := -1;
+  EffCount := GetEffectiveVisibleCount;
+  for I := 0 to EffCount - 1 do
+  begin
+    if IsTabCloseVisible(I) and PtInRect(GetCloseButtonRect(I), Pt) then
+    begin
+      NewCloseHover := I;
+      Break;
+    end;
+  end;
+
+  if (NewHover >= 0) or (NewCloseHover >= 0) then
+    Cursor := crHandPoint
+  else
+    Cursor := crDefault;
+
+  if (FHoverIndex <> NewHover) or (FCloseHoverIndex <> NewCloseHover) then
   begin
     FHoverIndex := NewHover;
+    FCloseHoverIndex := NewCloseHover;
+    Invalidate;
+  end;
+end;
+
+procedure THbPageControl.CMMouseLeave(var Message: TMessage);
+begin
+  inherited;
+  if (FHoverIndex >= 0) or (FCloseHoverIndex >= 0) then
+  begin
+    FHoverIndex := -1;
+    FCloseHoverIndex := -1;
+    Cursor := crDefault;
     Invalidate;
   end;
 end;
 
 procedure THbPageControl.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
-  ClickedTab, EffCount, NextOverflowIdx: Integer;
+  I, ClickedTab, EffCount, NextOverflowIdx: Integer;
+  Pt: TPoint;
 begin
   inherited;
-  if CanFocus then SetFocus;
+  if CanFocus and Showing then SetFocus;
   if Button = mbLeft then
   begin
+    Pt := Point(X, Y);
     EffCount := GetEffectiveVisibleCount;
-    if HasOverflow and PtInRect(GetOverflowRect, Point(X, Y)) then
+    if HasOverflow and PtInRect(GetOverflowRect, Pt) then
     begin
       if FActiveTabIndex < EffCount then
         NextOverflowIdx := EffCount
@@ -408,7 +510,17 @@ begin
       Exit;
     end;
 
-    ClickedTab := GetTabAt(X, Y);
+    // Close button hit runs before tab activation so closing a background tab never steals active focus first
+    for I := 0 to EffCount - 1 do
+    begin
+      if IsTabCloseVisible(I) and PtInRect(GetCloseButtonRect(I), Pt) then
+      begin
+        RemoveTab(I);
+        Exit;
+      end;
+    end;
+
+    ClickedTab := HitTestTab(X, Y);
     if (ClickedTab >= 0) and (ClickedTab < FTabs.Count) then
       SetActiveTabIndex(ClickedTab);
   end;
@@ -533,19 +645,37 @@ begin
             end;
           end;
 
-          // Draw Dynamic Badge Count (measure first so caption RText avoids overlap)
+          // Draw Optional Top Accent Bar per Tab
+          if FTabs[I].AccentColor <> 0 then
+          begin
+            var AccArgb: TAlphaColor := FTabs[I].AccentColor;
+            if (AccArgb and $FF000000) = 0 then
+              AccArgb := ColorToARGB(TColor(AccArgb));
+            if not IsActive then
+            begin
+              var AByte: Byte := (AccArgb shr 24) and $FF;
+              AByte := Byte((Integer(AByte) * 40) div 100);
+              AccArgb := (AccArgb and $00FFFFFF) or (TAlphaColor(AByte) shl 24);
+            end;
+            Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(AccArgb),
+              MakeRect(RTab.X + ScaleDIP(4.0), RTab.Y, Max(ScaleDIP(4.0), RTab.Width - ScaleDIP(8.0)), ScaleDIP(2.5)));
+          end;
+
+          // Draw Dynamic Badge Count & Close Button Slots
           var BdgText := '';
           var BdgW: Single := 0.0;
           var BdgH: Single := ScaleDIP(16.0);
-          var RightReserved: Single := 0.0;
+          var CloseVisible := IsTabCloseVisible(I);
+          var CloseReserve: Single := 0.0;
+          if CloseVisible then
+            CloseReserve := ScaleDIP(18.0);
+          var RightReserved: Single := CloseReserve;
           if FTabs[I].BadgeCount > 0 then
           begin
             BdgText := IntToStr(FTabs[I].BadgeCount);
             BdgW := Max(ScaleDIP(20.0), ScaleDIP(10.0 + Length(BdgText) * 7.5));
             RightReserved := RightReserved + BdgW + ScaleDIP(8.0);
           end;
-          if FTabs[I].IsClosable then
-            RightReserved := RightReserved + ScaleDIP(18.0);
 
           var RText := MakeRect(RTab.X + ScaleDIP(6.0), RTab.Y,
             Max(ScaleDIP(16.0), RTab.Width - ScaleDIP(10.0) - RightReserved), RTab.Height);
@@ -576,10 +706,11 @@ begin
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
           end;
 
-          // Draw Pill Badge Count on reserved right slot
+          // Draw Pill Badge Count to the left of close button (if any)
           if FTabs[I].BadgeCount > 0 then
           begin
-            var BdgRect := MakeRect(Single(TabRect.Right) - BdgW - ScaleDIP(6.0), Single(TabRect.Top) + (FTabHeight - BdgH) * 0.5, BdgW, BdgH);
+            var BdgRect := MakeRect(Single(TabRect.Right) - CloseReserve - BdgW - ScaleDIP(6.0),
+              Single(TabRect.Top) + (FTabHeight - BdgH) * 0.5, BdgW, BdgH);
             var BdgPath := HbCreateRoundRectPath(BdgRect, BdgH * 0.5);
             try
               Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)), BdgPath);
@@ -588,6 +719,41 @@ begin
             end;
             Graphics.DrawString(BdgText, Length(BdgText), FontBadge, BdgRect, StrFmtCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.OnPrimary)));
+          end;
+
+          // Draw Vector Close ('x') Button
+          if CloseVisible then
+          begin
+            var CR := GetCloseButtonRect(I);
+            var CRF := MakeRect(Single(CR.Left), Single(CR.Top), Single(CR.Width), Single(CR.Height));
+            if I = FCloseHoverIndex then
+            begin
+              var HoverBg := HbCreateRoundRectPath(CRF, CRF.Width * 0.5);
+              try
+                Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Border)), HoverBg);
+              finally
+                HoverBg.Free;
+              end;
+            end;
+            var CrossColor: TColor;
+            if IsActive and (FTabStyle = tsSegmented) then
+              CrossColor := Tokens.OnPrimary
+            else if I = FCloseHoverIndex then
+              CrossColor := Tokens.Ink
+            else
+              CrossColor := Tokens.InkMuted;
+            var PenCross := TGPPen.Create(ColorToARGB(CrossColor), Max(1.2, ScaleDIP(1.4)));
+            try
+              PenCross.SetStartCap(LineCapRound);
+              PenCross.SetEndCap(LineCapRound);
+              var CX := CRF.X + CRF.Width * 0.5;
+              var CY := CRF.Y + CRF.Height * 0.5;
+              var HalfArm := ScaleDIP(3.5);
+              Graphics.DrawLine(PenCross, CX - HalfArm, CY - HalfArm, CX + HalfArm, CY + HalfArm);
+              Graphics.DrawLine(PenCross, CX - HalfArm, CY + HalfArm, CX + HalfArm, CY - HalfArm);
+            finally
+              PenCross.Free;
+            end;
           end;
         end;
 

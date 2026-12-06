@@ -239,6 +239,8 @@ type
     procedure Test_HbChoice_MultiSelect_EnterSubmit_And_ExternalFreeInput;
     [Test]
     procedure Test_ToastHost_AutoDismiss_And_SafeHostDestroy;
+    [Test]
+    procedure Test_PageControl_CloseHit_Geometry_AccentColor_And_SingleHide;
   end;
 
 implementation
@@ -2302,6 +2304,97 @@ begin
     Host.ShowToast('live-at-close toast', tkSuccess, 60000);
     Assert.AreEqual(1, Host.ActiveCount);
   finally
+    Form.Free;
+  end;
+end;
+
+type
+  THbPageControlCracker = class(THbPageControl);
+
+  TPageCloseSpy = class
+  public
+    CallCount: Integer;
+    LastIndex: Integer;
+    AllowClose: Boolean;
+    procedure HandleClose(Sender: TObject; ATabIndex: Integer; var CanClose: Boolean);
+  end;
+
+procedure TPageCloseSpy.HandleClose(Sender: TObject; ATabIndex: Integer; var CanClose: Boolean);
+begin
+  Inc(CallCount);
+  LastIndex := ATabIndex;
+  CanClose := AllowClose;
+end;
+
+procedure TTestHbSuite.Test_PageControl_CloseHit_Geometry_AccentColor_And_SingleHide;
+var
+  Form: TForm;
+  PC: THbPageControl;
+  Spy: TPageCloseSpy;
+  R0, R1, C0, C1, C2: TRect;
+  Idx: Integer;
+begin
+  Form := TForm.CreateNew(nil);
+  Spy := TPageCloseSpy.Create;
+  try
+    Form.SetBounds(0, 0, 680, 120);
+    PC := THbPageControl.Create(Form);
+    PC.Parent := Form;
+    PC.Align := alTop;
+    PC.TabStyle := tsChrome;
+    PC.OnTabClose := Spy.HandleClose;
+
+    PC.AddTab('t0', 'Tab Zero', 2, True);
+    PC.AddTab('t1', 'Tab One', 0, True);
+    PC.AddTab('t2', 'Tab Two', 0, False);
+    PC.SetTabAccentColor(1, $FF2563EB);
+    PC.ActiveTabIndex := 0;
+    Form.HandleNeeded;
+    PC.HandleNeeded;
+
+    R0 := PC.GetTabRect(0);
+    R1 := PC.GetTabRect(1);
+    C0 := PC.GetCloseButtonRect(0);
+    C1 := PC.GetCloseButtonRect(1);
+    C2 := PC.GetCloseButtonRect(2);
+
+    Assert.IsFalse(R0.IsEmpty);
+    Assert.IsTrue(R0.Right <= R1.Left, 'Adjacent tabs must not overlap');
+    Assert.IsFalse(C0.IsEmpty);
+    Assert.IsTrue(PtInRect(R1, C1.CenterPoint), 'Close button rect must lie inside tab rect');
+    Assert.IsTrue(C2.IsEmpty, 'Non-closable tab must return TRect.Empty for GetCloseButtonRect');
+    Assert.AreEqual<Integer>(1, PC.HitTestTab(R1.Left + 8, R1.CenterPoint.Y));
+    Assert.AreEqual<Integer>(-1, PC.HitTestTab(-5, -5));
+
+    // Clicking close button with CanClose = False must fire OnTabClose once and NOT switch active tab
+    Spy.AllowClose := False;
+    THbPageControlCracker(PC).MouseDown(mbLeft, [], C1.CenterPoint.X, C1.CenterPoint.Y);
+    Assert.AreEqual<Integer>(1, Spy.CallCount);
+    Assert.AreEqual<Integer>(1, Spy.LastIndex);
+    Assert.AreEqual<Integer>(3, PC.Tabs.Count);
+    Assert.AreEqual<Integer>(0, PC.ActiveTabIndex, 'Close veto on inactive tab must keep active tab unchanged');
+
+    // Clicking close button with CanClose = True must delete tab once cleanly
+    Spy.AllowClose := True;
+    THbPageControlCracker(PC).MouseDown(mbLeft, [], C1.CenterPoint.X, C1.CenterPoint.Y);
+    Assert.AreEqual<Integer>(2, Spy.CallCount);
+    Assert.AreEqual<Integer>(2, PC.Tabs.Count);
+    Assert.IsFalse(PC.GetTabById('t1', Idx));
+    Assert.AreEqual<Integer>(0, PC.ActiveTabIndex);
+
+    // AccentColor setter & repaint
+    PC.SetTabAccentColor(1, $FF10B981);
+    Assert.AreEqual<TAlphaColor>($FF10B981, PC.Tabs[1].AccentColor);
+    PC.Repaint;
+
+    // HideCloseWhenSingleTab hides close rect only when Count = 1
+    PC.RemoveTab(1);
+    Assert.AreEqual<Integer>(1, PC.Tabs.Count);
+    Assert.IsFalse(PC.GetCloseButtonRect(0).IsEmpty);
+    PC.HideCloseWhenSingleTab := True;
+    Assert.IsTrue(PC.GetCloseButtonRect(0).IsEmpty, 'HideCloseWhenSingleTab=True must hide close rect on single tab');
+  finally
+    Spy.Free;
     Form.Free;
   end;
 end;
