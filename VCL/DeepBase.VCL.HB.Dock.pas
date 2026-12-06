@@ -159,6 +159,7 @@ type
       const ATargetAllowedAreas: THbDockPositions = [dpLeft, dpRight, dpTop, dpBottom, dpCenterTab]): THbDockGuideZone;
     function ComputeGuideZoneRect(AZone: THbDockGuideZone): TRect;
     function HitTestPanelAt(const AClientPt: TPoint): THbDockPanel;
+    function ReorderTabInGroup(const AGroupNodeId, AInstanceId: string; ANewIndex: Integer): Boolean;
     procedure RebuildFromModel;
 
     property Model: THbDockLayoutModel read FModel;
@@ -201,6 +202,9 @@ type
     FCloseBtnRect: TRect;
     FHoveredBtn: Integer; // -1 none, 0 float, 1 close
     FPressedBtn: Integer;
+    FHeaderDragArmed: Boolean;
+    FDraggingHeader: Boolean;
+    FDragStartScreenPt: TPoint;
     FInFaultCircuitBreaker: Boolean;
     FCircuitTripped: Boolean;
     FLastFaultStep: string;
@@ -718,6 +722,8 @@ var
   TabId: string;
   Panel: THbDockPanel;
 begin
+  // Intentional ownership contract: DockSite owns panel destruction via RequestClosePanel
+  // (preventing THbPageControl from closing tabs directly out from under model state).
   CanClose := False;
   if not (Sender is THbPageControl) then
     Exit;
@@ -956,6 +962,16 @@ begin
   else
     Result := TRect.Empty;
   end;
+end;
+
+function THbDockSite.ReorderTabInGroup(const AGroupNodeId, AInstanceId: string;
+  ANewIndex: Integer): Boolean;
+begin
+  if FDestroyingSite then
+    Exit(False);
+  Result := FModel.ReorderTab(AGroupNodeId, AInstanceId, ANewIndex);
+  if Result then
+    RebuildFromModel;
 end;
 
 function THbDockSite.HitTestPanelAt(const AClientPt: TPoint): THbDockPanel;
@@ -1566,9 +1582,29 @@ end;
 
 procedure THbDockPanel.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
-  NewHover: Integer;
+  NewHover, Threshold: Integer;
+  ScreenPt, SitePt: TPoint;
 begin
   inherited MouseMove(Shift, X, Y);
+  if FHeaderDragArmed and (not FIsFloating) and (FSite <> nil) then
+  begin
+    ScreenPt := ClientToScreen(Point(X, Y));
+    if not FDraggingHeader then
+    begin
+      Threshold := Max(6, Round(6.0 * Max(96, GetControlPPI) / 96.0));
+      if (Abs(ScreenPt.X - FDragStartScreenPt.X) >= Threshold) or
+         (Abs(ScreenPt.Y - FDragStartScreenPt.Y) >= Threshold) then
+        FDraggingHeader := True;
+    end;
+    if FDraggingHeader then
+    begin
+      SitePt := FSite.ScreenToClient(ScreenPt);
+      FSite.ActiveGuideZone := FSite.HitTestGuideZone(SitePt, FAllowedAreas);
+      Cursor := crDrag;
+      Exit;
+    end;
+  end;
+
   NewHover := -1;
   if FCloseable and PtInRect(FCloseBtnRect, Point(X, Y)) then
     NewHover := 1
@@ -1591,12 +1627,21 @@ begin
   inherited MouseDown(Button, Shift, X, Y);
   if Button = mbLeft then
   begin
+    FHeaderDragArmed := False;
+    FDraggingHeader := False;
     if FCloseable and PtInRect(FCloseBtnRect, Point(X, Y)) then
       FPressedBtn := 1
     else if FFloatable and PtInRect(FFloatBtnRect, Point(X, Y)) then
       FPressedBtn := 0
     else
+    begin
       FPressedBtn := -1;
+      if (not FIsFloating) and (FSite <> nil) and (Y >= 0) and (Y <= FHeaderHeightPx) then
+      begin
+        FHeaderDragArmed := True;
+        FDragStartScreenPt := ClientToScreen(Point(X, Y));
+      end;
+    end;
     Invalidate;
   end;
 end;
@@ -1604,10 +1649,45 @@ end;
 procedure THbDockPanel.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   Btn: Integer;
+  WasDragging: Boolean;
+  ScreenPt, SitePt: TPoint;
+  Zone: THbDockGuideZone;
+  TargetPos: THbDockPosition;
+  TargetPanel: THbDockPanel;
+  TargetId: string;
 begin
   inherited MouseUp(Button, Shift, X, Y);
   Btn := FPressedBtn;
+  WasDragging := FDraggingHeader;
   FPressedBtn := -1;
+  FHeaderDragArmed := False;
+  FDraggingHeader := False;
+
+  if (Button = mbLeft) and WasDragging and (not FIsFloating) and (FSite <> nil) then
+  begin
+    ScreenPt := ClientToScreen(Point(X, Y));
+    SitePt := FSite.ScreenToClient(ScreenPt);
+    Zone := FSite.HitTestGuideZone(SitePt, FAllowedAreas);
+    FSite.ActiveGuideZone := dgzNone;
+    Cursor := crDefault;
+    case Zone of
+      dgzLeft: TargetPos := dpLeft;
+      dgzRight: TargetPos := dpRight;
+      dgzTop: TargetPos := dpTop;
+      dgzBottom: TargetPos := dpBottom;
+      dgzCenterTab: TargetPos := dpCenterTab;
+    else
+      Exit;
+    end;
+    TargetPanel := FSite.HitTestPanelAt(SitePt);
+    if (TargetPanel <> nil) and (TargetPanel <> Self) then
+      TargetId := TargetPanel.InstanceId
+    else
+      TargetId := '';
+    FSite.DockPanel(Self, TargetPos, TargetId, 0.25, True);
+    Exit;
+  end;
+
   if (Button = mbLeft) and (Btn >= 0) then
   begin
     if (Btn = 1) and FCloseable and PtInRect(FCloseBtnRect, Point(X, Y)) then
@@ -1629,7 +1709,7 @@ end;
 procedure THbDockPanel.CMMouseLeave(var Message: TMessage);
 begin
   inherited;
-  if (FHoveredBtn >= 0) or (FPressedBtn >= 0) then
+  if (not FDraggingHeader) and ((FHoveredBtn >= 0) or (FPressedBtn >= 0)) then
   begin
     FHoveredBtn := -1;
     FPressedBtn := -1;

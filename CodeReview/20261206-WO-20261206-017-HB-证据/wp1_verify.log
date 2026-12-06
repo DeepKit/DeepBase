@@ -1,0 +1,59 @@
+=== H2 HYGIENE + COMPILE ===
+{
+  "ok": true,
+  "stage": "h2",
+  "hygiene": {
+    "ok": true,
+    "checked_files": [
+      "VCL/DeepBase.VCL.HB.Floating.pas",
+      "VCL/DeepBase.VCL.HB.Dock.pas",
+      "Tests/Test.DeepBase.HB.Dock.pas"
+    ],
+    "findings": []
+  },
+  "units": [
+    {
+      "unit": "VCL/DeepBase.VCL.HB.Floating.pas",
+      "ok": true
+    },
+    {
+      "unit": "VCL/DeepBase.VCL.HB.Dock.pas",
+      "ok": true
+    },
+    {
+      "unit": "Tests/Test.DeepBase.HB.Dock.pas",
+      "ok": true
+    }
+  ]
+}
+=== H3 COUNTERFACTUAL + DUNITX ===
+{
+  "ok": true,
+  "stage": "h3",
+  "wp": "wp1",
+  "test_run": {
+    "ok": true,
+    "stage": "test_execute",
+    "returncode": 0,
+    "total_cases": 12,
+    "passed_count": 12,
+    "failed_cases": [],
+    "missing_required_tests": [],
+    "passed_names": [
+      "Test_FloatingOptions_PercentToAlpha_And_CapacityPolicies",
+      "Test_FloatingForm_Topmost_Alpha_ClickThrough_NoActivate_UpdateBounds",
+      "Test_MonitorGuard_EnsureVisible_And_CaptureRestorePlacement",
+      "Test_FloatingForm_Escape_And_DoClose_SingleNotification_And_SelfFree",
+      "Test_FloatingForm_ShowNoActivate_PreservesTopmost_And_WMDisplayChange_Clamps",
+      "Test_FloatingWindowManager_CloseAll_SafeSnapshot",
+      "Test_DockSite_ModelDriven_SplitDepth2_GuideOverlay_HitTest",
+      "Test_DockPanel_TearOff_DockBack_SiteFree_NoEInvalidPointer",
+      "Test_DockPanel_OnClosingVeto_Ownership_And_Dispose",
+      "Test_DockPanel_FaultCircuitBreaker_ForceQueue",
+      "Test_DockSite_20Panels_3Rounds_ResourceReturn",
+      "Test_DockSite_ReorderTabInGroup_And_HeaderDragGuideZone"
+    ],
+    "stdout": "DUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n............\n\nTests Found   : 6\nTests Ignored : 0\nTests Passed  : 6\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\n---\nDUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n............\n\nTests Found   : 6\nTests Ignored : 0\nTests Passed  : 6\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+    "stderr": ""
+  }
+}

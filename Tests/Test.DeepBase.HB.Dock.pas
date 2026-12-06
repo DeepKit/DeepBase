@@ -101,6 +101,12 @@ type
     procedure Test_FloatingForm_Topmost_Alpha_ClickThrough_NoActivate_UpdateBounds;
     [Test]
     procedure Test_MonitorGuard_EnsureVisible_And_CaptureRestorePlacement;
+    [Test]
+    procedure Test_FloatingForm_Escape_And_DoClose_SingleNotification_And_SelfFree;
+    [Test]
+    procedure Test_FloatingForm_ShowNoActivate_PreservesTopmost_And_WMDisplayChange_Clamps;
+    [Test]
+    procedure Test_FloatingWindowManager_CloseAll_SafeSnapshot;
   end;
 
   [TestFixture]
@@ -116,6 +122,8 @@ type
     procedure Test_DockPanel_FaultCircuitBreaker_ForceQueue;
     [Test]
     procedure Test_DockSite_20Panels_3Rounds_ResourceReturn;
+    [Test]
+    procedure Test_DockSite_ReorderTabInGroup_And_HeaderDragGuideZone;
   end;
 
 implementation
@@ -886,6 +894,129 @@ begin
   end;
 end;
 
+type
+  THbFloatingFormCracker = class(THbFloatingForm);
+  THbDockPanelCracker = class(THbDockPanel);
+
+  TFloatCloseTracker = class
+  public
+    Count: Integer;
+    FreeOnClose: Boolean;
+    RefForm: THbFloatingForm;
+    procedure HandleClose(Sender: TObject; const AKey: THbFloatingScopeKey);
+  end;
+
+procedure TFloatCloseTracker.HandleClose(Sender: TObject; const AKey: THbFloatingScopeKey);
+begin
+  Inc(Count);
+  if FreeOnClose and (Sender is THbFloatingForm) then
+  begin
+    RefForm := nil;
+    THbFloatingForm(Sender).Free;
+  end;
+end;
+
+procedure TTestHbFloatingAndMonitorGuard.Test_FloatingForm_Escape_And_DoClose_SingleNotification_And_SelfFree;
+var
+  Frm: THbFloatingForm;
+  Tracker: TFloatCloseTracker;
+  Key: Word;
+begin
+  Tracker := TFloatCloseTracker.Create;
+  Frm := THbFloatingForm.CreateNew(nil);
+  try
+    Tracker.RefForm := Frm;
+    Frm.OnFloatingClose := Tracker.HandleClose;
+    Frm.SetBounds(120, 120, 320, 220);
+    Frm.ShowNoActivate;
+
+    Key := VK_ESCAPE;
+    THbFloatingFormCracker(Frm).KeyDown(Key, []);
+    Application.ProcessMessages;
+    Assert.AreEqual<Word>(0, Key, 'VK_ESCAPE must be consumed');
+    Assert.AreEqual<Integer>(1, Tracker.Count, 'ESC close must emit OnFloatingClose exactly once (no double trigger)');
+
+    // Re-show must reset FClosingNotified so a second close notifies again
+    Frm.ShowNoActivate;
+    Key := VK_ESCAPE;
+    THbFloatingFormCracker(Frm).KeyDown(Key, []);
+    Application.ProcessMessages;
+    Assert.AreEqual<Integer>(2, Tracker.Count, 'Re-shown floating form must notify once on subsequent close');
+
+    // Handler freeing Sender inside OnFloatingClose must not cause Use-After-Free
+    Tracker.Count := 0;
+    Tracker.FreeOnClose := True;
+    Frm.ShowNoActivate;
+    Key := VK_ESCAPE;
+    THbFloatingFormCracker(Frm).KeyDown(Key, []);
+    Application.ProcessMessages;
+    Frm := Tracker.RefForm;
+    Assert.AreEqual<Integer>(1, Tracker.Count, 'Deferred OnFloatingClose freeing Self must execute once cleanly');
+    Assert.IsNull(Frm, 'Form pointer should have been freed cleanly inside callback');
+  finally
+    Frm.Free;
+    Tracker.Free;
+  end;
+end;
+
+procedure TTestHbFloatingAndMonitorGuard.Test_FloatingForm_ShowNoActivate_PreservesTopmost_And_WMDisplayChange_Clamps;
+var
+  Frm: THbFloatingForm;
+  Opts: THbFloatingOptions;
+  ExStyle, Hit: NativeInt;
+  Areas: TArray<THbMonitorWorkareaInfo>;
+begin
+  Frm := THbFloatingForm.CreateNew(nil);
+  try
+    Opts := THbFloatingOptions.DefaultOptions;
+    Opts.Topmost := True;
+    Opts.NoActivate := True;
+    Frm.ApplyOptions(Opts);
+    Frm.SetBounds(100, 100, 320, 220);
+    Frm.ShowNoActivate;
+
+    ExStyle := GetWindowLongPtr(Frm.Handle, GWL_EXSTYLE);
+    Assert.AreNotEqual<NativeInt>(0, ExStyle and NativeInt(WS_EX_TOPMOST),
+      'ShowNoActivate must preserve WS_EX_TOPMOST when Options.Topmost = True');
+    Assert.AreNotEqual<NativeInt>(0, ExStyle and NativeInt(WS_EX_NOACTIVATE),
+      'ShowNoActivate must keep WS_EX_NOACTIVATE when Options.NoActivate = True');
+    Assert.AreNotEqual<HWND>(Frm.Handle, GetForegroundWindow,
+      'ShowNoActivate must not steal OS foreground focus');
+    Hit := SendMessage(Frm.Handle, WM_MOUSEACTIVATE, 0, MakeLParam(HTCLIENT, WM_LBUTTONDOWN));
+    Assert.AreEqual<NativeInt>(MA_NOACTIVATE, Hit);
+
+    // Counterfactual offscreen move via SetWindowPos (within signed 16-bit coordinate range)
+    Areas := THbMonitorGuard.GetAllMonitorWorkareas;
+    SetWindowPos(Frm.Handle, 0, 25000, 25000, 320, 220, SWP_NOZORDER or SWP_NOACTIVATE);
+    Assert.IsFalse(THbMonitorGuardMath.IsTitleBarSufficientlyVisible(Frm.BoundsRect, Areas, 32),
+      'Precondition: window placed at (25000,25000) must be offscreen before WM_DISPLAYCHANGE');
+
+    Frm.Perform(WM_DISPLAYCHANGE, 0, 0);
+    Assert.IsTrue(THbMonitorGuardMath.IsTitleBarSufficientlyVisible(Frm.BoundsRect, Areas, 32),
+      'WM_DISPLAYCHANGE must clamp floating form back into visible monitor workarea');
+  finally
+    Frm.Free;
+  end;
+end;
+
+procedure TTestHbFloatingAndMonitorGuard.Test_FloatingWindowManager_CloseAll_SafeSnapshot;
+var
+  Mgr: THbFloatingWindowManager;
+  I: Integer;
+begin
+  Mgr := THbFloatingWindowManager.Create;
+  try
+    for I := 1 to 3 do
+      Assert.IsNotNull(Mgr.OpenOrShow(THbFloatingScopeKey.Create('app', 'acc', 'src', Format('m%d', [I])), Format('M%d', [I])));
+    Assert.AreEqual<Integer>(3, Mgr.GetOpenFormCount);
+    Mgr.CloseAll;
+    Assert.AreEqual<Integer>(0, Mgr.GetOpenFormCount);
+    Assert.AreEqual<Integer>(0, Length(Mgr.Registry.GetOpenWindows));
+  finally
+    Mgr.Free;
+  end;
+end;
+
 { Helper content mocks for D2/D5 tests }
 
 type
@@ -1267,6 +1398,54 @@ begin
     for I := 0 to Created.Count - 1 do
       Created[I].Free;
     Created.Free;
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_ReorderTabInGroup_And_HeaderDragGuideZone;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2, P3: THbDockPanel;
+  Grp: THbDockTabGroupNode;
+  RightTargetScreen, P3Start, P3End: TPoint;
+begin
+  HostForm := TCustomForm.CreateNew(nil);
+  HostForm.SetBounds(40, 40, 800, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  HostForm.Show;
+
+  P1 := THbDockPanel.Create(HostForm);
+  P1.InstanceId := 'p1';
+  P1.Title := 'One';
+  P2 := THbDockPanel.Create(HostForm);
+  P2.InstanceId := 'p2';
+  P2.Title := 'Two';
+  P3 := THbDockPanel.Create(HostForm);
+  P3.InstanceId := 'p3';
+  P3.Title := 'Three';
+  try
+    Site.DockPanel(P1, dpCenterTab, '', 0.35);
+    Site.DockPanel(P2, dpCenterTab, 'p1', 0.35);
+    Site.DockPanel(P3, dpCenterTab, 'p1', 0.35);
+
+    Assert.IsTrue(Site.Model.FindGroupByInstance('p1', Grp));
+    Assert.IsTrue(Site.ReorderTabInGroup(Grp.NodeId, 'p3', 0), 'ReorderTabInGroup must succeed');
+    Assert.AreEqual('p3', Grp.InstanceIds[0]);
+
+    // Controlled header drag of P3 toward Site's right edge must activate dgzRight and dock right on release
+    RightTargetScreen := Site.ClientToScreen(Point(Site.Width - 16, 100));
+    P3Start := Point(24, 10);
+    P3End := P3.ScreenToClient(RightTargetScreen);
+    THbDockPanelCracker(P3).MouseDown(mbLeft, [], P3Start.X, P3Start.Y);
+    THbDockPanelCracker(P3).MouseMove([], P3End.X, P3End.Y);
+    Assert.AreEqual(dgzRight, Site.ActiveGuideZone, 'Dragging dock panel header to right edge must highlight dgzRight');
+    THbDockPanelCracker(P3).MouseUp(mbLeft, [], P3End.X, P3End.Y);
+    Assert.AreEqual(dgzNone, Site.ActiveGuideZone, 'MouseUp must clear ActiveGuideZone');
+    Assert.AreEqual(dpRight, P3.Position, 'Dropping panel on right guide zone must split-dock right');
+  finally
     HostForm.Free;
   end;
 end;

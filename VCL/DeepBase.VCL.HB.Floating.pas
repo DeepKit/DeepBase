@@ -31,6 +31,9 @@ uses
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.RenderInfra;
 
+const
+  WM_HB_DEFERRED_FLOAT_CLOSE = WM_APP + 141;
+
 type
   THbFloatingForm = class;
 
@@ -50,22 +53,29 @@ type
     FOptions: THbFloatingOptions;
     FOnFloatingClose: THbFloatingFormCloseEvent;
     FOnBoundsChanged: TNotifyEvent;
+    FClosingNotified: Boolean;
+    FDeferredClosePending: Boolean;
     procedure SetIsPinned(Value: Boolean);
     procedure OnThemeChanged(Sender: TObject);
     function EffectivePPI: Integer;
     procedure ApplyExStylesFromOptions;
     procedure NotifyBoundsChanged;
+    procedure NotifyClosingOnce;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure CreateWnd; override;
+    procedure DoClose(var Action: TCloseAction); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure Paint; override;
     procedure Resize; override;
+    procedure CMShowingChanged(var Message: TMessage); message CM_SHOWINGCHANGED;
     procedure WMActivate(var Message: TWMActivate); message WM_ACTIVATE;
     procedure WMMouseActivate(var Message: TWMMouseActivate); message WM_MOUSEACTIVATE;
     procedure WMWindowPosChanged(var Message: TWMWindowPosChanged); message WM_WINDOWPOSCHANGED;
     procedure WMDpiChanged(var Message: TMessage); message WM_DPICHANGED;
+    procedure WMDisplayChange(var Message: TMessage); message WM_DISPLAYCHANGE;
     procedure WMExitSizeMove(var Message: TMessage); message WM_EXITSIZEMOVE;
+    procedure WMHbDeferredFloatClose(var Message: TMessage); message WM_HB_DEFERRED_FLOAT_CLOSE;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
   public
     constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
@@ -149,6 +159,7 @@ end;
 
 destructor THbFloatingForm.Destroy;
 begin
+  FDeferredClosePending := False;
   try
     THbTheme.RemoveListener(OnThemeChanged);
   except
@@ -252,16 +263,64 @@ begin
   end;
 end;
 
+procedure THbFloatingForm.NotifyClosingOnce;
+begin
+  if FClosingNotified then
+    Exit;
+  FClosingNotified := True;
+  if not Assigned(FOnFloatingClose) then
+    Exit;
+  if HandleAllocated and (not (csDestroying in ComponentState)) and (not FDeferredClosePending) then
+  begin
+    FDeferredClosePending := True;
+    // Post callback outside Close/DoClose stack so handlers freeing Self cannot cause UAF.
+    if PostMessage(Handle, WM_HB_DEFERRED_FLOAT_CLOSE, 0, 0) then
+      Exit;
+    FDeferredClosePending := False;
+  end;
+  FOnFloatingClose(Self, FScopeKey);
+end;
+
+procedure THbFloatingForm.DoClose(var Action: TCloseAction);
+begin
+  inherited DoClose(Action);
+  if Action = caNone then
+    Exit;
+  NotifyClosingOnce;
+end;
+
+procedure THbFloatingForm.CMShowingChanged(var Message: TMessage);
+begin
+  inherited;
+  if Showing then
+  begin
+    FClosingNotified := False;
+    FDeferredClosePending := False;
+  end;
+end;
+
+procedure THbFloatingForm.WMHbDeferredFloatClose(var Message: TMessage);
+begin
+  FDeferredClosePending := False;
+  if not (csDestroying in ComponentState) and Assigned(FOnFloatingClose) then
+    FOnFloatingClose(Self, FScopeKey);
+end;
+
+procedure THbFloatingForm.WMDisplayChange(var Message: TMessage);
+begin
+  inherited;
+  if not (csDestroying in ComponentState) then
+    ClampToMonitor;
+end;
+
 procedure THbFloatingForm.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited;
-  // Only the focused floating window closes on Escape
+  // Only the focused floating window closes on Escape; notification is emitted once via DoClose.
   if (Key = VK_ESCAPE) and (Shift = []) then
   begin
     Key := 0;
     Close;
-    if Assigned(FOnFloatingClose) then
-      FOnFloatingClose(Self, FScopeKey);
   end;
 end;
 
@@ -440,8 +499,11 @@ end;
 
 procedure THbFloatingForm.ShowNoActivate;
 var
-  ExStyle, TempStyle: NativeInt;
+  ExStyle, TempStyle, CurrentStyle: NativeInt;
+  InsertAfter: HWND;
 begin
+  FClosingNotified := False;
+  FDeferredClosePending := False;
   if not HandleAllocated then
     HandleNeeded;
   // Temporarily set WS_EX_NOACTIVATE while flipping VCL Visible := True so VCL's
@@ -452,10 +514,17 @@ begin
     SetWindowLongPtr(Handle, GWL_EXSTYLE, TempStyle);
   Visible := True;
   ShowWindow(Handle, SW_SHOWNOACTIVATE);
-  SetWindowPos(Handle, HWND_TOP, Left, Top, Width, Height,
+  if FOptions.Topmost then
+    InsertAfter := HWND_TOPMOST
+  else
+    InsertAfter := HWND_TOP;
+  SetWindowPos(Handle, InsertAfter, Left, Top, Width, Height,
     SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW);
   if not FOptions.NoActivate then
-    SetWindowLongPtr(Handle, GWL_EXSTYLE, ExStyle);
+  begin
+    CurrentStyle := GetWindowLongPtr(Handle, GWL_EXSTYLE);
+    SetWindowLongPtr(Handle, GWL_EXSTYLE, CurrentStyle and (not NativeInt(WS_EX_NOACTIVATE)));
+  end;
   NotifyBoundsChanged;
 end;
 
@@ -698,17 +767,22 @@ end;
 
 procedure THbFloatingWindowManager.CloseAll;
 var
-  Pair: TPair<string, THbFloatingForm>;
+  Snap: TArray<THbFloatingForm>;
+  I: Integer;
 begin
-  for Pair in FForms do
-  begin
-    Pair.Value.Close;
-    Pair.Value.Free;
-  end;
+  Snap := FForms.Values.ToArray;
   FForms.Clear;
-  // Clear registry
   for var W in FRegistry.GetOpenWindows do
     FRegistry.UnregisterWindow(W.Key);
+  for I := 0 to High(Snap) do
+  begin
+    if Snap[I] <> nil then
+    begin
+      Snap[I].OnFloatingClose := nil;
+      Snap[I].Close;
+      Snap[I].Free;
+    end;
+  end;
 end;
 
 procedure THbFloatingWindowManager.SetPinned(const AKey: THbFloatingScopeKey;
