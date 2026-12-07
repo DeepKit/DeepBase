@@ -15,8 +15,10 @@ uses
   Vcl.Controls,
   Vcl.Graphics,
   DeepBase.HB.Core,
+  DeepBase.HB.StyleResolver,
   DeepBase.HB.ShareCard.Types,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.Palettes,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Cards,
   DeepBase.VCL.HB.Inputs,
@@ -60,6 +62,9 @@ type
 
     [Test]
     procedure Test_ApplyWindowChrome_NullSafe_And_IosThemeSwitch;
+
+    [Test]
+    procedure Test_Button_NonPill_RadiusS_And_AllThemes_Contrast_AA;
   end;
 
 implementation
@@ -399,6 +404,82 @@ begin
     THbTheme.ApplyTheme('ios-dark');
     HbApplyWindowChrome(Form.Handle, THbTheme.Tokens);
     Assert.Pass;
+  finally
+    THbTheme.ApplyTheme(OrigTheme);
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbWebGrade.Test_Button_NonPill_RadiusS_And_AllThemes_Contrast_AA;
+var
+  OrigTheme: string;
+  Form: TCustomForm;
+  Btn: THbButton;
+  Themes: TArray<THbThemeMetadata>;
+  Meta: THbThemeMetadata;
+  Tok: THbTokens;
+  K: THbStyleBtnKind;
+  St: THbStyleControlState;
+  Res: THbResolvedButtonStyle;
+  EffBg: TAlphaColor;
+  Ratio, MinRatio: Double;
+begin
+  THbTheme.Initialize;
+  RegisterBuiltInThemes;
+  OrigTheme := THbTheme.CurrentId;
+  Form := TForm.CreateNew(nil);
+  try
+    Form.HandleNeeded;
+    THbTheme.ApplyTheme('ios-light');
+    Btn := THbButton.Create(Form);
+    Btn.Parent := Form;
+    Btn.Pill := False;
+
+    Btn.Size := bsS;
+    Assert.IsTrue(Btn.GetResolvedCornerRadiusPx <= 8.5, 'bsS non-pill corner radius must converge to <= RadiusS(8px)');
+    Assert.IsTrue(Btn.GetResolvedCornerRadiusPx < Btn.Height * 0.45, 'bsS non-pill must not collapse into full capsule');
+
+    Btn.Size := bsM;
+    Assert.AreEqual(Single(THbTheme.Tokens.RadiusS), Btn.GetResolvedCornerRadiusPx, 0.25,
+      'bsM non-pill corner radius under ios-light must equal RadiusS(8px)');
+
+    Btn.Size := bsL;
+    Assert.IsTrue(Btn.GetResolvedCornerRadiusPx <= Btn.Height * 0.28 + 0.01,
+      'bsL non-pill corner radius must be capped at Height * 0.28');
+
+    Btn.Pill := True;
+    Assert.AreEqual(Single(Btn.Height * 0.5), Btn.GetResolvedCornerRadiusPx, 0.01,
+      'Explicit Pill=True must preserve full capsule radius');
+
+    // Verify all built-in themes pass WCAG AA contrast and hbkGhost uses neutral border
+    Themes := THbTheme.GetAvailableThemes;
+    Assert.IsTrue(Length(Themes) >= 12, Format('Expected >= 12 built-in themes, got %d', [Length(Themes)]));
+    for Meta in Themes do
+    begin
+      THbTheme.ApplyTheme(Meta.Id);
+      Tok := THbTheme.Tokens;
+
+      Res := THbStyleResolver.ResolveButton(Tok, hbkGhost, hbsNormal, 0.0, Tok.Surface);
+      Assert.AreEqual<TAlphaColor>(Tok.Border, Res.BorderColor,
+        Format('Theme %s hbkGhost normal must use neutral Tokens.Border', [Meta.Id]));
+
+      for K := Low(THbStyleBtnKind) to High(THbStyleBtnKind) do
+        for St in [hbsNormal, hbsHover, hbsPressed] do
+        begin
+          Res := THbStyleResolver.ResolveButton(Tok, K, St, Ord(St = hbsHover) * 1.0, Tok.Surface);
+          if Res.BgColor = TAlphaColors.Null then
+            EffBg := Tok.Surface
+          else
+            EffBg := Res.BgColor;
+          Ratio := CalculateContrastRatio(Res.TextColor, EffBg);
+          if K in [hbkPrimary, hbkDanger] then
+            MinRatio := 3.0
+          else
+            MinRatio := 4.5;
+          Assert.IsTrue(Ratio >= MinRatio,
+            Format('Theme %s kind=%d state=%d contrast %.2f < %.1f', [Meta.Id, Ord(K), Ord(St), Ratio, MinRatio]));
+        end;
+    end;
   finally
     THbTheme.ApplyTheme(OrigTheme);
     Form.Free;

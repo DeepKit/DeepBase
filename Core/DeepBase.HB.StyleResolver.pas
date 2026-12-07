@@ -56,18 +56,18 @@ begin
     hbkGhost:
       begin
         NormalBg := TAlphaColors.Null;
-        HoverBg := ATokens.PrimaryHover;
-        NormalText := HbEnsureContrastColor(ATokens.Primary, AParentBg, ATokens.Ink, 4.5);
-        HoverText := ATokens.OnPrimary;
-        NormalBorder := ATokens.Primary;
-        HoverBorder := ATokens.PrimaryHover;
+        HoverBg := ATokens.Soft;
+        NormalText := HbEnsureContrastColor(ATokens.Ink, AParentBg, ATokens.Ink, 4.5);
+        HoverText := HbEnsureContrastColor(ATokens.Ink, HoverBg, ATokens.Ink, 4.5);
+        NormalBorder := ATokens.Border;
+        HoverBorder := BlendAlphaColor(ATokens.Border, ATokens.InkMuted, 0.35);
       end;
     hbkSoft:
       begin
         NormalBg := ATokens.Soft;
-        HoverBg := ATokens.PrimaryHover;
-        NormalText := HbEnsureContrastColor(ATokens.Primary, NormalBg, ATokens.Ink, 4.5);
-        HoverText := ATokens.OnPrimary;
+        HoverBg := BlendAlphaColor(ATokens.Soft, ATokens.Border, 0.40);
+        NormalText := HbEnsureContrastColor(ATokens.Ink, NormalBg, ATokens.Ink, 4.5);
+        HoverText := HbEnsureContrastColor(ATokens.Ink, HoverBg, ATokens.Ink, 4.5);
       end;
     hbkDanger:
       begin
@@ -78,12 +78,12 @@ begin
       end;
     hbkRecommended:
       begin
-        NormalBg := ATokens.Soft;
-        HoverBg := ATokens.PrimaryHover;
+        NormalBg := BlendAlphaColor(AParentBg, ATokens.Primary, 0.12);
+        HoverBg := BlendAlphaColor(AParentBg, ATokens.Primary, 0.19);
         NormalText := HbEnsureContrastColor(ATokens.Primary, NormalBg, ATokens.Ink, 4.5);
-        HoverText := ATokens.OnPrimary;
-        NormalBorder := ATokens.Primary;
-        HoverBorder := ATokens.PrimaryHover;
+        HoverText := HbEnsureContrastColor(ATokens.Primary, HoverBg, ATokens.Ink, 4.5);
+        NormalBorder := BlendAlphaColor(NormalBg, ATokens.Primary, 0.32);
+        HoverBorder := BlendAlphaColor(HoverBg, ATokens.Primary, 0.45);
       end;
   end;
 
@@ -134,20 +134,20 @@ begin
         Result.BgColor := BlendAlphaColor(ATokens.Danger, TAlphaColor($FF000000), 0.30);
       hbkSoft:
         begin
-          Result.BgColor := ATokens.PrimaryPressed;
-          Result.TextColor := ATokens.OnPrimary;
+          Result.BgColor := BlendAlphaColor(ATokens.Soft, ATokens.Border, 0.70);
+          Result.TextColor := HbEnsureContrastColor(ATokens.Ink, Result.BgColor, ATokens.Ink, 4.5);
         end;
       hbkRecommended:
         begin
-          Result.BgColor := ATokens.PrimaryPressed;
-          Result.BorderColor := ATokens.PrimaryPressed;
-          Result.TextColor := ATokens.OnPrimary;
+          Result.BgColor := BlendAlphaColor(AParentBg, ATokens.Primary, 0.26);
+          Result.BorderColor := BlendAlphaColor(Result.BgColor, ATokens.Primary, 0.55);
+          Result.TextColor := HbEnsureContrastColor(ATokens.Primary, Result.BgColor, ATokens.Ink, 4.5);
         end;
       hbkGhost:
         begin
-          Result.BgColor := ATokens.PrimaryPressed;
-          Result.BorderColor := ATokens.PrimaryPressed;
-          Result.TextColor := ATokens.OnPrimary;
+          Result.BgColor := BlendAlphaColor(ATokens.Soft, ATokens.Border, 0.55);
+          Result.BorderColor := BlendAlphaColor(ATokens.Border, ATokens.InkMuted, 0.45);
+          Result.TextColor := HbEnsureContrastColor(ATokens.Ink, Result.BgColor, ATokens.Ink, 4.5);
         end;
     end;
   end
@@ -167,6 +167,19 @@ begin
       if NormalBorder <> TAlphaColors.Null then
         Result.BorderColor := BlendAlphaColor(NormalBorder, HoverBorder, ClampedHover);
     end;
+  end;
+
+  if AState <> hbsDisabled then
+  begin
+    var EffBg: TAlphaColor;
+    if Result.BgColor = TAlphaColors.Null then
+      EffBg := AParentBg
+    else
+      EffBg := Result.BgColor;
+    if AKind in [hbkPrimary, hbkDanger] then
+      Result.TextColor := HbEnsureContrastColor(Result.TextColor, EffBg, ATokens.Ink, 3.0)
+    else
+      Result.TextColor := HbEnsureContrastColor(Result.TextColor, EffBg, ATokens.Ink, 4.5);
   end;
 
   if (AKind in [hbkPrimary, hbkDanger]) and (AState in [hbsNormal, hbsHover]) then

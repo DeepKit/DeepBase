@@ -220,6 +220,7 @@ type
     constructor Create(AOwner: TComponent); override;
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
     procedure Click; override;
+    function GetResolvedCornerRadiusPx: Single;
   published
     property Kind: THbBtnKind read FKind write SetKind default bkPrimary;
     property Size: THbBtnSize read FSize write SetSize default bsM;
@@ -1293,6 +1294,21 @@ begin
   end;
 end;
 
+function THbButton.GetResolvedCornerRadiusPx: Single;
+var
+  Tokens: THbTokens;
+begin
+  if FPill then
+    Exit(Height * 0.5);
+  Tokens := GetTokens;
+  case FSize of
+    bsS, bsM:
+      Result := Min(ScaleDIP(Tokens.RadiusS), Height * 0.35);
+  else
+    Result := Min(ScaleDIP(Tokens.RadiusM), Height * 0.28);
+  end;
+end;
+
 procedure THbButton.Paint;
 var
   Tokens: THbTokens;
@@ -1312,7 +1328,7 @@ begin
   Tokens := GetTokens;
   ParentBg := GetContainerBgColor;
   IsDark := THbTheme.IsDarkSurface;
-  RadiusPx := IfThen(FPill, Height * 0.5, ScaleDIP(Tokens.RadiusM));
+  RadiusPx := GetResolvedCornerRadiusPx;
   SurfaceRect := MakeRect(0.5, 0.5, Width - 1.0, Height - 1.0);
   Style := THbStyleResolver.ResolveButton(
     Tokens,
@@ -2464,6 +2480,8 @@ initialization
   GStringFormatCenter := TGPStringFormat.Create;
   GStringFormatCenter.SetAlignment(StringAlignmentCenter);
   GStringFormatCenter.SetLineAlignment(StringAlignmentCenter);
+  GStringFormatCenter.SetFormatFlags(StringFormatFlagsNoWrap);
+  GStringFormatCenter.SetTrimming(StringTrimmingEllipsisCharacter);
 
 finalization
   GStringFormatCenter.Free;
