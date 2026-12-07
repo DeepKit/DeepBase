@@ -78,6 +78,7 @@ var
   LChallenge: TReviewChallenge;
   LVerdict: TGateVerdict;
   LDigest: string;
+  LConsumeId: string;
 begin
   // 0. ASY-GOV-006 阶段3 + A6 fail-closed：裁决验证返回强类型门禁裁决
   //    confirmation 非空 = 调用方主张已获人工批准，必须经 verifier 校验。
@@ -126,9 +127,13 @@ begin
   if (AConfirmation <> '') and (AMode = rmCommit) and (FVerifier <> nil) then
   begin
     if (Result.Status = arsSuccess) or (Result.Status = arsDryRun) then
-      // Consume 返回 False = 已被消费（并发重放），记录但不回滚已执行的副作用
-      // （asOnce 语义下并发第二次执行属边界，由调用方幂等保证）
-      FVerifier.Consume(LChallenge.ReviewId, LChallenge)
+    begin
+      // 必须先缓存 review_id：Consume 的 out 参数在调用点会清空 LChallenge，
+      // 若直接写 FVerifier.Consume(LChallenge.ReviewId, LChallenge)，传入的 id
+      // 会变成空串，MarkExecuted 匹配 0 行 → asOnce 永不消费、可无限重放。
+      LConsumeId := LChallenge.ReviewId;
+      FVerifier.Consume(LConsumeId, LChallenge);
+    end
     else
       ; // 执行失败不消费，保留 challenge 供重试
   end;
