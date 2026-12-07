@@ -121,10 +121,11 @@ begin
   // 3. 执行
   Result := FActionGrid.Run(AActionKey, AContext, AMode);
 
-  // 3.5 asOnce 消费：仅 Commit 成功后消费，防重放（DryRun/Preview 不消费）
+  // 3.5 asOnce 消费：Commit 模式下成功或 arsDryRun 均消费，防 dry-run 结果重放
+  // （桥接在 rmCommit 下返回 arsDryRun 时若不消费，confirmation 可被反复使用）
   if (AConfirmation <> '') and (AMode = rmCommit) and (FVerifier <> nil) then
   begin
-    if Result.Status = arsSuccess then
+    if (Result.Status = arsSuccess) or (Result.Status = arsDryRun) then
       // Consume 返回 False = 已被消费（并发重放），记录但不回滚已执行的副作用
       // （asOnce 语义下并发第二次执行属边界，由调用方幂等保证）
       FVerifier.Consume(LChallenge.ReviewId, LChallenge)
