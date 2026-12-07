@@ -54,6 +54,7 @@ type
     FWindowParent: TWVWindowParent;
     FOwner: TWinControl;
     FProfileName: string;
+    FUserDataFolder: string;
     FOnDevToolsEvent: TProc<string, string>;  // BUG-012: DevTools event callback
     FReady: Boolean;
     FLastError: string;
@@ -127,7 +128,16 @@ type
   public
     constructor Create(AOwner: TWinControl); overload;
     constructor Create(AOwner: TWinControl; const AProfileName: string); overload;
+    /// <summary>按独立 UserDataFolder 创建会话（可再叠 ProfileName）。
+    /// 用于多账号物理隔离：CreateBrowser(..., False) 自建 Environment。</summary>
+    constructor Create(AOwner: TWinControl; const AUserDataFolder,
+      AProfileName: string); overload;
     destructor Destroy; override;
+
+    /// <summary>供下游会话池直接创建隔离会话，避免绕 Registry 工厂。</summary>
+    class function CreateWithUserDataFolder(AOwner: TWinControl;
+      const AUserDataFolder: string;
+      const AProfileName: string = ''): IBrowserSession; static;
 
     { IBrowserSession }
     function IsReady: Boolean;
@@ -318,13 +328,31 @@ begin
   // BUG-012 fix: subscribe to CDP DevTools protocol events
   FBrowser.OnDevToolsProtocolEventReceived := BrowserDevToolsProtocolEventReceived;
 
-  // Profile support: set before CreateBrowser to inherit login cookies
+  // Profile / UserDataFolder 必须在 CreateBrowser 之前设置
   if FProfileName <> '' then
     FBrowser.ProfileName := wvstring(FProfileName);
+  if FUserDataFolder <> '' then
+  begin
+    ForceDirectories(FUserDataFolder);
+    FBrowser.UserDataFolder := wvstring(FUserDataFolder);
+  end;
 
   InitializeWebView2;
   if GlobalWebView2Loader.Initialized then
-    FBrowser.CreateBrowser(FWindowParent.Handle)
+  begin
+    // 独立 UserDataFolder → 自建 Environment，不复用全局默认环境（否则仍落同一 profile）
+    // 透传全局 Loader 的代理等参数到每个独立 Environment
+    if FUserDataFolder <> '' then
+    begin
+      if (GlobalWebView2Loader <> nil) and
+         (string(GlobalWebView2Loader.AdditionalBrowserArguments) <> '') then
+        FBrowser.AdditionalBrowserArguments :=
+          GlobalWebView2Loader.AdditionalBrowserArguments;
+      FBrowser.CreateBrowser(FWindowParent.Handle, False);
+    end
+    else
+      FBrowser.CreateBrowser(FWindowParent.Handle);
+  end
   else
     Logger.Warn('WebView2 loader not yet initialized',
       'TWebView2BrowserSession');
@@ -334,6 +362,20 @@ constructor TWebView2BrowserSession.Create(AOwner: TWinControl; const AProfileNa
 begin
   FProfileName := AProfileName;
   Create(AOwner);
+end;
+
+constructor TWebView2BrowserSession.Create(AOwner: TWinControl;
+  const AUserDataFolder, AProfileName: string);
+begin
+  FUserDataFolder := Trim(AUserDataFolder);
+  FProfileName := AProfileName;
+  Create(AOwner);
+end;
+
+class function TWebView2BrowserSession.CreateWithUserDataFolder(
+  AOwner: TWinControl; const AUserDataFolder, AProfileName: string): IBrowserSession;
+begin
+  Result := TWebView2BrowserSession.Create(AOwner, AUserDataFolder, AProfileName);
 end;
 
 destructor TWebView2BrowserSession.Destroy;
