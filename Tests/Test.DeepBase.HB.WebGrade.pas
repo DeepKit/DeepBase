@@ -436,12 +436,13 @@ begin
     Assert.IsFalse(Btn.Pill, 'THbButton.Pill must default to False so buttons converge to RadiusS');
 
     Btn.Size := bsS;
-    Assert.IsTrue(Btn.GetResolvedCornerRadiusPx <= 8.5, 'bsS non-pill corner radius must converge to <= RadiusS(8px)');
+    Assert.IsTrue(Btn.GetResolvedCornerRadiusPx <= (THbTheme.Tokens.RadiusS * (Btn.CurrentPPI / 96.0)) + 0.5,
+      'bsS non-pill corner radius must converge to <= scaled RadiusS');
     Assert.IsTrue(Btn.GetResolvedCornerRadiusPx < Btn.Height * 0.45, 'bsS non-pill must not collapse into full capsule');
 
     Btn.Size := bsM;
-    Assert.AreEqual(Single(THbTheme.Tokens.RadiusS), Btn.GetResolvedCornerRadiusPx, 0.25,
-      'bsM non-pill corner radius under ios-light must equal RadiusS(8px)');
+    Assert.AreEqual(Single(THbTheme.Tokens.RadiusS * (Btn.CurrentPPI / 96.0)), Btn.GetResolvedCornerRadiusPx, 0.25,
+      'bsM non-pill corner radius under ios-light must equal scaled RadiusS');
 
     Btn.Size := bsL;
     Assert.IsTrue(Btn.GetResolvedCornerRadiusPx <= Btn.Height * 0.28 + 0.01,

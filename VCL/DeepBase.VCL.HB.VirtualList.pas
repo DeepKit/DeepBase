@@ -160,6 +160,7 @@ type
       out ASlotRects: TArray<TRect>);
     procedure UpdateScrollBars;
     procedure EnsureIndexVisible(AIndex: Integer);
+    procedure CancelScrollbarDrag;
   protected
     procedure Paint; override;
     procedure Resize; override;
@@ -168,6 +169,8 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure WMCancelMode(var Message: TWMCancelMode); message WM_CANCELMODE;
+    procedure WMCaptureChanged(var Message: TMessage); message WM_CAPTURECHANGED;
     procedure WMVScroll(var Message: TWMVScroll); message WM_VSCROLL;
     procedure CMMouseWheel(var Message: TCMMouseWheel); message CM_MOUSEWHEEL;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
@@ -1788,6 +1791,29 @@ begin
     Result[I] := CheckedKeys[I].ObjectRef;
 end;
 
+procedure THbVirtualList.CancelScrollbarDrag;
+begin
+  if not FScrollDragging then
+    Exit;
+  FScrollDragging := False;
+  if MouseCapture then
+    MouseCapture := False;
+  Invalidate;
+end;
+
+procedure THbVirtualList.WMCancelMode(var Message: TWMCancelMode);
+begin
+  inherited;
+  CancelScrollbarDrag;
+end;
+
+procedure THbVirtualList.WMCaptureChanged(var Message: TMessage);
+begin
+  inherited;
+  if FScrollDragging and (HWND(Message.LParam) <> Handle) then
+    CancelScrollbarDrag;
+end;
+
 procedure THbVirtualList.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
   TopOffset, ClickedIdx, TotalCount, MaxOffset, Travel, DeltaY: Integer;
@@ -1797,6 +1823,11 @@ begin
   inherited;
   if FScrollDragging then
   begin
+    if not (ssLeft in Shift) then
+    begin
+      CancelScrollbarDrag;
+      Exit;
+    end;
     if GetScrollbarGeometry(TrackR, ThumbR, MaxOffset) and (MaxOffset > 0) then
     begin
       Travel := TrackR.Height - ThumbR.Height;
@@ -1807,12 +1838,7 @@ begin
       end;
     end
     else
-    begin
-      FScrollDragging := False;
-      if MouseCapture then
-        MouseCapture := False;
-      Invalidate;
-    end;
+      CancelScrollbarDrag;
     Exit;
   end;
 
@@ -1863,13 +1889,8 @@ end;
 procedure THbVirtualList.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   inherited;
-  if (Button = mbLeft) and FScrollDragging then
-  begin
-    FScrollDragging := False;
-    if MouseCapture then
-      MouseCapture := False;
-    Invalidate;
-  end;
+  if Button = mbLeft then
+    CancelScrollbarDrag;
 end;
 
 procedure THbVirtualList.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
