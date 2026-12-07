@@ -951,6 +951,7 @@ procedure TGalleryMainForm.BuildPageData(AIndex: Integer);
 var
   LHost, LBar, LSplit: TPanel;
   LBtn: THbButton;
+  LAct1, LAct2: THbVirtualListAction;
   I: Integer;
 begin
   LHost := CreateDirectPage(AIndex, 'cat_data',
@@ -989,16 +990,27 @@ begin
   FVirtualList := THbVirtualList.Create(Self);
   FVirtualList.Parent := LSplit;
   FVirtualList.Align := alLeft;
-  FVirtualList.Width := S(420);
+  FVirtualList.Width := S(360);
   if THbTheme.CurrentDensity = hdCompact then
     FVirtualList.Density := ldCompact
   else
     FVirtualList.Density := ldComfort;
-  FVirtualList.AddItem('vl-1', 'g1', '今日可走动', '赵总监 · 供应链负责人', '正在筹备年底华东仓扩建', '上次互动 3 天前', btBrand, '小抄就绪');
-  FVirtualList.AddItem('vl-2', 'g1', '今日可走动', '陈架构师 · 天使引荐人', '11-28 重要纪念日临近', '已记致谢 2 次', btSuccess, '贵人');
-  FVirtualList.AddItem('vl-3', 'g2', '近期新动态', '林法务顾问 · 隐私合规', '协助梳理数据隐私协议', '上次互动 8 天前', btNeutral, '温和');
-  FVirtualList.AddItem('vl-4', 'g2', '近期新动态', '周总 · 渠道伙伴', '咨询企业版便携部署包', '上次互动 14 天前', btWarning, '待跟进');
-  FVirtualList.DataState := THbDataState.CreateHasData(THbQualifiedCount.Exact(4), 'demo:virtual_list');
+  LAct1.ActionKey := 'read';
+  LAct1.Caption := '已读';
+  LAct1.Tone := btBrand;
+  LAct2.ActionKey := 'snooze';
+  LAct2.Caption := '10m';
+  LAct2.Tone := btNeutral;
+  FVirtualList.SetDefaultItemActions([LAct1, LAct2]);
+  FVirtualList.AddItem('vl-1', 'g1', '今日可走动', '赵总监 · 供应链华东仓扩建负责人', '正在筹备年底华东仓扩建项目二期评审会', '上次互动 3 天前', btBrand, '小抄就绪');
+  FVirtualList.AddItem('vl-2', 'g1', '今日可走动', '陈架构师 · 天使引荐人', '11-28 重要纪念日临近 · 提前准备致谢问候', '已记致谢 2 次', btSuccess, '贵人');
+  FVirtualList.AddItem('vl-3', 'g2', '近期新动态', '林法务顾问 · 隐私合规与企业授权', '协助梳理数据隐私协议与条款审计清单', '上次互动 8 天前', btNeutral, '温和');
+  FVirtualList.AddItem('vl-4', 'g2', '近期新动态', '周总 · 渠道伙伴', '咨询企业版便携部署包离线激活流程', '上次互动 14 天前', btWarning, '待跟进');
+  FVirtualList.AddItem('vl-5', 'g2', '近期新动态', '孙财务 · 大客户结算中心', '确认年度采购框架协议与电子签章排期', '上次互动 18 天前', btBrand, '跟进中');
+  FVirtualList.AddItem('vl-6', 'g3', '长期维护', '吴研发 · 平台网关小组', '同步高分辨率多屏 DPI 适配回归结果', '上次互动 21 天前', btSuccess, '稳定');
+  FVirtualList.AddItem('vl-7', 'g3', '长期维护', '刘采购 · 战略合作部', '计划一季度开展桌面端苹果质感外壳试点', '上次互动 26 天前', btNeutral, '关注');
+  FVirtualList.AddItem('vl-8', 'g3', '长期维护', '郑顾问 · 行业生态委员会', '邀请参与开年智能化人机交互主题闭门沙龙', '上次互动 30 天前', btWarning, '待约见');
+  FVirtualList.DataState := THbDataState.CreateHasData(THbQualifiedCount.Exact(8), 'demo:virtual_list');
 
   SetLength(FGridRows, 8);
   FGridRows[0] := ['R-001', 'DeepAxis.exe r13', 'Win64 VCL', '200% HiDPI 通过'];
@@ -1400,7 +1412,10 @@ begin
 
   Color := LSurf;
   if HandleAllocated then
+  begin
     HbApplyDarkWin32Theme(Handle, RelativeLuminance(Tokens.Surface) < 0.2, True);
+    HbApplyWindowChrome(Handle, Tokens);
+  end;
   if Assigned(FTopBar) then
   begin
     FTopBar.ParentBackground := False;
