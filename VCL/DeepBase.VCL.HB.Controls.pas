@@ -227,7 +227,7 @@ type
     property Caption: string read FCaption write SetCaption;
     property IconName: string read FIconName write SetIconName;
     property AutoFitPadding: Boolean read FAutoFitPadding write SetAutoFitPadding default False;
-    property Pill: Boolean read FPill write SetPill default True;
+    property Pill: Boolean read FPill write SetPill default False;
     property Enabled;
     property TabStop default True;
     property TabOrder;
@@ -1172,7 +1172,7 @@ end;
 constructor THbButton.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FKind := bkPrimary; FSize := bsM; FPill := True; FCaption := 'Button';
+  FKind := bkPrimary; FSize := bsM; FPill := False; FCaption := 'Button';
   FIconName := ''; FAutoFitPadding := False; FUpdatingDpiMetrics := False;
   Cursor := crHandPoint; TabStop := True;
   var DefSz := GetDefaultSize;

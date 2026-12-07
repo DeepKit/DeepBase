@@ -433,7 +433,7 @@ begin
     THbTheme.ApplyTheme('ios-light');
     Btn := THbButton.Create(Form);
     Btn.Parent := Form;
-    Btn.Pill := False;
+    Assert.IsFalse(Btn.Pill, 'THbButton.Pill must default to False so buttons converge to RadiusS');
 
     Btn.Size := bsS;
     Assert.IsTrue(Btn.GetResolvedCornerRadiusPx <= 8.5, 'bsS non-pill corner radius must converge to <= RadiusS(8px)');

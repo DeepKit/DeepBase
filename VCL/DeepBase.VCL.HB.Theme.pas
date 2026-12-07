@@ -179,7 +179,7 @@ const
   DWMWA_CAPTION_COLOR = 35;
   DWMWA_TEXT_COLOR = 36;
 var
-  DarkVal: BOOL;
+  DarkVal: DWORD;
   CaptionCol, TextCol, BorderCol: COLORREF;
 begin
   if (AWnd = 0) or (not IsWindow(AWnd)) then
@@ -189,7 +189,10 @@ begin
   if not Assigned(GDwmSetWindowAttribute) then
     Exit;
 
-  DarkVal := RelativeLuminance(ATokens.Surface) < 0.2;
+  if RelativeLuminance(ATokens.Surface) < 0.2 then
+    DarkVal := 1
+  else
+    DarkVal := 0;
   CaptionCol := COLORREF(AlphaColorToColor(ATokens.SurfaceAlt));
   TextCol := COLORREF(AlphaColorToColor(ATokens.Ink));
   BorderCol := COLORREF(AlphaColorToColor(ATokens.Border));
@@ -199,6 +202,7 @@ begin
   GDwmSetWindowAttribute(AWnd, DWMWA_CAPTION_COLOR, @CaptionCol, SizeOf(CaptionCol));
   GDwmSetWindowAttribute(AWnd, DWMWA_TEXT_COLOR, @TextCol, SizeOf(TextCol));
   GDwmSetWindowAttribute(AWnd, DWMWA_BORDER_COLOR, @BorderCol, SizeOf(BorderCol));
+  RedrawWindow(AWnd, nil, 0, RDW_FRAME or RDW_INVALIDATE);
 end;
 
 procedure RegisterThemeOverride(const AThemeId: string; const AOverrideTokens: THbTokens);
