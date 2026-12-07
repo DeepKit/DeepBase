@@ -125,10 +125,13 @@ type
     FUpdatingFromSplitter: Boolean;
     FRebuildPending: Boolean;
     FDestroyingSite: Boolean;
+    FHideSinglePanelHeader: Boolean;
     FOnActivePanelChanged: TNotifyEvent;
     FOnContentFault: THbDockPanelFaultEvent;
     procedure SetActiveGuideZone(Value: THbDockGuideZone);
     procedure SetMaxInteractiveSplitDepth(Value: Integer);
+    procedure SetHideSinglePanelHeader(Value: Boolean);
+    procedure RefreshPanelHeaderLayouts;
     procedure DetachDockedPanelsToHiddenStaging;
     function BuildControlForNode(ANode: THbDockNode; AParentCtrl: TWinControl): TWinControl;
     procedure HandleHostPageChange(Sender: TObject; const ANewTabId: string; APageIndex: Integer);
@@ -172,6 +175,7 @@ type
   published
     property Align;
     property Anchors;
+    property HideSinglePanelHeader: Boolean read FHideSinglePanelHeader write SetHideSinglePanelHeader default False;
   end;
 
   /// <summary>
@@ -213,6 +217,7 @@ type
     FOnContentFault: THbDockPanelFaultEvent;
     procedure SetTitle(const Value: string);
     procedure SetInstanceId(const Value: string);
+    function ShouldHideHeader: Boolean;
     procedure UpdateHeaderRects;
     procedure AttachContentHostLayout;
     function ExecuteContentGuarded(const AStep: string; const AAction: TProc): Boolean;
@@ -256,6 +261,7 @@ type
     property Ownership: THbDockPanelOwnership read FOwnership;
     property ContentObject: TObject read FContentObject;
     property ContentControl: TControl read FContentControl;
+    property HeaderHeightPx: Integer read FHeaderHeightPx;
     property CircuitTripped: Boolean read FCircuitTripped;
     property LastFaultStep: string read FLastFaultStep;
     property LastFaultMessage: string read FLastFaultMessage;
@@ -580,6 +586,7 @@ begin
   FUpdatingFromSplitter := False;
   FRebuildPending := False;
   FDestroyingSite := False;
+  FHideSinglePanelHeader := False;
 end;
 
 destructor THbDockSite.Destroy;
@@ -631,6 +638,32 @@ procedure THbDockSite.EnsurePanelId(APanel: THbDockPanel);
 begin
   if (APanel <> nil) and (Trim(APanel.InstanceId) = '') then
     APanel.FInstanceId := NextGeneratedInstanceId;
+end;
+
+procedure THbDockSite.SetHideSinglePanelHeader(Value: Boolean);
+begin
+  if FHideSinglePanelHeader <> Value then
+  begin
+    FHideSinglePanelHeader := Value;
+    RefreshPanelHeaderLayouts;
+  end;
+end;
+
+procedure THbDockSite.RefreshPanelHeaderLayouts;
+var
+  I: Integer;
+  P: THbDockPanel;
+begin
+  for I := 0 to FPanels.Count - 1 do
+  begin
+    P := FPanels[I];
+    if P <> nil then
+    begin
+      P.UpdateHeaderRects;
+      P.AttachContentHostLayout;
+      P.Invalidate;
+    end;
+  end;
 end;
 
 function THbDockSite.FindPanelByInstanceId(const AInstanceId: string): THbDockPanel;
@@ -824,6 +857,7 @@ begin
     EnableAlign;
     Realign;
   end;
+  RefreshPanelHeaderLayouts;
   Invalidate;
 end;
 
@@ -1150,11 +1184,25 @@ begin
   Invalidate;
 end;
 
+function THbDockPanel.ShouldHideHeader: Boolean;
+begin
+  Result := (not FIsFloating) and (FSite <> nil) and FSite.HideSinglePanelHeader and
+    (FSite.Model <> nil) and (FSite.Model.Root is THbDockTabGroupNode);
+end;
+
 procedure THbDockPanel.UpdateHeaderRects;
 var
   BtnSize, Gap, RightX, TopY: Integer;
   Scale: Single;
 begin
+  if ShouldHideHeader then
+  begin
+    FHeaderHeightPx := 0;
+    FCloseBtnRect := TRect.Empty;
+    FFloatBtnRect := TRect.Empty;
+    Exit;
+  end;
+
   Scale := Max(96, GetControlPPI) / 96.0;
   FHeaderHeightPx := Max(24, Round(FHeaderHeightDip * Scale));
   BtnSize := Max(18, Round(20.0 * Scale));
@@ -1507,6 +1555,8 @@ begin
   Parent := FFloatForm;
   Align := alClient;
   Visible := True;
+  UpdateHeaderRects;
+  AttachContentHostLayout;
   THbMonitorGuard.EnsureWindowVisible(FFloatForm, 32);
   FFloatForm.ShowNoActivate;
 
@@ -1636,7 +1686,8 @@ begin
     else
     begin
       FPressedBtn := -1;
-      if (not FIsFloating) and (FSite <> nil) and (Y >= 0) and (Y <= FHeaderHeightPx) then
+      if (FHeaderHeightPx > 0) and (not FIsFloating) and (FSite <> nil) and
+         (Y >= 0) and (Y < FHeaderHeightPx) then
       begin
         FHeaderDragArmed := True;
         FDragStartScreenPt := ClientToScreen(Point(X, Y));
@@ -1766,6 +1817,8 @@ begin
   Canvas.Brush.Style := bsSolid;
   Canvas.Brush.Color := AlphaColorToColor(Tok.Surface);
   Canvas.FillRect(ClientRect);
+  if FHeaderHeightPx <= 0 then
+    Exit;
 
   Scope := THbPaintScope.BeginPaint(Canvas, ClientRect);
   try

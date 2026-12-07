@@ -1,0 +1,66 @@
+{
+  "ok": true,
+  "stage": "h2",
+  "hygiene": {
+    "ok": true,
+    "checked_files": [
+      "VCL/DeepBase.VCL.HB.Dock.pas",
+      "Tests/Test.DeepBase.HB.Dock.pas"
+    ],
+    "findings": []
+  },
+  "units": [
+    {
+      "unit": "VCL/DeepBase.VCL.HB.Dock.pas",
+      "ok": true
+    },
+    {
+      "unit": "Tests/Test.DeepBase.HB.Dock.pas",
+      "ok": true
+    }
+  ]
+}
+{
+  "ok": false,
+  "stage": "test_execute",
+  "returncode": 1,
+  "total_cases": 7,
+  "passed_count": 6,
+  "failed_cases": [
+    "Test_DockSite_20Panels_3Rounds_ResourceReturn (Failure)"
+  ],
+  "missing_required_tests": [],
+  "passed_names": [
+    "Test_DockSite_ModelDriven_SplitDepth2_GuideOverlay_HitTest",
+    "Test_DockPanel_TearOff_DockBack_SiteFree_NoEInvalidPointer",
+    "Test_DockPanel_OnClosingVeto_Ownership_And_Dispose",
+    "Test_DockPanel_FaultCircuitBreaker_ForceQueue",
+    "Test_DockSite_ReorderTabInGroup_And_HeaderDragGuideZone",
+    "Test_DockSite_HideSinglePanelHeader_DefaultToggleSplitAndFloat"
+  ],
+  "stdout": "DUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n.........F....\n\nTests Found   : 7\nTests Ignored : 0\nTests Passed  : 6\nTests Leaked  : 0\nTests Failed  : 1\nTests Errored : 0\n\nFailing Tests\n\n  Test.DeepBase.HB.Dock.TTestHbDockSiteAndLifecycle.Test_DockSite_20Panels_3Rounds_ResourceReturn\n  Message: Condition is False when True expected. [20x3+ GDI handles leaked (base=64 rnd1=64 rnd3=64 rnd4=70)]\n\n\n",
+  "stderr": ""
+}
+{
+  "ok": false,
+  "stage": "test_execute",
+  "returncode": 1,
+  "total_cases": 7,
+  "passed_count": 6,
+  "failed_cases": [
+    "Test_DockSite_20Panels_3Rounds_ResourceReturn (Failure)"
+  ],
+  "missing_required_tests": [],
+  "passed_names": [
+    "Test_DockSite_ModelDriven_SplitDepth2_GuideOverlay_HitTest",
+    "Test_DockPanel_TearOff_DockBack_SiteFree_NoEInvalidPointer",
+    "Test_DockPanel_OnClosingVeto_Ownership_And_Dispose",
+    "Test_DockPanel_FaultCircuitBreaker_ForceQueue",
+    "Test_DockSite_ReorderTabInGroup_And_HeaderDragGuideZone",
+    "Test_DockSite_HideSinglePanelHeader_DefaultToggleSplitAndFloat"
+  ],
+  "stdout": "DUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n.........F....\n\nTests Found   : 7\nTests Ignored : 0\nTests Passed  : 6\nTests Leaked  : 0\nTests Failed  : 1\nTests Errored : 0\n\nFailing Tests\n\n  Test.DeepBase.HB.Dock.TTestHbDockSiteAndLifecycle.Test_DockSite_20Panels_3Rounds_ResourceReturn\n  Message: Condition is False when True expected. [20x3+ GDI handles leaked (base=64 rnd1=64 rnd3=64 rnd4=70)]\n\n\n",
+  "stderr": ""
+}
+=== Official run_tests.ps1 -Run Test.DeepBase.HB.Dock ===
+Total: 31, Passed: 31, Ignored: 0, Leaked: 0, Failed: 0, Errored: 0

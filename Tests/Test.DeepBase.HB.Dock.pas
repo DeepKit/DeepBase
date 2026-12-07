@@ -124,6 +124,8 @@ type
     procedure Test_DockSite_20Panels_3Rounds_ResourceReturn;
     [Test]
     procedure Test_DockSite_ReorderTabInGroup_And_HeaderDragGuideZone;
+    [Test]
+    procedure Test_DockSite_HideSinglePanelHeader_DefaultToggleSplitAndFloat;
   end;
 
 implementation
@@ -1454,6 +1456,69 @@ begin
     THbDockPanelCracker(P3).MouseUp(mbLeft, [], P3End.X, P3End.Y);
     Assert.AreEqual(dgzNone, Site.ActiveGuideZone, 'MouseUp must clear ActiveGuideZone');
     Assert.AreEqual(dpRight, P3.Position, 'Dropping panel on right guide zone must split-dock right');
+  finally
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_HideSinglePanelHeader_DefaultToggleSplitAndFloat;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2: THbDockPanel;
+  C1: TWinControl;
+begin
+  HostForm := TCustomForm.CreateNew(nil);
+  HostForm.SetBounds(40, 40, 800, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  Assert.IsFalse(Site.HideSinglePanelHeader, 'HideSinglePanelHeader must default to False');
+
+  P1 := THbDockPanel.Create(HostForm);
+  P1.InstanceId := 'p1';
+  P1.Title := 'Single Main';
+  C1 := TMockDockContent.CreateContent(HostForm, 'p1', 'Single Main');
+  P1.AttachContent(C1, dpoCallerOwned);
+
+  P2 := THbDockPanel.Create(HostForm);
+  P2.InstanceId := 'p2';
+  P2.Title := 'Side Inspector';
+  try
+    HostForm.HandleNeeded;
+    Site.DockPanel(P1, dpCenterTab, '', 0.35);
+    Assert.IsTrue(P1.HeaderHeightPx >= 24, 'Default HideSinglePanelHeader=False must retain panel header');
+    Assert.AreEqual(P1.HeaderHeightPx, C1.Top);
+
+    // Enable HideSinglePanelHeader on single root leaf group -> header collapses to 0
+    Site.HideSinglePanelHeader := True;
+    Assert.AreEqual<Integer>(0, P1.HeaderHeightPx, 'Single docked panel header must collapse when HideSinglePanelHeader=True');
+    Assert.AreEqual<Integer>(0, C1.Top, 'Content must start cleanly at Top=0');
+    Assert.AreEqual<Integer>(P1.Height, C1.Height);
+
+    // Splitting site with a second panel must automatically restore both headers
+    Site.DockPanel(P2, dpRight, 'p1', 0.35);
+    Assert.IsTrue(P1.HeaderHeightPx >= 24, 'Split site must restore P1 header');
+    Assert.AreEqual(P1.HeaderHeightPx, C1.Top);
+    Assert.IsTrue(P2.HeaderHeightPx >= 24, 'Split site must show P2 header');
+
+    // Removing P2 returns to single leaf group -> hides header again
+    Site.UndockPanel(P2);
+    Assert.AreEqual<Integer>(0, P1.HeaderHeightPx, 'Returning to single leaf must hide header again');
+    Assert.AreEqual<Integer>(0, C1.Top);
+
+    // Tearing off to floating window restores panel header cleanly
+    P1.TearOffToFloat;
+    Assert.IsTrue(P1.IsFloating);
+    Assert.IsTrue(P1.HeaderHeightPx >= 24, 'Floating window must restore panel header');
+    Assert.AreEqual(P1.HeaderHeightPx, C1.Top);
+
+    // Docking back and turning HideSinglePanelHeader=False restores header
+    P1.DockBackTo(Site, dpCenterTab);
+    Assert.AreEqual<Integer>(0, P1.HeaderHeightPx);
+    Site.HideSinglePanelHeader := False;
+    Assert.IsTrue(P1.HeaderHeightPx >= 24, 'Setting HideSinglePanelHeader=False must restore header');
+    Assert.AreEqual(P1.HeaderHeightPx, C1.Top);
   finally
     HostForm.Free;
   end;
