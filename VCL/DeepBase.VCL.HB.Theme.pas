@@ -44,6 +44,7 @@ function BlendAlphaColor(AColor1, AColor2: TAlphaColor; ARatio: Single): TAlphaC
 function HbEnsureContrastColor(AForeground, ABackground, AFallbackInk: TAlphaColor;
   AMinRatio: Double = 4.5): TAlphaColor; inline;
 procedure HbApplyDarkWin32Theme(AWnd: HWND; AIsDark: Boolean; AIsTopLevel: Boolean = False);
+procedure HbApplyWindowChrome(AWnd: HWND; const ATokens: THbTokens);
 procedure RegisterThemeOverride(const AThemeId: string; const AOverrideTokens: THbTokens); inline;
 procedure RegisterThemeOverrideHook(AHook: THbOverrideHook); inline;
 procedure ClearThemeOverrides; inline;
@@ -101,13 +102,26 @@ var
   GDwmAttrLoaded: Boolean = False;
   GDwmSetWindowAttribute: TDwmSetWindowAttributeProc = nil;
 
+procedure EnsureDwmAttributeLoaded;
+var
+  ModDwm: HMODULE;
+begin
+  if not GDwmAttrLoaded then
+  begin
+    GDwmAttrLoaded := True;
+    ModDwm := LoadLibraryW('dwmapi.dll');
+    if ModDwm <> 0 then
+      @GDwmSetWindowAttribute := GetProcAddress(ModDwm, 'DwmSetWindowAttribute');
+  end;
+end;
+
 procedure HbApplyDarkWin32Theme(AWnd: HWND; AIsDark: Boolean; AIsTopLevel: Boolean);
 const
   DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
   APPMODE_ALLOW_DARK = 1;
   APPMODE_FORCE_LIGHT = 3;
 var
-  ModUx, ModDwm: HMODULE;
+  ModUx: HMODULE;
   DarkVal: BOOL;
 begin
   if AWnd = 0 then
@@ -149,19 +163,42 @@ begin
 
   if AIsTopLevel then
   begin
-    if not GDwmAttrLoaded then
-    begin
-      GDwmAttrLoaded := True;
-      ModDwm := LoadLibraryW('dwmapi.dll');
-      if ModDwm <> 0 then
-        @GDwmSetWindowAttribute := GetProcAddress(ModDwm, 'DwmSetWindowAttribute');
-    end;
+    EnsureDwmAttributeLoaded;
     if Assigned(GDwmSetWindowAttribute) then
     begin
       DarkVal := AIsDark;
       GDwmSetWindowAttribute(AWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, @DarkVal, SizeOf(DarkVal));
     end;
   end;
+end;
+
+procedure HbApplyWindowChrome(AWnd: HWND; const ATokens: THbTokens);
+const
+  DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+  DWMWA_BORDER_COLOR = 34;
+  DWMWA_CAPTION_COLOR = 35;
+  DWMWA_TEXT_COLOR = 36;
+var
+  DarkVal: BOOL;
+  CaptionCol, TextCol, BorderCol: COLORREF;
+begin
+  if (AWnd = 0) or (not IsWindow(AWnd)) then
+    Exit;
+
+  EnsureDwmAttributeLoaded;
+  if not Assigned(GDwmSetWindowAttribute) then
+    Exit;
+
+  DarkVal := RelativeLuminance(ATokens.Surface) < 0.2;
+  CaptionCol := COLORREF(AlphaColorToColor(ATokens.SurfaceAlt));
+  TextCol := COLORREF(AlphaColorToColor(ATokens.Ink));
+  BorderCol := COLORREF(AlphaColorToColor(ATokens.Border));
+
+  // Win10 / legacy DWM ignores unsupported attributes (34/35/36) via HRESULT without raising.
+  GDwmSetWindowAttribute(AWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, @DarkVal, SizeOf(DarkVal));
+  GDwmSetWindowAttribute(AWnd, DWMWA_CAPTION_COLOR, @CaptionCol, SizeOf(CaptionCol));
+  GDwmSetWindowAttribute(AWnd, DWMWA_TEXT_COLOR, @TextCol, SizeOf(TextCol));
+  GDwmSetWindowAttribute(AWnd, DWMWA_BORDER_COLOR, @BorderCol, SizeOf(BorderCol));
 end;
 
 procedure RegisterThemeOverride(const AThemeId: string; const AOverrideTokens: THbTokens);

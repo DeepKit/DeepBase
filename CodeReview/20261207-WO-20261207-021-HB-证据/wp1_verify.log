@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "stage": "h2",
+  "hygiene": {
+    "ok": true,
+    "checked_files": [
+      "VCL/DeepBase.VCL.HB.Theme.pas",
+      "Tests/Test.DeepBase.HB.WebGrade.pas"
+    ],
+    "findings": []
+  },
+  "units": [
+    {
+      "unit": "VCL/DeepBase.VCL.HB.Theme.pas",
+      "ok": true
+    },
+    {
+      "unit": "Tests/Test.DeepBase.HB.WebGrade.pas",
+      "ok": true
+    }
+  ]
+}
+{
+  "ok": true,
+  "stage": "test_execute",
+  "returncode": 0,
+  "total_cases": 7,
+  "passed_count": 7,
+  "failed_cases": [],
+  "missing_required_tests": [],
+  "passed_names": [
+    "Test_ClickableControls_CursorHandPoint_And_AutoFitPadding",
+    "Test_Button_And_Card_Elevation_OffscreenPaint",
+    "Test_THbFlexPanel_Row_Column_Reflow_And_Setters",
+    "Test_Counterfactual_50Round_CrossDPI_ZeroDrift",
+    "Test_FormStateHelper_LogicalDip_And_Workarea92_Clamp_Counterfactual",
+    "Test_ShareCard_AntiAliased_VectorRender",
+    "Test_ApplyWindowChrome_NullSafe_And_IosThemeSwitch"
+  ],
+  "stdout": "DUnitX - [_spw_wp017_runner.exe] - Starting Tests.\n\n..............\n\nTests Found   : 7\nTests Ignored : 0\nTests Passed  : 7\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+  "stderr": ""
+}

@@ -57,6 +57,9 @@ type
 
     [Test]
     procedure Test_ShareCard_AntiAliased_VectorRender;
+
+    [Test]
+    procedure Test_ApplyWindowChrome_NullSafe_And_IosThemeSwitch;
   end;
 
 implementation
@@ -223,6 +226,7 @@ var
   InitBtnH, InitGridRowH, InitGridHdrH, InitTabH, InitVListRowH, InitEditFontH: Integer;
   ScaledEditFontH: Integer;
 begin
+  ScaledEditFontH := 0;
   THbTheme.Initialize;
   Form := TCustomForm.CreateNew(nil);
   try
@@ -373,6 +377,31 @@ begin
     Assert.AreEqual(1080, Bmp.Height);
   finally
     Bmp.Free;
+  end;
+end;
+
+procedure TTestHbWebGrade.Test_ApplyWindowChrome_NullSafe_And_IosThemeSwitch;
+var
+  OrigTheme: string;
+  Form: TCustomForm;
+begin
+  THbTheme.Initialize;
+  OrigTheme := THbTheme.CurrentId;
+  Form := TForm.CreateNew(nil);
+  try
+    HbApplyWindowChrome(0, THbTheme.Tokens);
+    Form.SetBounds(0, 0, 320, 240);
+    Form.HandleNeeded;
+
+    THbTheme.ApplyTheme('ios-light');
+    HbApplyWindowChrome(Form.Handle, THbTheme.Tokens);
+
+    THbTheme.ApplyTheme('ios-dark');
+    HbApplyWindowChrome(Form.Handle, THbTheme.Tokens);
+    Assert.Pass;
+  finally
+    THbTheme.ApplyTheme(OrigTheme);
+    Form.Free;
   end;
 end;
 
