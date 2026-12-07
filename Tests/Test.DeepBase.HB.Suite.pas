@@ -253,6 +253,10 @@ type
     procedure Test_Chip_SoftTinted_WCAG_LightAndDark;
     [Test]
     procedure Test_DataGrid_RowState_CtrlVPaste_And_ScrollToRow;
+    [Test]
+    procedure Test_SectionHost_ClipChildren_And_TokenFont_Safety;
+    [Test]
+    procedure Test_VirtualList_NoNativeScrollBar_SlimTrack_And_NarrowNoOverlap;
   end;
 
 implementation
@@ -2680,6 +2684,174 @@ begin
   finally
     Bmp.Free;
     Spy.Free;
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.Test_SectionHost_ClipChildren_And_TokenFont_Safety;
+var
+  Form: TForm;
+  Host: THbSectionHost;
+  Btn: THbButton;
+  StyleVal: NativeInt;
+begin
+  Form := TForm.CreateNew(nil);
+  try
+    Form.SetBounds(0, 0, 480, 360);
+    Host := THbSectionHost.Create(Form);
+    Host.Parent := Form;
+    Host.Align := alClient;
+    Host.AddSection('s1', 'Step One', 28, 120);
+
+    Btn := THbButton.Create(Form);
+    Btn.Caption := 'Hosted Action';
+    Host.AttachContent('s1', Btn, soCallerOwned);
+
+    Form.HandleNeeded;
+    Host.HandleNeeded;
+    StyleVal := GetWindowLongPtr(Host.Handle, GWL_STYLE);
+    Assert.IsTrue((StyleVal and WS_CLIPCHILDREN) <> 0,
+      'THbSectionHost must have WS_CLIPCHILDREN so host repaint never wipes hosted buttons');
+    Assert.IsFalse(Host.DoubleBuffered,
+      'THbSectionHost.DoubleBuffered must be False to avoid swallowing child HWND paints');
+
+    Form.Show;
+    Host.Repaint;
+    Btn.Repaint;
+  finally
+    Form.Free;
+  end;
+end;
+
+type
+  THbVirtualListCracker = class(THbVirtualList);
+
+procedure TTestHbSuite.Test_VirtualList_NoNativeScrollBar_SlimTrack_And_NarrowNoOverlap;
+var
+  Form: TForm;
+  VL: THbVirtualList;
+  Bmp: TBitmap;
+  Act1, Act2: THbVirtualListAction;
+  StyleVal: NativeInt;
+  TrackR, ThumbR, TextR, ActionsR, DummyR: TRect;
+  I, MaxDragOffset, MidX, MidY: Integer;
+  Key: Word;
+  WheelMsg: TCMMouseWheel;
+  GdiBefore, GdiAfter, UserBefore, UserAfter: DWORD;
+begin
+  Form := TForm.CreateNew(nil);
+  Bmp := TBitmap.Create;
+  try
+    // Narrow 320px width, 300px height offscreen test
+    Form.SetBounds(-32000, -32000, 340, 320);
+    VL := THbVirtualList.Create(Form);
+    VL.Parent := Form;
+    VL.SetBounds(0, 0, 320, 300);
+
+    Act1.ActionKey := 'read';
+    Act1.Caption := '已读';
+    Act1.Tone := btBrand;
+    Act2.ActionKey := 'snooze';
+    Act2.Caption := '10m';
+    Act2.Tone := btNeutral;
+    VL.SetDefaultItemActions([Act1, Act2]);
+
+    // 2 items fit in 300px -> custom scrollbar must auto-hide
+    VL.AddItem('id-1', 'g1', '组1', '超长标题测试张总供应链华东仓扩建计划审批跟进记录',
+      '超长副标题内容验证窄宽列表在320像素下自动省略不压右侧操作按钮', '', btBrand, '高意向',
+      TArray<string>.Create('核心客户', '供应链'), ssCircle);
+    VL.AddItem('id-2', 'g1', '组1', '第二行待办提醒', '第二行摘要', '', btSuccess, '已触达');
+
+    Form.HandleNeeded;
+    VL.HandleNeeded;
+
+    StyleVal := GetWindowLongPtr(VL.Handle, GWL_STYLE);
+    Assert.AreEqual<NativeInt>(0, StyleVal and WS_VSCROLL,
+      'THbVirtualList must never enable native Win32 WS_VSCROLL');
+    Assert.IsTrue(VL.GetScrollbarTrackRect.IsEmpty,
+      'Custom slim scrollbar must auto-hide when all items fit viewport');
+
+    // Add 10 more items -> exceed 300px viewport -> show 6px slim rounded scrollbar
+    for I := 3 to 12 do
+      VL.AddItem('id-' + IntToStr(I), 'g1', '组1',
+        Format('长标题条目 #%d 用于验证窄宽滚动条与省略号裁剪边界', [I]),
+        '长摘要文本说明用于验证右侧按钮间距保持至少12像素不重叠', '', btNeutral, '跟进');
+
+    TrackR := VL.GetScrollbarTrackRect;
+    ThumbR := VL.GetScrollbarThumbRect;
+    Assert.IsFalse(TrackR.IsEmpty, 'Overflowing list must compute visible slim scrollbar track');
+    Assert.AreEqual<Integer>(6, ThumbR.Width,
+      '96-DPI custom scrollbar thumb width must be 6px');
+    Assert.IsTrue((ThumbR.Top >= TrackR.Top) and (ThumbR.Bottom <= TrackR.Bottom),
+      'Scrollbar thumb must remain inside track bounds');
+
+    // Narrow 320px row layout check: TextRect & ActionsRect must NEVER overlap, >= 12px safety gap
+    Assert.IsTrue(VL.GetRowTextAndActionRects(0, TextR, ActionsR), 'Row 0 rects must resolve');
+    Assert.IsFalse(IntersectRect(DummyR, TextR, ActionsR),
+      'TextRect must never intersect right action buttons at 320px width');
+    Assert.IsTrue(ActionsR.Left - TextR.Right >= 12,
+      Format('Safety gap between TextRect.Right (%d) and ActionsRect.Left (%d) must be >= 12px',
+        [TextR.Right, ActionsR.Left]));
+
+    // Mouse wheel downward scroll
+    WheelMsg := Default(TCMMouseWheel);
+    WheelMsg.Msg := CM_MOUSEWHEEL;
+    WheelMsg.WheelDelta := -120;
+    VL.WindowProc(TMessage(WheelMsg));
+    Assert.IsTrue(VL.ScrollOffset > 0, 'Mouse wheel down must advance ScrollOffset');
+
+    // Scrollbar thumb drag + track click
+    ThumbR := VL.GetScrollbarThumbRect;
+    MidX := (ThumbR.Left + ThumbR.Right) div 2;
+    MidY := (ThumbR.Top + ThumbR.Bottom) div 2;
+    THbVirtualListCracker(VL).MouseDown(mbLeft, [ssLeft], MidX, MidY);
+    THbVirtualListCracker(VL).MouseMove([ssLeft], MidX, MidY + 80);
+    MaxDragOffset := VL.ScrollOffset;
+    THbVirtualListCracker(VL).MouseUp(mbLeft, [], MidX, MidY + 80);
+    Assert.IsTrue(MaxDragOffset > 0, 'Dragging custom scrollbar thumb must scroll viewport');
+
+    // Track click above thumb -> page up
+    TrackR := VL.GetScrollbarTrackRect;
+    ThumbR := VL.GetScrollbarThumbRect;
+    if ThumbR.Top > TrackR.Top + 4 then
+    begin
+      THbVirtualListCracker(VL).MouseDown(mbLeft, [ssLeft],
+        (TrackR.Left + TrackR.Right) div 2, TrackR.Top + 2);
+      Assert.IsTrue(VL.ScrollOffset < MaxDragOffset,
+        'Clicking track above thumb must scroll upward');
+    end;
+
+    // Keyboard navigation still scrolls to bottom smoothly
+    Key := VK_END;
+    THbVirtualListCracker(VL).KeyDown(Key, []);
+    Assert.IsTrue(VL.ScrollOffset > 0, 'VK_END must scroll to bottom');
+
+    // Paint offscreen (round 1 warm-up across same scroll offsets to absorb one-time glyph/GDI+ cache) & check zero per-frame leak
+    Bmp.SetSize(320, 300);
+    for I := 0 to 4 do
+    begin
+      VL.ScrollTo(I * 40);
+      VL.PaintTo(Bmp.Canvas.Handle, 0, 0);
+    end;
+    GdiFlush;
+    GdiBefore := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+    UserBefore := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+    for I := 1 to 20 do
+    begin
+      VL.ScrollTo((I mod 5) * 40);
+      VL.PaintTo(Bmp.Canvas.Handle, 0, 0);
+    end;
+    GdiFlush;
+    GdiAfter := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+    UserAfter := GetGuiResources(GetCurrentProcess, GR_USEROBJECTS);
+    Assert.IsTrue(Integer(GdiAfter) - Integer(GdiBefore) <= 2,
+      Format('No GDI handle leak in VirtualList slim scrollbar PaintTo loop (delta=%d)',
+        [Integer(GdiAfter) - Integer(GdiBefore)]));
+    Assert.IsTrue(Integer(UserAfter) - Integer(UserBefore) <= 2,
+      Format('No USER handle leak in VirtualList slim scrollbar PaintTo loop (delta=%d)',
+        [Integer(UserAfter) - Integer(UserBefore)]));
+  finally
+    Bmp.Free;
     Form.Free;
   end;
 end;

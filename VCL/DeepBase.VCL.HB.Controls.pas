@@ -867,8 +867,8 @@ begin
   if (Button = mbLeft) and Enabled then
   begin
     FIsPressed := True;
-    if CanFocus and TabStop then
-      if CanFocus then SetFocus;
+    if CanFocus and Showing and TabStop then
+      SetFocus;
     Invalidate;
   end;
 end;

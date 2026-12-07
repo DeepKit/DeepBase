@@ -92,6 +92,10 @@ type
     FSearchDebounceAnimId: Integer;
     FSummaryHoverAnimId: Integer;
     FHoveredRowIndex: Integer;
+    FScrollHovered: Boolean;
+    FScrollDragging: Boolean;
+    FScrollDragStartY: Integer;
+    FScrollDragStartOffset: Integer;
     FHFontNorm: HFONT;
     FHFontBold: HFONT;
     FHFontSmall: HFONT;
@@ -145,6 +149,15 @@ type
     procedure OnSummaryHoverTick(ADeltaMs: Double);
     procedure OnBatchButtonClick(Sender: TObject);
     procedure OnSelectAllClick(Sender: TObject);
+    function GetViewportTopOffset: Integer;
+    function GetMaxScrollOffset: Integer;
+    function GetScrollbarGeometry(out ATrackRect, AThumbRect: TRect;
+      out AMaxOffset: Integer): Boolean;
+    function GetEffectiveRowActions(const AItemActions: TArray<THbVirtualListAction>): TArray<THbVirtualListAction>;
+    procedure ComputeRowGeometry(ATopY: Integer; AHasShape: Boolean;
+      const AActions: TArray<THbVirtualListAction>; AHasScrollbar: Boolean; ADC: HDC;
+      out ARowRect, ACheckRect, AShapeRect, ATextRect, AActionsRect: TRect;
+      out ASlotRects: TArray<TRect>);
     procedure UpdateScrollBars;
     procedure EnsureIndexVisible(AIndex: Integer);
   protected
@@ -154,6 +167,7 @@ type
     procedure CreateParams(var Params: TCreateParams); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure WMVScroll(var Message: TWMVScroll); message WM_VSCROLL;
     procedure CMMouseWheel(var Message: TCMMouseWheel); message CM_MOUSEWHEEL;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
@@ -219,6 +233,10 @@ type
     procedure LoadStateFromManager(AManager: THbDisplayStateManager; const AListId: string);
     function CreateSelectionProvider: TObject;
     procedure GetEmptyStateRects(out ATitleRect, AHintRect, AActionRect: TRect);
+    function GetScrollbarTrackRect: TRect;
+    function GetScrollbarThumbRect: TRect;
+    function GetRowTextAndActionRects(AVisibleRowIndex: Integer;
+      out ATextRect, AActionsRect: TRect): Boolean;
 
     property Items: TList<THbVirtualListItem> read FItems;
     property SearchFilter: string read FSearchFilter write SetSearchFilter;
@@ -308,6 +326,10 @@ begin
   FSearchFilterLower := '';
   FFocusedIndex := -1;
   FHoveredRowIndex := -1;
+  FScrollHovered := False;
+  FScrollDragging := False;
+  FScrollDragStartY := 0;
+  FScrollDragStartOffset := 0;
   FSearchDebounceAnimId := 0;
   FSummaryHoverAnimId := 0;
 
@@ -1331,41 +1353,236 @@ begin
   Invalidate;
 end;
 
-procedure THbVirtualList.UpdateScrollBars;
-var
-  SI: TScrollInfo;
-  TopOffset, VisH, TotalCount: Integer;
+function THbVirtualList.GetViewportTopOffset: Integer;
 begin
-  if not HandleAllocated then
-    Exit;
-  if FPnlBatchBar.Visible then
-    TopOffset := FPnlBatchBar.Height
+  if Assigned(FPnlBatchBar) and FPnlBatchBar.Visible then
+    Result := FPnlBatchBar.Height
   else
-    TopOffset := 0;
-  VisH := Max(1, Height - TopOffset);
-  TotalCount := GetFilteredCount;
+    Result := 0;
+end;
 
-  SI := Default(TScrollInfo);
-  SI.cbSize := SizeOf(SI);
-  SI.fMask := SIF_RANGE or SIF_PAGE or SIF_POS;
-  SI.nMin := 0;
-  SI.nMax := Max(0, TotalCount * FRowHeight - 1);
-  SI.nPage := VisH;
-  SI.nPos := FScrollOffset;
-  SetScrollInfo(Handle, SB_VERT, SI, False);
+function THbVirtualList.GetMaxScrollOffset: Integer;
+var
+  VisH, TotalH: Integer;
+begin
+  VisH := Max(1, Height - GetViewportTopOffset);
+  TotalH := GetFilteredCount * FRowHeight;
+  Result := Max(0, TotalH - VisH);
+end;
+
+function THbVirtualList.GetScrollbarGeometry(out ATrackRect, AThumbRect: TRect;
+  out AMaxOffset: Integer): Boolean;
+var
+  TopOffset, VisH, TotalCount, TotalH: Integer;
+  ThumbW, RightMargin, TrackH, MinThumbH, ThumbH, Travel, ThumbY: Integer;
+begin
+  ATrackRect := TRect.Empty;
+  AThumbRect := TRect.Empty;
+  TopOffset := GetViewportTopOffset;
+  VisH := Height - TopOffset;
+  TotalCount := GetFilteredCount;
+  TotalH := TotalCount * FRowHeight;
+  AMaxOffset := Max(0, TotalH - Max(1, VisH));
+  if (TotalCount <= 0) or (VisH <= 0) or (AMaxOffset <= 0) or (Width <= 0) then
+    Exit(False);
+
+  ThumbW := Max(4, ScalePixels(6));
+  RightMargin := Max(2, ScalePixels(3));
+  ATrackRect := Rect(Width - RightMargin - ThumbW, TopOffset + ScalePixels(4),
+    Width - RightMargin, Height - ScalePixels(4));
+  TrackH := ATrackRect.Height;
+  if TrackH < ScalePixels(12) then
+  begin
+    ATrackRect := TRect.Empty;
+    Exit(False);
+  end;
+
+  MinThumbH := Min(TrackH, Max(ScalePixels(24), ThumbW * 3));
+  ThumbH := EnsureRange(MulDiv(VisH, TrackH, TotalH), MinThumbH, TrackH);
+  Travel := Max(0, TrackH - ThumbH);
+  ThumbY := ATrackRect.Top + MulDiv(EnsureRange(FScrollOffset, 0, AMaxOffset), Travel, AMaxOffset);
+  AThumbRect := Rect(ATrackRect.Left, ThumbY, ATrackRect.Right, ThumbY + ThumbH);
+  Result := True;
+end;
+
+function THbVirtualList.GetScrollbarTrackRect: TRect;
+var
+  ThumbR: TRect;
+  MaxOffset: Integer;
+begin
+  if not GetScrollbarGeometry(Result, ThumbR, MaxOffset) then
+    Result := TRect.Empty;
+end;
+
+function THbVirtualList.GetScrollbarThumbRect: TRect;
+var
+  TrackR: TRect;
+  MaxOffset: Integer;
+begin
+  if not GetScrollbarGeometry(TrackR, Result, MaxOffset) then
+    Result := TRect.Empty;
+end;
+
+function THbVirtualList.GetEffectiveRowActions(
+  const AItemActions: TArray<THbVirtualListAction>): TArray<THbVirtualListAction>;
+var
+  I: Integer;
+begin
+  if Length(AItemActions) > 0 then
+    Exit(AItemActions);
+  if FDefaultItemActions.Count > 0 then
+  begin
+    SetLength(Result, FDefaultItemActions.Count);
+    for I := 0 to FDefaultItemActions.Count - 1 do
+      Result[I] := FDefaultItemActions[I];
+  end
+  else
+    SetLength(Result, 0);
+end;
+
+procedure THbVirtualList.ComputeRowGeometry(ATopY: Integer; AHasShape: Boolean;
+  const AActions: TArray<THbVirtualListAction>; AHasScrollbar: Boolean; ADC: HDC;
+  out ARowRect, ACheckRect, AShapeRect, ATextRect, AActionsRect: TRect;
+  out ASlotRects: TArray<TRect>);
+var
+  PadX, GapY, RightInset, RowInnerH, ChkSz, ShpSz, TextLeft, TextRight: Integer;
+  ActRightPad, ActGap, SafeGap, CurRight, I, SlotW: Integer;
+  TempDC, MeasureDC: HDC;
+  OldFont: HFONT;
+  Sz: TSize;
+begin
+  PadX := ScalePixels(6);
+  GapY := Max(2, ScalePixels(3));
+  RightInset := PadX;
+  if AHasScrollbar then
+    RightInset := Max(PadX, Max(2, ScalePixels(3)) + Max(4, ScalePixels(6)) + ScalePixels(5));
+
+  ARowRect := Rect(PadX, ATopY, Max(PadX + 1, Width - RightInset), ATopY + FRowHeight - GapY);
+  RowInnerH := Max(1, ARowRect.Height);
+  ChkSz := ScalePixels(15);
+  ShpSz := ScalePixels(10);
+
+  ACheckRect := Rect(ARowRect.Left + ScalePixels(10), ARowRect.Top + (RowInnerH - ChkSz) div 2,
+    ARowRect.Left + ScalePixels(10) + ChkSz, ARowRect.Top + (RowInnerH - ChkSz) div 2 + ChkSz);
+  if AHasShape then
+  begin
+    AShapeRect := Rect(ACheckRect.Right + ScalePixels(8), ARowRect.Top + (RowInnerH - ShpSz) div 2,
+      ACheckRect.Right + ScalePixels(8) + ShpSz, ARowRect.Top + (RowInnerH - ShpSz) div 2 + ShpSz);
+    TextLeft := AShapeRect.Right + ScalePixels(10);
+  end
+  else
+  begin
+    AShapeRect := TRect.Empty;
+    TextLeft := ACheckRect.Right + ScalePixels(10);
+  end;
+
+  SafeGap := ScalePixels(12);
+  if Length(AActions) > 0 then
+  begin
+    ActRightPad := ScalePixels(8);
+    ActGap := ScalePixels(6);
+    SetLength(ASlotRects, Length(AActions));
+    TempDC := 0;
+    MeasureDC := ADC;
+    OldFont := 0;
+    try
+      if (MeasureDC = 0) and HandleAllocated then
+      begin
+        EnsureGdiResources;
+        TempDC := GetDC(Handle);
+        MeasureDC := TempDC;
+      end;
+      if (MeasureDC <> 0) and (FHFontSmallBold <> 0) then
+        OldFont := SelectObject(MeasureDC, FHFontSmallBold);
+
+      CurRight := ARowRect.Right - ActRightPad;
+      for I := High(AActions) downto 0 do
+      begin
+        if MeasureDC <> 0 then
+        begin
+          Sz.cx := 0;
+          GetTextExtentPoint32W(MeasureDC, PWideChar(AActions[I].Caption), Length(AActions[I].Caption), Sz);
+          SlotW := Max(ScalePixels(36), Sz.cx + ScalePixels(10));
+        end
+        else
+          SlotW := Max(ScalePixels(36), Length(AActions[I].Caption) * ScalePixels(11) + ScalePixels(12));
+        ASlotRects[I] := Rect(CurRight - SlotW, ARowRect.Top + ScalePixels(4),
+          CurRight, ARowRect.Bottom - ScalePixels(4));
+        CurRight := ASlotRects[I].Left - ActGap;
+      end;
+    finally
+      if OldFont <> 0 then
+        SelectObject(MeasureDC, OldFont);
+      if TempDC <> 0 then
+        ReleaseDC(Handle, TempDC);
+    end;
+    AActionsRect := Rect(ASlotRects[0].Left, ARowRect.Top + ScalePixels(4),
+      ARowRect.Right - ActRightPad, ARowRect.Bottom - ScalePixels(4));
+    TextRight := Max(TextLeft, AActionsRect.Left - SafeGap);
+  end
+  else
+  begin
+    SetLength(ASlotRects, 0);
+    AActionsRect := TRect.Empty;
+    TextRight := Max(TextLeft, ARowRect.Right - SafeGap);
+  end;
+
+  ATextRect := Rect(TextLeft, ARowRect.Top + ScalePixels(2), TextRight, ARowRect.Bottom - ScalePixels(2));
+end;
+
+function THbVirtualList.GetRowTextAndActionRects(AVisibleRowIndex: Integer;
+  out ATextRect, AActionsRect: TRect): Boolean;
+var
+  TotalCount, StartIdx, RowIdx, ItemIdx, CurY, MaxOffset: Integer;
+  Item: THbVirtualListItem;
+  TrackR, ThumbR, RowR, CheckR, ShapeR: TRect;
+  SlotRects: TArray<TRect>;
+  EffActions: TArray<THbVirtualListAction>;
+  HasScroll: Boolean;
+begin
+  ATextRect := TRect.Empty;
+  AActionsRect := TRect.Empty;
+  TotalCount := GetFilteredCount;
+  if (TotalCount <= 0) or (AVisibleRowIndex < 0) then
+    Exit(False);
+
+  StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
+  RowIdx := StartIdx + AVisibleRowIndex;
+  if RowIdx >= TotalCount then
+    Exit(False);
+
+  CurY := GetViewportTopOffset + 2 - (FScrollOffset mod FRowHeight) + AVisibleRowIndex * FRowHeight;
+  if CurY > Height then
+    Exit(False);
+
+  if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
+    ItemIdx := RowIdx
+  else if FSearchFilter <> '' then
+    ItemIdx := FFilteredIndices[RowIdx]
+  else
+    ItemIdx := RowIdx;
+
+  if not GetItem(ItemIdx, Item) then
+    Exit(False);
+
+  HasScroll := GetScrollbarGeometry(TrackR, ThumbR, MaxOffset);
+  EffActions := GetEffectiveRowActions(Item.Actions);
+  ComputeRowGeometry(CurY, Item.StatusShape <> ssNone, EffActions, HasScroll, 0,
+    RowR, CheckR, ShapeR, ATextRect, AActionsRect, SlotRects);
+  Result := True;
+end;
+
+procedure THbVirtualList.UpdateScrollBars;
+begin
+  // 屏蔽 Win32 原生非客户区滚动条，完全改由 Paint 自绘 6px 细圆角滚动条。
+  FScrollOffset := EnsureRange(FScrollOffset, 0, GetMaxScrollOffset);
+  if HandleAllocated and ((GetWindowLongPtr(Handle, GWL_STYLE) and WS_VSCROLL) <> 0) then
+    ShowScrollBar(Handle, SB_VERT, False);
 end;
 
 procedure THbVirtualList.ScrollTo(AOffset: Integer);
-var
-  TopOffset, MaxOffset, TotalCount: Integer;
 begin
-  if FPnlBatchBar.Visible then
-    TopOffset := FPnlBatchBar.Height
-  else
-    TopOffset := 0;
-  TotalCount := GetFilteredCount;
-  MaxOffset := Max(0, TotalCount * FRowHeight - (Height - TopOffset));
-  FScrollOffset := EnsureRange(AOffset, 0, MaxOffset);
+  FScrollOffset := EnsureRange(AOffset, 0, GetMaxScrollOffset);
   UpdateScrollBars;
   Invalidate;
 end;
@@ -1409,18 +1626,15 @@ end;
 procedure THbVirtualList.CreateParams(var Params: TCreateParams);
 begin
   inherited CreateParams(Params);
-  Params.Style := Params.Style or WS_VSCROLL;
+  // 不注入 WS_VSCROLL，彻底隐藏 Win32 17px 灰粗滚动条。
+  Params.Style := Params.Style and (not WS_VSCROLL);
 end;
 
 procedure THbVirtualList.WMVScroll(var Message: TWMVScroll);
 var
-  TopOffset, PageH, TotalCount: Integer;
+  PageH, TotalCount: Integer;
 begin
-  if FPnlBatchBar.Visible then
-    TopOffset := FPnlBatchBar.Height
-  else
-    TopOffset := 0;
-  PageH := Max(FRowHeight, Height - TopOffset);
+  PageH := Max(FRowHeight, Height - GetViewportTopOffset);
   TotalCount := GetFilteredCount;
 
   case Message.ScrollCode of
@@ -1449,6 +1663,11 @@ begin
   inherited;
   CancelSummaryHover;
   FHoveredRowIndex := -1;
+  if (not FScrollDragging) and FScrollHovered then
+  begin
+    FScrollHovered := False;
+    Invalidate;
+  end;
 end;
 
 procedure THbVirtualList.AddItem(const AId, AGroupKey, AGroupTitle, ATitle, ASummary1, ASummary2: string;
@@ -1571,14 +1790,51 @@ end;
 
 procedure THbVirtualList.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
-  TopOffset, ClickedIdx, TotalCount: Integer;
+  TopOffset, ClickedIdx, TotalCount, MaxOffset, Travel, DeltaY: Integer;
+  TrackR, ThumbR, HitTrackR: TRect;
+  NewScrollHovered: Boolean;
 begin
   inherited;
-  if FPnlBatchBar.Visible then
-    TopOffset := FPnlBatchBar.Height
-  else
-    TopOffset := 0;
+  if FScrollDragging then
+  begin
+    if GetScrollbarGeometry(TrackR, ThumbR, MaxOffset) and (MaxOffset > 0) then
+    begin
+      Travel := TrackR.Height - ThumbR.Height;
+      if Travel > 0 then
+      begin
+        DeltaY := Y - FScrollDragStartY;
+        ScrollTo(FScrollDragStartOffset + MulDiv(DeltaY, MaxOffset, Travel));
+      end;
+    end
+    else
+    begin
+      FScrollDragging := False;
+      if MouseCapture then
+        MouseCapture := False;
+      Invalidate;
+    end;
+    Exit;
+  end;
 
+  NewScrollHovered := False;
+  if GetScrollbarGeometry(TrackR, ThumbR, MaxOffset) then
+  begin
+    HitTrackR := Rect(TrackR.Left - ScalePixels(4), TrackR.Top, Width, TrackR.Bottom);
+    NewScrollHovered := PtInRect(HitTrackR, Point(X, Y));
+  end;
+  if NewScrollHovered <> FScrollHovered then
+  begin
+    FScrollHovered := NewScrollHovered;
+    Invalidate;
+  end;
+  if FScrollHovered then
+  begin
+    CancelSummaryHover;
+    FHoveredRowIndex := -1;
+    Exit;
+  end;
+
+  TopOffset := GetViewportTopOffset;
   if Y < TopOffset then
   begin
     CancelSummaryHover;
@@ -1604,24 +1860,59 @@ begin
   end;
 end;
 
-procedure THbVirtualList.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var
-  TopOffset, ClickedIdx, ActualIdx, TotalCount: Integer;
-  Item: THbVirtualListItem;
-  ActionWidth, ActionIdx: Integer;
-  ActionList: TList<THbVirtualListAction>;
+procedure THbVirtualList.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   inherited;
-  SetFocus; // Gain keyboard focus
+  if (Button = mbLeft) and FScrollDragging then
+  begin
+    FScrollDragging := False;
+    if MouseCapture then
+      MouseCapture := False;
+    Invalidate;
+  end;
+end;
+
+procedure THbVirtualList.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  TopOffset, ClickedIdx, ActualIdx, TotalCount, StartIdx, RowTopY, MaxOffset, ActionIdx: Integer;
+  Item: THbVirtualListItem;
+  TrackR, ThumbR, HitTrackR, HitThumbR, RowR, CheckR, ShapeR, TextR, ActionsR: TRect;
+  SlotRects: TArray<TRect>;
+  EffActions: TArray<THbVirtualListAction>;
+  HasScroll: Boolean;
+begin
+  inherited;
+  if CanFocus and Showing then
+    SetFocus; // Gain keyboard focus without failing on hidden/unshown owners
 
   if Button <> mbLeft then
     Exit;
 
-  if FPnlBatchBar.Visible then
-    TopOffset := FPnlBatchBar.Height
-  else
-    TopOffset := 0;
+  HasScroll := GetScrollbarGeometry(TrackR, ThumbR, MaxOffset);
+  if HasScroll then
+  begin
+    HitTrackR := Rect(TrackR.Left - ScalePixels(4), TrackR.Top, Width, TrackR.Bottom);
+    if PtInRect(HitTrackR, Point(X, Y)) then
+    begin
+      HitThumbR := Rect(HitTrackR.Left, ThumbR.Top, HitTrackR.Right, ThumbR.Bottom);
+      if PtInRect(HitThumbR, Point(X, Y)) then
+      begin
+        FScrollDragging := True;
+        FScrollDragStartY := Y;
+        FScrollDragStartOffset := FScrollOffset;
+        FScrollHovered := True;
+        MouseCapture := True;
+        Invalidate;
+      end
+      else if Y < ThumbR.Top then
+        ScrollTo(FScrollOffset - Max(FRowHeight, Height - GetViewportTopOffset))
+      else
+        ScrollTo(FScrollOffset + Max(FRowHeight, Height - GetViewportTopOffset));
+      Exit;
+    end;
+  end;
 
+  TopOffset := GetViewportTopOffset;
   if Y < TopOffset then
     Exit;
 
@@ -1640,33 +1931,19 @@ begin
 
     if GetItem(ActualIdx, Item) then
     begin
-      // Check configurable row actions in trailer slot
-      ActionList := FDefaultItemActions;
-      if Length(Item.Actions) > 0 then
+      EffActions := GetEffectiveRowActions(Item.Actions);
+      if Length(EffActions) > 0 then
       begin
-        // Custom per-item actions
-        ActionWidth := Length(Item.Actions) * 75;
-        if X > Width - ActionWidth - 16 then
+        StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
+        RowTopY := TopOffset + 2 - (FScrollOffset mod FRowHeight) + (ClickedIdx - StartIdx) * FRowHeight;
+        ComputeRowGeometry(RowTopY, Item.StatusShape <> ssNone, EffActions, HasScroll, 0,
+          RowR, CheckR, ShapeR, TextR, ActionsR, SlotRects);
+        for ActionIdx := 0 to High(SlotRects) do
         begin
-          ActionIdx := (X - (Width - ActionWidth - 16)) div 75;
-          if (ActionIdx >= 0) and (ActionIdx < Length(Item.Actions)) then
+          if PtInRect(SlotRects[ActionIdx], Point(X, Y)) then
           begin
             if Assigned(FOnItemAction) then
-              FOnItemAction(Self, Item.Id, Item.Actions[ActionIdx].ActionKey);
-            Exit;
-          end;
-        end;
-      end
-      else if ActionList.Count > 0 then
-      begin
-        ActionWidth := ActionList.Count * 75;
-        if X > Width - ActionWidth - 16 then
-        begin
-          ActionIdx := (X - (Width - ActionWidth - 16)) div 75;
-          if (ActionIdx >= 0) and (ActionIdx < ActionList.Count) then
-          begin
-            if Assigned(FOnItemAction) then
-              FOnItemAction(Self, Item.Id, ActionList[ActionIdx].ActionKey);
+              FOnItemAction(Self, Item.Id, EffActions[ActionIdx].ActionKey);
             Exit;
           end;
         end;
@@ -1863,6 +2140,7 @@ type
     CheckRect: TRect;
     ShapeRect: TRect;
     TextRect: TRect;
+    ActionsRect: TRect;
     StatusTone: THbBadgeTone;
     StatusShape: THbStatusShape;
     IsSel: Boolean;
@@ -1871,7 +2149,8 @@ type
     StatusText: string;
     SummaryLine1: string;
     Tags: TArray<string>;
-    CustomActions: TArray<THbVirtualListAction>;
+    EffectiveActions: TArray<THbVirtualListAction>;
+    ActionSlotRects: TArray<TRect>;
   end;
 
 procedure THbVirtualList.Paint;
@@ -1883,17 +2162,19 @@ var
   OldPn: HPEN;
   TopOffset, StartIdx, I, ItemIdx, CurY, TotalCount, VisCount, K: Integer;
   Item: THbVirtualListItem;
-  RowRect, CheckRect, ShapeRect: TRect;
-  HasCheckedItems, IsCtrlFocused, IsDark: Boolean;
-  TagX, TIdx, ActIdx, ActX: Integer;
-  StatusColor: COLORREF;
+  HasCheckedItems, IsCtrlFocused, IsDark, HasScrollbar: Boolean;
+  TagX, TIdx, ActIdx, MaxOffset: Integer;
+  StatusColor, BaseRGB: COLORREF;
   NewCol: TColor;
   BgColor, BorderColor, ToneColor: ARGB;
   Graphics: TGPGraphics;
-  Brush: TGPSolidBrush;
+  Brush, ThumbBrush: TGPSolidBrush;
+  ThumbPath: TGPGraphicsPath;
+  ThumbAlpha: Byte;
   ColInk, ColPrimary, ColSuccess, ColDanger, ColWarning, ColInfo, ColInkMuted: COLORREF;
   StatusStr, TagStr, ActCaption: string;
-  Sz: TSize;
+  Sz, BadgeSz: TSize;
+  TrackR, ThumbR, TitleR, BadgeR, SumR, TagR, SlotR: TRect;
   VisRows: array[0..63] of THbVisRow;
 begin
   inherited;
@@ -1995,6 +2276,7 @@ begin
     end;
 
     // Phase 1: Collect visible rows in a single fast traversal
+    HasScrollbar := GetScrollbarGeometry(TrackR, ThumbR, MaxOffset);
     VisCount := 0;
     StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
     CurY := TopOffset + 2 - (FScrollOffset mod FRowHeight);
@@ -2029,45 +2311,18 @@ begin
         VisRows[VisCount].StatusShape := Item.StatusShape;
         VisRows[VisCount].SummaryLine1 := Item.SummaryLine1;
         VisRows[VisCount].Tags := Item.Tags;
-        VisRows[VisCount].CustomActions := Item.Actions;
+        VisRows[VisCount].EffectiveActions := GetEffectiveRowActions(Item.Actions);
 
         if HasCheckedItems then
           VisRows[VisCount].IsSel := FSelectionManager.IsChecked(ItemScopeKey(Item.Id))
         else
           VisRows[VisCount].IsSel := False;
         VisRows[VisCount].IsFoc := (I = FFocusedIndex);
-        var PadX := ScalePixels(6);
-        var GapY := Max(2, ScalePixels(3));
-        var ChkSz := ScalePixels(15);
-        var ShpSz := ScalePixels(10);
-        var ActReserve: Integer;
-        if Length(Item.Actions) > 0 then
-          ActReserve := Length(Item.Actions) * ScalePixels(78) + ScalePixels(14)
-        else if FDefaultItemActions.Count > 0 then
-          ActReserve := FDefaultItemActions.Count * ScalePixels(78) + ScalePixels(14)
-        else
-          ActReserve := ScalePixels(12);
 
-        RowRect := Rect(PadX, CurY, Width - PadX, CurY + FRowHeight - GapY);
-        VisRows[VisCount].RowRect := RowRect;
-        var RowInnerH := Max(1, RowRect.Height);
-        CheckRect := Rect(RowRect.Left + ScalePixels(10), RowRect.Top + (RowInnerH - ChkSz) div 2,
-                          RowRect.Left + ScalePixels(10) + ChkSz, RowRect.Top + (RowInnerH - ChkSz) div 2 + ChkSz);
-        VisRows[VisCount].CheckRect := CheckRect;
-        if Item.StatusShape <> ssNone then
-        begin
-          ShapeRect := Rect(CheckRect.Right + ScalePixels(8), RowRect.Top + (RowInnerH - ShpSz) div 2,
-                            CheckRect.Right + ScalePixels(8) + ShpSz, RowRect.Top + (RowInnerH - ShpSz) div 2 + ShpSz);
-          VisRows[VisCount].ShapeRect := ShapeRect;
-          VisRows[VisCount].TextRect := Rect(ShapeRect.Right + ScalePixels(10), RowRect.Top + ScalePixels(2),
-                                             Max(ShapeRect.Right + ScalePixels(40), RowRect.Right - ActReserve), RowRect.Bottom - ScalePixels(2));
-        end
-        else
-        begin
-          VisRows[VisCount].ShapeRect := Rect(0, 0, 0, 0);
-          VisRows[VisCount].TextRect := Rect(CheckRect.Right + ScalePixels(10), RowRect.Top + ScalePixels(2),
-                                             Max(CheckRect.Right + ScalePixels(40), RowRect.Right - ActReserve), RowRect.Bottom - ScalePixels(2));
-        end;
+        ComputeRowGeometry(CurY, Item.StatusShape <> ssNone, VisRows[VisCount].EffectiveActions,
+          HasScrollbar, DC, VisRows[VisCount].RowRect, VisRows[VisCount].CheckRect,
+          VisRows[VisCount].ShapeRect, VisRows[VisCount].TextRect, VisRows[VisCount].ActionsRect,
+          VisRows[VisCount].ActionSlotRects);
         Inc(VisCount);
       end;
       Inc(CurY, FRowHeight);
@@ -2257,29 +2512,20 @@ begin
       TagsYOffset := 0;
     end;
 
-    // Phase 5 (Batched): Titles + inline Status Badges (measured per-row, clipped inside TextRect)
+    // Phase 5 (Batched): Titles + inline Status Badges (DT_END_ELLIPSIS clipped strictly inside TextRect)
     var LastBadgeRaw := '';
     var CachedBadgeStr := '';
     var BadgeGap := ScalePixels(8);
     for K := 0 to VisCount - 1 do
     begin
       var ClipR := VisRows[K].TextRect;
+      if ClipR.Right <= ClipR.Left + ScalePixels(4) then
+        Continue;
       var TitleY := VisRows[K].TextRect.Top + TitleYOffset;
-      SelectObject(DC, FHFontBold);
-      SetTextColor(DC, ColInk);
-      ExtTextOutW(DC, ClipR.Left, TitleY, ETO_CLIPPED, @ClipR,
-        PWideChar(VisRows[K].Title), Length(VisRows[K].Title), nil);
-
+      var BadgeW := 0;
+      StatusStr := '';
       if VisRows[K].StatusText <> '' then
       begin
-        GetTextExtentPoint32W(DC, PWideChar(VisRows[K].Title), Length(VisRows[K].Title), Sz);
-        case VisRows[K].StatusTone of
-          btSuccess: StatusColor := ColSuccess;
-          btDanger:  StatusColor := ColDanger;
-          btWarning: StatusColor := ColWarning;
-        else
-          StatusColor := ColPrimary;
-        end;
         if VisRows[K].StatusText = LastBadgeRaw then
           StatusStr := CachedBadgeStr
         else
@@ -2288,29 +2534,65 @@ begin
           CachedBadgeStr := '[' + LastBadgeRaw + ']';
           StatusStr := CachedBadgeStr;
         end;
-        var BadgeX := ClipR.Left + Sz.cx + BadgeGap;
-        if BadgeX < ClipR.Right - ScalePixels(24) then
+        SelectObject(DC, FHFontSmallBold);
+        BadgeSz.cx := 0;
+        GetTextExtentPoint32W(DC, PWideChar(StatusStr), Length(StatusStr), BadgeSz);
+        BadgeW := BadgeSz.cx;
+      end;
+
+      var ShowBadge := (BadgeW > 0) and (ClipR.Width > BadgeW + BadgeGap + ScalePixels(36));
+      var TitleAvailW: Integer;
+      if ShowBadge then
+        TitleAvailW := ClipR.Width - BadgeGap - BadgeW
+      else
+        TitleAvailW := ClipR.Width;
+
+      SelectObject(DC, FHFontBold);
+      SetTextColor(DC, ColInk);
+      TitleR := Rect(ClipR.Left, TitleY, ClipR.Left + TitleAvailW, TitleY + BoldTm.tmHeight + ScalePixels(2));
+      DrawTextW(DC, PWideChar(VisRows[K].Title), Length(VisRows[K].Title), TitleR,
+        DT_LEFT or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+
+      if ShowBadge then
+      begin
+        Sz.cx := 0;
+        GetTextExtentPoint32W(DC, PWideChar(VisRows[K].Title), Length(VisRows[K].Title), Sz);
+        case VisRows[K].StatusTone of
+          btSuccess: StatusColor := ColSuccess;
+          btDanger:  StatusColor := ColDanger;
+          btWarning: StatusColor := ColWarning;
+        else
+          StatusColor := ColPrimary;
+        end;
+        var BadgeX := ClipR.Left + Min(Sz.cx, TitleAvailW) + BadgeGap;
+        BadgeR := Rect(BadgeX, TitleY + Max(0, (BoldTm.tmHeight - SmallTm.tmHeight) div 2),
+          Min(ClipR.Right, BadgeX + BadgeW + ScalePixels(2)), TitleY + BoldTm.tmHeight + ScalePixels(2));
+        if BadgeR.Right > BadgeR.Left then
         begin
           SelectObject(DC, FHFontSmallBold);
           SetTextColor(DC, StatusColor);
-          ExtTextOutW(DC, BadgeX, TitleY + Max(0, (BoldTm.tmHeight - SmallTm.tmHeight) div 2), ETO_CLIPPED, @ClipR,
-            PWideChar(StatusStr), Length(StatusStr), nil);
+          DrawTextW(DC, PWideChar(StatusStr), Length(StatusStr), BadgeR,
+            DT_LEFT or DT_SINGLELINE or DT_NOPREFIX);
         end;
       end;
     end;
 
-    // Phase 6: Secondary text (Summary & Tags with guaranteed non-overlapping DPI vertical spacing)
+    // Phase 6: Secondary text (Summary & Tags truncated cleanly inside TextRect)
     if ShowSummary then
     begin
       SelectObject(DC, FHFontSmall);
       for K := 0 to VisCount - 1 do
       begin
         var ClipR := VisRows[K].TextRect;
+        if ClipR.Right <= ClipR.Left + ScalePixels(4) then
+          Continue;
         if VisRows[K].SummaryLine1 <> '' then
         begin
           SetTextColor(DC, ColInkMuted);
-          ExtTextOutW(DC, ClipR.Left, VisRows[K].TextRect.Top + SummaryYOffset, ETO_CLIPPED, @ClipR,
-            PWideChar(VisRows[K].SummaryLine1), Length(VisRows[K].SummaryLine1), nil);
+          SumR := Rect(ClipR.Left, VisRows[K].TextRect.Top + SummaryYOffset,
+            ClipR.Right, VisRows[K].TextRect.Top + SummaryYOffset + SmallTm.tmHeight + ScalePixels(2));
+          DrawTextW(DC, PWideChar(VisRows[K].SummaryLine1), Length(VisRows[K].SummaryLine1), SumR,
+            DT_LEFT or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
         end;
 
         if ShowTags and (Length(VisRows[K].Tags) > 0) then
@@ -2319,65 +2601,41 @@ begin
           SetTextColor(DC, ColInfo);
           for TIdx := 0 to High(VisRows[K].Tags) do
           begin
-            if TagX > ClipR.Right - ScalePixels(36) then
+            if TagX > ClipR.Right - ScalePixels(28) then
               Break;
             TagStr := '#' + VisRows[K].Tags[TIdx];
-            ExtTextOutW(DC, TagX, VisRows[K].TextRect.Top + TagsYOffset, ETO_CLIPPED, @ClipR,
-              PWideChar(TagStr), Length(TagStr), nil);
+            Sz.cx := 0;
             GetTextExtentPoint32W(DC, PWideChar(TagStr), Length(TagStr), Sz);
+            TagR := Rect(TagX, VisRows[K].TextRect.Top + TagsYOffset,
+              Min(ClipR.Right, TagX + Sz.cx + ScalePixels(2)),
+              VisRows[K].TextRect.Top + TagsYOffset + SmallTm.tmHeight + ScalePixels(2));
+            DrawTextW(DC, PWideChar(TagStr), Length(TagStr), TagR,
+              DT_LEFT or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
             Inc(TagX, Sz.cx + ScalePixels(10));
           end;
         end;
       end;
     end;
 
-    // Phase 7 (Batched): Actions (DPI-scaled horizontal step & vertically centered)
-    var ActStep := ScalePixels(78);
-    var ActRightPad := ScalePixels(8);
-    if FDefaultItemActions.Count > 0 then
-    begin
-      SelectObject(DC, FHFontSmallBold);
-      for ActIdx := 0 to FDefaultItemActions.Count - 1 do
-      begin
-        case FDefaultItemActions[ActIdx].Tone of
-          btDanger:  SetTextColor(DC, ColDanger);
-          btSuccess: SetTextColor(DC, ColSuccess);
-          btWarning: SetTextColor(DC, ColWarning);
-        else
-          SetTextColor(DC, ColPrimary);
-        end;
-        ActCaption := FDefaultItemActions[ActIdx].Caption;
-        for K := 0 to VisCount - 1 do
-        begin
-          if Length(VisRows[K].CustomActions) = 0 then
-          begin
-            ActX := VisRows[K].RowRect.Right - FDefaultItemActions.Count * ActStep - ActRightPad + ActIdx * ActStep;
-            ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (VisRows[K].RowRect.Height - SmallTm.tmHeight) div 2, 0, nil,
-              PWideChar(ActCaption), Length(ActCaption), nil);
-          end;
-        end;
-      end;
-    end;
-
+    // Phase 7: Actions aligned strictly to ComputeRowGeometry slots + custom slot callback
     for K := 0 to VisCount - 1 do
     begin
-      if Length(VisRows[K].CustomActions) > 0 then
+      if Length(VisRows[K].EffectiveActions) > 0 then
       begin
         SelectObject(DC, FHFontSmallBold);
-        ActX := VisRows[K].RowRect.Right - Length(VisRows[K].CustomActions) * ActStep - ActRightPad;
-        for ActIdx := 0 to High(VisRows[K].CustomActions) do
+        for ActIdx := 0 to High(VisRows[K].EffectiveActions) do
         begin
-          case VisRows[K].CustomActions[ActIdx].Tone of
+          case VisRows[K].EffectiveActions[ActIdx].Tone of
             btDanger:  SetTextColor(DC, ColDanger);
             btSuccess: SetTextColor(DC, ColSuccess);
             btWarning: SetTextColor(DC, ColWarning);
           else
             SetTextColor(DC, ColPrimary);
           end;
-          ActCaption := VisRows[K].CustomActions[ActIdx].Caption;
-          ExtTextOutW(DC, ActX, VisRows[K].RowRect.Top + (VisRows[K].RowRect.Height - SmallTm.tmHeight) div 2, 0, nil,
-            PWideChar(ActCaption), Length(ActCaption), nil);
-          Inc(ActX, ActStep);
+          ActCaption := VisRows[K].EffectiveActions[ActIdx].Caption;
+          SlotR := VisRows[K].ActionSlotRects[ActIdx];
+          DrawTextW(DC, PWideChar(ActCaption), Length(ActCaption), SlotR,
+            DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
         end;
       end;
 
@@ -2386,6 +2644,36 @@ begin
         GetItem(VisRows[K].ItemIdx, Item);
         FOnDrawRowSlot(Self, Item, VisRows[K].ItemIdx, VisRows[K].RowRect,
           VisRows[K].IsSel, VisRows[K].IsFoc and IsCtrlFocused);
+      end;
+    end;
+
+    // Phase 8: Self-drawn 6px slim rounded translucent scrollbar (auto-hidden when content fits)
+    if HasScrollbar and (ThumbR.Width > 0) and (ThumbR.Height > 0) then
+    begin
+      BaseRGB := ColorToRGB(AlphaColorToColor(Tokens.InkMuted));
+      if FScrollDragging then
+        ThumbAlpha := 172
+      else if FScrollHovered then
+        ThumbAlpha := 124
+      else
+        ThumbAlpha := 68;
+      Graphics := TGPGraphics.Create(DC);
+      ThumbBrush := nil;
+      ThumbPath := nil;
+      try
+        Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+        Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+        ThumbPath := HbCreateRoundRectPath(
+          MakeRect(Single(ThumbR.Left), Single(ThumbR.Top),
+            Single(ThumbR.Width), Single(ThumbR.Height)),
+          Single(ThumbR.Width) * 0.5);
+        ThumbBrush := TGPSolidBrush.Create(
+          MakeColor(ThumbAlpha, GetRValue(BaseRGB), GetGValue(BaseRGB), GetBValue(BaseRGB)));
+        Graphics.FillPath(ThumbBrush, ThumbPath);
+      finally
+        ThumbPath.Free;
+        ThumbBrush.Free;
+        Graphics.Free;
       end;
     end;
   finally
