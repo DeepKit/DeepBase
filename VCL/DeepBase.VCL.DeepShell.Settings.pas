@@ -37,22 +37,23 @@ type
     FLocalization: IShellLocalizationService;
     FCommands: IShellCommandManager;
     FResetAction: TFunc<ISettingsPageProvider, Boolean>;
-    FList: TListBox;
     FHost: TPanel;
     FButtons: TPanel;
-    FBtnOK: TButton;
-    FBtnApply: TButton;
-    FBtnCancel: TButton;
-    FBtnDefaults: TButton;
+    /// 创建成功的页面，键为 PageId。创建失败的页面不进来（见 FErrorLabel）
     FPages: TDictionary<string, TControl>;
-    FCurrent: TControl;
-    FHeaderIndices: TList<Integer>;
+    /// 最近一次创建失败的提示标签：只提示不缓存，再次点开该页会重试 CreatePage
+    FErrorLabel: TLabel;
+    // 页列表行号 -> Provider 序号；分组标题行为 -1。唯一真相源，列表项不再携带对象数据
+    FItemProviders: TList<Integer>;
     function L(const AKey, ADefault: string): string;
+    function ProviderAt(AItem: Integer): Integer;
     procedure CreateLayout;
     procedure RebuildList;
     procedure ShowProvider(AIndex: Integer);
     procedure DoOK(Sender: TObject);
     procedure DoApply(Sender: TObject);
+    /// 对所有创建成功的页面逐个 Apply（单个失败只汇报，不中断其余页面）
+    procedure ApplyCreatedPages;
     procedure DoCancel(Sender: TObject);
     procedure DoDefaults(Sender: TObject);
     procedure DoListClick(Sender: TObject);
@@ -64,6 +65,14 @@ type
     procedure SetCommands(const ACommands: IShellCommandManager);
     procedure SetResetAction(const AAction: TFunc<ISettingsPageProvider, Boolean>);
     function Run: Boolean;
+  protected
+    // 供回归测试以子类探针读取/点击（私有字段跨单元不可达），不构成宿主 API
+    FList: TListBox;
+    FBtnDefaults: TButton;
+    FBtnApply: TButton;
+    FBtnOK: TButton;
+    FBtnCancel: TButton;
+    FCurrent: TControl;
   end;
 
 implementation
@@ -157,7 +166,7 @@ begin
   BorderStyle := bsSizeable;
   FProviders := TList<ISettingsPageProvider>.Create;
   FPages := TDictionary<string, TControl>.Create;
-  FHeaderIndices := TList<Integer>.Create;
+  FItemProviders := TList<Integer>.Create;
   CreateLayout;
 end;
 
@@ -169,7 +178,7 @@ begin
   FResetAction := nil;
   FreeAndNil(FPages);
   FreeAndNil(FProviders);
-  FreeAndNil(FHeaderIndices);
+  FreeAndNil(FItemProviders);
   inherited;
 end;
 
@@ -265,7 +274,7 @@ begin
   RebuildList;
   LFirst := -1;
   for I := 0 to FList.Items.Count - 1 do
-    if Integer(FList.Items.Objects[I]) >= 0 then
+    if ProviderAt(I) >= 0 then
     begin
       LFirst := I;
       Break;
@@ -273,8 +282,16 @@ begin
   if LFirst >= 0 then
   begin
     FList.ItemIndex := LFirst;
-    ShowProvider(Integer(FList.Items.Objects[LFirst]));
+    ShowProvider(ProviderAt(LFirst));
   end;
+end;
+
+function TDeepShellSettingsForm.ProviderAt(AItem: Integer): Integer;
+begin
+  if (AItem >= 0) and (AItem < FItemProviders.Count) then
+    Result := FItemProviders[AItem]
+  else
+    Result := -1;
 end;
 
 procedure TDeepShellSettingsForm.RebuildList;
@@ -283,7 +300,7 @@ var
   LGroup, LPrevGroup: string;
   LSorted: TList<Integer>;
 begin
-  FHeaderIndices.Clear;
+  FItemProviders.Clear;
 
   LSorted := TList<Integer>.Create;
   try
@@ -310,12 +327,12 @@ begin
         LGroup := FProviders[LSorted[I]].GroupName;
         if (LGroup <> '') and not SameText(LGroup, LPrevGroup) then
         begin
-          FHeaderIndices.Add(FList.Items.Count);
-          FList.Items.AddObject(Format('--- %s ---', [LGroup]), TObject(-1));
+          FItemProviders.Add(-1);
+          FList.Items.Add(Format('--- %s ---', [LGroup]));
           LPrevGroup := LGroup;
         end;
-        FList.Items.AddObject('  ' + FProviders[LSorted[I]].Caption,
-          TObject(LSorted[I]));
+        FItemProviders.Add(LSorted[I]);
+        FList.Items.Add('  ' + FProviders[LSorted[I]].Caption);
       end;
     finally
       FList.Items.EndUpdate;
@@ -329,31 +346,34 @@ procedure TDeepShellSettingsForm.ShowProvider(AIndex: Integer);
 var
   LProvider: ISettingsPageProvider;
   LCtl: TControl;
-  LLabel: TLabel;
 begin
   if (AIndex < 0) or (AIndex >= FProviders.Count) then Exit;
   LProvider := FProviders[AIndex];
   if FCurrent <> nil then
     FCurrent.Visible := False;
+  FCurrent := nil;
   if not FPages.TryGetValue(LProvider.PageId, LCtl) then
   begin
+    // AOwner = FHost：页面可把根控件挂到它上面，再构建需要窗口句柄的子控件（宿主面板已有窗口）。
+    // 创建失败只在页面上报错：不进 FPages（因此不会被 Apply/Cancel），再次点开时重试创建。
+    FreeAndNil(FErrorLabel);
     try
       LCtl := LProvider.CreatePage(FHost);
     except
       on E: Exception do
       begin
-        LLabel := TLabel.Create(FHost);
-        LLabel.Parent := FHost;
-        LLabel.Caption := Format('Failed to create settings page %s: %s',
+        FErrorLabel := TLabel.Create(FHost);
+        FErrorLabel.Caption := Format('Failed to create settings page %s: %s',
           [LProvider.PageId, E.Message]);
-        LCtl := LLabel;
+        LCtl := FErrorLabel;
       end;
     end;
     if LCtl <> nil then
     begin
       LCtl.Parent := FHost;
       LCtl.Align := alClient;
-      FPages.Add(LProvider.PageId, LCtl);
+      if LCtl <> FErrorLabel then
+        FPages.Add(LProvider.PageId, LCtl);
     end;
   end;
   if LCtl <> nil then
@@ -364,52 +384,47 @@ begin
 end;
 
 procedure TDeepShellSettingsForm.DoListClick(Sender: TObject);
-var
-  LIdx, LProvIdx: Integer;
 begin
-  LIdx := FList.ItemIndex;
-  if LIdx < 0 then Exit;
-  LProvIdx := Integer(FList.Items.Objects[LIdx]);
-  if LProvIdx < 0 then Exit;
-  ShowProvider(LProvIdx);
+  if ProviderAt(FList.ItemIndex) < 0 then Exit;
+  ShowProvider(ProviderAt(FList.ItemIndex));
 end;
 
 procedure TDeepShellSettingsForm.DoOK(Sender: TObject);
-var
-  I: Integer;
 begin
-  for I := 0 to FProviders.Count - 1 do
-    try
-      FProviders[I].Apply;
-    except
-      on E: Exception do
-        ShowMessage(Format('Settings page "%s" failed to apply: %s',
-          [FProviders[I].Caption, E.Message]));
-    end;
+  ApplyCreatedPages;
   ModalResult := mrOk;
 end;
 
 procedure TDeepShellSettingsForm.DoApply(Sender: TObject);
-var
-  I: Integer;
 begin
-  for I := 0 to FProviders.Count - 1 do
+  ApplyCreatedPages;
+end;
+
+procedure TDeepShellSettingsForm.ApplyCreatedPages;
+var
+  LProvider: ISettingsPageProvider;
+begin
+  // 页面是点开才创建的：从未创建成功页面的 Provider 没有任何用户改动、字段也未初始化，不能 Apply。
+  for LProvider in FProviders do
+    if FPages.ContainsKey(LProvider.PageId) then
     try
-      FProviders[I].Apply;
+      LProvider.Apply;
     except
       on E: Exception do
         ShowMessage(Format('Settings page "%s" failed to apply: %s',
-          [FProviders[I].Caption, E.Message]));
+          [LProvider.Caption, E.Message]));
     end;
 end;
 
 procedure TDeepShellSettingsForm.DoCancel(Sender: TObject);
 var
-  I: Integer;
+  LProvider: ISettingsPageProvider;
 begin
-  for I := 0 to FProviders.Count - 1 do
+  // 同 Apply：只回滚创建成功的页面
+  for LProvider in FProviders do
+    if FPages.ContainsKey(LProvider.PageId) then
     try
-      FProviders[I].Cancel;
+      LProvider.Cancel;
     except
     end;
   ModalResult := mrCancel;
@@ -420,8 +435,8 @@ var
   LIdx: Integer;
   LProvider: ISettingsPageProvider;
 begin
-  LIdx := FList.ItemIndex;
-  if (LIdx < 0) or (LIdx >= FProviders.Count) then Exit;
+  LIdx := ProviderAt(FList.ItemIndex);
+  if LIdx < 0 then Exit;
   LProvider := FProviders[LIdx];
   // The dialog's Restore Defaults button is per-page (resets only the
   // currently visible settings page). Route through FResetAction so

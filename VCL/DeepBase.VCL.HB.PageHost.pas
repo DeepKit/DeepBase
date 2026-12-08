@@ -203,7 +203,9 @@ begin
       if Slot.Ownership = poCallerOwned then
       begin
         Ctrl.RemoveFreeNotification(Self);
-        if (Owner = nil) or not (csDestroying in Owner.ComponentState) then
+        // 只摘仍停在本宿主里的内容；已被外部挪走（如 Dock 换面时停进中转宿主）的，句柄不能在这里被销毁
+        if (Ctrl.Parent = FContentContainer) and
+          ((Owner = nil) or not (csDestroying in Owner.ComponentState)) then
           Ctrl.Parent := nil;
         Slot.Content := nil;
       end

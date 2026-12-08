@@ -86,6 +86,7 @@ type
     FLastLinkedId: string;
     FLastLinkedTarget: string;
     FLastLinkedKind: THbWaterfallLinkKind;
+    FNavNotifyIds: TStringList;
     procedure OnGetFloatHelper(Sender: TObject; ARow, ACol: Integer; var AValue: Double);
     procedure OnTrailingClickHelper(Sender: TObject);
     procedure OnCommandExecuteHelper(Sender: TObject; const AItem: THbCommandItem);
@@ -97,6 +98,7 @@ type
     procedure OnCustomInputHelper(Sender: TObject; const AInput: string);
     procedure OnActionHelper(Sender: TObject; const AAction: THbChoiceAction);
     procedure OnLinkClickHelper(Sender: TObject; const ACardId: string; AKind: THbWaterfallLinkKind; const ATarget: string);
+    procedure NavSelectCapture(Sender: TObject; const ANodeId: string);
   public
     [Test]
     procedure Test_Waterfall_Facet_Exclude_And_Focus;
@@ -246,9 +248,13 @@ type
     [Test]
     procedure Test_PageControl_CloseHit_Geometry_AccentColor_And_SingleHide;
     [Test]
+    procedure Test_PageControl_PaintCloseCross_TokenAlpha_NoRangeError;
+    [Test]
     procedure Test_SectionHost_SingleFocus_StepMeta_Dpi_And_TabIntoChild;
     [Test]
     procedure Test_NavTree_MiniRailCaption_Footer_And_ThemeSubscription;
+    [Test]
+    procedure Test_NavTree_ClickNotifiesEveryTime_SelectNodeOnlyOnChange;
     [Test]
     procedure Test_Chip_SoftTinted_WCAG_LightAndDark;
     [Test]
@@ -2416,6 +2422,90 @@ begin
 end;
 
 type
+  TExceptionSpy = class
+  public
+    Captured: Exception;
+    procedure Handle(Sender: TObject; E: Exception);
+  end;
+
+procedure TExceptionSpy.Handle(Sender: TObject; E: Exception);
+begin
+  // 只留第一帧：Paint 内首个越界异常即根因，后续多为连锁噪声
+  if Captured = nil then
+    Captured := E;
+end;
+
+procedure TTestHbSuite.Test_PageControl_PaintCloseCross_TokenAlpha_NoRangeError;
+var
+  Form: TForm;
+  PC: THbPageControl;
+  Spy: TExceptionSpy;
+  SavedHandler: TExceptionEvent;
+  Bmp: TBitmap;
+  DC: HDC;
+  R: TRect;
+  X, Y, C, BestDist, Dist: Integer;
+  ExpectR, ExpectG, ExpectB: Integer;
+begin
+  // 回归：关闭叉颜色曾借道 TColor 接收令牌色。令牌是 alpha=FF 的 TAlphaColor(Cardinal)，
+  // 超出 TColor 值域：{$R+} 下 Paint 中途抛 ERangeError（绘制中止并弹全局异常框，
+  // 异常框在关闭流程中阻塞主窗体），{$R-} 下负值被 VCL 当作系统色索引而画错叉色。
+  Form := TForm.CreateNew(nil);
+  Spy := TExceptionSpy.Create;
+  Bmp := TBitmap.Create;
+  SavedHandler := Application.OnException;
+  try
+    Form.SetBounds(0, 0, 680, 120);
+    PC := THbPageControl.Create(Form);
+    PC.Parent := Form;
+    PC.Align := alTop;
+    PC.TabStyle := tsChrome;
+    PC.AddTab('t0', 'Tab Zero', 0, True);
+    PC.AddTab('t1', 'Tab One', 0, True);
+    PC.ActiveTabIndex := 0;
+
+    // 必须真实上屏重绘：隐藏窗口的 Repaint 不产生 WM_PAINT，叉形绘制路径不会执行
+    Application.OnException := Spy.Handle;
+    Form.Show;
+    Application.ProcessMessages;
+    PC.Repaint;
+
+    if Spy.Captured <> nil then
+      Assert.Fail('THbPageControl.Paint raised ' + Spy.Captured.ClassName + ': ' + Spy.Captured.Message);
+
+    // 非活动页签的叉色必须是 InkMuted 令牌色（抗锯齿细线取闭合叉内最近像素）
+    R := PC.GetCloseButtonRect(1);
+    Assert.IsFalse(R.IsEmpty, 'Closable tab must expose a close rect');
+    Bmp.SetSize(PC.Width, PC.Height);
+    DC := GetDC(PC.Handle);
+    try
+      Assert.IsTrue(BitBlt(Bmp.Canvas.Handle, 0, 0, PC.Width, PC.Height, DC, 0, 0, SRCCOPY));
+    finally
+      ReleaseDC(PC.Handle, DC);
+    end;
+    ExpectR := (THbTheme.Tokens.InkMuted shr 16) and $FF;
+    ExpectG := (THbTheme.Tokens.InkMuted shr 8) and $FF;
+    ExpectB := THbTheme.Tokens.InkMuted and $FF;
+    BestDist := MaxInt;
+    for Y := R.Top to R.Bottom - 1 do
+      for X := R.Left to R.Right - 1 do
+      begin
+        C := ColorToRGB(Bmp.Canvas.Pixels[X, Y]);
+        Dist := Abs(GetRValue(C) - ExpectR) + Abs(GetGValue(C) - ExpectG) + Abs(GetBValue(C) - ExpectB);
+        if Dist < BestDist then
+          BestDist := Dist;
+      end;
+    // 1.4px 抗锯齿笔画中心像素覆盖率不满，留 3 通道合计 200 的余量；错误色（黑/系统色）距离 ≥ 300
+    Assert.IsTrue(BestDist <= 200, Format('Close cross must use InkMuted token (nearest channel-sum distance=%d)', [BestDist]));
+  finally
+    Application.OnException := SavedHandler;
+    Bmp.Free;
+    Spy.Free;
+    Form.Free;
+  end;
+end;
+
+type
   THbSectionHostCracker = class(THbSectionHost);
 
 procedure TTestHbSuite.Test_SectionHost_SingleFocus_StepMeta_Dpi_And_TabIntoChild;
@@ -2543,6 +2633,61 @@ begin
     THbTheme.BroadcastChange;
   finally
     THbTheme.ApplyTheme(OrigTheme);
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbSuite.NavSelectCapture(Sender: TObject; const ANodeId: string);
+begin
+  FNavNotifyIds.Add(ANodeId);
+end;
+
+procedure TTestHbSuite.Test_NavTree_ClickNotifiesEveryTime_SelectNodeOnlyOnChange;
+var
+  Form: TForm;
+  Nav: THbNavTree;
+  RItem, RFooter: TRect;
+begin
+  // 页脚"设置"是动作型入口：对话框关掉以后节点仍是选中态，再点一次必须再次触发 OnNodeSelect，
+  // 否则设置对话框关掉后打不开。程序化 SelectNode 只同步选中项，保持"仅变化时通知"。
+  Form := TForm.CreateNew(nil);
+  FNavNotifyIds := TStringList.Create;
+  try
+    Form.SetBounds(0, 0, 320, 480);
+    Nav := THbNavTree.Create(Form);
+    Nav.Parent := Form;
+    Nav.Align := alLeft;
+    Nav.AddItem('home', 'Home Workspace');
+    Nav.AddFooterItem('settings', 'Settings', '', '');
+    Nav.OnNodeSelect := NavSelectCapture;
+    Form.HandleNeeded;
+    Nav.HandleNeeded;
+
+    RItem := Nav.GetItemRect(0);
+    RFooter := Nav.GetItemRect(1);
+    Assert.IsFalse(RItem.IsEmpty, 'item rect must be laid out');
+    Assert.IsFalse(RFooter.IsEmpty, 'footer rect must be laid out');
+
+    THbNavTreeCracker(Nav).MouseDown(mbLeft, [], RFooter.CenterPoint.X, RFooter.CenterPoint.Y);
+    Assert.AreEqual(1, FNavNotifyIds.Count, 'First click on the footer node notifies once');
+    Assert.AreEqual('settings', FNavNotifyIds[0]);
+
+    THbNavTreeCracker(Nav).MouseDown(mbLeft, [], RFooter.CenterPoint.X, RFooter.CenterPoint.Y);
+    Assert.AreEqual(2, FNavNotifyIds.Count, 'Re-clicking the still-selected footer node must notify again');
+    Assert.AreEqual('settings', FNavNotifyIds[1]);
+
+    Nav.SelectNode('settings');
+    Assert.AreEqual(2, FNavNotifyIds.Count, 'Programmatic SelectNode of the selected id must not notify');
+    Nav.SelectNode('home');
+    Assert.AreEqual(3, FNavNotifyIds.Count, 'Programmatic SelectNode of another id notifies once');
+    Assert.AreEqual('home', FNavNotifyIds[2]);
+
+    THbNavTreeCracker(Nav).MouseDown(mbLeft, [], RItem.CenterPoint.X, RItem.CenterPoint.Y);
+    Assert.AreEqual(4, FNavNotifyIds.Count, 'Re-clicking the selected regular node notifies again');
+    Assert.AreEqual('home', FNavNotifyIds[3]);
+  finally
+    FNavNotifyIds.Free;
+    FNavNotifyIds := nil;
     Form.Free;
   end;
 end;

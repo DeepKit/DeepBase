@@ -108,6 +108,12 @@ type
   end;
 
   /// <summary>
+  /// THbDockStagingHost: DockSite 内部的隐藏中转宿主。换面期间面板临时停在这里，
+  /// 让面板（连同整棵后代 HWND 树）始终有真实父窗口，不必被 VCL 销毁重建。
+  /// </summary>
+  THbDockStagingHost = class(THbCustomControl);
+
+  /// <summary>
   /// THbDockSite: Model-driven dock container composing THbDockLayoutModel,
   /// THbSplitter, THbPageViewHost, interactive split depth cap, and guide overlay.
   /// </summary>
@@ -118,6 +124,7 @@ type
     FPanels: TList<THbDockPanel>;
     FVisualRoot: TWinControl;
     FVisualOwner: TComponent;
+    FStagingHost: THbDockStagingHost;
     FGuideOverlay: THbDockGuideOverlay;
     FActiveGuideZone: THbDockGuideZone;
     FMaxInteractiveSplitDepth: Integer;
@@ -132,6 +139,7 @@ type
     procedure SetMaxInteractiveSplitDepth(Value: Integer);
     procedure SetHideSinglePanelHeader(Value: Boolean);
     procedure RefreshPanelHeaderLayouts;
+    function StagingHost: THbDockStagingHost;
     procedure DetachDockedPanelsToHiddenStaging;
     function BuildControlForNode(ANode: THbDockNode; AParentCtrl: TWinControl): TWinControl;
     procedure HandleHostPageChange(Sender: TObject; const ANewTabId: string; APageIndex: Integer);
@@ -181,6 +189,8 @@ type
   /// <summary>
   /// THbDockPanel: Individual dockable/floatable panel with vector header bar,
   /// strict Owner <> Parent lifecycle isolation, and Fault Async Circuit Breaker.
+  /// 句柄稳定：面板窗口一生只创建一次，停靠、撕离、回停、换面都只做一次 Win32 换父，
+  /// 后代 HWND（含别的进程挂在下面的浏览器宿主窗口）全程存活。
   /// </summary>
   THbDockPanel = class(THbCustomControl)
   private
@@ -211,6 +221,7 @@ type
     FDragStartScreenPt: TPoint;
     FInFaultCircuitBreaker: Boolean;
     FCircuitTripped: Boolean;
+    FReparenting: Boolean;
     FLastFaultStep: string;
     FLastFaultMessage: string;
     FOnClosing: THbDockPanelClosingEvent;
@@ -233,6 +244,9 @@ type
     procedure Render; override;
     procedure UpdateDpiMetrics(ANewPPI: Integer); override;
     procedure ThemeChanged; override;
+    procedure DestroyHandle; override;
+    procedure SetParent(AParent: TWinControl); override;
+    procedure CMRecreateWnd(var Message: TMessage); message CM_RECREATEWND;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -579,6 +593,7 @@ begin
   FPanels := TList<THbDockPanel>.Create;
   FVisualOwner := TComponent.Create(nil);
   FVisualRoot := nil;
+  FStagingHost := nil;
   FGuideOverlay := nil;
   FActiveGuideZone := dgzNone;
   FMaxInteractiveSplitDepth := 2;
@@ -713,6 +728,18 @@ begin
   Result := CurDepth < FMaxInteractiveSplitDepth;
 end;
 
+function THbDockSite.StagingHost: THbDockStagingHost;
+begin
+  if FStagingHost = nil then
+  begin
+    FStagingHost := THbDockStagingHost.Create(Self);
+    FStagingHost.Parent := Self;
+    FStagingHost.Align := alClient;
+    FStagingHost.Visible := False;
+  end;
+  Result := FStagingHost;
+end;
+
 procedure THbDockSite.DetachDockedPanelsToHiddenStaging;
 var
   I: Integer;
@@ -724,7 +751,7 @@ begin
     if (P <> nil) and (not P.IsFloating) then
     begin
       P.Visible := False;
-      P.Parent := nil;
+      P.Parent := StagingHost;
     end;
   end;
 end;
@@ -904,7 +931,12 @@ begin
 
   APanel.NotifyBeforeReparent(EffPos);
   if APanel.IsFloating then
+  begin
+    // 先停进中转宿主再放开浮动窗：面板句柄全程保活，随后由 RebuildFromModel 摆进新宿主
+    APanel.Visible := False;
+    APanel.Parent := StagingHost;
     APanel.ReleaseFloatFormWithoutClosingPanel;
+  end;
 
   if not FPanels.Contains(APanel) then
   begin
@@ -1102,6 +1134,7 @@ begin
   FPressedBtn := -1;
   FInFaultCircuitBreaker := False;
   FCircuitTripped := False;
+  FReparenting := False;
   UpdateHeaderRects;
 end;
 
@@ -1127,6 +1160,44 @@ begin
   FSubscriptions := nil;
   FAliveToken := nil;
   inherited Destroy;
+end;
+
+procedure THbDockPanel.DestroyHandle;
+begin
+  // 换父期间不销毁：VCL 的 DestroyHandle 会连带销毁全部后代 HWND，外进程子窗口一去不回
+  if FReparenting then
+    Exit;
+  inherited;
+end;
+
+procedure THbDockPanel.SetParent(AParent: TWinControl);
+begin
+  // 无句柄可保、目标无父、原地不动、自身正在释放：走 VCL 常规路径
+  if not HandleAllocated or (AParent = nil) or (AParent = Parent) or
+    (csDestroying in ComponentState) then
+  begin
+    inherited;
+    Exit;
+  end;
+
+  FReparenting := True;
+  try
+    // VCL 先从旧父摘除（DestroyHandle 已被挡下），再插入新父；它以为句柄重建过
+    inherited;
+  finally
+    FReparenting := False;
+  end;
+  // Win32 层窗口其实还挂在旧父下，这里补一次真正的换父
+  Winapi.Windows.SetParent(WindowHandle, AParent.Handle);
+  UpdateBounds;
+end;
+
+procedure THbDockPanel.CMRecreateWnd(var Message: TMessage);
+begin
+  // 面板窗口终身不重建：句柄已存在时忽略重建请求（祖先、主题、父属性连带触发都不例外）
+  if HandleAllocated then
+    Exit;
+  inherited;
 end;
 
 procedure THbDockPanel.Notification(AComponent: TComponent; Operation: TOperation);

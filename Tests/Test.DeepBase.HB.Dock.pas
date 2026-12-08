@@ -126,6 +126,8 @@ type
     procedure Test_DockSite_ReorderTabInGroup_And_HeaderDragGuideZone;
     [Test]
     procedure Test_DockSite_HideSinglePanelHeader_DefaultToggleSplitAndFloat;
+    [Test]
+    procedure Test_DockPanel_TearOff_DockBack_PreserveDescendantHwnd;
   end;
 
 implementation
@@ -1230,6 +1232,60 @@ begin
   finally
     HostForm.Free;
     Content.Free;
+  end;
+end;
+
+/// 撕离/回停只允许挪窗口，不允许重建后代句柄：嵌入的外部进程子窗口（Worker 宿主）
+/// 挂在后代 HWND 下，父句柄一重建它们就被系统连带销毁，浏览器当场消失。
+procedure TTestHbDockSiteAndLifecycle.Test_DockPanel_TearOff_DockBack_PreserveDescendantHwnd;
+var
+  HostForm: TForm;
+  Site: THbDockSite;
+  Panel: THbDockPanel;
+  Child, GrandChild: TPanel;
+  ChildWnd, GrandWnd: HWND;
+begin
+  THbTheme.Initialize;
+  HostForm := TForm.CreateNew(nil);
+  try
+    HostForm.SetBounds(100, 100, 800, 500);
+    Site := THbDockSite.Create(HostForm);
+    Site.Parent := HostForm;
+    Site.Align := alClient;
+    Panel := THbDockPanel.Create(Site);
+    Panel.InstanceId := 'hwnd_panel';
+    Panel.Title := 'HwndKeeper';
+    Site.DockPanel(Panel, dpLeft, '', 0.35);
+    Child := TPanel.Create(Panel);
+    Child.Parent := Panel;
+    Child.Align := alClient;
+    GrandChild := TPanel.Create(Child);
+    GrandChild.Parent := Child;
+    ChildWnd := Child.Handle;
+    GrandWnd := GrandChild.Handle;
+
+    // 换面（RebuildFromModel）是撕离/回停的共同路径，先单独钉住它不重建后代句柄
+    Site.RebuildFromModel;
+    Assert.AreEqual<NativeUInt>(NativeUInt(ChildWnd), NativeUInt(Child.Handle),
+      'RebuildFromModel recreated the child HWND');
+    Assert.AreEqual<NativeUInt>(NativeUInt(GrandWnd), NativeUInt(GrandChild.Handle),
+      'RebuildFromModel recreated the grandchild HWND');
+
+    Panel.TearOffToFloat;
+    Assert.IsTrue(Panel.IsFloating, 'tear-off should float');
+    Assert.AreEqual<NativeUInt>(NativeUInt(ChildWnd), NativeUInt(Child.Handle),
+      'TearOffToFloat recreated the child HWND');
+    Assert.AreEqual<NativeUInt>(NativeUInt(GrandWnd), NativeUInt(GrandChild.Handle),
+      'TearOffToFloat recreated the grandchild HWND');
+
+    Panel.DockBackTo(Site, dpLeft);
+    Assert.IsFalse(Panel.IsFloating, 'dock back should re-dock');
+    Assert.AreEqual<NativeUInt>(NativeUInt(ChildWnd), NativeUInt(Child.Handle),
+      'DockBackTo recreated the child HWND');
+    Assert.AreEqual<NativeUInt>(NativeUInt(GrandWnd), NativeUInt(GrandChild.Handle),
+      'DockBackTo recreated the grandchild HWND');
+  finally
+    HostForm.Free;
   end;
 end;
 

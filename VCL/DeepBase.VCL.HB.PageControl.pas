@@ -563,11 +563,32 @@ var
   StrFmtCenter: TGPStringFormat;
   I, EffCount: Integer;
   TabRect, OFRect: TRect;
+  TabRects, CloseRects: TArray<TRect>;
   RTab: TGPRectF;
   IsActive: Boolean;
   OFTitle: string;
 begin
   Tokens := THbTheme.Tokens;
+
+  // Pre-compute all tab/close/overflow geometry BEFORE creating TGPGraphics on Canvas.Handle:
+  // calling GDI Canvas.Font / Canvas.TextWidth while a GDI+ Graphics owns the HDC causes
+  // corrupt text width measurements and misaligned tab/accent rectangles.
+  EffCount := GetEffectiveVisibleCount;
+  SetLength(TabRects, EffCount);
+  SetLength(CloseRects, EffCount);
+  for I := 0 to EffCount - 1 do
+  begin
+    TabRects[I] := GetTabRect(I);
+    if IsTabCloseVisible(I) then
+      CloseRects[I] := GetCloseButtonRect(I)
+    else
+      CloseRects[I] := TRect.Empty;
+  end;
+  if HasOverflow then
+    OFRect := GetOverflowRect
+  else
+    OFRect := TRect.Empty;
+
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -595,11 +616,12 @@ begin
       try
         StrFmtCenter.SetAlignment(StringAlignmentCenter);
         StrFmtCenter.SetLineAlignment(StringAlignmentCenter);
+        StrFmtCenter.SetFormatFlags(StringFormatFlagsNoWrap);
+        StrFmtCenter.SetTrimming(StringTrimmingEllipsisCharacter);
 
-        EffCount := GetEffectiveVisibleCount;
         for I := 0 to EffCount - 1 do
         begin
-          TabRect := GetTabRect(I);
+          TabRect := TabRects[I];
           RTab := MakeRect(Single(TabRect.Left), Single(TabRect.Top), Single(TabRect.Width), Single(TabRect.Height));
           IsActive := (I = FActiveTabIndex);
 
@@ -654,11 +676,21 @@ begin
             if not IsActive then
             begin
               var AByte: Byte := (AccArgb shr 24) and $FF;
-              AByte := Byte((Integer(AByte) * 40) div 100);
+              AByte := Byte((Integer(AByte) * 60) div 100);
               AccArgb := (AccArgb and $00FFFFFF) or (TAlphaColor(AByte) shl 24);
             end;
+            var AccTop: Single := RTab.Y;
+            if FTabStyle = tsCard then
+            begin
+              if IsActive then
+                AccTop := RTab.Y + 2.0
+              else
+                AccTop := RTab.Y + 4.0;
+            end
+            else if (FTabStyle = tsChrome) and IsActive then
+              AccTop := RTab.Y + 2.0;
             Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(AccArgb),
-              MakeRect(RTab.X + ScaleDIP(4.0), RTab.Y, Max(ScaleDIP(4.0), RTab.Width - ScaleDIP(8.0)), ScaleDIP(2.5)));
+              MakeRect(RTab.X + ScaleDIP(4.0), AccTop, Max(ScaleDIP(4.0), RTab.Width - ScaleDIP(8.0)), ScaleDIP(2.5)));
           end;
 
           // Draw Dynamic Badge Count & Close Button Slots
@@ -724,7 +756,7 @@ begin
           // Draw Vector Close ('x') Button
           if CloseVisible then
           begin
-            var CR := GetCloseButtonRect(I);
+            var CR := CloseRects[I];
             var CRF := MakeRect(Single(CR.Left), Single(CR.Top), Single(CR.Width), Single(CR.Height));
             if I = FCloseHoverIndex then
             begin
@@ -735,7 +767,8 @@ begin
                 HoverBg.Free;
               end;
             end;
-            var CrossColor: TColor;
+            // 令牌是 alpha=FF 的 TAlphaColor；经 TColor 中转会在 {$R+} 下越界（ERangeError 中止 Paint）
+            var CrossColor: TAlphaColor;
             if IsActive and (FTabStyle = tsSegmented) then
               CrossColor := Tokens.OnPrimary
             else if I = FCloseHoverIndex then
@@ -760,7 +793,6 @@ begin
         // Draw Overflow Tab if configured
         if HasOverflow then
         begin
-          OFRect := GetOverflowRect;
           RTab := MakeRect(Single(OFRect.Left), Single(OFRect.Top), Single(OFRect.Width), Single(OFRect.Height));
           IsActive := (FActiveTabIndex >= EffCount);
 

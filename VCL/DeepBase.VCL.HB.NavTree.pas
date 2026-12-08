@@ -88,6 +88,7 @@ type
     function GetItemRect(Index: Integer): TRect;
     function GetFooterDividerY: Integer;
     procedure SelectNode(const AId: string);
+    procedure ActivateNode(const AId: string);
     procedure ToggleRail;
 
     property Items: TList<THbNavItemData> read FItems;
@@ -286,13 +287,22 @@ end;
 
 procedure THbNavTree.SelectNode(const AId: string);
 begin
+  // 只同步选中项：没变化就不通知，供程序化恢复选中态使用。
+  if FSelectedId <> AId then
+    ActivateNode(AId);
+end;
+
+procedure THbNavTree.ActivateNode(const AId: string);
+begin
+  // 用户点击每次都通知：页脚"设置"这类动作型入口没有"目的地"，对话框关掉后节点仍是选中态，
+  // 再点一次必须能再次触发，否则设置只打得开一次。
   if FSelectedId <> AId then
   begin
     FSelectedId := AId;
     Invalidate;
-    if Assigned(FOnNodeSelect) then
-      FOnNodeSelect(Self, FSelectedId);
   end;
+  if Assigned(FOnNodeSelect) then
+    FOnNodeSelect(Self, AId);
 end;
 
 procedure THbNavTree.ToggleRail;
@@ -436,7 +446,7 @@ begin
     if (Idx >= 0) and (Idx < FItems.Count) then
     begin
       if (FItems[Idx].Kind = nnItem) and (FItems[Idx].Id <> '') then
-        SelectNode(FItems[Idx].Id);
+        ActivateNode(FItems[Idx].Id);
     end;
   end;
 end;
