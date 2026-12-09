@@ -29,6 +29,7 @@ uses
   DeepBase.HB.Tray.Types,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Floating,
+  DeepBase.VCL.HB.PageControl,
   DeepBase.VCL.HB.Dock,
   DeepBase.VCL.HB.Tray,
   DeepBase.VCL.HB.TrayFlyout,
@@ -90,6 +91,8 @@ type
     procedure Test_Limits_And_BadJson_RejectedSafely;
     [Test]
     procedure Test_DisplayStateManager_ftLayoutJson_And_PiiGuard;
+    [Test]
+    procedure Test_CollapseToSingleGroup_KeepsTreeOrder_And_InstanceIdsInJson;
   end;
 
   [TestFixture]
@@ -128,9 +131,44 @@ type
     procedure Test_DockSite_HideSinglePanelHeader_DefaultToggleSplitAndFloat;
     [Test]
     procedure Test_DockPanel_TearOff_DockBack_PreserveDescendantHwnd;
+    [Test]
+    procedure Test_DockSite_TabDrag_Split_Reorder_And_FloatOut;
+    [Test]
+    procedure Test_DockSite_TabDragSplit_And_FloatDragBack_PreserveDescendantHwnd;
+    [Test]
+    procedure Test_DockSite_FloatMove_OutsideSite_StaysFloating;
+    [Test]
+    procedure Test_DockSite_SplitPanel_Command_FourDirections_AndLimits;
+    [Test]
+    procedure Test_DockSite_LayoutJson_RoundTrip_RestoresTreeRatioTabsAndFloat;
+    [Test]
+    procedure Test_DockSite_LayoutJson_UnknownDropped_NewPanelsKeptVisible;
+    [Test]
+    procedure Test_DockSite_TabClose_Click_DefersDestructionOutOfTabBarHandler;
+    [Test]
+    procedure Test_PageControl_TabDrag_Events_Threshold_And_Cancel;
+    [Test]
+    procedure Test_PageControl_TabDrag_RealButtonUpMessage_Drops_Not_Cancels;
+    [Test]
+    procedure Test_DockSite_TabDrag_RealMessages_Reorder_Tab;
+    [Test]
+    procedure Test_DockSite_ResetLayout_DocksFloatsBack_AndClearsSplits;
+    [Test]
+    procedure Test_DockSite_TabStripDrop_InsertMarker_And_FloatJoinsTabBar;
   end;
 
 implementation
+
+{
+  CreateNew 默认 Position = poDefaultPosOnly：系统会把窗口层叠摆放，SetBounds 的坐标根本不生效。
+  停靠测试全部依赖确定的屏幕几何，所以统一用 poDesigned 。
+}
+function NewHostForm(ALeft, ATop, AWidth, AHeight: Integer): TCustomForm;
+begin
+  Result := TForm.CreateNew(nil);
+  TForm(Result).Position := poDesigned;
+  Result.SetBounds(ALeft, ATop, AWidth, AHeight);
+end;
 
 function MakeMon(const AId: string; const ABounds, AWork: TRect;
   ADPI: Integer; APrimary: Boolean): THbMonitorWorkareaInfo;
@@ -740,6 +778,51 @@ end;
 
 { TTestHbFloatingAndMonitorGuard }
 
+procedure TTestHbDockLayoutModel.Test_CollapseToSingleGroup_KeepsTreeOrder_And_InstanceIdsInJson;
+var
+  Model: THbDockLayoutModel;
+  Grp: THbDockTabGroupNode;
+  Flt: THbDockFloatNode;
+  Ids: TArray<string>;
+  Err: string;
+begin
+  Model := THbDockLayoutModel.Create;
+  try
+    Assert.IsTrue(Model.Dock('a', dpCenterTab));
+    Assert.IsTrue(Model.Dock('b', dpRight, 'a', 0.4));
+    Assert.IsTrue(Model.Dock('c', dpBottom, 'b'));
+    Assert.IsTrue(Model.Float('f', MakePlacement('MON1', 100, 100, 420, 320, 96)));
+
+    // 导出的 JSON 能原样读回实例号：树的阅读顺序在前，悬浮节点在后
+    Ids := THbDockLayoutModel.InstanceIdsInJson(Model.ExportToJson);
+    Assert.AreEqual<Integer>(4, Length(Ids), 'every instance in the layout must be reported');
+    Assert.AreEqual<string>('a', Ids[0]);
+    Assert.AreEqual<string>('b', Ids[1]);
+    Assert.AreEqual<string>('c', Ids[2]);
+    Assert.AreEqual<string>('f', Ids[3]);
+    SetLength(Ids, 0);
+    Ids := THbDockLayoutModel.InstanceIdsInJson('not json at all');
+    Assert.AreEqual<Integer>(0, Length(Ids), 'a broken payload must report no instances instead of raising');
+
+    Assert.IsTrue(Model.CollapseToSingleGroup, 'collapsing a split tree must report success');
+    Assert.IsTrue(Model.Root is THbDockTabGroupNode, 'all splits must be gone');
+    Grp := Model.FindFirstGroup;
+    Assert.IsNotNull(Grp);
+    Assert.AreEqual<Integer>(3, Grp.InstanceIds.Count, 'every docked instance must land in the first group');
+    Assert.AreEqual<string>('a', Grp.InstanceIds[0], 'tree reading order must be kept');
+    Assert.AreEqual<string>('a', Grp.ActiveInstanceId, 'the first group must keep its active tab');
+    Assert.AreEqual<string>('b', Grp.InstanceIds[1]);
+    Assert.AreEqual<string>('c', Grp.InstanceIds[2]);
+    Assert.IsTrue(Model.FindFloatByInstance('f', Flt), 'floating nodes must not be touched');
+    Assert.IsTrue(Model.ValidateTree(Err), Err);
+    Model.CollapseToSingleGroup;
+    Assert.AreEqual<Integer>(3, Grp.InstanceIds.Count, 'collapsing an already flat tree must be a harmless no-op');
+    Assert.IsTrue(Model.ValidateTree(Err), Err);
+  finally
+    Model.Free;
+  end;
+end;
+
 procedure TTestHbFloatingAndMonitorGuard.Test_FloatingOptions_PercentToAlpha_And_CapacityPolicies;
 var
   Opts: THbFloatingOptions;
@@ -901,6 +984,29 @@ end;
 type
   THbFloatingFormCracker = class(THbFloatingForm);
   THbDockPanelCracker = class(THbDockPanel);
+
+  THbPageControlCracker = class(THbPageControl);
+
+  TRemovalTracker = class(TComponent)
+  public
+    Removed: Boolean;
+    procedure Watch(AComponent: TComponent);
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  end;
+
+  TChangeCounter = class
+  public
+    Count: Integer;
+    procedure Changed(Sender: TObject);
+  end;
+
+  TTabDragRecorder = class
+  public
+    Phases: string;
+    LastIndex: Integer;
+    LastPt: TPoint;
+    procedure Drag(Sender: TObject; ATabIndex: Integer; APhase: THbTabDragPhase; const AScreenPt: TPoint);
+  end;
 
   TFloatCloseTracker = class
   public
@@ -1124,13 +1230,12 @@ end;
 
 procedure TTestHbDockSiteAndLifecycle.Test_DockSite_ModelDriven_SplitDepth2_GuideOverlay_HitTest;
 var
-  HostForm: TForm;
+  HostForm: TCustomForm;
   Site: THbDockSite;
   P1, P2, P3, P4, PBlocked: THbDockPanel;
 begin
   THbTheme.Initialize;
-  HostForm := TForm.CreateNew(nil);
-  HostForm.SetBounds(100, 100, 900, 600);
+  HostForm := NewHostForm(100, 100, 900, 600);
   try
     Site := THbDockSite.Create(HostForm);
     Site.Parent := HostForm;
@@ -1180,15 +1285,14 @@ end;
 
 procedure TTestHbDockSiteAndLifecycle.Test_DockPanel_TearOff_DockBack_SiteFree_NoEInvalidPointer;
 var
-  HostForm: TForm;
+  HostForm: TCustomForm;
   Site: THbDockSite;
   Panel: THbDockPanel;
   Content: TMockDockContent;
   OriginalPtr: Pointer;
 begin
   THbTheme.Initialize;
-  HostForm := TForm.CreateNew(nil);
-  HostForm.SetBounds(100, 100, 800, 500);
+  HostForm := NewHostForm(100, 100, 800, 500);
   Site := THbDockSite.Create(HostForm);
   Site.Parent := HostForm;
   Site.Align := alClient;
@@ -1237,18 +1341,46 @@ end;
 
 /// 撕离/回停只允许挪窗口，不允许重建后代句柄：嵌入的外部进程子窗口（Worker 宿主）
 /// 挂在后代 HWND 下，父句柄一重建它们就被系统连带销毁，浏览器当场消失。
+
+procedure TRemovalTracker.Watch(AComponent: TComponent);
+begin
+  AComponent.FreeNotification(Self);
+end;
+
+procedure TRemovalTracker.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited;
+  if Operation = opRemove then
+    Removed := True;
+end;
+
+procedure TChangeCounter.Changed(Sender: TObject);
+begin
+  Inc(Count);
+end;
+
+procedure TTabDragRecorder.Drag(Sender: TObject; ATabIndex: Integer; APhase: THbTabDragPhase;
+  const AScreenPt: TPoint);
+const
+  PhaseNames: array[THbTabDragPhase] of string = ('Press', 'Begin', 'Move', 'Drop', 'Cancel');
+begin
+  if Phases <> '' then
+    Phases := Phases + ',';
+  Phases := Phases + PhaseNames[APhase];
+  LastIndex := ATabIndex;
+  LastPt := AScreenPt;
+end;
 procedure TTestHbDockSiteAndLifecycle.Test_DockPanel_TearOff_DockBack_PreserveDescendantHwnd;
 var
-  HostForm: TForm;
+  HostForm: TCustomForm;
   Site: THbDockSite;
   Panel: THbDockPanel;
   Child, GrandChild: TPanel;
   ChildWnd, GrandWnd: HWND;
 begin
   THbTheme.Initialize;
-  HostForm := TForm.CreateNew(nil);
+  HostForm := NewHostForm(100, 100, 800, 500);
   try
-    HostForm.SetBounds(100, 100, 800, 500);
     Site := THbDockSite.Create(HostForm);
     Site.Parent := HostForm;
     Site.Align := alClient;
@@ -1329,7 +1461,7 @@ end;
 
 procedure TTestHbDockSiteAndLifecycle.Test_DockPanel_FaultCircuitBreaker_ForceQueue;
 var
-  HostForm: TForm;
+  HostForm: TCustomForm;
   Site: THbDockSite;
   Panel: THbDockPanel;
   FaultContent: TMockDockContent;
@@ -1369,7 +1501,7 @@ end;
 
 procedure TTestHbDockSiteAndLifecycle.Test_DockSite_20Panels_3Rounds_ResourceReturn;
 var
-  HostForm: TForm;
+  HostForm: TCustomForm;
   Site: THbDockSite;
   RoundIdx, I, BaseGdi, BaseUser, Rnd1Gdi, Rnd1User, Rnd3Gdi, Rnd3User, EndGdi, EndUser: Integer;
   Rnd3Handles, EndHandles: DWORD;
@@ -1377,8 +1509,7 @@ var
   P: THbDockPanel;
 begin
   THbTheme.Initialize;
-  HostForm := TForm.CreateNew(nil);
-  HostForm.SetBounds(50, 50, 1200, 800);
+  HostForm := NewHostForm(50, 50, 1200, 800);
   Site := THbDockSite.Create(HostForm);
   Site.Parent := HostForm;
   Site.Align := alClient;
@@ -1477,8 +1608,7 @@ var
   Grp: THbDockTabGroupNode;
   RightTargetScreen, P3Start, P3End: TPoint;
 begin
-  HostForm := TCustomForm.CreateNew(nil);
-  HostForm.SetBounds(40, 40, 800, 600);
+  HostForm := NewHostForm(40, 40, 800, 600);
   Site := THbDockSite.Create(HostForm);
   Site.Parent := HostForm;
   Site.Align := alClient;
@@ -1524,8 +1654,7 @@ var
   P1, P2: THbDockPanel;
   C1: TWinControl;
 begin
-  HostForm := TCustomForm.CreateNew(nil);
-  HostForm.SetBounds(40, 40, 800, 600);
+  HostForm := NewHostForm(40, 40, 800, 600);
   Site := THbDockSite.Create(HostForm);
   Site.Parent := HostForm;
   Site.Align := alClient;
@@ -1575,6 +1704,817 @@ begin
     Site.HideSinglePanelHeader := False;
     Assert.IsTrue(P1.HeaderHeightPx >= 24, 'Setting HideSinglePanelHeader=False must restore header');
     Assert.AreEqual(P1.HeaderHeightPx, C1.Top);
+  finally
+    HostForm.Free;
+  end;
+end;
+
+
+{ ───────────────────────── R3：拖拽停靠 / 分屏 / 布局持久化 ───────────────────────── }
+
+procedure PumpDeferred;
+begin
+  CheckSynchronize(50);
+  Application.ProcessMessages;
+end;
+
+// 面板的 Left/Top 相对各自的分屏窗格，比较布局位置必须先换算到站点坐标系
+function LeftInSite(ASite: THbDockSite; APanel: THbDockPanel): Integer;
+begin
+  Result := ASite.ScreenToClient(APanel.ClientToScreen(Point(0, 0))).X;
+end;
+
+function TopInSite(ASite: THbDockSite; APanel: THbDockPanel): Integer;
+begin
+  Result := ASite.ScreenToClient(APanel.ClientToScreen(Point(0, 0))).Y;
+end;
+
+function FindTabBarWith(const ARoot: TWinControl; const AId: string): THbPageControl;
+var
+  I, J: Integer;
+  C: TControl;
+  Bar: THbPageControl;
+begin
+  Result := nil;
+  for I := 0 to ARoot.ControlCount - 1 do
+  begin
+    C := ARoot.Controls[I];
+    if C is THbPageControl then
+    begin
+      Bar := THbPageControl(C);
+      for J := 0 to Bar.Tabs.Count - 1 do
+        if SameText(Bar.Tabs[J].Id, AId) then
+          Exit(Bar);
+    end;
+    if C is TWinControl then
+    begin
+      Result := FindTabBarWith(TWinControl(C), AId);
+      if Result <> nil then
+        Exit;
+    end;
+  end;
+end;
+
+procedure PressTab(Bar: THbPageControl; ATabIndex: Integer; out ADownPt: TPoint);
+var
+  R: TRect;
+begin
+  R := Bar.GetTabRect(ATabIndex);
+  ADownPt := Point(R.Left + (R.Width div 2), R.Top + (R.Height div 2));
+  THbPageControlCracker(Bar).MouseDown(mbLeft, [], ADownPt.X, ADownPt.Y);
+end;
+
+procedure DragTabTo(Bar: THbPageControl; const ADownPt: TPoint; const AScreenPt: TPoint);
+var
+  P: TPoint;
+begin
+  P := Bar.ScreenToClient(AScreenPt);
+  THbPageControlCracker(Bar).MouseMove([], P.X, P.Y);
+  THbPageControlCracker(Bar).MouseUp(mbLeft, [], P.X, P.Y);
+end;
+
+procedure DragTabToSitePoint(Site: THbDockSite; Bar: THbPageControl; ATabIndex: Integer;
+  const ASitePt: TPoint);
+var
+  DownPt: TPoint;
+begin
+  PressTab(Bar, ATabIndex, DownPt);
+  DragTabTo(Bar, DownPt, Site.ClientToScreen(ASitePt));
+end;
+
+function MakeDockPanel(AOwner: TComponent; const AId, ATitle: string): THbDockPanel;
+begin
+  Result := THbDockPanel.Create(AOwner);
+  Result.InstanceId := AId;
+  Result.Title := ATitle;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_TabDrag_Split_Reorder_And_FloatOut;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2, P3: THbDockPanel;
+  Bar: THbPageControl;
+  R0: TRect;
+  DownPt, MovePt: TPoint;
+  Grp: THbDockTabGroupNode;
+begin
+  THbTheme.Initialize;
+  HostForm := NewHostForm(40, 40, 900, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'p1', 'One');
+  P2 := MakeDockPanel(HostForm, 'p2', 'Two');
+  P3 := MakeDockPanel(HostForm, 'p3', 'Three');
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.DockPanel(P2, dpCenterTab, 'p1');
+    Site.DockPanel(P3, dpCenterTab, 'p1');
+
+    // ── 按下标签：只武装拖拽会话，不算拖动，引导区不亮 ──
+    Bar := FindTabBarWith(Site, 'p2');
+    Assert.IsNotNull(Bar, 'center tab group must expose a tab bar');
+    Assert.AreEqual<Integer>(3, Bar.Tabs.Count, 'all three panels must be tabs of the center group');
+    PressTab(Bar, 1, DownPt);
+    Assert.IsTrue(Site.DraggingPanel = P2, 'pressing a tab must arm a drag session for its panel');
+    Assert.IsFalse(Site.IsPanelDragMoved, 'a plain press must not count as a drag');
+    Assert.AreEqual<THbDockGuideZone>(dgzNone, Site.ActiveGuideZone, 'pressing must not light the guide overlay');
+
+    // ── 拖到站点左缘：左引导区实时点亮，松手落成左右分屏 ──
+    MovePt := Bar.ScreenToClient(Site.ClientToScreen(Point(12, Site.Height div 2)));
+    THbPageControlCracker(Bar).MouseMove([], MovePt.X, MovePt.Y);
+    Assert.IsTrue(Site.IsPanelDragMoved, 'moving past the threshold must start the tab drag session');
+    Assert.IsTrue(Site.DraggingPanel = P2);
+    Assert.AreEqual<Integer>(1, Bar.DraggingTabIndex, 'the dragged tab must render in its dragging state');
+    Assert.AreEqual<THbDockGuideZone>(dgzLeft, Site.ActiveGuideZone, 'dragging over the left edge must light the left guide zone');
+    THbPageControlCracker(Bar).MouseUp(mbLeft, [], MovePt.X, MovePt.Y);
+    PumpDeferred;
+    Assert.IsTrue(Site.DraggingPanel = nil, 'dropping must end the drag session');
+    Assert.AreEqual<THbDockGuideZone>(dgzNone, Site.ActiveGuideZone, 'dropping must clear the guide overlay');
+    Assert.AreEqual<THbDockPosition>(dpLeft, P2.Position, 'dropping on the left guide zone must split-dock left');
+    Assert.IsTrue(Site.Model.Root is THbDockSplitNode, 'a split docking must produce a split root');
+    Assert.IsTrue(LeftInSite(Site, P2) < LeftInSite(Site, P1), 'the dropped panel must really sit left of the remaining group');
+
+    // ── 组内拖到邻签左侧：只调换标签顺序，不产生新分屏 ──
+    Bar := FindTabBarWith(Site, 'p3');
+    Assert.AreEqual<Integer>(2, Bar.Tabs.Count, 'p3 must share a tab group with p1');
+    R0 := Bar.GetTabRect(0);
+    PressTab(Bar, 1, DownPt);
+    DragTabTo(Bar, DownPt, Bar.ClientToScreen(Point(R0.Left + 12, DownPt.Y)));
+    PumpDeferred;
+    Assert.IsTrue(Site.Model.FindGroupByInstance('p3', Grp), 'p3 must stay in the tab tree');
+    Assert.AreEqual<Integer>(0, Grp.IndexOfInstance('p3'), 'dropping a tab left of its neighbour must move it there');
+    Assert.AreEqual<Integer>(1, Grp.IndexOfInstance('p1'), 'the neighbour must shift right');
+    Assert.IsTrue(Site.Model.Root is THbDockSplitNode, 'reordering inside a group must not change the split tree');
+    Assert.AreEqual<THbDockPosition>(dpCenterTab, P3.Position, 'reordering must keep the panel tab-docked');
+
+    // ── 拖到站点之外：撕离为悬浮窗，模型记一条悬浮节点 ──
+    Bar := FindTabBarWith(Site, 'p3');
+    DragTabToSitePoint(Site, Bar, 0, Point(-80, -80));
+    PumpDeferred;
+    Assert.IsTrue(P3.IsFloating, 'dropping a tab outside the site must float it');
+    Assert.AreEqual<Integer>(1, Site.Model.FloatNodes.Count, 'the floated panel must be recorded as a float node');
+    Assert.AreEqual('p3', Site.Model.FloatNodes[0].InstanceIds[0]);
+    Assert.IsFalse(Site.Model.FindGroupByInstance('p3', Grp), 'a floated panel must leave the tab tree');
+    Assert.IsTrue(Site.DraggingPanel = nil);
+  finally
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_TabDragSplit_And_FloatDragBack_PreserveDescendantHwnd;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2: THbDockPanel;
+  Child, GrandChild: TPanel;
+  ChildWnd, GrandWnd: HWND;
+  Bar: THbPageControl;
+  R0: TRect;
+  DownPt: TPoint;
+  Form: THbFloatingForm;
+  Target, SiteOrigin: TPoint;
+  MoveR: TRect;
+begin
+  THbTheme.Initialize;
+  HostForm := NewHostForm(60, 60, 900, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'h1', 'First');
+  P2 := MakeDockPanel(HostForm, 'h2', 'Second');
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.DockPanel(P2, dpCenterTab, 'h1');
+    Child := TPanel.Create(P1);
+    Child.Parent := P1;
+    Child.Align := alClient;
+    GrandChild := TPanel.Create(Child);
+    GrandChild.Parent := Child;
+    ChildWnd := Child.Handle;
+    GrandWnd := GrandChild.Handle;
+
+    // 标签拖到底缘 → 上下分屏
+    Bar := FindTabBarWith(Site, 'h1');
+    DragTabToSitePoint(Site, Bar, 0, Point(Site.Width div 2, Site.Height - 10));
+    PumpDeferred;
+    Assert.AreEqual<THbDockPosition>(dpBottom, P1.Position, 'dropping on the bottom guide zone must split-dock bottom');
+    Assert.IsTrue(TopInSite(Site, P1) > TopInSite(Site, P2), 'the dropped panel must really sit below the remaining group');
+    Assert.AreEqual<UInt64>(UInt64(ChildWnd), UInt64(Child.Handle), 'tab-drag split must keep the child HWND');
+    Assert.AreEqual<UInt64>(UInt64(GrandWnd), UInt64(GrandChild.Handle), 'tab-drag split must keep the grandchild HWND');
+
+    // 标签拖到自己的标签条上 → 原地不动
+    Bar := FindTabBarWith(Site, 'h1');
+    R0 := Bar.GetTabRect(0);
+    PressTab(Bar, 0, DownPt);
+    DragTabTo(Bar, DownPt, Bar.ClientToScreen(Point(R0.Left + 12, DownPt.Y)));
+    PumpDeferred;
+    Assert.AreEqual<THbDockPosition>(dpBottom, P1.Position, 'dropping on its own tab strip must not move the panel');
+
+    // 标签拖到站点之外 → 悬浮
+    DragTabToSitePoint(Site, FindTabBarWith(Site, 'h1'), 0, Point(-80, -80));
+    PumpDeferred;
+    Assert.IsTrue(P1.IsFloating, 'dragging a tab outside the site must float it');
+    Assert.AreEqual<UInt64>(UInt64(GrandWnd), UInt64(GrandChild.Handle), 'floating by tab drag must keep the grandchild HWND');
+    Form := P1.FloatForm;
+    Assert.IsNotNull(Form, 'a floated panel must own a floating form');
+
+    // 悬浮窗标题栏拖到站点右缘并松手 → 回停为右分屏
+    Target := Site.ClientToScreen(Point(Site.Width - 10, Site.Height div 2));
+    SiteOrigin := Site.ClientToScreen(Point(0, 0));
+    Assert.IsTrue(SiteOrigin.X > 0, 'test needs the site on screen');
+    MoveR := Rect(Target.X - Form.Width div 2, Target.Y - 14,
+      Target.X - Form.Width div 2 + Form.Width, Target.Y - 14 + Form.Height);
+    Form.Perform(WM_ENTERSIZEMOVE, 0, 0);
+    Form.Perform(WM_MOVING, WMSZ_LEFT, LPARAM(@MoveR));
+    Assert.IsTrue(Site.DraggingPanel = P1, 'moving a floating form over the site must drive its drag session');
+    Assert.IsTrue(Site.IsPanelDragMoved);
+    Assert.AreEqual<THbDockGuideZone>(dgzRight, Site.ActiveGuideZone, 'moving over the right edge must light the right guide zone');
+    Form.Perform(WM_EXITSIZEMOVE, 0, 0);
+    PumpDeferred;
+    Assert.IsFalse(P1.IsFloating, 'releasing a floating form on a guide zone must dock it back');
+    Assert.AreEqual<THbDockPosition>(dpRight, P1.Position, 'releasing on the right guide zone must dock right');
+    Assert.IsTrue(P1.FloatForm = nil, 'docking back must release the floating form');
+    Assert.IsTrue(LeftInSite(Site, P1) > LeftInSite(Site, P2), 'the docked-back panel must really sit right of the other group');
+    Assert.AreEqual<UInt64>(UInt64(ChildWnd), UInt64(Child.Handle), 'float drag-back must keep the child HWND');
+    Assert.AreEqual<UInt64>(UInt64(GrandWnd), UInt64(GrandChild.Handle), 'float drag-back must keep the grandchild HWND');
+    Assert.AreEqual<THbDockGuideZone>(dgzNone, Site.ActiveGuideZone);
+    Assert.IsTrue(Site.DraggingPanel = nil);
+  finally
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_FloatMove_OutsideSite_StaysFloating;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2: THbDockPanel;
+  Form: THbFloatingForm;
+  MoveR: TRect;
+begin
+  THbTheme.Initialize;
+  HostForm := NewHostForm(60, 60, 900, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'f1', 'Float One');
+  P2 := MakeDockPanel(HostForm, 'f2', 'Float Two');
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.DockPanel(P2, dpFloatWindow);
+    Form := P2.FloatForm;
+    Assert.IsNotNull(Form);
+    // 把悬浮窗摆到宿主窗口右侧外：默认悬浮位置与宿主重叠，标题条中点压在站点里就会触发回停
+    Form.SetBounds(HostForm.BoundsRect.Right + 80, Form.Top, Form.Width, Form.Height);
+
+    // 悬浮窗在站点外移动并松手：保持悬浮，不留下拖拽会话
+    MoveR := Rect(Form.Left, Form.Top, Form.Left + Form.Width, Form.Top + Form.Height);
+    Form.Perform(WM_ENTERSIZEMOVE, 0, 0);
+    Form.Perform(WM_MOVING, WMSZ_LEFT, LPARAM(@MoveR));
+    Assert.IsTrue(Site.DraggingPanel = P2, 'moving a floating form must drive its drag session');
+    Form.Perform(WM_EXITSIZEMOVE, 0, 0);
+    PumpDeferred;
+    Assert.IsTrue(P2.IsFloating, 'releasing a floating form outside the site must leave it floating');
+    Assert.IsTrue(Site.DraggingPanel = nil, 'finishing a float move must end the drag session');
+    Assert.AreEqual<THbDockGuideZone>(dgzNone, Site.ActiveGuideZone);
+
+    // 纯缩放（没有 WM_MOVING）不得开启拖拽会话
+    Form.Perform(WM_ENTERSIZEMOVE, 0, 0);
+    Form.Perform(WM_EXITSIZEMOVE, 0, 0);
+    PumpDeferred;
+    Assert.IsTrue(Site.DraggingPanel = nil, 'a pure resize must not open a drag session');
+    Assert.IsTrue(P2.IsFloating);
+  finally
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_SplitPanel_Command_FourDirections_AndLimits;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2, P3, P4, P5: THbDockPanel;
+  Counter: TChangeCounter;
+begin
+  THbTheme.Initialize;
+  HostForm := NewHostForm(40, 40, 900, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'c1', 'One');
+  P2 := MakeDockPanel(HostForm, 'c2', 'Two');
+  P3 := MakeDockPanel(HostForm, 'c3', 'Three');
+  P4 := MakeDockPanel(HostForm, 'c4', 'Four');
+  P5 := MakeDockPanel(HostForm, 'c5', 'Five');
+  Counter := nil;
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Counter := TChangeCounter.Create;
+    Site.OnLayoutChanged := Counter.Changed;
+
+    Assert.IsTrue(Site.SplitPanel(P2, dpRight, 'c1', 0.5), 'command split right must succeed');
+    Assert.AreEqual<THbDockPosition>(dpRight, P2.Position);
+    Assert.IsTrue(LeftInSite(Site, P2) > LeftInSite(Site, P1), 'split right must put the panel right of its target');
+    Assert.IsTrue(Site.Model.Root is THbDockSplitNode);
+    Assert.IsTrue(Abs(THbDockSplitNode(Site.Model.Root).Ratio - 0.5) < 0.01, 'command split must use the requested ratio');
+    Assert.IsTrue(Counter.Count > 0, 'a command split must raise OnLayoutChanged');
+
+    Assert.IsTrue(Site.SplitPanel(P3, dpBottom, 'c2'), 'command split bottom must succeed');
+    Assert.AreEqual<THbDockPosition>(dpBottom, P3.Position);
+    Assert.IsTrue(TopInSite(Site, P3) > TopInSite(Site, P2), 'split bottom must put the panel below its target');
+
+    Assert.IsTrue(Site.SplitPanel(P4, dpTop, 'c3'), 'command split top must succeed');
+    Assert.AreEqual<THbDockPosition>(dpTop, P4.Position);
+    Assert.IsTrue(TopInSite(Site, P4) < TopInSite(Site, P3), 'split top must put the panel above its target');
+
+    Assert.IsTrue(Site.SplitPanel(P5, dpLeft, 'c4'), 'command split left must succeed');
+    Assert.AreEqual<THbDockPosition>(dpLeft, P5.Position);
+    Assert.IsTrue(LeftInSite(Site, P5) < LeftInSite(Site, P4), 'split left must put the panel left of its target');
+
+    // 目标缺省 = 相对整棵树分屏
+    Assert.IsTrue(Site.SplitPanel(P5, dpRight, '', 0.3), 'splitting without a target must split against the whole tree');
+    Assert.AreEqual<THbDockPosition>(dpRight, P5.Position);
+
+    // 并入标签组也是命令式入口
+    Assert.IsTrue(Site.SplitPanel(P5, dpCenterTab, 'c1'), 'center-tab command must join the target tab group');
+    Assert.AreEqual<THbDockPosition>(dpCenterTab, P5.Position);
+
+    // 非法入参：悬浮位置、不存在的目标、拖动自己
+    Assert.IsFalse(Site.SplitPanel(P5, dpFloatWindow, 'c1'), 'float-window is not a split command');
+    Assert.IsFalse(Site.SplitPanel(P5, dpLeft, 'no-such-panel'), 'unknown target must be rejected');
+    Assert.IsFalse(Site.SplitPanel(P5, dpLeft, 'c5'), 'a panel cannot be split against itself');
+    Assert.IsFalse(Site.SplitPanel(nil, dpLeft, 'c1'), 'nil panel must be rejected');
+    Assert.AreEqual<THbDockPosition>(dpCenterTab, P5.Position, 'rejected commands must not move the panel');
+  finally
+    Counter.Free;
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_LayoutJson_RoundTrip_RestoresTreeRatioTabsAndFloat;
+var
+  HostForm: TCustomForm;
+  Site, Site2: THbDockSite;
+  P1, P2, P3, P4: THbDockPanel;
+  Q1, Q2, Q3, Q4: THbDockPanel;
+  Json: string;
+  Dropped: TArray<string>;
+  SplitA, SplitB: THbDockSplitNode;
+  GrpA, GrpB: THbDockTabGroupNode;
+  Flt: THbDockFloatNode;
+  R: TRect;
+begin
+  THbTheme.Initialize;
+  HostForm := NewHostForm(40, 40, 1000, 700);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'r1', 'One');
+  P2 := MakeDockPanel(HostForm, 'r2', 'Two');
+  P3 := MakeDockPanel(HostForm, 'r3', 'Three');
+  P4 := MakeDockPanel(HostForm, 'r4', 'Four');
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.SplitPanel(P2, dpRight, 'r1', 0.4);
+    Site.SplitPanel(P4, dpCenterTab, 'r1');
+    Site.DockPanel(P3, dpFloatWindow);
+    P3.FloatForm.SetBounds(260, 210, 430, 320);
+    Assert.IsTrue(Site.Model.SetActiveTab('r1'), 'active tab must be settable');
+
+    Json := Site.ExportLayoutJson;
+    Assert.IsFalse(Trim(Json) = '', 'export must produce the model JSON');
+
+    // ── 模拟重启：新站点、新面板（同样的实例号）先全部停在中央标签组，再还原 ──
+    Site2 := THbDockSite.Create(HostForm);
+    Site2.Parent := HostForm;
+    Site2.SetBounds(0, 0, 400, 300);
+    Q1 := MakeDockPanel(HostForm, 'r1', 'One');
+    Q2 := MakeDockPanel(HostForm, 'r2', 'Two');
+    Q3 := MakeDockPanel(HostForm, 'r3', 'Three');
+    Q4 := MakeDockPanel(HostForm, 'r4', 'Four');
+    Site2.DockPanel(Q1, dpCenterTab);
+    Site2.DockPanel(Q2, dpCenterTab, 'r1');
+    Site2.DockPanel(Q3, dpCenterTab, 'r1');
+    Site2.DockPanel(Q4, dpCenterTab, 'r1');
+
+    Assert.IsTrue(Site2.ApplyLayoutJson(Json, Dropped), 'a layout exported by the same model must import');
+    Assert.AreEqual<Integer>(0, Length(Dropped), 'every panel of the saved layout is known on restart');
+
+    // 分屏树与比例
+    Assert.IsTrue(Site2.Model.Root is THbDockSplitNode, 'restore must rebuild the split root');
+    SplitA := THbDockSplitNode(Site.Model.Root);
+    SplitB := THbDockSplitNode(Site2.Model.Root);
+    Assert.IsTrue(Abs(SplitA.Ratio - SplitB.Ratio) < 0.01, 'restore must keep the split ratio');
+    Assert.AreEqual<THbDockPosition>(dpRight, Q2.Position, 'restore must put r2 in its right pane');
+    Assert.IsTrue(LeftInSite(Site2, Q2) > LeftInSite(Site2, Q1), 'restored right pane must really sit right of the first pane');
+
+    // 标签组内容、顺序、活跃标签
+    Assert.IsTrue(Site2.Model.FindGroupByInstance('r1', GrpA), 'restored r1 must be in a tab group');
+    Assert.IsTrue(Site2.Model.FindGroupByInstance('r4', GrpB), 'restored r4 must be in a tab group');
+    Assert.IsTrue(GrpA = GrpB, 'r1 and r4 must be restored into the same tab group');
+    Assert.AreEqual('r1', GrpA.ActiveInstanceId, 'restore must bring back the active tab');
+
+    // 悬浮窗及其位置
+    Assert.IsTrue(Q3.IsFloating, 'restore must re-float r3');
+    Assert.IsNotNull(Q3.FloatForm);
+    R := Q3.FloatForm.BoundsRect;
+    Assert.IsTrue(Abs(R.Left - 260) <= 3, 'restore must bring back the float left');
+    Assert.IsTrue(Abs(R.Top - 210) <= 3, 'restore must bring back the float top');
+    Assert.IsTrue(Abs(R.Width - 430) <= 3, 'restore must bring back the float width');
+    Assert.IsFalse(Site2.Model.FindGroupByInstance('r3', GrpA), 'a floated panel must not be in the tab tree');
+    Assert.IsTrue(Site2.Model.FindFloatByInstance('r3', Flt), 'restore must record the float node');
+
+    // ── 保存后新增的账号（不在布局里）与被移除的实例号 ──
+    Site2.Free;
+  finally
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_LayoutJson_UnknownDropped_NewPanelsKeptVisible;
+var
+  HostForm: TCustomForm;
+  Site, Site2: THbDockSite;
+  P1, P2: THbDockPanel;
+  Q1, Q5: THbDockPanel;
+  Json: string;
+  Dropped: TArray<string>;
+  Grp: THbDockTabGroupNode;
+begin
+  THbTheme.Initialize;
+  HostForm := NewHostForm(40, 40, 1000, 700);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'k1', 'Kept');
+  P2 := MakeDockPanel(HostForm, 'k2', 'Gone');
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.SplitPanel(P2, dpRight, 'k1', 0.5);
+    Json := Site.ExportLayoutJson;
+
+    Site2 := THbDockSite.Create(HostForm);
+    Site2.Parent := HostForm;
+    Site2.Align := alClient;
+    Q1 := MakeDockPanel(HostForm, 'k1', 'Kept');
+    Q5 := MakeDockPanel(HostForm, 'k5', 'New');
+    Site2.DockPanel(Q1, dpCenterTab);
+    Site2.DockPanel(Q5, dpCenterTab, 'k1');
+
+    Assert.IsTrue(Site2.ApplyLayoutJson(Json, Dropped), 'a layout with an unknown instance must still import');
+    Assert.AreEqual<Integer>(1, Length(Dropped), 'the removed instance must be reported as dropped');
+    Assert.AreEqual('k2', Dropped[0]);
+    Assert.IsTrue(Site2.Model.FindGroupByInstance('k5', Grp), 'a panel missing from the saved layout must be docked, not hidden');
+    Assert.IsTrue(Grp.IndexOfInstance('k5') >= 0);
+    Assert.IsTrue(Q5.Visible, 'a panel missing from the saved layout must stay visible');
+    Assert.IsTrue(Site2.Model.Root is THbDockTabGroupNode, 'a dropped pane must collapse its split');
+    Assert.IsFalse(Site2.ApplyLayoutJson('', Dropped), 'an empty payload must be rejected');
+    Assert.IsFalse(Site2.ApplyLayoutJson('not json', Dropped), 'garbage must be rejected');
+  finally
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_TabClose_Click_DefersDestructionOutOfTabBarHandler;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2: THbDockPanel;
+  Bar: THbPageControl;
+  Tracker: TRemovalTracker;
+  R: TRect;
+begin
+  THbTheme.Initialize;
+  HostForm := NewHostForm(40, 40, 900, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'x1', 'One');
+  P2 := MakeDockPanel(HostForm, 'x2', 'Two');
+  Tracker := TRemovalTracker.Create(nil);
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.DockPanel(P2, dpCenterTab, 'x1');
+    Bar := FindTabBarWith(Site, 'x2');
+    Assert.AreEqual<Integer>(2, Bar.Tabs.Count);
+    Tracker.Watch(Bar.Parent);
+
+    // 点第二个标签的关闭钮：处理器返回时宿主与标签条必须仍然存活，关闭在之后执行
+    R := Bar.GetCloseButtonRect(1);
+    THbPageControlCracker(Bar).MouseDown(mbLeft, [], R.Left + (R.Width div 2), R.Top + (R.Height div 2));
+    Assert.IsFalse(Tracker.Removed, 'closing by tab click must not free the tab host inside the tab bar handler');
+    Assert.IsTrue(Site.FindPanelByInstanceId('x2') <> nil, 'the panel must survive the click handler itself');
+    PumpDeferred;
+    Assert.IsTrue(Tracker.Removed, 'the tab host must be rebuilt once the click handler has returned');
+    Assert.IsTrue(Site.FindPanelByInstanceId('x2') = nil, 'the closed panel must leave the site');
+    Assert.AreEqual<Integer>(1, Site.Panels.Count);
+  finally
+    Tracker.Free;
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_ResetLayout_DocksFloatsBack_AndClearsSplits;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2, P3: THbDockPanel;
+  H1, H2, H3: HWND;
+  Grp: THbDockTabGroupNode;
+begin
+  HostForm := NewHostForm(40, 40, 900, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'c1', 'One');
+  P2 := MakeDockPanel(HostForm, 'c2', 'Two');
+  P3 := MakeDockPanel(HostForm, 'c3', 'Three');
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.DockPanel(P2, dpRight, 'c1');
+    Site.DockPanel(P3, dpBottom, 'c1');
+    Site.DockPanel(P2, dpFloatWindow);
+    Assert.IsTrue(P2.IsFloating, 'the panel must be floating before the reset');
+    H1 := P1.Handle;
+    H2 := P2.Handle;
+    H3 := P3.Handle;
+
+    Site.ResetLayout;
+
+    Assert.IsFalse(P2.IsFloating, 'reset must dock floating panels back');
+    Assert.IsTrue(Site.Model.Root is THbDockTabGroupNode, 'reset must clear every split');
+    Grp := Site.Model.FindFirstGroup;
+    Assert.IsNotNull(Grp);
+    Assert.AreEqual<Integer>(3, Grp.InstanceIds.Count, 'every panel must be back in the first group');
+    Assert.AreEqual<string>('c1', Grp.InstanceIds[0]);
+    Assert.AreEqual<string>('c2', Grp.InstanceIds[1], 'panels already docked keep their reading order');
+    Assert.AreEqual<string>('c3', Grp.InstanceIds[2]);
+    Assert.AreEqual(H1, P1.Handle, 'reset must not recreate a docked panel window');
+    Assert.AreEqual(H2, P2.Handle, 'reset must not recreate a floated panel window');
+    Assert.AreEqual(H3, P3.Handle, 'reset must not recreate a split panel window');
+    // 标签组里只有活跃标签可见：三块面板都必须仍在树上，且首个标签组原本的活跃标签保持活跃
+    Assert.IsTrue((P1.Parent <> nil) and (P2.Parent <> nil) and (P3.Parent <> nil),
+      'every panel must stay parented into the site');
+    Assert.AreEqual<string>('c2', Grp.ActiveInstanceId,
+      'docking a floating panel activates it, like any other dock command');
+    Assert.IsTrue(P2.Visible and (not P1.Visible) and (not P3.Visible),
+      'only the active tab may be visible');
+  finally
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_TabStripDrop_InsertMarker_And_FloatJoinsTabBar;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2, P3: THbDockPanel;
+  Bar: THbPageControl;
+  DownPt, Target, MovePt: TPoint;
+  R0, MoveR: TRect;
+  H2: HWND;
+  Grp: THbDockTabGroupNode;
+  Form: THbFloatingForm;
+begin
+  HostForm := NewHostForm(40, 40, 900, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'c1', 'One');
+  P2 := MakeDockPanel(HostForm, 'c2', 'Two');
+  P3 := MakeDockPanel(HostForm, 'c3', 'Three');
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.DockPanel(P2, dpCenterTab, 'c1');
+    Site.DockPanel(P3, dpCenterTab, 'c1');
+    Bar := FindTabBarWith(Site, 'c1');
+    Assert.AreEqual<Integer>(3, Bar.Tabs.Count);
+
+    // 拖动期间压在标签条上：不亮边缘引导区，改画插入位
+    PressTab(Bar, 2, DownPt);
+    R0 := Bar.GetTabRect(0);
+    Target := Bar.ClientToScreen(Point(R0.Left + 12, DownPt.Y));
+    MovePt := Bar.ScreenToClient(Target);
+    THbPageControlCracker(Bar).MouseMove([], MovePt.X, MovePt.Y);
+    Assert.AreEqual<THbDockGuideZone>(dgzCenterTab, Site.ActiveGuideZone,
+      'hovering a tab strip must light the tab guide, not an edge zone');
+    Assert.AreEqual<Integer>(0, Bar.DropInsertIndex, 'the insertion marker must sit before the first tab');
+    THbPageControlCracker(Bar).MouseUp(mbLeft, [], MovePt.X, MovePt.Y);
+    PumpDeferred;
+    Assert.AreEqual<Integer>(-1, Bar.DropInsertIndex, 'the insertion marker must be cleared after the drop');
+    Grp := Site.Model.FindFirstGroup;
+    Assert.AreEqual<string>('c3', Grp.InstanceIds[0], 'dropping before the first tab must move the panel there');
+    Assert.AreEqual<string>('c1', Grp.InstanceIds[1]);
+    Assert.AreEqual<string>('c2', Grp.InstanceIds[2]);
+
+    // 悬浮窗拖到标签条第一个标签上：按插入位并入该标签组，面板句柄不变
+    Site.DockPanel(P2, dpFloatWindow);
+    H2 := P2.Handle;
+    Form := P2.FloatForm;
+    R0 := Bar.GetTabRect(0);
+    Target := Bar.ClientToScreen(Point(R0.Left + 12, R0.Top + 8));
+    MoveR := Rect(Target.X - Form.Width div 2, Target.Y - 14,
+      Target.X - Form.Width div 2 + Form.Width, Target.Y - 14 + Form.Height);
+    Form.Perform(WM_ENTERSIZEMOVE, 0, 0);
+    Form.Perform(WM_MOVING, WMSZ_LEFT, LPARAM(@MoveR));
+    Assert.AreEqual<THbDockGuideZone>(dgzCenterTab, Site.ActiveGuideZone,
+      'a floating form over a tab strip must light the tab guide, not an edge zone');
+    Assert.AreEqual<Integer>(0, Bar.DropInsertIndex, 'the marker must announce the insertion before the first tab');
+    Form.Perform(WM_EXITSIZEMOVE, 0, 0);
+    PumpDeferred;
+    Assert.IsFalse(P2.IsFloating, 'a floating form released on a tab strip must join that tab group');
+    Assert.AreEqual<string>('c2', Grp.InstanceIds[0], 'the floated panel must land at the announced insertion index');
+    Assert.AreEqual<string>('c3', Grp.InstanceIds[1]);
+    Assert.AreEqual<string>('c1', Grp.InstanceIds[2]);
+    Assert.AreEqual<UInt64>(UInt64(H2), UInt64(P2.Handle), 'joining a tab group must keep the panel HWND');
+    Assert.AreEqual<Integer>(-1, Bar.DropInsertIndex, 'the insertion marker must be cleared after the drop');
+  finally
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_PageControl_TabDrag_Events_Threshold_And_Cancel;
+var
+  HostForm: TCustomForm;
+  Bar: THbPageControl;
+  Rec: TTabDragRecorder;
+  R: TRect;
+  Pt: TPoint;
+begin
+  HostForm := NewHostForm(40, 40, 600, 300);
+  Bar := THbPageControl.Create(HostForm);
+  Bar.Parent := HostForm;
+  Bar.SetBounds(10, 10, 500, 120);
+  Rec := TTabDragRecorder.Create;
+  try
+    HostForm.Show;
+    Bar.AddTab('a', 'Alpha', 0, False);
+    Bar.AddTab('b', 'Beta', 0, True);
+    Bar.OnTabDrag := Rec.Drag;
+    Assert.AreEqual(-1, Bar.DraggingTabIndex);
+
+    // 位移未过阈值：不开始拖拽
+    R := Bar.GetTabRect(1);
+    Pt := Point(R.Left + (R.Width div 2), R.Top + (R.Height div 2));
+    THbPageControlCracker(Bar).MouseDown(mbLeft, [], Pt.X, Pt.Y);
+    Assert.AreEqual('Press', Rec.Phases, 'pressing a tab must open a session without starting a drag');
+    THbPageControlCracker(Bar).MouseMove([], Pt.X + 2, Pt.Y + 1);
+    Assert.AreEqual('Press', Rec.Phases, 'a sub-threshold move must not start a tab drag');
+    Assert.AreEqual(-1, Bar.DraggingTabIndex);
+
+    // 过阈值：Begin 一次，之后每次 Move
+    THbPageControlCracker(Bar).MouseMove([], Pt.X + 30, Pt.Y + 10);
+    Assert.AreEqual('Press,Begin', Rec.Phases, 'passing the threshold must raise Begin exactly once');
+    Assert.AreEqual<Integer>(1, Rec.LastIndex, 'Begin must carry the dragged tab index');
+    Assert.AreEqual<Integer>(1, Bar.DraggingTabIndex);
+    THbPageControlCracker(Bar).MouseMove([], Pt.X + 60, Pt.Y + 10);
+    Assert.AreEqual('Press,Begin,Move', Rec.Phases, 'moving while dragging must raise Move');
+    Assert.AreEqual(Bar.ClientToScreen(Point(Pt.X + 60, Pt.Y + 10)).X, Rec.LastPt.X, 'Move must carry the screen point');
+
+    // 松手：Drop，随后回到空闲
+    THbPageControlCracker(Bar).MouseUp(mbLeft, [], Pt.X + 60, Pt.Y + 10);
+    Assert.AreEqual('Press,Begin,Move,Drop', Rec.Phases, 'releasing must raise Drop');
+    Assert.AreEqual(-1, Bar.DraggingTabIndex, 'dropping must end the dragging state');
+    Assert.IsFalse(THbPageControlCracker(Bar).MouseCapture, 'dropping must release mouse capture');
+    THbPageControlCracker(Bar).MouseMove([], Pt.X + 90, Pt.Y + 10);
+    Assert.AreEqual('Press,Begin,Move,Drop', Rec.Phases, 'no events may follow the drop');
+
+    // 失去捕获：Cancel
+    Rec.Phases := '';
+    THbPageControlCracker(Bar).MouseDown(mbLeft, [], Pt.X, Pt.Y);
+    THbPageControlCracker(Bar).MouseMove([], Pt.X + 40, Pt.Y);
+    Assert.AreEqual('Press,Begin', Rec.Phases);
+    Bar.Perform(WM_CAPTURECHANGED, 0, 0);
+    Assert.AreEqual('Press,Begin,Cancel', Rec.Phases, 'losing capture must cancel the drag');
+    Assert.AreEqual(-1, Bar.DraggingTabIndex);
+
+    // 关闭钮与空白处不触发拖拽（第二个标签建为可关闭）
+    Rec.Phases := '';
+    R := Bar.GetCloseButtonRect(1);
+    THbPageControlCracker(Bar).MouseDown(mbLeft, [], R.Left + (R.Width div 2), R.Top + (R.Height div 2));
+    THbPageControlCracker(Bar).MouseMove([], R.Right + 200, R.Top);
+    THbPageControlCracker(Bar).MouseUp(mbLeft, [], R.Right + 200, R.Top);
+    Assert.AreEqual('', Rec.Phases, 'clicking a close button must not start a drag');
+    Assert.AreEqual<Integer>(1, Bar.Tabs.Count, 'clicking the close button must close the tab');
+    THbPageControlCracker(Bar).MouseDown(mbLeft, [], 480, 110);
+    THbPageControlCracker(Bar).MouseMove([], 400, 110);
+    THbPageControlCracker(Bar).MouseUp(mbLeft, [], 400, 110);
+    Assert.AreEqual('', Rec.Phases, 'pressing the empty strip must not start a drag');
+  finally
+    Rec.Free;
+    HostForm.Free;
+  end;
+end;
+
+
+procedure TTestHbDockSiteAndLifecycle.Test_PageControl_TabDrag_RealButtonUpMessage_Drops_Not_Cancels;
+var
+  HostForm: TCustomForm;
+  Bar: THbPageControl;
+  Rec: TTabDragRecorder;
+  R: TRect;
+  Pt, MovePt: TPoint;
+begin
+  // 真实消息路径回归：VCL 基类的 WM_LBUTTONUP 先释放鼠标捕获、再调 MouseUp，ReleaseCapture 会同步送来
+  // WM_CAPTURECHANGED。会话若把它当成"外部抢捕获"就提前 Cancel，真实鼠标拖放永远落不了点；
+  // 直接调 MouseUp 的用例不经过这条路径，测不出来。
+  HostForm := NewHostForm(40, 40, 600, 300);
+  Bar := THbPageControl.Create(HostForm);
+  Bar.Parent := HostForm;
+  Bar.SetBounds(10, 10, 500, 120);
+  Rec := TTabDragRecorder.Create;
+  try
+    HostForm.Show;
+    Bar.AddTab('a', 'Alpha', 0, False);
+    Bar.AddTab('b', 'Beta', 0, False);
+    Bar.AddTab('c', 'Gamma', 0, False);
+    Bar.OnTabDrag := Rec.Drag;
+    R := Bar.GetTabRect(2);
+    Pt := Point(R.Left + (R.Width div 2), R.Top + (R.Height div 2));
+    MovePt := Point(Pt.X - 150, Pt.Y);
+
+    Bar.Perform(WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(Pt.X, Pt.Y));
+    Assert.IsTrue(THbPageControlCracker(Bar).MouseCapture, 'a real button-down must take mouse capture');
+    Assert.AreEqual('Press', Rec.Phases);
+    Bar.Perform(WM_MOUSEMOVE, MK_LBUTTON, MakeLParam(MovePt.X, MovePt.Y));
+    Assert.AreEqual('Press,Begin', Rec.Phases);
+    Assert.AreEqual<Integer>(2, Bar.DraggingTabIndex);
+    Bar.Perform(WM_LBUTTONUP, 0, MakeLParam(MovePt.X, MovePt.Y));
+    Assert.AreEqual('Press,Begin,Drop', Rec.Phases, 'a real button-up must end the session as Drop, not Cancel');
+    Assert.AreEqual(-1, Bar.DraggingTabIndex, 'the drop must end the dragging state');
+    Assert.IsFalse(THbPageControlCracker(Bar).MouseCapture, 'the drop must leave mouse capture released');
+
+    // 按住期间捕获真被抢走：仍然 Cancel
+    Rec.Phases := '';
+    Bar.Perform(WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(Pt.X, Pt.Y));
+    Bar.Perform(WM_MOUSEMOVE, MK_LBUTTON, MakeLParam(MovePt.X, MovePt.Y));
+    Assert.AreEqual('Press,Begin', Rec.Phases);
+    ReleaseCapture;
+    Assert.AreEqual('Press,Begin,Cancel', Rec.Phases, 'losing capture while pressed must still cancel the drag');
+    Assert.AreEqual(-1, Bar.DraggingTabIndex, 'the cancel must end the dragging state');
+  finally
+    Rec.Free;
+    HostForm.Free;
+  end;
+end;
+
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_TabDrag_RealMessages_Reorder_Tab;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2, P3: THbDockPanel;
+  Bar: THbPageControl;
+  R, R0: TRect;
+  DownPt, MovePt: TPoint;
+  Grp: THbDockTabGroupNode;
+begin
+  // 端到端走真实消息：按下/移动/松手都是窗口消息，松手必须把第三个标签挪到首位。
+  HostForm := NewHostForm(40, 40, 900, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'c1', 'One');
+  P2 := MakeDockPanel(HostForm, 'c2', 'Two');
+  P3 := MakeDockPanel(HostForm, 'c3', 'Three');
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.DockPanel(P2, dpCenterTab, 'c1');
+    Site.DockPanel(P3, dpCenterTab, 'c1');
+    Bar := FindTabBarWith(Site, 'c1');
+    Assert.IsNotNull(Bar, 'center tab group must expose a tab bar');
+    Assert.AreEqual<Integer>(3, Bar.Tabs.Count, 'all three panels must be tabs of the center group');
+    R := Bar.GetTabRect(2);
+    DownPt := Point(R.Left + (R.Width div 2), R.Top + (R.Height div 2));
+    R0 := Bar.GetTabRect(0);
+    MovePt := Point(R0.Left + 12, DownPt.Y);
+
+    Bar.Perform(WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(DownPt.X, DownPt.Y));
+    Assert.IsTrue(Site.DraggingPanel = P3, 'a real button-down must arm the drag session for the pressed tab');
+    Bar.Perform(WM_MOUSEMOVE, MK_LBUTTON, MakeLParam(MovePt.X, MovePt.Y));
+    Assert.IsTrue(Site.IsPanelDragMoved, 'a real move past the threshold must start the tab drag session');
+    Assert.AreEqual<Integer>(0, Bar.DropInsertIndex, 'the insert marker must sit before the first tab');
+    Bar.Perform(WM_LBUTTONUP, 0, MakeLParam(MovePt.X, MovePt.Y));
+    PumpDeferred;
+
+    Assert.IsTrue(Site.DraggingPanel = nil, 'the drop must close the drag session');
+    Assert.IsTrue(Site.Model.FindGroupByInstance('c3', Grp), 'the dropped panel must stay in the tab group');
+    Assert.AreEqual<Integer>(0, Grp.IndexOfInstance('c3'), 'a real mouse drop must move the tab to the first position');
+    Assert.AreEqual<Integer>(1, Grp.IndexOfInstance('c1'), 'the former first tab must shift right');
+    Assert.AreEqual<THbDockGuideZone>(dgzNone, Site.ActiveGuideZone, 'the drop must clear the guide overlay');
+    Bar := FindTabBarWith(Site, 'c1');
+    Assert.AreEqual('c3', Bar.Tabs[0].Id, 'the tab strip must show the new order');
   finally
     HostForm.Free;
   end;

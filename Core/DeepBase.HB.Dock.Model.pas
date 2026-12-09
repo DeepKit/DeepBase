@@ -152,12 +152,17 @@ type
     function MoveToTab(const AInstanceId, ATargetGroupOrInstanceId: string;
       AInsertIndex: Integer = -1): Boolean;
     function Float(const AInstanceId: string; const APlacement: THbMonitorPlacement): Boolean;
+    /// <summary>原地更新悬浮实例的位置；实例不在悬浮节点里时返回 False。</summary>
+    function SetFloatPlacement(const AInstanceId: string;
+      const APlacement: THbMonitorPlacement): Boolean;
     function Close(const AInstanceId: string): Boolean;
     function ReorderTab(const AGroupNodeId, AInstanceId: string; ANewIndex: Integer): Boolean;
     function SetActiveTab(const AInstanceId: string): Boolean;
     function SetSplitRatio(const ASplitNodeId: string; ARatio: Single): Boolean;
     function FindGroupByInstance(const AInstanceId: string; out AGroup: THbDockTabGroupNode): Boolean;
     function FindFloatByInstance(const AInstanceId: string; out AFloat: THbDockFloatNode): Boolean;
+    /// <summary>树里最靠前的标签组（空树返回 nil）："并入中央标签组"的落点。</summary>
+    function FindFirstGroup: THbDockTabGroupNode;
     function ContainsInstance(const AInstanceId: string): Boolean;
     function GetSplitDepthForInstance(const AInstanceId: string): Integer;
     function ValidateTree(out AErrorReason: string): Boolean;
@@ -167,6 +172,16 @@ type
       const AKnownInstanceIds: TArray<string>;
       const AMonitors: TArray<THbMonitorWorkareaInfo>;
       out AResult: THbDockLayoutImportResult): Boolean;
+    /// <summary>
+    /// 读取布局 JSON 里出现过的实例号（树的阅读顺序、悬浮节点在后，去重），不校验也不改模型：
+    /// 应用层恢复布局时先用它把面板建出来，再导入布局。载荷无效时返回空数组。
+    /// </summary>
+    class function InstanceIdsInJson(const AJson: string): TArray<string>; static;
+    /// <summary>
+    /// 所有停靠实例按树的阅读顺序并回首个标签组，分屏随之清零；悬浮节点不动。
+    /// “重置布局”的模型侧入口。
+    /// </summary>
+    function CollapseToSingleGroup: Boolean;
 
     function SaveToStateManager(AManager: THbDisplayStateManager;
       const AContext: THbLayoutContextKey): Boolean;
@@ -864,6 +879,18 @@ begin
   Result := True;
 end;
 
+function THbDockLayoutModel.SetFloatPlacement(const AInstanceId: string;
+  const APlacement: THbMonitorPlacement): Boolean;
+var
+  Flt: THbDockFloatNode;
+begin
+  Result := FindFloatByInstance(AInstanceId, Flt);
+  if not Result then
+    Exit;
+  Flt.Placement := APlacement;
+  NotifyChanged;
+end;
+
 function THbDockLayoutModel.Close(const AInstanceId: string): Boolean;
 begin
   Result := RemoveInstanceInternal(AInstanceId, True);
@@ -958,6 +985,11 @@ begin
   end;
   AFloat := nil;
   Result := False;
+end;
+
+function THbDockLayoutModel.FindFirstGroup: THbDockTabGroupNode;
+begin
+  Result := FindFirstGroupInNode(FRoot);
 end;
 
 function THbDockLayoutModel.ContainsInstance(const AInstanceId: string): Boolean;
@@ -1634,6 +1666,102 @@ begin
     SeenLiveSet.Free;
     KnownSet.Free;
     RootObj.Free;
+  end;
+end;
+
+class function THbDockLayoutModel.InstanceIdsInJson(const AJson: string): TArray<string>;
+var
+  Root, Floats: TJSONValue;
+  I: Integer;
+  Ids: TList<string>;
+
+  procedure CollectFrom(AValue: TJSONValue);
+  var
+    Obj: TJSONObject;
+    Arr: TJSONArray;
+    J: Integer;
+    S: string;
+  begin
+    if not (AValue is TJSONObject) then
+      Exit;
+    Obj := TJSONObject(AValue);
+    if Obj.GetValue('instance_ids') is TJSONArray then
+    begin
+      Arr := TJSONArray(Obj.GetValue('instance_ids'));
+      for J := 0 to Arr.Count - 1 do
+        if Arr.Items[J] is TJSONString then
+        begin
+          S := Trim(TJSONString(Arr.Items[J]).Value);
+          if (S <> '') and (Ids.IndexOf(S) < 0) then
+            Ids.Add(S);
+        end;
+    end;
+    for J := 0 to Obj.Count - 1 do
+      if (Obj.Pairs[J].JsonString.Value = 'first') or (Obj.Pairs[J].JsonString.Value = 'second') then
+        CollectFrom(Obj.Pairs[J].JsonValue);
+  end;
+
+begin
+  SetLength(Result, 0);
+  Ids := TList<string>.Create;
+  try
+    Root := TJSONObject.ParseJSONValue(AJson);
+    try
+      if Root is TJSONObject then
+      begin
+        CollectFrom(TJSONObject(Root).GetValue('root'));
+        Floats := TJSONObject(Root).GetValue('floats');
+        if Floats is TJSONArray then
+          for I := 0 to TJSONArray(Floats).Count - 1 do
+            CollectFrom(TJSONArray(Floats).Items[I]);
+      end;
+    finally
+      Root.Free;
+    end;
+    Result := Ids.ToArray;
+  finally
+    Ids.Free;
+  end;
+end;
+
+function THbDockLayoutModel.CollapseToSingleGroup: Boolean;
+
+  procedure Collect(ANode: THbDockNode; AIds: TList<string>);
+  var
+    Split: THbDockSplitNode;
+  begin
+    if ANode is THbDockSplitNode then
+    begin
+      Split := THbDockSplitNode(ANode);
+      Collect(Split.First, AIds);
+      Collect(Split.Second, AIds);
+    end
+    else if ANode is THbDockTabGroupNode then
+      AIds.AddRange(THbDockTabGroupNode(ANode).InstanceIds);
+  end;
+
+var
+  Grp: THbDockTabGroupNode;
+  Ids: TList<string>;
+  PriorActive: string;
+  I: Integer;
+begin
+  Result := False;
+  Grp := FindFirstGroupInNode(FRoot);
+  if Grp = nil then
+    Exit;
+  Ids := TList<string>.Create;
+  try
+    PriorActive := Grp.ActiveInstanceId;
+    Collect(FRoot, Ids);
+    for I := 0 to Ids.Count - 1 do
+      if Grp.IndexOfInstance(Ids[I]) < 0 then
+        Result := MoveToTab(Ids[I], Grp.NodeId, -1) or Result;
+    // MoveToTab 会把刚并入的实例设为活跃标签：并回后恢复首个标签组原本的活跃标签
+    if Grp.IndexOfInstance(PriorActive) >= 0 then
+      SetActiveTab(PriorActive);
+  finally
+    Ids.Free;
   end;
 end;
 

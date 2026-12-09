@@ -135,6 +135,11 @@ type
     FHideSinglePanelHeader: Boolean;
     FOnActivePanelChanged: TNotifyEvent;
     FOnContentFault: THbDockPanelFaultEvent;
+    FDragPanel: THbDockPanel;
+    FDragMoved: Boolean;
+    FDragStartScreenPt: TPoint;
+    FDragLastScreenPt: TPoint;
+    FOnLayoutChanged: TNotifyEvent;
     procedure SetActiveGuideZone(Value: THbDockGuideZone);
     procedure SetMaxInteractiveSplitDepth(Value: Integer);
     procedure SetHideSinglePanelHeader(Value: Boolean);
@@ -145,6 +150,22 @@ type
     procedure HandleHostPageChange(Sender: TObject; const ANewTabId: string; APageIndex: Integer);
     procedure HandleHostTabClose(Sender: TObject; ATabIndex: Integer; var CanClose: Boolean);
     procedure NotifySplitRatioChanged(const ASplitNodeId: string; ANewRatio: Single);
+    function PanelOfFloatForm(AForm: THbFloatingForm): THbDockPanel;
+    function DockedPositionOfInstance(const AInstanceId: string): THbDockPosition;
+    procedure HandleTabBarDrag(Sender: TObject; ATabIndex: Integer; APhase: THbTabDragPhase;
+      const AScreenPt: TPoint);
+    procedure HandleFloatFormMoving(AForm: THbFloatingForm; const ADragPt: TPoint);
+    procedure HandleFloatFormMoveFinished(AForm: THbFloatingForm);
+    procedure HandleModelChanged(Sender: TObject);
+    procedure ParkFloatingPanelInStaging(APanel: THbDockPanel; ANewPosition: THbDockPosition);
+    procedure SyncFloatPlacement(APanel: THbDockPanel);
+    function ApplyPanelDrop(APanel: THbDockPanel; const AScreenPt: TPoint): Boolean;
+    procedure DeferPanelDrop;
+    procedure DeferTabClose(APanel: THbDockPanel);
+    function TabBarAt(const AClientPt: TPoint; out ABarPt: TPoint): THbPageControl;
+    function DropOnTabStrip(APanel: THbDockPanel; ABar: THbPageControl;
+      AInsertIndex: Integer): Boolean;
+    procedure SetTabStripDrop(ABar: THbPageControl; AInsertIndex: Integer);
     procedure DetachPanelInternal(APanel: THbDockPanel);
     procedure EnsurePanelId(APanel: THbDockPanel);
   protected
@@ -173,11 +194,37 @@ type
     function ReorderTabInGroup(const AGroupNodeId, AInstanceId: string; ANewIndex: Integer): Boolean;
     procedure RebuildFromModel;
 
+    { 拖拽会话：面板标题栏、标签条、悬浮窗标题栏三种来源共用同一套引导区与落点逻辑。
+      AAlreadyMoved = True 表示来源已自行做过阈值判定（标签条、系统移动循环）。 }
+    function BeginPanelDrag(APanel: THbDockPanel; const AScreenStartPt: TPoint;
+      AAlreadyMoved: Boolean = False): Boolean;
+    function UpdatePanelDrag(const AScreenPt: TPoint; AForceMoved: Boolean = False): THbDockGuideZone;
+    function EndPanelDrag(const AScreenPt: TPoint): Boolean;
+    procedure CancelPanelDrag;
+    /// <summary>
+    /// 命令式停靠（供菜单、快捷键与无头断言使用）：相对 ATargetInstanceId 做四向分屏或并入其标签组；
+    /// 目标为空时相对整棵树分屏。ARatio 是新面板所占比例，缺省对半。
+    /// </summary>
+    function SplitPanel(APanel: THbDockPanel; APosition: THbDockPosition;
+      const ATargetInstanceId: string = ''; ARatio: Single = 0.5): Boolean;
+    /// <summary>导出布局树 JSON（分屏、比例、标签顺序、活跃标签、悬浮窗位置）。</summary>
+    function ExportLayoutJson: string;
+    /// <summary>
+    /// 还原布局：不在布局里的面板并入中央标签组（保持可见而不是消失），布局里已不存在的实例号
+    /// 经 ADroppedInstanceIds 报出。返回 False 表示载荷无效、布局未动。
+    /// </summary>
+    function ApplyLayoutJson(const AJson: string; out ADroppedInstanceIds: TArray<string>): Boolean;
+    /// <summary>重置布局：悬浮面板全部回停，所有面板按树的阅读顺序并回首个标签组，分屏清零。</summary>
+    procedure ResetLayout;
+    property DraggingPanel: THbDockPanel read FDragPanel;
+    property IsPanelDragMoved: Boolean read FDragMoved;
     property Model: THbDockLayoutModel read FModel;
     property Panels: TList<THbDockPanel> read FPanels;
     property ActiveGuideZone: THbDockGuideZone read FActiveGuideZone write SetActiveGuideZone;
     property AllowedAreas: THbDockPositions read FAllowedAreas write FAllowedAreas;
     property MaxInteractiveSplitDepth: Integer read FMaxInteractiveSplitDepth write SetMaxInteractiveSplitDepth default 2;
+    /// <summary>布局树（含悬浮窗位置、活跃标签）发生变化；宿主据此做持久化，不要在此同步重建控件。</summary>
+    property OnLayoutChanged: TNotifyEvent read FOnLayoutChanged write FOnLayoutChanged;
     property OnActivePanelChanged: TNotifyEvent read FOnActivePanelChanged write FOnActivePanelChanged;
     property OnContentFault: THbDockPanelFaultEvent read FOnContentFault write FOnContentFault;
   published
@@ -218,7 +265,6 @@ type
     FPressedBtn: Integer;
     FHeaderDragArmed: Boolean;
     FDraggingHeader: Boolean;
-    FDragStartScreenPt: TPoint;
     FInFaultCircuitBreaker: Boolean;
     FCircuitTripped: Boolean;
     FReparenting: Boolean;
@@ -235,6 +281,9 @@ type
     procedure HandleContentFault(const AStep: string; AException: Exception);
     procedure TripFaultCircuitBreaker;
     procedure HandleFloatFormClose(Sender: TObject; const AKey: THbFloatingScopeKey);
+    procedure HandleFloatFormBoundsChanged(Sender: TObject);
+    procedure HandleFloatFormMoving(Sender: TObject; const ADragPt: TPoint);
+    procedure HandleFloatFormMoveFinished(Sender: TObject);
     procedure HandleFloatFormCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure ReleaseFloatFormWithoutClosingPanel;
     procedure ReleaseContentOnClose(ADisposeObject: Boolean);
@@ -251,6 +300,7 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
+    procedure WMCaptureChanged(var Message: TMessage); message WM_CAPTURECHANGED;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -589,6 +639,7 @@ begin
   Width := 600;
   Height := 400;
   FModel := THbDockLayoutModel.Create;
+  FModel.OnChanged := HandleModelChanged;
   FOwnsModel := True;
   FPanels := TList<THbDockPanel>.Create;
   FVisualOwner := TComponent.Create(nil);
@@ -644,6 +695,9 @@ begin
   if (Operation = opRemove) and (AComponent is THbDockPanel) and (not FDestroyingSite) then
   begin
     P := THbDockPanel(AComponent);
+    // 被拖的面板没了：会话必须当场收掉，引导遮罩不能留在屏幕上
+    if P = FDragPanel then
+      CancelPanelDrag;
     if FPanels.Contains(P) then
       DetachPanelInternal(P);
   end;
@@ -793,7 +847,7 @@ begin
   TabId := Bar.Tabs[ATabIndex].Id;
   Panel := FindPanelByInstanceId(TabId);
   if Panel <> nil then
-    RequestClosePanel(Panel);
+    DeferTabClose(Panel);
 end;
 
 procedure THbDockSite.NotifySplitRatioChanged(const ASplitNodeId: string; ANewRatio: Single);
@@ -843,6 +897,7 @@ begin
     Host.Align := alClient;
     Host.TabBar.TabStyle := tsCard;
     Host.TabBar.OnTabClose := HandleHostTabClose;
+    Host.TabBar.OnTabDrag := HandleTabBarDrag;
     Host.OnPageChange := HandleHostPageChange;
 
     for I := 0 to GrpNode.InstanceIds.Count - 1 do
@@ -931,12 +986,7 @@ begin
 
   APanel.NotifyBeforeReparent(EffPos);
   if APanel.IsFloating then
-  begin
-    // 先停进中转宿主再放开浮动窗：面板句柄全程保活，随后由 RebuildFromModel 摆进新宿主
-    APanel.Visible := False;
-    APanel.Parent := StagingHost;
-    APanel.ReleaseFloatFormWithoutClosingPanel;
-  end;
+    ParkFloatingPanelInStaging(APanel, EffPos);
 
   if not FPanels.Contains(APanel) then
   begin
@@ -1059,6 +1109,489 @@ begin
     end;
   end;
   Result := nil;
+end;
+
+procedure THbDockSite.HandleModelChanged(Sender: TObject);
+begin
+  if (not FDestroyingSite) and Assigned(FOnLayoutChanged) then
+    FOnLayoutChanged(Self);
+end;
+
+procedure THbDockSite.ParkFloatingPanelInStaging(APanel: THbDockPanel;
+  ANewPosition: THbDockPosition);
+begin
+  // 先停进中转宿主再放开浮动窗：面板句柄全程保活，随后由 RebuildFromModel 摆进新宿主
+  APanel.Visible := False;
+  APanel.Parent := StagingHost;
+  APanel.ReleaseFloatFormWithoutClosingPanel;
+  APanel.FPosition := ANewPosition;
+end;
+
+procedure THbDockSite.SyncFloatPlacement(APanel: THbDockPanel);
+begin
+  if (APanel <> nil) and APanel.IsFloating and (APanel.FloatForm <> nil) then
+    FModel.SetFloatPlacement(APanel.InstanceId, THbMonitorGuard.CapturePlacement(APanel.FloatForm));
+end;
+
+function THbDockSite.PanelOfFloatForm(AForm: THbFloatingForm): THbDockPanel;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if AForm = nil then
+    Exit;
+  for I := 0 to FPanels.Count - 1 do
+    if (FPanels[I] <> nil) and (FPanels[I].FloatForm = AForm) then
+      Exit(FPanels[I]);
+end;
+
+function THbDockSite.DockedPositionOfInstance(const AInstanceId: string): THbDockPosition;
+var
+  Grp: THbDockTabGroupNode;
+  Node: THbDockNode;
+  Split: THbDockSplitNode;
+begin
+  // 自下而上找最近一层分屏：面板所在侧即它的停靠方位；根标签组里的面板算中央标签
+  Result := dpCenterTab;
+  if not FModel.FindGroupByInstance(AInstanceId, Grp) then
+    Exit;
+  Node := Grp;
+  while Node.Parent is THbDockSplitNode do
+  begin
+    Split := THbDockSplitNode(Node.Parent);
+    if Split.Orientation = dsoVertical then
+    begin
+      if Split.First = Node then
+        Exit(dpLeft)
+      else
+        Exit(dpRight);
+    end
+    else if Split.First = Node then
+      Exit(dpTop)
+    else
+      Exit(dpBottom);
+  end;
+end;
+
+function THbDockSite.BeginPanelDrag(APanel: THbDockPanel; const AScreenStartPt: TPoint;
+  AAlreadyMoved: Boolean): Boolean;
+begin
+  Result := False;
+  if (APanel = nil) or FDestroyingSite or (not FPanels.Contains(APanel)) then
+    Exit;
+  if FDragPanel <> APanel then
+    CancelPanelDrag;
+  FDragPanel := APanel;
+  FDragMoved := AAlreadyMoved;
+  FDragStartScreenPt := AScreenStartPt;
+  FDragLastScreenPt := AScreenStartPt;
+  Result := True;
+end;
+
+function THbDockSite.UpdatePanelDrag(const AScreenPt: TPoint; AForceMoved: Boolean): THbDockGuideZone;
+var
+  Threshold: Integer;
+  Bar: THbPageControl;
+  BarPt: TPoint;
+begin
+  Result := dgzNone;
+  if (FDragPanel = nil) or FDestroyingSite then
+    Exit;
+  FDragLastScreenPt := AScreenPt;
+  if AForceMoved then
+    FDragMoved := True;
+  if not FDragMoved then
+  begin
+    Threshold := Max(6, Round(6.0 * Max(96, GetControlPPI) / 96.0));
+    if (Abs(AScreenPt.X - FDragStartScreenPt.X) < Threshold) and
+       (Abs(AScreenPt.Y - FDragStartScreenPt.Y) < Threshold) then
+      Exit;
+    FDragMoved := True;
+  end;
+  // 指针压在标签条上：亮中央引导区并在该标签条上画插入位，不看边缘引导区
+  Bar := TabBarAt(ScreenToClient(AScreenPt), BarPt);
+  if Bar <> nil then
+  begin
+    SetTabStripDrop(Bar, Bar.TabStripDropIndexAt(BarPt.X, BarPt.Y));
+    ActiveGuideZone := dgzCenterTab;
+    Exit(dgzCenterTab);
+  end;
+  SetTabStripDrop(nil, -1);
+  Result := HitTestGuideZone(ScreenToClient(AScreenPt), FDragPanel.AllowedAreas);
+  ActiveGuideZone := Result;
+end;
+
+procedure THbDockSite.CancelPanelDrag;
+begin
+  FDragPanel := nil;
+  FDragMoved := False;
+  if FDestroyingSite then
+    Exit;
+  SetTabStripDrop(nil, -1);
+  ActiveGuideZone := dgzNone;
+end;
+
+function THbDockSite.TabBarAt(const AClientPt: TPoint; out ABarPt: TPoint): THbPageControl;
+
+  function FindIn(ARoot: TWinControl): THbPageControl;
+  var
+    I: Integer;
+    C: TControl;
+    Origin, LocalPt: TPoint;
+  begin
+    Result := nil;
+    for I := 0 to ARoot.ControlCount - 1 do
+    begin
+      C := ARoot.Controls[I];
+      if (not C.Visible) or (not (C is TWinControl)) then
+        Continue;
+      if C is THbPageControl then
+      begin
+        // 标签条比标签行高：命中范围只认标签行本身
+        Origin := ScreenToClient(THbPageControl(C).ClientToScreen(Point(0, 0)));
+        LocalPt := Point(AClientPt.X - Origin.X, AClientPt.Y - Origin.Y);
+        if PtInRect(THbPageControl(C).TabStripRect, LocalPt) then
+          Exit(THbPageControl(C));
+      end
+      else
+      begin
+        Result := FindIn(TWinControl(C));
+        if Result <> nil then
+          Exit;
+      end;
+    end;
+  end;
+
+begin
+  Result := FindIn(Self);
+  if Result <> nil then
+    ABarPt := Result.ScreenToClient(ClientToScreen(AClientPt))
+  else
+    ABarPt := Point(-1, -1);
+end;
+
+procedure THbDockSite.SetTabStripDrop(ABar: THbPageControl; AInsertIndex: Integer);
+
+  procedure ClearIn(ARoot: TWinControl);
+  var
+    I: Integer;
+    C: TControl;
+  begin
+    for I := 0 to ARoot.ControlCount - 1 do
+    begin
+      C := ARoot.Controls[I];
+      if C is THbPageControl then
+      begin
+        if (C <> ABar) and (THbPageControl(C).DropInsertIndex >= 0) then
+          THbPageControl(C).DropInsertIndex := -1;
+      end
+      else if C is TWinControl then
+        ClearIn(TWinControl(C));
+    end;
+  end;
+
+begin
+  ClearIn(Self);
+  if (ABar <> nil) and (ABar.DropInsertIndex <> AInsertIndex) then
+    ABar.DropInsertIndex := AInsertIndex;
+end;
+
+function THbDockSite.DropOnTabStrip(APanel: THbDockPanel; ABar: THbPageControl;
+  AInsertIndex: Integer): Boolean;
+var
+  Grp: THbDockTabGroupNode;
+  OldIdx: Integer;
+begin
+  Result := False;
+  if (AInsertIndex < 0) or (ABar.Tabs.Count = 0) or
+     (not FModel.FindGroupByInstance(ABar.Tabs[0].Id, Grp)) then
+    Exit;
+  // 悬浮窗拖到标签条：先停进中转宿主（保住面板句柄），再按插入位并入标签组
+  if APanel.IsFloating then
+  begin
+    ParkFloatingPanelInStaging(APanel, dpCenterTab);
+    if not FModel.MoveToTab(APanel.InstanceId, Grp.NodeId, AInsertIndex) then
+      Exit(DockPanel(APanel, dpCenterTab, Grp.InstanceIds[0], 0.35, False));
+    RebuildFromModel;
+    Exit(True);
+  end;
+  // 插入位按目标组现有顺序算：自己原本在插入位之前时，去掉自己后下标要回退一格
+  OldIdx := Grp.IndexOfInstance(APanel.InstanceId);
+  if (OldIdx >= 0) and (OldIdx < AInsertIndex) then
+    Dec(AInsertIndex);
+  if OldIdx = AInsertIndex then
+    Exit(True);   // 原地不动
+  // Position 记录的是上一次停靠命令，组内换序不改它
+  Result := FModel.MoveToTab(APanel.InstanceId, Grp.NodeId, AInsertIndex);
+  if Result then
+    RebuildFromModel;
+end;
+
+function THbDockSite.ApplyPanelDrop(APanel: THbDockPanel; const AScreenPt: TPoint): Boolean;
+var
+  Zone: THbDockGuideZone;
+  SitePt, BarPt: TPoint;
+  Pos: THbDockPosition;
+  Target: THbDockPanel;
+  Bar: THbPageControl;
+  Form: THbFloatingForm;
+begin
+  Result := False;
+  if (APanel = nil) or FDestroyingSite or (not FPanels.Contains(APanel)) then
+    Exit;
+  SitePt := ScreenToClient(AScreenPt);
+
+  // 标签条上的落点 = 标签之间换序，优先于边缘引导区（标签行本就贴着窗格上缘）
+  Bar := TabBarAt(SitePt, BarPt);
+  if Bar <> nil then
+  begin
+    Result := DropOnTabStrip(APanel, Bar, Bar.TabStripDropIndexAt(BarPt.X, BarPt.Y));
+    Exit;
+  end;
+
+  Zone := HitTestGuideZone(SitePt, APanel.AllowedAreas);
+  if Zone = dgzNone then
+  begin
+    // 站外松手：停靠面板撕离悬浮并落在松手处；已悬浮的面板原地不动。站点内无引导区 = 不做任何事
+    if PtInRect(ClientRect, SitePt) or APanel.IsFloating or
+       (not (dpFloatWindow in FAllowedAreas)) or (not (dpFloatWindow in APanel.AllowedAreas)) then
+      Exit;
+    Result := DockPanel(APanel, dpFloatWindow, '', 0.35, False);
+    Form := APanel.FloatForm;
+    if Result and (Form <> nil) then
+    begin
+      // 标题栏中部压在指针下，符合"抓着标签拖出来"的手感
+      Form.SetBounds(AScreenPt.X - Form.Width div 2, AScreenPt.Y - Form.Height div 4,
+        Form.Width, Form.Height);
+      THbMonitorGuard.EnsureWindowVisible(Form, 32);
+      SyncFloatPlacement(APanel);
+    end;
+    Exit;
+  end;
+
+  case Zone of
+    dgzLeft: Pos := dpLeft;
+    dgzRight: Pos := dpRight;
+    dgzTop: Pos := dpTop;
+    dgzBottom: Pos := dpBottom;
+  else
+    Pos := dpCenterTab;
+  end;
+  // 中央引导区落在窗格内容或标题上 = 并入该面板所在的标签组；目标是自己的组 = 原地不动
+  Target := HitTestPanelAt(SitePt);
+  if (Target <> nil) and (Target <> APanel) then
+    Result := DockPanel(APanel, Pos, Target.InstanceId, 0.25, True)
+  else
+    Result := DockPanel(APanel, Pos, '', 0.25, True);
+end;
+
+function THbDockSite.EndPanelDrag(const AScreenPt: TPoint): Boolean;
+var
+  Panel: THbDockPanel;
+  Moved: Boolean;
+begin
+  Panel := FDragPanel;
+  Moved := FDragMoved;
+  CancelPanelDrag;
+  Result := Moved and (Panel <> nil) and FPanels.Contains(Panel) and
+    ApplyPanelDrop(Panel, AScreenPt);
+end;
+
+procedure THbDockSite.DeferPanelDrop;
+var
+  Panel: THbDockPanel;
+  DropPt: TPoint;
+  WasMoved: Boolean;
+begin
+  Panel := FDragPanel;
+  DropPt := FDragLastScreenPt;
+  WasMoved := FDragMoved;
+  CancelPanelDrag;
+  if not WasMoved then
+    Exit;
+  // 落点会重建可视化树：必须等标签条 / 悬浮窗自己的消息处理器返回之后，不能在它们的栈帧里换父、销毁
+  TThread.ForceQueue(nil,
+    procedure
+    begin
+      if (not FDestroyingSite) and FPanels.Contains(Panel) then
+        ApplyPanelDrop(Panel, DropPt);
+    end);
+end;
+
+procedure THbDockSite.HandleTabBarDrag(Sender: TObject; ATabIndex: Integer;
+  APhase: THbTabDragPhase; const AScreenPt: TPoint);
+var
+  Bar: THbPageControl;
+  Panel: THbDockPanel;
+begin
+  if FDestroyingSite or (not (Sender is THbPageControl)) then
+    Exit;
+  Bar := THbPageControl(Sender);
+  if (ATabIndex < 0) or (ATabIndex >= Bar.Tabs.Count) then
+    Exit;
+  Panel := FindPanelByInstanceId(Bar.Tabs[ATabIndex].Id);
+  case APhase of
+    tdpPress:
+      // 按下只登记会话：引导区不亮，单击仍然是切换标签
+      BeginPanelDrag(Panel, AScreenPt);
+    tdpBegin:
+      if (FDragPanel = Panel) or BeginPanelDrag(Panel, AScreenPt, True) then
+        UpdatePanelDrag(AScreenPt, True);
+    tdpMove:
+      UpdatePanelDrag(AScreenPt);
+    tdpDrop:
+      if FDragPanel <> nil then
+        DeferPanelDrop;
+    tdpCancel:
+      CancelPanelDrag;
+  end;
+end;
+
+procedure THbDockSite.HandleFloatFormMoving(AForm: THbFloatingForm; const ADragPt: TPoint);
+var
+  Panel: THbDockPanel;
+begin
+  Panel := PanelOfFloatForm(AForm);
+  if Panel = nil then
+    Exit;
+  if FDragPanel <> Panel then
+  begin
+    CancelPanelDrag;
+    // 进入系统移动循环即视为已在拖动：WM_MOVING 只在窗口真的位移时才来
+    if not BeginPanelDrag(Panel, ADragPt, True) then
+      Exit;
+  end;
+  UpdatePanelDrag(ADragPt);
+end;
+
+procedure THbDockSite.HandleFloatFormMoveFinished(AForm: THbFloatingForm);
+var
+  Panel: THbDockPanel;
+begin
+  Panel := PanelOfFloatForm(AForm);
+  if (Panel = nil) or (FDragPanel <> Panel) then
+    Exit;
+  if FDragMoved then
+    DeferPanelDrop
+  else
+    CancelPanelDrag;
+end;
+
+procedure THbDockSite.DeferTabClose(APanel: THbDockPanel);
+begin
+  // 关闭会重建可视化树并销毁这条标签条：不能在它自己的 MouseDown 处理器里做
+  TThread.ForceQueue(nil,
+    procedure
+    begin
+      if (not FDestroyingSite) and FPanels.Contains(APanel) then
+        RequestClosePanel(APanel);
+    end);
+end;
+
+function THbDockSite.SplitPanel(APanel: THbDockPanel; APosition: THbDockPosition;
+  const ATargetInstanceId: string; ARatio: Single): Boolean;
+begin
+  Result := False;
+  if (APanel = nil) or FDestroyingSite then
+    Exit;
+  if not (APosition in [dpLeft, dpRight, dpTop, dpBottom, dpCenterTab]) then
+    Exit;
+  // 点名了不存在的目标或自己：宁可拒绝，也不悄悄改成相对整棵树分屏
+  if SameText(ATargetInstanceId, APanel.InstanceId) or
+     ((ATargetInstanceId <> '') and (FindPanelByInstanceId(ATargetInstanceId) = nil)) then
+    Exit;
+  Result := DockPanel(APanel, APosition, ATargetInstanceId, ARatio, False);
+end;
+
+function THbDockSite.ExportLayoutJson: string;
+begin
+  Result := FModel.ExportToJson;
+end;
+
+function THbDockSite.ApplyLayoutJson(const AJson: string;
+  out ADroppedInstanceIds: TArray<string>): Boolean;
+var
+  Res: THbDockLayoutImportResult;
+  Known: TArray<string>;
+  Mons: TArray<THbMonitorWorkareaInfo>;
+  I: Integer;
+  P: THbDockPanel;
+  Flt: THbDockFloatNode;
+  SavedPlacement: THbMonitorPlacement;
+  Grp: THbDockTabGroupNode;
+begin
+  ADroppedInstanceIds := nil;
+  if FDestroyingSite or (Trim(AJson) = '') then
+    Exit(False);
+  CancelPanelDrag;
+  SetLength(Known, FPanels.Count);
+  for I := 0 to FPanels.Count - 1 do
+    Known[I] := FPanels[I].InstanceId;
+  Mons := THbMonitorGuard.GetAllMonitorWorkareas;
+  if not FModel.TryImportFromJson(AJson, Known, Mons, Res) then
+    Exit(False);
+  ADroppedInstanceIds := Res.DroppedUnknownInstanceIds;
+  // 布局里已不存在的实例：清掉占位，空出来的分屏随之收拢
+  for I := 0 to Length(ADroppedInstanceIds) - 1 do
+    FModel.Close(ADroppedInstanceIds[I]);
+
+  // 把现存面板挪到导入的布局上；模型已是导入后的树，这一段只同步可视化状态
+  for I := 0 to FPanels.Count - 1 do
+  begin
+    P := FPanels[I];
+    if FModel.FindFloatByInstance(P.InstanceId, Flt) then
+    begin
+      SavedPlacement := Flt.Placement;
+      if not P.IsFloating then
+      begin
+        P.NotifyBeforeReparent(dpFloatWindow);
+        DockPanel(P, dpFloatWindow);
+      end;
+      // 撕离会用默认位置重建悬浮节点，这里把导入的位置还回去
+      FModel.SetFloatPlacement(P.InstanceId, SavedPlacement);
+      if P.FloatForm <> nil then
+        THbMonitorGuard.RestorePlacement(P.FloatForm, SavedPlacement);
+    end
+    else if P.IsFloating then
+    begin
+      P.NotifyBeforeReparent(DockedPositionOfInstance(P.InstanceId));
+      ParkFloatingPanelInStaging(P, DockedPositionOfInstance(P.InstanceId));
+    end;
+  end;
+
+  // 保存之后才出现的面板不在布局里：并入首个标签组，保持可见
+  Grp := FModel.FindFirstGroup;
+  for I := 0 to FPanels.Count - 1 do
+  begin
+    P := FPanels[I];
+    if (not P.IsFloating) and (not FModel.FindGroupByInstance(P.InstanceId, Grp)) then
+      if Grp <> nil then
+        FModel.MoveToTab(P.InstanceId, Grp.NodeId, -1)
+      else
+        DockPanel(P, dpCenterTab, '', 0.35, False);
+  end;
+  // 面板方位是模型树的派生值：导入后统一回写，保证 Position / AllowedAreas 与树一致
+  for I := 0 to FPanels.Count - 1 do
+    if (FPanels[I] <> nil) and (not FPanels[I].IsFloating) then
+      FPanels[I].FPosition := DockedPositionOfInstance(FPanels[I].InstanceId);
+  RebuildFromModel;
+  Result := True;
+end;
+
+
+procedure THbDockSite.ResetLayout;
+var
+  I: Integer;
+begin
+  if FDestroyingSite then
+    Exit;
+  CancelPanelDrag;
+  // 悬浮面板先并回标签组：走停靠入口，由它收起悬浮窗并保住面板句柄
+  for I := 0 to FPanels.Count - 1 do
+    if (FPanels[I] <> nil) and FPanels[I].IsFloating then
+      DockPanel(FPanels[I], dpCenterTab, '', 0.35, False);
+  FModel.CollapseToSingleGroup;
+  RebuildFromModel;
 end;
 
 procedure THbDockSite.Resize;
@@ -1548,6 +2081,9 @@ begin
     OldForm.RemoveFreeNotification(Self);
     OldForm.OnFloatingClose := nil;
     OldForm.OnCloseQuery := nil;
+    OldForm.OnBoundsChanged := nil;
+    OldForm.OnMoving := nil;
+    OldForm.OnMoveFinished := nil;
     if Parent = OldForm then
       Parent := nil;
     OldForm.Hide;
@@ -1582,6 +2118,24 @@ end;
 procedure THbDockPanel.HandleFloatFormClose(Sender: TObject; const AKey: THbFloatingScopeKey);
 begin
   RequestClose;
+end;
+
+procedure THbDockPanel.HandleFloatFormBoundsChanged(Sender: TObject);
+begin
+  if FIsFloating and (FSite <> nil) and (Sender = FFloatForm) then
+    FSite.SyncFloatPlacement(Self);
+end;
+
+procedure THbDockPanel.HandleFloatFormMoving(Sender: TObject; const ADragPt: TPoint);
+begin
+  if FIsFloating and (FSite <> nil) and (Sender = FFloatForm) then
+    FSite.HandleFloatFormMoving(FFloatForm, ADragPt);
+end;
+
+procedure THbDockPanel.HandleFloatFormMoveFinished(Sender: TObject);
+begin
+  if FIsFloating and (FSite <> nil) and (Sender = FFloatForm) then
+    FSite.HandleFloatFormMoveFinished(FFloatForm);
 end;
 
 procedure THbDockPanel.TearOffToFloat;
@@ -1620,6 +2174,9 @@ begin
     FFloatForm.SetBounds(ScreenOrigin.X, ScreenOrigin.Y, TargetW, TargetH);
     FFloatForm.OnCloseQuery := HandleFloatFormCloseQuery;
     FFloatForm.OnFloatingClose := HandleFloatFormClose;
+    FFloatForm.OnBoundsChanged := HandleFloatFormBoundsChanged;
+    FFloatForm.OnMoving := HandleFloatFormMoving;
+    FFloatForm.OnMoveFinished := HandleFloatFormMoveFinished;
   end;
 
   // Enforce strict Owner <> Parent: THbFloatingForm never owns THbDockPanel.
@@ -1703,24 +2260,18 @@ end;
 
 procedure THbDockPanel.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
-  NewHover, Threshold: Integer;
-  ScreenPt, SitePt: TPoint;
+  NewHover: Integer;
+  ScreenPt: TPoint;
 begin
   inherited MouseMove(Shift, X, Y);
-  if FHeaderDragArmed and (not FIsFloating) and (FSite <> nil) then
+  if FHeaderDragArmed and (not FIsFloating) and (FSite <> nil) and
+     (FSite.DraggingPanel = Self) then
   begin
     ScreenPt := ClientToScreen(Point(X, Y));
-    if not FDraggingHeader then
-    begin
-      Threshold := Max(6, Round(6.0 * Max(96, GetControlPPI) / 96.0));
-      if (Abs(ScreenPt.X - FDragStartScreenPt.X) >= Threshold) or
-         (Abs(ScreenPt.Y - FDragStartScreenPt.Y) >= Threshold) then
-        FDraggingHeader := True;
-    end;
+    FSite.UpdatePanelDrag(ScreenPt);
+    FDraggingHeader := FSite.IsPanelDragMoved;
     if FDraggingHeader then
     begin
-      SitePt := FSite.ScreenToClient(ScreenPt);
-      FSite.ActiveGuideZone := FSite.HitTestGuideZone(SitePt, FAllowedAreas);
       Cursor := crDrag;
       Exit;
     end;
@@ -1761,7 +2312,7 @@ begin
          (Y >= 0) and (Y < FHeaderHeightPx) then
       begin
         FHeaderDragArmed := True;
-        FDragStartScreenPt := ClientToScreen(Point(X, Y));
+        FSite.BeginPanelDrag(Self, ClientToScreen(Point(X, Y)));
       end;
     end;
     Invalidate;
@@ -1772,11 +2323,6 @@ procedure THbDockPanel.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: I
 var
   Btn: Integer;
   WasDragging: Boolean;
-  ScreenPt, SitePt: TPoint;
-  Zone: THbDockGuideZone;
-  TargetPos: THbDockPosition;
-  TargetPanel: THbDockPanel;
-  TargetId: string;
 begin
   inherited MouseUp(Button, Shift, X, Y);
   Btn := FPressedBtn;
@@ -1785,29 +2331,15 @@ begin
   FHeaderDragArmed := False;
   FDraggingHeader := False;
 
-  if (Button = mbLeft) and WasDragging and (not FIsFloating) and (FSite <> nil) then
+  if (Button = mbLeft) and (not FIsFloating) and (FSite <> nil) and (FSite.DraggingPanel = Self) then
   begin
-    ScreenPt := ClientToScreen(Point(X, Y));
-    SitePt := FSite.ScreenToClient(ScreenPt);
-    Zone := FSite.HitTestGuideZone(SitePt, FAllowedAreas);
-    FSite.ActiveGuideZone := dgzNone;
     Cursor := crDefault;
-    case Zone of
-      dgzLeft: TargetPos := dpLeft;
-      dgzRight: TargetPos := dpRight;
-      dgzTop: TargetPos := dpTop;
-      dgzBottom: TargetPos := dpBottom;
-      dgzCenterTab: TargetPos := dpCenterTab;
-    else
+    if WasDragging then
+    begin
+      FSite.EndPanelDrag(ClientToScreen(Point(X, Y)));
       Exit;
     end;
-    TargetPanel := FSite.HitTestPanelAt(SitePt);
-    if (TargetPanel <> nil) and (TargetPanel <> Self) then
-      TargetId := TargetPanel.InstanceId
-    else
-      TargetId := '';
-    FSite.DockPanel(Self, TargetPos, TargetId, 0.25, True);
-    Exit;
+    FSite.CancelPanelDrag;
   end;
 
   if (Button = mbLeft) and (Btn >= 0) then
@@ -1826,6 +2358,19 @@ begin
   end
   else
     Invalidate;
+end;
+
+procedure THbDockPanel.WMCaptureChanged(var Message: TMessage);
+begin
+  inherited;
+  // 失去鼠标捕获（弹窗、窗口切换）时标题栏拖动到此为止：清引导遮罩，不留半截会话
+  if (FSite <> nil) and (FSite.DraggingPanel = Self) then
+  begin
+    FHeaderDragArmed := False;
+    FDraggingHeader := False;
+    Cursor := crDefault;
+    FSite.CancelPanelDrag;
+  end;
 end;
 
 procedure THbDockPanel.CMMouseLeave(var Message: TMessage);

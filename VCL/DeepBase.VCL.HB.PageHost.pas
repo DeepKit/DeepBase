@@ -217,6 +217,9 @@ begin
     end;
   end;
   FPages.Free;
+  // 必须置 nil：随后 inherited Destroy 销毁 TabBar/容器时 VCL 会回调 Notification(opRemove)，
+  // 而 Notification 正靠 Assigned(FPages) 判断页表是否还在（悬垂读页表 = 关窗/换面偶发 AV）。
+  FPages := nil;
   inherited Destroy;
 end;
 

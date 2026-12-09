@@ -39,7 +39,18 @@ uses
 
 type
   THbTabChangeEvent = procedure(Sender: TObject; ANewIndex: Integer) of object;
+  { 关闭询问。处理器内不得同步销毁本控件：需要重建时请延迟执行（如 THbDockSite.DeferTabClose），
+    否则 RemoveTab 在回调返回后还要动标签表。 }
   THbTabCloseEvent = procedure(Sender: TObject; ATabIndex: Integer; var CanClose: Boolean) of object;
+
+  /// <summary>
+  /// 标签拖拽会话阶段：按下即 Press，越过阈值才 Begin，此后每次位移 Move，松手 Drop，
+  /// 按下期间鼠标捕获被外部夺走 Cancel（自己松手触发的捕获释放不算）。
+  /// 坐标一律为屏幕坐标，由停靠站点换算引导区。
+  /// </summary>
+  THbTabDragPhase = (tdpPress, tdpBegin, tdpMove, tdpDrop, tdpCancel);
+  THbTabDragEvent = procedure(Sender: TObject; ATabIndex: Integer; APhase: THbTabDragPhase;
+    const AScreenPt: TPoint) of object;
 
   /// <summary>
   /// THbPageControl: Modern 4-Style Tab Control for VCL.
@@ -58,7 +69,19 @@ type
     FOnTabChange: THbTabChangeEvent;
     FOnTabClose: THbTabCloseEvent;
     FOnOverflowClick: THbTabOverflowEvent;
-
+    FOnTabDrag: THbTabDragEvent;
+    FDragTabIndex: Integer;
+    FDraggingTabIndex: Integer;
+    FDragStartScreenPt: TPoint;
+    FLastDragScreenPt: TPoint;
+    FDropInsertIndex: Integer;
+    // 自己的 WM_LBUTTONUP 正在放鼠标捕获：此刻的 WM_CAPTURECHANGED 是松手本身，不是外部抢捕获
+    FReleasingOnButtonUp: Boolean;
+    function DragThresholdPx: Integer;
+    procedure SetDropInsertIndex(Value: Integer);
+    procedure EndTabDrag(APhase: THbTabDragPhase);
+    procedure WMCaptureChanged(var Message: TMessage); message WM_CAPTURECHANGED;
+    procedure WMLButtonUp(var Message: TWMLButtonUp); message WM_LBUTTONUP;
     function ScaleDIP(APixels: Single): Single;
     procedure SetTabStyle(Value: THbTabStyle);
     procedure SetActiveTabIndex(Value: Integer);
@@ -73,6 +96,7 @@ type
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
@@ -103,6 +127,22 @@ type
     property HideCloseWhenSingleTab: Boolean read FHideCloseWhenSingleTab write SetHideCloseWhenSingleTab default False;
     property OnTabChange: THbTabChangeEvent read FOnTabChange write FOnTabChange;
     property OnTabClose: THbTabCloseEvent read FOnTabClose write FOnTabClose;
+    /// <summary>
+    /// 标签拖拽通知。Begin/Move 的处理器不得同步销毁本控件；Drop/Cancel 之后本控件不再被触碰，
+    /// 处理器可以同步重建。未接线时标签拖拽完全不产生副作用。
+    /// </summary>
+    property OnTabDrag: THbTabDragEvent read FOnTabDrag write FOnTabDrag;
+    /// <summary>正在拖拽的标签序号，空闲时为 -1。</summary>
+    property DraggingTabIndex: Integer read FDraggingTabIndex;
+    /// <summary>外部拖放落在标签条上的插入位（画一条主色竖线）；-1 = 不显示。</summary>
+    property DropInsertIndex: Integer read FDropInsertIndex write SetDropInsertIndex default -1;
+    /// <summary>标签行矩形（控件坐标）。</summary>
+    function TabStripRect: TRect;
+    /// <summary>
+    /// 把标签条坐标换算成插入位：落在某标签前半段 = 它的下标，后半段 = 下标 + 1，
+    /// 行内空白处或"更多"钮 = 追加到末尾；不在标签行上返回 -1。
+    /// </summary>
+    function TabStripDropIndexAt(X, Y: Integer): Integer;
     property OnOverflowClick: THbTabOverflowEvent read FOnOverflowClick write FOnOverflowClick;
     property Enabled;
     property Visible;
@@ -147,6 +187,9 @@ begin
   FTabHeightDip := 38.0;
   FMaxVisibleTabs := 0;
   FTabs := TList<THbTabItemData>.Create;
+  FDropInsertIndex := -1;
+  FDragTabIndex := -1;
+  FDraggingTabIndex := -1;
 
   DoubleBuffered := True;
   TabStop := True;
@@ -264,6 +307,8 @@ procedure THbPageControl.RemoveTab(Index: Integer);
 var
   CanClose: Boolean;
 begin
+  FDragTabIndex := -1;
+  FDraggingTabIndex := -1;
   if (Index >= 0) and (Index < FTabs.Count) then
   begin
     CanClose := True;
@@ -286,6 +331,8 @@ end;
 
 procedure THbPageControl.ClearTabs;
 begin
+  FDragTabIndex := -1;
+  FDraggingTabIndex := -1;
   FTabs.Clear;
   FActiveTabIndex := -1;
   FHoverIndex := -1;
@@ -439,13 +486,117 @@ begin
   Result := HitTestTab(X, Y);
 end;
 
+procedure THbPageControl.SetDropInsertIndex(Value: Integer);
+begin
+  Value := EnsureRange(Value, -1, FTabs.Count);
+  if FDropInsertIndex <> Value then
+  begin
+    FDropInsertIndex := Value;
+    Invalidate;
+  end;
+end;
+
+function THbPageControl.TabStripRect: TRect;
+begin
+  Result := Rect(0, 0, Width, FTabHeight);
+end;
+
+function THbPageControl.TabStripDropIndexAt(X, Y: Integer): Integer;
+var
+  R: TRect;
+begin
+  Result := -1;
+  if (FTabs.Count = 0) or (Y < 0) or (Y > FTabHeight) then
+    Exit;
+  Result := HitTestTab(X, Y);
+  if (Result < 0) or (Result >= GetEffectiveVisibleCount) then
+    Exit(FTabs.Count);
+  R := GetTabRect(Result);
+  if X > R.Left + (R.Width div 2) then
+    Inc(Result);
+end;
+
+function THbPageControl.DragThresholdPx: Integer;
+begin
+  Result := Max(6, Round(6.0 * Max(96, CurrentPPI) / 96.0));
+end;
+
+procedure THbPageControl.EndTabDrag(APhase: THbTabDragPhase);
+var
+  Idx: Integer;
+  WasDragging: Boolean;
+begin
+  Idx := FDragTabIndex;
+  WasDragging := FDraggingTabIndex >= 0;
+  FDragTabIndex := -1;
+  FDraggingTabIndex := -1;
+  if Idx < 0 then
+    Exit;
+  Cursor := crDefault;
+  if WasDragging then
+    Invalidate;
+  // 先清空状态再放捕获：ReleaseCapture 会同步送来 WM_CAPTURECHANGED，此时不得再触发 Cancel
+  MouseCapture := False;
+  if Assigned(FOnTabDrag) then
+    FOnTabDrag(Self, Idx, APhase, FLastDragScreenPt);
+end;
+
+procedure THbPageControl.WMLButtonUp(var Message: TWMLButtonUp);
+begin
+  // VCL 基类的 WM_LBUTTONUP 先释放鼠标捕获、再调 MouseUp，ReleaseCapture 会同步送来 WM_CAPTURECHANGED。
+  // 那是松手本身，不是外部抢捕获：会话必须活到 MouseUp 收成 Drop，否则真实鼠标拖放永远落不了点
+  // （直接调 MouseUp 的调用方不经过这条路径，测不出来）。
+  FReleasingOnButtonUp := True;
+  try
+    inherited;
+  finally
+    FReleasingOnButtonUp := False;
+  end;
+end;
+
+procedure THbPageControl.WMCaptureChanged(var Message: TMessage);
+begin
+  inherited;
+  // 只按下未成拖的会话同样要收：宿主在 Press 时已登记了会话
+  if (FDragTabIndex >= 0) and (not FReleasingOnButtonUp) then
+    EndTabDrag(tdpCancel);
+end;
+
 procedure THbPageControl.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
   I, EffCount, NewHover, NewCloseHover: Integer;
-  Pt: TPoint;
+  Pt, ScreenPt: TPoint;
+  Threshold: Integer;
 begin
   inherited;
   Pt := Point(X, Y);
+  // 按住标签移动：越过阈值才成拖（按下本身不算拖，单击仍只是切换标签）
+  if (FDragTabIndex >= 0) and (FDragTabIndex < FTabs.Count) then
+  begin
+    ScreenPt := ClientToScreen(Pt);
+    FLastDragScreenPt := ScreenPt;
+    if FDraggingTabIndex < 0 then
+    begin
+      Threshold := DragThresholdPx;
+      if (Abs(ScreenPt.X - FDragStartScreenPt.X) >= Threshold) or
+         (Abs(ScreenPt.Y - FDragStartScreenPt.Y) >= Threshold) then
+      begin
+        FDraggingTabIndex := FDragTabIndex;
+        Cursor := crDrag;
+        Invalidate;
+        if Assigned(FOnTabDrag) then
+          FOnTabDrag(Self, FDraggingTabIndex, tdpBegin, ScreenPt);
+        Exit;
+      end;
+    end
+    else
+    begin
+      // 拖拽通知放在最后：处理器同步重建后本方法不得再触碰 Self
+      if Assigned(FOnTabDrag) then
+        FOnTabDrag(Self, FDraggingTabIndex, tdpMove, ScreenPt);
+      Exit;
+    end;
+  end;
   NewHover := HitTestTab(X, Y);
   NewCloseHover := -1;
   EffCount := GetEffectiveVisibleCount;
@@ -492,6 +643,8 @@ begin
   if CanFocus and Showing then SetFocus;
   if Button = mbLeft then
   begin
+    FDragTabIndex := -1;
+    FDraggingTabIndex := -1;
     Pt := Point(X, Y);
     EffCount := GetEffectiveVisibleCount;
     if HasOverflow and PtInRect(GetOverflowRect, Pt) then
@@ -515,15 +668,31 @@ begin
     begin
       if IsTabCloseVisible(I) and PtInRect(GetCloseButtonRect(I), Pt) then
       begin
-        RemoveTab(I);
+        RemoveTab(I); // 询问 OnTabClose 恰好一次，同意才移除
         Exit;
       end;
     end;
 
     ClickedTab := HitTestTab(X, Y);
     if (ClickedTab >= 0) and (ClickedTab < FTabs.Count) then
+    begin
       SetActiveTabIndex(ClickedTab);
+      // 按下只武装拖拽；是否成拖由后续位移是否越过阈值决定。通知放最后：处理器可同步重建
+      FDragTabIndex := ClickedTab;
+      FDragStartScreenPt := ClientToScreen(Pt);
+      FLastDragScreenPt := FDragStartScreenPt;
+      if Assigned(FOnTabDrag) then
+        FOnTabDrag(Self, ClickedTab, tdpPress, FDragStartScreenPt);
+    end;
   end;
+end;
+
+procedure THbPageControl.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited;
+  // 未成拖的按下也以 Drop 收尾：是否真的落点由宿主按"是否移动过"决定
+  if (Button = mbLeft) and (FDragTabIndex >= 0) then
+    EndTabDrag(tdpDrop);
 end;
 
 procedure THbPageControl.KeyDown(var Key: Word; Shift: TShiftState);
@@ -567,6 +736,7 @@ var
   RTab: TGPRectF;
   IsActive: Boolean;
   OFTitle: string;
+  BrushDrag: TGPSolidBrush;
 begin
   Tokens := THbTheme.Tokens;
 
@@ -624,6 +794,18 @@ begin
           TabRect := TabRects[I];
           RTab := MakeRect(Single(TabRect.Left), Single(TabRect.Top), Single(TabRect.Width), Single(TabRect.Height));
           IsActive := (I = FActiveTabIndex);
+
+          // 被拖起的标签只留半透明底影，视觉上表示"已离位"
+          if I = FDraggingTabIndex then
+          begin
+            BrushDrag := TGPSolidBrush.Create(ColorToARGB(HbColorWithAlpha(Tokens.Surface, 140)));
+            try
+              Graphics.FillRectangle(BrushDrag, RTab);
+            finally
+              BrushDrag.Free;
+            end;
+            Continue;
+          end;
 
           case FTabStyle of
             tsSegmented:
@@ -815,6 +997,24 @@ begin
           begin
             Graphics.DrawString(OFTitle, Length(OFTitle), FontNormal, RTab, StrFmtCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
+          end;
+        end;
+
+        // 外部拖放的插入位：标签间隙里一条主色竖线
+        if (FDropInsertIndex >= 0) and (FDropInsertIndex <= EffCount) then
+        begin
+          var MarkerX: Single;
+          if FDropInsertIndex < EffCount then
+            MarkerX := Single(TabRects[FDropInsertIndex].Left) - ScaleDIP(3.0)
+          else if EffCount > 0 then
+            MarkerX := Single(TabRects[EffCount - 1].Right) + ScaleDIP(3.0)
+          else
+            MarkerX := ScaleDIP(8.0);
+          var PenMarker := TGPPen.Create(ColorToARGB(Tokens.Primary), Max(2.0, ScaleDIP(2.0)));
+          try
+            Graphics.DrawLine(PenMarker, MarkerX, ScaleDIP(6.0), MarkerX, Single(FTabHeight) - ScaleDIP(6.0));
+          finally
+            PenMarker.Free;
           end;
         end;
 

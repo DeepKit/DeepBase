@@ -43,6 +43,12 @@ type
   THbFloatingFormCloseEvent = procedure(Sender: TObject; const AKey: THbFloatingScopeKey) of object;
 
   /// <summary>
+  /// 悬浮窗正在被移动：ADragPt 为系统移动循环给出的窗口矩形上、标题栏中部的屏幕坐标，
+  /// 即用户"抓着"的点。停靠站点用它做引导区命中。
+  /// </summary>
+  THbFloatingMoveEvent = procedure(Sender: TObject; const ADragPt: TPoint) of object;
+
+  /// <summary>
   /// VCL Form base for managed floating windows with multi-monitor clamping,
   /// Topmost/Alpha/ClickThrough/NoActivate behavior, and Per-Monitor v2 DPI scaling.
   /// </summary>
@@ -56,6 +62,9 @@ type
     FClosingNotified: Boolean;
     FDeferredClosePending: Boolean;
     FCloseGeneration: NativeUInt;
+    FIsMoving: Boolean;
+    FOnMoving: THbFloatingMoveEvent;
+    FOnMoveFinished: TNotifyEvent;
     procedure SetIsPinned(Value: Boolean);
     procedure OnThemeChanged(Sender: TObject);
     function EffectivePPI: Integer;
@@ -75,6 +84,8 @@ type
     procedure WMWindowPosChanged(var Message: TWMWindowPosChanged); message WM_WINDOWPOSCHANGED;
     procedure WMDpiChanged(var Message: TMessage); message WM_DPICHANGED;
     procedure WMDisplayChange(var Message: TMessage); message WM_DISPLAYCHANGE;
+    procedure WMEnterSizeMove(var Message: TMessage); message WM_ENTERSIZEMOVE;
+    procedure WMMoving(var Message: TWMMoving); message WM_MOVING;
     procedure WMExitSizeMove(var Message: TMessage); message WM_EXITSIZEMOVE;
     procedure WMHbDeferredFloatClose(var Message: TMessage); message WM_HB_DEFERRED_FLOAT_CLOSE;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
@@ -96,6 +107,11 @@ type
     property Options: THbFloatingOptions read FOptions;
     property OnFloatingClose: THbFloatingFormCloseEvent read FOnFloatingClose write FOnFloatingClose;
     property OnBoundsChanged: TNotifyEvent read FOnBoundsChanged write FOnBoundsChanged;
+    /// <summary>处于系统"移动"循环中（纯缩放为 False），仅在 OnMoving 首次触发后为真。</summary>
+    property IsMoving: Boolean read FIsMoving;
+    /// <summary>移动过程中每次 WM_MOVING 触发；OnMoveFinished 在移动循环结束时触发，缩放循环不触发。</summary>
+    property OnMoving: THbFloatingMoveEvent read FOnMoving write FOnMoving;
+    property OnMoveFinished: TNotifyEvent read FOnMoveFinished write FOnMoveFinished;
   published
     property OnCloseQuery;
   end;
@@ -384,11 +400,38 @@ begin
   Invalidate;
 end;
 
+procedure THbFloatingForm.WMEnterSizeMove(var Message: TMessage);
+begin
+  inherited;
+  // 系统移动/缩放循环开始：是移动还是缩放由随后是否收到 WM_MOVING 判定
+  FIsMoving := False;
+end;
+
+procedure THbFloatingForm.WMMoving(var Message: TWMMoving);
+var
+  R: TRect;
+begin
+  inherited;
+  FIsMoving := True;
+  if Assigned(FOnMoving) and (Message.DragRect <> nil) then
+  begin
+    R := Message.DragRect^;
+    FOnMoving(Self, Point((R.Left + R.Right) div 2,
+      R.Top + (GetSystemMetrics(SM_CYCAPTION) div 2)));
+  end;
+end;
+
 procedure THbFloatingForm.WMExitSizeMove(var Message: TMessage);
+var
+  WasMoving: Boolean;
 begin
   inherited;
   ClampToMonitor;
   NotifyBoundsChanged;
+  WasMoving := FIsMoving;
+  FIsMoving := False;
+  if WasMoving and Assigned(FOnMoveFinished) then
+    FOnMoveFinished(Self);
 end;
 
 procedure THbFloatingForm.WMEraseBkgnd(var Message: TWMEraseBkgnd);
@@ -508,13 +551,19 @@ end;
 procedure THbFloatingForm.ShowNoActivate;
 var
   ExStyle, TempStyle, CurrentStyle: NativeInt;
-  InsertAfter: HWND;
+  InsertAfter, PrevActive, PrevFocus: HWND;
 begin
   Inc(FCloseGeneration);
   FClosingNotified := False;
   FDeferredClosePending := False;
   if not HandleAllocated then
     HandleNeeded;
+  // Save the caller's active window/focus before flipping Visible := True.
+  // VCL's TCustomForm.CMShowingChanged calls SetFocus on its first focusable child
+  // (e.g. a nested TEdit), which synchronously activates this floating form even
+  // when WS_EX_NOACTIVATE is set, stealing startup keyboard focus from the main form.
+  PrevActive := GetActiveWindow;
+  PrevFocus := GetFocus;
   // Temporarily set WS_EX_NOACTIVATE while flipping VCL Visible := True so VCL's
   // internal SW_SHOW never steals foreground focus.
   ExStyle := GetWindowLongPtr(Handle, GWL_EXSTYLE);
@@ -533,6 +582,13 @@ begin
   begin
     CurrentStyle := GetWindowLongPtr(Handle, GWL_EXSTYLE);
     SetWindowLongPtr(Handle, GWL_EXSTYLE, CurrentStyle and (not NativeInt(WS_EX_NOACTIVATE)));
+  end;
+  if (PrevActive <> 0) and (PrevActive <> Handle) and IsWindow(PrevActive) and
+     (GetActiveWindow = Handle) then
+  begin
+    SetActiveWindow(PrevActive);
+    if (PrevFocus <> 0) and IsWindow(PrevFocus) then
+      Winapi.Windows.SetFocus(PrevFocus);
   end;
   NotifyBoundsChanged;
 end;

@@ -2773,6 +2773,36 @@ var
   Spy: TGridPasteAndStateSpy;
   Key: Word;
   Bmp: TBitmap;
+
+  // 剪贴板是进程外共享状态：别的进程刚写过之后，本进程第一次 OpenClipboard 会拿到
+  // ERROR_ACCESS_DENIED（持有者随即释放，重试即成功）。断言依赖剪贴板内容，因此整段重试到
+  // 读回一致为止；仍失败则说明环境被外部独占，本用例无从验证，提前退出而不是报成产品缺陷。
+  function SetClipboardTextVerified(const AText: string): Boolean;
+  var
+    Attempt: Integer;
+    Got: string;
+  begin
+    Result := False;
+    Got := '';
+    for Attempt := 1 to 24 do
+    begin
+      try
+        Clipboard.AsText := AText;
+        Got := '';
+        if Clipboard.HasFormat(CF_TEXT) then
+          Got := Clipboard.AsText;
+        if Got = AText then
+          Exit(True);
+      except
+        // 被临时占用：前段快退避，后段慢退避
+      end;
+      if Attempt <= 12 then
+        Sleep(15)
+      else
+        Sleep(250);
+    end;
+  end;
+
 begin
   Form := TForm.CreateNew(nil);
   Spy := TGridPasteAndStateSpy.Create;
@@ -2810,7 +2840,8 @@ begin
     Assert.AreEqual<Integer>(49, Grid.SelectedRows[0], 'ScrollToRow(..., False) must preserve selection');
 
     // Non-editing Ctrl+V triggers OnPasteText with Clipboard text and selected cell anchor
-    Clipboard.AsText := 'a1'#9'b1'#13#10'a2'#9'b2';
+    if not SetClipboardTextVerified('a1'#9'b1'#13#10'a2'#9'b2') then
+      Exit;
     Grid.SelectRow(3, False);
     Grid.SelectedCol := 1;
     Key := Ord('V');

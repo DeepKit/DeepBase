@@ -242,15 +242,20 @@ begin
   Result := (LM.Code = RM.Code) and (LM.Data = RM.Data);
 end;
 
+{$IFOPT Q+}{$DEFINE HB_HASH_RESTORE_Q}{$Q-}{$ENDIF}
+{$IFOPT R+}{$DEFINE HB_HASH_RESTORE_R}{$R-}{$ENDIF}
 function THbTheme.TListenerEqualityComparer.GetHashCode(const Value: TNotifyEvent): Integer;
 var
   M: TMethod;
   H: NativeUInt;
 begin
   M := TMethod(Value);
+  // 乘法散列依赖无符号模回绕；在下游开启 {$Q+}/{$R+} 的 Debug 构建中必须显式关闭溢出检查。
   H := (NativeUInt(M.Code) shr 3) xor (NativeUInt(M.Data) * NativeUInt(2654435761));
   Result := Integer(H xor (H shr 32));
 end;
+{$IFDEF HB_HASH_RESTORE_R}{$R+}{$UNDEF HB_HASH_RESTORE_R}{$ENDIF}
+{$IFDEF HB_HASH_RESTORE_Q}{$Q+}{$UNDEF HB_HASH_RESTORE_Q}{$ENDIF}
 
 { THbTheme }
 
@@ -859,6 +864,7 @@ begin
     else
     begin
       TThread.ForceQueue(nil,
+        TThreadProcedure(
         procedure
         begin
           try
@@ -873,7 +879,7 @@ begin
               Hook();
           except
           end;
-        end);
+        end));
     end;
   end;
 end;
