@@ -21,6 +21,10 @@ type
   private
     FConnection: TFDConnection;
     FOwnsConnection: Boolean;
+    /// <summary>以连接对象为共享监视器：本 store 与 EvidenceStore/ReviewQueue
+    /// 共用同一 TFDConnection 时靠它互斥，避免语句交错读到错位行。</summary>
+    FLock: TObject;
+    FOwnsLock: Boolean;
     procedure EnsureTable;
     function TargetTypeToStr(AType: TRouteTargetType): string;
     function StrToTargetType(const AStr: string): TRouteTargetType;
@@ -111,6 +115,10 @@ begin
   inherited Create;
   FConnection := AConnection;
   FOwnsConnection := AOwnsConnection;
+  FLock := AConnection;
+  if FLock = nil then
+    FLock := TObject.Create;
+  FOwnsLock := FLock <> AConnection;
   EnsureTable;
 end;
 
@@ -118,6 +126,8 @@ destructor TRouteStoreSQLite.Destroy;
 begin
   if FOwnsConnection then
     FConnection.Free;
+  if FOwnsLock then
+    FLock.Free;
   inherited;
 end;
 
@@ -169,6 +179,8 @@ procedure TRouteStoreSQLite.Save(ARule: TRouteRule);
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   LQuery := TFDQuery.Create(nil);
   try
     LQuery.Connection := FConnection;
@@ -202,12 +214,17 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 procedure TRouteStoreSQLite.Delete(const AId: string);
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   LQuery := TFDQuery.Create(nil);
   try
     LQuery.Connection := FConnection;
@@ -217,12 +234,17 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 function TRouteStoreSQLite.LoadById(const AId: string): TRouteRule;
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   Result := nil;
   LQuery := TFDQuery.Create(nil);
   try
@@ -250,6 +272,9 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 function TRouteStoreSQLite.LoadBySource(
@@ -258,6 +283,8 @@ var
   LQuery: TFDQuery;
   LRule: TRouteRule;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   Result := TObjectList<TRouteRule>.Create(True);
   LQuery := TFDQuery.Create(nil);
   try
@@ -282,6 +309,9 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 function TRouteStoreSQLite.LoadAll: TObjectList<TRouteRule>;
@@ -289,6 +319,8 @@ var
   LQuery: TFDQuery;
   LRule: TRouteRule;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   Result := TObjectList<TRouteRule>.Create(True);
   LQuery := TFDQuery.Create(nil);
   try
@@ -310,12 +342,17 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 function TRouteStoreSQLite.GetLatestVersion(const ASourceGateKey: string): Integer;
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   LQuery := TFDQuery.Create(nil);
   try
     LQuery.Connection := FConnection;
@@ -329,12 +366,17 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 procedure TRouteStoreSQLite.ExpireRule(const AId: string);
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   LQuery := TFDQuery.Create(nil);
   try
     LQuery.Connection := FConnection;
@@ -345,12 +387,17 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 function TRouteStoreSQLite.Count: Integer;
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   LQuery := TFDQuery.Create(nil);
   try
     LQuery.Connection := FConnection;
@@ -360,6 +407,9 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 end.

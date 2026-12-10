@@ -37,7 +37,8 @@ type
     FHmacKey: TBytes;           // HMAC-SHA256 密钥（构造时强制非空，A2-13）
     FLastChainHash: string;     // 缓存的链尾哈希（避免每次 Save 都 SELECT）
     FChainInitialized: Boolean; // 是否已从 DB 加载过链尾哈希
-    FLock: TObject;             // 序列化所有 DB 访问 + 链状态
+    FLock: TObject;             // 序列化所有 DB 访问 + 链状态；与 ReviewQueue 共用同一 TFDConnection 时必须以连接对象为监视器，否则两 store 各用私有锁仍在连接上语句交错
+    FOwnsLock: Boolean;         // FLock 是否为本实例独立创建（别名连接时为 False）
 
     procedure EnsureTable;
     procedure MigrateHashColumns;
@@ -205,7 +206,10 @@ begin
   FConnection := AConnection;
   FOwnsConnection := AOwnsConnection;
   FHmacKey := Copy(AHmacKey);  // 防御性拷贝
-  FLock := TObject.Create;
+  FLock := AConnection;
+  if FLock = nil then
+    FLock := TObject.Create;
+  FOwnsLock := FLock <> AConnection;
   FChainInitialized := False;
   FLastChainHash := '';
   EnsureTable;
@@ -221,7 +225,8 @@ destructor TEvidenceStoreSQLite.Destroy;
 begin
   if FOwnsConnection then
     FConnection.Free;
-  FLock.Free;
+  if FOwnsLock then
+    FLock.Free;
   inherited;
 end;
 

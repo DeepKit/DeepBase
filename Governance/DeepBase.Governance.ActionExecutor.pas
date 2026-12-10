@@ -35,6 +35,7 @@ type
     function Execute(const AActionKey: string; AContext: TJSONObject;
       AMode: TRunMode; const AConfirmation: string = ''): TActionResult;
     procedure SetVerifier(const AVerifier: IReviewDecisionVerifier);
+    procedure SetEvidenceRecorder(const ARecorder: IEvidenceRecorder);
   end;
 
 implementation
@@ -55,6 +56,11 @@ end;
 procedure TActionExecutor.SetVerifier(const AVerifier: IReviewDecisionVerifier);
 begin
   FVerifier := AVerifier;
+end;
+
+procedure TActionExecutor.SetEvidenceRecorder(const ARecorder: IEvidenceRecorder);
+begin
+  FEvidenceRecorder := ARecorder;
 end;
 
 function TActionExecutor.ExtractArgumentsDigest(AContext: TJSONObject): string;

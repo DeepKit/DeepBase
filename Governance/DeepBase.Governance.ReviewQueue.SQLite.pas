@@ -34,7 +34,11 @@ type
     FConnection: TFDConnection;
     FOwnsConnection: Boolean;
     FHmacKey: TBytes;           // HMAC-SHA256 密钥（构造时强制非空，A2-13）
+    /// <summary>串联所有 DB 访问。必须复用连接对象自身作为监视器：
+    /// ReviewQueue 与 EvidenceStore 共用同一 TFDConnection，各自私有锁
+    /// 无法阻止语句在连接上交错（实测 review_id 查询读到错位行）。</summary>
     FLock: TObject;
+    FOwnsLock: Boolean;  // FLock 是否为本实例独立创建（别名连接时为 False）
     FChainInitialized: Boolean;
     FLastChainHash: string;
     procedure EnsureTable;
@@ -230,7 +234,11 @@ begin
   FConnection := AConnection;
   FOwnsConnection := AOwnsConnection;
   FHmacKey := Copy(AHmacKey);
-  FLock := TObject.Create;
+  // 以连接对象为共享监视器：同连接的多个 store 互斥，避免语句交错
+  FLock := AConnection;
+  if FLock = nil then
+    FLock := TObject.Create;
+  FOwnsLock := FLock <> AConnection;
   FChainInitialized := False;
   FLastChainHash := '';
   EnsureTable;
@@ -241,7 +249,8 @@ destructor TReviewQueueSQLite.Destroy;
 begin
   if FOwnsConnection then
     FConnection.Free;
-  FLock.Free;
+  if FOwnsLock then
+    FLock.Free;
   inherited;
 end;
 
@@ -619,6 +628,8 @@ function TReviewQueueSQLite.GetChallenge(const AReviewId: string;
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   Result := False;
   LQuery := TFDQuery.Create(nil);
   try
@@ -634,6 +645,9 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 function TReviewQueueSQLite.QueryByIntent(
@@ -643,6 +657,8 @@ var
   LList: TArray<TReviewChallenge>;
   LCh: TReviewChallenge;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   Result := nil;
   LQuery := TFDQuery.Create(nil);
   try
@@ -661,6 +677,9 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 function TReviewQueueSQLite.QueryPending: TArray<TReviewChallenge>;
@@ -669,6 +688,8 @@ var
   LList: TArray<TReviewChallenge>;
   LCh: TReviewChallenge;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   Result := nil;
   LQuery := TFDQuery.Create(nil);
   try
@@ -686,6 +707,9 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 function TReviewQueueSQLite.GetDecision(const ADecisionId: string;
@@ -693,6 +717,8 @@ function TReviewQueueSQLite.GetDecision(const ADecisionId: string;
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   Result := False;
   LQuery := TFDQuery.Create(nil);
   try
@@ -708,6 +734,9 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 function TReviewQueueSQLite.ExpireOverdue: Integer;
@@ -801,6 +830,8 @@ function TReviewQueueSQLite.Count: Integer;
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   Result := 0;
   LQuery := TFDQuery.Create(nil);
   try
@@ -812,6 +843,9 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 // ASY-GOV-006 stage3: atomically consume a challenge. Only writes the
@@ -851,6 +885,8 @@ function TReviewQueueSQLite.IsExecuted(const AReviewId: string): Boolean;
 var
   LQuery: TFDQuery;
 begin
+  System.TMonitor.Enter(FLock);
+  try
   Result := False;
   LQuery := TFDQuery.Create(nil);
   try
@@ -863,6 +899,9 @@ begin
   finally
     LQuery.Free;
   end;
+finally
+  System.TMonitor.Exit(FLock);
+end;
 end;
 
 end.

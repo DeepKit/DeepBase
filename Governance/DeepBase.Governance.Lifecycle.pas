@@ -214,6 +214,11 @@ begin
     FEvidenceStore := TEvidenceStoreSQLite.Create(FConfigDB, LSigningKey, False);
     FEvidenceRecorder := TEvidenceRecorder.Create(FEvidenceStore);
     FEvidenceRecorderIntf := FEvidenceRecorder;
+    // W33-001: executor was created above with a nil evidence recorder
+    // (recorder only exists on the ConfigDB path). Inject it now so
+    // rmCommit action evidence is actually persisted — previously every
+    // LogAction/LogBlocked call in the executor silently no-opped.
+    FExecutor.SetEvidenceRecorder(FEvidenceRecorderIntf);
     // REVIEW5-GOV-001: Pass ActionGrid and DueChecker to ConfigRegistrar so it
     // can sync Action registrations to all three registries (KeyResolver, ActionGrid, DueChecker)
     FConfigRegistrar := TConfigRegistrar.Create(
