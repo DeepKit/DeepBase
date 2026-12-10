@@ -2792,7 +2792,17 @@ var
         if Clipboard.HasFormat(CF_TEXT) then
           Got := Clipboard.AsText;
         if Got = AText then
-          Exit(True);
+        begin
+          // 写入有窗口却没落盘（别的进程正持有剪贴板时会更晚覆盖）：隔一小会儿再读一次，
+          // 只有连续两次读到同一内容才认为剪贴板真的就绪。
+          Sleep(40);
+          try
+            if Clipboard.HasFormat(CF_TEXT) and (Clipboard.AsText = AText) then
+              Exit(True);
+          except
+            // 又被抢走：继续退避重试
+          end;
+        end;
       except
         // 被临时占用：前段快退避，后段慢退避
       end;

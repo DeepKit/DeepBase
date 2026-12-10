@@ -154,6 +154,8 @@ type
     [Test]
     procedure Test_DockSite_ResetLayout_DocksFloatsBack_AndClearsSplits;
     [Test]
+    procedure Test_DockSite_ResetLayout_DocksEveryFloatBack_WhenSeveralFloating;
+    [Test]
     procedure Test_DockSite_TabStripDrop_InsertMarker_And_FloatJoinsTabBar;
   end;
 
@@ -2273,6 +2275,50 @@ begin
     HostForm.Free;
   end;
 end;
+
+// 两个以上浮窗时必须全部收回：ResetLayout 在 DockPanel 里改面板集合，边遍历边改会让
+// 后面的浮窗漏掉，留下"重置了但还有浮窗"的状态（真机 U2.1 前置复位就是这个症状）。
+procedure TTestHbDockSiteAndLifecycle.Test_DockSite_ResetLayout_DocksEveryFloatBack_WhenSeveralFloating;
+var
+  HostForm: TCustomForm;
+  Site: THbDockSite;
+  P1, P2, P3, P4: THbDockPanel;
+  H3, H4: HWND;
+  Grp: THbDockTabGroupNode;
+begin
+  HostForm := NewHostForm(40, 40, 900, 600);
+  Site := THbDockSite.Create(HostForm);
+  Site.Parent := HostForm;
+  Site.Align := alClient;
+  P1 := MakeDockPanel(HostForm, 'f1', 'One');
+  P2 := MakeDockPanel(HostForm, 'f2', 'Two');
+  P3 := MakeDockPanel(HostForm, 'f3', 'Three');
+  P4 := MakeDockPanel(HostForm, 'f4', 'Four');
+  try
+    HostForm.Show;
+    Site.DockPanel(P1, dpCenterTab);
+    Site.DockPanel(P2, dpCenterTab);
+    Site.DockPanel(P3, dpFloatWindow);
+    Site.DockPanel(P4, dpFloatWindow);
+    Assert.IsTrue(P3.IsFloating and P4.IsFloating, 'Precondition: two panels must be floating');
+    H3 := P3.Handle;
+    H4 := P4.Handle;
+
+    Site.ResetLayout;
+
+    Assert.IsFalse(P3.IsFloating, 'reset must dock the first floating panel back');
+    Assert.IsFalse(P4.IsFloating, 'reset must dock the second floating panel back too');
+    Assert.IsTrue(Site.Model.Root is THbDockTabGroupNode, 'reset must clear every split');
+    Grp := Site.Model.FindFirstGroup;
+    Assert.IsNotNull(Grp);
+    Assert.AreEqual<Integer>(4, Grp.InstanceIds.Count, 'every panel must be back in the first group');
+    Assert.AreEqual(H3, P3.Handle, 'reset must not recreate the first floating panel window');
+    Assert.AreEqual(H4, P4.Handle, 'reset must not recreate the second floating panel window');
+  finally
+    HostForm.Free;
+  end;
+end;
+
 
 procedure TTestHbDockSiteAndLifecycle.Test_DockSite_TabStripDrop_InsertMarker_And_FloatJoinsTabBar;
 var
