@@ -41,6 +41,13 @@ type
     DurationSec: Integer;
     CreatedTickMs: Int64;
     CoalescedCount: Integer;
+    // WO-20261210-022 WP2/WP1 extensions (appended; Create defaults every field):
+    SizePreset: THbSplashSizePreset;
+    ShowLiveClock: Boolean;
+    OnOpenMainClick: THbSplashOpenMainEvent;
+    OpenMainHint: string; // default '打开主窗口' (WO-20261210-022 WP2)
+    Anchor: THbSplashAnchor;
+    FollowActiveMonitor: Boolean;
     class function Create(const ATitle, AMessage: string;
       ASeverity: THbSplashSeverity = ssInfo; ADurationSec: Integer = 5;
       const AGroupKey: string = ''): THbToastItem; static;
@@ -76,6 +83,10 @@ type
     class function ComputeStackSlots(const ASizesDip: TArray<TSize>;
       const AWorkarea: TRect; ADPI: Integer; AGapDip: Single = 10.0;
       AMarginDip: Single = 16.0): TArray<TRect>; static;
+    class function ComputeStackSlotsForAnchor(const ASizesDip: TArray<TSize>;
+      const AWorkarea: TRect; ADPI: Integer; AAnchor: THbSplashAnchor;
+      AGapDip: Single = 10.0; AMarginDip: Single = 16.0): TArray<TRect>; static;
+    class function AnchorGrowsUpward(AAnchor: THbSplashAnchor): Boolean; static;
 
     property MaxVisible: Integer read FMaxVisible;
     property BurstWindowMs: Int64 read FBurstWindowMs;
@@ -131,6 +142,12 @@ begin
   Result.DurationSec := Max(0, ADurationSec);
   Result.GroupKey := AGroupKey;
   Result.CoalescedCount := 0;
+  Result.SizePreset := ssMedium;
+  Result.ShowLiveClock := False;
+  Result.OnOpenMainClick := nil;
+  Result.OpenMainHint := '打开主窗口';
+  Result.Anchor := saBottomRight;
+  Result.FollowActiveMonitor := True;
 end;
 
 { THbToastStackModel }
@@ -343,11 +360,30 @@ end;
 
 class function THbToastStackModel.ComputeStackSlots(const ASizesDip: TArray<TSize>;
   const AWorkarea: TRect; ADPI: Integer; AGapDip, AMarginDip: Single): TArray<TRect>;
+begin
+  // Historical behavior: bottom-right, growing upward.
+  Result := ComputeStackSlotsForAnchor(ASizesDip, AWorkarea, ADPI, saBottomRight, AGapDip, AMarginDip);
+end;
+
+class function THbToastStackModel.AnchorGrowsUpward(AAnchor: THbSplashAnchor): Boolean;
+begin
+  Result := THbSplashForm.AnchorGrowsUpward(AAnchor);
+end;
+
+class function THbToastStackModel.ComputeStackSlotsForAnchor(const ASizesDip: TArray<TSize>;
+  const AWorkarea: TRect; ADPI: Integer; AAnchor: THbSplashAnchor;
+  AGapDip, AMarginDip: Single): TArray<TRect>;
 var
   I, N: Integer;
   Scale: Single;
-  GapPx, MarginPx, W, H, CurBottom, L, T: Integer;
+  GapPx, MarginPx, W, H, L, T: Integer;
+  LBase: TRect;
+  LGrowsUp: Boolean;
 begin
+  { WO-20261210-022 WP1: first slot comes from the shared nine-grid resolver
+    (THbSplashForm.ResolveAnchorRect + monitor clamp); subsequent slots grow
+    away from the anchor edge (bottom row grows upward, top/middle rows grow
+    downward), each clamped to the workarea like the model has always done. }
   N := Length(ASizesDip);
   SetLength(Result, N);
   if N = 0 then
@@ -358,21 +394,34 @@ begin
   Scale := ADPI / 96.0;
   GapPx := Max(2, Round(AGapDip * Scale));
   MarginPx := Max(0, Round(AMarginDip * Scale));
-  CurBottom := AWorkarea.Bottom - MarginPx;
+  LGrowsUp := AnchorGrowsUpward(AAnchor);
 
   for I := 0 to N - 1 do
   begin
     W := Max(240, Round(Max(240, ASizesDip[I].cx) * Scale));
     H := Max(72, Round(Max(72, ASizesDip[I].cy) * Scale));
-    L := AWorkarea.Right - W - MarginPx;
-    T := CurBottom - H;
+    if I = 0 then
+    begin
+      LBase := THbSplashForm.ResolveAnchorRect(AWorkarea, AAnchor, W, H, MarginPx);
+      L := LBase.Left;
+      T := LBase.Top;
+    end
+    else if LGrowsUp then
+    begin
+      L := Result[I - 1].Left;
+      T := Result[I - 1].Top - GapPx - H;
+    end
+    else
+    begin
+      L := Result[I - 1].Left;
+      T := Result[I - 1].Bottom + GapPx;
+    end;
     Result[I] := THbMonitorGuardMath.ClampOverlayToWorkarea(
       Rect(L, T, L + W, T + H),
       AWorkarea,
       ADPI,
       4.0
     );
-    CurBottom := Result[I].Top - GapPx;
   end;
 end;
 
@@ -439,12 +488,20 @@ begin
       HighlightText := THbToastStackModel.CoalescedSummaryText(Items[I].CoalescedCount);
       Opts := THbSplashOptions.Create(Items[I].Title, HighlightText, Items[I].Message, nil);
       Opts.ShowProgress := False;
-      Opts.MinWidthDip := 360;
+      { WO-20261210-022 WP2: the item preset decides the width (ssMedium ~400
+        default); ssCustom keeps the historical 360 DIP toast width. }
+      if Items[I].SizePreset = ssCustom then
+        Opts.MinWidthDip := 360;
       Opts.Severity := Items[I].Severity;
       Opts.Actions := Items[I].Actions;
       Opts.AutoCloseSec := Items[I].DurationSec;
       Opts.AllowActivate := False;
-      Opts.Anchor := saBottomRight;
+      Opts.Anchor := Items[I].Anchor;
+      Opts.SizePreset := Items[I].SizePreset;
+      Opts.ShowLiveClock := Items[I].ShowLiveClock;
+      Opts.OnOpenMainClick := Items[I].OnOpenMainClick;
+      Opts.OpenMainHint := Items[I].OpenMainHint;
+      Opts.FollowActiveMonitor := Items[I].FollowActiveMonitor;
       Opts.OnAutoClosed := OnSlotAutoClosed;
       Opts.OnActionClick := OnSlotActionClick;
 
