@@ -1,0 +1,7 @@
+-SkipCompile is not allowed with -CI because it can run a stale test executable.
+At <REPO>\Scripts\run_tests.ps1:64 char:5
++     throw "-SkipCompile is not allowed with -CI because it can run a  ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (-SkipCompile is...est executable.:String) [], RuntimeException
+    + FullyQualifiedErrorId : -SkipCompile is not allowed with -CI because it can run a stale test executable.
+ 

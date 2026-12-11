@@ -69,6 +69,9 @@ type
 
   [TestFixture]
   TTestHbToastAndSplashD4b = class
+  strict private
+    FOpenMainCount: Integer;
+    procedure HandleOpenMain(Sender: TObject);
   public
     [Test]
     procedure Test_Splash_StepCountdownMs_HoverPauses;
@@ -78,6 +81,15 @@ type
     procedure Test_ToastStackModel_BurstCoalescing_And_HighSeverityProtection;
     [Test]
     procedure Test_ToastStack_ComputeStackSlots_And_3RoundResourceReturn;
+    // WO-20261210-022 WP1-WP3 dedicated coverage.
+    [Test]
+    procedure Test_Splash_NineGrid_AnchorOrdinals_GrowAndClamp;
+    [Test]
+    procedure Test_Splash_SizePresetLiveClock_OpenMainIcon;
+    [Test]
+    procedure Test_Splash_QueueScroll_HoverPause_DismissAndHideAll;
+    [Test]
+    procedure Test_ToastStack_NineGridAnchor_SizeClockAndOpenMainDefaults;
   end;
 
   [TestFixture]
@@ -523,6 +535,228 @@ begin
   finally
     Model.Free;
   end;
+end;
+
+procedure TTestHbToastAndSplashD4b.HandleOpenMain(Sender: TObject);
+begin
+  Inc(FOpenMainCount);
+end;
+
+procedure TTestHbToastAndSplashD4b.Test_Splash_NineGrid_AnchorOrdinals_GrowAndClamp;
+var
+  Work: TRect;
+  R: TRect;
+  Clamped: TRect;
+begin
+  Work := Rect(0, 0, 1920, 1040);
+  // WP1: original three ordinals are frozen; six append values complete the 3x3 grid.
+  Assert.AreEqual(0, Ord(saCenter));
+  Assert.AreEqual(1, Ord(saBottomRight));
+  Assert.AreEqual(2, Ord(saTopCenter));
+  Assert.AreEqual(3, Ord(saTopLeft));
+  Assert.AreEqual(4, Ord(saTopRight));
+  Assert.AreEqual(5, Ord(saMiddleLeft));
+  Assert.AreEqual(6, Ord(saMiddleRight));
+  Assert.AreEqual(7, Ord(saBottomLeft));
+  Assert.AreEqual(8, Ord(saBottomCenter));
+  // Bottom row grows upward; top and middle rows grow downward.
+  Assert.IsTrue(THbSplashForm.AnchorGrowsUpward(saBottomRight));
+  Assert.IsTrue(THbSplashForm.AnchorGrowsUpward(saBottomLeft));
+  Assert.IsTrue(THbSplashForm.AnchorGrowsUpward(saBottomCenter));
+  Assert.IsFalse(THbSplashForm.AnchorGrowsUpward(saTopLeft));
+  Assert.IsFalse(THbSplashForm.AnchorGrowsUpward(saMiddleRight));
+  Assert.IsFalse(THbSplashForm.AnchorGrowsUpward(saCenter));
+  // Nine-grid candidate positions inside the workarea (+ margin rules).
+  R := THbSplashForm.ResolveAnchorRect(Work, saTopLeft, 400, 140, 16);
+  Assert.AreEqual(16, R.Left);
+  Assert.AreEqual(16, R.Top);
+  R := THbSplashForm.ResolveAnchorRect(Work, saTopRight, 400, 140, 16);
+  Assert.AreEqual(Work.Right - 16 - 400, R.Left);
+  Assert.AreEqual(16, R.Top);
+  R := THbSplashForm.ResolveAnchorRect(Work, saMiddleLeft, 400, 140, 16);
+  Assert.AreEqual(16, R.Left);
+  Assert.AreEqual((Work.Top + Work.Height div 2) - 140 div 2, R.Top);
+  R := THbSplashForm.ResolveAnchorRect(Work, saCenter, 400, 140, 16);
+  Assert.AreEqual((Work.Width - 400) div 2, R.Left);
+  Assert.AreEqual((Work.Height - 140) div 2, R.Top);
+  R := THbSplashForm.ResolveAnchorRect(Work, saBottomCenter, 400, 140, 16);
+  Assert.AreEqual((Work.Width - 400) div 2, R.Left);
+  Assert.AreEqual(Work.Bottom - 16 - 140, R.Top);
+  // Oversized candidates are clamped inside the workarea (negative-coordinate aware).
+  Clamped := THbSplashForm.ClampAnchorToWorkarea(Rect(1800, 900, 2600, 1400),
+    Work, 96, 16.0);
+  Assert.IsTrue(Clamped.Left >= Work.Left);
+  Assert.IsTrue(Clamped.Top >= Work.Top);
+  Assert.IsTrue(Clamped.Right <= Work.Right);
+  Assert.IsTrue(Clamped.Bottom <= Work.Bottom);
+  Assert.IsTrue(THbToastStackModel.AnchorGrowsUpward(saBottomLeft));
+  Assert.IsFalse(THbToastStackModel.AnchorGrowsUpward(saTopCenter));
+end;
+
+procedure TTestHbToastAndSplashD4b.Test_Splash_SizePresetLiveClock_OpenMainIcon;
+var
+  Splash: THbSplashForm;
+  Opts: THbSplashOptions;
+  Item: THbToastItem;
+  ManualCursor: Double;
+begin
+  THbTheme.Initialize;
+  // WP2: preset widths are DIP single-source-of-truth (ssMedium ~400).
+  Assert.AreEqual(300, THbSplashForm.PresetWidthDip(ssSmall, 0));
+  Assert.AreEqual(400, THbSplashForm.PresetWidthDip(ssMedium, 0));
+  Assert.AreEqual(540, THbSplashForm.PresetWidthDip(ssLarge, 0));
+  Assert.AreEqual(360, THbSplashForm.PresetWidthDip(ssCustom, 360));
+  Opts := THbSplashOptions.Create('尺寸时钟', '实时时钟与打开主窗', '验证命中区');
+  Assert.AreEqual(Ord(ssMedium), Ord(Opts.SizePreset), 'default preset must stay ssMedium');
+  Assert.IsFalse(Opts.ShowLiveClock, 'live clock defaults off for backward compatibility');
+  Assert.IsTrue(Opts.FollowActiveMonitor, 'WP1 default follows the active monitor');
+  Opts.SizePreset := ssLarge;
+  Opts.ShowLiveClock := True;
+  Opts.OnOpenMainClick := HandleOpenMain;
+  Opts.OpenMainHint := '打开主窗口';
+  Item := THbToastItem.Create('轻提示时钟', '同步字段', ssInfo, 5);
+  Item.SizePreset := ssSmall;
+  Item.ShowLiveClock := True;
+  Item.OnOpenMainClick := HandleOpenMain;
+  Item.OpenMainHint := '打开主窗口';
+  Assert.AreEqual(Ord(ssSmall), Ord(Item.SizePreset));
+  Assert.IsTrue(Item.ShowLiveClock);
+  Assert.IsTrue(Item.FollowActiveMonitor);
+  Assert.AreEqual(Ord(saBottomRight), Ord(Item.Anchor));
+
+  FOpenMainCount := 0;
+  Splash := THbSplashForm.CreateNew(nil);
+  try
+    Splash.PrepareLayoutForTest(Opts);
+    Assert.AreEqual(0, Splash.ControlCount, 'open-main icon must keep zero child HWNDs');
+    Assert.IsFalse(Splash.OpenMainRect.IsEmpty, 'assigned OnOpenMainClick reserves a title-bar hit rect');
+    Assert.IsFalse(Splash.ClockRect.IsEmpty, 'ShowLiveClock reserves a title-row clock rect');
+    Assert.AreEqual(Ord(ssLarge), Ord(Splash.SizePreset));
+    Splash.ClickAtPointForTest(Splash.OpenMainRect.CenterPoint.X,
+      Splash.OpenMainRect.CenterPoint.Y);
+    Assert.AreEqual(1, FOpenMainCount, 'title-bar open-main vector button must fire once');
+    // Live clock: refresh is visible-only; a headless form keeps its last text.
+    Splash.AdvanceAnimationForTest(1100.0);
+    Assert.AreEqual('', Splash.LastClockText,
+      'hidden/offscreen form must not refresh the live clock');
+    ManualCursor := Splash.QueueCursor;
+    Splash.AdvanceQueueForTest(600.0);
+    Assert.AreEqual(ManualCursor, Splash.QueueCursor,
+      'queue cursor helper must stay deterministic without a queue');
+  finally
+    Splash.Free;
+  end;
+end;
+
+procedure TTestHbToastAndSplashD4b.Test_Splash_QueueScroll_HoverPause_DismissAndHideAll;
+var
+  Splash: THbSplashForm;
+  Opts: THbSplashOptions;
+  CursorBefore: Double;
+  Center: TPoint;
+begin
+  THbTheme.Initialize;
+  Opts := THbSplashOptions.Create('队列提醒', '多条同时提醒', '平滑滚动');
+  Opts.Severity := ssInfo;
+  Opts.AutoCloseSec := 0;
+  Splash := THbSplashForm.CreateNew(nil);
+  try
+    Splash.PrepareLayoutForTest(Opts);
+    Splash.PrepareQueueForTest(3, 0);
+    Assert.AreEqual(3, Splash.QueueTotal);
+    Assert.AreEqual(0, Splash.QueueIndex);
+    Assert.IsFalse(Splash.QueuePrevRect.IsEmpty);
+    Assert.IsFalse(Splash.QueueNextRect.IsEmpty);
+    Assert.IsFalse(Splash.QueueDismissRect.IsEmpty);
+    Assert.IsFalse(Splash.QueueDismissAllRect.IsEmpty);
+    // Hover pauses auto-advance: cursor and index stay put.
+    Splash.IsMouseHovering := True;
+    CursorBefore := Splash.QueueCursor;
+    Splash.AdvanceQueueForTest(5000.0);
+    Assert.AreEqual(CursorBefore, Splash.QueueCursor,
+      'hovering must pause the multi-item scroll queue');
+    Assert.AreEqual(0, Splash.QueueIndex);
+    // Leaving hover resumes: dwell (3.5s) then a ~260ms roll; index changes only on arrival.
+    Splash.IsMouseHovering := False;
+    Splash.AdvanceQueueForTest(3500.0);
+    Assert.AreEqual(0, Splash.QueueIndex);
+    Assert.AreEqual(1, Splash.QueueTargetIndex);
+    Splash.AdvanceQueueForTest(130.0);
+    Assert.IsTrue(Splash.QueueCursor > 0.05);
+    Assert.IsTrue(Splash.QueueCursor < 0.95);
+    Assert.AreEqual(0, Splash.QueueIndex, 'outgoing card stays displayed mid-roll');
+    Splash.AdvanceQueueForTest(130.0);
+    Assert.AreEqual(1, Splash.QueueIndex);
+    Assert.AreEqual(1.0, Splash.QueueCursor, 0.000001);
+    Assert.AreEqual(-1, Splash.QueueTargetIndex);
+    // A single oversized tick consumes dwell + roll and lands on item 2.
+    Splash.AdvanceQueueForTest(5000.0);
+    Assert.AreEqual(2, Splash.QueueIndex);
+    Assert.AreEqual(2.0, Splash.QueueCursor, 0.000001);
+    Assert.AreEqual(-1, Splash.QueueTargetIndex);
+    // Queue arrival rule never overshoots the target.
+    Assert.IsTrue(THbSplashForm.QueueAutoAdvanceStepMs(0.0, 1.0, 200.0, 4000.0) < 1.0);
+    Assert.IsTrue(THbSplashForm.QueueAutoAdvanceStepMs(0.0, 1.0, 999999.0, 4000.0) <= 1.0);
+    Assert.AreEqual(1, THbSplashForm.QueueArrivalIndex(0.75, 1.0));
+    Assert.AreEqual(0, THbSplashForm.QueueArrivalIndex(0.25, 1.0));
+    // Prev/next hit rects start a roll toward the neighbor; the displayed index
+    // changes only when the roll lands (zero child HWNDs stay intact).
+    Splash.ClickAtPointForTest(Splash.QueuePrevRect.CenterPoint.X,
+      Splash.QueuePrevRect.CenterPoint.Y);
+    Assert.AreEqual(2, Splash.QueueIndex);
+    Assert.AreEqual(1, Splash.QueueTargetIndex);
+    Assert.AreEqual(0, Splash.ControlCount);
+    Splash.AdvanceQueueForTest(260.0);
+    Assert.AreEqual(1, Splash.QueueIndex);
+    Center := Splash.QueueNextRect.CenterPoint;
+    Splash.ClickAtPointForTest(Center.X, Center.Y);
+    Assert.AreEqual(1, Splash.QueueIndex);
+    Assert.AreEqual(2, Splash.QueueTargetIndex);
+    Splash.AdvanceQueueForTest(260.0);
+    Assert.AreEqual(2, Splash.QueueIndex);
+    Assert.AreEqual(0, Splash.ControlCount);
+    // Dismiss current shrinks the queue; dismiss-all empties and hides.
+    Splash.ClickAtPointForTest(Splash.QueueDismissRect.CenterPoint.X,
+      Splash.QueueDismissRect.CenterPoint.Y);
+    Assert.IsTrue(Splash.QueueAllDismissed or (Splash.QueueTotal < 3),
+      'dismiss-current must mutate the queue state');
+    if Splash.QueueTotal > 0 then
+      Splash.ClickAtPointForTest(Splash.QueueDismissAllRect.CenterPoint.X,
+        Splash.QueueDismissAllRect.CenterPoint.Y);
+    Assert.AreEqual(0, Splash.QueueTotal);
+    Assert.IsTrue(Splash.QueueAllDismissed);
+    Assert.IsFalse(Opts.AllowActivate, 'queue mode must preserve AllowActivate=False');
+  finally
+    Splash.Free;
+  end;
+end;
+
+procedure TTestHbToastAndSplashD4b.Test_ToastStack_NineGridAnchor_SizeClockAndOpenMainDefaults;
+var
+  Item: THbToastItem;
+  Sizes: TArray<TSize>;
+  TopSlots: TArray<TRect>;
+  BottomSlots: TArray<TRect>;
+begin
+  Item := THbToastItem.Create('九宫格', '默认右下', ssInfo, 5);
+  Assert.AreEqual(Ord(saBottomRight), Ord(Item.Anchor), 'toast default anchor is bottom-right');
+  Assert.AreEqual(Ord(ssMedium), Ord(Item.SizePreset));
+  Assert.IsFalse(Item.ShowLiveClock);
+  Assert.IsTrue(Item.FollowActiveMonitor);
+  Assert.AreEqual('打开主窗口', Item.OpenMainHint);
+  Sizes := [TSize.Create(360, 110), TSize.Create(360, 110), TSize.Create(360, 110)];
+  TopSlots := THbToastStackModel.ComputeStackSlotsForAnchor(
+    Sizes, Rect(0, 0, 1920, 1040), 144, saTopRight);
+  Assert.AreEqual<Integer>(3, Length(TopSlots));
+  Assert.IsTrue(TopSlots[1].Top > TopSlots[0].Top, 'top row must grow downward');
+  Assert.IsTrue(TopSlots[2].Top > TopSlots[1].Top, 'top row must grow downward');
+  BottomSlots := THbToastStackModel.ComputeStackSlotsForAnchor(
+    Sizes, Rect(0, 0, 1920, 1040), 144, saBottomRight);
+  Assert.AreEqual<Integer>(3, Length(BottomSlots));
+  Assert.IsTrue(BottomSlots[1].Bottom < BottomSlots[0].Bottom, 'bottom row must grow upward');
+  Assert.IsTrue(BottomSlots[2].Bottom < BottomSlots[1].Bottom, 'bottom row must grow upward');
+  Assert.IsTrue(TopSlots[0].Top <= 64, 'top-anchored first slot hugs the top workarea margin');
+  Assert.IsTrue(BottomSlots[0].Bottom >= 1040 - 64, 'bottom-anchored first slot hugs the bottom margin');
 end;
 
 procedure TTestHbToastAndSplashD4b.Test_ToastStack_ComputeStackSlots_And_3RoundResourceReturn;

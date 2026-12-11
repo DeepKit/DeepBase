@@ -1,0 +1,57 @@
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: <REPO>
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: True
+No Rebuild: False
+Run Filter: Test.DeepBase.HB.Suite.TTestHbSuite.Test_SectionHost_ClipChildren_And_TokenFont_Safety
+Output: <REPO>\TestResults
+DCU Output: <REPO>\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+SQLite vendor copied: D:\Program Files (x86)\Embarcadero\Studio\37.0\bin64\sqlite3.dll -> <REPO>\Tests\sqlite3.dll
+
+Running Unit Tests...
+----------------------------------------------
+Test process timeout: 600000 ms (10.0 min)
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseTests.exe] - Starting Tests.
+
+.F
+
+Tests Found   : 1
+Tests Ignored : 0
+Tests Passed  : 0
+Tests Leaked  : 0
+Tests Failed  : 1
+Tests Errored : 0
+
+Failing Tests
+
+  Test.DeepBase.HB.Suite.TTestHbSuite.Test_SectionHost_ClipChildren_And_TokenFont_Safety
+  Message: Condition is False when True expected. [THbSectionHost must have WS_CLIPCHILDREN so host repaint never wipes hosted buttons]
+
+
+
+FAILED: Unit Tests XML reports errors=0 failures=1 (Passed: 0, Skipped: 0, Total: 1)
+Temporary sqlite3.dll removed from Tests directory.
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        FAILED
+==============================================
+
+Some tests failed!
