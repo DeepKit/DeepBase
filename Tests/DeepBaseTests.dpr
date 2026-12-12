@@ -404,6 +404,8 @@ uses
   Test.Regression.BUG060_SerializationDepth in 'Regression\Test.Regression.BUG060_SerializationDepth.pas',
   Test.Regression.CR606_FrameDifferAlpha in 'Regression\Test.Regression.CR606_FrameDifferAlpha.pas',
   Test.Regression.P3ARCH02_A4 in 'Regression\Test.Regression.P3ARCH02_A4.pas',
+  // WO-20261212-030 GB4: 测试跑自检/排放（emission）逻辑的脚本级自测
+  Test.RunnerEmission in 'Test.RunnerEmission.pas',
   // REVIEW5-GOV-007: DeepFlow production source code and tests
   DeepFlow.Message in '..\DeepFlow\Source\Core\DeepFlow.Message.pas',
   DeepFlow.Role in '..\DeepFlow\Source\Core\DeepFlow.Role.pas',

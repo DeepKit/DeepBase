@@ -20,6 +20,14 @@ powershell -ExecutionPolicy Bypass -File .\Scripts\run_tests.ps1 -Type Unit -CI 
 powershell -ExecutionPolicy Bypass -File .\Scripts\check_doc_links.ps1 -Path <doc-path>
 ```
 
+## SPW 完成门禁
+
+DeepBase 的 AI 生产改动按 `$spw` 技能执行 H1–H5 门禁。本机 `~/.claude/skills` 当前无 `spw`
+junction，且 `D:\_Progs\00Common\skills\_registry\registry.json` 的 `exclude` 显式含 `"spw"`
+⇒ `$spw` 不可调用。此时**不得**以「文字复核通过」「模型已复核」结案，须照
+`docs/98.governance.SPW完成门禁口径与spw降级说明.md` §3 的可复算子命令逐级执行并留档：
+任何一级非零退出即判定未通过，`release_ready` 必须写 `false`。
+
 ## 会话章程与跨线移交
 
 本仓开发会话的章程边界与跨线议题移交纪律，见 `AGENTS.md` 的「会话章程与跨线移交纪律」节（BOUNDARY-20260905-001）。

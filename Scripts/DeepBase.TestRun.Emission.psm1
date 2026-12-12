@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     WO-20261212-030 GB1: 测试跑可归档/可归因的自检与排放（emission）逻辑。
 
@@ -16,6 +16,21 @@
 #>
 
 Set-StrictMode -Version Latest
+
+function Read-TestRunFileText {
+    <#
+    .SYNOPSIS
+        读取本模块自身写出的无 BOM UTF-8 文本（lock/XML/manifest）。
+    .DESCRIPTION
+        Windows PowerShell 5.1 的 Get-Content 对无 BOM 文件按 ANSI(GBK) 解码，
+        会把 run_id 里的中文（如 "非CI"）读成乱码，进而让持锁者身份比对失败、
+        误报 LOCK-NOT-OWNED（WO-20261212-030 GB4 返修）。这里按 UTF-8 显式读取，
+        同时对带/不带 BOM 两种情况都成立（BOM 由 [char]0xFEFF 显现，需剔除）。
+    #>
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $raw = [System.IO.File]::ReadAllText($Path, (New-Object System.Text.UTF8Encoding($false)))
+    return $raw.TrimStart([char]0xFEFF)
+}
 
 function New-TestRunId {
     <#
@@ -116,6 +131,28 @@ function ConvertTo-TestRunManifestLine {
     return (ConvertTo-Json -InputObject $ordered -Compress -Depth 4)
 }
 
+function Add-TestRunManifestLine {
+    <#
+    .SYNOPSIS
+        向 manifest.jsonl 追加一行（无 BOM UTF-8），文件不存在则先创建。
+    .DESCRIPTION
+        Windows PowerShell 5.1 的 `Add-Content -Encoding UTF8` 每次追加都写一个
+        BOM，导致 manifest 中间嵌 BOM、查重/自检读取口径不一。这里统一用
+        StreamWriter + UTF8Encoding($false)，pwsh 7 与 5.1 行为一致。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Line
+    )
+    $dir = Split-Path -Path $Path -Parent
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $sw = New-Object System.IO.StreamWriter($Path, $true, $utf8NoBom)
+    try { $sw.WriteLine($Line) } finally { $sw.Dispose() }
+}
+
 function Test-TestRunXmlTruncated {
     <#
     .SYNOPSIS
@@ -126,7 +163,7 @@ function Test-TestRunXmlTruncated {
         [int]$MinimumCaseCount = 1
     )
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $true }
-    $raw = Get-Content -LiteralPath $Path -Raw
+    $raw = Read-TestRunFileText -Path $Path
     # DUnitX NUnit 记 XML 根元素是 <test-results>（不是 <TestResults>）；
     # 用根元素名做闭合判定，避免把合法 XML 误判为截断。
     $rootTag = $null
@@ -237,7 +274,7 @@ function Get-TestRunLockHolder {
     param([Parameter(Mandatory = $true)][string]$LockPath)
     if (-not (Test-Path -LiteralPath $LockPath)) { return $null }
     try {
-        $obj = Get-Content -LiteralPath $LockPath -Raw | ConvertFrom-Json
+        $obj = (Read-TestRunFileText -Path $LockPath) | ConvertFrom-Json
     } catch {
         return $null
     }
