@@ -95,6 +95,15 @@ type
       ADueChecker: TDueChecker = nil);
     destructor Destroy; override;
 
+    /// <summary>
+    /// W33-006: 无副作用只读判定——governance_config 是否已有 mode 行。
+    /// 不创建表、不写默认值、不做 HMAC 校验（篡改语义仍由 GetMode fail-closed）。
+    /// 调用方须在 TConfigRegistrar.Create 之前判定：其构造经 EnsureDefaultMode
+    /// 写入 enforce 默认行，之后「存量行」与「刚被写入的默认行」不可区分。
+    /// 连接为空或表不存在时返回 False。
+    /// </summary>
+    class function IsModePersisted(AConnection: TFDConnection): Boolean;
+
     /// Register a gate definition. Upserts the row, replaces its conditions,
     /// creates an in-memory TAccessGate and registers it on KeyResolver.
     procedure RegisterGate(const AGateKey, ADisplayName: string;
@@ -1001,6 +1010,32 @@ begin
   if not SameText(LExpected, AStoredSig) then
     Exit(TGateVerdict.Rejected('mode HMAC mismatch (tampered at DB level)'));
   Result := TGateVerdict.Approved;
+end;
+
+class function TConfigRegistrar.IsModePersisted(AConnection: TFDConnection): Boolean;
+var
+  LQuery: TFDQuery;
+begin
+  Result := False;
+  if AConnection = nil then
+    Exit;
+  LQuery := TFDQuery.Create(nil);
+  try
+    LQuery.Connection := AConnection;
+    LQuery.SQL.Text :=
+      'SELECT 1 FROM sqlite_master WHERE type = ''table'' ' +
+      'AND name = ''governance_config''';
+    LQuery.Open;
+    if LQuery.Eof then
+      Exit;
+    LQuery.Close;
+    LQuery.SQL.Text := SQL_SELECT_CONFIG;
+    LQuery.ParamByName('key').AsString := CONFIG_KEY_MODE;
+    LQuery.Open;
+    Result := not LQuery.Eof;
+  finally
+    FreeAndNil(LQuery);
+  end;
 end;
 
 function TConfigRegistrar.GetMode: string;
