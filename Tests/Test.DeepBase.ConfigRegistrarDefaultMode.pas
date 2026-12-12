@@ -96,9 +96,7 @@ begin
   FKMPath := TPath.Combine(FTempDir, 'a214_keys.json');
   FKM := TKeyManager.Create(FKMPath);
   FKM.Initialize('a214-test-master');
-{$IF DEFINED(DEBUG) OR DEFINED(CI)}
   SetKeyManager(FKM);
-{$IFEND}
   FKM := nil; // ownership now with the singleton
 
   FKeyResolver := TKeyResolver.Create;
@@ -115,9 +113,7 @@ begin
   FPurposeSet.Free;
   FActionGrid.Free; // chain-releases DueChecker + KeyResolver (see harness notes)
   FConnection.Free;
-{$IF DEFINED(DEBUG) OR DEFINED(CI)}
   SetKeyManager(nil);
-{$IFEND}
   if (FTempDir <> '') and TDirectory.Exists(FTempDir) then
     TDirectory.Delete(FTempDir, True);
 end;

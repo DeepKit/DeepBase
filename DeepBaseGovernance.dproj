@@ -15,13 +15,13 @@
         <DCC_DCUOutput>TestResults\dcu32</DCC_DCUOutput>
         <DCC_BPLOutput>TestResults\bpl32</DCC_BPLOutput>
         <DCC_DCPOutput>TestResults\dcp32</DCC_DCPOutput>
-        <DCC_UnitSearchPath>TestResults\dcp32;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+        <DCC_UnitSearchPath>TestResults\dcp32;Governance;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Platform)'=='Win64' or '$(Platform)'=='Win64x'">
         <DCC_DCUOutput>TestResults\dcu64</DCC_DCUOutput>
         <DCC_BPLOutput>TestResults\bpl64</DCC_BPLOutput>
         <DCC_DCPOutput>TestResults\dcp64</DCC_DCPOutput>
-        <DCC_UnitSearchPath>TestResults\dcp64;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+        <DCC_UnitSearchPath>TestResults\dcp64;Governance;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base)'!=''">
         <DCC_E>false</DCC_E>

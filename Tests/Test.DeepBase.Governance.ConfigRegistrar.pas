@@ -189,6 +189,8 @@ begin
 end;
 
 procedure TConfigRegistrarTests.LoadGates_ValidatesActionKeysExistInActionGrid;
+var
+  LGate: TAccessGate;
 begin
   // Register an action first (persists to governance_actions)
   FRegistrar.RegisterAction('action1', 'Test Action', rlL2, 'gate1', '', '');
@@ -201,7 +203,14 @@ begin
   // LoadGates reloads the gate with its ActionKeys and runs the cross-check.
   FRegistrar.LoadFromDB;
 
-  // If we got here without exception, the validation passed.
+  // Reload must have restored the gate with its declared action mapping
+  // (assert the mapping itself, not mere absence of an exception).
+  LGate := FKeyResolver.ResolveGateKey('gate1');
+  Assert.IsNotNull(LGate, 'Gate should be loaded into KeyResolver from DB');
+  Assert.IsTrue(LGate.ActionKeys.Count = 1,
+    'Reloaded gate should carry exactly the declared action key');
+  Assert.IsTrue(LGate.ActionKeys.Items[0] = 'action1',
+    'Reloaded gate action key should be the declared mapping');
 end;
 
 procedure TConfigRegistrarTests.LoadGates_ThrowsWhenActionKeyMissing;
