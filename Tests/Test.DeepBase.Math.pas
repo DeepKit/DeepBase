@@ -587,11 +587,28 @@ begin
 end;
 
 procedure TTestDeepBaseMath.TestRandomNormal;
+const
+  // WO-20261212-030-GC2: fixed seed so the sample stream no longer depends on
+  // which other fixtures called Randomize before us (PBT fixtures do), which
+  // made the mean/stddev of this fixed 1000-sample window flaky under CI.
+  CNormalSeed = 20261212;
 var
   I: Integer;
   Values: array of Double;
   Mean, StdDev: Double;
 begin
+  // 1000 个样本窗口必须只由 CNormalSeed 决定：Delphi 全局 Random 序列由 RandSeed
+  // 决定，而 TRandomDist.StandardNormal（Core/DeepBase.Math.Random.pas:112-139）
+  // 的 Box-Muller 会缓存一个 spare，其「有无」取决于前置 fixture 的调用奇偶。
+  // 因此先设种子，再固定丢弃 2 个 Normal 调用，把 spare 状态收敛到确定性分支：
+  //   入口已有 spare（旧流遗留）：第 1 次消费它且不产生新 spare，第 2 次改为从
+  //     种子流取一对并缓存 spare => 之后 1000 个值全部来自种子流；
+  //   入口无 spare：第 1 次从种子流取一对并缓存 spare，第 2 次消费该 spare 并从
+  //     种子流补一对 => 之后 1000 个值同样全部来自种子流。
+  // 两种入口状态等价，样本窗口逐位确定，通过与否只剩分布自身判据，与随机流无关。
+  RandSeed := CNormalSeed;
+  TRandomDist.Normal(0.0, 1.0);
+  TRandomDist.Normal(0.0, 1.0);
   SetLength(Values, 1000);
   for I := 0 to High(Values) do
     Values[I] := TRandomDist.Normal(0.0, 1.0);

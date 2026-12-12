@@ -72,6 +72,7 @@ type
     procedure UpdateScrollBars;
     function FocusFirstChildInFocusedSection: Boolean;
   protected
+    procedure CreateParams(var Params: TCreateParams); override;
     procedure Paint; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -159,7 +160,9 @@ begin
   inherited Create(AOwner);
   Width := 400;
   Height := 500;
-  DoubleBuffered := True;
+  // Disable parent double-buffering so hosted child HWNDs (THbButton/TPanel) are never
+  // wiped or swallowed by full-client background fills on host repaint.
+  DoubleBuffered := False;
   TabStop := True;
   FSections := TObjectList<THbSectionSlot>.Create(True);
   FFocusedIndex := -1;
@@ -168,6 +171,12 @@ begin
   FScrollOffsetY := 0;
   FUpdateCount := 0;
   FSingleFocusMode := False;
+end;
+
+procedure THbSectionHost.CreateParams(var Params: TCreateParams);
+begin
+  inherited CreateParams(Params);
+  Params.Style := Params.Style or WS_CLIPCHILDREN or WS_CLIPSIBLINGS;
 end;
 
 destructor THbSectionHost.Destroy;

@@ -1,0 +1,14 @@
+Unexpected Memory Leak
+An unexpected memory leak has occurred. The unexpected small block leaks are:
+
+9 - 24 bytes: TA5R04Address x 1, TCR017Entity x 1, UnicodeString x 3
+25 - 40 bytes: TCR016Entity x 3, TJSONPair x 16, TJSONString x 29, TJSONObject x 33, UnicodeString x 15342
+41 - 56 bytes: TFakeTimeGuardStore x 2, TCSVFormatter x 1, CreateIntentLLMBackend$ActRec x 1, TTestIntentLLMBackend.Test_Backend_ChatFuncRaises_ExceptionPropagates$ActRec x 1, UnicodeString x 10216, Unknown x 7
+57 - 72 bytes: TMapResult x 2, TStringStream x 1, TBug073_EventTypeInjectionTest.Test_MaliciousEventType_IsRejected$ActRec x 1, TA5R04Order x 19, UnicodeString x 2, Unknown x 1
+73 - 88 bytes: TBackupVersion x 1, TList<System.string> x 100, TAction x 100, TTestIntentParser.Test_ConcurrentRegisterAndParse$ActRec x 1, TList<System.JSON.TJSONPair> x 33, UnicodeString x 1
+89 - 104 bytes: TObjectList<DeepBase.CloudSync.TConfigItem> x 2, TDictionary<System.string,System.Variant> x 8, TObjectList<DeepBase.FeatureFlags.TTargetingRule> x 7, TObjectList<DeepBase.FeatureFlags.TFlagVariant> x 7, TDictionary<System.string,System.string> x 27, UnicodeString x 2
+105 - 120 bytes: TFeatureFlag x 7, Unknown x 1
+169 - 184 bytes: Unknown x 3
+201 - 216 bytes: Unknown x 1
+313 - 344 bytes: Unknown x 5
+377 - 408 bytes: Unknown x 1
