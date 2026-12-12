@@ -1,4 +1,4 @@
-# DeepBase Test Runner Script
+﻿# DeepBase Test Runner Script
 # Usage: .\run_tests.ps1 [-Type Unit|Integration|All] [-CI] [-AllowFilteredCI] [-Report] [-Run "Fixture[.Test]"] [-RunList path] [-Module LLM,ORM] [-FromUnit DeepBase.LLM] [-FromGitChanged] [-GitRef HEAD] [-ListModules] [-CoverageThreshold 70] [-CoverageFailOnLow] [-IncludeStubApis]
 
 param(
@@ -69,11 +69,115 @@ $BaseDir = Split-Path -Parent $PSScriptRoot
 $TestsDir = Join-Path $BaseDir "Tests"
 $IntegrationDir = Join-Path $TestsDir "Integration"
 $OutputPath = Join-Path $BaseDir $OutputDir
+# WO-20261212-030 GB1 逐行复核返修（物证/证据边界）：-OutputDir 由 CLI 传入且随后被用于
+# 定位本轮归因证据 XML；若非 TestResults 子树，读者可能把无关目录的 XML  当成跑测证据，
+# 也可能把本仓 TestResults 子树之外的文件覆盖/清理掉。故只允许 TestResults 子树。
+$relOutputPath = $OutputPath.Replace('\', '/').TrimEnd('/')
+$isInsideTestResults = ($relOutputPath -eq (Join-Path $BaseDir 'TestResults').Replace('\', '/')) -or
+                       ($relOutputPath.StartsWith((Join-Path $BaseDir 'TestResults').Replace('\', '/') + '/'))
+if (-not $isInsideTestResults) {
+    throw ("-OutputDir must stay inside the TestResults directory tree (got '{0}')." -f $OutputPath)
+}
 $BuildOutputDir = Join-Path $OutputPath "build"
 $DcuOutputDir = Join-Path $BuildOutputDir "dcu\$Platform"
 $BdsRoot = if ($env:BDS) { $env:BDS } else { "D:\Program Files (x86)\Embarcadero\Studio\37.0" }
 $Dcc32 = Join-Path $BdsRoot "bin\dcc32.exe"
 $Dcc64 = Join-Path $BdsRoot "bin\dcc64.exe"
+
+# WO-20261212-030 GB1: run-scoped 归因元数据（run_id / branch / head）、
+# 每次跑测唯一归档（TestResults/_runs/<run_id>-<Suite>.xml + manifest.jsonl）、
+# 以及开跑前检查 + 全程持锁（TestResults/witness/run-tests.lock）。
+$TestRunEmissionModule = Join-Path $PSScriptRoot "DeepBase.TestRun.Emission.psm1"
+try {
+    Import-Module -Name $TestRunEmissionModule -Force -ErrorAction Stop
+} catch {
+    throw "WO-20261212-030 GB1: emission module missing or unloadable: $TestRunEmissionModule ($($_.Exception.Message))"
+}
+$TestRunsDir = Join-Path $OutputPath "_runs"
+$TestRunManifestPath = Join-Path $TestRunsDir "manifest.jsonl"
+$TestRunWitnessDir = Join-Path $OutputPath "witness"
+$TestRunSelfChecks = New-Object System.Collections.Generic.List[object]
+
+$TestRunBranch = (& git -C $BaseDir rev-parse --abbrev-ref HEAD 2>$null | Select-Object -First 1)
+if (-not $TestRunBranch) { $TestRunBranch = 'unknown' }
+$TestRunHead = (& git -C $BaseDir rev-parse HEAD 2>$null | Select-Object -First 1)
+if (-not $TestRunHead) { $TestRunHead = 'unknown' }
+
+# run_id 唯一性：已在 manifest 或 XML 归档中出现过的 run_id 一律重号前追加 -rN。
+$existingRunIds = New-Object System.Collections.Generic.List[string]
+if (Test-Path -LiteralPath $TestRunManifestPath) {
+    Select-String -Path $TestRunManifestPath -Pattern '"run_id":"([^"]+)"' | ForEach-Object {
+        [void]$existingRunIds.Add($_.Matches[0].Groups[1].Value)
+    }
+}
+if (Test-Path -LiteralPath $OutputPath) {
+    # GB1 逐行复核返修：归档名同时覆盖 Unit 与 Integration 两类，否则 Integration 的
+    # run_id 只在 manifest 里查重，删档/截断后可能重号。
+    foreach ($glob in @('UnitTestResults-*.xml', 'IntegrationTestResults-*.xml')) {
+        Get-ChildItem -Path $OutputPath -Filter $glob -File -ErrorAction SilentlyContinue | ForEach-Object {
+            [void]$existingRunIds.Add(($_.BaseName -replace '^(Unit|Integration)TestResults-', ''))
+        }
+    }
+}
+$RunId = Set-TestRunIdUnique -RunId (New-TestRunId -CI:$CI) -ExistingRunIds $existingRunIds
+$RunStartedUtc = [datetime]::UtcNow
+
+# dcu_clean 语义：本轮开跑前 DCU 输出目录为空/不存在，即为"清 DCU 后全量编译"。
+# WO-20261212-030 GB1 修正：先赋值再打印，否则 run_id 行的 dcu_clean 为空值。
+$DcuClean = $true
+if (Test-Path -LiteralPath $DcuOutputDir) {
+    $DcuClean = (@(Get-ChildItem -Path $DcuOutputDir -Filter '*.dcu' -File -Recurse -ErrorAction SilentlyContinue).Count -eq 0)
+}
+
+Write-Host ("TEST RUN: run_id={0} branch={1} head={2} dcu_clean={3}" -f $RunId, $TestRunBranch, $TestRunHead, $DcuClean) -ForegroundColor Cyan
+Write-Host ("TEST RUN: manifest={0}" -f $TestRunManifestPath) -ForegroundColor DarkGray
+
+$TestRunLock = Initialize-TestRunLock -WitnessDir $TestRunWitnessDir -RunId $RunId -Branch $TestRunBranch -Head $TestRunHead
+if (-not $TestRunLock.Acquired) {
+    $holder = $TestRunLock.Holder
+    Write-Host ("CONCURRENT-RUN-REFUSED: lock {0} is held by an active run (pid={1} branch={2} head={3} run_id={4} start_utc={5}); our run_id={6}" -f `
+        $TestRunLock.LockPath, $holder.pid, $holder.branch, $holder.head, $holder.run_id, $holder.start_utc, $RunId) -ForegroundColor Red
+    # WO-20261212-030 GB1 返修（工单 §3.5-3/4）：拒绝也须落 manifest 一行
+    # （verdict=CONCURRENT-RUN-REFUSED、runner_exit=3、tests=0），否则主控在
+    # manifest 里查不到拒绝记录；注意本 run 未持锁，禁止删除他人锁。
+    try {
+        if (-not (Test-Path -LiteralPath $TestRunsDir)) {
+            New-Item -ItemType Directory -Force -Path $TestRunsDir | Out-Null
+        }
+        $refusedEntry = @{
+            run_id      = $RunId
+            start_utc   = $RunStartedUtc.ToString('yyyy-MM-ddTHH:mm:ssZ')
+            end_utc     = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+            script      = 'Scripts/run_tests.ps1'
+            mode        = $Type
+            ci          = [bool]$CI
+            platform    = $Platform
+            branch      = $TestRunBranch
+            head        = $TestRunHead
+            dcu_clean   = [bool]$DcuClean
+            tests       = 0
+            passed      = 0
+            failed      = 0
+            errors      = 0
+            failures    = 0
+            ignored     = 0
+            skipped     = 0
+            runner_exit = 3
+            xml         = ''
+            verdict     = 'CONCURRENT-RUN-REFUSED'
+            has_refused = $true
+        }
+        $refusedLine = ConvertTo-TestRunManifestLine -Entry $refusedEntry
+        Add-Content -LiteralPath $TestRunManifestPath -Value $refusedLine -Encoding UTF8
+        Write-Host ("MANIFEST: run_id={0} suite={1} verdict={2} -> {3}" -f $RunId, $Type, 'CONCURRENT-RUN-REFUSED', $TestRunManifestPath)
+    } catch {
+        Write-Host "WARNING: refused-run manifest emission failed ($($_.Exception.Message))" -ForegroundColor Yellow
+    }
+    exit 3
+}
+Write-Host ("RUN-ID: {0} (branch={1} head={2} dcu_clean={3} platform={4} mode={5})" -f `
+    $RunId, $TestRunBranch, $TestRunHead, $DcuClean, $Platform, $Type)
+
 # Prefer explicit -TestTimeoutSec; else env; else auto below once filters known.
 $TestRunTimeoutMs = 0
 if ($TestTimeoutSec -gt 0) {
@@ -384,6 +488,7 @@ function Get-GitChangedUnitTokens {
 
 if ($ListModules) {
     Show-ModuleAliases
+    Remove-TestRunLock -LockPath $TestRunLock.LockPath -RunId $RunId
     exit 0
 }
 
@@ -700,7 +805,163 @@ function Assert-NoConcurrentTestProcess {
     }
 }
 
+function Publish-TestRunArtifact {
+    <#
+    .SYNOPSIS
+        WO-20261212-030 GB1: 把 run-scoped XML 落地为唯一归档，复制到既有稳定
+        路径（CI 上传兼容），并追加 manifest.jsonl 一行。
+    .DESCRIPTION
+        自检判定顺序（工单 §3.5-4）：SILENT-TERMINATION -> CONCURRENT-RUN-REFUSED
+        -> XML-TRUNCATED -> 产品失败统计。判定为环境/归因失败，不并入通过数。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$RunXmlPath,
+        [Parameter(Mandatory = $true)][ValidateSet('Unit', 'Integration')][string]$Suite,
+        [string]$LegacyXmlPath,
+        [int]$MinimumTests = 1,
+        [bool]$HasTimeout = $false,
+        [bool]$SuitePassed = $true,
+        [int]$ExitCode = 0
+    )
+    if (-not (Test-Path -LiteralPath $TestRunsDir)) {
+        New-Item -ItemType Directory -Force -Path $TestRunsDir | Out-Null
+    }
+    # 保留策略：归档 XML 超过 60 份时淘汰最旧者（manifest.jsonl 永久追加，不裁）。
+    # WO-20261212-030 逐行复核返修：Unit 归档落 TestResults 根、Integration 的 EXE 输出落
+    # _runs/，只扫其中一个目录会让另一类归档永不裁剪，故两个目录都按 Suite 扫。
+    foreach ($retainDir in @($OutputPath, $TestRunsDir)) {
+        if (-not (Test-Path -LiteralPath $retainDir)) { continue }
+        Get-ChildItem -Path $retainDir -Filter ('*{0}.xml' -f $Suite) -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTimeUtc |
+            Select-Object -SkipLast 60 |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+    }
+    # WO-20261212-030 §3.5-1/2：归档名与 run_id 同源（Unit => UnitTestResults-<run_id>.xml，
+    # Integration => IntegrationTestResults-<run_id>.xml），manifest 的 xml 字段为
+    # `TestResults/<归档名>`（相对路径，禁绝对路径）。
+    $archiveName = Get-TestRunXmlFileName -RunId $RunId -Suite $Suite
+    # WO-20261212-030 逐行复核返修（致命）：原实现用 `Split-Path -Leaf $RunXmlPath` 当目的路径，
+    # 而 Unit 的源即稳定路径 `TestResults\UnitTestResults.xml` ⇒ 源=目的，在
+    # `$ErrorActionPreference="Stop"` 下 Copy-Item 抛 terminating 错误，整轮跑测死在排放
+    # 之前：既无 manifest 行、也无归档 XML，还留下未释放的 run-tests.lock。
+    # 改为"源≠目的才复制"，并统一落归档名。
+    $archivePath = Join-Path $OutputPath $archiveName
+    $runFull = if ($RunXmlPath) { [System.IO.Path]::GetFullPath($RunXmlPath) } else { $null }
+    $archFull = [System.IO.Path]::GetFullPath($archivePath)
+    $legacyFull = if ($LegacyXmlPath) { [System.IO.Path]::GetFullPath($LegacyXmlPath) } else { $null }
+    if ($RunXmlPath -and (Test-Path -LiteralPath $RunXmlPath)) {
+        if ($runFull -ne $archFull) { Copy-Item -LiteralPath $RunXmlPath -Destination $archivePath -Force }
+        if ($legacyFull -and ($runFull -ne $legacyFull) -and ($archFull -ne $legacyFull)) {
+            Copy-Item -LiteralPath $RunXmlPath -Destination $LegacyXmlPath -Force
+        }
+    }
+
+    $tests = 0; $passed = 0; $failed = 0
+    $errors = 0; $failures = 0; $ignored = 0; $skipped = 0
+    if (Test-Path -LiteralPath $RunXmlPath) {
+        try {
+            [xml]$tx = Get-Content -LiteralPath $RunXmlPath -Raw
+            $root = $tx.DocumentElement
+            $errors = [int]$root.GetAttribute('errors')
+            $failures = [int]$root.GetAttribute('failures')
+            $ignored = [int]$root.GetAttribute('ignored')
+            $skipped = [int]$root.GetAttribute('skipped')
+            $total = [int]$root.GetAttribute('total')
+            $tests = $total + $ignored + $skipped
+            $failed = $errors + $failures
+            $passed = $total - $failed
+        } catch {
+            Write-Host "WARNING: could not parse $RunXmlPath for manifest emission ($($_.Exception.Message))" -ForegroundColor Yellow
+        }
+    }
+
+    $truncated = Test-TestRunXmlTruncated -Path $RunXmlPath -MinimumCaseCount $MinimumTests
+    $verdicts = Get-TestRunSelfCheckVerdicts -ExitCode $ExitCode -TestsFound $tests -MinimumTests $MinimumTests `
+        -HasTimeout $HasTimeout -XmlTruncated $truncated -ProductFailures $failed
+    $verdict = if ($verdicts.Count -eq 0) {
+        if ($SuitePassed) { 'product-pass' } else { 'product-fail' }
+    } else {
+        ($verdicts -join '+')
+    }
+
+    $entry = @{
+        run_id    = $RunId
+        start_utc = $RunStartedUtc.ToString('yyyy-MM-ddTHH:mm:ssZ')
+        end_utc   = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+        script    = 'Scripts/run_tests.ps1'
+        mode      = $Type
+        ci        = [bool]$CI
+        platform  = $Platform
+        branch    = $TestRunBranch
+        head      = $TestRunHead
+        dcu_clean = [bool]$DcuClean
+        tests     = $tests
+        passed    = $passed
+        failed    = $failed
+        errors    = $errors
+        failures  = $failures
+        ignored   = $ignored
+        skipped   = $skipped
+        runner_exit = $ExitCode
+        xml       = 'TestResults/{0}' -f $archiveName
+        log_stub  = if ($Type -eq 'All') { 'Unit|Integration' } else { $Type }
+        leaked    = $null
+        elapsed_s = [int]([datetime]::UtcNow - $RunStartedUtc).TotalSeconds
+        verdict   = $verdict
+    }
+
+    try {
+        $line = ConvertTo-TestRunManifestLine -Entry $entry
+        Add-Content -LiteralPath $TestRunManifestPath -Value $line -Encoding UTF8
+        # WO-20261212-030 §3.5-4: sha256 of the archived XML printed to the run log.
+        $xmlEvidencePath = if (Test-Path -LiteralPath $archivePath) { $archivePath } elseif (Test-Path -LiteralPath $RunXmlPath) { $RunXmlPath } else { '' }
+        $xmlHash = if ($xmlEvidencePath) { (Get-FileHash -LiteralPath $xmlEvidencePath -Algorithm SHA256).Hash } else { '' }
+        Write-Host ("TEST-RUN-XML-SHA256 {0}: {1}" -f $xmlEvidencePath, $xmlHash)
+        Write-Host ("RUN-XML-ARCHIVED {0}: {1}" -f $Suite, $archivePath)
+        Write-Host ("TEST-RUN-XML-SHA256 {0}: {1}" -f $RunXmlPath, $xmlHash)
+        Write-Host ("MANIFEST: run_id={0} suite={1} verdict={2} -> {3}" -f $RunId, $Suite, $verdict, $TestRunManifestPath)
+        foreach ($v in $verdicts) {
+            if ($v -eq 'PRODUCT-FAILURE') { continue }
+            [void]$script:TestRunSelfChecks.Add([pscustomobject]@{
+                Suite = $Suite; Verdict = $v; Environmental = $true
+                Detail = ("{0}: {1}" -f $v, $RunXmlPath)
+            })
+        }
+        if ($verdicts.Count -gt 0) {
+            foreach ($v in $verdicts) { Write-Host ("SELF-CHECK-VERDICT {0}: {1}" -f $v, $RunXmlPath) -ForegroundColor Yellow }
+        }
+    } catch {
+        Write-Host "WARNING: manifest emission failed ($($_.Exception.Message))" -ForegroundColor Yellow
+    }
+
+    return @{ Tests = $tests; Passed = $passed; Failed = $failed; Verdict = $verdict; Verdicts = $verdicts }
+}
+
 function Run-TestProject {
+    <#
+    .SYNOPSIS>
+        WO-20261212-030 GB1: 薄封装，向调用方回传 HasTimeout / ChildExitCode，
+        供 manifest 自检判定（SILENT-TERMINATION）使用。
+    #>
+    param(
+        [string]$ExePath,
+        [string]$TestName,
+        [string]$XmlOutput,
+        [int]$MinimumTests = 1,
+        [string[]]$ExtraArgs = @(),
+        [int]$TimeoutMs = 0,
+        [ref]$HasTimeout = $null,
+        [ref]$ChildExitCode = $null
+    )
+    $script:LastRunTimedOut = $false
+    $script:LastRunExitCode = 0
+    $ok = Invoke-TestProjectCore @PSBoundParameters
+    if ($HasTimeout) { $HasTimeout.Value = $script:LastRunTimedOut }
+    if ($ChildExitCode) { $ChildExitCode.Value = $script:LastRunExitCode }
+    return $ok
+}
+
+function Invoke-TestProjectCore {
     param(
         [string]$ExePath,
         [string]$TestName,
@@ -731,6 +992,7 @@ function Run-TestProject {
         Write-Host "Multi-fixture filter detected ($($multiFixtures.Count) fixtures); running each fixture in an isolated process to avoid DUnitX multi-run AV." -ForegroundColor Cyan
         $sumTotal = 0; $sumErrors = 0; $sumFailures = 0; $sumIgnored = 0; $sumSkipped = 0
         $allOk = $true
+        $multiTimedOut = $false
         $mergedDoc = New-Object System.Xml.XmlDocument
         $mergedRoot = $mergedDoc.CreateElement('test-results')
         [void]$mergedDoc.AppendChild($mergedRoot)
@@ -746,6 +1008,7 @@ function Run-TestProject {
                 $partXmls += $partXml
                 Write-Host "[$idx/$($multiFixtures.Count)] Fixture: $fx" -ForegroundColor DarkCyan
                 $fxOk = Run-TestProject -ExePath $ExePath -TestName "$TestName [$fx]" -XmlOutput $partXml -MinimumTests $perFixtureMin -ExtraArgs $ExtraArgs -TimeoutMs $TimeoutMs -SingleRunFilter $fx
+                if ($script:LastRunTimedOut) { $multiTimedOut = $true }
                 if (-not $fxOk) { $allOk = $false }
                 if (Test-Path $partXml) {
                     try {
@@ -791,9 +1054,13 @@ function Run-TestProject {
             if ($Coverage) {
                 Run-CodeCoverage -ExePath $ExePath -CoverageName $TestName
             }
+            $script:LastRunTimedOut = $multiTimedOut
+            $script:LastRunExitCode = if ($multiTimedOut) { -9 } else { 0 }
             return $true
         } else {
             Write-Host "FAILED: $TestName multi-fixture run failed (Errors: $sumErrors, Failures: $sumFailures, Passed: $grandPassed, Total: $grandTotal)" -ForegroundColor Red
+            $script:LastRunTimedOut = $multiTimedOut
+            $script:LastRunExitCode = if ($multiTimedOut) { -9 } else { -1 }
             return $false
         }
     }
@@ -842,6 +1109,8 @@ function Run-TestProject {
         }
         $process.Dispose()
     } finally {
+        $script:LastRunTimedOut = $timedOut
+        $script:LastRunExitCode = $exitCode
         if (Test-Path $emptyStdin) { Remove-Item $emptyStdin -Force -ErrorAction SilentlyContinue }
         if ($pbtMutated) {
             if ($null -eq $prevPbtIters -or $prevPbtIters -eq '') {
@@ -1081,6 +1350,12 @@ if ($Type -eq 'Unit' -or $Type -eq 'All') {
     $unitProject = Join-Path $TestsDir "DeepBaseTests.dpr"
     $unitExe = Join-Path $TestsDir "DeepBaseTests.exe"
     $unitXml = Join-Path $OutputPath "UnitTestResults.xml"
+    # WO-20261212-030 §3.5-2: run-scoped XML path is computed in the
+    # run_tests.ps1 footer path handling (post-run) from $RunId and
+    # $TestRunsDir-derived run file name. This stable path remains the
+    # receive path for the test-EXE; Publish-TestRunArtifact copies it into
+    # TestResults/UnitTestResults-<run_id>.xml and records that relative
+    # path in the manifest xml field.
     
     if (Test-Path $unitProject) {
         # Refuse before compile: a live DeepBaseTests.exe locks the binary and
@@ -1122,7 +1397,13 @@ if ($Type -eq 'Unit' -or $Type -eq 'All') {
                 if (Test-HasRunFilter) {
                     $unitMinimumTests = 1
                 }
-                $Results.UnitTests = Run-TestProject -ExePath $unitExe -TestName "Unit Tests" -XmlOutput $unitXml -MinimumTests $unitMinimumTests -TimeoutMs $TestRunTimeoutMs
+                $unitRunTimedOut = $false
+                $unitChildExit = 0
+                $Results.UnitTests = Run-TestProject -ExePath $unitExe -TestName "Unit Tests" -XmlOutput $unitXml -MinimumTests $unitMinimumTests -TimeoutMs $TestRunTimeoutMs -HasTimeout ([ref]$unitRunTimedOut) -ChildExitCode ([ref]$unitChildExit)
+                if ($unitRunTimedOut) {
+                    Write-Host "UNIT RUN TIMED OUT: manifest verdict must record the timeout, not a pass." -ForegroundColor Red
+                }
+                Publish-TestRunArtifact -RunXmlPath $unitXml -Suite "Unit" -LegacyXmlPath (Join-Path $OutputPath "UnitTestResults.xml") -MinimumTests $unitMinimumTests -HasTimeout $unitRunTimedOut -ExitCode $unitChildExit -SuitePassed ([bool]$Results.UnitTests)
             } finally {
                 if ($sqliteCopied -and (Test-Path $sqliteInTests)) {
                     Remove-Item -Path $sqliteInTests -Force -ErrorAction SilentlyContinue
@@ -1147,7 +1428,7 @@ if ($Type -eq 'Integration' -or $Type -eq 'All') {
     
     $intProject = Join-Path $IntegrationDir "DeepBaseIntegrationTests.dpr"
     $intExe = Join-Path $IntegrationDir "DeepBaseIntegrationTests.exe"
-    $intXml = Join-Path $OutputPath "IntegrationTestResults.xml"
+    $intXml = Join-Path $TestRunsDir "$RunId-Integration.xml"
     
     if (Test-Path $intProject) {
         $canRunIntegration = $true
@@ -1177,7 +1458,10 @@ if ($Type -eq 'Integration' -or $Type -eq 'All') {
                 if (Test-HasRunFilter) {
                     $integrationMinimumTests = 1
                 }
-                $Results.IntegrationTests = Run-TestProject -ExePath $intExe -TestName "Integration Tests" -XmlOutput $intXml -MinimumTests $integrationMinimumTests -ExtraArgs $extraArgs -TimeoutMs $TestRunTimeoutMs
+                $intRunTimedOut = $false
+                $intChildExit = 0
+                $Results.IntegrationTests = Run-TestProject -ExePath $intExe -TestName "Integration Tests" -XmlOutput $intXml -MinimumTests $integrationMinimumTests -ExtraArgs $extraArgs -TimeoutMs $TestRunTimeoutMs -HasTimeout ([ref]$intRunTimedOut) -ChildExitCode ([ref]$intChildExit)
+                Publish-TestRunArtifact -RunXmlPath $intXml -Suite "Integration" -LegacyXmlPath (Join-Path $OutputPath "IntegrationTestResults.xml") -MinimumTests $integrationMinimumTests -HasTimeout $intRunTimedOut -ExitCode $intChildExit -SuitePassed ([bool]$Results.IntegrationTests)
             } finally {
                 if ($null -eq $oldAllowLocalhost) {
                     Remove-Item Env:\DEEPBASE_ALLOW_LOCALHOST_HTTP -ErrorAction SilentlyContinue
@@ -1259,7 +1543,10 @@ $allPassed = $true
 
 if ($Results.UnitTests -ne $null) {
     if ($Results.UnitTests) {
-        $unitXml = Join-Path $OutputPath "UnitTestResults.xml"
+        # WO-20261212-030 §3.5-2 run-scoped 归档回退：优先 TestResults 根的
+        # UnitTestResults-<run_id>.xml，未命中回退稳定路径 UnitTestResults.xml。
+        $unitXml = Join-Path $OutputPath ("UnitTestResults-{0}.xml" -f $RunId)
+        if (-not (Test-Path $unitXml)) { $unitXml = Join-Path $OutputPath "UnitTestResults.xml" }
         if (Test-Path $unitXml) {
             try {
                 [xml]$ux = Get-Content -Path $unitXml -Raw
@@ -1401,6 +1688,43 @@ if ($CI -and $IncludeEncoding) {
 
 Write-Host "=============================================="
 Write-Host ""
+
+# WO-20261212-030 GB1：收口必须回显本轮 run_id 的 manifest 记录。
+# 出现"整轮全绿但没有本轮 manifest 行、也没有本轮 run XML"时判 silent-termination。
+$manifestHit = $null
+if (Test-Path -LiteralPath $TestRunManifestPath) {
+    $manifestHit = Select-String -Path $TestRunManifestPath -Pattern ("""run_id"":""{0}""" -f [regex]::Escape($RunId))
+}
+if ($manifestHit) {
+    foreach ($hit in $manifestHit) { Write-Host "MANIFEST: $($hit.Line)" -ForegroundColor DarkGray }
+} else {
+    Write-Host "WARNING: no manifest entry emitted for run_id=$RunId; gate evidence for this run is missing." -ForegroundColor Yellow
+    # WO-20261212-030 §3.5-4：整轮没有本轮 manifest 行 ⇒ silent-termination，必须并入
+    # 环境/归因失败清单（拖红整轮门禁），禁止"整轮全绿但零证据"被判为通过。
+    [void]$script:TestRunSelfChecks.Add([pscustomobject]@{
+        Suite      = $(if ($Type -eq 'All') { 'Unit|Integration' } else { $Type })
+        Verdict    = 'SILENT-TERMINATION'
+        Environmental = $true
+        Detail     = "no manifest entry for run_id=$RunId in $TestRunManifestPath"
+    })
+}
+
+# WO-20261212-030 GB1：自检判定为环境/归因失败，不能并入通过数，必须拖红整轮门禁。
+$environmentalVerdicts = @($script:TestRunSelfChecks | Where-Object { $_.Environmental })
+if ($environmentalVerdicts.Count -gt 0) {
+    $allPassed = $false
+    Write-Host ""
+    Write-Host "TEST-RUN SELF-CHECKS: FAILED - environmental/attribution failures detected (not merged into pass count)" -ForegroundColor Red
+    foreach ($check in $environmentalVerdicts) {
+        Write-Host ("  {0} {1}: {2}" -f $check.Suite, $check.Verdict, $check.Detail) -ForegroundColor Red
+    }
+} elseif ($script:TestRunSelfChecks.Count -gt 0) {
+    foreach ($check in $script:TestRunSelfChecks) {
+        Write-Host ("TEST-RUN SELF-CHECK {0} {1}: {2}" -f $check.Suite, $check.Verdict, $check.Detail) -ForegroundColor Yellow
+    }
+}
+
+Remove-TestRunLock -LockPath $TestRunLock.LockPath -RunId $RunId
 
 if ($allPassed) {
     Write-Host "All tests passed!" -ForegroundColor Green
