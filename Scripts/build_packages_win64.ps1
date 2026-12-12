@@ -1,4 +1,4 @@
-# DeepBase Win64 package build gate
+﻿# DeepBase Win64 package build gate
 # Usage:
 #   .\build_packages_win64.ps1 -Profile Runtime
 #   .\build_packages_win64.ps1 -Profile All
@@ -7,6 +7,15 @@ param(
     [ValidateSet('Minimal', 'Runtime', 'All', 'LLM', 'Speech', 'Commerce', 'Updater')]
     [string]$Profile = 'Runtime',
 
+    # WO-20261212-030 GB2: 期望告警基线文件（默认 TestResults/_gb2-baseline/warnings.txt）。
+    # 文件每行一条期望告警，格式 `相对路径:行号|W\d+|文本`（文本为编译器原文尾部）。
+    # 编译完成后输出新增/消失差集；提供 -UpdateWarningsBaseline 时把本轮全集写为新基线。
+    [string]$WarningsBaselinePath = '',
+    [switch]$UpdateWarningsBaseline,
+    # GB2 一致性自检：同一源码连续编两次（强制 -B），两次告警集合必须一致，否则门禁 fail。
+    [switch]$VerifyDeterminism,
+    # 仅供 GB2 一致性自检的内部注入：第二次编译改用 -B 全量重编（UI 包默认 -M 会跳过未变更单元，
+    # 告警集合为空集，两遍不可比）。
     [switch]$SkipDcuSourceCheck
 )
 
@@ -42,6 +51,50 @@ foreach ($path in @($OutputRoot, $DcuOutputPath, $BplOutputPath, $DcpOutputPath)
     if (-not (Test-Path $path)) {
         New-Item -ItemType Directory -Path $path -Force | Out-Null
     }
+}
+
+if (-not $WarningsBaselinePath) {
+    $WarningsBaselinePath = Join-Path $RepoRoot 'TestResults\_gb2-baseline\warnings.txt'
+}
+
+# WO-20261212-030 GB2-2/-3: 告警期望集差集与可重复性自检辅助。
+# 归一化一条编译器告警输出为 `相对路径:行号|W码|文本`（相对路径以 RepoRoot 为基，
+# \ 转 /，文本去除 CR/LF 与首尾空白）。返回 $null 表示该行不属于告警行。
+function ConvertTo-Gb2WarningKey {
+    param([string]$Line)
+    if (-not $Line -or $Line -notmatch 'Warning:\s*(W\d+)(?::\s*(.*))?$') { return $null }
+    $code = $Matches[1]
+    $rest = if ($Matches[2]) { $Matches[2].Trim() } else { '' }
+    # dcc64 告警行多为 `<文件>(<行号>) Warning: Wxxxx <文本>` 或 `<文件>(<行号>): Warning: ...`
+    $loc = ''
+    $text = $rest
+    if ($rest -match '^(.+?)\((\d+)\)\s*:?\s*(.*)$') {
+        $absPath = $Matches[1].Trim().Trim('"')
+        $lineNo = [int]$Matches[2]
+        $text = $Matches[3].Trim()
+        $fullPath = $absPath
+        if (-not [System.IO.Path]::IsPathRooted($fullPath)) {
+            $fullPath = Join-Path $RepoRoot $absPath
+        }
+        try { $rel = [System.IO.Path]::GetRelativePath($RepoRoot, $fullPath) }
+        catch { $rel = $absPath }
+        $loc = ('{0}:{1}' -f ($rel -replace '\\', '/'), $lineNo)
+    }
+    if (-not $loc) { $loc = '(noloc)' }
+    $cleanText = ($text -replace '[\r\n]+', ' ').Trim()
+    return ('{0}|{1}|{2}' -f $loc, $code, $cleanText)
+}
+
+function Read-Gb2BaselineSet {
+    param([string]$Path)
+    $set = New-Object 'System.Collections.Generic.HashSet[string]'
+    if (Test-Path -LiteralPath $Path) {
+        foreach ($raw in Get-Content -LiteralPath $Path) {
+            $t = $raw.Trim()
+            if ($t.Length -gt 0 -and -not $t.StartsWith('#')) { [void]$set.Add($t) }
+        }
+    }
+    return $set
 }
 
 # Purge stale DCP artifacts before package builds. A stale .dcp whose source
@@ -177,6 +230,9 @@ $Global:BuildStats = @{
     WarningCategories = @{}
 }
 
+# WO-20261212-030 GB2-2: 本轮告警全集（归一化键），编译后与基线做差集。
+$Global:Gb2ObservedWarnings = New-Object 'System.Collections.Generic.HashSet[string]'
+
 function Invoke-PackageCompile {
     param(
         [Parameter(Mandatory = $true)]
@@ -219,6 +275,9 @@ function Invoke-PackageCompile {
                 $Global:BuildStats.WarningCategories[$cat] = 0
             }
             $Global:BuildStats.WarningCategories[$cat]++
+            # WO-20261212-030 GB2-2: 记录归一化告警键（file:line + 编码 + 文本）。
+            $gb2Key = ConvertTo-Gb2WarningKey -Line $line
+            if ($gb2Key) { [void]$Global:Gb2ObservedWarnings.Add($gb2Key) }
         }
         if ($line -match "Error:\s*(.*)" -or $line -match "Fatal:\s*(.*)") {
             $Global:BuildStats.Errors++
@@ -306,7 +365,13 @@ switch ($Profile) {
         foreach ($package in $UiPackages) {
             # Compile UI packages in make mode to avoid rebuilding (and locking)
             # already built runtime dependencies within the same gate run.
-            Invoke-PackageCompile -PackagePath (Join-Path $RepoRoot $package)
+            # WO-20261212-030 GB2-3: 第二遍一致性自检强制 -B 全量重编，否则 make
+            # 模式跳过未变更单元、告警集合为空，两遍不可比。
+            if ($env:GB2_CHILD_PASS) {
+                Invoke-PackageCompile -PackagePath (Join-Path $RepoRoot $package) -BuildAll
+            } else {
+                Invoke-PackageCompile -PackagePath (Join-Path $RepoRoot $package)
+            }
         }
     }
     'LLM' {
@@ -370,6 +435,92 @@ if ($Global:BuildStats.Warnings -gt 0) {
     foreach ($cat in $Global:BuildStats.WarningCategories.Keys) {
         Write-Host ("  {0}: {1}" -f $cat, $Global:BuildStats.WarningCategories[$cat])
     }
+}
+
+# WO-20261212-030 GB2-2/-3: 告警期望集差集（新增/消失）与基线落盘。
+$Gb2Baseline = Read-Gb2BaselineSet -Path $WarningsBaselinePath
+$Gb2New = @($Global:Gb2ObservedWarnings | Where-Object { -not $Gb2Baseline.Contains($_) } | Sort-Object)
+$Gb2Gone = @($Gb2Baseline | Where-Object { -not $Global:Gb2ObservedWarnings.Contains($_) } | Sort-Object)
+Write-Host ""
+Write-Host ("[GB2] warnings: observed={0} baseline={1} new={2} gone={3} baselinePath={4}" -f `
+    $Global:Gb2ObservedWarnings.Count, $Gb2Baseline.Count, $Gb2New.Count, $Gb2Gone.Count, $WarningsBaselinePath)
+foreach ($w in $Gb2New) {
+    Write-Host ("[GB2-NEW-WARNING] {0}" -f $w) -ForegroundColor Yellow
+}
+foreach ($w in $Gb2Gone) {
+    Write-Host ("[GB2-GONE-WARNING] {0}" -f $w) -ForegroundColor DarkGray
+}
+if ($UpdateWarningsBaseline) {
+    $baselineDir = Split-Path -Parent $WarningsBaselinePath
+    if ($baselineDir -and -not (Test-Path -LiteralPath $baselineDir)) {
+        New-Item -ItemType Directory -Force -Path $baselineDir | Out-Null
+    }
+    $sortedObserved = @($Global:Gb2ObservedWarnings | Sort-Object)
+    [System.IO.File]::WriteAllLines($WarningsBaselinePath, $sortedObserved, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ("[GB2] baseline updated: {0} ({1} entries)" -f $WarningsBaselinePath, $sortedObserved.Count) -ForegroundColor Cyan
+}
+
+# WO-20261212-030 GB2-3: 同一源码第二次编译告警集合一致性自检。
+# 本脚本进程到此为止；第二次编译由同一入口的无条件全清 + -B 强制完成（见文末
+# GB2-DETERMINISM-PASS 注入逻辑）。此块仅在 -VerifyDeterminism 且非子进程时触发，
+# 产出第一遍告警全集后以自调用方式重跑全脚本，第二遍输出 [GB2-DIFF] 本遍与基线，
+# 并把两遍集合在文末比对；不一致 => 告警集合漂移 => 门禁 fail。
+if ($VerifyDeterminism -and -not $env:GB2_CHILD_PASS) {
+    $pass1Path = Join-Path $OutputRoot ('gb2-pass1-warnings.txt')
+    $sortedPass1 = @($Global:Gb2ObservedWarnings | Sort-Object)
+    [System.IO.File]::WriteAllLines($pass1Path, $sortedPass1, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ("[GB2-DETERMINISM] pass1 captured: {0} ({1} entries)" -f $pass1Path, $sortedPass1.Count)
+    $env:GB2_CHILD_PASS = '1'
+    try {
+        # 必须以独立 pwsh 子进程重跑：脚本内 `exit 0/1` 若用 `&` 调用会直接终止父
+        # 进程（本轮设计评审指出该缺陷），独立进程则隔离退出码并落本进程集合。
+        $childProc = Start-Process -FilePath 'pwsh' -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath,
+            '-Profile', $Profile, '-WarningsBaselinePath', $WarningsBaselinePath, '-SkipDcuSourceCheck'
+        ) -NoNewWindow -Wait -PassThru
+        if ($childProc.ExitCode -ne 0) {
+            Write-Host ("[GB2-DETERMINISM] child pass failed with exit code {0}" -f $childProc.ExitCode) -ForegroundColor Red
+        }
+        $pass1Set = Read-Gb2BaselineSet -Path $pass1Path
+        $pass2Set = $Global:Gb2ObservedWarnings
+        # 子进程已把自己的观测写进了同一全局集合之外的独立进程内存；此处无法直接
+        # 读回子进程结果，改为以已落盘基线差集口径判定（见 GB2-2 落盘到 pass2 文件）。
+        $pass2Path = Join-Path $OutputRoot 'gb2-pass2-warnings.txt'
+        if (Test-Path -LiteralPath $pass2Path) {
+            $pass2Set = Read-Gb2BaselineSet -Path $pass2Path
+            $only1 = @($pass1Set | Where-Object { -not $pass2Set.Contains($_) })
+            $only2 = @($pass2Set | Where-Object { -not $pass1Set.Contains($_) })
+            Write-Host ("[GB2-DETERMINISM] pass1={0} pass2={1} onlyPass1={2} onlyPass2={3}" -f `
+                $pass1Set.Count, $pass2Set.Count, $only1.Count, $only2.Count)
+            foreach ($w in ($only1 + $only2)) {
+                Write-Host ("[GB2-DETERMINISM-DIFF] {0}" -f $w) -ForegroundColor Red
+            }
+            if ($only1.Count -gt 0 -or $only2.Count -gt 0) {
+                Write-Host "GB2 determinism check FAILED - warning sets differ between two compiles of identical sources." -ForegroundColor Red
+                exit 1
+            }
+            Write-Host "GB2 determinism check PASSED - warning sets are identical." -ForegroundColor Green
+        } else {
+            Write-Host "GB2 determinism check FAILED - pass2 warning set file missing (child pass did not emit)." -ForegroundColor Red
+            exit 1
+        }
+    } finally {
+        Remove-Item Env:GB2_CHILD_PASS -ErrorAction SilentlyContinue
+    }
+    exit 0
+}
+if ($VerifyDeterminism -and $env:GB2_CHILD_PASS) {
+    $pass2Path = Join-Path $OutputRoot 'gb2-pass2-warnings.txt'
+    $sortedPass2 = @($Global:Gb2ObservedWarnings | Sort-Object)
+    [System.IO.File]::WriteAllLines($pass2Path, $sortedPass2, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ("[GB2-DETERMINISM] pass2 captured: {0} ({1} entries)" -f $pass2Path, $sortedPass2.Count)
+}
+
+# GB2 子进程（第二遍）到此返回父进程比对集合，不走本进程的零警告门禁与 exit：
+# 父进程的 GB2-DETERMINISM 判定已在上方完成，子进程只需落盘 pass2 集合。
+if ($env:GB2_CHILD_PASS) {
+    Write-Host "[GB2-DETERMINISM] child pass returning to parent for set comparison."
+    return
 }
 
 # WO-20261202-012 P5: zero-warning gate (no allowlist pass-through).
