@@ -1,0 +1,26 @@
+{
+  "all_pass": true,
+  "max_delphi_loc": 3000,
+  "gdi_roundrect_hits": [],
+  "screen_ppi_hits": [],
+  "legacy_shell_bevel_hits": [],
+  "missing_bom_files": [],
+  "over_loc_files": [],
+  "webgrade_primitives": {
+    "DrawWebRoundedSurface": true,
+    "DrawHbVectorIcon": true,
+    "THbFlexPanel": true,
+    "CursorHandPoint": true,
+    "DisabledAlphaDimming": true,
+    "HoverTransition": true,
+    "AutoFitPadding": true,
+    "CardElevationPaint": true
+  },
+  "dpi_multimon_primitives": {
+    "GetControlPPI": true,
+    "ChangeScale": true,
+    "UpdateDpiMetrics": true,
+    "FormStateLogicalDip": true,
+    "FormStateWorkareaClamp92": true
+  }
+}

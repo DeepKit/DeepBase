@@ -1,0 +1,14 @@
+OK  期望 EXIT=0 实得 0  — ① 控制组：全量色对达标 → EXIT=0
+OK  期望 EXIT=1 实得 1  — ② 负向样本 1：Ink 对比度不足 (< 9:1) → 必红 EXIT=1
+OK  期望 EXIT=1 实得 1  — ③ 负向样本 2：InkMuted 对比度不足 (< 4.5:1) → 必红 EXIT=1
+OK  期望 EXIT=1 实得 1  — ④ 负向样本 3：多项色对全部违规 → 必红 EXIT=1
+OK  期望 EXIT=2 实得 2  — ⑤ fail-closed 结构缺失：缺 inkMuted 字段 → 拒放行 EXIT=2
+OK  期望 EXIT=2 实得 2  — ⑥ fail-closed 语法损坏：JSON 解析失败 → 拒放行 EXIT=2
+OK  期望 EXIT=2 实得 2  — ⑦ fail-closed 空扫描：扫到 0 套主题 → 拒放行 EXIT=2
+OK  期望 EXIT=3 实得 3  — ⑧ fail-closed 文件缺失：目标文件不存在 → 拒放行 EXIT=3
+OK  期望 EXIT=3 实得 3  — ⑨ fail-closed 参数校验：未知参数 --badarg → 拒放行 EXIT=3
+OK  期望 EXIT=2 实得 2  — ⑩ fail-closed 畸形色值：非 hex 字符 #GGGGGG → 拒放行 EXIT=2
+OK  期望 EXIT=2 实得 2  — ⑪ fail-closed 畸形色值：3 位缩写色 #FFF → 拒放行 EXIT=2
+OK  期望 EXIT=2 实得 2  — ⑫ fail-closed 畸形色值：8 位带 alpha 色值 #FFFFFFFF → 拒放行 EXIT=2
+
+全部 12 例样本按预期通过（含控制组、3例核心负向、8例fail-closed防御）。

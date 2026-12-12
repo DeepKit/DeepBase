@@ -1,0 +1,10 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+VCL\DeepBase.VCL.HB.Display.pas(314) Hint: H2443 Inline function 'GetHbSeedColor' has not been expanded because unit 'DeepBase.HB.Theme.Types' is not specified in USES list
+VCL\DeepBase.VCL.HB.Dialogs.pas(611) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
+20699 lines, 2.11 seconds, 3879296 bytes code, 398208 bytes data.

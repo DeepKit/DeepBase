@@ -526,7 +526,9 @@ begin
   // 这次广播（探针：WS_POPUP 零尺寸 +0 条，SW_SHOWNA 后才有），所以这里用 SW_SHOWNA
   // 显示一个零尺寸顶层窗口：不抢焦点、不激活、不进任务栏、不出现在屏幕上，只为收到
   // 真实系统消息。不可见的替代方案实测让自动适配整体失效，因此不采用。
-  GWindow := CreateWindowEx(0, HC_WINDOW_CLASS, '', WS_POPUP,
+  // WO-20261209-D6/T1：仅 ExStyle=0 的可见顶层窗会被任务栏收录成幽灵按钮；
+  // WS_EX_TOOLWINDOW 不影响 WM_SETTINGCHANGE/WM_THEMECHANGED 广播接收。
+  GWindow := CreateWindowEx(WS_EX_TOOLWINDOW, HC_WINDOW_CLASS, '', WS_POPUP,
     0, 0, 0, 0, 0, 0, HInstance, nil);
   if GWindow = 0 then
   begin

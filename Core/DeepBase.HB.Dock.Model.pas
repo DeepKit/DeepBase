@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   DeepBase.HB.Dock.Model - Non-Visual Docking Layout Tree & JSON Serializer
 
   Version: 1.0 (Delphi 13.1 on Win64 / Cross-Platform RTL)
