@@ -194,4 +194,13 @@ Gate 0 三行缺失即违反，不是风格问题。
   2. `THbCustomControl` 及所有派生复合控件必须覆写 `ChangeScale(M, D, isDpiChange)` 并实现 `UpdateDpiMetrics(NewPPI)`，所有设计尺寸（行高、表头高、Gap、Padding、圆角）必须存为 **96-DPI 基准 `Single` 浮点 DIP**，在 `UpdateDpiMetrics` 中按 `NewPPI / 96.0` 单次映射为物理像素，严禁在 `Create` 中一次性算死物理像素或用整数乘除累乘 `M / D`；
   3. 窗体位置与尺寸持久化（`TFormStateHelper`）必须按 **96-DPI 逻辑 DIP（`WidthDip` / `HeightDip`）+ `SavedPPI`** 存储，恢复与跨屏（`WM_DPICHANGED`）时按目标 `Monitor.WorkareaRect` 执行 $\le 92\%$ 工作区比例夹紧，杜绝跨屏爆窗或缩成邮票。
 <!-- END LOCAL: hb-webgrade-discipline -->
+<!-- BEGIN LOCAL: gate-evidence-attribution -->
+## 门禁证据归档与可归因纪律（WO-20261212-030 GB1–GB4，2026-12-12）
+
+* **每轮跑测必须留机器可查物证**：`Scripts/run_tests.ps1` 每一次跑测产出唯一 `run_id`（UTC8 时间戳 + CI/非CI 口径）、归档 XML（`TestResults/_runs/UnitTestResults-<run_id>.xml`）与 `TestResults/_runs/manifest.jsonl` 追加行。回单只附**已跟踪证据目录**内的上述三条，禁止引用未跟踪、不在证据目录的日志，禁止只贴"自报 PASS 文本"。
+* **跑测必须串行**：同名测试进程存活即整轮拒绝（manifest 记 `CONCURRENT-RUN-REFUSED`），不得删他人锁、不得绕过；`SILENT-TERMINATION`（无产物却全绿）与 `XML-TRUNCATED`（脚印在但统计未刷新）必须被显式判定并入产物，不得让产品测试统计无故变红。
+* **包编译确定性**：`Scripts/build_packages_win64.ps1` 每次编译前无条件清理 DCU；告警口径为「期望基线差集」（新增/消失），且同一源码连续两次编译的告警集合必须一致，不一致即门禁 fail，且两次告警集合 diff 随交付物归档。
+* **脚本级自测**：门禁脚本的判定逻辑须有 DUnitX 回归（`Test.RunnerEmission`），不得只靠一次性手测。
+* **二元定性**：任何失败集/告警集/泄漏集结论必须二值定性（是/否某处引入、能否复现）并附 `file:line` / 日志行号 / 绝对路径；禁止以"环境波动、无证据"结案，物证缺失时写"物证灭失、成因不可证"。
+<!-- END LOCAL: gate-evidence-attribution -->
 <!-- END LOCAL -->
