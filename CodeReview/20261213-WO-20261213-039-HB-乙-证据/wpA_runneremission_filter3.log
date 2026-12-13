@@ -1,0 +1,30 @@
+Tests Found   : 5
+Tests Ignored : 0
+Tests Passed  : 5
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0
+
+SUCCESS: All Unit Tests tests passed (Total: 5, Passed: 5, Skipped: 0)
+TEST-RUN-XML-SHA256 D:\_Progs\02Business\deepbase-wo030-gate-v2\TestResults\UnitTestResults-20261213-122110-NONCI.xml: FAF9DE2F485D3EBD9C74C11B0308D32AEA76EC8842D6F3C0968DD2C40DB9B3C6
+RUN-XML-ARCHIVED Unit: D:\_Progs\02Business\deepbase-wo030-gate-v2\TestResults\UnitTestResults-20261213-122110-NONCI.xml
+TEST-RUN-XML-SHA256 D:\_Progs\02Business\deepbase-wo030-gate-v2\TestResults\UnitTestResults.xml: FAF9DE2F485D3EBD9C74C11B0308D32AEA76EC8842D6F3C0968DD2C40DB9B3C6
+MANIFEST: run_id=20261213-122110-NONCI suite=Unit verdict=product-pass -> D:\_Progs\02Business\deepbase-wo030-gate-v2\TestResults\_runs\manifest.jsonl
+
+[32;1mName                          [0m[32;1m Value[0m
+[32;1m----                          [0m [32;1m-----[0m
+Verdicts                       {}
+Verdict                        product-pass
+Tests                          5
+Failed                         0
+Passed                         5
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        PASSED (Passed: 5, Skipped: 0, Total: 5)
+==============================================
+
+MANIFEST: 
+[FAILED-CASE-SUMMARY] Unit: 0
+All tests passed!

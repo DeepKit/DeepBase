@@ -1,0 +1,6 @@
+DCC_EXISTS=False PATH=C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe
+[31;1mStart-Process: [0mD:\_Progs\02Business\deepbase-wo030-gate-v2\.tmp\wo039\build-runneremissions.ps1:19[0m
+[31;1m[0m[36;1mLine |[0m
+[31;1m[0m[36;1m[36;1m  19 | [0m $p = [36;1mStart-Process -FilePath $dcc -ArgumentList $args -Wait -PassThru[0m ¡­[0m
+[31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mÓÉÓÚÒÔÏÂ´íÎó£¬ÎŞ·¨ÔËĞĞ´ËÃüÁî: ÏµÍ³ÕÒ²»µ½Ö¸¶¨µÄÎÄ¼ş¡£[0m

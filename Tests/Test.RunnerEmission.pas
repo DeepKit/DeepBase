@@ -9,6 +9,12 @@
             已解析绝对路径（工单 §3.5-2）；
     Case 3  跑锁获取、持锁者身份（PID/branch/HEAD/run_id）、跨 run 误删拒绝
             （LOCK-NOT-OWNED，不得删他人锁）。
+  WO-20261213-039 WP-A/B/C 追加：
+    Case4  WP-C 失败用例提取：Get-TestRunFailedCaseNames 对含 Failure 的 stub
+            XML 恰提取 1 条全名，干净 XML 与缺失文件均为 0 不抛错（[FAILED-CASE] 源）；
+    Case5  WP-B run_id ASCII：非 CI 模式段为 NONCI 且整串逐字符 <= 127；
+    （原 Case6「$plan 跑蓝图」系越界自加用例：WO-030/WO-039 均无 runner 重构要求，
+     已于 20261213 删除，WP-A 实指 build_packages_win64.ps1 三方合并，不涉及本单元。）
   本单元自身不 import 任何生产代码路径，仅以子进程方式调用 Windows PowerShell
   5.1（run_tests.ps1 同一引擎），因此需要完整仓库工作树存在。
 ============================================================================ }
@@ -48,6 +54,12 @@ type
 
     [Test]
     procedure Case3_LockHolderIdentityAndCrossRunRemoval_AreGuarded;
+
+    [Test]
+    procedure Case4_FailedCaseNames_ExtractedFromStubXml;
+
+    [Test]
+    procedure Case5_NonCiRunId_IsPureAscii;
   end;
 
 implementation
@@ -311,6 +323,65 @@ begin
     'a run must never remove a lock held by another run_id (PROCESS-NESTED safety)');
   // 持锁者本人释放 ⇒ 锁移除。
   Assert.AreEqual('True', MarkerValue(Output, 'LOCK_RELEASED_BY_OWNER'));
+end;
+
+procedure TTestRunnerEmission.Case4_FailedCaseNames_ExtractedFromStubXml;
+const
+  cStubCleanXml =
+    '<?xml version="1.0" encoding="UTF-8"?>' + sLineBreak +
+    '<test-results name="DeepBaseTests" total="2" errors="0" failures="0">' + sLineBreak +
+    '  <test-case name="Clean.One" result="Success" time="0"/>' + sLineBreak +
+    '  <test-case name="Clean.Two" result="Success" time="0"/>' + sLineBreak +
+    '</test-results>' + sLineBreak;
+  cScript =
+    '$ErrorActionPreference = "Stop"' + sLineBreak +
+    'Import-Module "<MODULE>" -Force' + sLineBreak +
+    '$names = @(Get-TestRunFailedCaseNames -Path "<STUB>")' + sLineBreak +
+    'Write-Output ("GB4|FAILED_COUNT|" + $names.Count)' + sLineBreak +
+    'Write-Output ("GB4|FAILED_FIRST|" + $(if ($names.Count -gt 0) { $names[0] } else { "" }))' + sLineBreak +
+    'Write-Output ("GB4|CLEAN_COUNT|" + @(Get-TestRunFailedCaseNames -Path "<CLEAN>").Count)' + sLineBreak +
+    'Write-Output ("GB4|MISSING_COUNT|" + @(Get-TestRunFailedCaseNames -Path "<MISSING>").Count)';
+var
+  Script, Output: string;
+begin
+  Script := cScript.Replace('<MODULE>', RepoPath('Scripts\DeepBase.TestRun.Emission.psm1'))
+    .Replace('<STUB>', WriteStubXml('stub-with-failure-results.xml', cStubCompleteXml))
+    .Replace('<CLEAN>', WriteStubXml('stub-clean-results.xml', cStubCleanXml))
+    .Replace('<MISSING>', TPath.Combine(FWorkDir, 'no-such-file.xml'));
+  Output := RunPowerShell(Script, '');
+
+  Assert.AreEqual('1', MarkerValue(Output, 'FAILED_COUNT'),
+    'stub with one Failure case must yield exactly one [FAILED-CASE] name (WP-C)');
+  Assert.AreEqual('Case1.TimeoutNotSilent', MarkerValue(Output, 'FAILED_FIRST'),
+    'extraction must carry the full test-case name verbatim (WP-C)');
+  Assert.AreEqual('0', MarkerValue(Output, 'CLEAN_COUNT'),
+    'all-Success XML must yield zero failed names (WP-C)');
+  Assert.AreEqual('0', MarkerValue(Output, 'MISSING_COUNT'),
+    'missing XML must yield zero names without throwing (WP-C)');
+end;
+
+procedure TTestRunnerEmission.Case5_NonCiRunId_IsPureAscii;
+const
+  cScript =
+    '$ErrorActionPreference = "Stop"' + sLineBreak +
+    'Import-Module "<MODULE>" -Force' + sLineBreak +
+    '$stamp = [datetime]"2026-12-12T05:33:50Z"' + sLineBreak +
+    '$id = New-TestRunId -CI:$false -Stamp $stamp -StampKind Utc' + sLineBreak +
+    'Write-Output ("GB4|RUN_ID_NONCI|" + $id)' + sLineBreak +
+    'Write-Output ("GB4|NONCI_ASCII|" + [bool](($id.ToCharArray() | Where-Object { [int]$_ -gt 127 }).Count -eq 0))' + sLineBreak +
+    'Write-Output ("GB4|NONCI_MODE_SEGMENT|" + ($id -split "-")[-1])';
+var
+  Script, Output: string;
+begin
+  Script := cScript.Replace('<MODULE>', RepoPath('Scripts\DeepBase.TestRun.Emission.psm1'));
+  Output := RunPowerShell(Script, '');
+
+  Assert.AreEqual('20261212-133350-NONCI', MarkerValue(Output, 'RUN_ID_NONCI'),
+    'non-CI run_id must use the ASCII NONCI mode segment (WP-B)');
+  Assert.AreEqual('True', MarkerValue(Output, 'NONCI_ASCII'),
+    'non-CI run_id must be pure ASCII end to end (WP-B)');
+  Assert.AreEqual('NONCI', MarkerValue(Output, 'NONCI_MODE_SEGMENT'),
+    'mode segment of a non-CI run_id must be NONCI (WP-B)');
 end;
 
 end.

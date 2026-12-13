@@ -199,7 +199,7 @@ function Get-TestRunFailedCaseNames {
     $names = New-Object System.Collections.Generic.List[string]
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $names.ToArray() }
     $raw = Read-TestRunFileText -Path $Path
-    foreach ($m in [regex]::Matches($raw, '<test-case\s+name="([^"]+)"\s+result="(Failure|Error)"')) {
+    foreach ($m in [regex]::Matches($raw, '<test-case\s+name="([^"]+)"[^>]*?result="(Failure|Error)"')) {
         $names.Add($m.Groups[1].Value)
     }
     return $names.ToArray()
