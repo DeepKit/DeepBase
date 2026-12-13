@@ -42,7 +42,9 @@ $Dcc64Path = if ($env:DCC_ToolExe -and (Test-Path $env:DCC_ToolExe)) {
 }
 $RsVarsBat = Join-Path $BdsRoot 'bin\rsvars.bat'
 
-$OutputRoot = Join-Path $RepoRoot 'TestResults'
+# WO-20261213-039 WP-A: GB2 子进程改用独立输出根（GB2_CHILD_OUTPUT_ROOT），
+# 避免子进程 -B 覆写刚生成的 .bpl 触发 F2039；pass2 警告集按父进程期望固定路径写回。
+$OutputRoot = if ($env:GB2_CHILD_OUTPUT_ROOT) { $env:GB2_CHILD_OUTPUT_ROOT } else { Join-Path $RepoRoot 'TestResults' }
 $DcuOutputPath = Join-Path $OutputRoot 'dcu64'
 $BplOutputPath = Join-Path $OutputRoot 'bpl64'
 $DcpOutputPath = Join-Path $OutputRoot 'dcp64'
@@ -108,7 +110,9 @@ function Read-Gb2BaselineSet {
             if ($t.Length -gt 0 -and -not $t.StartsWith('#')) { [void]$set.Add($t) }
         }
     }
-    return $set
+    # WO-20261213-039 WP-A（主仓 WIP 语义吸收）：逗号数组包装防 PowerShell 枚举解包，
+    # 空集不再被解包为 $null（否则调用方 .Contains 崩溃）。
+    return ,$set
 }
 
 # Purge stale DCP artifacts before package builds. A stale .dcp whose source
@@ -272,9 +276,28 @@ function Invoke-PackageCompile {
 
     $buildFlag = if ($BuildAll) { '-B' } else { '-M' }
     $cmd = "call ""$RsVarsBat"" && ""$Dcc64Path"" $buildFlag -Q -U""$SourceSearchPath"" -I""$SourceSearchPath"" -N0""$DcuOutputPath"" -LE""$BplOutputPath"" -LN""$DcpOutputPath"" ""$PackagePath"""
-    
-    $output = & cmd.exe /c $cmd 2>&1
-    $exitCode = $LASTEXITCODE
+
+    # WO-20261213-039 WP-A（主仓 WIP 语义吸收）：预删既有 BPL/DCP + F2039 同包重试一次。
+    # 实测 dcc64 -B 覆写本包或其依赖包的 .bpl/.dcp 时，杀软对刚生成的产物瞬时扫描占用
+    # 会触发 F2039 Could not create output file；删失败不中断（编译器将给出真实错误），
+    # 非 F2039 失败不重试，重试在日志 `[RETRY]` 可辨识。
+    $attempt = 0
+    $output = $null
+    $exitCode = 0
+    do {
+        $attempt++
+        foreach ($preTarget in @($targetBpl, $targetDcp)) {
+            if (Test-Path -LiteralPath $preTarget) {
+                try { Remove-Item -LiteralPath $preTarget -Force -ErrorAction Stop } catch { }
+            }
+        }
+        $output = & cmd.exe /c $cmd 2>&1
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -ne 0 -and $attempt -lt 2 -and (($output -join "`n") -match 'F2039')) {
+            Write-Host "  [RETRY] $pkgLeaf F2039 transient output-file lock, retrying once after 3s ..."
+            Start-Sleep -Seconds 3
+        }
+    } while ($exitCode -ne 0 -and $attempt -lt 2 -and (($output -join "`n") -match 'F2039'))
 
     $compilerRejected = $false
     foreach ($line in $output) {
@@ -457,7 +480,6 @@ if ($Global:BuildStats.Warnings -gt 0) {
 # 空集必须保留 HashSet 类型：`@()` 是 [object[]]，没有 .Contains 成员，
 # 会让下一行的 Where-Object 抛 "不能对值为 Null 的表达式调用方法"。
 $Gb2Baseline = Read-Gb2BaselineSet -Path $WarningsBaselinePath
-if (-not $Gb2Baseline) { $Gb2Baseline = New-Object 'System.Collections.Generic.HashSet[string]' }
 $Gb2New = @($Global:Gb2ObservedWarnings | Where-Object { -not $Gb2Baseline.Contains($_) } | Sort-Object)
 $Gb2Gone = @($Gb2Baseline | Where-Object { -not $Global:Gb2ObservedWarnings.Contains($_) } | Sort-Object)
 Write-Host ""
@@ -490,6 +512,16 @@ if ($VerifyDeterminism -and -not $env:GB2_CHILD_PASS) {
     [System.IO.File]::WriteAllLines($pass1Path, $sortedPass1, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ("[GB2-DETERMINISM] pass1 captured: {0} ({1} entries)" -f $pass1Path, $sortedPass1.Count)
     $env:GB2_CHILD_PASS = '1'
+    # WO-20261213-039 WP-A（主仓 WIP 语义吸收）：子进程独立输出根（dcu64/bpl64/dcp64
+    # 预建），pass2 警告集仍按父进程期望写 RepoRoot/TestResults 固定路径（下方子进程块）。
+    $childRoot = Join-Path $OutputRoot 'gb2-child-out'
+    foreach ($sub in @('dcu64', 'bpl64', 'dcp64')) {
+        $subPath = Join-Path $childRoot $sub
+        if (-not (Test-Path -LiteralPath $subPath)) {
+            New-Item -ItemType Directory -Force -Path $subPath | Out-Null
+        }
+    }
+    $env:GB2_CHILD_OUTPUT_ROOT = $childRoot
     try {
         # 必须以独立 pwsh 子进程重跑：脚本内 `exit 0/1` 若用 `&` 调用会直接终止父
         # 进程（本轮设计评审指出该缺陷），独立进程则隔离退出码并落本进程集合。
@@ -505,14 +537,12 @@ if ($VerifyDeterminism -and -not $env:GB2_CHILD_PASS) {
             Write-Host ("[GB2-DETERMINISM] child pass failed with exit code {0}" -f $childProc.ExitCode) -ForegroundColor Red
         }
         $pass1Set = Read-Gb2BaselineSet -Path $pass1Path
-        if (-not $pass1Set) { $pass1Set = New-Object 'System.Collections.Generic.HashSet[string]' }
         $pass2Set = $Global:Gb2ObservedWarnings
         # 子进程已把自己的观测写进了同一全局集合之外的独立进程内存；此处无法直接
         # 读回子进程结果，改为以已落盘基线差集口径判定（见 GB2-2 落盘到 pass2 文件）。
         $pass2Path = Join-Path $OutputRoot 'gb2-pass2-warnings.txt'
         if (Test-Path -LiteralPath $pass2Path) {
             $pass2Set = Read-Gb2BaselineSet -Path $pass2Path
-            if (-not $pass2Set) { $pass2Set = New-Object 'System.Collections.Generic.HashSet[string]' }
             $only1 = @($pass1Set | Where-Object { -not $pass2Set.Contains($_) })
             $only2 = @($pass2Set | Where-Object { -not $pass1Set.Contains($_) })
             Write-Host ("[GB2-DETERMINISM] pass1={0} pass2={1} onlyPass1={2} onlyPass2={3}" -f `
@@ -531,11 +561,14 @@ if ($VerifyDeterminism -and -not $env:GB2_CHILD_PASS) {
         }
     } finally {
         Remove-Item Env:GB2_CHILD_PASS -ErrorAction SilentlyContinue
+        Remove-Item Env:GB2_CHILD_OUTPUT_ROOT -ErrorAction SilentlyContinue
     }
     exit 0
 }
-if ($VerifyDeterminism -and $env:GB2_CHILD_PASS) {
-    $pass2Path = Join-Path $OutputRoot 'gb2-pass2-warnings.txt'
+if ($env:GB2_CHILD_PASS) {
+    # WO-20261213-039 WP-A（主仓 WIP 语义吸收）：pass2 固定写父进程期望位置
+    # （RepoRoot/TestResults），不随子进程独立输出根（GB2_CHILD_OUTPUT_ROOT）变化。
+    $pass2Path = Join-Path $RepoRoot 'TestResults\gb2-pass2-warnings.txt'
     $sortedPass2 = @($Global:Gb2ObservedWarnings | Sort-Object)
     [System.IO.File]::WriteAllLines($pass2Path, $sortedPass2, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ("[GB2-DETERMINISM] pass2 captured: {0} ({1} entries)" -f $pass2Path, $sortedPass2.Count)
