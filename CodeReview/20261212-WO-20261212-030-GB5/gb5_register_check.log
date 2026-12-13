@@ -1,0 +1,75 @@
+At D:\_Progs\00Common\skills\_registry\register.ps1:80 char:34
++     $sk = Join-Path $d.FullName 'SKILL.md'
++                                  ~~~~~~~~~
+Unexpected token 'SKILL.md'
+    if (-not (Test-Path $sk)) { continue }                 # not a skill -> never registered
+    $skills += [PSCustomObject]@{ Name = $d.Name; Desc = (Get-Desc $sk); Link = $d.FullName; Rel = "$($d.Name)\SKILL.md
+" }
+}
+Write-Host ("source: {0}  skills: {1}" -f $Source, $skills.Count)
+# index = source skills + externally-locked skills (indexed, never junctioned)
+$indexRows = @($skills)
+foreach ($e in $cfg.extraSkills) {
+    $sk = Join-Path $e.path 'SKILL.md'
+    if (Test-Path $sk) { $indexRows += [PSCustomObject]@{ Name = $e.name; Desc = (Get-Desc $sk); Link = $e.path; Rel = 
+$sk } }
+}
+# --- 2. index body -----------------------------------------------------------
+$rows = @(
+    "## 鍙敤 skill锛?($indexRows.Count) 涓級",
+    "",
+    "> 婧愮洰褰曪細``$Source``$(if ($cfg.extraSkills) { "锛堝彟鏈?$($cfg.extraSkills.Count) 涓敱 ``skills-lock.json`` 閿佸畾銆佽惤鐐逛笉鍚岋紝
+琛ㄥ唴缁欏嚭瀹屾暣璺緞锛? })銆?,
+    "> 鏈枃浠剁敱 ``skills\_registry\register.ps1`` 鐢熸垚锛屽嬁鎵嬪伐缂栬緫銆?,
+    "> 闇€瑕佺敤鍝竴椤癸紝鍐嶈瀵瑰簲 ``SKILL.md`` 鍚庢寜鍏舵祦绋嬫墽琛岋紱涓嶈涓€娆℃€ф妸鎵€鏈?skill 杞藉叆涓婁笅鏂囥€?,
+    "",
+    "| name | 鐢ㄩ€?| SKILL.md |",
+    "| --- | --- | --- |"
+)
+foreach ($s in $indexRows) {
+    $d = ($s.Desc -replace '\' in expression or statement.
+At D:\_Progs\00Common\skills\_registry\register.ps1:105 char:31
++     $d = ($s.Desc -replace '\|', '/' -replace '\s+', ' ')
++                               ~~~~~~~~~~~~~~~~~
+Expressions are only allowed as the first element of a pipeline.
+At D:\_Progs\00Common\skills\_registry\register.ps1:105 char:48
++     $d = ($s.Desc -replace '\|', '/' -replace '\s+', ' ')
++                                                ~~~~~~~
+Unexpected token '\s+', '' in expression or statement.
+At D:\_Progs\00Common\skills\_registry\register.ps1:144 char:86
++ ... n.Add("REPOINT $link"); $actions += @{k='junc'; p=$link; s=$s.Link} }
++                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Unexpected token 'junc'; p=$link; s=$s.Link} }
+            } else {
+                $plan.Add("JUNC   $link -> $($s.Name)")
+                $actions += @{k='junc'; p=$link; s=$s.Link}
+            }
+        }
+    }
+    else {
+        $content = switch ($t.mode) {
+            'index-mdc' { "---`ndescription: 鍙敤 skill 绱㈠紩銆傞渶瑕佹煇椤硅兘鍔涙椂鎸夎〃璇诲彇瀵瑰簲 SKILL.md 鍚庢墽琛屻€俙nalwaysApply: true`n---
+`n`n$fileHead`n`n$indexBody" }
+            'index-md'  { "$fileHead`n`n$indexBody" }
+            'block' {
+                $cur2 = if (Test-Path $target) { Read-Utf8 $target } else { '' }
+                $pat  = '' in expression or statement.
+At D:\_Progs\00Common\skills\_registry\register.ps1:157 char:30
++                 $pat  = '(?s)<!-- BEGIN MANAGED: SKILLS -->.*?<!-- EN ...
++                              ~
+The '<' operator is reserved for future use.
+At D:\_Progs\00Common\skills\_registry\register.ps1:186 char:14
++         'file' { Write-Utf8 $a.p $a.c }
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~
+The string is missing the terminator: '.
+At D:\_Progs\00Common\skills\_registry\register.ps1:74 char:35
++     if ($desc.Length -gt $maxLen) { $desc = $desc.Substring(0, $maxLe ...
++                                   ~
+Missing closing '}' in statement block or type definition.
+At D:\_Progs\00Common\skills\_registry\register.ps1:42 char:32
++ function Get-Desc([string]$sk) {
++                                ~
+Missing closing '}' in statement block or type definition.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : UnexpectedToken
+ 

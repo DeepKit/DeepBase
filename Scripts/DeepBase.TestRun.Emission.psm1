@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     WO-20261212-030 GB1: 测试跑可归档/可归因的自检与排放（emission）逻辑。
 
@@ -9,6 +9,7 @@
       - ConvertTo-TestRunManifestLine：manifest.jsonl 单行序列化（禁绝对路径）；
       - Get-TestRunSelfCheckVerdicts / Test-TestRunXmlTruncated：
         SILENT-TERMINATION / XML-TRUNCATED 两个自检判定（不并入通过数）；
+      - Get-TestRunFailedCaseNames（WO-20261213-039 WP-C）：失败/Error 用例名提取，供收尾 [FAILED-CASE] 落日志；
       - Initialize-TestRunLock / Get-TestRunLockHolder / Remove-TestRunLock：
         开跑前检查 + 全程持锁 + 持锁者身份（PID/branch/HEAD/run_id）。
 
@@ -17,16 +18,31 @@
 
 Set-StrictMode -Version Latest
 
+function Read-TestRunFileText {
+    <#
+    .SYNOPSIS
+        读取本模块自身写出的无 BOM UTF-8 文本（lock/XML/manifest）。
+    .DESCRIPTION
+        Windows PowerShell 5.1 的 Get-Content 对无 BOM 文件按 ANSI(GBK) 解码，
+        会把 run_id 里的中文（历史口径 "非CI"，WO-20261213-039 WP-B 起已改 ASCII "NONCI"）读成乱码，进而让持锁者身份比对失败、
+        误报 LOCK-NOT-OWNED（WO-20261212-030 GB4 返修）。这里按 UTF-8 显式读取，
+        同时对带/不带 BOM 两种情况都成立（BOM 由 [char]0xFEFF 显现，需剔除）。
+    #>
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $raw = [System.IO.File]::ReadAllText($Path, (New-Object System.Text.UTF8Encoding($false)))
+    return $raw.TrimStart([char]0xFEFF)
+}
+
 function New-TestRunId {
     <#
     .SYNOPSIS
         生成 run_id：`yyyyMMdd-HHmmss-<模式>`（UTC+8，中国标准时间，工单 §3.5-1 口径）。
         时间戳取 UTC+8 以便与本机日志/证据目录时间对齐；入参 $Stamp 若为 UTC
         时间则先 +8 小时再格式化。$StampKind=Local 时按本地时间直接格式化
-        （本机即 UTC+8）。模式为 CI 或 非CI，两种口径均带秒，避免同一分钟
+        （本机即 UTC+8）。模式为 CI 或 NONCI（纯 ASCII，WO-20261213-039 WP-B：中文段在 PS5.1 ANSI 读取/跨工具链下易乱码，run_id 只作机器标识），两种口径均带秒，避免同一分钟
         内斜杠型连续跑测只能靠 -rN 后缀区分的不便。
     .EXAMPLE
-        20261212-133450-CI  /  20261212-133450-非CI
+        20261212-133450-CI  /  20261212-133450-NONCI
     #>
     param(
         [switch]$CI,
@@ -36,7 +52,7 @@ function New-TestRunId {
     if ($StampKind -eq 'Utc') {
         $Stamp = $Stamp.ToUniversalTime().AddHours(8)
     }
-    $mode = if ($CI) { 'CI' } else { '非CI' }
+    $mode = if ($CI) { 'CI' } else { 'NONCI' }
     return ('{0}-{1}' -f $Stamp.ToString('yyyyMMdd-HHmmss'), $mode)
 }
 
@@ -116,6 +132,28 @@ function ConvertTo-TestRunManifestLine {
     return (ConvertTo-Json -InputObject $ordered -Compress -Depth 4)
 }
 
+function Add-TestRunManifestLine {
+    <#
+    .SYNOPSIS
+        向 manifest.jsonl 追加一行（无 BOM UTF-8），文件不存在则先创建。
+    .DESCRIPTION
+        Windows PowerShell 5.1 的 `Add-Content -Encoding UTF8` 每次追加都写一个
+        BOM，导致 manifest 中间嵌 BOM、查重/自检读取口径不一。这里统一用
+        StreamWriter + UTF8Encoding($false)，pwsh 7 与 5.1 行为一致。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Line
+    )
+    $dir = Split-Path -Path $Path -Parent
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $sw = New-Object System.IO.StreamWriter($Path, $true, $utf8NoBom)
+    try { $sw.WriteLine($Line) } finally { $sw.Dispose() }
+}
+
 function Test-TestRunXmlTruncated {
     <#
     .SYNOPSIS
@@ -126,7 +164,7 @@ function Test-TestRunXmlTruncated {
         [int]$MinimumCaseCount = 1
     )
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $true }
-    $raw = Get-Content -LiteralPath $Path -Raw
+    $raw = Read-TestRunFileText -Path $Path
     # DUnitX NUnit 记 XML 根元素是 <test-results>（不是 <TestResults>）；
     # 用根元素名做闭合判定，避免把合法 XML 误判为截断。
     $rootTag = $null
@@ -145,6 +183,26 @@ function Test-TestRunXmlTruncated {
     $caseCount = ([regex]::Matches($raw, '<test-case')).Count
     if ($caseCount -lt $MinimumCaseCount) { return $true }
     return $false
+}
+
+function Get-TestRunFailedCaseNames {
+    <#
+    .SYNOPSIS
+        WO-20261213-039 WP-C：从归档 XML 逐行提取失败/Error 用例全名。
+
+        DUnitX NUnit 记 XML 里失败用例为 `<test-case name="..." result="Failure">`
+        或 result="Error"；本函数按行正则提取 name 属性并按出现顺序返回。
+        不做 DOM 解析：增量重写中的 XML 可能未闭合，逐行提取与根元素闭合判定解耦。
+        文件缺失返回空数组；Ignored 不是失败，不提取。
+    #>
+    param([string]$Path)
+    $names = New-Object System.Collections.Generic.List[string]
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $names.ToArray() }
+    $raw = Read-TestRunFileText -Path $Path
+    foreach ($m in [regex]::Matches($raw, '<test-case\s+name="([^"]+)"[^>]*?result="(Failure|Error)"')) {
+        $names.Add($m.Groups[1].Value)
+    }
+    return $names.ToArray()
 }
 
 function Get-TestRunSelfCheckVerdicts {
@@ -237,7 +295,7 @@ function Get-TestRunLockHolder {
     param([Parameter(Mandatory = $true)][string]$LockPath)
     if (-not (Test-Path -LiteralPath $LockPath)) { return $null }
     try {
-        $obj = Get-Content -LiteralPath $LockPath -Raw | ConvertFrom-Json
+        $obj = (Read-TestRunFileText -Path $LockPath) | ConvertFrom-Json
     } catch {
         return $null
     }

@@ -1,0 +1,135 @@
+diff --git a/Scripts/build_packages_win64.ps1 b/Scripts/build_packages_win64.ps1
+index 84381589..51463093 100644
+--- a/Scripts/build_packages_win64.ps1
++++ b/Scripts/build_packages_win64.ps1
+@@ -42,7 +42,7 @@ $Dcc64Path = if ($env:DCC_ToolExe -and (Test-Path $env:DCC_ToolExe)) {
+ }
+ $RsVarsBat = Join-Path $BdsRoot 'bin\rsvars.bat'
+ 
+-$OutputRoot = Join-Path $RepoRoot 'TestResults'
++$OutputRoot = if ($env:GB2_CHILD_OUTPUT_ROOT) { $env:GB2_CHILD_OUTPUT_ROOT } else { Join-Path $RepoRoot 'TestResults' }
+ $DcuOutputPath = Join-Path $OutputRoot 'dcu64'
+ $BplOutputPath = Join-Path $OutputRoot 'bpl64'
+ $DcpOutputPath = Join-Path $OutputRoot 'dcp64'
+@@ -62,13 +62,24 @@ if (-not $WarningsBaselinePath) {
+ # \ 转 /，文本去除 CR/LF 与首尾空白）。返回 $null 表示该行不属于告警行。
+ function ConvertTo-Gb2WarningKey {
+     param([string]$Line)
+-    if (-not $Line -or $Line -notmatch 'Warning:\s*(W\d+)(?::\s*(.*))?$') { return $null }
++    if (-not $Line -or $Line -notmatch 'Warning:\s*(W\d+)(?:[ ]+(.*))?$') { return $null }
+     $code = $Matches[1]
+     $rest = if ($Matches[2]) { $Matches[2].Trim() } else { '' }
+-    # dcc64 告警行多为 `<文件>(<行号>) Warning: Wxxxx <文本>` 或 `<文件>(<行号>): Warning: ...`
++    # dcc64 实测行形：`<相对路径>(<行号>) Warning: Wxxxx <文本>`（空格分隔、无冒号）；
+     $loc = ''
+     $text = $rest
+-    if ($rest -match '^(.+?)\((\d+)\)\s*:?\s*(.*)$') {
++    if ($Line -match '^(.+?)\((\d+)\)\s*:?\s*Warning:') {
++        $absPath = $Matches[1].Trim().Trim('"')
++        $lineNo = [int]$Matches[2]
++        $fullPath = $absPath
++        if (-not [System.IO.Path]::IsPathRooted($fullPath)) {
++            $fullPath = Join-Path $RepoRoot $absPath
++        }
++        try { $rel = [System.IO.Path]::GetRelativePath($RepoRoot, $fullPath) }
++        catch { $rel = $absPath }
++        $loc = ('{0}:{1}' -f ($rel -replace '\\', '/'), $lineNo)
++    }
++    if (-not $loc -and $rest -match '^(.+?)\((\d+)\)\s*:?\s*(.*)$') {
+         $absPath = $Matches[1].Trim().Trim('"')
+         $lineNo = [int]$Matches[2]
+         $text = $Matches[3].Trim()
+@@ -94,7 +105,8 @@ function Read-Gb2BaselineSet {
+             if ($t.Length -gt 0 -and -not $t.StartsWith('#')) { [void]$set.Add($t) }
+         }
+     }
+-    return $set
++    # -NoEnumerate: 空 HashSet 否则被 PowerShell 解包为 $null，后续 .Contains 崩溃。
++    return ,$set
+ }
+ 
+ # Purge stale DCP artifacts before package builds. A stale .dcp whose source
+@@ -258,9 +270,28 @@ function Invoke-PackageCompile {
+ 
+     $buildFlag = if ($BuildAll) { '-B' } else { '-M' }
+     $cmd = "call ""$RsVarsBat"" && ""$Dcc64Path"" $buildFlag -Q -U""$SourceSearchPath"" -I""$SourceSearchPath"" -N0""$DcuOutputPath"" -LE""$BplOutputPath"" -LN""$DcpOutputPath"" ""$PackagePath"""
+-    
+-    $output = & cmd.exe /c $cmd 2>&1
+-    $exitCode = $LASTEXITCODE
++
++    # 预删既有 BPL/DCP + F2039 同包重试一次：实测（GB2 verify 1/2/4 轮）dcc64 -B 覆写
++    # 本包或其依赖包的 .bpl/.dcp 时，杀软对刚生成的产物文件瞬时扫描占用会触发
++    # F2039 Could not create output file，文件事后即可正常写入、无真实编译错误。
++    # 删除失败不中断（编译器将给出真实错误）；非 F2039 失败不重试。
++    $attempt = 0
++    $output = $null
++    $exitCode = 0
++    do {
++        $attempt++
++        foreach ($preTarget in @($targetBpl, $targetDcp)) {
++            if (Test-Path -LiteralPath $preTarget) {
++                try { Remove-Item -LiteralPath $preTarget -Force -ErrorAction Stop } catch { }
++            }
++        }
++        $output = & cmd.exe /c $cmd 2>&1
++        $exitCode = $LASTEXITCODE
++        if ($exitCode -ne 0 -and $attempt -lt 2 -and (($output -join "`n") -match 'F2039')) {
++            Write-Host "  [RETRY] $pkgLeaf F2039 transient output-file lock, retrying once after 3s ..."
++            Start-Sleep -Seconds 3
++        }
++    } while ($exitCode -ne 0 -and $attempt -lt 2 -and (($output -join "`n") -match 'F2039'))
+ 
+     $compilerRejected = $false
+     foreach ($line in $output) {
+@@ -365,9 +396,9 @@ switch ($Profile) {
+         foreach ($package in $UiPackages) {
+             # Compile UI packages in make mode to avoid rebuilding (and locking)
+             # already built runtime dependencies within the same gate run.
+-            # WO-20261212-030 GB2-3: 第二遍一致性自检强制 -B 全量重编，否则 make
+-            # 模式跳过未变更单元、告警集合为空，两遍不可比。
+-            if ($env:GB2_CHILD_PASS) {
++            # WO-20261212-030 GB2-3: 一致性自检两遍均强制 -B 全量重编：-M make 模式
++            # 跳过未变更单元、告警集合为空，两遍（冷/热）不可比。普通模式保持 -M。
++            if ($env:GB2_CHILD_PASS -or $VerifyDeterminism) {
+                 Invoke-PackageCompile -PackagePath (Join-Path $RepoRoot $package) -BuildAll
+             } else {
+                 Invoke-PackageCompile -PackagePath (Join-Path $RepoRoot $package)
+@@ -474,9 +505,21 @@ if ($VerifyDeterminism -and -not $env:GB2_CHILD_PASS) {
+     try {
+         # 必须以独立 pwsh 子进程重跑：脚本内 `exit 0/1` 若用 `&` 调用会直接终止父
+         # 进程（本轮设计评审指出该缺陷），独立进程则隔离退出码并落本进程集合。
++        # 子进程必须使用独立的 BPL/DCP/DCU 输出目录：与父进程共用同一输出目录时，
++        # 子进程 -B 覆写刚生成的 .bpl 会触发 F2039（Could not create output file）。
++        # 旧实现经 -OutputRoot 参数注入的尝试因参数不存在而失效，故改为环境变量注入，
++        # 并在参数段优先读取（见 $OutputRoot 定义处）。
++        $childRoot = Join-Path $OutputRoot 'gb2-child-out'
++        foreach ($sub in @('dcu64', 'bpl64', 'dcp64')) {
++            $subPath = Join-Path $childRoot $sub
++            if (-not (Test-Path -LiteralPath $subPath)) {
++                New-Item -ItemType Directory -Force -Path $subPath | Out-Null
++            }
++        }
++        $env:GB2_CHILD_OUTPUT_ROOT = $childRoot
+         $childProc = Start-Process -FilePath 'pwsh' -ArgumentList @(
+             '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath,
+-            '-Profile', $Profile, '-WarningsBaselinePath', $WarningsBaselinePath, '-SkipDcuSourceCheck'
++            '-Profile', $Profile, '-WarningsBaselinePath', $WarningsBaselinePath, '-SkipDcuSourceCheck', '-VerifyDeterminism'
+         ) -NoNewWindow -Wait -PassThru
+         if ($childProc.ExitCode -ne 0) {
+             Write-Host ("[GB2-DETERMINISM] child pass failed with exit code {0}" -f $childProc.ExitCode) -ForegroundColor Red
+@@ -506,11 +549,13 @@ if ($VerifyDeterminism -and -not $env:GB2_CHILD_PASS) {
+         }
+     } finally {
+         Remove-Item Env:GB2_CHILD_PASS -ErrorAction SilentlyContinue
++        Remove-Item Env:GB2_CHILD_OUTPUT_ROOT -ErrorAction SilentlyContinue
+     }
+     exit 0
+ }
+-if ($VerifyDeterminism -and $env:GB2_CHILD_PASS) {
+-    $pass2Path = Join-Path $OutputRoot 'gb2-pass2-warnings.txt'
++if ($env:GB2_CHILD_PASS) {
++    # pass2 固定写父进程期望位置（RepoRoot/TestResults），不随子进程独立输出根变化。
++    $pass2Path = Join-Path $RepoRoot 'TestResults\gb2-pass2-warnings.txt'
+     $sortedPass2 = @($Global:Gb2ObservedWarnings | Sort-Object)
+     [System.IO.File]::WriteAllLines($pass2Path, $sortedPass2, (New-Object System.Text.UTF8Encoding($false)))
+     Write-Host ("[GB2-DETERMINISM] pass2 captured: {0} ({1} entries)" -f $pass2Path, $sortedPass2.Count)

@@ -1,0 +1,21 @@
+cmd: powershell -ExecutionPolicy Bypass -File .\Scripts\check_doc_links.ps1 -Path docs\98.governance.SPW完成门禁口径与spw降级说明.md
+exit_code: 1
+Broken document references in docs\98.governance.SPW完成门禁口径与spw降级说明.md:
+  ?? CLAUDE.md
+  CLAUDE.md
+  register.ps1
+  SKILL.md
+
+cmd: powershell -ExecutionPolicy Bypass -File .\Scripts\check_doc_links.ps1 -Path CLAUDE.md
+exit_code: 1
+Broken document references in CLAUDE.md:
+  SKILL.md
+
+cmd: powershell -ExecutionPolicy Bypass -File .\Scripts\check_doc_links.ps1 -Path docs\98.governance.SPW完成门禁口径与spw降级说明.md
+exit_code: 0
+Document references OK: docs\98.governance.SPW完成门禁口径与spw降级说明.md
+
+cmd: powershell -ExecutionPolicy Bypass -File .\Scripts\check_doc_links.ps1 -Path CLAUDE.md
+exit_code: 0
+Document references OK: CLAUDE.md
+

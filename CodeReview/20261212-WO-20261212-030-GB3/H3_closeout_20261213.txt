@@ -1,0 +1,65 @@
+H3 closeout run_at=2026-12-13 11:28:03 cwd=D:\_Progs\02Business\deepbase-wo030-gate-v2
+== check_pas_bom(all) ==
+cmd: python -X utf8 .\Scripts\check_pas_bom.py
+FILES=1001 BAD=0 FIX=False
+exit=0
+
+== check_doc_links_governance ==
+cmd: powershell -ExecutionPolicy Bypass -File .\Scripts\check_doc_links.ps1 -Path "docs\98.governance.SPW完成门禁口径与spw降级说明.md"
+Document references OK: docs\98.governance.SPW完成门禁口径与spw降级说明.md
+exit=0
+
+== check_doc_links_CLAUDE ==
+cmd: powershell -ExecutionPolicy Bypass -File .\Scripts\check_doc_links.ps1 -Path CLAUDE.md
+Document references OK: CLAUDE.md
+exit=0
+
+== palette_contrast ==
+cmd: node .\09_工程脚本\contrast-gate\check_palette_contrast.js
+璋冭壊鏉垮姣斿害闂ㄧ閫氳繃锛氭鏌ヤ簡 12 濂椾富棰樺叡 48 涓壊瀵癸紙Ink vs surface/surfaceAlt 鈮?9:1锛孖nkMuted vs surface/surfaceAlt 鈮?4.5:1锛夛紝0 椤硅繚瑙?
+exit=0
+
+== HbWebGradeAudit ==
+cmd: python -X utf8 .\Tools\HbWebGradeAudit.py
+{
+  "all_pass": true,
+  "max_delphi_loc": 3000,
+  "gdi_roundrect_hits": [],
+  "screen_ppi_hits": [],
+  "legacy_shell_bevel_hits": [],
+  "missing_bom_files": [],
+  "over_loc_files": [],
+  "webgrade_primitives": {
+    "DrawWebRoundedSurface": true,
+    "DrawHbVectorIcon": true,
+    "THbFlexPanel": true,
+    "CursorHandPoint": true,
+    "DisabledAlphaDimming": true,
+    "HoverTransition": true,
+    "AutoFitPadding": true,
+    "CardElevationPaint": true
+  },
+  "dpi_multimon_primitives": {
+    "GetControlPPI": true,
+    "ChangeScale": true,
+    "UpdateDpiMetrics": true,
+    "FormStateLogicalDip": true,
+    "FormStateWorkareaClamp92": true
+  }
+}
+exit=0
+
+== register_check(GB5) ==
+cmd: powershell -ExecutionPolicy Bypass -File D:\_Progs\00Common\skills\_registry\register.ps1 -Check
+exit=1
+
+== spw_py_sha256 ==
+cmd: (Get-FileHash 'D:\_Progs\00Common\skills\spw\scripts\spw.py' -Algorithm SHA256).Hash
+4B5FE8F6AD5A772FF37C4B354BD0897D13BF684E14E10173AFD883F12C92B739
+exit=1
+
+== claude_skills_junctions ==
+cmd: Get-ChildItem \C:\Users\fuyi.it\.claude\skills | Select-Object Name,LinkType,Target | Format-Table -AutoSize | Out-String
+
+exit=1
+

@@ -168,7 +168,7 @@ if (-not $TestRunLock.Acquired) {
             has_refused = $true
         }
         $refusedLine = ConvertTo-TestRunManifestLine -Entry $refusedEntry
-        Add-Content -LiteralPath $TestRunManifestPath -Value $refusedLine -Encoding UTF8
+        Add-TestRunManifestLine -Path $TestRunManifestPath -Line $refusedLine
         Write-Host ("MANIFEST: run_id={0} suite={1} verdict={2} -> {3}" -f $RunId, $Type, 'CONCURRENT-RUN-REFUSED', $TestRunManifestPath)
     } catch {
         Write-Host "WARNING: refused-run manifest emission failed ($($_.Exception.Message))" -ForegroundColor Yellow
@@ -912,7 +912,7 @@ function Publish-TestRunArtifact {
 
     try {
         $line = ConvertTo-TestRunManifestLine -Entry $entry
-        Add-Content -LiteralPath $TestRunManifestPath -Value $line -Encoding UTF8
+        Add-TestRunManifestLine -Path $TestRunManifestPath -Line $line
         # WO-20261212-030 §3.5-4: sha256 of the archived XML printed to the run log.
         $xmlEvidencePath = if (Test-Path -LiteralPath $archivePath) { $archivePath } elseif (Test-Path -LiteralPath $RunXmlPath) { $RunXmlPath } else { '' }
         $xmlHash = if ($xmlEvidencePath) { (Get-FileHash -LiteralPath $xmlEvidencePath -Algorithm SHA256).Hash } else { '' }
@@ -1693,7 +1693,12 @@ Write-Host ""
 # 出现"整轮全绿但没有本轮 manifest 行、也没有本轮 run XML"时判 silent-termination。
 $manifestHit = $null
 if (Test-Path -LiteralPath $TestRunManifestPath) {
-    $manifestHit = Select-String -Path $TestRunManifestPath -Pattern ("""run_id"":""{0}""" -f [regex]::Escape($RunId))
+    # 无 BOM UTF-8 必须显式按 UTF-8 读；5.1 的 Select-String 按 ANSI(GBK) 解码会把
+    # run_id 历史口径里的中文（非CI，WO-20261213-039 WP-B 起已改 ASCII NONCI）读成乱码而误报 silent-termination（WO-20261212-030 GB4 返修）。
+    $manifestText = [System.IO.File]::ReadAllText($TestRunManifestPath, (New-Object System.Text.UTF8Encoding($false))).TrimStart([char]0xFEFF)
+    $manifestRx = [regex]('"run_id":"' + [regex]::Escape($RunId) + '"')
+    $manifestHit = @($manifestText -split "`r?`n" | Where-Object { $manifestRx.IsMatch($_) })
+    if ($manifestHit.Count -eq 0) { $manifestHit = $null }
 }
 if ($manifestHit) {
     foreach ($hit in $manifestHit) { Write-Host "MANIFEST: $($hit.Line)" -ForegroundColor DarkGray }
@@ -1721,6 +1726,27 @@ if ($environmentalVerdicts.Count -gt 0) {
 } elseif ($script:TestRunSelfChecks.Count -gt 0) {
     foreach ($check in $script:TestRunSelfChecks) {
         Write-Host ("TEST-RUN SELF-CHECK {0} {1}: {2}" -f $check.Suite, $check.Verdict, $check.Detail) -ForegroundColor Yellow
+    }
+}
+
+# WO-20261213-039 WP-C：失败用例名落日志。本轮归档 XML 里 result=Failure/Error
+# 的用例全名逐行打印 [FAILED-CASE] <Suite>::<Name>，每 suite 末给计数汇总行。
+# 此处只排放可归因信息，不改变通过/失败判定（判定在跑测段已确定）。
+$failedCaseSuites = if ($Type -eq 'All') { @('Unit', 'Integration') } else { @($Type) }
+foreach ($suite in $failedCaseSuites) {
+    $suiteXml = if ($suite -eq 'Integration') {
+        Join-Path $TestRunsDir "$RunId-Integration.xml"
+    } else {
+        Join-Path $OutputPath ("UnitTestResults-{0}.xml" -f $RunId)
+    }
+    if (Test-Path -LiteralPath $suiteXml) {
+        $failedNames = @(Get-TestRunFailedCaseNames -Path $suiteXml)
+        foreach ($failedName in $failedNames) {
+            Write-Host "[FAILED-CASE] ${suite}::${failedName}" -ForegroundColor Red
+        }
+        Write-Host "[FAILED-CASE-SUMMARY] ${suite}: $($failedNames.Count)" -ForegroundColor $(if ($failedNames.Count -gt 0) { 'Red' } else { 'Green' })
+    } else {
+        Write-Host "[FAILED-CASE-SUMMARY] ${suite}: XML-MISSING $suiteXml" -ForegroundColor Yellow
     }
 }
 
