@@ -1584,9 +1584,13 @@ end;
 procedure TGalleryMainForm.OnCapturePageTimer(Sender: TObject);
 var
   LBmp: TBitmap;
+  LFloatBmp: TBitmap;
   LPng: TPngImage;
   LDC: HDC;
   LRect: TRect;
+  LOffX: Integer;
+  LOffY: Integer;
+  LPrintOk: Boolean;
 begin
   FCapturePageTimer.Enabled := False;
   try
@@ -1607,12 +1611,34 @@ begin
     try
       LBmp.PixelFormat := pf32bit;
       LBmp.SetSize(LRect.Width, LRect.Height);
-      LDC := GetDC(0);
-      try
-        BitBlt(LBmp.Canvas.Handle, 0, 0, LRect.Width, LRect.Height,
-          LDC, LRect.Left, LRect.Top, SRCCOPY);
-      finally
-        ReleaseDC(0, LDC);
+      { WO-038 截图修复：旧实现 BitBlt 屏幕 DC，窗口被遮挡/不在前台时整图纯白；
+        改 PrintWindow(PW_RENDERFULLCONTENT=2) 离屏渲染主窗，浮窗单独 PrintWindow 后按偏移合成。 }
+      LDC := LBmp.Canvas.Handle;
+      LPrintOk := PrintWindow(Handle, LDC, 2);
+      if not LPrintOk then
+      begin
+        LDC := GetDC(0);
+        try
+          BitBlt(LBmp.Canvas.Handle, 0, 0, LRect.Width, LRect.Height,
+            LDC, LRect.Left, LRect.Top, SRCCOPY);
+        finally
+          ReleaseDC(0, LDC);
+        end;
+      end
+      else if Assigned(FFiveFloat) and FFiveFloat.Visible then
+      begin
+        LOffX := FFiveFloat.BoundsRect.Left - BoundsRect.Left;
+        LOffY := FFiveFloat.BoundsRect.Top - BoundsRect.Top;
+        LFloatBmp := TBitmap.Create;
+        try
+          LFloatBmp.PixelFormat := pf32bit;
+          LFloatBmp.SetSize(FFiveFloat.Width, FFiveFloat.Height);
+          if PrintWindow(FFiveFloat.Handle, LFloatBmp.Canvas.Handle, 2) then
+            BitBlt(LBmp.Canvas.Handle, LOffX, LOffY, FFiveFloat.Width, FFiveFloat.Height,
+              LFloatBmp.Canvas.Handle, 0, 0, SRCCOPY);
+        finally
+          LFloatBmp.Free;
+        end;
       end;
       LPng.Assign(LBmp);
       ForceDirectories(ExtractFilePath(FCapturePageFile));
