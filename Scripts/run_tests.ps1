@@ -1694,7 +1694,7 @@ Write-Host ""
 $manifestHit = $null
 if (Test-Path -LiteralPath $TestRunManifestPath) {
     # 无 BOM UTF-8 必须显式按 UTF-8 读；5.1 的 Select-String 按 ANSI(GBK) 解码会把
-    # run_id 里的中文（非CI）读成乱码而误报 silent-termination（WO-20261212-030 GB4 返修）。
+    # run_id 历史口径里的中文（非CI，WO-20261213-039 WP-B 起已改 ASCII NONCI）读成乱码而误报 silent-termination（WO-20261212-030 GB4 返修）。
     $manifestText = [System.IO.File]::ReadAllText($TestRunManifestPath, (New-Object System.Text.UTF8Encoding($false))).TrimStart([char]0xFEFF)
     $manifestRx = [regex]('"run_id":"' + [regex]::Escape($RunId) + '"')
     $manifestHit = @($manifestText -split "`r?`n" | Where-Object { $manifestRx.IsMatch($_) })
