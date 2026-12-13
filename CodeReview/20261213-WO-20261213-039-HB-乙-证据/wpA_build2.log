@@ -1,0 +1,20 @@
+DCC_EXISTS=True PATH=D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Governance\DeepBase.Governance.ReviewQueue.SQLite.pas(861) Hint: H2077 Value assigned to 'TReviewQueueSQLite.MarkExecuted' never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Core\DeepBase.AutoFix.ErrorRecorder.pas(683) Hint: H2443 Inline function 'TTimeZone.GetUtcOffset' has not been expanded because unit 'System.TimeSpan' is not specified in USES list
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Governance\DeepBase.Governance.ActionGrid.pas(147) Hint: H2077 Value assigned to 'LEnabled' never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Governance\DeepBase.Governance.ActionGrid.pas(182) Hint: H2077 Value assigned to 'LEnabled' never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Governance\DeepBase.Governance.ActionGrid.pas(247) Hint: H2077 Value assigned to 'LRefCount' never used
+D:\_Progs\02Business\deepbase-wo030-gate-v2\Governance\DeepBase.Governance.ActionGrid.pas(242) Hint: H2077 Value assigned to 'LEnabled' never used
+Test.DeepBase.ConfigRegistrarDefaultMode.pas(99) Error: E2003 Undeclared identifier: 'SetKeyManager'
+Test.DeepBase.ConfigRegistrarDefaultMode.pas(116) Error: E2003 Undeclared identifier: 'SetKeyManager'
+DeepBaseTests.dpr(33) Fatal: F2063 Could not compile used unit 'Test.DeepBase.ConfigRegistrarDefaultMode.pas'
+COMPILE_EXIT=1
