@@ -65,7 +65,10 @@ type
     class var FStrFmtNear: TGPStringFormat;
     class var FStrFmtFar: TGPStringFormat;
   public
+    { 返回共享单例（内部复用并 SetColor），调用方仅借用、禁止 Free，
+      生命周期由 ReleaseResources 统一回收。 }
     class function SolidBrush(AColor: ARGB): TGPSolidBrush; static;
+    { 同 SolidBrush：共享单例，借用禁 Free。 }
     class function Pen(AColor: ARGB; AWidth: Single = 1.0): TGPPen; static;
     class function Path: TGPGraphicsPath; static;
     class function StringFormatCenter: TGPStringFormat; static;
