@@ -1729,6 +1729,27 @@ if ($environmentalVerdicts.Count -gt 0) {
     }
 }
 
+# WO-20261213-039 WP-C：失败用例名落日志。本轮归档 XML 里 result=Failure/Error
+# 的用例全名逐行打印 [FAILED-CASE] <Suite>::<Name>，每 suite 末给计数汇总行。
+# 此处只排放可归因信息，不改变通过/失败判定（判定在跑测段已确定）。
+$failedCaseSuites = if ($Type -eq 'All') { @('Unit', 'Integration') } else { @($Type) }
+foreach ($suite in $failedCaseSuites) {
+    $suiteXml = if ($suite -eq 'Integration') {
+        Join-Path $TestRunsDir "$RunId-Integration.xml"
+    } else {
+        Join-Path $OutputPath ("UnitTestResults-{0}.xml" -f $RunId)
+    }
+    if (Test-Path -LiteralPath $suiteXml) {
+        $failedNames = @(Get-TestRunFailedCaseNames -Path $suiteXml)
+        foreach ($failedName in $failedNames) {
+            Write-Host "[FAILED-CASE] ${suite}::${failedName}" -ForegroundColor Red
+        }
+        Write-Host "[FAILED-CASE-SUMMARY] ${suite}: $($failedNames.Count)" -ForegroundColor $(if ($failedNames.Count -gt 0) { 'Red' } else { 'Green' })
+    } else {
+        Write-Host "[FAILED-CASE-SUMMARY] ${suite}: XML-MISSING $suiteXml" -ForegroundColor Yellow
+    }
+}
+
 Remove-TestRunLock -LockPath $TestRunLock.LockPath -RunId $RunId
 
 if ($allPassed) {

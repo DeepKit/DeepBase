@@ -1,0 +1,5 @@
+HIST_COUNT=1
+HIST_FAILED=Test.DeepBase.HB.Suite.TTestHbSuite.Test_SectionHost_ClipChildren_And_TokenFont_Safety
+CLEAN_COUNT=0
+MISSING_COUNT=0
+RUNTESTS_PARSE_ERRORS=0

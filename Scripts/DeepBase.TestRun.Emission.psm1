@@ -9,6 +9,7 @@
       - ConvertTo-TestRunManifestLine：manifest.jsonl 单行序列化（禁绝对路径）；
       - Get-TestRunSelfCheckVerdicts / Test-TestRunXmlTruncated：
         SILENT-TERMINATION / XML-TRUNCATED 两个自检判定（不并入通过数）；
+      - Get-TestRunFailedCaseNames（WO-20261213-039 WP-C）：失败/Error 用例名提取，供收尾 [FAILED-CASE] 落日志；
       - Initialize-TestRunLock / Get-TestRunLockHolder / Remove-TestRunLock：
         开跑前检查 + 全程持锁 + 持锁者身份（PID/branch/HEAD/run_id）。
 
@@ -182,6 +183,26 @@ function Test-TestRunXmlTruncated {
     $caseCount = ([regex]::Matches($raw, '<test-case')).Count
     if ($caseCount -lt $MinimumCaseCount) { return $true }
     return $false
+}
+
+function Get-TestRunFailedCaseNames {
+    <#
+    .SYNOPSIS
+        WO-20261213-039 WP-C：从归档 XML 逐行提取失败/Error 用例全名。
+
+        DUnitX NUnit 记 XML 里失败用例为 `<test-case name="..." result="Failure">`
+        或 result="Error"；本函数按行正则提取 name 属性并按出现顺序返回。
+        不做 DOM 解析：增量重写中的 XML 可能未闭合，逐行提取与根元素闭合判定解耦。
+        文件缺失返回空数组；Ignored 不是失败，不提取。
+    #>
+    param([string]$Path)
+    $names = New-Object System.Collections.Generic.List[string]
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $names.ToArray() }
+    $raw = Read-TestRunFileText -Path $Path
+    foreach ($m in [regex]::Matches($raw, '<test-case\s+name="([^"]+)"\s+result="(Failure|Error)"')) {
+        $names.Add($m.Groups[1].Value)
+    }
+    return $names.ToArray()
 }
 
 function Get-TestRunSelfCheckVerdicts {
