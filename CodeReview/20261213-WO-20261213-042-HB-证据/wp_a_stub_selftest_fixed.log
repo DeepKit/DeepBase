@@ -1,0 +1,57 @@
+TEST RUN: run_id=20261213-221306-NONCI branch=wo/20261213-040 head=b63dec2a9f1b205d61af71f88d63bac67866f015 dcu_clean=False
+TEST RUN: manifest=D:\_Progs\02Business\deepbase-wo040\TestResults\_runs\manifest.jsonl
+STALE-LOCK-RECLAIMED: holder pid=78460 run_id=20261213-221224-NONCI branch=wo/20261213-040 head=b63dec2a9f1b205d61af71f88d63bac67866f015 (pid not alive; reclaimed by run 20261213-221306-NONCI)
+RUN-ID: 20261213-221306-NONCI (branch=wo/20261213-040 head=b63dec2a9f1b205d61af71f88d63bac67866f015 dcu_clean=False platform=Win64 mode=Unit)
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\deepbase-wo040
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: True
+No Rebuild: False
+Output: D:\_Progs\02Business\deepbase-wo040\TestResults
+DCU Output: D:\_Progs\02Business\deepbase-wo040\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+
+Running Unit Tests...
+----------------------------------------------
+Test process timeout: 2700000 ms (45.0 min)
+
+ERROR: Test XML not found: D:\_Progs\02Business\deepbase-wo040\TestResults\UnitTestResults.xml
+FAILED: Unit Tests produced fewer than 5337 executed tests in D:\_Progs\02Business\deepbase-wo040\TestResults\UnitTestResults.xml
+TEST-RUN-XML-SHA256 : 
+RUN-XML-ARCHIVED Unit: D:\_Progs\02Business\deepbase-wo040\TestResults\UnitTestResults-20261213-221306-NONCI.xml
+TEST-RUN-XML-SHA256 D:\_Progs\02Business\deepbase-wo040\TestResults\UnitTestResults.xml: 
+MANIFEST: run_id=20261213-221306-NONCI suite=Unit verdict=SILENT-TERMINATION+XML-TRUNCATED -> D:\_Progs\02Business\deepbase-wo040\TestResults\_runs\manifest.jsonl
+SELF-CHECK-VERDICT SILENT-TERMINATION: D:\_Progs\02Business\deepbase-wo040\TestResults\UnitTestResults.xml
+SELF-CHECK-VERDICT XML-TRUNCATED: D:\_Progs\02Business\deepbase-wo040\TestResults\UnitTestResults.xml
+
+Name                           Value                                                                                   
+----                           -----                                                                                   
+Verdicts                       {SILENT-TERMINATION, XML-TRUNCATED}                                                     
+Verdict                        SILENT-TERMINATION+XML-TRUNCATED                                                        
+Tests                          0                                                                                       
+Failed                         0                                                                                       
+Passed                         0                                                                                       
+
+==============================================
+           Final Summary
+==============================================
+Unit Tests:        FAILED
+==============================================
+
+MANIFEST: 
+
+TEST-RUN SELF-CHECKS: FAILED - environmental/attribution failures detected (not merged into pass count)
+  Unit SILENT-TERMINATION: SILENT-TERMINATION: D:\_Progs\02Business\deepbase-wo040\TestResults\UnitTestResults.xml
+  Unit XML-TRUNCATED: XML-TRUNCATED: D:\_Progs\02Business\deepbase-wo040\TestResults\UnitTestResults.xml
+[FAILED-CASE-SUMMARY] Unit: XML-MISSING D:\_Progs\02Business\deepbase-wo040\TestResults\UnitTestResults-20261213-221306-NONCI.xml
+Some tests failed!
+
