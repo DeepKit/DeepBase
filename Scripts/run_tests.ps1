@@ -168,7 +168,7 @@ if (-not $TestRunLock.Acquired) {
             has_refused = $true
         }
         $refusedLine = ConvertTo-TestRunManifestLine -Entry $refusedEntry
-        Add-Content -LiteralPath $TestRunManifestPath -Value $refusedLine -Encoding UTF8
+        Add-TestRunManifestLine -Path $TestRunManifestPath -Line $refusedLine
         Write-Host ("MANIFEST: run_id={0} suite={1} verdict={2} -> {3}" -f $RunId, $Type, 'CONCURRENT-RUN-REFUSED', $TestRunManifestPath)
     } catch {
         Write-Host "WARNING: refused-run manifest emission failed ($($_.Exception.Message))" -ForegroundColor Yellow
@@ -912,7 +912,7 @@ function Publish-TestRunArtifact {
 
     try {
         $line = ConvertTo-TestRunManifestLine -Entry $entry
-        Add-Content -LiteralPath $TestRunManifestPath -Value $line -Encoding UTF8
+        Add-TestRunManifestLine -Path $TestRunManifestPath -Line $line
         # WO-20261212-030 §3.5-4: sha256 of the archived XML printed to the run log.
         $xmlEvidencePath = if (Test-Path -LiteralPath $archivePath) { $archivePath } elseif (Test-Path -LiteralPath $RunXmlPath) { $RunXmlPath } else { '' }
         $xmlHash = if ($xmlEvidencePath) { (Get-FileHash -LiteralPath $xmlEvidencePath -Algorithm SHA256).Hash } else { '' }
@@ -1693,7 +1693,12 @@ Write-Host ""
 # 出现"整轮全绿但没有本轮 manifest 行、也没有本轮 run XML"时判 silent-termination。
 $manifestHit = $null
 if (Test-Path -LiteralPath $TestRunManifestPath) {
-    $manifestHit = Select-String -Path $TestRunManifestPath -Pattern ("""run_id"":""{0}""" -f [regex]::Escape($RunId))
+    # 无 BOM UTF-8 必须显式按 UTF-8 读；5.1 的 Select-String 按 ANSI(GBK) 解码会把
+    # run_id 历史口径里的中文（非CI，WO-20261213-039 WP-B 起已改 ASCII NONCI）读成乱码而误报 silent-termination（WO-20261212-030 GB4 返修）。
+    $manifestText = [System.IO.File]::ReadAllText($TestRunManifestPath, (New-Object System.Text.UTF8Encoding($false))).TrimStart([char]0xFEFF)
+    $manifestRx = [regex]('"run_id":"' + [regex]::Escape($RunId) + '"')
+    $manifestHit = @($manifestText -split "`r?`n" | Where-Object { $manifestRx.IsMatch($_) })
+    if ($manifestHit.Count -eq 0) { $manifestHit = $null }
 }
 if ($manifestHit) {
     foreach ($hit in $manifestHit) { Write-Host "MANIFEST: $($hit.Line)" -ForegroundColor DarkGray }
