@@ -1,0 +1,21 @@
+TEST RUN: run_id=20261213-220451-NONCI branch=wo/20261213-040 head=b63dec2a9f1b205d61af71f88d63bac67866f015 dcu_clean=False
+TEST RUN: manifest=D:\_Progs\02Business\deepbase-wo040\TestResults\_runs\manifest.jsonl
+RUN-ID: 20261213-220451-NONCI (branch=wo/20261213-040 head=b63dec2a9f1b205d61af71f88d63bac67866f015 dcu_clean=False platform=Win64 mode=Unit)
+==============================================
+        DeepBase Test Runner
+==============================================
+
+Base Directory: D:\_Progs\02Business\deepbase-wo040
+Test Type: Unit
+Platform: Win64
+CI Mode: False
+Skip Compile: True
+No Rebuild: False
+Output: D:\_Progs\02Business\deepbase-wo040\TestResults
+DCU Output: D:\_Progs\02Business\deepbase-wo040\TestResults\build\dcu\Win64
+
+
+==============================================
+           Unit Tests
+==============================================
+REFUSED: DeepBaseTests already running (PID 9656). Kill it or wait; concurrent runs share exe/XML and corrupt results.

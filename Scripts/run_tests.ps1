@@ -1081,6 +1081,11 @@ function Invoke-TestProjectCore {
         $TimeoutMs = 2700000 # 45 min safety net
     }
     Write-Host ("Test process timeout: {0} ms ({1:n1} min)" -f $TimeoutMs, ($TimeoutMs / 60000.0))
+    # WO-20261213-042 WP-A 返修（stub 负向自证实证）：判定读的是稳定路径 XML，
+    # 若子进程早夭/未写 XML，删除启动前残留 XML 后 Test-XmlHasExecutedTests
+    # 必然因文件缺失判失败，堵住「旧 XML 冒充本次 run」的防贪门绕过。
+    if ($XmlOutput -and (Test-Path $XmlOutput)) { Remove-Item $XmlOutput -Force -ErrorAction SilentlyContinue }
+    $xmlRunStartUtc = [DateTime]::UtcNow
     
     # Hermetic stdin: 重定向标准输入至空临时文件，杜绝非交互式测试子进程在 open-pipe 下阻塞挂起 REPL
     $emptyStdin = [System.IO.Path]::GetTempFileName()
@@ -1141,6 +1146,15 @@ function Invoke-TestProjectCore {
     }
 
     if ($exitCode -eq 0) {
+        # WO-20261213-042 WP-A 返修（第二层）：XML 写时刻须晚于本轮启动时刻，
+        # 否则即使文件存在也属旧档残留，防贪门判失败并写差集提示。
+        if ($XmlOutput -and (Test-Path $XmlOutput)) {
+            $xmlWriteUtc = (Get-Item $XmlOutput).LastWriteTimeUtc
+            if ($xmlWriteUtc -lt $xmlRunStartUtc) {
+                Write-Host "FAILED: $TestName XML is stale (written $($xmlWriteUtc.ToString('o')) before run start $($xmlRunStartUtc.ToString('o'))): $XmlOutput" -ForegroundColor Red
+                return $false
+            }
+        }
         if ($XmlOutput -and -not (Test-XmlHasExecutedTests -Path $XmlOutput -MinimumTests $MinimumTests)) {
             Write-Host "FAILED: $TestName produced fewer than $MinimumTests executed tests in $XmlOutput" -ForegroundColor Red
             return $false
@@ -1393,7 +1407,15 @@ if ($Type -eq 'Unit' -or $Type -eq 'All') {
             $sqliteCopied = Ensure-SqliteDll -TargetDir $TestsDir
             $sqliteInTests = Join-Path $TestsDir "sqlite3.dll"
             try {
-                $unitMinimumTests = 3000
+                # WO-20261213-040 WP1: 下限由实测基线派生。基线 5618 = 完整全量实测
+                # 总数 (5582 passed + 36 ignored, run 20261213-202353-NONCI, WO-20261213-042 WP-A
+                # 订正); 下限取基线 95% 向下取整 = 5337。039 的 2530 系截断运行计数,
+                # 已证伪; 2403 下限对 5618 套件留近半盲区; 旧硬编码 3000
+                # 恒触发 SILENT-TERMINATION+XML-TRUNCATED 误报(039 全量证据)。
+                # 95% 容忍套件小幅缩减(<=280 例), 仍检出进程早夭/空 XML;
+                # 套件显著变化时须同步更新基线(run_id 可查 manifest.jsonl)。
+                $unitBaselineTests = 5618
+                $unitMinimumTests = [int][math]::Floor($unitBaselineTests * 0.95)
                 if (Test-HasRunFilter) {
                     $unitMinimumTests = 1
                 }

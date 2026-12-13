@@ -1,0 +1,1 @@
+A_short_1214_lt_5337: SILENT-TERMINATION B_5617_ge_floor: [] C_5618_exact: [] D_empty_xml_tests0: SILENT-TERMINATION,XML-TRUNCATED E_filtered_min1_tests5: [] F_floor_floor(5618*0.95): 5337
