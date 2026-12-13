@@ -1,0 +1,51 @@
+﻿===== GB5 fresh evidence (2026-12-13) =====
+cmd1: pwsh -NoProfile -File D:\_Progs\00Common\skills\_registry\register.ps1 -Check
+exit1: 0
+out1:
+source: D:\_Progs\00Common\skills  skills: 7
+planned: 0  errors: 0
+in sync
+
+cmd2: Get-ChildItem C:\Users\fuyi.it\.claude\skills -Force  (Name / LinkType / Target)
+ai-router        Junction D:\_Progs\00Common\skills\ai-router
+bcw              Junction D:\_Progs\00Common\skills\bcw
+codebase-query   Junction D:\_Progs\00Common\skills\codebase-query
+gbus             Junction D:\_Progs\00Common\skills\gbus
+into             Junction D:\_Progs\00Common\skills\into
+pg-query         Junction D:\_Progs\00Common\skills\pg-query
+ruizi            Junction D:\_Progs\00Common\skills\ruizi
+junction_count: 7   spw_junction_present: False
+
+cmd3: registry.json exclude (from D:\_Progs\00Common\skills\_registry\registry.json)
+exclude: _registry, _shared, config, ai-workbench-router, WiseCore, ars, 模型能力对比, spw   (8 entries)
+note: skills 注册层。唯一源在 D:\_Progs\00Common\skills；极简静态底座（pg-query/gbus/bcw/ai-router），其余动态能力进 PG BCW-tool。
+
+cmd4: skills-count math (deterministic, not an environment fluctuation)
+total_dirs_in_source: 16
+excluded_dirs: 8   (_registry, _shared, config, ai-workbench-router, WiseCore, ars, 模型能力对比, spw)
+planned_dirs: 8    (ai-router, bcw, codebase-query, gbus, ilink-wechat-bridge, into, pg-query, ruizi)
+planned_with_SKILL_md: 7   (ilink-wechat-bridge has NO SKILL.md -> register.ps1:81 does `continue`,
+                           source comment there reads: "# not a skill -> never registered";
+                           so it is neither counted (:84 prints $skills.Count) nor junctioned)
+junctions_present: 7       (equals planned_with_SKILL_md -> register.ps1 -Check reports planned: 0 / errors: 0 / in sync)
+register_reported_skills: 7  => self-consistent
+
+cmd5: spw source integrity
+SKILL.md: 12509 bytes  SHA256=A69EEC908A5BD6A442F7B63E86812EFDB7B9ED2E1AAE77D4C23F639591831ABD
+SKILL.md frontmatter: name: spw ; description starts: 启动 SPW 软件生产工作台，由罗辑（software-tools 人格）主谈工程架构/代码/测试/门禁。
+spw.py: 62603 bytes  SHA256=4B5FE8F6AD5A772FF37C4B354BD0897D13BF684E14E10173AFD883F12C92B739
+_spw_verify.py: 41574 bytes ; _spw_h4.py: 29558 bytes ; _spw_h5.py: 78987 bytes
+
+VERDICT (binary): spw = REGISTRY-EXCLUDED + NO-JUNCTION -> `$spw` NOT INVOCABLE on this host.
+=> gate execution surface = §3 reproducible subcommands + degraded equivalent; 回单 must state
+   「未安装，按降级口径执行」.
+
+SUPERSEDED RECORD (kept for archive discipline, NOT re-stated as current state):
+gb5_register_check_pwsh.log (2026-12-12 18:23) reported `skills: 6`.
+Binary classification: DORMANT-EVIDENCE-DELTA with unproved cause.
+ - Proven part: both snapshots are arithmetically self-consistent (2026-12-12: skills 6 counted and
+   6 junctions applied per 工单 §8 record "applied 6 / errors 0"; 2026-12-13: 7 counted, 7 present).
+ - Unproved part: WHICH entry caused the 6 -> 7 delta. Candidate causes observed but not dated:
+   `into` junction exists now but absent from §8's applied-6 record; or `ilink-wechat-bridge`
+   gaining/lacking SKILL.md over time. No dated artefact recorded either transition.
+ - Treat gb5_register_check_pwsh.log as historical only. Current authoritative snapshot is this file.

@@ -1,0 +1,26 @@
+GB5 编译确定性复算（H3 子项）
+================================
+
+命令:
+  D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe -B
+    -U<DeepBase>\Core;<DeepBase>\Features;<DeepBase>\Governance;<DeepBase>\VCL;<DeepBase>\Tests;<DeepBase>\Persistence;<DeepBase>\09_工程脚本
+    <DeepBase>\Tests\DeepBaseTests.dpr
+
+run1 重定向输出: D:\Temp\w1.txt   (62 行)
+run2 重定向输出: D:\Temp\w2.txt   (62 行)
+
+两次 diff 结果: IDENTICAL
+=> 编译结果（告警集合）在两次空缓存构建间完全一致，编译确定性 PASS。
+
+注意: exit=1 是 Delphi 在产生 Hint 时的正常退出码，非失败。
+两次构建均未引入新的 Fatal/Error。
+
+基线预存编译错误（与本工单无关）:
+  Tests\Test.DeepBase.DeepFlow.ContextResolve.pas(124) Error: E2003 Undeclared identifier: 'DeleteVariable'
+  Tests\Test.DeepBase.DeepFlow.ContextResolve.pas(125) Error: E2034 Too many actual parameters
+  ... 等 10 处 E2003/E2034/E2010
+  该文件在 GB 工作树 diff 中未改动 (git diff 6592b7db^..HEAD -- Tests\Test.DeepBase.DeepFlow.ContextResolve.pas 无输出)，
+  属 master 基线预存问题，不在本工单作业面内。
+
+归档时间: 2026-12-12T20:30Z
+归档人: 单开发 (deepbase-wo030 gate branch, head a2828107)

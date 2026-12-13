@@ -1,0 +1,35 @@
+WO-20261212-030 GB6 收口探针：非 CI 全量静默终止（run-id 20261212-215452-非CI）
+================================================================
+探针时间（本机）: 2026-12-12 22:48:32
+基线: branch=wo/20261212-030-gate head=a2828107f44bb94331a5185498d6c7b12b721ffa
+
+一、执行命令（由收口复验脚本发起，前台任务最终被调度限制终止）
+  powershell -ExecutionPolicy Bypass -File .\Scripts\run_tests.ps1 -Type Unit -Platform Win64
+  （非 CI 模式）
+  日志绝对路径: D:\_Progs\02Business\deepbase-wo030-gate-v2\CodeReview\20261212-WO-20261212-030-GB6\gb6_nonCI_fullunit.log
+  日志行数: 515  日志 mtime: 12/12/2026 22:15:59
+
+二、终止形态
+  - 日志末 6 行停在 "HB Gate #7: Touchpoint Evidence Write Latency Benchmark / Latency Max"，
+    无 "  [RUN-COMPLETE]"、无 "  [SELF-CHECK]"、无 DUnitX 汇总行。
+  - 探针时点 DeepBaseTests* 进程数 = 1（进程已不在）。
+  - CI 侧（同基线同一脚本）：20261212-213239-CI 完成 tests=5621 passed=5585 failed=0 exit=0
+    （TestResults/_runs/manifest.jsonl 末行）。非 CI 侧同源码未产生 manifest 行。
+
+三、XML 物证
+  D:\_Progs\02Business\deepbase-wo030-gate-v2\TestResults\UnitTestResults.xml
+  大小=93008 字节，mtime=12/12/2026 22:48:31
+  BOM/head = ﻿  (<?xml version...)
+  tail(末 60B) = ilure_Raises" result="Success" time="0"/>
+</test-results>
+
+  流式解析 test-case 节点数: 5162（Success 5126 / Failure 0 / Error 0 / Ignored 36）
+  注意：该 XML 形如 <test-results> 而非 GB1 期望的 <TestSuite>/<TestCase> 形态，
+  且缺 </test-results> 闭合判定以外无 manifest 落盘行，属未完成运行的残留。
+
+四、结论（二值定性）
+  - 是否复现 022 线的静默终止？是（形态一致：渲染/DUnitX 阶段进程消失、日志截断、无汇总）。
+  - 是否等同 022 线的产品缺陷？否（不可证：本机前台任务被后台调度时间限制强制终止，
+     XML/日志均非完整终态；且时间戳显示被截断发生在 HB Gate #7 而非 fbQueueSetShowOnHDC 码段）。
+  - 物证状态：非 CI 路径证据不完整（XML 未闭合 + 无 manifest 行），成因按 §4 纪律记为
+    "物证不全、成因不可证"，不以"环境波动"结案。

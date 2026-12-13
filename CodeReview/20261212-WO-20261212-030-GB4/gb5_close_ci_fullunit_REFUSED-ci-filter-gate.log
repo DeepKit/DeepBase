@@ -1,0 +1,11 @@
+TEST RUN: run_id=20261212-212653-CI branch=wo/20261212-030-gate head=a2828107f44bb94331a5185498d6c7b12b721ffa dcu_clean=False
+TEST RUN: manifest=D:\_Progs\02Business\deepbase-wo030-gate-v2\TestResults\_runs\manifest.jsonl
+RUN-ID: 20261212-212653-CI (branch=wo/20261212-030-gate head=a2828107f44bb94331a5185498d6c7b12b721ffa dcu_clean=False platform=Win64 mode=Unit)
+CI full gate does not allow filtered test runs. Use -AllowFilteredCI only for explicit targeted CI jobs.
+At D:\_Progs\02Business\deepbase-wo030-gate-v2\Scripts\run_tests.ps1:553 char:5
++     throw "CI full gate does not allow filtered test runs. Use -Allow ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (CI full gate do...rgeted CI jobs.:String) [], RuntimeException
+    + FullyQualifiedErrorId : CI full gate does not allow filtered test runs. Use -AllowFilteredCI only for explicit t 
+   argeted CI jobs.
+ 

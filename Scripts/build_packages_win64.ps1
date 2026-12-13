@@ -62,16 +62,26 @@ if (-not $WarningsBaselinePath) {
 # \ 转 /，文本去除 CR/LF 与首尾空白）。返回 $null 表示该行不属于告警行。
 function ConvertTo-Gb2WarningKey {
     param([string]$Line)
-    if (-not $Line -or $Line -notmatch 'Warning:\s*(W\d+)(?::\s*(.*))?$') { return $null }
-    $code = $Matches[1]
-    $rest = if ($Matches[2]) { $Matches[2].Trim() } else { '' }
-    # dcc64 告警行多为 `<文件>(<行号>) Warning: Wxxxx <文本>` 或 `<文件>(<行号>): Warning: ...`
+    if (-not $Line) { return $null }
+
+    # dcc64 实际告警行格式（WO-20261212-030 GB2 返修，实测 dcc64 37.0 输出）：
+    #   `<文件>(<行号>) Warning: W1036 Variable 'LabelColor' might not have been initialized`
+    #   `<文件>(<行号>) Hint: H2077 ...`（Hint 不属 GB2 告警集）
+    #   `(行号) Warning: Wxxxx ...`（无文件前缀）
+    # 旧实现在 `Warning:\s*(W\d+)(?::\s*(.*))?$` 中要求 W 码后紧跟冒号或行尾，
+    # 对 dcc64 正常输出（W 码后为纯文本）永远失配，导致 observed=0 与
+    # $Global:BuildStats.Warnings 矛盾。改为从原始行一次性提取 坐标 + W 码 + 文本。
+    $warningMatch = [regex]::Match($Line, '^(?<pre>.*?)\bWarning:\s*(?<code>W\d+)\b(?<text>.*)$')
+    if (-not $warningMatch.Success) { return $null }
+
+    $code = $warningMatch.Groups['code'].Value
+    $text = $warningMatch.Groups['text'].Value.Trim()
+    $pre = $warningMatch.Groups['pre'].Value.Trim().Trim('"')
+
     $loc = ''
-    $text = $rest
-    if ($rest -match '^(.+?)\((\d+)\)\s*:?\s*(.*)$') {
-        $absPath = $Matches[1].Trim().Trim('"')
-        $lineNo = [int]$Matches[2]
-        $text = $Matches[3].Trim()
+    if ($pre -match '^(?<file>.*?)\((?<line>\d+)\)$') {
+        $absPath = $Matches['file'].Trim().Trim('"')
+        $lineNo = [int]$Matches['line']
         $fullPath = $absPath
         if (-not [System.IO.Path]::IsPathRooted($fullPath)) {
             $fullPath = Join-Path $RepoRoot $absPath
@@ -80,7 +90,11 @@ function ConvertTo-Gb2WarningKey {
         catch { $rel = $absPath }
         $loc = ('{0}:{1}' -f ($rel -replace '\\', '/'), $lineNo)
     }
+    elseif ($pre -match '^\D*(?<line>\d+)$') {
+        $loc = '(noloc):' + $Matches['line']
+    }
     if (-not $loc) { $loc = '(noloc)' }
+
     $cleanText = ($text -replace '[\r\n]+', ' ').Trim()
     return ('{0}|{1}|{2}' -f $loc, $code, $cleanText)
 }
@@ -363,11 +377,12 @@ switch ($Profile) {
             Invoke-PackageCompile -PackagePath (Join-Path $RepoRoot $package) -BuildAll
         }
         foreach ($package in $UiPackages) {
-            # Compile UI packages in make mode to avoid rebuilding (and locking)
-            # already built runtime dependencies within the same gate run.
-            # WO-20261212-030 GB2-3: 第二遍一致性自检强制 -B 全量重编，否则 make
-            # 模式跳过未变更单元、告警集合为空，两遍不可比。
-            if ($env:GB2_CHILD_PASS) {
+            # WO-20261212-030 GB2-3: 两遍一致性自检要求两次编译的命令行标志位
+            # 完全相同。make 模式（-M）在 DCU 已存在时跳过重编，第一遍因此观测
+            # 不到告警，而第二遍强制 -B 全量重编，两遍集合必然不等——比的是标志位
+            # 而非源码确定性。故自检模式下 UI 包同样 -B 全量重编。
+            # 非自检模式保留 make 模式，避免重建（并锁定）已编译的运行时依赖。
+            if ($VerifyDeterminism) {
                 Invoke-PackageCompile -PackagePath (Join-Path $RepoRoot $package) -BuildAll
             } else {
                 Invoke-PackageCompile -PackagePath (Join-Path $RepoRoot $package)
@@ -438,7 +453,11 @@ if ($Global:BuildStats.Warnings -gt 0) {
 }
 
 # WO-20261212-030 GB2-2/-3: 告警期望集差集（新增/消失）与基线落盘。
+# 基线文件不存在（首次跑）视为空集，此时全部观测均为"新增"，不抛异常。
+# 空集必须保留 HashSet 类型：`@()` 是 [object[]]，没有 .Contains 成员，
+# 会让下一行的 Where-Object 抛 "不能对值为 Null 的表达式调用方法"。
 $Gb2Baseline = Read-Gb2BaselineSet -Path $WarningsBaselinePath
+if (-not $Gb2Baseline) { $Gb2Baseline = New-Object 'System.Collections.Generic.HashSet[string]' }
 $Gb2New = @($Global:Gb2ObservedWarnings | Where-Object { -not $Gb2Baseline.Contains($_) } | Sort-Object)
 $Gb2Gone = @($Gb2Baseline | Where-Object { -not $Global:Gb2ObservedWarnings.Contains($_) } | Sort-Object)
 Write-Host ""
@@ -475,19 +494,25 @@ if ($VerifyDeterminism -and -not $env:GB2_CHILD_PASS) {
         # 必须以独立 pwsh 子进程重跑：脚本内 `exit 0/1` 若用 `&` 调用会直接终止父
         # 进程（本轮设计评审指出该缺陷），独立进程则隔离退出码并落本进程集合。
         $childProc = Start-Process -FilePath 'pwsh' -ArgumentList @(
+            # WO-20261212-030 GB2 返修：原实现漏传 -VerifyDeterminism，
+            # 子进程内 `if ($VerifyDeterminism -and $env:GB2_CHILD_PASS)` 恒假，
+            # pass2 告警集永不落盘，父进程必走 "pass2 warning set file missing" 分支 exit 1。
             '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath,
-            '-Profile', $Profile, '-WarningsBaselinePath', $WarningsBaselinePath, '-SkipDcuSourceCheck'
+            '-Profile', $Profile, '-WarningsBaselinePath', $WarningsBaselinePath,
+            '-VerifyDeterminism', '-SkipDcuSourceCheck'
         ) -NoNewWindow -Wait -PassThru
         if ($childProc.ExitCode -ne 0) {
             Write-Host ("[GB2-DETERMINISM] child pass failed with exit code {0}" -f $childProc.ExitCode) -ForegroundColor Red
         }
         $pass1Set = Read-Gb2BaselineSet -Path $pass1Path
+        if (-not $pass1Set) { $pass1Set = New-Object 'System.Collections.Generic.HashSet[string]' }
         $pass2Set = $Global:Gb2ObservedWarnings
         # 子进程已把自己的观测写进了同一全局集合之外的独立进程内存；此处无法直接
         # 读回子进程结果，改为以已落盘基线差集口径判定（见 GB2-2 落盘到 pass2 文件）。
         $pass2Path = Join-Path $OutputRoot 'gb2-pass2-warnings.txt'
         if (Test-Path -LiteralPath $pass2Path) {
             $pass2Set = Read-Gb2BaselineSet -Path $pass2Path
+            if (-not $pass2Set) { $pass2Set = New-Object 'System.Collections.Generic.HashSet[string]' }
             $only1 = @($pass1Set | Where-Object { -not $pass2Set.Contains($_) })
             $only2 = @($pass2Set | Where-Object { -not $pass1Set.Contains($_) })
             Write-Host ("[GB2-DETERMINISM] pass1={0} pass2={1} onlyPass1={2} onlyPass2={3}" -f `
@@ -523,6 +548,12 @@ if ($env:GB2_CHILD_PASS) {
     return
 }
 
+# -VerifyDeterminism 时，零告警门禁与差集判定由父进程在比对完成后统一出口，
+# 子进程只落盘、不 exit 1（否则第一遍有告警时父进程永远拿不到 pass2）。
+if ($VerifyDeterminism) {
+    Write-Host "[GB2-DETERMINISM] zero-warning gate and diff verdict deferred to parent."
+} else {
+
 # WO-20261202-012 P5: zero-warning gate (no allowlist pass-through).
 if ($Global:BuildStats.Fail -gt 0 -or $Global:BuildStats.Errors -gt 0 -or $Global:BuildStats.Warnings -gt 0) {
     Write-Host ""
@@ -533,3 +564,4 @@ if ($Global:BuildStats.Fail -gt 0 -or $Global:BuildStats.Errors -gt 0 -or $Globa
 Write-Host ""
 Write-Host "Win64 package build gate passed." -ForegroundColor Green
 exit 0
+}

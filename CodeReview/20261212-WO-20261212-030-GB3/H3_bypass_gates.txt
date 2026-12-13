@@ -1,0 +1,28 @@
+== H3 degraded substitute: independent gate scripts (exit code 0 = pass) ==
+run_at_local: 2026-12-13 09:02:44 cwd: D:\_Progs\02Business\deepbase-wo030-gate-v2.Path
+
+cmd: python -X utf8 .\Scripts\check_pas_bom.py
+exit_code: 0
+FILES=1001 BAD=0 FIX=False
+
+cmd: node .\09_工程脚本\contrast-gate\check_palette_contrast.js
+exit_code: 0
+调色板对比度门禁通过：检查了 12 套主题共 48 个色对（Ink vs surface/surfaceAlt ≥ 9:1，InkMuted vs surface/surfaceAlt ≥ 4.5:1），0 项违规
+
+cmd: python -X utf8 .\Tools\HbWebGradeAudit.py --help
+exit_code: 1
+{
+  "all_pass": false,
+  "max_delphi_loc": 3000,
+  "gdi_roundrect_hits": [],
+  "screen_ppi_hits": [],
+  "legacy_shell_bevel_hits": [],
+  "missing_bom_files": [],
+  "over_loc_files": [],
+  "webgrade_primitives": {
+    "DrawWebRoundedSurface": false,
+    "DrawHbVectorIcon": false,
+    "THbFlexPanel": false,
+    "CursorHandPoint": false,
+    "DisabledAlphaDimming": false,
+    "HoverTransition": false,
