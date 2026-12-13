@@ -61,7 +61,14 @@ uses
   DeepBase.VCL.HB.Gate,
   DeepBase.VCL.HB.AI,
   DeepBase.VCL.HB.Terminal,
-  DeepBase.VCL.HB.Voice;
+  DeepBase.VCL.HB.Voice,
+  DeepBase.HB.Filmstrip.Types,
+  DeepBase.HB.Floating.Types,
+  DeepBase.VCL.HB.ResponsiveHost,
+  DeepBase.VCL.HB.Filmstrip,
+  DeepBase.VCL.HB.Floating,
+  DeepBase.VCL.HB.ToastStack,
+  DeepBase.VCL.HB.Splash;
 
 type
   TGalleryMainForm = class(TForm)
@@ -83,8 +90,8 @@ type
 
     FNavTree: THbNavTree;
     FContentHost: TPanel;
-    FPages: array[0..7] of TPanel;
-    FPageIds: array[0..7] of string;
+    FPages: array[0..8] of TPanel;
+    FPageIds: array[0..8] of string;
     FActivePageIndex: Integer;
     FAppliedDensity: THbDensity;
     FDensityBaseBounds: TDictionary<TControl, TRect>;
@@ -103,6 +110,11 @@ type
     FInitialPageId: string;
     FInitialThemeId: string;
     FInitialDensity: THbDensity;
+    FFiveHost: THbResponsiveHost;
+    FFiveFloat: THbFloatingForm;
+    FCapturePageFile: string;
+    FCapturePageTimer: TTimer;
+    FForcePPI: Integer;
 
     function S(ADip: Integer): Integer;
     procedure BuildTopBar;
@@ -120,6 +132,12 @@ type
     procedure BuildPageShell(AIndex: Integer);
     procedure BuildPageFlows(AIndex: Integer);
     procedure BuildPageAiVoice(AIndex: Integer);
+    procedure BuildPageFivePiece(AIndex: Integer);
+    procedure ShowFivePieceOverlays(AVisible: Boolean);
+    procedure OnFiveCapsuleClick(Sender: TObject);
+    procedure OnFiveFloatClick(Sender: TObject);
+    procedure OnFiveSwapClick(Sender: TObject);
+    procedure OnCapturePageTimer(Sender: TObject);
 
     procedure ShowPageById(const AId: string);
     procedure ApplyPreviewEnabled(AContainer: TWinControl; AEnabled: Boolean);
@@ -177,6 +195,8 @@ begin
   FInitialThemeId := 'ios-light';
   FInitialDensity := hdComfortable;
   FCaptureDir := '';
+  FCapturePageFile := '';
+  FForcePPI := 0;
   I := 1;
   while I <= ParamCount do
   begin
@@ -203,6 +223,16 @@ begin
       FCaptureDir := ParamStr(I + 1);
       Inc(I, 2);
     end
+    else if SameText(ParamStr(I), '--capture-page') and (I < ParamCount) then
+    begin
+      FCapturePageFile := ParamStr(I + 1);
+      Inc(I, 2);
+    end
+    else if SameText(ParamStr(I), '--force-ppi') and (I < ParamCount) then
+    begin
+      FForcePPI := StrToIntDef(ParamStr(I + 1), 0);
+      Inc(I, 2);
+    end
     else
       Inc(I);
   end;
@@ -220,7 +250,7 @@ begin
   FAppliedDensity := hdComfortable;
   THbTheme.ApplyTheme(FInitialThemeId, FInitialDensity);
 
-  Caption := 'DeepBase VCL HB 全量组件交互展厅 (8 大类 · PerMonitorV2 HiDPI)';
+  Caption := 'DeepBase VCL HB 全量组件交互展厅 (9 大类 · PerMonitorV2 HiDPI)';
   LWork := Monitor.WorkareaRect;
   LW := Min(LWork.Width - S(40), S(1320));
   LH := Min(LWork.Height - S(40), S(840));
@@ -239,8 +269,19 @@ begin
 end;
 
 procedure TGalleryMainForm.DoShow;
+var
+  LWork: TRect;
 begin
   inherited DoShow;
+  if (FForcePPI > 0) and (FForcePPI <> PixelsPerInch) then
+  begin
+    ScaleForPPI(FForcePPI);
+    LWork := Monitor.WorkareaRect;
+    if Left < LWork.Left then Left := LWork.Left;
+    if Top < LWork.Top then Top := LWork.Top;
+    if Left + Width > LWork.Right then Left := Max(LWork.Left, LWork.Right - Width);
+    if Top + Height > LWork.Bottom then Top := Max(LWork.Top, LWork.Bottom - Height);
+  end;
   OnThemeChanged(Self);
   if FCaptureDir <> '' then
   begin
@@ -251,6 +292,14 @@ begin
     FCaptureTimer.Interval := 450;
     FCaptureTimer.OnTimer := OnCaptureTimer;
     FCaptureTimer.Enabled := True;
+  end;
+  if FCapturePageFile <> '' then
+  begin
+    ShowPageById(FInitialPageId);
+    FCapturePageTimer := TTimer.Create(Self);
+    FCapturePageTimer.Interval := 900;
+    FCapturePageTimer.OnTimer := OnCapturePageTimer;
+    FCapturePageTimer.Enabled := True;
   end;
 end;
 
@@ -379,7 +428,7 @@ begin
   FNavTree.Align := alLeft;
   FNavTree.ExpandedWidth := 230;
   FNavTree.Width := S(230);
-  FNavTree.AddSection('HB 组件总览 (8 大类)');
+  FNavTree.AddSection('HB 组件总览 (9 大类)');
   FNavTree.AddItem('cat_controls',  '1. 基础与反馈',   '12');
   FNavTree.AddItem('cat_inputs',    '2. 表单与输入',   '5');
   FNavTree.AddItem('cat_cards',     '3. 卡片与玻璃',   '5');
@@ -392,6 +441,7 @@ begin
   FNavTree.AddSection('交互流与智能');
   FNavTree.AddItem('cat_flows',     '7. 交互流与门禁', '3');
   FNavTree.AddItem('cat_ai_voice',  '8. AI 终端与语音','5');
+  FNavTree.AddItem('cat_fivepiece', '9. 导演台五件套',   '5');
   FNavTree.OnNodeSelect := OnNavSelect;
 
   FContentHost := TPanel.Create(Self);
@@ -408,6 +458,7 @@ begin
   BuildPageShell(5);
   BuildPageFlows(6);
   BuildPageAiVoice(7);
+  BuildPageFivePiece(8);
 
   for var I := Low(FPages) to High(FPages) do
     if Assigned(FPages[I]) then
@@ -1367,6 +1418,213 @@ begin
   begin
     ApplyPreviewEnabled(FPages[LFound], not FChkDisablePreview.Checked);
     FPages[LFound].Invalidate;
+  end;
+  ShowFivePieceOverlays(SameText(AId, 'cat_fivepiece'));
+end;
+
+{ --- WO-20261213-038 导演台五件套演示页（index 8） --- }
+
+procedure TGalleryMainForm.BuildPageFivePiece(AIndex: Integer);
+var
+  LBox: TScrollBox;
+  LY: Integer;
+  Lbl, LT: THbText;
+  LDeck: THbChoiceDeck;
+  LBar: THbFilmstrip;
+  LBtn: THbButton;
+
+  procedure AddSection(const AText: string);
+  begin
+    Lbl := THbText.Create(Self);
+    Lbl.Parent := LBox;
+    Lbl.AutoSize := False;
+    Lbl.Role := trHeading;
+    Lbl.Caption := AText;
+    Lbl.SetBounds(S(20), LY, S(1000), S(24));
+    Inc(LY, S(32));
+  end;
+
+  procedure AddSlotText(AKind: THbResponsiveSlot; const AText: string);
+  begin
+    LT := THbText.Create(Self);
+    LT.Parent := FFiveHost.SlotPanelFor(AKind);
+    LT.Align := alClient;
+    LT.Role := trBody;
+    LT.Caption := AText;
+  end;
+
+begin
+  LBox := CreateScrollPage(AIndex, 'cat_fivepiece',
+    '9. 导演台五件套',
+    '响应式三栏 / 胶片条 / CIAO N 方案条 / 静默胶囊 / 吸附浮窗（WO-20261213-038）');
+  LY := S(12);
+
+  { WP1 响应式槽位宿主 }
+  AddSection('WP1 · THbResponsiveHost 响应式槽位宿主（CenterPinned 永久直挂）');
+  FFiveHost := THbResponsiveHost.Create(Self);
+  FFiveHost.Parent := LBox;
+  FFiveHost.SetBounds(S(20), LY, S(1020), S(280));
+  AddSlotText(rsLeftTop, '左上槽 LeftTop');
+  AddSlotText(rsLeftBottom, '左下槽 LeftBottom（与右下可交换）');
+  AddSlotText(rsCenter, '中置常驻槽 CenterPinned（切换只改 BoundsRect）');
+  AddSlotText(rsRightTop, '右上槽 RightTop');
+  AddSlotText(rsRightBottom, '右下槽 RightBottom');
+  FFiveHost.ApplyDockLayout(Round(FFiveHost.Width * 96 / Max(1, FFiveHost.PixelsPerInch)));
+  Inc(LY, S(292));
+  LBtn := THbButton.Create(Self);
+  LBtn.Parent := LBox;
+  LBtn.SetBounds(S(20), LY, S(220), S(36));
+  LBtn.Caption := '交换下侧槽 SwapLowerSlots';
+  LBtn.OnClick := OnFiveSwapClick;
+  Inc(LY, S(52));
+
+  { WP2 胶片条 }
+  AddSection('WP2 · THbFilmstripBar 胶片条（卡高 54 DIP）');
+  LBar := THbFilmstrip.Create(Self);
+  LBar.Parent := LBox;
+  LBar.SetBounds(S(20), LY, S(1020), S(72));
+  LBar.AddItem(THbFilmstripItem.Create('A1', 'UI-01', '主界面帧', '首页', fkUiFrame, fsConfirmed, 0, 0, 0));
+  LBar.AddItem(THbFilmstripItem.Create('A2', 'UI-02', '列表帧', '含表格', fkUiFrame, fsReviewing, 0, 0, 0));
+  LBar.AddItem(THbFilmstripItem.Create('A3', 'UI-03', '详情帧', '盲区提醒', fkUiFrame, fsBlindSpotAlert, 0, 2, 0));
+  LBar.AddItem(THbFilmstripItem.Create('A4', 'GR-01', '图表帧', '已变更', fkGraphFrame, fsChanged, 0, 0, 0));
+  LBar.AddItem(THbFilmstripItem.Create('A5', 'FL-01', '流程帧', '草稿', fkFlowFrame, fsDraft, 0, 0, 0));
+  LBar.AddItem(THbFilmstripItem.Create('A6', 'DC-01', '文案帧', '已确认', fkDocFrame, fsConfirmed, 0, 0, 0));
+  LBar.SelectIndex(2);
+  Inc(LY, S(88));
+
+  { WP3 CIAO N 方案条 }
+  AddSection('WP3 · THbChoiceDeck CIAO N 方案条（clmVariantStrip）');
+  LDeck := THbChoiceDeck.Create(Self);
+  LDeck.Parent := LBox;
+  LDeck.SetBounds(S(20), LY, S(1020), S(132));
+  LDeck.SetOptions(TArray<string>.Create(
+    '方案 A · 首屏优先', '方案 B · 信息架构', '方案 C · 视觉实验', '方案 D · 降级静态'), 0);
+  LDeck.LayoutMode := clmVariantStrip;
+  LDeck.BindCiaoAltShortcut(9);
+  Inc(LY, S(148));
+
+  { WP4/WP5 演示按钮 }
+  AddSection('WP4/WP5 · 静默胶囊与吸附浮窗（点击演示）');
+  LBtn := THbButton.Create(Self);
+  LBtn.Parent := LBox;
+  LBtn.SetBounds(S(20), LY, S(200), S(36));
+  LBtn.Caption := '显示静默胶囊 WP4';
+  LBtn.OnClick := OnFiveCapsuleClick;
+  LBtn := THbButton.Create(Self);
+  LBtn.Parent := LBox;
+  LBtn.SetBounds(S(236), LY, S(220), S(36));
+  LBtn.Caption := '显示吸附浮窗 WP5';
+  LBtn.OnClick := OnFiveFloatClick;
+  Inc(LY, S(52));
+
+  { WP5 浮窗：页面激活时显示并吸附到主窗右侧 }
+  FFiveFloat := THbFloatingForm.CreateNew(nil, 0);
+  FFiveFloat.SetOwnerForm(Self);
+  LT := THbText.Create(Self);
+  LT.Parent := FFiveFloat;
+  LT.AutoSize := False;
+  LT.Role := trBody;
+  LT.Caption := 'WP5 吸附浮窗演示';
+  LT.SetBounds(S(12), S(40), S(260), S(24));
+end;
+
+procedure TGalleryMainForm.ShowFivePieceOverlays(AVisible: Boolean);
+var
+  LOpt: THbSilentCapsuleOptions;
+  LFOpt: THbFloatingOptions;
+  LRect, LWork, LOwner: TRect;
+  LEdges: THbSnapEdges;
+begin
+  if AVisible then
+  begin
+    THbToastStack.DismissOwnerCapsule(Self);
+    LOpt := THbSilentCapsuleOptions.Create(Self,
+      '五件套演示胶囊：静默通知（模态期间自动 Yield）', ssInfo, 0, 14.0, 560.0);
+    THbToastStack.ShowOwnerCapsule(LOpt);
+    if Assigned(FFiveFloat) then
+    begin
+      LFOpt := THbFloatingOptions.DefaultOptions;
+      FFiveFloat.ApplyOptions(LFOpt);
+      LOwner := BoundsRect;
+      LWork := Monitor.WorkareaRect;
+      LRect := Rect(LOwner.Right - S(300), LOwner.Top + S(110),
+        LOwner.Right - S(16), LOwner.Top + S(260));
+      LRect := SnapRectToTargets(LRect, LWork, LOwner, S(12), LEdges);
+      FFiveFloat.SetBounds(LRect.Left, LRect.Top, LRect.Width, LRect.Height);
+      FFiveFloat.ShowNoActivate;
+    end;
+  end
+  else
+  begin
+    THbToastStack.DismissOwnerCapsule(Self);
+    if Assigned(FFiveFloat) then
+      FFiveFloat.Hide;
+  end;
+end;
+
+procedure TGalleryMainForm.OnFiveCapsuleClick(Sender: TObject);
+begin
+  ShowFivePieceOverlays(True);
+end;
+
+procedure TGalleryMainForm.OnFiveFloatClick(Sender: TObject);
+begin
+  ShowFivePieceOverlays(True);
+end;
+
+procedure TGalleryMainForm.OnFiveSwapClick(Sender: TObject);
+begin
+  if Assigned(FFiveHost) then
+  begin
+    FFiveHost.SwapLowerSlots;
+    FFiveHost.ApplyDockLayout(Round(FFiveHost.Width * 96 / Max(1, FFiveHost.PixelsPerInch)));
+  end;
+end;
+
+procedure TGalleryMainForm.OnCapturePageTimer(Sender: TObject);
+var
+  LBmp: TBitmap;
+  LPng: TPngImage;
+  LDC: HDC;
+  LRect: TRect;
+begin
+  FCapturePageTimer.Enabled := False;
+  try
+    if not (Assigned(FFiveFloat) and FFiveFloat.Visible) then
+      ShowFivePieceOverlays(True);
+    Update;
+    Application.ProcessMessages;
+    LRect := BoundsRect;
+    if Assigned(FFiveFloat) and FFiveFloat.Visible then
+    begin
+      if FFiveFloat.BoundsRect.Left < LRect.Left then LRect.Left := FFiveFloat.BoundsRect.Left;
+      if FFiveFloat.BoundsRect.Top < LRect.Top then LRect.Top := FFiveFloat.BoundsRect.Top;
+      if FFiveFloat.BoundsRect.Right > LRect.Right then LRect.Right := FFiveFloat.BoundsRect.Right;
+      if FFiveFloat.BoundsRect.Bottom > LRect.Bottom then LRect.Bottom := FFiveFloat.BoundsRect.Bottom;
+    end;
+    LBmp := TBitmap.Create;
+    LPng := TPngImage.Create;
+    try
+      LBmp.PixelFormat := pf32bit;
+      LBmp.SetSize(LRect.Width, LRect.Height);
+      LDC := GetDC(0);
+      try
+        BitBlt(LBmp.Canvas.Handle, 0, 0, LRect.Width, LRect.Height,
+          LDC, LRect.Left, LRect.Top, SRCCOPY);
+      finally
+        ReleaseDC(0, LDC);
+      end;
+      LPng.Assign(LBmp);
+      ForceDirectories(ExtractFilePath(FCapturePageFile));
+      LPng.SaveToFile(FCapturePageFile);
+    finally
+      LPng.Free;
+      LBmp.Free;
+    end;
+  finally
+    { 截图已落盘后走正常关闭流程（WM_CLOSE），让窗体销毁链完整执行；
+      此前 ExitProcess(0) 绕行（防 0xC0000409 析构链崩溃）待正例复验后摘除。 }
+    PostMessage(Handle, WM_CLOSE, 0, 0);
   end;
 end;
 
