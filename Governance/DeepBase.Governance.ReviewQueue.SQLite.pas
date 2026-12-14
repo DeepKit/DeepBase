@@ -43,6 +43,9 @@ type
     FLastChainHash: string;
     procedure EnsureTable;
     procedure MigrateExecutedAtColumn;
+    procedure EnsurePendingDedupIndex;
+    function FindPendingByKey(const AIntentId, ADigest: string;
+      out AChallenge: TReviewChallenge): Boolean;
     procedure InitializeChainState;
     function GetLastHash: string;
     function ComputePayload(const AChallenge: TReviewChallenge): string;
@@ -219,6 +222,33 @@ const
 
   SQL_COUNT = 'SELECT COUNT(*) FROM review_challenges';
 
+  // W33-026 Stage3: pending 去重 — 同 (action_intent_id, parameters_digest)
+  // 至多一行 pending。partial unique index 为跨连接/跨进程后备；
+  // CreateChallenge 的锁内预查为常态路径（命中未过期行直接返回既有行）。
+  SQL_CREATE_PENDING_DEDUP_INDEX =
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_review_pending_dedup ' +
+    'ON review_challenges(action_intent_id, parameters_digest) ' +
+    'WHERE status = ''pending''';
+
+  SQL_FIND_PENDING_BY_KEY =
+    'SELECT review_id, action_intent_id, decision_id, action_summary, target_summary, ' +
+    'impact, reversibility, parameters_digest, allowed_decisions, ' +
+    'authorization_scopes, evidence_refs, expires_at, status, created_at, ' +
+    'updated_at, prev_hash, this_hash, executed_at ' +
+    'FROM review_challenges WHERE status = ''pending'' ' +
+    'AND action_intent_id = :action_intent_id ' +
+    'AND parameters_digest = :parameters_digest ' +
+    'ORDER BY created_at, review_id LIMIT 1';
+
+  SQL_EXPIRE_BY_ID =
+    'UPDATE review_challenges SET status = ''expired'', updated_at = :updated_at ' +
+    'WHERE review_id = :review_id AND status = ''pending''';
+
+  SQL_PENDING_KEYS_FOR_DEDUP =
+    'SELECT review_id, action_intent_id, parameters_digest ' +
+    'FROM review_challenges WHERE status = ''pending'' ' +
+    'ORDER BY action_intent_id, parameters_digest, created_at, review_id';
+
 { TReviewQueueSQLite }
 
 constructor TReviewQueueSQLite.Create(AConnection: TFDConnection;
@@ -262,6 +292,7 @@ begin
   FConnection.ExecSQL(SQL_CREATE_DECISIONS);
   FConnection.ExecSQL(SQL_CREATE_DECISIONS_REVIEW_INDEX);
   MigrateExecutedAtColumn;
+  EnsurePendingDedupIndex;
 end;
 
 { ASY-GOV-006 阶段3：旧库（阶段2 建表，无 executed_at）补列。 }
@@ -274,6 +305,75 @@ begin
   except
     on E: EDatabaseError do
       ; // 列已存在，忽略
+  end;
+end;
+
+{ W33-026 Stage3: 存量同键多 pending 行迁移 — 每组保留最早一行，其余推进
+  expired，再建 partial unique index。状态不在挑战哈希载荷内（文件头设计），
+  推进不破坏哈希链。重复构造（索引已在）时迁移为空转。 }
+procedure TReviewQueueSQLite.EnsurePendingDedupIndex;
+var
+  LQuery: TFDQuery;
+  LSeen, LDupIds: TStringList;
+  LKey: string;
+  I: Integer;
+begin
+  LQuery := TFDQuery.Create(nil);
+  LSeen := TStringList.Create;
+  LDupIds := TStringList.Create;
+  try
+    LQuery.Connection := FConnection;
+    LQuery.SQL.Text := SQL_PENDING_KEYS_FOR_DEDUP;
+    LQuery.Open;
+    while not LQuery.Eof do
+    begin
+      LKey := LQuery.FieldByName('action_intent_id').AsString + #13#10 +
+        LQuery.FieldByName('parameters_digest').AsString;
+      if LSeen.IndexOf(LKey) >= 0 then
+        LDupIds.Add(LQuery.FieldByName('review_id').AsString)
+      else
+        LSeen.Add(LKey);
+      LQuery.Next;
+    end;
+    LQuery.Close;
+    for I := 0 to LDupIds.Count - 1 do
+    begin
+      LQuery.SQL.Text := SQL_EXPIRE_BY_ID;
+      LQuery.ParamByName('updated_at').AsString := DateToISO8601(Now);
+      LQuery.ParamByName('review_id').AsString := LDupIds[I];
+      LQuery.ExecSQL;
+    end;
+    FConnection.ExecSQL(SQL_CREATE_PENDING_DEDUP_INDEX);
+  finally
+    LQuery.Free;
+    LSeen.Free;
+    LDupIds.Free;
+  end;
+end;
+
+{ W33-026 Stage3: 按去重键查未裁决的 pending 行（最早一行）。调用方须持 FLock
+  或接受跨连接竞态下由 partial unique index 兜底（见 CreateChallenge）。 }
+function TReviewQueueSQLite.FindPendingByKey(const AIntentId,
+  ADigest: string; out AChallenge: TReviewChallenge): Boolean;
+var
+  LQuery: TFDQuery;
+begin
+  Result := False;
+  AChallenge := Default(TReviewChallenge);
+  LQuery := TFDQuery.Create(nil);
+  try
+    LQuery.Connection := FConnection;
+    LQuery.SQL.Text := SQL_FIND_PENDING_BY_KEY;
+    LQuery.ParamByName('action_intent_id').AsString := AIntentId;
+    LQuery.ParamByName('parameters_digest').AsString := ADigest;
+    LQuery.Open;
+    if not LQuery.Eof then
+    begin
+      ReadChallengeRow(LQuery, AChallenge);
+      Result := True;
+    end;
+  finally
+    LQuery.Free;
   end;
 end;
 
@@ -470,16 +570,17 @@ begin
   AChallenge.AllowedDecisions := JsonToArray(AQuery.FieldByName('allowed_decisions').AsString);
   AChallenge.AuthorizationScopes := JsonToArray(AQuery.FieldByName('authorization_scopes').AsString);
   AChallenge.EvidenceRefs := JsonToArray(AQuery.FieldByName('evidence_refs').AsString);
-  AChallenge.ExpiresAt := ISO8601ToDate(AQuery.FieldByName('expires_at').AsString, False);
+  // 写入端 DateToISO8601 默认输出 Zulu；解析必须同口径 (True)，否则往返漂移时区偏移。
+  AChallenge.ExpiresAt := ISO8601ToDate(AQuery.FieldByName('expires_at').AsString, True);
   AChallenge.Status := StrToStatus(AQuery.FieldByName('status').AsString);
-  AChallenge.CreatedAt := ISO8601ToDate(AQuery.FieldByName('created_at').AsString, False);
-  AChallenge.UpdatedAt := ISO8601ToDate(AQuery.FieldByName('updated_at').AsString, False);
+  AChallenge.CreatedAt := ISO8601ToDate(AQuery.FieldByName('created_at').AsString, True);
+  AChallenge.UpdatedAt := ISO8601ToDate(AQuery.FieldByName('updated_at').AsString, True);
   AChallenge.PrevHash := AQuery.FieldByName('prev_hash').AsString;
   AChallenge.ThisHash := AQuery.FieldByName('this_hash').AsString;
   if AQuery.FieldByName('executed_at').IsNull then
     AChallenge.ExecutedAt := 0
   else
-    AChallenge.ExecutedAt := ISO8601ToDate(AQuery.FieldByName('executed_at').AsString, False);
+    AChallenge.ExecutedAt := ISO8601ToDate(AQuery.FieldByName('executed_at').AsString, True);
 end;
 
 procedure TReviewQueueSQLite.ReadDecisionRow(AQuery: TFDQuery;
@@ -492,8 +593,8 @@ begin
   ADecision.Decision := StrToDecision(AQuery.FieldByName('decision').AsString);
   ADecision.AuthorizationScope := StrToScope(AQuery.FieldByName('authorization_scope').AsString);
   ADecision.ParametersDigest := AQuery.FieldByName('parameters_digest').AsString;
-  ADecision.DecidedAt := ISO8601ToDate(AQuery.FieldByName('decided_at').AsString, False);
-  ADecision.ExpiresAt := ISO8601ToDate(AQuery.FieldByName('expires_at').AsString, False);
+  ADecision.DecidedAt := ISO8601ToDate(AQuery.FieldByName('decided_at').AsString, True);
+  ADecision.ExpiresAt := ISO8601ToDate(AQuery.FieldByName('expires_at').AsString, True);
 end;
 
 function TReviewQueueSQLite.CreateChallenge(
@@ -501,6 +602,9 @@ function TReviewQueueSQLite.CreateChallenge(
 var
   LQuery: TFDQuery;
   LCreated, LExpires, LPayload, LPrevHash, LThisHash: string;
+  LExisting: TReviewChallenge;
+  LUniqueConflict: Boolean;
+  LConflictMsg: string;
 begin
   System.TMonitor.Enter(FLock);
   try
@@ -508,6 +612,27 @@ begin
     begin
       FLastChainHash := GetLastHash;
       FChainInitialized := True;
+    end;
+
+    // W33-026 Stage3: 同键 pending 已存在 → 幂等返回既有行（不重复入队）。
+    // 已过期仍 pending 的旧行先推进 expired 再正常新建，否则与 partial
+    // unique index 撞键。
+    if (AChallenge.Status = rsPending) and
+      FindPendingByKey(AChallenge.ActionIntentId,
+        AChallenge.ParametersDigest, LExisting) then
+    begin
+      if LExisting.ExpiresAt >= Now then
+        Exit(LExisting);
+      LQuery := TFDQuery.Create(nil);
+      try
+        LQuery.Connection := FConnection;
+        LQuery.SQL.Text := SQL_EXPIRE_BY_ID;
+        LQuery.ParamByName('updated_at').AsString := DateToISO8601(Now);
+        LQuery.ParamByName('review_id').AsString := LExisting.ReviewId;
+        LQuery.ExecSQL;
+      finally
+        LQuery.Free;
+      end;
     end;
 
     Result := AChallenge;
@@ -545,9 +670,31 @@ begin
       LQuery.ParamByName('updated_at').AsString := LCreated;
       LQuery.ParamByName('prev_hash').AsString := LPrevHash;
       LQuery.ParamByName('this_hash').AsString := LThisHash;
+      LUniqueConflict := False;
+    LConflictMsg := '';
+    try
       LQuery.ExecSQL;
+    except
+      on E: EDatabaseError do
+      begin
+        // 跨连接竞态：另一实例已插入同键 pending，partial unique index 拒绝。
+        if Pos('UNIQUE constraint failed', E.Message) = 0 then
+          raise;
+        LUniqueConflict := True;
+        LConflictMsg := E.Message;
+      end;
+    end;
     finally
       LQuery.Free;
+    end;
+
+    if LUniqueConflict then
+    begin
+      if FindPendingByKey(Result.ActionIntentId, Result.ParametersDigest,
+        LExisting) then
+        Exit(LExisting);
+      raise Exception.Create('pending dedup conflict unresolved: ' +
+        LConflictMsg);
     end;
 
     FLastChainHash := LThisHash;
