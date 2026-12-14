@@ -192,6 +192,35 @@ type
     FClockAccMs: Double;        // WP2 accumulated ms since the last live-clock resolve
     FClockIntervalMs: Double;
     FQueueIntervalMs: Double;
+    // WO-20261214-046 flicker fix: reusable off-screen back buffer (WP-1),
+    // window-region cache (WP-3) and dirty-flag repaint accounting (WP-2).
+    FBackBuffer: TBitmap;
+    FBackBufferW: Integer;
+    FBackBufferH: Integer;
+    FBackBufferResizeCount: Integer;
+    FLastRgnW: Integer;
+    FLastRgnH: Integer;
+    FLastRgnRadius: Integer;
+    FOwnsWindowRgn: Boolean;
+    FRgnCreateCount: Integer;
+    FRgnCacheHitCount: Integer;
+    FRepaintRequestCount: Integer;
+    FClockDirtyPending: Boolean;
+    FCountdownDirtyPending: Boolean;
+    FLastCountdownBarPx: Integer;
+    FQueueDirtyPending: Boolean;
+    // WO-046 WP-3 zero-flash ShowSplash: content revision + last-show snapshot.
+    FContentRevision: Integer;
+    FWidthDip: Single;
+    FHeightDip: Single;
+    FLastShowRevision: Integer;
+    FLastShowTitle: string;
+    FLastShowHighlight: string;
+    FLastShowDescription: string;
+    FLastShowWidthDip: Single;
+    FLastShowHeightDip: Single;
+    FLastShowLeft: Integer;
+    FLastShowTop: Integer;
 
     procedure ApplyOptionsInternal(const AOptions: THbSplashOptions);
     function EffectiveActions: TArray<THbSplashAction>;
@@ -216,6 +245,10 @@ type
     procedure TriggerUserHide;
     procedure TriggerActionAt(AIndex: Integer);
     procedure OnAnimTick(ADeltaMs: Double);
+    function EnsureBackBuffer(AWidth, AHeight: Integer): TCanvas;
+    procedure NoteRepaintRequest;
+    procedure ClearDirtyFlags;
+    function CountdownBarPxOf(AWidthPx: Integer): Integer;
     procedure AdvanceAnimState(ADeltaMs: Double);
     procedure OnThemeChanged(Sender: TObject);
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
@@ -259,8 +292,23 @@ type
     procedure PrepareLayoutForTest(const AOptions: THbSplashOptions);
     /// <summary>Advance spinner angle, progress phase, and countdown deterministically for offscreen testing.</summary>
     procedure AdvanceAnimationForTest(ADeltaMs: Double);
+    /// <summary>Step the real OnAnimTick dirty-flag path headlessly (WO-046):
+    /// bypasses the Visible gate only; production cadence still goes through
+    /// the animation scheduler subscription in OnAnimTick.</summary>
+    procedure TickForTest(ADeltaMs: Double);
     /// <summary>Deterministically step the multi-item queue (auto-advance + smooth cursor) for headless tests.</summary>
     procedure AdvanceQueueForTest(ADeltaMs: Double);
+    /// <summary>WO-046 flicker regression counters (read-only; no test-only backdoor —
+    /// same public-surface pattern as PrepareQueueForTest et al.).</summary>
+    function ContentRevisionForTest: Integer;
+    function RepaintRequestCountForTest: Integer;
+    function RegionCreateCountForTest: Integer;
+    function RegionCacheHitCountForTest: Integer;
+    function BackBufferSizeForTest: TSize;
+    function BackBufferObjectForTest: TObject;
+    function BackBufferResizeCountForTest: Integer;
+    procedure ResetFlickerCountersForTest;
+    procedure NoteRepaintRequestForTest;
     /// <summary>Simulate a left-button click at a client point (queues prev/next, open-main icon, dismiss, hide).</summary>
     procedure ClickAtPointForTest(AX, AY: Integer);
     /// <summary>Configure the multi-item scroll queue viewport for headless tests/screenshot hosts.</summary>
@@ -459,6 +507,30 @@ begin
   FQueueViewport := TRect.Empty;
   FTitleRowH := 0;
   FClockAccMs := 0.0;
+  FBackBuffer := nil;
+  FBackBufferW := 0;
+  FBackBufferH := 0;
+  FBackBufferResizeCount := 0;
+  FLastRgnW := 0;
+  FLastRgnH := 0;
+  FLastRgnRadius := -1;
+  FOwnsWindowRgn := False;
+  FRgnCreateCount := 0;
+  FRgnCacheHitCount := 0;
+  FRepaintRequestCount := 0;
+  FClockDirtyPending := False;
+  FCountdownDirtyPending := False;
+  FLastCountdownBarPx := -1;
+  FQueueDirtyPending := False;
+  FContentRevision := 0;
+  FLastShowRevision := -1;
+  FLastShowTitle := '';
+  FLastShowHighlight := '';
+  FLastShowDescription := '';
+  FLastShowWidthDip := 0.0;
+  FLastShowHeightDip := 0.0;
+  FLastShowLeft := 0;
+  FLastShowTop := 0;
 
   THbTheme.AddListener(OnThemeChanged);
 end;
@@ -466,6 +538,9 @@ end;
 destructor THbSplashForm.Destroy;
 begin
   StopAnim;
+  FreeAndNil(FBackBuffer);
+  FBackBufferW := 0;
+  FBackBufferH := 0;
   try
     THbTheme.RemoveListener(OnThemeChanged);
   except
@@ -492,6 +567,102 @@ begin
   else if (Application <> nil) and (Application.MainForm <> nil) and
           Application.MainForm.HandleAllocated then
     Params.WndParent := Application.MainForm.Handle;
+end;
+
+function THbSplashForm.EnsureBackBuffer(AWidth, AHeight: Integer): TCanvas;
+begin
+  // WO-20261214-046 WP-1: reuse the off-screen back buffer; only a client-size
+  // change (or first allocation) resizes it. Same-size repaints never rebuild.
+  Result := nil;
+  if (AWidth <= 0) or (AHeight <= 0) then
+    Exit;
+  if FBackBuffer = nil then
+  begin
+    FBackBuffer := TBitmap.Create;
+    FBackBuffer.PixelFormat := pf32bit;
+  end;
+  if (FBackBufferW <> AWidth) or (FBackBufferH <> AHeight) then
+  begin
+    FBackBuffer.Width := AWidth;
+    FBackBuffer.Height := AHeight;
+    FBackBufferW := AWidth;
+    FBackBufferH := AHeight;
+    Inc(FBackBufferResizeCount);
+  end;
+  Result := FBackBuffer.Canvas;
+end;
+
+procedure THbSplashForm.NoteRepaintRequest;
+begin
+  Inc(FRepaintRequestCount);
+  if HandleAllocated then
+    Invalidate;
+end;
+
+procedure THbSplashForm.ClearDirtyFlags;
+begin
+  FClockDirtyPending := False;
+  FCountdownDirtyPending := False;
+  FQueueDirtyPending := False;
+end;
+
+function THbSplashForm.CountdownBarPxOf(AWidthPx: Integer): Integer;
+begin
+  // WO-046 WP-2(d): the bottom countdown bar repaints only when its pixel
+  // width actually changes. Hover-paused remaining time never changes it.
+  Result := -1;
+  if (FCountdownTotalMs > 0.0) and (AWidthPx > 0) then
+    Result := Round(AWidthPx * EnsureRange(
+      Single(FCountdownRemainingMs / FCountdownTotalMs), 0.0, 1.0));
+end;
+
+function THbSplashForm.ContentRevisionForTest: Integer;
+begin
+  Result := FContentRevision;
+end;
+
+function THbSplashForm.RepaintRequestCountForTest: Integer;
+begin
+  Result := FRepaintRequestCount;
+end;
+
+function THbSplashForm.RegionCreateCountForTest: Integer;
+begin
+  Result := FRgnCreateCount;
+end;
+
+function THbSplashForm.RegionCacheHitCountForTest: Integer;
+begin
+  Result := FRgnCacheHitCount;
+end;
+
+function THbSplashForm.BackBufferSizeForTest: TSize;
+begin
+  Result.cx := FBackBufferW;
+  Result.cy := FBackBufferH;
+end;
+
+function THbSplashForm.BackBufferObjectForTest: TObject;
+begin
+  Result := FBackBuffer;
+end;
+
+function THbSplashForm.BackBufferResizeCountForTest: Integer;
+begin
+  Result := FBackBufferResizeCount;
+end;
+
+procedure THbSplashForm.ResetFlickerCountersForTest;
+begin
+  FRepaintRequestCount := 0;
+  FRgnCreateCount := 0;
+  FRgnCacheHitCount := 0;
+  FBackBufferResizeCount := 0;
+end;
+
+procedure THbSplashForm.NoteRepaintRequestForTest;
+begin
+  NoteRepaintRequest;
 end;
 
 procedure THbSplashForm.Notification(AComponent: TComponent; Operation: TOperation);
@@ -704,6 +875,8 @@ begin
   end
   else
     SetBounds(Left, Top, LW, LH);
+  FWidthDip := Width / Max(1.0, LScale);
+  FHeightDip := Height / Max(1.0, LScale);
 
   SetLength(FActionRects, Length(LEffActions));
   if Length(LEffActions) = 1 then
@@ -794,21 +967,50 @@ begin
   if not HandleAllocated then Exit;
   // Prefer native Win11 DWM rounded corners + shadow so the border stays crisp;
   // fall back to a Win32 rounded region on older Windows builds.
+  // WO-20261214-046 WP-3: cache (width, height, radius); skip HRGN rebuild +
+  // SetWindowRgn when nothing changed. DWM-branch state is part of the key:
+  // switching DWM -> fallback always clears FUsesDwmCorners first.
   if HbTrySetDwmRoundedCorners(Handle) then
   begin
-    if not FUsesDwmCorners then
+    // DWM owns the rounding, but the cached key must still match: a resize or a
+    // radius change must reset the fallback region bookkeeping so a later
+    // DWM -> fallback switch cannot reuse a stale (width, height, radius) hit.
+    if FUsesDwmCorners and (FLastRgnW = Width) and (FLastRgnH = Height) and
+       (FLastRgnRadius = ARadiusPx) then
+      Inc(FRgnCacheHitCount)
+    else
     begin
       SetWindowRgn(Handle, 0, True);
       FUsesDwmCorners := True;
+      FOwnsWindowRgn := False;
+      FLastRgnW := Width;
+      FLastRgnH := Height;
+      FLastRgnRadius := ARadiusPx;
     end;
   end
   else
   begin
     FUsesDwmCorners := False;
+    if (FLastRgnW = Width) and (FLastRgnH = Height) and
+       (FLastRgnRadius = ARadiusPx) and FOwnsWindowRgn then
+    begin
+      Inc(FRgnCacheHitCount);
+      Exit;
+    end;
     LRgn := CreateRoundRectRgn(0, 0, Width + 1, Height + 1, ARadiusPx * 2, ARadiusPx * 2);
+    Inc(FRgnCreateCount);
     if LRgn <> 0 then
     begin
-      if SetWindowRgn(Handle, LRgn, True) = 0 then
+      if SetWindowRgn(Handle, LRgn, True) <> 0 then
+      begin
+        // System now owns the HRGN (do not delete); previous one was released
+        // by the window when this region replaced it.
+        FOwnsWindowRgn := True;
+        FLastRgnW := Width;
+        FLastRgnH := Height;
+        FLastRgnRadius := ARadiusPx;
+      end
+      else
         DeleteObject(LRgn);
     end;
   end;
@@ -948,13 +1150,16 @@ begin
       if LNowText <> FLastClockText then
       begin
         FLastClockText := LNowText;
-        Invalidate;
+        // WO-046 WP-2(c): clock text changed => dirty (at most once per second).
+        FClockDirtyPending := True;
       end;
     end;
   end;
 end;
 
 procedure THbSplashForm.OnAnimTick(ADeltaMs: Double);
+var
+  LBarPx: Integer;
 begin
   // Hidden => clock stops refreshing and queue pauses (WO-022 WP2/WP3).
   if (not Visible) or ((not FShowProgress) and (FCountdownTotalMs <= 0.0) and
@@ -963,6 +1168,11 @@ begin
     StopAnim;
     Exit;
   end;
+  // WO-20261214-046 WP-2: dirty-flag repaint. Repaint only when something
+  // actually changed: (a) progress on, (b) queue slide in flight,
+  // (c) live-clock text changed, (d) countdown bar pixel width changed.
+  // The 3.5s queue-dwell period therefore does zero repaints.
+  ClearDirtyFlags;
   AdvanceAnimState(ADeltaMs);
   if (FCountdownTotalMs > 0.0) and (FCountdownRemainingMs <= 0.0) then
   begin
@@ -971,12 +1181,36 @@ begin
       FOnAutoClosed(Self);
     Exit;
   end;
-  Invalidate;
+  LBarPx := CountdownBarPxOf(ClientWidth);
+  if LBarPx <> FLastCountdownBarPx then
+  begin
+    FLastCountdownBarPx := LBarPx;
+    FCountdownDirtyPending := True;
+  end;
+  if FShowProgress or (FQueueTargetIndex >= 0) or FQueueDirtyPending or
+     FClockDirtyPending or FCountdownDirtyPending then
+    NoteRepaintRequest;
 end;
 
 procedure THbSplashForm.AdvanceAnimationForTest(ADeltaMs: Double);
 begin
   AdvanceAnimState(ADeltaMs);
+end;
+
+procedure THbSplashForm.TickForTest(ADeltaMs: Double);
+var
+  LWasVisible: Boolean;
+begin
+  // WO-046: headless tests never create a desktop window; borrow the tick
+  // path by treating the form as visible for this one call only.
+  LWasVisible := Visible;
+  if not LWasVisible then
+    Visible := True;
+  try
+    OnAnimTick(ADeltaMs);
+  finally
+    Visible := LWasVisible;
+  end;
 end;
 
 procedure THbSplashForm.TriggerUserHide;
@@ -1138,7 +1372,7 @@ begin
   if csDestroying in ComponentState then Exit;
   Color := AlphaColorToColor(THbTheme.Tokens.SurfaceAlt);
   if Visible then
-    Invalidate;
+    NoteRepaintRequest; // WO-046 WP-1: counted repaint via back buffer
 end;
 
 procedure THbSplashForm.WMEraseBkgnd(var Message: TWMEraseBkgnd);
@@ -1155,7 +1389,7 @@ procedure THbSplashForm.WMDpiChanged(var Message: TMessage);
 begin
   inherited;
   RecalcBoundsAndPosition(False);
-  Invalidate;
+  NoteRepaintRequest; // WO-046 WP-1: counted repaint via back buffer
 end;
 
 procedure THbSplashForm.WMNCHitTest(var Message: TWMNCHitTest);
@@ -1224,6 +1458,23 @@ procedure THbSplashForm.ApplyOptionsInternal(const AOptions: THbSplashOptions);
 var
   I, LCount: Integer;
 begin
+  // WO-046 WP-3: revision bumps ONLY when visually relevant content changes,
+  // so an identical re-show keeps FContentRevision = FLastShowRevision
+  // (skip path). Callback/owner swaps alone do not invalidate the surface.
+  if (AOptions.Title <> FTitle) or (AOptions.Highlight <> FHighlight) or
+     (AOptions.Description <> FDescription) or
+     (AOptions.Severity <> FSeverity) or
+     (AOptions.ShowProgress <> FShowProgress) or
+     (AOptions.ShowLiveClock <> FShowLiveClock) or
+     (AOptions.SizePreset <> FSizePreset) or
+     (AOptions.MinWidthDip <> FMinWidthDip) or
+     (AOptions.AutoCloseSec <> FAutoCloseSec) or
+     // MultiScroll has no state field of its own; a non-empty QueueItems
+     // payload is the only thing that changes the surface, so the length
+     // compare below covers it.
+     (Length(AOptions.Actions) <> Length(FActions)) or
+     (Length(AOptions.QueueItems) <> Length(FQueueItems)) then
+    Inc(FContentRevision);
   FTitle := AOptions.Title;
   FHighlight := AOptions.Highlight;
   FDescription := AOptions.Description;
@@ -1301,13 +1552,21 @@ begin
   FSpinnerAngleDeg := 0.0;
   HandleNeeded;
   RecalcBoundsAndPosition(True);
+  FLastCountdownBarPx := CountdownBarPxOf(ClientWidth);
 end;
 
 procedure THbSplashForm.ShowSplash(const AOptions: THbSplashOptions);
 var
   LOldOwner: TCustomForm;
   LExStyle: NativeInt;
+  LNewExStyle: NativeInt;
   LShowFlags: UINT;
+  LContentChanged: Boolean;
+  LBoundsChanged: Boolean;
+  LOldLeft: Integer;
+  LOldTop: Integer;
+  LOldWidth: Integer;
+  LOldHeight: Integer;
 begin
   LOldOwner := FOwnerForm;
   if (LOldOwner <> nil) and (LOldOwner <> AOptions.OwnerForm) then
@@ -1330,45 +1589,96 @@ begin
     RecreateWnd;
   HandleNeeded;
 
+  // WO-20261214-046 WP-3: already visible + identical content/bounds => skip
+  // SetWindowLongPtr/ShowWindow/RedrawWindow entirely (zero-flash refresh).
+  RecalcBoundsAndPosition(True);
+  LContentChanged :=
+    (FTitle <> FLastShowTitle) or (FHighlight <> FLastShowHighlight) or
+    (FDescription <> FLastShowDescription);
+  LBoundsChanged :=
+    (Abs(FWidthDip - FLastShowWidthDip) > 0.5) or
+    (Abs(FHeightDip - FLastShowHeightDip) > 0.5) or
+    (Left <> FLastShowLeft) or (Top <> FLastShowTop);
+  if Visible and HandleAllocated and (not LContentChanged) and (not LBoundsChanged) and
+     (FContentRevision = FLastShowRevision) then
+  begin
+    StartAnim;
+    Exit;
+  end;
+
   LExStyle := GetWindowLongPtr(Handle, GWL_EXSTYLE);
   if FAllowActivate then
-    LExStyle := LExStyle and not NativeInt(WS_EX_NOACTIVATE)
+    LNewExStyle := LExStyle and not NativeInt(WS_EX_NOACTIVATE)
   else
-    LExStyle := LExStyle or NativeInt(WS_EX_NOACTIVATE);
-  SetWindowLongPtr(Handle, GWL_EXSTYLE, LExStyle);
-
-  RecalcBoundsAndPosition(True);
+    LNewExStyle := LExStyle or NativeInt(WS_EX_NOACTIVATE);
+  if LNewExStyle <> LExStyle then
+    SetWindowLongPtr(Handle, GWL_EXSTYLE, LNewExStyle);
 
   LShowFlags := SWP_SHOWWINDOW;
   if not FAllowActivate then
     LShowFlags := LShowFlags or SWP_NOACTIVATE;
 
+  LOldLeft := Left;
+  LOldTop := Top;
+  LOldWidth := Width;
+  LOldHeight := Height;
   Visible := True;
   if not FAllowActivate then
     ShowWindow(Handle, SW_SHOWNOACTIVATE)
   else
     ShowWindow(Handle, SW_SHOW);
-  SetWindowPos(Handle, HWND_TOP, Left, Top, Width, Height, LShowFlags);
+  if (Left <> LOldLeft) or (Top <> LOldTop) or (Width <> LOldWidth) or
+     (Height <> LOldHeight) then
+    SetWindowPos(Handle, HWND_TOP, Left, Top, Width, Height, LShowFlags);
   StartAnim;
-  RedrawWindow(Handle, nil, 0, RDW_INVALIDATE or RDW_UPDATENOW);
+  if LContentChanged or LBoundsChanged then
+  begin
+    NoteRepaintRequest;
+    RedrawWindow(Handle, nil, 0, RDW_INVALIDATE or RDW_UPDATENOW);
+  end;
+  FLastShowTitle := FTitle;
+  FLastShowHighlight := FHighlight;
+  FLastShowDescription := FDescription;
+  FLastShowWidthDip := FWidthDip;
+  FLastShowHeightDip := FHeightDip;
+  FLastShowLeft := Left;
+  FLastShowTop := Top;
+  FLastShowRevision := FContentRevision;
+  FLastCountdownBarPx := CountdownBarPxOf(ClientWidth);
 end;
 
 procedure THbSplashForm.UpdateContent(const ATitle, AHighlight, ADescription: string);
+var
+  LChanged: Boolean;
 begin
-  if ATitle <> '' then
+  LChanged := False;
+  if (ATitle <> '') and (ATitle <> FTitle) then
+  begin
     FTitle := ATitle;
-  if AHighlight <> '' then
+    LChanged := True;
+  end;
+  if (AHighlight <> '') and (AHighlight <> FHighlight) then
+  begin
     FHighlight := AHighlight;
-  if ADescription <> '' then
+    LChanged := True;
+  end;
+  if (ADescription <> '') and (ADescription <> FDescription) then
+  begin
     FDescription := ADescription;
+    LChanged := True;
+  end;
+  if LChanged then
+    Inc(FContentRevision);
 
   if not FActiveSession then
     Exit;
   if FHiddenByUser or (not Visible) then
     Exit;
+  if not LChanged then
+    Exit; // WO-046 WP-3: identical refresh causes no repaint at all
 
   RecalcBoundsAndPosition(False);
-  Invalidate;
+  NoteRepaintRequest;
   Update;
 end;
 
@@ -1409,6 +1719,8 @@ var
   LBrush: TGPSolidBrush;
   LPen: TGPPen;
   LTextRect: TRect;
+  LDrawCanvas: TCanvas;
+  LBufCanvas: TCanvas;
   LDC: HDC;
   LFont, LOldFont: HFONT;
   LPrevBk: Integer;
@@ -1496,11 +1808,20 @@ begin
     LTrackBg := BlendAlphaColor(LTok.Surface, LTok.Border, 0.65);
   end;
 
-  Canvas.Brush.Style := bsSolid;
-  Canvas.Brush.Color := AlphaColorToColor(LTok.SurfaceAlt);
-  Canvas.FillRect(ClientRect);
+  // WO-20261214-046 WP-1: draw into the reusable back buffer, then submit with
+  // a single BitBlt. Falls back to the screen canvas when no buffer is
+  // available (zero-size client): zero intermediate flicker either way.
+  LBufCanvas := EnsureBackBuffer(ClientWidth, ClientHeight);
+  if LBufCanvas <> nil then
+    LDrawCanvas := LBufCanvas
+  else
+    LDrawCanvas := Canvas;
 
-  LScope := THbPaintScope.BeginPaint(Canvas, ClientRect);
+  LDrawCanvas.Brush.Style := bsSolid;
+  LDrawCanvas.Brush.Color := AlphaColorToColor(LTok.SurfaceAlt);
+  LDrawCanvas.FillRect(ClientRect);
+
+  LScope := THbPaintScope.BeginPaint(LDrawCanvas, ClientRect);
   try
     LScope.Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     LScope.Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
@@ -1801,7 +2122,7 @@ begin
   end;
 
   // 5. Crisp ClearType GDI text (Title / Action buttons / Highlight / Description)
-  LDC := Canvas.Handle;
+  LDC := LDrawCanvas.Handle;
   LPrevBk := SetBkMode(LDC, TRANSPARENT);
   try
     // WO-20261210-022 WP2: title text stops before the clock/open-main cluster.
@@ -1994,6 +2315,11 @@ begin
   finally
     SetBkMode(LDC, LPrevBk);
   end;
+
+  // WO-20261214-046 WP-1: submit the finished back buffer in one BitBlt.
+  if (LBufCanvas <> nil) and (FBackBuffer <> nil) then
+    BitBlt(Canvas.Handle, 0, 0, ClientWidth, ClientHeight,
+      FBackBuffer.Canvas.Handle, 0, 0, SRCCOPY);
 end;
 
 { THbSplash }
@@ -2018,11 +2344,11 @@ begin
   LOpts := AOptions;
   if TThread.CurrentThread.ThreadID <> MainThreadID then
   begin
-    TThread.ForceQueue(nil, TThreadProcedure(
+    TThread.ForceQueue(nil,
       procedure
       begin
         THbSplash.ShowOptions(LOpts);
-      end));
+      end);
     Exit;
   end;
   EnsureInstance.ShowSplash(LOpts);
@@ -2037,11 +2363,11 @@ begin
   LD := ADescription;
   if TThread.CurrentThread.ThreadID <> MainThreadID then
   begin
-    TThread.ForceQueue(nil, TThreadProcedure(
+    TThread.ForceQueue(nil,
       procedure
       begin
         THbSplash.Update(LT, LH, LD);
-      end));
+      end);
     Exit;
   end;
   if FInstance <> nil then
@@ -2062,11 +2388,11 @@ class procedure THbSplash.Dismiss;
 begin
   if TThread.CurrentThread.ThreadID <> MainThreadID then
   begin
-    TThread.ForceQueue(nil, TThreadProcedure(
+    TThread.ForceQueue(nil,
       procedure
       begin
         THbSplash.Dismiss;
-      end));
+      end);
     Exit;
   end;
   if FInstance <> nil then
@@ -2373,6 +2699,7 @@ end;
 procedure THbSplashForm.BeginQueueSlide(ATargetIndex: Integer; AToCursor: Double;
   ADirection: Integer);
 begin
+  FQueueDirtyPending := True; // WO-046 WP-2(b): slide transition => repaint
   { WP3: start the ~260ms roll. AToCursor is the virtual index the eased cursor
     travels to; wrap-around uses N (next) / -1 (previous) so the roll is always
     exactly one viewport step. }
@@ -2385,6 +2712,7 @@ end;
 
 procedure THbSplashForm.QueueArrive;
 begin
+  FQueueDirtyPending := True; // WO-046 WP-2(b): arrival frame => repaint
   FQueueCursor := FQueueTargetIndex;
   FQueueIndex := FQueueTargetIndex;
   FQueueTargetIndex := -1;
