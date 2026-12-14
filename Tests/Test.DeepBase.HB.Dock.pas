@@ -28,6 +28,7 @@ uses
   DeepBase.Persistence.HB.DisplayState.FileJson,
   DeepBase.HB.Tray.Types,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Floating,
   DeepBase.VCL.HB.PageControl,
   DeepBase.VCL.HB.Dock,
@@ -90,6 +91,11 @@ type
     procedure Test_Splash_QueueScroll_HoverPause_DismissAndHideAll;
     [Test]
     procedure Test_ToastStack_NineGridAnchor_SizeClockAndOpenMainDefaults;
+    // WO-20261214-046 / WO-20261215-047 WP-B dedicated coverage.
+    [Test]
+    procedure Test_Splash_BackBuffer_Reused_AndNeverTorn;
+    [Test]
+    procedure Test_ToastStack_UnchangedSlot_Skipped_And_NewToast_KeepsSiblingsStable;
   end;
 
   [TestFixture]
@@ -757,6 +763,124 @@ begin
   Assert.IsTrue(BottomSlots[2].Bottom < BottomSlots[1].Bottom, 'bottom row must grow upward');
   Assert.IsTrue(TopSlots[0].Top <= 64, 'top-anchored first slot hugs the top workarea margin');
   Assert.IsTrue(BottomSlots[0].Bottom >= 1040 - 64, 'bottom-anchored first slot hugs the bottom margin');
+end;
+
+procedure TTestHbToastAndSplashD4b.Test_Splash_BackBuffer_Reused_AndNeverTorn;
+var
+  Splash: THbSplashForm;
+  Opts: THbSplashOptions;
+  Bmp: TBitmap;
+  I: Integer;
+  FirstSize, LargeSize: TSize;
+  FirstBuf: TObject;
+begin
+  // WO-20261214-046 / WO-20261215-047 WP-B.1: backbuffer allocates once on first Paint,
+  // preserves exact TBitmap instance & dimensions across repeated repaints, and rebuilds
+  // only once when size changes.
+  THbTheme.Initialize;
+  Opts := THbSplashOptions.Create('绘制稳定性', '动画重绘', '后备缓冲复用');
+  Opts.Severity := ssInfo;
+  Opts.AutoCloseSec := 0;
+  Splash := THbSplashForm.CreateNew(nil);
+  Bmp := TBitmap.Create;
+  try
+    Bmp.PixelFormat := pf32bit;
+    Splash.PrepareLayoutForTest(Opts);
+    Bmp.SetSize(Splash.ClientWidth, Splash.ClientHeight);
+    Splash.PaintTo(Bmp.Canvas.Handle, 0, 0);
+
+    FirstSize := Splash.BackBufferSizeForTest;
+    FirstBuf := Splash.BackBufferObjectForTest;
+    Assert.IsNotNull(FirstBuf, 'backbuffer object must exist after first Paint');
+    Assert.IsFalse((FirstSize.cx <= 0) or (FirstSize.cy <= 0), 'backbuffer size must be positive after first Paint');
+    Assert.AreEqual(1, Splash.BackBufferResizeCountForTest, 'first Paint allocates backbuffer once');
+
+    Splash.ResetFlickerCountersForTest;
+    for I := 1 to 8 do
+    begin
+      Splash.PrepareLayoutForTest(Opts);
+      Splash.TickForTest(33.0);
+      Splash.PaintTo(Bmp.Canvas.Handle, 0, 0);
+    end;
+    Assert.AreSame(FirstBuf, Splash.BackBufferObjectForTest,
+      'same-size repaints must reuse exact same FBackBuffer TBitmap instance');
+    Assert.AreEqual(FirstSize, Splash.BackBufferSizeForTest,
+      'same-size repaints must not resize the backbuffer');
+    Assert.AreEqual(0, Splash.BackBufferResizeCountForTest,
+      'same-size repaints must trigger 0 backbuffer resizes');
+    Assert.AreEqual(0, Splash.RegionCreateCountForTest,
+      'steady-state repaints must not recreate HRGN');
+    Assert.IsTrue(Splash.RegionCacheHitCountForTest > 0,
+      'same-size layout calls must hit cached region');
+
+    // Resize once: backbuffer resizes exactly once while reusing container instance.
+    Opts.SizePreset := ssLarge;
+    Splash.PrepareLayoutForTest(Opts);
+    Bmp.SetSize(Splash.ClientWidth, Splash.ClientHeight);
+    Splash.PaintTo(Bmp.Canvas.Handle, 0, 0);
+    LargeSize := Splash.BackBufferSizeForTest;
+    Assert.AreNotEqual(FirstSize.cx, LargeSize.cx, 'ssLarge preset must enlarge backbuffer width');
+    Assert.AreEqual(1, Splash.BackBufferResizeCountForTest, 'size change must resize backbuffer exactly once');
+    Assert.AreSame(FirstBuf, Splash.BackBufferObjectForTest, 'FBackBuffer TBitmap instance stays reused across resize');
+  finally
+    Bmp.Free;
+    Splash.Free;
+  end;
+end;
+
+procedure TTestHbToastAndSplashD4b.Test_ToastStack_UnchangedSlot_Skipped_And_NewToast_KeepsSiblingsStable;
+var
+  Inst: THbToastStack;
+  CallsAfterFirst: Integer;
+  CallsAfterRepush: Integer;
+  CallsAfterSecond: Integer;
+  CallsAfterThird: Integer;
+  Slot0, Slot1, Slot2: THbSplashForm;
+begin
+  // WO-20261214-046 / WO-20261215-047 WP-B.2: an unchanged slot is skipped, and pushing a
+  // third toast while two are visible must not re-show the two existing slots.
+  THbTheme.Initialize;
+  Inst := THbToastStack.InstanceForTest;
+  try
+    THbToastStack.DismissAll;
+    Application.ProcessMessages;
+
+    THbToastStack.Push('Stable', '第一条第1次', ssInfo, 10, 'stable-1');
+    Application.ProcessMessages;
+    CallsAfterFirst := Inst.ShowSplashCallCountForTest;
+    Assert.IsTrue(CallsAfterFirst >= 1, 'first push must show a slot');
+
+    // Re-pushing an identical item coalesces (increments CoalescedCount once).
+    THbToastStack.Push('Stable', '第一条第1次', ssInfo, 10, 'stable-1');
+    Application.ProcessMessages;
+    CallsAfterRepush := Inst.ShowSplashCallCountForTest;
+
+    // Push 2nd distinct toast: slot 0 unchanged (skipped), slot 1 shown once.
+    THbToastStack.Push('Second', '第二条第1次', ssWarn, 10, 'stable-2');
+    Application.ProcessMessages;
+    CallsAfterSecond := Inst.ShowSplashCallCountForTest;
+    Assert.AreEqual(1, CallsAfterSecond - CallsAfterRepush,
+      'adding 2nd toast must skip slot 0 and call ShowSplash exactly once for slot 1');
+
+    // Push 3rd distinct toast with 2 already visible: slots 0 & 1 skipped, only slot 2 shown.
+    THbToastStack.Push('Third', '第三条第1次', ssInfo, 10, 'stable-3');
+    Application.ProcessMessages;
+    CallsAfterThird := Inst.ShowSplashCallCountForTest;
+    Assert.AreEqual(1, CallsAfterThird - CallsAfterSecond,
+      'adding 3rd toast while 2 are on screen must keep both siblings untouched (1 ShowSplash call)');
+
+    Slot0 := Inst.SlotFormForTest(0);
+    Slot1 := Inst.SlotFormForTest(1);
+    Slot2 := Inst.SlotFormForTest(2);
+    Assert.IsNotNull(Slot0);
+    Assert.IsNotNull(Slot1);
+    Assert.IsNotNull(Slot2);
+    Assert.IsTrue(Slot0.Visible and Slot1.Visible and Slot2.Visible,
+      'all 3 toast slots must remain visible after 3rd push');
+  finally
+    THbToastStack.DismissAll;
+    Application.ProcessMessages;
+  end;
 end;
 
 procedure TTestHbToastAndSplashD4b.Test_ToastStack_ComputeStackSlots_And_3RoundResourceReturn;

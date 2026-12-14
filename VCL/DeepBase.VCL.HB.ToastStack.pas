@@ -96,6 +96,25 @@ type
   /// VCL desktop toast stack host reusing THbSplashForm's zero-child-HWND painting
   /// and THbAnimationScheduler. Never steals focus (AllowActivate = False).
   /// </summary>
+  /// <summary>WO-046 WP-3: per-slot last-shown content snapshot. A slot whose
+  /// ToastId + content + anchor offset are all unchanged is skipped entirely
+  /// by SyncVisualStack, so one toast arriving/leaving never re-shows (and
+  /// therefore never flickers) the other visible slots.</summary>
+  THbToastSlotSnapshot = record
+    ToastId: string;
+    Title: string;
+    Message: string;
+    Severity: THbSplashSeverity;
+    CoalescedCount: Integer;
+    ActionCount: Integer;
+    DurationSec: Integer;
+    SizePreset: THbSplashSizePreset;
+    ShowLiveClock: Boolean;
+    Anchor: THbSplashAnchor;
+    OffsetDip: Single;
+    function Matches(const AItem: THbToastItem; AOffsetDip: Single): Boolean;
+  end;
+
   THbToastStack = class
   private
     class var FInstance: THbToastStack;
@@ -103,6 +122,8 @@ type
     FModel: THbToastStackModel;
     FForms: TObjectList<THbSplashForm>;
     FActiveIds: TList<string>;
+    FSlotSnapshots: TArray<THbToastSlotSnapshot>;
+    FShowSplashCallCount: Integer;
     procedure EnsureSlotCapacity;
     procedure SyncVisualStack;
     procedure OnSlotAutoClosed(Sender: TObject);
@@ -123,6 +144,11 @@ type
     class function ActiveWindowCount: Integer; static;
     class function ModelOrNil: THbToastStackModel; static;
     class procedure ReleaseInstance; static;
+    /// <summary>WO-046 WP-3 regression counters (read-only test surface).</summary>
+    class function InstanceForTest: THbToastStack; static;
+    function ShowSplashCallCountForTest: Integer;
+    function SlotFormForTest(AIndex: Integer): THbSplashForm;
+    procedure SyncVisualStackForTest;
   end;
 
 implementation
@@ -131,6 +157,24 @@ uses
   DeepBase.VCL.HB.Dialogs;
 
 { THbToastItem }
+
+{ THbToastSlotSnapshot }
+
+function THbToastSlotSnapshot.Matches(const AItem: THbToastItem; AOffsetDip: Single): Boolean;
+begin
+  Result :=
+    (SameText(ToastId, AItem.ToastId)) and
+    (Title = AItem.Title) and
+    (Message = AItem.Message) and
+    (Severity = AItem.Severity) and
+    (CoalescedCount = AItem.CoalescedCount) and
+    (ActionCount = Length(AItem.Actions)) and
+    (DurationSec = AItem.DurationSec) and
+    (SizePreset = AItem.SizePreset) and
+    (ShowLiveClock = AItem.ShowLiveClock) and
+    (Anchor = AItem.Anchor) and
+    (Abs(OffsetDip - AOffsetDip) < 0.5);
+end;
 
 class function THbToastItem.Create(const ATitle, AMessage: string;
   ASeverity: THbSplashSeverity; ADurationSec: Integer; const AGroupKey: string): THbToastItem;
@@ -433,6 +477,8 @@ begin
   FModel := THbToastStackModel.Create(HB_TOAST_MAX_VISIBLE, 1500);
   FForms := TObjectList<THbSplashForm>.Create(True);
   FActiveIds := TList<string>.Create;
+  SetLength(FSlotSnapshots, HB_TOAST_MAX_VISIBLE);
+  FShowSplashCallCount := 0;
 end;
 
 destructor THbToastStack.Destroy;
@@ -484,6 +530,19 @@ begin
   begin
     if I < Length(Items) then
     begin
+      // WO-046 WP-3: skip unchanged visible slots entirely (no Options
+      // rebuild, no ShowSplash). The OFFSET is part of the key: if a slot
+      // below/above changed, OffsetDip differs and the slot re-shows (moves)
+      // instead of falsely skipping. Skipped slots still advance OffsetDip
+      // by their CURRENT height so later slots keep correct stacking.
+      if FForms[I].Visible and FSlotSnapshots[I].Matches(Items[I], OffsetDip) then
+      begin
+        FormPPI := HbGetDpiForWindow(FForms[I].Handle);
+        if FormPPI <= 0 then
+          FormPPI := 96;
+        OffsetDip := OffsetDip + (FForms[I].Height / Max(1.0, FormPPI / 96.0)) + 10.0;
+        Continue;
+      end;
       FActiveIds[I] := Items[I].ToastId;
       HighlightText := THbToastStackModel.CoalescedSummaryText(Items[I].CoalescedCount);
       Opts := THbSplashOptions.Create(Items[I].Title, HighlightText, Items[I].Message, nil);
@@ -507,6 +566,19 @@ begin
 
       FForms[I].SetAnchorOffsetYDip(OffsetDip);
       FForms[I].ShowSplash(Opts);
+      Inc(FShowSplashCallCount);
+      // Record the just-shown snapshot AFTER a successful show.
+      FSlotSnapshots[I].ToastId := Items[I].ToastId;
+      FSlotSnapshots[I].Title := Items[I].Title;
+      FSlotSnapshots[I].Message := Items[I].Message;
+      FSlotSnapshots[I].Severity := Items[I].Severity;
+      FSlotSnapshots[I].CoalescedCount := Items[I].CoalescedCount;
+      FSlotSnapshots[I].ActionCount := Length(Items[I].Actions);
+      FSlotSnapshots[I].DurationSec := Items[I].DurationSec;
+      FSlotSnapshots[I].SizePreset := Items[I].SizePreset;
+      FSlotSnapshots[I].ShowLiveClock := Items[I].ShowLiveClock;
+      FSlotSnapshots[I].Anchor := Items[I].Anchor;
+      FSlotSnapshots[I].OffsetDip := OffsetDip;
       FormPPI := HbGetDpiForWindow(FForms[I].Handle);
       if FormPPI <= 0 then
       begin
@@ -525,6 +597,31 @@ begin
         FForms[I].DismissSplash;
     end;
   end;
+end;
+
+{ THbToastStack test surface (WO-046 WP-3) }
+
+function THbToastStack.ShowSplashCallCountForTest: Integer;
+begin
+  Result := FShowSplashCallCount;
+end;
+
+function THbToastStack.SlotFormForTest(AIndex: Integer): THbSplashForm;
+begin
+  if (AIndex >= 0) and (AIndex < FForms.Count) then
+    Result := FForms[AIndex]
+  else
+    Result := nil;
+end;
+
+procedure THbToastStack.SyncVisualStackForTest;
+begin
+  SyncVisualStack;
+end;
+
+class function THbToastStack.InstanceForTest: THbToastStack;
+begin
+  Result := EnsureInstance;
 end;
 
 procedure THbToastStack.OnSlotAutoClosed(Sender: TObject);
