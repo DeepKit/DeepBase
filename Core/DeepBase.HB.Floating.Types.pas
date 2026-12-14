@@ -65,9 +65,30 @@ type
   );
 
   /// <summary>
+  /// WP5 磁吸命中边集合（037 规格名 THbSnapEdges）：单屏工作区四边 + 主窗外缘。
+  /// 纯逻辑 set；ResolveDragRect 据此做诊断累加，不做第二套夹紧。
+  /// </summary>
+  THbSnapEdges = set of
+    (seWorkLeft, seWorkTop, seWorkRight, seWorkBottom,
+     seOwnerLeft, seOwnerTop, seOwnerRight, seOwnerBottom);
+
+
+  /// <summary>
+  /// WP5 多屏磁吸纯函数（037 命名 SnapRectToTargets，规格签名）：
+  /// 对工作区四边与主窗外边缘做实时磁吸对齐。阈值 AThresholdPx 已由调用方按真实
+  /// AOwnerRect 空矩形（Left=AOwnerRect.Right 且 Top=AOwnerRect.Bottom）跳过主窗项。
+  /// 结果须再经 THbMonitorGuardMath.ClampWindowToWorkarea 夹紧（不自造第二套夹紧）。
+  /// 纯逻辑、无 VCL 句柄依赖；支持负坐标左副屏与异构 DPI（像素阈值入参保证）。
+  /// </summary>
+  function SnapRectToTargets(const AProposed, AWorkarea, AOwnerRect: TRect;
+    AThresholdPx: Integer;
+    out ASnappedEdges: THbSnapEdges): TRect;
+
+  /// <summary>
   /// Extended Win32 behavior options for THbFloatingForm.
   /// Opacity is pinned to Win32 raw Alpha Byte [102..255] (default 255).
   /// </summary>
+type
   THbFloatingOptions = record
     Topmost: Boolean;
     Opacity: Byte;
@@ -75,6 +96,12 @@ type
     NoActivate: Boolean;
     Anchor: THbFloatingAnchor;
     AnchorOffsetDip: TPoint;
+    /// <summary>宿主绑定弹层模式（WP5 尾部追加）；True 时硬禁 fsStayOnTop/HWND_TOPMOST。</summary>
+    OwnerBoundPopup: Boolean;
+    /// <summary>按边吸附阈值（DIP，规格类型 Single，默认 12）；0=不吸附。算法见 SnapRectToTargets。</summary>
+    SnapThresholdDip: Single;
+    /// <summary>无边框自绘标题栏（WP5 尾部追加，默认 False）；True 时 BorderStyle=bsNone，走 WM_NCHITTEST 拖拽/缩放。</summary>
+    BorderlessChrome: Boolean;
 
     class function DefaultOptions: THbFloatingOptions; static;
     class function PercentToAlpha(APercent: Integer): Byte; static;
@@ -206,6 +233,9 @@ begin
   Result.NoActivate := False;
   Result.Anchor := faNone;
   Result.AnchorOffsetDip := Point(0, 0);
+  Result.OwnerBoundPopup := False;
+  Result.SnapThresholdDip := 12.0;
+  Result.BorderlessChrome := False;
 end;
 
 class function THbFloatingOptions.PercentToAlpha(APercent: Integer): Byte;
@@ -254,6 +284,114 @@ begin
   else
     Result := NormalCapacity;
 end;
+
+function SnapRectToTargets(const AProposed, AWorkarea, AOwnerRect: TRect;
+  AThresholdPx: Integer; out ASnappedEdges: THbSnapEdges): TRect;
+var
+  W, H: Integer;
+  Thresh: Integer;
+  OwnerEmpty: Boolean;
+  function Near(AValue, ATarget: Integer): Boolean;
+  begin
+    Result := Abs(AValue - ATarget) <= Thresh;
+  end;
+begin
+  Result := AProposed;
+  ASnappedEdges := [];
+  W := AProposed.Width;
+  H := AProposed.Height;
+  if W < 0 then W := 0;
+  if H < 0 then H := 0;
+  Thresh := Max(0, AThresholdPx);
+  OwnerEmpty := (AOwnerRect.Left >= AOwnerRect.Right) and
+    (AOwnerRect.Top >= AOwnerRect.Bottom);
+  if (AWorkarea.Width <= 0) or (AWorkarea.Height <= 0) then
+  begin
+    // 工作区为空：仅主窗外缘可磁吸（无第二夹紧，调用方仍须夹紧到真实工作区）。
+    if not OwnerEmpty then
+    begin
+      if Near(AProposed.Left, AOwnerRect.Right) then
+      begin
+        Result.Left := AOwnerRect.Right;
+        Result.Right := Result.Left + W;
+        Include(ASnappedEdges, seOwnerRight);
+      end
+      else if Near(AProposed.Right, AOwnerRect.Left) then
+      begin
+        Result.Right := AOwnerRect.Left;
+        Result.Left := Result.Right - W;
+        Include(ASnappedEdges, seOwnerLeft);
+      end;
+      if Near(AProposed.Top, AOwnerRect.Bottom) then
+      begin
+        Result.Top := AOwnerRect.Bottom;
+        Result.Bottom := Result.Top + H;
+        Include(ASnappedEdges, seOwnerBottom);
+      end
+      else if Near(AProposed.Bottom, AOwnerRect.Top) then
+      begin
+        Result.Bottom := AOwnerRect.Top;
+        Result.Top := Result.Bottom - H;
+        Include(ASnappedEdges, seOwnerTop);
+      end;
+    end;
+    Exit;
+  end;
+  // 工作区四边：窗口左边贴工作区左边、右边贴右边、上贴上、下贴下。
+  if Near(AProposed.Left, AWorkarea.Left) then
+  begin
+    Result.Left := AWorkarea.Left;
+    Result.Right := Result.Left + W;
+    Include(ASnappedEdges, seWorkLeft);
+  end
+  else if Near(AProposed.Right, AWorkarea.Right) then
+  begin
+    Result.Right := AWorkarea.Right;
+    Result.Left := Result.Right - W;
+    Include(ASnappedEdges, seWorkRight);
+  end;
+  if Near(AProposed.Top, AWorkarea.Top) then
+  begin
+    Result.Top := AWorkarea.Top;
+    Result.Bottom := Result.Top + H;
+    Include(ASnappedEdges, seWorkTop);
+  end
+  else if Near(AProposed.Bottom, AWorkarea.Bottom) then
+  begin
+    Result.Bottom := AWorkarea.Bottom;
+    Result.Top := Result.Bottom - H;
+    Include(ASnappedEdges, seWorkBottom);
+  end;
+  if not OwnerEmpty then
+  begin
+    // 主窗外边缘：窗口左边贴主窗右边、右边贴主窗左边、上贴主窗下边、下贴主窗上边。
+    if Near(AProposed.Left, AOwnerRect.Right) then
+    begin
+      Result.Left := AOwnerRect.Right;
+      Result.Right := Result.Left + W;
+      Include(ASnappedEdges, seOwnerRight);
+    end
+    else if Near(AProposed.Right, AOwnerRect.Left) then
+    begin
+      Result.Right := AOwnerRect.Left;
+      Result.Left := Result.Right - W;
+      Include(ASnappedEdges, seOwnerLeft);
+    end;
+    if Near(AProposed.Top, AOwnerRect.Bottom) then
+    begin
+      Result.Top := AOwnerRect.Bottom;
+      Result.Bottom := Result.Top + H;
+      Include(ASnappedEdges, seOwnerBottom);
+    end
+    else if Near(AProposed.Bottom, AOwnerRect.Top) then
+    begin
+      Result.Bottom := AOwnerRect.Top;
+      Result.Top := Result.Bottom - H;
+      Include(ASnappedEdges, seOwnerTop);
+    end;
+  end;
+end;
+
 
 { THbFloatingScopeRegistry }
 

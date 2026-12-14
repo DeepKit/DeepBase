@@ -16,11 +16,18 @@ interface
 
 uses
   Winapi.Windows,
+  Winapi.Messages,
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
   System.SysUtils,
   System.Classes,
   System.Types,
+  System.UITypes,
   System.Math,
   System.Generics.Collections,
+  Vcl.Controls,
+  Vcl.Graphics,
+  Vcl.ExtCtrls,
   Vcl.Forms,
   DeepBase.HB.Core,
   DeepBase.HB.Dock.Types,
@@ -93,12 +100,77 @@ type
   end;
 
   /// <summary>
+  /// WO-20261213-037 WP4: silent single-row capsule options pinned to the
+  /// owner-form top-center. Defaults via Create; zero-initialized records get
+  /// TopOffsetDip/MaxWidthDip normalized in Configure (14/560 DIP).
+  /// </summary>
+  THbSilentCapsuleOptions = record
+    OwnerForm: TCustomForm;
+    Text: string;
+    Severity: THbSplashSeverity;
+    Actions: TArray<THbSplashAction>;
+    AutoCloseSec: Integer;
+    TopOffsetDip: Single; // default 14.0
+    MaxWidthDip: Single; // default 560.0
+    class function Create(AOwnerForm: TCustomForm; const AText: string;
+      ASeverity: THbSplashSeverity = ssInfo; AAutoCloseSec: Integer = 0;
+      ATopOffsetDip: Single = 14.0; AMaxWidthDip: Single = 560.0): THbSilentCapsuleOptions; static;
+  end;
+
+  /// <summary>
+  /// WO-20261213-037 WP4: top-center silent capsule attached to an owner form.
+  /// Zero child HWND, WS_EX_NOACTIVATE + WS_EX_TOOLWINDOW, PopupMode pmExplicit
+  /// with PopupParent = OwnerForm, never HWND_TOPMOST. Follows owner moves via
+  /// a 50ms sync timer while visible; application-modal yield hides it.
+  /// Height 34-38 DIP per DPI (36 DIP nominal), single-row full-round capsule.
+  /// </summary>
+  THbSilentCapsule = class(TCustomForm)
+  private
+    FConfig: THbSilentCapsuleOptions;
+    FCapsuleId: string;
+    FOwnerForm: TCustomForm;
+    FSyncTimer: TTimer;
+    FSeveritiesDot: TAlphaColor;
+    FCloseRectPx: TRect;
+    FActionRectsPx: array of TRect;
+    FHiddenByYield: Boolean;
+    FDismissed: Boolean;
+    FOnActionClick: THbSplashActionEvent;
+    FOnClosed: TNotifyEvent;
+    procedure ApplyWindowStyles;
+    procedure Configure(const AOptions: THbSilentCapsuleOptions);
+    function SeverityColor(const ASeverity: THbSplashSeverity): TAlphaColor;
+    function EffectivePPI: Integer;
+    function RepositionTopCenter: Boolean;
+    function CapsuleWidthDip: Single;
+    procedure SyncTimerTick(Sender: TObject);
+    procedure DismissInternal;
+  protected
+    procedure CreateParams(var Params: TCreateParams); override;
+    procedure CreateWindowHandle(const Params: TCreateParams); override;
+    procedure Paint; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    procedure ShowCapsule(const AOptions: THbSilentCapsuleOptions);
+    procedure DismissCapsule;
+    procedure YieldForModal;
+    property CapsuleId: string read FCapsuleId;
+    property Config: THbSilentCapsuleOptions read FConfig;
+    property OnActionClick: THbSplashActionEvent read FOnActionClick write FOnActionClick;
+    property OnClosed: TNotifyEvent read FOnClosed write FOnClosed;
+  end;
+
+  /// <summary>
   /// VCL desktop toast stack host reusing THbSplashForm's zero-child-HWND painting
   /// and THbAnimationScheduler. Never steals focus (AllowActivate = False).
   /// </summary>
   THbToastStack = class
   private
     class var FInstance: THbToastStack;
+    class var FCapsules: TList<THbSilentCapsule>;
   private
     FModel: THbToastStackModel;
     FForms: TObjectList<THbSplashForm>;
@@ -122,13 +194,19 @@ type
     class procedure YieldForModal; static;
     class function ActiveWindowCount: Integer; static;
     class function ModelOrNil: THbToastStackModel; static;
+    class function CapsuleList: TList<THbSilentCapsule>; static;
+    class procedure PruneCapsules; static;
+    class function ShowOwnerCapsule(const AOptions: THbSilentCapsuleOptions): string; static;
+    class procedure DismissOwnerCapsule(AOwnerForm: TCustomForm); static;
+    class function CapsuleCount: Integer; static;
     class procedure ReleaseInstance; static;
   end;
 
 implementation
 
 uses
-  DeepBase.VCL.HB.Dialogs;
+  DeepBase.VCL.HB.Dialogs,
+  DeepBase.VCL.HB.Theme;
 
 { THbToastItem }
 
@@ -617,11 +695,25 @@ end;
 class procedure THbToastStack.YieldForModal;
 var
   I: Integer;
+  Caps: TList<THbSilentCapsule>;
 begin
-  if (FInstance = nil) or (TThread.CurrentThread.ThreadID <> MainThreadID) then
+  if TThread.CurrentThread.ThreadID <> MainThreadID then
     Exit;
-  for I := 0 to FInstance.FForms.Count - 1 do
-    FInstance.FForms[I].YieldForModal;
+  if FInstance <> nil then
+    for I := 0 to FInstance.FForms.Count - 1 do
+      FInstance.FForms[I].YieldForModal;
+  // WP4: silent capsules always yield to application-modal dialogs too.
+  if FCapsules <> nil then
+  begin
+    Caps := TList<THbSilentCapsule>.Create;
+    try
+      Caps.AddRange(FCapsules);
+      for I := 0 to Caps.Count - 1 do
+        Caps[I].YieldForModal;
+    finally
+      Caps.Free;
+    end;
+  end;
 end;
 
 class function THbToastStack.ActiveWindowCount: Integer;
@@ -647,6 +739,446 @@ end;
 class procedure THbToastStack.ReleaseInstance;
 begin
   FreeAndNil(FInstance);
+  if FCapsules <> nil then
+  begin
+    while FCapsules.Count > 0 do
+      FCapsules[0].Free;
+    FreeAndNil(FCapsules);
+  end;
+end;
+
+class function THbToastStack.CapsuleList: TList<THbSilentCapsule>;
+begin
+  if FCapsules = nil then
+    FCapsules := TList<THbSilentCapsule>.Create;
+  Result := FCapsules;
+end;
+
+class procedure THbToastStack.PruneCapsules;
+var
+  I: Integer;
+begin
+  if FCapsules = nil then
+    Exit;
+  for I := FCapsules.Count - 1 downto 0 do
+    if FCapsules[I] = nil then
+      FCapsules.Delete(I);
+end;
+
+class function THbToastStack.CapsuleCount: Integer;
+begin
+  PruneCapsules;
+  if FCapsules = nil then
+    Result := 0
+  else
+    Result := FCapsules.Count;
+end;
+
+class function THbToastStack.ShowOwnerCapsule(const AOptions: THbSilentCapsuleOptions): string;
+var
+  Capsule: THbSilentCapsule;
+begin
+  Result := '';
+  if (TThread.CurrentThread.ThreadID <> MainThreadID) or
+     (AOptions.OwnerForm = nil) or (not AOptions.OwnerForm.HandleAllocated) then
+    Exit;
+  CapsuleList;
+  PruneCapsules;
+  Capsule := THbSilentCapsule.Create(nil);
+  CapsuleList.Add(Capsule);
+  try
+    Capsule.ShowCapsule(AOptions);
+    Result := Capsule.CapsuleId;
+  except
+    CapsuleList.Remove(Capsule);
+    Capsule.Free;
+    raise;
+  end;
+end;
+
+class procedure THbToastStack.DismissOwnerCapsule(AOwnerForm: TCustomForm);
+var
+  I: Integer;
+  Caps: TList<THbSilentCapsule>;
+begin
+  if (FCapsules = nil) or (AOwnerForm = nil) then
+    Exit;
+  PruneCapsules;
+  Caps := TList<THbSilentCapsule>.Create;
+  try
+    Caps.AddRange(FCapsules);
+    for I := Caps.Count - 1 downto 0 do
+      if Caps[I].FOwnerForm = AOwnerForm then
+        Caps[I].DismissCapsule;
+  finally
+    Caps.Free;
+  end;
+end;
+
+{ THbSilentCapsuleOptions }
+
+class function THbSilentCapsuleOptions.Create(AOwnerForm: TCustomForm;
+  const AText: string; ASeverity: THbSplashSeverity; AAutoCloseSec: Integer;
+  ATopOffsetDip, AMaxWidthDip: Single): THbSilentCapsuleOptions;
+begin
+  Result := Default(THbSilentCapsuleOptions);
+  Result.OwnerForm := AOwnerForm;
+  Result.Text := AText;
+  Result.Severity := ASeverity;
+  Result.AutoCloseSec := Max(0, AAutoCloseSec);
+  Result.TopOffsetDip := ATopOffsetDip;
+  Result.MaxWidthDip := AMaxWidthDip;
+end;
+
+{ THbSilentCapsule }
+
+
+constructor THbSilentCapsule.Create(AOwner: TComponent);
+var
+  LId: string;
+begin
+  inherited CreateNew(AOwner);
+  BorderStyle := bsNone;
+  Caption := '';
+  Color := clNone;
+  DoubleBuffered := True;
+  KeyPreview := False;
+  Position := poDesigned;
+  PopupMode := pmExplicit;
+  PopupParent := nil;
+  FormStyle := fsNormal;
+  LId := 'capsule_' + IntToHex(GetTickCount64, 8) + '_' + IntToHex(Random(899999) + 100000, 6);
+  FCapsuleId := LId;
+  FSyncTimer := TTimer.Create(Self);
+  FSyncTimer.Enabled := False;
+  FSyncTimer.Interval := 50;
+  FSyncTimer.OnTimer := SyncTimerTick;
+end;
+
+destructor THbSilentCapsule.Destroy;
+begin
+  FSyncTimer.Enabled := False;
+  FDismissed := True;
+  if THbToastStack.FCapsules <> nil then
+    THbToastStack.FCapsules.Remove(Self);
+  if FOwnerForm <> nil then
+    THbToastStack.DismissOwnerCapsule(FOwnerForm);
+  inherited Destroy;
+end;
+
+procedure THbSilentCapsule.CreateParams(var Params: TCreateParams);
+begin
+  inherited CreateParams(Params);
+  Params.ExStyle := Params.ExStyle or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW;
+  Params.Style := (Params.Style and not WS_POPUP) or WS_POPUP;
+  Params.WinClassName := 'HB_SilentCapsuleWnd';
+end;
+
+procedure THbSilentCapsule.CreateWindowHandle(const Params: TCreateParams);
+begin
+  inherited CreateWindowHandle(Params);
+  ApplyWindowStyles;
+end;
+
+procedure THbSilentCapsule.ApplyWindowStyles;
+var
+  LExStyle: LongInt;
+begin
+  if not HandleAllocated then
+    Exit;
+  LExStyle := GetWindowLong(Handle, GWL_EXSTYLE) or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW;
+  LExStyle := LExStyle and not WS_EX_TOPMOST;
+  SetWindowLong(Handle, GWL_EXSTYLE, LExStyle);
+end;
+
+function THbSilentCapsule.SeverityColor(const ASeverity: THbSplashSeverity): TAlphaColor;
+var
+  LTokens: THbTokens;
+begin
+  LTokens := THbTokens.DefaultWarmGold;
+  case ASeverity of
+    ssSuccess: Result := LTokens.Success;
+    ssWarn: Result := LTokens.Warning;
+    ssDanger: Result := LTokens.Danger;
+  else
+    Result := LTokens.Info;
+  end;
+end;
+
+function THbSilentCapsule.EffectivePPI: Integer;
+begin
+  Result := 96;
+  if (FOwnerForm <> nil) and FOwnerForm.HandleAllocated then
+    Result := HbGetDpiForWindow(FOwnerForm.Handle);
+  if Result <= 0 then
+    Result := 96;
+
+  if HandleAllocated then
+    Result := HbGetDpiForWindow(Handle);
+  if Result <= 0 then
+    Result := 96;
+end;
+
+procedure THbSilentCapsule.Configure(const AOptions: THbSilentCapsuleOptions);
+begin
+  FConfig := AOptions;
+  FOwnerForm := AOptions.OwnerForm;
+  if FConfig.TopOffsetDip <= 0 then
+    FConfig.TopOffsetDip := 14.0;
+  if FConfig.MaxWidthDip <= 0 then
+    FConfig.MaxWidthDip := 560.0;
+  if FConfig.AutoCloseSec < 0 then
+    FConfig.AutoCloseSec := 0;
+  FSeveritiesDot := SeverityColor(FConfig.Severity);
+  PopupMode := pmExplicit;
+  PopupParent := FOwnerForm;
+end;
+
+function THbSilentCapsule.CapsuleWidthDip: Single;
+var
+  LTextW: Integer;
+  LPpi: Integer;
+  LScale: Single;
+  LDC: HDC;
+  LFont: HFONT;
+  LOldFont: HFONT;
+  LMetric: TSize;
+begin
+  LPpi := EffectivePPI;
+  LScale := LPpi / 96.0;
+  LDC := GetDC(0);
+  try
+    LFont := CreateFontW(-Max(1, Round(13.0 * LScale)), 0, 0, 0, FW_NORMAL,
+      0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+      CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE,
+      PChar(THbTokens.DefaultWarmGold.FontFamily));
+    LOldFont := SelectObject(LDC, LFont);
+    try
+      LMetric.cx := 0;
+      LMetric.cy := 0;
+      GetTextExtentPoint32W(LDC, PChar(FConfig.Text), Length(FConfig.Text), LMetric);
+      LTextW := LMetric.cx;
+    finally
+      SelectObject(LDC, LOldFont);
+      DeleteObject(LFont);
+    end;
+  finally
+    ReleaseDC(0, LDC);
+  end;
+  Result := Max(120.0, (LTextW / LScale) + (20.0 * 2) + 12.0 + (Length(FConfig.Actions) * 72.0) + 36.0);
+  Result := Min(Result, Max(180.0, FConfig.MaxWidthDip));
+end;
+
+function THbSilentCapsule.RepositionTopCenter: Boolean;
+var
+  LOwnerRect: TRect;
+  LPpi: Integer;
+  LScale: Single;
+  LWpx, LHpx, LX, LY: Integer;
+begin
+  Result := False;
+  if (FOwnerForm = nil) or (not FOwnerForm.HandleAllocated) or
+     (not FOwnerForm.Visible) then
+    Exit;
+  ApplyWindowStyles;
+  LPpi := EffectivePPI;
+  LScale := LPpi / 96.0;
+  LWpx := Max(1, Round(CapsuleWidthDip * LScale));
+  LHpx := Max(1, Round(36.0 * LScale));
+  Width := LWpx;
+  Height := LHpx;
+  GetWindowRect(FOwnerForm.Handle, LOwnerRect);
+  LX := LOwnerRect.Left + ((LOwnerRect.Right - LOwnerRect.Left) - LWpx) div 2;
+  LY := LOwnerRect.Top + Round(FConfig.TopOffsetDip * LScale);
+  if HandleAllocated and ((Left <> LX) or (Top <> LY) or (Width <> LWpx) or (Height <> LHpx)) then
+    SetWindowPos(Handle, HWND_TOP, LX, LY, LWpx, LHpx, SWP_NOACTIVATE or SWP_SHOWWINDOW);
+  Left := LX;
+  Top := LY;
+  Result := True;
+end;
+
+procedure THbSilentCapsule.ShowCapsule(const AOptions: THbSilentCapsuleOptions);
+begin
+  Configure(AOptions);
+  FDismissed := False;
+  FHiddenByYield := False;
+  if not RepositionTopCenter then
+    Exit;
+  ApplyWindowStyles;
+  ShowWindow(Handle, SW_SHOWNOACTIVATE);
+  Visible := True;
+  FSyncTimer.Enabled := True;
+  FSyncTimer.Interval := 50;
+end;
+
+procedure THbSilentCapsule.SyncTimerTick(Sender: TObject);
+var
+  LOwnerVisible: Boolean;
+begin
+  if (FOwnerForm = nil) or FDismissed then
+    Exit;
+  LOwnerVisible := FOwnerForm.Visible and FOwnerForm.HandleAllocated;
+  if not LOwnerVisible then
+  begin
+    if Visible and not FHiddenByYield then
+      Hide;
+    Exit;
+  end;
+  if FHiddenByYield then
+    Exit;
+  RepositionTopCenter;
+end;
+
+procedure THbSilentCapsule.DismissInternal;
+begin
+  FSyncTimer.Enabled := False;
+  FDismissed := True;
+  FHiddenByYield := False;
+  if Visible then
+    Hide;
+end;
+
+procedure THbSilentCapsule.DismissCapsule;
+begin
+  DismissInternal;
+  if Assigned(FOnClosed) then
+    FOnClosed(Self);
+  if (THbToastStack.FCapsules <> nil) then
+    THbToastStack.FCapsules.Remove(Self);
+  Free;
+end;
+
+procedure THbSilentCapsule.YieldForModal;
+begin
+  if FDismissed or not Visible then
+    Exit;
+  FSyncTimer.Enabled := False;
+  FHiddenByYield := True;
+  Hide;
+end;
+
+procedure THbSilentCapsule.WMEraseBkgnd(var Message: TWMEraseBkgnd);
+begin
+  Message.Result := 1;
+end;
+
+procedure THbSilentCapsule.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  I: Integer;
+  LAct: THbSplashAction;
+begin
+  inherited MouseDown(Button, Shift, X, Y);
+  if Button <> mbLeft then
+    Exit;
+  if PtInRect(FCloseRectPx, Point(X, Y)) then
+  begin
+    DismissCapsule;
+    Exit;
+  end;
+  for I := 0 to Length(FActionRectsPx) - 1 do
+    if PtInRect(FActionRectsPx[I], Point(X, Y)) then
+    begin
+      LAct := FConfig.Actions[I];
+      if Assigned(LAct.OnClick) then
+        LAct.OnClick(Self);
+      if Assigned(FOnActionClick) then
+        FOnActionClick(Self, LAct.ActionId);
+      if LAct.CloseOnClick then
+        DismissCapsule;
+      Exit;
+    end;
+end;
+
+procedure THbSilentCapsule.Paint;
+var
+  LTokens: THbTokens;
+  LPpi: Integer;
+  LScale: Single;
+  LScope: THbPaintScope;
+  LCardR: TGPRectF;
+  LRadius: Single;
+  LPen: TGPPen;
+  LBrush: TGPSolidBrush;
+  LPath: TGPGraphicsPath;
+  LDotR: TGPRectF;
+  LTextRect: TRect;
+  LI: Integer;
+  LDC: HDC;
+  LFont: HFONT;
+  LOldFont: HFONT;
+  LPrevBk: Integer;
+begin
+  LTokens := THbTokens.DefaultWarmGold;
+  LPpi := EffectivePPI;
+  LScale := LPpi / 96.0;
+  LScope := THbPaintScope.BeginPaint(Canvas, Canvas.ClipRect);
+  try
+    LCardR.X := 0.5;
+    LCardR.Y := 0.5;
+    LCardR.Width := ClientWidth - 1.0;
+    LCardR.Height := ClientHeight - 1.0;
+    LRadius := ClientHeight / 2.0;
+    LBrush := THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(LTokens.Surface, 242));
+    LPen := THbGdiPlusScratchpad.Pen(HbColorToARGB(LTokens.Border), Max(1.0, LScale));
+    try
+      LPath := HbCreateRoundRectPath(LCardR, LRadius);
+      try
+        LScope.Graphics.FillPath(LBrush, LPath);
+        LScope.Graphics.DrawPath(LPen, LPath);
+      finally
+        LPath.Free;
+      end;
+      LDotR.X := 16.0 * LScale;
+      LDotR.Y := (ClientHeight - 10.0 * LScale) / 2.0;
+      LDotR.Width := 10.0 * LScale;
+      LDotR.Height := 10.0 * LScale;
+      LBrush.SetColor(HbColorToARGB(FSeveritiesDot));
+      LScope.Graphics.FillEllipse(LBrush, LDotR);
+
+      LDC := Canvas.Handle;
+      LPrevBk := SetBkMode(LDC, TRANSPARENT);
+      try
+        SetBkColor(LDC, ColorToRGB(clNone));
+        LFont := CreateFontW(-Max(1, Round(13.0 * LScale)), 0, 0, 0, FW_NORMAL,
+          0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+          CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE,
+          PChar(LTokens.FontFamily));
+        LOldFont := SelectObject(LDC, LFont);
+        try
+          SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LTokens.Ink)));
+          LTextRect := Rect(Round(34.0 * LScale), 0,
+            Max(Round(34.0 * LScale), ClientWidth - Round((36.0 * Length(FConfig.Actions) + 52.0) * LScale)),
+            ClientHeight);
+          DrawTextW(LDC, PChar(FConfig.Text), -1, LTextRect,
+            DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS);
+          SetLength(FActionRectsPx, Length(FConfig.Actions));
+          for LI := 0 to Length(FConfig.Actions) - 1 do
+          begin
+            FActionRectsPx[LI] := Rect(ClientWidth - Round((36.0 * (Length(FConfig.Actions) - LI) + 36.0) * LScale), Round(6.0 * LScale),
+              ClientWidth - Round((36.0 * (Length(FConfig.Actions) - LI - 1) + 36.0) * LScale), ClientHeight - Round(6.0 * LScale));
+            SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LTokens.Primary)));
+            DrawTextW(LDC, PChar(FConfig.Actions[LI].Caption), -1, FActionRectsPx[LI],
+              DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS);
+          end;
+          FCloseRectPx := Rect(ClientWidth - Round(36.0 * LScale), Round(4.0 * LScale),
+            ClientWidth - Round(8.0 * LScale), ClientHeight - Round(4.0 * LScale));
+          SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LTokens.InkMuted)));
+          DrawTextW(LDC, '×', 1, FCloseRectPx, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+        finally
+          SelectObject(LDC, LOldFont);
+          DeleteObject(LFont);
+        end;
+      finally
+        SetBkMode(LDC, LPrevBk);
+      end;
+    finally
+      { LBrush/LPen 借自 THbGdiPlusScratchpad 共享单例（RenderInfra），
+        调用方不得 Free；LPath 为本函数新建，由上方 LPath.Free 释放。
+        此前误 Free 共享单例导致全进程 0xC0000374 堆损坏间歇崩溃。 }
+    end;
+  finally
+    LScope.EndPaint;
+  end;
 end;
 
 initialization

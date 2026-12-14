@@ -151,6 +151,7 @@ contains
   DeepBase.HB.DataState.Types in 'Core\DeepBase.HB.DataState.Types.pas',
   DeepBase.HB.Floating.Types in 'Core\DeepBase.HB.Floating.Types.pas',
   DeepBase.HB.Layout.Types in 'Core\DeepBase.HB.Layout.Types.pas',
+  DeepBase.HB.Filmstrip.Types in 'Core\DeepBase.HB.Filmstrip.Types.pas',
   DeepBase.HB.SectionHost.Types in 'Core\DeepBase.HB.SectionHost.Types.pas',
   DeepBase.HB.Selection.Types in 'Core\DeepBase.HB.Selection.Types.pas',
   DeepBase.HB.State.Storage in 'Core\DeepBase.HB.State.Storage.pas',

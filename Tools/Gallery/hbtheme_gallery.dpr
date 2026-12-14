@@ -25,7 +25,10 @@ uses
   DeepBase.VCL.HB.Gate in '..\..\VCL\DeepBase.VCL.HB.Gate.pas',
   DeepBase.VCL.HB.AI in '..\..\VCL\DeepBase.VCL.HB.AI.pas',
   DeepBase.VCL.HB.Terminal in '..\..\VCL\DeepBase.VCL.HB.Terminal.pas',
-  DeepBase.VCL.HB.Voice in '..\..\VCL\DeepBase.VCL.HB.Voice.pas';
+  DeepBase.VCL.HB.Voice in '..\..\VCL\DeepBase.VCL.HB.Voice.pas',
+  DeepBase.VCL.HB.ResponsiveHost in '..\..\VCL\DeepBase.VCL.HB.ResponsiveHost.pas',
+  DeepBase.VCL.HB.Filmstrip in '..\..\VCL\DeepBase.VCL.HB.Filmstrip.pas',
+  DeepBase.VCL.HB.Floating in '..\..\VCL\DeepBase.VCL.HB.Floating.pas';
 
 procedure EnablePerMonitorV2Dpi;
 type

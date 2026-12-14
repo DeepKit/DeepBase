@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   DeepBase.HB.Dock.Types - Docking, Monitor Guard & Panel Content Contracts
 
   Version: 2.0 (Delphi 13.1 on Win64 / Cross-Platform RTL)
@@ -437,6 +437,7 @@ begin
   Result.HeightDip := Max(28.0, AWindowRect.Height / Scale);
   Result.SavedDPI := DPI;
 end;
+
 
 class function THbMonitorGuardMath.ResolveRelativePlacement(const APlacement: THbMonitorPlacement;
   const AMonitors: TArray<THbMonitorWorkareaInfo>; AMaxWorkareaRatio: Single): TRect;

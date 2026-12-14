@@ -127,6 +127,8 @@ contains
   DeepBase.VCL.HB.AI in 'VCL\DeepBase.VCL.HB.AI.pas',
   DeepBase.VCL.HB.Accessibility in 'VCL\DeepBase.VCL.HB.Accessibility.pas',
   DeepBase.VCL.HB.Floating in 'VCL\DeepBase.VCL.HB.Floating.pas',
+  DeepBase.VCL.HB.Filmstrip in 'VCL\DeepBase.VCL.HB.Filmstrip.pas',
+  DeepBase.VCL.HB.ResponsiveHost in 'VCL\DeepBase.VCL.HB.ResponsiveHost.pas',
   DeepBase.VCL.HB.PageHost in 'VCL\DeepBase.VCL.HB.PageHost.pas',
   DeepBase.VCL.HB.SectionHost in 'VCL\DeepBase.VCL.HB.SectionHost.pas',
   DeepBase.VCL.HB.Splitter in 'VCL\DeepBase.VCL.HB.Splitter.pas',
