@@ -76,6 +76,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
 
     function AddItem(const AItem: THbStatusStripItem; ACustomControl: TControl = nil): Integer;
     function UpdateItemCaption(const AItemId, ACaption: string): Boolean;
@@ -398,6 +399,13 @@ begin
   FOverflowMenu.OnItemExecute := HandleOverflowItemExecute;
   LPt := ClientToScreen(Point(FLayout.OverflowButtonRect.Left, Height));
   FOverflowMenu.Popup(LPt.X, LPt.Y);
+end;
+
+procedure THbStatusStrip.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  inherited SetBounds(ALeft, ATop, AWidth, AHeight);
+  if Assigned(FItems) then
+    RecalcLayout;
 end;
 
 procedure THbStatusStrip.Resize;

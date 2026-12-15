@@ -72,6 +72,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
 
     procedure SetSegments(const ASegments: TArray<THbBreadcrumbSegment>);
     function AddSegment(const ASegment: THbBreadcrumbSegment): Integer;
@@ -322,6 +323,13 @@ begin
       end;
     end;
   end;
+end;
+
+procedure THbBreadcrumbBar.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  inherited SetBounds(ALeft, ATop, AWidth, AHeight);
+  if Assigned(FSegments) then
+    RecalcLayout;
 end;
 
 procedure THbBreadcrumbBar.Resize;
