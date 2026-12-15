@@ -131,6 +131,7 @@ contains
   DeepBase.VCL.HB.SectionHost in 'VCL\DeepBase.VCL.HB.SectionHost.pas',
   DeepBase.VCL.HB.Splitter in 'VCL\DeepBase.VCL.HB.Splitter.pas',
   DeepBase.VCL.HB.Fonts in 'VCL\DeepBase.VCL.HB.Fonts.pas',
+  DeepBase.VCL.HB.WebViewHost in 'VCL\DeepBase.VCL.HB.WebViewHost.pas',
   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
 
 end.

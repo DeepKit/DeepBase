@@ -160,6 +160,7 @@ contains
   DeepBase.HB.FourSelf.Metrics in 'Core\DeepBase.HB.FourSelf.Metrics.pas',
   DeepBase.HB.FourSelf.Evolution in 'Core\DeepBase.HB.FourSelf.Evolution.pas',
   DeepBase.HB.FourSelf.Scoring in 'Core\DeepBase.HB.FourSelf.Scoring.pas',
-  DeepBase.EHAI.Types in 'Core\DeepBase.EHAI.Types.pas';
+  DeepBase.EHAI.Types in 'Core\DeepBase.EHAI.Types.pas',
+  DeepBase.HB.WebView.Types in 'Core\DeepBase.HB.WebView.Types.pas';
 
 end.
