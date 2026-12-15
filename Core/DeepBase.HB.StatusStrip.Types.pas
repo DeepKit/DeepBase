@@ -132,7 +132,7 @@ var
   LPadX, LGap, LOverflowW, LAvailW: Integer;
   LOverflowed: TArray<Boolean>;
   LWidths: TArray<Integer>;
-  I, N, LTotalW, LLeftW, LCenterW, LRightW: Integer;
+  I, N, LTotalW, LCenterW, LRightW: Integer;
   LCandidates: TList<Integer>;
   LOverflowList: TList<string>;
   LCurX, LCenterStart, LRightStart, LItemTop, LItemH: Integer;
@@ -223,12 +223,11 @@ begin
         Max(LPadX, LAvailW - LPadX - LOverflowW), LItemTop,
         Max(LPadX + LOverflowW, LAvailW - LPadX), LItemTop + LItemH);
 
-    LLeftW := 0; LCenterW := 0; LRightW := 0;
+    LCenterW := 0; LRightW := 0;
     for I := 0 to N - 1 do
     begin
       if (not AItems[I].Visible) or LOverflowed[I] then Continue;
       case AItems[I].Slot of
-        ssLeft: Inc(LLeftW, LWidths[I] + LGap);
         ssCenter: Inc(LCenterW, LWidths[I] + LGap);
         ssRight: Inc(LRightW, LWidths[I] + LGap);
       end;
