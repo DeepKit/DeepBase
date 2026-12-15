@@ -136,6 +136,7 @@ contains
   DeepBase.VCL.HB.Menu in 'VCL\DeepBase.VCL.HB.Menu.pas',
   DeepBase.VCL.HB.StatusStrip in 'VCL\DeepBase.VCL.HB.StatusStrip.pas',
   DeepBase.VCL.HB.Breadcrumb in 'VCL\DeepBase.VCL.HB.Breadcrumb.pas',
+  DeepBase.VCL.HB.Drawer in 'VCL\DeepBase.VCL.HB.Drawer.pas',
   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
 
 end.
