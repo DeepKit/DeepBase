@@ -97,7 +97,15 @@ $KnownDebtRequires = @{
 
 $KnownDebtProjectReferences = $KnownDebtRequires.Clone()
 
-$KnownFireDacOutsidePersistence = @() | ForEach-Object { $_.ToLowerInvariant() }
+# WO-20261215-DA-001 (甲): Desktop.Actor.ProfileStore opens an arbitrary local
+# .dbguipack SQLite file (path is input, not a configured PG profile).
+# Persistence.DB.Factory is PG-profile centric (CreateConnectionFromProfile /
+# CreateLocalUnopenedConnection resolve named local/shared profiles), so it
+# cannot express this store; debt registered here until a generic local-file
+# adapter exists in Persistence (separate WP).
+$KnownFireDacOutsidePersistence = @(
+    'Features\DeepBase.Desktop.Actor.ProfileStore.pas'
+) | ForEach-Object { $_.ToLowerInvariant() }
 
 $RuntimePackages = @(
     'DeepBaseCore.dpk',
