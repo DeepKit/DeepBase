@@ -166,6 +166,7 @@ contains
   DeepBase.HB.Menu.Types in 'Core\DeepBase.HB.Menu.Types.pas',
   DeepBase.HB.StatusStrip.Types in 'Core\DeepBase.HB.StatusStrip.Types.pas',
   DeepBase.HB.Breadcrumb.Types in 'Core\DeepBase.HB.Breadcrumb.Types.pas',
-  DeepBase.HB.Drawer.Types in 'Core\DeepBase.HB.Drawer.Types.pas';
+  DeepBase.HB.Drawer.Types in 'Core\DeepBase.HB.Drawer.Types.pas',
+  DeepBase.HB.Timeline.Types in 'Core\DeepBase.HB.Timeline.Types.pas';
 
 end.
