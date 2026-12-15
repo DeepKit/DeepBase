@@ -76,6 +76,7 @@ type
     function GetForegroundWindowHandle: HWND;
     function IsProcessRunning(const ProcName: string): Boolean;
     function GetProcessID(const ProcName: string): DWORD;
+    class function GetProcessNameByPID(APid: DWORD): string; static;
     procedure AddWatchTarget(const ProcName: string; const ExpectedPath: string = '');
     procedure RemoveWatchTarget(const ProcName: string);
     function RegisterWindowCallback(const Callback: TWindowChangeCallback): Integer;
@@ -101,7 +102,7 @@ function UnhookWinEvent(hWinEventHook: HWINEVENTHOOK): BOOL; stdcall;
 
 function QueryFullProcessImageName(hProcess: THandle; dwFlags: DWORD;
   lpExeName: PChar; var lpdwSize: DWORD): BOOL; stdcall;
-  external 'kernel32.dll' name 'QueryFullProcessImageNameA';
+  external 'kernel32.dll' name 'QueryFullProcessImageNameW';
 
 constructor TWindowMonitor.Create;
 begin
@@ -413,28 +414,43 @@ begin
   end;
 end;
 
-function TWindowMonitor.GetProcessNameFromHWND(hwnd: HWND): string;
+class function TWindowMonitor.GetProcessNameByPID(APid: DWORD): string;
+var
+  LHProcess: THandle;
+  LLen: DWORD;
 begin
-  var PID: DWORD;
-  GetWindowThreadProcessId(hwnd, PID);
-  if PID = 0 then Exit('');
+  Result := '';
+  if APid = 0 then
+    Exit;
 
-  var hProcess := OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, PID);
-  if hProcess = 0 then Exit('');
+  LHProcess := OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, APid);
+  if LHProcess = 0 then
+    Exit;
 
   try
     SetLength(Result, MAX_PATH);
-    var Len: DWORD := MAX_PATH;
-    if QueryFullProcessImageName(hProcess, 0, PChar(Result), Len) then
+    LLen := MAX_PATH;
+    if QueryFullProcessImageName(LHProcess, 0, PChar(Result), LLen) then
     begin
-      SetLength(Result, Len);
+      SetLength(Result, LLen);
       Result := ExtractFileName(Result);
     end
     else
       Result := '';
   finally
-    CloseHandle(hProcess);
+    CloseHandle(LHProcess);
   end;
+end;
+
+function TWindowMonitor.GetProcessNameFromHWND(hwnd: HWND): string;
+var
+  LPID: DWORD;
+begin
+  if hwnd = 0 then
+    Exit('');
+  LPID := 0;
+  GetWindowThreadProcessId(hwnd, LPID);
+  Result := GetProcessNameByPID(LPID);
 end;
 
 end.

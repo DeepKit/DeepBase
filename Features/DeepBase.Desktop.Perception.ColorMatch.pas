@@ -73,10 +73,16 @@ type
   private
     class function SumChannelDiff(C1, C2: TColor32): Integer; static;
   public
+    // Compute the BitBlt raster-operation code: include CAPTUREBLT when
+    // layered/translucent overlay windows must be captured.
+    class function ResolveBitBltRop(AIncludeLayered: Boolean): DWORD; static;
+
     // Capture a screen region into a 32-bit pixel buffer. An empty rect
     // captures the full virtual screen. OriginX/OriginY record the physical
     // screen offset so hits can be reported in screen coordinates.
-    class function CaptureRegion(const ARect: TRect): TPixelBuffer; static;
+    class function CaptureRegion(const ARect: TRect): TPixelBuffer; overload; static;
+    class function CaptureRegion(const ARect: TRect;
+      AIncludeLayered: Boolean): TPixelBuffer; overload; static;
 
     // Check whether the pixel at buffer-local (X,Y) is within Tolerance of
     // TargetColor. Out-of-range coordinates return False (no exception).
@@ -185,13 +191,31 @@ begin
   Result := Abs(R1 - R2) + Abs(G1 - G2) + Abs(B1 - B2);
 end;
 
+const
+  C_CAPTUREBLT: DWORD = $40000000;
+
+class function TColorMatcher.ResolveBitBltRop(AIncludeLayered: Boolean): DWORD;
+begin
+  if AIncludeLayered then
+    Result := SRCCOPY or C_CAPTUREBLT
+  else
+    Result := SRCCOPY;
+end;
+
 class function TColorMatcher.CaptureRegion(
   const ARect: TRect): TPixelBuffer;
+begin
+  Result := CaptureRegion(ARect, True);
+end;
+
+class function TColorMatcher.CaptureRegion(
+  const ARect: TRect; AIncludeLayered: Boolean): TPixelBuffer;
 var
   LScreenDc, LMemDc: HDC;
   LOldBmp: HBitmap;
   LWidth, LHeight: Integer;
   LRect: TRect;
+  LRop: DWORD;
 begin
   Result.Bitmap := nil;
   Result.OriginX := 0;
@@ -208,6 +232,7 @@ begin
   Result.OriginY := LRect.Top;
   LWidth := LRect.Width;
   LHeight := LRect.Height;
+  LRop := ResolveBitBltRop(AIncludeLayered);
   LScreenDc := GetDC(0);
   if LScreenDc = 0 then
     Exit;
@@ -226,7 +251,7 @@ begin
         LOldBmp := SelectObject(LMemDc, Result.Bitmap.Handle);
         try
           BitBlt(LMemDc, 0, 0, LWidth, LHeight, LScreenDc,
-            LRect.Left, LRect.Top, SRCCOPY);
+            LRect.Left, LRect.Top, LRop);
         finally
           SelectObject(LMemDc, LOldBmp);
         end;

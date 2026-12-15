@@ -87,6 +87,9 @@ type
     procedure AddTrustedKey(const AKeyId, APem: string);
     procedure ClearTrustedKeys;
 
+    { 返回用于 Manifest 有效期核对的当前 UTC 时间，避免两参重载误用本地时间。 }
+    class function CurrentUtcTime: TDateTime; static;
+
     { 验证 Manifest JSON（A6 T1 fail-closed 立法：门禁返回强类型裁决）。
       AMinGeneration 为宿主已知最低可接受 generation（防回滚）；ANow 为当前
       UTC 时间。成功返回 gdApproved 并填充 AMetadata；缺字段/未知算法/
@@ -189,12 +192,12 @@ begin
 
   if ARoot.TryGetValue<string>('issued_at', LTmp) then
   begin
-    Result.IssuedAt := ISO8601ToDate(LTmp, False);
+    Result.IssuedAt := ISO8601ToDate(LTmp, True);
     Result.HasIssuedAt := True;
   end;
   if ARoot.TryGetValue<string>('expires_at', LTmp) then
   begin
-    Result.ExpiresAt := ISO8601ToDate(LTmp, False);
+    Result.ExpiresAt := ISO8601ToDate(LTmp, True);
     Result.HasExpiresAt := True;
   end;
 
@@ -234,13 +237,13 @@ begin
   if AMeta.HasIssuedAt and (AMeta.IssuedAt > ANow) then
   begin
     FLastError := Format('Manifest not yet valid: issued_at %s > now %s',
-      [DateToISO8601(AMeta.IssuedAt, False), DateToISO8601(ANow, False)]);
+      [DateToISO8601(AMeta.IssuedAt, True), DateToISO8601(ANow, True)]);
     Exit(False);
   end;
   if AMeta.HasExpiresAt and (AMeta.ExpiresAt < ANow) and not AAllowExpired then
   begin
     FLastError := Format('Manifest expired: expires_at %s < now %s',
-      [DateToISO8601(AMeta.ExpiresAt, False), DateToISO8601(ANow, False)]);
+      [DateToISO8601(AMeta.ExpiresAt, True), DateToISO8601(ANow, True)]);
     Exit(False);
   end;
   Result := True;
@@ -322,12 +325,17 @@ begin
   end;
 end;
 
+class function TManifestVerifier.CurrentUtcTime: TDateTime;
+begin
+  Result := TTimeZone.Local.ToUniversalTime(Now);
+end;
+
 function TManifestVerifier.VerifyManifest(const AJson: string;
   AMinGeneration: Int64): TGateVerdict;
 var
   LMeta: TManifestMetadata;
 begin
-  Result := VerifyManifest(AJson, AMinGeneration, Now, LMeta);
+  Result := VerifyManifest(AJson, AMinGeneration, CurrentUtcTime, LMeta);
 end;
 
 end.
