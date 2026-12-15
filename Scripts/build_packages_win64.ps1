@@ -178,7 +178,8 @@ $RuntimePackages = @(
     'DeepBaseIntentClarification.dpk',
     'DeepBaseBrowser.dpk',
     'DeepBaseInference.dpk',
-    'DeepBaseFeatures.dpk'
+    'DeepBaseFeatures.dpk',
+    'DeepBaseDesktopActor.dpk'
 )
 
 $UiPackages = @()
