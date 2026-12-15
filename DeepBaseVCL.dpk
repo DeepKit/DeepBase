@@ -133,6 +133,7 @@ contains
   DeepBase.VCL.HB.Fonts in 'VCL\DeepBase.VCL.HB.Fonts.pas',
   DeepBase.VCL.HB.WebViewHost in 'VCL\DeepBase.VCL.HB.WebViewHost.pas',
   DeepBase.VCL.HB.WorkspacePreset in 'VCL\DeepBase.VCL.HB.WorkspacePreset.pas',
+  DeepBase.VCL.HB.Menu in 'VCL\DeepBase.VCL.HB.Menu.pas',
   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
 
 end.
