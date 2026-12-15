@@ -161,6 +161,7 @@ contains
   DeepBase.HB.FourSelf.Evolution in 'Core\DeepBase.HB.FourSelf.Evolution.pas',
   DeepBase.HB.FourSelf.Scoring in 'Core\DeepBase.HB.FourSelf.Scoring.pas',
   DeepBase.EHAI.Types in 'Core\DeepBase.EHAI.Types.pas',
-  DeepBase.HB.WebView.Types in 'Core\DeepBase.HB.WebView.Types.pas';
+  DeepBase.HB.WebView.Types in 'Core\DeepBase.HB.WebView.Types.pas',
+  DeepBase.HB.WorkspacePreset.Types in 'Core\DeepBase.HB.WorkspacePreset.Types.pas';
 
 end.
