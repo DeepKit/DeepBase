@@ -76,6 +76,8 @@ begin
     var
       FDConnection: TFDConnection;
     begin
+      if AConnection = nil then
+        Exit(nil);
       if not (AConnection is TFDConnection) then
         raise EInvalidCast.Create(
           'Expected TFDConnection for ExceptionReport FireDAC storage.');

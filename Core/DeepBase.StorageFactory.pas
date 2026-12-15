@@ -40,8 +40,10 @@ type
 
     /// <summary>
     ///   Create a storage instance from a connection object.
-    ///   Returns <c>nil</c> when <paramref name="AConnection"/> is nil or no
-    ///   factory has been registered.
+    ///   Delegates to the registered factory (including when
+    ///   <paramref name="AConnection"/> is nil, so the factory decides nil
+    ///   semantics); returns <c>Default(T)</c> (nil) only when no factory
+    ///   has been registered.
     /// </summary>
     class function Create(AConnection: TObject): T; static;
   end;
@@ -81,7 +83,7 @@ class function TConnectionStorageFactory<T>.Create(
   AConnection: TObject): T;
 begin
   Result := Default(T);
-  if Assigned(AConnection) and Assigned(FFactory) then
+  if Assigned(FFactory) then
     Result := FFactory(AConnection);
 end;
 
