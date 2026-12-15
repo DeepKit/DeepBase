@@ -176,7 +176,7 @@ begin
   begin
     LRow := Result.Bitmap.ScanLine[LY];
     for LX := 0 to Result.Bitmap.Width - 1 do
-      PCardinal(NativeUInt(LRow) + LX * 4)^ :=
+      PCardinal(NativeUInt(LRow) + NativeUInt(LX * 4))^ :=
         ASrc.PixelAt(ARect.Left + LX, ARect.Top + LY);
   end;
 end;
