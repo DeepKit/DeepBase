@@ -183,15 +183,21 @@ end;
 
 function THbBreadcrumbBar.MeasureSegmentWidthPx(const ASeg: THbBreadcrumbSegment): Integer;
 var
-  LPPI: Integer;
-  LExtra: Single;
+  LPPI, I: Integer;
+  LTextDip, LExtra: Single;
 begin
   LPPI := Max(96, GetControlPPI);
-  LExtra := 18.0;
+  LExtra := 20.0;
   if ASeg.IconName <> '' then
     LExtra := LExtra + 18.0;
+  LTextDip := 0.0;
+  for I := 1 to Length(ASeg.Caption) do
+    if Ord(ASeg.Caption[I]) > 255 then
+      LTextDip := LTextDip + 14.5
+    else
+      LTextDip := LTextDip + 8.2;
   Result := Max(THbBreadcrumbLayoutMath.ScaleDipToPx(32.0, LPPI),
-    THbBreadcrumbLayoutMath.ScaleDipToPx(Length(ASeg.Caption) * 8.4 + LExtra, LPPI));
+    THbBreadcrumbLayoutMath.ScaleDipToPx(LTextDip + LExtra, LPPI));
 end;
 
 procedure THbBreadcrumbBar.RecalcLayout;
@@ -421,6 +427,7 @@ var
   LInk: TAlphaColor;
   LChevX, LChevY, LArm: Single;
   LPenChev: TGPPen;
+  LFmt: TGPStringFormat;
 {$ENDIF}
 begin
   {$IFDEF MSWINDOWS}
@@ -435,7 +442,11 @@ begin
     LFontReg := GetCachedFont(LTokens.FontFamily, ScaleDIP(LTokens.SizeS), FontStyleRegular);
     LFontBold := GetCachedFont(LTokens.FontFamily, ScaleDIP(LTokens.SizeS), FontStyleBold);
     LPenChev := TGPPen.Create(HbColorToARGB(LTokens.InkMuted, 175), Max(1.2, ScaleDIP(1.5)));
+    LFmt := TGPStringFormat.Create(StringFormatFlagsNoWrap);
     try
+      LFmt.SetAlignment(StringAlignmentCenter);
+      LFmt.SetLineAlignment(StringAlignmentCenter);
+      LFmt.SetTrimming(StringTrimmingEllipsisCharacter);
       LPenChev.SetStartCap(LineCapRound);
       LPenChev.SetEndCap(LineCapRound);
 
@@ -469,10 +480,10 @@ begin
 
         if LE.IsActive then
           LG.DrawString(LE.Caption, Length(LE.Caption), LFontBold, LTextR,
-            THbGdiPlusScratchpad.StringFormatCenter, THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(LInk, LAlpha)))
+            LFmt, THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(LInk, LAlpha)))
         else
           LG.DrawString(LE.Caption, Length(LE.Caption), LFontReg, LTextR,
-            THbGdiPlusScratchpad.StringFormatCenter, THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(LInk, LAlpha)));
+            LFmt, THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(LInk, LAlpha)));
 
         if Focused and (I = FFocusedEntry) then
           DrawFocusRing(LG, LR, ScaleDIP(6.0));
@@ -488,6 +499,7 @@ begin
         end;
       end;
     finally
+      LFmt.Free;
       LPenChev.Free;
     end;
   finally

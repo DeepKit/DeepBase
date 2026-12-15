@@ -265,8 +265,8 @@ end;
 
 function THbStatusStrip.MeasureItemWidthPx(const AItem: THbStatusStripItem; ACustom: TControl): Integer;
 var
-  LPPI: Integer;
-  LCharW: Single;
+  LPPI, I: Integer;
+  LTextDip: Single;
 begin
   LPPI := Max(96, GetControlPPI);
   if AItem.Kind = sikHairlineDivider then
@@ -279,12 +279,17 @@ begin
   end;
   if AItem.PreferredWidthDip > 0 then
     Exit(Max(24, THbStatusStripLayout.ScaleDipToPx(AItem.PreferredWidthDip, LPPI)));
-  LCharW := 8.2 * (LPPI / 96.0);
+  LTextDip := 0.0;
+  for I := 1 to Length(AItem.Caption) do
+    if Ord(AItem.Caption[I]) > 255 then
+      LTextDip := LTextDip + 13.5
+    else
+      LTextDip := LTextDip + 7.8;
   case AItem.Kind of
-    sikDotLabel: Result := Round(Length(AItem.Caption) * LCharW) + THbStatusStripLayout.ScaleDipToPx(24.0, LPPI);
-    sikPillBadge: Result := Round(Length(AItem.Caption) * LCharW) + THbStatusStripLayout.ScaleDipToPx(20.0, LPPI);
-    sikActionButton: Result := Round(Length(AItem.Caption) * LCharW) + THbStatusStripLayout.ScaleDipToPx(24.0, LPPI);
-    else Result := Round(Length(AItem.Caption) * LCharW) + THbStatusStripLayout.ScaleDipToPx(12.0, LPPI);
+    sikDotLabel: Result := THbStatusStripLayout.ScaleDipToPx(LTextDip + 26.0, LPPI);
+    sikPillBadge: Result := THbStatusStripLayout.ScaleDipToPx(LTextDip + 22.0, LPPI);
+    sikActionButton: Result := THbStatusStripLayout.ScaleDipToPx(LTextDip + 24.0, LPPI);
+    else Result := THbStatusStripLayout.ScaleDipToPx(LTextDip + 14.0, LPPI);
   end;
   Result := Max(THbStatusStripLayout.ScaleDipToPx(Max(24.0, AItem.MinWidthDip), LPPI), Result);
 end;
@@ -498,7 +503,7 @@ var
   LR, LTextR: TGPRectF;
   LPath: TGPGraphicsPath;
   LFg, LBg: TAlphaColor;
-  LAlpha: Byte;
+  LAlpha, LBgAlpha: Byte;
   LDotSz: Single;
 {$ENDIF}
 begin
@@ -565,9 +570,10 @@ begin
 
         sikPillBadge:
         begin
+          LBgAlpha := Byte(((Cardinal(LBg) shr 24) * Cardinal(LAlpha)) div 255);
           LPath := HbCreateRoundRectPath(LR, LR.Height * 0.5);
           try
-            LG.FillPath(THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(LBg, LAlpha)), LPath);
+            LG.FillPath(THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(LBg, LBgAlpha)), LPath);
             LG.DrawPath(THbGdiPlusScratchpad.Pen(HbColorToARGB(LFg, Min(LAlpha, 120)), 1.0), LPath);
           finally LPath.Free; end;
           LG.DrawString(LItem.Caption, Length(LItem.Caption), LFontBold, LR,

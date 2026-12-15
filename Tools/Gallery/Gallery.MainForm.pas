@@ -122,6 +122,8 @@ type
     // Optional automated screenshot capture
     FCaptureDir: string;
     FCapturePageFile: string;
+    FCapture4ShotDir: string;
+    FCapture4Step: Integer;
     FTargetDpi: Integer;
     FCaptureIndex: Integer;
     FCaptureTimer: TTimer;
@@ -208,6 +210,8 @@ begin
   FInitialDensity := hdComfortable;
   FCaptureDir := '';
   FCapturePageFile := '';
+  FCapture4ShotDir := '';
+  FCapture4Step := 0;
   FTargetDpi := 0;
   I := 1;
   while I <= ParamCount do
@@ -238,6 +242,13 @@ begin
     else if SameText(ParamStr(I), '--capture-page') and (I < ParamCount) then
     begin
       FCapturePageFile := ParamStr(I + 1);
+      Inc(I, 2);
+    end
+    else if SameText(ParamStr(I), '--capture-wo053-4shot') and (I < ParamCount) then
+    begin
+      FCapture4ShotDir := ParamStr(I + 1);
+      FInitialPageId := 'cat_workbench7';
+      FInitialThemeId := 'ios-light';
       Inc(I, 2);
     end
     else if SameText(ParamStr(I), '--dpi') and (I < ParamCount) then
@@ -289,7 +300,18 @@ begin
     UpdateWcagLabel;
   end;
   OnThemeChanged(Self);
-  if FCapturePageFile <> '' then
+  if FCapture4ShotDir <> '' then
+  begin
+    ForceDirectories(FCapture4ShotDir);
+    FCapture4Step := 0;
+    THbTheme.ApplyTheme('ios-light', hdComfortable);
+    ShowPageById('cat_workbench7');
+    FCaptureTimer := TTimer.Create(Self);
+    FCaptureTimer.Interval := 600;
+    FCaptureTimer.OnTimer := OnCaptureTimer;
+    FCaptureTimer.Enabled := True;
+  end
+  else if FCapturePageFile <> '' then
   begin
     ForceDirectories(ExtractFilePath(FCapturePageFile));
     ShowPageById(FInitialPageId);
@@ -333,6 +355,13 @@ begin
 end;
 
 procedure TGalleryMainForm.OnCaptureTimer(Sender: TObject);
+const
+  SHOT_NAMES: array[0..3] of string = (
+    'wo053_gallery_ios-light_100dpi.png',
+    'wo053_gallery_ios-light_150dpi.png',
+    'wo053_gallery_ios-dark_100dpi.png',
+    'wo053_gallery_ios-dark_150dpi.png'
+  );
 var
   LBmp: TBitmap;
   LPng: TPngImage;
@@ -340,6 +369,35 @@ var
 begin
   FCaptureTimer.Enabled := False;
   try
+    if FCapture4ShotDir <> '' then
+    begin
+      LOutFile := TPath.Combine(FCapture4ShotDir, SHOT_NAMES[FCapture4Step]);
+      LBmp := TBitmap.Create;
+      LPng := TPngImage.Create;
+      try
+        Update;
+        Application.ProcessMessages;
+        LBmp.PixelFormat := pf32bit;
+        LBmp.SetSize(ClientWidth, ClientHeight);
+        LBmp.Canvas.Brush.Color := Color;
+        LBmp.Canvas.FillRect(Rect(0, 0, LBmp.Width, LBmp.Height));
+        PaintTo(LBmp.Canvas.Handle, 0, 0);
+        LPng.Assign(LBmp);
+        LPng.SaveToFile(LOutFile);
+      finally
+        LPng.Free;
+        LBmp.Free;
+      end;
+      Inc(FCapture4Step);
+      case FCapture4Step of
+        1: begin ScaleForPPI(144); SetBounds(Left, Top, MulDiv(1320, 144, 96), MulDiv(840, 144, 96)); OnThemeChanged(Self); Realign; FCaptureTimer.Enabled := True; end;
+        2: begin ScaleForPPI(96); SetBounds(Left, Top, 1320, 840); THbTheme.ApplyTheme('ios-dark', hdComfortable); OnThemeChanged(Self); Realign; FCaptureTimer.Enabled := True; end;
+        3: begin ScaleForPPI(144); SetBounds(Left, Top, MulDiv(1320, 144, 96), MulDiv(840, 144, 96)); OnThemeChanged(Self); Realign; FCaptureTimer.Enabled := True; end;
+        else Close;
+      end;
+      Exit;
+    end;
+
     Update;
     Application.ProcessMessages;
     LBmp := TBitmap.Create;
@@ -1457,7 +1515,7 @@ begin
   LTopStrip.Parent := LPage;
   LTopStrip.Align := alTop;
   LTopStrip.StripRole := srTopControlBar;
-  LTopStrip.AddItem(THbStatusStripItem.Create('st_proj', 'DeepRW 论文台', ssLeft, sikDotLabel, 90, btSuccess, 130));
+  LTopStrip.AddItem(THbStatusStripItem.Create('st_proj', 'DeepRW 论文台', ssLeft, sikDotLabel, 90, btSuccess, 120));
   LTopStrip.AddItem(THbStatusStripItem.Create('st_div', '', ssLeft, sikHairlineDivider, 80));
 
   LBread := THbBreadcrumbBar.Create(Self);
@@ -1467,17 +1525,17 @@ begin
     THbBreadcrumbSegment.Create('b2', '第三章方法'),
     THbBreadcrumbSegment.Create('b3', '实验验证表')
   ]);
-  LTopStrip.AddItem(THbStatusStripItem.Create('st_bread', '', ssCenter, sikCustomControl, 85, btNeutral, 340), LBread);
-  LTopStrip.AddItem(THbStatusStripItem.Create('st_alert', '1 项待复核', ssRight, sikPillBadge, 100, btWarning, 96));
-  LTopStrip.AddItem(THbStatusStripItem.Create('st_cta', '提交终审', ssRight, sikActionButton, 98, btBrand, 92));
+  LTopStrip.AddItem(THbStatusStripItem.Create('st_bread', '', ssCenter, sikCustomControl, 96, btNeutral, 220), LBread);
+  LTopStrip.AddItem(THbStatusStripItem.Create('st_alert', '1 项待复核', ssRight, sikPillBadge, 100, btWarning, 88));
+  LTopStrip.AddItem(THbStatusStripItem.Create('st_cta', '提交终审', ssRight, sikActionButton, 98, btBrand, 82));
 
   // WP2: Bottom Fine Status Bar (26 DIP)
   LBottomStrip := THbStatusStrip.Create(Self);
   LBottomStrip.Parent := LPage;
   LBottomStrip.Align := alBottom;
   LBottomStrip.StripRole := srBottomStatusBar;
-  LBottomStrip.AddItem(THbStatusStripItem.Create('b_sync', '本地 SQLite 正常', ssLeft, sikDotLabel, 95, btSuccess, 145));
-  LBottomStrip.AddItem(THbStatusStripItem.Create('b_dpi', 'Per-Monitor v2 DPI 就绪', ssCenter, sikText, 50, btNeutral, 180));
+  LBottomStrip.AddItem(THbStatusStripItem.Create('b_sync', '本地 SQLite 正常', ssLeft, sikDotLabel, 95, btSuccess, 136));
+  LBottomStrip.AddItem(THbStatusStripItem.Create('b_dpi', 'Per-Monitor v2 DPI 就绪', ssCenter, sikText, 50, btNeutral, 168));
   LBottomStrip.AddItem(THbStatusStripItem.Create('b_lic', 'Apache-2.0', ssRight, sikPillBadge, 90, btBrand, 88));
 
   // WP7: Three-Layer Explicit Drill-Down Timeline Strip
@@ -1505,7 +1563,7 @@ begin
   LWebHost := THbWebViewHost.Create(Self);
   LWebHost.Parent := LMidHost;
   LWebHost.Align := alLeft;
-  LWebHost.Width := S(460);
+  LWebHost.Width := S(270);
   LWebHost.MapVirtualHost('assets.hb.local', 'assets\webview', whakAllow);
   LWebHost.FallbackText := '离线证据预览卡 · KaTeX / Mermaid 虚拟域名已映射 (assets.hb.local) · 主题 CSS 变量自动联动';
   LWebHost.ForceDegraded('Gallery 离线验真预览态（共享环境池 + 换父保活 + 无 Runtime 优雅降级）');
@@ -1528,8 +1586,8 @@ begin
   FWbGrid := THbDataGrid.Create(Self);
   FWbGrid.Parent := LRightCol;
   FWbGrid.Align := alClient;
-  FWbGrid.AddColumn('item', '工作台能力项', S(160));
-  FWbGrid.AddColumn('status', '自绘状态徽章 (OnDrawCell)', S(220));
+  FWbGrid.AddColumn('item', '工作台能力项', S(130));
+  FWbGrid.AddColumn('status', '自绘状态徽章', S(155));
   FWbGrid.RowCount := 4;
   FWbGrid.OnGetCellText := OnWbGridGetCellText;
   FWbGrid.OnDrawCell := OnWbGridDrawCell;
