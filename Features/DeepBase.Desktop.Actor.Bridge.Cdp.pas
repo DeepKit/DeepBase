@@ -73,13 +73,13 @@ begin
   if LRoot = nil then
     Exit;
   try
-    LResultObj := LRoot.GetValue('result');
+    LResultObj := LRoot.GetValue<TJSONValue>('result');
     if LResultObj = nil then
       Exit;
-    LInner := LResultObj.GetValue('result');
+    LInner := LResultObj.GetValue<TJSONValue>('result');
     if LInner = nil then
       Exit;
-    LValueObj := LInner.GetValue('value');
+    LValueObj := LInner.GetValue<TJSONValue>('value');
     if LValueObj is TJSONString then
     begin
       AValue := TJSONString(LValueObj).Value;
@@ -115,8 +115,9 @@ end;
 
 function TCdpWebDomExecutor.ExecuteDispatch(const APayloadJson: string): Boolean;
 var
-  LPayload, LValue: TJSONValue;
+  LPayload: TJSONValue;
   LSelector, LFrameJson, LShadowJson, LExpression, LSelectorJson: string;
+  LValue: string;
   LArr: TJSONValue;
   LQuoted: TJSONString;
 begin
@@ -126,9 +127,9 @@ begin
     Exit;
   try
     LSelector := LPayload.GetValue<string>('selector', '');
-    LArr := LPayload.GetValue('framePath');
+    LArr := LPayload.GetValue<TJSONValue>('framePath');
     if LArr <> nil then LFrameJson := LArr.ToJSON else LFrameJson := '[]';
-    LArr := LPayload.GetValue('shadowHosts');
+    LArr := LPayload.GetValue<TJSONValue>('shadowHosts');
     if LArr <> nil then LShadowJson := LArr.ToJSON else LShadowJson := '[]';
   finally
     LPayload.Free;
