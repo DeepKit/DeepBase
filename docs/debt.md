@@ -353,10 +353,7 @@
 
 > 遵循历史段落「只加不改」纪律，以下 6 条历史债务经主控逐一核对 `master` 源码锚点与 `WO-20261205-016`（`31c51243`）全量门禁，正式核签 **CLOSED**：
 >
-> - **`DEBT-20261109-S23-A6-001`、`DEBT-20261109-S24-W2-001`**：`CLOSED` — `Core/DeepBase.KeyManager.pas`（`L52-58, L248-251, L291-340, L966-988`）已落地 `{$IFDEF KEYMANAGER_TEST_DI}` 编译门与 `TKeyManagerInstallAuthority.Covers(KEYMGR_SCOPE_REPLACE)` Fail-Closed 守卫（`cba6e9bb` / `1330baf6`）。
+> - **`DEBT-20261109-S23-A6-001`、`DEBT-20261109-S24-W2-001`**：`CLOSED` — `Core/DeepBase.KeyManager.pas`（`L28-33` `{$IF DEFINED(DEBUG) OR DEFINED(CI)} -> {$DEFINE KEYMANAGER_TEST_DI}` 编译门 + `L52-63, L248-251, L291-342, L966-988` `TKeyManagerInstallAuthority.Covers(KEYMGR_SCOPE_REPLACE)` Fail-Closed 守卫，`cba6e9bb` / `1330baf6`）。`WO-20261216-057` 甲轨定谳选 `(a)` 维持编译门：拒绝无条件放开 `KEYMANAGER_TEST_DI` 的 WIP（因公开入口 `SetKeyManager` 会扩面暴露到 Release），Release 二进制零 `SetInstance`/`SetKeyManager` 符号；外部 `ASY-W33-008` 若需测 DI 走 `-DCI` 或测试侧构造注入。
 > - **`DEBT-20261108-S20-009`、`DEBT-20261109-S23-A2-001`、`DEBT-20261113-MC3-R1-2`**：`CLOSED` — `09_工程脚本/build-gate/check_build.js`（`L258, L273, L318-339, L881`）已落地 `placeholderBlocked = resPlaceholder > 0` 同步阻断基线写入与编译门禁通过（`ec2608f6` / `b58bf532`）。
 > - **`DEBT-20261113-MC3-D-08`**：`CLOSED` — `Features/DeepBase.Commerce.Adapter.Supabase.pas`（`L102-103, L755-780`）`ConsumeEntitlement` 已落地前置校验、原子扣减与回读一致性防护（`67b0b682` / `f6669c65`）。
 > - 同批关闭：`DEBT-20261205-015-01`、`DEBT-20261205-015-02`（见上文）。
-
-
-
