@@ -23,7 +23,6 @@ var
   GPass, GFail: Integer;
   GConfirmResult: Boolean;
   GGuardVerdict: TGuiGateVerdict;
-  GOcclusionFlag: Boolean;
 
 procedure Check(ACond: Boolean; const AName: string);
 begin
