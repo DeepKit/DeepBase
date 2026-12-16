@@ -46,6 +46,12 @@ type
     IsCloaked: Boolean;     // DWMWA_CLOAKED != 0（被遮挡/他桌面隐藏，不计入遮挡）
   end;
 
+  { 窗口遮挡枚举替身：返回候选浮层信息数组（门禁测试注入；未注入时实时门禁走真实枚举）。
+    判定仍由纯函数 OcclusionVerdict 完成，替身只替代 WinAPI 枚举数据源。 }
+  TGuiOcclusionProvider = reference to function(
+    const ABundle: TGuiProfileBundle;
+    const AEnv: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>;
+
   { 纯判定：位于目标之上、与目标矩形相交、WS_EX_LAYERED|WS_EX_TRANSPARENT
     且未被 DWM cloaked 的浮层 => gvWindowOccluded；其余 gvOk。
     cloaked 窗口（全屏应用/他桌面）不误报。 }
@@ -66,6 +72,7 @@ private
   FConfirmCallback: TGuiConfirmCallback;
   FGuardHook: TGuiGuardVerifyHook;
   FPostHook: TGuiPostVerifyHook;
+  FOcclusionProvider: TGuiOcclusionProvider;
   function NowUtc: TDateTime;
   function CircuitThreshold(AVerdict: TGuiGateVerdict): Integer;
   function Fail(const ARequest: TGuiActionRequest;
@@ -100,6 +107,7 @@ public
   procedure SetConfirmCallback(const ACallback: TGuiConfirmCallback);
   procedure SetGuardVerifyHook(const AHook: TGuiGuardVerifyHook);
   procedure SetPostVerifyHook(const AHook: TGuiPostVerifyHook);
+  procedure SetOcclusionProvider(const AProvider: TGuiOcclusionProvider);
   procedure SetClock(const AClock: TGuiClockFunc);
   procedure SetLiveWindowGateEnabled(AEnabled: Boolean);
   class function ComputeScopeHash(const AProfileKey, AControlKey: string;
@@ -126,11 +134,8 @@ function OcclusionVerdict(const AInfos: TArray<TWindowOcclusionInfo>;
   const ATargetRect: TRect): TGuiGateVerdict;
 var
   LInfo: TWindowOcclusionInfo;
-  LTargetArea: Integer;
 begin
   Result := gvOk;
-  LTargetArea := Max(1, (ATargetRect.Right - ATargetRect.Left) *
-    (ATargetRect.Bottom - ATargetRect.Top));
   for LInfo in AInfos do
   begin
     if not LInfo.IsAboveTarget then Continue;
@@ -267,6 +272,12 @@ end;
 procedure TGuiActionEngine.SetPostVerifyHook(const AHook: TGuiPostVerifyHook);
 begin
   FPostHook := AHook;
+end;
+
+procedure TGuiActionEngine.SetOcclusionProvider(
+  const AProvider: TGuiOcclusionProvider);
+begin
+  FOcclusionProvider := AProvider;
 end;
 
 procedure TGuiActionEngine.SetClock(const AClock: TGuiClockFunc);
@@ -421,6 +432,7 @@ var
   LDx, LDy: Integer;
   LFound: Boolean;
   LLabel: string;
+  LOccluded: TGuiGateVerdict;
 begin
   ABundle := Default(TGuiProfileBundle);
   AControl := Default(TGuiControlSpec);
@@ -466,12 +478,19 @@ begin
        (GetForegroundWindow <> AEnv.WindowHandle) then
       Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
         'window occluded or not foreground', LPoint, LRect));
-    { 透明穿透浮层扫描：Z 序在目标之上且 layered|transparent 未 cloaked。 }
-    if OcclusionVerdict(GatherWindowOcclusion(AEnv.WindowHandle,
-        AEnv.WindowRect), AEnv.WindowRect) = gvWindowOccluded then
-      Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
-        'transparent layered overlay above target window', LPoint, LRect));
   end;
+  { 透明穿透浮层扫描：Z 序在目标之上且 layered|transparent 未 cloaked。
+    注入遮挡替身（枚举替身）时以替身数据判定；否则实时门禁开启时走真实枚举。 }
+  LOccluded := gvOk;
+  if Assigned(FOcclusionProvider) then
+    LOccluded := OcclusionVerdict(
+      FOcclusionProvider(ABundle, AEnv), AEnv.WindowRect)
+  else if FLiveWindowGate then
+    LOccluded := OcclusionVerdict(GatherWindowOcclusion(AEnv.WindowHandle,
+      AEnv.WindowRect), AEnv.WindowRect);
+  if LOccluded = gvWindowOccluded then
+    Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
+      'transparent layered overlay above target window', LPoint, LRect));
   LLocator := ResolveLocator(ABundle, AControl.LocatorKind);
   if LLocator = nil then
     Exit(Fail(ARequest, @ABundle, LEnvHash, gvAnchorMismatch,

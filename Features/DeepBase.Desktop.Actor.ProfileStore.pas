@@ -86,7 +86,8 @@ uses
   System.DateUtils, System.Math, System.StrUtils, System.NetEncoding,
   { FireDAC 静态工厂注册：缺 Stan.Def 时 TFDConnection.Connected 触发 'Object factory missing'
     (控制台程序表现为 TMonitor.Enter AV)；须显式拉入注册单元，勿依赖 dcl 包。 }
-  FireDAC.Stan.Def, FireDAC.Stan.Error, FireDAC.Stan.ExprFuncs, FireDAC.DatS,
+  FireDAC.Stan.Def, FireDAC.Stan.Error, FireDAC.Stan.ExprFuncs,
+  FireDAC.Stan.Param, FireDAC.DatS,
   FireDAC.Phys.SQLiteDef,
   DeepBase.Manifest.Verifier, DeepBase.Gate.Verdict, DeepBase.Crypto.Hash;
 
@@ -549,7 +550,6 @@ var
   LConn: TFDConnection;
   LQuery: TFDQuery;
 begin
-  Result := False;
   LConn := OpenConn(FConsumerPath, True);
   try
     LQuery := NewQuery(LConn);
@@ -1008,7 +1008,6 @@ var
   LConn: TFDConnection;
   LQuery: TFDQuery;
 begin
-  Result := False;
   LConn := OpenConn(FConsumerPath, False);
   try
     LQuery := NewQuery(LConn);
@@ -1032,7 +1031,6 @@ var
   LConn: TFDConnection;
   LQuery: TFDQuery;
 begin
-  Result := False;
   LConn := OpenConn(FConsumerPath, False);
   try
     LQuery := NewQuery(LConn);
@@ -1057,7 +1055,6 @@ var
   LQuery: TFDQuery;
   LState, LAuditProfile, LAuditControl, LAuditEnv: string;
 begin
-  Result := False;
   if AAborted then LState := 'aborted' else LState := 'resolved';
   LConn := OpenConn(FConsumerPath, False);
   try

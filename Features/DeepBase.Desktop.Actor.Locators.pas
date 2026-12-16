@@ -68,10 +68,16 @@ type
       const AArgs: TArray<TValue>): TValue;
   end;
 
+  { 屏幕快照提供者：返回值转移所有权（定位器用后 Release）。
+    未注入时 TVisualMapLocator 走真实截屏；门禁测试注入合成快照替代截屏数据源。 }
+  TGuiSnapshotProvider = reference to function(
+    const AEnv: TGuiEnvFingerprint): TPixelBuffer;
+
   TVisualMapLocator = class(TInterfacedObject, ILocatorStrategy)
   private
     FTemplates: IGuiTemplateProvider;
     FOcr: IGuiOcrProvider;
+    FSnapshotProvider: TGuiSnapshotProvider;
     function LocateByEdgeZncc(const AProfile: TGuiProfileBundle;
       const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
       const ASnapshot: TPixelBuffer; out APoint: TPoint;
@@ -90,6 +96,7 @@ type
     function Locate(const AProfile: TGuiProfileBundle;
       const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
       out APoint: TPoint; out ARect: TRect; out AMessage: string): TGuiGateVerdict;
+    procedure SetSnapshotProvider(const AProvider: TGuiSnapshotProvider);
   end;
 
   TUIALocator = class(TInterfacedObject, ILocatorStrategy)
@@ -139,7 +146,7 @@ function CropPixelBuffer(const ASrc: TPixelBuffer; const ARect: TRect): TPixelBu
 implementation
 
 uses
-  System.Math, System.Generics.Defaults,
+  System.Math, System.Types, System.Generics.Defaults,
   DeepBase.Desktop.Perception.OcrWinRt;
 
 { 工具 }
@@ -308,6 +315,12 @@ begin
   FOcr := AOcr;
 end;
 
+procedure TVisualMapLocator.SetSnapshotProvider(
+  const AProvider: TGuiSnapshotProvider);
+begin
+  FSnapshotProvider := AProvider;
+end;
+
 function TVisualMapLocator.GetKind: TGuiLocatorKind;
 begin
   Result := glkVisualMap;
@@ -472,7 +485,10 @@ begin
   APoint := Point(0, 0);
   ARect := Rect(0, 0, 0, 0);
   AMessage := '';
-  LSnapshot := TColorMatcher.CaptureRegion(AEnv.WindowRect);
+  if Assigned(FSnapshotProvider) then
+    LSnapshot := FSnapshotProvider(AEnv)  { 提供者转移所有权，用后 Release }
+  else
+    LSnapshot := TColorMatcher.CaptureRegion(AEnv.WindowRect);
   if not LSnapshot.IsValid then
   begin
     AMessage := 'screen capture failed';
