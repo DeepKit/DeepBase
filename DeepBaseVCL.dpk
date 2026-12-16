@@ -138,6 +138,8 @@ contains
   DeepBase.VCL.HB.Breadcrumb in 'VCL\DeepBase.VCL.HB.Breadcrumb.pas',
   DeepBase.VCL.HB.Drawer in 'VCL\DeepBase.VCL.HB.Drawer.pas',
   DeepBase.VCL.HB.Timeline in 'VCL\DeepBase.VCL.HB.Timeline.pas',
+  DeepBase.VCL.HB.GuidedFlow in 'VCL\DeepBase.VCL.HB.GuidedFlow.pas',
+  DeepBase.VCL.HB.MorphShell in 'VCL\DeepBase.VCL.HB.MorphShell.pas',
   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
 
 end.
