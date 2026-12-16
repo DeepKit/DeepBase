@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<test-results name="DeepBaseTests" total="40" errors="0" failures="0" ignored="0" incomplete="0">
+  <!-- incremental: rewritten after every finished test -->
+  <test-case name="Test.DeepBase.HB.Breadcrumb.TTestHbBreadcrumb.Test_Segments_AddRemoveSetAndClear" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Breadcrumb.TTestHbBreadcrumb.Test_OverflowCollapse_KeepsFirstAndLastTwoWithEllipsis" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Breadcrumb.TTestHbBreadcrumb.Test_KeyboardNavigation_LeftRightEnterSpaceTriggersCallback" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Breadcrumb.TTestHbBreadcrumb.Test_DisabledSegment_ClickIgnored" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Breadcrumb.TTestHbBreadcrumb.Test_DpiScaling_96_144_192" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Drawer.TTestHbDrawer.Test_LayoutMath_ThreeEdges_RightLeftBottom" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Drawer.TTestHbDrawer.Test_LayoutMath_ViewportClamp92Percent_At100And150DPI" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Drawer.TTestHbDrawer.Test_OpenAndClose_CallerOwnedContentNeverFreed" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Drawer.TTestHbDrawer.Test_EscKeyAndOnBeforeCloseInterception" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Drawer.TTestHbDrawer.Test_ScrimVsNonModalSideBySideBounds" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Menu.TTestHbMenu.Test_CommandRouter_SyncEnabledShortcutAndExecute" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Menu.TTestHbMenu.Test_CheckAndRadioItems_ToggleAndExclusiveGroup" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Menu.TTestHbMenu.Test_AltMnemonic_MatchingAndMenuBarRouting" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Menu.TTestHbMenu.Test_PopupPlacement_FlipOnRightBottomAndNegativeLeftMonitor150DPI" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Menu.TTestHbMenu.Test_MenuBar_DpiScalingAndThemeTokens" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.StatusStrip.TTestHbStatusStrip.Test_DefaultHeights_And_DpiScaling_96_144_192" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.StatusStrip.TTestHbStatusStrip.Test_ThreeSlotLayout_LeftCenterRightNonOverlapping" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.StatusStrip.TTestHbStatusStrip.Test_NarrowWidth_OverflowCollapsesLowestPriorityFirst" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.StatusStrip.TTestHbStatusStrip.Test_ClickDispatch_VisibleAndDisabledGuard" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.StatusStrip.TTestHbStatusStrip.Test_CustomControlHost_RepositionsAndHidesOnOverflow" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Timeline.TTestHbTimeline.Test_SingleClick_OnlySelects_NeverChangesLayer" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Timeline.TTestHbTimeline.Test_DoubleClickAndEnter_DrillsThreeLayers_AndEscReturns" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Timeline.TTestHbTimeline.Test_LockedLayer_BlocksDrillDownUpAndSwitch_FiresOnLockedBlocked" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Timeline.TTestHbTimeline.Test_PlaybackCursor_StepNextAndWrapAround" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Timeline.TTestHbTimeline.Test_CollapsedToggle_ChangesHeightAndRestores" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.Timeline.TTestHbTimeline.Test_LayerAccentColors_DistinctForThreeLayers" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WebViewHost.TTestHbWebViewHost.Test_EnvPool_SharedAndIsolatedKeys" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WebViewHost.TTestHbWebViewHost.Test_MapVirtualHost_ValidationAndStorage" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WebViewHost.TTestHbWebViewHost.Test_TokenCssInjection_AllNineVarsAndDpiScale" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WebViewHost.TTestHbWebViewHost.Test_PostJson_And_IncomingWebMessageDispatch" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WebViewHost.TTestHbWebViewHost.Test_TextSelection_DeserializationAndCallback" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WebViewHost.TTestHbWebViewHost.Test_ScrollToAnchor_ScriptGenerationAndInvalidGuard" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WebViewHost.TTestHbWebViewHost.Test_DegradedFallback_NoExceptionAndSafeState" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WebViewHost.TTestHbWebViewHost.Test_Reparenting_PreservesInstanceAndLifecycle" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WorkspacePreset.TTestHbWorkspacePreset.Test_Preset_VisibilityWhitelistAndDensitySync" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WorkspacePreset.TTestHbWorkspacePreset.Test_Preset_UserOverrideJsonRoundtripAndReset" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WorkspacePreset.TTestHbWorkspacePreset.Test_Preset_InvalidOverrideJsonRejectedSafely" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WorkspacePreset.TTestHbWorkspacePreset.Test_TabFloatBridge_TabToDockAndBack_ZeroDestroyZeroStateLoss" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WorkspacePreset.TTestHbWorkspacePreset.Test_PageControl_PopOutButtonRectAndCallback" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.WorkspacePreset.TTestHbWorkspacePreset.Test_DataGrid_OnDrawCell_HandledTrueAndFalsePaths" result="Success" time="0"/>
+</test-results>

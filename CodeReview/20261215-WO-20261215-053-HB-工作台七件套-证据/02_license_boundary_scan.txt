@@ -1,0 +1,7 @@
+SCOPE: 24 WO-053 .pas files + git diff efc14cc4..HEAD of DeepBaseCore.dpk & DeepBaseVCL.dpk
+WO053_PAS_FILES_SCANNED=24
+WO053_PAS_HITS=0
+WO053_DPK_ADDED_LINES_HITS=0
+TOTAL_WO053_LEAKAGE_HITS=0
+VERDICT=PASS
+NOTE: DeepBaseVCL.dpk lines 91 & 141 (DeepShell.Governance, AutoFix.VclHook) are pre-existing in master (efc14cc4) and untouched by WO-053.

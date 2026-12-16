@@ -21,6 +21,8 @@ uses
   System.Generics.Defaults,
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
   Vcl.Graphics,
   Vcl.Controls,
   Vcl.Forms,
@@ -40,6 +42,14 @@ uses
   DeepBase.HB.AI.Types,
   DeepBase.HB.Terminal.Types,
   DeepBase.HB.Voice.Types,
+  DeepBase.HB.WebView.Types,
+  DeepBase.HB.StatusStrip.Types,
+  DeepBase.HB.Breadcrumb.Types,
+  DeepBase.HB.Drawer.Types,
+  DeepBase.HB.WorkspacePreset.Types,
+  DeepBase.HB.Menu.Types,
+  DeepBase.HB.Timeline.Types,
+  DeepBase.HB.Command.Router,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Palettes,
   DeepBase.VCL.HB.Controls,
@@ -61,7 +71,15 @@ uses
   DeepBase.VCL.HB.Gate,
   DeepBase.VCL.HB.AI,
   DeepBase.VCL.HB.Terminal,
-  DeepBase.VCL.HB.Voice;
+  DeepBase.VCL.HB.Voice,
+  DeepBase.VCL.HB.WebViewHost,
+  DeepBase.VCL.HB.StatusStrip,
+  DeepBase.VCL.HB.Breadcrumb,
+  DeepBase.VCL.HB.Drawer,
+  DeepBase.VCL.HB.WorkspacePreset,
+  DeepBase.VCL.HB.Menu,
+  DeepBase.VCL.HB.Timeline,
+  DeepBase.VCL.HB.RenderInfra;
 
 type
   TGalleryMainForm = class(TForm)
@@ -83,21 +101,30 @@ type
 
     FNavTree: THbNavTree;
     FContentHost: TPanel;
-    FPages: array[0..7] of TPanel;
-    FPageIds: array[0..7] of string;
+    FPages: array[0..8] of TPanel;
+    FPageIds: array[0..8] of string;
     FActivePageIndex: Integer;
     FAppliedDensity: THbDensity;
     FDensityBaseBounds: TDictionary<TControl, TRect>;
 
-    // Interactive references for Data page & Voice page
+    // Interactive references for Data page, Voice page & WO-053 Workbench 7-piece page
     FVirtualList: THbVirtualList;
     FDataGrid: THbDataGrid;
     FGridRows: TArray<TArray<string>>;
     FVoiceWave: THbVoiceWaveform;
     FLblFeedback: THbText;
+    FWbDrawer: THbDrawer;
+    FWbDrawerContent: TPanel;
+    FWbGrid: THbDataGrid;
+    FWbTimeline: THbTimelineStrip;
+    FWbRouter: THbCommandRouter;
 
     // Optional automated screenshot capture
     FCaptureDir: string;
+    FCapturePageFile: string;
+    FCapture4ShotDir: string;
+    FCapture4Step: Integer;
+    FTargetDpi: Integer;
     FCaptureIndex: Integer;
     FCaptureTimer: TTimer;
     FInitialPageId: string;
@@ -120,6 +147,11 @@ type
     procedure BuildPageShell(AIndex: Integer);
     procedure BuildPageFlows(AIndex: Integer);
     procedure BuildPageAiVoice(AIndex: Integer);
+    procedure BuildPageWorkbench7(AIndex: Integer);
+    procedure OnWbOpenDrawerClick(Sender: TObject);
+    procedure OnWbGridGetCellText(Sender: TObject; ARow, ACol: Integer; var AValue: string);
+    procedure OnWbGridDrawCell(Sender: TObject; AGraphics: TGPGraphics;
+      const ACtx: THbDrawCellContext; var AHandled: Boolean);
 
     procedure ShowPageById(const AId: string);
     procedure ApplyPreviewEnabled(AContainer: TWinControl; AEnabled: Boolean);
@@ -177,6 +209,10 @@ begin
   FInitialThemeId := 'ios-light';
   FInitialDensity := hdComfortable;
   FCaptureDir := '';
+  FCapturePageFile := '';
+  FCapture4ShotDir := '';
+  FCapture4Step := 0;
+  FTargetDpi := 0;
   I := 1;
   while I <= ParamCount do
   begin
@@ -201,6 +237,23 @@ begin
     else if SameText(ParamStr(I), '--capture-all') and (I < ParamCount) then
     begin
       FCaptureDir := ParamStr(I + 1);
+      Inc(I, 2);
+    end
+    else if SameText(ParamStr(I), '--capture-page') and (I < ParamCount) then
+    begin
+      FCapturePageFile := ParamStr(I + 1);
+      Inc(I, 2);
+    end
+    else if SameText(ParamStr(I), '--capture-wo053-4shot') and (I < ParamCount) then
+    begin
+      FCapture4ShotDir := ParamStr(I + 1);
+      FInitialPageId := 'cat_workbench7';
+      FInitialThemeId := 'ios-light';
+      Inc(I, 2);
+    end
+    else if SameText(ParamStr(I), '--dpi') and (I < ParamCount) then
+    begin
+      FTargetDpi := StrToIntDef(ParamStr(I + 1), 0);
       Inc(I, 2);
     end
     else
@@ -241,8 +294,33 @@ end;
 procedure TGalleryMainForm.DoShow;
 begin
   inherited DoShow;
+  if (FTargetDpi >= 96) and (FTargetDpi <> CurrentPPI) then
+  begin
+    ScaleForPPI(FTargetDpi);
+    UpdateWcagLabel;
+  end;
   OnThemeChanged(Self);
-  if FCaptureDir <> '' then
+  if FCapture4ShotDir <> '' then
+  begin
+    ForceDirectories(FCapture4ShotDir);
+    FCapture4Step := 0;
+    THbTheme.ApplyTheme('ios-light', hdComfortable);
+    ShowPageById('cat_workbench7');
+    FCaptureTimer := TTimer.Create(Self);
+    FCaptureTimer.Interval := 600;
+    FCaptureTimer.OnTimer := OnCaptureTimer;
+    FCaptureTimer.Enabled := True;
+  end
+  else if FCapturePageFile <> '' then
+  begin
+    ForceDirectories(ExtractFilePath(FCapturePageFile));
+    ShowPageById(FInitialPageId);
+    FCaptureTimer := TTimer.Create(Self);
+    FCaptureTimer.Interval := 550;
+    FCaptureTimer.OnTimer := OnCaptureTimer;
+    FCaptureTimer.Enabled := True;
+  end
+  else if FCaptureDir <> '' then
   begin
     ForceDirectories(FCaptureDir);
     FCaptureIndex := 0;
@@ -271,11 +349,19 @@ begin
   if Assigned(FCaptureTimer) then
     FCaptureTimer.Enabled := False;
   THbTheme.RemoveListener(OnThemeChanged);
+  FreeAndNil(FWbRouter);
   FreeAndNil(FDensityBaseBounds);
   inherited DoDestroy;
 end;
 
 procedure TGalleryMainForm.OnCaptureTimer(Sender: TObject);
+const
+  SHOT_NAMES: array[0..3] of string = (
+    'wo053_gallery_ios-light_100dpi.png',
+    'wo053_gallery_ios-light_150dpi.png',
+    'wo053_gallery_ios-dark_100dpi.png',
+    'wo053_gallery_ios-dark_150dpi.png'
+  );
 var
   LBmp: TBitmap;
   LPng: TPngImage;
@@ -283,6 +369,35 @@ var
 begin
   FCaptureTimer.Enabled := False;
   try
+    if FCapture4ShotDir <> '' then
+    begin
+      LOutFile := TPath.Combine(FCapture4ShotDir, SHOT_NAMES[FCapture4Step]);
+      LBmp := TBitmap.Create;
+      LPng := TPngImage.Create;
+      try
+        Update;
+        Application.ProcessMessages;
+        LBmp.PixelFormat := pf32bit;
+        LBmp.SetSize(ClientWidth, ClientHeight);
+        LBmp.Canvas.Brush.Color := Color;
+        LBmp.Canvas.FillRect(Rect(0, 0, LBmp.Width, LBmp.Height));
+        PaintTo(LBmp.Canvas.Handle, 0, 0);
+        LPng.Assign(LBmp);
+        LPng.SaveToFile(LOutFile);
+      finally
+        LPng.Free;
+        LBmp.Free;
+      end;
+      Inc(FCapture4Step);
+      case FCapture4Step of
+        1: begin ScaleForPPI(144); SetBounds(Left, Top, MulDiv(1320, 144, 96), MulDiv(840, 144, 96)); OnThemeChanged(Self); Realign; FCaptureTimer.Enabled := True; end;
+        2: begin ScaleForPPI(96); SetBounds(Left, Top, 1320, 840); THbTheme.ApplyTheme('ios-dark', hdComfortable); OnThemeChanged(Self); Realign; FCaptureTimer.Enabled := True; end;
+        3: begin ScaleForPPI(144); SetBounds(Left, Top, MulDiv(1320, 144, 96), MulDiv(840, 144, 96)); OnThemeChanged(Self); Realign; FCaptureTimer.Enabled := True; end;
+        else Close;
+      end;
+      Exit;
+    end;
+
     Update;
     Application.ProcessMessages;
     LBmp := TBitmap.Create;
@@ -292,12 +407,21 @@ begin
       LBmp.SetSize(Width, Height);
       PrintWindow(Handle, LBmp.Canvas.Handle, 2);
       LPng.Assign(LBmp);
-      LOutFile := TPath.Combine(FCaptureDir,
-        Format('%.2d_%s.png', [FCaptureIndex + 1, FPageIds[FCaptureIndex]]));
+      if FCapturePageFile <> '' then
+        LOutFile := FCapturePageFile
+      else
+        LOutFile := TPath.Combine(FCaptureDir,
+          Format('%.2d_%s.png', [FCaptureIndex + 1, FPageIds[FCaptureIndex]]));
       LPng.SaveToFile(LOutFile);
     finally
       LPng.Free;
       LBmp.Free;
+    end;
+
+    if FCapturePageFile <> '' then
+    begin
+      Close;
+      Exit;
     end;
 
     Inc(FCaptureIndex);
@@ -390,8 +514,11 @@ begin
   FNavTree.AddItem('cat_shell',     '6. 导航与壳层',   '4');
   FNavTree.AddDivider;
   FNavTree.AddSection('交互流与智能');
-  FNavTree.AddItem('cat_flows',     '7. 交互流与门禁', '3');
-  FNavTree.AddItem('cat_ai_voice',  '8. AI 终端与语音','5');
+  FNavTree.AddItem('cat_flows',      '7. 交互流与门禁', '3');
+  FNavTree.AddItem('cat_ai_voice',   '8. AI 终端与语音','5');
+  FNavTree.AddDivider;
+  FNavTree.AddSection('工作台公共能力');
+  FNavTree.AddItem('cat_workbench7', '9. 工作台七件套', '7');
   FNavTree.OnNodeSelect := OnNavSelect;
 
   FContentHost := TPanel.Create(Self);
@@ -408,6 +535,7 @@ begin
   BuildPageShell(5);
   BuildPageFlows(6);
   BuildPageAiVoice(7);
+  BuildPageWorkbench7(8);
 
   for var I := Low(FPages) to High(FPages) do
     if Assigned(FPages[I]) then
@@ -1344,6 +1472,185 @@ begin
     FVoiceWave.StopRecording
   else
     FVoiceWave.StartRecording;
+end;
+
+procedure TGalleryMainForm.BuildPageWorkbench7(AIndex: Integer);
+var
+  LPage, LMidHost, LRightCol: TPanel;
+  LMenuBar: THbMenuBar;
+  LMFile, LMView, LMWb: THbMenuItem;
+  LTopStrip, LBottomStrip: THbStatusStrip;
+  LBread: THbBreadcrumbBar;
+  LWebHost: THbWebViewHost;
+  LBtnDrawer: THbButton;
+  LDrawerLbl: THbText;
+  LM1, LM2, LS1, LS2, LF1, LF2: THbTimelineNode;
+begin
+  LPage := CreateDirectPage(AIndex, 'cat_workbench7',
+    '9. 工作台七件套（WO-053）',
+    'THbMenuBar/Popup · THbStatusStrip · THbBreadcrumbBar · THbWebViewHost · THbDataGrid.OnDrawCell · THbDrawer · THbTimelineStrip');
+
+  FWbRouter := THbCommandRouter.Create(False);
+  FWbRouter.RegisterCommand('cmd.wb.save', '保存工作区', '文件', 'Ctrl+S', cpApplication, '', nil, nil);
+  FWbRouter.RegisterCommand('cmd.wb.gate', '运行门禁体检', '门禁', 'Ctrl+Shift+G', cpApplication, '', nil, nil);
+
+  // WP6: Vector MenuBar
+  LMenuBar := THbMenuBar.Create(Self);
+  LMenuBar.Parent := LPage;
+  LMenuBar.Align := alTop;
+  LMenuBar.CommandRouter := FWbRouter;
+  LMFile := LMenuBar.AddTopMenu('m_file', '文件(&F)');
+  LMFile.AddChild('m_save', '保存工作区', 'cmd.wb.save');
+  LMFile.AddSeparator;
+  LMFile.AddChild('m_export', '导出审校包', '', nil, 'Ctrl+E');
+  LMView := LMenuBar.AddTopMenu('m_view', '视图(&V)');
+  LMView.AddRadioChild('v_novice', '小白视角', 1, False);
+  LMView.AddRadioChild('v_pro', '专家视角', 1, True);
+  LMWb := LMenuBar.AddTopMenu('m_wb', '工作台(&W)');
+  LMWb.AddChild('m_gate', '运行门禁体检', 'cmd.wb.gate');
+  LMenuBar.SyncWithRouter;
+
+  // WP2: Top Control Bar embedding WP3 BreadcrumbBar
+  LTopStrip := THbStatusStrip.Create(Self);
+  LTopStrip.Parent := LPage;
+  LTopStrip.Align := alTop;
+  LTopStrip.StripRole := srTopControlBar;
+  LTopStrip.AddItem(THbStatusStripItem.Create('st_proj', 'DeepRW 论文台', ssLeft, sikDotLabel, 90, btSuccess, 120));
+  LTopStrip.AddItem(THbStatusStripItem.Create('st_div', '', ssLeft, sikHairlineDivider, 80));
+
+  LBread := THbBreadcrumbBar.Create(Self);
+  LBread.SetSegments([
+    THbBreadcrumbSegment.Create('b0', '课题组'),
+    THbBreadcrumbSegment.Create('b1', '2026主论文'),
+    THbBreadcrumbSegment.Create('b2', '第三章方法'),
+    THbBreadcrumbSegment.Create('b3', '实验验证表')
+  ]);
+  LTopStrip.AddItem(THbStatusStripItem.Create('st_bread', '', ssCenter, sikCustomControl, 96, btNeutral, 220), LBread);
+  LTopStrip.AddItem(THbStatusStripItem.Create('st_alert', '1 项待复核', ssRight, sikPillBadge, 100, btWarning, 88));
+  LTopStrip.AddItem(THbStatusStripItem.Create('st_cta', '提交终审', ssRight, sikActionButton, 98, btBrand, 82));
+
+  // WP2: Bottom Fine Status Bar (26 DIP)
+  LBottomStrip := THbStatusStrip.Create(Self);
+  LBottomStrip.Parent := LPage;
+  LBottomStrip.Align := alBottom;
+  LBottomStrip.StripRole := srBottomStatusBar;
+  LBottomStrip.AddItem(THbStatusStripItem.Create('b_sync', '本地 SQLite 正常', ssLeft, sikDotLabel, 95, btSuccess, 136));
+  LBottomStrip.AddItem(THbStatusStripItem.Create('b_dpi', 'Per-Monitor v2 DPI 就绪', ssCenter, sikText, 50, btNeutral, 168));
+  LBottomStrip.AddItem(THbStatusStripItem.Create('b_lic', 'Apache-2.0', ssRight, sikPillBadge, 90, btBrand, 88));
+
+  // WP7: Three-Layer Explicit Drill-Down Timeline Strip
+  FWbTimeline := THbTimelineStrip.Create(Self);
+  FWbTimeline.Parent := LPage;
+  FWbTimeline.Align := alBottom;
+  LF1 := THbTimelineNode.Create('f1', '帧 1: 基准对齐', '0.4s', tnsDone);
+  LF2 := THbTimelineNode.Create('f2', '帧 2: 显著性检验', '0.8s', tnsAttention);
+  LS1 := THbTimelineNode.Create('s1', '镜头 1: 证据清洗', '2 帧', tnsActive);
+  LS1.Children := [LF1, LF2];
+  LS2 := THbTimelineNode.Create('s2', '镜头 2: 图表复核', '0 帧', tnsNormal);
+  LM1 := THbTimelineNode.Create('m1', '故事线 A: 0→1 孵化', '2 镜头', tnsActive);
+  LM1.Children := [LS1, LS2];
+  LM2 := THbTimelineNode.Create('m2', '故事线 B: 审稿返修', '0 镜头', tnsDone);
+  FWbTimeline.SetRoots([LM1, LM2]);
+
+  // Center workbench body: Left WP1 WebViewHost + Right WP5 Grid.OnDrawCell & WP4 Drawer trigger
+  LMidHost := TPanel.Create(Self);
+  LMidHost.Parent := LPage;
+  LMidHost.Align := alClient;
+  LMidHost.BevelOuter := bvNone;
+  LMidHost.ParentBackground := False;
+  LMidHost.Padding.SetBounds(S(10), S(8), S(10), S(8));
+
+  LWebHost := THbWebViewHost.Create(Self);
+  LWebHost.Parent := LMidHost;
+  LWebHost.Align := alLeft;
+  LWebHost.Width := S(270);
+  LWebHost.MapVirtualHost('assets.hb.local', 'assets\webview', whakAllow);
+  LWebHost.FallbackText := '离线证据预览卡 · KaTeX / Mermaid 虚拟域名已映射 (assets.hb.local) · 主题 CSS 变量自动联动';
+  LWebHost.ForceDegraded('Gallery 离线验真预览态（共享环境池 + 换父保活 + 无 Runtime 优雅降级）');
+
+  LRightCol := TPanel.Create(Self);
+  LRightCol.Parent := LMidHost;
+  LRightCol.Align := alClient;
+  LRightCol.BevelOuter := bvNone;
+  LRightCol.ParentBackground := False;
+  LRightCol.Padding.Left := S(12);
+
+  LBtnDrawer := THbButton.Create(Self);
+  LBtnDrawer.Parent := LRightCol;
+  LBtnDrawer.Align := alTop;
+  LBtnDrawer.Height := S(34);
+  LBtnDrawer.Caption := '打开非模态侧滑抽屉 (WP4 THbDrawer)';
+  LBtnDrawer.Kind := bkSoft;
+  LBtnDrawer.OnClick := OnWbOpenDrawerClick;
+
+  FWbGrid := THbDataGrid.Create(Self);
+  FWbGrid.Parent := LRightCol;
+  FWbGrid.Align := alClient;
+  FWbGrid.AddColumn('item', '工作台能力项', S(130));
+  FWbGrid.AddColumn('status', '自绘状态徽章', S(155));
+  FWbGrid.RowCount := 4;
+  FWbGrid.OnGetCellText := OnWbGridGetCellText;
+  FWbGrid.OnDrawCell := OnWbGridDrawCell;
+
+  // WP4: Non-modal Drawer (poCallerOwned content)
+  FWbDrawer := THbDrawer.Create(Self);
+  FWbDrawer.Edge := deRight;
+  FWbDrawer.SizeDip := 380.0;
+  FWbDrawer.ShowScrim := False;
+  FWbDrawerContent := TPanel.Create(Self);
+  FWbDrawerContent.BevelOuter := bvNone;
+  FWbDrawerContent.Visible := False;
+  LDrawerLbl := THbText.Create(Self);
+  LDrawerLbl.Parent := FWbDrawerContent;
+  LDrawerLbl.Align := alClient;
+  LDrawerLbl.Caption := '非模态侧滑抽屉 (poCallerOwned)：关闭时不销毁内容 Frame，支持 92% 视口夹紧。';
+end;
+
+procedure TGalleryMainForm.OnWbOpenDrawerClick(Sender: TObject);
+begin
+  if Assigned(FWbDrawer) then
+  begin
+    if FWbDrawer.IsOpen then
+      FWbDrawer.CloseDrawer(False)
+    else
+      FWbDrawer.Open(FPages[8], FWbDrawerContent, '审稿属性抽屉', '非模态');
+  end;
+end;
+
+procedure TGalleryMainForm.OnWbGridGetCellText(Sender: TObject; ARow, ACol: Integer; var AValue: string);
+const
+  ITEMS: array[0..3] of string = ('WP1 WebView2 宿主', 'WP5 视角预设与撕出', 'WP6 矢量菜单栏', 'WP7 三层时间线');
+  STATS: array[0..3] of string = ('PASS · 共享池', 'PASS · 零销毁', 'PASS · SSOT', 'PASS · 显式钻层');
+begin
+  if (ARow >= 0) and (ARow <= 3) then
+  begin
+    if ACol = 0 then AValue := ITEMS[ARow]
+    else AValue := STATS[ARow];
+  end;
+end;
+
+procedure TGalleryMainForm.OnWbGridDrawCell(Sender: TObject; AGraphics: TGPGraphics;
+  const ACtx: THbDrawCellContext; var AHandled: Boolean);
+var
+  LPillR: TGPRectF;
+  LPath: TGPGraphicsPath;
+  LFont: TGPFont;
+begin
+  if (ACtx.Col <> 1) or (AGraphics = nil) then Exit;
+  AHandled := True;
+  LPillR := MakeRect(Single(ACtx.Bounds.Left) + 8.0, Single(ACtx.Bounds.Top) + 5.0,
+    Max(40.0, Single(ACtx.Bounds.Width) - 16.0), Max(16.0, Single(ACtx.Bounds.Height) - 10.0));
+  LPath := HbCreateRoundRectPath(LPillR, LPillR.Height * 0.5);
+  try
+    AGraphics.FillPath(THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(ACtx.Tokens.SuccessSoft)), LPath);
+    AGraphics.DrawPath(THbGdiPlusScratchpad.Pen(HbColorToARGB(ACtx.Tokens.Success, 130), 1.0), LPath);
+  finally
+    LPath.Free;
+  end;
+  LFont := GetCachedFont(ACtx.Tokens.FontFamily, 11.5 * (ACtx.DPI / 96.0), FontStyleBold);
+  AGraphics.DrawString(ACtx.Text, Length(ACtx.Text), LFont, LPillR,
+    THbGdiPlusScratchpad.StringFormatCenter,
+    THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(ACtx.Tokens.Success)));
 end;
 
 procedure TGalleryMainForm.ShowPageById(const AId: string);

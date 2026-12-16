@@ -1,0 +1,7 @@
+=== DEFAULT GUARDED SCAN (python Scripts/check_pas_bom.py) ===
+FILES=1022 BAD=0 FIX=False
+EXIT=0
+
+=== WO-053 CHANGED/NEW FILES SCAN ===
+FILES=27 BAD=0 FIX=False
+EXIT=0

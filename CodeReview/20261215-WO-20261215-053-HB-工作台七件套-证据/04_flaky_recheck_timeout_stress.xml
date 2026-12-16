@@ -1,0 +1,7 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<test-results name="DeepBaseTests" total="3" errors="0" failures="0" ignored="0" incomplete="0">
+  <!-- incremental: rewritten after every finished test -->
+  <test-case name="Test.DeepBase.Resilience.TTimeoutManagedWorkerStressTests.Test_ConcurrentFiringTimeouts_NoAV_NoQuarantineLeak" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Resilience.TTimeoutManagedWorkerStressTests.Test_AbandonedBody_CompletesSafelyAfterHostExit" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Resilience.TTimeoutManagedWorkerStressTests.Test_Policy_ReusableAfterFiringTimeout" result="Success" time="0"/>
+</test-results>

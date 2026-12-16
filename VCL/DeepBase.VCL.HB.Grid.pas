@@ -73,6 +73,8 @@ type
   /// Callback fired when an inline toggle or checkbox in a cell is toggled by user click.
   /// </summary>
   THbCellToggleEvent = procedure(Sender: TObject; ARow, ACol: Integer; ANewValue: Boolean) of object;
+  THbDrawCellEvent = procedure(Sender: TObject; AGraphics: TGPGraphics;
+    const ACtx: THbDrawCellContext; var AHandled: Boolean) of object;
 
   /// <summary>
   /// THbDataGrid: Modern Virtual Data Grid Component for VCL.
@@ -99,6 +101,7 @@ type
     FOnGetRowIdentity: THbGetRowIdentityEvent;
     FOnGetRowState: THbGetRowStateEvent;
     FOnPasteText: THbGridPasteTextEvent;
+    FOnDrawCell: THbDrawCellEvent;
     FRowScopeRef: string;
     FRowDataSourceRef: string;
     FScrollTopRow: Integer;
@@ -245,6 +248,8 @@ type
 
     // Coordinates & Hit Testing
     function GetCellAt(X, Y: Integer; out ARow, ACol: Integer): Boolean;
+    function InvokeDrawCellForTest(ARow, ACol: Integer; AGraphics: TGPGraphics;
+      out AHandled: Boolean): THbDrawCellContext;
 
     // IHbTouchpoint methods
     function GetID: string;
@@ -292,6 +297,7 @@ type
     property OnGetRowIdentity: THbGetRowIdentityEvent read FOnGetRowIdentity write FOnGetRowIdentity;
     property OnGetRowState: THbGetRowStateEvent read FOnGetRowState write FOnGetRowState;
     property OnPasteText: THbGridPasteTextEvent read FOnPasteText write FOnPasteText;
+    property OnDrawCell: THbDrawCellEvent read FOnDrawCell write FOnDrawCell;
     property RowScopeRef: string read FRowScopeRef write FRowScopeRef;
     property RowDataSourceRef: string read FRowDataSourceRef write FRowDataSourceRef;
     property OnClick;
@@ -1482,6 +1488,23 @@ begin
         else if CellText <> '' then
           CellBool := SameText(CellText, '1') or SameText(CellText, 'true') or SameText(CellText, 'on');
 
+        var CustomHandled := False;
+        if Assigned(FOnDrawCell) then
+        begin
+          var DrawState: THbCellDrawState := [];
+          if FSelectedRows.Contains(R) then Include(DrawState, cdsSelected);
+          if Focused and (FSelectedCol = C) and FSelectedRows.Contains(R) then Include(DrawState, cdsFocused);
+          if FEditState.IsEditing and (FEditState.Row = R) and (FEditState.Col = C) then Include(DrawState, cdsEditing);
+          if IsCellUnsaved(R, C) then Include(DrawState, cdsUnsaved);
+          if RowState = THbGridRowState.grsWarning then Include(DrawState, cdsRowWarning);
+          if RowState = THbGridRowState.grsError then Include(DrawState, cdsRowError);
+          var DrawCtx := THbDrawCellContext.Create(R, C,
+            Rect(Round(CurX), Round(CurY), Round(CurX) + Col.Width, Round(CurY) + FRowHeight),
+            DrawState, THbTheme.Tokens, Max(96, CurrentPPI), CellText);
+          FOnDrawCell(Self, Graphics, DrawCtx, CustomHandled);
+        end;
+
+        if not CustomHandled then
         case Col.ColType of
           gctToggleSwitch:
           begin
@@ -1803,6 +1826,21 @@ begin
     );
   end;
   Result := FExportedGridProvider;
+end;
+
+function THbDataGrid.InvokeDrawCellForTest(ARow, ACol: Integer;
+  AGraphics: TGPGraphics; out AHandled: Boolean): THbDrawCellContext;
+var
+  LState: THbCellDrawState;
+begin
+  AHandled := False;
+  LState := [];
+  if FSelectedRows.Contains(ARow) then Include(LState, cdsSelected);
+  if IsCellUnsaved(ARow, ACol) then Include(LState, cdsUnsaved);
+  Result := THbDrawCellContext.Create(ARow, ACol, CellBounds(ARow, ACol),
+    LState, THbTheme.Tokens, Max(96, CurrentPPI), GetCellTextEffective(ARow, ACol));
+  if Assigned(FOnDrawCell) then
+    FOnDrawCell(Self, AGraphics, Result, AHandled);
 end;
 
 end.

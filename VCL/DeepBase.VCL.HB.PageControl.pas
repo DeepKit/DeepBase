@@ -51,6 +51,8 @@ type
   THbTabDragPhase = (tdpPress, tdpBegin, tdpMove, tdpDrop, tdpCancel);
   THbTabDragEvent = procedure(Sender: TObject; ATabIndex: Integer; APhase: THbTabDragPhase;
     const AScreenPt: TPoint) of object;
+  THbTabPopOutEvent = procedure(Sender: TObject; ATabIndex: Integer; const ATabId: string;
+    const AScreenPt: TPoint) of object;
 
   /// <summary>
   /// THbPageControl: Modern 4-Style Tab Control for VCL.
@@ -63,6 +65,7 @@ type
     FHoverIndex: Integer;
     FCloseHoverIndex: Integer;
     FHideCloseWhenSingleTab: Boolean;
+    FShowPopOutButton: Boolean;
     FTabHeight: Integer;
     FTabHeightDip: Single;
     FMaxVisibleTabs: Integer;
@@ -70,6 +73,7 @@ type
     FOnTabClose: THbTabCloseEvent;
     FOnOverflowClick: THbTabOverflowEvent;
     FOnTabDrag: THbTabDragEvent;
+    FOnTabPopOut: THbTabPopOutEvent;
     FDragTabIndex: Integer;
     FDraggingTabIndex: Integer;
     FDragStartScreenPt: TPoint;
@@ -111,6 +115,7 @@ type
 
     function GetTabRect(Index: Integer): TRect;
     function GetCloseButtonRect(Index: Integer): TRect;
+    function GetPopOutButtonRect(Index: Integer): TRect;
     function HitTestTab(X, Y: Integer): Integer;
     function GetTabAt(X, Y: Integer): Integer;
     function GetTabById(const AId: string; out AIndex: Integer): Boolean;
@@ -125,8 +130,10 @@ type
     property TabHeight: Integer read FTabHeight write SetTabHeight default 38;
     property MaxVisibleTabs: Integer read FMaxVisibleTabs write SetMaxVisibleTabs default 0;
     property HideCloseWhenSingleTab: Boolean read FHideCloseWhenSingleTab write SetHideCloseWhenSingleTab default False;
+    property ShowPopOutButton: Boolean read FShowPopOutButton write FShowPopOutButton default False;
     property OnTabChange: THbTabChangeEvent read FOnTabChange write FOnTabChange;
     property OnTabClose: THbTabCloseEvent read FOnTabClose write FOnTabClose;
+    property OnTabPopOut: THbTabPopOutEvent read FOnTabPopOut write FOnTabPopOut;
     /// <summary>
     /// 标签拖拽通知。Begin/Move 的处理器不得同步销毁本控件；Drop/Cancel 之后本控件不再被触碰，
     /// 处理器可以同步重建。未接线时标签拖拽完全不产生副作用。
@@ -387,6 +394,7 @@ begin
     end;
     if IsTabCloseVisible(I) then
       TabW := TabW + Round(ScaleDIP(18.0));
+    if FShowPopOutButton then TabW := TabW + Round(ScaleDIP(18.0));
     if TabW < Round(ScaleDIP(60.0)) then
       TabW := Round(ScaleDIP(60.0));
 
@@ -411,6 +419,19 @@ begin
   RightPad := Round(ScaleDIP(4.0));
   TopY := TabR.Top + Max(1, (TabR.Height - BtnSize) div 2);
   Result := Rect(TabR.Right - RightPad - BtnSize, TopY, TabR.Right - RightPad, TopY + BtnSize);
+end;
+
+function THbPageControl.GetPopOutButtonRect(Index: Integer): TRect;
+var TabR: TRect; BtnSize, RightOffset, TopY: Integer;
+begin
+  if (not FShowPopOutButton) or (Index < 0) or (Index >= GetEffectiveVisibleCount) then Exit(TRect.Empty);
+  TabR := GetTabRect(Index);
+  if TabR.IsEmpty then Exit(TRect.Empty);
+  BtnSize := Max(12, Round(ScaleDIP(16.0)));
+  RightOffset := Round(ScaleDIP(4.0));
+  if IsTabCloseVisible(Index) then Inc(RightOffset, BtnSize + Round(ScaleDIP(2.0)));
+  TopY := TabR.Top + Max(1, (TabR.Height - BtnSize) div 2);
+  Result := Rect(TabR.Right - RightOffset - BtnSize, TopY, TabR.Right - RightOffset, TopY + BtnSize);
 end;
 
 function THbPageControl.GetOverflowRect: TRect;
@@ -441,6 +462,7 @@ begin
     end;
     if IsTabCloseVisible(I) then
       TabW := TabW + Round(ScaleDIP(18.0));
+    if FShowPopOutButton then TabW := TabW + Round(ScaleDIP(18.0));
     if TabW < Round(ScaleDIP(60.0)) then
       TabW := Round(ScaleDIP(60.0));
 
@@ -663,7 +685,7 @@ begin
       Exit;
     end;
 
-    // Close button hit runs before tab activation so closing a background tab never steals active focus first
+    // Close / PopOut micro-buttons run before tab activation
     for I := 0 to EffCount - 1 do
     begin
       if IsTabCloseVisible(I) and PtInRect(GetCloseButtonRect(I), Pt) then
@@ -671,6 +693,8 @@ begin
         RemoveTab(I); // 询问 OnTabClose 恰好一次，同意才移除
         Exit;
       end;
+      if FShowPopOutButton and PtInRect(GetPopOutButtonRect(I), Pt) then
+      begin if Assigned(FOnTabPopOut) and (I < FTabs.Count) then FOnTabPopOut(Self, I, FTabs[I].Id, ClientToScreen(Pt)); Exit; end;
     end;
 
     ClickedTab := HitTestTab(X, Y);
@@ -883,6 +907,7 @@ begin
           var CloseReserve: Single := 0.0;
           if CloseVisible then
             CloseReserve := ScaleDIP(18.0);
+          if FShowPopOutButton then CloseReserve := CloseReserve + ScaleDIP(18.0);
           var RightReserved: Single := CloseReserve;
           if FTabs[I].BadgeCount > 0 then
           begin
@@ -933,6 +958,18 @@ begin
             end;
             Graphics.DrawString(BdgText, Length(BdgText), FontBadge, BdgRect, StrFmtCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.OnPrimary)));
+          end;
+
+          if FShowPopOutButton then
+          begin
+            var PR := GetPopOutButtonRect(I);
+            var PenPop := TGPPen.Create(ColorToARGB(Tokens.InkMuted), Max(1.1, ScaleDIP(1.2)));
+            try
+              var PX := Single(PR.Left) + ScaleDIP(3.0); var PY := Single(PR.Top) + ScaleDIP(3.0);
+              var PW := Max(ScaleDIP(8.0), Single(PR.Width) - ScaleDIP(6.0));
+              Graphics.DrawRectangle(PenPop, PX, PY + ScaleDIP(2.0), PW - ScaleDIP(2.0), PW - ScaleDIP(2.0));
+              Graphics.DrawLine(PenPop, PX + ScaleDIP(3.0), PY + PW - ScaleDIP(3.0), PX + PW, PY);
+            finally PenPop.Free; end;
           end;
 
           // Draw Vector Close ('x') Button

@@ -1,0 +1,30 @@
+{
+  "timedOut": false,
+  "logs": [
+    "C:\\AsToldLab\\DeepBaseWO053\\intopool-d1abad53.log",
+    "C:\\AsToldLab\\DeepBaseWO053\\intopool-d1abad53.log.err"
+  ],
+  "finishedUtc": "2026-12-15T10:40:27.0808091Z",
+  "stdoutTail": "",
+  "status": "ok",
+  "vm": "Into-L",
+  "profileId": "deepbase.wo053.gallery.v1",
+  "passed": true,
+  "id": "req_20261215_183916_1674d5",
+  "leaseId": "lease_cf38dced11ec",
+  "snapshotRestored": true,
+  "parallel": true,
+  "collectedArtifacts": {
+    "C:\\AsToldLab\\DeepBaseWO053\\out\\wo053_gallery_ios-dark_100dpi.png": "D:\\_Progs\\00Common\\HyperVTester\\state\\artifacts\\req_20261215_183916_1674d5\\wo053_gallery_ios-dark_100dpi.png",
+    "C:\\AsToldLab\\DeepBaseWO053\\out\\wo053_gallery_ios-light_150dpi.png": "D:\\_Progs\\00Common\\HyperVTester\\state\\artifacts\\req_20261215_183916_1674d5\\wo053_gallery_ios-light_150dpi.png",
+    "C:\\AsToldLab\\DeepBaseWO053\\out\\wo053_gallery_ios-light_100dpi.png": "D:\\_Progs\\00Common\\HyperVTester\\state\\artifacts\\req_20261215_183916_1674d5\\wo053_gallery_ios-light_100dpi.png",
+    "C:\\AsToldLab\\DeepBaseWO053\\out\\wo053_gallery_ios-dark_150dpi.png": "D:\\_Progs\\00Common\\HyperVTester\\state\\artifacts\\req_20261215_183916_1674d5\\wo053_gallery_ios-dark_150dpi.png"
+  },
+  "op": "test",
+  "guestExe": "7687680 bytes | 2026-12-15 18:40:13 | sha256=1BFACF49379C8466",
+  "artifactsPushed": 11,
+  "durationSec": 66.13,
+  "exitCode": 0,
+  "exeMatchesHost": true,
+  "hostExe": "7687680 bytes | 2026-12-15 18:38:47 | sha256=1BFACF49379C8466"
+}
