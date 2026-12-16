@@ -176,10 +176,10 @@ $RuntimePackages = @(
     'DeepBaseDataPlatform.dpk',
     'DeepBaseLLM.dpk',
     'DeepBaseIntentClarification.dpk',
+    'DeepBaseDesktopActor.dpk',
     'DeepBaseBrowser.dpk',
     'DeepBaseInference.dpk',
-    'DeepBaseFeatures.dpk',
-    'DeepBaseDesktopActor.dpk'
+    'DeepBaseFeatures.dpk'
 )
 
 $UiPackages = @()
@@ -235,6 +235,7 @@ $UpdaterPackages = @(
     'DeepBaseDataPlatform.dpk',
     'DeepBaseLLM.dpk',
     'DeepBaseIntentClarification.dpk',
+    'DeepBaseDesktopActor.dpk',
     'DeepBaseBrowser.dpk',
     'DeepBaseInference.dpk',
     'DeepBaseFeatures.dpk'

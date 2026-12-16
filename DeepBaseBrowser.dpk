@@ -31,6 +31,7 @@ requires
   rtl,
   vcl,
   DeepBaseCore,
+  DeepBaseDesktopActor,
   DeepBaseServices;
 
 contains
@@ -52,6 +53,7 @@ contains
   DeepBase.Browser.IoC in 'Features\DeepBase.Browser.IoC.pas',
   // Explicit (was W1033 implicit): used by PageDriver/AutomationAdapter.
   DeepBase.Browser.WebElement in 'Features\DeepBase.Browser.WebElement.pas',
-  DeepBase.Browser.CDP.Adapter in 'Features\DeepBase.Browser.CDP.Adapter.pas';
+  DeepBase.Browser.CDP.Adapter in 'Features\DeepBase.Browser.CDP.Adapter.pas',
+  DeepBase.Desktop.Actor.Bridge.Cdp in 'Features\DeepBase.Desktop.Actor.Bridge.Cdp.pas';
 
 end.

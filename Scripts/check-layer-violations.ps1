@@ -21,6 +21,8 @@ if ([string]::IsNullOrWhiteSpace($ReportPath)) {
 }
 
 $PackageFiles = @(
+    'DeepBaseDesktopActor.dpk',
+    'DeepBaseBrowser.dpk',
     'DeepBaseCore.dpk',
     'DeepBaseServices.dpk',
     'DeepBasePersistence.dpk',
@@ -30,6 +32,7 @@ $PackageFiles = @(
 )
 
 $ProjectFiles = @(
+    'DeepBaseBrowser.dproj',
     'DeepBaseCore.dproj',
     'DeepBaseServices.dproj',
     'DeepBasePersistence.dproj',
@@ -86,6 +89,12 @@ $HardPackageRequires = @{
         '\bdeepbasepersistence\b',
         '\bdeepbasevcl\b',
         '\bdeepbasefmx\b'
+        'DeepBaseDesktopActor.dpk' = @(
+        '\bdeepbasebrowser\b',
+        '\bdeepbasellm\b'
+    )
+    'DeepBaseBrowser.dpk' = @(
+        '\bdeepbasellm\b'
     )
 }
 
@@ -536,6 +545,20 @@ Test-PackageSourceDependencies 'DeepBaseServices.dpk' @($PackageSourceEntries['D
     '\bDeepBase\.Browser',
     '\bDeepBase\.IntentClarification'
 ) @() 'ServicesNoUiDbFeatureSourceDependency' 'Error'
+
+# WO-20261216-DA-003: DesktopActor package stays zero-pollution (no Browser/LLM);
+# Browser depends one-way on DesktopActor (no LLM).
+# DesktopActor has a .dpk but no .dproj yet; take its source list from the dpk contains clause.
+$ActorDpkText = Read-Text (Join-Path $RepoRoot 'DeepBaseDesktopActor.dpk')
+$ActorSourceEntries = @([regex]::Matches($ActorDpkText, '''([^'']+\.pas)''') | ForEach-Object { $_.Groups[1].Value })
+Test-PackageSourceDependencies 'DeepBaseDesktopActor.dpk' $ActorSourceEntries @(
+    '\bDeepBase\.Browser',
+    '\bDeepBase\.LLM'
+) @() 'DesktopActorNoBrowserLlmSourceDependency' 'Error'
+
+Test-PackageSourceDependencies 'DeepBaseBrowser.dpk' @($PackageSourceEntries['DeepBaseBrowser.dpk']) @(
+    '\bDeepBase\.LLM'
+) @() 'BrowserNoLlmSourceDependency' 'Error'
 
 Test-FireDacOutsidePersistence
 
