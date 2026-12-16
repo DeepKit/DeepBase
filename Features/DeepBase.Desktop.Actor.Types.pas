@@ -15,10 +15,18 @@ uses
 
 type
   TGuiLocatorKind = (glkUia, glkWebDom, glkVisualMap);
-  TGuiRiskLevel = (grlRead, grlWrite, grlCommit);
+  { WO-20261216-DA-003 D5：destructive 为最高风险级（双人复核强制），追加于末尾保既有 ord 兼容。 }
+  TGuiRiskLevel = (grlRead, grlWrite, grlCommit, grlDestructive);
   TGuiPromotionStage = (gpsLocalApproved, gpsCanary, gpsProd, gpsRevoked);
   TGuiTrustTier = (gttLocalDev, gttProd);
   TGuiVisualMatch = (gvmOcrLabel, gvmEdgeZncc, gvmColorMulti);
+
+  { WO-20261216-DA-003 §2.1：web_dom 目标匹配策略（缺省 first_unique，
+    多命中必须裁决，禁止静默取首）。 }
+  TGuiWebTargetMatch = (gwtmFirstUnique, gwtmFirstVisible);
+  { WO-20261216-DA-003 §2.1：web_dom 动作派发模式（缺省 screen_coord_click
+    保持 DA-001 行为；cdp_dom_dispatch 经 IWebDomExecutor 走 CDP 桥）。 }
+  TGuiActionMode = (gamScreenCoordClick, gamCdpDomDispatch);
   TCommitGuardMode = (cgmHumanConfirm, cgmScopedToken, cgmDryRunStop);
 
   TGuiGateVerdict = (
@@ -106,6 +114,9 @@ type
     WebFramePath: TArray<string>;
     WebShadowHosts: TArray<string>;
     WebUrlRegex: string;
+    WebTargetMatch: TGuiWebTargetMatch;
+    WebRowSelector: string;
+    WebActionMode: TGuiActionMode;
   end;
 
   TGuiProfileBundle = record
@@ -197,6 +208,10 @@ function GuiPromotionStageToStr(AStage: TGuiPromotionStage): string;
 function StrToGuiPromotionStage(const AValue: string; ADefault: TGuiPromotionStage): TGuiPromotionStage;
 function GuiVisualMatchToStr(AMatch: TGuiVisualMatch): string;
 function StrToGuiVisualMatch(const AValue: string; ADefault: TGuiVisualMatch): TGuiVisualMatch;
+function GuiWebTargetMatchToStr(AMatch: TGuiWebTargetMatch): string;
+function StrToGuiWebTargetMatch(const AValue: string; ADefault: TGuiWebTargetMatch): TGuiWebTargetMatch;
+function GuiActionModeToStr(AMode: TGuiActionMode): string;
+function StrToGuiActionMode(const AValue: string; ADefault: TGuiActionMode): TGuiActionMode;
 function CommitGuardModeToStr(AMode: TCommitGuardMode): string;
 function StrToCommitGuardMode(const AValue: string; ADefault: TCommitGuardMode): TCommitGuardMode;
 function GuiGateVerdictToStr(AVerdict: TGuiGateVerdict): string;
@@ -237,6 +252,7 @@ begin
   case ALevel of
     grlRead: Result := 'read';
     grlWrite: Result := 'write';
+    grlDestructive: Result := 'destructive';
   else
     Result := 'commit';
   end;
@@ -247,6 +263,7 @@ begin
   if AValue = 'read' then Result := grlRead
   else if AValue = 'write' then Result := grlWrite
   else if AValue = 'commit' then Result := grlCommit
+  else if AValue = 'destructive' then Result := grlDestructive
   else Result := ADefault;
 end;
 
@@ -297,6 +314,36 @@ begin
   if AValue = 'ocr_label' then Result := gvmOcrLabel
   else if AValue = 'color_multi' then Result := gvmColorMulti
   else if AValue = 'edge_zncc' then Result := gvmEdgeZncc
+  else Result := ADefault;
+end;
+
+function GuiWebTargetMatchToStr(AMatch: TGuiWebTargetMatch): string;
+begin
+  if AMatch = gwtmFirstVisible then
+    Result := 'first_visible'
+  else
+    Result := 'first_unique';
+end;
+
+function StrToGuiWebTargetMatch(const AValue: string; ADefault: TGuiWebTargetMatch): TGuiWebTargetMatch;
+begin
+  if AValue = 'first_visible' then Result := gwtmFirstVisible
+  else if AValue = 'first_unique' then Result := gwtmFirstUnique
+  else Result := ADefault;
+end;
+
+function GuiActionModeToStr(AMode: TGuiActionMode): string;
+begin
+  if AMode = gamCdpDomDispatch then
+    Result := 'cdp_dom_dispatch'
+  else
+    Result := 'screen_coord_click';
+end;
+
+function StrToGuiActionMode(const AValue: string; ADefault: TGuiActionMode): TGuiActionMode;
+begin
+  if AValue = 'cdp_dom_dispatch' then Result := gamCdpDomDispatch
+  else if AValue = 'screen_coord_click' then Result := gamScreenCoordClick
   else Result := ADefault;
 end;
 
@@ -497,6 +544,9 @@ begin
   Result.WebFramePath := JsonStrArray(AObj, 'web_frame_path');
   Result.WebShadowHosts := JsonStrArray(AObj, 'web_shadow_hosts');
   Result.WebUrlRegex := JsonStr(AObj, 'web_url_regex', '');
+  Result.WebTargetMatch := StrToGuiWebTargetMatch(JsonStr(AObj, 'target_match', ''), gwtmFirstUnique);
+  Result.WebRowSelector := JsonStr(AObj, 'row_selector', '');
+  Result.WebActionMode := StrToGuiActionMode(JsonStr(AObj, 'action_mode', ''), gamScreenCoordClick);
   Result.GuardRois := nil;
   LValue := AObj.GetValue('guard_rois');
   if LValue is TJSONArray then

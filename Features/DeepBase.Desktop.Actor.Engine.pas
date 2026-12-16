@@ -13,7 +13,7 @@ interface
 
 uses
   System.SysUtils, System.Types, System.Generics.Collections, System.Classes,
-  System.Hash, System.Math,
+  System.Hash, System.Math, System.JSON, System.DateUtils,
   Winapi.Windows, Winapi.PsAPI,
   DeepBase.Desktop.Actor.Types, DeepBase.Desktop.Actor.ProfileStore,
   DeepBase.Desktop.Actor.Locators, DeepBase.Desktop.Actor.Locator.WebDom;
@@ -71,6 +71,7 @@ private
   FEnvProvider: TGuiEnvProvider;
   FConfirmCallback: TGuiConfirmCallback;
   FGuardHook: TGuiGuardVerifyHook;
+  FWebDomExecutor: IWebDomExecutor;
   FPostHook: TGuiPostVerifyHook;
   FOcclusionProvider: TGuiOcclusionProvider;
   function NowUtc: TDateTime;
@@ -90,13 +91,15 @@ private
     ANowUtc: TDateTime; out AMessage: string): Boolean;
   function ResolveLocator(const ABundle: TGuiProfileBundle;
     AKind: TGuiLocatorKind): ILocatorStrategy;
+  function BuildWebDispatchPayload(const AControl: TGuiControlSpec;
+    const APoint: TPoint): string;
   class function DefaultEnvCapture(const ABundle: TGuiProfileBundle;
     out AEnv: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
   function LocateControl(const ARequest: TGuiActionRequest;
     out ABundle: TGuiProfileBundle; out AControl: TGuiControlSpec;
     out AEnv: TGuiEnvFingerprint): TGuiActionResult;
   function ExecuteInternal(const ARequest: TGuiActionRequest;
-    AExpectRisk: TGuiRiskLevel; ACheckRisk: Boolean): TGuiActionResult;
+    AExpectRisk: TGuiRiskLevel; AActByControl: Boolean): TGuiActionResult;
 public
   constructor Create(AStore: TGuiProfileStore;
     const ADevice: IDesktopInputDevice);
@@ -104,6 +107,7 @@ public
   procedure RegisterLocator(AKind: TGuiLocatorKind;
     const AStrategy: ILocatorStrategy);
   procedure SetEnvProvider(const AProvider: TGuiEnvProvider);
+  procedure SetWebDomExecutor(const AExecutor: IWebDomExecutor);
   procedure SetConfirmCallback(const ACallback: TGuiConfirmCallback);
   procedure SetGuardVerifyHook(const AHook: TGuiGuardVerifyHook);
   procedure SetPostVerifyHook(const AHook: TGuiPostVerifyHook);
@@ -140,7 +144,11 @@ begin
   begin
     if not LInfo.IsAboveTarget then Continue;
     if LInfo.IsCloaked then Continue;
-    if not (LInfo.IsLayered and LInfo.IsTransparent) then Continue;
+    { D3（WO-20261216-DA-003-A1 §D3 + 设计 §3 双层防遮挡）：凡上层、非
+      cloaked、与目标相交的顶层窗一律遮挡——实心不透明窗（TOPMOST/
+      NOACTIVATE）与 WS_EX_LAYERED|WS_EX_TRANSPARENT 透明穿透浮层均含之
+      （透明浮层视觉上盖住目标，点击穿透不改变截图/锚点不可见事实）。
+      可见性已在枚举回调 IsWindowVisible 过滤，cloaked 在此跳过。 }
     if (LInfo.WindowRect.Right <= ATargetRect.Left) or
        (LInfo.WindowRect.Left >= ATargetRect.Right) or
        (LInfo.WindowRect.Bottom <= ATargetRect.Top) or
@@ -228,7 +236,7 @@ begin
   if Assigned(FClock) then
     Result := FClock()
   else
-    Result := Now;
+    Result := TTimeZone.Local.ToUniversalTime(Now);
 end;
 
 constructor TGuiActionEngine.Create(AStore: TGuiProfileStore;
@@ -244,7 +252,22 @@ end;
 
 destructor TGuiActionEngine.Destroy;
 begin
-  FLocators.Free;
+  { D6：显式释放所持接口/回调引用（文档化所有权边界：Store 为借用不释放，
+    Device/Locators/Executor 为引擎持有引用，析构时断开）。 }
+  FDevice := nil;
+  FWebDomExecutor := nil;
+  FEnvProvider := nil;
+  FConfirmCallback := nil;
+  FGuardHook := nil;
+  FPostHook := nil;
+  FOcclusionProvider := nil;
+  FClock := nil;
+  if FLocators <> nil then
+  begin
+    FLocators.Clear;
+    FLocators.Free;
+    FLocators := nil;
+  end;
   inherited Destroy;
 end;
 
@@ -288,6 +311,11 @@ end;
 procedure TGuiActionEngine.SetLiveWindowGateEnabled(AEnabled: Boolean);
 begin
   FLiveWindowGate := AEnabled;
+end;
+
+procedure TGuiActionEngine.SetWebDomExecutor(const AExecutor: IWebDomExecutor);
+begin
+  FWebDomExecutor := AExecutor;
 end;
 
 class function TGuiActionEngine.ComputeScopeHash(const AProfileKey,
@@ -399,6 +427,37 @@ begin
   Result := True;
 end;
 
+function WebStrArrayJson(AValues: TArray<string>): TJSONArray;
+var
+  LItem: string;
+begin
+  Result := TJSONArray.Create;
+  for LItem in AValues do
+    Result.AddElement(TJSONString.Create(LItem));
+end;
+
+function TGuiActionEngine.BuildWebDispatchPayload(
+  const AControl: TGuiControlSpec; const APoint: TPoint): string;
+var
+  LObj: TJSONObject;
+begin
+  LObj := TJSONObject.Create;
+  try
+    LObj.AddPair('selector', AControl.WebSelector);
+    LObj.AddPair('rowSelector', AControl.WebRowSelector);
+    LObj.AddPair('targetMatch', GuiWebTargetMatchToStr(AControl.WebTargetMatch));
+    LObj.AddPair('framePath', WebStrArrayJson(AControl.WebFramePath));
+    LObj.AddPair('shadowHosts', WebStrArrayJson(AControl.WebShadowHosts));
+    LObj.AddPair('urlRegex', AControl.WebUrlRegex);
+    LObj.AddPair('actionMode', GuiActionModeToStr(AControl.WebActionMode));
+    LObj.AddPair('x', TJSONNumber.Create(APoint.X));
+    LObj.AddPair('y', TJSONNumber.Create(APoint.Y));
+    Result := LObj.ToJSON;
+  finally
+    LObj.Free;
+  end;
+end;
+
 function TGuiActionEngine.ResolveLocator(const ABundle: TGuiProfileBundle;
   AKind: TGuiLocatorKind): ILocatorStrategy;
 begin
@@ -411,7 +470,7 @@ begin
     glkUia:
       Result := TUIALocator.Create;
     glkWebDom:
-      Result := TWebDomLocator.Create(nil);
+      Result := TWebDomLocator.Create(FWebDomExecutor);
   else
     Result := nil;
   end;
@@ -465,12 +524,20 @@ begin
      not SameText(AEnv.ProcessExeName, ABundle.ProcessExeName) then
     Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowSizeOrDpiMismatch,
       'process mismatch: ' + AEnv.ProcessExeName, LPoint, LRect));
-  if ((AEnv.WindowRect.Right - AEnv.WindowRect.Left) <> ABundle.ExpectedW) or
-     ((AEnv.WindowRect.Bottom - AEnv.WindowRect.Top) <> ABundle.ExpectedH) or
+  { WO-20261216-DA-003 S02：ExpectedW/H <= 0 表示任意尺寸放行（缩放回归）。 }
+  if (((ABundle.ExpectedW > 0) and
+       ((AEnv.WindowRect.Right - AEnv.WindowRect.Left) <> ABundle.ExpectedW)) or
+      ((ABundle.ExpectedH > 0) and
+       ((AEnv.WindowRect.Bottom - AEnv.WindowRect.Top) <> ABundle.ExpectedH))) or
      ((ABundle.DpiScalePct > 0) and (AEnv.DpiScalePct > 0) and
       (AEnv.DpiScalePct <> ABundle.DpiScalePct)) then
     Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowSizeOrDpiMismatch,
       'window size or dpi mismatch', LPoint, LRect));
+  { 环境快照前台字段：前台不是目标窗口 => 已被切窗/遮挡（S02）。 }
+  if (AEnv.WindowHandle <> 0) and (AEnv.ForegroundHwnd <> 0) and
+     (AEnv.ForegroundHwnd <> AEnv.WindowHandle) then
+    Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
+      'window not foreground (env snapshot)', LPoint, LRect));
   if FLiveWindowGate then
   begin
     if (AEnv.WindowHandle = 0) or not IsWindowVisible(AEnv.WindowHandle) or
@@ -533,7 +600,7 @@ begin
 end;
 
 function TGuiActionEngine.ExecuteInternal(const ARequest: TGuiActionRequest;
-  AExpectRisk: TGuiRiskLevel; ACheckRisk: Boolean): TGuiActionResult;
+  AExpectRisk: TGuiRiskLevel; AActByControl: Boolean): TGuiActionResult;
 var
   LBundle: TGuiProfileBundle;
   LControl: TGuiControlSpec;
@@ -545,16 +612,28 @@ var
   LEnv2: TGuiEnvFingerprint;
   LHoverMs: Cardinal;
 begin
+  { D10：模板字典所有权——LocateControl 装载的 LBundle.Templates 由本层
+    在所有出口（含早退 Fail）统一释放，禁止逐出口手动释放漏路径。 }
+  LBundle.Templates := nil;
+  try
   Llocated := LocateControl(ARequest, LBundle, LControl, LEnv);
   Result := Llocated;
   if Llocated.Verdict <> gvOk then
     Exit;
   LEnvHash := Llocated.EnvHash;
-  if ACheckRisk and (LControl.RiskLevel <> AExpectRisk) then
+  { D4: risk 单源于 control spec，调用方不传风险等级。typed 入口须与控制面一致；
+    通用入口按控制面风险行事，但 destructive 永不经通用入口执行。 }
+  if (not AActByControl) and (LControl.RiskLevel <> AExpectRisk) then
     Exit(Fail(ARequest, @LBundle, LEnvHash, gvAnchorMismatch,
       'risk level mismatch: control is ' + GuiRiskLevelToStr(LControl.RiskLevel),
       Llocated.LocatedPoint, Llocated.LocatedRect));
-  if FDevice = nil then
+  if LControl.RiskLevel = grlDestructive then
+    Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+      'destructive control requires explicit destructive-action API (none bound)',
+      Llocated.LocatedPoint, Llocated.LocatedRect));
+  if (FDevice = nil) and not ((LControl.LocatorKind = glkWebDom) and
+     (LControl.WebActionMode = gamCdpDomDispatch) and
+     (FWebDomExecutor <> nil)) then
     Exit(Fail(ARequest, @LBundle, LEnvHash, gvInputDispatchFailed,
       'no input device bound', Llocated.LocatedPoint, Llocated.LocatedRect));
   LHoverMs := LControl.HoverSettleMs;
@@ -600,8 +679,29 @@ begin
         'duplicate or locked commit', Llocated.LocatedPoint,
         Llocated.LocatedRect));
   end;
-  LVerdict := FDevice.MoveAndLeftClick(Llocated.LocatedPoint, LHoverMs,
-    function: Boolean begin Result := False; end);
+  { cdp_dom_dispatch：DOM 派发替代物理点击，但仍受上游全部确认/幂等锁约束
+    （本调用点已在 TryBeginCommit 之后，重复/未授权在此之前已被拦截）。 }
+  if (LControl.LocatorKind = glkWebDom) and
+     (LControl.WebActionMode = gamCdpDomDispatch) then
+  begin
+    if (FWebDomExecutor = nil) or
+       not FWebDomExecutor.ExecuteDispatch(
+         BuildWebDispatchPayload(LControl, Llocated.LocatedPoint)) then
+      LVerdict := gvInputDispatchFailed
+    else
+      LVerdict := gvOk;
+  end
+  else
+    { D4：Hover 期间中止检查——活窗门禁开启时复查前台窗与遮挡，任一变化即中止（0 点击由设备层保证：MoveAndLeftClick 在回调 True 时不落点击）。 }
+    LVerdict := FDevice.MoveAndLeftClick(Llocated.LocatedPoint, LHoverMs,
+      function: Boolean
+      begin
+        Result := False;
+        if FLiveWindowGate then
+          Result := (GetForegroundWindow <> LEnv.WindowHandle) or
+            (OcclusionVerdict(GatherWindowOcclusion(LEnv.WindowHandle,
+             Llocated.LocatedRect), Llocated.LocatedRect) <> gvOk);
+      end);
   if LVerdict <> gvOk then
   begin
     if LControl.RiskLevel = grlCommit then
@@ -613,7 +713,9 @@ begin
   Result.ClickDispatched := True;
   if (ARequest.Text <> '') and (LControl.RiskLevel <> grlRead) then
   begin
-    if ARequest.UseClipboardPaste then
+    if FDevice = nil then
+      LVerdict := gvInputDispatchFailed
+    else if ARequest.UseClipboardPaste then
       LVerdict := FDevice.PasteWithGuard(ARequest.Text, nil)
     else
       LVerdict := FDevice.SendUnicodeText(ARequest.Text);
@@ -645,30 +747,33 @@ begin
   end;
   Result := Succeed(ARequest, LBundle, LEnvHash, Llocated.LocatedPoint,
     Llocated.LocatedRect, True);
+  finally
+    FreeAndNil(LBundle.Templates);
+  end;
 end;
 
 function TGuiActionEngine.ExecuteAction(const ARequest: TGuiActionRequest):
   TGuiActionResult;
 begin
-  Result := ExecuteInternal(ARequest, grlRead, False);
+  Result := ExecuteInternal(ARequest, grlRead, True);
 end;
 
 function TGuiActionEngine.ReadOnlyClick(const ARequest: TGuiActionRequest):
   TGuiActionResult;
 begin
-  Result := ExecuteInternal(ARequest, grlRead, True);
+  Result := ExecuteInternal(ARequest, grlRead, False);
 end;
 
 function TGuiActionEngine.WriteText(const ARequest: TGuiActionRequest):
   TGuiActionResult;
 begin
-  Result := ExecuteInternal(ARequest, grlWrite, True);
+  Result := ExecuteInternal(ARequest, grlWrite, False);
 end;
 
 function TGuiActionEngine.CommitClick(const ARequest: TGuiActionRequest):
   TGuiActionResult;
 begin
-  Result := ExecuteInternal(ARequest, grlCommit, True);
+  Result := ExecuteInternal(ARequest, grlCommit, False);
 end;
 
 class function TGuiActionEngine.DefaultEnvCapture(const ABundle: TGuiProfileBundle;
@@ -680,6 +785,9 @@ var
   LProcessId: Cardinal;
   LNeed: Cardinal;
   LTitle: array[0..511] of Char;
+  LClientRect: TRect;
+  LClientOrigin: TPoint;
+  LDpi: Cardinal;
 begin
   AEnv := Default(TGuiEnvFingerprint);
   AMessage := '';
@@ -709,10 +817,21 @@ begin
   finally
     CloseHandle(LHProcess);
   end;
-  AEnv.DpiScalePct := 0;
+  AEnv.DpiScalePct := 96;
   if LClass <> '' then
-    AEnv.DpiScalePct := GetDpiForWindow(AEnv.WindowHandle) * 100 div 96;
-  AEnv.ScreenOrigin := Point(0, 0);
+  begin
+    LDpi := GetDpiForWindow(AEnv.WindowHandle);
+    if LDpi > 0 then
+      AEnv.DpiScalePct := LDpi * 100 div 96;
+  end;
+  { 客户区屏幕原点：WebDom 坐标换算基准（禁止用外框左上造成标题栏偏移）。 }
+  AEnv.ScreenOrigin := AEnv.WindowRect.TopLeft;
+  if GetClientRect(AEnv.WindowHandle, LClientRect) then
+  begin
+    LClientOrigin := LClientRect.TopLeft;
+    if ClientToScreen(AEnv.WindowHandle, LClientOrigin) then
+      AEnv.ScreenOrigin := LClientOrigin;
+  end;
   Result := gvOk;
 end;
 
