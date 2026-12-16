@@ -43,6 +43,7 @@ contains
   DeepBase.Desktop.Actor.ProfileStore in 'Features\DeepBase.Desktop.Actor.ProfileStore.pas',
   DeepBase.Desktop.Actor.Locators in 'Features\DeepBase.Desktop.Actor.Locators.pas',
   DeepBase.Desktop.Actor.Engine in 'Features\DeepBase.Desktop.Actor.Engine.pas',
+  DeepBase.Desktop.Actor.Locator.WebDom in 'Features\DeepBase.Desktop.Actor.Locator.WebDom.pas',
   DeepBase.Desktop.Screen.Click.RegionLocator in 'Features\DeepBase.Desktop.Screen.Click.RegionLocator.pas';
 
 end.
