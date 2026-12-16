@@ -129,6 +129,11 @@ end;
 function OcclusionVerdict(const AInfos: TArray<TWindowOcclusionInfo>;
   const ATargetRect: TRect): TGuiGateVerdict;
 
+{ WinAPI 枚举采集（导出供 H03 真窗对照测试直接核对枚举+纯判定）。
+  采集失败返回空数组。 }
+function GatherWindowOcclusion(AHandle: HWND;
+  const ATargetRect: TRect): TArray<TWindowOcclusionInfo>;
+
 implementation
 
 function QueryFullProcessImageNameW(hProcess: THandle; dwFlags: DWORD;
