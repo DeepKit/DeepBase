@@ -1,4 +1,4 @@
-program Da003.WebDomAndStressTests;
+﻿program Da003.WebDomAndStressTests;
 
 { WO-20261216-DA-003 甲：web_dom 契约机测 W01-W07 + 压力机测 S01/S02。
   确定性、无真实桌面输入：假 WebDom 执行器 + 假浏览器会话 + 假设备。
@@ -21,6 +21,9 @@ uses
   DeepBase.Browser.Types,
   DeepBase.Browser.CDP,
   DeepBase.Desktop.Perception.OcrWinRt,
+  DeepBase.Desktop.Perception.ColorMatch,
+  DeepBase.Desktop.Screen.Click.RegionLocator,
+  System.Zip, Winapi.Psapi, Vcl.Graphics,
   Da001.TestKit in 'Da001.TestKit.pas';
 
 var
@@ -860,6 +863,727 @@ begin
   end;
 end;
 
+{ ---------------- A1 强制补单 A01-A12 回归（WO-20261216-DA-003-A1） ---------------- }
+
+function CropBufHelper(const ASrc: TPixelBuffer; AX, AY, AW, AH: Integer): TPixelBuffer; forward;
+
+type
+  TFakeOcrA = class(TInterfacedObject, IGuiOcrProvider)
+  public
+    Items: TArray<TGuiOcrItem>;
+    function RecognizeItems(const ABuf: TPixelBuffer;
+      out AItems: TArray<TGuiOcrItem>): Boolean;
+  end;
+
+  TFakeTemplatesA = class(TInterfacedObject, IGuiTemplateProvider)
+  public
+    TemplateBuf: TPixelBuffer;
+    function LoadTemplate(const AName: string;
+      out ATemplate: TPixelBuffer): Boolean;
+  end;
+
+function TFakeOcrA.RecognizeItems(const ABuf: TPixelBuffer;
+  out AItems: TArray<TGuiOcrItem>): Boolean;
+begin
+  AItems := Items;
+  Result := True;
+end;
+
+function TFakeTemplatesA.LoadTemplate(const AName: string;
+  out ATemplate: TPixelBuffer): Boolean;
+begin
+  { 每次返回独立副本（所有权转移给调用方，须 Release），供 A11 泄漏探针。 }
+  ATemplate := CropBufHelper(TemplateBuf, 0, 0,
+    TemplateBuf.Width, TemplateBuf.Height);
+  Result := ATemplate.IsValid;
+end;
+
+function SqlScalarText(const ADbPath, ASql: string): string;
+var
+  LConn: TFDConnection;
+  LLink: TFDPhysSQLiteDriverLink;
+  LQuery: TFDQuery;
+begin
+  Result := '';
+  LLink := TFDPhysSQLiteDriverLink.Create(nil);
+  LLink.DriverID := 'SQLite';
+  LConn := TFDConnection.Create(nil);
+  try
+    LConn.DriverName := 'SQLite';
+    LConn.Params.Database := ADbPath;
+    LConn.Connected := True;
+    LQuery := TFDQuery.Create(nil);
+    try
+      LQuery.Connection := LConn;
+      LQuery.SQL.Text := ASql;
+      LQuery.Open;
+      if not LQuery.Eof then
+        Result := LQuery.Fields[0].AsString;
+    finally
+      LQuery.Free;
+    end;
+  finally
+    LConn.Free;
+    LLink.Free;
+  end;
+end;
+
+function SqlExec(const ADbPath, ASql: string): Boolean;
+var
+  LConn: TFDConnection;
+  LLink: TFDPhysSQLiteDriverLink;
+  LQuery: TFDQuery;
+begin
+  Result := False;
+  LLink := TFDPhysSQLiteDriverLink.Create(nil);
+  LLink.DriverID := 'SQLite';
+  LConn := TFDConnection.Create(nil);
+  try
+    LConn.DriverName := 'SQLite';
+    LConn.Params.Database := ADbPath;
+    LConn.Connected := True;
+    LQuery := TFDQuery.Create(nil);
+    try
+      LQuery.Connection := LConn;
+      LQuery.SQL.Text := ASql;
+      LQuery.ExecSQL;
+      Result := True;
+    finally
+      LQuery.Free;
+    end;
+  finally
+    LConn.Free;
+    LLink.Free;
+  end;
+end;
+
+function MakeGrayBuf(AW, AH, AMode: Integer): TPixelBuffer;
+var
+  LBmp: TBitmap;
+  X, Y, V: Integer;
+begin
+  LBmp := TBitmap.Create;
+  LBmp.PixelFormat := pf32bit;
+  LBmp.SetSize(AW, AH);
+  for Y := 0 to AH - 1 do
+    for X := 0 to AW - 1 do
+    begin
+      if AMode = 0 then
+        V := (X * X * 3 + X * Y * 7 + Y * 29 + X * 11) mod 251
+      else if AMode = 1 then
+        V := ((X mod 32) * 8 + Y * 3) mod 256
+      else
+        V := 255 - ((X * 7 + Y * 13) mod 256);
+      LBmp.Canvas.Pixels[X, Y] := TColor(V or (V shl 8) or (V shl 16));
+    end;
+  Result.Bitmap := LBmp;
+  Result.OriginX := 0;
+  Result.OriginY := 0;
+end;
+
+function CropBufHelper(const ASrc: TPixelBuffer; AX, AY, AW, AH: Integer): TPixelBuffer;
+var
+  LBmp: TBitmap;
+  X, Y: Integer;
+begin
+  LBmp := TBitmap.Create;
+  LBmp.PixelFormat := pf32bit;
+  LBmp.SetSize(AW, AH);
+  for Y := 0 to AH - 1 do
+    for X := 0 to AW - 1 do
+      LBmp.Canvas.Pixels[X, Y] := ASrc.Bitmap.Canvas.Pixels[AX + X, AY + Y];
+  Result.Bitmap := LBmp;
+  Result.OriginX := ASrc.OriginX + AX;
+  Result.OriginY := ASrc.OriginY + AY;
+end;
+
+function CommitBytesOfCurrentProcess: NativeUInt;
+var
+  LPmc: PROCESS_MEMORY_COUNTERS;
+  LOk: BOOL;
+begin
+  FillChar(LPmc, SizeOf(LPmc), 0);
+  LPmc.cb := SizeOf(LPmc);
+  LOk := GetProcessMemoryInfo(GetCurrentProcess, @LPmc, SizeOf(LPmc));
+  if LOk then
+    Result := LPmc.PagefileUsage
+  else
+    Result := 0;
+end;
+
+procedure TestA01_SchemaAligned;
+var
+  LStore: TGuiProfileStore;
+  LDir, LSql, LCnt: string;
+  LPack: TBytes;
+begin
+  LStore := NewTestStore(LDir);
+  try
+    LStore.EnsureSchemas;
+    LSql := LowerCase(SqlScalarText(
+      TPath.Combine(LDir, 'shared.db'),
+      'SELECT sql FROM sqlite_master WHERE type=''table'' AND name=''gui_profiles_cache'''));
+    LCnt := SqlScalarText(TPath.Combine(LDir, 'shared.db'),
+      'SELECT CAST(COUNT(*) AS TEXT) FROM pragma_table_info(''gui_profiles_cache'')');
+    Check(Pos('manifest_bytes', LSql) > 0,
+      'A01 gui_profiles_cache carries manifest_bytes (DB1 alignment)');
+    Check(Pos('slot_key', LSql) > 0,
+      'A01 gui_profiles_cache carries slot_key (DB1 alignment)');
+    Check(StrToIntDef(LCnt, 0) >= 23,
+      'A01 gui_profiles_cache column count >= 23 (actual ' + LCnt + ')');
+    InstallOk(LStore, MakeProfileJson('da003.test', 7,
+      ControlsArray([MakeControlJson('c1', 'read', 'visual_map')]),
+      'prod', '', 'cal-1', 'appr-1'), 7);
+    Check(SqlScalarText(TPath.Combine(LDir, 'shared.db'),
+      'SELECT CAST(COUNT(*) AS TEXT) FROM gui_profiles_cache WHERE profile_key=''da003.test''') = '1',
+      'A01 installed row persisted in gui_profiles_cache');
+  finally
+    LStore.Free;
+  end;
+end;
+
+procedure TestA02_AuditTimestampUtc;
+var
+  LStore: TGuiProfileStore;
+  LDir: string;
+  LEnv: TTestEnv;
+  LDev: TFakeDevice;
+  LExec: TFakeWebDomExecutor;
+  LEngine: TGuiActionEngine;
+  LCanon: string;
+  LDelta: Integer;
+begin
+  LStore := NewTestStore(LDir);
+  LEnv := TTestEnv.Create;
+  LDev := TFakeDevice.Create;
+  LExec := TFakeWebDomExecutor.Create;
+  try
+    LExec.ResponseJson := WebFoundJson(10, 10, 20, 20, 1, 1);
+    InstallOk(LStore, MakeProfileJson('da003.test', 7,
+      ControlsArray([ControlJsonEx('btn1', 'read', 'web_dom', '',
+        '"web_selector":"#submit"')]),
+      'prod', '', 'cal-1', 'appr-1'), 7);
+    LEngine := NewEngine(LStore, LDev, LEnv, LExec);
+    try
+      Check(LEngine.ReadOnlyClick(MakeRequest('a02-1', 'btn1')).Verdict = gvOk,
+        'A02 readOnly execute ok');
+    finally
+      LEngine.Free;
+    end;
+    LDelta := StrToIntDef(SqlScalarText(TPath.Combine(LDir, 'consumer.db'),
+      'SELECT CAST(ABS(julianday(created_at_utc)-julianday(''now''))*86400 AS INTEGER) FROM gui_actor_audit_log ORDER BY created_at_utc DESC LIMIT 1'), -999);
+    Check((LDelta >= 0) and (LDelta < 10),
+      'A02 audit created_at_utc within 10s of UTC now (delta=' +
+      IntToStr(LDelta) + 's)');
+
+  finally
+  end;
+end;
+
+procedure TestA03_SolidTopmostOccludes;
+var
+  LStore: TGuiProfileStore;
+  LDir: string;
+  LEnv: TTestEnv;
+  LDev: TFakeDevice;
+  LExec: TFakeWebDomExecutor;
+  LEngine: TGuiActionEngine;
+  LCanon: string;
+  LRes: TGuiActionResult;
+begin
+
+  LStore := NewTestStore(LDir);
+  LEnv := TTestEnv.Create;
+  LDev := TFakeDevice.Create;
+  LExec := TFakeWebDomExecutor.Create;
+  try
+    LExec.ResponseJson := WebFoundJson(10, 10, 20, 20, 1, 1);
+    InstallOk(LStore, MakeProfileJson('da003.test', 7,
+      ControlsArray([ControlJsonEx('btn1', 'read', 'web_dom', '',
+        '"web_selector":"#submit"')]),
+      'prod', '', 'cal-1', 'appr-1'), 7);
+    LEngine := NewEngine(LStore, LDev, LEnv, LExec);
+    try
+      LEngine.SetOcclusionProvider(
+        function(const ABundle: TGuiProfileBundle;
+          const AEnv: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
+        var
+          LInfo: TWindowOcclusionInfo;
+        begin
+          LInfo := Default(TWindowOcclusionInfo);
+          LInfo.WindowHandle := NativeUInt($9999);
+          LInfo.WindowRect := AEnv.WindowRect;
+          LInfo.IsAboveTarget := True;
+          LInfo.IsCloaked := False;
+          LInfo.IsLayered := False;
+          LInfo.IsTransparent := False;
+          Result := TArray<TWindowOcclusionInfo>.Create(LInfo);
+        end);
+    LRes := LEngine.ReadOnlyClick(MakeRequest('a03-1', 'btn1'));
+      Check(LRes.Verdict = gvWindowOccluded,
+        'A03 solid topmost (no layered/transparent flags) occludes: ' +
+        GuiGateVerdictToStr(LRes.Verdict));
+      Check(LDev.ClickCount = 0, 'A03 no click dispatched');
+    finally
+      LEngine.Free;
+    end;
+  finally
+  end;
+end;
+
+procedure TestA04_AbortProbeUsesProvider;
+var
+  LStore: TGuiProfileStore;
+  LDir: string;
+  LEnv: TTestEnv;
+  LDev: TFakeDevice;
+  LExec: TFakeWebDomExecutor;
+  LEngine: TGuiActionEngine;
+  LCanon: string;
+  LRes: TGuiActionResult;
+  LCalls: Integer;
+begin
+  LStore := NewTestStore(LDir);
+  LEnv := TTestEnv.Create;
+  LDev := TFakeDevice.Create;
+  LDev.HonorAbort := True;
+  LExec := TFakeWebDomExecutor.Create;
+  LCalls := 0;
+  try
+    LExec.ResponseJson := WebFoundJson(10, 10, 20, 20, 1, 1);
+    InstallOk(LStore, MakeProfileJson('da003.test', 7,
+      ControlsArray([ControlJsonEx('btn1', 'read', 'web_dom', '',
+        '"web_selector":"#submit"')]),
+      'prod', '', 'cal-1', 'appr-1'), 7);
+    LEngine := NewEngine(LStore, LDev, LEnv, LExec); { live gate disabled }
+    try
+      LEngine.SetOcclusionProvider(
+        function(const ABundle: TGuiProfileBundle;
+          const AEnv: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
+        var
+          LInfo: TWindowOcclusionInfo;
+        begin
+          Inc(LCalls);
+          SetLength(Result, 0);
+          if LCalls >= 2 then
+          begin
+            { 派发前第 1 次调用返回空；中止探测第 2 次起返回遮挡 →
+              探针与派发前判定同源（D4）}
+            FillChar(LInfo, SizeOf(LInfo), 0);
+            LInfo.WindowHandle := NativeUInt($9999);
+            LInfo.WindowRect := AEnv.WindowRect;
+            LInfo.IsAboveTarget := True;
+            SetLength(Result, 1);
+            Result[0] := LInfo;
+          end;
+        end);
+      LRes := LEngine.ReadOnlyClick(MakeRequest('a04-1', 'btn1'));
+      Check(LRes.Verdict = gvWindowOccluded,
+        'A04 abort probe honours provider occlusion: ' +
+        GuiGateVerdictToStr(LRes.Verdict));
+      Check(LDev.ClickCount = 0, 'A04 click aborted, none dispatched');
+      Check(LCalls >= 2, 'A04 provider consulted at abort (calls=' +
+        IntToStr(LCalls) + ')');
+    finally
+      LEngine.Free;
+    end;
+  finally
+    { executor: TInterfacedObject, engine holds iface ref; freed on engine destroy }{ device: TInterfacedObject via engine iface; freed on engine destroy }LEnv.Free; LStore.Free;
+  end;
+end;
+
+procedure TestA05_EdgeAndOcrTolerance;
+var
+  LSnap, LTmpl, LInv: TPixelBuffer;
+  LRes: TEdgeZnccResult;
+  LOkr: Boolean;
+begin
+  LSnap := MakeGrayBuf(64, 64, 1);
+  LTmpl := CropBufHelper(LSnap, 16, 16, 16, 16);
+  try
+    LOkr := TTemplateMatcher.FindEdgeZncc(LSnap, LTmpl,
+      TRect.Create(0, 0, 64, 64), LRes);
+    Check(LOkr and (LRes.Outcome = ezAmbiguous),
+      'A05a doubled gradient tie -> ezAmbiguous (outcome=' +
+      IntToStr(Ord(LRes.Outcome)) + ' x=' + IntToStr(LRes.X) + ')');
+  finally
+    LSnap.Release; LTmpl.Release;
+  end;
+  LSnap := MakeGrayBuf(64, 64, 0);
+  LTmpl := CropBufHelper(LSnap, 16, 16, 16, 16);
+  try
+    LOkr := TTemplateMatcher.FindEdgeZncc(LSnap, LTmpl,
+      TRect.Create(0, 0, 64, 64), LRes);
+    Check(LOkr and (LRes.Outcome = ezOk) and (LRes.X = 16) and
+      (LRes.Y = 16), 'A05b unique gradient exact hit at (16,16)');
+    LInv := MakeGrayBuf(64, 64, 2);
+    try
+      TTemplateMatcher.FindEdgeZncc(LInv, LTmpl,
+        TRect.Create(0, 0, 64, 64), LRes);
+      Check(LRes.Outcome <> ezOk,
+        'A05c inverted gradient rejected (outcome=' +
+        IntToStr(Ord(LRes.Outcome)) + ')');
+    finally
+      LInv.Release;
+    end;
+  finally
+    LSnap.Release; LTmpl.Release;
+  end;
+end;
+
+procedure TestA05b_OcrOriginAndTolerance;
+var
+  LOcr: TFakeOcrA;
+  LTmpls: TFakeTemplatesA;
+  LLoc: TVisualMapLocator;
+  LBundle: TGuiProfileBundle;
+  LControl: TGuiControlSpec;
+  LEnv: TGuiEnvFingerprint;
+  LSnap: TPixelBuffer;
+  LPt: TPoint;
+  LRect: TRect;
+  LMsg: string;
+  LVerdict: TGuiGateVerdict;
+begin
+  LOcr := TFakeOcrA.Create;
+  LTmpls := TFakeTemplatesA.Create;
+  SetLength(LOcr.Items, 1);
+  LOcr.Items[0].Text := 'Login';
+  LOcr.Items[0].Bounds := TRect.Create(16, 6, 36, 26);
+  LLoc := TVisualMapLocator.Create(LTmpls, LOcr);
+  try
+    FillChar(LBundle, SizeOf(LBundle), 0);
+    FillChar(LControl, SizeOf(LControl), 0);
+    LControl.ControlKey := 'loginBtn';
+    LControl.LocatorKind := glkVisualMap;
+    LControl.VisualMatch := gvmOcrLabel;
+    LControl.ExpectedLabels := TArray<string>.Create('Login');
+    LControl.ExpectedRectRel.X := 20;
+    LControl.ExpectedRectRel.Y := 10;
+    LControl.ExpectedRectRel.W := 40;
+    LControl.ExpectedRectRel.H := 20;
+    LControl.LayoutTolerancePx := 6;
+    FillChar(LEnv, SizeOf(LEnv), 0);
+    LEnv.WindowHandle := NativeUInt($1234);
+    LEnv.WindowRect := TRect.Create(500, 300, 1500, 900);
+    LSnap := MakeGrayBuf(1200, 800, 0);
+    LSnap.OriginX := 400;
+    LSnap.OriginY := 200;
+    LLoc.SetSnapshotProvider(
+      function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
+      begin
+        Result := CropBufHelper(LSnap, 0, 0, LSnap.Width, LSnap.Height);
+      end);
+    try
+      LVerdict := LLoc.Locate(LBundle, LControl, LEnv, LPt, LRect, LMsg);
+      Check((LVerdict = gvOk) and (LPt.X = 526) and (LPt.Y = 316),
+        'A05d OCR origin-corrected point (526,316) = origin(400,200)+found-center(26,16)+win-offset(100,100): ' +
+        GuiGateVerdictToStr(LVerdict) + ' pt=(' + IntToStr(LPt.X) + ',' +
+        IntToStr(LPt.Y) + ') ' + LMsg);
+    finally
+      LSnap.Release;
+    end;
+  finally
+    LLoc.Free; { LOcr/LTmpls: TInterfacedObject, released via locator iface refs }
+  end;
+end;
+
+procedure TestA06_NoProfileAndApprover;
+var
+  LStore: TGuiProfileStore;
+  LDir: string;
+  LPack, LStripped: TBytes;
+  LSrcZip, LDstZip: TZipFile;
+  LSrcMs, LDstMs: TMemoryStream;
+  LEntryMs: TMemoryStream;
+  LBytes: TBytes;
+  I: Integer;
+  LMsg: string;
+  LVerdict: TGuiGateVerdict;
+begin
+  LStore := NewTestStore(LDir);
+  try
+    { A06a：包内缺 profile.json 条目必须拒绝且不落库（D11a） }
+    LPack := BuildPack(MakeProfileJson('da003.test', 7,
+      ControlsArray([MakeControlJson('c1', 'read', 'visual_map')]),
+      'prod', '', 'cal-1', 'appr-1'), 7);
+    LSrcMs := TMemoryStream.Create;
+    LSrcMs.WriteBuffer(LPack[0], Length(LPack));
+    LSrcMs.Position := 0;
+    LDstMs := TMemoryStream.Create;
+    LSrcZip := TZipFile.Create;
+    LDstZip := TZipFile.Create;
+    try
+      LSrcZip.Open(LSrcMs, zmRead);
+      LDstZip.Open(LDstMs, zmWrite);
+      for I := 0 to LSrcZip.FileCount - 1 do
+      begin
+        if LSrcZip.FileName[I] = 'profile.json' then
+          Continue;
+        LEntryMs := TMemoryStream.Create;
+        try
+          LSrcZip.Read(I, LBytes);
+          LEntryMs.WriteBuffer(LBytes[0], Length(LBytes));
+          LEntryMs.Position := 0;
+          LDstZip.Add(LEntryMs, LSrcZip.FileName[I]);
+        finally
+          LEntryMs.Free;
+        end;
+      end;
+      LDstZip.Close;
+      LSrcZip.Close;
+      LDstMs.Position := 0;
+      SetLength(LStripped, LDstMs.Size);
+      LDstMs.ReadBuffer(LStripped[0], LDstMs.Size);
+    finally
+      LDstZip.Free; LSrcZip.Free;
+      LDstMs.Free; LSrcMs.Free;
+    end;
+    LVerdict := LStore.InstallPack(LStripped, LMsg);
+    Check(LVerdict <> gvOk,
+      'A06a missing profile.json rejected: ' + GuiGateVerdictToStr(LVerdict));
+    Check(SqlScalarText(TPath.Combine(LDir, 'shared.db'),
+      'SELECT CAST(COUNT(*) AS TEXT) FROM gui_profiles_cache WHERE profile_key=''da003.test''') = '0',
+      'A06a no row persisted');
+    { A06b：prod + 空白 approver 拒绝（D11b，Trim 后判空） }
+    LVerdict := LStore.InstallPack(BuildPack(MakeProfileJson('da003.test', 8,
+      ControlsArray([MakeControlJson('c1', 'read', 'visual_map')]),
+      'prod', '', 'cal-1', ' '), 8), LMsg);
+    Check(LVerdict = gvTrustTierRejected,
+      'A06b prod blank approver rejected: ' + GuiGateVerdictToStr(LVerdict));
+    LVerdict := LStore.InstallPack(BuildPack(MakeProfileJson('da003.test', 9,
+      ControlsArray([MakeControlJson('c1', 'read', 'visual_map')]),
+      'prod', '', ' ', 'appr-1'), 9), LMsg);
+    Check(LVerdict = gvTrustTierRejected,
+      'A06c prod blank calibrator rejected: ' + GuiGateVerdictToStr(LVerdict));
+  finally
+    LStore.Free;
+  end;
+end;
+
+procedure TestA07_UiaZeroHandle;
+var
+  LLoc: TUIALocator;
+  LBundle: TGuiProfileBundle;
+  LControl: TGuiControlSpec;
+  LEnv: TGuiEnvFingerprint;
+  LPt: TPoint;
+  LRect: TRect;
+  LMsg: string;
+  LVerdict: TGuiGateVerdict;
+begin
+  LLoc := TUIALocator.Create;
+  try
+    FillChar(LBundle, SizeOf(LBundle), 0);
+    FillChar(LControl, SizeOf(LControl), 0);
+    LControl.ControlKey := 'u1';
+    LControl.LocatorKind := glkUia;
+    LControl.UiaAutomationId := 'btnOk';
+    FillChar(LEnv, SizeOf(LEnv), 0);
+    LEnv.WindowHandle := 0;
+    LVerdict := LLoc.Locate(LBundle, LControl, LEnv, LPt, LRect, LMsg);
+    Check(LVerdict = gvAnchorMismatch,
+      'A07 UIA zero window handle rejected (no crash): ' +
+      GuiGateVerdictToStr(LVerdict) + ' ' + LMsg);
+  finally
+    LLoc.Free;
+  end;
+end;
+
+procedure TestA08_DefaultEnvCaptureOrigin;
+var
+  LBundle: TGuiProfileBundle;
+  LEnv: TGuiEnvFingerprint;
+  LMsg: string;
+  LVerdict: TGuiGateVerdict;
+  LHwnd: HWND;
+  LPt: TPoint;
+begin
+  FillChar(LBundle, SizeOf(LBundle), 0);
+  LBundle.ExpectedW := 800;
+  LBundle.ExpectedH := 600;
+  LHwnd := GetConsoleWindow;
+  if LHwnd = 0 then
+  begin
+    Check(True, 'A08 skipped (no console window)');
+    Exit;
+  end;
+  LVerdict := TGuiActionEngine.DefaultEnvCapture(LBundle, LEnv, LMsg);
+  LPt := Point(0, 0);
+  ClientToScreen(LHwnd, LPt);
+  Check((LVerdict = gvOk) and (LEnv.ScreenOrigin.X = LPt.X) and
+    (LEnv.ScreenOrigin.Y = LPt.Y),
+    'A08 DefaultEnvCapture ScreenOrigin == ClientToScreen(0,0) (' +
+    IntToStr(LEnv.ScreenOrigin.X) + ',' + IntToStr(LEnv.ScreenOrigin.Y) +
+    ' vs ' + IntToStr(LPt.X) + ',' + IntToStr(LPt.Y) + ')');
+end;
+
+procedure TestA09_WindowSizeOrDpiMismatch;
+var
+  LStore: TGuiProfileStore;
+  LDir: string;
+  LEnv: TTestEnv;
+  LDev: TFakeDevice;
+  LExec: TFakeWebDomExecutor;
+  LEngine: TGuiActionEngine;
+  LRes: TGuiActionResult;
+begin
+  LStore := NewTestStore(LDir);
+  LEnv := TTestEnv.Create;
+  LDev := TFakeDevice.Create;
+  LExec := TFakeWebDomExecutor.Create;
+  try
+    LExec.ResponseJson := WebFoundJson(10, 10, 20, 20, 1, 1);
+    InstallOk(LStore, MakeProfileJson('da003.test', 7,
+      ControlsArray([ControlJsonEx('btn1', 'read', 'web_dom', '',
+        '"web_selector":"#submit"')]),
+      'prod', '', 'cal-1', 'appr-1'), 7);
+    LEngine := NewEngine(LStore, LDev, LEnv, LExec);
+    try
+      LEnv.Fingerprint.WindowRect := TRect.Create(0, 0, 1024, 768);
+      LRes := LEngine.ReadOnlyClick(MakeRequest('a09-1', 'btn1'));
+      Check(LRes.Verdict = gvWindowSizeOrDpiMismatch,
+        'A09a window size mismatch: ' + GuiGateVerdictToStr(LRes.Verdict));
+      LEnv.Fingerprint.WindowRect := TRect.Create(0, 0, 800, 600);
+      LEnv.Fingerprint.DpiScalePct := 125;
+      LRes := LEngine.ReadOnlyClick(MakeRequest('a09-2', 'btn1'));
+      Check(LRes.Verdict = gvWindowSizeOrDpiMismatch,
+        'A09b dpi mismatch: ' + GuiGateVerdictToStr(LRes.Verdict));
+    finally
+      LEngine.Free;
+    end;
+  finally
+    { executor: TInterfacedObject, engine holds iface ref; freed on engine destroy }{ device: TInterfacedObject via engine iface; freed on engine destroy }LEnv.Free; LStore.Free;
+  end;
+end;
+
+procedure TestA10_MixedOkFailNoLeak;
+var
+  LStore: TGuiProfileStore;
+  LDir: string;
+  LEnv: TTestEnv;
+  LDev: TFakeDevice;
+  LExec: TFakeWebDomExecutor;
+  LEngine: TGuiActionEngine;
+  I: Integer;
+  LBefore, LAfter: NativeUInt;
+begin
+  LStore := NewTestStore(LDir);
+  LEnv := TTestEnv.Create;
+  LDev := TFakeDevice.Create;
+  LExec := TFakeWebDomExecutor.Create;
+  try
+    LExec.ResponseJson := WebFoundJson(10, 10, 20, 20, 1, 1);
+    InstallOk(LStore, MakeProfileJson('da003.test', 7,
+      ControlsArray([ControlJsonEx('btn1', 'read', 'web_dom', '',
+        '"web_selector":"#submit"')]),
+      'prod', '', 'cal-1', 'appr-1'), 7);
+    LEngine := NewEngine(LStore, LDev, LEnv, LExec);
+    try
+      for I := 0 to 19 do
+        LEngine.ReadOnlyClick(MakeRequest('a10-w' + IntToStr(I), 'btn1'));
+      LBefore := CommitBytesOfCurrentProcess;
+      for I := 0 to 299 do
+      begin
+        LEngine.ReadOnlyClick(MakeRequest('a10-ok' + IntToStr(I), 'btn1'));
+        LEngine.ReadOnlyClick(MakeRequest('a10-f' + IntToStr(I), 'nope'));
+      end;
+      LAfter := CommitBytesOfCurrentProcess;
+      Check(LAfter < LBefore + 24 * 1024 * 1024,
+        'A10 300 ok + 300 fail memory stable (delta=' +
+        IntToStr(Integer(LAfter) - Integer(LBefore)) + ' bytes)');
+    finally
+      LEngine.Free;
+    end;
+  finally
+    { executor: TInterfacedObject, engine holds iface ref; freed on engine destroy }{ device: TInterfacedObject via engine iface; freed on engine destroy }LEnv.Free; LStore.Free;
+  end;
+end;
+
+procedure TestA11_LocatorTemplateReleaseOnFail;
+var
+  LOcr: TFakeOcrA;
+  LTmpls: TFakeTemplatesA;
+  LLoc: TVisualMapLocator;
+  LBundle: TGuiProfileBundle;
+  LControl: TGuiControlSpec;
+  LEnv: TGuiEnvFingerprint;
+  LBase: TPixelBuffer;
+  LPt: TPoint;
+  LRect: TRect;
+  LMsg: string;
+  I: Integer;
+  LBefore, LAfter: NativeUInt;
+begin
+  LOcr := TFakeOcrA.Create;
+  LTmpls := TFakeTemplatesA.Create;
+  LBase := MakeGrayBuf(64, 64, 0);
+  LTmpls.TemplateBuf := CropBufHelper(LBase, 0, 0, 64, 64);
+  LLoc := TVisualMapLocator.Create(LTmpls, LOcr);
+  try
+    FillChar(LBundle, SizeOf(LBundle), 0);
+    FillChar(LControl, SizeOf(LControl), 0);
+    LControl.ControlKey := 'tpl1';
+    LControl.LocatorKind := glkVisualMap;
+    LControl.VisualMatch := gvmEdgeZncc;
+    LControl.TemplateName := 'tpl';
+    LControl.ExpectedRectRel.X := 0;
+    LControl.ExpectedRectRel.Y := 0;
+    LControl.ExpectedRectRel.W := 800;
+    LControl.ExpectedRectRel.H := 600;
+    FillChar(LEnv, SizeOf(LEnv), 0);
+    LEnv.WindowHandle := NativeUInt($1234);
+    LEnv.WindowRect := TRect.Create(0, 0, 800, 600);
+    LLoc.SetSnapshotProvider(
+      function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
+      begin
+        { 空白快照：模板永不命中，走失败路径（所有权须在失败时释放） }
+        Result := MakeGrayBuf(64, 64, 3);
+      end);
+    for I := 0 to 9 do
+      LLoc.Locate(LBundle, LControl, LEnv, LPt, LRect, LMsg);
+    LBefore := CommitBytesOfCurrentProcess;
+    for I := 0 to 199 do
+      LLoc.Locate(LBundle, LControl, LEnv, LPt, LRect, LMsg);
+    LAfter := CommitBytesOfCurrentProcess;
+    Check(LAfter < LBefore + 16 * 1024 * 1024,
+      'A11 template released on every fail path (delta=' +
+      IntToStr(Integer(LAfter) - Integer(LBefore)) + ' bytes)');
+  finally
+    LLoc.Free;
+    LTmpls.TemplateBuf.Release;
+    LBase.Release; { LOcr/LTmpls: TInterfacedObject released via locator }
+  end;
+end;
+
+procedure TestA12_CircuitNoAutoReset;
+var
+  LStore: TGuiProfileStore;
+  LDir: string;
+  I: Integer;
+begin
+  LStore := NewTestStore(LDir);
+  try
+    for I := 1 to 3 do
+      LStore.RecordGateFailure('da003.test', 'c1', 7, True, 3, Now);
+    Check(LStore.IsCircuitOpen('da003.test', 7, 'c1', Now),
+      'A12a circuit opens at threshold');
+    SqlExec(TPath.Combine(LDir, 'consumer.db'),
+      'UPDATE gui_actor_circuits SET tripped_at_utc=' +
+      'strftime(''%Y-%m-%dT%H:%M:%fZ'', ''now'', ''-2 hours'')');
+    Check(LStore.IsCircuitOpen('da003.test', 7, 'c1', Now),
+      'A12b expired circuit stays open (no silent auto-reset)');
+    LStore.ResetCircuit('da003.test', 7, 'c1');
+    Check(not LStore.IsCircuitOpen('da003.test', 7, 'c1', Now),
+      'A12c manual ResetCircuit closes circuit');
+    Check(StrToIntDef(SqlScalarText(TPath.Combine(LDir, 'consumer.db'),
+      'SELECT CAST(COUNT(*) AS TEXT) FROM gui_actor_audit_log WHERE verdict=''circuit_reset'''), 0) >= 1,
+      'A12d circuit_reset audit row written');
+  finally
+    LStore.Free;
+  end;
+end;
+
 begin
   try
     TestW01_DprScrollZoomConversion;
@@ -871,6 +1595,19 @@ begin
     TestW07_CdpBridgeFakeSession;
     TestS01_StaMtaConcurrencyStress;
     TestS02_LongSessionScaleAndWindowSwitch;
+    TestA01_SchemaAligned;
+    TestA02_AuditTimestampUtc;
+    TestA03_SolidTopmostOccludes;
+    TestA04_AbortProbeUsesProvider;
+    TestA05_EdgeAndOcrTolerance;
+    TestA05b_OcrOriginAndTolerance;
+    TestA06_NoProfileAndApprover;
+    TestA07_UiaZeroHandle;
+    TestA08_DefaultEnvCaptureOrigin;
+    TestA09_WindowSizeOrDpiMismatch;
+    TestA10_MixedOkFailNoLeak;
+    TestA11_LocatorTemplateReleaseOnFail;
+    TestA12_CircuitNoAutoReset;
   except
     on E: Exception do
     begin

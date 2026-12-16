@@ -25,7 +25,8 @@ type
     PasteCount: Integer;
     ShortcutCount: Integer;
     LastPoint: TPoint;
-    ClickVerdict: TGuiGateVerdict;  { 非 gvOk 时模拟落手失败 (uncertain 路径测试) }
+    ClickVerdict: TGuiGateVerdict;
+    HonorAbort: Boolean; { True 时 honours AAbortCheck：回调 True 返回 gvWindowOccluded 且不计点击（A1 D4/A03 探针） }  { 非 gvOk 时模拟落手失败 (uncertain 路径测试) }
     function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
       const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
     function HoverMove(const AScreenPt: TPoint): TGuiGateVerdict;
@@ -87,6 +88,8 @@ uses
 function TFakeDevice.MoveAndLeftClick(const AScreenPt: TPoint;
   AHoverSettleMs: Cardinal; const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
 begin
+  if HonorAbort and Assigned(AAbortCheck) and AAbortCheck() then
+    Exit(gvWindowOccluded);
   Inc(ClickCount);
   LastPoint := AScreenPt;
   if ClickVerdict <> gvOk then

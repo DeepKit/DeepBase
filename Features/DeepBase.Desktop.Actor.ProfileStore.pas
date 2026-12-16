@@ -472,6 +472,12 @@ begin
       AMessage := 'prod profile approver_id empty';
       Exit;
     end;
+    if (LBundle.TrustTier = gttProd) and (Trim(LBundle.CalibratorId) = '') then
+    begin
+      Result := gvTrustTierRejected;
+      AMessage := 'prod profile calibrator_id empty';
+      Exit;
+    end;
     { D1：信任层/阶段组合与 shared 库 CHECK 同源，安装前先行拒绝
       （避免 CHECK 失败被误报为代次不可变）。 }
     if (LBundle.TrustTier = gttLocalDev) and

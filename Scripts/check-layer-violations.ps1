@@ -89,7 +89,8 @@ $HardPackageRequires = @{
         '\bdeepbasepersistence\b',
         '\bdeepbasevcl\b',
         '\bdeepbasefmx\b'
-        'DeepBaseDesktopActor.dpk' = @(
+    )
+    'DeepBaseDesktopActor.dpk' = @(
         '\bdeepbasebrowser\b',
         '\bdeepbasellm\b'
     )

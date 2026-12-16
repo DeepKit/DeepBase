@@ -93,8 +93,6 @@ private
     AKind: TGuiLocatorKind): ILocatorStrategy;
   function BuildWebDispatchPayload(const AControl: TGuiControlSpec;
     const APoint: TPoint): string;
-  class function DefaultEnvCapture(const ABundle: TGuiProfileBundle;
-    out AEnv: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
   function LocateControl(const ARequest: TGuiActionRequest;
     out ABundle: TGuiProfileBundle; out AControl: TGuiControlSpec;
     out AEnv: TGuiEnvFingerprint): TGuiActionResult;
@@ -116,6 +114,9 @@ public
   procedure SetLiveWindowGateEnabled(AEnabled: Boolean);
   class function ComputeScopeHash(const AProfileKey, AControlKey: string;
     AGeneration: Int64; const AEnvHash: string): string;
+  { 公开供门禁测试直测真实环境捕获（D7/A08）；生产路径内部同源调用。 }
+  class function DefaultEnvCapture(const ABundle: TGuiProfileBundle;
+    out AEnv: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
   function ExecuteAction(const ARequest: TGuiActionRequest):
     TGuiActionResult;
   function ReadOnlyClick(const ARequest: TGuiActionRequest):
@@ -697,7 +698,11 @@ begin
       function: Boolean
       begin
         Result := False;
-        if FLiveWindowGate then
+        { D4：注入 FOcclusionProvider 时中止探测与派发前遮挡判定同源，禁止 FLiveWindowGate 关闭时旁路 provider 遮挡面（A1 §1 D4）。 }
+        if Assigned(FOcclusionProvider) then
+          Result := OcclusionVerdict(FOcclusionProvider(LBundle, LEnv),
+            Llocated.LocatedRect) <> gvOk
+        else if FLiveWindowGate then
           Result := (GetForegroundWindow <> LEnv.WindowHandle) or
             (OcclusionVerdict(GatherWindowOcclusion(LEnv.WindowHandle,
              Llocated.LocatedRect), Llocated.LocatedRect) <> gvOk);
