@@ -66,6 +66,10 @@ type
     ['{D1B4A8C2-5E12-4F90-9A3B-8C71E02F4105}']
     function ExecuteScript(const AScript: string;
       const AArgs: TArray<TValue>): TValue;
+    { WO-20261216-DA-003 §二：cdp_dom_dispatch 派发（仅经引擎全部门禁+锁后调用）。
+      APayloadJson 含 selector/framePath/shadowHosts/actionMode/x/y。
+      返回 False = 派发失败（引擎映射 gvInputDispatchFailed 并记 uncertain）。 }
+    function ExecuteDispatch(const APayloadJson: string): Boolean;
   end;
 
   { 屏幕快照提供者：返回值转移所有权（定位器用后 Release）。
@@ -350,12 +354,15 @@ begin
   end;
   try
     LExpected := AControl.ExpectedRectRel.ToRect;
-    LROI := Rect(AEnv.WindowRect.Left + LExpected.Left,
-      AEnv.WindowRect.Top + LExpected.Top,
-      AEnv.WindowRect.Left + LExpected.Right,
-      AEnv.WindowRect.Top + LExpected.Bottom);
-    if LROI.IsEmpty then
-      LROI := Rect(0, 0, 0, 0);
+    { D7：ROI 按 LayoutTolerancePx 外扩容忍微移；坐标系为屏幕坐标
+      （FindEdgeZncc 内部按快照 OriginX/Y 换算），外扩后由匹配器钳制。 }
+    { D7：期望矩未标定（IsSet=False）时 ROI 留空 = 全快照搜索。 }
+    LROI := Rect(0, 0, 0, 0);
+    if AControl.ExpectedRectRel.IsSet then
+      LROI := Rect(AEnv.WindowRect.Left + LExpected.Left - AControl.LayoutTolerancePx,
+        AEnv.WindowRect.Top + LExpected.Top - AControl.LayoutTolerancePx,
+        AEnv.WindowRect.Left + LExpected.Right + AControl.LayoutTolerancePx,
+        AEnv.WindowRect.Top + LExpected.Bottom + AControl.LayoutTolerancePx);
     if (not TTemplateMatcher.FindEdgeZncc(ASnapshot, LTemplate, LROI, LResult)) then
     begin
       AMessage := 'edge zncc search unavailable';
@@ -444,11 +451,13 @@ begin
   LExpected := AControl.ExpectedRectRel.ToRect;
   LMarginX := System.Math.Max(8, LExpected.Width div 2);
   LMarginY := System.Math.Max(8, LExpected.Height div 2);
+  { D7：窗相对坐标 → 快照像素坐标：screen = WindowRect.Left + rel，
+    px = screen - OriginX（原实现两处符号写反，非 (0,0) 窗口必错位）。 }
   LCropRect := Rect(
-    System.Math.Max(0, LExpected.Left - LMarginX - AEnv.WindowRect.Left + ASnapshot.OriginX),
-    System.Math.Max(0, LExpected.Top - LMarginY - AEnv.WindowRect.Top + ASnapshot.OriginY),
-    System.Math.Min(ASnapshot.Width, LExpected.Right + LMarginX - AEnv.WindowRect.Left + ASnapshot.OriginX),
-    System.Math.Min(ASnapshot.Height, LExpected.Bottom + LMarginY - AEnv.WindowRect.Top + ASnapshot.OriginY));
+    System.Math.Max(0, LExpected.Left - LMarginX + AEnv.WindowRect.Left - ASnapshot.OriginX),
+    System.Math.Max(0, LExpected.Top - LMarginY + AEnv.WindowRect.Top - ASnapshot.OriginY),
+    System.Math.Min(ASnapshot.Width, LExpected.Right + LMarginX + AEnv.WindowRect.Left - ASnapshot.OriginX),
+    System.Math.Min(ASnapshot.Height, LExpected.Bottom + LMarginY + AEnv.WindowRect.Top - ASnapshot.OriginY));
   if LCropRect.IsEmpty then
     LCropRect := Rect(0, 0, ASnapshot.Width, ASnapshot.Height);
   LCrop := CropPixelBuffer(ASnapshot, LCropRect);
@@ -544,10 +553,17 @@ begin
       AMessage := 'UIA automation create failed';
       Exit;
     end;
-    LAutomation.GetRootElement(LRoot);
+    { D5：搜索域限定目标窗子树，禁止全桌面搜树误点他窗同名元素。
+      无窗句柄时失败关闭（gvAnchorMismatch），不回退全桌面。 }
+    if AEnv.WindowHandle = 0 then
+    begin
+      AMessage := 'uia target window handle missing';
+      Exit;
+    end;
+    LAutomation.ElementFromHandle(Pointer(AEnv.WindowHandle), LRoot);
     if LRoot = nil then
     begin
-      AMessage := 'UIA root element unavailable';
+      AMessage := 'UIA target window element unavailable';
       Exit;
     end;
     LParts := nil;

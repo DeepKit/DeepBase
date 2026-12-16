@@ -19,6 +19,16 @@
                 Perception is an optional dependency (can be nil); when nil,
                 the actuator behaves as the raw engine regardless of policy.
                 No business semantics.
+
+                WO-20261216-DA-003 D7 统一注释 — 与 DesktopActor 门禁的边界：
+                本执行器是「通道」不是「门禁」。风险分级（read/write/commit/
+                destructive）与 typed 入口分离在 DeepBase.Desktop.Actor.Engine
+                （ReadOnlyClick / WriteText / CommitClick / ExecuteAction 派生），
+                通用入口对 destructive 控制恒拒（gvHumanConfirmRequired）。
+                本单元的 UIA/视觉回退通道不得绕过 Engine 门禁对 commit/
+                destructive 控制落手；仅 read/write 控制可经门禁后由通道执行。
+                两通道（UIA 主、视觉备）对门禁层透明：门禁按 control_key +
+                risk 校验，通道选择只影响落点来源，不影响风险判定（D8）。
   ========================================================================== }
 
 unit DeepBase.UIA.UnifiedActuator;
