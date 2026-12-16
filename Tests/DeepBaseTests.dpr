@@ -566,7 +566,11 @@ uses
   Test.DeepBase.HB.Drawer in 'Test.DeepBase.HB.Drawer.pas',
   Test.DeepBase.HB.WorkspacePreset in 'Test.DeepBase.HB.WorkspacePreset.pas',
   Test.DeepBase.HB.Menu in 'Test.DeepBase.HB.Menu.pas',
-  Test.DeepBase.HB.Timeline in 'Test.DeepBase.HB.Timeline.pas';
+  Test.DeepBase.HB.Timeline in 'Test.DeepBase.HB.Timeline.pas',
+  // WO-20261216-058: 功能熟练度 / 瀑布流向导 / 四形态伴随主壳 DUnitX 回归夹具
+  Test.DeepBase.FeatureMastery in 'Test.DeepBase.FeatureMastery.pas',
+  Test.DeepBase.GuidedFlow in 'Test.DeepBase.GuidedFlow.pas',
+  Test.DeepBase.MorphShell in 'Test.DeepBase.MorphShell.pas';
 
 {$IFNDEF TESTDeepInsight}
 {$ENDIF}

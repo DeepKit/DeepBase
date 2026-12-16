@@ -167,6 +167,10 @@ contains
   DeepBase.HB.StatusStrip.Types in 'Core\DeepBase.HB.StatusStrip.Types.pas',
   DeepBase.HB.Breadcrumb.Types in 'Core\DeepBase.HB.Breadcrumb.Types.pas',
   DeepBase.HB.Drawer.Types in 'Core\DeepBase.HB.Drawer.Types.pas',
-  DeepBase.HB.Timeline.Types in 'Core\DeepBase.HB.Timeline.Types.pas';
+  DeepBase.HB.Timeline.Types in 'Core\DeepBase.HB.Timeline.Types.pas',
+  DeepBase.FeatureMastery.Types in 'Core\DeepBase.FeatureMastery.Types.pas',
+  DeepBase.FeatureMastery in 'Core\DeepBase.FeatureMastery.pas',
+  DeepBase.HB.GuidedFlow.Types in 'Core\DeepBase.HB.GuidedFlow.Types.pas',
+  DeepBase.HB.MorphShell.Types in 'Core\DeepBase.HB.MorphShell.Types.pas';
 
 end.
