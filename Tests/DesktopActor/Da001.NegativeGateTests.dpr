@@ -592,8 +592,17 @@ begin
       LConn.Params.Database := TPath.Combine(LDir, 'shared.db');
       LConn.Connected := True;
       try
-        LConn.ExecSQL('INSERT INTO gui_profiles (profile_key, generation, ' +
-          'calibrator_id, approver_id) VALUES (''da001.dbcheck'', 1, ''same'', ''same'')');
+        LConn.ExecSQL('INSERT INTO gui_profiles_cache (slot_key, profile_key,' +
+          'app_id, app_version_min, app_version_max, os_major, version,' +
+          'generation, locator_strategy, process_exe_name, window_class,' +
+          'dpi_scale_pct, expected_w, expected_h, trust_tier,' +
+          'promotion_stage, calibrator_id, approver_id, signing_key_id,' +
+          'manifest_bytes, profile_bytes, templates_blob, installed_at_utc)' +
+          ' VALUES (''da001.dbcheck#*|100|800x600'', ''da001.dbcheck'', ' +
+          '''da001-app'', ''0'', ''999'', 10, ''1.0'', 1, ''visual_map'', ' +
+          '''da001-host.exe'', ''Da001HostWnd'', 100, 800, 600, ''prod'', ' +
+          '''canary'', ''same'', ''same'', ''da001-test-key'', zeroblob(0), zeroblob(0), zeroblob(0), ' +
+          '''2026-01-01 00:00:00'')');
       except
         LRejected := True;
       end;
@@ -815,7 +824,7 @@ begin
     LStore.Free;
   end;
   ExecSharedDbSql(LDir,
-    'UPDATE gui_profiles SET expected_w = expected_w + 7 ' +
+    'UPDATE gui_profiles_cache SET expected_w = expected_w + 7 ' +
     'WHERE profile_key = ' + chr(39) + 'da001.test' + chr(39) + '');
   LStore := ReopenTestStore(LDir);
   try
@@ -1055,13 +1064,14 @@ begin
           LInfo.WindowRect := TRect.Create(100, 100, 300, 300);
           LInfo.IsAboveTarget := True;
           LInfo.IsLayered := True;
-          LInfo.IsTransparent := True;
+          LInfo.IsTransparent := False; { D3：实心 layered 遮挡窗（非 WS_EX_TRANSPARENT 穿透位）}
           Result := TArray<TWindowOcclusionInfo>.Create(LInfo);
         end);
       LResult := LEngine.ReadOnlyClick(MakeRequest('n23-act', 'btn1'));
       Check((LResult.Verdict = gvWindowOccluded) and (LDevice.ClickCount = 0),
-        'N23 layered transparent overlay above target blocks click');
-      { WO ②: 上层 cloaked 幽灵窗（全屏/他桌面）→ OcclusionVerdict 跳过，不误报 }
+        'N23 solid layered overlay above target blocks click');
+      { D3 补（A1 §D3 + 设计 §3）：WS_EX_LAYERED|WS_EX_TRANSPARENT 透明穿透浮层
+        视觉盖住目标，同样构成遮挡 -> gvWindowOccluded，0 点击 }
       LEngine.SetOcclusionProvider(
         function(const ABundle: TGuiProfileBundle;
           const AEnv: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
@@ -1073,6 +1083,24 @@ begin
           LInfo.IsAboveTarget := True;
           LInfo.IsLayered := True;
           LInfo.IsTransparent := True;
+          Result := TArray<TWindowOcclusionInfo>.Create(LInfo);
+        end);
+      LResult := LEngine.ReadOnlyClick(MakeRequest('n23-passthru', 'btn1'));
+      Check((LResult.Verdict = gvWindowOccluded) and (LDevice.ClickCount = 0),
+        'N23 D3 transparent click-through overlay blocks: ' +
+        GuiGateVerdictToStr(LResult.Verdict));
+      { WO ②: 上层 cloaked 幽灵窗（全屏/他桌面）→ OcclusionVerdict 跳过，不误报 }
+      LEngine.SetOcclusionProvider(
+        function(const ABundle: TGuiProfileBundle;
+          const AEnv: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
+        var
+          LInfo: TWindowOcclusionInfo;
+        begin
+          LInfo := Default(TWindowOcclusionInfo);
+          LInfo.WindowRect := TRect.Create(100, 100, 300, 300);
+          LInfo.IsAboveTarget := True;
+          LInfo.IsLayered := True;
+          LInfo.IsTransparent := False; { D3：实心 layered 遮挡窗（非 WS_EX_TRANSPARENT 穿透位）}
           LInfo.IsCloaked := True;
           Result := TArray<TWindowOcclusionInfo>.Create(LInfo);
         end);
@@ -1257,7 +1285,7 @@ begin
           LInfo.WindowRect := TRect.Create(100, 100, 300, 300);
           LInfo.IsAboveTarget := True;
           LInfo.IsLayered := True;
-          LInfo.IsTransparent := True;
+          LInfo.IsTransparent := False; { D3：实心 layered 遮挡窗（非 WS_EX_TRANSPARENT 穿透位）}
           Result := TArray<TWindowOcclusionInfo>.Create(LInfo);
         end);
       LResult := LEngine.ExecuteAction(MakeRequest('n26-retry', 'btn1'));
@@ -1358,7 +1386,7 @@ begin
           LInfo.WindowRect := TRect.Create(100, 100, 300, 300);
           LInfo.IsAboveTarget := True;
           LInfo.IsLayered := True;
-          LInfo.IsTransparent := True;
+          LInfo.IsTransparent := False; { D3：实心 layered 遮挡窗（非 WS_EX_TRANSPARENT 穿透位）}
           Result := TArray<TWindowOcclusionInfo>.Create(LInfo);
         end);
       LAllOccluded := True;
@@ -1380,6 +1408,124 @@ begin
     end;
   finally
     {TFakeDevice: freed by Engine} LEnv.Free; LStore.Free;
+  end;
+end;
+
+procedure TestN28_RiskLitmusMatrix;
+{ D8 litmus 泛化: 每风险级 x 入口匹配矩阵 — typed 入口错配必拒,
+  通用入口按 control spec 派生, destructive 通用入口必拒。 }
+var
+  LStore: TGuiProfileStore;
+  LDir: string;
+  LDevice: TFakeDevice;
+  LEnv: TTestEnv;
+  LEngine: TGuiActionEngine;
+  LReq: TGuiActionRequest;
+  LResult: TGuiActionResult;
+begin
+  LStore := NewTestStore(LDir);
+  LDevice := TFakeDevice.Create;
+  LEnv := TTestEnv.Create;
+  try
+    InstallOk(LStore, MakeProfileJson('da001.test', 1,
+      ControlsArray([
+        ControlJsonEx('b1', 'read', 'visual_map', '', '', '', '', nil),
+        ControlJsonEx('edit1', 'write', 'visual_map', '', '', '', '', nil),
+        ControlJsonEx('btn1', 'commit', 'visual_map', 'human_confirm',
+          '', '', '', nil),
+        ControlJsonEx('del1', 'destructive', 'visual_map', 'human_confirm',
+          '', '', '', nil)])), 1);
+    LEngine := NewEngine(LStore, LDevice, LEnv,
+      TFakeLocator.Create(glkVisualMap));
+    try
+      GGuardVerdict := gvOk;
+      GConfirmResult := True;
+      LReq := MakeRequest('n28-a', 'b1');
+      LReq.Text := 'x';
+      LResult := LEngine.WriteText(LReq);
+      Check((LResult.Verdict = gvAnchorMismatch) and
+        (Length(LDevice.TypedTexts) = 0),
+        'N28a WriteText on read control denied as risk mismatch (' +
+        LResult.Message + ')');
+      LResult := LEngine.ReadOnlyClick(MakeRequest('n28-b', 'btn1'));
+      Check((LResult.Verdict = gvAnchorMismatch) and (LDevice.ClickCount = 0),
+        'N28b ReadOnlyClick on commit control denied (' + LResult.Message + ')');
+      LResult := LEngine.ExecuteAction(MakeRequest('n28-c', 'del1'));
+      Check((LResult.Verdict = gvHumanConfirmRequired) and
+        (LDevice.ClickCount = 0) and (Length(LDevice.TypedTexts) = 0),
+        'N28c generic entry on destructive control denied (' +
+        LResult.Message + ')');
+      LReq := MakeRequest('n28-d', 'edit1');
+      LReq.Text := 'litmus';
+      LResult := LEngine.ExecuteAction(LReq);
+      Check((LResult.Verdict = gvOk) and (Length(LDevice.TypedTexts) = 1) and
+        (LDevice.TypedTexts[0] = 'litmus'),
+        'N28d generic entry derives write risk from control spec (' +
+        LResult.Message + ')');
+    finally
+      LEngine.Free;
+    end;
+  finally
+    LEnv.Free; LStore.Free;
+  end;
+end;
+
+function QuerySharedDbCount(const ASharedDir, ASql: string): Integer;
+var
+  LConn: TFDConnection;
+  LLink: TFDPhysSQLiteDriverLink;
+  LQuery: TFDQuery;
+begin
+  LLink := TFDPhysSQLiteDriverLink.Create(nil);
+  LLink.DriverID := 'SQLite';
+  LConn := TFDConnection.Create(nil);
+  try
+    LConn.DriverName := 'SQLite';
+    LConn.Params.Database := TPath.Combine(ASharedDir, 'shared.db');
+    LConn.Connected := True;
+    LQuery := TFDQuery.Create(nil);
+    try
+      LQuery.Connection := LConn;
+      LQuery.SQL.Text := ASql;
+      LQuery.Open;
+      Result := LQuery.Fields[0].AsInteger;
+    finally
+      LQuery.Free;
+    end;
+  finally
+    LConn.Free;
+    LLink.Free;
+  end;
+end;
+
+procedure TestN29_CleanupStaleArtifacts;
+var
+  LStore: TGuiProfileStore;
+  LDir: string;
+  LBundle: TGuiProfileBundle;
+  LVerdict: TGuiGateVerdict;
+  LMsg: string;
+  LRemoved: Integer;
+begin
+  LStore := NewTestStore(LDir);
+  try
+    InstallOk(LStore, MakeProfileJson('da001.test', 1,
+      ControlsArray([ControlJsonEx('b1', 'read', 'visual_map', '', '', '', '', nil)])), 1);
+    InstallOk(LStore, MakeProfileJson('da001.test', 2,
+      ControlsArray([ControlJsonEx('b1', 'read', 'visual_map', '', '', '', '', nil)])), 1);
+    Check(QuerySharedDbCount(LDir,
+      'SELECT COUNT(*) FROM gui_profiles_cache WHERE profile_key=''da001.test''') = 2,
+      'N29a two generations cached before cleanup');
+    LRemoved := LStore.CleanupStaleArtifacts(30);
+    Check((LRemoved >= 1) and (QuerySharedDbCount(LDir,
+      'SELECT COUNT(*) FROM gui_profiles_cache WHERE profile_key=''da001.test''') = 1),
+      'N29b superseded generation removed, latest kept (removed=' +
+      IntToStr(LRemoved) + ')');
+    LVerdict := LStore.LoadVerifiedProfile('da001.test', Now, LBundle, LVerdict, LMsg);
+    Check((LVerdict = gvOk) and (LBundle.Generation = 2),
+      'N29c latest generation still loadable after cleanup (' + LMsg + ')');
+  finally
+    LStore.Free;
   end;
 end;
 
@@ -1433,6 +1579,10 @@ begin
   GConfirmResult := True;
   GGuardVerdict := gvOk;
   try
+    Writeln('>> TestN28_RiskLitmusMatrix');
+    TestN28_RiskLitmusMatrix;
+    Writeln('>> TestN29_CleanupStaleArtifacts');
+    TestN29_CleanupStaleArtifacts;
     Writeln('>> TestPositives');
     TestPositives;
     Writeln('>> TestN01_WriteDeniedWhenGuardFails');

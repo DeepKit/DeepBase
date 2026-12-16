@@ -223,11 +223,21 @@ begin
     if ATrustTier <> '' then
       LObj.AddPair('trust_tier', ATrustTier);
     if APromotionStage <> '' then
-      LObj.AddPair('promotion_stage', APromotionStage);
+      LObj.AddPair('promotion_stage', APromotionStage)
+    else if ATrustTier = 'local_dev' then
+      { local_dev 画像默认阶段（与 shared 库 CHECK 组合一致）。 }
+      LObj.AddPair('promotion_stage', 'local_approved');
     if ACalibratorId <> '' then
-      LObj.AddPair('calibrator_id', ACalibratorId);
+      LObj.AddPair('calibrator_id', ACalibratorId)
+    else if ATrustTier = 'prod' then
+      { D11：prod 双查要求 calibrator_id 非空且 ≠ approver_id，夹具给默认标定人。 }
+      LObj.AddPair('calibrator_id', 'test-calibrator');
     if AApproverId <> '' then
-      LObj.AddPair('approver_id', AApproverId);
+      LObj.AddPair('approver_id', AApproverId)
+    else
+      { D11 前置：prod 画像必须带 approver_id；夹具默认给一个真实审批人
+        （显式传 ' ' 可触发空审批拒绝用例，Trim 后为空）。 }
+      LObj.AddPair('approver_id', 'test-approver');
     LAbi := TJSONObject.Create;
     LAbi.AddPair('major', TJSONNumber.Create(1));
     LAbi.AddPair('minor', TJSONNumber.Create(0));
