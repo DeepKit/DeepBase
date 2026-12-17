@@ -1,0 +1,768 @@
+Running rename residue check ...
+Checking legacy rename residue and word corruption in 1014 files ...
+No legacy rename residue or word corruption found in guarded files.
+==============================================
+      DeepBase Win64 Package Build Gate
+==============================================
+Profile: Runtime
+Repo: D:\_Progs\02Business\_wt\deepbase-da003-jia
+DCU output: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcu64
+
+[BUILD] DeepBaseCore.dpk START (Target BPL: DeepBaseCore.bpl, DCP: DeepBaseCore.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+73225 lines, 7.33 seconds, 4172652 bytes code, 2053444 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseCore.bpl (SHA256: 8DEC52D0824EC68F7FF15782C99463E53ED89DE5936BA867D0E4F315F59BA68F)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseCore.dcp (SHA256: 33115055393EFCF61D870463AFBA544CD0DAA5DD98EF12E9423B6A04BA7F46EE)
+[BUILD] DeepBaseCore.dpk OK (DCP=33115055393EFCF61D870463AFBA544CD0DAA5DD98EF12E9423B6A04BA7F46EE, BPL=8DEC52D0824EC68F7FF15782C99463E53ED89DE5936BA867D0E4F315F59BA68F)
+[BUILD] DeepBaseServices.dpk START (Target BPL: DeepBaseServices.bpl, DCP: DeepBaseServices.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+110179 lines, 13.66 seconds, 2070604 bytes code, 209448 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseServices.bpl (SHA256: 23CB48C005259848EB1DF63F25275B007ECAA1D9DB8D33924C0B46C244F8F93D)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseServices.dcp (SHA256: 9BA5E28E88499918BC7A881243940EBDBD53B9141824D557BAE9F342AF384BF4)
+[BUILD] DeepBaseServices.dpk OK (DCP=9BA5E28E88499918BC7A881243940EBDBD53B9141824D557BAE9F342AF384BF4, BPL=23CB48C005259848EB1DF63F25275B007ECAA1D9DB8D33924C0B46C244F8F93D)
+[BUILD] DeepBaseCommerce.dpk START (Target BPL: DeepBaseCommerce.bpl, DCP: DeepBaseCommerce.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+120592 lines, 13.30 seconds, 526124 bytes code, 55268 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseCommerce.bpl (SHA256: 9126C9B960E43F9645AC2336470296B0CF60D055265E1DCE193980570EC55F90)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseCommerce.dcp (SHA256: 448D91A2A067866E3B42712D7F87368C5E1D0BC38E5AA9DFCA7F45597F382980)
+[BUILD] DeepBaseCommerce.dpk OK (DCP=448D91A2A067866E3B42712D7F87368C5E1D0BC38E5AA9DFCA7F45597F382980, BPL=9126C9B960E43F9645AC2336470296B0CF60D055265E1DCE193980570EC55F90)
+[BUILD] DeepBaseSpeechCore.dpk START (Target BPL: DeepBaseSpeechCore.bpl, DCP: DeepBaseSpeechCore.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+Features\DeepBase.Speech.Runtime.pas(45) Hint: H2219 Private symbol 'ElapsedMs' declared but never used
+124237 lines, 11.62 seconds, 145468 bytes code, 15760 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseSpeechCore.bpl (SHA256: 23FD3C794BA7CA99813A3A1120B1FE173BB2A02A88A63A8562E1A632628A71BE)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseSpeechCore.dcp (SHA256: B5804166DF378C094157E3B1493B728495FA5E6B139825D36168191EC2336F4C)
+[BUILD] DeepBaseSpeechCore.dpk OK (DCP=B5804166DF378C094157E3B1493B728495FA5E6B139825D36168191EC2336F4C, BPL=23FD3C794BA7CA99813A3A1120B1FE173BB2A02A88A63A8562E1A632628A71BE)
+[BUILD] DeepBasePersistence.dpk START (Target BPL: DeepBasePersistence.bpl, DCP: DeepBasePersistence.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+Features\DeepBase.Speech.Runtime.pas(45) Hint: H2219 Private symbol 'ElapsedMs' declared but never used
+Persistence\DeepBase.Persistence.Config.FireDAC.pas(358) Hint: H2077 Value assigned to 'Retry' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(258) Hint: H2077 Value assigned to 'TFireDACAntiTamperStorage.TryLoadSecureImage' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(293) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.SetupDatabase' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(326) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.UpgradeDatabase' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(414) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.TryLoadSecureImage' never used
+Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas(175) Hint: H2077 Value assigned to 'TFireDACDiagnoseStorage.TableExists' never used
+Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas(215) Hint: H2077 Value assigned to 'TFireDACDiagnoseStorage.IndexExists' never used
+Persistence\DeepBase.DB.DoQry.pas(1896) Hint: H2077 Value assigned to 'SkippedInUse' never used
+Persistence\DeepBase.DB.DoQry.pas(1889) Hint: H2077 Value assigned to 'SkippedInUse' never used
+Persistence\DeepBase.DB.Pool.pas(758) Hint: H2077 Value assigned to 'LDoReleaseStats' never used
+Persistence\DeepBase.DB.ConnectionPool.pas(391) Hint: H2077 Value assigned to 'TDBConnectionPool.AcquireTimeout' never used
+Persistence\DeepBase.DB.JobQueue.pas(511) Hint: H2077 Value assigned to 'TJobQueue.ParsePayload' never used
+Persistence\DeepBase.DB.JobQueue.pas(713) Hint: H2077 Value assigned to 'TJobQueue.DequeuePostgreSQL' never used
+Persistence\DeepBase.DB.Migrations.pas(401) Hint: H2077 Value assigned to 'TMigrationEngine.AlreadyApplied' never used
+Persistence\DeepBase.DB.Migrations.pas(33) Hint: H2219 Private symbol 'CalculateChecksum' declared but never used
+Persistence\DeepBase.DB.StatusMachine.pas(54) Hint: H2219 Private symbol 'GetTableDef' declared but never used
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(273) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.BackupCorruptUnlocked' never used
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(336) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.PublishSnapshotUnlocked' never used
+143265 lines, 13.94 seconds, 987132 bytes code, 99896 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBasePersistence.bpl (SHA256: AA5799EDF6729B1FBCA457F54DFDE7CB0866348425EA7C3527F3C618562055AE)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBasePersistence.dcp (SHA256: 7B92D53E003AEED13523F0D8A3EBEC1A7A57434D44487A8F7A95889215DE4CF7)
+[BUILD] DeepBasePersistence.dpk OK (DCP=7B92D53E003AEED13523F0D8A3EBEC1A7A57434D44487A8F7A95889215DE4CF7, BPL=AA5799EDF6729B1FBCA457F54DFDE7CB0866348425EA7C3527F3C618562055AE)
+[BUILD] DeepBasePlatform.dpk START (Target BPL: DeepBasePlatform.bpl, DCP: DeepBasePlatform.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+Features\DeepBase.Net.pas(1472) Hint: H2077 Value assigned to 'TNetworkUtils.CanReach' never used
+Features\DeepBase.HttpServer.pas(1235) Hint: H2164 Variable 'QueryStr' is declared but never used in 'THttpServer.ProcessRequest'
+Features\DeepBase.AntiTamper.pas(486) Hint: H2077 Value assigned to 'TAntiTamperPackage.IsSecureImageEnabled' never used
+Features\DeepBase.CloudSync.pas(1132) Hint: H2077 Value assigned to 'TCloudSyncClient.UploadConfigs' never used
+Features\DeepBase.CloudSync.pas(1203) Hint: H2077 Value assigned to 'TCloudSyncClient.GetServerVersion' never used
+Features\DeepBase.Graph.pas(1242) Hint: H2077 Value assigned to 'DeepBase.Graph.TGraph<T>.IsConnected' never used
+Features\DeepBase.WindowMonitor.pas(299) Hint: H2077 Value assigned to 'Running' never used
+Features\DeepBase.WindowMonitor.pas(66) Hint: H2219 Private symbol 'CheckHookHealth' declared but never used
+Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned to 'TDesktopPerceptionEngine.CaptureToBitmap' never used
+Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
+143395 lines, 13.17 seconds, 902940 bytes code, 94936 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBasePlatform.bpl (SHA256: 1A8A54CA14E256408843D1E8A1817EB72F0ADE7C139B83FDA67B40C48AC22BBE)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBasePlatform.dcp (SHA256: E71DF1C864E2C9605FE780FA271E572E11248004BE873312839F94C0EA5A6180)
+[BUILD] DeepBasePlatform.dpk OK (DCP=E71DF1C864E2C9605FE780FA271E572E11248004BE873312839F94C0EA5A6180, BPL=1A8A54CA14E256408843D1E8A1817EB72F0ADE7C139B83FDA67B40C48AC22BBE)
+[BUILD] DeepBaseDataPlatform.dpk START (Target BPL: DeepBaseDataPlatform.bpl, DCP: DeepBaseDataPlatform.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+DeepAxis\DeepBase.External.BCryptDecrypt.pas(247) Hint: H2164 Variable 'Salt' is declared but never used in 'TryDecryptDB'
+DeepAxis\DeepBase.External.SQLiteReader.pas(643) Hint: H2077 Value assigned to 'TExternalSQLiteReader.SafeQuery' never used
+DeepAxis\DeepBase.External.SQLiteReader.pas(61) Hint: H2219 Private symbol 'ApplyReadOnlySafeguards' declared but never used
+DeepAxis\DeepBase.External.SQLiteReader.pas(62) Hint: H2219 Private symbol 'GetRawSQLiteHandle' declared but never used
+Features\DeepBase.Net.pas(1472) Hint: H2077 Value assigned to 'TNetworkUtils.CanReach' never used
+Features\DeepBase.HttpServer.pas(1235) Hint: H2164 Variable 'QueryStr' is declared but never used in 'THttpServer.ProcessRequest'
+Features\DeepBase.AntiTamper.pas(486) Hint: H2077 Value assigned to 'TAntiTamperPackage.IsSecureImageEnabled' never used
+Features\DeepBase.CloudSync.pas(1132) Hint: H2077 Value assigned to 'TCloudSyncClient.UploadConfigs' never used
+Features\DeepBase.CloudSync.pas(1203) Hint: H2077 Value assigned to 'TCloudSyncClient.GetServerVersion' never used
+Features\DeepBase.Graph.pas(1242) Hint: H2077 Value assigned to 'DeepBase.Graph.TGraph<T>.IsConnected' never used
+Features\DeepBase.WindowMonitor.pas(299) Hint: H2077 Value assigned to 'Running' never used
+Features\DeepBase.WindowMonitor.pas(66) Hint: H2219 Private symbol 'CheckHookHealth' declared but never used
+Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned to 'TDesktopPerceptionEngine.CaptureToBitmap' never used
+Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
+144782 lines, 12.78 seconds, 21804 bytes code, 1516 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseDataPlatform.bpl (SHA256: B2B29EC4BC37AA9A2E6AB5EBDDAAAD3E1188DBEA251C3AC6B10BC6FBF1678000)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseDataPlatform.dcp (SHA256: A3E0A5B48A039D3F56BBF592028460BA46FD3EB861C3B2B897427F5AD1F8DE70)
+[BUILD] DeepBaseDataPlatform.dpk OK (DCP=A3E0A5B48A039D3F56BBF592028460BA46FD3EB861C3B2B897427F5AD1F8DE70, BPL=B2B29EC4BC37AA9A2E6AB5EBDDAAAD3E1188DBEA251C3AC6B10BC6FBF1678000)
+[BUILD] DeepBaseLLM.dpk START (Target BPL: DeepBaseLLM.bpl, DCP: DeepBaseLLM.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+Features\DeepBase.Net.pas(1472) Hint: H2077 Value assigned to 'TNetworkUtils.CanReach' never used
+Features\DeepBase.HttpServer.pas(1235) Hint: H2164 Variable 'QueryStr' is declared but never used in 'THttpServer.ProcessRequest'
+Features\DeepBase.AntiTamper.pas(486) Hint: H2077 Value assigned to 'TAntiTamperPackage.IsSecureImageEnabled' never used
+Features\DeepBase.CloudSync.pas(1132) Hint: H2077 Value assigned to 'TCloudSyncClient.UploadConfigs' never used
+Features\DeepBase.CloudSync.pas(1203) Hint: H2077 Value assigned to 'TCloudSyncClient.GetServerVersion' never used
+Features\DeepBase.Graph.pas(1242) Hint: H2077 Value assigned to 'DeepBase.Graph.TGraph<T>.IsConnected' never used
+Features\DeepBase.WindowMonitor.pas(299) Hint: H2077 Value assigned to 'Running' never used
+Features\DeepBase.WindowMonitor.pas(66) Hint: H2219 Private symbol 'CheckHookHealth' declared but never used
+Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned to 'TDesktopPerceptionEngine.CaptureToBitmap' never used
+Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
+Core\DeepBase.LLM.pas(622) Hint: H2077 Value assigned to 'TDeepBaseLLM.DoHttpRequest' never used
+Core\DeepBase.LLM.BillingClient.pas(1141) Hint: H2077 Value assigned to 'TBillingClient.HealthCheck' never used
+Features\DeepBase.LLM.Proxy.pas(121) Hint: H2077 Value assigned to 'TProxyLLMClient.Probe' never used
+154028 lines, 13.58 seconds, 697292 bytes code, 61124 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseLLM.bpl (SHA256: 57E868F27F06256A5FCA2DC9CB6B3741E4C4D1E54DF0B4312E57F9BE7F21F09A)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseLLM.dcp (SHA256: 57105803A5B6F82BD5DC5DECFCF7C45BB2DD805D3F08911436D1896D0469920F)
+[BUILD] DeepBaseLLM.dpk OK (DCP=57105803A5B6F82BD5DC5DECFCF7C45BB2DD805D3F08911436D1896D0469920F, BPL=57E868F27F06256A5FCA2DC9CB6B3741E4C4D1E54DF0B4312E57F9BE7F21F09A)
+[BUILD] DeepBaseIntentClarification.dpk START (Target BPL: DeepBaseIntentClarification.bpl, DCP: DeepBaseIntentClarification.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+Features\DeepBase.Net.pas(1472) Hint: H2077 Value assigned to 'TNetworkUtils.CanReach' never used
+Features\DeepBase.HttpServer.pas(1235) Hint: H2164 Variable 'QueryStr' is declared but never used in 'THttpServer.ProcessRequest'
+Features\DeepBase.AntiTamper.pas(486) Hint: H2077 Value assigned to 'TAntiTamperPackage.IsSecureImageEnabled' never used
+Features\DeepBase.CloudSync.pas(1132) Hint: H2077 Value assigned to 'TCloudSyncClient.UploadConfigs' never used
+Features\DeepBase.CloudSync.pas(1203) Hint: H2077 Value assigned to 'TCloudSyncClient.GetServerVersion' never used
+Features\DeepBase.Graph.pas(1242) Hint: H2077 Value assigned to 'DeepBase.Graph.TGraph<T>.IsConnected' never used
+Features\DeepBase.WindowMonitor.pas(299) Hint: H2077 Value assigned to 'Running' never used
+Features\DeepBase.WindowMonitor.pas(66) Hint: H2219 Private symbol 'CheckHookHealth' declared but never used
+Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned to 'TDesktopPerceptionEngine.CaptureToBitmap' never used
+Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
+Core\DeepBase.LLM.pas(622) Hint: H2077 Value assigned to 'TDeepBaseLLM.DoHttpRequest' never used
+Core\DeepBase.LLM.BillingClient.pas(1141) Hint: H2077 Value assigned to 'TBillingClient.HealthCheck' never used
+Features\DeepBase.LLM.Proxy.pas(121) Hint: H2077 Value assigned to 'TProxyLLMClient.Probe' never used
+162529 lines, 14.84 seconds, 811996 bytes code, 75540 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseIntentClarification.bpl (SHA256: 77658BE2560F90F14214DEA7521EBECE95F355B103C7BDBCB2CD04DF86A2A8D4)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseIntentClarification.dcp (SHA256: F7C11D55D3534E2D8D2BB3FBE7FBB8F74469E116B3DDE9CA42BAF511E41A56CE)
+[BUILD] DeepBaseIntentClarification.dpk OK (DCP=F7C11D55D3534E2D8D2BB3FBE7FBB8F74469E116B3DDE9CA42BAF511E41A56CE, BPL=77658BE2560F90F14214DEA7521EBECE95F355B103C7BDBCB2CD04DF86A2A8D4)
+[BUILD] DeepBaseDesktopActor.dpk START (Target BPL: DeepBaseDesktopActor.bpl, DCP: DeepBaseDesktopActor.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+Features\DeepBase.Net.pas(1472) Hint: H2077 Value assigned to 'TNetworkUtils.CanReach' never used
+Features\DeepBase.HttpServer.pas(1235) Hint: H2164 Variable 'QueryStr' is declared but never used in 'THttpServer.ProcessRequest'
+Features\DeepBase.AntiTamper.pas(486) Hint: H2077 Value assigned to 'TAntiTamperPackage.IsSecureImageEnabled' never used
+Features\DeepBase.CloudSync.pas(1132) Hint: H2077 Value assigned to 'TCloudSyncClient.UploadConfigs' never used
+Features\DeepBase.CloudSync.pas(1203) Hint: H2077 Value assigned to 'TCloudSyncClient.GetServerVersion' never used
+Features\DeepBase.Graph.pas(1242) Hint: H2077 Value assigned to 'DeepBase.Graph.TGraph<T>.IsConnected' never used
+Features\DeepBase.WindowMonitor.pas(299) Hint: H2077 Value assigned to 'Running' never used
+Features\DeepBase.WindowMonitor.pas(66) Hint: H2219 Private symbol 'CheckHookHealth' declared but never used
+Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned to 'TDesktopPerceptionEngine.CaptureToBitmap' never used
+Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
+Features\DeepBase.Speech.Runtime.pas(45) Hint: H2219 Private symbol 'ElapsedMs' declared but never used
+Persistence\DeepBase.Persistence.Config.FireDAC.pas(358) Hint: H2077 Value assigned to 'Retry' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(258) Hint: H2077 Value assigned to 'TFireDACAntiTamperStorage.TryLoadSecureImage' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(293) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.SetupDatabase' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(326) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.UpgradeDatabase' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(414) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.TryLoadSecureImage' never used
+Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas(175) Hint: H2077 Value assigned to 'TFireDACDiagnoseStorage.TableExists' never used
+Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas(215) Hint: H2077 Value assigned to 'TFireDACDiagnoseStorage.IndexExists' never used
+Persistence\DeepBase.DB.DoQry.pas(1896) Hint: H2077 Value assigned to 'SkippedInUse' never used
+Persistence\DeepBase.DB.DoQry.pas(1889) Hint: H2077 Value assigned to 'SkippedInUse' never used
+Persistence\DeepBase.DB.Pool.pas(758) Hint: H2077 Value assigned to 'LDoReleaseStats' never used
+Persistence\DeepBase.DB.ConnectionPool.pas(391) Hint: H2077 Value assigned to 'TDBConnectionPool.AcquireTimeout' never used
+Persistence\DeepBase.DB.JobQueue.pas(511) Hint: H2077 Value assigned to 'TJobQueue.ParsePayload' never used
+Persistence\DeepBase.DB.JobQueue.pas(713) Hint: H2077 Value assigned to 'TJobQueue.DequeuePostgreSQL' never used
+Persistence\DeepBase.DB.Migrations.pas(401) Hint: H2077 Value assigned to 'TMigrationEngine.AlreadyApplied' never used
+Persistence\DeepBase.DB.Migrations.pas(33) Hint: H2219 Private symbol 'CalculateChecksum' declared but never used
+Persistence\DeepBase.DB.StatusMachine.pas(54) Hint: H2219 Private symbol 'GetTableDef' declared but never used
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(273) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.BackupCorruptUnlocked' never used
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(336) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.PublishSnapshotUnlocked' never used
+170765 lines, 16.08 seconds, 258988 bytes code, 19688 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseDesktopActor.bpl (SHA256: 45643D5648203FF128E319D8966011D4ABF8BC3F15717EADC2BFB317C6786305)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseDesktopActor.dcp (SHA256: D2329484B9541B4A4A310D492E6785A0A21B35D148364312BA89D93F3D23775D)
+[BUILD] DeepBaseDesktopActor.dpk OK (DCP=D2329484B9541B4A4A310D492E6785A0A21B35D148364312BA89D93F3D23775D, BPL=45643D5648203FF128E319D8966011D4ABF8BC3F15717EADC2BFB317C6786305)
+[BUILD] DeepBaseBrowser.dpk START (Target BPL: DeepBaseBrowser.bpl, DCP: DeepBaseBrowser.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+Features\DeepBase.Net.pas(1472) Hint: H2077 Value assigned to 'TNetworkUtils.CanReach' never used
+Features\DeepBase.HttpServer.pas(1235) Hint: H2164 Variable 'QueryStr' is declared but never used in 'THttpServer.ProcessRequest'
+Features\DeepBase.AntiTamper.pas(486) Hint: H2077 Value assigned to 'TAntiTamperPackage.IsSecureImageEnabled' never used
+Features\DeepBase.CloudSync.pas(1132) Hint: H2077 Value assigned to 'TCloudSyncClient.UploadConfigs' never used
+Features\DeepBase.CloudSync.pas(1203) Hint: H2077 Value assigned to 'TCloudSyncClient.GetServerVersion' never used
+Features\DeepBase.Graph.pas(1242) Hint: H2077 Value assigned to 'DeepBase.Graph.TGraph<T>.IsConnected' never used
+Features\DeepBase.WindowMonitor.pas(299) Hint: H2077 Value assigned to 'Running' never used
+Features\DeepBase.WindowMonitor.pas(66) Hint: H2219 Private symbol 'CheckHookHealth' declared but never used
+Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned to 'TDesktopPerceptionEngine.CaptureToBitmap' never used
+Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
+Features\DeepBase.Speech.Runtime.pas(45) Hint: H2219 Private symbol 'ElapsedMs' declared but never used
+Persistence\DeepBase.Persistence.Config.FireDAC.pas(358) Hint: H2077 Value assigned to 'Retry' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(258) Hint: H2077 Value assigned to 'TFireDACAntiTamperStorage.TryLoadSecureImage' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(293) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.SetupDatabase' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(326) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.UpgradeDatabase' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(414) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.TryLoadSecureImage' never used
+Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas(175) Hint: H2077 Value assigned to 'TFireDACDiagnoseStorage.TableExists' never used
+Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas(215) Hint: H2077 Value assigned to 'TFireDACDiagnoseStorage.IndexExists' never used
+Persistence\DeepBase.DB.DoQry.pas(1896) Hint: H2077 Value assigned to 'SkippedInUse' never used
+Persistence\DeepBase.DB.DoQry.pas(1889) Hint: H2077 Value assigned to 'SkippedInUse' never used
+Persistence\DeepBase.DB.Pool.pas(758) Hint: H2077 Value assigned to 'LDoReleaseStats' never used
+Persistence\DeepBase.DB.ConnectionPool.pas(391) Hint: H2077 Value assigned to 'TDBConnectionPool.AcquireTimeout' never used
+Persistence\DeepBase.DB.JobQueue.pas(511) Hint: H2077 Value assigned to 'TJobQueue.ParsePayload' never used
+Persistence\DeepBase.DB.JobQueue.pas(713) Hint: H2077 Value assigned to 'TJobQueue.DequeuePostgreSQL' never used
+Persistence\DeepBase.DB.Migrations.pas(401) Hint: H2077 Value assigned to 'TMigrationEngine.AlreadyApplied' never used
+Persistence\DeepBase.DB.Migrations.pas(33) Hint: H2219 Private symbol 'CalculateChecksum' declared but never used
+Persistence\DeepBase.DB.StatusMachine.pas(54) Hint: H2219 Private symbol 'GetTableDef' declared but never used
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(273) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.BackupCorruptUnlocked' never used
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(336) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.PublishSnapshotUnlocked' never used
+Features\DeepBase.BrowserAutomation.pas(279) Hint: H2077 Value assigned to 'TryJsonString' never used
+Features\DeepBase.Browser.CDP.Adapter.pas(174) Hint: H2164 Variable 'WSUrl' is declared but never used in 'TCDPWebSocketSession.ConnectToBrowser'
+Features\DeepBase.Browser.CDP.Adapter.pas(259) Hint: H2077 Value assigned to 'TCDPWebSocketSession.NavigateTo' never used
+Features\DeepBase.Browser.CDP.Adapter.pas(110) Hint: H2219 Private symbol 'ProcessMessage' declared but never used
+Features\DeepBase.Browser.WebElement.pas(36) Hint: H2219 Private symbol 'FIsVisibleCached' declared but never used
+Features\DeepBase.Browser.WebElement.pas(37) Hint: H2219 Private symbol 'FRectCached' declared but never used
+Features\DeepBase.Browser.WebElement.pas(38) Hint: H2219 Private symbol 'FVisibilityChecked' declared but never used
+Features\DeepBase.Browser.Session.pas(74) Hint: H2219 Private symbol 'ParseJSONObject' declared but never used
+Features\DeepBase.Browser.PageDriver.pas(729) Hint: H2077 Value assigned to 'TPageDriver.CallPlanner' never used
+Features\DeepBase.Browser.PageDriver.pas(873) Hint: H2077 Value assigned to 'TPageDriver.ExecutePlan' never used
+179686 lines, 18.08 seconds, 660220 bytes code, 61744 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseBrowser.bpl (SHA256: 2F867F4B32CC98A8595711DB4D7E6F1BEAC8D3E1DA149CC0169FEE9A6A8E360B)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseBrowser.dcp (SHA256: C51B73E53BE9270219E532349B491A282A2D7341DB59C8057D2F8C54A3EFB480)
+[BUILD] DeepBaseBrowser.dpk OK (DCP=C51B73E53BE9270219E532349B491A282A2D7341DB59C8057D2F8C54A3EFB480, BPL=2F867F4B32CC98A8595711DB4D7E6F1BEAC8D3E1DA149CC0169FEE9A6A8E360B)
+[BUILD] DeepBaseInference.dpk START (Target BPL: DeepBaseInference.bpl, DCP: DeepBaseInference.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+Features\DeepBase.Inference.Session.pas(36) Hint: H2219 Private symbol 'ExtractModelInfo' declared but never used
+111541 lines, 10.84 seconds, 35116 bytes code, 4140 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseInference.bpl (SHA256: 1E898EA83DCEAF805229D5720A3A2FCAD03C8F40250B2C58909046119D8ACE1E)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseInference.dcp (SHA256: 4D885CACAC7BBF2BF3C20AD7D671DDA668D88F48B99F4C10EB57E87E602314F6)
+[BUILD] DeepBaseInference.dpk OK (DCP=4D885CACAC7BBF2BF3C20AD7D671DDA668D88F48B99F4C10EB57E87E602314F6, BPL=1E898EA83DCEAF805229D5720A3A2FCAD03C8F40250B2C58909046119D8ACE1E)
+[BUILD] DeepBaseFeatures.dpk START (Target BPL: DeepBaseFeatures.bpl, DCP: DeepBaseFeatures.dcp)
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Manager.Operational.pas(56) Hint: H2077 Value assigned to 'TDeepBaseManagerOperational.GetRetentionDays' never used
+Core\DeepBase.Manager.pas(590) Hint: H2077 Value assigned to 'TDeepBaseManager.DoLocateConfigDB' never used
+Core\DeepBase.FeatureFlags.pas(957) Hint: H2077 Value assigned to 'TFeatureFlag.EvaluateTargeting' never used
+Core\DeepBase.Collections.pas(728) Hint: H2164 Variable 'Node' is declared but never used in 'DeepBase.Collections.TLRUCache<K,V>.Evict'
+Core\DeepBase.Collections.pas(116) Hint: H2219 Private symbol 'Evict' declared but never used
+Core\DeepBase.Diff.pas(1364) Hint: H2077 Value assigned to 'LTheirIdx' never used
+Core\DeepBase.Diff.pas(1363) Hint: H2077 Value assigned to 'LOurIdx' never used
+Core\DeepBase.Diff.pas(1362) Hint: H2077 Value assigned to 'LBaseIdx' never used
+Core\DeepBase.StateMachine.pas(867) Hint: H2077 Value assigned to 'DeepBase.StateMachine.TStateMachine<TState,TTrigger>.IsInState' never used
+Core\DeepBase.i18n.Gender.pas(583) Hint: H2164 Variable 'CharType' is declared but never used in 'TRTLUtils.IsRTLChar'
+Core\DeepBase.TestCenter.pas(532) Hint: H2164 Variable 'TestsArray' is declared but never used in 'TTestCenterManager.SaveResultsToFile'
+Core\DeepBase.Cache.pas(181) Hint: H2219 Private symbol 'DoEvict' declared but never used
+Core\DeepBase.AutoFix.CrashDumper.pas(625) Hint: H2164 Variable 'LRec' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(626) Hint: H2164 Variable 'LCtx' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(627) Hint: H2164 Variable 'LKey' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LCount' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'I' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(628) Hint: H2164 Variable 'LBytes' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(629) Hint: H2164 Variable 'LAccess' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(630) Hint: H2164 Variable 'LFault' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(631) Hint: H2164 Variable 'LWrite' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(632) Hint: H2164 Variable 'LInstructionPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(633) Hint: H2164 Variable 'LStackPointer' is declared but never used in 'WriteFaultRecord'
+Core\DeepBase.AutoFix.CrashDumper.pas(661) Hint: H2164 Variable 'LLocked' is declared but never used in 'WriteFaultRecordInner'
+Core\DeepBase.SchemaAdapter.Registry.pas(105) Hint: H2077 Value assigned to 'TSchemaAdapterRegistry.TryResolve' never used
+Core\DeepBase.Scheduler.pas(874) Hint: H2077 Value assigned to 'LWorker' never used
+Core\DeepBase.Scheduler.pas(1067) Hint: H2077 Value assigned to 'LTaskFailed' never used
+Core\DeepBase.WorkerQueue.pas(1961) Hint: H2077 Value assigned to 'LElapsed' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Core\DeepBase.Crypto.RSA.pas(610) Hint: H2077 Value assigned to 'LSeqLen' never used
+Core\DeepBase.Security.DPAPI.pas(395) Hint: H2077 Value assigned to 'TDPAPIHelper.IsAvailable' never used
+Core\DeepBase.FileWatcher.pas(180) Hint: H2219 Private symbol 'FDebounceThread' declared but never used
+Core\DeepBase.AppLifecycle.pas(207) Hint: H2077 Value assigned to 'TAppLifecycle.AcquireSingleton' never used
+Features\DeepBase.Net.pas(1472) Hint: H2077 Value assigned to 'TNetworkUtils.CanReach' never used
+Features\DeepBase.HttpServer.pas(1235) Hint: H2164 Variable 'QueryStr' is declared but never used in 'THttpServer.ProcessRequest'
+Features\DeepBase.AntiTamper.pas(486) Hint: H2077 Value assigned to 'TAntiTamperPackage.IsSecureImageEnabled' never used
+Features\DeepBase.CloudSync.pas(1132) Hint: H2077 Value assigned to 'TCloudSyncClient.UploadConfigs' never used
+Features\DeepBase.CloudSync.pas(1203) Hint: H2077 Value assigned to 'TCloudSyncClient.GetServerVersion' never used
+Features\DeepBase.Graph.pas(1242) Hint: H2077 Value assigned to 'DeepBase.Graph.TGraph<T>.IsConnected' never used
+Features\DeepBase.WindowMonitor.pas(299) Hint: H2077 Value assigned to 'Running' never used
+Features\DeepBase.WindowMonitor.pas(66) Hint: H2219 Private symbol 'CheckHookHealth' declared but never used
+Features\DeepBase.Desktop.Perception.Engine.pas(532) Hint: H2077 Value assigned to 'TDesktopPerceptionEngine.CaptureToBitmap' never used
+Features\DeepBase.Desktop.Perception.Engine.pas(610) Hint: H2077 Value assigned to 'LChanged' never used
+Core\DeepBase.LLM.pas(622) Hint: H2077 Value assigned to 'TDeepBaseLLM.DoHttpRequest' never used
+Core\DeepBase.LLM.BillingClient.pas(1141) Hint: H2077 Value assigned to 'TBillingClient.HealthCheck' never used
+Features\DeepBase.LLM.Proxy.pas(121) Hint: H2077 Value assigned to 'TProxyLLMClient.Probe' never used
+Features\DeepBase.Speech.Runtime.pas(45) Hint: H2219 Private symbol 'ElapsedMs' declared but never used
+Persistence\DeepBase.Persistence.Config.FireDAC.pas(358) Hint: H2077 Value assigned to 'Retry' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(258) Hint: H2077 Value assigned to 'TFireDACAntiTamperStorage.TryLoadSecureImage' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(293) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.SetupDatabase' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(326) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.UpgradeDatabase' never used
+Persistence\DeepBase.Persistence.Protection.FireDAC.pas(414) Hint: H2077 Value assigned to 'TFireDACAntiTamperImageStorage.TryLoadSecureImage' never used
+Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas(175) Hint: H2077 Value assigned to 'TFireDACDiagnoseStorage.TableExists' never used
+Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas(215) Hint: H2077 Value assigned to 'TFireDACDiagnoseStorage.IndexExists' never used
+Persistence\DeepBase.DB.DoQry.pas(1896) Hint: H2077 Value assigned to 'SkippedInUse' never used
+Persistence\DeepBase.DB.DoQry.pas(1889) Hint: H2077 Value assigned to 'SkippedInUse' never used
+Persistence\DeepBase.DB.Pool.pas(758) Hint: H2077 Value assigned to 'LDoReleaseStats' never used
+Persistence\DeepBase.DB.ConnectionPool.pas(391) Hint: H2077 Value assigned to 'TDBConnectionPool.AcquireTimeout' never used
+Persistence\DeepBase.DB.JobQueue.pas(511) Hint: H2077 Value assigned to 'TJobQueue.ParsePayload' never used
+Persistence\DeepBase.DB.JobQueue.pas(713) Hint: H2077 Value assigned to 'TJobQueue.DequeuePostgreSQL' never used
+Persistence\DeepBase.DB.Migrations.pas(401) Hint: H2077 Value assigned to 'TMigrationEngine.AlreadyApplied' never used
+Persistence\DeepBase.DB.Migrations.pas(33) Hint: H2219 Private symbol 'CalculateChecksum' declared but never used
+Persistence\DeepBase.DB.StatusMachine.pas(54) Hint: H2219 Private symbol 'GetTableDef' declared but never used
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(273) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.BackupCorruptUnlocked' never used
+Persistence\DeepBase.Persistence.HB.DisplayState.FileJson.pas(336) Hint: H2077 Value assigned to 'THbFileDisplayStateBackend.PublishSnapshotUnlocked' never used
+Features\DeepBase.BrowserAutomation.pas(279) Hint: H2077 Value assigned to 'TryJsonString' never used
+Features\DeepBase.Browser.CDP.Adapter.pas(174) Hint: H2164 Variable 'WSUrl' is declared but never used in 'TCDPWebSocketSession.ConnectToBrowser'
+Features\DeepBase.Browser.CDP.Adapter.pas(259) Hint: H2077 Value assigned to 'TCDPWebSocketSession.NavigateTo' never used
+Features\DeepBase.Browser.CDP.Adapter.pas(110) Hint: H2219 Private symbol 'ProcessMessage' declared but never used
+Features\DeepBase.Browser.WebElement.pas(36) Hint: H2219 Private symbol 'FIsVisibleCached' declared but never used
+Features\DeepBase.Browser.WebElement.pas(37) Hint: H2219 Private symbol 'FRectCached' declared but never used
+Features\DeepBase.Browser.WebElement.pas(38) Hint: H2219 Private symbol 'FVisibilityChecked' declared but never used
+Features\DeepBase.Browser.Session.pas(74) Hint: H2219 Private symbol 'ParseJSONObject' declared but never used
+Features\DeepBase.Browser.PageDriver.pas(729) Hint: H2077 Value assigned to 'TPageDriver.CallPlanner' never used
+Features\DeepBase.Browser.PageDriver.pas(873) Hint: H2077 Value assigned to 'TPageDriver.ExecutePlan' never used
+Features\DeepBase.Inference.Session.pas(36) Hint: H2219 Private symbol 'ExtractModelInfo' declared but never used
+DeepAxis\DeepBase.External.BCryptDecrypt.pas(247) Hint: H2164 Variable 'Salt' is declared but never used in 'TryDecryptDB'
+DeepAxis\DeepBase.External.SQLiteReader.pas(643) Hint: H2077 Value assigned to 'TExternalSQLiteReader.SafeQuery' never used
+DeepAxis\DeepBase.External.SQLiteReader.pas(61) Hint: H2219 Private symbol 'ApplyReadOnlySafeguards' declared but never used
+DeepAxis\DeepBase.External.SQLiteReader.pas(62) Hint: H2219 Private symbol 'GetRawSQLiteHandle' declared but never used
+201613 lines, 21.42 seconds, 6732 bytes code, 456 bytes data.
+  [ARTIFACT] BPL generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\bpl64\DeepBaseFeatures.bpl (SHA256: 8C6974D052550D6053B7D24228A994F48773B8837509BAD084B155DA5B315F93)
+  [ARTIFACT] DCP generated: D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\dcp64\DeepBaseFeatures.dcp (SHA256: 475A96FF74F744200EC6565DE8D14676A2727DD2910A90899FDFED760F5C574F)
+[BUILD] DeepBaseFeatures.dpk OK (DCP=475A96FF74F744200EC6565DE8D14676A2727DD2910A90899FDFED760F5C574F, BPL=8C6974D052550D6053B7D24228A994F48773B8837509BAD084B155DA5B315F93)
+
+Checking source directories for leaked .dcu ...
+
+[SUMMARY] packages=13 ok=13 fail=0 error=0 warning=0
+
+[GB2] warnings: observed=0 baseline=0 new=0 gone=0 baselinePath=D:\_Progs\02Business\_wt\deepbase-da003-jia\TestResults\_gb2-baseline\warnings.txt
+
+Win64 package build gate passed.

@@ -21,6 +21,8 @@ if ([string]::IsNullOrWhiteSpace($ReportPath)) {
 }
 
 $PackageFiles = @(
+    'DeepBaseDesktopActor.dpk',
+    'DeepBaseBrowser.dpk',
     'DeepBaseCore.dpk',
     'DeepBaseServices.dpk',
     'DeepBasePersistence.dpk',
@@ -30,6 +32,7 @@ $PackageFiles = @(
 )
 
 $ProjectFiles = @(
+    'DeepBaseBrowser.dproj',
     'DeepBaseCore.dproj',
     'DeepBaseServices.dproj',
     'DeepBasePersistence.dproj',
@@ -87,6 +90,13 @@ $HardPackageRequires = @{
         '\bdeepbasevcl\b',
         '\bdeepbasefmx\b'
     )
+    'DeepBaseDesktopActor.dpk' = @(
+        '\bdeepbasebrowser\b',
+        '\bdeepbasellm\b'
+    )
+    'DeepBaseBrowser.dpk' = @(
+        '\bdeepbasellm\b'
+    )
 }
 
 $HardProjectReferences = $HardPackageRequires.Clone()
@@ -97,7 +107,15 @@ $KnownDebtRequires = @{
 
 $KnownDebtProjectReferences = $KnownDebtRequires.Clone()
 
-$KnownFireDacOutsidePersistence = @() | ForEach-Object { $_.ToLowerInvariant() }
+# WO-20261215-DA-001 (甲): Desktop.Actor.ProfileStore opens an arbitrary local
+# .dbguipack SQLite file (path is input, not a configured PG profile).
+# Persistence.DB.Factory is PG-profile centric (CreateConnectionFromProfile /
+# CreateLocalUnopenedConnection resolve named local/shared profiles), so it
+# cannot express this store; debt registered here until a generic local-file
+# adapter exists in Persistence (separate WP).
+$KnownFireDacOutsidePersistence = @(
+    'Features\DeepBase.Desktop.Actor.ProfileStore.pas'
+) | ForEach-Object { $_.ToLowerInvariant() }
 
 $RuntimePackages = @(
     'DeepBaseCore.dpk',
@@ -528,6 +546,30 @@ Test-PackageSourceDependencies 'DeepBaseServices.dpk' @($PackageSourceEntries['D
     '\bDeepBase\.Browser',
     '\bDeepBase\.IntentClarification'
 ) @() 'ServicesNoUiDbFeatureSourceDependency' 'Error'
+
+# WO-20261216-DA-003: DesktopActor package stays zero-pollution (no Browser/LLM);
+# Browser depends one-way on DesktopActor (no LLM).
+# DesktopActor has a .dpk but no .dproj yet; take its source list from the dpk contains clause.
+$ActorDpkText = Read-Text (Join-Path $RepoRoot 'DeepBaseDesktopActor.dpk')
+$ActorSourceEntries = @([regex]::Matches($ActorDpkText, '''([^'']+\.pas)''') | ForEach-Object { $_.Groups[1].Value })
+Test-PackageSourceDependencies 'DeepBaseDesktopActor.dpk' $ActorSourceEntries @(
+    '\bDeepBase\.Browser',
+    '\bDeepBase\.LLM'
+) @() 'DesktopActorNoBrowserLlmSourceDependency' 'Error'
+
+Test-PackageSourceDependencies 'DeepBaseBrowser.dpk' @($PackageSourceEntries['DeepBaseBrowser.dpk']) @(
+    '\bDeepBase\.LLM'
+) @() 'BrowserNoLlmSourceDependency' 'Error'
+
+# Actor must never require Browser in the .dpk requires clause; keep Browser -> Actor one-way.
+$ActorRequires = [regex]::Matches($ActorDpkText, '(?im)^\s*requires\s+([^;]+);') |
+    ForEach-Object { $_.Groups[1].Value }
+foreach ($RequireLine in $ActorRequires) {
+    if ($RequireLine -match '\bDeepBaseBrowser\b') {
+        Add-Violation 'Error' 'DesktopActorNoBrowserPackageRequirement' 'DeepBaseDesktopActor.dpk' `
+            'must not require DeepBaseBrowser; dependency must be one-way Browser -> Actor'
+    }
+}
 
 Test-FireDacOutsidePersistence
 

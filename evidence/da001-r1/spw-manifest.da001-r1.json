@@ -1,0 +1,105 @@
+{
+  "schema": "spw/run-manifest/v1",
+  "workspace": "D:/_Progs/02Business/_wt/deepbase-da001-jia",
+  "project_profile": "delphi_cli",
+  "risk_lane": "standard",
+  "subject_files": [
+    "Features/DeepBase.Desktop.Actor.Engine.pas",
+    "Features/DeepBase.Desktop.Actor.Locators.pas",
+    "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+    "DeepBaseDesktopActor.dpk"
+  ],
+  "observer_files": [
+    "Features/DeepBase.Desktop.Actor.Engine.pas",
+    "Features/DeepBase.Desktop.Actor.Locators.pas",
+    "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+    "Tests/DesktopActor/Da001.NegativeGateTests.dpr"
+  ],
+  "gates": [
+    {
+      "gate_id": "H1.compile",
+      "required": true,
+      "claims": [
+        "da001_r1_compile_pass"
+      ],
+      "command": [
+        "D:/ProgramData/Python313/python.exe",
+        "-X",
+        "utf8",
+        "-c",
+        "import sys; sys.path.insert(0, r'D:\\BCW\\runs\\ruizi\\release\\09_工程脚本'); from bcw_work_system.delphi_spw_gate import main; sys.exit(main(['compile', '--workspace', '.', '--target', 'Tests/DesktopActor/Da001.NegativeGateTests.dpr', '--formal-root', r'D:\\_Progs\\02Business\\_wt\\deepbase-da001-jia', '--search-path', 'Core', '--search-path', 'Persistence', '--search-path', 'Features', '--search-path', 'VCL', '--search-path', 'FMX']))"
+      ],
+      "timeout": 600
+    },
+    {
+      "gate_id": "H2.hygiene",
+      "required": true,
+      "claims": [
+        "da001_r1_hygiene_clean"
+      ],
+      "command": [
+        "D:/ProgramData/Python313/python.exe",
+        "-X",
+        "utf8",
+        "-c",
+        "import sys; sys.path.insert(0, r'D:\\BCW\\runs\\ruizi\\release\\09_工程脚本'); from bcw_work_system.delphi_spw_gate import main; sys.exit(main(['hygiene', '--workspace', '.', '--max-lines', '3000', '--bom-policy', 'cjk_only', '--files', 'Features/DeepBase.Desktop.Actor.Engine.pas', 'Features/DeepBase.Desktop.Actor.Locators.pas', 'Features/DeepBase.Desktop.Actor.ProfileStore.pas', 'Tests/DesktopActor/Da001.NegativeGateTests.dpr', 'DeepBaseDesktopActor.dpk']))"
+      ],
+      "timeout": 120
+    },
+    {
+      "gate_id": "H3.counterfactual",
+      "required": true,
+      "claims": [
+        "da001_r1_negative_identity_profile_gates_verified",
+        "da001_r1_negative_runtime_gates_verified"
+      ],
+      "command": [
+        "D:/ProgramData/Python313/python.exe",
+        "-X",
+        "utf8",
+        "-c",
+        "import sys; sys.path.insert(0, r'D:\\BCW\\runs\\ruizi\\release\\09_工程脚本'); from bcw_work_system.delphi_spw_gate import main; sys.exit(main(['compile', '--workspace', '.', '--target', 'Tests/DesktopActor/Da001.NegativeGateTests.dpr', '--run-exe', '--formal-root', r'D:\\_Progs\\02Business\\_wt\\deepbase-da001-jia', '--search-path', 'Core', '--search-path', 'Persistence', '--search-path', 'Features', '--search-path', 'VCL', '--search-path', 'FMX']))"
+      ],
+      "timeout": 600
+    }
+  ],
+  "claim_evidence": {
+    "da001_r1_compile_pass": [
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::dcc64_compile"
+    ],
+    "da001_r1_hygiene_clean": [
+      "Features/DeepBase.Desktop.Actor.Engine.pas::hygiene",
+      "Features/DeepBase.Desktop.Actor.Locators.pas::hygiene",
+      "Features/DeepBase.Desktop.Actor.ProfileStore.pas::hygiene",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::hygiene"
+    ],
+    "da001_r1_negative_identity_profile_gates_verified": [
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN17_TamperedExpandedColumn",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN18_ZipSlipTemplatePath",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN19_LocalDevTierRejected",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN20_ClockRollbackOnLoad",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN21_RevokedSigningKey"
+    ],
+    "da001_r1_negative_runtime_gates_verified": [
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN22_WatermarkRollback",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN22b_SameGenerationReplacement",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN23_OccludingOverlayBlocksClick",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN24_EdgeZnccAmbiguityTriad",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN25_EnvDriftAfterConfirm",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN26_CommitRetryAndDuplicate",
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::TestN27_CircuitBreakerMatrix"
+    ]
+  },
+  "h4_patterns": [
+    {
+      "id": "H4.NO_FREE_ON_TERMINATE",
+      "pattern": "FreeOnTerminate\\s*:=\\s*True"
+    },
+    {
+      "id": "H4.PROJECT_NO_BARE_WRITELN_IN_PRODUCTION",
+      "pattern": "WriteLn\\(|Write\\("
+    }
+  ],
+  "min_observer_families": 2,
+  "observer_supply": "gateway_dynamic"
+}

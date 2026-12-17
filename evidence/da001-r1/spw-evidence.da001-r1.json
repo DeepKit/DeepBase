@@ -1,0 +1,212 @@
+{
+  "schema": "spw/evidence/v1",
+  "run_id": "SPW-20261216-104435",
+  "created_at": "2026-12-16T02:44:35.099809+00:00",
+  "manifest_path": "D:\\_Progs\\02Business\\_wt\\deepbase-da001-jia\\spw-manifest.da001-r1.json",
+  "manifest_sha256": "e2639fa896af2fbcd9e0e85fe844cf07b9af2d7a122af8cc7801db308b01b1d2",
+  "subject": {
+    "workspace": "D:\\_Progs\\02Business\\_wt\\deepbase-da001-jia",
+    "sha256": "cc20a71dd2bd9a724b423fd10e305e95e6f3bbbd4c544e6208bc7184abbf1e5a",
+    "files": [
+      {
+        "path": "DeepBaseDesktopActor.dpk",
+        "sha256": "a781c293613d37923d3af5ee7eee550585ecd9a6ea71af3a85c5005a6f0f58ec"
+      },
+      {
+        "path": "Features/DeepBase.Desktop.Actor.Engine.pas",
+        "sha256": "aefe1899fe5527171473f4f39d2b1cfc124abed5a4694d86805a400f2561a3af"
+      },
+      {
+        "path": "Features/DeepBase.Desktop.Actor.Locators.pas",
+        "sha256": "9b47bd938ba89a8b54e35a13580b3f87687f25d296b589aa7f4c7735f9ac9aa9"
+      },
+      {
+        "path": "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+        "sha256": "961aa1f0e08e47fe1759dfaae60d2f4ff06ba8b251b783c85e812d202d353ed1"
+      }
+    ],
+    "integrity_binding": "verified"
+  },
+  "deterministic_gates": [
+    {
+      "gate_id": "H1.compile",
+      "required": true,
+      "execution_status": "completed",
+      "verdict": "PASS",
+      "claims": [
+        "da001_r1_compile_pass"
+      ],
+      "command": [
+        "D:/ProgramData/Python313/python.exe",
+        "-X",
+        "utf8",
+        "-c",
+        "import sys; sys.path.insert(0, r'D:\\BCW\\runs\\ruizi\\release\\09_工程脚本'); from bcw_work_system.delphi_spw_gate import main; sys.exit(main(['compile', '--workspace', '.', '--target', 'Tests/DesktopActor/Da001.NegativeGateTests.dpr', '--formal-root', r'D:\\_Progs\\02Business\\_wt\\deepbase-da001-jia', '--search-path', 'Core', '--search-path', 'Persistence', '--search-path', 'Features', '--search-path', 'VCL', '--search-path', 'FMX']))"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "6b23bbe6475a198a13e0265e0a471b19ba5ef8298d510f6a8e71e8d07f384f4b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 804,
+      "stderr_bytes": 0,
+      "stdout": "{\r\n  \"ok\": true,\r\n  \"returncode\": 0,\r\n  \"target\": \"D:\\\\_Progs\\\\02Business\\\\_wt\\\\deepbase-da001-jia\\\\Tests\\\\DesktopActor\\\\Da001.NegativeGateTests.dpr\",\r\n  \"stdout\": \"Embarcadero Delphi for Win64 compiler version 37.0\\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\\nCore\\\\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used\\nCore\\\\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used\\nCore\\\\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used\\nCore\\\\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used\\nCore\\\\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used\\n15847 lines, 2.27 seconds, 6190076 bytes code, 616672 bytes data.\\n\",\r\n  \"stderr\": \"\"\r\n}\r\n",
+      "stderr": ""
+    },
+    {
+      "gate_id": "H2.hygiene",
+      "required": true,
+      "execution_status": "completed",
+      "verdict": "PASS",
+      "claims": [
+        "da001_r1_hygiene_clean"
+      ],
+      "command": [
+        "D:/ProgramData/Python313/python.exe",
+        "-X",
+        "utf8",
+        "-c",
+        "import sys; sys.path.insert(0, r'D:\\BCW\\runs\\ruizi\\release\\09_工程脚本'); from bcw_work_system.delphi_spw_gate import main; sys.exit(main(['hygiene', '--workspace', '.', '--max-lines', '3000', '--bom-policy', 'cjk_only', '--files', 'Features/DeepBase.Desktop.Actor.Engine.pas', 'Features/DeepBase.Desktop.Actor.Locators.pas', 'Features/DeepBase.Desktop.Actor.ProfileStore.pas', 'Tests/DesktopActor/Da001.NegativeGateTests.dpr', 'DeepBaseDesktopActor.dpk']))"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "dccf905d515a5123047b53202fa009e69c8d8426321c76f125ede8870c780649",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 417,
+      "stderr_bytes": 0,
+      "stdout": "{\r\n  \"ok\": true,\r\n  \"checked_files\": [\r\n    \"Features/DeepBase.Desktop.Actor.Engine.pas\",\r\n    \"Features/DeepBase.Desktop.Actor.Locators.pas\",\r\n    \"Features/DeepBase.Desktop.Actor.ProfileStore.pas\",\r\n    \"Tests/DesktopActor/Da001.NegativeGateTests.dpr\",\r\n    \"DeepBaseDesktopActor.dpk\"\r\n  ],\r\n  \"findings\": [],\r\n  \"max_lines\": 3000,\r\n  \"require_bom\": true,\r\n  \"bom_policy\": \"cjk_only\",\r\n  \"encoding_guard\": null\r\n}\r\n",
+      "stderr": ""
+    },
+    {
+      "gate_id": "H3.counterfactual",
+      "required": true,
+      "execution_status": "completed",
+      "verdict": "PASS",
+      "claims": [
+        "da001_r1_negative_identity_profile_gates_verified",
+        "da001_r1_negative_runtime_gates_verified"
+      ],
+      "command": [
+        "D:/ProgramData/Python313/python.exe",
+        "-X",
+        "utf8",
+        "-c",
+        "import sys; sys.path.insert(0, r'D:\\BCW\\runs\\ruizi\\release\\09_工程脚本'); from bcw_work_system.delphi_spw_gate import main; sys.exit(main(['compile', '--workspace', '.', '--target', 'Tests/DesktopActor/Da001.NegativeGateTests.dpr', '--run-exe', '--formal-root', r'D:\\_Progs\\02Business\\_wt\\deepbase-da001-jia', '--search-path', 'Core', '--search-path', 'Persistence', '--search-path', 'Features', '--search-path', 'VCL', '--search-path', 'FMX']))"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "f7814cf1e7e8231bb1af27b888e51806a9a2dd0ccf3a7d60662272a469754941",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 6189,
+      "stderr_bytes": 0,
+      "stdout": "{\r\n  \"ok\": true,\r\n  \"returncode\": 0,\r\n  \"target\": \"D:\\\\_Progs\\\\02Business\\\\_wt\\\\deepbase-da001-jia\\\\Tests\\\\DesktopActor\\\\Da001.NegativeGateTests.dpr\",\r\n  \"stdout\": \"Embarcadero Delphi for Win64 compiler version 37.0\\nCopyright (c) 1983,2026 Embarcadero Technologies, Inc.\\nCore\\\\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used\\nCore\\\\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used\\nCore\\\\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used\\nCore\\\\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used\\nCore\\\\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used\\n15847 lines, 1.97 seconds, 6190076 bytes code, 616672 bytes data.\\n\",\r\n  \"stderr\": \"\",\r\n  \"exe_run\": {\r\n    \"ok\": true,\r\n    \"returncode\": 0,\r\n    \"exe\": \"D:\\\\BCW\\\\transient\\\\ruizi-tmp\\\\spw_dcc64_8n2bryct\\\\bin\\\\Da001.NegativeGateTests.exe\",\r\n    \"stdout\": \">> TestPositives\\nPASS POS read click dispatched\\nPASS POS write text dispatched\\nPASS POS commit click after confirm dispatched\\n>> TestN01_WriteDeniedWhenGuardFails\\nPASS N01 write denied when guard ROI fails (no text entered)\\n>> TestN02_CommitWithoutConfirm\\nPASS N02 commit denied without human confirm (verdict=gvHumanConfirmRequired)\\n>> TestN03_ScopedTokenMismatch\\nPASS N03 scoped token scope mismatch denied (grant scope hash mismatch)\\nPASS N03+ scoped token valid grants commit click\\n>> TestN04_ExpiredNewGenerationDoesNotPolluteCurrent\\nPASS N04 expired generation rejected (manifest expired)\\nPASS N04 current generation intact after expired install\\n>> TestN05_RevokedGenerationWatermark\\nPASS N05 revoked generation watermark blocks load (profile generation revoked)\\nPASS N05 old generation reinstall still blocked (generation already installed (immutable) da001.test#1: [FireDAC][Phys][SQLite] ERROR: UNIQUE constraint failed: gui_profiles.profile_key, gui_profiles.generation)\\n>> TestN06_UnknownSigningKey\\nPASS N06 unknown signing key rejected (manifest verification failed: signing_key_id \\\"unknown-key-id\\\" not in trusted keyset)\\n>> TestN07_CorruptSignature\\nPASS N07 corrupt signature rejected (manifest verification failed: Signature verification failed: Signature verification failed: $C000A000)\\n>> TestN08_09_EnvDrift\\nPASS N08 DPI drift denied (window size or dpi mismatch)\\nPASS N09 process mismatch denied (process mismatch: evil.exe)\\n>> TestN10_ExpectedLabelsMismatch\\nPASS N10 expected-labels mismatch denied (verdict=gvAnchorMismatch)\\n>> TestN11_ColorMatch\\nPASS N11 color spec parses\\nPASS N11 color match on mismatched buffer -> not found\\nPASS N11 malformed multi-color spec rejected\\nPASS N11+ color match on matching buffer -> found\\n>> TestN12_TemplateGuardMissing\\nPASS N12 missing template denied (verdict=gvAnchorMismatch)\\n>> TestN13_TemplateBytesTampered\\nPASS N13 tampered template bytes denied (verdict=gvAnchorMismatch)\\n>> TestN14_CalibratorEqualsApproverRejected\\nPASS N14 calibrator_id = approver_id install rejected (verdict=gvTrustTierRejected, msg=calibrator_id equals approver_id)\\n>> TestN15_DbCheckRejectsEqualCalibratorApprover\\nPASS N15 DB CHECK rejects calibrator_id = approver_id\\n>> TestN16_UncertainResolveAbortedAllowsRetry\\nPASS N16a device failure leaves commit uncertain (verdict=gvCommitUncertain, state=uncertain)\\nPASS N16b aborted resolve clears livelock, same action_id retry allowed (verdict=gvOk)\\n>> TestN17_TamperedExpandedColumn\\nPASS N17 setup install ok\\nPASS N17 tampered expanded column rejected: gvSignatureInvalid (sql/profile field mismatch)\\n>> TestN18_ZipSlipTemplatePath\\nPASS N18 zip-slip template name rejected: gvSignatureInvalid (zip-slip rejected entry: ../evil.png)\\nPASS N18 no file escaped the pack directory\\n>> TestN19_LocalDevTierRejected\\nPASS N19 local_dev tier rejected in production build: gvTrustTierRejected (local_dev profile refused in production build)\\n>> TestN20_ClockRollbackOnLoad\\nPASS N20 setup install ok\\nPASS N20 load with clock moved backwards 2d rejected: gvClockRollbackDetected\\nPASS N20 load at real now still ok (state not poisoned)\\n>> TestN21_RevokedSigningKey\\nPASS N21 setup install ok\\nPASS N21 load after signing-key revoke denied: gvKeyRevoked\\nPASS N21 gen2 install with revoked key denied: gvKeyRevoked\\n>> TestN22_WatermarkRollback\\nPASS N22 setup consumer loaded gen2 (watermark=2)\\nPASS N22 setup attacker old-gen pack itself is valid\\nPASS N22 consumer watermark blocks replaced old generation: gvGenerationRollback (generation below accepted watermark)\\n>> TestN22b_SameGenerationReplacement\\nPASS N22b setup gen1(A) install ok\\nPASS N22b same-generation different-content reinstall blocked: gvGenerationRollback\\nPASS N22b active profile remains original gen1(A) content\\n>> TestN23_OccludingOverlayBlocksClick\\nPASS N23 layered transparent overlay above target blocks click\\nPASS N23 cloaked ghost overlay does not block click: gvOk\\n>> TestN24_EdgeZnccAmbiguityTriad\\nPASS N24a inverted template -> ezNotFound, score=-1\\nPASS N24b flat template -> ezFlat, score=0\\nPASS N24c two identical icons -> ezAmbiguous (top2 margin <= 0.08), second=0.891147986393528\\nPASS N24 setup install with edge.png ok: gvOk\\nPASS N24 setup bundle loads, icon1 control present\\nPASS N24d two-icon snapshot -> gvAnchorAmbiguous: gvAnchorAmbiguous (edge zncc ambiguous (top-2 margin too small))\\n>> TestN25_EnvDriftAfterConfirm\\nPASS N25 env drift after confirm blocks commit click: gvContextChangedAfterConfirm\\n>> TestN26_CommitRetryAndDuplicate\\nPASS N26a occluded commit blocked before lock creation: gvWindowOccluded\\nPASS N26a same action_id retry succeeds (no lock collision): gvOk\\nPASS N26b pre-seeded in-flight commit lock\\nPASS N26b duplicate commit blocked, no extra click: gvCommitDuplicateBlocked\\n>> TestN27_CircuitBreakerMatrix\\nPASS N27a first guard-corrupted failure recorded, no input: gvGuardRoiCorrupted\\nPASS N27a circuit open on second call: gvCircuitOpen\\nPASS N27c ResetCircuit unblocks, write proceeds: gvOk\\nPASS N27b gvWindowOccluded x5 without circuit trip\\nPASS N27b click proceeds after 5 occlusions: gvOk\\nRESULT: 61 passed, 0 failed\\n\",\r\n    \"stderr\": \"\"\r\n  }\r\n}\r\n",
+      "stderr": ""
+    },
+    {
+      "gate_id": "H4.bypass-patterns",
+      "required": true,
+      "execution_status": "completed",
+      "verdict": "PASS",
+      "findings": [],
+      "waived": [],
+      "scanned_files": [
+        "Features/DeepBase.Desktop.Actor.Engine.pas",
+        "Features/DeepBase.Desktop.Actor.Locators.pas",
+        "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+        "DeepBaseDesktopActor.dpk"
+      ],
+      "missing_files": [],
+      "project_profile": "delphi_cli",
+      "rule_count": 8,
+      "rule_table_error": null,
+      "rule_sources": [
+        "default",
+        "manifest"
+      ],
+      "custom_rules_state": "absent",
+      "encoding_guard_findings": 0
+    },
+    {
+      "gate_id": "H4.complexity-parsimony",
+      "required": true,
+      "execution_status": "completed",
+      "verdict": "PASS",
+      "findings": [],
+      "scanned_files": [
+        "Features/DeepBase.Desktop.Actor.Engine.pas",
+        "Features/DeepBase.Desktop.Actor.Locators.pas",
+        "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+        "DeepBaseDesktopActor.dpk"
+      ],
+      "missing_files": [],
+      "rule_count": 6,
+      "summary": "复杂度吝啬检查通过: 0 僵尸代码, 0 多余向后兼容层, 0 预防性抽象"
+    }
+  ],
+  "external_observations": [],
+  "h5_skipped_reason": null,
+  "observer_seat_outcomes": [],
+  "observation_batch": {
+    "source": "fresh",
+    "reuse_skipped_reason": null,
+    "reuse_skipped_detail": null,
+    "candidate_digest": "sha256:cc20a71dd2bd9a724b423fd10e305e95e6f3bbbd4c544e6208bc7184abbf1e5a",
+    "review_config_digest": "sha256:4ddc353dcf707df06abfa162ed32acea199feaa62321f5fa7e1fe3b33014a7eb",
+    "batch_path": "observation-batch.json",
+    "batch_sha256": "sha256:b99dfaadf812999b9e11909227cd681561fbfbb3755f2dfa5b31ec9e6034f218",
+    "frozen_finding_count": 0,
+    "gateway_calls": 0
+  },
+  "valid_observer_families": [],
+  "required_observer_families": 2,
+  "h5_dual_loop": {
+    "h5_dual_loop_verdict": "certified",
+    "artifact_integrity": "verified",
+    "confirmed_violations": [],
+    "isolated_candidates": [],
+    "observation_notes_downgraded": [],
+    "invalid_observations": [],
+    "min_observer_families": 2,
+    "configured_families": [],
+    "valid_families": [],
+    "missing_observer_families": [],
+    "missing_optional_families": [],
+    "missing_required_families": [],
+    "observer_failure_records": [],
+    "observer_coverage_degraded": false,
+    "degradation_state": "clean",
+    "sufficient": false
+  },
+  "h5_dispositions": {
+    "declared": 0,
+    "accepted": [],
+    "rejected": [],
+    "candidate_digest": "sha256:cc20a71dd2bd9a724b423fd10e305e95e6f3bbbd4c544e6208bc7184abbf1e5a",
+    "pending_before": 0,
+    "pending_after": 0
+  },
+  "degradation_state": "clean",
+  "h5_observation_verdict": null,
+  "pending_h5_findings": [],
+  "artifact_verdict": "PASS",
+  "artifact_integrity": "verified",
+  "execution_status": "degraded",
+  "errors": [],
+  "release_ready": false,
+  "h5_release_policy_record": null,
+  "observer_supply": {
+    "source": "gateway_dynamic",
+    "error": "HTTPError: HTTP Error 401: Unauthorized",
+    "resolved_seats": 0
+  },
+  "degradation_reasons": [
+    "H5_HETEROGENEOUS_OBSERVATION_UNAVAILABLE"
+  ],
+  "certification": {
+    "status": "withheld",
+    "certificate_id": null,
+    "subject_sha256": "cc20a71dd2bd9a724b423fd10e305e95e6f3bbbd4c544e6208bc7184abbf1e5a",
+    "manifest_sha256": "e2639fa896af2fbcd9e0e85fe844cf07b9af2d7a122af8cc7801db308b01b1d2",
+    "reason": "SPW_RELEASE_CONDITIONS_NOT_MET"
+  },
+  "online_requested": true,
+  "observer_config_present": true,
+  "integrity_binding": "verified",
+  "evidence_self_sha256": "1aa21054a4cbe46efd57dc31f6d872307dce06aeee33a8a2691aa3eb3fb76675"
+}

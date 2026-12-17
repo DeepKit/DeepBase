@@ -1,0 +1,52 @@
+PASS: W01 dpr=1.25 css->screen rect exact (got 135,80,235,120 verdict=0 )
+PASS: W01 center point
+PASS: W01 scrolled rect shifts by scroll*dpr (top=-170)
+PASS: W01 dpr=1.5 zoom conversion exact
+PASS: W02 matchCount=3 first_unique -> gvAnchorAmbiguous 0 clicks (web target ambiguous: matchCount=3)
+PASS: W02b first_visible resolved single -> ok read ()
+PASS: W03 iframe+shadow host penetration located ()
+PASS: W04 url regex mismatch rejected 0 clicks (verdict=17 web url regex mismatch)
+PASS: W04b url regex match passes ()
+PASS: W05 missing rowMatched rejected (verdict=17 web row selector mismatch)
+PASS: W06 unconfirmed commit -> gvHumanConfirmRequired 0 dispatch (human confirm denied or callback missing)
+PASS: W06 confirmed commit -> dom dispatch once ()
+PASS: W06 duplicate commit blocked (duplicate or locked commit)
+PASS: W07 cdp bridge normal chain (verdict=0 )
+PASS: W07 session protocol called
+PASS: W07 broken cdp link -> gvAnchorMismatch (web dom execute failed: cdp Runtime.evaluate failed for __deepbase.locate)
+PASS: W07 malformed cdp payload -> gvAnchorMismatch (web dom response not a json object)
+PASS: S01 no exception under concurrency ()
+PASS: S01 200 engine reads ok concurrently (got 200)
+PASS: S01 60 STA-ocr calls completed without hang (available=-1)
+PASS: S02 long session scaled 1920x1080@150 passes with zero expected size
+PASS: S02 window switch rejected gvWindowOccluded 0 clicks (verdict=14 window not foreground (env snapshot))
+PASS: A01 gui_profiles_cache carries manifest_bytes (DB1 alignment)
+PASS: A01 gui_profiles_cache carries slot_key (DB1 alignment)
+PASS: A01 gui_profiles_cache column count >= 23 (actual 23)
+PASS: A01 installed row persisted in gui_profiles_cache
+PASS: A02 readOnly execute ok
+PASS: A02 audit created_at_utc within 10s of UTC now (delta=0s)
+PASS: A03 solid topmost (no layered/transparent flags) occludes: gvWindowOccluded
+PASS: A03 no click dispatched
+PASS: A04 abort probe honours provider occlusion: gvWindowOccluded
+PASS: A04 click aborted, none dispatched
+PASS: A04 provider consulted at abort (calls=2)
+PASS: A05a doubled gradient tie -> ezAmbiguous (outcome=3 x=22)
+PASS: A05b unique gradient exact hit at (16,16)
+PASS: A05c inverted gradient rejected (outcome=1)
+PASS: A05d OCR origin-corrected point (526,316) = origin(400,200)+found-center(26,16)+win-offset(100,100): gvOk pt=(526,316) 
+PASS: A06a missing profile.json rejected: gvSignatureInvalid
+PASS: A06a no row persisted
+PASS: A06b prod blank approver rejected: gvTrustTierRejected
+PASS: A06c prod blank calibrator rejected: gvTrustTierRejected
+PASS: A07 UIA zero window handle rejected (no crash): gvAnchorMismatch uia target window handle missing
+PASS: A08 skipped (no console window)
+PASS: A09a window size mismatch: gvWindowSizeOrDpiMismatch
+PASS: A09b dpi mismatch: gvWindowSizeOrDpiMismatch
+PASS: A10 300 ok + 300 fail memory stable (delta=-28672 bytes)
+PASS: A11 template released on every fail path (delta=-200704 bytes)
+PASS: A12a circuit opens at threshold
+PASS: A12b expired circuit stays open (no silent auto-reset)
+PASS: A12c manual ResetCircuit closes circuit
+PASS: A12d circuit_reset audit row written
+--- Da003 WebDomAndStress: 0 failed ---

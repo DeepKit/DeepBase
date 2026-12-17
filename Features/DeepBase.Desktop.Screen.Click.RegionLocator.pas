@@ -49,7 +49,19 @@ type
   end;
 
   // 无状态块匹配：只吃像素缓冲，不触屏幕，可离线单测。
-  TTemplateMatcher = class
+  // Sobel-edge ZNCC outcome: strong-negative / flat / Top-2 ambiguity must be
+// distinguishable (an ambiguous hit is the most dangerous mis-click source).
+TEdgeZnccOutcome = (ezOk, ezNotFound, ezFlat, ezAmbiguous);
+
+TEdgeZnccResult = record
+  Outcome: TEdgeZnccOutcome;
+  X: Integer; // snapshot coords (template top-left)
+  Y: Integer;
+  Score: Double;
+  SecondScore: Double;
+end;
+
+TTemplateMatcher = class
   public
     // 模板左上角对齐快照屏幕坐标 (AScreenX,AScreenY) 时的命中像素占比。
     // AMaxMismatch = 允许的失配像素数上限；一旦超出立即返回 -1（提前剪枝：
@@ -64,6 +76,18 @@ type
     class function FindMatches(const ASnapshot, ATemplate: TPixelBuffer;
       const AROI: TRect; ATolerance: Integer; AMinConfidence: Double;
       AMaxCount: Integer): TArray<TMatchResult>; static;
+    class function ComputeEdgeMap(const ABuf: TPixelBuffer): TArray<Double>; static;
+    { D6（WO-20261216-DA-003-A1 §D6）：二维有符号 Sobel 向量图，交错布局
+      [Gx0,Gy0,Gx1,Gy1,...]，长度 2*W*H。供双通道 ZNCC 使用，根除
+      Gx+Gy 在 -45° 对角边上的抵消盲区。 }
+    class function ComputeEdgeVectorMap(const ABuf: TPixelBuffer): TArray<Double>; static;
+    class function ComputeSignedZncc(const AA, AB: TArray<Double>): Double; static;
+    class function FindEdgeZncc(const ASnapshotEdge: TArray<Double>; ASnapW, ASnapH: Integer;
+      const ATemplateEdge: TArray<Double>; ATemplateW, ATemplateH: Integer;
+      const AROI: TRect; out AResult: TEdgeZnccResult): Boolean; overload; static;
+    class function FindEdgeZncc(const ASnapshot: TPixelBuffer;
+      const ATemplate: TPixelBuffer; const AROI: TRect;
+      out AResult: TEdgeZnccResult): Boolean; overload; static;
   end;
 
   IScreenRegionLocator = interface
@@ -325,6 +349,418 @@ function CurrentScreenRegionLocator: IScreenRegionLocator;
 begin
   InitializeScreenRegionLocator;
   Result := GScreenLocator;
+end;
+
+
+function SobelVectorMap(const ABuf: TPixelBuffer): TArray<Double>; forward;
+
+class function TTemplateMatcher.ComputeEdgeMap(const ABuf: TPixelBuffer): TArray<Double>;
+var
+  LW, LH, LX, LY: Integer;
+  LGx, LGy, LGxGy, LGmag: Double;
+
+  function GrayAt(AX, AY: Integer): Double;
+  var
+    LC: TColor32;
+  begin
+    LC := ABuf.PixelAt(AX, AY);
+    Result := 0.299 * Double((LC shr 16) and $FF) + 0.587 * Double((LC shr 8) and $FF)
+      + 0.114 * Double(LC and $FF);
+  end;
+begin
+  Result := nil;
+  if not ABuf.IsValid then Exit;
+  LW := ABuf.Width;
+  LH := ABuf.Height;
+  SetLength(Result, LW * LH);
+  { 真 3x3 Sobel 卷积（边缘钳制）：Gx=[-1 0 1;-2 0 2;-1 0 1]，Gy=Gx^T。 }
+  for LY := 0 to LH - 1 do
+    for LX := 0 to LW - 1 do
+    begin
+      LGx := -GrayAt(System.Math.Max(0, LX - 1), System.Math.Max(0, LY - 1))
+        - 2 * GrayAt(System.Math.Max(0, LX - 1), LY)
+        - GrayAt(System.Math.Max(0, LX - 1), System.Math.Min(LH - 1, LY + 1))
+        + GrayAt(System.Math.Min(LW - 1, LX + 1), System.Math.Max(0, LY - 1))
+        + 2 * GrayAt(System.Math.Min(LW - 1, LX + 1), LY)
+        + GrayAt(System.Math.Min(LW - 1, LX + 1), System.Math.Min(LH - 1, LY + 1));
+      LGy := -GrayAt(System.Math.Max(0, LX - 1), System.Math.Max(0, LY - 1))
+        - 2 * GrayAt(LX, System.Math.Max(0, LY - 1))
+        - GrayAt(System.Math.Min(LW - 1, LX + 1), System.Math.Max(0, LY - 1))
+        + GrayAt(System.Math.Max(0, LX - 1), System.Math.Min(LH - 1, LY + 1))
+        + 2 * GrayAt(LX, System.Math.Min(LH - 1, LY + 1))
+        + GrayAt(System.Math.Min(LW - 1, LX + 1), System.Math.Min(LH - 1, LY + 1));
+      { 有符号边: 幅值 sqrt(Gx²+Gy²) × 极性符号。原 Gx+Gy 在 -45° 对角边
+        (Gx=-Gy) 上恒为 0 形成盲区 (D6)；极性由主投影给出 (Gx+Gy, 退化时
+        Gx-Gy)，反色时 Gx/Gy 同时变号 → 极性翻转 → ZNCC 负相关被拒。 }
+      LGxGy := LGx + LGy;
+      if Abs(LGxGy) < 1e-9 then
+        LGxGy := LGx - LGy;
+      LGmag := Sqrt(LGx * LGx + LGy * LGy);
+      if LGxGy < 0 then
+        LGmag := -LGmag;
+      Result[LY * LW + LX] := LGmag;
+    end;
+end;
+
+class function TTemplateMatcher.ComputeEdgeVectorMap(const ABuf: TPixelBuffer): TArray<Double>;
+begin
+  Result := SobelVectorMap(ABuf);
+end;
+
+class function TTemplateMatcher.ComputeSignedZncc(const AA, AB: TArray<Double>): Double;
+var
+  LN, I: Integer;
+  LMeanA, LMeanB, LNum, LDenA, LDenB: Double;
+begin
+  Result := 0;
+  LN := Length(AA);
+  if (LN <> Length(AB)) or (LN = 0) then Exit;
+  LMeanA := 0;
+  LMeanB := 0;
+  for I := 0 to LN - 1 do
+  begin
+    LMeanA := LMeanA + AA[I];
+    LMeanB := LMeanB + AB[I];
+  end;
+  LMeanA := LMeanA / LN;
+  LMeanB := LMeanB / LN;
+  LNum := 0;
+  LDenA := 0;
+  LDenB := 0;
+  for I := 0 to LN - 1 do
+  begin
+    LNum := LNum + (AA[I] - LMeanA) * (AB[I] - LMeanB);
+    LDenA := LDenA + (AA[I] - LMeanA) * (AA[I] - LMeanA);
+    LDenB := LDenB + (AB[I] - LMeanB) * (AB[I] - LMeanB);
+  end;
+  if (LDenA <= 0) or (LDenB <= 0) then Exit(0);
+  Result := LNum / Sqrt(LDenA * LDenB);
+end;
+
+{ D6 双通道边缘向量图：交错存 [Gx,Gy]，Sobel 核与 ComputeEdgeMap 相同，
+  但不做幅值/极性压缩，保留二维符号信息。 }
+function SobelVectorMap(const ABuf: TPixelBuffer): TArray<Double>;
+var
+  LW, LH, LX, LY, LI: Integer;
+  LGx, LGy: Double;
+
+  function GrayAt(AX, AY: Integer): Double;
+  var
+    LC: TColor32;
+  begin
+    LC := ABuf.PixelAt(AX, AY);
+    Result := 0.299 * Double((LC shr 16) and $FF) + 0.587 * Double((LC shr 8) and $FF)
+      + 0.114 * Double(LC and $FF);
+  end;
+begin
+  Result := nil;
+  if not ABuf.IsValid then Exit;
+  LW := ABuf.Width;
+  LH := ABuf.Height;
+  SetLength(Result, 2 * LW * LH);
+  for LY := 0 to LH - 1 do
+    for LX := 0 to LW - 1 do
+    begin
+      LGx := -GrayAt(System.Math.Max(0, LX - 1), System.Math.Max(0, LY - 1))
+        - 2 * GrayAt(System.Math.Max(0, LX - 1), LY)
+        - GrayAt(System.Math.Max(0, LX - 1), System.Math.Min(LH - 1, LY + 1))
+        + GrayAt(System.Math.Min(LW - 1, LX + 1), System.Math.Max(0, LY - 1))
+        + 2 * GrayAt(System.Math.Min(LW - 1, LX + 1), LY)
+        + GrayAt(System.Math.Min(LW - 1, LX + 1), System.Math.Min(LH - 1, LY + 1));
+      LGy := -GrayAt(System.Math.Max(0, LX - 1), System.Math.Max(0, LY - 1))
+        - 2 * GrayAt(LX, System.Math.Max(0, LY - 1))
+        - GrayAt(System.Math.Min(LW - 1, LX + 1), System.Math.Max(0, LY - 1))
+        + GrayAt(System.Math.Max(0, LX - 1), System.Math.Min(LH - 1, LY + 1))
+        + 2 * GrayAt(LX, System.Math.Min(LH - 1, LY + 1))
+        + GrayAt(System.Math.Min(LW - 1, LX + 1), System.Math.Min(LH - 1, LY + 1));
+      LI := 2 * (LY * LW + LX);
+      Result[LI] := LGx;
+      Result[LI + 1] := LGy;
+    end;
+end;
+
+{ D6 双通道 ZNCC 扫描：score = (ZNCC(Gx) + ZNCC(Gy)) / 2（仅计入模板与窗口
+  该通道方差均过能量下限的通道；模板两通道皆平坦 -> ezFlat）。NMS 独立峰
+  判据与工单一致：|dx| >= Max(1,TW div 2) 或 |dy| >= Max(1,TH div 2)。 }
+function FindEdgeVectorZncc(const ASnapVec: TArray<Double>;
+  ASnapW, ASnapH: Integer; const ATmplVec: TArray<Double>;
+  ATmplW, ATmplH: Integer; const AROI: TRect;
+  out AResult: TEdgeZnccResult): Boolean;
+const
+  cThreshold = 0.80;
+  cMargin = 0.08;
+  cFlatVarEps = 1e-9;
+var
+  LROI: TRect;
+  LTMx, LTMx2, LTMY, LTMY2: Double;
+  LTVarX, LTVarY, LTN: Double;
+  LX, LY, LI: Integer;
+  LWMx, LWMY, LWVarX, LWVarY: Double;
+  LNumX, LNumY, LSum, LScore: Double;
+  LChannels, LBestX, LBestY, LExclX, LExclY: Integer;
+  LBestVarSum: Double;
+
+  function ScoreAt(AX, AY: Integer): Double;
+  var
+    LSx, LSx2, LSy, LSy2, LCx, LCy: Double;
+    LDen: Double;
+    LTY, LTX, LTI2, LSI2: Integer;
+  begin
+    LSx := 0; LSx2 := 0; LSy := 0; LSy2 := 0; LCx := 0; LCy := 0;
+    for LTY := 0 to ATmplH - 1 do
+      for LTX := 0 to ATmplW - 1 do
+      begin
+        LTI2 := 2 * (LTY * ATmplW + LTX);
+        LSI2 := 2 * ((AY + LTY) * ASnapW + AX + LTX);
+        LSx := LSx + ASnapVec[LSI2];
+        LSx2 := LSx2 + ASnapVec[LSI2] * ASnapVec[LSI2];
+        LCx := LCx + ATmplVec[LTI2] * ASnapVec[LSI2];
+        LSy := LSy + ASnapVec[LSI2 + 1];
+        LSy2 := LSy2 + ASnapVec[LSI2 + 1] * ASnapVec[LSI2 + 1];
+        LCy := LCy + ATmplVec[LTI2 + 1] * ASnapVec[LSI2 + 1];
+      end;
+    LWMx := LSx / LTN;
+    LWMY := LSy / LTN;
+    LWVarX := LSx2 - LTN * LWMx * LWMx;
+    LWVarY := LSy2 - LTN * LWMY * LWMY;
+    LNumX := LCx - LTN * LTMx * LWMx;
+    LNumY := LCy - LTN * LTMY * LWMY;
+    LSum := 0;
+    LChannels := 0;
+    if (LTVarX > cFlatVarEps) and (LWVarX > cFlatVarEps) then
+    begin
+      LDen := Sqrt(LTVarX * LWVarX);
+      if LDen > 0 then
+      begin
+        LSum := LSum + LNumX / LDen;
+        Inc(LChannels);
+      end;
+    end;
+    if (LTVarY > cFlatVarEps) and (LWVarY > cFlatVarEps) then
+    begin
+      LDen := Sqrt(LTVarY * LWVarY);
+      if LDen > 0 then
+      begin
+        LSum := LSum + LNumY / LDen;
+        Inc(LChannels);
+      end;
+    end;
+    if LChannels = 0 then
+      Result := -2
+    else
+      Result := LSum / LChannels;
+    LBestVarSum := LWVarX + LWVarY;
+  end;
+begin
+  FillChar(AResult, SizeOf(AResult), 0);
+  AResult.Outcome := ezNotFound;
+  Result := False;
+  if (Length(ASnapVec) <> 2 * ASnapW * ASnapH)
+    or (Length(ATmplVec) <> 2 * ATmplW * ATmplH)
+    or (ATmplW <= 0) or (ATmplH <= 0) then Exit;
+  LROI := AROI;
+  if LROI.IsEmpty then
+    LROI := Rect(0, 0, ASnapW, ASnapH);
+  LROI.Left := System.Math.Max(0, LROI.Left);
+  LROI.Top := System.Math.Max(0, LROI.Top);
+  LROI.Right := System.Math.Min(ASnapW, LROI.Right);
+  LROI.Bottom := System.Math.Min(ASnapH, LROI.Bottom);
+  if (LROI.Right - LROI.Left < ATmplW) or (LROI.Bottom - LROI.Top < ATmplH) then Exit;
+  LTN := ATmplW * ATmplH;
+  LTMx := 0; LTMx2 := 0; LTMY := 0; LTMY2 := 0;
+  for LI := 0 to ATmplW * ATmplH - 1 do
+  begin
+    LTMx := LTMx + ATmplVec[2 * LI];
+    LTMx2 := LTMx2 + ATmplVec[2 * LI] * ATmplVec[2 * LI];
+    LTMY := LTMY + ATmplVec[2 * LI + 1];
+    LTMY2 := LTMY2 + ATmplVec[2 * LI + 1] * ATmplVec[2 * LI + 1];
+  end;
+  LTMx := LTMx / LTN;
+  LTMY := LTMY / LTN;
+  LTVarX := LTMx2 - LTN * LTMx * LTMx;
+  LTVarY := LTMY2 - LTN * LTMY * LTMY;
+  if (LTVarX <= cFlatVarEps) and (LTVarY <= cFlatVarEps) then
+  begin
+    AResult.Outcome := ezFlat;
+    Exit(True);
+  end;
+  AResult.Score := -2;
+  AResult.SecondScore := -2;
+  LBestX := -1;
+  LBestY := -1;
+  LBestVarSum := 0;
+  for LY := LROI.Top to LROI.Bottom - ATmplH do
+    for LX := LROI.Left to LROI.Right - ATmplW do
+    begin
+      LScore := ScoreAt(LX, LY);
+      if LScore > AResult.Score then
+      begin
+        AResult.Score := LScore;
+        LBestX := LX;
+        LBestY := LY;
+      end;
+    end;
+  if LBestX >= 0 then
+  begin
+    LExclX := System.Math.Max(1, ATmplW div 2);
+    LExclY := System.Math.Max(1, ATmplH div 2);
+    for LY := LROI.Top to LROI.Bottom - ATmplH do
+      for LX := LROI.Left to LROI.Right - ATmplW do
+      begin
+        if (Abs(LX - LBestX) < LExclX) and (Abs(LY - LBestY) < LExclY) then Continue;
+        LScore := ScoreAt(LX, LY);
+        if LScore > AResult.SecondScore then
+          AResult.SecondScore := LScore;
+      end;
+  end;
+  Result := True;
+  AResult.X := LBestX;
+  AResult.Y := LBestY;
+  if AResult.Score < cThreshold then
+  begin
+    if LBestVarSum <= cFlatVarEps then
+      AResult.Outcome := ezFlat
+    else
+      AResult.Outcome := ezNotFound;
+    Exit;
+  end;
+  if (AResult.SecondScore > -1.5) and (AResult.Score - AResult.SecondScore < cMargin) then
+  begin
+    AResult.Outcome := ezAmbiguous;
+    Exit;
+  end;
+  AResult.Outcome := ezOk;
+end;
+
+class function TTemplateMatcher.FindEdgeZncc(const ASnapshotEdge: TArray<Double>;
+  ASnapW, ASnapH: Integer; const ATemplateEdge: TArray<Double>;
+  ATemplateW, ATemplateH: Integer; const AROI: TRect;
+  out AResult: TEdgeZnccResult): Boolean;
+const
+  cThreshold = 0.80;
+  cMargin = 0.08;
+  cFlatVarEps = 1e-9;
+var
+  LROI: TRect;
+  LX, LY, TX, TY, I: Integer;
+  LWindow: TArray<Double>;
+  LScore, LMean, LVar: Double;
+  LBestX, LBestY, LExcl: Integer;
+  LBestWindowVar: Double;
+begin
+  FillChar(AResult, SizeOf(AResult), 0);
+  AResult.Outcome := ezNotFound;
+  Result := False;
+  if (Length(ASnapshotEdge) <> ASnapW * ASnapH)
+    or (Length(ATemplateEdge) <> ATemplateW * ATemplateH)
+    or (ATemplateW <= 0) or (ATemplateH <= 0) then Exit;
+  LROI := AROI;
+  if LROI.IsEmpty then
+    LROI := Rect(0, 0, ASnapW, ASnapH);
+  LROI.Left := System.Math.Max(0, LROI.Left);
+  LROI.Top := System.Math.Max(0, LROI.Top);
+  LROI.Right := System.Math.Min(ASnapW, LROI.Right);
+  LROI.Bottom := System.Math.Min(ASnapH, LROI.Bottom);
+  if (LROI.Right - LROI.Left < ATemplateW) or (LROI.Bottom - LROI.Top < ATemplateH) then Exit;
+  LMean := 0;
+  for I := 0 to Length(ATemplateEdge) - 1 do
+    LMean := LMean + ATemplateEdge[I];
+  LMean := LMean / Length(ATemplateEdge);
+  LVar := 0;
+  for I := 0 to Length(ATemplateEdge) - 1 do
+    LVar := LVar + (ATemplateEdge[I] - LMean) * (ATemplateEdge[I] - LMean);
+  if LVar <= cFlatVarEps then
+  begin
+    AResult.Outcome := ezFlat;
+    Exit(True);
+  end;
+  AResult.Score := -2;
+  AResult.SecondScore := -2;
+  LBestX := -1;
+  LBestY := -1;
+  LBestWindowVar := 0;
+  SetLength(LWindow, ATemplateW * ATemplateH);
+  for LY := LROI.Top to LROI.Bottom - ATemplateH do
+    for LX := LROI.Left to LROI.Right - ATemplateW do
+    begin
+      for TY := 0 to ATemplateH - 1 do
+        for TX := 0 to ATemplateW - 1 do
+          LWindow[TY * ATemplateW + TX] := ASnapshotEdge[(LY + TY) * ASnapW + LX + TX];
+      LScore := ComputeSignedZncc(ATemplateEdge, LWindow);
+      if LScore > AResult.Score then
+      begin
+        AResult.Score := LScore;
+        LBestX := LX;
+        LBestY := LY;
+        LMean := 0;
+        for I := 0 to Length(LWindow) - 1 do
+          LMean := LMean + LWindow[I];
+        LMean := LMean / Length(LWindow);
+        LBestWindowVar := 0;
+        for I := 0 to Length(LWindow) - 1 do
+          LBestWindowVar := LBestWindowVar + (LWindow[I] - LMean) * (LWindow[I] - LMean);
+      end;
+    end;
+  { D6 NMS 第二遍：歧义判定只比较独立第二峰。按工单公式，候选峰与最佳峰
+    间距满足 Abs(dx) >= Max(1,TW div 2) 或 Abs(dy) >= Max(1,TH div 2) 才
+    算独立峰；其余邻位高分多为同一目标响应，纳入 SecondScore 会误判歧义。 }
+  if LBestX >= 0 then
+  begin
+    LExcl := System.Math.Max(1, ATemplateW div 2);
+    for LY := LROI.Top to LROI.Bottom - ATemplateH do
+      for LX := LROI.Left to LROI.Right - ATemplateW do
+      begin
+        if (Abs(LX - LBestX) < LExcl) and
+           (Abs(LY - LBestY) < System.Math.Max(1, ATemplateH div 2)) then Continue;
+        for TY := 0 to ATemplateH - 1 do
+          for TX := 0 to ATemplateW - 1 do
+            LWindow[TY * ATemplateW + TX] := ASnapshotEdge[(LY + TY) * ASnapW + LX + TX];
+        LScore := ComputeSignedZncc(ATemplateEdge, LWindow);
+        if LScore > AResult.SecondScore then
+          AResult.SecondScore := LScore;
+      end;
+  end;
+  Result := True;
+  AResult.X := LBestX;
+  AResult.Y := LBestY;
+  if AResult.Score < cThreshold then
+  begin
+    if LBestWindowVar <= cFlatVarEps then
+      AResult.Outcome := ezFlat
+    else
+      AResult.Outcome := ezNotFound;
+    Exit;
+  end;
+  if (AResult.SecondScore > -1.5) and (AResult.Score - AResult.SecondScore < cMargin) then
+  begin
+    AResult.Outcome := ezAmbiguous;
+    Exit;
+  end;
+  AResult.Outcome := ezOk;
+end;
+
+class function TTemplateMatcher.FindEdgeZncc(const ASnapshot: TPixelBuffer;
+  const ATemplate: TPixelBuffer; const AROI: TRect;
+  out AResult: TEdgeZnccResult): Boolean;
+var
+  LROI: TRect;
+begin
+  FillChar(AResult, SizeOf(AResult), 0);
+  AResult.Outcome := ezNotFound;
+  Result := False;
+  if not ASnapshot.IsValid or not ATemplate.IsValid then Exit;
+  LROI := AROI;
+  if not LROI.IsEmpty then
+    LROI.Offset(-ASnapshot.OriginX, -ASnapshot.OriginY);
+  { D6：像素缓冲入口走双通道 [Gx,Gy] 向量路径（根除对角盲区）；旧幅值
+    ComputeEdgeMap/FindEdgeZncc(edge-array) 保留兼容，不再供定位主路径。 }
+  Result := FindEdgeVectorZncc(SobelVectorMap(ASnapshot), ASnapshot.Width, ASnapshot.Height,
+    SobelVectorMap(ATemplate), ATemplate.Width, ATemplate.Height, LROI, AResult);
+  if Result then
+  begin
+    AResult.X := AResult.X + ASnapshot.OriginX;
+    AResult.Y := AResult.Y + ASnapshot.OriginY;
+  end;
 end;
 
 initialization

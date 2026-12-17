@@ -1,0 +1,109 @@
+{
+  "schema": "spw/run-manifest/v1",
+  "workspace": "D:/_Progs/02Business/_wt/deepbase-da003-jia",
+  "project_profile": "delphi_cli",
+  "risk_lane": "standard",
+  "subject_files": [
+    "Features/DeepBase.Desktop.Actor.Types.pas",
+    "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+    "Features/DeepBase.Desktop.Actor.Engine.pas",
+    "Features/DeepBase.Desktop.Actor.Locators.pas",
+    "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
+    "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas",
+    "Features/DeepBase.Desktop.Screen.Click.RegionLocator.pas",
+    "Features/DeepBase.UIA.UnifiedActuator.pas",
+    "DeepBaseDesktopActor.dpk",
+    "DeepBaseBrowser.dpk",
+    "DeepBasePlatform.dpk"
+  ],
+  "observer_files": [
+    "Features/DeepBase.Desktop.Actor.Types.pas",
+    "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+    "Features/DeepBase.Desktop.Actor.Engine.pas",
+    "Features/DeepBase.Desktop.Actor.Locators.pas",
+    "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
+    "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas",
+    "Tests/DesktopActor/Da003.WebDomAndStressTests.dpr",
+    "Tests/DesktopActor/Da003.HyperVGateTests.dpr"
+  ],
+  "gates": [
+    {
+      "gate_id": "H1.compile",
+      "required": true,
+      "claims": [
+        "da003_compile_packages_and_suites_pass"
+      ],
+      "command": [
+        "D:/ProgramData/Python313/python.exe",
+        "-X",
+        "utf8",
+        "-c",
+        "import sys; sys.path.insert(0, r'D:\\BCW\\runs\\ruizi\\release\\09_工程脚本'); from bcw_work_system.delphi_spw_gate import main; targets=['Tests/DesktopActor/Da001.NegativeGateTests.dpr','Tests/DesktopActor/Da003.WebDomAndStressTests.dpr','Tests/DesktopActor/Da003.HyperVGateTests.dpr']; sys.exit(next((rc for t in targets if (rc:=main(['compile','--workspace','.','--target',t,'--formal-root',r'D:\\_Progs\\02Business\\_wt\\deepbase-da003-jia','--search-path','Core','--search-path','Persistence','--search-path','Features','--search-path','Tests/DesktopActor','--search-path','VCL','--search-path','FMX']))!=0),0))"
+      ],
+      "timeout": 600
+    },
+    {
+      "gate_id": "H2.hygiene",
+      "required": true,
+      "claims": [
+        "da003_hygiene_and_layer_clean"
+      ],
+      "command": [
+        "D:/ProgramData/Python313/python.exe",
+        "-X",
+        "utf8",
+        "-c",
+        "import subprocess, sys; sys.path.insert(0, r'D:\\BCW\\runs\\ruizi\\release\\09_工程脚本'); from bcw_work_system.delphi_spw_gate import main; rc=main(['hygiene','--workspace','.','--max-lines','3000','--bom-policy','cjk_only','--files','Features/DeepBase.Desktop.Actor.Types.pas','Features/DeepBase.Desktop.Actor.ProfileStore.pas','Features/DeepBase.Desktop.Actor.Engine.pas','Features/DeepBase.Desktop.Actor.Locators.pas','Features/DeepBase.Desktop.Actor.Locator.WebDom.pas','Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas','Features/DeepBase.Desktop.Screen.Click.RegionLocator.pas','Features/DeepBase.UIA.UnifiedActuator.pas','Tests/DesktopActor/Da001.TestKit.pas','Tests/DesktopActor/Da001.NegativeGateTests.dpr','Tests/DesktopActor/Da003.TestKit.pas','Tests/DesktopActor/Da003.WebDomAndStressTests.dpr','Tests/DesktopActor/Da003.HyperVGateTests.dpr','DeepBaseDesktopActor.dpk','DeepBaseBrowser.dpk','DeepBasePlatform.dpk']); p=subprocess.run(['pwsh','-NoProfile','-ExecutionPolicy','Bypass','-File','Scripts/check-layer-violations.ps1'],check=False); sys.exit(rc if rc!=0 else p.returncode)"
+      ],
+      "timeout": 180
+    },
+    {
+      "gate_id": "H3.counterfactual",
+      "required": true,
+      "claims": [
+        "da003_webdom_stress_and_a1_verified",
+        "da003_hyperv_real_window_verified"
+      ],
+      "command": [
+        "D:/ProgramData/Python313/python.exe",
+        "-X",
+        "utf8",
+        "-c",
+        "import pathlib, sys; sys.path.insert(0, r'D:\\BCW\\runs\\ruizi\\release\\09_工程脚本'); from bcw_work_system.delphi_spw_gate import main; rc1=main(['compile','--workspace','.','--target','Tests/DesktopActor/Da001.NegativeGateTests.dpr','--run-exe','--formal-root',r'D:\\_Progs\\02Business\\_wt\\deepbase-da003-jia','--search-path','Core','--search-path','Persistence','--search-path','Features','--search-path','Tests/DesktopActor','--search-path','VCL','--search-path','FMX']); rc2=main(['compile','--workspace','.','--target','Tests/DesktopActor/Da003.WebDomAndStressTests.dpr','--run-exe','--formal-root',r'D:\\_Progs\\02Business\\_wt\\deepbase-da003-jia','--search-path','Core','--search-path','Persistence','--search-path','Features','--search-path','Tests/DesktopActor','--search-path','VCL','--search-path','FMX']); hv=pathlib.Path('evidence/da003-jia/logs/hvrun_hgate_out.txt').read_text(encoding='utf-8'); assert 'DA003 HyperV gate: PASS 18/18' in hv, 'HyperV gate evidence missing'; sys.exit(rc1 or rc2)"
+      ],
+      "timeout": 600
+    }
+  ],
+  "claim_evidence": {
+    "da003_compile_packages_and_suites_pass": [
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::dcc64_compile",
+      "Tests/DesktopActor/Da003.WebDomAndStressTests.dpr::dcc64_compile",
+      "Tests/DesktopActor/Da003.HyperVGateTests.dpr::dcc64_compile",
+      "evidence/da003-jia/logs/build_packages_runtime.log::Runtime_13_packages_0_warnings"
+    ],
+    "da003_hygiene_and_layer_clean": [
+      "Scripts/check_pas_bom.py::FILES=16_BAD=0",
+      "Scripts/check-layer-violations.ps1::Errors=0"
+    ],
+    "da003_webdom_stress_and_a1_verified": [
+      "Tests/DesktopActor/Da001.NegativeGateTests.dpr::69_passed_0_failed",
+      "Tests/DesktopActor/Da003.WebDomAndStressTests.dpr::W01_W07_S01_S02_A01_A12_0_failed"
+    ],
+    "da003_hyperv_real_window_verified": [
+      "Tests/DesktopActor/Da003.HyperVGateTests.dpr::H01_H07_18_of_18_PASS",
+      "evidence/da003-jia/logs/hvrun_hgate_out.txt::req_20261217_210917_1bd520"
+    ]
+  },
+  "h4_patterns": [
+    {
+      "id": "H4.NO_FREE_ON_TERMINATE",
+      "pattern": "FreeOnTerminate\\s*:=\\s*True"
+    },
+    {
+      "id": "H4.PROJECT_NO_BARE_WRITELN_IN_PRODUCTION",
+      "pattern": "WriteLn\\(|Write\\("
+    }
+  ],
+  "min_observer_families": 2,
+  "observer_supply": "gateway_dynamic"
+}

@@ -1,0 +1,49 @@
+package DeepBaseDesktopActor;
+
+{$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
+{$ALIGN 8}
+{$ASSERTIONS ON}
+{$BOOLEVAL OFF}
+{$DEBUGINFO OFF}
+{$EXTENDEDSYNTAX ON}
+{$IMPORTEDDATA ON}
+{$IOCHECKS ON}
+{$LOCALSYMBOLS ON}
+{$LONGSTRINGS ON}
+{$OPENSTRINGS ON}
+{$OPTIMIZATION OFF}
+{$OVERFLOWCHECKS ON}
+{$RANGECHECKS ON}
+{$REFERENCEINFO ON}
+{$SAFEDIVIDE OFF}
+{$STACKFRAMES ON}
+{$TYPEDADDRESS OFF}
+{$VARSTRINGCHECKS ON}
+{$WRITEABLECONST OFF}
+{$MINENUMSIZE 1}
+{$IMAGEBASE $400000}
+{$ENDIF IMPLICITBUILDING}
+{$DESCRIPTION 'DeepBase Desktop Actor (DA) M1 Core'}
+{$RUNONLY}
+{$IMPLICITBUILD ON}
+
+requires
+  rtl,
+  dbrtl,
+  FireDAC,
+  FireDACCommonDriver,
+  FireDACSqliteDriver,
+  DeepBaseCore,
+  DeepBaseServices,
+  DeepBasePlatform,
+  DeepBasePersistence;
+
+contains
+  DeepBase.Desktop.Actor.Types in 'Features\DeepBase.Desktop.Actor.Types.pas',
+  DeepBase.Desktop.Actor.ProfileStore in 'Features\DeepBase.Desktop.Actor.ProfileStore.pas',
+  DeepBase.Desktop.Actor.Locators in 'Features\DeepBase.Desktop.Actor.Locators.pas',
+  DeepBase.Desktop.Actor.Engine in 'Features\DeepBase.Desktop.Actor.Engine.pas',
+  DeepBase.Desktop.Actor.Locator.WebDom in 'Features\DeepBase.Desktop.Actor.Locator.WebDom.pas',
+  DeepBase.Desktop.Screen.Click.RegionLocator in 'Features\DeepBase.Desktop.Screen.Click.RegionLocator.pas';
+
+end.
