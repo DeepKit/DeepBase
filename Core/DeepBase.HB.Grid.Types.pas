@@ -16,6 +16,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Types,
   System.Math,
   System.UITypes,
   System.Generics.Collections,
@@ -172,6 +173,35 @@ type
     AStartRow, AStartCol: Integer; var Handled: Boolean) of object;
 
   /// <summary>
+  /// Semantic draw state flags passed to THbDataGrid.OnDrawCell.
+  /// </summary>
+  THbCellDrawStateItem = (
+    cdsSelected,
+    cdsFocused,
+    cdsEditing,
+    cdsUnsaved,
+    cdsRowWarning,
+    cdsRowError
+  );
+  THbCellDrawState = set of THbCellDrawStateItem;
+
+  /// <summary>
+  /// Context record delivered to THbDataGrid.OnDrawCell for custom vector cell painting.
+  /// </summary>
+  THbDrawCellContext = record
+    Row: Integer;
+    Col: Integer;
+    Bounds: TRect;
+    State: THbCellDrawState;
+    Tokens: THbTokens;
+    DPI: Integer;
+    Text: string;
+    class function Create(ARow, ACol: Integer; const ABounds: TRect;
+      AState: THbCellDrawState; const ATokens: THbTokens; ADPI: Integer;
+      const AText: string): THbDrawCellContext; static;
+  end;
+
+  /// <summary>
   /// Exception for data grid operations.
   /// </summary>
   EHbGridException = class(Exception);
@@ -263,6 +293,21 @@ begin
   EndRow := -1;
   StartCol := -1;
   EndCol := -1;
+end;
+
+{ THbDrawCellContext }
+
+class function THbDrawCellContext.Create(ARow, ACol: Integer; const ABounds: TRect;
+  AState: THbCellDrawState; const ATokens: THbTokens; ADPI: Integer;
+  const AText: string): THbDrawCellContext;
+begin
+  Result.Row := ARow;
+  Result.Col := ACol;
+  Result.Bounds := ABounds;
+  Result.State := AState;
+  Result.Tokens := ATokens;
+  Result.DPI := ADPI;
+  Result.Text := AText;
 end;
 
 end.

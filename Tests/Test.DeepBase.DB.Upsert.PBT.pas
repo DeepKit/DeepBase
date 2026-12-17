@@ -44,7 +44,6 @@ uses
   System.Classes,
   System.IOUtils,
   System.SyncObjs,
-  System.Threading,
   System.Generics.Collections,
   DUnitX.TestFramework,
   FireDAC.Comp.Client,
@@ -235,56 +234,88 @@ begin
           [Iter, I, Random(MaxInt)]);
 
       var LErrors: Integer := 0;
+      var LGateTimeouts: Integer := 0;
       var LErrorMsgLock := TObject.Create;
       var LErrorMsg: string := '';
       var LConns: TArray<TFDConnection>;
+      var LThreads: TArray<TThread>;
+      var LStarted: Integer := 0;
       var LStartGate: TCountdownEvent;
+      var LMakeWorker: TFunc<Integer, TThread>;
       LStartGate := nil;
       try
         // Open connections sequentially before the race. Parallel Open of
-        // WAL/SHM siblings under TParallel.For storms "database is locked"
-        // before any INSERT runs — that is fixture setup noise, not the
-        // UPSERT property under test.
+        // WAL/SHM siblings storms "database is locked" before any INSERT runs
+        // — that is fixture setup noise, not the UPSERT property under test.
         SetLength(LConns, LWorkers);
         for var I := 0 to LWorkers - 1 do
           LConns[I] := NewConnection(LDB);
         LStartGate := TCountdownEvent.Create(LWorkers);
         try
-          // Race LWorkers writers, each owning its own TFDConnection
-          // to the same on-disk database. The fix's invariant: after
-          // all of these "INSERT OR REPLACE" calls complete, the
-          // table holds exactly one row with key = LKey.
-          TParallel.For(0, LWorkers - 1,
-            procedure(AIndex: Integer)
+          // Use explicit OS threads instead of TParallel.For: RTL caps
+          // TParallel.For concurrent replicas at Min(ProcessorCount*2, N),
+          // which starves LStartGate.WaitFor when LWorkers > ProcessorCount*2
+          // on low-vCPU VMs.
+          LMakeWorker :=
+            function(AIndex: Integer): TThread
             begin
-              try
-                LStartGate.Signal;
-                LStartGate.WaitFor;
-                // INSERT OR REPLACE is the production fix pattern:
-                // a single statement that either inserts or
-                // replaces the existing row atomically. Without
-                // this the previous SELECT-then-INSERT/UPDATE
-                // pattern lost rows under contention.
-                ExecUpsert(LConns[AIndex], LKey, LExpectedValues[AIndex], AIndex);
-              except
-                on E: Exception do
+              Result := TThread.CreateAnonymousThread(
+                procedure
                 begin
-                  TInterlocked.Increment(LErrors);
-                  TMonitor.Enter(LErrorMsgLock);
                   try
-                    if LErrorMsg = '' then
-                      LErrorMsg := E.ClassName + ': ' + E.Message;
-                  finally
-                    TMonitor.Exit(LErrorMsgLock);
+                    LStartGate.Signal;
+                    if LStartGate.WaitFor(10000) <> wrSignaled then
+                    begin
+                      TInterlocked.Increment(LGateTimeouts);
+                      Exit;
+                    end;
+                    // INSERT OR REPLACE is the production fix pattern:
+                    // a single statement that either inserts or
+                    // replaces the existing row atomically. Without
+                    // this the previous SELECT-then-INSERT/UPDATE
+                    // pattern lost rows under contention.
+                    ExecUpsert(LConns[AIndex], LKey, LExpectedValues[AIndex], AIndex);
+                  except
+                    on E: Exception do
+                    begin
+                      TInterlocked.Increment(LErrors);
+                      TMonitor.Enter(LErrorMsgLock);
+                      try
+                        if LErrorMsg = '' then
+                          LErrorMsg := E.ClassName + ': ' + E.Message;
+                      finally
+                        TMonitor.Exit(LErrorMsgLock);
+                      end;
+                    end;
                   end;
-                end;
-              end;
-            end);
+                end);
+              Result.FreeOnTerminate := False;
+            end;
+
+          SetLength(LThreads, LWorkers);
+          for var I := 0 to LWorkers - 1 do
+            LThreads[I] := LMakeWorker(I);
+          for var I := 0 to LWorkers - 1 do
+          begin
+            LThreads[I].Start;
+            Inc(LStarted);
+          end;
         finally
+          for var J := 0 to LStarted - 1 do
+            if Assigned(LThreads[J]) then
+              LThreads[J].WaitFor;
+          for var J := 0 to High(LThreads) do
+            FreeAndNil(LThreads[J]);
           FreeAndNil(LStartGate);
           for var J := 0 to High(LConns) do
             FreeAndNil(LConns[J]);
         end;
+
+        if TInterlocked.CompareExchange(LGateTimeouts, 0, 0) > 0 then
+          Assert.Fail(Format(
+            'Iter %d: LStartGate.WaitFor(10000) timed out (%d/%d workers, ProcessorCount=%d)',
+            [Iter, TInterlocked.CompareExchange(LGateTimeouts, 0, 0),
+             LWorkers, TThread.ProcessorCount]));
 
         Assert.AreEqual<Integer>(0,
           TInterlocked.CompareExchange(LErrors, 0, 0),

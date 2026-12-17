@@ -643,11 +643,14 @@ begin
     LServer.Bindings.Clear;
     LBinding := LServer.Bindings.Add;
     LBinding.IP := '127.0.0.1';
-    LBinding.Port := 18080;
+    LBinding.Port := 0;
     LServer.OnCommandGet := HandleRedirect302;
     LServer.Active := True;
     try
-      LRequest := THttpRequest.Create('http://127.0.0.1:18080/start');
+      Assert.IsTrue(LServer.Bindings[0].Port > 0,
+        'server binding must report a system-assigned port');
+      LRequest := THttpRequest.Create(Format('http://127.0.0.1:%d/start',
+        [LServer.Bindings[0].Port]));
       try
         LRequest.Timeout(5000);
         Raised := False;

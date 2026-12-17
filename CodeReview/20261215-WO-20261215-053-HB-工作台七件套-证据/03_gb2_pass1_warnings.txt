@@ -1,0 +1,8 @@
+FMX/DeepBase.FMX.FormControls.pas:553|W1036|Variable 'LabelColor' might not have been initialized
+FMX/DeepBase.FMX.FormControls.pas:553|W1036|Variable 'UnderlineColor' might not have been initialized
+FMX/DeepBase.FMX.HotkeyEditor.pas:515|W1000|Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'
+FMX/DeepBase.FMX.HotkeyEditor.pas:617|W1000|Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'
+FMX/DeepBase.FMX.HotkeyEditor.pas:693|W1000|Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'
+FMX/DeepBase.FMX.Platform.pas:133|W1010|Method 'FreeInstance' hides virtual method of base type 'TObject'
+FMX/DeepBase.FMX.Theme.pas:92|W1010|Method 'FreeInstance' hides virtual method of base type 'TObject'
+VCL/DeepBase.VCL.PromptVariableGrid.pas:87|W1010|Method 'DrawCell' hides virtual method of base type 'TCustomDrawGrid'

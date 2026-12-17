@@ -1,0 +1,27 @@
+{
+  "parallel": true,
+  "hostExe": "54865408 bytes | 2026-12-15 18:46:53 | sha256=8A63FDC9537BEA47",
+  "collectedArtifacts": {
+    "C:\\AsToldLab\\DeepBase\\Tests\\UnitTestResults.xml": "D:\\_Progs\\00Common\\HyperVTester\\state\\artifacts\\req_20261215_223006_17257d\\UnitTestResults.xml"
+  },
+  "leaseId": "lease_7ef21f19d9d4",
+  "logs": [
+    "C:\\AsToldLab\\DeepBase\\Tests\\intopool-b8d7fbdf.log",
+    "C:\\AsToldLab\\DeepBase\\Tests\\intopool-b8d7fbdf.log.err"
+  ],
+  "profileId": "deepbase.wo053.unit.ci.v1",
+  "finishedUtc": "2026-12-15T14:31:47.9556028Z",
+  "durationSec": 96.02,
+  "stdoutTail": "**********************************************************************\n*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *\n*                                                                    *\n*        License - http://www.apache.org/licenses/LICENSE-2.0        *\n**********************************************************************\n\nDUnitX - [DeepBaseTests.exe] - Starting Tests.\n\n................................................................................\n\nTests Found   : 40\nTests Ignored : 0\nTests Passed  : 40\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+  "id": "req_20261215_223006_17257d",
+  "op": "test",
+  "exeMatchesHost": true,
+  "guestExe": "54865408 bytes | 2026-12-15 22:31:14 | sha256=8A63FDC9537BEA47",
+  "snapshotRestored": true,
+  "exitCode": 0,
+  "timedOut": false,
+  "passed": true,
+  "vm": "Into-L",
+  "artifactsPushed": 774,
+  "status": "ok"
+}

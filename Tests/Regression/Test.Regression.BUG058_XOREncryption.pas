@@ -32,6 +32,10 @@ type
   [Category('P0')]
   [Category('Security')]
   TBug058_XOREncryptionTest = class(TRegressionTestBase)
+  private
+    FSetUpExecuted: Boolean;
+    FInitSucceeded: Boolean;
+    FInitErrorText: string;
   protected
     function GetBugNumber: string; override;
     function GetBugDescription: string; override;
@@ -39,6 +43,7 @@ type
     function GetPriority: string; override;
     function GetAffectedFile: string; override;
   public
+    [SetUp]
     procedure SetUp; override;
 
     [Test]
@@ -95,11 +100,24 @@ end;
 procedure TBug058_XOREncryptionTest.SetUp;
 begin
   inherited;
+  FSetUpExecuted := True;
   // Test_SecurityModule_ShouldWorkAsReplacement 依赖已初始化的单例且要求 Security
-  // 模块已挂载。旧写法在前提不成立时静默 Assert.Pass，使该例读数取决于别的
-  // fixture 有没有先初始化过单例。改为在 fixture 生命周期里显式建立前提。
+  // 模块已挂载。DUnitX 通过 RTTI method.CodeAddress 静态绑定带 [SetUp] 属性的方法，
+  // 派生类覆写 SetUp 必须声明 [SetUp] 才会被调度；同时校验 InitializeWithDB 返回值并记录错误。
   if not DeepBase.Manager.DeepBase.IsInitialized then
-    DeepBase.Manager.DeepBase.InitializeWithDB(':memory:');
+  begin
+    FInitSucceeded := DeepBase.Manager.DeepBase.InitializeWithDB(':memory:');
+    if not FInitSucceeded then
+      FInitErrorText := Format('code=%d err=%s',
+        [Ord(DeepBase.Manager.DeepBase.InitErrorCode), DeepBase.Manager.DeepBase.LastError])
+    else
+      FInitErrorText := '';
+  end
+  else
+  begin
+    FInitSucceeded := True;
+    FInitErrorText := '';
+  end;
 end;
 
 procedure TBug058_XOREncryptionTest.Test_Interface_NoGetConfigEncrypted;
@@ -181,10 +199,15 @@ var
 begin
   LogTestStart('Test_SecurityModule_ShouldWorkAsReplacement');
 
-  if (not DeepBase.Manager.DeepBase.IsInitialized) or
+  Assert.IsTrue(FSetUpExecuted, 'TBug058_XOREncryptionTest.SetUp 必须被 DUnitX 调度执行');
+  if (not FInitSucceeded) or (not DeepBase.Manager.DeepBase.IsInitialized) or
      (not Assigned(DeepBase.Manager.DeepBase.Security)) then
   begin
-    Assert.Fail('DeepBase 未初始化或 Security 模块未挂载（SetUp 已尝试 InitializeWithDB('':memory:'')，前提仍不成立），断言无法执行');
+    Assert.Fail(Format('DeepBase 未初始化或 Security 模块未挂载（initOk=%s isInit=%s hasSec=%s %s）',
+      [BoolToStr(FInitSucceeded, True),
+       BoolToStr(DeepBase.Manager.DeepBase.IsInitialized, True),
+       BoolToStr(Assigned(DeepBase.Manager.DeepBase.Security), True),
+       FInitErrorText]));
     Exit;
   end;
 

@@ -39,6 +39,7 @@ type
     function GetPriority: string; override;
     function GetAffectedFile: string; override;
   public
+    [SetUp]
     procedure SetUp; override;
 
     [Test]

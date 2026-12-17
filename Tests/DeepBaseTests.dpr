@@ -215,6 +215,7 @@ uses
   Test.DeepBase.HB.CommandRouter in 'Test.DeepBase.HB.CommandRouter.pas',
   Test.DeepBase.HB.Tray in 'Test.DeepBase.HB.Tray.pas',
   Test.DeepBase.HB.Dock in 'Test.DeepBase.HB.Dock.pas',
+  Test.DeepBase.HB.FivePiece in 'Test.DeepBase.HB.FivePiece.pas',
   Test.DeepBase.HB.PageHost in 'Test.DeepBase.HB.PageHost.pas',
   TestUtil.GuardHeap in 'TestUtil.GuardHeap.pas',
   Test.DeepBase.HB.Voice.CF in 'Test.DeepBase.HB.Voice.CF.pas',
@@ -558,7 +559,19 @@ uses
   DeepBase.WebAPI.WebSocket in '..\Tools\WebService\DeepBase.WebAPI.WebSocket.pas',
   DeepBase.WebAPI.OpenAPI in '..\Tools\WebService\DeepBase.WebAPI.OpenAPI.pas',
   DeepBase.WebAPI.Observability in '..\Tools\WebService\DeepBase.WebAPI.Observability.pas',
-  Test.DeepBase.HandleBoundProbe in 'Test.DeepBase.HandleBoundProbe.pas';
+  Test.DeepBase.HandleBoundProbe in 'Test.DeepBase.HandleBoundProbe.pas',
+  // WO-20261215-053: 工作台七件套公共视觉能力 DUnitX 回归夹具
+  Test.DeepBase.HB.WebViewHost in 'Test.DeepBase.HB.WebViewHost.pas',
+  Test.DeepBase.HB.StatusStrip in 'Test.DeepBase.HB.StatusStrip.pas',
+  Test.DeepBase.HB.Breadcrumb in 'Test.DeepBase.HB.Breadcrumb.pas',
+  Test.DeepBase.HB.Drawer in 'Test.DeepBase.HB.Drawer.pas',
+  Test.DeepBase.HB.WorkspacePreset in 'Test.DeepBase.HB.WorkspacePreset.pas',
+  Test.DeepBase.HB.Menu in 'Test.DeepBase.HB.Menu.pas',
+  Test.DeepBase.HB.Timeline in 'Test.DeepBase.HB.Timeline.pas',
+  // WO-20261216-058: 功能熟练度 / 瀑布流向导 / 四形态伴随主壳 DUnitX 回归夹具
+  Test.DeepBase.FeatureMastery in 'Test.DeepBase.FeatureMastery.pas',
+  Test.DeepBase.GuidedFlow in 'Test.DeepBase.GuidedFlow.pas',
+  Test.DeepBase.MorphShell in 'Test.DeepBase.MorphShell.pas';
 
 {$IFNDEF TESTDeepInsight}
 {$ENDIF}

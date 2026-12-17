@@ -51,6 +51,10 @@ uses
   DeepBase.VCL.HB.Controls;
 
 type
+  /// <summary>N 方案条预览事件（WP3）：Alt+数字/悬停只预览不落选，回调供宿主预渲染舞台。</summary>
+  THbChoiceVariantPreviewEvent = procedure(Sender: TObject; AIndex: Integer;
+    const AItem: THbChoiceItem; APreview: Boolean) of object;
+
   /// <summary>
   /// THbChoiceDeck: Universal AI Choice Interaction Standard Component for VCL.
   /// </summary>
@@ -72,6 +76,12 @@ type
     FStepInfo: string;
     FStatusMessage: string;
     FIsActiveChoiceSurface: Boolean;
+    // CIAO N 方案条快捷键（WP2）：Alt+1..6/9 绑定位图；0=未绑定
+    FCiaoAltBoundMask: Integer;
+    // WP3 N 方案条：Alt 允许在编辑器焦点时消费的开关 + 预览索引（-1=无预览）
+    FAllowAltWhenEditorFocused: Boolean;
+    FPreviewIndex: Integer;
+    FOnVariantPreview: THbChoiceVariantPreviewEvent;
 
     // Built-in Free Input components
     FInlineEdit: TEdit;
@@ -111,6 +121,9 @@ type
     procedure PaintRowLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
     procedure PaintNumberedListLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
     procedure PaintInlineLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
+    procedure PaintVariantStripLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
+    procedure NotifyVariantPreview(AIndex: Integer; APreview: Boolean);
+    function FocusedControlIsEditor: Boolean;
     procedure PaintStatusOverlay(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
 
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -153,6 +166,10 @@ type
     procedure TriggerMultiAction(const ASelectedKeys: array of Integer;
       APayload: NativeInt; ASource: THbChoiceInputSource);
     function HandleExternalKey(var Key: Word; Shift: TShiftState): Boolean;
+    /// <summary>绑定 Alt+数字快捷键到方案席位（仅 1..6 与 9 可绑）；双绑/非法数字返回 False。</summary>
+    function BindCiaoAltShortcut(ADigit: Integer): Boolean;
+    /// <summary>当前 Alt 快捷绑定位图（Bit[D] 表示 Alt+D 已绑）。</summary>
+    property CiaoAltBoundMask: Integer read FCiaoAltBoundMask;
     procedure SetItemEnabled(AKey: Integer; AEnabled: Boolean);
     function FindItemByKey(AKey: Integer; out AItem: THbChoiceItem): Boolean;
     function IndexOfKey(AKey: Integer): Integer;
@@ -215,6 +232,13 @@ type
     property OnFreeInputRequested: THbChoiceFreeInputRequestEvent read FOnFreeInputRequested write FOnFreeInputRequested;
     property OnStateChanged: TNotifyEvent read FOnStateChanged write FOnStateChanged;
     property OnMultiSelect: THbChoiceMultiSelectEvent read FOnMultiSelect write FOnMultiSelect;
+    /// <summary>WP3：编辑器（外部文本框）持焦时，Alt+数字是否允许本条消费（默认 False，守 Text Entry Owns Keyboard）。
+    /// 仅 VariantStrip 布局下生效；本控件自身自由输入态（csFreeInput）永远不消费。</summary>
+    property AllowAltWhenEditorFocused: Boolean read FAllowAltWhenEditorFocused write FAllowAltWhenEditorFocused default False;
+    /// <summary>WP3：当前预览方案索引（-1=无预览；Alt 悬停/Alt+数字设置，落选或失焦清除）。</summary>
+    property PreviewIndex: Integer read FPreviewIndex;
+    /// <summary>WP3：预览变化事件（APreview=False 表示预览取消）。</summary>
+    property OnVariantPreview: THbChoiceVariantPreviewEvent read FOnVariantPreview write FOnVariantPreview;
 
     property OnClick;
     property OnEnter;
@@ -254,6 +278,8 @@ begin
   FItems := TList<THbChoiceItem>.Create;
   FSelectedIndex := -1;
   FHoverIndex := -1;
+  FAllowAltWhenEditorFocused := False;
+  FPreviewIndex := -1;
   FPressedIndex := -1;
   FLayoutMode := clmDeck;
   FState := csReady;
@@ -873,7 +899,7 @@ begin
       Result := Rect(0, 0, 0, 0);
     end;
 
-    clmRow:
+    clmRow, clmVariantStrip:
     begin
       ColCount := Max(1, (Width - ScalePixels(16)) div ScalePixels(96));
       Col := AIndex mod ColCount;
@@ -948,6 +974,14 @@ begin
     FHoverIndex := Idx;
     Invalidate;
   end;
+  // WP3 VariantStrip：悬停预览（仅预览不动落选）；移出清除
+  if FLayoutMode = clmVariantStrip then
+  begin
+    if (Idx >= 0) and (Idx < FItems.Count) and FItems[Idx].Enabled then
+      NotifyVariantPreview(Idx, True)
+    else if FPreviewIndex >= 0 then
+      NotifyVariantPreview(FPreviewIndex, False);
+  end;
 end;
 
 procedure THbChoiceDeck.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -1002,6 +1036,8 @@ end;
 procedure THbChoiceDeck.WMKillFocus(var Message: TWMKillFocus);
 begin
   inherited;
+  if FPreviewIndex >= 0 then
+    NotifyVariantPreview(FPreviewIndex, False);
   Invalidate;
 end;
 
@@ -1101,6 +1137,18 @@ begin
   if DigitKey >= 0 then
   begin
     Idx := IndexOfKey(DigitKey);
+    // WP3：本控件持焦时 Alt+数字在 VariantStrip 下为预览（Win32 Alt 需 GetKeyState 判读）
+    if (FLayoutMode = clmVariantStrip) and (GetKeyState(VK_MENU) < 0) then
+    begin
+      if (Idx >= 0) and FItems[Idx].Enabled then
+        NotifyVariantPreview(Idx, True);
+      Exit;
+    end;
+    // 非 VariantStrip 时 Alt+数字不得落选（Alt 为修饰语义，裸数字落选分支只认无 Alt）
+    if GetKeyState(VK_MENU) < 0 then
+      Exit;
+    if FPreviewIndex >= 0 then
+      NotifyVariantPreview(FPreviewIndex, False);
     if (Idx >= 0) and FItems[Idx].Enabled then
     begin
       Item := FItems[Idx];
@@ -1121,6 +1169,64 @@ begin
     inherited;
 end;
 
+function THbChoiceDeck.FocusedControlIsEditor: Boolean;
+var
+  Fc: TWinControl;
+begin
+  // 屏幕焦点落在外部编辑控件（TEdit/TMemo/THb* 编辑系）且非本控件时视为「编辑器持焦」。
+  // 判定口径：Screen.ActiveControl 非 nil、非 Self、且其类为编辑类或拥有文本输入焦点（TCustomEdit 后代）。
+  Fc := Screen.ActiveControl;
+  if (Fc = nil) or (Fc = Self) or (Fc = FInlineEdit) then Exit(False);
+  Result := (Fc is TCustomEdit) or (Fc.ClassName = 'THbEdit') or
+            (Fc.ClassName = 'THbMemo') or (Fc.ClassName = 'THbRichEdit');
+end;
+
+procedure THbChoiceDeck.NotifyVariantPreview(AIndex: Integer; APreview: Boolean);
+var
+  Prev: Integer;
+  Idx: Integer;
+begin
+  if APreview then
+  begin
+    if FPreviewIndex = AIndex then Exit;
+    Prev := FPreviewIndex;
+    FPreviewIndex := AIndex;
+    if (Prev >= 0) and (Prev < FItems.Count) and Assigned(FOnVariantPreview) then
+      FOnVariantPreview(Self, Prev, FItems[Prev], False);
+    if (AIndex >= 0) and (AIndex < FItems.Count) and Assigned(FOnVariantPreview) then
+      FOnVariantPreview(Self, AIndex, FItems[AIndex], True);
+  end
+  else
+  begin
+    Idx := FPreviewIndex;
+    FPreviewIndex := -1;
+    if (Idx >= 0) and (Idx < FItems.Count) and Assigned(FOnVariantPreview) then
+      FOnVariantPreview(Self, Idx, FItems[Idx], False);
+  end;
+  Invalidate;
+end;
+
+procedure THbChoiceDeck.PaintVariantStripLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
+var
+  SavedHover: Integer;
+begin
+  // N 方案条复用 Row 几何；预览态以 Hover 高亮呈现（预览≠落选，FSelectedIndex 不动）
+  SavedHover := FHoverIndex;
+  try
+    if FPreviewIndex >= 0 then FHoverIndex := FPreviewIndex;
+    PaintRowLayout(Graphics, Tokens, TopOffset);
+  finally
+    FHoverIndex := SavedHover;
+  end;
+end;
+
+function THbChoiceDeck.BindCiaoAltShortcut(ADigit: Integer): Boolean;
+begin
+  Result := CanBindAltDigit(FCiaoAltBoundMask, ADigit);
+  if Result then
+    FCiaoAltBoundMask := BindAltDigit(FCiaoAltBoundMask, ADigit);
+end;
+
 function THbChoiceDeck.HandleExternalKey(var Key: Word; Shift: TShiftState): Boolean;
 var
   Msg: TWMKeyDown;
@@ -1133,6 +1239,43 @@ begin
     Exit;
   if FState in [THbChoiceState.csFreeInput, THbChoiceState.csLoading, THbChoiceState.csRegenerating, THbChoiceState.csDisabled] then
     Exit;
+  // WP3 编辑器焦点门：外部编辑器持焦时，仅当 AllowAltWhenEditorFocused 且 VariantStrip 才接管 Alt+数字；
+  // 否则不消费（守 Text Entry Owns Keyboard；本控件自身 csFreeInput 已在上行拦截）。
+  // 宿主未把 Alt 路由到本控件（如聚焦在编辑器上、未经 HandleExternalKey 调用）时本门自然不触发，行为等同默认。
+  // 非编辑器焦点门径（含控件自持焦）不拦截：宿主主动转发 Alt+数字时按默认选择语义处理，
+  // AllowAltWhenEditorFocused 只 gate 编辑器持焦这一条径，避免 clmDeck 路由被误吞。
+  if ssAlt in Shift then
+  begin
+    if (FocusedControlIsEditor) and (not FAllowAltWhenEditorFocused) then Exit;
+    if (FocusedControlIsEditor) and (FLayoutMode <> clmVariantStrip) then Exit;
+    DigitKey := -1;
+    if ResolveCiaoShortcut(Key, True, FCiaoAltBoundMask, DigitKey) =
+      THbCiaoShortcutVerdict.csvBound then
+    begin
+      if FindItemByKey(DigitKey, Item) and Item.Enabled then
+      begin
+        // WP3 N 方案条（037 WP3 语义）：Alt+数字 = 预览（不落选、不触发 OnAction）；
+        // 裸数字仍走 WMKeyDown 落选路径（默认行为不变，归宿主 WMKeyDown/裸数字分支）。
+        if FLayoutMode = clmVariantStrip then
+        begin
+          NotifyVariantPreview(IndexOfKey(DigitKey), True);
+          Key := 0;
+          Result := True;
+        end
+        else
+        begin
+          FillChar(Msg, SizeOf(Msg), 0);
+          Msg.Msg := WM_KEYDOWN;
+          Msg.CharCode := Key;
+          Msg.KeyData := 1;
+          WMKeyDown(Msg);
+          Key := 0;
+          Result := True;
+        end;
+      end;
+    end;
+    Exit;
+  end;
   if Shift <> [] then
     Exit;
   // Avoid double-dispatch when this control already holds Win32 keyboard focus
@@ -1232,6 +1375,7 @@ begin
       clmRow:          PaintRowLayout(Graphics, Tokens, HdrH);
       clmNumberedList: PaintNumberedListLayout(Graphics, Tokens, HdrH);
       clmInline:       PaintInlineLayout(Graphics, Tokens, HdrH);
+      clmVariantStrip: PaintVariantStripLayout(Graphics, Tokens, HdrH);
     end;
 
     // 3. Draw State Overlay (Regenerating / NoReliableCandidates / Error)

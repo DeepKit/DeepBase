@@ -93,13 +93,15 @@ type
   private
     FLanguageTag: string;
     FTimeoutMs: Cardinal;
+    FAllowProfileFallback: Boolean;
     FCallLock: TCriticalSection;
     FWorker: TThread;
     procedure EnsureWorkerStarted;
     procedure StopWorker;
   public
     constructor Create(const ALanguageTag: string = C_OCR_PREFERRED_LANGUAGE;
-      ATimeoutMs: Cardinal = C_OCR_DEFAULT_TIMEOUT_MS);
+      ATimeoutMs: Cardinal = C_OCR_DEFAULT_TIMEOUT_MS;
+      AAllowProfileFallback: Boolean = True);
     destructor Destroy; override;
 
     function GetName: string;
@@ -132,6 +134,7 @@ type
   private
     FLanguageTag: string;
     FTimeoutMs: Cardinal;
+    FAllowProfileFallback: Boolean;
     FReadyEvent: TEvent;
     FWorkEvent: TEvent;
     FDoneEvent: TEvent;
@@ -154,7 +157,8 @@ type
   protected
     procedure Execute; override;
   public
-    constructor Create(const ALanguageTag: string; ATimeoutMs: Cardinal);
+    constructor Create(const ALanguageTag: string; ATimeoutMs: Cardinal;
+      AAllowProfileFallback: Boolean = True);
     destructor Destroy; override;
     function WaitReady(ATimeoutMs: Cardinal): Boolean;
     function SubmitAndWait(const ABgra: TBytes; AWidth, AHeight: Integer;
@@ -419,7 +423,7 @@ end;
 { TResidentOcrThread }
 
 constructor TResidentOcrThread.Create(const ALanguageTag: string;
-  ATimeoutMs: Cardinal);
+  ATimeoutMs: Cardinal; AAllowProfileFallback: Boolean);
 begin
   inherited Create(True);
   FreeOnTerminate := False;
@@ -427,6 +431,7 @@ begin
   FTimeoutMs := ATimeoutMs;
   if FTimeoutMs = 0 then
     FTimeoutMs := C_OCR_DEFAULT_TIMEOUT_MS;
+  FAllowProfileFallback := AAllowProfileFallback;
   FReadyEvent := TEvent.Create(nil, True, False, '');
   FWorkEvent := TEvent.Create(nil, False, False, '');
   FDoneEvent := TEvent.Create(nil, False, False, '');
@@ -716,7 +721,7 @@ begin
 
         if (LLanguage <> nil) and LOcrStatics.IsLanguageSupported(LLanguage) then
           LEngine := LOcrStatics.TryCreateFromLanguage(LLanguage);
-        if LEngine = nil then
+        if (LEngine = nil) and FAllowProfileFallback then
           LEngine := LOcrStatics.TryCreateFromUserProfileLanguages;
 
         if LEngine <> nil then
@@ -762,13 +767,14 @@ end;
 { TWinRtDesktopOcrProvider }
 
 constructor TWinRtDesktopOcrProvider.Create(const ALanguageTag: string;
-  ATimeoutMs: Cardinal);
+  ATimeoutMs: Cardinal; AAllowProfileFallback: Boolean);
 begin
   inherited Create;
   FLanguageTag := ALanguageTag;
   FTimeoutMs := ATimeoutMs;
   if FTimeoutMs = 0 then
     FTimeoutMs := C_OCR_DEFAULT_TIMEOUT_MS;
+  FAllowProfileFallback := AAllowProfileFallback;
   FCallLock := TCriticalSection.Create;
   FWorker := nil;
 end;
@@ -786,7 +792,7 @@ var
 begin
   if FWorker <> nil then
     Exit;
-  LThread := TResidentOcrThread.Create(FLanguageTag, FTimeoutMs);
+  LThread := TResidentOcrThread.Create(FLanguageTag, FTimeoutMs, FAllowProfileFallback);
   LThread.Start;
   LThread.WaitReady(FTimeoutMs);
   FWorker := LThread;

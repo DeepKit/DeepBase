@@ -35,12 +35,18 @@ begin
   Result := FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss"Z"', AUtcBare);
 end;
 
+{ WO-20261214-045 WP-1 定性：生产契约（DeepBase.Commerce.SafeClient.LicenseSnapshotFromJson）
+  要求 payload 为签名原文字符串（或 payload_base64），嵌套 JSON 对象会被 fail-closed 拒绝
+  （「payload must be the exact signed UTF-8 byte string」）。原夹具发嵌套对象、与生产契约不符，
+  042 绿轮系 040 线本地未提交夹具订正所致、误归因于环境。本单按与 040 WP2 同契约修夹具发字符串原文，
+  不改生产 API。与 deepbase-wo040 工作树的同语义未提交订正 dupe 一致（SHA 见 045 回单）。 }
 function SnapshotJson(const AIssuedIso, AExpiresIso, ASnapshotId: string): string;
+const
+  PAYLOAD_JSON = '{\"app_id\":\"deepbase_desktop\",\"device_id\":\"dev_e2e\",\"tier\":\"pro\",\"features\":[\"pro_full\"]}';
 begin
   Result := '{"snapshot_id":"' + ASnapshotId +
     '","issued_at":"' + AIssuedIso + '","expires_at":"' + AExpiresIso +
-    '","payload":{"app_id":"deepbase_desktop","device_id":"dev_e2e","tier":"pro",' +
-    '"features":["pro_full"]},"signature":"sig_e2e","key_id":"v1",' +
+    '","payload":"' + PAYLOAD_JSON + '","signature":"sig_e2e","key_id":"v1",' +
     '"schema_version":1,"revocation_version":0}';
 end;
 
