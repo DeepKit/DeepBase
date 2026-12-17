@@ -69,8 +69,22 @@ type
     clmDeck,          // Mode A: Standard stacked deck (3..7 candidates)
     clmRow,           // Mode B: Compact horizontal row (2..4 short choices)
     clmNumberedList,  // Mode C: Numbered list for long text / sidebar
-    clmInline         // Mode D: Lightweight inline decision strip
+    clmInline,        // Mode D: Lightweight inline decision strip
+    clmVariantStrip   // Mode E (WO-20261213-038 WP3): CIAO N 方案条（追加式，ordinal 4）
   );
+
+  /// <summary>
+  /// CIAO 数字快捷键修饰语义（WP3）。裸数字默认行为不变（Text Entry Owns Keyboard）；
+  /// VariantStrip 时以 Alt+数字绑定方案预览/选中。
+  /// </summary>
+  THbChoiceKeyModifier = (
+    ckmBareDigit,  // 裸数字（缺省，保旧行为；编辑器持焦不抢键）
+    ckmAltDigit,   // Alt+数字（VariantStrip 方案席位 1..6/9 预览）
+    ckmBoth        // 裸数字 + Alt+数字同时放行
+  );
+
+  /// <summary>快捷键冲突仲裁结果（WP3）。</summary>
+  THbCiaoShortcutVerdict = (csvNone, csvBound, csvConflict, csvUnbound);
 
   /// <summary>
   /// Visual state model for Choice surface (truthful AI state representation).
@@ -162,6 +176,23 @@ type
   THbChoiceFreeInputRequestEvent = procedure(Sender: TObject; var Handled: Boolean) of object;
   THbChoiceMultiSelectEvent = procedure(Sender: TObject; const ASelectedKeys: TArray<Integer>) of object;
 
+/// <summary>
+/// Alt+数字冲突仲裁（WP3·CIAO N 方案条）：仅 Alt+1..6 与 Alt+9 可绑定
+/// （Alt+0/7/8 永不绑定，规格纠正口径），同一手势至多绑一个动作。
+/// </summary>
+function TryParseAltDigitShortcut(Key: Word; HasAlt: Boolean; out ADigit: Integer): Boolean;
+
+/// <summary>Alt+数字绑定位图判定：Bit[D] 表示 Alt+D 已占用，双绑返回 False。</summary>
+function CanBindAltDigit(ABoundMask: Integer; ADigit: Integer): Boolean;
+function BindAltDigit(ABoundMask: Integer; ADigit: Integer): Integer;
+
+/// <summary>
+/// CIAO N 方案条仲裁（纯逻辑）：Alt+1..6/9 按绑定表命中动作；
+/// 未绑定→csvUnbound；冲突→csvConflict；非 Alt 或非允许数字→csvNone。
+/// </summary>
+function ResolveCiaoShortcut(Key: Word; HasAlt: Boolean; ABoundMask: Integer;
+  out ADigit: Integer): THbCiaoShortcutVerdict;
+
 function GetDefaultChoiceKind(AKey: Integer): THbChoiceKind;
 function ChoiceKindToActionKind(AKind: THbChoiceKind): THbChoiceActionKind;
 function ActionKindToChoiceKind(AKind: THbChoiceActionKind): THbChoiceKind;
@@ -235,6 +266,53 @@ begin
   Result.Source := esHuman;
   Result.Profile := AProfile;
   Result.ContextId := AContextId;
+end;
+
+function TryParseAltDigitShortcut(Key: Word; HasAlt: Boolean;
+  out ADigit: Integer): Boolean;
+begin
+  ADigit := -1;
+  Result := False;
+  if not HasAlt then
+    Exit;
+  if (Key >= Ord('1')) and (Key <= Ord('6')) then
+    ADigit := Key - Ord('0')
+  else if Key = Ord('9') then
+    ADigit := 9
+  else if (Key >= $61) and (Key <= $66) then
+    // 小键盘 VK_NUMPAD1..6($61-$66) 等价 Alt+1..6；VK_NUMPAD9=$69（裸数字路径已有小键盘映射，0/7/8 仍不解析）
+    ADigit := Key - $60
+  else if Key = $69 then
+    ADigit := 9
+  else
+    Exit;
+  Result := True;
+end;
+
+function CanBindAltDigit(ABoundMask: Integer; ADigit: Integer): Boolean;
+begin
+  Result := ((ADigit >= 1) and (ADigit <= 6)) or (ADigit = 9);
+  if Result then
+    Result := (ABoundMask and (1 shl ADigit)) = 0;
+end;
+
+function BindAltDigit(ABoundMask: Integer; ADigit: Integer): Integer;
+begin
+  Result := ABoundMask;
+  if CanBindAltDigit(ABoundMask, ADigit) then
+    Result := ABoundMask or (1 shl ADigit);
+end;
+
+function ResolveCiaoShortcut(Key: Word; HasAlt: Boolean; ABoundMask: Integer;
+  out ADigit: Integer): THbCiaoShortcutVerdict;
+begin
+  ADigit := -1;
+  if not TryParseAltDigitShortcut(Key, HasAlt, ADigit) then
+    Exit(THbCiaoShortcutVerdict.csvNone);
+  if (ABoundMask and (1 shl ADigit)) <> 0 then
+    Result := THbCiaoShortcutVerdict.csvBound
+  else
+    Result := THbCiaoShortcutVerdict.csvUnbound;
 end;
 
 function GetDefaultChoiceKind(AKey: Integer): THbChoiceKind;

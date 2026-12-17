@@ -32,7 +32,10 @@ uses
   DeepBase.VCL.HB.Drawer in '..\..\VCL\DeepBase.VCL.HB.Drawer.pas',
   DeepBase.VCL.HB.WorkspacePreset in '..\..\VCL\DeepBase.VCL.HB.WorkspacePreset.pas',
   DeepBase.VCL.HB.Menu in '..\..\VCL\DeepBase.VCL.HB.Menu.pas',
-  DeepBase.VCL.HB.Timeline in '..\..\VCL\DeepBase.VCL.HB.Timeline.pas';
+  DeepBase.VCL.HB.Timeline in '..\..\VCL\DeepBase.VCL.HB.Timeline.pas',
+  DeepBase.VCL.HB.ResponsiveHost in '..\..\VCL\DeepBase.VCL.HB.ResponsiveHost.pas',
+  DeepBase.VCL.HB.Filmstrip in '..\..\VCL\DeepBase.VCL.HB.Filmstrip.pas',
+  DeepBase.VCL.HB.Floating in '..\..\VCL\DeepBase.VCL.HB.Floating.pas';
 
 procedure EnablePerMonitorV2Dpi;
 type

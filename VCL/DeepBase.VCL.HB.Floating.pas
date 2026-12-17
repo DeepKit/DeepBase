@@ -24,6 +24,7 @@ uses
   Vcl.Forms,
   Vcl.Controls,
   Vcl.Graphics,
+  Vcl.ExtCtrls,
   DeepBase.HB.Core,
   DeepBase.HB.Dock.Types,
   DeepBase.HB.Floating.Types,
@@ -65,10 +66,24 @@ type
     FIsMoving: Boolean;
     FOnMoving: THbFloatingMoveEvent;
     FOnMoveFinished: TNotifyEvent;
+    // WP5：宿主绑定弹层跟随状态
+    FOwnerForm: TCustomForm;
+    FOwnerSyncTimer: TTimer;
+    FOwnerOffsetPx: TPoint;
+    // WP5：无边框自绘标题栏命中（WM_NCHITTEST）
+    FTitleStripPx: Integer;
+    FResizeBandPx: Integer;
+    FCloseHitPx: Integer;
     procedure SetIsPinned(Value: Boolean);
     procedure OnThemeChanged(Sender: TObject);
     function EffectivePPI: Integer;
     procedure ApplyExStylesFromOptions;
+    procedure ApplyBorderlessChrome;
+    procedure ApplyOwnerBoundPopup;
+    procedure AttachOwnerForm(AOwner: TCustomForm);
+    procedure OwnerSyncTimerTick(Sender: TObject);
+    function HitTestBorderless(AClientPt: TPoint): Integer;
+    function ResolveDragRect(const ADragRect: TRect): TRect;
     procedure NotifyBoundsChanged;
     procedure NotifyClosingOnce;
   protected
@@ -86,6 +101,7 @@ type
     procedure WMDisplayChange(var Message: TMessage); message WM_DISPLAYCHANGE;
     procedure WMEnterSizeMove(var Message: TMessage); message WM_ENTERSIZEMOVE;
     procedure WMMoving(var Message: TWMMoving); message WM_MOVING;
+    procedure WMNCHitTest(var Message: TWMNCHitTest); message WM_NCHITTEST;
     procedure WMExitSizeMove(var Message: TMessage); message WM_EXITSIZEMOVE;
     procedure WMHbDeferredFloatClose(var Message: TMessage); message WM_HB_DEFERRED_FLOAT_CLOSE;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
@@ -101,6 +117,10 @@ type
     procedure ResetInteractive;
     procedure SetNoActivate(ANoActivate: Boolean);
     procedure SnapToAnchor(AAnchor: THbFloatingAnchor; const AOffsetDip: TPoint);
+    /// <summary>WP5：绑定宿主窗体（OwnerBoundPopup 跟随源）；nil 解绑。
+    /// 赋值时记录相对偏移，随后 ApplyOptions(OwnerBoundPopup=True) 启动跟随。</summary>
+    procedure SetOwnerForm(AOwnerForm: TCustomForm);
+    property OwnerForm: TCustomForm read FOwnerForm write SetOwnerForm;
 
     property ScopeKey: THbFloatingScopeKey read FScopeKey write FScopeKey;
     property IsPinned: Boolean read FIsPinned write SetIsPinned;
@@ -171,12 +191,17 @@ begin
   KeyPreview := True;
   FOptions := THbFloatingOptions.DefaultOptions;
   ControlStyle := ControlStyle + [csOpaque] - [csParentBackground];
+  FTitleStripPx := 36;
+  FResizeBandPx := 8;
+  FCloseHitPx := 48;
+  FOwnerOffsetPx := Point(0, 0);
   THbTheme.AddListener(OnThemeChanged);
 end;
 
 destructor THbFloatingForm.Destroy;
 begin
   FDeferredClosePending := False;
+  FreeAndNil(FOwnerSyncTimer);
   try
     THbTheme.RemoveListener(OnThemeChanged);
   except
@@ -227,7 +252,159 @@ procedure THbFloatingForm.CreateWnd;
 begin
   inherited CreateWnd;
   ApplyExStylesFromOptions;
-  SetTopmost(FOptions.Topmost);
+  ApplyBorderlessChrome;
+  ApplyOwnerBoundPopup;
+  if FOptions.OwnerBoundPopup then
+    SetTopmost(False)
+  else
+    SetTopmost(FOptions.Topmost);
+end;
+
+procedure THbFloatingForm.ApplyBorderlessChrome;
+var
+  Scale: Single;
+  Ppi: Integer;
+begin
+  if not FOptions.BorderlessChrome then Exit;
+  Ppi := Max(96, EffectivePPI);
+  Scale := Ppi / 96.0;
+  FTitleStripPx := Round(36.0 * Scale);
+  FResizeBandPx := Max(4, Round(8.0 * Scale));
+  FCloseHitPx := Round(48.0 * Scale);
+  if BorderStyle <> bsNone then
+  begin
+    BorderStyle := bsNone;
+    if HandleAllocated then
+      SetWindowPos(Handle, 0, 0, 0, 0, 0,
+        SWP_NOACTIVATE or SWP_NOMOVE or SWP_NOSIZE or SWP_FRAMECHANGED);
+  end;
+end;
+
+procedure THbFloatingForm.ApplyOwnerBoundPopup;
+begin
+  if not FOptions.OwnerBoundPopup then Exit;
+  // 037 WP5: 强制 PopupMode := pmExplicit、PopupParent := 宿主窗（硬禁 HWND_TOPMOST）。
+  if FOwnerForm <> nil then
+  begin
+    PopupMode := pmExplicit;
+    PopupParent := FOwnerForm;
+  end;
+  FOptions.Topmost := False;
+  if HandleAllocated then
+    SetWindowPos(Handle, HWND_NOTOPMOST, 0, 0, 0, 0,
+      SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  if FOptions.NoActivate = False then
+  begin
+    FOptions.NoActivate := True;
+    ApplyExStylesFromOptions;
+  end;
+  if (FOwnerForm <> nil) and (FOwnerSyncTimer = nil) then
+  begin
+    FOwnerSyncTimer := TTimer.Create(Self);
+    FOwnerSyncTimer.Interval := 80;
+    FOwnerSyncTimer.OnTimer := OwnerSyncTimerTick;
+  end;
+  if FOwnerSyncTimer <> nil then
+    FOwnerSyncTimer.Enabled := True;
+end;
+
+procedure THbFloatingForm.AttachOwnerForm(AOwner: TCustomForm);
+begin
+  FOwnerForm := AOwner;
+  if Assigned(AOwner) then
+    FOwnerOffsetPx := Point(Left - AOwner.Left, Top - AOwner.Top);
+  if FOptions.OwnerBoundPopup then
+    ApplyOwnerBoundPopup;
+end;
+
+procedure THbFloatingForm.SetOwnerForm(AOwnerForm: TCustomForm);
+begin
+  AttachOwnerForm(AOwnerForm);
+end;
+
+procedure THbFloatingForm.OwnerSyncTimerTick(Sender: TObject);
+begin
+  if (csDestroying in ComponentState) or (FOwnerForm = nil) or
+     (not FOwnerForm.HandleAllocated) then Exit;
+  if not Visible then Exit;
+  SetBounds(FOwnerForm.Left + FOwnerOffsetPx.X, FOwnerForm.Top + FOwnerOffsetPx.Y,
+    Width, Height);
+end;
+
+function THbFloatingForm.HitTestBorderless(AClientPt: TPoint): Integer;
+begin
+  Result := HTNOWHERE;
+  if not FOptions.BorderlessChrome then Exit;
+  if (AClientPt.Y < FTitleStripPx) and (AClientPt.X >= ClientWidth - FCloseHitPx) then
+    Exit(HTTRANSPARENT);
+  if (AClientPt.X < FResizeBandPx) and (AClientPt.Y < FResizeBandPx) then
+    Exit(HTTOPLEFT)
+  else if (AClientPt.X >= ClientWidth - FResizeBandPx) and (AClientPt.Y < FResizeBandPx) then
+    Exit(HTTOPRIGHT)
+  else if (AClientPt.X < FResizeBandPx) and (AClientPt.Y >= ClientHeight - FResizeBandPx) then
+    Exit(HTBOTTOMLEFT)
+  else if (AClientPt.X >= ClientWidth - FResizeBandPx) and (AClientPt.Y >= ClientHeight - FResizeBandPx) then
+    Exit(HTBOTTOMRIGHT)
+  else if AClientPt.Y < FResizeBandPx then
+    Exit(HTTOP)
+  else if AClientPt.Y >= ClientHeight - FResizeBandPx then
+    Exit(HTBOTTOM)
+  else if AClientPt.X < FResizeBandPx then
+    Exit(HTLEFT)
+  else if AClientPt.X >= ClientWidth - FResizeBandPx then
+    Exit(HTRIGHT)
+  else if AClientPt.Y < FTitleStripPx then
+    Exit(HTCAPTION);
+end;
+
+function THbFloatingForm.ResolveDragRect(const ADragRect: TRect): TRect;
+var
+  Mon: TMonitor;
+  WorkR: TRect;
+  OwnerR: TRect;
+  Ppi: Integer;
+  ThreshPx: Integer;
+  Snapped: TRect;
+  Clamped: TRect;
+  Edges: THbSnapEdges;
+begin
+  Result := ADragRect;
+  if (FOptions.SnapThresholdDip <= 0) then Exit;
+  Mon := Screen.MonitorFromRect(ADragRect, mdNearest);
+  if Mon = nil then Mon := Screen.PrimaryMonitor;
+  if Mon = nil then Exit;
+  WorkR := Mon.WorkareaRect;
+  Ppi := Max(96, EffectivePPI);
+  // 037 WP5: 阈值按当前窗口真实 DPI 换算像素；留 1px 滞回防抖。
+  ThreshPx := Max(0, Round(Single(FOptions.SnapThresholdDip) * Ppi / 96.0)) - 1;
+  if ThreshPx < 0 then ThreshPx := 0;
+  OwnerR := Rect(0, 0, 0, 0);
+  if (FOwnerForm <> nil) and FOwnerForm.HandleAllocated then
+  begin
+    if GetWindowRect(FOwnerForm.Handle, OwnerR) then
+      ; // 宿主外缘作磁吸目标（规格：PopupParent 主窗外边缘）
+  end;
+  Snapped := SnapRectToTargets(Result, WorkR, OwnerR, ThreshPx, Edges);
+  Clamped := THbMonitorGuardMath.ClampWindowToWorkarea(
+    Snapped, WorkR, Ppi, 32.0, 0.92, 64.0, False);
+  if Clamped.Width <> ADragRect.Width then
+    Clamped.Width := ADragRect.Width;
+  if Clamped.Height <> ADragRect.Height then
+    Clamped.Height := ADragRect.Height;
+  Result := Clamped;
+end;
+
+procedure THbFloatingForm.WMNCHitTest(var Message: TWMNCHitTest);
+var
+  Pt: TPoint;
+  Hit: Integer;
+begin
+  inherited;
+  if not FOptions.BorderlessChrome then Exit;
+  Pt := ScreenToClient(Point(Message.XPos, Message.YPos));
+  Hit := HitTestBorderless(Pt);
+  if Hit <> HTNOWHERE then
+    Message.Result := Hit;
 end;
 
 procedure THbFloatingForm.ApplyExStylesFromOptions;
@@ -410,9 +587,15 @@ end;
 procedure THbFloatingForm.WMMoving(var Message: TWMMoving);
 var
   R: TRect;
+  Resolved: TRect;
 begin
   inherited;
   FIsMoving := True;
+  if Message.DragRect <> nil then
+  begin
+    Resolved := ResolveDragRect(Message.DragRect^);
+    Message.DragRect^ := Resolved;
+  end;
   if Assigned(FOnMoving) and (Message.DragRect <> nil) then
   begin
     R := Message.DragRect^;
@@ -477,6 +660,14 @@ begin
     Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.Border), Max(1.0, Scale));
     Scope.Graphics.DrawRectangle(Pen, CardR);
 
+    if FOptions.BorderlessChrome then
+    begin
+      // WP5 无边框自绘标题栏：底部 1px 分隔线 + 标题文字（36 DIP 带内）
+      Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.Border), Max(1.0, Scale));
+      Scope.Graphics.DrawLine(Pen, MakePoint(0.5, FTitleStripPx + 0.5),
+        MakePoint(ClientWidth - 0.5, FTitleStripPx + 0.5));
+    end;
+
     if FIsPinned then
     begin
       PillR := MakeRect(Max(8.0, ClientWidth - 58.0 * Scale), 8.0 * Scale,
@@ -509,6 +700,32 @@ begin
         PillRectPx := Rect(Max(8, ClientWidth - Round(58.0 * Scale)), Round(8.0 * Scale),
           ClientWidth - Round(12.0 * Scale), Round(28.0 * Scale));
         DrawTextW(LDC, 'PIN', 3, PillRectPx, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+      finally
+        SelectObject(LDC, LOldFont);
+        DeleteObject(LFont);
+      end;
+    finally
+      SetBkMode(LDC, LPrevBk);
+    end;
+  end;
+
+  if FOptions.BorderlessChrome and (Caption <> '') then
+  begin
+    LDC := Canvas.Handle;
+    LPrevBk := SetBkMode(LDC, TRANSPARENT);
+    try
+      LFont := CreateFontW(-Max(1, Round(13.0 * Scale)), 0, 0, 0, FW_SEMIBOLD,
+        0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(Tokens.FontFamily));
+      LOldFont := SelectObject(LDC, LFont);
+      try
+        SetTextColor(LDC, ColorToRGB(AlphaColorToColor(Tokens.Ink)));
+        PillRectPx := Rect(Round(12.0 * Scale),
+          Round((FTitleStripPx - 20.0 * Scale) / 2.0),
+          Max(Round(12.0 * Scale), ClientWidth - Round(56.0 * Scale)),
+          Round((FTitleStripPx - 20.0 * Scale) / 2.0) + Round(20.0 * Scale));
+        DrawTextW(LDC, PChar(Caption), -1, PillRectPx,
+          DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS);
       finally
         SelectObject(LDC, LOldFont);
         DeleteObject(LFont);
@@ -572,7 +789,9 @@ begin
     SetWindowLongPtr(Handle, GWL_EXSTYLE, TempStyle);
   Visible := True;
   ShowWindow(Handle, SW_SHOWNOACTIVATE);
-  if FOptions.Topmost then
+  if FOptions.OwnerBoundPopup then
+    InsertAfter := HWND_NOTOPMOST
+  else if FOptions.Topmost then
     InsertAfter := HWND_TOPMOST
   else
     InsertAfter := HWND_TOP;
@@ -596,11 +815,13 @@ end;
 procedure THbFloatingForm.SetTopmost(ATopmost: Boolean);
 var
   InsertAfter: HWND;
+  Effective: Boolean;
 begin
-  FOptions.Topmost := ATopmost;
+  Effective := ATopmost and (not FOptions.OwnerBoundPopup);
+  FOptions.Topmost := Effective;
   if not HandleAllocated then
     Exit;
-  if ATopmost then
+  if Effective then
     InsertAfter := HWND_TOPMOST
   else
     InsertAfter := HWND_NOTOPMOST;
@@ -692,11 +913,28 @@ begin
 end;
 
 procedure THbFloatingForm.ApplyOptions(const AOptions: THbFloatingOptions);
+var
+  NewOwner: TCustomForm;
 begin
+  NewOwner := FOwnerForm;
   FOptions := AOptions;
   FOptions.Opacity := THbFloatingOptions.NormalizeAlpha(AOptions.Opacity);
+  if FOptions.OwnerBoundPopup then
+  begin
+    FOptions.Topmost := False;
+    FOptions.NoActivate := True;
+  end;
+  if FOptions.OwnerBoundPopup and (NewOwner <> nil) then
+  begin
+    PopupMode := pmExplicit;
+    PopupParent := NewOwner;
+  end;
   SetTopmost(FOptions.Topmost);
   ApplyExStylesFromOptions;
+  ApplyBorderlessChrome;
+  ApplyOwnerBoundPopup;
+  if (NewOwner <> nil) and (not FOptions.OwnerBoundPopup) and Assigned(FOwnerSyncTimer) then
+    FOwnerSyncTimer.Enabled := False;
   if FOptions.Anchor <> faNone then
     SnapToAnchor(FOptions.Anchor, FOptions.AnchorOffsetDip);
 end;

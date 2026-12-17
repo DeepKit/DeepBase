@@ -215,6 +215,7 @@ uses
   Test.DeepBase.HB.CommandRouter in 'Test.DeepBase.HB.CommandRouter.pas',
   Test.DeepBase.HB.Tray in 'Test.DeepBase.HB.Tray.pas',
   Test.DeepBase.HB.Dock in 'Test.DeepBase.HB.Dock.pas',
+  Test.DeepBase.HB.FivePiece in 'Test.DeepBase.HB.FivePiece.pas',
   Test.DeepBase.HB.PageHost in 'Test.DeepBase.HB.PageHost.pas',
   TestUtil.GuardHeap in 'TestUtil.GuardHeap.pas',
   Test.DeepBase.HB.Voice.CF in 'Test.DeepBase.HB.Voice.CF.pas',
