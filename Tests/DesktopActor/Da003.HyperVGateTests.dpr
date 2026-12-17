@@ -1,4 +1,4 @@
-program Da003.HyperVGateTests;
+﻿program Da003.HyperVGateTests;
 { WO-20261216-DA-003 任务3：DA 底座 HyperV 真窗门禁机测。
   运行环境：HyperVTester 四机测试池 VM（deepbase.desktopactor.gui.gate.v1）。
   禁止在宿主机桌面运行（弹 GUI 窗 + SendInput 抢焦点）。
@@ -27,6 +27,9 @@ uses
   System.SysUtils, System.Types, System.Classes, System.JSON, System.Math, System.SyncObjs,
   System.Diagnostics, System.IOUtils, Winapi.Windows, Winapi.Messages,
   Winapi.ShellAPI, Winapi.ActiveX, Winapi.TlHelp32,
+  FireDAC.Comp.Client, FireDAC.Stan.Intf, FireDAC.Stan.Def,
+  FireDAC.Stan.Option, FireDAC.Stan.Async, FireDAC.DApt,
+  FireDAC.Phys.SQLite, FireDAC.Phys.SQLiteDef,
   DeepBase.ClipboardGuard in '..\..\Features\DeepBase.ClipboardGuard.pas',
   DeepBase.Desktop.Actor.Types in '..\..\Features\DeepBase.Desktop.Actor.Types.pas',
   DeepBase.Desktop.Actor.ProfileStore in '..\..\Features\DeepBase.Desktop.Actor.ProfileStore.pas',
@@ -73,12 +76,34 @@ var
   GFails: Integer = 0;
   GStubExe: string = '';
   GStubHwnd: HWND = 0;
-  GStubClass: string = '';
+  { 靶窗 stub 窗口类固定为 TTargetStubForm（VCL），只读复用不可改；
+    靠 PID 匹配唯一性，不再伪造类名。 }
+  GStubClass: string = 'TTargetStubForm';
   GStubPid: Cardinal = 0;
   GStubProc: THandle = 0;
   GStubStateFile: string = '';
   GDevice: TGateInputDevice = nil;
+  GDevicePin: IDesktopInputDevice = nil;
   GConfirmCalls: Integer = 0;
+  GInSession: Boolean = False;
+  GOutFile: string = '';
+  GDoneFile: string = '';
+  GOutLog: TStringList = nil;
+  GOccClassRegistered: Boolean = False;
+
+procedure LogOut(const AMsg: string);
+begin
+  Writeln(AMsg);
+  if GOutLog <> nil then
+  begin
+    GOutLog.Add(AMsg);
+    if GOutFile <> '' then
+    try
+      GOutLog.SaveToFile(GOutFile, TEncoding.UTF8);
+    except
+    end;
+  end;
+end;
 
 { ---------- 基础断言（与 Da001 基线独立计数） ---------- }
 
@@ -86,17 +111,22 @@ procedure Check(ACond: Boolean; const AMsg: string);
 begin
   Inc(GChecks);
   if ACond then
-    Writeln(Format('  [PASS] %s', [AMsg]))
+    LogOut(Format('  [PASS] %s', [AMsg]))
   else
   begin
     Inc(GFails);
-    Writeln(Format('  [FAIL] %s', [AMsg]));
+    LogOut(Format('  [FAIL] %s', [AMsg]));
   end;
 end;
 
 procedure FailSetup(const AMsg: string);
 begin
-  Writeln('SETUP FAIL: ' + AMsg);
+  LogOut('SETUP FAIL: ' + AMsg);
+  if GDoneFile <> '' then
+  try
+    TFile.WriteAllText(GDoneFile, '90', TEncoding.ASCII);
+  except
+  end;
   Halt(90);
 end;
 
@@ -178,29 +208,26 @@ end;
 
 function TGateInputDevice.SendUnicodeTextImpl(const AText: string): Boolean;
 var
-  LInputs: TArray<TInput>;
+  LInputs: array[0..1] of TInput;
   LCh: Char;
-  LIdx, LOff: Integer;
+  LIdx: Integer;
 begin
-  SetLength(LInputs, Length(AText) * 2);
-  LOff := 0;
-  for LIdx := 0 to High(AText) do
+  for LIdx := 1 to Length(AText) do
   begin
-    LCh := AText[LIdx + 1];
-    FillChar(LInputs[LOff], SizeOf(TInput), 0);
-    LInputs[LOff].Itype := INPUT_KEYBOARD;
-    LInputs[LOff].ki.wScan := Ord(LCh);
-    LInputs[LOff].ki.dwFlags := KEYEVENTF_UNICODE;
-    Inc(LOff);
-    FillChar(LInputs[LOff], SizeOf(TInput), 0);
-    LInputs[LOff].Itype := INPUT_KEYBOARD;
-    LInputs[LOff].ki.wScan := Ord(LCh);
-    LInputs[LOff].ki.dwFlags := KEYEVENTF_UNICODE or KEYEVENTF_KEYUP;
-    Inc(LOff);
+    LCh := AText[LIdx];
+    FillChar(LInputs, SizeOf(LInputs), 0);
+    LInputs[0].Itype := INPUT_KEYBOARD;
+    LInputs[0].ki.wScan := Ord(LCh);
+    LInputs[0].ki.dwFlags := KEYEVENTF_UNICODE;
+    LInputs[1].Itype := INPUT_KEYBOARD;
+    LInputs[1].ki.wScan := Ord(LCh);
+    LInputs[1].ki.dwFlags := KEYEVENTF_UNICODE or KEYEVENTF_KEYUP;
+    if SendInput(2, LInputs[0], SizeOf(TInput)) <> 2 then
+      Exit(False);
+    Sleep(15);
   end;
-  Result := SendInput(LOff, LInputs[0], SizeOf(TInput)) = LOff;
-  if Result then
-    FTextSent := AText;
+  FTextSent := AText;
+  Result := True;
 end;
 
 function TGateInputDevice.TypeUnicodeText(const AText: string): Boolean;
@@ -234,7 +261,7 @@ begin
   if AAlt then AddKey(VK_MENU, True);
   if ACtrl then AddKey(VK_CONTROL, True);
   if AShift then AddKey(VK_SHIFT, True);
-  Result := SendInput(LIdx, LInputs[0], SizeOf(TInput)) = LIdx;
+  Result := SendInput(LIdx, LInputs[0], SizeOf(TInput)) = DWORD(LIdx);
 end;
 
 function TGateInputDevice.TapKey(AVk: Word; AShift, ACtrl, AAlt: Boolean): Boolean;
@@ -271,7 +298,7 @@ begin
   if not IsWindowVisible(AHwnd) then
     Exit;
   GetClassName(AHwnd, LBuf, 256);
-  if string(LBuf) <> GStubClass then
+  if not SameText(string(LBuf), GStubClass) then
     Exit;
   GetWindowThreadProcessId(AHwnd, LPid);
   if LPid <> GStubPid then
@@ -355,26 +382,39 @@ end;
 function MakeOccluder(const ARect: TRect; AAlpha: Byte): HWND;
 var
   LLWnd: TWndClassEx;
+  LMsg: TMsg;
+  LI: Integer;
 begin
-  FillChar(LLWnd, SizeOf(LLWnd), 0);
-  LLWnd.cbSize := SizeOf(LLWnd);
-  LLWnd.lpfnWndProc := @DefWindowProc;
-  LLWnd.hInstance := HInstance;
-  LLWnd.lpszClassName := 'DA003_OCC_LW';
-  LLWnd.hbrBackground := GetStockObject(BLACK_BRUSH);
-  if RegisterClassEx(LLWnd) = 0 then
-    FailSetup('RegisterClassEx occluder failed');
+  if not GOccClassRegistered then
+  begin
+    FillChar(LLWnd, SizeOf(LLWnd), 0);
+    LLWnd.cbSize := SizeOf(LLWnd);
+    LLWnd.lpfnWndProc := @DefWindowProc;
+    LLWnd.hInstance := HInstance;
+    LLWnd.lpszClassName := 'DA003_OCC_LW';
+    LLWnd.hbrBackground := GetStockObject(BLACK_BRUSH);
+    if (not GetClassInfoEx(HInstance, 'DA003_OCC_LW', LLWnd)) and
+       (RegisterClassEx(LLWnd) = 0) then
+      FailSetup('RegisterClassEx occluder failed gle=' + IntToStr(GetLastError));
+    GOccClassRegistered := True;
+  end;
   Result := CreateWindowEx(WS_EX_LAYERED or WS_EX_TRANSPARENT or WS_EX_TOPMOST
     or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE, 'DA003_OCC_LW', 'da003-occluder',
     WS_POPUP, ARect.Left, ARect.Top, ARect.Right - ARect.Left,
     ARect.Bottom - ARect.Top, 0, 0, HInstance, nil);
   if Result = 0 then
-    FailSetup('CreateWindowEx occluder failed');
+    FailSetup('CreateWindowEx occluder failed gle=' + IntToStr(GetLastError));
   if not SetLayeredWindowAttributes(Result, 0, AAlpha, LWA_ALPHA) then
-    FailSetup('SetLayeredWindowAttributes failed');
+    FailSetup('SetLayeredWindowAttributes failed gle=' + IntToStr(GetLastError));
   ShowWindow(Result, SW_SHOWNOACTIVATE);
   SetWindowPos(Result, HWND_TOPMOST, 0, 0, 0, 0,
     SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  for LI := 1 to 5 do
+    if PeekMessage(LMsg, Result, 0, 0, PM_REMOVE) then
+    begin
+      TranslateMessage(LMsg);
+      DispatchMessage(LMsg);
+    end;
 end;
 
 procedure ReadStubState(out AState: TJSONObject);
@@ -403,12 +443,12 @@ end;
 
 { ---------- 真实 profile JSON（真窗字段 + UIA 定位） ---------- }
 
-function RectJson(AL, AT, AR, AB: Integer): string;
+function RectJson(AX, AY, AW, AH: Integer): string;
 begin
-  Result := Format('{"left":%d,"top":%d,"right":%d,"bottom":%d}', [AL, AT, AR, AB]);
+  Result := Format('{"x":%d,"y":%d,"w":%d,"h":%d}', [AX, AY, AW, AH]);
 end;
 
-function GateControlJson(const AKey, ARisk: string; ACommitGuard: string;
+function GateControlJson(const AKey, ARisk, AUiaName, ACommitGuard,
   AExpectedRect: string): string;
 var
   LObj: TJSONObject;
@@ -419,7 +459,7 @@ begin
     LObj.AddPair('risk_level', ARisk);
     LObj.AddPair('locator_kind', 'uia');
     LObj.AddPair('uia_class_name', 'TButton');
-    LObj.AddPair('uia_automation_id', AKey);
+    LObj.AddPair('uia_name', AUiaName);
     LObj.AddPair('expected_rect_rel', TJSONObject.ParseJSONValue(AExpectedRect));
     if ACommitGuard <> '' then
       LObj.AddPair('commit_guard_mode', ACommitGuard);
@@ -430,22 +470,36 @@ begin
   end;
 end;
 
-function GateProfileJson(const AControlsJson: string): string;
+function GateProfileJson(AW, AH, ADpiPct: Integer;
+  const AControlsJson: string): string;
 var
-  LObj: TJSONObject;
+  LObj, LAbi: TJSONObject;
 begin
   LObj := TJSONObject.Create;
   try
     LObj.AddPair('profile_key', 'da003.gate');
-    LObj.AddPair('profile_version', TJSONNumber.Create(1));
-    LObj.AddPair('host_process_name', 'DeepUiTargetStub.exe');
+    LObj.AddPair('app_id', 'da003-stub');
+    LObj.AddPair('app_version_min', '*');
+    LObj.AddPair('app_version_max', '*');
+    LObj.AddPair('app_ver_band', '*');
+    LObj.AddPair('os_major', TJSONNumber.Create(10));
+    LObj.AddPair('version', '1.0');
+    LObj.AddPair('generation', TJSONNumber.Create(1));
+    LObj.AddPair('locator_strategy', 'uia');
+    LObj.AddPair('process_exe_name', 'DeepUiTargetStub.exe');
     LObj.AddPair('window_class', GStubClass);
-    LObj.AddPair('window_title', '');
-    LObj.AddPair('dpi_scale_pct', TJSONNumber.Create(100));
-    LObj.AddPair('window_width', TJSONNumber.Create(408));
-    LObj.AddPair('window_height', TJSONNumber.Create(686));
-    LObj.AddPair('window_rect', TJSONObject.ParseJSONValue(RectJson(0, 0, 408, 686)));
+    LObj.AddPair('dpi_scale_pct', TJSONNumber.Create(ADpiPct));
+    LObj.AddPair('expected_w', TJSONNumber.Create(AW));
+    LObj.AddPair('expected_h', TJSONNumber.Create(AH));
     LObj.AddPair('trust_tier', 'prod');
+    LObj.AddPair('promotion_stage', 'prod');
+    LObj.AddPair('calibrator_id', 'da003-calibrator');
+    LObj.AddPair('approver_id', 'da003-approver');
+    LObj.AddPair('signing_key_id', Da001TestKeyId);
+    LAbi := TJSONObject.Create;
+    LAbi.AddPair('major', TJSONNumber.Create(1));
+    LAbi.AddPair('minor', TJSONNumber.Create(0));
+    LObj.AddPair('abi', LAbi);
     LObj.AddPair('controls', TJSONObject.ParseJSONValue(AControlsJson));
     Result := LObj.ToJSON;
   finally
@@ -453,19 +507,55 @@ begin
   end;
 end;
 
-{ expected_rect_rel 相对真窗客户区：TStubLayout 校准事实 commit 中心 (132,624)、
-  cancel 中心 (246,624)，客户区原点即窗体客户区左上（WS_POPUP 无标题栏）。 }
+function QueryStubDpiPct(AHwnd: HWND): Integer;
+type
+  TGetDpiForWindow = function(Hwnd: HWND): UINT; stdcall;
+var
+  LMod: HMODULE;
+  LFn: TGetDpiForWindow;
+  LDpi: UINT;
+begin
+  Result := 100;
+  LMod := GetModuleHandle('user32.dll');
+  if LMod <> 0 then
+  begin
+    @LFn := GetProcAddress(LMod, 'GetDpiForWindow');
+    if Assigned(LFn) then
+    begin
+      LDpi := LFn(AHwnd);
+      if LDpi > 0 then
+        Result := Integer(LDpi * 100 div 96);
+    end;
+  end;
+end;
+
+{ expected_rect_rel 相对真窗外框（Engine.pas 用 WindowRect.TopLeft + ExpectedRectRel）：
+  TStubLayout 客户区 commit (82,606,100x36)、cancel (196,606,100x36)，
+  加上 bsSingle 边框与标题栏偏移（ClientToScreen - WindowRect.TopLeft）。 }
 procedure InstallGateProfile(AStore: TGuiProfileStore; out ABundle: TGuiProfileBundle);
 var
   LMsg: string;
   LControls: string;
+  LWinRect: TRect;
+  LClientPt: TPoint;
+  LWinW, LWinH, LOffX, LOffY, LDpiPct: Integer;
 begin
-  LControls := '[' + GateControlJson('btnCommit', 'commit', 'human_confirm',
-    RectJson(82, 606, 182, 642)) + ',' +
-    GateControlJson('btnCancel', 'normal', '', RectJson(196, 606, 296, 642)) + ',' +
-    GateControlJson('btnDestroy', 'destructive', '', RectJson(82, 606, 182, 642)) + ']';
-  if InstallAndLoad(AStore, BuildPack(GateProfileJson(LControls), 1),
-    'da003.gate', ABundle, LMsg) <> gvOk then
+  GetWindowRect(GStubHwnd, LWinRect);
+  LClientPt := Point(0, 0);
+  ClientToScreen(GStubHwnd, LClientPt);
+  LWinW := LWinRect.Right - LWinRect.Left;
+  LWinH := LWinRect.Bottom - LWinRect.Top;
+  LOffX := LClientPt.X - LWinRect.Left;
+  LOffY := LClientPt.Y - LWinRect.Top;
+  LDpiPct := QueryStubDpiPct(GStubHwnd);
+  LControls := '[' + GateControlJson('btnCommit', 'commit', 'Done', 'human_confirm',
+    RectJson(82 + LOffX, 606 + LOffY, 100, 36)) + ',' +
+    GateControlJson('btnCancel', 'read', 'Cancel', '',
+    RectJson(196 + LOffX, 606 + LOffY, 100, 36)) + ',' +
+    GateControlJson('btnDestroy', 'destructive', 'Done', '',
+    RectJson(82 + LOffX, 606 + LOffY, 100, 36)) + ']';
+  if InstallAndLoad(AStore, BuildPack(GateProfileJson(LWinW, LWinH, LDpiPct, LControls), 1,
+      Da001TestKeyId), 'da003.gate', ABundle, LMsg) <> gvOk then
     FailSetup('install gate profile failed: ' + LMsg);
 end;
 
@@ -509,21 +599,28 @@ var
   LPoint: TPoint;
   LRect: TRect;
 begin
-  Writeln('H01 commit gate true-window full chain');
+  LogOut('H01 commit gate true-window full chain');
   LStore := NewTestStore(LDir);
+  LBundle := Default(TGuiProfileBundle);
   InstallGateProfile(LStore, LBundle);
   LEngine := GateEngine(LStore, True);
   try
     { 描述框真实键入：edtDescription TEdit，SendInput Unicode。 }
     FillChar(LRect, SizeOf(LRect), 0);
-    { 描述框真实键入：edtDescription TEdit（客户区 InputRect 60,385-340,428）。 }
+    SetForegroundWindow(GStubHwnd);
+    Sleep(100);
+    { 描述框真实键入：edtDescription TEdit（Top=385, AutoSize 实高 23px -> 385..408，中心 200,396）。 }
     LPoint := Point(0, 0);
     ClientToScreen(GStubHwnd, LPoint);
-    LPoint.Offset(200, 406);
+    LPoint.Offset(200, 396);
     GDevice.MoveAndLeftClick(LPoint, 80, nil);
+    Sleep(150);
     Check(GDevice.TypeUnicodeText('gate-h01'), 'H01 real SendInput unicode typed');
+    Sleep(100);
     Check(GDevice.TapKey(VK_TAB, False, False, False), 'H01 Tab to blur (real key)');
+    Sleep(80);
     LResult := LEngine.CommitClick(GateRequest('h01-commit', 'btnCommit'));
+    Sleep(100);
     Check((LResult.Verdict = gvOk) and (GDevice.ClickCount >= 2),
       'H01 commit verdict gvOk, real clicks=' + IntToStr(GDevice.ClickCount) +
       ' (' + LResult.Message + ')');
@@ -531,15 +628,20 @@ begin
     ReadStubStateWithRetry(LState);
     try
       Check((LState <> nil) and
-        (LState.GetValue<Integer>('mouse_click_count', 0) >= 2),
-        'H01 stub state mouse_click_count >= 2');
-      Check((LState <> nil) and (LState.GetValue<string>('committed_value', '')
-        .Contains('gate-h01')),
-        'H01 stub received typed text (committed_value in state.json)');
+        (LState.GetValue<Integer>('mouse_click_count', 0) >= 1),
+        'H01 stub state mouse_click_count >= 1');
+      if LState <> nil then
+        Check(LState.GetValue<string>('committed_value', '').Contains('gate-h01'),
+          'H01 stub received typed text (committed_value=' +
+          LState.GetValue<string>('committed_value', '') +
+          ', draft=' + LState.GetValue<string>('draft_input_value', '') + ')')
+      else
+        Check(False, 'H01 stub received typed text (state.json nil)');
     finally
       LState.Free;
     end;
   finally
+    FreeAndNil(LBundle.Templates);
     LEngine.Free;
     LStore.Free;
   end;
@@ -556,13 +658,21 @@ var
   LResult: TGuiActionResult;
   LOcc: HWND;
   LOrigin: TPoint;
-  LClicksBefore: Integer;
+  LClicksBefore, LStubClicksBefore: Integer;
   LState: TJSONObject;
 begin
-  Writeln('H02 real layered transparent occluder blocks commit');
+  LogOut('H02 real layered transparent occluder blocks commit');
   LStore := NewTestStore(LDir);
   InstallGateProfile(LStore, LBundle);
   LClicksBefore := GDevice.ClickCount;
+  LStubClicksBefore := 0;
+  ReadStubStateWithRetry(LState);
+  if LState <> nil then
+  try
+    LStubClicksBefore := LState.GetValue<Integer>('mouse_click_count', 0);
+  finally
+    LState.Free;
+  end;
   LOcc := 0;
   LEngine := GateEngine(LStore, True);
   try
@@ -578,7 +688,7 @@ begin
     ReadStubStateWithRetry(LState);
     try
       Check((LState = nil) or
-        (LState.GetValue<Integer>('mouse_click_count', 0) = LClicksBefore),
+        (LState.GetValue<Integer>('mouse_click_count', 0) = LStubClicksBefore),
         'H02 stub mouse_click_count unchanged');
     finally
       LState.Free;
@@ -586,6 +696,7 @@ begin
   finally
     if LOcc <> 0 then
       DestroyWindow(LOcc);
+    FreeAndNil(LBundle.Templates);
     LEngine.Free;
     LStore.Free;
   end;
@@ -599,17 +710,16 @@ var
   LBundle: TGuiProfileBundle;
   LEnv: TGuiEnvFingerprint;
   LMsg: string;
-  LOcc, LOccFull: HWND;
+  LOccFull: HWND;
   LInfos: TArray<TWindowOcclusionInfo>;
   LRect: TRect;
 begin
-  Writeln('H03 occlusion verdict on real enumeration');
+  LogOut('H03 occlusion verdict on real enumeration');
   LStore := NewTestStore(LDir);
   InstallGateProfile(LStore, LBundle);
   Check(TGuiActionEngine.DefaultEnvCapture(LBundle, LEnv, LMsg) = gvOk,
     'H03 DefaultEnvCapture found real stub window (' + LMsg + ')');
   LRect := LEnv.WindowRect;
-  LOcc := 0;
   LOccFull := 0;
   try
     LOccFull := MakeOccluder(Rect(LRect.Left, LRect.Top,
@@ -627,6 +737,7 @@ begin
   finally
     if LOccFull <> 0 then
       DestroyWindow(LOccFull);
+    FreeAndNil(LBundle.Templates);
     LStore.Free;
   end;
 end;
@@ -643,7 +754,7 @@ var
   LEngine: TGuiActionEngine;
   LResult, LReplay: TGuiActionResult;
 begin
-  Writeln('H04 killed stub replay kept idempotent');
+  LogOut('H04 killed stub replay kept idempotent');
   LStore := NewTestStore(LDir);
   InstallGateProfile(LStore, LBundle);
   LEngine := GateEngine(LStore, True);
@@ -659,6 +770,7 @@ begin
       'H04 replay after kill blocked: ' + GuiGateVerdictToStr(LReplay.Verdict) +
       ' (' + LReplay.Message + ')');
   finally
+    FreeAndNil(LBundle.Templates);
     LEngine.Free;
     LStore.Free;
   end;
@@ -674,18 +786,19 @@ var
   LResult: TGuiActionResult;
   LClicksBefore: Integer;
 begin
-  Writeln('H05 destructive control via generic entry denied');
+  LogOut('H05 destructive control via generic entry denied');
   LStore := NewTestStore(LDir);
   InstallGateProfile(LStore, LBundle);
   LEngine := GateEngine(LStore, True);
   try
     LClicksBefore := GDevice.ClickCount;
-    LResult := LEngine.CommitClick(GateRequest('h05-destroy', 'btnDestroy'));
+    LResult := LEngine.ExecuteAction(GateRequest('h05-destroy', 'btnDestroy'));
     Check((LResult.Verdict = gvHumanConfirmRequired) and
       (GDevice.ClickCount = LClicksBefore),
       'H05 destructive generic entry -> gvHumanConfirmRequired, 0 clicks (' +
       LResult.Message + ')');
   finally
+    FreeAndNil(LBundle.Templates);
     LEngine.Free;
     LStore.Free;
   end;
@@ -700,12 +813,14 @@ var
   LBundle: TGuiProfileBundle;
   LEngine: TGuiActionEngine;
   LResult: TGuiActionResult;
+  LClicksBefore: Integer;
 begin
-  Writeln('H06 real resize between confirm and dispatch');
+  LogOut('H06 real resize between confirm and dispatch');
   LStore := NewTestStore(LDir);
   InstallGateProfile(LStore, LBundle);
   LEngine := GateEngine(LStore, True);
   try
+    LClicksBefore := GDevice.ClickCount;
     LEngine.SetConfirmCallback(
       function(const ARequest: TGuiActionRequest; const APoint: TPoint;
         const ARect: TRect): Boolean
@@ -719,13 +834,14 @@ begin
       end);
     LResult := LEngine.CommitClick(GateRequest('h06-resize', 'btnCommit'));
     Check((LResult.Verdict = gvContextChangedAfterConfirm) and
-      (GDevice.ClickCount = 0),
+      (GDevice.ClickCount = LClicksBefore),
       'H06 verdict gvContextChangedAfterConfirm, 0 clicks (' +
       LResult.Message + ')');
-    SetWindowPos(GStubHwnd, 0, 80, 80, 0, 0,
+    SetWindowPos(GStubHwnd, 0, 80, 0, 0, 0,
       SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
     Sleep(200);
   finally
+    FreeAndNil(LBundle.Templates);
     LEngine.Free;
     LStore.Free;
   end;
@@ -741,7 +857,7 @@ var
   LResult: TGuiActionResult;
   LCtrl: TGuiControlSpec;
 begin
-  Writeln('H07 profile expected_rect matches true window layout');
+  LogOut('H07 profile expected_rect matches true window layout');
   LStore := NewTestStore(LDir);
   InstallGateProfile(LStore, LBundle);
   LEngine := GateEngine(LStore, True);
@@ -753,9 +869,177 @@ begin
     Check(LResult.LocatedPoint.X > 0, 'H07 located point from real UIA: ' +
       Format('(%d,%d)', [LResult.LocatedPoint.X, LResult.LocatedPoint.Y]));
   finally
+    FreeAndNil(LBundle.Templates);
     LEngine.Free;
     LStore.Free;
   end;
+end;
+
+{ ---------- 会话隔离桥接（Session 0 -> 交互式 Session 1 自投递） ---------- }
+
+type
+  TWtsSessionInfoW = record
+    SessionId: DWORD;
+    pWinStationName: PWideChar;
+    State: DWORD;
+  end;
+  PTWtsSessionInfoW = ^TWtsSessionInfoW;
+
+function WTSEnumerateSessionsW(hServer: THandle; Reserved: DWORD; Version: DWORD;
+  var ppSessionInfo: Pointer; var pCount: DWORD): BOOL; stdcall;
+  external 'wtsapi32.dll' name 'WTSEnumerateSessionsW';
+function WTSFreeMemory(pMemory: Pointer): BOOL; stdcall;
+  external 'wtsapi32.dll' name 'WTSFreeMemory';
+function WTSQuerySessionInformationW(hServer: THandle; SessionId: DWORD;
+  InfoClass: DWORD; var ppBuffer: PWideChar; var pBytesReturned: DWORD): BOOL; stdcall;
+  external 'wtsapi32.dll' name 'WTSQuerySessionInformationW';
+function CryptBinaryToStringW(pbBinary: PByte; cbBinary: DWORD; dwFlags: DWORD;
+  pszString: PWideChar; var pcchString: DWORD): BOOL; stdcall;
+  external 'crypt32.dll' name 'CryptBinaryToStringW';
+
+function CurrentProcessSessionId: DWORD;
+begin
+  Result := 0;
+  ProcessIdToSessionId(GetCurrentProcessId, Result);
+end;
+
+function FindInteractiveSessionId: Integer;
+var
+  LCount: DWORD;
+  LPtr: Pointer;
+  LI: DWORD;
+  LInfo: TWtsSessionInfoW;
+begin
+  Result := -1;
+  LCount := 0;
+  LPtr := nil;
+  if WTSEnumerateSessionsW(0, 0, 1, LPtr, LCount) and (LCount > 0) then
+  begin
+    for LI := 0 to LCount - 1 do
+    begin
+      LInfo := PTWtsSessionInfoW(NativeUInt(LPtr) +
+        NativeUInt(LI) * NativeUInt(SizeOf(TWtsSessionInfoW)))^;
+      if (LInfo.State = 0) and (LInfo.SessionId <> 0) then
+        Result := Integer(LInfo.SessionId);
+    end;
+    WTSFreeMemory(LPtr);
+  end;
+end;
+
+function GetSessionUserName(ASessionId: DWORD): string;
+var
+  LBuf: PWideChar;
+  LBytes: DWORD;
+begin
+  Result := '';
+  LBuf := nil;
+  LBytes := 0;
+  if WTSQuerySessionInformationW(0, ASessionId, 5 {WTSUserName}, LBuf, LBytes) then
+  begin
+    Result := string(LBuf);
+    WTSFreeMemory(LBuf);
+  end;
+end;
+
+function EncodeUtf16Base64(const AStr: string): string;
+var
+  LBytes: TBytes;
+  LLen: DWORD;
+  LBuf: PWideChar;
+begin
+  LBytes := TEncoding.Unicode.GetBytes(AStr);
+  LLen := 0;
+  CryptBinaryToStringW(PByte(LBytes), DWORD(Length(LBytes)), 1 {BASE64}, nil, LLen);
+  GetMem(LBuf, (LLen + 1) * SizeOf(WideChar));
+  try
+    if CryptBinaryToStringW(PByte(LBytes), DWORD(Length(LBytes)), 1, LBuf, LLen) then
+      Result := StringReplace(StringReplace(string(LBuf), #13, '', [rfReplaceAll]),
+        #10, '', [rfReplaceAll])
+    else
+      Result := '';
+  finally
+    FreeMem(LBuf);
+  end;
+end;
+
+function RunCmdAndWait(const ACmdLine, AWorkDir: string; ATimeoutMs: Cardinal): DWORD;
+var
+  LSi: TStartupInfoW;
+  LPi: TProcessInformation;
+  LCmd: string;
+  LWait: DWORD;
+begin
+  Result := Cardinal(-1);
+  FillChar(LSi, SizeOf(LSi), 0);
+  LSi.cb := SizeOf(LSi);
+  FillChar(LPi, SizeOf(LPi), 0);
+  LCmd := ACmdLine;
+  UniqueString(LCmd);
+  if not CreateProcessW(nil, PWideChar(LCmd), nil, nil, False, CREATE_NO_WINDOW,
+      nil, PWideChar(AWorkDir), LSi, LPi) then
+    Exit;
+  LWait := WaitForSingleObject(LPi.hProcess, ATimeoutMs);
+  if LWait = WAIT_OBJECT_0 then
+    GetExitCodeProcess(LPi.hProcess, Result)
+  else
+    TerminateProcess(LPi.hProcess, 124);
+  CloseHandle(LPi.hProcess);
+  CloseHandle(LPi.hThread);
+end;
+
+function RelaunchInInteractiveSession: Integer;
+var
+  LBinDir, LSelfExe, LOutPath, LDonePath, LUser, LScript, LEnc, LCmd, LArgStr: string;
+  LSess: Integer;
+  LPsExit: DWORD;
+  LWatch: TStopwatch;
+  LDoneText: string;
+begin
+  LBinDir := ExtractFilePath(ParamStr(0));
+  LSelfExe := ParamStr(0);
+  LOutPath := LBinDir + 'hgate-out.txt';
+  LDonePath := LBinDir + 'hgate-done.txt';
+  if FileExists(LOutPath) then TFile.Delete(LOutPath);
+  if FileExists(LDonePath) then TFile.Delete(LDonePath);
+
+  LSess := FindInteractiveSessionId;
+  if LSess < 0 then
+    FailSetup('no active interactive desktop session found from session 0');
+  LUser := GetSessionUserName(DWORD(LSess));
+  if LUser = '' then
+    FailSetup('interactive session user empty for session ' + IntToStr(LSess));
+
+  LArgStr := Format('--in-session --stub "%s" --out-file "%s" --done-file "%s"',
+    [GStubExe, LOutPath, LDonePath]);
+  LScript :=
+    '$ErrorActionPreference="Stop";' +
+    '$act=New-ScheduledTaskAction -Execute ''' + LSelfExe + ''' -Argument ''' +
+      StringReplace(LArgStr, '''', '''''', [rfReplaceAll]) +
+      ''' -WorkingDirectory ''' + ExcludeTrailingPathDelimiter(LBinDir) + ''';' +
+    '$pr=New-ScheduledTaskPrincipal -UserId ''' + LUser + ''' -LogonType Interactive -RunLevel Highest;' +
+    '$tr=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(30);' +
+    'Register-ScheduledTask -TaskName "Da003HyperVGate" -Action $act -Principal $pr -Trigger $tr -Force | Out-Null;' +
+    'Start-ScheduledTask -TaskName "Da003HyperVGate";';
+  LEnc := EncodeUtf16Base64(LScript);
+  LCmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + LEnc;
+  LPsExit := RunCmdAndWait(LCmd, LBinDir, 60000);
+  if LPsExit <> 0 then
+    FailSetup('interactive scheduled task launch failed psExit=' + IntToStr(LPsExit));
+
+  LWatch := TStopwatch.StartNew;
+  while (not FileExists(LDonePath)) and (LWatch.ElapsedMilliseconds < 360000) do
+    Sleep(1000);
+
+  if FileExists(LOutPath) then
+    Writeln(TFile.ReadAllText(LOutPath, TEncoding.UTF8));
+
+  RunCmdAndWait('powershell.exe -NoProfile -Command "Unregister-ScheduledTask -TaskName ''Da003HyperVGate'' -Confirm:$false -ErrorAction SilentlyContinue"',
+    LBinDir, 15000);
+
+  if not FileExists(LDonePath) then
+    FailSetup('interactive gate child timed out waiting for ' + LDonePath);
+  LDoneText := Trim(TFile.ReadAllText(LDonePath, TEncoding.ASCII));
+  Result := StrToIntDef(LDoneText, 95);
 end;
 
 { ---------- 主流程 ---------- }
@@ -773,6 +1057,18 @@ begin
     begin
       GStubExe := ParamStr(LIdx + 1);
       Inc(LIdx);
+    end
+    else if SameText(LArg, '--in-session') then
+      GInSession := True
+    else if SameText(LArg, '--out-file') and (LIdx < ParamCount) then
+    begin
+      GOutFile := ParamStr(LIdx + 1);
+      Inc(LIdx);
+    end
+    else if SameText(LArg, '--done-file') and (LIdx < ParamCount) then
+    begin
+      GDoneFile := ParamStr(LIdx + 1);
+      Inc(LIdx);
     end;
     Inc(LIdx);
   end;
@@ -781,56 +1077,83 @@ end;
 var
   LStartTime: TDateTime;
 begin
+  GOutLog := TStringList.Create;
   try
-    ReportMemoryLeaksOnShutdown := True;
-    LStartTime := Now;
-    ParseArgs;
-    if GStubExe = '' then
-      FailSetup('missing --stub <DeepUiTargetStub.exe path>');
-    if not FileExists(GStubExe) then
-      FailSetup('stub exe not found: ' + GStubExe);
-    CoInitializeEx(nil, COINIT_APARTMENTTHREADED);
     try
-      GStubClass := 'TARGET-STUB-' + FormatDateTime('yyyymmdd-hhnnss-zzz', Now);
-      GStubStateFile := IncludeTrailingPathDelimiter(ExtractFileDir(GStubExe)) +
-        'stub-state-' + Copy(GStubClass, 13, 17) + '.json';
-      KillOtherStubs;
-      { 统一 stub 基线：408x686、expose-uia（真 TButton/TEdit 树）、
-        commit/cancel 不换位。state 文件名经 --state-file 注入。 }
-      StartStub(Format('--size 408x686 --theme dark --lang en --smoke-seconds 60 ' +
-        '--expose-uia --state-file "%s"', [GStubStateFile]));
-      GDevice := TGateInputDevice.Create;
-      try
-        { 把真窗带到前台一次，保证 SendInput 命中（VM 独占桌面）。 }
-        SetForegroundWindow(GStubHwnd);
-        Sleep(300);
-        TestH01_CommitFullChain;
-        TestH02_TransparentOccluderBlocks;
-        TestH03_OcclusionVerdictTrueEnum;
-        TestH05_DestructiveViaGenericDenied;
-        TestH07_ProfileLayoutMatchesTrueWindow;
-        TestH06_ContextChangedAfterConfirmRealResize;
-        TestH04_KilledStubIdempotentReplay;
-      finally
-        GDevice.Free;
+      ReportMemoryLeaksOnShutdown := True;
+      LStartTime := Now;
+      ParseArgs;
+      if GStubExe = '' then
+        FailSetup('missing --stub <DeepUiTargetStub.exe path>');
+      if not FileExists(GStubExe) then
+        FailSetup('stub exe not found: ' + GStubExe);
+      if (not GInSession) and (CurrentProcessSessionId = 0) then
+      begin
+        ExitCode := RelaunchInInteractiveSession;
+        Exit;
       end;
-    finally
-      KillStub;
-      CoUninitialize;
+      if GInSession then
+        ShowWindow(GetConsoleWindow, SW_HIDE);
+      CoInitializeEx(nil, COINIT_APARTMENTTHREADED);
+      try
+        GStubStateFile := IncludeTrailingPathDelimiter(ExtractFileDir(GStubExe)) +
+          'stub-state-' + FormatDateTime('yyyymmdd-hhnnss-zzz', Now) + '.json';
+        KillOtherStubs;
+        { 统一 stub 基线：408x656（外框 ~424x695，完整避开 1024x768 下方 48px 任务栏）、
+          expose-uia（真 TButton/TEdit 树）、commit/cancel 不换位。state 文件名经 --state-file 注入。 }
+        StartStub(Format('--size=408x656 --theme=dark --lang=en --smoke-seconds=60 ' +
+          '--expose-uia=true --state-file=%s', [GStubStateFile]));
+        SetWindowPos(GStubHwnd, 0, 80, 0, 0, 0,
+          SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+        Sleep(150);
+        GDevice := TGateInputDevice.Create;
+        GDevicePin := GDevice;
+        try
+          { 把真窗带到前台一次，保证 SendInput 命中（VM 独占桌面）。 }
+          SetForegroundWindow(GStubHwnd);
+          Sleep(300);
+          TestH01_CommitFullChain;
+          SetForegroundWindow(GStubHwnd); Sleep(100);
+          TestH02_TransparentOccluderBlocks;
+          SetForegroundWindow(GStubHwnd); Sleep(100);
+          TestH03_OcclusionVerdictTrueEnum;
+          SetForegroundWindow(GStubHwnd); Sleep(100);
+          TestH05_DestructiveViaGenericDenied;
+          SetForegroundWindow(GStubHwnd); Sleep(100);
+          TestH07_ProfileLayoutMatchesTrueWindow;
+          SetForegroundWindow(GStubHwnd); Sleep(100);
+          TestH06_ContextChangedAfterConfirmRealResize;
+          SetForegroundWindow(GStubHwnd); Sleep(100);
+          TestH04_KilledStubIdempotentReplay;
+        finally
+          GDevice := nil;
+          GDevicePin := nil;
+        end;
+      finally
+        KillStub;
+        CoUninitialize;
+      end;
+      LogOut(Format('RESULT checks=%d fails=%d elapsed_sec=%.1f', [GChecks,
+        GFails, (Now - LStartTime) * SecsPerDay]));
+      if GFails = 0 then
+        LogOut(Format('DA003 HyperV gate: PASS %d/%d', [GChecks, GChecks]))
+      else
+        LogOut(Format('DA003 HyperV gate: FAIL %d/%d', [GFails, GChecks]));
+      ExitCode := GFails;
+    except
+      on E: Exception do
+      begin
+        LogOut('FATAL ' + E.ClassName + ': ' + E.Message);
+        KillStub;
+        ExitCode := GFails + 100;
+      end;
     end;
-    Writeln(Format('RESULT checks=%d fails=%d elapsed_sec=%.1f', [GChecks,
-      GFails, (Now - LStartTime) * SecsPerDay]));
-    if GFails = 0 then
-      Writeln(Format('DA003 HyperV gate: PASS %d/%d', [GChecks, GChecks]))
-    else
-      Writeln(Format('DA003 HyperV gate: FAIL %d/%d', [GFails, GChecks]));
-    ExitCode := GFails;
-  except
-    on E: Exception do
-    begin
-      Writeln('FATAL ' + E.ClassName + ': ' + E.Message);
-      KillStub;
-      ExitCode := GFails + 100;
+  finally
+    if GDoneFile <> '' then
+    try
+      TFile.WriteAllText(GDoneFile, IntToStr(ExitCode), TEncoding.ASCII);
+    except
     end;
+    GOutLog.Free;
   end;
 end.

@@ -1,0 +1,26 @@
+hvrun: acquiring VM for profile 'deepbase.desktopactor.gui.gate.v1' (owner=da003-jia)...
+hvrun: leased vm=Into-L leaseId=lease_b93a5ee15678; running isolated test...
+----- req_20261217_211056_a6a899 : ok (exit=0, 3.89s) -----
+  RELEASED
+hvrun: released leaseId=lease_b93a5ee15678 (exit=0)
+hvrun: vm=Into-L passed=True exitCode=0 duration=93.06s snapshotRestored=True exeMatchesHost=True
+      [PASS] H02 stub mouse_click_count unchanged
+    H03 occlusion verdict on real enumeration
+      [PASS] H03 DefaultEnvCapture found real stub window ()
+      [PASS] H03 opaque occluder over window -> gvWindowOccluded
+      [PASS] H03 no overlay -> gvOk (clean real window)
+    H05 destructive control via generic entry denied
+      [PASS] H05 destructive generic entry -> gvHumanConfirmRequired, 0 clicks (destructive control requires explicit destructive-action API (none bound))
+    H07 profile expected_rect matches true window layout
+      [PASS] H07 control btnCommit found
+      [PASS] H07 layout drift within tolerance 6px ()
+      [PASS] H07 located point from real UIA: (220,655)
+    H06 real resize between confirm and dispatch
+      [PASS] H06 verdict gvContextChangedAfterConfirm, 0 clicks (context changed after confirm)
+    H04 killed stub replay kept idempotent
+      [PASS] H04 first commit gvOk ()
+      [PASS] H04 replay after kill blocked: gvWindowNotFound (window not found)
+    RESULT checks=18 fails=0 elapsed_sec=13.7
+    DA003 HyperV gate: PASS 18/18
+    
+    

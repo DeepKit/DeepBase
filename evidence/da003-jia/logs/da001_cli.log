@@ -1,0 +1,100 @@
+>> TestN28_RiskLitmusMatrix
+PASS N28a WriteText on read control denied as risk mismatch (risk level mismatch: control is read)
+PASS N28b ReadOnlyClick on commit control denied (risk level mismatch: control is commit)
+PASS N28c generic entry on destructive control denied (destructive control requires explicit destructive-action API (none bound))
+PASS N28d generic entry derives write risk from control spec ()
+>> TestN29_CleanupStaleArtifacts
+PASS N29a two generations cached before cleanup
+PASS N29b superseded generation removed, latest kept (removed=1)
+PASS N29c latest generation still loadable after cleanup ()
+>> TestPositives
+PASS POS read click dispatched
+PASS POS write text dispatched
+PASS POS commit click after confirm dispatched
+>> TestN01_WriteDeniedWhenGuardFails
+PASS N01 write denied when guard ROI fails (no text entered)
+>> TestN02_CommitWithoutConfirm
+PASS N02 commit denied without human confirm (verdict=gvHumanConfirmRequired)
+>> TestN03_ScopedTokenMismatch
+PASS N03 scoped token scope mismatch denied (grant scope hash mismatch)
+PASS N03+ scoped token valid grants commit click
+>> TestN04_ExpiredNewGenerationDoesNotPolluteCurrent
+PASS N04 expired generation rejected (manifest expired)
+PASS N04 current generation intact after expired install
+>> TestN05_RevokedGenerationWatermark
+PASS N05 revoked generation watermark blocks load (profile generation revoked)
+PASS N05 old generation reinstall still blocked (generation already installed (immutable) da001.test#1: [FireDAC][Phys][SQLite] ERROR: UNIQUE constraint failed: gui_profiles_cache.slot_key, gui_profiles_cache.generation)
+>> TestN06_UnknownSigningKey
+PASS N06 unknown signing key rejected (manifest verification failed: signing_key_id "unknown-key-id" not in trusted keyset)
+>> TestN07_CorruptSignature
+PASS N07 corrupt signature rejected (manifest verification failed: Signature verification failed: Signature verification failed: $C000A000)
+>> TestN08_09_EnvDrift
+PASS N08 DPI drift denied (window size or dpi mismatch)
+PASS N09 process mismatch denied (process mismatch: evil.exe)
+>> TestN10_ExpectedLabelsMismatch
+PASS N10 expected-labels mismatch denied (verdict=gvAnchorMismatch)
+>> TestN11_ColorMatch
+PASS N11 color spec parses
+PASS N11 color match on mismatched buffer -> not found
+PASS N11 malformed multi-color spec rejected
+PASS N11+ color match on matching buffer -> found
+>> TestN12_TemplateGuardMissing
+PASS N12 missing template denied (verdict=gvAnchorMismatch)
+>> TestN13_TemplateBytesTampered
+PASS N13 tampered template bytes denied (verdict=gvAnchorMismatch)
+>> TestN14_CalibratorEqualsApproverRejected
+PASS N14 calibrator_id = approver_id install rejected (verdict=gvTrustTierRejected, msg=calibrator_id equals approver_id)
+>> TestN15_DbCheckRejectsEqualCalibratorApprover
+PASS N15 DB CHECK rejects calibrator_id = approver_id
+>> TestN16_UncertainResolveAbortedAllowsRetry
+PASS N16a device failure leaves commit uncertain (verdict=gvCommitUncertain, state=uncertain)
+PASS N16b aborted resolve clears livelock, same action_id retry allowed (verdict=gvOk)
+>> TestN17_TamperedExpandedColumn
+PASS N17 setup install ok
+PASS N17 tampered expanded column rejected: gvSignatureInvalid (sql/profile field mismatch)
+>> TestN18_ZipSlipTemplatePath
+PASS N18 zip-slip template name rejected: gvSignatureInvalid (zip-slip rejected entry: ../evil.png)
+PASS N18 no file escaped the pack directory
+>> TestN19_LocalDevTierRejected
+PASS N19 local_dev tier rejected in production build: gvTrustTierRejected (local_dev profile refused in production build)
+>> TestN20_ClockRollbackOnLoad
+PASS N20 setup install ok
+PASS N20 load with clock moved backwards 2d rejected: gvClockRollbackDetected
+PASS N20 load at real now still ok (state not poisoned)
+>> TestN21_RevokedSigningKey
+PASS N21 setup install ok
+PASS N21 load after signing-key revoke denied: gvKeyRevoked
+PASS N21 gen2 install with revoked key denied: gvKeyRevoked
+>> TestN22_WatermarkRollback
+PASS N22 setup consumer loaded gen2 (watermark=2)
+PASS N22 setup attacker old-gen pack itself is valid
+PASS N22 consumer watermark blocks replaced old generation: gvGenerationRollback (generation below accepted watermark)
+>> TestN22b_SameGenerationReplacement
+PASS N22b setup gen1(A) install ok
+PASS N22b same-generation different-content reinstall blocked: gvGenerationRollback
+PASS N22b active profile remains original gen1(A) content
+>> TestN23_OccludingOverlayBlocksClick
+PASS N23 solid layered overlay above target blocks click
+PASS N23 D3 transparent click-through overlay blocks: gvWindowOccluded
+PASS N23 cloaked ghost overlay does not block click: gvOk
+>> TestN24_EdgeZnccAmbiguityTriad
+PASS N24a inverted template -> ezNotFound, score=-1
+PASS N24b flat template -> ezFlat, score=0
+PASS N24c two identical icons -> ezAmbiguous (top2 margin <= 0.08), second=0.90768288461479
+PASS N24 setup install with edge.png ok: gvOk
+PASS N24 setup bundle loads, icon1 control present
+PASS N24d two-icon snapshot -> gvAnchorAmbiguous: gvAnchorAmbiguous (edge zncc ambiguous (top-2 margin too small))
+>> TestN25_EnvDriftAfterConfirm
+PASS N25 env drift after confirm blocks commit click: gvContextChangedAfterConfirm
+>> TestN26_CommitRetryAndDuplicate
+PASS N26a occluded commit blocked before lock creation: gvWindowOccluded
+PASS N26a same action_id retry succeeds (no lock collision): gvOk
+PASS N26b pre-seeded in-flight commit lock
+PASS N26b duplicate commit blocked, no extra click: gvCommitDuplicateBlocked
+>> TestN27_CircuitBreakerMatrix
+PASS N27a first guard-corrupted failure recorded, no input: gvGuardRoiCorrupted
+PASS N27a circuit open on second call: gvCircuitOpen
+PASS N27c ResetCircuit unblocks, write proceeds: gvOk
+PASS N27b gvWindowOccluded x5 without circuit trip
+PASS N27b click proceeds after 5 occlusions: gvOk
+RESULT: 69 passed, 0 failed

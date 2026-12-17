@@ -561,6 +561,16 @@ Test-PackageSourceDependencies 'DeepBaseBrowser.dpk' @($PackageSourceEntries['De
     '\bDeepBase\.LLM'
 ) @() 'BrowserNoLlmSourceDependency' 'Error'
 
+# Actor must never require Browser in the .dpk requires clause; keep Browser -> Actor one-way.
+$ActorRequires = [regex]::Matches($ActorDpkText, '(?im)^\s*requires\s+([^;]+);') |
+    ForEach-Object { $_.Groups[1].Value }
+foreach ($RequireLine in $ActorRequires) {
+    if ($RequireLine -match '\bDeepBaseBrowser\b') {
+        Add-Violation 'Error' 'DesktopActorNoBrowserPackageRequirement' 'DeepBaseDesktopActor.dpk' `
+            'must not require DeepBaseBrowser; dependency must be one-way Browser -> Actor'
+    }
+}
+
 Test-FireDacOutsidePersistence
 
 $ReportDir = Split-Path -Parent $ReportPath
