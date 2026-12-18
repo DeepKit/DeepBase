@@ -142,6 +142,8 @@ contains
   DeepBase.VCL.HB.Timeline in 'VCL\DeepBase.VCL.HB.Timeline.pas',
   DeepBase.VCL.HB.GuidedFlow in 'VCL\DeepBase.VCL.HB.GuidedFlow.pas',
   DeepBase.VCL.HB.MorphShell in 'VCL\DeepBase.VCL.HB.MorphShell.pas',
+  DeepBase.VCL.HB.ReconcileBinder in 'VCL\DeepBase.VCL.HB.ReconcileBinder.pas',
+  DeepBase.VCL.HB.IcsWidgets in 'VCL\DeepBase.VCL.HB.IcsWidgets.pas',
   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
 
 end.

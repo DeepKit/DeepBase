@@ -16,7 +16,8 @@ uses
   System.Classes,
   System.Math,
   System.DateUtils,
-  System.Generics.Collections;
+  System.Generics.Collections,
+  DeepBase.EHAI.Types;
 
 type
   /// <summary>
@@ -88,12 +89,14 @@ type
     ['{8E1A3C45-6B7D-4F8A-9012-3C4D5E6F7A8B}']
     function GetContextRef: string;
     function GetCreatedAt: TDateTime;
+    function GetCreatedAtUtc: TEhaiUtc;
     function GetKeys: TArray<THbScopeKey>;
     function GetCount: Integer;
     function ContainsKey(const AKey: THbScopeKey): Boolean;
 
     property ContextRef: string read GetContextRef;
     property CreatedAt: TDateTime read GetCreatedAt;
+    property CreatedAtUtc: TEhaiUtc read GetCreatedAtUtc;
     property Keys: TArray<THbScopeKey> read GetKeys;
     property Count: Integer read GetCount;
   end;
@@ -104,15 +107,18 @@ type
   THbExecutionScopeSnapshot = class(TInterfacedObject, IHbExecutionScopeSnapshot)
   private
     FContextRef: string;
-    FCreatedAt: TDateTime;
+    FCreatedAtUtc: TEhaiUtc;
     FKeys: TArray<THbScopeKey>;
     FKeySet: TDictionary<string, Boolean>;
   public
-    constructor Create(const AContextRef: string; const AKeys: TArray<THbScopeKey>);
+    constructor Create(const AContextRef: string; const AKeys: TArray<THbScopeKey>); overload;
+    constructor Create(const AContextRef: string; const AKeys: TArray<THbScopeKey>;
+      const ACreatedAtUtc: TEhaiUtc); overload;
     destructor Destroy; override;
 
     function GetContextRef: string;
     function GetCreatedAt: TDateTime;
+    function GetCreatedAtUtc: TEhaiUtc;
     function GetKeys: TArray<THbScopeKey>;
     function GetCount: Integer;
     function ContainsKey(const AKey: THbScopeKey): Boolean;
@@ -127,6 +133,7 @@ type
     Message: string;
     UndoRef: string;
     Timestamp: TDateTime;
+    TimestampUtc: TEhaiUtc;
     ProcessedCount: Integer;
     TotalCount: Integer;
   end;
@@ -187,10 +194,16 @@ type
     function GetCheckedKeys: TArray<THbScopeKey>;
 
     // Execution Scope Snapshot & Receipts
-    function CreateExecutionSnapshot(const AContextRef: string): IHbExecutionScopeSnapshot;
+    function CreateExecutionSnapshot(const AContextRef: string): IHbExecutionScopeSnapshot; overload;
+    function CreateExecutionSnapshot(const AContextRef: string;
+      const ACreatedAtUtc: TEhaiUtc): IHbExecutionScopeSnapshot; overload;
     function CreateReceipt(const ASnapshot: IHbExecutionScopeSnapshot;
       AStatus: THbExecutionReceiptStatus; const AMessage: string;
-      const AUndoRef: string = ''): THbExecutionReceipt;
+      const AUndoRef: string = ''): THbExecutionReceipt; overload;
+    function CreateReceipt(const ASnapshot: IHbExecutionScopeSnapshot;
+      AStatus: THbExecutionReceiptStatus; const AMessage: string;
+      AActualProcessedCount: Integer; const ATimestampUtc: TEhaiUtc;
+      const AUndoRef: string = ''): THbExecutionReceipt; overload;
 
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
@@ -250,12 +263,18 @@ end;
 
 constructor THbExecutionScopeSnapshot.Create(const AContextRef: string;
   const AKeys: TArray<THbScopeKey>);
+begin
+  Create(AContextRef, AKeys, TEhaiUtc.Unset);
+end;
+
+constructor THbExecutionScopeSnapshot.Create(const AContextRef: string;
+  const AKeys: TArray<THbScopeKey>; const ACreatedAtUtc: TEhaiUtc);
 var
   K: THbScopeKey;
 begin
   inherited Create;
   FContextRef := AContextRef;
-  FCreatedAt := Now;
+  FCreatedAtUtc := ACreatedAtUtc;
   FKeys := Copy(AKeys); // Defensive immutable copy
   FKeySet := TDictionary<string, Boolean>.Create;
   for K in FKeys do
@@ -275,7 +294,12 @@ end;
 
 function THbExecutionScopeSnapshot.GetCreatedAt: TDateTime;
 begin
-  Result := FCreatedAt;
+  Result := FCreatedAtUtc.ToUtcDateTime;
+end;
+
+function THbExecutionScopeSnapshot.GetCreatedAtUtc: TEhaiUtc;
+begin
+  Result := FCreatedAtUtc;
 end;
 
 function THbExecutionScopeSnapshot.GetKeys: TArray<THbScopeKey>;
@@ -546,35 +570,54 @@ end;
 
 function THbSelectionManager.CreateExecutionSnapshot(const AContextRef: string): IHbExecutionScopeSnapshot;
 begin
-  Result := THbExecutionScopeSnapshot.Create(AContextRef, GetCheckedKeys);
+  Result := CreateExecutionSnapshot(AContextRef, TEhaiUtc.Unset);
+end;
+
+function THbSelectionManager.CreateExecutionSnapshot(const AContextRef: string;
+  const ACreatedAtUtc: TEhaiUtc): IHbExecutionScopeSnapshot;
+begin
+  Result := THbExecutionScopeSnapshot.Create(AContextRef, GetCheckedKeys, ACreatedAtUtc);
 end;
 
 function THbSelectionManager.CreateReceipt(const ASnapshot: IHbExecutionScopeSnapshot;
   AStatus: THbExecutionReceiptStatus; const AMessage: string;
   const AUndoRef: string): THbExecutionReceipt;
+var
+  LProcessed: Integer;
 begin
-  Result.SnapshotContextRef := '';
-  if Assigned(ASnapshot) then
-    Result.SnapshotContextRef := ASnapshot.ContextRef;
-  Result.Status := AStatus;
-  Result.Message := AMessage;
-  Result.UndoRef := AUndoRef;
-  Result.Timestamp := Now;
+  if AStatus = ersPartialSuccess then
+    raise EArgumentException.Create(
+      'THbSelectionManager.CreateReceipt(ersPartialSuccess) requires explicit AActualProcessedCount.');
+  if Assigned(ASnapshot) and (AStatus = ersSuccess) then
+    LProcessed := ASnapshot.Count
+  else
+    LProcessed := 0;
+  Result := CreateReceipt(ASnapshot, AStatus, AMessage, LProcessed, TEhaiUtc.Unset, AUndoRef);
+end;
+
+function THbSelectionManager.CreateReceipt(const ASnapshot: IHbExecutionScopeSnapshot;
+  AStatus: THbExecutionReceiptStatus; const AMessage: string;
+  AActualProcessedCount: Integer; const ATimestampUtc: TEhaiUtc;
+  const AUndoRef: string): THbExecutionReceipt;
+begin
+  Result := Default(THbExecutionReceipt);
   if Assigned(ASnapshot) then
   begin
+    Result.SnapshotContextRef := ASnapshot.ContextRef;
     Result.TotalCount := ASnapshot.Count;
-    if AStatus = ersSuccess then
-      Result.ProcessedCount := ASnapshot.Count
-    else if AStatus = ersNotExecuted then
-      Result.ProcessedCount := 0
-    else
-      Result.ProcessedCount := ASnapshot.Count div 2; // Partial or caller-adjusted
+    Result.ProcessedCount := EnsureRange(AActualProcessedCount, 0, ASnapshot.Count);
   end
   else
   begin
+    Result.SnapshotContextRef := '';
     Result.TotalCount := 0;
     Result.ProcessedCount := 0;
   end;
+  Result.Status := AStatus;
+  Result.Message := AMessage;
+  Result.UndoRef := AUndoRef;
+  Result.TimestampUtc := ATimestampUtc;
+  Result.Timestamp := ATimestampUtc.ToUtcDateTime;
 end;
 
 end.

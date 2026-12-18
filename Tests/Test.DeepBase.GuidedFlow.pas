@@ -65,13 +65,13 @@ type
     FLastCompletedFeature: string;
     FLastCompletedJson: string;
     FOpenSurfaceCalls: Integer;
-    FLastOpenSurfaceLevel: TFeatureMasteryLevel;
+    FLastOpenSurfaceCompleted: Boolean;
     FRegenerateCalls: Integer;
     FLastFreeInputText: string;
 
     procedure HandleFlowAction(Sender: TObject; const AFeatureID, AActionID, APayloadJson: string);
     procedure HandleFlowCompleted(Sender: TObject; const AFeatureID, AResultJson: string);
-    procedure HandleOpenTargetSurface(Sender: TObject; const AFeatureID: string; ALevel: TFeatureMasteryLevel);
+    procedure HandleOpenTargetSurface(Sender: TObject; const AFeatureID: string; AGuideCompleted: Boolean);
     procedure HandleRegenerateRequested(Sender: TObject; const AFeatureID, ANodeID: string; var Handled: Boolean);
     procedure HandleFreeInputSubmit(Sender: TObject; const AFeatureID, ANodeID, AInputText: string; var Handled: Boolean);
 
@@ -115,10 +115,10 @@ begin
 end;
 
 procedure TTestDeepBaseGuidedFlow.HandleOpenTargetSurface(Sender: TObject;
-  const AFeatureID: string; ALevel: TFeatureMasteryLevel);
+  const AFeatureID: string; AGuideCompleted: Boolean);
 begin
   Inc(FOpenSurfaceCalls);
-  FLastOpenSurfaceLevel := ALevel;
+  FLastOpenSurfaceCompleted := AGuideCompleted;
 end;
 
 procedure TTestDeepBaseGuidedFlow.HandleRegenerateRequested(Sender: TObject;
@@ -265,7 +265,7 @@ begin
   FLastCompletedFeature := '';
   FLastCompletedJson := '';
   FOpenSurfaceCalls := 0;
-  FLastOpenSurfaceLevel := fmlNew;
+  FLastOpenSurfaceCompleted := False;
   FRegenerateCalls := 0;
   FLastFreeInputText := '';
 
@@ -337,7 +337,7 @@ begin
   // Second OpenFeature at L1 must penetrate directly to OnOpenTargetSurface
   FFlow.OpenFeature('feat.workbench_setup');
   Assert.AreEqual(1, FOpenSurfaceCalls);
-  Assert.AreEqual(Ord(fmlBeginner), Ord(FLastOpenSurfaceLevel));
+  Assert.IsTrue(FLastOpenSurfaceCompleted);
   Assert.IsFalse(FFlow.HasActiveFlow);
 
   // ReplayGuide forces interactive waterfall+0..9 guide again

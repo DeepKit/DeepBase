@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   DeepBase.HB.MorphShell.Types - Four-Morph Companion Shell Contracts
 
   Description: Domain-agnostic state model, 96-DPI DIP geometry defaults,
@@ -17,7 +17,8 @@ uses
   System.Math,
   System.Generics.Collections,
   DeepBase.Interfaces,
-  DeepBase.Config;
+  DeepBase.Config,
+  DeepBase.HB.Theme.Types;
 
 const
   C_MORPH_SHELL_CONFIG_CATEGORY = 'MorphShell';
@@ -25,20 +26,22 @@ const
   C_MORPH_SHELL_DEFAULT_MAX_HISTORY = 16;
 
 type
-  THbMorphMode = (
-    mmHorizontalBar,
-    mmVerticalBar,
-    mmCompactBar,
-    mmCapsule
-  );
+  THbMorphMode = DeepBase.HB.Theme.Types.THbMorphMode;
+  THbMorphSignalState = DeepBase.HB.Theme.Types.THbMorphSignalState;
 
-  THbMorphSignalState = (
-    msCalm,
-    msActiveTimer,
-    msGentleHint,
-    msAlert,
-    msSuccess
-  );
+const
+  mmHorizontalBar = DeepBase.HB.Theme.Types.mmHorizontalBar;
+  mmVerticalBar = DeepBase.HB.Theme.Types.mmVerticalBar;
+  mmCompactBar = DeepBase.HB.Theme.Types.mmCompactBar;
+  mmCapsule = DeepBase.HB.Theme.Types.mmCapsule;
+
+  msCalm = DeepBase.HB.Theme.Types.msCalm;
+  msActiveTimer = DeepBase.HB.Theme.Types.msActiveTimer;
+  msGentleHint = DeepBase.HB.Theme.Types.msGentleHint;
+  msAlert = DeepBase.HB.Theme.Types.msAlert;
+  msSuccess = DeepBase.HB.Theme.Types.msSuccess;
+
+type
 
   /// <summary>
   /// Logical 96-DPI DIP placement and dimensions for a single morph mode.

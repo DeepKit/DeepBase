@@ -37,6 +37,45 @@ type
   );
 
   /// <summary>
+  /// Orthogonal request lifecycle distinguishing in-flight loading and explicit user
+  /// cancellation from structural empty or verified-empty states.
+  /// </summary>
+  THbRequestLifecycle = (
+    hrlIdle,
+    hrlLoading,
+    hrlRefreshingWithStale,
+    hrlSucceeded,
+    hrlCancelled,
+    hrlFailed
+  );
+
+  /// <summary>
+  /// Structured transport / provider failure classification.
+  /// </summary>
+  THbFailureKind = (
+    hfkNone,
+    hfkOffline,
+    hfkTimeout,
+    hfkAuthExpired,
+    hfkQuotaOrRateLimit,
+    hfkUnsupported,
+    hfkEngineError
+  );
+
+  /// <summary>
+  /// Detailed failure envelope carried orthogonally by THbDataState.
+  /// </summary>
+  THbFailureDetail = record
+    Kind: THbFailureKind;
+    DiagnosticCode: string;
+    UserMessage: string;
+    Retryable: Boolean;
+    class function None: THbFailureDetail; static;
+    class function Create(AKind: THbFailureKind; const ADiagnosticCode,
+      AUserMessage: string; ARetryable: Boolean = True): THbFailureDetail; static;
+  end;
+
+  /// <summary>
   /// Qualification category for counts (exact, estimated, bounded, unknown).
   /// </summary>
   THbCountQualification = (
@@ -69,6 +108,8 @@ type
   /// </summary>
   THbDataState = record
     Kind: THbDataStateKind;
+    Lifecycle: THbRequestLifecycle;
+    Failure: THbFailureDetail;
     QualifiedCount: THbQualifiedCount;
     SourceRef: string;
     Version: string;
@@ -81,6 +122,11 @@ type
     ActionCommandId: string;
 
     class function CreateUnloaded(const ASourceRef: string = ''): THbDataState; static;
+    class function CreateCancelled(const ASourceRef: string = ''): THbDataState; overload; static;
+    class function CreateCancelled(const ASourceRef: string;
+      const AStaleCount: THbQualifiedCount;
+      const AReason: string = ''): THbDataState; overload; static;
+    class function CreateCancelled(const ASourceRef, AReason: string): THbDataState; overload; static;
     class function CreateEmptyRecords(const ASourceRef: string = ''): THbDataState; overload; static;
     class function CreateEmptyRecords(const ASourceRef: string;
       const ACount: THbQualifiedCount): THbDataState; overload; static;
@@ -94,6 +140,8 @@ type
     class function CreateHasData(const ACount: THbQualifiedCount;
       const ASourceRef: string = ''): THbDataState; static;
 
+    function WithLifecycle(ALifecycle: THbRequestLifecycle): THbDataState;
+    function WithFailure(const AFailure: THbFailureDetail): THbDataState;
     procedure Validate;
     function IsEmptyOrError: Boolean;
     function StatusSummary: string;
@@ -149,12 +197,32 @@ begin
   end;
 end;
 
+{ THbFailureDetail }
+
+class function THbFailureDetail.None: THbFailureDetail;
+begin
+  Result := Default(THbFailureDetail);
+  Result.Kind := hfkNone;
+end;
+
+class function THbFailureDetail.Create(AKind: THbFailureKind;
+  const ADiagnosticCode, AUserMessage: string;
+  ARetryable: Boolean): THbFailureDetail;
+begin
+  Result.Kind := AKind;
+  Result.DiagnosticCode := ADiagnosticCode;
+  Result.UserMessage := AUserMessage;
+  Result.Retryable := ARetryable;
+end;
+
 { THbDataState }
 
 class function THbDataState.CreateUnloaded(const ASourceRef: string): THbDataState;
 begin
   Result := Default(THbDataState);
   Result.Kind := dskUnloaded;
+  Result.Lifecycle := hrlIdle;
+  Result.Failure := THbFailureDetail.None;
   Result.QualifiedCount := THbQualifiedCount.Unknown;
   Result.SourceRef := ASourceRef;
   Result.Title := '未加载数据';
@@ -162,6 +230,42 @@ begin
   Result.ActionCaption := '立即加载';
   Result.ActionCommandId := 'cmd.data.load';
   Result.Validate;
+end;
+
+class function THbDataState.CreateCancelled(const ASourceRef: string): THbDataState;
+begin
+  Result := CreateCancelled(ASourceRef, THbQualifiedCount.Unknown, '');
+end;
+
+class function THbDataState.CreateCancelled(const ASourceRef: string;
+  const AStaleCount: THbQualifiedCount; const AReason: string): THbDataState;
+begin
+  Result := Default(THbDataState);
+  Result.Kind := dskUnknown;
+  Result.Lifecycle := hrlCancelled;
+  Result.Failure := THbFailureDetail.None;
+  if AStaleCount.HasCount then
+  begin
+    Result.QualifiedCount := AStaleCount;
+    Result.IsStale := True;
+  end
+  else
+    Result.QualifiedCount := THbQualifiedCount.Unknown;
+  Result.SourceRef := ASourceRef;
+  Result.Title := '已取消加载';
+  if Trim(AReason) <> '' then
+    Result.Hint := AReason
+  else
+    Result.Hint := '用户或新请求已取消本次读取，非已核验为空';
+  Result.ActionCaption := '重新加载';
+  Result.ActionCommandId := 'cmd.data.retry';
+  Result.Validate;
+end;
+
+class function THbDataState.CreateCancelled(const ASourceRef,
+  AReason: string): THbDataState;
+begin
+  Result := CreateCancelled(ASourceRef, THbQualifiedCount.Unknown, AReason);
 end;
 
 class function THbDataState.CreateEmptyRecords(const ASourceRef: string): THbDataState;
@@ -174,6 +278,8 @@ class function THbDataState.CreateEmptyRecords(const ASourceRef: string;
 begin
   Result := Default(THbDataState);
   Result.Kind := dskEmptyRecords;
+  Result.Lifecycle := hrlSucceeded;
+  Result.Failure := THbFailureDetail.None;
   if ACount.HasCount then
     Result.QualifiedCount := ACount
   else
@@ -190,6 +296,8 @@ class function THbDataState.CreateUnsupportedSource(const ASourceRef, AReason: s
 begin
   Result := Default(THbDataState);
   Result.Kind := dskUnsupportedSource;
+  Result.Lifecycle := hrlFailed;
+  Result.Failure := THbFailureDetail.Create(hfkUnsupported, 'unsupported_source', AReason, False);
   Result.QualifiedCount := THbQualifiedCount.Unknown;
   Result.SourceRef := ASourceRef;
   Result.ErrorReason := AReason;
@@ -210,6 +318,8 @@ class function THbDataState.CreateFetchFailed(const ASourceRef, AReason: string;
 begin
   Result := Default(THbDataState);
   Result.Kind := dskFetchFailed;
+  Result.Lifecycle := hrlFailed;
+  Result.Failure := THbFailureDetail.Create(hfkEngineError, 'fetch_failed', AReason, True);
   Result.QualifiedCount := AStaleCount;
   Result.IsStale := AIsStale;
   Result.SourceRef := ASourceRef;
@@ -225,6 +335,8 @@ class function THbDataState.CreateVerifiedEmpty(const ASourceRef, ABasis: string
 begin
   Result := Default(THbDataState);
   Result.Kind := dskVerifiedEmpty;
+  Result.Lifecycle := hrlSucceeded;
+  Result.Failure := THbFailureDetail.None;
   Result.QualifiedCount := THbQualifiedCount.Exact(0);
   Result.SourceRef := ASourceRef;
   Result.VerifiedEmptyBasis := ABasis;
@@ -239,6 +351,8 @@ class function THbDataState.CreateUnknown(const ASourceRef: string): THbDataStat
 begin
   Result := Default(THbDataState);
   Result.Kind := dskUnknown;
+  Result.Lifecycle := hrlIdle;
+  Result.Failure := THbFailureDetail.None;
   Result.QualifiedCount := THbQualifiedCount.Unknown;
   Result.SourceRef := ASourceRef;
   Result.Title := '状态未知';
@@ -253,10 +367,28 @@ class function THbDataState.CreateHasData(const ACount: THbQualifiedCount;
 begin
   Result := Default(THbDataState);
   Result.Kind := dskHasData;
+  Result.Lifecycle := hrlSucceeded;
+  Result.Failure := THbFailureDetail.None;
   Result.QualifiedCount := ACount;
   Result.SourceRef := ASourceRef;
   Result.Title := '数据就绪';
   Result.Hint := Format('当前已包含 %s 条记录', [ACount.FormatDisplay]);
+  Result.Validate;
+end;
+
+function THbDataState.WithLifecycle(ALifecycle: THbRequestLifecycle): THbDataState;
+begin
+  Result := Self;
+  Result.Lifecycle := ALifecycle;
+  Result.Validate;
+end;
+
+function THbDataState.WithFailure(const AFailure: THbFailureDetail): THbDataState;
+begin
+  Result := Self;
+  Result.Failure := AFailure;
+  if AFailure.Kind <> hfkNone then
+    Result.Lifecycle := hrlFailed;
   Result.Validate;
 end;
 
@@ -296,6 +428,13 @@ begin
   begin
     raise EHbInvalidDataStateException.Create(
       'HasData cannot carry count 0; use EmptyRecords or VerifiedEmpty instead.');
+  end;
+
+  // Rule 6: Cancelled or Failed or Idle/Loading lifecycle must never impersonate VerifiedEmpty
+  if (Kind = dskVerifiedEmpty) and (Lifecycle <> hrlSucceeded) then
+  begin
+    raise EHbInvalidDataStateException.Create(
+      'VerifiedEmpty requires hrlSucceeded lifecycle; cancelled/loading/failed cannot impersonate verified empty.');
   end;
 end;
 

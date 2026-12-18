@@ -26,7 +26,6 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  DeepBase.HB.Core,
   DeepBase.EHAI.Types;
 
 type
@@ -115,6 +114,7 @@ type
     Key: Integer;             // 0..9
     Text: string;             // Option title/summary
     Description: string;      // Optional secondary details
+    ConsequenceHint: string;  // Concrete outcome tradeoff preview
     Kind: THbChoiceKind;      // Option kind
     IsRecommended: Boolean;   // True for key 1 (Recommended, not "Best")
     Enabled: Boolean;
@@ -128,7 +128,9 @@ type
       AEnabled: Boolean = True; APayload: NativeInt = 0;
       AIsSelected: Boolean = False;
       AOverrideKind: TEhaiOverrideKind = eokNone;
-      ASource: TEhaiSource = esHuman): THbChoiceItem; static;
+      ASource: TEhaiSource = esHuman;
+      const AConsequenceHint: string = ''): THbChoiceItem; static;
+    function FormatDisplaySubText: string;
   end;
 
   /// <summary>
@@ -139,6 +141,7 @@ type
     Key: Integer;                // 0..9 (or -1 for multi-selection)
     SelectedKeys: TArray<Integer>; // Selected keys for multi-choice
     Text: string;               // Option title or entered text
+    ConsequenceHint: string;    // Consequence preview carried from choice item
     Payload: NativeInt;         // Application domain context handle
     InputSource: THbChoiceInputSource;
     /// <summary>
@@ -197,6 +200,11 @@ function GetDefaultChoiceKind(AKey: Integer): THbChoiceKind;
 function ChoiceKindToActionKind(AKind: THbChoiceKind): THbChoiceActionKind;
 function ActionKindToChoiceKind(AKind: THbChoiceActionKind): THbChoiceKind;
 function GetDefaultKeyLabel(AKey: Integer): string;
+function HbChoiceActionToEhai(const AAction: THbChoiceAction;
+  AProfile: TEhaiInvolvementProfile; const AContext: TEhaiContextBinding): TEhaiInteractionAction; overload;
+function HbChoiceActionToEhai(const AAction: THbChoiceAction;
+  AProfile: TEhaiInvolvementProfile; const AContext: TEhaiContextBinding;
+  const ATimestampUtc: TEhaiUtc): TEhaiInteractionAction; overload;
 
 implementation
 
@@ -205,11 +213,12 @@ implementation
 class function THbChoiceItem.Create(AKey: Integer; const AText, ADesc: string;
   AIsRecommended, AEnabled: Boolean; APayload: NativeInt;
   AIsSelected: Boolean; AOverrideKind: TEhaiOverrideKind;
-  ASource: TEhaiSource): THbChoiceItem;
+  ASource: TEhaiSource; const AConsequenceHint: string): THbChoiceItem;
 begin
   Result.Key := AKey;
   Result.Text := AText;
   Result.Description := ADesc;
+  Result.ConsequenceHint := AConsequenceHint;
   Result.Kind := GetDefaultChoiceKind(AKey);
   Result.IsRecommended := AIsRecommended;
   Result.Enabled := AEnabled;
@@ -218,6 +227,18 @@ begin
   Result.IsSelected := AIsSelected;
   Result.OverrideKind := AOverrideKind;
   Result.Source := ASource;
+end;
+
+function THbChoiceItem.FormatDisplaySubText: string;
+begin
+  Result := Description;
+  if ConsequenceHint <> '' then
+  begin
+    if Result <> '' then
+      Result := Result + ' · 后果: ' + ConsequenceHint
+    else
+      Result := '后果: ' + ConsequenceHint;
+  end;
 end;
 
 { THbChoiceAction }
@@ -239,6 +260,7 @@ begin
   SetLength(Result.SelectedKeys, 1);
   Result.SelectedKeys[0] := AKey;
   Result.Text := AText;
+  Result.ConsequenceHint := '';
   Result.Payload := APayload;
   Result.InputSource := ASource;
   Result.OverrideKind := AOverrideKind;
@@ -260,6 +282,7 @@ begin
   for I := 0 to High(ASelectedKeys) do
     Result.SelectedKeys[I] := ASelectedKeys[I];
   Result.Text := '';
+  Result.ConsequenceHint := '';
   Result.Payload := APayload;
   Result.InputSource := ASource;
   Result.OverrideKind := eokNone;
@@ -357,6 +380,41 @@ begin
   else
     Result := '';
   end;
+end;
+
+function HbChoiceActionToEhai(const AAction: THbChoiceAction;
+  AProfile: TEhaiInvolvementProfile;
+  const AContext: TEhaiContextBinding): TEhaiInteractionAction;
+begin
+  Result := HbChoiceActionToEhai(AAction, AProfile, AContext, TEhaiUtc.Unset);
+end;
+
+function HbChoiceActionToEhai(const AAction: THbChoiceAction;
+  AProfile: TEhaiInvolvementProfile; const AContext: TEhaiContextBinding;
+  const ATimestampUtc: TEhaiUtc): TEhaiInteractionAction;
+begin
+  case AAction.Kind of
+    cakCandidate:
+      if (Length(AAction.SelectedKeys) > 1) or (AAction.Key < 0) then
+        Result := TEhaiInteractionAction.CreateMultiCandidate(
+          AAction.SelectedKeys, AProfile, AContext, AAction.Payload, AAction.Source)
+      else
+        Result := TEhaiInteractionAction.CreateCandidate(
+          AAction.Key, AAction.Text, AProfile, AContext, AAction.Payload, AAction.Source);
+    cakRegenerate:
+      Result := TEhaiInteractionAction.CreateRegenerate(
+        AProfile, AContext, AAction.Payload, AAction.Source);
+    cakFreeInput:
+      Result := TEhaiInteractionAction.CreateOverride(
+        AAction.OverrideKind, AAction.Text, AProfile, AContext, AAction.Payload, AAction.Source);
+    cakBack:
+      Result := TEhaiInteractionAction.CreateExit(
+        AProfile, AContext, AAction.Payload, AAction.Source);
+  else
+    Result := TEhaiInteractionAction.CreateExit(
+      AProfile, AContext, AAction.Payload, AAction.Source);
+  end;
+  Result := Result.WithTimestampUtc(ATimestampUtc);
 end;
 
 end.

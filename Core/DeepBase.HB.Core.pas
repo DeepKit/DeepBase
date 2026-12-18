@@ -33,6 +33,8 @@ type
   THbGranularity = DeepBase.HB.Theme.Types.THbGranularity;
   THbEaseMode = DeepBase.HB.Theme.Types.THbEaseMode;
   THbBadgeTone = DeepBase.HB.Theme.Types.THbBadgeTone;
+  THbMorphMode = DeepBase.HB.Theme.Types.THbMorphMode;
+  THbMorphSignalState = DeepBase.HB.Theme.Types.THbMorphSignalState;
 
   IHbSurfaceProvider = DeepBase.HB.Theme.Types.IHbSurfaceProvider;
   IHbThemeSettingsBridge = DeepBase.HB.Theme.Types.IHbThemeSettingsBridge;
@@ -72,6 +74,17 @@ const
   btChange = DeepBase.HB.Theme.Types.btChange;
   btNotice = DeepBase.HB.Theme.Types.btNotice;
   btUnresolved = DeepBase.HB.Theme.Types.btUnresolved;
+
+  mmHorizontalBar = DeepBase.HB.Theme.Types.mmHorizontalBar;
+  mmVerticalBar = DeepBase.HB.Theme.Types.mmVerticalBar;
+  mmCompactBar = DeepBase.HB.Theme.Types.mmCompactBar;
+  mmCapsule = DeepBase.HB.Theme.Types.mmCapsule;
+
+  msCalm = DeepBase.HB.Theme.Types.msCalm;
+  msActiveTimer = DeepBase.HB.Theme.Types.msActiveTimer;
+  msGentleHint = DeepBase.HB.Theme.Types.msGentleHint;
+  msAlert = DeepBase.HB.Theme.Types.msAlert;
+  msSuccess = DeepBase.HB.Theme.Types.msSuccess;
 
   HB_DEFAULT_THEME_ID = DeepBase.HB.Theme.Types.HB_DEFAULT_THEME_ID;
   HB_DEFAULT_FONT_FAMILY = DeepBase.HB.Theme.Types.HB_DEFAULT_FONT_FAMILY;

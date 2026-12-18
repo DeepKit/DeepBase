@@ -23,7 +23,7 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Generics.Collections,
-  DeepBase.HB.Core,
+  DeepBase.EHAI.Types,
   DeepBase.HB.CommandPalette.Types;
 
 type
@@ -79,8 +79,9 @@ type
   public
     constructor Create(ACanExecute: TFunc<Boolean>; AExecute: TProc;
       AGetDisabledReason: TFunc<string> = nil);
-    function CanExecute(const ACommandId: string): Boolean;
-    procedure Execute(const ACommandId: string; const APayload: string);
+    function CanPreviewExecute(const ACommandId: string): Boolean;
+    function TryExecute(const ACommandId, APayload: string;
+      out AReceipt: THbCommandReceipt): Boolean;
     function GetDisabledReason(const ACommandId: string): string;
   end;
 
@@ -108,11 +109,12 @@ type
     // 执行的有效时点：即将调用 Execute 的那一刻，登记表里该命令必须仍然是解析
     // 快照捕获的那一次注册（按 RegistrationId 判定，属性相等不代表同一份注册）。
     function BindingStillCurrent(const ABinding: THbRegisteredCommand): Boolean;
-    function ExecuteViaProviders(const ACommandId: string; const APayload: string;
-      const AProviders: TArray<IHbCommandProvider>): Boolean;
+    function ExecuteViaProviders(const ACommandId, APayload: string;
+      const AProviders: TArray<IHbCommandProvider>;
+      out AReceipt: THbCommandReceipt): Boolean;
     function ExecuteBinding(const ABinding: THbRegisteredCommand;
       const AProviders: TArray<IHbCommandProvider>; const APayload: string;
-      const AActiveScopeId: string): Boolean;
+      const AActiveScopeId: string; out AReceipt: THbCommandReceipt): Boolean;
   public
     constructor Create(AIsRelease: Boolean = False);
     destructor Destroy; override;
@@ -132,6 +134,7 @@ type
     // Provider Integration
     procedure RegisterProvider(const AProvider: IHbCommandProvider);
     procedure UnregisterProvider(const AProvider: IHbCommandProvider);
+    procedure MarkCommandUsed(const ACommandId: string; const AUsedAtUtc: TEhaiUtc);
 
     // Query & Verification
     function CommandExists(const ACommandId: string): Boolean;
@@ -140,12 +143,18 @@ type
       const AActiveScopeId: string): TArray<THbCommandItem>;
     function GetPublicCommandCount(const AActiveScopeId: string): Integer;
 
-    // Dispatch & Execution
+    // Dispatch & Execution (atomic Try* returning THbCommandReceipt + Boolean wrappers)
+    function TryDispatchShortcut(const AShortcutText, AActiveScopeId: string;
+      AIsIMEActive, AIsEditorFocused: Boolean; out AReceipt: THbCommandReceipt): Boolean;
     function DispatchShortcut(const AShortcutText: string;
       const AActiveScopeId: string; AIsIMEActive: Boolean;
       AIsEditorFocused: Boolean): Boolean;
+    function TryExecuteCommand(const ACommandId, APayload: string;
+      out AReceipt: THbCommandReceipt): Boolean;
     function ExecuteCommand(const ACommandId: string;
       const APayload: string = ''): Boolean;
+    function TryExecuteCommandInScope(const ACommandId, APayload, AActiveScopeId: string;
+      out AReceipt: THbCommandReceipt): Boolean;
     function ExecuteCommandInScope(const ACommandId: string; const APayload: string;
       const AActiveScopeId: string): Boolean;
 
@@ -192,7 +201,7 @@ begin
   FGetDisabledReason := AGetDisabledReason;
 end;
 
-function THbDelegateCommandSource.CanExecute(const ACommandId: string): Boolean;
+function THbDelegateCommandSource.CanPreviewExecute(const ACommandId: string): Boolean;
 begin
   if Assigned(FCanExecute) then
     Result := FCanExecute()
@@ -200,11 +209,30 @@ begin
     Result := True;
 end;
 
-procedure THbDelegateCommandSource.Execute(const ACommandId: string;
-  const APayload: string);
+function THbDelegateCommandSource.TryExecute(const ACommandId, APayload: string;
+  out AReceipt: THbCommandReceipt): Boolean;
+var
+  LReason: string;
 begin
-  if Assigned(FExecute) then
-    FExecute();
+  if not CanPreviewExecute(ACommandId) then
+  begin
+    LReason := GetDisabledReason(ACommandId);
+    AReceipt := THbCommandReceipt.Rejected(ACommandId, croDisabled, LReason);
+    Exit(False);
+  end;
+  try
+    if Assigned(FExecute) then
+      FExecute();
+    AReceipt := THbCommandReceipt.Ok(ACommandId, eesReversibleCommit, '');
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      AReceipt := THbCommandReceipt.Rejected(ACommandId, croFailed,
+        E.ClassName + ': ' + E.Message);
+      Result := False;
+    end;
+  end;
 end;
 
 function THbDelegateCommandSource.GetDisabledReason(const ACommandId: string): string;
@@ -323,7 +351,7 @@ begin
     Item.IconName := '';
     Item.Enabled := True;
     Item.DisabledReason := '';
-    Item.LastUsedAt := Now;
+    Item.LastUsedAt := 0.0;
     Item.Payload := '';
 
     Inc(FNextRegistrationId);
@@ -392,6 +420,25 @@ begin
   try
     if FProviders.Remove(AProvider) >= 0 then
       Inc(FGeneration);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure THbCommandRouter.MarkCommandUsed(const ACommandId: string;
+  const AUsedAtUtc: TEhaiUtc);
+var
+  Cmd: THbRegisteredCommand;
+begin
+  if not AUsedAtUtc.IsSet then
+    Exit;
+  FLock.Enter;
+  try
+    if FCommands.TryGetValue(ACommandId, Cmd) then
+    begin
+      Cmd.Item.LastUsedAt := AUsedAtUtc.ToUtcDateTime;
+      FCommands.AddOrSetValue(ACommandId, Cmd);
+    end;
   finally
     FLock.Leave;
   end;
@@ -493,7 +540,7 @@ begin
       if Assigned(Cand.Source) then
       begin
         try
-          Item.Enabled := Cand.Source.CanExecute(Item.CommandID);
+          Item.Enabled := Cand.Source.CanPreviewExecute(Item.CommandID);
         except
           Item.Enabled := False;
         end;
@@ -609,63 +656,122 @@ begin
   end;
 end;
 
-function THbCommandRouter.ExecuteViaProviders(const ACommandId: string;
-  const APayload: string; const AProviders: TArray<IHbCommandProvider>): Boolean;
+function THbCommandRouter.ExecuteViaProviders(const ACommandId, APayload: string;
+  const AProviders: TArray<IHbCommandProvider>;
+  out AReceipt: THbCommandReceipt): Boolean;
 var
   Prov: IHbCommandProvider;
+  ProvReceipt: THbCommandReceipt;
 begin
+  AReceipt := THbCommandReceipt.Rejected(ACommandId, croNotFound,
+    'No provider claimed command ' + ACommandId);
   for Prov in AProviders do
   begin
+    ProvReceipt := Default(THbCommandReceipt);
     try
-      Prov.ExecuteCommand(ACommandId, APayload);
-      Exit(True);
+      if Prov.TryExecuteCommand(ACommandId, APayload, ProvReceipt) then
+      begin
+        if not ProvReceipt.Accepted then
+          ProvReceipt.Accepted := True;
+        AReceipt := ProvReceipt;
+        Exit(True);
+      end;
+      // Fail-Closed: continue ONLY when provider explicitly says croNotFound.
+      // Any disabled, drifted, denied, or failed verdict immediately halts chain!
+      if ProvReceipt.Outcome <> croNotFound then
+      begin
+        AReceipt := ProvReceipt;
+        Exit(False);
+      end;
     except
-      // 外部命令源故障只影响该源，继续按注册顺序尝试其余命令源
+      on E: Exception do
+      begin
+        AReceipt := THbCommandReceipt.Rejected(ACommandId, croFailed,
+          E.ClassName + ': ' + E.Message);
+        Exit(False);
+      end;
     end;
   end;
   Result := False;
 end;
 
 /// <summary>
-/// The one execution path every entry shares: scope applicability and current-build
-/// applicability, then the source's own CanExecute, then the final registration
-/// identity check immediately before Execute. External callbacks run outside the
-/// registration lock and may re-enter it to unregister, replace or re-scope the
-/// command, so a stale snapshot never gets to run.
+/// The single atomic gate shared by all execution entry points:
+/// scope check -> build check -> registration identity check -> atomic TryExecute.
+/// Never splits CanExecute vs Execute around unlocked callbacks cleanly to avoid TOCTOU.
 /// </summary>
 function THbCommandRouter.ExecuteBinding(const ABinding: THbRegisteredCommand;
   const AProviders: TArray<IHbCommandProvider>; const APayload: string;
-  const AActiveScopeId: string): Boolean;
+  const AActiveScopeId: string; out AReceipt: THbCommandReceipt): Boolean;
 var
   Source: IHbCommandSource;
 begin
   if not ABinding.ScopeApplies(AActiveScopeId) then
+  begin
+    AReceipt := THbCommandReceipt.Rejected(ABinding.Item.CommandID, croDisabled,
+      'Command scope does not match active scope');
     Exit(False);
+  end;
   if not ABinding.SourceApplies(FIsReleaseBuild) then
+  begin
+    AReceipt := THbCommandReceipt.Rejected(ABinding.Item.CommandID, croDisabled,
+      'Command not permitted in current build mode');
     Exit(False);
+  end;
 
   Source := ABinding.Source;
   if not Assigned(Source) then
   begin
     if not BindingStillCurrent(ABinding) then
+    begin
+      AReceipt := THbCommandReceipt.Rejected(ABinding.Item.CommandID, croStaleContext,
+        'Command binding invalidated before provider dispatch');
       Exit(False);
-    Exit(ExecuteViaProviders(ABinding.Item.CommandID, APayload, AProviders));
+    end;
+    Exit(ExecuteViaProviders(ABinding.Item.CommandID, APayload, AProviders, AReceipt));
   end;
 
-  if not Source.CanExecute(ABinding.Item.CommandID) then
-    Exit(False);
+  // Preview availability outside lock first (allows reentrant inspection hooks without
+  // executing side-effects while stale); then re-verify RegistrationId right before TryExecute.
+  try
+    if not Source.CanPreviewExecute(ABinding.Item.CommandID) then
+    begin
+      AReceipt := THbCommandReceipt.Rejected(ABinding.Item.CommandID, croDisabled,
+        'Command cannot execute in current state');
+      Exit(False);
+    end;
+  except
+    on E: Exception do
+    begin
+      AReceipt := THbCommandReceipt.Rejected(ABinding.Item.CommandID, croFailed,
+        E.ClassName + ': ' + E.Message);
+      Exit(False);
+    end;
+  end;
 
   if (not BindingStillCurrent(ABinding)) or
      (not ABinding.SourceApplies(FIsReleaseBuild)) then
+  begin
+    AReceipt := THbCommandReceipt.Rejected(ABinding.Item.CommandID, croStaleContext,
+      'Command binding changed concurrently before execution');
     Exit(False);
+  end;
 
-  Source.Execute(ABinding.Item.CommandID, APayload);
-  Result := True;
+  try
+    Result := Source.TryExecute(ABinding.Item.CommandID, APayload, AReceipt);
+  except
+    on E: Exception do
+    begin
+      AReceipt := THbCommandReceipt.Rejected(ABinding.Item.CommandID, croFailed,
+        E.ClassName + ': ' + E.Message);
+      Result := False;
+    end;
+  end;
 end;
 
-function THbCommandRouter.DispatchShortcut(const AShortcutText: string;
-  const AActiveScopeId: string; AIsIMEActive: Boolean;
-  AIsEditorFocused: Boolean): Boolean;
+function THbCommandRouter.TryDispatchShortcut(const AShortcutText,
+  AActiveScopeId: string; AIsIMEActive, AIsEditorFocused: Boolean;
+  out AReceipt: THbCommandReceipt): Boolean;
 var
   NormShortcut: string;
   Binding: THbRegisteredCommand;
@@ -673,56 +779,99 @@ var
 begin
   // Rule 1: Never intercept during active IME composition
   if AIsIMEActive then
+  begin
+    AReceipt := THbCommandReceipt.Rejected('', croDisabled, 'Blocked during active IME');
     Exit(False);
+  end;
 
   NormShortcut := NormalizeShortcut(AShortcutText);
   if NormShortcut = '' then
+  begin
+    AReceipt := THbCommandReceipt.Rejected('', croNotFound, 'Empty shortcut');
     Exit(False);
+  end;
 
   // Rule 2: When editor has focus, do not intercept typing or standard editing keys
   if AIsEditorFocused then
   begin
     if (not (NormShortcut.Contains('CTRL') or NormShortcut.Contains('ALT'))) and
        (Length(NormShortcut) = 1) then
+    begin
+      AReceipt := THbCommandReceipt.Rejected('', croDisabled, 'Editor owns bare key');
       Exit(False);
+    end;
 
     if (NormShortcut = 'CTRL+X') or (NormShortcut = 'CTRL+C') or (NormShortcut = 'CTRL+V') or
        (NormShortcut = 'CTRL+A') or (NormShortcut = 'CTRL+Z') or (NormShortcut = 'CTRL+Y') or
        (NormShortcut = 'DELETE') or (NormShortcut = 'BACKSPACE') then
+    begin
+      AReceipt := THbCommandReceipt.Rejected('', croDisabled, 'Editor owns editing shortcut');
       Exit(False);
+    end;
   end;
 
   if not TryResolveShortcut(NormShortcut, AActiveScopeId, Binding, Providers) then
+  begin
+    AReceipt := THbCommandReceipt.Rejected('', croNotFound, 'Shortcut not bound');
     Exit(False);
+  end;
 
-  Result := ExecuteBinding(Binding, Providers, '', AActiveScopeId);
+  Result := ExecuteBinding(Binding, Providers, '', AActiveScopeId, AReceipt);
 end;
 
-function THbCommandRouter.ExecuteCommand(const ACommandId: string;
-  const APayload: string): Boolean;
+function THbCommandRouter.DispatchShortcut(const AShortcutText: string;
+  const AActiveScopeId: string; AIsIMEActive: Boolean;
+  AIsEditorFocused: Boolean): Boolean;
+var
+  LReceipt: THbCommandReceipt;
+begin
+  Result := TryDispatchShortcut(AShortcutText, AActiveScopeId,
+    AIsIMEActive, AIsEditorFocused, LReceipt);
+end;
+
+function THbCommandRouter.TryExecuteCommand(const ACommandId, APayload: string;
+  out AReceipt: THbCommandReceipt): Boolean;
 var
   Binding: THbRegisteredCommand;
   Providers: TArray<IHbCommandProvider>;
 begin
   if not TryResolveCommand(ACommandId, Binding, Providers) then
   begin
-    // 未在本路由器登记的命令只允许由唯一命令源（provider）执行
-    Exit(ExecuteViaProviders(ACommandId, APayload, Providers));
+    Exit(ExecuteViaProviders(ACommandId, APayload, Providers, AReceipt));
   end;
 
-  Result := ExecuteBinding(Binding, Providers, APayload, '');
+  Result := ExecuteBinding(Binding, Providers, APayload, '', AReceipt);
+end;
+
+function THbCommandRouter.ExecuteCommand(const ACommandId: string;
+  const APayload: string): Boolean;
+var
+  LReceipt: THbCommandReceipt;
+begin
+  Result := TryExecuteCommand(ACommandId, APayload, LReceipt);
+end;
+
+function THbCommandRouter.TryExecuteCommandInScope(const ACommandId, APayload,
+  AActiveScopeId: string; out AReceipt: THbCommandReceipt): Boolean;
+var
+  Binding: THbRegisteredCommand;
+  Providers: TArray<IHbCommandProvider>;
+begin
+  if not TryResolveCommand(ACommandId, Binding, Providers) then
+  begin
+    AReceipt := THbCommandReceipt.Rejected(ACommandId, croNotFound,
+      'Command not registered in router');
+    Exit(False);
+  end;
+  Result := ExecuteBinding(Binding, Providers, APayload, AActiveScopeId, AReceipt);
 end;
 
 function THbCommandRouter.ExecuteCommandInScope(const ACommandId: string;
   const APayload: string; const AActiveScopeId: string): Boolean;
 var
-  Binding: THbRegisteredCommand;
-  Providers: TArray<IHbCommandProvider>;
+  LReceipt: THbCommandReceipt;
 begin
-  // 菜单/工具条/UIA 等入口带当前上下文执行：与快捷键、搜索、直接执行走同一道门。
-  if not TryResolveCommand(ACommandId, Binding, Providers) then
-    Exit(False);
-  Result := ExecuteBinding(Binding, Providers, APayload, AActiveScopeId);
+  Result := TryExecuteCommandInScope(ACommandId, APayload, AActiveScopeId, LReceipt);
 end;
 
 end.

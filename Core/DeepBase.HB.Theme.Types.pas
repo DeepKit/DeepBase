@@ -30,6 +30,28 @@ type
   THbBadgeTone = (btNeutral, btBrand, btSuccess, btWarning, btDanger, btChange, btNotice, btUnresolved);
 
   /// <summary>
+  /// Pure UI-shell morph modes moved here from MorphShell.Types so pure RTL
+  /// units (Reconcile, ICS.Contracts) never transitively depend on DB/Config.
+  /// </summary>
+  THbMorphMode = (
+    mmHorizontalBar,
+    mmVerticalBar,
+    mmCompactBar,
+    mmCapsule
+  );
+
+  /// <summary>
+  /// Ambient companion shell signal states.
+  /// </summary>
+  THbMorphSignalState = (
+    msCalm,
+    msActiveTimer,
+    msGentleHint,
+    msAlert,
+    msSuccess
+  );
+
+  /// <summary>
   /// Surface provider interface for container controls (cards, panels, dialogs)
   /// providing background token resolution to child controls.
   /// </summary>

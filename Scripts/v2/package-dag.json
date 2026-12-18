@@ -9,9 +9,39 @@
     "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
     "Features/DeepBase.Desktop.Actor.Engine.pas",
     "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas",
-    "Persistence/DeepBase.DB.DoQry.pas"
+    "Persistence/DeepBase.DB.DoQry.pas",
+    "Core/DeepBase.ICS.Contracts.pas",
+    "Core/DeepBase.ICS.Baton.pas",
+    "Core/DeepBase.HB.Reconcile.pas"
   ],
   "modules": {
+    "ics.core": {
+      "globs": [
+        "Core/DeepBase.ICS.Contracts.pas",
+        "Core/DeepBase.ICS.Baton.pas",
+        "Core/DeepBase.HB.Reconcile.pas"
+      ],
+      "public_globs": [
+        "Core/DeepBase.ICS.Contracts.pas",
+        "Core/DeepBase.ICS.Baton.pas",
+        "Core/DeepBase.HB.Reconcile.pas"
+      ],
+      "allow_deps": [
+        "core"
+      ],
+      "forbid_imports": [
+        "Winapi.*",
+        "Vcl.*",
+        "FMX.*",
+        "DeepBase.VCL.*",
+        "DeepBase.FMX.*",
+        "DeepBase.HB.Theme.Types",
+        "DeepBase.LLM*",
+        "DeepBase.IntentClarification*",
+        "FireDAC*",
+        "Data.*"
+      ]
+    },
     "persistence": {
       "globs": [
         "Persistence/DeepBase.DB.DoQry.pas"

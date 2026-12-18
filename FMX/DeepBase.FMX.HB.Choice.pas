@@ -112,7 +112,8 @@ type
       const ADesc: string = ''; AIsRecommended: Boolean = False;
       APayload: NativeInt = 0; AIsSelected: Boolean = False;
       AOverrideKind: TEhaiOverrideKind = eokNone;
-      ASource: TEhaiSource = esHuman);
+      ASource: TEhaiSource = esHuman;
+      const AConsequenceHint: string = '');
     procedure AddStandardControls(AHasRegenerate: Boolean = True;
       AHasInput: Boolean = True; AHasBack: Boolean = True);
     procedure SetOptions(const AOptions: array of string; ARecommendedKey: Integer = 1);
@@ -343,12 +344,13 @@ end;
 
 procedure THbFmxChoiceDeck.AddOption(AKey: Integer; const AText, ADesc: string;
   AIsRecommended: Boolean; APayload: NativeInt; AIsSelected: Boolean;
-  AOverrideKind: TEhaiOverrideKind; ASource: TEhaiSource);
+  AOverrideKind: TEhaiOverrideKind; ASource: TEhaiSource;
+  const AConsequenceHint: string);
 var
   Item: THbChoiceItem;
 begin
   Item := THbChoiceItem.Create(AKey, AText, ADesc, AIsRecommended, True, APayload,
-    AIsSelected, AOverrideKind, ASource);
+    AIsSelected, AOverrideKind, ASource, AConsequenceHint);
   FItems.Add(Item);
   if (FSelectedIndex = -1) and (FItems.Count = 1) then
     FSelectedIndex := 0;
@@ -515,9 +517,12 @@ procedure THbFmxChoiceDeck.TriggerActionWithOverride(AKind: THbChoiceActionKind;
 var
   Action: THbChoiceAction;
   Handled: Boolean;
+  MatchedItem: THbChoiceItem;
 begin
   Action := THbChoiceAction.Create(AKind, AKey, AText, APayload, ASource,
     AOverrideKind, ASemanticSource, AProfile, FContextBinding.ContextId);
+  if FindItemByKey(AKey, MatchedItem) then
+    Action.ConsequenceHint := MatchedItem.ConsequenceHint;
 
   if Assigned(FOnAction) then
     FOnAction(Self, Action);
@@ -987,32 +992,19 @@ begin
 
     // Key Badge [1..7, 8, 9, 0] or Multi-choice Checkbox badge
     BadgeR := RectF(R.Left + 8, R.Top + (R.Height - 28) * 0.5, R.Left + 40, R.Top + (R.Height + 28) * 0.5);
-    if (FCardinality = ecMultiple) and (Item.Kind = ckOption) then
+    if (FCardinality = ecMultiple) and (Item.Kind = ckOption) and Item.IsSelected then
     begin
-      if Item.IsSelected then
-      begin
-        Canvas.Fill.Color := HbColorWithAlpha(AccentColor, Round(220 * DimFactor));
-        Canvas.FillRect(BadgeR, Tokens.RadiusS, Tokens.RadiusS, AllCorners, 1.0);
-        Canvas.Font.Size := Tokens.SizeS;
-        Canvas.Font.Style := [TFontStyle.fsBold];
-        Canvas.Fill.Color := HbColorWithAlpha(Tokens.Surface, Round(255 * DimFactor));
-        Canvas.FillText(BadgeR, '✓ ' + IntToStr(Item.Key), False, 1.0, [], TTextAlign.Center, TTextAlign.Center);
-      end
-      else
-      begin
-        Canvas.Fill.Color := HbColorWithAlpha(AccentColor, Round(35 * DimFactor));
-        Canvas.FillRect(BadgeR, Tokens.RadiusS, Tokens.RadiusS, AllCorners, 1.0);
-        Canvas.Font.Size := Tokens.SizeM;
-        Canvas.Font.Style := [TFontStyle.fsBold];
-        Canvas.Fill.Color := HbColorWithAlpha(AccentColor, Round(255 * DimFactor));
-        Canvas.FillText(BadgeR, IntToStr(Item.Key), False, 1.0, [], TTextAlign.Center, TTextAlign.Center);
-      end;
+      Canvas.Fill.Color := HbColorWithAlpha(AccentColor, Round(220 * DimFactor));
+      Canvas.FillRect(BadgeR, Tokens.RadiusS, Tokens.RadiusS, AllCorners, 1.0);
+      Canvas.Font.Size := Tokens.SizeS;
+      Canvas.Font.Style := [TFontStyle.fsBold];
+      Canvas.Fill.Color := HbColorWithAlpha(Tokens.Surface, Round(255 * DimFactor));
+      Canvas.FillText(BadgeR, '✓ ' + IntToStr(Item.Key), False, 1.0, [], TTextAlign.Center, TTextAlign.Center);
     end
     else
     begin
       Canvas.Fill.Color := HbColorWithAlpha(AccentColor, Round(35 * DimFactor));
       Canvas.FillRect(BadgeR, Tokens.RadiusS, Tokens.RadiusS, AllCorners, 1.0);
-
       Canvas.Font.Size := Tokens.SizeM;
       Canvas.Font.Style := [TFontStyle.fsBold];
       Canvas.Fill.Color := HbColorWithAlpha(AccentColor, Round(255 * DimFactor));
@@ -1020,8 +1012,9 @@ begin
     end;
 
     // Text & Description
+    var SubText := Item.FormatDisplaySubText;
     TextR := RectF(R.Left + 48, R.Top + 4, R.Right - 56, R.Bottom - 4);
-    if Item.Description <> '' then
+    if SubText <> '' then
     begin
       var TitleR := RectF(TextR.Left, R.Top + 5, TextR.Right, R.Top + 23);
       var DescR := RectF(TextR.Left, R.Top + 23, TextR.Right, R.Bottom - 4);
@@ -1033,7 +1026,7 @@ begin
 
       Canvas.Font.Size := Tokens.SizeS;
       Canvas.Fill.Color := HbColorWithAlpha(Tokens.InkMuted, Round(255 * DimFactor));
-      Canvas.FillText(DescR, Item.Description, False, 1.0, [], TTextAlign.Leading, TTextAlign.Center);
+      Canvas.FillText(DescR, SubText, False, 1.0, [], TTextAlign.Leading, TTextAlign.Center);
     end
     else
     begin

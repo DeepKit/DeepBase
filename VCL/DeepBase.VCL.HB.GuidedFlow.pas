@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   DeepBase.VCL.HB.GuidedFlow - Data-Driven Waterfall x 0..9 Guided Flow Control
 
   Description: Domain-agnostic template combining THbFacetWaterfall (top
@@ -57,7 +57,7 @@ type
     FFlows: TDictionary<string, THbGuidedFlowSpec>;
     FMasteryStore: TFeatureMasteryStore;
     FOwnsMasteryStore: Boolean;
-    FSessionStore: THbGuidedSessionStore;
+    FSessionStore: IHbGuidedSessionStore;
     FConfig: IDeepBaseConfig;
 
     FActiveFeatureId: string;
@@ -114,6 +114,7 @@ type
 
     procedure BindStores(AMasteryStore: TFeatureMasteryStore;
       const AConfig: IDeepBaseConfig = nil; AOwnsMasteryStore: Boolean = False);
+    procedure BindSessionStore(const ASessionStore: IHbGuidedSessionStore);
 
     procedure RegisterFlowJson(const AFeatureID, AJson: string);
     function HasFlow(const AFeatureID: string): Boolean;
@@ -190,14 +191,8 @@ end;
 
 destructor THbGuidedFeatureFlow.Destroy;
 begin
-  FBackStack.Free;
-  FSteps.Free;
-  FFlows.Free;
-  FreeAndNil(FSessionStore);
-  if FOwnsMasteryStore then
-    FreeAndNil(FMasteryStore)
-  else
-    FMasteryStore := nil;
+  FBackStack.Free; FSteps.Free; FFlows.Free; FSessionStore := nil;
+  if FOwnsMasteryStore then FreeAndNil(FMasteryStore) else FMasteryStore := nil;
   inherited Destroy;
 end;
 
@@ -217,7 +212,6 @@ procedure THbGuidedFeatureFlow.BindStores(AMasteryStore: TFeatureMasteryStore;
 begin
   if FOwnsMasteryStore and Assigned(FMasteryStore) and (FMasteryStore <> AMasteryStore) then
     FreeAndNil(FMasteryStore);
-
   FConfig := AConfig;
   if Assigned(AMasteryStore) then
   begin
@@ -229,9 +223,13 @@ begin
     FMasteryStore := TFeatureMasteryStore.Create(FConfig);
     FOwnsMasteryStore := True;
   end;
-
-  FreeAndNil(FSessionStore);
   FSessionStore := THbGuidedSessionStore.Create(FConfig, FEncryptSession);
+end;
+
+procedure THbGuidedFeatureFlow.BindSessionStore(const ASessionStore: IHbGuidedSessionStore);
+begin
+  FSessionStore := ASessionStore;
+  if Assigned(FSessionStore) then FSessionStore.SetEncryptPayload(FEncryptSession);
 end;
 
 function THbGuidedFeatureFlow.NowUtcIso: string;
@@ -239,13 +237,10 @@ begin
   Result := DateToISO8601(TTimeZone.Local.ToUniversalTime(Now), True);
 end;
 
-function THbGuidedFeatureFlow.EffectiveSessionKey(
-  const ASpec: THbGuidedFlowSpec): string;
+function THbGuidedFeatureFlow.EffectiveSessionKey(const ASpec: THbGuidedFlowSpec): string;
 begin
-  if Trim(FActiveSessionKey) <> '' then
-    Result := Trim(FActiveSessionKey)
-  else
-    Result := 'dialog.' + ASpec.FeatureId;
+  if Trim(FActiveSessionKey) <> '' then Result := Trim(FActiveSessionKey)
+  else Result := 'dialog.' + ASpec.FeatureId;
 end;
 
 procedure THbGuidedFeatureFlow.SetChoiceDeckHeightDip(Value: Single);
@@ -264,7 +259,7 @@ procedure THbGuidedFeatureFlow.SetEncryptSession(Value: Boolean);
 begin
   FEncryptSession := Value;
   if Assigned(FSessionStore) then
-    FSessionStore.EncryptPayload := Value;
+    FSessionStore.SetEncryptPayload(Value);
 end;
 
 procedure THbGuidedFeatureFlow.SetParent(AParent: TWinControl);
@@ -525,7 +520,7 @@ begin
   begin
     FHasActiveFlow := False;
     if Assigned(FOnOpenTargetSurface) then
-      FOnOpenTargetSurface(Self, Spec.FeatureId, Level);
+      FOnOpenTargetSurface(Self, Spec.FeatureId, Level <> fmlNew);
   end;
 end;
 

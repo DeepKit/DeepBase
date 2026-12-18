@@ -59,9 +59,13 @@ type
     Enabled: Boolean;
     Visible: Boolean;
     Pulsing: Boolean;
+    RequiresBoundHandler: Boolean;
     Tag: NativeInt;
     class function Create(const AId, ACaption: string; ASlot: THbStatusStripSlot;
       AKind: THbStatusStripItemKind; APriority: Integer = 50;
+      ATone: THbBadgeTone = btNeutral; APreferredWidthDip: Single = 0): THbStatusStripItem; static;
+    class function CreateFeedbackAction(const AId, ACaption: string;
+      ASlot: THbStatusStripSlot = ssRight; APriority: Integer = 80;
       ATone: THbBadgeTone = btNeutral; APreferredWidthDip: Single = 0): THbStatusStripItem; static;
   end;
 
@@ -108,6 +112,15 @@ begin
   Result.PreferredWidthDip := APreferredWidthDip;
   Result.Enabled := True;
   Result.Visible := True;
+  Result.RequiresBoundHandler := False;
+end;
+
+class function THbStatusStripItem.CreateFeedbackAction(const AId, ACaption: string;
+  ASlot: THbStatusStripSlot; APriority: Integer; ATone: THbBadgeTone;
+  APreferredWidthDip: Single): THbStatusStripItem;
+begin
+  Result := Create(AId, ACaption, ASlot, sikActionButton, APriority, ATone, APreferredWidthDip);
+  Result.RequiresBoundHandler := True;
 end;
 
 { THbStatusStripLayout }

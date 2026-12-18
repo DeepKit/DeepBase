@@ -565,7 +565,9 @@ uses
   // WO-20261216-058: 功能熟练度 / 瀑布流向导 / 四形态伴随主壳 DUnitX 回归夹具
   Test.DeepBase.FeatureMastery in 'Test.DeepBase.FeatureMastery.pas',
   Test.DeepBase.GuidedFlow in 'Test.DeepBase.GuidedFlow.pas',
-  Test.DeepBase.MorphShell in 'Test.DeepBase.MorphShell.pas';
+  Test.DeepBase.MorphShell in 'Test.DeepBase.MorphShell.pas',
+  Test.DeepBase.ICS.Conformance in 'Test.DeepBase.ICS.Conformance.pas',
+  Test.DeepBase.VCL.HB.IcsWidgets in 'Test.DeepBase.VCL.HB.IcsWidgets.pas';
 
 {$IFNDEF TESTDeepInsight}
 {$ENDIF}

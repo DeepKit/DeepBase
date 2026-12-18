@@ -1,4 +1,4 @@
-{ ============================================================================
+﻿{ ============================================================================
   DeepBase.HB.GuidedFlow.Types - Data-Driven Waterfall x 0..9 Flow Contracts
 
   Description: Declarative JSON flow schema v1.0, persistent dialog session
@@ -18,9 +18,7 @@ uses
   System.DateUtils,
   System.Generics.Collections,
   DeepBase.Interfaces,
-  DeepBase.Config,
-  DeepBase.Security,
-  DeepBase.FeatureMastery.Types;
+  DeepBase.Security;
 
 const
   C_GUIDED_FLOW_CONFIG_CATEGORY = 'GuidedFlow';
@@ -113,11 +111,26 @@ type
   end;
 
   /// <summary>
-  /// DB1 (ConfigDB) session persistence helper for gfmPersistentDialog.
+  /// Pluggable session persistence interface for GuidedFlow. Allows hosts to
+  /// inject DB1 ConfigDB or run pure in-memory without implicit global Config.
   /// </summary>
-  THbGuidedSessionStore = class
+  IHbGuidedSessionStore = interface
+    ['{D42A91B8-5E3C-47F2-9A01-7B6C8D9E0F12}']
+    procedure SaveSession(const AState: THbGuidedSessionState);
+    function LoadSession(const ASessionKey: string; out AState: THbGuidedSessionState): Boolean;
+    function SessionExists(const ASessionKey: string): Boolean;
+    procedure ResetSession(const ASessionKey: string);
+    procedure SetEncryptPayload(AValue: Boolean);
+  end;
+
+  /// <summary>
+  /// Session persistence helper supporting optional IDeepBaseConfig (DB1) or
+  /// isolated in-memory storage when no external config store is injected.
+  /// </summary>
+  THbGuidedSessionStore = class(TInterfacedObject, IHbGuidedSessionStore)
   private
     FConfig: IDeepBaseConfig;
+    FMemoryStore: TDictionary<string, string>;
     FEncryptPayload: Boolean;
     function ConfigKeyFor(const ASessionKey: string): string;
     function ReadRaw(const AKey: string): string;
@@ -126,11 +139,13 @@ type
     function RawExists(const AKey: string): Boolean;
   public
     constructor Create(const AConfig: IDeepBaseConfig = nil; AEncryptPayload: Boolean = False);
+    destructor Destroy; override;
     procedure SaveSession(const AState: THbGuidedSessionState);
     function LoadSession(const ASessionKey: string; out AState: THbGuidedSessionState): Boolean;
     function SessionExists(const ASessionKey: string): Boolean;
     procedure ResetSession(const ASessionKey: string);
-    property EncryptPayload: Boolean read FEncryptPayload write FEncryptPayload;
+    procedure SetEncryptPayload(AValue: Boolean);
+    property EncryptPayload: Boolean read FEncryptPayload write SetEncryptPayload;
   end;
 
   THbGuidedFlowActionEvent = procedure(Sender: TObject;
@@ -138,7 +153,7 @@ type
   THbGuidedFlowCompletedEvent = procedure(Sender: TObject;
     const AFeatureID, AResultJson: string) of object;
   THbGuidedOpenTargetSurfaceEvent = procedure(Sender: TObject;
-    const AFeatureID: string; ALevel: TFeatureMasteryLevel) of object;
+    const AFeatureID: string; AGuideCompleted: Boolean) of object;
   THbGuidedFreeInputEvent = procedure(Sender: TObject;
     const AFeatureID, ANodeID, AInputText: string; var Handled: Boolean) of object;
   THbGuidedRegenerateEvent = procedure(Sender: TObject;
@@ -552,7 +567,14 @@ constructor THbGuidedSessionStore.Create(const AConfig: IDeepBaseConfig;
 begin
   inherited Create;
   FConfig := AConfig;
+  FMemoryStore := TDictionary<string, string>.Create;
   FEncryptPayload := AEncryptPayload;
+end;
+
+destructor THbGuidedSessionStore.Destroy;
+begin
+  FMemoryStore.Free;
+  inherited Destroy;
 end;
 
 function THbGuidedSessionStore.ConfigKeyFor(const ASessionKey: string): string;
@@ -564,8 +586,8 @@ function THbGuidedSessionStore.ReadRaw(const AKey: string): string;
 begin
   if Assigned(FConfig) then
     Result := FConfig.GetConfig(AKey, '')
-  else
-    Result := DeepBase.Config.GetConfig(AKey, '');
+  else if not FMemoryStore.TryGetValue(AKey, Result) then
+    Result := '';
 end;
 
 procedure THbGuidedSessionStore.WriteRaw(const AKey, AValue: string);
@@ -573,7 +595,7 @@ begin
   if Assigned(FConfig) then
     FConfig.SetConfig(AKey, AValue, C_GUIDED_FLOW_CONFIG_CATEGORY)
   else
-    DeepBase.Config.SetConfig(AKey, AValue, C_GUIDED_FLOW_CONFIG_CATEGORY);
+    FMemoryStore.AddOrSetValue(AKey, AValue);
 end;
 
 procedure THbGuidedSessionStore.DeleteRaw(const AKey: string);
@@ -581,7 +603,7 @@ begin
   if Assigned(FConfig) then
     FConfig.DeleteConfig(AKey)
   else
-    DeepBase.Config.DeleteConfig(AKey);
+    FMemoryStore.Remove(AKey);
 end;
 
 function THbGuidedSessionStore.RawExists(const AKey: string): Boolean;
@@ -589,7 +611,7 @@ begin
   if Assigned(FConfig) then
     Result := FConfig.ConfigExists(AKey)
   else
-    Result := DeepBase.Config.ConfigExists(AKey);
+    Result := FMemoryStore.ContainsKey(AKey);
 end;
 
 procedure THbGuidedSessionStore.SaveSession(const AState: THbGuidedSessionState);
@@ -669,6 +691,11 @@ begin
   if Trim(ASessionKey) = '' then
     Exit;
   DeleteRaw(ConfigKeyFor(ASessionKey));
+end;
+
+procedure THbGuidedSessionStore.SetEncryptPayload(AValue: Boolean);
+begin
+  FEncryptPayload := AValue;
 end;
 
 end.

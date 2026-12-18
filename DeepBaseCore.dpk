@@ -1,4 +1,4 @@
-package DeepBaseCore;
+﻿package DeepBaseCore;
 
 {$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
 {$ALIGN 8}
@@ -170,6 +170,9 @@ contains
   DeepBase.FeatureMastery.Types in 'Core\DeepBase.FeatureMastery.Types.pas',
   DeepBase.FeatureMastery in 'Core\DeepBase.FeatureMastery.pas',
   DeepBase.HB.GuidedFlow.Types in 'Core\DeepBase.HB.GuidedFlow.Types.pas',
-  DeepBase.HB.MorphShell.Types in 'Core\DeepBase.HB.MorphShell.Types.pas';
+  DeepBase.HB.MorphShell.Types in 'Core\DeepBase.HB.MorphShell.Types.pas',
+  DeepBase.HB.Reconcile in 'Core\DeepBase.HB.Reconcile.pas',
+  DeepBase.ICS.Contracts in 'Core\DeepBase.ICS.Contracts.pas',
+  DeepBase.ICS.Baton in 'Core\DeepBase.ICS.Baton.pas';
 
 end.

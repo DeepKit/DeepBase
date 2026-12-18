@@ -67,6 +67,11 @@ type
     OnceCaption: string;
     DeferCaption: string;
     IsDestructive: Boolean;
+    /// <summary>
+    /// Optional checkbox caption. Shown unchecked even when the text is an AI
+    /// recommendation: Recommendation is not the default checked state.
+    /// </summary>
+    RecommendCaption: string;
   end;
 
   /// <summary>

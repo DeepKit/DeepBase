@@ -32,8 +32,10 @@ uses
   Vcl.Forms,
   Vcl.ExtCtrls,
   Vcl.StdCtrls,
+  DeepBase.EHAI.Types,
   DeepBase.HB.Core,
   DeepBase.HB.CommandPalette.Types,
+  DeepBase.HB.Command.Router,
   DeepBase.HB.Touchpoint.Types,
   DeepBase.HB.Touchpoint.Engine,
   DeepBase.VCL.HB.Theme,
@@ -49,6 +51,8 @@ type
     FItems: TList<THbCommandItem>;
     FFilteredIndices: TList<Integer>;
     FProviders: TList<IHbCommandProvider>;
+    FCommandRouter: THbCommandRouter;
+    FLastReceipt: THbCommandReceipt;
     FSelectedIndex: Integer;
     FSearchText: string;
     FMaxVisibleItems: Integer;
@@ -113,6 +117,8 @@ type
     procedure ExecuteFallbackAction; override;
 
     property Items: TList<THbCommandItem> read FItems;
+    property CommandRouter: THbCommandRouter read FCommandRouter write FCommandRouter;
+    property LastReceipt: THbCommandReceipt read FLastReceipt;
     property SelectedIndex: Integer read FSelectedIndex write FSelectedIndex;
     property SearchText: string read FSearchText write SetSearchText;
     property FilteredCount: Integer read GetFilteredCount;
@@ -255,51 +261,28 @@ procedure THbCommandPalette.SyncThemeColors;
 var
   Tokens: THbTokens;
   NewColor: TColor;
+  procedure ApplyPanelColor(APnl: TPanel; AColor: TAlphaColor);
+  var C: TColor;
+  begin
+    if not Assigned(APnl) then Exit;
+    APnl.ParentBackground := False;
+    C := AlphaColorToColor(AColor);
+    if APnl.Color <> C then APnl.Color := C;
+  end;
 begin
   Tokens := THbTheme.Tokens;
-
-  if Assigned(FPnlSearchBox) then
-  begin
-    FPnlSearchBox.ParentBackground := False;
-    NewColor := AlphaColorToColor(Tokens.SurfaceAlt);
-    if FPnlSearchBox.Color <> NewColor then
-      FPnlSearchBox.Color := NewColor;
-  end;
-
-  if Assigned(FPnlSearchBorder) then
-  begin
-    FPnlSearchBorder.ParentBackground := False;
-    NewColor := AlphaColorToColor(Tokens.Border);
-    if FPnlSearchBorder.Color <> NewColor then
-      FPnlSearchBorder.Color := NewColor;
-  end;
-
-  if Assigned(FPnlSearchFrame) then
-  begin
-    FPnlSearchFrame.ParentBackground := False;
-    NewColor := AlphaColorToColor(Tokens.Border);
-    if FPnlSearchFrame.Color <> NewColor then
-      FPnlSearchFrame.Color := NewColor;
-  end;
-
-  if Assigned(FPnlSearchInner) then
-  begin
-    FPnlSearchInner.ParentBackground := False;
-    NewColor := AlphaColorToColor(Tokens.Sunken);
-    if FPnlSearchInner.Color <> NewColor then
-      FPnlSearchInner.Color := NewColor;
-  end;
+  ApplyPanelColor(FPnlSearchBox, Tokens.SurfaceAlt);
+  ApplyPanelColor(FPnlSearchBorder, Tokens.Border);
+  ApplyPanelColor(FPnlSearchFrame, Tokens.Border);
+  ApplyPanelColor(FPnlSearchInner, Tokens.Sunken);
 
   if Assigned(FEdtSearch) then
   begin
     NewColor := AlphaColorToColor(Tokens.Sunken);
-    if FEdtSearch.Color <> NewColor then
-      FEdtSearch.Color := NewColor;
+    if FEdtSearch.Color <> NewColor then FEdtSearch.Color := NewColor;
     NewColor := AlphaColorToColor(Tokens.Ink);
-    if FEdtSearch.Font.Color <> NewColor then
-      FEdtSearch.Font.Color := NewColor;
-    if FEdtSearch.BorderStyle <> bsNone then
-      FEdtSearch.BorderStyle := bsNone;
+    if FEdtSearch.Font.Color <> NewColor then FEdtSearch.Font.Color := NewColor;
+    if FEdtSearch.BorderStyle <> bsNone then FEdtSearch.BorderStyle := bsNone;
     FEdtSearch.Visible := (FEdtSearch.Text <> '') or (FEdtSearch.HandleAllocated and FEdtSearch.Focused);
     if FEdtSearch.HandleAllocated then
       HbApplyDarkWin32Theme(FEdtSearch.Handle, RelativeLuminance(Tokens.Surface) < 0.2);
@@ -314,10 +297,8 @@ begin
   if Assigned(FLblHint) then
   begin
     NewColor := AlphaColorToColor(Tokens.InkMuted);
-    if FLblHint.Font.Color <> NewColor then
-      FLblHint.Font.Color := NewColor;
-    if not FLblHint.Transparent then
-      FLblHint.Transparent := True;
+    if FLblHint.Font.Color <> NewColor then FLblHint.Font.Color := NewColor;
+    if not FLblHint.Transparent then FLblHint.Transparent := True;
   end;
 end;
 
@@ -513,21 +494,48 @@ procedure THbCommandPalette.ExecuteSelected;
 var
   ItemIndex: Integer;
   Item: THbCommandItem;
+  ExecOk: Boolean;
+  UsedUtc: TEhaiUtc;
 begin
-  if (FSelectedIndex >= 0) and (FSelectedIndex < FFilteredIndices.Count) then
+  if (FSelectedIndex < 0) or (FSelectedIndex >= FFilteredIndices.Count) then
+    Exit;
+
+  ItemIndex := FFilteredIndices[FSelectedIndex];
+  Item := FItems[ItemIndex];
+  if not Item.Enabled then
   begin
-    ItemIndex := FFilteredIndices[FSelectedIndex];
-    Item := FItems[ItemIndex];
-    if Item.Enabled then
-    begin
-      Item.LastUsedAt := Now;
-      FItems[ItemIndex] := Item;
-      RecordTouchpoint('ExecuteCommand', True, 'CommandExecuted', Item.CommandID);
-      if Assigned(FOnCommandExecute) then
-        FOnCommandExecute(Self, Item);
-      HidePalette;
-    end;
+    FLastReceipt := THbCommandReceipt.Rejected(Item.CommandID, croDisabled, Item.DisabledReason);
+    Exit;
   end;
+
+  UsedUtc := TEhaiUtc.CaptureSystemUtcNow;
+  if Assigned(FCommandRouter) then
+  begin
+    ExecOk := FCommandRouter.TryExecuteCommand(Item.CommandID, Item.Payload, FLastReceipt);
+    if (not ExecOk) or (not FLastReceipt.Accepted) then
+    begin
+      if FLastReceipt.Outcome = croDisabled then
+      begin
+        Item.Enabled := False;
+        if Trim(FLastReceipt.MessageText) <> '' then
+          Item.DisabledReason := FLastReceipt.MessageText;
+        FItems[ItemIndex] := Item;
+      end;
+      RecordTouchpoint('ExecuteCommand', False, 'CommandRejected', Item.CommandID);
+      Invalidate;
+      Exit;
+    end;
+    FCommandRouter.MarkCommandUsed(Item.CommandID, UsedUtc);
+  end
+  else
+    FLastReceipt := THbCommandReceipt.Ok(Item.CommandID, eesReversibleCommit, UsedUtc, '');
+
+  Item.LastUsedAt := UsedUtc.ToUtcDateTime;
+  FItems[ItemIndex] := Item;
+  RecordTouchpoint('ExecuteCommand', True, 'CommandExecuted', Item.CommandID);
+  if Assigned(FOnCommandExecute) then
+    FOnCommandExecute(Self, Item);
+  HidePalette;
 end;
 
 procedure THbCommandPalette.AddCommand(const ACommandID, ACaption, AVerbGroup, AShortcut, AIcon: string;
@@ -745,32 +753,28 @@ begin
     // No VCL row background is drawn in the text pass.
 
     // Icon + Caption
-    if Item.Enabled then
-    begin
-      CanvasObj.Font.Color := AlphaColorToColor(Tokens.Ink);
-      CanvasObj.Font.Style := [];
-    end
-    else
-    begin
-      CanvasObj.Font.Color := AlphaColorToColor(Tokens.InkMuted);
-      CanvasObj.Font.Style := [];
-    end;
-
+    if Item.Enabled then CanvasObj.Font.Color := AlphaColorToColor(Tokens.Ink)
+    else CanvasObj.Font.Color := AlphaColorToColor(Tokens.InkMuted);
+    CanvasObj.Font.Style := [];
     CanvasObj.Font.Size := 10;
     CanvasObj.TextOut(ItemRect.Left + 12, ItemRect.Top + 10, Item.IconName + ' ' + Item.Caption);
 
     // Shortcut Text or Disabled Reason on Right
-    if not Item.Enabled and (Item.DisabledReason <> '') then
+    var RightText := '';
+    if (not Item.Enabled) and (Item.DisabledReason <> '') then
     begin
       CanvasObj.Font.Color := AlphaColorToColor(Tokens.Warning);
-      CanvasObj.Font.Size := 9;
-      CanvasObj.TextOut(ItemRect.Right - CanvasObj.TextWidth(Item.DisabledReason) - 16, ItemRect.Top + 11, Item.DisabledReason);
+      RightText := Item.DisabledReason;
     end
     else if Item.ShortcutText <> '' then
     begin
       CanvasObj.Font.Color := AlphaColorToColor(Tokens.InkMuted);
+      RightText := Item.ShortcutText;
+    end;
+    if RightText <> '' then
+    begin
       CanvasObj.Font.Size := 9;
-      CanvasObj.TextOut(ItemRect.Right - CanvasObj.TextWidth(Item.ShortcutText) - 16, ItemRect.Top + 11, Item.ShortcutText);
+      CanvasObj.TextOut(ItemRect.Right - CanvasObj.TextWidth(RightText) - 16, ItemRect.Top + 11, RightText);
     end;
 
     Inc(CurY, FRowHeight);
@@ -779,31 +783,13 @@ end;
 
 function THbCommandPalette.GetID: string;
 begin
-  if TouchpointId <> '' then
-    Result := TouchpointId
-  else
-    Result := 'tp_command_palette';
+  if TouchpointId <> '' then Result := TouchpointId else Result := 'tp_command_palette';
 end;
 
-function THbCommandPalette.GetLevel: THbTouchpointLevel;
-begin
-  Result := tlStandard;
-end;
-
-function THbCommandPalette.GetBeforeState: string;
-begin
-  Result := 'PaletteOpen';
-end;
-
-function THbCommandPalette.GetAction: string;
-begin
-  Result := 'ExecuteCommand';
-end;
-
-function THbCommandPalette.GetAfterState: string;
-begin
-  Result := 'CommandExecuted';
-end;
+function THbCommandPalette.GetLevel: THbTouchpointLevel; begin Result := tlStandard; end;
+function THbCommandPalette.GetBeforeState: string; begin Result := 'PaletteOpen'; end;
+function THbCommandPalette.GetAction: string; begin Result := 'ExecuteCommand'; end;
+function THbCommandPalette.GetAfterState: string; begin Result := 'CommandExecuted'; end;
 
 function THbCommandPalette.EmitEvidence: TTouchEvidence;
 begin
@@ -821,14 +807,7 @@ begin
   Result.SupportDeflected := True;
 end;
 
-procedure THbCommandPalette.ExecuteNextAction;
-begin
-  ExecuteSelected;
-end;
-
-procedure THbCommandPalette.ExecuteFallbackAction;
-begin
-  HidePalette;
-end;
+procedure THbCommandPalette.ExecuteNextAction; begin ExecuteSelected; end;
+procedure THbCommandPalette.ExecuteFallbackAction; begin HidePalette; end;
 
 end.

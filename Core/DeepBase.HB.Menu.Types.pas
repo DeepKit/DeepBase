@@ -264,7 +264,7 @@ begin
     if (Trim(FCaption) = '') and (LCmd.Item.Caption <> '') then
       FCaption := LCmd.Item.Caption;
     if LCmd.ScopeApplies(AActiveScopeId) and Assigned(LCmd.Source) then
-      FEnabled := LCmd.Source.CanExecute(FCommandId)
+      FEnabled := LCmd.Source.CanPreviewExecute(FCommandId)
     else
       FEnabled := False;
     if (not FEnabled) and Assigned(LCmd.Source) and

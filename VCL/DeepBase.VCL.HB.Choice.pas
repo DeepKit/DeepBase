@@ -146,7 +146,8 @@ type
       const ADesc: string = ''; AIsRecommended: Boolean = False;
       APayload: NativeInt = 0; AIsSelected: Boolean = False;
       AOverrideKind: TEhaiOverrideKind = eokNone;
-      ASource: TEhaiSource = esHuman);
+      ASource: TEhaiSource = esHuman;
+      const AConsequenceHint: string = '');
     procedure AddStandardControls(AHasRegenerate: Boolean = True;
       AHasInput: Boolean = True; AHasBack: Boolean = True);
     procedure SetOptions(const AOptions: array of string; ARecommendedKey: Integer = 1);
@@ -489,12 +490,13 @@ end;
 
 procedure THbChoiceDeck.AddOption(AKey: Integer; const AText, ADesc: string;
   AIsRecommended: Boolean; APayload: NativeInt; AIsSelected: Boolean;
-  AOverrideKind: TEhaiOverrideKind; ASource: TEhaiSource);
+  AOverrideKind: TEhaiOverrideKind; ASource: TEhaiSource;
+  const AConsequenceHint: string);
 var
   Item: THbChoiceItem;
 begin
   Item := THbChoiceItem.Create(AKey, AText, ADesc, AIsRecommended, True, APayload,
-    AIsSelected, AOverrideKind, ASource);
+    AIsSelected, AOverrideKind, ASource, AConsequenceHint);
   FItems.Add(Item);
   if (FSelectedIndex = -1) and (FItems.Count = 1) then
     FSelectedIndex := 0;
@@ -661,6 +663,7 @@ procedure THbChoiceDeck.TriggerActionWithOverride(AKind: THbChoiceActionKind; AK
 var
   Action: THbChoiceAction;
   Handled: Boolean;
+  MatchedItem: THbChoiceItem;
 begin
   // External free-input mode: entering Key 9 delegates to host without prematurely firing OnAction
   if (AKey = 9) and (FFreeInputMode = fimExternal) and (AProfile <> eipProvide) then
@@ -674,6 +677,8 @@ begin
 
   Action := THbChoiceAction.Create(AKind, AKey, AText, APayload, ASource,
     AOverrideKind, ASemanticSource, AProfile, FContextBinding.ContextId);
+  if FindItemByKey(AKey, MatchedItem) then
+    Action.ConsequenceHint := MatchedItem.ConsequenceHint;
 
   // Emit Touchpoint evidence
   if not THbTouchpointEngine.Instance.IsRegistered(GetID) then
@@ -1510,43 +1515,18 @@ begin
                              ScaleDIP(28), ScaleDIP(26));
         BadgePath := CreateRoundRectPath(BadgeBox, ScaleDIP(Tokens.RadiusS));
         try
-          if (FCardinality = ecMultiple) and (Item.Kind = ckOption) then
+          if (FCardinality = ecMultiple) and (Item.Kind = ckOption) and Item.IsSelected then
           begin
-            if Item.IsSelected then
-            begin
-              Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(AccentColor, Round(220 * DimAlphaFactor))), BadgePath);
-
-              KeyStr := '✓ ' + IntToStr(Item.Key);
-              Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox, FormatCenter,
-                THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface, Round(255 * DimAlphaFactor))));
-            end
-            else
-            begin
-              Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(AccentColor, Round(35 * DimAlphaFactor))), BadgePath);
-
-              BorderPen := TGPPen.Create(ColorToARGB(BorderColor, Round(160 * DimAlphaFactor)), 1.0);
-              try
-                Graphics.DrawPath(BorderPen, BadgePath);
-              finally
-                BorderPen.Free;
-              end;
-
-              KeyStr := IntToStr(Item.Key);
-              Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox, FormatCenter,
-                THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BadgeTextColor, Round(255 * DimAlphaFactor))));
-            end;
+            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(AccentColor, Round(220 * DimAlphaFactor))), BadgePath);
+            KeyStr := '✓ ' + IntToStr(Item.Key);
+            Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox, FormatCenter,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface, Round(255 * DimAlphaFactor))));
           end
           else
           begin
             Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(AccentColor, Round(35 * DimAlphaFactor))), BadgePath);
-
             BorderPen := TGPPen.Create(ColorToARGB(BorderColor, Round(160 * DimAlphaFactor)), 1.0);
-            try
-              Graphics.DrawPath(BorderPen, BadgePath);
-            finally
-              BorderPen.Free;
-            end;
-
+            try Graphics.DrawPath(BorderPen, BadgePath); finally BorderPen.Free; end;
             KeyStr := IntToStr(Item.Key);
             Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox, FormatCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BadgeTextColor, Round(255 * DimAlphaFactor))));
@@ -1563,8 +1543,9 @@ begin
         if TextRight < ScaleDIP(60) then
           TextRight := ScaleDIP(60);
 
+        var SubText := Item.FormatDisplaySubText;
         var TextRect := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(4), TextRight, ItemBox.Height - ScaleDIP(8));
-        if Item.Description <> '' then
+        if SubText <> '' then
         begin
           var PadTop := ScaleDIP(5.0);
           var PadGap := ScaleDIP(3.0);
@@ -1576,7 +1557,7 @@ begin
 
           Graphics.DrawString(PWideChar(Item.Text), Length(Item.Text), MainFont, TitleR, FormatLeft,
             THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink, Round(255 * DimAlphaFactor))));
-          Graphics.DrawString(PWideChar(Item.Description), Length(Item.Description), DescFont, DescR, FormatLeft,
+          Graphics.DrawString(PWideChar(SubText), Length(SubText), DescFont, DescR, FormatLeft,
             THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted, Round(255 * DimAlphaFactor))));
         end
         else

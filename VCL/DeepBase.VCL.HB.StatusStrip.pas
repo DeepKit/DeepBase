@@ -32,9 +32,13 @@ uses
   Vcl.Controls,
   Vcl.Graphics,
   Vcl.Forms,
+  DeepBase.EHAI.Types,
   DeepBase.HB.Core,
+  DeepBase.HB.CommandPalette.Types,
+  DeepBase.HB.Command.Router,
   DeepBase.HB.StatusStrip.Types,
   DeepBase.HB.Menu.Types,
+  DeepBase.ICS.Contracts,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls,
@@ -53,6 +57,7 @@ type
     FPressedIndex: Integer;
     FHoveredOverflow: Boolean;
     FOverflowMenu: THbPopupMenu;
+    FCommandRouter: THbCommandRouter;
     FOnItemClick: THbStatusStripItemClickEvent;
     procedure SetStripRole(AValue: THbStatusStripRole);
     function MeasureItemWidthPx(const AItem: THbStatusStripItem; ACustom: TControl): Integer;
@@ -62,6 +67,7 @@ type
     procedure ShowOverflowMenu;
     procedure HandleOverflowItemExecute(Sender: TObject; AItem: THbMenuItem);
     function FindItemIndexById(const AItemId: string): Integer;
+    function IsItemActionBound(const AItem: THbStatusStripItem): Boolean;
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure Paint; override;
@@ -87,7 +93,11 @@ type
     function GetLayoutResult: THbStatusStripLayoutResult;
     function GetOverflowItemIds: TArray<string>;
     function SimulateItemClick(const AItemId: string): Boolean;
+    function ValidateBoundActions(out AUnboundIds: TArray<string>): Boolean;
+    procedure BindAssistanceMode(AMode: TUserAssistanceMode);
+    procedure SyncFlowShield(const AShield: TIcsFlowShieldAccumulator);
 
+    property CommandRouter: THbCommandRouter read FCommandRouter write FCommandRouter;
     property HeightDip: Single read FHeightDip;
     property OverflowMenu: THbPopupMenu read FOverflowMenu;
   published
@@ -264,6 +274,123 @@ begin
   Result := Copy(FLayout.OverflowIds);
 end;
 
+function THbStatusStrip.IsItemActionBound(const AItem: THbStatusStripItem): Boolean;
+begin
+  if not AItem.RequiresBoundHandler then
+    Exit(True);
+  if Assigned(FOnItemClick) then
+    Exit(True);
+  if Assigned(FCommandRouter) and (Trim(AItem.Id) <> '') and FCommandRouter.CommandExists(AItem.Id) then
+    Exit(True);
+  Result := False;
+end;
+
+function THbStatusStrip.ValidateBoundActions(out AUnboundIds: TArray<string>): Boolean;
+var
+  I: Integer;
+  Unbound: TList<string>;
+begin
+  Unbound := TList<string>.Create;
+  try
+    for I := 0 to FItems.Count - 1 do
+    begin
+      if FItems[I].Visible and FItems[I].RequiresBoundHandler and (not IsItemActionBound(FItems[I])) then
+        Unbound.Add(FItems[I].Id);
+    end;
+    AUnboundIds := Unbound.ToArray;
+    Result := Length(AUnboundIds) = 0;
+  finally
+    Unbound.Free;
+  end;
+end;
+
+procedure THbStatusStrip.BindAssistanceMode(AMode: TUserAssistanceMode);
+var
+  Idx: Integer;
+  CaptionStr: string;
+  ToneVal: THbBadgeTone;
+  Item: THbStatusStripItem;
+begin
+  case AMode of
+    uamPureTool:
+    begin
+      CaptionStr := '纯工具直控 · 0 AI';
+      ToneVal := btNeutral;
+    end;
+    uamDeterministicAssist:
+    begin
+      CaptionStr := '规则辅助';
+      ToneVal := btNotice;
+    end;
+  else
+    CaptionStr := '协同会意';
+    ToneVal := btBrand;
+  end;
+
+  Idx := FindItemIndexById('ics.assist_mode');
+  if Idx >= 0 then
+  begin
+    Item := FItems[Idx];
+    Item.Caption := CaptionStr;
+    Item.Tone := ToneVal;
+    Item.Visible := True;
+    FItems[Idx] := Item;
+    RecalcLayout;
+    Invalidate;
+  end
+  else
+  begin
+    Item := THbStatusStripItem.Create('ics.assist_mode', CaptionStr, ssRight,
+      sikPillBadge, 90, ToneVal);
+    AddItem(Item);
+  end;
+end;
+
+procedure THbStatusStrip.SyncFlowShield(const AShield: TIcsFlowShieldAccumulator);
+var
+  Idx: Integer;
+  TextStr: string;
+  Item: THbStatusStripItem;
+  ToneVal: THbBadgeTone;
+begin
+  TextStr := AShield.BuildNeutralStatusText;
+  if AShield.AssistanceMode = uamPureTool then
+    ToneVal := btNeutral
+  else
+    ToneVal := btNotice;
+
+  Idx := FindItemIndexById('ics.flow_shield');
+  if TextStr = '' then
+  begin
+    if Idx >= 0 then
+    begin
+      Item := FItems[Idx];
+      Item.Visible := False;
+      FItems[Idx] := Item;
+      RecalcLayout;
+      Invalidate;
+    end;
+    Exit;
+  end;
+
+  if Idx >= 0 then
+  begin
+    Item := FItems[Idx];
+    Item.Caption := TextStr;
+    Item.Tone := ToneVal;
+    Item.Visible := True;
+    FItems[Idx] := Item;
+    RecalcLayout;
+    Invalidate;
+  end
+  else
+  begin
+    Item := THbStatusStripItem.Create('ics.flow_shield', TextStr, ssLeft,
+      sikText, 35, ToneVal);
+    AddItem(Item);
+  end;
+end;
+
 function THbStatusStrip.MeasureItemWidthPx(const AItem: THbStatusStripItem; ACustom: TControl): Integer;
 var
   LPPI, I: Integer;
@@ -306,6 +433,9 @@ begin
   SetLength(LWidths, Length(LArr));
   for I := 0 to High(LArr) do
   begin
+    // RT-Z07 Anti-Placebo Guard: hide unbound feedback/action buttons silently
+    if LArr[I].RequiresBoundHandler and (not IsItemActionBound(LArr[I])) then
+      LArr[I].Visible := False;
     LCtrl := nil;
     if LArr[I].Kind = sikCustomControl then
       FCustomControls.TryGetValue(LowerCase(LArr[I].Id), LCtrl);
@@ -363,14 +493,26 @@ end;
 function THbStatusStrip.SimulateItemClick(const AItemId: string): Boolean;
 var
   LIdx: Integer;
+  LRec: THbCommandReceipt;
 begin
   LIdx := FindItemIndexById(AItemId);
   if (LIdx < 0) or (not FItems[LIdx].Enabled) or (not FItems[LIdx].Visible) or
      (FItems[LIdx].Kind = sikHairlineDivider) then
     Exit(False);
+  if FItems[LIdx].RequiresBoundHandler and (not IsItemActionBound(FItems[LIdx])) then
+    Exit(False);
+
+  Result := False;
+  if Assigned(FCommandRouter) and FCommandRouter.CommandExists(FItems[LIdx].Id) then
+    Result := FCommandRouter.TryExecuteCommand(FItems[LIdx].Id, '', LRec) and LRec.Accepted;
+
   if Assigned(FOnItemClick) then
+  begin
     FOnItemClick(Self, FItems[LIdx].Id);
-  Result := True;
+    Result := True;
+  end
+  else if not FItems[LIdx].RequiresBoundHandler then
+    Result := True;
 end;
 
 procedure THbStatusStrip.HandleOverflowItemExecute(Sender: TObject; AItem: THbMenuItem);

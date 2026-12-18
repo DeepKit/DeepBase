@@ -74,6 +74,9 @@ type
 
     [Test]
     procedure Test_CSV008_CommitmentBoundary_RejectSemanticEffect_And_AuthorityBasis;
+
+    [Test]
+    procedure Test_CSV009_PureEvalCoversAt_SubsetScope_VersionedDrift_And_UnbiasedSpace;
   end;
 
   /// <summary>
@@ -198,8 +201,8 @@ begin
   Assert.AreEqual(Ord(eipInform), Ord(ActWithProf.Profile));
   Assert.AreEqual('Regenerate', ActWithProf.Text);
 
-  // Backward compatible overload also works
-  Act := TEhaiInteractionAction.CreateRegenerate(Ctx, 0, esHuman);
+  // Explicit profile with unambiguous exploration intent
+  Act := TEhaiInteractionAction.CreateRegenerate(eipInform, Ctx, 0, esHuman);
   Assert.AreEqual(Ord(emaRegenerate), Ord(Act.MetaAction));
   Assert.AreEqual(8, Act.Key);
 
@@ -277,8 +280,11 @@ end;
 
 procedure TTestEhaiConformanceTierA.Test_CSV008_CommitmentBoundary_RejectSemanticEffect_And_AuthorityBasis;
 var
+  EvalUtc: TEhaiUtc;
   AuthExplicit, AuthStanding, AuthRule, AuthEmptyScope, AuthExpired: TEhaiAuthorityBasis;
 begin
+  EvalUtc := TEhaiUtc.FromUtcDateTime(EncodeDate(2026, 12, 18) + EncodeTime(12, 0, 0, 0));
+
   // Three authority bases
   AuthExplicit := TEhaiAuthorityBasis.CreateExplicit('FinanceVP', 'payment.execute');
   AuthStanding := TEhaiAuthorityBasis.CreateStanding('OpsBot', 'service.restart', 'cpu > 90', 0.0);
@@ -289,23 +295,87 @@ begin
   Assert.AreEqual(Ord(eabRuleDerivedAuthority), Ord(AuthRule.Kind));
 
   // Scopes and validity
-  Assert.IsTrue(AuthExplicit.Covers('payment.execute', 0.0));
-  Assert.IsFalse(AuthExplicit.Covers('system.shutdown', 0.0));
+  Assert.IsTrue(AuthExplicit.CoversAt('payment.execute', 0.0, EvalUtc));
+  Assert.IsFalse(AuthExplicit.CoversAt('system.shutdown', 0.0, EvalUtc));
 
   // R-03: Empty Scope MUST fail-closed (return False, never match any scope)
   AuthEmptyScope := TEhaiAuthorityBasis.CreateStanding('Nobody', '', '');
-  Assert.IsFalse(AuthEmptyScope.Covers('payment.execute', 0.0), 'Empty scope must fail-closed');
-  Assert.IsFalse(AuthEmptyScope.Covers('', 0.0), 'Empty scope must fail-closed even for empty query');
-  Assert.IsFalse(AuthEmptyScope.Covers('anything', 100.0), 'Empty scope must fail-closed');
+  Assert.IsFalse(AuthEmptyScope.CoversAt('payment.execute', 0.0, EvalUtc), 'Empty scope must fail-closed');
+  Assert.IsFalse(AuthEmptyScope.CoversAt('', 0.0, EvalUtc), 'Empty scope must fail-closed even for empty query');
+  Assert.IsFalse(AuthEmptyScope.CoversAt('anything', 100.0, EvalUtc), 'Empty scope must fail-closed');
 
   // R-03: Expired authorization MUST fail-closed (return False)
-  AuthExpired := TEhaiAuthorityBasis.CreateStanding('OpsBot', 'service.restart', '', 0.0, Now - 1.0);
-  Assert.IsFalse(AuthExpired.IsValidAt(Now), 'Expired authorization is not valid');
-  Assert.IsFalse(AuthExpired.Covers('service.restart', 0.0), 'Expired authorization must not cover');
+  AuthExpired := TEhaiAuthorityBasis.CreateStanding('OpsBot', 'service.restart', '', 0.0, EvalUtc.AddDays(-1.0));
+  Assert.IsFalse(AuthExpired.IsValidAt(EvalUtc), 'Expired authorization is not valid');
+  Assert.IsFalse(AuthExpired.CoversAt('service.restart', 0.0, EvalUtc), 'Expired authorization must not cover');
 
   // Semantic Effect Kinds
   Assert.AreEqual(Ord(eseInformOnly), Ord(eseInformOnly));
   Assert.AreNotEqual(Ord(eseInformOnly), Ord(eseAuthorized));
+end;
+
+procedure TTestEhaiConformanceTierA.Test_CSV009_PureEvalCoversAt_SubsetScope_VersionedDrift_And_UnbiasedSpace;
+var
+  BaseUtc, HalfDayLater, NextWeekUtc: TEhaiUtc;
+  AuthExpiring, AuthSet, AuthWildcardNs, AuthBareWildcard: TEhaiAuthorityBasis;
+  CtxV1, CtxV1TitleChanged, CtxV2, CtxNextGen: TEhaiContextBinding;
+  UnbiasedSpace: TEhaiCandidateSpace;
+  Cand: TEhaiCandidate;
+begin
+  BaseUtc := TEhaiUtc.FromUtcDateTime(EncodeDate(2026, 12, 17) + EncodeTime(22, 0, 0, 0));
+  HalfDayLater := BaseUtc.AddDays(0.5);
+  NextWeekUtc := BaseUtc.AddDays(7.0);
+
+  // 1. Pure-function CoversAt evaluates against explicit TEhaiUtc, never leaking wall-clock Now
+  AuthExpiring := TEhaiAuthorityBasis.CreateStanding('UserLead', 'task:72,task:73,task:84', '', 100.0, BaseUtc.AddDays(1.0));
+  Assert.IsTrue(AuthExpiring.CoversAt('task:72', 50.0, HalfDayLater), 'Valid before expiry and subset of scope');
+  Assert.IsFalse(AuthExpiring.CoversAt('task:72', 50.0, NextWeekUtc), 'Must fail-closed when simulated time exceeds ExpiresAtUtc');
+  Assert.IsFalse(AuthExpiring.CoversAt('task:72', 150.0, HalfDayLater), 'Must fail-closed when amount exceeds ceiling');
+
+  // 2. Subset scope coverage & bare '*' rejection
+  AuthSet := TEhaiAuthorityBasis.CreateStanding('UserLead', 'task:72, task:73; task:84', '');
+  Assert.IsTrue(AuthSet.CoversAt('task:72,task:84', 0.0, BaseUtc), 'Narrower subset of authorized set must be covered');
+  Assert.IsFalse(AuthSet.CoversAt('task:72,task:99', 0.0, BaseUtc), 'Target containing unauthorized item must fail-closed');
+  Assert.IsFalse(AuthSet.CoversAt('*', 0.0, BaseUtc), 'Non-wildcard authority must never cover wildcard target');
+  Assert.IsFalse(AuthSet.CoversAt('', 0.0, BaseUtc), 'Empty target scope must fail-closed');
+  AuthBareWildcard := TEhaiAuthorityBasis.CreateStanding('RootBot', '*', '');
+  Assert.IsFalse(AuthBareWildcard.CoversAt('payment.execute', 0.0, BaseUtc), 'Bare * scope must fail-closed');
+
+  // 3. Explicit namespace wildcard coverage without accidental prefix escalation
+  AuthWildcardNs := TEhaiAuthorityBasis.CreateStanding('OpsBot', 'duerun.task.*', '');
+  Assert.IsTrue(AuthWildcardNs.CoversAt('duerun.task.72', 0.0, BaseUtc));
+  Assert.IsTrue(AuthWildcardNs.CoversAt('duerun.task.72,duerun.task.73', 0.0, BaseUtc));
+  Assert.IsFalse(AuthWildcardNs.CoversAt('duerun.task_escape', 0.0, BaseUtc));
+  Assert.IsFalse(TEhaiAuthorityBasis.ScopeCoversTarget('service.restart', 'service.restart.force'),
+    'Exact scope without explicit .* wildcard must not silently cover sub-actions');
+
+  // 4. Identity vs Revision split & ContextTitle-insensitive equality (RT03)
+  CtxV1 := TEhaiContextBinding.CreateVersioned('ctx-ics-1', '草稿核对 (0/3)', 'WP2',
+    'doc:thesis.docx', 'docx.inspect', 'StudentA', 'sha256:aaa111', 1);
+  CtxV1TitleChanged := TEhaiContextBinding.CreateVersioned('ctx-ics-1', '草稿核对 (2/3)', 'WP2-done',
+    'doc:thesis.docx', 'docx.inspect', 'StudentB', 'sha256:aaa111', 1);
+  CtxV2 := TEhaiContextBinding.CreateVersioned('ctx-ics-1', '草稿核对 (0/3)', 'WP2',
+    'doc:thesis.docx', 'docx.inspect', 'StudentA', 'sha256:bbb222', 1);
+  CtxNextGen := TEhaiContextBinding.CreateVersioned('ctx-ics-1', '草稿核对 (0/3)', 'WP2',
+    'doc:thesis.docx', 'docx.inspect', 'StudentA', 'sha256:aaa111', 2);
+  Assert.IsFalse(EhaiCheckContextDrift(CtxV1, CtxV1TitleChanged), 'UI title changes must not cause drift');
+  Assert.IsFalse(EhaiCheckTargetSwitch(CtxV1, CtxV2), 'Revision bump on same document is same target (RT03)');
+  Assert.IsTrue(EhaiCheckContextDrift(CtxV1, CtxV2), 'InputRevision change must trigger revision drift');
+  Assert.IsTrue(EhaiCheckTargetSwitch(CtxV1, CtxNextGen), 'SessionGen change must trigger target switch');
+  Assert.IsFalse(EhaiIsCandidateRejectStillApplicable(CtxV1.RevisionStamp, CtxV2.RevisionStamp),
+    'RT-Z03b: candidate rejection stamp cannot suppress newer revision');
+  Assert.IsTrue(EhaiIsCandidateRejectStillApplicable(CtxV1.RevisionStamp, CtxV1TitleChanged.RevisionStamp));
+
+  // 5. Unbiased candidate space & SetNoReliableCandidates reset (RT21)
+  UnbiasedSpace := TEhaiCandidateSpace.CreateUnbiasedBounded(['方向 A', '方向 B', '方向 C']);
+  Assert.AreEqual(Integer(3), Integer(UnbiasedSpace.Count));
+  Assert.AreEqual(Integer(0), Integer(UnbiasedSpace.RecommendedKey));
+  Assert.IsTrue(UnbiasedSpace.FindByKey(1, Cand));
+  Assert.IsFalse(Cand.IsRecommended, 'Option 1 must not be pre-marked recommended in unbiased space');
+  UnbiasedSpace.SetNoReliableCandidates('当前证据不足');
+  Assert.IsTrue(UnbiasedSpace.HasNoReliableCandidates);
+  Assert.AreEqual(Integer(0), Integer(UnbiasedSpace.Count), 'SetNoReliableCandidates must clear items');
+  Assert.AreEqual(Integer(-1), Integer(UnbiasedSpace.RecommendedKey));
 end;
 
 { TTestHbSurfaceVectorsTierB }
