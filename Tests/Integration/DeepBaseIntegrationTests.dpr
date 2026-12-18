@@ -23,7 +23,6 @@ uses
   DeepBase.Persistence.Exception.FireDAC in '..\..\Persistence\DeepBase.Persistence.Exception.FireDAC.pas',
   DeepBase.Persistence.Diagnose.FireDAC in '..\..\Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas',
   DeepBase.Persistence.ORM.FireDAC in '..\..\Persistence\DeepBase.Persistence.ORM.FireDAC.pas',
-  DeepBase.Persistence.LLM.FireDAC in '..\..\Persistence\DeepBase.Persistence.LLM.FireDAC.pas',
   // Integration Test Framework
   DeepBase.IntegrationTest in 'DeepBase.IntegrationTest.pas',
   // Integration Tests

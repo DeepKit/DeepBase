@@ -12,7 +12,10 @@
     "Persistence/DeepBase.DB.DoQry.pas",
     "Core/DeepBase.ICS.Contracts.pas",
     "Core/DeepBase.ICS.Baton.pas",
-    "Core/DeepBase.HB.Reconcile.pas"
+    "Core/DeepBase.HB.Reconcile.pas",
+    "Core/DeepBase.Net.Transport.pas",
+    "Persistence/*.pas",
+    "Features/DeepBase.LLM.*.pas"
   ],
   "modules": {
     "ics.core": {
@@ -44,10 +47,33 @@
     },
     "persistence": {
       "globs": [
-        "Persistence/DeepBase.DB.DoQry.pas"
+        "Persistence/*.pas"
       ],
       "public_globs": [
-        "Persistence/DeepBase.DB.DoQry.pas"
+        "Persistence/*.pas"
+      ],
+      "allow_deps": [
+        "core",
+        "transport"
+      ],
+      "forbid_imports": [
+        "Vcl.*",
+        "FMX.*",
+        "DeepBase.VCL.*",
+        "DeepBase.FMX.*",
+        "DeepBase.Speech*",
+        "DeepBase.Commerce*",
+        "DeepBase.Browser*",
+        "DeepBase.LLM*",
+        "DeepBase.Desktop.*"
+      ]
+    },
+    "transport": {
+      "globs": [
+        "Core/DeepBase.Net.Transport.pas"
+      ],
+      "public_globs": [
+        "Core/DeepBase.Net.Transport.pas"
       ],
       "allow_deps": [
         "core"
@@ -55,11 +81,36 @@
       "forbid_imports": [
         "Vcl.*",
         "FMX.*",
+        "IdHTTP*",
+        "Indy*",
+        "FireDAC*",
+        "DeepBase.Commerce*",
+        "DeepBase.LLM*"
+      ]
+    },
+    "llm": {
+      "globs": [
+        "Features/DeepBase.LLM.*.pas"
+      ],
+      "public_globs": [
+        "Features/DeepBase.LLM.*.pas"
+      ],
+      "allow_deps": [
+        "core",
+        "transport"
+      ],
+      "forbid_imports": [
+        "Vcl.*",
+        "FMX.*",
         "DeepBase.VCL.*",
         "DeepBase.FMX.*",
-        "DeepBase.Browser*",
-        "DeepBase.LLM*",
-        "DeepBase.Desktop.Actor*"
+        "FireDAC*",
+        "Data.DB*",
+        "IdHTTP*",
+        "Indy*",
+        "DeepBase.Commerce*",
+        "DeepBase.Desktop.*",
+        "DeepBase.Persistence*"
       ]
     },
     "automation.actor": {

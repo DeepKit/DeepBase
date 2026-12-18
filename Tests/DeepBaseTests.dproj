@@ -256,8 +256,6 @@
     <DCCReference Include="Test.DeepBase.DB.Pool.pas" />
     <DCCReference Include="Test.DeepBase.DB.Migrations.pas" />
     <DCCReference Include="Test.DeepBase.Crypto.pas" />
-    <DCCReference Include="Test.DeepBase.LLM.pas" />
-    <DCCReference Include="Test.DeepBase.LLM.Manager.pas" />
     <DCCReference Include="Test.DeepBase.IntentClarification.LLMResilience.pas" />
     <DCCReference Include="Test.DeepBase.Browser.Types.pas" />
     <DCCReference Include="Test.DeepBase.Browser.Registry.pas" />
@@ -352,10 +350,7 @@
     <DCCReference Include="Test.DeepBase.WebAPI.Observability.pas" />
     <DCCReference Include="Test.DeepBase.IoC.pas" />
     <DCCReference Include="Test.DeepBase.KeyManager.pas" />
-    <DCCReference Include="Test.DeepBase.LLM.BillingClient.pas" />
     <DCCReference Include="Test.DeepBase.LLM.E2E.pas" />
-    <DCCReference Include="Test.DeepBase.LLM.ImportExport.pas" />
-    <DCCReference Include="Test.DeepBase.LLM.PromptTemplate.pas" />
     <DCCReference Include="Test.DeepBase.LogAggregator.pas" />
     <DCCReference Include="Test.DeepBase.MVVM.pas" />
     <DCCReference Include="Test.DeepBase.Net.pas" />
@@ -385,7 +380,6 @@
     <DCCReference Include="Test.DeepBase.ExportDOCXAttrEscape.pas" />
     <DCCReference Include="Test.DeepBase.ExportPDFObjGraph.pas" />
     <DCCReference Include="Test.DeepBase.FMX.pas" />
-    <DCCReference Include="Test.DeepBase.FMX.LLMChatFrame.pas" />
     <DCCReference Include="Test.DeepBase.IoCSingletonIdentity.pas" />
     <DCCReference Include="Test.DeepBase.LogQuerySourceLifetime.pas" />
     <DCCReference Include="Test.DeepBase.ManagerInitFailureLeak.pas" />
@@ -502,10 +496,7 @@
     <DCCReference Include="..\Persistence\DeepBase.Persistence.Exception.FireDAC.pas" />
     <DCCReference Include="..\Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas" />
     <DCCReference Include="..\Persistence\DeepBase.Persistence.ORM.FireDAC.pas" />
-    <DCCReference Include="..\Persistence\DeepBase.Persistence.LLM.FireDAC.pas" />
     <DCCReference Include="..\Persistence\DeepBase.Persistence.TestHelper.FireDAC.pas" />
-    <DCCReference Include="..\Core\DeepBase.LLM.pas" />
-    <DCCReference Include="..\Core\DeepBase.LLM.Manager.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.Types.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.Registry.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.Recovery.pas" />

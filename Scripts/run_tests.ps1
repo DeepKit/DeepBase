@@ -188,7 +188,7 @@ if ($TestTimeoutSec -gt 0) {
 
 # Module aliases for fast targeted regression
 $ModuleRunMap = [ordered]@{
-    "LLM"        = "Test.DeepBase.LLM,Test.DeepBase.LLM.Manager,Test.DeepBase.LLM.PromptTemplate,Test.DeepBase.LLM.ImportExport,Test.DeepBase.LLM.BillingClient"
+    "LLM"        = "Test.DeepBase.LLM.E2E,Test.DeepBase.LLM.HTTP.Stream,Test.DeepBase.LLM.Schema.PBT"
     "ORM"        = "Test.DeepBase.ORM,Test.DeepBase.ORM.Mapping,Test.DeepBase.TestHelper"
     "DB"         = "Test.DeepBase.DB.Factory,Test.DeepBase.DB.Pool,Test.DeepBase.DB.Migrations,Test.DeepBase.DB.ConnectionPool,Test.DeepBase.DB.AutoRefreshConfig,Test.DeepBase.DB.JobQueue,Test.DeepBase.DB.StatusMachine,Test.DeepBase.DB.DoQry,Test.DeepBase.SQLLogger"
     "CONFIG"     = "Test.DeepBase.Config,Test.DeepBase.Configuration,Test.DeepBase.PublishConfig"

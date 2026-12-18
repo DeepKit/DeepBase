@@ -27,7 +27,6 @@ uses
   DeepBase.FMX.MRUControls,
   DeepBase.FMX.ListView,
   DeepBase.FMX.FormControls,
-  DeepBase.FMX.LLMConfigPanel,
   DeepBase.FMX.LogListView,
   DeepBase.FMX.NotificationBar,
   DeepBase.FMX.LicenseStatusPanel;
@@ -67,11 +66,6 @@ begin
     TUniLabeledSwitch,
     TUniChipInput,
     TUniStarRating
-  ]);
-
-  // LLM Controls
-  RegisterComponents(Palette, [
-    TFMXLLMConfigPanel
   ]);
 
   // Logging & License Controls

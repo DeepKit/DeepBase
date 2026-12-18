@@ -111,7 +111,7 @@ begin
   if LContent.Contains('TI18nLabel') then Inc(LComponentCount);
   if LContent.Contains('TI18nButton') then Inc(LComponentCount);
   if LContent.Contains('TLogListView') then Inc(LComponentCount);
-  if LContent.Contains('TLLMConfigPanel') then Inc(LComponentCount);
+  if LContent.Contains('TConfigSpinEdit') then Inc(LComponentCount);
   if LContent.Contains('TNotificationBar') then Inc(LComponentCount);
 
   Assert.IsTrue(LComponentCount >= 7,
@@ -133,7 +133,7 @@ begin
   if LContent.Contains('TFMXConfigCheckBox') then Inc(LComponentCount);
   if LContent.Contains('TFMXi18nLabel') then Inc(LComponentCount);
   if LContent.Contains('TFMXi18nButton') then Inc(LComponentCount);
-  if LContent.Contains('TFMXLLMConfigPanel') then Inc(LComponentCount);
+  if LContent.Contains('TFMXMRUComboBox') then Inc(LComponentCount);
   if LContent.Contains('TFMXLogListView') then Inc(LComponentCount);
   if LContent.Contains('TFMXNotificationBar') then Inc(LComponentCount);
 

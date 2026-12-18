@@ -29,10 +29,17 @@
 
 requires
   rtl,
+  dbrtl,
+  FireDAC,
+  FireDACCommonDriver,
+  FireDACSqliteDriver,
   DeepBaseCore,
+  DeepBaseServices,
   DeepBaseSpeechCore;
 
 contains
+  DeepBase.Speech.Schema in 'Features\DeepBase.Speech.Schema.pas',
+  DeepBase.Persistence.Speech.Voiceprint.FireDAC in 'Features\DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas',
   DeepBase.Speech.Voiceprint in 'Features\DeepBase.Speech.Voiceprint.pas';
 
 end.

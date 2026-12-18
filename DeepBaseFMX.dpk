@@ -52,8 +52,6 @@ contains
   DeepBase.FMX.LicenseStatusPanel in 'FMX\DeepBase.FMX.LicenseStatusPanel.pas',
   DeepBase.FMX.AboutFrame in 'FMX\DeepBase.FMX.AboutFrame.pas',
   DeepBase.FMX.AutoUpdater in 'FMX\DeepBase.FMX.AutoUpdater.pas',
-  DeepBase.FMX.LLMChatFrame in 'FMX\DeepBase.FMX.LLMChatFrame.pas',
-  DeepBase.FMX.LLMConfigPanel in 'FMX\DeepBase.FMX.LLMConfigPanel.pas',
   DeepBase.FMX.UpdateDialog in 'FMX\DeepBase.FMX.UpdateDialog.pas',
   DeepBase.FMX.FormStateHelper in 'FMX\DeepBase.FMX.FormStateHelper.pas',
   DeepBase.FMX.HotkeyEditor in 'FMX\DeepBase.FMX.HotkeyEditor.pas',

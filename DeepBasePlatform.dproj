@@ -123,7 +123,6 @@
         <DCCReference Include="vcl.dcp"/>
         <DCCReference Include="RESTComponents.dcp"/>
         <DCCReference Include="Features\DeepBase.Net.pas"/>
-        <DCCReference Include="Features\DeepBase.Net.Transport.pas"/>
         <DCCReference Include="Features\DeepBase.Net.Transport.ICS.pas"/>
         <DCCReference Include="Features\DeepBase.HttpServer.pas"/>
         <DCCReference Include="Features\DeepBase.Desktop.Lifecycle.pas"/>

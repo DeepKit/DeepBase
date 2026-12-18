@@ -174,7 +174,7 @@
         <DCCReference Include="Persistence\DeepBase.Persistence.Diagnose.FireDAC.pas"/>
         <DCCReference Include="Persistence\DeepBase.Persistence.ORM.FireDAC.pas"/>
         <DCCReference Include="Persistence\DeepBase.Persistence.Manager.FireDAC.pas"/>
-        <DCCReference Include="Persistence\DeepBase.Speech.Schema.pas"/>
+        <DCCReference Include="Persistence\DeepBase.DB.BundleStore.pas"/>
         <DCCReference Include="Persistence\DeepBase.Persistence.RuntimeRegistration.pas"/>
         <DCCReference Include="Persistence\DeepBase.DB.ConnectionPool.pas"/>
         <DCCReference Include="Persistence\DeepBase.SQLLogger.pas"/>
@@ -187,7 +187,6 @@
         <DCCReference Include="Persistence\DeepBase.DB.StatusMachine.pas"/>
         <DCCReference Include="Persistence\DeepBase.DB.Pool.pas"/>
         <DCCReference Include="Persistence\DeepBase.ORM.pas"/>
-        <DCCReference Include="Persistence\DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

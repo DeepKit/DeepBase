@@ -1,24 +1,37 @@
 ﻿unit DeepBase.LLM.Service;
 
-/// <summary>
-/// DeepBase LLM Service - ILLMClient + ILLMAdmin 实现 + LLM() 全局函数
-/// 消费程序 uses 此单元后直接调用 LLM.Chat('smart', 'question')
-/// </summary>
+{ ============================================================================
+  DeepBase.LLM.Service - ILLMClient + ILLMAdmin + W3 Canonical Entrypoints
+  ============================================================================ }
 
 interface
 
 uses
-  DeepBase.LLM.Client, DeepBase.LLM.Types;
+  DeepBase.Net.Transport,
+  DeepBase.LLM.Client,
+  DeepBase.LLM.Types,
+  DeepBase.LLM.Catalog;
 
 function LLM: ILLMClient;
 function LLMAdmin: ILLMAdmin;
 
+function InvokeLlmCanonical(const AReq: TLlmCanonicalRequest;
+  ACatalog: TLlmCatalogStore = nil;
+  ACreds: TLlmEndpointCredentialStore = nil;
+  const ATransport: IDeepBaseHttpTransport = nil): TLlmCanonicalResponse;
+
 implementation
 
 uses
-  System.SysUtils, System.Classes, System.Threading,
-  System.Generics.Collections, System.DateUtils,
-  DeepBase.LLM.HTTP, DeepBase.LLM.Config, DeepBase.LLM.Proxy;
+  System.SysUtils,
+  System.Classes,
+  System.Threading,
+  System.Generics.Collections,
+  System.DateUtils,
+  DeepBase.LLM.HTTP,
+  DeepBase.LLM.Config,
+  DeepBase.LLM.Proxy,
+  DeepBase.LLM.Router;
 
 type
   TLLMService = class(TInterfacedObject, ILLMClient, ILLMAdmin)
@@ -30,11 +43,15 @@ type
     FLoaded: Boolean;
 
     procedure EnsureLoaded;
-    function FindProviderForModel(const AModelId: string; out AEndpoint, AApiKey, AApiFormat: string): Boolean;
+    procedure GetTierDefaults(const ATier: TModelTier;
+      out AMaxTokens: Integer; out ATemperature: Double);
+    function FindProviderForModel(const AModelId: string;
+      out AEndpoint, AApiKey, AApiFormat: string): Boolean;
     function TryCall(const AModelId: string; const AMessages: TArray<TChatMessage>;
       AMaxTokens: Integer; ATemperature: Double): TChatResult;
-    function CallWithFallback(const ATier: TModelTier; const AMessages: TArray<TChatMessage>;
-      AMaxTokens: Integer; ATemperature: Double): TChatResult;
+    function CallWithFallback(const ATier: TModelTier;
+      const AMessages: TArray<TChatMessage>; AMaxTokens: Integer;
+      ATemperature: Double): TChatResult;
 
     // ILLMClient
     function Chat(const ATier: TModelTier; const AUserPrompt: string): TChatResult; overload;
@@ -47,8 +64,8 @@ type
     procedure ChatStream(const ATier: TModelTier; const AMessages: TArray<TChatMessage>;
       AOnChunk: TProc<string>; AOnError: TProc<string>; AMaxTokens: Integer = 0);
     function ChatVision(const ATier: TModelTier;
-      const AImageBase64: string; const AImageMimeType: string;
-      const AUserPrompt: string; const ASystemPrompt: string = ''): TChatResult;
+      const AImageBase64, AImageMimeType, AUserPrompt: string;
+      const ASystemPrompt: string = ''): TChatResult;
     function GenerateImage(const APrompt: string;
       const ASize: string = '1024x1024'): TImageGenerationResult;
     procedure GenerateImageStream(const APrompt: string;
@@ -57,17 +74,17 @@ type
       const AOnError: TProc<string>;
       const ASize: string = '1024x1024');
     procedure ChatVisionStream(const ATier: TModelTier;
-      const AImageBase64: string; const AImageMimeType: string;
-      const AUserPrompt: string; const ASystemPrompt: string;
-      AOnChunk: TProc<string>; AOnError: TProc<string>;
-      AMaxTokens: Integer = 0);
+      const AImageBase64, AImageMimeType, AUserPrompt, ASystemPrompt: string;
+      AOnChunk: TProc<string>; AOnError: TProc<string>; AMaxTokens: Integer = 0);
     function GetModelForTier(const ATier: TModelTier): string;
     function CallCount: Integer;
     function LastDurationMs: Integer;
 
     // ILLMAdmin
-    procedure AddProvider(const AName, AEndpoint, AApiKey, AApiFormat: string; APriority: Integer = 0);
-    procedure RenameProvider(const AOldName, ANewName, AEndpoint, AApiKey, AApiFormat: string; APriority: Integer = 0);
+    procedure AddProvider(const AName, AEndpoint, AApiKey, AApiFormat: string;
+      APriority: Integer = 0);
+    procedure RenameProvider(const AOldName, ANewName, AEndpoint, AApiKey,
+      AApiFormat: string; APriority: Integer = 0);
     procedure RemoveProvider(const AName: string);
     procedure SetProviderKey(const AName, AApiKey: string);
     procedure SetTierModels(const ATier: TModelTier; const AModels: TArray<string>);
@@ -86,22 +103,32 @@ type
 
 var
   GLLMService: TLLMService = nil;
-  // DBA-3 fix: strong interface reference keeps the TInterfacedObject singleton
-  // alive across the transient ILLMAdmin/ILLMClient references returned by
-  // LLMAdmin()/LLM(). Without it, the last Release frees the object, leaving
-  // GLLMService a dangling pointer -> AV on the next call.
   GLLMServiceHolder: ILLMAdmin = nil;
   GProxyClient: ILLMClient = nil;
   GProxyChecked: Boolean = False;
   GProxyAvailable: Boolean = False;
   GProxyCheckTime: TDateTime = 0;
-  GLLMLock: TObject = nil;  // LLM-008: protects singleton creation and proxy state
+  GLLMLock: TObject = nil;
 
 const
-  CProxyCacheSec = 60;  // 探测结果缓存 60 秒
+  CProxyCacheSec = 60;
   CProxyDefaultHost = '127.0.0.1';
   CProxyDefaultPort = 8089;
   CProxyProbeTimeoutMs = 200;
+
+function InvokeLlmCanonical(const AReq: TLlmCanonicalRequest;
+  ACatalog: TLlmCatalogStore; ACreds: TLlmEndpointCredentialStore;
+  const ATransport: IDeepBaseHttpTransport): TLlmCanonicalResponse;
+var
+  LExec: TLlmRouterExecutor;
+begin
+  LExec := TLlmRouterExecutor.Create(ACatalog, ACreds, ATransport);
+  try
+    Result := LExec.Execute(AReq);
+  finally
+    LExec.Free;
+  end;
+end;
 
 function GetProxyHost: string;
 begin
@@ -123,36 +150,16 @@ begin
   Result := SameText(Trim(GetEnvironmentVariable('DEEP_LLM_MODE')), 'direct');
 end;
 
-function ProviderCanRunWithoutKey(const AProvider: TProviderConfig): Boolean;
-var
-  LName: string;
-  LFormat: string;
-  LEndpoint: string;
-begin
-  LName := LowerCase(Trim(AProvider.Name));
-  LFormat := LowerCase(Trim(AProvider.ApiFormat));
-  LEndpoint := LowerCase(Trim(AProvider.Endpoint));
-
-  Result := (LName = 'ollama') or (LFormat = 'ollama') or
-    (Pos('localhost', LEndpoint) > 0) or
-    (Pos('127.0.0.1', LEndpoint) > 0) or
-    (Pos('[::1]', LEndpoint) > 0);
-end;
-
 function TryGetProxyClient: ILLMClient;
 var
   Config: TProxyConfig;
 begin
   Result := nil;
-
-  // 强制直连模式
   if IsForceDirectMode then
     Exit;
 
-  // LLM-008: protect proxy state with lock to prevent concurrent probe/create
   TMonitor.Enter(GLLMLock);
   try
-    // 缓存检查
     if GProxyChecked and (SecondsBetween(Now, GProxyCheckTime) < CProxyCacheSec) then
     begin
       if GProxyAvailable then
@@ -160,7 +167,6 @@ begin
       Exit;
     end;
 
-    // 探测 proxy
     Config.Init;
     Config.Host := GetProxyHost;
     Config.Port := GetProxyPort;
@@ -181,13 +187,8 @@ begin
   end;
 end;
 
-function LLM: ILLMClient;
+function EnsureLLMServiceInstance: TLLMService;
 begin
-  Result := TryGetProxyClient;
-  if Result <> nil then
-    Exit;
-
-  // LLM-008: double-checked locking for singleton creation
   if GLLMService = nil then
   begin
     TMonitor.Enter(GLLMLock);
@@ -195,7 +196,7 @@ begin
       if GLLMService = nil then
       begin
         GLLMService := TLLMService.Create;
-        GLLMServiceHolder := GLLMService;  // DBA-3: hold strong ref, prevent FreeSelf
+        GLLMServiceHolder := GLLMService;
       end;
     finally
       TMonitor.Exit(GLLMLock);
@@ -204,22 +205,17 @@ begin
   Result := GLLMService;
 end;
 
+function LLM: ILLMClient;
+begin
+  Result := TryGetProxyClient;
+  if Result <> nil then
+    Exit;
+  Result := EnsureLLMServiceInstance;
+end;
+
 function LLMAdmin: ILLMAdmin;
 begin
-  if GLLMService = nil then
-  begin
-    TMonitor.Enter(GLLMLock);
-    try
-      if GLLMService = nil then
-      begin
-        GLLMService := TLLMService.Create;
-        GLLMServiceHolder := GLLMService;  // DBA-3: hold strong ref, prevent FreeSelf
-      end;
-    finally
-      TMonitor.Exit(GLLMLock);
-    end;
-  end;
-  Result := GLLMService;
+  Result := EnsureLLMServiceInstance;
 end;
 
 { TLLMService }
@@ -249,29 +245,56 @@ begin
   end;
 end;
 
-// ---- Provider Resolution ----
+procedure TLLMService.GetTierDefaults(const ATier: TModelTier;
+  out AMaxTokens: Integer; out ATemperature: Double);
+begin
+  if ATier = TierFast then
+  begin
+    AMaxTokens := 2048;
+    ATemperature := 0.0;
+  end
+  else if ATier = TierBalanced then
+  begin
+    AMaxTokens := 4096;
+    ATemperature := 0.1;
+  end
+  else if ATier = TierVision then
+  begin
+    AMaxTokens := 4096;
+    ATemperature := 0.2;
+  end
+  else if ATier = TierVisionFallback then
+  begin
+    AMaxTokens := 2048;
+    ATemperature := 0.1;
+  end
+  else
+  begin
+    AMaxTokens := 4000;
+    ATemperature := 0.2;
+  end;
+end;
 
 function TLLMService.FindProviderForModel(const AModelId: string;
   out AEndpoint, AApiKey, AApiFormat: string): Boolean;
 var
-  P: TProviderConfig;
-  Key: string;
-  LModel: string;
-  BestProvider: TProviderConfig;
-  BestKey: string;
+  P, BestProvider: TProviderConfig;
+  Key, BestKey, LModel: string;
   BestPriority: Integer;
   Found: Boolean;
 
-  function ModelMatchesProvider(const Model: string; const Provider: TProviderConfig): Boolean;
+  function ModelMatchesProvider(const Model: string;
+    const Provider: TProviderConfig): Boolean;
   var
     LName, LFormat: string;
   begin
-    // LLM-004 fix: route models to appropriate providers based on naming conventions.
     LName := LowerCase(Trim(Provider.Name));
     LFormat := LowerCase(Trim(Provider.ApiFormat));
 
     if (LName = 'anthropic') or (LFormat = 'anthropic') then
       Result := Model.StartsWith('claude')
+    else if (LName = 'gemini') or (LFormat = 'gemini') then
+      Result := Model.StartsWith('gemini')
     else if (LName = 'ollama') or (LFormat = 'ollama') then
       Result := Model.StartsWith('llama') or Model.StartsWith('mistral') or
                 Model.StartsWith('codellama') or Model.StartsWith('phi') or
@@ -279,10 +302,9 @@ var
                 (Pos('localhost', LowerCase(Provider.Endpoint)) > 0) or
                 (Pos('127.0.0.1', LowerCase(Provider.Endpoint)) > 0)
     else
-      // OpenAI-compatible: gpt-*, o1-*, or any unrecognized model
       Result := Model.StartsWith('gpt') or Model.StartsWith('o1') or
                 Model.StartsWith('o3') or Model.StartsWith('chatgpt') or
-                (not Model.StartsWith('claude'));
+                (not Model.StartsWith('claude') and not Model.StartsWith('gemini'));
   end;
 
 begin
@@ -293,13 +315,12 @@ begin
   Found := False;
   BestPriority := -1;
 
-  // First pass: find a provider that matches the model AND has credentials.
   for P in FConfig.GetAllProviders do
   begin
     Key := FConfig.GetApiKey(P.Name);
     if Trim(P.Endpoint) = '' then
       Continue;
-    if (Key = '') and not ProviderCanRunWithoutKey(P) then
+    if (Key = '') and not TLLMConfigStore.ProviderCanRunWithoutKey(P) then
       Continue;
     if (LModel <> '') and not ModelMatchesProvider(LModel, P) then
       Continue;
@@ -321,12 +342,11 @@ begin
     Exit(True);
   end;
 
-  // Fallback: if no model-specific match, return any provider with credentials
-  // (preserves backward compatibility for callers passing empty model ID).
   for P in FConfig.GetAllProviders do
   begin
     Key := FConfig.GetApiKey(P.Name);
-    if (Trim(P.Endpoint) <> '') and ((Key <> '') or ProviderCanRunWithoutKey(P)) then
+    if (Trim(P.Endpoint) <> '') and
+       ((Key <> '') or TLLMConfigStore.ProviderCanRunWithoutKey(P)) then
     begin
       AEndpoint := P.Endpoint;
       AApiKey := Key;
@@ -338,10 +358,9 @@ begin
   Result := False;
 end;
 
-// ---- Core Call Logic ----
-
-function TLLMService.TryCall(const AModelId: string; const AMessages: TArray<TChatMessage>;
-  AMaxTokens: Integer; ATemperature: Double): TChatResult;
+function TLLMService.TryCall(const AModelId: string;
+  const AMessages: TArray<TChatMessage>; AMaxTokens: Integer;
+  ATemperature: Double): TChatResult;
 var
   EP, Key, Fmt: string;
 begin
@@ -366,10 +385,10 @@ function TLLMService.CallWithFallback(const ATier: TModelTier;
 var
   Models: TArray<string>;
   TierStr: string;
+  I: Integer;
 begin
   TierStr := string(ATier);
   Models := FConfig.GetTierModels(TierStr);
-
   if Length(Models) = 0 then
   begin
     Result := Default(TChatResult);
@@ -378,100 +397,60 @@ begin
     Exit;
   end;
 
-  // Try primary, then fallback models
-  for var I := 0 to High(Models) do
+  for I := 0 to High(Models) do
   begin
     Result := TryCall(Models[I], AMessages, AMaxTokens, ATemperature);
     if Result.Success then
       Exit;
-    // Continue to next fallback model
   end;
 end;
 
-// ---- ILLMClient ----
-
-function TLLMService.Chat(const ATier: TModelTier; const AUserPrompt: string): TChatResult;
+function TLLMService.Chat(const ATier: TModelTier;
+  const AUserPrompt: string): TChatResult;
 begin
   Result := Chat(ATier, '', AUserPrompt);
 end;
 
-function TLLMService.Chat(const ATier: TModelTier; const ASystemPrompt, AUserPrompt: string): TChatResult;
+function TLLMService.Chat(const ATier: TModelTier;
+  const ASystemPrompt, AUserPrompt: string): TChatResult;
 var
   Messages: TArray<TChatMessage>;
+  MaxTok: Integer;
+  Temp: Double;
 begin
   EnsureLoaded;
   if ASystemPrompt <> '' then
-  begin
-    SetLength(Messages, 2);
-    Messages[0] := TChatMessage.System(ASystemPrompt);
-    Messages[1] := TChatMessage.User(AUserPrompt);
-  end
+    Messages := [TChatMessage.System(ASystemPrompt), TChatMessage.User(AUserPrompt)]
   else
-  begin
-    SetLength(Messages, 1);
-    Messages[0] := TChatMessage.User(AUserPrompt);
-  end;
+    Messages := [TChatMessage.User(AUserPrompt)];
 
-  // Use tier-driven defaults
-  var MaxTok := 4000;
-  var Temp := 0.2;
-  if ATier = TierFast then
-  begin
-    MaxTok := 2048;
-    Temp := 0.0;
-  end
-  else if ATier = TierBalanced then
-  begin
-    MaxTok := 4096;
-    Temp := 0.1;
-  end
-  else if ATier = TierVision then
-  begin
-    MaxTok := 4096;
-    Temp := 0.2;
-  end
-  else if ATier = TierVisionFallback then
-  begin
-    MaxTok := 2048;
-    Temp := 0.1;
-  end;
-
+  GetTierDefaults(ATier, MaxTok, Temp);
   Result := CallWithFallback(ATier, Messages, MaxTok, Temp);
 end;
 
 function TLLMService.ChatWithHistory(const ATier: TModelTier;
   const AMessages: TArray<TChatMessage>; AMaxTokens: Integer;
   ATemperature: Double): TChatResult;
+var
+  DefMax: Integer;
+  DefTemp: Double;
 begin
   EnsureLoaded;
+  GetTierDefaults(ATier, DefMax, DefTemp);
   if AMaxTokens <= 0 then
-  begin
-    if ATier = TierFast then
-      AMaxTokens := 2048
-    else if ATier = TierBalanced then
-      AMaxTokens := 4096
-    else
-      AMaxTokens := 4000;
-  end;
-if ATemperature < 0 then
-  begin
-    if ATier = TierFast then
-      ATemperature := 0.0
-    else if ATier = TierBalanced then
-      ATemperature := 0.1
-    else
-      ATemperature := 0.2;
-  end;
+    AMaxTokens := DefMax;
+  if ATemperature < 0 then
+    ATemperature := DefTemp;
   Result := CallWithFallback(ATier, AMessages, AMaxTokens, ATemperature);
 end;
 
-function TLLMService.ChatWithHistoryByProvider(const AProviderName: string;
-  const AModelId: string;
-  const AMessages: TArray<TChatMessage>; AMaxTokens: Integer;
+function TLLMService.ChatWithHistoryByProvider(const AProviderName,
+  AModelId: string; const AMessages: TArray<TChatMessage>; AMaxTokens: Integer;
   ATemperature: Double): TChatResult;
 var
   P: TProviderConfig;
   Model: string;
+  Models: TArray<string>;
 begin
   EnsureLoaded;
   if not FConfig.GetProvider(AProviderName, P) then
@@ -485,7 +464,7 @@ begin
   Model := AModelId;
   if Model = '' then
   begin
-    var Models := GetAvailableModels(AProviderName);
+    Models := GetAvailableModels(AProviderName);
     if Length(Models) > 0 then
       Model := Models[0]
     else
@@ -515,15 +494,15 @@ procedure TLLMService.ChatStream(const ATier: TModelTier;
   AOnError: TProc<string>; AMaxTokens: Integer);
 var
   Models: TArray<string>;
-  TierStr: string;
-  EP, Key, Fmt: string;
+  TierStr, EP, Key, Fmt: string;
   R: TChatResult;
+  DefMax, I: Integer;
+  DefTemp: Double;
   StreamSuccess: Boolean;
 begin
   EnsureLoaded;
   TierStr := string(ATier);
   Models := FConfig.GetTierModels(TierStr);
-
   if Length(Models) = 0 then
   begin
     if Assigned(AOnError) then
@@ -531,51 +510,39 @@ begin
     Exit;
   end;
 
-  // Set streaming defaults
+  GetTierDefaults(ATier, DefMax, DefTemp);
   if AMaxTokens <= 0 then
-  begin
-    if ATier = TierFast then AMaxTokens := 2048
-    else if ATier = TierBalanced then AMaxTokens := 4096
-    else if ATier = TierVision then AMaxTokens := 4096
-    else if ATier = TierVisionFallback then AMaxTokens := 2048
-    else AMaxTokens := 4000;
-  end;
+    AMaxTokens := DefMax;
 
-  var Temp := 0.2;
-  if ATier = TierFast then Temp := 0.0
-  else if ATier = TierBalanced then Temp := 0.1;
-
-  // Try each model in tier (first success wins)
-  for var I := 0 to High(Models) do
+  for I := 0 to High(Models) do
   begin
     if not FindProviderForModel(Models[I], EP, Key, Fmt) then
       Continue;
 
     StreamSuccess := FHttpClient.SendStream(EP, Key, Fmt, Models[I],
-      AMessages, AMaxTokens, Temp, AOnChunk, AOnError, R);
-
+      AMessages, AMaxTokens, DefTemp, AOnChunk, AOnError, R);
     Inc(FCallCount);
     FLastDurationMs := R.DurationMs;
-    if StreamSuccess then Exit;
+    if StreamSuccess then
+      Exit;
   end;
 
-  // All models failed
   if Assigned(AOnError) then
     AOnError('All models failed for streaming');
 end;
 
 function TLLMService.ChatVision(const ATier: TModelTier;
-  const AImageBase64: string; const AImageMimeType: string;
-  const AUserPrompt: string; const ASystemPrompt: string): TChatResult;
+  const AImageBase64, AImageMimeType, AUserPrompt,
+  ASystemPrompt: string): TChatResult;
 var
   Models: TArray<string>;
-  TierStr: string;
-  EP, Key, Fmt: string;
+  TierStr, EP, Key, Fmt: string;
+  MaxTok, I: Integer;
+  Temp: Double;
 begin
   EnsureLoaded;
   TierStr := string(ATier);
   Models := FConfig.GetTierModels(TierStr);
-
   if Length(Models) = 0 then
   begin
     Result := Default(TChatResult);
@@ -584,17 +551,8 @@ begin
     Exit;
   end;
 
-  // Set vision defaults
-  var MaxTok := 4096;
-  var Temp := 0.2;
-  if ATier = TierVisionFallback then
-  begin
-    MaxTok := 2048;
-    Temp := 0.1;
-  end;
-
-  // Try each model in tier order (primary first, then fallback)
-  for var I := 0 to High(Models) do
+  GetTierDefaults(ATier, MaxTok, Temp);
+  for I := 0 to High(Models) do
   begin
     if not FindProviderForModel(Models[I], EP, Key, Fmt) then
       Continue;
@@ -609,7 +567,6 @@ begin
       Exit;
   end;
 
-  // All models failed
   if not Result.Success then
   begin
     Result.ErrorCode := 'ALL_VISION_FAILED';
@@ -623,6 +580,7 @@ function TLLMService.GenerateImage(const APrompt,
 var
   Models: TArray<string>;
   EP, Key, Fmt: string;
+  I: Integer;
 begin
   EnsureLoaded;
   Models := FConfig.GetTierModels(string(TierImageGen));
@@ -634,7 +592,7 @@ begin
     Exit;
   end;
 
-  for var I := 0 to High(Models) do
+  for I := 0 to High(Models) do
   begin
     if not FindProviderForModel(Models[I], EP, Key, Fmt) then
       Continue;
@@ -661,8 +619,7 @@ end;
 procedure TLLMService.GenerateImageStream(const APrompt: string;
   const AOnProgress: TImageProgressCallback;
   const AOnResult: TProc<TImageGenerationResult>;
-  const AOnError: TProc<string>;
-  const ASize: string);
+  const AOnError: TProc<string>; const ASize: string);
 begin
   TTask.Run(
     procedure
@@ -687,15 +644,12 @@ begin
                 AOnResult(LResult);
               end);
         end
-        else
-        begin
-          if Assigned(AOnError) then
-            TThread.ForceQueue(nil,
-              procedure
-              begin
-                AOnError(LResult.ErrorMessage);
-              end);
-        end;
+        else if Assigned(AOnError) then
+          TThread.ForceQueue(nil,
+            procedure
+            begin
+              AOnError(LResult.ErrorMessage);
+            end);
       except
         on E: Exception do
           if Assigned(AOnError) then
@@ -709,19 +663,19 @@ begin
 end;
 
 procedure TLLMService.ChatVisionStream(const ATier: TModelTier;
-  const AImageBase64: string; const AImageMimeType: string;
-  const AUserPrompt: string; const ASystemPrompt: string;
-  AOnChunk: TProc<string>; AOnError: TProc<string>;
-  AMaxTokens: Integer);
+  const AImageBase64, AImageMimeType, AUserPrompt, ASystemPrompt: string;
+  AOnChunk: TProc<string>; AOnError: TProc<string>; AMaxTokens: Integer);
 var
   Models: TArray<string>;
   TierStr, EP, Key, Fmt: string;
   R: TChatResult;
+  DefMax, I: Integer;
+  Temp: Double;
+  Messages: TArray<TChatMessage>;
 begin
   EnsureLoaded;
   TierStr := string(ATier);
   Models := FConfig.GetTierModels(TierStr);
-
   if Length(Models) = 0 then
   begin
     if Assigned(AOnError) then
@@ -729,40 +683,24 @@ begin
     Exit;
   end;
 
-  // Set vision streaming defaults
+  GetTierDefaults(ATier, DefMax, Temp);
   if AMaxTokens <= 0 then
-  begin
-    if ATier = TierVisionFallback then AMaxTokens := 2048
-    else AMaxTokens := 4096;
-  end;
+    AMaxTokens := DefMax;
 
-  var Temp := 0.2;
-  if ATier = TierVisionFallback then Temp := 0.1;
-
-  // Build messages manually for vision content
-  for var I := 0 to High(Models) do
+  for I := 0 to High(Models) do
   begin
     if not FindProviderForModel(Models[I], EP, Key, Fmt) then
       Continue;
 
-    // Vision streaming: build messages with image content
-    var Messages: TArray<TChatMessage>;
     if ASystemPrompt <> '' then
-    begin
-      SetLength(Messages, 2);
-      Messages[0] := TChatMessage.System(ASystemPrompt);
-      Messages[1] := TChatMessage.User(
-        Format('data:%s;base64,%s|%s', [AImageMimeType, AImageBase64, AUserPrompt]));
-    end
+      Messages := [TChatMessage.System(ASystemPrompt),
+        TChatMessage.User(Format('data:%s;base64,%s|%s', [AImageMimeType, AImageBase64, AUserPrompt]))]
     else
-    begin
-      SetLength(Messages, 1);
-      Messages[0] := TChatMessage.User(
-        Format('data:%s;base64,%s|%s', [AImageMimeType, AImageBase64, AUserPrompt]));
-    end;
+      Messages := [TChatMessage.User(Format('data:%s;base64,%s|%s',
+        [AImageMimeType, AImageBase64, AUserPrompt]))];
 
     if FHttpClient.SendStream(EP, Key, Fmt, Models[I], Messages, AMaxTokens, Temp,
-      AOnChunk, AOnError, R) then
+         AOnChunk, AOnError, R) then
     begin
       Inc(FCallCount);
       FLastDurationMs := R.DurationMs;
@@ -796,10 +734,8 @@ begin
   Result := FLastDurationMs;
 end;
 
-// ---- ILLMAdmin ----
-
-procedure TLLMService.AddProvider(const AName, AEndpoint, AApiKey, AApiFormat: string;
-  APriority: Integer);
+procedure TLLMService.AddProvider(const AName, AEndpoint, AApiKey,
+  AApiFormat: string; APriority: Integer);
 var
   P: TProviderConfig;
 begin
@@ -810,8 +746,8 @@ begin
   FConfig.AddProvider(P, AApiKey);
 end;
 
-procedure TLLMService.RenameProvider(const AOldName, ANewName, AEndpoint, AApiKey, AApiFormat: string;
-  APriority: Integer);
+procedure TLLMService.RenameProvider(const AOldName, ANewName, AEndpoint,
+  AApiKey, AApiFormat: string; APriority: Integer);
 var
   P: TProviderConfig;
 begin
@@ -832,7 +768,8 @@ begin
   FConfig.SetProviderKey(AName, AApiKey);
 end;
 
-procedure TLLMService.SetTierModels(const ATier: TModelTier; const AModels: TArray<string>);
+procedure TLLMService.SetTierModels(const ATier: TModelTier;
+  const AModels: TArray<string>);
 begin
   FConfig.SetTierModels(string(ATier), AModels);
 end;
@@ -863,6 +800,8 @@ var
   P: TProviderConfig;
   Messages: TArray<TChatMessage>;
   R: TChatResult;
+  Model: string;
+  Models: TArray<string>;
 begin
   if not FConfig.GetProvider(AProviderName, P) then
   begin
@@ -871,13 +810,11 @@ begin
     Exit(False);
   end;
 
-  SetLength(Messages, 1);
-  Messages[0] := TChatMessage.User('ping');
-
-  var Model := AModelId;
+  Messages := [TChatMessage.User('ping')];
+  Model := AModelId;
   if Model = '' then
   begin
-    var Models := GetAvailableModels(AProviderName);
+    Models := GetAvailableModels(AProviderName);
     if Length(Models) > 0 then
       Model := Models[0]
     else
@@ -916,10 +853,6 @@ initialization
   GLLMLock := TObject.Create;
 
 finalization
-  // DBA-3: release the strong interface reference first; this drives the
-  // TInterfacedObject refcount to 0 and frees the singleton cleanly. Do NOT
-  // call GLLMService.Free directly — the object is refcount-managed and may
-  // already be freed by a prior Release, so a bare Free would double-free.
   GLLMServiceHolder := nil;
   GLLMService := nil;
   GProxyClient := nil;

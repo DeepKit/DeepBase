@@ -1,12 +1,11 @@
 ﻿{ ============================================================================
-  DeepBase.LLM.Types - Unified LLM Type Definitions
+  DeepBase.LLM.Types - Unified LLM Type Definitions (v2 Clean-Room)
 
-  Contains all type definitions for both the Core (L2) and Proxy (L3)
-  LLM architectures:
-    - L2/Core: TLLMProvider, TLLMConfig, TLLMMessage, TLLMChatResponse,
-               TLLMPromptTemplate, ILLMStorage, etc.
-    - L3/Proxy: TModelTier, TChatMessage, TChatResult, TProviderConfig,
-                TModelInfo, etc.
+  Contains:
+    - Shared L2 provider/config types retained for Providers.pas compatibility
+    - L3/Proxy types (TModelTier, TChatMessage, TChatResult, TProviderConfig)
+    - W3 Canonical v2 types (3 frozen wire codecs, capabilities, trust zones,
+      catalog tiers, tool-call suggestions, error taxonomy, canonical request/response)
   ============================================================================ }
 
 unit DeepBase.LLM.Types;
@@ -18,37 +17,129 @@ uses
   System.Classes,
   System.JSON,
   System.Generics.Collections,
-  System.DateUtils;
+  System.DateUtils,
+  System.Net.URLClient,
+  DeepBase.Net.Transport;
 
 type
   ELLMException = class(Exception);
 
-  /// <summary>
-  /// LLM Provider types
-  /// </summary>
-  TLLMProvider = (
-    lpOpenAI,     // OpenAI API
-    lpAnthropic,  // Anthropic Claude
-    lpAzure,      // Azure OpenAI
-    lpLiteLLM,    // LiteLLM proxy
-    lpOllama,     // Ollama local
-    lpCustom      // Custom endpoint
+  // ============================================================================
+  // W3 v2 Canonical Protocol, Capability, Trust-Zone & Error Taxonomy
+  // ============================================================================
+
+  /// <summary>Frozen 3-wire-protocol set for DeepBase.LLM v2</summary>
+  TLlmWireProtocol = (
+    lwpOpenAIChat,
+    lwpAnthropicMessages,
+    lwpGeminiContent
+  );
+
+  TLlmCapability = (
+    lcChat,
+    lcStreaming,
+    lcVision,
+    lcTools,
+    lcJsonSchema,
+    lcReasoning
+  );
+  TLlmCapabilities = set of TLlmCapability;
+
+  TLlmTrustZone = (
+    ltzCloud,
+    ltzInternalGateway,
+    ltzLocal
+  );
+
+  TLlmCatalogTier = (
+    lctBuiltInFallback,
+    lctSignedOverride,
+    lctUserByok
+  );
+
+  TLlmErrorKind = (
+    lekNone,
+    lekTransport,
+    lekTimeout,
+    lekCancelled,
+    lekAuth,
+    lekRateLimit,
+    lekEndpointMismatch,
+    lekUnsupportedCapability,
+    lekProtocolDecode,
+    lekPolicyBlocked,
+    lekCatalogInvalid
   );
 
   /// <summary>
-  /// LLM Configuration record
+  /// Inert tool-call suggestion returned from a model codec.
+  /// Contains structured metadata ONLY; DeepBase.LLM never executes tools locally.
   /// </summary>
+  TLlmToolCallSuggestion = record
+    CallId: string;
+    ToolName: string;
+    ArgumentsJson: string;
+  end;
+
+  TLlmEndpointSpec = record
+    EndpointId: string;
+    BaseUrl: string;
+    ProviderKind: string;
+    WireProtocol: TLlmWireProtocol;
+    TrustZone: TLlmTrustZone;
+    RequiresApiKey: Boolean;
+    Priority: Integer;
+    BoundOrigin: string;
+    CatalogTier: TLlmCatalogTier;
+  end;
+
+  TLlmRouteSpec = record
+    RouteId: string;
+    EndpointId: string;
+    RemoteModelId: string;
+    Priority: Integer;
+  end;
+
+  TLlmModelSpec = record
+    ModelId: string;
+    DisplayName: string;
+    Tier: string;
+    Capabilities: TLlmCapabilities;
+    DefaultMaxTokens: Integer;
+    DefaultTemperature: Double;
+    Routes: TArray<TLlmRouteSpec>;
+    CatalogTier: TLlmCatalogTier;
+  end;
+
+  TLlmImageAttachment = record
+    MimeType: string;
+    Base64Data: string;
+  end;
+
+  // ============================================================================
+  // Retained L2 / L3 Shared Consumer Types
+  // ============================================================================
+
+  TLLMProvider = (
+    lpOpenAI,
+    lpAnthropic,
+    lpAzure,
+    lpLiteLLM,
+    lpOllama,
+    lpCustom
+  );
+
   TLLMConfig = record
-    Name: string;           // Config name (Default, Translation, CodeGen)
+    Name: string;
     Provider: TLLMProvider;
-    BaseUrl: string;        // API base URL
-    ApiKey: string;         // Runtime API key; persisted as a Credential Manager reference
-    Model: string;          // Model name
-    MaxTokens: Integer;     // Max output tokens
-    Temperature: Double;    // Temperature (0.0-2.0)
-    SystemPrompt: string;   // System prompt
-    InputTokenPrice: Double;  // Price per 1K input tokens (USD)
-    OutputTokenPrice: Double; // Price per 1K output tokens (USD)
+    BaseUrl: string;
+    ApiKey: string;
+    Model: string;
+    MaxTokens: Integer;
+    Temperature: Double;
+    SystemPrompt: string;
+    InputTokenPrice: Double;
+    OutputTokenPrice: Double;
     IsEnabled: Boolean;
     IsDefault: Boolean;
 
@@ -58,18 +149,10 @@ type
   end;
   TLLMConfigArray = TArray<TLLMConfig>;
 
-  /// <summary>
-  /// Callback for HTTP POST requests. Injected to replace the built-in
-  /// TNetHTTPClient with a custom transport (e.g. IDeepBaseHttpTransport).
-  /// AHeaders are name=value pairs. Returns True on HTTP 2xx.
-  /// </summary>
   TLLMHttpPostProc = reference to function(const AUrl, ABody: string;
     const AHeaders: TArray<TPair<string, string>>;
     out AResponse: string; ATimeoutMs: Integer): Boolean;
 
-  /// <summary>
-  /// LLM Call record for history
-  /// </summary>
   TLLMCallRecord = record
     Id: Integer;
     ConfigName: string;
@@ -89,11 +172,8 @@ type
   end;
   TLLMCallRecordArray = TArray<TLLMCallRecord>;
 
-  /// <summary>
-  /// Chat message for multi-turn conversations
-  /// </summary>
   TLLMMessage = record
-    Role: string;    // 'system', 'user', 'assistant'
+    Role: string;
     Content: string;
 
     class function System(const AContent: string): TLLMMessage; static;
@@ -102,9 +182,6 @@ type
   end;
   TLLMMessages = TArray<TLLMMessage>;
 
-  /// <summary>
-  /// Chat response
-  /// </summary>
   TLLMChatResponse = record
     Success: Boolean;
     Content: string;
@@ -119,9 +196,6 @@ type
     procedure Init;
   end;
 
-  /// <summary>
-  /// LLM Request options for provider calls
-  /// </summary>
   TLLMRequestOptions = record
     Model: string;
     MaxTokens: Integer;
@@ -134,157 +208,19 @@ type
     class function FromConfig(const AConfig: TLLMConfig): TLLMRequestOptions; static;
   end;
 
-  /// <summary>
-  /// Unified LLM Provider interface for extensibility
-  /// Allows custom providers to be registered without modifying core code
-  /// </summary>
   ILLMProvider = interface
     ['{A1B2C3D4-E5F6-4789-8901-ABCDEF012345}']
-    /// <summary>Get provider display name (e.g., 'OpenAI', 'Claude')</summary>
     function GetName: string;
-    /// <summary>Get list of available models</summary>
     function GetModels: TArray<string>;
-    /// <summary>Execute chat completion</summary>
     function Chat(const AMessages: TLLMMessages; const AOptions: TLLMRequestOptions): TLLMChatResponse;
-    /// <summary>Check if provider is available (API key set, server reachable)</summary>
     function IsAvailable: Boolean;
 
     property Name: string read GetName;
     property Models: TArray<string> read GetModels;
   end;
 
-  /// <summary>
-  /// Prompt template example (input/output pair)
-  /// </summary>
-  TLLMTemplateExample = record
-    Input: TDictionary<string, string>;
-    Output: string;
-  end;
-
-  /// <summary>
-  /// Prompt template with inheritance support
-  /// </summary>
-  TLLMPromptTemplate = record
-    Id: Integer;              // DB ID (0 for new)
-    Name: string;             // Unique name
-    Category: string;         // Category for grouping
-    Description: string;      // Human-readable description
-    SystemPrompt: string;     // System prompt
-    UserPromptTemplate: string; // User prompt with {{variables}}
-    Variables: TArray<string>;  // Variable names
-    DefaultValues: TDictionary<string, string>; // Default variable values
-    // Inheritance
-    ParentTemplate: string;   // Parent template name (empty if none)
-    IncludeTemplates: TArray<string>; // Templates to include
-    // Output control
-    OutputFormat: string;     // text/json/markdown
-    ValidationRegex: string;  // Output validation regex
-    Examples: string;         // Examples JSON
-    // Recommended settings
-    RecommendedConfig: string; // Recommended LLM config name
-    RecommendedModel: string;  // Recommended model
-    MaxTokens: Integer;        // Recommended max tokens
-    Temperature: Double;       // Recommended temperature
-    // Status
-    IsEnabled: Boolean;
-    IsBuiltIn: Boolean;
-    SortOrder: Integer;
-
-    procedure Init;
-    procedure Clear;
-    function RenderUserPrompt(const Values: TDictionary<string, string>): string;
-    function Clone: TLLMPromptTemplate;
-  end;
-  TLLMPromptTemplateArray = TArray<TLLMPromptTemplate>;
-
-  /// <summary>
-  /// Template validation result
-  /// </summary>
-  TTemplateValidation = record
-    IsValid: Boolean;
-    Errors: TArray<string>;
-    MissingVariables: TArray<string>;
-  end;
-
-  /// <summary>
-  /// Streaming chunk callback
-  /// </summary>
   TLLMStreamCallback = reference to procedure(const Chunk: string; IsDone: Boolean);
 
-  /// <summary>
-  /// Named SQL parameter for LLM storage operations.
-  /// </summary>
-  TLLMStorageParam = record
-    Name: string;
-    Value: Variant;
-    class function Create(const AName: string;
-      const AValue: Variant): TLLMStorageParam; static;
-  end;
-  TLLMStorageParams = TArray<TLLMStorageParam>;
-
-  /// <summary>
-  /// Pure-RTL row cursor abstraction used by LLM Core/Features code.
-  /// Data-aware adapters (FireDAC, etc.) implement this in Persistence/.
-  /// </summary>
-  ILLMRowSet = interface
-    ['{8B4F2C10-5E3A-4D7B-9A12-3C6E8F0B4D21}']
-    function Eof: Boolean;
-    procedure Next;
-    function HasField(const FieldName: string): Boolean;
-    function IsNull(const FieldName: string): Boolean;
-    function GetString(const FieldName: string; const DefaultValue: string = ''): string;
-    function GetInteger(const FieldName: string; DefaultValue: Integer = 0): Integer;
-    function GetBoolean(const FieldName: string; DefaultValue: Boolean = False): Boolean;
-    function GetFloat(const FieldName: string; DefaultValue: Double = 0): Double;
-    function GetDateTime(const FieldName: string): TDateTime;
-  end;
-
-  /// <summary>
-  /// Minimal empty ILLMRowSet implementation for mocks and disconnected storages.
-  /// </summary>
-  TEmptyLLMRowSet = class(TInterfacedObject, ILLMRowSet)
-  public
-    function Eof: Boolean;
-    procedure Next;
-    function HasField(const FieldName: string): Boolean;
-    function IsNull(const FieldName: string): Boolean;
-    function GetString(const FieldName: string; const DefaultValue: string = ''): string;
-    function GetInteger(const FieldName: string; DefaultValue: Integer = 0): Integer;
-    function GetBoolean(const FieldName: string; DefaultValue: Boolean = False): Boolean;
-    function GetFloat(const FieldName: string; DefaultValue: Double = 0): Double;
-    function GetDateTime(const FieldName: string): TDateTime;
-  end;
-
-  /// <summary>
-  /// Abstract storage contract for LLM module (ARCH-039).
-  /// FireDAC implementation should live in Persistence/.
-  /// </summary>
-  ILLMStorage = interface
-    ['{63C2F028-8E99-41C2-83E8-8F5316A6B03E}']
-    function IsConnected: Boolean;
-    function TableExists(const TableName: string): Boolean;
-    function TableHasColumn(const TableName, ColumnName: string): Boolean;
-    function OpenRows(const SQL: string;
-      const Params: array of TLLMStorageParam): ILLMRowSet;
-    function Execute(const SQL: string;
-      const Params: array of TLLMStorageParam): Integer;
-    function ExecuteScalar(const SQL: string;
-      const Params: array of TLLMStorageParam): Variant;
-    function IsPostgreSQL: Boolean;
-  end;
-
-/// <summary>Convert provider enum to string</summary>
-function LLMProviderToStr(Provider: TLLMProvider): string;
-
-/// <summary>Convert string to provider enum</summary>
-function StrToLLMProvider(const S: string): TLLMProvider;
-
-// ============================================================================
-// L3/Proxy types — Model tiers, chat messages, provider config
-// ============================================================================
-
-type
-  // 模型层级 (type string 可扩展，内置五个常量)
   TModelTier = type string;
 
   TModelTierHelper = record helper for TModelTier
@@ -296,20 +232,69 @@ const
   TierBalanced       : TModelTier = 'balanced';
   TierFast           : TModelTier = 'fast';
   TierImageGen       : TModelTier = 'image_gen';
-
-  // Backward-compatible alias for older downstream code.
   TierVision         : TModelTier = 'vision';
   TierImageFallback  : TModelTier = 'vision_fallback';
   TierVisionFallback : TModelTier = 'vision_fallback';
 
 type
   TChatMessage = record
-    Role: string;     // 'system' | 'user' | 'assistant'
+    Role: string;
     Content: string;
 
     class function System(const AContent: string): TChatMessage; static;
     class function User(const AContent: string): TChatMessage; static;
     class function Assistant(const AContent: string): TChatMessage; static;
+  end;
+
+  TLlmCanonicalRequest = record
+    ModelId: string;
+    Messages: TArray<TChatMessage>;
+    SystemPrompt: string;
+    Image: TLlmImageAttachment;
+    MaxTokens: Integer;
+    Temperature: Double;
+    Stream: Boolean;
+    RequiredCapabilities: TLlmCapabilities;
+    ProviderOptionsJson: string;
+    EndpointIdOverride: string;
+    ExplicitApiKey: string;
+    AllowCrossZoneFallback: Boolean;
+    TimeoutMs: Integer;
+    CancelToken: ICancellationToken;
+
+    class function Default: TLlmCanonicalRequest; static;
+  end;
+
+  TLlmEncodedHttpRequest = record
+    Method: TDeepBaseHttpMethod;
+    Url: string;
+    Body: string;
+    ContentType: string;
+    Headers: TNetHeaders;
+    ExpectedOrigin: string;
+    Stream: Boolean;
+    TimeoutMs: Integer;
+    CancelToken: ICancellationToken;
+  end;
+
+  TLlmCanonicalResponse = record
+    Success: Boolean;
+    Content: string;
+    ReasoningText: string;
+    FinishReason: string;
+    ModelUsed: string;
+    RouteUsed: string;
+    EndpointUsed: string;
+    InputTokens: Integer;
+    OutputTokens: Integer;
+    TotalTokens: Integer;
+    DurationMs: Integer;
+    HttpStatus: Integer;
+    ToolSuggestions: TArray<TLlmToolCallSuggestion>;
+    ProviderExtensionsJson: string;
+    ErrorKind: TLlmErrorKind;
+    ErrorCode: string;
+    ErrorMessage: string;
   end;
 
   TChatResult = record
@@ -324,6 +309,8 @@ type
     DurationMs: Integer;
     ErrorCode: string;
     ErrorMessage: string;
+    ProviderExtensionsJson: string;
+    ErrorKind: TLlmErrorKind;
   end;
 
   TImageGenerationResult = record
@@ -339,11 +326,11 @@ type
   end;
 
   TProviderConfig = record
-    Name: string;       // 'ModelScope' / 'OpenAI' / ...
-    Endpoint: string;   // 'https://api-inference.modelscope.cn/v1'
-    ApiFormat: string;  // 'openai' | 'anthropic'
-    Priority: Integer;  // 0 = highest priority
-    HasApiKey: Boolean; // True when a non-empty encrypted API key is stored
+    Name: string;
+    Endpoint: string;
+    ApiFormat: string;
+    Priority: Integer;
+    HasApiKey: Boolean;
   end;
 
   TModelInfo = record
@@ -355,62 +342,18 @@ type
     SupportsVision: Boolean;
   end;
 
+function LLMProviderToStr(Provider: TLLMProvider): string;
+function StrToLLMProvider(const S: string): TLLMProvider;
+
+function LlmWireProtocolToStr(AProtocol: TLlmWireProtocol): string;
+function TryLlmWireProtocolFromStr(const S: string; out AProtocol: TLlmWireProtocol): Boolean;
+function LlmTrustZoneToStr(AZone: TLlmTrustZone): string;
+function TryLlmTrustZoneFromStr(const S: string; out AZone: TLlmTrustZone): Boolean;
+function LlmCapabilityToStr(ACap: TLlmCapability): string;
+function TryLlmCapabilityFromStr(const S: string; out ACap: TLlmCapability): Boolean;
+function LlmErrorKindToStr(AKind: TLlmErrorKind): string;
+
 implementation
-
-uses
-  System.Variants;
-
-{ TEmptyLLMRowSet }
-
-function TEmptyLLMRowSet.Eof: Boolean;
-begin
-  Result := True;
-end;
-
-procedure TEmptyLLMRowSet.Next;
-begin
-end;
-
-function TEmptyLLMRowSet.HasField(const FieldName: string): Boolean;
-begin
-  Result := False;
-end;
-
-function TEmptyLLMRowSet.IsNull(const FieldName: string): Boolean;
-begin
-  Result := True;
-end;
-
-function TEmptyLLMRowSet.GetString(const FieldName: string;
-  const DefaultValue: string): string;
-begin
-  Result := DefaultValue;
-end;
-
-function TEmptyLLMRowSet.GetInteger(const FieldName: string;
-  DefaultValue: Integer): Integer;
-begin
-  Result := DefaultValue;
-end;
-
-function TEmptyLLMRowSet.GetBoolean(const FieldName: string;
-  DefaultValue: Boolean): Boolean;
-begin
-  Result := DefaultValue;
-end;
-
-function TEmptyLLMRowSet.GetFloat(const FieldName: string;
-  DefaultValue: Double): Double;
-begin
-  Result := DefaultValue;
-end;
-
-function TEmptyLLMRowSet.GetDateTime(const FieldName: string): TDateTime;
-begin
-  Result := 0;
-end;
-
-{ Helper Functions }
 
 function LLMProviderToStr(Provider: TLLMProvider): string;
 begin
@@ -440,13 +383,122 @@ begin
   else Result := lpOpenAI;
 end;
 
-{ TLLMStorageParam }
-
-class function TLLMStorageParam.Create(const AName: string;
-  const AValue: Variant): TLLMStorageParam;
+function LlmWireProtocolToStr(AProtocol: TLlmWireProtocol): string;
 begin
-  Result.Name := AName;
-  Result.Value := AValue;
+  case AProtocol of
+    lwpOpenAIChat:        Result := 'openai_chat';
+    lwpAnthropicMessages: Result := 'anthropic_messages';
+    lwpGeminiContent:     Result := 'gemini_content';
+  else
+    Result := 'openai_chat';
+  end;
+end;
+
+function TryLlmWireProtocolFromStr(const S: string;
+  out AProtocol: TLlmWireProtocol): Boolean;
+var
+  LNorm: string;
+begin
+  LNorm := LowerCase(Trim(S));
+  if (LNorm = 'openai_chat') or (LNorm = 'openai') or (LNorm = 'ollama') then
+  begin
+    AProtocol := lwpOpenAIChat;
+    Exit(True);
+  end;
+  if (LNorm = 'anthropic_messages') or (LNorm = 'anthropic') then
+  begin
+    AProtocol := lwpAnthropicMessages;
+    Exit(True);
+  end;
+  if (LNorm = 'gemini_content') or (LNorm = 'gemini') then
+  begin
+    AProtocol := lwpGeminiContent;
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+function LlmTrustZoneToStr(AZone: TLlmTrustZone): string;
+begin
+  case AZone of
+    ltzCloud:           Result := 'cloud';
+    ltzInternalGateway: Result := 'internal_gateway';
+    ltzLocal:           Result := 'local';
+  else
+    Result := 'cloud';
+  end;
+end;
+
+function TryLlmTrustZoneFromStr(const S: string;
+  out AZone: TLlmTrustZone): Boolean;
+var
+  LNorm: string;
+begin
+  LNorm := LowerCase(Trim(S));
+  if LNorm = 'cloud' then
+  begin
+    AZone := ltzCloud;
+    Exit(True);
+  end;
+  if (LNorm = 'internal_gateway') or (LNorm = 'internal') or (LNorm = 'gateway') then
+  begin
+    AZone := ltzInternalGateway;
+    Exit(True);
+  end;
+  if LNorm = 'local' then
+  begin
+    AZone := ltzLocal;
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+function LlmCapabilityToStr(ACap: TLlmCapability): string;
+begin
+  case ACap of
+    lcChat:       Result := 'chat';
+    lcStreaming:  Result := 'streaming';
+    lcVision:     Result := 'vision';
+    lcTools:      Result := 'tools';
+    lcJsonSchema: Result := 'json_schema';
+    lcReasoning:  Result := 'reasoning';
+  else
+    Result := 'chat';
+  end;
+end;
+
+function TryLlmCapabilityFromStr(const S: string;
+  out ACap: TLlmCapability): Boolean;
+var
+  LNorm: string;
+begin
+  LNorm := LowerCase(Trim(S));
+  if LNorm = 'chat' then begin ACap := lcChat; Exit(True); end;
+  if LNorm = 'streaming' then begin ACap := lcStreaming; Exit(True); end;
+  if LNorm = 'vision' then begin ACap := lcVision; Exit(True); end;
+  if LNorm = 'tools' then begin ACap := lcTools; Exit(True); end;
+  if (LNorm = 'json_schema') or (LNorm = 'jsonschema') then begin ACap := lcJsonSchema; Exit(True); end;
+  if LNorm = 'reasoning' then begin ACap := lcReasoning; Exit(True); end;
+  Result := False;
+end;
+
+function LlmErrorKindToStr(AKind: TLlmErrorKind): string;
+begin
+  case AKind of
+    lekNone:                  Result := 'none';
+    lekTransport:             Result := 'transport';
+    lekTimeout:               Result := 'timeout';
+    lekCancelled:             Result := 'cancelled';
+    lekAuth:                  Result := 'auth';
+    lekRateLimit:             Result := 'rate_limit';
+    lekEndpointMismatch:      Result := 'endpoint_mismatch';
+    lekUnsupportedCapability: Result := 'unsupported_capability';
+    lekProtocolDecode:        Result := 'protocol_decode';
+    lekPolicyBlocked:         Result := 'policy_blocked';
+    lekCatalogInvalid:        Result := 'catalog_invalid';
+  else
+    Result := 'transport';
+  end;
 end;
 
 { TLLMConfig }
@@ -534,93 +586,6 @@ begin
   Result.Stream := False;
 end;
 
-{ TLLMPromptTemplate }
-
-procedure TLLMPromptTemplate.Init;
-begin
-  Id := 0;
-  Name := '';
-  Category := 'General';
-  Description := '';
-  SystemPrompt := '';
-  UserPromptTemplate := '';
-  SetLength(Variables, 0);
-  DefaultValues := nil;
-  ParentTemplate := '';
-  SetLength(IncludeTemplates, 0);
-  OutputFormat := 'text';
-  ValidationRegex := '';
-  Examples := '';
-  RecommendedConfig := '';
-  RecommendedModel := '';
-  MaxTokens := 0;
-  Temperature := 0.7;
-  IsEnabled := True;
-  IsBuiltIn := False;
-  SortOrder := 0;
-end;
-
-procedure TLLMPromptTemplate.Clear;
-begin
-  if Assigned(DefaultValues) then
-    FreeAndNil(DefaultValues);
-  Init;
-end;
-
-function TLLMPromptTemplate.RenderUserPrompt(const Values: TDictionary<string, string>): string;
-var
-  Key, Val: string;
-begin
-  Result := UserPromptTemplate;
-  for Key in Variables do
-  begin
-    if Values.TryGetValue(Key, Val) then
-      Result := StringReplace(Result, '{{' + Key + '}}', Val, [rfReplaceAll])
-    else if Assigned(DefaultValues) and DefaultValues.TryGetValue(Key, Val) then
-      Result := StringReplace(Result, '{{' + Key + '}}', Val, [rfReplaceAll]);
-  end;
-end;
-
-function TLLMPromptTemplate.Clone: TLLMPromptTemplate;
-var
-  I: Integer;
-  Key: string;
-begin
-  Result.Id := 0; // New template
-  Result.Name := Name + '_copy';
-  Result.Category := Category;
-  Result.Description := Description;
-  Result.SystemPrompt := SystemPrompt;
-  Result.UserPromptTemplate := UserPromptTemplate;
-  // Copy variables array
-  SetLength(Result.Variables, Length(Variables));
-  for I := 0 to High(Variables) do
-    Result.Variables[I] := Variables[I];
-  // Copy default values
-  if Assigned(DefaultValues) then
-  begin
-    Result.DefaultValues := TDictionary<string, string>.Create;
-    for Key in DefaultValues.Keys do
-      Result.DefaultValues.Add(Key, DefaultValues[Key]);
-  end
-  else
-    Result.DefaultValues := nil;
-  Result.ParentTemplate := ParentTemplate;
-  SetLength(Result.IncludeTemplates, Length(IncludeTemplates));
-  for I := 0 to High(IncludeTemplates) do
-    Result.IncludeTemplates[I] := IncludeTemplates[I];
-  Result.OutputFormat := OutputFormat;
-  Result.ValidationRegex := ValidationRegex;
-  Result.Examples := Examples;
-  Result.RecommendedConfig := RecommendedConfig;
-  Result.RecommendedModel := RecommendedModel;
-  Result.MaxTokens := MaxTokens;
-  Result.Temperature := Temperature;
-  Result.IsEnabled := IsEnabled;
-  Result.IsBuiltIn := False; // Copy is never built-in
-  Result.SortOrder := SortOrder;
-end;
-
 { TModelTierHelper }
 
 function TModelTierHelper.DisplayName: string;
@@ -634,7 +599,7 @@ begin
   else Result := string(Self);
 end;
 
-{ TChatMessage (L3) }
+{ TChatMessage }
 
 class function TChatMessage.System(const AContent: string): TChatMessage;
 begin
@@ -652,6 +617,17 @@ class function TChatMessage.Assistant(const AContent: string): TChatMessage;
 begin
   Result.Role := 'assistant';
   Result.Content := AContent;
+end;
+
+{ TLlmCanonicalRequest }
+
+class function TLlmCanonicalRequest.Default: TLlmCanonicalRequest;
+begin
+  Result := System.Default(TLlmCanonicalRequest);
+  Result.Temperature := -1;
+  Result.RequiredCapabilities := [lcChat];
+  Result.AllowCrossZoneFallback := False;
+  Result.TimeoutMs := 120000;
 end;
 
 end.

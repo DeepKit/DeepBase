@@ -79,7 +79,8 @@ contains
   DeepBase.LogAlert in 'Core\DeepBase.LogAlert.pas',
   DeepBase.LogDashboard in 'Core\DeepBase.LogDashboard.pas',
   DeepBase.License in 'Core\DeepBase.License.pas',
-  DeepBase.Compression in 'Core\DeepBase.Compression.pas';
+  DeepBase.Compression in 'Core\DeepBase.Compression.pas',
+  DeepBase.Net.Transport in 'Core\DeepBase.Net.Transport.pas';
 
 end.
 

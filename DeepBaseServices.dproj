@@ -195,6 +195,7 @@
         <DCCReference Include="Core\DeepBase.LogDashboard.pas"/>
         <DCCReference Include="Core\DeepBase.License.pas"/>
         <DCCReference Include="Core\DeepBase.Compression.pas"/>
+        <DCCReference Include="Core\DeepBase.Net.Transport.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

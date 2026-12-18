@@ -125,7 +125,6 @@
         <DCCReference Include="Features\DeepBase.Unlock.pas"/>
         <DCCReference Include="Features\DeepBase.Licensing.pas"/>
         <DCCReference Include="Features\DeepBase.TimeGuard.pas"/>
-        <DCCReference Include="Features\DeepBase.Net.Transport.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

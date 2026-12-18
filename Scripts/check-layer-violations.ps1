@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$SourcePath,
     [string]$ReportPath,
     [switch]$FailOnViolation,
@@ -91,8 +91,7 @@ $HardPackageRequires = @{
         '\bdeepbasefmx\b'
     )
     'DeepBaseDesktopActor.dpk' = @(
-        '\bdeepbasebrowser\b',
-        '\bdeepbasellm\b'
+        '\bdeepbasebrowser\b'
     )
     'DeepBaseBrowser.dpk' = @(
         '\bdeepbasellm\b'
@@ -114,7 +113,9 @@ $KnownDebtProjectReferences = $KnownDebtRequires.Clone()
 # cannot express this store; debt registered here until a generic local-file
 # adapter exists in Persistence (separate WP).
 $KnownFireDacOutsidePersistence = @(
-    'Features\DeepBase.Desktop.Actor.ProfileStore.pas'
+    'Features\DeepBase.Desktop.Actor.ProfileStore.pas',
+    'Features\DeepBase.Speech.Schema.pas',
+    'Features\DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas'
 ) | ForEach-Object { $_.ToLowerInvariant() }
 
 $RuntimePackages = @(
@@ -150,9 +151,7 @@ $CoreDbAllowlist = @(
     'DeepBase.Diagnose.pas',
     'DeepBase.Security.pas',
     # BUG-280 known debt: Data.DB references in Core surface.
-    'DeepBase.Export.pas',
-    'DeepBase.LLM.pas',
-    'DeepBase.LLM.Manager.pas'
+    'DeepBase.Export.pas'
 ) | ForEach-Object { $_.ToLowerInvariant() }
 
 $Violations = New-Object System.Collections.Generic.List[object]
@@ -510,8 +509,7 @@ Test-SourceDependencies 'Core' @(
     '\bREST\.Client\b'
 ) @(
     'DeepBase.Net.pas',
-    'DeepBase.LLM.pas',
-    'DeepBase.LLM.BillingClient.pas',
+    'DeepBase.Net.Transport.pas',
     'DeepBase.AIErrorHandler.LLMBridge.pas',
     'DeepBase.Feedback.pas'
 ) 'CoreHttpDependencyAllowlist' 'Warning'
@@ -553,9 +551,11 @@ Test-PackageSourceDependencies 'DeepBaseServices.dpk' @($PackageSourceEntries['D
 $ActorDpkText = Read-Text (Join-Path $RepoRoot 'DeepBaseDesktopActor.dpk')
 $ActorSourceEntries = @([regex]::Matches($ActorDpkText, '''([^'']+\.pas)''') | ForEach-Object { $_.Groups[1].Value })
 Test-PackageSourceDependencies 'DeepBaseDesktopActor.dpk' $ActorSourceEntries @(
-    '\bDeepBase\.Browser',
+    '\bDeepBase\.Browser'
+) @() 'DesktopActorNoBrowserSourceDependency' 'Error'
+Test-PackageSourceDependencies 'DeepBaseDesktopActor.dpk' $ActorSourceEntries @(
     '\bDeepBase\.LLM'
-) @() 'DesktopActorNoBrowserLlmSourceDependency' 'Error'
+) @('DeepBase.Desktop.Perception.LLMProvider.pas') 'DesktopActorCoreNoLlmSourceDependency' 'Error'
 
 Test-PackageSourceDependencies 'DeepBaseBrowser.dpk' @($PackageSourceEntries['DeepBaseBrowser.dpk']) @(
     '\bDeepBase\.LLM'

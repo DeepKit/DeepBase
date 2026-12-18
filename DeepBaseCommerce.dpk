@@ -33,7 +33,6 @@ requires
   DeepBaseServices;
 
 contains
-  DeepBase.Net.Transport in 'Features\DeepBase.Net.Transport.pas',
   DeepBase.Commerce.Types in 'Features\DeepBase.Commerce.Types.pas',
   DeepBase.Commerce.JsonUtil in 'Features\DeepBase.Commerce.JsonUtil.pas',
   DeepBase.Commerce.Idempotency in 'Features\DeepBase.Commerce.Idempotency.pas',

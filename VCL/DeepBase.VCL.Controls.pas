@@ -16,7 +16,6 @@ uses
   DeepBase.VCL.ComboBoxes,
   DeepBase.VCL.FormStateHelper,
   DeepBase.VCL.LogListView,
-  DeepBase.VCL.LLMConfigPanel,
   DeepBase.VCL.WaitForm,
   DeepBase.VCL.NotificationBar,
   DeepBase.VCL.AutoUpdater;
@@ -38,7 +37,6 @@ begin
     TThemeComboBox,
     TFormStateHelper,
     TLogListView,
-    TLLMConfigPanel,
     TNotificationBar,
     TAutoUpdater
   ]);

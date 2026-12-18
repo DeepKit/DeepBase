@@ -1,39 +1,43 @@
 ﻿unit DeepBase.LLM.HTTP;
 
-{ DeepBase LLM HTTP Transport 支持 OpenAI/Anthropic format adapter }
+{ ============================================================================
+  DeepBase.LLM.HTTP - Thin Wire Transport Adapter over Frozen 3 Codecs
+  ----------------------------------------------------------------------------
+  Delegates request/response encoding & SSE delta decoding to DeepBase.LLM.Codecs
+  and enforces redirect origin validation on credentialed HTTP hops.
+  ============================================================================ }
 
 interface
 
 uses
-  System.SysUtils, System.Classes, System.DateUtils, System.Net.URLClient,
-  System.JSON, DeepBase.LLM.Types, DeepBase.Net.Transport;
+  System.SysUtils,
+  System.Classes,
+  System.DateUtils,
+  System.Net.URLClient,
+  System.JSON,
+  DeepBase.LLM.Types,
+  DeepBase.LLM.Codecs,
+  DeepBase.Net.Transport;
 
 type
   TLLMHttpClient = class
   private
     FTransport: IDeepBaseHttpTransport;
     FTimeoutMs: Integer;
-    function BuildOpenAIRequest(const AModelId: string; const AMessages: TArray<TChatMessage>;
-      AMaxTokens, ATemperature: Double; AStream: Boolean): string;
-    function BuildAnthropicRequest(const AModelId: string; const AMessages: TArray<TChatMessage>;
-      AMaxTokens, ATemperature: Double; AStream: Boolean): string;
-    /// <summary>Promote one SSE data payload into the text token it carries for
-    /// either dialect (OpenAI choices[].delta.content, Anthropic
-    /// content_block_delta.delta.text). Returns '' when the event has no token.</summary>
-    function ExtractStreamDelta(const AData: string): string;
-    function BuildOpenAIVisionRequest(const AModelId: string; const AImageBase64: string;
-      const AImageMimeType: string; const ASystemPrompt, AUserPrompt: string;
-      AMaxTokens, ATemperature: Double): string;
-    function BuildAnthropicVisionRequest(const AModelId: string; const AImageBase64: string;
-      const AImageMimeType: string; const ASystemPrompt, AUserPrompt: string;
-      AMaxTokens, ATemperature: Double): string;
-    function ParseOpenAIResponse(const AJson: string; out AResult: TChatResult): Boolean;
-    function ParseAnthropicResponse(const AJson: string; out AResult: TChatResult): Boolean;
+
+    function ResolveProtocol(const AApiFormat: string): TLlmWireProtocol;
+    function BuildAdHocEndpoint(const AEndpoint, AApiFormat: string): TLlmEndpointSpec;
+    function ExtractStreamDelta(const AApiFormat, AData: string): string;
     function MapErrorToCode(AHttpStatus: Integer; const AResponseBody: string): string;
     function BuildHeaders(const AApiKey, AApiFormat: string;
       AStreaming: Boolean = False): TNetHeaders;
-    function PostJson(const AUrl, ABody: string; const AHeaders: TNetHeaders):
-      TDeepBaseHttpTransportResponse;
+    function SendWithOriginGuard(const ARequest: TDeepBaseHttpTransportRequest;
+      const AExpectedOrigin: string; out AOriginMismatch: Boolean): TDeepBaseHttpTransportResponse;
+    function SendCanonicalInternal(const AEndpoint, AApiKey, AApiFormat,
+      AModelId: string; const AMessages: TArray<TChatMessage>;
+      const AImageBase64, AImageMimeType, ASystemPrompt: string;
+      AMaxTokens: Integer; ATemperature: Double;
+      out AResult: TChatResult): Boolean;
   public
     constructor Create(ATimeoutSec: Integer = 120);
     destructor Destroy; override;
@@ -58,9 +62,6 @@ type
       out AResult: TChatResult): Boolean;
 
     function FetchModels(const AEndpoint, AApiKey, AApiFormat: string): TArray<string>; overload;
-    /// <summary>Fetch the provider's model list. On failure returns an empty
-    /// array and a human-readable reason in AErrorMsg — callers must not
-    /// present an empty list as "provider has no models".</summary>
     function FetchModels(const AEndpoint, AApiKey, AApiFormat: string;
       out AErrorMsg: string): TArray<string>; overload;
 
@@ -68,6 +69,40 @@ type
   end;
 
 implementation
+
+uses
+  System.StrUtils;
+
+function GetHeaderIgnoreCase(const AHeaders: TNetHeaders;
+  const AName: string): string;
+var
+  H: TNameValuePair;
+begin
+  for H in AHeaders do
+    if SameText(H.Name, AName) then
+      Exit(H.Value);
+  Result := '';
+end;
+
+function CanonicalToChatResult(const ACano: TLlmCanonicalResponse): TChatResult;
+begin
+  Result := Default(TChatResult);
+  Result.Success := ACano.Success;
+  Result.Content := ACano.Content;
+  Result.ReasoningContent := ACano.ReasoningText;
+  Result.FinishReason := ACano.FinishReason;
+  Result.ModelUsed := ACano.ModelUsed;
+  Result.PromptTokens := ACano.InputTokens;
+  Result.CompletionTokens := ACano.OutputTokens;
+  Result.TotalTokens := ACano.TotalTokens;
+  Result.DurationMs := ACano.DurationMs;
+  Result.ErrorCode := ACano.ErrorCode;
+  Result.ErrorMessage := ACano.ErrorMessage;
+  Result.ProviderExtensionsJson := ACano.ProviderExtensionsJson;
+  Result.ErrorKind := ACano.ErrorKind;
+  if (Result.Content = '') and (Result.ReasoningContent <> '') then
+    Result.Content := Result.ReasoningContent;
+end;
 
 { TLLMHttpClient }
 
@@ -84,8 +119,7 @@ begin
   inherited;
 end;
 
-procedure TLLMHttpClient.SetHttpTransport(
-  const ATransport: IDeepBaseHttpTransport);
+procedure TLLMHttpClient.SetHttpTransport(const ATransport: IDeepBaseHttpTransport);
 begin
   if ATransport = nil then
     FTransport := TDeepBaseSystemNetTransport.Create
@@ -93,315 +127,46 @@ begin
     FTransport := ATransport;
 end;
 
-function TLLMHttpClient.BuildOpenAIRequest(const AModelId: string;
-  const AMessages: TArray<TChatMessage>; AMaxTokens, ATemperature: Double;
-  AStream: Boolean): string;
-var
-  Json: TJSONObject;
-  Arr: TJSONArray;
-  I: Integer;
+function TLLMHttpClient.ResolveProtocol(const AApiFormat: string): TLlmWireProtocol;
 begin
-  Json := TJSONObject.Create;
-  try
-    Json.AddPair('model', AModelId);
-    Json.AddPair('max_tokens', TJSONNumber.Create(Round(AMaxTokens)));
-    Json.AddPair('temperature', TJSONNumber.Create(ATemperature));
-    // B2-10: stream 只有一个写入口，且由调用方决定。非流式体不得带这个键——
-    // 发出 stream:true 会让服务端返回 SSE，而调用方按整体 JSON 解析。
-    if AStream then
-      Json.AddPair('stream', TJSONBool.Create(True));
-    Arr := TJSONArray.Create;
-    for I := 0 to High(AMessages) do
-    begin
-      var Msg := TJSONObject.Create;
-      Msg.AddPair('role', AMessages[I].Role);
-      Msg.AddPair('content', AMessages[I].Content);
-      Arr.AddElement(Msg);
-    end;
-    Json.AddPair('messages', Arr);
-    Result := Json.ToJSON;
-  finally
-    Json.Free;
-  end;
+  if not TryLlmWireProtocolFromStr(AApiFormat, Result) then
+    Result := lwpOpenAIChat;
 end;
 
-function TLLMHttpClient.BuildAnthropicRequest(const AModelId: string;
-  const AMessages: TArray<TChatMessage>; AMaxTokens, ATemperature: Double;
-  AStream: Boolean): string;
-var
-  Json: TJSONObject;
-  Arr: TJSONArray;
-  I: Integer;
-  SystemPrompt: string;
+function TLLMHttpClient.BuildAdHocEndpoint(const AEndpoint,
+  AApiFormat: string): TLlmEndpointSpec;
 begin
-  Json := TJSONObject.Create;
-  try
-    Json.AddPair('model', AModelId);
-    Json.AddPair('max_tokens', TJSONNumber.Create(Round(AMaxTokens)));
-    // B2-10: 与 OpenAI 分支同构的 stream 写入口。旧实现只在 OpenAI 侧硬注 stream，
-    // Anthropic 流式调用发出的是非流式请求，却按 SSE 解析，永远收不到增量。
-    if AStream then
-      Json.AddPair('stream', TJSONBool.Create(True));
-
-    SystemPrompt := '';
-    for I := 0 to High(AMessages) do
-      if AMessages[I].Role = 'system' then SystemPrompt := AMessages[I].Content;
-
-    if SystemPrompt <> '' then
-      Json.AddPair('system', SystemPrompt);
-
-    Arr := TJSONArray.Create;
-    for I := 0 to High(AMessages) do
-    begin
-      if AMessages[I].Role = 'system' then Continue;
-      var Msg := TJSONObject.Create;
-      Msg.AddPair('role', AMessages[I].Role);
-      Msg.AddPair('content', AMessages[I].Content);
-      Arr.AddElement(Msg);
-    end;
-    Json.AddPair('messages', Arr);
-    Result := Json.ToJSON;
-  finally
-    Json.Free;
-  end;
+  Result := Default(TLlmEndpointSpec);
+  Result.EndpointId := 'ad-hoc';
+  Result.BaseUrl := Trim(AEndpoint);
+  Result.ProviderKind := LowerCase(Trim(AApiFormat));
+  Result.WireProtocol := ResolveProtocol(AApiFormat);
+  Result.TrustZone := ltzCloud;
+  Result.RequiresApiKey := False;
+  Result.BoundOrigin := CanonicalizeHttpOrigin(Result.BaseUrl);
 end;
 
-function TLLMHttpClient.BuildOpenAIVisionRequest(const AModelId: string;
-  const AImageBase64: string; const AImageMimeType: string;
-  const ASystemPrompt, AUserPrompt: string; AMaxTokens, ATemperature: Double): string;
+function TLLMHttpClient.ExtractStreamDelta(const AApiFormat,
+  AData: string): string;
 var
-  Json, TextObj, ImageObj, ImageUrlObj: TJSONObject;
-  MessagesArr, MsgContent: TJSONArray;
+  LCodec: ILlmProtocolCodec;
+  LText, LReason: string;
+  LSugg: TLlmToolCallSuggestion;
+  LHasTool: Boolean;
 begin
-  Json := TJSONObject.Create;
-  try
-    Json.AddPair('model', AModelId);
-    Json.AddPair('max_tokens', TJSONNumber.Create(Round(AMaxTokens)));
-    Json.AddPair('temperature', TJSONNumber.Create(ATemperature));
-
-    MessagesArr := TJSONArray.Create;
-
-    // System message (if provided)
-    if ASystemPrompt <> '' then
-    begin
-      var SysMsg := TJSONObject.Create;
-      SysMsg.AddPair('role', 'system');
-      SysMsg.AddPair('content', ASystemPrompt);
-      MessagesArr.AddElement(SysMsg);
-    end;
-
-    // User message with vision content
-    var UserMsg := TJSONObject.Create;
-    UserMsg.AddPair('role', 'user');
-    MsgContent := TJSONArray.Create;
-
-    // Text part
-    TextObj := TJSONObject.Create;
-    TextObj.AddPair('type', 'text');
-    TextObj.AddPair('text', AUserPrompt);
-    MsgContent.AddElement(TextObj);
-
-    // Image part
-    ImageObj := TJSONObject.Create;
-    ImageObj.AddPair('type', 'image_url');
-    ImageUrlObj := TJSONObject.Create;
-    ImageUrlObj.AddPair('url', Format('data:%s;base64,%s', [AImageMimeType, AImageBase64]));
-    ImageObj.AddPair('image_url', ImageUrlObj);
-    MsgContent.AddElement(ImageObj);
-
-    UserMsg.AddPair('content', MsgContent);
-    MessagesArr.AddElement(UserMsg);
-
-    Json.AddPair('messages', MessagesArr);
-    Result := Json.ToJSON;
-  finally
-    Json.Free;
-  end;
-end;
-
-function TLLMHttpClient.BuildAnthropicVisionRequest(const AModelId: string;
-  const AImageBase64: string; const AImageMimeType: string;
-  const ASystemPrompt, AUserPrompt: string; AMaxTokens, ATemperature: Double): string;
-var
-  Json, ImageSource: TJSONObject;
-  ContentArr, MessagesArr: TJSONArray;
-begin
-  Json := TJSONObject.Create;
-  try
-    Json.AddPair('model', AModelId);
-    Json.AddPair('max_tokens', TJSONNumber.Create(Round(AMaxTokens)));
-    Json.AddPair('temperature', TJSONNumber.Create(ATemperature));
-
-    // System prompt
-    if ASystemPrompt <> '' then
-      Json.AddPair('system', ASystemPrompt);
-
-    MessagesArr := TJSONArray.Create;
-    var UserMsg := TJSONObject.Create;
-    UserMsg.AddPair('role', 'user');
-
-    // Anthropic uses content array with text + image blocks
-    ContentArr := TJSONArray.Create;
-
-    // Text block
-    var TextBlock := TJSONObject.Create;
-    TextBlock.AddPair('type', 'text');
-    TextBlock.AddPair('text', AUserPrompt);
-    ContentArr.AddElement(TextBlock);
-
-    // Image block
-    var ImageBlock := TJSONObject.Create;
-    ImageBlock.AddPair('type', 'image');
-    ImageSource := TJSONObject.Create;
-    ImageSource.AddPair('type', 'base64');
-    ImageSource.AddPair('media_type', AImageMimeType);
-    ImageSource.AddPair('data', AImageBase64);
-    ImageBlock.AddPair('source', ImageSource);
-    ContentArr.AddElement(ImageBlock);
-
-    UserMsg.AddPair('content', ContentArr);
-    MessagesArr.AddElement(UserMsg);
-    Json.AddPair('messages', MessagesArr);
-    Result := Json.ToJSON;
-  finally
-    Json.Free;
-  end;
-end;
-
-function TLLMHttpClient.ParseOpenAIResponse(const AJson: string;
-  out AResult: TChatResult): Boolean;
-var
-  Obj: TJSONObject;
-  ErrorObj: TJSONObject;
-begin
-  Result := False;
-  AResult := Default(TChatResult);
-  Obj := TJSONObject.ParseJSONValue(AJson) as TJSONObject;
-  if Obj = nil then Exit;
-  try
-    // REVIEW5-FEAT-006: Check for error envelope in HTTP 200 responses
-    ErrorObj := Obj.GetValue('error') as TJSONObject;
-    if ErrorObj <> nil then
-    begin
-      AResult.ErrorMessage := ErrorObj.GetValue('message', 'Unknown error');
-      AResult.ErrorCode := ErrorObj.GetValue('code', 'api_error');
-      AResult.Success := False;
-      Exit;
-    end;
-
-    var Choices := Obj.GetValue('choices') as TJSONArray;
-    if (Choices <> nil) and (Choices.Count > 0) then
-    begin
-      var MsgObj := (Choices.Items[0] as TJSONObject).GetValue('message') as TJSONObject;
-      if MsgObj <> nil then
-      begin
-        AResult.Content := MsgObj.GetValue('content', '');
-        // Extract reasoning_content (Agnes/GPT-5/DeepSeek/o1-style models put
-        // chain-of-thought here). Falls back to 'reasoning' alias.
-        AResult.ReasoningContent := MsgObj.GetValue('reasoning_content',
-          MsgObj.GetValue('reasoning', ''));
-        // If content is empty but reasoning produced output, surface reasoning
-        // as content so callers still get usable text (matches DeepFrames
-        // historical reasoning fallback, see memory deepbase-crypto-rsa-blocking).
-        if (AResult.Content = '') and (AResult.ReasoningContent <> '') then
-          AResult.Content := AResult.ReasoningContent;
-        AResult.Success := True;
-        Result := True;
-      end;
-    end;
-    var Usage := Obj.GetValue('usage') as TJSONObject;
-    if Usage <> nil then
-    begin
-      AResult.PromptTokens := Usage.GetValue('prompt_tokens', 0);
-      AResult.CompletionTokens := Usage.GetValue('completion_tokens', 0);
-      AResult.TotalTokens := Usage.GetValue('total_tokens', 0);
-    end;
-  finally
-    Obj.Free;
-  end;
-end;
-
-function TLLMHttpClient.ParseAnthropicResponse(const AJson: string;
-  out AResult: TChatResult): Boolean;
-var
-  Obj: TJSONObject;
-  ErrorObj: TJSONObject;
-begin
-  Result := False;
-  AResult := Default(TChatResult);
-  Obj := TJSONObject.ParseJSONValue(AJson) as TJSONObject;
-  if Obj = nil then Exit;
-  try
-    // REVIEW5-FEAT-006: Check for error envelope in HTTP 200 responses
-    ErrorObj := Obj.GetValue('error') as TJSONObject;
-    if ErrorObj <> nil then
-    begin
-      AResult.ErrorMessage := ErrorObj.GetValue('message', 'Unknown error');
-      AResult.ErrorCode := ErrorObj.GetValue('type', 'api_error');
-      AResult.Success := False;
-      Exit;
-    end;
-
-    var Content := Obj.GetValue('content') as TJSONArray;
-    if (Content <> nil) and (Content.Count > 0) then
-    begin
-      var Block := Content.Items[0] as TJSONObject;
-      AResult.Content := Block.GetValue('text', '');
-      AResult.Success := True;
-      Result := True;
-    end;
-    var Usage := Obj.GetValue('usage') as TJSONObject;
-    if Usage <> nil then
-    begin
-      AResult.PromptTokens := Usage.GetValue('input_tokens', 0);
-      AResult.CompletionTokens := Usage.GetValue('output_tokens', 0);
-    end;
-  finally
-    Obj.Free;
-  end;
-end;
-
-function TLLMHttpClient.ExtractStreamDelta(const AData: string): string;
-var
-  Event, FirstChoice, Delta: TJSONObject;
-  Choices: TJSONArray;
-begin
-  // B2-10：SSE 增量解析此前是 SendStream 里两份重复的 OpenAI 专用代码，
-  // Anthropic 的流式事件被静默丢弃。合并为单一入口并按方言分派。
-  Result := '';
-  Event := TJSONObject.ParseJSONValue(AData) as TJSONObject;
-  if Event = nil then Exit;
-  try
-    // OpenAI: {"choices":[{"delta":{"content":"..."}}]}
-    if Event.GetValue('choices') is TJSONArray then
-    begin
-      Choices := TJSONArray(Event.GetValue('choices'));
-      if Choices.Count = 0 then Exit;
-      if not (Choices.Items[0] is TJSONObject) then Exit;
-      FirstChoice := TJSONObject(Choices.Items[0]);
-      if FirstChoice.GetValue('delta') is TJSONObject then
-      begin
-        Delta := TJSONObject(FirstChoice.GetValue('delta'));
-        Result := Delta.GetValue('content', '');
-      end;
-      Exit;
-    end;
-
-    // Anthropic: {"type":"content_block_delta","delta":{"type":"text_delta","text":"..."}}
-    // 其余事件（message_start/content_block_start/ping/message_stop）不带文本增量。
-    if Event.GetValue('type', '') = 'content_block_delta' then
-      if Event.GetValue('delta') is TJSONObject then
-        Result := TJSONObject(Event.GetValue('delta')).GetValue('text', '');
-  finally
-    Event.Free;
-  end;
+  LCodec := CreateLlmCodec(ResolveProtocol(AApiFormat));
+  LCodec.TryParseStreamChunk(AData, LText, LReason, LSugg, LHasTool);
+  if LText <> '' then
+    Result := LText
+  else
+    Result := LReason;
 end;
 
 function TLLMHttpClient.MapErrorToCode(AHttpStatus: Integer;
   const AResponseBody: string): string;
 begin
   case AHttpStatus of
-    401: Result := 'auth_error';
+    401, 403: Result := 'auth_error';
     429: Result := 'rate_limited';
     500..599: Result := 'server_error';
   else
@@ -422,137 +187,168 @@ function TLLMHttpClient.BuildHeaders(const AApiKey, AApiFormat: string;
 
 begin
   SetLength(Result, 0);
-  if Trim(AApiKey) <> '' then
-    AddHeader('Authorization', 'Bearer ' + AApiKey);
-  AddHeader('Content-Type', 'application/json');
-  if AStreaming then
-    AddHeader('Accept', 'text/event-stream');
   if SameText(AApiFormat, 'anthropic') then
   begin
     AddHeader('x-api-key', AApiKey);
     AddHeader('anthropic-version', '2023-06-01');
-  end;
+  end
+  else if SameText(AApiFormat, 'gemini') then
+    AddHeader('x-goog-api-key', AApiKey)
+  else if Trim(AApiKey) <> '' then
+    AddHeader('Authorization', 'Bearer ' + AApiKey);
+
+  AddHeader('Content-Type', 'application/json');
+  if AStreaming then
+    AddHeader('Accept', 'text/event-stream');
 end;
 
-function TLLMHttpClient.PostJson(const AUrl, ABody: string;
-  const AHeaders: TNetHeaders): TDeepBaseHttpTransportResponse;
+function TLLMHttpClient.SendWithOriginGuard(
+  const ARequest: TDeepBaseHttpTransportRequest; const AExpectedOrigin: string;
+  out AOriginMismatch: Boolean): TDeepBaseHttpTransportResponse;
 var
-  Request: TDeepBaseHttpTransportRequest;
+  LReq: TDeepBaseHttpTransportRequest;
+  LLoc, LRedirOrigin: string;
+  LHops: Integer;
 begin
+  AOriginMismatch := False;
   if FTransport = nil then
     FTransport := TDeepBaseSystemNetTransport.Create;
 
-  Request := TDeepBaseHttpTransportRequest.Create(dbhmPost, AUrl);
-  Request.Body := ABody;
-  Request.ContentType := 'application/json';
-  Request.Headers := AHeaders;
-  Request.TimeoutMs := FTimeoutMs;
-  Request.FollowRedirects := True;
-  Result := FTransport.Send(Request);
+  LReq := ARequest;
+  LHops := 0;
+  repeat
+    LReq.FollowRedirects := False;
+    LReq.MaxRedirects := 0;
+    LReq.ValidateTlsCertificates := True;
+    Result := FTransport.Send(LReq);
+    if not IsHttpRedirectStatus(Result.StatusCode) then
+      Exit;
+
+    LLoc := GetHeaderIgnoreCase(Result.Headers, 'Location');
+    LRedirOrigin := ResolveRedirectTargetOrigin(LReq.Url, LLoc);
+    if (LRedirOrigin = '') or ((AExpectedOrigin <> '') and
+       not SameText(LRedirOrigin, AExpectedOrigin)) then
+    begin
+      AOriginMismatch := True;
+      Exit;
+    end;
+    Inc(LHops);
+    if LHops > 5 then
+      Exit;
+    LReq.Url := LLoc;
+  until False;
 end;
 
-function TLLMHttpClient.Send(const AEndpoint, AApiKey, AApiFormat, AModelId: string;
-  const AMessages: TArray<TChatMessage>; AMaxTokens: Integer;
-  ATemperature: Double; out AResult: TChatResult): Boolean;
+function TLLMHttpClient.SendCanonicalInternal(const AEndpoint, AApiKey,
+  AApiFormat, AModelId: string; const AMessages: TArray<TChatMessage>;
+  const AImageBase64, AImageMimeType, ASystemPrompt: string;
+  AMaxTokens: Integer; ATemperature: Double;
+  out AResult: TChatResult): Boolean;
 var
-  Body, RespStr: string;
-  Response: TDeepBaseHttpTransportResponse;
-begin
-  Result := False;
-  AResult := Default(TChatResult);
-
-  if SameText(AApiFormat, 'anthropic') then
-    Body := BuildAnthropicRequest(AModelId, AMessages, AMaxTokens, ATemperature, False)
-  else
-    Body := BuildOpenAIRequest(AModelId, AMessages, AMaxTokens, ATemperature, False);
-
-  try
-    // LLM-005 fix: Anthropic uses /messages endpoint, not /chat/completions
-    if SameText(AApiFormat, 'anthropic') then
-      Response := PostJson(AEndpoint + '/messages', Body,
-        BuildHeaders(AApiKey, AApiFormat))
-    else
-      Response := PostJson(AEndpoint + '/chat/completions', Body,
-        BuildHeaders(AApiKey, AApiFormat));
-
-    if Response.StatusCode = 200 then
-    begin
-      RespStr := Response.Body;
-      if SameText(AApiFormat, 'anthropic') then
-        Result := ParseAnthropicResponse(RespStr, AResult)
-      else
-        Result := ParseOpenAIResponse(RespStr, AResult);
-    end
-    else
-    begin
-      AResult.ErrorMessage := Format('HTTP %d: %s',
-        [Response.StatusCode, Copy(Response.Body, 1, 200)]);
-      AResult.ErrorCode := MapErrorToCode(Response.StatusCode,
-        Response.Body);
-    end;
-  except
-    on E: Exception do
-    begin
-      AResult.ErrorMessage := E.Message;
-      AResult.ErrorCode := 'network_error';
-    end;
-  end;
-end;
-
-function TLLMHttpClient.SendVision(const AEndpoint, AApiKey, AApiFormat, AModelId: string;
-  const AImageBase64: string; const AImageMimeType: string;
-  const ASystemPrompt, AUserPrompt: string;
-  AMaxTokens: Integer; ATemperature: Double; out AResult: TChatResult): Boolean;
-var
-  Body, RespStr, URL: string;
-  Response: TDeepBaseHttpTransportResponse;
+  LCodec: ILlmProtocolCodec;
+  LEndpoint: TLlmEndpointSpec;
+  LReq: TLlmCanonicalRequest;
+  LHttpReq: TLlmEncodedHttpRequest;
+  LTransportReq: TDeepBaseHttpTransportRequest;
+  LCanoResp: TLlmCanonicalResponse;
+  LResp: TDeepBaseHttpTransportResponse;
+  LOriginMismatch: Boolean;
 begin
   Result := False;
   AResult := Default(TChatResult);
   AResult.ModelUsed := AModelId;
 
-  if SameText(AApiFormat, 'anthropic') then
-    Body := BuildAnthropicVisionRequest(AModelId, AImageBase64, AImageMimeType,
-      ASystemPrompt, AUserPrompt, AMaxTokens, ATemperature)
-  else
-    Body := BuildOpenAIVisionRequest(AModelId, AImageBase64, AImageMimeType,
-      ASystemPrompt, AUserPrompt, AMaxTokens, ATemperature);
+  LCodec := CreateLlmCodec(ResolveProtocol(AApiFormat));
+  LEndpoint := BuildAdHocEndpoint(AEndpoint, AApiFormat);
 
-  // Build endpoint URL
-  URL := AEndpoint;
-  if not URL.EndsWith('/') then URL := URL + '/';
-  if SameText(AApiFormat, 'anthropic') then
-    URL := URL + 'messages'
-  else
-    URL := URL + 'chat/completions';
+  LReq := TLlmCanonicalRequest.Default;
+  LReq.ModelId := AModelId;
+  LReq.Messages := AMessages;
+  LReq.SystemPrompt := ASystemPrompt;
+  LReq.Image.Base64Data := AImageBase64;
+  LReq.Image.MimeType := AImageMimeType;
+  LReq.MaxTokens := AMaxTokens;
+  LReq.Temperature := ATemperature;
+  LReq.Stream := False;
+  LReq.TimeoutMs := FTimeoutMs;
+
+  if not LCodec.BuildRequest(LEndpoint, AModelId, LReq, AApiKey, LHttpReq, LCanoResp) then
+  begin
+    AResult := CanonicalToChatResult(LCanoResp);
+    Exit(False);
+  end;
 
   try
-    Response := PostJson(URL, Body, BuildHeaders(AApiKey, AApiFormat));
+    LTransportReq := TDeepBaseHttpTransportRequest.Create(LHttpReq.Method, LHttpReq.Url);
+    LTransportReq.Body := LHttpReq.Body;
+    LTransportReq.ContentType := LHttpReq.ContentType;
+    LTransportReq.Headers := LHttpReq.Headers;
+    LTransportReq.TimeoutMs := FTimeoutMs;
 
-    if Response.StatusCode = 200 then
+    LResp := SendWithOriginGuard(LTransportReq, LHttpReq.ExpectedOrigin, LOriginMismatch);
+    if LOriginMismatch then
     begin
-      RespStr := Response.Body;
-      if SameText(AApiFormat, 'anthropic') then
-        Result := ParseAnthropicResponse(RespStr, AResult)
-      else
-        Result := ParseOpenAIResponse(RespStr, AResult);
-      if Result then
-        AResult.Success := True;
+      AResult.ErrorKind := lekEndpointMismatch;
+      AResult.ErrorCode := 'endpoint_mismatch';
+      AResult.ErrorMessage := 'Refused credentialed redirect to unverified host';
+      Exit(False);
+    end;
+
+    if (LResp.StatusCode >= 200) and (LResp.StatusCode < 300) then
+    begin
+      LCanoResp := LCodec.ParseResponse(LResp.StatusCode, LResp.Body,
+        AModelId, LEndpoint.EndpointId, '');
+      AResult := CanonicalToChatResult(LCanoResp);
+      Result := AResult.Success;
     end
     else
     begin
-      AResult.ErrorMessage := Format('Vision HTTP %d: %s',
-        [Response.StatusCode, Copy(Response.Body, 1, 200)]);
-      AResult.ErrorCode := MapErrorToCode(Response.StatusCode,
-        Response.Body);
+      AResult.ErrorKind := MapHttpStatusToLlmErrorKind(LResp.StatusCode, LResp.Body);
+      AResult.ErrorMessage := Format('HTTP %d: %s',
+        [LResp.StatusCode, Copy(LResp.Body, 1, 200)]);
+      AResult.ErrorCode := MapErrorToCode(LResp.StatusCode, LResp.Body);
     end;
   except
+    on E: EDeepBaseNetTransportTimeoutError do
+    begin
+      AResult.ErrorKind := lekTimeout;
+      AResult.ErrorCode := 'timeout';
+      AResult.ErrorMessage := E.Message;
+    end;
     on E: Exception do
     begin
-      AResult.ErrorMessage := 'Vision: ' + E.Message;
-      AResult.ErrorCode := 'vision_network_error';
+      AResult.ErrorKind := lekTransport;
+      AResult.ErrorCode := IfThen(AImageBase64 <> '', 'vision_network_error', 'network_error');
+      AResult.ErrorMessage := IfThen(AImageBase64 <> '', 'Vision: ' + E.Message, E.Message);
     end;
   end;
+end;
+
+function TLLMHttpClient.Send(const AEndpoint, AApiKey, AApiFormat,
+  AModelId: string; const AMessages: TArray<TChatMessage>;
+  AMaxTokens: Integer; ATemperature: Double; out AResult: TChatResult): Boolean;
+begin
+  Result := SendCanonicalInternal(AEndpoint, AApiKey, AApiFormat, AModelId,
+    AMessages, '', '', '', AMaxTokens, ATemperature, AResult);
+end;
+
+function TLLMHttpClient.SendVision(const AEndpoint, AApiKey, AApiFormat,
+  AModelId: string; const AImageBase64, AImageMimeType, ASystemPrompt,
+  AUserPrompt: string; AMaxTokens: Integer; ATemperature: Double;
+  out AResult: TChatResult): Boolean;
+var
+  LMsgs: TArray<TChatMessage>;
+  LMime: string;
+begin
+  LMime := Trim(AImageMimeType);
+  if LMime = '' then
+    LMime := 'image/png';
+  SetLength(LMsgs, 1);
+  LMsgs[0] := TChatMessage.User(AUserPrompt);
+  Result := SendCanonicalInternal(AEndpoint, AApiKey, AApiFormat, AModelId,
+    LMsgs, AImageBase64, LMime, ASystemPrompt, AMaxTokens, ATemperature, AResult);
+  if not Result and (AResult.ErrorCode.StartsWith('http_')) then
+    AResult.ErrorMessage := 'Vision ' + AResult.ErrorMessage;
 end;
 
 function TLLMHttpClient.GenerateImage(const AEndpoint, AApiKey, AApiFormat,
@@ -560,9 +356,11 @@ function TLLMHttpClient.GenerateImage(const AEndpoint, AApiKey, AApiFormat,
 var
   Json, Item: TJSONObject;
   Data: TJSONArray;
-  Url: string;
+  Url, ExpectedOrigin: string;
+  Req: TDeepBaseHttpTransportRequest;
   Response: TDeepBaseHttpTransportResponse;
   StartedAt: TDateTime;
+  LOriginMismatch: Boolean;
 begin
   Result := False;
   AResult := Default(TImageGenerationResult);
@@ -577,10 +375,11 @@ begin
     Exit;
   end;
 
-  Url := AEndpoint;
+  Url := Trim(AEndpoint);
   if not Url.EndsWith('/') then
     Url := Url + '/';
   Url := Url + 'images/generations';
+  ExpectedOrigin := CanonicalizeHttpOrigin(Url);
 
   Json := TJSONObject.Create;
   try
@@ -589,8 +388,19 @@ begin
     Json.AddPair('size', ASize);
     Json.AddPair('response_format', 'b64_json');
     try
-      Response := PostJson(Url, Json.ToJSON, BuildHeaders(AApiKey, AApiFormat));
+      Req := TDeepBaseHttpTransportRequest.Create(dbhmPost, Url);
+      Req.Body := Json.ToJSON;
+      Req.ContentType := 'application/json';
+      Req.Headers := BuildHeaders(AApiKey, AApiFormat);
+      Req.TimeoutMs := FTimeoutMs;
+      Response := SendWithOriginGuard(Req, ExpectedOrigin, LOriginMismatch);
       AResult.DurationMs := MilliSecondsBetween(Now, StartedAt);
+      if LOriginMismatch then
+      begin
+        AResult.ErrorCode := 'endpoint_mismatch';
+        AResult.ErrorMessage := 'Refused image generation redirect to unverified host';
+        Exit;
+      end;
       if Response.StatusCode <> 200 then
       begin
         AResult.ErrorCode := MapErrorToCode(Response.StatusCode, Response.Body);
@@ -635,115 +445,145 @@ begin
   end;
 end;
 
-function TLLMHttpClient.SendStream(const AEndpoint, AApiKey, AApiFormat, AModelId: string;
-  const AMessages: TArray<TChatMessage>; AMaxTokens: Integer;
-  ATemperature: Double; AOnChunk: TProc<string>; AOnError: TProc<string>;
-  out AResult: TChatResult): Boolean;
+function TLLMHttpClient.SendStream(const AEndpoint, AApiKey, AApiFormat,
+  AModelId: string; const AMessages: TArray<TChatMessage>;
+  AMaxTokens: Integer; ATemperature: Double; AOnChunk: TProc<string>;
+  AOnError: TProc<string>; out AResult: TChatResult): Boolean;
 var
-  Body, URL: string;
+  LCodec: ILlmProtocolCodec;
+  LEndpoint: TLlmEndpointSpec;
+  LCanoReq: TLlmCanonicalRequest;
+  LHttpReq: TLlmEncodedHttpRequest;
+  LCanoErr: TLlmCanonicalResponse;
   Req: TDeepBaseHttpTransportRequest;
   Response: TDeepBaseHttpTransportResponse;
   StreamingTransport: IDeepBaseStreamingTransport;
-  LResult: TChatResult;  // local copy — 'out' params cannot be captured by anonymous methods
+  LResult: TChatResult;
+  LOriginMismatch: Boolean;
 begin
   Result := False;
   LResult := Default(TChatResult);
   LResult.ModelUsed := AModelId;
 
-  // Build streaming request — stream:true comes from the builder, for both dialects
-  if SameText(AApiFormat, 'anthropic') then
-    Body := BuildAnthropicRequest(AModelId, AMessages, AMaxTokens, ATemperature, True)
-  else
-    Body := BuildOpenAIRequest(AModelId, AMessages, AMaxTokens, ATemperature, True);
+  LCodec := CreateLlmCodec(ResolveProtocol(AApiFormat));
+  LEndpoint := BuildAdHocEndpoint(AEndpoint, AApiFormat);
+  LCanoReq := TLlmCanonicalRequest.Default;
+  LCanoReq.ModelId := AModelId;
+  LCanoReq.Messages := AMessages;
+  LCanoReq.MaxTokens := AMaxTokens;
+  LCanoReq.Temperature := ATemperature;
+  LCanoReq.Stream := True;
+  LCanoReq.TimeoutMs := FTimeoutMs;
 
-  // Build URL — Anthropic uses /messages, OpenAI-compatible uses /chat/completions
-  URL := AEndpoint;
-  if not URL.EndsWith('/') then URL := URL + '/';
-  if SameText(AApiFormat, 'anthropic') then
-    URL := URL + 'messages'
-  else
-    URL := URL + 'chat/completions';
+  if not LCodec.BuildRequest(LEndpoint, AModelId, LCanoReq, AApiKey, LHttpReq, LCanoErr) then
+  begin
+    AResult := CanonicalToChatResult(LCanoErr);
+    if Assigned(AOnError) then
+      AOnError(AResult.ErrorMessage);
+    Exit;
+  end;
 
   try
-    // Build transport request record
-    Req := TDeepBaseHttpTransportRequest.Create(dbhmPost, URL);
-    Req.Body := Body;
-    Req.ContentType := 'application/json';
-    Req.Headers := BuildHeaders(AApiKey, AApiFormat, True);
+    Req := TDeepBaseHttpTransportRequest.Create(LHttpReq.Method, LHttpReq.Url);
+    Req.Body := LHttpReq.Body;
+    Req.ContentType := LHttpReq.ContentType;
+    Req.Headers := LHttpReq.Headers;
     Req.TimeoutMs := FTimeoutMs;
+    Req.FollowRedirects := False;
+    Req.MaxRedirects := 0;
 
-    // Try streaming transport first (true incremental SSE pipe)
     if Supports(FTransport, IDeepBaseStreamingTransport, StreamingTransport) then
     begin
       Response := StreamingTransport.SendStreaming(Req,
         procedure(const AChunk: string; var ACancel: Boolean)
+        var
+          Token: string;
         begin
-          // AChunk 已被传输层剥掉 `data: ` 前缀，且 [DONE] 在传输层就断流；
-          // 这里只判断"这个事件是否携带文本增量"。
-          var Token := ExtractStreamDelta(AChunk);
+          Token := ExtractStreamDelta(AApiFormat, AChunk);
           if Token <> '' then
           begin
             LResult.Content := LResult.Content + Token;
-            if Assigned(AOnChunk) then AOnChunk(Token);
+            if Assigned(AOnChunk) then
+              AOnChunk(Token);
           end;
         end, nil);
-
-      if Response.StatusCode <> 200 then
-      begin
-        LResult.ErrorMessage := Format('HTTP %d: %s',
-          [Response.StatusCode, Copy(Response.Body, 1, 200)]);
-        LResult.ErrorCode := MapErrorToCode(Response.StatusCode, Response.Body);
-        if Assigned(AOnError) then AOnError(LResult.ErrorMessage);
-        AResult := LResult;
-        Exit;
-      end;
     end
     else
     begin
-      // Fallback: buffered transport — post and parse SSE from buffered body
-      Response := FTransport.Send(Req);
-
-      if Response.StatusCode <> 200 then
+      Response := SendWithOriginGuard(Req, LHttpReq.ExpectedOrigin, LOriginMismatch);
+      if LOriginMismatch then
       begin
-        LResult.ErrorMessage := Format('HTTP %d: %s',
-          [Response.StatusCode, Copy(Response.Body, 1, 200)]);
-        LResult.ErrorCode := MapErrorToCode(Response.StatusCode, Response.Body);
-        if Assigned(AOnError) then AOnError(LResult.ErrorMessage);
+        LResult.ErrorKind := lekEndpointMismatch;
+        LResult.ErrorCode := 'endpoint_mismatch';
+        LResult.ErrorMessage := 'Refused credentialed streaming redirect to unverified host';
+        if Assigned(AOnError) then
+          AOnError(LResult.ErrorMessage);
         AResult := LResult;
         Exit;
       end;
 
-      // Parse SSE from buffered body using TStreamReader (no TStringList copy)
-      var BodyStream := TStringStream.Create(Response.Body, TEncoding.UTF8);
-      var Reader := TStreamReader.Create(BodyStream, TEncoding.UTF8, True);
-      try
-        while not Reader.EndOfStream do
-        begin
-          var LLine := TrimRight(Reader.ReadLine);
-          if not LLine.StartsWith('data: ') then
-            Continue;
-          var Data := LLine.Substring(6);
-          if Data = '[DONE]' then
-            Break;
-          var Token := ExtractStreamDelta(Data);
-          if Token <> '' then
+      if Response.StatusCode = 200 then
+      begin
+        var BodyStream := TStringStream.Create(Response.Body, TEncoding.UTF8);
+        var Reader := TStreamReader.Create(BodyStream, TEncoding.UTF8, True);
+        try
+          while not Reader.EndOfStream do
           begin
-            LResult.Content := LResult.Content + Token;
-            if Assigned(AOnChunk) then AOnChunk(Token);
+            var LLine := TrimRight(Reader.ReadLine);
+            if not LLine.StartsWith('data: ') then
+              Continue;
+            var Data := LLine.Substring(6);
+            if Data = '[DONE]' then
+              Break;
+            var Token := ExtractStreamDelta(AApiFormat, Data);
+            if Token <> '' then
+            begin
+              LResult.Content := LResult.Content + Token;
+              if Assigned(AOnChunk) then
+                AOnChunk(Token);
+            end;
           end;
+        finally
+          Reader.Free;
+          BodyStream.Free;
         end;
-      finally
-        Reader.Free;
       end;
     end;
 
-    // B2-10：HTTP 200 不等于拿到了生成内容。空增量流一律判失败，
-    // 否则上游会把"一个字都没吐"当作成功（旧实现在这里无条件 Result := True）。
+    if IsHttpRedirectStatus(Response.StatusCode) then
+    begin
+      var LLoc := GetHeaderIgnoreCase(Response.Headers, 'Location');
+      var LRedir := ResolveRedirectTargetOrigin(Req.Url, LLoc);
+      if (LRedir = '') or not SameText(LRedir, LHttpReq.ExpectedOrigin) then
+      begin
+        LResult.ErrorKind := lekEndpointMismatch;
+        LResult.ErrorCode := 'endpoint_mismatch';
+        LResult.ErrorMessage := 'Refused credentialed streaming redirect to unverified host';
+        if Assigned(AOnError) then
+          AOnError(LResult.ErrorMessage);
+        AResult := LResult;
+        Exit;
+      end;
+    end;
+
+    if Response.StatusCode <> 200 then
+    begin
+      LResult.ErrorKind := MapHttpStatusToLlmErrorKind(Response.StatusCode, Response.Body);
+      LResult.ErrorMessage := Format('HTTP %d: %s',
+        [Response.StatusCode, Copy(Response.Body, 1, 200)]);
+      LResult.ErrorCode := MapErrorToCode(Response.StatusCode, Response.Body);
+      if Assigned(AOnError) then
+        AOnError(LResult.ErrorMessage);
+      AResult := LResult;
+      Exit;
+    end;
+
     if LResult.Content = '' then
     begin
       LResult.ErrorCode := 'empty_stream';
       LResult.ErrorMessage := 'stream returned no content';
-      if Assigned(AOnError) then AOnError(LResult.ErrorMessage);
+      if Assigned(AOnError) then
+        AOnError(LResult.ErrorMessage);
       AResult := LResult;
       Exit;
     end;
@@ -753,29 +593,31 @@ begin
   except
     on E: Exception do
     begin
+      LResult.ErrorKind := lekTransport;
       LResult.ErrorMessage := E.Message;
       LResult.ErrorCode := 'stream_error';
-      if Assigned(AOnError) then AOnError(E.Message);
+      if Assigned(AOnError) then
+        AOnError(E.Message);
     end;
   end;
   AResult := LResult;
 end;
 
-function TLLMHttpClient.FetchModels(const AEndpoint, AApiKey, AApiFormat: string): TArray<string>;
+function TLLMHttpClient.FetchModels(const AEndpoint, AApiKey,
+  AApiFormat: string): TArray<string>;
 var
   LErr: string;
 begin
   Result := FetchModels(AEndpoint, AApiKey, AApiFormat, LErr);
 end;
 
-function TLLMHttpClient.FetchModels(const AEndpoint, AApiKey, AApiFormat: string;
-  out AErrorMsg: string): TArray<string>;
+function TLLMHttpClient.FetchModels(const AEndpoint, AApiKey,
+  AApiFormat: string; out AErrorMsg: string): TArray<string>;
 
   function TryParseModelIds(const ABody: string; out AIds: TArray<string>): Boolean;
   var
-    Obj: TJSONObject;
+    Obj, Item: TJSONObject;
     Arr: TJSONArray;
-    Item: TJSONObject;
     I: Integer;
     LId: string;
   begin
@@ -784,7 +626,6 @@ function TLLMHttpClient.FetchModels(const AEndpoint, AApiKey, AApiFormat: string
     if Obj = nil then
       Exit(False);
     try
-      // OpenAI / Anthropic: {"data":[{"id":...}]}; Ollama native: {"models":[{"name":...}]}
       Arr := Obj.GetValue('data') as TJSONArray;
       if Arr = nil then
         Arr := Obj.GetValue('models') as TJSONArray;
@@ -795,9 +636,9 @@ function TLLMHttpClient.FetchModels(const AEndpoint, AApiKey, AApiFormat: string
         Item := Arr.Items[I] as TJSONObject;
         if Item = nil then
           Continue;
-        LId := Item.GetValue<string>('id');
+        LId := Item.GetValue<string>('id', '');
         if LId = '' then
-          LId := Item.GetValue<string>('name');
+          LId := Item.GetValue<string>('name', '');
         if LId <> '' then
         begin
           SetLength(AIds, Length(AIds) + 1);
@@ -815,15 +656,20 @@ function TLLMHttpClient.FetchModels(const AEndpoint, AApiKey, AApiFormat: string
   var
     Request: TDeepBaseHttpTransportRequest;
     Response: TDeepBaseHttpTransportResponse;
+    LOriginMismatch: Boolean;
   begin
     Result := False;
     AStatusErr := '';
     Request := TDeepBaseHttpTransportRequest.Create(dbhmGet, AUrl);
     Request.Headers := BuildHeaders(AApiKey, AApiFormat);
     Request.TimeoutMs := FTimeoutMs;
-    Request.FollowRedirects := True;
     try
-      Response := FTransport.Send(Request);
+      Response := SendWithOriginGuard(Request, CanonicalizeHttpOrigin(AUrl), LOriginMismatch);
+      if LOriginMismatch then
+      begin
+        AStatusErr := 'Refused credentialed redirect to unverified host';
+        Exit(False);
+      end;
     except
       on E: Exception do
       begin
@@ -846,8 +692,7 @@ function TLLMHttpClient.FetchModels(const AEndpoint, AApiKey, AApiFormat: string
   end;
 
 var
-  LUrl: string;
-  LStatusErr: string;
+  LUrl, LStatusErr: string;
 begin
   SetLength(Result, 0);
   AErrorMsg := '';
@@ -858,14 +703,14 @@ begin
       Exit;
     end;
 
-    // OpenAI-compatible (also Anthropic GET /v1/models and Ollama's /v1 shim)
-    LUrl := AEndpoint + '/models';
-    if not GetModelsOnce(LUrl, Result, LStatusErr) then
+    LUrl := Trim(AEndpoint);
+    while LUrl.EndsWith('/') do
+      Delete(LUrl, Length(LUrl), 1);
+    if not GetModelsOnce(LUrl + '/models', Result, LStatusErr) then
     begin
       SetLength(Result, 0);
-      // Ollama native listing when the OpenAI-compatible route is unavailable
       if SameText(AApiFormat, 'ollama') and
-        GetModelsOnce(AEndpoint + '/api/tags', Result, LStatusErr) then
+         GetModelsOnce(LUrl + '/api/tags', Result, LStatusErr) then
       begin
         if Length(Result) = 0 then
           AErrorMsg := LStatusErr;

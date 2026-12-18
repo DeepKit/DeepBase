@@ -172,8 +172,6 @@
         <DCCReference Include="FMX\DeepBase.FMX.LicenseStatusPanel.pas"/>
         <DCCReference Include="FMX\DeepBase.FMX.AboutFrame.pas"/>
         <DCCReference Include="FMX\DeepBase.FMX.AutoUpdater.pas"/>
-        <DCCReference Include="FMX\DeepBase.FMX.LLMChatFrame.pas"/>
-        <DCCReference Include="FMX\DeepBase.FMX.LLMConfigPanel.pas"/>
         <DCCReference Include="FMX\DeepBase.FMX.UpdateDialog.pas"/>
         <DCCReference Include="FMX\DeepBase.FMX.FormStateHelper.pas"/>
         <DCCReference Include="FMX\DeepBase.FMX.HotkeyEditor.pas"/>

@@ -1,10 +1,5 @@
 ﻿{ ============================================================================
-  DeepBase.LLM.Config - LLM Configuration Management
-
-  Contains configuration management for both Core (L2) and Proxy (L3)
-  architectures:
-    - L2/Core: Credential helpers, DB config loaders, API key persistence
-    - L3/Proxy: TLLMConfigStore with tier-based provider management
+  DeepBase.LLM.Config - LLM Configuration & Host-Bound Credential Store
   ============================================================================ }
 
 unit DeepBase.LLM.Config;
@@ -15,65 +10,16 @@ uses
   System.SysUtils,
   System.JSON,
   System.Generics.Collections,
-  DeepBase.LLM.Types;
-
-// ============================================================================
-// L2/Core config helpers — credential management, DB helpers
-// ============================================================================
-
-const
-  LLM_CREDENTIAL_REF_PREFIX = 'credman:';
-  LLM_CREDENTIAL_TARGET_PREFIX = 'DeepBase_LLM_';
-  LLM_CREDENTIAL_TARGET_SUFFIX = '_ApiKey';
-
-function IsLLMCredentialRef(const Value: string): Boolean;
-function ExtractLLMCredentialTarget(const CredentialRef: string): string;
-function BuildLLMCredentialRef(const TargetName: string): string;
-function SanitizeCredentialTargetPart(const Value: string): string;
-function MakeLLMApiKeyCredentialTarget(const ConfigName: string): string;
-function ResolveLLMCredentialOrRaw(const StoredValue: string): string;
-procedure DeleteLLMCredentialRef(const StoredValue: string);
-
-function TryLoadLLMApiKeyByName(const Storage: ILLMStorage;
-  const ApiKeyName: string; out ApiKey: string): Boolean;
-function ResolveLLMApiKey(const Storage: ILLMStorage;
-  const ConfigName, StoredValue: string): string;
-function ReadStoredApiKeyRefFromConfig(const Storage: ILLMStorage;
-  const ConfigTable, ConfigName: string): string;
-function PersistLLMApiKey(const Storage: ILLMStorage;
-  const ConfigTable, ConfigName, ApiKey: string): string;
-
-// DB helper functions
-function LLMParam(const AName: string; const AValue: Variant): TLLMStorageParam;
-function DeepBaseTableExists(const Storage: ILLMStorage;
-  const TableName: string): Boolean;
-function DeepBaseTableHasColumn(const Storage: ILLMStorage;
-  const TableName, ColumnName: string): Boolean;
-function QueryFieldString(const Row: ILLMRowSet; const FieldName: string;
-  const DefaultValue: string = ''): string;
-function QueryFieldInteger(const Row: ILLMRowSet; const FieldName: string;
-  DefaultValue: Integer = 0): Integer;
-function QueryFieldBoolean(const Row: ILLMRowSet; const FieldName: string;
-  DefaultValue: Boolean = False): Boolean;
-function QueryFieldFloat(const Row: ILLMRowSet; const FieldName: string;
-  DefaultValue: Double = 0): Double;
-function QueryFieldDateTime(const Row: ILLMRowSet; const FieldName: string): TDateTime;
-function GetLLMConfigTableName(const Storage: ILLMStorage): string;
-function GetLLMCallsSelectSQL(const Storage: ILLMStorage;
-  const ConfigName: string): string;
-procedure LoadConfigFromRow(const Row: ILLMRowSet; const Storage: ILLMStorage;
-  out Config: TLLMConfig);
-
-// ============================================================================
-// L3/Proxy config — TLLMConfigStore
-// ============================================================================
+  DeepBase.LLM.Types,
+  DeepBase.LLM.Codecs;
 
 type
   TLLMConfigStore = class
   private
     FProviders: TList<TProviderConfig>;
-    FTierModels: TDictionary<string, TArray<string>>; // tier string -> model IDs
-    FKeys: TDictionary<string, string>;               // provider name -> encrypted key
+    FTierModels: TDictionary<string, TArray<string>>;
+    FKeys: TDictionary<string, string>;
+    FKeyOrigins: TDictionary<string, string>;
 
     function DecryptKey(const AEncrypted: string): string;
     function EncryptKey(const APlain: string): string;
@@ -83,8 +29,9 @@ type
 
     class function BuiltInTiers: TArray<TModelTier>; static;
     class function NormalizeTier(const ATier: string): string; static;
+    class function ProviderCanRunWithoutKey(const AProvider: TProviderConfig): Boolean; static;
 
-    // Provider management
+    // Provider management (with W3-05 endpoint origin binding)
     procedure AddProvider(const AConfig: TProviderConfig; const AApiKey: string);
     procedure RenameProvider(const AOldName: string; const AConfig: TProviderConfig; const AApiKey: string);
     procedure RemoveProvider(const AName: string);
@@ -108,300 +55,13 @@ type
 implementation
 
 uses
-  System.Variants,
   System.StrUtils,
-  DeepBase.Config,
-  DeepBase.Crypto
+  DeepBase.Config
   {$IFDEF MSWINDOWS}
   , DeepBase.Security.DPAPI
   {$ENDIF};
 
-// ============================================================================
-// L2/Core config helpers — implementation
-// ============================================================================
-
-function LLMParam(const AName: string; const AValue: Variant): TLLMStorageParam;
-begin
-  Result := TLLMStorageParam.Create(AName, AValue);
-end;
-
-function DeepBaseTableExists(const Storage: ILLMStorage;
-  const TableName: string): Boolean;
-begin
-  Result := Assigned(Storage) and Storage.TableExists(TableName);
-end;
-
-function DeepBaseTableHasColumn(const Storage: ILLMStorage;
-  const TableName, ColumnName: string): Boolean;
-begin
-  Result := Assigned(Storage) and Storage.TableHasColumn(TableName, ColumnName);
-end;
-
-function QueryFieldString(const Row: ILLMRowSet; const FieldName: string;
-  const DefaultValue: string): string;
-begin
-  Result := Row.GetString(FieldName, DefaultValue);
-end;
-
-function QueryFieldInteger(const Row: ILLMRowSet; const FieldName: string;
-  DefaultValue: Integer): Integer;
-begin
-  Result := Row.GetInteger(FieldName, DefaultValue);
-end;
-
-function QueryFieldBoolean(const Row: ILLMRowSet; const FieldName: string;
-  DefaultValue: Boolean): Boolean;
-begin
-  Result := Row.GetBoolean(FieldName, DefaultValue);
-end;
-
-function QueryFieldFloat(const Row: ILLMRowSet; const FieldName: string;
-  DefaultValue: Double): Double;
-begin
-  Result := Row.GetFloat(FieldName, DefaultValue);
-end;
-
-function QueryFieldDateTime(const Row: ILLMRowSet; const FieldName: string): TDateTime;
-begin
-  Result := Row.GetDateTime(FieldName);
-end;
-
-function GetLLMConfigTableName(const Storage: ILLMStorage): string;
-begin
-  if DeepBaseTableExists(Storage, 'LLMConfig') then
-    Result := 'LLMConfig'
-  else if DeepBaseTableExists(Storage, 'LLMConfiguration') then
-    Result := 'LLMConfiguration'
-  else
-    Result := 'LLMConfig';
-end;
-
-function GetLLMCallsSelectSQL(const Storage: ILLMStorage;
-  const ConfigName: string): string;
-var
-  HasCanonicalProvider: Boolean;
-begin
-  HasCanonicalProvider := DeepBaseTableHasColumn(Storage, 'LLMCalls', 'ProviderCode');
-  if HasCanonicalProvider then
-  begin
-    Result :=
-      'SELECT Id, ConfigName, ProviderCode AS Provider, ModelId AS Model, ' +
-      'UserPrompt AS Prompt, AssistantResponse AS Response, InputTokens, OutputTokens, ' +
-      'TotalTokens, EstimatedCost, DurationMs, Success, ErrorCode, ErrorMessage, CallTime ' +
-      'FROM LLMCalls';
-  end
-  else
-  begin
-    Result :=
-      'SELECT Id, ConfigName, Provider, Model, Prompt, Response, InputTokens, OutputTokens, ' +
-      'TotalTokens, EstimatedCost, DurationMs, Success, ErrorCode, ErrorMessage, CallTime ' +
-      'FROM LLMCalls';
-  end;
-
-  if ConfigName <> '' then
-    Result := Result + ' WHERE ConfigName = :ConfigName';
-  Result := Result + ' ORDER BY CallTime DESC LIMIT :Limit';
-end;
-
-function IsLLMCredentialRef(const Value: string): Boolean;
-begin
-  Result := StartsText(LLM_CREDENTIAL_REF_PREFIX, Trim(Value));
-end;
-
-function ExtractLLMCredentialTarget(const CredentialRef: string): string;
-begin
-  Result := '';
-  if IsLLMCredentialRef(CredentialRef) then
-    Result := Copy(Trim(CredentialRef), Length(LLM_CREDENTIAL_REF_PREFIX) + 1, MaxInt);
-end;
-
-function BuildLLMCredentialRef(const TargetName: string): string;
-begin
-  if TargetName = '' then
-    Result := ''
-  else
-    Result := LLM_CREDENTIAL_REF_PREFIX + TargetName;
-end;
-
-function SanitizeCredentialTargetPart(const Value: string): string;
-const
-  INVALID_TARGET_CHARS: array[0..8] of Char = ('\', '/', ':', '*', '?', '"', '<', '>', '|');
-var
-  C: Char;
-begin
-  Result := Trim(Value);
-  for C in INVALID_TARGET_CHARS do
-    Result := StringReplace(Result, string(C), '_', [rfReplaceAll]);
-  if Result = '' then
-    Result := 'Default';
-end;
-
-function MakeLLMApiKeyCredentialTarget(const ConfigName: string): string;
-begin
-  Result := LLM_CREDENTIAL_TARGET_PREFIX +
-    SanitizeCredentialTargetPart(ConfigName) +
-    LLM_CREDENTIAL_TARGET_SUFFIX;
-end;
-
-function ResolveLLMCredentialOrRaw(const StoredValue: string): string;
-var
-  TargetName: string;
-begin
-  Result := StoredValue;
-  TargetName := ExtractLLMCredentialTarget(StoredValue);
-  if TargetName = '' then
-    Exit;
-
-  {$IFDEF MSWINDOWS}
-  Result := TCredentialManager.GetCredential(TargetName, '');
-  {$ELSE}
-  Result := '';
-  {$ENDIF}
-end;
-
-procedure DeleteLLMCredentialRef(const StoredValue: string);
-var
-  TargetName: string;
-begin
-  TargetName := ExtractLLMCredentialTarget(StoredValue);
-  if TargetName = '' then
-    Exit;
-
-  {$IFDEF MSWINDOWS}
-  TCredentialManager.DeleteCredential(TargetName);
-  {$ENDIF}
-end;
-
-function TryLoadLLMApiKeyByName(const Storage: ILLMStorage;
-  const ApiKeyName: string; out ApiKey: string): Boolean;
-var
-  Rows: ILLMRowSet;
-  StoredApiKey: string;
-begin
-  Result := False;
-  ApiKey := '';
-  if (ApiKeyName = '') or not Assigned(Storage) or not Storage.IsConnected or
-    not DeepBaseTableExists(Storage, 'LLMApiKeys') then
-    Exit;
-
-  Rows := Storage.OpenRows(
-    'SELECT ApiKey FROM LLMApiKeys ' +
-    'WHERE Name = :Name AND IsEnabled ' + IfThen(Storage.IsPostgreSQL, '= TRUE', '= 1') + ' ' +
-    'ORDER BY IsDefault DESC, Id LIMIT 1',
-    [LLMParam('Name', ApiKeyName)]);
-  if not Rows.Eof then
-  begin
-    StoredApiKey := Rows.GetString('ApiKey', '');
-    ApiKey := ResolveLLMCredentialOrRaw(StoredApiKey);
-    Result := True;
-  end;
-end;
-
-function ResolveLLMApiKey(const Storage: ILLMStorage;
-  const ConfigName, StoredValue: string): string;
-begin
-  Result := '';
-  if StoredValue = '' then
-    Exit;
-
-  if IsLLMCredentialRef(StoredValue) then
-    Exit(ResolveLLMCredentialOrRaw(StoredValue));
-
-  if TryLoadLLMApiKeyByName(Storage, StoredValue, Result) then
-    Exit;
-
-  // Backward compatibility: older databases wrote the real key directly into
-  // LLMConfig.ApiKeyRef or LLMConfiguration.ApiKey.
-  Result := StoredValue;
-end;
-
-function ReadStoredApiKeyRefFromConfig(const Storage: ILLMStorage;
-  const ConfigTable, ConfigName: string): string;
-var
-  Rows: ILLMRowSet;
-begin
-  Result := '';
-  if not Assigned(Storage) or not Storage.IsConnected or
-    not DeepBaseTableExists(Storage, ConfigTable) then
-    Exit;
-
-  Rows := Storage.OpenRows(
-    Format('SELECT * FROM %s WHERE Name = :Name', [ConfigTable]),
-    [LLMParam('Name', ConfigName)]);
-  if not Rows.Eof then
-    Result := Rows.GetString('ApiKeyRef', Rows.GetString('ApiKey', ''));
-end;
-
-function PersistLLMApiKey(const Storage: ILLMStorage;
-  const ConfigTable, ConfigName, ApiKey: string): string;
-var
-  ExistingRef: string;
-  ReferencedApiKey: string;
-  TargetName: string;
-begin
-  ExistingRef := ReadStoredApiKeyRefFromConfig(Storage, ConfigTable, ConfigName);
-
-  if ApiKey = '' then
-  begin
-    DeleteLLMCredentialRef(ExistingRef);
-    DeleteLLMCredentialRef(BuildLLMCredentialRef(MakeLLMApiKeyCredentialTarget(ConfigName)));
-    Exit('');
-  end;
-
-  if IsLLMCredentialRef(ApiKey) then
-    Exit(Trim(ApiKey));
-
-  ReferencedApiKey := '';
-  if TryLoadLLMApiKeyByName(Storage, ApiKey, ReferencedApiKey) then
-    Exit(ApiKey);
-
-  {$IFDEF MSWINDOWS}
-  TargetName := MakeLLMApiKeyCredentialTarget(ConfigName);
-  TCredentialManager.SaveCredential(TargetName, '', ApiKey);
-  Result := BuildLLMCredentialRef(TargetName);
-  if IsLLMCredentialRef(ExistingRef) and
-     not SameText(Trim(ExistingRef), Result) then
-    DeleteLLMCredentialRef(ExistingRef);
-  {$ELSE}
-  Result := ApiKey;
-  {$ENDIF}
-end;
-
-procedure LoadConfigFromRow(const Row: ILLMRowSet; const Storage: ILLMStorage;
-  out Config: TLLMConfig);
-var
-  InputPricePer1M: Double;
-  OutputPricePer1M: Double;
-  StoredApiKey: string;
-begin
-  Config.Init;
-  Config.Name := Row.GetString('Name', Config.Name);
-  Config.Provider := TLLMConfig.StrToProvider(
-    Row.GetString('ProviderCode', Row.GetString('Provider', Config.ProviderToStr)));
-  Config.BaseUrl := Row.GetString('BaseUrl', Row.GetString('ApiUrl', Config.BaseUrl));
-  StoredApiKey := Row.GetString('ApiKeyRef', Row.GetString('ApiKey', Config.ApiKey));
-  Config.ApiKey := ResolveLLMApiKey(Storage, Config.Name, StoredApiKey);
-  Config.Model := Row.GetString('ModelId', Row.GetString('Model', Config.Model));
-  Config.MaxTokens := Row.GetInteger('MaxTokens', Config.MaxTokens);
-  Config.Temperature := Row.GetFloat('Temperature', Config.Temperature);
-  Config.SystemPrompt := Row.GetString('SystemPrompt', Config.SystemPrompt);
-  Config.IsEnabled := Row.GetBoolean('IsEnabled', Config.IsEnabled);
-  Config.IsDefault := Row.GetBoolean('IsDefault', Config.IsDefault);
-
-  Config.InputTokenPrice := Row.GetFloat('InputTokenPrice', Config.InputTokenPrice);
-  Config.OutputTokenPrice := Row.GetFloat('OutputTokenPrice', Config.OutputTokenPrice);
-
-  InputPricePer1M := Row.GetFloat('InputPricePer1M', -1);
-  OutputPricePer1M := Row.GetFloat('OutputPricePer1M', -1);
-  if InputPricePer1M >= 0 then
-    Config.InputTokenPrice := InputPricePer1M / 1000.0;
-  if OutputPricePer1M >= 0 then
-    Config.OutputTokenPrice := OutputPricePer1M / 1000.0;
-end;
-
-// ============================================================================
-// L3/Proxy TLLMConfigStore — implementation
-// ============================================================================
+{ TLLMConfigStore }
 
 constructor TLLMConfigStore.Create;
 begin
@@ -409,6 +69,7 @@ begin
   FProviders := TList<TProviderConfig>.Create;
   FTierModels := TDictionary<string, TArray<string>>.Create;
   FKeys := TDictionary<string, string>.Create;
+  FKeyOrigins := TDictionary<string, string>.Create;
 end;
 
 destructor TLLMConfigStore.Destroy;
@@ -416,18 +77,14 @@ begin
   FreeAndNil(FProviders);
   FreeAndNil(FTierModels);
   FreeAndNil(FKeys);
+  FreeAndNil(FKeyOrigins);
   inherited;
 end;
 
 function TLLMConfigStore.DecryptKey(const AEncrypted: string): string;
 begin
-  // FR-002 fix: previously decrypted with a hardcoded password
-  // ('@DeepBase.LLM.Key'), which gave anyone with the binary the ability
-  // to recover stored API keys. Now use Windows DPAPI (per-user scope) on
-  // Windows; on non-Windows return empty so callers explicitly fall back
-  // to a runtime-provided key. Fail-closed: a corrupted ciphertext or
-  // missing DPAPI returns '' rather than logging spurious "decrypt ok".
-  if AEncrypted = '' then Exit('');
+  if AEncrypted = '' then
+    Exit('');
   try
     {$IFDEF MSWINDOWS}
     Result := TDPAPIHelper.UnprotectString(AEncrypted);
@@ -441,11 +98,11 @@ end;
 
 function TLLMConfigStore.EncryptKey(const APlain: string): string;
 begin
-  if APlain = '' then Exit('');
+  if APlain = '' then
+    Exit('');
   {$IFDEF MSWINDOWS}
   Result := TDPAPIHelper.ProtectString(APlain);
   {$ELSE}
-  // Non-Windows: callers must supply their own secret store; fail-closed.
   Result := '';
   {$ENDIF}
 end;
@@ -462,17 +119,45 @@ begin
     Result := string(TierImageGen);
 end;
 
-procedure TLLMConfigStore.AddProvider(const AConfig: TProviderConfig; const AApiKey: string);
+class function TLLMConfigStore.ProviderCanRunWithoutKey(
+  const AProvider: TProviderConfig): Boolean;
 var
-  LExisting: string;
+  LName, LFormat, LEndpoint: string;
 begin
-  // Replace if exists — 空密钥入参时保留已有加密密钥，避免仅改地址/名称时误清空 API Key
-  for var I := 0 to FProviders.Count - 1 do
+  LName := LowerCase(Trim(AProvider.Name));
+  LFormat := LowerCase(Trim(AProvider.ApiFormat));
+  LEndpoint := LowerCase(Trim(AProvider.Endpoint));
+
+  Result := (LName = 'ollama') or (LFormat = 'ollama') or
+    (Pos('localhost', LEndpoint) > 0) or
+    (Pos('127.0.0.1', LEndpoint) > 0) or
+    (Pos('[::1]', LEndpoint) > 0);
+end;
+
+procedure TLLMConfigStore.AddProvider(const AConfig: TProviderConfig;
+  const AApiKey: string);
+var
+  LExisting, LBoundOrigin, LNewOrigin: string;
+  I: Integer;
+begin
+  LNewOrigin := CanonicalizeHttpOrigin(AConfig.Endpoint);
+  for I := 0 to FProviders.Count - 1 do
     if FProviders[I].Name = AConfig.Name then
     begin
       FProviders[I] := AConfig;
       if AApiKey <> '' then
-        FKeys.AddOrSetValue(AConfig.Name, EncryptKey(AApiKey))
+      begin
+        FKeys.AddOrSetValue(AConfig.Name, EncryptKey(AApiKey));
+        FKeyOrigins.AddOrSetValue(AConfig.Name, LNewOrigin);
+      end
+      else if FKeyOrigins.TryGetValue(AConfig.Name, LBoundOrigin) and
+              (LBoundOrigin <> '') and (LNewOrigin <> '') and
+              not SameText(LBoundOrigin, LNewOrigin) then
+      begin
+        // W3-05: Endpoint host/origin change unbinds old credential.
+        FKeys.Remove(AConfig.Name);
+        FKeyOrigins.Remove(AConfig.Name);
+      end
       else if not FKeys.TryGetValue(AConfig.Name, LExisting) then
         FKeys.AddOrSetValue(AConfig.Name, EncryptKey(''));
       Exit;
@@ -480,13 +165,15 @@ begin
 
   FProviders.Add(AConfig);
   FKeys.AddOrSetValue(AConfig.Name, EncryptKey(AApiKey));
+  if (AApiKey <> '') and (LNewOrigin <> '') then
+    FKeyOrigins.AddOrSetValue(AConfig.Name, LNewOrigin);
 end;
 
 procedure TLLMConfigStore.RenameProvider(const AOldName: string;
   const AConfig: TProviderConfig; const AApiKey: string);
 var
-  LOldEncKey: string;
-  LHasOldKey: Boolean;
+  LOldEncKey, LOldOrigin, LNewOrigin: string;
+  LHasOldKey, LHasOldOrigin: Boolean;
 begin
   if AOldName = AConfig.Name then
   begin
@@ -494,58 +181,98 @@ begin
     Exit;
   end;
   LHasOldKey := FKeys.TryGetValue(AOldName, LOldEncKey);
+  LHasOldOrigin := FKeyOrigins.TryGetValue(AOldName, LOldOrigin);
   RemoveProvider(AOldName);
   AddProvider(AConfig, AApiKey);
-  // 重命名且未重填明文 Key 时，完整迁移旧服务商的加密密钥，杜绝静默清空
+
+  LNewOrigin := CanonicalizeHttpOrigin(AConfig.Endpoint);
   if (AApiKey = '') and LHasOldKey and (Trim(DecryptKey(LOldEncKey)) <> '') then
-    FKeys.AddOrSetValue(AConfig.Name, LOldEncKey);
+  begin
+    if (not LHasOldOrigin) or (LOldOrigin = '') or
+       SameText(LOldOrigin, LNewOrigin) then
+    begin
+      FKeys.AddOrSetValue(AConfig.Name, LOldEncKey);
+      if LNewOrigin <> '' then
+        FKeyOrigins.AddOrSetValue(AConfig.Name, LNewOrigin);
+    end;
+  end;
 end;
 
 procedure TLLMConfigStore.RemoveProvider(const AName: string);
+var
+  I: Integer;
 begin
-  for var I := FProviders.Count - 1 downto 0 do
+  for I := FProviders.Count - 1 downto 0 do
     if FProviders[I].Name = AName then
       FProviders.Delete(I);
   FKeys.Remove(AName);
+  FKeyOrigins.Remove(AName);
 end;
 
 procedure TLLMConfigStore.SetProviderKey(const AName, AApiKey: string);
+var
+  LCfg: TProviderConfig;
+  LOrigin: string;
 begin
   FKeys.AddOrSetValue(AName, EncryptKey(AApiKey));
+  if GetProvider(AName, LCfg) then
+  begin
+    LOrigin := CanonicalizeHttpOrigin(LCfg.Endpoint);
+    if (AApiKey <> '') and (LOrigin <> '') then
+      FKeyOrigins.AddOrSetValue(AName, LOrigin)
+    else if AApiKey = '' then
+      FKeyOrigins.Remove(AName);
+  end;
 end;
 
-function TLLMConfigStore.GetProvider(const AName: string; out AConfig: TProviderConfig): Boolean;
+function TLLMConfigStore.GetProvider(const AName: string;
+  out AConfig: TProviderConfig): Boolean;
 var
-  LRawKey: string;
+  P: TProviderConfig;
 begin
-  for var P in FProviders do
+  for P in FProviders do
     if P.Name = AName then
     begin
       AConfig := P;
-      AConfig.HasApiKey := FKeys.TryGetValue(P.Name, LRawKey) and (Trim(DecryptKey(LRawKey)) <> '');
+      AConfig.HasApiKey := Trim(GetApiKey(P.Name)) <> '';
       Exit(True);
     end;
   Result := False;
 end;
 
 function TLLMConfigStore.GetApiKey(const AProviderName: string): string;
+var
+  P: TProviderConfig;
+  LBoundOrigin, LCurrentOrigin: string;
 begin
   if not FKeys.TryGetValue(AProviderName, Result) then
-    Result := '';
+    Exit('');
+  if FKeyOrigins.TryGetValue(AProviderName, LBoundOrigin) and
+     (LBoundOrigin <> '') then
+  begin
+    for P in FProviders do
+      if P.Name = AProviderName then
+      begin
+        LCurrentOrigin := CanonicalizeHttpOrigin(P.Endpoint);
+        if (LCurrentOrigin <> '') and not SameText(LBoundOrigin, LCurrentOrigin) then
+          Exit('');
+        Break;
+      end;
+  end;
   Result := DecryptKey(Result);
 end;
 
 function TLLMConfigStore.GetAllProviders: TArray<TProviderConfig>;
 var
   I: Integer;
-  LRawKey: string;
 begin
   Result := FProviders.ToArray;
   for I := 0 to High(Result) do
-    Result[I].HasApiKey := FKeys.TryGetValue(Result[I].Name, LRawKey) and (Trim(DecryptKey(LRawKey)) <> '');
+    Result[I].HasApiKey := Trim(GetApiKey(Result[I].Name)) <> '';
 end;
 
-procedure TLLMConfigStore.SetTierModels(const ATier: string; const AModels: TArray<string>);
+procedure TLLMConfigStore.SetTierModels(const ATier: string;
+  const AModels: TArray<string>);
 begin
   FTierModels.AddOrSetValue(NormalizeTier(ATier), AModels);
 end;
@@ -562,6 +289,8 @@ var
   ModelsArr: TJSONArray;
   Models: TArray<string>;
   TierKey, RawTierKey: string;
+  Pair: TJSONPair;
+  I: Integer;
 begin
   if ATiersJson = '' then
     Exit;
@@ -570,14 +299,14 @@ begin
   if JSON = nil then
     Exit;
   try
-    for var Pair in JSON do
+    for Pair in JSON do
     begin
       ModelsArr := Pair.JsonValue as TJSONArray;
       if ModelsArr = nil then
         Continue;
 
       SetLength(Models, ModelsArr.Count);
-      for var I := 0 to ModelsArr.Count - 1 do
+      for I := 0 to ModelsArr.Count - 1 do
         Models[I] := ModelsArr.Items[I].Value;
 
       RawTierKey := Pair.JsonString.Value;
@@ -592,35 +321,18 @@ begin
   end;
 end;
 
-function ProviderCanRunWithoutKey(const AProvider: TProviderConfig): Boolean;
-var
-  LName: string;
-  LFormat: string;
-  LEndpoint: string;
-begin
-  LName := LowerCase(Trim(AProvider.Name));
-  LFormat := LowerCase(Trim(AProvider.ApiFormat));
-  LEndpoint := LowerCase(Trim(AProvider.Endpoint));
-
-  Result := (LName = 'ollama') or (LFormat = 'ollama') or
-    (Pos('localhost', LEndpoint) > 0) or
-    (Pos('127.0.0.1', LEndpoint) > 0) or
-    (Pos('[::1]', LEndpoint) > 0);
-end;
-
 function TLLMConfigStore.IsConfigured: Boolean;
 var
   HasCallableProvider: Boolean;
+  P: TProviderConfig;
+  Tier: string;
 begin
   Result := False;
-
-  // At least one callable provider is required. Local providers such as
-  // Ollama may intentionally run without an API key.
   if FProviders.Count = 0 then
     Exit;
 
   HasCallableProvider := False;
-  for var P in FProviders do
+  for P in FProviders do
     if (Trim(P.Endpoint) <> '') and
        ((GetApiKey(P.Name) <> '') or ProviderCanRunWithoutKey(P)) then
     begin
@@ -630,8 +342,7 @@ begin
   if not HasCallableProvider then
     Exit;
 
-  // Text tiers (smart, balanced, fast) are mandatory
-  for var Tier in ['smart', 'balanced', 'fast'] do
+  for Tier in ['smart', 'balanced', 'fast'] do
     if Length(GetTierModels(Tier)) = 0 then
       Exit;
 
@@ -639,14 +350,14 @@ begin
 end;
 
 function TLLMConfigStore.IsFullyConfigured: Boolean;
+var
+  Tier: TModelTier;
 begin
   Result := IsConfigured;
   if not Result then
     Exit;
 
-  // Full desktop launch profile requires all five downstream UI slots:
-  // smart, balanced, fast, image generation, and image fallback.
-  for var Tier in BuiltInTiers do
+  for Tier in BuiltInTiers do
     if Length(GetTierModels(string(Tier))) = 0 then
       Exit(False);
 end;
@@ -655,12 +366,15 @@ procedure TLLMConfigStore.Save;
 var
   JSON, ProvObj: TJSONObject;
   ProvArr, ModelsArr: TJSONArray;
+  P: TProviderConfig;
+  Pair: TPair<string, TArray<string>>;
+  KeyPair: TPair<string, string>;
+  M: string;
 begin
-  // Save providers as JSON array
   JSON := TJSONObject.Create;
   try
     ProvArr := TJSONArray.Create;
-    for var P in FProviders do
+    for P in FProviders do
     begin
       ProvObj := TJSONObject.Create;
       ProvObj.AddPair('name', P.Name);
@@ -675,13 +389,12 @@ begin
     JSON.Free;
   end;
 
-  // Save tier models as JSON
   JSON := TJSONObject.Create;
   try
-    for var Pair in FTierModels do
+    for Pair in FTierModels do
     begin
       ModelsArr := TJSONArray.Create;
-      for var M in Pair.Value do
+      for M in Pair.Value do
         ModelsArr.Add(M);
       JSON.AddPair(Pair.Key, ModelsArr);
     end;
@@ -690,12 +403,20 @@ begin
     JSON.Free;
   end;
 
-  // Save API keys encrypted
   JSON := TJSONObject.Create;
   try
-    for var Pair in FKeys do
-      JSON.AddPair(Pair.Key, Pair.Value);
+    for KeyPair in FKeys do
+      JSON.AddPair(KeyPair.Key, KeyPair.Value);
     SetConfig('LLM.Keys', JSON.ToJSON);
+  finally
+    JSON.Free;
+  end;
+
+  JSON := TJSONObject.Create;
+  try
+    for KeyPair in FKeyOrigins do
+      JSON.AddPair(KeyPair.Key, KeyPair.Value);
+    SetConfig('LLM.KeyOrigins', JSON.ToJSON);
   finally
     JSON.Free;
   end;
@@ -703,16 +424,18 @@ end;
 
 procedure TLLMConfigStore.Load;
 var
-  JSON, ProvObj: TJSONObject;
+  JSON, ProvObj, KeysObj, OriginsObj: TJSONObject;
   ProvArr: TJSONArray;
-  KeysObj: TJSONObject;
-  ProviderStr, TiersStr, KeysStr: string;
+  ProviderStr, TiersStr, KeysStr, OriginsStr: string;
+  P: TProviderConfig;
+  Pair: TJSONPair;
+  I: Integer;
 begin
   FProviders.Clear;
   FTierModels.Clear;
   FKeys.Clear;
+  FKeyOrigins.Clear;
 
-  // Load providers
   ProviderStr := GetConfig('LLM.Providers', '');
   if ProviderStr <> '' then
   begin
@@ -720,10 +443,9 @@ begin
     if JSON <> nil then
     try
       if JSON.TryGetValue<TJSONArray>('providers', ProvArr) then
-        for var I := 0 to ProvArr.Count - 1 do
+        for I := 0 to ProvArr.Count - 1 do
         begin
           ProvObj := ProvArr.Items[I] as TJSONObject;
-          var P: TProviderConfig;
           P.Name := ProvObj.GetValue('name', '');
           P.Endpoint := ProvObj.GetValue('endpoint', '');
           P.ApiFormat := ProvObj.GetValue('format', 'openai');
@@ -736,23 +458,41 @@ begin
     end;
   end;
 
-  // Load tier models
   TiersStr := GetConfig('LLM.Tiers', '');
   if TiersStr <> '' then
     LoadTierModelsJson(TiersStr);
 
-  // Load encrypted keys
   KeysStr := GetConfig('LLM.Keys', '');
   if KeysStr <> '' then
   begin
     KeysObj := TJSONObject.ParseJSONValue(KeysStr) as TJSONObject;
     if KeysObj <> nil then
     try
-      for var Pair in KeysObj do
+      for Pair in KeysObj do
         FKeys.AddOrSetValue(Pair.JsonString.Value, Pair.JsonValue.Value);
     finally
       KeysObj.Free;
     end;
+  end;
+
+  OriginsStr := GetConfig('LLM.KeyOrigins', '');
+  if OriginsStr <> '' then
+  begin
+    OriginsObj := TJSONObject.ParseJSONValue(OriginsStr) as TJSONObject;
+    if OriginsObj <> nil then
+    try
+      for Pair in OriginsObj do
+        FKeyOrigins.AddOrSetValue(Pair.JsonString.Value, Pair.JsonValue.Value);
+    finally
+      OriginsObj.Free;
+    end;
+  end
+  else
+  begin
+    // Legacy migration: bind pre-existing keys to current stored endpoint origin.
+    for P in FProviders do
+      if FKeys.ContainsKey(P.Name) and (CanonicalizeHttpOrigin(P.Endpoint) <> '') then
+        FKeyOrigins.AddOrSetValue(P.Name, CanonicalizeHttpOrigin(P.Endpoint));
   end;
 end;
 

@@ -177,13 +177,10 @@
         <DCCReference Include="VCL\DeepBase.VCL.WaitForm.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.LLMSettingsFrame.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.FeedbackDialog.pas"/>
-        <DCCReference Include="VCL\DeepBase.VCL.LLMChatFrame.pas"/>
-        <DCCReference Include="VCL\DeepBase.VCL.PromptVariableGrid.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.TestCenterFrame.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.UnlockDialog.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.MVVMControls.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.AboutFrame.pas"/>
-        <DCCReference Include="VCL\DeepBase.VCL.LLMConfigPanel.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.MRUControls.pas"/>
         <DCCReference Include="Core\DeepBase.Export.pas"/>
         <DCCReference Include="Core\DeepBase.Share.pas"/>

@@ -76,12 +76,14 @@
         <DCCReference Include="DeepBaseServices.dcp"/>
         <DCCReference Include="DeepBasePlatform.dcp"/>
         <DCCReference Include="DeepBasePersistence.dcp"/>
+        <DCCReference Include="DeepBaseLLM.dcp"/>
         <DCCReference Include="Features\DeepBase.Desktop.Actor.Types.pas"/>
         <DCCReference Include="Features\DeepBase.Desktop.Actor.ProfileStore.pas"/>
         <DCCReference Include="Features\DeepBase.Desktop.Actor.Locators.pas"/>
         <DCCReference Include="Features\DeepBase.Desktop.Actor.Engine.pas"/>
         <DCCReference Include="Features\DeepBase.Desktop.Actor.Locator.WebDom.pas"/>
         <DCCReference Include="Features\DeepBase.Desktop.Screen.Click.RegionLocator.pas"/>
+        <DCCReference Include="Features\DeepBase.Desktop.Perception.LLMProvider.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

@@ -8,7 +8,8 @@ uses
   DUnitX.Loggers.Console,
   DUnitX.Loggers.Xml.NUnit,
   DUnitX.TestFramework,
-  Test.Arch.PackageBoundaries in 'Test.Arch.PackageBoundaries.pas';
+  Test.Arch.PackageBoundaries in 'Test.Arch.PackageBoundaries.pas',
+  Test.Arch.LayerAndUiBoundaries in 'Test.Arch.LayerAndUiBoundaries.pas';
 
 var
   Runner: ITestRunner;

@@ -1,0 +1,108 @@
+{
+  "schema": "deepbase/llm-models/v1",
+  "version": "1.0.0",
+  "models": [
+    {
+      "id": "gpt-4o",
+      "display_name": "GPT-4o",
+      "tier": "smart",
+      "capabilities": ["chat", "streaming", "vision", "tools", "json_schema"],
+      "default_max_tokens": 4096,
+      "default_temperature": 0.2,
+      "routes": [
+        { "route_id": "openai-gpt-4o", "endpoint_id": "openai-cloud", "remote_model_id": "gpt-4o", "priority": 100 },
+        { "route_id": "gw-gpt-4o", "endpoint_id": "wise-gateway-primary", "remote_model_id": "gpt-4o", "priority": 50 }
+      ]
+    },
+    {
+      "id": "gpt-4o-mini",
+      "display_name": "GPT-4o Mini",
+      "tier": "fast",
+      "capabilities": ["chat", "streaming", "vision", "tools", "json_schema"],
+      "default_max_tokens": 2048,
+      "default_temperature": 0.0,
+      "routes": [
+        { "route_id": "openai-gpt-4o-mini", "endpoint_id": "openai-cloud", "remote_model_id": "gpt-4o-mini", "priority": 100 },
+        { "route_id": "gw-gpt-4o-mini", "endpoint_id": "wise-gateway-primary", "remote_model_id": "gpt-4o-mini", "priority": 50 }
+      ]
+    },
+    {
+      "id": "deepseek-chat",
+      "display_name": "DeepSeek Chat",
+      "tier": "balanced",
+      "capabilities": ["chat", "streaming", "tools", "json_schema"],
+      "default_max_tokens": 4096,
+      "default_temperature": 0.1,
+      "routes": [
+        { "route_id": "deepseek-v3", "endpoint_id": "deepseek-cloud", "remote_model_id": "deepseek-chat", "priority": 100 }
+      ]
+    },
+    {
+      "id": "deepseek-reasoner",
+      "display_name": "DeepSeek Reasoner",
+      "tier": "smart",
+      "capabilities": ["chat", "streaming", "reasoning"],
+      "default_max_tokens": 8192,
+      "default_temperature": 0.0,
+      "routes": [
+        { "route_id": "deepseek-r1", "endpoint_id": "deepseek-cloud", "remote_model_id": "deepseek-reasoner", "priority": 100 }
+      ]
+    },
+    {
+      "id": "claude-sonnet-4-5",
+      "display_name": "Claude Sonnet 4.5",
+      "tier": "smart",
+      "capabilities": ["chat", "streaming", "vision", "tools", "reasoning"],
+      "default_max_tokens": 4096,
+      "default_temperature": 0.2,
+      "routes": [
+        { "route_id": "anthropic-sonnet", "endpoint_id": "anthropic-cloud", "remote_model_id": "claude-sonnet-4-5", "priority": 100 }
+      ]
+    },
+    {
+      "id": "claude-haiku-4-5",
+      "display_name": "Claude Haiku 4.5",
+      "tier": "fast",
+      "capabilities": ["chat", "streaming", "vision", "tools"],
+      "default_max_tokens": 2048,
+      "default_temperature": 0.0,
+      "routes": [
+        { "route_id": "anthropic-haiku", "endpoint_id": "anthropic-cloud", "remote_model_id": "claude-haiku-4-5", "priority": 100 }
+      ]
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "display_name": "Gemini 2.5 Flash",
+      "tier": "fast",
+      "capabilities": ["chat", "streaming", "vision", "tools", "json_schema", "reasoning"],
+      "default_max_tokens": 4096,
+      "default_temperature": 0.1,
+      "routes": [
+        { "route_id": "gemini-flash", "endpoint_id": "gemini-cloud", "remote_model_id": "gemini-2.5-flash", "priority": 100 }
+      ]
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "display_name": "Gemini 2.5 Pro",
+      "tier": "smart",
+      "capabilities": ["chat", "streaming", "vision", "tools", "json_schema", "reasoning"],
+      "default_max_tokens": 8192,
+      "default_temperature": 0.2,
+      "routes": [
+        { "route_id": "gemini-pro", "endpoint_id": "gemini-cloud", "remote_model_id": "gemini-2.5-pro", "priority": 100 }
+      ]
+    },
+    {
+      "id": "qwen2.5:14b",
+      "display_name": "Qwen 2.5 14B (Local Ollama)",
+      "tier": "balanced",
+      "capabilities": ["chat", "streaming", "tools"],
+      "default_max_tokens": 4096,
+      "default_temperature": 0.2,
+      "routes": [
+        { "route_id": "ollama-qwen14b", "endpoint_id": "ollama-local", "remote_model_id": "qwen2.5:14b", "priority": 100 },
+        { "route_id": "cloud-fallback-4o", "endpoint_id": "openai-cloud", "remote_model_id": "gpt-4o-mini", "priority": 10 }
+      ]
+    }
+  ]
+}

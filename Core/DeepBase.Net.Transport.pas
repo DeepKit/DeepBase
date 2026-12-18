@@ -11,9 +11,13 @@ uses
 
 type
   EDeepBaseNetTransportError = class(Exception);
+  EDeepBaseNetTransportTimeoutError = class(EDeepBaseNetTransportError);
+  EDeepBaseNetTransportCancelledError = class(EDeepBaseNetTransportError);
 
   TDeepBaseHttpMethod = (dbhmGet, dbhmPost, dbhmPut, dbhmPatch, dbhmDelete,
     dbhmHead, dbhmOptions);
+
+  ICancellationToken = interface;
 
   TDeepBaseHttpTransportRequest = record
     Method: TDeepBaseHttpMethod;
@@ -26,6 +30,8 @@ type
     FollowRedirects: Boolean;
     MaxRedirects: Integer;
     ProxyUrl: string;
+    CancelToken: ICancellationToken;
+    ValidateTlsCertificates: Boolean;
     class function Create(AMethod: TDeepBaseHttpMethod;
       const AUrl: string): TDeepBaseHttpTransportRequest; static;
   end;
@@ -150,6 +156,8 @@ begin
   Result.FollowRedirects := True;
   Result.MaxRedirects := 5;
   Result.ProxyUrl := '';
+  Result.CancelToken := nil;
+  Result.ValidateTlsCertificates := True;
 end;
 
 { TDeepBaseHttpTransportResponse }
@@ -181,59 +189,95 @@ var
   BodyStream: TStream;
   ResponseStream: TStream;
   Memory: TMemoryStream;
+  LTimeoutMs: Integer;
+  LMaxRedirects: Integer;
+  LLowerMsg: string;
 begin
+  Result := Default(TDeepBaseHttpTransportResponse);
   if ARequest.Url.Trim = '' then
     raise EDeepBaseNetTransportError.Create('HTTP transport URL is required');
+  if not ARequest.ValidateTlsCertificates then
+    raise EDeepBaseNetTransportError.Create(
+      'Disabling TLS certificate validation is forbidden by transport policy');
+  if Assigned(ARequest.CancelToken) and ARequest.CancelToken.IsCancelled then
+    raise EDeepBaseNetTransportCancelledError.Create('HTTP transport request cancelled');
+
+  LTimeoutMs := ARequest.TimeoutMs;
+  if LTimeoutMs <= 0 then
+    LTimeoutMs := 30000;
+  LMaxRedirects := ARequest.MaxRedirects;
+  if LMaxRedirects < 0 then
+    LMaxRedirects := 0;
 
   BodyStream := nil;
   Client := THTTPClient.Create;
   try
-    Client.ConnectionTimeout := ARequest.TimeoutMs;
-    Client.ResponseTimeout := ARequest.TimeoutMs;
+    Client.ConnectionTimeout := LTimeoutMs;
+    Client.ResponseTimeout := LTimeoutMs;
+    Client.SendTimeout := LTimeoutMs;
+    Client.SecureProtocols := [THTTPSecureProtocol.TLS12, THTTPSecureProtocol.TLS13];
     Client.HandleRedirects := ARequest.FollowRedirects;
-    Client.MaxRedirects := ARequest.MaxRedirects;
+    Client.MaxRedirects := LMaxRedirects;
     if ARequest.ContentType <> '' then
       Client.ContentType := ARequest.ContentType;
     if ARequest.ProxyUrl <> '' then
       Client.ProxySettings := TProxySettings.Create(ARequest.ProxyUrl);
 
-    case ARequest.Method of
-      dbhmGet:
-        Response := Client.Get(ARequest.Url, nil, ARequest.Headers);
-      dbhmPost:
-        begin
-          if Length(ARequest.BodyBytes) > 0 then
-            BodyStream := TBytesStream.Create(ARequest.BodyBytes)
-          else
-            BodyStream := TStringStream.Create(ARequest.Body, TEncoding.UTF8);
-          Response := Client.Post(ARequest.Url, BodyStream, nil,
-            ARequest.Headers);
-        end;
-      dbhmPut:
-        begin
-          if Length(ARequest.BodyBytes) > 0 then
-            BodyStream := TBytesStream.Create(ARequest.BodyBytes)
-          else
-            BodyStream := TStringStream.Create(ARequest.Body, TEncoding.UTF8);
-          Response := Client.Put(ARequest.Url, BodyStream, nil,
-            ARequest.Headers);
-        end;
-      dbhmPatch:
-        begin
-          if Length(ARequest.BodyBytes) > 0 then
-            BodyStream := TBytesStream.Create(ARequest.BodyBytes)
-          else
-            BodyStream := TStringStream.Create(ARequest.Body, TEncoding.UTF8);
-          Response := Client.Patch(ARequest.Url, BodyStream, nil,
-            ARequest.Headers);
-        end;
-      dbhmDelete:
-        Response := Client.Delete(ARequest.Url, nil, ARequest.Headers);
-      dbhmHead:
-        Response := Client.Head(ARequest.Url);
-      dbhmOptions:
-        Response := Client.Options(ARequest.Url);
+    try
+      case ARequest.Method of
+        dbhmGet:
+          Response := Client.Get(ARequest.Url, nil, ARequest.Headers);
+        dbhmPost:
+          begin
+            if Length(ARequest.BodyBytes) > 0 then
+              BodyStream := TBytesStream.Create(ARequest.BodyBytes)
+            else
+              BodyStream := TStringStream.Create(ARequest.Body, TEncoding.UTF8);
+            Response := Client.Post(ARequest.Url, BodyStream, nil,
+              ARequest.Headers);
+          end;
+        dbhmPut:
+          begin
+            if Length(ARequest.BodyBytes) > 0 then
+              BodyStream := TBytesStream.Create(ARequest.BodyBytes)
+            else
+              BodyStream := TStringStream.Create(ARequest.Body, TEncoding.UTF8);
+            Response := Client.Put(ARequest.Url, BodyStream, nil,
+              ARequest.Headers);
+          end;
+        dbhmPatch:
+          begin
+            if Length(ARequest.BodyBytes) > 0 then
+              BodyStream := TBytesStream.Create(ARequest.BodyBytes)
+            else
+              BodyStream := TStringStream.Create(ARequest.Body, TEncoding.UTF8);
+            Response := Client.Patch(ARequest.Url, BodyStream, nil,
+              ARequest.Headers);
+          end;
+        dbhmDelete:
+          Response := Client.Delete(ARequest.Url, nil, ARequest.Headers);
+        dbhmHead:
+          Response := Client.Head(ARequest.Url);
+        dbhmOptions:
+          Response := Client.Options(ARequest.Url);
+      end;
+    except
+      on E: EDeepBaseNetTransportError do
+        raise;
+      on E: Exception do
+      begin
+        if Assigned(ARequest.CancelToken) and ARequest.CancelToken.IsCancelled then
+          raise EDeepBaseNetTransportCancelledError.Create('HTTP transport request cancelled');
+        LLowerMsg := LowerCase(E.Message);
+        if LLowerMsg.Contains('timed out') or LLowerMsg.Contains('timeout') or
+           LLowerMsg.Contains('12002') then
+          raise EDeepBaseNetTransportTimeoutError.Create(E.Message);
+        raise EDeepBaseNetTransportError.Create(E.Message);
+      end;
     end;
+
+    if Assigned(ARequest.CancelToken) and ARequest.CancelToken.IsCancelled then
+      raise EDeepBaseNetTransportCancelledError.Create('HTTP transport request cancelled');
 
     Result.StatusCode := Response.StatusCode;
     Result.StatusText := Response.StatusText;
@@ -313,6 +357,9 @@ var
   LStartTick: UInt64;
   LFirstTokenMs: Integer;
   LFirstChunkReceived: Boolean;
+  LEffectiveToken: ICancellationToken;
+  LTimeoutMs: Integer;
+  LMaxRedirects: Integer;
 begin
   // True incremental streaming: THTTPClient.Post returns once HTTP headers arrive;
   // the body is read line-by-line from IHTTPResponse.ContentStream via TStreamReader.
@@ -323,18 +370,42 @@ begin
   // SSE parsing — still correct, just not reducing TTFT.  A future transport
   // backed by raw sockets or WinHttpSetStatusCallback can achieve true TTFT.
 
+  Result := Default(TDeepBaseHttpTransportResponse);
   if ARequest.Url.Trim = '' then
     raise EDeepBaseNetTransportError.Create('HTTP transport URL is required');
+  if not ARequest.ValidateTlsCertificates then
+    raise EDeepBaseNetTransportError.Create(
+      'Disabling TLS certificate validation is forbidden by transport policy');
+
+  LEffectiveToken := ACancelToken;
+  if not Assigned(LEffectiveToken) then
+    LEffectiveToken := ARequest.CancelToken;
+
+  if Assigned(LEffectiveToken) and LEffectiveToken.IsCancelled then
+  begin
+    Result := TDeepBaseHttpTransportResponse.Create(0, '', 'HTTP transport request cancelled');
+    Exit;
+  end;
 
   LStartTick := TThread.GetTickCount64;
   LFirstTokenMs := 0;
   LFirstChunkReceived := False;
+  LTimeoutMs := ARequest.TimeoutMs;
+  if LTimeoutMs <= 0 then
+    LTimeoutMs := 30000;
+  LMaxRedirects := ARequest.MaxRedirects;
+  if LMaxRedirects < 0 then
+    LMaxRedirects := 0;
 
   BodyStream := nil;
   Client := THTTPClient.Create;
   try
-    Client.ConnectionTimeout := ARequest.TimeoutMs;
-    Client.ResponseTimeout := ARequest.TimeoutMs;
+    Client.ConnectionTimeout := LTimeoutMs;
+    Client.ResponseTimeout := LTimeoutMs;
+    Client.SendTimeout := LTimeoutMs;
+    Client.SecureProtocols := [THTTPSecureProtocol.TLS12, THTTPSecureProtocol.TLS13];
+    Client.HandleRedirects := ARequest.FollowRedirects;
+    Client.MaxRedirects := LMaxRedirects;
     if ARequest.ContentType <> '' then
       Client.ContentType := ARequest.ContentType;
     if ARequest.ProxyUrl <> '' then
@@ -366,7 +437,7 @@ begin
       Result.ContentLength := -1;
 
     // If cancelled or non-success, skip body parsing
-    if (Assigned(ACancelToken) and ACancelToken.IsCancelled) or
+    if (Assigned(LEffectiveToken) and LEffectiveToken.IsCancelled) or
        not Result.IsSuccess then
     begin
       if (Resp.ContentStream <> nil) and not Result.IsSuccess then
@@ -381,7 +452,12 @@ begin
             MemStream.Position := 0;
             MemStream.ReadBuffer(Result.BodyBytes[0], MemStream.Size);
           end;
-          Result.Body := TEncoding.UTF8.GetString(Result.BodyBytes);
+          try
+            Result.Body := TEncoding.UTF8.GetString(Result.BodyBytes);
+          except
+            on E: EEncodingError do
+              Result.Body := '';
+          end;
         finally
           MemStream.Free;
         end;
@@ -396,7 +472,7 @@ begin
       try
         while not Reader.EndOfStream do
         begin
-          if Assigned(ACancelToken) and ACancelToken.IsCancelled then
+          if Assigned(LEffectiveToken) and LEffectiveToken.IsCancelled then
             Break;
 
           LLine := Reader.ReadLine;
