@@ -1,4 +1,0 @@
-Embarcadero Delphi for Win64 compiler version 37.0
-Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
-D:\_Progs\02Business\DeepBase\.tmp\s20-r2\Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
-5580 lines, 0.53 seconds, 1694116 bytes code, 222612 bytes data.

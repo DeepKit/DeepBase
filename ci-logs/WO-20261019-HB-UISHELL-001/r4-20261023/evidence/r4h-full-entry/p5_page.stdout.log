@@ -1,3 +1,0 @@
-[PASS] P01 | removing active first page must show next page; active=b visible=True
-[PASS] P02 | removing an earlier page preserves stable active id; active=b B=True C=False
-TOTAL=2 FAIL=0

@@ -1,7 +1,0 @@
-﻿2026-11-07 12:40:59.625  === TestingStarts  total=5 active=5 ===
-2026-11-07 12:40:59.626  >> Fixture BEGIN  Test
-2026-11-07 12:40:59.626  >> Fixture BEGIN  DeepBase
-2026-11-07 12:40:59.626  >> Fixture BEGIN  Crypto
-2026-11-07 12:40:59.626  >> Fixture BEGIN  PBT
-2026-11-07 12:40:59.626  >> Fixture BEGIN  TCryptoPropertyTests
-2026-11-07 12:40:59.626  >> Test BEGIN      Test.DeepBase.Crypto.PBT.TCryptoPropertyTests.Property7_EncryptIsNonDeterministic

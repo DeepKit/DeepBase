@@ -1,7 +1,0 @@
-Win64 compiler not found: D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe
-At D:\_Progs\02Business\DeepBase\Scripts\build_packages_win64.ps1:74 char:5
-+     throw "Win64 compiler not found: $Dcc64Path"
-+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : OperationStopped: (Win64 compiler ...0\bin\dcc64.exe:String) [], RuntimeException
-    + FullyQualifiedErrorId : Win64 compiler not found: D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\dcc64.exe
- 

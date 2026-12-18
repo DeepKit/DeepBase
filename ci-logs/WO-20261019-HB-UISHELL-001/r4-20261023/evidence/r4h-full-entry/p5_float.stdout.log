@@ -1,3 +1,0 @@
-[PASS] F01 | distinct accepted scope tuples count=2 reused=False
-[PASS] F02 | rebinding must preserve an already pinned target; pinned=True count=1
-TOTAL=2 FAIL=0

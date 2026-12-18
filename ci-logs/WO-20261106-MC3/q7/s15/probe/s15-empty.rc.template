@@ -1,3 +1,0 @@
-/* S15: empty design-time resource for the command-line dcc64 build.
-   DeepPublisher.MainForm.pas declares {$R *.res} but the repository ships
-   neither a .dfm nor a generated .res; the IDE would generate this file. */

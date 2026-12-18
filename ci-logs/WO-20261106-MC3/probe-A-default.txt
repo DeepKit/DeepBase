@@ -1,8 +1,0 @@
-[dpr 1/1] DeepBaseRun/DeepBaseRun.dpr CONFIG=DeepBaseRun.dproj BUILD_EXIT=1 HINT=9 WARN=0
-  DeepBaseRun/DeepBaseRun.dpr 编译失败：DeepBaseRun.dpr(49) Fatal: F2039 Could not create output file 'DeepBaseRun.drf'
-编译门禁统计：DPR总数=1 成功=0 失败=1 被跳过=0 失败子路径=0
-编译门禁统计：DPK总数=0 成功=0 失败=0 被跳过=0 失败子路径=0
-编译门禁统计：判定面=1 已跟踪=111 清单来源=named .res生成=0 编译器=dcc64.exe 陈旧DCU清理=0
-编译门禁统计：编译噪声 Hint=9 Warning=0 按码=H2077=7,H2219=1,H2443=1
-编译门禁失败：1 个工程编译不过
-  DeepBaseRun/DeepBaseRun.dpr EXIT=1  DeepBaseRun.dpr(49) Fatal: F2039 Could not create output file 'DeepBaseRun.drf'

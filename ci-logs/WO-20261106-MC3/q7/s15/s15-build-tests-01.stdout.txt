@@ -1,4 +1,0 @@
-编译门禁失败(fail-closed)：git 索引里有、工作树里却没有的 .dpr 共 3 个：
-  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/build/w64test/W64Probe.dpr
-  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-gate/test-w64/W64Probe.dpr
-  ci-logs/WO-20261019-HB-UISHELL-001/r4-20261023/evidence/r4e-win64-retest-20261024/msbuild-recheck/W64Probe.dpr

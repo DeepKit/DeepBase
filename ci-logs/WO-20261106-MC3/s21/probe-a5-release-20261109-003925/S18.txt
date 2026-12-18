@@ -1,6 +1,0 @@
-﻿RESULT=FAIL
-ACTION=verify
-STATUS=Expired
-LEVEL=Free
-VALID_THRU=2026-12 鏈堟湯
-STORE=D:\_Progs\02Business\DeepBase\.tmp\s20-r2\.tmp\probe\run-20261109-003925\profile\AppData\Roaming\.DeepBase_keys.json

@@ -1,0 +1,208 @@
+schema: deepbase-v2/capabilities/v1
+description: Canonical R01 Single-Owner capability registry for DeepBase v2 clean-room refactor (W0 baseline).
+
+domains:
+  core:
+    owner_package: DeepBaseCore.dpk
+    secondary_package: DeepBaseServices.dpk
+    root_dirs:
+      - Core
+    canonical_units:
+      - Core/DeepBase.Types.pas
+      - Core/DeepBase.Interfaces.pas
+      - Core/DeepBase.Services.Interfaces.pas
+      - Core/DeepBase.Memory.pas
+      - Core/DeepBase.Configuration.pas
+      - Core/DeepBase.Logging.pas
+      - Core/DeepBase.DataBinding.pas
+      - Core/DeepBase.Serialization.pas
+    legacy_debt_units:
+      - Core/DeepBase.AIErrorHandler.pas
+      - Core/DeepBase.Export.pas
+      - Core/DeepBase.SplashScreen.pas
+      - Core/DeepBase.TestHelper.pas
+      - Core/DeepBase.UITest.FmxProbe.pas
+      - Core/DeepBase.VirtualScroll.pas
+    removal_wp: W2-W3
+    notes: Strip VCL/FMX/Data.DB leakage out of Core into UI/Persistence layers.
+
+  persistence:
+    owner_package: DeepBasePersistence.dpk
+    root_dirs:
+      - Persistence
+    canonical_units:
+      - Persistence/DeepBase.DB.Factory.pas
+      - Persistence/DeepBase.DB.ConnectionPool.pas
+      - Persistence/DeepBase.DB.DoQry.pas
+      - Persistence/DeepBase.ORM.pas
+      - Persistence/DeepBase.Persistence.Manager.FireDAC.pas
+    legacy_debt_units:
+      - doQry/doQryMain.pas
+      - doQry/uDoQry.pas
+      - doQry/uDoQryLegacy.pas
+    removal_wp: W2
+    notes: Consolidate legacy root doQry/* wrappers behind Persistence/DeepBase.DB.DoQry.pas.
+
+  transport:
+    owner_package: DeepBasePlatform.dpk
+    root_dirs:
+      - Features
+    canonical_units:
+      - Features/DeepBase.Net.pas
+      - Features/DeepBase.Net.Transport.pas
+      - Features/DeepBase.Net.Transport.ICS.pas
+      - Features/DeepBase.HttpServer.pas
+    legacy_debt_units:
+      - Core/DeepBase.Net.pas
+    removal_wp: W3
+    notes: Single transport abstraction without Core HTTP leakage.
+
+  llm:
+    owner_package: DeepBaseLLM.dpk
+    root_dirs:
+      - Core
+      - Features
+    canonical_units:
+      - Core/DeepBase.LLM.pas
+      - Core/DeepBase.LLM.Manager.pas
+      - Features/DeepBase.LLM.Client.pas
+      - Features/DeepBase.LLM.HTTP.pas
+      - Features/DeepBase.LLM.Service.pas
+    legacy_debt_units:
+      - DeepBaseIntentClarification.dpk
+    removal_wp: W4-W7
+    notes: Clarify LLM client boundaries and decouple optional IntentClarification.
+
+  ics:
+    owner_package: DeepBaseCore.dpk
+    root_dirs:
+      - Core
+      - VCL
+    canonical_units: []
+    reserved_target_units:
+      - Core/DeepBase.ICS.Contracts.pas
+      - Core/DeepBase.ICS.Baton.pas
+      - VCL/DeepBase.VCL.HB.IcsWidgets.pas
+      - VCL/DeepBase.VCL.HB.ReconcileBinder.pas
+    removal_wp: W4
+    notes: Reserved integration target for active DEEPBASE-ICS-HB-V1 workstream.
+
+  platform.desktop_input:
+    owner_package: DeepBasePlatform.dpk
+    root_dirs:
+      - Features
+    canonical_units:
+      - Features/DeepBase.UIA.Types.pas
+      - Features/DeepBase.UIA.Engine.pas
+      - Features/DeepBase.UIA.UnifiedActuator.pas
+      - Features/DeepBase.Desktop.Screen.Click.DPIMapper.pas
+      - Features/DeepBase.Desktop.Screen.Click.RegionLocator.pas
+      - Features/DeepBase.Desktop.Screen.Click.SmartExecutor.pas
+      - Features/DeepBase.ClipboardGuard.pas
+      - Features/DeepBase.WindowMonitor.pas
+    legacy_debt_units:
+      - Features/UIAutomationClient_TLB.pas
+    removal_wp: W5
+    notes: Isolate UIAutomation COM wrappers behind DesktopActor/Platform ports.
+
+  platform.privacy:
+    owner_package: DeepBaseCore.dpk
+    root_dirs:
+      - Core
+      - Features
+    canonical_units:
+      - Core/DeepBase.Security.pas
+      - Core/DeepBase.Security.DPAPI.pas
+      - Core/DeepBase.Security.SecretStore.pas
+      - Core/DeepBase.Crypto.AES.pas
+      - Core/DeepBase.Crypto.Ed25519.pas
+      - Core/DeepBase.Crypto.Hash.pas
+      - Core/DeepBase.Crypto.Random.pas
+      - Features/DeepBase.AntiTamper.pas
+    legacy_debt_units: []
+    removal_wp: W5
+    notes: Unify secret storage and crypto primitives under single canonical owners.
+
+  platform.ocr:
+    owner_package: DeepBaseDesktopActor.dpk
+    root_dirs:
+      - Features
+    canonical_units:
+      - Features/DeepBase.Desktop.Perception.OcrWinRt.pas
+      - Features/DeepBase.Desktop.Perception.Engine.pas
+      - Features/DeepBase.Desktop.Perception.ColorMatch.pas
+      - Features/DeepBase.Desktop.Perception.Types.pas
+    legacy_debt_units: []
+    removal_wp: W5
+    notes: Consolidate OCR and desktop perception pipeline.
+
+  speech:
+    owner_package: DeepBaseSpeechCore.dpk
+    secondary_packages:
+      - DeepBaseSpeechASR.dpk
+      - DeepBaseSpeechTTS.dpk
+      - DeepBaseSpeechVoice.dpk
+      - DeepBaseSpeechWake.dpk
+    root_dirs:
+      - Features
+    canonical_units:
+      - Features/DeepBase.Speech.Types.pas
+      - Features/DeepBase.Speech.Service.pas
+      - Features/DeepBase.Speech.Runtime.pas
+      - Features/DeepBase.Speech.ASR.SenseVoice.pas
+      - Features/DeepBase.Speech.Voiceprint.pas
+    legacy_debt_units: []
+    removal_wp: W6
+    notes: Keep ASR/TTS/Voice/Wake backends isolated under DeepBaseSpeech*.dpk.
+
+  automation.actor:
+    owner_package: DeepBaseDesktopActor.dpk
+    root_dirs:
+      - Features
+    canonical_units:
+      - Features/DeepBase.Desktop.Actor.Types.pas
+      - Features/DeepBase.Desktop.Actor.ProfileStore.pas
+      - Features/DeepBase.Desktop.Actor.Locators.pas
+      - Features/DeepBase.Desktop.Actor.Locator.WebDom.pas
+      - Features/DeepBase.Desktop.Actor.Engine.pas
+    legacy_debt_units: []
+    removal_wp: W5
+    notes: Zero-browser/zero-LLM desktop actor core; ProfileStore FireDAC debt tracked for W5.
+
+  automation.browser_cdp:
+    owner_package: DeepBaseBrowser.dpk
+    root_dirs:
+      - Features
+    canonical_units:
+      - Features/DeepBase.Browser.Types.pas
+      - Features/DeepBase.Browser.CDP.pas
+      - Features/DeepBase.Browser.Engine.WebView2.pas
+      - Features/DeepBase.Browser.AutomationAdapter.pas
+      - Features/DeepBase.Browser.PageDriver.pas
+      - Features/DeepBase.Browser.Service.pas
+      - Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas
+    purged_stub_units:
+      - Features/DeepBase.Browser.CDP.Adapter.pas
+      - Features/DeepBase.Browser.WebElement.pas
+      - Features/DeepBase.Browser.Session.pas
+      - Features/DeepBase.Browser.Recorder.pas
+    removal_wp: W1
+    notes: Fake browser stub units and orphan Recorder purged in W1; Browser -> DesktopActor one-way only.
+
+  ui.vcl.hb:
+    owner_package: DeepBaseVCL.dpk
+    root_dirs:
+      - VCL
+      - Core
+    canonical_units:
+      - VCL/DeepBase.VCL.HB.Theme.pas
+      - VCL/DeepBase.VCL.HB.SystemAppearance.pas
+      - VCL/DeepBase.VCL.HB.RenderInfra.pas
+      - VCL/DeepBase.VCL.HB.Controls.pas
+      - Core/DeepBase.HB.Core.pas
+      - Core/DeepBase.HB.Theme.Types.pas
+    legacy_debt_units:
+      - VCL/DeepBase.VCL.MVVMControls.pas
+      - VCL/DeepBase.VCL.DeepShell.MainForm.pas
+    removal_wp: W7
+    notes: Pure HB rendering infrastructure and Per-Monitor v2 DPI UI components.

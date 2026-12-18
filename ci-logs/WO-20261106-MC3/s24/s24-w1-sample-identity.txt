@@ -1,4 +1,0 @@
-RC_BEFORE=0f9474e913b622b0fcdaedab0f6b23a64a41c7319fa34abc5996b9960ef32851
-TREE_HEAD=7ecaec44ce78f5a02f2f11c815afd51b06eac44e
-CMD=node 09_工程脚本/build-gate/check_build.js --dpr Tools/UniPublisher/DeepPublisher.dpr --config release
-TMP/TEMP/TMPDIR=D:/Temp

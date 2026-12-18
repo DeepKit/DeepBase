@@ -1,5 +1,0 @@
-[PASS] U00 | UIA advertises read-only column
-[PASS] U01 | read-only UIA write must reject; HRESULT=80070005 actual=original
-[PASS] U02 | UIA must share validation; calls=1 actual=original
-[PASS] U03 | commit callback old/new must preserve transaction; old=before new=after
-TOTAL=4 FAIL=0

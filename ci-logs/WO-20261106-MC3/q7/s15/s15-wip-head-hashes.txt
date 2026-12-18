@@ -1,2 +1,0 @@
-7c1929e4977f50ae20eab7cb39b09d543598960d88475cd6e2011ab8c56418aa  HEAD:Tools/UniPublisher/Core/Publisher.Manifest.pas
-9be7fe0c9399390ce563e719294f4f5fb5b22bf2c7b65dd9c9107e24a61d95d8  HEAD:Tools/UniPublisher/Core/Publisher.Targets.pas

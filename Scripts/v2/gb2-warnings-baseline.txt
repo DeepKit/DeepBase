@@ -1,0 +1,2 @@
+# DeepBase v2 GB2 warnings baseline (Runtime profile targets 0 warnings)
+# Format: <relpath>:<line>|<Wcode>|<message>

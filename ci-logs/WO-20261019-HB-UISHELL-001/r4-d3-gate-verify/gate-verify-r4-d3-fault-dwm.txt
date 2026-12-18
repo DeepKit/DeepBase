@@ -1,2 +1,0 @@
-NOTE fault-dwm-20261026-000235-251dc360: TOTAL=235 FAIL=1 exit=1
-GATE-VERIFY fault-dwm-20261026-000235-251dc360 verdict=PASS failures=0

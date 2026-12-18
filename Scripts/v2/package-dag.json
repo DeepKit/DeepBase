@@ -1,0 +1,80 @@
+{
+  "schema": "odd-gate/package-dag/v1",
+  "description": "DeepBase v2 package DAG. W1 scopes DAG checks via scan_globs to already-clean units while W2-W7 progressively migrate Core/Features.",
+  "enforce_ownership": false,
+  "scan_globs": [
+    "Features/DeepBase.Desktop.Actor.Types.pas",
+    "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+    "Features/DeepBase.Desktop.Actor.Locators.pas",
+    "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
+    "Features/DeepBase.Desktop.Actor.Engine.pas",
+    "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas",
+    "Persistence/DeepBase.DB.DoQry.pas"
+  ],
+  "modules": {
+    "persistence": {
+      "globs": [
+        "Persistence/DeepBase.DB.DoQry.pas"
+      ],
+      "public_globs": [
+        "Persistence/DeepBase.DB.DoQry.pas"
+      ],
+      "allow_deps": [
+        "core"
+      ],
+      "forbid_imports": [
+        "Vcl.*",
+        "FMX.*",
+        "DeepBase.VCL.*",
+        "DeepBase.FMX.*",
+        "DeepBase.Browser*",
+        "DeepBase.LLM*",
+        "DeepBase.Desktop.Actor*"
+      ]
+    },
+    "automation.actor": {
+      "globs": [
+        "Features/DeepBase.Desktop.Actor.Types.pas",
+        "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+        "Features/DeepBase.Desktop.Actor.Locators.pas",
+        "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
+        "Features/DeepBase.Desktop.Actor.Engine.pas"
+      ],
+      "public_globs": [
+        "Features/DeepBase.Desktop.Actor.Types.pas",
+        "Features/DeepBase.Desktop.Actor.Locators.pas",
+        "Features/DeepBase.Desktop.Actor.Engine.pas"
+      ],
+      "allow_deps": [
+        "core",
+        "persistence",
+        "platform"
+      ],
+      "forbid_imports": [
+        "Vcl.Forms",
+        "FMX.*",
+        "DeepBase.VCL.*",
+        "DeepBase.FMX.*",
+        "DeepBase.Browser*",
+        "DeepBase.LLM*"
+      ]
+    },
+    "automation.browser_cdp": {
+      "globs": [
+        "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas"
+      ],
+      "public_globs": [
+        "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas"
+      ],
+      "allow_deps": [
+        "core",
+        "automation.actor"
+      ],
+      "forbid_imports": [
+        "Vcl.Forms",
+        "FMX.*",
+        "DeepBase.LLM*"
+      ]
+    }
+  }
+}

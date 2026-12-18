@@ -1,0 +1,16 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <PropertyGroup>
+        <DeepBaseV2Root Condition="'$(DeepBaseV2Root)'==''">$(MSBuildThisFileDirectory)..\..</DeepBaseV2Root>
+        <DeepBaseV2Platform Condition="'$(Platform)'==''">Win64</DeepBaseV2Platform>
+        <DeepBaseV2Config Condition="'$(Config)'==''">Debug</DeepBaseV2Config>
+        <DeepBaseV2OutDir>$(DeepBaseV2Root)\BuildOutput\dcc64-37.0\$(DeepBaseV2Platform)\$(DeepBaseV2Config)</DeepBaseV2OutDir>
+        <DeepBaseV2DcuDir>$(DeepBaseV2OutDir)\dcu64</DeepBaseV2DcuDir>
+        <DeepBaseV2BplDir>$(DeepBaseV2OutDir)\bpl64</DeepBaseV2BplDir>
+        <DeepBaseV2DcpDir>$(DeepBaseV2OutDir)\dcp64</DeepBaseV2DcpDir>
+        <DCC_DcuOutput>$(DeepBaseV2DcuDir)</DCC_DcuOutput>
+        <DCC_BplOutput>$(DeepBaseV2BplDir)</DCC_BplOutput>
+        <DCC_DcpOutput>$(DeepBaseV2DcpDir)</DCC_DcpOutput>
+        <DCC_UnitSearchPath>$(DeepBaseV2DcpDir);$(DeepBaseV2Root)\Core;$(DeepBaseV2Root)\Persistence;$(DeepBaseV2Root)\Features;$(DeepBaseV2Root)\Governance;$(DeepBaseV2Root)\VCL;$(DeepBaseV2Root)\FMX;$(DeepBaseV2Root)\ThirdParty;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+        <DCC_IncludePath>$(DeepBaseV2Root)\Core;$(DeepBaseV2Root)\Persistence;$(DeepBaseV2Root)\Features;$(DeepBaseV2Root)\Governance;$(DCC_IncludePath)</DCC_IncludePath>
+    </PropertyGroup>
+</Project>

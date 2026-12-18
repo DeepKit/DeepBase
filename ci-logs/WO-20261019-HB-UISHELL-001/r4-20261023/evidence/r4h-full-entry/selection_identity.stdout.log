@@ -1,5 +1,0 @@
-[PASS] S00 | both legal keys have distinct structural identities
-[PASS] S01 | distinct structural identities must have distinct keys; keyA=3:a|b1:c1:dv1 keyB=1:a3:b|c1:dv1
-[PASS] S02 | checking A must not check distinct B
-[PASS] S03 | two distinct checked objects retained; actual=2
-TOTAL=4 FAIL=0

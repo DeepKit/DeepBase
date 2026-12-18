@@ -7,7 +7,7 @@ param(
     [ValidateSet('Minimal', 'Runtime', 'All', 'LLM', 'Speech', 'Commerce', 'Updater')]
     [string]$Profile = 'Runtime',
 
-    # WO-20261212-030 GB2: 期望告警基线文件（默认 TestResults/_gb2-baseline/warnings.txt）。
+    # WO-20261212-030 GB2: 期望告警基线文件（默认 Scripts/v2/gb2-warnings-baseline.txt）。
     # 文件每行一条期望告警，格式 `相对路径:行号|W\d+|文本`（文本为编译器原文尾部）。
     # 编译完成后输出新增/消失差集；提供 -UpdateWarningsBaseline 时把本轮全集写为新基线。
     [string]$WarningsBaselinePath = '',
@@ -44,7 +44,7 @@ $RsVarsBat = Join-Path $BdsRoot 'bin\rsvars.bat'
 
 # WO-20261213-039 WP-A: GB2 子进程改用独立输出根（GB2_CHILD_OUTPUT_ROOT），
 # 避免子进程 -B 覆写刚生成的 .bpl 触发 F2039；pass2 警告集按父进程期望固定路径写回。
-$OutputRoot = if ($env:GB2_CHILD_OUTPUT_ROOT) { $env:GB2_CHILD_OUTPUT_ROOT } else { Join-Path $RepoRoot 'TestResults' }
+$OutputRoot = if ($env:GB2_CHILD_OUTPUT_ROOT) { $env:GB2_CHILD_OUTPUT_ROOT } else { Join-Path $RepoRoot 'BuildOutput\dcc64-37.0\Win64' }
 $DcuOutputPath = Join-Path $OutputRoot 'dcu64'
 $BplOutputPath = Join-Path $OutputRoot 'bpl64'
 $DcpOutputPath = Join-Path $OutputRoot 'dcp64'
@@ -56,7 +56,7 @@ foreach ($path in @($OutputRoot, $DcuOutputPath, $BplOutputPath, $DcpOutputPath)
 }
 
 if (-not $WarningsBaselinePath) {
-    $WarningsBaselinePath = Join-Path $RepoRoot 'TestResults\_gb2-baseline\warnings.txt'
+    $WarningsBaselinePath = Join-Path $RepoRoot 'Scripts\v2\gb2-warnings-baseline.txt'
 }
 
 # WO-20261212-030 GB2-2/-3: 告警期望集差集与可重复性自检辅助。
@@ -569,8 +569,8 @@ if ($VerifyDeterminism -and -not $env:GB2_CHILD_PASS) {
 }
 if ($env:GB2_CHILD_PASS) {
     # WO-20261213-039 WP-A（主仓 WIP 语义吸收）：pass2 固定写父进程期望位置
-    # （RepoRoot/TestResults），不随子进程独立输出根（GB2_CHILD_OUTPUT_ROOT）变化。
-    $pass2Path = Join-Path $RepoRoot 'TestResults\gb2-pass2-warnings.txt'
+    # （RepoRoot/BuildOutput/dcc64-37.0/Win64），不随子进程独立输出根（GB2_CHILD_OUTPUT_ROOT）变化。
+    $pass2Path = Join-Path $RepoRoot 'BuildOutput\dcc64-37.0\Win64\gb2-pass2-warnings.txt'
     $sortedPass2 = @($Global:Gb2ObservedWarnings | Sort-Object)
     [System.IO.File]::WriteAllLines($pass2Path, $sortedPass2, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ("[GB2-DETERMINISM] pass2 captured: {0} ({1} entries)" -f $pass2Path, $sortedPass2.Count)

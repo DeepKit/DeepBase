@@ -1,6 +1,0 @@
-NOTE datagrid: n=1000 total p50=31.2881 p95=33.9752 p99=63.4277 max=65.8828 mean=32.1736 <=16.7ms=0
-NOTE virtuallist: n=1000 total p50=31.2887 p95=61.1538 p99=64.3720 max=124.9147 mean=33.3444 <=16.7ms=0
-NOTE p5: n=1000 visible=1000 paints=999 p50=13.0170 p95=23.7442 p99=30.9042 max=45.2798 mean=14.2557
-FAIL p5: row 8 paint_count=0 - an instance that never painted
-FAIL p5: CSV paints_total 999 != probe paints_total 1000
-RECALC verdict=FAIL failures=2 runs=1

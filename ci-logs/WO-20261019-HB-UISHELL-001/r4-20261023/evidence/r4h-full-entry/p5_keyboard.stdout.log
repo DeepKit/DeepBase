@@ -1,3 +1,0 @@
-[PASS] K00 | normal editable cell opens edit session
-[PASS] K01 | native character input changes edited cell; actual=X
-TOTAL=2 FAIL=0

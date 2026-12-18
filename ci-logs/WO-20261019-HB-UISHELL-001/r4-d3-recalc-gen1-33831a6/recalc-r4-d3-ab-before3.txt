@@ -1,3 +1,0 @@
-NOTE datagrid: n=1000 total p50=31.2725 p95=35.2580 p99=63.7863 max=431.0677 mean=33.0188 <=16.7ms=0
-NOTE virtuallist: n=1000 total p50=31.3667 p95=62.4898 p99=64.4753 max=93.5844 mean=34.3454 <=16.7ms=0
-RECALC verdict=PASS failures=0 runs=1

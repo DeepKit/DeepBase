@@ -1,8 +1,0 @@
-[PASS] K40 | the grid is really visible on screen
-[PASS] K41 | StartEdit on the visible grid
-[PASS] K42 | the in-place edit control owns OS focus; focused=True osFocus=3540736/3540736
-[PASS] K43 | typed character appends at the real caret; buffer=ABCDEFQ
-[PASS] K44 | a composed character reaches the focused native buffer; buffer=ABCDEFQÖÐ
-[PASS] K45 | Enter closes the session and the editor no longer holds focus; focus=19337396 new=ABCDEFQÖÐ
-BASEDIR=D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out\r3-{A5C4A900-DC02-4D2D-852B-71BF734A78A6}
-TOTAL=6 FAIL=0

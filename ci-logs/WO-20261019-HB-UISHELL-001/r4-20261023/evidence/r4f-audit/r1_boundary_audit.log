@@ -1,7 +1,0 @@
-[PASS] N01 | pre-reset dirty queue cannot resurrect state; resurrected=False value=
-[PASS] N02 | CanExecute callback must run without router lock; readCompleted=True
-[PASS] N04 | application/user tuple must not alias file; unrelatedStoreLoaded=False
-[PASS] N05 | rejected replacement preserves original mapping; rejected=True originalDelivered=True
-[PASS] N03 | Reset lock timeout must preserve file owned by another process; lockReady=True stateExists=True
-[CHILD] exit=0
-TOTAL=5 FAIL=0

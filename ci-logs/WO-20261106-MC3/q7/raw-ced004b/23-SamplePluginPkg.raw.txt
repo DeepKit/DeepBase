@@ -1,3 +1,0 @@
-Embarcadero Delphi for Win64 compiler version 37.0
-Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
-284 lines, 0.30 seconds, 22636 bytes code, 1676 bytes data.

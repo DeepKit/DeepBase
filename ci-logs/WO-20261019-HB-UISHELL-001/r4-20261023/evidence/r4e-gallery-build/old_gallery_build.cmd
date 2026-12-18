@@ -1,1 +1,0 @@
-call "D:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && dcc64 -B -Q -U"Core;VCL;Persistence;DeepAxis;Features;include;.tmp\uia36;TestResults\dcp64" -I"include;VCL" -R"include;VCL" -E"D:\_Progs\02Business\DeepBase\ci-logs\WO-20261019-HB-UISHELL-001\r4-20261023\build\out" Tools\Gallery\hbtheme_gallery.dpr

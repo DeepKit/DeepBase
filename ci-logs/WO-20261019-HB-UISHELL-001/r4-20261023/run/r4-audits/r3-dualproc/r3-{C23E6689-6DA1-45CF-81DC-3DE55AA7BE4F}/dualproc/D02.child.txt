@@ -1,5 +1,0 @@
-﻿replay_status=Committed
-replay_reason=DEDUPED_1
-replay_revision=3
-fresh_status=Committed
-fresh_revision=4

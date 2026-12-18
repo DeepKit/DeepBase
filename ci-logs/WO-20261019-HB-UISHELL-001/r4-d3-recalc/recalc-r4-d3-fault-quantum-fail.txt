@@ -1,4 +1,0 @@
-NOTE datagrid: n=1000 total p50=31.2257 p95=36.6777 p99=59.5003 max=160.3891 mean=31.8787 <=16.7ms=0
-NOTE virtuallist: n=1000 total p50=31.2824 p95=36.0582 p99=63.5850 max=94.1133 mean=32.7530 <=16.7ms=0
-NOTE p5: n=1000 visible=1000 paints=1000 p50=20.1411 p95=35.2504 p99=61.6414 max=81.0274 mean=21.9269
-RECALC verdict=PASS failures=0 runs=1
