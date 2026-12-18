@@ -56,6 +56,8 @@
         <DCCReference Include="Governance\DeepBase.Governance.ActionExecutor.pas"/>
         <DCCReference Include="Governance\DeepBase.Governance.EvidenceRecorder.pas"/>
         <DCCReference Include="Governance\DeepBase.Governance.EvidenceStore.SQLite.pas"/>
+        <DCCReference Include="Governance\DeepBase.Governance.ReviewQueue.pas"/>
+        <DCCReference Include="Governance\DeepBase.Governance.ReviewQueue.SQLite.pas"/>
         <DCCReference Include="Governance\DeepBase.Governance.RouteStore.SQLite.pas"/>
         <DCCReference Include="Governance\DeepBase.Governance.ProjectionResolver.pas"/>
         <DCCReference Include="Governance\DeepBase.Governance.FeedbackResolver.pas"/>

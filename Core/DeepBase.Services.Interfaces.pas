@@ -44,7 +44,7 @@ type
   /// Service interface for hash operations
   /// </summary>
   IHashService = interface
-    ['{A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D}']
+    ['{5B5EECB9-0282-4D2E-9B6F-2652E3E823BC}']
 
     /// <summary>Hash bytes using specified algorithm</summary>
     function HashBytes(const Data: TBytes; Algorithm: THashAlgorithm): TBytes;
@@ -89,7 +89,7 @@ type
   /// Service interface for encoding/decoding operations
   /// </summary>
   IEncodingService = interface
-    ['{B2C3D4E5-F6A7-5B6C-9D0E-1F2A3B4C5D6E}']
+    ['{F769F4E2-6D6B-4E44-A6B9-840B0809A0F8}']
 
     // Base64
     function Base64Encode(const Data: TBytes): string; overload;
@@ -131,7 +131,7 @@ type
   /// Service interface for password operations
   /// </summary>
   IPasswordService = interface
-    ['{C3D4E5F6-A7B8-6C7D-0E1F-2A3B4C5D6E7F}']
+    ['{8E40F0F5-A5B4-4D30-97ED-5F27A386AEFE}']
 
     /// <summary>Hash password with salt</summary>
     function HashPassword(const Password: string): string; overload;
@@ -161,7 +161,7 @@ type
   /// Service interface for random number generation
   /// </summary>
   IRandomService = interface
-    ['{D4E5F6A7-B8C9-7D8E-1F2A-3B4C5D6E7F8A}']
+    ['{FF0E4109-AF26-4E3C-9F67-C470A8E82672}']
 
     /// <summary>Generate random bytes</summary>
     function RandomBytes(Length: Integer): TBytes;
@@ -196,7 +196,7 @@ type
   /// Service interface for symmetric encryption
   /// </summary>
   ICryptoService = interface
-    ['{E5F6A7B8-C9D0-8E9F-2A3B-4C5D6E7F8A9B}']
+    ['{188F0D9A-2581-4E7B-9834-AAD4CE7144C6}']
 
     /// <summary>Encrypt string with key</summary>
     function Encrypt(const Data, Key: string): string;

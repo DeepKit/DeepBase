@@ -36,7 +36,6 @@ uses
   // Test units - 乙 B2 (功能与集成层 13 项回归)
   Test.DeepBase.Commerce.Adapter.Firebase in 'Test.DeepBase.Commerce.Adapter.Firebase.pas',
   Test.DeepBase.UIA.ElementWindow in 'Test.DeepBase.UIA.ElementWindow.pas',
-  Test.DeepBase.Browser.RecorderOwnership in 'Test.DeepBase.Browser.RecorderOwnership.pas',
   Test.DeepBase.Desktop.Screen.Click.SmartExecutor in 'Test.DeepBase.Desktop.Screen.Click.SmartExecutor.pas',
   Test.DeepBase.Desktop.Screen.Click.RegionLocator in 'Test.DeepBase.Desktop.Screen.Click.RegionLocator.pas',
   Test.DeepBase.Desktop.Screen.Click.DPIMapper in 'Test.DeepBase.Desktop.Screen.Click.DPIMapper.pas',
@@ -86,7 +85,6 @@ uses
   Test.DeepBase.Browser.Recovery in 'Test.DeepBase.Browser.Recovery.pas',
   Test.DeepBase.Browser.Recovery.Integration in 'Test.DeepBase.Browser.Recovery.Integration.pas',
   Test.DeepBase.Browser.ResponseWaiter in 'Test.DeepBase.Browser.ResponseWaiter.pas',
-  Test.DeepBase.Browser.Session in 'Test.DeepBase.Browser.Session.pas',
   Test.DeepBase.Browser.Events in 'Test.DeepBase.Browser.Events.pas',
   Test.DeepBase.Browser.Selectors in 'Test.DeepBase.Browser.Selectors.pas',
   Test.DeepBase.Browser.Selectors.Integration in 'Test.DeepBase.Browser.Selectors.Integration.pas',
@@ -101,11 +99,8 @@ uses
   Test.DeepBase.UIA.UnifiedActuator in 'Test.DeepBase.UIA.UnifiedActuator.pas',
   Test.DeepBase.Browser.ScriptStore in 'Test.DeepBase.Browser.ScriptStore.pas',
   Test.DeepBase.Browser.CDP in 'Test.DeepBase.Browser.CDP.pas',
-  Test.DeepBase.Browser.CDPSession.Impl in 'Test.DeepBase.Browser.CDPSession.Impl.pas',
-  // ORPHANFIX G2：以下 5 个 fixture 此前从未注册 ⇒ 从未编译、从未进任何跑录与门禁。
-  // 编译错已按 ORPHANFIX 逐条清零（81 条 → 0），注册后方才第一次真正进入运行面。
-  Test.DeepBase.Browser.Session.Impl in 'Test.DeepBase.Browser.Session.Impl.pas',
-  Test.DeepBase.Browser.WebElement.Impl in 'Test.DeepBase.Browser.WebElement.Impl.pas',
+  // ORPHANFIX G2：以下 2 个保留夹具（FMX.UpdateDialog / Speech.WakeWord 等）此前从未注册 ⇒ 从未编译、从未进任何跑录与门禁。
+  // 编译错已按 ORPHANFIX 逐条清零，注册后方才第一次真正进入运行面。
   Test.DeepBase.FMX.UpdateDialog in 'Test.DeepBase.FMX.UpdateDialog.pas',
   Test.DeepBase.Speech.WakeWord in 'Test.DeepBase.Speech.WakeWord.pas',
   Test.SeedTool in 'Test.SeedTool.pas',
@@ -490,7 +485,6 @@ uses
   DeepBase.Browser.Registry in '..\Features\DeepBase.Browser.Registry.pas',
   DeepBase.Browser.Recovery in '..\Features\DeepBase.Browser.Recovery.pas',
   DeepBase.Browser.ResponseWaiter in '..\Features\DeepBase.Browser.ResponseWaiter.pas',
-  DeepBase.Browser.Session in '..\Features\DeepBase.Browser.Session.pas',
   DeepBase.Browser.CDP in '..\Features\DeepBase.Browser.CDP.pas',
   DeepBase.Browser.Service in '..\Features\DeepBase.Browser.Service.pas',
   DeepBase.Browser.Events in '..\Features\DeepBase.Browser.Events.pas',

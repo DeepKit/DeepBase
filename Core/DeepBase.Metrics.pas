@@ -39,7 +39,7 @@ type
 
   /// <summary>Base metric interface</summary>
   IMetric = interface
-    ['{B1C2D3E4-5678-9ABC-DEF0-123456789ABC}']
+    ['{239F0082-8129-4CA1-A4E1-D013FACAD666}']
     function GetName: string;
     function GetDescription: string;
     function GetMetricType: TMetricType;

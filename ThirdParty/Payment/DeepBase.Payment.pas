@@ -212,7 +212,7 @@ type
 
   /// <summary>Unified payment client interface</summary>
   IPaymentClient = interface
-    ['{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}']
+    ['{F5EE83D3-D507-4096-A56E-4F5376712D36}']
     function GetProvider: TPaymentProvider;
 
     // Order operations

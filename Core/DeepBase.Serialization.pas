@@ -129,8 +129,8 @@ type
   SerializableAttribute = class(TCustomAttribute);
 
   /// <summary>Custom value converter interface</summary>
-  IValueConverter = interface
-    ['{A1B2C3D4-5678-9ABC-DEF0-123456789ABC}']
+  ISerializerValueConverter = interface
+    ['{CE90DD68-1AA6-477E-90FF-42049E2D7FCE}']
     function CanConvert(ATypeInfo: PTypeInfo): Boolean;
     function Serialize(const AValue: TValue; AContext: TSerializationContext): TValue;
     function Deserialize(const AValue: TValue; ATargetType: PTypeInfo; AContext: TSerializationContext): TValue;
@@ -157,7 +157,7 @@ type
   private
     FFormat: TSerializationFormat;
     FOptions: TSerializationOptions;
-    FConverters: TList<IValueConverter>;
+    FConverters: TList<ISerializerValueConverter>;
     FTypeRegistry: TTypeRegistry;
     FVisited: TList<Pointer>;
     FDepth: Integer;
@@ -178,8 +178,8 @@ type
     function IsClassAllowed(const AClassName: string; const AAllowedClasses: TArray<string>): Boolean;
     function GetAllowedClasses: TArray<string>;
     
-    function FindConverter(ATypeInfo: PTypeInfo): IValueConverter;
-    procedure AddConverter(AConverter: IValueConverter);
+    function FindConverter(ATypeInfo: PTypeInfo): ISerializerValueConverter;
+    procedure AddConverter(AConverter: ISerializerValueConverter);
     
     property Format: TSerializationFormat read FFormat;
     property Options: TSerializationOptions read FOptions;
@@ -189,7 +189,7 @@ type
 
   /// <summary>Serializer interface (non-generic methods only)</summary>
   ISerializer = interface
-    ['{B1C2D3E4-5678-9ABC-DEF0-123456789ABC}']
+    ['{723B7DC2-2500-4BA7-9382-B5B05B3CF67A}']
     function Serialize(AObject: TObject): string;
     function SerializeToStream(AObject: TObject; AStream: TStream): Boolean;
     
@@ -207,7 +207,7 @@ type
     FFormat: TSerializationFormat;
     FOptions: TSerializationOptions;
     FTypeRegistry: TTypeRegistry;
-    FConverters: TList<IValueConverter>;
+    FConverters: TList<ISerializerValueConverter>;
     FRttiContext: TRttiContext;
     
     function CreateContext: TSerializationContext;
@@ -230,7 +230,7 @@ type
     function DeserializeFromStream(AStream: TStream; AClass: TClass): TObject; overload;
     
     procedure RegisterType(AClass: TClass; const ATypeName: string = '');
-    procedure AddConverter(AConverter: IValueConverter);
+    procedure AddConverter(AConverter: ISerializerValueConverter);
     
     function GetOptions: TSerializationOptions;
     procedure SetOptions(const AOptions: TSerializationOptions);
@@ -305,7 +305,7 @@ type
   end;
 
   /// <summary>Date/Time converter</summary>
-  TDateTimeConverter = class(TInterfacedObject, IValueConverter)
+  TDateTimeConverter = class(TInterfacedObject, ISerializerValueConverter)
   private
     FFormat: string;
   public
@@ -316,7 +316,7 @@ type
   end;
 
   /// <summary>Enum converter</summary>
-  TEnumConverter = class(TInterfacedObject, IValueConverter)
+  TEnumConverter = class(TInterfacedObject, ISerializerValueConverter)
   public
     function CanConvert(ATypeInfo: PTypeInfo): Boolean;
     function Serialize(const AValue: TValue; AContext: TSerializationContext): TValue;
@@ -375,7 +375,7 @@ type
   private
     FFormat: TSerializationFormat;
     FOptions: TSerializationOptions;
-    FConverters: TList<IValueConverter>;
+    FConverters: TList<ISerializerValueConverter>;
     FTypes: TList<TPair<TClass, string>>;
   public
     constructor Create(AFormat: TSerializationFormat);
@@ -389,7 +389,7 @@ type
     function WithDateFormat(const AFormat: string): TSerializerBuilder;
     function WithEnumAsString(AEnabled: Boolean = True): TSerializerBuilder;
     function WithMaxDepth(ADepth: Integer): TSerializerBuilder;
-    function WithConverter(AConverter: IValueConverter): TSerializerBuilder;
+    function WithConverter(AConverter: ISerializerValueConverter): TSerializerBuilder;
     function WithType(AClass: TClass; const ATypeName: string = ''): TSerializerBuilder;
     
     function Build: ISerializer;
@@ -686,7 +686,7 @@ begin
   inherited Create;
   FFormat := AFormat;
   FOptions := AOptions;
-  FConverters := TList<IValueConverter>.Create;
+  FConverters := TList<ISerializerValueConverter>.Create;
   FTypeRegistry := TTypeRegistry.Create;
   FVisited := TList<Pointer>.Create;
   FDepth := 0;
@@ -761,7 +761,7 @@ begin
   Result := FVisited.Contains(Pointer(AObj));
 end;
 
-function TSerializationContext.FindConverter(ATypeInfo: PTypeInfo): IValueConverter;
+function TSerializationContext.FindConverter(ATypeInfo: PTypeInfo): ISerializerValueConverter;
 begin
   Result := nil;
   for var LConv in FConverters do
@@ -771,7 +771,7 @@ begin
   end;
 end;
 
-procedure TSerializationContext.AddConverter(AConverter: IValueConverter);
+procedure TSerializationContext.AddConverter(AConverter: ISerializerValueConverter);
 begin
   FConverters.Add(AConverter);
 end;
@@ -827,7 +827,7 @@ begin
   FFormat := AFormat;
   FOptions := TSerializationOptions.Default;
   FTypeRegistry := TTypeRegistry.Create;
-  FConverters := TList<IValueConverter>.Create;
+  FConverters := TList<ISerializerValueConverter>.Create;
   FRttiContext := TRttiContext.Create;
   
   // Add default converters
@@ -957,7 +957,7 @@ begin
   FTypeRegistry.Register(AClass, ATypeName);
 end;
 
-procedure TBaseSerializer.AddConverter(AConverter: IValueConverter);
+procedure TBaseSerializer.AddConverter(AConverter: ISerializerValueConverter);
 begin
   FConverters.Insert(0, AConverter);  // Custom converters have priority
 end;
@@ -1027,7 +1027,7 @@ end;
 
 function TJsonSerializer.ValueToJson(const AValue: TValue; AContext: TSerializationContext): TJSONValue;
 var
-  LConverter: IValueConverter;
+  LConverter: ISerializerValueConverter;
   LConverted: TValue;
 begin
   if AValue.IsEmpty then
@@ -1208,7 +1208,7 @@ end;
 
 function TJsonSerializer.JsonToValue(AJson: TJSONValue; ATypeInfo: PTypeInfo; AContext: TSerializationContext): TValue;
 var
-  LConverter: IValueConverter;
+  LConverter: ISerializerValueConverter;
   LDT: TDateTime;
   LOrdinal: Integer;
 begin
@@ -1664,7 +1664,7 @@ function TXmlSerializer.DoDeserialize(const AData: string; AClass: TClass; ACont
 
   procedure ParseElementToValue(const AText: string; ATypeInfo: PTypeInfo; out AValue: TValue);
   var
-    LConverter: IValueConverter;
+    LConverter: ISerializerValueConverter;
     LStr: string;
     LDT: TDateTime;
     LOrdinal: Integer;
@@ -2405,7 +2405,7 @@ begin
   inherited Create;
   FFormat := AFormat;
   FOptions := TSerializationOptions.Default;
-  FConverters := TList<IValueConverter>.Create;
+  FConverters := TList<ISerializerValueConverter>.Create;
   FTypes := TList<TPair<TClass, string>>.Create;
 end;
 
@@ -2464,7 +2464,7 @@ begin
   Result := Self;
 end;
 
-function TSerializerBuilder.WithConverter(AConverter: IValueConverter): TSerializerBuilder;
+function TSerializerBuilder.WithConverter(AConverter: ISerializerValueConverter): TSerializerBuilder;
 begin
   FConverters.Add(AConverter);
   Result := Self;

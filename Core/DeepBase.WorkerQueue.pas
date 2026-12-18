@@ -284,7 +284,7 @@ type
 
   /// <summary>Job storage interface</summary>
   IJobStorage = interface
-    ['{A1B2C3D4-5678-9ABC-DEF0-123456789ABC}']
+    ['{1E86A651-FC64-4564-894D-DC32BF31A9B3}']
     procedure SaveJob(const AJob: TJob);
     procedure DeleteJob(const AJobId: TJobId);
     function LoadJob(const AJobId: TJobId): TJob;

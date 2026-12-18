@@ -32,7 +32,7 @@ type
   TDetectedElementArray = TArray<TDetectedElement>;
 
   IVisionProvider = interface
-    ['{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}']
+    ['{768A3B3E-08AC-4211-8661-71B97940B9BC}']
     function DetectElements(
       const AScreenshot: TBytes): TDetectedElementArray;
     function FindElement(const ADescription: string;

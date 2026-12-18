@@ -57,7 +57,7 @@ type
   /// real network calls.
   /// </summary>
   ITimeGuardHttpTransport = interface
-    ['{B2C3D4E5-F6A7-8901-BCDE-F12345678901}']
+    ['{0A7110FE-8737-42E8-B840-262876EF19B5}']
     /// <summary>
     /// Send a HEAD or GET request and return the server's Date header as TDateTime.
     /// Returns 0 if the request fails or Date header is missing.
@@ -89,7 +89,7 @@ type
   /// when the caller injects no store.
   /// </summary>
   ITimeGuardSecretStore = interface
-    ['{C3D4E5F6-A7B8-9012-CDEF-123456789012}']
+    ['{C98E989B-B71E-441D-AD02-CD166A5104A7}']
     procedure SaveSecret(const AKey, AValue: string);
     function LoadSecret(const AKey: string): string;
   end;

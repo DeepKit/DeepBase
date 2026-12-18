@@ -121,7 +121,6 @@
         <DCCReference Include="Features\DeepBase.Browser.Registry.pas"/>
         <DCCReference Include="Features\DeepBase.Browser.Recovery.pas"/>
         <DCCReference Include="Features\DeepBase.Browser.ResponseWaiter.pas"/>
-        <DCCReference Include="Features\DeepBase.Browser.Session.pas"/>
         <DCCReference Include="Features\DeepBase.Browser.CDP.pas"/>
         <DCCReference Include="Features\DeepBase.Browser.Service.pas"/>
         <DCCReference Include="Features\DeepBase.Browser.Events.pas"/>

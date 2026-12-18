@@ -46,6 +46,8 @@ contains
   DeepBase.Governance.ActionExecutor in 'Governance\DeepBase.Governance.ActionExecutor.pas',
   DeepBase.Governance.EvidenceRecorder in 'Governance\DeepBase.Governance.EvidenceRecorder.pas',
   DeepBase.Governance.EvidenceStore.SQLite in 'Governance\DeepBase.Governance.EvidenceStore.SQLite.pas',
+  DeepBase.Governance.ReviewQueue in 'Governance\DeepBase.Governance.ReviewQueue.pas',
+  DeepBase.Governance.ReviewQueue.SQLite in 'Governance\DeepBase.Governance.ReviewQueue.SQLite.pas',
   DeepBase.Governance.RouteStore.SQLite in 'Governance\DeepBase.Governance.RouteStore.SQLite.pas',
   DeepBase.Governance.ProjectionResolver in 'Governance\DeepBase.Governance.ProjectionResolver.pas',
   DeepBase.Governance.FeedbackResolver in 'Governance\DeepBase.Governance.FeedbackResolver.pas',

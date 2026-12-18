@@ -137,7 +137,7 @@ type
 
   /// <summary>Log backend interface</summary>
   ILogBackend = interface
-    ['{A1B2C3D4-5678-9ABC-DEF0-111111111111}']
+    ['{1C99CB6B-0567-4289-AAE9-E9AFA5BDDE42}']
     function GetName: string;
     function GetBackendType: TLogBackendType;
     function GetState: TBackendState;

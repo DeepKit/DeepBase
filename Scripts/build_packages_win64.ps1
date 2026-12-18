@@ -128,7 +128,7 @@ Get-ChildItem -Path $RepoRoot -Filter *.dcp -File -ErrorAction SilentlyContinue 
     Remove-Item -Force -ErrorAction SilentlyContinue
 
 # Keep source tree clean from stale DCU artifacts before package builds.
-$AllSourceRoots = @('Core', 'Persistence', 'Features', 'Tests', 'VCL', 'FMX', 'ThirdParty', 'Tools')
+$AllSourceRoots = @('Core', 'Persistence', 'Features', 'Governance', 'DeepAxis', 'Tests', 'VCL', 'FMX', 'ThirdParty', 'Tools')
 
 foreach ($root in $AllSourceRoots) {
     $rootPath = Join-Path $RepoRoot $root
@@ -172,6 +172,7 @@ $RuntimePackages = @(
     'DeepBaseCommerce.dpk',
     'DeepBaseSpeechCore.dpk',
     'DeepBasePersistence.dpk',
+    'DeepBaseGovernance.dpk',
     'DeepBasePlatform.dpk',
     'DeepBaseDataPlatform.dpk',
     'DeepBaseLLM.dpk',
@@ -198,6 +199,7 @@ $LLMPackages = @(
     'DeepBaseCommerce.dpk',
     'DeepBaseSpeechCore.dpk',
     'DeepBasePersistence.dpk',
+    'DeepBaseGovernance.dpk',
     'DeepBasePlatform.dpk',
     'DeepBaseLLM.dpk'
 )
@@ -231,6 +233,7 @@ $UpdaterPackages = @(
     'DeepBaseCommerce.dpk',
     'DeepBaseSpeechCore.dpk',
     'DeepBasePersistence.dpk',
+    'DeepBaseGovernance.dpk',
     'DeepBasePlatform.dpk',
     'DeepBaseDataPlatform.dpk',
     'DeepBaseLLM.dpk',
@@ -277,7 +280,7 @@ function Invoke-PackageCompile {
     Write-Host "[BUILD] $pkgLeaf START (Target BPL: $pkgBaseName.bpl, DCP: $pkgBaseName.dcp)"
 
     $buildFlag = if ($BuildAll) { '-B' } else { '-M' }
-    $cmd = "call ""$RsVarsBat"" && ""$Dcc64Path"" $buildFlag -Q -U""$SourceSearchPath"" -I""$SourceSearchPath"" -N0""$DcuOutputPath"" -LE""$BplOutputPath"" -LN""$DcpOutputPath"" ""$PackagePath"""
+    $cmd = "call ""$RsVarsBat"" && ""$Dcc64Path"" $buildFlag -Q -U""$DcpOutputPath;$SourceSearchPath"" -I""$SourceSearchPath"" -N0""$DcuOutputPath"" -LE""$BplOutputPath"" -LN""$DcpOutputPath"" ""$PackagePath"""
 
     # WO-20261213-039 WP-A（主仓 WIP 语义吸收）：预删既有 BPL/DCP + F2039 同包重试一次。
     # 实测 dcc64 -B 覆写本包或其依赖包的 .bpl/.dcp 时，杀软对刚生成的产物瞬时扫描占用
@@ -386,6 +389,8 @@ Write-Host "Repo: $RepoRoot"
 Write-Host "DCU output: $DcuOutputPath"
 Write-Host ""
 
+Push-Location $RepoRoot
+try {
 switch ($Profile) {
     'Minimal' {
         foreach ($package in $MinimalPackages) {
@@ -434,6 +439,9 @@ switch ($Profile) {
             Invoke-PackageCompile -PackagePath (Join-Path $RepoRoot $package) -BuildAll
         }
     }
+}
+} finally {
+    Pop-Location
 }
 
 if (-not $SkipDcuSourceCheck) {

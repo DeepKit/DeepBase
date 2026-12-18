@@ -226,7 +226,6 @@
     <DCCReference Include="Test.DeepBase.AuthorizationUpsertDialect.pas" />
     <DCCReference Include="Test.DeepBase.Commerce.Adapter.Firebase.pas" />
     <DCCReference Include="Test.DeepBase.UIA.ElementWindow.pas" />
-    <DCCReference Include="Test.DeepBase.Browser.RecorderOwnership.pas" />
     <DCCReference Include="Test.DeepBase.Desktop.Screen.Click.SmartExecutor.pas" />
     <DCCReference Include="Test.DeepBase.Desktop.Screen.Click.RegionLocator.pas" />
     <DCCReference Include="Test.DeepBase.Desktop.Screen.Click.DPIMapper.pas" />
@@ -265,7 +264,6 @@
     <DCCReference Include="Test.DeepBase.Browser.Recovery.pas" />
     <DCCReference Include="Test.DeepBase.Browser.Recovery.Integration.pas" />
     <DCCReference Include="Test.DeepBase.Browser.ResponseWaiter.pas" />
-    <DCCReference Include="Test.DeepBase.Browser.Session.pas" />
     <DCCReference Include="Test.DeepBase.Browser.Events.pas" />
     <DCCReference Include="Test.DeepBase.Browser.Selectors.pas" />
     <DCCReference Include="Test.DeepBase.Browser.Selectors.Integration.pas" />
@@ -280,9 +278,6 @@
     <DCCReference Include="Test.DeepBase.UIA.UnifiedActuator.pas" />
     <DCCReference Include="Test.DeepBase.Browser.ScriptStore.pas" />
     <DCCReference Include="Test.DeepBase.Browser.CDP.pas" />
-    <DCCReference Include="Test.DeepBase.Browser.CDPSession.Impl.pas" />
-    <DCCReference Include="Test.DeepBase.Browser.Session.Impl.pas" />
-    <DCCReference Include="Test.DeepBase.Browser.WebElement.Impl.pas" />
     <DCCReference Include="Test.DeepBase.FMX.UpdateDialog.pas" />
     <DCCReference Include="Test.DeepBase.Speech.WakeWord.pas" />
     <DCCReference Include="Test.SeedTool.pas" />
@@ -515,7 +510,6 @@
     <DCCReference Include="..\Features\DeepBase.Browser.Registry.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.Recovery.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.ResponseWaiter.pas" />
-    <DCCReference Include="..\Features\DeepBase.Browser.Session.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.CDP.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.Service.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.Events.pas" />

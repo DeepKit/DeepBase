@@ -1,4 +1,4 @@
-// AI-GENERATED
+﻿// AI-GENERATED
 // DeepBase.Governance.ObserveGateResolver.pas
 // IGateResolver decorator that implements observe/enforce mode switching.
 //   - observe mode: non-open inner resolutions are logged as blocked evidence

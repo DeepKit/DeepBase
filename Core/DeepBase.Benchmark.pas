@@ -233,12 +233,13 @@ type
   /// <summary>
   /// Automatic timing scope - logs elapsed time on scope exit
   /// </summary>
-  IScopedTimer = interface
+  IBenchmarkScopedTimer = interface
+    ['{4FAE4A12-6999-4485-A253-A6E360DAD6DD}']
     function ElapsedMs: Double;
     function ElapsedUs: Double;
   end;
   
-  TScopedTimer = class(TInterfacedObject, IScopedTimer)
+  TScopedTimer = class(TInterfacedObject, IBenchmarkScopedTimer)
   private
     FName: string;
     FStopwatch: THiResStopwatch;
@@ -251,7 +252,7 @@ type
   end;
 
 /// <summary>Create a scoped timer that logs on destruction</summary>
-function TimeScope(const Name: string; Callback: TProc<string, Double> = nil): IScopedTimer;
+function TimeScope(const Name: string; Callback: TProc<string, Double> = nil): IBenchmarkScopedTimer;
 
 /// <summary>Measure single execution time in milliseconds</summary>
 function MeasureTime(const Proc: TBenchmarkProc): Double;
@@ -1004,7 +1005,7 @@ end;
 // Helper Functions
 // ============================================================================
 
-function TimeScope(const Name: string; Callback: TProc<string, Double>): IScopedTimer;
+function TimeScope(const Name: string; Callback: TProc<string, Double>): IBenchmarkScopedTimer;
 begin
   Result := TScopedTimer.Create(Name, Callback);
 end;
