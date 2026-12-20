@@ -17,6 +17,7 @@
     - Dedicated message-only window + unique ReplyCopyDataMessage per request.
     - Single total deadline shared across SendMessageTimeoutW and reply wait.
     - ApplyEverythingFileFilter matches DeepLaunch @ 62de6fc1 'file:' semantics.
+    - Note: synchronous up to TimeoutMs; avoid calling on interactive UI threads.
   ============================================================================ }
 
 interface
@@ -432,6 +433,10 @@ begin
     LCtx.SkipFolders := SkipFolders;
     LCtx.MaxResults := MaxResults;
     SetWindowLongPtrW(LReplyHwnd, GWLP_USERDATA, LONG_PTR(@LCtx));
+    // Refresh the calling thread's Win32 message queue timestamp (timeLastRead)
+    // so Everything.exe's reply SendMessageTimeoutW(..., SMTO_ABORTIFHUNG) never
+    // treats a console/worker thread idle for >5s as hung.
+    PeekMessageW(LMsg, LReplyHwnd, 0, 0, PM_NOREMOVE);
 
     SetLength(LQueryBytes, Integer(LPayloadBytes));
     FillChar(LQueryBytes[0], Length(LQueryBytes), 0);

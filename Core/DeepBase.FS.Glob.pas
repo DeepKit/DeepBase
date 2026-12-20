@@ -201,7 +201,9 @@ var
   LMatched: Boolean;
   LFirst: Boolean;
   LCur: Char;
-  LEnd: Char;
+  LRawStart: Char;
+  LRawEnd: Char;
+  LUpTgt: Char;
   LTgt: Char;
 begin
   Result := False;
@@ -225,16 +227,24 @@ begin
       Exit(LMatched xor LNegate);
     end;
     LFirst := False;
-    LCur := FoldChar(APat[I], AIgnoreCase);
     if (I + 2 <= Length(APat)) and (APat[I + 1] = '-') and (APat[I + 2] <> ']') then
     begin
-      LEnd := FoldChar(APat[I + 2], AIgnoreCase);
-      if (Ord(LTgt) >= Ord(LCur)) and (Ord(LTgt) <= Ord(LEnd)) then
-        LMatched := True;
+      LRawStart := APat[I];
+      LRawEnd := APat[I + 2];
+      if (Ord(ATarget) >= Ord(LRawStart)) and (Ord(ATarget) <= Ord(LRawEnd)) then
+        LMatched := True
+      else if AIgnoreCase then
+      begin
+        LUpTgt := UpCase(ATarget);
+        if ((Ord(LTgt) >= Ord(LRawStart)) and (Ord(LTgt) <= Ord(LRawEnd))) or
+           ((Ord(LUpTgt) >= Ord(LRawStart)) and (Ord(LUpTgt) <= Ord(LRawEnd))) then
+          LMatched := True;
+      end;
       Inc(I, 3);
     end
     else
     begin
+      LCur := FoldChar(APat[I], AIgnoreCase);
       if LTgt = LCur then
         LMatched := True;
       Inc(I);
@@ -387,14 +397,7 @@ begin
     Exit(False);
   end;
 
-  LInClass := False;
-  LClassLen := 0;
-  LFirstInClass := False;
-  LColonCount := 0;
-  LColonPos := 0;
-
-  I := 1;
-  while I <= Length(S) do
+  for I := 1 to Length(S) do
   begin
     Ch := S[I];
     if (Ch = '<') or (Ch = '>') or (Ch = '"') or (Ch = '|') or
@@ -403,7 +406,25 @@ begin
       ErrorText := Format('Illegal character (code %d) in glob pattern', [Ord(Ch)]);
       Exit(False);
     end;
+  end;
 
+  LNorm := NormalizeRaw(S);
+  if LNorm = '' then
+  begin
+    ErrorText := 'Glob pattern cannot be empty';
+    Exit(False);
+  end;
+
+  LInClass := False;
+  LClassLen := 0;
+  LFirstInClass := False;
+  LColonCount := 0;
+  LColonPos := 0;
+
+  I := 1;
+  while I <= Length(LNorm) do
+  begin
+    Ch := LNorm[I];
     if Ch = ':' then
     begin
       Inc(LColonCount);
@@ -430,10 +451,10 @@ begin
         Continue;
       end;
       LFirstInClass := False;
-      if (I + 2 <= Length(S)) and (S[I + 1] = '-') and (S[I + 2] <> ']') then
+      if (I + 2 <= Length(LNorm)) and (LNorm[I + 1] = '-') and (LNorm[I + 2] <> ']') then
       begin
         LCurChar := Ch;
-        LEndChar := S[I + 2];
+        LEndChar := LNorm[I + 2];
         if Ord(LEndChar) < Ord(LCurChar) then
         begin
           ErrorText := Format('Reversed character range [%s-%s] in pattern: %s',
@@ -471,20 +492,19 @@ begin
 
   if LColonCount > 0 then
   begin
-    if (LColonCount > 1) or (LColonPos <> 2) or (Length(S) < 2) or (not IsAsciiLetter(S[1])) then
+    if (LColonCount > 1) or (LColonPos <> 2) or (Length(LNorm) < 2) or (not IsAsciiLetter(LNorm[1])) then
     begin
       ErrorText := 'Illegal colon in pattern (only valid as drive specifier): ' + S;
       Exit(False);
     end;
   end;
 
-  if Pos('***', S) > 0 then
+  if Pos('***', LNorm) > 0 then
   begin
     ErrorText := 'Invalid wildcard sequence ''***'' in pattern: ' + S;
     Exit(False);
   end;
 
-  LNorm := NormalizeRaw(S);
   LParsed := SplitParsedPath(LNorm);
   for LSeg in LParsed.Segments do
   begin

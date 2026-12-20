@@ -11,7 +11,8 @@
     - No default excludes, no reserved-device filter, no built-in sorting.
     - Transparently applies extended-length '\\?\' / '\\?\UNC\' prefix for
       Win32 API calls while keeping emitted Entry.Path in caller's format.
-    - Explicit FollowReparsePoints with NTFS FileID cycle detection.
+    - FollowReparsePoints uses a visited NTFS FileID set (each unique target
+      directory enumerated once; cycles broken cleanly).
   ============================================================================ }
 
 interface
@@ -201,7 +202,8 @@ begin
     Exit;
   try
     LInfo := Default(TByHandleFileInformation);
-    if GetFileInformationByHandle(LHDir, LInfo) then
+    if GetFileInformationByHandle(LHDir, LInfo) and
+       ((LInfo.nFileIndexHigh <> 0) or (LInfo.nFileIndexLow <> 0)) then
     begin
       IdentityKey := Format('id:%.8x:%.8x:%.8x',
         [LInfo.dwVolumeSerialNumber, LInfo.nFileIndexHigh, LInfo.nFileIndexLow]);

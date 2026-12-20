@@ -361,9 +361,11 @@ end;
 
 const
   WM_MOCK_STOP = WM_APP + 101;
+  WM_MOCK_ASYNC_REPLY = WM_APP + 102;
 
 type
-  TMockServerMode = (msmEchoValid, msmEmpty, msmMalformed, msmDelay, msmDestroyOnReceive, msmReentrant);
+  TMockServerMode = (msmEchoValid, msmEmpty, msmMalformed, msmDelay,
+    msmDestroyOnReceive, msmReentrant, msmAsyncReply);
 
   PMockServerState = ^TMockServerState;
   TMockServerState = record
@@ -375,6 +377,9 @@ type
     NestedItemCount: Integer;
     NestedQueryTarget: HWND;
     OuterSentNested: Boolean;
+    PendingReplyHwnd: HWND;
+    PendingReplyMsgId: Cardinal;
+    PendingReplyBuf: TBytes;
   end;
 
   TMockIpcServerThread = class(TThread)
@@ -414,6 +419,26 @@ begin
     PostQuitMessage(0);
     Exit(0);
   end;
+  if AMsg = WM_MOCK_ASYNC_REPLY then
+  begin
+    LState := PMockServerState(GetWindowLongPtrW(AHwnd, GWLP_USERDATA));
+    if (LState <> nil) and (LState^.PendingReplyHwnd <> 0) and
+       (Length(LState^.PendingReplyBuf) > 0) then
+    begin
+      Sleep(25);
+      LReplyCds := Default(TCopyDataStruct);
+      LReplyCds.dwData := LState^.PendingReplyMsgId;
+      LReplyCds.cbData := Cardinal(Length(LState^.PendingReplyBuf));
+      LReplyCds.lpData := @LState^.PendingReplyBuf[0];
+      LSendRes := 0;
+      SendMessageTimeoutW(LState^.PendingReplyHwnd, WM_COPYDATA, WPARAM(AHwnd),
+        LPARAM(@LReplyCds), SMTO_ABORTIFHUNG, 500, @LSendRes);
+      LState^.PendingReplyHwnd := 0;
+      LState^.PendingReplyMsgId := 0;
+      LState^.PendingReplyBuf := nil;
+    end;
+    Exit(0);
+  end;
   if AMsg = WM_COPYDATA then
   begin
     LState := PMockServerState(GetWindowLongPtrW(AHwnd, GWLP_USERDATA));
@@ -439,6 +464,15 @@ begin
       begin
         DestroyWindow(AHwnd);
         Exit(0);
+      end;
+
+      if LState^.Mode = msmAsyncReply then
+      begin
+        LState^.PendingReplyHwnd := HWND(LQuery.ReplyHwnd);
+        LState^.PendingReplyMsgId := LQuery.ReplyCopyDataMessage;
+        LState^.PendingReplyBuf := BuildList2Buffer([LText + '.async'], ['C:\Async'], [0], 3);
+        PostMessageW(AHwnd, WM_MOCK_ASYNC_REPLY, 0, 0);
+        Exit(1);
       end;
 
       if LState^.Mode = msmReentrant then
@@ -618,10 +652,14 @@ begin
   Assert.IsTrue(TDbGlob.IsValid('C:\Repo\src\[a-z]*.pas', LErr), LErr);
   Assert.IsTrue(TDbGlob.IsValid('\\server\share\dir\*', LErr), LErr);
   Assert.IsTrue(TDbGlob.IsValid('node_modules/', LErr), LErr);
+  Assert.IsTrue(TDbGlob.IsValid('\\?\C:\Repo\**\*.pas', LErr), LErr);
+  Assert.IsTrue(TDbGlob.IsValid('\\?\UNC\server\share\dir\*', LErr), LErr);
 
   Assert.IsFalse(TDbGlob.IsValid('', LErr));
   Assert.IsTrue(LErr <> '');
   Assert.IsFalse(TDbGlob.IsValid('   ', LErr));
+  Assert.IsFalse(TDbGlob.IsValid('\\?\', LErr));
+  Assert.IsFalse(TDbGlob.IsValid('\\?\C:\a:b', LErr));
   Assert.IsFalse(TDbGlob.IsValid('a[bc', LErr));
   Assert.IsFalse(TDbGlob.IsValid('abc]', LErr));
   Assert.IsFalse(TDbGlob.IsValid('a[]b', LErr));
@@ -649,6 +687,8 @@ begin
   Assert.IsTrue(TDbGlob.MatchesPath('cat.log', '[a-d]at.log', True));
   Assert.IsFalse(TDbGlob.MatchesPath('zat.log', '[a-d]at.log', True));
   Assert.IsTrue(TDbGlob.MatchesPath('zat.log', '[!a-d]at.log', True));
+  Assert.IsTrue(TDbGlob.MatchesPath('_x.log', '[A-z]x.log', True));
+  Assert.IsTrue(TDbGlob.MatchesPath('_x.log', '[Z-a]x.log', True));
   Assert.IsTrue(TDbGlob.MatchesPath('SRC\APP.PAS', 'src\*.pas', True));
   Assert.IsFalse(TDbGlob.MatchesPath('SRC\APP.PAS', 'src\*.pas', False));
   Assert.IsTrue(TDbGlob.MatchesPath('C:\x\y\app.pas', '**\*.pas', True));
@@ -665,9 +705,11 @@ begin
     TDbGlob.NormalizePath('\\?\C:\long\file.pas'));
 
   Assert.IsTrue(TDbGlob.MatchesPath('C:\repo\src\a.pas', 'C:\repo\**\*.pas'));
+  Assert.IsTrue(TDbGlob.MatchesPath('C:\repo\src\a.pas', '\\?\C:\repo\**\*.pas'));
   Assert.IsFalse(TDbGlob.MatchesPath('D:\repo\src\a.pas', 'C:\repo\**\*.pas'));
   Assert.IsTrue(TDbGlob.MatchesPath('C:\repo\dir\sub\x.txt', 'C:\repo\dir\'));
   Assert.IsTrue(TDbGlob.MatchesPath('\\srv\sh\logs\a.log', '\\srv\sh\logs\*'));
+  Assert.IsTrue(TDbGlob.MatchesPath('\\srv\sh\logs\a.log', '\\?\UNC\srv\sh\logs\*'));
   Assert.IsFalse(TDbGlob.MatchesPath('\\srv2\sh\logs\a.log', '\\srv\sh\logs\*'));
   Assert.IsTrue(TDbGlob.MatchesPath('C:\repo\build\out.o', 'build/'));
   Assert.IsFalse(TDbGlob.MatchesPath('C:\repo\rebuild\out.o', 'build/'));
@@ -784,6 +826,9 @@ var
   LRoot: string;
   LCount: Integer;
   I: Integer;
+  LFake: TFakeFsFindBackend;
+  LBackend: IDbFsFindBackend;
+  LFakeEntries: array[0..4] of TFakeFindEntry;
 begin
   LRoot := MakeTempDir('wp6_cancel');
   try
@@ -799,6 +844,30 @@ begin
     Assert.AreEqual(5, LCount);
   finally
     SafeDeleteDir(LRoot);
+  end;
+
+  // Verify handle closure count deterministically via fake backend.
+  LFake := TFakeFsFindBackend.Create;
+  LBackend := LFake;
+  try
+    for I := 0 to High(LFakeEntries) do
+    begin
+      LFakeEntries[I].Name := Format('f%d.txt', [I]);
+      LFakeEntries[I].Attrs := FILE_ATTRIBUTE_NORMAL;
+      LFakeEntries[I].Size := 1;
+    end;
+    LFake.AddDir('C:\cancel\*', LFakeEntries);
+    LCount := 0;
+    Assert.IsFalse(ScanDirectoryWithBackend('C:\cancel', TDbScanOptions.Default,
+      function(const E: TDbScanEntry): Boolean
+      begin
+        Inc(LCount);
+        Result := LCount < 2;
+      end, nil, LBackend));
+    Assert.AreEqual(2, LCount);
+    Assert.AreEqual(LFake.OpenCount, LFake.CloseCount);
+  finally
+    LBackend := nil;
   end;
 end;
 
@@ -946,8 +1015,9 @@ var
   LExitCode: Cardinal;
   LOpts: TDbScanOptions;
   LFoundOutside: Boolean;
-  LFoundRootFile: Boolean;
   LFoundLoopDir: Boolean;
+  LRootFileHits: Integer;
+  LOutsideHits: Integer;
   LBrokenErrors: Integer;
 begin
   LBase := MakeTempDir('wp6_junc');
@@ -994,14 +1064,14 @@ begin
 
     // FollowReparsePoints = True: follow outside once, break self-loop, report broken link.
     LOpts.FollowReparsePoints := True;
-    LFoundOutside := False;
-    LFoundRootFile := False;
+    LRootFileHits := 0;
+    LOutsideHits := 0;
     LBrokenErrors := 0;
     Assert.IsTrue(ScanDirectory(LRoot, LOpts,
       function(const E: TDbScanEntry): Boolean
       begin
-        if SameText(ExtractFileName(E.Path), 'out.txt') then LFoundOutside := True;
-        if SameText(ExtractFileName(E.Path), 'inside.txt') then LFoundRootFile := True;
+        if SameText(ExtractFileName(E.Path), 'out.txt') then Inc(LOutsideHits);
+        if SameText(ExtractFileName(E.Path), 'inside.txt') then Inc(LRootFileHits);
         Result := True;
       end,
       function(const ADir: string; ACode: Cardinal): TDbScanErrorAction
@@ -1009,8 +1079,8 @@ begin
         if SameText(ExtractFileName(ADir), 'j_broken') then Inc(LBrokenErrors);
         Result := seaSkipSubtree;
       end));
-    Assert.IsTrue(LFoundRootFile);
-    Assert.IsTrue(LFoundOutside);
+    Assert.AreEqual(1, LRootFileHits, 'Self-loop junction must not re-enumerate inside.txt');
+    Assert.AreEqual(1, LOutsideHits, 'Outside junction must enumerate out.txt exactly once');
     Assert.AreEqual(1, LBrokenErrors);
   finally
     RemoveDirectoryW(PWideChar(LJOutside));
@@ -1122,6 +1192,10 @@ begin
   Assert.IsTrue(LItems[0].IsFolder);
   Assert.AreEqual('C:\Docs\Sub', LItems[0].FullPath);
 
+  // MaxResults = 1 truncates a 2-item reply cleanly.
+  Assert.IsTrue(ParseEverythingIpcList2(LBuf, 1, False, LItems));
+  Assert.AreEqual(1, Integer(Length(LItems)));
+
   LBuf := BuildList2Buffer([], [], [], 3);
   Assert.IsTrue(ParseEverythingIpcList2(LBuf, 10, False, LItems));
   Assert.AreEqual(0, Integer(Length(LItems)));
@@ -1158,6 +1232,11 @@ begin
   PCardinal(@LBuf[24])^ := $FFFFFFFF;
   Assert.IsFalse(ParseEverythingIpcList2(LBuf, 10, False, LItems));
 
+  // NameLen = $FFFFFFFF
+  PCardinal(@LBuf[24])^ := 28;
+  PCardinal(@LBuf[28])^ := $FFFFFFFF;
+  Assert.IsFalse(ParseEverythingIpcList2(LBuf, 10, False, LItems));
+
   // Missing trailing NUL in wide string
   LBadNul := TMemoryStream.Create;
   try
@@ -1187,8 +1266,9 @@ begin
   LSrv := TMockIpcServerThread.Create(msmEchoValid);
   try
     LHwnd := LSrv.WaitReady;
-    Assert.IsTrue(LHwnd <> 0);
-    Assert.IsTrue(QueryEverythingWindow(LHwnd, 'alpha|beta', 10, 1000, True, LItems, LErr));
+    Assert.IsTrue(LHwnd <> 0, 'msmEchoValid WaitReady returned 0');
+    Assert.IsTrue(QueryEverythingWindow(LHwnd, 'alpha|beta', 10, 1000, True, LItems, LErr),
+      Format('msmEchoValid failed: err=%d hwnd=%d', [LErr, LHwnd]));
     Assert.AreEqual(Cardinal(DB_EVERYTHING_ERR_OK), LErr);
     Assert.AreEqual('file:<alpha|beta>', LSrv.LastQueryText);
     Assert.AreEqual(1, Integer(Length(LItems)));
@@ -1199,7 +1279,9 @@ begin
   LSrv := TMockIpcServerThread.Create(msmEmpty);
   try
     LHwnd := LSrv.WaitReady;
-    Assert.IsTrue(QueryEverythingWindow(LHwnd, 'nothing', 10, 1000, False, LItems, LErr));
+    Assert.IsTrue(LHwnd <> 0, 'msmEmpty WaitReady returned 0');
+    Assert.IsTrue(QueryEverythingWindow(LHwnd, 'nothing', 10, 1000, False, LItems, LErr),
+      Format('msmEmpty failed: err=%d hwnd=%d', [LErr, LHwnd]));
     Assert.AreEqual(Cardinal(DB_EVERYTHING_ERR_OK), LErr);
     Assert.AreEqual(0, Integer(Length(LItems)));
   finally
@@ -1209,9 +1291,25 @@ begin
   LSrv := TMockIpcServerThread.Create(msmMalformed);
   try
     LHwnd := LSrv.WaitReady;
-    Assert.IsFalse(QueryEverythingWindow(LHwnd, 'bad', 10, 1000, False, LItems, LErr));
+    Assert.IsTrue(LHwnd <> 0, 'msmMalformed WaitReady returned 0');
+    Assert.IsFalse(QueryEverythingWindow(LHwnd, 'bad', 10, 1000, False, LItems, LErr),
+      Format('msmMalformed unexpectedly succeeded: err=%d hwnd=%d', [LErr, LHwnd]));
     Assert.AreEqual(Cardinal(DB_EVERYTHING_ERR_MALFORMED_REPLY), LErr);
     Assert.AreEqual(0, Integer(Length(LItems)));
+  finally
+    LSrv.Free;
+  end;
+
+  // Post-send asynchronous reply exercises MsgWaitForMultipleObjectsEx + PeekMessageW loop.
+  LSrv := TMockIpcServerThread.Create(msmAsyncReply);
+  try
+    LHwnd := LSrv.WaitReady;
+    Assert.IsTrue(LHwnd <> 0, 'msmAsyncReply WaitReady returned 0');
+    Assert.IsTrue(QueryEverythingWindow(LHwnd, 'async-q', 10, 1000, False, LItems, LErr),
+      Format('msmAsyncReply failed: err=%d hwnd=%d', [LErr, LHwnd]));
+    Assert.AreEqual(Cardinal(DB_EVERYTHING_ERR_OK), LErr);
+    Assert.AreEqual(1, Integer(Length(LItems)));
+    Assert.AreEqual('C:\Async\async-q.async', LItems[0].FullPath);
   finally
     LSrv.Free;
   end;
