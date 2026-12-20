@@ -9,6 +9,10 @@
     "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
     "Features/DeepBase.Desktop.Actor.Engine.pas",
     "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas",
+    "Features/DeepBase.Browser.ProfileLock.pas",
+    "Features/DeepBase.Browser.WebView2Loader.pas",
+    "Features/DeepBase.Browser.CdpTransport.pas",
+    "Features/DeepBase.Browser.ControlledAction.pas",
     "Persistence/DeepBase.DB.DoQry.pas",
     "Core/DeepBase.ICS.Contracts.pas",
     "Core/DeepBase.ICS.Baton.pas",
@@ -160,13 +164,22 @@
     },
     "automation.browser_cdp": {
       "globs": [
-        "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas"
+        "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas",
+        "Features/DeepBase.Browser.ProfileLock.pas",
+        "Features/DeepBase.Browser.WebView2Loader.pas",
+        "Features/DeepBase.Browser.CdpTransport.pas",
+        "Features/DeepBase.Browser.ControlledAction.pas"
       ],
       "public_globs": [
-        "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas"
+        "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas",
+        "Features/DeepBase.Browser.ProfileLock.pas",
+        "Features/DeepBase.Browser.WebView2Loader.pas",
+        "Features/DeepBase.Browser.CdpTransport.pas",
+        "Features/DeepBase.Browser.ControlledAction.pas"
       ],
       "allow_deps": [
         "core",
+        "ics.core",
         "automation.actor"
       ],
       "forbid_imports": [

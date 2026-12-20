@@ -474,6 +474,11 @@
     <DCCReference Include="..\Features\DeepBase.Browser.ScriptStore.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.AutomationAdapter.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.IoC.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.ProfileLock.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.WebView2Loader.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.CdpTransport.pas" />
+    <DCCReference Include="..\Features\DeepBase.Browser.ControlledAction.pas" />
+    <DCCReference Include="Test.DeepBase.Browser.W6Kernel.pas" />
     <DCCReference Include="..\Features\DeepBase.Inference.Types.pas" />
     <DCCReference Include="..\Features\DeepBase.Inference.Runtime.pas" />
     <DCCReference Include="..\Features\DeepBase.Inference.Session.pas" />

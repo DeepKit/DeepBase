@@ -50,6 +50,10 @@ contains
   DeepBase.Browser.AutomationAdapter in 'Features\DeepBase.Browser.AutomationAdapter.pas',
   DeepBase.Browser.PageDriver in 'Features\DeepBase.Browser.PageDriver.pas',
   DeepBase.Browser.IoC in 'Features\DeepBase.Browser.IoC.pas',
+  DeepBase.Browser.ProfileLock in 'Features\DeepBase.Browser.ProfileLock.pas',
+  DeepBase.Browser.WebView2Loader in 'Features\DeepBase.Browser.WebView2Loader.pas',
+  DeepBase.Browser.CdpTransport in 'Features\DeepBase.Browser.CdpTransport.pas',
+  DeepBase.Browser.ControlledAction in 'Features\DeepBase.Browser.ControlledAction.pas',
   DeepBase.Desktop.Actor.Bridge.Cdp in 'Features\DeepBase.Desktop.Actor.Bridge.Cdp.pas';
 
 end.

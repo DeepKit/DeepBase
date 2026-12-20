@@ -22,13 +22,16 @@ uses
 
 type
   TBrowserRecoveryManager = class(TInterfacedObject,
-    IBrowserRecovery, IBrowserRecoveryEvents)
+    IBrowserRecovery, IBrowserRecoveryEvents, IBrowserRecoverySafety)
   private
     FConfig: TBrowserRecoveryConfig;
     FSnapshots: TDictionary<TBrowserSessionId, TBrowserSnapshot>;
     FHealthStatus: TDictionary<TBrowserSessionId, TBrowserHealthStatus>;
     FRetryCount: TDictionary<TBrowserSessionId, Integer>;
     FLastHeartbeat: TDictionary<TBrowserSessionId, TDateTime>;
+    FOutcomeUnknownReasons: TDictionary<TBrowserSessionId, string>;
+    FProfileDirs: TDictionary<TBrowserSessionId, string>;
+    FCrashHistory: TObjectDictionary<TBrowserSessionId, TList<TDateTime>>;
     FLock: TCriticalSection;
     FOnRecovery: TRecoveryEvent;
     FHealthMonitorThread: TThread;
@@ -40,6 +43,10 @@ type
 
     procedure HealthMonitorLoop;
     procedure RunHealthCheck;
+    procedure PruneCrashHistoryLocked(const ASessionId: TBrowserSessionId;
+      ANow: TDateTime);
+    function InternalIsCrashCircuitTripped(
+      const ASessionId: TBrowserSessionId; ANow: TDateTime): Boolean;
     function DetermineRecoveryStrategy(
       const ASessionId: TBrowserSessionId;
       AStatus: TBrowserHealthStatus): TBrowserRecoveryStrategy;
@@ -85,6 +92,15 @@ type
     function GetSessionFactory: IBrowserSessionFactory;
     procedure SetSessionFactory(const AValue: IBrowserSessionFactory);
 
+    // W6: IBrowserRecoverySafety implementation
+    procedure MarkOutcomeUnknown(const ASessionId: TBrowserSessionId;
+      const AReason: string);
+    procedure ClearOutcomeUnknown(const ASessionId: TBrowserSessionId);
+    function HasOutcomeUnknown(const ASessionId: TBrowserSessionId): Boolean;
+    function IsCrashCircuitTripped(const ASessionId: TBrowserSessionId): Boolean;
+    procedure RegisterProfileDir(const ASessionId: TBrowserSessionId;
+      const AProfileDir: string);
+
     function GetOnRecovery: TRecoveryEvent;
     procedure SetOnRecovery(const AValue: TRecoveryEvent);
 
@@ -104,6 +120,7 @@ implementation
 
 uses
   System.DateUtils,
+  DeepBase.Browser.ProfileLock,
   DeepBase.Logging;
 
 var
@@ -141,6 +158,12 @@ begin
     TDictionary<TBrowserSessionId, Integer>.Create;
   FLastHeartbeat :=
     TDictionary<TBrowserSessionId, TDateTime>.Create;
+  FOutcomeUnknownReasons :=
+    TDictionary<TBrowserSessionId, string>.Create;
+  FProfileDirs :=
+    TDictionary<TBrowserSessionId, string>.Create;
+  FCrashHistory :=
+    TObjectDictionary<TBrowserSessionId, TList<TDateTime>>.Create([doOwnsValues]);
   FLock := TCriticalSection.Create;
   FHealthMonitorStop := TEvent.Create(nil, True, False, '');
   FHealthMonitorThread := nil;
@@ -151,6 +174,9 @@ begin
   StopHealthMonitor;
   FHealthMonitorStop.Free;
   FLock.Free;
+  FCrashHistory.Free;
+  FProfileDirs.Free;
+  FOutcomeUnknownReasons.Free;
   FLastHeartbeat.Free;
   FRetryCount.Free;
   FHealthStatus.Free;
@@ -218,6 +244,17 @@ begin
     if OldStatus <> AStatus then
     begin
       StatusChanged := True;
+      if AStatus = bhsCrashed then
+      begin
+        PruneCrashHistoryLocked(ASessionId, Now);
+        var LList: TList<TDateTime>;
+        if not FCrashHistory.TryGetValue(ASessionId, LList) then
+        begin
+          LList := TList<TDateTime>.Create;
+          FCrashHistory.Add(ASessionId, LList);
+        end;
+        LList.Add(Now);
+      end;
       if (AStatus in [bhsCrashed, bhsNetworkError]) and
         FConfig.AutoRecoveryEnabled then
         Strategy := DetermineRecoveryStrategy(ASessionId, AStatus);
@@ -402,6 +439,102 @@ begin
   end;
 end;
 
+{ W6: IBrowserRecoverySafety implementation }
+
+procedure TBrowserRecoveryManager.MarkOutcomeUnknown(
+  const ASessionId: TBrowserSessionId; const AReason: string);
+begin
+  FLock.Enter;
+  try
+    FOutcomeUnknownReasons.AddOrSetValue(ASessionId, Trim(AReason));
+  finally
+    FLock.Leave;
+  end;
+  Logger.WarnFmt('OutcomeUnknown fence armed for %s: %s',
+    [ASessionId, Trim(AReason)], 'TBrowserRecoveryManager');
+end;
+
+procedure TBrowserRecoveryManager.ClearOutcomeUnknown(
+  const ASessionId: TBrowserSessionId);
+begin
+  FLock.Enter;
+  try
+    FOutcomeUnknownReasons.Remove(ASessionId);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TBrowserRecoveryManager.HasOutcomeUnknown(
+  const ASessionId: TBrowserSessionId): Boolean;
+begin
+  FLock.Enter;
+  try
+    Result := FOutcomeUnknownReasons.ContainsKey(ASessionId);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TBrowserRecoveryManager.PruneCrashHistoryLocked(
+  const ASessionId: TBrowserSessionId; ANow: TDateTime);
+var
+  LList: TList<TDateTime>;
+  LCutoff: TDateTime;
+  I: Integer;
+begin
+  if FConfig.CrashCircuitWindowSec <= 0 then
+    Exit;
+  if not FCrashHistory.TryGetValue(ASessionId, LList) then
+    Exit;
+  LCutoff := IncSecond(ANow, -FConfig.CrashCircuitWindowSec);
+  for I := LList.Count - 1 downto 0 do
+    if LList[I] < LCutoff then
+      LList.Delete(I);
+end;
+
+function TBrowserRecoveryManager.InternalIsCrashCircuitTripped(
+  const ASessionId: TBrowserSessionId; ANow: TDateTime): Boolean;
+var
+  LList: TList<TDateTime>;
+begin
+  if FConfig.CrashCircuitThreshold <= 0 then
+    Exit(False);
+  PruneCrashHistoryLocked(ASessionId, ANow);
+  if FCrashHistory.TryGetValue(ASessionId, LList) then
+    Result := LList.Count >= FConfig.CrashCircuitThreshold
+  else
+    Result := False;
+end;
+
+function TBrowserRecoveryManager.IsCrashCircuitTripped(
+  const ASessionId: TBrowserSessionId): Boolean;
+begin
+  FLock.Enter;
+  try
+    Result := InternalIsCrashCircuitTripped(ASessionId, Now);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TBrowserRecoveryManager.RegisterProfileDir(
+  const ASessionId: TBrowserSessionId; const AProfileDir: string);
+var
+  LClean: string;
+begin
+  LClean := Trim(AProfileDir);
+  FLock.Enter;
+  try
+    if LClean = '' then
+      FProfileDirs.Remove(ASessionId)
+    else
+      FProfileDirs.AddOrSetValue(ASessionId, LClean);
+  finally
+    FLock.Leave;
+  end;
+end;
+
 procedure TBrowserRecoveryManager.StartHealthMonitor;
 begin
   FLock.Enter;
@@ -497,6 +630,21 @@ function TBrowserRecoveryManager.DetermineRecoveryStrategy(
 var
   LRetryCount: Integer;
 begin
+  // W6 safety fence: zero blind automatic retry while OutcomeUnknown is active.
+  if FOutcomeUnknownReasons.ContainsKey(ASessionId) then
+  begin
+    Logger.WarnFmt('OutcomeUnknown active; auto-recovery blocked: %s',
+      [ASessionId], 'TBrowserRecoveryManager');
+    Exit(brsNone);
+  end;
+
+  if InternalIsCrashCircuitTripped(ASessionId, Now) then
+  begin
+    Logger.WarnFmt('Crash circuit tripped; auto-recovery paused: %s',
+      [ASessionId], 'TBrowserRecoveryManager');
+    Exit(brsNone);
+  end;
+
   // C2 fix: caller (UpdateHealthStatus / RunHealthCheck) holds FLock.
   // Use no-lock helper to avoid re-entry.
   LRetryCount := InternalGetRetryCount(ASessionId);
@@ -534,6 +682,7 @@ var
   LSessionFactory: IBrowserSessionFactory;
   LOnSessionRebuilt: TSessionRebuiltEvent;
   LOnRecovery: TRecoveryEvent;
+  LProfileDir: string;
 begin
   if AStrategy = brsNone then
     Exit;
@@ -542,14 +691,22 @@ begin
   // else (Sleep, factory, callback) runs lock-free.
   // H2 fix: snapshot delegate fields under lock so concurrent Set* calls
   // don't cause reads of half-written references.
+  LProfileDir := '';
   FLock.Enter;
   try
+    if FOutcomeUnknownReasons.ContainsKey(ASessionId) then
+    begin
+      Logger.WarnFmt('OutcomeUnknown active; DoRecovery refused: %s',
+        [ASessionId], 'TBrowserRecoveryManager');
+      Exit;
+    end;
     LRetryCount := InternalGetRetryCount(ASessionId) + 1;
     FRetryCount.AddOrSetValue(ASessionId, LRetryCount);
     FHealthStatus.AddOrSetValue(ASessionId, bhsRecovering);
     LSessionFactory := FSessionFactory;
     LOnSessionRebuilt := FOnSessionRebuilt;
     LOnRecovery := FOnRecovery;
+    FProfileDirs.TryGetValue(ASessionId, LProfileDir);
   finally
     FLock.Leave;
   end;
@@ -571,17 +728,28 @@ begin
   if (AStrategy = brsRecreate) and (LSessionFactory <> nil) then
   begin
     LFactoryAttempted := True;
-    try
-      LNewSession := LSessionFactory.CreateSession(ASessionId);
-      LFactorySuccess := LNewSession <> nil;
-      if LFactorySuccess and Assigned(LOnSessionRebuilt) then
-        LOnSessionRebuilt(ASessionId, LNewSession);
-    except
-      on E: Exception do
-      begin
-        Logger.ErrorFmt('Recovery factory failed: %s - %s',
-          [ASessionId, E.Message], 'TBrowserRecoveryManager');
-        LFactorySuccess := False;
+    // W6: fail closed if WebView2 profile directory is still locked before recreate.
+    if (LProfileDir <> '') and
+       (not WaitWebViewProfileReleased(LProfileDir, FConfig.ProfileLockWaitMs)) then
+    begin
+      Logger.WarnFmt('Recreate aborted; profile still locked: %s (%s)',
+        [ASessionId, LProfileDir], 'TBrowserRecoveryManager');
+      LFactorySuccess := False;
+    end
+    else
+    begin
+      try
+        LNewSession := LSessionFactory.CreateSession(ASessionId);
+        LFactorySuccess := LNewSession <> nil;
+        if LFactorySuccess and Assigned(LOnSessionRebuilt) then
+          LOnSessionRebuilt(ASessionId, LNewSession);
+      except
+        on E: Exception do
+        begin
+          Logger.ErrorFmt('Recovery factory failed: %s - %s',
+            [ASessionId, E.Message], 'TBrowserRecoveryManager');
+          LFactorySuccess := False;
+        end;
       end;
     end;
   end;

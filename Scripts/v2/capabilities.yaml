@@ -189,14 +189,18 @@ domains:
       - Features/DeepBase.Browser.AutomationAdapter.pas
       - Features/DeepBase.Browser.PageDriver.pas
       - Features/DeepBase.Browser.Service.pas
+      - Features/DeepBase.Browser.ProfileLock.pas
+      - Features/DeepBase.Browser.WebView2Loader.pas
+      - Features/DeepBase.Browser.CdpTransport.pas
+      - Features/DeepBase.Browser.ControlledAction.pas
       - Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas
     purged_stub_units:
       - Features/DeepBase.Browser.CDP.Adapter.pas
       - Features/DeepBase.Browser.WebElement.pas
       - Features/DeepBase.Browser.Session.pas
       - Features/DeepBase.Browser.Recorder.pas
-    removal_wp: W1
-    notes: Fake browser stub units and orphan Recorder purged in W1; Browser -> DesktopActor one-way only.
+    removal_wp: W6
+    notes: W6 shared browser kernel unified (ProfileLock/WebView2Loader/CdpTransport/ICS ControlledAction); Browser -> DesktopActor one-way only.
 
   ui.vcl.hb:
     owner_package: DeepBaseVCL.dpk

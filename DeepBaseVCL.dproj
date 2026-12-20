@@ -158,6 +158,7 @@
         <DCCReference Include="VclSmp.dcp"/>
         <DCCReference Include="DeepBaseCore.dcp"/>
         <DCCReference Include="DeepBaseServices.dcp"/>
+        <DCCReference Include="DeepBaseBrowser.dcp"/>
         <DCCReference Include="DeepBaseFeatures.dcp"/>
         <DCCReference Include="VCL\DeepBase.VCL.ThemeAdapter.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.ExceptionAdapter.pas"/>

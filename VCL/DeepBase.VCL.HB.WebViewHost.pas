@@ -28,19 +28,17 @@ uses
   {$ENDIF}
   Vcl.Controls, Vcl.Graphics, Vcl.Forms,
   DeepBase.HB.Core, DeepBase.HB.Dock.Types, DeepBase.HB.WebView.Types,
+  DeepBase.Browser.Types, DeepBase.Browser.ProfileLock,
+  DeepBase.Browser.WebView2Loader,
   DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls;
 
 type
   THbWebViewHost = class;
 
-  {$IFDEF MSWINDOWS}
-  TCreateCoreWebView2EnvWithOptionsFn = function(
-    browserExecutableFolder: PWideChar;
-    userDataFolder: PWideChar;
-    const environmentOptions: ICoreWebView2EnvironmentOptions;
-    const environmentCreatedHandler: ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
-  ): HResult; stdcall;
-  {$ENDIF}
+  THbWebProcessFailedEvent = procedure(Sender: TObject;
+    AKind: TWebView2ProcessFailedKind; const AReason: string) of object;
+  THbWebDevToolsEvent = procedure(Sender: TObject;
+    const AMethod, AParamsJson: string) of object;
 
   THbWebViewEnvPool = class
   private
@@ -50,12 +48,8 @@ type
     FConfig: THbWebViewEnvConfig;
     FHostKeys: TDictionary<TObject, string>;
     {$IFDEF MSWINDOWS}
-    FLoaderModule: HMODULE;
-    FLoaderProbed: Boolean;
-    FCreateEnvFn: TCreateCoreWebView2EnvWithOptionsFn;
     FEnvironments: TDictionary<string, ICoreWebView2Environment>;
     FCreatingKeys: TDictionary<string, TList<THbWebViewHost>>;
-    procedure EnsureLoaderProbed;
     procedure NotifyEnvCreated(const APoolKey: string; AResult: HResult; const AEnv: ICoreWebView2Environment);
     {$ENDIF}
   public
@@ -71,6 +65,9 @@ type
     function ActiveHostCount(const APoolKey: string = ''): Integer;
     function EnvironmentCount: Integer;
     function IsRuntimeAvailable: Boolean;
+    function ProbeProfileLock(const AProfileDir: string): TWebViewProfileLockState;
+    function WaitProfileReleased(const AProfileDir: string;
+      ATimeoutMs: Integer = 3000): Boolean;
     {$IFDEF MSWINDOWS}
     function RequestEnvironment(AHost: THbWebViewHost; const APoolKey, AUserDataFolder: string): Boolean;
     {$ENDIF}
@@ -95,6 +92,8 @@ type
     FLastInjectedCssScript: string;
     FControllerCreateCount: Integer;
     FReparentCount: Integer;
+    FLastProcessFailedKind: TWebView2ProcessFailedKind;
+    FProcessFailureCount: Integer;
     FCardPaddingDip: Single;
     FCardRadiusDip: Single;
     FVirtualHosts: TList<THbWebVirtualHostMapping>;
@@ -102,13 +101,21 @@ type
     FOnWebMessage: THbWebMessageEvent;
     FOnTextSelection: THbWebSelectionEvent;
     FOnStateChanged: THbWebStateChangedEvent;
+    FOnProcessFailed: THbWebProcessFailedEvent;
+    FOnDevToolsEvent: THbWebDevToolsEvent;
     {$IFDEF MSWINDOWS}
     FController: ICoreWebView2Controller;
     FWebView: ICoreWebView2;
     FWebMessageToken: EventRegistrationToken;
     FWebMessageSubscribed: Boolean;
+    FProcessFailedToken: EventRegistrationToken;
+    FProcessFailedSubscribed: Boolean;
     FControllerHandler: ICoreWebView2CreateCoreWebView2ControllerCompletedHandler;
     FMessageHandler: ICoreWebView2WebMessageReceivedEventHandler;
+    FProcessFailedHandler: ICoreWebView2ProcessFailedEventHandler;
+    FDevToolsReceivers: TList<ICoreWebView2DevToolsProtocolEventReceiver>;
+    FDevToolsTokens: TList<EventRegistrationToken>;
+    FDevToolsHandlers: TList<ICoreWebView2DevToolsProtocolEventReceivedEventHandler>;
     procedure OnEnvironmentReady(AResult: HResult; const AEnv: ICoreWebView2Environment);
     procedure OnControllerReady(AResult: HResult; const AController: ICoreWebView2Controller);
     procedure SyncControllerBounds;
@@ -149,6 +156,13 @@ type
     function GetVirtualHostMappings: TArray<THbWebVirtualHostMapping>;
     function PostJson(const AType, APayloadJson: string): Boolean;
     function DispatchIncomingWebMessage(const ARawJson: string): Boolean;
+    function CallDevToolsProtocolMethod(const AMethod, AParamsJson: string;
+      out AError: string): Boolean;
+    function SubscribeDevToolsEvent(const AEventName: string;
+      out AError: string): Boolean;
+    procedure DispatchDevToolsEvent(const AMethod, AParamsJson: string);
+    procedure HandleProcessFailed(AKind: TWebView2ProcessFailedKind;
+      const AReason: string);
     function ScrollToAnchor(const AAnchorId: string; AHighlightMs: Integer = 1600): Boolean;
     procedure PushThemeTokensToPage;
     function Navigate(const AUrl: string): Boolean;
@@ -168,6 +182,8 @@ type
     property LastInjectedCssScript: string read FLastInjectedCssScript;
     property ControllerCreateCount: Integer read FControllerCreateCount;
     property ReparentCount: Integer read FReparentCount;
+    property LastProcessFailedKind: TWebView2ProcessFailedKind read FLastProcessFailedKind;
+    property ProcessFailureCount: Integer read FProcessFailureCount;
     property VirtualHostCount: Integer read GetVirtualHostCount;
   published
     property Align;
@@ -178,6 +194,8 @@ type
     property OnWebMessage: THbWebMessageEvent read FOnWebMessage write FOnWebMessage;
     property OnTextSelection: THbWebSelectionEvent read FOnTextSelection write FOnTextSelection;
     property OnStateChanged: THbWebStateChangedEvent read FOnStateChanged write FOnStateChanged;
+    property OnProcessFailed: THbWebProcessFailedEvent read FOnProcessFailed write FOnProcessFailed;
+    property OnDevToolsEvent: THbWebDevToolsEvent read FOnDevToolsEvent write FOnDevToolsEvent;
   end;
 
 implementation
@@ -211,6 +229,30 @@ type
     function Invoke(const ASender: ICoreWebView2; const AArgs: ICoreWebView2WebMessageReceivedEventArgs): HResult; stdcall;
   end;
 
+  THbWebViewProcessFailedHandler = class(TInterfacedObject, ICoreWebView2ProcessFailedEventHandler)
+  private
+    FHost: THbWebViewHost;
+  public
+    constructor Create(AHost: THbWebViewHost);
+    procedure Detach;
+    function Invoke(const ASender: ICoreWebView2; const AArgs: ICoreWebView2ProcessFailedEventArgs): HResult; stdcall;
+  end;
+
+  THbWebViewDevToolsEventHandler = class(TInterfacedObject, ICoreWebView2DevToolsProtocolEventReceivedEventHandler)
+  private
+    FHost: THbWebViewHost;
+    FEventName: string;
+  public
+    constructor Create(AHost: THbWebViewHost; const AEventName: string);
+    procedure Detach;
+    function Invoke(const ASender: ICoreWebView2; const AArgs: ICoreWebView2DevToolsProtocolEventReceivedEventArgs): HResult; stdcall;
+  end;
+
+  THbWebViewDevToolsCallHandler = class(TInterfacedObject, ICoreWebView2CallDevToolsProtocolMethodCompletedHandler)
+  public
+    function Invoke(errorCode: HResult; aResult: PWideChar): HResult; stdcall;
+  end;
+
 constructor THbWebViewEnvCompletedHandler.Create(APool: THbWebViewEnvPool; const APoolKey: string);
 begin inherited Create; FPool := APool; FPoolKey := APoolKey; end;
 
@@ -240,6 +282,69 @@ begin
     CoTaskMemFree(LRaw);
   end;
 end;
+
+constructor THbWebViewProcessFailedHandler.Create(AHost: THbWebViewHost);
+begin
+  inherited Create;
+  FHost := AHost;
+end;
+
+procedure THbWebViewProcessFailedHandler.Detach;
+begin
+  FHost := nil;
+end;
+
+function THbWebViewProcessFailedHandler.Invoke(const ASender: ICoreWebView2;
+  const AArgs: ICoreWebView2ProcessFailedEventArgs): HResult;
+var
+  LKindRaw: COREWEBVIEW2_PROCESS_FAILED_KIND;
+  LKind: TWebView2ProcessFailedKind;
+begin
+  Result := S_OK;
+  if FHost = nil then
+    Exit;
+  LKindRaw := COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
+  if AArgs <> nil then
+    AArgs.Get_ProcessFailedKind(LKindRaw);
+  LKind := WebView2ProcessFailedKindFromRaw(Cardinal(LKindRaw));
+  FHost.HandleProcessFailed(LKind, WebView2ProcessFailedKindToStr(LKind));
+end;
+
+constructor THbWebViewDevToolsEventHandler.Create(AHost: THbWebViewHost;
+  const AEventName: string);
+begin
+  inherited Create;
+  FHost := AHost;
+  FEventName := AEventName;
+end;
+
+procedure THbWebViewDevToolsEventHandler.Detach;
+begin
+  FHost := nil;
+end;
+
+function THbWebViewDevToolsEventHandler.Invoke(const ASender: ICoreWebView2;
+  const AArgs: ICoreWebView2DevToolsProtocolEventReceivedEventArgs): HResult;
+var
+  LRaw: PWideChar;
+begin
+  Result := S_OK;
+  if (FHost = nil) or (AArgs = nil) then
+    Exit;
+  LRaw := nil;
+  if Succeeded(AArgs.Get_ParameterObjectAsJson(LRaw)) and (LRaw <> nil) then
+  try
+    FHost.DispatchDevToolsEvent(FEventName, string(LRaw));
+  finally
+    CoTaskMemFree(LRaw);
+  end;
+end;
+
+function THbWebViewDevToolsCallHandler.Invoke(errorCode: HResult;
+  aResult: PWideChar): HResult;
+begin
+  Result := S_OK;
+end;
 {$ENDIF}
 
 { THbWebViewEnvPool }
@@ -251,9 +356,6 @@ begin
   FConfig := THbWebViewEnvConfig.Default;
   FHostKeys := TDictionary<TObject, string>.Create;
   {$IFDEF MSWINDOWS}
-  FLoaderModule := 0;
-  FLoaderProbed := False;
-  FCreateEnvFn := nil;
   FEnvironments := TDictionary<string, ICoreWebView2Environment>.Create;
   FCreatingKeys := TDictionary<string, TList<THbWebViewHost>>.Create;
   {$ENDIF}
@@ -270,8 +372,6 @@ begin
     LList.Free;
   FCreatingKeys.Free;
   FEnvironments.Free;
-  if FLoaderModule <> 0 then
-    FreeLibrary(FLoaderModule);
   {$ENDIF}
   FHostKeys.Free;
   FLock.Free;
@@ -298,13 +398,8 @@ begin
   LFolder := Trim(AConfig.UserDataFolder);
   if LFolder = '' then
     LFolder := Trim(FConfig.UserDataFolder);
-  if LFolder = '' then
-    LFolder := 'default-shared-udf';
-  LFolder := LowerCase(ExcludeTrailingPathDelimiter(StringReplace(LFolder, '/', '\', [rfReplaceAll])));
-  if AConfig.SharedEnvironment then
-    Result := 'shared:' + LFolder
-  else
-    Result := 'isolated:' + LFolder + ':' + AHostInstanceId;
+  Result := TWebView2Loader.ResolveSharedPoolKey(
+    LFolder, AConfig.ProfileName, AHostInstanceId, AConfig.SharedEnvironment);
 end;
 
 procedure THbWebViewEnvPool.RegisterHost(AHost: TObject; const APoolKey: string);
@@ -356,23 +451,21 @@ begin
   finally FLock.Release; end;
 end;
 
-{$IFDEF MSWINDOWS}
-procedure THbWebViewEnvPool.EnsureLoaderProbed;
-begin
-  if FLoaderProbed then Exit;
-  FLoaderProbed := True;
-  FLoaderModule := LoadLibraryW('WebView2Loader.dll');
-  if FLoaderModule <> 0 then
-    @FCreateEnvFn := GetProcAddress(FLoaderModule, 'CreateCoreWebView2EnvironmentWithOptions');
-end;
-{$ENDIF}
-
 function THbWebViewEnvPool.IsRuntimeAvailable: Boolean;
 begin
-  FLock.Acquire;
-  try
-    {$IFDEF MSWINDOWS}EnsureLoaderProbed; Result := Assigned(FCreateEnvFn);{$ELSE}Result := False;{$ENDIF}
-  finally FLock.Release; end;
+  Result := TWebView2Loader.Instance.IsAvailable;
+end;
+
+function THbWebViewEnvPool.ProbeProfileLock(
+  const AProfileDir: string): TWebViewProfileLockState;
+begin
+  Result := ProbeWebViewProfileLock(AProfileDir);
+end;
+
+function THbWebViewEnvPool.WaitProfileReleased(const AProfileDir: string;
+  ATimeoutMs: Integer): Boolean;
+begin
+  Result := WaitWebViewProfileReleased(AProfileDir, ATimeoutMs);
 end;
 
 {$IFDEF MSWINDOWS}
@@ -382,7 +475,8 @@ var
   LEnv: ICoreWebView2Environment;
   LWaiters: TList<THbWebViewHost>;
   LHandler: ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler;
-  LUdfPtr: PWideChar;
+  LOpts: TWebView2EnvironmentOptionsRec;
+  LErr: string;
   LHr: HResult;
 begin
   Result := False;
@@ -414,11 +508,14 @@ begin
   end;
 
   LHandler := THbWebViewEnvCompletedHandler.Create(Self, APoolKey);
-  if Trim(AUserDataFolder) <> '' then
-    LUdfPtr := PWideChar(AUserDataFolder)
-  else
-    LUdfPtr := nil;
-  LHr := FCreateEnvFn(nil, LUdfPtr, nil, LHandler);
+  LOpts := TWebView2EnvironmentOptionsRec.Default;
+  LOpts.AdditionalBrowserArguments := AHost.EnvConfig.AdditionalBrowserArgs;
+  LOpts.Language := AHost.EnvConfig.Language;
+  LOpts.ProfileName := AHost.EnvConfig.ProfileName;
+  LOpts.UserDataFolder := AUserDataFolder;
+  LOpts.SharedEnvironment := AHost.EnvConfig.SharedEnvironment;
+  LHr := TWebView2Loader.Instance.CreateEnvironmentWithOptions(
+    '', AUserDataFolder, LOpts, LHandler, LErr);
   if Failed(LHr) then
   begin
     NotifyEnvCreated(APoolKey, LHr, nil);
@@ -498,6 +595,13 @@ begin
   FCardRadiusDip := 12.0;
   FVirtualHosts := TList<THbWebVirtualHostMapping>.Create;
   FPendingMessages := TList<string>.Create;
+  FLastProcessFailedKind := w2pfUnknownProcessExited;
+  FProcessFailureCount := 0;
+  {$IFDEF MSWINDOWS}
+  FDevToolsReceivers := TList<ICoreWebView2DevToolsProtocolEventReceiver>.Create;
+  FDevToolsTokens := TList<EventRegistrationToken>.Create;
+  FDevToolsHandlers := TList<ICoreWebView2DevToolsProtocolEventReceivedEventHandler>.Create;
+  {$ENDIF}
   Width := ScalePixels(480);
   Height := ScalePixels(320);
   PushThemeTokensToPage;
@@ -508,6 +612,9 @@ begin
   FState := wvsDisposed;
   {$IFDEF MSWINDOWS}
   CloseController;
+  FreeAndNil(FDevToolsHandlers);
+  FreeAndNil(FDevToolsTokens);
+  FreeAndNil(FDevToolsReceivers);
   {$ENDIF}
   THbWebViewEnvPool.Instance.UnregisterHost(Self);
   FreeAndNil(FPendingMessages);
@@ -517,11 +624,38 @@ end;
 
 {$IFDEF MSWINDOWS}
 procedure THbWebViewHost.CloseController;
+var
+  I: Integer;
 begin
   if Assigned(FControllerHandler) then
   begin
     THbWebViewControllerCompletedHandler(FControllerHandler as TObject).Detach;
     FControllerHandler := nil;
+  end;
+  if Assigned(FProcessFailedHandler) then
+  begin
+    if Assigned(FWebView) and FProcessFailedSubscribed then
+      FWebView.remove_ProcessFailed(FProcessFailedToken);
+    THbWebViewProcessFailedHandler(FProcessFailedHandler as TObject).Detach;
+    FProcessFailedHandler := nil;
+    FProcessFailedSubscribed := False;
+  end;
+  if Assigned(FDevToolsHandlers) then
+  begin
+    for I := 0 to FDevToolsHandlers.Count - 1 do
+    begin
+      if (FDevToolsReceivers <> nil) and (FDevToolsTokens <> nil) and
+         (I < FDevToolsReceivers.Count) and (I < FDevToolsTokens.Count) and
+         (FDevToolsReceivers[I] <> nil) then
+        FDevToolsReceivers[I].remove_DevToolsProtocolEventReceived(FDevToolsTokens[I]);
+      if FDevToolsHandlers[I] <> nil then
+        THbWebViewDevToolsEventHandler(FDevToolsHandlers[I] as TObject).Detach;
+    end;
+    FDevToolsHandlers.Clear;
+    if FDevToolsTokens <> nil then
+      FDevToolsTokens.Clear;
+    if FDevToolsReceivers <> nil then
+      FDevToolsReceivers.Clear;
   end;
   if Assigned(FMessageHandler) then
   begin
@@ -633,6 +767,8 @@ end;
 procedure THbWebViewHost.OnEnvironmentReady(AResult: HResult; const AEnv: ICoreWebView2Environment);
 var
   LHr: HResult;
+  LOpts: TWebView2EnvironmentOptionsRec;
+  LErr: string;
 begin
   if (csDestroying in ComponentState) or (FState = wvsDisposed) then Exit;
   if Failed(AResult) or (AEnv = nil) or (not HandleAllocated) then
@@ -641,9 +777,15 @@ begin
     Exit;
   end;
   FControllerHandler := THbWebViewControllerCompletedHandler.Create(Self);
-  LHr := AEnv.CreateCoreWebView2Controller(Handle, FControllerHandler);
+  LOpts := TWebView2EnvironmentOptionsRec.Default;
+  LOpts.ProfileName := FEnvConfig.ProfileName;
+  LOpts.UserDataFolder := FEnvConfig.UserDataFolder;
+  LOpts.SharedEnvironment := FEnvConfig.SharedEnvironment;
+  LHr := TWebView2Loader.Instance.CreateControllerWithProfile(
+    AEnv, Handle, LOpts, FControllerHandler, LErr);
   if Failed(LHr) then
-    ForceDegraded(Format('创建 WebView2 Controller 失败 (HRESULT=0x%.8x)', [Cardinal(LHr)]));
+    ForceDegraded(Format('创建 WebView2 Controller 失败 (HRESULT=0x%.8x) %s',
+      [Cardinal(LHr), LErr]));
 end;
 
 procedure THbWebViewHost.OnControllerReady(AResult: HResult; const AController: ICoreWebView2Controller);
@@ -668,6 +810,9 @@ begin
     FMessageHandler := THbWebViewMessageReceivedHandler.Create(Self);
     if Succeeded(FWebView.add_WebMessageReceived(FMessageHandler, FWebMessageToken)) then
       FWebMessageSubscribed := True;
+    FProcessFailedHandler := THbWebViewProcessFailedHandler.Create(Self);
+    if Succeeded(FWebView.add_ProcessFailed(FProcessFailedHandler, FProcessFailedToken)) then
+      FProcessFailedSubscribed := True;
   end;
   SyncControllerBounds;
   FController.Set_IsVisible(1);
@@ -786,6 +931,115 @@ begin
   if SameText(LType, 'hb.selection') and THbWebSelection.FromJson(LPayload, LSel) then
     if Assigned(FOnTextSelection) then
       FOnTextSelection(Self, LSel);
+end;
+
+function THbWebViewHost.CallDevToolsProtocolMethod(const AMethod,
+  AParamsJson: string; out AError: string): Boolean;
+{$IFDEF MSWINDOWS}
+var
+  LParams: string;
+  LHr: HResult;
+  LHandler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
+{$ENDIF}
+begin
+  AError := '';
+  if Trim(AMethod) = '' then
+  begin
+    AError := 'CDP method name must not be empty';
+    Exit(False);
+  end;
+  {$IFDEF MSWINDOWS}
+  if (FState <> wvsReady) or (FWebView = nil) then
+  begin
+    AError := 'WebView2 is not ready';
+    Exit(False);
+  end;
+  LParams := Trim(AParamsJson);
+  if LParams = '' then
+    LParams := '{}';
+  LHandler := THbWebViewDevToolsCallHandler.Create;
+  LHr := FWebView.CallDevToolsProtocolMethod(
+    PWideChar(Trim(AMethod)), PWideChar(LParams), LHandler);
+  Result := Succeeded(LHr);
+  if not Result then
+    AError := Format('CallDevToolsProtocolMethod failed (0x%.8x)', [Cardinal(LHr)]);
+  {$ELSE}
+  AError := 'WebView2 is supported on Windows only';
+  Result := False;
+  {$ENDIF}
+end;
+
+function THbWebViewHost.SubscribeDevToolsEvent(const AEventName: string;
+  out AError: string): Boolean;
+{$IFDEF MSWINDOWS}
+var
+  LClean: string;
+  LReceiver: ICoreWebView2DevToolsProtocolEventReceiver;
+  LHandler: ICoreWebView2DevToolsProtocolEventReceivedEventHandler;
+  LToken: EventRegistrationToken;
+  LHr: HResult;
+{$ENDIF}
+begin
+  AError := '';
+  if Trim(AEventName) = '' then
+  begin
+    AError := 'CDP event name must not be empty';
+    Exit(False);
+  end;
+  {$IFDEF MSWINDOWS}
+  if (FState <> wvsReady) or (FWebView = nil) then
+  begin
+    AError := 'WebView2 is not ready';
+    Exit(False);
+  end;
+  LClean := Trim(AEventName);
+  LHr := FWebView.GetDevToolsProtocolEventReceiver(PWideChar(LClean), LReceiver);
+  if Failed(LHr) or (LReceiver = nil) then
+  begin
+    AError := Format('GetDevToolsProtocolEventReceiver failed (0x%.8x)', [Cardinal(LHr)]);
+    Exit(False);
+  end;
+  LHandler := THbWebViewDevToolsEventHandler.Create(Self, LClean);
+  LHr := LReceiver.add_DevToolsProtocolEventReceived(LHandler, LToken);
+  if Failed(LHr) then
+  begin
+    THbWebViewDevToolsEventHandler(LHandler as TObject).Detach;
+    AError := Format('add_DevToolsProtocolEventReceived failed (0x%.8x)', [Cardinal(LHr)]);
+    Exit(False);
+  end;
+  FDevToolsReceivers.Add(LReceiver);
+  FDevToolsTokens.Add(LToken);
+  FDevToolsHandlers.Add(LHandler);
+  Result := True;
+  {$ELSE}
+  AError := 'WebView2 is supported on Windows only';
+  Result := False;
+  {$ENDIF}
+end;
+
+procedure THbWebViewHost.DispatchDevToolsEvent(const AMethod, AParamsJson: string);
+begin
+  if Assigned(FOnDevToolsEvent) and (not (csDestroying in ComponentState)) then
+    FOnDevToolsEvent(Self, AMethod, AParamsJson);
+end;
+
+procedure THbWebViewHost.HandleProcessFailed(AKind: TWebView2ProcessFailedKind;
+  const AReason: string);
+var
+  LReason: string;
+begin
+  FLastProcessFailedKind := AKind;
+  Inc(FProcessFailureCount);
+  LReason := Trim(AReason);
+  if LReason = '' then
+    LReason := WebView2ProcessFailedKindToStr(AKind);
+  {$IFDEF MSWINDOWS}
+  if IsWebView2FatalProcessFailure(AKind) then
+    CloseController;
+  {$ENDIF}
+  ForceDegraded('WebView2 进程异常退出: ' + LReason);
+  if Assigned(FOnProcessFailed) and (not (csDestroying in ComponentState)) then
+    FOnProcessFailed(Self, AKind, LReason);
 end;
 
 function THbWebViewHost.ScrollToAnchor(const AAnchorId: string; AHighlightMs: Integer): Boolean;

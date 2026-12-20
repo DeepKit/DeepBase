@@ -22,7 +22,11 @@ uses
   DeepBase.HB.Dock.Types,
   DeepBase.HB.WebView.Types,
   DeepBase.VCL.HB.Theme,
-  DeepBase.VCL.HB.WebViewHost;
+  DeepBase.VCL.HB.WebViewHost,
+  Winapi.Windows,
+  System.IOUtils,
+  DeepBase.Browser.ProfileLock,
+  DeepBase.Browser.WebView2Loader;
 
 type
   [TestFixture]
@@ -32,8 +36,15 @@ type
     FMsgPayload: string;
     FLastSel: THbWebSelection;
     FSelCount: Integer;
+    FProcFailedCalled: Boolean;
+    FProcFailedKind: TWebView2ProcessFailedKind;
+    FDevToolsMethod: string;
+    FDevToolsParams: string;
     procedure HandleWebMessage(Sender: TObject; const AType, APayloadJson: string);
     procedure HandleTextSelection(Sender: TObject; const ASelection: THbWebSelection);
+    procedure HandleProcFailed(Sender: TObject; AKind: TWebView2ProcessFailedKind;
+      const AReason: string);
+    procedure HandleDevTools(Sender: TObject; const AMethod, AParamsJson: string);
   public
     [Setup]
     procedure Setup;
@@ -63,6 +74,15 @@ type
 
     [Test]
     procedure Test_Reparenting_PreservesInstanceAndLifecycle;
+
+    [Test]
+    procedure Test_ProcessFailed_TransitionsToDegradedAndFiresCallback;
+
+    [Test]
+    procedure Test_ProfileLock_Delegate_DetectsHeldLock;
+
+    [Test]
+    procedure Test_DevToolsProtocol_EventDispatch_And_DegradedGuard;
   end;
 
 implementation
@@ -293,6 +313,89 @@ begin
     end;
   finally
     LForm.Free;
+  end;
+end;
+
+procedure TTestHbWebViewHost.HandleProcFailed(Sender: TObject;
+  AKind: TWebView2ProcessFailedKind; const AReason: string);
+begin
+  FProcFailedCalled := True;
+  FProcFailedKind := AKind;
+end;
+
+procedure TTestHbWebViewHost.HandleDevTools(Sender: TObject;
+  const AMethod, AParamsJson: string);
+begin
+  FDevToolsMethod := AMethod;
+  FDevToolsParams := AParamsJson;
+end;
+
+procedure TTestHbWebViewHost.Test_ProcessFailed_TransitionsToDegradedAndFiresCallback;
+var
+  LHost: THbWebViewHost;
+begin
+  FProcFailedCalled := False;
+  FProcFailedKind := w2pfUnknownProcessExited;
+  LHost := THbWebViewHost.Create(nil);
+  try
+    LHost.OnProcessFailed := HandleProcFailed;
+    LHost.HandleProcessFailed(w2pfRenderProcessExited, 'renderer_crash_test');
+    Assert.IsTrue(FProcFailedCalled);
+    Assert.AreEqual(Ord(w2pfRenderProcessExited), Ord(FProcFailedKind));
+    Assert.AreEqual(Ord(w2pfRenderProcessExited), Ord(LHost.LastProcessFailedKind));
+    Assert.AreEqual(1, LHost.ProcessFailureCount);
+    Assert.IsTrue(LHost.State = wvsDegraded);
+  finally
+    LHost.Free;
+  end;
+end;
+
+procedure TTestHbWebViewHost.Test_ProfileLock_Delegate_DetectsHeldLock;
+var
+  LDir: string;
+  LLockFile: string;
+  LHandle: THandle;
+begin
+  LDir := TPath.Combine(TPath.GetTempPath, 'hb_wv_lock_' + TGUID.NewGuid.ToString.Replace('{', '').Replace('}', ''));
+  LLockFile := TPath.Combine(LDir, 'EBWebView\Default\LOCK');
+  ForceDirectories(ExtractFilePath(LLockFile));
+  try
+    LHandle := CreateFileW(PWideChar(LLockFile), GENERIC_READ or GENERIC_WRITE,
+      0, nil, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    Assert.IsTrue(LHandle <> INVALID_HANDLE_VALUE);
+    try
+      Assert.IsTrue(THbWebViewEnvPool.Instance.ProbeProfileLock(LDir) = wplHeld);
+      Assert.IsFalse(THbWebViewEnvPool.Instance.WaitProfileReleased(LDir, 120));
+    finally
+      CloseHandle(LHandle);
+    end;
+    Assert.IsTrue(THbWebViewEnvPool.Instance.ProbeProfileLock(LDir) = wplReleased);
+  finally
+    if TDirectory.Exists(LDir) then
+      TDirectory.Delete(LDir, True);
+  end;
+end;
+
+procedure TTestHbWebViewHost.Test_DevToolsProtocol_EventDispatch_And_DegradedGuard;
+var
+  LHost: THbWebViewHost;
+  LErr: string;
+begin
+  FDevToolsMethod := '';
+  FDevToolsParams := '';
+  LHost := THbWebViewHost.Create(nil);
+  try
+    Assert.IsFalse(LHost.CallDevToolsProtocolMethod('Page.getFrameTree', '{}', LErr));
+    Assert.IsTrue(LErr <> '');
+    Assert.IsFalse(LHost.SubscribeDevToolsEvent('Network.responseReceived', LErr));
+    Assert.IsTrue(LErr <> '');
+
+    LHost.OnDevToolsEvent := HandleDevTools;
+    LHost.DispatchDevToolsEvent('Page.loadEventFired', '{"timestamp":1.5}');
+    Assert.AreEqual('Page.loadEventFired', FDevToolsMethod);
+    Assert.AreEqual('{"timestamp":1.5}', FDevToolsParams);
+  finally
+    LHost.Free;
   end;
 end;
 

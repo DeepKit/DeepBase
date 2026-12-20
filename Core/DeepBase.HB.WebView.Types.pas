@@ -63,6 +63,7 @@ type
 
   THbWebViewEnvConfig = record
     UserDataFolder: string;
+    ProfileName: string;
     SharedEnvironment: Boolean;
     AdditionalBrowserArgs: string;
     Language: string;
@@ -212,6 +213,7 @@ end;
 class function THbWebViewEnvConfig.Default: THbWebViewEnvConfig;
 begin
   Result.UserDataFolder := '';
+  Result.ProfileName := '';
   Result.SharedEnvironment := True;
   Result.AdditionalBrowserArgs := '';
   Result.Language := 'zh-CN';

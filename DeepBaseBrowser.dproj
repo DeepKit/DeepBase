@@ -131,6 +131,11 @@
         <DCCReference Include="Features\DeepBase.Browser.AutomationAdapter.pas"/>
         <DCCReference Include="Features\DeepBase.Browser.PageDriver.pas"/>
         <DCCReference Include="Features\DeepBase.Browser.IoC.pas"/>
+        <DCCReference Include="Features\DeepBase.Browser.ProfileLock.pas"/>
+        <DCCReference Include="Features\DeepBase.Browser.WebView2Loader.pas"/>
+        <DCCReference Include="Features\DeepBase.Browser.CdpTransport.pas"/>
+        <DCCReference Include="Features\DeepBase.Browser.ControlledAction.pas"/>
+        <DCCReference Include="Features\DeepBase.Desktop.Actor.Bridge.Cdp.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

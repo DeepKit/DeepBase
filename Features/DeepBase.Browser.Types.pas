@@ -88,6 +88,9 @@ type
     HealthCheckIntervalMs: Integer;
     UnresponsiveThresholdMs: Integer;
     AutoRecoveryEnabled: Boolean;
+    ProfileLockWaitMs: Integer;
+    CrashCircuitWindowSec: Integer;
+    CrashCircuitThreshold: Integer;
     class function Default: TBrowserRecoveryConfig; static;
   end;
 
@@ -313,6 +316,19 @@ type
       read GetSessionFactory write SetSessionFactory;
   end;
 
+  /// <summary>W6 safety capability interface preventing blind recovery retries
+  /// while an action outcome is uncertain or a crash circuit has tripped.</summary>
+  IBrowserRecoverySafety = interface
+    ['{8F3E1D2C-4B5A-47E9-9C6D-1A2B3C4D5E6F}']
+    procedure MarkOutcomeUnknown(const ASessionId: TBrowserSessionId;
+      const AReason: string);
+    procedure ClearOutcomeUnknown(const ASessionId: TBrowserSessionId);
+    function HasOutcomeUnknown(const ASessionId: TBrowserSessionId): Boolean;
+    function IsCrashCircuitTripped(const ASessionId: TBrowserSessionId): Boolean;
+    procedure RegisterProfileDir(const ASessionId: TBrowserSessionId;
+      const AProfileDir: string);
+  end;
+
   IResponseWaiter = interface
     ['{F7B5A4D3-6E8C-7D0B-1F2A-3B4C5D6E7F80}']
     function StartWaiting(const AResponseSelector,
@@ -368,6 +384,9 @@ begin
   Result.HealthCheckIntervalMs := 5000;
   Result.UnresponsiveThresholdMs := 30000;
   Result.AutoRecoveryEnabled := True;
+  Result.ProfileLockWaitMs := 3000;
+  Result.CrashCircuitWindowSec := 600;
+  Result.CrashCircuitThreshold := 3;
 end;
 
 class function TBrowserSnapshot.Create(const ASessionId: TBrowserSessionId;
