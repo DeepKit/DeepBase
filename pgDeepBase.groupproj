@@ -54,9 +54,6 @@
         <Projects Include="DeepBaseGovernance.dproj">
             <Dependencies/>
         </Projects>
-        <Projects Include="DeepBaseIntentClarification.dproj">
-            <Dependencies/>
-        </Projects>
         <Projects Include="DeepBaseFeatures.dproj">
             <Dependencies/>
         </Projects>
@@ -200,15 +197,6 @@
     <Target Name="DeepBaseInference:Make">
         <MSBuild Projects="DeepBaseInference.dproj" Targets="Make"/>
     </Target>
-    <Target Name="DeepBaseIntentClarification">
-        <MSBuild Projects="DeepBaseIntentClarification.dproj"/>
-    </Target>
-    <Target Name="DeepBaseIntentClarification:Clean">
-        <MSBuild Projects="DeepBaseIntentClarification.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="DeepBaseIntentClarification:Make">
-        <MSBuild Projects="DeepBaseIntentClarification.dproj" Targets="Make"/>
-    </Target>
     <Target Name="DeepBaseLLM">
         <MSBuild Projects="DeepBaseLLM.dproj"/>
     </Target>
@@ -300,13 +288,13 @@
         <MSBuild Projects="DeepBaseVCL.dproj" Targets="Make"/>
     </Target>
     <Target Name="Build">
-        <CallTarget Targets="DeepBaseCore;DeepBaseServices;DeepAxis;DeepBaseDesktopActor;DeepBaseBrowser;DeepBaseCommerce;DeepBaseInference;DeepBasePlatform;DeepBaseSpeechCore;DeepBasePersistence;DeepBaseLLM;DeepBaseDataPlatform;DeepBaseSpeechASR;DeepBaseSpeechTTS;DeepBaseSpeechVoice;DeepBaseSpeechWake;DeepBaseGovernance;DeepBaseIntentClarification;DeepBaseFeatures;DeepBaseFMX;DeepBaseVCL;dclDeepBaseCore;dclDeepBaseFMX;dclDeepBaseVCL"/>
+        <CallTarget Targets="DeepBaseCore;DeepBaseServices;DeepAxis;DeepBaseDesktopActor;DeepBaseBrowser;DeepBaseCommerce;DeepBaseInference;DeepBasePlatform;DeepBaseSpeechCore;DeepBasePersistence;DeepBaseLLM;DeepBaseDataPlatform;DeepBaseSpeechASR;DeepBaseSpeechTTS;DeepBaseSpeechVoice;DeepBaseSpeechWake;DeepBaseGovernance;DeepBaseFeatures;DeepBaseFMX;DeepBaseVCL;dclDeepBaseCore;dclDeepBaseFMX;dclDeepBaseVCL"/>
     </Target>
     <Target Name="Clean">
-        <CallTarget Targets="dclDeepBaseVCL:Clean;dclDeepBaseFMX:Clean;dclDeepBaseCore:Clean;DeepBaseVCL:Clean;DeepBaseFMX:Clean;DeepBaseFeatures:Clean;DeepBaseIntentClarification:Clean;DeepBaseGovernance:Clean;DeepBaseSpeechWake:Clean;DeepBaseSpeechVoice:Clean;DeepBaseSpeechTTS:Clean;DeepBaseSpeechASR:Clean;DeepBaseDataPlatform:Clean;DeepBaseLLM:Clean;DeepBasePersistence:Clean;DeepBaseSpeechCore:Clean;DeepBasePlatform:Clean;DeepBaseInference:Clean;DeepBaseCommerce:Clean;DeepBaseBrowser:Clean;DeepBaseDesktopActor:Clean;DeepAxis:Clean;DeepBaseServices:Clean;DeepBaseCore:Clean"/>
+        <CallTarget Targets="dclDeepBaseVCL:Clean;dclDeepBaseFMX:Clean;dclDeepBaseCore:Clean;DeepBaseVCL:Clean;DeepBaseFMX:Clean;DeepBaseFeatures:Clean;DeepBaseGovernance:Clean;DeepBaseSpeechWake:Clean;DeepBaseSpeechVoice:Clean;DeepBaseSpeechTTS:Clean;DeepBaseSpeechASR:Clean;DeepBaseDataPlatform:Clean;DeepBaseLLM:Clean;DeepBasePersistence:Clean;DeepBaseSpeechCore:Clean;DeepBasePlatform:Clean;DeepBaseInference:Clean;DeepBaseCommerce:Clean;DeepBaseBrowser:Clean;DeepBaseDesktopActor:Clean;DeepAxis:Clean;DeepBaseServices:Clean;DeepBaseCore:Clean"/>
     </Target>
     <Target Name="Make">
-        <CallTarget Targets="DeepBaseCore:Make;DeepBaseServices:Make;DeepAxis:Make;DeepBaseDesktopActor:Make;DeepBaseBrowser:Make;DeepBaseCommerce:Make;DeepBaseInference:Make;DeepBasePlatform:Make;DeepBaseSpeechCore:Make;DeepBasePersistence:Make;DeepBaseLLM:Make;DeepBaseDataPlatform:Make;DeepBaseSpeechASR:Make;DeepBaseSpeechTTS:Make;DeepBaseSpeechVoice:Make;DeepBaseSpeechWake:Make;DeepBaseGovernance:Make;DeepBaseIntentClarification:Make;DeepBaseFeatures:Make;DeepBaseFMX:Make;DeepBaseVCL:Make;dclDeepBaseCore:Make;dclDeepBaseFMX:Make;dclDeepBaseVCL:Make"/>
+        <CallTarget Targets="DeepBaseCore:Make;DeepBaseServices:Make;DeepAxis:Make;DeepBaseDesktopActor:Make;DeepBaseBrowser:Make;DeepBaseCommerce:Make;DeepBaseInference:Make;DeepBasePlatform:Make;DeepBaseSpeechCore:Make;DeepBasePersistence:Make;DeepBaseLLM:Make;DeepBaseDataPlatform:Make;DeepBaseSpeechASR:Make;DeepBaseSpeechTTS:Make;DeepBaseSpeechVoice:Make;DeepBaseSpeechWake:Make;DeepBaseGovernance:Make;DeepBaseFeatures:Make;DeepBaseFMX:Make;DeepBaseVCL:Make;dclDeepBaseCore:Make;dclDeepBaseFMX:Make;dclDeepBaseVCL:Make"/>
     </Target>
     <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
 </Project>

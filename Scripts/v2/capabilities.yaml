@@ -68,24 +68,33 @@ domains:
       - Features/DeepBase.LLM.Client.pas
       - Features/DeepBase.LLM.HTTP.pas
       - Features/DeepBase.LLM.Service.pas
-    legacy_debt_units:
+    legacy_debt_units: []
+    purged_debt_units:
       - DeepBaseIntentClarification.dpk
-    removal_wp: W4-W7
-    notes: Clarify LLM client boundaries and decouple optional IntentClarification.
+    removal_wp: L1-WP2
+    notes: Clarify LLM client boundaries; legacy IntentClarification purged in L1-WP2.
 
   ics:
     owner_package: DeepBaseCore.dpk
     root_dirs:
       - Core
       - VCL
-    canonical_units: []
-    reserved_target_units:
+    canonical_units:
       - Core/DeepBase.ICS.Contracts.pas
       - Core/DeepBase.ICS.Baton.pas
+      - Core/DeepBase.ICS.Dependency.pas
+      - Core/DeepBase.ICS.DispatchAuth.pas
+      - Core/DeepBase.ICS.EventRecord.pas
+      - Core/DeepBase.ICS.OutputFrame.pas
+      - Core/DeepBase.ICS.Protection.pas
+      - Core/DeepBase.ICS.Provenance.pas
+      - Core/DeepBase.ICS.Kit.pas
       - VCL/DeepBase.VCL.HB.IcsWidgets.pas
+      - VCL/DeepBase.VCL.HB.IcsActionKit.pas
+      - VCL/DeepBase.VCL.HB.IcsGateKit.pas
       - VCL/DeepBase.VCL.HB.ReconcileBinder.pas
-    removal_wp: W4
-    notes: Reserved integration target for active DEEPBASE-ICS-HB-V1 workstream.
+    removal_wp: L1-WP2
+    notes: Canonical ICS contracts and four-piece VCL suite (no TIcsWorkspace god object).
 
   platform.desktop_input:
     owner_package: DeepBasePlatform.dpk

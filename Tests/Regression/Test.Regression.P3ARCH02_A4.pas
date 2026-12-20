@@ -10,8 +10,6 @@ uses
   System.Threading,
   DUnitX.TestFramework,
   Test.Regression.Base,
-  DeepBase.IntentClarification.Types,
-  DeepBase.IntentClarification.Storage,
   DeepBase.DB.StatusMachine,
   DeepBase.Resilience.Bulkhead,
   DeepBase.Exceptions,
@@ -40,10 +38,6 @@ type
     procedure SetUp; override;
     [TearDown]
     procedure TearDown; override;
-
-    [Test]
-    [Description('P-DB-07: Invariant locale float parsing for TRapportProfile')]
-    procedure Test_P_DB_07_InvariantLocaleFloatParsing;
 
     [Test]
     [Description('P-DB-06: StatusMachine concurrent transit and heartbeat')]
@@ -84,7 +78,7 @@ end;
 
 function TP3ARCH02_A4Test.GetAffectedFile: string;
 begin
-  Result := 'Persistence/DeepBase.IntentClarification.Storage.pas';
+  Result := 'Persistence/DeepBase.DB.StatusMachine.pas';
 end;
 
 procedure TP3ARCH02_A4Test.SetUp;
@@ -97,31 +91,6 @@ procedure TP3ARCH02_A4Test.TearDown;
 begin
   CleanupTempTestDir(FTestDir);
   inherited;
-end;
-
-procedure TP3ARCH02_A4Test.Test_P_DB_07_InvariantLocaleFloatParsing;
-var
-  Storage: TClarificationStorage;
-  Profile: TRapportProfile;
-  SavedSep: Char;
-  LJson: string;
-begin
-  LogTestStart('Test_P_DB_07_InvariantLocaleFloatParsing');
-  SavedSep := FormatSettings.DecimalSeparator;
-  Storage := TClarificationStorage.Create;
-  try
-    FormatSettings.DecimalSeparator := ','; // German / French locale simulator
-    LJson := '{"userId":"u1","trustLevel":0.85,"familiarity":0.72,"preferredDepth":0.93}';
-    Profile := Storage.JsonToRapport(LJson);
-    Assert.AreEqual('u1', Profile.UserId, 'UserId mismatch');
-    Assert.IsTrue(Abs(Profile.TrustLevel - 0.85) < 0.001, 'TrustLevel must parse with invariant dot');
-    Assert.IsTrue(Abs(Profile.Familiarity - 0.72) < 0.001, 'Familiarity must parse with invariant dot');
-    Assert.IsTrue(Abs(Profile.PreferredDepth - 0.93) < 0.001, 'PreferredDepth must parse with invariant dot');
-  finally
-    FormatSettings.DecimalSeparator := SavedSep;
-    Storage.Free;
-    LogTestEnd('Test_P_DB_07_InvariantLocaleFloatParsing');
-  end;
 end;
 
 procedure TP3ARCH02_A4Test.Test_P_DB_06_StatusMachine_ConcurrentTransit;

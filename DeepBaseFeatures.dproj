@@ -152,7 +152,6 @@
         <DCCReference Include="rtl.dcp"/>
         <DCCReference Include="DeepBaseCore.dcp"/>
         <DCCReference Include="DeepBaseLLM.dcp"/>
-        <DCCReference Include="DeepBaseIntentClarification.dcp"/>
         <DCCReference Include="DeepBaseBrowser.dcp"/>
         <DCCReference Include="DeepBaseCommerce.dcp"/>
         <DCCReference Include="DeepBaseInference.dcp"/>

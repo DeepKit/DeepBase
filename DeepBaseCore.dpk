@@ -179,6 +179,7 @@ contains
   DeepBase.ICS.EventRecord in 'Core\DeepBase.ICS.EventRecord.pas',
   DeepBase.ICS.OutputFrame in 'Core\DeepBase.ICS.OutputFrame.pas',
   DeepBase.ICS.Protection in 'Core\DeepBase.ICS.Protection.pas',
-  DeepBase.ICS.Provenance in 'Core\DeepBase.ICS.Provenance.pas';
+  DeepBase.ICS.Provenance in 'Core\DeepBase.ICS.Provenance.pas',
+  DeepBase.ICS.Kit in 'Core\DeepBase.ICS.Kit.pas';
 
 end.

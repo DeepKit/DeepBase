@@ -12,6 +12,12 @@
     "Persistence/DeepBase.DB.DoQry.pas",
     "Core/DeepBase.ICS.Contracts.pas",
     "Core/DeepBase.ICS.Baton.pas",
+    "Core/DeepBase.ICS.Dependency.pas",
+    "Core/DeepBase.ICS.EventRecord.pas",
+    "Core/DeepBase.ICS.OutputFrame.pas",
+    "Core/DeepBase.ICS.Protection.pas",
+    "Core/DeepBase.ICS.Provenance.pas",
+    "Core/DeepBase.ICS.Kit.pas",
     "Core/DeepBase.HB.Reconcile.pas",
     "Core/DeepBase.Net.Transport.pas",
     "Persistence/*.pas",
@@ -22,11 +28,23 @@
       "globs": [
         "Core/DeepBase.ICS.Contracts.pas",
         "Core/DeepBase.ICS.Baton.pas",
+        "Core/DeepBase.ICS.Dependency.pas",
+        "Core/DeepBase.ICS.EventRecord.pas",
+        "Core/DeepBase.ICS.OutputFrame.pas",
+        "Core/DeepBase.ICS.Protection.pas",
+        "Core/DeepBase.ICS.Provenance.pas",
+        "Core/DeepBase.ICS.Kit.pas",
         "Core/DeepBase.HB.Reconcile.pas"
       ],
       "public_globs": [
         "Core/DeepBase.ICS.Contracts.pas",
         "Core/DeepBase.ICS.Baton.pas",
+        "Core/DeepBase.ICS.Dependency.pas",
+        "Core/DeepBase.ICS.EventRecord.pas",
+        "Core/DeepBase.ICS.OutputFrame.pas",
+        "Core/DeepBase.ICS.Protection.pas",
+        "Core/DeepBase.ICS.Provenance.pas",
+        "Core/DeepBase.ICS.Kit.pas",
         "Core/DeepBase.HB.Reconcile.pas"
       ],
       "allow_deps": [

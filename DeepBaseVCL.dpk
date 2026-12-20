@@ -141,6 +141,8 @@ contains
   DeepBase.VCL.HB.MorphShell in 'VCL\DeepBase.VCL.HB.MorphShell.pas',
   DeepBase.VCL.HB.ReconcileBinder in 'VCL\DeepBase.VCL.HB.ReconcileBinder.pas',
   DeepBase.VCL.HB.IcsWidgets in 'VCL\DeepBase.VCL.HB.IcsWidgets.pas',
+  DeepBase.VCL.HB.IcsActionKit in 'VCL\DeepBase.VCL.HB.IcsActionKit.pas',
+  DeepBase.VCL.HB.IcsGateKit in 'VCL\DeepBase.VCL.HB.IcsGateKit.pas',
   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
 
 end.

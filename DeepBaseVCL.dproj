@@ -192,6 +192,8 @@
         <DCCReference Include="VCL\DeepBase.VCL.DesktopLifecycle.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.HB.TrayFlyout.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.HB.ToastStack.pas"/>
+        <DCCReference Include="VCL\DeepBase.VCL.HB.IcsActionKit.pas"/>
+        <DCCReference Include="VCL\DeepBase.VCL.HB.IcsGateKit.pas"/>
         <DCCReference Include="VCL\DeepBase.AutoFix.VclHook.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>

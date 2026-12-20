@@ -59,7 +59,7 @@ type
     procedure FeaturesMetaPackage_RequiresSubPackages;
 
     [Test]
-    procedure FeaturesMetaPackage_ContainsIntentClarificationSubpackage;
+    procedure FeaturesMetaPackage_ExcludesPurgedIntentClarification;
 
     [Test]
     procedure FeaturesSource_OptionalFeatureImplementationsLiveUnderFeatures;
@@ -421,8 +421,6 @@ begin
     'DeepBaseFeatures.dpk must require DeepBaseCore');
   Assert.IsTrue(TextContainsInsensitive(DpkText, 'DeepBaseLLM'),
     'DeepBaseFeatures.dpk must require DeepBaseLLM');
-  Assert.IsTrue(TextContainsInsensitive(DpkText, 'DeepBaseIntentClarification'),
-    'DeepBaseFeatures.dpk must require DeepBaseIntentClarification');
   Assert.IsTrue(TextContainsInsensitive(DpkText, 'DeepBaseBrowser'),
     'DeepBaseFeatures.dpk must require DeepBaseBrowser');
   Assert.IsTrue(TextContainsInsensitive(DpkText, 'DeepBaseCommerce'),
@@ -440,30 +438,17 @@ begin
     'DeepBaseFeatures.dpk meta-package must not contain units directly');
 end;
 
-procedure TPackageBoundaryTests.FeaturesMetaPackage_ContainsIntentClarificationSubpackage;
+procedure TPackageBoundaryTests.FeaturesMetaPackage_ExcludesPurgedIntentClarification;
 var
   DpkText: string;
-  IcDpkText: string;
+  RepoRoot: string;
 begin
-  DpkText := ReadRepoFile('DeepBaseFeatures.dpk').ToLowerInvariant;
-  // Features meta-package requires DeepBaseIntentClarification as sub-package
-  Assert.IsTrue(TextContainsInsensitive(DpkText, 'DeepBaseIntentClarification'),
-    'DeepBaseFeatures.dpk must require DeepBaseIntentClarification sub-package');
-  // IC Storage must stay in DeepBaseIntentClarification (or Persistence), not in Features
-  Assert.IsFalse(TextContainsInsensitive(DpkText,
-    'Features\DeepBase.IntentClarification.Storage.pas'),
-    'IntentClarification FireDAC storage must stay in sub-package, not Features.');
-  // Verify DeepBaseIntentClarification.dpk contains Phase 2 units
-  IcDpkText := ReadRepoFile('DeepBaseIntentClarification.dpk').ToLowerInvariant;
-  Assert.IsTrue(TextContainsInsensitive(IcDpkText, 'DeepBase.IntentClarification.Engine'),
-    'DeepBaseIntentClarification.dpk must contain Engine unit');
-  Assert.IsTrue(TextContainsInsensitive(IcDpkText, 'DeepBase.IntentClarification.IoC'),
-    'DeepBaseIntentClarification.dpk must contain IoC unit');
-  Assert.IsTrue(TextContainsInsensitive(IcDpkText, 'DeepBase.IntentClarification.Registration'),
-    'DeepBaseIntentClarification.dpk must contain Registration');
-  Assert.IsFalse(TextContainsInsensitive(IcDpkText,
-    'DeepBase.IntentClarification.Storage.pas'),
-    'IntentClarification FireDAC storage must NOT be in IC sub-package');
+  RepoRoot := FindRepoRoot;
+  DpkText := ReadRepoFile('DeepBaseFeatures.dpk');
+  Assert.IsFalse(TextContainsInsensitive(DpkText, 'DeepBaseIntentClarification'),
+    'DeepBaseFeatures.dpk must not require purged DeepBaseIntentClarification');
+  Assert.IsFalse(TFile.Exists(TPath.Combine(RepoRoot, 'DeepBaseIntentClarification.dpk')),
+    'Purged DeepBaseIntentClarification.dpk must not exist');
 end;
 
 procedure TPackageBoundaryTests.FeaturesSource_OptionalFeatureImplementationsLiveUnderFeatures;
@@ -609,7 +594,7 @@ end;
 
 procedure TPackageBoundaryTests.PersistenceSource_DatabaseImplementationsLiveUnderPersistence;
 const
-  MOVED_DATABASE_UNITS: array[0..14] of string = (
+  MOVED_DATABASE_UNITS: array[0..13] of string = (
     'DeepBase.DB.ConnectionPool.pas',
     'DeepBase.DB.Pool.pas',
     'DeepBase.DB.DoQry.pas',
@@ -623,7 +608,6 @@ const
     'DeepBase.Persistence.Protection.FireDAC.pas',
     'DeepBase.Persistence.Theme.FireDAC.pas',
     'DeepBase.Persistence.RuntimeRegistration.pas',
-    'DeepBase.IntentClarification.Storage.pas',
     'DeepBase.DB.BundleStore.pas'
   );
 var
@@ -657,7 +641,7 @@ begin
     'AntiTamper storage moved behind Persistence adapter and must not remain known FireDAC debt.');
   Assert.IsFalse(TextContainsInsensitive(ScriptText,
     'Features\DeepBase.IntentClarification.Storage.pas'),
-    'IntentClarification storage moved to Persistence and must not remain known FireDAC debt.');
+    'Purged IntentClarification storage must not remain in known FireDAC debt.');
   Assert.IsTrue(TextContainsInsensitive(ScriptText,
     'Features\DeepBase.Speech.Schema.pas'),
     'Speech schema moved to DeepBaseSpeechVoice under Features and must be explicitly tracked.');
