@@ -83,6 +83,9 @@ type
 
     [Test]
     procedure Test_DevToolsProtocol_EventDispatch_And_DegradedGuard;
+
+    [Test]
+    procedure Test_OnEnvironmentReady_PropagatesErrorDetailToDegradedReason;
   end;
 
 implementation
@@ -394,6 +397,31 @@ begin
     LHost.DispatchDevToolsEvent('Page.loadEventFired', '{"timestamp":1.5}');
     Assert.AreEqual('Page.loadEventFired', FDevToolsMethod);
     Assert.AreEqual('{"timestamp":1.5}', FDevToolsParams);
+  finally
+    LHost.Free;
+  end;
+end;
+
+type
+  THbWebViewHostCracker = class(THbWebViewHost);
+
+procedure TTestHbWebViewHost.Test_OnEnvironmentReady_PropagatesErrorDetailToDegradedReason;
+var
+  LHost: THbWebViewHost;
+begin
+  LHost := THbWebViewHost.Create(nil);
+  try
+    {$IFDEF MSWINDOWS}
+    THbWebViewHostCracker(LHost).OnEnvironmentReady(
+      E_ACCESSDENIED, nil, 'PROFILE_LOCK_HELD: C:\tmp\udf');
+    Assert.IsTrue(LHost.State = wvsDegraded);
+    Assert.IsTrue(Pos('PROFILE_LOCK_HELD', LHost.LastError) > 0,
+      'LastError missing PROFILE_LOCK_HELD: ' + LHost.LastError);
+    Assert.IsTrue(Pos('PROFILE_LOCK_HELD', LHost.DegradedReason) > 0,
+      'DegradedReason missing PROFILE_LOCK_HELD: ' + LHost.DegradedReason);
+    {$ELSE}
+    Assert.Pass('MSWINDOWS only');
+    {$ENDIF}
   finally
     LHost.Free;
   end;

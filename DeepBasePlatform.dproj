@@ -135,6 +135,9 @@
         <DCCReference Include="Features\DeepBase.Graph.pas"/>
         <DCCReference Include="Features\UIAutomationClient_TLB.pas"/>
         <DCCReference Include="Features\DeepBase.ClipboardGuard.pas"/>
+        <DCCReference Include="Features\DeepBase.Platform.Win32.Focus.pas"/>
+        <DCCReference Include="Features\DeepBase.Platform.Win32.Ime.pas"/>
+        <DCCReference Include="Features\DeepBase.Platform.Win32.Input.pas"/>
         <DCCReference Include="Features\DeepBase.WindowMonitor.pas"/>
         <DCCReference Include="Features\DeepBase.UIA.Types.pas"/>
         <DCCReference Include="Features\DeepBase.UIA.Engine.pas"/>

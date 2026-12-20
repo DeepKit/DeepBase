@@ -50,7 +50,8 @@ type
     {$IFDEF MSWINDOWS}
     FEnvironments: TDictionary<string, ICoreWebView2Environment>;
     FCreatingKeys: TDictionary<string, TList<THbWebViewHost>>;
-    procedure NotifyEnvCreated(const APoolKey: string; AResult: HResult; const AEnv: ICoreWebView2Environment);
+    procedure NotifyEnvCreated(const APoolKey: string; AResult: HResult;
+      const AEnv: ICoreWebView2Environment; const AErrorDetail: string = '');
     {$ENDIF}
   public
     constructor Create;
@@ -116,7 +117,6 @@ type
     FDevToolsReceivers: TList<ICoreWebView2DevToolsProtocolEventReceiver>;
     FDevToolsTokens: TList<EventRegistrationToken>;
     FDevToolsHandlers: TList<ICoreWebView2DevToolsProtocolEventReceivedEventHandler>;
-    procedure OnEnvironmentReady(AResult: HResult; const AEnv: ICoreWebView2Environment);
     procedure OnControllerReady(AResult: HResult; const AController: ICoreWebView2Controller);
     procedure SyncControllerBounds;
     procedure ApplyPendingVirtualHosts;
@@ -130,6 +130,10 @@ type
     procedure SetFallbackText(const AValue: string);
     function GetVirtualHostCount: Integer;
   protected
+    {$IFDEF MSWINDOWS}
+    procedure OnEnvironmentReady(AResult: HResult;
+      const AEnv: ICoreWebView2Environment; const AErrorDetail: string = '');
+    {$ENDIF}
     procedure Paint; override;
     procedure Resize; override;
     procedure SetParent(AParent: TWinControl); override;
@@ -518,14 +522,14 @@ begin
     '', AUserDataFolder, LOpts, LHandler, LErr);
   if Failed(LHr) then
   begin
-    NotifyEnvCreated(APoolKey, LHr, nil);
+    NotifyEnvCreated(APoolKey, LHr, nil, LErr);
     Exit(False);
   end;
   Result := True;
 end;
 
 procedure THbWebViewEnvPool.NotifyEnvCreated(const APoolKey: string; AResult: HResult;
-  const AEnv: ICoreWebView2Environment);
+  const AEnv: ICoreWebView2Environment; const AErrorDetail: string);
 var
   LWaiters: TList<THbWebViewHost>;
   LSnapshot: TArray<THbWebViewHost>;
@@ -547,7 +551,7 @@ begin
   end;
   for LHost in LSnapshot do
     if Assigned(LHost) then
-      LHost.OnEnvironmentReady(AResult, AEnv);
+      LHost.OnEnvironmentReady(AResult, AEnv, AErrorDetail);
 end;
 {$ENDIF}
 
@@ -750,7 +754,8 @@ begin
     Exit;
   end;
   SetState(wvsInitializing, '');
-  if not THbWebViewEnvPool.Instance.RequestEnvironment(Self, FPoolKey, FEnvConfig.UserDataFolder) then
+  if (not THbWebViewEnvPool.Instance.RequestEnvironment(Self, FPoolKey, FEnvConfig.UserDataFolder)) and
+     (FState <> wvsDegraded) then
     ForceDegraded('共享 WebView2 环境初始化失败');
   {$ELSE}
   ForceDegraded('当前平台不支持 Win32 WebView2 Runtime');
@@ -764,16 +769,21 @@ begin
 end;
 
 {$IFDEF MSWINDOWS}
-procedure THbWebViewHost.OnEnvironmentReady(AResult: HResult; const AEnv: ICoreWebView2Environment);
+procedure THbWebViewHost.OnEnvironmentReady(AResult: HResult;
+  const AEnv: ICoreWebView2Environment; const AErrorDetail: string);
 var
   LHr: HResult;
   LOpts: TWebView2EnvironmentOptionsRec;
   LErr: string;
+  LReason: string;
 begin
   if (csDestroying in ComponentState) or (FState = wvsDisposed) then Exit;
   if Failed(AResult) or (AEnv = nil) or (not HandleAllocated) then
   begin
-    ForceDegraded(Format('WebView2 环境不可用 (HRESULT=0x%.8x)', [Cardinal(AResult)]));
+    LReason := Format('WebView2 环境不可用 (HRESULT=0x%.8x)', [Cardinal(AResult)]);
+    if Trim(AErrorDetail) <> '' then
+      LReason := LReason + ' ' + Trim(AErrorDetail);
+    ForceDegraded(LReason);
     Exit;
   end;
   FControllerHandler := THbWebViewControllerCompletedHandler.Create(Self);

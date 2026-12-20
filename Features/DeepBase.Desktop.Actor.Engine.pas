@@ -15,8 +15,11 @@ uses
   System.SysUtils, System.Types, System.Generics.Collections, System.Classes,
   System.Hash, System.Math, System.JSON, System.DateUtils,
   Winapi.Windows, Winapi.PsAPI,
+  DeepBase.EHAI.Types, DeepBase.ICS.Contracts,
+  DeepBase.Platform.Win32.Focus, DeepBase.Platform.Win32.Ime,
   DeepBase.Desktop.Actor.Types, DeepBase.Desktop.Actor.ProfileStore,
-  DeepBase.Desktop.Actor.Locators, DeepBase.Desktop.Actor.Locator.WebDom;
+  DeepBase.Desktop.Actor.Locators, DeepBase.Desktop.Actor.Locator.WebDom,
+  DeepBase.Desktop.Actor.InputWin32;
 
 type
   { 环境捕获：按已验签图纸采集窗口指纹。 }
@@ -65,11 +68,15 @@ type
 private
   FStore: TGuiProfileStore;
   FDevice: IDesktopInputDevice;
+  FFocusGuard: TWin32FocusGuard;
+  FOwnsFocusGuard: Boolean;
+  FImeGuard: IWin32ImeGuard;
   FLocators: TDictionary<TGuiLocatorKind, ILocatorStrategy>;
   FClock: TGuiClockFunc;
   FLiveWindowGate: Boolean;
   FEnvProvider: TGuiEnvProvider;
   FConfirmCallback: TGuiConfirmCallback;
+  FDestructiveConfirmCallback: TGuiConfirmCallback;
   FGuardHook: TGuiGuardVerifyHook;
   FWebDomExecutor: IWebDomExecutor;
   FPostHook: TGuiPostVerifyHook;
@@ -101,12 +108,18 @@ private
 public
   constructor Create(AStore: TGuiProfileStore;
     const ADevice: IDesktopInputDevice);
+  class function CreateWithWin32Platform(
+    AStore: TGuiProfileStore): TGuiActionEngine; static;
   destructor Destroy; override;
   procedure RegisterLocator(AKind: TGuiLocatorKind;
     const AStrategy: ILocatorStrategy);
   procedure SetEnvProvider(const AProvider: TGuiEnvProvider);
   procedure SetWebDomExecutor(const AExecutor: IWebDomExecutor);
   procedure SetConfirmCallback(const ACallback: TGuiConfirmCallback);
+  procedure SetDestructiveConfirmCallback(const ACallback: TGuiConfirmCallback);
+  procedure SetFocusGuard(AFocusGuard: TWin32FocusGuard;
+    AOwnsGuard: Boolean = False);
+  procedure SetImeGuard(const AImeGuard: IWin32ImeGuard);
   procedure SetGuardVerifyHook(const AHook: TGuiGuardVerifyHook);
   procedure SetPostVerifyHook(const AHook: TGuiPostVerifyHook);
   procedure SetOcclusionProvider(const AProvider: TGuiOcclusionProvider);
@@ -117,6 +130,8 @@ public
   { 公开供门禁测试直测真实环境捕获（D7/A08）；生产路径内部同源调用。 }
   class function DefaultEnvCapture(const ABundle: TGuiProfileBundle;
     out AEnv: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
+  function BuildPreviewFrame(const ARequest: TGuiActionRequest;
+    out AFrame: TIcsPreviewEnvFrame; out AResult: TGuiActionResult): Boolean;
   function ExecuteAction(const ARequest: TGuiActionRequest):
     TGuiActionResult;
   function ReadOnlyClick(const ARequest: TGuiActionRequest):
@@ -124,6 +139,11 @@ public
   function WriteText(const ARequest: TGuiActionRequest): TGuiActionResult;
   function CommitClick(const ARequest: TGuiActionRequest):
     TGuiActionResult;
+  function ExecuteDestructive(const ARequest: TGuiActionRequest;
+    const AHumanAction: TEhaiInteractionAction): TGuiActionResult;
+  function ReconcileUncertainCommit(const AActionId: string;
+    const AHumanAction: TEhaiInteractionAction; AAborted: Boolean;
+    const ANote: string; out AError: string): Boolean;
 end;
 
 function OcclusionVerdict(const AInfos: TArray<TWindowOcclusionInfo>;
@@ -251,19 +271,39 @@ begin
   inherited Create;
   FStore := AStore;
   FDevice := ADevice;
+  FFocusGuard := nil;
+  FOwnsFocusGuard := False;
+  FImeGuard := nil;
   FLocators := TDictionary<TGuiLocatorKind, ILocatorStrategy>.Create;
   FClock := nil;
   FLiveWindowGate := True;
+end;
+
+class function TGuiActionEngine.CreateWithWin32Platform(
+  AStore: TGuiProfileStore): TGuiActionEngine;
+var
+  LDevice: IDesktopInputDevice;
+begin
+  LDevice := TWin32DesktopInputDevice.Create;
+  Result := TGuiActionEngine.Create(AStore, LDevice);
+  Result.SetFocusGuard(TWin32FocusGuard.Create, True);
+  Result.SetImeGuard(TWin32ImeGuard.Create);
 end;
 
 destructor TGuiActionEngine.Destroy;
 begin
   { D6：显式释放所持接口/回调引用（文档化所有权边界：Store 为借用不释放，
     Device/Locators/Executor 为引擎持有引用，析构时断开）。 }
+  if FOwnsFocusGuard then
+    FreeAndNil(FFocusGuard)
+  else
+    FFocusGuard := nil;
+  FImeGuard := nil;
   FDevice := nil;
   FWebDomExecutor := nil;
   FEnvProvider := nil;
   FConfirmCallback := nil;
+  FDestructiveConfirmCallback := nil;
   FGuardHook := nil;
   FPostHook := nil;
   FOcclusionProvider := nil;
@@ -291,6 +331,26 @@ end;
 procedure TGuiActionEngine.SetConfirmCallback(const ACallback: TGuiConfirmCallback);
 begin
   FConfirmCallback := ACallback;
+end;
+
+procedure TGuiActionEngine.SetDestructiveConfirmCallback(
+  const ACallback: TGuiConfirmCallback);
+begin
+  FDestructiveConfirmCallback := ACallback;
+end;
+
+procedure TGuiActionEngine.SetFocusGuard(AFocusGuard: TWin32FocusGuard;
+  AOwnsGuard: Boolean);
+begin
+  if FOwnsFocusGuard and (FFocusGuard <> AFocusGuard) then
+    FreeAndNil(FFocusGuard);
+  FFocusGuard := AFocusGuard;
+  FOwnsFocusGuard := AOwnsGuard;
+end;
+
+procedure TGuiActionEngine.SetImeGuard(const AImeGuard: IWin32ImeGuard);
+begin
+  FImeGuard := AImeGuard;
 end;
 
 procedure TGuiActionEngine.SetGuardVerifyHook(const AHook: TGuiGuardVerifyHook);
@@ -544,6 +604,16 @@ begin
      (AEnv.ForegroundHwnd <> AEnv.WindowHandle) then
     Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
       'window not foreground (env snapshot)', LPoint, LRect));
+  if (FFocusGuard <> nil) and (AEnv.WindowHandle <> 0) then
+  begin
+    var LFocusState: TWin32FocusState := FFocusGuard.ProbeWindow(AEnv.WindowHandle);
+    if LFocusState.UipiBlocked then
+      Exit(Fail(ARequest, @ABundle, LEnvHash, gvUipiBlocked,
+        'uipi blocked by higher-integrity target window', LPoint, LRect));
+    if LFocusState.IsHung then
+      Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
+        'target window is hung', LPoint, LRect));
+  end;
   if FLiveWindowGate then
   begin
     if (AEnv.WindowHandle = 0) or not IsWindowVisible(AEnv.WindowHandle) or
@@ -643,6 +713,9 @@ begin
     Exit(Fail(ARequest, @LBundle, LEnvHash, gvInputDispatchFailed,
       'no input device bound', Llocated.LocatedPoint, Llocated.LocatedRect));
   LHoverMs := LControl.HoverSettleMs;
+  var LBindable: IDesktopInputTargetBindable;
+  if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+    LBindable.BindTargetWindow(LEnv.WindowHandle);
   if LControl.RiskLevel = grlCommit then
   begin
     case LControl.CommitGuardMode of
@@ -760,6 +833,191 @@ begin
   finally
     FreeAndNil(LBundle.Templates);
   end;
+end;
+
+function TGuiActionEngine.BuildPreviewFrame(const ARequest: TGuiActionRequest;
+  out AFrame: TIcsPreviewEnvFrame; out AResult: TGuiActionResult): Boolean;
+var
+  LBundle: TGuiProfileBundle;
+  LControl: TGuiControlSpec;
+  LEnv: TGuiEnvFingerprint;
+  LBinding: TEhaiContextBinding;
+begin
+  AFrame := Default(TIcsPreviewEnvFrame);
+  LBundle.Templates := nil;
+  try
+    AResult := LocateControl(ARequest, LBundle, LControl, LEnv);
+    Result := AResult.Verdict = gvOk;
+    if not Result then
+      Exit;
+    LBinding := TEhaiContextBinding.CreateVersioned(
+      'desktop',
+      ARequest.ActionId,
+      LBundle.ProfileKey,
+      ARequest.ControlKey,
+      LEnv.ProcessExeName,
+      'desktop.w4b',
+      AResult.EnvHash,
+      LBundle.Generation);
+    AFrame := TIcsPreviewEnvFrame.CreateExploratory(
+      LBinding,
+      Format('Desktop %s -> %s', [GuiRiskLevelToStr(LControl.RiskLevel), ARequest.ControlKey]),
+      Format('profile=%s env=%s pt=(%d,%d)',
+        [LBundle.ProfileKey, Copy(AResult.EnvHash, 1, 12),
+         AResult.LocatedPoint.X, AResult.LocatedPoint.Y]),
+      'Exploratory dry-run only; zero input dispatched until explicit human commit',
+      'control=' + ARequest.ControlKey);
+  finally
+    FreeAndNil(LBundle.Templates);
+  end;
+end;
+
+function TGuiActionEngine.ExecuteDestructive(const ARequest: TGuiActionRequest;
+  const AHumanAction: TEhaiInteractionAction): TGuiActionResult;
+var
+  LBundle: TGuiProfileBundle;
+  LControl: TGuiControlSpec;
+  LEnv: TGuiEnvFingerprint;
+  LEnv2: TGuiEnvFingerprint;
+  Llocated: TGuiActionResult;
+  LEnvHash: string;
+  LMsg: string;
+  LVerdict: TGuiGateVerdict;
+  LBindable: IDesktopInputTargetBindable;
+begin
+  if (AHumanAction.Source <> esHuman) or (AHumanAction.MetaAction <> emaChoose) then
+    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+      'destructive action requires explicit esHuman emaChoose provenance',
+      Point(0, 0), Rect(0, 0, 0, 0)));
+
+  LBundle.Templates := nil;
+  try
+    Llocated := LocateControl(ARequest, LBundle, LControl, LEnv);
+    Result := Llocated;
+    if Llocated.Verdict <> gvOk then
+      Exit;
+    LEnvHash := Llocated.EnvHash;
+    if LControl.RiskLevel <> grlDestructive then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvAnchorMismatch,
+        'control is not destructive: ' + GuiRiskLevelToStr(LControl.RiskLevel),
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    if (FDevice = nil) and not ((LControl.LocatorKind = glkWebDom) and
+       (LControl.WebActionMode = gamCdpDomDispatch) and (FWebDomExecutor <> nil)) then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvInputDispatchFailed,
+        'no input device bound', Llocated.LocatedPoint, Llocated.LocatedRect));
+    if not Assigned(FDestructiveConfirmCallback) or
+       not FDestructiveConfirmCallback(ARequest, Llocated.LocatedPoint, Llocated.LocatedRect) then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+        'destructive confirmation denied or callback missing',
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    if Assigned(FEnvProvider) then
+      LVerdict := FEnvProvider(LBundle, LEnv2, LMsg)
+    else
+      LVerdict := DefaultEnvCapture(LBundle, LEnv2, LMsg);
+    if LVerdict <> gvOk then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    if LEnv2.ComputeHash <> LEnvHash then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvContextChangedAfterConfirm,
+        'context changed after destructive confirm',
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    LVerdict := VerifyGuards(LBundle, LControl, LEnv2, LMsg);
+    if LVerdict <> gvOk then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    if not FStore.TryBeginCommit(ARequest.ActionId, LBundle.ProfileKey,
+        ARequest.ControlKey, LBundle.Generation, LEnvHash, NowUtc) then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
+        'duplicate or locked destructive commit',
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+      LBindable.BindTargetWindow(LEnv.WindowHandle);
+    if (LControl.LocatorKind = glkWebDom) and
+       (LControl.WebActionMode = gamCdpDomDispatch) then
+    begin
+      if (FWebDomExecutor = nil) or
+         not FWebDomExecutor.ExecuteDispatch(
+           BuildWebDispatchPayload(LControl, Llocated.LocatedPoint)) then
+        LVerdict := gvInputDispatchFailed
+      else
+        LVerdict := gvOk;
+    end
+    else
+      LVerdict := FDevice.MoveAndLeftClick(Llocated.LocatedPoint,
+        LControl.HoverSettleMs,
+        function: Boolean
+        begin
+          Result := False;
+          if Assigned(FOcclusionProvider) then
+            Result := OcclusionVerdict(FOcclusionProvider(LBundle, LEnv),
+              Llocated.LocatedRect) <> gvOk
+          else if FLiveWindowGate then
+            Result := (GetForegroundWindow <> LEnv.WindowHandle) or
+              (OcclusionVerdict(GatherWindowOcclusion(LEnv.WindowHandle,
+               Llocated.LocatedRect), Llocated.LocatedRect) <> gvOk);
+        end);
+    if LVerdict <> gvOk then
+    begin
+      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict,
+        'destructive dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    end;
+    if not FStore.MarkCommitConfirmed(ARequest.ActionId, NowUtc) then
+    begin
+      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
+        'destructive commit outcome uncertain',
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    end;
+    if Assigned(FPostHook) then
+    begin
+      LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
+      if LVerdict <> gvOk then
+        Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+          Llocated.LocatedPoint, Llocated.LocatedRect));
+    end;
+    Result := Succeed(ARequest, LBundle, LEnvHash, Llocated.LocatedPoint,
+      Llocated.LocatedRect, True);
+  finally
+    FreeAndNil(LBundle.Templates);
+  end;
+end;
+
+function TGuiActionEngine.ReconcileUncertainCommit(const AActionId: string;
+  const AHumanAction: TEhaiInteractionAction; AAborted: Boolean;
+  const ANote: string; out AError: string): Boolean;
+var
+  LOperator: string;
+begin
+  AError := '';
+  if AHumanAction.Source <> esHuman then
+  begin
+    AError := 'ES_HUMAN_PROVENANCE_REQUIRED';
+    Exit(False);
+  end;
+  if AHumanAction.MetaAction <> emaChoose then
+  begin
+    AError := 'EXPLICIT_HUMAN_CHOOSE_REQUIRED';
+    Exit(False);
+  end;
+  if Trim(ANote) = '' then
+  begin
+    AError := 'EVIDENCE_NOTE_REQUIRED';
+    Exit(False);
+  end;
+  if FStore = nil then
+  begin
+    AError := 'PROFILE_STORE_NIL';
+    Exit(False);
+  end;
+  LOperator := Trim(AHumanAction.Text);
+  if LOperator = '' then
+    LOperator := 'esHuman';
+  Result := FStore.ResolveUncertainCommit(
+    Trim(AActionId), AAborted, LOperator, Trim(ANote), NowUtc);
+  if not Result then
+    AError := 'RECONCILE_REJECTED';
 end;
 
 function TGuiActionEngine.ExecuteAction(const ARequest: TGuiActionRequest):

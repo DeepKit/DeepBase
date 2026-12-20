@@ -68,6 +68,8 @@ type
     [Test]
     procedure Test_WebView2Loader_HeldProfile_CreateEnvFailsClosed;
     [Test]
+    procedure Test_WebView2Loader_CreateControllerWithProfile_FailsClosedOnMissingEnv10;
+    [Test]
     procedure Test_CdpTransport_Session_SendCommandSyncAndFrameTree;
     [Test]
     procedure Test_CdpTransport_Session_EventDispatch_AndMalformedJsonNoLeak;
@@ -146,6 +148,22 @@ type
     CreateCalls: Integer;
     function CreateSession(const AHintId: TBrowserSessionId = ''): IBrowserSession;
     procedure DisposeSession(const ASession: IBrowserSession);
+  end;
+
+  TFakeBasicWebView2Env = class(TInterfacedObject, ICoreWebView2Environment)
+  public
+    DefaultCreateCalls: Integer;
+    function CreateCoreWebView2Controller(ParentWindow: HWND;
+      const handler: ICoreWebView2CreateCoreWebView2ControllerCompletedHandler): HResult; stdcall;
+    function CreateWebResourceResponse(const Content: IStream; StatusCode: SYSINT;
+      ReasonPhrase: PWideChar; Headers: PWideChar;
+      out Response: ICoreWebView2WebResourceResponse): HResult; stdcall;
+    function Get_BrowserVersionString(out versionInfo: PWideChar): HResult; stdcall;
+    function add_NewBrowserVersionAvailable(
+      const eventHandler: ICoreWebView2NewBrowserVersionAvailableEventHandler;
+      out token: EventRegistrationToken): HResult; stdcall;
+    function remove_NewBrowserVersionAvailable(
+      token: EventRegistrationToken): HResult; stdcall;
   end;
 
 { Helpers }
@@ -420,6 +438,43 @@ procedure TFakeW6SessionFactory.DisposeSession(const ASession: IBrowserSession);
 begin
 end;
 
+{ TFakeBasicWebView2Env }
+
+function TFakeBasicWebView2Env.CreateCoreWebView2Controller(ParentWindow: HWND;
+  const handler: ICoreWebView2CreateCoreWebView2ControllerCompletedHandler): HResult;
+begin
+  Inc(DefaultCreateCalls);
+  Result := S_OK;
+end;
+
+function TFakeBasicWebView2Env.CreateWebResourceResponse(const Content: IStream;
+  StatusCode: SYSINT; ReasonPhrase: PWideChar; Headers: PWideChar;
+  out Response: ICoreWebView2WebResourceResponse): HResult;
+begin
+  Response := nil;
+  Result := E_NOTIMPL;
+end;
+
+function TFakeBasicWebView2Env.Get_BrowserVersionString(
+  out versionInfo: PWideChar): HResult;
+begin
+  versionInfo := nil;
+  Result := E_NOTIMPL;
+end;
+
+function TFakeBasicWebView2Env.add_NewBrowserVersionAvailable(
+  const eventHandler: ICoreWebView2NewBrowserVersionAvailableEventHandler;
+  out token: EventRegistrationToken): HResult;
+begin
+  Result := E_NOTIMPL;
+end;
+
+function TFakeBasicWebView2Env.remove_NewBrowserVersionAvailable(
+  token: EventRegistrationToken): HResult;
+begin
+  Result := E_NOTIMPL;
+end;
+
 { TTestBrowserW6Kernel }
 
 procedure TTestBrowserW6Kernel.Test_ProfileLock_AbsentFiles_IsReleased;
@@ -652,6 +707,35 @@ begin
   finally
     CleanupTempDir(LDir);
   end;
+end;
+
+procedure TTestBrowserW6Kernel.Test_WebView2Loader_CreateControllerWithProfile_FailsClosedOnMissingEnv10;
+var
+  LFake: TFakeBasicWebView2Env;
+  LEnv: ICoreWebView2Environment;
+  LOpts: TWebView2EnvironmentOptionsRec;
+  LErr: string;
+  LHr: HResult;
+begin
+  LFake := TFakeBasicWebView2Env.Create;
+  LEnv := LFake;
+  LOpts := TWebView2EnvironmentOptionsRec.Default;
+  LOpts.ProfileName := 'acct-isolated';
+  LHr := TWebView2Loader.Instance.CreateControllerWithProfile(LEnv, 0, LOpts, nil, LErr);
+  Assert.AreEqual(Integer(E_NOINTERFACE), Integer(LHr));
+  Assert.IsTrue(Pos('PROFILE_ISOLATION_UNSUPPORTED', LErr) > 0, LErr);
+  Assert.AreEqual(0, LFake.DefaultCreateCalls);
+
+  LOpts.ProfileName := '';
+  LOpts.IsInPrivateMode := True;
+  LHr := TWebView2Loader.Instance.CreateControllerWithProfile(LEnv, 0, LOpts, nil, LErr);
+  Assert.AreEqual(Integer(E_NOINTERFACE), Integer(LHr));
+  Assert.AreEqual(0, LFake.DefaultCreateCalls);
+
+  LOpts.IsInPrivateMode := False;
+  LHr := TWebView2Loader.Instance.CreateControllerWithProfile(LEnv, 0, LOpts, nil, LErr);
+  Assert.AreEqual(Integer(S_OK), Integer(LHr));
+  Assert.AreEqual(1, LFake.DefaultCreateCalls);
 end;
 
 procedure TTestBrowserW6Kernel.Test_CdpTransport_Session_SendCommandSyncAndFrameTree;
@@ -972,9 +1056,20 @@ begin
     Assert.AreEqual(1, LExec.DispatchCount);
 
     Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1', '', False, 'note', LErr));
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1', 'ai', False, 'note', LErr));
+    Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1', 'bot:auto', False, 'note', LErr));
+    Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1',
+      MakeActionForPlan(LPlan1, esAI), True, 'note', LErr));
+    Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1',
+      TEhaiInteractionAction.CreateRegenerate(eipJudge, LPlan1.PreviewFrame.ContextBinding, 0, esHuman),
+      True, 'note', LErr));
+    Assert.AreEqual('EXPLICIT_HUMAN_CHOOSE_REQUIRED', LErr);
     Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1', 'operator', False, '', LErr));
     Assert.IsTrue(LCoord.AcknowledgeReconciledOutcome(
-      'act-unk-1', 'operator', True, 'Verified remotely committed', LErr), LErr);
+      'act-unk-1', MakeActionForPlan(LPlan1, esHuman), True, 'Verified remotely committed', LErr), LErr);
     Assert.AreEqual(0, LCoord.ComputeLedger.OutcomeUnknownCount);
     Assert.IsFalse(LCoord.HasUncertainOutcomes);
     Assert.IsFalse(LSafety.HasOutcomeUnknown('s-ca-unk'));

@@ -8,7 +8,7 @@ unit DeepBase.ClipboardGuard;
 interface
 
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections,
+  System.SysUtils, System.Classes, System.Generics.Collections, System.SyncObjs,
   Winapi.Windows, Winapi.ShlObj,
   DeepBase.Exceptions, DeepBase.Logging;
 
@@ -30,6 +30,7 @@ type
     FOriginalFormats: TArray<Cardinal>;
     FSaved: Boolean;
     FRefCount: Integer;
+    constructor CreateInternal(AAutoSave: Boolean);
     function TryOpenClipboard: Boolean;
     procedure RestoreInternal;
     function PreCheckMemory: Boolean;
@@ -41,6 +42,7 @@ type
     function QueryInterface(const IID: TGUID; out Obj): HResult; stdcall;
   public
     constructor Create;
+    class function CreateDeferred: TClipboardGuard; static;
     destructor Destroy; override;
     procedure Save;
     procedure SetContent(const Text: string);
@@ -51,13 +53,26 @@ type
     function IsSaved: Boolean;
   end;
 
+function DecodeClipboardUnicodeText(const ABytes: TBytes): string;
+
 implementation
 
-constructor TClipboardGuard.Create;
+constructor TClipboardGuard.CreateInternal(AAutoSave: Boolean);
 begin
   inherited Create;
   FOriginalData := TDictionary<Cardinal, TBytes>.Create;
-  Save;
+  if AAutoSave then
+    Save;
+end;
+
+constructor TClipboardGuard.Create;
+begin
+  CreateInternal(True);
+end;
+
+class function TClipboardGuard.CreateDeferred: TClipboardGuard;
+begin
+  Result := TClipboardGuard.CreateInternal(False);
 end;
 
 destructor TClipboardGuard.Destroy;
@@ -102,14 +117,12 @@ end;
 
 function TClipboardGuard._AddRef: Integer;
 begin
-  Inc(FRefCount);
-  Result := FRefCount;
+  Result := TInterlocked.Increment(FRefCount);
 end;
 
 function TClipboardGuard._Release: Integer;
 begin
-  Dec(FRefCount);
-  Result := FRefCount;
+  Result := TInterlocked.Decrement(FRefCount);
   if Result = 0 then Destroy;
 end;
 
@@ -183,10 +196,21 @@ begin
     EmptyClipboard;
     var CharSize := (Length(Text) + 1) * SizeOf(Char);
     var hMem := GlobalAlloc(GMEM_MOVEABLE, CharSize);
+    if hMem = 0 then
+      raise EClipboardError.Create('GlobalAlloc failed for SetContent');
     var pMem := GlobalLock(hMem);
+    if pMem = nil then
+    begin
+      GlobalFree(hMem);
+      raise EClipboardError.Create('GlobalLock failed for SetContent');
+    end;
     Move(PChar(Text)^, pMem^, CharSize);
     GlobalUnlock(hMem);
-    SetClipboardData(CF_UNICODETEXT, hMem);
+    if SetClipboardData(CF_UNICODETEXT, hMem) = 0 then
+    begin
+      GlobalFree(hMem);
+      raise EClipboardError.Create('SetClipboardData failed for SetContent');
+    end;
   finally
     CloseClipboard;
   end;
@@ -198,11 +222,24 @@ begin
     raise EClipboardError.Create('Cannot open clipboard for SetContentBytes');
   try
     EmptyClipboard;
-    var hMem := GlobalAlloc(GMEM_MOVEABLE, Length(Data));
+    var DataLen := Length(Data);
+    var hMem := GlobalAlloc(GMEM_MOVEABLE, DataLen);
+    if hMem = 0 then
+      raise EClipboardError.Create('GlobalAlloc failed for SetContentBytes');
     var pMem := GlobalLock(hMem);
-    Move(Data[0], pMem^, Length(Data));
+    if pMem = nil then
+    begin
+      GlobalFree(hMem);
+      raise EClipboardError.Create('GlobalLock failed for SetContentBytes');
+    end;
+    if DataLen > 0 then
+      Move(Data[0], pMem^, DataLen);
     GlobalUnlock(hMem);
-    SetClipboardData(Fmt, hMem);
+    if SetClipboardData(Fmt, hMem) = 0 then
+    begin
+      GlobalFree(hMem);
+      raise EClipboardError.Create('SetClipboardData failed for SetContentBytes');
+    end;
   finally
     CloseClipboard;
   end;
@@ -263,10 +300,17 @@ begin
     var Bytes := FOriginalData[Fmt];
     if Length(Bytes) = 0 then Continue;
     var hMem := GlobalAlloc(GMEM_MOVEABLE, Length(Bytes));
+    if hMem = 0 then Continue;
     var pMem := GlobalLock(hMem);
+    if pMem = nil then
+    begin
+      GlobalFree(hMem);
+      Continue;
+    end;
     Move(Bytes[0], pMem^, Length(Bytes));
     GlobalUnlock(hMem);
-    SetClipboardData(Fmt, hMem);
+    if SetClipboardData(Fmt, hMem) = 0 then
+      GlobalFree(hMem);
   end;
 end;
 
@@ -328,9 +372,35 @@ begin
   end;
 end;
 
-function TClipboardGuard.GetOriginalContent: string;
+function DecodeClipboardUnicodeText(const ABytes: TBytes): string;
+var
+  LChars: Integer;
+  LPtr: PWideChar;
+  I: Integer;
 begin
   Result := '';
+  if Length(ABytes) < SizeOf(WideChar) then
+    Exit;
+  LChars := Length(ABytes) div SizeOf(WideChar);
+  LPtr := PWideChar(@ABytes[0]);
+  for I := 0 to LChars - 1 do
+    if LPtr[I] = #0 then
+    begin
+      LChars := I;
+      Break;
+    end;
+  if LChars > 0 then
+    SetString(Result, LPtr, LChars);
+end;
+
+function TClipboardGuard.GetOriginalContent: string;
+var
+  LBytes: TBytes;
+begin
+  Result := '';
+  if not FOriginalData.TryGetValue(CF_UNICODETEXT, LBytes) then
+    Exit;
+  Result := DecodeClipboardUnicodeText(LBytes);
 end;
 
 function TClipboardGuard.IsSaved: Boolean;

@@ -121,9 +121,16 @@ type
 
     function NotifyProcessCrash(AFailedKind: TWebView2ProcessFailedKind;
       const AReason: string): Integer;
-    function AcknowledgeReconciledOutcome(const AActionId, AHumanActor: string;
+    function ReconcileOutcomeInternal(const AActionId, AActorLabel: string;
       AConfirmedCommitted: Boolean; const AEvidenceNote: string;
       out AError: string): Boolean;
+    function AcknowledgeReconciledOutcome(const AActionId, AHumanActor: string;
+      AConfirmedCommitted: Boolean; const AEvidenceNote: string;
+      out AError: string): Boolean; overload;
+    function AcknowledgeReconciledOutcome(const AActionId: string;
+      const AHumanAction: TEhaiInteractionAction;
+      AConfirmedCommitted: Boolean; const AEvidenceNote: string;
+      out AError: string): Boolean; overload;
 
     function ComputeLedger: TIcsBatchOutcomeLedger;
     function HasUncertainOutcomes: Boolean;
@@ -688,19 +695,28 @@ begin
     FRecovery.UpdateHealthStatus(FSessionId, bhsCrashed);
 end;
 
-function TBrowserControlledActionCoordinator.AcknowledgeReconciledOutcome(
-  const AActionId, AHumanActor: string; AConfirmedCommitted: Boolean;
+function IsForbiddenAutomationActor(const AActor: string): Boolean;
+var
+  LNorm: string;
+begin
+  LNorm := LowerCase(Trim(AActor));
+  Result :=
+    (LNorm = 'ai') or (LNorm = 'bot') or (LNorm = 'system') or
+    (LNorm = 'auto') or (LNorm = 'agent') or (LNorm = 'automation') or
+    (LNorm = 'esai') or (LNorm = 'essystem') or
+    (Pos('ai:', LNorm) = 1) or (Pos('bot:', LNorm) = 1) or
+    (Pos('system:', LNorm) = 1) or (Pos('auto:', LNorm) = 1) or
+    (Pos('agent:', LNorm) = 1);
+end;
+
+function TBrowserControlledActionCoordinator.ReconcileOutcomeInternal(
+  const AActionId, AActorLabel: string; AConfirmedCommitted: Boolean;
   const AEvidenceNote: string; out AError: string): Boolean;
 var
   LItem: TIcsBufferedItem;
   LSafety: IBrowserRecoverySafety;
 begin
   AError := '';
-  if Trim(AHumanActor) = '' then
-  begin
-    AError := 'HUMAN_ACTOR_REQUIRED';
-    Exit(False);
-  end;
   if Trim(AEvidenceNote) = '' then
   begin
     AError := 'EVIDENCE_NOTE_REQUIRED';
@@ -721,7 +737,7 @@ begin
     Result := FOutbox.MarkDispatchedCommitted(Trim(AActionId), AError)
   else
     Result := FOutbox.MarkFailedDeterministic(Trim(AActionId),
-      Format('reconciled_by=%s note=%s', [Trim(AHumanActor), Trim(AEvidenceNote)]),
+      Format('reconciled_by=%s note=%s', [Trim(AActorLabel), Trim(AEvidenceNote)]),
       AError);
 
   if Result and (FTrackedLatches <> nil) then
@@ -732,6 +748,50 @@ begin
      (FRefEngine.LatchStore.UncertainCount = 0) and
      (FRecovery <> nil) and Supports(FRecovery, IBrowserRecoverySafety, LSafety) then
     LSafety.ClearOutcomeUnknown(FSessionId);
+end;
+
+function TBrowserControlledActionCoordinator.AcknowledgeReconciledOutcome(
+  const AActionId, AHumanActor: string; AConfirmedCommitted: Boolean;
+  const AEvidenceNote: string; out AError: string): Boolean;
+begin
+  AError := '';
+  if Trim(AHumanActor) = '' then
+  begin
+    AError := 'HUMAN_ACTOR_REQUIRED';
+    Exit(False);
+  end;
+  if IsForbiddenAutomationActor(AHumanActor) then
+  begin
+    AError := 'ES_HUMAN_PROVENANCE_REQUIRED';
+    Exit(False);
+  end;
+  Result := ReconcileOutcomeInternal(
+    AActionId, AHumanActor, AConfirmedCommitted, AEvidenceNote, AError);
+end;
+
+function TBrowserControlledActionCoordinator.AcknowledgeReconciledOutcome(
+  const AActionId: string; const AHumanAction: TEhaiInteractionAction;
+  AConfirmedCommitted: Boolean; const AEvidenceNote: string;
+  out AError: string): Boolean;
+var
+  LActor: string;
+begin
+  AError := '';
+  if AHumanAction.Source <> esHuman then
+  begin
+    AError := 'ES_HUMAN_PROVENANCE_REQUIRED';
+    Exit(False);
+  end;
+  if AHumanAction.MetaAction <> emaChoose then
+  begin
+    AError := 'EXPLICIT_HUMAN_CHOOSE_REQUIRED';
+    Exit(False);
+  end;
+  LActor := Trim(AHumanAction.Text);
+  if LActor = '' then
+    LActor := 'esHuman';
+  Result := ReconcileOutcomeInternal(
+    AActionId, LActor, AConfirmedCommitted, AEvidenceNote, AError);
 end;
 
 function TBrowserControlledActionCoordinator.ComputeLedger: TIcsBatchOutcomeLedger;

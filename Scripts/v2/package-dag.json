@@ -4,15 +4,21 @@
   "enforce_ownership": false,
   "scan_globs": [
     "Features/DeepBase.Desktop.Actor.Types.pas",
+    "Features/DeepBase.Desktop.Actor.InputWin32.pas",
     "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
     "Features/DeepBase.Desktop.Actor.Locators.pas",
     "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
     "Features/DeepBase.Desktop.Actor.Engine.pas",
     "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas",
+    "Features/DeepBase.ClipboardGuard.pas",
+    "Features/DeepBase.Platform.Win32.Focus.pas",
+    "Features/DeepBase.Platform.Win32.Ime.pas",
+    "Features/DeepBase.Platform.Win32.Input.pas",
     "Features/DeepBase.Browser.ProfileLock.pas",
     "Features/DeepBase.Browser.WebView2Loader.pas",
     "Features/DeepBase.Browser.CdpTransport.pas",
     "Features/DeepBase.Browser.ControlledAction.pas",
+    "VCL/DeepBase.VCL.HB.WebViewHost.pas",
     "Persistence/DeepBase.DB.DoQry.pas",
     "Core/DeepBase.ICS.Contracts.pas",
     "Core/DeepBase.ICS.Baton.pas",
@@ -135,9 +141,35 @@
         "DeepBase.Persistence*"
       ]
     },
+    "platform": {
+      "globs": [
+        "Features/DeepBase.ClipboardGuard.pas",
+        "Features/DeepBase.Platform.Win32.Focus.pas",
+        "Features/DeepBase.Platform.Win32.Ime.pas",
+        "Features/DeepBase.Platform.Win32.Input.pas"
+      ],
+      "public_globs": [
+        "Features/DeepBase.ClipboardGuard.pas",
+        "Features/DeepBase.Platform.Win32.Focus.pas",
+        "Features/DeepBase.Platform.Win32.Ime.pas",
+        "Features/DeepBase.Platform.Win32.Input.pas"
+      ],
+      "allow_deps": [
+        "core"
+      ],
+      "forbid_imports": [
+        "Vcl.Forms",
+        "FMX.*",
+        "DeepBase.VCL.*",
+        "DeepBase.FMX.*",
+        "DeepBase.Browser*",
+        "DeepBase.LLM*"
+      ]
+    },
     "automation.actor": {
       "globs": [
         "Features/DeepBase.Desktop.Actor.Types.pas",
+        "Features/DeepBase.Desktop.Actor.InputWin32.pas",
         "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
         "Features/DeepBase.Desktop.Actor.Locators.pas",
         "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
@@ -145,11 +177,13 @@
       ],
       "public_globs": [
         "Features/DeepBase.Desktop.Actor.Types.pas",
+        "Features/DeepBase.Desktop.Actor.InputWin32.pas",
         "Features/DeepBase.Desktop.Actor.Locators.pas",
         "Features/DeepBase.Desktop.Actor.Engine.pas"
       ],
       "allow_deps": [
         "core",
+        "ics.core",
         "persistence",
         "platform"
       ],
@@ -185,7 +219,29 @@
       "forbid_imports": [
         "Vcl.Forms",
         "FMX.*",
-        "DeepBase.LLM*"
+        "DeepBase.LLM*",
+        "DOMIN*",
+        "DeepCompare*",
+        "DeepShine*",
+        "AutoStrategyCDP*"
+      ]
+    },
+    "ui.vcl.hb": {
+      "globs": [
+        "VCL/DeepBase.VCL.HB.WebViewHost.pas"
+      ],
+      "public_globs": [
+        "VCL/DeepBase.VCL.HB.WebViewHost.pas"
+      ],
+      "allow_deps": [
+        "core",
+        "ics.core",
+        "platform",
+        "automation.browser_cdp"
+      ],
+      "forbid_imports": [
+        "FMX.*",
+        "DeepBase.FMX.*"
       ]
     }
   }

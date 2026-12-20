@@ -1,0 +1,597 @@
+﻿unit DeepBase.Platform.Win32.Input;
+
+{ ============================================================================
+  DeepBase.Platform.Win32.Input - Generalized Win32 Multi-Monitor Input Driver
+
+  Description: Pure Win32 RTL (zero Vcl.Forms) input driver providing:
+               - Negative-origin multi-monitor virtual-desktop normalization
+               - Fine-grained hover-settle abort slicing (0 click on abort)
+               - UTF-16 Unicode & surrogate-pair KEYEVENTF_UNICODE synthesis
+               - Deduplicated shortcut synthesis with strict reverse release
+               - UIPI + IME suspend/restore + RAII ClipboardGuard paste path
+  ============================================================================ }
+
+{$WARN IMPLICIT_STRING_CAST OFF}
+
+interface
+
+uses
+  System.SysUtils,
+  System.Types,
+  System.Generics.Collections,
+  {$IFDEF MSWINDOWS}
+  Winapi.Windows,
+  {$ENDIF}
+  DeepBase.ClipboardGuard,
+  DeepBase.Platform.Win32.Focus,
+  DeepBase.Platform.Win32.Ime;
+
+type
+  TWin32InputOutcome = (
+    wioOk,
+    wioAborted,
+    wioOutOfBounds,
+    wioUipiBlocked,
+    wioImeComposing,
+    wioClipboardFailed,
+    wioDispatchFailed
+  );
+
+  {$IFDEF MSWINDOWS}
+  IWin32InputSink = interface
+    ['{4E8A1C35-9B2D-4F77-A610-3C5E8B9D2A04}']
+    function GetVirtualDesktopBounds: TRect;
+    function DispatchInputs(const AInputs: TArray<TInput>;
+      out ASentCount: Cardinal; out ALastError: Cardinal): Boolean;
+  end;
+
+  TWin32SendInputSink = class(TInterfacedObject, IWin32InputSink)
+  public
+    function GetVirtualDesktopBounds: TRect;
+    function DispatchInputs(const AInputs: TArray<TInput>;
+      out ASentCount: Cardinal; out ALastError: Cardinal): Boolean;
+  end;
+  {$ENDIF}
+
+  TWin32InputDriver = class
+  private
+    {$IFDEF MSWINDOWS}
+    FSink: IWin32InputSink;
+    {$ENDIF}
+    FFocusGuard: TWin32FocusGuard;
+    FOwnsFocusGuard: Boolean;
+    FImeGuard: IWin32ImeGuard;
+    FClipboardFactory: TFunc<IClipboardGuard>;
+    FLastError: string;
+    FTargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+    function CheckUipi(out AErr: string): Boolean;
+    function WaitHoverSlices(AHoverSettleMs: Cardinal;
+      const AAbortCheck: TFunc<Boolean>): Boolean;
+    {$IFDEF MSWINDOWS}
+    function SendOneMouseFlag(AFlag: Cardinal; out AErr: string): TWin32InputOutcome;
+    function SendAbsoluteMove(const AScreenPt: TPoint; out AErr: string): TWin32InputOutcome;
+    function SendShortcutNoIme(const AVkModifiers: TArray<Word>; AKey: Word;
+      out AErr: string): TWin32InputOutcome;
+    {$ENDIF}
+  public
+    constructor Create(
+      {$IFDEF MSWINDOWS}const ASink: IWin32InputSink = nil;{$ENDIF}
+      AFocusGuard: TWin32FocusGuard = nil;
+      const AImeGuard: IWin32ImeGuard = nil;
+      const AClipboardFactory: TFunc<IClipboardGuard> = nil);
+    destructor Destroy; override;
+
+    procedure BindTargetWindow(ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
+    function HoverMove(const AScreenPt: TPoint): TWin32InputOutcome;
+    function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
+      const AAbortCheck: TFunc<Boolean>): TWin32InputOutcome;
+    function SendUnicodeText(const AText: string): TWin32InputOutcome;
+    function SendShortcut(const AVkModifiers: TArray<Word>;
+      AKey: Word): TWin32InputOutcome;
+    function PasteWithGuard(const AText: string; const AGuard: IClipboardGuard;
+      ARestoreDelayMs: Cardinal = 200): TWin32InputOutcome;
+
+    property LastError: string read FLastError;
+    property TargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF} read FTargetHwnd;
+  end;
+
+function NormalizeVirtualDesktopPoint(const AScreenPt: TPoint;
+  const AVirtualBounds: TRect; out ANormX, ANormY: Integer): Boolean;
+{$IFDEF MSWINDOWS}
+function BuildUnicodeKeyInputs(const AText: string;
+  out AInputs: TArray<TInput>; out AError: string): Boolean;
+function BuildShortcutInputs(const AVkModifiers: TArray<Word>; AKey: Word;
+  out AInputs: TArray<TInput>; out AError: string): Boolean;
+{$ENDIF}
+
+implementation
+
+const
+  HOVER_SLICE_MS = 25;
+  MOUSEEVENTF_VIRTUALDESK_LOCAL = $4000;
+
+function NormalizeVirtualDesktopPoint(const AScreenPt: TPoint;
+  const AVirtualBounds: TRect; out ANormX, ANormY: Integer): Boolean;
+var
+  LWidth: Int64;
+  LHeight: Int64;
+  LRelX: Int64;
+  LRelY: Int64;
+begin
+  ANormX := 0;
+  ANormY := 0;
+  LWidth := Int64(AVirtualBounds.Right) - Int64(AVirtualBounds.Left);
+  LHeight := Int64(AVirtualBounds.Bottom) - Int64(AVirtualBounds.Top);
+  if (LWidth <= 1) or (LHeight <= 1) then
+    Exit(False);
+  if (AScreenPt.X < AVirtualBounds.Left) or (AScreenPt.X >= AVirtualBounds.Right) or
+     (AScreenPt.Y < AVirtualBounds.Top) or (AScreenPt.Y >= AVirtualBounds.Bottom) then
+    Exit(False);
+  // Shift negative-origin multi-monitor coordinates into [0, 65535].
+  LRelX := Int64(AScreenPt.X) - Int64(AVirtualBounds.Left);
+  LRelY := Int64(AScreenPt.Y) - Int64(AVirtualBounds.Top);
+  ANormX := Integer((LRelX * 65535) div (LWidth - 1));
+  ANormY := Integer((LRelY * 65535) div (LHeight - 1));
+  Result := True;
+end;
+
+{$IFDEF MSWINDOWS}
+function BuildUnicodeKeyInputs(const AText: string;
+  out AInputs: TArray<TInput>; out AError: string): Boolean;
+var
+  I: Integer;
+  LCode: Word;
+  LPos: Integer;
+begin
+  AInputs := nil;
+  AError := '';
+  if AText = '' then
+    Exit(True);
+  for I := 1 to Length(AText) do
+    if AText[I] = #0 then
+    begin
+      AError := 'NUL_CHAR_REJECTED';
+      Exit(False);
+    end;
+  SetLength(AInputs, Length(AText) * 2);
+  LPos := 0;
+  for I := 1 to Length(AText) do
+  begin
+    LCode := Word(AText[I]);
+    AInputs[LPos] := Default(TInput);
+    AInputs[LPos].Itype := INPUT_KEYBOARD;
+    AInputs[LPos].ki.wScan := LCode;
+    AInputs[LPos].ki.dwFlags := KEYEVENTF_UNICODE;
+    Inc(LPos);
+    AInputs[LPos] := Default(TInput);
+    AInputs[LPos].Itype := INPUT_KEYBOARD;
+    AInputs[LPos].ki.wScan := LCode;
+    AInputs[LPos].ki.dwFlags := KEYEVENTF_UNICODE or KEYEVENTF_KEYUP;
+    Inc(LPos);
+  end;
+  Result := True;
+end;
+
+function BuildShortcutInputs(const AVkModifiers: TArray<Word>; AKey: Word;
+  out AInputs: TArray<TInput>; out AError: string): Boolean;
+var
+  LMods: TList<Word>;
+  LMod: Word;
+  I: Integer;
+  LPos: Integer;
+begin
+  AInputs := nil;
+  AError := '';
+  if AKey = 0 then
+  begin
+    AError := 'EMPTY_VIRTUAL_KEY';
+    Exit(False);
+  end;
+  LMods := TList<Word>.Create;
+  try
+    for LMod in AVkModifiers do
+      if (LMod <> 0) and (not LMods.Contains(LMod)) then
+        LMods.Add(LMod);
+    SetLength(AInputs, (LMods.Count * 2) + 2);
+    LPos := 0;
+    for I := 0 to LMods.Count - 1 do
+    begin
+      AInputs[LPos] := Default(TInput);
+      AInputs[LPos].Itype := INPUT_KEYBOARD;
+      AInputs[LPos].ki.wVk := LMods[I];
+      Inc(LPos);
+    end;
+    AInputs[LPos] := Default(TInput);
+    AInputs[LPos].Itype := INPUT_KEYBOARD;
+    AInputs[LPos].ki.wVk := AKey;
+    Inc(LPos);
+    AInputs[LPos] := Default(TInput);
+    AInputs[LPos].Itype := INPUT_KEYBOARD;
+    AInputs[LPos].ki.wVk := AKey;
+    AInputs[LPos].ki.dwFlags := KEYEVENTF_KEYUP;
+    Inc(LPos);
+    // Release modifiers in strict reverse order to prevent stuck keys.
+    for I := LMods.Count - 1 downto 0 do
+    begin
+      AInputs[LPos] := Default(TInput);
+      AInputs[LPos].Itype := INPUT_KEYBOARD;
+      AInputs[LPos].ki.wVk := LMods[I];
+      AInputs[LPos].ki.dwFlags := KEYEVENTF_KEYUP;
+      Inc(LPos);
+    end;
+  finally
+    LMods.Free;
+  end;
+  Result := True;
+end;
+
+{ TWin32SendInputSink }
+
+function TWin32SendInputSink.GetVirtualDesktopBounds: TRect;
+var
+  LLeft: Integer;
+  LTop: Integer;
+  LWidth: Integer;
+  LHeight: Integer;
+begin
+  LLeft := GetSystemMetrics(SM_XVIRTUALSCREEN);
+  LTop := GetSystemMetrics(SM_YVIRTUALSCREEN);
+  LWidth := GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  LHeight := GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  Result := Rect(LLeft, LTop, LLeft + LWidth, LTop + LHeight);
+end;
+
+function TWin32SendInputSink.DispatchInputs(const AInputs: TArray<TInput>;
+  out ASentCount: Cardinal; out ALastError: Cardinal): Boolean;
+begin
+  ASentCount := 0;
+  ALastError := 0;
+  if Length(AInputs) = 0 then
+    Exit(True);
+  ASentCount := SendInput(Cardinal(Length(AInputs)), AInputs[0], SizeOf(TInput));
+  Result := ASentCount = Cardinal(Length(AInputs));
+  if not Result then
+    ALastError := GetLastError;
+end;
+{$ENDIF}
+
+{ TWin32InputDriver }
+
+constructor TWin32InputDriver.Create(
+  {$IFDEF MSWINDOWS}const ASink: IWin32InputSink;{$ENDIF}
+  AFocusGuard: TWin32FocusGuard;
+  const AImeGuard: IWin32ImeGuard;
+  const AClipboardFactory: TFunc<IClipboardGuard>);
+begin
+  inherited Create;
+  {$IFDEF MSWINDOWS}
+  if ASink <> nil then
+    FSink := ASink
+  else
+    FSink := TWin32SendInputSink.Create;
+  {$ENDIF}
+  if AFocusGuard <> nil then
+  begin
+    FFocusGuard := AFocusGuard;
+    FOwnsFocusGuard := False;
+  end
+  else
+  begin
+    FFocusGuard := TWin32FocusGuard.Create;
+    FOwnsFocusGuard := True;
+  end;
+  if AImeGuard <> nil then
+    FImeGuard := AImeGuard
+  else
+    FImeGuard := TWin32ImeGuard.Create;
+  FClipboardFactory := AClipboardFactory;
+end;
+
+destructor TWin32InputDriver.Destroy;
+begin
+  if FOwnsFocusGuard then
+    FreeAndNil(FFocusGuard);
+  FImeGuard := nil;
+  {$IFDEF MSWINDOWS}
+  FSink := nil;
+  {$ENDIF}
+  inherited Destroy;
+end;
+
+procedure TWin32InputDriver.BindTargetWindow(
+  ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
+begin
+  FTargetHwnd := ATargetHwnd;
+end;
+
+function TWin32InputDriver.CheckUipi(out AErr: string): Boolean;
+begin
+  AErr := '';
+  if (FTargetHwnd <> 0) and FFocusGuard.IsUipiBlocked(FTargetHwnd) then
+  begin
+    AErr := 'UIPI_BLOCKED';
+    Exit(False);
+  end;
+  Result := True;
+end;
+
+function TWin32InputDriver.WaitHoverSlices(AHoverSettleMs: Cardinal;
+  const AAbortCheck: TFunc<Boolean>): Boolean;
+var
+  LRemaining: Cardinal;
+  LStep: Cardinal;
+begin
+  if Assigned(AAbortCheck) and AAbortCheck() then
+    Exit(False);
+  LRemaining := AHoverSettleMs;
+  while LRemaining > 0 do
+  begin
+    if LRemaining > HOVER_SLICE_MS then
+      LStep := HOVER_SLICE_MS
+    else
+      LStep := LRemaining;
+    Sleep(LStep);
+    Dec(LRemaining, LStep);
+    if Assigned(AAbortCheck) and AAbortCheck() then
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+{$IFDEF MSWINDOWS}
+function TWin32InputDriver.SendOneMouseFlag(AFlag: Cardinal;
+  out AErr: string): TWin32InputOutcome;
+var
+  LInputs: TArray<TInput>;
+  LSent: Cardinal;
+  LLastErr: Cardinal;
+begin
+  AErr := '';
+  SetLength(LInputs, 1);
+  LInputs[0] := Default(TInput);
+  LInputs[0].Itype := INPUT_MOUSE;
+  LInputs[0].mi.dwFlags := AFlag;
+  if not FSink.DispatchInputs(LInputs, LSent, LLastErr) then
+  begin
+    AErr := Format('SENDINPUT_MOUSE_FAILED sent=%d err=%d', [LSent, LLastErr]);
+    if LLastErr = ERROR_ACCESS_DENIED then
+      Exit(wioUipiBlocked);
+    Exit(wioDispatchFailed);
+  end;
+  Result := wioOk;
+end;
+
+function TWin32InputDriver.SendAbsoluteMove(const AScreenPt: TPoint;
+  out AErr: string): TWin32InputOutcome;
+var
+  LBounds: TRect;
+  LNormX: Integer;
+  LNormY: Integer;
+  LInputs: TArray<TInput>;
+  LSent: Cardinal;
+  LLastErr: Cardinal;
+begin
+  AErr := '';
+  LBounds := FSink.GetVirtualDesktopBounds;
+  if not NormalizeVirtualDesktopPoint(AScreenPt, LBounds, LNormX, LNormY) then
+  begin
+    AErr := Format('POINT_OUT_OF_VIRTUAL_BOUNDS (%d,%d)', [AScreenPt.X, AScreenPt.Y]);
+    Exit(wioOutOfBounds);
+  end;
+  SetLength(LInputs, 1);
+  LInputs[0] := Default(TInput);
+  LInputs[0].Itype := INPUT_MOUSE;
+  LInputs[0].mi.dwFlags := MOUSEEVENTF_ABSOLUTE or MOUSEEVENTF_MOVE or
+    MOUSEEVENTF_VIRTUALDESK_LOCAL;
+  LInputs[0].mi.dx := LNormX;
+  LInputs[0].mi.dy := LNormY;
+  if not FSink.DispatchInputs(LInputs, LSent, LLastErr) then
+  begin
+    AErr := Format('SENDINPUT_MOVE_FAILED sent=%d err=%d', [LSent, LLastErr]);
+    if LLastErr = ERROR_ACCESS_DENIED then
+      Exit(wioUipiBlocked);
+    Exit(wioDispatchFailed);
+  end;
+  Result := wioOk;
+end;
+
+function TWin32InputDriver.SendShortcutNoIme(const AVkModifiers: TArray<Word>;
+  AKey: Word; out AErr: string): TWin32InputOutcome;
+var
+  LInputs: TArray<TInput>;
+  LSent: Cardinal;
+  LLastErr: Cardinal;
+begin
+  AErr := '';
+  if not BuildShortcutInputs(AVkModifiers, AKey, LInputs, AErr) then
+    Exit(wioDispatchFailed);
+  if not FSink.DispatchInputs(LInputs, LSent, LLastErr) then
+  begin
+    AErr := Format('SENDINPUT_SHORTCUT_FAILED sent=%d err=%d', [LSent, LLastErr]);
+    if LLastErr = ERROR_ACCESS_DENIED then
+      Exit(wioUipiBlocked);
+    Exit(wioDispatchFailed);
+  end;
+  Result := wioOk;
+end;
+{$ENDIF}
+
+function TWin32InputDriver.HoverMove(const AScreenPt: TPoint): TWin32InputOutcome;
+begin
+  FLastError := '';
+  if not CheckUipi(FLastError) then
+    Exit(wioUipiBlocked);
+  {$IFDEF MSWINDOWS}
+  Result := SendAbsoluteMove(AScreenPt, FLastError);
+  {$ELSE}
+  FLastError := 'WIN32_ONLY';
+  Result := wioDispatchFailed;
+  {$ENDIF}
+end;
+
+function TWin32InputDriver.MoveAndLeftClick(const AScreenPt: TPoint;
+  AHoverSettleMs: Cardinal; const AAbortCheck: TFunc<Boolean>): TWin32InputOutcome;
+begin
+  FLastError := '';
+  if not CheckUipi(FLastError) then
+    Exit(wioUipiBlocked);
+  if Assigned(AAbortCheck) and AAbortCheck() then
+  begin
+    FLastError := 'ABORTED_BEFORE_MOVE';
+    Exit(wioAborted);
+  end;
+  {$IFDEF MSWINDOWS}
+  Result := SendAbsoluteMove(AScreenPt, FLastError);
+  if Result <> wioOk then
+    Exit;
+  if not WaitHoverSlices(AHoverSettleMs, AAbortCheck) then
+  begin
+    FLastError := 'ABORTED_DURING_HOVER';
+    Exit(wioAborted);
+  end;
+  if not CheckUipi(FLastError) then
+    Exit(wioUipiBlocked);
+  Result := SendOneMouseFlag(MOUSEEVENTF_LEFTDOWN, FLastError);
+  if Result <> wioOk then
+    Exit;
+  Result := SendOneMouseFlag(MOUSEEVENTF_LEFTUP, FLastError);
+  if Result <> wioOk then
+    Exit;
+  Result := wioOk;
+  {$ELSE}
+  FLastError := 'WIN32_ONLY';
+  Result := wioDispatchFailed;
+  {$ENDIF}
+end;
+
+function TWin32InputDriver.SendUnicodeText(const AText: string): TWin32InputOutcome;
+{$IFDEF MSWINDOWS}
+var
+  LInputs: TArray<TInput>;
+  LSnap: TWin32ImeSnapshot;
+  LSent: Cardinal;
+  LLastErr: Cardinal;
+{$ENDIF}
+begin
+  FLastError := '';
+  if not CheckUipi(FLastError) then
+    Exit(wioUipiBlocked);
+  if AText = '' then
+    Exit(wioOk);
+  {$IFDEF MSWINDOWS}
+  if not BuildUnicodeKeyInputs(AText, LInputs, FLastError) then
+    Exit(wioDispatchFailed);
+  LSnap := Default(TWin32ImeSnapshot);
+  if (FTargetHwnd <> 0) and
+     (not FImeGuard.TrySuspendForDirectInput(FTargetHwnd, True, LSnap, FLastError)) then
+    Exit(wioImeComposing);
+  try
+    if not FSink.DispatchInputs(LInputs, LSent, LLastErr) then
+    begin
+      FLastError := Format('SENDINPUT_UNICODE_FAILED sent=%d err=%d', [LSent, LLastErr]);
+      if LLastErr = ERROR_ACCESS_DENIED then
+        Exit(wioUipiBlocked);
+      Exit(wioDispatchFailed);
+    end;
+    Result := wioOk;
+  finally
+    if LSnap.Captured then
+      FImeGuard.Restore(LSnap);
+  end;
+  {$ELSE}
+  FLastError := 'WIN32_ONLY';
+  Result := wioDispatchFailed;
+  {$ENDIF}
+end;
+
+function TWin32InputDriver.SendShortcut(const AVkModifiers: TArray<Word>;
+  AKey: Word): TWin32InputOutcome;
+{$IFDEF MSWINDOWS}
+var
+  LSnap: TWin32ImeSnapshot;
+{$ENDIF}
+begin
+  FLastError := '';
+  if not CheckUipi(FLastError) then
+    Exit(wioUipiBlocked);
+  {$IFDEF MSWINDOWS}
+  LSnap := Default(TWin32ImeSnapshot);
+  if FTargetHwnd <> 0 then
+    FImeGuard.TrySuspendForDirectInput(FTargetHwnd, False, LSnap, FLastError);
+  try
+    Result := SendShortcutNoIme(AVkModifiers, AKey, FLastError);
+  finally
+    if LSnap.Captured then
+      FImeGuard.Restore(LSnap);
+  end;
+  {$ELSE}
+  FLastError := 'WIN32_ONLY';
+  Result := wioDispatchFailed;
+  {$ENDIF}
+end;
+
+function TWin32InputDriver.PasteWithGuard(const AText: string;
+  const AGuard: IClipboardGuard; ARestoreDelayMs: Cardinal): TWin32InputOutcome;
+var
+  LGuard: IClipboardGuard;
+  LSnap: TWin32ImeSnapshot;
+  LDelayMs: Cardinal;
+begin
+  FLastError := '';
+  if not CheckUipi(FLastError) then
+    Exit(wioUipiBlocked);
+  LGuard := AGuard;
+  if LGuard = nil then
+  begin
+    if Assigned(FClipboardFactory) then
+      LGuard := FClipboardFactory()
+    else
+      LGuard := TClipboardGuard.Create;
+  end;
+  if (LGuard = nil) or (not LGuard.IsSaved) then
+  begin
+    FLastError := 'CLIPBOARD_BACKUP_UNAVAILABLE';
+    Exit(wioClipboardFailed);
+  end;
+
+  LSnap := Default(TWin32ImeSnapshot);
+  if FTargetHwnd <> 0 then
+    FImeGuard.TrySuspendForDirectInput(FTargetHwnd, False, LSnap, FLastError);
+  try
+    try
+      LGuard.SetContent(AText);
+    except
+      on E: Exception do
+      begin
+        FLastError := 'CLIPBOARD_SET_FAILED: ' + E.Message;
+        Exit(wioClipboardFailed);
+      end;
+    end;
+    {$IFDEF MSWINDOWS}
+    Result := SendShortcutNoIme(TArray<Word>.Create(VK_CONTROL), Ord('V'), FLastError);
+    {$ELSE}
+    FLastError := 'WIN32_ONLY';
+    Result := wioDispatchFailed;
+    {$ENDIF}
+    if Result = wioOk then
+    begin
+      LDelayMs := ARestoreDelayMs;
+      if LDelayMs > 2000 then
+        LDelayMs := 2000;
+      if LDelayMs > 0 then
+        Sleep(LDelayMs);
+    end;
+  finally
+    try
+      LGuard.Restore;
+    except
+      on E: Exception do
+        if FLastError = '' then
+          FLastError := 'CLIPBOARD_RESTORE_FAILED: ' + E.Message;
+    end;
+    if LSnap.Captured then
+      FImeGuard.Restore(LSnap);
+  end;
+end;
+
+end.

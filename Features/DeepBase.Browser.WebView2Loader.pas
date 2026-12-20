@@ -633,25 +633,34 @@ begin
   end;
 
   LNeedProfileOpts := (Trim(AOptions.ProfileName) <> '') or AOptions.IsInPrivateMode;
-  if LNeedProfileOpts and Supports(AEnv, ICoreWebView2Environment10, LEnv10) and
-     (LEnv10 <> nil) then
+  if LNeedProfileOpts then
   begin
-    Result := LEnv10.CreateCoreWebView2ControllerOptions(LCtrlOpts);
-    if Succeeded(Result) and (LCtrlOpts <> nil) then
+    // Fail closed when profile isolation or InPrivate mode was requested.
+    if (not Supports(AEnv, ICoreWebView2Environment10, LEnv10)) or (LEnv10 = nil) then
     begin
-      if Trim(AOptions.ProfileName) <> '' then
-        LCtrlOpts.Set_ProfileName(PWideChar(Trim(AOptions.ProfileName)));
-      if AOptions.IsInPrivateMode then
-        LCtrlOpts.Set_IsInPrivateModeEnabled(1)
-      else
-        LCtrlOpts.Set_IsInPrivateModeEnabled(0);
-      Result := LEnv10.CreateCoreWebView2ControllerWithOptions(
-        AParentHwnd, LCtrlOpts, AHandler);
-      if Failed(Result) then
-        AError := Format('CreateCoreWebView2ControllerWithOptions failed (0x%.8x)',
-          [Cardinal(Result)]);
+      AError := 'PROFILE_ISOLATION_UNSUPPORTED: ICoreWebView2Environment10 unavailable';
+      Exit(E_NOINTERFACE);
+    end;
+    Result := LEnv10.CreateCoreWebView2ControllerOptions(LCtrlOpts);
+    if Failed(Result) or (LCtrlOpts = nil) then
+    begin
+      if Succeeded(Result) then
+        Result := E_FAIL;
+      AError := Format('PROFILE_OPTIONS_CREATION_FAILED (0x%.8x)', [Cardinal(Result)]);
       Exit;
     end;
+    if Trim(AOptions.ProfileName) <> '' then
+      LCtrlOpts.Set_ProfileName(PWideChar(Trim(AOptions.ProfileName)));
+    if AOptions.IsInPrivateMode then
+      LCtrlOpts.Set_IsInPrivateModeEnabled(1)
+    else
+      LCtrlOpts.Set_IsInPrivateModeEnabled(0);
+    Result := LEnv10.CreateCoreWebView2ControllerWithOptions(
+      AParentHwnd, LCtrlOpts, AHandler);
+    if Failed(Result) then
+      AError := Format('CreateCoreWebView2ControllerWithOptions failed (0x%.8x)',
+        [Cardinal(Result)]);
+    Exit;
   end;
 
   Result := AEnv.CreateCoreWebView2Controller(AParentHwnd, AHandler);

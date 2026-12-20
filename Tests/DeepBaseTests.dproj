@@ -478,6 +478,12 @@
     <DCCReference Include="..\Features\DeepBase.Browser.WebView2Loader.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.CdpTransport.pas" />
     <DCCReference Include="..\Features\DeepBase.Browser.ControlledAction.pas" />
+    <DCCReference Include="..\Features\DeepBase.Platform.Win32.Focus.pas" />
+    <DCCReference Include="..\Features\DeepBase.Platform.Win32.Ime.pas" />
+    <DCCReference Include="..\Features\DeepBase.Platform.Win32.Input.pas" />
+    <DCCReference Include="..\Features\DeepBase.Desktop.Actor.InputWin32.pas" />
+    <DCCReference Include="DesktopActor\Da001.TestKit.pas" />
+    <DCCReference Include="Test.DeepBase.Desktop.W4BKernel.pas" />
     <DCCReference Include="Test.DeepBase.Browser.W6Kernel.pas" />
     <DCCReference Include="..\Features\DeepBase.Inference.Types.pas" />
     <DCCReference Include="..\Features\DeepBase.Inference.Runtime.pas" />

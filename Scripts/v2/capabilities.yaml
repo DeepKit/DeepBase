@@ -108,6 +108,9 @@ domains:
       - Features/DeepBase.Desktop.Screen.Click.RegionLocator.pas
       - Features/DeepBase.Desktop.Screen.Click.SmartExecutor.pas
       - Features/DeepBase.ClipboardGuard.pas
+      - Features/DeepBase.Platform.Win32.Focus.pas
+      - Features/DeepBase.Platform.Win32.Ime.pas
+      - Features/DeepBase.Platform.Win32.Input.pas
       - Features/DeepBase.WindowMonitor.pas
     legacy_debt_units:
       - Features/UIAutomationClient_TLB.pas
@@ -170,13 +173,14 @@ domains:
       - Features
     canonical_units:
       - Features/DeepBase.Desktop.Actor.Types.pas
+      - Features/DeepBase.Desktop.Actor.InputWin32.pas
       - Features/DeepBase.Desktop.Actor.ProfileStore.pas
       - Features/DeepBase.Desktop.Actor.Locators.pas
       - Features/DeepBase.Desktop.Actor.Locator.WebDom.pas
       - Features/DeepBase.Desktop.Actor.Engine.pas
     legacy_debt_units: []
-    removal_wp: W5
-    notes: Zero-browser/zero-LLM desktop actor core; ProfileStore FireDAC debt tracked for W5.
+    removal_wp: W4B
+    notes: W4B desktop controlled execution kernel (Win32 Focus/IME/Input + TGuiActionEngine ICS preview/destructive/reconcile).
 
   automation.browser_cdp:
     owner_package: DeepBaseBrowser.dpk
@@ -212,10 +216,11 @@ domains:
       - VCL/DeepBase.VCL.HB.SystemAppearance.pas
       - VCL/DeepBase.VCL.HB.RenderInfra.pas
       - VCL/DeepBase.VCL.HB.Controls.pas
+      - VCL/DeepBase.VCL.HB.WebViewHost.pas
       - Core/DeepBase.HB.Core.pas
       - Core/DeepBase.HB.Theme.Types.pas
     legacy_debt_units:
       - VCL/DeepBase.VCL.MVVMControls.pas
       - VCL/DeepBase.VCL.DeepShell.MainForm.pas
     removal_wp: W7
-    notes: Pure HB rendering infrastructure and Per-Monitor v2 DPI UI components.
+    notes: Pure HB rendering infrastructure and Per-Monitor v2 DPI UI components; DeepBaseVCL.dpk requires DeepBaseBrowser.dpk (WebViewHost -> W6 loader/ProfileLock).
