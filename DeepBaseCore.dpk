@@ -180,6 +180,7 @@ contains
   DeepBase.ICS.OutputFrame in 'Core\DeepBase.ICS.OutputFrame.pas',
   DeepBase.ICS.Protection in 'Core\DeepBase.ICS.Protection.pas',
   DeepBase.ICS.Provenance in 'Core\DeepBase.ICS.Provenance.pas',
-  DeepBase.ICS.Kit in 'Core\DeepBase.ICS.Kit.pas';
+  DeepBase.ICS.Kit in 'Core\DeepBase.ICS.Kit.pas',
+  DeepBase.FS.Glob in 'Core\DeepBase.FS.Glob.pas';
 
 end.

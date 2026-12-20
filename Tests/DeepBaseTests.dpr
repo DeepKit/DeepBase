@@ -460,6 +460,7 @@ uses
   DeepBase.Desktop.Actor.InputWin32 in '..\Features\DeepBase.Desktop.Actor.InputWin32.pas',
   Da001.TestKit in 'DesktopActor\Da001.TestKit.pas',
   Test.DeepBase.Desktop.W4BKernel in 'Test.DeepBase.Desktop.W4BKernel.pas',
+  Test.DeepBase.FS.ScanQuery in 'Test.DeepBase.FS.ScanQuery.pas',
   DeepBase.Inference.Types in '..\Features\DeepBase.Inference.Types.pas',
   DeepBase.Inference.Runtime in '..\Features\DeepBase.Inference.Runtime.pas',
   DeepBase.Inference.Session in '..\Features\DeepBase.Inference.Session.pas',

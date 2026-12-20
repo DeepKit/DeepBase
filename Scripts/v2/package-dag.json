@@ -14,6 +14,9 @@
     "Features/DeepBase.Platform.Win32.Focus.pas",
     "Features/DeepBase.Platform.Win32.Ime.pas",
     "Features/DeepBase.Platform.Win32.Input.pas",
+    "Features/DeepBase.FS.FastScanner.pas",
+    "Features/DeepBase.Everything.Ipc.pas",
+    "Core/DeepBase.FS.Glob.pas",
     "Features/DeepBase.Browser.ProfileLock.pas",
     "Features/DeepBase.Browser.WebView2Loader.pas",
     "Features/DeepBase.Browser.CdpTransport.pas",
@@ -141,21 +144,49 @@
         "DeepBase.Persistence*"
       ]
     },
+    "core.fs": {
+      "globs": [
+        "Core/DeepBase.FS.Glob.pas"
+      ],
+      "public_globs": [
+        "Core/DeepBase.FS.Glob.pas"
+      ],
+      "allow_deps": [
+        "core"
+      ],
+      "forbid_imports": [
+        "Winapi.*",
+        "Vcl.*",
+        "FMX.*",
+        "DeepBase.VCL.*",
+        "DeepBase.FMX.*",
+        "DeepBase.Browser*",
+        "DeepBase.LLM*",
+        "FireDAC*",
+        "Data.*",
+        "System.Masks"
+      ]
+    },
     "platform": {
       "globs": [
         "Features/DeepBase.ClipboardGuard.pas",
         "Features/DeepBase.Platform.Win32.Focus.pas",
         "Features/DeepBase.Platform.Win32.Ime.pas",
-        "Features/DeepBase.Platform.Win32.Input.pas"
+        "Features/DeepBase.Platform.Win32.Input.pas",
+        "Features/DeepBase.FS.FastScanner.pas",
+        "Features/DeepBase.Everything.Ipc.pas"
       ],
       "public_globs": [
         "Features/DeepBase.ClipboardGuard.pas",
         "Features/DeepBase.Platform.Win32.Focus.pas",
         "Features/DeepBase.Platform.Win32.Ime.pas",
-        "Features/DeepBase.Platform.Win32.Input.pas"
+        "Features/DeepBase.Platform.Win32.Input.pas",
+        "Features/DeepBase.FS.FastScanner.pas",
+        "Features/DeepBase.Everything.Ipc.pas"
       ],
       "allow_deps": [
-        "core"
+        "core",
+        "core.fs"
       ],
       "forbid_imports": [
         "Vcl.Forms",
@@ -163,7 +194,8 @@
         "DeepBase.VCL.*",
         "DeepBase.FMX.*",
         "DeepBase.Browser*",
-        "DeepBase.LLM*"
+        "DeepBase.LLM*",
+        "DeepBase.FileWatcher"
       ]
     },
     "automation.actor": {

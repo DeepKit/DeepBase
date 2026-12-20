@@ -485,6 +485,7 @@
     <DCCReference Include="DesktopActor\Da001.TestKit.pas" />
     <DCCReference Include="Test.DeepBase.Desktop.W4BKernel.pas" />
     <DCCReference Include="Test.DeepBase.Browser.W6Kernel.pas" />
+    <DCCReference Include="Test.DeepBase.FS.ScanQuery.pas" />
     <DCCReference Include="..\Features\DeepBase.Inference.Types.pas" />
     <DCCReference Include="..\Features\DeepBase.Inference.Runtime.pas" />
     <DCCReference Include="..\Features\DeepBase.Inference.Session.pas" />

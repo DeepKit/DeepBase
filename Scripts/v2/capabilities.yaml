@@ -16,6 +16,7 @@ domains:
       - Core/DeepBase.Logging.pas
       - Core/DeepBase.DataBinding.pas
       - Core/DeepBase.Serialization.pas
+      - Core/DeepBase.FS.Glob.pas
     legacy_debt_units:
       - Core/DeepBase.AIErrorHandler.pas
       - Core/DeepBase.Export.pas
@@ -111,6 +112,8 @@ domains:
       - Features/DeepBase.Platform.Win32.Focus.pas
       - Features/DeepBase.Platform.Win32.Ime.pas
       - Features/DeepBase.Platform.Win32.Input.pas
+      - Features/DeepBase.FS.FastScanner.pas
+      - Features/DeepBase.Everything.Ipc.pas
       - Features/DeepBase.WindowMonitor.pas
     legacy_debt_units:
       - Features/UIAutomationClient_TLB.pas
