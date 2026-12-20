@@ -515,6 +515,7 @@
     <DCCReference Include="..\Tools\WebService\DeepBase.WebAPI.Observability.pas" />
     <DCCReference Include="Test.DeepBase.ICS.KitConformance.pas" />
     <DCCReference Include="Test.DeepBase.VCL.HB.IcsKit.pas" />
+    <DCCReference Include="Test.DeepBase.HB.DockTopmost.pas" />
   </ItemGroup>
   <ProjectExtensions>
     <Borland.Personality>Delphi.Personality.12</Borland.Personality>

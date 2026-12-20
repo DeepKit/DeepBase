@@ -479,6 +479,24 @@ begin
     Assert.AreEqual(Ord(eesIrreversibleBoundary), Ord(Bar.Guard.PrimaryStage));
     Assert.IsFalse(Bar.IsPrimarySafeToExecute);
     Assert.AreEqual(3, Bar.Guard.PendingDecisionCount);
+
+    // P2-B: empty action id never clears or reopens IsBound sentinel
+    Bar.SetPrimaryAction('   ', '非法空动作', eesExploratory, True, 2100);
+    Assert.AreEqual('act.send', Bar.Guard.PrimaryActionId);
+    Assert.IsTrue(Bar.Guard.IsBound);
+
+    // P2-C: deferred safe rebind during hover grace applies via FlushDeferredLayout once grace expires
+    Bar.UpdateAsyncSafetyState(True, 0, '', 2200);
+    Bar.SimulatePointerMove(Bar.PrimaryActionRect.Left + 5, Bar.PrimaryActionRect.Top + 5, 3000);
+    Bar.SetPrimaryAction('act.preview', '仅预演', eesExploratory, False, 3100);
+    Assert.AreEqual('act.send', Bar.Guard.PrimaryActionId);
+    Assert.IsTrue(Bar.Guard.HasDeferredLayoutUpdate);
+    Assert.IsFalse(Bar.FlushDeferredLayout(3200));
+    Bar.SimulatePointerMove(10, 10, 3300);
+    Assert.IsFalse(Bar.FlushDeferredLayout(3800));
+    Assert.IsTrue(Bar.FlushDeferredLayout(3950));
+    Assert.AreEqual('act.preview', Bar.Guard.PrimaryActionId);
+    Assert.IsFalse(Bar.Guard.HasDeferredLayoutUpdate);
   finally
     Form.Free;
   end;

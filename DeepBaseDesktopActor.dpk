@@ -41,6 +41,7 @@ requires
 
 contains
   DeepBase.Desktop.Actor.Types in 'Features\DeepBase.Desktop.Actor.Types.pas',
+  DeepBase.Desktop.Actor.WebSnapshot in 'Features\DeepBase.Desktop.Actor.WebSnapshot.pas',
   DeepBase.Desktop.Actor.ProfileStore in 'Features\DeepBase.Desktop.Actor.ProfileStore.pas',
   DeepBase.Desktop.Actor.Locators in 'Features\DeepBase.Desktop.Actor.Locators.pas',
   DeepBase.Desktop.Actor.Engine in 'Features\DeepBase.Desktop.Actor.Engine.pas',

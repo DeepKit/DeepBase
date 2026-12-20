@@ -439,14 +439,14 @@ begin
       AIsRed := True;
       AIndex := I;
       ARedActionKey := 'inspect';
-      Exit(100 + I * 2);
+      Exit(10000 + I * 2);
     end;
     if (WaiveR.Width > 0) and PtInRect(WaiveR, Pt) then
     begin
       AIsRed := True;
       AIndex := I;
       ARedActionKey := 'waive_request';
-      Exit(100 + I * 2 + 1);
+      Exit(10000 + I * 2 + 1);
     end;
   end;
 
@@ -461,20 +461,20 @@ begin
         AIndex := I;
         ADecision := iydAcceptCandidate;
         ACandIdx := C;
-        Exit(200 + I * 4 + C);
+        Exit(20000 + I * 4 + C);
       end;
     end;
     if PtInRect(KeepR, Pt) then
     begin
       AIndex := I;
       ADecision := iydKeepOriginal;
-      Exit(10 + I * 2);
+      Exit(100 + I * 2);
     end;
     if PtInRect(IntentR, Pt) then
     begin
       AIndex := I;
       ADecision := iydMarkIntentional;
-      Exit(10 + I * 2 + 1);
+      Exit(100 + I * 2 + 1);
     end;
   end;
   Result := 0;
@@ -673,10 +673,10 @@ begin
           THbGdiPlusScratchpad.StringFormatNear,
           THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(Tokens.Danger)));
       DrawCardBtn(G, InspectR, '查看原因', FontSmall, Tokens.Surface, Tokens.Border,
-        Tokens.Ink, Enabled, 100 + I * 2);
+        Tokens.Ink, Enabled, 10000 + I * 2);
       if WaiveR.Width > 0 then
         DrawCardBtn(G, WaiveR, '签字豁免', FontSmall, Tokens.Surface, Tokens.Danger,
-          Tokens.Danger, Enabled, 100 + I * 2 + 1);
+          Tokens.Danger, Enabled, 10000 + I * 2 + 1);
       YDip := YDip + FRedRowDip;
     end;
 
@@ -711,11 +711,11 @@ begin
         THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(Tokens.InkMuted)));
       for C := 0 to High(CandRects) do
         DrawCardBtn(G, CandRects[C], Format('采纳%d', [C + 1]), FontSmall,
-          Tokens.Soft, Tokens.Warning, Tokens.Ink, Enabled, 200 + I * 4 + C);
+          Tokens.Soft, Tokens.Warning, Tokens.Ink, Enabled, 20000 + I * 4 + C);
       DrawCardBtn(G, KeepR, '保留(K)', FontReg, Tokens.Soft, Tokens.Border,
-        Tokens.Ink, Enabled, 10 + I * 2);
+        Tokens.Ink, Enabled, 100 + I * 2);
       DrawCardBtn(G, IntentR, '刻意(I)', FontReg, Tokens.ChangeSoft, Tokens.Change,
-        Tokens.Change, Enabled, 10 + I * 2 + 1);
+        Tokens.Change, Enabled, 100 + I * 2 + 1);
     end;
 
     LineText := Format('✓ 绿灯免打扰自动封存 %d 项', [FState.GreenAutoSealedCount]);

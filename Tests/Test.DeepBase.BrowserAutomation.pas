@@ -5,6 +5,9 @@ interface
 uses
   System.SysUtils,
   DUnitX.TestFramework,
+  DeepBase.EHAI.Types,
+  DeepBase.Desktop.Actor.Types,
+  DeepBase.Desktop.Actor.WebSnapshot,
   DeepBase.BrowserAutomation;
 
 type
@@ -34,6 +37,9 @@ type
 
     [Test]
     procedure Test_Runner_StopOnError;
+
+    [Test]
+    procedure Test_Runner_OptInRefActions_SnapshotAndEpochGate;
   end;
 
 implementation
@@ -337,6 +343,111 @@ begin
     Assert.IsFalse(Results[0].Success);
     Assert.AreEqual('click_failed', Results[0].ErrorCode);
     Assert.AreEqual<Integer>(0, Fake.NavigateCalls);
+  finally
+    Runner.Free;
+  end;
+end;
+
+type
+  TFakeBaSnapshotExecutor = class(TInterfacedObject, IWebDomSnapshotExecutor)
+  public
+    SnapJson: string;
+    ReceiptJson: string;
+    DispatchCount: Integer;
+    function QueryCapabilities: TWebDomCapabilities;
+    function CaptureCompactSnapshot(const AIncludeOffscreenHint: Boolean;
+      out ASnapshotJson, AErr: string): Boolean;
+    function ExecuteRefAction(const ARequestJson: string;
+      out AReceiptJson, AErr: string): Boolean;
+  end;
+
+function TFakeBaSnapshotExecutor.QueryCapabilities: TWebDomCapabilities;
+begin
+  Result := [wdcEvaluateScript, wdcCdpRuntimeDom, wdcCdpTrustedInput];
+end;
+
+function TFakeBaSnapshotExecutor.CaptureCompactSnapshot(
+  const AIncludeOffscreenHint: Boolean; out ASnapshotJson, AErr: string): Boolean;
+begin
+  ASnapshotJson := SnapJson;
+  AErr := '';
+  Result := True;
+end;
+
+function TFakeBaSnapshotExecutor.ExecuteRefAction(const ARequestJson: string;
+  out AReceiptJson, AErr: string): Boolean;
+begin
+  Inc(DispatchCount);
+  AReceiptJson := ReceiptJson;
+  AErr := '';
+  Result := True;
+end;
+
+procedure TBrowserAutomationTests.Test_Runner_OptInRefActions_SnapshotAndEpochGate;
+var
+  Fake: TFakeBrowserSession;
+  SnapExec: TFakeBaSnapshotExecutor;
+  Runner: TBrowserAutomationRunner;
+  Snap: TWebDomCompactSnapshot;
+  Ref: TWebDomRefEntry;
+  Rec: TWebDomRefActionReceipt;
+  Results: TArray<TBrowserAutomationResult>;
+begin
+  Fake := TFakeBrowserSession.Create;
+  Fake.Ready := True;
+  Snap := Default(TWebDomCompactSnapshot);
+  Snap.SchemaVersion := WEBDOM_SCHEMA_VERSION;
+  Snap.OriginAndPath := 'https://example.test/form';
+  Snap.Url := Snap.OriginAndPath;
+  Snap.Title := 'Form';
+  Snap.WindowTargetId := 'w1';
+  Snap.Epoch.SessionGen := 1;
+  Snap.Epoch.DomEpoch := 2;
+  Snap.Epoch.GeometryRevision := 0;
+  Snap.Epoch.OriginAndPath := Snap.OriginAndPath;
+  Snap.Epoch.WindowTargetId := 'w1';
+  Snap.Epoch.ContextDigest := 'ctx-f';
+  Snap.Epoch.CapturedAtUtc := TEhaiUtc.FromUnixMs(1766000000000);
+  Snap.HandoffState := wdhsNone;
+  Snap.Capabilities := [wdcEvaluateScript, wdcCdpRuntimeDom, wdcCdpTrustedInput];
+  Ref := Default(TWebDomRefEntry);
+  Ref.RefId := '@1';
+  Ref.RoleTag := 'input';
+  Ref.LabelText := 'Name';
+  Ref.InViewport := True;
+  Ref.InferredRisk := grlWrite;
+  Ref.AnchorFingerprint := 'fp-name';
+  Snap.Refs := [Ref];
+
+  Rec := Default(TWebDomRefActionReceipt);
+  Rec.Verdict := gvOk;
+  Rec.DispatchOutcome := wddoDispatchedConfirmed;
+  Rec.BeforeEpoch := Snap.Epoch;
+  Rec.AfterEpoch := Snap.Epoch;
+  Rec.ReadbackValue := 'Alice';
+
+  SnapExec := TFakeBaSnapshotExecutor.Create;
+  SnapExec.SnapJson := Snap.ToJson;
+  SnapExec.ReceiptJson := Rec.ToJson;
+
+  Runner := TBrowserAutomationRunner.Create(Fake as IBrowserAutomationSession);
+  try
+    Runner.SnapshotExecutor := SnapExec;
+    Results := Runner.Run([
+      TBrowserAutomationAction.SnapshotCompact(False, 'snap'),
+      TBrowserAutomationAction.InputRef('@1', 'Alice', 1, 2, 0,
+        Snap.OriginAndPath, 'ctx-f', 'fp-name', '', 'w1', 'input_name'),
+      TBrowserAutomationAction.ClickRef('@1', 1, 1, 0,
+        Snap.OriginAndPath, 'ctx-f', 'fp-name', '', 'w1', 'stale_click')
+    ]);
+    Assert.AreEqual<Integer>(3, Length(Results));
+    Assert.IsTrue(Results[0].Success);
+    Assert.Contains(Results[0].Value, '<untrusted_page_observation');
+    Assert.IsTrue(Results[1].Success);
+    Assert.AreEqual('Alice', Results[1].Value);
+    Assert.IsFalse(Results[2].Success);
+    Assert.AreEqual(Integer(gvDomEpochStale), Integer(Results[2].GateVerdict));
+    Assert.AreEqual<Integer>(1, SnapExec.DispatchCount);
   finally
     Runner.Free;
   end;

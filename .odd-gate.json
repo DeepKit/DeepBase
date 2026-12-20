@@ -7,6 +7,7 @@
   ],
   "max_core_lines": 1200,
   "max_shell_lines": 800,
+  "max_delphi_lines": 3000,
   "max_diff_lines": 300,
   "hv_profile": "",
   "orthogonal_cmds": []

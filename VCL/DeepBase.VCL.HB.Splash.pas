@@ -93,6 +93,7 @@ type
   end;
 
   THbSplashActionEvent = procedure(Sender: TObject; const AActionId: string) of object;
+  THbSplashObstacleQueryFunc = reference to function: TArray<TRect>;
 
   THbSplashOptions = record
     Title: string;
@@ -120,6 +121,9 @@ type
     QueueHint: string; // WP3 caption hint for the dismiss-all button (tests assert the laid-out rect only)
     // WO-20261210-022 WP3 queue payload (appended last; Default() = empty):
     QueueItems: TArray<THbSplashOptions>;
+    // Desktop topmost & non-overlap extensions (Create defaults TopMost := AOwnerForm = nil):
+    TopMost: Boolean;
+    AvoidRects: TArray<TRect>;
     class function Create(const ATitle, AHighlight, ADescription: string;
       AOwnerForm: TCustomForm = nil): THbSplashOptions; static;
   end;
@@ -141,8 +145,10 @@ type
     FActions: TArray<THbSplashAction>;
     FAutoCloseSec: Integer;
     FAllowActivate: Boolean;
+    FTopMost: Boolean;
     FAnchor: THbSplashAnchor;
     FAnchorOffsetYDip: Single;
+    FAvoidRects: TArray<TRect>;
     FCountdownTotalMs: Double;
     FCountdownRemainingMs: Double;
     FIsMouseHovering: Boolean;
@@ -224,6 +230,7 @@ type
 
     procedure ApplyOptionsInternal(const AOptions: THbSplashOptions);
     function EffectiveActions: TArray<THbSplashAction>;
+    procedure ResolveTargetSurface(out AWorkarea: TRect; out APpi: Integer);
     function ResolveTargetWorkarea: TRect;
     function ResolveClockText: string;
     procedure ApplyQueueDisplay(ADisplayIdx: Integer; AResetTimer: Boolean);
@@ -321,8 +328,17 @@ type
     /// <summary>Clamp an anchor candidate into the workarea (delegates to THbMonitorGuardMath.ClampOverlayToWorkarea).</summary>
     class function ClampAnchorToWorkarea(const ACandidateRect, AWorkarea: TRect;
       ATargetDPI: Integer; AMarginDip: Single): TRect; static;
+    /// <summary>Resolve a candidate toast/splash rectangle so it sits cleanly inside AWorkarea without overlapping AObstacles.</summary>
+    class function ResolveOverlapFreeRect(const ACandidate, AWorkarea: TRect;
+      AAnchor: THbSplashAnchor; const AObstacles: TArray<TRect>;
+      ADPI: Integer; AGapDip: Single = 10.0; AMarginDip: Single = 8.0): TRect; static;
     /// <summary>True when the anchor grows upward (bottom row) so stacks grow toward the screen interior.</summary>
     class function AnchorGrowsUpward(AAnchor: THbSplashAnchor): Boolean; static;
+    /// <summary>Decoupled desktop partner hooks (obstacle query + modal yield, used by THbToastStack).</summary>
+    class procedure RegisterDesktopPartner(const AId: string;
+      const AQuery: THbSplashObstacleQueryFunc; const AYieldHook: TProc); static;
+    class procedure UnregisterDesktopPartner(const AId: string); static;
+    class function CollectRegisteredObstacles: TArray<TRect>; static;
     /// <summary>DIP width for a size preset (ssSmall 300 / ssMedium 400 / ssLarge 540 / ssCustom falls back to AMinWidthDip).</summary>
     class function PresetWidthDip(APreset: THbSplashSizePreset; AMinWidthDip: Integer): Integer; static;
     /// <summary>
@@ -351,6 +367,7 @@ type
     property OuterBorderWidthPx: Single read GetOuterBorderWidthPx;
     property Severity: THbSplashSeverity read FSeverity;
     property AllowActivate: Boolean read FAllowActivate;
+    property TopMost: Boolean read FTopMost;
     property OnUserHide: TNotifyEvent read FOnUserHide write FOnUserHide;
     property OnActionClick: THbSplashActionEvent read FOnActionClick write FOnActionClick;
     property OnAutoClosed: TNotifyEvent read FOnAutoClosed write FOnAutoClosed;
@@ -447,6 +464,8 @@ begin
   Result.MultiScroll := False;
   Result.OpenMainHint := '打开主窗口';
   Result.QueueHint := '全部隐藏';
+  Result.TopMost := (AOwnerForm = nil);
+  Result.AvoidRects := nil;
 end;
 
 { THbSplashForm }
@@ -466,6 +485,7 @@ begin
   FSeverity := ssInfo;
   FAutoCloseSec := 0;
   FAllowActivate := False;
+  FTopMost := False;
   FAnchor := saCenter;
   FAnchorOffsetYDip := 0.0;
   FCountdownTotalMs := 0.0;
@@ -560,13 +580,19 @@ begin
   Params.ExStyle := (Params.ExStyle or WS_EX_TOOLWINDOW) and not WS_EX_APPWINDOW;
   if not FAllowActivate then
     Params.ExStyle := Params.ExStyle or WS_EX_NOACTIVATE;
+  if FTopMost then
+    Params.ExStyle := Params.ExStyle or WS_EX_TOPMOST
+  else
+    Params.ExStyle := Params.ExStyle and not WS_EX_TOPMOST;
   // System drop shadow separates the floating splash card from same-theme host windows.
   Params.WindowClass.Style := Params.WindowClass.Style or CS_DROPSHADOW;
   if (FOwnerForm <> nil) and FOwnerForm.HandleAllocated then
     Params.WndParent := FOwnerForm.Handle
-  else if (Application <> nil) and (Application.MainForm <> nil) and
+  else if (not FTopMost) and (Application <> nil) and (Application.MainForm <> nil) and
           Application.MainForm.HandleAllocated then
-    Params.WndParent := Application.MainForm.Handle;
+    Params.WndParent := Application.MainForm.Handle
+  else
+    Params.WndParent := 0;
 end;
 
 function THbSplashForm.EnsureBackBuffer(AWidth, AHeight: Integer): TCanvas;
@@ -741,16 +767,21 @@ var
   I, LActionRowStartY: Integer;
   LWidths: TArray<Integer>;
 begin
-  LPpi := Max(96, EffectivePPI);
+  { WO-20261210-022 WP1: size clamp, DPI scale, and placement resolve against
+    the SAME target monitor so primary vs secondary monitor DPI never diverges. }
+  if AReposition then
+    ResolveTargetSurface(LWork, LPpi)
+  else
+  begin
+    LPpi := Max(96, EffectivePPI);
+    LWork := ResolveTargetWorkarea;
+  end;
+  LPpi := Max(96, LPpi);
   LScale := LPpi / 96.0;
   LTok := THbTheme.Tokens;
 
   LPadX := Round(24 * LScale);
   LPadY := Round(20 * LScale);
-
-  { WO-20261210-022 WP1: size clamp and placement resolve against the SAME
-    workarea (followed monitor when enabled, owner monitor otherwise). }
-  LWork := ResolveTargetWorkarea;
 
   // WO-20261210-022 WP2: preset widths clamp AFTER CC-1 floor so ssSmall stays ~300 DIP.
   // Explicit MinWidthDip > 0 is honored (compat); otherwise SizePreset decides.
@@ -836,14 +867,13 @@ begin
     Inc(LH, 0); // clock lives inside the title row; no extra height
   LH := EnsureRange(LH, Round(116 * LScale), Max(Round(240 * LScale), Round(LWork.Height * 0.6)));
 
-  LWork := ResolveTargetWorkarea;
   if AReposition then
   begin
     if FAnchor = saCenter then
     begin
-      // Frozen legacy behavior: center on owner window when visible, else workarea center.
-      if (FOwnerForm <> nil) and FOwnerForm.Visible and FOwnerForm.HandleAllocated and
-         (not IsIconic(FOwnerForm.Handle)) then
+      // Frozen legacy behavior when owner-bound without stack offset; desktop stacks grow downward from center.
+      if (FAnchorOffsetYDip = 0.0) and (FOwnerForm <> nil) and FOwnerForm.Visible and
+         FOwnerForm.HandleAllocated and (not IsIconic(FOwnerForm.Handle)) then
       begin
         GetWindowRect(FOwnerForm.Handle, LHostRect);
         LLeft := LHostRect.Left + (LHostRect.Width - LW) div 2;
@@ -851,8 +881,11 @@ begin
       end
       else
       begin
-        LLeft := LWork.Left + (LWork.Width - LW) div 2;
-        LTop := LWork.Top + (LWork.Height - LH) div 2;
+        LBounds := ResolveAnchorRect(LWork, FAnchor, LW, LH, Round(16 * LScale));
+        if FAnchorOffsetYDip <> 0.0 then
+          LBounds.Top := LBounds.Top + Round(FAnchorOffsetYDip * LScale);
+        LLeft := LBounds.Left;
+        LTop := LBounds.Top;
       end;
     end
     else
@@ -869,8 +902,12 @@ begin
       LLeft := LBounds.Left;
       LTop := LBounds.Top;
     end;
-    LBounds := THbMonitorGuardMath.ClampOverlayToWorkarea(
-      Rect(LLeft, LTop, LLeft + LW, LTop + LH), LWork, LPpi, 8.0);
+    if Length(FAvoidRects) > 0 then
+      LBounds := ResolveOverlapFreeRect(Rect(LLeft, LTop, LLeft + LW, LTop + LH),
+        LWork, FAnchor, FAvoidRects, LPpi, 10.0, 8.0)
+    else
+      LBounds := THbMonitorGuardMath.ClampOverlayToWorkarea(
+        Rect(LLeft, LTop, LLeft + LW, LTop + LH), LWork, LPpi, 8.0);
     SetBounds(LBounds.Left, LBounds.Top, LBounds.Width, LBounds.Height);
   end
   else
@@ -1504,6 +1541,8 @@ begin
     FCountdownRemainingMs := 0.0;
   end;
   FAllowActivate := AOptions.AllowActivate;
+  FTopMost := AOptions.TopMost;
+  FAvoidRects := Copy(AOptions.AvoidRects);
   FAnchor := AOptions.Anchor;
   FOnActionClick := AOptions.OnActionClick;
   FOnAutoClosed := AOptions.OnAutoClosed;
@@ -1558,17 +1597,20 @@ end;
 procedure THbSplashForm.ShowSplash(const AOptions: THbSplashOptions);
 var
   LOldOwner: TCustomForm;
-  LExStyle: NativeInt;
-  LNewExStyle: NativeInt;
+  LExStyle, LNewExStyle: NativeInt;
   LShowFlags: UINT;
-  LContentChanged: Boolean;
-  LBoundsChanged: Boolean;
-  LOldLeft: Integer;
-  LOldTop: Integer;
-  LOldWidth: Integer;
-  LOldHeight: Integer;
+  LInsertAfter, LPrevActive, LPrevFocus: HWND;
+  LContentChanged, LBoundsChanged, LWasVisible, LOldTopMost: Boolean;
+  LOldLeft, LOldTop, LOldWidth, LOldHeight: Integer;
 begin
   LOldOwner := FOwnerForm;
+  LOldTopMost := FTopMost;
+  LWasVisible := Visible;
+  LOldLeft := Left;
+  LOldTop := Top;
+  LOldWidth := Width;
+  LOldHeight := Height;
+
   if (LOldOwner <> nil) and (LOldOwner <> AOptions.OwnerForm) then
     LOldOwner.RemoveFreeNotification(Self);
   FOwnerForm := AOptions.OwnerForm;
@@ -1585,7 +1627,8 @@ begin
   if FShowLiveClock then
     FLastClockText := ''; // resolved on the first visible tick (ResolveClockText)
 
-  if HandleAllocated and (LOldOwner <> FOwnerForm) then
+  if HandleAllocated and
+     ((LOldOwner <> FOwnerForm) or ((FOwnerForm = nil) and (LOldTopMost <> FTopMost))) then
     RecreateWnd;
   HandleNeeded;
 
@@ -1599,18 +1642,26 @@ begin
     (Abs(FWidthDip - FLastShowWidthDip) > 0.5) or
     (Abs(FHeightDip - FLastShowHeightDip) > 0.5) or
     (Left <> FLastShowLeft) or (Top <> FLastShowTop);
-  if Visible and HandleAllocated and (not LContentChanged) and (not LBoundsChanged) and
-     (FContentRevision = FLastShowRevision) then
+  if LWasVisible and HandleAllocated and (not LContentChanged) and (not LBoundsChanged) and
+     (FContentRevision = FLastShowRevision) and (FTopMost = LOldTopMost) then
   begin
+    if FTopMost then
+      SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0,
+        SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
     StartAnim;
     Exit;
   end;
 
   LExStyle := GetWindowLongPtr(Handle, GWL_EXSTYLE);
+  LNewExStyle := LExStyle;
   if FAllowActivate then
-    LNewExStyle := LExStyle and not NativeInt(WS_EX_NOACTIVATE)
+    LNewExStyle := LNewExStyle and not NativeInt(WS_EX_NOACTIVATE)
   else
-    LNewExStyle := LExStyle or NativeInt(WS_EX_NOACTIVATE);
+    LNewExStyle := LNewExStyle or NativeInt(WS_EX_NOACTIVATE);
+  if FTopMost then
+    LNewExStyle := LNewExStyle or NativeInt(WS_EX_TOPMOST)
+  else
+    LNewExStyle := LNewExStyle and not NativeInt(WS_EX_TOPMOST);
   if LNewExStyle <> LExStyle then
     SetWindowLongPtr(Handle, GWL_EXSTYLE, LNewExStyle);
 
@@ -1618,20 +1669,47 @@ begin
   if not FAllowActivate then
     LShowFlags := LShowFlags or SWP_NOACTIVATE;
 
-  LOldLeft := Left;
-  LOldTop := Top;
-  LOldWidth := Width;
-  LOldHeight := Height;
-  Visible := True;
-  if not FAllowActivate then
-    ShowWindow(Handle, SW_SHOWNOACTIVATE)
+  if FTopMost then
+    LInsertAfter := HWND_TOPMOST
+  else if (LExStyle and NativeInt(WS_EX_TOPMOST)) <> 0 then
+    LInsertAfter := HWND_NOTOPMOST
   else
-    ShowWindow(Handle, SW_SHOW);
-  if (Left <> LOldLeft) or (Top <> LOldTop) or (Width <> LOldWidth) or
-     (Height <> LOldHeight) then
-    SetWindowPos(Handle, HWND_TOP, Left, Top, Width, Height, LShowFlags);
+    LInsertAfter := HWND_TOP;
+
+  LPrevActive := 0;
+  LPrevFocus := 0;
+  if not FAllowActivate then
+  begin
+    LPrevActive := GetActiveWindow;
+    LPrevFocus := GetFocus;
+  end;
+
+  if (not LWasVisible) or (Left <> LOldLeft) or (Top <> LOldTop) or
+     (Width <> LOldWidth) or (Height <> LOldHeight) or (FTopMost <> LOldTopMost) or
+     (FTopMost and ((GetWindowLongPtr(Handle, GWL_EXSTYLE) and NativeInt(WS_EX_TOPMOST)) = 0)) then
+  begin
+    if not Visible then
+      Visible := True;
+    if not FAllowActivate then
+      ShowWindow(Handle, SW_SHOWNOACTIVATE)
+    else
+      ShowWindow(Handle, SW_SHOW);
+    SetWindowPos(Handle, LInsertAfter, Left, Top, Width, Height, LShowFlags);
+  end
+  else if FTopMost then
+    SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0,
+      SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+
+  if (not FAllowActivate) and (LPrevActive <> 0) and (LPrevActive <> Handle) and
+     IsWindow(LPrevActive) and (GetActiveWindow = Handle) then
+  begin
+    SetActiveWindow(LPrevActive);
+    if (LPrevFocus <> 0) and IsWindow(LPrevFocus) then
+      Winapi.Windows.SetFocus(LPrevFocus);
+  end;
+
   StartAnim;
-  if LContentChanged or LBoundsChanged then
+  if LContentChanged or LBoundsChanged or (not LWasVisible) then
   begin
     NoteRepaintRequest;
     RedrawWindow(Handle, nil, 0, RDW_INVALIDATE or RDW_UPDATENOW);
@@ -2351,6 +2429,8 @@ begin
       end);
     Exit;
   end;
+  if (Length(LOpts.AvoidRects) = 0) and (LOpts.TopMost or (LOpts.OwnerForm = nil)) then
+    LOpts.AvoidRects := THbSplashForm.CollectRegisteredObstacles;
   EnsureInstance.ShowSplash(LOpts);
 end;
 
@@ -2479,64 +2559,12 @@ end;
 
 class function THbSplashForm.ResolveAnchorRect(const AWorkarea: TRect; AAnchor: THbSplashAnchor;
   AWidthPx, AHeightPx, AMarginPx: Integer): TRect;
-var
-  LWorkW, LWorkH: Integer;
-  LX, LY: Integer;
+const
+  HAligns: array [THbSplashAnchor] of Integer = (0, 1, 0, -1, 1, -1, 1, -1, 0);
+  VAligns: array [THbSplashAnchor] of Integer = (0, 1, -1, -1, -1, 0, 0, 1, 1);
 begin
-  { WO-20261210-022 WP1 nine-grid: pure candidate rect inside the supplied
-    workarea, before THbMonitorGuardMath clamping. Original three anchors
-    keep their historical semantics (center / bottom-right / top-center). }
-  Result := Rect(0, 0, AWidthPx, AHeightPx);
-  LWorkW := AWorkarea.Width;
-  LWorkH := AWorkarea.Height;
-  case AAnchor of
-    saCenter:
-      begin
-        LX := AWorkarea.Left + (LWorkW - AWidthPx) div 2;
-        LY := AWorkarea.Top + (LWorkH - AHeightPx) div 2;
-      end;
-    saTopCenter:
-      begin
-        LX := AWorkarea.Left + (LWorkW - AWidthPx) div 2;
-        LY := AWorkarea.Top + AMarginPx;
-      end;
-    saTopLeft:
-      begin
-        LX := AWorkarea.Left + AMarginPx;
-        LY := AWorkarea.Top + AMarginPx;
-      end;
-    saTopRight:
-      begin
-        LX := AWorkarea.Right - AMarginPx - AWidthPx;
-        LY := AWorkarea.Top + AMarginPx;
-      end;
-    saMiddleLeft:
-      begin
-        LX := AWorkarea.Left + AMarginPx;
-        LY := AWorkarea.Top + (LWorkH - AHeightPx) div 2;
-      end;
-    saMiddleRight:
-      begin
-        LX := AWorkarea.Right - AMarginPx - AWidthPx;
-        LY := AWorkarea.Top + (LWorkH - AHeightPx) div 2;
-      end;
-    saBottomLeft:
-      begin
-        LX := AWorkarea.Left + AMarginPx;
-        LY := AWorkarea.Bottom - AMarginPx - AHeightPx;
-      end;
-    saBottomCenter:
-      begin
-        LX := AWorkarea.Left + (LWorkW - AWidthPx) div 2;
-        LY := AWorkarea.Bottom - AMarginPx - AHeightPx;
-      end;
-  else { saBottomRight }
-    begin
-      LX := AWorkarea.Right - AMarginPx - AWidthPx;
-      LY := AWorkarea.Bottom - AMarginPx - AHeightPx;
-    end;
-  end;
-  Result := Rect(LX, LY, LX + AWidthPx, LY + AHeightPx);
+  Result := THbMonitorGuardMath.ResolveGridAnchorRect(
+    AWorkarea, HAligns[AAnchor], VAligns[AAnchor], AWidthPx, AHeightPx, AMarginPx);
 end;
 
 class function THbSplashForm.ClampAnchorToWorkarea(const ACandidateRect, AWorkarea: TRect;
@@ -2545,58 +2573,118 @@ begin
   Result := THbMonitorGuardMath.ClampOverlayToWorkarea(ACandidateRect, AWorkarea, ATargetDPI, AMarginDip);
 end;
 
-function THbSplashForm.ResolveTargetWorkarea: TRect;
+type
+  THbSplashHookEntry = record
+    Id: string;
+    Query: THbSplashObstacleQueryFunc;
+    YieldHook: TProc;
+  end;
+
+var
+  GSplashHooks: array of THbSplashHookEntry;
+
+class procedure THbSplashForm.RegisterDesktopPartner(const AId: string;
+  const AQuery: THbSplashObstacleQueryFunc; const AYieldHook: TProc);
+var
+  I: Integer;
+begin
+  for I := 0 to High(GSplashHooks) do
+    if SameText(GSplashHooks[I].Id, AId) then
+    begin
+      GSplashHooks[I].Query := AQuery;
+      GSplashHooks[I].YieldHook := AYieldHook;
+      Exit;
+    end;
+  I := Length(GSplashHooks);
+  SetLength(GSplashHooks, I + 1);
+  GSplashHooks[I].Id := AId;
+  GSplashHooks[I].Query := AQuery;
+  GSplashHooks[I].YieldHook := AYieldHook;
+end;
+
+class procedure THbSplashForm.UnregisterDesktopPartner(const AId: string);
+var
+  I: Integer;
+begin
+  for I := 0 to High(GSplashHooks) do
+    if SameText(GSplashHooks[I].Id, AId) then
+    begin
+      GSplashHooks[I].Query := nil;
+      GSplashHooks[I].YieldHook := nil;
+    end;
+end;
+
+class function THbSplashForm.CollectRegisteredObstacles: TArray<TRect>;
+var
+  I, J, K: Integer;
+  LPart: TArray<TRect>;
+begin
+  Result := nil;
+  for I := 0 to High(GSplashHooks) do
+    if Assigned(GSplashHooks[I].Query) then
+    begin
+      LPart := GSplashHooks[I].Query();
+      if Length(LPart) = 0 then Continue;
+      K := Length(Result);
+      SetLength(Result, K + Length(LPart));
+      for J := 0 to High(LPart) do
+        Result[K + J] := LPart[J];
+    end;
+end;
+
+class function THbSplashForm.ResolveOverlapFreeRect(const ACandidate, AWorkarea: TRect;
+  AAnchor: THbSplashAnchor; const AObstacles: TArray<TRect>;
+  ADPI: Integer; AGapDip, AMarginDip: Single): TRect;
+var
+  Scale: Single;
+  BaseRect: TRect;
+begin
+  if ADPI <= 0 then ADPI := 96;
+  Scale := ADPI / 96.0;
+  BaseRect := ResolveAnchorRect(AWorkarea, AAnchor, Max(1, ACandidate.Width),
+    Max(1, ACandidate.Height), Max(Round(16 * Scale), Max(0, Round(AMarginDip * Scale))));
+  Result := THbMonitorGuardMath.ResolveNonOverlappingRect(ACandidate, BaseRect, AWorkarea,
+    AnchorGrowsUpward(AAnchor), AAnchor in [saTopRight, saMiddleRight, saBottomRight],
+    AObstacles, ADPI, AGapDip, AMarginDip);
+end;
+
+procedure THbSplashForm.ResolveTargetSurface(out AWorkarea: TRect; out APpi: Integer);
 var
   LInfo: TMonitorInfo;
   LFront: HWND;
   LCursorPos: TPoint;
-  LMon: TMonitor;
+
+  function TryMonitor(AMon: TMonitor): Boolean;
+  begin
+    if AMon = nil then Exit(False);
+    LInfo.cbSize := SizeOf(LInfo);
+    Result := GetMonitorInfo(AMon.Handle, @LInfo);
+    if not Result then Exit;
+    AWorkarea := LInfo.rcWork;
+    APpi := Max(96, AMon.PixelsPerInch);
+  end;
+
 begin
-  { WO-20261210-022 WP1 FollowActiveMonitor: foreground-window monitor wins,
-    then the cursor monitor, then the primary monitor. False keeps the
-    historical owner-form monitor semantics. }
-  Result := Rect(0, 0, Screen.Width, Screen.Height);
+  AWorkarea := Rect(0, 0, Screen.Width, Screen.Height);
+  APpi := Max(96, EffectivePPI);
   if FFollowActiveMonitor then
   begin
-    { Order per work order: cursor monitor, then foreground-window monitor,
-      then the owner / primary fallback below. }
-    if GetCursorPos(LCursorPos) then
-    begin
-      LMon := Screen.MonitorFromPoint(LCursorPos, mdNearest);
-      if LMon <> nil then
-      begin
-        LInfo.cbSize := SizeOf(LInfo);
-        if GetMonitorInfo(LMon.Handle, @LInfo) then
-          Exit(LInfo.rcWork);
-      end;
-    end;
+    if GetCursorPos(LCursorPos) and TryMonitor(Screen.MonitorFromPoint(LCursorPos, mdNearest)) then Exit;
     LFront := GetForegroundWindow;
-    if LFront <> 0 then
-    begin
-      LMon := Screen.MonitorFromWindow(LFront, mdNearest);
-      if LMon <> nil then
-      begin
-        LInfo.cbSize := SizeOf(LInfo);
-        if GetMonitorInfo(LMon.Handle, @LInfo) then
-          Exit(LInfo.rcWork);
-      end;
-    end;
+    if (LFront <> 0) and TryMonitor(Screen.MonitorFromWindow(LFront, mdNearest)) then Exit;
   end;
-  if (FOwnerForm <> nil) and (FOwnerForm.HandleAllocated) then
-    LMon := Screen.MonitorFromWindow(FOwnerForm.Handle, mdNearest)
-  else if HandleAllocated then
-    LMon := Screen.MonitorFromWindow(Handle, mdNearest)
-  else
-    LMon := Screen.MonitorFromPoint(Point(0, 0), mdPrimary);
-  if LMon <> nil then
-  begin
-    LInfo.cbSize := SizeOf(LInfo);
-    if GetMonitorInfo(LMon.Handle, @LInfo) then
-      Exit(LInfo.rcWork);
-  end;
-  { Fallback: primary workarea via SystemParametersInfo. }
-  Result := Rect(0, 0, Screen.Width, Screen.Height);
-  SystemParametersInfo(SPI_GETWORKAREA, 0, @Result, 0);
+  if (FOwnerForm <> nil) and FOwnerForm.HandleAllocated and
+     TryMonitor(Screen.MonitorFromWindow(FOwnerForm.Handle, mdNearest)) then Exit;
+  if HandleAllocated and TryMonitor(Screen.MonitorFromWindow(Handle, mdNearest)) then Exit;
+  if TryMonitor(Screen.MonitorFromPoint(Point(0, 0), mdPrimary)) then Exit;
+  SystemParametersInfo(SPI_GETWORKAREA, 0, @AWorkarea, 0);
+end;
+
+function THbSplashForm.ResolveTargetWorkarea: TRect;
+var
+  LDummyPpi: Integer;
+begin
+  ResolveTargetSurface(Result, LDummyPpi);
 end;
 
 procedure THbSplashForm.AfterQueueMutation;
@@ -2852,11 +2940,16 @@ begin
 end;
 
 class procedure THbSplash.YieldForModal;
+var
+  I: Integer;
 begin
   if TThread.CurrentThread.ThreadID <> MainThreadID then
     Exit;
   if FInstance <> nil then
     FInstance.YieldForModal;
+  for I := 0 to High(GSplashHooks) do
+    if Assigned(GSplashHooks[I].YieldHook) then
+      GSplashHooks[I].YieldHook();
 end;
 
 class procedure THbSplash.ReleaseInstance;
@@ -2893,6 +2986,7 @@ initialization
 
 finalization
   THbDialog.RegisterBeforeShowModalHook(nil);
+  GSplashHooks := nil;
   THbSplash.ReleaseInstance;
 
 end.

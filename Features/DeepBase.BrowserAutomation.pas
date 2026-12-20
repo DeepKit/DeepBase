@@ -5,6 +5,8 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  DeepBase.Desktop.Actor.Types,
+  DeepBase.Desktop.Actor.WebSnapshot,
   DeepBase.Browser.Types;  // BUG-BA-024 fix: IBrowserAutomationSession lives here now
 
 const
@@ -33,7 +35,11 @@ type
     baatCallDevToolsProtocol,
     baatDelay,
     baatCaptureScreenshot,
-    baatDriveInstruction
+    baatDriveInstruction,
+    baatSnapshotCompact,
+    baatClickRef,
+    baatInputRef,
+    baatSelectRefOption
   );
 
   TBrowserAutomationSelectors = record
@@ -77,6 +83,19 @@ type
     CDPParams: string;
     TimeoutMs: Integer;
     DelayMs: Integer;
+    // WO-20261218-DA-004 opt-in @ref + dom_epoch fields (ignored by legacy selector actions)
+    RefId: string;
+    OptionText: string;
+    OptionIndex: Integer;
+    SessionGen: Int64;
+    DomEpoch: Int64;
+    GeometryRevision: Int64;
+    ContextDigest: string;
+    AnchorFingerprint: string;
+    FrameDocumentToken: string;
+    WindowTargetId: string;
+    OriginAndPath: string;
+    IncludeOffscreenHint: Boolean;
 
     procedure Init(AType: TBrowserAutomationActionType);
 
@@ -107,6 +126,23 @@ type
       TBrowserAutomationAction; static;
     class function DriveInstruction(const AInstruction: string;
       const AName: string = ''): TBrowserAutomationAction; static;
+    class function SnapshotCompact(AIncludeOffscreenHint: Boolean = False;
+      const AName: string = ''): TBrowserAutomationAction; static;
+    class function ClickRef(const ARefId: string;
+      ASessionGen, ADomEpoch, AGeoRev: Int64;
+      const AOriginAndPath, AContextDigest, AAnchorFp: string;
+      const AFrameDocToken: string = ''; const AWindowTargetId: string = '';
+      const AName: string = ''): TBrowserAutomationAction; static;
+    class function InputRef(const ARefId, AText: string;
+      ASessionGen, ADomEpoch, AGeoRev: Int64;
+      const AOriginAndPath, AContextDigest, AAnchorFp: string;
+      const AFrameDocToken: string = ''; const AWindowTargetId: string = '';
+      const AName: string = ''): TBrowserAutomationAction; static;
+    class function SelectRefOption(const ARefId, AOptionText: string;
+      AOptionIndex: Integer; ASessionGen, ADomEpoch, AGeoRev: Int64;
+      const AOriginAndPath, AContextDigest, AAnchorFp: string;
+      const AFrameDocToken: string = ''; const AWindowTargetId: string = '';
+      const AName: string = ''): TBrowserAutomationAction; static;
   end;
 
   TBrowserAutomationResult = record
@@ -120,6 +156,9 @@ type
     ErrorCode: string;
     ErrorMessage: string;
     DurationMs: Int64;
+    GateVerdict: TGuiGateVerdict;
+    DispatchOutcome: TWebDomDispatchOutcome;
+    HandoffState: TWebDomHandoffState;
 
     class function Ok(AIndex: Integer;
       const AAction: TBrowserAutomationAction; const AValue: string = '';
@@ -151,8 +190,15 @@ type
     FSession: IBrowserAutomationSession;
     FPolicy: TBrowserAutomationPolicy;
     FDriveCallback: TDriveCallback;
+    FSnapshotExecutor: IWebDomSnapshotExecutor;
+    FRefActionEngine: TWebDomRefActionEngine;
+    FOwnedRefEngine: TWebDomRefActionEngine;
+    FRefActionSeq: Integer;
 
     function EffectiveTimeout(const AAction: TBrowserAutomationAction): Integer;
+    function EnsureRefActionEngine(out AExecutor: IWebDomSnapshotExecutor): TWebDomRefActionEngine;
+    function RunRefAction(const AAction: TBrowserAutomationAction;
+      AIndex: Integer): TBrowserAutomationResult;
     function RunAction(const AAction: TBrowserAutomationAction;
       AIndex: Integer): TBrowserAutomationResult;
     function WaitForSelector(const AAction: TBrowserAutomationAction;
@@ -161,6 +207,7 @@ type
     constructor Create(const ASession: IBrowserAutomationSession); overload;
     constructor Create(const ASession: IBrowserAutomationSession;
       const APolicy: TBrowserAutomationPolicy); overload;
+    destructor Destroy; override;
 
     function Run(const AActions: TArray<TBrowserAutomationAction>):
       TArray<TBrowserAutomationResult>;
@@ -169,6 +216,10 @@ type
     property Policy: TBrowserAutomationPolicy read FPolicy write FPolicy;
     property DriveCallback: TDriveCallback
       read FDriveCallback write FDriveCallback;
+    property SnapshotExecutor: IWebDomSnapshotExecutor
+      read FSnapshotExecutor write FSnapshotExecutor;
+    property RefActionEngine: TWebDomRefActionEngine
+      read FRefActionEngine write FRefActionEngine;
   end;
 
 function BrowserAutomationActionTypeToString(
@@ -184,6 +235,7 @@ uses
   System.JSON,
   System.Math,
   System.Diagnostics,
+  DeepBase.Desktop.Actor.Bridge.Cdp,
   DeepBase.Browser.ScriptStore;
 
 // BUG-BA-006 fix: unified bool literal recognition.
@@ -412,6 +464,10 @@ begin
     baatDelay: Result := 'delay';
     baatCaptureScreenshot: Result := 'capture_screenshot';
     baatDriveInstruction: Result := 'drive_instruction';
+    baatSnapshotCompact: Result := 'snapshot_compact';
+    baatClickRef: Result := 'click_ref';
+    baatInputRef: Result := 'input_ref';
+    baatSelectRefOption: Result := 'select_ref_option';
   else
     Result := 'unknown';
   end;
@@ -608,6 +664,74 @@ begin
   Result.Name := AName;
 end;
 
+class function TBrowserAutomationAction.SnapshotCompact(
+  AIncludeOffscreenHint: Boolean; const AName: string): TBrowserAutomationAction;
+begin
+  Result.Init(baatSnapshotCompact);
+  Result.IncludeOffscreenHint := AIncludeOffscreenHint;
+  Result.Name := AName;
+end;
+
+class function TBrowserAutomationAction.ClickRef(const ARefId: string;
+  ASessionGen, ADomEpoch, AGeoRev: Int64;
+  const AOriginAndPath, AContextDigest, AAnchorFp, AFrameDocToken,
+  AWindowTargetId, AName: string): TBrowserAutomationAction;
+begin
+  Result.Init(baatClickRef);
+  Result.RefId := ARefId;
+  Result.OptionIndex := -1;
+  Result.SessionGen := ASessionGen;
+  Result.DomEpoch := ADomEpoch;
+  Result.GeometryRevision := AGeoRev;
+  Result.OriginAndPath := AOriginAndPath;
+  Result.ContextDigest := AContextDigest;
+  Result.AnchorFingerprint := AAnchorFp;
+  Result.FrameDocumentToken := AFrameDocToken;
+  Result.WindowTargetId := AWindowTargetId;
+  Result.Name := AName;
+end;
+
+class function TBrowserAutomationAction.InputRef(const ARefId, AText: string;
+  ASessionGen, ADomEpoch, AGeoRev: Int64;
+  const AOriginAndPath, AContextDigest, AAnchorFp, AFrameDocToken,
+  AWindowTargetId, AName: string): TBrowserAutomationAction;
+begin
+  Result.Init(baatInputRef);
+  Result.RefId := ARefId;
+  Result.Text := AText;
+  Result.OptionIndex := -1;
+  Result.SessionGen := ASessionGen;
+  Result.DomEpoch := ADomEpoch;
+  Result.GeometryRevision := AGeoRev;
+  Result.OriginAndPath := AOriginAndPath;
+  Result.ContextDigest := AContextDigest;
+  Result.AnchorFingerprint := AAnchorFp;
+  Result.FrameDocumentToken := AFrameDocToken;
+  Result.WindowTargetId := AWindowTargetId;
+  Result.Name := AName;
+end;
+
+class function TBrowserAutomationAction.SelectRefOption(const ARefId,
+  AOptionText: string; AOptionIndex: Integer;
+  ASessionGen, ADomEpoch, AGeoRev: Int64;
+  const AOriginAndPath, AContextDigest, AAnchorFp, AFrameDocToken,
+  AWindowTargetId, AName: string): TBrowserAutomationAction;
+begin
+  Result.Init(baatSelectRefOption);
+  Result.RefId := ARefId;
+  Result.OptionText := AOptionText;
+  Result.OptionIndex := AOptionIndex;
+  Result.SessionGen := ASessionGen;
+  Result.DomEpoch := ADomEpoch;
+  Result.GeometryRevision := AGeoRev;
+  Result.OriginAndPath := AOriginAndPath;
+  Result.ContextDigest := AContextDigest;
+  Result.AnchorFingerprint := AAnchorFp;
+  Result.FrameDocumentToken := AFrameDocToken;
+  Result.WindowTargetId := AWindowTargetId;
+  Result.Name := AName;
+end;
+
 { TBrowserAutomationResult }
 
 class function TBrowserAutomationResult.Ok(AIndex: Integer;
@@ -785,6 +909,104 @@ begin
   inherited Create;
   FSession := ASession;
   FPolicy := APolicy;
+end;
+
+destructor TBrowserAutomationRunner.Destroy;
+begin
+  FreeAndNil(FOwnedRefEngine);
+  inherited Destroy;
+end;
+
+function TBrowserAutomationRunner.EnsureRefActionEngine(
+  out AExecutor: IWebDomSnapshotExecutor): TWebDomRefActionEngine;
+begin
+  if FRefActionEngine <> nil then
+  begin
+    AExecutor := FRefActionEngine.Executor;
+    Exit(FRefActionEngine);
+  end;
+  if FSnapshotExecutor = nil then
+    FSnapshotExecutor := TCdpWebDomExecutor.CreateFromSession(FSession);
+  if FOwnedRefEngine = nil then
+    FOwnedRefEngine := TWebDomRefActionEngine.Create(FSnapshotExecutor);
+  AExecutor := FSnapshotExecutor;
+  Result := FOwnedRefEngine;
+end;
+
+function TBrowserAutomationRunner.RunRefAction(
+  const AAction: TBrowserAutomationAction;
+  AIndex: Integer): TBrowserAutomationResult;
+var
+  LTimer: TStopwatch;
+  LExec: IWebDomSnapshotExecutor;
+  LEngine: TWebDomRefActionEngine;
+  LSnapJson, LErr: string;
+  LSnap: TWebDomCompactSnapshot;
+  LReq: TWebDomRefActionRequest;
+  LRec: TWebDomRefActionReceipt;
+begin
+  LTimer := TStopwatch.StartNew;
+  LEngine := EnsureRefActionEngine(LExec);
+  if AAction.ActionType = baatSnapshotCompact then
+  begin
+    if not LExec.CaptureCompactSnapshot(AAction.IncludeOffscreenHint, LSnapJson, LErr) then
+    begin
+      Result := TBrowserAutomationResult.Fail(AIndex, AAction, 'snapshot_failed',
+        LErr, '', LTimer.ElapsedMilliseconds);
+      Result.GateVerdict := gvAbiIncompatible;
+      Result.DispatchOutcome := wddoNotDispatched;
+      Exit;
+    end;
+    if not TWebDomCompactSnapshot.TryParseFromJson(LSnapJson, LSnap, LErr) then
+    begin
+      Result := TBrowserAutomationResult.Fail(AIndex, AAction, 'snapshot_invalid',
+        LErr, LSnapJson, LTimer.ElapsedMilliseconds);
+      Result.GateVerdict := gvAbiIncompatible;
+      Result.DispatchOutcome := wddoNotDispatched;
+      Exit;
+    end;
+    Result := TBrowserAutomationResult.Ok(AIndex, AAction,
+      LSnap.FormatCompactPromptBlock, LSnapJson, LTimer.ElapsedMilliseconds);
+    Result.GateVerdict := gvOk;
+    Result.HandoffState := LSnap.HandoffState;
+    Result.DispatchOutcome := wddoNotDispatched;
+    Exit;
+  end;
+
+  Inc(FRefActionSeq);
+  LReq := Default(TWebDomRefActionRequest);
+  LReq.ActionId := Format('ba-%d-%d-%d', [AAction.SessionGen, AAction.DomEpoch, FRefActionSeq]);
+  LReq.RefId := AAction.RefId;
+  LReq.OptionIndex := AAction.OptionIndex;
+  LReq.TextValue := AAction.Text;
+  LReq.OptionText := AAction.OptionText;
+  LReq.ExpectedEpoch.SessionGen := AAction.SessionGen;
+  LReq.ExpectedEpoch.DomEpoch := AAction.DomEpoch;
+  LReq.ExpectedEpoch.GeometryRevision := AAction.GeometryRevision;
+  LReq.ExpectedEpoch.OriginAndPath := AAction.OriginAndPath;
+  LReq.ExpectedEpoch.ContextDigest := AAction.ContextDigest;
+  LReq.ExpectedEpoch.WindowTargetId := AAction.WindowTargetId;
+  LReq.ExpectedAnchorFingerprint := AAction.AnchorFingerprint;
+  LReq.ExpectedFrameDocumentToken := AAction.FrameDocumentToken;
+  case AAction.ActionType of
+    baatClickRef: LReq.ActionKind := wdakClick;
+    baatInputRef: LReq.ActionKind := wdakInputText;
+    baatSelectRefOption: LReq.ActionKind := wdakSelectOption;
+  else
+    LReq.ActionKind := wdakClick;
+  end;
+
+  LRec := LEngine.Execute(LReq);
+  if LRec.Verdict = gvOk then
+    Result := TBrowserAutomationResult.Ok(AIndex, AAction,
+      LRec.ReadbackValue, LRec.FreshSnapshotJson, LTimer.ElapsedMilliseconds)
+  else
+    Result := TBrowserAutomationResult.Fail(AIndex, AAction,
+      GuiGateVerdictToStr(LRec.Verdict), LRec.Message,
+      LRec.FreshSnapshotJson, LTimer.ElapsedMilliseconds);
+  Result.GateVerdict := LRec.Verdict;
+  Result.DispatchOutcome := LRec.DispatchOutcome;
+  Result.HandoffState := LRec.HandoffState;
 end;
 
 function TBrowserAutomationRunner.EffectiveTimeout(
@@ -1124,6 +1346,9 @@ begin
           Result := TBrowserAutomationResult.Fail(AIndex, AAction,
             'drive_failed', LError, LRaw, LTimer.ElapsedMilliseconds);
       end;
+
+    baatSnapshotCompact, baatClickRef, baatInputRef, baatSelectRefOption:
+      Result := RunRefAction(AAction, AIndex);
   else
     Result := TBrowserAutomationResult.Fail(AIndex, AAction,
       'unknown_action', 'Unsupported browser automation action');

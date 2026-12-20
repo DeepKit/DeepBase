@@ -76,6 +76,11 @@ type
     FAlignCueText: string;
     FHoverId: Integer;   // 0=none, 1=primary, 2=puretool
     FPressedId: Integer;
+    FHasPendingRebind: Boolean;
+    FPendingActionId: string;
+    FPendingCaption: string;
+    FPendingStage: TEhaiExecutionStage;
+    FPendingConfirmed: Boolean;
     FOnPrimaryClick: TNotifyEvent;
     FOnAssistanceModeChanged: TIcsAssistanceModeEvent;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
@@ -109,6 +114,7 @@ type
     function PrimaryActionRect: TRect;
     function PureToolToggleRect: TRect;
     function SimulatePointerMove(X, Y: Integer; ANowTickMs: UInt64): Boolean;
+    function FlushDeferredLayout(ANowTickMs: UInt64 = 0): Boolean;
     function SimulatePrimaryClick: Boolean;
     function SimulatePureToolClick: Boolean;
     function IsPrimarySafeToExecute: Boolean;
@@ -280,14 +286,18 @@ procedure THbIcsAnchoredActionBar.SetPrimaryAction(const AActionId,
   ANowTickMs: UInt64);
 var
   Tick: UInt64;
-  Reject: string;
+  Reject, CleanId: string;
 begin
-  if FGuard.PrimaryActionId = '' then
+  CleanId := Trim(AActionId);
+  if CleanId = '' then
+    Exit;
+  if not FGuard.IsBound then
   begin
     // Initial bind preserves safety, pending counts, and pointer grace state.
-    FGuard.PrimaryActionId := Trim(AActionId);
+    FGuard.PrimaryActionId := CleanId;
     FGuard.PrimaryCaption := ACaption;
     FGuard.PrimaryStage := AStage;
+    FGuard.IsBound := True;
     Invalidate;
     Exit;
   end;
@@ -295,8 +305,7 @@ begin
     Tick := ANowTickMs
   else
     Tick := GetTickCount64;
-  if FGuard.TryRebindPrimaryAction(AActionId, ACaption, AStage, Tick, Reject,
-       AHumanConfirmed) then
+  if TryRebindPrimaryAction(CleanId, ACaption, AStage, Tick, Reject, AHumanConfirmed) then
     Invalidate;
 end;
 
@@ -307,7 +316,40 @@ begin
   Result := FGuard.TryRebindPrimaryAction(AActionId, ACaption, AStage,
     ANowTickMs, ARejectReason, AHumanConfirmed);
   if Result then
+  begin
+    FHasPendingRebind := False;
     Invalidate;
+  end
+  else if ARejectReason = 'ANTI_MISCLICK_GRACE_ACTIVE' then
+  begin
+    FHasPendingRebind := True;
+    FPendingActionId := Trim(AActionId);
+    FPendingCaption := ACaption;
+    FPendingStage := AStage;
+    FPendingConfirmed := AHumanConfirmed;
+  end;
+end;
+
+function THbIcsAnchoredActionBar.FlushDeferredLayout(ANowTickMs: UInt64): Boolean;
+var
+  Tick: UInt64;
+  Reject: string;
+begin
+  if ANowTickMs > 0 then
+    Tick := ANowTickMs
+  else
+    Tick := GetTickCount64;
+  Result := FGuard.ConsumeDeferredLayoutIfAllowed(Tick);
+  if not Result then
+    Exit;
+  if FHasPendingRebind then
+  begin
+    FHasPendingRebind := False;
+    // Still enforces escalation rules on deferred application.
+    FGuard.TryRebindPrimaryAction(FPendingActionId, FPendingCaption, FPendingStage,
+      Tick, Reject, FPendingConfirmed);
+  end;
+  Invalidate;
 end;
 
 procedure THbIcsAnchoredActionBar.UpdateAsyncSafetyState(AIsSafe: Boolean;
@@ -362,6 +404,8 @@ begin
   CalcRects(PrimR, PureR);
   OverPrimary := PtInRect(PrimR, Point(X, Y));
   FGuard.RecordPointerState(OverPrimary, ANowTickMs);
+  if not OverPrimary then
+    FlushDeferredLayout(ANowTickMs);
   Result := OverPrimary;
 end;
 
@@ -408,9 +452,13 @@ begin
 end;
 
 procedure THbIcsAnchoredActionBar.CMMouseLeave(var Message: TMessage);
+var
+  Tick: UInt64;
 begin
   inherited;
-  FGuard.RecordPointerState(False, GetTickCount64);
+  Tick := GetTickCount64;
+  FGuard.RecordPointerState(False, Tick);
+  FlushDeferredLayout(Tick);
   if FHoverId <> 0 then
   begin
     FHoverId := 0;

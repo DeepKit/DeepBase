@@ -101,6 +101,11 @@ type
       AFullInside: Boolean = False): TRect; static;
     class function ClampOverlayToWorkarea(const ACandidateRect, AWorkarea: TRect;
       ATargetDPI: Integer; AMarginDip: Single = 8.0): TRect; static;
+    class function ResolveGridAnchorRect(const AWorkarea: TRect;
+      AHAlign, AVAlign, AWidthPx, AHeightPx, AMarginPx: Integer): TRect; static;
+    class function ResolveNonOverlappingRect(const ACandidate, ABaseRect, AWorkarea: TRect;
+      AGrowsUp, APreferLeftFirst: Boolean; const AObstacles: TArray<TRect>;
+      ADPI: Integer; AGapDip: Single = 10.0; AMarginDip: Single = 8.0): TRect; static;
     class function CaptureRelativePlacement(const AWindowRect: TRect;
       const AMonitor: THbMonitorWorkareaInfo): THbMonitorPlacement; static;
     class function ResolveRelativePlacement(const APlacement: THbMonitorPlacement;
@@ -420,6 +425,176 @@ begin
   T := EnsureRange(ACandidateRect.Top, SafeTop, Max(SafeTop, SafeBottom - H));
 
   Result := Rect(L, T, L + W, T + H);
+end;
+
+class function THbMonitorGuardMath.ResolveGridAnchorRect(const AWorkarea: TRect;
+  AHAlign, AVAlign, AWidthPx, AHeightPx, AMarginPx: Integer): TRect;
+var
+  LWorkW, LWorkH, LX, LY: Integer;
+begin
+  LWorkW := AWorkarea.Width;
+  LWorkH := AWorkarea.Height;
+  if AHAlign < 0 then
+    LX := AWorkarea.Left + AMarginPx
+  else if AHAlign > 0 then
+    LX := AWorkarea.Right - AMarginPx - AWidthPx
+  else
+    LX := AWorkarea.Left + (LWorkW - AWidthPx) div 2;
+
+  if AVAlign < 0 then
+    LY := AWorkarea.Top + AMarginPx
+  else if AVAlign > 0 then
+    LY := AWorkarea.Bottom - AMarginPx - AHeightPx
+  else
+    LY := AWorkarea.Top + (LWorkH - AHeightPx) div 2;
+
+  Result := Rect(LX, LY, LX + AWidthPx, LY + AHeightPx);
+end;
+
+class function THbMonitorGuardMath.ResolveNonOverlappingRect(const ACandidate, ABaseRect, AWorkarea: TRect;
+  AGrowsUp, APreferLeftFirst: Boolean; const AObstacles: TArray<TRect>;
+  ADPI: Integer; AGapDip, AMarginDip: Single): TRect;
+var
+  Scale: Single;
+  GapPx, SepTolPx, ClampMarginPx, W, H: Integer;
+  SafeLeft, SafeTop, SafeRight, SafeBottom: Integer;
+  Obs: TArray<TRect>;
+  Count, I, CIdx, Pass: Integer;
+  BaseRect, Cand, Hit, BestRect: TRect;
+  BaseLefts: array [0 .. 1] of Integer;
+  ColOffsets: TArray<Integer>;
+
+  function FitsSafe(const R: TRect): Boolean;
+  begin
+    Result := (R.Left >= SafeLeft) and (R.Top >= SafeTop) and
+              (R.Right <= SafeRight) and (R.Bottom <= SafeBottom);
+  end;
+
+  function OverlapsObstacle(const R: TRect; out AHit: TRect): Boolean;
+  var
+    K: Integer;
+    B: TRect;
+  begin
+    Result := False;
+    AHit := TRect.Empty;
+    for K := 0 to High(Obs) do
+    begin
+      B := Obs[K];
+      if (R.Left < B.Right) and (R.Right > B.Left) and
+         (R.Top < B.Bottom + SepTolPx) and (R.Bottom + SepTolPx > B.Top) then
+      begin
+        AHit := B;
+        Exit(True);
+      end;
+    end;
+  end;
+
+  function TryVerticalScan(const AStart: TRect; AMoveUp: Boolean; out AOut: TRect): Boolean;
+  var
+    Step: Integer;
+    Cur, HitRect: TRect;
+  begin
+    Cur := AStart;
+    for Step := 0 to Length(Obs) + 2 do
+    begin
+      if not OverlapsObstacle(Cur, HitRect) then
+      begin
+        if not FitsSafe(Cur) then
+          Exit(False);
+        AOut := Cur;
+        Exit(True);
+      end;
+      if AMoveUp then
+        Cur.Top := HitRect.Top - GapPx - H
+      else
+        Cur.Top := HitRect.Bottom + GapPx;
+      Cur.Bottom := Cur.Top + H;
+      if (AMoveUp and (Cur.Top < SafeTop)) or
+         ((not AMoveUp) and (Cur.Bottom > SafeBottom)) then
+        Exit(False);
+    end;
+    Result := False;
+  end;
+
+  function ColumnEdgeX(ALeft, ARight: Integer; AWantLeft: Boolean): Integer;
+  var
+    K: Integer;
+  begin
+    if AWantLeft then Result := ALeft else Result := ARight;
+    for K := 0 to High(Obs) do
+      if (ALeft < Obs[K].Right) and (ARight > Obs[K].Left) then
+      begin
+        if AWantLeft and (Obs[K].Left < Result) then Result := Obs[K].Left
+        else if (not AWantLeft) and (Obs[K].Right > Result) then Result := Obs[K].Right;
+      end;
+  end;
+
+begin
+  Result := ClampOverlayToWorkarea(ACandidate, AWorkarea, ADPI, AMarginDip);
+  if Length(AObstacles) = 0 then
+    Exit;
+
+  if ADPI <= 0 then ADPI := 96;
+  Scale := ADPI / 96.0;
+  GapPx := Max(2, Round(AGapDip * Scale));
+  SepTolPx := Max(1, GapPx - 2);
+  ClampMarginPx := Max(0, Round(AMarginDip * Scale));
+  if ClampMarginPx * 2 >= AWorkarea.Width then ClampMarginPx := 0;
+  if ClampMarginPx * 2 >= AWorkarea.Height then ClampMarginPx := 0;
+  SafeLeft := AWorkarea.Left + ClampMarginPx;
+  SafeTop := AWorkarea.Top + ClampMarginPx;
+  SafeRight := AWorkarea.Right - ClampMarginPx;
+  SafeBottom := AWorkarea.Bottom - ClampMarginPx;
+  W := Max(1, Result.Width);
+  H := Max(1, Result.Height);
+
+  SetLength(Obs, Length(AObstacles));
+  Count := 0;
+  for I := 0 to High(AObstacles) do
+    if (not AObstacles[I].IsEmpty) and
+       (AObstacles[I].Left < AWorkarea.Right) and (AObstacles[I].Right > AWorkarea.Left) and
+       (AObstacles[I].Top < AWorkarea.Bottom) and (AObstacles[I].Bottom > AWorkarea.Top) then
+    begin
+      Obs[Count] := AObstacles[I];
+      Inc(Count);
+    end;
+  SetLength(Obs, Count);
+  if (Count = 0) or (not OverlapsObstacle(Result, Hit)) then
+    Exit;
+
+  BaseRect := ClampOverlayToWorkarea(ABaseRect, AWorkarea, ADPI, AMarginDip);
+  if TryVerticalScan(Result, AGrowsUp, BestRect) then Exit(BestRect);
+  if TryVerticalScan(Result, not AGrowsUp, BestRect) then Exit(BestRect);
+  if TryVerticalScan(BaseRect, AGrowsUp, BestRect) then Exit(BestRect);
+  if TryVerticalScan(BaseRect, not AGrowsUp, BestRect) then Exit(BestRect);
+
+  ColOffsets := TArray<Integer>.Create(1, 2);
+  if APreferLeftFirst then
+  begin
+    BaseLefts[0] := ColumnEdgeX(BaseRect.Left, BaseRect.Right, True) - GapPx - W;
+    BaseLefts[1] := ColumnEdgeX(BaseRect.Left, BaseRect.Right, False) + GapPx;
+  end
+  else
+  begin
+    BaseLefts[0] := ColumnEdgeX(BaseRect.Left, BaseRect.Right, False) + GapPx;
+    BaseLefts[1] := ColumnEdgeX(BaseRect.Left, BaseRect.Right, True) - GapPx - W;
+  end;
+  for CIdx := 0 to High(ColOffsets) do
+    for Pass := 0 to 1 do
+    begin
+      if (Pass = 0) = APreferLeftFirst then
+        Cand.Left := BaseLefts[Pass] - (ColOffsets[CIdx] - 1) * (W + GapPx)
+      else
+        Cand.Left := BaseLefts[Pass] + (ColOffsets[CIdx] - 1) * (W + GapPx);
+      Cand.Right := Cand.Left + W;
+      Cand.Top := BaseRect.Top;
+      Cand.Bottom := BaseRect.Bottom;
+      if (Cand.Left >= SafeLeft) and (Cand.Right <= SafeRight) then
+      begin
+        if TryVerticalScan(Cand, AGrowsUp, BestRect) then Exit(BestRect);
+        if TryVerticalScan(Cand, not AGrowsUp, BestRect) then Exit(BestRect);
+      end;
+    end;
 end;
 
 class function THbMonitorGuardMath.CaptureRelativePlacement(const AWindowRect: TRect;

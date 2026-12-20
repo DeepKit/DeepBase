@@ -6,6 +6,9 @@ uses
   System.SysUtils,
   System.JSON,
   DUnitX.TestFramework,
+  DeepBase.EHAI.Types,
+  DeepBase.Desktop.Actor.Types,
+  DeepBase.Desktop.Actor.WebSnapshot,
   DeepBase.Browser.Types,
   DeepBase.BrowserAutomation,
   DeepBase.Browser.PageDriver;
@@ -87,6 +90,15 @@ type
 
     [Test]
     procedure Test_Unload_NoErrorWhenNotLoaded;
+
+    [Test]
+    procedure Test_BuildLoaderScript_RemovesLegacyToctouPatterns;
+
+    [Test]
+    procedure Test_Execute_RejectsLegacyIndexPlan_ZeroDispatch;
+
+    [Test]
+    procedure Test_Execute_HaltsOnCaptchaHandoff_WithResumeAnchor;
   end;
 
   [TestFixture]
@@ -426,6 +438,71 @@ begin
   end;
 end;
 
+type
+  TFakePdSnapshotExecutor = class(TInterfacedObject, IWebDomSnapshotExecutor)
+  public
+    SnapJson: string;
+    DispatchCount: Integer;
+    function QueryCapabilities: TWebDomCapabilities;
+    function CaptureCompactSnapshot(const AIncludeOffscreenHint: Boolean;
+      out ASnapshotJson, AErr: string): Boolean;
+    function ExecuteRefAction(const ARequestJson: string;
+      out AReceiptJson, AErr: string): Boolean;
+  end;
+
+function TFakePdSnapshotExecutor.QueryCapabilities: TWebDomCapabilities;
+begin
+  Result := [wdcEvaluateScript, wdcCdpRuntimeDom, wdcCdpTrustedInput];
+end;
+
+function TFakePdSnapshotExecutor.CaptureCompactSnapshot(
+  const AIncludeOffscreenHint: Boolean; out ASnapshotJson, AErr: string): Boolean;
+begin
+  ASnapshotJson := SnapJson;
+  AErr := '';
+  Result := True;
+end;
+
+function TFakePdSnapshotExecutor.ExecuteRefAction(const ARequestJson: string;
+  out AReceiptJson, AErr: string): Boolean;
+begin
+  Inc(DispatchCount);
+  AReceiptJson := '';
+  AErr := 'should not dispatch';
+  Result := False;
+end;
+
+function BuildPdSnapshotJson(AHandoff: TWebDomHandoffState): string;
+var
+  LSnap: TWebDomCompactSnapshot;
+  LRef: TWebDomRefEntry;
+begin
+  LSnap := Default(TWebDomCompactSnapshot);
+  LSnap.SchemaVersion := WEBDOM_SCHEMA_VERSION;
+  LSnap.OriginAndPath := 'https://example.com/list';
+  LSnap.Url := LSnap.OriginAndPath;
+  LSnap.Title := 'List';
+  LSnap.WindowTargetId := 'w1';
+  LSnap.Epoch.SessionGen := 1;
+  LSnap.Epoch.DomEpoch := 2;
+  LSnap.Epoch.GeometryRevision := 0;
+  LSnap.Epoch.OriginAndPath := LSnap.OriginAndPath;
+  LSnap.Epoch.WindowTargetId := 'w1';
+  LSnap.Epoch.ContextDigest := 'ctx-1';
+  LSnap.Epoch.CapturedAtUtc := TEhaiUtc.FromUnixMs(1766000000000);
+  LSnap.HandoffState := AHandoff;
+  LSnap.Capabilities := [wdcEvaluateScript, wdcCdpRuntimeDom, wdcCdpTrustedInput];
+  LRef := Default(TWebDomRefEntry);
+  LRef.RefId := '@1';
+  LRef.RoleTag := 'button';
+  LRef.LabelText := 'Open';
+  LRef.InViewport := True;
+  LRef.InferredRisk := grlRead;
+  LRef.AnchorFingerprint := 'fp-1';
+  LSnap.Refs := [LRef];
+  Result := LSnap.ToJson;
+end;
+
 procedure TPageDriverTests.Test_Unload_NoErrorWhenNotLoaded;
 var
   LDriver: TPageDriver;
@@ -434,6 +511,92 @@ begin
   try
     LDriver.Unload;
     Assert.AreEqual(Integer(pdsNotLoaded), Integer(LDriver.Status));
+  finally
+    LDriver.Free;
+  end;
+end;
+
+procedure TPageDriverTests.Test_BuildLoaderScript_RemovesLegacyToctouPatterns;
+var
+  LScript: string;
+begin
+  LScript := TPageDriverJS.BuildLoaderScript(TPageDriverConfig.Default);
+  Assert.IsFalse(LScript.Contains('r.nodes[idx]'));
+  Assert.IsFalse(LScript.Contains('el.value = text'));
+  Assert.IsFalse(LScript.Contains('.substring(0, 4000)'));
+  Assert.Contains(LScript, 'webdom-ref-epoch-v1');
+  Assert.Contains(LScript, 'legacy_index_blocked');
+end;
+
+procedure TPageDriverTests.Test_Execute_RejectsLegacyIndexPlan_ZeroDispatch;
+var
+  LSession: TFakeAutomationSession;
+  LExec: TFakePdSnapshotExecutor;
+  LDriver: TPageDriver;
+  LRes: TPageDriverResult;
+begin
+  LSession := TFakeAutomationSession.Create;
+  LSession.Ready := True;
+  LSession.LastEvalResult := '{"status":"ready","hasDriver":true}';
+  LExec := TFakePdSnapshotExecutor.Create;
+  LExec.SnapJson := BuildPdSnapshotJson(wdhsNone);
+  LDriver := TPageDriver.Create;
+  try
+    LDriver.SnapshotExecutor := LExec;
+    LDriver.PlannerCallback :=
+      function(const AInstruction, ACompactPromptBlock, AHistory: string;
+        AStep: Integer; const ASnapshot: TWebDomCompactSnapshot;
+        out APlanJson, ARawResponse, AError: string): Boolean
+      begin
+        Assert.Contains(ACompactPromptBlock, '<untrusted_page_observation');
+        APlanJson := '{"action":"click","index":0}';
+        ARawResponse := APlanJson;
+        AError := '';
+        Result := True;
+      end;
+    Assert.IsTrue(LDriver.Load(LSession));
+    Assert.IsTrue(LDriver.Execute('click open', LRes));
+    Assert.IsFalse(LRes.Success);
+    Assert.AreEqual(Integer(gvDomEpochStale), Integer(LRes.GateVerdict));
+    Assert.AreEqual(0, LExec.DispatchCount);
+  finally
+    LDriver.Free;
+  end;
+end;
+
+procedure TPageDriverTests.Test_Execute_HaltsOnCaptchaHandoff_WithResumeAnchor;
+var
+  LSession: TFakeAutomationSession;
+  LExec: TFakePdSnapshotExecutor;
+  LDriver: TPageDriver;
+  LRes: TPageDriverResult;
+  LPlannerCalls: Integer;
+begin
+  LPlannerCalls := 0;
+  LSession := TFakeAutomationSession.Create;
+  LSession.Ready := True;
+  LSession.LastEvalResult := '{"status":"ready","hasDriver":true}';
+  LExec := TFakePdSnapshotExecutor.Create;
+  LExec.SnapJson := BuildPdSnapshotJson(wdhsCaptchaDetected);
+  LDriver := TPageDriver.Create;
+  try
+    LDriver.SnapshotExecutor := LExec;
+    LDriver.PlannerCallback :=
+      function(const AInstruction, ACompactPromptBlock, AHistory: string;
+        AStep: Integer; const ASnapshot: TWebDomCompactSnapshot;
+        out APlanJson, ARawResponse, AError: string): Boolean
+      begin
+        Inc(LPlannerCalls);
+        Result := False;
+      end;
+    Assert.IsTrue(LDriver.Load(LSession));
+    Assert.IsTrue(LDriver.Execute('continue', LRes));
+    Assert.IsFalse(LRes.Success);
+    Assert.AreEqual(Integer(gvHumanHandoffRequired), Integer(LRes.GateVerdict));
+    Assert.AreEqual(Integer(wdhsCaptchaDetected), Integer(LRes.HandoffState));
+    Assert.IsTrue(LRes.HasResumeAnchor);
+    Assert.AreEqual(0, LPlannerCalls);
+    Assert.AreEqual(0, LExec.DispatchCount);
   finally
     LDriver.Free;
   end;

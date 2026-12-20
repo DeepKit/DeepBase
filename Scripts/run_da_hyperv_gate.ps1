@@ -12,6 +12,8 @@
 #>
 [CmdletBinding()]
 param(
+    [ValidateSet('Da003', 'Da004')]
+    [string]$Suite = 'Da003',
     [string]$StubExe = '',
     [string]$Owner = 'da003-jia',
     [switch]$LocalUnsafe,
@@ -56,6 +58,40 @@ function Register-PoolProfile {
             "$guestDir\stub-state-*.json"
         ) `
         -Notes $Notes
+}
+
+if ($Suite -eq 'Da004') {
+    $da004Dir = Join-Path $repo '.tmp\da004'
+    $da004Exe = Join-Path $da004Dir 'Da004.HyperVWebEpochGateTests.exe'
+    $da004Profile = 'deepbase.desktopactor.da004.gate.v1'
+    $da004GuestDir = 'C:\AsToldLab\Da004'
+    if ($RegisterGate) {
+        if (-not (Test-Path -LiteralPath $da004Exe)) { throw "da004 gate exe missing: $da004Exe" }
+        $wv2Loader = @(
+            'D:\_Progs\02Business\DeepShine\Bin\WebView2Loader.dll',
+            'D:\_Progs\02Business\DeepCompare\bin\WebView2Loader.dll',
+            'D:\_Progs\02Business\AsWish\bin\WebView2Loader.dll'
+        ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+        if (-not $wv2Loader) { throw 'Win64 WebView2Loader.dll not found' }
+        & $register -ProfileId $da004Profile -DisplayName 'DeepBase DesktopActor WebDom Epoch Gate (DA-004)' `
+            -Owner 'deepbase-desktopactor' `
+            -Artifact @(
+                "$da004Exe|$da004GuestDir\Da004.HyperVWebEpochGateTests.exe",
+                "$wv2Loader|$da004GuestDir\WebView2Loader.dll"
+            ) `
+            -WorkDir $da004GuestDir -Command 'Da004.HyperVWebEpochGateTests.exe' -ArgsList @() `
+            -TimeoutSec 300 -SuccessExitCode 0 `
+            -StdoutContains @('DA004 HyperV web-epoch gate: PASS') `
+            -StdoutNotContains @('DA004 HyperV web-epoch gate: FAIL', '^FATAL ', 'SETUP FAIL:') `
+            -CollectArtifact @("$da004GuestDir\hgate-da004-out.txt") `
+            -OnFailureCollect @("$da004GuestDir\*.log", "$da004GuestDir\hgate-da004-*.txt") `
+            -Notes 'WO-20261218-DA-004 H08-H14 live WebView2/Edge CDP + loopback HTTP gate inside Hyper-V pool.'
+        exit $LASTEXITCODE
+    }
+    if (-not (Test-Path -LiteralPath $da004Exe)) { throw "da004 gate exe missing: $da004Exe" }
+    if (-not (Test-Path -LiteralPath $hvrun)) { throw "hvrun not found: $hvrun" }
+    & $hvrun -Profile $da004Profile -Owner $Owner
+    exit $LASTEXITCODE
 }
 
 if ($RegisterGate) {

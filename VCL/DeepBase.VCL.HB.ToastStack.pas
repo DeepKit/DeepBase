@@ -55,6 +55,7 @@ type
     OpenMainHint: string; // default '打开主窗口' (WO-20261210-022 WP2)
     Anchor: THbSplashAnchor;
     FollowActiveMonitor: Boolean;
+    TopMost: Boolean;
     class function Create(const ATitle, AMessage: string;
       ASeverity: THbSplashSeverity = ssInfo; ADurationSec: Integer = 5;
       const AGroupKey: string = ''): THbToastItem; static;
@@ -73,7 +74,7 @@ type
     FOverflowCoalescedCount: Integer;
     FSeq: Int64;
     function FindIndexById(const AToastId: string): Integer;
-    function FindGroupIndex(const AGroupKey: string): Integer;
+    function FindGroupIndex(const AGroupKey: string; AAnchor: THbSplashAnchor): Integer;
     function FindOldestLowSeverityIndex: Integer;
     function FindOldestIndex: Integer;
   public
@@ -182,6 +183,7 @@ type
     SizePreset: THbSplashSizePreset;
     ShowLiveClock: Boolean;
     Anchor: THbSplashAnchor;
+    TopMost: Boolean;
     OffsetDip: Single;
     function Matches(const AItem: THbToastItem; AOffsetDip: Single): Boolean;
   end;
@@ -251,6 +253,7 @@ begin
     (SizePreset = AItem.SizePreset) and
     (ShowLiveClock = AItem.ShowLiveClock) and
     (Anchor = AItem.Anchor) and
+    (TopMost = AItem.TopMost) and
     (Abs(OffsetDip - AOffsetDip) < 0.5);
 end;
 
@@ -270,6 +273,7 @@ begin
   Result.OpenMainHint := '打开主窗口';
   Result.Anchor := saBottomRight;
   Result.FollowActiveMonitor := True;
+  Result.TopMost := True;
 end;
 
 { THbToastStackModel }
@@ -300,14 +304,15 @@ begin
   Result := -1;
 end;
 
-function THbToastStackModel.FindGroupIndex(const AGroupKey: string): Integer;
+function THbToastStackModel.FindGroupIndex(const AGroupKey: string;
+  AAnchor: THbSplashAnchor): Integer;
 var
   I: Integer;
 begin
   if Trim(AGroupKey) = '' then
     Exit(-1);
   for I := 0 to FItems.Count - 1 do
-    if SameText(FItems[I].GroupKey, AGroupKey) then
+    if SameText(FItems[I].GroupKey, AGroupKey) and (FItems[I].Anchor = AAnchor) then
       Exit(I);
   Result := -1;
 end;
@@ -361,8 +366,8 @@ begin
   Item.CreatedTickMs := ANowTickMs;
   Result := Item.ToastId;
 
-  // 1. Burst/group coalescing into an active slot with matching GroupKey.
-  GrpIdx := FindGroupIndex(Item.GroupKey);
+  // 1. Burst/group coalescing into an active slot with matching GroupKey + Anchor.
+  GrpIdx := FindGroupIndex(Item.GroupKey, Item.Anchor);
   if (GrpIdx >= 0) and
      ((FItems.Count >= FMaxVisible) or ((ANowTickMs - FItems[GrpIdx].CreatedTickMs) <= FBurstWindowMs)) then
   begin
@@ -376,6 +381,13 @@ begin
     Existing.CreatedTickMs := ANowTickMs;
     if Item.DurationSec > 0 then
       Existing.DurationSec := Item.DurationSec;
+    if Length(Item.Actions) > 0 then
+      Existing.Actions := Item.Actions;
+    Existing.SizePreset := Item.SizePreset;
+    Existing.ShowLiveClock := Item.ShowLiveClock;
+    if Assigned(Item.OnOpenMainClick) then
+      Existing.OnOpenMainClick := Item.OnOpenMainClick;
+    Existing.TopMost := Item.TopMost or Existing.TopMost;
     FItems[GrpIdx] := Existing;
     Exit(Existing.ToastId);
   end;
@@ -499,13 +511,13 @@ var
   I, N: Integer;
   Scale: Single;
   GapPx, MarginPx, W, H, L, T: Integer;
-  LBase: TRect;
+  LBase, LCand: TRect;
   LGrowsUp: Boolean;
 begin
-  { WO-20261210-022 WP1: first slot comes from the shared nine-grid resolver
-    (THbSplashForm.ResolveAnchorRect + monitor clamp); subsequent slots grow
-    away from the anchor edge (bottom row grows upward, top/middle rows grow
-    downward), each clamped to the workarea like the model has always done. }
+  { WO-20261210-022 WP1 + non-overlap guard: first slot comes from the shared
+    nine-grid resolver; subsequent slots step away from the previous slot edge
+    and pass through THbSplashForm.ResolveOverlapFreeRect so unequal heights or
+    workarea clamping can never stack two cards on top of each other. }
   N := Length(ASizesDip);
   SetLength(Result, N);
   if N = 0 then
@@ -525,25 +537,20 @@ begin
     if I = 0 then
     begin
       LBase := THbSplashForm.ResolveAnchorRect(AWorkarea, AAnchor, W, H, MarginPx);
-      L := LBase.Left;
-      T := LBase.Top;
-    end
-    else if LGrowsUp then
-    begin
-      L := Result[I - 1].Left;
-      T := Result[I - 1].Top - GapPx - H;
+      Result[I] := THbMonitorGuardMath.ClampOverlayToWorkarea(
+        LBase, AWorkarea, ADPI, 4.0);
     end
     else
     begin
       L := Result[I - 1].Left;
-      T := Result[I - 1].Bottom + GapPx;
+      if LGrowsUp then
+        T := Result[I - 1].Top - GapPx - H
+      else
+        T := Result[I - 1].Bottom + GapPx;
+      LCand := Rect(L, T, L + W, T + H);
+      Result[I] := THbSplashForm.ResolveOverlapFreeRect(
+        LCand, AWorkarea, AAnchor, Copy(Result, 0, I), ADPI, AGapDip, 4.0);
     end;
-    Result[I] := THbMonitorGuardMath.ClampOverlayToWorkarea(
-      Rect(L, T, L + W, T + H),
-      AWorkarea,
-      ADPI,
-      4.0
-    );
   end;
 end;
 
@@ -596,29 +603,80 @@ var
   I: Integer;
   Opts: THbSplashOptions;
   OffsetDip: Single;
+  AnchorOffsets: array [THbSplashAnchor] of Single;
+  A: THbSplashAnchor;
+  Obstacles: TArray<TRect>;
   HighlightText: string;
   FormPPI: Integer;
   Mon: TMonitor;
+
+  function RectIntersectsAny(const R: TRect; const AList: TArray<TRect>): Boolean;
+  var
+    K: Integer;
+  begin
+    Result := False;
+    for K := 0 to High(AList) do
+      if (not AList[K].IsEmpty) and
+         (R.Left < AList[K].Right) and (R.Right > AList[K].Left) and
+         (R.Top < AList[K].Bottom) and (R.Bottom > AList[K].Top) then
+        Exit(True);
+  end;
+
+  function ResolveFormPpi(AForm: THbSplashForm): Integer;
+  begin
+    Result := 0;
+    if (AForm <> nil) and AForm.HandleAllocated then
+    begin
+      Mon := Screen.MonitorFromWindow(AForm.Handle, mdNearest);
+      if (Mon <> nil) and (Mon.PixelsPerInch >= 96) then
+        Result := Mon.PixelsPerInch
+      else
+        Result := HbGetDpiForWindow(AForm.Handle);
+    end;
+    if Result < 96 then
+      Result := 96;
+  end;
+
+  procedure AppendObstacle(const R: TRect);
+  var
+    N: Integer;
+  begin
+    if R.IsEmpty then
+      Exit;
+    N := Length(Obstacles);
+    SetLength(Obstacles, N + 1);
+    Obstacles[N] := R;
+  end;
+
 begin
   EnsureSlotCapacity;
   Items := FModel.VisibleItems;
-  OffsetDip := 0.0;
+  for A := Low(THbSplashAnchor) to High(THbSplashAnchor) do
+    AnchorOffsets[A] := 0.0;
+
+  Obstacles := nil;
+  if (THbSplash.InstanceOrNil <> nil) and THbSplash.IsVisible and
+     THbSplash.InstanceOrNil.HandleAllocated then
+  begin
+    SetLength(Obstacles, 1);
+    Obstacles[0] := THbSplash.InstanceOrNil.BoundsRect;
+  end;
 
   for I := 0 to FForms.Count - 1 do
   begin
     if I < Length(Items) then
     begin
+      OffsetDip := AnchorOffsets[Items[I].Anchor];
       // WO-046 WP-3: skip unchanged visible slots entirely (no Options
-      // rebuild, no ShowSplash). The OFFSET is part of the key: if a slot
-      // below/above changed, OffsetDip differs and the slot re-shows (moves)
-      // instead of falsely skipping. Skipped slots still advance OffsetDip
-      // by their CURRENT height so later slots keep correct stacking.
-      if FForms[I].Visible and FSlotSnapshots[I].Matches(Items[I], OffsetDip) then
+      // rebuild, no ShowSplash) as long as the slot does not intersect any
+      // placed obstacle or earlier sibling.
+      if FForms[I].Visible and
+         FSlotSnapshots[I].Matches(Items[I], OffsetDip) and
+         (not RectIntersectsAny(FForms[I].BoundsRect, Obstacles)) then
       begin
-        FormPPI := HbGetDpiForWindow(FForms[I].Handle);
-        if FormPPI <= 0 then
-          FormPPI := 96;
-        OffsetDip := OffsetDip + (FForms[I].Height / Max(1.0, FormPPI / 96.0)) + 10.0;
+        FormPPI := ResolveFormPpi(FForms[I]);
+        AnchorOffsets[Items[I].Anchor] := OffsetDip + (FForms[I].Height / Max(1.0, FormPPI / 96.0)) + 10.0;
+        AppendObstacle(FForms[I].BoundsRect);
         Continue;
       end;
       FActiveIds[I] := Items[I].ToastId;
@@ -633,6 +691,8 @@ begin
       Opts.Actions := Items[I].Actions;
       Opts.AutoCloseSec := Items[I].DurationSec;
       Opts.AllowActivate := False;
+      Opts.TopMost := Items[I].TopMost;
+      Opts.AvoidRects := Copy(Obstacles);
       Opts.Anchor := Items[I].Anchor;
       Opts.SizePreset := Items[I].SizePreset;
       Opts.ShowLiveClock := Items[I].ShowLiveClock;
@@ -656,17 +716,11 @@ begin
       FSlotSnapshots[I].SizePreset := Items[I].SizePreset;
       FSlotSnapshots[I].ShowLiveClock := Items[I].ShowLiveClock;
       FSlotSnapshots[I].Anchor := Items[I].Anchor;
+      FSlotSnapshots[I].TopMost := Items[I].TopMost;
       FSlotSnapshots[I].OffsetDip := OffsetDip;
-      FormPPI := HbGetDpiForWindow(FForms[I].Handle);
-      if FormPPI <= 0 then
-      begin
-        Mon := Screen.MonitorFromWindow(FForms[I].Handle, mdNearest);
-        if (Mon <> nil) and (Mon.PixelsPerInch > 0) then
-          FormPPI := Mon.PixelsPerInch
-        else
-          FormPPI := 96;
-      end;
-      OffsetDip := OffsetDip + (FForms[I].Height / Max(1.0, FormPPI / 96.0)) + 10.0;
+      FormPPI := ResolveFormPpi(FForms[I]);
+      AnchorOffsets[Items[I].Anchor] := OffsetDip + (FForms[I].Height / Max(1.0, FormPPI / 96.0)) + 10.0;
+      AppendObstacle(FForms[I].BoundsRect);
     end
     else
     begin
@@ -1279,8 +1333,35 @@ begin
 end;
 
 initialization
+  THbSplashForm.RegisterDesktopPartner('toast_stack',
+    function: TArray<TRect>
+    var
+      K, C: Integer;
+      Frm: THbSplashForm;
+    begin
+      Result := nil;
+      if THbToastStack.ActiveWindowCount <= 0 then
+        Exit;
+      SetLength(Result, HB_TOAST_MAX_VISIBLE);
+      C := 0;
+      for K := 0 to HB_TOAST_MAX_VISIBLE - 1 do
+      begin
+        Frm := THbToastStack.InstanceForTest.SlotFormForTest(K);
+        if (Frm <> nil) and Frm.Visible and Frm.HandleAllocated then
+        begin
+          Result[C] := Frm.BoundsRect;
+          Inc(C);
+        end;
+      end;
+      SetLength(Result, C);
+    end,
+    procedure
+    begin
+      THbToastStack.YieldForModal;
+    end);
 
 finalization
+  THbSplashForm.UnregisterDesktopPartner('toast_stack');
   THbToastStack.ReleaseInstance;
 
 end.

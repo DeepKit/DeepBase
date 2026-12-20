@@ -78,6 +78,7 @@
         <DCCReference Include="DeepBasePersistence.dcp"/>
         <DCCReference Include="DeepBaseLLM.dcp"/>
         <DCCReference Include="Features\DeepBase.Desktop.Actor.Types.pas"/>
+        <DCCReference Include="Features\DeepBase.Desktop.Actor.WebSnapshot.pas"/>
         <DCCReference Include="Features\DeepBase.Desktop.Actor.ProfileStore.pas"/>
         <DCCReference Include="Features\DeepBase.Desktop.Actor.Locators.pas"/>
         <DCCReference Include="Features\DeepBase.Desktop.Actor.Engine.pas"/>

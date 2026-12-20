@@ -63,6 +63,7 @@ type
     LastPointerMoveTickMs: UInt64;
     IsPointerOverAction: Boolean;
     HasDeferredLayoutUpdate: Boolean;
+    IsBound: Boolean;
     class function Create(const AActionId, ACaption: string;
       AStage: TEhaiExecutionStage;
       AHoverGraceMs: UInt64 = ICS_DEFAULT_HOVER_GRACE_MS): TIcsAnchoredActionGuard; static;
@@ -349,6 +350,7 @@ begin
   Result.PrimaryStage := AStage;
   Result.IsSafeToExecute := True;
   Result.HoverGraceMs := AHoverGraceMs;
+  Result.IsBound := Result.PrimaryActionId <> '';
 end;
 
 procedure TIcsAnchoredActionGuard.RecordPointerState(AOverAction: Boolean;
@@ -375,8 +377,15 @@ function TIcsAnchoredActionGuard.TryRebindPrimaryAction(const AActionId,
   out ARejectReason: string; AHumanConfirmed: Boolean): Boolean;
 var
   Escalating: Boolean;
+  CleanId: string;
 begin
   ARejectReason := '';
+  CleanId := Trim(AActionId);
+  if CleanId = '' then
+  begin
+    ARejectReason := 'EMPTY_ACTION_ID_REJECTED';
+    Exit(False);
+  end;
   if not CanApplyLayoutNow(ANowTickMs) then
   begin
     HasDeferredLayoutUpdate := True;
@@ -384,22 +393,23 @@ begin
     Exit(False);
   end;
   Escalating := StageCommitmentRank(AStage) > StageCommitmentRank(PrimaryStage);
-  if (not AHumanConfirmed) and (PrimaryActionId <> '') and Escalating and
+  if (not AHumanConfirmed) and IsBound and Escalating and
      (StageCommitmentRank(AStage) >= StageCommitmentRank(eesReversibleCommit)) then
   begin
     ARejectReason := 'SILENT_COMMITMENT_ESCALATION_BLOCKED';
     Exit(False);
   end;
-  if (not AHumanConfirmed) and (PrimaryActionId <> '') and
-     (not SameText(PrimaryActionId, Trim(AActionId))) and
+  if (not AHumanConfirmed) and IsBound and
+     (not SameText(PrimaryActionId, CleanId)) and
      (PrimaryCaption <> '') and (PrimaryCaption <> ACaption) and Escalating then
   begin
     ARejectReason := 'SILENT_COMMITMENT_ESCALATION_BLOCKED';
     Exit(False);
   end;
-  PrimaryActionId := Trim(AActionId);
+  PrimaryActionId := CleanId;
   PrimaryCaption := ACaption;
   PrimaryStage := AStage;
+  IsBound := True;
   Result := True;
 end;
 

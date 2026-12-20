@@ -57,7 +57,11 @@ type
     gvHumanConfirmRequired,
     gvCommitGrantInvalid,
     gvCommitDuplicateBlocked,
-    gvCommitUncertain
+    gvCommitUncertain,
+    gvDomEpochStale,
+    gvDomRefNotFound,
+    gvDomElementOccluded,
+    gvHumanHandoffRequired
   );
 
   { 单出口输入抽象：返回精确裁决码，测试注入 TFakeInputDevice 固化 ClickCount = 0 }
@@ -376,7 +380,9 @@ const
     'gvInputDispatchFailed', 'gvAnchorMismatch', 'gvAnchorAmbiguous',
     'gvLayoutDrifted', 'gvContextChangedAfterConfirm', 'gvPostMismatch',
     'gvGuardRoiCorrupted', 'gvCircuitOpen', 'gvHumanConfirmRequired',
-    'gvCommitGrantInvalid', 'gvCommitDuplicateBlocked', 'gvCommitUncertain');
+    'gvCommitGrantInvalid', 'gvCommitDuplicateBlocked', 'gvCommitUncertain',
+    'gvDomEpochStale', 'gvDomRefNotFound', 'gvDomElementOccluded',
+    'gvHumanHandoffRequired');
 begin
   Result := Names[AVerdict];
 end;

@@ -199,6 +199,12 @@ var
       (not G.IsSafeToExecute) and
       (G.PendingDecisionCount = 3), Reject);
 
+    Check('RT08_EmptyActionId_RejectedFailClosed',
+      (not G.TryRebindPrimaryAction('   ', '空动作', eesExploratory, 2100, Reject)) and
+      (Reject = 'EMPTY_ACTION_ID_REJECTED') and
+      (G.PrimaryActionId = 'act.commit') and
+      G.IsBound, Reject);
+
     BannerNoKey := TIcsHonestConnectivityBanner.Build(icsNoApiKey, '本地体检', '润色建议');
     BannerOff := TIcsHonestConnectivityBanner.Build(icsOffline, '本地体检', '联网核验');
     BannerOn := TIcsHonestConnectivityBanner.Build(icsOnlineReady, '本地体检', '润色建议');
