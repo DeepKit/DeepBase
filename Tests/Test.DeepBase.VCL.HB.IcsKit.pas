@@ -30,6 +30,7 @@ uses
   System.Math,
   Vcl.Forms,
   Vcl.Controls,
+  Vcl.StdCtrls,
   DeepBase.EHAI.Types,
   DeepBase.HB.DataState.Types,
   DeepBase.HB.Gate.Types,
@@ -102,6 +103,12 @@ type
 
     [Test]
     procedure Test_PlaceboScanner_FlagsUnwired_And_PassesWired;
+
+    [Test]
+    procedure Test_AnchoredActionBar_SetPrimaryAction_PreservesSafetyAndBlocksEscalation;
+
+    [Test]
+    procedure Test_RT09_20ConsecutiveToolTasks_ZeroAiZeroFocusSteal;
 
     [Test]
     procedure Test_TierFacade_MountKit_S_A_B_X_ExactCaps;
@@ -308,6 +315,7 @@ begin
     Deck.OnRedAction := OnRed;
 
     Deck.AddCard(TIcsClusterCard.CreateRed('r1', 'G01', '凭证失效', '401', 1, False));
+    Deck.AddCard(TIcsClusterCard.CreateRed('r2', 'G02', '可豁免告警', 'warn', 1, True));
     Deck.AddCard(TIcsClusterCard.CreateGreen('g1', 'G00', '规范通过', 8));
     Deck.AddCard(TIcsClusterCard.CreateYellow('y1', 'Y01', '术语冲突', '18 处', 18,
       TArray<string>.Create('A', 'B', 'C', 'D')));
@@ -318,6 +326,13 @@ begin
       TArray<string>.Create('Y')));
 
     Assert.IsFalse(Deck.TryBatchIgnoreRed);
+    Assert.AreEqual(2, Deck.State.PendingRedCount);
+    Assert.IsTrue(Deck.SimulateRedAction('r1', 'inspect'));
+    Assert.AreEqual(1, FRedActions);
+    Assert.IsFalse(Deck.SimulateRedAction('r1', 'waive_request'));
+    Assert.AreEqual(1, FRedActions);
+    Assert.IsTrue(Deck.SimulateRedAction('r2', 'waive_request'));
+    Assert.AreEqual(2, FRedActions);
     Assert.AreEqual(3, Deck.VisibleYellowCount);
     Assert.AreEqual(1, Deck.State.QueuedYellowCount);
     Assert.AreEqual(8, Deck.State.GreenAutoSealedCount);
@@ -382,6 +397,7 @@ var
   Findings: TArray<TIcsPlaceboFinding>;
   Gate: THbGatePanel;
   LedgerBar: THbIcsBufferLedgerBar;
+  ModalBtn: TButton;
   Journal: IIcsBufferJournal;
   Outbox: TIcsOutboxBufferStateMachine;
   Err: string;
@@ -397,6 +413,14 @@ begin
 
     // Wire OnPrimaryClick -> 0 findings
     Refs.ActionBar.OnPrimaryClick := OnPrimary;
+    Assert.IsTrue(THbIcsTierFacade.ValidateZeroPlacebo(Form, Findings));
+    Assert.AreEqual(0, Integer(Length(Findings)));
+
+    // ModalResult button without OnClick MUST NOT be flagged
+    ModalBtn := TButton.Create(Form);
+    ModalBtn.Name := 'BtnOkModal';
+    ModalBtn.ModalResult := mrOk;
+    ModalBtn.Parent := Form;
     Assert.IsTrue(THbIcsTierFacade.ValidateZeroPlacebo(Form, Findings));
     Assert.AreEqual(0, Integer(Length(Findings)));
 
@@ -425,6 +449,63 @@ begin
   finally
     Form.Free;
     Outbox.Free;
+  end;
+end;
+
+procedure TTestHbIcsKit.Test_AnchoredActionBar_SetPrimaryAction_PreservesSafetyAndBlocksEscalation;
+var
+  Form: TForm;
+  Bar: THbIcsAnchoredActionBar;
+begin
+  Form := TForm.CreateNew(nil);
+  try
+    Bar := THbIcsAnchoredActionBar.Create(Form);
+    Bar.Parent := Form;
+    Bar.OnPrimaryClick := OnPrimary;
+    Bar.SetPrimaryAction('act.export', '导出摘要', eesExploratory);
+    Bar.UpdateAsyncSafetyState(False, 3, '依赖待核验', 1000);
+    // Silent SetPrimaryAction escalation MUST NOT bypass RT08 lock or clear IsSafeToExecute=False
+    Bar.SetPrimaryAction('act.send', '发送', eesIrreversibleBoundary, False, 2000);
+    Assert.AreEqual('act.export', Bar.Guard.PrimaryActionId);
+    Assert.AreEqual(Ord(eesExploratory), Ord(Bar.Guard.PrimaryStage));
+    Assert.IsFalse(Bar.IsPrimarySafeToExecute);
+    Assert.AreEqual(3, Bar.Guard.PendingDecisionCount);
+    Assert.IsFalse(Bar.SimulatePrimaryClick);
+    Assert.AreEqual(0, FPrimaryClicks);
+
+    // Explicit human-confirmed rebind changes stage while preserving safety block until cleared
+    Bar.SetPrimaryAction('act.send', '发送', eesIrreversibleBoundary, True, 2000);
+    Assert.AreEqual('act.send', Bar.Guard.PrimaryActionId);
+    Assert.AreEqual(Ord(eesIrreversibleBoundary), Ord(Bar.Guard.PrimaryStage));
+    Assert.IsFalse(Bar.IsPrimarySafeToExecute);
+    Assert.AreEqual(3, Bar.Guard.PendingDecisionCount);
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TTestHbIcsKit.Test_RT09_20ConsecutiveToolTasks_ZeroAiZeroFocusSteal;
+var
+  Form: TForm;
+  Bar: THbIcsAnchoredActionBar;
+  I: Integer;
+begin
+  Form := TForm.CreateNew(nil);
+  try
+    Bar := THbIcsAnchoredActionBar.Create(Form);
+    Bar.Parent := Form;
+    Bar.OnPrimaryClick := OnPrimary;
+    Bar.OnAssistanceModeChanged := OnModeChange;
+    Bar.SetPrimaryAction('act.tool', '执行本地操作', eesExploratory);
+    Bar.SetAssistanceMode(uamPureTool);
+    for I := 1 to 20 do
+    begin
+      Assert.IsTrue(Bar.SimulatePrimaryClick);
+      Assert.AreEqual(Ord(uamPureTool), Ord(Bar.AssistanceMode));
+    end;
+    Assert.AreEqual(20, FPrimaryClicks);
+  finally
+    Form.Free;
   end;
 end;
 

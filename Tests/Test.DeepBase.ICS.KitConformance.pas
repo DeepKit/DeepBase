@@ -74,9 +74,9 @@ var
     Tweaks: TArray<TIcsInlineTweakSpec>;
     Model: TIcsMultiScenarioPreviewModel;
     Eval: TIcsPurePreviewEvaluator;
-    I: Integer;
-    OrigVal: Double;
-    CanonicalTouched: Boolean;
+    I, CanonicalWrites: Integer;
+    CanonicalDelay, MaxObservedVal, Delta: Double;
+    LastConclusion: string;
   begin
     SetLength(Scenarios, 2);
     Scenarios[0] := TIcsPreviewScenario.Create('s1', '常态在线', '09:00 投递',
@@ -85,8 +85,10 @@ var
       sokFlipped, esRule, dskUnknown, '休眠跨越触发点');
     SetLength(Tweaks, 1);
     Tweaks[0] := TIcsInlineTweakSpec.Create('delay_min', '顺延容差', '分钟', 15, 0, 120, 5, 6);
-    OrigVal := 15;
-    CanonicalTouched := False;
+    CanonicalDelay := 15.0;
+    CanonicalWrites := 0;
+    MaxObservedVal := 0.0;
+    LastConclusion := '';
 
     Model := TIcsMultiScenarioPreviewModel.Create(Scenarios, Tweaks,
       TIcsBlindSpotDisclosure.Create('预计 09:00 执行', '休眠会顺延', '未覆盖关机'));
@@ -96,15 +98,31 @@ var
     begin
       Result := Copy(AScen);
       if (Length(Result) > 0) and (Length(ATweak) > 0) then
+      begin
+        if ATweak[0].Value > MaxObservedVal then
+          MaxObservedVal := ATweak[0].Value;
         Result[0].ConclusionText := Format('容差 %.0f 分钟后执行', [ATweak[0].Value]);
+        LastConclusion := Result[0].ConclusionText;
+      end;
     end;
 
     for I := 1 to 100 do
-      Model.ApplyInlineTweakL1('delay_min', 0.0, Eval);
+    begin
+      if Odd(I) then
+        Delta := 5.0
+      else
+        Delta := -5.0;
+      Model.ApplyInlineTweakL1('delay_min', Delta, Eval);
+    end;
     Check('RT03_100Evals_ZeroCanonicalMutation',
-      (Model.EvaluationCount = 100) and SameValue(OrigVal, 15.0) and
-      (not CanonicalTouched) and (Model.Tweaks[0].Scope = itsL1Instance),
-      IntToStr(Model.EvaluationCount));
+      (Model.EvaluationCount = 100) and
+      SameValue(MaxObservedVal, 20.0) and
+      (LastConclusion = '容差 15 分钟后执行') and
+      SameValue(CanonicalDelay, 15.0) and
+      (CanonicalWrites = 0) and
+      (Model.Tweaks[0].Scope = itsL1Instance),
+      Format('evals=%d max=%.1f conc=%s canon=%.1f writes=%d',
+        [Model.EvaluationCount, MaxObservedVal, LastConclusion, CanonicalDelay, CanonicalWrites]));
 
     Check('RT04_L1Tweak_DefaultInstanceScope',
       Model.ApplyInlineTweakL1('delay_min', 10.0, Eval) and
@@ -169,10 +187,22 @@ var
       (not G.IsSafeToExecute) and
       (Pos('先确认 3 处待决项', G.EffectiveStatusNote) > 0), G.EffectiveStatusNote);
 
+    Check('RT08_ClockRollback_FailsClosed',
+      (not G.CanApplyLayoutNow(1100)) and
+      (not G.TryRebindPrimaryAction('act.next', '下一步', eesExploratory, 1100, Reject)) and
+      (Reject = 'ANTI_MISCLICK_GRACE_ACTIVE'), Reject);
+
+    Check('RT08_ExplicitHumanConfirmedEscalation_AllowedAfterGrace',
+      G.TryRebindPrimaryAction('act.commit', '确认发送',
+        eesIrreversibleBoundary, 2000, Reject, True) and
+      (G.PrimaryStage = eesIrreversibleBoundary) and
+      (not G.IsSafeToExecute) and
+      (G.PendingDecisionCount = 3), Reject);
+
     BannerNoKey := TIcsHonestConnectivityBanner.Build(icsNoApiKey, '本地体检', '润色建议');
     BannerOff := TIcsHonestConnectivityBanner.Build(icsOffline, '本地体检', '联网核验');
     BannerOn := TIcsHonestConnectivityBanner.Build(icsOnlineReady, '本地体检', '润色建议');
-    Check('RT09_HonestConnectivityBanner',
+    Check('Sec31_HonestConnectivityBanner',
       BannerNoKey.IsNoticeVisible and (Pos('未配置 AI Key', BannerNoKey.FormatBannerText) > 0) and
       BannerOff.IsNoticeVisible and (Pos('当前离线', BannerOff.FormatBannerText) > 0) and
       (not BannerOn.IsNoticeVisible) and (BannerOn.FormatBannerText = ''));
@@ -206,11 +236,13 @@ var
       (Deck.GreenAutoSealedCount = 12));
 
     Check('RT23_WaiveRedFailClosed',
+      (Deck.PendingRedCount = 2) and
       (not Deck.TryWaiveRed('r-hard', 'boss', Reject)) and
       (Reject = 'WAIVER_FORBIDDEN_HARD_GATE') and
       (not Deck.TryWaiveRed('r-waiv', '   ', Reject)) and
       (Reject = 'SIGNATURE_REQUIRED') and
-      Deck.TryWaiveRed('r-waiv', 'boss-sig-01', Reject));
+      Deck.TryWaiveRed('r-waiv', 'boss-sig-01', Reject) and
+      (Deck.PendingRedCount = 1));
 
     Check('RT21_CandidatesClamped3_And_MaxVisibleYellow3',
       (Length(VisY) = ICS_MAX_VISIBLE_YELLOW_CARDS) and
@@ -222,10 +254,20 @@ var
       (Reject = 'NO_QUALIFIED_CANDIDATES') and
       (Pos('原内容未改', Deck.Cards[Deck.FindIndex('y-02')].HonestEliminatedNote) > 0));
 
+    Check('RT20_StretchL2_RequiresPriorDecision',
+      (not Deck.TryStretchYellowToL2('y-03', True, Reject)) and
+      (Reject = 'DECISION_REQUIRED_BEFORE_STRETCH') and
+      (Deck.Cards[Deck.FindIndex('y-03')].RemainingPendingCount = 2), Reject);
+
     Check('RT20_YellowL1Leaves17Remaining',
       Deck.TryDecideYellow('y-01', iydMarkIntentional, -1, Reject) and
       (Deck.Cards[Deck.FindIndex('y-01')].RemainingPendingCount = 17) and
       (Deck.Cards[Deck.FindIndex('y-01')].DecisionScope = itsL1Instance));
+
+    Check('RT20_ReDecideYellow_IdempotentPendingCount',
+      Deck.TryDecideYellow('y-01', iydKeepOriginal, -1, Reject) and
+      (Deck.Cards[Deck.FindIndex('y-01')].RemainingPendingCount = 17) and
+      (Deck.Cards[Deck.FindIndex('y-01')].Decision = iydKeepOriginal));
 
     Check('RT20_YellowStretchL2RequiresConfirm',
       (not Deck.TryStretchYellowToL2('y-01', False, Reject)) and
@@ -254,6 +296,10 @@ var
     LineOff := Rule.FormatOneLineDisclosure;
     Check('RTZ10_InstantDisableZeroBarrier',
       (not Rule.IsActive) and (Pos('已停用规则', LineOff) > 0), LineOff);
+
+    Check('RTZ10_UnconfiguredBar_ShowsIdleText',
+      TIcsSuppressionRuleDisclosure.Create('none', '未配置规则', 'default', -1, -1, '', False)
+        .FormatOneLineDisclosure = '当前无生效折叠规则');
   end;
 
   procedure TestTierCapabilityMatrix;

@@ -59,11 +59,16 @@ type
     FOnRedAction: TIcsRedActionEvent;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
     procedure SyncHeight(ANewPPI: Integer);
+    function CalcRedCardRect(ARedIdx: Integer): TRect;
+    function CalcRedBtnRects(ARedIdx: Integer; out AInspectR,
+      AWaiveR: TRect): TRect;
     function CalcYellowCardRect(AVisIdx: Integer): TRect;
-    function CalcYellowBtnRects(AVisIdx: Integer;
-      out AKeepR, AIntentR: TRect): TRect;
-    function HitTestButton(X, Y: Integer; out AVisIdx: Integer;
-      out ADecision: TIcsYellowDecision): Integer;
+    function CalcYellowBtnRects(AVisIdx: Integer; out AKeepR, AIntentR: TRect;
+      out ACandRects: TArray<TRect>): TRect;
+    function HitTestYellowCardIndex(X, Y: Integer): Integer;
+    function HitTestButton(X, Y: Integer; out AIsRed: Boolean; out AIndex: Integer;
+      out ADecision: TIcsYellowDecision; out ACandIdx: Integer;
+      out ARedActionKey: string): Integer;
     procedure DrawCardBtn(G: TGPGraphics; const AR: TRect; const ACaption: string;
       AFont: TGPFont; ABg, ABorder, AInk: TAlphaColor; AEnabled: Boolean;
       AHitId: Integer);
@@ -85,6 +90,7 @@ type
     function SimulateYellowDecision(const AClusterId: string;
       ADecision: TIcsYellowDecision; ACandidateIdx: Integer;
       out ARejectReason: string): Boolean;
+    function SimulateRedAction(const AClusterId, AActionKey: string): Boolean;
     procedure CollectPlaceboFindings(AList: TList<TIcsPlaceboFinding>);
     property State: TIcsTrafficLightDeckState read FState;
     property SelectedYellowIdx: Integer read FSelectedYellowIdx write FSelectedYellowIdx;
@@ -254,6 +260,25 @@ begin
   end;
 end;
 
+function THbIcsTrafficLightDeck.SimulateRedAction(const AClusterId,
+  AActionKey: string): Boolean;
+var
+  Idx: Integer;
+begin
+  Result := False;
+  if (not Enabled) or (not Assigned(FOnRedAction)) then
+    Exit;
+  Idx := FState.FindIndex(AClusterId);
+  if (Idx < 0) or (FState.Cards[Idx].Light <> iqlRedHardFail) then
+    Exit;
+  if SameText(Trim(AActionKey), 'waive_request') and
+     ((not FState.Cards[Idx].WaiverAllowed) or
+      (Trim(FState.Cards[Idx].WaiverSignature) <> '')) then
+    Exit;
+  FOnRedAction(Self, FState.Cards[Idx].ClusterId, Trim(AActionKey));
+  Result := True;
+end;
+
 function THbIcsTrafficLightDeck.SimulateKeyDecision(AKey: Word;
   out ARejectReason: string): Boolean;
 var
@@ -261,7 +286,11 @@ var
   Card: TIcsClusterCard;
 begin
   VisY := FState.GetVisibleYellowCards;
-  if Length(VisY) = 0 then begin ARejectReason := 'NO_YELLOW_CARD'; Exit(False); end;
+  if Length(VisY) = 0 then
+  begin
+    ARejectReason := 'NO_YELLOW_CARD';
+    Exit(False);
+  end;
   if (FSelectedYellowIdx < 0) or (FSelectedYellowIdx > High(VisY)) then
     FSelectedYellowIdx := 0;
   Card := VisY[FSelectedYellowIdx];
@@ -290,6 +319,45 @@ begin
     Key := 0;
 end;
 
+function THbIcsTrafficLightDeck.CalcRedCardRect(ARedIdx: Integer): TRect;
+var
+  PadPx, TopPx, RowH: Integer;
+begin
+  PadPx := ScalePixels(FPadDip);
+  TopPx := ScalePixels(FPadDip + ARedIdx * FRedRowDip);
+  RowH := ScalePixels(FRedRowDip - 4.0);
+  Result := Rect(PadPx, TopPx, Width - PadPx, TopPx + RowH);
+end;
+
+function THbIcsTrafficLightDeck.CalcRedBtnRects(ARedIdx: Integer;
+  out AInspectR, AWaiveR: TRect): TRect;
+var
+  RedCards: TArray<TIcsClusterCard>;
+  BtnW, BtnH, Gap, MidY: Integer;
+begin
+  Result := CalcRedCardRect(ARedIdx);
+  AInspectR := Rect(0, 0, 0, 0);
+  AWaiveR := Rect(0, 0, 0, 0);
+  RedCards := FState.GetOrderedRedCards;
+  if (ARedIdx < 0) or (ARedIdx > High(RedCards)) then
+    Exit;
+  BtnW := ScalePixels(72);
+  BtnH := ScalePixels(22);
+  Gap := ScalePixels(6);
+  MidY := Result.Top + (Result.Height - BtnH) div 2;
+  if RedCards[ARedIdx].WaiverAllowed and
+     (Trim(RedCards[ARedIdx].WaiverSignature) = '') then
+  begin
+    AWaiveR := Rect(Result.Right - ScalePixels(8) - BtnW, MidY,
+      Result.Right - ScalePixels(8), MidY + BtnH);
+    AInspectR := Rect(AWaiveR.Left - Gap - BtnW, MidY,
+      AWaiveR.Left - Gap, MidY + BtnH);
+  end
+  else
+    AInspectR := Rect(Result.Right - ScalePixels(8) - BtnW, MidY,
+      Result.Right - ScalePixels(8), MidY + BtnH);
+end;
+
 function THbIcsTrafficLightDeck.CalcYellowCardRect(AVisIdx: Integer): TRect;
 var
   PadPx, TopPx, CardH: Integer;
@@ -301,39 +369,113 @@ begin
 end;
 
 function THbIcsTrafficLightDeck.CalcYellowBtnRects(AVisIdx: Integer;
-  out AKeepR, AIntentR: TRect): TRect;
+  out AKeepR, AIntentR: TRect; out ACandRects: TArray<TRect>): TRect;
 var
-  BtnW, BtnH, Gap, MidY: Integer;
+  VisY: TArray<TIcsClusterCard>;
+  BtnW, CandW, BtnH, Gap, CandGap, MidY, RightEdge, C, CandCount: Integer;
 begin
   Result := CalcYellowCardRect(AVisIdx);
-  BtnW := ScalePixels(74);
+  BtnW := ScalePixels(68);
+  CandW := ScalePixels(58);
   BtnH := ScalePixels(24);
   Gap := ScalePixels(6);
+  CandGap := ScalePixels(4);
   MidY := Result.Top + (Result.Height - BtnH) div 2;
   AIntentR := Rect(Result.Right - ScalePixels(8) - BtnW, MidY,
     Result.Right - ScalePixels(8), MidY + BtnH);
   AKeepR := Rect(AIntentR.Left - Gap - BtnW, MidY, AIntentR.Left - Gap, MidY + BtnH);
+  SetLength(ACandRects, 0);
+  VisY := FState.GetVisibleYellowCards;
+  if (AVisIdx < 0) or (AVisIdx > High(VisY)) then
+    Exit;
+  CandCount := Min(ICS_MAX_YELLOW_CANDIDATES, Length(VisY[AVisIdx].Candidates));
+  SetLength(ACandRects, CandCount);
+  RightEdge := AKeepR.Left - Gap;
+  for C := CandCount - 1 downto 0 do
+  begin
+    ACandRects[C] := Rect(RightEdge - CandW, MidY, RightEdge, MidY + BtnH);
+    RightEdge := ACandRects[C].Left - CandGap;
+  end;
 end;
 
-function THbIcsTrafficLightDeck.HitTestButton(X, Y: Integer;
-  out AVisIdx: Integer; out ADecision: TIcsYellowDecision): Integer;
+function THbIcsTrafficLightDeck.HitTestYellowCardIndex(X, Y: Integer): Integer;
 var
   I, Cnt: Integer;
-  CardR, KeepR, IntentR: TRect;
   Pt: TPoint;
 begin
-  AVisIdx := -1;
-  ADecision := iydPending;
   Cnt := VisibleYellowCount;
   Pt := Point(X, Y);
   for I := 0 to Cnt - 1 do
   begin
-    CardR := CalcYellowBtnRects(I, KeepR, IntentR);
+    if PtInRect(CalcYellowCardRect(I), Pt) then
+      Exit(I);
+  end;
+  Result := -1;
+end;
+
+function THbIcsTrafficLightDeck.HitTestButton(X, Y: Integer; out AIsRed: Boolean;
+  out AIndex: Integer; out ADecision: TIcsYellowDecision; out ACandIdx: Integer;
+  out ARedActionKey: string): Integer;
+var
+  I, C, Cnt: Integer;
+  RedCards: TArray<TIcsClusterCard>;
+  InspectR, WaiveR, KeepR, IntentR: TRect;
+  CandRects: TArray<TRect>;
+  Pt: TPoint;
+begin
+  AIsRed := False;
+  AIndex := -1;
+  ADecision := iydPending;
+  ACandIdx := -1;
+  ARedActionKey := '';
+  Pt := Point(X, Y);
+
+  RedCards := FState.GetOrderedRedCards;
+  for I := 0 to High(RedCards) do
+  begin
+    CalcRedBtnRects(I, InspectR, WaiveR);
+    if PtInRect(InspectR, Pt) then
+    begin
+      AIsRed := True;
+      AIndex := I;
+      ARedActionKey := 'inspect';
+      Exit(100 + I * 2);
+    end;
+    if (WaiveR.Width > 0) and PtInRect(WaiveR, Pt) then
+    begin
+      AIsRed := True;
+      AIndex := I;
+      ARedActionKey := 'waive_request';
+      Exit(100 + I * 2 + 1);
+    end;
+  end;
+
+  Cnt := VisibleYellowCount;
+  for I := 0 to Cnt - 1 do
+  begin
+    CalcYellowBtnRects(I, KeepR, IntentR, CandRects);
+    for C := 0 to High(CandRects) do
+    begin
+      if PtInRect(CandRects[C], Pt) then
+      begin
+        AIndex := I;
+        ADecision := iydAcceptCandidate;
+        ACandIdx := C;
+        Exit(200 + I * 4 + C);
+      end;
+    end;
     if PtInRect(KeepR, Pt) then
-    begin AVisIdx := I; ADecision := iydKeepOriginal; Exit(10 + I * 2); end;
+    begin
+      AIndex := I;
+      ADecision := iydKeepOriginal;
+      Exit(10 + I * 2);
+    end;
     if PtInRect(IntentR, Pt) then
-    begin AVisIdx := I; ADecision := iydMarkIntentional; Exit(10 + I * 2 + 1); end;
-    if PtInRect(CardR, Pt) then FSelectedYellowIdx := I;
+    begin
+      AIndex := I;
+      ADecision := iydMarkIntentional;
+      Exit(10 + I * 2 + 1);
+    end;
   end;
   Result := 0;
 end;
@@ -349,7 +491,7 @@ begin
   if (VisibleYellowCount > 0) and (not Assigned(FOnYellowDecision)) then
     AList.Add(TIcsPlaceboFinding.Create(CtrlName, ClassName,
       'Yellow cluster cards present without OnYellowDecision handler'));
-  if (FState.RedCount > 0) and (not Assigned(FOnRedAction)) then
+  if (FState.PendingRedCount > 0) and (not Assigned(FOnRedAction)) then
     AList.Add(TIcsPlaceboFinding.Create(CtrlName, ClassName,
       'Red hard-fail cards present without OnRedAction handler'));
 end;
@@ -357,49 +499,81 @@ end;
 procedure THbIcsTrafficLightDeck.CMMouseLeave(var Message: TMessage);
 begin
   inherited;
-  if FHoverBtn <> 0 then begin FHoverBtn := 0; Cursor := crDefault; Invalidate; end;
+  if FHoverBtn <> 0 then
+  begin
+    FHoverBtn := 0;
+    Cursor := crDefault;
+    Invalidate;
+  end;
 end;
 
 procedure THbIcsTrafficLightDeck.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
-  Hit, VIdx: Integer;
+  Hit, Idx, CandIdx: Integer;
+  IsRed: Boolean;
   Dec: TIcsYellowDecision;
+  RedKey: string;
 begin
   inherited;
-  Hit := HitTestButton(X, Y, VIdx, Dec);
-  if Hit <> 0 then Cursor := crHandPoint else Cursor := crDefault;
-  if Hit <> FHoverBtn then begin FHoverBtn := Hit; Invalidate; end;
+  Hit := HitTestButton(X, Y, IsRed, Idx, Dec, CandIdx, RedKey);
+  if Hit <> 0 then
+    Cursor := crHandPoint
+  else
+    Cursor := crDefault;
+  if Hit <> FHoverBtn then
+  begin
+    FHoverBtn := Hit;
+    Invalidate;
+  end;
 end;
 
 procedure THbIcsTrafficLightDeck.MouseDown(Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
-  VIdx: Integer;
+  Idx, CandIdx, CardIdx: Integer;
+  IsRed: Boolean;
   Dec: TIcsYellowDecision;
+  RedKey: string;
 begin
   inherited;
-  if Button <> mbLeft then Exit;
-  if CanFocus then SetFocus;
-  FPressedBtn := HitTestButton(X, Y, VIdx, Dec);
+  if Button <> mbLeft then
+    Exit;
+  if CanFocus then
+    SetFocus;
+  CardIdx := HitTestYellowCardIndex(X, Y);
+  if CardIdx >= 0 then
+    FSelectedYellowIdx := CardIdx;
+  FPressedBtn := HitTestButton(X, Y, IsRed, Idx, Dec, CandIdx, RedKey);
   Invalidate;
 end;
 
 procedure THbIcsTrafficLightDeck.MouseUp(Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
-  Hit, VIdx: Integer;
+  Hit, Idx, CandIdx: Integer;
+  IsRed: Boolean;
   Dec: TIcsYellowDecision;
-  VisY: TArray<TIcsClusterCard>;
-  Reject: string;
+  RedKey, Reject: string;
+  RedCards, VisY: TArray<TIcsClusterCard>;
 begin
   inherited;
-  if Button <> mbLeft then Exit;
-  Hit := HitTestButton(X, Y, VIdx, Dec);
+  if Button <> mbLeft then
+    Exit;
+  Hit := HitTestButton(X, Y, IsRed, Idx, Dec, CandIdx, RedKey);
   if (Hit > 0) and (Hit = FPressedBtn) then
   begin
-    VisY := FState.GetVisibleYellowCards;
-    if (VIdx >= 0) and (VIdx <= High(VisY)) then
-      SimulateYellowDecision(VisY[VIdx].ClusterId, Dec, -1, Reject);
+    if IsRed then
+    begin
+      RedCards := FState.GetOrderedRedCards;
+      if (Idx >= 0) and (Idx <= High(RedCards)) then
+        SimulateRedAction(RedCards[Idx].ClusterId, RedKey);
+    end
+    else
+    begin
+      VisY := FState.GetVisibleYellowCards;
+      if (Idx >= 0) and (Idx <= High(VisY)) then
+        SimulateYellowDecision(VisY[Idx].ClusterId, Dec, CandIdx, Reject);
+    end;
   end;
   FPressedBtn := 0;
   Invalidate;
@@ -440,10 +614,12 @@ var
   IsDark: Boolean;
   BoxR, RowR: TGPRectF;
   RedCards, VisY: TArray<TIcsClusterCard>;
-  I: Integer;
+  I, C, LeftLimit: Integer;
   YDip, PadPx: Single;
-  CardR, KeepR, IntentR: TRect;
+  CardR, InspectR, WaiveR, KeepR, IntentR: TRect;
+  CandRects: TArray<TRect>;
   LineText, SubLine: string;
+  IsWaived: Boolean;
 begin
   Tokens := GetTokens;
   G := TGPGraphics.Create(Canvas.Handle);
@@ -467,22 +643,47 @@ begin
     RedCards := FState.GetOrderedRedCards;
     for I := 0 to High(RedCards) do
     begin
-      RowR := MakeRect(PadPx, ScaleDIP(YDip), Single(Width) - PadPx * 2.0, ScaleDIP(FRedRowDip - 4.0));
-      DrawWebRoundedSurface(G, RowR, ScaleDIP(Tokens.RadiusS), Tokens.DangerSoft,
-        Tokens.Danger, 0, IsDark);
-      LineText := Format('✕ [红灯硬阻断 · 禁批量忽略] %s — %s',
-        [RedCards[I].Title, RedCards[I].EvidenceSummary]);
-      G.DrawString(PWideChar(LineText), Length(LineText), FontBold,
-        MakeRect(RowR.X + ScaleDIP(8.0), RowR.Y, RowR.Width - ScaleDIP(16.0), RowR.Height),
-        THbGdiPlusScratchpad.StringFormatNear,
-        THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(Tokens.Danger)));
+      CardR := CalcRedBtnRects(I, InspectR, WaiveR);
+      RowR := MakeRect(Single(CardR.Left) + 0.5, Single(CardR.Top) + 0.5,
+        Max(1.0, Single(CardR.Width) - 1.0), Max(1.0, Single(CardR.Height) - 1.0));
+      IsWaived := Trim(RedCards[I].WaiverSignature) <> '';
+      if IsWaived then
+      begin
+        DrawWebRoundedSurface(G, RowR, ScaleDIP(Tokens.RadiusS), Tokens.Soft,
+          Tokens.Border, 0, IsDark);
+        LineText := Format('✓ [已签字豁免 · %s] %s — %s',
+          [RedCards[I].WaiverSignature, RedCards[I].Title, RedCards[I].EvidenceSummary]);
+      end
+      else
+      begin
+        DrawWebRoundedSurface(G, RowR, ScaleDIP(Tokens.RadiusS), Tokens.DangerSoft,
+          Tokens.Danger, 0, IsDark);
+        LineText := Format('✕ [红灯硬阻断 · 禁批量忽略] %s — %s',
+          [RedCards[I].Title, RedCards[I].EvidenceSummary]);
+      end;
+      LeftLimit := InspectR.Left - CardR.Left - ScalePixels(12);
+      if IsWaived then
+        G.DrawString(PWideChar(LineText), Length(LineText), FontReg,
+          MakeRect(RowR.X + ScaleDIP(8.0), RowR.Y, Max(40.0, Single(LeftLimit)), RowR.Height),
+          THbGdiPlusScratchpad.StringFormatNear,
+          THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(Tokens.InkMuted)))
+      else
+        G.DrawString(PWideChar(LineText), Length(LineText), FontBold,
+          MakeRect(RowR.X + ScaleDIP(8.0), RowR.Y, Max(40.0, Single(LeftLimit)), RowR.Height),
+          THbGdiPlusScratchpad.StringFormatNear,
+          THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(Tokens.Danger)));
+      DrawCardBtn(G, InspectR, '查看原因', FontSmall, Tokens.Surface, Tokens.Border,
+        Tokens.Ink, Enabled, 100 + I * 2);
+      if WaiveR.Width > 0 then
+        DrawCardBtn(G, WaiveR, '签字豁免', FontSmall, Tokens.Surface, Tokens.Danger,
+          Tokens.Danger, Enabled, 100 + I * 2 + 1);
       YDip := YDip + FRedRowDip;
     end;
 
     VisY := FState.GetVisibleYellowCards;
     for I := 0 to High(VisY) do
     begin
-      CardR := CalcYellowBtnRects(I, KeepR, IntentR);
+      CardR := CalcYellowBtnRects(I, KeepR, IntentR, CandRects);
       RowR := MakeRect(Single(CardR.Left) + 0.5, Single(CardR.Top) + 0.5,
         Max(1.0, Single(CardR.Width) - 1.0), Max(1.0, Single(CardR.Height) - 1.0));
       DrawWebRoundedSurface(G, RowR, ScaleDIP(Tokens.RadiusS), Tokens.Surface,
@@ -494,16 +695,23 @@ begin
       else
         SubLine := Format('快捷键: 1-%d 采纳候选 | K 保留原样 | I 刻意写法',
           [Length(VisY[I].Candidates)]);
+      if Length(CandRects) > 0 then
+        LeftLimit := CandRects[0].Left - CardR.Left - ScalePixels(14)
+      else
+        LeftLimit := KeepR.Left - CardR.Left - ScalePixels(14);
       G.DrawString(PWideChar(LineText), Length(LineText), FontBold,
         MakeRect(RowR.X + ScaleDIP(8.0), RowR.Y + ScaleDIP(6.0),
-          Max(40.0, Single(KeepR.Left - CardR.Left - ScalePixels(14))), ScaleDIP(22.0)),
+          Max(40.0, Single(LeftLimit)), ScaleDIP(22.0)),
         THbGdiPlusScratchpad.StringFormatNear,
         THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(Tokens.Ink)));
       G.DrawString(PWideChar(SubLine), Length(SubLine), FontSmall,
         MakeRect(RowR.X + ScaleDIP(8.0), RowR.Y + ScaleDIP(30.0),
-          Max(40.0, Single(KeepR.Left - CardR.Left - ScalePixels(14))), ScaleDIP(20.0)),
+          Max(40.0, Single(LeftLimit)), ScaleDIP(20.0)),
         THbGdiPlusScratchpad.StringFormatNear,
         THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(Tokens.InkMuted)));
+      for C := 0 to High(CandRects) do
+        DrawCardBtn(G, CandRects[C], Format('采纳%d', [C + 1]), FontSmall,
+          Tokens.Soft, Tokens.Warning, Tokens.Ink, Enabled, 200 + I * 4 + C);
       DrawCardBtn(G, KeepR, '保留(K)', FontReg, Tokens.Soft, Tokens.Border,
         Tokens.Ink, Enabled, 10 + I * 2);
       DrawCardBtn(G, IntentR, '刻意(I)', FontReg, Tokens.ChangeSoft, Tokens.Change,
@@ -625,7 +833,12 @@ end;
 procedure THbIcsSuppressionRuleBar.CMMouseLeave(var Message: TMessage);
 begin
   inherited;
-  if FHoverBtn <> 0 then begin FHoverBtn := 0; Cursor := crDefault; Invalidate; end;
+  if FHoverBtn <> 0 then
+  begin
+    FHoverBtn := 0;
+    Cursor := crDefault;
+    Invalidate;
+  end;
 end;
 
 procedure THbIcsSuppressionRuleBar.MouseMove(Shift: TShiftState; X, Y: Integer);
@@ -634,8 +847,15 @@ var
 begin
   inherited;
   Hit := HitTestBtn(X, Y);
-  if Hit <> 0 then Cursor := crHandPoint else Cursor := crDefault;
-  if Hit <> FHoverBtn then begin FHoverBtn := Hit; Invalidate; end;
+  if Hit <> 0 then
+    Cursor := crHandPoint
+  else
+    Cursor := crDefault;
+  if Hit <> FHoverBtn then
+  begin
+    FHoverBtn := Hit;
+    Invalidate;
+  end;
 end;
 
 procedure THbIcsSuppressionRuleBar.MouseDown(Button: TMouseButton;
@@ -745,43 +965,50 @@ end;
 class function THbIcsTierFacade.MountKit(AOwner: TComponent;
   AParent: TWinControl; ATier: TIcsTierLevel;
   AHasExternalOutbox: Boolean): TIcsTierSurfaceRefs;
+var
+  EffOwner: TComponent;
 begin
+  EffOwner := AOwner;
+  if EffOwner = nil then
+    EffOwner := AParent;
+  if EffOwner = nil then
+    raise EArgumentNilException.Create('THbIcsTierFacade.MountKit requires AOwner or AParent');
   Result := Default(TIcsTierSurfaceRefs);
   Result.Profile := ProfileFor(ATier, AHasExternalOutbox);
 
   if Result.Profile.Has(itcAnchoredActionBar) then
   begin
-    Result.ActionBar := THbIcsAnchoredActionBar.Create(AOwner);
+    Result.ActionBar := THbIcsAnchoredActionBar.Create(EffOwner);
     Result.ActionBar.Align := alBottom;
     Result.ActionBar.Parent := AParent;
   end;
   if Result.Profile.Has(itcMultiScenarioPreview) then
   begin
-    Result.PreviewBox := THbIcsMultiScenarioPreviewBox.Create(AOwner);
+    Result.PreviewBox := THbIcsMultiScenarioPreviewBox.Create(EffOwner);
     Result.PreviewBox.Align := alTop;
     Result.PreviewBox.Parent := AParent;
   end;
   if Result.Profile.Has(itcSuppressionRuleBar) then
   begin
-    Result.SuppressionBar := THbIcsSuppressionRuleBar.Create(AOwner);
+    Result.SuppressionBar := THbIcsSuppressionRuleBar.Create(EffOwner);
     Result.SuppressionBar.Align := alTop;
     Result.SuppressionBar.Parent := AParent;
   end;
   if Result.Profile.Has(itcTrafficLightDeck) then
   begin
-    Result.TrafficDeck := THbIcsTrafficLightDeck.Create(AOwner);
+    Result.TrafficDeck := THbIcsTrafficLightDeck.Create(EffOwner);
     Result.TrafficDeck.Align := alTop;
     Result.TrafficDeck.Parent := AParent;
   end;
   if Result.Profile.Has(itcResumeStrip) then
   begin
-    Result.ResumeStrip := THbIcsResumeStrip.Create(AOwner);
+    Result.ResumeStrip := THbIcsResumeStrip.Create(EffOwner);
     Result.ResumeStrip.Align := alTop;
     Result.ResumeStrip.Parent := AParent;
   end;
   if Result.Profile.Has(itcBufferLedger) then
   begin
-    Result.BufferLedgerBar := THbIcsBufferLedgerBar.Create(AOwner);
+    Result.BufferLedgerBar := THbIcsBufferLedgerBar.Create(EffOwner);
     Result.BufferLedgerBar.Align := alBottom;
     Result.BufferLedgerBar.Parent := AParent;
   end;

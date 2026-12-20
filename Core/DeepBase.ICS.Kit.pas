@@ -70,7 +70,7 @@ type
     function CanApplyLayoutNow(ANowTickMs: UInt64): Boolean;
     function TryRebindPrimaryAction(const AActionId, ACaption: string;
       AStage: TEhaiExecutionStage; ANowTickMs: UInt64;
-      out ARejectReason: string): Boolean;
+      out ARejectReason: string; AHumanConfirmed: Boolean = False): Boolean;
     procedure UpdateAsyncSafety(AIsSafe: Boolean; APendingCount: Integer;
       const ABlockReason: string; ANowTickMs: UInt64);
     function EffectiveButtonCaption: string;
@@ -216,6 +216,7 @@ type
     procedure AddCard(const ACard: TIcsClusterCard);
     function FindIndex(const AClusterId: string): Integer;
     function RedCount: Integer;
+    function PendingRedCount: Integer;
     function TotalYellowPendingClusters: Integer;
     function QueuedYellowCount: Integer;
     function GreenAutoSealedCount: Integer;
@@ -361,15 +362,17 @@ function TIcsAnchoredActionGuard.CanApplyLayoutNow(ANowTickMs: UInt64): Boolean;
 begin
   if IsPointerOverAction then
     Exit(False);
-  if (LastPointerMoveTickMs > 0) and (ANowTickMs >= LastPointerMoveTickMs) and
-     ((ANowTickMs - LastPointerMoveTickMs) < HoverGraceMs) then
+  // Fail closed on backwards/non-monotonic tick clock while a pointer timestamp is active.
+  if (LastPointerMoveTickMs > 0) and
+     ((ANowTickMs < LastPointerMoveTickMs) or
+      ((ANowTickMs - LastPointerMoveTickMs) < HoverGraceMs)) then
     Exit(False);
   Result := True;
 end;
 
 function TIcsAnchoredActionGuard.TryRebindPrimaryAction(const AActionId,
   ACaption: string; AStage: TEhaiExecutionStage; ANowTickMs: UInt64;
-  out ARejectReason: string): Boolean;
+  out ARejectReason: string; AHumanConfirmed: Boolean): Boolean;
 var
   Escalating: Boolean;
 begin
@@ -381,13 +384,14 @@ begin
     Exit(False);
   end;
   Escalating := StageCommitmentRank(AStage) > StageCommitmentRank(PrimaryStage);
-  if (PrimaryActionId <> '') and Escalating and
+  if (not AHumanConfirmed) and (PrimaryActionId <> '') and Escalating and
      (StageCommitmentRank(AStage) >= StageCommitmentRank(eesReversibleCommit)) then
   begin
     ARejectReason := 'SILENT_COMMITMENT_ESCALATION_BLOCKED';
     Exit(False);
   end;
-  if (PrimaryActionId <> '') and (not SameText(PrimaryActionId, Trim(AActionId))) and
+  if (not AHumanConfirmed) and (PrimaryActionId <> '') and
+     (not SameText(PrimaryActionId, Trim(AActionId))) and
      (PrimaryCaption <> '') and (PrimaryCaption <> ACaption) and Escalating then
   begin
     ARejectReason := 'SILENT_COMMITMENT_ESCALATION_BLOCKED';
@@ -749,6 +753,16 @@ begin
       Inc(Result);
 end;
 
+function TIcsTrafficLightDeckState.PendingRedCount: Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to High(Cards) do
+    if (Cards[I].Light = iqlRedHardFail) and (Trim(Cards[I].WaiverSignature) = '') then
+      Inc(Result);
+end;
+
 function TIcsTrafficLightDeckState.TotalYellowPendingClusters: Integer;
 var
   I: Integer;
@@ -818,10 +832,26 @@ var
   Idx: Integer;
 begin
   Idx := FindIndex(AClusterId);
-  if Idx < 0 then begin ARejectReason := 'CARD_NOT_FOUND'; Exit(False); end;
-  if Cards[Idx].Light <> iqlRedHardFail then begin ARejectReason := 'NOT_RED_CARD'; Exit(False); end;
-  if not Cards[Idx].WaiverAllowed then begin ARejectReason := 'WAIVER_FORBIDDEN_HARD_GATE'; Exit(False); end;
-  if Trim(AExplicitSignature) = '' then begin ARejectReason := 'SIGNATURE_REQUIRED'; Exit(False); end;
+  if Idx < 0 then
+  begin
+    ARejectReason := 'CARD_NOT_FOUND';
+    Exit(False);
+  end;
+  if Cards[Idx].Light <> iqlRedHardFail then
+  begin
+    ARejectReason := 'NOT_RED_CARD';
+    Exit(False);
+  end;
+  if not Cards[Idx].WaiverAllowed then
+  begin
+    ARejectReason := 'WAIVER_FORBIDDEN_HARD_GATE';
+    Exit(False);
+  end;
+  if Trim(AExplicitSignature) = '' then
+  begin
+    ARejectReason := 'SIGNATURE_REQUIRED';
+    Exit(False);
+  end;
   Cards[Idx].WaiverSignature := Trim(AExplicitSignature);
   Cards[Idx].RemainingPendingCount := 0;
   ARejectReason := '';
@@ -833,12 +863,25 @@ function TIcsTrafficLightDeckState.TryDecideYellow(const AClusterId: string;
   out ARejectReason: string): Boolean;
 var
   Idx: Integer;
+  WasPending: Boolean;
 begin
   ARejectReason := '';
   Idx := FindIndex(AClusterId);
-  if Idx < 0 then begin ARejectReason := 'CARD_NOT_FOUND'; Exit(False); end;
-  if Cards[Idx].Light <> iqlYellowWaiting then begin ARejectReason := 'NOT_YELLOW_CARD'; Exit(False); end;
-  if ADecision = iydPending then begin ARejectReason := 'INVALID_DECISION'; Exit(False); end;
+  if Idx < 0 then
+  begin
+    ARejectReason := 'CARD_NOT_FOUND';
+    Exit(False);
+  end;
+  if Cards[Idx].Light <> iqlYellowWaiting then
+  begin
+    ARejectReason := 'NOT_YELLOW_CARD';
+    Exit(False);
+  end;
+  if ADecision = iydPending then
+  begin
+    ARejectReason := 'INVALID_DECISION';
+    Exit(False);
+  end;
   if ADecision = iydAcceptCandidate then
   begin
     if Length(Cards[Idx].Candidates) = 0 then
@@ -856,9 +899,11 @@ begin
   else
     Cards[Idx].SelectedCandidateIdx := -1;
 
+  WasPending := Cards[Idx].Decision = iydPending;
   Cards[Idx].Decision := ADecision;
   Cards[Idx].DecisionScope := itsL1Instance; // Strictly L1 on first click (RT20)
-  if Cards[Idx].RemainingPendingCount > 0 then
+  // Idempotent: re-deciding the same cluster card must not burn another pending item.
+  if WasPending and (Cards[Idx].RemainingPendingCount > 0) then
     Dec(Cards[Idx].RemainingPendingCount);
   Result := True;
 end;
@@ -868,10 +913,27 @@ function TIcsTrafficLightDeckState.TryStretchYellowToL2(const AClusterId: string
 var
   Idx: Integer;
 begin
-  if not AUserConfirmed then begin ARejectReason := 'CONFIRMATION_REQUIRED'; Exit(False); end;
+  if not AUserConfirmed then
+  begin
+    ARejectReason := 'CONFIRMATION_REQUIRED';
+    Exit(False);
+  end;
   Idx := FindIndex(AClusterId);
-  if Idx < 0 then begin ARejectReason := 'CARD_NOT_FOUND'; Exit(False); end;
-  if Cards[Idx].Light <> iqlYellowWaiting then begin ARejectReason := 'NOT_YELLOW_CARD'; Exit(False); end;
+  if Idx < 0 then
+  begin
+    ARejectReason := 'CARD_NOT_FOUND';
+    Exit(False);
+  end;
+  if Cards[Idx].Light <> iqlYellowWaiting then
+  begin
+    ARejectReason := 'NOT_YELLOW_CARD';
+    Exit(False);
+  end;
+  if Cards[Idx].Decision = iydPending then
+  begin
+    ARejectReason := 'DECISION_REQUIRED_BEFORE_STRETCH';
+    Exit(False);
+  end;
   Cards[Idx].DecisionScope := itsL2TaskLocal;
   Cards[Idx].RemainingPendingCount := 0;
   ARejectReason := '';
@@ -911,7 +973,11 @@ var
   LastLbl: string;
 begin
   if not IsActive then
+  begin
+    if (Trim(RuleId) = '') or SameText(Trim(RuleId), 'none') then
+      Exit('当前无生效折叠规则');
     Exit(Format('已停用规则「%s」：所有同类提示已恢复显示', [RuleName]));
+  end;
   LastLbl := LastHitLabelT;
   if LastLbl = '' then LastLbl := '计数不可用';
   Result := Format('已按「%s」折叠 %s 条：本范围累计命中 %s 次，最近命中 %s',

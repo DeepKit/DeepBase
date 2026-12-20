@@ -94,10 +94,11 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     procedure SetPrimaryAction(const AActionId, ACaption: string;
-      AStage: TEhaiExecutionStage);
+      AStage: TEhaiExecutionStage; AHumanConfirmed: Boolean = False;
+      ANowTickMs: UInt64 = 0);
     function TryRebindPrimaryAction(const AActionId, ACaption: string;
       AStage: TEhaiExecutionStage; ANowTickMs: UInt64;
-      out ARejectReason: string): Boolean;
+      out ARejectReason: string; AHumanConfirmed: Boolean = False): Boolean;
     procedure UpdateAsyncSafetyState(AIsSafe: Boolean; APendingCount: Integer;
       const ABlockReason: string; ANowTickMs: UInt64 = 0);
     procedure SetAlignmentCue(const ACueText: string);
@@ -206,7 +207,11 @@ begin
   DoubleBuffered := True;
   TabStop := True;
   FHeightDip := 56.0;
-  FGuard := TIcsAnchoredActionGuard.Create('act.primary', '继续', eesExploratory);
+  FGuard := Default(TIcsAnchoredActionGuard);
+  FGuard.PrimaryCaption := '继续';
+  FGuard.PrimaryStage := eesExploratory;
+  FGuard.IsSafeToExecute := True;
+  FGuard.HoverGraceMs := ICS_DEFAULT_HOVER_GRACE_MS;
   FAssistanceMode := uamFullCoShaping;
   FLastNonPureMode := uamFullCoShaping;
   FConnectivity := TIcsHonestConnectivityBanner.Build(icsOnlineReady, '', '');
@@ -271,19 +276,38 @@ begin
 end;
 
 procedure THbIcsAnchoredActionBar.SetPrimaryAction(const AActionId,
-  ACaption: string; AStage: TEhaiExecutionStage);
+  ACaption: string; AStage: TEhaiExecutionStage; AHumanConfirmed: Boolean;
+  ANowTickMs: UInt64);
+var
+  Tick: UInt64;
+  Reject: string;
 begin
-  FGuard := TIcsAnchoredActionGuard.Create(AActionId, ACaption, AStage);
-  Invalidate;
+  if FGuard.PrimaryActionId = '' then
+  begin
+    // Initial bind preserves safety, pending counts, and pointer grace state.
+    FGuard.PrimaryActionId := Trim(AActionId);
+    FGuard.PrimaryCaption := ACaption;
+    FGuard.PrimaryStage := AStage;
+    Invalidate;
+    Exit;
+  end;
+  if ANowTickMs > 0 then
+    Tick := ANowTickMs
+  else
+    Tick := GetTickCount64;
+  if FGuard.TryRebindPrimaryAction(AActionId, ACaption, AStage, Tick, Reject,
+       AHumanConfirmed) then
+    Invalidate;
 end;
 
 function THbIcsAnchoredActionBar.TryRebindPrimaryAction(const AActionId,
   ACaption: string; AStage: TEhaiExecutionStage; ANowTickMs: UInt64;
-  out ARejectReason: string): Boolean;
+  out ARejectReason: string; AHumanConfirmed: Boolean): Boolean;
 begin
   Result := FGuard.TryRebindPrimaryAction(AActionId, ACaption, AStage,
-    ANowTickMs, ARejectReason);
-  if Result then Invalidate;
+    ANowTickMs, ARejectReason, AHumanConfirmed);
+  if Result then
+    Invalidate;
 end;
 
 procedure THbIcsAnchoredActionBar.UpdateAsyncSafetyState(AIsSafe: Boolean;
@@ -403,7 +427,11 @@ begin
   SimulatePointerMove(X, Y, GetTickCount64);
   Hit := HitTestId(X, Y);
   if Hit <> 0 then Cursor := crHandPoint else Cursor := crDefault;
-  if Hit <> FHoverId then begin FHoverId := Hit; Invalidate; end;
+  if Hit <> FHoverId then
+  begin
+    FHoverId := Hit;
+    Invalidate;
+  end;
 end;
 
 procedure THbIcsAnchoredActionBar.MouseDown(Button: TMouseButton;
@@ -546,7 +574,7 @@ begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csOpaque];
   DoubleBuffered := True;
-  FHeaderDip := 34.0;
+  FHeaderDip := 44.0;
   FRowDip := 28.0;
   FTweakDip := 30.0;
   FCapsuleDip := 30.0;
@@ -656,7 +684,11 @@ begin
   begin
     CalcTweakRects(I, MinusR, PlusR);
     if PtInRect(MinusR, Pt) then Exit(100 + I * 2);
-    if PtInRect(PlusR, Pt) then begin AIsPlus := True; Exit(100 + I * 2 + 1); end;
+    if PtInRect(PlusR, Pt) then
+    begin
+      AIsPlus := True;
+      Exit(100 + I * 2 + 1);
+    end;
   end;
   if CalcCapsuleRects(StretchR, UndoR) then
   begin
@@ -726,7 +758,12 @@ end;
 procedure THbIcsMultiScenarioPreviewBox.CMMouseLeave(var Message: TMessage);
 begin
   inherited;
-  if FHoverHit <> 0 then begin FHoverHit := 0; Cursor := crDefault; Invalidate; end;
+  if FHoverHit <> 0 then
+  begin
+    FHoverHit := 0;
+    Cursor := crDefault;
+    Invalidate;
+  end;
 end;
 
 procedure THbIcsMultiScenarioPreviewBox.MouseMove(Shift: TShiftState; X, Y: Integer);
@@ -737,7 +774,11 @@ begin
   inherited;
   Hit := HitTestHandle(X, Y, IsPlus);
   if Hit <> 0 then Cursor := crHandPoint else Cursor := crDefault;
-  if Hit <> FHoverHit then begin FHoverHit := Hit; Invalidate; end;
+  if Hit <> FHoverHit then
+  begin
+    FHoverHit := Hit;
+    Invalidate;
+  end;
 end;
 
 procedure THbIcsMultiScenarioPreviewBox.MouseDown(Button: TMouseButton;
@@ -818,6 +859,7 @@ var
   RowText: string;
   RowColor: TAlphaColor;
   RowR, MinusR, PlusR, StretchR, UndoR: TRect;
+  WrapFmt: TGPStringFormat;
 begin
   Tokens := GetTokens;
   G := TGPGraphics.Create(Canvas.Handle);
@@ -839,10 +881,18 @@ begin
     PadDip := ScaleDIP(FPadDip);
     LineR := MakeRect(PadDip, PadDip, Single(Width) - PadDip * 2.0, ScaleDIP(FHeaderDip - 4.0));
     RowText := MandatoryHeadlineText;
-    if RowText = '' then RowText := '多情境预演 · 零副作用（不影响正式数据）';
-    G.DrawString(PWideChar(RowText), Length(RowText), FontBold, LineR,
-      THbGdiPlusScratchpad.StringFormatNear,
-      THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(Tokens.Ink)));
+    if RowText = '' then
+      RowText := '多情境预演 · 零副作用（不影响正式数据）';
+    WrapFmt := TGPStringFormat.Create;
+    try
+      WrapFmt.SetAlignment(StringAlignmentNear);
+      WrapFmt.SetLineAlignment(StringAlignmentNear);
+      G.DrawString(PWideChar(RowText), Length(RowText), FontBold, LineR,
+        WrapFmt,
+        THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(Tokens.Ink)));
+    finally
+      WrapFmt.Free;
+    end;
 
     YDip := FPadDip + FHeaderDip;
     for I := 0 to High(FModel.Scenarios) do
@@ -946,7 +996,8 @@ begin
         AList.Add(TIcsPlaceboFinding.Create(ControlDisplayName(C), C.ClassName,
           'THbButton has no OnClick handler'));
     end
-    else if (C is TCustomButton) and (not Assigned(TControlOnClickAccess(C).OnClick)) then
+    else if (C is TCustomButton) and (TCustomButton(C).ModalResult = mrNone) and
+            (not Assigned(TControlOnClickAccess(C).OnClick)) then
       AList.Add(TIcsPlaceboFinding.Create(ControlDisplayName(C), C.ClassName,
         'Button has no OnClick handler'));
 

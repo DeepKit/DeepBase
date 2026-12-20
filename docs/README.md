@@ -79,7 +79,6 @@
 - [50 ThirdParty 扩展开发指南](./50.extend.ThirdParty扩展开发指南-thirdparty-extension.md)
 - [51 Governance 治理扩展](./51.extend.Governance治理扩展-governance-integration.md)
 - [52 BrowserAutomation 接入指南](./52.extend.BrowserAutomation接入指南.md)
-- [53 IntentClarification 接入指南](./53.extend.IntentClarification接入指南.md)
 - [54 Governance 代码注册示例](./54.extend.Governance代码注册示例-governance-setup-via-code.md)
 - [54a 插件开发与单 EXE 适配指南](./54a.extend.插件开发与单EXE适配指南-plugin-guide.md)
 
