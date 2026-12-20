@@ -65,6 +65,7 @@ type
     FLastError: string;
     FTargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
     function CheckUipi(out AErr: string): Boolean;
+    function CheckTargetReadyForKeyInput(out AErr: string): TWin32InputOutcome;
     function WaitHoverSlices(AHoverSettleMs: Cardinal;
       const AAbortCheck: TFunc<Boolean>): Boolean;
     {$IFDEF MSWINDOWS}
@@ -109,6 +110,7 @@ implementation
 const
   HOVER_SLICE_MS = 25;
   MOUSEEVENTF_VIRTUALDESK_LOCAL = $4000;
+  MAX_UNICODE_INPUT_CHARS = 32768;
 
 function NormalizeVirtualDesktopPoint(const AScreenPt: TPoint;
   const AVirtualBounds: TRect; out ANormX, ANormY: Integer): Boolean;
@@ -147,12 +149,38 @@ begin
   AError := '';
   if AText = '' then
     Exit(True);
-  for I := 1 to Length(AText) do
-    if AText[I] = #0 then
+  if Length(AText) > MAX_UNICODE_INPUT_CHARS then
+  begin
+    AError := 'TEXT_LENGTH_LIMIT_EXCEEDED';
+    Exit(False);
+  end;
+  I := 1;
+  while I <= Length(AText) do
+  begin
+    LCode := Word(AText[I]);
+    if LCode = 0 then
     begin
       AError := 'NUL_CHAR_REJECTED';
       Exit(False);
     end;
+    if (LCode >= $D800) and (LCode <= $DBFF) then
+    begin
+      if (I = Length(AText)) or
+         (Word(AText[I + 1]) < $DC00) or (Word(AText[I + 1]) > $DFFF) then
+      begin
+        AError := 'LONE_SURROGATE_REJECTED';
+        Exit(False);
+      end;
+      Inc(I, 2);
+      Continue;
+    end;
+    if (LCode >= $DC00) and (LCode <= $DFFF) then
+    begin
+      AError := 'LONE_SURROGATE_REJECTED';
+      Exit(False);
+    end;
+    Inc(I);
+  end;
   SetLength(AInputs, Length(AText) * 2);
   LPos := 0;
   for I := 1 to Length(AText) do
@@ -315,6 +343,38 @@ begin
   Result := True;
 end;
 
+function TWin32InputDriver.CheckTargetReadyForKeyInput(
+  out AErr: string): TWin32InputOutcome;
+var
+  LState: TWin32FocusState;
+begin
+  AErr := '';
+  if FTargetHwnd = 0 then
+    Exit(wioOk);
+  LState := FFocusGuard.ProbeWindow(FTargetHwnd);
+  if LState.UipiBlocked then
+  begin
+    AErr := 'UIPI_BLOCKED';
+    Exit(wioUipiBlocked);
+  end;
+  if not LState.IsValidWindow then
+  begin
+    AErr := 'INVALID_WINDOW_HANDLE';
+    Exit(wioAborted);
+  end;
+  if LState.IsHung then
+  begin
+    AErr := 'TARGET_WINDOW_HUNG';
+    Exit(wioAborted);
+  end;
+  if not LState.IsForegroundOrChild then
+  begin
+    AErr := 'TARGET_NOT_FOREGROUND';
+    Exit(wioAborted);
+  end;
+  Result := wioOk;
+end;
+
 function TWin32InputDriver.WaitHoverSlices(AHoverSettleMs: Cardinal;
   const AAbortCheck: TFunc<Boolean>): Boolean;
 var
@@ -419,8 +479,9 @@ end;
 function TWin32InputDriver.HoverMove(const AScreenPt: TPoint): TWin32InputOutcome;
 begin
   FLastError := '';
-  if not CheckUipi(FLastError) then
-    Exit(wioUipiBlocked);
+  Result := CheckTargetReadyForKeyInput(FLastError);
+  if Result <> wioOk then
+    Exit;
   {$IFDEF MSWINDOWS}
   Result := SendAbsoluteMove(AScreenPt, FLastError);
   {$ELSE}
@@ -456,7 +517,14 @@ begin
     Exit;
   Result := SendOneMouseFlag(MOUSEEVENTF_LEFTUP, FLastError);
   if Result <> wioOk then
+  begin
+    var LRetryErr: string := '';
+    if SendOneMouseFlag(MOUSEEVENTF_LEFTUP, LRetryErr) = wioOk then
+      FLastError := FLastError + ' [compensating_leftup=ok]'
+    else
+      FLastError := FLastError + ' [compensating_leftup=failed: ' + LRetryErr + ']';
     Exit;
+  end;
   Result := wioOk;
   {$ELSE}
   FLastError := 'WIN32_ONLY';
@@ -474,8 +542,9 @@ var
 {$ENDIF}
 begin
   FLastError := '';
-  if not CheckUipi(FLastError) then
-    Exit(wioUipiBlocked);
+  Result := CheckTargetReadyForKeyInput(FLastError);
+  if Result <> wioOk then
+    Exit;
   if AText = '' then
     Exit(wioOk);
   {$IFDEF MSWINDOWS}
@@ -512,8 +581,9 @@ var
 {$ENDIF}
 begin
   FLastError := '';
-  if not CheckUipi(FLastError) then
-    Exit(wioUipiBlocked);
+  Result := CheckTargetReadyForKeyInput(FLastError);
+  if Result <> wioOk then
+    Exit;
   {$IFDEF MSWINDOWS}
   LSnap := Default(TWin32ImeSnapshot);
   if FTargetHwnd <> 0 then
@@ -538,8 +608,9 @@ var
   LDelayMs: Cardinal;
 begin
   FLastError := '';
-  if not CheckUipi(FLastError) then
-    Exit(wioUipiBlocked);
+  Result := CheckTargetReadyForKeyInput(FLastError);
+  if Result <> wioOk then
+    Exit;
   LGuard := AGuard;
   if LGuard = nil then
   begin
@@ -586,8 +657,11 @@ begin
       LGuard.Restore;
     except
       on E: Exception do
-        if FLastError = '' then
-          FLastError := 'CLIPBOARD_RESTORE_FAILED: ' + E.Message;
+      begin
+        FLastError := 'CLIPBOARD_RESTORE_FAILED: ' + E.Message;
+        if Result = wioOk then
+          Result := wioClipboardFailed;
+      end;
     end;
     if LSnap.Captured then
       FImeGuard.Restore(LSnap);

@@ -86,6 +86,8 @@ type
     [Test]
     procedure Test_Engine_ReconcileUncertainCommit_EnforcesEsHuman;
     [Test]
+    procedure Test_Win32SystemBackends_VmSmoke_OwnIntegrityBoundsAndFactory;
+    [Test]
     procedure Test_W4BBoundary_NoFormsFmxLlmOrBrowserInW4BUnits;
   end;
 
@@ -121,12 +123,15 @@ type
     Dispatched: TList<TInput>;
     FailDispatch: Boolean;
     FailLastError: Cardinal;
+    FailOnDispatchCall: Integer;
+    DispatchCallCount: Integer;
     constructor Create;
     destructor Destroy; override;
     function GetVirtualDesktopBounds: TRect;
     function DispatchInputs(const AInputs: TArray<TInput>;
       out ASentCount: Cardinal; out ALastError: Cardinal): Boolean;
     function MouseDownCount: Integer;
+    function MouseUpCount: Integer;
     function TotalDispatchCount: Integer;
   end;
 
@@ -137,6 +142,7 @@ type
     SetCalls: Integer;
     RestoreCalls: Integer;
     RaiseOnSet: Boolean;
+    RaiseOnRestore: Boolean;
     constructor Create(ASaved: Boolean);
     procedure Save;
     procedure SetContent(const Text: string);
@@ -233,7 +239,8 @@ function TFakeInputSink.DispatchInputs(const AInputs: TArray<TInput>;
 var
   LItem: TInput;
 begin
-  if FailDispatch then
+  Inc(DispatchCallCount);
+  if FailDispatch or ((FailOnDispatchCall > 0) and (DispatchCallCount = FailOnDispatchCall)) then
   begin
     ASentCount := 0;
     ALastError := FailLastError;
@@ -253,6 +260,16 @@ begin
   Result := 0;
   for LItem in Dispatched do
     if (LItem.Itype = INPUT_MOUSE) and ((LItem.mi.dwFlags and MOUSEEVENTF_LEFTDOWN) <> 0) then
+      Inc(Result);
+end;
+
+function TFakeInputSink.MouseUpCount: Integer;
+var
+  LItem: TInput;
+begin
+  Result := 0;
+  for LItem in Dispatched do
+    if (LItem.Itype = INPUT_MOUSE) and ((LItem.mi.dwFlags and MOUSEEVENTF_LEFTUP) <> 0) then
       Inc(Result);
 end;
 
@@ -294,6 +311,8 @@ end;
 procedure TFakeClipboardGuard.Restore;
 begin
   Inc(RestoreCalls);
+  if RaiseOnRestore then
+    raise Exception.Create('clipboard_restore_busy');
 end;
 
 function TFakeClipboardGuard.GetOriginalContent: string;
@@ -373,6 +392,11 @@ begin
   Assert.IsTrue(TWin32FocusGuard.IsHigherIntegrity(wilHigh, wilMedium));
   Assert.IsFalse(TWin32FocusGuard.IsHigherIntegrity(wilMedium, wilHigh));
   Assert.IsFalse(TWin32FocusGuard.IsHigherIntegrity(wilUnknown, wilLow));
+  Assert.IsTrue(TWin32FocusGuard.IsForeignTargetBlocked(100, 200, wilMedium, wilUnknown, False));
+  Assert.IsFalse(TWin32FocusGuard.IsForeignTargetBlocked(100, 100, wilMedium, wilUnknown, False));
+  Assert.IsTrue(TWin32FocusGuard.IsForeignTargetBlocked(100, 100, wilMedium, wilMedium, True));
+  Assert.IsTrue(TWin32FocusGuard.IsForeignTargetBlocked(100, 200, wilMedium, wilHigh, False));
+  Assert.IsFalse(TWin32FocusGuard.IsForeignTargetBlocked(100, 200, wilMedium, wilMedium, False));
 end;
 
 procedure TTestDesktopW4BKernel.Test_Focus_UipiAndHung_FailClosed_ZeroActivation;
@@ -502,6 +526,13 @@ begin
 
   Assert.IsFalse(BuildUnicodeKeyInputs('bad' + #0 + 'str', LInputs, LErr));
   Assert.AreEqual('NUL_CHAR_REJECTED', LErr);
+
+  Assert.IsFalse(BuildUnicodeKeyInputs(#$D83D, LInputs, LErr));
+  Assert.AreEqual('LONE_SURROGATE_REJECTED', LErr);
+  Assert.IsFalse(BuildUnicodeKeyInputs(#$D83D + 'A', LInputs, LErr));
+  Assert.AreEqual('LONE_SURROGATE_REJECTED', LErr);
+  Assert.IsFalse(BuildUnicodeKeyInputs(#$DE00, LInputs, LErr));
+  Assert.AreEqual('LONE_SURROGATE_REJECTED', LErr);
 end;
 
 procedure TTestDesktopW4BKernel.Test_Input_BuildShortcutInputs_DedupeAndReverseRelease;
@@ -570,6 +601,18 @@ begin
     Assert.AreEqual(Ord(wioOk), Ord(LDriver.MoveAndLeftClick(
       Point(-100, 200), 0, nil)));
     Assert.AreEqual(1, LSink.MouseDownCount);
+    Assert.AreEqual(1, LSink.MouseUpCount);
+
+    // LEFTUP failure triggers one best-effort compensating LEFTUP release.
+    LSink.Dispatched.Clear;
+    LSink.DispatchCallCount := 0;
+    LSink.FailOnDispatchCall := 3;
+    Assert.AreEqual(Ord(wioDispatchFailed), Ord(LDriver.MoveAndLeftClick(
+      Point(-100, 200), 0, nil)));
+    Assert.AreEqual(1, LSink.MouseDownCount);
+    Assert.AreEqual(1, LSink.MouseUpCount);
+    Assert.IsTrue(Pos('compensating_leftup=ok', LDriver.LastError) > 0, LDriver.LastError);
+    LSink.FailOnDispatchCall := 0;
   finally
     LDriver.Free;
     LFocus.Free;
@@ -593,6 +636,17 @@ begin
   LDriver := TWin32InputDriver.Create(LSink, LFocus, LIme, nil);
   try
     LDriver.BindTargetWindow(HWND(111));
+    LFocusBack.State.IsValidWindow := True;
+    LFocusBack.State.IsForegroundOrChild := False;
+    Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('no-fg')));
+    Assert.AreEqual(0, LSink.TotalDispatchCount);
+
+    LFocusBack.State.IsForegroundOrChild := True;
+    LFocusBack.State.IsHung := True;
+    Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('hung')));
+    Assert.AreEqual(0, LSink.TotalDispatchCount);
+
+    LFocusBack.State.IsHung := False;
     LImeBack.Snap.Captured := True;
     LImeBack.Snap.ImeWnd := HWND(222);
     LImeBack.Snap.WasOpen := True;
@@ -615,6 +669,8 @@ end;
 procedure TTestDesktopW4BKernel.Test_Input_PasteWithGuard_SavesSetsPastesAndRestores;
 var
   LSink: TFakeInputSink;
+  LFocusBack: TFakeFocusBackend;
+  LFocus: TWin32FocusGuard;
   LImeBack: TFakeImeBackend;
   LIme: IWin32ImeGuard;
   LClip: TFakeClipboardGuard;
@@ -622,11 +678,15 @@ var
   LDriver: TWin32InputDriver;
 begin
   LSink := TFakeInputSink.Create;
+  LFocusBack := TFakeFocusBackend.Create;
+  LFocusBack.State.IsValidWindow := True;
+  LFocusBack.State.IsForegroundOrChild := True;
+  LFocus := TWin32FocusGuard.Create(LFocusBack);
   LImeBack := TFakeImeBackend.Create;
   LIme := TWin32ImeGuard.Create(LImeBack, 50);
   LClip := TFakeClipboardGuard.Create(True);
   LClipIntf := LClip;
-  LDriver := TWin32InputDriver.Create(LSink, nil, LIme,
+  LDriver := TWin32InputDriver.Create(LSink, LFocus, LIme,
     function: IClipboardGuard begin Result := LClipIntf; end);
   try
     LDriver.BindTargetWindow(HWND(111));
@@ -645,16 +705,24 @@ begin
     Assert.IsFalse(LImeBack.OpenCalls[0]);
     Assert.IsTrue(LImeBack.OpenCalls[1]);
 
+    // Clipboard restore failure must downgrade wioOk -> wioClipboardFailed.
+    LClip.RaiseOnRestore := True;
+    Assert.AreEqual(Ord(wioClipboardFailed), Ord(LDriver.PasteWithGuard('secret-2', nil, 0)));
+    Assert.IsTrue(Pos('CLIPBOARD_RESTORE_FAILED', LDriver.LastError) > 0, LDriver.LastError);
+    Assert.AreEqual(2, LClip.RestoreCalls);
+    LClip.RaiseOnRestore := False;
+
     LSink.FailDispatch := True;
     LSink.FailLastError := ERROR_INVALID_PARAMETER;
     Assert.AreEqual(Ord(wioDispatchFailed), Ord(LDriver.PasteWithGuard('retry-text', nil, 0)));
-    Assert.AreEqual(2, LClip.RestoreCalls);
+    Assert.AreEqual(3, LClip.RestoreCalls);
 
     LSink.FailLastError := ERROR_ACCESS_DENIED;
     Assert.AreEqual(Ord(wioUipiBlocked), Ord(LDriver.PasteWithGuard('uipi-text', nil, 0)));
-    Assert.AreEqual(3, LClip.RestoreCalls);
+    Assert.AreEqual(4, LClip.RestoreCalls);
   finally
     LDriver.Free;
+    LFocus.Free;
   end;
 end;
 
@@ -848,8 +916,14 @@ var
   LEngine: TGuiActionEngine;
   LRes: TGuiActionResult;
   LHuman: TEhaiInteractionAction;
+  LHumanDrift: TEhaiInteractionAction;
+  LNoTs: TEhaiInteractionAction;
+  LInform: TEhaiInteractionAction;
+  LWrongAct: TEhaiInteractionAction;
   LAi: TEhaiInteractionAction;
-  LCtx: TEhaiContextBinding;
+  LFrameOk: TIcsPreviewEnvFrame;
+  LFrameDrift: TIcsPreviewEnvFrame;
+  LUtc: TEhaiUtc;
   LConfirmCount: Integer;
 begin
   LStore := NewTestStore(LDir);
@@ -860,27 +934,65 @@ begin
     LLoc := TFakeLocator.Create(glkUia);
     LEngine := TGuiActionEngine.Create(LStore, LDev);
     LConfirmCount := 0;
+    LUtc := TEhaiUtc.CaptureSystemUtcNow;
     try
       LEngine.SetLiveWindowGateEnabled(False);
       LEngine.SetEnvProvider(LEnv.Provider);
       LEngine.RegisterLocator(glkUia, LLoc);
-      LCtx := TEhaiContextBinding.Create('desktop', 'd1', 'prof.w4b.dest',
-        'btn-wipe', 'da001-host.exe', 'desktop.w4b');
-      LAi := TEhaiInteractionAction.CreateCandidate(1, 'ai', eipJudge, LCtx, 0, esAI);
-      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'operator', eipJudge, LCtx, 0, esHuman);
+      Assert.IsTrue(LEngine.BuildPreviewFrame(
+        MakeRequest('d-ok', 'prof.w4b.dest', 'btn-wipe'), LFrameOk, LRes), LRes.Message);
+      Assert.IsTrue(LEngine.BuildPreviewFrame(
+        MakeRequest('d-drift', 'prof.w4b.dest', 'btn-wipe'), LFrameDrift, LRes), LRes.Message);
+      LAi := TEhaiInteractionAction.CreateCandidate(
+        1, 'ai', eipAuthorize, LFrameOk.ContextBinding, 0, esAI).WithTimestampUtc(LUtc);
+      LInform := TEhaiInteractionAction.CreateCandidate(
+        1, 'operator', eipInform, LFrameOk.ContextBinding, 0, esHuman).WithTimestampUtc(LUtc);
+      LNoTs := TEhaiInteractionAction.CreateCandidate(
+        1, 'operator', eipAuthorize, LFrameOk.ContextBinding, 0, esHuman);
+      LWrongAct := TEhaiInteractionAction.CreateCandidate(
+        1, 'operator', eipAuthorize,
+        TEhaiContextBinding.CreateVersioned('desktop', 'd-other', 'prof.w4b.dest',
+          'btn-wipe', LEnv.Fingerprint.ProcessExeName, 'desktop.w4b',
+          LFrameOk.ContextBinding.InputRevision, LFrameOk.ContextBinding.SessionGen),
+        0, esHuman).WithTimestampUtc(LUtc);
+      LHuman := TEhaiInteractionAction.CreateCandidate(
+        1, 'operator', eipAuthorize, LFrameOk.ContextBinding, 0, esHuman).WithTimestampUtc(LUtc);
+      LHumanDrift := TEhaiInteractionAction.CreateCandidate(
+        1, 'operator', eipAuthorize, LFrameDrift.ContextBinding, 0, esHuman).WithTimestampUtc(LUtc);
 
       // Generic ExecuteAction still refuses destructive controls.
       LRes := LEngine.ExecuteAction(MakeRequest('d-gen', 'prof.w4b.dest', 'btn-wipe'));
       Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
       Assert.AreEqual(0, LDev.ClickCount);
 
-      // esAI rejected.
-      LRes := LEngine.ExecuteDestructive(MakeRequest('d-ai', 'prof.w4b.dest', 'btn-wipe'), LAi);
+      // Zero-initialized Default(...) action MUST fail closed (ordinal-0 bypass regression).
+      LRes := LEngine.ExecuteDestructive(
+        MakeRequest('d-ok', 'prof.w4b.dest', 'btn-wipe'), Default(TEhaiInteractionAction));
       Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
       Assert.AreEqual(0, LDev.ClickCount);
 
+      // esAI, non-committing eipInform, missing timestamp, and wrong action context all rejected.
+      LRes := LEngine.ExecuteDestructive(MakeRequest('d-ok', 'prof.w4b.dest', 'btn-wipe'), LAi);
+      Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
+      LRes := LEngine.ExecuteDestructive(MakeRequest('d-ok', 'prof.w4b.dest', 'btn-wipe'), LInform);
+      Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
+      LRes := LEngine.ExecuteDestructive(MakeRequest('d-ok', 'prof.w4b.dest', 'btn-wipe'), LNoTs);
+      Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
+      LRes := LEngine.ExecuteDestructive(MakeRequest('d-ok', 'prof.w4b.dest', 'btn-wipe'), LWrongAct);
+      Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount);
+
+      // Stale EnvHash inside human action context fails EhaiCheckContextDrift.
+      LEnv.Fingerprint.Title := 'window-changed-before-call';
+      LRes := LEngine.ExecuteDestructive(MakeRequest('d-ok', 'prof.w4b.dest', 'btn-wipe'), LHuman);
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual(0, LDev.ClickCount);
+      LEnv.Free;
+      LEnv := TTestEnv.Create;
+      LEngine.SetEnvProvider(LEnv.Provider);
+
       // Missing callback rejected.
-      LRes := LEngine.ExecuteDestructive(MakeRequest('d-nocb', 'prof.w4b.dest', 'btn-wipe'), LHuman);
+      LRes := LEngine.ExecuteDestructive(MakeRequest('d-ok', 'prof.w4b.dest', 'btn-wipe'), LHuman);
       Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
       Assert.AreEqual(0, LDev.ClickCount);
 
@@ -891,11 +1003,14 @@ begin
           LEnv.Fingerprint.Title := 'window-changed-mid-confirm';
           Result := True;
         end);
-      LRes := LEngine.ExecuteDestructive(MakeRequest('d-drift', 'prof.w4b.dest', 'btn-wipe'), LHuman);
+      LRes := LEngine.ExecuteDestructive(MakeRequest('d-drift', 'prof.w4b.dest', 'btn-wipe'), LHumanDrift);
       Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict), LRes.Message);
       Assert.AreEqual(0, LDev.ClickCount);
 
-      // With callback approving + matching env -> commits cleanly.
+      // Restore initial env and commit cleanly.
+      LEnv.Free;
+      LEnv := TTestEnv.Create;
+      LEngine.SetEnvProvider(LEnv.Provider);
       LEngine.SetDestructiveConfirmCallback(
         function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
         begin
@@ -930,7 +1045,10 @@ var
   LDev: TFakeDevice;
   LEngine: TGuiActionEngine;
   LCtx: TEhaiContextBinding;
+  LWrongCtx: TEhaiContextBinding;
+  LUtc: TEhaiUtc;
   LHuman: TEhaiInteractionAction;
+  LWrongAct: TEhaiInteractionAction;
   LAi: TEhaiInteractionAction;
   LRegen: TEhaiInteractionAction;
   LErr: string;
@@ -943,18 +1061,28 @@ begin
 
     LDev := TFakeDevice.Create;
     LEngine := TGuiActionEngine.Create(LStore, LDev);
+    LUtc := TEhaiUtc.CaptureSystemUtcNow;
     try
-      LCtx := TEhaiContextBinding.Create('desktop', 'r1', 'prof.w4b.rec',
-        'btn-pay', 'da001-host.exe', 'desktop.w4b');
-      LAi := TEhaiInteractionAction.CreateCandidate(1, 'ai', eipJudge, LCtx, 0, esAI);
-      LRegen := TEhaiInteractionAction.CreateRegenerate(eipJudge, LCtx, 0, esHuman);
-      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'operator', eipJudge, LCtx, 0, esHuman);
+      LCtx := TEhaiContextBinding.CreateVersioned('desktop', 'act-u1', 'prof.w4b.rec',
+        'btn-pay', 'da001-host.exe', 'desktop.w4b', 'env-h', 1);
+      LWrongCtx := TEhaiContextBinding.CreateVersioned('desktop', 'act-other', 'prof.w4b.rec',
+        'btn-pay', 'da001-host.exe', 'desktop.w4b', 'env-h', 1);
+      LAi := TEhaiInteractionAction.CreateCandidate(1, 'ai', eipJudge, LCtx, 0, esAI).WithTimestampUtc(LUtc);
+      LRegen := TEhaiInteractionAction.CreateRegenerate(eipJudge, LCtx, 0, esHuman).WithTimestampUtc(LUtc);
+      LWrongAct := TEhaiInteractionAction.CreateCandidate(1, 'operator', eipJudge, LWrongCtx, 0, esHuman).WithTimestampUtc(LUtc);
+      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'operator', eipJudge, LCtx, 0, esHuman).WithTimestampUtc(LUtc);
+
+      Assert.IsFalse(LEngine.ReconcileUncertainCommit('act-u1', Default(TEhaiInteractionAction), True, 'checked', LErr));
+      Assert.AreEqual('COMMITTING_PROFILE_REQUIRED', LErr);
 
       Assert.IsFalse(LEngine.ReconcileUncertainCommit('act-u1', LAi, True, 'checked', LErr));
       Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);
 
       Assert.IsFalse(LEngine.ReconcileUncertainCommit('act-u1', LRegen, True, 'checked', LErr));
       Assert.AreEqual('EXPLICIT_HUMAN_CHOOSE_REQUIRED', LErr);
+
+      Assert.IsFalse(LEngine.ReconcileUncertainCommit('act-u1', LWrongAct, True, 'checked', LErr));
+      Assert.AreEqual('ACTION_CONTEXT_MISMATCH', LErr);
 
       Assert.IsFalse(LEngine.ReconcileUncertainCommit('act-u1', LHuman, True, '', LErr));
       Assert.AreEqual('EVIDENCE_NOTE_REQUIRED', LErr);
@@ -965,6 +1093,49 @@ begin
     finally
       LEngine.Free;
     end;
+  finally
+    LStore.Free;
+    if TDirectory.Exists(LDir) then
+      TDirectory.Delete(LDir, True);
+  end;
+end;
+
+procedure TTestDesktopW4BKernel.Test_Win32SystemBackends_VmSmoke_OwnIntegrityBoundsAndFactory;
+var
+  LFocusBack: IWin32FocusBackend;
+  LFocusState: TWin32FocusState;
+  LSink: IWin32InputSink;
+  LBounds: TRect;
+  LNormX, LNormY: Integer;
+  LImeBack: IWin32ImeBackend;
+  LImeSnap: TWin32ImeSnapshot;
+  LDir: string;
+  LStore: TGuiProfileStore;
+  LEngine: TGuiActionEngine;
+begin
+  LFocusBack := TWin32SystemFocusBackend.Create;
+  LFocusState := LFocusBack.ProbeWindow(GetDesktopWindow);
+  Assert.IsTrue(LFocusState.IsValidWindow);
+  Assert.IsTrue(LFocusState.CallerIntegrity <> wilUnknown);
+
+  LSink := TWin32SendInputSink.Create;
+  LBounds := LSink.GetVirtualDesktopBounds;
+  Assert.IsTrue((LBounds.Right - LBounds.Left) > 0);
+  Assert.IsTrue((LBounds.Bottom - LBounds.Top) > 0);
+  Assert.IsTrue(NormalizeVirtualDesktopPoint(
+    Point((LBounds.Left + LBounds.Right) div 2, (LBounds.Top + LBounds.Bottom) div 2),
+    LBounds, LNormX, LNormY));
+  Assert.IsTrue((LNormX >= 0) and (LNormX <= 65535));
+  Assert.IsTrue((LNormY >= 0) and (LNormY <= 65535));
+
+  LImeBack := TWin32SystemImeBackend.Create;
+  LImeSnap := LImeBack.ProbeSnapshot(0, 50);
+  Assert.IsFalse(LImeSnap.Captured);
+
+  LStore := NewTestStore(LDir);
+  try
+    LEngine := TGuiActionEngine.CreateWithWin32Platform(LStore);
+    LEngine.Free;
   finally
     LStore.Free;
     if TDirectory.Exists(LDir) then

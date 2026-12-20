@@ -58,7 +58,8 @@ type
   TWin32SystemFocusBackend = class(TInterfacedObject, IWin32FocusBackend)
   private
     {$IFDEF MSWINDOWS}
-    function ReadIntegrityLevel(AProcessHandle: THandle): TWin32IntegrityLevel;
+    function ReadIntegrityLevel(AProcessHandle: THandle;
+      out AAccessDenied: Boolean): TWin32IntegrityLevel;
     function ReadProcessIntegrityByPid(APid: Cardinal;
       out AAccessDenied: Boolean): TWin32IntegrityLevel;
     {$ENDIF}
@@ -78,6 +79,9 @@ type
     function TryEnsureForeground(ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
       ATimeoutMs: Integer; out AState: TWin32FocusState; out AError: string): Boolean;
     class function IsHigherIntegrity(ACandidate, ABaseline: TWin32IntegrityLevel): Boolean; static;
+    class function IsForeignTargetBlocked(ACallerPid, ATargetPid: Cardinal;
+      ACallerIntegrity, ATargetIntegrity: TWin32IntegrityLevel;
+      AAccessDenied: Boolean): Boolean; static;
     class function IntegrityLevelFromRid(ARid: Cardinal): TWin32IntegrityLevel; static;
   end;
 
@@ -107,7 +111,7 @@ function IsHungAppWindow(hWnd: HWND): BOOL; stdcall;
 
 {$IFDEF MSWINDOWS}
 function TWin32SystemFocusBackend.ReadIntegrityLevel(
-  AProcessHandle: THandle): TWin32IntegrityLevel;
+  AProcessHandle: THandle; out AAccessDenied: Boolean): TWin32IntegrityLevel;
 var
   LToken: THandle;
   LNeed: DWORD;
@@ -116,20 +120,33 @@ var
   LCountPtr: PUCHAR;
   LRidPtr: PDWORD;
 begin
+  AAccessDenied := False;
   Result := wilUnknown;
   if AProcessHandle = 0 then
     Exit;
   LToken := 0;
   if not OpenProcessToken(AProcessHandle, TOKEN_QUERY, LToken) then
+  begin
+    if GetLastError = ERROR_ACCESS_DENIED then
+      AAccessDenied := True;
     Exit;
+  end;
   try
     LNeed := 0;
     GetTokenInformation(LToken, TokenIntegrityLevel, nil, 0, LNeed);
     if LNeed = 0 then
+    begin
+      if GetLastError = ERROR_ACCESS_DENIED then
+        AAccessDenied := True;
       Exit;
+    end;
     SetLength(LBuf, LNeed);
     if not GetTokenInformation(LToken, TokenIntegrityLevel, @LBuf[0], LNeed, LNeed) then
+    begin
+      if GetLastError = ERROR_ACCESS_DENIED then
+        AAccessDenied := True;
       Exit;
+    end;
     LLabel := PTokenMandatoryLabelRec(@LBuf[0]);
     if (LLabel = nil) or (LLabel^.SidAndAttrs.Sid = nil) then
       Exit;
@@ -162,7 +179,7 @@ begin
     Exit;
   end;
   try
-    Result := ReadIntegrityLevel(LProc);
+    Result := ReadIntegrityLevel(LProc, AAccessDenied);
   finally
     CloseHandle(LProc);
   end;
@@ -173,6 +190,7 @@ function TWin32SystemFocusBackend.ProbeWindow(
   ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): TWin32FocusState;
 {$IFDEF MSWINDOWS}
 var
+  LCallerDenied: Boolean;
   LTargetDenied: Boolean;
   LDpi: Cardinal;
 {$ENDIF}
@@ -189,21 +207,20 @@ begin
   Result.IsHung := IsHungAppWindow(ATargetHwnd);
   Result.ForegroundHwnd := GetForegroundWindow;
   if Result.ForegroundHwnd <> 0 then
+    // GetForegroundWindow returns the top-level window; check whether Target is it or its descendant.
     Result.IsForegroundOrChild :=
       (Result.ForegroundHwnd = ATargetHwnd) or
-      IsChild(ATargetHwnd, Result.ForegroundHwnd);
+      IsChild(Result.ForegroundHwnd, ATargetHwnd);
   GetWindowThreadProcessId(ATargetHwnd, @Result.TargetPid);
   if Result.ForegroundHwnd <> 0 then
     GetWindowThreadProcessId(Result.ForegroundHwnd, @Result.ForegroundPid);
-  Result.CallerIntegrity := ReadIntegrityLevel(GetCurrentProcess);
+  LCallerDenied := False;
+  Result.CallerIntegrity := ReadIntegrityLevel(GetCurrentProcess, LCallerDenied);
   LTargetDenied := False;
   Result.TargetIntegrity := ReadProcessIntegrityByPid(Result.TargetPid, LTargetDenied);
-  if LTargetDenied then
-    Result.UipiBlocked := True
-  else if (Result.TargetIntegrity <> wilUnknown) and
-          (Result.CallerIntegrity <> wilUnknown) then
-    Result.UipiBlocked :=
-      TWin32FocusGuard.IsHigherIntegrity(Result.TargetIntegrity, Result.CallerIntegrity);
+  Result.UipiBlocked := TWin32FocusGuard.IsForeignTargetBlocked(
+    GetCurrentProcessId, Result.TargetPid,
+    Result.CallerIntegrity, Result.TargetIntegrity, LTargetDenied);
   LDpi := GetDpiForWindow(ATargetHwnd);
   if LDpi > 0 then
     Result.DpiScalePct := Integer((LDpi * 100) div 96);
@@ -250,7 +267,7 @@ begin
     BringWindowToTop(ATargetHwnd);
     SetForegroundWindow(ATargetHwnd);
     Result := (GetForegroundWindow = ATargetHwnd) or
-              IsChild(ATargetHwnd, GetForegroundWindow);
+              IsChild(GetForegroundWindow, ATargetHwnd);
     if not Result then
       AError := 'FOREGROUND_ACTIVATION_REJECTED';
   finally
@@ -302,6 +319,21 @@ begin
   if (ACandidate = wilUnknown) or (ABaseline = wilUnknown) then
     Exit(False);
   Result := Ord(ACandidate) > Ord(ABaseline);
+end;
+
+class function TWin32FocusGuard.IsForeignTargetBlocked(ACallerPid,
+  ATargetPid: Cardinal; ACallerIntegrity, ATargetIntegrity: TWin32IntegrityLevel;
+  AAccessDenied: Boolean): Boolean;
+begin
+  if AAccessDenied then
+    Exit(True);
+  // Fail closed when a foreign PID's integrity token cannot be inspected (e.g., SYSTEM/PPL).
+  if (ATargetPid <> 0) and (ATargetPid <> ACallerPid) and
+     (ATargetIntegrity = wilUnknown) then
+    Exit(True);
+  if (ATargetIntegrity <> wilUnknown) and (ACallerIntegrity <> wilUnknown) then
+    Exit(IsHigherIntegrity(ATargetIntegrity, ACallerIntegrity));
+  Result := False;
 end;
 
 function TWin32FocusGuard.ProbeWindow(

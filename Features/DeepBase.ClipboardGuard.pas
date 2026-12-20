@@ -280,20 +280,24 @@ end;
 procedure TClipboardGuard.Restore;
 begin
   if not FSaved then Exit;
-  if TryOpenClipboard then
+  if not TryOpenClipboard then
   begin
-    try
-      RestoreInternal;
-    finally
-      CloseClipboard;
-    end;
+    Sleep(50);
+    if not TryOpenClipboard then
+      raise EClipboardError.Create('Cannot open clipboard for Restore');
+  end;
+  try
+    RestoreInternal;
+  finally
+    CloseClipboard;
   end;
 end;
 
 procedure TClipboardGuard.RestoreInternal;
 begin
-  if Length(FOriginalFormats) = 0 then Exit;
+  // Always clear pasted content even when the original clipboard was empty.
   EmptyClipboard;
+  if Length(FOriginalFormats) = 0 then Exit;
   for var Fmt in FOriginalFormats do
   begin
     if not FOriginalData.ContainsKey(Fmt) then Continue;

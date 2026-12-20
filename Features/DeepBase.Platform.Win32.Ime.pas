@@ -124,7 +124,9 @@ begin
     end;
   end;
 
-  // ImmGetContext works reliably for same-thread windows only.
+  // Thread boundary: WM_IME_CONTROL (IMC_GETOPENSTATUS/IMC_SETOPENSTATUS) works
+  // cross-process, whereas ImmGetContext/ImmGetCompositionStringW only inspects
+  // active composition text for same-thread windows without attaching thread input.
   LTargetTid := GetWindowThreadProcessId(ATargetHwnd, nil);
   if LTargetTid = GetCurrentThreadId then
   begin

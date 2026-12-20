@@ -70,6 +70,8 @@ type
     [Test]
     procedure Test_WebView2Loader_CreateControllerWithProfile_FailsClosedOnMissingEnv10;
     [Test]
+    procedure Test_RealWebView2LoaderDll_DefaultOptions_CreateEnvironment_Succeeds;
+    [Test]
     procedure Test_CdpTransport_Session_SendCommandSyncAndFrameTree;
     [Test]
     procedure Test_CdpTransport_Session_EventDispatch_AndMalformedJsonNoLeak;
@@ -242,7 +244,8 @@ function MakeActionForPlan(const APlan: TBrowserControlledActionPlan;
   ASource: TEhaiSource): TEhaiInteractionAction;
 begin
   Result := TEhaiInteractionAction.CreateCandidate(
-    1, 'Confirm', eipJudge, APlan.PreviewFrame.ContextBinding, 0, ASource);
+    1, 'Confirm', eipJudge, APlan.PreviewFrame.ContextBinding, 0, ASource)
+    .WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
 end;
 
 function FastRecoveryConfig: TBrowserRecoveryConfig;
@@ -599,11 +602,32 @@ end;
 procedure TTestBrowserW6Kernel.Test_WebView2Options_ComRoundTrip_CoTaskMemStrings;
 var
   LRec: TWebView2EnvironmentOptionsRec;
+  LEmptyRec: TWebView2EnvironmentOptionsRec;
   LOpts: ICoreWebView2EnvironmentOptions;
+  LEmptyOpts: ICoreWebView2EnvironmentOptions;
   LPtr: PWideChar;
   LAllow: Integer;
 begin
   LRec := TWebView2EnvironmentOptionsRec.Default;
+  Assert.AreEqual(DEFAULT_WEBVIEW2_TARGET_COMPATIBLE_VERSION, LRec.TargetCompatibleBrowserVersion);
+
+  LEmptyRec := Default(TWebView2EnvironmentOptionsRec);
+  LEmptyOpts := TWebView2EnvironmentOptions.Create(LEmptyRec);
+  LPtr := PWideChar(1);
+  Assert.AreEqual(S_OK, LEmptyOpts.Get_AdditionalBrowserArguments(LPtr));
+  Assert.IsTrue(LPtr = nil, 'Empty AdditionalBrowserArguments must marshal as nil');
+  LPtr := PWideChar(1);
+  Assert.AreEqual(S_OK, LEmptyOpts.Get_Language(LPtr));
+  Assert.IsTrue(LPtr = nil, 'Empty Language must marshal as nil');
+  LPtr := nil;
+  Assert.AreEqual(S_OK, LEmptyOpts.Get_TargetCompatibleBrowserVersion(LPtr));
+  Assert.IsNotNull(LPtr, 'Empty TargetCompatibleBrowserVersion must normalize to baseline');
+  try
+    Assert.AreEqual(DEFAULT_WEBVIEW2_TARGET_COMPATIBLE_VERSION, string(LPtr));
+  finally
+    CoTaskMemFree(LPtr);
+  end;
+
   LRec.AdditionalBrowserArguments := '--disable-gpu';
   LRec.Language := 'en-US';
   LRec.TargetCompatibleBrowserVersion := '120.0.0.0';
@@ -736,6 +760,113 @@ begin
   LHr := TWebView2Loader.Instance.CreateControllerWithProfile(LEnv, 0, LOpts, nil, LErr);
   Assert.AreEqual(Integer(S_OK), Integer(LHr));
   Assert.AreEqual(1, LFake.DefaultCreateCalls);
+end;
+
+type
+  TRealEnvCreatedHandler = class(TInterfacedObject,
+    ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler)
+  public
+    Completed: Boolean;
+    CallbackHr: HResult;
+    Env: ICoreWebView2Environment;
+    function Invoke(errorCode: HResult;
+      const AEnv: ICoreWebView2Environment): HResult; stdcall;
+  end;
+
+function TRealEnvCreatedHandler.Invoke(errorCode: HResult;
+  const AEnv: ICoreWebView2Environment): HResult;
+begin
+  Completed := True;
+  CallbackHr := errorCode;
+  Env := AEnv;
+  Result := S_OK;
+end;
+
+procedure PumpStaMessages(ADurationMs: Cardinal);
+var
+  LStart: UInt64;
+  LMsg: TMsg;
+begin
+  LStart := GetTickCount64;
+  while (GetTickCount64 - LStart) < ADurationMs do
+  begin
+    while PeekMessage(LMsg, 0, 0, 0, PM_REMOVE) do
+    begin
+      TranslateMessage(LMsg);
+      DispatchMessage(LMsg);
+    end;
+    Sleep(15);
+  end;
+end;
+
+procedure TTestBrowserW6Kernel.Test_RealWebView2LoaderDll_DefaultOptions_CreateEnvironment_Succeeds;
+var
+  LCoHr: HResult;
+  LNeedCoUninit: Boolean;
+  LUdf: string;
+  LHandlerObj: TRealEnvCreatedHandler;
+  LHandler: ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler;
+  LHr: HResult;
+  LErr: string;
+  LStart: UInt64;
+  LMsg: TMsg;
+  LVerPtr: PWideChar;
+begin
+  LCoHr := CoInitializeEx(nil, COINIT_APARTMENTTHREADED);
+  LNeedCoUninit := (LCoHr = S_OK) or (LCoHr = S_FALSE);
+  Assert.IsTrue(LNeedCoUninit or (LCoHr = RPC_E_CHANGED_MODE),
+    Format('CoInitializeEx failed: 0x%.8x', [Cardinal(LCoHr)]));
+  LUdf := '';
+  LHandlerObj := nil;
+  try
+    Assert.IsTrue(TWebView2Loader.Instance.Probe(''),
+      'Real Win64 WebView2Loader.dll not found: ' + TWebView2Loader.Instance.LastError);
+    LUdf := MakeTempDir('w6_real_wv2');
+    LHandlerObj := TRealEnvCreatedHandler.Create;
+    LHandler := LHandlerObj;
+    LHr := TWebView2Loader.Instance.CreateEnvironmentWithOptions(
+      '', LUdf, TWebView2EnvironmentOptionsRec.Default, LHandler, LErr);
+    Assert.AreEqual(Integer(S_OK), Integer(LHr),
+      Format('CreateEnvironmentWithOptions failed hr=0x%.8x err=%s', [Cardinal(LHr), LErr]));
+
+    LStart := GetTickCount64;
+    while (not LHandlerObj.Completed) and ((GetTickCount64 - LStart) < 15000) do
+    begin
+      while PeekMessage(LMsg, 0, 0, 0, PM_REMOVE) do
+      begin
+        TranslateMessage(LMsg);
+        DispatchMessage(LMsg);
+      end;
+      if not LHandlerObj.Completed then
+        Sleep(15);
+    end;
+
+    Assert.IsTrue(LHandlerObj.Completed, 'Timed out waiting for WebView2 environment callback');
+    Assert.AreEqual(Integer(S_OK), Integer(LHandlerObj.CallbackHr),
+      Format('WebView2 env callback failed hr=0x%.8x', [Cardinal(LHandlerObj.CallbackHr)]));
+    Assert.IsTrue(LHandlerObj.Env <> nil, 'WebView2 environment interface must be non-nil');
+
+    LVerPtr := nil;
+    Assert.AreEqual(Integer(S_OK), Integer(LHandlerObj.Env.Get_BrowserVersionString(LVerPtr)));
+    Assert.IsNotNull(LVerPtr, 'BrowserVersionString must be non-nil');
+    try
+      Assert.IsTrue(Trim(string(LVerPtr)) <> '', 'BrowserVersionString must be non-empty');
+    finally
+      CoTaskMemFree(LVerPtr);
+    end;
+  finally
+    if LHandlerObj <> nil then
+      LHandlerObj.Env := nil;
+    LHandler := nil;
+    PumpStaMessages(150);
+    if LNeedCoUninit then
+      CoUninitialize;
+    if LUdf <> '' then
+    try
+      CleanupTempDir(LUdf);
+    except
+    end;
+  end;
 end;
 
 procedure TTestBrowserW6Kernel.Test_CdpTransport_Session_SendCommandSyncAndFrameTree;
@@ -1060,6 +1191,22 @@ begin
     Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);
     Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1', 'bot:auto', False, 'note', LErr));
     Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1', 'llm', False, 'note', LErr));
+    Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1', 'gpt-4', False, 'note', LErr));
+    Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1', 'assistant', False, 'note', LErr));
+    Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1',
+      Default(TEhaiInteractionAction), True, 'note', LErr));
+    Assert.AreEqual('COMMITTING_PROFILE_REQUIRED', LErr);
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1',
+      TEhaiInteractionAction.CreateCandidate(1, 'Confirm', eipJudge,
+        LPlan1.PreviewFrame.ContextBinding, 0, esHuman), True, 'note', LErr));
+    Assert.AreEqual('HUMAN_TIMESTAMP_REQUIRED', LErr);
+    Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1',
+      MakeActionForPlan(LPlan2, esHuman), True, 'note', LErr));
+    Assert.AreEqual('ACTION_CONTEXT_MISMATCH', LErr);
     Assert.IsFalse(LCoord.AcknowledgeReconciledOutcome('act-unk-1',
       MakeActionForPlan(LPlan1, esAI), True, 'note', LErr));
     Assert.AreEqual('ES_HUMAN_PROVENANCE_REQUIRED', LErr);

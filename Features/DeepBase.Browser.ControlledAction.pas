@@ -696,17 +696,26 @@ begin
 end;
 
 function IsForbiddenAutomationActor(const AActor: string): Boolean;
+const
+  CPrefixes: array[0..18] of string = (
+    'ai', 'bot', 'system', 'auto', 'agent', 'automation', 'esai', 'essystem',
+    'llm', 'gpt', 'assistant', 'model', 'claude', 'gemini', 'copilot',
+    'script', 'cron', 'worker', 'daemon'
+  );
 var
   LNorm: string;
+  LTok: string;
 begin
   LNorm := LowerCase(Trim(AActor));
-  Result :=
-    (LNorm = 'ai') or (LNorm = 'bot') or (LNorm = 'system') or
-    (LNorm = 'auto') or (LNorm = 'agent') or (LNorm = 'automation') or
-    (LNorm = 'esai') or (LNorm = 'essystem') or
-    (Pos('ai:', LNorm) = 1) or (Pos('bot:', LNorm) = 1) or
-    (Pos('system:', LNorm) = 1) or (Pos('auto:', LNorm) = 1) or
-    (Pos('agent:', LNorm) = 1);
+  for LTok in CPrefixes do
+  begin
+    if (LNorm = LTok) or
+       (Pos(LTok + ':', LNorm) = 1) or
+       (Pos(LTok + '-', LNorm) = 1) or
+       (Pos(LTok + '_', LNorm) = 1) then
+      Exit(True);
+  end;
+  Result := False;
 end;
 
 function TBrowserControlledActionCoordinator.ReconcileOutcomeInternal(
@@ -787,9 +796,33 @@ begin
     AError := 'EXPLICIT_HUMAN_CHOOSE_REQUIRED';
     Exit(False);
   end;
+  if AHumanAction.Profile in [eipInform, eipProvide] then
+  begin
+    AError := 'COMMITTING_PROFILE_REQUIRED';
+    Exit(False);
+  end;
+  if (AHumanAction.Key < 1) or (AHumanAction.Key > 7) then
+  begin
+    AError := 'EXPLICIT_CANDIDATE_KEY_REQUIRED';
+    Exit(False);
+  end;
   LActor := Trim(AHumanAction.Text);
-  if LActor = '' then
-    LActor := 'esHuman';
+  if (LActor = '') or IsForbiddenAutomationActor(LActor) then
+  begin
+    AError := 'ES_HUMAN_PROVENANCE_REQUIRED';
+    Exit(False);
+  end;
+  if not AHumanAction.TimestampUtc.IsSet then
+  begin
+    AError := 'HUMAN_TIMESTAMP_REQUIRED';
+    Exit(False);
+  end;
+  if (not AHumanAction.Context.IsValid) or
+     (not SameText(Trim(AHumanAction.Context.ContextTitle), Trim(AActionId))) then
+  begin
+    AError := 'ACTION_CONTEXT_MISMATCH';
+    Exit(False);
+  end;
   Result := ReconcileOutcomeInternal(
     AActionId, LActor, AConfirmedCommitted, AEvidenceNote, AError);
 end;

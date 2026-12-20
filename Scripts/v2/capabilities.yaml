@@ -179,8 +179,8 @@ domains:
       - Features/DeepBase.Desktop.Actor.Locator.WebDom.pas
       - Features/DeepBase.Desktop.Actor.Engine.pas
     legacy_debt_units: []
-    removal_wp: W4B
-    notes: W4B desktop controlled execution kernel (Win32 Focus/IME/Input + TGuiActionEngine ICS preview/destructive/reconcile).
+    removal_wp: W5
+    notes: Zero-browser/zero-LLM W4B desktop controlled execution kernel (Win32 Focus/IME/Input + TGuiActionEngine ICS preview/destructive/reconcile); ProfileStore FireDAC debt tracked for W5.
 
   automation.browser_cdp:
     owner_package: DeepBaseBrowser.dpk

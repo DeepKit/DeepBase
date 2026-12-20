@@ -16,7 +16,7 @@ uses
   System.Hash, System.Math, System.JSON, System.DateUtils,
   Winapi.Windows, Winapi.PsAPI,
   DeepBase.EHAI.Types, DeepBase.ICS.Contracts,
-  DeepBase.Platform.Win32.Focus, DeepBase.Platform.Win32.Ime,
+  DeepBase.Platform.Win32.Focus,
   DeepBase.Desktop.Actor.Types, DeepBase.Desktop.Actor.ProfileStore,
   DeepBase.Desktop.Actor.Locators, DeepBase.Desktop.Actor.Locator.WebDom,
   DeepBase.Desktop.Actor.InputWin32;
@@ -70,7 +70,6 @@ private
   FDevice: IDesktopInputDevice;
   FFocusGuard: TWin32FocusGuard;
   FOwnsFocusGuard: Boolean;
-  FImeGuard: IWin32ImeGuard;
   FLocators: TDictionary<TGuiLocatorKind, ILocatorStrategy>;
   FClock: TGuiClockFunc;
   FLiveWindowGate: Boolean;
@@ -119,7 +118,6 @@ public
   procedure SetDestructiveConfirmCallback(const ACallback: TGuiConfirmCallback);
   procedure SetFocusGuard(AFocusGuard: TWin32FocusGuard;
     AOwnsGuard: Boolean = False);
-  procedure SetImeGuard(const AImeGuard: IWin32ImeGuard);
   procedure SetGuardVerifyHook(const AHook: TGuiGuardVerifyHook);
   procedure SetPostVerifyHook(const AHook: TGuiPostVerifyHook);
   procedure SetOcclusionProvider(const AProvider: TGuiOcclusionProvider);
@@ -155,6 +153,10 @@ function GatherWindowOcclusion(AHandle: HWND;
   const ATargetRect: TRect): TArray<TWindowOcclusionInfo>;
 
 implementation
+
+uses
+  DeepBase.Platform.Win32.Ime,
+  DeepBase.Platform.Win32.Input;
 
 function QueryFullProcessImageNameW(hProcess: THandle; dwFlags: DWORD;
   lpExeName: PWideChar; var lpdwSize: DWORD): BOOL; stdcall;
@@ -273,7 +275,6 @@ begin
   FDevice := ADevice;
   FFocusGuard := nil;
   FOwnsFocusGuard := False;
-  FImeGuard := nil;
   FLocators := TDictionary<TGuiLocatorKind, ILocatorStrategy>.Create;
   FClock := nil;
   FLiveWindowGate := True;
@@ -282,24 +283,28 @@ end;
 class function TGuiActionEngine.CreateWithWin32Platform(
   AStore: TGuiProfileStore): TGuiActionEngine;
 var
+  LFocus: TWin32FocusGuard;
+  LDriver: TWin32InputDriver;
   LDevice: IDesktopInputDevice;
 begin
-  LDevice := TWin32DesktopInputDevice.Create;
+  LFocus := TWin32FocusGuard.Create;
+  LDriver := TWin32InputDriver.Create(nil, LFocus, TWin32ImeGuard.Create, nil);
+  LDevice := TWin32DesktopInputDevice.Create(LDriver, True);
   Result := TGuiActionEngine.Create(AStore, LDevice);
-  Result.SetFocusGuard(TWin32FocusGuard.Create, True);
-  Result.SetImeGuard(TWin32ImeGuard.Create);
+  Result.SetFocusGuard(LFocus, True);
 end;
 
 destructor TGuiActionEngine.Destroy;
 begin
   { D6：显式释放所持接口/回调引用（文档化所有权边界：Store 为借用不释放，
-    Device/Locators/Executor 为引擎持有引用，析构时断开）。 }
+    Device/Locators/Executor 为引擎持有引用，析构时断开）。
+    Release FDevice BEFORE freeing FFocusGuard so TWin32InputDriver never
+    holds a dangling borrowed focus guard during destruction. }
+  FDevice := nil;
   if FOwnsFocusGuard then
     FreeAndNil(FFocusGuard)
   else
     FFocusGuard := nil;
-  FImeGuard := nil;
-  FDevice := nil;
   FWebDomExecutor := nil;
   FEnvProvider := nil;
   FConfirmCallback := nil;
@@ -346,11 +351,6 @@ begin
     FreeAndNil(FFocusGuard);
   FFocusGuard := AFocusGuard;
   FOwnsFocusGuard := AOwnsGuard;
-end;
-
-procedure TGuiActionEngine.SetImeGuard(const AImeGuard: IWin32ImeGuard);
-begin
-  FImeGuard := AImeGuard;
 end;
 
 procedure TGuiActionEngine.SetGuardVerifyHook(const AHook: TGuiGuardVerifyHook);
@@ -881,6 +881,7 @@ var
   LEnv2: TGuiEnvFingerprint;
   Llocated: TGuiActionResult;
   LEnvHash: string;
+  LExpectedBinding: TEhaiContextBinding;
   LMsg: string;
   LVerdict: TGuiGateVerdict;
   LBindable: IDesktopInputTargetBindable;
@@ -888,6 +889,29 @@ begin
   if (AHumanAction.Source <> esHuman) or (AHumanAction.MetaAction <> emaChoose) then
     Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
       'destructive action requires explicit esHuman emaChoose provenance',
+      Point(0, 0), Rect(0, 0, 0, 0)));
+  if AHumanAction.Profile in [eipInform, eipProvide] then
+    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+      'destructive action requires committing profile (Judge/Authorize/Act)',
+      Point(0, 0), Rect(0, 0, 0, 0)));
+  if (AHumanAction.Key < 1) or (AHumanAction.Key > 7) then
+    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+      'destructive action requires explicit candidate key 1..7',
+      Point(0, 0), Rect(0, 0, 0, 0)));
+  if Trim(AHumanAction.Text) = '' then
+    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+      'destructive action requires non-empty human operator identity',
+      Point(0, 0), Rect(0, 0, 0, 0)));
+  if not AHumanAction.TimestampUtc.IsSet then
+    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+      'destructive action requires explicit human action timestamp',
+      Point(0, 0), Rect(0, 0, 0, 0)));
+  if (not AHumanAction.Context.IsValid) or
+     (not SameText(Trim(AHumanAction.Context.ContextTitle), Trim(ARequest.ActionId))) or
+     (not SameText(Trim(AHumanAction.Context.StepInfo), Trim(ARequest.ProfileKey))) or
+     (not SameText(Trim(AHumanAction.Context.ObservableObjectRef), Trim(ARequest.ControlKey))) then
+    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+      'destructive action context does not match request target',
       Point(0, 0), Rect(0, 0, 0, 0)));
 
   LBundle.Templates := nil;
@@ -897,6 +921,19 @@ begin
     if Llocated.Verdict <> gvOk then
       Exit;
     LEnvHash := Llocated.EnvHash;
+    LExpectedBinding := TEhaiContextBinding.CreateVersioned(
+      'desktop',
+      ARequest.ActionId,
+      LBundle.ProfileKey,
+      ARequest.ControlKey,
+      LEnv.ProcessExeName,
+      'desktop.w4b',
+      LEnvHash,
+      LBundle.Generation);
+    if EhaiCheckContextDrift(LExpectedBinding, AHumanAction.Context) then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvContextChangedAfterConfirm,
+        'human action context drift detected',
+        Llocated.LocatedPoint, Llocated.LocatedRect));
     if LControl.RiskLevel <> grlDestructive then
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvAnchorMismatch,
         'control is not destructive: ' + GuiRiskLevelToStr(LControl.RiskLevel),
@@ -1001,6 +1038,33 @@ begin
     AError := 'EXPLICIT_HUMAN_CHOOSE_REQUIRED';
     Exit(False);
   end;
+  if AHumanAction.Profile in [eipInform, eipProvide] then
+  begin
+    AError := 'COMMITTING_PROFILE_REQUIRED';
+    Exit(False);
+  end;
+  if (AHumanAction.Key < 1) or (AHumanAction.Key > 7) then
+  begin
+    AError := 'EXPLICIT_CANDIDATE_KEY_REQUIRED';
+    Exit(False);
+  end;
+  LOperator := Trim(AHumanAction.Text);
+  if LOperator = '' then
+  begin
+    AError := 'HUMAN_OPERATOR_REQUIRED';
+    Exit(False);
+  end;
+  if not AHumanAction.TimestampUtc.IsSet then
+  begin
+    AError := 'HUMAN_TIMESTAMP_REQUIRED';
+    Exit(False);
+  end;
+  if (not AHumanAction.Context.IsValid) or
+     (not SameText(Trim(AHumanAction.Context.ContextTitle), Trim(AActionId))) then
+  begin
+    AError := 'ACTION_CONTEXT_MISMATCH';
+    Exit(False);
+  end;
   if Trim(ANote) = '' then
   begin
     AError := 'EVIDENCE_NOTE_REQUIRED';
@@ -1011,9 +1075,6 @@ begin
     AError := 'PROFILE_STORE_NIL';
     Exit(False);
   end;
-  LOperator := Trim(AHumanAction.Text);
-  if LOperator = '' then
-    LOperator := 'esHuman';
   Result := FStore.ResolveUncertainCommit(
     Trim(AActionId), AAborted, LOperator, Trim(ANote), NowUtc);
   if not Result then

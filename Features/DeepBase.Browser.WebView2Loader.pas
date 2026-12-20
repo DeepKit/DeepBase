@@ -25,6 +25,11 @@ uses
   {$ENDIF}
   DeepBase.Browser.ProfileLock;
 
+const
+  // Evergreen WebView2 GA baseline version; CreateCoreWebView2EnvironmentWithOptions
+  // returns E_INVALIDARG (0x80070057) when TargetCompatibleBrowserVersion is empty/nil.
+  DEFAULT_WEBVIEW2_TARGET_COMPATIBLE_VERSION = '86.0.616.0';
+
 type
   TWebView2LoaderState = (
     w2lUnprobed,
@@ -204,6 +209,7 @@ class function TWebView2EnvironmentOptionsRec.Default: TWebView2EnvironmentOptio
 begin
   Result := System.Default(TWebView2EnvironmentOptionsRec);
   Result.Language := 'zh-CN';
+  Result.TargetCompatibleBrowserVersion := DEFAULT_WEBVIEW2_TARGET_COMPATIBLE_VERSION;
   Result.AllowSingleSignOnUsingOSPrimaryAccount := False;
   Result.SharedEnvironment := True;
   Result.ProfileLockTimeoutMs := 3000;
@@ -218,7 +224,9 @@ begin
   inherited Create;
   FAdditionalBrowserArguments := AOptions.AdditionalBrowserArguments;
   FLanguage := AOptions.Language;
-  FTargetCompatibleBrowserVersion := AOptions.TargetCompatibleBrowserVersion;
+  FTargetCompatibleBrowserVersion := Trim(AOptions.TargetCompatibleBrowserVersion);
+  if FTargetCompatibleBrowserVersion = '' then
+    FTargetCompatibleBrowserVersion := DEFAULT_WEBVIEW2_TARGET_COMPATIBLE_VERSION;
   FAllowSingleSignOn := AOptions.AllowSingleSignOnUsingOSPrimaryAccount;
 end;
 
@@ -228,6 +236,13 @@ var
   LBytes: NativeUInt;
   LBuf: PWideChar;
 begin
+  // Match WebView4Delphi AllocCoTaskMemStr('') = nil so empty optional fields
+  // never trigger E_INVALIDARG (0x80070057) inside WebView2Loader.dll.
+  if AStr = '' then
+  begin
+    AValue := nil;
+    Exit(S_OK);
+  end;
   // COM callers release returned LPWSTR values via CoTaskMemFree.
   LBytes := NativeUInt((Length(AStr) + 1) * SizeOf(WideChar));
   LBuf := PWideChar(CoTaskMemAlloc(LBytes));
@@ -650,11 +665,23 @@ begin
       Exit;
     end;
     if Trim(AOptions.ProfileName) <> '' then
-      LCtrlOpts.Set_ProfileName(PWideChar(Trim(AOptions.ProfileName)));
+    begin
+      Result := LCtrlOpts.Set_ProfileName(PWideChar(Trim(AOptions.ProfileName)));
+      if Failed(Result) then
+      begin
+        AError := Format('SET_PROFILE_NAME_FAILED (0x%.8x)', [Cardinal(Result)]);
+        Exit;
+      end;
+    end;
     if AOptions.IsInPrivateMode then
-      LCtrlOpts.Set_IsInPrivateModeEnabled(1)
+      Result := LCtrlOpts.Set_IsInPrivateModeEnabled(1)
     else
-      LCtrlOpts.Set_IsInPrivateModeEnabled(0);
+      Result := LCtrlOpts.Set_IsInPrivateModeEnabled(0);
+    if Failed(Result) then
+    begin
+      AError := Format('SET_INPRIVATE_MODE_FAILED (0x%.8x)', [Cardinal(Result)]);
+      Exit;
+    end;
     Result := LEnv10.CreateCoreWebView2ControllerWithOptions(
       AParentHwnd, LCtrlOpts, AHandler);
     if Failed(Result) then
