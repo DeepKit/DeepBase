@@ -1027,6 +1027,7 @@ end;
 function TGuiActionEngine.ExecuteInternal(const ARequest: TGuiActionRequest;
   AExpectRisk: TGuiRiskLevel; AActByControl: Boolean): TGuiActionResult;
 var
+  LReq: TGuiActionRequest;
   LBundle: TGuiProfileBundle;
   LControl: TGuiControlSpec;
   LEnv, LEnv2: TGuiEnvFingerprint;
@@ -1041,64 +1042,66 @@ var
   LBindable: IDesktopInputTargetBindable;
   LTextTarget: HWND;
 begin
+  // Freeze caller-supplied request snapshot so callbacks cannot mutate payload/id/flags mid-flight.
+  LReq := ARequest;
   LBundle.Templates := nil;
   try
-    Llocated := LocateCore(ARequest, glmProduction, LBundle, LControl, LEnv,
+    Llocated := LocateCore(LReq, glmProduction, LBundle, LControl, LEnv,
       LSnap, LHasLease, LLease);
     Result := Llocated;
     if Llocated.Verdict <> gvOk then
       Exit;
     LEnvHash := Llocated.EnvHash;
     if (not AActByControl) and (LControl.RiskLevel <> AExpectRisk) then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvAnchorMismatch,
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvAnchorMismatch,
         'risk level mismatch: control is ' + GuiRiskLevelToStr(LControl.RiskLevel),
         Llocated.LocatedPoint, Llocated.LocatedRect));
     if LControl.RiskLevel = grlDestructive then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvHumanConfirmRequired,
         'destructive control requires explicit destructive-action API (none bound)',
         Llocated.LocatedPoint, Llocated.LocatedRect));
     if (FDevice = nil) and not ((LControl.LocatorKind = glkWebDom) and
        (LControl.WebActionMode = gamCdpDomDispatch) and (FWebDomExecutor <> nil)) then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvInputDispatchFailed,
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvInputDispatchFailed,
         'no input device bound', Llocated.LocatedPoint, Llocated.LocatedRect));
     if LControl.RiskLevel = grlCommit then
     begin
       if LControl.CommitGuardMode = cgmDryRunStop then
-        Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+        Exit(Fail(LReq, @LBundle, LEnvHash, gvHumanConfirmRequired,
           'dry run stop: dispatch suppressed', Llocated.LocatedPoint,
           Llocated.LocatedRect));
       if not Assigned(FPostHook) then
-        Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+        Exit(Fail(LReq, @LBundle, LEnvHash, gvHumanConfirmRequired,
           'post-verify hook required for commit action',
           Llocated.LocatedPoint, Llocated.LocatedRect));
       case LControl.CommitGuardMode of
         cgmScopedToken:
-          if not ValidateGrant(ARequest, LBundle, LEnvHash, LSnap, NowUtc, LMsg) then
-            Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitGrantInvalid, LMsg,
+          if not ValidateGrant(LReq, LBundle, LEnvHash, LSnap, NowUtc, LMsg) then
+            Exit(Fail(LReq, @LBundle, LEnvHash, gvCommitGrantInvalid, LMsg,
               Llocated.LocatedPoint, Llocated.LocatedRect));
         cgmHumanConfirm:
         begin
           if not Assigned(FConfirmCallback) or
-             not FConfirmCallback(ARequest, Llocated.LocatedPoint,
+             not FConfirmCallback(LReq, Llocated.LocatedPoint,
                Llocated.LocatedRect) then
-            Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+            Exit(Fail(LReq, @LBundle, LEnvHash, gvHumanConfirmRequired,
               'human confirm denied or callback missing',
               Llocated.LocatedPoint, Llocated.LocatedRect));
           LVerdict := VerifyPostConfirmAndRelocate(LBundle, LControl, LEnvHash,
             LSnap, LEnv2, LMsg);
           if LVerdict <> gvOk then
-            Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+            Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict, LMsg,
               Llocated.LocatedPoint, Llocated.LocatedRect));
         end;
       end;
       LPostHook := FPostHook;
       if not Assigned(LPostHook) then
-        Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+        Exit(Fail(LReq, @LBundle, LEnvHash, gvHumanConfirmRequired,
           'post-verify hook cleared during confirmation',
           Llocated.LocatedPoint, Llocated.LocatedRect));
-      if not FStore.TryBeginCommit(ARequest.ActionId, LBundle.ProfileKey,
-          ARequest.ControlKey, LBundle.Generation, LEnvHash, NowUtc) then
-        Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
+      if not FStore.TryBeginCommit(LReq.ActionId, LBundle.ProfileKey,
+          LReq.ControlKey, LBundle.Generation, LEnvHash, NowUtc) then
+        Exit(Fail(LReq, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
           'duplicate or locked commit', Llocated.LocatedPoint,
           Llocated.LocatedRect));
     end
@@ -1111,16 +1114,16 @@ begin
       if LControl.RiskLevel = grlCommit then
       begin
         if LDispatchState = gdsNotDispatched then
-          FStore.MarkCommitAborted(ARequest.ActionId, GuiGateVerdictToStr(LVerdict), NowUtc)
+          FStore.MarkCommitAborted(LReq.ActionId, GuiGateVerdictToStr(LVerdict), NowUtc)
         else
-          FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+          FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
       end;
-      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict,
+      Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict,
         'input dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
         Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, False));
     end;
     Result.ClickDispatched := True;
-    if (ARequest.Text <> '') and (LControl.RiskLevel <> grlRead) then
+    if (LReq.Text <> '') and (LControl.RiskLevel <> grlRead) then
     begin
       if LEnv.FrameRootHwnd <> 0 then
         LTextTarget := LEnv.FrameRootHwnd
@@ -1134,24 +1137,24 @@ begin
       begin
         if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
           LBindable.BindTargetWindow(LTextTarget);
-        if ARequest.UseClipboardPaste then
-          LVerdict := FDevice.PasteWithGuard(ARequest.Text, nil)
+        if LReq.UseClipboardPaste then
+          LVerdict := FDevice.PasteWithGuard(LReq.Text, nil)
         else
-          LVerdict := FDevice.SendUnicodeText(ARequest.Text);
+          LVerdict := FDevice.SendUnicodeText(LReq.Text);
       end;
       if LVerdict <> gvOk then
       begin
         if LControl.RiskLevel = grlCommit then
-          FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-        Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict,
+          FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
+        Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict,
           'text input failed: ' + GuiGateVerdictToStr(LVerdict),
           Llocated.LocatedPoint, Llocated.LocatedRect, gdsDispatchUncertain, True));
       end;
     end;
     if (LControl.RiskLevel = grlCommit) and (not Assigned(LPostHook)) then
     begin
-      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
+      FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvCommitUncertain,
         'post-verify hook missing after dispatch',
         Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
     end;
@@ -1169,22 +1172,22 @@ begin
       if LVerdict <> gvOk then
       begin
         if LControl.RiskLevel = grlCommit then
-          FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-        Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+          FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
+        Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict, LMsg,
           Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
       end;
     end;
     if LControl.RiskLevel = grlCommit then
     begin
-      if not FStore.MarkCommitConfirmed(ARequest.ActionId, NowUtc) then
+      if not FStore.MarkCommitConfirmed(LReq.ActionId, NowUtc) then
       begin
-        FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-        Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
+        FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
+        Exit(Fail(LReq, @LBundle, LEnvHash, gvCommitUncertain,
           'commit outcome uncertain', Llocated.LocatedPoint,
           Llocated.LocatedRect, gdsDispatchUncertain, True));
       end;
     end;
-    Result := Succeed(ARequest, LBundle, LEnvHash, Llocated.LocatedPoint,
+    Result := Succeed(LReq, LBundle, LEnvHash, Llocated.LocatedPoint,
       Llocated.LocatedRect, True, gdsDispatched);
   finally
     FreeAndNil(LBundle.Templates);
@@ -1303,6 +1306,8 @@ end;
 function TGuiActionEngine.ExecuteDestructive(const ARequest: TGuiActionRequest;
   const AHumanAction: TEhaiInteractionAction): TGuiActionResult;
 var
+  LReq: TGuiActionRequest;
+  LHuman: TEhaiInteractionAction;
   LBundle: TGuiProfileBundle;
   LControl: TGuiControlSpec;
   LEnv, LEnv2: TGuiEnvFingerprint;
@@ -1316,37 +1321,40 @@ var
   LDispatchState: TGuiDispatchState;
   LPostHook: TGuiPostVerifyHook;
 begin
-  if (AHumanAction.Source <> esHuman) or (AHumanAction.MetaAction <> emaChoose) then
-    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+  // Freeze caller-supplied request and human-action snapshots so callbacks cannot mutate them.
+  LReq := ARequest;
+  LHuman := AHumanAction;
+  if (LHuman.Source <> esHuman) or (LHuman.MetaAction <> emaChoose) then
+    Exit(Fail(LReq, nil, '', gvHumanConfirmRequired,
       'destructive action requires explicit esHuman emaChoose provenance',
       Point(0, 0), Rect(0, 0, 0, 0)));
-  if AHumanAction.Profile in [eipInform, eipProvide] then
-    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+  if LHuman.Profile in [eipInform, eipProvide] then
+    Exit(Fail(LReq, nil, '', gvHumanConfirmRequired,
       'destructive action requires committing profile (Judge/Authorize/Act)',
       Point(0, 0), Rect(0, 0, 0, 0)));
-  if (AHumanAction.Key < 1) or (AHumanAction.Key > 7) then
-    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+  if (LHuman.Key < 1) or (LHuman.Key > 7) then
+    Exit(Fail(LReq, nil, '', gvHumanConfirmRequired,
       'destructive action requires explicit candidate key 1..7',
       Point(0, 0), Rect(0, 0, 0, 0)));
-  if Trim(AHumanAction.Text) = '' then
-    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+  if Trim(LHuman.Text) = '' then
+    Exit(Fail(LReq, nil, '', gvHumanConfirmRequired,
       'destructive action requires non-empty human operator identity',
       Point(0, 0), Rect(0, 0, 0, 0)));
-  if not AHumanAction.TimestampUtc.IsSet then
-    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+  if not LHuman.TimestampUtc.IsSet then
+    Exit(Fail(LReq, nil, '', gvHumanConfirmRequired,
       'destructive action requires explicit human action timestamp',
       Point(0, 0), Rect(0, 0, 0, 0)));
-  if (not AHumanAction.Context.IsValid) or
-     (not SameText(Trim(AHumanAction.Context.ContextTitle), Trim(ARequest.ActionId))) or
-     (not SameText(Trim(AHumanAction.Context.StepInfo), Trim(ARequest.ProfileKey))) or
-     (not SameText(Trim(AHumanAction.Context.ObservableObjectRef), Trim(ARequest.ControlKey))) then
-    Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
+  if (not LHuman.Context.IsValid) or
+     (not SameText(Trim(LHuman.Context.ContextTitle), Trim(LReq.ActionId))) or
+     (not SameText(Trim(LHuman.Context.StepInfo), Trim(LReq.ProfileKey))) or
+     (not SameText(Trim(LHuman.Context.ObservableObjectRef), Trim(LReq.ControlKey))) then
+    Exit(Fail(LReq, nil, '', gvHumanConfirmRequired,
       'destructive action context does not match request target',
       Point(0, 0), Rect(0, 0, 0, 0)));
 
   LBundle.Templates := nil;
   try
-    Llocated := LocateCore(ARequest, glmProduction, LBundle, LControl, LEnv,
+    Llocated := LocateCore(LReq, glmProduction, LBundle, LControl, LEnv,
       LSnap, LHasLease, LLease);
     Result := Llocated;
     if Llocated.Verdict <> gvOk then
@@ -1354,47 +1362,47 @@ begin
     LEnvHash := Llocated.EnvHash;
     LExpectedBinding := TEhaiContextBinding.CreateVersioned(
       'desktop',
-      ARequest.ActionId,
+      LReq.ActionId,
       LBundle.ProfileKey,
-      ARequest.ControlKey,
+      LReq.ControlKey,
       LEnv.ProcessExeName,
       'desktop.w4b',
       FormatEhaiScopeSlotV2(LSnap.ScopeHashV2),
       LBundle.Generation);
-    if EhaiCheckContextDrift(LExpectedBinding, AHumanAction.Context) then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvContextChangedAfterConfirm,
+    if EhaiCheckContextDrift(LExpectedBinding, LHuman.Context) then
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvContextChangedAfterConfirm,
         'human action context drift detected',
         Llocated.LocatedPoint, Llocated.LocatedRect));
     if LControl.RiskLevel <> grlDestructive then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvAnchorMismatch,
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvAnchorMismatch,
         'control is not destructive: ' + GuiRiskLevelToStr(LControl.RiskLevel),
         Llocated.LocatedPoint, Llocated.LocatedRect));
     if (FDevice = nil) and not ((LControl.LocatorKind = glkWebDom) and
        (LControl.WebActionMode = gamCdpDomDispatch) and (FWebDomExecutor <> nil)) then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvInputDispatchFailed,
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvInputDispatchFailed,
         'no input device bound', Llocated.LocatedPoint, Llocated.LocatedRect));
     if not Assigned(FPostHook) then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvHumanConfirmRequired,
         'post-verify hook required for destructive action',
         Llocated.LocatedPoint, Llocated.LocatedRect));
     if not Assigned(FDestructiveConfirmCallback) or
-       not FDestructiveConfirmCallback(ARequest, Llocated.LocatedPoint, Llocated.LocatedRect) then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+       not FDestructiveConfirmCallback(LReq, Llocated.LocatedPoint, Llocated.LocatedRect) then
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvHumanConfirmRequired,
         'destructive confirmation denied or callback missing',
         Llocated.LocatedPoint, Llocated.LocatedRect));
     LVerdict := VerifyPostConfirmAndRelocate(LBundle, LControl, LEnvHash,
       LSnap, LEnv2, LMsg);
     if LVerdict <> gvOk then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+      Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict, LMsg,
         Llocated.LocatedPoint, Llocated.LocatedRect));
     LPostHook := FPostHook;
     if not Assigned(LPostHook) then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvHumanConfirmRequired,
         'post-verify hook cleared during destructive confirmation',
         Llocated.LocatedPoint, Llocated.LocatedRect));
-    if not FStore.TryBeginCommit(ARequest.ActionId, LBundle.ProfileKey,
-        ARequest.ControlKey, LBundle.Generation, LEnvHash, NowUtc) then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
+    if not FStore.TryBeginCommit(LReq.ActionId, LBundle.ProfileKey,
+        LReq.ControlKey, LBundle.Generation, LEnvHash, NowUtc) then
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
         'duplicate or locked destructive commit',
         Llocated.LocatedPoint, Llocated.LocatedRect));
     LVerdict := DispatchClickWithTruth(LBundle, LControl, LEnv,
@@ -1402,17 +1410,17 @@ begin
     if LVerdict <> gvOk then
     begin
       if LDispatchState = gdsNotDispatched then
-        FStore.MarkCommitAborted(ARequest.ActionId, GuiGateVerdictToStr(LVerdict), NowUtc)
+        FStore.MarkCommitAborted(LReq.ActionId, GuiGateVerdictToStr(LVerdict), NowUtc)
       else
-        FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict,
+        FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
+      Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict,
         'destructive dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
         Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, False));
     end;
     if not Assigned(LPostHook) then
     begin
-      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
+      FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvCommitUncertain,
         'post-verify hook missing after destructive dispatch',
         Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
     end;
@@ -1427,18 +1435,18 @@ begin
     end;
     if LVerdict <> gvOk then
     begin
-      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+      FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
+      Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict, LMsg,
         Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
     end;
-    if not FStore.MarkCommitConfirmed(ARequest.ActionId, NowUtc) then
+    if not FStore.MarkCommitConfirmed(LReq.ActionId, NowUtc) then
     begin
-      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
+      FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
+      Exit(Fail(LReq, @LBundle, LEnvHash, gvCommitUncertain,
         'destructive commit outcome uncertain',
         Llocated.LocatedPoint, Llocated.LocatedRect, gdsDispatchUncertain, True));
     end;
-    Result := Succeed(ARequest, LBundle, LEnvHash, Llocated.LocatedPoint,
+    Result := Succeed(LReq, LBundle, LEnvHash, Llocated.LocatedPoint,
       Llocated.LocatedRect, True, gdsDispatched);
   finally
     FreeAndNil(LBundle.Templates);

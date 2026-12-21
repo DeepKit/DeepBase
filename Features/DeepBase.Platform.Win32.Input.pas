@@ -835,6 +835,15 @@ var
   LDelayMs: Cardinal;
 begin
   FLastError := '';
+  if (AGuard <> nil) and (not AGuard.IsSaved) then
+  begin
+    FLastError := 'CLIPBOARD_BACKUP_UNAVAILABLE';
+    Exit(wioClipboardFailed);
+  end;
+  // Reject unready target before constructing default TClipboardGuard so its destructor never calls EmptyClipboard.
+  Result := CheckTargetReadyForKeyInput(FLastError);
+  if Result <> wioOk then
+    Exit;
   LGuard := AGuard;
   if LGuard = nil then
   begin
@@ -848,9 +857,6 @@ begin
     FLastError := 'CLIPBOARD_BACKUP_UNAVAILABLE';
     Exit(wioClipboardFailed);
   end;
-  Result := CheckTargetReadyForKeyInput(FLastError);
-  if Result <> wioOk then
-    Exit;
 
   LSnap := Default(TWin32ImeSnapshot);
   if FTargetHwnd <> 0 then

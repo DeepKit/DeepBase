@@ -114,6 +114,7 @@ type
   TWp7fOkWebDomExecutor = class(TInterfacedObject, IWebDomExecutor)
   public
     DispatchCalls: Integer;
+    OnBeforeDispatch: TProc;
     function ExecuteScript(const AScript: string;
       const AArgs: TArray<TValue>): TValue;
     function ExecuteDispatch(const APayloadJson: string): Boolean;
@@ -125,6 +126,8 @@ type
     OpBeginCount: Integer;
     OpEndCount: Integer;
     DenyOpBegin: Boolean;
+    OnBeginHook: TFunc<string, Boolean>;
+    OnEndHook: TProc<string>;
     function GetSnapshot: THbCalibrationSnapshotVm;
     function OnWindowBound(const AIdentity: TWindowTripleIdentity): Boolean;
     function OnProbeHoverRequested(const AControlKey: string;
@@ -240,6 +243,8 @@ end;
 function TWp7fOkWebDomExecutor.ExecuteDispatch(
   const APayloadJson: string): Boolean;
 begin
+  if Assigned(OnBeforeDispatch) then
+    OnBeforeDispatch();
   Inc(DispatchCalls);
   Result := True;
 end;
@@ -281,12 +286,17 @@ function TWp7fDenyOpCalController.OnOperationBegin(
   const AOperationId: string): Boolean;
 begin
   Inc(OpBeginCount);
-  Result := not DenyOpBegin;
+  if Assigned(OnBeginHook) then
+    Result := OnBeginHook(AOperationId)
+  else
+    Result := not DenyOpBegin;
 end;
 
 procedure TWp7fDenyOpCalController.OnOperationEnd(const AOperationId: string);
 begin
   Inc(OpEndCount);
+  if Assigned(OnEndHook) then
+    OnEndHook(AOperationId);
 end;
 
 function MakeWp7fControl(const AKey, ARisk, ALocatorKind: string;
@@ -839,6 +849,56 @@ begin
       Assert.AreEqual(Ord(gdsNotDispatched), Ord(LRes.DispatchState));
       Assert.AreEqual(LClicksBefore, LDev.ClickCount);
       Assert.AreEqual('', LStore.GetCommitState('pv-d-clear'));
+
+      // 5) R3-01: Mutating caller request inside confirm callbacks must not alter locked ActionId or payload
+      var LMutReq: TGuiActionRequest := MakeReq('r3-01-c-orig', 'prof.wp7f.pv', 'c-commit');
+      LMutReq.Text := 'orig-text';
+      LMutReq.UseClipboardPaste := False;
+      var LPasteBefore: Integer := LDev.PasteCount;
+      var LTypedBefore: Integer := Length(LDev.TypedTexts);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+          const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'verified';
+          Result := gvOk;
+        end);
+      LEngine.SetConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LMutReq.ActionId := 'r3-01-c-tampered';
+          LMutReq.Text := 'evil-text';
+          LMutReq.UseClipboardPaste := True;
+          Result := True;
+        end);
+      LLoc.Point := Point(140, 115);
+      LLoc.Rect := Rect(100, 100, 180, 130);
+      LRes := LEngine.CommitClick(LMutReq);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual(LPasteBefore, LDev.PasteCount, 'caller mutation must not switch to clipboard paste');
+      Assert.AreEqual(Integer(LTypedBefore + 1), Integer(Length(LDev.TypedTexts)), 'original unicode text must be dispatched');
+      Assert.AreEqual('orig-text', LDev.TypedTexts[High(LDev.TypedTexts)]);
+      Assert.AreEqual('confirmed', LStore.GetCommitState('r3-01-c-orig'));
+      Assert.AreEqual('', LStore.GetCommitState('r3-01-c-tampered'));
+
+      LLoc.Point := Point(140, 165);
+      LLoc.Rect := Rect(100, 150, 180, 180);
+      LMutReq := MakeReq('r3-01-d-orig', 'prof.wp7f.pv', 'c-del');
+      Assert.IsTrue(LEngine.BuildPreviewFrame(LMutReq, LFrame, LRes), LRes.Message);
+      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LFrame.ContextBinding, 0, esHuman)
+        .WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+      LEngine.SetDestructiveConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LMutReq.ActionId := 'r3-01-d-tampered';
+          LMutReq.Text := 'evil-del';
+          LMutReq.UseClipboardPaste := True;
+          Result := True;
+        end);
+      LRes := LEngine.ExecuteDestructive(LMutReq, LHuman);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual('confirmed', LStore.GetCommitState('r3-01-d-orig'));
+      Assert.AreEqual('', LStore.GetCommitState('r3-01-d-tampered'));
     finally
       LEngine.Free;
     end;
@@ -1166,13 +1226,20 @@ begin
     Assert.IsFalse(TFile.Exists(LNoRevDb));
 
     // P1-5: Key-input focus guard fails closed without probe, on false, on 0, and on foreign handle
+    // R3-02: Clipboard factory must remain at zero calls when target readiness rejects PasteWithGuard
+    var LFactoryCalls: Integer := 0;
     LSink := TWp7fFakeInputSink.Create;
     LSink.Bounds := Rect(0, 0, 1920, 1080);
     LFocusBack := TWp7fFakeFocusBackend.Create;
     LFocusBack.State.IsValidWindow := True;
     LFocusBack.State.IsForegroundOrChild := True;
     LFocus := TWin32FocusGuard.Create(LFocusBack);
-    LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
+    LDriver := TWin32InputDriver.Create(LSink, LFocus, nil,
+      function: IClipboardGuard
+      begin
+        Inc(LFactoryCalls);
+        Result := TWp7fValidClipboardGuard.Create;
+      end);
     try
       // R2-03: Unbound driver (FTargetHwnd=0) MUST fail closed on SendUnicodeText, SendShortcut, PasteWithGuard
       LDriver.BindTargetWindow(0);
@@ -1180,6 +1247,8 @@ begin
       LSink.TotalDispatchCount := 0;
       Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('z')));
       Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendShortcut(TArray<Word>.Create(VK_CONTROL), Ord('A'))));
+      Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('z-nil', nil, 0)));
+      Assert.AreEqual(0, LFactoryCalls, 'factory must not be called when FTargetHwnd=0');
       var LValidClip: TWp7fValidClipboardGuard := TWp7fValidClipboardGuard.Create;
       var LClipIntf: IClipboardGuard := LValidClip;
       Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('z', LClipIntf, 0)));
@@ -1187,6 +1256,8 @@ begin
       Assert.AreEqual(0, LSink.TotalDispatchCount);
 
       LDriver.BindTargetWindow(HWND(111));
+      Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('a-nil', nil, 0)));
+      Assert.AreEqual(0, LFactoryCalls, 'factory must not be called when key focus probe missing');
       Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('a')));
       Assert.AreEqual(0, LSink.TotalDispatchCount);
 
@@ -1254,6 +1325,18 @@ begin
       LEngine.SetWebDomExecutor(LCdpExec);
       LEngine.RegisterLocator(glkWebDom, LLoc);
       LEnvNow := MakeEnvAt(800, 600, 100);
+      // R3-05: Distinguish WindowHandle vs FrameRootHwnd and verify target bound during CDP ExecuteDispatch
+      LEnvNow.WindowHandle := HWND(1002);
+      LEnvNow.FrameRootHwnd := HWND(2001);
+      LEnvNow.ForegroundHwnd := HWND(2001);
+      LDriver.BindTargetWindow(HWND(9999));
+      var LBoundDuringCdp: HWND := 0;
+      LCdpExec.DispatchCalls := 0;
+      LCdpExec.OnBeforeDispatch :=
+        procedure
+        begin
+          LBoundDuringCdp := LDriver.TargetHwnd;
+        end;
       LEngine.SetEnvProvider(
         function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
         begin
@@ -1262,7 +1345,9 @@ begin
       var LReqTxt: TGuiActionRequest := MakeReq('cdp-txt-1', 'prof.wp7f.cdp', 'c-cdp');
       LReqTxt.Text := 'hello';
       LRes := LEngine.WriteText(LReqTxt);
-      Assert.AreEqual(UInt64(1001), UInt64(LDriver.TargetHwnd), 'Engine must bind FrameRoot before CDP text input');
+      Assert.AreEqual(1, LCdpExec.DispatchCalls, 'CDP ExecuteDispatch must run once');
+      Assert.AreEqual(UInt64(2001), UInt64(LBoundDuringCdp), 'Engine must bind FrameRoot before CDP ExecuteDispatch');
+      Assert.AreEqual(UInt64(2001), UInt64(LDriver.TargetHwnd), 'Engine must bind FrameRoot before CDP text input');
       Assert.AreEqual(Ord(gvWindowOccluded), Ord(LRes.Verdict));
       Assert.AreEqual(0, LSink.TotalDispatchCount);
 
@@ -1536,13 +1621,37 @@ begin
           end);
         Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
         Assert.AreEqual(Ord(osoEnumError), Ord(LScan.Outcome));
+
+        // R3-04: Dual frame-query failure on visible root above target must fail closed (osoEnumError)
+        SetWindowCloakProbeForTest(nil);
+        SetWindowFrameProbeForTest(
+          function(AWnd: HWND; out ARect: TRect): Boolean
+          begin
+            ARect := Default(TRect);
+            if AWnd = LOccluder.Handle then
+              Result := False
+            else
+              Result := GetWindowRect(AWnd, ARect);
+          end);
+        Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan), 'R3-04 frame query failure alone');
+        Assert.AreEqual(Ord(osoEnumError), Ord(LScan.Outcome));
+
+        SetWindowCloakProbeForTest(
+          function(AWnd: HWND): TWindowCloakQueryStatus
+          begin
+            if AWnd = LOccluder.Handle then Result := wcqQueryFailed else Result := wcqNotCloaked;
+          end);
+        Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan), 'R3-04 cloak+frame query failure');
+        Assert.AreEqual(Ord(osoEnumError), Ord(LScan.Outcome));
       finally
+        SetWindowFrameProbeForTest(nil);
         SetWindowCloakProbeForTest(nil);
         LOccluder.Hide;
         Application.ProcessMessages;
       end;
 
       // P1-5: Real Win32 GetGUIThreadInfo fail-closed on unfocused HWND (no probe override)
+      // R3-02: Real TClipboardGuard path must leave clipboard sequence unchanged on rejection
       LUnfocused.SetBounds(620, 120, 260, 180);
       LUnfocused.Show;
       SetForegroundWindow(LTarget.Handle);
@@ -1550,8 +1659,13 @@ begin
       LDriver.BindTargetWindow(LUnfocused.Handle);
       LDriver.SetKeyFocusProbe(nil);
       LSink.TotalDispatchCount := 0;
+      var LClipSeqBefore: DWORD := GetClipboardSequenceNumber;
+      Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('no-touch', nil, 0)));
+      var LClipSeqAfter: DWORD := GetClipboardSequenceNumber;
+      Assert.AreEqual(LClipSeqBefore, LClipSeqAfter, 'rejected PasteWithGuard must not modify clipboard sequence');
       Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('x')));
       Assert.AreEqual(0, LSink.TotalDispatchCount);
+      var LClipSeqOk: Integer := Ord(LClipSeqBefore = LClipSeqAfter);
 
       // P1-8: CalibrationBar honors OnOperationBegin=False and aborts TriggerHoverProbe
       LBar.SetBounds(120, 440, 420, 48);
@@ -1582,10 +1696,60 @@ begin
       Assert.AreEqual(LOpBeginBefore, LCtrl.OpBeginCount, 'nested call must not invoke OnOperationBegin');
       LBar.EndOperationRestore('op-outer');
       Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored when outer op ends');
-      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d',
+
+      // R3-03: Re-entrancy inside OnOperationBegin/OnOperationEnd and exception recovery
+      var LReentBeginResult: Boolean := True;
+      var LReentEndResult: Boolean := True;
+      LCtrl.DenyOpBegin := False;
+      LCtrl.OnBeginHook :=
+        function(AId: string): Boolean
+        begin
+          if AId = 'op-r3-begin' then
+            LReentBeginResult := LBar.BeginOperationHide('op-reent-begin');
+          Result := True;
+        end;
+      LCtrl.OnEndHook :=
+        procedure(AId: string)
+        begin
+          if AId = 'op-r3-begin' then
+            LReentEndResult := LBar.BeginOperationHide('op-reent-end');
+        end;
+      Assert.IsTrue(LBar.BeginOperationHide('op-r3-begin'));
+      Assert.IsFalse(LReentBeginResult, 're-entrant Begin inside OnOperationBegin must return False');
+      Assert.IsTrue(LBar.OperationHidden);
+      Assert.AreEqual('op-r3-begin', LBar.ActiveOperationId);
+      Assert.IsFalse(IsWindowVisible(LBar.Handle));
+      LBar.EndOperationRestore('op-r3-begin');
+      Assert.IsFalse(LReentEndResult, 're-entrant Begin inside OnOperationEnd must return False');
+      Assert.IsFalse(LBar.OperationHidden);
+      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored after OnOperationEnd');
+
+      var LExcCaught: Boolean := False;
+      LCtrl.OnEndHook := nil;
+      LCtrl.OnBeginHook :=
+        function(AId: string): Boolean
+        begin
+          raise Exception.Create('r3-03-boom');
+        end;
+      try
+        LBar.BeginOperationHide('op-r3-exc');
+      except
+        on E: Exception do
+          LExcCaught := E.Message = 'r3-03-boom';
+      end;
+      Assert.IsTrue(LExcCaught, 'OnOperationBegin exception must propagate');
+      Assert.IsFalse(LBar.OperationHidden, 'exception must reset hidden flag');
+      Assert.AreEqual('', LBar.ActiveOperationId, 'exception must clear active op id');
+      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'exception must restore bar');
+      LCtrl.OnBeginHook := nil;
+      Assert.IsTrue(LBar.BeginOperationHide('op-after-exc'), 'subsequent op must succeed after exception');
+      LBar.EndOperationRestore('op-after-exc');
+      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored after subsequent op');
+
+      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok',
         [CurrentProcessSessionId, CN, PercentileMs(LSamplesOcc, 0.50),
          PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99),
-         Cardinal(LSetHr), Cardinal(LGetHr), LCloaked]));
+         Cardinal(LSetHr), Cardinal(LGetHr), LCloaked, LClipSeqOk]));
       LBar.StopSession;
     finally
       LBar.Free;

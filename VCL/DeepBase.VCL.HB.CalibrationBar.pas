@@ -91,7 +91,7 @@ type
     FController: IHbCalibrationController;
     FState, FStateBeforePause: THbCalibrationBarState;
     FSessionActive, FDragActive, FHotkeyOnlyFallback, FHotkeyRegistered: Boolean;
-    FOperationHidden, FHasBoundIdentity, FHasSavedExStyle: Boolean;
+    FOperationHidden, FOperationTransitioning, FHasBoundIdentity, FHasSavedExStyle: Boolean;
     FHotkeyId, FAbortCount: Integer;
     FLastHotkeyError: DWORD;
     FActiveOperationId, FStatusText, FSelectedControlKey: string;
@@ -513,32 +513,62 @@ begin
 end;
 
 function THbCalibrationBarForm.BeginOperationHide(const AOperationId: string): Boolean;
+var
+  LStarted: Boolean;
 begin
-  Result := False; if (AOperationId = '') or FOperationHidden then Exit;
-  if FHighlightForm <> nil then FHighlightForm.HideAndFlush;
-  if HandleAllocated then begin ShowWindow(Handle, SW_HIDE); Visible := False; DwmFlush; end;
-  Result := (not HandleAllocated or not IsWindowVisible(Handle)) and
-    ((FHighlightForm = nil) or (not FHighlightForm.HandleAllocated) or (not IsWindowVisible(FHighlightForm.Handle)));
-  if Result and (FController <> nil) then Result := FController.OnOperationBegin(AOperationId);
-  if Result then
-  begin
-    FActiveOperationId := AOperationId;
-    FOperationHidden := True;
-  end
-  else
-  begin
-    FActiveOperationId := '';
-    FOperationHidden := False;
-    if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
+  Result := False;
+  if (AOperationId = '') or FOperationHidden or FOperationTransitioning then Exit;
+  FOperationTransitioning := True;
+  LStarted := False;
+  try
+    if FHighlightForm <> nil then FHighlightForm.HideAndFlush;
+    if HandleAllocated then begin ShowWindow(Handle, SW_HIDE); Visible := False; DwmFlush; end;
+    Result := (not HandleAllocated or not IsWindowVisible(Handle)) and
+      ((FHighlightForm = nil) or (not FHighlightForm.HandleAllocated) or (not IsWindowVisible(FHighlightForm.Handle)));
+    if Result then
+    begin
+      // Latch hidden state before invoking callback so re-entrant Begin/End cannot break outer op.
+      FActiveOperationId := AOperationId;
+      FOperationHidden := True;
+      LStarted := True;
+      if FController <> nil then
+      try
+        Result := FController.OnOperationBegin(AOperationId);
+      except
+        FActiveOperationId := '';
+        FOperationHidden := False;
+        LStarted := False;
+        if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
+        raise;
+      end;
+      if not Result then
+      begin
+        FActiveOperationId := '';
+        FOperationHidden := False;
+        LStarted := False;
+      end;
+    end;
+    if (not LStarted) and FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then
+      ShowFormNoActivate(Self);
+  finally
+    FOperationTransitioning := False;
   end;
 end;
 
 procedure THbCalibrationBarForm.EndOperationRestore(const AOperationId: string);
 begin
-  if (not FOperationHidden) or (AOperationId = '') or (AOperationId <> FActiveOperationId) then Exit;
-  FOperationHidden := False; FActiveOperationId := '';
-  if FController <> nil then FController.OnOperationEnd(AOperationId);
-  if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
+  if (not FOperationHidden) or FOperationTransitioning or (AOperationId = '') or (AOperationId <> FActiveOperationId) then Exit;
+  FOperationTransitioning := True;
+  try
+    FOperationHidden := False;
+    FActiveOperationId := '';
+    if FController <> nil then
+      FController.OnOperationEnd(AOperationId);
+  finally
+    FOperationTransitioning := False;
+    if (not FOperationHidden) and FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then
+      ShowFormNoActivate(Self);
+  end;
 end;
 
 procedure THbCalibrationBarForm.OnDragTimeout(Sender: TObject);

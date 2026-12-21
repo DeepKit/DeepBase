@@ -27,6 +27,7 @@ type
   TWindowDpiAwarenessKind = (wdakUnknown, wdakUnaware, wdakSystemAware, wdakPerMonitorAware);
   TWindowCloakQueryStatus = (wcqNotCloaked, wcqCloaked, wcqQueryFailed);
   TWindowCloakProbeFunc = reference to function(AWnd: HWND): TWindowCloakQueryStatus;
+  TWindowFrameProbeFunc = reference to function(AWnd: HWND; out ARect: TRect): Boolean;
 
   TDisplayConfigRational = record Numerator, Denominator: UINT; end;
   TDisplayConfigPathSourceInfo = record AdapterId: TLuid; Id, ModeInfoIdx, StatusFlags: UINT; end;
@@ -72,6 +73,7 @@ function ResolveWindowAtPoint(const AScreenPtPx: TPoint; AIncludeSubControlGeome
 function BindWindowLease(const AIdentity: TWindowTripleIdentity; out ALease: IBoundWindowLease; out AErr: string): TWindowBindVerdict;
 function QueryWindowCloakStatus(AWnd: HWND): TWindowCloakQueryStatus;
 procedure SetWindowCloakProbeForTest(const AProbe: TWindowCloakProbeFunc);
+procedure SetWindowFrameProbeForTest(const AProbe: TWindowFrameProbeFunc);
 function ScanOcclusionAboveTarget(AFrameRootHwnd: HWND; const ALease: IBoundWindowLease; out AResult: TWindowOcclusionScanResult): Boolean;
 
 implementation
@@ -81,7 +83,7 @@ function GetDisplayConfigBufferSizes(Flags: UINT; var NumPathArrayElements, NumM
 function QueryDisplayConfig(Flags: UINT; var NumPathArrayElements: UINT; PathArray: Pointer; var NumModeInfoArrayElements: UINT; ModeInfoArray: Pointer; CurrentTopologyId: Pointer): LONG; stdcall; external user32 name 'QueryDisplayConfig';
 function DisplayConfigGetDeviceInfo(RequestPacket: Pointer): LONG; stdcall; external user32 name 'DisplayConfigGetDeviceInfo';
 
-var GProcessEpoch: Int64 = 0; GCloakProbe: TWindowCloakProbeFunc = nil;
+var GProcessEpoch: Int64 = 0; GCloakProbe: TWindowCloakProbeFunc = nil; GFrameProbe: TWindowFrameProbeFunc = nil;
 
 function ReadRealClass(AWnd: HWND): string;
 var LBuf: array[0..255] of WideChar; LLen: UINT;
@@ -119,6 +121,9 @@ end;
 procedure SetWindowCloakProbeForTest(const AProbe: TWindowCloakProbeFunc);
 begin GCloakProbe := AProbe; end;
 
+procedure SetWindowFrameProbeForTest(const AProbe: TWindowFrameProbeFunc);
+begin GFrameProbe := AProbe; end;
+
 function QueryWindowCloakStatus(AWnd: HWND): TWindowCloakQueryStatus;
 var LCloak: DWORD;
 begin
@@ -133,6 +138,7 @@ begin Result := QueryWindowCloakStatus(AWnd) <> wcqNotCloaked; end;
 
 function ReadVisibleFrame(AFrameRootHwnd: HWND; out ARect: TRect): Boolean;
 begin
+  if Assigned(GFrameProbe) then Exit(GFrameProbe(AFrameRootHwnd, ARect));
   ARect := Default(TRect);
   Result := DwmGetWindowAttribute(AFrameRootHwnd, DWMWA_EXTENDED_FRAME_BOUNDS, @ARect, SizeOf(ARect)) = S_OK;
   if not Result then Result := GetWindowRect(AFrameRootHwnd, ARect);
@@ -420,12 +426,13 @@ begin
   LCloak := QueryWindowCloakStatus(AWnd);
   if LCloak = wcqQueryFailed then
   begin
-    if (AWnd = LS^.TargetHwnd) or (ReadVisibleFrame(AWnd, LR) and IntersectRect(LI, LR, LS^.TargetRect)) then begin LS^.QueryError := True; Exit(False); end;
+    if (AWnd = LS^.TargetHwnd) or (not ReadVisibleFrame(AWnd, LR)) or IntersectRect(LI, LR, LS^.TargetRect) then begin LS^.QueryError := True; Exit(False); end;
     Exit(True);
   end;
   if LCloak = wcqCloaked then Exit(True);
   if AWnd = LS^.TargetHwnd then begin LS^.SeenTarget := True; Exit(False); end;
-  if ReadVisibleFrame(AWnd, LR) and IntersectRect(LI, LR, LS^.TargetRect) then
+  if not ReadVisibleFrame(AWnd, LR) then begin LS^.QueryError := True; Exit(False); end;
+  if IntersectRect(LI, LR, LS^.TargetRect) then
   begin
     LEx := DWORD(GetWindowLongPtr(AWnd, GWL_EXSTYLE)); LC.WindowHandle := AWnd; LC.WindowRect := LR;
     LC.IsLayered := (LEx and WS_EX_LAYERED) <> 0; LC.IsTransparent := (LEx and WS_EX_TRANSPARENT) <> 0;
