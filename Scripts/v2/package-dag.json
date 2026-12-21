@@ -6,6 +6,7 @@
     "Features/DeepBase.Desktop.Actor.Types.pas",
     "Features/DeepBase.Desktop.Actor.InputWin32.pas",
     "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+    "Features/DeepBase.Desktop.Actor.Calibration.pas",
     "Features/DeepBase.Desktop.Actor.Locators.pas",
     "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
     "Features/DeepBase.Desktop.Actor.Engine.pas",
@@ -206,6 +207,7 @@
         "Features/DeepBase.Desktop.Actor.Types.pas",
         "Features/DeepBase.Desktop.Actor.InputWin32.pas",
         "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
+        "Features/DeepBase.Desktop.Actor.Calibration.pas",
         "Features/DeepBase.Desktop.Actor.Locators.pas",
         "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
         "Features/DeepBase.Desktop.Actor.Engine.pas"
@@ -213,6 +215,7 @@
       "public_globs": [
         "Features/DeepBase.Desktop.Actor.Types.pas",
         "Features/DeepBase.Desktop.Actor.InputWin32.pas",
+        "Features/DeepBase.Desktop.Actor.Calibration.pas",
         "Features/DeepBase.Desktop.Actor.Locators.pas",
         "Features/DeepBase.Desktop.Actor.Engine.pas"
       ],

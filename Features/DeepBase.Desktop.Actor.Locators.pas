@@ -86,7 +86,8 @@ type
       const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
       const ASnapshot: TPixelBuffer; out APoint: TPoint;
       out ARect: TRect; out AMessage: string): TGuiGateVerdict;
-    function LocateByColorMulti(const AControl: TGuiControlSpec;
+    function LocateByColorMulti(const AProfile: TGuiProfileBundle;
+      const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
       const ASnapshot: TPixelBuffer; out APoint: TPoint;
       out ARect: TRect; out AMessage: string): TGuiGateVerdict;
     function LocateByOcrLabel(const AProfile: TGuiProfileBundle;
@@ -146,6 +147,9 @@ type
 function UiaControlTypeFromName(const AName: string): Integer;
 function NormalizeOcrText(const AText: string): string;
 function CropPixelBuffer(const ASrc: TPixelBuffer; const ARect: TRect): TPixelBuffer;
+function EvaluateUiaCandidateRects(const ACandidates: TArray<TRect>;
+  const AExpectedScreenRect: TRect; AHasExpectedRect: Boolean;
+  out ASelectedRect: TRect): TGuiGateVerdict;
 
 implementation
 
@@ -154,6 +158,45 @@ uses
   DeepBase.Desktop.Perception.OcrWinRt;
 
 { 工具 }
+
+function EnvCoordOrigin(const AProfile: TGuiProfileBundle;
+  const AEnv: TGuiEnvFingerprint): TPoint;
+begin
+  if (AProfile.GeometryOrigin = ggoClientPhysicalPx) and (AEnv.ClientScreenRectPx.Width > 0) then
+    Result := AEnv.ClientScreenRectPx.TopLeft
+  else
+    Result := AEnv.WindowRect.TopLeft;
+end;
+
+function EvaluateUiaCandidateRects(const ACandidates: TArray<TRect>;
+  const AExpectedScreenRect: TRect; AHasExpectedRect: Boolean;
+  out ASelectedRect: TRect): TGuiGateVerdict;
+var
+  I, LHits: Integer;
+  LCenter: TPoint;
+begin
+  ASelectedRect := Rect(0, 0, 0, 0);
+  LHits := 0;
+  for I := 0 to High(ACandidates) do
+  begin
+    if AHasExpectedRect then
+    begin
+      LCenter := Point((ACandidates[I].Left + ACandidates[I].Right) div 2,
+        (ACandidates[I].Top + ACandidates[I].Bottom) div 2);
+      if not PtInRect(AExpectedScreenRect, LCenter) then
+        Continue;
+    end;
+    Inc(LHits);
+    if LHits = 1 then
+      ASelectedRect := ACandidates[I]
+    else
+      Exit(gvAnchorAmbiguous);
+  end;
+  if LHits = 0 then
+    Result := gvAnchorMismatch
+  else
+    Result := gvOk;
+end;
 
 function NormalizeOcrText(const AText: string): string;
 var
@@ -339,6 +382,7 @@ var
   LROI: TRect;
   LResult: TEdgeZnccResult;
   LExpected: TRect;
+  LOrig: TPoint;
 begin
   Result := gvAnchorMismatch;
   AMessage := '';
@@ -354,15 +398,16 @@ begin
   end;
   try
     LExpected := AControl.ExpectedRectRel.ToRect;
+    LOrig := EnvCoordOrigin(AProfile, AEnv);
     { D7：ROI 按 LayoutTolerancePx 外扩容忍微移；坐标系为屏幕坐标
       （FindEdgeZncc 内部按快照 OriginX/Y 换算），外扩后由匹配器钳制。 }
     { D7：期望矩未标定（IsSet=False）时 ROI 留空 = 全快照搜索。 }
     LROI := Rect(0, 0, 0, 0);
     if AControl.ExpectedRectRel.IsSet then
-      LROI := Rect(AEnv.WindowRect.Left + LExpected.Left - AControl.LayoutTolerancePx,
-        AEnv.WindowRect.Top + LExpected.Top - AControl.LayoutTolerancePx,
-        AEnv.WindowRect.Left + LExpected.Right + AControl.LayoutTolerancePx,
-        AEnv.WindowRect.Top + LExpected.Bottom + AControl.LayoutTolerancePx);
+      LROI := Rect(LOrig.X + LExpected.Left - AControl.LayoutTolerancePx,
+        LOrig.Y + LExpected.Top - AControl.LayoutTolerancePx,
+        LOrig.X + LExpected.Right + AControl.LayoutTolerancePx,
+        LOrig.Y + LExpected.Bottom + AControl.LayoutTolerancePx);
     if (not TTemplateMatcher.FindEdgeZncc(ASnapshot, LTemplate, LROI, LResult)) then
     begin
       AMessage := 'edge zncc search unavailable';
@@ -397,12 +442,17 @@ begin
   end;
 end;
 
-function TVisualMapLocator.LocateByColorMulti(const AControl: TGuiControlSpec;
+function TVisualMapLocator.LocateByColorMulti(const AProfile: TGuiProfileBundle;
+  const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
   const ASnapshot: TPixelBuffer; out APoint: TPoint; out ARect: TRect;
   out AMessage: string): TGuiGateVerdict;
 var
   LSpecs: TColorPointSpecArray;
-  LResult: TColorMatchResult;
+  LOrig: TPoint;
+  LExpected, LScanRect: TRect;
+  LW, LH, LX, LY, I, LPx, LPy, LMatches: Integer;
+  LAllOk: Boolean;
+  LMinX, LMinY, LMaxX, LMaxY: Integer;
 begin
   Result := gvAnchorMismatch;
   AMessage := '';
@@ -411,15 +461,64 @@ begin
     AMessage := 'color spec parse failed';
     Exit;
   end;
-  LResult := TColorMatcher.FindMultiColor(ASnapshot, LSpecs);
-  if not LResult.Found then
+  LW := ASnapshot.Width;
+  LH := ASnapshot.Height;
+  if AControl.ExpectedRectRel.IsSet then
+  begin
+    LOrig := EnvCoordOrigin(AProfile, AEnv);
+    LExpected := AControl.ExpectedRectRel.ToRect;
+    LScanRect := Rect(
+      Max(0, LOrig.X + LExpected.Left - AControl.LayoutTolerancePx - ASnapshot.OriginX),
+      Max(0, LOrig.Y + LExpected.Top - AControl.LayoutTolerancePx - ASnapshot.OriginY),
+      Min(LW, LOrig.X + LExpected.Right + AControl.LayoutTolerancePx - ASnapshot.OriginX),
+      Min(LH, LOrig.Y + LExpected.Bottom + AControl.LayoutTolerancePx - ASnapshot.OriginY));
+    if LScanRect.IsEmpty then
+    begin
+      AMessage := 'color roi empty';
+      Exit;
+    end;
+  end
+  else
+    LScanRect := Rect(0, 0, LW, LH);
+  LMatches := 0;
+  for LY := LScanRect.Top to LScanRect.Bottom - 1 do
+    for LX := LScanRect.Left to LScanRect.Right - 1 do
+    begin
+      LAllOk := True;
+      LMinX := MaxInt; LMinY := MaxInt; LMaxX := -MaxInt; LMaxY := -MaxInt;
+      for I := 0 to High(LSpecs) do
+      begin
+        LPx := LX + LSpecs[I].DX;
+        LPy := LY + LSpecs[I].DY;
+        if (LPx < 0) or (LPy < 0) or (LPx >= LW) or (LPy >= LH)
+          or (not TColorMatcher.CheckColorAt(ASnapshot, LPx, LPy, LSpecs[I].Color, LSpecs[I].Tol)) then
+        begin
+          LAllOk := False;
+          Break;
+        end;
+        if LPx < LMinX then LMinX := LPx;
+        if LPy < LMinY then LMinY := LPy;
+        if LPx > LMaxX then LMaxX := LPx;
+        if LPy > LMaxY then LMaxY := LPy;
+      end;
+      if LAllOk then
+      begin
+        Inc(LMatches);
+        if LMatches > 1 then
+        begin
+          AMessage := 'multi-color anchor ambiguous (>1 hit)';
+          Exit(gvAnchorAmbiguous);
+        end;
+        APoint := Point(ASnapshot.OriginX + LX, ASnapshot.OriginY + LY);
+        ARect := Rect(ASnapshot.OriginX + LMinX, ASnapshot.OriginY + LMinY,
+          ASnapshot.OriginX + LMaxX + 1, ASnapshot.OriginY + LMaxY + 1);
+      end;
+    end;
+  if LMatches = 0 then
   begin
     AMessage := 'multi-color anchor not found';
     Exit;
   end;
-  APoint := Point(LResult.MatchX, LResult.MatchY);
-  ARect := Rect(LResult.MatchX - 2, LResult.MatchY - 2,
-    LResult.MatchX + 3, LResult.MatchY + 3);
   Result := gvOk;
 end;
 
@@ -430,11 +529,13 @@ function TVisualMapLocator.LocateByOcrLabel(const AProfile: TGuiProfileBundle;
 var
   LExpected: TRect;
   LCropRect: TRect;
-  LMarginX, LMarginY: Integer;
+  LMarginX, LMarginY, LMatches: Integer;
+  LOrig: TPoint;
   LCrop: TPixelBuffer;
   LItems: TArray<TGuiOcrItem>;
   LItem: TGuiOcrItem;
   LLabel: string;
+  LItemHit: Boolean;
 begin
   Result := gvAnchorMismatch;
   AMessage := '';
@@ -448,18 +549,25 @@ begin
     AMessage := 'no expected ocr labels';
     Exit;
   end;
+  if not AControl.ExpectedRectRel.IsSet then
+  begin
+    AMessage := 'ocr expected_rect_rel missing';
+    Exit;
+  end;
+  LOrig := EnvCoordOrigin(AProfile, AEnv);
   LExpected := AControl.ExpectedRectRel.ToRect;
   LMarginX := System.Math.Max(8, LExpected.Width div 2);
   LMarginY := System.Math.Max(8, LExpected.Height div 2);
-  { D7：窗相对坐标 → 快照像素坐标：screen = WindowRect.Left + rel，
-    px = screen - OriginX（原实现两处符号写反，非 (0,0) 窗口必错位）。 }
   LCropRect := Rect(
-    System.Math.Max(0, LExpected.Left - LMarginX + AEnv.WindowRect.Left - ASnapshot.OriginX),
-    System.Math.Max(0, LExpected.Top - LMarginY + AEnv.WindowRect.Top - ASnapshot.OriginY),
-    System.Math.Min(ASnapshot.Width, LExpected.Right + LMarginX + AEnv.WindowRect.Left - ASnapshot.OriginX),
-    System.Math.Min(ASnapshot.Height, LExpected.Bottom + LMarginY + AEnv.WindowRect.Top - ASnapshot.OriginY));
+    System.Math.Max(0, LExpected.Left - LMarginX + LOrig.X - ASnapshot.OriginX),
+    System.Math.Max(0, LExpected.Top - LMarginY + LOrig.Y - ASnapshot.OriginY),
+    System.Math.Min(ASnapshot.Width, LExpected.Right + LMarginX + LOrig.X - ASnapshot.OriginX),
+    System.Math.Min(ASnapshot.Height, LExpected.Bottom + LMarginY + LOrig.Y - ASnapshot.OriginY));
   if LCropRect.IsEmpty then
-    LCropRect := Rect(0, 0, ASnapshot.Width, ASnapshot.Height);
+  begin
+    AMessage := 'ocr crop rect empty';
+    Exit;
+  end;
   LCrop := CropPixelBuffer(ASnapshot, LCropRect);
   try
     if not FOcr.RecognizeItems(LCrop, LItems) then
@@ -467,18 +575,34 @@ begin
       AMessage := 'ocr recognition unavailable';
       Exit;
     end;
+    LMatches := 0;
     for LItem in LItems do
+    begin
+      LItemHit := False;
       for LLabel in AControl.ExpectedLabels do
         if NormalizeOcrText(LItem.Text) = NormalizeOcrText(LLabel) then
         begin
-          ARect := Rect(LCropRect.Left + LItem.Bounds.Left + ASnapshot.OriginX,
-            LCropRect.Top + LItem.Bounds.Top + ASnapshot.OriginY,
-            LCropRect.Left + LItem.Bounds.Right + ASnapshot.OriginX,
-            LCropRect.Top + LItem.Bounds.Bottom + ASnapshot.OriginY);
-          APoint := Point((ARect.Left + ARect.Right) div 2,
-            (ARect.Top + ARect.Bottom) div 2);
-          Exit(gvOk);
+          LItemHit := True;
+          Break;
         end;
+      if LItemHit then
+      begin
+        Inc(LMatches);
+        if LMatches > 1 then
+        begin
+          AMessage := 'expected ocr label ambiguous (>1 hit)';
+          Exit(gvAnchorAmbiguous);
+        end;
+        ARect := Rect(LCropRect.Left + LItem.Bounds.Left + ASnapshot.OriginX,
+          LCropRect.Top + LItem.Bounds.Top + ASnapshot.OriginY,
+          LCropRect.Left + LItem.Bounds.Right + ASnapshot.OriginX,
+          LCropRect.Top + LItem.Bounds.Bottom + ASnapshot.OriginY);
+        APoint := Point((ARect.Left + ARect.Right) div 2,
+          (ARect.Top + ARect.Bottom) div 2);
+      end;
+    end;
+    if LMatches = 1 then
+      Exit(gvOk);
     AMessage := 'expected ocr label not found';
   finally
     LCrop.Release;
@@ -509,7 +633,7 @@ begin
         Result := LocateByOcrLabel(AProfile, AControl, AEnv, LSnapshot,
           APoint, ARect, AMessage);
       gvmColorMulti:
-        Result := LocateByColorMulti(AControl, LSnapshot,
+        Result := LocateByColorMulti(AProfile, AControl, AEnv, LSnapshot,
           APoint, ARect, AMessage);
     else
       Result := LocateByEdgeZncc(AProfile, AControl, AEnv, LSnapshot,
@@ -537,10 +661,15 @@ var
   LCondition: IUIAutomationCondition;
   LParts: TArray<IUIAutomationCondition>;
   LCombined: IUIAutomationCondition;
+  LFoundArr: IUIAutomationElementArray;
   LFound: IUIAutomationElement;
+  LCount, LIdx: SYSINT;
+  LRects: TArray<TRect>;
   LTypeId: Integer;
   LRect: tagRECT;
   LControlType: Integer;
+  LOrig: TPoint;
+  LExpectedScreen: TRect;
 begin
   Result := gvAnchorMismatch;
   AMessage := '';
@@ -611,27 +740,46 @@ begin
         LCombined := LCondition;
       end;
     end;
-    LFound := nil;
-    LRoot.FindFirst(TreeScope_Subtree, LCombined, LFound);
-    if LFound = nil then
+    LFoundArr := nil;
+    LRoot.FindAll(TreeScope_Subtree, LCombined, LFoundArr);
+    if LFoundArr = nil then
     begin
       AMessage := 'uia element not found';
       Exit;
     end;
-    if LTypeId <> 0 then
+    LCount := 0;
+    LFoundArr.Get_Length(LCount);
+    LRects := nil;
+    for LIdx := 0 to LCount - 1 do
     begin
-      LFound.get_CurrentControlType(LControlType);
-      if LControlType <> LTypeId then
+      LFound := nil;
+      if (LFoundArr.GetElement(LIdx, LFound) <> S_OK) or (LFound = nil) then
+        Continue;
+      if LTypeId <> 0 then
       begin
-        AMessage := 'uia control type mismatch';
-        Exit;
+        LFound.get_CurrentControlType(LControlType);
+        if LControlType <> LTypeId then
+          Continue;
       end;
+      LFound.get_CurrentBoundingRectangle(LRect);
+      SetLength(LRects, Length(LRects) + 1);
+      LRects[High(LRects)] := Rect(LRect.left, LRect.top, LRect.right, LRect.bottom);
     end;
-    LFound.get_CurrentBoundingRectangle(LRect);
-    ARect := Rect(LRect.left, LRect.top, LRect.right, LRect.bottom);
-    APoint := Point((ARect.Left + ARect.Right) div 2,
-      (ARect.Top + ARect.Bottom) div 2);
-    Result := gvOk;
+    LOrig := EnvCoordOrigin(AProfile, AEnv);
+    LExpectedScreen := Rect(
+      LOrig.X + AControl.ExpectedRectRel.X - AControl.LayoutTolerancePx,
+      LOrig.Y + AControl.ExpectedRectRel.Y - AControl.LayoutTolerancePx,
+      LOrig.X + AControl.ExpectedRectRel.X + AControl.ExpectedRectRel.W + AControl.LayoutTolerancePx,
+      LOrig.Y + AControl.ExpectedRectRel.Y + AControl.ExpectedRectRel.H + AControl.LayoutTolerancePx);
+    Result := EvaluateUiaCandidateRects(LRects, LExpectedScreen,
+      AControl.ExpectedRectRel.IsSet, ARect);
+    if Result = gvAnchorAmbiguous then
+      AMessage := 'uia locator ambiguous (>1 hit)'
+    else if Result <> gvOk then
+      AMessage := 'uia element not found'
+    else
+      APoint := Point((ARect.Left + ARect.Right) div 2,
+        (ARect.Top + ARect.Bottom) div 2);
   except
     on E: Exception do
     begin

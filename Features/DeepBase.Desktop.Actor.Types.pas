@@ -95,6 +95,7 @@ type
     ExcludeRects: TArray<TGuiRectRel>;
     BaselineSha256: string;
     VerifyMode: string; // 'edge_zncc' | 'exact_hash'
+    AnchorMode: string; // 'window_fixed' | 'follow_control'
   end;
 
   TGuiControlSpec = record
@@ -150,6 +151,7 @@ type
     AbiMajor: Integer;
     AbiMinor: Integer;
     GeometryOrigin: TGuiGeometryOrigin;
+    MaxCalibrationShiftPx: Integer;
     Controls: TArray<TGuiControlSpec>;
     Templates: TDictionary<string, TBytes>;
     function FindControl(const AKey: string; out AControl: TGuiControlSpec): Boolean;
@@ -181,6 +183,7 @@ type
     ScopeHash: string;
     ExpiresAtUtc: TDateTime;
     Nonce: string;
+    GrantSchemaVer: Integer;
   end;
 
   TGuiActionRequest = record
@@ -539,6 +542,7 @@ begin
   Result.Name := JsonStr(AObj, 'name', '');
   Result.BaselineSha256 := JsonStr(AObj, 'baseline_sha256', '');
   Result.VerifyMode := JsonStr(AObj, 'verify_mode', 'edge_zncc');
+  Result.AnchorMode := JsonStr(AObj, 'anchor_mode', 'window_fixed');
   Result.RectRel := RectRelFromJson(AObj.GetValue('rect') as TJSONObject);
   Result.ExcludeRects := nil;
   LValue := AObj.GetValue('exclude_rects');
@@ -623,6 +627,7 @@ begin
   Result.SigningKeyId := JsonStr(AObj, 'signing_key_id', '');
   Result.AppVerBand := JsonStr(AObj, 'app_ver_band', '*');
   Result.GeometryOrigin := StrToGuiGeometryOrigin(JsonStr(AObj, 'geometry_origin', ''), ggoUnknownLegacy);
+  Result.MaxCalibrationShiftPx := JsonInt(AObj, 'max_calibration_shift_px', 0);
   Result.AbiMajor := JsonInt(AObj, 'abi_major', 0);
   Result.AbiMinor := JsonInt(AObj, 'abi_minor', 0);
   LValue := AObj.GetValue('abi');

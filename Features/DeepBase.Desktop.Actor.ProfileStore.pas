@@ -82,6 +82,7 @@ type
     class function ValidatePackEntryName(const AName: string): Boolean;
     class function UnpackPack(const APackBytes: TBytes;
       out AFiles: TArray<TGuiPackFile>; out AMessage: string): Boolean;
+    property ConsumerDbPath: string read FConsumerPath;
   end;
 
 implementation
@@ -144,7 +145,11 @@ const
     'reset_by TEXT NOT NULL DEFAULT '''', reset_at_utc TEXT,' +
     'PRIMARY KEY(profile_key, generation));' +
     'CREATE TABLE IF NOT EXISTS gate_failures (' +
-    'profile_key TEXT, control_key TEXT, generation INTEGER, circuitable INTEGER, failed_at TEXT)';
+    'profile_key TEXT, control_key TEXT, generation INTEGER, circuitable INTEGER, failed_at TEXT);' +
+    'CREATE TABLE IF NOT EXISTS gui_calibration_revocations (' +
+    'db_instance_guid TEXT NOT NULL, lease_id TEXT NOT NULL, scope_key TEXT NOT NULL,' +
+    'revoked_up_to_rev INTEGER NOT NULL, reason TEXT NOT NULL, created_at_utc TEXT NOT NULL,' +
+    'PRIMARY KEY (db_instance_guid, lease_id, revoked_up_to_rev))';
 
 function InvariantSettings: TFormatSettings;
 begin
