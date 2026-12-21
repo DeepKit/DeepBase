@@ -181,6 +181,18 @@ begin
   Assert.IsTrue(LInfoC1.ScreenScopeKey.StartsWith('CLONE:'));
   Assert.AreEqual(LInfoC1.ScreenScopeKey, LInfoC2.ScreenScopeKey);
 
+  // R9-04: Mixed [valid, invalid] and all-invalid [invalid, invalid] clone groups stay distinct from single screens
+  var LInvB := MakeTarget(0, 0, 'GhostB', '\\?\DISPLAY#Default_Monitor#2', False);
+  var LInvB2 := MakeTarget(0, 0, 'GhostC', '\\?\DISPLAY#Default_Monitor#3', False);
+  var LMix1 := LPrimary; LMix1.Targets := [LPrimary.Targets[0], LInvB];
+  var LMix2 := LPrimary; LMix2.Targets := [LInvB, LPrimary.Targets[0]];
+  var LInfoMix1 := BuildScreenScopeKey(LMix1, 150, wdakPerMonitorAware, [LMix1]);
+  var LInfoMix2 := BuildScreenScopeKey(LMix2, 150, wdakPerMonitorAware, [LMix2]);
+  Assert.IsTrue(LInfoMix1.IsCloneGroup); Assert.IsTrue(LInfoMix1.IsFallbackDeviceId);
+  Assert.IsTrue(LInfoMix1.ScreenScopeKey.StartsWith('CLONE:'));
+  Assert.AreEqual(LInfoMix1.ScreenScopeKey, LInfoMix2.ScreenScopeKey);
+  Assert.AreNotEqual(LInfo1.ScreenScopeKey, LInfoMix1.ScreenScopeKey);
+
   // VM/RDP fallback without EDID
   LRdp := Default(TScreenMonitorTopology);
   LRdp.MonitorHandle := 201;
@@ -191,6 +203,14 @@ begin
   LInfoRdp := BuildScreenScopeKey(LRdp, 100, wdakPerMonitorAware, [LRdp]);
   Assert.IsTrue(LInfoRdp.IsFallbackDeviceId);
   Assert.IsTrue(LInfoRdp.ScreenScopeKey.StartsWith('DEV:'));
+  var LInvClone1 := LRdp; LInvClone1.Targets := [LInvB, LInvB2];
+  var LInvClone2 := LRdp; LInvClone2.Targets := [LInvB2, LInvB];
+  var LInfoInvC1 := BuildScreenScopeKey(LInvClone1, 100, wdakPerMonitorAware, [LInvClone1]);
+  var LInfoInvC2 := BuildScreenScopeKey(LInvClone2, 100, wdakPerMonitorAware, [LInvClone2]);
+  Assert.IsTrue(LInfoInvC1.IsCloneGroup); Assert.IsTrue(LInfoInvC1.IsFallbackDeviceId);
+  Assert.IsTrue(LInfoInvC1.ScreenScopeKey.StartsWith('CLONE:'));
+  Assert.AreEqual(LInfoInvC1.ScreenScopeKey, LInfoInvC2.ScreenScopeKey);
+  Assert.AreNotEqual(LInfoRdp.ScreenScopeKey, LInfoInvC1.ScreenScopeKey);
 
   // CaptureScreenScope delegates to injected IScreenTopologyProvider (negative-origin monitor)
   LFake := TFakeTopologyProvider.Create;

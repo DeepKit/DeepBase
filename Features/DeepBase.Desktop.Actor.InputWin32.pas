@@ -29,6 +29,7 @@ type
   IDesktopInputGeometryBindable = interface
     ['{2C7D9E14-5A8B-43F1-B204-8E6F1A9C3D06}']
     procedure BindGeometryWindow(AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
+    procedure BindLiveForegroundGate(ARequire: Boolean);
   end;
 
   TWin32DesktopInputDevice = class(TInterfacedObject, IDesktopInputDevice,
@@ -37,6 +38,7 @@ type
     FDriver: TWin32InputDriver;
     FOwnsDriver: Boolean;
     FGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+    FRequireLiveForeground: Boolean;
     FLastOutcome: TWin32InputOutcome;
     FLastDispatchState: TGuiDispatchState;
     FLastError: string;
@@ -48,6 +50,7 @@ type
 
     procedure BindTargetWindow(ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
     procedure BindGeometryWindow(AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
+    procedure BindLiveForegroundGate(ARequire: Boolean);
     function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
       const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
     function MoveAndLeftClickEx(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
@@ -139,6 +142,7 @@ procedure TWin32DesktopInputDevice.BindTargetWindow(
   ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
 begin
   FGeometryHwnd := 0;
+  FRequireLiveForeground := False;
   FDriver.BindTargetWindow(ATargetHwnd);
 end;
 
@@ -146,6 +150,12 @@ procedure TWin32DesktopInputDevice.BindGeometryWindow(
   AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
 begin
   FGeometryHwnd := AGeometryHwnd;
+  FDriver.BindGeometryWindow(AGeometryHwnd);
+end;
+
+procedure TWin32DesktopInputDevice.BindLiveForegroundGate(ARequire: Boolean);
+begin
+  FRequireLiveForeground := ARequire;
 end;
 
 function TWin32DesktopInputDevice.MoveAndLeftClick(const AScreenPt: TPoint;
@@ -168,7 +178,8 @@ begin
   LGuard.ClientScreenRectPx := AClientScreenRectPx;
   LGuard.LocatedRectPx := ALocatedRectPx;
   LGuard.ClickPointPx := AScreenPt;
-  LGuard.Enforced := (AFrameRootHwnd <> 0) or (not AClientScreenRectPx.IsEmpty);
+  LGuard.RequireLiveForeground := FRequireLiveForeground;
+  LGuard.Enforced := (AFrameRootHwnd <> 0) or (not AClientScreenRectPx.IsEmpty) or FRequireLiveForeground;
   Result := RecordOutcome(
     FDriver.MoveAndLeftClickEx(AScreenPt, AHoverSettleMs, AAbortCheck, LGuard, LPhase));
   ADispatchState := MapWin32DispatchPhase(LPhase);

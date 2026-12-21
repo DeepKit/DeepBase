@@ -97,11 +97,12 @@ implementation
 const
   SQL_CAL_SCHEMA =
     'CREATE TABLE IF NOT EXISTS gui_calibration_meta (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), db_instance_guid TEXT NOT NULL, created_at_utc TEXT NOT NULL);' +
-    'CREATE TABLE IF NOT EXISTS gui_calibration_leases (scope_key TEXT PRIMARY KEY, db_instance_guid TEXT NOT NULL, lease_id TEXT NOT NULL, lease_rev INTEGER NOT NULL CHECK (lease_rev > 0),' +
+    'CREATE TABLE IF NOT EXISTS gui_calibration_leases (scope_key TEXT PRIMARY KEY, db_instance_guid TEXT NOT NULL, lease_id TEXT NOT NULL UNIQUE, lease_rev INTEGER NOT NULL CHECK (lease_rev > 0),' +
     'consumer_id TEXT NOT NULL, profile_key TEXT NOT NULL, profile_generation INTEGER NOT NULL, control_key TEXT NOT NULL, screen_scope_key TEXT NOT NULL, anchor_corner INTEGER NOT NULL,' +
     'base_client_w INTEGER NOT NULL, base_client_h INTEGER NOT NULL, offset_dx INTEGER NOT NULL, offset_dy INTEGER NOT NULL, layout_tolerance_override_px INTEGER NOT NULL DEFAULT 0,' +
     'allow_size_or_dpi_relax INTEGER NOT NULL DEFAULT 0 CHECK (allow_size_or_dpi_relax IN (0,1)), lease_mode INTEGER NOT NULL, logon_luid_hex TEXT NOT NULL, expires_at_utc TEXT NOT NULL,' +
-    'state TEXT NOT NULL, row_sha256 TEXT NOT NULL, updated_at_utc TEXT NOT NULL)';
+    'state TEXT NOT NULL, row_sha256 TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_gui_cal_lease_id ON gui_calibration_leases(lease_id)';
 
 function InvFmt: TFormatSettings;
 begin
@@ -152,6 +153,8 @@ end;
 
 function CanonicalLeaseScopeKey(const ALease: TGuiCalibrationLease): string;
 begin Result := MakeCalibrationScopeKey(ALease.ConsumerId, ALease.ProfileKey, ALease.ProfileGeneration, ALease.ControlKey, ALease.ScreenScopeKey); end;
+function HasValidLeaseIdentity(const ALease: TGuiCalibrationLease): Boolean;
+begin Result := (Trim(ALease.ConsumerId) <> '') and (Trim(ALease.ProfileKey) <> '') and (ALease.ProfileGeneration > 0) and (Trim(ALease.ControlKey) <> '') and (Trim(ALease.ScreenScopeKey) <> '') and (ALease.ScopeKey = CanonicalLeaseScopeKey(ALease)); end;
 function ComputeLeaseRowSha256(const ALease: TGuiCalibrationLease): string;
 begin
   Result := Sha256Utf8(Format('%s|%s|%s|%d|%s|%s|%d|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s', [
@@ -426,7 +429,7 @@ var LC: TFDConnection; LQ: TFDQuery; LCurRev: Int64; LCurId, LCurGuid, LGuid: st
 begin
   Result := False; AErr := ''; LInTx := False;
   if not ValidateLeaseExpiry(ALease, ANowUtc, True, AErr) then Exit;
-  if (Trim(ALease.ConsumerId) = '') or (Trim(ALease.ProfileKey) = '') or (Trim(ALease.ControlKey) = '') or (Trim(ALease.ScreenScopeKey) = '') or (ALease.ScopeKey <> CanonicalLeaseScopeKey(ALease)) then begin AErr := 'SCOPE_KEY_MISMATCH'; Exit; end;
+  if not HasValidLeaseIdentity(ALease) then begin AErr := 'SCOPE_KEY_MISMATCH'; Exit; end;
   LC := OpenCalConn(False);
   try
     LQ := NewQuery(LC);
@@ -447,6 +450,9 @@ begin
         if ((AExpectedRev > 0) or (ALease.LeaseId <> '')) and (ALease.LeaseId <> LCurId) then begin AErr := 'CAS_LEASE_ID_MISMATCH'; Exit; end;
         if LCurRev <> AExpectedRev then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
       end;
+      LQ.Close; LQ.SQL.Text := 'SELECT 1 FROM gui_calibration_leases WHERE lease_id=:lid AND scope_key<>:sk';
+      LQ.ParamByName('lid').AsString := LCurId; LQ.ParamByName('sk').AsString := ALease.ScopeKey; LQ.Open;
+      if not LQ.Eof then begin AErr := 'CAS_LEASE_ID_CONFLICT'; Exit; end;
       LQ.Close; ALease.DbInstanceGuid := LGuid; ALease.LeaseId := LCurId; ALease.LeaseRev := LCurRev + 1;
       if ALease.State = '' then ALease.State := 'active'; ALease.RowSha256 := ComputeLeaseRowSha256(ALease);
       if LCurRev = 0 then
@@ -553,11 +559,12 @@ begin
         LQ.SQL.Text := 'SELECT * FROM gui_calibration_leases WHERE ' + AWhereCol + '=:v';
         LQ.ParamByName('v').AsString := AWhereVal; LQ.Open;
         if not LoadLeaseRow(LQ, ALease) then Exit(clsNotFound);
+        LQ.Next; if not LQ.Eof then begin AErr := 'LEASE_ID_DUPLICATE'; Exit(clsErrorFailClosed); end;
         LQ.Close;
       finally LQ.Free; end;
     finally LC.Free; end;
   except on E: Exception do begin AErr := E.Message; Exit(clsErrorFailClosed); end; end;
-  if (ALease.DbInstanceGuid <> LMetaGuid) or (ALease.ScopeKey <> CanonicalLeaseScopeKey(ALease)) or ((AWhereCol = 'scope_key') and (ALease.ScopeKey <> AWhereVal)) or (ALease.RowSha256 <> ComputeLeaseRowSha256(ALease)) then begin AErr := 'LEASE_INTEGRITY_MISMATCH'; Exit(clsErrorFailClosed); end;
+  if (ALease.DbInstanceGuid <> LMetaGuid) or (Trim(ALease.LeaseId) = '') or (not HasValidLeaseIdentity(ALease)) or ((AWhereCol = 'scope_key') and (ALease.ScopeKey <> AWhereVal)) or (ALease.RowSha256 <> ComputeLeaseRowSha256(ALease)) then begin AErr := 'LEASE_INTEGRITY_MISMATCH'; Exit(clsErrorFailClosed); end;
   if ALease.State <> 'active' then begin AErr := 'LEASE_NOT_ACTIVE'; Exit(clsRevokedOrExpired); end;
   if (ALease.LeaseMode = clmLogonSession) and (not SameText(ALease.LogonLuidHex, ACurrentLogonLuidHex)) then begin AErr := 'LOGON_LUID_MISMATCH'; Exit(clsRevokedOrExpired); end;
   if not ValidateLeaseExpiry(ALease, ANowUtc, False, AErr) then Exit(clsRevokedOrExpired);

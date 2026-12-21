@@ -179,7 +179,15 @@ begin
   finally SetThreadDpiAwarenessContext(LPrevCtx); end;
 end;
 
-function SortAndBaseKey(const ATargets: TArray<TScreenTargetDescriptor>; const ARect: TRect; out AValidCount: Integer; out ASorted: TArray<TScreenTargetDescriptor>): string;
+function FormatTargetToken(const ATgt: TScreenTargetDescriptor; const AMonName: string; const ARect: TRect): string;
+var LId: string;
+begin
+  if ATgt.EdidValid then Exit(Format('EDID:%4.4X-%4.4X:%s:%dx%d', [ATgt.EdidManufactureId, ATgt.EdidProductCodeId, Trim(ATgt.FriendlyName), ARect.Width, ARect.Height]));
+  LId := Trim(ATgt.MonitorDevicePath); if LId = '' then LId := AMonName;
+  Result := Format('NOEDID:%s:%s:%dx%d', [Trim(ATgt.FriendlyName), LId, ARect.Width, ARect.Height]);
+end;
+
+function SortAndBaseKey(const ATargets: TArray<TScreenTargetDescriptor>; const AMonName: string; const ARect: TRect; out AValidCount: Integer; out ASorted: TArray<TScreenTargetDescriptor>): string;
 var I: Integer; LParts: TStringList;
 begin
   ASorted := Copy(ATargets);
@@ -194,32 +202,32 @@ begin
     end));
   AValidCount := 0; LParts := TStringList.Create;
   try
-    for I := 0 to High(ASorted) do
-      if ASorted[I].EdidValid then begin Inc(AValidCount); LParts.Add(Format('EDID:%4.4X-%4.4X:%s:%dx%d', [ASorted[I].EdidManufactureId, ASorted[I].EdidProductCodeId, Trim(ASorted[I].FriendlyName), ARect.Width, ARect.Height])); end;
-    if AValidCount = 1 then Result := LParts[0]
-    else if AValidCount > 1 then Result := 'CLONE:' + String.Join('+', LParts.ToStringArray)
-    else Result := '';
+    for I := 0 to High(ASorted) do begin if ASorted[I].EdidValid then Inc(AValidCount); LParts.Add(FormatTargetToken(ASorted[I], AMonName, ARect)); end;
+    if Length(ASorted) > 1 then Result := 'CLONE:' + String.Join('+', LParts.ToStringArray)
+    else if AValidCount = 1 then Result := LParts[0] else Result := '';
   finally LParts.Free; end;
 end;
 
 function BuildScreenScopeKey(const AMonitor: TScreenMonitorTopology; AFrameRootDpiPct: Integer; AAwareness: TWindowDpiAwarenessKind; const AAllMonitors: TArray<TScreenMonitorTopology>): TScreenScopeInfo;
-var LValid, LOtherValid, I: Integer; LSorted, LOtherSorted: TArray<TScreenTargetDescriptor>; LBase, LOtherBase: string; LDup: Boolean;
+var LValid, LOtherValid, I: Integer; LSorted, LOtherSorted: TArray<TScreenTargetDescriptor>; LBase, LOtherBase, LDisamb: string; LDup: Boolean;
 begin
   Result := Default(TScreenScopeInfo); Result.MonitorDeviceName := AMonitor.MonitorDeviceName;
   Result.MonitorBoundsPx := AMonitor.BoundsPx; Result.WorkAreaPx := AMonitor.WorkAreaPx;
   Result.MonitorDpiPct := AMonitor.MonitorDpiPct; Result.FrameRootDpiPct := AFrameRootDpiPct;
   Result.WindowDpiAwarenessKind := AAwareness;
-  LBase := SortAndBaseKey(AMonitor.Targets, AMonitor.BoundsPx, LValid, LSorted);
-  if LValid = 0 then begin Result.IsFallbackDeviceId := True; Result.ScreenScopeKey := Format('DEV:%s:%dx%d', [AMonitor.MonitorDeviceName, AMonitor.BoundsPx.Width, AMonitor.BoundsPx.Height]); Exit; end;
-  Result.IsCloneGroup := LValid > 1; LDup := False;
+  LBase := SortAndBaseKey(AMonitor.Targets, AMonitor.MonitorDeviceName, AMonitor.BoundsPx, LValid, LSorted);
+  Result.IsCloneGroup := Length(AMonitor.Targets) > 1;
+  if (not Result.IsCloneGroup) and (LValid = 0) then begin Result.IsFallbackDeviceId := True; Result.ScreenScopeKey := Format('DEV:%s:%dx%d', [AMonitor.MonitorDeviceName, AMonitor.BoundsPx.Width, AMonitor.BoundsPx.Height]); Exit; end;
+  Result.IsFallbackDeviceId := LValid < Length(AMonitor.Targets); LDup := False;
   for I := 0 to High(AAllMonitors) do
     if (AAllMonitors[I].MonitorHandle <> AMonitor.MonitorHandle) or (not SameText(AAllMonitors[I].MonitorDeviceName, AMonitor.MonitorDeviceName)) then
     begin
-      LOtherBase := SortAndBaseKey(AAllMonitors[I].Targets, AAllMonitors[I].BoundsPx, LOtherValid, LOtherSorted);
-      if (LOtherValid > 0) and (LOtherBase = LBase) then begin LDup := True; Break; end;
+      LOtherBase := SortAndBaseKey(AAllMonitors[I].Targets, AAllMonitors[I].MonitorDeviceName, AAllMonitors[I].BoundsPx, LOtherValid, LOtherSorted);
+      if (LOtherBase <> '') and (LOtherBase = LBase) then begin LDup := True; Break; end;
     end;
   // 仅两台同型号显示器并存时才附 devicePath 消歧，换扩展坞接口不掉租约。
-  if LDup and (Length(LSorted) > 0) and (LSorted[0].MonitorDevicePath <> '') then Result.ScreenScopeKey := LBase + ':' + LSorted[0].MonitorDevicePath else Result.ScreenScopeKey := LBase;
+  LDisamb := ''; if (Length(LSorted) > 0) and (LSorted[0].MonitorDevicePath <> '') then LDisamb := LSorted[0].MonitorDevicePath else LDisamb := AMonitor.MonitorDeviceName;
+  if LDup and (LDisamb <> '') then Result.ScreenScopeKey := LBase + ':' + LDisamb else Result.ScreenScopeKey := LBase;
 end;
 
 function MonEnumProc(AMon: HMONITOR; ADc: HDC; ARect: PRect; AData: LPARAM): BOOL; stdcall;

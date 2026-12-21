@@ -87,6 +87,7 @@ type
     Bounds: TRect;
     TotalDispatchCount: Integer;
     MouseDownCount: Integer;
+    KeyDispatchCount: Integer;
     FailMouseUp: Boolean;
     function GetVirtualDesktopBounds: TRect;
     function DispatchInputs(const AInputs: TArray<TInput>;
@@ -134,20 +135,26 @@ type
 
   TWp7fDenyOpCalController = class(TInterfacedObject, IHbCalibrationController)
   public
-    ProbeCount: Integer;
-    OpBeginCount: Integer;
-    OpEndCount: Integer;
+    ProbeCount, OpBeginCount, OpEndCount: Integer;
     DenyOpBegin: Boolean;
-    OnBeginHook: TFunc<string, Boolean>;
-    OnEndHook: TProc<string>;
+    OnBeginHook: TFunc<string, Boolean>; OnEndHook: TProc<string>;
     function GetSnapshot: THbCalibrationSnapshotVm;
     function OnWindowBound(const AIdentity: TWindowTripleIdentity): Boolean;
-    function OnProbeHoverRequested(const AControlKey: string;
-      out AVerdictText: string): Boolean;
-    function OnOffsetChanged(const AControlKey: string; ADx, ADy: Integer;
-      out AErr: string): Boolean;
+    function OnProbeHoverRequested(const AControlKey: string; out AVerdictText: string): Boolean;
+    function OnOffsetChanged(const AControlKey: string; ADx, ADy: Integer; out AErr: string): Boolean;
     function OnOperationBegin(const AOperationId: string): Boolean;
     procedure OnOperationEnd(const AOperationId: string);
+  end;
+  TWp7fShiftHoverDevice = class(TInterfacedObject, IDesktopInputDevice, IDesktopInputTargetBindable)
+  public
+    HoverCalls: Integer; OnBind: TProc;
+    constructor Create(const AOnBind: TProc);
+    procedure BindTargetWindow(ATargetHwnd: HWND);
+    function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal; const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
+    function HoverMove(const AScreenPt: TPoint): TGuiGateVerdict;
+    function SendUnicodeText(const AText: string): TGuiGateVerdict;
+    function PasteWithGuard(const AText: string; const AGuard: IClipboardGuard; ARestoreDelayMs: Cardinal = 200): TGuiGateVerdict;
+    function SendShortcut(const AVkModifiers: TArray<Word>; AKey: Word): TGuiGateVerdict;
   end;
 
   TWp7fWtsSessionInfoW = record
@@ -185,6 +192,8 @@ begin
   for I := 0 to High(AInputs) do
   begin
     Inc(TotalDispatchCount);
+    if AInputs[I].Itype = INPUT_KEYBOARD then
+      Inc(KeyDispatchCount);
     if (AInputs[I].Itype = INPUT_MOUSE) and
        ((AInputs[I].mi.dwFlags and MOUSEEVENTF_LEFTDOWN) <> 0) then
       Inc(MouseDownCount);
@@ -245,99 +254,32 @@ procedure TWp7fValidClipboardGuard.Save;
 begin
 end;
 
-procedure TWp7fValidClipboardGuard.SetContent(const Text: string);
-begin
-  Inc(SetCalls);
-end;
-
-procedure TWp7fValidClipboardGuard.SetContentBytes(const Fmt: Integer;
-  const Data: TBytes);
-begin
-end;
-
-procedure TWp7fValidClipboardGuard.DoPaste;
-begin
-end;
-
-procedure TWp7fValidClipboardGuard.Restore;
-begin
-  Inc(RestoreCalls);
-end;
-
-function TWp7fValidClipboardGuard.GetOriginalContent: string;
-begin
-  Result := 'orig';
-end;
-
-function TWp7fValidClipboardGuard.IsSaved: Boolean;
-begin
-  Result := True;
-end;
-
-function TWp7fOkWebDomExecutor.ExecuteScript(const AScript: string;
-  const AArgs: TArray<TValue>): TValue;
-begin
-  Result := TValue.Empty;
-end;
-
-function TWp7fOkWebDomExecutor.ExecuteDispatch(
-  const APayloadJson: string): Boolean;
-begin
-  if Assigned(OnBeforeDispatch) then
-    OnBeforeDispatch();
-  Inc(DispatchCalls);
-  Result := True;
-end;
-
+procedure TWp7fValidClipboardGuard.SetContent(const Text: string); begin Inc(SetCalls); end;
+procedure TWp7fValidClipboardGuard.SetContentBytes(const Fmt: Integer; const Data: TBytes); begin end;
+procedure TWp7fValidClipboardGuard.DoPaste; begin end;
+procedure TWp7fValidClipboardGuard.Restore; begin Inc(RestoreCalls); end;
+function TWp7fValidClipboardGuard.GetOriginalContent: string; begin Result := 'orig'; end;
+function TWp7fValidClipboardGuard.IsSaved: Boolean; begin Result := True; end;
+function TWp7fOkWebDomExecutor.ExecuteScript(const AScript: string; const AArgs: TArray<TValue>): TValue; begin Result := TValue.Empty; end;
+function TWp7fOkWebDomExecutor.ExecuteDispatch(const APayloadJson: string): Boolean; begin if Assigned(OnBeforeDispatch) then OnBeforeDispatch(); Inc(DispatchCalls); Result := True; end;
 function TWp7fDenyOpCalController.GetSnapshot: THbCalibrationSnapshotVm;
 begin
-  Result := Default(THbCalibrationSnapshotVm);
-  Result.SessionActive := True;
-  Result.ProfileKey := 'prof.wp7f';
-  SetLength(Result.Items, 1);
-  Result.Items[0].ControlKey := 'btn-1';
-  Result.Items[0].RiskText := 'write';
-  Result.Items[0].LocatorText := 'uia';
-  Result.Items[0].EligibleForCalibration := True;
+  Result := Default(THbCalibrationSnapshotVm); Result.SessionActive := True; Result.ProfileKey := 'prof.wp7f';
+  SetLength(Result.Items, 1); Result.Items[0].ControlKey := 'btn-1'; Result.Items[0].RiskText := 'write';
+  Result.Items[0].LocatorText := 'uia'; Result.Items[0].EligibleForCalibration := True;
 end;
-
-function TWp7fDenyOpCalController.OnWindowBound(
-  const AIdentity: TWindowTripleIdentity): Boolean;
-begin
-  Result := True;
-end;
-
-function TWp7fDenyOpCalController.OnProbeHoverRequested(
-  const AControlKey: string; out AVerdictText: string): Boolean;
-begin
-  Inc(ProbeCount);
-  AVerdictText := 'gvOk';
-  Result := True;
-end;
-
-function TWp7fDenyOpCalController.OnOffsetChanged(const AControlKey: string;
-  ADx, ADy: Integer; out AErr: string): Boolean;
-begin
-  AErr := '';
-  Result := True;
-end;
-
-function TWp7fDenyOpCalController.OnOperationBegin(
-  const AOperationId: string): Boolean;
-begin
-  Inc(OpBeginCount);
-  if Assigned(OnBeginHook) then
-    Result := OnBeginHook(AOperationId)
-  else
-    Result := not DenyOpBegin;
-end;
-
-procedure TWp7fDenyOpCalController.OnOperationEnd(const AOperationId: string);
-begin
-  Inc(OpEndCount);
-  if Assigned(OnEndHook) then
-    OnEndHook(AOperationId);
-end;
+function TWp7fDenyOpCalController.OnWindowBound(const AIdentity: TWindowTripleIdentity): Boolean; begin Result := True; end;
+function TWp7fDenyOpCalController.OnProbeHoverRequested(const AControlKey: string; out AVerdictText: string): Boolean; begin Inc(ProbeCount); AVerdictText := 'gvOk'; Result := True; end;
+function TWp7fDenyOpCalController.OnOffsetChanged(const AControlKey: string; ADx, ADy: Integer; out AErr: string): Boolean; begin AErr := ''; Result := True; end;
+function TWp7fDenyOpCalController.OnOperationBegin(const AOperationId: string): Boolean; begin Inc(OpBeginCount); if Assigned(OnBeginHook) then Result := OnBeginHook(AOperationId) else Result := not DenyOpBegin; end;
+procedure TWp7fDenyOpCalController.OnOperationEnd(const AOperationId: string); begin Inc(OpEndCount); if Assigned(OnEndHook) then OnEndHook(AOperationId); end;
+constructor TWp7fShiftHoverDevice.Create(const AOnBind: TProc); begin inherited Create; OnBind := AOnBind; end;
+procedure TWp7fShiftHoverDevice.BindTargetWindow(ATargetHwnd: HWND); begin if Assigned(OnBind) then OnBind(); end;
+function TWp7fShiftHoverDevice.MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal; const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict; begin Result := gvOk; end;
+function TWp7fShiftHoverDevice.HoverMove(const AScreenPt: TPoint): TGuiGateVerdict; begin Inc(HoverCalls); Result := gvOk; end;
+function TWp7fShiftHoverDevice.SendUnicodeText(const AText: string): TGuiGateVerdict; begin Result := gvOk; end;
+function TWp7fShiftHoverDevice.PasteWithGuard(const AText: string; const AGuard: IClipboardGuard; ARestoreDelayMs: Cardinal): TGuiGateVerdict; begin Result := gvOk; end;
+function TWp7fShiftHoverDevice.SendShortcut(const AVkModifiers: TArray<Word>; AKey: Word): TGuiGateVerdict; begin Result := gvOk; end;
 
 function MakeWp7fControl(const AKey, ARisk, ALocatorKind: string;
   AIncludeRect: Boolean; AX, AY, AW, AH: Integer;
@@ -1658,70 +1600,37 @@ begin
 
       // R2-02: DWM cloak query failure MUST fail closed (osoEnumError), never clear
       try
-        SetWindowCloakProbeForTest(
-          function(AWnd: HWND): TWindowCloakQueryStatus
-          begin
-            if AWnd = LTarget.Handle then Result := wcqQueryFailed else Result := wcqNotCloaked;
-          end);
+        SetWindowCloakProbeForTest(function(AWnd: HWND): TWindowCloakQueryStatus
+          begin if AWnd = LTarget.Handle then Result := wcqQueryFailed else Result := wcqNotCloaked; end);
         Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
         Assert.AreEqual(Ord(osoEnumError), Ord(LScan.Outcome));
-
-        SetWindowCloakProbeForTest(
-          function(AWnd: HWND): TWindowCloakQueryStatus
-          begin
-            if AWnd = LTarget.Handle then Result := wcqCloaked else Result := wcqNotCloaked;
-          end);
+        SetWindowCloakProbeForTest(function(AWnd: HWND): TWindowCloakQueryStatus
+          begin if AWnd = LTarget.Handle then Result := wcqCloaked else Result := wcqNotCloaked; end);
         Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
         Assert.AreEqual(Ord(osoTargetNotSeen), Ord(LScan.Outcome));
-
         LOccluder.Show;
         SetWindowPos(LOccluder.Handle, HWND_TOPMOST, 160, 160, 300, 200, SWP_SHOWWINDOW or SWP_NOACTIVATE);
         Application.ProcessMessages;
-        SetWindowCloakProbeForTest(
-          function(AWnd: HWND): TWindowCloakQueryStatus
-          begin
-            if AWnd = LOccluder.Handle then Result := wcqQueryFailed else Result := wcqNotCloaked;
-          end);
+        SetWindowCloakProbeForTest(function(AWnd: HWND): TWindowCloakQueryStatus
+          begin if AWnd = LOccluder.Handle then Result := wcqQueryFailed else Result := wcqNotCloaked; end);
         Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
         Assert.AreEqual(Ord(osoEnumError), Ord(LScan.Outcome));
-
         // R3-04: Dual frame-query failure on visible root above target must fail closed (osoEnumError)
         SetWindowCloakProbeForTest(nil);
-        SetWindowFrameProbeForTest(
-          function(AWnd: HWND; out ARect: TRect): Boolean
-          begin
-            ARect := Default(TRect);
-            if AWnd = LOccluder.Handle then
-              Result := False
-            else
-              Result := GetWindowRect(AWnd, ARect);
-          end);
+        SetWindowFrameProbeForTest(function(AWnd: HWND; out ARect: TRect): Boolean
+          begin ARect := Default(TRect); if AWnd = LOccluder.Handle then Result := False else Result := GetWindowRect(AWnd, ARect); end);
         Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan), 'R3-04 frame query failure alone');
         Assert.AreEqual(Ord(osoEnumError), Ord(LScan.Outcome));
-
-        SetWindowCloakProbeForTest(
-          function(AWnd: HWND): TWindowCloakQueryStatus
-          begin
-            if AWnd = LOccluder.Handle then Result := wcqQueryFailed else Result := wcqNotCloaked;
-          end);
+        SetWindowCloakProbeForTest(function(AWnd: HWND): TWindowCloakQueryStatus
+          begin if AWnd = LOccluder.Handle then Result := wcqQueryFailed else Result := wcqNotCloaked; end);
         Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan), 'R3-04 cloak+frame query failure');
         Assert.AreEqual(Ord(osoEnumError), Ord(LScan.Outcome));
-      finally
-        SetWindowFrameProbeForTest(nil);
-        SetWindowCloakProbeForTest(nil);
-        LOccluder.Hide;
-        Application.ProcessMessages;
-      end;
+      finally SetWindowFrameProbeForTest(nil); SetWindowCloakProbeForTest(nil); LOccluder.Hide; Application.ProcessMessages; end;
 
-      // P1-5: Real Win32 GetGUIThreadInfo fail-closed on unfocused HWND (no probe override)
-      // R3-02: Real TClipboardGuard path must leave clipboard sequence unchanged on rejection
-      LUnfocused.SetBounds(620, 120, 260, 180);
-      LUnfocused.Show;
-      SetForegroundWindow(LTarget.Handle);
-      Application.ProcessMessages;
-      LDriver.BindTargetWindow(LUnfocused.Handle);
-      LDriver.SetKeyFocusProbe(nil);
-      LSink.TotalDispatchCount := 0;
+      // P1-5 & R3-02: Real Win32 GetGUIThreadInfo fail-closed & clipboard sequence unchanged
+      LUnfocused.SetBounds(620, 120, 260, 180); LUnfocused.Show;
+      SetForegroundWindow(LTarget.Handle); Application.ProcessMessages;
+      LDriver.BindTargetWindow(LUnfocused.Handle); LDriver.SetKeyFocusProbe(nil); LSink.TotalDispatchCount := 0;
       var LClipSeqBefore: DWORD := GetClipboardSequenceNumber;
       Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('no-touch', nil, 0)));
       var LClipSeqAfter: DWORD := GetClipboardSequenceNumber;
@@ -1730,75 +1639,44 @@ begin
       Assert.AreEqual(0, LSink.TotalDispatchCount);
       var LClipSeqOk: Integer := Ord(LClipSeqBefore = LClipSeqAfter);
 
-      // R5-01: Default TClipboardGuard created, then focus lost during IME suspend before SetContent -> seq unchanged
-      var LPrepSinkIntf: IWin32InputSink := TWp7fFakeInputSink.Create;
-      var LPrepSink := LPrepSinkIntf as TWp7fFakeInputSink;
+      // R5-01: Default TClipboardGuard created, focus lost during IME suspend before SetContent -> seq unchanged
+      var LPrepSinkIntf: IWin32InputSink := TWp7fFakeInputSink.Create; var LPrepSink := LPrepSinkIntf as TWp7fFakeInputSink;
       LPrepSink.Bounds := Rect(0, 0, 3840, 2160);
-      var LPrepFocusBackIntf: IWin32FocusBackend := TWp7fFakeFocusBackend.Create;
-      var LPrepFocusBack := LPrepFocusBackIntf as TWp7fFakeFocusBackend;
-      LPrepFocusBack.State.IsValidWindow := True;
-      LPrepFocusBack.State.IsForegroundOrChild := True;
+      var LPrepFocusBackIntf: IWin32FocusBackend := TWp7fFakeFocusBackend.Create; var LPrepFocusBack := LPrepFocusBackIntf as TWp7fFakeFocusBackend;
+      LPrepFocusBack.State.IsValidWindow := True; LPrepFocusBack.State.IsForegroundOrChild := True;
       var LPrepFocus := TWin32FocusGuard.Create(LPrepFocusBackIntf);
       var LPrepImeIntf: IWin32ImeGuard := TWp7fDropFocusImeGuard.Create;
-      var LPrepIme := LPrepImeIntf as TWp7fDropFocusImeGuard;
-      LPrepIme.OnSuspend := procedure begin LPrepFocusBack.State.IsForegroundOrChild := False; end;
+      (LPrepImeIntf as TWp7fDropFocusImeGuard).OnSuspend := procedure begin LPrepFocusBack.State.IsForegroundOrChild := False; end;
       var LPrepDriver := TWin32InputDriver.Create(LPrepSinkIntf, LPrepFocus, LPrepImeIntf, nil);
       try
         LPrepDriver.BindTargetWindow(LTarget.Handle);
-        LPrepDriver.SetKeyFocusProbe(
-          function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
-          begin
-            AFocusHwnd := ATargetHwnd;
-            Result := True;
-          end);
+        LPrepDriver.SetKeyFocusProbe(function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean begin AFocusHwnd := ATargetHwnd; Result := True; end);
         var LPrepSeqBefore: DWORD := GetClipboardSequenceNumber;
         Assert.AreEqual(Ord(wioAborted), Ord(LPrepDriver.PasteWithGuard('prep-abort', nil, 0)));
-        var LPrepSeqAfter: DWORD := GetClipboardSequenceNumber;
-        Assert.AreEqual(LPrepSeqBefore, LPrepSeqAfter, 'default TClipboardGuard must not modify clipboard on prep abort');
+        Assert.AreEqual(LPrepSeqBefore, GetClipboardSequenceNumber, 'default TClipboardGuard must not modify clipboard on prep abort');
         Assert.AreEqual(0, LPrepSink.TotalDispatchCount);
-      finally
-        LPrepDriver.Free;
-        LPrepFocus.Free;
-      end;
+      finally LPrepDriver.Free; LPrepFocus.Free; end;
 
       // R5-01b: Explicit Restore followed by Destroy must not call EmptyClipboard again
-      var LRealGuard := TClipboardGuard.Create;
-      Assert.IsTrue(LRealGuard.IsSaved);
-      LRealGuard.SetContent('r5-01-x');
-      LRealGuard.Restore;
-      var LSeqAfterRestore: DWORD := GetClipboardSequenceNumber;
-      LRealGuard.Free;
-      Assert.AreEqual(LSeqAfterRestore, GetClipboardSequenceNumber, 'Destroy after Restore must not alter clipboard');
+      var LRealGuard := TClipboardGuard.Create; Assert.IsTrue(LRealGuard.IsSaved);
+      LRealGuard.SetContent('r5-01-x'); LRealGuard.Restore; var LSeqAfterRestore: DWORD := GetClipboardSequenceNumber;
+      LRealGuard.Free; Assert.AreEqual(LSeqAfterRestore, GetClipboardSequenceNumber, 'Destroy after Restore must not alter clipboard');
 
       // P1-8: CalibrationBar honors OnOperationBegin=False and aborts TriggerHoverProbe
-      LBar.SetBounds(120, 440, 420, 48);
-      Assert.IsTrue(LBar.StartSession, 'StartSession');
-      Assert.IsTrue(IsWindowVisible(LBar.Handle));
-      LCtrl.DenyOpBegin := True;
-      Assert.IsFalse(LBar.BeginOperationHide('op-deny'));
+      LBar.SetBounds(120, 440, 420, 48); Assert.IsTrue(LBar.StartSession, 'StartSession'); Assert.IsTrue(IsWindowVisible(LBar.Handle));
+      LCtrl.DenyOpBegin := True; Assert.IsFalse(LBar.BeginOperationHide('op-deny'));
       Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored when OnOperationBegin rejects');
       LBar.TriggerHoverProbe('btn-1');
-      Assert.AreEqual(0, LCtrl.ProbeCount);
-      Assert.AreEqual(0, LCtrl.OpEndCount);
-      Assert.IsFalse(LBar.OperationHidden);
-      Assert.IsTrue(LBar.BarState <> cbsProbing);
-      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar visible after aborted probe');
+      Assert.AreEqual(0, LCtrl.ProbeCount); Assert.AreEqual(0, LCtrl.OpEndCount);
+      Assert.IsFalse(LBar.OperationHidden); Assert.IsTrue(LBar.BarState <> cbsProbing); Assert.IsTrue(IsWindowVisible(LBar.Handle));
 
       // R2-06: Re-entrant BeginOperationHide MUST fail without clearing outer op or restoring bar
-      LCtrl.DenyOpBegin := False;
-      Assert.IsTrue(LBar.BeginOperationHide('op-outer'));
-      Assert.IsFalse(IsWindowVisible(LBar.Handle));
-      Assert.IsTrue(LBar.OperationHidden);
-      Assert.AreEqual('op-outer', LBar.ActiveOperationId);
-      var LOpBeginBefore: Integer := LCtrl.OpBeginCount;
-      LCtrl.DenyOpBegin := True;
+      LCtrl.DenyOpBegin := False; Assert.IsTrue(LBar.BeginOperationHide('op-outer'));
+      Assert.IsFalse(IsWindowVisible(LBar.Handle)); Assert.IsTrue(LBar.OperationHidden); Assert.AreEqual('op-outer', LBar.ActiveOperationId);
+      var LOpBeginBefore: Integer := LCtrl.OpBeginCount; LCtrl.DenyOpBegin := True;
       Assert.IsFalse(LBar.BeginOperationHide('op-inner'));
-      Assert.IsFalse(IsWindowVisible(LBar.Handle), 'nested deny must not restore bar');
-      Assert.IsTrue(LBar.OperationHidden, 'nested deny must preserve outer hidden flag');
-      Assert.AreEqual('op-outer', LBar.ActiveOperationId, 'nested deny must preserve outer op id');
-      Assert.AreEqual(LOpBeginBefore, LCtrl.OpBeginCount, 'nested call must not invoke OnOperationBegin');
-      LBar.EndOperationRestore('op-outer');
-      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored when outer op ends');
+      Assert.IsFalse(IsWindowVisible(LBar.Handle)); Assert.IsTrue(LBar.OperationHidden); Assert.AreEqual('op-outer', LBar.ActiveOperationId);
+      Assert.AreEqual(LOpBeginBefore, LCtrl.OpBeginCount); LBar.EndOperationRestore('op-outer'); Assert.IsTrue(IsWindowVisible(LBar.Handle));
 
       // R3-03: Re-entrancy inside OnOperationBegin/OnOperationEnd and exception recovery
       var LReentBeginResult := True; var LReentEndResult := True; LCtrl.DenyOpBegin := False;
@@ -1931,7 +1809,7 @@ begin
         Assert.AreEqual(Ord(gvUserInterrupted), Ord(LR8Dev.MoveAndLeftClickEx(LR8Loc.Point, 0, nil, LTarget.Handle, LCliA, LR8Loc.Rect, LR8State)));
         Assert.AreEqual(Ord(gdsNotDispatched), Ord(LR8State)); Assert.AreEqual(0, LR8Sink.MouseDownCount);
 
-        // R8-05: Injected clear FOcclusionProvider with FLiveWindowGate=True still catches foreground switch
+        // R8-05: Injected clear FOcclusionProvider with FLiveWindowGate=True now aborts at O2 before move (gvWindowOccluded)
         LPanelB.SetBounds(180, 60, 140, 120);
         LOccluder.SetBounds(580, 120, 260, 180); LOccluder.Show;
         SetWindowPos(LTarget.Handle, HWND_NOTOPMOST, 120, 120, 420, 300, SWP_SHOWWINDOW);
@@ -1943,18 +1821,95 @@ begin
           begin Inc(LOccCall); if LOccCall = 2 then begin SetForegroundWindow(LOccluder.Handle); Application.ProcessMessages; Sleep(30); end; Result := nil; end);
         LR8Res := LR8Engine.CommitClick(MakeReq('r8-05-vm', 'prof.wp7f.r8', 'c-hc'));
         LR8Engine.SetOcclusionProvider(nil);
-        Assert.AreEqual(Ord(gvUserInterrupted), Ord(LR8Res.Verdict));
+        Assert.AreEqual(2, LOccCall);
+        Assert.AreEqual(Ord(gvWindowOccluded), Ord(LR8Res.Verdict));
         Assert.AreEqual(Ord(gdsNotDispatched), Ord(LR8Res.DispatchState));
         Assert.AreEqual(0, LR8Sink.MouseDownCount);
         Assert.AreEqual(UInt64(LOccluder.Handle), UInt64(GetForegroundWindow));
-        LOccluder.Hide;
+
+        // R9-01: O4-only foreground switch to non-overlapping window + direct Input.pas live foreground gate
+        SetForegroundWindow(LTarget.Handle); Application.ProcessMessages; Sleep(40);
+        Assert.IsTrue(SetCursorPos(LR8Loc.Point.X, LR8Loc.Point.Y)); Sleep(40);
+        LOccCall := 0; LR8Sink.MouseDownCount := 0;
+        LR8Engine.SetOcclusionProvider(function(const AB: TGuiProfileBundle; const AE: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
+          begin Inc(LOccCall); if LOccCall = 4 then begin SetForegroundWindow(LOccluder.Handle); Application.ProcessMessages; Sleep(30); end; Result := nil; end);
+        LR8Res := LR8Engine.CommitClick(MakeReq('r9-01-o4', 'prof.wp7f.r8', 'c-hc'));
+        LR8Engine.SetOcclusionProvider(nil);
+        Assert.AreEqual(4, LOccCall); Assert.AreEqual(Ord(gvUserInterrupted), Ord(LR8Res.Verdict));
+        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LR8Res.DispatchState)); Assert.AreEqual(0, LR8Sink.MouseDownCount);
+        Assert.AreEqual(UInt64(LOccluder.Handle), UInt64(GetForegroundWindow));
+        SetForegroundWindow(LTarget.Handle); Application.ProcessMessages; Sleep(40);
+        Assert.IsTrue(SetCursorPos(LR8Loc.Point.X, LR8Loc.Point.Y)); Sleep(40);
+        LR8Dev.BindTargetWindow(LTarget.Handle); LR8Dev.BindGeometryWindow(LPanelA.Handle); LR8Dev.BindLiveForegroundGate(True);
+        Assert.AreEqual(Ord(gvUserInterrupted), Ord(LR8Dev.MoveAndLeftClickEx(LR8Loc.Point, 0,
+          function: Boolean begin SetForegroundWindow(LOccluder.Handle); Application.ProcessMessages; Sleep(20); Result := False; end,
+          LTarget.Handle, LCliA, LR8Loc.Rect, LR8State)));
+        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LR8State)); Assert.AreEqual(0, LR8Sink.MouseDownCount);
+        LR8Dev.BindLiveForegroundGate(False); LOccluder.Hide;
+
+        // R9-02: Real TEdit focus in sibling LPanelB blocks post-click SendUnicodeText & PasteWithGuard
+        var LEditA := TEdit.Create(LTarget); var LEditB := TEdit.Create(LTarget);
+        try
+          LEditA.Parent := LPanelA; LEditA.SetBounds(8, 8, 80, 24);
+          LEditB.Parent := LPanelB; LEditB.SetBounds(8, 8, 80, 24);
+          SetForegroundWindow(LTarget.Handle); Application.ProcessMessages; Sleep(40);
+          Assert.IsTrue(SetCursorPos(LR8Loc.Point.X, LR8Loc.Point.Y)); Sleep(40);
+          LEditB.SetFocus; Application.ProcessMessages;
+          LR8Sink.KeyDispatchCount := 0; LR8Engine.SetLiveWindowGateEnabled(True);
+          var LR9Req := MakeReq('r9-02-k1', 'prof.wp7f.r8', 'c-hc'); LR9Req.Text := 'r9-secret';
+          LR8Res := LR8Engine.CommitClick(LR9Req);
+          Assert.AreEqual(Ord(gvWindowOccluded), Ord(LR8Res.Verdict)); Assert.IsTrue(LR8Res.ClickDispatched);
+          Assert.AreEqual(0, LR8Sink.KeyDispatchCount);
+          var LR9Seq := GetClipboardSequenceNumber;
+          LR9Req := MakeReq('r9-02-k2', 'prof.wp7f.r8', 'c-hc'); LR9Req.Text := 'r9-secret'; LR9Req.UseClipboardPaste := True;
+          LR8Res := LR8Engine.CommitClick(LR9Req);
+          Assert.AreEqual(Ord(gvWindowOccluded), Ord(LR8Res.Verdict)); Assert.IsTrue(LR8Res.ClickDispatched);
+          Assert.AreEqual(0, LR8Sink.KeyDispatchCount); Assert.AreEqual(LR9Seq, GetClipboardSequenceNumber);
+          LEditA.SetFocus; Application.ProcessMessages;
+          Assert.AreEqual(Ord(gvOk), Ord(LR8Dev.SendUnicodeText('ok'))); Assert.IsTrue(LR8Sink.KeyDispatchCount > 0);
+        finally LEditB.Free; LEditA.Free; end;
+
+        // R9-03: Live bound window rejects mismatched ScreenScopeKey/MonitorDpiPct/DpiScalePct and DpiScalePct=0 on strict DPI profile
+        LR8Engine.SetLiveWindowGateEnabled(False);
+        var LAuthScope: TScreenScopeInfo; Assert.IsTrue(CaptureScreenScope(LTarget.Handle, LAuthScope, LR8Err), LR8Err);
+        var LLiveDpi := Integer(GetDpiForWindow(LTarget.Handle) * 100 div 96); if LLiveDpi <= 0 then LLiveDpi := 100;
+        var LR9DpiJson := StringReplace(LR8Json, '"dpi_scale_pct":0', '"dpi_scale_pct":' + IntToStr(LLiveDpi + 25), []);
+        LR9DpiJson := StringReplace(LR9DpiJson, 'prof.wp7f.r8', 'prof.wp7f.r9dpi', []);
+        Assert.AreEqual(Ord(gvOk), Ord(LR8Store.InstallPack(BuildWp7fPack(LR9DpiJson, 1, 1), LR8Msg)), LR8Msg);
+        var LBadScope := 'FAKE-SCOPE'; var LBadMonDpi := 0; var LBadDpi := 0;
+        LR8Engine.SetEnvProvider(function(const AB: TGuiProfileBundle; out AE: TGuiEnvFingerprint; out AM: string): TGuiGateVerdict
+          begin
+            AE := Default(TGuiEnvFingerprint); AE.WindowHandle := LTarget.Handle; AE.FrameRootHwnd := LTarget.Handle; AE.ForegroundHwnd := LTarget.Handle;
+            AE.GeometryHwnd := LPanelA.Handle; AE.WindowRect := LOutA; AE.OuterWindowRectPx := LOutA; AE.ClientScreenRectPx := LCliA; AE.VisibleFrameRectPx := LVisA;
+            AE.ProcessExeName := LR8Exe; AE.WindowClass := LOwnerId.FrameRoot.RealClass;
+            AE.ScreenScopeKey := LBadScope; AE.MonitorDpiPct := LBadMonDpi; AE.DpiScalePct := LBadDpi; AM := ''; Result := gvOk;
+          end);
+        LR8Res := LR8Engine.CommitClick(MakeReq('r9-03-s', 'prof.wp7f.r8', 'c-hc')); Assert.AreEqual(Ord(gvWindowNotFound), Ord(LR8Res.Verdict));
+        LBadScope := ''; LBadMonDpi := 999;
+        LR8Res := LR8Engine.CommitClick(MakeReq('r9-03-m', 'prof.wp7f.r8', 'c-hc')); Assert.AreEqual(Ord(gvWindowNotFound), Ord(LR8Res.Verdict));
+        LBadMonDpi := 0; LBadDpi := 999;
+        LR8Res := LR8Engine.CommitClick(MakeReq('r9-03-d', 'prof.wp7f.r8', 'c-hc')); Assert.AreEqual(Ord(gvWindowNotFound), Ord(LR8Res.Verdict));
+        LBadDpi := 0;
+        LR8Res := LR8Engine.CommitClick(MakeReq('r9-03-d0', 'prof.wp7f.r9dpi', 'c-hc')); Assert.AreEqual(Ord(gvWindowSizeOrDpiMismatch), Ord(LR8Res.Verdict));
+
+        // R9-07: Real LPanelA moved during BindTargetWindow rejects ProbeAndHoverStep (0 hover moves)
+        var LR9HoverMock := TWp7fShiftHoverDevice.Create(procedure begin LPanelA.Left := LPanelA.Left + 12; Application.ProcessMessages; end);
+        var LR9HoverIntf: IDesktopInputDevice := LR9HoverMock;
+        var LR9HoverEng := TGuiActionEngine.Create(LR8Store, LR9HoverIntf);
+        try
+          LR9HoverEng.RegisterLocator(glkUia, LR8Loc); LR9HoverEng.SetBoundWindowLease(LR8Lease);
+          LR9HoverEng.SetLiveWindowGateEnabled(False);
+          Assert.IsFalse(LR9HoverEng.ProbeAndHoverStep(MakeReq('r9-07-h', 'prof.wp7f.r8', 'c-r'), LR8Frame, LR8Res, LR8Warn));
+          Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LR8Res.Verdict)); Assert.AreEqual(0, LR9HoverMock.HoverCalls);
+        finally LR9HoverEng.Free; LR9HoverIntf := nil; LPanelA.Left := 10; Application.ProcessMessages; end;
+        LR8Engine.SetEnvProvider(nil);
       finally
         LR8Engine.Free; LR8DevIntf := nil; LR8Driver.Free; LR8Focus.Free;
         LPanelB.Free; LPanelA.Free; LR8Store.Free;
         if TDirectory.Exists(LR8Dir) then TDirectory.Delete(LR8Dir, True);
       end;
 
-      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok',
+      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok r9_01=ok r9_02=ok r9_03=ok r9_07=ok',
         [CurrentProcessSessionId, CN, PercentileMs(LSamplesOcc, 0.50),
          PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99),
          Cardinal(LSetHr), Cardinal(LGetHr), LCloaked, LClipSeqOk]));

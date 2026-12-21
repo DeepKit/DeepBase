@@ -615,7 +615,7 @@ end;
 
 function VerifyEnvMatchesBoundLease(const ALease: IBoundWindowLease; var AEnv: TGuiEnvFingerprint;
   ANormalizeMissing: Boolean; out AMessage: string): Boolean; overload;
-var LId: TWindowTripleIdentity; LRoot: HWND; LAuthOuter, LAuthCli, LAuthVis: TRect;
+var LId: TWindowTripleIdentity; LRoot: HWND; LAuthOuter, LAuthCli, LAuthVis: TRect; LAuthScope: TScreenScopeInfo; LDpi: UINT; LAuthDpi: Integer;
 begin
   if ALease = nil then Exit(True);
   LId := ALease.GetIdentity;
@@ -630,10 +630,15 @@ begin
   if IsWindow(LId.FrameRoot.Hwnd) and IsWindow(LId.Geometry.Hwnd) then
   begin
     if not CaptureWindowGeometry(LId.Geometry.Hwnd, LId.FrameRoot.Hwnd, LAuthOuter, LAuthCli, LAuthVis, AMessage) then Exit(False);
+    if not CaptureScreenScope(LId.FrameRoot.Hwnd, LAuthScope, AMessage) then Exit(False);
+    LDpi := GetDpiForWindow(LId.FrameRoot.Hwnd); if LDpi > 0 then LAuthDpi := Integer(LDpi * 100 div 96) else LAuthDpi := 100;
     if (not AEnv.ClientScreenRectPx.IsEmpty) and (AEnv.ClientScreenRectPx <> LAuthCli) then begin AMessage := 'env client rect does not match bound lease geometry'; Exit(False); end;
     if (not AEnv.OuterWindowRectPx.IsEmpty) and (AEnv.OuterWindowRectPx <> LAuthOuter) then begin AMessage := 'env outer rect does not match bound lease geometry'; Exit(False); end;
     if (not AEnv.VisibleFrameRectPx.IsEmpty) and (AEnv.VisibleFrameRectPx <> LAuthVis) then begin AMessage := 'env visible frame does not match bound lease geometry'; Exit(False); end;
     if (not AEnv.WindowRect.IsEmpty) and (AEnv.WindowRect <> LAuthOuter) then begin AMessage := 'env window rect does not match bound lease geometry'; Exit(False); end;
+    if (AEnv.DpiScalePct <> 0) and (AEnv.DpiScalePct <> LAuthDpi) then begin AMessage := 'env dpi does not match bound lease'; Exit(False); end;
+    if (AEnv.MonitorDpiPct <> 0) and (AEnv.MonitorDpiPct <> LAuthScope.MonitorDpiPct) then begin AMessage := 'env monitor dpi does not match bound lease'; Exit(False); end;
+    if (AEnv.ScreenScopeKey <> '') and (not SameText(AEnv.ScreenScopeKey, LAuthScope.ScreenScopeKey)) then begin AMessage := 'env screen scope does not match bound lease'; Exit(False); end;
     if ANormalizeMissing then
     begin
       AEnv.GeometryHwnd := LId.Geometry.Hwnd;
@@ -641,6 +646,9 @@ begin
       if AEnv.OuterWindowRectPx.IsEmpty then AEnv.OuterWindowRectPx := LAuthOuter;
       if AEnv.VisibleFrameRectPx.IsEmpty then AEnv.VisibleFrameRectPx := LAuthVis;
       if AEnv.WindowRect.IsEmpty then AEnv.WindowRect := LAuthOuter;
+      if AEnv.DpiScalePct = 0 then AEnv.DpiScalePct := LAuthDpi;
+      if AEnv.MonitorDpiPct = 0 then AEnv.MonitorDpiPct := LAuthScope.MonitorDpiPct;
+      if AEnv.ScreenScopeKey = '' then AEnv.ScreenScopeKey := LAuthScope.ScreenScopeKey;
     end;
   end
   else if (LId.Geometry.Hwnd <> LId.FrameRoot.Hwnd) and (AEnv.GeometryHwnd <> LId.Geometry.Hwnd) then
@@ -668,7 +676,8 @@ begin
   AEnv.ScreenOrigin := LCli.TopLeft; AEnv.ForegroundHwnd := GetForegroundWindow; AEnv.WindowClass := LId.FrameRoot.RealClass;
   AEnv.ProcessExeName := LId.ProcessExeName; AEnv.Title := LId.Title; AEnv.DpiScalePct := 100;
   LDpi := GetDpiForWindow(LId.FrameRoot.Hwnd); if LDpi > 0 then AEnv.DpiScalePct := LDpi * 100 div 96;
-  if CaptureScreenScope(LId.FrameRoot.Hwnd, LScope, LScopeErr) then begin AEnv.ScreenScopeKey := LScope.ScreenScopeKey; AEnv.MonitorDpiPct := LScope.MonitorDpiPct; end;
+  if not CaptureScreenScope(LId.FrameRoot.Hwnd, LScope, LScopeErr) then begin AMessage := 'capture screen scope failed: ' + LScopeErr; Exit(gvDpiAwarenessInvalid); end;
+  AEnv.ScreenScopeKey := LScope.ScreenScopeKey; AEnv.MonitorDpiPct := LScope.MonitorDpiPct;
   Result := gvOk;
 end;
 
@@ -856,7 +865,7 @@ begin
     try
       LBindable.BindTargetWindow(LFrameRoot);
       if Supports(FDevice, IDesktopInputGeometryBindable, LGeoBindable) then
-        LGeoBindable.BindGeometryWindow(ResolveEffectiveGeometryHwnd(AEnv, AFrozenLease));
+      begin LGeoBindable.BindGeometryWindow(ResolveEffectiveGeometryHwnd(AEnv, AFrozenLease)); LGeoBindable.BindLiveForegroundGate(FLiveWindowGate); end;
     except
       on E: Exception do
       begin ADispatchState := gdsNotDispatched; ADispatchErr := 'bind target exception: ' + E.Message; Exit(gvInputDispatchFailed); end;
@@ -911,6 +920,8 @@ begin
         if not ScanOcclusionAboveTarget(LFrameRoot, AFrozenLease, LScan) then Exit(True);
         Result := LScan.Outcome <> osoClearAboveTarget;
       end;
+      if (not Result) and FLiveWindowGate and ((LFrameRoot = 0) or (not IsWindowVisible(LFrameRoot)) or IsIconic(LFrameRoot) or (GetForegroundWindow <> LFrameRoot)) then
+        Exit(True);
       if (not Result) and (not VerifyFrozenLeaseActive(AFrozenLease, AFrozenSeq, LAbortV, LCheckErr)) then Exit(True);
     end;
   try
@@ -1092,8 +1103,7 @@ begin
          ((AEnv.WindowRect.Right - AEnv.WindowRect.Left) <> ABundle.ExpectedW)) or
         ((ABundle.ExpectedH > 0) and
          ((AEnv.WindowRect.Bottom - AEnv.WindowRect.Top) <> ABundle.ExpectedH))) or
-       ((ABundle.DpiScalePct > 0) and (AEnv.DpiScalePct > 0) and
-        (AEnv.DpiScalePct <> ABundle.DpiScalePct)) then
+       ((ABundle.DpiScalePct > 0) and (AEnv.DpiScalePct <> ABundle.DpiScalePct)) then
       Exit(EmitFail(@ABundle, LEnvHash, gvWindowSizeOrDpiMismatch,
         'window size or dpi mismatch', LPoint, LRect));
   end;
@@ -1290,6 +1300,7 @@ var
   LDispatchState: TGuiDispatchState;
   LPostHook: TGuiPostVerifyHook;
   LBindable: IDesktopInputTargetBindable;
+  LGeoBindable: IDesktopInputGeometryBindable;
   LTextTarget: HWND;
   LBoundLease: IBoundWindowLease;
   LBoundSeq: Int64;
@@ -1412,7 +1423,11 @@ begin
         else
         begin
           if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+          begin
             LBindable.BindTargetWindow(LTextTarget);
+            if Supports(FDevice, IDesktopInputGeometryBindable, LGeoBindable) then
+              LGeoBindable.BindGeometryWindow(ResolveEffectiveGeometryHwnd(LEnv, LBoundLease));
+          end;
           if VerifyFrozenLeaseActive(LBoundLease, LBoundSeq, LVerdict, LTextErr) then
           begin
             if LReq.UseClipboardPaste then
@@ -1596,14 +1611,12 @@ begin
       LFrameRoot := LEnv.FrameRootHwnd
     else
       LFrameRoot := LEnv.WindowHandle;
-    if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
-      LBindable.BindTargetWindow(LFrameRoot);
-    if not VerifyFrozenLeaseActive(LBoundLease, LBoundSeq, LHoverVerdict, LLeaseErr) then
-    begin
-      AResult.Verdict := LHoverVerdict;
-      AResult.Message := LLeaseErr;
-      Exit(False);
-    end;
+    if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then LBindable.BindTargetWindow(LFrameRoot);
+    if not VerifyFrozenLeaseActive(LBoundLease, LBoundSeq, LHoverVerdict, LLeaseErr) then begin AResult.Verdict := LHoverVerdict; AResult.Message := LLeaseErr; Exit(False); end;
+    if not VerifyEnvMatchesBoundLease(LBoundLease, LEnv, LLeaseErr) then begin AResult.Verdict := gvContextChangedAfterConfirm; AResult.Message := 'bound window geometry changed before hover: ' + LLeaseErr; Exit(False); end;
+    if FLiveWindowGate and ((LFrameRoot = 0) or (not IsWindowVisible(LFrameRoot)) or IsIconic(LFrameRoot) or (GetForegroundWindow <> LFrameRoot)) then begin AResult.Verdict := gvWindowOccluded; AResult.Message := 'target lost foreground before hover'; Exit(False); end;
+    var LHoverBounds: TRect := LEnv.ClientScreenRectPx; if LHoverBounds.IsEmpty then LHoverBounds := LEnv.WindowRect;
+    if (not LHoverBounds.IsEmpty) and (not PtInRect(LHoverBounds, AResult.LocatedPoint)) then begin AResult.Verdict := gvGeometryOutOfBounds; AResult.Message := 'hover point outside current bound geometry'; Exit(False); end;
     LHoverVerdict := FDevice.HoverMove(AResult.LocatedPoint);
     if LHoverVerdict <> gvOk then
     begin

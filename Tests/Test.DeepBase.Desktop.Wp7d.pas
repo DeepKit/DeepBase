@@ -33,6 +33,11 @@ uses
   System.Generics.Collections,
   System.Rtti,
   Winapi.Windows,
+  FireDAC.Comp.Client,
+  FireDAC.Stan.Def,
+  FireDAC.Stan.Param,
+  FireDAC.Phys.SQLite,
+  FireDAC.Phys.SQLiteDef,
   DeepBase.EHAI.Types,
   DeepBase.ICS.Contracts,
   DeepBase.Crypto.RSA,
@@ -1219,7 +1224,8 @@ var
   LCal, LColdCal: TGuiCalibrationStore;
   LLease: TGuiCalibrationLease;
   LBundle: TGuiProfileBundle;
-  LSamplesCold, LSamplesHot, LSamplesVerify, LSamplesFind, LSamplesOcc, LSamplesCal, LSamplesLoc: TArray<Double>;
+  LSamplesCold, LSamplesHotStore, LSamplesHotConn, LSamplesVerify, LSamplesFind, LSamplesOcc, LSamplesCal, LSamplesLoc: TArray<Double>;
+  LHotShared, LHotCal: TFDConnection; LHotSharedLink, LHotCalLink: TFDPhysSQLiteDriverLink; LHotQ1, LHotQ2: TFDQuery;
   LSW: TStopwatch; I, LOccValid: Integer;
   LSpec: TWindowSearchSpec; LCands: TArray<TWindowTripleIdentity>;
   LScan: TWindowOcclusionScanResult; LTombMax: Int64; LNow: TDateTime;
@@ -1252,11 +1258,21 @@ begin
     Assert.IsTrue(LCal.TrySaveLease(LLease, 0, LNow, LErr), LErr);
     Assert.AreEqual(Int64(1), LLease.LeaseRev);
 
-    SetLength(LSamplesCold, CN); SetLength(LSamplesHot, CN); SetLength(LSamplesVerify, CN);
+    SetLength(LSamplesCold, CN); SetLength(LSamplesHotStore, CN); SetLength(LSamplesHotConn, CN); SetLength(LSamplesVerify, CN);
     SetLength(LSamplesFind, CN); SetLength(LSamplesCal, CN); SetLength(LSamplesLoc, CN);
+    LHotShared := TFDConnection.Create(nil); LHotSharedLink := TFDPhysSQLiteDriverLink.Create(LHotShared); LHotSharedLink.DriverID := 'SQLite';
+    LHotShared.DriverName := 'SQLite'; LHotShared.Params.Database := LSharedDb;
+    LHotShared.Params.Add('OpenMode=ReadOnly'); LHotShared.Params.Add('LockingMode=Normal'); LHotShared.Connected := True;
+    LHotShared.ExecSQL('PRAGMA query_only=ON');
+    LHotCal := TFDConnection.Create(nil); LHotCalLink := TFDPhysSQLiteDriverLink.Create(LHotCal); LHotCalLink.DriverID := 'SQLite';
+    LHotCal.DriverName := 'SQLite'; LHotCal.Params.Database := LCalDb;
+    LHotCal.Params.Add('OpenMode=ReadOnly'); LHotCal.Params.Add('LockingMode=Normal'); LHotCal.Connected := True;
+    LHotCal.ExecSQL('PRAGMA query_only=ON');
+    LHotQ1 := TFDQuery.Create(nil); LHotQ1.Connection := LHotShared;
+    LHotQ2 := TFDQuery.Create(nil); LHotQ2.Connection := LHotCal;
     LSpec := Default(TWindowSearchSpec); LSpec.WindowClass := 'Wp7dNonExistentBenchWnd'; LSpec.ClassMatchMode := wcmmExact;
     LWnd := GetConsoleWindow; if LWnd = 0 then LWnd := GetShellWindow; LOccValid := 0;
-
+    try
     for I := 0 to CN - 1 do
     begin
       LSW := TStopwatch.StartNew;
@@ -1275,7 +1291,16 @@ begin
       Assert.AreEqual(Ord(gvOk), Ord(LStore.VerifyProfileReadOnly('prof.bench', LNow, LBundle, LMsg)), LMsg);
       FreeAndNil(LBundle.Templates);
       Assert.AreEqual(Ord(clsActive), Ord(LCal.TryLoadActiveLease(LScopeKey, '000000000000abcd', LNow, LLease, LTombMax, LErr)), LErr);
-      LSW.Stop; LSamplesHot[I] := LSW.Elapsed.TotalMilliseconds;
+      LSW.Stop; LSamplesHotStore[I] := LSW.Elapsed.TotalMilliseconds;
+
+      LSW := TStopwatch.StartNew;
+      LHotQ1.SQL.Text := 'SELECT profile_key, generation, length(profile_bytes) FROM gui_profiles_cache WHERE profile_key=''prof.bench'' ORDER BY generation DESC LIMIT 1';
+      LHotQ1.Open; Assert.IsFalse(LHotQ1.Eof); Assert.AreEqual('prof.bench', LHotQ1.Fields[0].AsString);
+      Assert.AreEqual(Int64(1), LHotQ1.Fields[1].AsLargeInt); Assert.IsTrue(LHotQ1.Fields[2].AsInteger > 0); LHotQ1.Close;
+      LHotQ2.SQL.Text := 'SELECT lease_rev, row_sha256 FROM gui_calibration_leases WHERE scope_key=:sk';
+      LHotQ2.ParamByName('sk').AsString := LScopeKey; LHotQ2.Open; Assert.IsFalse(LHotQ2.Eof);
+      Assert.AreEqual(Int64(1), LHotQ2.Fields[0].AsLargeInt); Assert.IsTrue(LHotQ2.Fields[1].AsString <> ''); LHotQ2.Close;
+      LSW.Stop; LSamplesHotConn[I] := LSW.Elapsed.TotalMilliseconds;
 
       LSW := TStopwatch.StartNew;
       Assert.AreEqual(Ord(gvOk), Ord(LStore.VerifyProfileReadOnly('prof.bench', LNow, LBundle, LMsg)), LMsg);
@@ -1288,16 +1313,18 @@ begin
       if LWnd <> 0 then
       begin
         LSW := TStopwatch.StartNew;
-        ScanOcclusionAboveTarget(LWnd, nil, LScan);
+        var LOccOk := ScanOcclusionAboveTarget(LWnd, nil, LScan);
         LSW.Stop;
         Assert.IsTrue(LScan.Outcome <> osoEnumError, 'occlusion scan enum error');
-        SetLength(LSamplesOcc, LOccValid + 1); LSamplesOcc[LOccValid] := LSW.Elapsed.TotalMilliseconds; Inc(LOccValid);
+        if LOccOk and (LScan.Outcome in [osoClearAboveTarget, osoOccluded]) then
+        begin SetLength(LSamplesOcc, LOccValid + 1); LSamplesOcc[LOccValid] := LSW.Elapsed.TotalMilliseconds; Inc(LOccValid); end;
       end;
 
       LSW := TStopwatch.StartNew;
       Assert.AreEqual(Ord(clsActive), Ord(LCal.TryLoadActiveLease(LScopeKey, '000000000000abcd', LNow, LLease, LTombMax, LErr)), LErr);
       LSW.Stop; Assert.AreEqual(Int64(1), LLease.LeaseRev); LSamplesCal[I] := LSW.Elapsed.TotalMilliseconds;
     end;
+    finally LHotQ2.Free; LHotQ1.Free; LHotCal.Free; LHotShared.Free; end;
 
     LDev := TFakeDevice.Create; LLoc := TFakeLocator.Create(glkUia);
     LLoc.Point := Point(140, 115); LLoc.Rect := Rect(100, 100, 180, 130);
@@ -1316,9 +1343,10 @@ begin
       end;
     finally LEngine.Free; end;
 
-    ReportSeg('cold_start', LSamplesCold); ReportSeg('hot_conn', LSamplesHot); ReportSeg('verify_ro', LSamplesVerify);
-    ReportSeg('find_win', LSamplesFind); ReportSeg('occlusion', LSamplesOcc); ReportSeg('cal_load', LSamplesCal);
-    ReportSeg('locate_step', LSamplesLoc);
+    ReportSeg('cold_start', LSamplesCold); ReportSeg('hot_store', LSamplesHotStore); ReportSeg('hot_conn', LSamplesHotConn);
+    ReportSeg('verify_ro', LSamplesVerify); ReportSeg('find_win', LSamplesFind); ReportSeg('occlusion_valid', LSamplesOcc);
+    WriteWp7dRawStdOut(Format('[WP7D-BENCH] occlusion_valid_n=%d', [LOccValid]));
+    ReportSeg('cal_load', LSamplesCal); ReportSeg('locate_step', LSamplesLoc);
   finally
     LCal.Free; LStore.Free;
     if TDirectory.Exists(LDir) then TDirectory.Delete(LDir, True);

@@ -182,6 +182,12 @@ type
     Bounds: TRect;
     HasElement: Boolean;
   end;
+  {$IFDEF MSWINDOWS}
+  TUiaCondStepResult = record
+    Hr: HRESULT;
+    Cond: IUIAutomationCondition;
+  end;
+  {$ENDIF}
 
 function UiaControlTypeFromName(const AName: string): Integer;
 function NormalizeOcrText(const AText: string): string;
@@ -189,6 +195,12 @@ function CropPixelBuffer(const ASrc: TPixelBuffer; const ARect: TRect): TPixelBu
 function CollectUiaCandidateRects(ACountHr: HRESULT; ACount, ATypeId: Integer;
   const AProbe: TFunc<Integer, TUiaElementSample>;
   out ARects: TArray<TRect>; out AMessage: string): Boolean;
+{$IFDEF MSWINDOWS}
+function BuildUiaCombinedCondition(const AControl: TGuiControlSpec; ATypeId: Integer;
+  const ACreateProp: TFunc<Integer, Variant, TUiaCondStepResult>;
+  const ACreateAnd: TFunc<IUIAutomationCondition, IUIAutomationCondition, TUiaCondStepResult>;
+  out ACombined: IUIAutomationCondition; out AMessage: string): Boolean;
+{$ENDIF}
 function EvaluateUiaCandidateRects(const ACandidates: TArray<TRect>;
   const AExpectedScreenRect: TRect; AHasExpectedRect: Boolean;
   out ASelectedRect: TRect): TGuiGateVerdict;
@@ -777,6 +789,55 @@ begin
   Result := glkUia;
 end;
 
+{$IFDEF MSWINDOWS}
+function BuildUiaCombinedCondition(const AControl: TGuiControlSpec; ATypeId: Integer;
+  const ACreateProp: TFunc<Integer, Variant, TUiaCondStepResult>;
+  const ACreateAnd: TFunc<IUIAutomationCondition, IUIAutomationCondition, TUiaCondStepResult>;
+  out ACombined: IUIAutomationCondition; out AMessage: string): Boolean;
+var
+  LParts: TArray<IUIAutomationCondition>;
+  LStep: TUiaCondStepResult;
+  I: Integer;
+  function AddProp(APropId: Integer; const AVal: Variant): Boolean;
+  begin
+    LStep := ACreateProp(APropId, AVal);
+    if (LStep.Hr <> S_OK) or (LStep.Cond = nil) then
+    begin
+      ACombined := nil;
+      AMessage := Format('uia create property condition failed prop=%d hr=0x%x',
+        [APropId, Cardinal(LStep.Hr)]);
+      Exit(False);
+    end;
+    LParts := LParts + [LStep.Cond];
+    Result := True;
+  end;
+begin
+  Result := False;
+  ACombined := nil;
+  AMessage := '';
+  LParts := nil;
+  if (AControl.UiaAutomationId <> '') and (not AddProp(UIA_AutomationIdPropertyId, Variant(AControl.UiaAutomationId))) then Exit;
+  if (AControl.UiaName <> '') and (not AddProp(UIA_NamePropertyId, Variant(AControl.UiaName))) then Exit;
+  if (AControl.UiaClassName <> '') and (not AddProp(UIA_ClassNamePropertyId, Variant(AControl.UiaClassName))) then Exit;
+  if (ATypeId <> 0) and (not AddProp(UIA_ControlTypePropertyId, Variant(ATypeId))) then Exit;
+  if Length(LParts) = 0 then begin AMessage := 'uia locator has no criteria'; Exit; end;
+  ACombined := LParts[0];
+  for I := 1 to High(LParts) do
+  begin
+    LStep := ACreateAnd(ACombined, LParts[I]);
+    if (LStep.Hr <> S_OK) or (LStep.Cond = nil) then
+    begin
+      ACombined := nil;
+      AMessage := Format('uia create and condition failed idx=%d hr=0x%x',
+        [I, Cardinal(LStep.Hr)]);
+      Exit;
+    end;
+    ACombined := LStep.Cond;
+  end;
+  Result := True;
+end;
+{$ENDIF}
+
 function TUIALocator.Locate(const AProfile: TGuiProfileBundle;
   const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
   out APoint: TPoint; out ARect: TRect; out AMessage: string): TGuiGateVerdict;
@@ -784,8 +845,6 @@ function TUIALocator.Locate(const AProfile: TGuiProfileBundle;
 var
   LAutomation: IUIAutomation;
   LRoot: IUIAutomationElement;
-  LCondition: IUIAutomationCondition;
-  LParts: TArray<IUIAutomationCondition>;
   LCombined: IUIAutomationCondition;
   LFoundArr: IUIAutomationElementArray;
   LFound: IUIAutomationElement;
@@ -821,51 +880,20 @@ begin
       AMessage := 'UIA target window element unavailable';
       Exit;
     end;
-    LParts := nil;
-    if AControl.UiaAutomationId <> '' then
-    begin
-      LAutomation.CreatePropertyCondition(UIA_AutomationIdPropertyId,
-        Variant(AControl.UiaAutomationId), LCondition);
-      if LCondition <> nil then
-        LParts := LParts + [LCondition];
-    end;
-    if AControl.UiaName <> '' then
-    begin
-      LAutomation.CreatePropertyCondition(UIA_NamePropertyId,
-        Variant(AControl.UiaName), LCondition);
-      if LCondition <> nil then
-        LParts := LParts + [LCondition];
-    end;
-    if AControl.UiaClassName <> '' then
-    begin
-      LAutomation.CreatePropertyCondition(UIA_ClassNamePropertyId,
-        Variant(AControl.UiaClassName), LCondition);
-      if LCondition <> nil then
-        LParts := LParts + [LCondition];
-    end;
     LTypeId := UiaControlTypeFromName(AControl.UiaControlType);
-    if LTypeId <> 0 then
-    begin
-      LAutomation.CreatePropertyCondition(UIA_ControlTypePropertyId,
-        Variant(LTypeId), LCondition);
-      if LCondition <> nil then
-        LParts := LParts + [LCondition];
-    end;
-    if Length(LParts) = 0 then
-    begin
-      AMessage := 'uia locator has no criteria';
-      Exit;
-    end;
-    LCombined := LParts[0];
-    if Length(LParts) > 1 then
-    begin
-      var I: Integer;
-      for I := 1 to Length(LParts) - 1 do
+    if not BuildUiaCombinedCondition(AControl, LTypeId,
+      function(APropId: Integer; AVal: Variant): TUiaCondStepResult
       begin
-        LAutomation.CreateAndCondition(LCombined, LParts[I], LCondition);
-        LCombined := LCondition;
-      end;
-    end;
+        Result := Default(TUiaCondStepResult);
+        Result.Hr := LAutomation.CreatePropertyCondition(APropId, AVal, Result.Cond);
+      end,
+      function(ALeft, ARight: IUIAutomationCondition): TUiaCondStepResult
+      begin
+        Result := Default(TUiaCondStepResult);
+        Result.Hr := LAutomation.CreateAndCondition(ALeft, ARight, Result.Cond);
+      end,
+      LCombined, AMessage) then
+      Exit(gvAnchorMismatch);
     LFoundArr := nil;
     if (LRoot.FindAll(TreeScope_Subtree, LCombined, LFoundArr) <> S_OK) or
        (LFoundArr = nil) then

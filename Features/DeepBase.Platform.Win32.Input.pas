@@ -52,6 +52,7 @@ type
     LocatedRectPx: TRect;
     ClickPointPx: TPoint;
     Enforced: Boolean;
+    RequireLiveForeground: Boolean;
   end;
 
   TWin32CursorProbeFunc = reference to function(out ACursorPt: TPoint;
@@ -93,12 +94,13 @@ type
     FCursorWindowProbe: TWin32CursorWindowProbeFunc;
     FKeyFocusProbe: TWin32KeyFocusProbeFunc;
     FTargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+    FGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
     function ProbeCursorAndRoot(out ACursorPt: TPoint;
       out APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
     function ProbeCursorAndWindows(out ACursorPt: TPoint;
       out APointHitHwnd, APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
     function CheckUipi(out AErr: string): Boolean;
-    function CheckTargetReadyForKeyInput(out AErr: string): TWin32InputOutcome;
+    function CheckTargetReadyForKeyInput(AEnforceGeometryFocus: Boolean; out AErr: string): TWin32InputOutcome;
     function WaitHoverSlices(AHoverSettleMs: Cardinal;
       const AAbortCheck: TFunc<Boolean>): Boolean;
     {$IFDEF MSWINDOWS}
@@ -116,6 +118,7 @@ type
     destructor Destroy; override;
 
     procedure BindTargetWindow(ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
+    procedure BindGeometryWindow(AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
     procedure SetCursorProbe(const AProbe: TWin32CursorProbeFunc);
     procedure SetCursorWindowProbe(const AProbe: TWin32CursorWindowProbeFunc);
     procedure SetKeyFocusProbe(const AProbe: TWin32KeyFocusProbeFunc);
@@ -134,6 +137,7 @@ type
     property LastError: string read FLastError;
     property LastDispatchPhase: TWin32DispatchPhase read FLastDispatchPhase;
     property TargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF} read FTargetHwnd;
+    property GeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF} read FGeometryHwnd;
   end;
 
 function NormalizeVirtualDesktopPoint(const AScreenPt: TPoint;
@@ -433,7 +437,14 @@ end;
 procedure TWin32InputDriver.BindTargetWindow(
   ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
 begin
+  FGeometryHwnd := 0;
   FTargetHwnd := ATargetHwnd;
+end;
+
+procedure TWin32InputDriver.BindGeometryWindow(
+  AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
+begin
+  FGeometryHwnd := AGeometryHwnd;
 end;
 
 procedure TWin32InputDriver.SetCursorProbe(const AProbe: TWin32CursorProbeFunc);
@@ -511,7 +522,7 @@ begin
 end;
 
 function TWin32InputDriver.CheckTargetReadyForKeyInput(
-  out AErr: string): TWin32InputOutcome;
+  AEnforceGeometryFocus: Boolean; out AErr: string): TWin32InputOutcome;
 var
   LState: TWin32FocusState;
   {$IFDEF MSWINDOWS}
@@ -572,6 +583,13 @@ begin
         Exit(wioAborted);
       end;
     end;
+    if AEnforceGeometryFocus and (FGeometryHwnd <> 0) and (FGeometryHwnd <> FTargetHwnd) and
+       (LFocusHwnd <> FGeometryHwnd) and
+       (not (IsWindow(FGeometryHwnd) and IsChild(FGeometryHwnd, LFocusHwnd))) then
+    begin
+      AErr := 'FOCUS_CONTROL_OUTSIDE_GEOMETRY';
+      Exit(wioAborted);
+    end;
   end
   else
   begin
@@ -601,6 +619,25 @@ begin
     begin
       AErr := 'FOCUS_CONTROL_NOT_IN_TARGET';
       Exit(wioAborted);
+    end;
+    if AEnforceGeometryFocus and (FGeometryHwnd <> 0) and (FGeometryHwnd <> FTargetHwnd) then
+    begin
+      if not IsWindow(FGeometryHwnd) then
+      begin
+        AErr := 'INVALID_GEOMETRY_HANDLE';
+        Exit(wioAborted);
+      end;
+      if not IsChild(FTargetHwnd, FGeometryHwnd) then
+      begin
+        AErr := 'GEOMETRY_NOT_CHILD_OF_TARGET';
+        Exit(wioAborted);
+      end;
+      if (LGuiInfo.hwndFocus <> FGeometryHwnd) and
+         (not IsChild(FGeometryHwnd, LGuiInfo.hwndFocus)) then
+      begin
+        AErr := 'FOCUS_CONTROL_OUTSIDE_GEOMETRY';
+        Exit(wioAborted);
+      end;
     end;
   end;
   {$ENDIF}
@@ -711,7 +748,7 @@ end;
 function TWin32InputDriver.HoverMove(const AScreenPt: TPoint): TWin32InputOutcome;
 begin
   FLastError := '';
-  Result := CheckTargetReadyForKeyInput(FLastError);
+  Result := CheckTargetReadyForKeyInput(False, FLastError);
   if Result <> wioOk then
     Exit;
   {$IFDEF MSWINDOWS}
@@ -783,6 +820,14 @@ begin
       Exit(wioUserInterrupted);
     end;
   end;
+  if APreClickGuard.RequireLiveForeground and
+     ((APreClickGuard.FrameRootHwnd = 0) or (not IsWindow(APreClickGuard.FrameRootHwnd)) or
+      (not IsWindowVisible(APreClickGuard.FrameRootHwnd)) or IsIconic(APreClickGuard.FrameRootHwnd) or
+      (GetForegroundWindow <> APreClickGuard.FrameRootHwnd)) then
+  begin
+    FLastError := 'USER_INTERRUPTED: FOREGROUND_LOST_BEFORE_LEFTDOWN';
+    Exit(wioUserInterrupted);
+  end;
   Result := SendOneMouseFlag(MOUSEEVENTF_LEFTDOWN, FLastError);
   if Result <> wioOk then
     Exit;
@@ -827,17 +872,18 @@ var
   LSnap: TWin32ImeSnapshot;
   LSent: Cardinal;
   LLastErr: Cardinal;
-  LTarget: HWND;
+  LTarget, LGeo: HWND;
 {$ENDIF}
 begin
   FLastError := '';
-  Result := CheckTargetReadyForKeyInput(FLastError);
+  Result := CheckTargetReadyForKeyInput(True, FLastError);
   if Result <> wioOk then
     Exit;
   if AText = '' then
     Exit(wioOk);
   {$IFDEF MSWINDOWS}
   LTarget := FTargetHwnd;
+  LGeo := FGeometryHwnd;
   if not BuildUnicodeKeyInputs(AText, LInputs, FLastError) then
     Exit(wioDispatchFailed);
   LSnap := Default(TWin32ImeSnapshot);
@@ -845,12 +891,12 @@ begin
      (not FImeGuard.TrySuspendForDirectInput(LTarget, True, LSnap, FLastError)) then
     Exit(wioImeComposing);
   try
-    if FTargetHwnd <> LTarget then
+    if (FTargetHwnd <> LTarget) or (FGeometryHwnd <> LGeo) then
     begin
       FLastError := 'TARGET_CHANGED_DURING_PREP';
       Exit(wioAborted);
     end;
-    Result := CheckTargetReadyForKeyInput(FLastError);
+    Result := CheckTargetReadyForKeyInput(True, FLastError);
     if Result <> wioOk then
       Exit;
     if not FSink.DispatchInputs(LInputs, LSent, LLastErr) then
@@ -876,25 +922,26 @@ function TWin32InputDriver.SendShortcut(const AVkModifiers: TArray<Word>;
 {$IFDEF MSWINDOWS}
 var
   LSnap: TWin32ImeSnapshot;
-  LTarget: HWND;
+  LTarget, LGeo: HWND;
 {$ENDIF}
 begin
   FLastError := '';
-  Result := CheckTargetReadyForKeyInput(FLastError);
+  Result := CheckTargetReadyForKeyInput(True, FLastError);
   if Result <> wioOk then
     Exit;
   {$IFDEF MSWINDOWS}
   LTarget := FTargetHwnd;
+  LGeo := FGeometryHwnd;
   LSnap := Default(TWin32ImeSnapshot);
   if LTarget <> 0 then
     FImeGuard.TrySuspendForDirectInput(LTarget, False, LSnap, FLastError);
   try
-    if FTargetHwnd <> LTarget then
+    if (FTargetHwnd <> LTarget) or (FGeometryHwnd <> LGeo) then
     begin
       FLastError := 'TARGET_CHANGED_DURING_PREP';
       Exit(wioAborted);
     end;
-    Result := CheckTargetReadyForKeyInput(FLastError);
+    Result := CheckTargetReadyForKeyInput(True, FLastError);
     if Result <> wioOk then
       Exit;
     Result := SendShortcutNoIme(AVkModifiers, AKey, FLastError);
@@ -915,7 +962,7 @@ var
   LSnap: TWin32ImeSnapshot;
   LDelayMs: Cardinal;
   LClipboardWritten: Boolean;
-  LTarget: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+  LTarget, LGeo: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
 begin
   FLastError := '';
   if (AGuard <> nil) and (not AGuard.IsSaved) then
@@ -924,10 +971,11 @@ begin
     Exit(wioClipboardFailed);
   end;
   // Reject unready target before constructing default TClipboardGuard so its destructor never calls EmptyClipboard.
-  Result := CheckTargetReadyForKeyInput(FLastError);
+  Result := CheckTargetReadyForKeyInput(True, FLastError);
   if Result <> wioOk then
     Exit;
   LTarget := FTargetHwnd;
+  LGeo := FGeometryHwnd;
   LGuard := AGuard;
   if LGuard = nil then
   begin
@@ -947,12 +995,12 @@ begin
     FImeGuard.TrySuspendForDirectInput(LTarget, False, LSnap, FLastError);
   LClipboardWritten := False;
   try
-    if FTargetHwnd <> LTarget then
+    if (FTargetHwnd <> LTarget) or (FGeometryHwnd <> LGeo) then
     begin
       FLastError := 'TARGET_CHANGED_DURING_PREP';
       Exit(wioAborted);
     end;
-    Result := CheckTargetReadyForKeyInput(FLastError);
+    Result := CheckTargetReadyForKeyInput(True, FLastError);
     if Result <> wioOk then
       Exit;
     LClipboardWritten := True;
@@ -965,12 +1013,12 @@ begin
         Exit(wioClipboardFailed);
       end;
     end;
-    if FTargetHwnd <> LTarget then
+    if (FTargetHwnd <> LTarget) or (FGeometryHwnd <> LGeo) then
     begin
       FLastError := 'TARGET_CHANGED_DURING_PREP';
       Exit(wioAborted);
     end;
-    Result := CheckTargetReadyForKeyInput(FLastError);
+    Result := CheckTargetReadyForKeyInput(True, FLastError);
     if Result <> wioOk then
       Exit;
     {$IFDEF MSWINDOWS}

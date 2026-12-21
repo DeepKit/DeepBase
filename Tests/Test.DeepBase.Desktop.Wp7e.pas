@@ -71,6 +71,7 @@ type
     LastBoundHwnd: HWND;
     DenyWindowBound: Boolean;
     DenyOffsetChange: Boolean;
+    ExtraItemCount: Integer;
     OnBeginHook: TFunc<string, Boolean>;
     OnEndHook: TProc<string>;
     function GetSnapshot: THbCalibrationSnapshotVm;
@@ -117,23 +118,51 @@ type
   end;
 
 function TFakeCalController.GetSnapshot: THbCalibrationSnapshotVm;
+var
+  I: Integer;
 begin
   Result := Default(THbCalibrationSnapshotVm);
   Result.SessionActive := True;
   Result.ProfileKey := 'prof.wp7e';
-  SetLength(Result.Items, 2);
-  Result.Items[0].ControlKey := 'c-write';
-  Result.Items[0].RiskText := 'write';
-  Result.Items[0].LocatorText := 'uia';
-  Result.Items[0].OffsetDx := ItemDx;
-  Result.Items[0].OffsetDy := ItemDy;
-  Result.Items[0].EligibleForCalibration := True;
-  Result.Items[0].LockedReadOnly := False;
-  Result.Items[1].ControlKey := 'c-commit';
-  Result.Items[1].RiskText := 'commit';
-  Result.Items[1].LocatorText := 'uia';
-  Result.Items[1].EligibleForCalibration := False;
-  Result.Items[1].LockedReadOnly := True;
+  if ExtraItemCount > 0 then
+  begin
+    SetLength(Result.Items, 2 + ExtraItemCount);
+    for I := 0 to High(Result.Items) do
+    begin
+      Result.Items[I].ControlKey := Format('c-item-%d', [I]);
+      Result.Items[I].LocatorText := 'uia';
+      if I = High(Result.Items) then
+      begin
+        Result.Items[I].RiskText := 'commit';
+        Result.Items[I].EligibleForCalibration := False;
+        Result.Items[I].LockedReadOnly := True;
+      end
+      else
+      begin
+        Result.Items[I].RiskText := 'write';
+        Result.Items[I].EligibleForCalibration := True;
+        Result.Items[I].LockedReadOnly := False;
+        Result.Items[I].OffsetDx := ItemDx;
+        Result.Items[I].OffsetDy := ItemDy;
+      end;
+    end;
+  end
+  else
+  begin
+    SetLength(Result.Items, 2);
+    Result.Items[0].ControlKey := 'c-write';
+    Result.Items[0].RiskText := 'write';
+    Result.Items[0].LocatorText := 'uia';
+    Result.Items[0].OffsetDx := ItemDx;
+    Result.Items[0].OffsetDy := ItemDy;
+    Result.Items[0].EligibleForCalibration := True;
+    Result.Items[0].LockedReadOnly := False;
+    Result.Items[1].ControlKey := 'c-commit';
+    Result.Items[1].RiskText := 'commit';
+    Result.Items[1].LocatorText := 'uia';
+    Result.Items[1].EligibleForCalibration := False;
+    Result.Items[1].LockedReadOnly := True;
+  end;
 end;
 
 function TFakeCalController.OnWindowBound(const AIdentity: TWindowTripleIdentity): Boolean;
@@ -768,7 +797,55 @@ begin
       finally
         LOtherTarget.Free;
       end;
+      // R9-09: Block OpenTableEditor during hide/transition and reject BeginOperationHide if bar reappears
+      Assert.IsTrue(LBar.BeginOperationHide('op-r9-hide'));
+      Assert.IsFalse(LBar.OpenTableEditor, 'OpenTableEditor blocked while hidden');
+      Assert.IsFalse((LBar.TableForm <> nil) and LBar.TableForm.Visible);
+      LBar.EndOperationRestore('op-r9-hide');
+      var LReentTableOpen := True;
+      LCtrl.OnBeginHook := function(AId: string): Boolean
+        begin LReentTableOpen := LBar.OpenTableEditor; Result := True; end;
+      Assert.IsTrue(LBar.BeginOperationHide('op-r9-reent-tbl'));
+      LCtrl.OnBeginHook := nil;
+      Assert.IsFalse(LReentTableOpen, 'OpenTableEditor blocked inside OnOperationBegin');
+      LBar.EndOperationRestore('op-r9-reent-tbl');
+      LCtrl.OnBeginHook := function(AId: string): Boolean
+        begin ShowWindow(LBar.Handle, SW_SHOWNOACTIVATE); Result := True; end;
+      Assert.IsFalse(LBar.BeginOperationHide('op-r9-resurface'), 'bar resurfaced during begin must reject');
+      LCtrl.OnBeginHook := nil;
+      Assert.IsFalse(LBar.OperationHidden); Assert.AreEqual('', LBar.ActiveOperationId);
+
+      // R9-10: 12-item scrollable table rejects blank below-list click and edits scrolled-in item safely
+      LCtrl.ExtraItemCount := 10; LCtrl.OffsetChangeCount := 0; LCtrl.ItemDx := 0;
+      Assert.IsTrue(LBar.OpenTableEditor);
+      Assert.IsTrue(LBar.TableForm.VisibleRows > 0);
+      Assert.IsTrue(LBar.TableForm.VisibleRows < 12);
+      Assert.AreEqual(0, LBar.TableForm.ScrollOffset);
+      Assert.AreEqual(0, LBar.TableForm.SelectedIndex);
+      var LVp := LBar.TableForm.ListViewportPx;
+      var LBelowY := LVp.Top + LBar.TableForm.VisibleRows * LBar.TableForm.RowHeightPx + 10;
+      SendMessage(LBar.TableForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(LVp.Left + 20, LBelowY));
+      Assert.AreEqual(0, LBar.TableForm.SelectedIndex, 'below-list click must leave selection unchanged');
+      var LVisY := LVp.Top + 2 * LBar.TableForm.RowHeightPx + 4;
+      SendMessage(LBar.TableForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(LVp.Left + 20, LVisY));
+      Assert.AreEqual(2, LBar.TableForm.SelectedIndex);
+      LBar.TableForm.ScrollBy(6);
+      Assert.IsTrue(LBar.TableForm.ScrollOffset > 0);
+      var LTargetRow := 10 - LBar.TableForm.ScrollOffset;
+      Assert.IsTrue((LTargetRow >= 0) and (LTargetRow < LBar.TableForm.VisibleRows));
+      SendMessage(LBar.TableForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(LVp.Left + 20, LVp.Top + LTargetRow * LBar.TableForm.RowHeightPx + 4));
+      Assert.AreEqual(10, LBar.TableForm.SelectedIndex);
+      Assert.IsTrue(LBar.TableForm.NudgeSelectedOffset(1, 0));
+      Assert.AreEqual(1, LCtrl.ItemDx);
+      LBar.TableForm.SelectRow(11);
+      var LR9Err := '';
+      Assert.IsFalse(LBar.TableForm.CanEditSelected);
+      Assert.IsFalse(LBar.TableForm.TryApplyOffsetEdit('c-item-11', 5, 5, LR9Err));
+      Assert.AreEqual('READONLY_HIGH_RISK_CONTROL', LR9Err);
+      LCtrl.ExtraItemCount := 0;
+      LBar.CloseTableEditor(False);
       Writeln('[WP7E-VM-R4] r4_04=ok r4_05=ok');
+      Writeln('[WP7E-VM-R9] r9_09=ok r9_10=ok');
       Flush(Output);
       LBar.StopSession;
     finally
