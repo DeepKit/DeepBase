@@ -181,6 +181,7 @@ type
     ScreenOrigin: TPoint;
     OuterWindowRectPx, ClientScreenRectPx, VisibleFrameRectPx: TRect;
     FrameRootHwnd: HWND;
+    GeometryHwnd: HWND;
     ScreenScopeKey: string;
     MonitorDpiPct: Integer;
     function ComputeHash: string;

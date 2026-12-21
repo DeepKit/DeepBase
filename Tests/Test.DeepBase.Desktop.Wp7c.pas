@@ -107,10 +107,10 @@ type
   private
     FGuid: string;
     FEpoch: Int64;
-    FTargetHwnd: HWND;
+    FTargetHwnd, FGeometryHwnd: HWND;
   public
     OnVerify: TProc;
-    constructor Create(const AGuid: string; AEpoch: Int64; ATargetHwnd: HWND);
+    constructor Create(const AGuid: string; AEpoch: Int64; ATargetHwnd: HWND; AGeometryHwnd: HWND = 0);
     function GetIdentity: TWindowTripleIdentity;
     function GetBindingInstanceGuid: string;
     function GetProcessLocalEpoch: Int64;
@@ -135,17 +135,18 @@ type
     function SendShortcut(const AVkModifiers: TArray<Word>; AKey: Word): TGuiGateVerdict;
   end;
 
-constructor TWp7cFakeBoundLease.Create(const AGuid: string; AEpoch: Int64; ATargetHwnd: HWND);
+constructor TWp7cFakeBoundLease.Create(const AGuid: string; AEpoch: Int64; ATargetHwnd: HWND; AGeometryHwnd: HWND);
 begin
   inherited Create;
   FGuid := AGuid; FEpoch := AEpoch; FTargetHwnd := ATargetHwnd;
+  if AGeometryHwnd <> 0 then FGeometryHwnd := AGeometryHwnd else FGeometryHwnd := ATargetHwnd;
 end;
 
 function TWp7cFakeBoundLease.GetIdentity: TWindowTripleIdentity;
 begin
   Result := Default(TWindowTripleIdentity);
   Result.FrameRoot.Hwnd := FTargetHwnd;
-  Result.Geometry.Hwnd := FTargetHwnd;
+  Result.Geometry.Hwnd := FGeometryHwnd;
   Result.FrameRoot.RealClass := 'Wp7cHostWnd';
   Result.ProcessExeName := 'wp7c-host.exe';
 end;
@@ -284,7 +285,13 @@ begin
       '"expected_rect_rel":{"x":0,"y":0,"w":40,"h":40},"layout_tolerance_px":20},' +
       '{"control_key":"c-color","risk_level":"read","locator_kind":"visual_map",' +
       '"visual_match":"color_multi","color_points":"0,0,#FF0000,10 | 10,6,#00FF00,10",' +
-      '"expected_rect_rel":{"x":5,"y":5,"w":11,"h":7},"layout_tolerance_px":0}]'));
+      '"expected_rect_rel":{"x":5,"y":5,"w":11,"h":7},"layout_tolerance_px":0},' +
+      '{"control_key":"c-color-wide","risk_level":"read","locator_kind":"visual_map",' +
+      '"visual_match":"color_multi","color_points":"0,0,#FF0000,10 | 10,6,#00FF00,10",' +
+      '"expected_rect_rel":{"x":0,"y":0,"w":20,"h":20},"layout_tolerance_px":0},' +
+      '{"control_key":"c-color-wide-t2","risk_level":"read","locator_kind":"visual_map",' +
+      '"visual_match":"color_multi","color_points":"0,0,#FF0000,10 | 10,6,#00FF00,10",' +
+      '"expected_rect_rel":{"x":0,"y":0,"w":20,"h":20},"layout_tolerance_px":2}]'));
     LProfBytes := FakeText(LProf.ToJSON);
   finally
     LProf.Free;
@@ -632,6 +639,7 @@ begin
       Assert.IsFalse(LCal.TrySaveLease(LLeaseWrongId, 1, LNow, LErr));
       Assert.AreEqual('CAS_LEASE_ID_MISMATCH', LErr);
       LLeaseNewScope := LLease;
+      LLeaseNewScope.ControlKey := 'other_btn';
       LLeaseNewScope.ScopeKey := MakeCalibrationScopeKey('cons1', 'prof1', 1, 'other_btn', 'EDID:TEST');
       Assert.IsFalse(LCal.TrySaveLease(LLeaseNewScope, 0, LNow, LErr));
       Assert.AreEqual('CAS_DB_INSTANCE_MISMATCH', LErr);
@@ -639,6 +647,68 @@ begin
       Assert.AreEqual(LLease2.LeaseId, LLoaded.LeaseId);
       Assert.AreEqual(Int64(1), LLoaded.LeaseRev);
       Assert.AreEqual(6, LLoaded.OffsetDx);
+
+      // R8-04: Reject mismatched ScopeKey vs row 5-tuple on save and load (even with recomputed RowSha256)
+      var LBadScope := LLease2;
+      LBadScope.ControlKey := 'tampered_btn';
+      Assert.IsFalse(LCal.TrySaveLease(LBadScope, 1, LNow, LErr));
+      Assert.AreEqual('SCOPE_KEY_MISMATCH', LErr);
+      LBadScope := LLease2;
+      LBadScope.ScreenScopeKey := 'EDID:OTHER';
+      Assert.IsFalse(LCal.TrySaveLease(LBadScope, 1, LNow, LErr));
+      Assert.AreEqual('SCOPE_KEY_MISMATCH', LErr);
+      Assert.AreEqual(clsActive, LCal.TryLoadActiveLease(LScope, LLuid, LNow, LLoaded, LTomb, LErr), LErr);
+      Assert.AreEqual('ok_btn', LLoaded.ControlKey);
+
+      LConn := TFDConnection.Create(nil);
+      try
+        LLink := TFDPhysSQLiteDriverLink.Create(LConn); LLink.DriverID := 'SQLite';
+        LConn.DriverName := 'SQLite'; LConn.Params.Database := LCalDb;
+        LConn.Params.Add('OpenMode=ReadWrite'); LConn.Params.Add('JournalMode=DELETE');
+        LConn.Connected := True;
+        LQ := TFDQuery.Create(nil);
+        try
+          LQ.Connection := LConn;
+          var LTampRow := LLoaded;
+          LTampRow.ScreenScopeKey := 'EDID:OTHER';
+          LTampRow.RowSha256 := ComputeLeaseRowSha256(LTampRow);
+          LQ.SQL.Text := 'UPDATE gui_calibration_leases SET screen_scope_key=:s, row_sha256=:h WHERE scope_key=:sk';
+          LQ.ParamByName('s').AsString := 'EDID:OTHER';
+          LQ.ParamByName('h').AsString := LTampRow.RowSha256;
+          LQ.ParamByName('sk').AsString := LScope;
+          LQ.ExecSQL;
+        finally LQ.Free; end;
+      finally LConn.Free; end;
+      Assert.AreEqual(Ord(clsErrorFailClosed), Ord(LCal.TryLoadActiveLease(LScope, LLuid, LNow, LLoaded, LTomb, LErr)));
+      Assert.AreEqual('LEASE_INTEGRITY_MISMATCH', LErr);
+
+      LConn := TFDConnection.Create(nil);
+      try
+        LLink := TFDPhysSQLiteDriverLink.Create(LConn); LLink.DriverID := 'SQLite';
+        LConn.DriverName := 'SQLite'; LConn.Params.Database := LCalDb;
+        LConn.Params.Add('OpenMode=ReadWrite'); LConn.Params.Add('JournalMode=DELETE');
+        LConn.Connected := True;
+        LQ := TFDQuery.Create(nil);
+        try
+          LQ.Connection := LConn;
+          var LOrigScope2 := MakeCalibrationScopeKey('cons1', 'prof1', 1, 'ok_btn', 'EDID:TEST');
+          LQ.SQL.Text := 'UPDATE gui_calibration_leases SET scope_key=:nsk, screen_scope_key=''EDID:TEST'', row_sha256=:h WHERE scope_key=:sk';
+          LQ.ParamByName('nsk').AsString := LOrigScope2 + '|TAMPER';
+          LQ.ParamByName('h').AsString := LLease2.RowSha256;
+          LQ.ParamByName('sk').AsString := LScope;
+          LQ.ExecSQL;
+        finally LQ.Free; end;
+      finally LConn.Free; end;
+      Assert.AreEqual(Ord(clsErrorFailClosed), Ord(LCal.TryLoadActiveLease(LScope + '|TAMPER', LLuid, LNow, LLoaded, LTomb, LErr)));
+      Assert.AreEqual('LEASE_INTEGRITY_MISMATCH', LErr);
+      LConn := TFDConnection.Create(nil);
+      try
+        LLink := TFDPhysSQLiteDriverLink.Create(LConn); LLink.DriverID := 'SQLite';
+        LConn.DriverName := 'SQLite'; LConn.Params.Database := LCalDb;
+        LConn.Params.Add('OpenMode=ReadWrite'); LConn.Params.Add('JournalMode=DELETE');
+        LConn.Connected := True;
+        LConn.ExecSQL('UPDATE gui_calibration_leases SET scope_key=''' + LScope + '''');
+      finally LConn.Free; end;
 
       // R7-07: blank DbInstanceGuid or LeaseId on update (AExpectedRev > 0) must be rejected
       var LBlankGuid := LLease2;
@@ -718,7 +788,7 @@ begin
     Assert.AreEqual('CURSOR_EXACT_POINT_MISMATCH', LReason);
 
     LSink := TWp7cFakeInputSink.Create;
-    LSink.Bounds := Rect(0, 0, 200, 200);
+    LSink.Bounds := Rect(-200, -200, 200, 200);
     LFocus := TWin32FocusGuard.Create(TWp7cFakeFocusBackend.Create);
     LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
     LDev := TWin32DesktopInputDevice.Create(LDriver, False);
@@ -772,12 +842,46 @@ begin
     LLoc := nil;
   end;
 
-  // 3. UIA uniqueness helper
+  // 3. UIA uniqueness helper + R8-08 fail-closed on incomplete enumeration
   LCands := [Rect(10, 10, 30, 30), Rect(50, 50, 70, 70)];
   Assert.AreEqual(gvAnchorAmbiguous, EvaluateUiaCandidateRects(LCands, Rect(0, 0, 100, 100), True, LRect));
   Assert.AreEqual(gvOk, EvaluateUiaCandidateRects(LCands, Rect(0, 0, 40, 40), True, LRect));
   Assert.AreEqual(10, LRect.Left);
   Assert.AreEqual(gvAnchorMismatch, EvaluateUiaCandidateRects(LCands, Rect(80, 80, 100, 100), True, LRect));
+  var LUiaRects: TArray<TRect>;
+  Assert.IsFalse(CollectUiaCandidateRects(S_OK, 2, 0,
+    function(AIdx: Integer): TUiaElementSample
+    begin
+      Result := Default(TUiaElementSample);
+      if AIdx = 0 then begin Result.ElementHr := E_FAIL; Result.HasElement := False; end
+      else begin Result.ElementHr := S_OK; Result.HasElement := True; Result.RectHr := S_OK; Result.Bounds := Rect(10, 10, 30, 30); end;
+    end, LUiaRects, LMsg));
+  Assert.AreEqual('uia element enumeration incomplete', LMsg);
+  Assert.IsFalse(CollectUiaCandidateRects(S_OK, 2, 0,
+    function(AIdx: Integer): TUiaElementSample
+    begin
+      Result := Default(TUiaElementSample);
+      Result.ElementHr := S_OK; Result.HasElement := True;
+      if AIdx = 0 then Result.RectHr := E_FAIL
+      else begin Result.RectHr := S_OK; Result.Bounds := Rect(10, 10, 30, 30); end;
+    end, LUiaRects, LMsg));
+  Assert.AreEqual('uia bounding rectangle query failed', LMsg);
+  Assert.IsFalse(CollectUiaCandidateRects(S_OK, 1, 50000,
+    function(AIdx: Integer): TUiaElementSample
+    begin
+      Result := Default(TUiaElementSample);
+      Result.ElementHr := S_OK; Result.HasElement := True; Result.TypeHr := E_FAIL;
+    end, LUiaRects, LMsg));
+  Assert.AreEqual('uia control type query failed', LMsg);
+  Assert.IsFalse(CollectUiaCandidateRects(E_FAIL, 1, 0,
+    function(AIdx: Integer): TUiaElementSample begin Result := Default(TUiaElementSample); end, LUiaRects, LMsg));
+  Assert.IsTrue(CollectUiaCandidateRects(S_OK, 1, 0,
+    function(AIdx: Integer): TUiaElementSample
+    begin
+      Result := Default(TUiaElementSample);
+      Result.ElementHr := S_OK; Result.HasElement := True; Result.RectHr := S_OK; Result.Bounds := Rect(10, 10, 30, 30);
+    end, LUiaRects, LMsg), LMsg);
+  Assert.AreEqual(gvOk, EvaluateUiaCandidateRects(LUiaRects, Rect(0, 0, 40, 40), True, LRect));
 end;
 
 procedure TTestDesktopWp7c.Test_Wp7c_OcrExpectedText_BindsActualMatchedLabel;
@@ -953,6 +1057,107 @@ begin
       LRes := LEngine.ReadOnlyClick(LReq);
       Assert.AreEqual(Ord(gvAnchorMismatch), Ord(LRes.Verdict));
       Assert.AreEqual(2, LDev.ClickCount);
+
+      // R8-01: Empty OcrExpectedText freezes matched OCR label across confirm callback (c-hc & c-del)
+      // and rejects bare locator lacking IOcrMatchLabelReporter proof.
+      LStore.ResetCircuit('prof.wp7c.ocr', 1, 'c-read');
+      LEngine.RegisterLocator(glkVisualMap, LNoProof);
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r8-01-empty-bare'; LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-read';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvAnchorMismatch), Ord(LRes.Verdict));
+      Assert.AreEqual(2, LDev.ClickCount);
+
+      LEngine.RegisterLocator(glkVisualMap, LVisLocIntf);
+      SetLength(LOcr.Items, 1);
+      LOcr.Items[0].Text := 'Confirm'; LOcr.Items[0].Bounds := Rect(2, 20, 28, 36);
+      LEngine.SetConfirmCallback(function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin LOcr.Items[0].Text := 'Cancel'; Result := True; end);
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r8-01-hc-swap'; LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-hc';
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(2, LDev.ClickCount);
+
+      LOcr.Items[0].Text := 'Confirm';
+      LEngine.SetConfirmCallback(function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin Result := True; end);
+      LReq.ActionId := 'r8-01-hc-ok';
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual(3, LDev.ClickCount);
+
+      LOcr.Items[0].Text := 'Confirm';
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r8-01-del-swap'; LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-del';
+      Assert.IsTrue(LEngine.BuildPreviewFrame(LReq, LFrame, LRes), LRes.Message);
+      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LFrame.ContextBinding, 0, esHuman)
+        .WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+      LEngine.SetDestructiveConfirmCallback(function(const AR: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin LOcr.Items[0].Text := 'Cancel'; Result := True; end);
+      LRes := LEngine.ExecuteDestructive(LReq, LHuman);
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(3, LDev.ClickCount);
+
+      // R8-03: V2 cross-call Grant & EHAI drift when FBoundLease=nil and legacy ComputeHash stays unchanged.
+      var LBaseEnv := LEnvNow;
+      LBaseEnv.ForegroundHwnd := 0;
+      var LV1Hash := LBaseEnv.ComputeHash;
+      var LMIdx: Integer;
+      for LMIdx := 0 to 6 do
+      begin
+        LEnvNow := LBaseEnv;
+        LOcr.Items[0].Text := 'Confirm';
+        LReq := Default(TGuiActionRequest);
+        LReq.ActionId := 'r8-03-tok-' + IntToStr(LMIdx); LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-tok';
+        LReq.OcrExpectedText := 'Confirm';
+        Assert.IsTrue(LEngine.BuildPreviewFrame(LReq, LFrame, LRes), LRes.Message);
+        LReq.HasGrant := True; LReq.Grant.ActionId := LReq.ActionId; LReq.Grant.ProfileKey := 'prof.wp7c.ocr';
+        LReq.Grant.Generation := 1; LReq.Grant.ControlKey := 'c-tok'; LReq.Grant.Nonce := 'n-r8-' + IntToStr(LMIdx);
+        LReq.Grant.ExpiresAtUtc := IncHour(LNow, 1); LReq.Grant.GrantSchemaVer := 2;
+        LReq.Grant.ScopeHash := Copy(LFrame.ContextBinding.InputRevision, Length('gui_scope_v2:') + 1, 200);
+        case LMIdx of
+          1: LEnvNow.FrameRootHwnd := HWND(301);
+          2: LEnvNow.GeometryHwnd := HWND(302);
+          3: LEnvNow.MonitorDpiPct := 150;
+          4: LEnvNow.OuterWindowRectPx := Rect(1, 0, 61, 60);
+          5: LEnvNow.ClientScreenRectPx := Rect(1, 0, 61, 60);
+          6: LEnvNow.VisibleFrameRectPx := Rect(1, 0, 61, 60);
+        end;
+        Assert.AreEqual(LV1Hash, LEnvNow.ComputeHash, 'legacy V1 hash must remain unchanged for case ' + IntToStr(LMIdx));
+        LRes := LEngine.CommitClick(LReq);
+        if LMIdx = 0 then
+        begin Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message); Assert.AreEqual(4, LDev.ClickCount); end
+        else
+        begin Assert.AreEqual(Ord(gvCommitGrantInvalid), Ord(LRes.Verdict), 'grant case ' + IntToStr(LMIdx)); Assert.AreEqual(4, LDev.ClickCount); end;
+      end;
+      LEnvNow := LBaseEnv;
+      for LMIdx := 0 to 6 do
+      begin
+        LEnvNow := LBaseEnv;
+        LOcr.Items[0].Text := 'Confirm';
+        LReq := Default(TGuiActionRequest);
+        LReq.ActionId := 'r8-03-del-' + IntToStr(LMIdx); LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-del';
+        LReq.OcrExpectedText := 'Confirm';
+        Assert.IsTrue(LEngine.BuildPreviewFrame(LReq, LFrame, LRes), LRes.Message);
+        LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LFrame.ContextBinding, 0, esHuman)
+          .WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+        LEngine.SetDestructiveConfirmCallback(function(const AR: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+          begin Result := True; end);
+        case LMIdx of
+          1: LEnvNow.FrameRootHwnd := HWND(301);
+          2: LEnvNow.GeometryHwnd := HWND(302);
+          3: LEnvNow.MonitorDpiPct := 150;
+          4: LEnvNow.OuterWindowRectPx := Rect(1, 0, 61, 60);
+          5: LEnvNow.ClientScreenRectPx := Rect(1, 0, 61, 60);
+          6: LEnvNow.VisibleFrameRectPx := Rect(1, 0, 61, 60);
+        end;
+        LRes := LEngine.ExecuteDestructive(LReq, LHuman);
+        if LMIdx = 0 then
+        begin Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message); Assert.AreEqual(5, LDev.ClickCount); end
+        else
+        begin Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict), 'ehai case ' + IntToStr(LMIdx)); Assert.AreEqual(5, LDev.ClickCount); end;
+      end;
     finally
       LEngine.Free;
       LVisLocIntf := nil;
@@ -986,7 +1191,7 @@ begin
   try
     Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(BuildWp7cOcrPack, LMsg)), LMsg);
     LSink := TWp7cFakeInputSink.Create;
-    LSink.Bounds := Rect(0, 0, 200, 200);
+    LSink.Bounds := Rect(-200, -200, 200, 200);
     LFocus := TWin32FocusGuard.Create(TWp7cFakeFocusBackend.Create);
     LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
     LDev := TWin32DesktopInputDevice.Create(LDriver, False);
@@ -1036,6 +1241,37 @@ begin
       LRes := LEngine.ReadOnlyClick(LReq);
       Assert.AreEqual(Ord(gvLayoutDrifted), Ord(LRes.Verdict));
       Assert.AreEqual(1, LSink.MouseDownCalls);
+
+      // R8-06: Wide ROI (0,0,20,20) fails at tol=0 (dy=-2), passes at tol=2;
+      // negative odd-width origin (-100,-100) computes exact zero drift via FloorDiv2.
+      LColX := 5; LColY := 5; LCurPt := Point(5, 5);
+      LReq.ActionId := 'r8-06-wide-t0'; LReq.ControlKey := 'c-color-wide';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvLayoutDrifted), Ord(LRes.Verdict));
+      Assert.IsTrue(LRes.Message.Contains('dy=-2'), LRes.Message);
+      Assert.AreEqual(1, LSink.MouseDownCalls);
+
+      LReq.ActionId := 'r8-06-wide-t2'; LReq.ControlKey := 'c-color-wide-t2';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual(2, LSink.MouseDownCalls);
+
+      LVisLoc.SetSnapshotProvider(function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
+        begin
+          Result := MakeSolidBuf(60, 60, $00000000);
+          Result.OriginX := -100; Result.OriginY := -100;
+          SetBufPixel(Result, 5, 5, $00FF0000);
+          SetBufPixel(Result, 15, 11, $0000FF00);
+        end);
+      LEnvNow.WindowRect := Rect(-100, -100, -40, -40);
+      LEnvNow.OuterWindowRectPx := Rect(-100, -100, -40, -40);
+      LEnvNow.ClientScreenRectPx := Rect(-100, -100, -40, -40);
+      LEnvNow.VisibleFrameRectPx := Rect(-100, -100, -40, -40);
+      LCurPt := Point(-95, -95);
+      LReq.ActionId := 'r8-06-neg-odd'; LReq.ControlKey := 'c-color';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual(3, LSink.MouseDownCalls);
     finally
       LEngine.Free;
       LVisLocIntf := nil; LVisLoc := nil;
@@ -1130,6 +1366,56 @@ begin
       LSpy.OnBind := nil;
       Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
       Assert.AreEqual(0, LSpy.HoverCount);
+
+      // R8-02 (CLI): Child panel GeometryHwnd mismatch rejected across CommitClick, ExecuteDestructive, Hover, and pre-click guard.
+      var LChildLease: IBoundWindowLease := TWp7cFakeBoundLease.Create('guid-r8-02', 5, HWND(200), HWND(201));
+      LEngine.SetBoundWindowLease(LChildLease);
+      LEnvNow.WindowHandle := HWND(200); LEnvNow.FrameRootHwnd := HWND(200); LEnvNow.ForegroundHwnd := HWND(200);
+      LEnvNow.GeometryHwnd := HWND(202);
+      LEngine.SetEnvProvider(function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin AEnv := LEnvNow; AMsg := ''; Result := gvOk; end);
+      LReq.ActionId := 'r8-02-c'; LReq.ControlKey := 'c-hc';
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvWindowNotFound), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LSpy.ClickCount);
+      LReq.ActionId := 'r8-02-d'; LReq.ControlKey := 'c-del';
+      LBind := TEhaiContextBinding.CreateVersioned('desktop', 'r8-02-d', 'prof.wp7c.ocr', 'c-del', 'wp7c-host.exe', 'desktop.w4b', 'gui_scope_v2:x', 1);
+      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LBind, 0, esHuman).WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+      LRes := LEngine.ExecuteDestructive(LReq, LHuman);
+      Assert.AreEqual(Ord(gvWindowNotFound), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LSpy.ClickCount);
+      LReq.ActionId := 'r8-02-h'; LReq.ControlKey := 'c-read';
+      Assert.IsFalse(LEngine.ProbeAndHoverStep(LReq, LFrame, LRes, LTrackWarn));
+      Assert.AreEqual(Ord(gvWindowNotFound), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LSpy.HoverCount);
+
+      LEnvNow.GeometryHwnd := HWND(0);
+      LReq.ActionId := 'r8-02-c0'; LReq.ControlKey := 'c-hc';
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvWindowNotFound), Ord(LRes.Verdict));
+
+      var LSink2 := TWp7cFakeInputSink.Create; LSink2.Bounds := Rect(0, 0, 200, 200);
+      var LFocus2 := TWin32FocusGuard.Create(TWp7cFakeFocusBackend.Create);
+      var LDriver2 := TWin32InputDriver.Create(LSink2, LFocus2, nil, nil);
+      var LDev2 := TWin32DesktopInputDevice.Create(LDriver2, False);
+      var LHitHwnd: HWND := HWND(202);
+      try
+        LDev2.BindTargetWindow(HWND(200));
+        LDev2.BindGeometryWindow(HWND(201));
+        LDriver2.SetCursorWindowProbe(function(out ACursorPt: TPoint; out AHit, ARoot: HWND): Boolean
+          begin ACursorPt := Point(20, 20); AHit := LHitHwnd; ARoot := HWND(200); Result := True; end);
+        var LState2: TGuiDispatchState;
+        Assert.AreEqual(Ord(gvUserInterrupted), Ord(LDev2.MoveAndLeftClickEx(Point(20, 20), 0, nil,
+          HWND(200), Rect(0, 0, 60, 60), Rect(10, 10, 30, 30), LState2)));
+        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LState2));
+        Assert.AreEqual(0, LSink2.MouseDownCalls);
+        LHitHwnd := HWND(201);
+        Assert.AreEqual(Ord(gvOk), Ord(LDev2.MoveAndLeftClickEx(Point(20, 20), 0, nil,
+          HWND(200), Rect(0, 0, 60, 60), Rect(10, 10, 30, 30), LState2)));
+        Assert.AreEqual(1, LSink2.MouseDownCalls);
+      finally
+        LDev2.Free; LDriver2.Free; LFocus2.Free;
+      end;
     finally
       LEngine.Free;
       LVisLocIntf := nil; LVisLoc := nil;

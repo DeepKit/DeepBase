@@ -818,6 +818,7 @@ type
     function RestoreRetryDelayMs: Cardinal; override;
   public
     FailEmpty: Boolean;
+    FailEmptyRemaining: Integer;
     FailAlloc: Boolean;
     FailLock: Boolean;
     FailSetData: Boolean;
@@ -892,7 +893,13 @@ begin
   Inc(EmptyCalls);
   if EmptyCallsPtr <> nil then
     Inc(EmptyCallsPtr^);
-  Result := not FailEmpty;
+  if FailEmptyRemaining > 0 then
+  begin
+    Dec(FailEmptyRemaining);
+    Result := False;
+  end
+  else
+    Result := not FailEmpty;
 end;
 
 function TW4BInjectedClipboardGuard.DoAllocGlobal(ASize: SIZE_T): HGLOBAL;
@@ -1241,6 +1248,48 @@ begin
     Assert.IsTrue(LRaised);
     Assert.IsFalse(LGuard.IsRestoredFlag);
     LGuardIntf := nil;
+
+    // R8-07: First EmptyClipboard failure in SetContent / SetContentBytes leaves IsModifiedFlag=False
+    // and triggers zero follow-up EmptyClipboard or SetClipboardData calls during Restore or Destroy.
+    LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+    LGuardIntf := LGuard;
+    LGuard.SaveFormats := TArray<Cardinal>.Create(CF_UNICODETEXT);
+    GetMem(LGuard.SaveDummyPtr, 8); LGuard.SaveDummySize := 8;
+    LGuard.Save;
+    Assert.IsTrue(LGuard.IsSaved);
+    LGuard.FailEmptyRemaining := 1;
+    Assert.AreEqual(Ord(wioClipboardFailed), Ord(LDriver.PasteWithGuard('no-mod', LGuardIntf, 0)));
+    Assert.IsFalse(LGuard.IsModifiedFlag);
+    Assert.AreEqual(1, LGuard.EmptyCalls);
+    Assert.AreEqual(0, LGuard.SetDataCalls);
+    LGuard.Restore;
+    Assert.AreEqual(1, LGuard.EmptyCalls);
+    Assert.AreEqual(0, LGuard.SetDataCalls);
+    var LEmptyAfterFree: Integer := 0;
+    LGuard.EmptyCallsPtr := @LEmptyAfterFree;
+    LGuardIntf := nil;
+    Assert.AreEqual(0, LEmptyAfterFree);
+
+    LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+    LGuardIntf := LGuard;
+    LGuard.SaveFormats := TArray<Cardinal>.Create(CF_UNICODETEXT);
+    GetMem(LGuard.SaveDummyPtr, 8); LGuard.SaveDummySize := 8;
+    LGuard.Save;
+    Assert.IsTrue(LGuard.IsSaved);
+    LGuard.FailEmptyRemaining := 1;
+    LRaised := False;
+    try LGuard.SetContentBytes(CF_UNICODETEXT, TBytes.Create(1, 2, 3, 4)); except on E: Exception do LRaised := True; end;
+    Assert.IsTrue(LRaised);
+    Assert.IsFalse(LGuard.IsModifiedFlag);
+    Assert.AreEqual(1, LGuard.EmptyCalls);
+    Assert.AreEqual(0, LGuard.SetDataCalls);
+    LGuard.Restore;
+    Assert.AreEqual(1, LGuard.EmptyCalls);
+    Assert.AreEqual(0, LGuard.SetDataCalls);
+    LEmptyAfterFree := 0;
+    LGuard.EmptyCallsPtr := @LEmptyAfterFree;
+    LGuardIntf := nil;
+    Assert.AreEqual(0, LEmptyAfterFree);
   finally
     LDriver.Free;
     LFocus.Free;

@@ -26,11 +26,17 @@ type
     procedure BindTargetWindow(ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
   end;
 
+  IDesktopInputGeometryBindable = interface
+    ['{2C7D9E14-5A8B-43F1-B204-8E6F1A9C3D06}']
+    procedure BindGeometryWindow(AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
+  end;
+
   TWin32DesktopInputDevice = class(TInterfacedObject, IDesktopInputDevice,
-    IDesktopInputDeviceEx, IDesktopInputTargetBindable)
+    IDesktopInputDeviceEx, IDesktopInputTargetBindable, IDesktopInputGeometryBindable)
   private
     FDriver: TWin32InputDriver;
     FOwnsDriver: Boolean;
+    FGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
     FLastOutcome: TWin32InputOutcome;
     FLastDispatchState: TGuiDispatchState;
     FLastError: string;
@@ -41,6 +47,7 @@ type
     destructor Destroy; override;
 
     procedure BindTargetWindow(ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
+    procedure BindGeometryWindow(AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
     function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
       const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
     function MoveAndLeftClickEx(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
@@ -131,7 +138,14 @@ end;
 procedure TWin32DesktopInputDevice.BindTargetWindow(
   ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
 begin
+  FGeometryHwnd := 0;
   FDriver.BindTargetWindow(ATargetHwnd);
+end;
+
+procedure TWin32DesktopInputDevice.BindGeometryWindow(
+  AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
+begin
+  FGeometryHwnd := AGeometryHwnd;
 end;
 
 function TWin32DesktopInputDevice.MoveAndLeftClick(const AScreenPt: TPoint;
@@ -150,6 +164,7 @@ var
 begin
   LGuard := Default(TWin32PreClickGuard);
   LGuard.FrameRootHwnd := AFrameRootHwnd;
+  LGuard.GeometryHwnd := FGeometryHwnd;
   LGuard.ClientScreenRectPx := AClientScreenRectPx;
   LGuard.LocatedRectPx := ALocatedRectPx;
   LGuard.ClickPointPx := AScreenPt;

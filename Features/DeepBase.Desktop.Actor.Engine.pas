@@ -599,107 +599,76 @@ begin
   Result := True;
 end;
 
-function VerifyEnvMatchesBoundLease(const ALease: IBoundWindowLease;
-  const AEnv: TGuiEnvFingerprint; out AMessage: string): Boolean;
-var
-  LId: TWindowTripleIdentity;
-  LRoot: HWND;
+function FloorDiv2(AV: Int64): Int64; inline;
+begin if (AV < 0) and ((AV and 1) <> 0) then Result := (AV div 2) - 1 else Result := AV div 2; end;
+
+function ResolveEffectiveFrameRoot(const AEnv: TGuiEnvFingerprint): HWND;
+begin if AEnv.FrameRootHwnd <> 0 then Result := AEnv.FrameRootHwnd else Result := AEnv.WindowHandle; end;
+
+function ResolveEffectiveGeometryHwnd(const AEnv: TGuiEnvFingerprint; const ALease: IBoundWindowLease = nil): HWND;
+var LId: TWindowTripleIdentity;
 begin
-  if ALease = nil then
-    Exit(True);
+  if AEnv.GeometryHwnd <> 0 then Exit(AEnv.GeometryHwnd);
+  if ALease <> nil then begin LId := ALease.GetIdentity; if LId.Geometry.Hwnd <> 0 then Exit(LId.Geometry.Hwnd); end;
+  Result := ResolveEffectiveFrameRoot(AEnv);
+end;
+
+function VerifyEnvMatchesBoundLease(const ALease: IBoundWindowLease; var AEnv: TGuiEnvFingerprint;
+  ANormalizeMissing: Boolean; out AMessage: string): Boolean; overload;
+var LId: TWindowTripleIdentity; LRoot: HWND; LAuthOuter, LAuthCli, LAuthVis: TRect;
+begin
+  if ALease = nil then Exit(True);
   LId := ALease.GetIdentity;
-  if LId.IsUwpSuspended then
+  if LId.IsUwpSuspended then begin AMessage := 'bound uwp window suspended'; Exit(False); end;
+  if (LId.FrameRoot.Hwnd = 0) or (LId.Geometry.Hwnd = 0) then begin AMessage := 'bound lease missing target hwnd'; Exit(False); end;
+  LRoot := ResolveEffectiveFrameRoot(AEnv);
+  if (LRoot = 0) or (LRoot <> LId.FrameRoot.Hwnd) then begin AMessage := 'env frame root does not match bound window lease'; Exit(False); end;
+  if (AEnv.WindowHandle <> 0) and (AEnv.WindowHandle <> LId.FrameRoot.Hwnd) then begin AMessage := 'env window handle does not match bound window lease'; Exit(False); end;
+  if (LId.ProcessExeName <> '') and (AEnv.ProcessExeName <> '') and (not SameText(AEnv.ProcessExeName, LId.ProcessExeName)) then begin AMessage := 'env process does not match bound window lease'; Exit(False); end;
+  if (LId.FrameRoot.RealClass <> '') and (AEnv.WindowClass <> '') and (not SameText(AEnv.WindowClass, LId.FrameRoot.RealClass)) then begin AMessage := 'env window class does not match bound window lease'; Exit(False); end;
+  if (AEnv.GeometryHwnd <> 0) and (AEnv.GeometryHwnd <> LId.Geometry.Hwnd) then begin AMessage := 'env geometry hwnd does not match bound window lease'; Exit(False); end;
+  if IsWindow(LId.FrameRoot.Hwnd) and IsWindow(LId.Geometry.Hwnd) then
   begin
-    AMessage := 'bound uwp window suspended';
-    Exit(False);
-  end;
-  if (LId.FrameRoot.Hwnd = 0) or (LId.Geometry.Hwnd = 0) then
-  begin
-    AMessage := 'bound lease missing target hwnd';
-    Exit(False);
-  end;
-  if AEnv.FrameRootHwnd <> 0 then
-    LRoot := AEnv.FrameRootHwnd
-  else
-    LRoot := AEnv.WindowHandle;
-  if (LRoot = 0) or (LRoot <> LId.FrameRoot.Hwnd) then
-  begin
-    AMessage := 'env frame root does not match bound window lease';
-    Exit(False);
-  end;
-  if (AEnv.WindowHandle <> 0) and (AEnv.WindowHandle <> LId.FrameRoot.Hwnd) then
-  begin
-    AMessage := 'env window handle does not match bound window lease';
-    Exit(False);
-  end;
-  if (LId.ProcessExeName <> '') and (AEnv.ProcessExeName <> '') and
-     (not SameText(AEnv.ProcessExeName, LId.ProcessExeName)) then
-  begin
-    AMessage := 'env process does not match bound window lease';
-    Exit(False);
-  end;
-  if (LId.FrameRoot.RealClass <> '') and (AEnv.WindowClass <> '') and
-     (not SameText(AEnv.WindowClass, LId.FrameRoot.RealClass)) then
-  begin
-    AMessage := 'env window class does not match bound window lease';
-    Exit(False);
-  end;
+    if not CaptureWindowGeometry(LId.Geometry.Hwnd, LId.FrameRoot.Hwnd, LAuthOuter, LAuthCli, LAuthVis, AMessage) then Exit(False);
+    if (not AEnv.ClientScreenRectPx.IsEmpty) and (AEnv.ClientScreenRectPx <> LAuthCli) then begin AMessage := 'env client rect does not match bound lease geometry'; Exit(False); end;
+    if (not AEnv.OuterWindowRectPx.IsEmpty) and (AEnv.OuterWindowRectPx <> LAuthOuter) then begin AMessage := 'env outer rect does not match bound lease geometry'; Exit(False); end;
+    if (not AEnv.VisibleFrameRectPx.IsEmpty) and (AEnv.VisibleFrameRectPx <> LAuthVis) then begin AMessage := 'env visible frame does not match bound lease geometry'; Exit(False); end;
+    if (not AEnv.WindowRect.IsEmpty) and (AEnv.WindowRect <> LAuthOuter) then begin AMessage := 'env window rect does not match bound lease geometry'; Exit(False); end;
+    if ANormalizeMissing then
+    begin
+      AEnv.GeometryHwnd := LId.Geometry.Hwnd;
+      if AEnv.ClientScreenRectPx.IsEmpty then AEnv.ClientScreenRectPx := LAuthCli;
+      if AEnv.OuterWindowRectPx.IsEmpty then AEnv.OuterWindowRectPx := LAuthOuter;
+      if AEnv.VisibleFrameRectPx.IsEmpty then AEnv.VisibleFrameRectPx := LAuthVis;
+      if AEnv.WindowRect.IsEmpty then AEnv.WindowRect := LAuthOuter;
+    end;
+  end
+  else if (LId.Geometry.Hwnd <> LId.FrameRoot.Hwnd) and (AEnv.GeometryHwnd <> LId.Geometry.Hwnd) then
+  begin AMessage := 'env child geometry hwnd mismatch'; Exit(False); end;
   Result := True;
 end;
 
-function TGuiActionEngine.CaptureEnvFromBoundLease(
-  const ALease: IBoundWindowLease; AFrozenSeq: Int64;
+function VerifyEnvMatchesBoundLease(const ALease: IBoundWindowLease; const AEnv: TGuiEnvFingerprint; out AMessage: string): Boolean; overload;
+var LCopy: TGuiEnvFingerprint;
+begin LCopy := AEnv; Result := VerifyEnvMatchesBoundLease(ALease, LCopy, False, AMessage); end;
+
+function TGuiActionEngine.CaptureEnvFromBoundLease(const ALease: IBoundWindowLease; AFrozenSeq: Int64;
   out AEnv: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
-var
-  LVerdict: TWindowBindVerdict;
-  LId: TWindowTripleIdentity;
-  LOuter, LCli, LVis: TRect;
-  LScope: TScreenScopeInfo;
-  LScopeErr: string;
-  LDpi: Cardinal;
+var LVerdict: TWindowBindVerdict; LId: TWindowTripleIdentity; LOuter, LCli, LVis: TRect; LScope: TScreenScopeInfo; LScopeErr: string; LDpi: Cardinal;
 begin
-  AEnv := Default(TGuiEnvFingerprint);
-  AMessage := '';
-  if ALease = nil then
-  begin
-    AMessage := 'bound window lease missing';
-    Exit(gvWindowNotFound);
-  end;
-  if not ALease.Verify(LVerdict, AMessage) then
-    Exit(gvWindowNotFound);
-  if (not SameBoundLease(ALease, FBoundLease)) or (AFrozenSeq <> FBoundLeaseSwitchSeq) then
-  begin
-    AMessage := 'bound window lease changed during env verify';
-    Exit(gvContextChangedAfterConfirm);
-  end;
+  AEnv := Default(TGuiEnvFingerprint); AMessage := '';
+  if ALease = nil then begin AMessage := 'bound window lease missing'; Exit(gvWindowNotFound); end;
+  if not ALease.Verify(LVerdict, AMessage) then Exit(gvWindowNotFound);
+  if (not SameBoundLease(ALease, FBoundLease)) or (AFrozenSeq <> FBoundLeaseSwitchSeq) then begin AMessage := 'bound window lease changed during env verify'; Exit(gvContextChangedAfterConfirm); end;
   LId := ALease.GetIdentity;
-  if LId.IsUwpSuspended then
-  begin
-    AMessage := 'bound uwp window suspended';
-    Exit(gvWindowNotFound);
-  end;
-  if not CaptureWindowGeometry(LId.Geometry.Hwnd, LId.FrameRoot.Hwnd, LOuter, LCli, LVis, AMessage) then
-    Exit(gvDpiAwarenessInvalid);
-  AEnv.WindowHandle := LId.FrameRoot.Hwnd;
-  AEnv.FrameRootHwnd := LId.FrameRoot.Hwnd;
-  AEnv.WindowRect := LOuter;
-  AEnv.OuterWindowRectPx := LOuter;
-  AEnv.ClientScreenRectPx := LCli;
-  AEnv.VisibleFrameRectPx := LVis;
-  AEnv.ScreenOrigin := LCli.TopLeft;
-  AEnv.ForegroundHwnd := GetForegroundWindow;
-  AEnv.WindowClass := LId.FrameRoot.RealClass;
-  AEnv.ProcessExeName := LId.ProcessExeName;
-  AEnv.Title := LId.Title;
-  AEnv.DpiScalePct := 100;
-  LDpi := GetDpiForWindow(LId.FrameRoot.Hwnd);
-  if LDpi > 0 then
-    AEnv.DpiScalePct := LDpi * 100 div 96;
-  if CaptureScreenScope(LId.FrameRoot.Hwnd, LScope, LScopeErr) then
-  begin
-    AEnv.ScreenScopeKey := LScope.ScreenScopeKey;
-    AEnv.MonitorDpiPct := LScope.MonitorDpiPct;
-  end;
+  if LId.IsUwpSuspended then begin AMessage := 'bound uwp window suspended'; Exit(gvWindowNotFound); end;
+  if not CaptureWindowGeometry(LId.Geometry.Hwnd, LId.FrameRoot.Hwnd, LOuter, LCli, LVis, AMessage) then Exit(gvDpiAwarenessInvalid);
+  AEnv.WindowHandle := LId.FrameRoot.Hwnd; AEnv.FrameRootHwnd := LId.FrameRoot.Hwnd; AEnv.GeometryHwnd := LId.Geometry.Hwnd;
+  AEnv.WindowRect := LOuter; AEnv.OuterWindowRectPx := LOuter; AEnv.ClientScreenRectPx := LCli; AEnv.VisibleFrameRectPx := LVis;
+  AEnv.ScreenOrigin := LCli.TopLeft; AEnv.ForegroundHwnd := GetForegroundWindow; AEnv.WindowClass := LId.FrameRoot.RealClass;
+  AEnv.ProcessExeName := LId.ProcessExeName; AEnv.Title := LId.Title; AEnv.DpiScalePct := 100;
+  LDpi := GetDpiForWindow(LId.FrameRoot.Hwnd); if LDpi > 0 then AEnv.DpiScalePct := LDpi * 100 div 96;
+  if CaptureScreenScope(LId.FrameRoot.Hwnd, LScope, LScopeErr) then begin AEnv.ScreenScopeKey := LScope.ScreenScopeKey; AEnv.MonitorDpiPct := LScope.MonitorDpiPct; end;
   Result := gvOk;
 end;
 
@@ -710,22 +679,10 @@ begin
   if Assigned(FEnvProvider) then
   begin
     Result := FEnvProvider(ABundle, AEnv, AMessage);
-    if (Result = gvOk) and (AFrozenLease <> nil) and
-       (not VerifyEnvMatchesBoundLease(AFrozenLease, AEnv, AMessage)) then
-      Exit(gvWindowNotFound);
+    if (Result = gvOk) and (AFrozenLease <> nil) and (not VerifyEnvMatchesBoundLease(AFrozenLease, AEnv, True, AMessage)) then Exit(gvWindowNotFound);
   end
-  else if AFrozenLease <> nil then
-    Result := CaptureEnvFromBoundLease(AFrozenLease, AFrozenSeq, AEnv, AMessage)
-  else
-    Result := DefaultEnvCapture(ABundle, AEnv, AMessage);
-end;
-
-function ResolveEffectiveFrameRoot(const AEnv: TGuiEnvFingerprint): HWND;
-begin
-  if AEnv.FrameRootHwnd <> 0 then
-    Result := AEnv.FrameRootHwnd
-  else
-    Result := AEnv.WindowHandle;
+  else if AFrozenLease <> nil then Result := CaptureEnvFromBoundLease(AFrozenLease, AFrozenSeq, AEnv, AMessage)
+  else Result := DefaultEnvCapture(ABundle, AEnv, AMessage);
 end;
 
 function TGuiActionEngine.VerifyFrozenLeaseActive(
@@ -822,14 +779,14 @@ begin
     AMessage := 'screen scope changed after confirm';
     Exit(gvContextChangedAfterConfirm);
   end;
-  if ResolveEffectiveFrameRoot(AEnv2) <> ResolveEffectiveFrameRoot(AOrigEnv) then
+  if (ResolveEffectiveFrameRoot(AEnv2) <> ResolveEffectiveFrameRoot(AOrigEnv)) or
+     (ResolveEffectiveGeometryHwnd(AEnv2, AFrozenLease) <> ResolveEffectiveGeometryHwnd(AOrigEnv, AFrozenLease)) or
+     (AEnv2.MonitorDpiPct <> AOrigEnv.MonitorDpiPct) or
+     (AEnv2.OuterWindowRectPx <> AOrigEnv.OuterWindowRectPx) or
+     (AEnv2.ClientScreenRectPx <> AOrigEnv.ClientScreenRectPx) or
+     (AEnv2.VisibleFrameRectPx <> AOrigEnv.VisibleFrameRectPx) then
   begin
-    AMessage := 'frame root changed after confirm';
-    Exit(gvContextChangedAfterConfirm);
-  end;
-  if AEnv2.MonitorDpiPct <> AOrigEnv.MonitorDpiPct then
-  begin
-    AMessage := 'monitor dpi changed after confirm';
+    AMessage := 'v2 environment changed after confirm';
     Exit(gvContextChangedAfterConfirm);
   end;
   if (FCalibrationStore <> nil) and
@@ -849,13 +806,17 @@ begin
     AMessage := 'post-confirm relocate failed: ' + AMessage;
     Exit(gvContextChangedAfterConfirm);
   end;
-  if (AOcrExpectedText <> '') and
-     ((not Supports(LLocator, IOcrMatchLabelReporter, LOcrRep)) or
-      (Trim(LOcrRep.GetLastMatchedOcrLabel) = '') or
-      (NormalizeOcrText(LOcrRep.GetLastMatchedOcrLabel) <> NormalizeOcrText(AOcrExpectedText))) then
+  var LNeedOcr: string := AOcrExpectedText;
+  if LNeedOcr = '' then LNeedOcr := ASnap.MatchedOcrLabel;
+  if (LNeedOcr <> '') or ((AControl.LocatorKind = glkVisualMap) and (AControl.VisualMatch = gvmOcrLabel)) then
   begin
-    AMessage := 'post-confirm ocr matched label proof missing or mismatch';
-    Exit(gvContextChangedAfterConfirm);
+    if (LNeedOcr = '') or (not Supports(LLocator, IOcrMatchLabelReporter, LOcrRep)) or
+       (Trim(LOcrRep.GetLastMatchedOcrLabel) = '') or
+       (NormalizeOcrText(LOcrRep.GetLastMatchedOcrLabel) <> NormalizeOcrText(LNeedOcr)) then
+    begin
+      AMessage := 'post-confirm ocr matched label proof missing or mismatch';
+      Exit(gvContextChangedAfterConfirm);
+    end;
   end;
   if not VerifyConfirmedPointTolerance(ASnap, LPt2, AControl.LayoutTolerancePx) then
   begin
@@ -883,32 +844,25 @@ var
   LFrameRoot: HWND;
   LAbortCheck: TFunc<Boolean>;
   LBindable: IDesktopInputTargetBindable;
+  LGeoBindable: IDesktopInputGeometryBindable;
   LCheckVerdict: TGuiGateVerdict;
 begin
-  ADispatchState := gdsNotDispatched;
-  ADispatchErr := '';
-  if not VerifyFrozenLeaseActive(AFrozenLease, AFrozenSeq, LCheckVerdict, ADispatchErr) then
-    Exit(LCheckVerdict);
-  if not VerifyEnvMatchesBoundLease(AFrozenLease, AEnv, ADispatchErr) then
-    Exit(gvWindowNotFound);
+  ADispatchState := gdsNotDispatched; ADispatchErr := '';
+  if not VerifyFrozenLeaseActive(AFrozenLease, AFrozenSeq, LCheckVerdict, ADispatchErr) then Exit(LCheckVerdict);
+  if not VerifyEnvMatchesBoundLease(AFrozenLease, AEnv, ADispatchErr) then Exit(gvWindowNotFound);
   LFrameRoot := ResolveEffectiveFrameRoot(AEnv);
   if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
   begin
     try
       LBindable.BindTargetWindow(LFrameRoot);
+      if Supports(FDevice, IDesktopInputGeometryBindable, LGeoBindable) then
+        LGeoBindable.BindGeometryWindow(ResolveEffectiveGeometryHwnd(AEnv, AFrozenLease));
     except
       on E: Exception do
-      begin
-        ADispatchState := gdsNotDispatched;
-        ADispatchErr := 'bind target exception: ' + E.Message;
-        Exit(gvInputDispatchFailed);
-      end;
+      begin ADispatchState := gdsNotDispatched; ADispatchErr := 'bind target exception: ' + E.Message; Exit(gvInputDispatchFailed); end;
     end;
     if not VerifyFrozenLeaseActive(AFrozenLease, AFrozenSeq, LCheckVerdict, ADispatchErr) then
-    begin
-      ADispatchState := gdsNotDispatched;
-      Exit(LCheckVerdict);
-    end;
+    begin ADispatchState := gdsNotDispatched; Exit(LCheckVerdict); end;
   end;
   if (AControl.LocatorKind = glkWebDom) and
      (AControl.WebActionMode = gamCdpDomDispatch) then
@@ -946,22 +900,18 @@ begin
       LScan: TWindowOcclusionScanResult;
     begin
       Result := False;
-      if not VerifyFrozenLeaseActive(AFrozenLease, AFrozenSeq, LAbortV, LCheckErr) then
+      if not VerifyFrozenLeaseActive(AFrozenLease, AFrozenSeq, LAbortV, LCheckErr) then Exit(True);
+      // Foreground check stays independent of FOcclusionProvider so injected providers cannot bypass focus loss.
+      if FLiveWindowGate and ((LFrameRoot = 0) or (not IsWindowVisible(LFrameRoot)) or IsIconic(LFrameRoot) or (GetForegroundWindow <> LFrameRoot)) then
         Exit(True);
-      { D4：注入 FOcclusionProvider 时中止探测与派发前遮挡判定同源，禁止 FLiveWindowGate 关闭时旁路 provider 遮挡面（A1 §1 D4）。 }
       if Assigned(FOcclusionProvider) then
         Result := OcclusionVerdict(FOcclusionProvider(ABundle, AEnv), ARect) <> gvOk
       else if FLiveWindowGate then
       begin
-        if GetForegroundWindow <> LFrameRoot then
-          Exit(True);
-        if not ScanOcclusionAboveTarget(LFrameRoot, AFrozenLease, LScan) then
-          Exit(True);
+        if not ScanOcclusionAboveTarget(LFrameRoot, AFrozenLease, LScan) then Exit(True);
         Result := LScan.Outcome <> osoClearAboveTarget;
       end;
-      // Re-check frozen lease after re-entrant occlusion callbacks before permitting LEFTDOWN.
-      if (not Result) and (not VerifyFrozenLeaseActive(AFrozenLease, AFrozenSeq, LAbortV, LCheckErr)) then
-        Exit(True);
+      if (not Result) and (not VerifyFrozenLeaseActive(AFrozenLease, AFrozenSeq, LAbortV, LCheckErr)) then Exit(True);
     end;
   try
     if Supports(FDevice, IDesktopInputDeviceEx, LDevEx) then
@@ -1235,18 +1185,19 @@ begin
   if LVerdict <> gvOk then
     Exit(EmitFail(@ABundle, LEnvHash, LVerdict, LMsg, LPoint, LRect));
   LMatchedOcrLabel := '';
-  if ARequest.OcrExpectedText <> '' then
+  if (ARequest.OcrExpectedText <> '') or
+     ((AControl.LocatorKind = glkVisualMap) and (AControl.VisualMatch = gvmOcrLabel)) then
   begin
     if (not Supports(LLocator, IOcrMatchLabelReporter, LOcrRep)) or
-       (Trim(LOcrRep.GetLastMatchedOcrLabel) = '') or
-       (NormalizeOcrText(LOcrRep.GetLastMatchedOcrLabel) <> NormalizeOcrText(ARequest.OcrExpectedText)) then
+       (Trim(LOcrRep.GetLastMatchedOcrLabel) = '') then
       Exit(EmitFail(@ABundle, LEnvHash, gvAnchorMismatch,
-        'ocr locator missing verified matched label proof: ' + ARequest.OcrExpectedText, LPoint, LRect));
+        'ocr locator missing verified matched label proof', LPoint, LRect));
     LMatchedOcrLabel := LOcrRep.GetLastMatchedOcrLabel;
-  end
-  else if (AControl.LocatorKind = glkVisualMap) and (AControl.VisualMatch = gvmOcrLabel) and
-          Supports(LLocator, IOcrMatchLabelReporter, LOcrRep) then
-    LMatchedOcrLabel := LOcrRep.GetLastMatchedOcrLabel;
+    if (ARequest.OcrExpectedText <> '') and
+       (NormalizeOcrText(LMatchedOcrLabel) <> NormalizeOcrText(ARequest.OcrExpectedText)) then
+      Exit(EmitFail(@ABundle, LEnvHash, gvAnchorMismatch,
+        'ocr locator matched label mismatch: ' + ARequest.OcrExpectedText, LPoint, LRect));
+  end;
   if Supports(LLocator, ISampleBoundsReporter, LSampleRep) and
      LSampleRep.TryGetSampleBounds(LDriftRect) then
   else
@@ -1258,10 +1209,12 @@ begin
     else
       LOrigin := AEnv.WindowRect.TopLeft;
     LExpected := AControl.ExpectedRectRel.ToRect;
-    LDx := (LDriftRect.Left + LDriftRect.Right) div 2 -
-      (LOrigin.X + (LExpected.Left + LExpected.Right) div 2);
-    LDy := (LDriftRect.Top + LDriftRect.Bottom) div 2 -
-      (LOrigin.Y + (LExpected.Top + LExpected.Bottom) div 2);
+    // Translate into origin-relative coordinates before FloorDiv2 so negative odd origins never drift by 1px.
+    // For color_multi, ExpectedRectRel defines the expected sampling-bbox geometry checked within +-LayoutTolerancePx.
+    LDx := Integer(FloorDiv2(Int64(LDriftRect.Left - LOrigin.X) + Int64(LDriftRect.Right - LOrigin.X)) -
+      FloorDiv2(Int64(LExpected.Left) + Int64(LExpected.Right)));
+    LDy := Integer(FloorDiv2(Int64(LDriftRect.Top - LOrigin.Y) + Int64(LDriftRect.Bottom - LOrigin.Y)) -
+      FloorDiv2(Int64(LExpected.Top) + Int64(LExpected.Bottom)));
     if (Abs(LDx) > AControl.LayoutTolerancePx) or
        (Abs(LDy) > AControl.LayoutTolerancePx) then
       Exit(EmitFail(@ABundle, LEnvHash, gvLayoutDrifted,
@@ -1305,9 +1258,11 @@ begin
       '|ocr_hit:' + NormalizeOcrText(LMatchedOcrLabel)))
   else
     ASnap.PayloadSha256 := LowerCase(THashSHA2.GetHashString(ARequest.Text));
-  ASnap.EnvHash := LEnvHash;
-  ASnap.ConfirmedLocatedRectPx := LRect;
-  ASnap.ConfirmedClickPointPx := LPoint;
+  ASnap.EnvHash := LEnvHash; ASnap.MatchedOcrLabel := LMatchedOcrLabel;
+  ASnap.FrameRootHwnd := ResolveEffectiveFrameRoot(AEnv); ASnap.GeometryHwnd := ResolveEffectiveGeometryHwnd(AEnv, AFrozenLease);
+  ASnap.MonitorDpiPct := AEnv.MonitorDpiPct; ASnap.OuterWindowRectPx := AEnv.OuterWindowRectPx;
+  ASnap.ClientScreenRectPx := AEnv.ClientScreenRectPx; ASnap.VisibleFrameRectPx := AEnv.VisibleFrameRectPx;
+  ASnap.ConfirmedLocatedRectPx := LRect; ASnap.ConfirmedClickPointPx := LPoint;
   ASnap.ScopeHashV2 := ComputeScopeHashV2(ASnap);
   // Defer ClearConsecutiveFailures until final execution Succeed (never on locate alone).
   Result := Default(TGuiActionResult);
@@ -1961,14 +1916,9 @@ begin
   end;
   if not CaptureWindowGeometry(LId.Geometry.Hwnd, LId.FrameRoot.Hwnd, LOuter, LCli, LVis, AMessage) then
     Exit(gvDpiAwarenessInvalid);
-  AEnv.WindowHandle := LId.FrameRoot.Hwnd;
-  AEnv.FrameRootHwnd := LId.FrameRoot.Hwnd;
-  AEnv.WindowClass := LId.FrameRoot.RealClass;
-  AEnv.WindowRect := LOuter;
-  AEnv.OuterWindowRectPx := LOuter;
-  AEnv.ClientScreenRectPx := LCli;
-  AEnv.VisibleFrameRectPx := LVis;
-  AEnv.ScreenOrigin := LCli.TopLeft;
+  AEnv.WindowHandle := LId.FrameRoot.Hwnd; AEnv.FrameRootHwnd := LId.FrameRoot.Hwnd; AEnv.GeometryHwnd := LId.Geometry.Hwnd;
+  AEnv.WindowClass := LId.FrameRoot.RealClass; AEnv.WindowRect := LOuter; AEnv.OuterWindowRectPx := LOuter;
+  AEnv.ClientScreenRectPx := LCli; AEnv.VisibleFrameRectPx := LVis; AEnv.ScreenOrigin := LCli.TopLeft;
   AEnv.ForegroundHwnd := GetForegroundWindow;
   AEnv.Title := LId.Title;
   AEnv.ProcessExeName := LId.ProcessExeName;

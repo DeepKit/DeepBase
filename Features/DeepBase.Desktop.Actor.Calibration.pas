@@ -31,15 +31,17 @@ type
   end;
 
   TEffectiveActionSnapshot = record
-    ConsumerId, ActionId, SlotKey, ProfileSha256, ControlKey: string;
+    ConsumerId, ActionId, SlotKey, ProfileSha256, ControlKey, MatchedOcrLabel: string;
     DbInstanceGuid, LeaseId, LeaseRowSha256, ScreenScopeKey, GuardSpecSha256: string;
     ActionMode, InputMethod, PayloadSha256, EnvHash, ScopeHashV2: string;
     ProfileGen, LeaseRev, TombstoneMaxRev: Int64;
     HasCalibrationLease: Boolean;
     GeometryOrigin: TGuiGeometryOrigin;
     ExpectedRectEffective: TGuiRectRel;
-    ConfirmedLocatedRectPx: TRect;
+    ConfirmedLocatedRectPx, OuterWindowRectPx, ClientScreenRectPx, VisibleFrameRectPx: TRect;
     ConfirmedClickPointPx: TPoint;
+    FrameRootHwnd, GeometryHwnd: HWND;
+    MonitorDpiPct: Integer;
   end;
 
   TGuiCalibrationStore = class
@@ -148,10 +150,12 @@ begin
   Result := Format('%s|%s|%d|%s|%s', [AConsumerId, AProfileKey, AProfileGen, AControlKey, AScreenScopeKey]);
 end;
 
+function CanonicalLeaseScopeKey(const ALease: TGuiCalibrationLease): string;
+begin Result := MakeCalibrationScopeKey(ALease.ConsumerId, ALease.ProfileKey, ALease.ProfileGeneration, ALease.ControlKey, ALease.ScreenScopeKey); end;
 function ComputeLeaseRowSha256(const ALease: TGuiCalibrationLease): string;
 begin
-  Result := Sha256Utf8(Format('%s|%s|%d|%s|%s|%d|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s', [
-    ALease.DbInstanceGuid, ALease.LeaseId, ALease.LeaseRev, ALease.ConsumerId,
+  Result := Sha256Utf8(Format('%s|%s|%s|%d|%s|%s|%d|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s', [
+    ALease.ScopeKey, ALease.DbInstanceGuid, ALease.LeaseId, ALease.LeaseRev, ALease.ConsumerId,
     ALease.ProfileKey, ALease.ProfileGeneration, ALease.ControlKey, ALease.ScreenScopeKey,
     Ord(ALease.AnchorCorner), ALease.BaseClientW, ALease.BaseClientH, ALease.OffsetDx,
     ALease.OffsetDy, ALease.LayoutToleranceOverridePx, Ord(ALease.AllowSizeOrDpiRelax),
@@ -178,13 +182,16 @@ end;
 
 function ComputeScopeHashV2(const ASnap: TEffectiveActionSnapshot): string;
 begin
-  Result := Sha256Utf8(Format('v2|%s|%s|%s|%s|%d|%s|%s|%s|%d|%s|%s|%s|%d,%d,%d,%d|%s|%s|%s|%s|%s', [
+  Result := Sha256Utf8(Format('v2|%s|%s|%s|%s|%d|%s|%s|%s|%d|%s|%s|%s|%d,%d,%d,%d|%s|%s|%s|%s|%s|%d|%d|%d|%d,%d,%d,%d|%d,%d,%d,%d|%d,%d,%d,%d', [
     ASnap.ConsumerId, ASnap.ActionId, ASnap.SlotKey, ASnap.ProfileSha256, ASnap.ProfileGen,
     ASnap.ControlKey, ASnap.DbInstanceGuid, ASnap.LeaseId, ASnap.LeaseRev, ASnap.LeaseRowSha256,
     ASnap.ScreenScopeKey, GuiGeometryOriginToStr(ASnap.GeometryOrigin),
-    ASnap.ExpectedRectEffective.X, ASnap.ExpectedRectEffective.Y,
-    ASnap.ExpectedRectEffective.W, ASnap.ExpectedRectEffective.H,
-    ASnap.GuardSpecSha256, ASnap.ActionMode, ASnap.InputMethod, ASnap.PayloadSha256, ASnap.EnvHash]));
+    ASnap.ExpectedRectEffective.X, ASnap.ExpectedRectEffective.Y, ASnap.ExpectedRectEffective.W, ASnap.ExpectedRectEffective.H,
+    ASnap.GuardSpecSha256, ASnap.ActionMode, ASnap.InputMethod, ASnap.PayloadSha256, ASnap.EnvHash,
+    NativeUInt(ASnap.FrameRootHwnd), NativeUInt(ASnap.GeometryHwnd), ASnap.MonitorDpiPct,
+    ASnap.OuterWindowRectPx.Left, ASnap.OuterWindowRectPx.Top, ASnap.OuterWindowRectPx.Right, ASnap.OuterWindowRectPx.Bottom,
+    ASnap.ClientScreenRectPx.Left, ASnap.ClientScreenRectPx.Top, ASnap.ClientScreenRectPx.Right, ASnap.ClientScreenRectPx.Bottom,
+    ASnap.VisibleFrameRectPx.Left, ASnap.VisibleFrameRectPx.Top, ASnap.VisibleFrameRectPx.Right, ASnap.VisibleFrameRectPx.Bottom]));
 end;
 
 function FormatEhaiScopeSlotV2(const AScopeHashV2: string): string;
@@ -270,20 +277,11 @@ begin
   Result := gvOk;
 end;
 
-function VerifyConfirmedPointTolerance(const ASnap: TEffectiveActionSnapshot;
-  const ANewPointPx: TPoint; ALayoutTolerancePx: Integer): Boolean;
+function VerifyConfirmedPointTolerance(const ASnap: TEffectiveActionSnapshot; const ANewPointPx: TPoint; ALayoutTolerancePx: Integer): Boolean;
 var LMaxManhattan: Integer;
-begin
-  LMaxManhattan := Min(2, Max(0, ALayoutTolerancePx));
-  Result := PtInRect(ASnap.ConfirmedLocatedRectPx, ANewPointPx)
-    and ((Abs(ANewPointPx.X - ASnap.ConfirmedClickPointPx.X)
-        + Abs(ANewPointPx.Y - ASnap.ConfirmedClickPointPx.Y)) <= LMaxManhattan);
-end;
-
+begin LMaxManhattan := Min(2, Max(0, ALayoutTolerancePx)); Result := PtInRect(ASnap.ConfirmedLocatedRectPx, ANewPointPx) and ((Abs(ANewPointPx.X - ASnap.ConfirmedClickPointPx.X) + Abs(ANewPointPx.Y - ASnap.ConfirmedClickPointPx.Y)) <= LMaxManhattan); end;
 function LuidToUInt64(const ALuid: TLuid): UInt64;
-begin
-  Result := (UInt64(Cardinal(ALuid.HighPart)) shl 32) or UInt64(ALuid.LowPart);
-end;
+begin Result := (UInt64(Cardinal(ALuid.HighPart)) shl 32) or UInt64(ALuid.LowPart); end;
 
 function ReadTokenAuthLuid(AToken: THandle; out ALuidVal: UInt64): Boolean;
 var LStats: TTokenStatistics; LRet: DWORD;
@@ -320,17 +318,9 @@ begin
 end;
 
 constructor TGuiCalibrationStore.Create(const ACalibrationDbPath, AConsumerDbPath: string);
-begin
-  inherited Create;
-  FCalibrationDbPath := ACalibrationDbPath;
-  FConsumerDbPath := AConsumerDbPath;
-end;
-
+begin inherited Create; FCalibrationDbPath := ACalibrationDbPath; FConsumerDbPath := AConsumerDbPath; end;
 function TGuiCalibrationStore.NewQuery(AConn: TFDConnection): TFDQuery;
-begin
-  Result := TFDQuery.Create(nil);
-  Result.Connection := AConn;
-end;
+begin Result := TFDQuery.Create(nil); Result.Connection := AConn; end;
 
 function TGuiCalibrationStore.OpenCalConn(AReadOnly: Boolean): TFDConnection;
 var LLink: TFDPhysSQLiteDriverLink; LQ: TFDQuery; LDir: string;
@@ -436,6 +426,7 @@ var LC: TFDConnection; LQ: TFDQuery; LCurRev: Int64; LCurId, LCurGuid, LGuid: st
 begin
   Result := False; AErr := ''; LInTx := False;
   if not ValidateLeaseExpiry(ALease, ANowUtc, True, AErr) then Exit;
+  if (Trim(ALease.ConsumerId) = '') or (Trim(ALease.ProfileKey) = '') or (Trim(ALease.ControlKey) = '') or (Trim(ALease.ScreenScopeKey) = '') or (ALease.ScopeKey <> CanonicalLeaseScopeKey(ALease)) then begin AErr := 'SCOPE_KEY_MISMATCH'; Exit; end;
   LC := OpenCalConn(False);
   try
     LQ := NewQuery(LC);
@@ -566,7 +557,7 @@ begin
       finally LQ.Free; end;
     finally LC.Free; end;
   except on E: Exception do begin AErr := E.Message; Exit(clsErrorFailClosed); end; end;
-  if (ALease.DbInstanceGuid <> LMetaGuid) or (ALease.RowSha256 <> ComputeLeaseRowSha256(ALease)) then begin AErr := 'LEASE_INTEGRITY_MISMATCH'; Exit(clsErrorFailClosed); end;
+  if (ALease.DbInstanceGuid <> LMetaGuid) or (ALease.ScopeKey <> CanonicalLeaseScopeKey(ALease)) or ((AWhereCol = 'scope_key') and (ALease.ScopeKey <> AWhereVal)) or (ALease.RowSha256 <> ComputeLeaseRowSha256(ALease)) then begin AErr := 'LEASE_INTEGRITY_MISMATCH'; Exit(clsErrorFailClosed); end;
   if ALease.State <> 'active' then begin AErr := 'LEASE_NOT_ACTIVE'; Exit(clsRevokedOrExpired); end;
   if (ALease.LeaseMode = clmLogonSession) and (not SameText(ALease.LogonLuidHex, ACurrentLogonLuidHex)) then begin AErr := 'LOGON_LUID_MISMATCH'; Exit(clsRevokedOrExpired); end;
   if not ValidateLeaseExpiry(ALease, ANowUtc, False, AErr) then Exit(clsRevokedOrExpired);

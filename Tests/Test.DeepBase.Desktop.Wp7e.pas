@@ -64,9 +64,13 @@ type
     ProbeCount: Integer;
     OpBeginCount: Integer;
     OpEndCount: Integer;
+    OffsetChangeCount: Integer;
+    ItemDx: Integer;
+    ItemDy: Integer;
     LastOpId: string;
     LastBoundHwnd: HWND;
     DenyWindowBound: Boolean;
+    DenyOffsetChange: Boolean;
     OnBeginHook: TFunc<string, Boolean>;
     OnEndHook: TProc<string>;
     function GetSnapshot: THbCalibrationSnapshotVm;
@@ -97,6 +101,13 @@ type
 
   TWp7eBarAccess = class(THbCalibrationBarForm);
 
+  TWp7eFallbackCalBarForm = class(THbCalibrationBarForm)
+  public
+    ForceCaptureFail: Boolean;
+  protected
+    function TryAcquireDragCapture: Boolean; override;
+  end;
+
   TWp7eShowReentryHandler = class
   public
     Bar: THbCalibrationBarForm;
@@ -114,6 +125,8 @@ begin
   Result.Items[0].ControlKey := 'c-write';
   Result.Items[0].RiskText := 'write';
   Result.Items[0].LocatorText := 'uia';
+  Result.Items[0].OffsetDx := ItemDx;
+  Result.Items[0].OffsetDy := ItemDy;
   Result.Items[0].EligibleForCalibration := True;
   Result.Items[0].LockedReadOnly := False;
   Result.Items[1].ControlKey := 'c-commit';
@@ -141,8 +154,42 @@ end;
 function TFakeCalController.OnOffsetChanged(const AControlKey: string;
   ADx, ADy: Integer; out AErr: string): Boolean;
 begin
-  AErr := '';
-  Result := True;
+  Inc(OffsetChangeCount);
+  if DenyOffsetChange then
+  begin
+    AErr := 'OFFSET_DENIED';
+    Result := False;
+  end
+  else
+  begin
+    ItemDx := ADx;
+    ItemDy := ADy;
+    AErr := '';
+    Result := True;
+  end;
+end;
+
+function TWp7eFallbackCalBarForm.TryAcquireDragCapture: Boolean;
+begin
+  if ForceCaptureFail then
+    Result := False
+  else
+    Result := inherited TryAcquireDragCapture;
+end;
+
+procedure WriteWp7eRawStdOut(const AText: string);
+var
+  LH: THandle;
+  LBytes: TBytes;
+  LWritten: DWORD;
+begin
+  LH := GetStdHandle(STD_OUTPUT_HANDLE);
+  if (LH <> 0) and (LH <> INVALID_HANDLE_VALUE) then
+  begin
+    LBytes := TEncoding.UTF8.GetBytes(AText + sLineBreak);
+    if Length(LBytes) > 0 then
+      Winapi.Windows.WriteFile(LH, LBytes[0], DWORD(Length(LBytes)), LWritten, nil);
+  end;
 end;
 
 function TFakeCalController.OnOperationBegin(const AOperationId: string): Boolean;
@@ -445,29 +492,103 @@ end;
 procedure TTestDesktopWp7e.Test_Wp7e_CalibrationBar_DragCancelIdempotencyAndHotkeyPause;
 var
   LCtrl: TFakeCalController;
-  LBar: THbCalibrationBarForm;
-  LOriginPt: TPoint;
+  LBar: TWp7eFallbackCalBarForm;
+  LTarget, LTarget2: TForm;
+  LOriginPt, LTCenter, LTCenter2: TPoint;
   LStartedDrag: Boolean;
-  LBeforeAbort: Integer;
+  LBeforeAbort, LBoundBefore: Integer;
+  LR1, LR2: TRect;
+  LErr: string;
 begin
   if not RunInInteractiveSessionIfSession0(
     'Test.DeepBase.Desktop.Wp7e.TTestDesktopWp7e.Test_Wp7e_CalibrationBar_DragCancelIdempotencyAndHotkeyPause') then
   begin
     LCtrl := TFakeCalController.Create;
-    LBar := THbCalibrationBarForm.CreateWithController(nil, LCtrl);
+    LBar := TWp7eFallbackCalBarForm.CreateWithController(nil, LCtrl);
+    LTarget := TForm.CreateNew(nil, 0);
+    LTarget2 := TForm.CreateNew(nil, 0);
     try
+      LTarget.Position := poDesigned; LTarget.SetBounds(100, 100, 260, 180); LTarget.Show;
+      LTarget2.Position := poDesigned; LTarget2.SetBounds(420, 100, 260, 180); LTarget2.Show;
+      SetWindowPos(LTarget.Handle, HWND_TOPMOST, 100, 100, 260, 180, SWP_SHOWWINDOW or SWP_NOACTIVATE);
+      SetWindowPos(LTarget2.Handle, HWND_TOPMOST, 420, 100, 260, 180, SWP_SHOWWINDOW or SWP_NOACTIVATE);
+      LBar.SetBounds(100, 340, 420, 48);
+      Application.ProcessMessages;
       Assert.IsTrue(LBar.StartSession, 'StartSession');
       Assert.IsTrue(LBar.SessionActive, 'SessionActive');
       Assert.IsTrue(LBar.HotkeyRegistered,
         'Ctrl+Shift+F8 registered while session active (err=' + IntToStr(LBar.LastHotkeyError) + ')');
 
-      // Open table editor -> cbsPausedTableEdit unregisters hotkey; close re-registers
+      // R8-09: Capture-denied fallback triggers real cursor hotkey pick via WM_HOTKEY
+      LBar.ForceCaptureFail := True;
+      Assert.IsFalse(LBar.BeginDragBind);
+      Assert.IsTrue(LBar.HotkeyOnlyFallback);
+      LBar.PickExcludePid := 1;
+      Assert.IsTrue(GetWindowRect(LTarget.Handle, LR1));
+      Assert.IsTrue(GetWindowRect(LTarget2.Handle, LR2));
+      LTCenter := CenterPoint(LR1);
+      LTCenter2 := CenterPoint(LR2);
+      Assert.IsTrue(SetCursorPos(LTCenter.X, LTCenter.Y));
+      Sleep(40);
+      SendMessage(LBar.Handle, WM_HOTKEY, WPARAM(LBar.HotkeyId), 0);
+      Assert.AreEqual(1, LCtrl.BoundCount);
+      Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LCtrl.LastBoundHwnd));
+      Assert.IsTrue(LBar.HasBoundIdentity);
+      Assert.IsTrue(LBar.HasLastHotkeyPick);
+      Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LBar.BoundIdentity.FrameRoot.Hwnd));
+      Assert.AreEqual(Ord(cbsReady), Ord(LBar.BarState));
+
+      // Controller denying hotkey bind on second target preserves first bound identity
+      LCtrl.DenyWindowBound := True;
+      Assert.IsTrue(SetCursorPos(LTCenter2.X, LTCenter2.Y));
+      Sleep(40);
+      SendMessage(LBar.Handle, WM_HOTKEY, WPARAM(LBar.HotkeyId), 0);
+      Assert.AreEqual(2, LCtrl.BoundCount);
+      Assert.AreEqual(UInt64(LTarget2.Handle), UInt64(LCtrl.LastBoundHwnd));
+      Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LBar.BoundIdentity.FrameRoot.Hwnd));
+      LCtrl.DenyWindowBound := False;
+      LBar.ForceCaptureFail := False;
+
+      // R8-10: Pause state blocks hide/probe/drag/hotkey; table editor edits low-risk and locks high-risk
       Assert.IsTrue(LBar.OpenTableEditor, 'OpenTableEditor');
       Assert.AreEqual(Ord(cbsPausedTableEdit), Ord(LBar.BarState));
+      Assert.IsTrue(LBar.TableForm.Visible);
       Assert.IsFalse(LBar.HotkeyRegistered, 'hotkey paused during table editing');
+      Assert.IsFalse(LBar.BeginOperationHide('op-paused'));
+      Assert.AreEqual(0, LCtrl.OpBeginCount);
+      Assert.IsTrue(LBar.TableForm.Visible);
+      LBar.TriggerHoverProbe('c-write');
+      Assert.AreEqual(0, LCtrl.ProbeCount);
+      Assert.AreEqual(Ord(cbsPausedTableEdit), Ord(LBar.BarState));
+      Assert.IsFalse(LBar.BeginDragBind);
+      LBoundBefore := LCtrl.BoundCount;
+      SendMessage(LBar.Handle, WM_HOTKEY, WPARAM(LBar.HotkeyId), 0);
+      Assert.AreEqual(LBoundBefore, LCtrl.BoundCount);
+
+      LBar.TableForm.SelectRow(0);
+      Assert.IsTrue(LBar.TableForm.CanEditSelected);
+      Assert.IsTrue(LBar.TableForm.BtnDxInc.Enabled);
+      Assert.IsTrue(LBar.TableForm.NudgeSelectedOffset(1, 0));
+      Assert.AreEqual(1, LCtrl.OffsetChangeCount);
+      Assert.AreEqual(1, LCtrl.ItemDx);
+      LBar.TableForm.SelectRow(1);
+      Assert.IsFalse(LBar.TableForm.CanEditSelected);
+      Assert.IsFalse(LBar.TableForm.BtnDxInc.Enabled);
+      Assert.IsFalse(LBar.TableForm.TryApplyOffsetEdit('c-commit', 5, 5, LErr));
+      Assert.AreEqual('READONLY_HIGH_RISK_CONTROL', LErr);
+      Assert.AreEqual(1, LCtrl.OffsetChangeCount);
+      LBar.TableForm.SelectRow(0);
+      LCtrl.DenyOffsetChange := True;
+      Assert.IsFalse(LBar.TableForm.NudgeSelectedOffset(1, 0));
+      Assert.AreEqual(1, LCtrl.ItemDx);
+      LCtrl.DenyOffsetChange := False;
+
       LBar.CloseTableEditor(False);
+      Assert.AreEqual(Ord(cbsReady), Ord(LBar.BarState));
       Assert.IsTrue(LBar.HotkeyRegistered,
         'hotkey re-registered after closing table editor (err=' + IntToStr(LBar.LastHotkeyError) + ')');
+      Assert.IsTrue(LBar.BeginOperationHide('op-after-pause'));
+      LBar.EndOperationRestore('op-after-pause');
 
       // Drag bind + right-click cancel / fallback + WM_CAPTURECHANGED/WM_CANCELMODE idempotency
       LStartedDrag := LBar.BeginDragBind;
@@ -493,11 +614,14 @@ begin
       else
         Assert.IsTrue(LBar.HotkeyOnlyFallback, 'graceful fallback when desktop denies SetCapture');
 
+      WriteWp7eRawStdOut('[WP7E-VM-R8] r8_09=ok r8_10=ok');
       LBar.StopSession;
       Assert.IsFalse(LBar.SessionActive);
       Assert.IsFalse(LBar.HotkeyRegistered);
     finally
       LBar.Free;
+      LTarget2.Free;
+      LTarget.Free;
     end;
   end;
 end;

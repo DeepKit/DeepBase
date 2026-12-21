@@ -47,6 +47,7 @@ type
 
   TWin32PreClickGuard = record
     FrameRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+    GeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
     ClientScreenRectPx: TRect;
     LocatedRectPx: TRect;
     ClickPointPx: TPoint;
@@ -55,6 +56,8 @@ type
 
   TWin32CursorProbeFunc = reference to function(out ACursorPt: TPoint;
     out APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
+  TWin32CursorWindowProbeFunc = reference to function(out ACursorPt: TPoint;
+    out APointHitHwnd, APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
   TWin32KeyFocusProbeFunc = reference to function(
     ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
     out AFocusHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
@@ -87,10 +90,13 @@ type
     FLastError: string;
     FLastDispatchPhase: TWin32DispatchPhase;
     FCursorProbe: TWin32CursorProbeFunc;
+    FCursorWindowProbe: TWin32CursorWindowProbeFunc;
     FKeyFocusProbe: TWin32KeyFocusProbeFunc;
     FTargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
     function ProbeCursorAndRoot(out ACursorPt: TPoint;
       out APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
+    function ProbeCursorAndWindows(out ACursorPt: TPoint;
+      out APointHitHwnd, APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
     function CheckUipi(out AErr: string): Boolean;
     function CheckTargetReadyForKeyInput(out AErr: string): TWin32InputOutcome;
     function WaitHoverSlices(AHoverSettleMs: Cardinal;
@@ -111,6 +117,7 @@ type
 
     procedure BindTargetWindow(ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
     procedure SetCursorProbe(const AProbe: TWin32CursorProbeFunc);
+    procedure SetCursorWindowProbe(const AProbe: TWin32CursorWindowProbeFunc);
     procedure SetKeyFocusProbe(const AProbe: TWin32KeyFocusProbeFunc);
     function HoverMove(const AScreenPt: TPoint): TWin32InputOutcome;
     function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
@@ -133,7 +140,10 @@ function NormalizeVirtualDesktopPoint(const AScreenPt: TPoint;
   const AVirtualBounds: TRect; out ANormX, ANormY: Integer): Boolean;
 function ValidateCursorBeforeLeftDown(const AActualCursorPt: TPoint;
   APointWindowRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
-  const AGuard: TWin32PreClickGuard; out AReason: string): Boolean;
+  const AGuard: TWin32PreClickGuard; out AReason: string): Boolean; overload;
+function ValidateCursorBeforeLeftDown(const AActualCursorPt: TPoint;
+  APointHitHwnd, APointWindowRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+  const AGuard: TWin32PreClickGuard; out AReason: string): Boolean; overload;
 {$IFDEF MSWINDOWS}
 function BuildUnicodeKeyInputs(const AText: string;
   out AInputs: TArray<TInput>; out AError: string): Boolean;
@@ -176,6 +186,14 @@ end;
 function ValidateCursorBeforeLeftDown(const AActualCursorPt: TPoint;
   APointWindowRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
   const AGuard: TWin32PreClickGuard; out AReason: string): Boolean;
+begin
+  Result := ValidateCursorBeforeLeftDown(AActualCursorPt, APointWindowRootHwnd,
+    APointWindowRootHwnd, AGuard, AReason);
+end;
+
+function ValidateCursorBeforeLeftDown(const AActualCursorPt: TPoint;
+  APointHitHwnd, APointWindowRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+  const AGuard: TWin32PreClickGuard; out AReason: string): Boolean;
 var
   LInner: TRect;
 begin
@@ -206,6 +224,16 @@ begin
   begin
     AReason := 'CURSOR_WINDOW_ROOT_MISMATCH';
     Exit;
+  end;
+  if (AGuard.GeometryHwnd <> 0) and (AGuard.GeometryHwnd <> AGuard.FrameRootHwnd) then
+  begin
+    if (APointHitHwnd = 0) or
+       ((APointHitHwnd <> AGuard.GeometryHwnd)
+        {$IFDEF MSWINDOWS}and not (IsWindow(AGuard.GeometryHwnd) and IsChild(AGuard.GeometryHwnd, APointHitHwnd)){$ENDIF}) then
+    begin
+      AReason := 'CURSOR_WINDOW_GEOMETRY_MISMATCH';
+      Exit;
+    end;
   end;
   Result := True;
 end;
@@ -413,13 +441,18 @@ begin
   FCursorProbe := AProbe;
 end;
 
+procedure TWin32InputDriver.SetCursorWindowProbe(const AProbe: TWin32CursorWindowProbeFunc);
+begin
+  FCursorWindowProbe := AProbe;
+end;
+
 procedure TWin32InputDriver.SetKeyFocusProbe(const AProbe: TWin32KeyFocusProbeFunc);
 begin
   FKeyFocusProbe := AProbe;
 end;
 
-function TWin32InputDriver.ProbeCursorAndRoot(out ACursorPt: TPoint;
-  out APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
+function TWin32InputDriver.ProbeCursorAndWindows(out ACursorPt: TPoint;
+  out APointHitHwnd, APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
 {$IFDEF MSWINDOWS}
 var
   LPrevCtx: DPI_AWARENESS_CONTEXT;
@@ -427,9 +460,17 @@ var
 {$ENDIF}
 begin
   ACursorPt := Point(0, 0);
+  APointHitHwnd := 0;
   APointRootHwnd := 0;
+  if Assigned(FCursorWindowProbe) then
+    Exit(FCursorWindowProbe(ACursorPt, APointHitHwnd, APointRootHwnd));
   if Assigned(FCursorProbe) then
-    Exit(FCursorProbe(ACursorPt, APointRootHwnd));
+  begin
+    Result := FCursorProbe(ACursorPt, APointRootHwnd);
+    if Result then
+      APointHitHwnd := APointRootHwnd;
+    Exit;
+  end;
   {$IFDEF MSWINDOWS}
   LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   if NativeUInt(LPrevCtx) = 0 then
@@ -438,6 +479,7 @@ begin
     if not GetCursorPos(ACursorPt) then
       Exit(False);
     LHitWnd := WindowFromPoint(ACursorPt);
+    APointHitHwnd := LHitWnd;
     if LHitWnd <> 0 then
       APointRootHwnd := GetAncestor(LHitWnd, GA_ROOT);
     Result := True;
@@ -447,6 +489,14 @@ begin
   {$ELSE}
   Result := False;
   {$ENDIF}
+end;
+
+function TWin32InputDriver.ProbeCursorAndRoot(out ACursorPt: TPoint;
+  out APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
+var
+  LHitHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+begin
+  Result := ProbeCursorAndWindows(ACursorPt, LHitHwnd, APointRootHwnd);
 end;
 
 function TWin32InputDriver.CheckUipi(out AErr: string): Boolean;
@@ -679,7 +729,7 @@ function TWin32InputDriver.MoveAndLeftClickEx(const AScreenPt: TPoint;
 {$IFDEF MSWINDOWS}
 var
   LCurPt: TPoint;
-  LPointRoot: HWND;
+  LPointHit, LPointRoot: HWND;
   LReason: string;
 {$ENDIF}
 begin
@@ -722,12 +772,12 @@ begin
   // Probe actual cursor and root window last, with zero external callbacks before LEFTDOWN.
   if APreClickGuard.Enforced then
   begin
-    if not ProbeCursorAndRoot(LCurPt, LPointRoot) then
+    if not ProbeCursorAndWindows(LCurPt, LPointHit, LPointRoot) then
     begin
       FLastError := 'CURSOR_PROBE_FAILED';
       Exit(wioUserInterrupted);
     end;
-    if not ValidateCursorBeforeLeftDown(LCurPt, LPointRoot, APreClickGuard, LReason) then
+    if not ValidateCursorBeforeLeftDown(LCurPt, LPointHit, LPointRoot, APreClickGuard, LReason) then
     begin
       FLastError := 'USER_INTERRUPTED: ' + LReason;
       Exit(wioUserInterrupted);

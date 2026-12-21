@@ -1198,141 +1198,130 @@ begin
   end;
 end;
 
+function GetShellWindow: HWND; stdcall; external user32 name 'GetShellWindow';
+
+procedure WriteWp7dRawStdOut(const AText: string);
+var LH: THandle; LBytes: TBytes; LWritten: DWORD;
+begin
+  LH := GetStdHandle(STD_OUTPUT_HANDLE);
+  if (LH <> 0) and (LH <> INVALID_HANDLE_VALUE) then
+  begin
+    LBytes := TEncoding.UTF8.GetBytes(sLineBreak + AText + sLineBreak);
+    if Length(LBytes) > 0 then Winapi.Windows.WriteFile(LH, LBytes[0], DWORD(Length(LBytes)), LWritten, nil);
+  end;
+end;
+
 procedure TTestDesktopWp7d.Test_Wp7d_LatencyBenchmark_P50P95P99;
-const
-  CN = 20;
+const CN = 20;
 var
-  LDir, LCalDb, LMsg, LGuid, LErr, LScopeKey: string;
-  LStore: TGuiProfileStore;
-  LCal: TGuiCalibrationStore;
+  LDir, LCalDb, LSharedDb, LMsg, LGuid, LErr, LScopeKey: string;
+  LStore, LColdStore: TGuiProfileStore;
+  LCal, LColdCal: TGuiCalibrationStore;
   LLease: TGuiCalibrationLease;
   LBundle: TGuiProfileBundle;
-  LSamplesVerify, LSamplesFind, LSamplesOcc, LSamplesCal, LSamplesLoc: TArray<Double>;
-  LSW: TStopwatch;
-  I: Integer;
-  LSpec: TWindowSearchSpec;
-  LCands: TArray<TWindowTripleIdentity>;
-  LScan: TWindowOcclusionScanResult;
-  LTombMax: Int64;
-  LNow: TDateTime;
-  LDev: TFakeDevice;
-  LLoc: TFakeLocator;
-  LEngine: TGuiActionEngine;
-  LEnvNow: TGuiEnvFingerprint;
-  LFrame: TIcsPreviewEnvFrame;
-  LRes: TGuiActionResult;
-  LWnd: HWND;
+  LSamplesCold, LSamplesHot, LSamplesVerify, LSamplesFind, LSamplesOcc, LSamplesCal, LSamplesLoc: TArray<Double>;
+  LSW: TStopwatch; I, LOccValid: Integer;
+  LSpec: TWindowSearchSpec; LCands: TArray<TWindowTripleIdentity>;
+  LScan: TWindowOcclusionScanResult; LTombMax: Int64; LNow: TDateTime;
+  LDev: TFakeDevice; LLoc: TFakeLocator; LEngine: TGuiActionEngine;
+  LEnvNow: TGuiEnvFingerprint; LFrame: TIcsPreviewEnvFrame; LRes: TGuiActionResult; LWnd: HWND;
+  procedure ReportSeg(const AName: string; const ASamp: TArray<Double>);
+  var LP50, LP95, LP99: Double;
+  begin
+    LP50 := PercentileMs(ASamp, 0.50); LP95 := PercentileMs(ASamp, 0.95); LP99 := PercentileMs(ASamp, 0.99);
+    WriteWp7dRawStdOut(Format('[WP7D-BENCH] %s ms N=%d P50=%.2f P95=%.2f P99=%.2f', [AName, Length(ASamp), LP50, LP95, LP99]));
+    Assert.IsTrue((Length(ASamp) = 0) or ((LP50 >= 0) and (LP50 <= LP95) and (LP95 <= LP99)), AName + ' percentiles monotonic');
+  end;
 begin
   LStore := NewTestStore(LDir);
+  LSharedDb := TPath.Combine(LDir, 'shared.db');
   LCalDb := TPath.Combine(LDir, 'gui_calibration.db');
   LCal := TGuiCalibrationStore.Create(LCalDb, LStore.ConsumerDbPath);
-  LCal.EnsureSchema;
-  LCal.GetDbInstanceGuid(LGuid);
+  LCal.EnsureSchema; LCal.GetDbInstanceGuid(LGuid);
   LNow := TTimeZone.Local.ToUniversalTime(Now);
   try
     Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(
-      BuildWp7dPack(MakeWp7dProfileJson('prof.bench', 1,
-        '[' + MakeWp7dControl('c1', 'read', 'uia', 100, 100, 80, 30) + ']'), 1), LMsg)), LMsg);
+      BuildWp7dPack(MakeWp7dProfileJson('prof.bench', 1, '[' + MakeWp7dControl('c1', 'read', 'uia', 100, 100, 80, 30) + ']'), 1), LMsg)), LMsg);
     LScopeKey := MakeCalibrationScopeKey('bench', 'prof.bench', 1, 'c1', 'mon-edid-1');
     LLease := Default(TGuiCalibrationLease);
-    LLease.DbInstanceGuid := LGuid;
-    LLease.LeaseId := 'lease-b';
-    LLease.ConsumerId := 'bench';
-    LLease.ProfileKey := 'prof.bench';
-    LLease.ProfileGeneration := 1;
-    LLease.ControlKey := 'c1';
-    LLease.ScreenScopeKey := 'mon-edid-1';
-    LLease.ScopeKey := LScopeKey;
-    LLease.AnchorCorner := acTopLeft;
-    LLease.BaseClientW := 800;
-    LLease.BaseClientH := 600;
-    LLease.LeaseMode := clmShift12h;
-    LLease.LogonLuidHex := '000000000000abcd';
-    LLease.ExpiresAtUtc := IncHour(LNow, 6);
-    LLease.State := 'active';
+    LLease.DbInstanceGuid := LGuid; LLease.LeaseId := 'lease-b'; LLease.ConsumerId := 'bench';
+    LLease.ProfileKey := 'prof.bench'; LLease.ProfileGeneration := 1; LLease.ControlKey := 'c1';
+    LLease.ScreenScopeKey := 'mon-edid-1'; LLease.ScopeKey := LScopeKey; LLease.AnchorCorner := acTopLeft;
+    LLease.BaseClientW := 800; LLease.BaseClientH := 600; LLease.LeaseMode := clmShift12h;
+    LLease.LogonLuidHex := '000000000000abcd'; LLease.ExpiresAtUtc := IncHour(LNow, 6); LLease.State := 'active';
     Assert.IsTrue(LCal.TrySaveLease(LLease, 0, LNow, LErr), LErr);
+    Assert.AreEqual(Int64(1), LLease.LeaseRev);
 
-    SetLength(LSamplesVerify, CN);
-    SetLength(LSamplesFind, CN);
-    SetLength(LSamplesOcc, CN);
-    SetLength(LSamplesCal, CN);
-    SetLength(LSamplesLoc, CN);
-    LSpec := Default(TWindowSearchSpec);
-    LSpec.WindowClass := 'Wp7dNonExistentBenchWnd';
-    LSpec.ClassMatchMode := wcmmExact;
-    LWnd := GetConsoleWindow;
+    SetLength(LSamplesCold, CN); SetLength(LSamplesHot, CN); SetLength(LSamplesVerify, CN);
+    SetLength(LSamplesFind, CN); SetLength(LSamplesCal, CN); SetLength(LSamplesLoc, CN);
+    LSpec := Default(TWindowSearchSpec); LSpec.WindowClass := 'Wp7dNonExistentBenchWnd'; LSpec.ClassMatchMode := wcmmExact;
+    LWnd := GetConsoleWindow; if LWnd = 0 then LWnd := GetShellWindow; LOccValid := 0;
 
     for I := 0 to CN - 1 do
     begin
       LSW := TStopwatch.StartNew;
-      LStore.VerifyProfileReadOnly('prof.bench', LNow, LBundle, LMsg);
-      LSW.Stop;
+      LColdStore := TGuiProfileStore.Create(LSharedDb, LStore.ConsumerDbPath);
+      LColdCal := TGuiCalibrationStore.Create(LCalDb, LStore.ConsumerDbPath);
+      try
+        LColdStore.AddTrustedKey(Da001TestKeyId, TEST_PUBLIC_PEM);
+        Assert.AreEqual(Ord(gvOk), Ord(LColdStore.VerifyProfileReadOnly('prof.bench', LNow, LBundle, LMsg)), LMsg);
+        FreeAndNil(LBundle.Templates);
+        Assert.AreEqual(Ord(clsActive), Ord(LColdCal.TryLoadActiveLease(LScopeKey, '000000000000abcd', LNow, LLease, LTombMax, LErr)), LErr);
+        Assert.AreEqual(Int64(1), LLease.LeaseRev);
+      finally LColdCal.Free; LColdStore.Free; end;
+      LSW.Stop; LSamplesCold[I] := LSW.Elapsed.TotalMilliseconds;
+
+      LSW := TStopwatch.StartNew;
+      Assert.AreEqual(Ord(gvOk), Ord(LStore.VerifyProfileReadOnly('prof.bench', LNow, LBundle, LMsg)), LMsg);
       FreeAndNil(LBundle.Templates);
-      LSamplesVerify[I] := LSW.Elapsed.TotalMilliseconds;
+      Assert.AreEqual(Ord(clsActive), Ord(LCal.TryLoadActiveLease(LScopeKey, '000000000000abcd', LNow, LLease, LTombMax, LErr)), LErr);
+      LSW.Stop; LSamplesHot[I] := LSW.Elapsed.TotalMilliseconds;
 
       LSW := TStopwatch.StartNew;
-      FindWindowCandidates(LSpec, LCands);
-      LSW.Stop;
-      LSamplesFind[I] := LSW.Elapsed.TotalMilliseconds;
+      Assert.AreEqual(Ord(gvOk), Ord(LStore.VerifyProfileReadOnly('prof.bench', LNow, LBundle, LMsg)), LMsg);
+      LSW.Stop; FreeAndNil(LBundle.Templates); LSamplesVerify[I] := LSW.Elapsed.TotalMilliseconds;
 
       LSW := TStopwatch.StartNew;
+      Assert.AreEqual(Ord(wbvNotFound), Ord(FindWindowCandidates(LSpec, LCands)));
+      LSW.Stop; Assert.AreEqual(0, Integer(Length(LCands))); LSamplesFind[I] := LSW.Elapsed.TotalMilliseconds;
+
       if LWnd <> 0 then
+      begin
+        LSW := TStopwatch.StartNew;
         ScanOcclusionAboveTarget(LWnd, nil, LScan);
-      LSW.Stop;
-      LSamplesOcc[I] := LSW.Elapsed.TotalMilliseconds;
+        LSW.Stop;
+        Assert.IsTrue(LScan.Outcome <> osoEnumError, 'occlusion scan enum error');
+        SetLength(LSamplesOcc, LOccValid + 1); LSamplesOcc[LOccValid] := LSW.Elapsed.TotalMilliseconds; Inc(LOccValid);
+      end;
 
       LSW := TStopwatch.StartNew;
-      LCal.TryLoadActiveLease(LScopeKey, '000000000000abcd', LNow, LLease, LTombMax, LErr);
-      LSW.Stop;
-      LSamplesCal[I] := LSW.Elapsed.TotalMilliseconds;
+      Assert.AreEqual(Ord(clsActive), Ord(LCal.TryLoadActiveLease(LScopeKey, '000000000000abcd', LNow, LLease, LTombMax, LErr)), LErr);
+      LSW.Stop; Assert.AreEqual(Int64(1), LLease.LeaseRev); LSamplesCal[I] := LSW.Elapsed.TotalMilliseconds;
     end;
 
-    LDev := TFakeDevice.Create;
-    LLoc := TFakeLocator.Create(glkUia);
-    LLoc.Point := Point(140, 115);
-    LLoc.Rect := Rect(100, 100, 180, 130);
+    LDev := TFakeDevice.Create; LLoc := TFakeLocator.Create(glkUia);
+    LLoc.Point := Point(140, 115); LLoc.Rect := Rect(100, 100, 180, 130);
     LEngine := TGuiActionEngine.Create(LStore, LDev);
     try
-      LEngine.SetLiveWindowGateEnabled(False);
-      LEngine.SetCalibrationStore(LCal, 'bench');
+      LEngine.SetLiveWindowGateEnabled(False); LEngine.SetCalibrationStore(LCal, 'bench');
       LEngine.SetLogonLuidProvider(function: string begin Result := '000000000000abcd'; end);
-      LEngine.RegisterLocator(glkUia, LLoc);
-      LEnvNow := MakeEnvAt(800, 600, 100);
-      LEngine.SetEnvProvider(
-        function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
-        begin
-          AEnv := LEnvNow; AMsg := ''; Result := gvOk;
-        end);
+      LEngine.RegisterLocator(glkUia, LLoc); LEnvNow := MakeEnvAt(800, 600, 100);
+      LEngine.SetEnvProvider(function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin AEnv := LEnvNow; AMsg := ''; Result := gvOk; end);
       for I := 0 to CN - 1 do
       begin
         LSW := TStopwatch.StartNew;
-        LEngine.BuildPreviewFrame(MakeActionReq('b-' + IntToStr(I), 'prof.bench', 'c1'), LFrame, LRes);
-        LSW.Stop;
-        LSamplesLoc[I] := LSW.Elapsed.TotalMilliseconds;
+        Assert.IsTrue(LEngine.BuildPreviewFrame(MakeActionReq('b-' + IntToStr(I), 'prof.bench', 'c1'), LFrame, LRes), LRes.Message);
+        LSW.Stop; Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message); LSamplesLoc[I] := LSW.Elapsed.TotalMilliseconds;
       end;
-    finally
-      LEngine.Free;
-    end;
+    finally LEngine.Free; end;
 
-    Writeln(Format('[WP7D-BENCH] verify_ro ms P50=%.2f P95=%.2f P99=%.2f',
-      [PercentileMs(LSamplesVerify, 0.50), PercentileMs(LSamplesVerify, 0.95), PercentileMs(LSamplesVerify, 0.99)]));
-    Writeln(Format('[WP7D-BENCH] find_win  ms P50=%.2f P95=%.2f P99=%.2f',
-      [PercentileMs(LSamplesFind, 0.50), PercentileMs(LSamplesFind, 0.95), PercentileMs(LSamplesFind, 0.99)]));
-    Writeln(Format('[WP7D-BENCH] occlusion ms P50=%.2f P95=%.2f P99=%.2f',
-      [PercentileMs(LSamplesOcc, 0.50), PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99)]));
-    Writeln(Format('[WP7D-BENCH] cal_load  ms P50=%.2f P95=%.2f P99=%.2f',
-      [PercentileMs(LSamplesCal, 0.50), PercentileMs(LSamplesCal, 0.95), PercentileMs(LSamplesCal, 0.99)]));
-    Writeln(Format('[WP7D-BENCH] locate    ms P50=%.2f P95=%.2f P99=%.2f',
-      [PercentileMs(LSamplesLoc, 0.50), PercentileMs(LSamplesLoc, 0.95), PercentileMs(LSamplesLoc, 0.99)]));
-    Flush(Output);
-
-    Assert.IsTrue(LSamplesVerify[0] >= 0);
-    Assert.IsTrue(LSamplesLoc[0] >= 0);
+    ReportSeg('cold_start', LSamplesCold); ReportSeg('hot_conn', LSamplesHot); ReportSeg('verify_ro', LSamplesVerify);
+    ReportSeg('find_win', LSamplesFind); ReportSeg('occlusion', LSamplesOcc); ReportSeg('cal_load', LSamplesCal);
+    ReportSeg('locate_step', LSamplesLoc);
   finally
-    LCal.Free;
-    LStore.Free;
-    if TDirectory.Exists(LDir) then
-      TDirectory.Delete(LDir, True);
+    LCal.Free; LStore.Free;
+    if TDirectory.Exists(LDir) then TDirectory.Delete(LDir, True);
   end;
 end;
 

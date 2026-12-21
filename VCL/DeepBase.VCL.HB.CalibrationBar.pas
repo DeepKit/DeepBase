@@ -65,25 +65,33 @@ type
 
   THbCalibrationTableForm = class(TCustomForm)
   private
-    FController: IHbCalibrationController;
-    FSnapshot: THbCalibrationSnapshotVm;
-    FBaseRowHeightDip: Single;
-    FRowHeightPx, FPadPx: Integer;
-    FCloseBtn: THbButton;
+    FController: IHbCalibrationController; FSnapshot: THbCalibrationSnapshotVm;
+    FBaseRowHeightDip: Single; FRowHeightPx, FPadPx, FSelectedIndex: Integer;
+    FEditStatusText: string; FCloseBtn, FBtnDxDec, FBtnDxInc, FBtnDyDec, FBtnDyInc: THbButton;
     FOnClosedNotify: TNotifyEvent;
     function EffectivePPI: Integer;
     procedure UpdateDpiMetrics(ANewPPI: Integer);
+    procedure UpdateEditButtons;
     procedure CloseBtnClick(Sender: TObject);
+    procedure NudgeClick(Sender: TObject);
   protected
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DoClose(var Action: TCloseAction); override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure Paint; override;
     procedure WMDpiChanged(var Message: TMessage); message WM_DPICHANGED;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
   public
     constructor CreateWithController(AOwner: TComponent; const AController: IHbCalibrationController; const AOnClosed: TNotifyEvent);
     procedure ReloadSnapshot;
+    procedure SelectRow(AIndex: Integer);
+    function TryApplyOffsetEdit(const AControlKey: string; ANewDx, ANewDy: Integer; out AErr: string): Boolean;
+    function NudgeSelectedOffset(ADeltaX, ADeltaY: Integer): Boolean;
+    function CanEditSelected: Boolean;
     property RowHeightPx: Integer read FRowHeightPx;
+    property SelectedIndex: Integer read FSelectedIndex;
+    property EditStatusText: string read FEditStatusText;
+    property BtnDxInc: THbButton read FBtnDxInc;
   end;
 
   THbCalibrationBarForm = class(TCustomForm)
@@ -92,8 +100,8 @@ type
     FState, FStateBeforePause: THbCalibrationBarState;
     FSessionActive, FDragActive, FHotkeyOnlyFallback, FHotkeyRegistered: Boolean;
     FOperationHidden, FOperationTransitioning, FHasBoundIdentity, FHasSavedExStyle: Boolean;
-    FHotkeyId, FAbortCount: Integer;
-    FLastHotkeyError: DWORD;
+    FHotkeyId, FAbortCount: Integer; FLastHotkeyError: DWORD; FPickExcludePid: Cardinal;
+    FLastHotkeyPickPointPx: TPoint; FHasLastHotkeyPick: Boolean;
     FActiveOperationId, FStatusText, FSelectedControlKey: string;
     FBoundIdentity: TWindowTripleIdentity;
     FHighlightForm: THbTargetHighlightForm;
@@ -118,6 +126,7 @@ type
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
+    function TryAcquireDragCapture: Boolean; virtual;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -134,6 +143,7 @@ type
     function UpdateDragPreviewAtPoint(const AScreenPtPx: TPoint; AIncludeSubControl: Boolean): TWindowBindVerdict;
     function CompleteDragAtPoint(const AScreenPtPx, AClientUpPt: TPoint; AIncludeSubControl: Boolean; AExcludePid: Cardinal = 0): TWindowBindVerdict;
     procedure TriggerHoverProbe(const AControlKey: string = '');
+    function TriggerHotkeyPick(AIncludeSubControl: Boolean = False): TWindowBindVerdict;
     function OpenTableEditor: Boolean;
     procedure CloseTableEditor(ARestoreForeground: Boolean = False);
     function BeginOperationHide(const AOperationId: string): Boolean;
@@ -144,6 +154,10 @@ type
     property IsDragActive: Boolean read FDragActive;
     property HotkeyOnlyFallback: Boolean read FHotkeyOnlyFallback;
     property HotkeyRegistered: Boolean read FHotkeyRegistered;
+    property HotkeyId: Integer read FHotkeyId;
+    property PickExcludePid: Cardinal read FPickExcludePid write FPickExcludePid;
+    property LastHotkeyPickPointPx: TPoint read FLastHotkeyPickPointPx;
+    property HasLastHotkeyPick: Boolean read FHasLastHotkeyPick;
     property LastHotkeyError: DWORD read FLastHotkeyError;
     property OperationHidden: Boolean read FOperationHidden;
     property ActiveOperationId: string read FActiveOperationId;
@@ -158,102 +172,72 @@ type
   end;
 
 implementation
-
-const
-  CColorKeyRgb = $00FF00FF;
-  CDragTimeoutMs = 15000;
-
-var
-  GHbCalHotkeySeq: Integer = 0;
-
+const CColorKeyRgb = $00FF00FF; CDragTimeoutMs = 15000;
+var GHbCalHotkeySeq: Integer = 0;
 function QueryWindowPpi(AWnd: HWND): Integer;
 var LPpi: UINT;
-begin
-  Result := 96;
-  if (AWnd <> 0) and IsWindow(AWnd) then begin LPpi := GetDpiForWindow(AWnd); if LPpi > 0 then Result := Integer(LPpi); end;
-end;
-
+begin Result := 96; if (AWnd <> 0) and IsWindow(AWnd) then begin LPpi := GetDpiForWindow(AWnd); if LPpi > 0 then Result := Integer(LPpi); end; end;
 procedure ShowFormNoActivate(AForm: TCustomForm);
 var LEx: LONG_PTR;
 begin
   if not AForm.HandleAllocated then AForm.HandleNeeded;
   LEx := GetWindowLongPtr(AForm.Handle, GWL_EXSTYLE);
-  if (LEx and LONG_PTR(WS_EX_NOACTIVATE)) = 0 then
-    SetWindowLongPtr(AForm.Handle, GWL_EXSTYLE, LEx or LONG_PTR(WS_EX_NOACTIVATE));
-  AForm.Visible := True;
-  ShowWindow(AForm.Handle, SW_SHOWNOACTIVATE);
-  SetWindowPos(AForm.Handle, HWND_TOPMOST, AForm.Left, AForm.Top,
-    AForm.Width, AForm.Height, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW);
+  if (LEx and LONG_PTR(WS_EX_NOACTIVATE)) = 0 then SetWindowLongPtr(AForm.Handle, GWL_EXSTYLE, LEx or LONG_PTR(WS_EX_NOACTIVATE));
+  AForm.Visible := True; ShowWindow(AForm.Handle, SW_SHOWNOACTIVATE);
+  SetWindowPos(AForm.Handle, HWND_TOPMOST, AForm.Left, AForm.Top, AForm.Width, AForm.Height, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW);
 end;
-
 { THbTargetHighlightForm }
 constructor THbTargetHighlightForm.CreateNew(AOwner: TComponent; Dummy: Integer);
-begin
-  inherited CreateNew(AOwner, Dummy);
-  BorderStyle := bsNone; FormStyle := fsStayOnTop; Color := TColor(CColorKeyRgb);
-  FBorderColor := $FF2563EB; FBorderPx := 3; Position := poDesigned; SetBounds(0, 0, 120, 60);
-end;
-
+begin inherited CreateNew(AOwner, Dummy); BorderStyle := bsNone; FormStyle := fsStayOnTop; Color := TColor(CColorKeyRgb); FBorderColor := $FF2563EB; FBorderPx := 3; Position := poDesigned; SetBounds(0, 0, 120, 60); end;
 function THbTargetHighlightForm.EffectivePPI: Integer;
 begin if HandleAllocated then Result := QueryWindowPpi(Handle) else Result := 96; end;
-
 procedure THbTargetHighlightForm.CreateParams(var Params: TCreateParams);
-begin
-  inherited CreateParams(Params);
-  Params.Style := WS_POPUP;
-  Params.WndParent := 0;
-  Params.ExStyle := (Params.ExStyle and not WS_EX_APPWINDOW) or
-    WS_EX_TOPMOST or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or WS_EX_TRANSPARENT or WS_EX_LAYERED;
-end;
-
+begin inherited CreateParams(Params); Params.Style := WS_POPUP; Params.WndParent := 0; Params.ExStyle := (Params.ExStyle and not WS_EX_APPWINDOW) or WS_EX_TOPMOST or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or WS_EX_TRANSPARENT or WS_EX_LAYERED; end;
 procedure THbTargetHighlightForm.WMEraseBkgnd(var Message: TWMEraseBkgnd);
 begin Message.Result := 1; end;
-
 procedure THbTargetHighlightForm.Paint;
 var LBrush: HBRUSH; LPen, LOldPen: HPEN; LOldBrush: HGDIOBJ; LR: TRect;
 begin
-  LR := ClientRect;
-  LBrush := CreateSolidBrush(CColorKeyRgb);
+  LR := ClientRect; LBrush := CreateSolidBrush(CColorKeyRgb);
   try FillRect(Canvas.Handle, LR, LBrush); finally DeleteObject(LBrush); end;
   LPen := CreatePen(PS_SOLID, FBorderPx, AlphaColorToColor(FBorderColor));
   try
-    LOldPen := SelectObject(Canvas.Handle, LPen);
-    LOldBrush := SelectObject(Canvas.Handle, GetStockObject(NULL_BRUSH));
+    LOldPen := SelectObject(Canvas.Handle, LPen); LOldBrush := SelectObject(Canvas.Handle, GetStockObject(NULL_BRUSH));
     try Rectangle(Canvas.Handle, FBorderPx div 2, FBorderPx div 2, LR.Right - (FBorderPx div 2), LR.Bottom - (FBorderPx div 2));
     finally SelectObject(Canvas.Handle, LOldBrush); SelectObject(Canvas.Handle, LOldPen); end;
   finally DeleteObject(LPen); end;
 end;
-
 procedure THbTargetHighlightForm.ShowAtRectPx(const ARectPx: TRect; AAccent: TAlphaColor);
 var LPrevCtx: DPI_AWARENESS_CONTEXT;
 begin
   if (ARectPx.Width <= 1) or (ARectPx.Height <= 1) then Exit;
   FBorderColor := AAccent; if not HandleAllocated then HandleNeeded;
-  SetLayeredWindowAttributes(Handle, CColorKeyRgb, 255, LWA_COLORKEY);
-  FBorderPx := Max(2, MulDiv(3, EffectivePPI, 96));
+  SetLayeredWindowAttributes(Handle, CColorKeyRgb, 255, LWA_COLORKEY); FBorderPx := Max(2, MulDiv(3, EffectivePPI, 96));
   LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-  try
-    Visible := True;
-    ShowWindow(Handle, SW_SHOWNOACTIVATE);
-    SetWindowPos(Handle, HWND_TOPMOST, ARectPx.Left, ARectPx.Top, ARectPx.Width, ARectPx.Height, SWP_NOACTIVATE or SWP_SHOWWINDOW);
+  try Visible := True; ShowWindow(Handle, SW_SHOWNOACTIVATE); SetWindowPos(Handle, HWND_TOPMOST, ARectPx.Left, ARectPx.Top, ARectPx.Width, ARectPx.Height, SWP_NOACTIVATE or SWP_SHOWWINDOW);
   finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
   Invalidate;
 end;
-
 procedure THbTargetHighlightForm.HideAndFlush;
 begin if HandleAllocated then begin ShowWindow(Handle, SW_HIDE); Visible := False; DwmFlush; end; end;
 
 { THbCalibrationTableForm }
 constructor THbCalibrationTableForm.CreateWithController(AOwner: TComponent;
   const AController: IHbCalibrationController; const AOnClosed: TNotifyEvent);
+  function MakeNudgeBtn(const ACap: string; ATag: Integer): THbButton;
+  begin
+    Result := THbButton.Create(Self); Result.Parent := Self; Result.Kind := bkSoft; Result.Size := bsS;
+    Result.Caption := ACap; Result.Tag := ATag; Result.Cursor := crHandPoint; Result.OnClick := NudgeClick;
+  end;
 begin
   inherited CreateNew(AOwner, 0);
-  FController := AController; FOnClosedNotify := AOnClosed;
+  FController := AController; FOnClosedNotify := AOnClosed; FSelectedIndex := 0;
   BorderStyle := bsToolWindow; Caption := '校准参数表（高危控件只读锁定）';
   Position := poScreenCenter; DoubleBuffered := True; FBaseRowHeightDip := 32.0;
-  FCloseBtn := THbButton.Create(Self); FCloseBtn.Parent := Self;
-  FCloseBtn.Kind := bkPrimary; FCloseBtn.Size := bsS; FCloseBtn.Caption := '返回走查';
-  FCloseBtn.Cursor := crHandPoint; FCloseBtn.OnClick := CloseBtnClick;
+  FBtnDxDec := MakeNudgeBtn('X-1', 1); FBtnDxInc := MakeNudgeBtn('X+1', 2);
+  FBtnDyDec := MakeNudgeBtn('Y-1', 3); FBtnDyInc := MakeNudgeBtn('Y+1', 4);
+  FCloseBtn := THbButton.Create(Self); FCloseBtn.Parent := Self; FCloseBtn.Kind := bkPrimary; FCloseBtn.Size := bsS;
+  FCloseBtn.Caption := '返回走查'; FCloseBtn.Cursor := crHandPoint; FCloseBtn.OnClick := CloseBtnClick;
   UpdateDpiMetrics(EffectivePPI); ReloadSnapshot;
 end;
 
@@ -261,13 +245,16 @@ function THbCalibrationTableForm.EffectivePPI: Integer;
 begin if HandleAllocated then Result := QueryWindowPpi(Handle) else Result := 96; end;
 
 procedure THbCalibrationTableForm.UpdateDpiMetrics(ANewPPI: Integer);
-var LScale: Single; LW, LH: Integer;
+var LScale: Single; LW, LH, LBtnW, LBtnH, LGap, LTop: Integer;
 begin
-  LScale := ANewPPI / 96.0;
-  FRowHeightPx := Max(24, Round(FBaseRowHeightDip * LScale)); FPadPx := Max(10, Round(14.0 * LScale));
-  LW := Round(520.0 * LScale); LH := Round(320.0 * LScale);
-  ClientWidth := LW; ClientHeight := LH;
-  if FCloseBtn <> nil then FCloseBtn.SetBounds(LW - FPadPx - Round(96.0 * LScale), LH - FPadPx - Round(30.0 * LScale), Round(96.0 * LScale), Round(30.0 * LScale));
+  LScale := ANewPPI / 96.0; FRowHeightPx := Max(24, Round(FBaseRowHeightDip * LScale)); FPadPx := Max(10, Round(14.0 * LScale));
+  LW := Round(520.0 * LScale); LH := Round(320.0 * LScale); ClientWidth := LW; ClientHeight := LH;
+  LBtnW := Round(52.0 * LScale); LBtnH := Round(30.0 * LScale); LGap := Round(6.0 * LScale); LTop := LH - FPadPx - LBtnH;
+  if FBtnDxDec <> nil then FBtnDxDec.SetBounds(FPadPx, LTop, LBtnW, LBtnH);
+  if FBtnDxInc <> nil then FBtnDxInc.SetBounds(FPadPx + (LBtnW + LGap), LTop, LBtnW, LBtnH);
+  if FBtnDyDec <> nil then FBtnDyDec.SetBounds(FPadPx + (LBtnW + LGap) * 2, LTop, LBtnW, LBtnH);
+  if FBtnDyInc <> nil then FBtnDyInc.SetBounds(FPadPx + (LBtnW + LGap) * 3, LTop, LBtnW, LBtnH);
+  if FCloseBtn <> nil then FCloseBtn.SetBounds(LW - FPadPx - Round(96.0 * LScale), LTop, Round(96.0 * LScale), LBtnH);
 end;
 
 procedure THbCalibrationTableForm.ChangeScale(M, D: Integer; isDpiChange: Boolean);
@@ -280,8 +267,53 @@ procedure THbCalibrationTableForm.CloseBtnClick(Sender: TObject);
 begin Close; end;
 procedure THbCalibrationTableForm.DoClose(var Action: TCloseAction);
 begin Action := caHide; inherited DoClose(Action); if Assigned(FOnClosedNotify) then FOnClosedNotify(Self); end;
+function THbCalibrationTableForm.CanEditSelected: Boolean;
+begin Result := (FSelectedIndex >= 0) and (FSelectedIndex < Length(FSnapshot.Items)) and FSnapshot.Items[FSelectedIndex].EligibleForCalibration and (not FSnapshot.Items[FSelectedIndex].LockedReadOnly); end;
+procedure THbCalibrationTableForm.UpdateEditButtons;
+var LEn: Boolean;
+begin
+  LEn := CanEditSelected;
+  if FBtnDxDec <> nil then FBtnDxDec.Enabled := LEn; if FBtnDxInc <> nil then FBtnDxInc.Enabled := LEn;
+  if FBtnDyDec <> nil then FBtnDyDec.Enabled := LEn; if FBtnDyInc <> nil then FBtnDyInc.Enabled := LEn;
+end;
+procedure THbCalibrationTableForm.SelectRow(AIndex: Integer);
+begin if (AIndex >= 0) and (AIndex < Length(FSnapshot.Items)) then FSelectedIndex := AIndex else FSelectedIndex := -1; UpdateEditButtons; Invalidate; end;
 procedure THbCalibrationTableForm.ReloadSnapshot;
-begin if FController <> nil then FSnapshot := FController.GetSnapshot else FSnapshot := Default(THbCalibrationSnapshotVm); Invalidate; end;
+begin
+  if FController <> nil then FSnapshot := FController.GetSnapshot else FSnapshot := Default(THbCalibrationSnapshotVm);
+  if (FSelectedIndex < 0) or (FSelectedIndex >= Length(FSnapshot.Items)) then if Length(FSnapshot.Items) > 0 then FSelectedIndex := 0 else FSelectedIndex := -1;
+  UpdateEditButtons; Invalidate;
+end;
+function THbCalibrationTableForm.TryApplyOffsetEdit(const AControlKey: string; ANewDx, ANewDy: Integer; out AErr: string): Boolean;
+var I, LIdx: Integer;
+begin
+  AErr := ''; LIdx := -1;
+  for I := 0 to High(FSnapshot.Items) do if FSnapshot.Items[I].ControlKey = AControlKey then begin LIdx := I; Break; end;
+  if LIdx < 0 then begin AErr := 'CONTROL_NOT_FOUND'; Exit(False); end;
+  if FSnapshot.Items[LIdx].LockedReadOnly or (not FSnapshot.Items[LIdx].EligibleForCalibration) then
+  begin AErr := 'READONLY_HIGH_RISK_CONTROL'; FEditStatusText := '高危控件只读锁定'; Invalidate; Exit(False); end;
+  if FController = nil then begin AErr := 'CONTROLLER_MISSING'; Exit(False); end;
+  Result := FController.OnOffsetChanged(AControlKey, ANewDx, ANewDy, AErr);
+  if Result then begin FEditStatusText := Format('已更新 %s dx=%d dy=%d', [AControlKey, ANewDx, ANewDy]); ReloadSnapshot; end
+  else begin FEditStatusText := '修改被拒绝：' + AErr; Invalidate; end;
+end;
+function THbCalibrationTableForm.NudgeSelectedOffset(ADeltaX, ADeltaY: Integer): Boolean;
+var LErr: string;
+begin if not CanEditSelected then Exit(False); Result := TryApplyOffsetEdit(FSnapshot.Items[FSelectedIndex].ControlKey, FSnapshot.Items[FSelectedIndex].OffsetDx + ADeltaX, FSnapshot.Items[FSelectedIndex].OffsetDy + ADeltaY, LErr); end;
+procedure THbCalibrationTableForm.NudgeClick(Sender: TObject);
+begin
+  case (Sender as TComponent).Tag of
+    1: NudgeSelectedOffset(-1, 0); 2: NudgeSelectedOffset(1, 0);
+    3: NudgeSelectedOffset(0, -1); 4: NudgeSelectedOffset(0, 1);
+  end;
+end;
+procedure THbCalibrationTableForm.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var LRowTop, LIdx: Integer;
+begin
+  inherited;
+  LRowTop := FPadPx + Round(10.0 * EffectivePPI / 96.0);
+  if (Button = mbLeft) and (Y >= LRowTop) and (FRowHeightPx > 0) then begin LIdx := (Y - LRowTop) div FRowHeightPx; if (LIdx >= 0) and (LIdx < Length(FSnapshot.Items)) then SelectRow(LIdx); end;
+end;
 
 procedure THbCalibrationTableForm.Paint;
 var LG: TGPGraphics; LTokens: THbTokens; LFont: TGPFont; LBrush: TGPSolidBrush; LR: TGPRectF; I: Integer; LY, LScale: Single; LLine: string;
@@ -301,10 +333,9 @@ begin
         LG.DrawString('暂无可展示的校准条目', -1, LFont, MakePoint(LR.X + 12.0 * LScale, LY), LBrush)
       else for I := 0 to High(FSnapshot.Items) do
       begin
-        if FSnapshot.Items[I].LockedReadOnly then
-          LLine := Format('[锁定只读] %s (%s/%s)', [FSnapshot.Items[I].ControlKey, FSnapshot.Items[I].RiskText, FSnapshot.Items[I].LocatorText])
-        else
-          LLine := Format('[可校准] %s dx=%d dy=%d %s', [FSnapshot.Items[I].ControlKey, FSnapshot.Items[I].OffsetDx, FSnapshot.Items[I].OffsetDy, FSnapshot.Items[I].LastVerdictText]);
+        if FSnapshot.Items[I].LockedReadOnly then LLine := Format('[锁定只读] %s (%s/%s)', [FSnapshot.Items[I].ControlKey, FSnapshot.Items[I].RiskText, FSnapshot.Items[I].LocatorText])
+        else LLine := Format('[可校准] %s dx=%d dy=%d %s', [FSnapshot.Items[I].ControlKey, FSnapshot.Items[I].OffsetDx, FSnapshot.Items[I].OffsetDy, FSnapshot.Items[I].LastVerdictText]);
+        if I = FSelectedIndex then LLine := '> ' + LLine;
         LG.DrawString(LLine, -1, LFont, MakePoint(LR.X + 12.0 * LScale, LY), LBrush);
         LY := LY + FRowHeightPx; if LY > LR.Y + LR.Height - FRowHeightPx then Break;
       end;
@@ -416,16 +447,17 @@ begin
   end;
 end;
 
+function THbCalibrationBarForm.TryAcquireDragCapture: Boolean;
+begin SetForegroundWindow(Handle); SetCapture(Handle); Result := GetCapture = Handle; end;
+
 function THbCalibrationBarForm.BeginDragBind: Boolean;
 begin
+  if (not FSessionActive) or (FState = cbsPausedTableEdit) then Exit(False);
   if FDragActive then Exit(True);
   if not HandleAllocated then HandleNeeded;
   // 显式激活准星小胶囊并校验捕获成功，否则退回仅热键取点（零全屏透明浮层）。
-  SetForegroundWindow(Handle); SetCapture(Handle);
-  if GetCapture <> Handle then
-  begin
-    FHotkeyOnlyFallback := True; FStatusText := '捕获不可用，已退回 Ctrl+Shift+F8'; Invalidate; Exit(False);
-  end;
+  if not TryAcquireDragCapture then
+  begin FHotkeyOnlyFallback := True; FStatusText := '捕获不可用，已退回 Ctrl+Shift+F8'; Invalidate; Exit(False); end;
   FDragActive := True; FState := cbsDraggingBind; FHotkeyOnlyFallback := False;
   SetBarTransparentDuringDrag(True); FDragTimer.Enabled := True;
   FStatusText := '拖动到目标窗口松手（右键或回原点取消）'; Invalidate; Result := True;
@@ -487,19 +519,37 @@ end;
 procedure THbCalibrationBarForm.TriggerHoverProbe(const AControlKey: string);
 var LKey, LVerdict: string; LSnap: THbCalibrationSnapshotVm;
 begin
+  if (not FSessionActive) or (FState = cbsPausedTableEdit) then Exit;
   LKey := AControlKey; if LKey = '' then LKey := FSelectedControlKey;
   if (LKey = '') and (FController <> nil) then begin LSnap := FController.GetSnapshot; if Length(LSnap.Items) > 0 then LKey := LSnap.Items[0].ControlKey; end;
   if (FController = nil) or (LKey = '') then begin FStatusText := '请先绑定窗口并选择条目'; Invalidate; Exit; end;
   FState := cbsProbing;
   try
-    if not BeginOperationHide('probe:' + LKey) then
-    begin
-      FStatusText := '隐藏自遮挡失败，已中止悬停探测';
-      Exit;
-    end;
+    if not BeginOperationHide('probe:' + LKey) then begin FStatusText := '隐藏自遮挡失败，已中止悬停探测'; Exit; end;
     try FController.OnProbeHoverRequested(LKey, LVerdict); FStatusText := '悬停探测：' + LVerdict;
     finally EndOperationRestore('probe:' + LKey); end;
   finally if FHasBoundIdentity then FState := cbsReady else FState := cbsIdle; Invalidate; end;
+end;
+
+function THbCalibrationBarForm.TriggerHotkeyPick(AIncludeSubControl: Boolean): TWindowBindVerdict;
+var LPt: TPoint; LPrevCtx: DPI_AWARENESS_CONTEXT; LId: TWindowTripleIdentity; LExcludePid: Cardinal;
+begin
+  if (not FSessionActive) or (FState = cbsPausedTableEdit) or FOperationHidden or FOperationTransitioning then Exit(wbvInvalidWindow);
+  LExcludePid := FPickExcludePid; if LExcludePid = 0 then LExcludePid := GetCurrentProcessId;
+  LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  try
+    if FHighlightForm <> nil then FHighlightForm.HideAndFlush;
+    if not GetCursorPos(LPt) then begin FStatusText := '热键取点失败：光标不可用'; Invalidate; Exit(wbvInvalidWindow); end;
+    FLastHotkeyPickPointPx := LPt; FHasLastHotkeyPick := True;
+    if ResolveWindowAtPoint(LPt, AIncludeSubControl, LExcludePid, LId, Result) then
+    begin
+      if (FController = nil) or FController.OnWindowBound(LId) then
+      begin FBoundIdentity := LId; FHasBoundIdentity := True; FState := cbsReady; FStatusText := Format('热键已绑定：%s (%d,%d)', [LId.ProcessExeName, LPt.X, LPt.Y]); end
+      else begin Result := wbvNeedsRebind; FStatusText := '控制器拒绝热键绑定该窗口'; end;
+    end
+    else FStatusText := Format('热键取点未命中目标窗 (%d,%d)', [LPt.X, LPt.Y]);
+  finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
+  Invalidate;
 end;
 
 function THbCalibrationBarForm.OpenTableEditor: Boolean;
@@ -524,7 +574,8 @@ end;
 function THbCalibrationBarForm.BeginOperationHide(const AOperationId: string): Boolean;
 begin
   Result := False;
-  if (not FSessionActive) or (AOperationId = '') or FOperationHidden or FOperationTransitioning then Exit;
+  if (not FSessionActive) or (AOperationId = '') or FOperationHidden or FOperationTransitioning or
+     (FState = cbsPausedTableEdit) or ((FTableForm <> nil) and FTableForm.Visible) then Exit;
   FOperationTransitioning := True;
   try
     if FHighlightForm <> nil then FHighlightForm.HideAndFlush;
@@ -534,35 +585,17 @@ begin
     if Result then
     begin
       // Latch hidden state before invoking callback so re-entrant Begin/End cannot break outer op.
-      FActiveOperationId := AOperationId;
-      FOperationHidden := True;
+      FActiveOperationId := AOperationId; FOperationHidden := True;
       if FController <> nil then
-      try
-        Result := FController.OnOperationBegin(AOperationId);
-      except
-        FActiveOperationId := '';
-        FOperationHidden := False;
-        if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
-        raise;
-      end;
+      try Result := FController.OnOperationBegin(AOperationId);
+      except FActiveOperationId := ''; FOperationHidden := False; if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self); raise; end;
       if Result and ((not FSessionActive) or (not FOperationHidden) or (FActiveOperationId <> AOperationId)) then
-      begin
-        Result := False;
-        FActiveOperationId := '';
-        FOperationHidden := False;
-      end
+      begin Result := False; FActiveOperationId := ''; FOperationHidden := False; end
       else if not Result then
-      begin
-        FActiveOperationId := '';
-        FOperationHidden := False;
-        if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
-      end;
+      begin FActiveOperationId := ''; FOperationHidden := False; if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self); end;
     end
-    else if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then
-      ShowFormNoActivate(Self);
-  finally
-    FOperationTransitioning := False;
-  end;
+    else if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
+  finally FOperationTransitioning := False; end;
 end;
 
 procedure THbCalibrationBarForm.EndOperationRestore(const AOperationId: string);
@@ -571,24 +604,19 @@ begin
   FOperationTransitioning := True;
   try
     try
-      FOperationHidden := False;
-      FActiveOperationId := '';
-      if FController <> nil then
-        FController.OnOperationEnd(AOperationId);
+      FOperationHidden := False; FActiveOperationId := '';
+      if FController <> nil then FController.OnOperationEnd(AOperationId);
     finally
       // Keep FOperationTransitioning set across ShowFormNoActivate so synchronous OnShow cannot re-enter.
-      if (not FOperationHidden) and FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then
-        ShowFormNoActivate(Self);
+      if (not FOperationHidden) and FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
     end;
-  finally
-    FOperationTransitioning := False;
-  end;
+  finally FOperationTransitioning := False; end;
 end;
 
 procedure THbCalibrationBarForm.OnDragTimeout(Sender: TObject);
 begin AbortDragIdempotent('timeout'); end;
 procedure THbCalibrationBarForm.HandleHotKey(var Message: TWMHotKey);
-begin if (Message.HotKey = FHotkeyId) and (FState in [cbsIdle, cbsReady]) then TriggerHoverProbe(''); end;
+begin if (Message.HotKey = FHotkeyId) and FSessionActive and (FState in [cbsIdle, cbsReady]) then TriggerHotkeyPick(False); end;
 procedure THbCalibrationBarForm.WMCaptureChanged(var Message: TMessage);
 begin inherited; if FDragActive and (HWND(Message.LParam) <> Handle) then AbortDragIdempotent('capture_changed'); end;
 procedure THbCalibrationBarForm.WMCancelMode(var Message: TMessage);
@@ -603,34 +631,28 @@ begin
   inherited;
   if FDragActive and (Button = mbRight) then begin AbortDragIdempotent('right_click'); Exit; end;
   if Button = mbLeft then
-    if PtInRect(FCrosshairRectPx, Point(X, Y)) then BeginDragBind
-    else if PtInRect(FProbeRectPx, Point(X, Y)) then TriggerHoverProbe('')
-    else if PtInRect(FTableRectPx, Point(X, Y)) then OpenTableEditor
-    else if PtInRect(FCloseRectPx, Point(X, Y)) then StopSession;
+    if PtInRect(FCloseRectPx, Point(X, Y)) then StopSession
+    else if FState <> cbsPausedTableEdit then
+      if PtInRect(FCrosshairRectPx, Point(X, Y)) then BeginDragBind
+      else if PtInRect(FProbeRectPx, Point(X, Y)) then TriggerHoverProbe('')
+      else if PtInRect(FTableRectPx, Point(X, Y)) then OpenTableEditor;
 end;
 
 procedure THbCalibrationBarForm.MouseMove(Shift: TShiftState; X, Y: Integer);
 var LPt: TPoint; LPrevCtx: DPI_AWARENESS_CONTEXT;
 begin
-  inherited;
-  if FDragActive then
-  begin
-    LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    try if GetCursorPos(LPt) then UpdateDragPreviewAtPoint(LPt, ssShift in Shift);
-    finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
-  end;
+  inherited; if not FDragActive then Exit;
+  LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  try if GetCursorPos(LPt) then UpdateDragPreviewAtPoint(LPt, ssShift in Shift);
+  finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
 end;
-
 procedure THbCalibrationBarForm.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var LPt: TPoint; LPrevCtx: DPI_AWARENESS_CONTEXT;
 begin
-  inherited;
-  if FDragActive and (Button = mbLeft) then
-  begin
-    LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    try if GetCursorPos(LPt) then CompleteDragAtPoint(LPt, Point(X, Y), ssShift in Shift) else AbortDragIdempotent('cursor_unavailable');
-    finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
-  end;
+  inherited; if (not FDragActive) or (Button <> mbLeft) then Exit;
+  LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  try if GetCursorPos(LPt) then CompleteDragAtPoint(LPt, Point(X, Y), ssShift in Shift) else AbortDragIdempotent('cursor_unavailable');
+  finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
 end;
 
 procedure THbCalibrationBarForm.Paint;

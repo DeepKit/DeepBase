@@ -37,6 +37,7 @@ uses
   Winapi.DwmApi,
   Vcl.Forms,
   Vcl.StdCtrls,
+  Vcl.ExtCtrls,
   Vcl.Graphics,
   FireDAC.Comp.Client,
   FireDAC.Stan.Def,
@@ -1159,7 +1160,7 @@ begin
     LLease.ProfileGeneration := 1;
     LLease.ControlKey := 'c-w';
     LLease.ScreenScopeKey := 'mon-edid-1';
-    LLease.ScopeKey := 'sk-zero';
+    LLease.ScopeKey := MakeCalibrationScopeKey('cons-e', 'prof.exp', 1, 'c-w', 'mon-edid-1');
     LLease.BaseClientW := 800;
     LLease.BaseClientH := 600;
     LLease.LeaseMode := clmShift12h;
@@ -1205,7 +1206,7 @@ begin
         LLease.ProfileGeneration := 1;
         LLease.ControlKey := 'c-w';
         LLease.ScreenScopeKey := 'mon-edid-1';
-        LLease.ScopeKey := 'sk-db-empty';
+        LLease.ScopeKey := MakeCalibrationScopeKey('cons-e', 'prof.exp', 1, 'c-w', 'mon-edid-1');
         LLease.BaseClientW := 800;
         LLease.BaseClientH := 600;
         LLease.LeaseMode := clmShift12h;
@@ -1226,13 +1227,20 @@ begin
         LQ.ExecSQL;
 
         LLease.LeaseId := 'lease-bad-24h';
-        LLease.ScopeKey := 'sk-db-24h';
+        LLease.ControlKey := 'c-w2';
+        LLease.ScopeKey := MakeCalibrationScopeKey('cons-e', 'prof.exp', 1, 'c-w2', 'mon-edid-1');
         LLease.ExpiresAtUtc := IncHour(LNow, 24);
         LLease.RowSha256 := ComputeLeaseRowSha256(LLease);
+        LQ.SQL.Text := 'INSERT INTO gui_calibration_leases VALUES(' +
+          ':sk,:dg,:lid,1,''cons-e'',''prof.exp'',1,''c-w2'',''mon-edid-1'',0,800,600,0,0,0,0,:lm,:luid,:exp,''active'',:sha,:upd)';
         LQ.ParamByName('sk').AsString := LLease.ScopeKey;
+        LQ.ParamByName('dg').AsString := LGuid;
         LQ.ParamByName('lid').AsString := LLease.LeaseId;
+        LQ.ParamByName('lm').AsInteger := Ord(clmShift12h);
+        LQ.ParamByName('luid').AsString := LLease.LogonLuidHex;
         LQ.ParamByName('exp').AsString := UtcIso(LLease.ExpiresAtUtc);
         LQ.ParamByName('sha').AsString := LLease.RowSha256;
+        LQ.ParamByName('upd').AsString := UtcIso(LNow);
         LQ.ExecSQL;
       finally
         LQ.Free;
@@ -1240,8 +1248,10 @@ begin
     finally
       LConn.Free;
     end;
-    Assert.AreEqual(Ord(clsRevokedOrExpired), Ord(LCal.TryLoadActiveLease('sk-db-empty', '000000000000abcd', LNow, LLoaded, LTomb, LErr)));
-    Assert.AreEqual(Ord(clsRevokedOrExpired), Ord(LCal.TryLoadActiveLease('sk-db-24h', '000000000000abcd', LNow, LLoaded, LTomb, LErr)));
+    Assert.AreEqual(Ord(clsRevokedOrExpired), Ord(LCal.TryLoadActiveLease(
+      MakeCalibrationScopeKey('cons-e', 'prof.exp', 1, 'c-w', 'mon-edid-1'), '000000000000abcd', LNow, LLoaded, LTomb, LErr)));
+    Assert.AreEqual(Ord(clsRevokedOrExpired), Ord(LCal.TryLoadActiveLease(
+      MakeCalibrationScopeKey('cons-e', 'prof.exp', 1, 'c-w2', 'mon-edid-1'), '000000000000abcd', LNow, LLoaded, LTomb, LErr)));
 
     // P2-1: 20 repeated missing-table QueryTombstoneMaxRev calls leak zero handles (file deletable immediately)
     LConn := TFDConnection.Create(nil);
@@ -1574,90 +1584,53 @@ begin
       // P2-3: Real OS cursor guard (NO SetCursorProbe override)
       LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
       try
-        LCliTL := Point(0, 0);
-        LCliBR := Point(LTarget.ClientWidth, LTarget.ClientHeight);
-        ClientToScreen(LTarget.Handle, LCliTL);
-        ClientToScreen(LTarget.Handle, LCliBR);
+        LCliTL := Point(0, 0); LCliBR := Point(LTarget.ClientWidth, LTarget.ClientHeight);
+        ClientToScreen(LTarget.Handle, LCliTL); ClientToScreen(LTarget.Handle, LCliBR);
         LCliRect := Rect(LCliTL.X, LCliTL.Y, LCliBR.X, LCliBR.Y);
-        LLocRect := Rect(LCliRect.Left + 80, LCliRect.Top + 80,
-          LCliRect.Left + 220, LCliRect.Top + 160);
-        LInsidePt := Point((LLocRect.Left + LLocRect.Right) div 2,
-          (LLocRect.Top + LLocRect.Bottom) div 2);
-
+        LLocRect := Rect(LCliRect.Left + 80, LCliRect.Top + 80, LCliRect.Left + 220, LCliRect.Top + 160);
+        LInsidePt := Point((LLocRect.Left + LLocRect.Right) div 2, (LLocRect.Top + LLocRect.Bottom) div 2);
         Assert.IsTrue(SetCursorPos(LCliRect.Right + 120, LCliRect.Bottom + 80), 'SetCursorPos outside');
-        Sleep(40);
-        Assert.IsTrue(GetCursorPos(LCurPt));
-        LVerdict := LDev.MoveAndLeftClickEx(LInsidePt, 0, nil,
-          LTarget.Handle, LCliRect, LLocRect, LState);
+        Sleep(40); Assert.IsTrue(GetCursorPos(LCurPt));
+        LVerdict := LDev.MoveAndLeftClickEx(LInsidePt, 0, nil, LTarget.Handle, LCliRect, LLocRect, LState);
         Assert.AreEqual(Ord(gvUserInterrupted), Ord(LVerdict));
-        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LState));
-        Assert.AreEqual(0, LSink.MouseDownCount);
-
+        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LState)); Assert.AreEqual(0, LSink.MouseDownCount);
         Assert.IsTrue(SetCursorPos(LInsidePt.X, LInsidePt.Y), 'SetCursorPos inside');
-        Sleep(40);
-        Assert.IsTrue(GetCursorPos(LCurPt));
-        Assert.AreEqual(LInsidePt.X, LCurPt.X);
-        Assert.AreEqual(LInsidePt.Y, LCurPt.Y);
-        Assert.AreEqual(UInt64(LTarget.Handle),
-          UInt64(GetAncestor(WindowFromPoint(LCurPt), GA_ROOT)));
+        Sleep(40); Assert.IsTrue(GetCursorPos(LCurPt));
+        Assert.AreEqual(LInsidePt.X, LCurPt.X); Assert.AreEqual(LInsidePt.Y, LCurPt.Y);
+        Assert.AreEqual(UInt64(LTarget.Handle), UInt64(GetAncestor(WindowFromPoint(LCurPt), GA_ROOT)));
         LSink.FailMouseUp := True;
-        LVerdict := LDev.MoveAndLeftClickEx(LInsidePt, 0, nil,
-          LTarget.Handle, LCliRect, LLocRect, LState);
+        LVerdict := LDev.MoveAndLeftClickEx(LInsidePt, 0, nil, LTarget.Handle, LCliRect, LLocRect, LState);
         Assert.AreEqual(Ord(gvCommitUncertain), Ord(LVerdict));
-        Assert.AreEqual(Ord(gdsDispatchUncertain), Ord(LState));
-        Assert.AreEqual(1, LSink.MouseDownCount);
-      finally
-        if NativeUInt(LPrevCtx) <> 0 then
-          SetThreadDpiAwarenessContext(LPrevCtx);
-      end;
+        Assert.AreEqual(Ord(gdsDispatchUncertain), Ord(LState)); Assert.AreEqual(1, LSink.MouseDownCount);
+      finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
 
       // P1-4: Real occlusion checks + hidden / minimized / child / cloaked target fail-closed
       SetWindowPos(LTarget.Handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE);
-      SetForegroundWindow(LTarget.Handle);
-      Application.ProcessMessages;
-      Sleep(50);
+      SetForegroundWindow(LTarget.Handle); Application.ProcessMessages; Sleep(50);
       Assert.IsTrue(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan), 'visible clear');
       Assert.AreEqual(Ord(osoClearAboveTarget), Ord(LScan.Outcome));
-
-      LOccluder.SetBounds(160, 160, 300, 200);
-      LOccluder.Show;
+      LOccluder.SetBounds(160, 160, 300, 200); LOccluder.Show;
       SetWindowPos(LOccluder.Handle, HWND_TOPMOST, 160, 160, 300, 200, SWP_SHOWWINDOW or SWP_NOACTIVATE);
-      Application.ProcessMessages;
-      Sleep(50);
+      Application.ProcessMessages; Sleep(50);
       Assert.IsTrue(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan), 'visible occluded');
       Assert.AreEqual(Ord(osoOccluded), Ord(LScan.Outcome));
-
-      LOccluder.Hide;
-      Application.ProcessMessages;
-      Sleep(50);
+      LOccluder.Hide; Application.ProcessMessages; Sleep(50);
       Assert.IsTrue(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan), 'clear after hide');
       Assert.AreEqual(Ord(osoClearAboveTarget), Ord(LScan.Outcome));
-
-      // Real Session-1 occlusion benchmark (N=20)
       SetLength(LSamplesOcc, CN);
       for I := 0 to CN - 1 do
       begin
-        LSW := TStopwatch.StartNew;
-        Assert.IsTrue(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
-        LSW.Stop;
-        Assert.AreEqual(Ord(osoClearAboveTarget), Ord(LScan.Outcome));
-        LSamplesOcc[I] := LSW.Elapsed.TotalMilliseconds;
+        LSW := TStopwatch.StartNew; Assert.IsTrue(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan)); LSW.Stop;
+        Assert.AreEqual(Ord(osoClearAboveTarget), Ord(LScan.Outcome)); LSamplesOcc[I] := LSW.Elapsed.TotalMilliseconds;
       end;
       WriteRawStdOut(Format('[WP7F-VM-BENCH] occlusion_session1_ms: N=%d P50=%.2f P95=%.2f P99=%.2f',
-        [CN, PercentileMs(LSamplesOcc, 0.50), PercentileMs(LSamplesOcc, 0.95),
-         PercentileMs(LSamplesOcc, 0.99)]));
-
-      // Child handle, hidden target, minimized target, and cloaked target (if OS grants DWMWA_CLOAK)
+        [CN, PercentileMs(LSamplesOcc, 0.50), PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99)]));
       Assert.IsFalse(ScanOcclusionAboveTarget(LBtn.Handle, nil, LScan));
       Assert.AreEqual(Ord(osoTargetNotSeen), Ord(LScan.Outcome));
-
-      ShowWindow(LTarget.Handle, SW_HIDE);
-      Application.ProcessMessages;
+      ShowWindow(LTarget.Handle, SW_HIDE); Application.ProcessMessages;
       Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
       Assert.AreEqual(Ord(osoTargetNotSeen), Ord(LScan.Outcome));
-
-      ShowWindow(LTarget.Handle, SW_SHOW);
-      ShowWindow(LTarget.Handle, SW_MINIMIZE);
+      ShowWindow(LTarget.Handle, SW_SHOW); ShowWindow(LTarget.Handle, SW_MINIMIZE);
       Application.ProcessMessages;
       Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
       Assert.AreEqual(Ord(osoTargetNotSeen), Ord(LScan.Outcome));
@@ -1828,113 +1801,163 @@ begin
       Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored when outer op ends');
 
       // R3-03: Re-entrancy inside OnOperationBegin/OnOperationEnd and exception recovery
-      var LReentBeginResult: Boolean := True;
-      var LReentEndResult: Boolean := True;
-      LCtrl.DenyOpBegin := False;
-      LCtrl.OnBeginHook :=
-        function(AId: string): Boolean
-        begin
-          if AId = 'op-r3-begin' then
-            LReentBeginResult := LBar.BeginOperationHide('op-reent-begin');
-          Result := True;
-        end;
-      LCtrl.OnEndHook :=
-        procedure(AId: string)
-        begin
-          if AId = 'op-r3-begin' then
-            LReentEndResult := LBar.BeginOperationHide('op-reent-end');
-        end;
+      var LReentBeginResult := True; var LReentEndResult := True; LCtrl.DenyOpBegin := False;
+      LCtrl.OnBeginHook := function(AId: string): Boolean
+        begin if AId = 'op-r3-begin' then LReentBeginResult := LBar.BeginOperationHide('op-reent-begin'); Result := True; end;
+      LCtrl.OnEndHook := procedure(AId: string)
+        begin if AId = 'op-r3-begin' then LReentEndResult := LBar.BeginOperationHide('op-reent-end'); end;
       Assert.IsTrue(LBar.BeginOperationHide('op-r3-begin'));
-      Assert.IsFalse(LReentBeginResult, 're-entrant Begin inside OnOperationBegin must return False');
-      Assert.IsTrue(LBar.OperationHidden);
-      Assert.AreEqual('op-r3-begin', LBar.ActiveOperationId);
-      Assert.IsFalse(IsWindowVisible(LBar.Handle));
+      Assert.IsFalse(LReentBeginResult); Assert.IsTrue(LBar.OperationHidden);
+      Assert.AreEqual('op-r3-begin', LBar.ActiveOperationId); Assert.IsFalse(IsWindowVisible(LBar.Handle));
       LBar.EndOperationRestore('op-r3-begin');
-      Assert.IsFalse(LReentEndResult, 're-entrant Begin inside OnOperationEnd must return False');
-      Assert.IsFalse(LBar.OperationHidden);
-      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored after OnOperationEnd');
+      Assert.IsFalse(LReentEndResult); Assert.IsFalse(LBar.OperationHidden); Assert.IsTrue(IsWindowVisible(LBar.Handle));
+      var LExcCaught := False; LCtrl.OnEndHook := nil;
+      LCtrl.OnBeginHook := function(AId: string): Boolean begin raise Exception.Create('r3-03-boom'); end;
+      try LBar.BeginOperationHide('op-r3-exc'); except on E: Exception do LExcCaught := E.Message = 'r3-03-boom'; end;
+      Assert.IsTrue(LExcCaught); Assert.IsFalse(LBar.OperationHidden); Assert.AreEqual('', LBar.ActiveOperationId);
+      Assert.IsTrue(IsWindowVisible(LBar.Handle)); LCtrl.OnBeginHook := nil;
+      Assert.IsTrue(LBar.BeginOperationHide('op-after-exc')); LBar.EndOperationRestore('op-after-exc');
+      Assert.IsTrue(IsWindowVisible(LBar.Handle));
 
-      var LExcCaught: Boolean := False;
-      LCtrl.OnEndHook := nil;
-      LCtrl.OnBeginHook :=
-        function(AId: string): Boolean
-        begin
-          raise Exception.Create('r3-03-boom');
-        end;
-      try
-        LBar.BeginOperationHide('op-r3-exc');
-      except
-        on E: Exception do
-          LExcCaught := E.Message = 'r3-03-boom';
-      end;
-      Assert.IsTrue(LExcCaught, 'OnOperationBegin exception must propagate');
-      Assert.IsFalse(LBar.OperationHidden, 'exception must reset hidden flag');
-      Assert.AreEqual('', LBar.ActiveOperationId, 'exception must clear active op id');
-      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'exception must restore bar');
-      LCtrl.OnBeginHook := nil;
-      Assert.IsTrue(LBar.BeginOperationHide('op-after-exc'), 'subsequent op must succeed after exception');
-      LBar.EndOperationRestore('op-after-exc');
-      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored after subsequent op');
-
-      // R4-06: Bound lease Verify must fail closed with wbvNeedsRebind when Win32 GW_OWNER changes
+      // R4-06 & R5-04: Bound lease owner change and pre-bind 0->non-0 transition
       var LOwnerId: TWindowTripleIdentity := Default(TWindowTripleIdentity);
-      var LOwnerLease: IBoundWindowLease := nil;
-      var LOwnerErr: string := '';
-      var LOwnerVerdict: TWindowBindVerdict := wbvOk;
-      var LOwnerPid: DWORD := 0;
-      var LOwnerBuf: array[0..255] of WideChar;
-      var LOwnerClsLen: UINT;
+      var LOwnerLease: IBoundWindowLease := nil; var LOwnerErr := ''; var LOwnerVerdict := wbvOk;
+      var LOwnerPid: DWORD := 0; var LOwnerBuf: array[0..255] of WideChar;
       LOwnerId.FrameRoot.Hwnd := LTarget.Handle;
-      LOwnerId.FrameRoot.Tid := GetWindowThreadProcessId(LTarget.Handle, @LOwnerPid);
-      LOwnerId.FrameRoot.Pid := LOwnerPid;
+      LOwnerId.FrameRoot.Tid := GetWindowThreadProcessId(LTarget.Handle, @LOwnerPid); LOwnerId.FrameRoot.Pid := LOwnerPid;
       LOwnerBuf[0] := #0;
-      LOwnerClsLen := RealGetWindowClassW(LTarget.Handle, @LOwnerBuf[0], Length(LOwnerBuf));
-      if LOwnerClsLen > 0 then
-        SetString(LOwnerId.FrameRoot.RealClass, PWideChar(@LOwnerBuf[0]), LOwnerClsLen);
-      LOwnerId.Geometry := LOwnerId.FrameRoot;
-      LOwnerId.Content := LOwnerId.FrameRoot;
+      var LOwnerClsLen: UINT := RealGetWindowClassW(LTarget.Handle, @LOwnerBuf[0], Length(LOwnerBuf));
+      if LOwnerClsLen > 0 then SetString(LOwnerId.FrameRoot.RealClass, PWideChar(@LOwnerBuf[0]), LOwnerClsLen);
+      LOwnerId.Geometry := LOwnerId.FrameRoot; LOwnerId.Content := LOwnerId.FrameRoot;
       LOwnerId.FrameRootOwnerHwnd := GetWindow(LTarget.Handle, GW_OWNER);
       Assert.AreEqual(Ord(wbvOk), Ord(BindWindowLease(LOwnerId, LOwnerLease, LOwnerErr)), LOwnerErr);
       Assert.IsTrue(LOwnerLease.Verify(LOwnerVerdict, LOwnerErr), LOwnerErr);
       try
         SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, LONG_PTR(LUnfocused.Handle));
-        Assert.AreEqual(UInt64(LUnfocused.Handle), UInt64(GetWindow(LTarget.Handle, GW_OWNER)),
-          'GWL_HWNDPARENT must update GW_OWNER for real Win32 test');
-        Assert.IsFalse(LOwnerLease.Verify(LOwnerVerdict, LOwnerErr), 'owner change must invalidate lease');
-        Assert.AreEqual(Ord(wbvNeedsRebind), Ord(LOwnerVerdict));
-        Assert.AreEqual('OWNER_CHANGED', LOwnerErr);
-      finally
-        SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, LONG_PTR(LOwnerId.FrameRootOwnerHwnd));
-        LOwnerLease := nil;
-      end;
-
-      // R5-04: Pre-bind owner transition 0 -> non-0 on real Win32 candidate must be rejected with OWNER_MISMATCH
+        Assert.AreEqual(UInt64(LUnfocused.Handle), UInt64(GetWindow(LTarget.Handle, GW_OWNER)));
+        Assert.IsFalse(LOwnerLease.Verify(LOwnerVerdict, LOwnerErr));
+        Assert.AreEqual(Ord(wbvNeedsRebind), Ord(LOwnerVerdict)); Assert.AreEqual('OWNER_CHANGED', LOwnerErr);
+      finally SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, LONG_PTR(LOwnerId.FrameRootOwnerHwnd)); LOwnerLease := nil; end;
       SetWindowPos(LTarget.Handle, HWND_TOPMOST, LTarget.Left, LTarget.Top, LTarget.Width, LTarget.Height, SWP_SHOWWINDOW);
       Application.ProcessMessages;
       var LPreOwnerId: TWindowTripleIdentity := Default(TWindowTripleIdentity);
-      var LPreOwnerV: TWindowBindVerdict := wbvNotFound;
-      var LPreOwnerLease: IBoundWindowLease := nil;
-      var LPreOwnerErr: string := '';
+      var LPreOwnerV := wbvNotFound; var LPreOwnerLease: IBoundWindowLease := nil; var LPreOwnerErr := '';
       var LTargetCenter := Point(LTarget.Left + LTarget.Width div 2, LTarget.Top + LTarget.Height div 2);
-      Assert.IsTrue(ResolveWindowAtPoint(LTargetCenter, False, 1, LPreOwnerId, LPreOwnerV), 'ResolveWindowAtPoint target');
+      Assert.IsTrue(ResolveWindowAtPoint(LTargetCenter, False, 1, LPreOwnerId, LPreOwnerV));
       Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LPreOwnerId.FrameRoot.Hwnd));
-      Assert.IsTrue(LPreOwnerId.HasOwnerSnapshot, 'HasOwnerSnapshot must be captured');
-      Assert.AreEqual(UInt64(0), UInt64(LPreOwnerId.FrameRootOwnerHwnd));
+      Assert.IsTrue(LPreOwnerId.HasOwnerSnapshot); Assert.AreEqual(UInt64(0), UInt64(LPreOwnerId.FrameRootOwnerHwnd));
       try
         SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, LONG_PTR(LUnfocused.Handle));
         Assert.AreEqual(Ord(wbvInvalidWindow), Ord(BindWindowLease(LPreOwnerId, LPreOwnerLease, LPreOwnerErr)));
-        Assert.AreEqual('OWNER_MISMATCH', LPreOwnerErr);
-        Assert.IsNull(LPreOwnerLease);
+        Assert.AreEqual('OWNER_MISMATCH', LPreOwnerErr); Assert.IsNull(LPreOwnerLease);
+      finally SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, 0); SetWindowPos(LTarget.Handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE); end;
+
+      // R8-02 (VM real child panels) & R8-05 (VM live foreground + injected FOcclusionProvider)
+      LBar.StopSession;
+      var LR8Dir, LR8Msg: string;
+      var LR8Store := NewTestStore(LR8Dir);
+      var LPanelA := TPanel.Create(LTarget); var LPanelB := TPanel.Create(LTarget);
+      var LR8SinkIntf: IWin32InputSink := TWp7fFakeInputSink.Create; var LR8Sink := LR8SinkIntf as TWp7fFakeInputSink;
+      LR8Sink.Bounds := Rect(0, 0, 3840, 2160);
+      var LR8FocusBackIntf: IWin32FocusBackend := TWp7fFakeFocusBackend.Create;
+      (LR8FocusBackIntf as TWp7fFakeFocusBackend).State.IsValidWindow := True;
+      (LR8FocusBackIntf as TWp7fFakeFocusBackend).State.IsForegroundOrChild := True;
+      var LR8Focus := TWin32FocusGuard.Create(LR8FocusBackIntf);
+      var LR8Driver := TWin32InputDriver.Create(LR8SinkIntf, LR8Focus, nil, nil);
+      var LR8DevIntf: IDesktopInputDevice := TWin32DesktopInputDevice.Create(LR8Driver, False);
+      var LR8Dev := LR8DevIntf as TWin32DesktopInputDevice;
+      var LR8Engine := TGuiActionEngine.Create(LR8Store, LR8DevIntf);
+      try
+        LPanelA.Parent := LTarget; LPanelA.SetBounds(10, 60, 140, 120);
+        LPanelB.Parent := LTarget; LPanelB.SetBounds(180, 60, 140, 120);
+        LTarget.Show; SetWindowPos(LTarget.Handle, HWND_TOPMOST, 120, 120, 420, 300, SWP_SHOWWINDOW);
+        SetForegroundWindow(LTarget.Handle); Application.ProcessMessages; Sleep(50);
+        var LR8Exe := ExtractFileName(ParamStr(0));
+        var LR8Json := MakeWp7fProfileJson('prof.wp7f.r8', 1,
+          '[' + MakeWp7fControl('c-r', 'read', 'uia', True, 10, 10, 80, 40, 'human_confirm') + ',' +
+          MakeWp7fControl('c-hc', 'commit', 'uia', True, 10, 10, 80, 40, 'human_confirm') + ',' +
+          MakeWp7fControl('c-del', 'destructive', 'uia', True, 10, 10, 80, 40, 'human_confirm') + ']',
+          1, 'client_physical_px');
+        var LR8Obj := TJSONObject.ParseJSONValue(LR8Json) as TJSONObject;
+        try
+          LR8Obj.RemovePair('process_exe_name').Free; LR8Obj.AddPair('process_exe_name', LR8Exe);
+          LR8Obj.RemovePair('window_class').Free; LR8Obj.AddPair('window_class', LOwnerId.FrameRoot.RealClass);
+          LR8Obj.RemovePair('expected_w').Free; LR8Obj.AddPair('expected_w', TJSONNumber.Create(0));
+          LR8Obj.RemovePair('expected_h').Free; LR8Obj.AddPair('expected_h', TJSONNumber.Create(0));
+          LR8Obj.RemovePair('dpi_scale_pct').Free; LR8Obj.AddPair('dpi_scale_pct', TJSONNumber.Create(0));
+          LR8Json := LR8Obj.ToJSON;
+        finally LR8Obj.Free; end;
+        Assert.AreEqual(Ord(gvOk), Ord(LR8Store.InstallPack(BuildWp7fPack(LR8Json, 1, 1), LR8Msg)), LR8Msg);
+        var LPId: TWindowTripleIdentity := Default(TWindowTripleIdentity);
+        var LPidA: DWORD; var LBufR8: array[0..255] of WideChar;
+        LPId.FrameRoot := LOwnerId.FrameRoot; LPId.Content := LOwnerId.FrameRoot; LPId.ProcessExeName := LR8Exe;
+        LPId.Geometry.Hwnd := LPanelA.Handle; LPId.Geometry.Tid := GetWindowThreadProcessId(LPanelA.Handle, @LPidA); LPId.Geometry.Pid := LPidA;
+        LBufR8[0] := #0; var LLnA := RealGetWindowClassW(LPanelA.Handle, @LBufR8[0], Length(LBufR8));
+        if LLnA > 0 then SetString(LPId.Geometry.RealClass, PWideChar(@LBufR8[0]), LLnA);
+        var LR8Lease: IBoundWindowLease := nil; var LR8Err := '';
+        Assert.AreEqual(Ord(wbvOk), Ord(BindWindowLease(LPId, LR8Lease, LR8Err)), LR8Err);
+        var LOutA, LCliA, LVisA, LOutB, LCliB, LVisB: TRect;
+        Assert.IsTrue(CaptureWindowGeometry(LPanelA.Handle, LTarget.Handle, LOutA, LCliA, LVisA, LR8Err), LR8Err);
+        Assert.IsTrue(CaptureWindowGeometry(LPanelB.Handle, LTarget.Handle, LOutB, LCliB, LVisB, LR8Err), LR8Err);
+        Assert.IsTrue(LCliA <> LCliB, 'sibling panels must have distinct client rects');
+        var LR8Loc := TFakeLocator.Create(glkUia);
+        LR8Loc.Point := Point(LCliA.Left + 40, LCliA.Top + 30); LR8Loc.Rect := Rect(LCliA.Left + 10, LCliA.Top + 10, LCliA.Left + 90, LCliA.Top + 50);
+        LR8Engine.RegisterLocator(glkUia, LR8Loc); LR8Engine.SetBoundWindowLease(LR8Lease);
+        LR8Engine.SetLiveWindowGateEnabled(False);
+        LR8Engine.SetConfirmCallback(function(const AR: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean begin Result := True; end);
+        LR8Engine.SetDestructiveConfirmCallback(function(const AR: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean begin Result := True; end);
+        LR8Engine.SetPostVerifyHook(function(const AB: TGuiProfileBundle; const AC: TGuiControlSpec; const AE: TGuiEnvFingerprint; const APt: TPoint; out AM: string): TGuiGateVerdict begin AM := 'ok'; Result := gvOk; end);
+        LR8Engine.SetEnvProvider(function(const AB: TGuiProfileBundle; out AE: TGuiEnvFingerprint; out AM: string): TGuiGateVerdict
+          begin
+            AE := Default(TGuiEnvFingerprint); AE.WindowHandle := LTarget.Handle; AE.FrameRootHwnd := LTarget.Handle; AE.ForegroundHwnd := LTarget.Handle;
+            AE.GeometryHwnd := 0; AE.WindowRect := LOutB; AE.OuterWindowRectPx := LOutB; AE.ClientScreenRectPx := LCliB; AE.VisibleFrameRectPx := LVisB;
+            AE.ProcessExeName := LR8Exe; AE.WindowClass := LOwnerId.FrameRoot.RealClass; AM := ''; Result := gvOk;
+          end);
+        var LR8Res := LR8Engine.CommitClick(MakeReq('r8-02-vm-c', 'prof.wp7f.r8', 'c-hc'));
+        Assert.AreEqual(Ord(gvWindowNotFound), Ord(LR8Res.Verdict)); Assert.AreEqual(0, LR8Sink.MouseDownCount);
+        var LR8Bind := TEhaiContextBinding.CreateVersioned('desktop', 'r8-02-vm-d', 'prof.wp7f.r8', 'c-del', LR8Exe, 'desktop.w4b', 'gui_scope_v2:x', 1);
+        var LR8Human := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LR8Bind, 0, esHuman).WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+        LR8Res := LR8Engine.ExecuteDestructive(MakeReq('r8-02-vm-d', 'prof.wp7f.r8', 'c-del'), LR8Human);
+        Assert.AreEqual(Ord(gvWindowNotFound), Ord(LR8Res.Verdict)); Assert.AreEqual(0, LR8Sink.MouseDownCount);
+        var LR8Frame: TIcsPreviewEnvFrame; var LR8Warn := False;
+        Assert.IsFalse(LR8Engine.ProbeAndHoverStep(MakeReq('r8-02-vm-h', 'prof.wp7f.r8', 'c-r'), LR8Frame, LR8Res, LR8Warn));
+        Assert.AreEqual(Ord(gvWindowNotFound), Ord(LR8Res.Verdict));
+
+        // Overlapping sibling panel B over panel A rejects real OS cursor hit via BindGeometryWindow
+        LPanelB.SetBounds(10, 60, 140, 120); LPanelB.BringToFront; Application.ProcessMessages;
+        Assert.IsTrue(SetCursorPos(LR8Loc.Point.X, LR8Loc.Point.Y)); Sleep(40);
+        var LR8State: TGuiDispatchState;
+        LR8Dev.BindTargetWindow(LTarget.Handle); LR8Dev.BindGeometryWindow(LPanelA.Handle);
+        Assert.AreEqual(Ord(gvUserInterrupted), Ord(LR8Dev.MoveAndLeftClickEx(LR8Loc.Point, 0, nil, LTarget.Handle, LCliA, LR8Loc.Rect, LR8State)));
+        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LR8State)); Assert.AreEqual(0, LR8Sink.MouseDownCount);
+
+        // R8-05: Injected clear FOcclusionProvider with FLiveWindowGate=True still catches foreground switch
+        LPanelB.SetBounds(180, 60, 140, 120);
+        LOccluder.SetBounds(580, 120, 260, 180); LOccluder.Show;
+        SetWindowPos(LTarget.Handle, HWND_NOTOPMOST, 120, 120, 420, 300, SWP_SHOWWINDOW);
+        SetForegroundWindow(LTarget.Handle); Application.ProcessMessages; Sleep(50);
+        Assert.IsTrue(SetCursorPos(LR8Loc.Point.X, LR8Loc.Point.Y)); Sleep(40);
+        LR8Engine.SetEnvProvider(nil); LR8Engine.SetLiveWindowGateEnabled(True);
+        var LOccCall := 0;
+        LR8Engine.SetOcclusionProvider(function(const AB: TGuiProfileBundle; const AE: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
+          begin Inc(LOccCall); if LOccCall = 2 then begin SetForegroundWindow(LOccluder.Handle); Application.ProcessMessages; Sleep(30); end; Result := nil; end);
+        LR8Res := LR8Engine.CommitClick(MakeReq('r8-05-vm', 'prof.wp7f.r8', 'c-hc'));
+        LR8Engine.SetOcclusionProvider(nil);
+        Assert.AreEqual(Ord(gvUserInterrupted), Ord(LR8Res.Verdict));
+        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LR8Res.DispatchState));
+        Assert.AreEqual(0, LR8Sink.MouseDownCount);
+        Assert.AreEqual(UInt64(LOccluder.Handle), UInt64(GetForegroundWindow));
+        LOccluder.Hide;
       finally
-        SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, 0);
-        SetWindowPos(LTarget.Handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE);
+        LR8Engine.Free; LR8DevIntf := nil; LR8Driver.Free; LR8Focus.Free;
+        LPanelB.Free; LPanelA.Free; LR8Store.Free;
+        if TDirectory.Exists(LR8Dir) then TDirectory.Delete(LR8Dir, True);
       end;
 
-      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok',
+      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok',
         [CurrentProcessSessionId, CN, PercentileMs(LSamplesOcc, 0.50),
          PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99),
          Cardinal(LSetHr), Cardinal(LGetHr), LCloaked, LClipSeqOk]));
-      LBar.StopSession;
     finally
       LBar.Free;
       LDev.Free;

@@ -175,9 +175,20 @@ type
     function GetKind: TGuiLocatorKind; override;
   end;
 
+type
+  TUiaElementSample = record
+    ElementHr, TypeHr, RectHr: HRESULT;
+    ControlType: Integer;
+    Bounds: TRect;
+    HasElement: Boolean;
+  end;
+
 function UiaControlTypeFromName(const AName: string): Integer;
 function NormalizeOcrText(const AText: string): string;
 function CropPixelBuffer(const ASrc: TPixelBuffer; const ARect: TRect): TPixelBuffer;
+function CollectUiaCandidateRects(ACountHr: HRESULT; ACount, ATypeId: Integer;
+  const AProbe: TFunc<Integer, TUiaElementSample>;
+  out ARects: TArray<TRect>; out AMessage: string): Boolean;
 function EvaluateUiaCandidateRects(const ACandidates: TArray<TRect>;
   const AExpectedScreenRect: TRect; AHasExpectedRect: Boolean;
   out ASelectedRect: TRect): TGuiGateVerdict;
@@ -197,6 +208,52 @@ begin
     Result := AEnv.ClientScreenRectPx.TopLeft
   else
     Result := AEnv.WindowRect.TopLeft;
+end;
+
+function CollectUiaCandidateRects(ACountHr: HRESULT; ACount, ATypeId: Integer;
+  const AProbe: TFunc<Integer, TUiaElementSample>;
+  out ARects: TArray<TRect>; out AMessage: string): Boolean;
+var
+  I: Integer;
+  LSample: TUiaElementSample;
+begin
+  ARects := nil;
+  AMessage := '';
+  if (ACountHr <> S_OK) or (ACount < 0) or (not Assigned(AProbe)) then
+  begin
+    AMessage := 'uia element enumeration incomplete';
+    Exit(False);
+  end;
+  for I := 0 to ACount - 1 do
+  begin
+    LSample := AProbe(I);
+    if (LSample.ElementHr <> S_OK) or (not LSample.HasElement) then
+    begin
+      ARects := nil;
+      AMessage := 'uia element enumeration incomplete';
+      Exit(False);
+    end;
+    if ATypeId <> 0 then
+    begin
+      if LSample.TypeHr <> S_OK then
+      begin
+        ARects := nil;
+        AMessage := 'uia control type query failed';
+        Exit(False);
+      end;
+      if LSample.ControlType <> ATypeId then
+        Continue;
+    end;
+    if LSample.RectHr <> S_OK then
+    begin
+      ARects := nil;
+      AMessage := 'uia bounding rectangle query failed';
+      Exit(False);
+    end;
+    SetLength(ARects, Length(ARects) + 1);
+    ARects[High(ARects)] := LSample.Bounds;
+  end;
+  Result := True;
 end;
 
 function EvaluateUiaCandidateRects(const ACandidates: TArray<TRect>;
@@ -506,6 +563,8 @@ begin
   end;
   LW := ASnapshot.Width;
   LH := ASnapshot.Height;
+  // Contract: ExpectedRectRel for color_multi specifies the expected sampling-bbox geometry
+  // checked against FSampleBounds within +-LayoutTolerancePx; ARect remains 1x1 anchor evidence.
   if AControl.ExpectedRectRel.IsSet then
   begin
     LOrig := EnvCoordOrigin(AProfile, AEnv);
@@ -730,7 +789,7 @@ var
   LCombined: IUIAutomationCondition;
   LFoundArr: IUIAutomationElementArray;
   LFound: IUIAutomationElement;
-  LCount, LIdx: SYSINT;
+  LCount: SYSINT;
   LRects: TArray<TRect>;
   LTypeId: Integer;
   LRect: tagRECT;
@@ -756,8 +815,8 @@ begin
       AMessage := 'uia target window handle missing';
       Exit;
     end;
-    LAutomation.ElementFromHandle(Pointer(AEnv.WindowHandle), LRoot);
-    if LRoot = nil then
+    if (LAutomation.ElementFromHandle(Pointer(AEnv.WindowHandle), LRoot) <> S_OK) or
+       (LRoot = nil) then
     begin
       AMessage := 'UIA target window element unavailable';
       Exit;
@@ -808,30 +867,34 @@ begin
       end;
     end;
     LFoundArr := nil;
-    LRoot.FindAll(TreeScope_Subtree, LCombined, LFoundArr);
-    if LFoundArr = nil then
+    if (LRoot.FindAll(TreeScope_Subtree, LCombined, LFoundArr) <> S_OK) or
+       (LFoundArr = nil) then
     begin
       AMessage := 'uia element not found';
       Exit;
     end;
     LCount := 0;
-    LFoundArr.Get_Length(LCount);
-    LRects := nil;
-    for LIdx := 0 to LCount - 1 do
-    begin
-      LFound := nil;
-      if (LFoundArr.GetElement(LIdx, LFound) <> S_OK) or (LFound = nil) then
-        Continue;
-      if LTypeId <> 0 then
+    if not CollectUiaCandidateRects(LFoundArr.Get_Length(LCount), LCount, LTypeId,
+      function(AIdx: Integer): TUiaElementSample
       begin
-        LFound.get_CurrentControlType(LControlType);
-        if LControlType <> LTypeId then
-          Continue;
-      end;
-      LFound.get_CurrentBoundingRectangle(LRect);
-      SetLength(LRects, Length(LRects) + 1);
-      LRects[High(LRects)] := Rect(LRect.left, LRect.top, LRect.right, LRect.bottom);
-    end;
+        Result := Default(TUiaElementSample);
+        LFound := nil;
+        Result.ElementHr := LFoundArr.GetElement(AIdx, LFound);
+        Result.HasElement := LFound <> nil;
+        if (Result.ElementHr <> S_OK) or (not Result.HasElement) then
+          Exit;
+        if LTypeId <> 0 then
+        begin
+          Result.TypeHr := LFound.get_CurrentControlType(LControlType);
+          Result.ControlType := LControlType;
+          if (Result.TypeHr <> S_OK) or (LControlType <> LTypeId) then
+            Exit;
+        end;
+        Result.RectHr := LFound.get_CurrentBoundingRectangle(LRect);
+        if Result.RectHr = S_OK then
+          Result.Bounds := Rect(LRect.left, LRect.top, LRect.right, LRect.bottom);
+      end, LRects, AMessage) then
+      Exit(gvAnchorMismatch);
     LOrig := EnvCoordOrigin(AProfile, AEnv);
     LExpectedScreen := Rect(
       LOrig.X + AControl.ExpectedRectRel.X - AControl.LayoutTolerancePx,

@@ -309,10 +309,10 @@ begin
       raise EClipboardError.Create('Cannot open clipboard for SetContent');
   end;
   try
-    FModified := True;
-    FRestored := False;
     if not DoEmptyClipboard then
       raise EClipboardError.Create('EmptyClipboard failed for SetContent');
+    FModified := True;
+    FRestored := False;
     var CharSize := (Length(Text) + 1) * SizeOf(Char);
     var hMem := DoAllocGlobal(CharSize);
     if hMem = 0 then
@@ -342,10 +342,10 @@ begin
   if not TryOpenClipboard then
     raise EClipboardError.Create('Cannot open clipboard for SetContentBytes');
   try
-    FModified := True;
-    FRestored := False;
     if not DoEmptyClipboard then
       raise EClipboardError.Create('EmptyClipboard failed for SetContentBytes');
+    FModified := True;
+    FRestored := False;
     var DataLen := Length(Data);
     var hMem := DoAllocGlobal(DataLen);
     if hMem = 0 then
