@@ -14,6 +14,7 @@
     "Features/DeepBase.Platform.Win32.Focus.pas",
     "Features/DeepBase.Platform.Win32.Ime.pas",
     "Features/DeepBase.Platform.Win32.Input.pas",
+    "Features/DeepBase.Platform.Win32.WindowFinder.pas",
     "Features/DeepBase.FS.FastScanner.pas",
     "Features/DeepBase.Everything.Ipc.pas",
     "Core/DeepBase.FS.Glob.pas",
@@ -173,6 +174,7 @@
         "Features/DeepBase.Platform.Win32.Focus.pas",
         "Features/DeepBase.Platform.Win32.Ime.pas",
         "Features/DeepBase.Platform.Win32.Input.pas",
+        "Features/DeepBase.Platform.Win32.WindowFinder.pas",
         "Features/DeepBase.FS.FastScanner.pas",
         "Features/DeepBase.Everything.Ipc.pas"
       ],
@@ -181,6 +183,7 @@
         "Features/DeepBase.Platform.Win32.Focus.pas",
         "Features/DeepBase.Platform.Win32.Ime.pas",
         "Features/DeepBase.Platform.Win32.Input.pas",
+        "Features/DeepBase.Platform.Win32.WindowFinder.pas",
         "Features/DeepBase.FS.FastScanner.pas",
         "Features/DeepBase.Everything.Ipc.pas"
       ],

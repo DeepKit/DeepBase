@@ -58,6 +58,7 @@ contains
   DeepBase.Platform.Win32.Focus in 'Features\DeepBase.Platform.Win32.Focus.pas',
   DeepBase.Platform.Win32.Ime in 'Features\DeepBase.Platform.Win32.Ime.pas',
   DeepBase.Platform.Win32.Input in 'Features\DeepBase.Platform.Win32.Input.pas',
+  DeepBase.Platform.Win32.WindowFinder in 'Features\DeepBase.Platform.Win32.WindowFinder.pas',
   DeepBase.FS.FastScanner in 'Features\DeepBase.FS.FastScanner.pas',
   DeepBase.Everything.Ipc in 'Features\DeepBase.Everything.Ipc.pas',
   DeepBase.WindowMonitor in 'Features\DeepBase.WindowMonitor.pas',

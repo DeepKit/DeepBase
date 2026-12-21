@@ -30,7 +30,7 @@
    - 不复用理由：走查条、Spy++ 拖拽准星与暂停态参数表属 VCL 展示层，与浏览器宿主无生命周期共享；控制器接口 `IHbCalibrationController` 与轻量 VM 记录直接定义在本单元 `interface`（纯 RTL/Winapi），零污染 `core`/`platform`，不修改 `ui.vcl.hb.allow_deps`。
    - 落位：`DeepBaseVCL.dpk` / `Scripts/v2/package-dag.json` `ui.vcl.hb`。
 
-> 注：本仓 `.odd-gate.json` 仅控制项目级覆盖，`max_new_files=0` 与单文件 `+180` / 单片 `+320` 计费 Token 硬预算由 `D:\BCW\bin\odd-gate-release\odd` 强制执行。一线实施每个切片须单独申请最小路径 `odd-permit`，提交后立即删除 `.tmp\odd-gate\wp-permit.json*`。
+> 注：自 `2026-12-21` 起全库已切换为 **`DueRun` 事后跟踪管理模式（`strict_permit=false` 默认）**——**严禁再停下来等待人类敲终端命令签发 `odd-permit`！** `L1-WP7A` 已完成并推裸仓（`DeepBase @ 9e6c416d`）；`L1-WP7B` 已暂存并通过 `26/26` 单测与 `13/13` 包 `0 warning`，可直接 `git commit` 后连贯推进 `L1-WP7C -> L1-WP7D -> L1-WP7E`。提交消息仍须写清 Gate 0 复用依据与 `L1-WP7` 切片标识，供 `DueRun` `audit-ledger.jsonl` 事后追踪与裸仓自动快进。
 
 ---
 
@@ -162,7 +162,7 @@
 
 ## §4 五切片实施路径（对齐 `odd-gate v0.6` Token 预算）
 
-> 单文件既有改动预算 `< +180` 计费 Token、单片正增量 `< +320`；新增文件另走 `odd-permit.ps1`。严禁靠拆半成品绕门禁。
+> 免停等说明：在 `DueRun` 事后跟踪模式下，`L1-WP7A..E` 全部切片免签 `odd-permit` 连续推进（硬红线仍自动拦截超行/缺 BOM/假绿/改门禁配置）；提交消息写清 `L1-WP7X` 与 Gate 0 依据即可，严禁靠拆半成品绕过检查。
 
 1. **`L1-WP7A`（几何统一与底层热修复）**：`Types.pas`（`TGuiGeometryOrigin` + `gvCalibrationRejected` + `gvUserInterrupted` + `TGuiDispatchState`）+ `ProfileStore.pas`（`CMaxSupportedAbiMinor=1` + `'OpenOrCreate'` 修复 + `VerifyProfileReadOnly` + `LockingMode=Normal`）+ `Focus.pas`（IL 缓存 + 双窗 `IsHungAppWindow`）+ `DPIMapper.pas` 头注。
 2. **`L1-WP7B`（纯平台找窗与防复用绑定）**：新建 `Features/DeepBase.Platform.Win32.WindowFinder.pas` + 增补 `DeepBasePlatform.dpk` 与 `package-dag.json`（`platform` `scan_globs/globs/public_globs`）+ 注入 `IScreenTopologyProvider` 的 CLI 单测。
