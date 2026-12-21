@@ -766,6 +766,7 @@ var
   LSnap: TWin32ImeSnapshot;
   LSent: Cardinal;
   LLastErr: Cardinal;
+  LTarget: HWND;
 {$ENDIF}
 begin
   FLastError := '';
@@ -775,13 +776,22 @@ begin
   if AText = '' then
     Exit(wioOk);
   {$IFDEF MSWINDOWS}
+  LTarget := FTargetHwnd;
   if not BuildUnicodeKeyInputs(AText, LInputs, FLastError) then
     Exit(wioDispatchFailed);
   LSnap := Default(TWin32ImeSnapshot);
-  if (FTargetHwnd <> 0) and
-     (not FImeGuard.TrySuspendForDirectInput(FTargetHwnd, True, LSnap, FLastError)) then
+  if (LTarget <> 0) and
+     (not FImeGuard.TrySuspendForDirectInput(LTarget, True, LSnap, FLastError)) then
     Exit(wioImeComposing);
   try
+    if FTargetHwnd <> LTarget then
+    begin
+      FLastError := 'TARGET_CHANGED_DURING_PREP';
+      Exit(wioAborted);
+    end;
+    Result := CheckTargetReadyForKeyInput(FLastError);
+    if Result <> wioOk then
+      Exit;
     if not FSink.DispatchInputs(LInputs, LSent, LLastErr) then
     begin
       FLastError := Format('SENDINPUT_UNICODE_FAILED sent=%d err=%d', [LSent, LLastErr]);
@@ -805,6 +815,7 @@ function TWin32InputDriver.SendShortcut(const AVkModifiers: TArray<Word>;
 {$IFDEF MSWINDOWS}
 var
   LSnap: TWin32ImeSnapshot;
+  LTarget: HWND;
 {$ENDIF}
 begin
   FLastError := '';
@@ -812,10 +823,19 @@ begin
   if Result <> wioOk then
     Exit;
   {$IFDEF MSWINDOWS}
+  LTarget := FTargetHwnd;
   LSnap := Default(TWin32ImeSnapshot);
-  if FTargetHwnd <> 0 then
-    FImeGuard.TrySuspendForDirectInput(FTargetHwnd, False, LSnap, FLastError);
+  if LTarget <> 0 then
+    FImeGuard.TrySuspendForDirectInput(LTarget, False, LSnap, FLastError);
   try
+    if FTargetHwnd <> LTarget then
+    begin
+      FLastError := 'TARGET_CHANGED_DURING_PREP';
+      Exit(wioAborted);
+    end;
+    Result := CheckTargetReadyForKeyInput(FLastError);
+    if Result <> wioOk then
+      Exit;
     Result := SendShortcutNoIme(AVkModifiers, AKey, FLastError);
   finally
     if LSnap.Captured then
@@ -833,6 +853,8 @@ var
   LGuard: IClipboardGuard;
   LSnap: TWin32ImeSnapshot;
   LDelayMs: Cardinal;
+  LClipboardWritten: Boolean;
+  LTarget: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
 begin
   FLastError := '';
   if (AGuard <> nil) and (not AGuard.IsSaved) then
@@ -844,6 +866,7 @@ begin
   Result := CheckTargetReadyForKeyInput(FLastError);
   if Result <> wioOk then
     Exit;
+  LTarget := FTargetHwnd;
   LGuard := AGuard;
   if LGuard = nil then
   begin
@@ -859,9 +882,19 @@ begin
   end;
 
   LSnap := Default(TWin32ImeSnapshot);
-  if FTargetHwnd <> 0 then
-    FImeGuard.TrySuspendForDirectInput(FTargetHwnd, False, LSnap, FLastError);
+  if LTarget <> 0 then
+    FImeGuard.TrySuspendForDirectInput(LTarget, False, LSnap, FLastError);
+  LClipboardWritten := False;
   try
+    if FTargetHwnd <> LTarget then
+    begin
+      FLastError := 'TARGET_CHANGED_DURING_PREP';
+      Exit(wioAborted);
+    end;
+    Result := CheckTargetReadyForKeyInput(FLastError);
+    if Result <> wioOk then
+      Exit;
+    LClipboardWritten := True;
     try
       LGuard.SetContent(AText);
     except
@@ -871,6 +904,14 @@ begin
         Exit(wioClipboardFailed);
       end;
     end;
+    if FTargetHwnd <> LTarget then
+    begin
+      FLastError := 'TARGET_CHANGED_DURING_PREP';
+      Exit(wioAborted);
+    end;
+    Result := CheckTargetReadyForKeyInput(FLastError);
+    if Result <> wioOk then
+      Exit;
     {$IFDEF MSWINDOWS}
     Result := SendShortcutNoIme(TArray<Word>.Create(VK_CONTROL), Ord('V'), FLastError);
     {$ELSE}
@@ -886,6 +927,7 @@ begin
         Sleep(LDelayMs);
     end;
   finally
+    if LClipboardWritten then
     try
       LGuard.Restore;
     except

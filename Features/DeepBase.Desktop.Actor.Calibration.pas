@@ -230,7 +230,7 @@ end;
 function ApplyCalibrationPrior(const AProfile: TGuiProfileBundle; const AControl: TGuiControlSpec;
   const ALease: TGuiCalibrationLease; ACurrentClientW, ACurrentClientH: Integer;
   out AEffectiveControl: TGuiControlSpec; out AOffX, AOffY: Integer; out AReason: string): TGuiGateVerdict;
-var LAnchorDx, LAnchorDy, LMaxX, LMaxY, I, J: Integer;
+var LAnchorDx, LAnchorDy, LMaxX, LMaxY, I, J: Integer; LFollow: Boolean;
 begin
   AEffectiveControl := DeepCopyControl(AControl); AOffX := 0; AOffY := 0; AReason := '';
   if not IsControlCalibrationEligible(AProfile, AControl, AReason) then Exit(gvCalibrationRejected);
@@ -251,21 +251,20 @@ begin
   Inc(AEffectiveControl.ExpectedRectRel.X, AOffX); Inc(AEffectiveControl.ExpectedRectRel.Y, AOffY);
   if not RectInBounds(AEffectiveControl.ExpectedRectRel, ACurrentClientW, ACurrentClientH) then
   begin AReason := 'calibrated expected rect out of bounds'; Exit(gvCalibrationRejected); end;
-  // 删除 24px 启发式平移：仅显式 follow_control 守卫项随偏移同步平移。
+  // 删除 24px 启发式平移：仅显式 follow_control 平移，全部守卫项统一做越界校验。
   for I := 0 to High(AEffectiveControl.GuardRois) do
-    if SameText(AEffectiveControl.GuardRois[I].AnchorMode, 'follow_control') then
+  begin
+    LFollow := SameText(AEffectiveControl.GuardRois[I].AnchorMode, 'follow_control');
+    if LFollow then begin Inc(AEffectiveControl.GuardRois[I].RectRel.X, AOffX); Inc(AEffectiveControl.GuardRois[I].RectRel.Y, AOffY); end;
+    if not RectInBounds(AEffectiveControl.GuardRois[I].RectRel, ACurrentClientW, ACurrentClientH) then
+    begin AReason := 'guard roi out of bounds'; Exit(gvCalibrationRejected); end;
+    for J := 0 to High(AEffectiveControl.GuardRois[I].ExcludeRects) do
     begin
-      Inc(AEffectiveControl.GuardRois[I].RectRel.X, AOffX); Inc(AEffectiveControl.GuardRois[I].RectRel.Y, AOffY);
-      if not RectInBounds(AEffectiveControl.GuardRois[I].RectRel, ACurrentClientW, ACurrentClientH) then
-      begin AReason := 'follow_control guard roi out of bounds'; Exit(gvCalibrationRejected); end;
-      for J := 0 to High(AEffectiveControl.GuardRois[I].ExcludeRects) do
-      begin
-        Inc(AEffectiveControl.GuardRois[I].ExcludeRects[J].X, AOffX);
-        Inc(AEffectiveControl.GuardRois[I].ExcludeRects[J].Y, AOffY);
-        if not RectInBounds(AEffectiveControl.GuardRois[I].ExcludeRects[J], ACurrentClientW, ACurrentClientH) then
-        begin AReason := 'follow_control guard exclude out of bounds'; Exit(gvCalibrationRejected); end;
-      end;
+      if LFollow then begin Inc(AEffectiveControl.GuardRois[I].ExcludeRects[J].X, AOffX); Inc(AEffectiveControl.GuardRois[I].ExcludeRects[J].Y, AOffY); end;
+      if not RectInBounds(AEffectiveControl.GuardRois[I].ExcludeRects[J], ACurrentClientW, ACurrentClientH) then
+      begin AReason := 'guard exclude out of bounds'; Exit(gvCalibrationRejected); end;
     end;
+  end;
   if ALease.LayoutToleranceOverridePx > 0 then
     AEffectiveControl.LayoutTolerancePx := ALease.LayoutToleranceOverridePx;
   Result := gvOk;

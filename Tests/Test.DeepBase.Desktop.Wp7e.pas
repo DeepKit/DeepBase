@@ -1,4 +1,4 @@
-unit Test.DeepBase.Desktop.Wp7e;
+﻿unit Test.DeepBase.Desktop.Wp7e;
 
 { ============================================================================
   Test.DeepBase.Desktop.Wp7e - L1-WP7E CalibrationBar & VM GUI Contract Tests
@@ -65,6 +65,9 @@ type
     OpBeginCount: Integer;
     OpEndCount: Integer;
     LastOpId: string;
+    DenyWindowBound: Boolean;
+    OnBeginHook: TFunc<string, Boolean>;
+    OnEndHook: TProc<string>;
     function GetSnapshot: THbCalibrationSnapshotVm;
     function OnWindowBound(const AIdentity: TWindowTripleIdentity): Boolean;
     function OnProbeHoverRequested(const AControlKey: string;
@@ -91,6 +94,16 @@ type
     function RequestForeground(ATargetHwnd: HWND; out AError: string): Boolean;
   end;
 
+  TWp7eBarAccess = class(THbCalibrationBarForm);
+
+  TWp7eShowReentryHandler = class
+  public
+    Bar: THbCalibrationBarForm;
+    ReentResult: Boolean;
+    Triggered: Boolean;
+    procedure HandleShow(Sender: TObject);
+  end;
+
 function TFakeCalController.GetSnapshot: THbCalibrationSnapshotVm;
 begin
   Result := Default(THbCalibrationSnapshotVm);
@@ -112,7 +125,7 @@ end;
 function TFakeCalController.OnWindowBound(const AIdentity: TWindowTripleIdentity): Boolean;
 begin
   Inc(BoundCount);
-  Result := True;
+  Result := not DenyWindowBound;
 end;
 
 function TFakeCalController.OnProbeHoverRequested(const AControlKey: string;
@@ -134,12 +147,26 @@ function TFakeCalController.OnOperationBegin(const AOperationId: string): Boolea
 begin
   Inc(OpBeginCount);
   LastOpId := AOperationId;
-  Result := True;
+  if Assigned(OnBeginHook) then
+    Result := OnBeginHook(AOperationId)
+  else
+    Result := True;
 end;
 
 procedure TFakeCalController.OnOperationEnd(const AOperationId: string);
 begin
   Inc(OpEndCount);
+  if Assigned(OnEndHook) then
+    OnEndHook(AOperationId);
+end;
+
+procedure TWp7eShowReentryHandler.HandleShow(Sender: TObject);
+begin
+  if (not Triggered) and (Bar <> nil) then
+  begin
+    Triggered := True;
+    ReentResult := Bar.BeginOperationHide('op-reent-onshow');
+  end;
 end;
 
 function TWp7eFakeInputSink.GetVirtualDesktopBounds: TRect;
@@ -521,6 +548,84 @@ begin
       Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored on matching op id');
       Assert.AreEqual(1, LCtrl.OpBeginCount);
       Assert.AreEqual(1, LCtrl.OpEndCount);
+
+      // R4-04a: Re-entrant BeginOperationHide inside synchronous OnShow during restore must fail
+      var LShowHandler := TWp7eShowReentryHandler.Create;
+      try
+        LShowHandler.Bar := LBar;
+        LShowHandler.ReentResult := True;
+        LShowHandler.Triggered := False;
+        TWp7eBarAccess(LBar).OnShow := LShowHandler.HandleShow;
+        Assert.IsTrue(LBar.BeginOperationHide('op-r4-show'));
+        LBar.EndOperationRestore('op-r4-show');
+        TWp7eBarAccess(LBar).OnShow := nil;
+        Assert.IsTrue(LShowHandler.Triggered, 'synchronous OnShow must fire during restore');
+        Assert.IsFalse(LShowHandler.ReentResult, 're-entrant Begin during synchronous OnShow must return False');
+        Assert.IsFalse(LBar.OperationHidden);
+        Assert.IsTrue(IsWindowVisible(LBar.Handle));
+      finally
+        TWp7eBarAccess(LBar).OnShow := nil;
+        LShowHandler.Free;
+      end;
+
+      // R4-04b: OnOperationEnd exception must still restore bar and release transition lock
+      var LEndExcCaught: Boolean := False;
+      LCtrl.OnEndHook :=
+        procedure(AId: string)
+        begin
+          if AId = 'op-r4-end-exc' then
+            raise Exception.Create('r4-04-end-boom');
+        end;
+      Assert.IsTrue(LBar.BeginOperationHide('op-r4-end-exc'));
+      try
+        LBar.EndOperationRestore('op-r4-end-exc');
+      except
+        on E: Exception do
+          LEndExcCaught := E.Message = 'r4-04-end-boom';
+      end;
+      LCtrl.OnEndHook := nil;
+      Assert.IsTrue(LEndExcCaught, 'OnOperationEnd exception must propagate');
+      Assert.IsFalse(LBar.OperationHidden);
+      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored despite OnOperationEnd exception');
+      Assert.IsTrue(LBar.BeginOperationHide('op-r4-after-end'));
+      LBar.EndOperationRestore('op-r4-after-end');
+
+      // R4-04c: StopSession inside OnOperationBegin returning True must flip BeginOperationHide to False
+      LCtrl.OnBeginHook :=
+        function(AId: string): Boolean
+        begin
+          LBar.StopSession;
+          Result := True;
+        end;
+      Assert.IsFalse(LBar.BeginOperationHide('op-r4-stop'), 'StopSession during begin must return False');
+      LCtrl.OnBeginHook := nil;
+      Assert.IsFalse(LBar.SessionActive);
+      Assert.IsFalse(LBar.OperationHidden);
+      Assert.AreEqual('', LBar.ActiveOperationId);
+      Assert.IsFalse(IsWindowVisible(LBar.Handle));
+      Assert.IsTrue(LBar.StartSession);
+
+      // R4-05: Controller rejecting OnWindowBound must leave UI identity unchanged
+      var LTargetCenter := Point(LTarget.Left + LTarget.Width div 2,
+        LTarget.Top + LTarget.Height div 2);
+      LCtrl.DenyWindowBound := True;
+      Assert.AreEqual(Ord(wbvNeedsRebind),
+        Ord(LBar.CompleteDragAtPoint(LTargetCenter, Point(999, 999), False, 1)));
+      Assert.IsFalse(LBar.HasBoundIdentity, 'rejected bind must not commit identity');
+      Assert.IsFalse(LBar.StatusText.Contains('已绑定'), 'rejected bind must not claim bound');
+      LCtrl.DenyWindowBound := False;
+      Assert.AreEqual(Ord(wbvOk),
+        Ord(LBar.CompleteDragAtPoint(LTargetCenter, Point(999, 999), False, 1)));
+      Assert.IsTrue(LBar.HasBoundIdentity);
+      Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LBar.BoundIdentity.FrameRoot.Hwnd));
+      LCtrl.DenyWindowBound := True;
+      Assert.AreEqual(Ord(wbvNeedsRebind),
+        Ord(LBar.CompleteDragAtPoint(LTargetCenter, Point(999, 999), False, 1)));
+      Assert.IsTrue(LBar.HasBoundIdentity);
+      Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LBar.BoundIdentity.FrameRoot.Hwnd),
+        'second rejected bind must preserve prior accepted identity');
+      Writeln('[WP7E-VM-R4] r4_04=ok r4_05=ok');
+      Flush(Output);
       LBar.StopSession;
     finally
       LBar.Free;

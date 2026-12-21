@@ -1394,6 +1394,57 @@ begin
     end;
 
     // P1-7: Direct TVisualMapLocator rejects empty expected_rect_rel for ABI 1.1 on EdgeZncc & ColorMulti
+    // R4-07 E2E: Out-of-bounds window_fixed guard ROI under shrunk client + AllowSizeOrDpiRelax returns gvCalibrationRejected,
+    // writes a revocation tombstone, and leaves the circuit breaker closed.
+    var LR407Ctrl: string := MakeWp7fControl('c-wf', 'write', 'uia', True, 10, 10, 40, 20);
+    LR407Ctrl := Copy(LR407Ctrl, 1, Length(LR407Ctrl) - 1) +
+      ',"guard_rois":[{"name":"fixed_far","anchor_mode":"window_fixed","verify_mode":"hash","rect_rel":{"x":420,"y":10,"w":40,"h":20}}]}';
+    Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(
+      BuildWp7fPack(MakeWp7fProfileJson('prof.wp7f.r407', 1, '[' + LR407Ctrl + ']', 1, 'client_physical_px'), 1, 1), LMsg)), LMsg);
+    var LR407Lease: TGuiCalibrationLease := Default(TGuiCalibrationLease);
+    LR407Lease.DbInstanceGuid := LGuid;
+    LR407Lease.LeaseId := 'lease-r407';
+    LR407Lease.ConsumerId := 'cons-r407';
+    LR407Lease.ProfileKey := 'prof.wp7f.r407';
+    LR407Lease.ProfileGeneration := 1;
+    LR407Lease.ControlKey := 'c-wf';
+    LR407Lease.ScreenScopeKey := 'mon-edid-1';
+    LR407Lease.ScopeKey := MakeCalibrationScopeKey('cons-r407', 'prof.wp7f.r407', 1, 'c-wf', 'mon-edid-1');
+    LR407Lease.AnchorCorner := acTopLeft;
+    LR407Lease.BaseClientW := 800;
+    LR407Lease.BaseClientH := 600;
+    LR407Lease.AllowSizeOrDpiRelax := True;
+    LR407Lease.LeaseMode := clmShift12h;
+    LR407Lease.LogonLuidHex := '000000000000abcd';
+    LR407Lease.ExpiresAtUtc := IncHour(LNow, 4);
+    LR407Lease.State := 'active';
+    Assert.IsTrue(LCal.TrySaveLease(LR407Lease, 0, LNow, LErr), LErr);
+    LDev := TFakeDevice.Create;
+    LLoc := TFakeLocator.Create(glkUia);
+    LEngine := TGuiActionEngine.Create(LStore, LDev);
+    try
+      LEngine.SetLiveWindowGateEnabled(False);
+      LEngine.SetCalibrationStore(LCal, 'cons-r407');
+      LEngine.SetLogonLuidProvider(function: string begin Result := '000000000000abcd'; end);
+      LEngine.RegisterLocator(glkUia, LLoc);
+      LEnvNow := MakeEnvAt(400, 300, 100);
+      LEngine.SetEnvProvider(
+        function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin
+          AEnv := LEnvNow; AMsg := ''; Result := gvOk;
+        end);
+      LRes := LEngine.WriteText(MakeReq('r407-1', 'prof.wp7f.r407', 'c-wf'));
+      Assert.AreEqual(Ord(gvCalibrationRejected), Ord(LRes.Verdict), LRes.Message);
+      Assert.IsFalse(LStore.IsCircuitOpen('prof.wp7f.r407', 1, 'c-wf', TTimeZone.Local.ToUniversalTime(Now)),
+        'gvCalibrationRejected must never open circuit');
+      var LR407Tomb: Int64 := -1;
+      Assert.IsTrue(LCal.QueryTombstoneMaxRev(LGuid, 'lease-r407', LR407Tomb, LErr), LErr);
+      Assert.IsTrue(LR407Tomb >= 1, 'tombstone revision must be recorded');
+      Assert.AreEqual(0, LDev.ClickCount);
+    finally
+      LEngine.Free;
+    end;
+
     LVisLoc := TVisualMapLocator.Create(nil, nil);
     try
       LVisLoc.SetSnapshotProvider(
@@ -1746,7 +1797,39 @@ begin
       LBar.EndOperationRestore('op-after-exc');
       Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored after subsequent op');
 
-      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok',
+      // R4-06: Bound lease Verify must fail closed with wbvNeedsRebind when Win32 GW_OWNER changes
+      var LOwnerId: TWindowTripleIdentity := Default(TWindowTripleIdentity);
+      var LOwnerLease: IBoundWindowLease := nil;
+      var LOwnerErr: string := '';
+      var LOwnerVerdict: TWindowBindVerdict := wbvOk;
+      var LOwnerPid: DWORD := 0;
+      var LOwnerBuf: array[0..255] of WideChar;
+      var LOwnerClsLen: UINT;
+      LOwnerId.FrameRoot.Hwnd := LTarget.Handle;
+      LOwnerId.FrameRoot.Tid := GetWindowThreadProcessId(LTarget.Handle, @LOwnerPid);
+      LOwnerId.FrameRoot.Pid := LOwnerPid;
+      LOwnerBuf[0] := #0;
+      LOwnerClsLen := RealGetWindowClassW(LTarget.Handle, @LOwnerBuf[0], Length(LOwnerBuf));
+      if LOwnerClsLen > 0 then
+        SetString(LOwnerId.FrameRoot.RealClass, PWideChar(@LOwnerBuf[0]), LOwnerClsLen);
+      LOwnerId.Geometry := LOwnerId.FrameRoot;
+      LOwnerId.Content := LOwnerId.FrameRoot;
+      LOwnerId.FrameRootOwnerHwnd := GetWindow(LTarget.Handle, GW_OWNER);
+      Assert.AreEqual(Ord(wbvOk), Ord(BindWindowLease(LOwnerId, LOwnerLease, LOwnerErr)), LOwnerErr);
+      Assert.IsTrue(LOwnerLease.Verify(LOwnerVerdict, LOwnerErr), LOwnerErr);
+      try
+        SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, LONG_PTR(LUnfocused.Handle));
+        Assert.AreEqual(UInt64(LUnfocused.Handle), UInt64(GetWindow(LTarget.Handle, GW_OWNER)),
+          'GWL_HWNDPARENT must update GW_OWNER for real Win32 test');
+        Assert.IsFalse(LOwnerLease.Verify(LOwnerVerdict, LOwnerErr), 'owner change must invalidate lease');
+        Assert.AreEqual(Ord(wbvNeedsRebind), Ord(LOwnerVerdict));
+        Assert.AreEqual('OWNER_CHANGED', LOwnerErr);
+      finally
+        SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, LONG_PTR(LOwnerId.FrameRootOwnerHwnd));
+        LOwnerLease := nil;
+      end;
+
+      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok',
         [CurrentProcessSessionId, CN, PercentileMs(LSamplesOcc, 0.50),
          PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99),
          Cardinal(LSetHr), Cardinal(LGetHr), LCloaked, LClipSeqOk]));

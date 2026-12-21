@@ -132,7 +132,7 @@ type
     function BeginDragBind: Boolean;
     procedure AbortDragIdempotent(const AReason: string = '');
     function UpdateDragPreviewAtPoint(const AScreenPtPx: TPoint; AIncludeSubControl: Boolean): TWindowBindVerdict;
-    function CompleteDragAtPoint(const AScreenPtPx, AClientUpPt: TPoint; AIncludeSubControl: Boolean): TWindowBindVerdict;
+    function CompleteDragAtPoint(const AScreenPtPx, AClientUpPt: TPoint; AIncludeSubControl: Boolean; AExcludePid: Cardinal = 0): TWindowBindVerdict;
     procedure TriggerHoverProbe(const AControlKey: string = '');
     function OpenTableEditor: Boolean;
     procedure CloseTableEditor(ARestoreForeground: Boolean = False);
@@ -458,17 +458,26 @@ begin
   finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
 end;
 
-function THbCalibrationBarForm.CompleteDragAtPoint(const AScreenPtPx, AClientUpPt: TPoint; AIncludeSubControl: Boolean): TWindowBindVerdict;
-var LId: TWindowTripleIdentity; LPrevCtx: DPI_AWARENESS_CONTEXT;
+function THbCalibrationBarForm.CompleteDragAtPoint(const AScreenPtPx, AClientUpPt: TPoint; AIncludeSubControl: Boolean; AExcludePid: Cardinal): TWindowBindVerdict;
+var LId: TWindowTripleIdentity; LPrevCtx: DPI_AWARENESS_CONTEXT; LExcludePid: Cardinal;
 begin
   if PtInRect(FCrosshairRectPx, AClientUpPt) then begin AbortDragIdempotent('return_to_origin'); Exit(wbvInvalidWindow); end;
+  LExcludePid := AExcludePid;
+  if LExcludePid = 0 then LExcludePid := GetCurrentProcessId;
   LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   try
-    if ResolveWindowAtPoint(AScreenPtPx, AIncludeSubControl, GetCurrentProcessId, LId, Result) then
+    if ResolveWindowAtPoint(AScreenPtPx, AIncludeSubControl, LExcludePid, LId, Result) then
     begin
-      FBoundIdentity := LId; FHasBoundIdentity := True;
-      if FController <> nil then FController.OnWindowBound(LId);
-      FStatusText := Format('已绑定：%s', [LId.ProcessExeName]);
+      if (FController = nil) or FController.OnWindowBound(LId) then
+      begin
+        FBoundIdentity := LId; FHasBoundIdentity := True;
+        FStatusText := Format('已绑定：%s', [LId.ProcessExeName]);
+      end
+      else
+      begin
+        Result := wbvNeedsRebind;
+        FStatusText := '控制器拒绝绑定该窗口';
+      end;
     end
     else FStatusText := '未命中可用目标窗';
   finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
@@ -513,13 +522,10 @@ begin
 end;
 
 function THbCalibrationBarForm.BeginOperationHide(const AOperationId: string): Boolean;
-var
-  LStarted: Boolean;
 begin
   Result := False;
-  if (AOperationId = '') or FOperationHidden or FOperationTransitioning then Exit;
+  if (not FSessionActive) or (AOperationId = '') or FOperationHidden or FOperationTransitioning then Exit;
   FOperationTransitioning := True;
-  LStarted := False;
   try
     if FHighlightForm <> nil then FHighlightForm.HideAndFlush;
     if HandleAllocated then begin ShowWindow(Handle, SW_HIDE); Visible := False; DwmFlush; end;
@@ -530,25 +536,29 @@ begin
       // Latch hidden state before invoking callback so re-entrant Begin/End cannot break outer op.
       FActiveOperationId := AOperationId;
       FOperationHidden := True;
-      LStarted := True;
       if FController <> nil then
       try
         Result := FController.OnOperationBegin(AOperationId);
       except
         FActiveOperationId := '';
         FOperationHidden := False;
-        LStarted := False;
         if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
         raise;
       end;
-      if not Result then
+      if Result and ((not FSessionActive) or (not FOperationHidden) or (FActiveOperationId <> AOperationId)) then
+      begin
+        Result := False;
+        FActiveOperationId := '';
+        FOperationHidden := False;
+      end
+      else if not Result then
       begin
         FActiveOperationId := '';
         FOperationHidden := False;
-        LStarted := False;
+        if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
       end;
-    end;
-    if (not LStarted) and FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then
+    end
+    else if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then
       ShowFormNoActivate(Self);
   finally
     FOperationTransitioning := False;
@@ -560,14 +570,18 @@ begin
   if (not FOperationHidden) or FOperationTransitioning or (AOperationId = '') or (AOperationId <> FActiveOperationId) then Exit;
   FOperationTransitioning := True;
   try
-    FOperationHidden := False;
-    FActiveOperationId := '';
-    if FController <> nil then
-      FController.OnOperationEnd(AOperationId);
+    try
+      FOperationHidden := False;
+      FActiveOperationId := '';
+      if FController <> nil then
+        FController.OnOperationEnd(AOperationId);
+    finally
+      // Keep FOperationTransitioning set across ShowFormNoActivate so synchronous OnShow cannot re-enter.
+      if (not FOperationHidden) and FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then
+        ShowFormNoActivate(Self);
+    end;
   finally
     FOperationTransitioning := False;
-    if (not FOperationHidden) and FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then
-      ShowFormNoActivate(Self);
   end;
 end;
 

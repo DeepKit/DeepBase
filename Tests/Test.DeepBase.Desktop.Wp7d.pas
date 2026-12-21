@@ -39,6 +39,8 @@ uses
   DeepBase.Crypto.JCS,
   DeepBase.Manifest.Verifier,
   DeepBase.Browser.Types,
+  DeepBase.ClipboardGuard,
+  DeepBase.Platform.Win32.Ime,
   DeepBase.Platform.Win32.Focus,
   DeepBase.Platform.Win32.Input,
   DeepBase.Platform.Win32.WindowFinder,
@@ -63,6 +65,8 @@ type
     procedure Test_Wp7d_PostConfirmDoubleDbProbeAndDestructive;
     [Test]
     procedure Test_Wp7d_LatencyBenchmark_P50P95P99;
+    [Test]
+    procedure Test_Wp7d_R4_KeyPrepFocusV2ConfirmAndDispatchExceptions;
   end;
 
 implementation
@@ -82,8 +86,70 @@ type
 
   TWp7dFakeFocusBackend = class(TInterfacedObject, IWin32FocusBackend)
   public
+    DropForeground: Boolean;
     function ProbeWindow(ATargetHwnd: HWND): TWin32FocusState;
     function RequestForeground(ATargetHwnd: HWND; out AError: string): Boolean;
+  end;
+
+  TWp7dCallbackImeGuard = class(TInterfacedObject, IWin32ImeGuard)
+  public
+    OnSuspend: TProc;
+    RestoreCalls: Integer;
+    function ProbeSnapshot(ATargetHwnd: HWND): TWin32ImeSnapshot;
+    function IsComposing(ATargetHwnd: HWND): Boolean;
+    function TrySuspendForDirectInput(ATargetHwnd: HWND; AAbortIfComposing: Boolean;
+      out ASnapshot: TWin32ImeSnapshot; out AError: string): Boolean;
+    procedure Restore(const ASnapshot: TWin32ImeSnapshot);
+  end;
+
+  TWp7dCallbackClipboardGuard = class(TInterfacedObject, IClipboardGuard)
+  public
+    OnSetContent: TProc;
+    SetCalls: Integer;
+    RestoreCalls: Integer;
+    procedure Save;
+    procedure SetContent(const Text: string);
+    procedure SetContentBytes(const Fmt: Integer; const Data: TBytes);
+    procedure DoPaste;
+    procedure Restore;
+    function GetOriginalContent: string;
+    function IsSaved: Boolean;
+  end;
+
+  TWp7dFakeBoundLease = class(TInterfacedObject, IBoundWindowLease)
+  private
+    FGuid: string;
+    FEpoch: Int64;
+  public
+    Valid: Boolean;
+    constructor Create(AGuid: string; AEpoch: Int64);
+    function GetIdentity: TWindowTripleIdentity;
+    function GetBindingInstanceGuid: string;
+    function GetProcessLocalEpoch: Int64;
+    function GetProcessHandle: THandle;
+    function Verify(out AVerdict: TWindowBindVerdict; out AErr: string): Boolean;
+  end;
+
+  TWp7dThrowingDevice = class(TInterfacedObject, IDesktopInputDevice)
+  public
+    RaiseOnClick: Boolean;
+    RaiseOnText: Boolean;
+    ClickCalls: Integer;
+    OnBeforeAbortCheck: TProc;
+    function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
+      const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
+    function HoverMove(const AScreenPt: TPoint): TGuiGateVerdict;
+    function SendUnicodeText(const AText: string): TGuiGateVerdict;
+    function PasteWithGuard(const AText: string; const AGuard: IClipboardGuard;
+      ARestoreDelayMs: Cardinal = 200): TGuiGateVerdict;
+    function SendShortcut(const AVkModifiers: TArray<Word>; AKey: Word): TGuiGateVerdict;
+  end;
+
+  TWp7dThrowingWebDomExecutor = class(TInterfacedObject, IWebDomExecutor)
+  public
+    function ExecuteScript(const AScript: string;
+      const AArgs: TArray<TValue>): TValue;
+    function ExecuteDispatch(const APayloadJson: string): Boolean;
   end;
 
   TWp7dFakeBrowserSession = class(TInterfacedObject, IBrowserAutomationSession)
@@ -146,7 +212,169 @@ begin
   Result := Default(TWin32FocusState);
   Result.TargetHwnd := ATargetHwnd;
   Result.IsValidWindow := True;
-  Result.IsForegroundOrChild := True;
+  Result.IsForegroundOrChild := not DropForeground;
+end;
+
+function TWp7dCallbackImeGuard.ProbeSnapshot(ATargetHwnd: HWND): TWin32ImeSnapshot;
+begin
+  Result := Default(TWin32ImeSnapshot);
+  Result.TargetHwnd := ATargetHwnd;
+end;
+
+function TWp7dCallbackImeGuard.IsComposing(ATargetHwnd: HWND): Boolean;
+begin
+  Result := False;
+end;
+
+function TWp7dCallbackImeGuard.TrySuspendForDirectInput(ATargetHwnd: HWND;
+  AAbortIfComposing: Boolean; out ASnapshot: TWin32ImeSnapshot;
+  out AError: string): Boolean;
+begin
+  AError := '';
+  ASnapshot := Default(TWin32ImeSnapshot);
+  ASnapshot.TargetHwnd := ATargetHwnd;
+  ASnapshot.Captured := True;
+  if Assigned(OnSuspend) then
+    OnSuspend();
+  Result := True;
+end;
+
+procedure TWp7dCallbackImeGuard.Restore(const ASnapshot: TWin32ImeSnapshot);
+begin
+  Inc(RestoreCalls);
+end;
+
+procedure TWp7dCallbackClipboardGuard.Save;
+begin
+end;
+
+procedure TWp7dCallbackClipboardGuard.SetContent(const Text: string);
+begin
+  Inc(SetCalls);
+  if Assigned(OnSetContent) then
+    OnSetContent();
+end;
+
+procedure TWp7dCallbackClipboardGuard.SetContentBytes(const Fmt: Integer;
+  const Data: TBytes);
+begin
+end;
+
+procedure TWp7dCallbackClipboardGuard.DoPaste;
+begin
+end;
+
+procedure TWp7dCallbackClipboardGuard.Restore;
+begin
+  Inc(RestoreCalls);
+end;
+
+function TWp7dCallbackClipboardGuard.GetOriginalContent: string;
+begin
+  Result := 'orig';
+end;
+
+function TWp7dCallbackClipboardGuard.IsSaved: Boolean;
+begin
+  Result := True;
+end;
+
+constructor TWp7dFakeBoundLease.Create(AGuid: string; AEpoch: Int64);
+begin
+  inherited Create;
+  FGuid := AGuid;
+  FEpoch := AEpoch;
+  Valid := True;
+end;
+
+function TWp7dFakeBoundLease.GetIdentity: TWindowTripleIdentity;
+begin
+  Result := Default(TWindowTripleIdentity);
+end;
+
+function TWp7dFakeBoundLease.GetBindingInstanceGuid: string;
+begin
+  Result := FGuid;
+end;
+
+function TWp7dFakeBoundLease.GetProcessLocalEpoch: Int64;
+begin
+  Result := FEpoch;
+end;
+
+function TWp7dFakeBoundLease.GetProcessHandle: THandle;
+begin
+  Result := 0;
+end;
+
+function TWp7dFakeBoundLease.Verify(out AVerdict: TWindowBindVerdict; out AErr: string): Boolean;
+begin
+  if Valid then
+  begin
+    AVerdict := wbvOk;
+    AErr := '';
+    Result := True;
+  end
+  else
+  begin
+    AVerdict := wbvNeedsRebind;
+    AErr := 'LEASE_INVALID';
+    Result := False;
+  end;
+end;
+
+function TWp7dThrowingDevice.MoveAndLeftClick(const AScreenPt: TPoint;
+  AHoverSettleMs: Cardinal; const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
+begin
+  if Assigned(OnBeforeAbortCheck) then
+    OnBeforeAbortCheck();
+  if Assigned(AAbortCheck) and AAbortCheck() then
+    Result := gvWindowOccluded
+  else if RaiseOnClick then
+    raise Exception.Create('r4-03-click-boom')
+  else
+  begin
+    Inc(ClickCalls);
+    Result := gvOk;
+  end;
+end;
+
+function TWp7dThrowingDevice.HoverMove(const AScreenPt: TPoint): TGuiGateVerdict;
+begin
+  Result := gvOk;
+end;
+
+function TWp7dThrowingDevice.SendUnicodeText(const AText: string): TGuiGateVerdict;
+begin
+  if RaiseOnText then
+    raise Exception.Create('r4-03-text-boom');
+  Result := gvOk;
+end;
+
+function TWp7dThrowingDevice.PasteWithGuard(const AText: string;
+  const AGuard: IClipboardGuard; ARestoreDelayMs: Cardinal): TGuiGateVerdict;
+begin
+  if RaiseOnText then
+    raise Exception.Create('r4-03-paste-boom');
+  Result := gvOk;
+end;
+
+function TWp7dThrowingDevice.SendShortcut(const AVkModifiers: TArray<Word>;
+  AKey: Word): TGuiGateVerdict;
+begin
+  Result := gvOk;
+end;
+
+function TWp7dThrowingWebDomExecutor.ExecuteScript(const AScript: string;
+  const AArgs: TArray<TValue>): TValue;
+begin
+  Result := TValue.Empty;
+end;
+
+function TWp7dThrowingWebDomExecutor.ExecuteDispatch(
+  const APayloadJson: string): Boolean;
+begin
+  raise Exception.Create('r4-03-cdp-boom');
 end;
 
 function TWp7dFakeFocusBackend.RequestForeground(ATargetHwnd: HWND;
@@ -1062,6 +1290,310 @@ begin
     Assert.IsTrue(LSamplesLoc[0] >= 0);
   finally
     LCal.Free;
+    LStore.Free;
+    if TDirectory.Exists(LDir) then
+      TDirectory.Delete(LDir, True);
+  end;
+end;
+
+procedure TTestDesktopWp7d.Test_Wp7d_R4_KeyPrepFocusV2ConfirmAndDispatchExceptions;
+var
+  LSink: TWp7dFakeInputSink;
+  LFocusBack: TWp7dFakeFocusBackend;
+  LFocus: TWin32FocusGuard;
+  LIme: TWp7dCallbackImeGuard;
+  LClip: TWp7dCallbackClipboardGuard;
+  LDriver: TWin32InputDriver;
+  LDir, LMsg, LCtrls, LCdpCtrl: string;
+  LStore: TGuiProfileStore;
+  LLoc, LCdpLoc: TFakeLocator;
+  LDev: TFakeDevice;
+  LThrowDev: TWp7dThrowingDevice;
+  LEngine: TGuiActionEngine;
+  LEnvNow: TGuiEnvFingerprint;
+  LRes: TGuiActionResult;
+  LFrame: TIcsPreviewEnvFrame;
+  LHuman: TEhaiInteractionAction;
+  LLease1, LLease2: IBoundWindowLease;
+  LHashBefore: string;
+  LReqTxt: TGuiActionRequest;
+begin
+  // R4-01: Focus/target drift during IME suspend, clipboard factory, or SetContent must dispatch zero keys
+  LSink := TWp7dFakeInputSink.Create;
+  LSink.Bounds := Rect(0, 0, 1920, 1080);
+  LFocusBack := TWp7dFakeFocusBackend.Create;
+  LFocus := TWin32FocusGuard.Create(LFocusBack);
+  LIme := TWp7dCallbackImeGuard.Create;
+  LClip := TWp7dCallbackClipboardGuard.Create;
+  LDriver := TWin32InputDriver.Create(LSink, LFocus, LIme,
+    function: IClipboardGuard
+    begin
+      LFocusBack.DropForeground := True;
+      Result := LClip;
+    end);
+  try
+    LDriver.BindTargetWindow(HWND(111));
+    LDriver.SetKeyFocusProbe(
+      function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+      begin
+        AFocusHwnd := ATargetHwnd;
+        Result := True;
+      end);
+
+    LFocusBack.DropForeground := False;
+    LIme.RestoreCalls := 0;
+    LIme.OnSuspend := procedure begin LFocusBack.DropForeground := True; end;
+    Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('abc')));
+    Assert.AreEqual(0, LSink.DispatchCalls, 'Unicode dispatch must stop when foreground drops during IME suspend');
+    Assert.AreEqual(1, LIme.RestoreCalls);
+
+    LFocusBack.DropForeground := False;
+    LIme.RestoreCalls := 0;
+    LIme.OnSuspend := procedure begin LDriver.BindTargetWindow(HWND(222)); end;
+    Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('def')));
+    Assert.AreEqual(0, LSink.DispatchCalls, 'Unicode dispatch must stop when target rebinds during IME suspend');
+    Assert.AreEqual(1, LIme.RestoreCalls);
+
+    LDriver.BindTargetWindow(HWND(111));
+    LFocusBack.DropForeground := False;
+    LIme.RestoreCalls := 0;
+    LIme.OnSuspend := procedure begin LFocusBack.DropForeground := True; end;
+    Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendShortcut(TArray<Word>.Create(VK_CONTROL), Ord('A'))));
+    Assert.AreEqual(0, LSink.DispatchCalls, 'Shortcut dispatch must stop when foreground drops during IME suspend');
+    Assert.AreEqual(1, LIme.RestoreCalls);
+
+    LIme.OnSuspend := nil;
+    LFocusBack.DropForeground := False;
+    LClip.SetCalls := 0;
+    LClip.RestoreCalls := 0;
+    LClip.OnSetContent := nil;
+    Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('ghi', nil, 0)));
+    Assert.AreEqual(0, LClip.SetCalls, 'Paste must not write clipboard when focus drops in factory');
+    Assert.AreEqual(0, LClip.RestoreCalls, 'Paste must not restore clipboard when SetContent never ran');
+    Assert.AreEqual(0, LSink.DispatchCalls);
+
+    LFocusBack.DropForeground := False;
+    LClip.SetCalls := 0;
+    LClip.RestoreCalls := 0;
+    LClip.OnSetContent := procedure begin LFocusBack.DropForeground := True; end;
+    Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('jkl', LClip, 0)));
+    Assert.AreEqual(1, LClip.SetCalls);
+    Assert.AreEqual(1, LClip.RestoreCalls, 'Paste must restore clipboard when focus drops in SetContent');
+    Assert.AreEqual(0, LSink.DispatchCalls);
+  finally
+    LDriver.Free;
+    LFocus.Free;
+  end;
+
+  // R4-02 & R4-03: V2 post-confirm context/lease checks and dispatch exception lock cleanup
+  LStore := NewTestStore(LDir);
+  try
+    LCdpCtrl := MakeWp7dControl('c-cdp', 'commit', 'web_dom', 100, 100, 80, 30, 'human_confirm');
+    LCdpCtrl := Copy(LCdpCtrl, 1, Length(LCdpCtrl) - 1) + ',"action_mode":"cdp_dom_dispatch"}';
+    LCtrls := '[' +
+      MakeWp7dControl('c-hc', 'commit', 'uia', 100, 100, 80, 30, 'human_confirm') + ',' +
+      MakeWp7dControl('c-del', 'destructive', 'uia', 100, 150, 80, 30, 'human_confirm') + ',' +
+      LCdpCtrl + ']';
+    Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(
+      BuildWp7dPack(MakeWp7dProfileJson('prof.r4', 1, LCtrls), 1), LMsg)), LMsg);
+
+    // R4-02a/b/c: ScreenScopeKey, FrameRootHwnd, MonitorDpiPct, and lease swap
+    LDev := TFakeDevice.Create;
+    LLoc := TFakeLocator.Create(glkUia);
+    LLoc.Point := Point(140, 115);
+    LLoc.Rect := Rect(100, 100, 180, 130);
+    LLease1 := TWp7dFakeBoundLease.Create('guid-1', 1);
+    LLease2 := TWp7dFakeBoundLease.Create('guid-2', 2);
+    LEngine := TGuiActionEngine.Create(LStore, LDev);
+    try
+      LEngine.SetLiveWindowGateEnabled(False);
+      LEngine.SetBoundWindowLease(LLease1);
+      LEngine.RegisterLocator(glkUia, LLoc);
+      LEngine.SetEnvProvider(
+        function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin
+          AEnv := LEnvNow; AMsg := ''; Result := gvOk;
+        end);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+          const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'ok'; Result := gvOk;
+        end);
+
+      // (a) ScreenScopeKey mutated (legacy ComputeHash unchanged)
+      LEnvNow := MakeEnvAt(800, 600, 100, 'mon-edid-1');
+      LHashBefore := LEnvNow.ComputeHash;
+      LEngine.SetConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LEnvNow.ScreenScopeKey := 'mon-edid-2';
+          Result := True;
+        end);
+      LRes := LEngine.CommitClick(MakeActionReq('r4-02-scope', 'prof.r4', 'c-hc'));
+      Assert.AreEqual(LHashBefore, LEnvNow.ComputeHash, 'ScreenScopeKey is outside legacy hash');
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount);
+      Assert.AreEqual('', LStore.GetCommitState('r4-02-scope'));
+
+      // (b) FrameRootHwnd mutated
+      LEnvNow := MakeEnvAt(800, 600, 100, 'mon-edid-1');
+      LEngine.SetConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LEnvNow.FrameRootHwnd := HWND(2002);
+          LEnvNow.ForegroundHwnd := HWND(2002);
+          Result := True;
+        end);
+      LRes := LEngine.CommitClick(MakeActionReq('r4-02-root', 'prof.r4', 'c-hc'));
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount);
+      Assert.AreEqual('', LStore.GetCommitState('r4-02-root'));
+
+      // (b2) MonitorDpiPct mutated
+      LEnvNow := MakeEnvAt(800, 600, 100, 'mon-edid-1');
+      LEngine.SetConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LEnvNow.MonitorDpiPct := 125;
+          Result := True;
+        end);
+      LRes := LEngine.CommitClick(MakeActionReq('r4-02-dpi', 'prof.r4', 'c-hc'));
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount);
+      Assert.AreEqual('', LStore.GetCommitState('r4-02-dpi'));
+
+      // (c1) Bound lease swapped during CommitClick confirm
+      LEnvNow := MakeEnvAt(800, 600, 100, 'mon-edid-1');
+      LEngine.SetBoundWindowLease(LLease1);
+      LEngine.SetConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LEngine.SetBoundWindowLease(LLease2);
+          Result := True;
+        end);
+      LRes := LEngine.CommitClick(MakeActionReq('r4-02-lease-c', 'prof.r4', 'c-hc'));
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount);
+      Assert.AreEqual('', LStore.GetCommitState('r4-02-lease-c'));
+
+      // (c2) Bound lease swapped during ExecuteDestructive confirm
+      LEngine.SetBoundWindowLease(LLease1);
+      LLoc.Point := Point(140, 165);
+      LLoc.Rect := Rect(100, 150, 180, 180);
+      Assert.IsTrue(LEngine.BuildPreviewFrame(MakeActionReq('r4-02-lease-d', 'prof.r4', 'c-del'), LFrame, LRes), LRes.Message);
+      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LFrame.ContextBinding, 0, esHuman)
+        .WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+      LEngine.SetDestructiveConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LEngine.SetBoundWindowLease(LLease2);
+          Result := True;
+        end);
+      LRes := LEngine.ExecuteDestructive(MakeActionReq('r4-02-lease-d', 'prof.r4', 'c-del'), LHuman);
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount);
+      Assert.AreEqual('', LStore.GetCommitState('r4-02-lease-d'));
+    finally
+      LEngine.Free;
+    end;
+
+    // R4-03 + R4-02d: Throwing click, throwing text after click, throwing legacy CDP, throwing destructive, hover lease swap
+    LThrowDev := TWp7dThrowingDevice.Create;
+    LLoc := TFakeLocator.Create(glkUia);
+    LCdpLoc := TFakeLocator.Create(glkWebDom);
+    LCdpLoc.Point := Point(140, 115);
+    LCdpLoc.Rect := Rect(100, 100, 180, 130);
+    LEngine := TGuiActionEngine.Create(LStore, LThrowDev);
+    try
+      LEngine.SetLiveWindowGateEnabled(False);
+      LEngine.SetBoundWindowLease(LLease1);
+      LEngine.RegisterLocator(glkUia, LLoc);
+      LEngine.RegisterLocator(glkWebDom, LCdpLoc);
+      LEngine.SetWebDomExecutor(TWp7dThrowingWebDomExecutor.Create);
+      LEngine.SetEnvProvider(
+        function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin
+          AEnv := LEnvNow; AMsg := ''; Result := gvOk;
+        end);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+          const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'ok'; Result := gvOk;
+        end);
+      LEngine.SetConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          Result := True;
+        end);
+      LEngine.SetDestructiveConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          Result := True;
+        end);
+      LEnvNow := MakeEnvAt(800, 600, 100, 'mon-edid-1');
+      LLoc.Point := Point(140, 115);
+      LLoc.Rect := Rect(100, 100, 180, 130);
+
+      // (a) Click raises -> uncertain
+      LThrowDev.RaiseOnClick := True;
+      LThrowDev.RaiseOnText := False;
+      LRes := LEngine.CommitClick(MakeActionReq('r4-03-click', 'prof.r4', 'c-hc'));
+      Assert.AreEqual(Ord(gvCommitUncertain), Ord(LRes.Verdict));
+      Assert.AreEqual(Ord(gdsDispatchUncertain), Ord(LRes.DispatchState));
+      Assert.AreEqual('uncertain', LStore.GetCommitState('r4-03-click'));
+
+      // (b) Legacy CDP ExecuteDispatch raises -> uncertain
+      LThrowDev.RaiseOnClick := False;
+      LRes := LEngine.CommitClick(MakeActionReq('r4-03-cdp', 'prof.r4', 'c-cdp'));
+      Assert.AreEqual(Ord(gvCommitUncertain), Ord(LRes.Verdict));
+      Assert.AreEqual(Ord(gdsDispatchUncertain), Ord(LRes.DispatchState));
+      Assert.AreEqual('uncertain', LStore.GetCommitState('r4-03-cdp'));
+
+      // (c) Click succeeds then SendUnicodeText raises -> uncertain + ClickDispatched=True
+      LThrowDev.RaiseOnClick := False;
+      LThrowDev.RaiseOnText := True;
+      LReqTxt := MakeActionReq('r4-03-txt', 'prof.r4', 'c-hc');
+      LReqTxt.Text := 'boom';
+      LRes := LEngine.CommitClick(LReqTxt);
+      Assert.AreEqual(Ord(gvCommitUncertain), Ord(LRes.Verdict));
+      Assert.AreEqual(Ord(gdsDispatchUncertain), Ord(LRes.DispatchState));
+      Assert.IsTrue(LRes.ClickDispatched);
+      Assert.AreEqual('uncertain', LStore.GetCommitState('r4-03-txt'));
+
+      // (d) Destructive click raises -> uncertain
+      LThrowDev.RaiseOnClick := True;
+      LThrowDev.RaiseOnText := False;
+      LLoc.Point := Point(140, 165);
+      LLoc.Rect := Rect(100, 150, 180, 180);
+      Assert.IsTrue(LEngine.BuildPreviewFrame(MakeActionReq('r4-03-del', 'prof.r4', 'c-del'), LFrame, LRes), LRes.Message);
+      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LFrame.ContextBinding, 0, esHuman)
+        .WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+      LRes := LEngine.ExecuteDestructive(MakeActionReq('r4-03-del', 'prof.r4', 'c-del'), LHuman);
+      Assert.AreEqual(Ord(gvCommitUncertain), Ord(LRes.Verdict));
+      Assert.AreEqual(Ord(gdsDispatchUncertain), Ord(LRes.DispatchState));
+      Assert.AreEqual('uncertain', LStore.GetCommitState('r4-03-del'));
+
+      // (R4-02d) Lease replaced during hover abort check aborts click with 0 clicks
+      LThrowDev.RaiseOnClick := False;
+      LThrowDev.ClickCalls := 0;
+      LLoc.Point := Point(140, 115);
+      LLoc.Rect := Rect(100, 100, 180, 130);
+      LThrowDev.OnBeforeAbortCheck :=
+        procedure
+        begin
+          LEngine.SetBoundWindowLease(LLease2);
+        end;
+      LRes := LEngine.CommitClick(MakeActionReq('r4-02-hover', 'prof.r4', 'c-hc'));
+      LThrowDev.OnBeforeAbortCheck := nil;
+      Assert.AreEqual(Ord(gvWindowOccluded), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LThrowDev.ClickCalls);
+      Assert.AreEqual('aborted', LStore.GetCommitState('r4-02-hover'));
+    finally
+      LEngine.Free;
+    end;
+  finally
     LStore.Free;
     if TDirectory.Exists(LDir) then
       TDirectory.Delete(LDir, True);

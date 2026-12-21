@@ -112,12 +112,13 @@ private
     ANowUtc: TDateTime; out AMessage: string): Boolean;
   function VerifyPostConfirmAndRelocate(const ABundle: TGuiProfileBundle;
     const AControl: TGuiControlSpec; const AEnvHash: string;
+    const AOrigEnv: TGuiEnvFingerprint; const AFrozenLease: IBoundWindowLease;
     const ASnap: TEffectiveActionSnapshot; out AEnv2: TGuiEnvFingerprint;
     out AMessage: string): TGuiGateVerdict;
   function DispatchClickWithTruth(const ABundle: TGuiProfileBundle;
     const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
-    const APoint: TPoint; const ARect: TRect;
-    out ADispatchState: TGuiDispatchState): TGuiGateVerdict;
+    const AFrozenLease: IBoundWindowLease; const APoint: TPoint; const ARect: TRect;
+    out ADispatchState: TGuiDispatchState; out ADispatchErr: string): TGuiGateVerdict;
   function ResolveLocator(const ABundle: TGuiProfileBundle;
     AKind: TGuiLocatorKind): ILocatorStrategy;
   function BuildWebDispatchPayload(const AControl: TGuiControlSpec;
@@ -603,23 +604,73 @@ begin
     Result := DefaultEnvCapture(ABundle, AEnv, AMessage);
 end;
 
+function ResolveEffectiveFrameRoot(const AEnv: TGuiEnvFingerprint): HWND;
+begin
+  if AEnv.FrameRootHwnd <> 0 then
+    Result := AEnv.FrameRootHwnd
+  else
+    Result := AEnv.WindowHandle;
+end;
+
+function SameBoundLease(const A, B: IBoundWindowLease): Boolean;
+begin
+  if (A = nil) and (B = nil) then
+    Exit(True);
+  if (A = nil) or (B = nil) then
+    Exit(False);
+  Result := (A.GetBindingInstanceGuid = B.GetBindingInstanceGuid) and
+    (A.GetProcessLocalEpoch = B.GetProcessLocalEpoch);
+end;
+
 function TGuiActionEngine.VerifyPostConfirmAndRelocate(
   const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
-  const AEnvHash: string; const ASnap: TEffectiveActionSnapshot;
+  const AEnvHash: string; const AOrigEnv: TGuiEnvFingerprint;
+  const AFrozenLease: IBoundWindowLease; const ASnap: TEffectiveActionSnapshot;
   out AEnv2: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
 var
   LLocator: ILocatorStrategy;
   LPt2: TPoint;
   LRect2: TRect;
-  LCalErr: string;
+  LCalErr, LBindErr: string;
+  LBindV: TWindowBindVerdict;
 begin
   AEnv2 := Default(TGuiEnvFingerprint);
+  if not SameBoundLease(AFrozenLease, FBoundLease) then
+  begin
+    AMessage := 'bound window lease replaced after confirm';
+    Exit(gvContextChangedAfterConfirm);
+  end;
   Result := CaptureEnv(ABundle, AEnv2, AMessage);
   if Result <> gvOk then
     Exit;
+  if not SameBoundLease(AFrozenLease, FBoundLease) then
+  begin
+    AMessage := 'bound window lease replaced after confirm';
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  if (AFrozenLease <> nil) and (not AFrozenLease.Verify(LBindV, LBindErr)) then
+  begin
+    AMessage := 'bound window lease invalid after confirm: ' + LBindErr;
+    Exit(gvContextChangedAfterConfirm);
+  end;
   if AEnv2.ComputeHash <> AEnvHash then
   begin
     AMessage := 'context changed after confirm';
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  if not SameText(AEnv2.ScreenScopeKey, AOrigEnv.ScreenScopeKey) then
+  begin
+    AMessage := 'screen scope changed after confirm';
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  if ResolveEffectiveFrameRoot(AEnv2) <> ResolveEffectiveFrameRoot(AOrigEnv) then
+  begin
+    AMessage := 'frame root changed after confirm';
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  if AEnv2.MonitorDpiPct <> AOrigEnv.MonitorDpiPct then
+  begin
+    AMessage := 'monitor dpi changed after confirm';
     Exit(gvContextChangedAfterConfirm);
   end;
   if (FCalibrationStore <> nil) and
@@ -650,50 +701,80 @@ end;
 
 function TGuiActionEngine.DispatchClickWithTruth(
   const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
-  const AEnv: TGuiEnvFingerprint; const APoint: TPoint; const ARect: TRect;
-  out ADispatchState: TGuiDispatchState): TGuiGateVerdict;
+  const AEnv: TGuiEnvFingerprint; const AFrozenLease: IBoundWindowLease;
+  const APoint: TPoint; const ARect: TRect;
+  out ADispatchState: TGuiDispatchState; out ADispatchErr: string): TGuiGateVerdict;
 var
   LWebAware: IWebDomDispatchStateAware;
   LDevEx: IDesktopInputDeviceEx;
   LFrameRoot: HWND;
   LAbortCheck: TFunc<Boolean>;
   LBindable: IDesktopInputTargetBindable;
+  LBindV: TWindowBindVerdict;
+  LBindErr: string;
 begin
   ADispatchState := gdsNotDispatched;
-  if AEnv.FrameRootHwnd <> 0 then
-    LFrameRoot := AEnv.FrameRootHwnd
-  else
-    LFrameRoot := AEnv.WindowHandle;
+  ADispatchErr := '';
+  if not SameBoundLease(AFrozenLease, FBoundLease) then
+  begin
+    ADispatchErr := 'bound window lease replaced before dispatch';
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  if (AFrozenLease <> nil) and (not AFrozenLease.Verify(LBindV, LBindErr)) then
+  begin
+    ADispatchErr := 'bound window lease invalid before dispatch: ' + LBindErr;
+    Exit(gvWindowOccluded);
+  end;
+  LFrameRoot := ResolveEffectiveFrameRoot(AEnv);
   if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+  try
     LBindable.BindTargetWindow(LFrameRoot);
+  except
+    on E: Exception do
+    begin
+      ADispatchState := gdsNotDispatched;
+      ADispatchErr := 'bind target exception: ' + E.Message;
+      Exit(gvInputDispatchFailed);
+    end;
+  end;
   if (AControl.LocatorKind = glkWebDom) and
      (AControl.WebActionMode = gamCdpDomDispatch) then
   begin
     if FWebDomExecutor = nil then
       Exit(gvInputDispatchFailed);
-    if Supports(FWebDomExecutor, IWebDomDispatchStateAware, LWebAware) then
-    begin
-      if LWebAware.ExecuteDispatchEx(BuildWebDispatchPayload(AControl, APoint), ADispatchState) then
+    try
+      if Supports(FWebDomExecutor, IWebDomDispatchStateAware, LWebAware) then
+      begin
+        if LWebAware.ExecuteDispatchEx(BuildWebDispatchPayload(AControl, APoint), ADispatchState) then
+          Exit(gvOk);
+        Exit(gvInputDispatchFailed);
+      end;
+      if FWebDomExecutor.ExecuteDispatch(BuildWebDispatchPayload(AControl, APoint)) then
+      begin
+        ADispatchState := gdsDispatched;
         Exit(gvOk);
+      end;
+      ADispatchState := gdsDispatchUncertain;
       Exit(gvInputDispatchFailed);
+    except
+      on E: Exception do
+      begin
+        ADispatchState := gdsDispatchUncertain;
+        ADispatchErr := 'dispatch exception: ' + E.Message;
+        Exit(gvCommitUncertain);
+      end;
     end;
-    if FWebDomExecutor.ExecuteDispatch(BuildWebDispatchPayload(AControl, APoint)) then
-    begin
-      ADispatchState := gdsDispatched;
-      Exit(gvOk);
-    end;
-    ADispatchState := gdsDispatchUncertain;
-    Exit(gvInputDispatchFailed);
   end;
   LAbortCheck :=
     function: Boolean
     var
       LBindVerdict: TWindowBindVerdict;
-      LBindErr: string;
+      LCheckErr: string;
       LScan: TWindowOcclusionScanResult;
     begin
       Result := False;
-      if (FBoundLease <> nil) and (not FBoundLease.Verify(LBindVerdict, LBindErr)) then
+      if (not SameBoundLease(AFrozenLease, FBoundLease)) or
+         ((AFrozenLease <> nil) and (not AFrozenLease.Verify(LBindVerdict, LCheckErr))) then
         Exit(True);
       { D4：注入 FOcclusionProvider 时中止探测与派发前遮挡判定同源，禁止 FLiveWindowGate 关闭时旁路 provider 遮挡面（A1 §1 D4）。 }
       if Assigned(FOcclusionProvider) then
@@ -702,30 +783,39 @@ begin
       begin
         if GetForegroundWindow <> LFrameRoot then
           Exit(True);
-        if not ScanOcclusionAboveTarget(LFrameRoot, FBoundLease, LScan) then
+        if not ScanOcclusionAboveTarget(LFrameRoot, AFrozenLease, LScan) then
           Exit(True);
         Result := LScan.Outcome <> osoClearAboveTarget;
       end;
     end;
-  if Supports(FDevice, IDesktopInputDeviceEx, LDevEx) then
-  begin
-    var LClientRect: TRect;
-    if not AEnv.ClientScreenRectPx.IsEmpty then
-      LClientRect := AEnv.ClientScreenRectPx
+  try
+    if Supports(FDevice, IDesktopInputDeviceEx, LDevEx) then
+    begin
+      var LClientRect: TRect;
+      if not AEnv.ClientScreenRectPx.IsEmpty then
+        LClientRect := AEnv.ClientScreenRectPx
+      else
+        LClientRect := AEnv.WindowRect;
+      Result := LDevEx.MoveAndLeftClickEx(APoint, AControl.HoverSettleMs, LAbortCheck,
+        LFrameRoot, LClientRect, ARect, ADispatchState);
+    end
     else
-      LClientRect := AEnv.WindowRect;
-    Result := LDevEx.MoveAndLeftClickEx(APoint, AControl.HoverSettleMs, LAbortCheck,
-      LFrameRoot, LClientRect, ARect, ADispatchState);
-  end
-  else
-  begin
-    Result := FDevice.MoveAndLeftClick(APoint, AControl.HoverSettleMs, LAbortCheck);
-    if Result = gvOk then
-      ADispatchState := gdsDispatched
-    else if Result in [gvWindowOccluded, gvUserInterrupted, gvUipiBlocked, gvGeometryOutOfBounds] then
-      ADispatchState := gdsNotDispatched
-    else
+    begin
+      Result := FDevice.MoveAndLeftClick(APoint, AControl.HoverSettleMs, LAbortCheck);
+      if Result = gvOk then
+        ADispatchState := gdsDispatched
+      else if Result in [gvWindowOccluded, gvUserInterrupted, gvUipiBlocked, gvGeometryOutOfBounds] then
+        ADispatchState := gdsNotDispatched
+      else
+        ADispatchState := gdsDispatchUncertain;
+    end;
+  except
+    on E: Exception do
+    begin
       ADispatchState := gdsDispatchUncertain;
+      ADispatchErr := 'dispatch exception: ' + E.Message;
+      Exit(gvCommitUncertain);
+    end;
   end;
 end;
 
@@ -1041,9 +1131,13 @@ var
   LPostHook: TGuiPostVerifyHook;
   LBindable: IDesktopInputTargetBindable;
   LTextTarget: HWND;
+  LBoundLease: IBoundWindowLease;
+  LDispatchErr, LTextErr, LBindErr: string;
+  LBindV: TWindowBindVerdict;
 begin
-  // Freeze caller-supplied request snapshot so callbacks cannot mutate payload/id/flags mid-flight.
+  // Freeze caller-supplied request snapshot and bound lease so callbacks cannot mutate them mid-flight.
   LReq := ARequest;
+  LBoundLease := FBoundLease;
   LBundle.Templates := nil;
   try
     Llocated := LocateCore(LReq, glmProduction, LBundle, LControl, LEnv,
@@ -1088,7 +1182,7 @@ begin
               'human confirm denied or callback missing',
               Llocated.LocatedPoint, Llocated.LocatedRect));
           LVerdict := VerifyPostConfirmAndRelocate(LBundle, LControl, LEnvHash,
-            LSnap, LEnv2, LMsg);
+            LEnv, LBoundLease, LSnap, LEnv2, LMsg);
           if LVerdict <> gvOk then
             Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict, LMsg,
               Llocated.LocatedPoint, Llocated.LocatedRect));
@@ -1107,8 +1201,18 @@ begin
     end
     else
       LPostHook := FPostHook;
-    LVerdict := DispatchClickWithTruth(LBundle, LControl, LEnv,
-      Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState);
+    LDispatchErr := '';
+    try
+      LVerdict := DispatchClickWithTruth(LBundle, LControl, LEnv, LBoundLease,
+        Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, LDispatchErr);
+    except
+      on E: Exception do
+      begin
+        LDispatchState := gdsDispatchUncertain;
+        LVerdict := gvCommitUncertain;
+        LDispatchErr := 'dispatch exception: ' + E.Message;
+      end;
+    end;
     if LVerdict <> gvOk then
     begin
       if LControl.RiskLevel = grlCommit then
@@ -1118,36 +1222,54 @@ begin
         else
           FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
       end;
-      Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict,
-        'input dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
+      if LDispatchErr <> '' then
+        LMsg := LDispatchErr
+      else
+        LMsg := 'input dispatch failed: ' + GuiGateVerdictToStr(LVerdict);
+      Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict, LMsg,
         Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, False));
     end;
     Result.ClickDispatched := True;
     if (LReq.Text <> '') and (LControl.RiskLevel <> grlRead) then
     begin
-      if LEnv.FrameRootHwnd <> 0 then
-        LTextTarget := LEnv.FrameRootHwnd
-      else
-        LTextTarget := LEnv.WindowHandle;
-      if FDevice = nil then
+      LTextErr := '';
+      LTextTarget := ResolveEffectiveFrameRoot(LEnv);
+      if not SameBoundLease(LBoundLease, FBoundLease) then
+      begin
+        LVerdict := gvContextChangedAfterConfirm;
+        LTextErr := 'bound window lease replaced before text input';
+      end
+      else if (LBoundLease <> nil) and (not LBoundLease.Verify(LBindV, LBindErr)) then
+      begin
+        LVerdict := gvWindowOccluded;
+        LTextErr := 'bound window lease invalid before text input: ' + LBindErr;
+      end
+      else if FDevice = nil then
         LVerdict := gvInputDispatchFailed
       else if Supports(FDevice, IDesktopInputTargetBindable, LBindable) and (LTextTarget = 0) then
         LVerdict := gvWindowNotFound
       else
-      begin
+      try
         if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
           LBindable.BindTargetWindow(LTextTarget);
         if LReq.UseClipboardPaste then
           LVerdict := FDevice.PasteWithGuard(LReq.Text, nil)
         else
           LVerdict := FDevice.SendUnicodeText(LReq.Text);
+      except
+        on E: Exception do
+        begin
+          LVerdict := gvCommitUncertain;
+          LTextErr := 'text input exception: ' + E.Message;
+        end;
       end;
       if LVerdict <> gvOk then
       begin
         if LControl.RiskLevel = grlCommit then
           FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
-        Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict,
-          'text input failed: ' + GuiGateVerdictToStr(LVerdict),
+        if LTextErr = '' then
+          LTextErr := 'text input failed: ' + GuiGateVerdictToStr(LVerdict);
+        Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict, LTextErr,
           Llocated.LocatedPoint, Llocated.LocatedRect, gdsDispatchUncertain, True));
       end;
     end;
@@ -1320,10 +1442,13 @@ var
   LVerdict: TGuiGateVerdict;
   LDispatchState: TGuiDispatchState;
   LPostHook: TGuiPostVerifyHook;
+  LBoundLease: IBoundWindowLease;
+  LDispatchErr: string;
 begin
-  // Freeze caller-supplied request and human-action snapshots so callbacks cannot mutate them.
+  // Freeze caller-supplied request, human-action, and bound lease snapshots so callbacks cannot mutate them.
   LReq := ARequest;
   LHuman := AHumanAction;
+  LBoundLease := FBoundLease;
   if (LHuman.Source <> esHuman) or (LHuman.MetaAction <> emaChoose) then
     Exit(Fail(LReq, nil, '', gvHumanConfirmRequired,
       'destructive action requires explicit esHuman emaChoose provenance',
@@ -1391,7 +1516,7 @@ begin
         'destructive confirmation denied or callback missing',
         Llocated.LocatedPoint, Llocated.LocatedRect));
     LVerdict := VerifyPostConfirmAndRelocate(LBundle, LControl, LEnvHash,
-      LSnap, LEnv2, LMsg);
+      LEnv, LBoundLease, LSnap, LEnv2, LMsg);
     if LVerdict <> gvOk then
       Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict, LMsg,
         Llocated.LocatedPoint, Llocated.LocatedRect));
@@ -1405,16 +1530,29 @@ begin
       Exit(Fail(LReq, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
         'duplicate or locked destructive commit',
         Llocated.LocatedPoint, Llocated.LocatedRect));
-    LVerdict := DispatchClickWithTruth(LBundle, LControl, LEnv,
-      Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState);
+    LDispatchErr := '';
+    try
+      LVerdict := DispatchClickWithTruth(LBundle, LControl, LEnv, LBoundLease,
+        Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, LDispatchErr);
+    except
+      on E: Exception do
+      begin
+        LDispatchState := gdsDispatchUncertain;
+        LVerdict := gvCommitUncertain;
+        LDispatchErr := 'dispatch exception: ' + E.Message;
+      end;
+    end;
     if LVerdict <> gvOk then
     begin
       if LDispatchState = gdsNotDispatched then
         FStore.MarkCommitAborted(LReq.ActionId, GuiGateVerdictToStr(LVerdict), NowUtc)
       else
         FStore.MarkCommitUncertain(LReq.ActionId, NowUtc);
-      Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict,
-        'destructive dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
+      if LDispatchErr <> '' then
+        LMsg := LDispatchErr
+      else
+        LMsg := 'destructive dispatch failed: ' + GuiGateVerdictToStr(LVerdict);
+      Exit(Fail(LReq, @LBundle, LEnvHash, LVerdict, LMsg,
         Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, False));
     end;
     if not Assigned(LPostHook) then
