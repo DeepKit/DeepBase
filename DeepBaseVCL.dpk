@@ -35,6 +35,7 @@ requires
   VclSmp,
   DeepBaseCore,
   DeepBaseServices,
+  DeepBasePlatform,
   DeepBaseLLM,
   DeepBaseBrowser,
   DeepBaseFeatures;
@@ -132,6 +133,7 @@ contains
   DeepBase.VCL.HB.Splitter in 'VCL\DeepBase.VCL.HB.Splitter.pas',
   DeepBase.VCL.HB.Fonts in 'VCL\DeepBase.VCL.HB.Fonts.pas',
   DeepBase.VCL.HB.WebViewHost in 'VCL\DeepBase.VCL.HB.WebViewHost.pas',
+  DeepBase.VCL.HB.CalibrationBar in 'VCL\DeepBase.VCL.HB.CalibrationBar.pas',
   DeepBase.VCL.HB.WorkspacePreset in 'VCL\DeepBase.VCL.HB.WorkspacePreset.pas',
   DeepBase.VCL.HB.Menu in 'VCL\DeepBase.VCL.HB.Menu.pas',
   DeepBase.VCL.HB.StatusStrip in 'VCL\DeepBase.VCL.HB.StatusStrip.pas',

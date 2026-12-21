@@ -24,6 +24,7 @@
     "Features/DeepBase.Browser.CdpTransport.pas",
     "Features/DeepBase.Browser.ControlledAction.pas",
     "VCL/DeepBase.VCL.HB.WebViewHost.pas",
+    "VCL/DeepBase.VCL.HB.CalibrationBar.pas",
     "Persistence/DeepBase.DB.DoQry.pas",
     "Core/DeepBase.ICS.Contracts.pas",
     "Core/DeepBase.ICS.Baton.pas",
@@ -266,10 +267,12 @@
     },
     "ui.vcl.hb": {
       "globs": [
-        "VCL/DeepBase.VCL.HB.WebViewHost.pas"
+        "VCL/DeepBase.VCL.HB.WebViewHost.pas",
+        "VCL/DeepBase.VCL.HB.CalibrationBar.pas"
       ],
       "public_globs": [
-        "VCL/DeepBase.VCL.HB.WebViewHost.pas"
+        "VCL/DeepBase.VCL.HB.WebViewHost.pas",
+        "VCL/DeepBase.VCL.HB.CalibrationBar.pas"
       ],
       "allow_deps": [
         "core",
