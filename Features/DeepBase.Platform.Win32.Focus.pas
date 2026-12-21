@@ -105,6 +105,9 @@ type
 
 function IsHungAppWindow(hWnd: HWND): BOOL; stdcall;
   external user32 name 'IsHungAppWindow';
+
+var
+  GCallerIntegrity: TWin32IntegrityLevel = wilUnknown;
 {$ENDIF}
 
 { TWin32SystemFocusBackend }
@@ -214,8 +217,9 @@ begin
   GetWindowThreadProcessId(ATargetHwnd, @Result.TargetPid);
   if Result.ForegroundHwnd <> 0 then
     GetWindowThreadProcessId(Result.ForegroundHwnd, @Result.ForegroundPid);
-  LCallerDenied := False;
-  Result.CallerIntegrity := ReadIntegrityLevel(GetCurrentProcess, LCallerDenied);
+  if GCallerIntegrity = wilUnknown then
+    GCallerIntegrity := ReadIntegrityLevel(GetCurrentProcess, LCallerDenied);
+  Result.CallerIntegrity := GCallerIntegrity;
   LTargetDenied := False;
   Result.TargetIntegrity := ReadProcessIntegrityByPid(Result.TargetPid, LTargetDenied);
   Result.UipiBlocked := TWin32FocusGuard.IsForeignTargetBlocked(
@@ -248,12 +252,17 @@ begin
     AError := 'INVALID_WINDOW_HANDLE';
     Exit;
   end;
+  if IsHungAppWindow(ATargetHwnd) then
+  begin
+    AError := 'TARGET_WINDOW_HUNG';
+    Exit;
+  end;
   if IsIconic(ATargetHwnd) then
     ShowWindow(ATargetHwnd, SW_RESTORE);
   LCallerTid := GetCurrentThreadId;
   LTargetTid := GetWindowThreadProcessId(ATargetHwnd, nil);
   LForeHwnd := GetForegroundWindow;
-  if LForeHwnd <> 0 then
+  if (LForeHwnd <> 0) and (not IsHungAppWindow(LForeHwnd)) then
     LForeTid := GetWindowThreadProcessId(LForeHwnd, nil)
   else
     LForeTid := 0;

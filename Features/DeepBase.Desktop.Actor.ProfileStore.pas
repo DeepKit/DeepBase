@@ -17,7 +17,7 @@ uses
 
 const
   DA_RUNTIME_ABI_MAJOR = 1;
-  DA_RUNTIME_ABI_MINOR = 0;
+  DA_RUNTIME_ABI_MINOR = 1;
   DA_PACK_MAX_FILES = 64;
   DA_PACK_MAX_FILE_BYTES = 2 * 1024 * 1024;
   DA_PACK_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
@@ -47,7 +47,9 @@ type
     procedure EnsureSchemas;
     function LoadVerifiedProfile(const AProfileKey: string; ANowUtc: TDateTime;
       out ABundle: TGuiProfileBundle; out AVerdict: TGuiGateVerdict;
-      out AMessage: string): TGuiGateVerdict;
+      out AMessage: string; AReadOnlyConsumer: Boolean = False): TGuiGateVerdict;
+    function VerifyProfileReadOnly(const AProfileKey: string; ANowUtc: TDateTime;
+      out ABundle: TGuiProfileBundle; out AMessage: string): TGuiGateVerdict;
     function InstallPack(const APackBytes: TBytes; out AMessage: string): TGuiGateVerdict;
     procedure DeleteProfileGeneration(const AProfileKey: string; AGeneration: Int64);
     { D5：清理过期缓存——被新代次取代的 gui_profiles_cache 行 + 超 TTL 的行，返回删除行数。 }
@@ -199,18 +201,12 @@ end;
 function PeekInt64(AObj: TJSONObject; const AName: string; ADefault: Int64): Int64;
 var
   LValue: TJSONValue;
-  LAbi: TJSONObject;
 begin
   Result := ADefault;
   if AObj = nil then Exit;
   LValue := AObj.GetValue(AName);
   if LValue is TJSONNumber then
-    Result := TJSONNumber(LValue).AsInt64
-  else if LValue is TJSONObject then
-  begin
-    LAbi := TJSONObject(LValue);
-    Result := PeekInt64(LAbi, 'major', ADefault);
-  end;
+    Result := TJSONNumber(LValue).AsInt64;
 end;
 
 { TGuiProfileStore }
@@ -242,23 +238,38 @@ function TGuiProfileStore.OpenConn(const APath: string; AReadOnly: Boolean): TFD
 var
   LLink: TFDPhysSQLiteDriverLink;
   LQuery: TFDQuery;
+  LF: THandle;
+  LHdr: array[0..19] of Byte;
 begin
+  if AReadOnly and (not TFile.Exists(APath)) then
+    Exit(nil);
   Result := TFDConnection.Create(nil);
   LLink := TFDPhysSQLiteDriverLink.Create(Result);
   LLink.DriverID := 'SQLite';
   Result.DriverName := 'SQLite';
   Result.Params.Database := APath;
-  Result.Params.Values['Synchronous'] := 'Full';
+  Result.Params.Add('Synchronous=Full');
+  Result.Params.Add('LockingMode=Normal');
+  Result.Params.Add('BusyTimeout=1500');
   if AReadOnly then
-    Result.Params.Values['OpenMode'] := 'OpenOrCreate';
-  try
-    Result.Connected := True;
-  except
-    on E: Exception do
-    begin
-      raise;
+  begin
+    Result.Params.Add('OpenMode=ReadOnly');
+    LF := FileOpen(APath, fmOpenRead or fmShareDenyNone);
+    if LF <> THandle(-1) then
+    try
+      if (FileRead(LF, LHdr, 20) = 20) and (LHdr[18] = 2) then
+        Result.Params.Add('JournalMode=WAL');
+    finally
+      FileClose(LF);
     end;
+  end
+  else
+  begin
+    Result.Params.Add('OpenMode=CreateUTF8');
+    if SameText(APath, FConsumerPath) then
+      Result.Params.Add('JournalMode=WAL');
   end;
+  Result.Connected := True;
   if AReadOnly then
   begin
     LQuery := NewQuery(Result);
@@ -644,6 +655,7 @@ var
   LQuery: TFDQuery;
 begin
   LConn := OpenConn(FConsumerPath, True);
+  if LConn = nil then Exit(False);
   try
     LQuery := NewQuery(LConn);
     try
@@ -666,6 +678,7 @@ var
 begin
   Result := 0;
   LConn := OpenConn(FConsumerPath, True);
+  if LConn = nil then Exit;
   try
     LQuery := NewQuery(LConn);
     try
@@ -689,6 +702,7 @@ var
 begin
   Result := 0;
   LConn := OpenConn(FConsumerPath, True);
+  if LConn = nil then Exit;
   try
     LQuery := NewQuery(LConn);
     try
@@ -706,10 +720,12 @@ end;
 
 function TGuiProfileStore.LoadVerifiedProfile(const AProfileKey: string;
   ANowUtc: TDateTime; out ABundle: TGuiProfileBundle;
-  out AVerdict: TGuiGateVerdict; out AMessage: string): TGuiGateVerdict;
+  out AVerdict: TGuiGateVerdict; out AMessage: string;
+  AReadOnlyConsumer: Boolean): TGuiGateVerdict;
 
   function Reject(const AV: TGuiGateVerdict; const AMsg: string): TGuiGateVerdict;
   begin
+    FreeAndNil(ABundle.Templates);
     AVerdict := AV;
     AMessage := AMsg;
     Result := AV;
@@ -743,7 +759,6 @@ var
   LClockGuard: TDateTime;
   LManAbiMajor, LManAbiMinor: Int64;
   LBPair: TPair<string, TBytes>;
-  LSqlBundle: TGuiProfileBundle;
   LConn2: TFDConnection;
   LQuery2: TFDQuery;
 begin
@@ -751,6 +766,8 @@ begin
   AMessage := '';
   FillChar(ABundle, SizeOf(ABundle), 0);
   LConn := OpenConn(FSharedPath, True);
+  if LConn = nil then
+    Exit(Reject(gvNoMatchingProfile, 'shared db missing'));
   LSql := TStringList.Create;
   LTemplates := TDictionary<string, TBytes>.Create;
   try
@@ -837,6 +854,7 @@ begin
         if IsKeyRevokedInternal(LSigningKeyId) then
           Exit(Reject(gvKeyRevoked, 'signing key revoked: ' + LSigningKeyId));
         LConn2 := OpenConn(FConsumerPath, True);
+        if LConn2 <> nil then
         try
           LQuery2 := NewQuery(LConn2);
           try
@@ -933,16 +951,11 @@ begin
           Exit(Reject(gvSignatureInvalid, 'manifest files missing profile.json'));
         // SQL 列 vs profile.json 逐字段比对（D1 切片后仅比对缓存列，余字段由已验签字节承载）
         ABundle := BundleFromJsonObject(LProfile);
-        LSqlBundle.ProfileKey := LSql[0];
-        LSqlBundle.Generation := StrToInt64Def(LSql[2], 0);
-        LSqlBundle.LocatorStrategy := StrToGuiLocatorKind(LSql[3], glkVisualMap);
-        LSqlBundle.TrustTier := StrToGuiTrustTier(LSql[4], gttProd);
-        LSqlBundle.SigningKeyId := LSql[5];
-        if (ABundle.ProfileKey <> LSqlBundle.ProfileKey)
-          or (ABundle.Generation <> LSqlBundle.Generation)
-          or (ABundle.LocatorStrategy <> LSqlBundle.LocatorStrategy)
-          or (ABundle.TrustTier <> LSqlBundle.TrustTier)
-          or (ABundle.SigningKeyId <> LSqlBundle.SigningKeyId)
+        if (ABundle.ProfileKey <> LSql[0])
+          or (ABundle.Generation <> StrToInt64Def(LSql[2], 0))
+          or (ABundle.LocatorStrategy <> StrToGuiLocatorKind(LSql[3], glkVisualMap))
+          or (ABundle.TrustTier <> StrToGuiTrustTier(LSql[4], gttProd))
+          or (ABundle.SigningKeyId <> LSql[5])
           or (LSlotKey <> LSql[1])
           or (ABundle.AppId <> LSql[6])
           or (ABundle.AppVersionMin <> LSql[7])
@@ -974,15 +987,28 @@ begin
           end;
         end;
         // ABI：manifest（已验签内容）与图纸须一致，运行时只认 major=1 且 minor 不超过已理解版本
-        LManAbiMajor := PeekInt64(LManifest, 'abi_major', PeekInt64(LManifest, 'abi', ABundle.AbiMajor));
-        LManAbiMinor := PeekInt64(LManifest, 'abi_minor', PeekInt64(LManifest, 'abi_minor', ABundle.AbiMinor));
+        LFilesValue := LManifest.GetValue('abi');
+        if LFilesValue is TJSONObject then
+        begin
+          LManAbiMajor := PeekInt64(TJSONObject(LFilesValue), 'major', ABundle.AbiMajor);
+          LManAbiMinor := PeekInt64(TJSONObject(LFilesValue), 'minor', ABundle.AbiMinor);
+        end
+        else
+        begin
+          LManAbiMajor := PeekInt64(LManifest, 'abi_major', ABundle.AbiMajor);
+          LManAbiMinor := PeekInt64(LManifest, 'abi_minor', ABundle.AbiMinor);
+        end;
         if (LManAbiMajor <> ABundle.AbiMajor) or (LManAbiMinor <> ABundle.AbiMinor)
           or (ABundle.AbiMajor <> DA_RUNTIME_ABI_MAJOR)
           or (ABundle.AbiMinor > DA_RUNTIME_ABI_MINOR) then
           Exit(Reject(gvAbiIncompatible, 'abi mismatch or unsupported'));
+        if (ABundle.AbiMinor >= 1) and (ABundle.GeometryOrigin = ggoUnknownLegacy) then
+          Exit(Reject(gvAbiIncompatible, 'abi >= 1.1 requires geometry_origin'));
         for LBPair in LTemplates do
           ABundle.Templates.Add(LBPair.Key, LBPair.Value);
         // 成功装载后推进高水位与时钟守卫（守卫只取 issued_at，绝不取 now，防自锁）
+        if not AReadOnlyConsumer then
+        begin
         LConn2 := OpenConn(FConsumerPath, False);
         try
           LQuery2 := NewQuery(LConn2);
@@ -1016,6 +1042,7 @@ begin
         finally
           LConn2.Free;
         end;
+        end;
         AVerdict := gvOk;
         Result := gvOk;
       finally
@@ -1029,6 +1056,15 @@ begin
     LSql.Free;
     LConn.Free;
   end;
+end;
+
+function TGuiProfileStore.VerifyProfileReadOnly(const AProfileKey: string;
+  ANowUtc: TDateTime; out ABundle: TGuiProfileBundle;
+  out AMessage: string): TGuiGateVerdict;
+var
+  LV: TGuiGateVerdict;
+begin
+  Result := LoadVerifiedProfile(AProfileKey, ANowUtc, ABundle, LV, AMessage, True);
 end;
 
 procedure TGuiProfileStore.RevokeKey(const AKeyId, AReason: string; ANowUtc: TDateTime);
@@ -1271,6 +1307,7 @@ var
 begin
   Result := '';
   LConn := OpenConn(FConsumerPath, True);
+  if LConn = nil then Exit;
   try
     LQuery := NewQuery(LConn);
     try
@@ -1395,6 +1432,7 @@ var
 begin
   Result := False;
   LConn := OpenConn(FConsumerPath, True);
+  if LConn = nil then Exit;
   try
     LQuery := NewQuery(LConn);
     try

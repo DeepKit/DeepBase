@@ -3,6 +3,7 @@
   ---------------------------------------------------------------------------
   Description : DPI-aware mapping of relative positions (0.0-1.0 / percentage)
                 to absolute screen pixels.
+  注意：仅限宿主 VCL UI 使用，禁止用于目标窗口几何（目标窗口几何统一走 PMv2 CaptureWindowGeometry）。
 
   DPI 真相源：逐监视器 DPI 一律取 VCL 的 TMonitor.PixelsPerInch，与
   VCL/DeepBase.VCL.HB.Tray.pas、VCL/DeepBase.VCL.HB.Grid.pas 同一口径。

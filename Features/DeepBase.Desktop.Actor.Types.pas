@@ -28,6 +28,8 @@ type
     保持 DA-001 行为；cdp_dom_dispatch 经 IWebDomExecutor 走 CDP 桥）。 }
   TGuiActionMode = (gamScreenCoordClick, gamCdpDomDispatch);
   TCommitGuardMode = (cgmHumanConfirm, cgmScopedToken, cgmDryRunStop);
+  TGuiGeometryOrigin = (ggoUnknownLegacy, ggoLegacyWindowOuter, ggoClientPhysicalPx);
+  TGuiDispatchState = (gdsNotDispatched, gdsDispatchUncertain, gdsDispatched, gdsPostVerifyFailedAfterDispatch);
 
   TGuiGateVerdict = (
     gvOk,
@@ -61,7 +63,9 @@ type
     gvDomEpochStale,
     gvDomRefNotFound,
     gvDomElementOccluded,
-    gvHumanHandoffRequired
+    gvHumanHandoffRequired,
+    gvCalibrationRejected,
+    gvUserInterrupted
   );
 
   { 单出口输入抽象：返回精确裁决码，测试注入 TFakeInputDevice 固化 ClickCount = 0 }
@@ -145,6 +149,7 @@ type
     AppVerBand: string;
     AbiMajor: Integer;
     AbiMinor: Integer;
+    GeometryOrigin: TGuiGeometryOrigin;
     Controls: TArray<TGuiControlSpec>;
     Templates: TDictionary<string, TBytes>;
     function FindControl(const AKey: string; out AControl: TGuiControlSpec): Boolean;
@@ -161,6 +166,10 @@ type
     Title: string;
     DpiScalePct: Integer;
     ScreenOrigin: TPoint;
+    OuterWindowRectPx, ClientScreenRectPx, VisibleFrameRectPx: TRect;
+    FrameRootHwnd: HWND;
+    ScreenScopeKey: string;
+    MonitorDpiPct: Integer;
     function ComputeHash: string;
   end;
 
@@ -192,6 +201,7 @@ type
     LocatedPoint: TPoint;
     LocatedRect: TRect;
     EnvHash: string;
+    DispatchState: TGuiDispatchState;
   end;
 
   ILocatorStrategy = interface
@@ -218,6 +228,8 @@ function GuiActionModeToStr(AMode: TGuiActionMode): string;
 function StrToGuiActionMode(const AValue: string; ADefault: TGuiActionMode): TGuiActionMode;
 function CommitGuardModeToStr(AMode: TCommitGuardMode): string;
 function StrToCommitGuardMode(const AValue: string; ADefault: TCommitGuardMode): TCommitGuardMode;
+function GuiGeometryOriginToStr(AOrigin: TGuiGeometryOrigin): string;
+function StrToGuiGeometryOrigin(const AValue: string; ADefault: TGuiGeometryOrigin): TGuiGeometryOrigin;
 function GuiGateVerdictToStr(AVerdict: TGuiGateVerdict): string;
 
 function ComputeSlotKey(const AProfileKey, AAppVerBand: string;
@@ -369,6 +381,23 @@ begin
   else Result := ADefault;
 end;
 
+function GuiGeometryOriginToStr(AOrigin: TGuiGeometryOrigin): string;
+begin
+  case AOrigin of
+    ggoLegacyWindowOuter: Result := 'window_outer_px';
+    ggoClientPhysicalPx: Result := 'client_physical_px';
+  else
+    Result := '';
+  end;
+end;
+
+function StrToGuiGeometryOrigin(const AValue: string; ADefault: TGuiGeometryOrigin): TGuiGeometryOrigin;
+begin
+  if AValue = 'client_physical_px' then Result := ggoClientPhysicalPx
+  else if AValue = 'window_outer_px' then Result := ggoLegacyWindowOuter
+  else Result := ADefault;
+end;
+
 function GuiGateVerdictToStr(AVerdict: TGuiGateVerdict): string;
 const
   Names: array [TGuiGateVerdict] of string = (
@@ -382,7 +411,7 @@ const
     'gvGuardRoiCorrupted', 'gvCircuitOpen', 'gvHumanConfirmRequired',
     'gvCommitGrantInvalid', 'gvCommitDuplicateBlocked', 'gvCommitUncertain',
     'gvDomEpochStale', 'gvDomRefNotFound', 'gvDomElementOccluded',
-    'gvHumanHandoffRequired');
+    'gvHumanHandoffRequired', 'gvCalibrationRejected', 'gvUserInterrupted');
 begin
   Result := Names[AVerdict];
 end;
@@ -593,14 +622,15 @@ begin
   Result.ApproverId := JsonStr(AObj, 'approver_id', '');
   Result.SigningKeyId := JsonStr(AObj, 'signing_key_id', '');
   Result.AppVerBand := JsonStr(AObj, 'app_ver_band', '*');
-  Result.AbiMajor := 0;
-  Result.AbiMinor := 0;
+  Result.GeometryOrigin := StrToGuiGeometryOrigin(JsonStr(AObj, 'geometry_origin', ''), ggoUnknownLegacy);
+  Result.AbiMajor := JsonInt(AObj, 'abi_major', 0);
+  Result.AbiMinor := JsonInt(AObj, 'abi_minor', 0);
   LValue := AObj.GetValue('abi');
   if LValue is TJSONObject then
   begin
     LAbi := TJSONObject(LValue);
-    Result.AbiMajor := JsonInt(LAbi, 'major', 0);
-    Result.AbiMinor := JsonInt(LAbi, 'minor', 0);
+    Result.AbiMajor := JsonInt(LAbi, 'major', Result.AbiMajor);
+    Result.AbiMinor := JsonInt(LAbi, 'minor', Result.AbiMinor);
   end;
   Result.Controls := nil;
   LValue := AObj.GetValue('controls');
