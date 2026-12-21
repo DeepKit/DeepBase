@@ -53,18 +53,17 @@ type
     function FindMonitorForWindow(AFrameRootHwnd: HWND; out AMonitor: TScreenMonitorTopology; out AErr: string): Boolean;
   end;
   IBoundWindowLease = interface ['{6E4B9D12-8A3F-4C21-B5E7-2D90A1F4C302}']
-    function GetIdentity: TWindowTripleIdentity;
-    function GetBindingInstanceGuid: string;
-    function GetProcessLocalEpoch: Int64;
-    function GetProcessHandle: THandle;
+    function GetIdentity: TWindowTripleIdentity; function GetBindingInstanceGuid: string;
+    function GetProcessLocalEpoch: Int64; function GetProcessHandle: THandle;
     function Verify(out AVerdict: TWindowBindVerdict; out AErr: string): Boolean;
   end;
   TWin32ScreenTopologyProvider = class(TInterfacedObject, IScreenTopologyProvider)
+  protected
+    function QueryRawTopology(out AMonitors: TArray<TScreenMonitorTopology>; out AErr: string): Boolean; virtual;
   public
     function EnumerateTopology(out AMonitors: TArray<TScreenMonitorTopology>; out AErr: string): Boolean;
     function FindMonitorForWindow(AFrameRootHwnd: HWND; out AMonitor: TScreenMonitorTopology; out AErr: string): Boolean;
   end;
-
 function CaptureWindowGeometry(AGeometryHwnd, AFrameRootHwnd: HWND; out AOuter, AClient, AVisibleFrame: TRect; out AErr: string): Boolean;
 function ApplyDisplayConfigPaths(var AMonitors: TArray<TScreenMonitorTopology>; const APaths: TArray<TDisplayConfigPathInfo>; const AGetDeviceInfo: TDisplayConfigDeviceInfoFunc; out AErr: string): Boolean;
 function BuildScreenScopeKey(const AMonitor: TScreenMonitorTopology; AFrameRootDpiPct: Integer; AAwareness: TWindowDpiAwarenessKind; const AAllMonitors: TArray<TScreenMonitorTopology>): TScreenScopeInfo;
@@ -94,13 +93,11 @@ begin
   LLen := RealGetWindowClassW(AWnd, @LBuf[0], Length(LBuf));
   if LLen > 0 then SetString(Result, PWideChar(@LBuf[0]), LLen);
 end;
-
 function ReadRole(AWnd: HWND): TWindowRoleIdentity;
 begin
   Result := Default(TWindowRoleIdentity); Result.Hwnd := AWnd; if AWnd = 0 then Exit;
   Result.Tid := GetWindowThreadProcessId(AWnd, @Result.Pid); Result.RealClass := ReadRealClass(AWnd);
 end;
-
 function ReadProcessExe(APid: Cardinal): string;
 var LProc: THandle; LBuf: array[0..511] of WideChar; LNeed: DWORD;
 begin
@@ -110,20 +107,14 @@ begin
     LNeed := Length(LBuf); if QueryFullProcessImageNameW(LProc, 0, @LBuf[0], LNeed) then Result := ExtractFileName(string(PWideChar(@LBuf[0])));
   finally CloseHandle(LProc); end;
 end;
-
 function ReadWindowTitle(AWnd: HWND): string;
 var LBuf: array[0..511] of WideChar; LLen: Integer;
 begin
   LBuf[0] := #0; LLen := GetWindowTextW(AWnd, @LBuf[0], Length(LBuf)); // 严禁跨进程发送 WM_GETTEXT（防挂起窗死锁）。
   if LLen > 0 then SetString(Result, PWideChar(@LBuf[0]), LLen) else Result := '';
 end;
-
-procedure SetWindowCloakProbeForTest(const AProbe: TWindowCloakProbeFunc);
-begin GCloakProbe := AProbe; end;
-
-procedure SetWindowFrameProbeForTest(const AProbe: TWindowFrameProbeFunc);
-begin GFrameProbe := AProbe; end;
-
+procedure SetWindowCloakProbeForTest(const AProbe: TWindowCloakProbeFunc); begin GCloakProbe := AProbe; end;
+procedure SetWindowFrameProbeForTest(const AProbe: TWindowFrameProbeFunc); begin GFrameProbe := AProbe; end;
 function QueryWindowCloakStatus(AWnd: HWND): TWindowCloakQueryStatus;
 var LCloak: DWORD;
 begin
@@ -132,18 +123,13 @@ begin
   if DwmGetWindowAttribute(AWnd, DWMWA_CLOAKED, @LCloak, SizeOf(LCloak)) <> S_OK then Result := wcqQueryFailed
   else if LCloak <> 0 then Result := wcqCloaked else Result := wcqNotCloaked;
 end;
-
-function IsWindowCloaked(AWnd: HWND): Boolean;
-begin Result := QueryWindowCloakStatus(AWnd) <> wcqNotCloaked; end;
-
+function IsWindowCloaked(AWnd: HWND): Boolean; begin Result := QueryWindowCloakStatus(AWnd) <> wcqNotCloaked; end;
 function ReadVisibleFrame(AFrameRootHwnd: HWND; out ARect: TRect): Boolean;
 begin
   if Assigned(GFrameProbe) then Exit(GFrameProbe(AFrameRootHwnd, ARect));
-  ARect := Default(TRect);
-  Result := DwmGetWindowAttribute(AFrameRootHwnd, DWMWA_EXTENDED_FRAME_BOUNDS, @ARect, SizeOf(ARect)) = S_OK;
+  ARect := Default(TRect); Result := DwmGetWindowAttribute(AFrameRootHwnd, DWMWA_EXTENDED_FRAME_BOUNDS, @ARect, SizeOf(ARect)) = S_OK;
   if not Result then Result := GetWindowRect(AFrameRootHwnd, ARect);
 end;
-
 function MatchWindowClass(const AActualClass, APattern: string; AMode: TWindowClassMatchMode): Boolean;
 var LA, LP: string; LI, LJ, LStar, LMatch: Integer;
 begin
@@ -160,7 +146,6 @@ begin
   while (LJ <= Length(LP)) and (LP[LJ] = '*') do Inc(LJ);
   Result := LJ > Length(LP);
 end;
-
 function CaptureWindowGeometry(AGeometryHwnd, AFrameRootHwnd: HWND; out AOuter, AClient, AVisibleFrame: TRect; out AErr: string): Boolean;
 var LPrevCtx: DPI_AWARENESS_CONTEXT; LCli: TRect; LMap: Integer;
 begin
@@ -178,7 +163,6 @@ begin
     Result := True;
   finally SetThreadDpiAwarenessContext(LPrevCtx); end;
 end;
-
 function FormatTargetToken(const ATgt: TScreenTargetDescriptor; const AMonName: string; const ARect: TRect): string;
 var LId: string;
 begin
@@ -187,7 +171,6 @@ begin
   LId := Trim(ATgt.MonitorDevicePath); if LId = '' then LId := AMonName;
   Result := Format('NOEDID:%s:%s:%dx%d', [Trim(ATgt.FriendlyName), LId, ARect.Width, ARect.Height]);
 end;
-
 function SortAndBaseKey(const ATargets: TArray<TScreenTargetDescriptor>; const AMonName: string; const ARect: TRect; out AValidCount: Integer; out ASorted: TArray<TScreenTargetDescriptor>): string;
 var I: Integer; LParts: TStringList;
 begin
@@ -209,7 +192,6 @@ begin
     else if (AValidCount = 1) or ((Length(ASorted) = 1) and ASorted[0].QueryFailed) then Result := LParts[0] else Result := '';
   finally LParts.Free; end;
 end;
-
 function BuildScreenScopeKey(const AMonitor: TScreenMonitorTopology; AFrameRootDpiPct: Integer; AAwareness: TWindowDpiAwarenessKind; const AAllMonitors: TArray<TScreenMonitorTopology>): TScreenScopeInfo;
 var LValid, LOtherValid, I: Integer; LSorted, LOtherSorted: TArray<TScreenTargetDescriptor>; LBase, LOtherBase, LDisamb: string; LDup: Boolean;
 begin
@@ -232,7 +214,6 @@ begin
   LDisamb := ''; if (Length(LSorted) > 0) and (LSorted[0].MonitorDevicePath <> '') then LDisamb := LSorted[0].MonitorDevicePath else LDisamb := AMonitor.MonitorDeviceName;
   if LDup and (LDisamb <> '') then Result.ScreenScopeKey := LBase + ':' + LDisamb else Result.ScreenScopeKey := LBase;
 end;
-
 function MonEnumProc(AMon: HMONITOR; ADc: HDC; ARect: PRect; AData: LPARAM): BOOL; stdcall;
 var LList: TList<TScreenMonitorTopology>; LInfo: TMonitorInfoExW; LItem: TScreenMonitorTopology; LDx, LDy: UINT;
 begin
@@ -246,11 +227,11 @@ begin
   end;
   Result := True;
 end;
-
 function ApplyDisplayConfigPaths(var AMonitors: TArray<TScreenMonitorTopology>; const APaths: TArray<TDisplayConfigPathInfo>; const AGetDeviceInfo: TDisplayConfigDeviceInfoFunc; out AErr: string): Boolean;
-var I, J, LMatched, LMatchIdx: Integer; LSrc: TDisplayConfigSourceDeviceName; LTgt: TDisplayConfigTargetDeviceName; LDesc: TScreenTargetDescriptor; LTargets: TArray<TScreenTargetDescriptor>; LSrcErr, LTgtErr: LONG;
+var I, J, LMatched, LMatchIdx: Integer; LSrc: TDisplayConfigSourceDeviceName; LTgt: TDisplayConfigTargetDeviceName; LDesc: TScreenTargetDescriptor; LTargets: TArray<TScreenTargetDescriptor>; LWork: TArray<TScreenMonitorTopology>; LSrcErr, LTgtErr: LONG;
 begin
-  Result := False; AErr := '';
+  Result := False; AErr := ''; SetLength(LWork, Length(AMonitors));
+  for J := 0 to High(AMonitors) do begin LWork[J] := AMonitors[J]; LWork[J].Targets := Copy(AMonitors[J].Targets); end;
   for I := 0 to High(APaths) do begin
     LSrc := Default(TDisplayConfigSourceDeviceName); LSrc.Header.InfoType := DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME; LSrc.Header.Size := SizeOf(LSrc); LSrc.Header.AdapterId := APaths[I].SourceInfo.AdapterId; LSrc.Header.Id := APaths[I].SourceInfo.Id;
     if Assigned(AGetDeviceInfo) then LSrcErr := AGetDeviceInfo(@LSrc) else LSrcErr := DisplayConfigGetDeviceInfo(@LSrc);
@@ -260,14 +241,13 @@ begin
     LDesc := Default(TScreenTargetDescriptor);
     if LTgtErr <> ERROR_SUCCESS then begin LDesc.QueryFailed := True; LDesc.FriendlyName := 'TARGET_QUERY_FAILED'; LDesc.MonitorDevicePath := Format('ERR:%u:%u:%d', [APaths[I].TargetInfo.AdapterId.LowPart, APaths[I].TargetInfo.Id, LTgtErr]); end
     else begin LDesc.EdidManufactureId := LTgt.EdidManufactureId; LDesc.EdidProductCodeId := LTgt.EdidProductCodeId; LDesc.FriendlyName := PWideChar(@LTgt.MonitorFriendlyDeviceName[0]); LDesc.MonitorDevicePath := PWideChar(@LTgt.MonitorDevicePath[0]); LDesc.EdidValid := ((LTgt.Flags and DISPLAYCONFIG_TARGET_EDID_IDS_VALID) <> 0) and ((LTgt.EdidManufactureId <> 0) or (LTgt.EdidProductCodeId <> 0)); end;
-    LMatched := 0; LMatchIdx := -1; for J := 0 to High(AMonitors) do if SameText(AMonitors[J].MonitorDeviceName, PWideChar(@LSrc.ViewGdiDeviceName[0])) then begin Inc(LMatched); LMatchIdx := J; end;
+    LMatched := 0; LMatchIdx := -1; for J := 0 to High(LWork) do if SameText(LWork[J].MonitorDeviceName, PWideChar(@LSrc.ViewGdiDeviceName[0])) then begin Inc(LMatched); LMatchIdx := J; end;
     if LMatched <> 1 then begin AErr := Format('DISPLAYCONFIG_SOURCE_MATCH_COUNT:%d', [LMatched]); Exit; end;
-    LTargets := AMonitors[LMatchIdx].Targets; SetLength(LTargets, Length(LTargets) + 1); LTargets[High(LTargets)] := LDesc; AMonitors[LMatchIdx].Targets := LTargets;
+    LTargets := LWork[LMatchIdx].Targets; SetLength(LTargets, Length(LTargets) + 1); LTargets[High(LTargets)] := LDesc; LWork[LMatchIdx].Targets := LTargets;
   end;
-  Result := True;
+  AMonitors := LWork; Result := True;
 end;
-
-function TWin32ScreenTopologyProvider.EnumerateTopology(out AMonitors: TArray<TScreenMonitorTopology>; out AErr: string): Boolean;
+function TWin32ScreenTopologyProvider.QueryRawTopology(out AMonitors: TArray<TScreenMonitorTopology>; out AErr: string): Boolean;
 var LPrevCtx: DPI_AWARENESS_CONTEXT; LList: TList<TScreenMonitorTopology>; LNumPaths, LNumModes: UINT;
   LPaths: TArray<TDisplayConfigPathInfo>; LModes: TArray<TDisplayConfigModeInfo>; LQErr: LONG; LRetry: Integer;
 begin
@@ -275,31 +255,41 @@ begin
   LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   if NativeUInt(LPrevCtx) = 0 then begin AErr := 'PMV2_CONTEXT_UNAVAILABLE'; Exit; end;
   LList := TList<TScreenMonitorTopology>.Create;
-  try
-    try
-      EnumDisplayMonitors(0, nil, @MonEnumProc, LPARAM(LList)); AMonitors := LList.ToArray;
-      if Length(AMonitors) = 0 then begin AErr := 'NO_MONITORS_ENUMERATED'; Exit; end;
-      LQErr := ERROR_SUCCESS;
-      for LRetry := 0 to 1 do begin
-        LNumPaths := 0; LNumModes := 0; LQErr := GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, LNumPaths, LNumModes);
-        if LQErr <> ERROR_SUCCESS then Break;
-        if LNumPaths = 0 then Break;
-        SetLength(LPaths, LNumPaths); SetLength(LModes, LNumModes);
-        LQErr := QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, LNumPaths, @LPaths[0], LNumModes, @LModes[0], nil);
-        if LQErr <> ERROR_INSUFFICIENT_BUFFER then begin SetLength(LPaths, LNumPaths); Break; end;
-      end;
-      if LQErr <> ERROR_SUCCESS then begin AErr := Format('DISPLAYCONFIG_QUERY_FAILED:%d', [LQErr]); AMonitors := nil; Exit; end;
-      if (Length(LPaths) > 0) and (not ApplyDisplayConfigPaths(AMonitors, LPaths, nil, AErr)) then begin AMonitors := nil; Exit; end;
-      Result := True;
-    finally LList.Free; end;
-  finally SetThreadDpiAwarenessContext(LPrevCtx); end;
+  try try
+    EnumDisplayMonitors(0, nil, @MonEnumProc, LPARAM(LList)); AMonitors := LList.ToArray;
+    if Length(AMonitors) = 0 then begin AErr := 'NO_MONITORS_ENUMERATED'; Exit; end;
+    LQErr := ERROR_SUCCESS;
+    for LRetry := 0 to 1 do begin
+      LNumPaths := 0; LNumModes := 0; LQErr := GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, LNumPaths, LNumModes);
+      if (LQErr <> ERROR_SUCCESS) or (LNumPaths = 0) then Break;
+      SetLength(LPaths, LNumPaths); SetLength(LModes, LNumModes);
+      LQErr := QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, LNumPaths, @LPaths[0], LNumModes, @LModes[0], nil);
+      if LQErr <> ERROR_INSUFFICIENT_BUFFER then begin SetLength(LPaths, LNumPaths); Break; end;
+    end;
+    if LQErr <> ERROR_SUCCESS then begin AErr := Format('DISPLAYCONFIG_QUERY_FAILED:%d', [LQErr]); AMonitors := nil; Exit; end;
+    if (Length(LPaths) > 0) and (not ApplyDisplayConfigPaths(AMonitors, LPaths, nil, AErr)) then begin AMonitors := nil; Exit; end;
+    Result := True;
+  finally LList.Free; end; finally SetThreadDpiAwarenessContext(LPrevCtx); end;
 end;
-
+function TWin32ScreenTopologyProvider.EnumerateTopology(out AMonitors: TArray<TScreenMonitorTopology>; out AErr: string): Boolean;
+var I, J: Integer;
+begin
+  Result := False; if not QueryRawTopology(AMonitors, AErr) then begin AMonitors := nil; Exit; end;
+  for I := 0 to High(AMonitors) do for J := 0 to High(AMonitors[I].Targets) do if AMonitors[I].Targets[J].QueryFailed then begin AErr := 'SCREEN_TARGET_QUERY_FAILED'; AMonitors := nil; Exit; end;
+  Result := True;
+end;
+function TargetsEqual(const A, B: TArray<TScreenTargetDescriptor>): Boolean;
+var I: Integer;
+begin
+  if Length(A) <> Length(B) then Exit(False);
+  for I := 0 to High(A) do
+    if (A[I].EdidManufactureId <> B[I].EdidManufactureId) or (A[I].EdidProductCodeId <> B[I].EdidProductCodeId) or (A[I].FriendlyName <> B[I].FriendlyName) or (A[I].MonitorDevicePath <> B[I].MonitorDevicePath) or (A[I].EdidValid <> B[I].EdidValid) or (A[I].QueryFailed <> B[I].QueryFailed) then Exit(False);
+  Result := True;
+end;
 function TWin32ScreenTopologyProvider.FindMonitorForWindow(AFrameRootHwnd: HWND; out AMonitor: TScreenMonitorTopology; out AErr: string): Boolean;
 var LAll: TArray<TScreenMonitorTopology>; LHMon: HMONITOR; I: Integer;
 begin
-  Result := False; AMonitor := Default(TScreenMonitorTopology); AErr := '';
-  LHMon := MonitorFromWindow(AFrameRootHwnd, MONITOR_DEFAULTTONULL);
+  Result := False; AMonitor := Default(TScreenMonitorTopology); AErr := ''; LHMon := MonitorFromWindow(AFrameRootHwnd, MONITOR_DEFAULTTONULL);
   if LHMon = 0 then begin AErr := 'WINDOW_OFF_SCREEN'; Exit; end;
   if not EnumerateTopology(LAll, AErr) then Exit;
   for I := 0 to High(LAll) do if LAll[I].MonitorHandle = LHMon then begin AMonitor := LAll[I]; Exit(True); end;
@@ -307,19 +297,26 @@ begin
 end;
 
 function CaptureScreenScope(AFrameRootHwnd: HWND; out AInfo: TScreenScopeInfo; out AErr: string; const AProvider: IScreenTopologyProvider): Boolean;
-var LProv: IScreenTopologyProvider; LAll: TArray<TScreenMonitorTopology>; LMon: TScreenMonitorTopology; LDpi: UINT; LDpiPct, I, J: Integer; LAware: TWindowDpiAwarenessKind;
+var LProv: IScreenTopologyProvider; LAll: TArray<TScreenMonitorTopology>; LMon: TScreenMonitorTopology; LHMon: HMONITOR; LDpi: UINT; LDpiPct, I, J: Integer; LAware: TWindowDpiAwarenessKind; LSnapOk: Boolean;
 begin
   Result := False; AInfo := Default(TScreenScopeInfo); AErr := '';
   if not IsWindow(AFrameRootHwnd) then begin AErr := 'INVALID_WINDOW'; Exit; end;
-  LProv := AProvider; if LProv = nil then LProv := TWin32ScreenTopologyProvider.Create;
-  if (not LProv.EnumerateTopology(LAll, AErr)) or (not LProv.FindMonitorForWindow(AFrameRootHwnd, LMon, AErr)) then Exit;
+  if AProvider = nil then begin
+    LHMon := MonitorFromWindow(AFrameRootHwnd, MONITOR_DEFAULTTONULL); if LHMon = 0 then begin AErr := 'WINDOW_OFF_SCREEN'; Exit; end;
+    LProv := TWin32ScreenTopologyProvider.Create; if not LProv.EnumerateTopology(LAll, AErr) then Exit;
+    LSnapOk := False; for I := 0 to High(LAll) do if LAll[I].MonitorHandle = LHMon then begin LMon := LAll[I]; LSnapOk := True; Break; end;
+    if not LSnapOk then begin AErr := 'MONITOR_NOT_IN_TOPOLOGY'; Exit; end;
+  end else begin
+    if (not AProvider.EnumerateTopology(LAll, AErr)) or (not AProvider.FindMonitorForWindow(AFrameRootHwnd, LMon, AErr)) then Exit;
+    LSnapOk := False;
+    for I := 0 to High(LAll) do if (LAll[I].MonitorHandle = LMon.MonitorHandle) and SameText(LAll[I].MonitorDeviceName, LMon.MonitorDeviceName) and (LAll[I].BoundsPx = LMon.BoundsPx) and (LAll[I].WorkAreaPx = LMon.WorkAreaPx) and (LAll[I].MonitorDpiPct = LMon.MonitorDpiPct) and TargetsEqual(LAll[I].Targets, LMon.Targets) then begin LSnapOk := True; Break; end;
+    if not LSnapOk then begin AErr := 'TOPOLOGY_SNAPSHOT_MISMATCH'; Exit; end;
+  end;
   for I := 0 to High(LMon.Targets) do if LMon.Targets[I].QueryFailed then begin AErr := 'SCREEN_TARGET_QUERY_FAILED'; Exit; end;
   for I := 0 to High(LAll) do for J := 0 to High(LAll[I].Targets) do if LAll[I].Targets[J].QueryFailed then begin AErr := 'SCREEN_TARGET_QUERY_FAILED'; Exit; end;
   LDpi := GetDpiForWindow(AFrameRootHwnd); if LDpi > 0 then LDpiPct := Integer((LDpi * 100) div 96) else LDpiPct := 100;
   case GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(AFrameRootHwnd)) of
-    DPI_AWARENESS_UNAWARE: LAware := wdakUnaware;
-    DPI_AWARENESS_SYSTEM_AWARE: LAware := wdakSystemAware;
-    DPI_AWARENESS_PER_MONITOR_AWARE: LAware := wdakPerMonitorAware;
+    DPI_AWARENESS_UNAWARE: LAware := wdakUnaware; DPI_AWARENESS_SYSTEM_AWARE: LAware := wdakSystemAware; DPI_AWARENESS_PER_MONITOR_AWARE: LAware := wdakPerMonitorAware;
   else LAware := wdakUnknown; end;
   AInfo := BuildScreenScopeKey(LMon, LDpiPct, LAware, LAll); Result := True;
 end;

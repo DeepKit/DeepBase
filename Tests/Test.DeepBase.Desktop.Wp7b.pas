@@ -22,6 +22,7 @@ uses
   System.IOUtils,
   System.RegularExpressions,
   Winapi.Windows,
+  Winapi.MultiMon,
   DeepBase.Platform.Win32.WindowFinder;
 
 type
@@ -45,10 +46,21 @@ type
   public
     Monitors: TArray<TScreenMonitorTopology>;
     SelectedIndex: Integer;
+    OverrideSelected: Boolean;
+    SelectedMonitor: TScreenMonitorTopology;
     function EnumerateTopology(out AMonitors: TArray<TScreenMonitorTopology>;
       out AErr: string): Boolean;
     function FindMonitorForWindow(AFrameRootHwnd: HWND;
       out AMonitor: TScreenMonitorTopology; out AErr: string): Boolean;
+  end;
+
+  TWp7bNativeSeqTopologyProvider = class(TWin32ScreenTopologyProvider)
+  public
+    CallCount: Integer;
+    Snapshots: TArray<TArray<TScreenMonitorTopology>>;
+  protected
+    function QueryRawTopology(out AMonitors: TArray<TScreenMonitorTopology>;
+      out AErr: string): Boolean; override;
   end;
 
 function TFakeTopologyProvider.EnumerateTopology(
@@ -63,7 +75,12 @@ function TFakeTopologyProvider.FindMonitorForWindow(AFrameRootHwnd: HWND;
   out AMonitor: TScreenMonitorTopology; out AErr: string): Boolean;
 begin
   AErr := '';
-  if (SelectedIndex >= 0) and (SelectedIndex <= High(Monitors)) then
+  if OverrideSelected then
+  begin
+    AMonitor := SelectedMonitor;
+    Result := True;
+  end
+  else if (SelectedIndex >= 0) and (SelectedIndex <= High(Monitors)) then
   begin
     AMonitor := Monitors[SelectedIndex];
     Result := True;
@@ -73,6 +90,29 @@ begin
     AMonitor := Default(TScreenMonitorTopology);
     AErr := 'MISSING_FAKE_MONITOR';
     Result := False;
+  end;
+end;
+
+function TWp7bNativeSeqTopologyProvider.QueryRawTopology(
+  out AMonitors: TArray<TScreenMonitorTopology>; out AErr: string): Boolean;
+var
+  LIdx: Integer;
+begin
+  AErr := '';
+  Inc(CallCount);
+  if Length(Snapshots) = 0 then
+  begin
+    AMonitors := nil;
+    AErr := 'NO_SNAPSHOTS';
+    Result := False;
+  end
+  else
+  begin
+    LIdx := CallCount - 1;
+    if LIdx > High(Snapshots) then
+      LIdx := High(Snapshots);
+    AMonitors := Copy(Snapshots[LIdx]);
+    Result := True;
   end;
 end;
 
@@ -264,6 +304,7 @@ begin
       end else Result := ERROR_SUCCESS;
     end, LErr));
   Assert.AreEqual('DISPLAYCONFIG_SOURCE_QUERY_FAILED:31', LErr);
+  Assert.AreEqual(Integer(0), Integer(Length(LMons[0].Targets)));
 
   // R11-01: Single failed target query uses QFAIL token (never DEV:) and CaptureScreenScope fails closed;
   // unmatched (0) or duplicate (2) source monitor attachments fail closed with exact match count.
@@ -328,6 +369,82 @@ begin
   Assert.AreEqual('DISPLAYCONFIG_SOURCE_MATCH_COUNT:2', LErr);
   Assert.AreEqual(Integer(0), Integer(Length(LMons[0].Targets)));
   Assert.AreEqual(Integer(0), Integer(Length(LMons[1].Targets)));
+
+  // R12-01: Native EnumerateTopology/FindMonitorForWindow rejects sibling QueryFailed across consecutive snapshots;
+  // injected provider snapshot drift between EnumerateTopology and FindMonitorForWindow fails closed.
+  var LDeskMon := LPrimary;
+  LDeskMon.MonitorHandle := MonitorFromWindow(GetDesktopWindow, MONITOR_DEFAULTTONULL);
+  Assert.IsTrue(LDeskMon.MonitorHandle <> 0);
+  var LSibClean := LSecondary;
+  var LSibFail := LSecondary;
+  LSibFail.Targets := [MakeTarget(0, 0, 'TARGET_QUERY_FAILED', 'ERR:5:99:31', False)];
+  LSibFail.Targets[0].QueryFailed := True;
+  var LSeqObj := TWp7bNativeSeqTopologyProvider.Create;
+  var LSeqProv: IScreenTopologyProvider := LSeqObj;
+  LSeqObj.Snapshots := [[LDeskMon, LSibClean], [LDeskMon, LSibFail]];
+  var LSeqAll: TArray<TScreenMonitorTopology>;
+  var LFoundMon: TScreenMonitorTopology;
+  LSeqObj.CallCount := 0;
+  Assert.IsTrue(LSeqProv.EnumerateTopology(LSeqAll, LErr), LErr);
+  Assert.IsFalse(LSeqProv.FindMonitorForWindow(GetDesktopWindow, LFoundMon, LErr));
+  Assert.AreEqual('SCREEN_TARGET_QUERY_FAILED', LErr);
+  LSeqObj.CallCount := 0;
+  Assert.IsFalse(CaptureScreenScope(GetDesktopWindow, LFailScope, LErr, LSeqProv));
+  Assert.AreEqual('SCREEN_TARGET_QUERY_FAILED', LErr);
+
+  var LDriftMon := LPrimary;
+  LDriftMon.BoundsPx := Rect(0, 0, 1920, 1080);
+  LFailProvObj.Monitors := [LPrimary];
+  LFailProvObj.SelectedIndex := 0;
+  LFailProvObj.OverrideSelected := True;
+  LFailProvObj.SelectedMonitor := LDriftMon;
+  Assert.IsFalse(CaptureScreenScope(GetDesktopWindow, LFailScope, LErr, LFailProv));
+  Assert.AreEqual('TOPOLOGY_SNAPSHOT_MISMATCH', LErr);
+  LFailProvObj.OverrideSelected := False;
+
+  // R12-02: Failed multi-path ApplyDisplayConfigPaths leaves caller AMonitors completely unmutated.
+  var LPreTarget := MakeTarget($1111, $2222, 'PRE_SEEDED', '\\?\DISPLAY#PRE#0', True);
+  LMons := [LPrimary];
+  LMons[0].Targets := [LPreTarget];
+  Assert.IsFalse(ApplyDisplayConfigPaths(LMons, LPaths,
+    function(APacket: Pointer): LONG
+    var LHdr: ^TDisplayConfigDeviceInfoHeader; LSrc: ^TDisplayConfigSourceDeviceName;
+    begin
+      LHdr := APacket;
+      if LHdr^.InfoType = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME then
+      begin
+        LSrc := APacket;
+        if LHdr^.Id = 1 then StrPCopy(LSrc^.ViewGdiDeviceName, '\\.\DISPLAY1')
+        else StrPCopy(LSrc^.ViewGdiDeviceName, '\\.\DISPLAY99');
+      end;
+      Result := ERROR_SUCCESS;
+    end, LErr));
+  Assert.AreEqual('DISPLAYCONFIG_SOURCE_MATCH_COUNT:0', LErr);
+  Assert.AreEqual(Integer(1), Integer(Length(LMons[0].Targets)));
+  Assert.AreEqual('PRE_SEEDED', LMons[0].Targets[0].FriendlyName);
+
+  var LSecDup := LSecondary; LSecDup.Targets := nil;
+  LMons := [LPrimary, LSecondary, LSecDup];
+  LMons[0].Targets := [LPreTarget];
+  LMons[1].Targets := nil;
+  Assert.IsFalse(ApplyDisplayConfigPaths(LMons, LPaths,
+    function(APacket: Pointer): LONG
+    var LHdr: ^TDisplayConfigDeviceInfoHeader; LSrc: ^TDisplayConfigSourceDeviceName;
+    begin
+      LHdr := APacket;
+      if LHdr^.InfoType = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME then
+      begin
+        LSrc := APacket;
+        if LHdr^.Id = 1 then StrPCopy(LSrc^.ViewGdiDeviceName, '\\.\DISPLAY1')
+        else StrPCopy(LSrc^.ViewGdiDeviceName, '\\.\DISPLAY2');
+      end;
+      Result := ERROR_SUCCESS;
+    end, LErr));
+  Assert.AreEqual('DISPLAYCONFIG_SOURCE_MATCH_COUNT:2', LErr);
+  Assert.AreEqual(Integer(1), Integer(Length(LMons[0].Targets)));
+  Assert.AreEqual('PRE_SEEDED', LMons[0].Targets[0].FriendlyName);
+  Assert.AreEqual(Integer(0), Integer(Length(LMons[1].Targets)));
+  Assert.AreEqual(Integer(0), Integer(Length(LMons[2].Targets)));
 end;
 
 procedure TTestDesktopWp7b.Test_Wp7b_CaptureGeometry_BindLease_OcclusionFailClosed;
