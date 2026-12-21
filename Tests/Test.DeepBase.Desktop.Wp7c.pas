@@ -31,9 +31,6 @@ uses
   System.Variants,
   Winapi.Windows,
   UIAutomationClient_TLB,
-  Vcl.Controls,
-  Vcl.ExtCtrls,
-  Vcl.Forms,
   Vcl.Graphics,
   FireDAC.Comp.Client,
   FireDAC.Phys.SQLite,
@@ -44,6 +41,7 @@ uses
   DeepBase.Manifest.Verifier,
   DeepBase.ClipboardGuard,
   DeepBase.Desktop.Perception.ColorMatch,
+  DeepBase.Platform.Win32.Ime,
   DeepBase.Platform.Win32.Focus,
   DeepBase.Platform.Win32.Input,
   DeepBase.Platform.Win32.WindowFinder,
@@ -152,6 +150,14 @@ type
     procedure Restore;
     function GetOriginalContent: string;
     function IsSaved: Boolean;
+  end;
+  TWp7cNoOpImeGuard = class(TInterfacedObject, IWin32ImeGuard)
+  public
+    function ProbeSnapshot(ATargetHwnd: HWND): TWin32ImeSnapshot;
+    function IsComposing(ATargetHwnd: HWND): Boolean;
+    function TrySuspendForDirectInput(ATargetHwnd: HWND; AAbortIfComposing: Boolean;
+      out ASnapshot: TWin32ImeSnapshot; out AError: string): Boolean;
+    procedure Restore(const ASnapshot: TWin32ImeSnapshot);
   end;
   TWp7cFakeUiaCond = class(TInterfacedObject, IUIAutomationCondition) end;
   TWp7cFixedLocator = class(TInterfacedObject, ILocatorStrategy)
@@ -1424,7 +1430,8 @@ begin
 
       var LSink2 := TWp7cFakeInputSink.Create; LSink2.Bounds := Rect(0, 0, 200, 200);
       var LFocus2 := TWin32FocusGuard.Create(TWp7cFakeFocusBackend.Create);
-      var LDriver2 := TWin32InputDriver.Create(LSink2, LFocus2, nil, nil);
+      var LIme2: IWin32ImeGuard := TWp7cNoOpImeGuard.Create;
+      var LDriver2 := TWin32InputDriver.Create(LSink2, LFocus2, LIme2, nil);
       var LDev2 := TWin32DesktopInputDevice.Create(LDriver2, False);
       var LHitHwnd: HWND := HWND(202);
       try
@@ -1442,28 +1449,40 @@ begin
           HWND(200), Rect(0, 0, 60, 60), Rect(10, 10, 30, 30), LState2)));
         Assert.AreEqual(1, LSink2.MouseDownCalls);
 
-        // R9-02 (CLI): Real headless HWND tree (never shown) tests child geometry focus check on sibling vs bound child
-        var LKeyHost := TForm.CreateNew(nil, 0);
-        var LKeyPanelA := TPanel.Create(LKeyHost); var LKeyPanelB := TPanel.Create(LKeyHost);
-        try
-          LKeyPanelA.Parent := LKeyHost; LKeyPanelB.Parent := LKeyHost;
-          LKeyHost.HandleNeeded; LKeyPanelA.HandleNeeded; LKeyPanelB.HandleNeeded;
-          LDev2.BindTargetWindow(LKeyHost.Handle);
-          LDev2.BindGeometryWindow(LKeyPanelA.Handle);
-          var LFocusHwnd2: HWND := LKeyPanelB.Handle;
-          LDriver2.SetKeyFocusProbe(function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
-            begin AFocusHwnd := LFocusHwnd2; Result := True; end);
-          Assert.AreEqual(Ord(gvWindowOccluded), Ord(LDev2.SendUnicodeText('abc')));
-          Assert.AreEqual('FOCUS_CONTROL_OUTSIDE_GEOMETRY', LDriver2.LastError);
-          var LClipSpy := TWp7cFakeClipGuard.Create;
-          Assert.AreEqual(Ord(gvWindowOccluded), Ord(LDev2.PasteWithGuard('abc', LClipSpy, 0)));
-          Assert.AreEqual('FOCUS_CONTROL_OUTSIDE_GEOMETRY', LDriver2.LastError);
-          Assert.AreEqual(0, LClipSpy.SetCalls);
-          LFocusHwnd2 := LKeyPanelA.Handle;
-          Assert.AreEqual(Ord(gvOk), Ord(LDev2.SendUnicodeText('abc')));
-        finally
-          LKeyPanelB.Free; LKeyPanelA.Free; LKeyHost.Free;
-        end;
+        // R9-02 & R10-01 & R10-11 (pure headless CLI): zero TForm, zero real Win32 IME
+        var LClipSpy := TWp7cFakeClipGuard.Create;
+        var LProbeCalls := 0;
+        LDriver2.SetKeyFocusProbe(function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+          begin AFocusHwnd := HWND(200); Result := True; end);
+        Assert.AreEqual(Ord(gvWindowOccluded), Ord(LDev2.SendUnicodeText('abc')));
+        Assert.AreEqual('FOCUS_CONTROL_OUTSIDE_GEOMETRY', LDriver2.LastError);
+        Assert.AreEqual(Ord(gvWindowOccluded), Ord(LDev2.PasteWithGuard('abc', LClipSpy, 0)));
+        Assert.AreEqual('FOCUS_CONTROL_OUTSIDE_GEOMETRY', LDriver2.LastError);
+        Assert.AreEqual(0, LClipSpy.SetCalls);
+
+        // R10-01: re-entrant binding mutation during final focus probe rejects Unicode, Shortcut, and Paste
+        LDriver2.SetKeyFocusProbe(function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+          begin
+            Inc(LProbeCalls);
+            if LProbeCalls = 2 then LDriver2.BindGeometryWindow(HWND(202));
+            AFocusHwnd := HWND(200); Result := True;
+          end);
+        LDev2.BindTargetWindow(HWND(200)); LProbeCalls := 0;
+        Assert.AreEqual(Ord(gvWindowOccluded), Ord(LDev2.SendUnicodeText('abc')));
+        Assert.AreEqual('TARGET_CHANGED_DURING_PREP', LDriver2.LastError);
+        LDev2.BindTargetWindow(HWND(200)); LProbeCalls := 0;
+        Assert.AreEqual(Ord(gvWindowOccluded), Ord(LDev2.SendShortcut([VK_CONTROL], Ord('C'))));
+        Assert.AreEqual('TARGET_CHANGED_DURING_PREP', LDriver2.LastError);
+        LDev2.BindTargetWindow(HWND(200)); LProbeCalls := 0;
+        Assert.AreEqual(Ord(gvWindowOccluded), Ord(LDev2.PasteWithGuard('abc', LClipSpy, 0)));
+        Assert.AreEqual('TARGET_CHANGED_DURING_PREP', LDriver2.LastError);
+        Assert.AreEqual(0, LClipSpy.SetCalls);
+
+        // Pure headless positive path (with TWp7cNoOpImeGuard)
+        LDriver2.SetKeyFocusProbe(function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+          begin AFocusHwnd := HWND(200); Result := True; end);
+        LDev2.BindTargetWindow(HWND(200));
+        Assert.AreEqual(Ord(gvOk), Ord(LDev2.SendUnicodeText('abc')));
       finally
         LDev2.Free; LDriver2.Free; LFocus2.Free;
       end;
@@ -1499,6 +1518,10 @@ procedure TWp7cFakeClipGuard.DoPaste; begin end;
 procedure TWp7cFakeClipGuard.Restore; begin end;
 function TWp7cFakeClipGuard.GetOriginalContent: string; begin Result := ''; end;
 function TWp7cFakeClipGuard.IsSaved: Boolean; begin Result := True; end;
+function TWp7cNoOpImeGuard.ProbeSnapshot(ATargetHwnd: HWND): TWin32ImeSnapshot; begin Result := Default(TWin32ImeSnapshot); end;
+function TWp7cNoOpImeGuard.IsComposing(ATargetHwnd: HWND): Boolean; begin Result := False; end;
+function TWp7cNoOpImeGuard.TrySuspendForDirectInput(ATargetHwnd: HWND; AAbortIfComposing: Boolean; out ASnapshot: TWin32ImeSnapshot; out AError: string): Boolean; begin ASnapshot := Default(TWin32ImeSnapshot); AError := ''; Result := True; end;
+procedure TWp7cNoOpImeGuard.Restore(const ASnapshot: TWin32ImeSnapshot); begin end;
 function TWp7cFixedLocator.GetKind: TGuiLocatorKind; begin Result := glkVisualMap; end;
 function TWp7cFixedLocator.Locate(const AProfile: TGuiProfileBundle; const AControl: TGuiControlSpec;
   const AEnv: TGuiEnvFingerprint; out APoint: TPoint; out ARect: TRect; out AMessage: string): TGuiGateVerdict;
@@ -1539,8 +1562,17 @@ begin
       Assert.IsFalse(LCal.TrySaveLease(LLease, 0, LNow, LErr)); Assert.AreEqual('SCOPE_KEY_MISMATCH', LErr);
       LLease.ProfileGeneration := -1; LLease.ScopeKey := MakeCalibrationScopeKey('c1', 'p1', -1, 'k1', 'EDID:A');
       Assert.IsFalse(LCal.TrySaveLease(LLease, 0, LNow, LErr)); Assert.AreEqual('SCOPE_KEY_MISMATCH', LErr);
-      // Save valid row A, then verify R9-06 cross-scope lease_id conflict rejected
+      // R10-06: Whitespace-only LeaseId rejected; blank LeaseId auto-generates GUID loadable immediately
       LLease.ProfileGeneration := 1; LLease.ScopeKey := LScopeA;
+      var LWsLease := LLease; LWsLease.LeaseId := '   ';
+      Assert.IsFalse(LCal.TrySaveLease(LWsLease, 0, LNow, LErr)); Assert.AreEqual('LEASE_ID_INVALID', LErr);
+      var LAutoLease := LLease; LAutoLease.LeaseId := ''; LAutoLease.ControlKey := 'k-auto';
+      LAutoLease.ScopeKey := MakeCalibrationScopeKey('c1', 'p1', 1, 'k-auto', 'EDID:A');
+      Assert.IsTrue(LCal.TrySaveLease(LAutoLease, 0, LNow, LErr), LErr);
+      Assert.IsTrue(Trim(LAutoLease.LeaseId) <> '');
+      Assert.AreEqual(Ord(clsActive), Ord(LCal.TryLoadActiveLease(LAutoLease.ScopeKey, LLuid, LNow, LLoaded, LTomb, LErr)), LErr);
+      Assert.AreEqual(LAutoLease.LeaseId, LLoaded.LeaseId);
+      // Save valid row A, then verify R9-06 cross-scope lease_id conflict rejected
       Assert.IsTrue(LCal.TrySaveLease(LLease, 0, LNow, LErr), LErr);
       var LConflict := LLease; LConflict.DbInstanceGuid := LGuid; LConflict.ControlKey := 'k2'; LConflict.ScopeKey := LScopeB;
       Assert.IsFalse(LCal.TrySaveLease(LConflict, 0, LNow, LErr)); Assert.AreEqual('CAS_LEASE_ID_CONFLICT', LErr);
@@ -1558,8 +1590,17 @@ begin
       Assert.AreEqual('LEASE_INTEGRITY_MISMATCH', LErr);
     finally LCal.Free; end;
 
-    // R9-06: Legacy DB without UNIQUE index containing duplicate lease_id fails closed
+    // R10-05: Legacy DB without UNIQUE index containing two fully-valid duplicate lease_id rows fails closed on BOTH loaders
     var LLegacyDb := TPath.Combine(LDir, 'legacy.db');
+    var LLeg1 := Default(TGuiCalibrationLease);
+    LLeg1.DbInstanceGuid := 'g-leg'; LLeg1.LeaseId := 'dup-lid'; LLeg1.LeaseRev := 1;
+    LLeg1.ConsumerId := 'c1'; LLeg1.ProfileKey := 'p1'; LLeg1.ProfileGeneration := 1; LLeg1.ControlKey := 'k1'; LLeg1.ScreenScopeKey := 'S';
+    LLeg1.ScopeKey := MakeCalibrationScopeKey('c1', 'p1', 1, 'k1', 'S');
+    LLeg1.BaseClientW := 800; LLeg1.BaseClientH := 600; LLeg1.LeaseMode := clmLogonSession;
+    LLeg1.LogonLuidHex := LLuid; LLeg1.ExpiresAtUtc := IncHour(LNow, 6); LLeg1.State := 'active';
+    LLeg1.RowSha256 := ComputeLeaseRowSha256(LLeg1);
+    var LLeg2 := LLeg1; LLeg2.ControlKey := 'k2'; LLeg2.ScopeKey := MakeCalibrationScopeKey('c1', 'p1', 1, 'k2', 'S');
+    LLeg2.RowSha256 := ComputeLeaseRowSha256(LLeg2);
     LConn := TFDConnection.Create(nil);
     try
       LLink := TFDPhysSQLiteDriverLink.Create(LConn); LLink.DriverID := 'SQLite';
@@ -1572,14 +1613,38 @@ begin
         'base_client_w INTEGER NOT NULL, base_client_h INTEGER NOT NULL, offset_dx INTEGER NOT NULL, offset_dy INTEGER NOT NULL, layout_tolerance_override_px INTEGER NOT NULL DEFAULT 0,' +
         'allow_size_or_dpi_relax INTEGER NOT NULL DEFAULT 0, lease_mode INTEGER NOT NULL, logon_luid_hex TEXT NOT NULL, expires_at_utc TEXT NOT NULL,' +
         'state TEXT NOT NULL, row_sha256 TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
-        'INSERT INTO gui_calibration_leases VALUES(''c1|p1|1|k1|S'',''g-leg'',''dup-lid'',1,''c1'',''p1'',1,''k1'',''S'',0,800,600,0,0,0,0,0,''' + LLuid + ''','''',''active'',''sha1'',''2026-12-22T00:00:00Z'');' +
-        'INSERT INTO gui_calibration_leases VALUES(''c1|p1|1|k2|S'',''g-leg'',''dup-lid'',1,''c1'',''p1'',1,''k2'',''S'',0,800,600,0,0,0,0,0,''' + LLuid + ''','''',''active'',''sha2'',''2026-12-22T00:00:00Z'');');
+        Format('INSERT INTO gui_calibration_leases VALUES(''%s'',''g-leg'',''dup-lid'',1,''c1'',''p1'',1,''k1'',''S'',0,800,600,0,0,0,0,0,''%s'','''',''active'',''%s'',''2026-12-22T00:00:00Z'');', [LLeg1.ScopeKey, LLuid, LLeg1.RowSha256]) +
+        Format('INSERT INTO gui_calibration_leases VALUES(''%s'',''g-leg'',''dup-lid'',1,''c1'',''p1'',1,''k2'',''S'',0,800,600,0,0,0,0,0,''%s'','''',''active'',''%s'',''2026-12-22T00:00:00Z'');', [LLeg2.ScopeKey, LLuid, LLeg2.RowSha256]));
     finally LConn.Free; end;
     LCal := TGuiCalibrationStore.Create(LLegacyDb, LConsDb);
     try
       Assert.AreEqual(Ord(clsErrorFailClosed), Ord(LCal.TryLoadActiveLeaseById('dup-lid', LLuid, LNow, LLoaded, LTomb, LErr)));
       Assert.AreEqual('LEASE_ID_DUPLICATE', LErr);
+      Assert.AreEqual(Ord(clsErrorFailClosed), Ord(LCal.TryLoadActiveLease(LLeg1.ScopeKey, LLuid, LNow, LLoaded, LTomb, LErr)));
+      Assert.AreEqual('LEASE_ID_DUPLICATE', LErr);
     finally LCal.Free; end;
+
+    // R10-08: Exact Windows SDK UIA ControlTypeId mapping & reject unknown/zero UiaControlType
+    Assert.AreEqual(50018, UiaControlTypeFromName('Tab'));
+    Assert.AreEqual(50019, UiaControlTypeFromName('TabItem'));
+    Assert.AreEqual(50003, UiaControlTypeFromName('ComboBox'));
+    Assert.AreEqual(50028, UiaControlTypeFromName('DataGrid'));
+    Assert.AreEqual(50037, UiaControlTypeFromName('TitleBar'));
+    Assert.AreEqual(0, UiaControlTypeFromName('0'));
+    Assert.AreEqual(0, UiaControlTypeFromName('BogusType'));
+    LCtrl := Default(TGuiControlSpec); LCtrl.UiaAutomationId := 'btn1'; LCtrl.UiaControlType := 'BogusType';
+    Assert.IsFalse(BuildUiaCombinedCondition(LCtrl, UiaControlTypeFromName(LCtrl.UiaControlType),
+      function(APropId: Integer; AVal: Variant): TUiaCondStepResult begin Result.Hr := S_OK; Result.Cond := TWp7cFakeUiaCond.Create; end,
+      function(ALeft, ARight: IUIAutomationCondition): TUiaCondStepResult begin Result.Hr := S_OK; Result.Cond := TWp7cFakeUiaCond.Create; end,
+      LComb, LMsg));
+    Assert.IsNull(LComb); Assert.IsTrue(LMsg.Contains('invalid or unknown control type'));
+    LCtrl.UiaControlType := '0';
+    Assert.IsFalse(BuildUiaCombinedCondition(LCtrl, UiaControlTypeFromName(LCtrl.UiaControlType),
+      function(APropId: Integer; AVal: Variant): TUiaCondStepResult begin Result.Hr := S_OK; Result.Cond := TWp7cFakeUiaCond.Create; end,
+      function(ALeft, ARight: IUIAutomationCondition): TUiaCondStepResult begin Result.Hr := S_OK; Result.Cond := TWp7cFakeUiaCond.Create; end,
+      LComb, LMsg));
+    Assert.IsNull(LComb);
+    LCtrl.UiaControlType := '';
 
     // R9-08: BuildUiaCombinedCondition fails closed on property/AND HRESULT failure or nil output
     LCtrl := Default(TGuiControlSpec); LCtrl.UiaAutomationId := 'btn1'; LCtrl.UiaName := 'OK';

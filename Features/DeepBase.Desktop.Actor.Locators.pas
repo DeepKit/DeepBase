@@ -336,48 +336,57 @@ begin
 end;
 
 function UiaControlTypeFromName(const AName: string): Integer;
+var LNum: Integer;
 begin
   Result := 0;
-  if AName = '' then Exit;
-  if TryStrToInt(AName, Result) then Exit;
+  if Trim(AName) = '' then Exit;
+  if TryStrToInt(Trim(AName), LNum) then
+  begin
+    if (LNum >= 50000) and (LNum <= 50040) then Result := LNum;
+    Exit;
+  end;
+  // Exact Windows SDK 10.0.26100.0 UIAutomationClient.h UIA_ControlTypeIds (50000..50040)
   if AName = 'Button' then Result := 50000
   else if AName = 'Calendar' then Result := 50001
   else if AName = 'CheckBox' then Result := 50002
-  else if AName = 'ComboBox' then Result := 50005
+  else if AName = 'ComboBox' then Result := 50003
   else if AName = 'Edit' then Result := 50004
-  else if AName = 'Hyperlink' then Result := 50010
-  else if AName = 'Image' then Result := 50013
-  else if AName = 'ListItem' then Result := 50008
-  else if AName = 'List' then Result := 50007
+  else if AName = 'Hyperlink' then Result := 50005
+  else if AName = 'Image' then Result := 50006
+  else if AName = 'ListItem' then Result := 50007
+  else if AName = 'List' then Result := 50008
   else if AName = 'Menu' then Result := 50009
-  else if AName = 'MenuBar' then Result := 50014
+  else if AName = 'MenuBar' then Result := 50010
   else if AName = 'MenuItem' then Result := 50011
   else if AName = 'ProgressBar' then Result := 50012
-  else if AName = 'RadioButton' then Result := 50003
-  else if AName = 'ScrollBar' then Result := 50006
-  else if AName = 'Slider' then Result := 50016
-  else if AName = 'Spinner' then Result := 50015
-  else if AName = 'StatusBar' then Result := 50018
-  else if AName = 'Tab' then Result := 50019
-  else if AName = 'TabItem' then Result := 50017
+  else if AName = 'RadioButton' then Result := 50013
+  else if AName = 'ScrollBar' then Result := 50014
+  else if AName = 'Slider' then Result := 50015
+  else if AName = 'Spinner' then Result := 50016
+  else if AName = 'StatusBar' then Result := 50017
+  else if AName = 'Tab' then Result := 50018
+  else if AName = 'TabItem' then Result := 50019
   else if AName = 'Text' then Result := 50020
-  else if AName = 'Thumb' then Result := 50021
-  else if AName = 'ToggleButton' then Result := 50046
-  else if AName = 'ToolBar' then Result := 50022
-  else if AName = 'ToolTip' then Result := 50023
-  else if AName = 'Tree' then Result := 50024
-  else if AName = 'TreeItem' then Result := 50025
-  else if AName = 'Custom' then Result := 50000 + 25
+  else if AName = 'ToolBar' then Result := 50021
+  else if AName = 'ToolTip' then Result := 50022
+  else if AName = 'Tree' then Result := 50023
+  else if AName = 'TreeItem' then Result := 50024
+  else if AName = 'Custom' then Result := 50025
   else if AName = 'Group' then Result := 50026
-  else if AName = 'Thumb2' then Result := 50021
+  else if AName = 'Thumb' then Result := 50027
+  else if AName = 'DataGrid' then Result := 50028
+  else if AName = 'DataItem' then Result := 50029
+  else if AName = 'Document' then Result := 50030
+  else if AName = 'SplitButton' then Result := 50031
   else if AName = 'Window' then Result := 50032
   else if AName = 'Pane' then Result := 50033
   else if AName = 'Header' then Result := 50034
   else if AName = 'HeaderItem' then Result := 50035
   else if AName = 'Table' then Result := 50036
-  else if AName = 'TitleBar' then Result := 50040
+  else if AName = 'TitleBar' then Result := 50037
   else if AName = 'Separator' then Result := 50038
-  else if AName = 'Document' then Result := 50030;
+  else if AName = 'SemanticZoom' then Result := 50039
+  else if AName = 'AppBar' then Result := 50040;
 end;
 
 { TBundleTemplateProvider }
@@ -816,6 +825,11 @@ begin
   ACombined := nil;
   AMessage := '';
   LParts := nil;
+  if (Trim(AControl.UiaControlType) <> '') and (ATypeId <= 0) then
+  begin
+    AMessage := 'uia invalid or unknown control type: ' + AControl.UiaControlType;
+    Exit;
+  end;
   if (AControl.UiaAutomationId <> '') and (not AddProp(UIA_AutomationIdPropertyId, Variant(AControl.UiaAutomationId))) then Exit;
   if (AControl.UiaName <> '') and (not AddProp(UIA_NamePropertyId, Variant(AControl.UiaName))) then Exit;
   if (AControl.UiaClassName <> '') and (not AddProp(UIA_ClassNamePropertyId, Variant(AControl.UiaClassName))) then Exit;

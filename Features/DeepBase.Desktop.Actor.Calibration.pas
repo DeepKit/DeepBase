@@ -429,6 +429,7 @@ var LC: TFDConnection; LQ: TFDQuery; LCurRev: Int64; LCurId, LCurGuid, LGuid: st
 begin
   Result := False; AErr := ''; LInTx := False;
   if not ValidateLeaseExpiry(ALease, ANowUtc, True, AErr) then Exit;
+  if (ALease.LeaseId <> '') and (Trim(ALease.LeaseId) <> ALease.LeaseId) then begin AErr := 'LEASE_ID_INVALID'; Exit; end;
   if not HasValidLeaseIdentity(ALease) then begin AErr := 'SCOPE_KEY_MISMATCH'; Exit; end;
   LC := OpenCalConn(False);
   try
@@ -561,6 +562,10 @@ begin
         if not LoadLeaseRow(LQ, ALease) then Exit(clsNotFound);
         LQ.Next; if not LQ.Eof then begin AErr := 'LEASE_ID_DUPLICATE'; Exit(clsErrorFailClosed); end;
         LQ.Close;
+        if AWhereCol <> 'lease_id' then begin
+          LQ.SQL.Text := 'SELECT COUNT(*) FROM gui_calibration_leases WHERE lease_id=:lid'; LQ.ParamByName('lid').AsString := ALease.LeaseId; LQ.Open;
+          if LQ.Fields[0].AsInteger <> 1 then begin AErr := 'LEASE_ID_DUPLICATE'; Exit(clsErrorFailClosed); end; LQ.Close;
+        end;
       finally LQ.Free; end;
     finally LC.Free; end;
   except on E: Exception do begin AErr := E.Message; Exit(clsErrorFailClosed); end; end;
@@ -576,11 +581,9 @@ end;
 function TGuiCalibrationStore.TryLoadActiveLease(const AScopeKey, ACurrentLogonLuidHex: string; ANowUtc: TDateTime;
   out ALease: TGuiCalibrationLease; out ATombstoneMaxRev: Int64; out AErr: string): TGuiCalibrationLoadStatus;
 begin Result := TryLoadActiveLeaseCore('scope_key', AScopeKey, ACurrentLogonLuidHex, ANowUtc, ALease, ATombstoneMaxRev, AErr); end;
-
 function TGuiCalibrationStore.TryLoadActiveLeaseById(const ALeaseId, ACurrentLogonLuidHex: string; ANowUtc: TDateTime;
   out ALease: TGuiCalibrationLease; out ATombstoneMaxRev: Int64; out AErr: string): TGuiCalibrationLoadStatus;
 begin Result := TryLoadActiveLeaseCore('lease_id', ALeaseId, ACurrentLogonLuidHex, ANowUtc, ALease, ATombstoneMaxRev, AErr); end;
-
 function TGuiCalibrationStore.VerifySnapshotUnchanged(const ASnap: TEffectiveActionSnapshot;
   const ACurrentLogonLuidHex: string; ANowUtc: TDateTime; out AErr: string): Boolean;
 var LCur: TGuiCalibrationLease; LTomb: Int64; LStatus: TGuiCalibrationLoadStatus;
@@ -588,8 +591,7 @@ begin
   Result := False; AErr := ''; if not ASnap.HasCalibrationLease then Exit(True);
   LStatus := TryLoadActiveLeaseById(ASnap.LeaseId, ACurrentLogonLuidHex, ANowUtc, LCur, LTomb, AErr);
   if LStatus <> clsActive then begin if AErr = '' then AErr := 'LEASE_NO_LONGER_ACTIVE'; Exit; end;
-  Result := (LCur.DbInstanceGuid = ASnap.DbInstanceGuid) and (LCur.LeaseId = ASnap.LeaseId)
-    and (LCur.LeaseRev = ASnap.LeaseRev) and (LCur.RowSha256 = ASnap.LeaseRowSha256) and (LTomb = ASnap.TombstoneMaxRev);
+  Result := (LCur.DbInstanceGuid = ASnap.DbInstanceGuid) and (LCur.LeaseId = ASnap.LeaseId) and (LCur.LeaseRev = ASnap.LeaseRev) and (LCur.RowSha256 = ASnap.LeaseRowSha256) and (LTomb = ASnap.TombstoneMaxRev);
   if not Result then AErr := 'CALIBRATION_CONTEXT_CHANGED';
 end;
 

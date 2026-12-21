@@ -28,6 +28,7 @@ type
   TWindowCloakQueryStatus = (wcqNotCloaked, wcqCloaked, wcqQueryFailed);
   TWindowCloakProbeFunc = reference to function(AWnd: HWND): TWindowCloakQueryStatus;
   TWindowFrameProbeFunc = reference to function(AWnd: HWND; out ARect: TRect): Boolean;
+  TDisplayConfigDeviceInfoFunc = reference to function(ARequestPacket: Pointer): LONG;
 
   TDisplayConfigRational = record Numerator, Denominator: UINT; end;
   TDisplayConfigPathSourceInfo = record AdapterId: TLuid; Id, ModeInfoIdx, StatusFlags: UINT; end;
@@ -65,6 +66,7 @@ type
   end;
 
 function CaptureWindowGeometry(AGeometryHwnd, AFrameRootHwnd: HWND; out AOuter, AClient, AVisibleFrame: TRect; out AErr: string): Boolean;
+function ApplyDisplayConfigPaths(var AMonitors: TArray<TScreenMonitorTopology>; const APaths: TArray<TDisplayConfigPathInfo>; const AGetDeviceInfo: TDisplayConfigDeviceInfoFunc; out AErr: string): Boolean;
 function BuildScreenScopeKey(const AMonitor: TScreenMonitorTopology; AFrameRootDpiPct: Integer; AAwareness: TWindowDpiAwarenessKind; const AAllMonitors: TArray<TScreenMonitorTopology>): TScreenScopeInfo;
 function CaptureScreenScope(AFrameRootHwnd: HWND; out AInfo: TScreenScopeInfo; out AErr: string; const AProvider: IScreenTopologyProvider = nil): Boolean;
 function MatchWindowClass(const AActualClass, APattern: string; AMode: TWindowClassMatchMode): Boolean;
@@ -244,10 +246,28 @@ begin
   Result := True;
 end;
 
+function ApplyDisplayConfigPaths(var AMonitors: TArray<TScreenMonitorTopology>; const APaths: TArray<TDisplayConfigPathInfo>; const AGetDeviceInfo: TDisplayConfigDeviceInfoFunc; out AErr: string): Boolean;
+var I, J: Integer; LSrc: TDisplayConfigSourceDeviceName; LTgt: TDisplayConfigTargetDeviceName; LDesc: TScreenTargetDescriptor; LTargets: TArray<TScreenTargetDescriptor>; LSrcErr, LTgtErr: LONG;
+begin
+  Result := False; AErr := '';
+  for I := 0 to High(APaths) do begin
+    LSrc := Default(TDisplayConfigSourceDeviceName); LSrc.Header.InfoType := DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME; LSrc.Header.Size := SizeOf(LSrc); LSrc.Header.AdapterId := APaths[I].SourceInfo.AdapterId; LSrc.Header.Id := APaths[I].SourceInfo.Id;
+    if Assigned(AGetDeviceInfo) then LSrcErr := AGetDeviceInfo(@LSrc) else LSrcErr := DisplayConfigGetDeviceInfo(@LSrc);
+    if LSrcErr <> ERROR_SUCCESS then begin AErr := Format('DISPLAYCONFIG_SOURCE_QUERY_FAILED:%d', [LSrcErr]); Exit; end;
+    LTgt := Default(TDisplayConfigTargetDeviceName); LTgt.Header.InfoType := DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME; LTgt.Header.Size := SizeOf(LTgt); LTgt.Header.AdapterId := APaths[I].TargetInfo.AdapterId; LTgt.Header.Id := APaths[I].TargetInfo.Id;
+    if Assigned(AGetDeviceInfo) then LTgtErr := AGetDeviceInfo(@LTgt) else LTgtErr := DisplayConfigGetDeviceInfo(@LTgt);
+    LDesc := Default(TScreenTargetDescriptor);
+    if LTgtErr <> ERROR_SUCCESS then begin LDesc.FriendlyName := 'TARGET_QUERY_FAILED'; LDesc.MonitorDevicePath := Format('ERR:%u:%u:%d', [APaths[I].TargetInfo.AdapterId.LowPart, APaths[I].TargetInfo.Id, LTgtErr]); end
+    else begin LDesc.EdidManufactureId := LTgt.EdidManufactureId; LDesc.EdidProductCodeId := LTgt.EdidProductCodeId; LDesc.FriendlyName := PWideChar(@LTgt.MonitorFriendlyDeviceName[0]); LDesc.MonitorDevicePath := PWideChar(@LTgt.MonitorDevicePath[0]); LDesc.EdidValid := ((LTgt.Flags and DISPLAYCONFIG_TARGET_EDID_IDS_VALID) <> 0) and ((LTgt.EdidManufactureId <> 0) or (LTgt.EdidProductCodeId <> 0)); end;
+    for J := 0 to High(AMonitors) do
+      if SameText(AMonitors[J].MonitorDeviceName, PWideChar(@LSrc.ViewGdiDeviceName[0])) then begin LTargets := AMonitors[J].Targets; SetLength(LTargets, Length(LTargets) + 1); LTargets[High(LTargets)] := LDesc; AMonitors[J].Targets := LTargets; end;
+  end;
+  Result := True;
+end;
+
 function TWin32ScreenTopologyProvider.EnumerateTopology(out AMonitors: TArray<TScreenMonitorTopology>; out AErr: string): Boolean;
-var LPrevCtx: DPI_AWARENESS_CONTEXT; LList: TList<TScreenMonitorTopology>; LNumPaths, LNumModes, I, J: UINT;
-  LPaths: TArray<TDisplayConfigPathInfo>; LModes: TArray<TDisplayConfigModeInfo>; LSrc: TDisplayConfigSourceDeviceName;
-  LTgt: TDisplayConfigTargetDeviceName; LDesc: TScreenTargetDescriptor; LMon: TScreenMonitorTopology; LTargets: TArray<TScreenTargetDescriptor>;
+var LPrevCtx: DPI_AWARENESS_CONTEXT; LList: TList<TScreenMonitorTopology>; LNumPaths, LNumModes: UINT;
+  LPaths: TArray<TDisplayConfigPathInfo>; LModes: TArray<TDisplayConfigModeInfo>; LQErr: LONG; LRetry: Integer;
 begin
   Result := False; AMonitors := nil; AErr := '';
   LPrevCtx := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -255,28 +275,20 @@ begin
   LList := TList<TScreenMonitorTopology>.Create;
   try
     try
-      EnumDisplayMonitors(0, nil, @MonEnumProc, LPARAM(LList)); LNumPaths := 0; LNumModes := 0;
-      if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, LNumPaths, LNumModes) = ERROR_SUCCESS then
-      begin
+      EnumDisplayMonitors(0, nil, @MonEnumProc, LPARAM(LList)); AMonitors := LList.ToArray;
+      if Length(AMonitors) = 0 then begin AErr := 'NO_MONITORS_ENUMERATED'; Exit; end;
+      LQErr := ERROR_SUCCESS;
+      for LRetry := 0 to 1 do begin
+        LNumPaths := 0; LNumModes := 0; LQErr := GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, LNumPaths, LNumModes);
+        if LQErr <> ERROR_SUCCESS then Break;
+        if LNumPaths = 0 then Break;
         SetLength(LPaths, LNumPaths); SetLength(LModes, LNumModes);
-        if (LNumPaths > 0) and (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, LNumPaths, @LPaths[0], LNumModes, @LModes[0], nil) = ERROR_SUCCESS) then
-          for I := 0 to LNumPaths - 1 do
-          begin
-            LSrc := Default(TDisplayConfigSourceDeviceName); LSrc.Header.InfoType := DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
-            LSrc.Header.Size := SizeOf(LSrc); LSrc.Header.AdapterId := LPaths[I].SourceInfo.AdapterId; LSrc.Header.Id := LPaths[I].SourceInfo.Id;
-            if DisplayConfigGetDeviceInfo(@LSrc) <> ERROR_SUCCESS then Continue;
-            LTgt := Default(TDisplayConfigTargetDeviceName); LTgt.Header.InfoType := DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
-            LTgt.Header.Size := SizeOf(LTgt); LTgt.Header.AdapterId := LPaths[I].TargetInfo.AdapterId; LTgt.Header.Id := LPaths[I].TargetInfo.Id;
-            if DisplayConfigGetDeviceInfo(@LTgt) <> ERROR_SUCCESS then Continue;
-            LDesc := Default(TScreenTargetDescriptor); LDesc.EdidManufactureId := LTgt.EdidManufactureId; LDesc.EdidProductCodeId := LTgt.EdidProductCodeId;
-            LDesc.FriendlyName := PWideChar(@LTgt.MonitorFriendlyDeviceName[0]); LDesc.MonitorDevicePath := PWideChar(@LTgt.MonitorDevicePath[0]);
-            LDesc.EdidValid := ((LTgt.Flags and DISPLAYCONFIG_TARGET_EDID_IDS_VALID) <> 0) and ((LTgt.EdidManufactureId <> 0) or (LTgt.EdidProductCodeId <> 0));
-            for J := 0 to UINT(LList.Count) - 1 do
-              if SameText(LList[Integer(J)].MonitorDeviceName, PWideChar(@LSrc.ViewGdiDeviceName[0])) then
-              begin LMon := LList[Integer(J)]; LTargets := LMon.Targets; SetLength(LTargets, Length(LTargets) + 1); LTargets[High(LTargets)] := LDesc; LMon.Targets := LTargets; LList[Integer(J)] := LMon; end;
-          end;
+        LQErr := QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, LNumPaths, @LPaths[0], LNumModes, @LModes[0], nil);
+        if LQErr <> ERROR_INSUFFICIENT_BUFFER then begin SetLength(LPaths, LNumPaths); Break; end;
       end;
-      AMonitors := LList.ToArray; Result := Length(AMonitors) > 0; if not Result then AErr := 'NO_MONITORS_ENUMERATED';
+      if LQErr <> ERROR_SUCCESS then begin AErr := Format('DISPLAYCONFIG_QUERY_FAILED:%d', [LQErr]); AMonitors := nil; Exit; end;
+      if (Length(LPaths) > 0) and (not ApplyDisplayConfigPaths(AMonitors, LPaths, nil, AErr)) then begin AMonitors := nil; Exit; end;
+      Result := True;
     finally LList.Free; end;
   finally SetThreadDpiAwarenessContext(LPrevCtx); end;
 end;

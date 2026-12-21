@@ -219,6 +219,47 @@ begin
   Assert.IsTrue(CaptureScreenScope(GetDesktopWindow, LInfo2, LErr, LFake), LErr);
   Assert.AreEqual(Integer(-1920), Integer(LInfo2.MonitorBoundsPx.Left));
   Assert.AreEqual(100, LInfo2.MonitorDpiPct);
+
+  // R10-03: ApplyDisplayConfigPaths keeps failed target query as distinct CLONE target and fails closed on source query error
+  var LPaths: TArray<TDisplayConfigPathInfo>;
+  SetLength(LPaths, 2); LPaths[0] := Default(TDisplayConfigPathInfo); LPaths[1] := Default(TDisplayConfigPathInfo);
+  LPaths[0].SourceInfo.Id := 1; LPaths[0].TargetInfo.Id := 10;
+  LPaths[1].SourceInfo.Id := 2; LPaths[1].TargetInfo.Id := 20; LPaths[1].TargetInfo.AdapterId.LowPart := 7;
+  var LMons := [LPrimary]; LMons[0].Targets := nil;
+  Assert.IsTrue(ApplyDisplayConfigPaths(LMons, LPaths,
+    function(APacket: Pointer): LONG
+    var LHdr: ^TDisplayConfigDeviceInfoHeader; LSrc: ^TDisplayConfigSourceDeviceName; LTgt: ^TDisplayConfigTargetDeviceName;
+    begin
+      LHdr := APacket;
+      if LHdr^.InfoType = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME then
+      begin
+        LSrc := APacket; StrPCopy(LSrc^.ViewGdiDeviceName, '\\.\DISPLAY1'); Result := ERROR_SUCCESS;
+      end else begin
+        LTgt := APacket;
+        if LHdr^.Id = 20 then Result := 31 // ERROR_GEN_FAILURE
+        else begin
+          LTgt^.Flags := DISPLAYCONFIG_TARGET_EDID_IDS_VALID;
+          LTgt^.EdidManufactureId := $10AC; LTgt^.EdidProductCodeId := $A123;
+          StrPCopy(LTgt^.MonitorFriendlyDeviceName, 'DELL U2723QE'); StrPCopy(LTgt^.MonitorDevicePath, '\\?\DISPLAY#DEL#p1');
+          Result := ERROR_SUCCESS;
+        end;
+      end;
+    end, LErr), LErr);
+  Assert.AreEqual(Integer(2), Integer(Length(LMons[0].Targets)));
+  var LInfoPart := BuildScreenScopeKey(LMons[0], 150, wdakPerMonitorAware, LMons);
+  Assert.IsTrue(LInfoPart.IsCloneGroup); Assert.IsTrue(LInfoPart.IsFallbackDeviceId);
+  Assert.IsTrue(LInfoPart.ScreenScopeKey.StartsWith('CLONE:'));
+  Assert.AreNotEqual(LInfo1.ScreenScopeKey, LInfoPart.ScreenScopeKey);
+  LMons := [LPrimary]; LMons[0].Targets := nil;
+  Assert.IsFalse(ApplyDisplayConfigPaths(LMons, LPaths,
+    function(APacket: Pointer): LONG
+    var LHdr: ^TDisplayConfigDeviceInfoHeader;
+    begin
+      LHdr := APacket;
+      if (LHdr^.InfoType = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME) and (LHdr^.Id = 2) then Result := 31
+      else Result := ERROR_SUCCESS;
+    end, LErr));
+  Assert.AreEqual('DISPLAYCONFIG_SOURCE_QUERY_FAILED:31', LErr);
 end;
 
 procedure TTestDesktopWp7b.Test_Wp7b_CaptureGeometry_BindLease_OcclusionFailClosed;

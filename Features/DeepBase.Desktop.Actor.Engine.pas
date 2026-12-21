@@ -638,7 +638,7 @@ begin
     if (not AEnv.WindowRect.IsEmpty) and (AEnv.WindowRect <> LAuthOuter) then begin AMessage := 'env window rect does not match bound lease geometry'; Exit(False); end;
     if (AEnv.DpiScalePct <> 0) and (AEnv.DpiScalePct <> LAuthDpi) then begin AMessage := 'env dpi does not match bound lease'; Exit(False); end;
     if (AEnv.MonitorDpiPct <> 0) and (AEnv.MonitorDpiPct <> LAuthScope.MonitorDpiPct) then begin AMessage := 'env monitor dpi does not match bound lease'; Exit(False); end;
-    if (AEnv.ScreenScopeKey <> '') and (not SameText(AEnv.ScreenScopeKey, LAuthScope.ScreenScopeKey)) then begin AMessage := 'env screen scope does not match bound lease'; Exit(False); end;
+    if (AEnv.ScreenScopeKey <> '') and (AEnv.ScreenScopeKey <> LAuthScope.ScreenScopeKey) then begin AMessage := 'env screen scope does not match bound lease'; Exit(False); end;
     if ANormalizeMissing then
     begin
       AEnv.GeometryHwnd := LId.Geometry.Hwnd;
@@ -783,7 +783,7 @@ begin
     AMessage := 'context changed after confirm';
     Exit(gvContextChangedAfterConfirm);
   end;
-  if not SameText(AEnv2.ScreenScopeKey, AOrigEnv.ScreenScopeKey) then
+  if AEnv2.ScreenScopeKey <> AOrigEnv.ScreenScopeKey then
   begin
     AMessage := 'screen scope changed after confirm';
     Exit(gvContextChangedAfterConfirm);
@@ -923,6 +923,15 @@ begin
       if (not Result) and FLiveWindowGate and ((LFrameRoot = 0) or (not IsWindowVisible(LFrameRoot)) or IsIconic(LFrameRoot) or (GetForegroundWindow <> LFrameRoot)) then
         Exit(True);
       if (not Result) and (not VerifyFrozenLeaseActive(AFrozenLease, AFrozenSeq, LAbortV, LCheckErr)) then Exit(True);
+      if (not Result) and (AFrozenLease <> nil) and (not VerifyEnvMatchesBoundLease(AFrozenLease, AEnv, LCheckErr)) then Exit(True);
+      if (not Result) and (AFrozenLease = nil) and FLiveWindowGate and (LFrameRoot <> 0) and IsWindow(LFrameRoot) then
+      begin
+        var LCurOut, LCurCli, LCurVis: TRect;
+        if (not CaptureWindowGeometry(ResolveEffectiveGeometryHwnd(AEnv, nil), LFrameRoot, LCurOut, LCurCli, LCurVis, LCheckErr)) or
+           ((not AEnv.ClientScreenRectPx.IsEmpty) and (LCurCli <> AEnv.ClientScreenRectPx)) or
+           ((not AEnv.OuterWindowRectPx.IsEmpty) and (LCurOut <> AEnv.OuterWindowRectPx)) or
+           ((not AEnv.VisibleFrameRectPx.IsEmpty) and (LCurVis <> AEnv.VisibleFrameRectPx)) then Exit(True);
+      end;
     end;
   try
     if Supports(FDevice, IDesktopInputDeviceEx, LDevEx) then
@@ -1611,12 +1620,29 @@ begin
       LFrameRoot := LEnv.FrameRootHwnd
     else
       LFrameRoot := LEnv.WindowHandle;
-    if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then LBindable.BindTargetWindow(LFrameRoot);
+    var LHoverGeo: HWND := ResolveEffectiveGeometryHwnd(LEnv, LBoundLease);
+    var LGeoBindable: IDesktopInputGeometryBindable;
+    if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+    begin
+      LBindable.BindTargetWindow(LFrameRoot);
+      if Supports(FDevice, IDesktopInputGeometryBindable, LGeoBindable) then LGeoBindable.BindGeometryWindow(LHoverGeo);
+    end;
     if not VerifyFrozenLeaseActive(LBoundLease, LBoundSeq, LHoverVerdict, LLeaseErr) then begin AResult.Verdict := LHoverVerdict; AResult.Message := LLeaseErr; Exit(False); end;
     if not VerifyEnvMatchesBoundLease(LBoundLease, LEnv, LLeaseErr) then begin AResult.Verdict := gvContextChangedAfterConfirm; AResult.Message := 'bound window geometry changed before hover: ' + LLeaseErr; Exit(False); end;
     if FLiveWindowGate and ((LFrameRoot = 0) or (not IsWindowVisible(LFrameRoot)) or IsIconic(LFrameRoot) or (GetForegroundWindow <> LFrameRoot)) then begin AResult.Verdict := gvWindowOccluded; AResult.Message := 'target lost foreground before hover'; Exit(False); end;
     var LHoverBounds: TRect := LEnv.ClientScreenRectPx; if LHoverBounds.IsEmpty then LHoverBounds := LEnv.WindowRect;
     if (not LHoverBounds.IsEmpty) and (not PtInRect(LHoverBounds, AResult.LocatedPoint)) then begin AResult.Verdict := gvGeometryOutOfBounds; AResult.Message := 'hover point outside current bound geometry'; Exit(False); end;
+    if FLiveWindowGate or ((LFrameRoot <> 0) and IsWindow(LFrameRoot)) then
+    begin
+      var LPrevCtx: DPI_AWARENESS_CONTEXT := SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+      var LHitWnd, LHitRoot: HWND;
+      try
+        LHitWnd := WindowFromPoint(AResult.LocatedPoint); LHitRoot := 0; if LHitWnd <> 0 then LHitRoot := GetAncestor(LHitWnd, GA_ROOT);
+      finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
+      if (LHitWnd = 0) or (LHitRoot <> LFrameRoot) then begin AResult.Verdict := gvWindowOccluded; AResult.Message := 'hover point hit different top-level window'; Exit(False); end;
+      if (LHoverGeo <> 0) and (LHoverGeo <> LFrameRoot) and (LHitWnd <> LHoverGeo) and (not (IsWindow(LHoverGeo) and IsChild(LHoverGeo, LHitWnd))) then
+      begin AResult.Verdict := gvWindowOccluded; AResult.Message := 'hover point hit outside bound geometry subtree'; Exit(False); end;
+    end;
     LHoverVerdict := FDevice.HoverMove(AResult.LocatedPoint);
     if LHoverVerdict <> gvOk then
     begin

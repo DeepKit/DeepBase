@@ -814,8 +814,19 @@ begin
       Assert.IsFalse(LBar.BeginOperationHide('op-r9-resurface'), 'bar resurfaced during begin must reject');
       LCtrl.OnBeginHook := nil;
       Assert.IsFalse(LBar.OperationHidden); Assert.AreEqual('', LBar.ActiveOperationId);
+      // R10-09: OnOperationBegin showing HighlightForm and returning True rolls back highlight, restores bar, pairs OnOperationEnd
+      var LR10BegBefore := LCtrl.OpBeginCount; var LR10EndBefore := LCtrl.OpEndCount;
+      LCtrl.OnBeginHook := function(AId: string): Boolean
+        begin LBar.HighlightForm.ShowAtRectPx(Rect(100, 100, 300, 200)); Result := True; end;
+      Assert.IsFalse(LBar.BeginOperationHide('op-r10-hl'), 'highlight resurfaced during begin must reject');
+      LCtrl.OnBeginHook := nil;
+      Assert.IsFalse(LBar.OperationHidden);
+      Assert.IsFalse(IsWindowVisible(LBar.HighlightForm.Handle), 'highlight rolled back');
+      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored after rollback');
+      Assert.AreEqual(LR10BegBefore + 1, LCtrl.OpBeginCount);
+      Assert.AreEqual(LR10EndBefore + 1, LCtrl.OpEndCount);
 
-      // R9-10: 12-item scrollable table rejects blank below-list click and edits scrolled-in item safely
+      // R9-10 & R10-10: 12-item scrollable table rejects blank below-list click & blocks editing off-screen selection
       LCtrl.ExtraItemCount := 10; LCtrl.OffsetChangeCount := 0; LCtrl.ItemDx := 0;
       Assert.IsTrue(LBar.OpenTableEditor);
       Assert.IsTrue(LBar.TableForm.VisibleRows > 0);
@@ -831,12 +842,17 @@ begin
       Assert.AreEqual(2, LBar.TableForm.SelectedIndex);
       LBar.TableForm.ScrollBy(6);
       Assert.IsTrue(LBar.TableForm.ScrollOffset > 0);
+      Assert.IsFalse(LBar.TableForm.CanEditSelected, 'off-screen selected row cannot be edited');
+      Assert.IsFalse(LBar.TableForm.BtnDxInc.Enabled, 'nudge button disabled for off-screen selection');
+      Assert.IsFalse(LBar.TableForm.NudgeSelectedOffset(1, 0), 'nudge rejected for off-screen selection');
+      Assert.AreEqual(0, LCtrl.OffsetChangeCount, 'zero offset callbacks for off-screen row');
       var LTargetRow := 10 - LBar.TableForm.ScrollOffset;
       Assert.IsTrue((LTargetRow >= 0) and (LTargetRow < LBar.TableForm.VisibleRows));
       SendMessage(LBar.TableForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(LVp.Left + 20, LVp.Top + LTargetRow * LBar.TableForm.RowHeightPx + 4));
       Assert.AreEqual(10, LBar.TableForm.SelectedIndex);
       Assert.IsTrue(LBar.TableForm.NudgeSelectedOffset(1, 0));
       Assert.AreEqual(1, LCtrl.ItemDx);
+      Assert.AreEqual(1, LCtrl.OffsetChangeCount);
       LBar.TableForm.SelectRow(11);
       var LR9Err := '';
       Assert.IsFalse(LBar.TableForm.CanEditSelected);
@@ -845,7 +861,7 @@ begin
       LCtrl.ExtraItemCount := 0;
       LBar.CloseTableEditor(False);
       Writeln('[WP7E-VM-R4] r4_04=ok r4_05=ok');
-      Writeln('[WP7E-VM-R9] r9_09=ok r9_10=ok');
+      Writeln('[WP7E-VM-R10] r9_09=ok r9_10=ok r10_09=ok r10_10=ok');
       Flush(Output);
       LBar.StopSession;
     finally

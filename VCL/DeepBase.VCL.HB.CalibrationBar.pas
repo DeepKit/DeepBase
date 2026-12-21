@@ -71,6 +71,7 @@ type
     FOnClosedNotify: TNotifyEvent;
     function EffectivePPI: Integer;
     function MaxScrollOffset: Integer;
+    function IsRowVisible(AIndex: Integer): Boolean;
     procedure ClampScrollOffset;
     procedure UpdateDpiMetrics(ANewPPI: Integer);
     procedure UpdateEditButtons;
@@ -293,8 +294,11 @@ procedure THbCalibrationTableForm.CloseBtnClick(Sender: TObject);
 begin Close; end;
 procedure THbCalibrationTableForm.DoClose(var Action: TCloseAction);
 begin Action := caHide; inherited DoClose(Action); if Assigned(FOnClosedNotify) then FOnClosedNotify(Self); end;
+function THbCalibrationTableForm.IsRowVisible(AIndex: Integer): Boolean;
+var LVis: Integer;
+begin LVis := VisibleRowCount; Result := (LVis > 0) and (AIndex >= FScrollOffset) and (AIndex < FScrollOffset + LVis) and (AIndex < Length(FSnapshot.Items)); end;
 function THbCalibrationTableForm.CanEditSelected: Boolean;
-begin Result := (FSelectedIndex >= 0) and (FSelectedIndex < Length(FSnapshot.Items)) and FSnapshot.Items[FSelectedIndex].EligibleForCalibration and (not FSnapshot.Items[FSelectedIndex].LockedReadOnly); end;
+begin Result := IsRowVisible(FSelectedIndex) and FSnapshot.Items[FSelectedIndex].EligibleForCalibration and (not FSnapshot.Items[FSelectedIndex].LockedReadOnly); end;
 procedure THbCalibrationTableForm.UpdateEditButtons;
 var LEn: Boolean;
 begin
@@ -541,8 +545,9 @@ begin
   if ARestoreForeground and FHasBoundIdentity and IsWindow(FBoundIdentity.FrameRoot.Hwnd) then SetForegroundWindow(FBoundIdentity.FrameRoot.Hwnd);
 end;
 function THbCalibrationBarForm.BeginOperationHide(const AOperationId: string): Boolean;
+var LControllerBegan: Boolean;
 begin
-  Result := False;
+  Result := False; LControllerBegan := False;
   if (not FSessionActive) or (AOperationId = '') or FOperationHidden or FOperationTransitioning or (FState = cbsPausedTableEdit) or ((FTableForm <> nil) and FTableForm.Visible) then Exit;
   FOperationTransitioning := True;
   try
@@ -553,13 +558,18 @@ begin
       // Latch hidden state before invoking callback so re-entrant Begin/End cannot break outer op.
       FActiveOperationId := AOperationId; FOperationHidden := True;
       if FController <> nil then
-      try Result := FController.OnOperationBegin(AOperationId);
-      except FActiveOperationId := ''; FOperationHidden := False; if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self); raise; end;
+      try Result := FController.OnOperationBegin(AOperationId); LControllerBegan := Result;
+      except FActiveOperationId := ''; FOperationHidden := False; if FHighlightForm <> nil then FHighlightForm.HideAndFlush; if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self); raise; end;
       if Result and ((not FSessionActive) or (not FOperationHidden) or (FActiveOperationId <> AOperationId) or (FState = cbsPausedTableEdit) or
          ((FTableForm <> nil) and FTableForm.Visible) or (HandleAllocated and IsWindowVisible(Handle)) or ((FHighlightForm <> nil) and FHighlightForm.HandleAllocated and IsWindowVisible(FHighlightForm.Handle))) then
-      begin Result := False; FActiveOperationId := ''; FOperationHidden := False; end
-      else if not Result then begin FActiveOperationId := ''; FOperationHidden := False; if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self); end;
-    end else if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
+      begin
+        Result := False; FActiveOperationId := ''; FOperationHidden := False;
+        if FHighlightForm <> nil then FHighlightForm.HideAndFlush;
+        if LControllerBegan and (FController <> nil) then try FController.OnOperationEnd(AOperationId); except end;
+        if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
+      end
+      else if not Result then begin FActiveOperationId := ''; FOperationHidden := False; if FHighlightForm <> nil then FHighlightForm.HideAndFlush; if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self); end;
+    end else begin if FHighlightForm <> nil then FHighlightForm.HideAndFlush; if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self); end;
   finally FOperationTransitioning := False; end;
 end;
 procedure THbCalibrationBarForm.EndOperationRestore(const AOperationId: string);

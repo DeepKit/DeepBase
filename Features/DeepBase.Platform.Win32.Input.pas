@@ -100,7 +100,8 @@ type
     function ProbeCursorAndWindows(out ACursorPt: TPoint;
       out APointHitHwnd, APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
     function CheckUipi(out AErr: string): Boolean;
-    function CheckTargetReadyForKeyInput(AEnforceGeometryFocus: Boolean; out AErr: string): TWin32InputOutcome;
+    function CheckTargetReadyForKeyInput(ATargetHwnd, AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+      AEnforceGeometryFocus: Boolean; out AErr: string): TWin32InputOutcome;
     function WaitHoverSlices(AHoverSettleMs: Cardinal;
       const AAbortCheck: TFunc<Boolean>): Boolean;
     {$IFDEF MSWINDOWS}
@@ -522,6 +523,7 @@ begin
 end;
 
 function TWin32InputDriver.CheckTargetReadyForKeyInput(
+  ATargetHwnd, AGeometryHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
   AEnforceGeometryFocus: Boolean; out AErr: string): TWin32InputOutcome;
 var
   LState: TWin32FocusState;
@@ -532,12 +534,17 @@ var
   {$ENDIF}
 begin
   AErr := '';
-  if FTargetHwnd = 0 then
+  if ATargetHwnd = 0 then
   begin
     AErr := 'TARGET_WINDOW_UNBOUND';
     Exit(wioAborted);
   end;
-  LState := FFocusGuard.ProbeWindow(FTargetHwnd);
+  LState := FFocusGuard.ProbeWindow(ATargetHwnd);
+  if (FTargetHwnd <> ATargetHwnd) or (FGeometryHwnd <> AGeometryHwnd) then
+  begin
+    AErr := 'TARGET_CHANGED_DURING_PREP';
+    Exit(wioAborted);
+  end;
   if LState.UipiBlocked then
   begin
     AErr := 'UIPI_BLOCKED';
@@ -562,30 +569,38 @@ begin
   if Assigned(FKeyFocusProbe) then
   begin
     LFocusHwnd := 0;
-    if (not FKeyFocusProbe(FTargetHwnd, LFocusHwnd)) or (LFocusHwnd = 0) then
+    if (not FKeyFocusProbe(ATargetHwnd, LFocusHwnd)) or (LFocusHwnd = 0) then
     begin
-      AErr := 'FOCUS_CONTROL_UNAVAILABLE';
+      if (FTargetHwnd <> ATargetHwnd) or (FGeometryHwnd <> AGeometryHwnd) then
+        AErr := 'TARGET_CHANGED_DURING_PREP'
+      else
+        AErr := 'FOCUS_CONTROL_UNAVAILABLE';
       Exit(wioAborted);
     end;
-    if LFocusHwnd <> FTargetHwnd then
+    if (FTargetHwnd <> ATargetHwnd) or (FGeometryHwnd <> AGeometryHwnd) then
     begin
-      if not IsWindow(FTargetHwnd) then
+      AErr := 'TARGET_CHANGED_DURING_PREP';
+      Exit(wioAborted);
+    end;
+    if LFocusHwnd <> ATargetHwnd then
+    begin
+      if not IsWindow(ATargetHwnd) then
       begin
         AErr := 'FOCUS_CONTROL_NOT_IN_TARGET';
         Exit(wioAborted);
       end;
-      LTargetRoot := GetAncestor(FTargetHwnd, GA_ROOT);
+      LTargetRoot := GetAncestor(ATargetHwnd, GA_ROOT);
       LFocusRoot := GetAncestor(LFocusHwnd, GA_ROOT);
-      if (not IsChild(FTargetHwnd, LFocusHwnd)) and
+      if (not IsChild(ATargetHwnd, LFocusHwnd)) and
          ((LTargetRoot = 0) or (LFocusRoot <> LTargetRoot)) then
       begin
         AErr := 'FOCUS_CONTROL_NOT_IN_TARGET';
         Exit(wioAborted);
       end;
     end;
-    if AEnforceGeometryFocus and (FGeometryHwnd <> 0) and (FGeometryHwnd <> FTargetHwnd) and
-       (LFocusHwnd <> FGeometryHwnd) and
-       (not (IsWindow(FGeometryHwnd) and IsChild(FGeometryHwnd, LFocusHwnd))) then
+    if AEnforceGeometryFocus and (AGeometryHwnd <> 0) and (AGeometryHwnd <> ATargetHwnd) and
+       (LFocusHwnd <> AGeometryHwnd) and
+       (not (IsWindow(AGeometryHwnd) and IsChild(AGeometryHwnd, LFocusHwnd))) then
     begin
       AErr := 'FOCUS_CONTROL_OUTSIDE_GEOMETRY';
       Exit(wioAborted);
@@ -593,12 +608,12 @@ begin
   end
   else
   begin
-    if not IsWindow(FTargetHwnd) then
+    if not IsWindow(ATargetHwnd) then
     begin
       AErr := 'INVALID_WINDOW_HANDLE';
       Exit(wioAborted);
     end;
-    LTid := GetWindowThreadProcessId(FTargetHwnd, nil);
+    LTid := GetWindowThreadProcessId(ATargetHwnd, nil);
     if LTid = 0 then
     begin
       AErr := 'TARGET_THREAD_UNAVAILABLE';
@@ -611,29 +626,29 @@ begin
       AErr := 'FOCUS_CONTROL_UNAVAILABLE';
       Exit(wioAborted);
     end;
-    LTargetRoot := GetAncestor(FTargetHwnd, GA_ROOT);
+    LTargetRoot := GetAncestor(ATargetHwnd, GA_ROOT);
     LFocusRoot := GetAncestor(LGuiInfo.hwndFocus, GA_ROOT);
-    if (LGuiInfo.hwndFocus <> FTargetHwnd) and
-       (not IsChild(FTargetHwnd, LGuiInfo.hwndFocus)) and
+    if (LGuiInfo.hwndFocus <> ATargetHwnd) and
+       (not IsChild(ATargetHwnd, LGuiInfo.hwndFocus)) and
        ((LTargetRoot = 0) or (LFocusRoot <> LTargetRoot)) then
     begin
       AErr := 'FOCUS_CONTROL_NOT_IN_TARGET';
       Exit(wioAborted);
     end;
-    if AEnforceGeometryFocus and (FGeometryHwnd <> 0) and (FGeometryHwnd <> FTargetHwnd) then
+    if AEnforceGeometryFocus and (AGeometryHwnd <> 0) and (AGeometryHwnd <> ATargetHwnd) then
     begin
-      if not IsWindow(FGeometryHwnd) then
+      if not IsWindow(AGeometryHwnd) then
       begin
         AErr := 'INVALID_GEOMETRY_HANDLE';
         Exit(wioAborted);
       end;
-      if not IsChild(FTargetHwnd, FGeometryHwnd) then
+      if not IsChild(ATargetHwnd, AGeometryHwnd) then
       begin
         AErr := 'GEOMETRY_NOT_CHILD_OF_TARGET';
         Exit(wioAborted);
       end;
-      if (LGuiInfo.hwndFocus <> FGeometryHwnd) and
-         (not IsChild(FGeometryHwnd, LGuiInfo.hwndFocus)) then
+      if (LGuiInfo.hwndFocus <> AGeometryHwnd) and
+         (not IsChild(AGeometryHwnd, LGuiInfo.hwndFocus)) then
       begin
         AErr := 'FOCUS_CONTROL_OUTSIDE_GEOMETRY';
         Exit(wioAborted);
@@ -641,6 +656,11 @@ begin
     end;
   end;
   {$ENDIF}
+  if (FTargetHwnd <> ATargetHwnd) or (FGeometryHwnd <> AGeometryHwnd) then
+  begin
+    AErr := 'TARGET_CHANGED_DURING_PREP';
+    Exit(wioAborted);
+  end;
   Result := wioOk;
 end;
 
@@ -746,11 +766,20 @@ end;
 {$ENDIF}
 
 function TWin32InputDriver.HoverMove(const AScreenPt: TPoint): TWin32InputOutcome;
+var
+  LTarget, LGeo: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
 begin
   FLastError := '';
-  Result := CheckTargetReadyForKeyInput(False, FLastError);
+  LTarget := FTargetHwnd;
+  LGeo := FGeometryHwnd;
+  Result := CheckTargetReadyForKeyInput(LTarget, LGeo, False, FLastError);
   if Result <> wioOk then
     Exit;
+  if (FTargetHwnd <> LTarget) or (FGeometryHwnd <> LGeo) then
+  begin
+    FLastError := 'TARGET_CHANGED_DURING_PREP';
+    Exit(wioAborted);
+  end;
   {$IFDEF MSWINDOWS}
   Result := SendAbsoluteMove(AScreenPt, FLastError);
   {$ELSE}
@@ -873,17 +902,20 @@ var
   LSent: Cardinal;
   LLastErr: Cardinal;
   LTarget, LGeo: HWND;
+{$ELSE}
+var
+  LTarget, LGeo: NativeUInt;
 {$ENDIF}
 begin
   FLastError := '';
-  Result := CheckTargetReadyForKeyInput(True, FLastError);
+  LTarget := FTargetHwnd;
+  LGeo := FGeometryHwnd;
+  Result := CheckTargetReadyForKeyInput(LTarget, LGeo, True, FLastError);
   if Result <> wioOk then
     Exit;
   if AText = '' then
     Exit(wioOk);
   {$IFDEF MSWINDOWS}
-  LTarget := FTargetHwnd;
-  LGeo := FGeometryHwnd;
   if not BuildUnicodeKeyInputs(AText, LInputs, FLastError) then
     Exit(wioDispatchFailed);
   LSnap := Default(TWin32ImeSnapshot);
@@ -896,9 +928,14 @@ begin
       FLastError := 'TARGET_CHANGED_DURING_PREP';
       Exit(wioAborted);
     end;
-    Result := CheckTargetReadyForKeyInput(True, FLastError);
+    Result := CheckTargetReadyForKeyInput(LTarget, LGeo, True, FLastError);
     if Result <> wioOk then
       Exit;
+    if (FTargetHwnd <> LTarget) or (FGeometryHwnd <> LGeo) then
+    begin
+      FLastError := 'TARGET_CHANGED_DURING_PREP';
+      Exit(wioAborted);
+    end;
     if not FSink.DispatchInputs(LInputs, LSent, LLastErr) then
     begin
       FLastError := Format('SENDINPUT_UNICODE_FAILED sent=%d err=%d', [LSent, LLastErr]);
@@ -923,15 +960,18 @@ function TWin32InputDriver.SendShortcut(const AVkModifiers: TArray<Word>;
 var
   LSnap: TWin32ImeSnapshot;
   LTarget, LGeo: HWND;
+{$ELSE}
+var
+  LTarget, LGeo: NativeUInt;
 {$ENDIF}
 begin
   FLastError := '';
-  Result := CheckTargetReadyForKeyInput(True, FLastError);
+  LTarget := FTargetHwnd;
+  LGeo := FGeometryHwnd;
+  Result := CheckTargetReadyForKeyInput(LTarget, LGeo, True, FLastError);
   if Result <> wioOk then
     Exit;
   {$IFDEF MSWINDOWS}
-  LTarget := FTargetHwnd;
-  LGeo := FGeometryHwnd;
   LSnap := Default(TWin32ImeSnapshot);
   if LTarget <> 0 then
     FImeGuard.TrySuspendForDirectInput(LTarget, False, LSnap, FLastError);
@@ -941,9 +981,14 @@ begin
       FLastError := 'TARGET_CHANGED_DURING_PREP';
       Exit(wioAborted);
     end;
-    Result := CheckTargetReadyForKeyInput(True, FLastError);
+    Result := CheckTargetReadyForKeyInput(LTarget, LGeo, True, FLastError);
     if Result <> wioOk then
       Exit;
+    if (FTargetHwnd <> LTarget) or (FGeometryHwnd <> LGeo) then
+    begin
+      FLastError := 'TARGET_CHANGED_DURING_PREP';
+      Exit(wioAborted);
+    end;
     Result := SendShortcutNoIme(AVkModifiers, AKey, FLastError);
   finally
     if LSnap.Captured then
@@ -971,11 +1016,11 @@ begin
     Exit(wioClipboardFailed);
   end;
   // Reject unready target before constructing default TClipboardGuard so its destructor never calls EmptyClipboard.
-  Result := CheckTargetReadyForKeyInput(True, FLastError);
-  if Result <> wioOk then
-    Exit;
   LTarget := FTargetHwnd;
   LGeo := FGeometryHwnd;
+  Result := CheckTargetReadyForKeyInput(LTarget, LGeo, True, FLastError);
+  if Result <> wioOk then
+    Exit;
   LGuard := AGuard;
   if LGuard = nil then
   begin
@@ -1000,7 +1045,7 @@ begin
       FLastError := 'TARGET_CHANGED_DURING_PREP';
       Exit(wioAborted);
     end;
-    Result := CheckTargetReadyForKeyInput(True, FLastError);
+    Result := CheckTargetReadyForKeyInput(LTarget, LGeo, True, FLastError);
     if Result <> wioOk then
       Exit;
     LClipboardWritten := True;
@@ -1018,9 +1063,14 @@ begin
       FLastError := 'TARGET_CHANGED_DURING_PREP';
       Exit(wioAborted);
     end;
-    Result := CheckTargetReadyForKeyInput(True, FLastError);
+    Result := CheckTargetReadyForKeyInput(LTarget, LGeo, True, FLastError);
     if Result <> wioOk then
       Exit;
+    if (FTargetHwnd <> LTarget) or (FGeometryHwnd <> LGeo) then
+    begin
+      FLastError := 'TARGET_CHANGED_DURING_PREP';
+      Exit(wioAborted);
+    end;
     {$IFDEF MSWINDOWS}
     Result := SendShortcutNoIme(TArray<Word>.Create(VK_CONTROL), Ord('V'), FLastError);
     {$ELSE}

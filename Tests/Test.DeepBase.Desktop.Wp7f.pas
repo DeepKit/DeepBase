@@ -1867,11 +1867,31 @@ begin
           Assert.AreEqual(0, LR8Sink.KeyDispatchCount); Assert.AreEqual(LR9Seq, GetClipboardSequenceNumber);
           LEditA.SetFocus; Application.ProcessMessages;
           Assert.AreEqual(Ord(gvOk), Ord(LR8Dev.SendUnicodeText('ok'))); Assert.IsTrue(LR8Sink.KeyDispatchCount > 0);
+          // R10-01 (VM): re-entrant BindTargetWindow clearing GeometryHwnd during probe rejects sibling focus
+          var LR10Probe := 0; LR8Sink.KeyDispatchCount := 0;
+          LR8Dev.BindTargetWindow(LTarget.Handle); LR8Dev.BindGeometryWindow(LPanelA.Handle);
+          LR8Driver.SetKeyFocusProbe(function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+            begin
+              Inc(LR10Probe);
+              if LR10Probe = 2 then begin LR8Driver.BindTargetWindow(LTarget.Handle); AFocusHwnd := LPanelB.Handle; end
+              else AFocusHwnd := LPanelA.Handle;
+              Result := True;
+            end);
+          Assert.AreEqual(Ord(gvWindowOccluded), Ord(LR8Dev.SendUnicodeText('x')));
+          Assert.AreEqual('TARGET_CHANGED_DURING_PREP', LR8Driver.LastError);
+          Assert.AreEqual(0, LR8Sink.KeyDispatchCount);
+          LR8Driver.SetKeyFocusProbe(nil);
         finally LEditB.Free; LEditA.Free; end;
 
-        // R9-03: Live bound window rejects mismatched ScreenScopeKey/MonitorDpiPct/DpiScalePct and DpiScalePct=0 on strict DPI profile
+        // R9-03 & R10-02: Live bound window rejects mismatched/case-flipped ScreenScopeKey, MonitorDpiPct, DpiScalePct, and DpiScalePct=0
         LR8Engine.SetLiveWindowGateEnabled(False);
         var LAuthScope: TScreenScopeInfo; Assert.IsTrue(CaptureScreenScope(LTarget.Handle, LAuthScope, LR8Err), LR8Err);
+        var LFlipScope := '';
+        for var LCh in LAuthScope.ScreenScopeKey do
+          if (LCh >= 'A') and (LCh <= 'Z') then LFlipScope := LFlipScope + LowerCase(LCh)
+          else if (LCh >= 'a') and (LCh <= 'z') then LFlipScope := LFlipScope + UpperCase(LCh)
+          else LFlipScope := LFlipScope + LCh;
+        Assert.IsTrue((LFlipScope <> LAuthScope.ScreenScopeKey) and SameText(LFlipScope, LAuthScope.ScreenScopeKey));
         var LLiveDpi := Integer(GetDpiForWindow(LTarget.Handle) * 100 div 96); if LLiveDpi <= 0 then LLiveDpi := 100;
         var LR9DpiJson := StringReplace(LR8Json, '"dpi_scale_pct":0', '"dpi_scale_pct":' + IntToStr(LLiveDpi + 25), []);
         LR9DpiJson := StringReplace(LR9DpiJson, 'prof.wp7f.r8', 'prof.wp7f.r9dpi', []);
@@ -1885,6 +1905,8 @@ begin
             AE.ScreenScopeKey := LBadScope; AE.MonitorDpiPct := LBadMonDpi; AE.DpiScalePct := LBadDpi; AM := ''; Result := gvOk;
           end);
         LR8Res := LR8Engine.CommitClick(MakeReq('r9-03-s', 'prof.wp7f.r8', 'c-hc')); Assert.AreEqual(Ord(gvWindowNotFound), Ord(LR8Res.Verdict));
+        LBadScope := LFlipScope;
+        LR8Res := LR8Engine.CommitClick(MakeReq('r10-02-c', 'prof.wp7f.r8', 'c-hc')); Assert.AreEqual(Ord(gvWindowNotFound), Ord(LR8Res.Verdict));
         LBadScope := ''; LBadMonDpi := 999;
         LR8Res := LR8Engine.CommitClick(MakeReq('r9-03-m', 'prof.wp7f.r8', 'c-hc')); Assert.AreEqual(Ord(gvWindowNotFound), Ord(LR8Res.Verdict));
         LBadMonDpi := 0; LBadDpi := 999;
@@ -1892,7 +1914,19 @@ begin
         LBadDpi := 0;
         LR8Res := LR8Engine.CommitClick(MakeReq('r9-03-d0', 'prof.wp7f.r9dpi', 'c-hc')); Assert.AreEqual(Ord(gvWindowSizeOrDpiMismatch), Ord(LR8Res.Verdict));
 
-        // R9-07: Real LPanelA moved during BindTargetWindow rejects ProbeAndHoverStep (0 hover moves)
+        // R10-04: O4 shifts LPanelA while cursor remains over shifted LPanelA & foreground stays LTarget -> zero DOWN
+        LR8Engine.SetEnvProvider(nil); LR8Engine.SetLiveWindowGateEnabled(True);
+        SetForegroundWindow(LTarget.Handle); Application.ProcessMessages; Sleep(40);
+        Assert.IsTrue(SetCursorPos(LR8Loc.Point.X, LR8Loc.Point.Y)); Sleep(40);
+        LOccCall := 0; LR8Sink.MouseDownCount := 0;
+        LR8Engine.SetOcclusionProvider(function(const AB: TGuiProfileBundle; const AE: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
+          begin Inc(LOccCall); if LOccCall = 4 then begin LPanelA.Left := LPanelA.Left + 8; Application.ProcessMessages; Sleep(20); end; Result := nil; end);
+        LR8Res := LR8Engine.CommitClick(MakeReq('r10-04-o4', 'prof.wp7f.r8', 'c-hc'));
+        LR8Engine.SetOcclusionProvider(nil); LPanelA.Left := 10; Application.ProcessMessages;
+        Assert.AreEqual(4, LOccCall); Assert.AreEqual(Ord(gvUserInterrupted), Ord(LR8Res.Verdict));
+        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LR8Res.DispatchState)); Assert.AreEqual(0, LR8Sink.MouseDownCount);
+
+        // R9-07 & R10-07: LPanelA moved during bind rejects hover; overlapping LPanelB without moving LPanelA also rejects hover
         var LR9HoverMock := TWp7fShiftHoverDevice.Create(procedure begin LPanelA.Left := LPanelA.Left + 12; Application.ProcessMessages; end);
         var LR9HoverIntf: IDesktopInputDevice := LR9HoverMock;
         var LR9HoverEng := TGuiActionEngine.Create(LR8Store, LR9HoverIntf);
@@ -1901,7 +1935,11 @@ begin
           LR9HoverEng.SetLiveWindowGateEnabled(False);
           Assert.IsFalse(LR9HoverEng.ProbeAndHoverStep(MakeReq('r9-07-h', 'prof.wp7f.r8', 'c-r'), LR8Frame, LR8Res, LR8Warn));
           Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LR8Res.Verdict)); Assert.AreEqual(0, LR9HoverMock.HoverCalls);
-        finally LR9HoverEng.Free; LR9HoverIntf := nil; LPanelA.Left := 10; Application.ProcessMessages; end;
+          LPanelA.Left := 10; LR9HoverMock.OnBind := nil;
+          LPanelB.SetBounds(10, 60, 140, 120); LPanelB.BringToFront; Application.ProcessMessages;
+          Assert.IsFalse(LR9HoverEng.ProbeAndHoverStep(MakeReq('r10-07-ov', 'prof.wp7f.r8', 'c-r'), LR8Frame, LR8Res, LR8Warn));
+          Assert.AreEqual(Ord(gvWindowOccluded), Ord(LR8Res.Verdict)); Assert.AreEqual(0, LR9HoverMock.HoverCalls);
+        finally LR9HoverEng.Free; LR9HoverIntf := nil; LPanelB.SetBounds(180, 60, 140, 120); LPanelA.Left := 10; Application.ProcessMessages; end;
         LR8Engine.SetEnvProvider(nil);
       finally
         LR8Engine.Free; LR8DevIntf := nil; LR8Driver.Free; LR8Focus.Free;
@@ -1909,7 +1947,7 @@ begin
         if TDirectory.Exists(LR8Dir) then TDirectory.Delete(LR8Dir, True);
       end;
 
-      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok r9_01=ok r9_02=ok r9_03=ok r9_07=ok',
+      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok r9_01=ok r9_02=ok r9_03=ok r9_07=ok r10_01=ok r10_02=ok r10_04=ok r10_07=ok',
         [CurrentProcessSessionId, CN, PercentileMs(LSamplesOcc, 0.50),
          PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99),
          Cardinal(LSetHr), Cardinal(LGetHr), LCloaked, LClipSeqOk]));
