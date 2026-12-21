@@ -27,11 +27,12 @@ type
   end;
 
   TWin32DesktopInputDevice = class(TInterfacedObject, IDesktopInputDevice,
-    IDesktopInputTargetBindable)
+    IDesktopInputDeviceEx, IDesktopInputTargetBindable)
   private
     FDriver: TWin32InputDriver;
     FOwnsDriver: Boolean;
     FLastOutcome: TWin32InputOutcome;
+    FLastDispatchState: TGuiDispatchState;
     FLastError: string;
     function RecordOutcome(AOutcome: TWin32InputOutcome): TGuiGateVerdict;
   public
@@ -42,6 +43,11 @@ type
     procedure BindTargetWindow(ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
     function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
       const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
+    function MoveAndLeftClickEx(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
+      const AAbortCheck: TFunc<Boolean>; AFrameRootHwnd: HWND;
+      const AClientScreenRectPx, ALocatedRectPx: TRect;
+      out ADispatchState: TGuiDispatchState): TGuiGateVerdict;
+    function GetLastDispatchState: TGuiDispatchState;
     function HoverMove(const AScreenPt: TPoint): TGuiGateVerdict;
     function SendUnicodeText(const AText: string): TGuiGateVerdict;
     function PasteWithGuard(const AText: string; const AGuard: IClipboardGuard;
@@ -51,10 +57,12 @@ type
 
     property Driver: TWin32InputDriver read FDriver;
     property LastOutcome: TWin32InputOutcome read FLastOutcome;
+    property LastDispatchState: TGuiDispatchState read FLastDispatchState;
     property LastError: string read FLastError;
   end;
 
 function MapWin32InputOutcomeToVerdict(AOutcome: TWin32InputOutcome): TGuiGateVerdict;
+function MapWin32DispatchPhase(APhase: TWin32DispatchPhase): TGuiDispatchState;
 
 implementation
 
@@ -62,12 +70,24 @@ function MapWin32InputOutcomeToVerdict(
   AOutcome: TWin32InputOutcome): TGuiGateVerdict;
 begin
   case AOutcome of
-    wioOk:          Result := gvOk;
-    wioUipiBlocked: Result := gvUipiBlocked;
-    wioAborted:     Result := gvWindowOccluded;
-    wioOutOfBounds: Result := gvGeometryOutOfBounds;
+    wioOk:                Result := gvOk;
+    wioUipiBlocked:       Result := gvUipiBlocked;
+    wioAborted:           Result := gvWindowOccluded;
+    wioOutOfBounds:       Result := gvGeometryOutOfBounds;
+    wioUserInterrupted:   Result := gvUserInterrupted;
+    wioDispatchUncertain: Result := gvCommitUncertain;
   else
     Result := gvInputDispatchFailed;
+  end;
+end;
+
+function MapWin32DispatchPhase(APhase: TWin32DispatchPhase): TGuiDispatchState;
+begin
+  case APhase of
+    wdpDispatchUncertain: Result := gdsDispatchUncertain;
+    wdpDispatched:        Result := gdsDispatched;
+  else
+    Result := gdsNotDispatched;
   end;
 end;
 
@@ -88,6 +108,7 @@ begin
     FOwnsDriver := True;
   end;
   FLastOutcome := wioOk;
+  FLastDispatchState := gdsNotDispatched;
   FLastError := '';
 end;
 
@@ -102,6 +123,7 @@ function TWin32DesktopInputDevice.RecordOutcome(
   AOutcome: TWin32InputOutcome): TGuiGateVerdict;
 begin
   FLastOutcome := AOutcome;
+  FLastDispatchState := MapWin32DispatchPhase(FDriver.LastDispatchPhase);
   FLastError := FDriver.LastError;
   Result := MapWin32InputOutcomeToVerdict(AOutcome);
 end;
@@ -116,6 +138,31 @@ function TWin32DesktopInputDevice.MoveAndLeftClick(const AScreenPt: TPoint;
   AHoverSettleMs: Cardinal; const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
 begin
   Result := RecordOutcome(FDriver.MoveAndLeftClick(AScreenPt, AHoverSettleMs, AAbortCheck));
+end;
+
+function TWin32DesktopInputDevice.MoveAndLeftClickEx(const AScreenPt: TPoint;
+  AHoverSettleMs: Cardinal; const AAbortCheck: TFunc<Boolean>;
+  AFrameRootHwnd: HWND; const AClientScreenRectPx, ALocatedRectPx: TRect;
+  out ADispatchState: TGuiDispatchState): TGuiGateVerdict;
+var
+  LGuard: TWin32PreClickGuard;
+  LPhase: TWin32DispatchPhase;
+begin
+  LGuard := Default(TWin32PreClickGuard);
+  LGuard.FrameRootHwnd := AFrameRootHwnd;
+  LGuard.ClientScreenRectPx := AClientScreenRectPx;
+  LGuard.LocatedRectPx := ALocatedRectPx;
+  LGuard.ClickPointPx := AScreenPt;
+  LGuard.Enforced := (AFrameRootHwnd <> 0) or (not AClientScreenRectPx.IsEmpty);
+  Result := RecordOutcome(
+    FDriver.MoveAndLeftClickEx(AScreenPt, AHoverSettleMs, AAbortCheck, LGuard, LPhase));
+  ADispatchState := MapWin32DispatchPhase(LPhase);
+  FLastDispatchState := ADispatchState;
+end;
+
+function TWin32DesktopInputDevice.GetLastDispatchState: TGuiDispatchState;
+begin
+  Result := FLastDispatchState;
 end;
 
 function TWin32DesktopInputDevice.HoverMove(

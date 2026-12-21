@@ -61,6 +61,7 @@ type
       AGeneration: Int64; const AEnvHash: string; ANowUtc: TDateTime): Boolean;
     function MarkCommitConfirmed(const AActionId: string; ANowUtc: TDateTime): Boolean;
     function MarkCommitUncertain(const AActionId: string; ANowUtc: TDateTime): Boolean;
+    function MarkCommitAborted(const AActionId, AReason: string; ANowUtc: TDateTime): Boolean;
     function ResolveUncertainCommit(const AActionId: string; AAborted: Boolean;
       const AOperatorId, ANote: string; ANowUtc: TDateTime): Boolean;
     function GetCommitState(const AActionId: string): string;
@@ -1245,6 +1246,39 @@ begin
     end;
   finally
     LConn.Free;
+  end;
+end;
+
+function TGuiProfileStore.MarkCommitAborted(const AActionId, AReason: string;
+  ANowUtc: TDateTime): Boolean;
+var
+  LConn: TFDConnection;
+  LQuery: TFDQuery;
+begin
+  LConn := OpenConn(FConsumerPath, False);
+  try
+    LQuery := NewQuery(LConn);
+    try
+      LQuery.SQL.Text := 'UPDATE gui_commit_locks SET commit_state=''aborted'', operator_note=:n, updated_at_utc=:t WHERE action_id=:a';
+      LQuery.ParamByName('n').AsString := AReason;
+      LQuery.ParamByName('t').AsString := UtcToText(ANowUtc);
+      LQuery.ParamByName('a').AsString := AActionId;
+      LQuery.ExecSQL;
+      Result := True;
+    finally
+      LQuery.Free;
+    end;
+  finally
+    LConn.Free;
+  end;
+  if Result then
+  begin
+    FLiveLock.Acquire;
+    try
+      FLiveLocks.Remove(AActionId);
+    finally
+      FLiveLock.Release;
+    end;
   end;
 end;
 

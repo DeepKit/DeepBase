@@ -72,6 +72,14 @@ type
     function ExecuteDispatch(const APayloadJson: string): Boolean;
   end;
 
+  { 可选扩展接口：区分发送前失败（gdsNotDispatched）与发送后超时/断连（gdsDispatchUncertain）。 }
+  IWebDomDispatchStateAware = interface
+    ['{D1B4A8C2-5E12-4F90-9A3B-8C71E02F4107}']
+    function ExecuteDispatchEx(const APayloadJson: string;
+      out ADispatchState: TGuiDispatchState): Boolean;
+    function GetLastDispatchState: TGuiDispatchState;
+  end;
+
   { 屏幕快照提供者：返回值转移所有权（定位器用后 Release）。
     未注入时 TVisualMapLocator 走真实截屏；门禁测试注入合成快照替代截屏数据源。 }
   TGuiSnapshotProvider = reference to function(

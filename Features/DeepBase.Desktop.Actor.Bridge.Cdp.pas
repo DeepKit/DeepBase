@@ -23,7 +23,8 @@ const
   DEFAULT_CDP_PER_CALL_TIMEOUT_MS = 5000;
 
 type
-  TCdpWebDomExecutor = class(TInterfacedObject, IWebDomExecutor, IWebDomSnapshotExecutor)
+  TCdpWebDomExecutor = class(TInterfacedObject, IWebDomExecutor,
+    IWebDomDispatchStateAware, IWebDomSnapshotExecutor)
   private
     FCDP: TCDPStrategy; { 借用：所有权归调用方 }
     FSession: IBrowserAutomationSession; { 可选：通用自动化会话路径 }
@@ -31,6 +32,7 @@ type
     FCapsProbed: Boolean;
     FCaps: TWebDomCapabilities;
     FRuntimeBootstrapped: Boolean;
+    FLastDispatchState: TGuiDispatchState;
 
     function EffectiveSession: IBrowserAutomationSession;
     function SendCdpCommand(const AMethod, AParamsJson: string;
@@ -62,6 +64,10 @@ type
     function ExecuteScript(const AScript: string;
       const AArgs: TArray<TValue>): TValue;
     function ExecuteDispatch(const APayloadJson: string): Boolean;
+    { IWebDomDispatchStateAware }
+    function ExecuteDispatchEx(const APayloadJson: string;
+      out ADispatchState: TGuiDispatchState): Boolean;
+    function GetLastDispatchState: TGuiDispatchState;
 
     { IWebDomSnapshotExecutor (DA-004) }
     function QueryCapabilities: TWebDomCapabilities;
@@ -358,14 +364,23 @@ begin
   Result := TValue.From<string>(LValue);
 end;
 
-function TCdpWebDomExecutor.ExecuteDispatch(const APayloadJson: string): Boolean;
+function TCdpWebDomExecutor.GetLastDispatchState: TGuiDispatchState;
+begin
+  Result := FLastDispatchState;
+end;
+
+function TCdpWebDomExecutor.ExecuteDispatchEx(const APayloadJson: string;
+  out ADispatchState: TGuiDispatchState): Boolean;
 var
   LPayload: TJSONValue;
+  LParams: TJSONObject;
   LSelector, LFrameJson, LShadowJson, LExpression, LSelectorJson: string;
-  LValue: string;
+  LResultJson, LErr, LValue: string;
   LArr: TJSONValue;
 begin
   Result := False;
+  ADispatchState := gdsNotDispatched;
+  FLastDispatchState := gdsNotDispatched;
   LPayload := TJSONObject.ParseJSONValue(APayloadJson, True, False);
   if LPayload = nil then
     Exit;
@@ -378,6 +393,8 @@ begin
   finally
     LPayload.Free;
   end;
+  if (Trim(LSelector) = '') or (EffectiveSession = nil) then
+    Exit;
   LSelectorJson := JsStringLiteral(LSelector);
   LExpression :=
     '(function(){var root=document;var fp=' + LFrameJson + ';' +
@@ -388,11 +405,58 @@ begin
     'if(!h||!h.shadowRoot)return "shadow_not_found";root=h.shadowRoot;}' +
     'var els=root.querySelectorAll(' + LSelectorJson + ');' +
     'if(!els.length)return "not_found";els[0].click();return "clicked";})()';
+  LParams := TJSONObject.Create;
   try
-    Result := EvalForStringValue(LExpression, LValue) and (LValue = 'clicked');
-  except
+    LParams.AddPair('expression', LExpression);
+    LParams.AddPair('returnByValue', TJSONBool.Create(True));
+    try
+      // Command crossed the transport boundary: any post-send error/timeout is uncertain.
+      if not SendCdpCommand('Runtime.evaluate', LParams.ToJSON, LResultJson, LErr) then
+      begin
+        ADispatchState := gdsDispatchUncertain;
+        FLastDispatchState := gdsDispatchUncertain;
+        Exit(False);
+      end;
+      if not ExtractCdpRemoteString(LResultJson, LValue) then
+      begin
+        ADispatchState := gdsDispatchUncertain;
+        FLastDispatchState := gdsDispatchUncertain;
+        Exit(False);
+      end;
+    except
+      ADispatchState := gdsDispatchUncertain;
+      FLastDispatchState := gdsDispatchUncertain;
+      Exit(False);
+    end;
+  finally
+    LParams.Free;
+  end;
+  if LValue = 'clicked' then
+  begin
+    ADispatchState := gdsDispatched;
+    FLastDispatchState := gdsDispatched;
+    Result := True;
+  end
+  else if (LValue = 'frame_not_found') or (LValue = 'shadow_not_found') or
+          (LValue = 'not_found') then
+  begin
+    ADispatchState := gdsNotDispatched;
+    FLastDispatchState := gdsNotDispatched;
+    Result := False;
+  end
+  else
+  begin
+    ADispatchState := gdsDispatchUncertain;
+    FLastDispatchState := gdsDispatchUncertain;
     Result := False;
   end;
+end;
+
+function TCdpWebDomExecutor.ExecuteDispatch(const APayloadJson: string): Boolean;
+var
+  LState: TGuiDispatchState;
+begin
+  Result := ExecuteDispatchEx(APayloadJson, LState);
 end;
 
 function TCdpWebDomExecutor.ProbeEvalTwo(const ARawJson: string): Boolean;

@@ -80,6 +80,16 @@ type
     function SendShortcut(const AVkModifiers: TArray<Word>; AKey: Word): TGuiGateVerdict;
   end;
 
+  { 可选扩展接口：带 LEFTDOWN 前真实光标终检与四态派发真相上报，保持旧替身兼容。 }
+  IDesktopInputDeviceEx = interface
+    ['{D1B4A8C2-5E12-4F90-9A3B-8C71E02F4106}']
+    function MoveAndLeftClickEx(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
+      const AAbortCheck: TFunc<Boolean>; AFrameRootHwnd: HWND;
+      const AClientScreenRectPx, ALocatedRectPx: TRect;
+      out ADispatchState: TGuiDispatchState): TGuiGateVerdict;
+    function GetLastDispatchState: TGuiDispatchState;
+  end;
+
   TGuiRectRel = record
     X: Integer;
     Y: Integer;

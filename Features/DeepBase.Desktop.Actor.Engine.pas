@@ -16,8 +16,9 @@ uses
   System.Hash, System.Math, System.JSON, System.DateUtils,
   Winapi.Windows, Winapi.PsAPI,
   DeepBase.EHAI.Types, DeepBase.ICS.Contracts,
-  DeepBase.Platform.Win32.Focus,
+  DeepBase.Platform.Win32.Focus, DeepBase.Platform.Win32.WindowFinder,
   DeepBase.Desktop.Actor.Types, DeepBase.Desktop.Actor.ProfileStore,
+  DeepBase.Desktop.Actor.Calibration,
   DeepBase.Desktop.Actor.Locators, DeepBase.Desktop.Actor.Locator.WebDom,
   DeepBase.Desktop.Actor.InputWin32;
 
@@ -37,6 +38,7 @@ type
     const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
     const APoint: TPoint; out AMessage: string): TGuiGateVerdict;
   TGuiClockFunc = reference to function: TDateTime;
+  TGuiLocateMode = (glmProduction, glmCalibrationProbe);
 
   { 遮挡扫描的窗口快照（纯判定与 WinAPI 采集共用）：IsAboveTarget 表示
     在 Z 序上位于目标窗口之上（先枚举到的在上）。 }
@@ -67,6 +69,10 @@ type
   TGuiActionEngine = class
 private
   FStore: TGuiProfileStore;
+  FCalibrationStore: TGuiCalibrationStore;
+  FConsumerId: string;
+  FBoundLease: IBoundWindowLease;
+  FLogonLuidProvider: TFunc<string>;
   FDevice: IDesktopInputDevice;
   FFocusGuard: TWin32FocusGuard;
   FOwnsFocusGuard: Boolean;
@@ -81,27 +87,45 @@ private
   FPostHook: TGuiPostVerifyHook;
   FOcclusionProvider: TGuiOcclusionProvider;
   function NowUtc: TDateTime;
+  function CurrentLogonLuid: string;
   function CircuitThreshold(AVerdict: TGuiGateVerdict): Integer;
+  function CaptureEnv(const ABundle: TGuiProfileBundle;
+    out AEnv: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
+  function CaptureEnvFromBoundLease(out AEnv: TGuiEnvFingerprint;
+    out AMessage: string): TGuiGateVerdict;
   function Fail(const ARequest: TGuiActionRequest;
     const ABundle: PGuiProfileBundle; const AEnvHash: string;
     AVerdict: TGuiGateVerdict; const AMessage: string;
-    const APoint: TPoint; const ARect: TRect): TGuiActionResult;
+    const APoint: TPoint; const ARect: TRect;
+    ADispatchState: TGuiDispatchState = gdsNotDispatched;
+    AClickDispatched: Boolean = False): TGuiActionResult;
   function Succeed(const ARequest: TGuiActionRequest;
     const ABundle: TGuiProfileBundle; const AEnvHash: string;
-    const APoint: TPoint; const ARect: TRect; AClicked: Boolean): TGuiActionResult;
+    const APoint: TPoint; const ARect: TRect; AClicked: Boolean;
+    ADispatchState: TGuiDispatchState = gdsDispatched): TGuiActionResult;
   function VerifyGuards(const ABundle: TGuiProfileBundle;
     const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
     out AMessage: string): TGuiGateVerdict;
   function ValidateGrant(const ARequest: TGuiActionRequest;
     const ABundle: TGuiProfileBundle; const AEnvHash: string;
+    const ASnap: TEffectiveActionSnapshot;
     ANowUtc: TDateTime; out AMessage: string): Boolean;
+  function VerifyPostConfirmAndRelocate(const ABundle: TGuiProfileBundle;
+    const AControl: TGuiControlSpec; const AEnvHash: string;
+    const ASnap: TEffectiveActionSnapshot; out AEnv2: TGuiEnvFingerprint;
+    out AMessage: string): TGuiGateVerdict;
+  function DispatchClickWithTruth(const ABundle: TGuiProfileBundle;
+    const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
+    const APoint: TPoint; const ARect: TRect;
+    out ADispatchState: TGuiDispatchState): TGuiGateVerdict;
   function ResolveLocator(const ABundle: TGuiProfileBundle;
     AKind: TGuiLocatorKind): ILocatorStrategy;
   function BuildWebDispatchPayload(const AControl: TGuiControlSpec;
     const APoint: TPoint): string;
-  function LocateControl(const ARequest: TGuiActionRequest;
+  function LocateCore(const ARequest: TGuiActionRequest; AMode: TGuiLocateMode;
     out ABundle: TGuiProfileBundle; out AControl: TGuiControlSpec;
-    out AEnv: TGuiEnvFingerprint): TGuiActionResult;
+    out AEnv: TGuiEnvFingerprint; out ASnap: TEffectiveActionSnapshot;
+    out AHasLease: Boolean; out ALease: TGuiCalibrationLease): TGuiActionResult;
   function ExecuteInternal(const ARequest: TGuiActionRequest;
     AExpectRisk: TGuiRiskLevel; AActByControl: Boolean): TGuiActionResult;
 public
@@ -112,6 +136,10 @@ public
   destructor Destroy; override;
   procedure RegisterLocator(AKind: TGuiLocatorKind;
     const AStrategy: ILocatorStrategy);
+  procedure SetCalibrationStore(ACalStore: TGuiCalibrationStore;
+    const AConsumerId: string = 'default');
+  procedure SetBoundWindowLease(const ALease: IBoundWindowLease);
+  procedure SetLogonLuidProvider(const AProvider: TFunc<string>);
   procedure SetEnvProvider(const AProvider: TGuiEnvProvider);
   procedure SetWebDomExecutor(const AExecutor: IWebDomExecutor);
   procedure SetConfirmCallback(const ACallback: TGuiConfirmCallback);
@@ -130,6 +158,9 @@ public
     out AEnv: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
   function BuildPreviewFrame(const ARequest: TGuiActionRequest;
     out AFrame: TIcsPreviewEnvFrame; out AResult: TGuiActionResult): Boolean;
+  function ProbeAndHoverStep(const ARequest: TGuiActionRequest;
+    out AFrame: TIcsPreviewEnvFrame; out AResult: TGuiActionResult;
+    out AActiveWindowTrackingWarning: Boolean): Boolean;
   function ExecuteAction(const ARequest: TGuiActionRequest):
     TGuiActionResult;
   function ReadOnlyClick(const ARequest: TGuiActionRequest):
@@ -186,76 +217,37 @@ begin
   end;
 end;
 
-type
-  TOcclusionEnumState = record
-    TargetHandle: HWND;
-    SeenTarget: Boolean;
-    DwmGet: function(H: HWND; Attr: DWORD; Pv: Pointer; Sz: DWORD): HRESULT
-      stdcall;
-    List: TList<TWindowOcclusionInfo>;
-  end;
-
-  PTOcclusionEnumState = ^TOcclusionEnumState;
-
-function OcclusionEnumCallback(Wnd: HWND; LParam: LPARAM): BOOL; stdcall;
-var
-  LState: PTOcclusionEnumState;
-  LInfo: TWindowOcclusionInfo;
-  LExStyle: DWORD;
-  LCloak: Integer;
-begin
-  LState := PTOcclusionEnumState(LParam);
-  if not IsWindowVisible(Wnd) then Exit(True);
-  if Wnd = LState.TargetHandle then
-  begin
-    LState.SeenTarget := True;
-    Exit(True);
-  end;
-  FillChar(LInfo, SizeOf(LInfo), 0);
-  LInfo.WindowHandle := Wnd;
-  GetWindowRect(Wnd, LInfo.WindowRect);
-  LInfo.IsAboveTarget := not LState.SeenTarget;
-  LExStyle := GetWindowLong(Wnd, GWL_EXSTYLE);
-  LInfo.IsLayered := (LExStyle and WS_EX_LAYERED) <> 0;
-  LInfo.IsTransparent := (LExStyle and WS_EX_TRANSPARENT) <> 0;
-  if Assigned(LState.DwmGet) then
-  begin
-    LCloak := 0;
-    { DWMWA_CLOAKED = 14 }
-    if LState.DwmGet(Wnd, 14, @LCloak, SizeOf(LCloak)) = S_OK then
-      LInfo.IsCloaked := LCloak <> 0;
-  end;
-  LState.List.Add(LInfo);
-  Result := True;
-end;
-
 function GatherWindowOcclusion(AHandle: HWND;
   const ATargetRect: TRect): TArray<TWindowOcclusionInfo>;
 var
-  LDwm: HMODULE;
-  LState: TOcclusionEnumState;
-  LList: TList<TWindowOcclusionInfo>;
+  LScan: TWindowOcclusionScanResult;
+  I: Integer;
+  LInfo: TWindowOcclusionInfo;
 begin
   Result := nil;
   if AHandle = 0 then Exit;
-  LDwm := LoadLibrary('dwmapi.dll');
-  try
-    FillChar(LState, SizeOf(LState), 0);
-    LState.TargetHandle := AHandle;
-    if LDwm <> 0 then
-      @LState.DwmGet := GetProcAddress(LDwm, 'DwmGetWindowAttribute')
-    else
-      @LState.DwmGet := nil;
-    LList := TList<TWindowOcclusionInfo>.Create;
-    try
-      LState.List := LList;
-      EnumWindows(@OcclusionEnumCallback, LPARAM(@LState));
-      Result := LList.ToArray;
-    finally
-      LList.Free;
-    end;
-  finally
-    if LDwm <> 0 then FreeLibrary(LDwm);
+  ScanOcclusionAboveTarget(AHandle, nil, LScan);
+  // Fail-closed: if the target frame was not seen or enumeration failed, block with a synthetic occluder.
+  if LScan.Outcome in [osoTargetNotSeen, osoEnumError] then
+  begin
+    SetLength(Result, 1);
+    LInfo := Default(TWindowOcclusionInfo);
+    LInfo.WindowRect := ATargetRect;
+    LInfo.IsAboveTarget := True;
+    Result[0] := LInfo;
+    Exit;
+  end;
+  SetLength(Result, Length(LScan.WindowsAbove));
+  for I := 0 to High(LScan.WindowsAbove) do
+  begin
+    LInfo := Default(TWindowOcclusionInfo);
+    LInfo.WindowHandle := LScan.WindowsAbove[I].WindowHandle;
+    LInfo.WindowRect := LScan.WindowsAbove[I].WindowRect;
+    LInfo.IsAboveTarget := True;
+    LInfo.IsLayered := LScan.WindowsAbove[I].IsLayered;
+    LInfo.IsTransparent := LScan.WindowsAbove[I].IsTransparent;
+    LInfo.IsCloaked := LScan.WindowsAbove[I].IsCloaked;
+    Result[I] := LInfo;
   end;
 end;
 
@@ -267,11 +259,23 @@ begin
     Result := TTimeZone.Local.ToUniversalTime(Now);
 end;
 
+function TGuiActionEngine.CurrentLogonLuid: string;
+begin
+  if Assigned(FLogonLuidProvider) then
+    Result := FLogonLuidProvider()
+  else
+    Result := GetNormalizedLogonLuidHex;
+end;
+
 constructor TGuiActionEngine.Create(AStore: TGuiProfileStore;
   const ADevice: IDesktopInputDevice);
 begin
   inherited Create;
   FStore := AStore;
+  FCalibrationStore := nil;
+  FConsumerId := 'default';
+  FBoundLease := nil;
+  FLogonLuidProvider := nil;
   FDevice := ADevice;
   FFocusGuard := nil;
   FOwnsFocusGuard := False;
@@ -301,6 +305,9 @@ begin
     Release FDevice BEFORE freeing FFocusGuard so TWin32InputDriver never
     holds a dangling borrowed focus guard during destruction. }
   FDevice := nil;
+  FBoundLease := nil;
+  FLogonLuidProvider := nil;
+  FCalibrationStore := nil;
   if FOwnsFocusGuard then
     FreeAndNil(FFocusGuard)
   else
@@ -326,6 +333,26 @@ procedure TGuiActionEngine.RegisterLocator(AKind: TGuiLocatorKind;
   const AStrategy: ILocatorStrategy);
 begin
   FLocators.AddOrSetValue(AKind, AStrategy);
+end;
+
+procedure TGuiActionEngine.SetCalibrationStore(ACalStore: TGuiCalibrationStore;
+  const AConsumerId: string);
+begin
+  FCalibrationStore := ACalStore;
+  if Trim(AConsumerId) <> '' then
+    FConsumerId := Trim(AConsumerId)
+  else
+    FConsumerId := 'default';
+end;
+
+procedure TGuiActionEngine.SetBoundWindowLease(const ALease: IBoundWindowLease);
+begin
+  FBoundLease := ALease;
+end;
+
+procedure TGuiActionEngine.SetLogonLuidProvider(const AProvider: TFunc<string>);
+begin
+  FLogonLuidProvider := AProvider;
 end;
 
 procedure TGuiActionEngine.SetEnvProvider(const AProvider: TGuiEnvProvider);
@@ -393,10 +420,11 @@ end;
 
 function TGuiActionEngine.CircuitThreshold(AVerdict: TGuiGateVerdict): Integer;
 begin
-  { 设计 §2 电路矩阵：单次熔断 / 连续两次熔断 / 不熔断三档。 }
+  { 设计 §2 电路矩阵：单次熔断 / 连续两次熔断 / 不熔断三档（校准拒绝与用户中断永不熔断）。 }
   case AVerdict of
     gvPostMismatch, gvGuardRoiCorrupted: Result := 1;
     gvAnchorMismatch, gvAnchorAmbiguous, gvLayoutDrifted: Result := 2;
+    gvCalibrationRejected, gvUserInterrupted: Result := 0;
   else
     Result := 0;
   end;
@@ -405,16 +433,18 @@ end;
 function TGuiActionEngine.Fail(const ARequest: TGuiActionRequest;
   const ABundle: PGuiProfileBundle; const AEnvHash: string;
   AVerdict: TGuiGateVerdict; const AMessage: string;
-  const APoint: TPoint; const ARect: TRect): TGuiActionResult;
+  const APoint: TPoint; const ARect: TRect;
+  ADispatchState: TGuiDispatchState; AClickDispatched: Boolean): TGuiActionResult;
 var
   LThreshold: Integer;
 begin
   Result.Verdict := AVerdict;
   Result.Message := AMessage;
-  Result.ClickDispatched := False;
+  Result.ClickDispatched := AClickDispatched;
   Result.LocatedPoint := APoint;
   Result.LocatedRect := ARect;
   Result.EnvHash := AEnvHash;
+  Result.DispatchState := ADispatchState;
   if (ABundle <> nil) and (FStore <> nil) then
   begin
     LThreshold := CircuitThreshold(AVerdict);
@@ -427,7 +457,8 @@ end;
 
 function TGuiActionEngine.Succeed(const ARequest: TGuiActionRequest;
   const ABundle: TGuiProfileBundle; const AEnvHash: string;
-  const APoint: TPoint; const ARect: TRect; AClicked: Boolean): TGuiActionResult;
+  const APoint: TPoint; const ARect: TRect; AClicked: Boolean;
+  ADispatchState: TGuiDispatchState): TGuiActionResult;
 begin
   Result.Verdict := gvOk;
   Result.Message := '';
@@ -435,6 +466,7 @@ begin
   Result.LocatedPoint := APoint;
   Result.LocatedRect := ARect;
   Result.EnvHash := AEnvHash;
+  Result.DispatchState := ADispatchState;
   if FStore <> nil then
   begin
     FStore.ClearConsecutiveFailures(ABundle.ProfileKey, ARequest.ControlKey,
@@ -461,6 +493,7 @@ end;
 
 function TGuiActionEngine.ValidateGrant(const ARequest: TGuiActionRequest;
   const ABundle: TGuiProfileBundle; const AEnvHash: string;
+  const ASnap: TEffectiveActionSnapshot;
   ANowUtc: TDateTime; out AMessage: string): Boolean;
 var
   LG: TCommitGrant;
@@ -484,13 +517,216 @@ begin
     AMessage := 'grant expired';
     Exit;
   end;
-  if LG.ScopeHash <> ComputeScopeHash(ABundle.ProfileKey, ARequest.ControlKey,
+  if (ABundle.AbiMinor >= 1) or ASnap.HasCalibrationLease then
+  begin
+    if LG.GrantSchemaVer <> 2 then
+    begin
+      AMessage := 'grant schema v2 required';
+      Exit;
+    end;
+    if LG.ScopeHash <> ASnap.ScopeHashV2 then
+    begin
+      AMessage := 'grant scope hash v2 mismatch';
+      Exit;
+    end;
+  end
+  else if LG.GrantSchemaVer >= 2 then
+  begin
+    if LG.ScopeHash <> ASnap.ScopeHashV2 then
+    begin
+      AMessage := 'grant scope hash v2 mismatch';
+      Exit;
+    end;
+  end
+  else if LG.ScopeHash <> ComputeScopeHash(ABundle.ProfileKey, ARequest.ControlKey,
       ABundle.Generation, AEnvHash) then
   begin
     AMessage := 'grant scope hash mismatch';
     Exit;
   end;
   Result := True;
+end;
+
+function TGuiActionEngine.CaptureEnvFromBoundLease(out AEnv: TGuiEnvFingerprint;
+  out AMessage: string): TGuiGateVerdict;
+var
+  LVerdict: TWindowBindVerdict;
+  LId: TWindowTripleIdentity;
+  LOuter, LCli, LVis: TRect;
+  LScope: TScreenScopeInfo;
+  LScopeErr: string;
+  LDpi: Cardinal;
+begin
+  AEnv := Default(TGuiEnvFingerprint);
+  AMessage := '';
+  if not FBoundLease.Verify(LVerdict, AMessage) then
+    Exit(gvWindowNotFound);
+  LId := FBoundLease.GetIdentity;
+  if LId.IsUwpSuspended then
+  begin
+    AMessage := 'bound uwp window suspended';
+    Exit(gvWindowNotFound);
+  end;
+  if not CaptureWindowGeometry(LId.Geometry.Hwnd, LId.FrameRoot.Hwnd, LOuter, LCli, LVis, AMessage) then
+    Exit(gvDpiAwarenessInvalid);
+  AEnv.WindowHandle := LId.FrameRoot.Hwnd;
+  AEnv.FrameRootHwnd := LId.FrameRoot.Hwnd;
+  AEnv.WindowRect := LOuter;
+  AEnv.OuterWindowRectPx := LOuter;
+  AEnv.ClientScreenRectPx := LCli;
+  AEnv.VisibleFrameRectPx := LVis;
+  AEnv.ScreenOrigin := LCli.TopLeft;
+  AEnv.ForegroundHwnd := GetForegroundWindow;
+  AEnv.WindowClass := LId.FrameRoot.RealClass;
+  AEnv.ProcessExeName := LId.ProcessExeName;
+  AEnv.Title := LId.Title;
+  AEnv.DpiScalePct := 100;
+  LDpi := GetDpiForWindow(LId.FrameRoot.Hwnd);
+  if LDpi > 0 then
+    AEnv.DpiScalePct := LDpi * 100 div 96;
+  if CaptureScreenScope(LId.FrameRoot.Hwnd, LScope, LScopeErr) then
+  begin
+    AEnv.ScreenScopeKey := LScope.ScreenScopeKey;
+    AEnv.MonitorDpiPct := LScope.MonitorDpiPct;
+  end;
+  Result := gvOk;
+end;
+
+function TGuiActionEngine.CaptureEnv(const ABundle: TGuiProfileBundle;
+  out AEnv: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
+begin
+  if Assigned(FEnvProvider) then
+    Result := FEnvProvider(ABundle, AEnv, AMessage)
+  else if FBoundLease <> nil then
+    Result := CaptureEnvFromBoundLease(AEnv, AMessage)
+  else
+    Result := DefaultEnvCapture(ABundle, AEnv, AMessage);
+end;
+
+function TGuiActionEngine.VerifyPostConfirmAndRelocate(
+  const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+  const AEnvHash: string; const ASnap: TEffectiveActionSnapshot;
+  out AEnv2: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
+var
+  LLocator: ILocatorStrategy;
+  LPt2: TPoint;
+  LRect2: TRect;
+  LCalErr: string;
+begin
+  AEnv2 := Default(TGuiEnvFingerprint);
+  Result := CaptureEnv(ABundle, AEnv2, AMessage);
+  if Result <> gvOk then
+    Exit;
+  if AEnv2.ComputeHash <> AEnvHash then
+  begin
+    AMessage := 'context changed after confirm';
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  if (FCalibrationStore <> nil) and
+     (not FCalibrationStore.VerifySnapshotUnchanged(ASnap, CurrentLogonLuid, NowUtc, LCalErr)) then
+  begin
+    AMessage := 'calibration snapshot changed after confirm: ' + LCalErr;
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  LLocator := ResolveLocator(ABundle, AControl.LocatorKind);
+  if LLocator = nil then
+  begin
+    AMessage := 'no locator strategy for post-confirm relocate';
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  if LLocator.Locate(ABundle, AControl, AEnv2, LPt2, LRect2, AMessage) <> gvOk then
+  begin
+    AMessage := 'post-confirm relocate failed: ' + AMessage;
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  if not VerifyConfirmedPointTolerance(ASnap, LPt2, AControl.LayoutTolerancePx) then
+  begin
+    AMessage := Format('post-confirm point shifted (%d,%d)->(%d,%d)',
+      [ASnap.ConfirmedClickPointPx.X, ASnap.ConfirmedClickPointPx.Y, LPt2.X, LPt2.Y]);
+    Exit(gvContextChangedAfterConfirm);
+  end;
+  Result := VerifyGuards(ABundle, AControl, AEnv2, AMessage);
+end;
+
+function TGuiActionEngine.DispatchClickWithTruth(
+  const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+  const AEnv: TGuiEnvFingerprint; const APoint: TPoint; const ARect: TRect;
+  out ADispatchState: TGuiDispatchState): TGuiGateVerdict;
+var
+  LWebAware: IWebDomDispatchStateAware;
+  LDevEx: IDesktopInputDeviceEx;
+  LFrameRoot: HWND;
+  LAbortCheck: TFunc<Boolean>;
+  LBindable: IDesktopInputTargetBindable;
+begin
+  ADispatchState := gdsNotDispatched;
+  if AEnv.FrameRootHwnd <> 0 then
+    LFrameRoot := AEnv.FrameRootHwnd
+  else
+    LFrameRoot := AEnv.WindowHandle;
+  if (AControl.LocatorKind = glkWebDom) and
+     (AControl.WebActionMode = gamCdpDomDispatch) then
+  begin
+    if FWebDomExecutor = nil then
+      Exit(gvInputDispatchFailed);
+    if Supports(FWebDomExecutor, IWebDomDispatchStateAware, LWebAware) then
+    begin
+      if LWebAware.ExecuteDispatchEx(BuildWebDispatchPayload(AControl, APoint), ADispatchState) then
+        Exit(gvOk);
+      Exit(gvInputDispatchFailed);
+    end;
+    if FWebDomExecutor.ExecuteDispatch(BuildWebDispatchPayload(AControl, APoint)) then
+    begin
+      ADispatchState := gdsDispatched;
+      Exit(gvOk);
+    end;
+    ADispatchState := gdsDispatchUncertain;
+    Exit(gvInputDispatchFailed);
+  end;
+  if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+    LBindable.BindTargetWindow(LFrameRoot);
+  LAbortCheck :=
+    function: Boolean
+    var
+      LBindVerdict: TWindowBindVerdict;
+      LBindErr: string;
+      LScan: TWindowOcclusionScanResult;
+    begin
+      Result := False;
+      if (FBoundLease <> nil) and (not FBoundLease.Verify(LBindVerdict, LBindErr)) then
+        Exit(True);
+      { D4：注入 FOcclusionProvider 时中止探测与派发前遮挡判定同源，禁止 FLiveWindowGate 关闭时旁路 provider 遮挡面（A1 §1 D4）。 }
+      if Assigned(FOcclusionProvider) then
+        Result := OcclusionVerdict(FOcclusionProvider(ABundle, AEnv), ARect) <> gvOk
+      else if FLiveWindowGate then
+      begin
+        if GetForegroundWindow <> LFrameRoot then
+          Exit(True);
+        if not ScanOcclusionAboveTarget(LFrameRoot, FBoundLease, LScan) then
+          Exit(True);
+        Result := LScan.Outcome <> osoClearAboveTarget;
+      end;
+    end;
+  if Supports(FDevice, IDesktopInputDeviceEx, LDevEx) then
+  begin
+    var LClientRect: TRect;
+    if not AEnv.ClientScreenRectPx.IsEmpty then
+      LClientRect := AEnv.ClientScreenRectPx
+    else
+      LClientRect := AEnv.WindowRect;
+    Result := LDevEx.MoveAndLeftClickEx(APoint, AControl.HoverSettleMs, LAbortCheck,
+      LFrameRoot, LClientRect, ARect, ADispatchState);
+  end
+  else
+  begin
+    Result := FDevice.MoveAndLeftClick(APoint, AControl.HoverSettleMs, LAbortCheck);
+    if Result = gvOk then
+      ADispatchState := gdsDispatched
+    else if Result in [gvWindowOccluded, gvUserInterrupted, gvUipiBlocked, gvGeometryOutOfBounds] then
+      ADispatchState := gdsNotDispatched
+    else
+      ADispatchState := gdsDispatchUncertain;
+  end;
 end;
 
 function WebStrArrayJson(AValues: TArray<string>): TJSONArray;
@@ -542,121 +778,192 @@ begin
   end;
 end;
 
-function TGuiActionEngine.LocateControl(const ARequest: TGuiActionRequest;
-  out ABundle: TGuiProfileBundle; out AControl: TGuiControlSpec;
-  out AEnv: TGuiEnvFingerprint): TGuiActionResult;
+function TGuiActionEngine.LocateCore(const ARequest: TGuiActionRequest;
+  AMode: TGuiLocateMode; out ABundle: TGuiProfileBundle;
+  out AControl: TGuiControlSpec; out AEnv: TGuiEnvFingerprint;
+  out ASnap: TEffectiveActionSnapshot; out AHasLease: Boolean;
+  out ALease: TGuiCalibrationLease): TGuiActionResult;
+
+  function EmitFail(const APBundle: PGuiProfileBundle; const AEnvHash: string;
+    AVerdict: TGuiGateVerdict; const AMessage: string;
+    const APoint: TPoint; const ARect: TRect): TGuiActionResult;
+  begin
+    if AMode = glmCalibrationProbe then
+    begin
+      Result := Default(TGuiActionResult);
+      Result.Verdict := AVerdict;
+      Result.Message := AMessage;
+      Result.LocatedPoint := APoint;
+      Result.LocatedRect := ARect;
+      Result.EnvHash := AEnvHash;
+      Result.DispatchState := gdsNotDispatched;
+    end
+    else
+      Result := Fail(ARequest, APBundle, AEnvHash, AVerdict, AMessage, APoint, ARect);
+  end;
+
 var
   LMsg: string;
-  LVerdict: TGuiGateVerdict;
-  LEnvVerdict: TGuiGateVerdict;
-  LPoint: TPoint;
-  LRect: TRect;
+  LVerdict, LEnvVerdict, LOccluded: TGuiGateVerdict;
+  LPoint, LOrigin: TPoint;
+  LRect, LExpected: TRect;
   LLocator: ILocatorStrategy;
-  LEnvHash: string;
-  LExpected: TRect;
-  LDx, LDy: Integer;
+  LEnvHash, LScopeKey, LLuid: string;
+  LRawControl: TGuiControlSpec;
+  LCalStatus: TGuiCalibrationLoadStatus;
+  LTombMaxRev: Int64;
+  LClientW, LClientH, LOffX, LOffY, LDx, LDy: Integer;
+  LFrameRoot: HWND;
+  LScan: TWindowOcclusionScanResult;
   LFound: Boolean;
   LLabel: string;
-  LOccluded: TGuiGateVerdict;
 begin
   ABundle := Default(TGuiProfileBundle);
   AControl := Default(TGuiControlSpec);
   AEnv := Default(TGuiEnvFingerprint);
+  ASnap := Default(TEffectiveActionSnapshot);
+  AHasLease := False;
+  ALease := Default(TGuiCalibrationLease);
+  LTombMaxRev := -1;
   LPoint := Point(0, 0);
   LRect := Rect(0, 0, 0, 0);
   if (ARequest.ActionId = '') or (ARequest.ProfileKey = '') or
      (ARequest.ControlKey = '') or (FStore = nil) then
-    Exit(Fail(ARequest, nil, '', gvAnchorMismatch,
-      'invalid action request', LPoint, LRect));
-  LVerdict := FStore.LoadVerifiedProfile(ARequest.ProfileKey, NowUtc,
-    ABundle, LVerdict, LMsg);
+    Exit(EmitFail(nil, '', gvAnchorMismatch, 'invalid action request', LPoint, LRect));
+  if AMode = glmCalibrationProbe then
+    LVerdict := FStore.VerifyProfileReadOnly(ARequest.ProfileKey, NowUtc, ABundle, LMsg)
+  else
+    LVerdict := FStore.LoadVerifiedProfile(ARequest.ProfileKey, NowUtc, ABundle, LVerdict, LMsg);
   if LVerdict <> gvOk then
-    Exit(Fail(ARequest, nil, '', LVerdict, LMsg, LPoint, LRect));
+    Exit(EmitFail(nil, '', LVerdict, LMsg, LPoint, LRect));
   if FStore.IsCircuitOpen(ABundle.ProfileKey, ABundle.Generation,
       ARequest.ControlKey, NowUtc) then
-    Exit(Fail(ARequest, @ABundle, '', gvCircuitOpen,
+    Exit(EmitFail(@ABundle, '', gvCircuitOpen,
       'circuit open for control: ' + ARequest.ControlKey, LPoint, LRect));
-  if not ABundle.FindControl(ARequest.ControlKey, AControl) then
-    Exit(Fail(ARequest, @ABundle, '', gvAnchorMismatch,
+  if not ABundle.FindControl(ARequest.ControlKey, LRawControl) then
+    Exit(EmitFail(@ABundle, '', gvAnchorMismatch,
       'control not in profile: ' + ARequest.ControlKey, LPoint, LRect));
-  if Assigned(FEnvProvider) then
-    LEnvVerdict := FEnvProvider(ABundle, AEnv, LMsg)
-  else
-    LEnvVerdict := DefaultEnvCapture(ABundle, AEnv, LMsg);
+  AControl := LRawControl;
+  LEnvVerdict := CaptureEnv(ABundle, AEnv, LMsg);
   if LEnvVerdict <> gvOk then
-    Exit(Fail(ARequest, @ABundle, '', LEnvVerdict, LMsg, LPoint, LRect));
+    Exit(EmitFail(@ABundle, '', LEnvVerdict, LMsg, LPoint, LRect));
   LEnvHash := AEnv.ComputeHash;
+  if AEnv.FrameRootHwnd <> 0 then
+    LFrameRoot := AEnv.FrameRootHwnd
+  else
+    LFrameRoot := AEnv.WindowHandle;
   if (AEnv.ProcessExeName <> '') and (ABundle.ProcessExeName <> '') and
      not SameText(AEnv.ProcessExeName, ABundle.ProcessExeName) then
-    Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowSizeOrDpiMismatch,
+    Exit(EmitFail(@ABundle, LEnvHash, gvWindowSizeOrDpiMismatch,
       'process mismatch: ' + AEnv.ProcessExeName, LPoint, LRect));
-  { WO-20261216-DA-003 S02：ExpectedW/H <= 0 表示任意尺寸放行（缩放回归）。 }
-  if (((ABundle.ExpectedW > 0) and
-       ((AEnv.WindowRect.Right - AEnv.WindowRect.Left) <> ABundle.ExpectedW)) or
-      ((ABundle.ExpectedH > 0) and
-       ((AEnv.WindowRect.Bottom - AEnv.WindowRect.Top) <> ABundle.ExpectedH))) or
-     ((ABundle.DpiScalePct > 0) and (AEnv.DpiScalePct > 0) and
-      (AEnv.DpiScalePct <> ABundle.DpiScalePct)) then
-    Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowSizeOrDpiMismatch,
-      'window size or dpi mismatch', LPoint, LRect));
-  { 环境快照前台字段：前台不是目标窗口 => 已被切窗/遮挡（S02）。 }
-  if (AEnv.WindowHandle <> 0) and (AEnv.ForegroundHwnd <> 0) and
-     (AEnv.ForegroundHwnd <> AEnv.WindowHandle) then
-    Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
-      'window not foreground (env snapshot)', LPoint, LRect));
-  if (FFocusGuard <> nil) and (AEnv.WindowHandle <> 0) then
+  // Load calibration lease after FindControl so size/DPI exemption is strictly per-control.
+  if FCalibrationStore <> nil then
   begin
-    var LFocusState: TWin32FocusState := FFocusGuard.ProbeWindow(AEnv.WindowHandle);
+    LLuid := CurrentLogonLuid;
+    LScopeKey := MakeCalibrationScopeKey(FConsumerId, ABundle.ProfileKey,
+      ABundle.Generation, ARequest.ControlKey, AEnv.ScreenScopeKey);
+    LCalStatus := FCalibrationStore.TryLoadActiveLease(
+      LScopeKey, LLuid, NowUtc, ALease, LTombMaxRev, LMsg);
+    if LCalStatus = clsErrorFailClosed then
+      Exit(EmitFail(@ABundle, LEnvHash, gvCalibrationRejected,
+        'calibration store fail-closed: ' + LMsg, LPoint, LRect));
+    AHasLease := (LCalStatus = clsActive);
+  end;
+  if not IsSizeOrDpiLeaseExemptionAllowed(ABundle, LRawControl, ALease, AHasLease) then
+  begin
+    if (((ABundle.ExpectedW > 0) and
+         ((AEnv.WindowRect.Right - AEnv.WindowRect.Left) <> ABundle.ExpectedW)) or
+        ((ABundle.ExpectedH > 0) and
+         ((AEnv.WindowRect.Bottom - AEnv.WindowRect.Top) <> ABundle.ExpectedH))) or
+       ((ABundle.DpiScalePct > 0) and (AEnv.DpiScalePct > 0) and
+        (AEnv.DpiScalePct <> ABundle.DpiScalePct)) then
+      Exit(EmitFail(@ABundle, LEnvHash, gvWindowSizeOrDpiMismatch,
+        'window size or dpi mismatch', LPoint, LRect));
+  end;
+  if AHasLease then
+  begin
+    if not AEnv.ClientScreenRectPx.IsEmpty then
+    begin
+      LClientW := AEnv.ClientScreenRectPx.Width;
+      LClientH := AEnv.ClientScreenRectPx.Height;
+    end
+    else
+    begin
+      LClientW := AEnv.WindowRect.Width;
+      LClientH := AEnv.WindowRect.Height;
+    end;
+    LVerdict := ApplyCalibrationPrior(ABundle, LRawControl, ALease,
+      LClientW, LClientH, AControl, LOffX, LOffY, LMsg);
+    if LVerdict <> gvOk then
+    begin
+      if (AMode = glmProduction) and (FCalibrationStore <> nil) then
+        FCalibrationStore.WriteRevocationTombstone(
+          ALease.DbInstanceGuid, ALease.LeaseId, ALease.ScopeKey,
+          ALease.LeaseRev, LMsg, NowUtc);
+      Exit(EmitFail(@ABundle, LEnvHash, gvCalibrationRejected, LMsg, LPoint, LRect));
+    end;
+  end;
+  if (LFrameRoot <> 0) and (AEnv.ForegroundHwnd <> 0) and
+     (AEnv.ForegroundHwnd <> LFrameRoot) then
+    Exit(EmitFail(@ABundle, LEnvHash, gvWindowOccluded,
+      'window not foreground (env snapshot)', LPoint, LRect));
+  if (FFocusGuard <> nil) and (LFrameRoot <> 0) then
+  begin
+    var LFocusState: TWin32FocusState := FFocusGuard.ProbeWindow(LFrameRoot);
     if LFocusState.UipiBlocked then
-      Exit(Fail(ARequest, @ABundle, LEnvHash, gvUipiBlocked,
+      Exit(EmitFail(@ABundle, LEnvHash, gvUipiBlocked,
         'uipi blocked by higher-integrity target window', LPoint, LRect));
     if LFocusState.IsHung then
-      Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
+      Exit(EmitFail(@ABundle, LEnvHash, gvWindowOccluded,
         'target window is hung', LPoint, LRect));
   end;
   if FLiveWindowGate then
   begin
-    if (AEnv.WindowHandle = 0) or not IsWindowVisible(AEnv.WindowHandle) or
-       IsIconic(AEnv.WindowHandle) or
-       (GetForegroundWindow <> AEnv.WindowHandle) then
-      Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
+    if (LFrameRoot = 0) or not IsWindowVisible(LFrameRoot) or
+       IsIconic(LFrameRoot) or
+       (GetForegroundWindow <> LFrameRoot) then
+      Exit(EmitFail(@ABundle, LEnvHash, gvWindowOccluded,
         'window occluded or not foreground', LPoint, LRect));
   end;
-  { 透明穿透浮层扫描：Z 序在目标之上且 layered|transparent 未 cloaked。
-    注入遮挡替身（枚举替身）时以替身数据判定；否则实时门禁开启时走真实枚举。 }
   LOccluded := gvOk;
   if Assigned(FOcclusionProvider) then
-    LOccluded := OcclusionVerdict(
-      FOcclusionProvider(ABundle, AEnv), AEnv.WindowRect)
+    LOccluded := OcclusionVerdict(FOcclusionProvider(ABundle, AEnv), AEnv.WindowRect)
   else if FLiveWindowGate then
-    LOccluded := OcclusionVerdict(GatherWindowOcclusion(AEnv.WindowHandle,
-      AEnv.WindowRect), AEnv.WindowRect);
+  begin
+    if (not ScanOcclusionAboveTarget(LFrameRoot, FBoundLease, LScan)) or
+       (LScan.Outcome <> osoClearAboveTarget) then
+      LOccluded := gvWindowOccluded;
+  end;
   if LOccluded = gvWindowOccluded then
-    Exit(Fail(ARequest, @ABundle, LEnvHash, gvWindowOccluded,
-      'transparent layered overlay above target window', LPoint, LRect));
+    Exit(EmitFail(@ABundle, LEnvHash, gvWindowOccluded,
+      'window occluded or occlusion scan failed closed', LPoint, LRect));
   LLocator := ResolveLocator(ABundle, AControl.LocatorKind);
   if LLocator = nil then
-    Exit(Fail(ARequest, @ABundle, LEnvHash, gvAnchorMismatch,
+    Exit(EmitFail(@ABundle, LEnvHash, gvAnchorMismatch,
       'no locator strategy for kind', LPoint, LRect));
   LVerdict := LLocator.Locate(ABundle, AControl, AEnv, LPoint, LRect, LMsg);
   if LVerdict <> gvOk then
-    Exit(Fail(ARequest, @ABundle, LEnvHash, LVerdict, LMsg, LPoint, LRect));
+    Exit(EmitFail(@ABundle, LEnvHash, LVerdict, LMsg, LPoint, LRect));
   if AControl.ExpectedRectRel.IsSet then
   begin
+    if (ABundle.GeometryOrigin = ggoClientPhysicalPx) and (not AEnv.ClientScreenRectPx.IsEmpty) then
+      LOrigin := AEnv.ClientScreenRectPx.TopLeft
+    else
+      LOrigin := AEnv.WindowRect.TopLeft;
     LExpected := AControl.ExpectedRectRel.ToRect;
     LDx := (LRect.Left + LRect.Right) div 2 -
-      (AEnv.WindowRect.Left + (LExpected.Left + LExpected.Right) div 2);
+      (LOrigin.X + (LExpected.Left + LExpected.Right) div 2);
     LDy := (LRect.Top + LRect.Bottom) div 2 -
-      (AEnv.WindowRect.Top + (LExpected.Top + LExpected.Bottom) div 2);
+      (LOrigin.Y + (LExpected.Top + LExpected.Bottom) div 2);
     if (Abs(LDx) > AControl.LayoutTolerancePx) or
        (Abs(LDy) > AControl.LayoutTolerancePx) then
-      Exit(Fail(ARequest, @ABundle, LEnvHash, gvLayoutDrifted,
+      Exit(EmitFail(@ABundle, LEnvHash, gvLayoutDrifted,
         Format('layout drift dx=%d dy=%d tol=%d', [LDx, LDy,
           AControl.LayoutTolerancePx]), LPoint, LRect));
   end;
   LVerdict := VerifyGuards(ABundle, AControl, AEnv, LMsg);
   if LVerdict <> gvOk then
-    Exit(Fail(ARequest, @ABundle, LEnvHash, LVerdict, LMsg, LPoint, LRect));
+    Exit(EmitFail(@ABundle, LEnvHash, LVerdict, LMsg, LPoint, LRect));
   if ARequest.OcrExpectedText <> '' then
   begin
     LFound := False;
@@ -668,11 +975,48 @@ begin
         Break;
       end;
     if not LFound then
-      Exit(Fail(ARequest, @ABundle, LEnvHash, gvAnchorMismatch,
+      Exit(EmitFail(@ABundle, LEnvHash, gvAnchorMismatch,
         'ocr expected text not among expected labels: ' +
         ARequest.OcrExpectedText, LPoint, LRect));
   end;
-  Result := Succeed(ARequest, ABundle, LEnvHash, LPoint, LRect, False);
+  ASnap.ConsumerId := FConsumerId;
+  ASnap.ActionId := ARequest.ActionId;
+  ASnap.SlotKey := ABundle.SlotKey;
+  ASnap.ProfileSha256 := LowerCase(THashSHA2.GetHashString(
+    ABundle.ProfileKey + '|' + ABundle.Version + '|' + IntToStr(ABundle.Generation) + '|' + ABundle.SlotKey));
+  ASnap.ProfileGen := ABundle.Generation;
+  ASnap.ControlKey := ARequest.ControlKey;
+  ASnap.HasCalibrationLease := AHasLease;
+  if AHasLease then
+  begin
+    ASnap.DbInstanceGuid := ALease.DbInstanceGuid;
+    ASnap.LeaseId := ALease.LeaseId;
+    ASnap.LeaseRev := ALease.LeaseRev;
+    ASnap.LeaseRowSha256 := ALease.RowSha256;
+    ASnap.TombstoneMaxRev := LTombMaxRev;
+  end;
+  ASnap.ScreenScopeKey := AEnv.ScreenScopeKey;
+  ASnap.GeometryOrigin := ABundle.GeometryOrigin;
+  ASnap.ExpectedRectEffective := AControl.ExpectedRectRel;
+  ASnap.GuardSpecSha256 := ComputeGuardSpecSha256(AControl.GuardRois);
+  ASnap.ActionMode := GuiActionModeToStr(AControl.WebActionMode);
+  if ARequest.UseClipboardPaste then
+    ASnap.InputMethod := 'paste'
+  else
+    ASnap.InputMethod := 'unicode';
+  ASnap.PayloadSha256 := LowerCase(THashSHA2.GetHashString(ARequest.Text));
+  ASnap.EnvHash := LEnvHash;
+  ASnap.ConfirmedLocatedRectPx := LRect;
+  ASnap.ConfirmedClickPointPx := LPoint;
+  ASnap.ScopeHashV2 := ComputeScopeHashV2(ASnap);
+  // Defer ClearConsecutiveFailures until final execution Succeed (never on locate alone).
+  Result := Default(TGuiActionResult);
+  Result.Verdict := gvOk;
+  Result.LocatedPoint := LPoint;
+  Result.LocatedRect := LRect;
+  Result.EnvHash := LEnvHash;
+  Result.ClickDispatched := False;
+  Result.DispatchState := gdsNotDispatched;
 end;
 
 function TGuiActionEngine.ExecuteInternal(const ARequest: TGuiActionRequest;
@@ -680,156 +1024,123 @@ function TGuiActionEngine.ExecuteInternal(const ARequest: TGuiActionRequest;
 var
   LBundle: TGuiProfileBundle;
   LControl: TGuiControlSpec;
-  LEnv: TGuiEnvFingerprint;
+  LEnv, LEnv2: TGuiEnvFingerprint;
+  LSnap: TEffectiveActionSnapshot;
+  LHasLease: Boolean;
+  LLease: TGuiCalibrationLease;
   Llocated: TGuiActionResult;
-  LMsg: string;
+  LMsg, LEnvHash: string;
   LVerdict: TGuiGateVerdict;
-  LEnvHash: string;
-  LEnv2: TGuiEnvFingerprint;
-  LHoverMs: Cardinal;
+  LDispatchState: TGuiDispatchState;
 begin
-  { D10：模板字典所有权——LocateControl 装载的 LBundle.Templates 由本层
-    在所有出口（含早退 Fail）统一释放，禁止逐出口手动释放漏路径。 }
   LBundle.Templates := nil;
   try
-  Llocated := LocateControl(ARequest, LBundle, LControl, LEnv);
-  Result := Llocated;
-  if Llocated.Verdict <> gvOk then
-    Exit;
-  LEnvHash := Llocated.EnvHash;
-  { D4: risk 单源于 control spec，调用方不传风险等级。typed 入口须与控制面一致；
-    通用入口按控制面风险行事，但 destructive 永不经通用入口执行。 }
-  if (not AActByControl) and (LControl.RiskLevel <> AExpectRisk) then
-    Exit(Fail(ARequest, @LBundle, LEnvHash, gvAnchorMismatch,
-      'risk level mismatch: control is ' + GuiRiskLevelToStr(LControl.RiskLevel),
-      Llocated.LocatedPoint, Llocated.LocatedRect));
-  if LControl.RiskLevel = grlDestructive then
-    Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
-      'destructive control requires explicit destructive-action API (none bound)',
-      Llocated.LocatedPoint, Llocated.LocatedRect));
-  if (FDevice = nil) and not ((LControl.LocatorKind = glkWebDom) and
-     (LControl.WebActionMode = gamCdpDomDispatch) and
-     (FWebDomExecutor <> nil)) then
-    Exit(Fail(ARequest, @LBundle, LEnvHash, gvInputDispatchFailed,
-      'no input device bound', Llocated.LocatedPoint, Llocated.LocatedRect));
-  LHoverMs := LControl.HoverSettleMs;
-  var LBindable: IDesktopInputTargetBindable;
-  if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
-    LBindable.BindTargetWindow(LEnv.WindowHandle);
-  if LControl.RiskLevel = grlCommit then
-  begin
-    case LControl.CommitGuardMode of
-      cgmDryRunStop:
-        Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
-          'dry run stop: dispatch suppressed', Llocated.LocatedPoint,
-          Llocated.LocatedRect));
-      cgmScopedToken:
-        if not ValidateGrant(ARequest, LBundle, LEnvHash, NowUtc, LMsg) then
-          Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitGrantInvalid, LMsg,
-            Llocated.LocatedPoint, Llocated.LocatedRect));
-      cgmHumanConfirm:
-      begin
-        if not Assigned(FConfirmCallback) or
-           not FConfirmCallback(ARequest, Llocated.LocatedPoint,
-             Llocated.LocatedRect) then
-          Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
-            'human confirm denied or callback missing',
-            Llocated.LocatedPoint, Llocated.LocatedRect));
-        if Assigned(FEnvProvider) then
-          LVerdict := FEnvProvider(LBundle, LEnv2, LMsg)
-        else
-          LVerdict := DefaultEnvCapture(LBundle, LEnv2, LMsg);
-        if LVerdict <> gvOk then
-          Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
-            Llocated.LocatedPoint, Llocated.LocatedRect));
-        if LEnv2.ComputeHash <> LEnvHash then
-          Exit(Fail(ARequest, @LBundle, LEnvHash, gvContextChangedAfterConfirm,
-            'context changed after confirm', Llocated.LocatedPoint,
-            Llocated.LocatedRect));
-        LVerdict := VerifyGuards(LBundle, LControl, LEnv2, LMsg);
-        if LVerdict <> gvOk then
-          Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
-            Llocated.LocatedPoint, Llocated.LocatedRect));
-      end;
-    end;
-    if not FStore.TryBeginCommit(ARequest.ActionId, LBundle.ProfileKey,
-        ARequest.ControlKey, LBundle.Generation, LEnvHash, NowUtc) then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
-        'duplicate or locked commit', Llocated.LocatedPoint,
-        Llocated.LocatedRect));
-  end;
-  { cdp_dom_dispatch：DOM 派发替代物理点击，但仍受上游全部确认/幂等锁约束
-    （本调用点已在 TryBeginCommit 之后，重复/未授权在此之前已被拦截）。 }
-  if (LControl.LocatorKind = glkWebDom) and
-     (LControl.WebActionMode = gamCdpDomDispatch) then
-  begin
-    if (FWebDomExecutor = nil) or
-       not FWebDomExecutor.ExecuteDispatch(
-         BuildWebDispatchPayload(LControl, Llocated.LocatedPoint)) then
-      LVerdict := gvInputDispatchFailed
-    else
-      LVerdict := gvOk;
-  end
-  else
-    { D4：Hover 期间中止检查——活窗门禁开启时复查前台窗与遮挡，任一变化即中止（0 点击由设备层保证：MoveAndLeftClick 在回调 True 时不落点击）。 }
-    LVerdict := FDevice.MoveAndLeftClick(Llocated.LocatedPoint, LHoverMs,
-      function: Boolean
-      begin
-        Result := False;
-        { D4：注入 FOcclusionProvider 时中止探测与派发前遮挡判定同源，禁止 FLiveWindowGate 关闭时旁路 provider 遮挡面（A1 §1 D4）。 }
-        if Assigned(FOcclusionProvider) then
-          Result := OcclusionVerdict(FOcclusionProvider(LBundle, LEnv),
-            Llocated.LocatedRect) <> gvOk
-        else if FLiveWindowGate then
-          Result := (GetForegroundWindow <> LEnv.WindowHandle) or
-            (OcclusionVerdict(GatherWindowOcclusion(LEnv.WindowHandle,
-             Llocated.LocatedRect), Llocated.LocatedRect) <> gvOk);
-      end);
-  if LVerdict <> gvOk then
-  begin
+    Llocated := LocateCore(ARequest, glmProduction, LBundle, LControl, LEnv,
+      LSnap, LHasLease, LLease);
+    Result := Llocated;
+    if Llocated.Verdict <> gvOk then
+      Exit;
+    LEnvHash := Llocated.EnvHash;
+    if (not AActByControl) and (LControl.RiskLevel <> AExpectRisk) then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvAnchorMismatch,
+        'risk level mismatch: control is ' + GuiRiskLevelToStr(LControl.RiskLevel),
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    if LControl.RiskLevel = grlDestructive then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+        'destructive control requires explicit destructive-action API (none bound)',
+        Llocated.LocatedPoint, Llocated.LocatedRect));
+    if (FDevice = nil) and not ((LControl.LocatorKind = glkWebDom) and
+       (LControl.WebActionMode = gamCdpDomDispatch) and (FWebDomExecutor <> nil)) then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvInputDispatchFailed,
+        'no input device bound', Llocated.LocatedPoint, Llocated.LocatedRect));
     if LControl.RiskLevel = grlCommit then
-      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-    Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict,
-      'input dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
-      Llocated.LocatedPoint, Llocated.LocatedRect));
-  end;
-  Result.ClickDispatched := True;
-  if (ARequest.Text <> '') and (LControl.RiskLevel <> grlRead) then
-  begin
-    if FDevice = nil then
-      LVerdict := gvInputDispatchFailed
-    else if ARequest.UseClipboardPaste then
-      LVerdict := FDevice.PasteWithGuard(ARequest.Text, nil)
-    else
-      LVerdict := FDevice.SendUnicodeText(ARequest.Text);
+    begin
+      case LControl.CommitGuardMode of
+        cgmDryRunStop:
+          Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+            'dry run stop: dispatch suppressed', Llocated.LocatedPoint,
+            Llocated.LocatedRect));
+        cgmScopedToken:
+          if not ValidateGrant(ARequest, LBundle, LEnvHash, LSnap, NowUtc, LMsg) then
+            Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitGrantInvalid, LMsg,
+              Llocated.LocatedPoint, Llocated.LocatedRect));
+        cgmHumanConfirm:
+        begin
+          if not Assigned(FConfirmCallback) or
+             not FConfirmCallback(ARequest, Llocated.LocatedPoint,
+               Llocated.LocatedRect) then
+            Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+              'human confirm denied or callback missing',
+              Llocated.LocatedPoint, Llocated.LocatedRect));
+          LVerdict := VerifyPostConfirmAndRelocate(LBundle, LControl, LEnvHash,
+            LSnap, LEnv2, LMsg);
+          if LVerdict <> gvOk then
+            Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+              Llocated.LocatedPoint, Llocated.LocatedRect));
+        end;
+      end;
+      if not FStore.TryBeginCommit(ARequest.ActionId, LBundle.ProfileKey,
+          ARequest.ControlKey, LBundle.Generation, LEnvHash, NowUtc) then
+        Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
+          'duplicate or locked commit', Llocated.LocatedPoint,
+          Llocated.LocatedRect));
+    end;
+    LVerdict := DispatchClickWithTruth(LBundle, LControl, LEnv,
+      Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState);
     if LVerdict <> gvOk then
     begin
       if LControl.RiskLevel = grlCommit then
-        FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+      begin
+        if LDispatchState = gdsNotDispatched then
+          FStore.MarkCommitAborted(ARequest.ActionId, GuiGateVerdictToStr(LVerdict), NowUtc)
+        else
+          FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+      end;
       Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict,
-        'text input failed: ' + GuiGateVerdictToStr(LVerdict),
-        Llocated.LocatedPoint, Llocated.LocatedRect));
+        'input dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
+        Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, False));
     end;
-  end;
-  if LControl.RiskLevel = grlCommit then
-  begin
-    if not FStore.MarkCommitConfirmed(ARequest.ActionId, NowUtc) then
+    Result.ClickDispatched := True;
+    if (ARequest.Text <> '') and (LControl.RiskLevel <> grlRead) then
     begin
-      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
-        'commit outcome uncertain', Llocated.LocatedPoint,
-        Llocated.LocatedRect));
+      if FDevice = nil then
+        LVerdict := gvInputDispatchFailed
+      else if ARequest.UseClipboardPaste then
+        LVerdict := FDevice.PasteWithGuard(ARequest.Text, nil)
+      else
+        LVerdict := FDevice.SendUnicodeText(ARequest.Text);
+      if LVerdict <> gvOk then
+      begin
+        if LControl.RiskLevel = grlCommit then
+          FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+        Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict,
+          'text input failed: ' + GuiGateVerdictToStr(LVerdict),
+          Llocated.LocatedPoint, Llocated.LocatedRect, gdsDispatchUncertain, True));
+      end;
     end;
-  end;
-  if Assigned(FPostHook) then
-  begin
-    LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
-    if LVerdict <> gvOk then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
-        Llocated.LocatedPoint, Llocated.LocatedRect));
-  end;
-  Result := Succeed(ARequest, LBundle, LEnvHash, Llocated.LocatedPoint,
-    Llocated.LocatedRect, True);
+    if Assigned(FPostHook) then
+    begin
+      LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
+      if LVerdict <> gvOk then
+      begin
+        if LControl.RiskLevel = grlCommit then
+          FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+        Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+          Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
+      end;
+    end;
+    if LControl.RiskLevel = grlCommit then
+    begin
+      if not FStore.MarkCommitConfirmed(ARequest.ActionId, NowUtc) then
+      begin
+        FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+        Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
+          'commit outcome uncertain', Llocated.LocatedPoint,
+          Llocated.LocatedRect, gdsDispatchUncertain, True));
+      end;
+    end;
+    Result := Succeed(ARequest, LBundle, LEnvHash, Llocated.LocatedPoint,
+      Llocated.LocatedRect, True, gdsDispatched);
   finally
     FreeAndNil(LBundle.Templates);
   end;
@@ -841,12 +1152,16 @@ var
   LBundle: TGuiProfileBundle;
   LControl: TGuiControlSpec;
   LEnv: TGuiEnvFingerprint;
+  LSnap: TEffectiveActionSnapshot;
+  LHasLease: Boolean;
+  LLease: TGuiCalibrationLease;
   LBinding: TEhaiContextBinding;
 begin
   AFrame := Default(TIcsPreviewEnvFrame);
   LBundle.Templates := nil;
   try
-    AResult := LocateControl(ARequest, LBundle, LControl, LEnv);
+    AResult := LocateCore(ARequest, glmCalibrationProbe, LBundle, LControl, LEnv,
+      LSnap, LHasLease, LLease);
     Result := AResult.Verdict = gvOk;
     if not Result then
       Exit;
@@ -857,7 +1172,7 @@ begin
       ARequest.ControlKey,
       LEnv.ProcessExeName,
       'desktop.w4b',
-      AResult.EnvHash,
+      FormatEhaiScopeSlotV2(LSnap.ScopeHashV2),
       LBundle.Generation);
     AFrame := TIcsPreviewEnvFrame.CreateExploratory(
       LBinding,
@@ -872,19 +1187,88 @@ begin
   end;
 end;
 
+function TGuiActionEngine.ProbeAndHoverStep(const ARequest: TGuiActionRequest;
+  out AFrame: TIcsPreviewEnvFrame; out AResult: TGuiActionResult;
+  out AActiveWindowTrackingWarning: Boolean): Boolean;
+var
+  LBundle: TGuiProfileBundle;
+  LControl: TGuiControlSpec;
+  LEnv: TGuiEnvFingerprint;
+  LSnap: TEffectiveActionSnapshot;
+  LHasLease: Boolean;
+  LLease: TGuiCalibrationLease;
+  LBinding: TEhaiContextBinding;
+  LTrackEnabled: BOOL;
+  LFrameRoot: HWND;
+  LBindable: IDesktopInputTargetBindable;
+  LHoverVerdict: TGuiGateVerdict;
+begin
+  AFrame := Default(TIcsPreviewEnvFrame);
+  LTrackEnabled := False;
+  SystemParametersInfo(SPI_GETACTIVEWINDOWTRACKING, 0, @LTrackEnabled, 0);
+  AActiveWindowTrackingWarning := LTrackEnabled;
+  LBundle.Templates := nil;
+  try
+    AResult := LocateCore(ARequest, glmCalibrationProbe, LBundle, LControl, LEnv,
+      LSnap, LHasLease, LLease);
+    if AResult.Verdict <> gvOk then
+      Exit(False);
+    LBinding := TEhaiContextBinding.CreateVersioned(
+      'desktop',
+      ARequest.ActionId,
+      LBundle.ProfileKey,
+      ARequest.ControlKey,
+      LEnv.ProcessExeName,
+      'desktop.w4b',
+      FormatEhaiScopeSlotV2(LSnap.ScopeHashV2),
+      LBundle.Generation);
+    AFrame := TIcsPreviewEnvFrame.CreateExploratory(
+      LBinding,
+      Format('Calibration probe -> %s', [ARequest.ControlKey]),
+      Format('profile=%s scope=%s pt=(%d,%d)',
+        [LBundle.ProfileKey, Copy(LSnap.ScopeHashV2, 1, 12),
+         AResult.LocatedPoint.X, AResult.LocatedPoint.Y]),
+      'Read-only hover probe; zero consumer.db writes and zero clicks',
+      'control=' + ARequest.ControlKey);
+    if FDevice = nil then
+    begin
+      AResult.Verdict := gvInputDispatchFailed;
+      AResult.Message := 'no input device bound for hover probe';
+      Exit(False);
+    end;
+    if LEnv.FrameRootHwnd <> 0 then
+      LFrameRoot := LEnv.FrameRootHwnd
+    else
+      LFrameRoot := LEnv.WindowHandle;
+    if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+      LBindable.BindTargetWindow(LFrameRoot);
+    LHoverVerdict := FDevice.HoverMove(AResult.LocatedPoint);
+    if LHoverVerdict <> gvOk then
+    begin
+      AResult.Verdict := LHoverVerdict;
+      AResult.Message := 'hover probe failed: ' + GuiGateVerdictToStr(LHoverVerdict);
+      Exit(False);
+    end;
+    Result := True;
+  finally
+    FreeAndNil(LBundle.Templates);
+  end;
+end;
+
 function TGuiActionEngine.ExecuteDestructive(const ARequest: TGuiActionRequest;
   const AHumanAction: TEhaiInteractionAction): TGuiActionResult;
 var
   LBundle: TGuiProfileBundle;
   LControl: TGuiControlSpec;
-  LEnv: TGuiEnvFingerprint;
-  LEnv2: TGuiEnvFingerprint;
+  LEnv, LEnv2: TGuiEnvFingerprint;
+  LSnap: TEffectiveActionSnapshot;
+  LHasLease: Boolean;
+  LLease: TGuiCalibrationLease;
   Llocated: TGuiActionResult;
-  LEnvHash: string;
+  LEnvHash, LMsg: string;
   LExpectedBinding: TEhaiContextBinding;
-  LMsg: string;
   LVerdict: TGuiGateVerdict;
-  LBindable: IDesktopInputTargetBindable;
+  LDispatchState: TGuiDispatchState;
 begin
   if (AHumanAction.Source <> esHuman) or (AHumanAction.MetaAction <> emaChoose) then
     Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
@@ -916,7 +1300,8 @@ begin
 
   LBundle.Templates := nil;
   try
-    Llocated := LocateControl(ARequest, LBundle, LControl, LEnv);
+    Llocated := LocateCore(ARequest, glmProduction, LBundle, LControl, LEnv,
+      LSnap, LHasLease, LLease);
     Result := Llocated;
     if Llocated.Verdict <> gvOk then
       Exit;
@@ -928,7 +1313,7 @@ begin
       ARequest.ControlKey,
       LEnv.ProcessExeName,
       'desktop.w4b',
-      LEnvHash,
+      FormatEhaiScopeSlotV2(LSnap.ScopeHashV2),
       LBundle.Generation);
     if EhaiCheckContextDrift(LExpectedBinding, AHumanAction.Context) then
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvContextChangedAfterConfirm,
@@ -947,18 +1332,8 @@ begin
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
         'destructive confirmation denied or callback missing',
         Llocated.LocatedPoint, Llocated.LocatedRect));
-    if Assigned(FEnvProvider) then
-      LVerdict := FEnvProvider(LBundle, LEnv2, LMsg)
-    else
-      LVerdict := DefaultEnvCapture(LBundle, LEnv2, LMsg);
-    if LVerdict <> gvOk then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
-        Llocated.LocatedPoint, Llocated.LocatedRect));
-    if LEnv2.ComputeHash <> LEnvHash then
-      Exit(Fail(ARequest, @LBundle, LEnvHash, gvContextChangedAfterConfirm,
-        'context changed after destructive confirm',
-        Llocated.LocatedPoint, Llocated.LocatedRect));
-    LVerdict := VerifyGuards(LBundle, LControl, LEnv2, LMsg);
+    LVerdict := VerifyPostConfirmAndRelocate(LBundle, LControl, LEnvHash,
+      LSnap, LEnv2, LMsg);
     if LVerdict <> gvOk then
       Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
         Llocated.LocatedPoint, Llocated.LocatedRect));
@@ -967,55 +1342,37 @@ begin
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
         'duplicate or locked destructive commit',
         Llocated.LocatedPoint, Llocated.LocatedRect));
-    if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
-      LBindable.BindTargetWindow(LEnv.WindowHandle);
-    if (LControl.LocatorKind = glkWebDom) and
-       (LControl.WebActionMode = gamCdpDomDispatch) then
-    begin
-      if (FWebDomExecutor = nil) or
-         not FWebDomExecutor.ExecuteDispatch(
-           BuildWebDispatchPayload(LControl, Llocated.LocatedPoint)) then
-        LVerdict := gvInputDispatchFailed
-      else
-        LVerdict := gvOk;
-    end
-    else
-      LVerdict := FDevice.MoveAndLeftClick(Llocated.LocatedPoint,
-        LControl.HoverSettleMs,
-        function: Boolean
-        begin
-          Result := False;
-          if Assigned(FOcclusionProvider) then
-            Result := OcclusionVerdict(FOcclusionProvider(LBundle, LEnv),
-              Llocated.LocatedRect) <> gvOk
-          else if FLiveWindowGate then
-            Result := (GetForegroundWindow <> LEnv.WindowHandle) or
-              (OcclusionVerdict(GatherWindowOcclusion(LEnv.WindowHandle,
-               Llocated.LocatedRect), Llocated.LocatedRect) <> gvOk);
-        end);
+    LVerdict := DispatchClickWithTruth(LBundle, LControl, LEnv,
+      Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState);
     if LVerdict <> gvOk then
     begin
-      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+      if LDispatchState = gdsNotDispatched then
+        FStore.MarkCommitAborted(ARequest.ActionId, GuiGateVerdictToStr(LVerdict), NowUtc)
+      else
+        FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
       Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict,
         'destructive dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
-        Llocated.LocatedPoint, Llocated.LocatedRect));
+        Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, False));
+    end;
+    if Assigned(FPostHook) then
+    begin
+      LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
+      if LVerdict <> gvOk then
+      begin
+        FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+        Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+          Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
+      end;
     end;
     if not FStore.MarkCommitConfirmed(ARequest.ActionId, NowUtc) then
     begin
       FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
         'destructive commit outcome uncertain',
-        Llocated.LocatedPoint, Llocated.LocatedRect));
-    end;
-    if Assigned(FPostHook) then
-    begin
-      LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
-      if LVerdict <> gvOk then
-        Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
-          Llocated.LocatedPoint, Llocated.LocatedRect));
+        Llocated.LocatedPoint, Llocated.LocatedRect, gdsDispatchUncertain, True));
     end;
     Result := Succeed(ARequest, LBundle, LEnvHash, Llocated.LocatedPoint,
-      Llocated.LocatedRect, True);
+      Llocated.LocatedRect, True, gdsDispatched);
   finally
     FreeAndNil(LBundle.Templates);
   end;
@@ -1108,58 +1465,65 @@ end;
 class function TGuiActionEngine.DefaultEnvCapture(const ABundle: TGuiProfileBundle;
   out AEnv: TGuiEnvFingerprint; out AMessage: string): TGuiGateVerdict;
 var
-  LClass: string;
-  LExe: array[0..511] of Char;
-  LHProcess: THandle;
-  LProcessId: Cardinal;
-  LNeed: Cardinal;
-  LTitle: array[0..511] of Char;
-  LClientRect: TRect;
-  LClientOrigin: TPoint;
+  LSpec: TWindowSearchSpec;
+  LCands: TArray<TWindowTripleIdentity>;
+  LBindVerdict: TWindowBindVerdict;
+  LId: TWindowTripleIdentity;
+  LOuter, LCli, LVis: TRect;
+  LScope: TScreenScopeInfo;
+  LScopeErr: string;
   LDpi: Cardinal;
 begin
   AEnv := Default(TGuiEnvFingerprint);
   AMessage := '';
-  LClass := ABundle.WindowClass;
-  if LClass <> '' then
-    AEnv.WindowHandle := FindWindow(PChar(LClass), nil)
-  else
-    AEnv.WindowHandle := GetForegroundWindow;
-  if (AEnv.WindowHandle = 0) or not IsWindow(AEnv.WindowHandle) then
+  if (Trim(ABundle.WindowClass) = '') and (Trim(ABundle.ProcessExeName) = '') then
+  begin
+    AMessage := 'window class and process name empty';
+    Exit(gvWindowNotFound);
+  end;
+  LSpec := Default(TWindowSearchSpec);
+  LSpec.WindowClass := ABundle.WindowClass;
+  LSpec.ProcessExeName := ABundle.ProcessExeName;
+  LSpec.ClassMatchMode := wcmmExact;
+  LSpec.ExcludePid := GetCurrentProcessId;
+  LBindVerdict := FindWindowCandidates(LSpec, LCands);
+  if LBindVerdict = wbvAmbiguousMultiMatch then
+  begin
+    AMessage := 'ambiguous multiple matching windows';
+    Exit(gvWindowNotFound);
+  end;
+  if (LBindVerdict <> wbvOk) or (Length(LCands) <> 1) then
   begin
     AMessage := 'window not found';
     Exit(gvWindowNotFound);
   end;
-  AEnv.WindowClass := LClass;
-  GetWindowRect(AEnv.WindowHandle, AEnv.WindowRect);
+  LId := LCands[0];
+  if LId.IsUwpSuspended then
+  begin
+    AMessage := 'uwp window suspended';
+    Exit(gvWindowNotFound);
+  end;
+  if not CaptureWindowGeometry(LId.Geometry.Hwnd, LId.FrameRoot.Hwnd, LOuter, LCli, LVis, AMessage) then
+    Exit(gvDpiAwarenessInvalid);
+  AEnv.WindowHandle := LId.FrameRoot.Hwnd;
+  AEnv.FrameRootHwnd := LId.FrameRoot.Hwnd;
+  AEnv.WindowClass := LId.FrameRoot.RealClass;
+  AEnv.WindowRect := LOuter;
+  AEnv.OuterWindowRectPx := LOuter;
+  AEnv.ClientScreenRectPx := LCli;
+  AEnv.VisibleFrameRectPx := LVis;
+  AEnv.ScreenOrigin := LCli.TopLeft;
   AEnv.ForegroundHwnd := GetForegroundWindow;
-  GetWindowText(AEnv.WindowHandle, LTitle, Length(LTitle));
-  AEnv.Title := LTitle;
-  GetWindowThreadProcessId(AEnv.WindowHandle, @LProcessId);
-  LHProcess := OpenProcess(PROCESS_QUERY_INFORMATION or PROCESS_VM_READ,
-    False, LProcessId);
-  if LHProcess <> 0 then
-  try
-    LNeed := Length(LExe);
-    if QueryFullProcessImageNameW(LHProcess, 0, PWideChar(@LExe[0]), LNeed) then
-      AEnv.ProcessExeName := ExtractFileName(LExe);
-  finally
-    CloseHandle(LHProcess);
-  end;
-  AEnv.DpiScalePct := 96;
-  if LClass <> '' then
+  AEnv.Title := LId.Title;
+  AEnv.ProcessExeName := LId.ProcessExeName;
+  AEnv.DpiScalePct := 100;
+  LDpi := GetDpiForWindow(LId.FrameRoot.Hwnd);
+  if LDpi > 0 then
+    AEnv.DpiScalePct := LDpi * 100 div 96;
+  if CaptureScreenScope(LId.FrameRoot.Hwnd, LScope, LScopeErr) then
   begin
-    LDpi := GetDpiForWindow(AEnv.WindowHandle);
-    if LDpi > 0 then
-      AEnv.DpiScalePct := LDpi * 100 div 96;
-  end;
-  { 客户区屏幕原点：WebDom 坐标换算基准（禁止用外框左上造成标题栏偏移）。 }
-  AEnv.ScreenOrigin := AEnv.WindowRect.TopLeft;
-  if GetClientRect(AEnv.WindowHandle, LClientRect) then
-  begin
-    LClientOrigin := LClientRect.TopLeft;
-    if ClientToScreen(AEnv.WindowHandle, LClientOrigin) then
-      AEnv.ScreenOrigin := LClientOrigin;
+    AEnv.ScreenScopeKey := LScope.ScreenScopeKey;
+    AEnv.MonitorDpiPct := LScope.MonitorDpiPct;
   end;
   Result := gvOk;
 end;
