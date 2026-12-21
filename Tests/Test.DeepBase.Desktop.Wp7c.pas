@@ -32,12 +32,16 @@ uses
   Vcl.Graphics,
   FireDAC.Comp.Client,
   FireDAC.Phys.SQLite,
+  DeepBase.EHAI.Types,
+  DeepBase.ICS.Contracts,
   DeepBase.Crypto.RSA,
   DeepBase.Crypto.JCS,
   DeepBase.Manifest.Verifier,
+  DeepBase.ClipboardGuard,
   DeepBase.Desktop.Perception.ColorMatch,
   DeepBase.Platform.Win32.Focus,
   DeepBase.Platform.Win32.Input,
+  DeepBase.Platform.Win32.WindowFinder,
   DeepBase.Desktop.Actor.Types,
   DeepBase.Desktop.Actor.ProfileStore,
   DeepBase.Desktop.Actor.Calibration,
@@ -58,6 +62,10 @@ type
     procedure Test_Wp7c_Locators_UniquenessAndZeroFullImageFallback;
     [Test]
     procedure Test_Wp7c_OcrExpectedText_BindsActualMatchedLabel;
+    [Test]
+    procedure Test_Wp7c_ColorMulti_FullEngineLayoutAndPreClickGuard;
+    [Test]
+    procedure Test_Wp7c_BoundLease_EnvTargetMatchAndUnfrozenReentry;
     [Test]
     procedure Test_Wp7c_Boundary_LineLimitAndZeroVclForms;
   end;
@@ -94,6 +102,107 @@ type
     function ProbeWindow(ATargetHwnd: HWND): TWin32FocusState;
     function RequestForeground(ATargetHwnd: HWND; out AError: string): Boolean;
   end;
+
+  TWp7cFakeBoundLease = class(TInterfacedObject, IBoundWindowLease)
+  private
+    FGuid: string;
+    FEpoch: Int64;
+    FTargetHwnd: HWND;
+  public
+    OnVerify: TProc;
+    constructor Create(const AGuid: string; AEpoch: Int64; ATargetHwnd: HWND);
+    function GetIdentity: TWindowTripleIdentity;
+    function GetBindingInstanceGuid: string;
+    function GetProcessLocalEpoch: Int64;
+    function GetProcessHandle: THandle;
+    function Verify(out AVerdict: TWindowBindVerdict; out AErr: string): Boolean;
+  end;
+
+  TWp7cSpyDevice = class(TInterfacedObject, IDesktopInputDevice, IDesktopInputTargetBindable)
+  public
+    BindCount: Integer;
+    ClickCount: Integer;
+    HoverCount: Integer;
+    LastBindHwnd: HWND;
+    OnBind: TProc;
+    procedure BindTargetWindow(ATargetHwnd: HWND);
+    function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
+      const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
+    function HoverMove(const AScreenPt: TPoint): TGuiGateVerdict;
+    function SendUnicodeText(const AText: string): TGuiGateVerdict;
+    function PasteWithGuard(const AText: string; const AGuard: IClipboardGuard;
+      ARestoreDelayMs: Cardinal = 200): TGuiGateVerdict;
+    function SendShortcut(const AVkModifiers: TArray<Word>; AKey: Word): TGuiGateVerdict;
+  end;
+
+constructor TWp7cFakeBoundLease.Create(const AGuid: string; AEpoch: Int64; ATargetHwnd: HWND);
+begin
+  inherited Create;
+  FGuid := AGuid; FEpoch := AEpoch; FTargetHwnd := ATargetHwnd;
+end;
+
+function TWp7cFakeBoundLease.GetIdentity: TWindowTripleIdentity;
+begin
+  Result := Default(TWindowTripleIdentity);
+  Result.FrameRoot.Hwnd := FTargetHwnd;
+  Result.Geometry.Hwnd := FTargetHwnd;
+  Result.FrameRoot.RealClass := 'Wp7cHostWnd';
+  Result.ProcessExeName := 'wp7c-host.exe';
+end;
+
+function TWp7cFakeBoundLease.GetBindingInstanceGuid: string;
+begin
+  Result := FGuid;
+end;
+
+function TWp7cFakeBoundLease.GetProcessLocalEpoch: Int64;
+begin
+  Result := FEpoch;
+end;
+
+function TWp7cFakeBoundLease.GetProcessHandle: THandle;
+begin
+  Result := 0;
+end;
+
+function TWp7cFakeBoundLease.Verify(out AVerdict: TWindowBindVerdict; out AErr: string): Boolean;
+begin
+  if Assigned(OnVerify) then OnVerify();
+  AVerdict := wbvOk; AErr := ''; Result := True;
+end;
+
+procedure TWp7cSpyDevice.BindTargetWindow(ATargetHwnd: HWND);
+begin
+  Inc(BindCount); LastBindHwnd := ATargetHwnd;
+  if Assigned(OnBind) then OnBind();
+end;
+
+function TWp7cSpyDevice.MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
+  const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
+begin
+  Inc(ClickCount); Result := gvOk;
+end;
+
+function TWp7cSpyDevice.HoverMove(const AScreenPt: TPoint): TGuiGateVerdict;
+begin
+  Inc(HoverCount); Result := gvOk;
+end;
+
+function TWp7cSpyDevice.SendUnicodeText(const AText: string): TGuiGateVerdict;
+begin
+  Result := gvOk;
+end;
+
+function TWp7cSpyDevice.PasteWithGuard(const AText: string; const AGuard: IClipboardGuard;
+  ARestoreDelayMs: Cardinal): TGuiGateVerdict;
+begin
+  Result := gvOk;
+end;
+
+function TWp7cSpyDevice.SendShortcut(const AVkModifiers: TArray<Word>; AKey: Word): TGuiGateVerdict;
+begin
+  Result := gvOk;
+end;
 
 function TWp7cFakeInputSink.GetVirtualDesktopBounds: TRect;
 begin
@@ -166,7 +275,16 @@ begin
       '"expected_rect_rel":{"x":0,"y":0,"w":40,"h":40},"layout_tolerance_px":20},' +
       '{"control_key":"c-hc","risk_level":"commit","commit_guard_mode":"human_confirm",' +
       '"locator_kind":"visual_map","visual_match":"ocr_label","expected_labels":["Confirm","Cancel"],' +
-      '"expected_rect_rel":{"x":0,"y":0,"w":40,"h":40},"layout_tolerance_px":20}]'));
+      '"expected_rect_rel":{"x":0,"y":0,"w":40,"h":40},"layout_tolerance_px":20},' +
+      '{"control_key":"c-tok","risk_level":"commit","commit_guard_mode":"scoped_token",' +
+      '"locator_kind":"visual_map","visual_match":"ocr_label","expected_labels":["Confirm","Cancel"],' +
+      '"expected_rect_rel":{"x":0,"y":0,"w":40,"h":40},"layout_tolerance_px":20},' +
+      '{"control_key":"c-del","risk_level":"destructive","commit_guard_mode":"human_confirm",' +
+      '"locator_kind":"visual_map","visual_match":"ocr_label","expected_labels":["Confirm","Cancel"],' +
+      '"expected_rect_rel":{"x":0,"y":0,"w":40,"h":40},"layout_tolerance_px":20},' +
+      '{"control_key":"c-color","risk_level":"read","locator_kind":"visual_map",' +
+      '"visual_match":"color_multi","color_points":"0,0,#FF0000,10 | 10,6,#00FF00,10",' +
+      '"expected_rect_rel":{"x":5,"y":5,"w":11,"h":7},"layout_tolerance_px":0}]'));
     LProfBytes := FakeText(LProf.ToJSON);
   finally
     LProf.Free;
@@ -521,6 +639,19 @@ begin
       Assert.AreEqual(LLease2.LeaseId, LLoaded.LeaseId);
       Assert.AreEqual(Int64(1), LLoaded.LeaseRev);
       Assert.AreEqual(6, LLoaded.OffsetDx);
+
+      // R7-07: blank DbInstanceGuid or LeaseId on update (AExpectedRev > 0) must be rejected
+      var LBlankGuid := LLease2;
+      LBlankGuid.DbInstanceGuid := '';
+      Assert.IsFalse(LCal.TrySaveLease(LBlankGuid, 1, LNow, LErr));
+      Assert.AreEqual('CAS_DB_INSTANCE_MISMATCH', LErr);
+      var LBlankLid := LLease2;
+      LBlankLid.LeaseId := '';
+      Assert.IsFalse(LCal.TrySaveLease(LBlankLid, 1, LNow, LErr));
+      Assert.AreEqual('CAS_LEASE_ID_MISMATCH', LErr);
+      Assert.AreEqual(clsActive, LCal.TryLoadActiveLease(LScope, LLuid, LNow, LLoaded, LTomb, LErr), LErr);
+      Assert.AreEqual(Int64(1), LLoaded.LeaseRev);
+      Assert.AreEqual(LLease2.LeaseId, LLoaded.LeaseId);
     finally
       LCal.Free;
     end;
@@ -743,6 +874,85 @@ begin
       LRes := LEngine.CommitClick(LReq);
       Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
       Assert.AreEqual(1, LDev.ClickCount);
+
+      // R7-01: OCR request text and matched label are bound into ScopeHashV2 / EHAI preview binding
+      var LFrame: TIcsPreviewEnvFrame;
+      var LNow: TDateTime := TTimeZone.Local.ToUniversalTime(Now);
+      SetLength(LOcr.Items, 2);
+      LOcr.Items[0].Text := 'Confirm'; LOcr.Items[0].Bounds := Rect(2, 20, 28, 36);
+      LOcr.Items[1].Text := 'Cancel'; LOcr.Items[1].Bounds := Rect(2, 20, 28, 36);
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r7-01-tok'; LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-tok';
+      LReq.OcrExpectedText := 'Confirm';
+      Assert.IsTrue(LEngine.BuildPreviewFrame(LReq, LFrame, LRes), LRes.Message);
+      LReq.HasGrant := True; LReq.Grant.ActionId := 'r7-01-tok'; LReq.Grant.ProfileKey := 'prof.wp7c.ocr';
+      LReq.Grant.Generation := 1; LReq.Grant.ControlKey := 'c-tok'; LReq.Grant.Nonce := 'n-r7-1';
+      LReq.Grant.ExpiresAtUtc := IncHour(LNow, 1); LReq.Grant.GrantSchemaVer := 2;
+      LReq.Grant.ScopeHash := Copy(LFrame.ContextBinding.InputRevision, Length('gui_scope_v2:') + 1, 200);
+      LReq.OcrExpectedText := 'Cancel';
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvCommitGrantInvalid), Ord(LRes.Verdict));
+      Assert.AreEqual(1, LDev.ClickCount);
+
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r7-01-del'; LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-del';
+      LReq.OcrExpectedText := 'Confirm';
+      Assert.IsTrue(LEngine.BuildPreviewFrame(LReq, LFrame, LRes), LRes.Message);
+      var LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LFrame.ContextBinding, 0, esHuman)
+        .WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+      LEngine.SetDestructiveConfirmCallback(function(const AR: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin Result := True; end);
+      LReq.OcrExpectedText := 'Cancel';
+      LRes := LEngine.ExecuteDestructive(LReq, LHuman);
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(1, LDev.ClickCount);
+
+      SetLength(LOcr.Items, 1);
+      LOcr.Items[0].Text := 'Confirm'; LOcr.Items[0].Bounds := Rect(2, 20, 28, 36);
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r7-01-hit'; LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-tok';
+      Assert.IsTrue(LEngine.BuildPreviewFrame(LReq, LFrame, LRes), LRes.Message);
+      LReq.HasGrant := True; LReq.Grant.ActionId := 'r7-01-hit'; LReq.Grant.ProfileKey := 'prof.wp7c.ocr';
+      LReq.Grant.Generation := 1; LReq.Grant.ControlKey := 'c-tok'; LReq.Grant.Nonce := 'n-r7-2';
+      LReq.Grant.ExpiresAtUtc := IncHour(LNow, 1); LReq.Grant.GrantSchemaVer := 2;
+      LReq.Grant.ScopeHash := Copy(LFrame.ContextBinding.InputRevision, Length('gui_scope_v2:') + 1, 200);
+      LOcr.Items[0].Text := 'Cancel';
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvCommitGrantInvalid), Ord(LRes.Verdict));
+      Assert.AreEqual(1, LDev.ClickCount);
+
+      // R7-02: Locator without IOcrMatchLabelReporter fails closed; GuardedVisualMapLocator forwards proof
+      var LGuarded: ILocatorStrategy := TGuardedVisualMapLocator.Create(LVisLocIntf, nil);
+      LEngine.RegisterLocator(glkVisualMap, LGuarded);
+      LOcr.Items[0].Text := 'Confirm';
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r7-02-g-ok'; LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-read';
+      LReq.OcrExpectedText := 'Confirm';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual(2, LDev.ClickCount);
+      LOcr.Items[0].Text := 'Cancel';
+      LReq.ActionId := 'r7-02-g-miss';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvAnchorMismatch), Ord(LRes.Verdict));
+      Assert.AreEqual(2, LDev.ClickCount);
+
+      LStore.ResetCircuit('prof.wp7c.ocr', 1, 'c-read');
+      var LNoProof: ILocatorStrategy := TFakeLocator.Create(glkVisualMap);
+      (LNoProof as TFakeLocator).Point := Point(15, 28);
+      (LNoProof as TFakeLocator).Rect := Rect(2, 20, 28, 36);
+      LEngine.RegisterLocator(glkVisualMap, LNoProof);
+      LReq.ActionId := 'r7-02-bare';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvAnchorMismatch), Ord(LRes.Verdict));
+      Assert.AreEqual(2, LDev.ClickCount);
+      LStore.ResetCircuit('prof.wp7c.ocr', 1, 'c-read');
+      var LGuardedNoProof: ILocatorStrategy := TGuardedVisualMapLocator.Create(LNoProof, nil);
+      LEngine.RegisterLocator(glkVisualMap, LGuardedNoProof);
+      LReq.ActionId := 'r7-02-guarded-bare';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvAnchorMismatch), Ord(LRes.Verdict));
+      Assert.AreEqual(2, LDev.ClickCount);
     finally
       LEngine.Free;
       LVisLocIntf := nil;
@@ -752,6 +962,182 @@ begin
     LStore.Free;
     if TDirectory.Exists(LDir) then
       TDirectory.Delete(LDir, True);
+  end;
+end;
+
+procedure TTestDesktopWp7c.Test_Wp7c_ColorMulti_FullEngineLayoutAndPreClickGuard;
+var
+  LDir, LMsg: string;
+  LStore: TGuiProfileStore;
+  LSink: TWp7cFakeInputSink;
+  LFocus: TWin32FocusGuard;
+  LDriver: TWin32InputDriver;
+  LDev: TWin32DesktopInputDevice;
+  LVisLoc: TVisualMapLocator;
+  LVisLocIntf: ILocatorStrategy;
+  LEngine: TGuiActionEngine;
+  LEnvNow: TGuiEnvFingerprint;
+  LReq: TGuiActionRequest;
+  LRes: TGuiActionResult;
+  LCurPt: TPoint;
+  LColX, LColY: Integer;
+begin
+  LStore := NewTestStore(LDir);
+  try
+    Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(BuildWp7cOcrPack, LMsg)), LMsg);
+    LSink := TWp7cFakeInputSink.Create;
+    LSink.Bounds := Rect(0, 0, 200, 200);
+    LFocus := TWin32FocusGuard.Create(TWp7cFakeFocusBackend.Create);
+    LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
+    LDev := TWin32DesktopInputDevice.Create(LDriver, False);
+    LVisLoc := TVisualMapLocator.Create(nil, nil);
+    LVisLocIntf := LVisLoc;
+    LColX := 5; LColY := 5;
+    LVisLoc.SetSnapshotProvider(function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
+      begin Result := MakeSolidBuf(60, 60, $00000000);
+        SetBufPixel(Result, LColX, LColY, $00FF0000);
+        SetBufPixel(Result, LColX + 10, LColY + 6, $0000FF00); end);
+    LEngine := TGuiActionEngine.Create(LStore, LDev);
+    try
+      LEngine.SetLiveWindowGateEnabled(False);
+      LEngine.RegisterLocator(glkVisualMap, LVisLocIntf);
+      LEnvNow := Default(TGuiEnvFingerprint);
+      LEnvNow.WindowHandle := HWND(400); LEnvNow.FrameRootHwnd := HWND(400); LEnvNow.ForegroundHwnd := HWND(400);
+      LEnvNow.WindowRect := Rect(0, 0, 60, 60); LEnvNow.OuterWindowRectPx := Rect(0, 0, 60, 60);
+      LEnvNow.ClientScreenRectPx := Rect(0, 0, 60, 60); LEnvNow.VisibleFrameRectPx := Rect(0, 0, 60, 60);
+      LEnvNow.ProcessExeName := 'wp7c-host.exe'; LEnvNow.WindowClass := 'Wp7cHostWnd';
+      LEnvNow.DpiScalePct := 100; LEnvNow.MonitorDpiPct := 100; LEnvNow.ScreenScopeKey := 'mon-col';
+      LEngine.SetEnvProvider(function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin AEnv := LEnvNow; AMsg := ''; Result := gvOk; end);
+      LDriver.SetCursorProbe(function(out ACursorPt: TPoint; out APointRootHwnd: HWND): Boolean
+        begin ACursorPt := LCurPt; APointRootHwnd := HWND(400); Result := True; end);
+
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r7-06-ok'; LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-color';
+      LCurPt := Point(5, 5);
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual(Ord(gdsDispatched), Ord(LRes.DispatchState));
+      Assert.AreEqual(1, LSink.MouseDownCalls);
+
+      LCurPt := Point(10, 8); LReq.ActionId := 'r7-06-center';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvUserInterrupted), Ord(LRes.Verdict));
+      Assert.AreEqual(Ord(gdsNotDispatched), Ord(LRes.DispatchState));
+      Assert.AreEqual(1, LSink.MouseDownCalls);
+
+      LCurPt := Point(6, 5); LReq.ActionId := 'r7-06-off';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvUserInterrupted), Ord(LRes.Verdict));
+      Assert.AreEqual(Ord(gdsNotDispatched), Ord(LRes.DispatchState));
+      Assert.AreEqual(1, LSink.MouseDownCalls);
+
+      LColX := 7; LColY := 5; LCurPt := Point(7, 5); LReq.ActionId := 'r7-06-drift';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvLayoutDrifted), Ord(LRes.Verdict));
+      Assert.AreEqual(1, LSink.MouseDownCalls);
+    finally
+      LEngine.Free;
+      LVisLocIntf := nil; LVisLoc := nil;
+      LDriver.Free; LFocus.Free;
+    end;
+  finally
+    LStore.Free;
+    if TDirectory.Exists(LDir) then TDirectory.Delete(LDir, True);
+  end;
+end;
+
+procedure TTestDesktopWp7c.Test_Wp7c_BoundLease_EnvTargetMatchAndUnfrozenReentry;
+var
+  LDir, LMsg: string;
+  LStore: TGuiProfileStore;
+  LSpy: TWp7cSpyDevice;
+  LSpyIntf: IDesktopInputDevice;
+  LOcr: TFakeOcrItemsProvider;
+  LOcrIntf: IGuiOcrProvider;
+  LVisLoc: TVisualMapLocator;
+  LVisLocIntf: ILocatorStrategy;
+  LEngine: TGuiActionEngine;
+  LEnvNow: TGuiEnvFingerprint;
+  LLeaseObj: TWp7cFakeBoundLease;
+  LLease: IBoundWindowLease;
+  LFrame: TIcsPreviewEnvFrame;
+  LReq: TGuiActionRequest;
+  LRes: TGuiActionResult;
+  LTrackWarn: Boolean;
+begin
+  LStore := NewTestStore(LDir);
+  try
+    Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(BuildWp7cOcrPack, LMsg)), LMsg);
+    LSpy := TWp7cSpyDevice.Create; LSpyIntf := LSpy;
+    LOcr := TFakeOcrItemsProvider.Create; LOcrIntf := LOcr;
+    SetLength(LOcr.Items, 1);
+    LOcr.Items[0].Text := 'Confirm'; LOcr.Items[0].Bounds := Rect(2, 20, 28, 36);
+    LVisLoc := TVisualMapLocator.Create(nil, LOcrIntf); LVisLocIntf := LVisLoc;
+    LVisLoc.SetSnapshotProvider(function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
+      begin Result := MakeSolidBuf(60, 60, $00FFFFFF); end);
+    LLeaseObj := TWp7cFakeBoundLease.Create('guid-r7-04', 1, HWND(200)); LLease := LLeaseObj;
+    LEngine := TGuiActionEngine.Create(LStore, LSpyIntf);
+    try
+      LEngine.SetLiveWindowGateEnabled(False);
+      LEngine.RegisterLocator(glkVisualMap, LVisLocIntf);
+      LEngine.SetPostVerifyHook(function(const AB: TGuiProfileBundle; const AC: TGuiControlSpec;
+        const AE: TGuiEnvFingerprint; const APt: TPoint; out AM: string): TGuiGateVerdict
+        begin AM := 'ok'; Result := gvOk; end);
+      LEngine.SetConfirmCallback(function(const AR: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin Result := True; end);
+      LEngine.SetDestructiveConfirmCallback(function(const AR: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin Result := True; end);
+      LEnvNow := Default(TGuiEnvFingerprint);
+      LEnvNow.WindowHandle := HWND(999); LEnvNow.FrameRootHwnd := HWND(999); LEnvNow.ForegroundHwnd := HWND(999);
+      LEnvNow.WindowRect := Rect(0, 0, 60, 60); LEnvNow.OuterWindowRectPx := Rect(0, 0, 60, 60);
+      LEnvNow.ClientScreenRectPx := Rect(0, 0, 60, 60); LEnvNow.VisibleFrameRectPx := Rect(0, 0, 60, 60);
+      LEnvNow.ProcessExeName := 'wp7c-host.exe'; LEnvNow.WindowClass := 'Wp7cHostWnd';
+      LEnvNow.DpiScalePct := 100; LEnvNow.MonitorDpiPct := 100; LEnvNow.ScreenScopeKey := 'mon-ocr';
+      LEngine.SetEnvProvider(function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin AEnv := LEnvNow; AMsg := ''; Result := gvOk; end);
+
+      // R7-04: EnvProvider returning HWND(999) while lease binds HWND(200) must fail closed on both paths
+      LEngine.SetBoundWindowLease(LLease);
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r7-04-c'; LReq.ProfileKey := 'prof.wp7c.ocr'; LReq.ControlKey := 'c-hc';
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvWindowNotFound), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LSpy.ClickCount); Assert.AreEqual(0, LSpy.BindCount);
+      LReq.ActionId := 'r7-04-d'; LReq.ControlKey := 'c-del';
+      var LBind := TEhaiContextBinding.CreateVersioned('desktop', 'r7-04-d', 'prof.wp7c.ocr', 'c-del', 'wp7c-host.exe', 'desktop.w4b', 'gui_scope_v2:x', 1);
+      var LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LBind, 0, esHuman).WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+      LRes := LEngine.ExecuteDestructive(LReq, LHuman);
+      Assert.AreEqual(Ord(gvWindowNotFound), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LSpy.ClickCount); Assert.AreEqual(0, LSpy.BindCount);
+
+      // R7-05a: CaptureEnvFromBoundLease unbinds inside Verify returning True -> no AV, gvContextChangedAfterConfirm
+      LEngine.SetEnvProvider(nil);
+      LLeaseObj.OnVerify := procedure begin LEngine.SetBoundWindowLease(nil); end;
+      LReq.ActionId := 'r7-05-env'; LReq.ControlKey := 'c-hc';
+      LRes := LEngine.CommitClick(LReq);
+      LLeaseObj.OnVerify := nil;
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LSpy.ClickCount);
+
+      // R7-05b: ProbeAndHoverStep starting with nil lease catches nil->non-nil bind during BindTargetWindow
+      LEngine.SetBoundWindowLease(nil);
+      LEngine.SetEnvProvider(function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin AEnv := LEnvNow; AMsg := ''; Result := gvOk; end);
+      LSpy.OnBind := procedure begin LEngine.SetBoundWindowLease(LLease); end;
+      LReq.ActionId := 'r7-05-hover'; LReq.ControlKey := 'c-read';
+      Assert.IsFalse(LEngine.ProbeAndHoverStep(LReq, LFrame, LRes, LTrackWarn));
+      LSpy.OnBind := nil;
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LSpy.HoverCount);
+    finally
+      LEngine.Free;
+      LVisLocIntf := nil; LVisLoc := nil;
+      LSpyIntf := nil;
+    end;
+  finally
+    LStore.Free;
+    if TDirectory.Exists(LDir) then TDirectory.Delete(LDir, True);
   end;
 end;
 

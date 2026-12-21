@@ -86,17 +86,25 @@ type
     function GetLastMatchedOcrLabel: string;
   end;
 
+  { 可选扩展接口：上报稀疏多色采样的包围盒，与 1x1 证据化点击内区分离。 }
+  ISampleBoundsReporter = interface
+    ['{8A1D4E30-9C22-4B75-B610-4E29C7D1A538}']
+    function TryGetSampleBounds(out ASampleRect: TRect): Boolean;
+  end;
+
   { 屏幕快照提供者：返回值转移所有权（定位器用后 Release）。
     未注入时 TVisualMapLocator 走真实截屏；门禁测试注入合成快照替代截屏数据源。 }
   TGuiSnapshotProvider = reference to function(
     const AEnv: TGuiEnvFingerprint): TPixelBuffer;
 
-  TVisualMapLocator = class(TInterfacedObject, ILocatorStrategy, IOcrMatchLabelReporter)
+  TVisualMapLocator = class(TInterfacedObject, ILocatorStrategy, IOcrMatchLabelReporter, ISampleBoundsReporter)
   private
     FTemplates: IGuiTemplateProvider;
     FOcr: IGuiOcrProvider;
     FSnapshotProvider: TGuiSnapshotProvider;
     FLastMatchedOcrLabel: string;
+    FHasSampleBounds: Boolean;
+    FSampleBounds: TRect;
     function LocateByEdgeZncc(const AProfile: TGuiProfileBundle;
       const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
       const ASnapshot: TPixelBuffer; out APoint: TPoint;
@@ -114,6 +122,7 @@ type
       const AOcr: IGuiOcrProvider);
     function GetKind: TGuiLocatorKind;
     function GetLastMatchedOcrLabel: string;
+    function TryGetSampleBounds(out ASampleRect: TRect): Boolean;
     function Locate(const AProfile: TGuiProfileBundle;
       const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
       out APoint: TPoint; out ARect: TRect; out AMessage: string): TGuiGateVerdict;
@@ -129,14 +138,20 @@ type
   end;
 
   { 守卫包装层：内层定位成功后执行守卫 hook（Engine 注入闭包做守卫区复验）。 }
-  TGuardedLocatorBase = class abstract(TInterfacedObject, ILocatorStrategy)
+  TGuardedLocatorBase = class abstract(TInterfacedObject, ILocatorStrategy,
+    IOcrMatchLabelReporter, ISampleBoundsReporter)
   private
     FInner: ILocatorStrategy;
     FGuardHook: TFunc<TGuiGateVerdict>;
+    FLastMatchedOcrLabel: string;
+    FHasSampleBounds: Boolean;
+    FSampleBounds: TRect;
   protected
     procedure InitGuard(const AInner: ILocatorStrategy; const AHook: TFunc<TGuiGateVerdict>);
   public
     function GetKind: TGuiLocatorKind; virtual;
+    function GetLastMatchedOcrLabel: string;
+    function TryGetSampleBounds(out ASampleRect: TRect): Boolean;
     function Locate(const AProfile: TGuiProfileBundle;
       const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
       out APoint: TPoint; out ARect: TRect; out AMessage: string): TGuiGateVerdict;
@@ -474,6 +489,7 @@ var
   LExpected, LScanRect: TRect;
   LW, LH, LX, LY, I, LPx, LPy, LMatches: Integer;
   LAllOk: Boolean;
+  LMinX, LMinY, LMaxX, LMaxY: Integer;
 begin
   Result := gvAnchorMismatch;
   AMessage := '';
@@ -512,6 +528,7 @@ begin
     for LX := LScanRect.Left to LScanRect.Right - 1 do
     begin
       LAllOk := True;
+      LMinX := MaxInt; LMinY := MaxInt; LMaxX := -MaxInt; LMaxY := -MaxInt;
       for I := 0 to High(LSpecs) do
       begin
         LPx := LX + LSpecs[I].DX;
@@ -522,19 +539,27 @@ begin
           LAllOk := False;
           Break;
         end;
+        if LPx < LMinX then LMinX := LPx;
+        if LPy < LMinY then LMinY := LPy;
+        if LPx > LMaxX then LMaxX := LPx;
+        if LPy > LMaxY then LMaxY := LPy;
       end;
       if LAllOk then
       begin
         Inc(LMatches);
         if LMatches > 1 then
         begin
+          FHasSampleBounds := False;
+          FSampleBounds := Rect(0, 0, 0, 0);
           AMessage := 'multi-color anchor ambiguous (>1 hit)';
           Exit(gvAnchorAmbiguous);
         end;
-        // Sparse color samples only prove the anchor point (never promote the sampling bbox
-        // or a synthetic 5x5 box into a wide clickable interior rect).
+        // Separate sampling bbox (for Engine layout drift) from 1x1 evidenced clickable anchor rect.
         APoint := Point(ASnapshot.OriginX + LX, ASnapshot.OriginY + LY);
         ARect := Rect(APoint.X, APoint.Y, APoint.X + 1, APoint.Y + 1);
+        FSampleBounds := Rect(ASnapshot.OriginX + LMinX, ASnapshot.OriginY + LMinY,
+          ASnapshot.OriginX + LMaxX + 1, ASnapshot.OriginY + LMaxY + 1);
+        FHasSampleBounds := True;
       end;
     end;
   if LMatches = 0 then
@@ -644,6 +669,8 @@ begin
   ARect := Rect(0, 0, 0, 0);
   AMessage := '';
   FLastMatchedOcrLabel := '';
+  FHasSampleBounds := False;
+  FSampleBounds := Rect(0, 0, 0, 0);
   if Assigned(FSnapshotProvider) then
     LSnapshot := FSnapshotProvider(AEnv)  { 提供者转移所有权，用后 Release }
   else
@@ -673,6 +700,15 @@ end;
 function TVisualMapLocator.GetLastMatchedOcrLabel: string;
 begin
   Result := FLastMatchedOcrLabel;
+end;
+
+function TVisualMapLocator.TryGetSampleBounds(out ASampleRect: TRect): Boolean;
+begin
+  Result := FHasSampleBounds;
+  if Result then
+    ASampleRect := FSampleBounds
+  else
+    ASampleRect := Rect(0, 0, 0, 0);
 end;
 
 { TUIALocator }
@@ -845,12 +881,31 @@ begin
     Result := glkVisualMap;
 end;
 
+function TGuardedLocatorBase.GetLastMatchedOcrLabel: string;
+begin
+  Result := FLastMatchedOcrLabel;
+end;
+
+function TGuardedLocatorBase.TryGetSampleBounds(out ASampleRect: TRect): Boolean;
+begin
+  Result := FHasSampleBounds;
+  if Result then
+    ASampleRect := FSampleBounds
+  else
+    ASampleRect := Rect(0, 0, 0, 0);
+end;
+
 function TGuardedLocatorBase.Locate(const AProfile: TGuiProfileBundle;
   const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
   out APoint: TPoint; out ARect: TRect; out AMessage: string): TGuiGateVerdict;
 var
   LGuardVerdict: TGuiGateVerdict;
+  LOcrRep: IOcrMatchLabelReporter;
+  LSampleRep: ISampleBoundsReporter;
 begin
+  FLastMatchedOcrLabel := '';
+  FHasSampleBounds := False;
+  FSampleBounds := Rect(0, 0, 0, 0);
   if FInner = nil then
   begin
     AMessage := 'guarded locator inner missing';
@@ -867,6 +922,10 @@ begin
       Exit(LGuardVerdict);
     end;
   end;
+  if Supports(FInner, IOcrMatchLabelReporter, LOcrRep) then
+    FLastMatchedOcrLabel := LOcrRep.GetLastMatchedOcrLabel;
+  if Supports(FInner, ISampleBoundsReporter, LSampleRep) then
+    FHasSampleBounds := LSampleRep.TryGetSampleBounds(FSampleBounds);
 end;
 
 constructor TGuardedVisualMapLocator.Create(const AInner: ILocatorStrategy;

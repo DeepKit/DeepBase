@@ -78,6 +78,8 @@ type
     [Test]
     procedure Test_ClipboardGuard_RestoreWriteFailuresAndFallback;
     [Test]
+    procedure Test_ClipboardGuard_IncompleteSaveRefusesOverwriteAndRestoreMissingFails;
+    [Test]
     procedure Test_InputWin32Adapter_VerdictMappingAndBindTarget;
     [Test]
     procedure Test_Engine_FocusGuard_BlocksUipiAndHung;
@@ -801,6 +803,9 @@ type
   protected
     function TryOpenClipboard: Boolean; override;
     procedure DoCloseClipboard; override;
+    function DoEnumClipboardFormats(AFormat: Cardinal; out ALastErr: DWORD): Cardinal; override;
+    function DoGetClipboardData(AFormat: Cardinal): THandle; override;
+    function DoGlobalSize(AMem: HGLOBAL): SIZE_T; override;
     function DoEmptyClipboard: Boolean; override;
     function DoAllocGlobal(ASize: SIZE_T): HGLOBAL; override;
     function DoLockGlobal(AMem: HGLOBAL): Pointer; override;
@@ -817,6 +822,14 @@ type
     FailLock: Boolean;
     FailSetData: Boolean;
     FailSetDataAfterCall: Integer;
+    SaveFormats: TArray<Cardinal>;
+    SaveEnumIdx: Integer;
+    SaveFailEnumErr: Boolean;
+    SaveFailGetData: Boolean;
+    SaveFailLock: Boolean;
+    SaveFailSizeZero: Boolean;
+    SaveDummyPtr: Pointer;
+    SaveDummySize: SIZE_T;
     AllocCount: Integer;
     FreeCount: Integer;
     EmptyCalls: Integer;
@@ -825,7 +838,9 @@ type
     EmptyCallsPtr: PInteger;
     BackupCallsPtr: PInteger;
     constructor CreateInjected;
+    destructor Destroy; override;
     procedure SeedOriginalText(const AText: string);
+    procedure SeedMissingFormatEntry(AFormat: Cardinal);
     function IsRestoredFlag: Boolean;
     function IsModifiedFlag: Boolean;
   end;
@@ -837,6 +852,39 @@ end;
 
 procedure TW4BInjectedClipboardGuard.DoCloseClipboard;
 begin
+end;
+
+function TW4BInjectedClipboardGuard.DoEnumClipboardFormats(AFormat: Cardinal; out ALastErr: DWORD): Cardinal;
+begin
+  ALastErr := 0;
+  if SaveFailEnumErr then
+  begin
+    ALastErr := ERROR_GEN_FAILURE;
+    Result := 0;
+  end
+  else if SaveEnumIdx < Length(SaveFormats) then
+  begin
+    Result := SaveFormats[SaveEnumIdx];
+    Inc(SaveEnumIdx);
+  end
+  else
+    Result := 0;
+end;
+
+function TW4BInjectedClipboardGuard.DoGetClipboardData(AFormat: Cardinal): THandle;
+begin
+  if SaveFailGetData or (SaveDummyPtr = nil) then
+    Result := 0
+  else
+    Result := THandle(SaveDummyPtr);
+end;
+
+function TW4BInjectedClipboardGuard.DoGlobalSize(AMem: HGLOBAL): SIZE_T;
+begin
+  if SaveFailSizeZero then
+    Result := 0
+  else
+    Result := SaveDummySize;
 end;
 
 function TW4BInjectedClipboardGuard.DoEmptyClipboard: Boolean;
@@ -865,7 +913,7 @@ end;
 
 function TW4BInjectedClipboardGuard.DoLockGlobal(AMem: HGLOBAL): Pointer;
 begin
-  if FailLock then
+  if FailLock or SaveFailLock then
     Result := nil
   else
     Result := Pointer(AMem);
@@ -926,6 +974,24 @@ end;
 constructor TW4BInjectedClipboardGuard.CreateInjected;
 begin
   inherited CreateInternal(False);
+end;
+
+destructor TW4BInjectedClipboardGuard.Destroy;
+begin
+  if SaveDummyPtr <> nil then
+    FreeMem(SaveDummyPtr);
+  SaveDummyPtr := nil;
+  inherited Destroy;
+end;
+
+procedure TW4BInjectedClipboardGuard.SeedMissingFormatEntry(AFormat: Cardinal);
+begin
+  FOriginalData.Clear;
+  SetLength(FOriginalFormats, 1);
+  FOriginalFormats[0] := AFormat;
+  FSaved := True;
+  FModified := True;
+  FRestored := False;
 end;
 
 procedure TW4BInjectedClipboardGuard.SeedOriginalText(const AText: string);
@@ -1094,6 +1160,91 @@ begin
   LGuard.Free;
   Assert.AreEqual(0, LEmptyAfterRestore);
   Assert.AreEqual(0, LBackups);
+end;
+
+procedure TTestDesktopW4BKernel.Test_ClipboardGuard_IncompleteSaveRefusesOverwriteAndRestoreMissingFails;
+var
+  LGuard: TW4BInjectedClipboardGuard;
+  LGuardIntf: IClipboardGuard;
+  LSink: TFakeInputSink;
+  LFocusBack: TFakeFocusBackend;
+  LFocus: TWin32FocusGuard;
+  LDriver: TWin32InputDriver;
+  LRaised: Boolean;
+begin
+  LSink := TFakeInputSink.Create;
+  LFocusBack := TFakeFocusBackend.Create;
+  LFocusBack.State.TargetHwnd := HWND(888);
+  LFocusBack.State.IsValidWindow := True;
+  LFocusBack.State.IsForegroundOrChild := True;
+  LFocus := TWin32FocusGuard.Create(LFocusBack);
+  LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
+  try
+    LDriver.BindTargetWindow(HWND(888));
+    LDriver.SetKeyFocusProbe(function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+      begin AFocusHwnd := ATargetHwnd; Result := True; end);
+
+    // (a) GetClipboardData fails -> IsSaved=False, SetContent & PasteWithGuard refuse with 0 EmptyClipboard
+    LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+    LGuardIntf := LGuard;
+    LGuard.SaveFormats := TArray<Cardinal>.Create(CF_UNICODETEXT);
+    LGuard.SaveFailGetData := True;
+    LGuard.Save;
+    Assert.IsFalse(LGuard.IsSaved);
+    LRaised := False;
+    try LGuard.SetContent('blocked'); except on E: Exception do LRaised := True; end;
+    Assert.IsTrue(LRaised);
+    Assert.AreEqual(Ord(wioClipboardFailed), Ord(LDriver.PasteWithGuard('blocked', LGuardIntf, 0)));
+    Assert.AreEqual(0, LGuard.EmptyCalls);
+
+    // (b) GlobalLock nil (non-HGLOBAL/GDI format) -> IsSaved=False, 0 EmptyClipboard
+    LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+    LGuardIntf := LGuard;
+    LGuard.SaveFormats := TArray<Cardinal>.Create(CF_UNICODETEXT);
+    GetMem(LGuard.SaveDummyPtr, 8); LGuard.SaveDummySize := 8;
+    LGuard.SaveFailLock := True;
+    LGuard.Save;
+    Assert.IsFalse(LGuard.IsSaved);
+    Assert.AreEqual(Ord(wioClipboardFailed), Ord(LDriver.PasteWithGuard('blocked', LGuardIntf, 0)));
+    Assert.AreEqual(0, LGuard.EmptyCalls);
+
+    // (c) GlobalSize=0 -> IsSaved=False, 0 EmptyClipboard
+    LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+    LGuardIntf := LGuard;
+    LGuard.SaveFormats := TArray<Cardinal>.Create(CF_UNICODETEXT);
+    GetMem(LGuard.SaveDummyPtr, 8); LGuard.SaveDummySize := 8;
+    LGuard.SaveFailSizeZero := True;
+    LGuard.Save;
+    Assert.IsFalse(LGuard.IsSaved);
+    Assert.AreEqual(Ord(wioClipboardFailed), Ord(LDriver.PasteWithGuard('blocked', LGuardIntf, 0)));
+    Assert.AreEqual(0, LGuard.EmptyCalls);
+
+    // (d) EnumClipboardFormats error -> IsSaved=False
+    LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+    LGuardIntf := LGuard;
+    LGuard.SaveFailEnumErr := True;
+    LGuard.Save;
+    Assert.IsFalse(LGuard.IsSaved);
+
+    // (e) Genuinely empty clipboard (Fmt=0, LastError=0) -> IsSaved=True
+    LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+    LGuardIntf := LGuard;
+    LGuard.Save;
+    Assert.IsTrue(LGuard.IsSaved);
+
+    // (f) Restore with registered format missing captured bytes fails closed
+    LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+    LGuardIntf := LGuard;
+    LGuard.SeedMissingFormatEntry(CF_UNICODETEXT);
+    LRaised := False;
+    try LGuard.Restore; except on E: Exception do LRaised := True; end;
+    Assert.IsTrue(LRaised);
+    Assert.IsFalse(LGuard.IsRestoredFlag);
+    LGuardIntf := nil;
+  finally
+    LDriver.Free;
+    LFocus.Free;
+  end;
 end;
 
 procedure TTestDesktopW4BKernel.Test_InputWin32Adapter_VerdictMappingAndBindTarget;

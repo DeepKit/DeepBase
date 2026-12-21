@@ -122,11 +122,12 @@ type
   private
     FGuid: string;
     FEpoch: Int64;
+    FTargetHwnd: HWND;
   public
     Valid: Boolean;
     RaiseNextVerify: Boolean;
     OnVerify: TProc;
-    constructor Create(AGuid: string; AEpoch: Int64);
+    constructor Create(AGuid: string; AEpoch: Int64; ATargetHwnd: HWND = HWND(1001));
     function GetIdentity: TWindowTripleIdentity;
     function GetBindingInstanceGuid: string;
     function GetProcessLocalEpoch: Int64;
@@ -291,17 +292,22 @@ begin
   Result := True;
 end;
 
-constructor TWp7dFakeBoundLease.Create(AGuid: string; AEpoch: Int64);
+constructor TWp7dFakeBoundLease.Create(AGuid: string; AEpoch: Int64; ATargetHwnd: HWND);
 begin
   inherited Create;
   FGuid := AGuid;
   FEpoch := AEpoch;
+  FTargetHwnd := ATargetHwnd;
   Valid := True;
 end;
 
 function TWp7dFakeBoundLease.GetIdentity: TWindowTripleIdentity;
 begin
   Result := Default(TWindowTripleIdentity);
+  Result.FrameRoot.Hwnd := FTargetHwnd;
+  Result.Geometry.Hwnd := FTargetHwnd;
+  Result.FrameRoot.RealClass := 'Wp7dHostWnd';
+  Result.ProcessExeName := 'wp7d-host.exe';
 end;
 
 function TWp7dFakeBoundLease.GetBindingInstanceGuid: string;
@@ -1743,8 +1749,8 @@ begin
       MakeWp7dControl('c-hc', 'commit', 'uia', 100, 100, 80, 30, 'human_confirm') + ',' +
       MakeWp7dControl('c-del', 'destructive', 'uia', 100, 150, 80, 30, 'human_confirm') + ']';
     Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(BuildWp7dPack(MakeWp7dProfileJson('prof.r6', 1, LCtrls), 1), LMsg)), LMsg);
-    LLease1 := TWp7dFakeBoundLease.Create('guid-r6-1', 1);
-    LLease2 := TWp7dFakeBoundLease.Create('guid-r6-2', 2);
+    LLease1 := TWp7dFakeBoundLease.Create('guid-r6-1', 1, HWND(200));
+    LLease2 := TWp7dFakeBoundLease.Create('guid-r6-2', 2, HWND(200));
     LEnvNow := MakeEnvAt(800, 600, 100, 'mon-edid-1');
     LEnvNow.WindowHandle := HWND(200); LEnvNow.FrameRootHwnd := HWND(200); LEnvNow.ForegroundHwnd := HWND(200);
 
@@ -1791,23 +1797,44 @@ begin
       Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict)); Assert.AreEqual(1, LDev.ClickCount);
     finally LEngine.Free; end;
 
-    // R6-02: Cursor probe MUST run after AAbortCheck (zero LEFTDOWN if callback moves cursor)
+    // R6-02 / R7-08 / R7-09: Cursor probe runs ONLY after final AAbortCheck; move cursor only on final callback
     LSink := TWp7dFakeInputSink.Create; LSink.Bounds := Rect(0, 0, 1920, 1080);
     LFocus := TWin32FocusGuard.Create(TWp7dFakeFocusBackend.Create);
     LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
     LRealDev := TWin32DesktopInputDevice.Create(LDriver, False);
     try
+      var LAbortCalls: Integer := 0;
+      var LTrace: string := '';
       LCurPt := Point(75, 65);
       LDriver.SetCursorProbe(function(out ACursorPt: TPoint; out APointRootHwnd: HWND): Boolean
-        begin ACursorPt := LCurPt; APointRootHwnd := HWND(200); Result := True; end);
+        begin LTrace := LTrace + 'P;'; ACursorPt := LCurPt; APointRootHwnd := HWND(200); Result := True; end);
       LVerdict := LRealDev.MoveAndLeftClickEx(Point(75, 65), 0,
-        function: Boolean begin LCurPt := Point(300, 300); Result := False; end,
+        function: Boolean
+        begin Inc(LAbortCalls); LTrace := LTrace + 'A' + IntToStr(LAbortCalls) + ';'; if LAbortCalls = 3 then LCurPt := Point(300, 300); Result := False; end,
         HWND(200), Rect(10, 10, 210, 210), Rect(50, 50, 100, 80), LState);
+      Assert.AreEqual('A1;A2;A3;P;', LTrace);
       Assert.AreEqual(Ord(gvUserInterrupted), Ord(LVerdict));
       Assert.AreEqual(Ord(gdsNotDispatched), Ord(LState)); Assert.AreEqual(0, LSink.MouseDownCalls);
 
+      // R7-09: before-move abort -> gvWindowOccluded; hover & final pre-LEFTDOWN abort -> gvUserInterrupted
+      LCurPt := Point(75, 65); LAbortCalls := 0;
+      LVerdict := LRealDev.MoveAndLeftClickEx(Point(75, 65), 0,
+        function: Boolean begin Inc(LAbortCalls); Result := LAbortCalls = 1; end,
+        HWND(200), Rect(10, 10, 210, 210), Rect(50, 50, 100, 80), LState);
+      Assert.AreEqual(Ord(gvWindowOccluded), Ord(LVerdict)); Assert.AreEqual(Ord(gdsNotDispatched), Ord(LState)); Assert.AreEqual(0, LSink.MouseDownCalls);
+      LAbortCalls := 0;
+      LVerdict := LRealDev.MoveAndLeftClickEx(Point(75, 65), 0,
+        function: Boolean begin Inc(LAbortCalls); Result := LAbortCalls = 2; end,
+        HWND(200), Rect(10, 10, 210, 210), Rect(50, 50, 100, 80), LState);
+      Assert.AreEqual(Ord(gvUserInterrupted), Ord(LVerdict)); Assert.AreEqual(Ord(gdsNotDispatched), Ord(LState)); Assert.AreEqual(0, LSink.MouseDownCalls);
+      LAbortCalls := 0;
+      LVerdict := LRealDev.MoveAndLeftClickEx(Point(75, 65), 0,
+        function: Boolean begin Inc(LAbortCalls); Result := LAbortCalls = 3; end,
+        HWND(200), Rect(10, 10, 210, 210), Rect(50, 50, 100, 80), LState);
+      Assert.AreEqual(Ord(gvUserInterrupted), Ord(LVerdict)); Assert.AreEqual(Ord(gdsNotDispatched), Ord(LState)); Assert.AreEqual(0, LSink.MouseDownCalls);
+
       LLoc := TFakeLocator.Create(glkUia); LLoc.Point := Point(140, 115); LLoc.Rect := Rect(100, 100, 180, 130);
-      LCurPt := Point(140, 115); LOccCalls := 0;
+      LCurPt := Point(140, 115); LOccCalls := 0; LTrace := '';
       LEngine := TGuiActionEngine.Create(LStore, LRealDev);
       try
         LEngine.SetLiveWindowGateEnabled(False); LEngine.SetBoundWindowLease(LLease1); LEngine.RegisterLocator(glkUia, LLoc);
@@ -1819,9 +1846,10 @@ begin
           const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
           begin AMessage := 'ok'; Result := gvOk; end);
         LEngine.SetOcclusionProvider(function(const ABundle: TGuiProfileBundle; const AEnv: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
-          begin Inc(LOccCalls); if LOccCalls = 2 then LCurPt := Point(300, 300); Result := nil; end);
+          begin Inc(LOccCalls); LTrace := LTrace + 'O' + IntToStr(LOccCalls) + ';'; if LOccCalls = 4 then LCurPt := Point(300, 300); Result := nil; end);
         LRes := LEngine.CommitClick(MakeActionReq('r6-02-occ', 'prof.r6', 'c-hc'));
         LEngine.SetOcclusionProvider(nil);
+        Assert.AreEqual('O1;O2;O3;O4;P;', LTrace);
         Assert.AreEqual(Ord(gvUserInterrupted), Ord(LRes.Verdict));
         Assert.AreEqual(Ord(gdsNotDispatched), Ord(LRes.DispatchState));
         Assert.AreEqual(0, LSink.MouseDownCalls); Assert.AreEqual('aborted', LStore.GetCommitState('r6-02-occ'));
@@ -1830,7 +1858,7 @@ begin
 
     // R6-03: Re-entrant lease swap inside Verify returning True (without raising) is rejected
     LThrowDev := TWp7dThrowingDevice.Create;
-    LVerifyLeaseObj := TWp7dFakeBoundLease.Create('guid-r6-v', 3); LVerifyLease := LVerifyLeaseObj;
+    LVerifyLeaseObj := TWp7dFakeBoundLease.Create('guid-r6-v', 3, HWND(200)); LVerifyLease := LVerifyLeaseObj;
     LLoc := TFakeLocator.Create(glkUia); LLoc.Point := Point(140, 115); LLoc.Rect := Rect(100, 100, 180, 130);
     LEngine := TGuiActionEngine.Create(LStore, LThrowDev);
     try

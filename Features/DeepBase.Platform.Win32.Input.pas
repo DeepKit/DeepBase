@@ -699,6 +699,11 @@ begin
     Exit;
   if not WaitHoverSlices(AHoverSettleMs, AAbortCheck) then
   begin
+    if APreClickGuard.Enforced then
+    begin
+      FLastError := 'USER_INTERRUPTED: ABORTED_DURING_HOVER';
+      Exit(wioUserInterrupted);
+    end;
     FLastError := 'ABORTED_DURING_HOVER';
     Exit(wioAborted);
   end;
@@ -706,6 +711,11 @@ begin
     Exit(wioUipiBlocked);
   if Assigned(AAbortCheck) and AAbortCheck() then
   begin
+    if APreClickGuard.Enforced then
+    begin
+      FLastError := 'USER_INTERRUPTED: ABORTED_BEFORE_LEFTDOWN';
+      Exit(wioUserInterrupted);
+    end;
     FLastError := 'ABORTED_BEFORE_LEFTDOWN';
     Exit(wioAborted);
   end;

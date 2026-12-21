@@ -444,7 +444,7 @@ begin
       LQ.SQL.Text := 'SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1'; LQ.Open;
       if LQ.Eof or (Trim(LQ.Fields[0].AsString) = '') then begin AErr := 'CALIBRATION_META_MISSING'; Exit; end;
       LGuid := LQ.Fields[0].AsString; LQ.Close;
-      if (ALease.DbInstanceGuid <> '') and (ALease.DbInstanceGuid <> LGuid) then begin AErr := 'CAS_DB_INSTANCE_MISMATCH'; Exit; end;
+      if ((AExpectedRev > 0) or (ALease.DbInstanceGuid <> '')) and (ALease.DbInstanceGuid <> LGuid) then begin AErr := 'CAS_DB_INSTANCE_MISMATCH'; Exit; end;
       LQ.SQL.Text := 'SELECT db_instance_guid, lease_id, lease_rev FROM gui_calibration_leases WHERE scope_key=:sk';
       LQ.ParamByName('sk').AsString := ALease.ScopeKey; LQ.Open;
       if LQ.Eof then begin
@@ -453,7 +453,7 @@ begin
       end else begin
         LCurGuid := LQ.FieldByName('db_instance_guid').AsString; LCurId := LQ.FieldByName('lease_id').AsString; LCurRev := LQ.FieldByName('lease_rev').AsLargeInt;
         if LCurGuid <> LGuid then begin AErr := 'CAS_DB_INSTANCE_MISMATCH'; Exit; end;
-        if (ALease.LeaseId <> '') and (ALease.LeaseId <> LCurId) then begin AErr := 'CAS_LEASE_ID_MISMATCH'; Exit; end;
+        if ((AExpectedRev > 0) or (ALease.LeaseId <> '')) and (ALease.LeaseId <> LCurId) then begin AErr := 'CAS_LEASE_ID_MISMATCH'; Exit; end;
         if LCurRev <> AExpectedRev then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
       end;
       LQ.Close; ALease.DbInstanceGuid := LGuid; ALease.LeaseId := LCurId; ALease.LeaseRev := LCurRev + 1;

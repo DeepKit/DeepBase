@@ -36,6 +36,9 @@ type
     constructor CreateInternal(AAutoSave: Boolean);
     function TryOpenClipboard: Boolean; virtual;
     procedure DoCloseClipboard; virtual;
+    function DoEnumClipboardFormats(AFormat: Cardinal; out ALastErr: DWORD): Cardinal; virtual;
+    function DoGetClipboardData(AFormat: Cardinal): THandle; virtual;
+    function DoGlobalSize(AMem: HGLOBAL): SIZE_T; virtual;
     function DoEmptyClipboard: Boolean; virtual;
     function DoAllocGlobal(ASize: SIZE_T): HGLOBAL; virtual;
     function DoLockGlobal(AMem: HGLOBAL): Pointer; virtual;
@@ -168,6 +171,23 @@ begin
   CloseClipboard;
 end;
 
+function TClipboardGuard.DoEnumClipboardFormats(AFormat: Cardinal; out ALastErr: DWORD): Cardinal;
+begin
+  SetLastError(0);
+  Result := EnumClipboardFormats(AFormat);
+  ALastErr := GetLastError;
+end;
+
+function TClipboardGuard.DoGetClipboardData(AFormat: Cardinal): THandle;
+begin
+  Result := GetClipboardData(AFormat);
+end;
+
+function TClipboardGuard.DoGlobalSize(AMem: HGLOBAL): SIZE_T;
+begin
+  Result := GlobalSize(AMem);
+end;
+
 function TClipboardGuard.DoEmptyClipboard: Boolean;
 begin
   Result := EmptyClipboard;
@@ -204,50 +224,74 @@ begin
 end;
 
 procedure TClipboardGuard.Save;
+var
+  LSaveComplete: Boolean;
+  LLastErr: DWORD;
 begin
+  FOriginalData.Clear;
+  SetLength(FOriginalFormats, 0);
+  FSaved := False;
   FModified := False;
   FRestored := False;
   if not TryOpenClipboard then
   begin
-    FSaved := False;
     Logger.Warn('ClipboardGuard: cannot open clipboard for save', 'Clipboard');
     Exit;
   end;
 
+  LSaveComplete := True;
   try
-    FOriginalData.Clear;
-    SetLength(FOriginalFormats, 0);
-
     var Fmt: Cardinal := 0;
     while True do
     begin
-      Fmt := EnumClipboardFormats(Fmt);
-      if Fmt = 0 then Break;
+      Fmt := DoEnumClipboardFormats(Fmt, LLastErr);
+      if Fmt = 0 then
+      begin
+        if LLastErr <> 0 then
+          LSaveComplete := False;
+        Break;
+      end;
 
       SetLength(FOriginalFormats, Length(FOriginalFormats) + 1);
       FOriginalFormats[High(FOriginalFormats)] := Fmt;
 
-      var hData := GetClipboardData(Fmt);
-      if hData <> 0 then
+      var hData := DoGetClipboardData(Fmt);
+      if hData = 0 then
       begin
-        var pData := DoLockGlobal(hData);
-        if pData <> nil then
-        try
-          var DataSize := GlobalSize(hData);
-          if DataSize > 0 then
-          begin
-            var Bytes: TBytes;
-            SetLength(Bytes, DataSize);
-            Move(pData^, Bytes[0], DataSize);
-            FOriginalData.AddOrSetValue(Fmt, Bytes);
-          end;
-        finally
-          DoUnlockGlobal(hData);
+        LSaveComplete := False;
+        Break;
+      end;
+      var pData := DoLockGlobal(hData);
+      if pData = nil then
+      begin
+        LSaveComplete := False;
+        Break;
+      end;
+      try
+        var DataSize := DoGlobalSize(hData);
+        if DataSize = 0 then
+        begin
+          LSaveComplete := False;
+          Break;
         end;
+        var Bytes: TBytes;
+        SetLength(Bytes, DataSize);
+        Move(pData^, Bytes[0], DataSize);
+        FOriginalData.AddOrSetValue(Fmt, Bytes);
+      finally
+        DoUnlockGlobal(hData);
       end;
     end;
 
-    FSaved := True;
+    if LSaveComplete then
+      FSaved := True
+    else
+    begin
+      FOriginalData.Clear;
+      SetLength(FOriginalFormats, 0);
+      FSaved := False;
+      Logger.Warn('ClipboardGuard: incomplete snapshot; refusing overwrite', 'Clipboard');
+    end;
   finally
     DoCloseClipboard;
   end;
@@ -255,6 +299,8 @@ end;
 
 procedure TClipboardGuard.SetContent(const Text: string);
 begin
+  if not FSaved then
+    raise EClipboardError.Create('Clipboard snapshot incomplete; refusing overwrite');
   if not TryOpenClipboard then
   begin
     Logger.Warn('SetContent: clipboard busy, retrying', 'Clipboard');
@@ -291,6 +337,8 @@ end;
 
 procedure TClipboardGuard.SetContentBytes(const Fmt: Integer; const Data: TBytes);
 begin
+  if not FSaved then
+    raise EClipboardError.Create('Clipboard snapshot incomplete; refusing overwrite');
   if not TryOpenClipboard then
     raise EClipboardError.Create('Cannot open clipboard for SetContentBytes');
   try
@@ -385,9 +433,12 @@ begin
   Result := True;
   for var Fmt in FOriginalFormats do
   begin
-    if not FOriginalData.ContainsKey(Fmt) then Continue;
+    if (not FOriginalData.ContainsKey(Fmt)) or (Length(FOriginalData[Fmt]) = 0) then
+    begin
+      Result := False;
+      Continue;
+    end;
     var Bytes := FOriginalData[Fmt];
-    if Length(Bytes) = 0 then Continue;
     var hMem := DoAllocGlobal(Length(Bytes));
     if hMem = 0 then
     begin
