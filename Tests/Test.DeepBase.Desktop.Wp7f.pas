@@ -1926,6 +1926,29 @@ begin
         Assert.AreEqual(4, LOccCall); Assert.AreEqual(Ord(gvUserInterrupted), Ord(LR8Res.Verdict));
         Assert.AreEqual(Ord(gdsNotDispatched), Ord(LR8Res.DispatchState)); Assert.AreEqual(0, LR8Sink.MouseDownCount);
 
+        // R11-02: Unbound live window with only WindowRect set rejects O4 outer-rect shift
+        var LOutT, LCliT, LVisT, LSavedRect: TRect; var LSavedPt: TPoint;
+        Assert.IsTrue(CaptureWindowGeometry(LTarget.Handle, LTarget.Handle, LOutT, LCliT, LVisT, LR8Err), LR8Err);
+        LSavedPt := LR8Loc.Point; LSavedRect := LR8Loc.Rect;
+        LR8Loc.Rect := Rect(LOutT.Left + 10, LOutT.Top + 10, LOutT.Left + 90, LOutT.Top + 50);
+        LR8Loc.Point := Point(LOutT.Left + 50, LOutT.Top + 30);
+        LR8Engine.SetBoundWindowLease(nil);
+        LR8Engine.SetEnvProvider(function(const AB: TGuiProfileBundle; out AE: TGuiEnvFingerprint; out AM: string): TGuiGateVerdict
+          begin
+            AE := Default(TGuiEnvFingerprint); AE.WindowHandle := LTarget.Handle; AE.FrameRootHwnd := LTarget.Handle; AE.ForegroundHwnd := LTarget.Handle;
+            AE.WindowRect := LOutT; AE.ProcessExeName := LR8Exe; AE.WindowClass := LOwnerId.FrameRoot.RealClass; AM := ''; Result := gvOk;
+          end);
+        SetForegroundWindow(LTarget.Handle); Application.ProcessMessages; Sleep(40);
+        Assert.IsTrue(SetCursorPos(LR8Loc.Point.X, LR8Loc.Point.Y)); Sleep(40);
+        LOccCall := 0; LR8Sink.MouseDownCount := 0;
+        LR8Engine.SetOcclusionProvider(function(const AB: TGuiProfileBundle; const AE: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
+          begin Inc(LOccCall); if LOccCall = 4 then begin LTarget.Left := LTarget.Left + 8; Application.ProcessMessages; Sleep(20); end; Result := nil; end);
+        LR8Res := LR8Engine.CommitClick(MakeReq('r11-02-o4', 'prof.wp7f.r8', 'c-hc'));
+        LR8Engine.SetOcclusionProvider(nil); LR8Engine.SetEnvProvider(nil); LR8Engine.SetBoundWindowLease(LR8Lease);
+        LR8Loc.Point := LSavedPt; LR8Loc.Rect := LSavedRect; LTarget.Left := 120; Application.ProcessMessages;
+        Assert.AreEqual(4, LOccCall, LR8Res.Message); Assert.AreEqual(Ord(gvUserInterrupted), Ord(LR8Res.Verdict), LR8Res.Message);
+        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LR8Res.DispatchState)); Assert.AreEqual(0, LR8Sink.MouseDownCount);
+
         // R9-07 & R10-07: LPanelA moved during bind rejects hover; overlapping LPanelB without moving LPanelA also rejects hover
         var LR9HoverMock := TWp7fShiftHoverDevice.Create(procedure begin LPanelA.Left := LPanelA.Left + 12; Application.ProcessMessages; end);
         var LR9HoverIntf: IDesktopInputDevice := LR9HoverMock;
@@ -1947,7 +1970,7 @@ begin
         if TDirectory.Exists(LR8Dir) then TDirectory.Delete(LR8Dir, True);
       end;
 
-      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok r9_01=ok r9_02=ok r9_03=ok r9_07=ok r10_01=ok r10_02=ok r10_04=ok r10_07=ok',
+      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok r9_01=ok r9_02=ok r9_03=ok r9_07=ok r10_01=ok r10_02=ok r10_04=ok r10_07=ok r11_02=ok',
         [CurrentProcessSessionId, CN, PercentileMs(LSamplesOcc, 0.50),
          PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99),
          Cardinal(LSetHr), Cardinal(LGetHr), LCloaked, LClipSeqOk]));

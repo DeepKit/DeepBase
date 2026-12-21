@@ -84,6 +84,7 @@ begin
   Result.FriendlyName := AName;
   Result.MonitorDevicePath := APath;
   Result.EdidValid := AValid;
+  Result.QueryFailed := False;
 end;
 
 function FindRepoRootLocal: string;
@@ -253,13 +254,80 @@ begin
   LMons := [LPrimary]; LMons[0].Targets := nil;
   Assert.IsFalse(ApplyDisplayConfigPaths(LMons, LPaths,
     function(APacket: Pointer): LONG
-    var LHdr: ^TDisplayConfigDeviceInfoHeader;
+    var LHdr: ^TDisplayConfigDeviceInfoHeader; LSrc: ^TDisplayConfigSourceDeviceName;
     begin
       LHdr := APacket;
-      if (LHdr^.InfoType = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME) and (LHdr^.Id = 2) then Result := 31
-      else Result := ERROR_SUCCESS;
+      if LHdr^.InfoType = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME then
+      begin
+        if LHdr^.Id = 2 then Result := 31
+        else begin LSrc := APacket; StrPCopy(LSrc^.ViewGdiDeviceName, '\\.\DISPLAY1'); Result := ERROR_SUCCESS; end;
+      end else Result := ERROR_SUCCESS;
     end, LErr));
   Assert.AreEqual('DISPLAYCONFIG_SOURCE_QUERY_FAILED:31', LErr);
+
+  // R11-01: Single failed target query uses QFAIL token (never DEV:) and CaptureScreenScope fails closed;
+  // unmatched (0) or duplicate (2) source monitor attachments fail closed with exact match count.
+  var LSinglePath: TArray<TDisplayConfigPathInfo>;
+  SetLength(LSinglePath, 1); LSinglePath[0] := Default(TDisplayConfigPathInfo);
+  LSinglePath[0].SourceInfo.Id := 1; LSinglePath[0].TargetInfo.Id := 99; LSinglePath[0].TargetInfo.AdapterId.LowPart := 5;
+  LMons := [LPrimary]; LMons[0].Targets := nil;
+  Assert.IsTrue(ApplyDisplayConfigPaths(LMons, LSinglePath,
+    function(APacket: Pointer): LONG
+    var LHdr: ^TDisplayConfigDeviceInfoHeader; LSrc: ^TDisplayConfigSourceDeviceName;
+    begin
+      LHdr := APacket;
+      if LHdr^.InfoType = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME then
+      begin
+        LSrc := APacket; StrPCopy(LSrc^.ViewGdiDeviceName, '\\.\DISPLAY1'); Result := ERROR_SUCCESS;
+      end else Result := 31;
+    end, LErr), LErr);
+  Assert.AreEqual(Integer(1), Integer(Length(LMons[0].Targets)));
+  Assert.IsTrue(LMons[0].Targets[0].QueryFailed);
+  var LInfoQFail := BuildScreenScopeKey(LMons[0], 150, wdakPerMonitorAware, LMons);
+  Assert.IsFalse(LInfoQFail.IsCloneGroup); Assert.IsTrue(LInfoQFail.IsFallbackDeviceId);
+  Assert.IsTrue(LInfoQFail.ScreenScopeKey.StartsWith('QFAIL:'));
+  Assert.AreNotEqual('DEV:\\.\DISPLAY1:2560x1440', LInfoQFail.ScreenScopeKey);
+  Assert.AreNotEqual(LInfo1.ScreenScopeKey, LInfoQFail.ScreenScopeKey);
+  var LFailProvObj := TFakeTopologyProvider.Create;
+  var LFailProv: IScreenTopologyProvider := LFailProvObj;
+  LFailProvObj.Monitors := LMons; LFailProvObj.SelectedIndex := 0;
+  var LFailScope: TScreenScopeInfo;
+  Assert.IsFalse(CaptureScreenScope(GetDesktopWindow, LFailScope, LErr, LFailProv));
+  Assert.AreEqual('SCREEN_TARGET_QUERY_FAILED', LErr);
+  LFailProvObj.Monitors := [LPrimary, LMons[0]]; LFailProvObj.SelectedIndex := 0;
+  Assert.IsFalse(CaptureScreenScope(GetDesktopWindow, LFailScope, LErr, LFailProv));
+  Assert.AreEqual('SCREEN_TARGET_QUERY_FAILED', LErr);
+
+  LMons := [LPrimary]; LMons[0].Targets := nil;
+  Assert.IsFalse(ApplyDisplayConfigPaths(LMons, LSinglePath,
+    function(APacket: Pointer): LONG
+    var LHdr: ^TDisplayConfigDeviceInfoHeader; LSrc: ^TDisplayConfigSourceDeviceName;
+    begin
+      LHdr := APacket;
+      if LHdr^.InfoType = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME then
+      begin
+        LSrc := APacket; StrPCopy(LSrc^.ViewGdiDeviceName, '\\.\DISPLAY99');
+      end;
+      Result := ERROR_SUCCESS;
+    end, LErr));
+  Assert.AreEqual('DISPLAYCONFIG_SOURCE_MATCH_COUNT:0', LErr);
+
+  var LPrimaryDup := LPrimary; LPrimaryDup.Targets := nil;
+  LMons := [LPrimary, LPrimaryDup]; LMons[0].Targets := nil;
+  Assert.IsFalse(ApplyDisplayConfigPaths(LMons, LSinglePath,
+    function(APacket: Pointer): LONG
+    var LHdr: ^TDisplayConfigDeviceInfoHeader; LSrc: ^TDisplayConfigSourceDeviceName;
+    begin
+      LHdr := APacket;
+      if LHdr^.InfoType = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME then
+      begin
+        LSrc := APacket; StrPCopy(LSrc^.ViewGdiDeviceName, '\\.\DISPLAY1');
+      end;
+      Result := ERROR_SUCCESS;
+    end, LErr));
+  Assert.AreEqual('DISPLAYCONFIG_SOURCE_MATCH_COUNT:2', LErr);
+  Assert.AreEqual(Integer(0), Integer(Length(LMons[0].Targets)));
+  Assert.AreEqual(Integer(0), Integer(Length(LMons[1].Targets)));
 end;
 
 procedure TTestDesktopWp7b.Test_Wp7b_CaptureGeometry_BindLease_OcclusionFailClosed;

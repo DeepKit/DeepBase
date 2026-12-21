@@ -861,8 +861,8 @@ begin
       LCtrl.ExtraItemCount := 0;
       LBar.CloseTableEditor(False);
       Writeln('[WP7E-VM-R4] r4_04=ok r4_05=ok');
-      Writeln('[WP7E-VM-R10] r9_09=ok r9_10=ok r10_09=ok r10_10=ok');
       Flush(Output);
+      WriteWp7eRawStdOut('[WP7E-VM-R10] r9_09=ok r9_10=ok r10_09=ok r10_10=ok');
       LBar.StopSession;
     finally
       LBar.Free;

@@ -928,9 +928,11 @@ begin
       begin
         var LCurOut, LCurCli, LCurVis: TRect;
         if (not CaptureWindowGeometry(ResolveEffectiveGeometryHwnd(AEnv, nil), LFrameRoot, LCurOut, LCurCli, LCurVis, LCheckErr)) or
+           (AEnv.ClientScreenRectPx.IsEmpty and AEnv.OuterWindowRectPx.IsEmpty and AEnv.VisibleFrameRectPx.IsEmpty and AEnv.WindowRect.IsEmpty) or
            ((not AEnv.ClientScreenRectPx.IsEmpty) and (LCurCli <> AEnv.ClientScreenRectPx)) or
            ((not AEnv.OuterWindowRectPx.IsEmpty) and (LCurOut <> AEnv.OuterWindowRectPx)) or
-           ((not AEnv.VisibleFrameRectPx.IsEmpty) and (LCurVis <> AEnv.VisibleFrameRectPx)) then Exit(True);
+           ((not AEnv.VisibleFrameRectPx.IsEmpty) and (LCurVis <> AEnv.VisibleFrameRectPx)) or
+           ((not AEnv.WindowRect.IsEmpty) and (LCurOut <> AEnv.WindowRect)) then Exit(True);
       end;
     end;
   try
