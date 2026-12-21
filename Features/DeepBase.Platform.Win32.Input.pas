@@ -472,7 +472,10 @@ var
 begin
   AErr := '';
   if FTargetHwnd = 0 then
-    Exit(wioOk);
+  begin
+    AErr := 'TARGET_WINDOW_UNBOUND';
+    Exit(wioAborted);
+  end;
   LState := FFocusGuard.ProbeWindow(FTargetHwnd);
   if LState.UipiBlocked then
   begin
@@ -832,9 +835,6 @@ var
   LDelayMs: Cardinal;
 begin
   FLastError := '';
-  Result := CheckTargetReadyForKeyInput(FLastError);
-  if Result <> wioOk then
-    Exit;
   LGuard := AGuard;
   if LGuard = nil then
   begin
@@ -848,6 +848,9 @@ begin
     FLastError := 'CLIPBOARD_BACKUP_UNAVAILABLE';
     Exit(wioClipboardFailed);
   end;
+  Result := CheckTargetReadyForKeyInput(FLastError);
+  if Result <> wioOk then
+    Exit;
 
   LSnap := Default(TWin32ImeSnapshot);
   if FTargetHwnd <> 0 then

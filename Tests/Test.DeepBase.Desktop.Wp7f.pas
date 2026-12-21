@@ -32,6 +32,7 @@ uses
   System.DateUtils,
   System.Diagnostics,
   System.Generics.Collections,
+  System.Rtti,
   Winapi.Windows,
   Winapi.DwmApi,
   Vcl.Forms,
@@ -48,6 +49,7 @@ uses
   DeepBase.Crypto.RSA,
   DeepBase.Crypto.JCS,
   DeepBase.Manifest.Verifier,
+  DeepBase.ClipboardGuard,
   DeepBase.Platform.Win32.Focus,
   DeepBase.Platform.Win32.Input,
   DeepBase.Platform.Win32.WindowFinder,
@@ -94,6 +96,27 @@ type
     State: TWin32FocusState;
     function ProbeWindow(ATargetHwnd: HWND): TWin32FocusState;
     function RequestForeground(ATargetHwnd: HWND; out AError: string): Boolean;
+  end;
+
+  TWp7fValidClipboardGuard = class(TInterfacedObject, IClipboardGuard)
+  public
+    SetCalls: Integer;
+    RestoreCalls: Integer;
+    procedure Save;
+    procedure SetContent(const Text: string);
+    procedure SetContentBytes(const Fmt: Integer; const Data: TBytes);
+    procedure DoPaste;
+    procedure Restore;
+    function GetOriginalContent: string;
+    function IsSaved: Boolean;
+  end;
+
+  TWp7fOkWebDomExecutor = class(TInterfacedObject, IWebDomExecutor)
+  public
+    DispatchCalls: Integer;
+    function ExecuteScript(const AScript: string;
+      const AArgs: TArray<TValue>): TValue;
+    function ExecuteDispatch(const APayloadJson: string): Boolean;
   end;
 
   TWp7fDenyOpCalController = class(TInterfacedObject, IHbCalibrationController)
@@ -172,6 +195,52 @@ function TWp7fFakeFocusBackend.RequestForeground(ATargetHwnd: HWND;
   out AError: string): Boolean;
 begin
   AError := '';
+  Result := True;
+end;
+
+procedure TWp7fValidClipboardGuard.Save;
+begin
+end;
+
+procedure TWp7fValidClipboardGuard.SetContent(const Text: string);
+begin
+  Inc(SetCalls);
+end;
+
+procedure TWp7fValidClipboardGuard.SetContentBytes(const Fmt: Integer;
+  const Data: TBytes);
+begin
+end;
+
+procedure TWp7fValidClipboardGuard.DoPaste;
+begin
+end;
+
+procedure TWp7fValidClipboardGuard.Restore;
+begin
+  Inc(RestoreCalls);
+end;
+
+function TWp7fValidClipboardGuard.GetOriginalContent: string;
+begin
+  Result := 'orig';
+end;
+
+function TWp7fValidClipboardGuard.IsSaved: Boolean;
+begin
+  Result := True;
+end;
+
+function TWp7fOkWebDomExecutor.ExecuteScript(const AScript: string;
+  const AArgs: TArray<TValue>): TValue;
+begin
+  Result := TValue.Empty;
+end;
+
+function TWp7fOkWebDomExecutor.ExecuteDispatch(
+  const APayloadJson: string): Boolean;
+begin
+  Inc(DispatchCalls);
   Result := True;
 end;
 
@@ -304,7 +373,7 @@ begin
     LManifest.AddPair('algorithm', CManifestAlgorithmRsaSha256);
     LManifest.AddPair('generation', TJSONNumber.Create(AGeneration));
     LManifest.AddPair('issued_at',
-      DateToISO8601(IncSecond(TTimeZone.Local.ToUniversalTime(Now), -5), True));
+      DateToISO8601(IncMinute(TTimeZone.Local.ToUniversalTime(Now), -2), True));
     LManifest.AddPair('expires_at',
       DateToISO8601(IncDay(TTimeZone.Local.ToUniversalTime(Now), 365), True));
     LAbi := TJSONObject.Create;
@@ -730,6 +799,46 @@ begin
       LRes := LEngine.ExecuteDestructive(MakeReq('pv-d-ok', 'prof.wp7f.pv', 'c-del'), LHuman);
       Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
       Assert.AreEqual('confirmed', LStore.GetCommitState('pv-d-ok'));
+
+      // 4) R2-01: Clearing FPostHook inside confirm callback MUST fail closed before lock/dispatch
+      var LClicksBefore: Integer := LDev.ClickCount;
+      LEngine.SetConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LEngine.SetPostVerifyHook(nil);
+          Result := True;
+        end);
+      LLoc.Point := Point(140, 115);
+      LLoc.Rect := Rect(100, 100, 180, 130);
+      LRes := LEngine.CommitClick(MakeReq('pv-c-clear', 'prof.wp7f.pv', 'c-commit'));
+      Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
+      Assert.AreEqual(Ord(gdsNotDispatched), Ord(LRes.DispatchState));
+      Assert.AreEqual(LClicksBefore, LDev.ClickCount);
+      Assert.AreEqual('', LStore.GetCommitState('pv-c-clear'));
+
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+          const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'verified';
+          Result := gvOk;
+        end);
+      LEngine.SetDestructiveConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LEngine.SetPostVerifyHook(nil);
+          Result := True;
+        end);
+      LLoc.Point := Point(140, 165);
+      LLoc.Rect := Rect(100, 150, 180, 180);
+      Assert.IsTrue(LEngine.BuildPreviewFrame(MakeReq('pv-d-clear', 'prof.wp7f.pv', 'c-del'), LFrame, LRes), LRes.Message);
+      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LFrame.ContextBinding, 0, esHuman)
+        .WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+      LRes := LEngine.ExecuteDestructive(MakeReq('pv-d-clear', 'prof.wp7f.pv', 'c-del'), LHuman);
+      Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
+      Assert.AreEqual(Ord(gdsNotDispatched), Ord(LRes.DispatchState));
+      Assert.AreEqual(LClicksBefore, LDev.ClickCount);
+      Assert.AreEqual('', LStore.GetCommitState('pv-d-clear'));
     finally
       LEngine.Free;
     end;
@@ -835,18 +944,21 @@ begin
       TDirectory.Delete(LDir, True);
   end;
 
-  // P1-3: Identical (ProfileKey, Version, Generation, SlotKey), different profile.json bytes
+  // P1-3 / R2-05: Identical c-r control, env, locator rect, and metadata; only unrelated c-aux differs
   LStoreA := NewTestStore(LDirA);
   LStoreB := NewTestStore(LDirB);
   try
     LJsonA := MakeWp7fProfileJson('prof.wp7f.sha', 1,
-      '[' + MakeWp7fControl('c-r', 'read', 'uia', True, 100, 100, 80, 30) + ']',
+      '[' + MakeWp7fControl('c-r', 'read', 'uia', True, 100, 100, 80, 30) + ',' +
+      MakeWp7fControl('c-aux', 'read', 'uia', True, 10, 10, 20, 20) + ']',
       1, 'client_physical_px');
     LJsonB := MakeWp7fProfileJson('prof.wp7f.sha', 1,
-      '[' + MakeWp7fControl('c-r', 'read', 'uia', True, 120, 140, 80, 30) + ']',
+      '[' + MakeWp7fControl('c-r', 'read', 'uia', True, 100, 100, 80, 30) + ',' +
+      MakeWp7fControl('c-aux', 'read', 'uia', True, 30, 30, 20, 20) + ']',
       1, 'client_physical_px');
     Assert.AreEqual(Ord(gvOk), Ord(LStoreA.InstallPack(BuildWp7fPack(LJsonA, 1, 1), LMsg)), LMsg);
     Assert.AreEqual(Ord(gvOk), Ord(LStoreB.InstallPack(BuildWp7fPack(LJsonB, 1, 1), LMsg)), LMsg);
+    LNow := TTimeZone.Local.ToUniversalTime(Now);
     Assert.AreEqual(Ord(gvOk), Ord(LStoreA.VerifyProfileReadOnly('prof.wp7f.sha', LNow, LBundleA, LMsg)), LMsg);
     Assert.AreEqual(Ord(gvOk), Ord(LStoreB.VerifyProfileReadOnly('prof.wp7f.sha', LNow, LBundleB, LMsg)), LMsg);
     try
@@ -877,8 +989,8 @@ begin
     end;
 
     LLoc := TFakeLocator.Create(glkUia);
-    LLoc.Point := Point(160, 155);
-    LLoc.Rect := Rect(120, 140, 200, 170);
+    LLoc.Point := Point(140, 115);
+    LLoc.Rect := Rect(100, 100, 180, 130);
     LEngine := TGuiActionEngine.Create(LStoreB, TFakeDevice.Create);
     try
       LEngine.SetLiveWindowGateEnabled(False);
@@ -1062,6 +1174,18 @@ begin
     LFocus := TWin32FocusGuard.Create(LFocusBack);
     LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
     try
+      // R2-03: Unbound driver (FTargetHwnd=0) MUST fail closed on SendUnicodeText, SendShortcut, PasteWithGuard
+      LDriver.BindTargetWindow(0);
+      LDriver.SetKeyFocusProbe(nil);
+      LSink.TotalDispatchCount := 0;
+      Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('z')));
+      Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendShortcut(TArray<Word>.Create(VK_CONTROL), Ord('A'))));
+      var LValidClip: TWp7fValidClipboardGuard := TWp7fValidClipboardGuard.Create;
+      var LClipIntf: IClipboardGuard := LValidClip;
+      Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('z', LClipIntf, 0)));
+      Assert.AreEqual(0, LValidClip.SetCalls);
+      Assert.AreEqual(0, LSink.TotalDispatchCount);
+
       LDriver.BindTargetWindow(HWND(111));
       Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('a')));
       Assert.AreEqual(0, LSink.TotalDispatchCount);
@@ -1107,6 +1231,56 @@ begin
     end;
 
     // P1-7: Calibration mode rejects empty expected_rect_rel BEFORE calling locator
+    // R2-03: CDP click + native text input binds FrameRoot before SendUnicodeText and fails closed on zero target
+    var LCdpCtrl: string := MakeWp7fControl('c-cdp', 'write', 'web_dom', True, 100, 100, 80, 30);
+    LCdpCtrl := Copy(LCdpCtrl, 1, Length(LCdpCtrl) - 1) + ',"web_selector":"#btn","action_mode":"cdp_dom_dispatch"}';
+    Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(
+      BuildWp7fPack(MakeWp7fProfileJson('prof.wp7f.cdp', 1, '[' + LCdpCtrl + ']', 1, 'client_physical_px'), 1, 1), LMsg)), LMsg);
+    LSink := TWp7fFakeInputSink.Create;
+    LSink.Bounds := Rect(0, 0, 1920, 1080);
+    LFocusBack := TWp7fFakeFocusBackend.Create;
+    LFocusBack.State.IsValidWindow := True;
+    LFocusBack.State.IsForegroundOrChild := True;
+    LFocus := TWin32FocusGuard.Create(LFocusBack);
+    LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
+    var LRealDev: TWin32DesktopInputDevice := TWin32DesktopInputDevice.Create(LDriver, False);
+    var LCdpExec: TWp7fOkWebDomExecutor := TWp7fOkWebDomExecutor.Create;
+    LLoc := TFakeLocator.Create(glkWebDom);
+    LLoc.Point := Point(140, 115);
+    LLoc.Rect := Rect(100, 100, 180, 130);
+    LEngine := TGuiActionEngine.Create(LStore, LRealDev);
+    try
+      LEngine.SetLiveWindowGateEnabled(False);
+      LEngine.SetWebDomExecutor(LCdpExec);
+      LEngine.RegisterLocator(glkWebDom, LLoc);
+      LEnvNow := MakeEnvAt(800, 600, 100);
+      LEngine.SetEnvProvider(
+        function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin
+          AEnv := LEnvNow; AMsg := ''; Result := gvOk;
+        end);
+      var LReqTxt: TGuiActionRequest := MakeReq('cdp-txt-1', 'prof.wp7f.cdp', 'c-cdp');
+      LReqTxt.Text := 'hello';
+      LRes := LEngine.WriteText(LReqTxt);
+      Assert.AreEqual(UInt64(1001), UInt64(LDriver.TargetHwnd), 'Engine must bind FrameRoot before CDP text input');
+      Assert.AreEqual(Ord(gvWindowOccluded), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LSink.TotalDispatchCount);
+
+      LEnvNow.FrameRootHwnd := 0;
+      LEnvNow.WindowHandle := 0;
+      LRes := LEngine.WriteText(MakeReq('cdp-txt-2', 'prof.wp7f.cdp', 'c-cdp'));
+      Assert.IsTrue(LRes.Verdict = gvOk);
+      LReqTxt := MakeReq('cdp-txt-3', 'prof.wp7f.cdp', 'c-cdp');
+      LReqTxt.Text := 'hello';
+      LRes := LEngine.WriteText(LReqTxt);
+      Assert.AreEqual(Ord(gvWindowNotFound), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LSink.TotalDispatchCount);
+    finally
+      LEngine.Free;
+      LDriver.Free;
+      LFocus.Free;
+    end;
+
     Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(
       BuildWp7fPack(MakeWp7fProfileJson('prof.wp7f.roi', 1,
         '[' + MakeWp7fControl('c-empty', 'read', 'uia', False, 0, 0, 0, 0) + ']',
@@ -1316,11 +1490,13 @@ begin
       ShowWindow(LTarget.Handle, SW_RESTORE);
       Application.ProcessMessages;
       LCloak := 1;
-      if Succeeded(DwmSetWindowAttribute(LTarget.Handle, 13, @LCloak, SizeOf(LCloak))) then
+      var LSetHr: HRESULT := DwmSetWindowAttribute(LTarget.Handle, 13, @LCloak, SizeOf(LCloak));
+      var LGetHr: HRESULT := HRESULT($80004005);
+      LCloaked := 0;
+      if Succeeded(LSetHr) then
       try
-        LCloaked := 0;
-        if Succeeded(DwmGetWindowAttribute(LTarget.Handle, 14, @LCloaked, SizeOf(LCloaked))) and
-           (LCloaked <> 0) then
+        LGetHr := DwmGetWindowAttribute(LTarget.Handle, 14, @LCloaked, SizeOf(LCloaked));
+        if Succeeded(LGetHr) and (LCloaked <> 0) then
         begin
           Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
           Assert.AreEqual(Ord(osoTargetNotSeen), Ord(LScan.Outcome));
@@ -1328,9 +1504,43 @@ begin
       finally
         LCloak := 0;
         DwmSetWindowAttribute(LTarget.Handle, 13, @LCloak, SizeOf(LCloak));
-      end
-      else
-        WriteRawStdOut('[WP7F-VM-INFO] DWMWA_CLOAK denied by OS on standard HWND');
+      end;
+      WriteRawStdOut(Format('[WP7F-VM-CLOAK] set_hr=0x%x get_hr=0x%x cloaked=%d',
+        [Cardinal(LSetHr), Cardinal(LGetHr), LCloaked]));
+
+      // R2-02: DWM cloak query failure MUST fail closed (osoEnumError), never clear
+      try
+        SetWindowCloakProbeForTest(
+          function(AWnd: HWND): TWindowCloakQueryStatus
+          begin
+            if AWnd = LTarget.Handle then Result := wcqQueryFailed else Result := wcqNotCloaked;
+          end);
+        Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
+        Assert.AreEqual(Ord(osoEnumError), Ord(LScan.Outcome));
+
+        SetWindowCloakProbeForTest(
+          function(AWnd: HWND): TWindowCloakQueryStatus
+          begin
+            if AWnd = LTarget.Handle then Result := wcqCloaked else Result := wcqNotCloaked;
+          end);
+        Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
+        Assert.AreEqual(Ord(osoTargetNotSeen), Ord(LScan.Outcome));
+
+        LOccluder.Show;
+        SetWindowPos(LOccluder.Handle, HWND_TOPMOST, 160, 160, 300, 200, SWP_SHOWWINDOW or SWP_NOACTIVATE);
+        Application.ProcessMessages;
+        SetWindowCloakProbeForTest(
+          function(AWnd: HWND): TWindowCloakQueryStatus
+          begin
+            if AWnd = LOccluder.Handle then Result := wcqQueryFailed else Result := wcqNotCloaked;
+          end);
+        Assert.IsFalse(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan));
+        Assert.AreEqual(Ord(osoEnumError), Ord(LScan.Outcome));
+      finally
+        SetWindowCloakProbeForTest(nil);
+        LOccluder.Hide;
+        Application.ProcessMessages;
+      end;
 
       // P1-5: Real Win32 GetGUIThreadInfo fail-closed on unfocused HWND (no probe override)
       LUnfocused.SetBounds(620, 120, 260, 180);
@@ -1356,6 +1566,26 @@ begin
       Assert.IsFalse(LBar.OperationHidden);
       Assert.IsTrue(LBar.BarState <> cbsProbing);
       Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar visible after aborted probe');
+
+      // R2-06: Re-entrant BeginOperationHide MUST fail without clearing outer op or restoring bar
+      LCtrl.DenyOpBegin := False;
+      Assert.IsTrue(LBar.BeginOperationHide('op-outer'));
+      Assert.IsFalse(IsWindowVisible(LBar.Handle));
+      Assert.IsTrue(LBar.OperationHidden);
+      Assert.AreEqual('op-outer', LBar.ActiveOperationId);
+      var LOpBeginBefore: Integer := LCtrl.OpBeginCount;
+      LCtrl.DenyOpBegin := True;
+      Assert.IsFalse(LBar.BeginOperationHide('op-inner'));
+      Assert.IsFalse(IsWindowVisible(LBar.Handle), 'nested deny must not restore bar');
+      Assert.IsTrue(LBar.OperationHidden, 'nested deny must preserve outer hidden flag');
+      Assert.AreEqual('op-outer', LBar.ActiveOperationId, 'nested deny must preserve outer op id');
+      Assert.AreEqual(LOpBeginBefore, LCtrl.OpBeginCount, 'nested call must not invoke OnOperationBegin');
+      LBar.EndOperationRestore('op-outer');
+      Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar restored when outer op ends');
+      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d',
+        [CurrentProcessSessionId, CN, PercentileMs(LSamplesOcc, 0.50),
+         PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99),
+         Cardinal(LSetHr), Cardinal(LGetHr), LCloaked]));
       LBar.StopSession;
     finally
       LBar.Free;

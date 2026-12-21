@@ -514,7 +514,7 @@ end;
 
 function THbCalibrationBarForm.BeginOperationHide(const AOperationId: string): Boolean;
 begin
-  Result := False; if AOperationId = '' then Exit;
+  Result := False; if (AOperationId = '') or FOperationHidden then Exit;
   if FHighlightForm <> nil then FHighlightForm.HideAndFlush;
   if HandleAllocated then begin ShowWindow(Handle, SW_HIDE); Visible := False; DwmFlush; end;
   Result := (not HandleAllocated or not IsWindowVisible(Handle)) and

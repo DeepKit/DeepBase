@@ -25,6 +25,8 @@ type
     wbvProtectedOrAccessDenied, wbvNeedsRebind, wbvInvalidWindow, wbvDpiContextFailed);
   TOcclusionScanOutcome = (osoClearAboveTarget, osoOccluded, osoTargetNotSeen, osoEnumError);
   TWindowDpiAwarenessKind = (wdakUnknown, wdakUnaware, wdakSystemAware, wdakPerMonitorAware);
+  TWindowCloakQueryStatus = (wcqNotCloaked, wcqCloaked, wcqQueryFailed);
+  TWindowCloakProbeFunc = reference to function(AWnd: HWND): TWindowCloakQueryStatus;
 
   TDisplayConfigRational = record Numerator, Denominator: UINT; end;
   TDisplayConfigPathSourceInfo = record AdapterId: TLuid; Id, ModeInfoIdx, StatusFlags: UINT; end;
@@ -68,6 +70,8 @@ function MatchWindowClass(const AActualClass, APattern: string; AMode: TWindowCl
 function FindWindowCandidates(const ASpec: TWindowSearchSpec; out ACandidates: TArray<TWindowTripleIdentity>): TWindowBindVerdict;
 function ResolveWindowAtPoint(const AScreenPtPx: TPoint; AIncludeSubControlGeometry: Boolean; AExcludePid: Cardinal; out AIdentity: TWindowTripleIdentity; out AVerdict: TWindowBindVerdict): Boolean;
 function BindWindowLease(const AIdentity: TWindowTripleIdentity; out ALease: IBoundWindowLease; out AErr: string): TWindowBindVerdict;
+function QueryWindowCloakStatus(AWnd: HWND): TWindowCloakQueryStatus;
+procedure SetWindowCloakProbeForTest(const AProbe: TWindowCloakProbeFunc);
 function ScanOcclusionAboveTarget(AFrameRootHwnd: HWND; const ALease: IBoundWindowLease; out AResult: TWindowOcclusionScanResult): Boolean;
 
 implementation
@@ -77,7 +81,7 @@ function GetDisplayConfigBufferSizes(Flags: UINT; var NumPathArrayElements, NumM
 function QueryDisplayConfig(Flags: UINT; var NumPathArrayElements: UINT; PathArray: Pointer; var NumModeInfoArrayElements: UINT; ModeInfoArray: Pointer; CurrentTopologyId: Pointer): LONG; stdcall; external user32 name 'QueryDisplayConfig';
 function DisplayConfigGetDeviceInfo(RequestPacket: Pointer): LONG; stdcall; external user32 name 'DisplayConfigGetDeviceInfo';
 
-var GProcessEpoch: Int64 = 0;
+var GProcessEpoch: Int64 = 0; GCloakProbe: TWindowCloakProbeFunc = nil;
 
 function ReadRealClass(AWnd: HWND): string;
 var LBuf: array[0..255] of WideChar; LLen: UINT;
@@ -112,12 +116,20 @@ begin
   if LLen > 0 then SetString(Result, PWideChar(@LBuf[0]), LLen) else Result := '';
 end;
 
-function IsWindowCloaked(AWnd: HWND): Boolean;
+procedure SetWindowCloakProbeForTest(const AProbe: TWindowCloakProbeFunc);
+begin GCloakProbe := AProbe; end;
+
+function QueryWindowCloakStatus(AWnd: HWND): TWindowCloakQueryStatus;
 var LCloak: DWORD;
 begin
+  if Assigned(GCloakProbe) then Exit(GCloakProbe(AWnd));
   LCloak := 0;
-  Result := (DwmGetWindowAttribute(AWnd, DWMWA_CLOAKED, @LCloak, SizeOf(LCloak)) = S_OK) and (LCloak <> 0);
+  if DwmGetWindowAttribute(AWnd, DWMWA_CLOAKED, @LCloak, SizeOf(LCloak)) <> S_OK then Result := wcqQueryFailed
+  else if LCloak <> 0 then Result := wcqCloaked else Result := wcqNotCloaked;
 end;
+
+function IsWindowCloaked(AWnd: HWND): Boolean;
+begin Result := QueryWindowCloakStatus(AWnd) <> wcqNotCloaked; end;
 
 function ReadVisibleFrame(AFrameRootHwnd: HWND; out ARect: TRect): Boolean;
 begin
@@ -399,12 +411,19 @@ begin
   ALease := TBoundWindowLease.Create(AIdentity, LProc); Result := wbvOk;
 end;
 
-type TOccState = record TargetHwnd: HWND; TargetRect: TRect; SeenTarget: Boolean; Hits: TList<TWindowOcclusionCandidate>; end; POccState = ^TOccState;
+type TOccState = record TargetHwnd: HWND; TargetRect: TRect; SeenTarget, QueryError: Boolean; Hits: TList<TWindowOcclusionCandidate>; end; POccState = ^TOccState;
 function OccEnumProc(AWnd: HWND; LParam: LPARAM): BOOL; stdcall;
-var LS: POccState; LR, LI: TRect; LEx: DWORD; LC: TWindowOcclusionCandidate;
+var LS: POccState; LR, LI: TRect; LEx: DWORD; LC: TWindowOcclusionCandidate; LCloak: TWindowCloakQueryStatus;
 begin
   LS := POccState(LParam);
-  if (not IsWindowVisible(AWnd)) or IsIconic(AWnd) or IsWindowCloaked(AWnd) or (GetAncestor(AWnd, GA_ROOT) <> AWnd) then Exit(True);
+  if (not IsWindowVisible(AWnd)) or IsIconic(AWnd) or (GetAncestor(AWnd, GA_ROOT) <> AWnd) then Exit(True);
+  LCloak := QueryWindowCloakStatus(AWnd);
+  if LCloak = wcqQueryFailed then
+  begin
+    if (AWnd = LS^.TargetHwnd) or (ReadVisibleFrame(AWnd, LR) and IntersectRect(LI, LR, LS^.TargetRect)) then begin LS^.QueryError := True; Exit(False); end;
+    Exit(True);
+  end;
+  if LCloak = wcqCloaked then Exit(True);
   if AWnd = LS^.TargetHwnd then begin LS^.SeenTarget := True; Exit(False); end;
   if ReadVisibleFrame(AWnd, LR) and IntersectRect(LI, LR, LS^.TargetRect) then
   begin
@@ -416,17 +435,21 @@ begin
 end;
 
 function ScanOcclusionAboveTarget(AFrameRootHwnd: HWND; const ALease: IBoundWindowLease; out AResult: TWindowOcclusionScanResult): Boolean;
-var LS: TOccState; LV: TWindowBindVerdict; LErr: string; LEnumOk: BOOL;
+var LS: TOccState; LV: TWindowBindVerdict; LErr: string; LEnumOk: BOOL; LCloak: TWindowCloakQueryStatus;
 begin
   Result := False; AResult := Default(TWindowOcclusionScanResult); AResult.Outcome := osoTargetNotSeen;
   if (AFrameRootHwnd = 0) or (not IsWindow(AFrameRootHwnd)) then Exit;
-  if (not IsWindowVisible(AFrameRootHwnd)) or IsIconic(AFrameRootHwnd) or IsWindowCloaked(AFrameRootHwnd) or (GetAncestor(AFrameRootHwnd, GA_ROOT) <> AFrameRootHwnd) then Exit;
+  if (not IsWindowVisible(AFrameRootHwnd)) or IsIconic(AFrameRootHwnd) or (GetAncestor(AFrameRootHwnd, GA_ROOT) <> AFrameRootHwnd) then Exit;
+  LCloak := QueryWindowCloakStatus(AFrameRootHwnd);
+  if LCloak = wcqQueryFailed then begin AResult.Outcome := osoEnumError; Exit; end;
+  if LCloak = wcqCloaked then Exit;
   if (ALease <> nil) and (not ALease.Verify(LV, LErr)) then begin AResult.Outcome := osoEnumError; Exit; end;
   LS := Default(TOccState); LS.TargetHwnd := AFrameRootHwnd;
   if not ReadVisibleFrame(AFrameRootHwnd, LS.TargetRect) then begin AResult.Outcome := osoEnumError; Exit; end;
   LS.Hits := TList<TWindowOcclusionCandidate>.Create;
   try
     LEnumOk := EnumWindows(@OccEnumProc, LPARAM(@LS));
+    if LS.QueryError then begin AResult.Outcome := osoEnumError; Exit; end;
     if (not LS.SeenTarget) and (not LEnumOk) then begin AResult.Outcome := osoEnumError; Exit; end;
     if not LS.SeenTarget then begin AResult.Outcome := osoTargetNotSeen; Exit; end;
     if (ALease <> nil) and (not ALease.Verify(LV, LErr)) then begin AResult.Outcome := osoEnumError; Exit; end;

@@ -664,6 +664,8 @@ begin
     LFrameRoot := AEnv.FrameRootHwnd
   else
     LFrameRoot := AEnv.WindowHandle;
+  if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+    LBindable.BindTargetWindow(LFrameRoot);
   if (AControl.LocatorKind = glkWebDom) and
      (AControl.WebActionMode = gamCdpDomDispatch) then
   begin
@@ -683,8 +685,6 @@ begin
     ADispatchState := gdsDispatchUncertain;
     Exit(gvInputDispatchFailed);
   end;
-  if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
-    LBindable.BindTargetWindow(LFrameRoot);
   LAbortCheck :=
     function: Boolean
     var
@@ -1037,6 +1037,9 @@ var
   LMsg, LEnvHash: string;
   LVerdict: TGuiGateVerdict;
   LDispatchState: TGuiDispatchState;
+  LPostHook: TGuiPostVerifyHook;
+  LBindable: IDesktopInputTargetBindable;
+  LTextTarget: HWND;
 begin
   LBundle.Templates := nil;
   try
@@ -1088,12 +1091,19 @@ begin
               Llocated.LocatedPoint, Llocated.LocatedRect));
         end;
       end;
+      LPostHook := FPostHook;
+      if not Assigned(LPostHook) then
+        Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+          'post-verify hook cleared during confirmation',
+          Llocated.LocatedPoint, Llocated.LocatedRect));
       if not FStore.TryBeginCommit(ARequest.ActionId, LBundle.ProfileKey,
           ARequest.ControlKey, LBundle.Generation, LEnvHash, NowUtc) then
         Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
           'duplicate or locked commit', Llocated.LocatedPoint,
           Llocated.LocatedRect));
-    end;
+    end
+    else
+      LPostHook := FPostHook;
     LVerdict := DispatchClickWithTruth(LBundle, LControl, LEnv,
       Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState);
     if LVerdict <> gvOk then
@@ -1112,12 +1122,23 @@ begin
     Result.ClickDispatched := True;
     if (ARequest.Text <> '') and (LControl.RiskLevel <> grlRead) then
     begin
+      if LEnv.FrameRootHwnd <> 0 then
+        LTextTarget := LEnv.FrameRootHwnd
+      else
+        LTextTarget := LEnv.WindowHandle;
       if FDevice = nil then
         LVerdict := gvInputDispatchFailed
-      else if ARequest.UseClipboardPaste then
-        LVerdict := FDevice.PasteWithGuard(ARequest.Text, nil)
+      else if Supports(FDevice, IDesktopInputTargetBindable, LBindable) and (LTextTarget = 0) then
+        LVerdict := gvWindowNotFound
       else
-        LVerdict := FDevice.SendUnicodeText(ARequest.Text);
+      begin
+        if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+          LBindable.BindTargetWindow(LTextTarget);
+        if ARequest.UseClipboardPaste then
+          LVerdict := FDevice.PasteWithGuard(ARequest.Text, nil)
+        else
+          LVerdict := FDevice.SendUnicodeText(ARequest.Text);
+      end;
       if LVerdict <> gvOk then
       begin
         if LControl.RiskLevel = grlCommit then
@@ -1127,17 +1148,17 @@ begin
           Llocated.LocatedPoint, Llocated.LocatedRect, gdsDispatchUncertain, True));
       end;
     end;
-    if (LControl.RiskLevel = grlCommit) and (not Assigned(FPostHook)) then
+    if (LControl.RiskLevel = grlCommit) and (not Assigned(LPostHook)) then
     begin
       FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
         'post-verify hook missing after dispatch',
         Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
     end;
-    if Assigned(FPostHook) then
+    if Assigned(LPostHook) then
     begin
       try
-        LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
+        LVerdict := LPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
       except
         on E: Exception do
         begin
@@ -1293,6 +1314,7 @@ var
   LExpectedBinding: TEhaiContextBinding;
   LVerdict: TGuiGateVerdict;
   LDispatchState: TGuiDispatchState;
+  LPostHook: TGuiPostVerifyHook;
 begin
   if (AHumanAction.Source <> esHuman) or (AHumanAction.MetaAction <> emaChoose) then
     Exit(Fail(ARequest, nil, '', gvHumanConfirmRequired,
@@ -1365,6 +1387,11 @@ begin
     if LVerdict <> gvOk then
       Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
         Llocated.LocatedPoint, Llocated.LocatedRect));
+    LPostHook := FPostHook;
+    if not Assigned(LPostHook) then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+        'post-verify hook cleared during destructive confirmation',
+        Llocated.LocatedPoint, Llocated.LocatedRect));
     if not FStore.TryBeginCommit(ARequest.ActionId, LBundle.ProfileKey,
         ARequest.ControlKey, LBundle.Generation, LEnvHash, NowUtc) then
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitDuplicateBlocked,
@@ -1382,7 +1409,7 @@ begin
         'destructive dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
         Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, False));
     end;
-    if not Assigned(FPostHook) then
+    if not Assigned(LPostHook) then
     begin
       FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
@@ -1390,7 +1417,7 @@ begin
         Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
     end;
     try
-      LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
+      LVerdict := LPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
     except
       on E: Exception do
       begin
