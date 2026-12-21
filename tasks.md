@@ -214,3 +214,10 @@
 - **★ 隔离树**：实测 **15 棵**（披露件登记 4 棵不足），`wo-mc3-20261106-detach` dirty=2 点名 `?? TestResults-D4/`、`?? Tests/data/` ⇒ 全部保留、不清理、不并 master、不迁 `.tmp`，核验属主控自办、不作 D7 前置。
 - **守恒**：9 份 manifest 全 OK（9/89/38/30/25/47/22/78/89）；四常量与 `.gitignore` 逐字节不变；43 件 hash `1805d2b0…`、`+279/−71`、staged 0、未跟踪 **21,657**（新基线）；`fe091f99` 8 件与 43 件交集 ∅；源码零改动。
 - 两组多模型会议 + 逐锚点亲核；**本轮无战略项、不上报、不提问**（4hex 升级属产品不可逆迁移，但存量/下游事实全 `NOT_VERIFIED`，上报无从拍板 ⇒ 冻结现状登记为 §16-A 待裁项）；Human Gate 与商用签名默认拒绝。MC / MC2 / D7 / 334 状态一字不动。
+
+## 2026-12-21 主控签发（L1-WP7：双模找窗、防复用绑定与「一屏一时段」现场校准层 · V3 终稿）
+
+- **状态**：`ISSUED`（交 **Line-1 一线** 实施；主控本轮零生产 `.pas` 改动）→ 完成后回交四件套报主控签发 **`Gate-H4`**，解锁 Phase 1（`#17 DeepUiMap`、`#16 AsTold`）与 Phase 2（`#01 DeepAxis`、`#14 DueRun`）挂接与 UI 接入。
+- **正式工单**：[WORKORDER_DEEPBASE_L1_WP7_WINDOW_BIND_AND_LIVE_CALIBRATION_20261221.md](docs/WORKORDER_DEEPBASE_L1_WP7_WINDOW_BIND_AND_LIVE_CALIBRATION_20261221.md)（基线 `master @ 2758b183`）。
+- **切片序列（对齐 `odd-gate v0.6`）**：`L1-WP7A`（`ABI 1.1` `geometry_origin` + `VerifyProfileReadOnly` + `OpenOrCreate` 修复 + `Focus` IL 缓存/双窗 `IsHungAppWindow`）→ `L1-WP7B`（新建 `WindowFinder.pas` 纯平台三元组找窗与常驻句柄绑定 + `IScreenTopologyProvider`）→ `L1-WP7C`（新建 `Calibration.pas` `DELETE` 日志单写库 + 墓碑表 + 先验变换 + `Locators` 唯一性）→ `L1-WP7D`（`Engine` / `Input` / `InputWin32` / `Bridge.Cdp` 薄挂钩、`ScopeHashV2`、4 态派发真相、`LEFTDOWN` 实际光标终检）→ `L1-WP7E`（新建零 `Actor` 依赖 `VCL.HB.CalibrationBar.pas` + `hvrun` 四机池验收 + 异族 H5 盲审）。
+- **首版红线**：仅开放 `grlRead/grlWrite` 非 `glkWebDom` 校准覆盖；`grlCommit/grlDestructive` 与 `glkWebDom` 零偏移零尺寸放宽；废弃全屏 `Alpha=1` 浮层，改 Spy++ 激活式拖拽准星 + `Ctrl+Shift+F8` 悬停热键。

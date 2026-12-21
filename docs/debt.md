@@ -357,3 +357,10 @@
 > - **`DEBT-20261108-S20-009`、`DEBT-20261109-S23-A2-001`、`DEBT-20261113-MC3-R1-2`**：`CLOSED` — `09_工程脚本/build-gate/check_build.js`（`L258, L273, L318-339, L881`）已落地 `placeholderBlocked = resPlaceholder > 0` 同步阻断基线写入与编译门禁通过（`ec2608f6` / `b58bf532`）。
 > - **`DEBT-20261113-MC3-D-08`**：`CLOSED` — `Features/DeepBase.Commerce.Adapter.Supabase.pas`（`L102-103, L755-780`）`ConsumeEntitlement` 已落地前置校验、原子扣减与回读一致性防护（`67b0b682` / `f6669c65`）。
 > - 同批关闭：`DEBT-20261205-015-01`、`DEBT-20261205-015-02`（见上文）。
+
+## DEBT-20261221-ENVHASH-TITLE-CHURN `TGuiEnvFingerprint.ComputeHash` 纳入动态窗口标题致误报 `gvContextChangedAfterConfirm`
+
+- **定级与状态**：P2 / OPEN（`L1-WP7` 两轮评审 `O-P2-3` 范围外登记，本单不顺手改动既有 `ComputeHash` 契约）。
+- **对象**：`Features/DeepBase.Desktop.Actor.Types.pas:432-435`（`TGuiEnvFingerprint.ComputeHash`）与 `Features/DeepBase.Desktop.Actor.Engine.pas:745,957`。
+- **现象**：`ComputeHash` 哈希包含动态窗口 `Title` 与 `ForegroundHwnd`，目标软件未读徽标跳动（如 `微信(2)` → `微信(3)`）会在人工确认后误触发 `gvContextChangedAfterConfirm`。
+- **建议**：另开独立兼容 WP 评估将静态身份摘要与易变标题展示字段分离（确保不影响既有签名与 `CommitGrant` 语义）。
