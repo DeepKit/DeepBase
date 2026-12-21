@@ -29,6 +29,8 @@ type
     FOriginalData: TDictionary<Cardinal, TBytes>;
     FOriginalFormats: TArray<Cardinal>;
     FSaved: Boolean;
+    FModified: Boolean;
+    FRestored: Boolean;
     FRefCount: Integer;
     constructor CreateInternal(AAutoSave: Boolean);
     function TryOpenClipboard: Boolean;
@@ -61,6 +63,9 @@ constructor TClipboardGuard.CreateInternal(AAutoSave: Boolean);
 begin
   inherited Create;
   FOriginalData := TDictionary<Cardinal, TBytes>.Create;
+  FSaved := False;
+  FModified := False;
+  FRestored := False;
   if AAutoSave then
     Save;
 end;
@@ -77,7 +82,8 @@ end;
 
 destructor TClipboardGuard.Destroy;
 begin
-  if FSaved then
+  // Only restore when content was actually modified and not already restored.
+  if FSaved and FModified and (not FRestored) then
   begin
     var Restored := False;
     for var I := 1 to 5 do
@@ -86,7 +92,11 @@ begin
       begin
         try
           if PreCheckMemory then
-            RestoreInternal
+          begin
+            RestoreInternal;
+            FRestored := True;
+            FModified := False;
+          end
           else
             Logger.Error('ClipboardGuard: insufficient memory for full restore', 'Clipboard');
           Restored := True;
@@ -141,6 +151,8 @@ end;
 
 procedure TClipboardGuard.Save;
 begin
+  FModified := False;
+  FRestored := False;
   if not TryOpenClipboard then
   begin
     FSaved := False;
@@ -193,6 +205,8 @@ begin
       raise EClipboardError.Create('Cannot open clipboard for SetContent');
   end;
   try
+    FModified := True;
+    FRestored := False;
     EmptyClipboard;
     var CharSize := (Length(Text) + 1) * SizeOf(Char);
     var hMem := GlobalAlloc(GMEM_MOVEABLE, CharSize);
@@ -221,6 +235,8 @@ begin
   if not TryOpenClipboard then
     raise EClipboardError.Create('Cannot open clipboard for SetContentBytes');
   try
+    FModified := True;
+    FRestored := False;
     EmptyClipboard;
     var DataLen := Length(Data);
     var hMem := GlobalAlloc(GMEM_MOVEABLE, DataLen);
@@ -279,7 +295,7 @@ end;
 
 procedure TClipboardGuard.Restore;
 begin
-  if not FSaved then Exit;
+  if (not FSaved) or (not FModified) or FRestored then Exit;
   if not TryOpenClipboard then
   begin
     Sleep(50);
@@ -288,6 +304,8 @@ begin
   end;
   try
     RestoreInternal;
+    FRestored := True;
+    FModified := False;
   finally
     CloseClipboard;
   end;

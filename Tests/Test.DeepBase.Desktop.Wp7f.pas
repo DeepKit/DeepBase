@@ -50,6 +50,7 @@ uses
   DeepBase.Crypto.JCS,
   DeepBase.Manifest.Verifier,
   DeepBase.ClipboardGuard,
+  DeepBase.Platform.Win32.Ime,
   DeepBase.Platform.Win32.Focus,
   DeepBase.Platform.Win32.Input,
   DeepBase.Platform.Win32.WindowFinder,
@@ -96,6 +97,16 @@ type
     State: TWin32FocusState;
     function ProbeWindow(ATargetHwnd: HWND): TWin32FocusState;
     function RequestForeground(ATargetHwnd: HWND; out AError: string): Boolean;
+  end;
+
+  TWp7fDropFocusImeGuard = class(TInterfacedObject, IWin32ImeGuard)
+  public
+    OnSuspend: TProc;
+    function ProbeSnapshot(ATargetHwnd: HWND): TWin32ImeSnapshot;
+    function IsComposing(ATargetHwnd: HWND): Boolean;
+    function TrySuspendForDirectInput(ATargetHwnd: HWND; AAbortIfComposing: Boolean;
+      out ASnapshot: TWin32ImeSnapshot; out AError: string): Boolean;
+    procedure Restore(const ASnapshot: TWin32ImeSnapshot);
   end;
 
   TWp7fValidClipboardGuard = class(TInterfacedObject, IClipboardGuard)
@@ -199,6 +210,34 @@ function TWp7fFakeFocusBackend.RequestForeground(ATargetHwnd: HWND;
 begin
   AError := '';
   Result := True;
+end;
+
+function TWp7fDropFocusImeGuard.ProbeSnapshot(ATargetHwnd: HWND): TWin32ImeSnapshot;
+begin
+  Result := Default(TWin32ImeSnapshot);
+  Result.TargetHwnd := ATargetHwnd;
+end;
+
+function TWp7fDropFocusImeGuard.IsComposing(ATargetHwnd: HWND): Boolean;
+begin
+  Result := False;
+end;
+
+function TWp7fDropFocusImeGuard.TrySuspendForDirectInput(ATargetHwnd: HWND;
+  AAbortIfComposing: Boolean; out ASnapshot: TWin32ImeSnapshot;
+  out AError: string): Boolean;
+begin
+  AError := '';
+  ASnapshot := Default(TWin32ImeSnapshot);
+  ASnapshot.TargetHwnd := ATargetHwnd;
+  ASnapshot.Captured := True;
+  if Assigned(OnSuspend) then
+    OnSuspend();
+  Result := True;
+end;
+
+procedure TWp7fDropFocusImeGuard.Restore(const ASnapshot: TWin32ImeSnapshot);
+begin
 end;
 
 procedure TWp7fValidClipboardGuard.Save;
@@ -1718,6 +1757,46 @@ begin
       Assert.AreEqual(0, LSink.TotalDispatchCount);
       var LClipSeqOk: Integer := Ord(LClipSeqBefore = LClipSeqAfter);
 
+      // R5-01: Default TClipboardGuard created, then focus lost during IME suspend before SetContent -> seq unchanged
+      var LPrepSinkIntf: IWin32InputSink := TWp7fFakeInputSink.Create;
+      var LPrepSink := LPrepSinkIntf as TWp7fFakeInputSink;
+      LPrepSink.Bounds := Rect(0, 0, 3840, 2160);
+      var LPrepFocusBackIntf: IWin32FocusBackend := TWp7fFakeFocusBackend.Create;
+      var LPrepFocusBack := LPrepFocusBackIntf as TWp7fFakeFocusBackend;
+      LPrepFocusBack.State.IsValidWindow := True;
+      LPrepFocusBack.State.IsForegroundOrChild := True;
+      var LPrepFocus := TWin32FocusGuard.Create(LPrepFocusBackIntf);
+      var LPrepImeIntf: IWin32ImeGuard := TWp7fDropFocusImeGuard.Create;
+      var LPrepIme := LPrepImeIntf as TWp7fDropFocusImeGuard;
+      LPrepIme.OnSuspend := procedure begin LPrepFocusBack.State.IsForegroundOrChild := False; end;
+      var LPrepDriver := TWin32InputDriver.Create(LPrepSinkIntf, LPrepFocus, LPrepImeIntf, nil);
+      try
+        LPrepDriver.BindTargetWindow(LTarget.Handle);
+        LPrepDriver.SetKeyFocusProbe(
+          function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+          begin
+            AFocusHwnd := ATargetHwnd;
+            Result := True;
+          end);
+        var LPrepSeqBefore: DWORD := GetClipboardSequenceNumber;
+        Assert.AreEqual(Ord(wioAborted), Ord(LPrepDriver.PasteWithGuard('prep-abort', nil, 0)));
+        var LPrepSeqAfter: DWORD := GetClipboardSequenceNumber;
+        Assert.AreEqual(LPrepSeqBefore, LPrepSeqAfter, 'default TClipboardGuard must not modify clipboard on prep abort');
+        Assert.AreEqual(0, LPrepSink.TotalDispatchCount);
+      finally
+        LPrepDriver.Free;
+        LPrepFocus.Free;
+      end;
+
+      // R5-01b: Explicit Restore followed by Destroy must not call EmptyClipboard again
+      var LRealGuard := TClipboardGuard.Create;
+      Assert.IsTrue(LRealGuard.IsSaved);
+      LRealGuard.SetContent('r5-01-x');
+      LRealGuard.Restore;
+      var LSeqAfterRestore: DWORD := GetClipboardSequenceNumber;
+      LRealGuard.Free;
+      Assert.AreEqual(LSeqAfterRestore, GetClipboardSequenceNumber, 'Destroy after Restore must not alter clipboard');
+
       // P1-8: CalibrationBar honors OnOperationBegin=False and aborts TriggerHoverProbe
       LBar.SetBounds(120, 440, 420, 48);
       Assert.IsTrue(LBar.StartSession, 'StartSession');
@@ -1829,7 +1908,29 @@ begin
         LOwnerLease := nil;
       end;
 
-      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok',
+      // R5-04: Pre-bind owner transition 0 -> non-0 on real Win32 candidate must be rejected with OWNER_MISMATCH
+      SetWindowPos(LTarget.Handle, HWND_TOPMOST, LTarget.Left, LTarget.Top, LTarget.Width, LTarget.Height, SWP_SHOWWINDOW);
+      Application.ProcessMessages;
+      var LPreOwnerId: TWindowTripleIdentity := Default(TWindowTripleIdentity);
+      var LPreOwnerV: TWindowBindVerdict := wbvNotFound;
+      var LPreOwnerLease: IBoundWindowLease := nil;
+      var LPreOwnerErr: string := '';
+      var LTargetCenter := Point(LTarget.Left + LTarget.Width div 2, LTarget.Top + LTarget.Height div 2);
+      Assert.IsTrue(ResolveWindowAtPoint(LTargetCenter, False, 1, LPreOwnerId, LPreOwnerV), 'ResolveWindowAtPoint target');
+      Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LPreOwnerId.FrameRoot.Hwnd));
+      Assert.IsTrue(LPreOwnerId.HasOwnerSnapshot, 'HasOwnerSnapshot must be captured');
+      Assert.AreEqual(UInt64(0), UInt64(LPreOwnerId.FrameRootOwnerHwnd));
+      try
+        SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, LONG_PTR(LUnfocused.Handle));
+        Assert.AreEqual(Ord(wbvInvalidWindow), Ord(BindWindowLease(LPreOwnerId, LPreOwnerLease, LPreOwnerErr)));
+        Assert.AreEqual('OWNER_MISMATCH', LPreOwnerErr);
+        Assert.IsNull(LPreOwnerLease);
+      finally
+        SetWindowLongPtr(LTarget.Handle, GWL_HWNDPARENT, 0);
+        SetWindowPos(LTarget.Handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE);
+      end;
+
+      WriteRawStdOut(Format('[WP7F-VM-SUMMARY] s=%d occ_ms_n%d=%.2f/%.2f/%.2f cloak=0x%x/0x%x/%d clip_seq_ok=%d r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok',
         [CurrentProcessSessionId, CN, PercentileMs(LSamplesOcc, 0.50),
          PercentileMs(LSamplesOcc, 0.95), PercentileMs(LSamplesOcc, 0.99),
          Cardinal(LSetHr), Cardinal(LGetHr), LCloaked, LClipSeqOk]));

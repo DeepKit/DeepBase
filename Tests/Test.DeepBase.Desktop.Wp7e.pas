@@ -605,25 +605,41 @@ begin
       Assert.IsFalse(IsWindowVisible(LBar.Handle));
       Assert.IsTrue(LBar.StartSession);
 
-      // R4-05: Controller rejecting OnWindowBound must leave UI identity unchanged
-      var LTargetCenter := Point(LTarget.Left + LTarget.Width div 2,
-        LTarget.Top + LTarget.Height div 2);
-      LCtrl.DenyWindowBound := True;
-      Assert.AreEqual(Ord(wbvNeedsRebind),
-        Ord(LBar.CompleteDragAtPoint(LTargetCenter, Point(999, 999), False, 1)));
-      Assert.IsFalse(LBar.HasBoundIdentity, 'rejected bind must not commit identity');
-      Assert.IsFalse(LBar.StatusText.Contains('已绑定'), 'rejected bind must not claim bound');
-      LCtrl.DenyWindowBound := False;
-      Assert.AreEqual(Ord(wbvOk),
-        Ord(LBar.CompleteDragAtPoint(LTargetCenter, Point(999, 999), False, 1)));
-      Assert.IsTrue(LBar.HasBoundIdentity);
-      Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LBar.BoundIdentity.FrameRoot.Hwnd));
-      LCtrl.DenyWindowBound := True;
-      Assert.AreEqual(Ord(wbvNeedsRebind),
-        Ord(LBar.CompleteDragAtPoint(LTargetCenter, Point(999, 999), False, 1)));
-      Assert.IsTrue(LBar.HasBoundIdentity);
-      Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LBar.BoundIdentity.FrameRoot.Hwnd),
-        'second rejected bind must preserve prior accepted identity');
+      // R4-05: Controller rejecting OnWindowBound must leave UI identity unchanged (including distinct second target)
+      var LOtherTarget := TForm.CreateNew(nil, 0);
+      try
+        LOtherTarget.Position := poDesigned;
+        LOtherTarget.SetBounds(620, 100, 260, 200);
+        LOtherTarget.Show;
+        SetWindowPos(LOtherTarget.Handle, HWND_TOP, 620, 100, 260, 200, SWP_SHOWWINDOW or SWP_NOACTIVATE);
+        SetWindowPos(LTarget.Handle, HWND_TOP, 100, 100, 480, 320, SWP_SHOWWINDOW);
+        Application.ProcessMessages;
+        var LTargetRect, LOtherRect: TRect;
+        Assert.IsTrue(GetWindowRect(LTarget.Handle, LTargetRect));
+        Assert.IsTrue(GetWindowRect(LOtherTarget.Handle, LOtherRect));
+        var LTargetCenter := CenterPoint(LTargetRect);
+        var LOtherCenter := CenterPoint(LOtherRect);
+        Assert.IsFalse(PtInRect(LOtherRect, LTargetCenter), 'targets must not overlap at LTargetCenter');
+        Assert.IsFalse(PtInRect(LTargetRect, LOtherCenter), 'targets must not overlap at LOtherCenter');
+        LCtrl.DenyWindowBound := True;
+        Assert.AreEqual(Ord(wbvNeedsRebind),
+          Ord(LBar.CompleteDragAtPoint(LTargetCenter, Point(999, 999), False, 1)));
+        Assert.IsFalse(LBar.HasBoundIdentity, 'rejected bind must not commit identity');
+        Assert.IsFalse(LBar.StatusText.Contains('已绑定'), 'rejected bind must not claim bound');
+        LCtrl.DenyWindowBound := False;
+        Assert.AreEqual(Ord(wbvOk),
+          Ord(LBar.CompleteDragAtPoint(LTargetCenter, Point(999, 999), False, 1)));
+        Assert.IsTrue(LBar.HasBoundIdentity);
+        Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LBar.BoundIdentity.FrameRoot.Hwnd));
+        LCtrl.DenyWindowBound := True;
+        Assert.AreEqual(Ord(wbvNeedsRebind),
+          Ord(LBar.CompleteDragAtPoint(LOtherCenter, Point(999, 999), False, 1)));
+        Assert.IsTrue(LBar.HasBoundIdentity);
+        Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LBar.BoundIdentity.FrameRoot.Hwnd),
+          'second rejected bind on distinct target must preserve prior accepted identity');
+      finally
+        LOtherTarget.Free;
+      end;
       Writeln('[WP7E-VM-R4] r4_04=ok r4_05=ok');
       Flush(Output);
       LBar.StopSession;

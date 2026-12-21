@@ -110,6 +110,8 @@ private
     const ABundle: TGuiProfileBundle; const AEnvHash: string;
     const ASnap: TEffectiveActionSnapshot;
     ANowUtc: TDateTime; out AMessage: string): Boolean;
+  function VerifyFrozenLeaseActive(const AFrozenLease: IBoundWindowLease;
+    out AVerdict: TGuiGateVerdict; out AErr: string): Boolean;
   function VerifyPostConfirmAndRelocate(const ABundle: TGuiProfileBundle;
     const AControl: TGuiControlSpec; const AEnvHash: string;
     const AOrigEnv: TGuiEnvFingerprint; const AFrozenLease: IBoundWindowLease;
@@ -622,6 +624,30 @@ begin
     (A.GetProcessLocalEpoch = B.GetProcessLocalEpoch);
 end;
 
+function TGuiActionEngine.VerifyFrozenLeaseActive(
+  const AFrozenLease: IBoundWindowLease; out AVerdict: TGuiGateVerdict;
+  out AErr: string): Boolean;
+var
+  LBindV: TWindowBindVerdict;
+  LBindErr: string;
+begin
+  AVerdict := gvOk;
+  AErr := '';
+  if not SameBoundLease(AFrozenLease, FBoundLease) then
+  begin
+    AVerdict := gvContextChangedAfterConfirm;
+    AErr := 'bound window lease replaced';
+    Exit(False);
+  end;
+  if (AFrozenLease <> nil) and (not AFrozenLease.Verify(LBindV, LBindErr)) then
+  begin
+    AVerdict := gvWindowOccluded;
+    AErr := 'bound window lease invalid: ' + LBindErr;
+    Exit(False);
+  end;
+  Result := True;
+end;
+
 function TGuiActionEngine.VerifyPostConfirmAndRelocate(
   const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
   const AEnvHash: string; const AOrigEnv: TGuiEnvFingerprint;
@@ -710,31 +736,29 @@ var
   LFrameRoot: HWND;
   LAbortCheck: TFunc<Boolean>;
   LBindable: IDesktopInputTargetBindable;
-  LBindV: TWindowBindVerdict;
-  LBindErr: string;
+  LCheckVerdict: TGuiGateVerdict;
 begin
   ADispatchState := gdsNotDispatched;
   ADispatchErr := '';
-  if not SameBoundLease(AFrozenLease, FBoundLease) then
-  begin
-    ADispatchErr := 'bound window lease replaced before dispatch';
-    Exit(gvContextChangedAfterConfirm);
-  end;
-  if (AFrozenLease <> nil) and (not AFrozenLease.Verify(LBindV, LBindErr)) then
-  begin
-    ADispatchErr := 'bound window lease invalid before dispatch: ' + LBindErr;
-    Exit(gvWindowOccluded);
-  end;
+  if not VerifyFrozenLeaseActive(AFrozenLease, LCheckVerdict, ADispatchErr) then
+    Exit(LCheckVerdict);
   LFrameRoot := ResolveEffectiveFrameRoot(AEnv);
   if (FDevice <> nil) and Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
-  try
-    LBindable.BindTargetWindow(LFrameRoot);
-  except
-    on E: Exception do
+  begin
+    try
+      LBindable.BindTargetWindow(LFrameRoot);
+    except
+      on E: Exception do
+      begin
+        ADispatchState := gdsNotDispatched;
+        ADispatchErr := 'bind target exception: ' + E.Message;
+        Exit(gvInputDispatchFailed);
+      end;
+    end;
+    if not VerifyFrozenLeaseActive(AFrozenLease, LCheckVerdict, ADispatchErr) then
     begin
       ADispatchState := gdsNotDispatched;
-      ADispatchErr := 'bind target exception: ' + E.Message;
-      Exit(gvInputDispatchFailed);
+      Exit(LCheckVerdict);
     end;
   end;
   if (AControl.LocatorKind = glkWebDom) and
@@ -768,13 +792,12 @@ begin
   LAbortCheck :=
     function: Boolean
     var
-      LBindVerdict: TWindowBindVerdict;
+      LAbortV: TGuiGateVerdict;
       LCheckErr: string;
       LScan: TWindowOcclusionScanResult;
     begin
       Result := False;
-      if (not SameBoundLease(AFrozenLease, FBoundLease)) or
-         ((AFrozenLease <> nil) and (not AFrozenLease.Verify(LBindVerdict, LCheckErr))) then
+      if not VerifyFrozenLeaseActive(AFrozenLease, LAbortV, LCheckErr) then
         Exit(True);
       { D4：注入 FOcclusionProvider 时中止探测与派发前遮挡判定同源，禁止 FLiveWindowGate 关闭时旁路 provider 遮挡面（A1 §1 D4）。 }
       if Assigned(FOcclusionProvider) then
@@ -787,6 +810,9 @@ begin
           Exit(True);
         Result := LScan.Outcome <> osoClearAboveTarget;
       end;
+      // Re-check frozen lease after re-entrant occlusion callbacks before permitting LEFTDOWN.
+      if (not Result) and (not VerifyFrozenLeaseActive(AFrozenLease, LAbortV, LCheckErr)) then
+        Exit(True);
     end;
   try
     if Supports(FDevice, IDesktopInputDeviceEx, LDevEx) then
@@ -1132,8 +1158,7 @@ var
   LBindable: IDesktopInputTargetBindable;
   LTextTarget: HWND;
   LBoundLease: IBoundWindowLease;
-  LDispatchErr, LTextErr, LBindErr: string;
-  LBindV: TWindowBindVerdict;
+  LDispatchErr, LTextErr: string;
 begin
   // Freeze caller-supplied request snapshot and bound lease so callbacks cannot mutate them mid-flight.
   LReq := ARequest;
@@ -1234,28 +1259,27 @@ begin
     begin
       LTextErr := '';
       LTextTarget := ResolveEffectiveFrameRoot(LEnv);
-      if not SameBoundLease(LBoundLease, FBoundLease) then
-      begin
-        LVerdict := gvContextChangedAfterConfirm;
-        LTextErr := 'bound window lease replaced before text input';
-      end
-      else if (LBoundLease <> nil) and (not LBoundLease.Verify(LBindV, LBindErr)) then
-      begin
-        LVerdict := gvWindowOccluded;
-        LTextErr := 'bound window lease invalid before text input: ' + LBindErr;
-      end
-      else if FDevice = nil then
-        LVerdict := gvInputDispatchFailed
-      else if Supports(FDevice, IDesktopInputTargetBindable, LBindable) and (LTextTarget = 0) then
-        LVerdict := gvWindowNotFound
-      else
+      // Guard the entire post-click text preparation, lease checks, bind, and send so commit locks never leak.
       try
-        if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
-          LBindable.BindTargetWindow(LTextTarget);
-        if LReq.UseClipboardPaste then
-          LVerdict := FDevice.PasteWithGuard(LReq.Text, nil)
+        if not VerifyFrozenLeaseActive(LBoundLease, LVerdict, LTextErr) then
+        begin
+        end
+        else if FDevice = nil then
+          LVerdict := gvInputDispatchFailed
+        else if Supports(FDevice, IDesktopInputTargetBindable, LBindable) and (LTextTarget = 0) then
+          LVerdict := gvWindowNotFound
         else
-          LVerdict := FDevice.SendUnicodeText(LReq.Text);
+        begin
+          if Supports(FDevice, IDesktopInputTargetBindable, LBindable) then
+            LBindable.BindTargetWindow(LTextTarget);
+          if VerifyFrozenLeaseActive(LBoundLease, LVerdict, LTextErr) then
+          begin
+            if LReq.UseClipboardPaste then
+              LVerdict := FDevice.PasteWithGuard(LReq.Text, nil)
+            else
+              LVerdict := FDevice.SendUnicodeText(LReq.Text);
+          end;
+        end;
       except
         on E: Exception do
         begin

@@ -39,7 +39,7 @@ type
   TDisplayConfigTargetDeviceName = record Header: TDisplayConfigDeviceInfoHeader; Flags, OutputTechnology: UINT; EdidManufactureId, EdidProductCodeId: WORD; ConnectorInstance: UINT; MonitorFriendlyDeviceName: array[0..63] of WideChar; MonitorDevicePath: array[0..127] of WideChar; end;
 
   TWindowRoleIdentity = record Hwnd: HWND; Pid, Tid: Cardinal; RealClass: string; end;
-  TWindowTripleIdentity = record FrameRoot, Geometry, Content: TWindowRoleIdentity; FrameRootOwnerHwnd: HWND; ProcessExeName, Title: string; IsUwpSuspended: Boolean; end;
+  TWindowTripleIdentity = record FrameRoot, Geometry, Content: TWindowRoleIdentity; FrameRootOwnerHwnd: HWND; HasOwnerSnapshot: Boolean; ProcessExeName, Title: string; IsUwpSuspended: Boolean; end;
   TWindowSearchSpec = record ProcessExeName, WindowClass, TitleContains: string; ClassMatchMode: TWindowClassMatchMode; ExcludePid: Cardinal; end;
   TScreenTargetDescriptor = record EdidManufactureId, EdidProductCodeId: Word; FriendlyName, MonitorDevicePath: string; EdidValid: Boolean; end;
   TScreenMonitorTopology = record MonitorHandle: HMONITOR; MonitorDeviceName: string; BoundsPx, WorkAreaPx: TRect; MonitorDpiPct: Integer; Targets: TArray<TScreenTargetDescriptor>; end;
@@ -318,7 +318,7 @@ begin
     LCore.Found := 0; EnumChildWindows(AFrameRoot, @CoreChildProc, LPARAM(@LCore));
     if (LCore.Found = 0) or IsWindowCloaked(LCore.Found) then Result.IsUwpSuspended := True else Result.Content := ReadRole(LCore.Found);
   end;
-  Result.FrameRootOwnerHwnd := GetWindow(AFrameRoot, GW_OWNER);
+  Result.FrameRootOwnerHwnd := GetWindow(AFrameRoot, GW_OWNER); Result.HasOwnerSnapshot := True;
   Result.ProcessExeName := ReadProcessExe(Result.Content.Pid); Result.Title := ReadWindowTitle(AFrameRoot);
 end;
 
@@ -415,10 +415,10 @@ begin
     or ((AIdentity.Geometry.Hwnd <> AIdentity.FrameRoot.Hwnd) and (not IsChild(AIdentity.FrameRoot.Hwnd, AIdentity.Geometry.Hwnd)))
     or ((AIdentity.Content.Hwnd <> AIdentity.FrameRoot.Hwnd) and (not IsChild(AIdentity.FrameRoot.Hwnd, AIdentity.Content.Hwnd))) then begin AErr := 'INVALID_WINDOW_TRIPLE'; Exit(wbvInvalidWindow); end;
   LOwner := GetWindow(AIdentity.FrameRoot.Hwnd, GW_OWNER);
-  if (AIdentity.FrameRootOwnerHwnd <> 0) and (AIdentity.FrameRootOwnerHwnd <> LOwner) then begin AErr := 'OWNER_MISMATCH'; Exit(wbvInvalidWindow); end;
+  if (AIdentity.HasOwnerSnapshot or (AIdentity.FrameRootOwnerHwnd <> 0)) and (AIdentity.FrameRootOwnerHwnd <> LOwner) then begin AErr := 'OWNER_MISMATCH'; Exit(wbvInvalidWindow); end;
   LProc := OpenProcess(SYNCHRONIZE or PROCESS_QUERY_LIMITED_INFORMATION_WF, False, AIdentity.Content.Pid);
   if LProc = 0 then begin AErr := 'OPEN_PROCESS_DENIED'; Exit(wbvProtectedOrAccessDenied); end;
-  LBoundId := AIdentity; LBoundId.FrameRootOwnerHwnd := LOwner;
+  LBoundId := AIdentity; LBoundId.FrameRootOwnerHwnd := LOwner; LBoundId.HasOwnerSnapshot := True;
   ALease := TBoundWindowLease.Create(LBoundId, LProc); Result := wbvOk;
 end;
 

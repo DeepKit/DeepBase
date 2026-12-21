@@ -167,20 +167,34 @@ begin
   Assert.AreEqual(680, LCtrl.GuardRois[1].RectRel.X, 'source guard must not be mutated');
   Assert.AreEqual(690, LCtrl.GuardRois[1].ExcludeRects[0].X, 'source exclude must not be mutated');
 
-  // R4-07: Shrunk client with AllowSizeOrDpiRelax=True must reject out-of-bounds window_fixed guard ROI and exclude rect
-  LLease.OffsetDx := 0; LLease.OffsetDy := 0;
-  LCtrl.ExpectedRectRel := MakeRectRel(10, 10, 40, 20);
-  LCtrl.GuardRois[0].RectRel := MakeRectRel(420, 10, 50, 20);
+  // R5-06 / R4-07: Isolate single window_fixed guard with top-left anchor (OffX=0, OffY=0) on shrunk 400x300 client
+  var LFixedCtrl: TGuiControlSpec := Default(TGuiControlSpec);
+  LFixedCtrl.ControlKey := 'wf_only';
+  LFixedCtrl.RiskLevel := grlWrite;
+  LFixedCtrl.LocatorKind := glkVisualMap;
+  LFixedCtrl.ExpectedRectRel := MakeRectRel(10, 10, 40, 20);
+  SetLength(LFixedCtrl.GuardRois, 1);
+  LFixedCtrl.GuardRois[0].Name := 'fixed_only';
+  LFixedCtrl.GuardRois[0].AnchorMode := 'window_fixed';
+  LFixedCtrl.GuardRois[0].RectRel := MakeRectRel(10, 10, 50, 20);
+  SetLength(LFixedCtrl.GuardRois[0].ExcludeRects, 1);
+  LFixedCtrl.GuardRois[0].ExcludeRects[0] := MakeRectRel(15, 12, 10, 8);
+  var LFixedLease: TGuiCalibrationLease := Default(TGuiCalibrationLease);
+  LFixedLease.AnchorCorner := acTopLeft;
+  LFixedLease.BaseClientW := 800; LFixedLease.BaseClientH := 600;
+  LFixedLease.OffsetDx := 0; LFixedLease.OffsetDy := 0;
+  LFixedLease.State := 'active'; LFixedLease.AllowSizeOrDpiRelax := True;
+  Assert.AreEqual(gvOk,
+    ApplyCalibrationPrior(LProfile, LFixedCtrl, LFixedLease, 400, 300, LEff, LOffX, LOffY, LReason), LReason);
+  LFixedCtrl.GuardRois[0].RectRel := MakeRectRel(420, 10, 50, 20);
   Assert.AreEqual(gvCalibrationRejected,
-    ApplyCalibrationPrior(LProfile, LCtrl, LLease, 400, 300, LEff, LOffX, LOffY, LReason));
-  LCtrl.GuardRois[0].RectRel := MakeRectRel(10, 10, 50, 20);
-  SetLength(LCtrl.GuardRois[0].ExcludeRects, 1);
-  LCtrl.GuardRois[0].ExcludeRects[0] := MakeRectRel(410, 10, 20, 20);
+    ApplyCalibrationPrior(LProfile, LFixedCtrl, LFixedLease, 400, 300, LEff, LOffX, LOffY, LReason));
+  Assert.AreEqual('guard roi out of bounds', LReason);
+  LFixedCtrl.GuardRois[0].RectRel := MakeRectRel(10, 10, 50, 20);
+  LFixedCtrl.GuardRois[0].ExcludeRects[0] := MakeRectRel(410, 10, 20, 20);
   Assert.AreEqual(gvCalibrationRejected,
-    ApplyCalibrationPrior(LProfile, LCtrl, LLease, 400, 300, LEff, LOffX, LOffY, LReason));
-  SetLength(LCtrl.GuardRois[0].ExcludeRects, 0);
-  LCtrl.ExpectedRectRel := MakeRectRel(700, 100, 80, 40);
-  LCtrl.GuardRois[0].RectRel := MakeRectRel(10, 10, 50, 20);
+    ApplyCalibrationPrior(LProfile, LFixedCtrl, LFixedLease, 400, 300, LEff, LOffX, LOffY, LReason));
+  Assert.AreEqual('guard exclude out of bounds', LReason);
 
   // High-risk & web_dom & legacy rejected + zero size/DPI exemption
   Assert.IsTrue(IsSizeOrDpiLeaseExemptionAllowed(LProfile, LCtrl, LLease, True));

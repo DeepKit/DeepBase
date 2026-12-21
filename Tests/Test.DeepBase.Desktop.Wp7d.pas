@@ -122,6 +122,7 @@ type
     FEpoch: Int64;
   public
     Valid: Boolean;
+    RaiseNextVerify: Boolean;
     constructor Create(AGuid: string; AEpoch: Int64);
     function GetIdentity: TWindowTripleIdentity;
     function GetBindingInstanceGuid: string;
@@ -130,12 +131,18 @@ type
     function Verify(out AVerdict: TWindowBindVerdict; out AErr: string): Boolean;
   end;
 
-  TWp7dThrowingDevice = class(TInterfacedObject, IDesktopInputDevice)
+  TWp7dThrowingDevice = class(TInterfacedObject, IDesktopInputDevice, IDesktopInputTargetBindable)
   public
     RaiseOnClick: Boolean;
     RaiseOnText: Boolean;
     ClickCalls: Integer;
+    TextCalls: Integer;
+    BindCalls: Integer;
+    LastTargetHwnd: HWND;
     OnBeforeAbortCheck: TProc;
+    OnAfterClick: TProc;
+    OnBindTarget: TProc<Integer, HWND>;
+    procedure BindTargetWindow(ATargetHwnd: HWND);
     function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
       const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
     function HoverMove(const AScreenPt: TPoint): TGuiGateVerdict;
@@ -147,6 +154,8 @@ type
 
   TWp7dThrowingWebDomExecutor = class(TInterfacedObject, IWebDomExecutor)
   public
+    RaiseOnDispatch: Boolean;
+    DispatchCalls: Integer;
     function ExecuteScript(const AScript: string;
       const AArgs: TArray<TValue>): TValue;
     function ExecuteDispatch(const APayloadJson: string): Boolean;
@@ -309,6 +318,11 @@ end;
 
 function TWp7dFakeBoundLease.Verify(out AVerdict: TWindowBindVerdict; out AErr: string): Boolean;
 begin
+  if RaiseNextVerify then
+  begin
+    RaiseNextVerify := False;
+    raise Exception.Create('r5-03-verify-boom');
+  end;
   if Valid then
   begin
     AVerdict := wbvOk;
@@ -323,6 +337,14 @@ begin
   end;
 end;
 
+procedure TWp7dThrowingDevice.BindTargetWindow(ATargetHwnd: HWND);
+begin
+  Inc(BindCalls);
+  LastTargetHwnd := ATargetHwnd;
+  if Assigned(OnBindTarget) then
+    OnBindTarget(BindCalls, ATargetHwnd);
+end;
+
 function TWp7dThrowingDevice.MoveAndLeftClick(const AScreenPt: TPoint;
   AHoverSettleMs: Cardinal; const AAbortCheck: TFunc<Boolean>): TGuiGateVerdict;
 begin
@@ -335,6 +357,8 @@ begin
   else
   begin
     Inc(ClickCalls);
+    if Assigned(OnAfterClick) then
+      OnAfterClick();
     Result := gvOk;
   end;
 end;
@@ -346,6 +370,7 @@ end;
 
 function TWp7dThrowingDevice.SendUnicodeText(const AText: string): TGuiGateVerdict;
 begin
+  Inc(TextCalls);
   if RaiseOnText then
     raise Exception.Create('r4-03-text-boom');
   Result := gvOk;
@@ -354,6 +379,7 @@ end;
 function TWp7dThrowingDevice.PasteWithGuard(const AText: string;
   const AGuard: IClipboardGuard; ARestoreDelayMs: Cardinal): TGuiGateVerdict;
 begin
+  Inc(TextCalls);
   if RaiseOnText then
     raise Exception.Create('r4-03-paste-boom');
   Result := gvOk;
@@ -374,7 +400,10 @@ end;
 function TWp7dThrowingWebDomExecutor.ExecuteDispatch(
   const APayloadJson: string): Boolean;
 begin
-  raise Exception.Create('r4-03-cdp-boom');
+  Inc(DispatchCalls);
+  if RaiseOnDispatch then
+    raise Exception.Create('r4-03-cdp-boom');
+  Result := True;
 end;
 
 function TWp7dFakeFocusBackend.RequestForeground(ATargetHwnd: HWND;
@@ -1318,18 +1347,22 @@ var
   LHashBefore: string;
   LReqTxt: TGuiActionRequest;
 begin
-  // R4-01: Focus/target drift during IME suspend, clipboard factory, or SetContent must dispatch zero keys
-  LSink := TWp7dFakeInputSink.Create;
+  // R4-01 + R5-05: Hold explicit interface strong references across the whole test block
+  var LSinkIntf: IWin32InputSink := TWp7dFakeInputSink.Create;
+  LSink := LSinkIntf as TWp7dFakeInputSink;
   LSink.Bounds := Rect(0, 0, 1920, 1080);
-  LFocusBack := TWp7dFakeFocusBackend.Create;
-  LFocus := TWin32FocusGuard.Create(LFocusBack);
-  LIme := TWp7dCallbackImeGuard.Create;
-  LClip := TWp7dCallbackClipboardGuard.Create;
-  LDriver := TWin32InputDriver.Create(LSink, LFocus, LIme,
+  var LFocusBackIntf: IWin32FocusBackend := TWp7dFakeFocusBackend.Create;
+  LFocusBack := LFocusBackIntf as TWp7dFakeFocusBackend;
+  LFocus := TWin32FocusGuard.Create(LFocusBackIntf);
+  var LImeIntf: IWin32ImeGuard := TWp7dCallbackImeGuard.Create;
+  LIme := LImeIntf as TWp7dCallbackImeGuard;
+  var LClipIntf: IClipboardGuard := TWp7dCallbackClipboardGuard.Create;
+  LClip := LClipIntf as TWp7dCallbackClipboardGuard;
+  LDriver := TWin32InputDriver.Create(LSinkIntf, LFocus, LImeIntf,
     function: IClipboardGuard
     begin
       LFocusBack.DropForeground := True;
-      Result := LClip;
+      Result := LClipIntf;
     end);
   try
     LDriver.BindTargetWindow(HWND(111));
@@ -1376,7 +1409,7 @@ begin
     LClip.SetCalls := 0;
     LClip.RestoreCalls := 0;
     LClip.OnSetContent := procedure begin LFocusBack.DropForeground := True; end;
-    Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('jkl', LClip, 0)));
+    Assert.AreEqual(Ord(wioAborted), Ord(LDriver.PasteWithGuard('jkl', LClipIntf, 0)));
     Assert.AreEqual(1, LClip.SetCalls);
     Assert.AreEqual(1, LClip.RestoreCalls, 'Paste must restore clipboard when focus drops in SetContent');
     Assert.AreEqual(0, LSink.DispatchCalls);
@@ -1498,8 +1531,12 @@ begin
       LEngine.Free;
     end;
 
-    // R4-03 + R4-02d: Throwing click, throwing text after click, throwing legacy CDP, throwing destructive, hover lease swap
+    // R4-03 + R4-02d + R5-02/03: Throwing click/text/CDP/destructive, re-entrant rebind, and verify exception
     LThrowDev := TWp7dThrowingDevice.Create;
+    var LCdpExec := TWp7dThrowingWebDomExecutor.Create;
+    LCdpExec.RaiseOnDispatch := True;
+    var LThrowLeaseObj := TWp7dFakeBoundLease.Create('guid-r5', 10);
+    var LThrowLease: IBoundWindowLease := LThrowLeaseObj;
     LLoc := TFakeLocator.Create(glkUia);
     LCdpLoc := TFakeLocator.Create(glkWebDom);
     LCdpLoc.Point := Point(140, 115);
@@ -1510,7 +1547,7 @@ begin
       LEngine.SetBoundWindowLease(LLease1);
       LEngine.RegisterLocator(glkUia, LLoc);
       LEngine.RegisterLocator(glkWebDom, LCdpLoc);
-      LEngine.SetWebDomExecutor(TWp7dThrowingWebDomExecutor.Create);
+      LEngine.SetWebDomExecutor(LCdpExec);
       LEngine.SetEnvProvider(
         function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
         begin
@@ -1590,6 +1627,73 @@ begin
       Assert.AreEqual(Ord(gvWindowOccluded), Ord(LRes.Verdict));
       Assert.AreEqual(0, LThrowDev.ClickCalls);
       Assert.AreEqual('aborted', LStore.GetCommitState('r4-02-hover'));
+
+      // (R5-02a) Re-entrant lease swap inside BindTargetWindow before CDP dispatch -> 0 CDP calls, aborted
+      LEngine.SetBoundWindowLease(LLease1);
+      LCdpExec.RaiseOnDispatch := False;
+      LCdpExec.DispatchCalls := 0;
+      LThrowDev.BindCalls := 0;
+      LThrowDev.OnBindTarget := procedure(ACall: Integer; AHwnd: HWND) begin LEngine.SetBoundWindowLease(LLease2); end;
+      LRes := LEngine.CommitClick(MakeActionReq('r5-02-cdp-bind', 'prof.r4', 'c-cdp'));
+      LThrowDev.OnBindTarget := nil;
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LCdpExec.DispatchCalls, 'CDP must not dispatch after re-entrant bind swap');
+      Assert.AreEqual('aborted', LStore.GetCommitState('r5-02-cdp-bind'));
+
+      // (R5-02b) Re-entrant lease swap inside FOcclusionProvider returning nil (inside LAbortCheck) -> 0 clicks, aborted
+      LEngine.SetBoundWindowLease(LLease1);
+      LThrowDev.ClickCalls := 0;
+      var LOccCalls: Integer := 0;
+      LEngine.SetOcclusionProvider(
+        function(const ABundle: TGuiProfileBundle; const AEnv: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
+        begin
+          Inc(LOccCalls);
+          if LOccCalls = 2 then
+            LEngine.SetBoundWindowLease(LLease2);
+          Result := nil;
+        end);
+      LRes := LEngine.CommitClick(MakeActionReq('r5-02-occ-swap', 'prof.r4', 'c-hc'));
+      LEngine.SetOcclusionProvider(nil);
+      Assert.AreEqual(Ord(gvWindowOccluded), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LThrowDev.ClickCalls, 'click must abort when FOcclusionProvider swaps lease');
+      Assert.AreEqual('aborted', LStore.GetCommitState('r5-02-occ-swap'));
+
+      // (R5-02c) Re-entrant lease swap inside post-click text BindTargetWindow -> 0 text calls, ClickDispatched=True, uncertain
+      LEngine.SetBoundWindowLease(LLease1);
+      LThrowDev.RaiseOnClick := False;
+      LThrowDev.RaiseOnText := False;
+      LThrowDev.BindCalls := 0;
+      LThrowDev.TextCalls := 0;
+      LThrowDev.OnBindTarget :=
+        procedure(ACall: Integer; AHwnd: HWND)
+        begin
+          if ACall = 2 then
+            LEngine.SetBoundWindowLease(LLease2);
+        end;
+      LReqTxt := MakeActionReq('r5-02-txt-bind', 'prof.r4', 'c-hc');
+      LReqTxt.Text := 'no-send';
+      LRes := LEngine.CommitClick(LReqTxt);
+      LThrowDev.OnBindTarget := nil;
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LThrowDev.TextCalls, 'text must not send after re-entrant bind swap');
+      Assert.IsTrue(LRes.ClickDispatched);
+      Assert.AreEqual('uncertain', LStore.GetCommitState('r5-02-txt-bind'));
+
+      // (R5-03) Exception inside post-click lease Verify -> ClickDispatched=True, gvCommitUncertain, uncertain lock (not in_flight)
+      LThrowLeaseObj.RaiseNextVerify := False;
+      LEngine.SetBoundWindowLease(LThrowLease);
+      LThrowDev.TextCalls := 0;
+      LThrowDev.OnAfterClick := procedure begin LThrowLeaseObj.RaiseNextVerify := True; end;
+      LReqTxt := MakeActionReq('r5-03-verify', 'prof.r4', 'c-hc');
+      LReqTxt.Text := 'no-send';
+      LRes := LEngine.CommitClick(LReqTxt);
+      LThrowDev.OnAfterClick := nil;
+      LThrowLeaseObj.RaiseNextVerify := False;
+      Assert.AreEqual(Ord(gvCommitUncertain), Ord(LRes.Verdict));
+      Assert.AreEqual(Ord(gdsDispatchUncertain), Ord(LRes.DispatchState));
+      Assert.IsTrue(LRes.ClickDispatched);
+      Assert.AreEqual(0, LThrowDev.TextCalls);
+      Assert.AreEqual('uncertain', LStore.GetCommitState('r5-03-verify'));
     finally
       LEngine.Free;
     end;
