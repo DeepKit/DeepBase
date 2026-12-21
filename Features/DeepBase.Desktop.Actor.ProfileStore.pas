@@ -957,6 +957,7 @@ begin
           Exit(Reject(gvSignatureInvalid, 'manifest files missing profile.json'));
         // SQL 列 vs profile.json 逐字段比对（D1 切片后仅比对缓存列，余字段由已验签字节承载）
         ABundle := BundleFromJsonObject(LProfile);
+        ABundle.ProfileSha256 := LowerCase(THashUtils.HashToHex(LProfileBytes));
         if (ABundle.ProfileKey <> LSql[0])
           or (ABundle.Generation <> StrToInt64Def(LSql[2], 0))
           or (ABundle.LocatorStrategy <> StrToGuiLocatorKind(LSql[3], glkVisualMap))

@@ -112,6 +112,14 @@ begin
       AMessage := 'guard hook';
       Result := GGuardVerdict;
     end);
+  Result.SetPostVerifyHook(
+    function(const ABundle: TGuiProfileBundle;
+      const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
+      const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+    begin
+      AMessage := 'post verify ok';
+      Result := gvOk;
+    end);
 end;
 
 function MakeRequest(const AActionId, AControlKey: string): TGuiActionRequest;

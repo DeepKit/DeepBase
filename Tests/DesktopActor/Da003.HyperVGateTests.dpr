@@ -565,6 +565,14 @@ begin
   Result := TGuiActionEngine.Create(AStore, GDevice);
   Result.SetEnvProvider(TGateEnv.Provider);
   Result.SetLiveWindowGateEnabled(True);
+  Result.SetPostVerifyHook(
+    function(const ABundle: TGuiProfileBundle;
+      const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
+      const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+    begin
+      AMessage := 'post verify ok';
+      Result := gvOk;
+    end);
   if AHumanConfirm then
     Result.SetConfirmCallback(
       function(const ARequest: TGuiActionRequest; const APoint: TPoint;

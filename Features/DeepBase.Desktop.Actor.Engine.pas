@@ -937,6 +937,9 @@ begin
   if LOccluded = gvWindowOccluded then
     Exit(EmitFail(@ABundle, LEnvHash, gvWindowOccluded,
       'window occluded or occlusion scan failed closed', LPoint, LRect));
+  if ((AMode = glmCalibrationProbe) or AHasLease) and (not AControl.ExpectedRectRel.IsSet) then
+    Exit(EmitFail(@ABundle, LEnvHash, gvCalibrationRejected,
+      'empty expected_rect_rel forbidden in calibration mode', LPoint, LRect));
   LLocator := ResolveLocator(ABundle, AControl.LocatorKind);
   if LLocator = nil then
     Exit(EmitFail(@ABundle, LEnvHash, gvAnchorMismatch,
@@ -982,8 +985,10 @@ begin
   ASnap.ConsumerId := FConsumerId;
   ASnap.ActionId := ARequest.ActionId;
   ASnap.SlotKey := ABundle.SlotKey;
-  ASnap.ProfileSha256 := LowerCase(THashSHA2.GetHashString(
-    ABundle.ProfileKey + '|' + ABundle.Version + '|' + IntToStr(ABundle.Generation) + '|' + ABundle.SlotKey));
+  if ABundle.ProfileSha256 = '' then
+    Exit(EmitFail(@ABundle, LEnvHash, gvSignatureInvalid,
+      'verified profile sha256 missing', LPoint, LRect));
+  ASnap.ProfileSha256 := ABundle.ProfileSha256;
   ASnap.ProfileGen := ABundle.Generation;
   ASnap.ControlKey := ARequest.ControlKey;
   ASnap.HasCalibrationLease := AHasLease;
@@ -1055,11 +1060,15 @@ begin
         'no input device bound', Llocated.LocatedPoint, Llocated.LocatedRect));
     if LControl.RiskLevel = grlCommit then
     begin
+      if LControl.CommitGuardMode = cgmDryRunStop then
+        Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+          'dry run stop: dispatch suppressed', Llocated.LocatedPoint,
+          Llocated.LocatedRect));
+      if not Assigned(FPostHook) then
+        Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+          'post-verify hook required for commit action',
+          Llocated.LocatedPoint, Llocated.LocatedRect));
       case LControl.CommitGuardMode of
-        cgmDryRunStop:
-          Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
-            'dry run stop: dispatch suppressed', Llocated.LocatedPoint,
-            Llocated.LocatedRect));
         cgmScopedToken:
           if not ValidateGrant(ARequest, LBundle, LEnvHash, LSnap, NowUtc, LMsg) then
             Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitGrantInvalid, LMsg,
@@ -1118,9 +1127,24 @@ begin
           Llocated.LocatedPoint, Llocated.LocatedRect, gdsDispatchUncertain, True));
       end;
     end;
+    if (LControl.RiskLevel = grlCommit) and (not Assigned(FPostHook)) then
+    begin
+      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
+        'post-verify hook missing after dispatch',
+        Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
+    end;
     if Assigned(FPostHook) then
     begin
-      LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
+      try
+        LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
+      except
+        on E: Exception do
+        begin
+          LVerdict := gvCommitUncertain;
+          LMsg := 'post-verify exception: ' + E.Message;
+        end;
+      end;
       if LVerdict <> gvOk then
       begin
         if LControl.RiskLevel = grlCommit then
@@ -1327,6 +1351,10 @@ begin
        (LControl.WebActionMode = gamCdpDomDispatch) and (FWebDomExecutor <> nil)) then
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvInputDispatchFailed,
         'no input device bound', Llocated.LocatedPoint, Llocated.LocatedRect));
+    if not Assigned(FPostHook) then
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
+        'post-verify hook required for destructive action',
+        Llocated.LocatedPoint, Llocated.LocatedRect));
     if not Assigned(FDestructiveConfirmCallback) or
        not FDestructiveConfirmCallback(ARequest, Llocated.LocatedPoint, Llocated.LocatedRect) then
       Exit(Fail(ARequest, @LBundle, LEnvHash, gvHumanConfirmRequired,
@@ -1354,15 +1382,27 @@ begin
         'destructive dispatch failed: ' + GuiGateVerdictToStr(LVerdict),
         Llocated.LocatedPoint, Llocated.LocatedRect, LDispatchState, False));
     end;
-    if Assigned(FPostHook) then
+    if not Assigned(FPostHook) then
     begin
+      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+      Exit(Fail(ARequest, @LBundle, LEnvHash, gvCommitUncertain,
+        'post-verify hook missing after destructive dispatch',
+        Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
+    end;
+    try
       LVerdict := FPostHook(LBundle, LControl, LEnv, Llocated.LocatedPoint, LMsg);
-      if LVerdict <> gvOk then
+    except
+      on E: Exception do
       begin
-        FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
-        Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
-          Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
+        LVerdict := gvCommitUncertain;
+        LMsg := 'post-verify exception: ' + E.Message;
       end;
+    end;
+    if LVerdict <> gvOk then
+    begin
+      FStore.MarkCommitUncertain(ARequest.ActionId, NowUtc);
+      Exit(Fail(ARequest, @LBundle, LEnvHash, LVerdict, LMsg,
+        Llocated.LocatedPoint, Llocated.LocatedRect, gdsPostVerifyFailedAfterDispatch, True));
     end;
     if not FStore.MarkCommitConfirmed(ARequest.ActionId, NowUtc) then
     begin

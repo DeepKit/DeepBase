@@ -483,7 +483,11 @@ begin
   if (FController = nil) or (LKey = '') then begin FStatusText := '请先绑定窗口并选择条目'; Invalidate; Exit; end;
   FState := cbsProbing;
   try
-    BeginOperationHide('probe:' + LKey);
+    if not BeginOperationHide('probe:' + LKey) then
+    begin
+      FStatusText := '隐藏自遮挡失败，已中止悬停探测';
+      Exit;
+    end;
     try FController.OnProbeHoverRequested(LKey, LVerdict); FStatusText := '悬停探测：' + LVerdict;
     finally EndOperationRestore('probe:' + LKey); end;
   finally if FHasBoundIdentity then FState := cbsReady else FState := cbsIdle; Invalidate; end;
@@ -513,10 +517,20 @@ begin
   Result := False; if AOperationId = '' then Exit;
   if FHighlightForm <> nil then FHighlightForm.HideAndFlush;
   if HandleAllocated then begin ShowWindow(Handle, SW_HIDE); Visible := False; DwmFlush; end;
-  FActiveOperationId := AOperationId; FOperationHidden := True;
   Result := (not HandleAllocated or not IsWindowVisible(Handle)) and
     ((FHighlightForm = nil) or (not FHighlightForm.HandleAllocated) or (not IsWindowVisible(FHighlightForm.Handle)));
-  if Result and (FController <> nil) then FController.OnOperationBegin(AOperationId);
+  if Result and (FController <> nil) then Result := FController.OnOperationBegin(AOperationId);
+  if Result then
+  begin
+    FActiveOperationId := AOperationId;
+    FOperationHidden := True;
+  end
+  else
+  begin
+    FActiveOperationId := '';
+    FOperationHidden := False;
+    if FSessionActive and (FState <> cbsPausedTableEdit) and HandleAllocated then ShowFormNoActivate(Self);
+  end;
 end;
 
 procedure THbCalibrationBarForm.EndOperationRestore(const AOperationId: string);

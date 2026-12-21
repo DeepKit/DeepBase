@@ -55,6 +55,9 @@ type
 
   TWin32CursorProbeFunc = reference to function(out ACursorPt: TPoint;
     out APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
+  TWin32KeyFocusProbeFunc = reference to function(
+    ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
+    out AFocusHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
 
   {$IFDEF MSWINDOWS}
   IWin32InputSink = interface
@@ -84,6 +87,7 @@ type
     FLastError: string;
     FLastDispatchPhase: TWin32DispatchPhase;
     FCursorProbe: TWin32CursorProbeFunc;
+    FKeyFocusProbe: TWin32KeyFocusProbeFunc;
     FTargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF};
     function ProbeCursorAndRoot(out ACursorPt: TPoint;
       out APointRootHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF}): Boolean;
@@ -107,6 +111,7 @@ type
 
     procedure BindTargetWindow(ATargetHwnd: {$IFDEF MSWINDOWS}HWND{$ELSE}NativeUInt{$ENDIF});
     procedure SetCursorProbe(const AProbe: TWin32CursorProbeFunc);
+    procedure SetKeyFocusProbe(const AProbe: TWin32KeyFocusProbeFunc);
     function HoverMove(const AScreenPt: TPoint): TWin32InputOutcome;
     function MoveAndLeftClick(const AScreenPt: TPoint; AHoverSettleMs: Cardinal;
       const AAbortCheck: TFunc<Boolean>): TWin32InputOutcome;
@@ -387,6 +392,7 @@ end;
 destructor TWin32InputDriver.Destroy;
 begin
   FCursorProbe := nil;
+  FKeyFocusProbe := nil;
   if FOwnsFocusGuard then
     FreeAndNil(FFocusGuard);
   FImeGuard := nil;
@@ -405,6 +411,11 @@ end;
 procedure TWin32InputDriver.SetCursorProbe(const AProbe: TWin32CursorProbeFunc);
 begin
   FCursorProbe := AProbe;
+end;
+
+procedure TWin32InputDriver.SetKeyFocusProbe(const AProbe: TWin32KeyFocusProbeFunc);
+begin
+  FKeyFocusProbe := AProbe;
 end;
 
 function TWin32InputDriver.ProbeCursorAndRoot(out ACursorPt: TPoint;
@@ -456,7 +467,7 @@ var
   {$IFDEF MSWINDOWS}
   LGuiInfo: TGUIThreadInfo;
   LTid: DWORD;
-  LTargetRoot, LFocusRoot: HWND;
+  LFocusHwnd, LTargetRoot, LFocusRoot: HWND;
   {$ENDIF}
 begin
   AErr := '';
@@ -484,26 +495,59 @@ begin
     Exit(wioAborted);
   end;
   {$IFDEF MSWINDOWS}
-  // Only inspect real OS handles so unit tests using fake handles stay deterministic.
-  if IsWindow(FTargetHwnd) then
+  if Assigned(FKeyFocusProbe) then
   begin
-    LTid := GetWindowThreadProcessId(FTargetHwnd, nil);
-    if LTid <> 0 then
+    LFocusHwnd := 0;
+    if (not FKeyFocusProbe(FTargetHwnd, LFocusHwnd)) or (LFocusHwnd = 0) then
     begin
-      LGuiInfo := Default(TGUIThreadInfo);
-      LGuiInfo.cbSize := SizeOf(LGuiInfo);
-      if GetGUIThreadInfo(LTid, LGuiInfo) and (LGuiInfo.hwndFocus <> 0) then
+      AErr := 'FOCUS_CONTROL_UNAVAILABLE';
+      Exit(wioAborted);
+    end;
+    if LFocusHwnd <> FTargetHwnd then
+    begin
+      if not IsWindow(FTargetHwnd) then
       begin
-        LTargetRoot := GetAncestor(FTargetHwnd, GA_ROOT);
-        LFocusRoot := GetAncestor(LGuiInfo.hwndFocus, GA_ROOT);
-        if (LGuiInfo.hwndFocus <> FTargetHwnd) and
-           (not IsChild(FTargetHwnd, LGuiInfo.hwndFocus)) and
-           ((LTargetRoot = 0) or (LFocusRoot <> LTargetRoot)) then
-        begin
-          AErr := 'FOCUS_CONTROL_NOT_IN_TARGET';
-          Exit(wioAborted);
-        end;
+        AErr := 'FOCUS_CONTROL_NOT_IN_TARGET';
+        Exit(wioAborted);
       end;
+      LTargetRoot := GetAncestor(FTargetHwnd, GA_ROOT);
+      LFocusRoot := GetAncestor(LFocusHwnd, GA_ROOT);
+      if (not IsChild(FTargetHwnd, LFocusHwnd)) and
+         ((LTargetRoot = 0) or (LFocusRoot <> LTargetRoot)) then
+      begin
+        AErr := 'FOCUS_CONTROL_NOT_IN_TARGET';
+        Exit(wioAborted);
+      end;
+    end;
+  end
+  else
+  begin
+    if not IsWindow(FTargetHwnd) then
+    begin
+      AErr := 'INVALID_WINDOW_HANDLE';
+      Exit(wioAborted);
+    end;
+    LTid := GetWindowThreadProcessId(FTargetHwnd, nil);
+    if LTid = 0 then
+    begin
+      AErr := 'TARGET_THREAD_UNAVAILABLE';
+      Exit(wioAborted);
+    end;
+    LGuiInfo := Default(TGUIThreadInfo);
+    LGuiInfo.cbSize := SizeOf(LGuiInfo);
+    if (not GetGUIThreadInfo(LTid, LGuiInfo)) or (LGuiInfo.hwndFocus = 0) then
+    begin
+      AErr := 'FOCUS_CONTROL_UNAVAILABLE';
+      Exit(wioAborted);
+    end;
+    LTargetRoot := GetAncestor(FTargetHwnd, GA_ROOT);
+    LFocusRoot := GetAncestor(LGuiInfo.hwndFocus, GA_ROOT);
+    if (LGuiInfo.hwndFocus <> FTargetHwnd) and
+       (not IsChild(FTargetHwnd, LGuiInfo.hwndFocus)) and
+       ((LTargetRoot = 0) or (LFocusRoot <> LTargetRoot)) then
+    begin
+      AErr := 'FOCUS_CONTROL_NOT_IN_TARGET';
+      Exit(wioAborted);
     end;
   end;
   {$ENDIF}

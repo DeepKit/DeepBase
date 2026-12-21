@@ -404,8 +404,8 @@ function OccEnumProc(AWnd: HWND; LParam: LPARAM): BOOL; stdcall;
 var LS: POccState; LR, LI: TRect; LEx: DWORD; LC: TWindowOcclusionCandidate;
 begin
   LS := POccState(LParam);
-  if AWnd = LS^.TargetHwnd then begin LS^.SeenTarget := True; Exit(False); end;
   if (not IsWindowVisible(AWnd)) or IsIconic(AWnd) or IsWindowCloaked(AWnd) or (GetAncestor(AWnd, GA_ROOT) <> AWnd) then Exit(True);
+  if AWnd = LS^.TargetHwnd then begin LS^.SeenTarget := True; Exit(False); end;
   if ReadVisibleFrame(AWnd, LR) and IntersectRect(LI, LR, LS^.TargetRect) then
   begin
     LEx := DWORD(GetWindowLongPtr(AWnd, GWL_EXSTYLE)); LC.WindowHandle := AWnd; LC.WindowRect := LR;
@@ -420,6 +420,7 @@ var LS: TOccState; LV: TWindowBindVerdict; LErr: string; LEnumOk: BOOL;
 begin
   Result := False; AResult := Default(TWindowOcclusionScanResult); AResult.Outcome := osoTargetNotSeen;
   if (AFrameRootHwnd = 0) or (not IsWindow(AFrameRootHwnd)) then Exit;
+  if (not IsWindowVisible(AFrameRootHwnd)) or IsIconic(AFrameRootHwnd) or IsWindowCloaked(AFrameRootHwnd) or (GetAncestor(AFrameRootHwnd, GA_ROOT) <> AFrameRootHwnd) then Exit;
   if (ALease <> nil) and (not ALease.Verify(LV, LErr)) then begin AResult.Outcome := osoEnumError; Exit; end;
   LS := Default(TOccState); LS.TargetHwnd := AFrameRootHwnd;
   if not ReadVisibleFrame(AFrameRootHwnd, LS.TargetRect) then begin AResult.Outcome := osoEnumError; Exit; end;

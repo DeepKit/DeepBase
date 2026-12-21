@@ -364,3 +364,18 @@
 - **对象**：`Features/DeepBase.Desktop.Actor.Types.pas:432-435`（`TGuiEnvFingerprint.ComputeHash`）与 `Features/DeepBase.Desktop.Actor.Engine.pas:745,957`。
 - **现象**：`ComputeHash` 哈希包含动态窗口 `Title` 与 `ForegroundHwnd`，目标软件未读徽标跳动（如 `微信(2)` → `微信(3)`）会在人工确认后误触发 `gvContextChangedAfterConfirm`。
 - **建议**：另开独立兼容 WP 评估将静态身份摘要与易变标题展示字段分离（确保不影响既有签名与 `CommitGrant` 语义）。
+
+## DEBT-20261222-FMX-PROFILE-ALL-WARNINGS `-Profile All` 含 7 条既有 FMX 存量告警
+
+- **定级与状态**：P2 / OPEN（`L1-WP7F` 归因登记；范围外，本单严禁修改 `FMX/`）。
+- **对象**：
+  1. `FMX/DeepBase.FMX.FormControls.pas(553)`：`W1036 Variable 'LabelColor' might not have been initialized`
+  2. `FMX/DeepBase.FMX.FormControls.pas(553)`：`W1036 Variable 'UnderlineColor' might not have been initialized`
+  3. `FMX/DeepBase.FMX.Platform.pas(133)`：`W1010 Method 'FreeInstance' hides virtual method of base type 'TObject'`
+  4. `FMX/DeepBase.FMX.Theme.pas(92)`：`W1010 Method 'FreeInstance' hides virtual method of base type 'TObject'`
+  5. `FMX/DeepBase.FMX.HotkeyEditor.pas(515)`：`W1000 Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'`
+  6. `FMX/DeepBase.FMX.HotkeyEditor.pas(617)`：`W1000 Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'`
+  7. `FMX/DeepBase.FMX.HotkeyEditor.pas(693)`：`W1000 Symbol 'MessageDlg' is deprecated: 'Use FMX.DialogService methods'`
+- **影响**：`Scripts/build_packages_win64.ps1 -Profile Runtime` 与 `DeepBaseVCL.dpk` 均 0 告警，但 `-Profile All` 因该 7 条未基线化的 FMX 存量告警在 GB2 报 `observed=7 baseline=0 new=7`（EXIT=1）。
+- **证据**：父提交 `9e6c416d^`（`614f0d8a`）与干净 `HEAD` `-Profile All` 对照归档于 `D:\BCW\runs\line1-l1-wp7-20261221\wp7f-build-all-parent.log`、`wp7f-build-all-head.log`、`wp7f-build-all-diff.txt`（实测 `parent_warnings=7`、`head_clean_warnings=7`、`new_vs_parent=0`、`gone_vs_parent=0`、`fmx_diff_lines=0`；父提交分离工作树已完成全部 FMX 单元编译并输出完全相同的 7 条告警，仅在链接阶段因仓根未跟踪 `DeepBaseFMX.res` 报 `E1026` 终止）。
+- **建议**：另开 FMX 独立清理 WP 修复 `W1036/W1010/W1000` 并恢复 `-Profile All` GB2 零告警。

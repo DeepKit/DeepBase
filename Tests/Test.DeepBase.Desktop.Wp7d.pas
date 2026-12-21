@@ -557,6 +557,14 @@ begin
           AMsg := '';
           Result := gvOk;
         end);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle;
+          const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
+          const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'post verify ok';
+          Result := gvOk;
+        end);
 
       // Save lease for c-write: offset +20,+10 with size/DPI relaxation
       LLease := Default(TGuiCalibrationLease);
@@ -791,6 +799,14 @@ begin
         begin
           AEnv := LEnvNow; AMsg := ''; Result := gvOk;
         end);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle;
+          const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
+          const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'post verify ok';
+          Result := gvOk;
+        end);
       // Clean commit control without planted lease
       Assert.AreEqual(Ord(gvCalibrationRejected), Ord(LEngine.CommitClick(MakeActionReq('hc-planted', 'prof.dc', 'c-hc')).Verdict));
       LCal.WriteRevocationTombstone(LLease.DbInstanceGuid, LLease.LeaseId, LLease.ScopeKey, 2, 'clear-planted', LNow);
@@ -839,6 +855,14 @@ begin
         function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
         begin
           AEnv := LEnvNow; AMsg := ''; Result := gvOk;
+        end);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle;
+          const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
+          const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'post verify ok';
+          Result := gvOk;
         end);
       LEngine.SetDestructiveConfirmCallback(
         function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean

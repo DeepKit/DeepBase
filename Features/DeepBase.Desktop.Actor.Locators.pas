@@ -394,6 +394,12 @@ var
 begin
   Result := gvAnchorMismatch;
   AMessage := '';
+  if ((AProfile.AbiMajor > 1) or ((AProfile.AbiMajor = 1) and (AProfile.AbiMinor >= 1))) and
+     (not AControl.ExpectedRectRel.IsSet) then
+  begin
+    AMessage := 'empty expected_rect_rel forbidden for abi >= 1.1';
+    Exit(gvCalibrationRejected);
+  end;
   if FTemplates = nil then
   begin
     AMessage := 'no template provider';
@@ -464,6 +470,12 @@ var
 begin
   Result := gvAnchorMismatch;
   AMessage := '';
+  if ((AProfile.AbiMajor > 1) or ((AProfile.AbiMajor = 1) and (AProfile.AbiMinor >= 1))) and
+     (not AControl.ExpectedRectRel.IsSet) then
+  begin
+    AMessage := 'empty expected_rect_rel forbidden for abi >= 1.1';
+    Exit(gvCalibrationRejected);
+  end;
   if not TColorMatcher.ParseMultiSpec(AControl.ColorPointSpecText, LSpecs) then
   begin
     AMessage := 'color spec parse failed';

@@ -196,6 +196,7 @@ function IsControlCalibrationEligible(const AProfile: TGuiProfileBundle;
   const AControl: TGuiControlSpec; out AReason: string): Boolean;
 begin
   Result := False; AReason := '';
+  if (AProfile.AbiMajor <> 1) or (AProfile.AbiMinor < 1) then begin AReason := 'abi < 1.1 forbidden'; Exit; end;
   if AProfile.GeometryOrigin = ggoUnknownLegacy then begin AReason := 'legacy geometry_origin'; Exit; end;
   if AControl.RiskLevel in [grlCommit, grlDestructive] then begin AReason := 'high risk control forbidden'; Exit; end;
   if AControl.LocatorKind = glkWebDom then begin AReason := 'web_dom excluded from coordinate calibration'; Exit; end;
@@ -416,11 +417,26 @@ begin
   finally LC.Free; end;
 end;
 
+function ValidateLeaseExpiry(const ALease: TGuiCalibrationLease; ANowUtc: TDateTime; AOnSave: Boolean; out AErr: string): Boolean;
+begin
+  AErr := ''; Result := False;
+  if ALease.LeaseMode = clmShift12h then begin
+    if not (ALease.ExpiresAtUtc > 0) then begin AErr := 'SHIFT_EXPIRY_REQUIRED'; Exit; end;
+    if (AOnSave and (ALease.ExpiresAtUtc <= ANowUtc)) or ((not AOnSave) and (ANowUtc > ALease.ExpiresAtUtc)) then begin AErr := 'LEASE_EXPIRED'; Exit; end;
+    if not (ALease.ExpiresAtUtc <= IncHour(ANowUtc, 12)) then begin AErr := 'SHIFT_EXPIRY_EXCEEDS_12H'; Exit; end;
+  end else begin
+    if Trim(ALease.LogonLuidHex) = '' then begin AErr := 'LOGON_LUID_REQUIRED'; Exit; end;
+    if (ALease.ExpiresAtUtc > 0) and ((AOnSave and (ALease.ExpiresAtUtc <= ANowUtc)) or ((not AOnSave) and (ANowUtc > ALease.ExpiresAtUtc))) then begin AErr := 'LEASE_EXPIRED'; Exit; end;
+  end;
+  Result := True;
+end;
+
 function TGuiCalibrationStore.TrySaveLease(var ALease: TGuiCalibrationLease;
   AExpectedRev: Int64; ANowUtc: TDateTime; out AErr: string): Boolean;
 var LC: TFDConnection; LQ: TFDQuery; LCurRev: Int64; LCurId, LGuid: string; LInTx: Boolean;
 begin
   Result := False; AErr := ''; LInTx := False;
+  if not ValidateLeaseExpiry(ALease, ANowUtc, True, AErr) then Exit;
   if not GetDbInstanceGuid(LGuid) then begin AErr := 'CALIBRATION_META_MISSING'; Exit; end;
   LC := OpenCalConn(False);
   try
@@ -500,19 +516,17 @@ begin
   LC := OpenConsumerReadOnly(AErr);
   if LC = nil then Exit;
   try
-    LQ := NewQuery(LC);
     try
-      LQ.SQL.Text := 'SELECT 1 FROM sqlite_master WHERE type=''table'' AND name=''gui_calibration_revocations''';
-      LQ.Open;
-      if LQ.Eof then begin AErr := 'REVOCATIONS_TABLE_MISSING'; Exit; end;
-      LQ.Close;
-      LQ.SQL.Text := 'SELECT COALESCE(MAX(revoked_up_to_rev), -1) FROM gui_calibration_revocations ' +
-        'WHERE db_instance_guid=:dg AND lease_id=:lid';
-      LQ.ParamByName('dg').AsString := ADbInstanceGuid; LQ.ParamByName('lid').AsString := ALeaseId;
-      LQ.Open; AMaxRevokedRev := LQ.Fields[0].AsLargeInt; LQ.Close; Result := True;
-    finally LQ.Free; end;
-  except on E: Exception do AErr := E.Message; end;
-  LC.Free;
+      LQ := NewQuery(LC);
+      try
+        LQ.SQL.Text := 'SELECT 1 FROM sqlite_master WHERE type=''table'' AND name=''gui_calibration_revocations''';
+        LQ.Open; if LQ.Eof then begin AErr := 'REVOCATIONS_TABLE_MISSING'; Exit; end; LQ.Close;
+        LQ.SQL.Text := 'SELECT COALESCE(MAX(revoked_up_to_rev), -1) FROM gui_calibration_revocations WHERE db_instance_guid=:dg AND lease_id=:lid';
+        LQ.ParamByName('dg').AsString := ADbInstanceGuid; LQ.ParamByName('lid').AsString := ALeaseId;
+        LQ.Open; AMaxRevokedRev := LQ.Fields[0].AsLargeInt; LQ.Close; Result := True;
+      finally LQ.Free; end;
+    except on E: Exception do AErr := E.Message; end;
+  finally LC.Free; end;
 end;
 
 function TGuiCalibrationStore.LoadLeaseRow(LQ: TFDQuery; out ALease: TGuiCalibrationLease): Boolean;
@@ -556,7 +570,7 @@ begin
   if (ALease.DbInstanceGuid <> LMetaGuid) or (ALease.RowSha256 <> ComputeLeaseRowSha256(ALease)) then begin AErr := 'LEASE_INTEGRITY_MISMATCH'; Exit(clsErrorFailClosed); end;
   if ALease.State <> 'active' then begin AErr := 'LEASE_NOT_ACTIVE'; Exit(clsRevokedOrExpired); end;
   if (ALease.LeaseMode = clmLogonSession) and (not SameText(ALease.LogonLuidHex, ACurrentLogonLuidHex)) then begin AErr := 'LOGON_LUID_MISMATCH'; Exit(clsRevokedOrExpired); end;
-  if (ALease.ExpiresAtUtc > 0) and (ANowUtc > ALease.ExpiresAtUtc) then begin AErr := 'LEASE_EXPIRED'; Exit(clsRevokedOrExpired); end;
+  if not ValidateLeaseExpiry(ALease, ANowUtc, False, AErr) then Exit(clsRevokedOrExpired);
   if not QueryTombstoneMaxRev(ALease.DbInstanceGuid, ALease.LeaseId, ATombstoneMaxRev, AErr) then Exit(clsRevokedOrExpired);
   if ALease.LeaseRev <= ATombstoneMaxRev then begin AErr := 'LEASE_REVOKED_BY_TOMBSTONE'; Exit(clsRevokedOrExpired); end;
   Result := clsActive;

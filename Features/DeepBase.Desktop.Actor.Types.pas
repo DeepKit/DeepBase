@@ -157,6 +157,7 @@ type
     CalibratorId: string;
     ApproverId: string;
     SigningKeyId: string;
+    ProfileSha256: string;
     AppVerBand: string;
     AbiMajor: Integer;
     AbiMinor: Integer;

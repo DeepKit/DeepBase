@@ -125,6 +125,8 @@ var
   LSnap: TEffectiveActionSnapshot;
 begin
   LProfile := Default(TGuiProfileBundle);
+  LProfile.AbiMajor := 1;
+  LProfile.AbiMinor := 1;
   LProfile.GeometryOrigin := ggoClientPhysicalPx;
   LProfile.MaxCalibrationShiftPx := 0;
   LCtrl := Default(TGuiControlSpec);
@@ -302,6 +304,8 @@ var
   LCands: TArray<TRect>;
 begin
   LProfile := Default(TGuiProfileBundle);
+  LProfile.AbiMajor := 1;
+  LProfile.AbiMinor := 1;
   LProfile.GeometryOrigin := ggoClientPhysicalPx;
   LEnv := Default(TGuiEnvFingerprint);
   LEnv.WindowRect := Rect(0, 0, 100, 100);

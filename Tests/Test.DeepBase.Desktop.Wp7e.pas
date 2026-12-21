@@ -490,19 +490,27 @@ begin
       LTarget.BorderStyle := bsSizeable;
       LTarget.SetBounds(100, 100, 480, 320);
       LTarget.Show;
+      SetForegroundWindow(LTarget.Handle);
+      Application.ProcessMessages;
       LBar.SetBounds(120, 120, 420, 48);
       Assert.IsTrue(LBar.StartSession, 'StartSession');
       LBar.HighlightForm.ShowAtRectPx(Rect(100, 100, 580, 420));
       Assert.IsTrue(IsWindowVisible(LBar.Handle), 'bar visible after StartSession');
       Assert.IsTrue(IsWindowVisible(LBar.HighlightForm.Handle), 'highlight visible after ShowAtRectPx');
+      Assert.IsTrue(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan),
+        'ScanOcclusionAboveTarget must succeed before hide');
+      Assert.AreEqual(Ord(osoOccluded), Ord(LScan.Outcome),
+        'visible overlapping bar must occlude target before hide');
 
       // Full-operation hide + DwmFlush clears both bar and highlight frame for >=300ms
       Assert.IsTrue(LBar.BeginOperationHide('op-ocr-1'), 'BeginOperationHide');
       Assert.IsFalse(IsWindowVisible(LBar.Handle), 'bar hidden during op');
       Assert.IsFalse(IsWindowVisible(LBar.HighlightForm.Handle), 'highlight hidden during op');
       Sleep(300);
-      ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan);
-      Assert.AreNotEqual(Ord(osoOccluded), Ord(LScan.Outcome));
+      Assert.IsTrue(ScanOcclusionAboveTarget(LTarget.Handle, nil, LScan),
+        'ScanOcclusionAboveTarget must succeed on visible Session-1 target');
+      Assert.AreEqual(Ord(osoClearAboveTarget), Ord(LScan.Outcome),
+        'target must be osoClearAboveTarget after hide');
 
       // Mismatched operation id must NOT restore prematurely
       LBar.EndOperationRestore('wrong-op-id');
@@ -521,6 +529,8 @@ begin
   end;
 end;
 
+// Deterministic sink/focus/cursor-probe guard test on a real TForm.
+// Real OS SetCursorPos / GetCursorPos / WindowFromPoint and occlusion checks live in Wp7f.
 procedure TTestDesktopWp7e.Test_Wp7e_RealWindow_UserInterruptAndDispatchUncertain;
 var
   LTarget: TForm;

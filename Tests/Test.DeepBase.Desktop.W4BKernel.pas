@@ -372,7 +372,11 @@ var
   LPack: TBytes;
   LMsg: string;
 begin
-  LCtrl := '[' + MakeControlJson(AControlKey, ARisk, 'uia') + ']';
+  LCtrl := MakeControlJson(AControlKey, ARisk, 'uia');
+  // Match TFakeLocator default rect (100,110,140,150) so calibration-mode BuildPreviewFrame passes P1-7 empty-ROI gate.
+  LCtrl := Copy(LCtrl, 1, Length(LCtrl) - 1) +
+    ',"expected_rect_rel":{"x":100,"y":110,"w":40,"h":40},"layout_tolerance_px":4}';
+  LCtrl := '[' + LCtrl + ']';
   LProf := MakeProfileJson(AProfileKey, 1, LCtrl);
   LPack := BuildPack(LProf, 1);
   Result := AStore.InstallPack(LPack, LMsg);
@@ -636,6 +640,12 @@ begin
   LDriver := TWin32InputDriver.Create(LSink, LFocus, LIme, nil);
   try
     LDriver.BindTargetWindow(HWND(111));
+    LDriver.SetKeyFocusProbe(
+      function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+      begin
+        AFocusHwnd := ATargetHwnd;
+        Result := True;
+      end);
     LFocusBack.State.IsValidWindow := True;
     LFocusBack.State.IsForegroundOrChild := False;
     Assert.AreEqual(Ord(wioAborted), Ord(LDriver.SendUnicodeText('no-fg')));
@@ -690,6 +700,12 @@ begin
     function: IClipboardGuard begin Result := LClipIntf; end);
   try
     LDriver.BindTargetWindow(HWND(111));
+    LDriver.SetKeyFocusProbe(
+      function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+      begin
+        AFocusHwnd := ATargetHwnd;
+        Result := True;
+      end);
     LImeBack.Snap.Captured := True;
     LImeBack.Snap.ImeWnd := HWND(222);
     LImeBack.Snap.WasOpen := True;
@@ -835,6 +851,14 @@ begin
     try
       LEngine.SetLiveWindowGateEnabled(False);
       LEngine.SetEnvProvider(LEnv.Provider);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle;
+          const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
+          const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'post verify ok';
+          Result := gvOk;
+        end);
       LEngine.RegisterLocator(glkUia, LLoc);
       LEngine.SetFocusGuard(TWin32FocusGuard.Create(LFocusBack), True);
       LEnv.Fingerprint.WindowHandle := HWND(321);
@@ -883,6 +907,14 @@ begin
     try
       LEngine.SetLiveWindowGateEnabled(False);
       LEngine.SetEnvProvider(LEnv.Provider);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle;
+          const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
+          const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'post verify ok';
+          Result := gvOk;
+        end);
       LEngine.RegisterLocator(glkUia, LLoc);
       Assert.IsTrue(LEngine.BuildPreviewFrame(
         MakeRequest('act-prev-1', 'prof.w4b.prev', 'btn-go'), LFrame, LRes), LRes.Message);
@@ -938,6 +970,14 @@ begin
     try
       LEngine.SetLiveWindowGateEnabled(False);
       LEngine.SetEnvProvider(LEnv.Provider);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle;
+          const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
+          const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'post verify ok';
+          Result := gvOk;
+        end);
       LEngine.RegisterLocator(glkUia, LLoc);
       Assert.IsTrue(LEngine.BuildPreviewFrame(
         MakeRequest('d-ok', 'prof.w4b.dest', 'btn-wipe'), LFrameOk, LRes), LRes.Message);
