@@ -67,6 +67,8 @@ type
     procedure Test_Wp7d_LatencyBenchmark_P50P95P99;
     [Test]
     procedure Test_Wp7d_R4_KeyPrepFocusV2ConfirmAndDispatchExceptions;
+    [Test]
+    procedure Test_Wp7d_R6_GrantRebindCursorOrderAndVerifyReentry;
   end;
 
 implementation
@@ -123,6 +125,7 @@ type
   public
     Valid: Boolean;
     RaiseNextVerify: Boolean;
+    OnVerify: TProc;
     constructor Create(AGuid: string; AEpoch: Int64);
     function GetIdentity: TWindowTripleIdentity;
     function GetBindingInstanceGuid: string;
@@ -323,6 +326,8 @@ begin
     RaiseNextVerify := False;
     raise Exception.Create('r5-03-verify-boom');
   end;
+  if Assigned(OnVerify) then
+    OnVerify();
   if Valid then
   begin
     AVerdict := wbvOk;
@@ -1701,6 +1706,169 @@ begin
     LStore.Free;
     if TDirectory.Exists(LDir) then
       TDirectory.Delete(LDir, True);
+  end;
+end;
+
+procedure TTestDesktopWp7d.Test_Wp7d_R6_GrantRebindCursorOrderAndVerifyReentry;
+var
+  LDir, LMsg, LCtrls, LScopeSlot: string;
+  LStore: TGuiProfileStore;
+  LDev: TFakeDevice;
+  LLoc: TFakeLocator;
+  LThrowDev: TWp7dThrowingDevice;
+  LEngine: TGuiActionEngine;
+  LEnvNow: TGuiEnvFingerprint;
+  LFrame: TIcsPreviewEnvFrame;
+  LRes: TGuiActionResult;
+  LReq, LReqTxt: TGuiActionRequest;
+  LHuman: TEhaiInteractionAction;
+  LNow: TDateTime;
+  LLease1, LLease2, LVerifyLease: IBoundWindowLease;
+  LVerifyLeaseObj: TWp7dFakeBoundLease;
+  LSink: TWp7dFakeInputSink;
+  LFocus: TWin32FocusGuard;
+  LDriver: TWin32InputDriver;
+  LRealDev: TWin32DesktopInputDevice;
+  LState: TGuiDispatchState;
+  LVerdict: TGuiGateVerdict;
+  LCurPt: TPoint;
+  LVerifyCalls, LOccCalls: Integer;
+  LSwapNextVerify: Boolean;
+begin
+  LStore := NewTestStore(LDir);
+  LNow := TTimeZone.Local.ToUniversalTime(Now);
+  try
+    LCtrls := '[' +
+      MakeWp7dControl('c-token', 'commit', 'uia', 100, 100, 80, 30, 'scoped_token') + ',' +
+      MakeWp7dControl('c-hc', 'commit', 'uia', 100, 100, 80, 30, 'human_confirm') + ',' +
+      MakeWp7dControl('c-del', 'destructive', 'uia', 100, 150, 80, 30, 'human_confirm') + ']';
+    Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(BuildWp7dPack(MakeWp7dProfileJson('prof.r6', 1, LCtrls), 1), LMsg)), LMsg);
+    LLease1 := TWp7dFakeBoundLease.Create('guid-r6-1', 1);
+    LLease2 := TWp7dFakeBoundLease.Create('guid-r6-2', 2);
+    LEnvNow := MakeEnvAt(800, 600, 100, 'mon-edid-1');
+    LEnvNow.WindowHandle := HWND(200); LEnvNow.FrameRootHwnd := HWND(200); LEnvNow.ForegroundHwnd := HWND(200);
+
+    // R6-01: Rebind (including ABA) invalidates prior CommitGrant and destructive preview binding
+    LDev := TFakeDevice.Create; LLoc := TFakeLocator.Create(glkUia);
+    LLoc.Point := Point(140, 115); LLoc.Rect := Rect(100, 100, 180, 130);
+    LEngine := TGuiActionEngine.Create(LStore, LDev);
+    try
+      LEngine.SetLiveWindowGateEnabled(False); LEngine.SetBoundWindowLease(LLease1); LEngine.RegisterLocator(glkUia, LLoc);
+      LEngine.SetEnvProvider(function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin AEnv := LEnvNow; AMsg := ''; Result := gvOk; end);
+      LEngine.SetPostVerifyHook(function(const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+        const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin AMessage := 'ok'; Result := gvOk; end);
+      LEngine.SetDestructiveConfirmCallback(function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin Result := True; end);
+      Assert.IsTrue(LEngine.BuildPreviewFrame(MakeActionReq('r6-01-g', 'prof.r6', 'c-token'), LFrame, LRes), LRes.Message);
+      LScopeSlot := Copy(LFrame.ContextBinding.InputRevision, Length('gui_scope_v2:') + 1, 200);
+      LReq := MakeActionReq('r6-01-g', 'prof.r6', 'c-token');
+      LReq.HasGrant := True; LReq.Grant.ActionId := 'r6-01-g'; LReq.Grant.ProfileKey := 'prof.r6';
+      LReq.Grant.Generation := 1; LReq.Grant.ControlKey := 'c-token'; LReq.Grant.Nonce := 'n-r6-1';
+      LReq.Grant.ExpiresAtUtc := IncHour(LNow, 1); LReq.Grant.GrantSchemaVer := 2; LReq.Grant.ScopeHash := LScopeSlot;
+      LEngine.SetBoundWindowLease(LLease2);
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvCommitGrantInvalid), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount); Assert.AreEqual('', LStore.GetCommitState('r6-01-g'));
+
+      LEngine.SetBoundWindowLease(LLease1);
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvCommitGrantInvalid), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount); Assert.AreEqual('', LStore.GetCommitState('r6-01-g'));
+
+      Assert.IsTrue(LEngine.BuildPreviewFrame(MakeActionReq('r6-01-g', 'prof.r6', 'c-token'), LFrame, LRes), LRes.Message);
+      LReq.Grant.ScopeHash := Copy(LFrame.ContextBinding.InputRevision, Length('gui_scope_v2:') + 1, 200);
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message); Assert.AreEqual(1, LDev.ClickCount);
+
+      LLoc.Point := Point(140, 165); LLoc.Rect := Rect(100, 150, 180, 180);
+      LEngine.SetBoundWindowLease(LLease1);
+      Assert.IsTrue(LEngine.BuildPreviewFrame(MakeActionReq('r6-01-del', 'prof.r6', 'c-del'), LFrame, LRes), LRes.Message);
+      LHuman := TEhaiInteractionAction.CreateCandidate(1, 'op', eipAuthorize, LFrame.ContextBinding, 0, esHuman).WithTimestampUtc(TEhaiUtc.CaptureSystemUtcNow);
+      LEngine.SetBoundWindowLease(LLease2);
+      LRes := LEngine.ExecuteDestructive(MakeActionReq('r6-01-del', 'prof.r6', 'c-del'), LHuman);
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict)); Assert.AreEqual(1, LDev.ClickCount);
+    finally LEngine.Free; end;
+
+    // R6-02: Cursor probe MUST run after AAbortCheck (zero LEFTDOWN if callback moves cursor)
+    LSink := TWp7dFakeInputSink.Create; LSink.Bounds := Rect(0, 0, 1920, 1080);
+    LFocus := TWin32FocusGuard.Create(TWp7dFakeFocusBackend.Create);
+    LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
+    LRealDev := TWin32DesktopInputDevice.Create(LDriver, False);
+    try
+      LCurPt := Point(75, 65);
+      LDriver.SetCursorProbe(function(out ACursorPt: TPoint; out APointRootHwnd: HWND): Boolean
+        begin ACursorPt := LCurPt; APointRootHwnd := HWND(200); Result := True; end);
+      LVerdict := LRealDev.MoveAndLeftClickEx(Point(75, 65), 0,
+        function: Boolean begin LCurPt := Point(300, 300); Result := False; end,
+        HWND(200), Rect(10, 10, 210, 210), Rect(50, 50, 100, 80), LState);
+      Assert.AreEqual(Ord(gvUserInterrupted), Ord(LVerdict));
+      Assert.AreEqual(Ord(gdsNotDispatched), Ord(LState)); Assert.AreEqual(0, LSink.MouseDownCalls);
+
+      LLoc := TFakeLocator.Create(glkUia); LLoc.Point := Point(140, 115); LLoc.Rect := Rect(100, 100, 180, 130);
+      LCurPt := Point(140, 115); LOccCalls := 0;
+      LEngine := TGuiActionEngine.Create(LStore, LRealDev);
+      try
+        LEngine.SetLiveWindowGateEnabled(False); LEngine.SetBoundWindowLease(LLease1); LEngine.RegisterLocator(glkUia, LLoc);
+        LEngine.SetEnvProvider(function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+          begin AEnv := LEnvNow; AMsg := ''; Result := gvOk; end);
+        LEngine.SetConfirmCallback(function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+          begin Result := True; end);
+        LEngine.SetPostVerifyHook(function(const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+          const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+          begin AMessage := 'ok'; Result := gvOk; end);
+        LEngine.SetOcclusionProvider(function(const ABundle: TGuiProfileBundle; const AEnv: TGuiEnvFingerprint): TArray<TWindowOcclusionInfo>
+          begin Inc(LOccCalls); if LOccCalls = 2 then LCurPt := Point(300, 300); Result := nil; end);
+        LRes := LEngine.CommitClick(MakeActionReq('r6-02-occ', 'prof.r6', 'c-hc'));
+        LEngine.SetOcclusionProvider(nil);
+        Assert.AreEqual(Ord(gvUserInterrupted), Ord(LRes.Verdict));
+        Assert.AreEqual(Ord(gdsNotDispatched), Ord(LRes.DispatchState));
+        Assert.AreEqual(0, LSink.MouseDownCalls); Assert.AreEqual('aborted', LStore.GetCommitState('r6-02-occ'));
+      finally LEngine.Free; end;
+    finally LRealDev := nil; LDriver.Free; LFocus.Free; end;
+
+    // R6-03: Re-entrant lease swap inside Verify returning True (without raising) is rejected
+    LThrowDev := TWp7dThrowingDevice.Create;
+    LVerifyLeaseObj := TWp7dFakeBoundLease.Create('guid-r6-v', 3); LVerifyLease := LVerifyLeaseObj;
+    LLoc := TFakeLocator.Create(glkUia); LLoc.Point := Point(140, 115); LLoc.Rect := Rect(100, 100, 180, 130);
+    LEngine := TGuiActionEngine.Create(LStore, LThrowDev);
+    try
+      LEngine.SetLiveWindowGateEnabled(False); LEngine.RegisterLocator(glkUia, LLoc);
+      LEngine.SetEnvProvider(function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin AEnv := LEnvNow; AMsg := ''; Result := gvOk; end);
+      LEngine.SetConfirmCallback(function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin Result := True; end);
+      LEngine.SetPostVerifyHook(function(const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+        const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin AMessage := 'ok'; Result := gvOk; end);
+
+      LVerifyCalls := 0; LEngine.SetBoundWindowLease(LVerifyLease); LThrowDev.ClickCalls := 0;
+      LVerifyLeaseObj.OnVerify := procedure begin Inc(LVerifyCalls); if LVerifyCalls = 2 then LEngine.SetBoundWindowLease(LLease2); end;
+      LRes := LEngine.CommitClick(MakeActionReq('r6-03-click', 'prof.r6', 'c-hc'));
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LThrowDev.ClickCalls); Assert.AreEqual('aborted', LStore.GetCommitState('r6-03-click'));
+
+      LSwapNextVerify := False;
+      LVerifyLeaseObj.OnVerify := procedure begin if LSwapNextVerify then begin LSwapNextVerify := False; LEngine.SetBoundWindowLease(LLease2); end; end;
+      LEngine.SetBoundWindowLease(LVerifyLease); LThrowDev.TextCalls := 0;
+      LThrowDev.OnAfterClick := procedure begin LSwapNextVerify := True; end;
+      LReqTxt := MakeActionReq('r6-03-txt', 'prof.r6', 'c-hc'); LReqTxt.Text := 'no-send-r6';
+      LRes := LEngine.CommitClick(LReqTxt); LThrowDev.OnAfterClick := nil;
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.IsTrue(LRes.ClickDispatched); Assert.AreEqual(0, LThrowDev.TextCalls);
+      Assert.AreEqual('uncertain', LStore.GetCommitState('r6-03-txt'));
+
+      LVerifyCalls := 0; LEngine.SetBoundWindowLease(LVerifyLease); LThrowDev.ClickCalls := 0;
+      LVerifyLeaseObj.OnVerify := procedure begin Inc(LVerifyCalls); if LVerifyCalls = 2 then begin LEngine.SetBoundWindowLease(LLease2); LEngine.SetBoundWindowLease(LVerifyLease); end; end;
+      LRes := LEngine.CommitClick(MakeActionReq('r6-03-aba', 'prof.r6', 'c-hc'));
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LThrowDev.ClickCalls); Assert.AreEqual('aborted', LStore.GetCommitState('r6-03-aba'));
+      LVerifyLeaseObj.OnVerify := nil;
+    finally LEngine.Free; end;
+  finally
+    LStore.Free;
+    if TDirectory.Exists(LDir) then TDirectory.Delete(LDir, True);
   end;
 end;
 

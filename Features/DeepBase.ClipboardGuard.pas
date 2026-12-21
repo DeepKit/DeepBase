@@ -26,19 +26,27 @@ type
 
   TClipboardGuard = class(TObject, IClipboardGuard)
   private
+    FRefCount: Integer;
+  protected
     FOriginalData: TDictionary<Cardinal, TBytes>;
     FOriginalFormats: TArray<Cardinal>;
     FSaved: Boolean;
     FModified: Boolean;
     FRestored: Boolean;
-    FRefCount: Integer;
     constructor CreateInternal(AAutoSave: Boolean);
-    function TryOpenClipboard: Boolean;
-    procedure RestoreInternal;
-    function PreCheckMemory: Boolean;
-    function SaveBackupToTemp: Boolean;
-    function SaveBackupToPath(const APath: string): Boolean;
-  protected
+    function TryOpenClipboard: Boolean; virtual;
+    procedure DoCloseClipboard; virtual;
+    function DoEmptyClipboard: Boolean; virtual;
+    function DoAllocGlobal(ASize: SIZE_T): HGLOBAL; virtual;
+    function DoLockGlobal(AMem: HGLOBAL): Pointer; virtual;
+    procedure DoUnlockGlobal(AMem: HGLOBAL); virtual;
+    procedure DoFreeGlobal(AMem: HGLOBAL); virtual;
+    function DoSetClipboardData(AFormat: Cardinal; AMem: HGLOBAL): THandle; virtual;
+    function RestoreInternal: Boolean; virtual;
+    function PreCheckMemory: Boolean; virtual;
+    function SaveBackupToTemp: Boolean; virtual;
+    function SaveBackupToPath(const APath: string): Boolean; virtual;
+    function RestoreRetryDelayMs: Cardinal; virtual;
     function _AddRef: Integer; stdcall;
     function _Release: Integer; stdcall;
     function QueryInterface(const IID: TGUID; out Obj): HResult; stdcall;
@@ -93,19 +101,25 @@ begin
         try
           if PreCheckMemory then
           begin
-            RestoreInternal;
-            FRestored := True;
-            FModified := False;
+            if RestoreInternal then
+            begin
+              FRestored := True;
+              FModified := False;
+              Restored := True;
+              Break;
+            end
+            else
+              Logger.Error('ClipboardGuard: restore write incomplete', 'Clipboard');
           end
           else
             Logger.Error('ClipboardGuard: insufficient memory for full restore', 'Clipboard');
-          Restored := True;
-          Break;
         finally
-          CloseClipboard;
+          DoCloseClipboard;
         end;
       end;
-      Sleep(200);
+      var LDelay := RestoreRetryDelayMs;
+      if LDelay > 0 then
+        Sleep(LDelay);
     end;
 
     if not Restored then
@@ -149,6 +163,46 @@ begin
   Result := OpenClipboard(0);
 end;
 
+procedure TClipboardGuard.DoCloseClipboard;
+begin
+  CloseClipboard;
+end;
+
+function TClipboardGuard.DoEmptyClipboard: Boolean;
+begin
+  Result := EmptyClipboard;
+end;
+
+function TClipboardGuard.DoAllocGlobal(ASize: SIZE_T): HGLOBAL;
+begin
+  Result := GlobalAlloc(GMEM_MOVEABLE, ASize);
+end;
+
+function TClipboardGuard.DoLockGlobal(AMem: HGLOBAL): Pointer;
+begin
+  Result := GlobalLock(AMem);
+end;
+
+procedure TClipboardGuard.DoUnlockGlobal(AMem: HGLOBAL);
+begin
+  GlobalUnlock(AMem);
+end;
+
+procedure TClipboardGuard.DoFreeGlobal(AMem: HGLOBAL);
+begin
+  GlobalFree(AMem);
+end;
+
+function TClipboardGuard.DoSetClipboardData(AFormat: Cardinal; AMem: HGLOBAL): THandle;
+begin
+  Result := SetClipboardData(AFormat, AMem);
+end;
+
+function TClipboardGuard.RestoreRetryDelayMs: Cardinal;
+begin
+  Result := 200;
+end;
+
 procedure TClipboardGuard.Save;
 begin
   FModified := False;
@@ -176,22 +230,26 @@ begin
       var hData := GetClipboardData(Fmt);
       if hData <> 0 then
       begin
-        var pData := GlobalLock(hData);
-        var DataSize := GlobalSize(hData);
-        if DataSize > 0 then
-        begin
-          var Bytes: TBytes;
-          SetLength(Bytes, DataSize);
-          Move(pData^, Bytes[0], DataSize);
-          FOriginalData.AddOrSetValue(Fmt, Bytes);
+        var pData := DoLockGlobal(hData);
+        if pData <> nil then
+        try
+          var DataSize := GlobalSize(hData);
+          if DataSize > 0 then
+          begin
+            var Bytes: TBytes;
+            SetLength(Bytes, DataSize);
+            Move(pData^, Bytes[0], DataSize);
+            FOriginalData.AddOrSetValue(Fmt, Bytes);
+          end;
+        finally
+          DoUnlockGlobal(hData);
         end;
-        GlobalUnlock(hData);
       end;
     end;
 
     FSaved := True;
   finally
-    CloseClipboard;
+    DoCloseClipboard;
   end;
 end;
 
@@ -207,26 +265,27 @@ begin
   try
     FModified := True;
     FRestored := False;
-    EmptyClipboard;
+    if not DoEmptyClipboard then
+      raise EClipboardError.Create('EmptyClipboard failed for SetContent');
     var CharSize := (Length(Text) + 1) * SizeOf(Char);
-    var hMem := GlobalAlloc(GMEM_MOVEABLE, CharSize);
+    var hMem := DoAllocGlobal(CharSize);
     if hMem = 0 then
       raise EClipboardError.Create('GlobalAlloc failed for SetContent');
-    var pMem := GlobalLock(hMem);
+    var pMem := DoLockGlobal(hMem);
     if pMem = nil then
     begin
-      GlobalFree(hMem);
+      DoFreeGlobal(hMem);
       raise EClipboardError.Create('GlobalLock failed for SetContent');
     end;
     Move(PChar(Text)^, pMem^, CharSize);
-    GlobalUnlock(hMem);
-    if SetClipboardData(CF_UNICODETEXT, hMem) = 0 then
+    DoUnlockGlobal(hMem);
+    if DoSetClipboardData(CF_UNICODETEXT, hMem) = 0 then
     begin
-      GlobalFree(hMem);
+      DoFreeGlobal(hMem);
       raise EClipboardError.Create('SetClipboardData failed for SetContent');
     end;
   finally
-    CloseClipboard;
+    DoCloseClipboard;
   end;
 end;
 
@@ -237,27 +296,28 @@ begin
   try
     FModified := True;
     FRestored := False;
-    EmptyClipboard;
+    if not DoEmptyClipboard then
+      raise EClipboardError.Create('EmptyClipboard failed for SetContentBytes');
     var DataLen := Length(Data);
-    var hMem := GlobalAlloc(GMEM_MOVEABLE, DataLen);
+    var hMem := DoAllocGlobal(DataLen);
     if hMem = 0 then
       raise EClipboardError.Create('GlobalAlloc failed for SetContentBytes');
-    var pMem := GlobalLock(hMem);
+    var pMem := DoLockGlobal(hMem);
     if pMem = nil then
     begin
-      GlobalFree(hMem);
+      DoFreeGlobal(hMem);
       raise EClipboardError.Create('GlobalLock failed for SetContentBytes');
     end;
     if DataLen > 0 then
       Move(Data[0], pMem^, DataLen);
-    GlobalUnlock(hMem);
-    if SetClipboardData(Fmt, hMem) = 0 then
+    DoUnlockGlobal(hMem);
+    if DoSetClipboardData(Fmt, hMem) = 0 then
     begin
-      GlobalFree(hMem);
+      DoFreeGlobal(hMem);
       raise EClipboardError.Create('SetClipboardData failed for SetContentBytes');
     end;
   finally
-    CloseClipboard;
+    DoCloseClipboard;
   end;
 end;
 
@@ -294,6 +354,8 @@ begin
 end;
 
 procedure TClipboardGuard.Restore;
+var
+  LRestoredOk: Boolean;
 begin
   if (not FSaved) or (not FModified) or FRestored then Exit;
   if not TryOpenClipboard then
@@ -303,36 +365,49 @@ begin
       raise EClipboardError.Create('Cannot open clipboard for Restore');
   end;
   try
-    RestoreInternal;
-    FRestored := True;
-    FModified := False;
+    LRestoredOk := RestoreInternal;
   finally
-    CloseClipboard;
+    DoCloseClipboard;
   end;
+  if not LRestoredOk then
+    raise EClipboardError.Create('Clipboard restore incomplete');
+  FRestored := True;
+  FModified := False;
 end;
 
-procedure TClipboardGuard.RestoreInternal;
+function TClipboardGuard.RestoreInternal: Boolean;
 begin
   // Always clear pasted content even when the original clipboard was empty.
-  EmptyClipboard;
-  if Length(FOriginalFormats) = 0 then Exit;
+  if not DoEmptyClipboard then
+    Exit(False);
+  if Length(FOriginalFormats) = 0 then
+    Exit(True);
+  Result := True;
   for var Fmt in FOriginalFormats do
   begin
     if not FOriginalData.ContainsKey(Fmt) then Continue;
     var Bytes := FOriginalData[Fmt];
     if Length(Bytes) = 0 then Continue;
-    var hMem := GlobalAlloc(GMEM_MOVEABLE, Length(Bytes));
-    if hMem = 0 then Continue;
-    var pMem := GlobalLock(hMem);
+    var hMem := DoAllocGlobal(Length(Bytes));
+    if hMem = 0 then
+    begin
+      Result := False;
+      Continue;
+    end;
+    var pMem := DoLockGlobal(hMem);
     if pMem = nil then
     begin
-      GlobalFree(hMem);
+      DoFreeGlobal(hMem);
+      Result := False;
       Continue;
     end;
     Move(Bytes[0], pMem^, Length(Bytes));
-    GlobalUnlock(hMem);
-    if SetClipboardData(Fmt, hMem) = 0 then
-      GlobalFree(hMem);
+    DoUnlockGlobal(hMem);
+    if DoSetClipboardData(Fmt, hMem) = 0 then
+    begin
+      DoFreeGlobal(hMem);
+      Result := False;
+    end;
   end;
 end;
 

@@ -76,6 +76,8 @@ type
     [Test]
     procedure Test_ClipboardGuard_DeferredAndUtf16Decode;
     [Test]
+    procedure Test_ClipboardGuard_RestoreWriteFailuresAndFallback;
+    [Test]
     procedure Test_InputWin32Adapter_VerdictMappingAndBindTarget;
     [Test]
     procedure Test_Engine_FocusGuard_BlocksUipiAndHung;
@@ -792,6 +794,306 @@ begin
 
   LUnterminated := TBytes.Create($41, $00, $42, $00);
   Assert.AreEqual('AB', DecodeClipboardUnicodeText(LUnterminated));
+end;
+
+type
+  TW4BInjectedClipboardGuard = class(TClipboardGuard)
+  protected
+    function TryOpenClipboard: Boolean; override;
+    procedure DoCloseClipboard; override;
+    function DoEmptyClipboard: Boolean; override;
+    function DoAllocGlobal(ASize: SIZE_T): HGLOBAL; override;
+    function DoLockGlobal(AMem: HGLOBAL): Pointer; override;
+    procedure DoUnlockGlobal(AMem: HGLOBAL); override;
+    procedure DoFreeGlobal(AMem: HGLOBAL); override;
+    function DoSetClipboardData(AFormat: Cardinal; AMem: HGLOBAL): THandle; override;
+    function PreCheckMemory: Boolean; override;
+    function SaveBackupToTemp: Boolean; override;
+    function SaveBackupToPath(const APath: string): Boolean; override;
+    function RestoreRetryDelayMs: Cardinal; override;
+  public
+    FailEmpty: Boolean;
+    FailAlloc: Boolean;
+    FailLock: Boolean;
+    FailSetData: Boolean;
+    FailSetDataAfterCall: Integer;
+    AllocCount: Integer;
+    FreeCount: Integer;
+    EmptyCalls: Integer;
+    SetDataCalls: Integer;
+    BackupCalls: Integer;
+    EmptyCallsPtr: PInteger;
+    BackupCallsPtr: PInteger;
+    constructor CreateInjected;
+    procedure SeedOriginalText(const AText: string);
+    function IsRestoredFlag: Boolean;
+    function IsModifiedFlag: Boolean;
+  end;
+
+function TW4BInjectedClipboardGuard.TryOpenClipboard: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TW4BInjectedClipboardGuard.DoCloseClipboard;
+begin
+end;
+
+function TW4BInjectedClipboardGuard.DoEmptyClipboard: Boolean;
+begin
+  Inc(EmptyCalls);
+  if EmptyCallsPtr <> nil then
+    Inc(EmptyCallsPtr^);
+  Result := not FailEmpty;
+end;
+
+function TW4BInjectedClipboardGuard.DoAllocGlobal(ASize: SIZE_T): HGLOBAL;
+var
+  LPtr: Pointer;
+begin
+  if FailAlloc then
+  begin
+    Result := 0;
+  end
+  else
+  begin
+    GetMem(LPtr, ASize);
+    Inc(AllocCount);
+    Result := HGLOBAL(LPtr);
+  end;
+end;
+
+function TW4BInjectedClipboardGuard.DoLockGlobal(AMem: HGLOBAL): Pointer;
+begin
+  if FailLock then
+    Result := nil
+  else
+    Result := Pointer(AMem);
+end;
+
+procedure TW4BInjectedClipboardGuard.DoUnlockGlobal(AMem: HGLOBAL);
+begin
+end;
+
+procedure TW4BInjectedClipboardGuard.DoFreeGlobal(AMem: HGLOBAL);
+begin
+  if AMem <> 0 then
+  begin
+    FreeMem(Pointer(AMem));
+    Inc(FreeCount);
+  end;
+end;
+
+function TW4BInjectedClipboardGuard.DoSetClipboardData(AFormat: Cardinal; AMem: HGLOBAL): THandle;
+begin
+  Inc(SetDataCalls);
+  if FailSetData or ((FailSetDataAfterCall > 0) and (SetDataCalls > FailSetDataAfterCall)) then
+    Result := 0
+  else
+  begin
+    FreeMem(Pointer(AMem));
+    Inc(FreeCount);
+    Result := THandle(1);
+  end;
+end;
+
+function TW4BInjectedClipboardGuard.PreCheckMemory: Boolean;
+begin
+  Result := True;
+end;
+
+function TW4BInjectedClipboardGuard.SaveBackupToTemp: Boolean;
+begin
+  Inc(BackupCalls);
+  if BackupCallsPtr <> nil then
+    Inc(BackupCallsPtr^);
+  Result := True;
+end;
+
+function TW4BInjectedClipboardGuard.SaveBackupToPath(const APath: string): Boolean;
+begin
+  Inc(BackupCalls);
+  if BackupCallsPtr <> nil then
+    Inc(BackupCallsPtr^);
+  Result := True;
+end;
+
+function TW4BInjectedClipboardGuard.RestoreRetryDelayMs: Cardinal;
+begin
+  Result := 0;
+end;
+
+constructor TW4BInjectedClipboardGuard.CreateInjected;
+begin
+  inherited CreateInternal(False);
+end;
+
+procedure TW4BInjectedClipboardGuard.SeedOriginalText(const AText: string);
+var
+  LBytes: TBytes;
+begin
+  SetLength(LBytes, (Length(AText) + 1) * SizeOf(Char));
+  Move(PChar(AText)^, LBytes[0], Length(LBytes));
+  SetLength(FOriginalFormats, 1);
+  FOriginalFormats[0] := CF_UNICODETEXT;
+  FOriginalData.AddOrSetValue(CF_UNICODETEXT, LBytes);
+  FSaved := True;
+  FModified := True;
+  FRestored := False;
+end;
+
+function TW4BInjectedClipboardGuard.IsRestoredFlag: Boolean;
+begin
+  Result := FRestored;
+end;
+
+function TW4BInjectedClipboardGuard.IsModifiedFlag: Boolean;
+begin
+  Result := FModified;
+end;
+
+procedure TTestDesktopW4BKernel.Test_ClipboardGuard_RestoreWriteFailuresAndFallback;
+var
+  LGuard: TW4BInjectedClipboardGuard;
+  LRaised: Boolean;
+  LEmptyAfterRestore: Integer;
+  LBackups: Integer;
+  LSink: TFakeInputSink;
+  LFocusBack: TFakeFocusBackend;
+  LFocus: TWin32FocusGuard;
+  LDriver: TWin32InputDriver;
+begin
+  // (a) EmptyClipboard failure keeps FRestored=False, raises on Restore, retries 5x in Destroy and backs up
+  LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+  LGuard.SeedOriginalText('orig-empty');
+  LGuard.FailEmpty := True;
+  LRaised := False;
+  try
+    LGuard.Restore;
+  except
+    on E: Exception do
+      LRaised := True;
+  end;
+  Assert.IsTrue(LRaised);
+  Assert.IsFalse(LGuard.IsRestoredFlag);
+  Assert.IsTrue(LGuard.IsModifiedFlag);
+  LEmptyAfterRestore := 0;
+  LBackups := 0;
+  LGuard.EmptyCallsPtr := @LEmptyAfterRestore;
+  LGuard.BackupCallsPtr := @LBackups;
+  LGuard.Free;
+  Assert.AreEqual(5, LEmptyAfterRestore);
+  Assert.AreEqual(1, LBackups);
+
+  // (b) GlobalAlloc failure raises and does not mark restored
+  LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+  try
+    LGuard.SeedOriginalText('orig-alloc');
+    LGuard.FailAlloc := True;
+    LRaised := False;
+    try
+      LGuard.Restore;
+    except
+      on E: Exception do
+        LRaised := True;
+    end;
+    Assert.IsTrue(LRaised);
+    Assert.IsFalse(LGuard.IsRestoredFlag);
+    Assert.IsTrue(LGuard.IsModifiedFlag);
+    Assert.AreEqual(LGuard.AllocCount, LGuard.FreeCount);
+  finally
+    LGuard.Free;
+  end;
+
+  // (c) GlobalLock failure raises, frees handle, and leaves FRestored=False
+  LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+  try
+    LGuard.SeedOriginalText('orig-lock');
+    LGuard.FailLock := True;
+    LRaised := False;
+    try
+      LGuard.Restore;
+    except
+      on E: Exception do
+        LRaised := True;
+    end;
+    Assert.IsTrue(LRaised);
+    Assert.IsFalse(LGuard.IsRestoredFlag);
+    Assert.IsTrue(LGuard.IsModifiedFlag);
+    Assert.AreEqual(1, LGuard.AllocCount);
+    Assert.AreEqual(1, LGuard.FreeCount);
+  finally
+    LGuard.Free;
+  end;
+
+  // (d) SetClipboardData failure raises, frees handle, and clears once transient failure recovers
+  LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+  try
+    LGuard.SeedOriginalText('orig-setdata');
+    LGuard.FailSetData := True;
+    LRaised := False;
+    try
+      LGuard.Restore;
+    except
+      on E: Exception do
+        LRaised := True;
+    end;
+    Assert.IsTrue(LRaised);
+    Assert.IsFalse(LGuard.IsRestoredFlag);
+    Assert.IsTrue(LGuard.IsModifiedFlag);
+    Assert.AreEqual(1, LGuard.AllocCount);
+    Assert.AreEqual(1, LGuard.FreeCount);
+    LGuard.FailSetData := False;
+    LGuard.Restore;
+    Assert.IsTrue(LGuard.IsRestoredFlag);
+    Assert.IsFalse(LGuard.IsModifiedFlag);
+    Assert.AreEqual(2, LGuard.AllocCount);
+    Assert.AreEqual(2, LGuard.FreeCount);
+  finally
+    LGuard.Free;
+  end;
+
+  // (e) PasteWithGuard reports wioClipboardFailed when restore SetClipboardData fails
+  LSink := TFakeInputSink.Create;
+  LFocusBack := TFakeFocusBackend.Create;
+  LFocusBack.State.TargetHwnd := HWND(777);
+  LFocusBack.State.IsValidWindow := True;
+  LFocusBack.State.IsForegroundOrChild := True;
+  LFocus := TWin32FocusGuard.Create(LFocusBack);
+  LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
+  try
+    LDriver.BindTargetWindow(HWND(777));
+    LDriver.SetKeyFocusProbe(
+      function(ATargetHwnd: HWND; out AFocusHwnd: HWND): Boolean
+      begin
+        AFocusHwnd := ATargetHwnd;
+        Result := True;
+      end);
+    LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+    LGuard.SeedOriginalText('orig-paste');
+    LGuard.FailSetDataAfterCall := 1;
+    var LGuardIntf: IClipboardGuard := LGuard;
+    Assert.AreEqual(Ord(wioClipboardFailed), Ord(LDriver.PasteWithGuard('new-paste', LGuardIntf, 0)));
+    Assert.IsFalse(LGuard.IsRestoredFlag);
+    LGuard.FailSetDataAfterCall := 0;
+  finally
+    LDriver.Free;
+    LFocus.Free;
+  end;
+
+  // (f) Successful explicit Restore disarms destructor retry
+  LGuard := TW4BInjectedClipboardGuard.CreateInjected;
+  LGuard.SeedOriginalText('orig-ok');
+  LGuard.Restore;
+  Assert.IsTrue(LGuard.IsRestoredFlag);
+  Assert.IsFalse(LGuard.IsModifiedFlag);
+  LEmptyAfterRestore := 0;
+  LBackups := 0;
+  LGuard.EmptyCallsPtr := @LEmptyAfterRestore;
+  LGuard.BackupCallsPtr := @LBackups;
+  LGuard.Free;
+  Assert.AreEqual(0, LEmptyAfterRestore);
+  Assert.AreEqual(0, LBackups);
 end;
 
 procedure TTestDesktopW4BKernel.Test_InputWin32Adapter_VerdictMappingAndBindTarget;

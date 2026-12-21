@@ -80,16 +80,23 @@ type
     function GetLastDispatchState: TGuiDispatchState;
   end;
 
+  { 可选扩展接口：上报最近一次 LocateByOcrLabel 唯一命中的原始标签文本。 }
+  IOcrMatchLabelReporter = interface
+    ['{6F3A9B21-8C44-4E19-9D2B-3A71E5C08F42}']
+    function GetLastMatchedOcrLabel: string;
+  end;
+
   { 屏幕快照提供者：返回值转移所有权（定位器用后 Release）。
     未注入时 TVisualMapLocator 走真实截屏；门禁测试注入合成快照替代截屏数据源。 }
   TGuiSnapshotProvider = reference to function(
     const AEnv: TGuiEnvFingerprint): TPixelBuffer;
 
-  TVisualMapLocator = class(TInterfacedObject, ILocatorStrategy)
+  TVisualMapLocator = class(TInterfacedObject, ILocatorStrategy, IOcrMatchLabelReporter)
   private
     FTemplates: IGuiTemplateProvider;
     FOcr: IGuiOcrProvider;
     FSnapshotProvider: TGuiSnapshotProvider;
+    FLastMatchedOcrLabel: string;
     function LocateByEdgeZncc(const AProfile: TGuiProfileBundle;
       const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
       const ASnapshot: TPixelBuffer; out APoint: TPoint;
@@ -106,6 +113,7 @@ type
     constructor Create(const ATemplates: IGuiTemplateProvider;
       const AOcr: IGuiOcrProvider);
     function GetKind: TGuiLocatorKind;
+    function GetLastMatchedOcrLabel: string;
     function Locate(const AProfile: TGuiProfileBundle;
       const AControl: TGuiControlSpec; const AEnv: TGuiEnvFingerprint;
       out APoint: TPoint; out ARect: TRect; out AMessage: string): TGuiGateVerdict;
@@ -466,7 +474,6 @@ var
   LExpected, LScanRect: TRect;
   LW, LH, LX, LY, I, LPx, LPy, LMatches: Integer;
   LAllOk: Boolean;
-  LMinX, LMinY, LMaxX, LMaxY: Integer;
 begin
   Result := gvAnchorMismatch;
   AMessage := '';
@@ -505,7 +512,6 @@ begin
     for LX := LScanRect.Left to LScanRect.Right - 1 do
     begin
       LAllOk := True;
-      LMinX := MaxInt; LMinY := MaxInt; LMaxX := -MaxInt; LMaxY := -MaxInt;
       for I := 0 to High(LSpecs) do
       begin
         LPx := LX + LSpecs[I].DX;
@@ -516,10 +522,6 @@ begin
           LAllOk := False;
           Break;
         end;
-        if LPx < LMinX then LMinX := LPx;
-        if LPy < LMinY then LMinY := LPy;
-        if LPx > LMaxX then LMaxX := LPx;
-        if LPy > LMaxY then LMaxY := LPy;
       end;
       if LAllOk then
       begin
@@ -529,9 +531,10 @@ begin
           AMessage := 'multi-color anchor ambiguous (>1 hit)';
           Exit(gvAnchorAmbiguous);
         end;
+        // Sparse color samples only prove the anchor point (never promote the sampling bbox
+        // or a synthetic 5x5 box into a wide clickable interior rect).
         APoint := Point(ASnapshot.OriginX + LX, ASnapshot.OriginY + LY);
-        ARect := Rect(ASnapshot.OriginX + LMinX, ASnapshot.OriginY + LMinY,
-          ASnapshot.OriginX + LMaxX + 1, ASnapshot.OriginY + LMaxY + 1);
+        ARect := Rect(APoint.X, APoint.Y, APoint.X + 1, APoint.Y + 1);
       end;
     end;
   if LMatches = 0 then
@@ -610,9 +613,11 @@ begin
         Inc(LMatches);
         if LMatches > 1 then
         begin
+          FLastMatchedOcrLabel := '';
           AMessage := 'expected ocr label ambiguous (>1 hit)';
           Exit(gvAnchorAmbiguous);
         end;
+        FLastMatchedOcrLabel := LItem.Text;
         ARect := Rect(LCropRect.Left + LItem.Bounds.Left + ASnapshot.OriginX,
           LCropRect.Top + LItem.Bounds.Top + ASnapshot.OriginY,
           LCropRect.Left + LItem.Bounds.Right + ASnapshot.OriginX,
@@ -638,6 +643,7 @@ begin
   APoint := Point(0, 0);
   ARect := Rect(0, 0, 0, 0);
   AMessage := '';
+  FLastMatchedOcrLabel := '';
   if Assigned(FSnapshotProvider) then
     LSnapshot := FSnapshotProvider(AEnv)  { 提供者转移所有权，用后 Release }
   else
@@ -662,6 +668,11 @@ begin
   finally
     LSnapshot.Release;
   end;
+end;
+
+function TVisualMapLocator.GetLastMatchedOcrLabel: string;
+begin
+  Result := FLastMatchedOcrLabel;
 end;
 
 { TUIALocator }

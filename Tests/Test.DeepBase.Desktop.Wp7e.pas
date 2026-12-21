@@ -65,6 +65,7 @@ type
     OpBeginCount: Integer;
     OpEndCount: Integer;
     LastOpId: string;
+    LastBoundHwnd: HWND;
     DenyWindowBound: Boolean;
     OnBeginHook: TFunc<string, Boolean>;
     OnEndHook: TProc<string>;
@@ -125,6 +126,7 @@ end;
 function TFakeCalController.OnWindowBound(const AIdentity: TWindowTripleIdentity): Boolean;
 begin
   Inc(BoundCount);
+  LastBoundHwnd := AIdentity.FrameRoot.Hwnd;
   Result := not DenyWindowBound;
 end;
 
@@ -634,6 +636,8 @@ begin
         LCtrl.DenyWindowBound := True;
         Assert.AreEqual(Ord(wbvNeedsRebind),
           Ord(LBar.CompleteDragAtPoint(LOtherCenter, Point(999, 999), False, 1)));
+        Assert.AreEqual(UInt64(LOtherTarget.Handle), UInt64(LCtrl.LastBoundHwnd),
+          'controller must receive the second distinct target HWND');
         Assert.IsTrue(LBar.HasBoundIdentity);
         Assert.AreEqual(UInt64(LTarget.Handle), UInt64(LBar.BoundIdentity.FrameRoot.Hwnd),
           'second rejected bind on distinct target must preserve prior accepted identity');

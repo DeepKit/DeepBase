@@ -21,18 +21,30 @@ interface
 uses
   DUnitX.TestFramework,
   System.SysUtils,
+  System.Classes,
   System.Types,
   System.IOUtils,
   System.DateUtils,
+  System.JSON,
+  System.Zip,
   System.RegularExpressions,
+  Winapi.Windows,
   Vcl.Graphics,
   FireDAC.Comp.Client,
   FireDAC.Phys.SQLite,
+  DeepBase.Crypto.RSA,
+  DeepBase.Crypto.JCS,
+  DeepBase.Manifest.Verifier,
   DeepBase.Desktop.Perception.ColorMatch,
+  DeepBase.Platform.Win32.Focus,
+  DeepBase.Platform.Win32.Input,
   DeepBase.Desktop.Actor.Types,
   DeepBase.Desktop.Actor.ProfileStore,
   DeepBase.Desktop.Actor.Calibration,
-  DeepBase.Desktop.Actor.Locators;
+  DeepBase.Desktop.Actor.Locators,
+  DeepBase.Desktop.Actor.InputWin32,
+  DeepBase.Desktop.Actor.Engine,
+  Da001.TestKit;
 
 type
   [TestFixture]
@@ -44,6 +56,8 @@ type
     procedure Test_Wp7c_CalibrationDb_DeleteModeCasTombstoneAndRecreateGuid;
     [Test]
     procedure Test_Wp7c_Locators_UniquenessAndZeroFullImageFallback;
+    [Test]
+    procedure Test_Wp7c_OcrExpectedText_BindsActualMatchedLabel;
     [Test]
     procedure Test_Wp7c_Boundary_LineLimitAndZeroVclForms;
   end;
@@ -63,6 +77,170 @@ function TFakeOcrItemsProvider.RecognizeItems(const ABuf: TPixelBuffer;
 begin
   AItems := Copy(Items);
   Result := True;
+end;
+
+type
+  TWp7cFakeInputSink = class(TInterfacedObject, IWin32InputSink)
+  public
+    Bounds: TRect;
+    MouseDownCalls: Integer;
+    function GetVirtualDesktopBounds: TRect;
+    function DispatchInputs(const AInputs: TArray<TInput>;
+      out ASentCount: Cardinal; out ALastError: Cardinal): Boolean;
+  end;
+
+  TWp7cFakeFocusBackend = class(TInterfacedObject, IWin32FocusBackend)
+  public
+    function ProbeWindow(ATargetHwnd: HWND): TWin32FocusState;
+    function RequestForeground(ATargetHwnd: HWND; out AError: string): Boolean;
+  end;
+
+function TWp7cFakeInputSink.GetVirtualDesktopBounds: TRect;
+begin
+  Result := Bounds;
+end;
+
+function TWp7cFakeInputSink.DispatchInputs(const AInputs: TArray<TInput>;
+  out ASentCount: Cardinal; out ALastError: Cardinal): Boolean;
+var
+  I: Integer;
+begin
+  ALastError := 0;
+  for I := 0 to High(AInputs) do
+    if (AInputs[I].Itype = INPUT_MOUSE) and
+       ((AInputs[I].mi.dwFlags and MOUSEEVENTF_LEFTDOWN) <> 0) then
+      Inc(MouseDownCalls);
+  ASentCount := Cardinal(Length(AInputs));
+  Result := True;
+end;
+
+function TWp7cFakeFocusBackend.ProbeWindow(ATargetHwnd: HWND): TWin32FocusState;
+begin
+  Result := Default(TWin32FocusState);
+  Result.TargetHwnd := ATargetHwnd;
+  Result.IsValidWindow := True;
+  Result.IsForegroundOrChild := True;
+end;
+
+function TWp7cFakeFocusBackend.RequestForeground(ATargetHwnd: HWND; out AError: string): Boolean;
+begin
+  AError := '';
+  Result := True;
+end;
+
+function BuildWp7cOcrPack: TBytes;
+var
+  LProf, LAbi, LManifest, LSigning, LFile: TJSONObject;
+  LFiles: TJSONArray;
+  LPair: TJSONPair;
+  LSigner: TRSASigner;
+  LSig, LCanon: string;
+  LProfBytes, LManBytes: TBytes;
+  LMs, LTmp: TMemoryStream;
+  LZip: TZipFile;
+begin
+  LProf := TJSONObject.Create;
+  try
+    LProf.AddPair('profile_key', 'prof.wp7c.ocr');
+    LProf.AddPair('generation', TJSONNumber.Create(1));
+    LProf.AddPair('app_ver_band', '1.x');
+    LProf.AddPair('locator_strategy', 'visual_map');
+    LProf.AddPair('process_exe_name', 'wp7c-host.exe');
+    LProf.AddPair('window_class', 'Wp7cHostWnd');
+    LProf.AddPair('dpi_scale_pct', TJSONNumber.Create(100));
+    LProf.AddPair('expected_w', TJSONNumber.Create(60));
+    LProf.AddPair('expected_h', TJSONNumber.Create(60));
+    LProf.AddPair('os_major', TJSONNumber.Create(10));
+    LProf.AddPair('trust_tier', 'prod');
+    LProf.AddPair('promotion_stage', 'prod');
+    LProf.AddPair('calibrator_id', 'wp7c-cal');
+    LProf.AddPair('approver_id', 'wp7c-app');
+    LProf.AddPair('geometry_origin', 'client_physical_px');
+    LAbi := TJSONObject.Create;
+    LAbi.AddPair('major', TJSONNumber.Create(1));
+    LAbi.AddPair('minor', TJSONNumber.Create(1));
+    LProf.AddPair('abi', LAbi);
+    LProf.AddPair('controls', TJSONObject.ParseJSONValue(
+      '[{"control_key":"c-read","risk_level":"read","locator_kind":"visual_map",' +
+      '"visual_match":"ocr_label","expected_labels":["Confirm","Cancel"],' +
+      '"expected_rect_rel":{"x":0,"y":0,"w":40,"h":40},"layout_tolerance_px":20},' +
+      '{"control_key":"c-hc","risk_level":"commit","commit_guard_mode":"human_confirm",' +
+      '"locator_kind":"visual_map","visual_match":"ocr_label","expected_labels":["Confirm","Cancel"],' +
+      '"expected_rect_rel":{"x":0,"y":0,"w":40,"h":40},"layout_tolerance_px":20}]'));
+    LProfBytes := FakeText(LProf.ToJSON);
+  finally
+    LProf.Free;
+  end;
+  LManifest := TJSONObject.Create;
+  try
+    LManifest.AddPair('signing_key_id', Da001TestKeyId);
+    LManifest.AddPair('algorithm', CManifestAlgorithmRsaSha256);
+    LManifest.AddPair('generation', TJSONNumber.Create(1));
+    LManifest.AddPair('issued_at', DateToISO8601(IncSecond(TTimeZone.Local.ToUniversalTime(Now), -5), True));
+    LManifest.AddPair('expires_at', DateToISO8601(IncDay(TTimeZone.Local.ToUniversalTime(Now), 365), True));
+    LAbi := TJSONObject.Create;
+    LAbi.AddPair('major', TJSONNumber.Create(1));
+    LAbi.AddPair('minor', TJSONNumber.Create(1));
+    LManifest.AddPair('abi', LAbi);
+    LFiles := TJSONArray.Create;
+    LFile := TJSONObject.Create;
+    LFile.AddPair('path', 'profile.json');
+    LFile.AddPair('sha256', Sha256HexOf(LProfBytes));
+    LFiles.AddElement(LFile);
+    LManifest.AddPair('files', LFiles);
+    LSigning := TJSONObject.Create;
+    try
+      for LPair in LManifest do
+        if not SameText(LPair.JsonString.Value, 'signature') then
+          LSigning.AddPair(LPair.Clone as TJSONPair);
+      LCanon := TJsonCanonicalizer.Canonicalize(LSigning);
+    finally
+      LSigning.Free;
+    end;
+    LSigner := TRSASigner.Create;
+    try
+      if not LSigner.LoadPrivateKeyPEM(TEST_PRIVATE_PEM) then
+        raise Exception.Create('wp7c signer load failed');
+      LSig := LSigner.Sign(LCanon);
+    finally
+      LSigner.Free;
+    end;
+    LManifest.AddPair('signature', LSig);
+    LManBytes := FakeText(LManifest.ToJSON);
+  finally
+    LManifest.Free;
+  end;
+  LMs := TMemoryStream.Create;
+  try
+    LZip := TZipFile.Create;
+    try
+      LZip.Open(LMs, zmWrite);
+      LTmp := TMemoryStream.Create;
+      try
+        LTmp.WriteBuffer(LProfBytes, Length(LProfBytes));
+        LTmp.Position := 0;
+        LZip.Add(LTmp, 'profile.json');
+      finally
+        LTmp.Free;
+      end;
+      LTmp := TMemoryStream.Create;
+      try
+        LTmp.WriteBuffer(LManBytes, Length(LManBytes));
+        LTmp.Position := 0;
+        LZip.Add(LTmp, 'manifest.json');
+      finally
+        LTmp.Free;
+      end;
+      LZip.Close;
+    finally
+      LZip.Free;
+    end;
+    LMs.Position := 0;
+    SetLength(Result, LMs.Size);
+    LMs.ReadBuffer(Result, LMs.Size);
+  finally
+    LMs.Free;
+  end;
 end;
 
 function MakeRectRel(AX, AY, AW, AH: Integer): TGuiRectRel;
@@ -227,7 +405,7 @@ var
   LDir, LCalDb, LConsDb, LSharedDb, LGuid1, LGuid2, LErr, LScope, LLuid: string;
   LStore: TGuiProfileStore;
   LCal: TGuiCalibrationStore;
-  LLease, LLoaded: TGuiCalibrationLease;
+  LLease, LLease2, LLeaseWrongId, LLeaseNewScope, LLoaded: TGuiCalibrationLease;
   LTomb: Int64;
   LNow: TDateTime;
   LConn: TFDConnection;
@@ -307,10 +485,42 @@ begin
       Assert.AreEqual(clsRevokedOrExpired, LCal.TryLoadActiveLease(LScope, LLuid, LNow, LLoaded, LTomb, LErr));
       Assert.AreEqual('REVOCATIONS_TABLE_MISSING', LErr);
 
-      // Delete + recreate produces new db_instance_guid
+      // Delete + recreate produces new db_instance_guid; restore revocations table for active checks
       TFile.Delete(LCalDb);
       LCal.EnsureSchema;
       Assert.IsTrue(LCal.GetDbInstanceGuid(LGuid2) and (LGuid2 <> LGuid1));
+      LStore := TGuiProfileStore.Create(LSharedDb, LConsDb);
+      try
+        LStore.EnsureSchemas;
+      finally
+        LStore.Free;
+      end;
+
+      // R6-07: stale db_instance_guid and mismatched lease_id rejected inside write tx
+      LLease2 := Default(TGuiCalibrationLease);
+      LLease2.ScopeKey := LScope; LLease2.ConsumerId := 'cons1'; LLease2.ProfileKey := 'prof1';
+      LLease2.ProfileGeneration := 1; LLease2.ControlKey := 'ok_btn'; LLease2.ScreenScopeKey := 'EDID:TEST';
+      LLease2.BaseClientW := 800; LLease2.BaseClientH := 600; LLease2.OffsetDx := 6; LLease2.OffsetDy := 3;
+      LLease2.LeaseMode := clmLogonSession; LLease2.LogonLuidHex := LLuid;
+      LLease2.ExpiresAtUtc := IncHour(LNow, 12); LLease2.State := 'active';
+      Assert.IsTrue(LCal.TrySaveLease(LLease2, 0, LNow, LErr), LErr);
+      Assert.AreEqual(Int64(1), LLease2.LeaseRev);
+      Assert.AreEqual(LGuid2, LLease2.DbInstanceGuid);
+      LLease.LeaseRev := 1;
+      Assert.IsFalse(LCal.TrySaveLease(LLease, 1, LNow, LErr));
+      Assert.AreEqual('CAS_DB_INSTANCE_MISMATCH', LErr);
+      LLeaseWrongId := LLease2;
+      LLeaseWrongId.LeaseId := 'wrong-lease-id';
+      Assert.IsFalse(LCal.TrySaveLease(LLeaseWrongId, 1, LNow, LErr));
+      Assert.AreEqual('CAS_LEASE_ID_MISMATCH', LErr);
+      LLeaseNewScope := LLease;
+      LLeaseNewScope.ScopeKey := MakeCalibrationScopeKey('cons1', 'prof1', 1, 'other_btn', 'EDID:TEST');
+      Assert.IsFalse(LCal.TrySaveLease(LLeaseNewScope, 0, LNow, LErr));
+      Assert.AreEqual('CAS_DB_INSTANCE_MISMATCH', LErr);
+      Assert.AreEqual(clsActive, LCal.TryLoadActiveLease(LScope, LLuid, LNow, LLoaded, LTomb, LErr), LErr);
+      Assert.AreEqual(LLease2.LeaseId, LLoaded.LeaseId);
+      Assert.AreEqual(Int64(1), LLoaded.LeaseRev);
+      Assert.AreEqual(6, LLoaded.OffsetDx);
     finally
       LCal.Free;
     end;
@@ -324,13 +534,19 @@ var
   LProfile: TGuiProfileBundle;
   LCtrl: TGuiControlSpec;
   LEnv: TGuiEnvFingerprint;
-  LBuf: TPixelBuffer;
   LFakeOcr: TFakeOcrItemsProvider;
   LLoc: TVisualMapLocator;
-  LPt: TPoint;
+  LLocIntf: ILocatorStrategy;
+  LPt, LCurPt: TPoint;
   LRect: TRect;
-  LMsg: string;
+  LMsg, LReason: string;
   LCands: TArray<TRect>;
+  LGuard: TWin32PreClickGuard;
+  LSink: TWp7cFakeInputSink;
+  LFocus: TWin32FocusGuard;
+  LDriver: TWin32InputDriver;
+  LDev: TWin32DesktopInputDevice;
+  LState: TGuiDispatchState;
 begin
   LProfile := Default(TGuiProfileBundle);
   LProfile.AbiMajor := 1;
@@ -340,12 +556,10 @@ begin
   LEnv.WindowRect := Rect(0, 0, 100, 100);
   LEnv.ClientScreenRectPx := Rect(0, 0, 100, 100);
 
-  // 1. ColorMulti exact bbox + ambiguous (>1 hit)
-  LBuf := MakeSolidBuf(40, 40, $00000000);
+  // 1. ColorMulti exact anchor point + 1x1 rect compatible with ValidateCursorBeforeLeftDown + ambiguous (>1 hit)
+  LLoc := TVisualMapLocator.Create(nil, nil);
+  LLocIntf := LLoc;
   try
-    SetBufPixel(LBuf, 5, 5, $00FF0000); SetBufPixel(LBuf, 15, 11, $0000FF00);
-    SetBufPixel(LBuf, 25, 25, $00FF0000); SetBufPixel(LBuf, 35, 31, $0000FF00);
-    LLoc := TVisualMapLocator.Create(nil, nil);
     LLoc.SetSnapshotProvider(function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
       begin Result := MakeSolidBuf(40, 40, $00000000);
         SetBufPixel(Result, 5, 5, $00FF0000); SetBufPixel(Result, 15, 11, $0000FF00);
@@ -354,12 +568,55 @@ begin
     LCtrl.LocatorKind := glkVisualMap; LCtrl.VisualMatch := gvmColorMulti;
     LCtrl.ColorPointSpecText := '0,0,#FF0000,10 | 10,6,#00FF00,10';
     LCtrl.ExpectedRectRel := MakeRectRel(0, 0, 40, 40); LCtrl.LayoutTolerancePx := 0;
-    Assert.AreEqual(gvAnchorAmbiguous, LLoc.Locate(LProfile, LCtrl, LEnv, LPt, LRect, LMsg));
+    Assert.AreEqual(gvAnchorAmbiguous, LLocIntf.Locate(LProfile, LCtrl, LEnv, LPt, LRect, LMsg));
     LCtrl.ExpectedRectRel := MakeRectRel(0, 0, 20, 20);
-    Assert.AreEqual(gvOk, LLoc.Locate(LProfile, LCtrl, LEnv, LPt, LRect, LMsg), LMsg);
-    Assert.AreEqual(11, LRect.Width); Assert.AreEqual(7, LRect.Height);
+    Assert.AreEqual(gvOk, LLocIntf.Locate(LProfile, LCtrl, LEnv, LPt, LRect, LMsg), LMsg);
+    Assert.AreEqual(5, LPt.X); Assert.AreEqual(5, LPt.Y);
+    Assert.AreEqual(1, LRect.Width); Assert.AreEqual(1, LRect.Height);
+
+    LGuard := Default(TWin32PreClickGuard);
+    LGuard.FrameRootHwnd := HWND(200);
+    LGuard.ClientScreenRectPx := LEnv.ClientScreenRectPx;
+    LGuard.LocatedRectPx := LRect;
+    LGuard.ClickPointPx := LPt;
+    LGuard.Enforced := True;
+    Assert.IsTrue(ValidateCursorBeforeLeftDown(Point(5, 5), HWND(200), LGuard, LReason), LReason);
+    Assert.IsFalse(ValidateCursorBeforeLeftDown(Point(6, 5), HWND(200), LGuard, LReason));
+    Assert.AreEqual('CURSOR_EXACT_POINT_MISMATCH', LReason);
+    Assert.IsFalse(ValidateCursorBeforeLeftDown(Point(10, 8), HWND(200), LGuard, LReason));
+    Assert.AreEqual('CURSOR_EXACT_POINT_MISMATCH', LReason);
+
+    LSink := TWp7cFakeInputSink.Create;
+    LSink.Bounds := Rect(0, 0, 200, 200);
+    LFocus := TWin32FocusGuard.Create(TWp7cFakeFocusBackend.Create);
+    LDriver := TWin32InputDriver.Create(LSink, LFocus, nil, nil);
+    LDev := TWin32DesktopInputDevice.Create(LDriver, False);
+    try
+      LCurPt := LPt;
+      LDriver.SetCursorProbe(
+        function(out ACursorPt: TPoint; out APointRootHwnd: HWND): Boolean
+        begin
+          ACursorPt := LCurPt;
+          APointRootHwnd := HWND(200);
+          Result := True;
+        end);
+      Assert.AreEqual(Ord(gvOk), Ord(LDev.MoveAndLeftClickEx(LPt, 0, nil, HWND(200),
+        LEnv.ClientScreenRectPx, LRect, LState)));
+      Assert.AreEqual(Ord(gdsDispatched), Ord(LState));
+      Assert.AreEqual(1, LSink.MouseDownCalls);
+      LCurPt := Point(6, 5);
+      Assert.AreEqual(Ord(gvUserInterrupted), Ord(LDev.MoveAndLeftClickEx(LPt, 0, nil, HWND(200),
+        LEnv.ClientScreenRectPx, LRect, LState)));
+      Assert.AreEqual(Ord(gdsNotDispatched), Ord(LState));
+      Assert.AreEqual(1, LSink.MouseDownCalls);
+    finally
+      LDev.Free;
+      LDriver.Free;
+      LFocus.Free;
+    end;
   finally
-    LBuf.Release;
+    LLocIntf := nil;
+    LLoc := nil;
   end;
 
   // 2. OcrLabel empty ROI rejected + duplicate label ambiguous
@@ -368,15 +625,21 @@ begin
   LFakeOcr.Items[0].Text := 'Send'; LFakeOcr.Items[0].Bounds := Rect(1, 1, 20, 12);
   LFakeOcr.Items[1].Text := 'SEND'; LFakeOcr.Items[1].Bounds := Rect(1, 15, 20, 26);
   LLoc := TVisualMapLocator.Create(nil, LFakeOcr);
-  LLoc.SetSnapshotProvider(function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
-    begin Result := MakeSolidBuf(40, 40, $00FFFFFF); end);
-  LCtrl := Default(TGuiControlSpec);
-  LCtrl.LocatorKind := glkVisualMap; LCtrl.VisualMatch := gvmOcrLabel;
-  LCtrl.ExpectedLabels := ['Send'];
-  LCtrl.ExpectedRectRel := MakeRectRel(0, 0, 0, 0);
-  Assert.AreEqual(gvAnchorMismatch, LLoc.Locate(LProfile, LCtrl, LEnv, LPt, LRect, LMsg));
-  LCtrl.ExpectedRectRel := MakeRectRel(0, 0, 30, 30);
-  Assert.AreEqual(gvAnchorAmbiguous, LLoc.Locate(LProfile, LCtrl, LEnv, LPt, LRect, LMsg));
+  LLocIntf := LLoc;
+  try
+    LLoc.SetSnapshotProvider(function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
+      begin Result := MakeSolidBuf(40, 40, $00FFFFFF); end);
+    LCtrl := Default(TGuiControlSpec);
+    LCtrl.LocatorKind := glkVisualMap; LCtrl.VisualMatch := gvmOcrLabel;
+    LCtrl.ExpectedLabels := ['Send'];
+    LCtrl.ExpectedRectRel := MakeRectRel(0, 0, 0, 0);
+    Assert.AreEqual(gvAnchorMismatch, LLocIntf.Locate(LProfile, LCtrl, LEnv, LPt, LRect, LMsg));
+    LCtrl.ExpectedRectRel := MakeRectRel(0, 0, 30, 30);
+    Assert.AreEqual(gvAnchorAmbiguous, LLocIntf.Locate(LProfile, LCtrl, LEnv, LPt, LRect, LMsg));
+  finally
+    LLocIntf := nil;
+    LLoc := nil;
+  end;
 
   // 3. UIA uniqueness helper
   LCands := [Rect(10, 10, 30, 30), Rect(50, 50, 70, 70)];
@@ -384,6 +647,112 @@ begin
   Assert.AreEqual(gvOk, EvaluateUiaCandidateRects(LCands, Rect(0, 0, 40, 40), True, LRect));
   Assert.AreEqual(10, LRect.Left);
   Assert.AreEqual(gvAnchorMismatch, EvaluateUiaCandidateRects(LCands, Rect(80, 80, 100, 100), True, LRect));
+end;
+
+procedure TTestDesktopWp7c.Test_Wp7c_OcrExpectedText_BindsActualMatchedLabel;
+var
+  LDir, LMsg: string;
+  LStore: TGuiProfileStore;
+  LDev: TFakeDevice;
+  LOcr: TFakeOcrItemsProvider;
+  LOcrIntf: IGuiOcrProvider;
+  LVisLoc: TVisualMapLocator;
+  LVisLocIntf: ILocatorStrategy;
+  LEngine: TGuiActionEngine;
+  LEnvNow: TGuiEnvFingerprint;
+  LReq: TGuiActionRequest;
+  LRes: TGuiActionResult;
+begin
+  LStore := NewTestStore(LDir);
+  try
+    Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(BuildWp7cOcrPack, LMsg)), LMsg);
+    LDev := TFakeDevice.Create;
+    LOcr := TFakeOcrItemsProvider.Create;
+    LOcrIntf := LOcr;
+    LVisLoc := TVisualMapLocator.Create(nil, LOcrIntf);
+    LVisLocIntf := LVisLoc;
+    LVisLoc.SetSnapshotProvider(function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
+      begin Result := MakeSolidBuf(60, 60, $00FFFFFF); end);
+    LEngine := TGuiActionEngine.Create(LStore, LDev);
+    try
+      LEngine.SetLiveWindowGateEnabled(False);
+      LEngine.RegisterLocator(glkVisualMap, LVisLocIntf);
+      LEnvNow := Default(TGuiEnvFingerprint);
+      LEnvNow.WindowHandle := HWND(300);
+      LEnvNow.FrameRootHwnd := HWND(300);
+      LEnvNow.ForegroundHwnd := HWND(300);
+      LEnvNow.WindowRect := Rect(0, 0, 60, 60);
+      LEnvNow.OuterWindowRectPx := Rect(0, 0, 60, 60);
+      LEnvNow.ClientScreenRectPx := Rect(0, 0, 60, 60);
+      LEnvNow.VisibleFrameRectPx := Rect(0, 0, 60, 60);
+      LEnvNow.ProcessExeName := 'wp7c-host.exe';
+      LEnvNow.WindowClass := 'Wp7cHostWnd';
+      LEnvNow.DpiScalePct := 100;
+      LEnvNow.MonitorDpiPct := 100;
+      LEnvNow.ScreenScopeKey := 'mon-ocr';
+      LEngine.SetEnvProvider(
+        function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint; out AMsg: string): TGuiGateVerdict
+        begin
+          AEnv := LEnvNow; AMsg := ''; Result := gvOk;
+        end);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+          const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin
+          AMessage := 'ok'; Result := gvOk;
+        end);
+
+      // (a) ExpectedLabels=['Confirm','Cancel'], request='Confirm', OCR sees ONLY 'Cancel' -> reject, 0 clicks
+      SetLength(LOcr.Items, 1);
+      LOcr.Items[0].Text := 'Cancel';
+      LOcr.Items[0].Bounds := Rect(2, 2, 28, 18);
+      LReq := Default(TGuiActionRequest);
+      LReq.ActionId := 'r6-05-miss';
+      LReq.ProfileKey := 'prof.wp7c.ocr';
+      LReq.ControlKey := 'c-read';
+      LReq.OcrExpectedText := 'Confirm';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvAnchorMismatch), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount);
+
+      // (b) Both labels visible, request='Confirm' -> clicks 'Confirm' center (15, 28)
+      SetLength(LOcr.Items, 2);
+      LOcr.Items[0].Text := 'Cancel';
+      LOcr.Items[0].Bounds := Rect(2, 2, 28, 18);
+      LOcr.Items[1].Text := 'Confirm';
+      LOcr.Items[1].Bounds := Rect(2, 20, 28, 36);
+      LReq.ActionId := 'r6-05-hit';
+      LRes := LEngine.ReadOnlyClick(LReq);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual(1, LDev.ClickCount);
+      Assert.AreEqual(15, LDev.LastPoint.X);
+      Assert.AreEqual(28, LDev.LastPoint.Y);
+
+      // (c) Commit human_confirm: OCR swaps 'Confirm' -> 'Cancel' at identical rect during confirm -> reject, 0 new clicks
+      SetLength(LOcr.Items, 1);
+      LOcr.Items[0].Text := 'Confirm';
+      LOcr.Items[0].Bounds := Rect(2, 20, 28, 36);
+      LEngine.SetConfirmCallback(
+        function(const AReq: TGuiActionRequest; const APt: TPoint; const ARect: TRect): Boolean
+        begin
+          LOcr.Items[0].Text := 'Cancel';
+          Result := True;
+        end);
+      LReq.ActionId := 'r6-05-hc';
+      LReq.ControlKey := 'c-hc';
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(1, LDev.ClickCount);
+    finally
+      LEngine.Free;
+      LVisLocIntf := nil;
+      LVisLoc := nil;
+    end;
+  finally
+    LStore.Free;
+    if TDirectory.Exists(LDir) then
+      TDirectory.Delete(LDir, True);
+  end;
 end;
 
 procedure TTestDesktopWp7c.Test_Wp7c_Boundary_LineLimitAndZeroVclForms;

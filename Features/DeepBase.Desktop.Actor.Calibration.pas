@@ -432,55 +432,55 @@ end;
 
 function TGuiCalibrationStore.TrySaveLease(var ALease: TGuiCalibrationLease;
   AExpectedRev: Int64; ANowUtc: TDateTime; out AErr: string): Boolean;
-var LC: TFDConnection; LQ: TFDQuery; LCurRev: Int64; LCurId, LGuid: string; LInTx: Boolean;
+var LC: TFDConnection; LQ: TFDQuery; LCurRev: Int64; LCurId, LCurGuid, LGuid: string; LInTx: Boolean;
 begin
   Result := False; AErr := ''; LInTx := False;
   if not ValidateLeaseExpiry(ALease, ANowUtc, True, AErr) then Exit;
-  if not GetDbInstanceGuid(LGuid) then begin AErr := 'CALIBRATION_META_MISSING'; Exit; end;
   LC := OpenCalConn(False);
   try
     LQ := NewQuery(LC);
     try
       LQ.SQL.Text := 'BEGIN IMMEDIATE'; LQ.ExecSQL; LInTx := True;
-      LQ.SQL.Text := 'SELECT lease_id, lease_rev FROM gui_calibration_leases WHERE scope_key=:sk';
+      LQ.SQL.Text := 'SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1'; LQ.Open;
+      if LQ.Eof or (Trim(LQ.Fields[0].AsString) = '') then begin AErr := 'CALIBRATION_META_MISSING'; Exit; end;
+      LGuid := LQ.Fields[0].AsString; LQ.Close;
+      if (ALease.DbInstanceGuid <> '') and (ALease.DbInstanceGuid <> LGuid) then begin AErr := 'CAS_DB_INSTANCE_MISMATCH'; Exit; end;
+      LQ.SQL.Text := 'SELECT db_instance_guid, lease_id, lease_rev FROM gui_calibration_leases WHERE scope_key=:sk';
       LQ.ParamByName('sk').AsString := ALease.ScopeKey; LQ.Open;
-      if LQ.Eof then
-      begin
+      if LQ.Eof then begin
         if AExpectedRev <> 0 then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
         LCurRev := 0; if ALease.LeaseId = '' then LCurId := LowerCase(TGUID.NewGuid.ToString) else LCurId := ALease.LeaseId;
-      end
-      else
-      begin
-        LCurId := LQ.FieldByName('lease_id').AsString; LCurRev := LQ.FieldByName('lease_rev').AsLargeInt;
+      end else begin
+        LCurGuid := LQ.FieldByName('db_instance_guid').AsString; LCurId := LQ.FieldByName('lease_id').AsString; LCurRev := LQ.FieldByName('lease_rev').AsLargeInt;
+        if LCurGuid <> LGuid then begin AErr := 'CAS_DB_INSTANCE_MISMATCH'; Exit; end;
+        if (ALease.LeaseId <> '') and (ALease.LeaseId <> LCurId) then begin AErr := 'CAS_LEASE_ID_MISMATCH'; Exit; end;
         if LCurRev <> AExpectedRev then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
       end;
-      LQ.Close;
-      ALease.DbInstanceGuid := LGuid; ALease.LeaseId := LCurId; ALease.LeaseRev := LCurRev + 1;
-      if ALease.State = '' then ALease.State := 'active';
-      ALease.RowSha256 := ComputeLeaseRowSha256(ALease);
+      LQ.Close; ALease.DbInstanceGuid := LGuid; ALease.LeaseId := LCurId; ALease.LeaseRev := LCurRev + 1;
+      if ALease.State = '' then ALease.State := 'active'; ALease.RowSha256 := ComputeLeaseRowSha256(ALease);
       if LCurRev = 0 then
         LQ.SQL.Text := 'INSERT INTO gui_calibration_leases(scope_key,db_instance_guid,lease_id,lease_rev,consumer_id,' +
           'profile_key,profile_generation,control_key,screen_scope_key,anchor_corner,base_client_w,base_client_h,' +
           'offset_dx,offset_dy,layout_tolerance_override_px,allow_size_or_dpi_relax,lease_mode,logon_luid_hex,' +
           'expires_at_utc,state,row_sha256,updated_at_utc) VALUES(:sk,:dg,:lid,:rev,:cid,:pk,:pg,:ck,:ssk,:ac,:bw,:bh,' +
           ':dx,:dy,:tol,:rel,:lm,:luid,:exp,:st,:sha,:upd)'
-      else
+      else begin
         LQ.SQL.Text := 'UPDATE gui_calibration_leases SET db_instance_guid=:dg,lease_id=:lid,lease_rev=:rev,' +
           'consumer_id=:cid,profile_key=:pk,profile_generation=:pg,control_key=:ck,screen_scope_key=:ssk,' +
           'anchor_corner=:ac,base_client_w=:bw,base_client_h=:bh,offset_dx=:dx,offset_dy=:dy,' +
           'layout_tolerance_override_px=:tol,allow_size_or_dpi_relax=:rel,lease_mode=:lm,logon_luid_hex=:luid,' +
-          'expires_at_utc=:exp,state=:st,row_sha256=:sha,updated_at_utc=:upd WHERE scope_key=:sk';
+          'expires_at_utc=:exp,state=:st,row_sha256=:sha,updated_at_utc=:upd WHERE scope_key=:sk AND db_instance_guid=:dg AND lease_id=:lid AND lease_rev=:exp_rev';
+        LQ.ParamByName('exp_rev').AsLargeInt := AExpectedRev;
+      end;
       LQ.ParamByName('sk').AsString := ALease.ScopeKey; LQ.ParamByName('dg').AsString := ALease.DbInstanceGuid; LQ.ParamByName('lid').AsString := ALease.LeaseId; LQ.ParamByName('rev').AsLargeInt := ALease.LeaseRev;
       LQ.ParamByName('cid').AsString := ALease.ConsumerId; LQ.ParamByName('pk').AsString := ALease.ProfileKey; LQ.ParamByName('pg').AsLargeInt := ALease.ProfileGeneration; LQ.ParamByName('ck').AsString := ALease.ControlKey;
       LQ.ParamByName('ssk').AsString := ALease.ScreenScopeKey; LQ.ParamByName('ac').AsInteger := Ord(ALease.AnchorCorner); LQ.ParamByName('bw').AsInteger := ALease.BaseClientW; LQ.ParamByName('bh').AsInteger := ALease.BaseClientH;
       LQ.ParamByName('dx').AsInteger := ALease.OffsetDx; LQ.ParamByName('dy').AsInteger := ALease.OffsetDy; LQ.ParamByName('tol').AsInteger := ALease.LayoutToleranceOverridePx; LQ.ParamByName('rel').AsInteger := Ord(ALease.AllowSizeOrDpiRelax);
       LQ.ParamByName('lm').AsInteger := Ord(ALease.LeaseMode); LQ.ParamByName('luid').AsString := ALease.LogonLuidHex; LQ.ParamByName('exp').AsString := UtcToStr(ALease.ExpiresAtUtc); LQ.ParamByName('st').AsString := ALease.State;
       LQ.ParamByName('sha').AsString := ALease.RowSha256; LQ.ParamByName('upd').AsString := UtcToStr(ANowUtc);
-      LQ.ExecSQL; LQ.SQL.Text := 'COMMIT'; LQ.ExecSQL; LInTx := False; Result := True;
-    finally
-      if LInTx then try LQ.Close; LQ.SQL.Text := 'ROLLBACK'; LQ.ExecSQL; except end;
-      LQ.Free;
-    end;
+      LQ.ExecSQL; if (LCurRev > 0) and (LQ.RowsAffected <> 1) then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
+      LQ.SQL.Text := 'COMMIT'; LQ.ExecSQL; LInTx := False; Result := True;
+    finally if LInTx then try LQ.Close; LQ.SQL.Text := 'ROLLBACK'; LQ.ExecSQL; except end; LQ.Free; end;
   finally LC.Free; end;
 end;
 

@@ -702,6 +702,14 @@ begin
     FLastError := 'ABORTED_DURING_HOVER';
     Exit(wioAborted);
   end;
+  if not CheckUipi(FLastError) then
+    Exit(wioUipiBlocked);
+  if Assigned(AAbortCheck) and AAbortCheck() then
+  begin
+    FLastError := 'ABORTED_BEFORE_LEFTDOWN';
+    Exit(wioAborted);
+  end;
+  // Probe actual cursor and root window last, with zero external callbacks before LEFTDOWN.
   if APreClickGuard.Enforced then
   begin
     if not ProbeCursorAndRoot(LCurPt, LPointRoot) then
@@ -714,13 +722,6 @@ begin
       FLastError := 'USER_INTERRUPTED: ' + LReason;
       Exit(wioUserInterrupted);
     end;
-  end;
-  if not CheckUipi(FLastError) then
-    Exit(wioUipiBlocked);
-  if Assigned(AAbortCheck) and AAbortCheck() then
-  begin
-    FLastError := 'ABORTED_BEFORE_LEFTDOWN';
-    Exit(wioAborted);
   end;
   Result := SendOneMouseFlag(MOUSEEVENTF_LEFTDOWN, FLastError);
   if Result <> wioOk then
