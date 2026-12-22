@@ -255,13 +255,14 @@ type
     Reserved: Word;
   end;
 
-  TFileIdDescriptor = packed record
+  PFileIdDescriptor = ^TFileIdDescriptor;
+  TFileIdDescriptor = record
     dwSize: DWORD;
     IdType: DWORD;
     FileId: TDbFileId128;
   end;
 
-  TFileBasicInfoRec = packed record
+  TFileBasicInfoRec = record
     CreationTime: Int64;
     LastAccessTime: Int64;
     LastWriteTime: Int64;
@@ -270,7 +271,7 @@ type
     Reserved: DWORD;
   end;
 
-  TFileStandardInfoRec = packed record
+  TFileStandardInfoRec = record
     AllocationSize: Int64;
     EndOfFile: Int64;
     NumberOfLinks: DWORD;
@@ -293,7 +294,7 @@ function SetFileInformationByHandle(hFile: THandle;
   dwBufferSize: DWORD): BOOL; stdcall;
   external 'kernel32.dll' name 'SetFileInformationByHandle';
 
-function OpenFileById(hVolumeHint: THandle; const lpFileId: TFileIdDescriptor;
+function OpenFileById(hVolumeHint: THandle; lpFileId: PFileIdDescriptor;
   dwDesiredAccess, dwShareMode: DWORD; lpSecurityAttributes: PSecurityAttributes;
   dwFlagsAndAttributes: DWORD): THandle; stdcall;
   external 'kernel32.dll' name 'OpenFileById';
@@ -878,46 +879,65 @@ function TWin32NtfsVolumeBackend.QueryAuthoritativeMetaById(
   out Win32Error: DWORD): Boolean;
 var
   Desc: TFileIdDescriptor;
-  hObj: THandle;
+  hHint, hObj: THandle;
   Basic: TFileBasicInfoRec;
   Std: TFileStandardInfoRec;
+  OwnHint: Boolean;
 begin
   Meta := System.Default(TDbNtfsAuthoritativeMeta);
-  if not EnsureVolumeOpen(Win32Error) then
-    Exit(False);
-  Desc := System.Default(TFileIdDescriptor);
-  Desc.dwSize := SizeOf(Desc);
-  if FileId.Hi = 0 then
-    Desc.IdType := CFileIdType
-  else
-    Desc.IdType := CExtendedFileIdType;
-  Desc.FileId := FileId;
-  hObj := OpenFileById(FVolumeHandle, Desc, FILE_READ_ATTRIBUTES,
-    FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE,
-    nil, FILE_FLAG_BACKUP_SEMANTICS or DB_FILE_FLAG_OPEN_REPARSE_POINT);
-  if hObj = INVALID_HANDLE_VALUE then
+  hHint := FVolumeHandle;
+  OwnHint := False;
+  if hHint = INVALID_HANDLE_VALUE then
   begin
-    Win32Error := GetLastError;
-    Exit(False);
-  end;
-  try
-    Basic := System.Default(TFileBasicInfoRec);
-    Std := System.Default(TFileStandardInfoRec);
-    if (not GetFileInformationByHandleEx(hObj, CFileBasicInfoClass, @Basic, SizeOf(Basic))) or
-       (not GetFileInformationByHandleEx(hObj, CFileStandardInfoClass, @Std, SizeOf(Std))) then
+    // Open volume root directory as hint (works with or without raw volume privilege).
+    hHint := CreateFileW(PWideChar(FVolumeRoot), 0,
+      FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE,
+      nil, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+    if hHint = INVALID_HANDLE_VALUE then
     begin
       Win32Error := GetLastError;
       Exit(False);
     end;
-    Meta.FileAttributes := Basic.FileAttributes;
-    Meta.LastWriteTimeUtc := UInt64(Basic.LastWriteTime);
-    Meta.EndOfFile := UInt64(Std.EndOfFile);
-    Meta.AllocationSize := UInt64(Std.AllocationSize);
-    Meta.NumberOfLinks := Std.NumberOfLinks;
-    Win32Error := ERROR_SUCCESS;
-    Result := True;
+    OwnHint := True;
+  end;
+  try
+    Desc := System.Default(TFileIdDescriptor);
+    Desc.dwSize := SizeOf(Desc);
+    if FileId.Hi = 0 then
+      Desc.IdType := CFileIdType
+    else
+      Desc.IdType := CExtendedFileIdType;
+    Desc.FileId := FileId;
+    hObj := OpenFileById(hHint, @Desc, FILE_READ_ATTRIBUTES,
+      FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE,
+      nil, FILE_FLAG_BACKUP_SEMANTICS or DB_FILE_FLAG_OPEN_REPARSE_POINT);
+    if hObj = INVALID_HANDLE_VALUE then
+    begin
+      Win32Error := GetLastError;
+      Exit(False);
+    end;
+    try
+      Basic := System.Default(TFileBasicInfoRec);
+      Std := System.Default(TFileStandardInfoRec);
+      if (not GetFileInformationByHandleEx(hObj, CFileBasicInfoClass, @Basic, SizeOf(Basic))) or
+         (not GetFileInformationByHandleEx(hObj, CFileStandardInfoClass, @Std, SizeOf(Std))) then
+      begin
+        Win32Error := GetLastError;
+        Exit(False);
+      end;
+      Meta.FileAttributes := Basic.FileAttributes;
+      Meta.LastWriteTimeUtc := UInt64(Basic.LastWriteTime);
+      Meta.EndOfFile := UInt64(Std.EndOfFile);
+      Meta.AllocationSize := UInt64(Std.AllocationSize);
+      Meta.NumberOfLinks := Std.NumberOfLinks;
+      Win32Error := ERROR_SUCCESS;
+      Result := True;
+    finally
+      CloseHandle(hObj);
+    end;
   finally
-    CloseHandle(hObj);
+    if OwnHint then
+      CloseHandle(hHint);
   end;
 end;
 

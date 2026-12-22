@@ -206,8 +206,18 @@ procedure TDbIndexRpcServer.WriteErrorEnd(PipeHandle: THandle;
   const ReqId: string; Reason: TDbFsErrorReason; const Msg: string;
   DeadlineTick: UInt64);
 var
-  Obj: TJSONObject;
+  BeginObj, Obj: TJSONObject;
 begin
+  BeginObj := TJSONObject.Create;
+  try
+    BeginObj.AddPair('frame', 'begin');
+    BeginObj.AddPair('req_id', ReqId);
+    BeginObj.AddPair('proto_ver', TJSONNumber.Create(DB_FS_INDEX_PROTO_VERSION));
+    if not WriteStreamFrame(PipeHandle, BeginObj, DeadlineTick) then
+      Exit;
+  finally
+    BeginObj.Free;
+  end;
   Obj := TJSONObject.Create;
   try
     Obj.AddPair('frame', 'end');
@@ -737,7 +747,11 @@ begin
             Break;
           HandleHello(PipeHandle, Req, Caller, HelloDone, SupportsB64, Deadline);
           if not HelloDone then
+          begin
+            // Allow client to drain the rejection frame before DisconnectNamedPipe.
+            WaitForSingleObject(FStopEvent, 250);
             Break;
+          end;
         end
         else if Op = 'search' then
           HandleSearch(PipeHandle, Req, Caller, SupportsB64, Deadline)

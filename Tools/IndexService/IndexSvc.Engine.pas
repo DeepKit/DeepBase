@@ -304,12 +304,12 @@ const
   CFileFlagOpenReparse = $00200000;
 
 type
-  TFileAttributeTagInfoRec = packed record
+  TFileAttributeTagInfoRec = record
     FileAttributes: DWORD;
     ReparseTag: DWORD;
   end;
 
-  TFileIdInfoRec = packed record
+  TFileIdInfoRec = record
     VolumeSerialNumber: UInt64;
     FileId: TDbFileId128;
   end;
@@ -1519,7 +1519,14 @@ var
   LItem: TDbFsSearchItem;
   LItems: TList<TDbFsSearchItem>;
   LVis: TDbVisibilityCheckResult;
-  LRetryEx: Boolean;
+  LRetryEx, LQueryIsAscii: Boolean;
+  LNameScore: TArray<SmallInt>;
+  LNamePyKind: TArray<Byte>;
+  LQBytes: TBytes;
+  LNId, LOff, LNextOff: UInt32;
+  LNameLen, LQLen, J, K: Integer;
+  LB: Byte;
+  LAsciiHit: Boolean;
 begin
   Result := System.Default(TDbFsSearchResult);
   Result.Backend := fbIndexService;
@@ -1571,7 +1578,82 @@ begin
         Exit;
       end;
 
+      // Pre-match unique NameIds once (eliminates repeated UTF-8 decode & pinyin DP on duplicate names).
+      SetLength(LNameScore, FNameCount);
+      SetLength(LNamePyKind, FNameCount);
+      LQueryIsAscii := True;
+      LQLen := Length(LQueryLower);
+      SetLength(LQBytes, LQLen);
+      for J := 1 to LQLen do
+      begin
+        if Ord(LQueryLower[J]) >= $80 then
+        begin
+          LQueryIsAscii := False;
+          Break;
+        end;
+        LQBytes[J - 1] := Byte(Ord(LQueryLower[J]));
+      end;
+
       LScratch := System.Default(TDbPinyinScratch);
+      if (LQLen > 0) and (FNameCount > 0) then
+      begin
+        for LNId := 0 to FNameCount - 1 do
+        begin
+          LOff := FNameOffsets[LNId];
+          LNextOff := FNameOffsets[LNId + 1];
+          LNameLen := Integer(LNextOff - LOff);
+          if LQueryIsAscii and (LNameLen > 0) and (not FSurrogateNames.ContainsKey(LNId)) then
+          begin
+            LAsciiHit := False;
+            if LNameLen >= LQLen then
+              for J := 0 to LNameLen - LQLen do
+              begin
+                LAsciiHit := True;
+                for K := 0 to LQLen - 1 do
+                begin
+                  LB := FNameArena[LOff + UInt32(J + K)];
+                  if (LB >= 65) and (LB <= 90) then
+                    LB := LB + 32;
+                  if LB <> LQBytes[K] then
+                  begin
+                    LAsciiHit := False;
+                    Break;
+                  end;
+                end;
+                if LAsciiHit then
+                  Break;
+              end;
+            if LAsciiHit then
+            begin
+              if LNameLen = LQLen then
+                LNameScore[LNId] := 100
+              else
+                LNameScore[LNId] := 60;
+            end
+            else if Req.UsePinyin and FPinyinPool.HasEntry(LNId) and
+                    FPinyinPool.MatchNameId(LNId, LQueryLower, LScratch, LPyKind) then
+            begin
+              LNamePyKind[LNId] := Byte(Ord(LPyKind));
+              LNameScore[LNId] := SmallInt(30 + Ord(LPyKind) * 5);
+            end;
+          end
+          else
+          begin
+            LName := GetNameLocked(LNId);
+            if SameText(LName, Req.Query) then
+              LNameScore[LNId] := 100
+            else if ContainsAsciiCI(LName, LQueryLower) then
+              LNameScore[LNId] := 60
+            else if Req.UsePinyin and FPinyinPool.HasEntry(LNId) and
+                    FPinyinPool.MatchNameId(LNId, LQueryLower, LScratch, LPyKind) then
+            begin
+              LNamePyKind[LNId] := Byte(Ord(LPyKind));
+              LNameScore[LNId] := SmallInt(30 + Ord(LPyKind) * 5);
+            end;
+          end;
+        end;
+      end;
+
       for E := 0 to FEdgeCount - 1 do
       begin
         if (FEdgeState[E] and DB_EDGE_DELETED) <> 0 then
@@ -1579,6 +1661,19 @@ begin
         C.IsAuth := (TDbFsEdgeState(FEdgeState[E] and DB_EDGE_STATE_MASK) = esAuthoritative);
         if (not C.IsAuth) and (not Req.AllowSkeletonPreview) then
           Continue;
+        C.NameId := FEdgeNameId[E];
+        if LQLen = 0 then
+        begin
+          C.Score := 10;
+          C.MatchKind := 0;
+        end
+        else
+        begin
+          C.Score := LNameScore[C.NameId];
+          if C.Score = 0 then
+            Continue;
+          C.MatchKind := LNamePyKind[C.NameId];
+        end;
         ChildObj := FEdgeChildObj[E];
         PObj := FEdgeParentObj[E];
         C.IsDir := (FObjFlags[ChildObj] and DB_OBJ_FLAG_DIR) <> 0;
@@ -1586,25 +1681,6 @@ begin
           Continue;
         if (LRootObj <> DB_INVALID_IDX) and
            ((ChildObj = LRootObj) or (not IsAncestorLocked(LRootObj, ChildObj))) then
-          Continue;
-
-        C.NameId := FEdgeNameId[E];
-        LName := GetNameLocked(C.NameId);
-        C.Score := 0;
-        C.MatchKind := 0;
-        if LQueryLower = '' then
-          C.Score := 10
-        else if SameText(LName, Req.Query) then
-          C.Score := 100
-        else if ContainsAsciiCI(LName, LQueryLower) then
-          C.Score := 60
-        else if Req.UsePinyin and FPinyinPool.HasEntry(C.NameId) and
-                FPinyinPool.MatchNameId(C.NameId, LQueryLower, LScratch, LPyKind) then
-        begin
-          C.MatchKind := Ord(LPyKind);
-          C.Score := 30 + Ord(LPyKind) * 5;
-        end
-        else
           Continue;
 
         C.ObjIdx := ChildObj;
@@ -1624,7 +1700,7 @@ begin
           C.AllocSize := 0;
           C.LastWriteUtc := 0;
         end;
-        C.NameSort := LowerCase(LName);
+        C.NameSort := LowerCase(GetNameLocked(C.NameId));
         LCands.Add(C);
       end;
     finally
