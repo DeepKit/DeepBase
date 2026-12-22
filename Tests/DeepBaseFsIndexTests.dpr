@@ -11,7 +11,10 @@ uses
   Test.DeepBase.FS.IndexContract in 'Test.DeepBase.FS.IndexContract.pas',
   Test.DeepBase.FS.PinyinAndHost in 'Test.DeepBase.FS.PinyinAndHost.pas',
   Test.DeepBase.FS.NamedPipe in 'Test.DeepBase.FS.NamedPipe.pas',
-  Test.DeepBase.FS.NtfsIndex in 'Test.DeepBase.FS.NtfsIndex.pas';
+  Test.DeepBase.FS.NtfsIndex in 'Test.DeepBase.FS.NtfsIndex.pas',
+  IndexSvc.Engine in '..\Tools\IndexService\IndexSvc.Engine.pas',
+  IndexSvc.Snapshot in '..\Tools\IndexService\IndexSvc.Snapshot.pas',
+  Test.DeepBase.FS.IndexEngine in 'Test.DeepBase.FS.IndexEngine.pas';
 
 var
   LRunner: ITestRunner;

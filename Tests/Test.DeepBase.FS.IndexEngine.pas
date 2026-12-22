@@ -1,0 +1,423 @@
+unit Test.DeepBase.FS.IndexEngine;
+
+{ ============================================================================
+  Test.DeepBase.FS.IndexEngine - L1-WP8E Engine & Snapshot Unit Tests
+  ============================================================================ }
+
+interface
+
+uses
+  DUnitX.TestFramework,
+  System.SysUtils,
+  System.IOUtils,
+  System.Generics.Collections,
+  Winapi.Windows,
+  DeepBase.FS.IndexContract,
+  DeepBase.FS.NtfsIndex,
+  IndexSvc.Engine,
+  IndexSvc.Snapshot;
+
+type
+  [TestFixture]
+  TTestDeepBaseFsIndexEngine = class
+  public
+    [Test] procedure Test_SkeletonPreview_SearchOnlyAndNoScanOrStats;
+    [Test] procedure Test_Search_LazyTopKStopsAtLimitPlusOneAndPinyinWorks;
+    [Test] procedure Test_Hardlinks_StatsUniqueAllocAndVisibleExternalNoLeak;
+    [Test] procedure Test_Changes_HalfOpenCursorScopesHiddenDeleteAndRootChange;
+    [Test] procedure Test_Snapshot_CrcAtomicRestartEpochAndBitFlipReject;
+    [Test] procedure Test_LoneSurrogate_ZeroCollisionAndUtf16B64;
+    [Test] procedure Test_ScanTree_ConcurrentRenameNeverDropsSiblings;
+  end;
+
+implementation
+
+type
+  TControlledVisChecker = class(TInterfacedObject, IDbVisibilityChecker)
+  public
+    DeniedSubstrings: TList<string>;
+    CallCount: Integer;
+    constructor Create;
+    destructor Destroy; override;
+    function CheckPathChain(const Caller: TDbCallerVisContext;
+      const VolumeRoot: string; VolumeSerial: UInt64;
+      const ChainFileIds: TArray<TDbFileId128>;
+      const ChainNames: TArray<string>;
+      RequireListOnLast: Boolean): TDbVisibilityCheckResult;
+  end;
+
+constructor TControlledVisChecker.Create;
+begin
+  inherited Create;
+  DeniedSubstrings := TList<string>.Create;
+end;
+
+destructor TControlledVisChecker.Destroy;
+begin
+  DeniedSubstrings.Free;
+  inherited Destroy;
+end;
+
+function TControlledVisChecker.CheckPathChain(const Caller: TDbCallerVisContext;
+  const VolumeRoot: string; VolumeSerial: UInt64;
+  const ChainFileIds: TArray<TDbFileId128>; const ChainNames: TArray<string>;
+  RequireListOnLast: Boolean): TDbVisibilityCheckResult;
+var
+  Joined, Den: string;
+begin
+  Inc(CallCount);
+  Joined := LowerCase(string.Join('\', ChainNames));
+  Result := vrAllowed;
+  for Den in DeniedSubstrings do
+    if Pos(LowerCase(Den), Joined) > 0 then
+      Result := vrDenied;
+end;
+
+function MakeCaller(const CtxId: string = 'ctx-u1'; const Pol: string = ''): TDbCallerVisContext;
+begin
+  Result := System.Default(TDbCallerVisContext);
+  Result.ContextId := CtxId;
+  Result.PolicyDigest := Pol;
+end;
+
+function SetupBasicEngine(out RootId, DirA, DirB: TDbFileId128): TDbVolumeIndexEngine;
+begin
+  Result := TDbVolumeIndexEngine.Create('\\?\Volume{test-vol-1}\', 'Z:\', 12345, 32);
+  RootId := TDbFileId128.Create(5, 0);
+  DirA := TDbFileId128.Create(10, 0);
+  DirB := TDbFileId128.Create(20, 0);
+  Result.SetRootFileId(RootId);
+  Result.UpsertObject(DirA, RootId, 'DirA', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 100,
+    msHydrated, esAuthoritative);
+  Result.UpsertObject(DirB, RootId, 'DirB', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 100,
+    msHydrated, esAuthoritative);
+  Result.SetVolumeState(vsReady);
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_SkeletonPreview_SearchOnlyAndNoScanOrStats;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, FileId: TDbFileId128;
+  Vis: IDbVisibilityChecker;
+  SReq: TDbFsSearchRequest;
+  SRes: TDbFsSearchResult;
+  TRes: TDbFsScanTreeResult;
+  StRes: TDbFsStatsResult;
+begin
+  Eng := TDbVolumeIndexEngine.Create('\\?\Volume{skel}\', 'Z:\', 1);
+  Vis := TControlledVisChecker.Create;
+  try
+    RootId := TDbFileId128.Create(5);
+    FileId := TDbFileId128.Create(101);
+    Eng.SetRootFileId(RootId);
+    Eng.SetVolumeState(vsBuildingSkeleton);
+    Eng.UpsertObject(FileId, RootId, 'skel_item.txt', FILE_ATTRIBUTE_ARCHIVE,
+      999, 4096, 555, msProvisional, esProvisional);
+
+    SReq := TDbFsSearchRequest.Default('skel');
+    SReq.AllowSkeletonPreview := True;
+    SRes := Eng.Search(SReq, MakeCaller, Vis);
+    Assert.IsTrue(SRes.Ok);
+    Assert.AreEqual(1, Integer(Length(SRes.Items)));
+    Assert.IsFalse(SRes.Items[0].Authoritative);
+    Assert.IsFalse(SRes.Items[0].MetaAvailable);
+    Assert.AreEqual(UInt64(0), SRes.Items[0].EndOfFile);
+    Assert.IsTrue(crSkeletonOnly in SRes.CompletenessReasons);
+
+    SReq.AllowSkeletonPreview := False;
+    SRes := Eng.Search(SReq, MakeCaller, Vis);
+    Assert.IsFalse(SRes.Ok);
+
+    TRes := Eng.ScanTree(TDbFsScanTreeRequest.Default('Z:\'), MakeCaller, Vis, nil);
+    Assert.IsFalse(TRes.Ok);
+    Assert.IsTrue(crSkeletonOnly in TRes.CompletenessReasons);
+
+    StRes := Eng.Stats(TDbFsStatsRequest.Default('Z:\'), MakeCaller, Vis);
+    Assert.IsFalse(StRes.Ok);
+    Assert.IsTrue(crSkeletonOnly in StRes.CompletenessReasons);
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Search_LazyTopKStopsAtLimitPlusOneAndPinyinWorks;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, DirA, DirB: TDbFileId128;
+  Checker: TControlledVisChecker;
+  Vis: IDbVisibilityChecker;
+  SReq: TDbFsSearchRequest;
+  SRes: TDbFsSearchResult;
+  I: Integer;
+begin
+  Eng := SetupBasicEngine(RootId, DirA, DirB);
+  Checker := TControlledVisChecker.Create;
+  Vis := Checker;
+  try
+    for I := 1 to 10 do
+      Eng.UpsertObject(TDbFileId128.Create(UInt64(100 + I)), DirA,
+        Format('report_%0.2d.txt', [I]), FILE_ATTRIBUTE_ARCHIVE,
+        UInt64(I * 100), 4096, UInt64(I), msHydrated, esAuthoritative);
+    // U+6D4B U+8BD5 = ceshi
+    Eng.UpsertObject(TDbFileId128.Create(200), DirA,
+      Char($6D4B) + Char($8BD5) + '_note.md', FILE_ATTRIBUTE_ARCHIVE,
+      50, 4096, 99, msHydrated, esAuthoritative);
+
+    Checker.CallCount := 0;
+    SReq := TDbFsSearchRequest.Default('report_');
+    SReq.Limit := 2;
+    SReq.Sort := ssNameAsc;
+    SRes := Eng.Search(SReq, MakeCaller, Vis);
+    Assert.IsTrue(SRes.Ok);
+    Assert.AreEqual(2, Integer(Length(SRes.Items)));
+    Assert.IsTrue(SRes.HasMore);
+    Assert.AreEqual(3, Checker.CallCount, 'Lazy Top-K ACL check must stop at Limit + 1');
+
+    // Pinyin recall inside engine
+    SReq := TDbFsSearchRequest.Default('ceshi');
+    SReq.UsePinyin := True;
+    SRes := Eng.Search(SReq, MakeCaller, Vis);
+    Assert.IsTrue(SRes.Ok);
+    Assert.AreEqual(1, Integer(Length(SRes.Items)));
+    Assert.IsTrue(SRes.Items[0].MatchKind > 0);
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Hardlinks_StatsUniqueAllocAndVisibleExternalNoLeak;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, DirA, DirB, SharedId: TDbFileId128;
+  Checker: TControlledVisChecker;
+  Vis: IDbVisibilityChecker;
+  StRes: TDbFsStatsResult;
+begin
+  Eng := SetupBasicEngine(RootId, DirA, DirB);
+  Checker := TControlledVisChecker.Create;
+  Vis := Checker;
+  try
+    // 3 hardlinks to same object: 2 in DirA, 1 external in DirB.
+    SharedId := TDbFileId128.Create(777, $1234);
+    Eng.UpsertObject(SharedId, DirA, 'link1.bin', FILE_ATTRIBUTE_ARCHIVE, 1000, 4096, 10,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SharedId, DirA, 'link2.bin', FILE_ATTRIBUTE_ARCHIVE, 1000, 4096, 10,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SharedId, DirB, 'ext_link3.bin', FILE_ATTRIBUTE_ARCHIVE, 1000, 4096, 10,
+      msHydrated, esAuthoritative);
+
+    StRes := Eng.Stats(TDbFsStatsRequest.Default('Z:\DirA', skTree), MakeCaller, Vis);
+    Assert.IsTrue(StRes.Ok);
+    Assert.AreEqual(UInt64(2), StRes.FileCount);
+    Assert.AreEqual(UInt64(2000), StRes.PathLogicalBytes);
+    Assert.AreEqual(UInt64(4096), StRes.UniqueAllocatedBytes);
+    Assert.IsTrue(StRes.VisibleExternalHardlinkKnown);
+    Assert.AreEqual(UInt64(1), StRes.VisibleExternalHardlinkCount);
+    Assert.AreEqual(UInt64(4096), StRes.VisibleExternalHardlinkBytes);
+
+    // Deny DirB -> external hardlink count MUST drop to 0 (no cross-user leak!).
+    Checker.DeniedSubstrings.Add('dirb');
+    StRes := Eng.Stats(TDbFsStatsRequest.Default('Z:\DirA', skTree), MakeCaller, Vis);
+    Assert.IsTrue(StRes.Ok);
+    Assert.AreEqual(UInt64(0), StRes.VisibleExternalHardlinkCount);
+    Assert.AreEqual(UInt64(0), StRes.VisibleExternalHardlinkBytes);
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Changes_HalfOpenCursorScopesHiddenDeleteAndRootChange;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, DirA, DirB, F1, SecretDir, SecretFile: TDbFileId128;
+  Checker: TControlledVisChecker;
+  Vis: IDbVisibilityChecker;
+  ScanRes: TDbFsScanTreeResult;
+  ChReq: TDbFsChangesRequest;
+  ChRes: TDbFsChangesResult;
+  Caller: TDbCallerVisContext;
+begin
+  Eng := SetupBasicEngine(RootId, DirA, DirB);
+  Checker := TControlledVisChecker.Create;
+  Vis := Checker;
+  Caller := MakeCaller('u1', 'pol1');
+  try
+    SecretDir := TDbFileId128.Create(30, 0);
+    SecretFile := TDbFileId128.Create(31, 0);
+    F1 := TDbFileId128.Create(101, 0);
+    Eng.UpsertObject(SecretDir, RootId, 'Secret', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SecretFile, SecretDir, 'private.doc', FILE_ATTRIBUTE_ARCHIVE, 50, 4096, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(F1, DirA, 'move_me.txt', FILE_ATTRIBUTE_ARCHIVE, 50, 4096, 1,
+      msHydrated, esAuthoritative);
+    Checker.DeniedSubstrings.Add('secret');
+
+    var TReq := TDbFsScanTreeRequest.Default('Z:\');
+    TReq.PolicyDigest := 'pol1';
+    ScanRes := Eng.ScanTree(TReq, Caller, Vis, nil);
+    Assert.IsTrue(ScanRes.Ok);
+    Assert.IsTrue(ScanRes.SafeForReconcile);
+
+    // 1. Move F1 from DirA -> DirB: reconcile_scopes must contain both parents.
+    Eng.RenameOrMove(F1, DirA, DirB, 'move_me.txt', 'moved.txt', 200);
+    // 2. Delete hidden SecretFile: must NOT leak OldPath!
+    Eng.RemoveEdge(SecretFile, SecretDir, 'private.doc', 201);
+
+    ChReq := TDbFsChangesRequest.Default('Z:\', ScanRes.Cursor);
+    ChRes := Eng.Changes(ChReq, Caller, Vis);
+    Assert.IsTrue(ChRes.Ok);
+    Assert.IsFalse(ChRes.ResyncRequired);
+    Assert.AreEqual(1, Integer(Length(ChRes.Events)));
+    Assert.AreEqual(ckRenameMove, ChRes.Events[0].Kind);
+    Assert.IsTrue(Integer(Length(ChRes.ReconcileScopes)) >= 2);
+    Assert.IsTrue(ChRes.Cursor.Seq > ScanRes.Cursor.Seq);
+
+    // 3. No new changes -> half-open returns 0 events cleanly without resync.
+    ChReq.Cursor := ChRes.Cursor;
+    ChRes := Eng.Changes(ChReq, Caller, Vis);
+    Assert.IsTrue(ChRes.Ok);
+    Assert.AreEqual(0, Integer(Length(ChRes.Events)));
+    Assert.AreEqual(ChReq.Cursor.Seq, ChRes.Cursor.Seq);
+
+    // 4. Ring overflow triggers resync_required.
+    Eng.RecordSyntheticOverflow;
+    ChRes := Eng.Changes(ChReq, Caller, Vis);
+    Assert.IsTrue(ChRes.ResyncRequired);
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Snapshot_CrcAtomicRestartEpochAndBitFlipReject;
+var
+  Eng1, Eng2: TDbVolumeIndexEngine;
+  RootId, DirA, DirB, V3Id: TDbFileId128;
+  SnapPath, Err: string;
+  Raw: TDbSnapshotRawData;
+  Vis: IDbVisibilityChecker;
+  ScanRes: TDbFsScanTreeResult;
+  ChRes: TDbFsChangesResult;
+  Bytes: TBytes;
+begin
+  Eng1 := SetupBasicEngine(RootId, DirA, DirB);
+  Eng2 := nil;
+  Vis := TControlledVisChecker.Create;
+  SnapPath := TPath.Combine(TPath.GetTempPath,
+    'wp8e_snap_' + TGUID.NewGuid.ToString.Replace('{', '').Replace('}', '') + '.dbidx');
+  try
+    V3Id := TDbFileId128.Create($DEADBEEF, $CAFEBABE11223344);
+    Eng1.UpsertObject(V3Id, DirA, 'v3_file.dat', FILE_ATTRIBUTE_ARCHIVE, 4096, 4096, 999,
+      msHydrated, esAuthoritative);
+    Eng1.PublishAppliedWatermark(55, 123456);
+    ScanRes := Eng1.ScanTree(TDbFsScanTreeRequest.Default('Z:\'), MakeCaller, Vis, nil);
+    Assert.IsTrue(ScanRes.Ok);
+
+    Assert.IsTrue(SaveEngineSnapshotAtomic(SnapPath, Eng1.ExportSnapshot, Err), Err);
+    Assert.IsTrue(LoadEngineSnapshot(SnapPath, Raw, Err), Err);
+    Assert.AreEqual(Int64(123456), Raw.AppliedUsn);
+    Assert.AreEqual(UInt64(55), Raw.AppliedJournalId);
+
+    Eng2 := TDbVolumeIndexEngine.Create('\\?\Volume{tmp}\', 'Z:\', 1);
+    Eng2.ImportSnapshot(Raw);
+    Eng2.SetVolumeState(vsReady);
+    Assert.AreNotEqual(Eng1.EpochGuid, Eng2.EpochGuid,
+      'Restart must generate fresh ChangeLogEpochGuid');
+
+    // Old cursor from Eng1 MUST return resync_required on Eng2!
+    ChRes := Eng2.Changes(TDbFsChangesRequest.Default('Z:\', ScanRes.Cursor), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.ResyncRequired);
+
+    // Flip 1 byte in snapshot -> CRC32C MUST reject!
+    Bytes := TFile.ReadAllBytes(SnapPath);
+    Bytes[10] := Bytes[10] xor $FF;
+    TFile.WriteAllBytes(SnapPath, Bytes);
+    Assert.IsFalse(LoadEngineSnapshot(SnapPath, Raw, Err));
+  finally
+    Eng2.Free;
+    Eng1.Free;
+    if TFile.Exists(SnapPath) then
+      TFile.Delete(SnapPath);
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_LoneSurrogate_ZeroCollisionAndUtf16B64;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, DirA, DirB: TDbFileId128;
+  Vis: IDbVisibilityChecker;
+  SReq: TDbFsSearchRequest;
+  SRes: TDbFsSearchResult;
+begin
+  Eng := SetupBasicEngine(RootId, DirA, DirB);
+  Vis := TControlledVisChecker.Create;
+  try
+    Eng.UpsertObject(TDbFileId128.Create(501), DirA, 'bad_' + Char($D800),
+      FILE_ATTRIBUTE_ARCHIVE, 1, 4096, 1, msHydrated, esAuthoritative);
+    Eng.UpsertObject(TDbFileId128.Create(502), DirA, 'bad_' + Char($D801),
+      FILE_ATTRIBUTE_ARCHIVE, 2, 4096, 1, msHydrated, esAuthoritative);
+    Assert.AreEqual(UInt32(2), Eng.NameCount - 2); // DirA, DirB + 2 distinct lone surrogate names
+
+    SReq := TDbFsSearchRequest.Default('');
+    SReq.RootPath := 'Z:\DirA';
+    SReq.SupportsUtf16B64 := True;
+    SRes := Eng.Search(SReq, MakeCaller, Vis);
+    Assert.AreEqual(2, Integer(Length(SRes.Items)));
+    Assert.AreEqual(neUtf16LeB64, SRes.Items[0].NameEncoding);
+    Assert.AreEqual(neUtf16LeB64, SRes.Items[1].NameEncoding);
+    Assert.AreNotEqual(SRes.Items[0].PathUtf16B64, SRes.Items[1].PathUtf16B64);
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_ScanTree_ConcurrentRenameNeverDropsSiblings;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, DirA, DirB, FA, FB, FC: TDbFileId128;
+  Vis: IDbVisibilityChecker;
+  Seen: TList<string>;
+  Mutated: Boolean;
+  ScanRes: TDbFsScanTreeResult;
+begin
+  Eng := SetupBasicEngine(RootId, DirA, DirB);
+  Vis := TControlledVisChecker.Create;
+  Seen := TList<string>.Create;
+  try
+    FA := TDbFileId128.Create(101);
+    FB := TDbFileId128.Create(102);
+    FC := TDbFileId128.Create(103);
+    Eng.UpsertObject(FA, DirA, 'A.txt', FILE_ATTRIBUTE_ARCHIVE, 1, 4096, 1, msHydrated, esAuthoritative);
+    Eng.UpsertObject(FB, DirA, 'B.txt', FILE_ATTRIBUTE_ARCHIVE, 2, 4096, 1, msHydrated, esAuthoritative);
+    Eng.UpsertObject(FC, DirA, 'C.txt', FILE_ATTRIBUTE_ARCHIVE, 3, 4096, 1, msHydrated, esAuthoritative);
+
+    Mutated := False;
+    var TReq := TDbFsScanTreeRequest.Default('Z:\DirA');
+    TReq.IncludeDirs := False;
+    ScanRes := Eng.ScanTree(TReq, MakeCaller, Vis,
+      function(const Batch: TArray<TDbFsTreeItem>): Boolean
+      var
+        Item: TDbFsTreeItem;
+      begin
+        for Item in Batch do
+        begin
+          Seen.Add(Item.Name);
+          if not Mutated then
+          begin
+            Mutated := True;
+            // Remove A mid-stream (must not disturb B or C!).
+            Eng.RenameOrMove(FA, DirA, DirB, 'A.txt', 'A_moved.txt', 100);
+          end;
+        end;
+        Result := True;
+      end);
+    Assert.IsTrue(ScanRes.Ok);
+    Assert.IsTrue(Seen.Contains('B.txt'));
+    Assert.IsTrue(Seen.Contains('C.txt'));
+  finally
+    Seen.Free;
+    Eng.Free;
+  end;
+end;
+
+end.
