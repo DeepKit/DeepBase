@@ -1,66 +1,60 @@
-﻿[2026-12-22T18:04:48] Starting L1-WP8H HyperV VM Gate in C:\AsToldLab\FsIndexGateWp81
-[2026-12-22T18:04:50] PASS: DeepBaseFsIndexTests (all passed) inside clean VM
-[2026-12-22T18:04:51] PASS: Real NTFS 3-hardlink FileId128 + OpenFileById(links=3,size=4096) + Junction reparse
-[2026-12-22T18:04:56] PASS: --install reached running
+﻿[2026-12-22T18:30:09] Starting L1-WP8H HyperV VM Gate in C:\AsToldLab\FsIndexGateWp81
+[2026-12-22T18:30:14] PASS: DeepBaseFsIndexTests (all passed) inside clean VM
+[2026-12-22T18:30:14] PASS: Real NTFS 3-hardlink FileId128 + OpenFileById(links=3,size=4096) + Junction reparse
+[2026-12-22T18:30:23] PASS: --install reached running
 DATA_DIR_ACL: C:\ProgramData\DeepBase\IndexSvc NT AUTHORITY\SYSTEM:(OI)(CI)(F)
                                  BUILTIN\Administrators:(OI)(CI)(F)
 
 已成功处理 1 个文件; 处理 0 个文件时失败
 SVC_SDDL: D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;LCRP;;;AU)(A;;LCRP;;;IU)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)
-[2026-12-22T18:04:56] PASS: Protected data dir & SCM LCRP DACLs verified
-[2026-12-22T18:04:56] Volume C:\ state=building_skeleton objects=1 edges=0 failed_dirs=0
-[2026-12-22T18:04:59] Volume C:\ state=hydrating_meta objects=129535 edges=138813 failed_dirs=0
-[2026-12-22T18:05:09] Volume C:\ state=hydrating_meta objects=129539 edges=147676 failed_dirs=0
-[2026-12-22T18:05:20] Volume C:\ state=hydrating_meta objects=129539 edges=159064 failed_dirs=0
-[2026-12-22T18:05:30] Volume C:\ state=hydrating_meta objects=129539 edges=159821 failed_dirs=0
-[2026-12-22T18:05:40] Volume C:\ state=hydrating_meta objects=129539 edges=159881 failed_dirs=0
-[2026-12-22T18:05:51] Hello retry err=
-[2026-12-22T18:06:01] Hello retry err=
-[2026-12-22T18:06:11] Hello retry err=
-[2026-12-22T18:06:17] Volume C:\ state=ready objects=129612 edges=171313 failed_dirs=0
+[2026-12-22T18:30:23] PASS: Protected data dir & SCM LCRP DACLs verified
+[2026-12-22T18:30:23] Volume C:\ state=building_skeleton objects=1 edges=0 failed_dirs=0
+[2026-12-22T18:30:26] Volume C:\ state=hydrating_meta objects=129152 edges=138154 failed_dirs=0
+[2026-12-22T18:30:36] Volume C:\ state=hydrating_meta objects=129153 edges=151326 failed_dirs=0
+[2026-12-22T18:30:46] Volume C:\ state=hydrating_meta objects=129156 edges=170842 failed_dirs=0
+[2026-12-22T18:30:47] Volume C:\ state=ready objects=129164 edges=170857 failed_dirs=0
 --- coldbuild.log ---
-[18:04:56.434][C:\] Snapshot miss/invalid: Snapshot file missing
-[18:04:56.434][C:\] Step1 ok u0=79740408 jid=134415368763132211
-[18:04:59.108][C:\] Step2 ok dirs=33012 files=96513 ms=2672
-[18:05:01.395][C:\] Step3 progress qhead=2000 qcount=20158 failed=0 ms=2265 last=C:\Windows\WinSxS\amd64_hyperv-vmemulatednic.resources_31bf3856ad364e35_10.0.26100.1_zh-cn_6fb681a7f6b27198
-[18:05:10.281][C:\] Step3 progress qhead=4000 qcount=21148 failed=0 ms=11156 last=C:\Windows\WinSxS\amd64_microsoft-windows-d..wmanager-compositor_31bf3856ad364e35_10.0.26100.5074_none_a1762065ef3e48dd
-[18:05:11.307][C:\] Step3 progress qhead=6000 qcount=21783 failed=0 ms=12172 last=C:\Windows\WinSxS\amd64_microsoft-windows-kernel32_31bf3856ad364e35_10.0.26100.5074_none_2fb1b2b0062be30e
-[18:05:13.166][C:\] Step3 progress qhead=8000 qcount=22572 failed=0 ms=14031 last=C:\Windows\WinSxS\amd64_microsoft-windows-refs-v1.resources_31bf3856ad364e35_10.0.26100.1_zh-cn_a7e44857a77be200
-[18:05:14.547][C:\] Step3 progress qhead=10000 qcount=23429 failed=0 ms=15422 last=C:\Windows\WinSxS\amd64_microsoft-windows-w..leshooter.resources_31bf3856ad364e35_10.0.26100.1_zh-cn_09ee911280a749a3
-[18:05:15.316][C:\] Step3 progress qhead=12000 qcount=23755 failed=0 ms=16187 last=C:\Windows\WinSxS\amd64_system.net.requests_b03f5f7f11d50a3a_4.0.15912.0_none_a08c6b108d108a10
-[18:05:16.739][C:\] Step3 progress qhead=14000 qcount=24514 failed=0 ms=17609 last=C:\Windows\WinSxS\wow64_microsoft-windows-drvstore_31bf3856ad364e35_10.0.26100.5074_none_973cccec27c649e4
-[18:05:17.521][C:\] Step3 progress qhead=16000 qcount=25134 failed=0 ms=18390 last=C:\Windows\WinSxS\wow64_microsoft-windows-s..tore-main.resources_31bf3856ad364e35_10.0.26100.1_zh-cn_e73deef0bff56d10
-[18:05:18.583][C:\] Step3 progress qhead=18000 qcount=25811 failed=0 ms=19453 last=C:\Windows\WinSxS\x86_netfx4-legacy_web_l..rust_config_default_b03f5f7f11d50a3a_4.0.15920.100_none_3d5fac32fa0d1e44
-[18:05:28.979][C:\] Step3 progress qhead=20000 qcount=28397 failed=0 ms=29844 last=C:\Windows\WinSxS\amd64_dual_prnge001.inf_31bf3856ad364e35_10.0.26100.1_none_3e9585b21baa44e2\Amd64
-[18:05:34.361][C:\] Step3 progress qhead=22000 qcount=28411 failed=0 ms=35234 last=C:\Windows\WinSxS\amd64_microsoft-windows-mediaplayer-wmasf_31bf3856ad364e35_10.0.26100.1150_none_439d4116f051f5cf\r
-[18:05:42.078][C:\] Step3 progress qhead=24000 qcount=28476 failed=0 ms=42953 last=C:\Windows\WinSxS\amd64_windows-gaming-xbox..e-service-component_31bf3856ad364e35_10.0.26100.5074_none_ef597a4b63cd5d06\r
-[18:05:47.464][C:\] Step3 progress qhead=26000 qcount=28514 failed=0 ms=48328 last=C:\Program Files (x86)\Common Files\System\ado\zh-CN
-[18:05:48.063][C:\] Step3 progress qhead=28000 qcount=29918 failed=0 ms=48937 last=C:\Windows\SystemApps\Shared\folder.scale-400\661654A01D53D0AE4FE890DE4DC97EF0831DB574AAE2EED2F09DE13D83CA4D50
-[18:05:52.088][C:\] Step3 progress qhead=30000 qcount=31057 failed=0 ms=52953 last=C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\StorageBusCache
-[18:05:56.590][C:\] Step3 progress qhead=32000 qcount=32276 failed=0 ms=57453 last=C:\Windows\WinSxS\amd64_userexperience-desktop_31bf3856ad364e35_10.0.26100.5074_none_c849b9c71a2a87f9\CBS\webapps\guidedsetup\network\area-content\chr-Cher-US
-[18:05:58.770][C:\] Step3 done dirs=32948 failed=0 unique_files=96546 ms=59640
-[18:05:58.774][C:\] Step4 start hl_multi=32241
-[18:05:59.963][C:\] Step4 progress 5000/32241 ms=1188
-[18:06:01.037][C:\] Step4 progress 10000/32241 ms=2266
-[18:06:03.249][C:\] Step4 progress 15000/32241 ms=4485
-[18:06:08.226][C:\] Step4 progress 20000/32241 ms=9454
-[18:06:09.365][C:\] Step4 progress 25000/32241 ms=10594
-[18:06:13.325][C:\] Step4 progress 30000/32241 ms=14547
-[18:06:16.433][C:\] Step4 done hl_done=32241 ms=17657
-[18:06:17.319][C:\] Step5 done state=ready u1=79807936 step_ms=218 total_ms=80890
+[18:30:23.193][C:\] Snapshot miss/invalid: Snapshot file missing
+[18:30:23.195][C:\] Step1 ok u0=75286248 jid=134415368763132211
+[18:30:26.063][C:\] Step2 ok dirs=32912 files=96234 ms=2859
+[18:30:29.638][C:\] Step3 progress qhead=2000 qcount=20157 failed=0 ms=3547 last=C:\Windows\WinSxS\amd64_hyperv-vmemulatednic_31bf3856ad364e35_10.0.26100.3037_none_99fcb3e25436feeb
+[18:30:30.490][C:\] Step3 progress qhead=4000 qcount=21148 failed=0 ms=4406 last=C:\Windows\WinSxS\amd64_microsoft-windows-d..wubidsnew-datafiles_31bf3856ad364e35_10.0.26100.1_none_6996e1d370894474
+[18:30:31.187][C:\] Step3 progress qhead=6000 qcount=21783 failed=0 ms=5109 last=C:\Windows\WinSxS\amd64_microsoft-windows-kernelbase.resources_31bf3856ad364e35_10.0.26100.5074_en-us_1410881e666888f5
+[18:30:32.078][C:\] Step3 progress qhead=8000 qcount=22571 failed=0 ms=6000 last=C:\Windows\WinSxS\amd64_microsoft-windows-refs-v1_31bf3856ad364e35_10.0.26100.5074_none_ee18bc984f1a74dc
+[18:30:32.804][C:\] Step3 progress qhead=10000 qcount=23428 failed=0 ms=6719 last=C:\Windows\WinSxS\amd64_microsoft-windows-w..lient-aux.resources_31bf3856ad364e35_10.0.26100.5074_zh-cn_a9fe61faefdd166f
+[18:30:33.429][C:\] Step3 progress qhead=12000 qcount=23754 failed=0 ms=7344 last=C:\Windows\WinSxS\amd64_system.net.requests_b03f5f7f11d50a3a_4.0.15920.100_none_9565cae8cb1f50e8
+[18:30:34.414][C:\] Step3 progress qhead=14000 qcount=24514 failed=0 ms=8328 last=C:\Windows\WinSxS\wow64_microsoft-windows-dskquota_31bf3856ad364e35_10.0.26100.1_none_855bc4b1514a8938
+[18:30:35.952][C:\] Step3 progress qhead=16000 qcount=25133 failed=0 ms=9875 last=C:\Windows\WinSxS\wow64_microsoft-windows-s..tore-main.resources_31bf3856ad364e35_10.0.26100.4343_zh-cn_861ab83f07641df1
+[18:30:36.592][C:\] Step3 progress qhead=18000 qcount=25810 failed=0 ms=10516 last=C:\Windows\WinSxS\x86_netfx4-legacy_web_lowtrust_config_b03f5f7f11d50a3a_4.0.15912.0_none_1d69d3f4d455454e
+[18:30:37.242][C:\] Step3 progress qhead=20000 qcount=28390 failed=0 ms=11156 last=C:\Windows\WinSxS\amd64_dual_prnge001.inf_31bf3856ad364e35_10.0.26100.6584_none_dd609d546325a6f0\Amd64
+[18:30:37.696][C:\] Step3 progress qhead=22000 qcount=28404 failed=0 ms=11609 last=C:\Windows\WinSxS\amd64_microsoft-windows-mediaplayer-wmerror_31bf3856ad364e35_10.0.26100.4202_none_d32c4a2866ed1e0a\r
+[18:30:38.772][C:\] Step3 progress qhead=24000 qcount=28469 failed=0 ms=12688 last=C:\Windows\WinSxS\amd64_windows-gaming-xbox..ge-client-component_31bf3856ad364e35_10.0.26100.4202_none_11d00da43dbb1150\r
+[18:30:39.236][C:\] Step3 progress qhead=26000 qcount=28507 failed=0 ms=13156 last=C:\Program Files (x86)\Common Files\System\msadc\en-US
+[18:30:39.660][C:\] Step3 progress qhead=28000 qcount=29910 failed=0 ms=13578 last=C:\Windows\SystemApps\Shared\font.scale-400\2A55FB3D5E48D96A41BA145C837EB88BC557D463C542EE8257605DB4FFD135CB
+[18:30:40.519][C:\] Step3 progress qhead=30000 qcount=30963 failed=0 ms=14438 last=C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\WindowsDeveloperLicense
+[18:30:41.354][C:\] Step3 progress qhead=32000 qcount=32190 failed=0 ms=15266 last=C:\Windows\WinSxS\amd64_userexperience-photon_31bf3856ad364e35_10.0.26100.5074_none_fb2c2fe7214a62eb\Photon\Public\wsxpacks\AccountControl\assets\strings
+[18:30:41.932][C:\] Step3 done dirs=32856 failed=0 unique_files=96234 ms=15844
+[18:30:41.938][C:\] Step4 start hl_multi=32241
+[18:30:42.850][C:\] Step4 progress 5000/32241 ms=922
+[18:30:43.675][C:\] Step4 progress 10000/32241 ms=1750
+[18:30:44.466][C:\] Step4 progress 15000/32241 ms=2531
+[18:30:45.261][C:\] Step4 progress 20000/32241 ms=3328
+[18:30:46.051][C:\] Step4 progress 25000/32241 ms=4125
+[18:30:46.878][C:\] Step4 progress 30000/32241 ms=4953
+[18:30:47.241][C:\] Step4 done hl_done=32241 ms=5312
+[18:30:47.356][C:\] Step5 done state=ready u1=75313240 step_ms=94 total_ms=24157
 
 --- end coldbuild.log ---
-[2026-12-22T18:06:17] PASS: Live two-phase SCM handshake + volumes[1] C:\ ready (objects=129612 edges=171313 applied_usn=79812016 epoch=52f1a862-58cd-4ee0-804d-dd8efd9237a9)
-[2026-12-22T18:06:17] PASS: Live CJK + Pinyin ("bb") search found 报表_2026.txt
-[2026-12-22T18:06:17] PASS: Live scan_tree items=7 safe_for_reconcile=true seq=152 junction_skipped=true meta=true pol=vm-gate-pol-v1
-[2026-12-22T18:06:17] PASS: Live C:\ outside-noise changes kept resync_required=false (seq 152->158) & policy_digest mismatch triggered erResyncRequired
-[2026-12-22T18:06:17] PASS: Live stats files=4 dirs=3 logical=8225 unique_alloc=4136 ext_hl_known=True
-[2026-12-22T18:06:17] PASS: Live USN changes observed create+rename+delete & parent reconcile_scopes[]
-[2026-12-22T18:06:19] Volume C:\ state=building_skeleton objects=1 edges=0 failed_dirs=0
-[2026-12-22T18:06:20] Volume C:\ state=replaying_usn objects=129616 edges=171320 failed_dirs=0
-[2026-12-22T18:06:21] Volume C:\ state=ready objects=129619 edges=171327 failed_dirs=0
-[2026-12-22T18:06:21] PASS: Post-upgrade snapshot reload + new epoch (65cf862a-64c0-4089-9b1e-ecfe30ed06c0) rejected old cursor with resync_required=true
-[2026-12-22T18:06:27] VM_BENCH_100K: {"objects":100000,"edges":99999,"unique_names":99999,"build_ms":175.4,"rss_before_mb":7.23,"rss_after_mb":26.07,"rss_delta_mb":18.83,"private_delta_mb":18.50,"rss_bytes_per_obj":197.5
-,"search_latencies":{"relevance":{"p50_ms":14.98,"p95_ms":30.39,"p99_ms":33.69},"name_asc":{"p50_ms":13.42,"p95_ms":24.67,"p99_ms":25.92},"size_desc":{"p50_ms":14.89,"p95_ms":27.41,"p99_ms":31.63},"mtime_desc":{"p50_ms":12.13,"p95_ms":21.30,"p99_ms":21.78}},"stream_items":50008,"stream_rss_before_mb":25.65,"stream_rss_peak_mb":25.69,"stream_rss_delta_mb":0.04,"stream_ok":true}
-[2026-12-22T18:06:27] PASS: --uninstall --purge-data left zero residue
-[2026-12-22T18:06:27] L1-WP8 HyperV Gate: PASS
+[2026-12-22T18:30:47] PASS: Live two-phase SCM handshake + volumes[1] C:\ ready (objects=129164 edges=170857 applied_usn=75314936 epoch=8817453a-a4e8-49a9-b174-89c990413057)
+[2026-12-22T18:30:48] PASS: Live CJK + Pinyin ("bb") search found 报表_2026.txt
+[2026-12-22T18:30:48] PASS: Live scan_tree items=7 safe_for_reconcile=true seq=33 junction_skipped=true meta=true pol=vm-gate-pol-v1
+[2026-12-22T18:30:48] PASS: Live C:\ outside-noise changes kept resync_required=false (seq 33->39) & policy_digest mismatch triggered erResyncRequired
+[2026-12-22T18:30:48] PASS: Live stats files=4 dirs=3 logical=8225 unique_alloc=4136 ext_hl_known=True
+[2026-12-22T18:30:48] PASS: Live USN changes observed create+rename+delete & parent reconcile_scopes[]
+[2026-12-22T18:30:48] Volume C:\ state=replaying_usn objects=129167 edges=170862 failed_dirs=0
+[2026-12-22T18:30:50] Volume C:\ state=ready objects=129169 edges=170865 failed_dirs=0
+[2026-12-22T18:30:50] PASS: Post-upgrade snapshot reload + new epoch (5afa37d2-4a3c-450c-b563-842f61e2c362) rejected old cursor with resync_required=true
+[2026-12-22T18:30:53] VM_BENCH_100K: {"objects":100000,"edges":99999,"unique_names":99999,"build_ms":162.9,"rss_before_mb":7.24,"rss_after_mb":26.07,"rss_delta_mb":18.83,"private_delta_mb":18.49,"rss_bytes_per_obj":197.5
+,"search_latencies":{"relevance":{"p50_ms":11.22,"p95_ms":23.56,"p99_ms":24.27},"name_asc":{"p50_ms":12.43,"p95_ms":26.65,"p99_ms":37.17},"size_desc":{"p50_ms":10.36,"p95_ms":21.44,"p99_ms":25.48},"mtime_desc":{"p50_ms":12.67,"p95_ms":25.99,"p99_ms":31.49}},"stream_items":50008,"stream_rss_before_mb":25.69,"stream_rss_peak_mb":25.73,"stream_rss_delta_mb":0.04,"stream_ok":true}
+[2026-12-22T18:30:53] PASS: --uninstall --purge-data left zero residue
+[2026-12-22T18:30:53] L1-WP8 HyperV Gate: PASS

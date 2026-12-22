@@ -33,11 +33,15 @@ type
     [Test] procedure Test_Changes_InsideDeletedSubdirFallsBackToNearestLiveParent;
     [Test] procedure Test_Changes_CrossBoundaryMoveEmitsInsideSideOnly;
     [Test] procedure Test_Changes_AncestorRenameTriggersRootIdentityAndRetryExhaustedResyncs;
+    [Test] procedure Test_Changes_MixedLiveTombstoneChainsAndDeletedOutsideSubtree;
+    [Test] procedure Test_Changes_EdgeCases_VolRootAmbiguousOrphanMetaChangeAndSingleAcl;
   end;
 
 implementation
 
 type
+  TTestEngineFriend = class(TDbVolumeIndexEngine);
+
   TTestBypassVisibilityChecker = class(TInterfacedObject, IDbVisibilityChecker)
   public
     function CheckPathChain(const Caller: TDbCallerVisContext;
@@ -668,6 +672,235 @@ begin
     Assert.IsTrue(ChRes.RootIdentityChanged);
     Assert.IsTrue(ChRes.ResyncRequired);
     Assert.IsTrue(crRootIdentityChanged in ChRes.CompletenessReasons);
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Changes_MixedLiveTombstoneChainsAndDeletedOutsideSubtree;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, TargetDir, SubA, SubB, SubC, FileF: TDbFileId128;
+  OutsideDir, OutSub, OutFile: TDbFileId128;
+  Checker: TControlledVisChecker;
+  Vis: IDbVisibilityChecker;
+  ScanRes: TDbFsScanTreeResult;
+  ChRes: TDbFsChangesResult;
+  Scopes: TArray<string>;
+  NeedsResync, FoundSubA: Boolean;
+  S: string;
+begin
+  // Case 1: Target -> SubA (live) -> SubB (tombstone) -> SubC (live)
+  Eng := TDbVolumeIndexEngine.Create('\\?\Volume{mix-1}\', 'Z:\', 12345, 64);
+  Checker := TControlledVisChecker.Create;
+  Vis := Checker;
+  try
+    RootId := TDbFileId128.Create(5);
+    TargetDir := TDbFileId128.Create(10);
+    SubA := TDbFileId128.Create(11);
+    SubB := TDbFileId128.Create(12);
+    SubC := TDbFileId128.Create(13);
+    FileF := TDbFileId128.Create(14);
+    OutsideDir := TDbFileId128.Create(20);
+    OutSub := TDbFileId128.Create(21);
+    OutFile := TDbFileId128.Create(22);
+    Eng.SetRootFileId(RootId);
+    Eng.UpsertObject(TargetDir, RootId, 'Target', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SubA, TargetDir, 'SubA', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SubB, SubA, 'SubB', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SubC, SubB, 'SubC', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(FileF, SubC, 'f.txt', FILE_ATTRIBUTE_ARCHIVE, 10, 4096, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(OutsideDir, RootId, 'Outside', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(OutSub, OutsideDir, 'OutSub', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(OutFile, OutSub, 'x.txt', FILE_ATTRIBUTE_ARCHIVE, 10, 4096, 1,
+      msHydrated, esAuthoritative);
+    Eng.SetVolumeState(vsReady);
+
+    ScanRes := Eng.ScanTree(TDbFsScanTreeRequest.Default('Z:\Target'), MakeCaller, Vis, nil);
+    Assert.IsTrue(ScanRes.Ok);
+
+    // Delete outside file and outside subdir -> still psProvablyOutside via tombstone edges
+    Checker.CallCount := 0;
+    Eng.RemoveEdge(OutFile, OutSub, 'x.txt', 600);
+    Eng.RemoveEdge(OutSub, OutsideDir, 'OutSub', 601);
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Target', ScanRes.Cursor), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.Ok);
+    Assert.IsFalse(ChRes.ResyncRequired);
+    Assert.AreEqual(0, Integer(Length(ChRes.Events)));
+    Assert.AreEqual(0, Integer(Length(ChRes.ReconcileScopes)));
+    Assert.AreEqual(0, Checker.CallCount, 'deleted outside subtree must trigger zero ACL syscalls');
+    Assert.IsTrue(ChRes.Cursor.Seq > ScanRes.Cursor.Seq);
+
+    // Delete FileF in SubC, then delete SubB (leaving SubC->SubB live, SubB->SubA tombstone)
+    ScanRes.Cursor := ChRes.Cursor;
+    Eng.RemoveEdge(FileF, SubC, 'f.txt', 602);
+    Eng.RemoveEdge(SubB, SubA, 'SubB', 603);
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Target', ScanRes.Cursor), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.Ok);
+    Assert.IsFalse(ChRes.ResyncRequired);
+    FoundSubA := False;
+    for S in ChRes.ReconcileScopes do
+      if SameText(S, 'Z:\Target\SubA') then
+        FoundSubA := True;
+    Assert.IsTrue(FoundSubA, 'mixed live-then-tombstone chain must fall back to Z:\Target\SubA');
+    Assert.AreEqual(1, Integer(Length(ChRes.Events)), 'only SubB delete under live SubA is visible');
+    Assert.IsTrue(ChRes.Events[0].FileId.Equals(SubB));
+
+    Scopes := Eng.ComputeReconcileScope(TargetDir, SubC, TDbFileId128.Zero, NeedsResync);
+    Assert.IsFalse(NeedsResync);
+    Assert.AreEqual(1, Integer(Length(Scopes)));
+    Assert.IsTrue(SameText(Scopes[0], 'Z:\Target\SubA'));
+
+    // Case 3: SubC deleted as well (Target -> SubA [live] -> SubB [tombstone] -> SubC [tombstone])
+    Eng.RemoveEdge(SubC, SubB, 'SubC', 604);
+    Scopes := Eng.ComputeReconcileScope(TargetDir, SubC, TDbFileId128.Zero, NeedsResync);
+    Assert.IsFalse(NeedsResync);
+    Assert.AreEqual(1, Integer(Length(Scopes)));
+    Assert.IsTrue(SameText(Scopes[0], 'Z:\Target\SubA'));
+
+    // Case 2: SubA deleted too (Target -> SubA [tombstone] -> SubB [tombstone] -> SubC [tombstone])
+    Eng.RemoveEdge(SubA, TargetDir, 'SubA', 605);
+    Scopes := Eng.ComputeReconcileScope(TargetDir, SubC, TDbFileId128.Zero, NeedsResync);
+    Assert.IsFalse(NeedsResync);
+    Assert.AreEqual(1, Integer(Length(Scopes)));
+    Assert.IsTrue(SameText(Scopes[0], 'Z:\Target'));
+  finally
+    Eng.Free;
+  end;
+
+  // Case 2b: Target -> SubA (tombstone) -> SubB (live) -> SubC (tombstone)
+  Eng := TDbVolumeIndexEngine.Create('\\?\Volume{mix-2}\', 'Z:\', 12345, 64);
+  try
+    RootId := TDbFileId128.Create(5);
+    TargetDir := TDbFileId128.Create(10);
+    SubA := TDbFileId128.Create(11);
+    SubB := TDbFileId128.Create(12);
+    SubC := TDbFileId128.Create(13);
+    Eng.SetRootFileId(RootId);
+    Eng.UpsertObject(TargetDir, RootId, 'Target', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SubA, TargetDir, 'SubA', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SubB, SubA, 'SubB', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SubC, SubB, 'SubC', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.RemoveEdge(SubC, SubB, 'SubC', 700);
+    Eng.RemoveEdge(SubA, TargetDir, 'SubA', 701);
+    Scopes := Eng.ComputeReconcileScope(TargetDir, SubC, TDbFileId128.Zero, NeedsResync);
+    Assert.IsFalse(NeedsResync);
+    Assert.AreEqual(1, Integer(Length(Scopes)));
+    Assert.IsTrue(SameText(Scopes[0], 'Z:\Target'));
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Changes_EdgeCases_VolRootAmbiguousOrphanMetaChangeAndSingleAcl;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, TargetDir, FileA, OrphanId, FileO: TDbFileId128;
+  Checker: TControlledVisChecker;
+  Vis: IDbVisibilityChecker;
+  ScanVol, ScanSub: TDbFsScanTreeResult;
+  ChRes: TDbFsChangesResult;
+  Cur: TDbFsCursor;
+  Scopes: TArray<string>;
+  NeedsResync: Boolean;
+begin
+  Eng := TDbVolumeIndexEngine.Create('\\?\Volume{edge-all}\', 'Z:\', 12345, 64);
+  Checker := TControlledVisChecker.Create;
+  Vis := Checker;
+  try
+    RootId := TDbFileId128.Create(5);
+    TargetDir := TDbFileId128.Create(10);
+    FileA := TDbFileId128.Create(11);
+    OrphanId := TDbFileId128.Create(99);
+    FileO := TDbFileId128.Create(100);
+    Eng.SetRootFileId(RootId);
+    Eng.UpsertObject(TargetDir, RootId, 'Target', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    // Orphan node intentionally inserted with zero parent so it has no parent edge
+    Eng.UpsertObject(OrphanId, TDbFileId128.Zero, '', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.SetVolumeState(vsReady);
+
+    // (a) Volume-root query (LRootIdx = LVolRootIdx) + (e) single ACL check on live parent
+    ScanVol := Eng.ScanTree(TDbFsScanTreeRequest.Default('Z:\'), MakeCaller, Vis, nil);
+    Assert.IsTrue(ScanVol.Ok);
+    Checker.CallCount := 0;
+    Eng.UpsertObject(FileA, TargetDir, 'a.txt', FILE_ATTRIBUTE_ARCHIVE, 10, 4096, 2,
+      msHydrated, esAuthoritative, True, 800);
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\', ScanVol.Cursor), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.Ok);
+    Assert.IsFalse(ChRes.ResyncRequired);
+    Assert.AreEqual(1, Integer(Length(ChRes.Events)));
+    Assert.IsTrue(ChRes.Events[0].VisibleNew);
+    Assert.AreEqual(1, Checker.CallCount, 'live parent must reuse ExactVis without duplicate ACL call');
+
+    // (d) ckMetaChange on LRootId itself must NOT trigger RootIdentityChanged
+    ScanSub := Eng.ScanTree(TDbFsScanTreeRequest.Default('Z:\Target'), MakeCaller, Vis, nil);
+    Assert.IsTrue(ScanSub.Ok);
+    Cur := ScanSub.Cursor;
+    Checker.CallCount := 0;
+    TTestEngineFriend(Eng).LockExclusive;
+    try
+      TTestEngineFriend(Eng).AppendChangeLocked(ckMetaChange, TargetDir, RootId, RootId,
+        'Z:\Target', 'Z:\Target', 801, False);
+    finally
+      TTestEngineFriend(Eng).UnlockExclusive;
+    end;
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Target', Cur), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.Ok);
+    Assert.IsFalse(ChRes.RootIdentityChanged);
+    Assert.IsFalse(ChRes.ResyncRequired);
+    Assert.AreEqual(0, Checker.CallCount);
+    Cur := ChRes.Cursor;
+
+    // (b) Entry.Ambiguous = True -> fail-closed ResyncRequired = True
+    TTestEngineFriend(Eng).LockExclusive;
+    try
+      TTestEngineFriend(Eng).AppendChangeLocked(ckCreate, FileA, TDbFileId128.Zero, TargetDir,
+        '', 'Z:\Target\a.txt', 802, True);
+    finally
+      TTestEngineFriend(Eng).UnlockExclusive;
+    end;
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Target', Cur), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.ResyncRequired, 'ambiguous event must fail closed');
+    Cur.Seq := Eng.HeadSeq;
+
+    // (c) Zero-zero parents -> fail-closed ResyncRequired = True
+    TTestEngineFriend(Eng).LockExclusive;
+    try
+      TTestEngineFriend(Eng).AppendChangeLocked(ckMetaChange, FileA, TDbFileId128.Zero, TDbFileId128.Zero,
+        '', '', 803, False);
+    finally
+      TTestEngineFriend(Eng).UnlockExclusive;
+    end;
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Target', Cur), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.ResyncRequired, 'zero-zero parent event must fail closed');
+    Cur.Seq := Eng.HeadSeq;
+
+    // Orphan parent (no parent edge) -> psUnknown -> fail-closed ResyncRequired = True
+    Scopes := Eng.ComputeReconcileScope(TargetDir, OrphanId, TDbFileId128.Zero, NeedsResync);
+    Assert.IsTrue(NeedsResync, 'unlinked orphan parent must stay psUnknown and fail closed');
+    Assert.AreEqual(0, Integer(Length(Scopes)));
+    TTestEngineFriend(Eng).LockExclusive;
+    try
+      TTestEngineFriend(Eng).AppendChangeLocked(ckCreate, FileO, TDbFileId128.Zero, OrphanId,
+        '', 'orphan\o.txt', 804, False);
+    finally
+      TTestEngineFriend(Eng).UnlockExclusive;
+    end;
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Target', Cur), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.ResyncRequired, 'event under unlinked orphan parent must fail closed');
   finally
     Eng.Free;
   end;

@@ -1,21 +1,21 @@
 ﻿<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
-<test-results name="C:\AsToldLab\FsIndexGateWp81\DeepBaseFsIndexTests.exe" total="45" errors="0" failures="0" ignored="0" inconclusive="0" not-run="0" skipped="0" invalid="0" date="2026-12-22" time="18:04:50">
+<test-results name="C:\AsToldLab\FsIndexGateWp81\DeepBaseFsIndexTests.exe" total="47" errors="0" failures="0" ignored="0" inconclusive="0" not-run="0" skipped="0" invalid="0" date="2026-12-22" time="18:30:14">
   <culture-info current-culture="en" current-uiculture="en" />
-  <test-suite type="Assembly" name="DeepBaseFsIndexTests.exe" executed="true" result="Success" success="True" time="18:04:50" asserts="0">
+  <test-suite type="Assembly" name="DeepBaseFsIndexTests.exe" executed="true" result="Success" success="True" time="18:30:14" asserts="0">
     <results>
-        <test-suite type="Namespace" name="Test" executed="true" result="Success" success="True" time="0.358" asserts="0" >
+        <test-suite type="Namespace" name="Test" executed="true" result="Success" success="True" time="0.377" asserts="0" >
           <results>
-              <test-suite type="Namespace" name="FS" executed="true" result="Success" success="True" time="0.358" asserts="0" >
+              <test-suite type="Namespace" name="FS" executed="true" result="Success" success="True" time="0.377" asserts="0" >
                 <results>
-                    <test-suite type="Fixture" name="TTestDeepBaseFsIndexClient" executed="True" result="Success" success="True" time="0.010" >
+                    <test-suite type="Fixture" name="TTestDeepBaseFsIndexClient" executed="True" result="Success" success="True" time="0.011" >
                       <results>
                         <test-case name="Test_Tier0Fallback_AllowedOnlyForNotInstalledOrStopped" executed="True" result="Success" success="True" time="0.004" asserts="0" />
                         <test-case name="Test_FailClosed_SecurityAndTransitioningNeverFallback" executed="True" result="Success" success="True" time="0.002" asserts="0" />
                         <test-case name="Test_EverythingHook_OnlyForSearchWithoutRootNeverForScanOrChanges" executed="True" result="Success" success="True" time="0.000" asserts="0" />
-                        <test-case name="Test_RpcRoundTrip_ScanTreeMetadataAndPolicyDigestChanges" executed="True" result="Success" success="True" time="0.004" asserts="0" />
+                        <test-case name="Test_RpcRoundTrip_ScanTreeMetadataAndPolicyDigestChanges" executed="True" result="Success" success="True" time="0.006" asserts="0" />
                       </results>
                     </test-suite>
-                    <test-suite type="Fixture" name="TTestDeepBaseFsIndexContract" executed="True" result="Success" success="True" time="0.026" >
+                    <test-suite type="Fixture" name="TTestDeepBaseFsIndexContract" executed="True" result="Success" success="True" time="0.028" >
                       <results>
                         <test-case name="Test_FileId128_RoundTripCompareAndRejectInvalid" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_FrameCodec_ValidZeroOversizeAndTruncatedHeader" executed="True" result="Success" success="True" time="0.000" asserts="0" />
@@ -24,34 +24,36 @@
                         <test-case name="Test_SafeForReconcile_AndReasonMatrix" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_CanFallbackToTier0_StrictAllowList" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_CursorAndVolumeStatus_JsonRoundTrip64And128" executed="True" result="Success" success="True" time="0.000" asserts="0" />
-                        <test-case name="Test_FastScannerEx_SubdirFailureIsPartial" executed="True" result="Success" success="True" time="0.002" asserts="0" />
+                        <test-case name="Test_FastScannerEx_SubdirFailureIsPartial" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_FastScannerEx_FindNextErrorIsPartial" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_FastScannerEx_FollowIdentityFailureFailsClosed" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_FastScannerEx_BeforeEnterDirPrunesCleanly" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_FastScannerEx_CancelAndRootFailure" executed="True" result="Success" success="True" time="0.000" asserts="0" />
-                        <test-case name="Test_Boundary_IndexContractPureRtlAndNoForbiddenFields" executed="True" result="Success" success="True" time="0.024" asserts="0" />
+                        <test-case name="Test_Boundary_IndexContractPureRtlAndNoForbiddenFields" executed="True" result="Success" success="True" time="0.027" asserts="0" />
                       </results>
                     </test-suite>
-                    <test-suite type="Fixture" name="TTestDeepBaseFsIndexEngine" executed="True" result="Success" success="True" time="0.049" >
+                    <test-suite type="Fixture" name="TTestDeepBaseFsIndexEngine" executed="True" result="Success" success="True" time="0.064" >
                       <results>
-                        <test-case name="Test_SkeletonPreview_SearchOnlyAndNoScanOrStats" executed="True" result="Success" success="True" time="0.005" asserts="0" />
+                        <test-case name="Test_SkeletonPreview_SearchOnlyAndNoScanOrStats" executed="True" result="Success" success="True" time="0.006" asserts="0" />
                         <test-case name="Test_Search_LazyTopKStopsAtLimitPlusOneAndPinyinWorks" executed="True" result="Success" success="True" time="0.006" asserts="0" />
                         <test-case name="Test_Hardlinks_StatsUniqueAllocAndVisibleExternalNoLeak" executed="True" result="Success" success="True" time="0.000" asserts="0" />
-                        <test-case name="Test_Changes_HalfOpenCursorScopesHiddenDeleteAndRootChange" executed="True" result="Success" success="True" time="0.000" asserts="0" />
-                        <test-case name="Test_Snapshot_CrcAtomicRestartEpochAndBitFlipReject" executed="True" result="Success" success="True" time="0.038" asserts="0" />
+                        <test-case name="Test_Changes_HalfOpenCursorScopesHiddenDeleteAndRootChange" executed="True" result="Success" success="True" time="0.002" asserts="0" />
+                        <test-case name="Test_Snapshot_CrcAtomicRestartEpochAndBitFlipReject" executed="True" result="Success" success="True" time="0.048" asserts="0" />
                         <test-case name="Test_LoneSurrogate_ZeroCollisionAndUtf16B64" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_ScanTree_ConcurrentRenameNeverDropsSiblings" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_Changes_OutsideSubtreeNoiseZeroAclAndNoResync" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_Changes_InsideDeletedSubdirFallsBackToNearestLiveParent" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_Changes_CrossBoundaryMoveEmitsInsideSideOnly" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_Changes_AncestorRenameTriggersRootIdentityAndRetryExhaustedResyncs" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_Changes_MixedLiveTombstoneChainsAndDeletedOutsideSubtree" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_Changes_EdgeCases_VolRootAmbiguousOrphanMetaChangeAndSingleAcl" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                       </results>
                     </test-suite>
-                    <test-suite type="Fixture" name="TTestDeepBaseFsNamedPipe" executed="True" result="Success" success="True" time="0.082" >
+                    <test-suite type="Fixture" name="TTestDeepBaseFsNamedPipe" executed="True" result="Success" success="True" time="0.083" >
                       <results>
                         <test-case name="Test_SddlStrings_ContainExactMaskAndMediumLabel" executed="True" result="Success" success="True" time="0.000" asserts="0" />
-                        <test-case name="Test_ScmVerifier_RejectsMissingStoppedTransitioningAndSpoofed" executed="True" result="Success" success="True" time="0.002" asserts="0" />
-                        <test-case name="Test_OverlappedPipe_RoundTripImpersonationAndFragmentedWrite" executed="True" result="Success" success="True" time="0.018" asserts="0" />
+                        <test-case name="Test_ScmVerifier_RejectsMissingStoppedTransitioningAndSpoofed" executed="True" result="Success" success="True" time="0.000" asserts="0" />
+                        <test-case name="Test_OverlappedPipe_RoundTripImpersonationAndFragmentedWrite" executed="True" result="Success" success="True" time="0.020" asserts="0" />
                         <test-case name="Test_OverlappedPipe_RejectsZeroOversizeAndInvalidUtf8" executed="True" result="Success" success="True" time="0.000" asserts="0" />
                         <test-case name="Test_OverlappedPipe_StopEventCancelsWaitAndRead" executed="True" result="Success" success="True" time="0.063" asserts="0" />
                       </results>

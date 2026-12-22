@@ -4,6 +4,6 @@ test_encode_frame_rejects_oversize_and_zero (__main__.TestDeepIndexClientInterop
 test_service_mode_rejects_spoofed_pid_and_wrong_image (__main__.TestDeepIndexClientInterop.test_service_mode_rejects_spoofed_pid_and_wrong_image) ... ok
 
 ----------------------------------------------------------------------
-Ran 4 tests in 0.213s
+Ran 4 tests in 0.232s
 
 OK

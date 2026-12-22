@@ -1,42 +1,18 @@
 {
   "ok": true,
   "workspace": "D:\\BCW\\worktrees\\deepbase-l1-wp9",
-  "checked_count": 6,
+  "checked_count": 2,
   "checked_files": [
     {
-      "file": "Core/DeepBase.FS.IndexContract.pas",
-      "kind": "core",
-      "lines": 1252,
-      "limit": 3000
-    },
-    {
-      "file": "Features/DeepBase.FS.IndexClient.pas",
+      "file": "Tools/IndexService/IndexSvc.Queries.pas",
       "kind": "shell",
-      "lines": 864,
-      "limit": 3000
-    },
-    {
-      "file": "Tests/Test.DeepBase.FS.IndexClient.pas",
-      "kind": "shell",
-      "lines": 377,
+      "lines": 1315,
       "limit": 3000
     },
     {
       "file": "Tests/Test.DeepBase.FS.IndexEngine.pas",
       "kind": "shell",
-      "lines": 676,
-      "limit": 3000
-    },
-    {
-      "file": "Tools/IndexService/IndexSvc.Queries.pas",
-      "kind": "shell",
-      "lines": 1307,
-      "limit": 3000
-    },
-    {
-      "file": "Tools/IndexService/IndexSvc.RpcServer.pas",
-      "kind": "shell",
-      "lines": 815,
+      "lines": 909,
       "limit": 3000
     }
   ],

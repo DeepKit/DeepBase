@@ -1,7 +1,7 @@
-Tools/IndexService/IndexSvc.Queries.pas: 1307
+Tools/IndexService/IndexSvc.Queries.pas: 1315
 Tools/IndexService/IndexSvc.RpcServer.pas: 815
 Features/DeepBase.FS.IndexClient.pas: 864
 Core/DeepBase.FS.IndexContract.pas: 1252
-Tests/Test.DeepBase.FS.IndexEngine.pas: 676
+Tests/Test.DeepBase.FS.IndexEngine.pas: 909
 Tests/Test.DeepBase.FS.IndexClient.pas: 377
 Tests/DeepBaseFsIndexVmGate.dpr: 653

@@ -665,6 +665,14 @@ type
 
 function ClassifyParentLocked(A: TEngineAccess; RootIdx, VolRootIdx: UInt32;
   const PId: TDbFileId128; Ambiguous: Boolean): TParentSideInfo;
+// Loop invariant: every edge from Result.NearestLiveIdx up to Cur is live.
+// Whenever a tombstone hop occurs (UsedTombstone=True), NearestLiveIdx resets
+// to the parent endpoint Cur so any intermediate live-then-tombstone chain
+// (e.g. SubC->SubB[live]->SubA[tombstone]->Target) always yields the deepest
+// node with a live path to RootIdx. Unlinked nodes (no parent edge), cycles,
+// or Depth>=64 intentionally remain psUnknown (fail-closed) rather than
+// psProvablyOutside so deep or partially unlinked subtrees inside Req.RootPath
+// never silently drop sync events.
 var
   Cur, E, NextParent, Depth: UInt32;
   FoundLive, FoundTombstone, UsedTombstone: Boolean;
