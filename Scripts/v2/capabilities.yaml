@@ -17,6 +17,7 @@ domains:
       - Core/DeepBase.DataBinding.pas
       - Core/DeepBase.Serialization.pas
       - Core/DeepBase.FS.Glob.pas
+      - Core/DeepBase.FS.IndexContract.pas
     legacy_debt_units:
       - Core/DeepBase.AIErrorHandler.pas
       - Core/DeepBase.Export.pas
@@ -112,13 +113,22 @@ domains:
       - Features/DeepBase.Platform.Win32.Focus.pas
       - Features/DeepBase.Platform.Win32.Ime.pas
       - Features/DeepBase.Platform.Win32.Input.pas
-      - Features/DeepBase.FS.FastScanner.pas
-      - Features/DeepBase.Everything.Ipc.pas
       - Features/DeepBase.WindowMonitor.pas
     legacy_debt_units:
       - Features/UIAutomationClient_TLB.pas
     removal_wp: W5
     notes: Isolate UIAutomation COM wrappers behind DesktopActor/Platform ports.
+
+  platform.fs_index:
+    owner_package: DeepBasePlatform.dpk
+    root_dirs:
+      - Features
+    canonical_units:
+      - Features/DeepBase.FS.FastScanner.pas
+      - Features/DeepBase.Everything.Ipc.pas
+    legacy_debt_units: []
+    removal_wp: L1-WP8
+    notes: Cross-process FS indexing adapters and Win32 fast scanner (zero FileWatcher coupling).
 
   platform.privacy:
     owner_package: DeepBaseCore.dpk

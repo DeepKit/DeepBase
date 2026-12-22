@@ -232,6 +232,7 @@
         <DCCReference Include="Core\DeepBase.HB.Dock.Model.pas"/>
         <DCCReference Include="Core\DeepBase.ICS.Kit.pas"/>
         <DCCReference Include="Core\DeepBase.FS.Glob.pas"/>
+        <DCCReference Include="Core\DeepBase.FS.IndexContract.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

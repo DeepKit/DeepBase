@@ -19,6 +19,7 @@
     "Features/DeepBase.FS.FastScanner.pas",
     "Features/DeepBase.Everything.Ipc.pas",
     "Core/DeepBase.FS.Glob.pas",
+    "Core/DeepBase.FS.IndexContract.pas",
     "Features/DeepBase.Browser.ProfileLock.pas",
     "Features/DeepBase.Browser.WebView2Loader.pas",
     "Features/DeepBase.Browser.CdpTransport.pas",
@@ -149,10 +150,12 @@
     },
     "core.fs": {
       "globs": [
-        "Core/DeepBase.FS.Glob.pas"
+        "Core/DeepBase.FS.Glob.pas",
+        "Core/DeepBase.FS.IndexContract.pas"
       ],
       "public_globs": [
-        "Core/DeepBase.FS.Glob.pas"
+        "Core/DeepBase.FS.Glob.pas",
+        "Core/DeepBase.FS.IndexContract.pas"
       ],
       "allow_deps": [
         "core"

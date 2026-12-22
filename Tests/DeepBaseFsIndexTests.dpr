@@ -1,0 +1,44 @@
+program DeepBaseFsIndexTests;
+
+{$APPTYPE CONSOLE}
+{$STRONGLINKTYPES ON}
+
+uses
+  System.SysUtils,
+  DUnitX.TestFramework,
+  DUnitX.Loggers.Console,
+  DUnitX.Loggers.Xml.NUnit,
+  Test.DeepBase.FS.IndexContract in 'Test.DeepBase.FS.IndexContract.pas';
+
+var
+  LRunner: ITestRunner;
+  LResults: IRunResults;
+  LAllPassed: Boolean;
+begin
+  {$IFDEF DEBUG}
+  ReportMemoryLeaksOnShutdown := True;
+  {$ELSE}
+  ReportMemoryLeaksOnShutdown := False;
+  {$ENDIF}
+  try
+    TDUnitX.CheckCommandLine;
+    LRunner := TDUnitX.CreateRunner;
+    LRunner.UseRTTI := True;
+    LRunner.FailsOnNoAsserts := True;
+    LRunner.AddLogger(TDUnitXConsoleLogger.Create(True));
+    if TDUnitX.Options.XMLOutputFile <> '' then
+      LRunner.AddLogger(TDUnitXXMLNUnitFileLogger.Create(TDUnitX.Options.XMLOutputFile));
+    LResults := LRunner.Execute;
+    LAllPassed := LResults.AllPassed and (LResults.TestCount > 0);
+    LResults := nil;
+    LRunner := nil;
+    if not LAllPassed then
+      ExitCode := 1;
+  except
+    on E: Exception do
+    begin
+      Writeln(E.ClassName, ': ', E.Message);
+      ExitCode := 2;
+    end;
+  end;
+end.

@@ -48,9 +48,19 @@ type
   end;
 
   TDbScanCallback = reference to function(const Entry: TDbScanEntry): Boolean;
+  TDbBeforeEnterDirCallback = reference to function(const DirPath: string): Boolean;
   TDbScanErrorAction = (seaSkipSubtree, seaAbort);
   TDbScanErrorCallback = reference to function(const DirPath: string;
     ErrorCode: Cardinal): TDbScanErrorAction;
+  TDbScanCompletion = (scComplete, scPartial, scCancelled, scFailed);
+
+  TDbScanSummary = record
+    Completion: TDbScanCompletion;
+    ErrorCount: Integer;
+    PrunedDirCount: Integer;
+    FirstErrorCode: Cardinal;
+    FirstErrorPath: string;
+  end;
 
   {$IFDEF MSWINDOWS}
   IDbFsFindBackend = interface
@@ -80,10 +90,18 @@ function FormatWin32ScanPattern(const DirPath: string): string;
 function ScanDirectory(const Root: string; const Options: TDbScanOptions;
   const OnEntry: TDbScanCallback;
   const OnError: TDbScanErrorCallback = nil): Boolean;
+function ScanDirectoryEx(const Root: string; const Options: TDbScanOptions;
+  const OnEntry: TDbScanCallback;
+  const OnError: TDbScanErrorCallback = nil;
+  const OnBeforeEnterDir: TDbBeforeEnterDirCallback = nil): TDbScanSummary;
 {$IFDEF MSWINDOWS}
 function ScanDirectoryWithBackend(const Root: string;
   const Options: TDbScanOptions; const OnEntry: TDbScanCallback;
   const OnError: TDbScanErrorCallback; const Backend: IDbFsFindBackend): Boolean;
+function ScanDirectoryWithBackendEx(const Root: string;
+  const Options: TDbScanOptions; const OnEntry: TDbScanCallback;
+  const OnError: TDbScanErrorCallback; const Backend: IDbFsFindBackend;
+  const OnBeforeEnterDir: TDbBeforeEnterDirCallback = nil): TDbScanSummary;
 {$ENDIF}
 
 implementation
@@ -214,9 +232,10 @@ begin
   end;
 end;
 
-function ScanDirectoryWithBackend(const Root: string;
+function ScanDirectoryWithBackendEx(const Root: string;
   const Options: TDbScanOptions; const OnEntry: TDbScanCallback;
-  const OnError: TDbScanErrorCallback; const Backend: IDbFsFindBackend): Boolean;
+  const OnError: TDbScanErrorCallback; const Backend: IDbFsFindBackend;
+  const OnBeforeEnterDir: TDbBeforeEnterDirCallback): TDbScanSummary;
 var
   LBackend: IDbFsFindBackend;
   LRootNorm: string;
@@ -236,14 +255,31 @@ var
   LIdKey: string;
   LShouldDescend: Boolean;
   LAction: TDbScanErrorAction;
+
+  procedure RecordError(const ADir: string; ACode: Cardinal; AIsRootFail: Boolean);
+  begin
+    Inc(Result.ErrorCount);
+    if Result.FirstErrorCode = 0 then
+    begin
+      Result.FirstErrorCode := ACode;
+      Result.FirstErrorPath := ADir;
+    end;
+    if AIsRootFail then
+      Result.Completion := scFailed
+    else if Result.Completion = scComplete then
+      Result.Completion := scPartial;
+  end;
+
 begin
-  Result := True;
+  Result := Default(TDbScanSummary);
+  Result.Completion := scComplete;
   LRootNorm := NormalizeDirForJoin(Root);
   if LRootNorm = '' then
   begin
+    RecordError(Root, ERROR_INVALID_PARAMETER, True);
     if Assigned(OnError) then
       OnError(Root, ERROR_INVALID_PARAMETER);
-    Exit(False);
+    Exit;
   end;
 
   if Backend <> nil then
@@ -260,7 +296,16 @@ begin
       if LBackend.TryGetDirectoryIdentity(LRootNorm, LIdKey) then
         LVisited.AddOrSetValue(LIdKey, 1)
       else
+      begin
+        // Fail-closed: cannot prove root identity when following reparse points.
+        RecordError(LRootNorm, ERROR_ACCESS_DENIED, False);
+        if Assigned(OnError) and (OnError(LRootNorm, ERROR_ACCESS_DENIED) = seaAbort) then
+        begin
+          Result.Completion := scCancelled;
+          Exit;
+        end;
         LVisited.AddOrSetValue('path:' + LowerCase(LRootNorm), 1);
+      end;
     end;
 
     LPending.Add(LRootNorm);
@@ -277,14 +322,18 @@ begin
 
       if LHandle = INVALID_HANDLE_VALUE then
       begin
+        RecordError(LCurrentDir, LErr, LIsRoot);
         if Assigned(OnError) then
         begin
           LAction := OnError(LCurrentDir, LErr);
           if LAction = seaAbort then
-            Exit(False);
-        end
-        else if LIsRoot then
-          Exit(False);
+          begin
+            Result.Completion := scCancelled;
+            Exit;
+          end;
+        end;
+        if LIsRoot then
+          Exit;
         LIsRoot := False;
         Continue;
       end;
@@ -312,13 +361,21 @@ begin
                   UInt64(LData.nFileSizeLow);
               LEntry.LastWriteTime := LData.ftLastWriteTime;
               if Assigned(OnEntry) and (not OnEntry(LEntry)) then
-                Exit(False);
+              begin
+                Result.Completion := scCancelled;
+                Exit;
+              end;
             end;
 
             if LIsDir and Options.Recurse then
             begin
               if LIsReparse and (not Options.FollowReparsePoints) then
                 LShouldDescend := False
+              else if Assigned(OnBeforeEnterDir) and (not OnBeforeEnterDir(LFullPath)) then
+              begin
+                Inc(Result.PrunedDirCount);
+                LShouldDescend := False;
+              end
               else if Options.FollowReparsePoints and (LVisited <> nil) then
               begin
                 if LBackend.TryGetDirectoryIdentity(LFullPath, LIdKey) then
@@ -332,8 +389,20 @@ begin
                   end;
                 end
                 else
-                  // Keep unresolved/broken links queued so FindFirst reports the OS error.
-                  LShouldDescend := True;
+                begin
+                  // Fail-closed: refuse recursion when target identity cannot be verified.
+                  LShouldDescend := False;
+                  RecordError(LFullPath, ERROR_ACCESS_DENIED, False);
+                  if Assigned(OnError) then
+                  begin
+                    LAction := OnError(LFullPath, ERROR_ACCESS_DENIED);
+                    if LAction = seaAbort then
+                    begin
+                      Result.Completion := scCancelled;
+                      Exit;
+                    end;
+                  end;
+                end;
               end
               else
                 LShouldDescend := True;
@@ -347,11 +416,15 @@ begin
           begin
             if (LErr <> ERROR_NO_MORE_FILES) and (LErr <> ERROR_SUCCESS) then
             begin
+              RecordError(LCurrentDir, LErr, False);
               if Assigned(OnError) then
               begin
                 LAction := OnError(LCurrentDir, LErr);
                 if LAction = seaAbort then
-                  Exit(False);
+                begin
+                  Result.Completion := scCancelled;
+                  Exit;
+                end;
               end;
             end;
             Break;
@@ -366,14 +439,49 @@ begin
     LPending.Free;
   end;
 end;
+
+function ScanDirectoryWithBackend(const Root: string;
+  const Options: TDbScanOptions; const OnEntry: TDbScanCallback;
+  const OnError: TDbScanErrorCallback; const Backend: IDbFsFindBackend): Boolean;
+var
+  LSummary: TDbScanSummary;
+begin
+  LSummary := ScanDirectoryWithBackendEx(Root, Options, OnEntry, OnError, Backend, nil);
+  // Preserve legacy contract: when caller explicitly supplied OnError and chose
+  // seaSkipSubtree, return True; otherwise only scComplete returns True.
+  Result := (LSummary.Completion = scComplete) or
+    ((LSummary.Completion = scPartial) and Assigned(OnError));
+end;
 {$ENDIF}
+
+function ScanDirectoryEx(const Root: string; const Options: TDbScanOptions;
+  const OnEntry: TDbScanCallback; const OnError: TDbScanErrorCallback;
+  const OnBeforeEnterDir: TDbBeforeEnterDirCallback): TDbScanSummary;
+begin
+  {$IFDEF MSWINDOWS}
+  Result := ScanDirectoryWithBackendEx(Root, Options, OnEntry, OnError, nil,
+    OnBeforeEnterDir);
+  {$ELSE}
+  Result := Default(TDbScanSummary);
+  Result.Completion := scFailed;
+  Result.ErrorCount := 1;
+  Result.FirstErrorCode := 50;
+  Result.FirstErrorPath := Root;
+  if Assigned(OnError) then
+    OnError(Root, 50);
+  {$ENDIF}
+end;
 
 function ScanDirectory(const Root: string; const Options: TDbScanOptions;
   const OnEntry: TDbScanCallback;
   const OnError: TDbScanErrorCallback): Boolean;
+var
+  LSummary: TDbScanSummary;
 begin
   {$IFDEF MSWINDOWS}
-  Result := ScanDirectoryWithBackend(Root, Options, OnEntry, OnError, nil);
+  LSummary := ScanDirectoryWithBackendEx(Root, Options, OnEntry, OnError, nil, nil);
+  Result := (LSummary.Completion = scComplete) or
+    ((LSummary.Completion = scPartial) and Assigned(OnError));
   {$ELSE}
   Result := False;
   if Assigned(OnError) then
