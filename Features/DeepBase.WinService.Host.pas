@@ -51,6 +51,7 @@ type
     Command: TDbWinServiceCommand;
     PipeName: string;
     DataDir: string;
+    VolumesCsv: string;
     PurgeData: Boolean;
     ErrorMessage: string;
   end;
@@ -542,6 +543,15 @@ begin
       begin
         Result.Command := wscInvalid;
         Result.ErrorMessage := 'Missing value for --data-dir';
+        Exit;
+      end;
+    end
+    else if A = '--volumes' then
+    begin
+      if not TakeValue(Result.VolumesCsv) then
+      begin
+        Result.Command := wscInvalid;
+        Result.ErrorMessage := 'Missing value for --volumes';
         Exit;
       end;
     end

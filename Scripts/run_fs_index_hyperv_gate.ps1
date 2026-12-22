@@ -48,7 +48,7 @@ if ($RegisterGate) {
         -WorkDir $GuestDir `
         -Command 'DeepBaseFsIndexVmGate.exe' `
         -ArgsList @() `
-        -TimeoutSec 300 `
+        -TimeoutSec 420 `
         -SuccessExitCode 0 `
         -StdoutContains @('L1-WP8 HyperV Gate: PASS') `
         -StdoutNotContains @('L1-WP8 HyperV Gate: FAIL') `

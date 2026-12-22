@@ -3,16 +3,19 @@ program DeepBaseFsIndexVmGate;
 {$APPTYPE CONSOLE}
 
 { ============================================================================
-  DeepBaseFsIndexVmGate - Pure-Exe HyperVTester Isolated VM Gate (L1-WP8G)
+  DeepBaseFsIndexVmGate - Pure-Exe HyperVTester Isolated VM Gate (L1-WP8G/8H)
 
   Executed ONLY inside HyperVTester VM via deepbase.fsindex.gate.v1.
   Verifies:
     1. All unit tests (DeepBaseFsIndexTests.exe) inside clean guest VM
     2. Real NTFS 3-hardlink FileIdExtdDirectoryInfo + OpenFileById (links=3)
     3. Real NTFS junction reparse detection (never descends)
-    4. Real SCM lifecycle: --install -> --status(running) -> live two-phase
-       SCM pipe handshake + hello RPC -> --upgrade -> --status(running) ->
-       --uninstall --purge-data -> --status(not_installed) & zero residue
+    4. Real SCM lifecycle: --install -> wait live C:\ vsReady ->
+       live CJK + Pinyin ('bb') search -> live scan_tree (safe_for_reconcile=true)
+       -> live stats(tree) -> live create/dir-rename/delete + changes(cursor) &
+       reconcile_scopes[] -> --upgrade restart -> snapshot reload + fresh
+       ChangeLogEpochGuid rejecting old cursor (resync_required=true) ->
+       --uninstall --purge-data zero residue
     5. 100k synthetic smoke benchmark (DeepBaseFsIndexBench.exe)
   ============================================================================ }
 
@@ -184,20 +187,128 @@ begin
   Result := True;
 end;
 
+function PrepareLiveDataDir(const LiveRoot, ExtRoot: string; out CjkName: string): Boolean;
+var
+  SubDir, MvDir, F1, F2, Junc, OutTxt: string;
+  Ec: DWORD;
+  Buf: TBytes;
+begin
+  Result := False;
+  if TDirectory.Exists(LiveRoot) then TDirectory.Delete(LiveRoot, True);
+  if TDirectory.Exists(ExtRoot) then TDirectory.Delete(ExtRoot, True);
+  SubDir := TPath.Combine(LiveRoot, 'sub');
+  MvDir := TPath.Combine(LiveRoot, 'mv_src');
+  ForceDirectories(SubDir);
+  ForceDirectories(MvDir);
+  ForceDirectories(ExtRoot);
+  // U+62A5 U+8868 = baobiao (initials: bb)
+  CjkName := Char($62A5) + Char($8868) + '_2026.txt';
+  TFile.WriteAllText(TPath.Combine(SubDir, CjkName), 'live cjk 2026 report', TEncoding.UTF8);
+  SetLength(Buf, 4096);
+  FillChar(Buf[0], 4096, $42);
+  F1 := TPath.Combine(SubDir, 'hl_a.bin');
+  F2 := TPath.Combine(SubDir, 'hl_b.bin');
+  TFile.WriteAllBytes(F1, Buf);
+  if not CreateHardLinkW(PWideChar(F2), PWideChar(F1), nil) then
+    Exit;
+  TFile.WriteAllText(TPath.Combine(MvDir, 'inside.txt'), 'move child');
+  TFile.WriteAllText(TPath.Combine(ExtRoot, 'outside_only.txt'), 'must not descend');
+  Junc := TPath.Combine(SubDir, 'junc_to_ext');
+  RunExeCapture(GetEnvironmentVariable('ComSpec'),
+    '/c mklink /J "' + Junc + '" "' + ExtRoot + '"', LiveRoot, OutTxt, Ec);
+  Result := True;
+end;
+
+function WaitForVolumeReady(const Client: IDbFsIndexClient;
+  TimeoutMs: Cardinal; out HRes: TDbFsHelloResponse; out VolIdx: Integer): Boolean;
+var
+  Deadline, LastLogTick, NowTick: UInt64;
+  I: Integer;
+  LastState: TDbFsVolumeState;
+begin
+  Result := False;
+  VolIdx := -1;
+  LastState := vsUnavailable;
+  LastLogTick := 0;
+  Deadline := GetTickCount64 + UInt64(TimeoutMs);
+  while GetTickCount64 < Deadline do
+  begin
+    HRes := Client.Hello(TDbFsHelloRequest.Default('VmGateLive'));
+    NowTick := GetTickCount64;
+    if HRes.Ok then
+    begin
+      for I := 0 to High(HRes.Volumes) do
+      begin
+        if SameText(HRes.Volumes[I].DriveRoot, 'C:\') then
+        begin
+          if (HRes.Volumes[I].State <> LastState) or (NowTick - LastLogTick >= 10000) then
+          begin
+            LastState := HRes.Volumes[I].State;
+            LastLogTick := NowTick;
+            LogLine(Format('Volume C:\ state=%s objects=%u edges=%u failed_dirs=%u',
+              [FsVolumeStateToStr(LastState), HRes.Volumes[I].ObjectCount,
+               HRes.Volumes[I].EdgeCount, HRes.Volumes[I].FailedDirCount]));
+          end;
+          if LastState in [vsReady, vsDegradedPartial] then
+          begin
+            VolIdx := I;
+            Exit(True);
+          end;
+        end;
+      end;
+    end
+    else if (NowTick - LastLogTick >= 10000) then
+    begin
+      LastLogTick := NowTick;
+      LogLine('Hello retry err=' + HRes.ErrorMessage);
+    end;
+    Sleep(500);
+  end;
+end;
+
+procedure DumpColdBuildLog(const DataDir: string);
+var
+  P: string;
+begin
+  P := TPath.Combine(DataDir, 'coldbuild.log');
+  if FileExists(P) then
+  begin
+    GLog.Add('--- coldbuild.log ---');
+    try
+      GLog.Add(TFile.ReadAllText(P, TEncoding.UTF8));
+    except
+      on E: Exception do
+        GLog.Add('coldbuild.log read error: ' + E.Message);
+    end;
+    GLog.Add('--- end coldbuild.log ---');
+  end;
+end;
+
 function RunAll: Boolean;
 var
-  WorkDir, SvcExe, TestExe, BenchExe, OutTxt, StatusTxt, DataDir, PfDir: string;
+  WorkDir, SvcExe, TestExe, BenchExe, LiveRoot, ExtRoot, CjkName: string;
+  OutTxt, StatusTxt, DataDir, PfDir, AclOut, SdOut, CreatedFile, MvSrc, MvDst: string;
   Ec: DWORD;
   Client: IDbFsIndexClient;
-  HRes: TDbFsHelloResponse;
-  AclOut, SdOut: string;
+  HRes, HRes2: TDbFsHelloResponse;
+  VolIdx, I: Integer;
+  SReq: TDbFsSearchRequest;
+  SRes: TDbFsSearchResult;
+  TRes: TDbFsScanTreeResult;
+  StRes: TDbFsStatsResult;
+  ChRes: TDbFsChangesResult;
+  SavedCursor: TDbFsCursor;
+  SawCjk, SawPinyin, SawOutside, SawCreate, SawRename, SawDelete, SawScope: Boolean;
+  WaitDl: UInt64;
 begin
   Result := False;
   WorkDir := ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)));
   SvcExe := TPath.Combine(WorkDir, 'DeepIndexSvc.exe');
   TestExe := TPath.Combine(WorkDir, 'DeepBaseFsIndexTests.exe');
   BenchExe := TPath.Combine(WorkDir, 'DeepBaseFsIndexBench.exe');
-  LogLine('Starting L1-WP8 HyperV VM Gate in ' + WorkDir);
+  LiveRoot := 'C:\AsToldLab\FsIndexLiveData';
+  ExtRoot := 'C:\AsToldLab\FsIndexLiveExt';
+  LogLine('Starting L1-WP8H HyperV VM Gate in ' + WorkDir);
 
   if (not FileExists(SvcExe)) or (not FileExists(TestExe)) then
   begin
@@ -219,7 +330,14 @@ begin
   if not RunNtfsLab(TPath.Combine(WorkDir, 'ntfs_lab')) then
     Exit;
 
-  // 3. Real SCM install -> status -> live two-phase handshake -> upgrade -> uninstall
+  // 3. Prepare real live test directory BEFORE --install (tests cold build + CJK + Pinyin + hardlink + junction)
+  if not PrepareLiveDataDir(LiveRoot, ExtRoot, CjkName) then
+  begin
+    LogLine('FAIL: PrepareLiveDataDir failed');
+    Exit;
+  end;
+
+  // 4. Real SCM install -> wait for live C:\ ready
   RunExeCapture(SvcExe, '--uninstall --purge-data', WorkDir, OutTxt, Ec);
   if (not RunExeCapture(SvcExe, '--install', WorkDir, OutTxt, Ec)) or (Ec <> 0) then
   begin
@@ -234,7 +352,6 @@ begin
   end;
   LogLine('PASS: --install reached running');
 
-  // Verify %ProgramData%\DeepBase\IndexSvc DACL excludes BUILTIN\Users
   DataDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('ProgramData')) + 'DeepBase\IndexSvc';
   RunExeCapture(TPath.Combine(GetEnvironmentVariable('SystemRoot'), 'System32\icacls.exe'),
     '"' + DataDir + '"', WorkDir, AclOut, Ec);
@@ -244,8 +361,6 @@ begin
     LogLine('FAIL: Protected data dir grants BUILTIN\Users');
     Exit;
   end;
-
-  // Verify SCM DACL grants AU/IU SERVICE_QUERY_STATUS (LCRP)
   RunExeCapture(TPath.Combine(GetEnvironmentVariable('SystemRoot'), 'System32\sc.exe'),
     'sdshow DeepBaseFsIndexSvc', WorkDir, SdOut, Ec);
   GLog.Add('SVC_SDDL: ' + Trim(SdOut));
@@ -256,32 +371,163 @@ begin
   end;
   LogLine('PASS: Protected data dir & SCM LCRP DACLs verified');
 
-  // Live two-phase SCM handshake + hello RPC against installed LocalSystem service
   Client := TDbFsIndexClient.Create(TDbFsIndexClientOptions.DefaultService(False));
-  HRes := Client.Hello(TDbFsHelloRequest.Default('VmGate'));
-  Client := nil;
-  if (not HRes.Ok) or (HRes.Backend <> fbIndexService) or (HRes.CallerVisibilityContextId = '') then
+  if not WaitForVolumeReady(Client, 210000, HRes, VolIdx) then
   begin
-    LogLine('FAIL: Live SCM handshake/hello failed: ' + FsErrorReasonToStr(HRes.ErrorReason) + ' ' + HRes.ErrorMessage);
+    DumpColdBuildLog(DataDir);
+    LogLine('FAIL: Live volume C:\ did not reach ready/degraded_partial within 210s');
     Exit;
   end;
-  LogLine('PASS: Live two-phase SCM handshake + hello RPC (vis_ctx=' + HRes.CallerVisibilityContextId + ')');
+  DumpColdBuildLog(DataDir);
+  if (Length(HRes.Volumes) = 0) or (HRes.ChangeLogEpochGuid = '') then
+  begin
+    LogLine('FAIL: hello returned empty volumes[] or epoch_guid');
+    Exit;
+  end;
+  LogLine(Format('PASS: Live two-phase SCM handshake + volumes[%d] C:\ ready (objects=%u edges=%u applied_usn=%d epoch=%s)',
+    [Length(HRes.Volumes), HRes.Volumes[VolIdx].ObjectCount, HRes.Volumes[VolIdx].EdgeCount,
+     HRes.Volumes[VolIdx].AppliedUsn, HRes.ChangeLogEpochGuid]));
 
-  // Upgrade lifecycle
+  // 5. Live search (CJK exact + Pinyin initials 'bb')
+  SReq := TDbFsSearchRequest.Default(CjkName);
+  SReq.RootPath := LiveRoot;
+  SReq.UsePinyin := True;
+  SRes := Client.Search(SReq);
+  SawCjk := False;
+  if SRes.Ok then
+    for I := 0 to High(SRes.Items) do
+      if Pos('_2026.txt', SRes.Items[I].Path) > 0 then
+        SawCjk := True;
+  if not SawCjk then
+  begin
+    LogLine(Format('FAIL: Live CJK search did not find %s (ok=%s count=%d err=%s)',
+      [CjkName, BoolToStr(SRes.Ok, True), Length(SRes.Items), SRes.ErrorMessage]));
+    Exit;
+  end;
+
+  SReq := TDbFsSearchRequest.Default('bb');
+  SReq.RootPath := LiveRoot;
+  SReq.UsePinyin := True;
+  SRes := Client.Search(SReq);
+  SawPinyin := False;
+  if SRes.Ok then
+    for I := 0 to High(SRes.Items) do
+      if Pos('_2026.txt', SRes.Items[I].Path) > 0 then
+        SawPinyin := True;
+  if not SawPinyin then
+  begin
+    LogLine(Format('FAIL: Live Pinyin search "bb" did not find %s (ok=%s count=%d)',
+      [CjkName, BoolToStr(SRes.Ok, True), Length(SRes.Items)]));
+    Exit;
+  end;
+  LogLine('PASS: Live CJK + Pinyin ("bb") search found ' + CjkName);
+
+  // 6. Live scan_tree on FsIndexLiveData (safe_for_reconcile=true, junction NOT descended)
+  SawOutside := False;
+  TRes := Client.ScanTree(TDbFsScanTreeRequest.Default(LiveRoot),
+    function(const Items: TArray<TDbFsTreeItem>): Boolean
+    var
+      K: Integer;
+    begin
+      for K := 0 to High(Items) do
+        if Pos('outside_only.txt', LowerCase(Items[K].RelativePath)) > 0 then
+          SawOutside := True;
+      Result := True;
+    end);
+  if (not TRes.Ok) or (not TRes.SafeForReconcile) or (TRes.ItemCount < 4) or SawOutside then
+  begin
+    LogLine(Format('FAIL: Live scan_tree ok=%s safe=%s items=%u saw_outside=%s',
+      [BoolToStr(TRes.Ok, True), BoolToStr(TRes.SafeForReconcile, True),
+       TRes.ItemCount, BoolToStr(SawOutside, True)]));
+    Exit;
+  end;
+  SavedCursor := TRes.Cursor;
+  LogLine(Format('PASS: Live scan_tree items=%u safe_for_reconcile=true seq=%u junction_skipped=true',
+    [TRes.ItemCount, SavedCursor.Seq]));
+
+  // 7. Live stats(kind=tree)
+  StRes := Client.Stats(TDbFsStatsRequest.Default(LiveRoot, skTree));
+  if (not StRes.Ok) or (StRes.FileCount < 3) or (StRes.PathLogicalBytes < 8192) then
+  begin
+    LogLine(Format('FAIL: Live stats ok=%s files=%u logical=%u unique_alloc=%u',
+      [BoolToStr(StRes.Ok, True), StRes.FileCount, StRes.PathLogicalBytes, StRes.UniqueAllocatedBytes]));
+    Exit;
+  end;
+  LogLine(Format('PASS: Live stats files=%u dirs=%u logical=%u unique_alloc=%u ext_hl_known=%s',
+    [StRes.FileCount, StRes.DirCount, StRes.PathLogicalBytes, StRes.UniqueAllocatedBytes,
+     BoolToStr(StRes.VisibleExternalHardlinkKnown, True)]));
+
+  // 8. Live USN mutations (create, dir rename, delete) + changes(SavedCursor)
+  CreatedFile := TPath.Combine(LiveRoot, 'live_created.txt');
+  MvSrc := TPath.Combine(LiveRoot, 'mv_src');
+  MvDst := TPath.Combine(LiveRoot, 'mv_dst');
+  TFile.WriteAllText(CreatedFile, 'new file');
+  MoveFileW(PWideChar(MvSrc), PWideChar(MvDst));
+  TFile.Delete(CreatedFile);
+
+  SawCreate := False;
+  SawRename := False;
+  SawDelete := False;
+  SawScope := False;
+  WaitDl := GetTickCount64 + 8000;
+  while (GetTickCount64 < WaitDl) and (not (SawCreate and SawRename and SawDelete)) do
+  begin
+    ChRes := Client.Changes(TDbFsChangesRequest.Default(LiveRoot, SavedCursor));
+    if ChRes.Ok then
+    begin
+      for I := 0 to High(ChRes.Events) do
+      begin
+        if ChRes.Events[I].Kind = ckCreate then SawCreate := True;
+        if ChRes.Events[I].Kind = ckRenameMove then SawRename := True;
+        if ChRes.Events[I].Kind = ckDelete then SawDelete := True;
+      end;
+      for I := 0 to High(ChRes.ReconcileScopes) do
+        if SameText(ExcludeTrailingPathDelimiter(ChRes.ReconcileScopes[I]), LiveRoot) then
+          SawScope := True;
+      if ChRes.Cursor.Seq > SavedCursor.Seq then
+        SavedCursor := ChRes.Cursor;
+    end;
+    if not (SawCreate and SawRename and SawDelete) then
+      Sleep(300);
+  end;
+  if not (SawCreate and SawRename and SawDelete and SawScope) then
+  begin
+    LogLine(Format('FAIL: Live changes create=%s rename=%s delete=%s scope=%s',
+      [BoolToStr(SawCreate, True), BoolToStr(SawRename, True),
+       BoolToStr(SawDelete, True), BoolToStr(SawScope, True)]));
+    Exit;
+  end;
+  LogLine('PASS: Live USN changes observed create+rename+delete & parent reconcile_scopes[]');
+  Client := nil;
+
+  // 9. --upgrade restart -> verify snapshot reload + fresh ChangeLogEpochGuid rejects old cursor
   if (not RunExeCapture(SvcExe, '--upgrade', WorkDir, OutTxt, Ec)) or (Ec <> 0) then
   begin
     LogLine('FAIL: --upgrade exit=' + IntToStr(Ec) + ' out=' + Trim(OutTxt));
     Exit;
   end;
-  RunExeCapture(SvcExe, '--status', WorkDir, StatusTxt, Ec);
-  if Trim(StatusTxt) <> 'running' then
+  Client := TDbFsIndexClient.Create(TDbFsIndexClientOptions.DefaultService(False));
+  if not WaitForVolumeReady(Client, 150000, HRes2, VolIdx) then
   begin
-    LogLine('FAIL: status after upgrade=' + Trim(StatusTxt));
+    LogLine('FAIL: Post-upgrade volume C:\ did not reach ready');
     Exit;
   end;
-  LogLine('PASS: --upgrade reached running');
+  if HRes2.ChangeLogEpochGuid = SavedCursor.ChangeLogEpochGuid then
+  begin
+    LogLine('FAIL: Post-upgrade ChangeLogEpochGuid did not change!');
+    Exit;
+  end;
+  ChRes := Client.Changes(TDbFsChangesRequest.Default(LiveRoot, SavedCursor));
+  if not ChRes.ResyncRequired then
+  begin
+    LogLine('FAIL: Old pre-restart cursor was not rejected with resync_required=true');
+    Exit;
+  end;
+  LogLine(Format('PASS: Post-upgrade snapshot reload + new epoch (%s) rejected old cursor with resync_required=true',
+    [HRes2.ChangeLogEpochGuid]));
+  Client := nil;
 
-  // 4. 100k synthetic smoke benchmark inside VM
+  // 10. 100k synthetic smoke benchmark inside VM
   if FileExists(BenchExe) then
   begin
     if (not RunExeCapture(BenchExe, '100000 50000', WorkDir, OutTxt, Ec)) or (Ec <> 0) then
@@ -292,7 +538,7 @@ begin
     LogLine('VM_BENCH_100K: ' + Trim(OutTxt));
   end;
 
-  // 5. Clean uninstall --purge-data
+  // 11. Clean uninstall --purge-data
   if (not RunExeCapture(SvcExe, '--uninstall --purge-data', WorkDir, OutTxt, Ec)) or (Ec <> 0) then
   begin
     LogLine('FAIL: --uninstall exit=' + IntToStr(Ec) + ' out=' + Trim(OutTxt));

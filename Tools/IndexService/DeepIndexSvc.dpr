@@ -24,20 +24,33 @@ uses
   IndexSvc.Engine in 'IndexSvc.Engine.pas',
   IndexSvc.Snapshot in 'IndexSvc.Snapshot.pas',
   IndexSvc.RpcServer in 'IndexSvc.RpcServer.pas',
-  IndexSvc.Installer in 'IndexSvc.Installer.pas';
+  IndexSvc.Installer in 'IndexSvc.Installer.pas',
+  IndexSvc.VolumeHost in 'IndexSvc.VolumeHost.pas';
 
 function RunServer(AStopEvent: THandle; const AOnReady: TProc;
   const APipeName: string; AServerMode: TDbFsServerMode;
-  const ADataDir: string): DWORD;
+  const ADataDir, AVolumesCsv: string): DWORD;
 var
   LServer: TDbIndexRpcServer;
+  LVolHost: TDbVolumeHostManager;
 begin
   Result := 0;
   if (ADataDir <> '') then
     ForceDirectories(ADataDir);
   LServer := TDbIndexRpcServer.Create(APipeName, AServerMode, AStopEvent);
   try
-    LServer.RunAcceptLoop(AOnReady);
+    LVolHost := TDbVolumeHostManager.Create(ADataDir, AStopEvent, LServer, AVolumesCsv);
+    try
+      // Start background NTFS cold-build/tail workers so pipe accept stays immediate.
+      LVolHost.StartAll;
+      try
+        LServer.RunAcceptLoop(AOnReady);
+      finally
+        LVolHost.StopAndJoin;
+      end;
+    finally
+      LVolHost.Free;
+    end;
   finally
     LServer.Free;
   end;
@@ -57,7 +70,7 @@ begin
         LCode := RunAsWindowsService(DB_FS_INDEX_SERVICE_NAME,
           function(AStopEvent: THandle; const AOnReady: TProc): DWORD
           begin
-            Result := RunServer(AStopEvent, AOnReady, LPipe, smService, LData);
+            Result := RunServer(AStopEvent, AOnReady, LPipe, smService, LData, LArgs.VolumesCsv);
           end, LErr);
         if LCode <> 0 then
           Writeln(ErrOutput, LErr);
@@ -77,7 +90,7 @@ begin
         ExitCode := Integer(RunAsConsoleService(
           function(AStopEvent: THandle; const AOnReady: TProc): DWORD
           begin
-            Result := RunServer(AStopEvent, AOnReady, LPipe, smSameUser, LData);
+            Result := RunServer(AStopEvent, AOnReady, LPipe, smSameUser, LData, LArgs.VolumesCsv);
           end));
       end;
     wscInstall:

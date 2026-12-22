@@ -361,14 +361,12 @@ begin
   if not Impersonated then
     Exit(vrError);
   try
-    CurPath := ExcludeTrailingPathDelimiter(VolumeRoot);
+    CurPath := IncludeTrailingPathDelimiter(VolumeRoot);
     LastIdx := High(ChainNames);
     for I := 0 to LastIdx do
     begin
       if I > 0 then
-        CurPath := CurPath + '\' + ChainNames[I]
-      else
-        CurPath := IncludeTrailingPathDelimiter(VolumeRoot);
+        CurPath := ExcludeTrailingPathDelimiter(CurPath) + '\' + ChainNames[I];
       if (I < LastIdx) or RequireListOnLast then
         Desired := FILE_LIST_DIRECTORY or FILE_READ_ATTRIBUTES
       else
@@ -398,7 +396,8 @@ begin
         if not GetFileInformationByHandleEx(hItem, CFileIdInfoClass,
           @IdInfo, SizeOf(IdInfo)) then
           Exit(vrError);
-        if (VolumeSerial <> 0) and (IdInfo.VolumeSerialNumber <> VolumeSerial) then
+        if (VolumeSerial <> 0) and (IdInfo.VolumeSerialNumber <> VolumeSerial) and
+           ((VolumeSerial > $FFFFFFFF) or ((IdInfo.VolumeSerialNumber and $FFFFFFFF) <> VolumeSerial)) then
           Exit(vrDenied);
         if (not ChainFileIds[I].IsZero) and (not IdInfo.FileId.Equals(ChainFileIds[I])) then
           Exit(vrRetryNeeded);
@@ -683,7 +682,8 @@ end;
 procedure TDbVolumeIndexEngine.GrowIdSlots;
 var
   NewSlots: TArray<UInt32>;
-  NewMask, Slot, I, Idx: UInt32;
+  NewMask, Slot, Idx: UInt32;
+  I: Integer;
   Id: TDbFileId128;
 begin
   NewMask := UInt32(Length(FIdSlots) * 2) - 1;
@@ -740,7 +740,8 @@ end;
 procedure TDbVolumeIndexEngine.GrowNameSlots;
 var
   NewSlots: TArray<UInt32>;
-  NewMask, Slot, I, NameId, StartOff, NextOff: UInt32;
+  NewMask, Slot, NameId, StartOff, NextOff: UInt32;
+  I: Integer;
   Surr: string;
   H: UInt64;
 begin
@@ -1006,7 +1007,8 @@ end;
 function TDbVolumeIndexEngine.ResolvePathLocked(const Path: string): UInt32;
 var
   Parts: TArray<string>;
-  Cur, DirIdx, E, I: UInt32;
+  Cur, DirIdx, E: UInt32;
+  I: Integer;
   Found: Boolean;
 begin
   if FRootFileId.IsZero then
@@ -1380,11 +1382,15 @@ end;
 procedure TDbVolumeIndexEngine.ReplaceDirAuthoritative(const DirId: TDbFileId128;
   const Entries: TArray<TDbNtfsDirEntry>);
 var
-  DirIdx, MetaIdx, E, I, ChildIdx, NameId: UInt32;
+  DirIdx, MetaIdx, E, ChildIdx, NameId: UInt32;
+  I: Integer;
+  ExistingEdges: TDictionary<UInt64, UInt32>;
   SeenEdges: TDictionary<UInt32, Byte>;
+  EdgeKey: UInt64;
   Flags: Byte;
 begin
-  SeenEdges := TDictionary<UInt32, Byte>.Create;
+  ExistingEdges := TDictionary<UInt64, UInt32>.Create(Length(Entries) + 4);
+  SeenEdges := TDictionary<UInt32, Byte>.Create(Length(Entries) + 4);
   try
     LockExclusive;
     try
@@ -1392,6 +1398,17 @@ begin
       if DirIdx = DB_INVALID_IDX then
         Exit;
       MetaIdx := EnsureDirMetaLocked(DirIdx);
+      // Pre-index current sibling edges once so huge dirs (e.g. WinSxS) stay O(N).
+      E := FDirMetas[MetaIdx - 1].FirstChildEdge;
+      while E <> DB_INVALID_IDX do
+      begin
+        if (FEdgeState[E] and DB_EDGE_DELETED) = 0 then
+        begin
+          EdgeKey := (UInt64(FEdgeChildObj[E]) shl 32) or UInt64(FEdgeNameId[E]);
+          ExistingEdges.AddOrSetValue(EdgeKey, E);
+        end;
+        E := FEdgeNextSibling[E];
+      end;
       for I := 0 to High(Entries) do
       begin
         ChildIdx := FindObjIdxLocked(Entries[I].FileId);
@@ -1422,7 +1439,26 @@ begin
         if Entries[I].IsDirectory then
           EnsureDirMetaLocked(ChildIdx);
         NameId := GetOrAddNameLocked(Entries[I].Name, True);
-        E := AddEdgeLocked(DirIdx, ChildIdx, NameId, esAuthoritative);
+        EdgeKey := (UInt64(ChildIdx) shl 32) or UInt64(NameId);
+        if ExistingEdges.TryGetValue(EdgeKey, E) then
+        begin
+          FEdgeState[E] := Byte(Ord(esAuthoritative));
+        end
+        else
+        begin
+          E := FEdgeCount;
+          Inc(FEdgeCount);
+          EnsureEdgeCap(FEdgeCount);
+          FEdgeParentObj[E] := DirIdx;
+          FEdgeChildObj[E] := ChildIdx;
+          FEdgeNameId[E] := NameId;
+          FEdgeState[E] := Byte(Ord(esAuthoritative));
+          FEdgeNextSibling[E] := FDirMetas[MetaIdx - 1].FirstChildEdge;
+          FDirMetas[MetaIdx - 1].FirstChildEdge := E;
+          FEdgeNextObjEdge[E] := FObjFirstEdge[ChildIdx];
+          FObjFirstEdge[ChildIdx] := E;
+          ExistingEdges.Add(EdgeKey, E);
+        end;
         SeenEdges.AddOrSetValue(E, 1);
       end;
       // Prune stale provisional edges under this parent directory.
@@ -1441,6 +1477,7 @@ begin
     end;
   finally
     SeenEdges.Free;
+    ExistingEdges.Free;
   end;
 end;
 
@@ -1566,8 +1603,6 @@ begin
       end;
       if LIsSkeleton then
         Include(Result.CompletenessReasons, crSkeletonOnly);
-      if FFailedDirs.Count > 0 then
-        Include(Result.CompletenessReasons, crPartialIo);
       if FHasDirtyMeta then
         Include(Result.CompletenessReasons, crMetadataDirty);
 
@@ -1864,8 +1899,6 @@ begin
         Result.ErrorReason := erVolumeUnavailable;
         Exit;
       end;
-      if FFailedDirs.Count > 0 then
-        Include(Result.CompletenessReasons, crPartialIo);
       if FHasDirtyMeta then
         Include(Result.CompletenessReasons, crMetadataDirty);
       LDirIdx := ResolvePathLocked(Req.RootPath);
@@ -2386,8 +2419,6 @@ begin
         Result.ErrorReason := erVolumeUnavailable;
         Exit;
       end;
-      if FFailedDirs.Count > 0 then
-        Include(Result.CompletenessReasons, crPartialIo);
       if FHasDirtyMeta then
         Include(Result.CompletenessReasons, crMetadataDirty);
       LRootObj := ResolvePathLocked(Req.RootPath);

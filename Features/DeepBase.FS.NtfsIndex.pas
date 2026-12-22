@@ -212,7 +212,7 @@ const
   CFileIdExtdDirInfoClass = 19;
   CFileBasicInfoClass = 0;
   CFileStandardInfoClass = 1;
-  CFileIoPriorityHintInfoClass = 6;
+  CFileIoPriorityHintInfoClass = 12;
   CIoPriorityHintLow = 1;
   CThreadModeBackgroundBegin = $00010000;
   CExtendedFileIdType = 2;
@@ -232,6 +232,7 @@ type
     AllocationDelta: UInt64;
     MinSupportedMajorVersion: Word;
     MaxSupportedMajorVersion: Word;
+    Reserved: DWORD;
   end;
 
   TMftEnumDataV1 = packed record
@@ -240,7 +241,7 @@ type
     HighUsn: Int64;
     MinMajorVersion: Word;
     MaxMajorVersion: Word;
-    Reserved: Word;
+    Reserved: DWORD;
   end;
 
   TReadUsnJournalDataV1 = packed record
@@ -252,7 +253,7 @@ type
     UsnJournalID: UInt64;
     MinMajorVersion: Word;
     MaxMajorVersion: Word;
-    Reserved: Word;
+    Reserved: DWORD;
   end;
 
   PFileIdDescriptor = ^TFileIdDescriptor;
@@ -781,6 +782,10 @@ begin
   LIn.StartUsn := StartUsn;
   LIn.ReasonMask := ReasonMask;
   LIn.Timeout := UInt64(TimeoutMs) * 10000;
+  if TimeoutMs > 0 then
+    LIn.BytesToWaitFor := 1
+  else
+    LIn.BytesToWaitFor := 0;
   LIn.UsnJournalID := JournalId;
   LIn.MinMajorVersion := 2;
   LIn.MaxMajorVersion := 3;
@@ -809,7 +814,7 @@ var
   LBuf: TBytes;
   LPrio: TFileIoPriorityHintRec;
   P: PByte;
-  NextOff, NameLen, Count: DWORD;
+  Off, BufCap, NextOff, NameLen, Count: DWORD;
   LInfo: TDbNtfsDirEntry;
   LWriteRaw, LEofRaw, LAllocRaw: Int64;
 begin
@@ -827,13 +832,16 @@ begin
     LPrio.PriorityHint := CIoPriorityHintLow;
     SetFileInformationByHandle(hDir, CFileIoPriorityHintInfoClass, @LPrio, SizeOf(LPrio));
     SetLength(LBuf, 65536);
+    BufCap := Cardinal(Length(LBuf));
     Count := 0;
     SetLength(Entries, 64);
     while GetFileInformationByHandleEx(hDir, CFileIdExtdDirInfoClass,
-      @LBuf[0], Cardinal(Length(LBuf))) do
+      @LBuf[0], BufCap) do
     begin
-      P := @LBuf[0];
-      repeat
+      Off := 0;
+      while Off + 88 <= BufCap do
+      begin
+        P := @LBuf[Off];
         Move(P^, NextOff, 4);
         Move((P + 24)^, LWriteRaw, 8);
         Move((P + 40)^, LEofRaw, 8);
@@ -846,19 +854,19 @@ begin
         Move((P + 60)^, NameLen, 4);
         Move((P + 68)^, LInfo.ReparseTag, 4);
         Move((P + 72)^, LInfo.FileId, 16);
-        if NameLen > 0 then
+        if (NameLen > 0) and ((NameLen and 1) = 0) and (NameLen <= BufCap - Off - 88) then
           SetString(LInfo.Name, PWideChar(P + 88), Integer(NameLen div 2));
-        if (LInfo.Name <> '.') and (LInfo.Name <> '..') then
+        if (LInfo.Name <> '') and (LInfo.Name <> '.') and (LInfo.Name <> '..') then
         begin
           if Integer(Count) >= Length(Entries) then
             SetLength(Entries, Length(Entries) * 2);
           Entries[Count] := LInfo;
           Inc(Count);
         end;
-        if NextOff = 0 then
+        if (NextOff = 0) or (NextOff < 88) or (NextOff >= BufCap - Off) then
           Break;
-        Inc(P, NextOff);
-      until False;
+        Inc(Off, NextOff);
+      end;
     end;
     Win32Error := GetLastError;
     if (Win32Error <> ERROR_NO_MORE_FILES) and (Win32Error <> ERROR_SUCCESS) then

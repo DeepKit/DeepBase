@@ -389,6 +389,7 @@ procedure TTestDeepBaseFsNamedPipe.Test_OverlappedPipe_RejectsZeroOversizeAndInv
 var
   LPipe: string;
   LStop: THandle;
+  LDone: TEvent;
   LSrv: TPipeServerThread;
   LConn: TDbPipeConnectResult;
   LBadHdr: array[0..3] of Byte;
@@ -399,6 +400,7 @@ var
   LCaseResult: array[0..2] of Boolean;
 begin
   LStop := CreateEventW(nil, True, False, nil);
+  LDone := TEvent.Create(nil, True, False, '');
   LCaseResult[0] := True;
   LCaseResult[1] := True;
   LCaseResult[2] := True;
@@ -416,6 +418,7 @@ begin
         MakeDeadlineTick(5000), P, E, M);
       LCaseResult[2] := PipeReadFrame(HP, DB_FS_INDEX_MAX_FRAME_BYTES, SE, 2000,
         MakeDeadlineTick(5000), P, E, M);
+      LDone.SetEvent;
     end);
   LSrv.Start;
   try
@@ -441,6 +444,7 @@ begin
     finally
       CloseHandle(LConn.Handle);
     end;
+    Assert.IsTrue(LDone.WaitFor(5000) = wrSignaled, 'Server did not finish reading bad frames');
     SetEvent(LStop);
     LSrv.WaitFor;
     Assert.IsFalse(LCaseResult[0], 'Zero-length frame must be rejected');
@@ -451,6 +455,7 @@ begin
     SetEvent(LStop);
     LSrv.WaitFor;
     LSrv.Free;
+    LDone.Free;
     CloseHandle(LStop);
   end;
   Assert.AreEqual('', LMsg);
