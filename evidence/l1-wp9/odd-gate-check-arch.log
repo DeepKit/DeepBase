@@ -1,0 +1,70 @@
+{
+  "ok": true,
+  "workspace": "D:\\BCW\\worktrees\\deepbase-l1-wp9",
+  "checked_count": 10,
+  "checked_files": [
+    {
+      "file": "Features/DeepBase.Desktop.Actor.CandidateProbe.pas",
+      "kind": "shell",
+      "lines": 558,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.Desktop.CuWp1.pas",
+      "kind": "shell",
+      "lines": 1330,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.Desktop.Wp7e.pas",
+      "kind": "shell",
+      "lines": 1020,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.FS.IndexEngine.pas",
+      "kind": "shell",
+      "lines": 450,
+      "limit": 3000
+    },
+    {
+      "file": "Tools/IndexService/IndexSvc.Visibility.pas",
+      "kind": "shell",
+      "lines": 155,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.CalibrationBar.pas",
+      "kind": "shell",
+      "lines": 678,
+      "limit": 3000
+    },
+    {
+      "file": "FMX/DeepBase.FMX.FormControls.pas",
+      "kind": "shell",
+      "lines": 1152,
+      "limit": 3000
+    },
+    {
+      "file": "FMX/DeepBase.FMX.HotkeyEditor.pas",
+      "kind": "shell",
+      "lines": 743,
+      "limit": 3000
+    },
+    {
+      "file": "FMX/DeepBase.FMX.Platform.pas",
+      "kind": "shell",
+      "lines": 965,
+      "limit": 3000
+    },
+    {
+      "file": "FMX/DeepBase.FMX.Theme.pas",
+      "kind": "shell",
+      "lines": 492,
+      "limit": 3000
+    }
+  ],
+  "ratchet_waivers": [],
+  "finding_count": 0,
+  "findings": []
+}

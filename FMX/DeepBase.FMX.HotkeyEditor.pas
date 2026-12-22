@@ -26,6 +26,7 @@ uses
   FMX.Grid,
   FMX.Grid.Style,
   FMX.Dialogs,
+  FMX.DialogService,
   DeepBase.Hotkeys,
   DeepBase.Hotkeys.Exchange;
 
@@ -506,20 +507,32 @@ begin
     ConflictAction := FHotkeys.CheckHotkeyConflict(AShortcut, ActionName);
     if ConflictAction <> '' then
     begin
-      if MessageDlg(
+      TDialogService.MessageDialog(
         Format('Shortcut "%s" is already assigned to "%s".'#13#10 +
                'Do you want to reassign it?',
                [DeepBaseShortCutToText(AShortcut), ConflictAction]),
         TMsgDlgType.mtWarning,
         [TMsgDlgBtn.mbYes, TMsgDlgBtn.mbNo],
-        0) <> mrYes then
-      begin
-        SetStatus(Format('Conflict: %s is used by %s',
-          [DeepBaseShortCutToText(AShortcut), ConflictAction]), True);
-        Exit;
-      end;
-
-      FHotkeys.SetHotkey(ConflictAction, 0);
+        TMsgDlgBtn.mbNo,
+        0,
+        procedure(const AResult: TModalResult)
+        begin
+          if AResult <> mrYes then
+          begin
+            SetStatus(Format('Conflict: %s is used by %s',
+              [DeepBaseShortCutToText(AShortcut), ConflictAction]), True);
+            Exit;
+          end;
+          if not Assigned(FHotkeys) then
+            Exit;
+          FHotkeys.SetHotkey(ConflictAction, 0);
+          FHotkeys.SetHotkey(ActionName, AShortcut);
+          RefreshAll;
+          SetStatus(Format('Set %s to %s',
+            [ActionName, DeepBaseShortCutToText(AShortcut)]));
+          NotifyHotkeysChanged;
+        end);
+      Exit;
     end;
   end;
 
@@ -611,16 +624,21 @@ begin
   if not Assigned(FHotkeys) then
     Exit;
 
-  if MessageDlg('Reset all hotkeys to their default values?',
-      TMsgDlgType.mtConfirmation,
-      [TMsgDlgBtn.mbYes, TMsgDlgBtn.mbNo],
-      0) = mrYes then
-  begin
-    FHotkeys.ResetAllHotkeys;
-    RefreshAll;
-    SetStatus('All hotkeys reset to defaults');
-    NotifyHotkeysChanged;
-  end;
+  TDialogService.MessageDialog('Reset all hotkeys to their default values?',
+    TMsgDlgType.mtConfirmation,
+    [TMsgDlgBtn.mbYes, TMsgDlgBtn.mbNo],
+    TMsgDlgBtn.mbNo,
+    0,
+    procedure(const AResult: TModalResult)
+    begin
+      if (AResult = mrYes) and Assigned(FHotkeys) then
+      begin
+        FHotkeys.ResetAllHotkeys;
+        RefreshAll;
+        SetStatus('All hotkeys reset to defaults');
+        NotifyHotkeysChanged;
+      end;
+    end);
 end;
 
 procedure TFMXHotkeyEditor.ResetSelectedClick(Sender: TObject);
@@ -670,47 +688,56 @@ end;
 procedure TFMXHotkeyEditor.ImportClick(Sender: TObject);
 var
   OpenDialog: TOpenDialog;
-  ConflictChoice: Integer;
-  ConflictMode: THotkeyImportConflictMode;
-  ImportedCount: Integer;
+  SelectedFile: string;
 begin
   if not Assigned(FHotkeys) then
     Exit;
 
+  SelectedFile := '';
   OpenDialog := TOpenDialog.Create(nil);
   try
     OpenDialog.Filter := 'JSON Files (*.json)|*.json|All Files (*.*)|*.*';
     if not OpenDialog.Execute then
       Exit;
-
-    ConflictChoice := MessageDlg(
-      'If imported hotkeys conflict with existing assignments:'#13#10 +
-      'Yes = overwrite existing assignment'#13#10 +
-      'No = keep existing assignment and skip imported item'#13#10 +
-      'Cancel = abort import',
-      TMsgDlgType.mtConfirmation,
-      [TMsgDlgBtn.mbYes, TMsgDlgBtn.mbNo, TMsgDlgBtn.mbCancel],
-      0);
-    if ConflictChoice = mrCancel then
-      Exit;
-
-    if ConflictChoice = mrYes then
-      ConflictMode := hicmOverwriteConflict
-    else
-      ConflictMode := hicmKeepConflict;
-
-    ImportedCount := TDeepBaseHotkeyExchange.ImportFromFile(
-      FHotkeys, OpenDialog.FileName, ConflictMode);
-
-    RefreshAll;
-    SetStatus(Format('Imported %d hotkeys from %s',
-      [ImportedCount, OpenDialog.FileName]));
-    NotifyHotkeysChanged;
-  except
-    on E: Exception do
-      SetStatus('Import failed: ' + E.Message, True);
+    SelectedFile := OpenDialog.FileName;
+  finally
+    OpenDialog.Free;
   end;
-  OpenDialog.Free;
+
+  TDialogService.MessageDialog(
+    'If imported hotkeys conflict with existing assignments:'#13#10 +
+    'Yes = overwrite existing assignment'#13#10 +
+    'No = keep existing assignment and skip imported item'#13#10 +
+    'Cancel = abort import',
+    TMsgDlgType.mtConfirmation,
+    [TMsgDlgBtn.mbYes, TMsgDlgBtn.mbNo, TMsgDlgBtn.mbCancel],
+    TMsgDlgBtn.mbCancel,
+    0,
+    procedure(const AResult: TModalResult)
+    var
+      ConflictMode: THotkeyImportConflictMode;
+      ImportedCount: Integer;
+    begin
+      if (AResult = mrCancel) or (not Assigned(FHotkeys)) then
+        Exit;
+
+      if AResult = mrYes then
+        ConflictMode := hicmOverwriteConflict
+      else
+        ConflictMode := hicmKeepConflict;
+
+      try
+        ImportedCount := TDeepBaseHotkeyExchange.ImportFromFile(
+          FHotkeys, SelectedFile, ConflictMode);
+        RefreshAll;
+        SetStatus(Format('Imported %d hotkeys from %s',
+          [ImportedCount, SelectedFile]));
+        NotifyHotkeysChanged;
+      except
+        on E: Exception do
+          SetStatus('Import failed: ' + E.Message, True);
+      end;
+    end);
 end;
 
 end.

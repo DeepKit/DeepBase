@@ -267,7 +267,28 @@ function Invoke-PackageCompile {
     }
 
     $pkgLeaf = Split-Path $PackagePath -Leaf
+    $pkgDir = Split-Path $PackagePath -Parent
     $pkgBaseName = [System.IO.Path]::GetFileNameWithoutExtension($PackagePath)
+    $pkgText = Get-Content -LiteralPath $PackagePath -Raw
+    if ($pkgText -match '(?i)\{\s*\$R\s+\*\.res\s*\}') {
+        $pkgRc = Join-Path $pkgDir "$pkgBaseName.rc"
+        $pkgRes = Join-Path $pkgDir "$pkgBaseName.res"
+        if ((Test-Path -LiteralPath $pkgRc) -and
+            ((-not (Test-Path -LiteralPath $pkgRes)) -or
+             ((Get-Item -LiteralPath $pkgRc).LastWriteTimeUtc -gt (Get-Item -LiteralPath $pkgRes).LastWriteTimeUtc))) {
+            $brcc32 = Join-Path $BdsRoot 'bin\brcc32.exe'
+            if (-not (Test-Path -LiteralPath $brcc32)) {
+                throw "Resource compiler not found: $brcc32 (required for $pkgLeaf)"
+            }
+            Write-Host "  [RES] Compiling $pkgBaseName.rc -> $pkgBaseName.res"
+            $rcOut = & $brcc32 "-fo$pkgRes" "$pkgRc" 2>&1
+            $rcExit = $LASTEXITCODE
+            $rcOut | ForEach-Object { Write-Host "    $_" }
+            if ($rcExit -ne 0 -or -not (Test-Path -LiteralPath $pkgRes)) {
+                throw "Resource compile failed for $pkgRc (exit code: $rcExit)"
+            }
+        }
+    }
     $targetBpl = Join-Path $BplOutputPath "$pkgBaseName.bpl"
     $targetDcp = Join-Path $DcpOutputPath "$pkgBaseName.dcp"
     $prevBplTime = if (Test-Path $targetBpl) { (Get-Item $targetBpl).LastWriteTimeUtc } else { $null }

@@ -1,0 +1,28 @@
+{
+  "collectedArtifacts": {
+    "C:\\AsToldLab\\DeepBaseL1Wp9\\Tests\\UnitTestResults.xml.final.xml": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_171258_527ba3\\UnitTestResults.xml.final.xml",
+    "C:\\AsToldLab\\DeepBaseL1Wp9\\Tests\\UnitTestResults.xml": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_171258_527ba3\\UnitTestResults.xml"
+  },
+  "snapshotRestored": true,
+  "profileId": "deepbase.l1.wp9.gui.gate.v1",
+  "stdoutTail": "*        License - http://www.apache.org/licenses/LICENSE-2.0        *\n**********************************************************************\n\nDUnitX - [DeepBaseTest[WP7F-SESSION1] sessionId=1 test=Test.DeepBase.Desktop.Wp7f.TTestDesktopWp7f.Test_Wp7f_Session1_RealCursorOcclusionBarRejectAndBench\n[WP7F-VM-BENCH] occlusion_session1_ms: N=20 P50=0.09 P95=0.20 P99=1.26\n[WP7F-VM-CLOAK] set_hr=0x0 get_hr=0x0 cloaked=1\n[WP7F-VM-SUMMARY] s=1 occ_ms_n20=0.09/0.20/1.26 cloak=0x0/0x0/1 clip_seq_ok=1 r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok r9_01=ok r9_02=ok r9_03=ok r9_07=ok r10_01=ok r10_02=ok r10_04=ok r10_07=ok r11_02=ok\ns.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\ned  : 0\nTests Errored : 0\n\n.......................................................................................................................................................\n\nTests Found   : 112\nTests Ignored : 0\nTests Passed  : 112\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+  "status": "ok",
+  "guestExe": "58047488 bytes | 2026-12-22 17:15:28 | sha256=9CBE0F915120D309",
+  "op": "test",
+  "parallel": true,
+  "vm": "Into-R",
+  "passed": true,
+  "id": "req_20261222_171258_527ba3",
+  "leaseId": "lease_0b753362bed0",
+  "timedOut": false,
+  "artifactsPushed": 877,
+  "exeMatchesHost": true,
+  "exitCode": 0,
+  "durationSec": 390.15,
+  "logs": [
+    "C:\\AsToldLab\\DeepBaseL1Wp9\\Tests\\intopool-b4c7cb7b.log",
+    "C:\\AsToldLab\\DeepBaseL1Wp9\\Tests\\intopool-b4c7cb7b.log.err"
+  ],
+  "finishedUtc": "2026-12-22T09:19:39.9673254Z",
+  "hostExe": "58047488 bytes | 2026-12-22 17:12:26 | sha256=9CBE0F915120D309"
+}

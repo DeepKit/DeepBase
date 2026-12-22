@@ -130,7 +130,7 @@ type
     destructor Destroy; override;
 
     class function Instance: TUniPlatformAdapter;
-    class procedure FreeInstance;
+    class procedure FreeInstance; reintroduce;
 
     /// <summary>Install a test or custom override for the four platform
     /// delegates. Pass nil to clear a specific override (restores IFDEF

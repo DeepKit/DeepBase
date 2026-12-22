@@ -1,0 +1,19 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+36652 lines, 3.03 seconds, 4510148 bytes code, 672336 bytes data.
+**********************************************************************
+*        DUnitX - (c) 2015-2026 Vincent Parrett & Contributors       *
+*                                                                    *
+*        License - http://www.apache.org/licenses/LICENSE-2.0        *
+**********************************************************************
+
+DUnitX - [DeepBaseFsIndexTests.exe] - Starting Tests.
+
+................................................................................
+
+Tests Found   : 40
+Tests Ignored : 0
+Tests Passed  : 40
+Tests Leaked  : 0
+Tests Failed  : 0
+Tests Errored : 0

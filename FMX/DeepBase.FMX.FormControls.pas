@@ -518,6 +518,8 @@ procedure TUniMaterialEdit.UpdateState;
 var
   LabelColor, UnderlineColor: TAlphaColor;
 begin
+  LabelColor := FHelperColor;
+  UnderlineColor := FPrimaryColor;
   case FState of
     uisNormal:
       begin

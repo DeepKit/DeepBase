@@ -89,7 +89,7 @@ type
     destructor Destroy; override;
 
     class function Instance: TUniFMXTheme;
-    class procedure FreeInstance;
+    class procedure FreeInstance; reintroduce;
 
     // Theme mode
     property Mode: TUniThemeMode read FMode write SetMode;
