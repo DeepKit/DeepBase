@@ -1,0 +1,79 @@
+{
+  "schema": "deepbase/cu-v3.1/golden-negatives/v1",
+  "workorder": "WORKORDER_CU_V3_UNIFIED_CALIBRATION_BROKER_AND_PG_SYNC_20261222",
+  "base_commit": "3058e55bfd23e2702253d5411dde9471fbbd9baa",
+  "cases": [
+    {
+      "id": "abi_10_vs_11",
+      "description": "ABI 1.0 lacks geometry_origin (calibration ineligible); ABI 1.1 missing geometry_origin rejected; manifest/profile ABI mismatch rejected; ABI 1.2 rejected.",
+      "expected_verdicts": {
+        "abi_10_calibration_eligible": false,
+        "abi_11_missing_geometry_origin": "gvAbiIncompatible",
+        "abi_manifest_profile_mismatch": "gvAbiIncompatible",
+        "abi_12_unsupported": "gvAbiIncompatible"
+      }
+    },
+    {
+      "id": "same_profile_key_multi_slot_same_gen",
+      "description": "Identical profile_key and generation across two slots and distinct publisher_ns must have collision-free canonical JCS identities (no pipe concatenation).",
+      "profile_key": "cu.wp0.shared",
+      "generation": 1,
+      "slots": [
+        {
+          "publisher_ns": "official",
+          "app_ver_band": "1.x",
+          "dpi_scale_pct": 100,
+          "expected_w": 800,
+          "expected_h": 600
+        },
+        {
+          "publisher_ns": "user_self:S-1-5-21-1001",
+          "app_ver_band": "1.x",
+          "dpi_scale_pct": 150,
+          "expected_w": 1200,
+          "expected_h": 900
+        }
+      ],
+      "forbid_pipe_delimiter": true,
+      "require_jcs_json": true
+    },
+    {
+      "id": "unknown_trust_tier_and_promotion_stage",
+      "description": "Unknown or blank trust_tier and promotion_stage must fail closed and never silently default to gttProd/gpsProd; user_self must parse to distinct tier.",
+      "trust_tiers": [
+        { "raw": "bogus_tier", "expect_known": false, "must_not_be": "prod" },
+        { "raw": "", "expect_known": false, "must_not_be": "prod" },
+        { "raw": "user_self", "expect_known": true, "expect_value": "user_self" }
+      ],
+      "promotion_stages": [
+        { "raw": "bogus_stage", "expect_known": false, "must_not_be": "prod" },
+        { "raw": "", "expect_known": false, "must_not_be": "prod" }
+      ]
+    },
+    {
+      "id": "no_llm_readback_unavailable",
+      "description": "Without UIA element and without WinRT OCR provider, readback must return rboUnavailable (never LLM fallback and never fabricated empty success).",
+      "expected_outcome": "rboUnavailable",
+      "forbid_llm_fallback": true
+    },
+    {
+      "id": "calibration_runner_three_pass_side_effects",
+      "description": "Candidate probing forbids 3-pass clear/type/paste side effects and unrequested HoverMove; must guarantee Four-Zero invariants.",
+      "forbidden_side_effects": ["clear_text", "type_text", "clipboard_paste", "unrequested_hover_move", "consumer_db_write"],
+      "expected_counters": {
+        "click_count": 0,
+        "hover_count": 0,
+        "typed_texts": 0,
+        "paste_count": 0,
+        "consumer_db_bytes_delta": 0
+      }
+    },
+    {
+      "id": "local_dev_production_rejected",
+      "description": "local_dev trust tier in default production build (without ALLOW_LOCAL_DEV_KEY) must be rejected with gvTrustTierRejected.",
+      "trust_tier": "local_dev",
+      "promotion_stage": "local_approved",
+      "expected_verdict": "gvTrustTierRejected"
+    }
+  ]
+}

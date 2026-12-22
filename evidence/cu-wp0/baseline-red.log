@@ -1,0 +1,8 @@
+CuWp0.GoldenBaselineProbe (strict=True)
+[PASS] abi_10_vs_11 | all 4 ABI 1.0/1.1/1.2 negative checks enforced
+[RED_BASELINE_PRE_WP1] same_profile_key_multi_slot_same_gen | ComputeSlotKey still uses pipe concatenation: cu.wp0.shared|1.x|100|800x600
+[RED_BASELINE_PRE_WP1] unknown_trust_tier_and_promotion_stage | unknown enum defaulted to prod (tier=prod stage=prod)
+[RED_BASELINE_PRE_WP1] no_llm_readback_unavailable | DeepBase.Desktop.Perception.Readback unit does not exist yet at CU-WP0 baseline (3058e55b)
+[RED_BASELINE_PRE_WP1] calibration_runner_three_pass_side_effects | DeepBase.Desktop.Actor.CandidateProbe unit (Four-Zero structural enforcement) does not exist yet at CU-WP0 baseline (3058e55b)
+[PASS] local_dev_production_rejected | local_dev rejected with gvTrustTierRejected: local_dev profile refused in production build
+SUMMARY pass=2 red_baseline=4 fail=0

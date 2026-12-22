@@ -469,6 +469,7 @@ uses
   Test.DeepBase.Desktop.Wp7d in 'Test.DeepBase.Desktop.Wp7d.pas',
   Test.DeepBase.Desktop.Wp7e in 'Test.DeepBase.Desktop.Wp7e.pas',
   Test.DeepBase.Desktop.Wp7f in 'Test.DeepBase.Desktop.Wp7f.pas',
+  Test.DeepBase.Desktop.CuWp0Contract in 'Test.DeepBase.Desktop.CuWp0Contract.pas',
   Test.DeepBase.FS.ScanQuery in 'Test.DeepBase.FS.ScanQuery.pas',
   DeepBase.Inference.Types in '..\Features\DeepBase.Inference.Types.pas',
   DeepBase.Inference.Runtime in '..\Features\DeepBase.Inference.Runtime.pas',
