@@ -25,6 +25,80 @@ const
   C_USER_SELF_ED25519_DOMAIN_PREFIX = 'deepbase:user_self:v3.1:';
   C_OFFICIAL_REVOCATION_OFFLINE_MAX_DAYS = 30;
   C_CLOCK_ROLLBACK_TOLERANCE_SEC = 300;
+  C_SQL_PROFILES_V31_BODY =
+    '(publisher_ns TEXT NOT NULL DEFAULT ''official'',' +
+    'slot_key TEXT NOT NULL, profile_key TEXT NOT NULL, app_id TEXT NOT NULL,' +
+    'app_version_min TEXT NOT NULL, app_version_max TEXT NOT NULL,' +
+    'os_major INTEGER NOT NULL DEFAULT 10, version TEXT NOT NULL,' +
+    'generation INTEGER NOT NULL CHECK (generation > 0),' +
+    'locator_strategy TEXT NOT NULL CHECK (locator_strategy IN (''uia'',''web_dom'',''visual_map'')),' +
+    'process_exe_name TEXT NOT NULL, window_class TEXT NOT NULL,' +
+    'dpi_scale_pct INTEGER NOT NULL CHECK (dpi_scale_pct >= 0),' +
+    'expected_w INTEGER NOT NULL CHECK (expected_w >= 0), expected_h INTEGER NOT NULL CHECK (expected_h >= 0),' +
+    'trust_tier TEXT NOT NULL CHECK (trust_tier IN (''local_dev'',''prod'',''user_self'')),' +
+    'promotion_stage TEXT NOT NULL CHECK (promotion_stage IN (''local_approved'',''canary'',''prod'',''revoked'')),' +
+    'calibrator_id TEXT NOT NULL, approver_id TEXT NOT NULL, signing_key_id TEXT NOT NULL,' +
+    'profile_sha256 TEXT NOT NULL DEFAULT '''',' +
+    'manifest_bytes BLOB NOT NULL, profile_bytes BLOB NOT NULL, templates_blob BLOB,' +
+    'installed_at_utc TEXT NOT NULL, PRIMARY KEY (publisher_ns, slot_key, generation),' +
+    'CHECK ((trust_tier = ''local_dev'' AND promotion_stage = ''local_approved'') OR ' +
+    '(trust_tier = ''user_self'' AND promotion_stage IN (''local_approved'',''revoked'') AND publisher_ns <> ''official'') OR ' +
+    '(trust_tier = ''prod'' AND promotion_stage IN (''canary'',''prod'',''revoked'') AND approver_id <> calibrator_id)))';
+  C_SQL_SHARED_SCHEMA =
+    'CREATE TABLE IF NOT EXISTS gui_profiles_cache ' + C_SQL_PROFILES_V31_BODY +
+    ';CREATE TABLE IF NOT EXISTS gui_revocation_snapshots (' +
+    'snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_gen INTEGER NOT NULL UNIQUE,' +
+    'signed_payload_bytes BLOB NOT NULL, installed_at_utc TEXT NOT NULL, synced_at_utc TEXT NOT NULL DEFAULT '''')';
+  C_SQL_CONSUMER_SCHEMA =
+    'CREATE TABLE IF NOT EXISTS gui_consumer_watermarks (' +
+    'publisher_ns TEXT NOT NULL DEFAULT ''official'', slot_key TEXT NOT NULL,' +
+    'max_accepted_gen INTEGER NOT NULL CHECK (max_accepted_gen > 0), updated_at_utc TEXT NOT NULL,' +
+    'PRIMARY KEY (publisher_ns, slot_key));' +
+    'CREATE TABLE IF NOT EXISTS gui_consumer_clock_guard (' +
+    'singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), max_trusted_issued_utc TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
+    'CREATE TABLE IF NOT EXISTS gui_consumer_revoked_keys (' +
+    'signing_key_id TEXT PRIMARY KEY, reason TEXT NOT NULL, revoked_at_utc TEXT NOT NULL);' +
+    'CREATE TABLE IF NOT EXISTS gui_consumer_revoked_profiles (' +
+    'profile_key TEXT PRIMARY KEY, revoke_up_to_gen INTEGER NOT NULL CHECK (revoke_up_to_gen > 0), reason TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
+    'CREATE TABLE IF NOT EXISTS gui_consumer_revoked_slots (' +
+    'publisher_ns TEXT NOT NULL, slot_key TEXT NOT NULL, profile_key TEXT NOT NULL,' +
+    'revoke_up_to_gen INTEGER NOT NULL CHECK (revoke_up_to_gen > 0), reason TEXT NOT NULL, updated_at_utc TEXT NOT NULL,' +
+    'PRIMARY KEY (publisher_ns, slot_key, profile_key));' +
+    'CREATE TABLE IF NOT EXISTS gui_actor_audit_log (' +
+    'audit_id TEXT PRIMARY KEY, action_id TEXT NOT NULL, publisher_ns TEXT NOT NULL DEFAULT '''',' +
+    'slot_key TEXT NOT NULL DEFAULT '''', profile_key TEXT NOT NULL,' +
+    'generation INTEGER NOT NULL, profile_sha256 TEXT NOT NULL DEFAULT '''',' +
+    'binding_gen INTEGER NOT NULL DEFAULT 0, control_key TEXT NOT NULL,' +
+    'risk_level TEXT NOT NULL CHECK (risk_level IN (''read'',''write'',''commit'',''destructive'')),' +
+    'verdict TEXT NOT NULL, drift_dx INTEGER NOT NULL DEFAULT 0, drift_dy INTEGER NOT NULL DEFAULT 0,' +
+    'elapsed_ms INTEGER NOT NULL DEFAULT 0, evidence_blob_enc BLOB, created_at_utc TEXT NOT NULL);' +
+    'CREATE TABLE IF NOT EXISTS gui_commit_locks (' +
+    'action_id TEXT PRIMARY KEY, profile_key TEXT NOT NULL, generation INTEGER NOT NULL,' +
+    'control_key TEXT NOT NULL,' +
+    'commit_state TEXT NOT NULL CHECK (commit_state IN (''in_flight'',''confirmed'',''uncertain'',''aborted'')),' +
+    'operator_note TEXT NOT NULL DEFAULT '''', created_at_utc TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
+    'CREATE TABLE IF NOT EXISTS gui_actor_circuits (' +
+    'profile_key TEXT NOT NULL, slot_key TEXT NOT NULL DEFAULT '''', generation INTEGER NOT NULL,' +
+    'consecutive_failures INTEGER NOT NULL DEFAULT 0, is_open INTEGER NOT NULL DEFAULT 0 CHECK (is_open IN (0, 1)),' +
+    'trip_reason TEXT NOT NULL DEFAULT '''', tripped_at_utc TEXT,' +
+    'reset_by TEXT NOT NULL DEFAULT '''', reset_at_utc TEXT,' +
+    'PRIMARY KEY(profile_key, slot_key, generation));' +
+    'CREATE TABLE IF NOT EXISTS gate_failures (' +
+    'profile_key TEXT, slot_key TEXT NOT NULL DEFAULT '''', control_key TEXT, generation INTEGER, circuitable INTEGER, failed_at TEXT);' +
+    'CREATE TABLE IF NOT EXISTS gui_calibration_revocations (' +
+    'db_instance_guid TEXT NOT NULL, lease_id TEXT NOT NULL, scope_key TEXT NOT NULL,' +
+    'revoked_up_to_rev INTEGER NOT NULL, reason TEXT NOT NULL, created_at_utc TEXT NOT NULL,' +
+    'PRIMARY KEY (db_instance_guid, lease_id, revoked_up_to_rev));' +
+    'CREATE TABLE IF NOT EXISTS gui_self_policy (' +
+    'binding_scope_key TEXT PRIMARY KEY,' +
+    'policy TEXT NOT NULL CHECK (policy IN (''confirm_commit'',''full_autonomous_self_risk'')),' +
+    'allow_autonomous_commit_self_risk INTEGER NOT NULL DEFAULT 0 CHECK (allow_autonomous_commit_self_risk IN (0,1)),' +
+    'allow_autonomous_destructive_self_risk INTEGER NOT NULL DEFAULT 0 CHECK (allow_autonomous_destructive_self_risk IN (0,1)),' +
+    'logon_user_sid TEXT NOT NULL DEFAULT '''',' +
+    'consent_timestamp_utc TEXT NOT NULL DEFAULT '''',' +
+    'consent_statement TEXT NOT NULL DEFAULT '''',' +
+    'imported_from_remote INTEGER NOT NULL DEFAULT 0 CHECK (imported_from_remote IN (0,1)),' +
+    'row_sha256 TEXT NOT NULL, updated_at_utc TEXT NOT NULL)';
 
 type
   { 老板裁决 #1：仅限 trust_tier = 'user_self' 的本机参数化执行策略。 }
@@ -592,6 +666,7 @@ end;
 function TUserSelfPolicyRecord.IsEffectiveAutonomousCommit(const ACurrentSid: string): Boolean;
 begin
   Result := (not ImportedFromRemote) and
+    (Trim(BindingScopeKey) <> '') and
     (Policy = usepFullAutonomousSelfRisk) and
     AllowAutonomousCommitSelfRisk and
     (Trim(ACurrentSid) <> '') and
@@ -701,6 +776,8 @@ function EvaluateUserSelfExecutionGate(const ABundle: TGuiProfileBundle;
   const AControl: TGuiControlSpec; const APolicy: TUserSelfPolicyRecord;
   const ACurrentSid: string; out ANeedsHumanConfirmPopup: Boolean;
   out AReason: string): TGuiGateVerdict;
+var
+  LScopeMatches: Boolean;
 begin
   ANeedsHumanConfirmPopup := False;
   AReason := '';
@@ -716,12 +793,16 @@ begin
     AReason := 'dry run stop: dispatch suppressed';
     Exit(gvHumanConfirmRequired);
   end;
+  // 严格绑定作用域匹配：一条策略不得跨 slot_key 授权其它 user_self 画像。
+  LScopeMatches := (Trim(APolicy.BindingScopeKey) <> '') and
+    ((APolicy.BindingScopeKey = ABundle.SlotKey) or
+     (APolicy.BindingScopeKey = MakeIdentityFromBundle(ABundle).CanonicalSha256));
   case AControl.RiskLevel of
     grlRead, grlWrite:
       Result := gvOk;
     grlCommit:
       begin
-        if APolicy.IsEffectiveAutonomousCommit(ACurrentSid) then
+        if LScopeMatches and APolicy.IsEffectiveAutonomousCommit(ACurrentSid) then
         begin
           ANeedsHumanConfirmPopup := False;
           Result := gvOk;
@@ -734,7 +815,7 @@ begin
       end;
     grlDestructive:
       begin
-        if APolicy.IsEffectiveAutonomousDestructive(ACurrentSid) then
+        if LScopeMatches and APolicy.IsEffectiveAutonomousDestructive(ACurrentSid) then
         begin
           ANeedsHumanConfirmPopup := False;
           Result := gvOk;

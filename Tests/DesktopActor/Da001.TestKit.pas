@@ -383,6 +383,9 @@ begin
     TPath.Combine(ASharedDir, 'consumer.db'));
   Result.AddTrustedKey(Da001TestKeyId, TEST_PUBLIC_PEM);
   Result.EnsureSchemas;
+  { V3.1 老板裁决 #4 默认开启官方 30 天撤销快照强制门禁，测试夹具默认植入当前有效快照。 }
+  Result.RecordRevocationSnapshotSync(1, FakeText('test-rev-snap'),
+    IncSecond(TTimeZone.Local.ToUniversalTime(Now), -60));
 end;
 
 function InstallAndLoad(AStore: TGuiProfileStore; const APack: TBytes;

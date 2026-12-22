@@ -29,6 +29,7 @@ uses
   DeepBase.Crypto.JCS,
   DeepBase.Manifest.Verifier,
   DeepBase.ICS.Contracts,
+  DeepBase.Platform.Win32.WindowFinder,
   DeepBase.Desktop.Perception.ColorMatch,
   DeepBase.Desktop.Perception.OcrWinRt,
   DeepBase.Desktop.Perception.Readback,
@@ -45,29 +46,31 @@ uses
 
 {$I DesktopActor\CuWp1.TestKeys.inc}
 
-type
-  [TestFixture]
-  TTestDesktopCuWp1 = class
-  public
-    [Test]
-    procedure Test_CuWp1_ExhaustiveEnums_And_IsolatedRoots;
-    [Test]
-    procedure Test_CuWp1_JcsMultiSlot_Coexistence_Cleanup_And_Binding;
-    [Test]
-    procedure Test_CuWp1_UserSelf_Policy_Decision1_And_RemoteSanitize;
-    [Test]
-    procedure Test_CuWp1_RevocationWindow_30DayOffline_Decision4;
-    [Test]
-    procedure Test_CuWp1_DriftDiagnose_SevenStates;
-    [Test]
-    procedure Test_CuWp1_CandidateProbe_FourZero_And_PositiveSemantic;
-    [Test]
-    procedure Test_CuWp1_Readback_ThreeState_NoLlm;
-    [Test]
-    procedure Test_CuWp1_StaticBoundaries_LineCounts_And_Imports;
-    [Test]
-    procedure Test_CuWp1_Cancellation_Win32_And_WebDomCdp;
-  end;
+  type
+    [TestFixture]
+    TTestDesktopCuWp1 = class
+    public
+      [Test]
+      procedure Test_CuWp1_ExhaustiveEnums_And_IsolatedRoots;
+      [Test]
+      procedure Test_CuWp1_JcsMultiSlot_Coexistence_Cleanup_And_Binding;
+      [Test]
+      procedure Test_CuWp1_UserSelf_Policy_Decision1_And_RemoteSanitize;
+      [Test]
+      procedure Test_CuWp1_RevocationWindow_30DayOffline_Decision4;
+      [Test]
+      procedure Test_CuWp1_DriftDiagnose_SevenStates;
+      [Test]
+      procedure Test_CuWp1_CandidateProbe_FourZero_And_PositiveSemantic;
+      [Test]
+      procedure Test_CuWp1_Readback_ThreeState_NoLlm;
+      [Test]
+      procedure Test_CuWp1_StaticBoundaries_LineCounts_And_Imports;
+      [Test]
+      procedure Test_CuWp1_Cancellation_Win32_And_WebDomCdp;
+      [Test]
+      procedure Test_CuWp1_LegacyDbUpgrade_And_WatermarkIsolation;
+    end;
 
 implementation
 
@@ -75,6 +78,7 @@ type
   TFakeUiaBackend = class(TInterfacedObject, IUiaReadbackBackend)
   public
     ReturnBool: Boolean;
+    RaiseOnCall: Boolean;
     Outcome: TReadbackOutcome;
     Source: TReadbackSource;
     Text: string;
@@ -112,6 +116,8 @@ function TFakeUiaBackend.TryRead(const AReq: TReadbackRequest;
   out AOutcome: TReadbackOutcome; out ASource: TReadbackSource;
   out AText, AError: string): Boolean;
 begin
+  if RaiseOnCall then
+    raise Exception.Create('uia boom');
   Result := ReturnBool;
   AOutcome := Outcome;
   ASource := Source;
@@ -381,15 +387,11 @@ begin
     LUserKey.PublisherNs := 'user_alice';
     LStore.AddUserSelfTrustedKey(LUserKey);
 
-    // prod key must be rejected for user_self tier
+    // prod key must be rejected for user_self tier right at InstallPack time
     LProfJson := MakeProfileJsonV31('user_alice', 'self.isolated', 1, 100, 800, 600,
       'user_self', 'local_approved', 'btn', 'read', 'visual_map', '');
     LV := LStore.InstallPack(BuildSignedPackEx(LProfJson, 1, Da001TestKeyId,
       'user-self-rsa-sha256', TEST_PRIVATE_PEM), LMsg);
-    Assert.AreEqual(Ord(gvOk), Ord(LV), LMsg);
-    LBundle := Default(TGuiProfileBundle);
-    LV := LStore.LoadVerifiedProfile('self.isolated', LNow, LBundle, LVOut, LMsg);
-    FreeAndNil(LBundle.Templates);
     Assert.AreEqual(Ord(gvSignatureInvalid), Ord(LV));
 
     // user_self key in official publisher_ns must be rejected
@@ -420,22 +422,62 @@ begin
     FreeAndNil(LBundle.Templates);
     Assert.AreEqual(Ord(gvSignatureInvalid), Ord(LV));
 
-    // Ed25519 domain separation prefix enforced (non-empty, rejects unprefixed/invalid sig)
+    // Real Ed25519 domain separation: prefixed signature passes, raw unprefixed signature fails
     Assert.IsTrue(C_USER_SELF_ED25519_DOMAIN_PREFIX <> '');
     LStore.SetCurrentUserSidProvider(function: string begin Result := 'S-1-5-21-1001'; end);
-    LUserKey.KeyId := 'user-self-ed-1';
+    LUserKey.KeyId := 'user-self-ed-real';
     LUserKey.Algorithm := 'user-self-ed25519';
-    LUserKey.PublicKeyData := 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+    LUserKey.PublicKeyData := USER_SELF_ED25519_PUB_B64;
+    LUserKey.OwnerSid := 'S-1-5-21-1001';
+    LUserKey.PublisherNs := 'user_alice';
     LStore.AddUserSelfTrustedKey(LUserKey);
-    LProfJson := MakeProfileJsonV31('user_alice', 'self.edsep', 1, 100, 800, 600,
+
+    var LEdManifestObj: string;
+    var LEdProfileJson: string;
+    var LEdZip: TZipFile;
+    var LEdMs, LEdTmp: TMemoryStream;
+    var LEdPackBytes, LEdProfBytes, LEdManBytes: TBytes;
+    var LEdSha: string;
+    LEdProfileJson := MakeProfileJsonV31('user_alice', 'self.edsep', 1, 100, 800, 600,
       'user_self', 'local_approved', 'btn', 'read', 'visual_map', '');
-    LV := LStore.InstallPack(BuildSignedPackEx(LProfJson, 1, 'user-self-ed-1',
-      'user-self-ed25519', USER_SELF_TEST_PRIVATE_PEM), LMsg);
-    Assert.AreEqual(Ord(gvOk), Ord(LV), LMsg);
-    LBundle := Default(TGuiProfileBundle);
-    LV := LStore.LoadVerifiedProfile('self.edsep', LNow, LBundle, LVOut, LMsg);
-    FreeAndNil(LBundle.Templates);
-    Assert.AreEqual(Ord(gvSignatureInvalid), Ord(LV));
+    LEdProfBytes := FakeText(LEdProfileJson);
+    LEdSha := StringOfChar('0', 64);
+    LEdManifestObj := '{"abi":{"major":1,"minor":1},"algorithm":"user-self-ed25519","expires_at":"2035-01-01T00:00:00Z",' +
+      '"files":[{"path":"profile.json","sha256":"' + LEdSha + '"}],"generation":1,"issued_at":"2025-01-01T00:00:00Z",' +
+      '"signature":"' + USER_SELF_ED25519_MANIFEST_RAW_SIG + '","signing_key_id":"user-self-ed-real"}';
+    LEdManBytes := FakeText(LEdManifestObj);
+    LEdMs := TMemoryStream.Create;
+    LEdZip := TZipFile.Create;
+    try
+      LEdZip.Open(LEdMs, zmWrite);
+      LEdTmp := TMemoryStream.Create;
+      try LEdTmp.WriteBuffer(LEdProfBytes[0], Length(LEdProfBytes)); LEdTmp.Position := 0; LEdZip.Add(LEdTmp, 'profile.json'); finally LEdTmp.Free; end;
+      LEdTmp := TMemoryStream.Create;
+      try LEdTmp.WriteBuffer(LEdManBytes[0], Length(LEdManBytes)); LEdTmp.Position := 0; LEdZip.Add(LEdTmp, 'manifest.json'); finally LEdTmp.Free; end;
+      LEdZip.Close;
+      SetLength(LEdPackBytes, LEdMs.Size);
+      if LEdMs.Size > 0 then begin LEdMs.Position := 0; LEdMs.ReadBuffer(LEdPackBytes[0], LEdMs.Size); end;
+    finally LEdZip.Free; LEdMs.Free; end;
+    Assert.AreEqual(Ord(gvSignatureInvalid), Ord(LStore.InstallPack(LEdPackBytes, LMsg)));
+
+    // Domain-separated signature MUST pass InstallPack verification (proving prefix enforcement)
+    LEdManifestObj := '{"abi":{"major":1,"minor":1},"algorithm":"user-self-ed25519","expires_at":"2035-01-01T00:00:00Z",' +
+      '"files":[{"path":"profile.json","sha256":"' + LEdSha + '"}],"generation":1,"issued_at":"2025-01-01T00:00:00Z",' +
+      '"signature":"' + USER_SELF_ED25519_MANIFEST_PREFIXED_SIG + '","signing_key_id":"user-self-ed-real"}';
+    LEdManBytes := FakeText(LEdManifestObj);
+    LEdMs := TMemoryStream.Create;
+    LEdZip := TZipFile.Create;
+    try
+      LEdZip.Open(LEdMs, zmWrite);
+      LEdTmp := TMemoryStream.Create;
+      try LEdTmp.WriteBuffer(LEdProfBytes[0], Length(LEdProfBytes)); LEdTmp.Position := 0; LEdZip.Add(LEdTmp, 'profile.json'); finally LEdTmp.Free; end;
+      LEdTmp := TMemoryStream.Create;
+      try LEdTmp.WriteBuffer(LEdManBytes[0], Length(LEdManBytes)); LEdTmp.Position := 0; LEdZip.Add(LEdTmp, 'manifest.json'); finally LEdTmp.Free; end;
+      LEdZip.Close;
+      SetLength(LEdPackBytes, LEdMs.Size);
+      if LEdMs.Size > 0 then begin LEdMs.Position := 0; LEdMs.ReadBuffer(LEdPackBytes[0], LEdMs.Size); end;
+    finally LEdZip.Free; LEdMs.Free; end;
+    Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(LEdPackBytes, LMsg)), LMsg);
   finally
     LStore.Free;
     if TDirectory.Exists(LDir) then
@@ -696,6 +738,33 @@ begin
     LRes := LEngine.ExecuteAction(LReq);
     Assert.AreEqual(Ord(gvHumanConfirmRequired), Ord(LRes.Verdict));
     Assert.AreEqual(3, LDev.ClickCount);
+
+    // 7. Cross-slot policy isolation: slot A policy MUST NOT authorize slot B even with same publisher_ns & SID
+    LEngine.SetCurrentUserSidProvider(function: string begin Result := 'S-1-5-21-5555'; end);
+    var LBundleX: TGuiProfileBundle := Default(TGuiProfileBundle);
+    var LCtrlX: TGuiControlSpec := Default(TGuiControlSpec);
+    var LNeedPop: Boolean;
+    var LGateReason: string;
+    LBundleX.TrustTier := gttUserSelf;
+    LBundleX.PublisherNs := 'user_bob';
+    LBundleX.ProfileKey := 'bob.other';
+    LBundleX.AppVerBand := '1.x';
+    LBundleX.DpiScalePct := 100;
+    LBundleX.ExpectedW := 800;
+    LBundleX.ExpectedH := 600;
+    LBundleX.Generation := 1;
+    LBundleX.ProfileSha256 := StringOfChar('a', 64);
+    LCtrlX.RiskLevel := grlCommit;
+    LCtrlX.CommitGuardMode := cgmHumanConfirm;
+    Assert.AreEqual(Ord(gvOk), Ord(EvaluateUserSelfExecutionGate(LBundleX, LCtrlX, LPol, 'S-1-5-21-5555', LNeedPop, LGateReason)));
+    Assert.IsTrue(LNeedPop, 'Policy bound to different slot_key must NOT waive confirm popup');
+
+    // 8. Guard ROI + dispatch ledger dedup enforced under autonomous user_self
+    LReq.ActionId := 'us-destr-on';
+    LReq.ProfileKey := 'bob.destr';
+    LRes := LEngine.ExecuteAction(LReq);
+    Assert.AreEqual(Ord(gvCommitDuplicateBlocked), Ord(LRes.Verdict));
+    Assert.AreEqual(3, LDev.ClickCount);
   finally
     LEngine.Free;
     LLedger.Free;
@@ -721,6 +790,36 @@ var
   LNow: TDateTime;
 begin
   LNow := TTimeZone.Local.ToUniversalTime(Now);
+  // Default-on enforcement: fresh store with ZERO revocation snapshot must degrade prod immediately
+  var LNoSnapDir: string := TPath.Combine(TPath.GetTempPath, 'cu-nosnap-' + FormatDateTime('yyyymmddhhnnsszzz', Now));
+  TDirectory.CreateDirectory(LNoSnapDir);
+  var LNoSnapStore: TGuiProfileStore := TGuiProfileStore.Create(
+    TPath.Combine(LNoSnapDir, 'shared.db'), TPath.Combine(LNoSnapDir, 'consumer.db'));
+  var LNoSnapDev: TFakeDevice := TFakeDevice.Create;
+  var LNoSnapEnv: TTestEnv := TTestEnv.Create;
+  var LNoSnapEng: TGuiActionEngine := TGuiActionEngine.Create(LNoSnapStore, LNoSnapDev);
+  try
+    LNoSnapStore.AddTrustedKey(Da001TestKeyId, TEST_PUBLIC_PEM);
+    LNoSnapStore.EnsureSchemas;
+    Assert.IsTrue(LNoSnapStore.RevocationSnapshotEnforced);
+    LNoSnapEng.SetLiveWindowGateEnabled(False);
+    LNoSnapEng.SetEnvProvider(LNoSnapEnv.Provider);
+    LNoSnapEng.RegisterLocator(glkVisualMap, TFakeLocator.Create(glkVisualMap));
+    LNoSnapEng.SetClock(function: TDateTime begin Result := LNow; end);
+    Assert.AreEqual(Ord(gvOk), Ord(LNoSnapStore.InstallPack(BuildSignedPackEx(
+      MakeProfileJsonV31('official', 'prod.nosnap', 1, 100, 800, 600, 'prod', 'prod', 'btn', 'read', 'visual_map', ''),
+      1, Da001TestKeyId, CManifestAlgorithmRsaSha256, TEST_PRIVATE_PEM), LMsg)), LMsg);
+    LReq := Default(TGuiActionRequest);
+    LReq.ActionId := 'nosnap-prod'; LReq.ProfileKey := 'prod.nosnap'; LReq.ControlKey := 'btn';
+    LRes := LNoSnapEng.ReadOnlyClick(LReq);
+    Assert.AreEqual(Ord(gvRevocationSnapshotExpired), Ord(LRes.Verdict));
+    Assert.AreEqual(0, LNoSnapDev.ClickCount);
+    Assert.IsTrue(LNoSnapEng.BuildPreviewFrame(LReq, LFrame, LRes), LRes.Message);
+  finally
+    LNoSnapEng.Free; LNoSnapEnv.Free; LNoSnapStore.Free;
+    if TDirectory.Exists(LNoSnapDir) then TDirectory.Delete(LNoSnapDir, True);
+  end;
+
   LStore := NewTestStore(LDir);
   LDev := TFakeDevice.Create;
   LLoc := TFakeLocator.Create(glkVisualMap);
@@ -859,6 +958,51 @@ begin
   LReq := Default(TGuiActionRequest);
   Assert.IsFalse(ExecuteExplicitSinglePointHover(LReq, LOpts, nil, False, nil, 0, nil, nil, nil, nil, LFrame, LRes, LWarn));
   Assert.AreEqual(Ord(gvCalibrationRejected), Ord(LRes.Verdict));
+
+  // UIA positive semantic verification MUST fail closed when readback is empty/unavailable
+  LCtrl := Default(TGuiControlSpec);
+  LCtrl.UiaName := 'SubmitOrder';
+  LRb := Default(TReadbackResult);
+  LRb.Outcome := rboUnavailable;
+  LRb.Text := '';
+  Assert.IsFalse(VerifyPositiveSemanticIdentity(LCtrl, '', LRb, nil, LReason));
+  LRb.Outcome := rboOk;
+  LRb.Text := 'SubmitOrder';
+  Assert.IsTrue(VerifyPositiveSemanticIdentity(LCtrl, '', LRb, nil, LReason), LReason);
+
+  // ProbeAllControls must populate full release binding (BindingGen + ExpectedTrustTier)
+  var LCapReq: TGuiActionRequest := Default(TGuiActionRequest);
+  var LBundleP: TGuiProfileBundle := Default(TGuiProfileBundle);
+  LBundleP.PublisherNs := 'user_probe';
+  LBundleP.ProfileKey := 'probe.self';
+  LBundleP.AppVerBand := '1.x';
+  LBundleP.DpiScalePct := 100;
+  LBundleP.ExpectedW := 800;
+  LBundleP.ExpectedH := 600;
+  LBundleP.Generation := 2;
+  LBundleP.ProfileSha256 := StringOfChar('b', 64);
+  LBundleP.TrustTier := gttUserSelf;
+  SetLength(LBundleP.Controls, 1);
+  LBundleP.Controls[0].ControlKey := 'btn1';
+  var LProbeObj: TActorCandidateProbe := TActorCandidateProbe.Create(nil);
+  try
+    LProbeObj.ProbeAllControls(LBundleP,
+      function(const AR: TGuiActionRequest; const AL: IBoundWindowLease; ASq: Int64;
+        out AB: TGuiProfileBundle; out AC: TGuiControlSpec; out AE: TGuiEnvFingerprint;
+        out ASn: TEffectiveActionSnapshot; out AHL: Boolean; out ALe: TGuiCalibrationLease): TGuiActionResult
+      begin
+        LCapReq := AR; AB := Default(TGuiProfileBundle); AC := Default(TGuiControlSpec);
+        AE := Default(TGuiEnvFingerprint); ASn := Default(TEffectiveActionSnapshot);
+        AHL := False; ALe := Default(TGuiCalibrationLease);
+        Result := Default(TGuiActionResult); Result.Verdict := gvOk;
+      end,
+      'p', nil, 0, LOpts, 5);
+  finally
+    LProbeObj.Free;
+  end;
+  Assert.IsTrue(LCapReq.HasReleaseBinding);
+  Assert.AreEqual(Int64(5), LCapReq.BindingGen);
+  Assert.AreEqual(Ord(gttUserSelf), Ord(LCapReq.ExpectedTrustTier));
 end;
 
 procedure TTestDesktopCuWp1.Test_CuWp1_Readback_ThreeState_NoLlm;
@@ -907,6 +1051,30 @@ begin
     LRes := LSvc.ReadText(LReq);
     Assert.AreEqual(Ord(rboUnavailable), Ord(LRes.Outcome));
     Assert.IsFalse(LRes.IsVerifiedNonEmpty);
+  finally
+    LSvc.Free;
+  end;
+
+  // UIA returning rboOk with empty text must normalize to rboEmpty
+  LUia := TFakeUiaBackend.Create;
+  LUia.ReturnBool := True; LUia.Outcome := rboOk; LUia.Source := rbsUiaValue; LUia.Text := '   ';
+  LSvc := TDesktopReadbackService.Create(LUia, nil, LSnap, False);
+  try
+    LRes := LSvc.ReadText(LReq);
+    Assert.AreEqual(Ord(rboEmpty), Ord(LRes.Outcome));
+  finally
+    LSvc.Free;
+  end;
+
+  // UIA exception + OCR exception must collapse to rboUnavailable without escaping
+  LUia := TFakeUiaBackend.Create;
+  LUia.RaiseOnCall := True;
+  LOcr := TFakeOcrProvider.Create;
+  LOcr.RaiseOnCall := True;
+  LSvc := TDesktopReadbackService.Create(LUia, LOcr, LSnap, False);
+  try
+    LRes := LSvc.ReadText(LReq);
+    Assert.AreEqual(Ord(rboUnavailable), Ord(LRes.Outcome));
   finally
     LSvc.Free;
   end;
@@ -1034,6 +1202,106 @@ begin
     LGuard.Free;
     LEnv.Free;
     LStore.Free;
+    if TDirectory.Exists(LDir) then
+      TDirectory.Delete(LDir, True);
+  end;
+end;
+
+procedure TTestDesktopCuWp1.Test_CuWp1_LegacyDbUpgrade_And_WatermarkIsolation;
+var
+  LDir, LSharedDb, LConsDb, LMsg, LSlot: string;
+  LConn: TFDConnection;
+  LLink: TFDPhysSQLiteDriverLink;
+  LStore: TGuiProfileStore;
+  LUserKey: TUserSelfTrustedKey;
+  LBundle: TGuiProfileBundle;
+  LV, LVOut: TGuiGateVerdict;
+  LNow: TDateTime;
+begin
+  LNow := TTimeZone.Local.ToUniversalTime(Now);
+  LDir := TPath.Combine(TPath.GetTempPath, 'cu-mig-' + FormatDateTime('yyyymmddhhnnsszzz', Now));
+  TDirectory.CreateDirectory(LDir);
+  LSharedDb := TPath.Combine(LDir, 'shared.db');
+  LConsDb := TPath.Combine(LDir, 'consumer.db');
+  try
+    LConn := TFDConnection.Create(nil);
+    try
+      LLink := TFDPhysSQLiteDriverLink.Create(LConn);
+      LLink.DriverID := 'SQLite';
+      LConn.DriverName := 'SQLite';
+      LConn.Params.Database := LSharedDb;
+      LConn.Params.Add('OpenMode=CreateUTF8');
+      LConn.Connected := True;
+      LConn.ExecSQL(
+        'CREATE TABLE gui_profiles_cache (slot_key TEXT NOT NULL, profile_key TEXT NOT NULL, app_id TEXT NOT NULL,' +
+        'app_version_min TEXT NOT NULL, app_version_max TEXT NOT NULL, os_major INTEGER NOT NULL DEFAULT 10, version TEXT NOT NULL,' +
+        'generation INTEGER NOT NULL, locator_strategy TEXT NOT NULL, process_exe_name TEXT NOT NULL, window_class TEXT NOT NULL,' +
+        'dpi_scale_pct INTEGER NOT NULL, expected_w INTEGER NOT NULL, expected_h INTEGER NOT NULL, trust_tier TEXT NOT NULL,' +
+        'promotion_stage TEXT NOT NULL, calibrator_id TEXT NOT NULL, approver_id TEXT NOT NULL, signing_key_id TEXT NOT NULL,' +
+        'manifest_bytes BLOB NOT NULL, profile_bytes BLOB NOT NULL, templates_blob BLOB, installed_at_utc TEXT NOT NULL,' +
+        'PRIMARY KEY (slot_key, generation))');
+      LConn.ExecSQL('CREATE TABLE gui_revocation_snapshots (snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_gen INTEGER NOT NULL UNIQUE, signed_payload_bytes BLOB NOT NULL, installed_at_utc TEXT NOT NULL)');
+    finally
+      LConn.Free;
+    end;
+    LConn := TFDConnection.Create(nil);
+    try
+      LLink := TFDPhysSQLiteDriverLink.Create(LConn);
+      LLink.DriverID := 'SQLite';
+      LConn.DriverName := 'SQLite';
+      LConn.Params.Database := LConsDb;
+      LConn.Params.Add('OpenMode=CreateUTF8');
+      LConn.Connected := True;
+      LConn.ExecSQL('CREATE TABLE gui_consumer_watermarks (slot_key TEXT PRIMARY KEY, max_accepted_gen INTEGER NOT NULL, updated_at_utc TEXT NOT NULL)');
+      LConn.ExecSQL('CREATE TABLE gui_actor_audit_log (audit_id TEXT PRIMARY KEY, action_id TEXT NOT NULL, profile_key TEXT NOT NULL, generation INTEGER NOT NULL, control_key TEXT NOT NULL, risk_level TEXT NOT NULL, verdict TEXT NOT NULL, created_at_utc TEXT NOT NULL)');
+      LConn.ExecSQL('CREATE TABLE gui_actor_circuits (profile_key TEXT NOT NULL, generation INTEGER NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0, is_open INTEGER NOT NULL DEFAULT 0, trip_reason TEXT NOT NULL DEFAULT '''', tripped_at_utc TEXT, reset_by TEXT NOT NULL DEFAULT '''', reset_at_utc TEXT, PRIMARY KEY(profile_key, generation))');
+      LConn.ExecSQL('CREATE TABLE gate_failures (profile_key TEXT, control_key TEXT, generation INTEGER, circuitable INTEGER, failed_at TEXT)');
+    finally
+      LConn.Free;
+    end;
+
+    LStore := TGuiProfileStore.Create(LSharedDb, LConsDb);
+    try
+      LStore.AddTrustedKey(Da001TestKeyId, TEST_PUBLIC_PEM);
+      LStore.SetCurrentUserSidProvider(function: string begin Result := 'S-1-5-21-3333'; end);
+      LUserKey := Default(TUserSelfTrustedKey);
+      LUserKey.KeyId := 'self-mig-k'; LUserKey.Algorithm := 'user-self-rsa-sha256';
+      LUserKey.PublicKeyData := USER_SELF_TEST_PUBLIC_PEM;
+      LUserKey.OwnerSid := 'S-1-5-21-3333'; LUserKey.PublisherNs := 'user_mig';
+      LStore.AddUserSelfTrustedKey(LUserKey);
+      LStore.EnsureSchemas;
+      LStore.RecordRevocationSnapshotSync(1, FakeText('rev-mig'), IncSecond(LNow, -30));
+
+      // Install prod gen=5 then user_self gen=1: watermark must stay isolated by (publisher_ns, slot_key)
+      Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(BuildSignedPackEx(
+        MakeProfileJsonV31('official', 'mig.p1', 5, 100, 800, 600, 'prod', 'prod', 'btn', 'read', 'visual_map', ''),
+        5, Da001TestKeyId, CManifestAlgorithmRsaSha256, TEST_PRIVATE_PEM), LMsg)), LMsg);
+      Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(BuildSignedPackEx(
+        MakeProfileJsonV31('user_mig', 'mig.p1', 1, 100, 800, 600, 'user_self', 'local_approved', 'btn', 'read', 'visual_map', ''),
+        1, 'self-mig-k', 'user-self-rsa-sha256', USER_SELF_TEST_PRIVATE_PEM), LMsg)), LMsg);
+
+      var LBindP: TReleaseBinding := Default(TReleaseBinding);
+      LSlot := ComputeSlotKey('mig.p1', '1.x', 100, 800, 600, 'official');
+      LBindP.PublisherNs := 'official'; LBindP.SlotKey := LSlot; LBindP.ProfileKey := 'mig.p1';
+      LBindP.ProfileGen := 5; LBindP.BindingGen := 1; LBindP.TrustTier := gttProd;
+      LBindP.ProfileSha256 := Sha256HexOf(FakeText(MakeProfileJsonV31('official', 'mig.p1', 5, 100, 800, 600, 'prod', 'prod', 'btn', 'read', 'visual_map', '')));
+      LBundle := Default(TGuiProfileBundle);
+      LV := LStore.LoadVerifiedProfileByBinding(LBindP, LNow, LBundle, LVOut, LMsg);
+      FreeAndNil(LBundle.Templates);
+      Assert.AreEqual(Ord(gvOk), Ord(LV), LMsg);
+
+      LBindP.PublisherNs := 'user_mig';
+      LBindP.SlotKey := ComputeSlotKey('mig.p1', '1.x', 100, 800, 600, 'user_mig');
+      LBindP.ProfileGen := 1; LBindP.TrustTier := gttUserSelf;
+      LBindP.ProfileSha256 := Sha256HexOf(FakeText(MakeProfileJsonV31('user_mig', 'mig.p1', 1, 100, 800, 600, 'user_self', 'local_approved', 'btn', 'read', 'visual_map', '')));
+      LBundle := Default(TGuiProfileBundle);
+      LV := LStore.LoadVerifiedProfileByBinding(LBindP, LNow, LBundle, LVOut, LMsg);
+      FreeAndNil(LBundle.Templates);
+      Assert.AreEqual(Ord(gvOk), Ord(LV), LMsg);
+    finally
+      LStore.Free;
+    end;
+  finally
     if TDirectory.Exists(LDir) then
       TDirectory.Delete(LDir, True);
   end;

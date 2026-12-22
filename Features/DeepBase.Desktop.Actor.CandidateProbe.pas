@@ -92,7 +92,8 @@ type
     function ProbeAllControls(const ABundle: TGuiProfileBundle;
       const ALocate: TProbeLocateCallback; const AActionIdPrefix: string;
       const AFrozenLease: IBoundWindowLease; AFrozenSeq: Int64;
-      const AOptions: TCandidateProbeOptions): TCandidateProbeReport;
+      const AOptions: TCandidateProbeOptions;
+      ABindingGen: Int64 = 1): TCandidateProbeReport;
   end;
 
 function VerifyPositiveSemanticIdentity(const AControl: TGuiControlSpec;
@@ -180,16 +181,17 @@ begin
   end;
   if (Trim(AControl.UiaAutomationId) <> '') or (Trim(AControl.UiaName) <> '') then
   begin
-    if Trim(AReadback.Text) <> '' then
+    // Fail-closed: 正向语义校验不得在回读为空或不可用时静默放行。
+    if (AReadback.Outcome = rboOk) and (Trim(AReadback.Text) <> '') then
     begin
       if (Trim(AControl.UiaName) <> '') and TokenFoundIn(AReadback.Text, AControl.UiaName) then
         Exit(True);
       if (Trim(AControl.UiaAutomationId) <> '') and TokenFoundIn(LCorpus, AControl.UiaAutomationId) then
         Exit(True);
-    end
-    else
-      Exit(True);
-    AReason := 'uia semantic identity mismatch with readback';
+      AReason := 'uia semantic identity mismatch with readback';
+      Exit(False);
+    end;
+    AReason := 'uia positive semantic verification requires verified non-empty readback';
     Exit(False);
   end;
   AReason := 'positive semantic verification failed';
@@ -312,7 +314,8 @@ end;
 function TActorCandidateProbe.ProbeAllControls(const ABundle: TGuiProfileBundle;
   const ALocate: TProbeLocateCallback; const AActionIdPrefix: string;
   const AFrozenLease: IBoundWindowLease; AFrozenSeq: Int64;
-  const AOptions: TCandidateProbeOptions): TCandidateProbeReport;
+  const AOptions: TCandidateProbeOptions;
+  ABindingGen: Int64): TCandidateProbeReport;
 var
   I: Integer;
   LReq: TGuiActionRequest;
@@ -336,6 +339,11 @@ begin
     LReq.SlotKey := ABundle.SlotKey;
     LReq.ExpectedProfileGen := ABundle.Generation;
     LReq.ExpectedProfileSha256 := ABundle.ProfileSha256;
+    if LReq.HasReleaseBinding then
+    begin
+      if ABindingGen > 0 then LReq.BindingGen := ABindingGen else LReq.BindingGen := 1;
+      LReq.ExpectedTrustTier := ABundle.TrustTier;
+    end;
     Result.Items[I] := ProbeSingle(ALocate, LReq, AFrozenLease, AFrozenSeq, AOptions);
     if Result.Items[I].Verdict <> gvOk then
       Result.AllOk := False;

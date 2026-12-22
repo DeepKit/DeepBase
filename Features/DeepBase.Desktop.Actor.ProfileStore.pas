@@ -42,8 +42,11 @@ type
     function NewQuery(AConn: TFDConnection): TFDQuery;
     function CurrentUserSid: string;
     function IsKeyRevokedInternal(const AKeyId: string): Boolean;
-    function GetWatermarkInternal(const ASlotKey: string): Int64;
+    function GetWatermarkInternal(const APublisherNs, ASlotKey: string): Int64;
     function GetClockGuardInternal: TDateTime;
+    function TableHasColumn(AConn: TFDConnection; const ATable, AColumn: string): Boolean;
+    procedure MigrateSharedSchema(AConn: TFDConnection);
+    procedure MigrateConsumerSchema(AConn: TFDConnection);
     function LoadVerifiedProfileCore(const AProfileKey: string;
       const ABinding: TReleaseBinding; AUseBinding: Boolean; ANowUtc: TDateTime;
       out ABundle: TGuiProfileBundle; out AVerdict: TGuiGateVerdict;
@@ -150,81 +153,6 @@ type
       ANowUtc: TDateTime; out AErr: string): Boolean;
   end;
 
-const
-  SQL_SHARED_SCHEMA =
-    'CREATE TABLE IF NOT EXISTS gui_profiles_cache (' +
-    'publisher_ns TEXT NOT NULL DEFAULT ''official'',' +
-    'slot_key TEXT NOT NULL, profile_key TEXT NOT NULL, app_id TEXT NOT NULL,' +
-    'app_version_min TEXT NOT NULL, app_version_max TEXT NOT NULL,' +
-    'os_major INTEGER NOT NULL DEFAULT 10, version TEXT NOT NULL,' +
-    'generation INTEGER NOT NULL CHECK (generation > 0),' +
-    'locator_strategy TEXT NOT NULL CHECK (locator_strategy IN (''uia'',''web_dom'',''visual_map'')),' +
-    'process_exe_name TEXT NOT NULL, window_class TEXT NOT NULL,' +
-    'dpi_scale_pct INTEGER NOT NULL CHECK (dpi_scale_pct >= 0),' +
-    'expected_w INTEGER NOT NULL CHECK (expected_w >= 0), expected_h INTEGER NOT NULL CHECK (expected_h >= 0),' +
-    'trust_tier TEXT NOT NULL CHECK (trust_tier IN (''local_dev'',''prod'',''user_self'')),' +
-    'promotion_stage TEXT NOT NULL CHECK (promotion_stage IN (''local_approved'',''canary'',''prod'',''revoked'')),' +
-    'calibrator_id TEXT NOT NULL, approver_id TEXT NOT NULL, signing_key_id TEXT NOT NULL,' +
-    'profile_sha256 TEXT NOT NULL DEFAULT '''',' +
-    'manifest_bytes BLOB NOT NULL, profile_bytes BLOB NOT NULL, templates_blob BLOB,' +
-    'installed_at_utc TEXT NOT NULL, PRIMARY KEY (publisher_ns, slot_key, generation),' +
-    'CHECK ((trust_tier = ''local_dev'' AND promotion_stage = ''local_approved'') OR ' +
-    '(trust_tier = ''user_self'' AND promotion_stage IN (''local_approved'',''revoked'') AND publisher_ns <> ''official'') OR ' +
-    '(trust_tier = ''prod'' AND promotion_stage IN (''canary'',''prod'',''revoked'') AND approver_id <> calibrator_id)))' +
-    ';CREATE INDEX IF NOT EXISTS idx_gui_profiles_lookup ON gui_profiles_cache (publisher_ns, slot_key, generation DESC)' +
-    ';CREATE INDEX IF NOT EXISTS idx_gui_profiles_pk ON gui_profiles_cache (profile_key, generation DESC)' +
-    ';CREATE TABLE IF NOT EXISTS gui_revocation_snapshots (' +
-    'snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_gen INTEGER NOT NULL UNIQUE,' +
-    'signed_payload_bytes BLOB NOT NULL, installed_at_utc TEXT NOT NULL, synced_at_utc TEXT NOT NULL DEFAULT '''')';
-  SQL_CONSUMER_SCHEMA =
-    'CREATE TABLE IF NOT EXISTS gui_consumer_watermarks (' +
-    'slot_key TEXT PRIMARY KEY, max_accepted_gen INTEGER NOT NULL CHECK (max_accepted_gen > 0), updated_at_utc TEXT NOT NULL);' +
-    'CREATE TABLE IF NOT EXISTS gui_consumer_clock_guard (' +
-    'singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), max_trusted_issued_utc TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
-    'CREATE TABLE IF NOT EXISTS gui_consumer_revoked_keys (' +
-    'signing_key_id TEXT PRIMARY KEY, reason TEXT NOT NULL, revoked_at_utc TEXT NOT NULL);' +
-    'CREATE TABLE IF NOT EXISTS gui_consumer_revoked_profiles (' +
-    'profile_key TEXT PRIMARY KEY, revoke_up_to_gen INTEGER NOT NULL CHECK (revoke_up_to_gen > 0), reason TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
-    'CREATE TABLE IF NOT EXISTS gui_consumer_revoked_slots (' +
-    'publisher_ns TEXT NOT NULL, slot_key TEXT NOT NULL, profile_key TEXT NOT NULL,' +
-    'revoke_up_to_gen INTEGER NOT NULL CHECK (revoke_up_to_gen > 0), reason TEXT NOT NULL, updated_at_utc TEXT NOT NULL,' +
-    'PRIMARY KEY (publisher_ns, slot_key, profile_key));' +
-    'CREATE TABLE IF NOT EXISTS gui_actor_audit_log (' +
-    'audit_id TEXT PRIMARY KEY, action_id TEXT NOT NULL, publisher_ns TEXT NOT NULL DEFAULT '''',' +
-    'slot_key TEXT NOT NULL DEFAULT '''', profile_key TEXT NOT NULL,' +
-    'generation INTEGER NOT NULL, profile_sha256 TEXT NOT NULL DEFAULT '''',' +
-    'binding_gen INTEGER NOT NULL DEFAULT 0, control_key TEXT NOT NULL,' +
-    'risk_level TEXT NOT NULL CHECK (risk_level IN (''read'',''write'',''commit'',''destructive'')),' +
-    'verdict TEXT NOT NULL, drift_dx INTEGER NOT NULL DEFAULT 0, drift_dy INTEGER NOT NULL DEFAULT 0,' +
-    'elapsed_ms INTEGER NOT NULL DEFAULT 0, evidence_blob_enc BLOB, created_at_utc TEXT NOT NULL);' +
-    'CREATE TABLE IF NOT EXISTS gui_commit_locks (' +
-    'action_id TEXT PRIMARY KEY, profile_key TEXT NOT NULL, generation INTEGER NOT NULL,' +
-    'control_key TEXT NOT NULL,' +
-    'commit_state TEXT NOT NULL CHECK (commit_state IN (''in_flight'',''confirmed'',''uncertain'',''aborted'')),' +
-    'operator_note TEXT NOT NULL DEFAULT '''', created_at_utc TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
-    'CREATE TABLE IF NOT EXISTS gui_actor_circuits (' +
-    'profile_key TEXT NOT NULL, slot_key TEXT NOT NULL DEFAULT '''', generation INTEGER NOT NULL,' +
-    'consecutive_failures INTEGER NOT NULL DEFAULT 0, is_open INTEGER NOT NULL DEFAULT 0 CHECK (is_open IN (0, 1)),' +
-    'trip_reason TEXT NOT NULL DEFAULT '''', tripped_at_utc TEXT,' +
-    'reset_by TEXT NOT NULL DEFAULT '''', reset_at_utc TEXT,' +
-    'PRIMARY KEY(profile_key, slot_key, generation));' +
-    'CREATE TABLE IF NOT EXISTS gate_failures (' +
-    'profile_key TEXT, slot_key TEXT NOT NULL DEFAULT '''', control_key TEXT, generation INTEGER, circuitable INTEGER, failed_at TEXT);' +
-    'CREATE TABLE IF NOT EXISTS gui_calibration_revocations (' +
-    'db_instance_guid TEXT NOT NULL, lease_id TEXT NOT NULL, scope_key TEXT NOT NULL,' +
-    'revoked_up_to_rev INTEGER NOT NULL, reason TEXT NOT NULL, created_at_utc TEXT NOT NULL,' +
-    'PRIMARY KEY (db_instance_guid, lease_id, revoked_up_to_rev));' +
-    'CREATE TABLE IF NOT EXISTS gui_self_policy (' +
-    'binding_scope_key TEXT PRIMARY KEY,' +
-    'policy TEXT NOT NULL CHECK (policy IN (''confirm_commit'',''full_autonomous_self_risk'')),' +
-    'allow_autonomous_commit_self_risk INTEGER NOT NULL DEFAULT 0 CHECK (allow_autonomous_commit_self_risk IN (0,1)),' +
-    'allow_autonomous_destructive_self_risk INTEGER NOT NULL DEFAULT 0 CHECK (allow_autonomous_destructive_self_risk IN (0,1)),' +
-    'logon_user_sid TEXT NOT NULL DEFAULT '''',' +
-    'consent_timestamp_utc TEXT NOT NULL DEFAULT '''',' +
-    'consent_statement TEXT NOT NULL DEFAULT '''',' +
-    'imported_from_remote INTEGER NOT NULL DEFAULT 0 CHECK (imported_from_remote IN (0,1)),' +
-    'row_sha256 TEXT NOT NULL, updated_at_utc TEXT NOT NULL)';
-
 function InvariantSettings: TFormatSettings;
 begin
   Result := TFormatSettings.Create;
@@ -308,7 +236,7 @@ begin
   FTrustedKeys := TDictionary<string, string>.Create;
   FUserSelfKeys := TDictionary<string, TUserSelfTrustedKey>.Create;
   FCurrentUserSidProvider := nil;
-  FRevocationSnapshotEnforced := False;
+  FRevocationSnapshotEnforced := True;
   FLiveLock := TCriticalSection.Create;
   FLiveLocks := TDictionary<string, string>.Create;
 end;
@@ -330,7 +258,8 @@ end;
 
 procedure TGuiProfileStore.AddUserSelfTrustedKey(const AKey: TUserSelfTrustedKey);
 begin
-  if Trim(AKey.KeyId) <> '' then
+  if (Trim(AKey.KeyId) <> '') and (Trim(AKey.OwnerSid) <> '') and
+     (Trim(AKey.PublisherNs) <> '') and (not SameText(Trim(AKey.PublisherNs), 'official')) then
     FUserSelfKeys.AddOrSetValue(AKey.KeyId, AKey);
 end;
 
@@ -406,35 +335,106 @@ begin
   Result.Connection := AConn;
 end;
 
+function TGuiProfileStore.TableHasColumn(AConn: TFDConnection;
+  const ATable, AColumn: string): Boolean;
+var LQ: TFDQuery;
+begin
+  Result := False; LQ := NewQuery(AConn);
+  try
+    LQ.SQL.Text := 'PRAGMA table_info(' + ATable + ')'; LQ.Open;
+    while not LQ.Eof do
+    begin
+      if SameText(LQ.FieldByName('name').AsString, AColumn) then begin Result := True; Break; end;
+      LQ.Next;
+    end;
+  finally LQ.Free; end;
+end;
+
+procedure TGuiProfileStore.MigrateSharedSchema(AConn: TFDConnection);
+var LQ: TFDQuery;
+begin
+  LQ := NewQuery(AConn);
+  try
+    if not TableHasColumn(AConn, 'gui_profiles_cache', 'publisher_ns') then
+    begin
+      LQ.SQL.Text := 'BEGIN IMMEDIATE'; LQ.ExecSQL;
+      try
+        LQ.SQL.Text := 'CREATE TABLE gui_profiles_cache_v31 ' + C_SQL_PROFILES_V31_BODY; LQ.ExecSQL;
+        LQ.SQL.Text :=
+          'INSERT INTO gui_profiles_cache_v31(publisher_ns,slot_key,profile_key,app_id,app_version_min,app_version_max,' +
+          'os_major,version,generation,locator_strategy,process_exe_name,window_class,dpi_scale_pct,expected_w,expected_h,' +
+          'trust_tier,promotion_stage,calibrator_id,approver_id,signing_key_id,profile_sha256,manifest_bytes,profile_bytes,' +
+          'templates_blob,installed_at_utc) SELECT ''official'',slot_key,profile_key,app_id,app_version_min,app_version_max,' +
+          'os_major,version,generation,locator_strategy,process_exe_name,window_class,dpi_scale_pct,expected_w,expected_h,' +
+          'trust_tier,promotion_stage,calibrator_id,approver_id,signing_key_id,'''',manifest_bytes,profile_bytes,' +
+          'templates_blob,installed_at_utc FROM gui_profiles_cache'; LQ.ExecSQL;
+        LQ.SQL.Text := 'DROP TABLE gui_profiles_cache'; LQ.ExecSQL;
+        LQ.SQL.Text := 'ALTER TABLE gui_profiles_cache_v31 RENAME TO gui_profiles_cache'; LQ.ExecSQL;
+        LQ.SQL.Text := 'COMMIT'; LQ.ExecSQL;
+      except LQ.SQL.Text := 'ROLLBACK'; try LQ.ExecSQL; except end; raise; end;
+    end;
+    LQ.SQL.Text := 'CREATE INDEX IF NOT EXISTS idx_gui_profiles_lookup ON gui_profiles_cache (publisher_ns, slot_key, generation DESC)'; LQ.ExecSQL;
+    LQ.SQL.Text := 'CREATE INDEX IF NOT EXISTS idx_gui_profiles_pk ON gui_profiles_cache (profile_key, generation DESC)'; LQ.ExecSQL;
+    if not TableHasColumn(AConn, 'gui_revocation_snapshots', 'synced_at_utc') then
+    begin LQ.SQL.Text := 'ALTER TABLE gui_revocation_snapshots ADD COLUMN synced_at_utc TEXT NOT NULL DEFAULT '''''; LQ.ExecSQL; end;
+  finally LQ.Free; end;
+end;
+
+procedure TGuiProfileStore.MigrateConsumerSchema(AConn: TFDConnection);
+var LQ: TFDQuery;
+begin
+  LQ := NewQuery(AConn);
+  try
+    if not TableHasColumn(AConn, 'gui_actor_audit_log', 'publisher_ns') then
+    begin LQ.SQL.Text := 'ALTER TABLE gui_actor_audit_log ADD COLUMN publisher_ns TEXT NOT NULL DEFAULT '''''; LQ.ExecSQL; end;
+    if not TableHasColumn(AConn, 'gui_actor_audit_log', 'slot_key') then
+    begin LQ.SQL.Text := 'ALTER TABLE gui_actor_audit_log ADD COLUMN slot_key TEXT NOT NULL DEFAULT '''''; LQ.ExecSQL; end;
+    if not TableHasColumn(AConn, 'gui_actor_audit_log', 'profile_sha256') then
+    begin LQ.SQL.Text := 'ALTER TABLE gui_actor_audit_log ADD COLUMN profile_sha256 TEXT NOT NULL DEFAULT '''''; LQ.ExecSQL; end;
+    if not TableHasColumn(AConn, 'gui_actor_audit_log', 'binding_gen') then
+    begin LQ.SQL.Text := 'ALTER TABLE gui_actor_audit_log ADD COLUMN binding_gen INTEGER NOT NULL DEFAULT 0'; LQ.ExecSQL; end;
+    if not TableHasColumn(AConn, 'gate_failures', 'slot_key') then
+    begin LQ.SQL.Text := 'ALTER TABLE gate_failures ADD COLUMN slot_key TEXT NOT NULL DEFAULT '''''; LQ.ExecSQL; end;
+    if not TableHasColumn(AConn, 'gui_consumer_watermarks', 'publisher_ns') then
+    begin
+      LQ.SQL.Text := 'BEGIN IMMEDIATE'; LQ.ExecSQL;
+      try
+        LQ.SQL.Text := 'CREATE TABLE gui_consumer_watermarks_v31 (publisher_ns TEXT NOT NULL DEFAULT ''official'', slot_key TEXT NOT NULL, max_accepted_gen INTEGER NOT NULL CHECK (max_accepted_gen > 0), updated_at_utc TEXT NOT NULL, PRIMARY KEY (publisher_ns, slot_key))'; LQ.ExecSQL;
+        LQ.SQL.Text := 'INSERT INTO gui_consumer_watermarks_v31(publisher_ns,slot_key,max_accepted_gen,updated_at_utc) SELECT ''official'',slot_key,max_accepted_gen,updated_at_utc FROM gui_consumer_watermarks'; LQ.ExecSQL;
+        LQ.SQL.Text := 'DROP TABLE gui_consumer_watermarks'; LQ.ExecSQL;
+        LQ.SQL.Text := 'ALTER TABLE gui_consumer_watermarks_v31 RENAME TO gui_consumer_watermarks'; LQ.ExecSQL;
+        LQ.SQL.Text := 'COMMIT'; LQ.ExecSQL;
+      except LQ.SQL.Text := 'ROLLBACK'; try LQ.ExecSQL; except end; raise; end;
+    end;
+    if not TableHasColumn(AConn, 'gui_actor_circuits', 'slot_key') then
+    begin
+      LQ.SQL.Text := 'BEGIN IMMEDIATE'; LQ.ExecSQL;
+      try
+        LQ.SQL.Text := 'CREATE TABLE gui_actor_circuits_v31 (profile_key TEXT NOT NULL, slot_key TEXT NOT NULL DEFAULT '''', generation INTEGER NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0, is_open INTEGER NOT NULL DEFAULT 0 CHECK (is_open IN (0, 1)), trip_reason TEXT NOT NULL DEFAULT '''', tripped_at_utc TEXT, reset_by TEXT NOT NULL DEFAULT '''', reset_at_utc TEXT, PRIMARY KEY(profile_key, slot_key, generation))'; LQ.ExecSQL;
+        LQ.SQL.Text := 'INSERT INTO gui_actor_circuits_v31(profile_key,slot_key,generation,consecutive_failures,is_open,trip_reason,tripped_at_utc,reset_by,reset_at_utc) SELECT profile_key,'''',generation,consecutive_failures,is_open,trip_reason,tripped_at_utc,reset_by,reset_at_utc FROM gui_actor_circuits'; LQ.ExecSQL;
+        LQ.SQL.Text := 'DROP TABLE gui_actor_circuits'; LQ.ExecSQL;
+        LQ.SQL.Text := 'ALTER TABLE gui_actor_circuits_v31 RENAME TO gui_actor_circuits'; LQ.ExecSQL;
+        LQ.SQL.Text := 'COMMIT'; LQ.ExecSQL;
+      except LQ.SQL.Text := 'ROLLBACK'; try LQ.ExecSQL; except end; raise; end;
+    end;
+  finally LQ.Free; end;
+end;
+
 procedure TGuiProfileStore.EnsureSchemas;
-var
-  LConn: TFDConnection;
-  LQuery: TFDQuery;
+var LConn: TFDConnection; LQuery: TFDQuery;
 begin
   LConn := OpenConn(FSharedPath, False);
   try
     LQuery := NewQuery(LConn);
-    try
-      LQuery.SQL.Text := SQL_SHARED_SCHEMA;
-      LQuery.ExecSQL;
-    finally
-      LQuery.Free;
-    end;
-  finally
-    LConn.Free;
-  end;
+    try LQuery.SQL.Text := C_SQL_SHARED_SCHEMA; LQuery.ExecSQL; finally LQuery.Free; end;
+    MigrateSharedSchema(LConn);
+  finally LConn.Free; end;
   LConn := OpenConn(FConsumerPath, False);
   try
     LQuery := NewQuery(LConn);
-    try
-      LQuery.SQL.Text := SQL_CONSUMER_SCHEMA;
-      LQuery.ExecSQL;
-    finally
-      LQuery.Free;
-    end;
-  finally
-    LConn.Free;
-  end;
+    try LQuery.SQL.Text := C_SQL_CONSUMER_SCHEMA; LQuery.ExecSQL; finally LQuery.Free; end;
+    MigrateConsumerSchema(LConn);
+  finally LConn.Free; end;
 end;
 
 class function TGuiProfileStore.ValidatePackEntryName(const AName: string): Boolean;
@@ -586,16 +586,25 @@ begin
       finally
         LProfile.Free;
       end;
+      Result := ValidateTrustAndStageCombination(
+        LBundle.TrustTier, LBundle.PromotionStage,
+        LBundle.CalibratorId, LBundle.ApproverId,
+        LBundle.EffectivePublisherNs,
+        {$IFDEF ALLOW_LOCAL_DEV_KEY}True{$ELSE}False{$ENDIF}, AMessage);
+      if Result <> gvOk then
+        Exit;
+      // user_self 包在安装期即以隔离信任根验签并校验 OwnerSid（防任意脏包写入 shared.db）。
+      if LBundle.TrustTier = gttUserSelf then
+      begin
+        var LIssuedAtInst: TDateTime;
+        if not VerifyUserSelfManifest(LManifestJson, LManifest,
+            LBundle.EffectivePublisherNs, LBundle.Generation,
+            TTimeZone.Local.ToUniversalTime(Now), LIssuedAtInst, AMessage) then
+          Exit(gvSignatureInvalid);
+      end;
     finally
       LManifest.Free;
     end;
-    Result := ValidateTrustAndStageCombination(
-      LBundle.TrustTier, LBundle.PromotionStage,
-      LBundle.CalibratorId, LBundle.ApproverId,
-      LBundle.EffectivePublisherNs,
-      {$IFDEF ALLOW_LOCAL_DEV_KEY}True{$ELSE}False{$ENDIF}, AMessage);
-    if Result <> gvOk then
-      Exit;
     { D1：templates_blob 存原始 .dbguipack ZIP 字节（LoadVerifiedProfile 以 TZipFile 解包），不再转 Base64 JSON。 }
     LInstalledAt := UtcToText(TTimeZone.Local.ToUniversalTime(Now));
     LConn := OpenConn(FSharedPath, False);
@@ -757,28 +766,21 @@ begin
   end;
 end;
 
-function TGuiProfileStore.GetWatermarkInternal(const ASlotKey: string): Int64;
-var
-  LConn: TFDConnection;
-  LQuery: TFDQuery;
+function TGuiProfileStore.GetWatermarkInternal(const APublisherNs, ASlotKey: string): Int64;
+var LConn: TFDConnection; LQuery: TFDQuery;
 begin
-  Result := 0;
-  LConn := OpenConn(FConsumerPath, True);
+  Result := 0; LConn := OpenConn(FConsumerPath, True);
   if LConn = nil then Exit;
   try
     LQuery := NewQuery(LConn);
     try
-      LQuery.SQL.Text := 'SELECT max_accepted_gen FROM gui_consumer_watermarks WHERE slot_key=:s';
+      LQuery.SQL.Text := 'SELECT max_accepted_gen FROM gui_consumer_watermarks WHERE publisher_ns=:pns AND slot_key=:s';
+      LQuery.ParamByName('pns').AsString := APublisherNs;
       LQuery.ParamByName('s').AsString := ASlotKey;
       LQuery.Open;
-      if not LQuery.Eof then
-        Result := LQuery.Fields[0].AsLargeInt;
-    finally
-      LQuery.Free;
-    end;
-  finally
-    LConn.Free;
-  end;
+      if not LQuery.Eof then Result := LQuery.Fields[0].AsLargeInt;
+    finally LQuery.Free; end;
+  finally LConn.Free; end;
 end;
 
 function TGuiProfileStore.GetClockGuardInternal: TDateTime;
@@ -819,8 +821,11 @@ begin
   LKeyId := PeekStr(AManifest, 'signing_key_id');
   if not FUserSelfKeys.TryGetValue(LKeyId, LKey) then begin AErr := 'user_self signing_key_id not in user_self keyset (isolated from official root)'; Exit; end;
   LCurSid := CurrentUserSid;
-  if (Trim(LKey.OwnerSid) <> '') and (not SameText(Trim(LKey.OwnerSid), Trim(LCurSid))) then begin AErr := 'user_self key owner SID mismatch'; Exit; end;
-  if (Trim(LKey.PublisherNs) <> '') and (not SameText(Trim(LKey.PublisherNs), Trim(APublisherNs))) then begin AErr := 'user_self key publisher_ns mismatch'; Exit; end;
+  if (Trim(LKey.OwnerSid) = '') or (Trim(LCurSid) = '') or (not SameText(Trim(LKey.OwnerSid), Trim(LCurSid))) then
+  begin AErr := 'user_self key owner SID missing or mismatch'; Exit; end;
+  if (Trim(LKey.PublisherNs) = '') or SameText(Trim(LKey.PublisherNs), 'official') or
+     (not SameText(Trim(LKey.PublisherNs), Trim(APublisherNs))) then
+  begin AErr := 'user_self key publisher_ns missing, official, or mismatch'; Exit; end;
   LAlg := LowerCase(PeekStr(AManifest, 'algorithm')); LSigB64 := PeekStr(AManifest, 'signature');
   if LSigB64 = '' then begin AErr := 'user_self manifest missing signature'; Exit; end;
   if PeekStr(AManifest, 'issued_at') <> '' then
@@ -1048,7 +1053,7 @@ begin
         finally
           LConn2.Free;
         end;
-        if LGeneration < GetWatermarkInternal(LSlotKey) then
+        if LGeneration < GetWatermarkInternal(LPublisherNs, LSlotKey) then
           Exit(Reject(gvGenerationRollback, 'generation below accepted watermark'));
         if PeekStr(LManifest, 'expires_at') <> '' then
           if ANowUtc > TextToUtc(PeekStr(LManifest, 'expires_at'), 0) then
@@ -1206,7 +1211,8 @@ begin
           try
             { 捆绑 SQLite (&lt;3.24) 不支持 UPSERT ON CONFLICT，改 UPDATE/INSERT 两步。 }
             LQuery2.SQL.Text :=
-              'UPDATE gui_consumer_watermarks SET max_accepted_gen=MAX(max_accepted_gen,:g), updated_at_utc=:t WHERE slot_key=:s';
+              'UPDATE gui_consumer_watermarks SET max_accepted_gen=MAX(max_accepted_gen,:g), updated_at_utc=:t WHERE publisher_ns=:pns AND slot_key=:s';
+            LQuery2.ParamByName('pns').AsString := LPublisherNs;
             LQuery2.ParamByName('s').AsString := LSlotKey;
             LQuery2.ParamByName('g').AsLargeInt := LGeneration;
             LQuery2.ParamByName('t').AsString := UtcToText(LMeta.IssuedAt);
@@ -1214,7 +1220,7 @@ begin
             if LQuery2.RowsAffected = 0 then
             begin
               LQuery2.SQL.Text :=
-                'INSERT INTO gui_consumer_watermarks(slot_key, max_accepted_gen, updated_at_utc) VALUES(:s,:g,:t)';
+                'INSERT INTO gui_consumer_watermarks(publisher_ns, slot_key, max_accepted_gen, updated_at_utc) VALUES(:pns,:s,:g,:t)';
               LQuery2.ExecSQL;
             end;
             LQuery2.SQL.Text :=

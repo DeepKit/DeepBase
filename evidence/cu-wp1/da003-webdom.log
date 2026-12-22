@@ -43,8 +43,8 @@ PASS: A07 UIA zero window handle rejected (no crash): gvAnchorMismatch uia targe
 PASS: A08 skipped (no console window)
 PASS: A09a window size mismatch: gvWindowSizeOrDpiMismatch
 PASS: A09b dpi mismatch: gvWindowSizeOrDpiMismatch
-PASS: A10 300 ok + 300 fail memory stable (delta=-188416 bytes)
-PASS: A11 template released on every fail path (delta=-40960 bytes)
+PASS: A10 300 ok + 300 fail memory stable (delta=143360 bytes)
+PASS: A11 template released on every fail path (delta=-36864 bytes)
 PASS: A12a circuit opens at threshold
 PASS: A12b expired circuit stays open (no silent auto-reset)
 PASS: A12c manual ResetCircuit closes circuit

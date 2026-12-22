@@ -37,4 +37,4 @@ VCL\DeepBase.VCL.HB.Cards.pas(794) Hint: H2443 Inline function 'GetHbSeedColor' 
 VCL\DeepBase.VCL.HB.Dialogs.pas(611) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
 VCL\DeepBase.VCL.HB.VirtualList.pas(148) Hint: H2219 Private symbol 'OnSearchDebounceTick' declared but never used
 VCL\DeepBase.VCL.HB.Voice.pas(704) Hint: H2077 Value assigned to 'THbVoiceDialog.Execute' never used
-76773 lines, 5.16 seconds, 3426444 bytes code, 300588 bytes data.
+76773 lines, 5.36 seconds, 3426444 bytes code, 300588 bytes data.

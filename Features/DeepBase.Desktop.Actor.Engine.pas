@@ -990,7 +990,8 @@ function TGuiActionEngine.LocateCore(const ARequest: TGuiActionRequest;
 
 var
   LMsg, LDriftMsg: string;
-  LVerdict, LEnvVerdict, LOccluded, LDriftVerdict: TGuiGateVerdict;
+  LVerdict, LEnvVerdict, LOccluded, LDriftVerdict, LRevVerdict: TGuiGateVerdict;
+  LRevMode: TRevocationSnapshotMode;
   LDriftDiag: TGuiDriftDiagnose;
   LRelBinding: TReleaseBinding;
   LPoint, LOrigin: TPoint;
@@ -1042,6 +1043,13 @@ begin
     LVerdict := FStore.LoadVerifiedProfile(ARequest.ProfileKey, NowUtc, ABundle, LVerdict, LMsg);
   if LVerdict <> gvOk then
     Exit(EmitFail(nil, '', LVerdict, LMsg, LPoint, LRect));
+  // 老板裁决 #4：生产执行前（早于 env/lease/locate）强校验官方 30 天撤销窗口，仅放行预览/探测。
+  if AMode = glmProduction then
+  begin
+    LRevVerdict := FStore.EvaluateActiveRevocationWindow(ABundle.TrustTier, NowUtc, LRevMode, LMsg);
+    if (LRevVerdict <> gvOk) or (LRevMode = rsmOfflineDegradedPreviewOnly) then
+      Exit(EmitFail(@ABundle, '', LRevVerdict, LMsg, LPoint, LRect));
+  end;
   if FStore.IsCircuitOpen(ABundle.ProfileKey, ABundle.Generation,
       ARequest.ControlKey, NowUtc, ABundle.SlotKey) then
     Exit(EmitFail(@ABundle, '', gvCircuitOpen,
@@ -1272,8 +1280,7 @@ var
   LLease: TGuiCalibrationLease;
   Llocated: TGuiActionResult;
   LMsg, LEnvHash: string;
-  LVerdict, LRevVerdict, LCancelV, LSelfVerdict: TGuiGateVerdict;
-  LRevMode: TRevocationSnapshotMode;
+  LVerdict, LCancelV, LSelfVerdict: TGuiGateVerdict;
   LSelfPol: TUserSelfPolicyRecord;
   LNeedsPopup, LLedgerAcquired, LIsHighRisk: Boolean;
   LIntent: TDispatchIntentKey;
@@ -1308,9 +1315,6 @@ begin
     if (not SameBoundLease(LBoundLease, FBoundLease)) or (LBoundSeq <> FBoundLeaseSwitchSeq) then
       Exit(Fail(LReq, @LBundle, LEnvHash, gvContextChangedAfterConfirm,
         'bound window lease changed during locate', Llocated.LocatedPoint, Llocated.LocatedRect));
-    LRevVerdict := FStore.EvaluateActiveRevocationWindow(LBundle.TrustTier, NowUtc, LRevMode, LMsg);
-    if (LRevVerdict <> gvOk) or (LRevMode = rsmOfflineDegradedPreviewOnly) then
-      Exit(Fail(LReq, @LBundle, LEnvHash, LRevVerdict, LMsg, Llocated.LocatedPoint, Llocated.LocatedRect));
     if EvaluateCancellation(LCancelV, LMsg) then
       Exit(Fail(LReq, @LBundle, LEnvHash, LCancelV, LMsg, Llocated.LocatedPoint, Llocated.LocatedRect));
     if (not AActByControl) and (LControl.RiskLevel <> AExpectRisk) then
@@ -1321,8 +1325,7 @@ begin
     if LBundle.TrustTier = gttUserSelf then
     begin
       if not FStore.LoadUserSelfPolicy(LBundle.SlotKey, LSelfPol, LPolErr) then
-        if (LBundle.EffectivePublisherNs = '') or (not FStore.LoadUserSelfPolicy(LBundle.EffectivePublisherNs, LSelfPol, LPolErr)) then
-          LSelfPol := Default(TUserSelfPolicyRecord);
+        LSelfPol := Default(TUserSelfPolicyRecord);
       LSelfVerdict := EvaluateUserSelfExecutionGate(LBundle, LControl, LSelfPol, CurrentUserSid, LNeedsPopup, LSelfErr);
     end;
     if (LControl.RiskLevel = grlDestructive) and
@@ -1567,8 +1570,8 @@ var
   LLease: TGuiCalibrationLease; Llocated: TGuiActionResult;
   LEnvHash, LMsg, LDispatchErr, LDispErr, LSelfErr, LPolErr: string;
   LExpectedBinding: TEhaiContextBinding;
-  LVerdict, LRevVerdict, LCancelV, LSelfVerdict: TGuiGateVerdict;
-  LRevMode: TRevocationSnapshotMode; LSelfPol: TUserSelfPolicyRecord;
+  LVerdict, LCancelV, LSelfVerdict: TGuiGateVerdict;
+  LSelfPol: TUserSelfPolicyRecord;
   LIntent: TDispatchIntentKey; LEvidence: TDispatchEvidence;
   LDispRec: TDispatchRecord; LAcqRes: TDispatchAcquireResult;
   LDispatchState: TGuiDispatchState; LPostHook: TGuiPostVerifyHook;
@@ -1605,9 +1608,6 @@ begin
     LEnvHash := Llocated.EnvHash;
     if (not SameBoundLease(LBoundLease, FBoundLease)) or (LBoundSeq <> FBoundLeaseSwitchSeq) then
       Exit(Fail(LReq, @LBundle, LEnvHash, gvContextChangedAfterConfirm, 'bound window lease changed during locate', Llocated.LocatedPoint, Llocated.LocatedRect));
-    LRevVerdict := FStore.EvaluateActiveRevocationWindow(LBundle.TrustTier, NowUtc, LRevMode, LMsg);
-    if (LRevVerdict <> gvOk) or (LRevMode = rsmOfflineDegradedPreviewOnly) then
-      Exit(Fail(LReq, @LBundle, LEnvHash, LRevVerdict, LMsg, Llocated.LocatedPoint, Llocated.LocatedRect));
     if EvaluateCancellation(LCancelV, LMsg) then
       Exit(Fail(LReq, @LBundle, LEnvHash, LCancelV, LMsg, Llocated.LocatedPoint, Llocated.LocatedRect));
     LExpectedBinding := TEhaiContextBinding.CreateVersioned('desktop', LReq.ActionId, LBundle.ProfileKey,
@@ -1625,8 +1625,7 @@ begin
     if LBundle.TrustTier = gttUserSelf then
     begin
       if not FStore.LoadUserSelfPolicy(LBundle.SlotKey, LSelfPol, LPolErr) then
-        if (LBundle.EffectivePublisherNs = '') or (not FStore.LoadUserSelfPolicy(LBundle.EffectivePublisherNs, LSelfPol, LPolErr)) then
-          LSelfPol := Default(TUserSelfPolicyRecord);
+        LSelfPol := Default(TUserSelfPolicyRecord);
       LSelfVerdict := EvaluateUserSelfExecutionGate(LBundle, LControl, LSelfPol, CurrentUserSid, LNeedsPopup, LSelfErr);
       if LSelfVerdict <> gvOk then
         Exit(Fail(LReq, @LBundle, LEnvHash, LSelfVerdict, LSelfErr, Llocated.LocatedPoint, Llocated.LocatedRect));

@@ -1,8 +1,8 @@
-Features/DeepBase.Desktop.Actor.Engine.pas: 1858
+Features/DeepBase.Desktop.Actor.Engine.pas: 1857
 Features/DeepBase.Desktop.Actor.Calibration.pas: 599
-Features/DeepBase.Desktop.Actor.ProfileStore.pas: 1990
-Features/DeepBase.Desktop.Actor.Binding.pas: 1066
-Features/DeepBase.Desktop.Actor.DispatchLedger.pas: 1370
-Features/DeepBase.Desktop.Actor.CandidateProbe.pas: 548
-Features/DeepBase.Desktop.Perception.Readback.pas: 466
+Features/DeepBase.Desktop.Actor.ProfileStore.pas: 1996
+Features/DeepBase.Desktop.Actor.Binding.pas: 1147
+Features/DeepBase.Desktop.Actor.DispatchLedger.pas: 1514
+Features/DeepBase.Desktop.Actor.CandidateProbe.pas: 556
+Features/DeepBase.Desktop.Perception.Readback.pas: 499
 Features/DeepBase.Desktop.Actor.Types.pas: 855

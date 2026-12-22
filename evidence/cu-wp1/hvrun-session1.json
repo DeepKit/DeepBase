@@ -1,28 +1,28 @@
 {
-  "logs": [
-    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\intopool-5dd61948.log",
-    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\intopool-5dd61948.log.err"
-  ],
-  "snapshotRestored": true,
-  "finishedUtc": "2026-12-22T04:12:47.4319047Z",
-  "vm": "Into-R",
-  "artifactsPushed": 868,
-  "status": "ok",
-  "op": "test",
-  "exeMatchesHost": true,
-  "hostExe": "57991168 bytes | 2026-12-22 12:08:08 | sha256=C708BE54DCCDAADA",
-  "id": "req_20261222_120821_055110",
-  "profileId": "deepbase.cu.wp1.gui.gate.v1",
-  "passed": true,
+  "hostExe": "58039296 bytes | 2026-12-22 13:18:23 | sha256=A2432BF7184F8442",
   "exitCode": 0,
+  "op": "test",
   "collectedArtifacts": {
-    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\UnitTestResults.xml.final.xml": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_120821_055110\\UnitTestResults.xml.final.xml",
-    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\UnitTestResults.xml": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_120821_055110\\UnitTestResults.xml"
+    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\UnitTestResults.xml.final.xml": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_131832_2c303b\\UnitTestResults.xml.final.xml",
+    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\UnitTestResults.xml": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_131832_2c303b\\UnitTestResults.xml"
   },
-  "stdoutTail": "*        License - http://www.apache.org/licenses/LICENSE-2.0        *\n**********************************************************************\n\nDUnitX - [DeepBaseTest[WP7F-SESSION1] sessionId=1 test=Test.DeepBase.Desktop.Wp7f.TTestDesktopWp7f.Test_Wp7f_Session1_RealCursorOcclusionBarRejectAndBench\n[WP7F-VM-BENCH] occlusion_session1_ms: N=20 P50=0.07 P95=0.15 P99=0.16\n[WP7F-VM-CLOAK] set_hr=0x0 get_hr=0x0 cloaked=1\n[WP7F-VM-SUMMARY] s=1 occ_ms_n20=0.07/0.15/0.16 cloak=0x0/0x0/1 clip_seq_ok=1 r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok r9_01=ok r9_02=ok r9_03=ok r9_07=ok r10_01=ok r10_02=ok r10_04=ok r10_07=ok r11_02=ok\ns.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\nailed  : 0\nTests Errored : 0\n\n...........\n\nTests Found   : 61\nTests Ignored : 0\nTests Passed  : 61\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
-  "leaseId": "lease_65cc54e0367f",
-  "guestExe": "57991168 bytes | 2026-12-22 12:09:54 | sha256=C708BE54DCCDAADA",
-  "durationSec": 256.64,
+  "id": "req_20261222_131832_2c303b",
+  "parallel": true,
+  "artifactsPushed": 868,
+  "guestExe": "58039296 bytes | 2026-12-22 13:19:52 | sha256=A2432BF7184F8442",
+  "stdoutTail": "*        License - http://www.apache.org/licenses/LICENSE-2.0        *\n**********************************************************************\n\nDUnitX - [DeepBaseTest[WP7F-SESSION1] sessionId=1 test=Test.DeepBase.Desktop.Wp7f.TTestDesktopWp7f.Test_Wp7f_Session1_RealCursorOcclusionBarRejectAndBench\n[WP7F-VM-BENCH] occlusion_session1_ms: N=20 P50=0.20 P95=0.78 P99=1.39\n[WP7F-VM-CLOAK] set_hr=0x0 get_hr=0x0 cloaked=1\n[WP7F-VM-SUMMARY] s=1 occ_ms_n20=0.20/0.78/1.39 cloak=0x0/0x0/1 clip_seq_ok=1 r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok r9_01=ok r9_02=ok r9_03=ok r9_07=ok r10_01=ok r10_02=ok r10_04=ok r10_07=ok r11_02=ok\ns.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\n Failed  : 0\nTests Errored : 0\n\n...........\n\nTests Found   : 62\nTests Ignored : 0\nTests Passed  : 62\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+  "profileId": "deepbase.cu.wp1.gui.gate.v1",
+  "vm": "Into-R",
+  "passed": true,
+  "status": "ok",
+  "snapshotRestored": true,
+  "logs": [
+    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\intopool-19d0e609.log",
+    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\intopool-19d0e609.log.err"
+  ],
+  "finishedUtc": "2026-12-22T05:21:47.9929502Z",
   "timedOut": false,
-  "parallel": true
+  "exeMatchesHost": true,
+  "durationSec": 185.16,
+  "leaseId": "lease_a1efea939ff9"
 }

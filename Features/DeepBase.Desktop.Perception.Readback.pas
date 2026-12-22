@@ -381,26 +381,49 @@ begin
   Result.Outcome := rboUnavailable;
   Result.Source := rbsNone;
 
-  // 第一通道：UIA（仅在 PreferUia 为真且提供元素条件或自定义后端时调用）
+  // 第一通道：UIA（异常一律降级记录，绝不向外抛异常）
   if AReq.PreferUia and (FUiaBackend <> nil) then
   begin
     Result.UiaAttempted := True;
-    if FUiaBackend.TryRead(AReq, LUiaOutcome, LUiaSource, LUiaText, LUiaErr) then
-    begin
-      if LUiaOutcome in [rboOk, rboEmpty] then
+    LUiaOutcome := rboUnavailable;
+    LUiaSource := rbsNone;
+    LUiaText := '';
+    LUiaErr := '';
+    try
+      if FUiaBackend.TryRead(AReq, LUiaOutcome, LUiaSource, LUiaText, LUiaErr) then
       begin
-        Result.Outcome := LUiaOutcome;
-        Result.Source := LUiaSource;
-        Result.Text := LUiaText;
-        Result.NormalizedText := TDesktopOcrPreprocess.NormalizeCjkSpaces(LUiaText);
-        Exit;
+        if LUiaOutcome = rboOk then
+        begin
+          if Trim(LUiaText) <> '' then
+          begin
+            Result.Outcome := rboOk;
+            Result.Source := LUiaSource;
+            Result.Text := LUiaText;
+            Result.NormalizedText := TDesktopOcrPreprocess.NormalizeCjkSpaces(LUiaText);
+          end
+          else
+          begin
+            Result.Outcome := rboEmpty;
+            Result.Source := LUiaSource;
+          end;
+          Exit;
+        end
+        else if LUiaOutcome = rboEmpty then
+        begin
+          Result.Outcome := rboEmpty;
+          Result.Source := LUiaSource;
+          Exit;
+        end;
       end;
+    except
+      on E: Exception do
+        LUiaErr := E.Message;
     end;
     if LUiaErr <> '' then
       Result.ErrorMessage := LUiaErr;
   end;
 
-  // 第二通道：本地 WinRT OCR（严禁回退 LLM）
+  // 第二通道：本地 WinRT OCR（严禁回退 LLM；所有采集/识别异常一律收口 rboUnavailable）
   if not AReq.AllowOcrFallback then
     Exit;
   if AReq.RegionScreenPx.IsEmpty then
@@ -409,25 +432,35 @@ begin
       Result.ErrorMessage := 'readback ocr region empty';
     Exit;
   end;
-  LOcr := ResolveOcrProvider;
-  if (LOcr = nil) or (not LOcr.IsAvailable) then
-  begin
-    if Result.ErrorMessage = '' then
-      Result.ErrorMessage := 'readback winrt ocr unavailable';
-    Exit;
-  end;
-  Result.OcrAttempted := True;
-  LBuf := CaptureRegion(AReq.RegionScreenPx);
-  if not LBuf.IsValid then
-  begin
-    Result.ErrorMessage := 'readback screenshot capture failed';
-    Exit;
-  end;
   try
-    LOcrRes := LOcr.RecognizePixelBuffer(LBuf,
-      AReq.AutoUpscaleSmallRoi, AReq.InvertRetryOnEmpty);
-  finally
-    LBuf.Release;
+    LOcr := ResolveOcrProvider;
+    if (LOcr = nil) or (not LOcr.IsAvailable) then
+    begin
+      if Result.ErrorMessage = '' then
+        Result.ErrorMessage := 'readback winrt ocr unavailable';
+      Exit;
+    end;
+    Result.OcrAttempted := True;
+    LBuf := CaptureRegion(AReq.RegionScreenPx);
+    if not LBuf.IsValid then
+    begin
+      Result.ErrorMessage := 'readback screenshot capture failed';
+      Exit;
+    end;
+    try
+      LOcrRes := LOcr.RecognizePixelBuffer(LBuf,
+        AReq.AutoUpscaleSmallRoi, AReq.InvertRetryOnEmpty);
+    finally
+      LBuf.Release;
+    end;
+  except
+    on E: Exception do
+    begin
+      Result.Outcome := rboUnavailable;
+      Result.Source := rbsNone;
+      Result.ErrorMessage := E.Message;
+      Exit;
+    end;
   end;
   case LOcrRes.Outcome of
     ocrOk:

@@ -95,12 +95,17 @@ type
     UpdatedAtUtc: TDateTime;
   end;
 
+  TLedgerLockHandle = record
+    MutexHandle: THandle;
+    FileHandle: THandle;
+  end;
+
   TCuDispatchLedger = class
   private
     FDbPath: string;
     FMutexName: string;
-    function AcquireOsMutex(ATimeoutMs: DWORD; out AHandle: THandle; out AErr: string): Boolean;
-    procedure ReleaseOsMutex(AHandle: THandle);
+    function AcquireOsMutex(ATimeoutMs: DWORD; out AHandle: TLedgerLockHandle; out AErr: string): Boolean;
+    procedure ReleaseOsMutex(var AHandle: TLedgerLockHandle);
     function OpenConn(AReadOnly: Boolean): TFDConnection;
     function NewQuery(AConn: TFDConnection): TFDQuery;
     procedure EnsureSchemaUnlocked(AConn: TFDConnection);
@@ -159,9 +164,10 @@ type
     destructor Destroy; override;
     procedure MarkModifierDown(AVk: Word);
     procedure MarkModifierUp(AVk: Word);
+    procedure ClearPressed;
     function HasPressed: Boolean;
     function PressedModifiers: TArray<Word>;
-    function BuildReleaseInputs: TArray<TInput>;
+    function BuildReleaseInputs(AClear: Boolean = False): TArray<TInput>;
   end;
 
   { 统一取消守卫：同时覆盖 Win32 与 WebDOM CDP 双通道；仅读 GetAsyncKeyState 高位 $8000。 }
@@ -308,42 +314,92 @@ end;
 
 constructor TCuDispatchLedger.Create(const ADbPath: string);
 var
-  LNorm: string;
+  LNorm, LSid: string;
 begin
   inherited Create;
   FDbPath := ADbPath;
   LNorm := LowerCase(ExpandFileName(ADbPath));
+  LSid := LowerCase(Trim(GetCurrentLogonUserSidString));
   FMutexName := 'Local\DeepBase_CuLedger_' +
-    LowerCase(Copy(THashUtils.HashToHex(TEncoding.UTF8.GetBytes(LNorm)), 1, 32));
+    LowerCase(Copy(THashUtils.HashToHex(TEncoding.UTF8.GetBytes(LSid + '#' + LNorm)), 1, 32));
 end;
 
 function TCuDispatchLedger.AcquireOsMutex(ATimeoutMs: DWORD;
-  out AHandle: THandle; out AErr: string): Boolean;
+  out AHandle: TLedgerLockHandle; out AErr: string): Boolean;
 var
-  LWait: DWORD;
+  LWait, LStart: DWORD;
+  LDir, LLockPath: string;
+  LOv: TOverlapped;
 begin
   Result := False;
+  AHandle.MutexHandle := 0;
+  AHandle.FileHandle := INVALID_HANDLE_VALUE;
   AErr := '';
-  AHandle := CreateMutexW(nil, False, PWideChar(FMutexName));
-  if AHandle = 0 then
+  AHandle.MutexHandle := CreateMutexW(nil, False, PWideChar(FMutexName));
+  if AHandle.MutexHandle = 0 then
   begin
     AErr := Format('CREATE_MUTEX_FAILED:%d', [GetLastError]);
     Exit;
   end;
-  LWait := WaitForSingleObject(AHandle, ATimeoutMs);
-  if (LWait = WAIT_OBJECT_0) or (LWait = WAIT_ABANDONED) then
-    Exit(True);
-  CloseHandle(AHandle);
-  AHandle := 0;
-  AErr := 'LEDGER_MUTEX_TIMEOUT';
+  LWait := WaitForSingleObject(AHandle.MutexHandle, ATimeoutMs);
+  if (LWait <> WAIT_OBJECT_0) and (LWait <> WAIT_ABANDONED) then
+  begin
+    CloseHandle(AHandle.MutexHandle);
+    AHandle.MutexHandle := 0;
+    AErr := 'LEDGER_MUTEX_TIMEOUT';
+    Exit;
+  end;
+  // 叠加 .lock 文件锁（LockFileEx），保证同一用户 SID 跨 Windows 会话也严格串行。
+  LDir := ExtractFileDir(FDbPath);
+  if (LDir <> '') and (not TDirectory.Exists(LDir)) then
+    TDirectory.CreateDirectory(LDir);
+  LLockPath := ExpandFileName(FDbPath) + '.lock';
+  AHandle.FileHandle := CreateFileW(PWideChar(LLockPath), GENERIC_READ or GENERIC_WRITE,
+    FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+  if AHandle.FileHandle = INVALID_HANDLE_VALUE then
+  begin
+    ReleaseMutex(AHandle.MutexHandle);
+    CloseHandle(AHandle.MutexHandle);
+    AHandle.MutexHandle := 0;
+    AErr := Format('LOCKFILE_OPEN_FAILED:%d', [GetLastError]);
+    Exit;
+  end;
+  LStart := GetTickCount;
+  FillChar(LOv, SizeOf(LOv), 0);
+  while not LockFileEx(AHandle.FileHandle, LOCKFILE_EXCLUSIVE_LOCK or LOCKFILE_FAIL_IMMEDIATELY,
+    0, 1, 0, LOv) do
+  begin
+    if (GetTickCount - LStart) >= ATimeoutMs then
+    begin
+      CloseHandle(AHandle.FileHandle);
+      AHandle.FileHandle := INVALID_HANDLE_VALUE;
+      ReleaseMutex(AHandle.MutexHandle);
+      CloseHandle(AHandle.MutexHandle);
+      AHandle.MutexHandle := 0;
+      AErr := 'LEDGER_FILELOCK_TIMEOUT';
+      Exit;
+    end;
+    Sleep(5);
+  end;
+  Result := True;
 end;
 
-procedure TCuDispatchLedger.ReleaseOsMutex(AHandle: THandle);
+procedure TCuDispatchLedger.ReleaseOsMutex(var AHandle: TLedgerLockHandle);
+var
+  LOv: TOverlapped;
 begin
-  if AHandle <> 0 then
+  if (AHandle.FileHandle <> 0) and (AHandle.FileHandle <> INVALID_HANDLE_VALUE) then
   begin
-    ReleaseMutex(AHandle);
-    CloseHandle(AHandle);
+    FillChar(LOv, SizeOf(LOv), 0);
+    UnlockFileEx(AHandle.FileHandle, 0, 1, 0, LOv);
+    CloseHandle(AHandle.FileHandle);
+    AHandle.FileHandle := INVALID_HANDLE_VALUE;
+  end;
+  if AHandle.MutexHandle <> 0 then
+  begin
+    ReleaseMutex(AHandle.MutexHandle);
+    CloseHandle(AHandle.MutexHandle);
+    AHandle.MutexHandle := 0;
   end;
 end;
 
@@ -351,7 +407,7 @@ function TCuDispatchLedger.OpenConn(AReadOnly: Boolean): TFDConnection;
 var
   LLink: TFDPhysSQLiteDriverLink;
   LQ: TFDQuery;
-  LDir: string;
+  LDir, LMode: string;
 begin
   if AReadOnly and (not TFile.Exists(FDbPath)) then
     Exit(nil);
@@ -367,24 +423,37 @@ begin
     LLink.DriverID := 'SQLite';
     Result.DriverName := 'SQLite';
     Result.Params.Database := FDbPath;
-    Result.Params.Add('JournalMode=DELETE');
     Result.Params.Add('LockingMode=Normal');
     Result.Params.Add('Synchronous=Full');
     Result.Params.Add('BusyTimeout=5000');
     if AReadOnly then
       Result.Params.Add('OpenMode=ReadOnly')
     else
-      Result.Params.Add('OpenMode=CreateUTF8');
-    Result.Connected := True;
-    if AReadOnly then
     begin
-      LQ := NewQuery(Result);
-      try
+      Result.Params.Add('JournalMode=DELETE');
+      Result.Params.Add('OpenMode=CreateUTF8');
+    end;
+    Result.Connected := True;
+    LQ := NewQuery(Result);
+    try
+      if AReadOnly then
+      begin
         LQ.SQL.Text := 'PRAGMA query_only=ON';
         LQ.ExecSQL;
-      finally
-        LQ.Free;
+      end
+      else
+      begin
+        LQ.SQL.Text := 'PRAGMA journal_mode=DELETE';
+        LQ.Open;
+        if LQ.Eof then
+          LMode := ''
+        else
+          LMode := LowerCase(Trim(LQ.Fields[0].AsString));
+        if LMode <> 'delete' then
+          raise Exception.Create('LEDGER_JOURNAL_MODE_NOT_DELETE:' + LMode);
       end;
+    finally
+      LQ.Free;
     end;
   except
     Result.Free;
@@ -413,7 +482,7 @@ end;
 
 procedure TCuDispatchLedger.EnsureSchema;
 var
-  LMutex: THandle;
+  LMutex: TLedgerLockHandle;
   LErr: string;
   LConn: TFDConnection;
 begin
@@ -458,7 +527,7 @@ function TCuDispatchLedger.TryAcquireDispatch(const AIntent: TDispatchIntentKey;
   const AEvidence: TDispatchEvidence; ALeaseTtlSec: Integer; ANowUtc: TDateTime;
   out ARecord: TDispatchRecord; out AErr: string): TDispatchAcquireResult;
 var
-  LMutex: THandle;
+  LMutex: TLedgerLockHandle;
   LConn: TFDConnection;
   LQ: TFDQuery;
   LIntentHash, LNewToken, LExpStr, LNowStr: string;
@@ -574,7 +643,9 @@ begin
               end;
             dlsDispatching:
               begin
-                if ANowUtc <= LExisting.LeaseExpiresUtc then
+                // 租约过期或检测到系统时钟回拨异常时，一律原子围栏转 uncertain（严禁长期卡死或放行第二次 dispatching）。
+                if (ANowUtc <= LExisting.LeaseExpiresUtc) and
+                   (ANowUtc >= LExisting.UpdatedAtUtc - (C_CLOCK_ROLLBACK_TOLERANCE_SEC / 86400.0)) then
                 begin
                   LQ.SQL.Text := 'ROLLBACK';
                   LQ.ExecSQL;
@@ -667,7 +738,7 @@ function TCuDispatchLedger.TryFencedTransition(const AIntentSha256,
   const ATargetState, AReceiptSha256, ANote: string;
   ANowUtc: TDateTime; out AErr: string): Boolean;
 var
-  LMutex: THandle;
+  LMutex: TLedgerLockHandle;
   LConn: TFDConnection;
   LQ: TFDQuery;
   LInTx: Boolean;
@@ -768,7 +839,7 @@ function TCuDispatchLedger.TryEnterHumanPending(const AIntent: TDispatchIntentKe
   AExpectedEpoch: Int64; const AReason: string; ANowUtc: TDateTime;
   out ARecord: TDispatchRecord; out AErr: string): Boolean;
 var
-  LMutex: THandle;
+  LMutex: TLedgerLockHandle;
   LConn: TFDConnection;
   LQ: TFDQuery;
   LIntentHash, LNewToken, LNowStr: string;
@@ -798,7 +869,7 @@ begin
           LQ.SQL.Text := 'BEGIN IMMEDIATE';
           LQ.ExecSQL;
           LInTx := True;
-          LQ.SQL.Text := 'SELECT state FROM cu_dispatch_ledger WHERE intent_key_sha256=:k';
+          LQ.SQL.Text := 'SELECT state, lease_expires_utc FROM cu_dispatch_ledger WHERE intent_key_sha256=:k';
           LQ.ParamByName('k').AsString := LIntentHash;
           LQ.Open;
           if LQ.Eof then
@@ -828,7 +899,23 @@ begin
           end
           else if (LQ.Fields[0].AsString = 'dispatching') and (AOwnerToken <> '') and (AExpectedEpoch > 0) then
           begin
+            var LLeaseExpUtc: TDateTime := StrToUtcL(LQ.Fields[1].AsString);
             LQ.Close;
+            if (LLeaseExpUtc > 0) and (ANowUtc > LLeaseExpUtc) then
+            begin
+              LQ.SQL.Text :=
+                'UPDATE cu_dispatch_ledger SET state=''uncertain'', fencing_epoch=fencing_epoch+1,' +
+                'note=''dispatch_lease_expired_before_human_pending'', updated_at_utc=:now ' +
+                'WHERE intent_key_sha256=:k AND state=''dispatching''';
+              LQ.ParamByName('now').AsString := LNowStr;
+              LQ.ParamByName('k').AsString := LIntentHash;
+              LQ.ExecSQL;
+              LQ.SQL.Text := 'COMMIT';
+              LQ.ExecSQL;
+              LInTx := False;
+              AErr := 'DISPATCH_LEASE_EXPIRED';
+              Exit(False);
+            end;
             LQ.SQL.Text :=
               'UPDATE cu_dispatch_ledger SET state=''human_pending'', fencing_epoch=fencing_epoch+1,' +
               'note=:note, updated_at_utc=:now ' +
@@ -894,7 +981,7 @@ function TCuDispatchLedger.ResolveHumanPending(const AIntentSha256: string;
   out ACanResume: Boolean; out AErr: string): Boolean;
 var
   LNextState, LRecSha: string;
-  LMutex: THandle;
+  LMutex: TLedgerLockHandle;
   LConn: TFDConnection;
   LQ: TFDQuery;
   LInTx: Boolean;
@@ -981,7 +1068,7 @@ function TCuDispatchLedger.ResolveUncertain(const AIntentSha256: string;
   AAborted: Boolean; const AOperatorId, ANote: string;
   ANowUtc: TDateTime; out AErr: string): Boolean;
 var
-  LMutex: THandle;
+  LMutex: TLedgerLockHandle;
   LConn: TFDConnection;
   LQ: TFDQuery;
   LState: string;
@@ -1054,7 +1141,7 @@ end;
 function TCuDispatchLedger.TryGetRecord(const AIntentSha256: string;
   out ARecord: TDispatchRecord): Boolean;
 var
-  LMutex: THandle;
+  LMutex: TLedgerLockHandle;
   LErr: string;
   LConn: TFDConnection;
   LQ: TFDQuery;
@@ -1111,10 +1198,23 @@ begin
     VK_RCONTROL, VK_MENU, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
 end;
 
+function NormalizeModifierVk(AVk: Word): Word;
+begin
+  case AVk of
+    VK_LCONTROL, VK_RCONTROL: Result := VK_CONTROL;
+    VK_LMENU, VK_RMENU: Result := VK_MENU;
+    VK_LSHIFT, VK_RSHIFT: Result := VK_SHIFT;
+  else
+    Result := AVk;
+  end;
+end;
+
 function SelfTestEmergencyStopConfig(const ACfg: TEmergencyStopConfig;
   out AErr: string): Boolean;
 var
-  I: Integer;
+  I, J: Integer;
+  LHasCtrl, LHasAlt: Boolean;
+  LNormI, LNormJ: Word;
 begin
   Result := False;
   AErr := '';
@@ -1138,12 +1238,33 @@ begin
     AErr := 'AT_LEAST_ONE_MODIFIER_REQUIRED';
     Exit;
   end;
+  LHasCtrl := False;
+  LHasAlt := False;
   for I := 0 to High(ACfg.Modifiers) do
+  begin
     if not IsModifierVk(ACfg.Modifiers[I]) then
     begin
       AErr := 'INVALID_MODIFIER_VK';
       Exit;
     end;
+    LNormI := NormalizeModifierVk(ACfg.Modifiers[I]);
+    if LNormI = VK_CONTROL then LHasCtrl := True;
+    if LNormI = VK_MENU then LHasAlt := True;
+    for J := I + 1 to High(ACfg.Modifiers) do
+    begin
+      LNormJ := NormalizeModifierVk(ACfg.Modifiers[J]);
+      if LNormI = LNormJ then
+      begin
+        AErr := 'DUPLICATE_MODIFIER_VK';
+        Exit;
+      end;
+    end;
+  end;
+  if LHasCtrl and LHasAlt and (ACfg.KeyVk = VK_DELETE) then
+  begin
+    AErr := 'RESERVED_SAS_COMBO_FORBIDDEN';
+    Exit;
+  end;
   Result := True;
 end;
 
@@ -1200,15 +1321,18 @@ begin
 end;
 
 procedure TTrackedModifierReleaser.MarkModifierDown(AVk: Word);
+var
+  LNorm: Word;
 begin
   if not IsModifierVk(AVk) then
     Exit;
+  LNorm := NormalizeModifierVk(AVk);
   FLock.Enter;
   try
-    if IndexOfVk(AVk) < 0 then
+    if IndexOfVk(LNorm) < 0 then
     begin
       SetLength(FPressed, Length(FPressed) + 1);
-      FPressed[High(FPressed)] := AVk;
+      FPressed[High(FPressed)] := LNorm;
     end;
   finally
     FLock.Leave;
@@ -1217,17 +1341,29 @@ end;
 
 procedure TTrackedModifierReleaser.MarkModifierUp(AVk: Word);
 var
+  LNorm: Word;
   LIdx, I: Integer;
 begin
+  LNorm := NormalizeModifierVk(AVk);
   FLock.Enter;
   try
-    LIdx := IndexOfVk(AVk);
+    LIdx := IndexOfVk(LNorm);
     if LIdx >= 0 then
     begin
       for I := LIdx to High(FPressed) - 1 do
         FPressed[I] := FPressed[I + 1];
       SetLength(FPressed, Length(FPressed) - 1);
     end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TTrackedModifierReleaser.ClearPressed;
+begin
+  FLock.Enter;
+  try
+    FPressed := nil;
   finally
     FLock.Leave;
   end;
@@ -1253,7 +1389,7 @@ begin
   end;
 end;
 
-function TTrackedModifierReleaser.BuildReleaseInputs: TArray<TInput>;
+function TTrackedModifierReleaser.BuildReleaseInputs(AClear: Boolean): TArray<TInput>;
 var
   I, LCount: Integer;
 begin
@@ -1261,7 +1397,7 @@ begin
   try
     LCount := Length(FPressed);
     SetLength(Result, LCount);
-    // 严格逆序释放本引擎实际按下的修饰键。
+    // 严格逆序释放本引擎实际按下的修饰键；仅在调用方确认 SendInput 成功后清除。
     for I := 0 to LCount - 1 do
     begin
       Result[I] := Default(TInput);
@@ -1269,7 +1405,8 @@ begin
       Result[I].ki.wVk := FPressed[LCount - 1 - I];
       Result[I].ki.dwFlags := KEYEVENTF_KEYUP;
     end;
-    FPressed := nil;
+    if AClear then
+      FPressed := nil;
   finally
     FLock.Leave;
   end;
@@ -1361,7 +1498,14 @@ begin
   end;
   if Assigned(FExternalCheck) and FExternalCheck() then
   begin
-    AReason := 'external cancellation requested';
+    FLock.Enter;
+    try
+      FCancelled := True;
+      FCancelReason := 'external cancellation requested';
+      AReason := FCancelReason;
+    finally
+      FLock.Leave;
+    end;
     Exit(True);
   end;
   Result := False;

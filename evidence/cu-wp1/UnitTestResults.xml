@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<test-results name="DeepBaseTests" total="61" errors="0" failures="0" ignored="0" incomplete="0">
+<test-results name="DeepBaseTests" total="62" errors="0" failures="0" ignored="0" incomplete="0">
   <!-- incremental: rewritten after every finished test -->
   <test-case name="Test.DeepBase.Desktop.CuWp0Contract.TTestDesktopCuWp0Contract.Test_CuWp0_GoldenJson_SixCasesPresent" result="Success" time="0"/>
   <test-case name="Test.DeepBase.Desktop.CuWp0Contract.TTestDesktopCuWp0Contract.Test_CuWp0_Baseline_AbiLocalDevAndPreviewFourZero" result="Success" time="0"/>
@@ -12,6 +12,7 @@
   <test-case name="Test.DeepBase.Desktop.CuWp1.TTestDesktopCuWp1.Test_CuWp1_Readback_ThreeState_NoLlm" result="Success" time="0"/>
   <test-case name="Test.DeepBase.Desktop.CuWp1.TTestDesktopCuWp1.Test_CuWp1_StaticBoundaries_LineCounts_And_Imports" result="Success" time="0"/>
   <test-case name="Test.DeepBase.Desktop.CuWp1.TTestDesktopCuWp1.Test_CuWp1_Cancellation_Win32_And_WebDomCdp" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.Desktop.CuWp1.TTestDesktopCuWp1.Test_CuWp1_LegacyDbUpgrade_And_WatermarkIsolation" result="Success" time="0"/>
   <test-case name="Test.DeepBase.Desktop.W4BKernel.TTestDesktopW4BKernel.Test_Focus_IntegrityLevelMapping_AndComparison" result="Success" time="0"/>
   <test-case name="Test.DeepBase.Desktop.W4BKernel.TTestDesktopW4BKernel.Test_Focus_UipiAndHung_FailClosed_ZeroActivation" result="Success" time="0"/>
   <test-case name="Test.DeepBase.Desktop.W4BKernel.TTestDesktopW4BKernel.Test_Focus_RetryLoop_SucceedsAndTimesOut" result="Success" time="0"/>

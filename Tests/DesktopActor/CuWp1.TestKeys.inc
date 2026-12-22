@@ -38,3 +38,7 @@ const
     '5b/lFJSgHwaAI6cYk6jW6RAPmdHR7PFnybpzvJZCdzhu0PPhdw0qbmyufxhBmIFa' + sLineBreak +
     'ShIRZjvqDV781qr6KSZlJvKH/JZF5rsKnut/znFVrmtXSm+yH2ik' + sLineBreak +
     '-----END RSA PRIVATE KEY-----';
+
+  USER_SELF_ED25519_PUB_B64 = 'ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=';
+  USER_SELF_ED25519_MANIFEST_PREFIXED_SIG = 'YLJGpaAiEOhzezY2X4mrioGiM3zE9ELbpdb7ctFpj9Cep2bbLrlU/7rpDqybq2F3jDR+g7UBSFsLvbilIt8LAQ==';
+  USER_SELF_ED25519_MANIFEST_RAW_SIG = 'sWmCIiGKxZenktxeKxB6e0CQrq/8dXbpTJTt6/nrxrOZo0zfoGCZ0AtVOwS7XCOYAF9xuvpbIPwkeL8VAQonDQ==';
