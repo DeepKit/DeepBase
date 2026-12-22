@@ -8,7 +8,8 @@ uses
   DUnitX.TestFramework,
   DUnitX.Loggers.Console,
   DUnitX.Loggers.Xml.NUnit,
-  Test.DeepBase.FS.IndexContract in 'Test.DeepBase.FS.IndexContract.pas';
+  Test.DeepBase.FS.IndexContract in 'Test.DeepBase.FS.IndexContract.pas',
+  Test.DeepBase.FS.PinyinAndHost in 'Test.DeepBase.FS.PinyinAndHost.pas';
 
 var
   LRunner: ITestRunner;
