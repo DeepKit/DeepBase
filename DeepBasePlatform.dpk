@@ -64,6 +64,7 @@ contains
   DeepBase.Text.Pinyin in 'Features\DeepBase.Text.Pinyin.pas',
   DeepBase.WinService.Host in 'Features\DeepBase.WinService.Host.pas',
   DeepBase.IPC.NamedPipe in 'Features\DeepBase.IPC.NamedPipe.pas',
+  DeepBase.FS.NtfsIndex in 'Features\DeepBase.FS.NtfsIndex.pas',
   DeepBase.WindowMonitor in 'Features\DeepBase.WindowMonitor.pas',
   DeepBase.UIA.Types in 'Features\DeepBase.UIA.Types.pas',
   DeepBase.UIA.Engine in 'Features\DeepBase.UIA.Engine.pas',

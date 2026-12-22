@@ -10,7 +10,8 @@ uses
   DUnitX.Loggers.Xml.NUnit,
   Test.DeepBase.FS.IndexContract in 'Test.DeepBase.FS.IndexContract.pas',
   Test.DeepBase.FS.PinyinAndHost in 'Test.DeepBase.FS.PinyinAndHost.pas',
-  Test.DeepBase.FS.NamedPipe in 'Test.DeepBase.FS.NamedPipe.pas';
+  Test.DeepBase.FS.NamedPipe in 'Test.DeepBase.FS.NamedPipe.pas',
+  Test.DeepBase.FS.NtfsIndex in 'Test.DeepBase.FS.NtfsIndex.pas';
 
 var
   LRunner: ITestRunner;

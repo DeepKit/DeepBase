@@ -21,6 +21,7 @@
     "Features/DeepBase.Text.Pinyin.pas",
     "Features/DeepBase.WinService.Host.pas",
     "Features/DeepBase.IPC.NamedPipe.pas",
+    "Features/DeepBase.FS.NtfsIndex.pas",
     "Core/DeepBase.FS.Glob.pas",
     "Core/DeepBase.FS.IndexContract.pas",
     "Features/DeepBase.Browser.ProfileLock.pas",
@@ -187,7 +188,8 @@
         "Features/DeepBase.Everything.Ipc.pas",
         "Features/DeepBase.Text.Pinyin.pas",
         "Features/DeepBase.WinService.Host.pas",
-        "Features/DeepBase.IPC.NamedPipe.pas"
+        "Features/DeepBase.IPC.NamedPipe.pas",
+        "Features/DeepBase.FS.NtfsIndex.pas"
       ],
       "public_globs": [
         "Features/DeepBase.ClipboardGuard.pas",
@@ -199,7 +201,8 @@
         "Features/DeepBase.Everything.Ipc.pas",
         "Features/DeepBase.Text.Pinyin.pas",
         "Features/DeepBase.WinService.Host.pas",
-        "Features/DeepBase.IPC.NamedPipe.pas"
+        "Features/DeepBase.IPC.NamedPipe.pas",
+        "Features/DeepBase.FS.NtfsIndex.pas"
       ],
       "allow_deps": [
         "core",
