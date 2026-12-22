@@ -20,6 +20,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Generics.Collections,
   Winapi.Windows,
   DeepBase.FS.IndexContract,
   DeepBase.FS.NtfsIndex,
@@ -37,6 +38,9 @@ function LoadEngineSnapshot(const FilePath: string;
 function LoadAndVerifySnapshotAgainstJournal(const FilePath: string;
   const LiveJournal: TDbUsnJournalInfo; out Data: TDbSnapshotRawData;
   out ErrorMessage: string): Boolean;
+function ExportEngineSnapshot(Engine: TDbVolumeIndexEngine): TDbSnapshotRawData;
+procedure ImportEngineSnapshot(Engine: TDbVolumeIndexEngine;
+  const Data: TDbSnapshotRawData);
 
 implementation
 
@@ -469,6 +473,196 @@ begin
     ErrorMessage) then
     Exit(False);
   Result := True;
+end;
+
+type
+  TEngineSnapAccess = class(TDbVolumeIndexEngine);
+
+function ExportEngineSnapshot(Engine: TDbVolumeIndexEngine): TDbSnapshotRawData;
+var
+  A: TEngineSnapAccess;
+  PairV3: TPair<UInt32, UInt64>;
+  PairS: TPair<UInt32, string>;
+  PairF: TPair<TDbFileId128, Byte>;
+  I: Integer;
+begin
+  A := TEngineSnapAccess(Engine);
+  Result := System.Default(TDbSnapshotRawData);
+  A.LockShared;
+  try
+    Result.VolumeGuid := A.FVolumeGuid;
+    Result.DriveRoot := A.FDriveRoot;
+    Result.VolumeSerial := A.FVolumeSerial;
+    Result.AppliedJournalId := A.FAppliedJournalId;
+    Result.AppliedUsn := A.FAppliedUsn;
+    Result.RootFileId := A.FRootFileId;
+    Result.ObjCount := A.FObjCount;
+    Result.ObjFileIdLo := Copy(A.FObjFileIdLo, 0, A.FObjCount);
+    Result.ObjEndOfFile := Copy(A.FObjEndOfFile, 0, A.FObjCount);
+    Result.ObjAllocSize := Copy(A.FObjAllocSize, 0, A.FObjCount);
+    Result.ObjLastWriteUtc := Copy(A.FObjLastWriteUtc, 0, A.FObjCount);
+    Result.ObjAttrs := Copy(A.FObjAttrs, 0, A.FObjCount);
+    Result.ObjFlags := Copy(A.FObjFlags, 0, A.FObjCount);
+    Result.ObjFirstEdge := Copy(A.FObjFirstEdge, 0, A.FObjCount);
+    Result.ObjDirMetaIdx := Copy(A.FObjDirMetaIdx, 0, A.FObjCount);
+    SetLength(Result.V3HiObjIdx, A.FV3HiMap.Count);
+    SetLength(Result.V3HiVals, A.FV3HiMap.Count);
+    I := 0;
+    for PairV3 in A.FV3HiMap do
+    begin
+      Result.V3HiObjIdx[I] := PairV3.Key;
+      Result.V3HiVals[I] := PairV3.Value;
+      Inc(I);
+    end;
+    Result.DirMetaCount := A.FDirMetaCount;
+    Result.DirMetas := Copy(A.FDirMetas, 0, A.FDirMetaCount);
+    Result.EdgeCount := A.FEdgeCount;
+    Result.EdgeParentObj := Copy(A.FEdgeParentObj, 0, A.FEdgeCount);
+    Result.EdgeChildObj := Copy(A.FEdgeChildObj, 0, A.FEdgeCount);
+    Result.EdgeNameId := Copy(A.FEdgeNameId, 0, A.FEdgeCount);
+    Result.EdgeNextSibling := Copy(A.FEdgeNextSibling, 0, A.FEdgeCount);
+    Result.EdgeNextObjEdge := Copy(A.FEdgeNextObjEdge, 0, A.FEdgeCount);
+    Result.EdgeState := Copy(A.FEdgeState, 0, A.FEdgeCount);
+    Result.NameCount := A.FNameCount;
+    Result.NameOffsets := Copy(A.FNameOffsets, 0, A.FNameCount + 1);
+    Result.NameArena := Copy(A.FNameArena, 0, A.FNameArenaLen);
+    SetLength(Result.SurrogateNameIds, A.FSurrogateNames.Count);
+    SetLength(Result.SurrogateTexts, A.FSurrogateNames.Count);
+    I := 0;
+    for PairS in A.FSurrogateNames do
+    begin
+      Result.SurrogateNameIds[I] := PairS.Key;
+      Result.SurrogateTexts[I] := PairS.Value;
+      Inc(I);
+    end;
+    SetLength(Result.FailedDirs, A.FFailedDirs.Count);
+    I := 0;
+    for PairF in A.FFailedDirs do
+    begin
+      Result.FailedDirs[I] := PairF.Key;
+      Inc(I);
+    end;
+  finally
+    A.UnlockShared;
+  end;
+end;
+
+procedure ImportEngineSnapshot(Engine: TDbVolumeIndexEngine;
+  const Data: TDbSnapshotRawData);
+var
+  A: TEngineSnapAccess;
+  I, SlotLen, Mask, Slot: UInt32;
+  J: Integer;
+  StartOff, NextOff: UInt32;
+  H: UInt64;
+  Id: TDbFileId128;
+  RawName: string;
+begin
+  A := TEngineSnapAccess(Engine);
+  A.LockExclusive;
+  try
+    A.FVolumeGuid := Data.VolumeGuid;
+    A.FDriveRoot := Data.DriveRoot;
+    A.FVolumeSerial := Data.VolumeSerial;
+    A.FAppliedJournalId := Data.AppliedJournalId;
+    A.FAppliedUsn := Data.AppliedUsn;
+    A.FRootFileId := Data.RootFileId;
+    // ALWAYS issue a brand new ChangeLogEpochGuid on snapshot import/restart!
+    A.FEpochGuid := EngineNewGuidCompact;
+    A.FHeadSeq := 0;
+    Inc(A.FGeneration);
+
+    A.FObjCount := Data.ObjCount;
+    A.FObjFileIdLo := Copy(Data.ObjFileIdLo, 0, A.FObjCount);
+    A.FObjEndOfFile := Copy(Data.ObjEndOfFile, 0, A.FObjCount);
+    A.FObjAllocSize := Copy(Data.ObjAllocSize, 0, A.FObjCount);
+    A.FObjLastWriteUtc := Copy(Data.ObjLastWriteUtc, 0, A.FObjCount);
+    A.FObjAttrs := Copy(Data.ObjAttrs, 0, A.FObjCount);
+    A.FObjFlags := Copy(Data.ObjFlags, 0, A.FObjCount);
+    A.FObjFirstEdge := Copy(Data.ObjFirstEdge, 0, A.FObjCount);
+    A.FObjDirMetaIdx := Copy(Data.ObjDirMetaIdx, 0, A.FObjCount);
+
+    A.FV3HiMap.Clear;
+    for J := 0 to High(Data.V3HiObjIdx) do
+      A.FV3HiMap.AddOrSetValue(Data.V3HiObjIdx[J], Data.V3HiVals[J]);
+
+    A.FDirMetaCount := Data.DirMetaCount;
+    A.FDirMetas := Copy(Data.DirMetas, 0, A.FDirMetaCount);
+
+    A.FEdgeCount := Data.EdgeCount;
+    A.FEdgeParentObj := Copy(Data.EdgeParentObj, 0, A.FEdgeCount);
+    A.FEdgeChildObj := Copy(Data.EdgeChildObj, 0, A.FEdgeCount);
+    A.FEdgeNameId := Copy(Data.EdgeNameId, 0, A.FEdgeCount);
+    A.FEdgeNextSibling := Copy(Data.EdgeNextSibling, 0, A.FEdgeCount);
+    A.FEdgeNextObjEdge := Copy(Data.EdgeNextObjEdge, 0, A.FEdgeCount);
+    A.FEdgeState := Copy(Data.EdgeState, 0, A.FEdgeCount);
+
+    A.FNameCount := Data.NameCount;
+    A.FNameOffsets := Copy(Data.NameOffsets, 0, A.FNameCount + 1);
+    A.FNameArena := Copy(Data.NameArena, 0, Length(Data.NameArena));
+    A.FNameArenaLen := UInt32(Length(A.FNameArena));
+
+    A.FSurrogateNames.Clear;
+    for J := 0 to High(Data.SurrogateNameIds) do
+      A.FSurrogateNames.AddOrSetValue(Data.SurrogateNameIds[J], Data.SurrogateTexts[J]);
+
+    A.FFailedDirs.Clear;
+    for J := 0 to High(Data.FailedDirs) do
+      A.FFailedDirs.AddOrSetValue(Data.FailedDirs[J], 1);
+
+    // Rebuild open-addressing FileId hash table.
+    SlotLen := 1024;
+    while UInt64(SlotLen) * 3 < UInt64(A.FObjCount + 1) * 4 do
+      SlotLen := SlotLen shl 1;
+    SetLength(A.FIdSlots, SlotLen);
+    FillChar(A.FIdSlots[0], SlotLen * 4, 0);
+    A.FIdSlotCount := 0;
+    Mask := SlotLen - 1;
+    for I := 0 to A.FObjCount - 1 do
+    begin
+      Id := A.GetObjFileIdLocked(I);
+      Slot := UInt32(A.HashFileId(Id)) and Mask;
+      while A.FIdSlots[Slot] <> 0 do
+        Slot := (Slot + 1) and Mask;
+      A.FIdSlots[Slot] := I + 1;
+      Inc(A.FIdSlotCount);
+    end;
+
+    // Rebuild name hash table & CJK-only pinyin pool.
+    SlotLen := 1024;
+    while UInt64(SlotLen) * 3 < UInt64(A.FNameCount + 1) * 4 do
+      SlotLen := SlotLen shl 1;
+    SetLength(A.FNameSlots, SlotLen);
+    FillChar(A.FNameSlots[0], SlotLen * 4, 0);
+    A.FNameSlotMask := SlotLen - 1;
+    A.FPinyinPool.Clear;
+    for I := 0 to A.FNameCount - 1 do
+    begin
+      StartOff := A.FNameOffsets[I];
+      NextOff := A.FNameOffsets[I + 1];
+      if (NextOff = StartOff) and A.FSurrogateNames.TryGetValue(I, RawName) then
+        H := A.HashBytes(PByte(PWideChar(RawName)), Length(RawName) * 2) xor UInt64($55AA)
+      else
+      begin
+        if NextOff > StartOff then
+          H := A.HashBytes(@A.FNameArena[StartOff], Integer(NextOff - StartOff))
+        else
+          H := UInt64($CBF29CE484222325);
+        RawName := A.GetNameLocked(I);
+        A.FPinyinPool.AddName(I, RawName);
+      end;
+      Slot := UInt32(H) and A.FNameSlotMask;
+      while A.FNameSlots[Slot] <> 0 do
+        Slot := (Slot + 1) and A.FNameSlotMask;
+      A.FNameSlots[Slot] := I + 1;
+    end;
+    if A.FFailedDirs.Count > 0 then
+      A.FVolumeState := vsDegradedPartial
+    else
+      A.FVolumeState := vsReplayingUsn;
+  finally
+    A.UnlockExclusive;
+  end;
 end;
 
 end.

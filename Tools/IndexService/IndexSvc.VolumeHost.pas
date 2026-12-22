@@ -41,6 +41,7 @@ const
   DB_SNAPSHOT_INTERVAL_MS = 30000;
   DB_USN_READ_TIMEOUT_MS = 500;
   DB_COLD_RETRY_DELAY_MS = 5000;
+  DB_TRACE_LOG_MAX_BYTES = 2 * 1024 * 1024;
 
 type
   TDbVolumeIdentity = record
@@ -254,6 +255,7 @@ procedure TVolumeWorkerThread.TraceLog(const Msg: string);
 var
   Line: UTF8String;
   FS: TFileStream;
+  OldPath: string;
 begin
   if FLogPath = '' then
     Exit;
@@ -261,7 +263,19 @@ begin
     Line := UTF8String(Format('[%s][%s] %s'#13#10,
       [FormatDateTime('hh:nn:ss.zzz', Now), FDriveRoot, Msg]));
     if FileExists(FLogPath) then
-      FS := TFileStream.Create(FLogPath, fmOpenReadWrite or fmShareDenyNone)
+    begin
+      FS := TFileStream.Create(FLogPath, fmOpenReadWrite or fmShareDenyNone);
+      if FS.Size >= DB_TRACE_LOG_MAX_BYTES then
+      begin
+        FS.Free;
+        OldPath := FLogPath + '.old';
+        if FileExists(OldPath) then
+          System.SysUtils.DeleteFile(OldPath);
+        if not RenameFile(FLogPath, OldPath) then
+          System.SysUtils.DeleteFile(FLogPath);
+        FS := TFileStream.Create(FLogPath, fmCreate or fmShareDenyNone);
+      end;
+    end
     else
       FS := TFileStream.Create(FLogPath, fmCreate or fmShareDenyNone);
     try

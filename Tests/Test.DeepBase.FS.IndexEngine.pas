@@ -14,6 +14,7 @@ uses
   Winapi.Windows,
   DeepBase.FS.IndexContract,
   DeepBase.FS.NtfsIndex,
+  IndexSvc.Visibility,
   IndexSvc.Engine,
   IndexSvc.Snapshot;
 

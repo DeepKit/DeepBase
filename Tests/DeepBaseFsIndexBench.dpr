@@ -19,6 +19,7 @@ uses
   DeepBase.FS.IndexContract in '..\Core\DeepBase.FS.IndexContract.pas',
   DeepBase.Text.Pinyin in '..\Features\DeepBase.Text.Pinyin.pas',
   DeepBase.FS.NtfsIndex in '..\Features\DeepBase.FS.NtfsIndex.pas',
+  IndexSvc.Visibility in '..\Tools\IndexService\IndexSvc.Visibility.pas',
   IndexSvc.Engine in '..\Tools\IndexService\IndexSvc.Engine.pas';
 
 type
