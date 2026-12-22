@@ -9,7 +9,8 @@ uses
   DUnitX.Loggers.Console,
   DUnitX.Loggers.Xml.NUnit,
   Test.DeepBase.FS.IndexContract in 'Test.DeepBase.FS.IndexContract.pas',
-  Test.DeepBase.FS.PinyinAndHost in 'Test.DeepBase.FS.PinyinAndHost.pas';
+  Test.DeepBase.FS.PinyinAndHost in 'Test.DeepBase.FS.PinyinAndHost.pas',
+  Test.DeepBase.FS.NamedPipe in 'Test.DeepBase.FS.NamedPipe.pas';
 
 var
   LRunner: ITestRunner;
@@ -22,6 +23,11 @@ begin
   ReportMemoryLeaksOnShutdown := False;
   {$ENDIF}
   try
+    if (ParamCount >= 2) and (ParamStr(1) = '--pipe-interop-server') then
+    begin
+      ExitCode := RunPipeInteropServerMode(ParamStr(2), 10000);
+      Halt(ExitCode);
+    end;
     TDUnitX.CheckCommandLine;
     LRunner := TDUnitX.CreateRunner;
     LRunner.UseRTTI := True;
