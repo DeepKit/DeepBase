@@ -227,9 +227,11 @@ begin
       LObj.AddPair('trust_tier', ATrustTier);
     if APromotionStage <> '' then
       LObj.AddPair('promotion_stage', APromotionStage)
-    else if ATrustTier = 'local_dev' then
-      { local_dev 画像默认阶段（与 shared 库 CHECK 组合一致）。 }
-      LObj.AddPair('promotion_stage', 'local_approved');
+    else if (ATrustTier = 'local_dev') or (ATrustTier = 'user_self') then
+      { local_dev / user_self 画像默认阶段（与 shared 库 CHECK 组合一致）。 }
+      LObj.AddPair('promotion_stage', 'local_approved')
+    else if ATrustTier = 'prod' then
+      LObj.AddPair('promotion_stage', 'prod');
     if ACalibratorId <> '' then
       LObj.AddPair('calibrator_id', ACalibratorId)
     else if ATrustTier = 'prod' then

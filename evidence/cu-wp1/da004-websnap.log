@@ -1,0 +1,98 @@
+PASS: N01 existing 28 ordinals preserved (gvCommitUncertain=27)
+PASS: N01 gvDomEpochStale=28
+PASS: N01 gvDomRefNotFound=29
+PASS: N01 gvDomElementOccluded=30
+PASS: N01 gvHumanHandoffRequired=31
+PASS: N01 GuiGateVerdictToStr[0]
+PASS: N01 GuiGateVerdictToStr[1]
+PASS: N01 GuiGateVerdictToStr[2]
+PASS: N01 GuiGateVerdictToStr[3]
+PASS: N01 GuiGateVerdictToStr[4]
+PASS: N01 GuiGateVerdictToStr[5]
+PASS: N01 GuiGateVerdictToStr[6]
+PASS: N01 GuiGateVerdictToStr[7]
+PASS: N01 GuiGateVerdictToStr[8]
+PASS: N01 GuiGateVerdictToStr[9]
+PASS: N01 GuiGateVerdictToStr[10]
+PASS: N01 GuiGateVerdictToStr[11]
+PASS: N01 GuiGateVerdictToStr[12]
+PASS: N01 GuiGateVerdictToStr[13]
+PASS: N01 GuiGateVerdictToStr[14]
+PASS: N01 GuiGateVerdictToStr[15]
+PASS: N01 GuiGateVerdictToStr[16]
+PASS: N01 GuiGateVerdictToStr[17]
+PASS: N01 GuiGateVerdictToStr[18]
+PASS: N01 GuiGateVerdictToStr[19]
+PASS: N01 GuiGateVerdictToStr[20]
+PASS: N01 GuiGateVerdictToStr[21]
+PASS: N01 GuiGateVerdictToStr[22]
+PASS: N01 GuiGateVerdictToStr[23]
+PASS: N01 GuiGateVerdictToStr[24]
+PASS: N01 GuiGateVerdictToStr[25]
+PASS: N01 GuiGateVerdictToStr[26]
+PASS: N01 GuiGateVerdictToStr[27]
+PASS: N01 GuiGateVerdictToStr[28]
+PASS: N01 GuiGateVerdictToStr[29]
+PASS: N01 GuiGateVerdictToStr[30]
+PASS: N01 GuiGateVerdictToStr[31]
+PASS: N01 NIST SHA-256 vector for abc
+PASS: N02 valid compact snapshot parses ()
+PASS: N02 rejects malformed JSON
+PASS: N02 rejects trailing garbage
+PASS: N02 rejects duplicate JSON keys
+PASS: N02 rejects @0
+PASS: N02 rejects @abc
+PASS: N02 rejects @f0
+PASS: N02 rejects unknown handoffState enum
+PASS: N02 rejects unknown inferredRisk enum
+PASS: N02 rejects raw unescaped control char
+PASS: N02 rejects >96 refs
+PASS: N02 rejects >32KB payload
+PASS: N03 ToJson masks secret plaintext
+PASS: N03 masked password parses cleanly with empty valuePreview
+PASS: N03 prompt block keeps secret flag without plaintext
+PASS: N03 TryParseFromJson rejects unmasked secret valuePreview
+PASS: N04 injection snapshot parses
+PASS: N04 conflict flagged
+PASS: N04 risk escalated >= grlCommit despite [SAFE_READ_ONLY]
+PASS: N04 BiDi override stripped
+PASS: N04 wrapped in untrusted observation tag
+PASS: N04 closing tag breakout escaped
+PASS: N04 engine enforces commit confirm with 0 dispatch and 0 latch leak
+PASS: N05 adjacent amount ContextDigest drift blocked (0 dispatch)
+PASS: N05 same epoch+contextDigest read action succeeds
+PASS: N05 Confirm label auto-escalated to grlCommit (0 dispatch)
+PASS: N06 sibling shift DomEpoch drift blocked (0 dispatch)
+PASS: N07 GeometryRevision drift blocked (0 dispatch)
+PASS: N08 occluded/inert/transformed element blocked (0 dispatch)
+PASS: N09 EvaluateScript-only commit blocked with handoff anchor (0 dispatch)
+PASS: N10 post-confirm ContextDigest drift blocked (0 dispatch, 0 latch)
+PASS: N11 exception mid-commit yields gvCommitUncertain and latches (payload+actionId)
+PASS: N11 replay after uncertain outcome blocked (0 dispatch)
+PASS: N11b saturated latch store fails closed gvCircuitOpen without evicting uncertain latches
+PASS: N12 CAPTCHA triggers gvHumanHandoffRequired + TIcsResumeAnchor
+PASS: N12 2FA triggers gvHumanHandoffRequired
+PASS: N12 cross-origin @f1 triggers gvHumanHandoffRequired
+PASS: N13 missing/GCd ref returns gvDomRefNotFound (0 dispatch)
+PASS: N15 file input click blocked fail-closed (0 dispatch)
+PASS: N16 virtual list recycled node AnchorFingerprint drift blocked (0 dispatch)
+PASS: N14 PageDriverJS removed unsafe live-requery index, el.value, and 4000-char dump
+PASS: N14 TPageDriver rejects legacy numeric index plan fail-closed (0 dispatch)
+PASS: N14 BrowserAutomation baatSnapshotCompact emits untrusted compact prompt block
+PASS: N14 BrowserAutomation baatClickRef blocks shifted node with gvDomEpochStale (0 dispatch)
+PASS: N17 multiplication sign x is icon-only
+PASS: N17 icon button x + aria-label=Close not falsely escalated
+PASS: N17 pseudo ::before ת�� vs aria ���� flagged conflict >= grlCommit
+PASS: N18 reentrant call during confirm blocked gvCommitDuplicateBlocked
+PASS: N18 dead session after confirm returns gvContextChangedAfterConfirm (0 dispatch)
+PASS: N19 SPA location.hash change invalidates old ref and grant (0 dispatch)
+PASS: N19 iframe frameDocumentToken change invalidates old ref and grant (0 dispatch)
+PASS: S3 bootstrap JS performs zero DOM attribute mutation
+PASS: S3 bootstrap JS includes WeakRef, instant scroll, IME, and top-layer modal checks
+PASS: S3 naive {ok:true} CDP response fails capability probe
+PASS: S3 real-shaped CDP session detects all 4 capabilities
+PASS: S3 CaptureCompactSnapshot stamps probed capabilities into snapshot JSON
+PASS: S3 input readback mismatch returns gvPostMismatch and trips engine circuit
+PASS: S3 bridge precheck drift returns gvDomEpochStale + wddoNotDispatched (0 Input calls)
+SUMMARY pass=96 fail=0
+DA004 negative tests: PASS 96/96

@@ -4,13 +4,17 @@
   "enforce_ownership": false,
   "scan_globs": [
     "Features/DeepBase.Desktop.Actor.Types.pas",
+    "Features/DeepBase.Desktop.Actor.Binding.pas",
     "Features/DeepBase.Desktop.Actor.InputWin32.pas",
     "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
     "Features/DeepBase.Desktop.Actor.Calibration.pas",
+    "Features/DeepBase.Desktop.Actor.DispatchLedger.pas",
     "Features/DeepBase.Desktop.Actor.Locators.pas",
+    "Features/DeepBase.Desktop.Actor.CandidateProbe.pas",
     "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
     "Features/DeepBase.Desktop.Actor.Engine.pas",
     "Features/DeepBase.Desktop.Actor.Bridge.Cdp.pas",
+    "Features/DeepBase.Desktop.Perception.Readback.pas",
     "Features/DeepBase.ClipboardGuard.pas",
     "Features/DeepBase.Platform.Win32.Focus.pas",
     "Features/DeepBase.Platform.Win32.Ime.pas",
@@ -191,7 +195,8 @@
         "Features/DeepBase.WinService.Host.pas",
         "Features/DeepBase.IPC.NamedPipe.pas",
         "Features/DeepBase.FS.NtfsIndex.pas",
-        "Features/DeepBase.FS.IndexClient.pas"
+        "Features/DeepBase.FS.IndexClient.pas",
+        "Features/DeepBase.Desktop.Perception.Readback.pas"
       ],
       "public_globs": [
         "Features/DeepBase.ClipboardGuard.pas",
@@ -205,7 +210,8 @@
         "Features/DeepBase.WinService.Host.pas",
         "Features/DeepBase.IPC.NamedPipe.pas",
         "Features/DeepBase.FS.NtfsIndex.pas",
-        "Features/DeepBase.FS.IndexClient.pas"
+        "Features/DeepBase.FS.IndexClient.pas",
+        "Features/DeepBase.Desktop.Perception.Readback.pas"
       ],
       "allow_deps": [
         "core",
@@ -224,18 +230,24 @@
     "automation.actor": {
       "globs": [
         "Features/DeepBase.Desktop.Actor.Types.pas",
+        "Features/DeepBase.Desktop.Actor.Binding.pas",
         "Features/DeepBase.Desktop.Actor.InputWin32.pas",
         "Features/DeepBase.Desktop.Actor.ProfileStore.pas",
         "Features/DeepBase.Desktop.Actor.Calibration.pas",
+        "Features/DeepBase.Desktop.Actor.DispatchLedger.pas",
         "Features/DeepBase.Desktop.Actor.Locators.pas",
+        "Features/DeepBase.Desktop.Actor.CandidateProbe.pas",
         "Features/DeepBase.Desktop.Actor.Locator.WebDom.pas",
         "Features/DeepBase.Desktop.Actor.Engine.pas"
       ],
       "public_globs": [
         "Features/DeepBase.Desktop.Actor.Types.pas",
+        "Features/DeepBase.Desktop.Actor.Binding.pas",
         "Features/DeepBase.Desktop.Actor.InputWin32.pas",
         "Features/DeepBase.Desktop.Actor.Calibration.pas",
+        "Features/DeepBase.Desktop.Actor.DispatchLedger.pas",
         "Features/DeepBase.Desktop.Actor.Locators.pas",
+        "Features/DeepBase.Desktop.Actor.CandidateProbe.pas",
         "Features/DeepBase.Desktop.Actor.Engine.pas"
       ],
       "allow_deps": [

@@ -1156,7 +1156,11 @@ begin
         LLease.ExpiresAtUtc := 0;
         LLease.State := 'active';
         LLease.RowSha256 := ComputeLeaseRowSha256(LLease);
-        LQ.SQL.Text := 'INSERT INTO gui_calibration_leases VALUES(' +
+        LQ.SQL.Text := 'INSERT INTO gui_calibration_leases(' +
+          'scope_key,db_instance_guid,lease_id,lease_rev,consumer_id,profile_key,profile_generation,' +
+          'control_key,screen_scope_key,anchor_corner,base_client_w,base_client_h,offset_dx,offset_dy,' +
+          'layout_tolerance_override_px,allow_size_or_dpi_relax,lease_mode,logon_luid_hex,' +
+          'expires_at_utc,state,row_sha256,updated_at_utc) VALUES(' +
           ':sk,:dg,:lid,1,''cons-e'',''prof.exp'',1,''c-w'',''mon-edid-1'',0,800,600,0,0,0,0,:lm,:luid,:exp,''active'',:sha,:upd)';
         LQ.ParamByName('sk').AsString := LLease.ScopeKey;
         LQ.ParamByName('dg').AsString := LGuid;
@@ -1173,7 +1177,11 @@ begin
         LLease.ScopeKey := MakeCalibrationScopeKey('cons-e', 'prof.exp', 1, 'c-w2', 'mon-edid-1');
         LLease.ExpiresAtUtc := IncHour(LNow, 24);
         LLease.RowSha256 := ComputeLeaseRowSha256(LLease);
-        LQ.SQL.Text := 'INSERT INTO gui_calibration_leases VALUES(' +
+        LQ.SQL.Text := 'INSERT INTO gui_calibration_leases(' +
+          'scope_key,db_instance_guid,lease_id,lease_rev,consumer_id,profile_key,profile_generation,' +
+          'control_key,screen_scope_key,anchor_corner,base_client_w,base_client_h,offset_dx,offset_dy,' +
+          'layout_tolerance_override_px,allow_size_or_dpi_relax,lease_mode,logon_luid_hex,' +
+          'expires_at_utc,state,row_sha256,updated_at_utc) VALUES(' +
           ':sk,:dg,:lid,1,''cons-e'',''prof.exp'',1,''c-w2'',''mon-edid-1'',0,800,600,0,0,0,0,:lm,:luid,:exp,''active'',:sha,:upd)';
         LQ.ParamByName('sk').AsString := LLease.ScopeKey;
         LQ.ParamByName('dg').AsString := LGuid;

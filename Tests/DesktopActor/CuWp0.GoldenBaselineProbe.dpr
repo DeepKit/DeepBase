@@ -24,9 +24,12 @@ uses
   DeepBase.Crypto.RSA,
   DeepBase.Crypto.JCS,
   DeepBase.Manifest.Verifier,
+  DeepBase.Desktop.Perception.Readback,
   DeepBase.Desktop.Actor.Types,
+  DeepBase.Desktop.Actor.Binding,
   DeepBase.Desktop.Actor.ProfileStore,
   DeepBase.Desktop.Actor.Calibration,
+  DeepBase.Desktop.Actor.CandidateProbe,
   DeepBase.Desktop.Actor.Engine,
   DeepBase.ICS.Contracts,
   Da001.TestKit;
@@ -338,15 +341,73 @@ begin
 end;
 
 procedure RunCase4_NoLlmReadback;
+var
+  LSvc: TDesktopReadbackService;
+  LReq: TReadbackRequest;
+  LRes: TReadbackResult;
 begin
-  ReportRedBaseline('no_llm_readback_unavailable',
-    'DeepBase.Desktop.Perception.Readback unit does not exist yet at CU-WP0 baseline (3058e55b)');
+  // Zero UIA backend, zero WinRT OCR fallback -> must return rboUnavailable with zero LLM.
+  LSvc := TDesktopReadbackService.Create(nil, nil, nil, False);
+  try
+    LReq := TReadbackRequest.CreateDefault(0, Rect(0, 0, 100, 40));
+    LRes := LSvc.ReadText(LReq);
+    if (LRes.Outcome = rboUnavailable) and (not LRes.IsVerifiedNonEmpty) then
+      ReportPass('no_llm_readback_unavailable', 'ReadbackService returned rboUnavailable without LLM')
+    else
+      ReportFail('no_llm_readback_unavailable', 'expected rboUnavailable, got ' + ReadbackOutcomeToStr(LRes.Outcome));
+  finally
+    LSvc.Free;
+  end;
 end;
 
 procedure RunCase5_CandidateProbeFourZero;
+var
+  LProbe: TActorCandidateProbe;
+  LHint: TAuthoringHintEntry;
+  LHintJson: string;
+  LItem: TCandidateProbeItem;
+  LReq: TGuiActionRequest;
+  LOpts: TCandidateProbeOptions;
+  LFrame: TIcsPreviewEnvFrame;
+  LRes: TGuiActionResult;
+  LWarn: Boolean;
 begin
-  ReportRedBaseline('calibration_runner_three_pass_side_effects',
-    'DeepBase.Desktop.Actor.CandidateProbe unit (Four-Zero structural enforcement) does not exist yet at CU-WP0 baseline (3058e55b)');
+  LOpts := TCandidateProbeOptions.DefaultFourZero;
+  if LOpts.AllowExplicitSinglePointHover then
+  begin
+    ReportFail('calibration_runner_three_pass_side_effects', 'DefaultFourZero enabled hover');
+    Exit;
+  end;
+  LProbe := TActorCandidateProbe.Create(nil);
+  try
+    LReq := Default(TGuiActionRequest);
+    LReq.ActionId := 'probe-fz-1';
+    LReq.ProfileKey := 'cu.wp0.fz';
+    LReq.ControlKey := 'btn_ok';
+    LItem := LProbe.ProbeSingle(nil, LReq, nil, 0, LOpts);
+    if LItem.Verdict = gvOk then
+    begin
+      ReportFail('calibration_runner_three_pass_side_effects', 'nil locate callback should not return gvOk');
+      Exit;
+    end;
+  finally
+    LProbe.Free;
+  end;
+  if ExecuteExplicitSinglePointHover(LReq, LOpts, nil, False, nil, 0, nil, nil, nil, nil, LFrame, LRes, LWarn) then
+  begin
+    ReportFail('calibration_runner_three_pass_side_effects', 'hover ran without explicit opt-in');
+    Exit;
+  end;
+  LHint := Default(TAuthoringHintEntry);
+  LHint.ControlKey := 'btn_ok';
+  LHint.DpiX := 96; LHint.DpiY := 96;
+  LHintJson := BuildAuthoringHintJson(LHint);
+  if Pos('"executable_lease_generated":false', LHintJson) = 0 then
+  begin
+    ReportFail('calibration_runner_three_pass_side_effects', 'authoring hint missing executable_lease_generated:false: ' + LHintJson);
+    Exit;
+  end;
+  ReportPass('calibration_runner_three_pass_side_effects', 'CandidateProbe enforces Four-Zero and non-executable authoring hints');
 end;
 
 procedure RunCase6_LocalDevProdRejected;

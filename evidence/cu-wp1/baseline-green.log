@@ -1,0 +1,8 @@
+CuWp0.GoldenBaselineProbe (strict=True)
+[PASS] abi_10_vs_11 | all 4 ABI 1.0/1.1/1.2 negative checks enforced
+[PASS] same_profile_key_multi_slot_same_gen | JCS slot keys distinct without pipe delimiters
+[PASS] unknown_trust_tier_and_promotion_stage | unknown trust_tier/promotion_stage do not default to prod
+[PASS] no_llm_readback_unavailable | ReadbackService returned rboUnavailable without LLM
+[PASS] calibration_runner_three_pass_side_effects | CandidateProbe enforces Four-Zero and non-executable authoring hints
+[PASS] local_dev_production_rejected | local_dev rejected with gvTrustTierRejected: local_dev profile refused in production build
+SUMMARY pass=6 red_baseline=0 fail=0

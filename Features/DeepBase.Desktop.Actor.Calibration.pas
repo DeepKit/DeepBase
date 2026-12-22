@@ -9,10 +9,11 @@ interface
 
 uses
   System.SysUtils, System.Classes, System.Types, System.Math, System.IOUtils,
-  System.DateUtils, Winapi.Windows,
+  System.DateUtils, System.JSON, Winapi.Windows,
   FireDAC.Comp.Client, FireDAC.Stan.Def, FireDAC.Stan.Param,
   FireDAC.Phys.SQLite, FireDAC.Phys.SQLiteDef,
-  DeepBase.Crypto.Hash, DeepBase.Desktop.Actor.Types, DeepBase.Desktop.Actor.ProfileStore;
+  DeepBase.Crypto.Hash, DeepBase.Crypto.JCS, DeepBase.Desktop.Actor.Types,
+  DeepBase.Desktop.Actor.Binding, DeepBase.Desktop.Actor.ProfileStore;
 
 type
   TGuiAnchorCorner = (acTopLeft, acTopRight, acBottomLeft, acBottomRight);
@@ -20,7 +21,7 @@ type
   TGuiCalibrationLoadStatus = (clsNotFound, clsActive, clsRevokedOrExpired, clsErrorFailClosed);
 
   TGuiCalibrationLease = record
-    DbInstanceGuid, LeaseId, ConsumerId, ProfileKey, ControlKey: string;
+    DbInstanceGuid, LeaseId, ConsumerId, PublisherNs, SlotKey, ProfileKey, ProfileSha256, ControlKey: string;
     ScreenScopeKey, ScopeKey, LogonLuidHex, State, RowSha256: string;
     LeaseRev, ProfileGeneration: Int64;
     AnchorCorner: TGuiAnchorCorner;
@@ -31,10 +32,10 @@ type
   end;
 
   TEffectiveActionSnapshot = record
-    ConsumerId, ActionId, SlotKey, ProfileSha256, ControlKey, MatchedOcrLabel: string;
-    DbInstanceGuid, LeaseId, LeaseRowSha256, ScreenScopeKey, GuardSpecSha256: string;
+    ConsumerId, ActionId, PublisherNs, SlotKey, ProfileKey, ProfileSha256, ControlKey, MatchedOcrLabel: string;
+    DbInstanceGuid, LeaseId, LeaseRowSha256, ScreenScopeKey, GuardSpecSha256, ReleaseBindingSha256: string;
     ActionMode, InputMethod, PayloadSha256, EnvHash, ScopeHashV2: string;
-    ProfileGen, LeaseRev, TombstoneMaxRev: Int64;
+    ProfileGen, BindingGen, LeaseRev, TombstoneMaxRev: Int64;
     HasCalibrationLease: Boolean;
     GeometryOrigin: TGuiGeometryOrigin;
     ExpectedRectEffective: TGuiRectRel;
@@ -77,6 +78,8 @@ type
 function RecommendAnchorCorner(const AExpectedRel: TGuiRectRel; AClientW, AClientH: Integer): TGuiAnchorCorner;
 function MakeCalibrationScopeKey(const AConsumerId, AProfileKey: string; AProfileGen: Int64;
   const AControlKey, AScreenScopeKey: string): string;
+function MakeCalibrationScopeKeyEx(const AConsumerId, APublisherNs, ASlotKey, AProfileKey: string;
+  AProfileGen: Int64; const AProfileSha256, AControlKey, AScreenScopeKey: string): string;
 function ComputeLeaseRowSha256(const ALease: TGuiCalibrationLease): string;
 function ComputeGuardSpecSha256(const AGuards: TArray<TGuiGuardRoiSpec>): string;
 function ComputeScopeHashV2(const ASnap: TEffectiveActionSnapshot): string;
@@ -98,7 +101,7 @@ const
   SQL_CAL_SCHEMA =
     'CREATE TABLE IF NOT EXISTS gui_calibration_meta (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), db_instance_guid TEXT NOT NULL, created_at_utc TEXT NOT NULL);' +
     'CREATE TABLE IF NOT EXISTS gui_calibration_leases (scope_key TEXT PRIMARY KEY, db_instance_guid TEXT NOT NULL, lease_id TEXT NOT NULL UNIQUE, lease_rev INTEGER NOT NULL CHECK (lease_rev > 0),' +
-    'consumer_id TEXT NOT NULL, profile_key TEXT NOT NULL, profile_generation INTEGER NOT NULL, control_key TEXT NOT NULL, screen_scope_key TEXT NOT NULL, anchor_corner INTEGER NOT NULL,' +
+    'consumer_id TEXT NOT NULL, publisher_ns TEXT NOT NULL DEFAULT '''', slot_key TEXT NOT NULL DEFAULT '''', profile_key TEXT NOT NULL, profile_generation INTEGER NOT NULL, profile_sha256 TEXT NOT NULL DEFAULT '''', control_key TEXT NOT NULL, screen_scope_key TEXT NOT NULL, anchor_corner INTEGER NOT NULL,' +
     'base_client_w INTEGER NOT NULL, base_client_h INTEGER NOT NULL, offset_dx INTEGER NOT NULL, offset_dy INTEGER NOT NULL, layout_tolerance_override_px INTEGER NOT NULL DEFAULT 0,' +
     'allow_size_or_dpi_relax INTEGER NOT NULL DEFAULT 0 CHECK (allow_size_or_dpi_relax IN (0,1)), lease_mode INTEGER NOT NULL, logon_luid_hex TEXT NOT NULL, expires_at_utc TEXT NOT NULL,' +
     'state TEXT NOT NULL, row_sha256 TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
@@ -118,8 +121,6 @@ begin
   if S.EndsWith('Z') then S := Copy(S, 1, Length(S) - 1);
   if not TryStrToDateTime(StringReplace(S, 'T', ' ', []), Result, InvFmt) then Result := 0;
 end;
-function Sha256Utf8(const AText: string): string;
-begin Result := LowerCase(THashUtils.HashToHex(TEncoding.UTF8.GetBytes(AText))); end;
 function SanitizeSegment(const AVal: string): string;
 var I: Integer; C: Char;
 begin
@@ -144,57 +145,53 @@ begin
   Result := LBest;
 end;
 
+function MakeCalibrationScopeKeyEx(const AConsumerId, APublisherNs, ASlotKey, AProfileKey: string;
+  AProfileGen: Int64; const AProfileSha256, AControlKey, AScreenScopeKey: string): string;
+begin Result := EncodeCalibrationScopeJcs(AConsumerId, APublisherNs, ASlotKey, AProfileKey, AProfileGen, AProfileSha256, AControlKey, AScreenScopeKey); end;
 function MakeCalibrationScopeKey(const AConsumerId, AProfileKey: string; AProfileGen: Int64;
   const AControlKey, AScreenScopeKey: string): string;
-begin
-  // 严禁把进程内 BindingInstanceGuid 或 ProcessLocalEpoch 写入持久化 ScopeKey。
-  Result := Format('%s|%s|%d|%s|%s', [AConsumerId, AProfileKey, AProfileGen, AControlKey, AScreenScopeKey]);
-end;
-
+begin Result := EncodeCalibrationScopeJcs(AConsumerId, '', '', AProfileKey, AProfileGen, '', AControlKey, AScreenScopeKey); end;
 function CanonicalLeaseScopeKey(const ALease: TGuiCalibrationLease): string;
-begin Result := MakeCalibrationScopeKey(ALease.ConsumerId, ALease.ProfileKey, ALease.ProfileGeneration, ALease.ControlKey, ALease.ScreenScopeKey); end;
+begin Result := EncodeCalibrationScopeJcs(ALease.ConsumerId, ALease.PublisherNs, ALease.SlotKey, ALease.ProfileKey, ALease.ProfileGeneration, ALease.ProfileSha256, ALease.ControlKey, ALease.ScreenScopeKey); end;
 function HasValidLeaseIdentity(const ALease: TGuiCalibrationLease): Boolean;
 begin Result := (Trim(ALease.ConsumerId) <> '') and (Trim(ALease.ProfileKey) <> '') and (ALease.ProfileGeneration > 0) and (Trim(ALease.ControlKey) <> '') and (Trim(ALease.ScreenScopeKey) <> '') and (ALease.ScopeKey = CanonicalLeaseScopeKey(ALease)); end;
 function ComputeLeaseRowSha256(const ALease: TGuiCalibrationLease): string;
+var O: TJSONObject;
 begin
-  Result := Sha256Utf8(Format('%s|%s|%s|%d|%s|%s|%d|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s', [
-    ALease.ScopeKey, ALease.DbInstanceGuid, ALease.LeaseId, ALease.LeaseRev, ALease.ConsumerId,
-    ALease.ProfileKey, ALease.ProfileGeneration, ALease.ControlKey, ALease.ScreenScopeKey,
-    Ord(ALease.AnchorCorner), ALease.BaseClientW, ALease.BaseClientH, ALease.OffsetDx,
-    ALease.OffsetDy, ALease.LayoutToleranceOverridePx, Ord(ALease.AllowSizeOrDpiRelax),
-    Ord(ALease.LeaseMode), ALease.LogonLuidHex, UtcToStr(ALease.ExpiresAtUtc), ALease.State]));
-end;
-
-function ComputeGuardSpecSha256(const AGuards: TArray<TGuiGuardRoiSpec>): string;
-var SB: TStringBuilder; I, J: Integer;
-begin
-  SB := TStringBuilder.Create;
+  O := TJSONObject.Create;
   try
-    for I := 0 to High(AGuards) do
-    begin
-      SB.AppendFormat('G|%s|%d,%d,%d,%d|%s|%s|%s;', [AGuards[I].Name, AGuards[I].RectRel.X,
-        AGuards[I].RectRel.Y, AGuards[I].RectRel.W, AGuards[I].RectRel.H,
-        AGuards[I].VerifyMode, AGuards[I].AnchorMode, AGuards[I].BaselineSha256]);
-      for J := 0 to High(AGuards[I].ExcludeRects) do
-        SB.AppendFormat('E:%d,%d,%d,%d;', [AGuards[I].ExcludeRects[J].X,
-          AGuards[I].ExcludeRects[J].Y, AGuards[I].ExcludeRects[J].W, AGuards[I].ExcludeRects[J].H]);
-    end;
-    Result := Sha256Utf8(SB.ToString);
-  finally SB.Free; end;
+    O.AddPair('relax', TJSONBool.Create(ALease.AllowSizeOrDpiRelax)); O.AddPair('ac', TJSONNumber.Create(Ord(ALease.AnchorCorner)));
+    O.AddPair('bh', TJSONNumber.Create(ALease.BaseClientH)); O.AddPair('bw', TJSONNumber.Create(ALease.BaseClientW));
+    O.AddPair('cid', ALease.ConsumerId); O.AddPair('ck', ALease.ControlKey); O.AddPair('dg', ALease.DbInstanceGuid);
+    O.AddPair('exp', UtcToStr(ALease.ExpiresAtUtc)); O.AddPair('tol', TJSONNumber.Create(ALease.LayoutToleranceOverridePx));
+    O.AddPair('lid', ALease.LeaseId); O.AddPair('lm', TJSONNumber.Create(Ord(ALease.LeaseMode))); O.AddPair('rev', TJSONNumber.Create(ALease.LeaseRev));
+    O.AddPair('luid', ALease.LogonLuidHex); O.AddPair('dx', TJSONNumber.Create(ALease.OffsetDx)); O.AddPair('dy', TJSONNumber.Create(ALease.OffsetDy));
+    O.AddPair('pg', TJSONNumber.Create(ALease.ProfileGeneration)); O.AddPair('pk', ALease.ProfileKey); O.AddPair('psha', LowerCase(ALease.ProfileSha256));
+    O.AddPair('pns', ALease.PublisherNs); O.AddPair('ssk', ALease.ScreenScopeKey); O.AddPair('sk', ALease.ScopeKey); O.AddPair('slt', ALease.SlotKey); O.AddPair('st', ALease.State);
+    Result := ComputeJcsObjectSha256(O);
+  finally O.Free; end;
 end;
-
+function ComputeGuardSpecSha256(const AGuards: TArray<TGuiGuardRoiSpec>): string;
+begin Result := EncodeGuardSpecJcsSha256(AGuards); end;
 function ComputeScopeHashV2(const ASnap: TEffectiveActionSnapshot): string;
+var O: TJSONObject;
 begin
-  Result := Sha256Utf8(Format('v2|%s|%s|%s|%s|%d|%s|%s|%s|%d|%s|%s|%s|%d,%d,%d,%d|%s|%s|%s|%s|%s|%d|%d|%d|%d,%d,%d,%d|%d,%d,%d,%d|%d,%d,%d,%d', [
-    ASnap.ConsumerId, ASnap.ActionId, ASnap.SlotKey, ASnap.ProfileSha256, ASnap.ProfileGen,
-    ASnap.ControlKey, ASnap.DbInstanceGuid, ASnap.LeaseId, ASnap.LeaseRev, ASnap.LeaseRowSha256,
-    ASnap.ScreenScopeKey, GuiGeometryOriginToStr(ASnap.GeometryOrigin),
-    ASnap.ExpectedRectEffective.X, ASnap.ExpectedRectEffective.Y, ASnap.ExpectedRectEffective.W, ASnap.ExpectedRectEffective.H,
-    ASnap.GuardSpecSha256, ASnap.ActionMode, ASnap.InputMethod, ASnap.PayloadSha256, ASnap.EnvHash,
-    NativeUInt(ASnap.FrameRootHwnd), NativeUInt(ASnap.GeometryHwnd), ASnap.MonitorDpiPct,
-    ASnap.OuterWindowRectPx.Left, ASnap.OuterWindowRectPx.Top, ASnap.OuterWindowRectPx.Right, ASnap.OuterWindowRectPx.Bottom,
-    ASnap.ClientScreenRectPx.Left, ASnap.ClientScreenRectPx.Top, ASnap.ClientScreenRectPx.Right, ASnap.ClientScreenRectPx.Bottom,
-    ASnap.VisibleFrameRectPx.Left, ASnap.VisibleFrameRectPx.Top, ASnap.VisibleFrameRectPx.Right, ASnap.VisibleFrameRectPx.Bottom]));
+  O := TJSONObject.Create;
+  try
+    O.AddPair('v', TJSONNumber.Create(2)); O.AddPair('aid', ASnap.ActionId); O.AddPair('am', ASnap.ActionMode); O.AddPair('bg', TJSONNumber.Create(ASnap.BindingGen));
+    O.AddPair('cli', Format('%d,%d,%d,%d', [ASnap.ClientScreenRectPx.Left, ASnap.ClientScreenRectPx.Top, ASnap.ClientScreenRectPx.Right, ASnap.ClientScreenRectPx.Bottom]));
+    O.AddPair('cid', ASnap.ConsumerId); O.AddPair('ck', ASnap.ControlKey); O.AddPair('dg', ASnap.DbInstanceGuid); O.AddPair('eh', ASnap.EnvHash);
+    O.AddPair('exp', Format('%d,%d,%d,%d', [ASnap.ExpectedRectEffective.X, ASnap.ExpectedRectEffective.Y, ASnap.ExpectedRectEffective.W, ASnap.ExpectedRectEffective.H]));
+    O.AddPair('fh', TJSONNumber.Create(Int64(NativeUInt(ASnap.FrameRootHwnd)))); O.AddPair('gh', TJSONNumber.Create(Int64(NativeUInt(ASnap.GeometryHwnd))));
+    O.AddPair('go', GuiGeometryOriginToStr(ASnap.GeometryOrigin)); O.AddPair('gs', ASnap.GuardSpecSha256); O.AddPair('im', ASnap.InputMethod);
+    O.AddPair('lid', ASnap.LeaseId); O.AddPair('lr', TJSONNumber.Create(ASnap.LeaseRev)); O.AddPair('ls', ASnap.LeaseRowSha256);
+    O.AddPair('md', TJSONNumber.Create(ASnap.MonitorDpiPct)); O.AddPair('out', Format('%d,%d,%d,%d', [ASnap.OuterWindowRectPx.Left, ASnap.OuterWindowRectPx.Top, ASnap.OuterWindowRectPx.Right, ASnap.OuterWindowRectPx.Bottom]));
+    O.AddPair('ps', ASnap.PayloadSha256); O.AddPair('pg', TJSONNumber.Create(ASnap.ProfileGen)); O.AddPair('pk', ASnap.ProfileKey);
+    O.AddPair('psha', LowerCase(ASnap.ProfileSha256)); O.AddPair('pns', ASnap.PublisherNs); O.AddPair('rb', ASnap.ReleaseBindingSha256);
+    O.AddPair('ss', ASnap.ScreenScopeKey); O.AddPair('sk', ASnap.SlotKey);
+    O.AddPair('vis', Format('%d,%d,%d,%d', [ASnap.VisibleFrameRectPx.Left, ASnap.VisibleFrameRectPx.Top, ASnap.VisibleFrameRectPx.Right, ASnap.VisibleFrameRectPx.Bottom]));
+    Result := ComputeJcsObjectSha256(O);
+  finally O.Free; end;
 end;
 
 function FormatEhaiScopeSlotV2(const AScopeHashV2: string): string;
@@ -458,20 +455,21 @@ begin
       if ALease.State = '' then ALease.State := 'active'; ALease.RowSha256 := ComputeLeaseRowSha256(ALease);
       if LCurRev = 0 then
         LQ.SQL.Text := 'INSERT INTO gui_calibration_leases(scope_key,db_instance_guid,lease_id,lease_rev,consumer_id,' +
-          'profile_key,profile_generation,control_key,screen_scope_key,anchor_corner,base_client_w,base_client_h,' +
+          'publisher_ns,slot_key,profile_key,profile_generation,profile_sha256,control_key,screen_scope_key,anchor_corner,base_client_w,base_client_h,' +
           'offset_dx,offset_dy,layout_tolerance_override_px,allow_size_or_dpi_relax,lease_mode,logon_luid_hex,' +
-          'expires_at_utc,state,row_sha256,updated_at_utc) VALUES(:sk,:dg,:lid,:rev,:cid,:pk,:pg,:ck,:ssk,:ac,:bw,:bh,' +
+          'expires_at_utc,state,row_sha256,updated_at_utc) VALUES(:sk,:dg,:lid,:rev,:cid,:pns,:slt,:pk,:pg,:psha,:ck,:ssk,:ac,:bw,:bh,' +
           ':dx,:dy,:tol,:rel,:lm,:luid,:exp,:st,:sha,:upd)'
       else begin
         LQ.SQL.Text := 'UPDATE gui_calibration_leases SET db_instance_guid=:dg,lease_id=:lid,lease_rev=:rev,' +
-          'consumer_id=:cid,profile_key=:pk,profile_generation=:pg,control_key=:ck,screen_scope_key=:ssk,' +
+          'consumer_id=:cid,publisher_ns=:pns,slot_key=:slt,profile_key=:pk,profile_generation=:pg,profile_sha256=:psha,control_key=:ck,screen_scope_key=:ssk,' +
           'anchor_corner=:ac,base_client_w=:bw,base_client_h=:bh,offset_dx=:dx,offset_dy=:dy,' +
           'layout_tolerance_override_px=:tol,allow_size_or_dpi_relax=:rel,lease_mode=:lm,logon_luid_hex=:luid,' +
           'expires_at_utc=:exp,state=:st,row_sha256=:sha,updated_at_utc=:upd WHERE scope_key=:sk AND db_instance_guid=:dg AND lease_id=:lid AND lease_rev=:exp_rev';
         LQ.ParamByName('exp_rev').AsLargeInt := AExpectedRev;
       end;
       LQ.ParamByName('sk').AsString := ALease.ScopeKey; LQ.ParamByName('dg').AsString := ALease.DbInstanceGuid; LQ.ParamByName('lid').AsString := ALease.LeaseId; LQ.ParamByName('rev').AsLargeInt := ALease.LeaseRev;
-      LQ.ParamByName('cid').AsString := ALease.ConsumerId; LQ.ParamByName('pk').AsString := ALease.ProfileKey; LQ.ParamByName('pg').AsLargeInt := ALease.ProfileGeneration; LQ.ParamByName('ck').AsString := ALease.ControlKey;
+      LQ.ParamByName('cid').AsString := ALease.ConsumerId; LQ.ParamByName('pns').AsString := ALease.PublisherNs; LQ.ParamByName('slt').AsString := ALease.SlotKey;
+      LQ.ParamByName('pk').AsString := ALease.ProfileKey; LQ.ParamByName('pg').AsLargeInt := ALease.ProfileGeneration; LQ.ParamByName('psha').AsString := LowerCase(ALease.ProfileSha256); LQ.ParamByName('ck').AsString := ALease.ControlKey;
       LQ.ParamByName('ssk').AsString := ALease.ScreenScopeKey; LQ.ParamByName('ac').AsInteger := Ord(ALease.AnchorCorner); LQ.ParamByName('bw').AsInteger := ALease.BaseClientW; LQ.ParamByName('bh').AsInteger := ALease.BaseClientH;
       LQ.ParamByName('dx').AsInteger := ALease.OffsetDx; LQ.ParamByName('dy').AsInteger := ALease.OffsetDy; LQ.ParamByName('tol').AsInteger := ALease.LayoutToleranceOverridePx; LQ.ParamByName('rel').AsInteger := Ord(ALease.AllowSizeOrDpiRelax);
       LQ.ParamByName('lm').AsInteger := Ord(ALease.LeaseMode); LQ.ParamByName('luid').AsString := ALease.LogonLuidHex; LQ.ParamByName('exp').AsString := UtcToStr(ALease.ExpiresAtUtc); LQ.ParamByName('st').AsString := ALease.State;
@@ -532,6 +530,9 @@ begin
   ALease.ScopeKey := LQ.FieldByName('scope_key').AsString; ALease.DbInstanceGuid := LQ.FieldByName('db_instance_guid').AsString;
   ALease.LeaseId := LQ.FieldByName('lease_id').AsString; ALease.LeaseRev := LQ.FieldByName('lease_rev').AsLargeInt;
   ALease.ConsumerId := LQ.FieldByName('consumer_id').AsString; ALease.ProfileKey := LQ.FieldByName('profile_key').AsString;
+  if LQ.FindField('publisher_ns') <> nil then ALease.PublisherNs := LQ.FieldByName('publisher_ns').AsString;
+  if LQ.FindField('slot_key') <> nil then ALease.SlotKey := LQ.FieldByName('slot_key').AsString;
+  if LQ.FindField('profile_sha256') <> nil then ALease.ProfileSha256 := LQ.FieldByName('profile_sha256').AsString;
   ALease.ProfileGeneration := LQ.FieldByName('profile_generation').AsLargeInt; ALease.ControlKey := LQ.FieldByName('control_key').AsString;
   ALease.ScreenScopeKey := LQ.FieldByName('screen_scope_key').AsString; ALease.AnchorCorner := TGuiAnchorCorner(LQ.FieldByName('anchor_corner').AsInteger);
   ALease.BaseClientW := LQ.FieldByName('base_client_w').AsInteger; ALease.BaseClientH := LQ.FieldByName('base_client_h').AsInteger;

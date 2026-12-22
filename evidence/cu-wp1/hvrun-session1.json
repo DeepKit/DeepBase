@@ -1,0 +1,28 @@
+{
+  "logs": [
+    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\intopool-5dd61948.log",
+    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\intopool-5dd61948.log.err"
+  ],
+  "snapshotRestored": true,
+  "finishedUtc": "2026-12-22T04:12:47.4319047Z",
+  "vm": "Into-R",
+  "artifactsPushed": 868,
+  "status": "ok",
+  "op": "test",
+  "exeMatchesHost": true,
+  "hostExe": "57991168 bytes | 2026-12-22 12:08:08 | sha256=C708BE54DCCDAADA",
+  "id": "req_20261222_120821_055110",
+  "profileId": "deepbase.cu.wp1.gui.gate.v1",
+  "passed": true,
+  "exitCode": 0,
+  "collectedArtifacts": {
+    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\UnitTestResults.xml.final.xml": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_120821_055110\\UnitTestResults.xml.final.xml",
+    "C:\\AsToldLab\\DeepBaseCuWp1\\Tests\\UnitTestResults.xml": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_120821_055110\\UnitTestResults.xml"
+  },
+  "stdoutTail": "*        License - http://www.apache.org/licenses/LICENSE-2.0        *\n**********************************************************************\n\nDUnitX - [DeepBaseTest[WP7F-SESSION1] sessionId=1 test=Test.DeepBase.Desktop.Wp7f.TTestDesktopWp7f.Test_Wp7f_Session1_RealCursorOcclusionBarRejectAndBench\n[WP7F-VM-BENCH] occlusion_session1_ms: N=20 P50=0.07 P95=0.15 P99=0.16\n[WP7F-VM-CLOAK] set_hr=0x0 get_hr=0x0 cloaked=1\n[WP7F-VM-SUMMARY] s=1 occ_ms_n20=0.07/0.15/0.16 cloak=0x0/0x0/1 clip_seq_ok=1 r3_03=ok r3_04=ok r4_06=ok r5_01=ok r5_04=ok r8_02=ok r8_05=ok r9_01=ok r9_02=ok r9_03=ok r9_07=ok r10_01=ok r10_02=ok r10_04=ok r10_07=ok r11_02=ok\ns.exe] - Starting Tests.\n\n..\n\nTests Found   : 1\nTests Ignored : 0\nTests Passed  : 1\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n\nailed  : 0\nTests Errored : 0\n\n...........\n\nTests Found   : 61\nTests Ignored : 0\nTests Passed  : 61\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+  "leaseId": "lease_65cc54e0367f",
+  "guestExe": "57991168 bytes | 2026-12-22 12:09:54 | sha256=C708BE54DCCDAADA",
+  "durationSec": 256.64,
+  "timedOut": false,
+  "parallel": true
+}

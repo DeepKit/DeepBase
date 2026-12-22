@@ -1,0 +1,40 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Feedback.pas(1184) Hint: H2077 Value assigned to 'TLogCollector.CollectRecentLogs' never used
+Core\DeepBase.Feedback.pas(1829) Hint: H2077 Value assigned to 'TFeedbackManager.InternalSubmit' never used
+VCL\DeepBase.VCL.ComboBoxes.pas(29) Hint: H2219 Private symbol 'OnLanguageChanged' declared but never used
+VCL\DeepBase.VCL.ComboBoxes.pas(47) Hint: H2219 Private symbol 'OnThemeChanged' declared but never used
+VCL\DeepBase.VCL.AutoUpdater.pas(89) Hint: H2164 Variable 'Info' is declared but never used in 'TAutoUpdater.CheckUpdate'
+VCL\DeepBase.VCL.LLMSettingsFrame.pas(89) Hint: H2219 Private symbol 'SaveToAdmin' declared but never used
+VCL\DeepBase.VCL.UnlockDialog.pas(343) Hint: H2077 Value assigned to 'TUnlockDialog.Execute' never used
+VCL\DeepBase.VCL.MVVMControls.pas(201) Hint: H2269 Overriding virtual method 'TCommandButton.Click' has lower visibility (protected) than base class 'TButton' (public)
+VCL\DeepBase.VCL.AboutFrame.pas(134) Hint: H2164 Variable 'LogFile' is declared but never used in 'TUniAboutFrame.Create'
+VCL\DeepBase.VCL.AboutFrame.pas(175) Hint: H2164 Variable 'LogFile' is declared but never used in 'TUniAboutFrame.OnInitTimerTimer'
+VCL\DeepBase.VCL.AboutFrame.pas(290) Hint: H2164 Variable 'LogFile' is declared but never used in 'TUniAboutFrame.InitializeImageMappings'
+Core\DeepBase.Export.pas(375) Hint: H2077 Value assigned to 'StartRow' never used
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(693) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(698) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(704) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(709) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(714) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(719) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(724) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(729) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(733) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(735) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(739) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(740) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(745) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(746) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(751) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(752) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(753) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(758) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(763) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.DeepShell.MainForm.pas(768) Hint: H2443 Inline function 'AlphaColorToColor' has not been expanded because unit 'System.UITypes' is not specified in USES list
+VCL\DeepBase.VCL.HB.Display.pas(314) Hint: H2443 Inline function 'GetHbSeedColor' has not been expanded because unit 'DeepBase.HB.Theme.Types' is not specified in USES list
+VCL\DeepBase.VCL.HB.Cards.pas(794) Hint: H2443 Inline function 'GetHbSeedColor' has not been expanded because unit 'DeepBase.HB.Theme.Types' is not specified in USES list
+VCL\DeepBase.VCL.HB.Dialogs.pas(611) Hint: H2077 Value assigned to 'THbDialog.Execute' never used
+VCL\DeepBase.VCL.HB.VirtualList.pas(148) Hint: H2219 Private symbol 'OnSearchDebounceTick' declared but never used
+VCL\DeepBase.VCL.HB.Voice.pas(704) Hint: H2077 Value assigned to 'THbVoiceDialog.Execute' never used
+76773 lines, 5.16 seconds, 3426444 bytes code, 300588 bytes data.

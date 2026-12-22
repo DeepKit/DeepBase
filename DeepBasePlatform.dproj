@@ -148,6 +148,7 @@
         <DCCReference Include="Features\DeepBase.WindowMonitor.pas"/>
         <DCCReference Include="Features\DeepBase.UIA.Types.pas"/>
         <DCCReference Include="Features\DeepBase.UIA.Engine.pas"/>
+        <DCCReference Include="Features\DeepBase.Desktop.Perception.Readback.pas"/>
         <DCCReference Include="Features\DeepBase.DataPlatform.Bootstrap.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>

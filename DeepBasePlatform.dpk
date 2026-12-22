@@ -79,6 +79,7 @@ contains
   DeepBase.Desktop.Perception.Engine in 'Features\DeepBase.Desktop.Perception.Engine.pas',
   DeepBase.Desktop.Perception.ColorMatch in 'Features\DeepBase.Desktop.Perception.ColorMatch.pas',
   DeepBase.Desktop.Perception.OcrWinRt in 'Features\DeepBase.Desktop.Perception.OcrWinRt.pas',
+  DeepBase.Desktop.Perception.Readback in 'Features\DeepBase.Desktop.Perception.Readback.pas',
   DeepBase.UIA.UnifiedActuator in 'Features\DeepBase.UIA.UnifiedActuator.pas';
 
 end.

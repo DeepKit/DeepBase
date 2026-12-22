@@ -41,11 +41,14 @@ requires
 
 contains
   DeepBase.Desktop.Actor.Types in 'Features\DeepBase.Desktop.Actor.Types.pas',
+  DeepBase.Desktop.Actor.Binding in 'Features\DeepBase.Desktop.Actor.Binding.pas',
   DeepBase.Desktop.Actor.InputWin32 in 'Features\DeepBase.Desktop.Actor.InputWin32.pas',
   DeepBase.Desktop.Actor.WebSnapshot in 'Features\DeepBase.Desktop.Actor.WebSnapshot.pas',
   DeepBase.Desktop.Actor.ProfileStore in 'Features\DeepBase.Desktop.Actor.ProfileStore.pas',
   DeepBase.Desktop.Actor.Calibration in 'Features\DeepBase.Desktop.Actor.Calibration.pas',
+  DeepBase.Desktop.Actor.DispatchLedger in 'Features\DeepBase.Desktop.Actor.DispatchLedger.pas',
   DeepBase.Desktop.Actor.Locators in 'Features\DeepBase.Desktop.Actor.Locators.pas',
+  DeepBase.Desktop.Actor.CandidateProbe in 'Features\DeepBase.Desktop.Actor.CandidateProbe.pas',
   DeepBase.Desktop.Actor.Engine in 'Features\DeepBase.Desktop.Actor.Engine.pas',
   DeepBase.Desktop.Actor.Locator.WebDom in 'Features\DeepBase.Desktop.Actor.Locator.WebDom.pas',
   DeepBase.Desktop.Screen.Click.RegionLocator in 'Features\DeepBase.Desktop.Screen.Click.RegionLocator.pas',

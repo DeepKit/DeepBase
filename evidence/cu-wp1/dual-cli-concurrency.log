@@ -1,0 +1,27 @@
+CuWp1.DualCliConcurrencyProbe
+[PASS] spawn_worker_1
+[PASS] spawn_worker_2
+[PASS] dual_process_exit_zero
+[PASS] dual_process_strict_one_winner
+[PASS] spawn_crash_worker
+[PASS] hard_crash_worker_halt_99
+[PASS] crash_before_ttl_blocked_dispatching
+[PASS] spawn_post_ttl_worker
+[PASS] crash_after_ttl_fenced_uncertain
+[PASS] stale_owner_token_fenced_out
+[PASS] payload_mismatch_blocked
+[PASS] enter_human_pending_ok
+[PASS] decision2_unattributed_halts
+[PASS] enter_human_pending_2_ok
+[PASS] decision2_unknown_halts
+[PASS] enter_human_pending_3_ok
+[PASS] decision2_verified_incomplete_receipt_halts
+[PASS] decision2_incomplete_receipt_state_halted
+[PASS] enter_human_pending_4_ok
+[PASS] decision2_verified_complete_receipt_resumes
+[PASS] estop_default_laptop_safe_selftest
+[PASS] estop_default_is_ctrl_alt_f12
+[PASS] estop_checks_high_bit_8000_only
+[PASS] estop_guard_triggers_emergency
+[PASS] tracked_modifier_releaser_only_pressed
+SUMMARY fail=0

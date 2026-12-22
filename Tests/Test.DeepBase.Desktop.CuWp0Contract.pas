@@ -291,7 +291,7 @@ begin
       Assert.IsTrue(LEngine.BuildPreviewFrame(LReq, LFrame, LRes), LRes.Message);
       Assert.AreEqual(0, LDev.ClickCount);
       Assert.AreEqual(0, LDev.HoverCount);
-      Assert.AreEqual(0, Length(LDev.TypedTexts));
+      Assert.AreEqual(0, Integer(Length(LDev.TypedTexts)));
       Assert.AreEqual(0, LDev.PasteCount);
       if TFile.Exists(LConsPath) then LConsSizeAfter := TFile.GetSize(LConsPath) else LConsSizeAfter := -1;
       Assert.AreEqual(LConsSizeBefore, LConsSizeAfter, 'BuildPreviewFrame must not mutate consumer.db');

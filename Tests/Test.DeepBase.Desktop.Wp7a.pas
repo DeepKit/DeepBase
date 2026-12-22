@@ -134,7 +134,7 @@ begin
     LManifest.AddPair('algorithm', CManifestAlgorithmRsaSha256);
     LManifest.AddPair('generation', TJSONNumber.Create(AGeneration));
     LManifest.AddPair('issued_at',
-      DateToISO8601(IncSecond(TTimeZone.Local.ToUniversalTime(Now), -5), True));
+      DateToISO8601(IncSecond(TTimeZone.Local.ToUniversalTime(Now), -30), True));
     LManifest.AddPair('expires_at',
       DateToISO8601(IncDay(TTimeZone.Local.ToUniversalTime(Now), 365), True));
     if (AManAbiMajor >= 0) and (AManAbiMinor >= 0) then

@@ -1,7 +1,8 @@
 ﻿unit DeepBase.Desktop.Actor.Types;
 { ============================================================================
   DeepBase.Desktop.Actor.Types - DA 强类型契约（枚举裁决码 / 图纸内存模型 /
-  JSON 映射 / IDesktopInputDevice）。设计真相源：WO-20261215-DA-001-甲 §3.4。
+  JSON 映射 / IDesktopInputDevice）。设计真相源：WO-20261215-DA-001-甲 §3.4
+  与 V3.1 CU-WP1（穷举枚举、7 态漂移诊断、RFC 8785 JCS slot_key）。
   零业务语义：本单元严禁出现任何具体产品/业务词。
   ============================================================================ }
 
@@ -15,22 +16,31 @@ uses
 
 type
   TGuiLocatorKind = (glkUia, glkWebDom, glkVisualMap);
-  { WO-20261216-DA-003 D5：destructive 为最高风险级（双人复核强制），追加于末尾保既有 ord 兼容。 }
+  { WO-20261216-DA-003 D5：destructive 为最高风险级，追加于末尾保既有 ord 兼容。 }
   TGuiRiskLevel = (grlRead, grlWrite, grlCommit, grlDestructive);
-  TGuiPromotionStage = (gpsLocalApproved, gpsCanary, gpsProd, gpsRevoked);
-  TGuiTrustTier = (gttLocalDev, gttProd);
+  { CU-WP1：追加 gttUserSelf / gttUnknown，严禁未知值默认落 gttProd。 }
+  TGuiPromotionStage = (gpsLocalApproved, gpsCanary, gpsProd, gpsRevoked, gpsUnknown);
+  TGuiTrustTier = (gttLocalDev, gttProd, gttUserSelf, gttUnknown);
   TGuiVisualMatch = (gvmOcrLabel, gvmEdgeZncc, gvmColorMulti);
 
-  { WO-20261216-DA-003 §2.1：web_dom 目标匹配策略（缺省 first_unique，
-    多命中必须裁决，禁止静默取首）。 }
   TGuiWebTargetMatch = (gwtmFirstUnique, gwtmFirstVisible);
-  { WO-20261216-DA-003 §2.1：web_dom 动作派发模式（缺省 screen_coord_click
-    保持 DA-001 行为；cdp_dom_dispatch 经 IWebDomExecutor 走 CDP 桥）。 }
   TGuiActionMode = (gamScreenCoordClick, gamCdpDomDispatch);
   TCommitGuardMode = (cgmHumanConfirm, cgmScopedToken, cgmDryRunStop);
   TGuiGeometryOrigin = (ggoUnknownLegacy, ggoLegacyWindowOuter, ggoClientPhysicalPx);
   TGuiDispatchState = (gdsNotDispatched, gdsDispatchUncertain, gdsDispatched, gdsPostVerifyFailedAfterDispatch);
 
+  { V3.1 不变量 #5：7 态结构化漂移诊断枚举。 }
+  TGuiDriftDiagnose = (
+    gddNone,
+    gddProcessMismatch,
+    gddDpiMismatch,
+    gddSizeMismatch,
+    gddAnchorMissing,
+    gddLayoutShifted,
+    gddGuardOrSemanticChanged
+  );
+
+  { 严格保序：0..33 不得重排（Da004.WebSnapshotNegativeTests 锁死 0..31）。 }
   TGuiGateVerdict = (
     gvOk,
     gvSignatureInvalid,
@@ -65,7 +75,10 @@ type
     gvDomElementOccluded,
     gvHumanHandoffRequired,
     gvCalibrationRejected,
-    gvUserInterrupted
+    gvUserInterrupted,
+    gvBindingMismatch,
+    gvRevocationSnapshotExpired,
+    gvEmergencyStopTriggered
   );
 
   { 单出口输入抽象：返回精确裁决码，测试注入 TFakeInputDevice 固化 ClickCount = 0 }
@@ -123,12 +136,10 @@ type
     ExpectedRectRel: TGuiRectRel;
     LayoutTolerancePx: Integer;
     GuardRois: TArray<TGuiGuardRoiSpec>;
-    // uia 定位字段
     UiaAutomationId: string;
     UiaClassName: string;
     UiaName: string;
     UiaControlType: string;
-    // web_dom 定位字段
     WebSelector: string;
     WebFramePath: TArray<string>;
     WebShadowHosts: TArray<string>;
@@ -139,6 +150,7 @@ type
   end;
 
   TGuiProfileBundle = record
+    PublisherNs: string;
     ProfileKey: string;
     AppId: string;
     AppVersionMin: string;
@@ -154,6 +166,8 @@ type
     ExpectedH: Integer;
     TrustTier: TGuiTrustTier;
     PromotionStage: TGuiPromotionStage;
+    RawTrustTier: string;
+    RawPromotionStage: string;
     CalibratorId: string;
     ApproverId: string;
     SigningKeyId: string;
@@ -166,6 +180,7 @@ type
     Controls: TArray<TGuiControlSpec>;
     Templates: TDictionary<string, TBytes>;
     function FindControl(const AKey: string; out AControl: TGuiControlSpec): Boolean;
+    function EffectivePublisherNs: string;
     function SlotKey: string;
   end;
   PGuiProfileBundle = ^TGuiProfileBundle;
@@ -207,6 +222,21 @@ type
     OcrExpectedText: string;
     HasGrant: Boolean;
     Grant: TCommitGrant;
+    { V3.1 可选结构化发布绑定（HasReleaseBinding=True 时强制精确匹配）。 }
+    HasReleaseBinding: Boolean;
+    PublisherNs: string;
+    SlotKey: string;
+    ExpectedProfileGen: Int64;
+    ExpectedProfileSha256: string;
+    BindingGen: Int64;
+    ExpectedTrustTier: TGuiTrustTier;
+    { V3.1 可选业务意图键（HasIntentKey=True 时入 cu_dispatch_ledger.db）。 }
+    HasIntentKey: Boolean;
+    IntentDomain: string;
+    IntentTenantOrAccount: string;
+    IntentEntityId: string;
+    IntentActionVerb: string;
+    IntentInstanceId: string;
   end;
 
   TGuiActionResult = record
@@ -217,6 +247,7 @@ type
     LocatedRect: TRect;
     EnvHash: string;
     DispatchState: TGuiDispatchState;
+    DriftDiagnose: TGuiDriftDiagnose;
   end;
 
   ILocatorStrategy = interface
@@ -232,9 +263,11 @@ function StrToGuiLocatorKind(const AValue: string; ADefault: TGuiLocatorKind): T
 function GuiRiskLevelToStr(ALevel: TGuiRiskLevel): string;
 function StrToGuiRiskLevel(const AValue: string; ADefault: TGuiRiskLevel): TGuiRiskLevel;
 function GuiTrustTierToStr(ATier: TGuiTrustTier): string;
-function StrToGuiTrustTier(const AValue: string; ADefault: TGuiTrustTier): TGuiTrustTier;
+function TryStrToGuiTrustTier(const AValue: string; out ATier: TGuiTrustTier): Boolean;
+function StrToGuiTrustTier(const AValue: string; ADefault: TGuiTrustTier = gttUnknown): TGuiTrustTier;
 function GuiPromotionStageToStr(AStage: TGuiPromotionStage): string;
-function StrToGuiPromotionStage(const AValue: string; ADefault: TGuiPromotionStage): TGuiPromotionStage;
+function TryStrToGuiPromotionStage(const AValue: string; out AStage: TGuiPromotionStage): Boolean;
+function StrToGuiPromotionStage(const AValue: string; ADefault: TGuiPromotionStage = gpsUnknown): TGuiPromotionStage;
 function GuiVisualMatchToStr(AMatch: TGuiVisualMatch): string;
 function StrToGuiVisualMatch(const AValue: string; ADefault: TGuiVisualMatch): TGuiVisualMatch;
 function GuiWebTargetMatchToStr(AMatch: TGuiWebTargetMatch): string;
@@ -245,10 +278,12 @@ function CommitGuardModeToStr(AMode: TCommitGuardMode): string;
 function StrToCommitGuardMode(const AValue: string; ADefault: TCommitGuardMode): TCommitGuardMode;
 function GuiGeometryOriginToStr(AOrigin: TGuiGeometryOrigin): string;
 function StrToGuiGeometryOrigin(const AValue: string; ADefault: TGuiGeometryOrigin): TGuiGeometryOrigin;
+function GuiDriftDiagnoseToStr(ADiagnose: TGuiDriftDiagnose): string;
 function GuiGateVerdictToStr(AVerdict: TGuiGateVerdict): string;
 
 function ComputeSlotKey(const AProfileKey, AAppVerBand: string;
-  ADpiScalePct, AExpectedW, AExpectedH: Integer): string;
+  ADpiScalePct, AExpectedW, AExpectedH: Integer;
+  const APublisherNs: string = 'official'): string;
 function RectRelFromJson(AObj: TJSONObject): TGuiRectRel;
 function BundleFromJsonObject(AObj: TJSONObject): TGuiProfileBundle;
 function ComputeGuardRoiHash(const ABuf: TPixelBuffer; const ARoi: TGuiRectRel;
@@ -258,7 +293,8 @@ implementation
 
 uses
   System.Math,
-  DeepBase.Crypto.Hash;
+  DeepBase.Crypto.Hash,
+  DeepBase.Crypto.JCS;
 
 function GuiLocatorKindToStr(AKind: TGuiLocatorKind): string;
 begin
@@ -300,14 +336,50 @@ end;
 
 function GuiTrustTierToStr(ATier: TGuiTrustTier): string;
 begin
-  if ATier = gttLocalDev then Result := 'local_dev' else Result := 'prod';
+  case ATier of
+    gttLocalDev: Result := 'local_dev';
+    gttProd: Result := 'prod';
+    gttUserSelf: Result := 'user_self';
+    gttUnknown: Result := '';
+  else
+    Result := '';
+  end;
+end;
+
+function TryStrToGuiTrustTier(const AValue: string; out ATier: TGuiTrustTier): Boolean;
+begin
+  if AValue = 'local_dev' then
+  begin
+    ATier := gttLocalDev;
+    Result := True;
+  end
+  else if (AValue = 'prod') or (AValue = 'official_public') then
+  begin
+    ATier := gttProd;
+    Result := True;
+  end
+  else if AValue = 'user_self' then
+  begin
+    ATier := gttUserSelf;
+    Result := True;
+  end
+  else
+  begin
+    ATier := gttUnknown;
+    Result := False;
+  end;
 end;
 
 function StrToGuiTrustTier(const AValue: string; ADefault: TGuiTrustTier): TGuiTrustTier;
 begin
-  if AValue = 'local_dev' then Result := gttLocalDev
-  else if AValue = 'prod' then Result := gttProd
-  else Result := ADefault;
+  // 穷举映射 fail-closed：未知/空字符串一律返回 gttUnknown，忽略误传的 gttProd 兜底。
+  if not TryStrToGuiTrustTier(AValue, Result) then
+  begin
+    if ADefault = gttProd then
+      Result := gttUnknown
+    else
+      Result := ADefault;
+  end;
 end;
 
 function GuiPromotionStageToStr(AStage: TGuiPromotionStage): string;
@@ -315,19 +387,52 @@ begin
   case AStage of
     gpsLocalApproved: Result := 'local_approved';
     gpsCanary: Result := 'canary';
+    gpsProd: Result := 'prod';
     gpsRevoked: Result := 'revoked';
+    gpsUnknown: Result := '';
   else
-    Result := 'prod';
+    Result := '';
+  end;
+end;
+
+function TryStrToGuiPromotionStage(const AValue: string; out AStage: TGuiPromotionStage): Boolean;
+begin
+  if AValue = 'local_approved' then
+  begin
+    AStage := gpsLocalApproved;
+    Result := True;
+  end
+  else if AValue = 'canary' then
+  begin
+    AStage := gpsCanary;
+    Result := True;
+  end
+  else if AValue = 'prod' then
+  begin
+    AStage := gpsProd;
+    Result := True;
+  end
+  else if AValue = 'revoked' then
+  begin
+    AStage := gpsRevoked;
+    Result := True;
+  end
+  else
+  begin
+    AStage := gpsUnknown;
+    Result := False;
   end;
 end;
 
 function StrToGuiPromotionStage(const AValue: string; ADefault: TGuiPromotionStage): TGuiPromotionStage;
 begin
-  if AValue = 'local_approved' then Result := gpsLocalApproved
-  else if AValue = 'canary' then Result := gpsCanary
-  else if AValue = 'revoked' then Result := gpsRevoked
-  else if AValue = 'prod' then Result := gpsProd
-  else Result := ADefault;
+  if not TryStrToGuiPromotionStage(AValue, Result) then
+  begin
+    if ADefault = gpsProd then
+      Result := gpsUnknown
+    else
+      Result := ADefault;
+  end;
 end;
 
 function GuiVisualMatchToStr(AMatch: TGuiVisualMatch): string;
@@ -413,6 +518,21 @@ begin
   else Result := ADefault;
 end;
 
+function GuiDriftDiagnoseToStr(ADiagnose: TGuiDriftDiagnose): string;
+const
+  Names: array [TGuiDriftDiagnose] of string = (
+    'gddNone',
+    'gddProcessMismatch',
+    'gddDpiMismatch',
+    'gddSizeMismatch',
+    'gddAnchorMissing',
+    'gddLayoutShifted',
+    'gddGuardOrSemanticChanged'
+  );
+begin
+  Result := Names[ADiagnose];
+end;
+
 function GuiGateVerdictToStr(AVerdict: TGuiGateVerdict): string;
 const
   Names: array [TGuiGateVerdict] of string = (
@@ -426,7 +546,8 @@ const
     'gvGuardRoiCorrupted', 'gvCircuitOpen', 'gvHumanConfirmRequired',
     'gvCommitGrantInvalid', 'gvCommitDuplicateBlocked', 'gvCommitUncertain',
     'gvDomEpochStale', 'gvDomRefNotFound', 'gvDomElementOccluded',
-    'gvHumanHandoffRequired', 'gvCalibrationRejected', 'gvUserInterrupted');
+    'gvHumanHandoffRequired', 'gvCalibrationRejected', 'gvUserInterrupted',
+    'gvBindingMismatch', 'gvRevocationSnapshotExpired', 'gvEmergencyStopTriggered');
 begin
   Result := Names[AVerdict];
 end;
@@ -442,16 +563,44 @@ begin
 end;
 
 function ComputeSlotKey(const AProfileKey, AAppVerBand: string;
-  ADpiScalePct, AExpectedW, AExpectedH: Integer): string;
+  ADpiScalePct, AExpectedW, AExpectedH: Integer;
+  const APublisherNs: string): string;
+var
+  LObj: TJSONObject;
+  LNs, LBand: string;
 begin
-  // slot_key = '{profile_key}|{app_ver_band}|{dpi_scale_pct}|{expected_w}x{expected_h}'
-  Result := AProfileKey + '|' + AAppVerBand + '|' + IntToStr(ADpiScalePct)
-    + '|' + IntToStr(AExpectedW) + 'x' + IntToStr(AExpectedH);
+  // 规范化 RFC 8785 JCS 编码，禁止 '|' 拼接产生跨字段碰撞。
+  LNs := Trim(APublisherNs);
+  if LNs = '' then
+    LNs := 'official';
+  LBand := AAppVerBand;
+  if LBand = '' then
+    LBand := '*';
+  LObj := TJSONObject.Create;
+  try
+    LObj.AddPair('app_ver_band', LBand);
+    LObj.AddPair('dpi_scale_pct', TJSONNumber.Create(ADpiScalePct));
+    LObj.AddPair('expected_h', TJSONNumber.Create(AExpectedH));
+    LObj.AddPair('expected_w', TJSONNumber.Create(AExpectedW));
+    LObj.AddPair('profile_key', AProfileKey);
+    LObj.AddPair('publisher_ns', LNs);
+    Result := TJsonCanonicalizer.Canonicalize(LObj);
+  finally
+    LObj.Free;
+  end;
+end;
+
+function TGuiProfileBundle.EffectivePublisherNs: string;
+begin
+  Result := Trim(PublisherNs);
+  if (Result = '') and (TrustTier in [gttProd, gttLocalDev]) then
+    Result := 'official';
 end;
 
 function TGuiProfileBundle.SlotKey: string;
 begin
-  Result := ComputeSlotKey(ProfileKey, AppVerBand, DpiScalePct, ExpectedW, ExpectedH);
+  Result := ComputeSlotKey(ProfileKey, AppVerBand, DpiScalePct, ExpectedW,
+    ExpectedH, EffectivePublisherNs);
 end;
 
 function TGuiProfileBundle.FindControl(const AKey: string;
@@ -632,8 +781,14 @@ begin
   Result.DpiScalePct := JsonInt(AObj, 'dpi_scale_pct', 0);
   Result.ExpectedW := JsonInt(AObj, 'expected_w', 0);
   Result.ExpectedH := JsonInt(AObj, 'expected_h', 0);
-  Result.TrustTier := StrToGuiTrustTier(JsonStr(AObj, 'trust_tier', ''), gttProd);
-  Result.PromotionStage := StrToGuiPromotionStage(JsonStr(AObj, 'promotion_stage', ''), gpsProd);
+  Result.RawTrustTier := JsonStr(AObj, 'trust_tier', '');
+  Result.RawPromotionStage := JsonStr(AObj, 'promotion_stage', '');
+  // 穷举映射 fail-closed：未知/缺失字段一律保持 gttUnknown / gpsUnknown，绝不落 prod。
+  TryStrToGuiTrustTier(Result.RawTrustTier, Result.TrustTier);
+  TryStrToGuiPromotionStage(Result.RawPromotionStage, Result.PromotionStage);
+  Result.PublisherNs := JsonStr(AObj, 'publisher_ns', '');
+  if (Trim(Result.PublisherNs) = '') and (Result.TrustTier in [gttProd, gttLocalDev]) then
+    Result.PublisherNs := 'official';
   Result.CalibratorId := JsonStr(AObj, 'calibrator_id', '');
   Result.ApproverId := JsonStr(AObj, 'approver_id', '');
   Result.SigningKeyId := JsonStr(AObj, 'signing_key_id', '');
@@ -670,7 +825,6 @@ var
   LColor: TColor32;
   LRect: TRect;
 begin
-  // 逐像素拼接 RGB 三元组（排除区跳过），SHA-256 十六进制。
   LBytes := nil;
   if not ABuf.IsValid or not ARoi.IsSet then
     Exit(THashUtils.HashToHex(LBytes));

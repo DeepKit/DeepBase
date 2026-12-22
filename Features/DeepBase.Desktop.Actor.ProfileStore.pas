@@ -13,7 +13,7 @@ uses
   System.SysUtils, System.Classes, System.Generics.Collections, System.SyncObjs,
   System.JSON, System.Zip, System.IOUtils,
   FireDAC.Comp.Client, FireDAC.Phys.SQLite,
-  DeepBase.Desktop.Actor.Types;
+  DeepBase.Desktop.Actor.Types, DeepBase.Desktop.Actor.Binding;
 
 const
   DA_RUNTIME_ABI_MAJOR = 1;
@@ -33,30 +33,65 @@ type
     FSharedPath: string;
     FConsumerPath: string;
     FTrustedKeys: TDictionary<string, string>;
+    FUserSelfKeys: TDictionary<string, TUserSelfTrustedKey>;
+    FCurrentUserSidProvider: TFunc<string>;
+    FRevocationSnapshotEnforced: Boolean;
     FLiveLock: TCriticalSection;
     FLiveLocks: TDictionary<string, string>;
     function OpenConn(const APath: string; AReadOnly: Boolean): TFDConnection;
     function NewQuery(AConn: TFDConnection): TFDQuery;
+    function CurrentUserSid: string;
     function IsKeyRevokedInternal(const AKeyId: string): Boolean;
     function GetWatermarkInternal(const ASlotKey: string): Int64;
     function GetClockGuardInternal: TDateTime;
+    function LoadVerifiedProfileCore(const AProfileKey: string;
+      const ABinding: TReleaseBinding; AUseBinding: Boolean; ANowUtc: TDateTime;
+      out ABundle: TGuiProfileBundle; out AVerdict: TGuiGateVerdict;
+      out AMessage: string; AReadOnlyConsumer: Boolean): TGuiGateVerdict;
+    function VerifyUserSelfManifest(const AManifestJson: string;
+      AManifest: TJSONObject; const APublisherNs: string;
+      AGeneration: Int64; ANowUtc: TDateTime;
+      out AIssuedAtUtc: TDateTime; out AErr: string): Boolean;
   public
     constructor Create(const ASharedDbPath, AConsumerDbPath: string);
     destructor Destroy; override;
     procedure AddTrustedKey(const AKeyId, APem: string);
+    procedure AddUserSelfTrustedKey(const AKey: TUserSelfTrustedKey);
+    procedure SetCurrentUserSidProvider(const AProvider: TFunc<string>);
     procedure EnsureSchemas;
     function LoadVerifiedProfile(const AProfileKey: string; ANowUtc: TDateTime;
       out ABundle: TGuiProfileBundle; out AVerdict: TGuiGateVerdict;
       out AMessage: string; AReadOnlyConsumer: Boolean = False): TGuiGateVerdict;
+    function LoadVerifiedProfileByBinding(const ABinding: TReleaseBinding;
+      ANowUtc: TDateTime; out ABundle: TGuiProfileBundle;
+      out AVerdict: TGuiGateVerdict; out AMessage: string;
+      AReadOnlyConsumer: Boolean = False): TGuiGateVerdict;
     function VerifyProfileReadOnly(const AProfileKey: string; ANowUtc: TDateTime;
       out ABundle: TGuiProfileBundle; out AMessage: string): TGuiGateVerdict;
+    function VerifyProfileByBindingReadOnly(const ABinding: TReleaseBinding;
+      ANowUtc: TDateTime; out ABundle: TGuiProfileBundle;
+      out AMessage: string): TGuiGateVerdict;
     function InstallPack(const APackBytes: TBytes; out AMessage: string): TGuiGateVerdict;
     procedure DeleteProfileGeneration(const AProfileKey: string; AGeneration: Int64);
-    { D5：清理过期缓存——被新代次取代的 gui_profiles_cache 行 + 超 TTL 的行，返回删除行数。 }
     function CleanupStaleArtifacts(ATtlDays: Integer = 30): Integer;
     procedure RevokeKey(const AKeyId, AReason: string; ANowUtc: TDateTime);
     procedure RevokeProfile(const AProfileKey: string; AUpToGeneration: Int64;
       const AReason: string; ANowUtc: TDateTime);
+    procedure RevokeProfileSlot(const APublisherNs, ASlotKey, AProfileKey: string;
+      AUpToGeneration: Int64; const AReason: string; ANowUtc: TDateTime);
+    procedure RecordRevocationSnapshotSync(ASnapshotGen: Int64;
+      const APayloadBytes: TBytes; ASyncedAtUtc: TDateTime);
+    function EvaluateActiveRevocationWindow(ATrustTier: TGuiTrustTier;
+      ANowUtc: TDateTime; out AMode: TRevocationSnapshotMode;
+      out AReason: string): TGuiGateVerdict;
+    function LoadUserSelfPolicy(const ABindingScopeKey: string;
+      out APolicy: TUserSelfPolicyRecord; out AErr: string): Boolean;
+    function SaveUserSelfPolicy(var APolicy: TUserSelfPolicyRecord;
+      const ACurrentSid: string; AFromInteractiveLocalDialog: Boolean;
+      out AErr: string): Boolean;
+    function RevokeUserSelfAutonomousPolicy(const ABindingScopeKey, AReason: string;
+      ANowUtc: TDateTime; out AErr: string): Boolean;
+    function AsSelfPolicyStore: IGuiSelfPolicyStore;
     function TryBeginCommit(const AActionId, AProfileKey, AControlKey: string;
       AGeneration: Int64; const AEnvHash: string; ANowUtc: TDateTime): Boolean;
     function MarkCommitConfirmed(const AActionId: string; ANowUtc: TDateTime): Boolean;
@@ -66,24 +101,26 @@ type
       const AOperatorId, ANote: string; ANowUtc: TDateTime): Boolean;
     function GetCommitState(const AActionId: string): string;
     procedure RecordAudit(const AActionId, AProfileKey, AControlKey,
-      AGateResult, AEnvHash: string; ANowUtc: TDateTime);
-    { 熔断分级（设计 §2 电路矩阵）：ATripThreshold=0 不熔断；=1 单次即熔断
-      （gvPostMismatch/gvGuardRoiCorrupted）；=2 连续 2 次熔断
-      （gvAnchorMismatch/gvAnchorAmbiguous/gvLayoutDrifted，成功经
-      ClearConsecutiveFailures 清零）。非熔断码（gvWindowOccluded 等）传 0。 }
+      AGateResult, AEnvHash: string; ANowUtc: TDateTime;
+      const APublisherNs: string = ''; const ASlotKey: string = '';
+      AGeneration: Int64 = 0; const AProfileSha256: string = '';
+      ABindingGen: Int64 = 0; const ARiskLevel: string = 'read');
     procedure RecordGateFailure(const AProfileKey, AControlKey: string;
       AGeneration: Int64; ACircuitable: Boolean; ATripThreshold: Integer;
-      ANowUtc: TDateTime);
+      ANowUtc: TDateTime; const ASlotKey: string = '');
     procedure ClearConsecutiveFailures(const AProfileKey, AControlKey: string;
-      AGeneration: Int64);
+      AGeneration: Int64; const ASlotKey: string = '');
     function IsCircuitOpen(const AProfileKey: string; AGeneration: Int64;
-      const AControlKey: string; ANowUtc: TDateTime): Boolean;
+      const AControlKey: string; ANowUtc: TDateTime;
+      const ASlotKey: string = ''): Boolean;
     procedure ResetCircuit(const AProfileKey: string; AGeneration: Int64;
-      const AControlKey: string);
+      const AControlKey: string; const ASlotKey: string = '');
     class function ValidatePackEntryName(const AName: string): Boolean;
     class function UnpackPack(const APackBytes: TBytes;
       out AFiles: TArray<TGuiPackFile>; out AMessage: string): Boolean;
     property ConsumerDbPath: string read FConsumerPath;
+    property RevocationSnapshotEnforced: Boolean
+      read FRevocationSnapshotEnforced write FRevocationSnapshotEnforced;
   end;
 
 implementation
@@ -95,12 +132,28 @@ uses
   FireDAC.Stan.Def, FireDAC.Stan.Error, FireDAC.Stan.ExprFuncs,
   FireDAC.Stan.Param, FireDAC.DatS,
   FireDAC.Phys.SQLiteDef,
-  DeepBase.Manifest.Verifier, DeepBase.Gate.Verdict, DeepBase.Crypto.Hash;
+  DeepBase.Manifest.Verifier, DeepBase.Gate.Verdict, DeepBase.Crypto.Hash,
+  DeepBase.Crypto.JCS, DeepBase.Crypto.RSA, DeepBase.Crypto.Ed25519;
+
+type
+  TGuiSelfPolicyStoreAdapter = class(TInterfacedObject, IGuiSelfPolicyStore)
+  private
+    FStore: TGuiProfileStore;
+  public
+    constructor Create(AStore: TGuiProfileStore);
+    function LoadUserSelfPolicy(const ABindingScopeKey: string;
+      out APolicy: TUserSelfPolicyRecord; out AErr: string): Boolean;
+    function SaveUserSelfPolicy(var APolicy: TUserSelfPolicyRecord;
+      const ACurrentSid: string; AFromInteractiveLocalDialog: Boolean;
+      out AErr: string): Boolean;
+    function RevokeUserSelfAutonomousPolicy(const ABindingScopeKey, AReason: string;
+      ANowUtc: TDateTime; out AErr: string): Boolean;
+  end;
 
 const
-  { WO-20261216-DA-003 D1：shared 库按 §3.1 gui_profiles_cache 实表结构（与 DeepUiMap.Packager 直写零适配）。 }
   SQL_SHARED_SCHEMA =
     'CREATE TABLE IF NOT EXISTS gui_profiles_cache (' +
+    'publisher_ns TEXT NOT NULL DEFAULT ''official'',' +
     'slot_key TEXT NOT NULL, profile_key TEXT NOT NULL, app_id TEXT NOT NULL,' +
     'app_version_min TEXT NOT NULL, app_version_max TEXT NOT NULL,' +
     'os_major INTEGER NOT NULL DEFAULT 10, version TEXT NOT NULL,' +
@@ -109,16 +162,20 @@ const
     'process_exe_name TEXT NOT NULL, window_class TEXT NOT NULL,' +
     'dpi_scale_pct INTEGER NOT NULL CHECK (dpi_scale_pct >= 0),' +
     'expected_w INTEGER NOT NULL CHECK (expected_w >= 0), expected_h INTEGER NOT NULL CHECK (expected_h >= 0),' +
-    'trust_tier TEXT NOT NULL CHECK (trust_tier IN (''local_dev'',''prod'')),' +
+    'trust_tier TEXT NOT NULL CHECK (trust_tier IN (''local_dev'',''prod'',''user_self'')),' +
     'promotion_stage TEXT NOT NULL CHECK (promotion_stage IN (''local_approved'',''canary'',''prod'',''revoked'')),' +
     'calibrator_id TEXT NOT NULL, approver_id TEXT NOT NULL, signing_key_id TEXT NOT NULL,' +
+    'profile_sha256 TEXT NOT NULL DEFAULT '''',' +
     'manifest_bytes BLOB NOT NULL, profile_bytes BLOB NOT NULL, templates_blob BLOB,' +
-    'installed_at_utc TEXT NOT NULL, PRIMARY KEY (slot_key, generation),' +
-    'CHECK ((trust_tier = ''local_dev'' AND promotion_stage = ''local_approved'') OR (trust_tier = ''prod'' AND promotion_stage IN (''canary'',''prod'',''revoked'') AND approver_id <> calibrator_id)))' +
-    ';CREATE INDEX IF NOT EXISTS idx_gui_profiles_lookup ON gui_profiles_cache (profile_key, os_major, dpi_scale_pct, generation DESC)' +
+    'installed_at_utc TEXT NOT NULL, PRIMARY KEY (publisher_ns, slot_key, generation),' +
+    'CHECK ((trust_tier = ''local_dev'' AND promotion_stage = ''local_approved'') OR ' +
+    '(trust_tier = ''user_self'' AND promotion_stage IN (''local_approved'',''revoked'') AND publisher_ns <> ''official'') OR ' +
+    '(trust_tier = ''prod'' AND promotion_stage IN (''canary'',''prod'',''revoked'') AND approver_id <> calibrator_id)))' +
+    ';CREATE INDEX IF NOT EXISTS idx_gui_profiles_lookup ON gui_profiles_cache (publisher_ns, slot_key, generation DESC)' +
+    ';CREATE INDEX IF NOT EXISTS idx_gui_profiles_pk ON gui_profiles_cache (profile_key, generation DESC)' +
     ';CREATE TABLE IF NOT EXISTS gui_revocation_snapshots (' +
     'snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_gen INTEGER NOT NULL UNIQUE,' +
-    'signed_payload_bytes BLOB NOT NULL, installed_at_utc TEXT NOT NULL)';
+    'signed_payload_bytes BLOB NOT NULL, installed_at_utc TEXT NOT NULL, synced_at_utc TEXT NOT NULL DEFAULT '''')';
   SQL_CONSUMER_SCHEMA =
     'CREATE TABLE IF NOT EXISTS gui_consumer_watermarks (' +
     'slot_key TEXT PRIMARY KEY, max_accepted_gen INTEGER NOT NULL CHECK (max_accepted_gen > 0), updated_at_utc TEXT NOT NULL);' +
@@ -128,9 +185,15 @@ const
     'signing_key_id TEXT PRIMARY KEY, reason TEXT NOT NULL, revoked_at_utc TEXT NOT NULL);' +
     'CREATE TABLE IF NOT EXISTS gui_consumer_revoked_profiles (' +
     'profile_key TEXT PRIMARY KEY, revoke_up_to_gen INTEGER NOT NULL CHECK (revoke_up_to_gen > 0), reason TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
+    'CREATE TABLE IF NOT EXISTS gui_consumer_revoked_slots (' +
+    'publisher_ns TEXT NOT NULL, slot_key TEXT NOT NULL, profile_key TEXT NOT NULL,' +
+    'revoke_up_to_gen INTEGER NOT NULL CHECK (revoke_up_to_gen > 0), reason TEXT NOT NULL, updated_at_utc TEXT NOT NULL,' +
+    'PRIMARY KEY (publisher_ns, slot_key, profile_key));' +
     'CREATE TABLE IF NOT EXISTS gui_actor_audit_log (' +
-    'audit_id TEXT PRIMARY KEY, action_id TEXT NOT NULL, profile_key TEXT NOT NULL,' +
-    'generation INTEGER NOT NULL, control_key TEXT NOT NULL,' +
+    'audit_id TEXT PRIMARY KEY, action_id TEXT NOT NULL, publisher_ns TEXT NOT NULL DEFAULT '''',' +
+    'slot_key TEXT NOT NULL DEFAULT '''', profile_key TEXT NOT NULL,' +
+    'generation INTEGER NOT NULL, profile_sha256 TEXT NOT NULL DEFAULT '''',' +
+    'binding_gen INTEGER NOT NULL DEFAULT 0, control_key TEXT NOT NULL,' +
     'risk_level TEXT NOT NULL CHECK (risk_level IN (''read'',''write'',''commit'',''destructive'')),' +
     'verdict TEXT NOT NULL, drift_dx INTEGER NOT NULL DEFAULT 0, drift_dy INTEGER NOT NULL DEFAULT 0,' +
     'elapsed_ms INTEGER NOT NULL DEFAULT 0, evidence_blob_enc BLOB, created_at_utc TEXT NOT NULL);' +
@@ -140,17 +203,27 @@ const
     'commit_state TEXT NOT NULL CHECK (commit_state IN (''in_flight'',''confirmed'',''uncertain'',''aborted'')),' +
     'operator_note TEXT NOT NULL DEFAULT '''', created_at_utc TEXT NOT NULL, updated_at_utc TEXT NOT NULL);' +
     'CREATE TABLE IF NOT EXISTS gui_actor_circuits (' +
-    'profile_key TEXT NOT NULL, generation INTEGER NOT NULL,' +
+    'profile_key TEXT NOT NULL, slot_key TEXT NOT NULL DEFAULT '''', generation INTEGER NOT NULL,' +
     'consecutive_failures INTEGER NOT NULL DEFAULT 0, is_open INTEGER NOT NULL DEFAULT 0 CHECK (is_open IN (0, 1)),' +
     'trip_reason TEXT NOT NULL DEFAULT '''', tripped_at_utc TEXT,' +
     'reset_by TEXT NOT NULL DEFAULT '''', reset_at_utc TEXT,' +
-    'PRIMARY KEY(profile_key, generation));' +
+    'PRIMARY KEY(profile_key, slot_key, generation));' +
     'CREATE TABLE IF NOT EXISTS gate_failures (' +
-    'profile_key TEXT, control_key TEXT, generation INTEGER, circuitable INTEGER, failed_at TEXT);' +
+    'profile_key TEXT, slot_key TEXT NOT NULL DEFAULT '''', control_key TEXT, generation INTEGER, circuitable INTEGER, failed_at TEXT);' +
     'CREATE TABLE IF NOT EXISTS gui_calibration_revocations (' +
     'db_instance_guid TEXT NOT NULL, lease_id TEXT NOT NULL, scope_key TEXT NOT NULL,' +
     'revoked_up_to_rev INTEGER NOT NULL, reason TEXT NOT NULL, created_at_utc TEXT NOT NULL,' +
-    'PRIMARY KEY (db_instance_guid, lease_id, revoked_up_to_rev))';
+    'PRIMARY KEY (db_instance_guid, lease_id, revoked_up_to_rev));' +
+    'CREATE TABLE IF NOT EXISTS gui_self_policy (' +
+    'binding_scope_key TEXT PRIMARY KEY,' +
+    'policy TEXT NOT NULL CHECK (policy IN (''confirm_commit'',''full_autonomous_self_risk'')),' +
+    'allow_autonomous_commit_self_risk INTEGER NOT NULL DEFAULT 0 CHECK (allow_autonomous_commit_self_risk IN (0,1)),' +
+    'allow_autonomous_destructive_self_risk INTEGER NOT NULL DEFAULT 0 CHECK (allow_autonomous_destructive_self_risk IN (0,1)),' +
+    'logon_user_sid TEXT NOT NULL DEFAULT '''',' +
+    'consent_timestamp_utc TEXT NOT NULL DEFAULT '''',' +
+    'consent_statement TEXT NOT NULL DEFAULT '''',' +
+    'imported_from_remote INTEGER NOT NULL DEFAULT 0 CHECK (imported_from_remote IN (0,1)),' +
+    'row_sha256 TEXT NOT NULL, updated_at_utc TEXT NOT NULL)';
 
 function InvariantSettings: TFormatSettings;
 begin
@@ -215,6 +288,16 @@ begin
     Result := TJSONNumber(LValue).AsInt64;
 end;
 
+{ TGuiSelfPolicyStoreAdapter }
+constructor TGuiSelfPolicyStoreAdapter.Create(AStore: TGuiProfileStore);
+begin inherited Create; FStore := AStore; end;
+function TGuiSelfPolicyStoreAdapter.LoadUserSelfPolicy(const ABindingScopeKey: string; out APolicy: TUserSelfPolicyRecord; out AErr: string): Boolean;
+begin Result := (FStore <> nil) and FStore.LoadUserSelfPolicy(ABindingScopeKey, APolicy, AErr); end;
+function TGuiSelfPolicyStoreAdapter.SaveUserSelfPolicy(var APolicy: TUserSelfPolicyRecord; const ACurrentSid: string; AFromInteractiveLocalDialog: Boolean; out AErr: string): Boolean;
+begin Result := (FStore <> nil) and FStore.SaveUserSelfPolicy(APolicy, ACurrentSid, AFromInteractiveLocalDialog, AErr); end;
+function TGuiSelfPolicyStoreAdapter.RevokeUserSelfAutonomousPolicy(const ABindingScopeKey, AReason: string; ANowUtc: TDateTime; out AErr: string): Boolean;
+begin Result := (FStore <> nil) and FStore.RevokeUserSelfAutonomousPolicy(ABindingScopeKey, AReason, ANowUtc, AErr); end;
+
 { TGuiProfileStore }
 
 constructor TGuiProfileStore.Create(const ASharedDbPath, AConsumerDbPath: string);
@@ -223,14 +306,19 @@ begin
   FSharedPath := ASharedDbPath;
   FConsumerPath := AConsumerDbPath;
   FTrustedKeys := TDictionary<string, string>.Create;
+  FUserSelfKeys := TDictionary<string, TUserSelfTrustedKey>.Create;
+  FCurrentUserSidProvider := nil;
+  FRevocationSnapshotEnforced := False;
   FLiveLock := TCriticalSection.Create;
   FLiveLocks := TDictionary<string, string>.Create;
 end;
 
 destructor TGuiProfileStore.Destroy;
 begin
+  FCurrentUserSidProvider := nil;
   FLiveLocks.Free;
   FLiveLock.Free;
+  FUserSelfKeys.Free;
   FTrustedKeys.Free;
   inherited;
 end;
@@ -238,6 +326,30 @@ end;
 procedure TGuiProfileStore.AddTrustedKey(const AKeyId, APem: string);
 begin
   FTrustedKeys.AddOrSetValue(AKeyId, APem);
+end;
+
+procedure TGuiProfileStore.AddUserSelfTrustedKey(const AKey: TUserSelfTrustedKey);
+begin
+  if Trim(AKey.KeyId) <> '' then
+    FUserSelfKeys.AddOrSetValue(AKey.KeyId, AKey);
+end;
+
+procedure TGuiProfileStore.SetCurrentUserSidProvider(const AProvider: TFunc<string>);
+begin
+  FCurrentUserSidProvider := AProvider;
+end;
+
+function TGuiProfileStore.CurrentUserSid: string;
+begin
+  if Assigned(FCurrentUserSidProvider) then
+    Result := FCurrentUserSidProvider()
+  else
+    Result := GetCurrentLogonUserSidString;
+end;
+
+function TGuiProfileStore.AsSelfPolicyStore: IGuiSelfPolicyStore;
+begin
+  Result := TGuiSelfPolicyStoreAdapter.Create(Self);
 end;
 
 function TGuiProfileStore.OpenConn(const APath: string; AReadOnly: Boolean): TFDConnection;
@@ -477,48 +589,13 @@ begin
     finally
       LManifest.Free;
     end;
-    if (LBundle.CalibratorId <> '') and (LBundle.CalibratorId = LBundle.ApproverId) then
-    begin
-      Result := gvTrustTierRejected;
-      AMessage := 'calibrator_id equals approver_id';
+    Result := ValidateTrustAndStageCombination(
+      LBundle.TrustTier, LBundle.PromotionStage,
+      LBundle.CalibratorId, LBundle.ApproverId,
+      LBundle.EffectivePublisherNs,
+      {$IFDEF ALLOW_LOCAL_DEV_KEY}True{$ELSE}False{$ENDIF}, AMessage);
+    if Result <> gvOk then
       Exit;
-    end;
-    if (LBundle.TrustTier = gttProd) and (Trim(LBundle.ApproverId) = '') then
-    begin
-      Result := gvTrustTierRejected;
-      AMessage := 'prod profile approver_id empty';
-      Exit;
-    end;
-    if (LBundle.TrustTier = gttProd) and (Trim(LBundle.CalibratorId) = '') then
-    begin
-      Result := gvTrustTierRejected;
-      AMessage := 'prod profile calibrator_id empty';
-      Exit;
-    end;
-    { D1：信任层/阶段组合与 shared 库 CHECK 同源，安装前先行拒绝
-      （避免 CHECK 失败被误报为代次不可变）。 }
-    if (LBundle.TrustTier = gttLocalDev) and
-       (LBundle.PromotionStage <> gpsLocalApproved) then
-    begin
-      Result := gvTrustTierRejected;
-      AMessage := 'local_dev profile requires promotion_stage=local_approved';
-      Exit;
-    end;
-    if (LBundle.TrustTier = gttProd) and
-       not (LBundle.PromotionStage in [gpsCanary, gpsProd, gpsRevoked]) then
-    begin
-      Result := gvTrustTierRejected;
-      AMessage := 'prod profile promotion_stage invalid';
-      Exit;
-    end;
-    {$IFNDEF ALLOW_LOCAL_DEV_KEY}
-    if LBundle.TrustTier = gttLocalDev then
-    begin
-      Result := gvTrustTierRejected;
-      AMessage := 'local_dev profile refused in production build';
-      Exit;
-    end;
-    {$ENDIF}
     { D1：templates_blob 存原始 .dbguipack ZIP 字节（LoadVerifiedProfile 以 TZipFile 解包），不再转 Base64 JSON。 }
     LInstalledAt := UtcToText(TTimeZone.Local.ToUniversalTime(Now));
     LConn := OpenConn(FSharedPath, False);
@@ -526,18 +603,20 @@ begin
       LQuery := NewQuery(LConn);
       try
         LQuery.SQL.Text :=
-          'INSERT INTO gui_profiles_cache (slot_key, profile_key, app_id,' +
+          'INSERT INTO gui_profiles_cache (publisher_ns, slot_key, profile_key, app_id,' +
           'app_version_min, app_version_max, os_major, version, generation,' +
           'locator_strategy, process_exe_name, window_class, dpi_scale_pct,' +
           'expected_w, expected_h, trust_tier, promotion_stage, calibrator_id,' +
-          'approver_id, signing_key_id, manifest_bytes, profile_bytes,' +
+          'approver_id, signing_key_id, profile_sha256, manifest_bytes, profile_bytes,' +
           'templates_blob, installed_at_utc) VALUES ' +
-          '(:slot,:pk,:appid,:avmin,:avmax,:os,:ver,:gen,:loc,:exe,:wcls,:dpi,' +
-          ':ew,:eh,:tier,:stage,:cal,:appr,:key,:manifest,:bytes,:templates,:installed)';
+          '(:pns,:slot,:pk,:appid,:avmin,:avmax,:os,:ver,:gen,:loc,:exe,:wcls,:dpi,' +
+          ':ew,:eh,:tier,:stage,:cal,:appr,:key,:psha,:manifest,:bytes,:templates,:installed)';
+        LQuery.ParamByName('pns').AsString := LBundle.EffectivePublisherNs;
         LQuery.ParamByName('pk').AsString := LBundle.ProfileKey;
         LQuery.ParamByName('slot').AsString := LBundle.SlotKey;
         LQuery.ParamByName('gen').AsLargeInt := LBundle.Generation;
         LJsonBytes := TEncoding.UTF8.GetBytes(LProfileJson);
+        LQuery.ParamByName('psha').AsString := LowerCase(THashUtils.HashToHex(LJsonBytes));
         LBlobStream := TMemoryStream.Create;
         LBlobStream.WriteBuffer(LJsonBytes, Length(LJsonBytes));
         LBlobStream.Position := 0;
@@ -610,11 +689,12 @@ begin
   try
     LQuery := NewQuery(LConn);
     try
-      { 被同 profile_key 更高代次取代的行（LoadVerifiedProfile 只取最新代，旧行仅占盘）。 }
+      { 按 (publisher_ns, slot_key) 规范化结构身份清理旧代次，严禁仅按 profile_key 误删异槽位。 }
       LQuery.SQL.Text :=
         'DELETE FROM gui_profiles_cache WHERE generation < ' +
         '(SELECT MAX(c2.generation) FROM gui_profiles_cache c2 ' +
-        'WHERE c2.profile_key = gui_profiles_cache.profile_key)';
+        'WHERE c2.publisher_ns = gui_profiles_cache.publisher_ns ' +
+        'AND c2.slot_key = gui_profiles_cache.slot_key)';
       LQuery.ExecSQL;
       if LQuery.RowsAffected > 0 then
         Inc(Result, LQuery.RowsAffected);
@@ -724,10 +804,59 @@ begin
   end;
 end;
 
-function TGuiProfileStore.LoadVerifiedProfile(const AProfileKey: string;
-  ANowUtc: TDateTime; out ABundle: TGuiProfileBundle;
-  out AVerdict: TGuiGateVerdict; out AMessage: string;
-  AReadOnlyConsumer: Boolean): TGuiGateVerdict;
+function TGuiProfileStore.VerifyUserSelfManifest(const AManifestJson: string;
+  AManifest: TJSONObject; const APublisherNs: string; AGeneration: Int64;
+  ANowUtc: TDateTime; out AIssuedAtUtc: TDateTime; out AErr: string): Boolean;
+var
+  LKeyId, LAlg, LSigB64, LCanon, LCurSid: string;
+  LKey: TUserSelfTrustedKey;
+  LSigningObj: TJSONObject;
+  LPair: TJSONPair;
+  LRsa: TRSAVerifier;
+begin
+  Result := False; AIssuedAtUtc := 0; AErr := '';
+  if FUserSelfKeys.Count = 0 then begin AErr := 'no user_self trusted keys configured'; Exit; end;
+  LKeyId := PeekStr(AManifest, 'signing_key_id');
+  if not FUserSelfKeys.TryGetValue(LKeyId, LKey) then begin AErr := 'user_self signing_key_id not in user_self keyset (isolated from official root)'; Exit; end;
+  LCurSid := CurrentUserSid;
+  if (Trim(LKey.OwnerSid) <> '') and (not SameText(Trim(LKey.OwnerSid), Trim(LCurSid))) then begin AErr := 'user_self key owner SID mismatch'; Exit; end;
+  if (Trim(LKey.PublisherNs) <> '') and (not SameText(Trim(LKey.PublisherNs), Trim(APublisherNs))) then begin AErr := 'user_self key publisher_ns mismatch'; Exit; end;
+  LAlg := LowerCase(PeekStr(AManifest, 'algorithm')); LSigB64 := PeekStr(AManifest, 'signature');
+  if LSigB64 = '' then begin AErr := 'user_self manifest missing signature'; Exit; end;
+  if PeekStr(AManifest, 'issued_at') <> '' then
+  begin
+    AIssuedAtUtc := TextToUtc(PeekStr(AManifest, 'issued_at'), 0);
+    if (AIssuedAtUtc > 0) and (AIssuedAtUtc > ANowUtc) then begin AErr := 'user_self manifest issued_at in future'; Exit; end;
+  end;
+  LSigningObj := TJSONObject.Create;
+  try
+    for LPair in AManifest do
+      if not SameText(LPair.JsonString.Value, 'signature') then LSigningObj.AddPair(LPair.Clone as TJSONPair);
+    LCanon := TJsonCanonicalizer.Canonicalize(LSigningObj);
+  finally LSigningObj.Free; end;
+  if (LAlg = 'rsa-sha256') or (LAlg = 'user-self-rsa-sha256') then
+  begin
+    LRsa := TRSAVerifier.Create;
+    try
+      if not LRsa.LoadPublicKeyPEM(LKey.PublicKeyData) then begin AErr := 'user_self rsa key load failed: ' + LRsa.LastError; Exit; end;
+      if not LRsa.VerifySignature(LCanon, LSigB64) then begin AErr := 'user_self rsa signature invalid: ' + LRsa.LastError; Exit; end;
+      Exit(True);
+    finally LRsa.Free; end;
+  end
+  else if LAlg = 'user-self-ed25519' then
+  begin
+    // 域分离前缀确保与 DeepKit 授权 Ed25519 根绝不可跨用途重放。
+    if not TEd25519Verifier.VerifyEncoded(TEncoding.UTF8.GetBytes(C_USER_SELF_ED25519_DOMAIN_PREFIX + LCanon), LSigB64, LKey.PublicKeyData) then
+    begin AErr := 'user_self ed25519 signature invalid'; Exit; end;
+    Exit(True);
+  end;
+  AErr := 'unsupported user_self signature algorithm: ' + LAlg;
+end;
+
+function TGuiProfileStore.LoadVerifiedProfileCore(const AProfileKey: string;
+  const ABinding: TReleaseBinding; AUseBinding: Boolean; ANowUtc: TDateTime;
+  out ABundle: TGuiProfileBundle; out AVerdict: TGuiGateVerdict;
+  out AMessage: string; AReadOnlyConsumer: Boolean): TGuiGateVerdict;
 
   function Reject(const AV: TGuiGateVerdict; const AMsg: string): TGuiGateVerdict;
   begin
@@ -758,19 +887,25 @@ var
   LVerifier: TManifestVerifier;
   LPair: TPair<string, string>;
   LGeneration: Int64;
-  LSigningKeyId, LSlotKey, LBand: string;
+  LSigningKeyId, LSlotKey, LBand, LPublisherNs, LProfileShaActual: string;
+  LRawTier, LRawStage, LSqlProfileSha: string;
+  LTier: TGuiTrustTier;
+  LStage: TGuiPromotionStage;
   LHasProfileFile: Boolean;
   LTemplates: TDictionary<string, TBytes>;
-  LExpectedHash, LActualHash, LPath: string;
-  LClockGuard: TDateTime;
+  LExpectedHash, LActualHash, LPath, LBindErr: string;
+  LClockGuard, LIssuedAtUtc: TDateTime;
   LManAbiMajor, LManAbiMinor: Int64;
   LBPair: TPair<string, TBytes>;
   LConn2: TFDConnection;
   LQuery2: TFDQuery;
+  LSlotCount: Integer;
 begin
   AVerdict := gvSignatureInvalid;
   AMessage := '';
   FillChar(ABundle, SizeOf(ABundle), 0);
+  if AUseBinding and (not ABinding.IsValid) then
+    Exit(Reject(gvBindingMismatch, 'invalid release binding'));
   LConn := OpenConn(FSharedPath, True);
   if LConn = nil then
     Exit(Reject(gvNoMatchingProfile, 'shared db missing'));
@@ -779,19 +914,46 @@ begin
   try
     LQuery := NewQuery(LConn);
     try
-      { D1：按 §3.1 gui_profiles_cache 列读取；切片字段完整性由已验签 profile.json 承载。 }
-      LQuery.SQL.Text :=
-        'SELECT profile_key, slot_key, generation, profile_bytes, manifest_bytes,' +
-        'templates_blob, locator_strategy, trust_tier, signing_key_id, installed_at_utc,' +
-        'app_id, app_version_min, app_version_max, os_major, version,' +
-        'dpi_scale_pct, expected_w, expected_h, window_class, process_exe_name,' +
-        'promotion_stage, calibrator_id, approver_id' +
-        ' FROM gui_profiles_cache WHERE profile_key=:pk' +
-        ' ORDER BY generation DESC LIMIT 1';
-      LQuery.ParamByName('pk').AsString := AProfileKey;
-      LQuery.Open;
-      if LQuery.Eof then
-        Exit(Reject(gvNoMatchingProfile, 'no profile row for key'));
+      if AUseBinding then
+      begin
+        LQuery.SQL.Text :=
+          'SELECT publisher_ns, profile_key, slot_key, generation, profile_sha256, profile_bytes, manifest_bytes,' +
+          'templates_blob, locator_strategy, trust_tier, signing_key_id, installed_at_utc,' +
+          'app_id, app_version_min, app_version_max, os_major, version,' +
+          'dpi_scale_pct, expected_w, expected_h, window_class, process_exe_name,' +
+          'promotion_stage, calibrator_id, approver_id' +
+          ' FROM gui_profiles_cache WHERE publisher_ns=:pns AND slot_key=:sk AND profile_key=:pk AND generation=:gen';
+        LQuery.ParamByName('pns').AsString := ABinding.PublisherNs;
+        LQuery.ParamByName('sk').AsString := ABinding.SlotKey;
+        LQuery.ParamByName('pk').AsString := ABinding.ProfileKey;
+        LQuery.ParamByName('gen').AsLargeInt := ABinding.ProfileGen;
+        LQuery.Open;
+        if LQuery.Eof then
+          Exit(Reject(gvBindingMismatch, 'no profile row matches release binding'));
+      end
+      else
+      begin
+        LQuery.SQL.Text :=
+          'SELECT COUNT(*) FROM (SELECT DISTINCT publisher_ns, slot_key FROM gui_profiles_cache WHERE profile_key=:pk)';
+        LQuery.ParamByName('pk').AsString := AProfileKey;
+        LQuery.Open;
+        LSlotCount := LQuery.Fields[0].AsInteger;
+        LQuery.Close;
+        if LSlotCount > 1 then
+          Exit(Reject(gvBindingMismatch, 'multiple slots match profile_key; explicit TReleaseBinding required'));
+        LQuery.SQL.Text :=
+          'SELECT publisher_ns, profile_key, slot_key, generation, profile_sha256, profile_bytes, manifest_bytes,' +
+          'templates_blob, locator_strategy, trust_tier, signing_key_id, installed_at_utc,' +
+          'app_id, app_version_min, app_version_max, os_major, version,' +
+          'dpi_scale_pct, expected_w, expected_h, window_class, process_exe_name,' +
+          'promotion_stage, calibrator_id, approver_id' +
+          ' FROM gui_profiles_cache WHERE profile_key=:pk' +
+          ' ORDER BY generation DESC LIMIT 1';
+        LQuery.ParamByName('pk').AsString := AProfileKey;
+        LQuery.Open;
+        if LQuery.Eof then
+          Exit(Reject(gvNoMatchingProfile, 'no profile row for key'));
+      end;
       LSql.Add(LQuery.FieldByName('profile_key').AsString);       // [0]
       LSql.Add(LQuery.FieldByName('slot_key').AsString);          // [1]
       LSql.Add(IntToStr(LQuery.FieldByName('generation').AsLargeInt)); // [2]
@@ -811,6 +973,8 @@ begin
       LSql.Add(LQuery.FieldByName('promotion_stage').AsString);    // [16]
       LSql.Add(LQuery.FieldByName('calibrator_id').AsString);      // [17]
       LSql.Add(LQuery.FieldByName('approver_id').AsString);        // [18]
+      LSql.Add(LQuery.FieldByName('publisher_ns').AsString);       // [19]
+      LSqlProfileSha := LowerCase(LQuery.FieldByName('profile_sha256').AsString);
       LProfileBytes := LQuery.FieldByName('profile_bytes').AsBytes;
       LManifestBytes := LQuery.FieldByName('manifest_bytes').AsBytes;
       LPackBytes := LQuery.FieldByName('templates_blob').AsBytes;
@@ -818,6 +982,9 @@ begin
     finally
       LQuery.Free;
     end;
+    LProfileShaActual := LowerCase(THashUtils.HashToHex(LProfileBytes));
+    if (LSqlProfileSha <> '') and (LSqlProfileSha <> LProfileShaActual) then
+      Exit(Reject(gvBindingMismatch, 'sql profile_sha256 mismatch'));
     LManifest := ParseJsonObject(LManifestJson);
     if LManifest = nil then
       Exit(Reject(gvSignatureInvalid, 'manifest parse failed'));
@@ -828,35 +995,33 @@ begin
       try
         LGeneration := PeekInt64(LManifest, 'generation', PeekInt64(LProfile, 'generation', 0));
         LSigningKeyId := PeekStr(LManifest, 'signing_key_id');
+        LRawTier := PeekStr(LProfile, 'trust_tier');
+        LRawStage := PeekStr(LProfile, 'promotion_stage');
+        // 穷举映射 fail-closed：未知/缺失枚举一律拒绝，绝不默认落 prod。
+        if not TryStrToGuiTrustTier(LRawTier, LTier) then
+          Exit(Reject(gvTrustTierRejected, 'unknown or missing trust_tier: ' + LRawTier));
+        if not TryStrToGuiPromotionStage(LRawStage, LStage) then
+          Exit(Reject(gvTrustTierRejected, 'unknown or missing promotion_stage: ' + LRawStage));
+        LPublisherNs := Trim(PeekStr(LProfile, 'publisher_ns'));
+        if (LPublisherNs = '') and (LTier in [gttProd, gttLocalDev]) then
+          LPublisherNs := 'official';
         LBand := PeekStr(LProfile, 'app_ver_band');
         if LBand = '' then LBand := '*';
-        LSlotKey := ComputeSlotKey(AProfileKey, LBand,
+        LSlotKey := ComputeSlotKey(PeekStr(LProfile, 'profile_key'), LBand,
           Integer(PeekInt64(LProfile, 'dpi_scale_pct', 0)),
           Integer(PeekInt64(LProfile, 'expected_w', 0)),
-          Integer(PeekInt64(LProfile, 'expected_h', 0)));
-        // 时钟守卫（300s 容差）：now < max_trusted - 300s 视为时钟回拨
+          Integer(PeekInt64(LProfile, 'expected_h', 0)),
+          LPublisherNs);
         LClockGuard := GetClockGuardInternal;
-        if (LClockGuard > 0) and (ANowUtc < LClockGuard - (300 / 86400)) then
+        if (LClockGuard > 0) and (ANowUtc < LClockGuard - (C_CLOCK_ROLLBACK_TOLERANCE_SEC / 86400)) then
           Exit(Reject(gvClockRollbackDetected, 'system clock moved backwards beyond tolerance'));
-        // 信任层：local_dev 仅开发构建可装载，生产构建一律拒绝
-        {$IFNDEF ALLOW_LOCAL_DEV_KEY}
-        if PeekStr(LProfile, 'trust_tier') = 'local_dev' then
-          Exit(Reject(gvTrustTierRejected, 'local_dev profile refused in production build'));
-        {$ENDIF}
-        if PeekStr(LProfile, 'promotion_stage') = 'revoked' then
+        AVerdict := ValidateTrustAndStageCombination(LTier, LStage,
+          PeekStr(LProfile, 'calibrator_id'), PeekStr(LProfile, 'approver_id'),
+          LPublisherNs, {$IFDEF ALLOW_LOCAL_DEV_KEY}True{$ELSE}False{$ENDIF}, AMessage);
+        if AVerdict <> gvOk then
+          Exit(Reject(AVerdict, AMessage));
+        if LStage = gpsRevoked then
           Exit(Reject(gvProfileRevoked, 'profile promotion_stage=revoked'));
-        { D11：prod 画像双查——approver_id 空、calibrator_id 空、或两者相同
-          （自审自批）→ 信任层拒绝；安装期同样校验（见 InstallPack）。 }
-        if PeekStr(LProfile, 'trust_tier') = 'prod' then
-        begin
-          if Trim(PeekStr(LProfile, 'approver_id')) = '' then
-            Exit(Reject(gvTrustTierRejected, 'prod profile approver_id empty'));
-          if Trim(PeekStr(LProfile, 'calibrator_id')) = '' then
-            Exit(Reject(gvTrustTierRejected, 'prod profile calibrator_id empty'));
-          if PeekStr(LProfile, 'calibrator_id') = PeekStr(LProfile, 'approver_id') then
-            Exit(Reject(gvTrustTierRejected, 'prod profile calibrator = approver'));
-        end;
-        // 吊销：签名私钥 / 图纸版本
         if IsKeyRevokedInternal(LSigningKeyId) then
           Exit(Reject(gvKeyRevoked, 'signing key revoked: ' + LSigningKeyId));
         LConn2 := OpenConn(FConsumerPath, True);
@@ -864,38 +1029,52 @@ begin
         try
           LQuery2 := NewQuery(LConn2);
           try
-            LQuery2.SQL.Text := 'SELECT revoke_up_to_gen FROM gui_consumer_revoked_profiles WHERE profile_key=:pk';
-            LQuery2.ParamByName('pk').AsString := AProfileKey;
+            LQuery2.SQL.Text := 'SELECT revoke_up_to_gen FROM gui_consumer_revoked_slots WHERE publisher_ns=:pns AND slot_key=:sk AND profile_key=:pk';
+            LQuery2.ParamByName('pns').AsString := LPublisherNs;
+            LQuery2.ParamByName('sk').AsString := LSlotKey;
+            LQuery2.ParamByName('pk').AsString := PeekStr(LProfile, 'profile_key');
             LQuery2.Open;
-            if not LQuery2.Eof then
-            begin
-              if LGeneration <= LQuery2.Fields[0].AsLargeInt then
-                Exit(Reject(gvProfileRevoked, 'profile generation revoked'));
-            end;
+            if (not LQuery2.Eof) and (LGeneration <= LQuery2.Fields[0].AsLargeInt) then
+              Exit(Reject(gvProfileRevoked, 'profile slot generation revoked'));
+            LQuery2.Close;
+            LQuery2.SQL.Text := 'SELECT revoke_up_to_gen FROM gui_consumer_revoked_profiles WHERE profile_key=:pk';
+            LQuery2.ParamByName('pk').AsString := PeekStr(LProfile, 'profile_key');
+            LQuery2.Open;
+            if (not LQuery2.Eof) and (LGeneration <= LQuery2.Fields[0].AsLargeInt) then
+              Exit(Reject(gvProfileRevoked, 'profile generation revoked'));
           finally
             LQuery2.Free;
           end;
         finally
           LConn2.Free;
         end;
-        // 代际高水位防回滚（同 slot_key）
         if LGeneration < GetWatermarkInternal(LSlotKey) then
           Exit(Reject(gvGenerationRollback, 'generation below accepted watermark'));
-        // 过期（peek 映射精确裁决码；签名本身随后校核）
         if PeekStr(LManifest, 'expires_at') <> '' then
           if ANowUtc > TextToUtc(PeekStr(LManifest, 'expires_at'), 0) then
             Exit(Reject(gvProfileExpired, 'manifest expired'));
-        // 验签（ManifestVerifier：JCS + RSA-SHA256 + 代际单调 + 未过期）
-        if FTrustedKeys.Count = 0 then
-          Exit(Reject(gvSignatureInvalid, 'no trusted signing keys configured'));
-        LVerifier := TManifestVerifier.Create;
-        try
-          for LPair in FTrustedKeys do
-            LVerifier.AddTrustedKey(LPair.Key, LPair.Value);
-          if not LVerifier.VerifyManifest(LManifestJson, LGeneration, ANowUtc, LMeta).IsApproved then
-            Exit(Reject(gvSignatureInvalid, 'manifest verification failed: ' + LVerifier.LastError));
-        finally
-          LVerifier.Free;
+        // 信任根物理隔离：user_self 仅认 FUserSelfKeys；prod/local_dev 仅认 FTrustedKeys。
+        if LTier = gttUserSelf then
+        begin
+          if not VerifyUserSelfManifest(LManifestJson, LManifest, LPublisherNs,
+              LGeneration, ANowUtc, LIssuedAtUtc, AMessage) then
+            Exit(Reject(gvSignatureInvalid, AMessage));
+          LMeta := Default(TManifestMetadata);
+          LMeta.IssuedAt := LIssuedAtUtc;
+        end
+        else
+        begin
+          if FTrustedKeys.Count = 0 then
+            Exit(Reject(gvSignatureInvalid, 'no trusted signing keys configured'));
+          LVerifier := TManifestVerifier.Create;
+          try
+            for LPair in FTrustedKeys do
+              LVerifier.AddTrustedKey(LPair.Key, LPair.Value);
+            if not LVerifier.VerifyManifest(LManifestJson, LGeneration, ANowUtc, LMeta).IsApproved then
+              Exit(Reject(gvSignatureInvalid, 'manifest verification failed: ' + LVerifier.LastError));
+          finally
+            LVerifier.Free;
+          end;
         end;
         // 模板解包（D1：templates_blob 为原始 .dbguipack ZIP，逐条目校验名与上限后载入）
         if Length(LPackBytes) = 0 then
@@ -955,13 +1134,16 @@ begin
         end;
         if not LHasProfileFile then
           Exit(Reject(gvSignatureInvalid, 'manifest files missing profile.json'));
-        // SQL 列 vs profile.json 逐字段比对（D1 切片后仅比对缓存列，余字段由已验签字节承载）
+        // SQL 列 vs profile.json 逐字段比对（含 publisher_ns 与穷举信任档）
         ABundle := BundleFromJsonObject(LProfile);
-        ABundle.ProfileSha256 := LowerCase(THashUtils.HashToHex(LProfileBytes));
+        ABundle.ProfileSha256 := LProfileShaActual;
         if (ABundle.ProfileKey <> LSql[0])
+          or (ABundle.EffectivePublisherNs <> LSql[19])
           or (ABundle.Generation <> StrToInt64Def(LSql[2], 0))
           or (ABundle.LocatorStrategy <> StrToGuiLocatorKind(LSql[3], glkVisualMap))
-          or (ABundle.TrustTier <> StrToGuiTrustTier(LSql[4], gttProd))
+          or (ABundle.TrustTier = gttUnknown)
+          or (ABundle.PromotionStage = gpsUnknown)
+          or (GuiTrustTierToStr(ABundle.TrustTier) <> LSql[4])
           or (ABundle.SigningKeyId <> LSql[5])
           or (LSlotKey <> LSql[1])
           or (ABundle.AppId <> LSql[6])
@@ -978,6 +1160,8 @@ begin
           or (ABundle.CalibratorId <> LSql[17])
           or (ABundle.ApproverId <> LSql[18]) then
           Exit(Reject(gvSignatureInvalid, 'sql/profile field mismatch'));
+        if AUseBinding and (not ABinding.MatchesBundle(ABundle, LBindErr)) then
+          Exit(Reject(gvBindingMismatch, LBindErr));
         // D5：加载期风险级别白名单（未知字符串在解析层默认降级 read，必须在此拒绝）
         LFilesValue := LProfile.GetValue('controls');
         if LFilesValue is TJSONArray then
@@ -1065,6 +1249,27 @@ begin
   end;
 end;
 
+function TGuiProfileStore.LoadVerifiedProfile(const AProfileKey: string;
+  ANowUtc: TDateTime; out ABundle: TGuiProfileBundle;
+  out AVerdict: TGuiGateVerdict; out AMessage: string;
+  AReadOnlyConsumer: Boolean): TGuiGateVerdict;
+var
+  LEmpty: TReleaseBinding;
+begin
+  LEmpty := Default(TReleaseBinding);
+  Result := LoadVerifiedProfileCore(AProfileKey, LEmpty, False, ANowUtc,
+    ABundle, AVerdict, AMessage, AReadOnlyConsumer);
+end;
+
+function TGuiProfileStore.LoadVerifiedProfileByBinding(const ABinding: TReleaseBinding;
+  ANowUtc: TDateTime; out ABundle: TGuiProfileBundle;
+  out AVerdict: TGuiGateVerdict; out AMessage: string;
+  AReadOnlyConsumer: Boolean): TGuiGateVerdict;
+begin
+  Result := LoadVerifiedProfileCore(ABinding.ProfileKey, ABinding, True, ANowUtc,
+    ABundle, AVerdict, AMessage, AReadOnlyConsumer);
+end;
+
 function TGuiProfileStore.VerifyProfileReadOnly(const AProfileKey: string;
   ANowUtc: TDateTime; out ABundle: TGuiProfileBundle;
   out AMessage: string): TGuiGateVerdict;
@@ -1072,6 +1277,238 @@ var
   LV: TGuiGateVerdict;
 begin
   Result := LoadVerifiedProfile(AProfileKey, ANowUtc, ABundle, LV, AMessage, True);
+end;
+
+function TGuiProfileStore.VerifyProfileByBindingReadOnly(const ABinding: TReleaseBinding;
+  ANowUtc: TDateTime; out ABundle: TGuiProfileBundle;
+  out AMessage: string): TGuiGateVerdict;
+var
+  LV: TGuiGateVerdict;
+begin
+  Result := LoadVerifiedProfileByBinding(ABinding, ANowUtc, ABundle, LV, AMessage, True);
+end;
+
+procedure TGuiProfileStore.RevokeProfileSlot(const APublisherNs, ASlotKey,
+  AProfileKey: string; AUpToGeneration: Int64; const AReason: string;
+  ANowUtc: TDateTime);
+var
+  LConn: TFDConnection;
+  LQuery: TFDQuery;
+begin
+  LConn := OpenConn(FConsumerPath, False);
+  try
+    LQuery := NewQuery(LConn);
+    try
+      LQuery.SQL.Text :=
+        'INSERT OR REPLACE INTO gui_consumer_revoked_slots(publisher_ns, slot_key, profile_key, revoke_up_to_gen, reason, updated_at_utc) ' +
+        'VALUES(:pns,:sk,:pk,:g,:r,:t)';
+      LQuery.ParamByName('pns').AsString := APublisherNs;
+      LQuery.ParamByName('sk').AsString := ASlotKey;
+      LQuery.ParamByName('pk').AsString := AProfileKey;
+      LQuery.ParamByName('g').AsLargeInt := AUpToGeneration;
+      LQuery.ParamByName('r').AsString := AReason;
+      LQuery.ParamByName('t').AsString := UtcToText(ANowUtc);
+      LQuery.ExecSQL;
+    finally
+      LQuery.Free;
+    end;
+  finally
+    LConn.Free;
+  end;
+end;
+
+procedure TGuiProfileStore.RecordRevocationSnapshotSync(ASnapshotGen: Int64;
+  const APayloadBytes: TBytes; ASyncedAtUtc: TDateTime);
+var
+  LConn: TFDConnection;
+  LQuery: TFDQuery;
+  LStream: TMemoryStream;
+  LNowStr: string;
+begin
+  LNowStr := UtcToText(ASyncedAtUtc);
+  LStream := nil;
+  LConn := OpenConn(FSharedPath, False);
+  try
+    LQuery := NewQuery(LConn);
+    try
+      LQuery.SQL.Text :=
+        'INSERT OR REPLACE INTO gui_revocation_snapshots(snapshot_gen, signed_payload_bytes, installed_at_utc, synced_at_utc) ' +
+        'VALUES(:g,:p,:t,:t)';
+      LQuery.ParamByName('g').AsLargeInt := ASnapshotGen;
+      LStream := TMemoryStream.Create;
+      if Length(APayloadBytes) > 0 then
+        LStream.WriteBuffer(APayloadBytes[0], Length(APayloadBytes));
+      LStream.Position := 0;
+      LQuery.ParamByName('p').AsStream := LStream;
+      LStream := nil;
+      LQuery.ParamByName('t').AsString := LNowStr;
+      LQuery.ExecSQL;
+    finally
+      LStream.Free;
+      LQuery.Free;
+    end;
+  finally
+    LConn.Free;
+  end;
+end;
+
+function TGuiProfileStore.EvaluateActiveRevocationWindow(ATrustTier: TGuiTrustTier;
+  ANowUtc: TDateTime; out AMode: TRevocationSnapshotMode;
+  out AReason: string): TGuiGateVerdict;
+var
+  LConn: TFDConnection;
+  LQuery: TFDQuery;
+  LHasSnap: Boolean;
+  LSyncedAt: TDateTime;
+begin
+  AMode := rsmActive;
+  AReason := '';
+  if ATrustTier = gttUserSelf then
+    Exit(gvOk);
+  LHasSnap := False;
+  LSyncedAt := 0;
+  LConn := OpenConn(FSharedPath, True);
+  if LConn <> nil then
+  try
+    LQuery := NewQuery(LConn);
+    try
+      LQuery.SQL.Text := 'SELECT synced_at_utc, installed_at_utc FROM gui_revocation_snapshots ORDER BY snapshot_gen DESC LIMIT 1';
+      LQuery.Open;
+      if not LQuery.Eof then
+      begin
+        LHasSnap := True;
+        LSyncedAt := TextToUtc(LQuery.Fields[0].AsString, 0);
+        if LSyncedAt <= 0 then
+          LSyncedAt := TextToUtc(LQuery.Fields[1].AsString, 0);
+      end;
+    finally
+      LQuery.Free;
+    end;
+  finally
+    LConn.Free;
+  end;
+  // 仅当显式启用撤销快照强制门禁或库中存在撤销快照时检查 30 天离线有效期。
+  if (not FRevocationSnapshotEnforced) and (not LHasSnap) then
+    Exit(gvOk);
+  Result := EvaluateRevocationSnapshotStatus(ATrustTier, LSyncedAt, ANowUtc,
+    LHasSnap, AMode, AReason);
+end;
+
+function TGuiProfileStore.LoadUserSelfPolicy(const ABindingScopeKey: string;
+  out APolicy: TUserSelfPolicyRecord; out AErr: string): Boolean;
+var
+  LConn: TFDConnection;
+  LQuery: TFDQuery;
+  LPol: TUserSelfExecutionPolicy;
+begin
+  Result := False;
+  AErr := '';
+  APolicy := Default(TUserSelfPolicyRecord);
+  APolicy.BindingScopeKey := ABindingScopeKey;
+  APolicy.Policy := usepConfirmCommit;
+  LConn := OpenConn(FConsumerPath, True);
+  if LConn = nil then
+    Exit(False);
+  try
+    LQuery := NewQuery(LConn);
+    try
+      LQuery.SQL.Text := 'SELECT 1 FROM sqlite_master WHERE type=''table'' AND name=''gui_self_policy''';
+      LQuery.Open;
+      if LQuery.Eof then
+        Exit(False);
+      LQuery.Close;
+      LQuery.SQL.Text := 'SELECT * FROM gui_self_policy WHERE binding_scope_key=:k';
+      LQuery.ParamByName('k').AsString := ABindingScopeKey;
+      LQuery.Open;
+      if LQuery.Eof then
+        Exit(False);
+      if not TryStrToUserSelfPolicy(LQuery.FieldByName('policy').AsString, LPol) then
+      begin
+        AErr := 'INVALID_POLICY_VALUE';
+        Exit(False);
+      end;
+      APolicy.BindingScopeKey := LQuery.FieldByName('binding_scope_key').AsString;
+      APolicy.Policy := LPol;
+      APolicy.AllowAutonomousCommitSelfRisk := LQuery.FieldByName('allow_autonomous_commit_self_risk').AsInteger <> 0;
+      APolicy.AllowAutonomousDestructiveSelfRisk := LQuery.FieldByName('allow_autonomous_destructive_self_risk').AsInteger <> 0;
+      APolicy.LogonUserSid := LQuery.FieldByName('logon_user_sid').AsString;
+      APolicy.ConsentTimestampUtc := TextToUtc(LQuery.FieldByName('consent_timestamp_utc').AsString, 0);
+      APolicy.ConsentStatement := LQuery.FieldByName('consent_statement').AsString;
+      APolicy.ImportedFromRemote := LQuery.FieldByName('imported_from_remote').AsInteger <> 0;
+      APolicy.RowSha256 := LQuery.FieldByName('row_sha256').AsString;
+      if LowerCase(APolicy.RowSha256) <> APolicy.ComputeRowSha256 then
+      begin
+        AErr := 'POLICY_INTEGRITY_MISMATCH';
+        APolicy := Default(TUserSelfPolicyRecord);
+        APolicy.BindingScopeKey := ABindingScopeKey;
+        APolicy.Policy := usepConfirmCommit;
+        Exit(False);
+      end;
+      Result := True;
+    finally
+      LQuery.Free;
+    end;
+  finally
+    LConn.Free;
+  end;
+end;
+
+function TGuiProfileStore.SaveUserSelfPolicy(var APolicy: TUserSelfPolicyRecord;
+  const ACurrentSid: string; AFromInteractiveLocalDialog: Boolean;
+  out AErr: string): Boolean;
+var
+  LConn: TFDConnection;
+  LQuery: TFDQuery;
+  LNowStr: string;
+begin
+  Result := False;
+  if not ValidateUserSelfPolicyForSave(APolicy, ACurrentSid, AFromInteractiveLocalDialog, AErr) then
+    Exit;
+  LNowStr := UtcToText(TTimeZone.Local.ToUniversalTime(Now));
+  LConn := OpenConn(FConsumerPath, False);
+  try
+    LQuery := NewQuery(LConn);
+    try
+      LQuery.SQL.Text :=
+        'INSERT OR REPLACE INTO gui_self_policy(binding_scope_key, policy, ' +
+        'allow_autonomous_commit_self_risk, allow_autonomous_destructive_self_risk, ' +
+        'logon_user_sid, consent_timestamp_utc, consent_statement, imported_from_remote, ' +
+        'row_sha256, updated_at_utc) VALUES(:k,:p,:ac,:ad,:sid,:ct,:cs,:imp,:sha,:upd)';
+      LQuery.ParamByName('k').AsString := APolicy.BindingScopeKey;
+      LQuery.ParamByName('p').AsString := UserSelfPolicyToStr(APolicy.Policy);
+      LQuery.ParamByName('ac').AsInteger := Ord(APolicy.AllowAutonomousCommitSelfRisk);
+      LQuery.ParamByName('ad').AsInteger := Ord(APolicy.AllowAutonomousDestructiveSelfRisk);
+      LQuery.ParamByName('sid').AsString := APolicy.LogonUserSid;
+      if APolicy.ConsentTimestampUtc > 0 then
+        LQuery.ParamByName('ct').AsString := UtcToText(APolicy.ConsentTimestampUtc)
+      else
+        LQuery.ParamByName('ct').AsString := '';
+      LQuery.ParamByName('cs').AsString := APolicy.ConsentStatement;
+      LQuery.ParamByName('imp').AsInteger := Ord(APolicy.ImportedFromRemote);
+      LQuery.ParamByName('sha').AsString := APolicy.RowSha256;
+      LQuery.ParamByName('upd').AsString := LNowStr;
+      LQuery.ExecSQL;
+      Result := True;
+    finally
+      LQuery.Free;
+    end;
+  finally
+    LConn.Free;
+  end;
+end;
+
+function TGuiProfileStore.RevokeUserSelfAutonomousPolicy(
+  const ABindingScopeKey, AReason: string; ANowUtc: TDateTime;
+  out AErr: string): Boolean;
+var
+  LPol: TUserSelfPolicyRecord;
+begin
+  LPol := Default(TUserSelfPolicyRecord);
+  LPol.BindingScopeKey := ABindingScopeKey;
+  LPol.Policy := usepConfirmCommit;
+  LPol.ConsentStatement := '';
+  LPol.ImportedFromRemote := False;
+  Result := SaveUserSelfPolicy(LPol, CurrentUserSid, False, AErr);
 end;
 
 procedure TGuiProfileStore.RevokeKey(const AKeyId, AReason: string; ANowUtc: TDateTime);
@@ -1365,33 +1802,36 @@ begin
 end;
 
 procedure TGuiProfileStore.RecordAudit(const AActionId, AProfileKey,
-  AControlKey, AGateResult, AEnvHash: string; ANowUtc: TDateTime);
-var
-  LConn: TFDConnection;
-  LQuery: TFDQuery;
+  AControlKey, AGateResult, AEnvHash: string; ANowUtc: TDateTime;
+  const APublisherNs: string; const ASlotKey: string;
+  AGeneration: Int64; const AProfileSha256: string;
+  ABindingGen: Int64; const ARiskLevel: string);
+var LConn: TFDConnection; LQuery: TFDQuery; LRisk: string;
 begin
+  LRisk := LowerCase(Trim(ARiskLevel));
+  if not MatchStr(LRisk, ['read', 'write', 'commit', 'destructive']) then LRisk := 'read';
   LConn := OpenConn(FConsumerPath, False);
   try
     LQuery := NewQuery(LConn);
     try
-      LQuery.SQL.Text := 'INSERT INTO gui_actor_audit_log(audit_id, action_id, profile_key, generation, control_key, risk_level, verdict, created_at_utc) VALUES(lower(hex(randomblob(16))),:a,:pk,0,:ck,''read'',:gr,:t)';
-      LQuery.ParamByName('a').AsString := AActionId;
-      LQuery.ParamByName('pk').AsString := AProfileKey;
-      LQuery.ParamByName('ck').AsString := AControlKey;
-      LQuery.ParamByName('gr').AsString := AGateResult;
+      LQuery.SQL.Text :=
+        'INSERT INTO gui_actor_audit_log(audit_id, action_id, publisher_ns, slot_key, profile_key, ' +
+        'generation, profile_sha256, binding_gen, control_key, risk_level, verdict, created_at_utc) ' +
+        'VALUES(lower(hex(randomblob(16))),:a,:pns,:sk,:pk,:g,:sha,:bg,:ck,:rl,:gr,:t)';
+      LQuery.ParamByName('a').AsString := AActionId; LQuery.ParamByName('pns').AsString := APublisherNs;
+      LQuery.ParamByName('sk').AsString := ASlotKey; LQuery.ParamByName('pk').AsString := AProfileKey;
+      LQuery.ParamByName('g').AsLargeInt := AGeneration; LQuery.ParamByName('sha').AsString := AProfileSha256;
+      LQuery.ParamByName('bg').AsLargeInt := ABindingGen; LQuery.ParamByName('ck').AsString := AControlKey;
+      LQuery.ParamByName('rl').AsString := LRisk; LQuery.ParamByName('gr').AsString := AGateResult;
       LQuery.ParamByName('t').AsString := UtcToText(ANowUtc);
       LQuery.ExecSQL;
-    finally
-      LQuery.Free;
-    end;
-  finally
-    LConn.Free;
-  end;
+    finally LQuery.Free; end;
+  finally LConn.Free; end;
 end;
 
 procedure TGuiProfileStore.RecordGateFailure(const AProfileKey, AControlKey: string;
   AGeneration: Int64; ACircuitable: Boolean; ATripThreshold: Integer;
-  ANowUtc: TDateTime);
+  ANowUtc: TDateTime; const ASlotKey: string);
 var
   LConn: TFDConnection;
   LQuery: TFDQuery;
@@ -1401,18 +1841,18 @@ begin
   try
     LQuery := NewQuery(LConn);
     try
-      LQuery.SQL.Text := 'INSERT INTO gate_failures(profile_key, control_key, generation, circuitable, failed_at) VALUES(:pk,:ck,:g,:c,:t)';
+      LQuery.SQL.Text := 'INSERT INTO gate_failures(profile_key, slot_key, control_key, generation, circuitable, failed_at) VALUES(:pk,:sk,:ck,:g,:c,:t)';
       LQuery.ParamByName('pk').AsString := AProfileKey;
+      LQuery.ParamByName('sk').AsString := ASlotKey;
       LQuery.ParamByName('ck').AsString := AControlKey;
       LQuery.ParamByName('g').AsLargeInt := AGeneration;
       LQuery.ParamByName('c').AsInteger := Ord(ACircuitable);
       LQuery.ParamByName('t').AsString := UtcToText(ANowUtc);
       LQuery.ExecSQL;
       if not ACircuitable or (ATripThreshold <= 0) then Exit;
-      { 连续计数：成功执行时 ClearConsecutiveFailures 删除该三元组全部失败行，
-        故现存行数即连续失败次数（不设时间窗，设计矩阵口径）。 }
-      LQuery.SQL.Text := 'SELECT COUNT(*) FROM gate_failures WHERE profile_key=:pk AND control_key=:ck AND generation=:g AND circuitable=1';
+      LQuery.SQL.Text := 'SELECT COUNT(*) FROM gate_failures WHERE profile_key=:pk AND slot_key=:sk AND control_key=:ck AND generation=:g AND circuitable=1';
       LQuery.ParamByName('pk').AsString := AProfileKey;
+      LQuery.ParamByName('sk').AsString := ASlotKey;
       LQuery.ParamByName('ck').AsString := AControlKey;
       LQuery.ParamByName('g').AsLargeInt := AGeneration;
       LQuery.Open;
@@ -1420,15 +1860,16 @@ begin
       if LCount >= ATripThreshold then
       begin
         LQuery.Close;
-        LQuery.SQL.Text := 'UPDATE gui_actor_circuits SET tripped_at_utc=:t, consecutive_failures=:n, is_open=1 WHERE profile_key=:pk AND generation=:g';
+        LQuery.SQL.Text := 'UPDATE gui_actor_circuits SET tripped_at_utc=:t, consecutive_failures=:n, is_open=1 WHERE profile_key=:pk AND slot_key=:sk AND generation=:g';
         LQuery.ParamByName('pk').AsString := AProfileKey;
+        LQuery.ParamByName('sk').AsString := ASlotKey;
         LQuery.ParamByName('g').AsLargeInt := AGeneration;
         LQuery.ParamByName('t').AsString := UtcToText(ANowUtc);
         LQuery.ParamByName('n').AsInteger := LCount;
         LQuery.ExecSQL;
         if LQuery.RowsAffected = 0 then
         begin
-          LQuery.SQL.Text := 'INSERT INTO gui_actor_circuits(profile_key, generation, tripped_at_utc, consecutive_failures, is_open, trip_reason) VALUES(:pk,:g,:t,:n,1,''gate_failures'')';
+          LQuery.SQL.Text := 'INSERT INTO gui_actor_circuits(profile_key, slot_key, generation, tripped_at_utc, consecutive_failures, is_open, trip_reason) VALUES(:pk,:sk,:g,:t,:n,1,''gate_failures'')';
           LQuery.ExecSQL;
         end;
       end;
@@ -1441,7 +1882,7 @@ begin
 end;
 
 procedure TGuiProfileStore.ClearConsecutiveFailures(const AProfileKey,
-  AControlKey: string; AGeneration: Int64);
+  AControlKey: string; AGeneration: Int64; const ASlotKey: string);
 var
   LConn: TFDConnection;
   LQuery: TFDQuery;
@@ -1450,8 +1891,9 @@ begin
   try
     LQuery := NewQuery(LConn);
     try
-      LQuery.SQL.Text := 'DELETE FROM gate_failures WHERE profile_key=:pk AND control_key=:ck AND generation=:g AND circuitable=1';
+      LQuery.SQL.Text := 'DELETE FROM gate_failures WHERE profile_key=:pk AND slot_key=:sk AND control_key=:ck AND generation=:g AND circuitable=1';
       LQuery.ParamByName('pk').AsString := AProfileKey;
+      LQuery.ParamByName('sk').AsString := ASlotKey;
       LQuery.ParamByName('ck').AsString := AControlKey;
       LQuery.ParamByName('g').AsLargeInt := AGeneration;
       LQuery.ExecSQL;
@@ -1464,7 +1906,8 @@ begin
 end;
 
 function TGuiProfileStore.IsCircuitOpen(const AProfileKey: string;
-  AGeneration: Int64; const AControlKey: string; ANowUtc: TDateTime): Boolean;
+  AGeneration: Int64; const AControlKey: string; ANowUtc: TDateTime;
+  const ASlotKey: string): Boolean;
 var
   LConn: TFDConnection;
   LQuery: TFDQuery;
@@ -1476,7 +1919,13 @@ begin
   try
     LQuery := NewQuery(LConn);
     try
-      LQuery.SQL.Text := 'SELECT tripped_at_utc FROM gui_actor_circuits WHERE profile_key=:pk AND generation=:g';
+      if ASlotKey = '' then
+        LQuery.SQL.Text := 'SELECT tripped_at_utc FROM gui_actor_circuits WHERE profile_key=:pk AND generation=:g AND is_open=1 LIMIT 1'
+      else
+      begin
+        LQuery.SQL.Text := 'SELECT tripped_at_utc FROM gui_actor_circuits WHERE profile_key=:pk AND slot_key=:sk AND generation=:g AND is_open=1';
+        LQuery.ParamByName('sk').AsString := ASlotKey;
+      end;
       LQuery.ParamByName('pk').AsString := AProfileKey;
       LQuery.ParamByName('g').AsLargeInt := AGeneration;
       LQuery.Open;
@@ -1489,12 +1938,11 @@ begin
     LConn.Free;
   end;
   if LOpened <= 0 then Exit;
-  { D12：开闸后禁止到期静默 auto-reset；仅人工 ResetCircuit 或更高 generation 隔离。 }
   Result := True;
 end;
 
 procedure TGuiProfileStore.ResetCircuit(const AProfileKey: string;
-  AGeneration: Int64; const AControlKey: string);
+  AGeneration: Int64; const AControlKey: string; const ASlotKey: string);
 var
   LConn: TFDConnection;
   LQuery: TFDQuery;
@@ -1503,18 +1951,31 @@ begin
   try
     LQuery := NewQuery(LConn);
     try
-      LQuery.SQL.Text := 'DELETE FROM gui_actor_circuits WHERE profile_key=:pk AND generation=:g';
+      if ASlotKey = '' then
+        LQuery.SQL.Text := 'DELETE FROM gui_actor_circuits WHERE profile_key=:pk AND generation=:g'
+      else
+      begin
+        LQuery.SQL.Text := 'DELETE FROM gui_actor_circuits WHERE profile_key=:pk AND slot_key=:sk AND generation=:g';
+        LQuery.ParamByName('sk').AsString := ASlotKey;
+      end;
       LQuery.ParamByName('pk').AsString := AProfileKey;
       LQuery.ParamByName('g').AsLargeInt := AGeneration;
       LQuery.ExecSQL;
-      { D12：同步清理连续失败计数并写审计行 }
-      LQuery.SQL.Text := 'DELETE FROM gate_failures WHERE profile_key=:pk AND generation=:g AND control_key=:ck';
+      if ASlotKey = '' then
+        LQuery.SQL.Text := 'DELETE FROM gate_failures WHERE profile_key=:pk AND generation=:g AND control_key=:ck'
+      else
+      begin
+        LQuery.SQL.Text := 'DELETE FROM gate_failures WHERE profile_key=:pk AND slot_key=:sk AND generation=:g AND control_key=:ck';
+        LQuery.ParamByName('sk').AsString := ASlotKey;
+      end;
       LQuery.ParamByName('pk').AsString := AProfileKey;
       LQuery.ParamByName('g').AsLargeInt := AGeneration;
       LQuery.ParamByName('ck').AsString := AControlKey;
       LQuery.ExecSQL;
-      LQuery.SQL.Text := 'INSERT INTO gui_actor_audit_log(audit_id, action_id, profile_key, generation, control_key, risk_level, verdict, created_at_utc) VALUES(lower(hex(randomblob(16))),'''',:pk,:g,:ck,''read'',''circuit_reset'',:t)';
+      LQuery.SQL.Text := 'INSERT INTO gui_actor_audit_log(audit_id, action_id, slot_key, profile_key, generation, control_key, risk_level, verdict, created_at_utc) VALUES(lower(hex(randomblob(16))),'''',:sk,:pk,:g,:ck,''read'',''circuit_reset'',:t)';
+      LQuery.ParamByName('sk').AsString := ASlotKey;
       LQuery.ParamByName('pk').AsString := AProfileKey;
+      LQuery.ParamByName('g').AsLargeInt := AGeneration;
       LQuery.ParamByName('ck').AsString := AControlKey;
       LQuery.ParamByName('t').AsString := UtcToText(TTimeZone.Local.ToUniversalTime(Now));
       LQuery.ExecSQL;
