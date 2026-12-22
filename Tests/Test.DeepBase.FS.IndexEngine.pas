@@ -34,6 +34,15 @@ type
 implementation
 
 type
+  TTestBypassVisibilityChecker = class(TInterfacedObject, IDbVisibilityChecker)
+  public
+    function CheckPathChain(const Caller: TDbCallerVisContext;
+      const VolumeRoot: string; VolumeSerial: UInt64;
+      const ChainFileIds: TArray<TDbFileId128>;
+      const ChainNames: TArray<string>;
+      RequireListOnLast: Boolean): TDbVisibilityCheckResult;
+  end;
+
   TControlledVisChecker = class(TInterfacedObject, IDbVisibilityChecker)
   public
     DeniedSubstrings: TList<string>;
@@ -46,6 +55,14 @@ type
       const ChainNames: TArray<string>;
       RequireListOnLast: Boolean): TDbVisibilityCheckResult;
   end;
+
+function TTestBypassVisibilityChecker.CheckPathChain(
+  const Caller: TDbCallerVisContext; const VolumeRoot: string;
+  VolumeSerial: UInt64; const ChainFileIds: TArray<TDbFileId128>;
+  const ChainNames: TArray<string>; RequireListOnLast: Boolean): TDbVisibilityCheckResult;
+begin
+  Result := vrAllowed;
+end;
 
 constructor TControlledVisChecker.Create;
 begin
@@ -136,6 +153,15 @@ begin
     StRes := Eng.Stats(TDbFsStatsRequest.Default('Z:\'), MakeCaller, Vis);
     Assert.IsFalse(StRes.Ok);
     Assert.IsTrue(crSkeletonOnly in StRes.CompletenessReasons);
+
+    var ProdVis: IDbVisibilityChecker := TWin32ReparseSafeVisibilityChecker.Create;
+    Assert.AreEqual(Ord(vrDenied),
+      Ord(ProdVis.CheckPathChain(MakeCaller, 'Z:\', 1, [RootId], [''], False)),
+      'production visibility checker must fail closed with zero bypass field');
+    var BypassVis: IDbVisibilityChecker := TTestBypassVisibilityChecker.Create;
+    Assert.AreEqual(Ord(vrAllowed),
+      Ord(BypassVis.CheckPathChain(MakeCaller, 'Z:\', 1, [RootId], [''], False)),
+      'test-only IDbVisibilityChecker implementation provides bypass');
   finally
     Eng.Free;
   end;

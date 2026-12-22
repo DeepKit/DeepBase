@@ -24,6 +24,7 @@ const
 
 type
   THbCalibrationBarState = (cbsIdle, cbsDraggingBind, cbsReady, cbsProbing, cbsPausedTableEdit);
+  THbCalibrationMode = (cmInSitu, cmAuthoring);
 
   THbCalibrationItemVm = record
     ControlKey, LabelText, RiskText, LocatorText, LastVerdictText: string;
@@ -108,11 +109,12 @@ type
   private
     FController: IHbCalibrationController;
     FState, FStateBeforePause: THbCalibrationBarState;
-    FSessionActive, FDragActive, FHotkeyOnlyFallback, FHotkeyRegistered: Boolean;
+    FCalibrationMode: THbCalibrationMode;
+    FSessionActive, FDragActive, FHotkeyOnlyFallback, FHotkeyRegistered, FHotkeyAlertActive: Boolean;
     FOperationHidden, FOperationTransitioning, FHasBoundIdentity, FHasSavedExStyle: Boolean;
     FHotkeyId, FAbortCount: Integer; FLastHotkeyError: DWORD; FPickExcludePid: Cardinal;
     FLastHotkeyPickPointPx: TPoint; FHasLastHotkeyPick: Boolean;
-    FActiveOperationId, FStatusText, FSelectedControlKey: string;
+    FActiveOperationId, FStatusText, FHotkeyAlertText, FSelectedControlKey: string;
     FBoundIdentity: TWindowTripleIdentity;
     FHighlightForm: THbTargetHighlightForm;
     FTableForm: THbCalibrationTableForm;
@@ -121,6 +123,7 @@ type
     FCrosshairRectPx, FProbeRectPx, FTableRectPx, FCloseRectPx: TRect;
     FSavedExStyle: LONG_PTR;
     function EffectivePPI: Integer;
+    function GetStatusTextColor: TAlphaColor;
     procedure UpdateDpiMetrics(ANewPPI: Integer);
     procedure SetBarTransparentDuringDrag(AEnable: Boolean);
     procedure OnDragTimeout(Sender: TObject);
@@ -137,6 +140,7 @@ type
     procedure CreateParams(var Params: TCreateParams); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     function TryAcquireDragCapture: Boolean; virtual;
+    function TryRegisterSystemHotKey(AHotkeyId: Integer; AMods, AVk: UINT; out AWinErr: DWORD): Boolean; virtual;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -160,10 +164,14 @@ type
     procedure EndOperationRestore(const AOperationId: string);
 
     property BarState: THbCalibrationBarState read FState;
+    property CalibrationMode: THbCalibrationMode read FCalibrationMode write FCalibrationMode;
     property SessionActive: Boolean read FSessionActive;
     property IsDragActive: Boolean read FDragActive;
     property HotkeyOnlyFallback: Boolean read FHotkeyOnlyFallback;
     property HotkeyRegistered: Boolean read FHotkeyRegistered;
+    property HotkeyAlertActive: Boolean read FHotkeyAlertActive;
+    property HotkeyAlertText: string read FHotkeyAlertText;
+    property StatusTextColor: TAlphaColor read GetStatusTextColor;
     property HotkeyId: Integer read FHotkeyId;
     property PickExcludePid: Cardinal read FPickExcludePid write FPickExcludePid;
     property LastHotkeyPickPointPx: TPoint read FLastHotkeyPickPointPx;
@@ -395,7 +403,7 @@ end;
 constructor THbCalibrationBarForm.CreateWithController(AOwner: TComponent; const AController: IHbCalibrationController);
 begin
   inherited CreateNew(AOwner, 0);
-  FController := AController; FState := cbsIdle; FStateBeforePause := cbsIdle;
+  FController := AController; FState := cbsIdle; FStateBeforePause := cbsIdle; FCalibrationMode := cmInSitu;
   FStatusText := '拖动准星绑窗或按 Ctrl+Shift+F8';
   FBarWidthDip := 420.0; FBarHeightDip := 48.0; FCornerRadiusDip := 12.0;
   BorderStyle := bsNone; FormStyle := fsStayOnTop; DoubleBuffered := True; Cursor := crHandPoint; Position := poDesigned;
@@ -438,22 +446,34 @@ begin
 end;
 function THbCalibrationBarForm.ReadVisibleFramePx(AWnd: HWND; out ARect: TRect): Boolean;
 begin ARect := Default(TRect); Result := DwmGetWindowAttribute(AWnd, DWMWA_EXTENDED_FRAME_BOUNDS, @ARect, SizeOf(ARect)) = S_OK; if not Result then Result := GetWindowRect(AWnd, ARect); end;
+function THbCalibrationBarForm.GetStatusTextColor: TAlphaColor;
+var LTokens: THbTokens;
+begin
+  LTokens := THbTheme.Tokens;
+  if FHotkeyAlertActive then begin if LTokens.Danger <> 0 then Result := LTokens.Danger else Result := $FFDC2626; end
+  else Result := LTokens.Ink;
+end;
+function THbCalibrationBarForm.TryRegisterSystemHotKey(AHotkeyId: Integer; AMods, AVk: UINT; out AWinErr: DWORD): Boolean;
+begin SetLastError(0); Result := RegisterHotKey(Handle, AHotkeyId, AMods, AVk); if Result then AWinErr := 0 else AWinErr := GetLastError; end;
 function THbCalibrationBarForm.RegisterHoverHotkey: Boolean;
+var LWinErr: DWORD;
 begin
   if FHotkeyRegistered then Exit(True); if not HandleAllocated then HandleNeeded;
   // Win32 RegisterHotKey app IDs must stay within $0000..$BFFF (GlobalAddAtom returns $C000..$FFFF).
   if FHotkeyId = 0 then FHotkeyId := $4800 + (InterlockedIncrement(GHbCalHotkeySeq) and $0FFF);
-  SetLastError(0); FHotkeyRegistered := RegisterHotKey(Handle, FHotkeyId, HB_CALIBRATION_HOTKEY_MODS, HB_CALIBRATION_HOTKEY_VK);
-  if FHotkeyRegistered then FLastHotkeyError := 0 else FLastHotkeyError := GetLastError; Result := FHotkeyRegistered;
+  FHotkeyRegistered := TryRegisterSystemHotKey(FHotkeyId, HB_CALIBRATION_HOTKEY_MODS, HB_CALIBRATION_HOTKEY_VK, LWinErr);
+  if FHotkeyRegistered then begin FLastHotkeyError := 0; FHotkeyAlertActive := False; FHotkeyAlertText := ''; end
+  else begin FLastHotkeyError := LWinErr; FHotkeyAlertActive := True; FHotkeyAlertText := Format('热键注册失败(err=%u)：Ctrl+Shift+F8 不可用', [FLastHotkeyError]); FStatusText := FHotkeyAlertText; Invalidate; end;
+  Result := FHotkeyRegistered;
 end;
 procedure THbCalibrationBarForm.UnregisterHoverHotkey;
 begin if FHotkeyRegistered and HandleAllocated then UnregisterHotKey(Handle, FHotkeyId); FHotkeyRegistered := False; FHotkeyId := 0; end;
 function THbCalibrationBarForm.StartSession: Boolean;
-begin if not HandleAllocated then HandleNeeded; FSessionActive := True; if FHasBoundIdentity then FState := cbsReady else FState := cbsIdle; FHotkeyOnlyFallback := False; RegisterHoverHotkey; ShowFormNoActivate(Self); Invalidate; Result := True; end;
+begin if not HandleAllocated then HandleNeeded; FSessionActive := True; if FHasBoundIdentity then FState := cbsReady else FState := cbsIdle; FHotkeyOnlyFallback := False; if RegisterHoverHotkey then begin if not FHasBoundIdentity then FStatusText := '拖动准星绑窗或按 Ctrl+Shift+F8'; end; ShowFormNoActivate(Self); Invalidate; Result := True; end;
 procedure THbCalibrationBarForm.StopSession;
 begin
   try AbortDragIdempotent('session_stop'); CloseTableEditor(False); if FOperationHidden then begin FOperationHidden := False; FActiveOperationId := ''; end;
-  finally UnregisterHoverHotkey; if FHighlightForm <> nil then FHighlightForm.HideAndFlush; if HandleAllocated then begin ShowWindow(Handle, SW_HIDE); Visible := False; DwmFlush; end; FSessionActive := False; FState := cbsIdle; end;
+  finally UnregisterHoverHotkey; FHotkeyAlertActive := False; FHotkeyAlertText := ''; if FHighlightForm <> nil then FHighlightForm.HideAndFlush; if HandleAllocated then begin ShowWindow(Handle, SW_HIDE); Visible := False; DwmFlush; end; FSessionActive := False; FState := cbsIdle; end;
 end;
 function THbCalibrationBarForm.TryAcquireDragCapture: Boolean;
 begin SetForegroundWindow(Handle); SetCapture(Handle); Result := GetCapture = Handle; end;
@@ -461,7 +481,12 @@ function THbCalibrationBarForm.BeginDragBind: Boolean;
 begin
   if (not FSessionActive) or (FState = cbsPausedTableEdit) then Exit(False); if FDragActive then Exit(True); if not HandleAllocated then HandleNeeded;
   // 显式激活准星小胶囊并校验捕获成功，否则退回仅热键取点（零全屏透明浮层）。
-  if not TryAcquireDragCapture then begin FHotkeyOnlyFallback := True; FStatusText := '捕获不可用，已退回 Ctrl+Shift+F8'; Invalidate; Exit(False); end;
+  if not TryAcquireDragCapture then begin
+    if not FHotkeyRegistered then RegisterHoverHotkey;
+    if FHotkeyRegistered then begin FHotkeyOnlyFallback := True; FStatusText := '捕获不可用，已退回 Ctrl+Shift+F8'; end
+    else begin FHotkeyOnlyFallback := False; FHotkeyAlertActive := True; FHotkeyAlertText := Format('捕获与热键均不可用(err=%u)', [FLastHotkeyError]); FStatusText := FHotkeyAlertText; end;
+    Invalidate; Exit(False);
+  end;
   FDragActive := True; FState := cbsDraggingBind; FHotkeyOnlyFallback := False; SetBarTransparentDuringDrag(True); FDragTimer.Enabled := True; FStatusText := '拖动到目标窗口松手（右键或回原点取消）'; Invalidate; Result := True;
 end;
 procedure THbCalibrationBarForm.AbortDragIdempotent(const AReason: string);
@@ -500,9 +525,9 @@ procedure THbCalibrationBarForm.TriggerHoverProbe(const AControlKey: string);
 var LKey, LVerdict: string; LSnap: THbCalibrationSnapshotVm;
 begin
   if (not FSessionActive) or (FState = cbsPausedTableEdit) then Exit;
-  LKey := AControlKey; if LKey = '' then LKey := FSelectedControlKey;
-  if (LKey = '') and (FController <> nil) then begin LSnap := FController.GetSnapshot; if Length(LSnap.Items) > 0 then LKey := LSnap.Items[0].ControlKey; end;
-  if (FController = nil) or (LKey = '') then begin FStatusText := '请先绑定窗口并选择条目'; Invalidate; Exit; end;
+  LKey := Trim(AControlKey); if LKey = '' then LKey := Trim(FSelectedControlKey);
+  if (LKey = '') and (FCalibrationMode = cmAuthoring) and (FController <> nil) then begin LSnap := FController.GetSnapshot; if Length(LSnap.Items) > 0 then LKey := LSnap.Items[0].ControlKey; end;
+  if (FController = nil) or (LKey = '') then begin if FCalibrationMode = cmInSitu then FStatusText := '事中校准：请先明确选择目标条目（禁回退首项）' else FStatusText := '请先绑定窗口并选择条目'; Invalidate; Exit; end;
   FState := cbsProbing;
   try
     if not BeginOperationHide('probe:' + LKey) then begin FStatusText := '隐藏自遮挡失败，已中止悬停探测'; Exit; end;
@@ -537,7 +562,7 @@ begin
   FTableForm.Show; SetForegroundWindow(FTableForm.Handle); FStatusText := '暂停态：参数表编辑中'; Invalidate; Result := True;
 end;
 procedure THbCalibrationBarForm.OnTableFormClosed(Sender: TObject);
-begin if FState = cbsPausedTableEdit then begin FState := FStateBeforePause; if FSessionActive then RegisterHoverHotkey; FStatusText := '已返回走查'; Invalidate; end; end;
+begin if FState = cbsPausedTableEdit then begin FState := FStateBeforePause; if (not FSessionActive) or RegisterHoverHotkey then FStatusText := '已返回走查'; Invalidate; end; end;
 procedure THbCalibrationBarForm.CloseTableEditor(ARestoreForeground: Boolean);
 begin
   if (FTableForm <> nil) and FTableForm.Visible then FTableForm.Hide;
@@ -610,7 +635,7 @@ begin
   try if GetCursorPos(LPt) then CompleteDragAtPoint(LPt, Point(X, Y), ssShift in Shift) else AbortDragIdempotent('cursor_unavailable'); finally if NativeUInt(LPrevCtx) <> 0 then SetThreadDpiAwarenessContext(LPrevCtx); end;
 end;
 procedure THbCalibrationBarForm.Paint;
-var LG: TGPGraphics; LTokens: THbTokens; LScale: Single; LR: TGPRectF; LFont: TGPFont; LInk: TGPSolidBrush;
+var LG: TGPGraphics; LTokens: THbTokens; LScale: Single; LR, LTextR: TGPRectF; LFont, LStatusFont: TGPFont; LInk, LStatusBrush: TGPSolidBrush; LStatusFmt: TGPStringFormat; LAlertBg, LAlertInk: TAlphaColor;
   procedure DrawPill(const AR: TRect; const ACaption: string; ABg: TAlphaColor);
   var LPr: TGPRectF; LFmt: TGPStringFormat;
   begin
@@ -626,12 +651,27 @@ begin
     LR.X := 1.5; LR.Y := 1.5; LR.Width := ClientWidth - 3; LR.Height := ClientHeight - 3;
     HbDrawWebRoundedSurface(LG, LR, FCornerRadiusDip * LScale, LTokens.Surface, LTokens.Border, 2, THbTheme.IsDark);
     LFont := GetCachedFont('Segoe UI', 8.5 * LScale, FontStyleRegular); LInk := TGPSolidBrush.Create(ARGB(LTokens.Ink));
+    LStatusFmt := TGPStringFormat.Create;
     try
+      LStatusFmt.SetAlignment(StringAlignmentNear); LStatusFmt.SetLineAlignment(StringAlignmentCenter);
+      LStatusFmt.SetTrimming(StringTrimmingEllipsisCharacter); LStatusFmt.SetFormatFlags(StringFormatFlagsNoWrap);
       DrawPill(FCrosshairRectPx, '⌖', LTokens.Soft); DrawPill(FProbeRectPx, '悬停探测', LTokens.Soft);
       DrawPill(FTableRectPx, '参数表', LTokens.Soft); DrawPill(FCloseRectPx, '×', LTokens.Soft);
-      LR.X := FCrosshairRectPx.Right + 8.0 * LScale; LR.Width := FProbeRectPx.Left - LR.X - 6.0 * LScale;
-      LG.DrawString(FStatusText, -1, LFont, MakePoint(LR.X, (ClientHeight - 14.0 * LScale) / 2.0), LInk);
-    finally LInk.Free; end;
+      LR.X := FCrosshairRectPx.Right + 8.0 * LScale; LR.Y := 4.0 * LScale;
+      LR.Width := Max(10.0, FProbeRectPx.Left - LR.X - 6.0 * LScale); LR.Height := ClientHeight - 8.0 * LScale;
+      if FHotkeyAlertActive then begin
+        LAlertInk := GetStatusTextColor;
+        if LTokens.DangerSoft <> 0 then LAlertBg := LTokens.DangerSoft else LAlertBg := $22DC2626;
+        HbDrawWebRoundedSurface(LG, LR, 5.0 * LScale, LAlertBg, LAlertInk, 0, THbTheme.IsDark);
+        LStatusFont := GetCachedFont('Segoe UI', 8.5 * LScale, FontStyleBold);
+        LStatusBrush := TGPSolidBrush.Create(ARGB(LAlertInk));
+        try
+          LTextR.X := LR.X + 4.0 * LScale; LTextR.Y := LR.Y; LTextR.Width := Max(6.0, LR.Width - 8.0 * LScale); LTextR.Height := LR.Height;
+          LG.DrawString(FStatusText, -1, LStatusFont, LTextR, LStatusFmt, LStatusBrush);
+        finally LStatusBrush.Free; end;
+      end else
+        LG.DrawString(FStatusText, -1, LFont, LR, LStatusFmt, LInk);
+    finally LStatusFmt.Free; LInk.Free; end;
   finally LG.Free; end;
 end;
 

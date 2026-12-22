@@ -970,6 +970,23 @@ begin
   LRb.Text := 'SubmitOrder';
   Assert.IsTrue(VerifyPositiveSemanticIdentity(LCtrl, '', LRb, nil, LReason), LReason);
 
+  // UiaAutomationId must match observed readback or OCR label (never self-match spec)
+  LCtrl := Default(TGuiControlSpec);
+  LCtrl.UiaAutomationId := 'btn_confirm_pay';
+  LCtrl.UiaName := '';
+  LRb := Default(TReadbackResult);
+  LRb.Outcome := rboOk;
+  LRb.Text := 'CancelOrder';
+  Assert.IsFalse(VerifyPositiveSemanticIdentity(LCtrl, '', LRb, nil, LReason));
+  Assert.IsTrue(Pos('mismatch', LReason) > 0, 'expected mismatch reason, got: ' + LReason);
+  LRb.Text := 'Confirm btn_confirm_pay';
+  Assert.IsTrue(VerifyPositiveSemanticIdentity(LCtrl, '', LRb, nil, LReason), LReason);
+  LRb.Text := 'Confirm';
+  Assert.IsTrue(VerifyPositiveSemanticIdentity(LCtrl, 'btn_confirm_pay', LRb, nil, LReason), LReason);
+  LRb.Outcome := rboUnavailable;
+  LRb.Text := '';
+  Assert.IsFalse(VerifyPositiveSemanticIdentity(LCtrl, 'btn_confirm_pay', LRb, nil, LReason));
+
   // ProbeAllControls must populate full release binding (BindingGen + ExpectedTrustTier)
   var LCapReq: TGuiActionRequest := Default(TGuiActionRequest);
   var LBundleP: TGuiProfileBundle := Default(TGuiProfileBundle);

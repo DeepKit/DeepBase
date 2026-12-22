@@ -27,7 +27,6 @@ type
     TokenHandle: THandle;
     ContextId: string;
     PolicyDigest: string;
-    IsSystemBypassForTests: Boolean;
   end;
 
   IDbVisibilityChecker = interface
@@ -94,8 +93,6 @@ var
   Err: DWORD;
   Impersonated: Boolean;
 begin
-  if Caller.IsSystemBypassForTests then
-    Exit(vrAllowed);
   if Caller.TokenHandle = 0 then
     Exit(vrDenied);
   if (Length(ChainNames) = 0) or (Length(ChainNames) <> Length(ChainFileIds)) then

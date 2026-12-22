@@ -27,6 +27,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Types,
+  System.UITypes,
   System.IOUtils,
   System.RegularExpressions,
   System.Diagnostics,
@@ -39,6 +40,7 @@ uses
   DeepBase.Platform.Win32.WindowFinder,
   DeepBase.Desktop.Actor.Types,
   DeepBase.Desktop.Actor.InputWin32,
+  DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.CalibrationBar;
 
 type
@@ -51,6 +53,8 @@ type
     procedure Test_Wp7e_CalibrationBar_DragCancelIdempotencyAndHotkeyPause;
     [Test]
     procedure Test_Wp7e_CalibrationBar_FullOperationHideAndOcclusionClear;
+    [Test]
+    procedure Test_Wp7e_CalibrationBar_InSituNoFallbackAndHotkeyFailRedAlert;
     [Test]
     procedure Test_Wp7e_RealWindow_UserInterruptAndDispatchUncertain;
   end;
@@ -105,8 +109,11 @@ type
   TWp7eFallbackCalBarForm = class(THbCalibrationBarForm)
   public
     ForceCaptureFail: Boolean;
+    ForceHotkeyFail: Boolean;
+    ForcedHotkeyError: DWORD;
   protected
     function TryAcquireDragCapture: Boolean; override;
+    function TryRegisterSystemHotKey(AHotkeyId: Integer; AMods, AVk: UINT; out AWinErr: DWORD): Boolean; override;
   end;
 
   TWp7eShowReentryHandler = class
@@ -204,6 +211,18 @@ begin
     Result := False
   else
     Result := inherited TryAcquireDragCapture;
+end;
+
+function TWp7eFallbackCalBarForm.TryRegisterSystemHotKey(AHotkeyId: Integer;
+  AMods, AVk: UINT; out AWinErr: DWORD): Boolean;
+begin
+  if ForceHotkeyFail then
+  begin
+    AWinErr := ForcedHotkeyError;
+    Result := False;
+  end
+  else
+    Result := inherited TryRegisterSystemHotKey(AHotkeyId, AMods, AVk, AWinErr);
 end;
 
 procedure WriteWp7eRawStdOut(const AText: string);
@@ -867,6 +886,69 @@ begin
     finally
       LBar.Free;
       LTarget.Free;
+    end;
+  end;
+end;
+
+procedure TTestDesktopWp7e.Test_Wp7e_CalibrationBar_InSituNoFallbackAndHotkeyFailRedAlert;
+var
+  LCtrl: TFakeCalController;
+  LBar: TWp7eFallbackCalBarForm;
+begin
+  if not RunInInteractiveSessionIfSession0(
+    'Test.DeepBase.Desktop.Wp7e.TTestDesktopWp7e.Test_Wp7e_CalibrationBar_InSituNoFallbackAndHotkeyFailRedAlert') then
+  begin
+    LCtrl := TFakeCalController.Create;
+    LBar := TWp7eFallbackCalBarForm.CreateWithController(nil, LCtrl);
+    try
+      LBar.SetBounds(100, 340, 420, 48);
+      Assert.AreEqual(Ord(cmInSitu), Ord(LBar.CalibrationMode));
+      Assert.IsTrue(LBar.StartSession, 'StartSession');
+
+      LBar.SelectedControlKey := '';
+      LBar.TriggerHoverProbe('');
+      Assert.AreEqual(0, LCtrl.ProbeCount, 'in-situ mode must not fall back to Items[0]');
+      Assert.AreEqual(0, LCtrl.OpBeginCount, 'in-situ rejection must not hide bar');
+      Assert.IsTrue(LBar.StatusText.Contains('事中校准'));
+
+      LBar.SelectedControlKey := 'c-write';
+      LBar.TriggerHoverProbe('');
+      Assert.AreEqual(1, LCtrl.ProbeCount, 'explicit selection must probe in cmInSitu');
+
+      LBar.SelectedControlKey := '';
+      LBar.CalibrationMode := cmAuthoring;
+      LBar.TriggerHoverProbe('');
+      Assert.AreEqual(2, LCtrl.ProbeCount, 'authoring mode allows Items[0] convenience fallback');
+
+      LBar.StopSession;
+      LBar.CalibrationMode := cmInSitu;
+      LBar.ForceHotkeyFail := True;
+      LBar.ForcedHotkeyError := ERROR_HOTKEY_ALREADY_REGISTERED;
+      Assert.IsTrue(LBar.StartSession, 'RegisterHotKey failure must not crash StartSession');
+      Assert.IsFalse(LBar.HotkeyRegistered);
+      Assert.AreEqual(DWORD(ERROR_HOTKEY_ALREADY_REGISTERED), LBar.LastHotkeyError);
+      Assert.IsTrue(LBar.HotkeyAlertActive);
+      Assert.IsTrue(LBar.StatusText.Contains('1409'));
+      Assert.IsTrue(LBar.HotkeyAlertText.Contains('Ctrl+Shift+F8'));
+      Assert.IsTrue(TAlphaColorRec(LBar.StatusTextColor).R > TAlphaColorRec(LBar.StatusTextColor).B,
+        'hotkey failure alert color must be red');
+      Assert.AreNotEqual(Cardinal(THbTheme.Tokens.Ink), Cardinal(LBar.StatusTextColor));
+      LBar.Invalidate;
+      Application.ProcessMessages;
+
+      LBar.ForceCaptureFail := True;
+      Assert.IsFalse(LBar.BeginDragBind);
+      Assert.IsFalse(LBar.HotkeyOnlyFallback);
+      Assert.IsTrue(LBar.HotkeyAlertActive);
+
+      LBar.ForceHotkeyFail := False;
+      LBar.ForceCaptureFail := False;
+      Assert.IsTrue(LBar.RegisterHoverHotkey);
+      Assert.IsFalse(LBar.HotkeyAlertActive);
+      Assert.AreEqual(DWORD(0), LBar.LastHotkeyError);
+      LBar.StopSession;
+    finally
+      LBar.Free;
     end;
   end;
 end;

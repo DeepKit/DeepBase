@@ -142,15 +142,17 @@ function VerifyPositiveSemanticIdentity(const AControl: TGuiControlSpec;
   const AMatchedOcrLabel: string; const AReadback: TReadbackResult;
   const AExpectedTokens: TArray<string>; out AReason: string): Boolean;
 var
-  LCorpus, LTok: string;
+  LObserved, LReadbackText, LTok: string;
   I: Integer;
   LHasAnyAnchor: Boolean;
 begin
   // 正向语义身份校验：要求至少命中一个正向声明锚点/令牌，绝不单靠动词黑名单放行。
   Result := False;
   AReason := '';
-  LCorpus := AMatchedOcrLabel + ' ' + AReadback.Text + ' ' +
-    AControl.UiaName + ' ' + AControl.UiaAutomationId;
+  LReadbackText := '';
+  if AReadback.Outcome = rboOk then
+    LReadbackText := Trim(AReadback.Text);
+  LObserved := Trim(AMatchedOcrLabel + ' ' + LReadbackText);
   LHasAnyAnchor := (Length(AExpectedTokens) > 0) or
     (Length(AControl.ExpectedLabels) > 0) or
     (Trim(AControl.UiaAutomationId) <> '') or
@@ -165,7 +167,7 @@ begin
     for I := 0 to High(AExpectedTokens) do
     begin
       LTok := AExpectedTokens[I];
-      if TokenFoundIn(LCorpus, LTok) then
+      if TokenFoundIn(LObserved, LTok) then
         Exit(True);
     end;
     AReason := 'none of expected positive semantic tokens matched';
@@ -174,7 +176,7 @@ begin
   if Length(AControl.ExpectedLabels) > 0 then
   begin
     for I := 0 to High(AControl.ExpectedLabels) do
-      if TokenFoundIn(AMatchedOcrLabel + ' ' + AReadback.Text, AControl.ExpectedLabels[I]) then
+      if TokenFoundIn(LObserved, AControl.ExpectedLabels[I]) then
         Exit(True);
     AReason := 'expected label not confirmed by positive readback/ocr';
     Exit(False);
@@ -182,11 +184,11 @@ begin
   if (Trim(AControl.UiaAutomationId) <> '') or (Trim(AControl.UiaName) <> '') then
   begin
     // Fail-closed: 正向语义校验不得在回读为空或不可用时静默放行。
-    if (AReadback.Outcome = rboOk) and (Trim(AReadback.Text) <> '') then
+    if (AReadback.Outcome = rboOk) and (LReadbackText <> '') then
     begin
-      if (Trim(AControl.UiaName) <> '') and TokenFoundIn(AReadback.Text, AControl.UiaName) then
+      if (Trim(AControl.UiaName) <> '') and TokenFoundIn(LObserved, AControl.UiaName) then
         Exit(True);
-      if (Trim(AControl.UiaAutomationId) <> '') and TokenFoundIn(LCorpus, AControl.UiaAutomationId) then
+      if (Trim(AControl.UiaAutomationId) <> '') and TokenFoundIn(LObserved, AControl.UiaAutomationId) then
         Exit(True);
       AReason := 'uia semantic identity mismatch with readback';
       Exit(False);
