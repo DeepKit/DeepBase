@@ -14,7 +14,8 @@ uses
   Test.DeepBase.FS.NtfsIndex in 'Test.DeepBase.FS.NtfsIndex.pas',
   IndexSvc.Engine in '..\Tools\IndexService\IndexSvc.Engine.pas',
   IndexSvc.Snapshot in '..\Tools\IndexService\IndexSvc.Snapshot.pas',
-  Test.DeepBase.FS.IndexEngine in 'Test.DeepBase.FS.IndexEngine.pas';
+  Test.DeepBase.FS.IndexEngine in 'Test.DeepBase.FS.IndexEngine.pas',
+  Test.DeepBase.FS.IndexClient in 'Test.DeepBase.FS.IndexClient.pas';
 
 var
   LRunner: ITestRunner;

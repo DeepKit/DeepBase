@@ -144,6 +144,7 @@
         <DCCReference Include="Features\DeepBase.WinService.Host.pas"/>
         <DCCReference Include="Features\DeepBase.IPC.NamedPipe.pas"/>
         <DCCReference Include="Features\DeepBase.FS.NtfsIndex.pas"/>
+        <DCCReference Include="Features\DeepBase.FS.IndexClient.pas"/>
         <DCCReference Include="Features\DeepBase.WindowMonitor.pas"/>
         <DCCReference Include="Features\DeepBase.UIA.Types.pas"/>
         <DCCReference Include="Features\DeepBase.UIA.Engine.pas"/>

@@ -65,6 +65,7 @@ contains
   DeepBase.WinService.Host in 'Features\DeepBase.WinService.Host.pas',
   DeepBase.IPC.NamedPipe in 'Features\DeepBase.IPC.NamedPipe.pas',
   DeepBase.FS.NtfsIndex in 'Features\DeepBase.FS.NtfsIndex.pas',
+  DeepBase.FS.IndexClient in 'Features\DeepBase.FS.IndexClient.pas',
   DeepBase.WindowMonitor in 'Features\DeepBase.WindowMonitor.pas',
   DeepBase.UIA.Types in 'Features\DeepBase.UIA.Types.pas',
   DeepBase.UIA.Engine in 'Features\DeepBase.UIA.Engine.pas',
