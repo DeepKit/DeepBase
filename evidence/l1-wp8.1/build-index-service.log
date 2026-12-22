@@ -1,0 +1,7 @@
+Checking UTF-8 BOM on DeepIndexSvc closure sources...
+Compiling DeepIndexSvc.dpr (Win64 Release + detailed .map)...
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+11137 lines, 1.48 seconds, 2201932 bytes code, 441048 bytes data.
+CLOSURE_OK=True UNITS=62 DLLS=['advapi32.dll', 'kernel32.dll', 'oleaut32.dll', 'user32.dll'] VIOLATIONS=0
+PASS: D:\BCW\worktrees\deepbase-l1-wp9\BuildOutput\index-service\DeepIndexSvc.exe built with 0 warnings and clean static closure (D:\BCW\worktrees\deepbase-l1-wp9\BuildOutput\index-service\static-closure-report.json).

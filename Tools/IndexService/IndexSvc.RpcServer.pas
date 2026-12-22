@@ -499,9 +499,11 @@ begin
             ItemObj.AddPair('is_dir', TJSONBool.Create(Items[I].IsDir));
             ItemObj.AddPair('is_reparse', TJSONBool.Create(Items[I].IsReparsePoint));
             ItemObj.AddPair('is_cloud', TJSONBool.Create(Items[I].IsCloudPlaceholder));
+            ItemObj.AddPair('attributes', TJSONNumber.Create(Items[I].Attributes));
             ItemObj.AddPair('end_of_file', UIntToStr(Items[I].EndOfFile));
             ItemObj.AddPair('allocation_size', UIntToStr(Items[I].AllocationSize));
             ItemObj.AddPair('last_write_utc', UIntToStr(Items[I].LastWriteTimeUtc));
+            ItemObj.AddPair('meta_available', TJSONBool.Create(Items[I].MetaAvailable));
             Arr.AddElement(ItemObj);
           end;
           BatchObj.AddPair('items', Arr);
@@ -555,6 +557,8 @@ begin
     CReq.SupportsUtf16B64 := ClientSupportsB64;
     if Req.TryGetValue<TJSONObject>('cursor', CurObj) then
       TDbFsCursor.FromJsonObject(CurObj, CReq.Cursor);
+    CReq.PolicyDigest := CReq.Cursor.PolicyDigest;
+    Req.TryGetValue<string>('policy_digest', CReq.PolicyDigest);
 
     Vol := FindVolumeForPath(CReq.RootPath);
     if Vol = nil then

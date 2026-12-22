@@ -29,6 +29,10 @@ type
     [Test] procedure Test_Snapshot_CrcAtomicRestartEpochAndBitFlipReject;
     [Test] procedure Test_LoneSurrogate_ZeroCollisionAndUtf16B64;
     [Test] procedure Test_ScanTree_ConcurrentRenameNeverDropsSiblings;
+    [Test] procedure Test_Changes_OutsideSubtreeNoiseZeroAclAndNoResync;
+    [Test] procedure Test_Changes_InsideDeletedSubdirFallsBackToNearestLiveParent;
+    [Test] procedure Test_Changes_CrossBoundaryMoveEmitsInsideSideOnly;
+    [Test] procedure Test_Changes_AncestorRenameTriggersRootIdentityAndRetryExhaustedResyncs;
   end;
 
 implementation
@@ -47,6 +51,7 @@ type
   public
     DeniedSubstrings: TList<string>;
     CallCount: Integer;
+    ReturnRetry: Boolean;
     constructor Create;
     destructor Destroy; override;
     function CheckPathChain(const Caller: TDbCallerVisContext;
@@ -84,11 +89,16 @@ var
   Joined, Den: string;
 begin
   Inc(CallCount);
-  Joined := LowerCase(string.Join('\', ChainNames));
-  Result := vrAllowed;
-  for Den in DeniedSubstrings do
-    if Pos(LowerCase(Den), Joined) > 0 then
-      Result := vrDenied;
+  if ReturnRetry then
+    Result := vrRetryNeeded
+  else
+  begin
+    Joined := LowerCase(string.Join('\', ChainNames));
+    Result := vrAllowed;
+    for Den in DeniedSubstrings do
+      if Pos(LowerCase(Den), Joined) > 0 then
+        Result := vrDenied;
+  end;
 end;
 
 function MakeCaller(const CtxId: string = 'ctx-u1'; const Pol: string = ''): TDbCallerVisContext;
@@ -443,6 +453,222 @@ begin
     Assert.IsTrue(Seen.Contains('C.txt'));
   finally
     Seen.Free;
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Changes_OutsideSubtreeNoiseZeroAclAndNoResync;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, TargetDir, OutsideDir, OutsideSub, NoiseFile: TDbFileId128;
+  Checker: TControlledVisChecker;
+  Vis: IDbVisibilityChecker;
+  ScanRes: TDbFsScanTreeResult;
+  ChRes: TDbFsChangesResult;
+  Scopes: TArray<string>;
+  NeedsResync: Boolean;
+begin
+  Eng := TDbVolumeIndexEngine.Create('\\?\Volume{sub-noise}\', 'Z:\', 12345, 64);
+  Checker := TControlledVisChecker.Create;
+  Vis := Checker;
+  try
+    RootId := TDbFileId128.Create(5);
+    TargetDir := TDbFileId128.Create(10);
+    OutsideDir := TDbFileId128.Create(20);
+    OutsideSub := TDbFileId128.Create(21);
+    NoiseFile := TDbFileId128.Create(22);
+    Eng.SetRootFileId(RootId);
+    Eng.UpsertObject(TargetDir, RootId, 'Target', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(OutsideDir, RootId, 'Outside', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(OutsideSub, OutsideDir, 'Sub', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.SetVolumeState(vsReady);
+
+    ScanRes := Eng.ScanTree(TDbFsScanTreeRequest.Default('Z:\Target'), MakeCaller, Vis, nil);
+    Assert.IsTrue(ScanRes.Ok);
+    Checker.CallCount := 0;
+
+    Eng.UpsertObject(NoiseFile, OutsideSub, 'noise.log', FILE_ATTRIBUTE_ARCHIVE, 128, 4096, 2,
+      msHydrated, esAuthoritative, True, 200);
+    Eng.RenameOrMove(NoiseFile, OutsideSub, OutsideDir, 'noise.log', 'noise2.log', 201);
+    Eng.RemoveEdge(OutsideSub, OutsideDir, 'Sub', 202);
+
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Target', ScanRes.Cursor), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.Ok);
+    Assert.IsFalse(ChRes.ResyncRequired);
+    Assert.IsTrue(ChRes.SafeForReconcile);
+    Assert.AreEqual(0, Integer(Length(ChRes.Events)));
+    Assert.AreEqual(0, Integer(Length(ChRes.ReconcileScopes)));
+    Assert.AreEqual(0, Checker.CallCount, 'outside noise must trigger zero ACL syscalls');
+    Assert.IsTrue(ChRes.Cursor.Seq > ScanRes.Cursor.Seq, 'cursor must advance past outside noise');
+
+    Scopes := Eng.ComputeReconcileScope(TargetDir, OutsideDir, OutsideSub, NeedsResync);
+    Assert.IsFalse(NeedsResync);
+    Assert.AreEqual(0, Integer(Length(Scopes)));
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Changes_InsideDeletedSubdirFallsBackToNearestLiveParent;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, TargetDir, SubA, SubB, FileF: TDbFileId128;
+  Checker: TControlledVisChecker;
+  Vis: IDbVisibilityChecker;
+  ScanRes: TDbFsScanTreeResult;
+  ChRes: TDbFsChangesResult;
+  Scopes: TArray<string>;
+  NeedsResync: Boolean;
+  FoundSubA: Boolean;
+  S: string;
+begin
+  Eng := TDbVolumeIndexEngine.Create('\\?\Volume{sub-del}\', 'Z:\', 12345, 64);
+  Checker := TControlledVisChecker.Create;
+  Vis := Checker;
+  try
+    RootId := TDbFileId128.Create(5);
+    TargetDir := TDbFileId128.Create(10);
+    SubA := TDbFileId128.Create(11);
+    SubB := TDbFileId128.Create(12);
+    FileF := TDbFileId128.Create(13);
+    Eng.SetRootFileId(RootId);
+    Eng.UpsertObject(TargetDir, RootId, 'Target', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SubA, TargetDir, 'SubA', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(SubB, SubA, 'SubB', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(FileF, SubB, 'f.txt', FILE_ATTRIBUTE_ARCHIVE, 10, 4096, 1,
+      msHydrated, esAuthoritative);
+    Eng.SetVolumeState(vsReady);
+
+    ScanRes := Eng.ScanTree(TDbFsScanTreeRequest.Default('Z:\Target'), MakeCaller, Vis, nil);
+    Assert.IsTrue(ScanRes.Ok);
+
+    Eng.RemoveEdge(FileF, SubB, 'f.txt', 300);
+    Eng.RemoveEdge(SubB, SubA, 'SubB', 301);
+
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Target', ScanRes.Cursor), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.Ok);
+    Assert.IsFalse(ChRes.ResyncRequired);
+    FoundSubA := False;
+    for S in ChRes.ReconcileScopes do
+      if SameText(S, 'Z:\Target\SubA') then
+        FoundSubA := True;
+    Assert.IsTrue(FoundSubA, 'ReconcileScopes must fall back to nearest live parent Z:\Target\SubA');
+    Assert.AreEqual(1, Integer(Length(ChRes.Events)), 'only SubB delete under live SubA is visible');
+    Assert.IsTrue(ChRes.Events[0].FileId.Equals(SubB));
+
+    Scopes := Eng.ComputeReconcileScope(TargetDir, SubB, TDbFileId128.Zero, NeedsResync);
+    Assert.IsFalse(NeedsResync);
+    Assert.AreEqual(1, Integer(Length(Scopes)));
+    Assert.IsTrue(SameText(Scopes[0], 'Z:\Target\SubA'));
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Changes_CrossBoundaryMoveEmitsInsideSideOnly;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, TargetDir, OutsideDir, ExtFile, OutFile: TDbFileId128;
+  Checker: TControlledVisChecker;
+  Vis: IDbVisibilityChecker;
+  ScanRes: TDbFsScanTreeResult;
+  ChRes: TDbFsChangesResult;
+begin
+  Eng := TDbVolumeIndexEngine.Create('\\?\Volume{sub-xb}\', 'Z:\', 12345, 64);
+  Checker := TControlledVisChecker.Create;
+  Vis := Checker;
+  try
+    RootId := TDbFileId128.Create(5);
+    TargetDir := TDbFileId128.Create(10);
+    OutsideDir := TDbFileId128.Create(20);
+    ExtFile := TDbFileId128.Create(30);
+    OutFile := TDbFileId128.Create(31);
+    Eng.SetRootFileId(RootId);
+    Eng.UpsertObject(TargetDir, RootId, 'Target', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(OutsideDir, RootId, 'Outside', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(ExtFile, OutsideDir, 'ext.txt', FILE_ATTRIBUTE_ARCHIVE, 10, 4096, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(OutFile, TargetDir, 'out.txt', FILE_ATTRIBUTE_ARCHIVE, 10, 4096, 1,
+      msHydrated, esAuthoritative);
+    Eng.SetVolumeState(vsReady);
+
+    ScanRes := Eng.ScanTree(TDbFsScanTreeRequest.Default('Z:\Target'), MakeCaller, Vis, nil);
+    Assert.IsTrue(ScanRes.Ok);
+
+    Eng.RenameOrMove(ExtFile, OutsideDir, TargetDir, 'ext.txt', 'in.txt', 400);
+    Eng.RenameOrMove(OutFile, TargetDir, OutsideDir, 'out.txt', 'out_moved.txt', 401);
+
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Target', ScanRes.Cursor), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.Ok);
+    Assert.IsFalse(ChRes.ResyncRequired);
+    Assert.AreEqual(2, Integer(Length(ChRes.Events)));
+
+    Assert.IsFalse(ChRes.Events[0].VisibleOld);
+    Assert.AreEqual('', ChRes.Events[0].OldPath);
+    Assert.IsTrue(ChRes.Events[0].VisibleNew);
+    Assert.IsTrue(SameText(ChRes.Events[0].NewPath, 'Z:\Target\in.txt'));
+
+    Assert.IsTrue(ChRes.Events[1].VisibleOld);
+    Assert.IsTrue(SameText(ChRes.Events[1].OldPath, 'Z:\Target\out.txt'));
+    Assert.IsFalse(ChRes.Events[1].VisibleNew);
+    Assert.AreEqual('', ChRes.Events[1].NewPath);
+
+    Assert.AreEqual(1, Integer(Length(ChRes.ReconcileScopes)));
+    Assert.IsTrue(SameText(ChRes.ReconcileScopes[0], 'Z:\Target'));
+  finally
+    Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Changes_AncestorRenameTriggersRootIdentityAndRetryExhaustedResyncs;
+var
+  Eng: TDbVolumeIndexEngine;
+  RootId, ParentDir, ChildDir, FileA: TDbFileId128;
+  Checker: TControlledVisChecker;
+  Vis: IDbVisibilityChecker;
+  ScanRes: TDbFsScanTreeResult;
+  ChRes: TDbFsChangesResult;
+begin
+  Eng := TDbVolumeIndexEngine.Create('\\?\Volume{sub-anc}\', 'Z:\', 12345, 64);
+  Checker := TControlledVisChecker.Create;
+  Vis := Checker;
+  try
+    RootId := TDbFileId128.Create(5);
+    ParentDir := TDbFileId128.Create(10);
+    ChildDir := TDbFileId128.Create(11);
+    FileA := TDbFileId128.Create(12);
+    Eng.SetRootFileId(RootId);
+    Eng.UpsertObject(ParentDir, RootId, 'Parent', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.UpsertObject(ChildDir, ParentDir, 'Child', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 1,
+      msHydrated, esAuthoritative);
+    Eng.SetVolumeState(vsReady);
+
+    ScanRes := Eng.ScanTree(TDbFsScanTreeRequest.Default('Z:\Parent\Child'), MakeCaller, Vis, nil);
+    Assert.IsTrue(ScanRes.Ok);
+
+    Eng.UpsertObject(FileA, ChildDir, 'a.txt', FILE_ATTRIBUTE_ARCHIVE, 10, 4096, 2,
+      msHydrated, esAuthoritative, True, 500);
+    Checker.ReturnRetry := True;
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\Parent\Child', ScanRes.Cursor), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.ResyncRequired);
+    Assert.IsTrue(crAuthRetryExhausted in ChRes.CompletenessReasons);
+    Checker.ReturnRetry := False;
+
+    Eng.RenameOrMove(ParentDir, RootId, RootId, 'Parent', 'ParentRenamed', 501);
+    ChRes := Eng.Changes(TDbFsChangesRequest.Default('Z:\ParentRenamed\Child', ScanRes.Cursor), MakeCaller, Vis);
+    Assert.IsTrue(ChRes.RootIdentityChanged);
+    Assert.IsTrue(ChRes.ResyncRequired);
+    Assert.IsTrue(crRootIdentityChanged in ChRes.CompletenessReasons);
+  finally
     Eng.Free;
   end;
 end;

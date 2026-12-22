@@ -647,53 +647,112 @@ begin
   end;
 end;
 
+type
+  TParentScopeClass = (psUnknown, psInside, psProvablyOutside);
+
+  TParentSideInfo = record
+    HasParent: Boolean;
+    ScopeClass: TParentScopeClass;
+    OrigParentIdx: UInt32;
+    NearestLiveIdx: UInt32;
+    ExactIds: TArray<TDbFileId128>;
+    ExactNames: TArray<string>;
+    ExactPath: string;
+    ScopeIds: TArray<TDbFileId128>;
+    ScopeNames: TArray<string>;
+    ScopePath: string;
+  end;
+
+function ClassifyParentLocked(A: TEngineAccess; RootIdx, VolRootIdx: UInt32;
+  const PId: TDbFileId128; Ambiguous: Boolean): TParentSideInfo;
+var
+  Cur, E, NextParent, Depth: UInt32;
+  FoundLive, FoundTombstone, UsedTombstone: Boolean;
+begin
+  Result := System.Default(TParentSideInfo);
+  Result.OrigParentIdx := DB_INVALID_IDX;
+  Result.NearestLiveIdx := DB_INVALID_IDX;
+  if PId.IsZero then
+    Exit;
+  Result.HasParent := True;
+  if Ambiguous then
+    Exit;
+  Cur := A.FindObjIdxLocked(PId);
+  if Cur = DB_INVALID_IDX then
+    Exit;
+  Result.OrigParentIdx := Cur;
+  Result.NearestLiveIdx := Cur;
+  Depth := 0;
+  while (Cur <> DB_INVALID_IDX) and (Depth < 64) do
+  begin
+    if Cur = RootIdx then
+    begin
+      Result.ScopeClass := psInside;
+      if not A.BuildChainFromObjLocked(Result.OrigParentIdx, Result.ExactIds,
+        Result.ExactNames, Result.ExactPath) then
+      begin
+        Result.ExactIds := nil;
+        Result.ExactNames := nil;
+        Result.ExactPath := '';
+      end;
+      if not A.BuildChainFromObjLocked(Result.NearestLiveIdx, Result.ScopeIds,
+        Result.ScopeNames, Result.ScopePath) then
+      begin
+        Result.ScopeIds := nil;
+        Result.ScopeNames := nil;
+        Result.ScopePath := '';
+      end;
+      Exit;
+    end;
+    if (VolRootIdx <> DB_INVALID_IDX) and (Cur = VolRootIdx) then
+    begin
+      Result.ScopeClass := psProvablyOutside;
+      Exit;
+    end;
+
+    NextParent := DB_INVALID_IDX;
+    FoundLive := False;
+    FoundTombstone := False;
+    E := A.FObjFirstEdge[Cur];
+    while E <> DB_INVALID_IDX do
+    begin
+      if (A.FEdgeState[E] and DB_EDGE_DELETED) = 0 then
+      begin
+        NextParent := A.FEdgeParentObj[E];
+        FoundLive := True;
+        Break;
+      end;
+      E := A.FEdgeNextObjEdge[E];
+    end;
+    if not FoundLive then
+    begin
+      E := A.FObjFirstEdge[Cur];
+      while E <> DB_INVALID_IDX do
+      begin
+        NextParent := A.FEdgeParentObj[E];
+        FoundTombstone := True;
+        Break;
+      end;
+    end;
+    if (not FoundLive) and (not FoundTombstone) then
+      Break;
+    if NextParent = Cur then
+      Break;
+    UsedTombstone := not FoundLive;
+    Cur := NextParent;
+    if UsedTombstone then
+      Result.NearestLiveIdx := Cur;
+    Inc(Depth);
+  end;
+end;
+
 function EngineComputeReconcileScope(Engine: TDbVolumeIndexEngine;
   const RootId, OldParentId, NewParentId: TDbFileId128;
   out NeedsFullResync: Boolean): TArray<string>;
 var
   A: TEngineAccess;
-  RootIdx: UInt32;
-
-  function NearestVerifiableParent(const PId: TDbFileId128): string;
-  var
-    Cur, E, Depth: UInt32;
-    Ids: TArray<TDbFileId128>;
-    Names: TArray<string>;
-    Full: string;
-    Found: Boolean;
-  begin
-    Result := '';
-    if PId.IsZero then
-      Exit;
-    Cur := A.FindObjIdxLocked(PId);
-    Depth := 0;
-    while (Cur <> DB_INVALID_IDX) and (Depth < 64) do
-    begin
-      if A.IsAncestorLocked(RootIdx, Cur) then
-      begin
-        if A.BuildChainFromObjLocked(Cur, Ids, Names, Full) then
-          Exit(Full);
-      end;
-      E := A.FObjFirstEdge[Cur];
-      Found := False;
-      while E <> DB_INVALID_IDX do
-      begin
-        if (A.FEdgeState[E] and DB_EDGE_DELETED) = 0 then
-        begin
-          Cur := A.FEdgeParentObj[E];
-          Found := True;
-          Break;
-        end;
-        E := A.FEdgeNextObjEdge[E];
-      end;
-      if not Found then
-        Break;
-      Inc(Depth);
-    end;
-  end;
-
-var
-  OldScope, NewScope: string;
+  RootIdx, VolRootIdx: UInt32;
+  OldSide, NewSide: TParentSideInfo;
 begin
   A := TEngineAccess(Engine);
   Result := nil;
@@ -706,12 +765,34 @@ begin
       NeedsFullResync := True;
       Exit;
     end;
-    OldScope := NearestVerifiableParent(OldParentId);
-    NewScope := NearestVerifiableParent(NewParentId);
-    AddUniqueStr(Result, OldScope);
-    AddUniqueStr(Result, NewScope);
-    if Length(Result) = 0 then
+    VolRootIdx := A.FindObjIdxLocked(A.FRootFileId);
+    OldSide := ClassifyParentLocked(A, RootIdx, VolRootIdx, OldParentId, False);
+    NewSide := ClassifyParentLocked(A, RootIdx, VolRootIdx, NewParentId, False);
+    if ((not OldSide.HasParent) and (not NewSide.HasParent)) or
+       (OldSide.HasParent and (OldSide.ScopeClass = psUnknown)) or
+       (NewSide.HasParent and (NewSide.ScopeClass = psUnknown)) then
+    begin
       NeedsFullResync := True;
+      Exit;
+    end;
+    if OldSide.ScopeClass = psInside then
+    begin
+      if OldSide.ScopePath = '' then
+      begin
+        NeedsFullResync := True;
+        Exit;
+      end;
+      AddUniqueStr(Result, OldSide.ScopePath);
+    end;
+    if NewSide.ScopeClass = psInside then
+    begin
+      if NewSide.ScopePath = '' then
+      begin
+        NeedsFullResync := True;
+        Exit;
+      end;
+      AddUniqueStr(Result, NewSide.ScopePath);
+    end;
   finally
     A.UnlockShared;
   end;
@@ -723,19 +804,82 @@ function EngineChanges(Engine: TDbVolumeIndexEngine;
 var
   A: TEngineAccess;
   LEndSeq, LMinSeq, S: UInt64;
-  LRootIdx: UInt32;
+  LRootIdx, LVolRootIdx, LEntryObjIdx: UInt32;
   LRootId: TDbFileId128;
   LBatch: TList<TDbChangeRingEntry>;
   LEvents: TList<TDbFsChangeEvent>;
   Entry: TDbChangeRingEntry;
   Ev: TDbFsChangeEvent;
-  LScopes, LAllScopes: TArray<string>;
-  LNeedsResync, LRetryEx: Boolean;
-  LOldIds, LNewIds: TArray<TDbFileId128>;
-  LOldNames, LNewNames: TArray<string>;
-  LOldPath, LNewPath, LText, LB64: string;
+  LAllScopes: TArray<string>;
+  LRootOrAncChanged, LSideOk, LSideVisible, LSideRetryEx: Boolean;
+  LOldSide, LNewSide: TParentSideInfo;
+  LScopePath, LOutPath, LOutB64: string;
   LEnc: TDbFsNameEncoding;
-  I, J: Integer;
+  I: Integer;
+
+  function VerifyInsideSide(const Side: TParentSideInfo; const RawPath: string;
+    var Reasons: TDbFsCompletenessReasons; out SideVisible: Boolean;
+    out PathOut, B64Out: string; var EncOut: TDbFsNameEncoding;
+    out ScopePathOut: string; out RetryExhausted: Boolean): Boolean;
+  var
+    ExactVis, ScopeVis: TDbVisibilityCheckResult;
+    LocalEnc: TDbFsNameEncoding;
+  begin
+    Result := True;
+    RetryExhausted := False;
+    SideVisible := False;
+    PathOut := '';
+    B64Out := '';
+    ScopePathOut := '';
+    if Length(Side.ExactIds) > 0 then
+    begin
+      ExactVis := A.CheckDirVisWithRetry(Checker, Caller, Side.ExactIds,
+        Side.ExactNames, True, RetryExhausted);
+      if RetryExhausted then
+      begin
+        Include(Reasons, crAuthRetryExhausted);
+        Exit(False);
+      end;
+      if ExactVis = vrAllowed then
+      begin
+        SideVisible := True;
+        EncodePathLossless(RawPath, Req.SupportsUtf16B64, PathOut, B64Out,
+          LocalEnc, Reasons);
+        if LocalEnc = neUtf16LeB64 then
+        begin
+          PathOut := '';
+          EncOut := neUtf16LeB64;
+        end
+        else
+          B64Out := '';
+      end;
+      if Side.NearestLiveIdx = Side.OrigParentIdx then
+        ScopeVis := ExactVis
+      else
+      begin
+        ScopeVis := A.CheckDirVisWithRetry(Checker, Caller, Side.ScopeIds,
+          Side.ScopeNames, True, RetryExhausted);
+        if RetryExhausted then
+        begin
+          Include(Reasons, crAuthRetryExhausted);
+          Exit(False);
+        end;
+      end;
+    end
+    else
+    begin
+      ScopeVis := A.CheckDirVisWithRetry(Checker, Caller, Side.ScopeIds,
+        Side.ScopeNames, True, RetryExhausted);
+      if RetryExhausted then
+      begin
+        Include(Reasons, crAuthRetryExhausted);
+        Exit(False);
+      end;
+    end;
+    if ScopeVis = vrAllowed then
+      ScopePathOut := Side.ScopePath;
+  end;
+
 begin
   A := TEngineAccess(Engine);
   Result := System.Default(TDbFsChangesResult);
@@ -751,7 +895,7 @@ begin
          (Req.Cursor.ChangeLogEpochGuid <> A.FEpochGuid) or
          (Req.Cursor.VolumeGuid <> A.FVolumeGuid) or
          (Req.Cursor.CallerVisibilityContextId <> Caller.ContextId) or
-         (Req.Cursor.PolicyDigest <> Caller.PolicyDigest) then
+         (Req.Cursor.PolicyDigest <> Req.PolicyDigest) then
       begin
         Result.ResyncRequired := True;
         Result.ErrorReason := erResyncRequired;
@@ -808,7 +952,28 @@ begin
         Include(Result.CompletenessReasons, crRingOverflow);
         Break;
       end;
-      if Entry.FileId.Equals(LRootId) and (Entry.Kind in [ckDelete, ckRenameMove]) then
+
+      A.LockShared;
+      try
+        LRootIdx := A.FindObjIdxLocked(LRootId);
+        LVolRootIdx := A.FindObjIdxLocked(A.FRootFileId);
+        LEntryObjIdx := A.FindObjIdxLocked(Entry.FileId);
+        LRootOrAncChanged := (LRootIdx = DB_INVALID_IDX) or
+          ((Entry.Kind in [ckDelete, ckRenameMove, ckReparseChange]) and
+           (Entry.FileId.Equals(LRootId) or
+            ((LEntryObjIdx <> DB_INVALID_IDX) and A.IsAncestorLocked(LEntryObjIdx, LRootIdx))));
+        if not LRootOrAncChanged then
+        begin
+          LOldSide := ClassifyParentLocked(A, LRootIdx, LVolRootIdx,
+            Entry.OldParentFileId, Entry.Ambiguous);
+          LNewSide := ClassifyParentLocked(A, LRootIdx, LVolRootIdx,
+            Entry.NewParentFileId, Entry.Ambiguous);
+        end;
+      finally
+        A.UnlockShared;
+      end;
+
+      if LRootOrAncChanged then
       begin
         Result.RootIdentityChanged := True;
         Result.ResyncRequired := True;
@@ -822,6 +987,20 @@ begin
         Break;
       end;
 
+      if ((not LOldSide.HasParent) and (not LNewSide.HasParent)) or
+         (LOldSide.HasParent and (LOldSide.ScopeClass = psUnknown)) or
+         (LNewSide.HasParent and (LNewSide.ScopeClass = psUnknown)) or
+         ((LOldSide.ScopeClass = psInside) and (Length(LOldSide.ScopeIds) = 0)) or
+         ((LNewSide.ScopeClass = psInside) and (Length(LNewSide.ScopeIds) = 0)) then
+      begin
+        Result.ResyncRequired := True;
+        Break;
+      end;
+
+      // Skip volume-level noise provably outside Req.RootPath with zero ACL syscalls.
+      if (LOldSide.ScopeClass <> psInside) and (LNewSide.ScopeClass <> psInside) then
+        Continue;
+
       Ev := System.Default(TDbFsChangeEvent);
       Ev.Seq := Entry.Seq;
       Ev.Kind := Entry.Kind;
@@ -829,76 +1008,43 @@ begin
       Ev.OldParentFileId := Entry.OldParentFileId;
       Ev.NewParentFileId := Entry.NewParentFileId;
       Ev.UtcTime := Entry.UtcTime;
+      LEnc := Ev.NameEncoding;
 
-      // Verify old parent visibility outside lock; never leak hidden deleted path!
-      if not Entry.OldParentFileId.IsZero then
+      if LOldSide.ScopeClass = psInside then
       begin
-        A.LockShared;
-        try
-          LOldIds := nil; LOldNames := nil; LOldPath := '';
-          if A.FindObjIdxLocked(Entry.OldParentFileId) <> DB_INVALID_IDX then
-            A.BuildChainFromObjLocked(A.FindObjIdxLocked(Entry.OldParentFileId),
-              LOldIds, LOldNames, LOldPath);
-        finally
-          A.UnlockShared;
-        end;
-        if (Length(LOldIds) > 0) and
-           (A.CheckDirVisWithRetry(Checker, Caller, LOldIds, LOldNames, True, LRetryEx) = vrAllowed) then
+        LSideOk := VerifyInsideSide(LOldSide, Entry.OldPath, Result.CompletenessReasons,
+          LSideVisible, LOutPath, LOutB64, LEnc, LScopePath, LSideRetryEx);
+        if not LSideOk then
         begin
-          Ev.VisibleOld := True;
-          EncodePathLossless(Entry.OldPath, Req.SupportsUtf16B64, LText, LB64, LEnc,
-            Result.CompletenessReasons);
-          if LEnc = neUtf16LeB64 then
-          begin
-            Ev.OldPathUtf16B64 := LB64;
-            Ev.NameEncoding := neUtf16LeB64;
-          end
-          else
-            Ev.OldPath := LText;
-        end
-        else
-          Ev.VisibleOld := False;
-      end;
-
-      if not Entry.NewParentFileId.IsZero then
-      begin
-        A.LockShared;
-        try
-          LNewIds := nil; LNewNames := nil; LNewPath := '';
-          if A.FindObjIdxLocked(Entry.NewParentFileId) <> DB_INVALID_IDX then
-            A.BuildChainFromObjLocked(A.FindObjIdxLocked(Entry.NewParentFileId),
-              LNewIds, LNewNames, LNewPath);
-        finally
-          A.UnlockShared;
+          if LSideRetryEx then
+            Result.ResyncRequired := True;
+          Break;
         end;
-        if (Length(LNewIds) > 0) and
-           (A.CheckDirVisWithRetry(Checker, Caller, LNewIds, LNewNames, True, LRetryEx) = vrAllowed) then
-        begin
-          Ev.VisibleNew := True;
-          EncodePathLossless(Entry.NewPath, Req.SupportsUtf16B64, LText, LB64, LEnc,
-            Result.CompletenessReasons);
-          if LEnc = neUtf16LeB64 then
-          begin
-            Ev.NewPathUtf16B64 := LB64;
-            Ev.NameEncoding := neUtf16LeB64;
-          end
-          else
-            Ev.NewPath := LText;
-        end
-        else
-          Ev.VisibleNew := False;
+        Ev.VisibleOld := LSideVisible;
+        Ev.OldPath := LOutPath;
+        Ev.OldPathUtf16B64 := LOutB64;
+        if LScopePath <> '' then
+          AddUniqueStr(LAllScopes, LScopePath);
       end;
 
-      // Compute minimal verifiable parent reconcile_scopes (never old deleted dir!).
-      LScopes := EngineComputeReconcileScope(Engine, LRootId, Entry.OldParentFileId,
-        Entry.NewParentFileId, LNeedsResync);
-      if LNeedsResync then
+      if LNewSide.ScopeClass = psInside then
       begin
-        Result.ResyncRequired := True;
-        Break;
+        LSideOk := VerifyInsideSide(LNewSide, Entry.NewPath, Result.CompletenessReasons,
+          LSideVisible, LOutPath, LOutB64, LEnc, LScopePath, LSideRetryEx);
+        if not LSideOk then
+        begin
+          if LSideRetryEx then
+            Result.ResyncRequired := True;
+          Break;
+        end;
+        Ev.VisibleNew := LSideVisible;
+        Ev.NewPath := LOutPath;
+        Ev.NewPathUtf16B64 := LOutB64;
+        if LScopePath <> '' then
+          AddUniqueStr(LAllScopes, LScopePath);
       end;
-      for J := 0 to High(LScopes) do
-        AddUniqueStr(LAllScopes, LScopes[J]);
+
+      Ev.NameEncoding := LEnc;
       if Ev.VisibleOld or Ev.VisibleNew then
         LEvents.Add(Ev);
     end;

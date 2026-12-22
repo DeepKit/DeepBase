@@ -163,9 +163,10 @@ var
   ChRes: TDbFsChangesResult;
   ScopeDir: string;
 begin
-  ChReq := TDbFsChangesRequest.Default(SyncRoot, SavedCursor);
+  ChReq := TDbFsChangesRequest.Default(SyncRoot, SavedCursor); // 自动继承 Cursor.PolicyDigest
   ChReq.MaxEvents := 1024;
   ChReq.SupportsUtf16B64 := True;
+  // 如本地规则摘要变化可显式覆盖：ChReq.PolicyDigest := CurrentRuleDigest; 不一致将返回 ResyncRequired=True (erResyncRequired)
 
   ChRes := Client.Changes(ChReq);
   if (not ChRes.Ok) then
@@ -192,6 +193,8 @@ begin
     SavedCursor := ChRes.Cursor;
 end;
 ```
+
+> `L1-WP8.1` 契约补充：`ScanTree` 完整透传 `TDbFsTreeItem` 的 `ParentFileId`、`IsReparsePoint`、`IsCloudPlaceholder`、`Attributes`、`EndOfFile`、`AllocationSize`、`LastWriteTimeUtc` 与 `MetaAvailable`（若旧线缆缺失 `meta_available` 但存在 `end_of_file` 则默认置 `True`）；`EngineChanges` 按 `Req.RootPath` 子树三态分类（`psInside` / `psProvablyOutside` / `psUnknown`）过滤整卷级杂音，子树外并发写入零事件、零外部 ACL 系统调用且不置 `ResyncRequired`；`TDbFsChangesRequest.PolicyDigest` 默认取自 `ACursor.PolicyDigest`，显式改换将触发 `erResyncRequired`。
 
 ### 3.4 空间占用与硬链接去重统计（`Stats` — `#07 DeepMoveC`）
 
@@ -334,8 +337,8 @@ try:
                 cursor = end.get("cursor")
                 break
 
-        # 3. 增量 changes（遇到 resync_required / root_identity_changed 重跑 scan_tree）
-        cres = cli.changes(r"D:\Workspace", cursor=cursor, max_events=1024)
+        # 3. 增量 changes（policy_digest 默认沿用 cursor["policy_digest"]；变更时触发 resync_required）
+        cres = cli.changes(r"D:\Workspace", cursor=cursor, max_events=1024, policy_digest=cursor.get("policy_digest"))
 
         # 4. 硬链接去重 stats（无 reclaimable_bytes）
         st = cli.stats(r"D:\Workspace", kind="tree")

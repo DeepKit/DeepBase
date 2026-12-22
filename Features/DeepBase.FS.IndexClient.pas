@@ -559,6 +559,8 @@ var
   Deadline: UInt64;
   LErr: DWORD;
   I: Integer;
+  LAttrI64: Int64;
+  LHasEof: Boolean;
   Items: TArray<TDbFsTreeItem>;
 begin
   Result := System.Default(TDbFsScanTreeResult);
@@ -616,12 +618,27 @@ begin
               Items[I] := System.Default(TDbFsTreeItem);
               if JItem.TryGetValue<string>('file_id', S) then
                 TDbFileId128.TryParseHex(S, Items[I].FileId);
+              if JItem.TryGetValue<string>('parent_file_id', S) then
+                TDbFileId128.TryParseHex(S, Items[I].ParentFileId);
               if JItem.TryGetValue<string>('name_encoding', S) then
                 StrToFsNameEncoding(S, Items[I].NameEncoding);
               JItem.TryGetValue<string>('name', Items[I].Name);
               JItem.TryGetValue<string>('path', Items[I].RelativePath);
               JItem.TryGetValue<string>('path_utf16_b64', Items[I].PathUtf16B64);
               JItem.TryGetValue<Boolean>('is_dir', Items[I].IsDir);
+              JItem.TryGetValue<Boolean>('is_reparse', Items[I].IsReparsePoint);
+              JItem.TryGetValue<Boolean>('is_cloud', Items[I].IsCloudPlaceholder);
+              if JItem.TryGetValue<Int64>('attributes', LAttrI64) and (LAttrI64 >= 0) then
+                Items[I].Attributes := Cardinal(LAttrI64);
+              LHasEof := JItem.TryGetValue<string>('end_of_file', S);
+              if LHasEof then
+                TryParseUInt64Str(S, Items[I].EndOfFile);
+              if JItem.TryGetValue<string>('allocation_size', S) then
+                TryParseUInt64Str(S, Items[I].AllocationSize);
+              if JItem.TryGetValue<string>('last_write_utc', S) then
+                TryParseUInt64Str(S, Items[I].LastWriteTimeUtc);
+              if not JItem.TryGetValue<Boolean>('meta_available', Items[I].MetaAvailable) then
+                Items[I].MetaAvailable := LHasEof;
             end;
           Inc(Result.ItemCount, UInt64(Length(Items)));
           if Assigned(OnBatch) and (not OnBatch(Items)) then
@@ -681,6 +698,7 @@ begin
     JReq.AddPair('root_path', Req.RootPath);
     JReq.AddPair('cursor', Req.Cursor.ToJsonObject);
     JReq.AddPair('max_events', TJSONNumber.Create(Req.MaxEvents));
+    JReq.AddPair('policy_digest', Req.PolicyDigest);
     if not PipeWriteJsonFrame(FHandle, JReq, DB_FS_INDEX_MAX_FRAME_BYTES,
       FStopEvent, FOptions.IdleTimeoutMs, Deadline, LErr, ErrMsg) then
     begin

@@ -327,6 +327,7 @@ type
     Cursor: TDbFsCursor;
     MaxEvents: Integer;
     SupportsUtf16B64: Boolean;
+    PolicyDigest: string;
     class function Default(const ARootPath: string;
       const ACursor: TDbFsCursor): TDbFsChangesRequest; static;
   end;
@@ -692,6 +693,7 @@ begin
   Result.Cursor := ACursor;
   Result.MaxEvents := 1024;
   Result.SupportsUtf16B64 := True;
+  Result.PolicyDigest := ACursor.PolicyDigest;
 end;
 
 class function TDbFsStatsRequest.Default(const ARootPath: string;

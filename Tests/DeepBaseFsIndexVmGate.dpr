@@ -294,11 +294,15 @@ var
   VolIdx, I: Integer;
   SReq: TDbFsSearchRequest;
   SRes: TDbFsSearchResult;
+  TReq: TDbFsScanTreeRequest;
   TRes: TDbFsScanTreeResult;
   StRes: TDbFsStatsResult;
+  ChReq: TDbFsChangesRequest;
   ChRes: TDbFsChangesResult;
   SavedCursor: TDbFsCursor;
-  SawCjk, SawPinyin, SawOutside, SawCreate, SawRename, SawDelete, SawScope: Boolean;
+  SawCjk, SawPinyin, SawOutside, SawHlMeta, SawCreate, SawRename, SawDelete, SawScope, SawNoiseAdvance: Boolean;
+  ExtNoiseFile, ExtNoiseRenamed: string;
+  StartSeq: UInt64;
   WaitDl: UInt64;
 begin
   Result := False;
@@ -324,7 +328,7 @@ begin
     GLog.Add(OutTxt);
     Exit;
   end;
-  LogLine('PASS: DeepBaseFsIndexTests (40/40) inside clean VM');
+  LogLine('PASS: DeepBaseFsIndexTests (all passed) inside clean VM');
 
   // 2. Real NTFS hardlinks, OpenFileById & junction
   if not RunNtfsLab(TPath.Combine(WorkDir, 'ntfs_lab')) then
@@ -422,28 +426,87 @@ begin
   end;
   LogLine('PASS: Live CJK + Pinyin ("bb") search found ' + CjkName);
 
-  // 6. Live scan_tree on FsIndexLiveData (safe_for_reconcile=true, junction NOT descended)
+  // 6. Live scan_tree on FsIndexLiveData (safe_for_reconcile=true, junction NOT descended, metadata + policy_digest)
   SawOutside := False;
-  TRes := Client.ScanTree(TDbFsScanTreeRequest.Default(LiveRoot),
+  SawHlMeta := False;
+  TReq := TDbFsScanTreeRequest.Default(LiveRoot);
+  TReq.PolicyDigest := 'vm-gate-pol-v1';
+  TRes := Client.ScanTree(TReq,
     function(const Items: TArray<TDbFsTreeItem>): Boolean
     var
       K: Integer;
     begin
       for K := 0 to High(Items) do
+      begin
         if Pos('outside_only.txt', LowerCase(Items[K].RelativePath)) > 0 then
           SawOutside := True;
+        if SameText(Items[K].Name, 'hl_a.bin') and
+           Items[K].MetaAvailable and
+           (Items[K].EndOfFile = 4096) and
+           (Items[K].Attributes <> 0) and
+           (not Items[K].ParentFileId.IsZero) then
+          SawHlMeta := True;
+      end;
       Result := True;
     end);
-  if (not TRes.Ok) or (not TRes.SafeForReconcile) or (TRes.ItemCount < 4) or SawOutside then
+  if (not TRes.Ok) or (not TRes.SafeForReconcile) or (TRes.ItemCount < 4) or
+     SawOutside or (not SawHlMeta) or (TRes.Cursor.PolicyDigest <> 'vm-gate-pol-v1') then
   begin
-    LogLine(Format('FAIL: Live scan_tree ok=%s safe=%s items=%u saw_outside=%s',
+    LogLine(Format('FAIL: Live scan_tree ok=%s safe=%s items=%u saw_outside=%s hl_meta=%s pol=%s',
       [BoolToStr(TRes.Ok, True), BoolToStr(TRes.SafeForReconcile, True),
-       TRes.ItemCount, BoolToStr(SawOutside, True)]));
+       TRes.ItemCount, BoolToStr(SawOutside, True), BoolToStr(SawHlMeta, True),
+       TRes.Cursor.PolicyDigest]));
     Exit;
   end;
   SavedCursor := TRes.Cursor;
-  LogLine(Format('PASS: Live scan_tree items=%u safe_for_reconcile=true seq=%u junction_skipped=true',
-    [TRes.ItemCount, SavedCursor.Seq]));
+  LogLine(Format('PASS: Live scan_tree items=%u safe_for_reconcile=true seq=%u junction_skipped=true meta=true pol=%s',
+    [TRes.ItemCount, SavedCursor.Seq, SavedCursor.PolicyDigest]));
+
+  // 6b. Live shared-volume C:\ outside-subtree noise MUST NOT trigger resync_required + policy_digest mismatch MUST trigger it
+  StartSeq := SavedCursor.Seq;
+  ExtNoiseFile := TPath.Combine(ExtRoot, 'outside_noise.log');
+  ExtNoiseRenamed := TPath.Combine(ExtRoot, 'outside_noise_2.log');
+  TFile.WriteAllText(ExtNoiseFile, 'outside noise');
+  MoveFileW(PWideChar(ExtNoiseFile), PWideChar(ExtNoiseRenamed));
+  TFile.Delete(ExtNoiseRenamed);
+  SawNoiseAdvance := False;
+  WaitDl := GetTickCount64 + 8000;
+  while (GetTickCount64 < WaitDl) and (not SawNoiseAdvance) do
+  begin
+    ChRes := Client.Changes(TDbFsChangesRequest.Default(LiveRoot, SavedCursor));
+    if (not ChRes.Ok) or ChRes.ResyncRequired or (not ChRes.SafeForReconcile) or
+       (Length(ChRes.Events) > 0) or (Length(ChRes.ReconcileScopes) > 0) then
+    begin
+      LogLine(Format('FAIL: Live outside-noise changes ok=%s resync=%s safe=%s ev=%d scopes=%d',
+        [BoolToStr(ChRes.Ok, True), BoolToStr(ChRes.ResyncRequired, True),
+         BoolToStr(ChRes.SafeForReconcile, True), Length(ChRes.Events),
+         Length(ChRes.ReconcileScopes)]));
+      Exit;
+    end;
+    if ChRes.Cursor.Seq > StartSeq then
+    begin
+      SavedCursor := ChRes.Cursor;
+      SawNoiseAdvance := True;
+    end
+    else
+      Sleep(300);
+  end;
+  if not SawNoiseAdvance then
+  begin
+    LogLine(Format('FAIL: Live outside-noise cursor did not advance past seq=%u', [StartSeq]));
+    Exit;
+  end;
+  ChReq := TDbFsChangesRequest.Default(LiveRoot, SavedCursor);
+  ChReq.PolicyDigest := 'vm-gate-pol-v2';
+  ChRes := Client.Changes(ChReq);
+  if (not ChRes.ResyncRequired) or (ChRes.ErrorReason <> erResyncRequired) then
+  begin
+    LogLine(Format('FAIL: PolicyDigest mismatch expected resync_required got resync=%s err=%s',
+      [BoolToStr(ChRes.ResyncRequired, True), FsErrorReasonToStr(ChRes.ErrorReason)]));
+    Exit;
+  end;
+  LogLine(Format('PASS: Live C:\ outside-noise changes kept resync_required=false (seq %u->%u) & policy_digest mismatch triggered erResyncRequired',
+    [StartSeq, SavedCursor.Seq]));
 
   // 7. Live stats(kind=tree)
   StRes := Client.Stats(TDbFsStatsRequest.Default(LiveRoot, skTree));
@@ -473,6 +536,11 @@ begin
   while (GetTickCount64 < WaitDl) and (not (SawCreate and SawRename and SawDelete)) do
   begin
     ChRes := Client.Changes(TDbFsChangesRequest.Default(LiveRoot, SavedCursor));
+    if ChRes.ResyncRequired then
+    begin
+      LogLine('FAIL: Live inside changes unexpectedly returned resync_required=true');
+      Exit;
+    end;
     if ChRes.Ok then
     begin
       for I := 0 to High(ChRes.Events) do

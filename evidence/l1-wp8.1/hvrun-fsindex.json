@@ -1,0 +1,28 @@
+{
+  "vm": "Into-L",
+  "timedOut": false,
+  "guestExe": "2181632 bytes | 2026-12-22 18:04:44 | sha256=373F6C64417095FF",
+  "snapshotRestored": true,
+  "passed": true,
+  "op": "test",
+  "finishedUtc": "2026-12-22T10:06:30.1068351Z",
+  "collectedArtifacts": {
+    "C:\\AsToldLab\\FsIndexGateWp81\\vm-tests.xml": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_180330_71cf9d\\vm-tests.xml",
+    "C:\\AsToldLab\\FsIndexGateWp81\\fsindex-gate-out.txt": "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261222_180330_71cf9d\\fsindex-gate-out.txt"
+  },
+  "durationSec": 168.85,
+  "exeMatchesHost": true,
+  "leaseId": "lease_0225b0b4801e",
+  "stdoutTail": "[2026-12-22T18:04:48] Starting L1-WP8H HyperV VM Gate in C:\\AsToldLab\\FsIndexGateWp81\n[2026-12-22T18:04:50] PASS: DeepBaseFsIndexTests (all passed) inside clean VM\n[2026-12-22T18:04:51] PASS: Real NTFS 3-hardlink FileId128 + OpenFileById(links=3,size=4096) + Junction reparse\n[2026-12-22T18:04:56] PASS: --install reached running\n[2026-12-22T18:04:56] PASS: Protected data dir & SCM LCRP DACLs verified\n[2026-12-22T18:04:56] Volume C:\\ state=building_skeleton objects=1 edges=0 failed_dirs=0\n[2026-12-22T18:04:59] Volume C:\\ state=hydrating_meta objects=129535 edges=138813 failed_dirs=0\n[2026-12-22T18:05:09] Volume C:\\ state=hydrating_meta objects=129539 edges=147676 failed_dirs=0\n[2026-12-22T18:05:20] Volume C:\\ state=hydrating_meta objects=129539 edges=159064 failed_dirs=0\n[2026-12-22T18:05:30] Volume C:\\ state=hydrating_meta objects=129539 edges=159821 failed_dirs=0\n[2026-12-22T18:05:40] Volume C:\\ state=hydrating_meta objects=129539 edges=159881 failed_dirs=0\n[2026-12-22T18:05:51] Hello retry err=\n[2026-12-22T18:06:01] Hello retry err=\n[2026-12-22T18:06:11] Hello retry err=\n[2026-12-22T18:06:17] Volume C:\\ state=ready objects=129612 edges=171313 failed_dirs=0\n[2026-12-22T18:06:17] PASS: Live two-phase SCM handshake + volumes[1] C:\\ ready (objects=129612 edges=171313 applied_usn=79812016 epoch=52f1a862-58cd-4ee0-804d-dd8efd9237a9)\n[2026-12-22T18:06:17] PASS: Live CJK + Pinyin (\"bb\") search found 报表_2026.txt\n[2026-12-22T18:06:17] PASS: Live scan_tree items=7 safe_for_reconcile=true seq=152 junction_skipped=true meta=true pol=vm-gate-pol-v1\n[2026-12-22T18:06:17] PASS: Live C:\\ outside-noise changes kept resync_required=false (seq 152->158) & policy_digest mismatch triggered erResyncRequired\n[2026-12-22T18:06:17] PASS: Live stats files=4 dirs=3 logical=8225 unique_alloc=4136 ext_hl_known=True\n[2026-12-22T18:06:17] PASS: Live USN changes observed create+rename+delete & parent reconcile_scopes[]\n[2026-12-22T18:06:19] Volume C:\\ state=building_skeleton objects=1 edges=0 failed_dirs=0\n[2026-12-22T18:06:20] Volume C:\\ state=replaying_usn objects=129616 edges=171320 failed_dirs=0\n[2026-12-22T18:06:21] Volume C:\\ state=ready objects=129619 edges=171327 failed_dirs=0\n[2026-12-22T18:06:21] PASS: Post-upgrade snapshot reload + new epoch (65cf862a-64c0-4089-9b1e-ecfe30ed06c0) rejected old cursor with resync_required=true\n[2026-12-22T18:06:27] VM_BENCH_100K: {\"objects\":100000,\"edges\":99999,\"unique_names\":99999,\"build_ms\":175.4,\"rss_before_mb\":7.23,\"rss_after_mb\":26.07,\"rss_delta_mb\":18.83,\"private_delta_mb\":18.50,\"rss_bytes_per_obj\":197.5\n,\"search_latencies\":{\"relevance\":{\"p50_ms\":14.98,\"p95_ms\":30.39,\"p99_ms\":33.69},\"name_asc\":{\"p50_ms\":13.42,\"p95_ms\":24.67,\"p99_ms\":25.92},\"size_desc\":{\"p50_ms\":14.89,\"p95_ms\":27.41,\"p99_ms\":31.63},\"mtime_desc\":{\"p50_ms\":12.13,\"p95_ms\":21.30,\"p99_ms\":21.78}},\"stream_items\":50008,\"stream_rss_before_mb\":25.65,\"stream_rss_peak_mb\":25.69,\"stream_rss_delta_mb\":0.04,\"stream_ok\":true}\n[2026-12-22T18:06:27] PASS: --uninstall --purge-data left zero residue\n[2026-12-22T18:06:27] L1-WP8 HyperV Gate: PASS\n",
+  "profileId": "deepbase.l1.wp81.fsindex.gate.v1",
+  "artifactsPushed": 5,
+  "hostExe": "2181632 bytes | 2026-12-22 18:02:52 | sha256=373F6C64417095FF",
+  "exitCode": 0,
+  "status": "ok",
+  "logs": [
+    "C:\\AsToldLab\\FsIndexGateWp81\\intopool-5deb5d68.log",
+    "C:\\AsToldLab\\FsIndexGateWp81\\intopool-5deb5d68.log.err"
+  ],
+  "parallel": true,
+  "id": "req_20261222_180330_71cf9d"
+}

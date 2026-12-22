@@ -9,11 +9,17 @@ interface
 uses
   DUnitX.TestFramework,
   System.SysUtils,
+  System.Classes,
   System.IOUtils,
+  System.SyncObjs,
+  System.Generics.Collections,
   Winapi.Windows,
   DeepBase.FS.IndexContract,
   DeepBase.IPC.NamedPipe,
-  DeepBase.FS.IndexClient;
+  DeepBase.FS.IndexClient,
+  IndexSvc.Visibility,
+  IndexSvc.Engine,
+  IndexSvc.RpcServer;
 
 type
   [TestFixture]
@@ -22,6 +28,7 @@ type
     [Test] procedure Test_Tier0Fallback_AllowedOnlyForNotInstalledOrStopped;
     [Test] procedure Test_FailClosed_SecurityAndTransitioningNeverFallback;
     [Test] procedure Test_EverythingHook_OnlyForSearchWithoutRootNeverForScanOrChanges;
+    [Test] procedure Test_RpcRoundTrip_ScanTreeMetadataAndPolicyDigestChanges;
   end;
 
 implementation
@@ -172,6 +179,199 @@ begin
   LStRes := LClient.Stats(TDbFsStatsRequest.Default('C:\'));
   Assert.IsFalse(LStRes.Ok);
   Assert.AreEqual(1, HookCalls, 'Everything hook must NEVER be called for stats');
+end;
+
+type
+  TRpcAllowAllChecker = class(TInterfacedObject, IDbVisibilityChecker)
+  public
+    function CheckPathChain(const Caller: TDbCallerVisContext;
+      const VolumeRoot: string; VolumeSerial: UInt64;
+      const ChainFileIds: TArray<TDbFileId128>;
+      const ChainNames: TArray<string>;
+      RequireListOnLast: Boolean): TDbVisibilityCheckResult;
+  end;
+
+  TRpcServerThread = class(TThread)
+  private
+    FServer: TDbIndexRpcServer;
+    FReady: TEvent;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AServer: TDbIndexRpcServer);
+    destructor Destroy; override;
+    function WaitReady(TimeoutMs: Cardinal = 3000): Boolean;
+  end;
+
+function TRpcAllowAllChecker.CheckPathChain(const Caller: TDbCallerVisContext;
+  const VolumeRoot: string; VolumeSerial: UInt64;
+  const ChainFileIds: TArray<TDbFileId128>; const ChainNames: TArray<string>;
+  RequireListOnLast: Boolean): TDbVisibilityCheckResult;
+begin
+  Result := vrAllowed;
+end;
+
+constructor TRpcServerThread.Create(AServer: TDbIndexRpcServer);
+begin
+  inherited Create(True);
+  FreeOnTerminate := False;
+  FServer := AServer;
+  FReady := TEvent.Create(nil, True, False, '');
+end;
+
+destructor TRpcServerThread.Destroy;
+begin
+  FReady.Free;
+  inherited Destroy;
+end;
+
+function TRpcServerThread.WaitReady(TimeoutMs: Cardinal): Boolean;
+begin
+  Result := FReady.WaitFor(TimeoutMs) = wrSignaled;
+end;
+
+procedure TRpcServerThread.Execute;
+begin
+  FServer.RunAcceptLoop(
+    procedure
+    begin
+      FReady.SetEvent;
+    end);
+end;
+
+procedure TTestDeepBaseFsIndexClient.Test_RpcRoundTrip_ScanTreeMetadataAndPolicyDigestChanges;
+const
+  CRecallOnDataAccess = $00400000;
+var
+  LPipe: string;
+  LStop: THandle;
+  LEng: TDbVolumeIndexEngine;
+  LSrv: TDbIndexRpcServer;
+  LThr: TRpcServerThread;
+  LClient: IDbFsIndexClient;
+  LRootId, LSyncId, LSubId, LOtherId, LFileId, LReparseId, LCloudId, LNoiseId: TDbFileId128;
+  LScanReq: TDbFsScanTreeRequest;
+  LScanRes: TDbFsScanTreeResult;
+  LChReq: TDbFsChangesRequest;
+  LChRes: TDbFsChangesResult;
+  LItems: TList<TDbFsTreeItem>;
+  LItem: TDbFsTreeItem;
+  LSawFile, LSawReparse, LSawCloud: Boolean;
+  LOldSeq: UInt64;
+begin
+  LPipe := '\\.\pipe\DeepBaseTest.Wp81.' +
+    TGUID.NewGuid.ToString.Replace('{', '').Replace('}', '').Replace('-', '');
+  LStop := CreateEventW(nil, True, False, nil);
+  LEng := TDbVolumeIndexEngine.Create('\\?\Volume{wp81-rpc}\', 'Z:\', 7777, 64);
+  LSrv := TDbIndexRpcServer.Create(LPipe, smSameUser, LStop, TRpcAllowAllChecker.Create);
+  LSrv.AddVolume(LEng);
+  LThr := TRpcServerThread.Create(LSrv);
+  LItems := TList<TDbFsTreeItem>.Create;
+  try
+    LRootId := TDbFileId128.Create(5);
+    LSyncId := TDbFileId128.Create(10);
+    LSubId := TDbFileId128.Create(11);
+    LOtherId := TDbFileId128.Create(20);
+    LFileId := TDbFileId128.Create(101);
+    LReparseId := TDbFileId128.Create(102);
+    LCloudId := TDbFileId128.Create(103);
+    LNoiseId := TDbFileId128.Create(201);
+    LEng.SetRootFileId(LRootId);
+    LEng.UpsertObject(LSyncId, LRootId, 'SyncRoot', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 10,
+      msHydrated, esAuthoritative);
+    LEng.UpsertObject(LSubId, LSyncId, 'Sub', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 10,
+      msHydrated, esAuthoritative);
+    LEng.UpsertObject(LOtherId, LRootId, 'Other', FILE_ATTRIBUTE_DIRECTORY, 0, 0, 10,
+      msHydrated, esAuthoritative);
+    LEng.UpsertObject(LFileId, LSubId, 'data.bin', FILE_ATTRIBUTE_ARCHIVE,
+      12345, 16384, 133500000000000000, msHydrated, esAuthoritative);
+    LEng.UpsertObject(LReparseId, LSubId, 'linkdir',
+      FILE_ATTRIBUTE_DIRECTORY or FILE_ATTRIBUTE_REPARSE_POINT, 0, 0, 20,
+      msHydrated, esAuthoritative);
+    LEng.UpsertObject(LCloudId, LSubId, 'cloud.dat',
+      FILE_ATTRIBUTE_ARCHIVE or CRecallOnDataAccess, 4096, 0, 30,
+      msHydrated, esAuthoritative);
+    LEng.SetVolumeState(vsReady);
+
+    LThr.Start;
+    Assert.IsTrue(LThr.WaitReady, 'RPC server did not become ready');
+    LClient := TDbFsIndexClient.Create(TDbFsIndexClientOptions.DefaultSameUser(LPipe, False));
+
+    LScanReq := TDbFsScanTreeRequest.Default('Z:\SyncRoot');
+    LScanReq.PolicyDigest := 'sync-rule-v1';
+    LScanRes := LClient.ScanTree(LScanReq,
+      function(const Batch: TArray<TDbFsTreeItem>): Boolean
+      var
+        B: TDbFsTreeItem;
+      begin
+        for B in Batch do
+          LItems.Add(B);
+        Result := True;
+      end);
+    Assert.IsTrue(LScanRes.Ok, LScanRes.ErrorMessage);
+    Assert.IsTrue(LScanRes.SafeForReconcile);
+    Assert.AreEqual('sync-rule-v1', LScanRes.Cursor.PolicyDigest);
+
+    LSawFile := False;
+    LSawReparse := False;
+    LSawCloud := False;
+    for LItem in LItems do
+    begin
+      if SameText(LItem.Name, 'data.bin') then
+      begin
+        LSawFile := True;
+        Assert.IsTrue(LItem.MetaAvailable);
+        Assert.AreEqual(UInt64(12345), LItem.EndOfFile);
+        Assert.AreEqual(UInt64(16384), LItem.AllocationSize);
+        Assert.AreEqual(UInt64(133500000000000000), LItem.LastWriteTimeUtc);
+        Assert.AreEqual(Cardinal(FILE_ATTRIBUTE_ARCHIVE), LItem.Attributes);
+        Assert.IsTrue(LItem.ParentFileId.Equals(LSubId));
+      end
+      else if SameText(LItem.Name, 'linkdir') then
+      begin
+        LSawReparse := True;
+        Assert.IsTrue(LItem.IsReparsePoint);
+        Assert.IsTrue(LItem.ParentFileId.Equals(LSubId));
+      end
+      else if SameText(LItem.Name, 'cloud.dat') then
+      begin
+        LSawCloud := True;
+        Assert.IsTrue(LItem.IsCloudPlaceholder);
+        Assert.IsTrue(LItem.MetaAvailable);
+        Assert.AreEqual(UInt64(4096), LItem.EndOfFile);
+      end;
+    end;
+    Assert.IsTrue(LSawFile and LSawReparse and LSawCloud, 'missing expected ScanTree items');
+
+    LOldSeq := LScanRes.Cursor.Seq;
+    LEng.UpsertObject(LNoiseId, LOtherId, 'noise.txt', FILE_ATTRIBUTE_ARCHIVE,
+      5, 4096, 40, msHydrated, esAuthoritative, True, 40);
+
+    LChReq := TDbFsChangesRequest.Default('Z:\SyncRoot', LScanRes.Cursor);
+    Assert.AreEqual('sync-rule-v1', LChReq.PolicyDigest);
+    LChRes := LClient.Changes(LChReq);
+    Assert.IsTrue(LChRes.Ok);
+    Assert.IsFalse(LChRes.ResyncRequired);
+    Assert.IsTrue(LChRes.SafeForReconcile);
+    Assert.AreEqual(0, Integer(Length(LChRes.Events)));
+    Assert.AreEqual(0, Integer(Length(LChRes.ReconcileScopes)));
+    Assert.IsTrue(LChRes.Cursor.Seq > LOldSeq);
+
+    LChReq.PolicyDigest := 'sync-rule-v2';
+    LChRes := LClient.Changes(LChReq);
+    Assert.IsTrue(LChRes.Ok);
+    Assert.IsTrue(LChRes.ResyncRequired);
+    Assert.AreEqual(erResyncRequired, LChRes.ErrorReason);
+  finally
+    LClient := nil;
+    SetEvent(LStop);
+    LThr.WaitFor;
+    LThr.Free;
+    LSrv.Free;
+    LEng.Free;
+    LItems.Free;
+    CloseHandle(LStop);
+  end;
 end;
 
 end.

@@ -123,6 +123,25 @@ class TestDeepIndexClientInterop(unittest.TestCase):
         raw = dic.encode_frame({"ok": True})
         self.assertEqual(int.from_bytes(raw[:4], "little"), len(raw) - 4)
 
+    def test_changes_policy_digest_optional_roundtrip(self) -> None:
+        client = dic.DeepIndexClient(server_mode="same_user")
+        captured: list[dict] = []
+
+        def fake_stream(op: str, body: dict):
+            captured.append({"op": op, "body": dict(body)})
+            yield from ()
+            return {"ok": True, "resync_required": False}
+
+        from unittest.mock import patch
+
+        cur = {"epoch_guid": "ep-1", "seq": "1", "policy_digest": "pol-v1"}
+        with patch.object(client, "_stream_rpc", fake_stream):
+            client.changes(r"Z:\SyncRoot", cursor=cur)
+            client.changes(r"Z:\SyncRoot", cursor=cur, policy_digest="pol-v2")
+        self.assertEqual(len(captured), 2)
+        self.assertNotIn("policy_digest", captured[0]["body"])
+        self.assertEqual(captured[1]["body"].get("policy_digest"), "pol-v2")
+
 
 if __name__ == "__main__":
     unittest.main()

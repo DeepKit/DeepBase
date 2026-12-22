@@ -549,13 +549,21 @@ class DeepIndexClient:
         }
         return (yield from self._stream_rpc("scan_tree", body))
 
-    def changes(self, root_path: str, cursor: Dict[str, Any], max_events: int = 1024) -> Dict[str, Any]:
-        body = {
+    def changes(
+        self,
+        root_path: str,
+        cursor: Dict[str, Any],
+        max_events: int = 1024,
+        policy_digest: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        body: Dict[str, Any] = {
             "root_path": root_path,
             "cursor": cursor,
             "max_events": max_events,
             "supports_utf16_b64": True,
         }
+        if policy_digest is not None:
+            body["policy_digest"] = policy_digest
         events: list[Dict[str, Any]] = []
         gen = self._stream_rpc("changes", body)
         while True:

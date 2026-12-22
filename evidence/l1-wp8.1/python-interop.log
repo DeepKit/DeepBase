@@ -1,0 +1,9 @@
+test_changes_policy_digest_optional_roundtrip (__main__.TestDeepIndexClientInterop.test_changes_policy_digest_optional_roundtrip) ... ok
+test_delphi_server_python_client_roundtrip_and_lone_surrogate (__main__.TestDeepIndexClientInterop.test_delphi_server_python_client_roundtrip_and_lone_surrogate) ... ok
+test_encode_frame_rejects_oversize_and_zero (__main__.TestDeepIndexClientInterop.test_encode_frame_rejects_oversize_and_zero) ... ok
+test_service_mode_rejects_spoofed_pid_and_wrong_image (__main__.TestDeepIndexClientInterop.test_service_mode_rejects_spoofed_pid_and_wrong_image) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.213s
+
+OK
