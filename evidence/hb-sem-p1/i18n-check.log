@@ -1,0 +1,7 @@
+EXE D:\BCW\worktrees\deepbase-hb-sem-p0\Tests\DeepBaseTests.exe (58198016 bytes)
+OK   同框改写     utf16le命中=True  GBK误读='(该串无合法GBK误读形态)' 误读出现=False
+OK   推翻前提     utf16le命中=True  GBK误读='鎺ㄧ炕鍓嶆彁' 误读出现=False
+OK   受保护已确认   utf16le命中=True  GBK误读='(该串无合法GBK误读形态)' 误读出现=False
+OK   需重基后才可采纳 utf16le命中=True  GBK误读='(该串无合法GBK误读形态)' 误读出现=False
+OK   请填写确认理由（必填） utf16le命中=True  GBK误读='(该串无合法GBK误读形态)' 误读出现=False
+RESULT OK

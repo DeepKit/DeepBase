@@ -19,6 +19,7 @@ interface
 uses
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.Imm,
   Winapi.GDIPAPI,
   Winapi.GDIPOBJ,
   System.SysUtils,
@@ -110,6 +111,8 @@ type
   { --------------------------------------------------------------------------
     THbEdit - Modern Vector Single-Line Text Input
     -------------------------------------------------------------------------- }
+  THbImeStateChangedEvent = procedure(Sender: TObject; AIsComposing: Boolean) of object;
+
   THbEdit = class(THbCustomControl)
   private
     FInnerEdit: TEdit;
@@ -117,7 +120,9 @@ type
     FClearButton: Boolean;
     FReadOnly: Boolean;
     FPasswordChar: Char;
+    FIsImeComposing: Boolean;
     FOnChange: TNotifyEvent;
+    FOnImeStateChanged: THbImeStateChangedEvent;
 
     function GetText: string;
     procedure SetText(const Value: string);
@@ -125,6 +130,7 @@ type
     procedure SetClearButton(Value: Boolean);
     procedure SetReadOnly(Value: Boolean);
     procedure SetPasswordChar(Value: Char);
+    procedure SetImeComposingInternal(AComposing: Boolean);
 
     procedure OnInnerEditChange(Sender: TObject);
     procedure OnInnerEditEnter(Sender: TObject);
@@ -144,7 +150,9 @@ type
 
     procedure Clear;
     procedure SelectAll;
+    procedure SimulateImeComposition(AComposing: Boolean);
     property InnerEdit: TEdit read FInnerEdit;
+    property IsImeComposing: Boolean read FIsImeComposing;
   published
     property Align;
     property Anchors;
@@ -157,6 +165,7 @@ type
     property TabStop default True;
     property Visible;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
+    property OnImeStateChanged: THbImeStateChangedEvent read FOnImeStateChanged write FOnImeStateChanged;
     property OnEnter;
     property OnExit;
     property OnKeyDown;
@@ -633,9 +642,72 @@ begin
   end;
 end;
 
+type
+  THbImeAwareInnerEdit = class(TEdit)
+  private
+    FOwnerHbEdit: THbEdit;
+    procedure WMImeStartComposition(var Message: TMessage); message WM_IME_STARTCOMPOSITION;
+    procedure WMImeComposition(var Message: TMessage); message WM_IME_COMPOSITION;
+    procedure WMImeEndComposition(var Message: TMessage); message WM_IME_ENDCOMPOSITION;
+    procedure WMKillFocus(var Message: TWMKillFocus); message WM_KILLFOCUS;
+  end;
+
+procedure THbImeAwareInnerEdit.WMImeStartComposition(var Message: TMessage);
+begin
+  inherited;
+  if Assigned(FOwnerHbEdit) then
+    FOwnerHbEdit.SetImeComposingInternal(True);
+end;
+
+procedure THbImeAwareInnerEdit.WMImeComposition(var Message: TMessage);
+var
+  LImc: HIMC;
+  LCompBytes: LONG;
+begin
+  inherited;
+  if not Assigned(FOwnerHbEdit) then
+    Exit;
+  if HandleAllocated then
+  begin
+    LImc := ImmGetContext(Handle);
+    if LImc <> 0 then
+    begin
+      try
+        LCompBytes := ImmGetCompositionStringW(LImc, GCS_COMPSTR, nil, 0);
+      finally
+        ImmReleaseContext(Handle, LImc);
+      end;
+      if LCompBytes > 0 then
+      begin
+        FOwnerHbEdit.SetImeComposingInternal(True);
+        Exit;
+      end;
+    end;
+  end;
+  if ((Message.LParam and GCS_RESULTSTR) <> 0) and
+     ((Message.LParam and GCS_COMPSTR) = 0) then
+    FOwnerHbEdit.SetImeComposingInternal(False);
+end;
+
+procedure THbImeAwareInnerEdit.WMImeEndComposition(var Message: TMessage);
+begin
+  inherited;
+  if Assigned(FOwnerHbEdit) then
+    FOwnerHbEdit.SetImeComposingInternal(False);
+end;
+
+procedure THbImeAwareInnerEdit.WMKillFocus(var Message: TWMKillFocus);
+begin
+  inherited;
+  if Assigned(FOwnerHbEdit) then
+    FOwnerHbEdit.SetImeComposingInternal(False);
+end;
+
 { THbEdit }
 
 constructor THbEdit.Create(AOwner: TComponent);
+var
+  LImeEdit: THbImeAwareInnerEdit;
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle - [csAcceptsControls] + [csOpaque];
@@ -643,13 +715,16 @@ begin
   FClearButton := False;
   FReadOnly := False;
   FPasswordChar := #0;
+  FIsImeComposing := False;
 
   Width := ScalePixels(180);
   Height := ScalePixels(32);
   TabStop := True;
   DoubleBuffered := True;
 
-  FInnerEdit := TEdit.Create(Self);
+  LImeEdit := THbImeAwareInnerEdit.Create(Self);
+  LImeEdit.FOwnerHbEdit := Self;
+  FInnerEdit := LImeEdit;
   FInnerEdit.Parent := Self;
   FInnerEdit.BorderStyle := bsNone;
   FInnerEdit.OnChange := OnInnerEditChange;
@@ -658,6 +733,21 @@ begin
   FInnerEdit.OnKeyDown := OnInnerEditKeyDown;
 
   UpdateInnerEditBounds;
+end;
+
+procedure THbEdit.SetImeComposingInternal(AComposing: Boolean);
+begin
+  if FIsImeComposing <> AComposing then
+  begin
+    FIsImeComposing := AComposing;
+    if Assigned(FOnImeStateChanged) then
+      FOnImeStateChanged(Self, FIsImeComposing);
+  end;
+end;
+
+procedure THbEdit.SimulateImeComposition(AComposing: Boolean);
+begin
+  SetImeComposingInternal(AComposing);
 end;
 
 destructor THbEdit.Destroy;
@@ -801,7 +891,8 @@ end;
 
 procedure THbEdit.OnInnerEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
-  // Forward KeyDown
+  if Assigned(OnKeyDown) then
+    OnKeyDown(Self, Key, Shift);
 end;
 
 function THbEdit.GetClearButtonRect: TGPRectF;

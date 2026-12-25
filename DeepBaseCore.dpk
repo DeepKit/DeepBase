@@ -173,6 +173,7 @@ contains
   DeepBase.HB.MorphShell.Types in 'Core\DeepBase.HB.MorphShell.Types.pas',
   DeepBase.HB.Reconcile in 'Core\DeepBase.HB.Reconcile.pas',
   DeepBase.HB.Semantics.Types in 'Core\DeepBase.HB.Semantics.Types.pas',
+  DeepBase.HB.DiffBasket.Types in 'Core\DeepBase.HB.DiffBasket.Types.pas',
   DeepBase.ICS.Contracts in 'Core\DeepBase.ICS.Contracts.pas',
   DeepBase.ICS.Baton in 'Core\DeepBase.ICS.Baton.pas',
   DeepBase.ICS.Dependency in 'Core\DeepBase.ICS.Dependency.pas',

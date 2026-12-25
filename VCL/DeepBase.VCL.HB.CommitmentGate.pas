@@ -89,6 +89,7 @@ type
     procedure HandleConfirmClick(Sender: TObject);
     procedure HandleCancelClick(Sender: TObject);
     procedure LayoutChildren;
+    procedure LayoutChildrenForPPI(ANewPPI: Integer);
     procedure ResolveLiveContext(out ASessionId: string; out ARevision: Int64;
       out AObservableHash: string; out AMinRequestGen: Int64);
     function ResolveNowUtc: TEhaiUtc;
@@ -266,6 +267,11 @@ begin
   FLiveRevision := ARevision;
   FLiveObservableHash := AObservableHash;
   FLiveMinRequestGen := AMinRequestGen;
+  FLastVerdict := Default(TGateVerdict);
+  FInlineFeedbackText := '';
+  Height := ComputeDesiredHeightPx(GetControlPPI);
+  LayoutChildren;
+  Invalidate;
 end;
 
 procedure THbRiskConfirmBar.SyncControlsFromRequest;
@@ -321,24 +327,32 @@ begin
 end;
 
 procedure THbRiskConfirmBar.LayoutChildren;
+begin
+  LayoutChildrenForPPI(GetControlPPI);
+end;
+
+procedure THbRiskConfirmBar.LayoutChildrenForPPI(ANewPPI: Integer);
 var
-  LPadPx, LBtnHPx, LBtnWPx, LGapPx, LFooterTop, LEditTop, LEditHPx: Integer;
+  LPadPx, LBtnHPx, LBtnWPx, LGapPx, LCancelWPx, LFooterTop, LEditTop, LEditHPx: Integer;
+  LScale: Double;
   LNeedReason: Boolean;
 begin
   if (not Assigned(FBtnConfirm)) or (not Assigned(FBtnCancel)) then
     Exit;
 
-  LPadPx := ScalePixels(FPadDip);
-  LBtnHPx := ScalePixels(FBtnHDip);
-  LBtnWPx := ScalePixels(FBtnWDip);
-  LGapPx := ScalePixels(FGapDip);
+  LScale := Max(96, ANewPPI) / 96.0;
+  LPadPx := Round(FPadDip * LScale);
+  LBtnHPx := Round(FBtnHDip * LScale);
+  LBtnWPx := Round(FBtnWDip * LScale);
+  LGapPx := Round(FGapDip * LScale);
+  LCancelWPx := Round(88.0 * LScale);
   if FRequest.RiskLevel in [hrlUnspecified, hrlHigh, hrlCritical] then
-    LBtnWPx := ScalePixels(120.0);
+    LBtnWPx := Round(120.0 * LScale);
 
   LFooterTop := Max(LPadPx, Height - LPadPx - LBtnHPx);
   FBtnConfirm.SetBounds(Max(LPadPx, Width - LPadPx - LBtnWPx), LFooterTop, LBtnWPx, LBtnHPx);
-  FBtnCancel.SetBounds(Max(LPadPx, FBtnConfirm.Left - LGapPx - ScalePixels(88.0)),
-    LFooterTop, ScalePixels(88.0), LBtnHPx);
+  FBtnCancel.SetBounds(Max(LPadPx, FBtnConfirm.Left - LGapPx - LCancelWPx),
+    LFooterTop, LCancelWPx, LBtnHPx);
 
   LNeedReason := HbRequiresReason(FRequest.RiskLevel, FRequest.ConfirmRequirement);
   if Assigned(FReasonEdit) then
@@ -346,11 +360,11 @@ begin
     FReasonEdit.Visible := LNeedReason;
     if LNeedReason then
     begin
-      LEditHPx := ScalePixels(FReasonEditDip);
-      LEditTop := LFooterTop - ScalePixels(12.0) - LEditHPx;
+      LEditHPx := Round(FReasonEditDip * LScale);
+      LEditTop := LFooterTop - Round(12.0 * LScale) - LEditHPx;
       if Trim(FInlineFeedbackText) <> '' then
-        LEditTop := LEditTop - ScalePixels(FFeedbackDip + 6.0);
-      FReasonEdit.SetBounds(LPadPx, Max(LPadPx + ScalePixels(FHeaderDip), LEditTop),
+        LEditTop := LEditTop - Round((FFeedbackDip + 6.0) * LScale);
+      FReasonEdit.SetBounds(LPadPx, Max(LPadPx + Round(FHeaderDip * LScale), LEditTop),
         Max(120, Width - LPadPx * 2), LEditHPx);
     end;
   end;
@@ -366,7 +380,7 @@ procedure THbRiskConfirmBar.UpdateDpiMetrics(ANewPPI: Integer);
 begin
   inherited UpdateDpiMetrics(ANewPPI);
   Height := ComputeDesiredHeightPx(ANewPPI);
-  LayoutChildren;
+  LayoutChildrenForPPI(ANewPPI);
   Invalidate;
 end;
 
@@ -444,6 +458,7 @@ begin
     FInlineFeedbackText := FormatFeedbackMessage(Result)
   else
     FInlineFeedbackText := '';
+  Height := ComputeDesiredHeightPx(GetControlPPI);
   LayoutChildren;
   Invalidate;
   if Assigned(FOnVerdict) then
@@ -611,7 +626,10 @@ begin
         begin
           TextR := MakeRect(PadPx, Single(FReasonEdit.Top) - ScaleDIP(FReasonLabelDip + 2.0),
             ContentW, ScaleDIP(FReasonLabelDip));
-          TitleText := '确认理由（高/危级必填，禁裸回车绕过）';
+          if IsBareHotkeyBlocked then
+            TitleText := '确认理由（' + HbRiskLevelToLabel(FRequest.RiskLevel) + '，必填，禁裸回车绕过）'
+          else
+            TitleText := '请填写确认理由（必填）';
           G.DrawString(PWideChar(TitleText), Length(TitleText), FontSmall, TextR,
             THbGdiPlusScratchpad.StringFormatNear,
             THbGdiPlusScratchpad.SolidBrush(LocalColorToARGB(Tokens.InkMuted)));

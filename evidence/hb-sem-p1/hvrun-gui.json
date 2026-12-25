@@ -1,0 +1,28 @@
+{
+    "logs":  [
+                 "C:\\AsToldLab\\DeepBaseHbSemP0\\Tests\\intopool-ad02ef6d.log",
+                 "C:\\AsToldLab\\DeepBaseHbSemP0\\Tests\\intopool-ad02ef6d.log.err"
+             ],
+    "id":  "req_20261225_180131_89926e",
+    "stdoutTail":  "**********************************************************************\n*        DUnitX - (c) 2015-2026 Vincent Parrett \u0026 Contributors       *\n*                                                                    *\n*        License - http://www.apache.org/licenses/LICENSE-2.0        *\n**********************************************************************\n\nDUnitX - [DeepBaseTests.exe] - Starting Tests.\n\n..................................................................................................................................\n\nTests Found   : 65\nTests Ignored : 0\nTests Passed  : 65\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+    "status":  "ok",
+    "snapshotRestored":  true,
+    "artifactsPushed":  881,
+    "guestExe":  "58198016 bytes | 2026-12-25 18:02:46 | sha256=07F4659CEB04935A",
+    "profileId":  "deepbase.hb.sem.p0.gui.gate.v1",
+    "finishedUtc":  "2026-12-25T10:03:16.7625994Z",
+    "durationSec":  95.12,
+    "leaseId":  "lease_d2484d293203",
+    "exeMatchesHost":  true,
+    "timedOut":  false,
+    "parallel":  true,
+    "exitCode":  0,
+    "collectedArtifacts":  {
+                               "C:\\AsToldLab\\DeepBaseHbSemP0\\Tests\\UnitTestResults.xml.final.xml":  "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261225_180131_89926e\\UnitTestResults.xml.final.xml",
+                               "C:\\AsToldLab\\DeepBaseHbSemP0\\Tests\\UnitTestResults.xml":  "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261225_180131_89926e\\UnitTestResults.xml"
+                           },
+    "hostExe":  "58198016 bytes | 2026-12-25 17:50:40 | sha256=07F4659CEB04935A",
+    "passed":  true,
+    "op":  "test",
+    "vm":  "Into-L"
+}

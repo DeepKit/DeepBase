@@ -17,7 +17,6 @@ uses
   System.Math,
   System.Generics.Collections,
   DeepBase.Interfaces,
-  DeepBase.Config,
   DeepBase.HB.Theme.Types;
 
 const
@@ -82,6 +81,8 @@ type
   private
     FShellId: string;
     FConfig: IDeepBaseConfig;
+    FMemoryStore: TDictionary<string, string>;
+    FEphemeralMode: Boolean;
     FCurrentMode: THbMorphMode;
     FLastExpandedMode: THbMorphMode;
     FSignalState: THbMorphSignalState;
@@ -124,6 +125,7 @@ type
     function LoadFromConfig: Boolean;
 
     property ShellId: string read FShellId;
+    property EphemeralMode: Boolean read FEphemeralMode write FEphemeralMode;
     property CurrentMode: THbMorphMode read FCurrentMode write FCurrentMode;
     property LastExpandedMode: THbMorphMode read FLastExpandedMode write FLastExpandedMode;
     property SignalState: THbMorphSignalState read FSignalState write FSignalState;
@@ -235,6 +237,8 @@ begin
   if FShellId = '' then
     FShellId := 'DefaultShell';
   FConfig := AConfig;
+  FMemoryStore := TDictionary<string, string>.Create;
+  FEphemeralMode := False;
   FCurrentMode := mmHorizontalBar;
   FLastExpandedMode := mmHorizontalBar;
   FSignalState := msCalm;
@@ -253,6 +257,7 @@ begin
   FHistoryOrder.Free;
   FPinnedOrder.Free;
   FToolsById.Free;
+  FMemoryStore.Free;
   inherited Destroy;
 end;
 
@@ -263,18 +268,22 @@ end;
 
 function THbMorphShellModel.ReadRaw(const AKey: string): string;
 begin
+  if FEphemeralMode then
+    Exit('');
   if Assigned(FConfig) then
     Result := FConfig.GetConfig(AKey, '')
-  else
-    Result := DeepBase.Config.GetConfig(AKey, '');
+  else if not FMemoryStore.TryGetValue(AKey, Result) then
+    Result := '';
 end;
 
 procedure THbMorphShellModel.WriteRaw(const AKey, AValue: string);
 begin
+  if FEphemeralMode then
+    Exit;
   if Assigned(FConfig) then
     FConfig.SetConfig(AKey, AValue, C_MORPH_SHELL_CONFIG_CATEGORY)
   else
-    DeepBase.Config.SetConfig(AKey, AValue, C_MORPH_SHELL_CONFIG_CATEGORY);
+    FMemoryStore.AddOrSetValue(AKey, AValue);
 end;
 
 procedure THbMorphShellModel.SetDefaultTools(

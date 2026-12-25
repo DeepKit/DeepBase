@@ -1,0 +1,82 @@
+{
+  "ok": true,
+  "workspace": "D:\\BCW\\worktrees\\deepbase-hb-sem-p0",
+  "checked_count": 12,
+  "checked_files": [
+    {
+      "file": "VCL/DeepBase.VCL.HB.CommitmentGate.pas",
+      "kind": "shell",
+      "lines": 788,
+      "limit": 3000
+    },
+    {
+      "file": "Core/DeepBase.HB.MorphShell.Types.pas",
+      "kind": "core",
+      "lines": 651,
+      "limit": 3000
+    },
+    {
+      "file": "Core/DeepBase.FeatureMastery.pas",
+      "kind": "core",
+      "lines": 615,
+      "limit": 3000
+    },
+    {
+      "file": "Core/DeepBase.HB.Choice.Types.pas",
+      "kind": "core",
+      "lines": 450,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.Choice.pas",
+      "kind": "shell",
+      "lines": 2033,
+      "limit": 3000
+    },
+    {
+      "file": "Core/DeepBase.HB.DiffBasket.Types.pas",
+      "kind": "core",
+      "lines": 343,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.DiffBasket.pas",
+      "kind": "shell",
+      "lines": 592,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.AI.pas",
+      "kind": "shell",
+      "lines": 736,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.Inputs.pas",
+      "kind": "shell",
+      "lines": 1584,
+      "limit": 3000
+    },
+    {
+      "file": "Core/DeepBase.HB.Reconcile.pas",
+      "kind": "core",
+      "lines": 1400,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.HB.SemanticsP1.pas",
+      "kind": "shell",
+      "lines": 360,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.ICS.Conformance.pas",
+      "kind": "shell",
+      "lines": 923,
+      "limit": 3000
+    }
+  ],
+  "ratchet_waivers": [],
+  "finding_count": 0,
+  "findings": []
+}

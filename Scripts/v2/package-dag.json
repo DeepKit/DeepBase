@@ -36,6 +36,7 @@
     "VCL/DeepBase.VCL.HB.WebViewHost.pas",
     "VCL/DeepBase.VCL.HB.CalibrationBar.pas",
     "VCL/DeepBase.VCL.HB.CommitmentGate.pas",
+    "VCL/DeepBase.VCL.HB.DiffBasket.pas",
     "Persistence/DeepBase.DB.DoQry.pas",
     "Core/DeepBase.ICS.Contracts.pas",
     "Core/DeepBase.ICS.Baton.pas",
@@ -47,6 +48,7 @@
     "Core/DeepBase.ICS.Kit.pas",
     "Core/DeepBase.HB.Reconcile.pas",
     "Core/DeepBase.HB.Semantics.Types.pas",
+    "Core/DeepBase.HB.DiffBasket.Types.pas",
     "Core/DeepBase.Net.Transport.pas",
     "Persistence/*.pas",
     "Features/DeepBase.LLM.*.pas"
@@ -63,7 +65,8 @@
         "Core/DeepBase.ICS.Provenance.pas",
         "Core/DeepBase.ICS.Kit.pas",
         "Core/DeepBase.HB.Reconcile.pas",
-        "Core/DeepBase.HB.Semantics.Types.pas"
+        "Core/DeepBase.HB.Semantics.Types.pas",
+        "Core/DeepBase.HB.DiffBasket.Types.pas"
       ],
       "public_globs": [
         "Core/DeepBase.ICS.Contracts.pas",
@@ -75,7 +78,8 @@
         "Core/DeepBase.ICS.Provenance.pas",
         "Core/DeepBase.ICS.Kit.pas",
         "Core/DeepBase.HB.Reconcile.pas",
-        "Core/DeepBase.HB.Semantics.Types.pas"
+        "Core/DeepBase.HB.Semantics.Types.pas",
+        "Core/DeepBase.HB.DiffBasket.Types.pas"
       ],
       "allow_deps": [
         "core"
@@ -303,12 +307,14 @@
       "globs": [
         "VCL/DeepBase.VCL.HB.WebViewHost.pas",
         "VCL/DeepBase.VCL.HB.CalibrationBar.pas",
-        "VCL/DeepBase.VCL.HB.CommitmentGate.pas"
+        "VCL/DeepBase.VCL.HB.CommitmentGate.pas",
+        "VCL/DeepBase.VCL.HB.DiffBasket.pas"
       ],
       "public_globs": [
         "VCL/DeepBase.VCL.HB.WebViewHost.pas",
         "VCL/DeepBase.VCL.HB.CalibrationBar.pas",
-        "VCL/DeepBase.VCL.HB.CommitmentGate.pas"
+        "VCL/DeepBase.VCL.HB.CommitmentGate.pas",
+        "VCL/DeepBase.VCL.HB.DiffBasket.pas"
       ],
       "allow_deps": [
         "core",

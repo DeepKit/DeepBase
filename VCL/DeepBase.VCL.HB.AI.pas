@@ -29,9 +29,14 @@ uses
   Vcl.StdCtrls,
   DeepBase.HB.Core,
   DeepBase.HB.AI.Types,
+  DeepBase.HB.Semantics.Types,
+  DeepBase.HB.DiffBasket.Types,
+  DeepBase.ICS.Protection,
+  DeepBase.Gate.Verdict,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls,
-  DeepBase.VCL.HB.Cards;
+  DeepBase.VCL.HB.Cards,
+  DeepBase.VCL.HB.DiffBasket;
 
 type
   THbPromptSubmitEvent = procedure(Sender: TObject; const APrompt: string; AModel: THbAIModelKind) of object;
@@ -73,7 +78,10 @@ type
     FEdtPrompt: TEdit;
     FBtnSend: THbButton;
     FMmoScratchpad: TMemo;
+    FDiffBasket: THbDiffReviewBasket;
 
+    procedure HandleBasketDisposition(Sender: TObject; const AItemId: string;
+      ADisposition: THbDiffDisposition; const AVerdict: TGateVerdict);
     procedure SetSelectedModel(Value: THbAIModelKind);
     procedure SetIsAuxDrawerOpen(Value: Boolean);
     procedure SetTokenCount(Value: Int64);
@@ -103,6 +111,7 @@ type
 
     property Thoughts: TList<THbThoughtStep> read FThoughts;
     property Proposals: TList<THbProposeDiffItem> read FProposals;
+    property DiffBasket: THbDiffReviewBasket read FDiffBasket;
     property ScratchpadText: string read GetScratchpadText write SetScratchpadText;
   published
     property Align;
@@ -283,7 +292,14 @@ begin
   FEdtPrompt.OnKeyDown := OnPromptKeyDown;
   FEdtPrompt.Parent := FPnlPromptInner;
 
-  // 6. Main Scrollbox (Thoughts + Diff cards)
+  // 6. Main Scrollbox (Thoughts + Diff cards) & embedded standalone DiffReviewBasket
+  FDiffBasket := THbDiffReviewBasket.Create(FPnlLeftMain);
+  FDiffBasket.Parent := FPnlLeftMain;
+  FDiffBasket.Align := alTop;
+  FDiffBasket.Height := ScalePx(196);
+  FDiffBasket.Visible := False;
+  FDiffBasket.OnDispositionChanged := HandleBasketDisposition;
+
   FScrollMain := TScrollBox.Create(FPnlLeftMain);
   FScrollMain.Align := alClient;
   FScrollMain.BorderStyle := bsNone;
@@ -592,6 +608,19 @@ begin
   end;
 end;
 
+procedure THbAIConsole.HandleBasketDisposition(Sender: TObject;
+  const AItemId: string; ADisposition: THbDiffDisposition;
+  const AVerdict: TGateVerdict);
+begin
+  if AVerdict.IsApproved and Assigned(FOnDiffDecision) then
+  begin
+    if ADisposition = ddAccept then
+      FOnDiffDecision(Self, AItemId, True)
+    else if ADisposition = ddReject then
+      FOnDiffDecision(Self, AItemId, False);
+  end;
+end;
+
 procedure THbAIConsole.AddDiffProposal(const AId, ATargetKey, ATargetLabel, AOldVal, ANewVal, AReason: string);
 var
   Prop: THbProposeDiffItem;
@@ -608,6 +637,19 @@ begin
   Prop.Status := psPending;
   Prop.TimestampStr := FormatDateTime('hh:nn:ss', Now);
   FProposals.Add(Prop);
+
+  if Assigned(FDiffBasket) then
+  begin
+    var LBucket: THbDiffBucket;
+    if Trim(AOldVal) = '' then
+      LBucket := dbAdded
+    else
+      LBucket := dbModified;
+    FDiffBasket.AddProposal(THbDiffBasketItem.Create(AId, ATargetKey, ATargetLabel,
+      AOldVal, ANewVal, AReason, LBucket, TIcsProtectionMark.Generated,
+      Default(THbValidityGuard)));
+    FDiffBasket.Visible := True;
+  end;
 
   if Assigned(FScrollMain) then
   begin
@@ -678,6 +720,11 @@ procedure THbAIConsole.Clear;
 begin
   FThoughts.Clear;
   FProposals.Clear;
+  if Assigned(FDiffBasket) then
+  begin
+    FDiffBasket.Clear;
+    FDiffBasket.Visible := False;
+  end;
   SetTokenCount(0);
   if Assigned(FScrollMain) then
   begin

@@ -22,7 +22,6 @@ uses
   System.Generics.Collections,
   System.Generics.Defaults,
   DeepBase.Interfaces,
-  DeepBase.Config,
   DeepBase.FeatureMastery.Types;
 
 type
@@ -32,6 +31,8 @@ type
   TFeatureMasteryStore = class
   private
     FConfig: IDeepBaseConfig;
+    FMemoryStore: TDictionary<string, string>;
+    FEphemeralMode: Boolean;
     FLock: TCriticalSection;
     FDescriptors: TDictionary<string, TFeatureMasteryDescriptor>;
     FRecords: TDictionary<string, TFeatureMasteryRecord>;
@@ -70,6 +71,7 @@ type
 
     function GetNextExploreRecommendation(const AContextTags: TArray<string>): string;
     function SearchFeatures(const AQuery: string): TArray<string>;
+    property EphemeralMode: Boolean read FEphemeralMode write FEphemeralMode;
   end;
 
 implementation
@@ -99,6 +101,8 @@ constructor TFeatureMasteryStore.Create(const AConfig: IDeepBaseConfig);
 begin
   inherited Create;
   FConfig := AConfig;
+  FMemoryStore := TDictionary<string, string>.Create;
+  FEphemeralMode := False;
   FLock := TCriticalSection.Create;
   FDescriptors := TDictionary<string, TFeatureMasteryDescriptor>.Create;
   FRecords := TDictionary<string, TFeatureMasteryRecord>.Create;
@@ -108,6 +112,7 @@ destructor TFeatureMasteryStore.Destroy;
 begin
   FRecords.Free;
   FDescriptors.Free;
+  FMemoryStore.Free;
   FLock.Free;
   inherited Destroy;
 end;
@@ -126,34 +131,42 @@ end;
 
 function TFeatureMasteryStore.ReadConfigValue(const AKey, ADefault: string): string;
 begin
+  if FEphemeralMode then
+    Exit(ADefault);
   if Assigned(FConfig) then
     Result := FConfig.GetConfig(AKey, ADefault)
-  else
-    Result := DeepBase.Config.GetConfig(AKey, ADefault);
+  else if not FMemoryStore.TryGetValue(AKey, Result) then
+    Result := ADefault;
 end;
 
 procedure TFeatureMasteryStore.WriteConfigValue(const AKey, AValue: string);
 begin
+  if FEphemeralMode then
+    Exit;
   if Assigned(FConfig) then
     FConfig.SetConfig(AKey, AValue, C_FEATURE_MASTERY_CONFIG_CATEGORY)
   else
-    DeepBase.Config.SetConfig(AKey, AValue, C_FEATURE_MASTERY_CONFIG_CATEGORY);
+    FMemoryStore.AddOrSetValue(AKey, AValue);
 end;
 
 procedure TFeatureMasteryStore.DeleteConfigValue(const AKey: string);
 begin
+  if FEphemeralMode then
+    Exit;
   if Assigned(FConfig) then
     FConfig.DeleteConfig(AKey)
   else
-    DeepBase.Config.DeleteConfig(AKey);
+    FMemoryStore.Remove(AKey);
 end;
 
 function TFeatureMasteryStore.ConfigKeyExists(const AKey: string): Boolean;
 begin
+  if FEphemeralMode then
+    Exit(False);
   if Assigned(FConfig) then
     Result := FConfig.ConfigExists(AKey)
   else
-    Result := DeepBase.Config.ConfigExists(AKey);
+    Result := FMemoryStore.ContainsKey(AKey);
 end;
 
 function TFeatureMasteryStore.NowUtcIso: string;

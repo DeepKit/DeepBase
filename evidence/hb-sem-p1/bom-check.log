@@ -1,0 +1,4 @@
+bom                  FIXED                            D:\BCW\worktrees\deepbase-hb-sem-p0\Core\DeepBase.HB.DiffBasket.Types.pas
+bom                  FIXED                            D:\BCW\worktrees\deepbase-hb-sem-p0\Tests\Test.DeepBase.HB.SemanticsP1.pas
+bom                  FIXED                            D:\BCW\worktrees\deepbase-hb-sem-p0\VCL\DeepBase.VCL.HB.DiffBasket.pas
+FILES=1068 BAD=0 FIX=True

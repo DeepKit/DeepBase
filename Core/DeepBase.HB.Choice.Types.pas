@@ -26,7 +26,8 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  DeepBase.EHAI.Types;
+  DeepBase.EHAI.Types,
+  DeepBase.HB.Semantics.Types;
 
 type
   /// <summary>
@@ -123,6 +124,8 @@ type
     IsSelected: Boolean;      // Multi-choice selection state
     OverrideKind: TEhaiOverrideKind; // Semantic override classification
     Source: TEhaiSource;      // Epistemic source
+    ContentKind: THbContentKind; // Outcome classification badge
+    Assumptions: TArray<string>; // Explicit premise/assumption hints
     class function Create(AKey: Integer; const AText: string;
       const ADesc: string = ''; AIsRecommended: Boolean = False;
       AEnabled: Boolean = True; APayload: NativeInt = 0;
@@ -130,6 +133,8 @@ type
       AOverrideKind: TEhaiOverrideKind = eokNone;
       ASource: TEhaiSource = esHuman;
       const AConsequenceHint: string = ''): THbChoiceItem; static;
+    function HasAssumptions: Boolean;
+    function FormatAssumptionsSummary: string;
     function FormatDisplaySubText: string;
   end;
 
@@ -153,6 +158,7 @@ type
     Source: TEhaiSource;        // Epistemic semantic source (esHuman vs esAI)
     Profile: TEhaiInvolvementProfile; // Human involvement profile
     ContextId: string;          // Decision context identifier
+    ValidityGuard: THbValidityGuard; // Context freshness & observable snapshot guard
 
     class function Create(AKind: THbChoiceActionKind; AKey: Integer;
       const AText: string; APayload: NativeInt;
@@ -227,6 +233,28 @@ begin
   Result.IsSelected := AIsSelected;
   Result.OverrideKind := AOverrideKind;
   Result.Source := ASource;
+  Result.ContentKind := hckUnspecified;
+  Result.Assumptions := nil;
+end;
+
+function THbChoiceItem.HasAssumptions: Boolean;
+begin
+  Result := Length(Assumptions) > 0;
+end;
+
+function THbChoiceItem.FormatAssumptionsSummary: string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to High(Assumptions) do
+  begin
+    if Trim(Assumptions[I]) = '' then
+      Continue;
+    if Result <> '' then
+      Result := Result + '; ';
+    Result := Result + Trim(Assumptions[I]);
+  end;
 end;
 
 function THbChoiceItem.FormatDisplaySubText: string;
@@ -267,6 +295,7 @@ begin
   Result.Source := ASemanticSource;
   Result.Profile := AProfile;
   Result.ContextId := AContextId;
+  Result.ValidityGuard := Default(THbValidityGuard);
 end;
 
 class function THbChoiceAction.CreateMulti(
@@ -289,6 +318,7 @@ begin
   Result.Source := esHuman;
   Result.Profile := AProfile;
   Result.ContextId := AContextId;
+  Result.ValidityGuard := Default(THbValidityGuard);
 end;
 
 function TryParseAltDigitShortcut(Key: Word; HasAlt: Boolean;

@@ -42,6 +42,7 @@ uses
   Winapi.GDIPOBJ,
   DeepBase.HB.Core,
   DeepBase.EHAI.Types,
+  DeepBase.HB.Semantics.Types,
   DeepBase.HB.Choice.Types,
   System.DateUtils,
   DeepBase.HB.Touchpoint.Types,
@@ -82,10 +83,14 @@ type
     FAllowAltWhenEditorFocused: Boolean;
     FPreviewIndex: Integer;
     FOnVariantPreview: THbChoiceVariantPreviewEvent;
+    FValidityGuard: THbValidityGuard;
+    FAssumptionsExpanded: Boolean;
+    FDefaultFreeInputOverrideKind: TEhaiOverrideKind;
 
     // Built-in Free Input components
     FInlineEdit: TEdit;
     FBtnSubmit: THbButton;
+    FBtnFrameReject: THbButton;
     FBtnCancel: THbButton;
 
     // Events
@@ -114,6 +119,7 @@ type
     procedure UpdateInlineEditLayout;
     procedure OnInlineEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure OnSubmitClick(Sender: TObject);
+    procedure OnFrameRejectClick(Sender: TObject);
     procedure OnCancelClick(Sender: TObject);
   protected
     procedure Paint; override;
@@ -192,6 +198,11 @@ type
     procedure CancelFreeInput;
     procedure SubmitFreeInput(const AText: string);
     procedure SubmitFreeInputWithKind(const AText: string; AOverrideKind: TEhaiOverrideKind);
+    procedure SubmitFrameRejection(const AText: string);
+    procedure SimulateFreeInputSubmit(const AText: string; AFrameRejection: Boolean = False);
+    procedure ToggleAssumptionsExpanded;
+    procedure SetAssumptionsExpanded(AExpanded: Boolean);
+    function HasAnyAssumptions: Boolean;
 
     // IHbTouchpoint overrides
     function GetID: string; override;
@@ -208,6 +219,12 @@ type
     property ItemCount: Integer read GetItemCount;
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex;
     property SelectedKeys: TArray<Integer> read GetSelectedKeys;
+    property ValidityGuard: THbValidityGuard read FValidityGuard write FValidityGuard;
+    property AssumptionsExpanded: Boolean read FAssumptionsExpanded write SetAssumptionsExpanded;
+    property DefaultFreeInputOverrideKind: TEhaiOverrideKind
+      read FDefaultFreeInputOverrideKind write FDefaultFreeInputOverrideKind;
+    property FrameRejectButton: THbButton read FBtnFrameReject;
+    property SubmitButton: THbButton read FBtnSubmit;
   published
     property Align;
     property Anchors;
@@ -281,6 +298,9 @@ begin
   FHoverIndex := -1;
   FAllowAltWhenEditorFocused := False;
   FPreviewIndex := -1;
+  FValidityGuard := Default(THbValidityGuard);
+  FAssumptionsExpanded := False;
+  FDefaultFreeInputOverrideKind := eokAlternativeExpression;
   FPressedIndex := -1;
   FLayoutMode := clmDeck;
   FState := csReady;
@@ -307,10 +327,17 @@ begin
 
   FBtnSubmit := THbButton.Create(Self);
   FBtnSubmit.Parent := Self;
-  FBtnSubmit.Caption := '确认';
+  FBtnSubmit.Caption := '同框改写';
   FBtnSubmit.Kind := bkPrimary;
   FBtnSubmit.Visible := False;
   FBtnSubmit.OnClick := OnSubmitClick;
+
+  FBtnFrameReject := THbButton.Create(Self);
+  FBtnFrameReject.Parent := Self;
+  FBtnFrameReject.Caption := '推翻前提';
+  FBtnFrameReject.Kind := bkDanger;
+  FBtnFrameReject.Visible := False;
+  FBtnFrameReject.OnClick := OnFrameRejectClick;
 
   FBtnCancel := THbButton.Create(Self);
   FBtnCancel.Parent := Self;
@@ -423,6 +450,7 @@ begin
       UpdateInlineEditLayout;
       FInlineEdit.Visible := True;
       FBtnSubmit.Visible := True;
+      FBtnFrameReject.Visible := True;
       FBtnCancel.Visible := True;
       if FInlineEdit.CanFocus and FInlineEdit.Showing then
       try
@@ -434,6 +462,7 @@ begin
     begin
       FInlineEdit.Visible := False;
       FBtnSubmit.Visible := False;
+      FBtnFrameReject.Visible := False;
       FBtnCancel.Visible := False;
     end;
 
@@ -644,6 +673,7 @@ begin
     Exit;
 
   Action := THbChoiceAction.CreateMulti(Keys, 0, ASource, FDefaultProfile, FContextBinding.ContextId);
+  Action.ValidityGuard := FValidityGuard;
   if Assigned(FOnAction) then
     FOnAction(Self, Action);
   if Assigned(FOnMultiSelect) then
@@ -677,6 +707,7 @@ begin
 
   Action := THbChoiceAction.Create(AKind, AKey, AText, APayload, ASource,
     AOverrideKind, ASemanticSource, AProfile, FContextBinding.ContextId);
+  Action.ValidityGuard := FValidityGuard;
   if FindItemByKey(AKey, MatchedItem) then
     Action.ConsequenceHint := MatchedItem.ConsequenceHint;
 
@@ -728,6 +759,7 @@ var
 begin
   Action := THbChoiceAction.CreateMulti(ASelectedKeys, APayload, ASource,
     FDefaultProfile, FContextBinding.ContextId);
+  Action.ValidityGuard := FValidityGuard;
 
   if Assigned(FOnAction) then
     FOnAction(Self, Action);
@@ -832,23 +864,66 @@ begin
   SubmitFreeInputWithKind(AText, eokNone);
 end;
 
+procedure THbChoiceDeck.SubmitFrameRejection(const AText: string);
+begin
+  SubmitFreeInputWithKind(AText, eokFrameRejection);
+end;
+
+procedure THbChoiceDeck.SimulateFreeInputSubmit(const AText: string;
+  AFrameRejection: Boolean);
+begin
+  if AFrameRejection then
+    SubmitFreeInputWithKind(AText, eokFrameRejection)
+  else
+    SubmitFreeInputWithKind(AText, FDefaultFreeInputOverrideKind);
+end;
+
+procedure THbChoiceDeck.ToggleAssumptionsExpanded;
+begin
+  SetAssumptionsExpanded(not FAssumptionsExpanded);
+end;
+
+procedure THbChoiceDeck.SetAssumptionsExpanded(AExpanded: Boolean);
+begin
+  if FAssumptionsExpanded <> AExpanded then
+  begin
+    FAssumptionsExpanded := AExpanded;
+    Invalidate;
+  end;
+end;
+
+function THbChoiceDeck.HasAnyAssumptions: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to FItems.Count - 1 do
+    if FItems[I].HasAssumptions then
+      Exit(True);
+end;
+
 procedure THbChoiceDeck.UpdateInlineEditLayout;
 var
-  HdrH, Y, InputW: Integer;
+  HdrH, Y, GapPx, SubmitW, RejectW, CancelW, InputW: Integer;
   Tokens: THbTokens;
 begin
   Tokens := GetTokens;
   HdrH := GetHeaderHeight;
   Y := HdrH + ScalePixels(6);
-  InputW := Max(ScalePixels(100), Width - ScalePixels(170));
+  GapPx := ScalePixels(6);
+  SubmitW := ScalePixels(76);
+  RejectW := ScalePixels(76);
+  CancelW := ScalePixels(56);
+  InputW := Max(ScalePixels(90), Width - ScalePixels(20) - GapPx * 3 - SubmitW - RejectW - CancelW);
 
   FInlineEdit.Color := AlphaColorToColor(Tokens.SurfaceAlt);
   FInlineEdit.Font.Color := AlphaColorToColor(Tokens.Ink);
   FInlineEdit.Font.Name := Tokens.FontFamily;
   FInlineEdit.Font.Height := -MulDiv(9, Max(96, GetControlPPI), 72);
   FInlineEdit.SetBounds(ScalePixels(10), Y, InputW, ScalePixels(30));
-  FBtnSubmit.SetBounds(ScalePixels(16) + InputW, Y, ScalePixels(68), ScalePixels(30));
-  FBtnCancel.SetBounds(ScalePixels(90) + InputW, Y, ScalePixels(68), ScalePixels(30));
+  FBtnSubmit.SetBounds(FInlineEdit.Left + InputW + GapPx, Y, SubmitW, ScalePixels(30));
+  FBtnFrameReject.SetBounds(FBtnSubmit.Left + SubmitW + GapPx, Y, RejectW, ScalePixels(30));
+  FBtnCancel.SetBounds(FBtnFrameReject.Left + RejectW + GapPx, Y, CancelW, ScalePixels(30));
 end;
 
 procedure THbChoiceDeck.OnInlineEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -861,13 +936,18 @@ begin
   else if Key = VK_RETURN then
   begin
     Key := 0;
-    SubmitFreeInput(FInlineEdit.Text);
+    SubmitFreeInputWithKind(FInlineEdit.Text, FDefaultFreeInputOverrideKind);
   end;
 end;
 
 procedure THbChoiceDeck.OnSubmitClick(Sender: TObject);
 begin
-  SubmitFreeInput(FInlineEdit.Text);
+  SubmitFreeInputWithKind(FInlineEdit.Text, FDefaultFreeInputOverrideKind);
+end;
+
+procedure THbChoiceDeck.OnFrameRejectClick(Sender: TObject);
+begin
+  SubmitFreeInputWithKind(FInlineEdit.Text, eokFrameRejection);
 end;
 
 procedure THbChoiceDeck.OnCancelClick(Sender: TObject);
@@ -895,8 +975,10 @@ begin
       for J := 0 to AIndex do
       begin
         RowHDeck := FItemHeight;
-        if FItems[J].Description <> '' then
+        if (FItems[J].Description <> '') or FItems[J].HasAssumptions then
           RowHDeck := Max(FItemHeight, ScalePixels(52));
+        if FAssumptionsExpanded and FItems[J].HasAssumptions then
+          RowHDeck := Max(RowHDeck, ScalePixels(64));
         if J = AIndex then
           Exit(Rect(ScalePixels(8), AccY, Width - ScalePixels(8), AccY + RowHDeck));
         Inc(AccY, RowHDeck + FItemSpacing);
@@ -1540,10 +1622,24 @@ begin
         var TextRight := ItemBox.Width - ScaleDIP(56);
         if Item.IsRecommended then
           TextRight := TextRight - ScaleDIP(58);
+        if Item.ContentKind <> hckUnspecified then
+          TextRight := TextRight - ScaleDIP(58);
         if TextRight < ScaleDIP(60) then
           TextRight := ScaleDIP(60);
 
         var SubText := Item.FormatDisplaySubText;
+        if Item.HasAssumptions then
+        begin
+          var AssumptionNote: string;
+          if FAssumptionsExpanded then
+            AssumptionNote := '前提: ' + Item.FormatAssumptionsSummary
+          else
+            AssumptionNote := Format('前提(%d)', [Length(Item.Assumptions)]);
+          if SubText <> '' then
+            SubText := SubText + ' · ' + AssumptionNote
+          else
+            SubText := AssumptionNote;
+        end;
         var TextRect := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(4), TextRight, ItemBox.Height - ScaleDIP(8));
         if SubText <> '' then
         begin
@@ -1563,6 +1659,32 @@ begin
         else
           Graphics.DrawString(PWideChar(Item.Text), Length(Item.Text), MainFont, TextRect, FormatLeft,
             THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink, Round(255 * DimAlphaFactor))));
+
+        // ContentKind Badge
+        if Item.ContentKind <> hckUnspecified then
+        begin
+          var KindRightOffset := ScaleDIP(54);
+          if Item.IsRecommended then
+            KindRightOffset := KindRightOffset + ScaleDIP(54);
+          var KindBox := MakeRect(ItemBox.X + ItemBox.Width - KindRightOffset,
+            ItemBox.Y + (ItemBox.Height - ScaleDIP(20)) * 0.5,
+            ScaleDIP(48), ScaleDIP(20));
+          var KindPath := CreateRoundRectPath(KindBox, ScaleDIP(Tokens.RadiusS));
+          try
+            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary, Round(24 * DimAlphaFactor))), KindPath);
+            BorderPen := TGPPen.Create(ColorToARGB(Tokens.Primary, Round(120 * DimAlphaFactor)), 1.0);
+            try
+              Graphics.DrawPath(BorderPen, KindPath);
+            finally
+              BorderPen.Free;
+            end;
+            var KindStr := HbContentKindToLabel(Item.ContentKind);
+            Graphics.DrawString(PWideChar(KindStr), Length(KindStr), BadgeFont, KindBox, FormatCenter,
+              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink, Round(255 * DimAlphaFactor))));
+          finally
+            KindPath.Free;
+          end;
+        end;
 
         // Recommended Badge
         if Item.IsRecommended then

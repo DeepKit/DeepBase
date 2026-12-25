@@ -338,6 +338,74 @@ type
     procedure Clear;
   end;
 
+  /// <summary>
+  /// Reason a buffered pending edit was flushed to its target node.
+  /// </summary>
+  THbPendingEditFlushReason = (
+    pefrIdleDebounce,
+    pefrTargetSwitch,
+    pefrExplicitFlush
+  );
+
+  THbPendingEditFlushResult = record
+    Flushed: Boolean;
+    TargetId: string;
+    FlushedText: string;
+    Reason: THbPendingEditFlushReason;
+  end;
+
+  THbPendingEditFlushProc = reference to procedure(const ATargetId, AText: string;
+    AReason: THbPendingEditFlushReason; out AAccepted: Boolean);
+
+  /// <summary>
+  /// Thin adapter built over THbReconcileGuard&lt;string&gt; (zero duplicate lock
+  /// wheel): enforces 400ms default idle debounce, IME composition pause, and
+  /// flush-before-switch to OriginalTargetId so rapid node switches never
+  /// contaminate the newly focused node.
+  /// </summary>
+  THbPendingEditGuard = class
+  private
+    FGuard: IHbReconcileGuard<string>;
+    FImeLease: IHbLockLease;
+    FSourceId: string;
+    FOriginalTargetId: string;
+    FPendingText: string;
+    FHasDirty: Boolean;
+    FIsImeComposing: Boolean;
+    FOnFlush: THbPendingEditFlushProc;
+    function GetDebounceMs: UInt64;
+    procedure SetDebounceMs(Value: UInt64);
+    function GetController: IHbReconcileLockController;
+    function DoFlush(AReason: THbPendingEditFlushReason;
+      out AFlush: THbPendingEditFlushResult): Boolean;
+  public
+    constructor Create(ADebounceMs: UInt64 = 400;
+      const ASourceId: string = 'pending.edit';
+      const AOnFlush: THbPendingEditFlushProc = nil);
+    destructor Destroy; override;
+
+    procedure SetImeComposing(AComposing: Boolean);
+    procedure NotifyTextChanged(const ATargetId, AText: string;
+      ANowTickMs: UInt64); overload;
+    procedure NotifyTextChanged(const ATargetId, AText: string;
+      ANowTickMs: UInt64; out APreFlush: THbPendingEditFlushResult); overload;
+    function SwitchTarget(const ANewTargetId: string; ANowTickMs: UInt64;
+      out AFlush: THbPendingEditFlushResult): Boolean;
+    function TryFlushIfIdle(ANowTickMs: UInt64;
+      out AFlush: THbPendingEditFlushResult): Boolean;
+    function FlushNow(ANowTickMs: UInt64;
+      out AFlush: THbPendingEditFlushResult;
+      AForceDuringIme: Boolean = False): Boolean;
+
+    property OriginalTargetId: string read FOriginalTargetId;
+    property PendingText: string read FPendingText;
+    property HasDirty: Boolean read FHasDirty;
+    property IsImeComposing: Boolean read FIsImeComposing;
+    property DebounceMs: UInt64 read GetDebounceMs write SetDebounceMs;
+    property ReconcileController: IHbReconcileLockController read GetController;
+    property OnFlush: THbPendingEditFlushProc read FOnFlush write FOnFlush;
+  end;
+
 implementation
 
 type
@@ -1184,6 +1252,149 @@ procedure THbPrimaryAnchorLock.Clear;
 begin
   FLock.Enter;
   try FSlots.Clear; finally FLock.Leave; end;
+end;
+
+{ THbPendingEditGuard }
+
+constructor THbPendingEditGuard.Create(ADebounceMs: UInt64;
+  const ASourceId: string; const AOnFlush: THbPendingEditFlushProc);
+begin
+  inherited Create;
+  FGuard := THbReconcileGuard<string>.Create(ADebounceMs);
+  FSourceId := Trim(ASourceId);
+  if FSourceId = '' then
+    FSourceId := 'pending.edit';
+  FOnFlush := AOnFlush;
+  FHasDirty := False;
+  FIsImeComposing := False;
+end;
+
+destructor THbPendingEditGuard.Destroy;
+begin
+  if Assigned(FImeLease) then
+  begin
+    FImeLease.ReleaseLease;
+    FImeLease := nil;
+  end;
+  if Assigned(FGuard) then
+    FGuard.Dispose;
+  FGuard := nil;
+  inherited Destroy;
+end;
+
+function THbPendingEditGuard.GetDebounceMs: UInt64;
+begin
+  Result := FGuard.QuietWindowMs;
+end;
+
+procedure THbPendingEditGuard.SetDebounceMs(Value: UInt64);
+begin
+  FGuard.QuietWindowMs := Value;
+end;
+
+function THbPendingEditGuard.GetController: IHbReconcileLockController;
+begin
+  Result := FGuard;
+end;
+
+procedure THbPendingEditGuard.SetImeComposing(AComposing: Boolean);
+begin
+  FIsImeComposing := AComposing;
+  if AComposing then
+  begin
+    if (FImeLease = nil) or (not FImeLease.IsActive) then
+      FImeLease := FGuard.AcquireLock(FSourceId, hlfImeComposing);
+  end
+  else if FImeLease <> nil then
+  begin
+    FImeLease.ReleaseLease;
+    FImeLease := nil;
+  end;
+end;
+
+function THbPendingEditGuard.DoFlush(AReason: THbPendingEditFlushReason;
+  out AFlush: THbPendingEditFlushResult): Boolean;
+var
+  LAccepted: Boolean;
+begin
+  AFlush := Default(THbPendingEditFlushResult);
+  if (not FHasDirty) or (Trim(FOriginalTargetId) = '') then
+    Exit(False);
+
+  LAccepted := True;
+  if Assigned(FOnFlush) then
+    FOnFlush(FOriginalTargetId, FPendingText, AReason, LAccepted);
+
+  if not LAccepted then
+    Exit(False);
+
+  AFlush.Flushed := True;
+  AFlush.TargetId := FOriginalTargetId;
+  AFlush.FlushedText := FPendingText;
+  AFlush.Reason := AReason;
+  FHasDirty := False;
+  FPendingText := '';
+  Result := True;
+end;
+
+procedure THbPendingEditGuard.NotifyTextChanged(const ATargetId, AText: string;
+  ANowTickMs: UInt64);
+var
+  LDummy: THbPendingEditFlushResult;
+begin
+  NotifyTextChanged(ATargetId, AText, ANowTickMs, LDummy);
+end;
+
+procedure THbPendingEditGuard.NotifyTextChanged(const ATargetId, AText: string;
+  ANowTickMs: UInt64; out APreFlush: THbPendingEditFlushResult);
+var
+  LCleanTarget: string;
+begin
+  APreFlush := Default(THbPendingEditFlushResult);
+  LCleanTarget := Trim(ATargetId);
+  if FHasDirty and (not SameText(FOriginalTargetId, LCleanTarget)) then
+    DoFlush(pefrTargetSwitch, APreFlush);
+
+  FOriginalTargetId := LCleanTarget;
+  FPendingText := AText;
+  FHasDirty := True;
+  FGuard.NotifyEditorDirty(ANowTickMs);
+end;
+
+function THbPendingEditGuard.SwitchTarget(const ANewTargetId: string;
+  ANowTickMs: UInt64; out AFlush: THbPendingEditFlushResult): Boolean;
+var
+  LCleanTarget: string;
+begin
+  AFlush := Default(THbPendingEditFlushResult);
+  LCleanTarget := Trim(ANewTargetId);
+  Result := False;
+  if FHasDirty and (not SameText(FOriginalTargetId, LCleanTarget)) then
+    Result := DoFlush(pefrTargetSwitch, AFlush);
+  FOriginalTargetId := LCleanTarget;
+  FGuard.NotifyEditorDirty(ANowTickMs);
+end;
+
+function THbPendingEditGuard.TryFlushIfIdle(ANowTickMs: UInt64;
+  out AFlush: THbPendingEditFlushResult): Boolean;
+begin
+  AFlush := Default(THbPendingEditFlushResult);
+  if not FHasDirty then
+    Exit(False);
+  if FGuard.ActiveLockFlags(ANowTickMs) <> [] then
+    Exit(False);
+  Result := DoFlush(pefrIdleDebounce, AFlush);
+end;
+
+function THbPendingEditGuard.FlushNow(ANowTickMs: UInt64;
+  out AFlush: THbPendingEditFlushResult; AForceDuringIme: Boolean): Boolean;
+begin
+  AFlush := Default(THbPendingEditFlushResult);
+  if not FHasDirty then
+    Exit(False);
+  if FIsImeComposing and (not AForceDuringIme) then
+    Exit(False);
+  Result := DoFlush(pefrExplicitFlush, AFlush);
 end;
 
 end.

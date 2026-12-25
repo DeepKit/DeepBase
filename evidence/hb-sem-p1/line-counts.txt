@@ -1,0 +1,12 @@
+VCL\DeepBase.VCL.HB.CommitmentGate.pas: 788
+Core\DeepBase.HB.MorphShell.Types.pas: 651
+Core\DeepBase.FeatureMastery.pas: 615
+Core\DeepBase.HB.Choice.Types.pas: 450
+VCL\DeepBase.VCL.HB.Choice.pas: 2033
+Core\DeepBase.HB.DiffBasket.Types.pas: 343
+VCL\DeepBase.VCL.HB.DiffBasket.pas: 592
+VCL\DeepBase.VCL.HB.AI.pas: 736
+VCL\DeepBase.VCL.HB.Inputs.pas: 1584
+Core\DeepBase.HB.Reconcile.pas: 1400
+Tests\Test.DeepBase.HB.SemanticsP1.pas: 383
+Tests\Test.DeepBase.ICS.Conformance.pas: 923

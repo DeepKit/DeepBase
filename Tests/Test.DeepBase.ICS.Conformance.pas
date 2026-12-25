@@ -24,7 +24,10 @@ uses
   DeepBase.Gate.Verdict,
   DeepBase.ICS.Dependency,
   DeepBase.ICS.Provenance,
+  DeepBase.ICS.Protection,
   DeepBase.HB.Semantics.Types,
+  DeepBase.HB.DiffBasket.Types,
+  DeepBase.HB.MorphShell.Types,
   DeepBase.HB.Choice.Types,
   DeepBase.HB.DataState.Types,
   DeepBase.HB.Gate.Types,
@@ -844,6 +847,59 @@ var
     end;
   end;
 
+  procedure VerifySemanticsP1PureRtlSuite;
+  var
+    LBasket: THbDiffReviewBasketModel;
+    LNow: TEhaiUtc;
+    LGuard: THbValidityGuard;
+    LPend: THbPendingEditGuard;
+    LFlush: THbPendingEditFlushResult;
+    LMorph: THbMorphShellModel;
+    LFlushedTarget: string;
+  begin
+    LNow := TEhaiUtc.FromUnixMs(1766600000000);
+    LGuard := THbValidityGuard.Create('cli-p1', 1, 'h-p1', 1, LNow.AddSeconds(60));
+    LBasket := THbDiffReviewBasketModel.Create;
+    try
+      LBasket.AddOrUpdateItem(THbDiffBasketItem.Create('p1-prot', 'k', 'Protected',
+        'old', 'new', 'r', dbProtectedConfirmed, TIcsProtectionMark.PinnedBaselineHard, LGuard));
+      Check('P1-01', (not LBasket.TrySetDisposition('p1-prot', ddAccept, '').IsApproved) and
+        LBasket.TrySetDisposition('p1-prot', ddAccept, 'human-ok').IsApproved,
+        'DiffBasket requires explicit reason for protected baseline');
+    finally
+      LBasket.Free;
+    end;
+
+    LFlushedTarget := '';
+    LPend := THbPendingEditGuard.Create(400, 'cli.edit',
+      procedure(const ATargetId, AText: string; AReason: THbPendingEditFlushReason;
+        out AAccepted: Boolean)
+      begin
+        LFlushedTarget := ATargetId + ':' + AText;
+        AAccepted := True;
+      end);
+    try
+      LPend.NotifyTextChanged('n1', 'draft', 100);
+      LPend.SetImeComposing(True);
+      Check('P1-02', (not LPend.TryFlushIfIdle(800, LFlush)) and
+        LPend.SwitchTarget('n2', 900, LFlush) and (LFlushedTarget = 'n1:draft'),
+        'PendingEditGuard pauses during IME and flushes OriginalTargetId on switch');
+    finally
+      LPend.Free;
+    end;
+
+    LMorph := THbMorphShellModel.Create('cli-shell', nil);
+    try
+      LMorph.PinTool('t1');
+      LMorph.SaveToConfig;
+      LMorph.UnpinTool('t1');
+      Check('P1-03', LMorph.LoadFromConfig and (Length(LMorph.GetPinnedToolIds) = 1),
+        'MorphShellModel works in pure memory without global DB1 when Config=nil');
+    finally
+      LMorph.Free;
+    end;
+  end;
+
 begin
   ATotal := 0;
   AFailed := 0;
@@ -856,6 +912,7 @@ begin
     VerifyShellRouterGuidedSelectionStatus;
     VerifyW2BoundarySuite;
     VerifySemanticsP0PureRtlSuite;
+    VerifySemanticsP1PureRtlSuite;
     AFailureReport := string.Join(sLineBreak, FailureList.ToArray);
     Result := (ATotal > 0) and (AFailed = 0);
   finally
