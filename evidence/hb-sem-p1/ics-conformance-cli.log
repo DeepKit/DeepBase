@@ -64,6 +64,8 @@
 [PASS] P1-01 | DiffBasket requires explicit reason for protected baseline
 [PASS] P1-02 | PendingEditGuard pauses during IME and flushes OriginalTargetId on switch
 [PASS] P1-03 | MorphShellModel works in pure memory without global DB1 when Config=nil
+[PASS] P1-04 | Malformed THbValidityGuard fails closed in ValidateFreshness
+[PASS] P1-05 | SwitchTarget preserves OriginalTargetId on rejected flush and avoids fake dirty lock
 [PASS] W35-01 | OutputRev increments monotonically and rejects stale-stream chunks/freeze
 [PASS] W35-02 | StopAndFreeze locks frame at Chunk A, blocks late chunks & repeat stop returns frozen snapshot
 [PASS] W35-03 | Barrier race linearized: accepted chunks all in frozen snapshot, rejected chunks all absent
@@ -113,4 +115,4 @@
 [PASS] TierA_HasBufferAndFlowNoResume
 [PASS] TierB_BufferConditionalOnExternalOutbox
 [PASS] TierX_HasIntentBatonMinimal
-TOTAL=115 FAIL=0 RESULT=True
+TOTAL=117 FAIL=0 RESULT=True

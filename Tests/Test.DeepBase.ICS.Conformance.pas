@@ -898,6 +898,41 @@ var
     finally
       LMorph.Free;
     end;
+
+    LBasket := THbDiffReviewBasketModel.Create;
+    try
+      LBasket.AddOrUpdateItem(THbDiffBasketItem.Create('p1-malformed', 'k2', 'Malformed',
+        'old', 'new', 'r', dbModified, TIcsProtectionMark.Generated, Default(THbValidityGuard)));
+      Check('P1-04', (LBasket.ValidateFreshness('cli-p1', 1, 'h-p1', 1, LNow) = 1) and
+        (not LBasket.TrySetDisposition('p1-malformed', ddAccept, '').IsApproved),
+        'Malformed THbValidityGuard fails closed in ValidateFreshness');
+    finally
+      LBasket.Free;
+    end;
+
+    var LAllowSwitch: Boolean := False;
+    var LFinalTarget: string := '';
+    LPend := THbPendingEditGuard.Create(400, 'cli.switch',
+      procedure(const ATargetId, AText: string; AReason: THbPendingEditFlushReason;
+        out AAccepted: Boolean)
+      begin
+        AAccepted := LAllowSwitch;
+        if LAllowSwitch then
+          LFinalTarget := ATargetId + ':' + AText;
+      end);
+    try
+      LPend.NotifyTextChanged('n1', 'keep', 100);
+      var LRejOk: Boolean := (not LPend.SwitchTarget('n2', 200, LFlush)) and
+        (LPend.OriginalTargetId = 'n1') and LPend.HasDirty;
+      LAllowSwitch := True;
+      var LFlushOk: Boolean := LPend.FlushNow(300, LFlush) and (LFinalTarget = 'n1:keep');
+      var LCleanOk: Boolean := LPend.SwitchTarget('n3', 600, LFlush) and
+        (not LFlush.Flushed) and (LPend.ReconcileController.ActiveLockFlags(600) = []);
+      Check('P1-05', LRejOk and LFlushOk and LCleanOk,
+        'SwitchTarget preserves OriginalTargetId on rejected flush and avoids fake dirty lock');
+    finally
+      LPend.Free;
+    end;
   end;
 
 begin

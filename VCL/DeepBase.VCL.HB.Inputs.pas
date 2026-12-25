@@ -650,13 +650,16 @@ type
     procedure WMImeComposition(var Message: TMessage); message WM_IME_COMPOSITION;
     procedure WMImeEndComposition(var Message: TMessage); message WM_IME_ENDCOMPOSITION;
     procedure WMKillFocus(var Message: TWMKillFocus); message WM_KILLFOCUS;
+    procedure CMVisibleChanged(var Message: TMessage); message CM_VISIBLECHANGED;
+  protected
+    procedure DestroyWnd; override;
   end;
 
 procedure THbImeAwareInnerEdit.WMImeStartComposition(var Message: TMessage);
 begin
-  inherited;
   if Assigned(FOwnerHbEdit) then
     FOwnerHbEdit.SetImeComposingInternal(True);
+  inherited;
 end;
 
 procedure THbImeAwareInnerEdit.WMImeComposition(var Message: TMessage);
@@ -664,29 +667,32 @@ var
   LImc: HIMC;
   LCompBytes: LONG;
 begin
-  inherited;
-  if not Assigned(FOwnerHbEdit) then
-    Exit;
-  if HandleAllocated then
+  if Assigned(FOwnerHbEdit) then
   begin
-    LImc := ImmGetContext(Handle);
-    if LImc <> 0 then
+    // Reset before inherited so downstream OnChange handlers see accurate state.
+    if Message.LParam = 0 then
+      FOwnerHbEdit.SetImeComposingInternal(False)
+    else if (Message.LParam and GCS_COMPSTR) <> 0 then
     begin
-      try
-        LCompBytes := ImmGetCompositionStringW(LImc, GCS_COMPSTR, nil, 0);
-      finally
-        ImmReleaseContext(Handle, LImc);
-      end;
-      if LCompBytes > 0 then
+      LCompBytes := 0;
+      if HandleAllocated then
       begin
-        FOwnerHbEdit.SetImeComposingInternal(True);
-        Exit;
+        LImc := ImmGetContext(Handle);
+        if LImc <> 0 then
+        begin
+          try
+            LCompBytes := ImmGetCompositionStringW(LImc, GCS_COMPSTR, nil, 0);
+          finally
+            ImmReleaseContext(Handle, LImc);
+          end;
+        end;
       end;
-    end;
+      FOwnerHbEdit.SetImeComposingInternal(LCompBytes > 0);
+    end
+    else if (Message.LParam and GCS_RESULTSTR) <> 0 then
+      FOwnerHbEdit.SetImeComposingInternal(False);
   end;
-  if ((Message.LParam and GCS_RESULTSTR) <> 0) and
-     ((Message.LParam and GCS_COMPSTR) = 0) then
-    FOwnerHbEdit.SetImeComposingInternal(False);
+  inherited;
 end;
 
 procedure THbImeAwareInnerEdit.WMImeEndComposition(var Message: TMessage);
@@ -701,6 +707,20 @@ begin
   inherited;
   if Assigned(FOwnerHbEdit) then
     FOwnerHbEdit.SetImeComposingInternal(False);
+end;
+
+procedure THbImeAwareInnerEdit.CMVisibleChanged(var Message: TMessage);
+begin
+  inherited;
+  if (not Visible) and Assigned(FOwnerHbEdit) then
+    FOwnerHbEdit.SetImeComposingInternal(False);
+end;
+
+procedure THbImeAwareInnerEdit.DestroyWnd;
+begin
+  if Assigned(FOwnerHbEdit) then
+    FOwnerHbEdit.SetImeComposingInternal(False);
+  inherited;
 end;
 
 { THbEdit }
@@ -740,7 +760,7 @@ begin
   if FIsImeComposing <> AComposing then
   begin
     FIsImeComposing := AComposing;
-    if Assigned(FOnImeStateChanged) then
+    if (not (csDestroying in ComponentState)) and Assigned(FOnImeStateChanged) then
       FOnImeStateChanged(Self, FIsImeComposing);
   end;
 end;

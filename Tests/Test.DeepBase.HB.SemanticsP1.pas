@@ -12,6 +12,7 @@ uses
   DUnitX.TestFramework,
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.Imm,
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
@@ -45,12 +46,19 @@ type
     Count: Integer;
     DecisionId: string;
     DecisionAccept: Boolean;
+    OverridePromptCount: Integer;
     ImeEvents: TList<Boolean>;
     constructor Create;
     destructor Destroy; override;
     procedure OnAct(Sender: TObject; const AAction: THbChoiceAction);
     procedure OnDiffDecision(Sender: TObject; const AProposeId: string; AAccepted: Boolean);
+    procedure OnOverrideReason(Sender: TObject; const AItemId: string; var AOverrideReason: string);
     procedure OnImeChanged(Sender: TObject; AIsComposing: Boolean);
+  end;
+
+  TTestP1DiffBasketCracker = class(THbDiffReviewBasket)
+  public
+    procedure TriggerKeyDown(var AKey: Word; AShift: TShiftState);
   end;
 
   [TestFixture]
@@ -104,6 +112,18 @@ begin
   DecisionAccept := AAccepted;
 end;
 
+procedure TChoiceCapture.OnOverrideReason(Sender: TObject; const AItemId: string;
+  var AOverrideReason: string);
+begin
+  Inc(OverridePromptCount);
+  AOverrideReason := '键盘覆写确认:' + AItemId;
+end;
+
+procedure TTestP1DiffBasketCracker.TriggerKeyDown(var AKey: Word; AShift: TShiftState);
+begin
+  KeyDown(AKey, AShift);
+end;
+
 procedure TChoiceCapture.OnImeChanged(Sender: TObject; AIsComposing: Boolean);
 begin
   ImeEvents.Add(AIsComposing);
@@ -134,6 +154,7 @@ begin
 
     LHBefore := LBar.Height;
     LBtnW96 := LBar.ConfirmButton.Width;
+    Assert.IsTrue(Pos('高风险', LBar.ReasonPromptText) > 0, 'hrlHigh prompt must label 高风险');
     Assert.IsFalse(LBar.SimulateConfirmClick('').IsApproved);
     LHFeedback := LBar.Height;
     Assert.IsTrue(LHFeedback > LHBefore, 'inline feedback must grow bar height');
@@ -144,6 +165,11 @@ begin
     LBar.SetLiveContext('p1-s', 4, 'h2', 1);
     Assert.IsFalse(LBar.LastVerdict.IsApproved, 'SetLiveContext must clear stale approval');
     Assert.AreEqual('', LBar.InlineFeedbackText);
+    Assert.AreEqual(LHBefore, LBar.Height, 'SetLiveContext must restore height after clearing feedback');
+
+    LBar.Configure(THbCommitmentRequest.Create('act.crit', '危级标题', '危级正文', hrlCritical,
+      hcrReasonRequired, LGuard, '不可撤销危级提醒', 2));
+    Assert.IsTrue(Pos('危级', LBar.ReasonPromptText) > 0, 'hrlCritical prompt must label 危级');
 
     LBar.TriggerUpdateDpiMetrics(144);
     LBtnW144 := LBar.ConfirmButton.Width;
@@ -225,8 +251,15 @@ begin
     LRFold := LDeck.ItemRect(0).Height;
     LDeck.ToggleAssumptionsExpanded;
     LRExp := LDeck.ItemRect(0).Height;
-    Assert.IsTrue(LRExp >= LRFold);
+    Assert.IsTrue(LRExp > LRFold, 'expanding assumptions must strictly increase deck row height');
     Assert.IsTrue(Pos('假设一', LDeck.Items[0].FormatAssumptionsSummary) > 0);
+
+    LDeck.LayoutMode := clmNumberedList;
+    LRExp := LDeck.ItemRect(0).Height;
+    LDeck.ToggleAssumptionsExpanded;
+    LRFold := LDeck.ItemRect(0).Height;
+    Assert.IsTrue(LRExp > LRFold, 'expanding assumptions must strictly increase numbered-list row height');
+    LDeck.LayoutMode := clmDeck;
 
     LDeck.EnterFreeInput('同框补充条件');
     Assert.IsTrue(LDeck.FrameRejectButton.Visible);
@@ -250,12 +283,13 @@ end;
 procedure TTestHbSemanticsP1.Test_DiffReviewBasket_Buckets_ProtectedZone_NeedsRebase_And_AiConsoleEmbed;
 var
   LForm: TForm;
-  LBasket: THbDiffReviewBasket;
+  LBasket: TTestP1DiffBasketCracker;
   LAI: THbAIConsole;
   LNow: TEhaiUtc;
   LGuardFresh, LGuardStale: THbValidityGuard;
   LVerdict: TGateVerdict;
   LCap: TChoiceCapture;
+  LKey: Word;
 begin
   LNow := TEhaiUtc.FromUnixMs(1766600000000);
   LGuardFresh := THbValidityGuard.Create('d-s1', 2, 'dh-1', 1, LNow.AddSeconds(60));
@@ -263,34 +297,58 @@ begin
   LCap := TChoiceCapture.Create;
   LForm := TForm.CreateNew(nil);
   try
-    LBasket := THbDiffReviewBasket.Create(LForm);
+    LBasket := TTestP1DiffBasketCracker.Create(LForm);
     LBasket.Parent := LForm;
+    Assert.IsTrue(LBasket.TabStop, 'DiffReviewBasket must support keyboard focus via TabStop');
     LBasket.AddProposal(THbDiffBasketItem.Create('i-add', 'k1', '新增项', '', 'v1', '原因',
       dbAdded, TIcsProtectionMark.Generated, LGuardFresh));
     LBasket.AddProposal(THbDiffBasketItem.Create('i-mod', 'k2', '修改项', 'a', 'b', '原因',
       dbModified, TIcsProtectionMark.Generated, LGuardStale));
     LBasket.AddProposal(THbDiffBasketItem.Create('i-prot', 'k3', '受保护项', 'p0', 'p1', '原因',
       dbProtectedConfirmed, TIcsProtectionMark.PinnedBaselineHard, LGuardFresh));
+    LBasket.AddProposal(THbDiffBasketItem.Create('i-bad', 'k4', '缺戳项', 'x', 'y', '原因',
+      dbModified, TIcsProtectionMark.Generated, Default(THbValidityGuard)));
 
     Assert.AreEqual(1, LBasket.BucketCount(dbAdded));
-    Assert.AreEqual(1, LBasket.BucketCount(dbModified));
+    Assert.AreEqual(2, LBasket.BucketCount(dbModified));
     Assert.AreEqual(1, LBasket.BucketCount(dbProtectedConfirmed));
 
     LBasket.SimulateBucketSelect(False, dbProtectedConfirmed);
     Assert.AreEqual(1, LBasket.VisibleCount);
 
-    Assert.AreEqual(1, LBasket.RefreshFreshness('d-s1', 2, 'dh-1', 1, LNow));
-    Assert.AreEqual(1, LBasket.NeedsRebaseCount);
+    Assert.AreEqual(2, LBasket.RefreshFreshness('d-s1', 2, 'dh-1', 1, LNow));
+    Assert.AreEqual(2, LBasket.NeedsRebaseCount);
     LVerdict := LBasket.SimulateItemDisposition('i-mod', ddAccept);
+    Assert.IsFalse(LVerdict.IsApproved);
+    Assert.AreEqual('DIFF_NEEDS_REBASE', LVerdict.Reason);
+
+    LVerdict := LBasket.SimulateItemDisposition('i-bad', ddAccept);
     Assert.IsFalse(LVerdict.IsApproved);
     Assert.AreEqual('DIFF_NEEDS_REBASE', LVerdict.Reason);
 
     LVerdict := LBasket.SimulateItemDisposition('i-prot', ddAccept, '');
     Assert.IsFalse(LVerdict.IsApproved);
     Assert.AreEqual('DIFF_PROTECTED_REASON_REQUIRED', LVerdict.Reason);
+    Assert.IsTrue(Pos('受保护', LBasket.LastFeedbackText) > 0, 'protected rejection must surface inline feedback');
 
     LVerdict := LBasket.SimulateItemDisposition('i-prot', ddAccept, '人工确认覆写');
     Assert.IsTrue(LVerdict.IsApproved);
+    Assert.AreEqual('', LBasket.LastFeedbackText, 'approved disposition must clear inline feedback');
+
+    LBasket.SimulateBucketSelect(True);
+    LBasket.OnOverrideReasonRequired := LCap.OnOverrideReason;
+    LKey := VK_RIGHT;
+    LBasket.TriggerKeyDown(LKey, []);
+    Assert.AreEqual(Ord(dbAdded), Ord(LBasket.ActiveBucket));
+    LKey := VK_RIGHT;
+    LBasket.TriggerKeyDown(LKey, []);
+    LKey := VK_RIGHT;
+    LBasket.TriggerKeyDown(LKey, []);
+    Assert.AreEqual(Ord(dbProtectedConfirmed), Ord(LBasket.ActiveBucket));
+    LKey := VK_RETURN;
+    LBasket.TriggerKeyDown(LKey, []);
+    Assert.AreEqual(1, LCap.OverridePromptCount, 'keyboard accept on protected row must invoke reason callback');
+    Assert.AreEqual('', LBasket.LastFeedbackText);
 
     LAI := THbAIConsole.Create(LForm);
     LAI.Parent := LForm;
@@ -312,9 +370,10 @@ var
   LEdit: THbEdit;
   LCap: TChoiceCapture;
   LMsg: TMessage;
-  LGuard: THbPendingEditGuard;
+  LGuard, LRejectGuard: THbPendingEditGuard;
   LFlush: THbPendingEditFlushResult;
   LFlushedLog: TList<string>;
+  LAllowFlush: Boolean;
 begin
   LCap := TChoiceCapture.Create;
   LFlushedLog := TList<string>.Create;
@@ -339,6 +398,22 @@ begin
     LMsg.Msg := WM_KILLFOCUS;
     LEdit.InnerEdit.WindowProc(LMsg);
     Assert.IsFalse(LEdit.IsImeComposing, 'WM_KILLFOCUS must reset composing state');
+
+    LEdit.SimulateImeComposition(True);
+    LMsg.Msg := WM_IME_COMPOSITION;
+    LMsg.LParam := 0;
+    LEdit.InnerEdit.WindowProc(LMsg);
+    Assert.IsFalse(LEdit.IsImeComposing, 'WM_IME_COMPOSITION LParam=0 cancel must reset state');
+
+    LEdit.SimulateImeComposition(True);
+    LMsg.Msg := WM_IME_COMPOSITION;
+    LMsg.LParam := GCS_COMPSTR;
+    LEdit.InnerEdit.WindowProc(LMsg);
+    Assert.IsFalse(LEdit.IsImeComposing, 'empty GCS_COMPSTR must reset composing state');
+
+    LEdit.SimulateImeComposition(True);
+    LEdit.InnerEdit.Visible := False;
+    Assert.IsFalse(LEdit.IsImeComposing, 'hiding inner edit must reset composing state');
 
     LGuard := THbPendingEditGuard.Create(400, 'test.edit',
       procedure(const ATargetId, AText: string; AReason: THbPendingEditFlushReason;
@@ -367,8 +442,39 @@ begin
       Assert.AreEqual(2, Integer(LFlushedLog.Count));
       Assert.AreEqual('nodeA=hello', LFlushedLog[0]);
       Assert.AreEqual('nodeB=world', LFlushedLog[1]);
+
+      Assert.IsTrue(LGuard.SwitchTarget('nodeC', 2600, LFlush));
+      Assert.IsFalse(LFlush.Flushed);
+      Assert.IsTrue(LGuard.ReconcileController.ActiveLockFlags(2600) = [],
+        'clean SwitchTarget must not arm fake dirty quiet-window lock');
     finally
       LGuard.Free;
+    end;
+
+    LAllowFlush := False;
+    LRejectGuard := THbPendingEditGuard.Create(400, 'test.reject',
+      procedure(const ATargetId, AText: string; AReason: THbPendingEditFlushReason;
+        out AAccepted: Boolean)
+      begin
+        AAccepted := LAllowFlush;
+        if LAllowFlush then
+          LFlushedLog.Add('rej:' + ATargetId + '=' + AText);
+      end);
+    try
+      LRejectGuard.NotifyTextChanged('nodeA', 'hello', 1000);
+      Assert.IsFalse(LRejectGuard.SwitchTarget('nodeB', 1500, LFlush),
+        'SwitchTarget must return False when flush is rejected');
+      Assert.AreEqual('nodeA', LRejectGuard.OriginalTargetId,
+        'rejected SwitchTarget must keep OriginalTargetId unchanged');
+      Assert.IsTrue(LRejectGuard.HasDirty);
+
+      LAllowFlush := True;
+      Assert.IsTrue(LRejectGuard.FlushNow(1600, LFlush));
+      Assert.AreEqual('nodeA', LFlush.TargetId,
+        'subsequent flush must stay bound to nodeA and never contaminate nodeB');
+      Assert.AreEqual('hello', LFlush.FlushedText);
+    finally
+      LRejectGuard.Free;
     end;
   finally
     LForm.Free;

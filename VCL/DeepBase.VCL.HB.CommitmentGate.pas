@@ -120,6 +120,7 @@ type
     function IsBareHotkeyBlocked: Boolean;
     function DesiredHeightPx: Integer;
     function CurrentReasonText: string;
+    function ReasonPromptText: string;
 
     property Request: THbCommitmentRequest read FRequest;
     property LastVerdict: TGateVerdict read FLastVerdict;
@@ -526,6 +527,14 @@ begin
     Result := '';
 end;
 
+function THbRiskConfirmBar.ReasonPromptText: string;
+begin
+  if IsBareHotkeyBlocked then
+    Result := '确认理由（' + HbRiskLevelToLabel(FRequest.RiskLevel) + '，必填，禁裸回车绕过）'
+  else
+    Result := '请填写确认理由（必填）';
+end;
+
 function THbRiskConfirmBar.RiskAccentColor(const ATokens: THbTokens): TAlphaColor;
 begin
   case FRequest.RiskLevel of
@@ -626,10 +635,7 @@ begin
         begin
           TextR := MakeRect(PadPx, Single(FReasonEdit.Top) - ScaleDIP(FReasonLabelDip + 2.0),
             ContentW, ScaleDIP(FReasonLabelDip));
-          if IsBareHotkeyBlocked then
-            TitleText := '确认理由（' + HbRiskLevelToLabel(FRequest.RiskLevel) + '，必填，禁裸回车绕过）'
-          else
-            TitleText := '请填写确认理由（必填）';
+          TitleText := ReasonPromptText;
           G.DrawString(PWideChar(TitleText), Length(TitleText), FontSmall, TextR,
             THbGdiPlusScratchpad.StringFormatNear,
             THbGdiPlusScratchpad.SolidBrush(LocalColorToARGB(Tokens.InkMuted)));

@@ -993,6 +993,8 @@ begin
       Row := AIndex div ColCount;
       ItemW := (Width - ScalePixels(16) - (ColCount - 1) * FItemSpacing) div ColCount;
       RowH := ScalePixels(38);
+      if FAssumptionsExpanded and HasAnyAssumptions then
+        RowH := ScalePixels(50);
       X := ScalePixels(8) + Col * (ItemW + FItemSpacing);
       Y := HdrH + ScalePixels(6) + Row * (RowH + FItemSpacing);
       Result := Rect(X, Y, X + ItemW, Y + RowH);
@@ -1001,6 +1003,8 @@ begin
     clmNumberedList:
     begin
       RowH := ScalePixels(32);
+      if FAssumptionsExpanded and HasAnyAssumptions then
+        RowH := ScalePixels(48);
       Y := HdrH + ScalePixels(4) + AIndex * (RowH + ScalePixels(4));
       Result := Rect(ScalePixels(6), Y, Width - ScalePixels(6), Y + RowH);
     end;
@@ -1795,6 +1799,15 @@ begin
             LabelStr := '✓ ' + IntToStr(Item.Key) + ' ' + Item.Text
           else
             LabelStr := IntToStr(Item.Key) + ' ' + Item.Text;
+          if Item.ContentKind <> hckUnspecified then
+            LabelStr := '[' + HbContentKindToLabel(Item.ContentKind) + '] ' + LabelStr;
+          if Item.HasAssumptions then
+          begin
+            if FAssumptionsExpanded then
+              LabelStr := LabelStr + ' · 前提: ' + Item.FormatAssumptionsSummary
+            else
+              LabelStr := LabelStr + Format(' · 前提(%d)', [Length(Item.Assumptions)]);
+          end;
 
           Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), MainFont, ItemBox, FormatCenter,
             THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
@@ -1853,9 +1866,31 @@ begin
           THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
 
         // Content
-        TextR := MakeRect(ItemBox.X + ScaleDIP(36), ItemBox.Y, ItemBox.Width - ScaleDIP(40), ItemBox.Height);
-        Graphics.DrawString(PWideChar(Item.Text), Length(Item.Text), MainFont, TextR, FormatLeft,
-          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+        var DisplayTitle := Item.Text;
+        if Item.ContentKind <> hckUnspecified then
+          DisplayTitle := '[' + HbContentKindToLabel(Item.ContentKind) + '] ' + DisplayTitle;
+        if Item.HasAssumptions then
+        begin
+          var AssumptionLine: string;
+          if FAssumptionsExpanded then
+            AssumptionLine := '前提: ' + Item.FormatAssumptionsSummary
+          else
+            AssumptionLine := Format('前提(%d)', [Length(Item.Assumptions)]);
+          var TitleR := MakeRect(ItemBox.X + ScaleDIP(36), ItemBox.Y + ScaleDIP(2),
+            ItemBox.Width - ScaleDIP(40), (ItemBox.Height - ScaleDIP(4)) * 0.54);
+          var SubR := MakeRect(ItemBox.X + ScaleDIP(36), TitleR.Y + TitleR.Height,
+            ItemBox.Width - ScaleDIP(40), (ItemBox.Height - ScaleDIP(4)) * 0.46);
+          Graphics.DrawString(PWideChar(DisplayTitle), Length(DisplayTitle), MainFont, TitleR, FormatLeft,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+          Graphics.DrawString(PWideChar(AssumptionLine), Length(AssumptionLine), MainFont, SubR, FormatLeft,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
+        end
+        else
+        begin
+          TextR := MakeRect(ItemBox.X + ScaleDIP(36), ItemBox.Y, ItemBox.Width - ScaleDIP(40), ItemBox.Height);
+          Graphics.DrawString(PWideChar(DisplayTitle), Length(DisplayTitle), MainFont, TextR, FormatLeft,
+            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+        end;
       end;
     finally
       FormatLeft.Free;
@@ -1912,6 +1947,8 @@ begin
             LabelStr := '✓' + IntToStr(Item.Key) + ':' + Item.Text
           else
             LabelStr := IntToStr(Item.Key) + ':' + Item.Text;
+          if Item.ContentKind <> hckUnspecified then
+            LabelStr := '[' + HbContentKindToLabel(Item.ContentKind) + '] ' + LabelStr;
 
           Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), MainFont, ItemBox, FormatCenter,
             THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));

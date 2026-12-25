@@ -1368,11 +1368,17 @@ var
 begin
   AFlush := Default(THbPendingEditFlushResult);
   LCleanTarget := Trim(ANewTargetId);
-  Result := False;
   if FHasDirty and (not SameText(FOriginalTargetId, LCleanTarget)) then
-    Result := DoFlush(pefrTargetSwitch, AFlush);
+  begin
+    // Fail-closed: if flushing the old target is rejected, keep pending text bound
+    // to FOriginalTargetId so a later flush can never contaminate ANewTargetId.
+    if not DoFlush(pefrTargetSwitch, AFlush) then
+      Exit(False);
+    FOriginalTargetId := LCleanTarget;
+    Exit(True);
+  end;
   FOriginalTargetId := LCleanTarget;
-  FGuard.NotifyEditorDirty(ANowTickMs);
+  Result := True;
 end;
 
 function THbPendingEditGuard.TryFlushIfIdle(ANowTickMs: UInt64;

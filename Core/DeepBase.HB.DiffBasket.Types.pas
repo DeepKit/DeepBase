@@ -269,8 +269,7 @@ begin
   for I := 0 to FItems.Count - 1 do
   begin
     LItem := FItems[I];
-    if not LItem.Validity.IsWellFormed then
-      Continue;
+    // Fail-closed: malformed or blank validity guards must be marked stale, not skipped.
     LVerdict := LItem.Validity.ValidateAgainst(ACurrentSessionId,
       ACurrentRevision, ACurrentObservableHash, AMinRequestGen, ANowUtc);
     if not LVerdict.IsApproved then

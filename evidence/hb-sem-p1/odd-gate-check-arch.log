@@ -6,7 +6,7 @@
     {
       "file": "VCL/DeepBase.VCL.HB.CommitmentGate.pas",
       "kind": "shell",
-      "lines": 788,
+      "lines": 794,
       "limit": 3000
     },
     {
@@ -30,19 +30,19 @@
     {
       "file": "VCL/DeepBase.VCL.HB.Choice.pas",
       "kind": "shell",
-      "lines": 2033,
+      "lines": 2070,
       "limit": 3000
     },
     {
       "file": "Core/DeepBase.HB.DiffBasket.Types.pas",
       "kind": "core",
-      "lines": 343,
+      "lines": 342,
       "limit": 3000
     },
     {
       "file": "VCL/DeepBase.VCL.HB.DiffBasket.pas",
       "kind": "shell",
-      "lines": 592,
+      "lines": 822,
       "limit": 3000
     },
     {
@@ -54,25 +54,25 @@
     {
       "file": "VCL/DeepBase.VCL.HB.Inputs.pas",
       "kind": "shell",
-      "lines": 1584,
+      "lines": 1604,
       "limit": 3000
     },
     {
       "file": "Core/DeepBase.HB.Reconcile.pas",
       "kind": "core",
-      "lines": 1400,
+      "lines": 1406,
       "limit": 3000
     },
     {
       "file": "Tests/Test.DeepBase.HB.SemanticsP1.pas",
       "kind": "shell",
-      "lines": 360,
+      "lines": 488,
       "limit": 3000
     },
     {
       "file": "Tests/Test.DeepBase.ICS.Conformance.pas",
       "kind": "shell",
-      "lines": 923,
+      "lines": 958,
       "limit": 3000
     }
   ],

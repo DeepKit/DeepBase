@@ -41,6 +41,9 @@ type
     const AItemId: string; ADisposition: THbDiffDisposition;
     const AVerdict: TGateVerdict) of object;
 
+  THbDiffOverrideReasonEvent = procedure(Sender: TObject;
+    const AItemId: string; var AOverrideReason: string) of object;
+
   /// <summary>
   /// Standalone vector diff review basket reusable across any surface.
   /// </summary>
@@ -49,17 +52,23 @@ type
     FModel: THbDiffReviewBasketModel;
     FShowAllBuckets: Boolean;
     FActiveBucket: THbDiffBucket;
+    FFocusedRowIndex: Integer;
     FHoverHit: Integer;
     FPressedHit: Integer;
+    FLastFeedbackText: string;
+    FLastFeedbackIsError: Boolean;
     FOnDispositionChanged: THbDiffBasketDispositionEvent;
+    FOnOverrideReasonRequired: THbDiffOverrideReasonEvent;
 
     FPadDip: Single;
     FTabBarDip: Single;
     FBannerDip: Single;
+    FFeedbackDip: Single;
     FRowDip: Single;
     FGapDip: Single;
 
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
+    procedure WMGetDlgCode(var Message: TWMGetDlgCode); message WM_GETDLGCODE;
     function VisibleItems: TArray<THbDiffBasketItem>;
     function CalcTabRect(AIndex: Integer; ANewPPI: Integer): TRect;
     function CalcRowRect(ARowIndex: Integer; ANewPPI: Integer): TRect;
@@ -67,12 +76,18 @@ type
       out AAcceptR, ARejectR, ADeferR: TRect);
     function HitTestAll(X, Y: Integer; out AIsTab: Boolean;
       out ATabIdx, ARowIdx: Integer; out ADisp: THbDiffDisposition): Integer;
+    function TriggerRowDisposition(ARowIdx: Integer; ADisp: THbDiffDisposition): TGateVerdict;
+    procedure CycleBucket(AStep: Integer);
+    procedure ClampFocusedRow;
     procedure DrawPill(G: TGPGraphics; const AR: TRect; const ACaption: string;
       AFont: TGPFont; ABg, ABorder, AInk: TAlphaColor; AEnabled: Boolean;
       AHitId: Integer);
   protected
     procedure UpdateDpiMetrics(ANewPPI: Integer); override;
     procedure ThemeChanged; override;
+    procedure DoEnter; override;
+    procedure DoExit; override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -99,23 +114,34 @@ type
     property Model: THbDiffReviewBasketModel read FModel;
     property ShowAllBuckets: Boolean read FShowAllBuckets;
     property ActiveBucket: THbDiffBucket read FActiveBucket;
+    property FocusedRowIndex: Integer read FFocusedRowIndex;
+    property LastFeedbackText: string read FLastFeedbackText;
   published
     property Align;
     property Anchors;
     property Enabled;
+    property TabStop default True;
     property Visible;
     property OnDispositionChanged: THbDiffBasketDispositionEvent
       read FOnDispositionChanged write FOnDispositionChanged;
+    property OnOverrideReasonRequired: THbDiffOverrideReasonEvent
+      read FOnOverrideReasonRequired write FOnOverrideReasonRequired;
   end;
 
 implementation
 
 function BasketColorToARGB(AColor: TAlphaColor; AAlpha: Byte = 255): ARGB;
 var
+  LRec: TAlphaColorRec;
   LEffAlpha: Byte;
 begin
-  LEffAlpha := Byte(Round(((AColor shr 24) and $FF) * (AAlpha / 255.0)));
-  Result := (ARGB(LEffAlpha) shl 24) or (AColor and $00FFFFFF);
+  // Preserve semantic source alpha by modulating it with the caller's override alpha.
+  LRec := TAlphaColorRec(AColor);
+  LEffAlpha := Byte(Round(LRec.A * (AAlpha / 255.0)));
+  Result := (ARGB(LEffAlpha) shl 24) or
+            (ARGB(LRec.R) shl 16) or
+            (ARGB(LRec.G) shl 8) or
+            ARGB(LRec.B);
 end;
 
 { THbDiffReviewBasket }
@@ -125,15 +151,20 @@ begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csOpaque];
   DoubleBuffered := True;
+  TabStop := True;
   FModel := THbDiffReviewBasketModel.Create;
   FShowAllBuckets := True;
   FActiveBucket := dbAdded;
+  FFocusedRowIndex := 0;
   FHoverHit := 0;
   FPressedHit := 0;
+  FLastFeedbackText := '';
+  FLastFeedbackIsError := False;
 
   FPadDip := 10.0;
   FTabBarDip := 30.0;
   FBannerDip := 26.0;
+  FFeedbackDip := 24.0;
   FRowDip := 52.0;
   FGapDip := 6.0;
 
@@ -179,6 +210,9 @@ end;
 procedure THbDiffReviewBasket.Clear;
 begin
   FModel.Clear;
+  FFocusedRowIndex := 0;
+  FLastFeedbackText := '';
+  FLastFeedbackIsError := False;
   Invalidate;
 end;
 
@@ -191,12 +225,72 @@ begin
   Invalidate;
 end;
 
+procedure THbDiffReviewBasket.ClampFocusedRow;
+var
+  LMax: Integer;
+begin
+  LMax := VisibleCount - 1;
+  if LMax < 0 then
+    FFocusedRowIndex := 0
+  else if FFocusedRowIndex < 0 then
+    FFocusedRowIndex := 0
+  else if FFocusedRowIndex > LMax then
+    FFocusedRowIndex := LMax;
+end;
+
+procedure THbDiffReviewBasket.CycleBucket(AStep: Integer);
+var
+  LCurTab, LNextTab: Integer;
+begin
+  if FShowAllBuckets then
+    LCurTab := 0
+  else
+    case FActiveBucket of
+      dbAdded:              LCurTab := 1;
+      dbModified:           LCurTab := 2;
+      dbProtectedConfirmed: LCurTab := 3;
+    else
+      LCurTab := 0;
+    end;
+  LNextTab := (LCurTab + AStep + 4) mod 4;
+  case LNextTab of
+    0: SimulateBucketSelect(True);
+    1: SimulateBucketSelect(False, dbAdded);
+    2: SimulateBucketSelect(False, dbModified);
+  else
+    SimulateBucketSelect(False, dbProtectedConfirmed);
+  end;
+end;
+
 procedure THbDiffReviewBasket.SimulateBucketSelect(AShowAll: Boolean;
   ABucket: THbDiffBucket);
 begin
   FShowAllBuckets := AShowAll;
   FActiveBucket := ABucket;
+  FFocusedRowIndex := 0;
+  ClampFocusedRow;
   Invalidate;
+end;
+
+function THbDiffReviewBasket.TriggerRowDisposition(ARowIdx: Integer;
+  ADisp: THbDiffDisposition): TGateVerdict;
+var
+  LItems: TArray<THbDiffBasketItem>;
+  LItem: THbDiffBasketItem;
+  LReason: string;
+begin
+  Result := TGateVerdict.Rejected('DIFF_ITEM_NOT_FOUND');
+  LItems := VisibleItems;
+  if (ARowIdx < 0) or (ARowIdx > High(LItems)) then
+    Exit;
+  LItem := LItems[ARowIdx];
+  LReason := '';
+  if (ADisp = ddAccept) and
+     ((LItem.Bucket = dbProtectedConfirmed) or
+      (LItem.Protection.Level = plPinnedBaselineHard)) and
+     Assigned(FOnOverrideReasonRequired) then
+    FOnOverrideReasonRequired(Self, LItem.Id, LReason);
+  Result := SimulateItemDisposition(LItem.Id, ADisp, LReason);
 end;
 
 function THbDiffReviewBasket.SimulateItemDisposition(const AItemId: string;
@@ -204,6 +298,23 @@ function THbDiffReviewBasket.SimulateItemDisposition(const AItemId: string;
   const AOverrideReason: string): TGateVerdict;
 begin
   Result := FModel.TrySetDisposition(AItemId, ADisposition, AOverrideReason, esHuman);
+  if Result.IsApproved then
+  begin
+    FLastFeedbackText := '';
+    FLastFeedbackIsError := False;
+  end
+  else
+  begin
+    FLastFeedbackIsError := True;
+    if Result.Reason = 'DIFF_PROTECTED_REASON_REQUIRED' then
+      FLastFeedbackText := '受保护项覆写需填写人工原因后方可采纳'
+    else if Result.Reason = 'DIFF_NEEDS_REBASE' then
+      FLastFeedbackText := '该差异已过期，请先重基后再采纳'
+    else if Result.Reason = 'DIFF_PROTECTED_HUMAN_REQUIRED' then
+      FLastFeedbackText := '受保护项仅允许人工确认采纳'
+    else
+      FLastFeedbackText := '操作未放行：' + Result.Reason;
+  end;
   Invalidate;
   if Assigned(FOnDispositionChanged) then
     FOnDispositionChanged(Self, AItemId, ADisposition, Result);
@@ -239,6 +350,8 @@ begin
   LTop := LPad + Round(FTabBarDip * LScale) + LGap;
   if NeedsRebaseCount > 0 then
     LTop := LTop + Round(FBannerDip * LScale) + LGap;
+  if FLastFeedbackText <> '' then
+    LTop := LTop + Round(FFeedbackDip * LScale) + LGap;
   LTop := LTop + ARowIndex * (LRowH + LGap);
   Result := Rect(LPad, LTop, Max(LPad + 120, Width - LPad), LTop + LRowH);
 end;
@@ -354,6 +467,84 @@ begin
   end;
 end;
 
+procedure THbDiffReviewBasket.WMGetDlgCode(var Message: TWMGetDlgCode);
+begin
+  inherited;
+  Message.Result := Message.Result or DLGC_WANTARROWS;
+end;
+
+procedure THbDiffReviewBasket.DoEnter;
+begin
+  inherited DoEnter;
+  ClampFocusedRow;
+  Invalidate;
+end;
+
+procedure THbDiffReviewBasket.DoExit;
+begin
+  inherited DoExit;
+  Invalidate;
+end;
+
+procedure THbDiffReviewBasket.KeyDown(var Key: Word; Shift: TShiftState);
+var
+  LMax: Integer;
+begin
+  inherited KeyDown(Key, Shift);
+  if not Enabled then
+    Exit;
+  if Shift <> [] then
+    Exit;
+  LMax := VisibleCount - 1;
+  case Key of
+    VK_UP:
+      if LMax >= 0 then
+      begin
+        FFocusedRowIndex := Max(0, FFocusedRowIndex - 1);
+        Invalidate;
+        Key := 0;
+      end;
+    VK_DOWN:
+      if LMax >= 0 then
+      begin
+        FFocusedRowIndex := Min(LMax, FFocusedRowIndex + 1);
+        Invalidate;
+        Key := 0;
+      end;
+    VK_LEFT:
+    begin
+      CycleBucket(-1);
+      Key := 0;
+    end;
+    VK_RIGHT:
+    begin
+      CycleBucket(1);
+      Key := 0;
+    end;
+    VK_RETURN, Ord('A'):
+      if LMax >= 0 then
+      begin
+        ClampFocusedRow;
+        TriggerRowDisposition(FFocusedRowIndex, ddAccept);
+        Key := 0;
+      end;
+    Ord('R'):
+      if LMax >= 0 then
+      begin
+        ClampFocusedRow;
+        TriggerRowDisposition(FFocusedRowIndex, ddReject);
+        Key := 0;
+      end;
+    Ord('D'):
+      if LMax >= 0 then
+      begin
+        ClampFocusedRow;
+        TriggerRowDisposition(FFocusedRowIndex, ddDefer);
+        Key := 0;
+      end;
+  end;
+end;
+
 procedure THbDiffReviewBasket.MouseDown(Button: TMouseButton; Shift: TShiftState;
   X, Y: Integer);
 var
@@ -364,7 +555,11 @@ begin
   inherited;
   if (Button = mbLeft) and Enabled then
   begin
+    if CanFocus then
+      SetFocus;
     FPressedHit := HitTestAll(X, Y, LIsTab, LTabIdx, LRowIdx, LDisp);
+    if (not LIsTab) and (LRowIdx >= 0) then
+      FFocusedRowIndex := LRowIdx;
     Invalidate;
   end;
 end;
@@ -375,7 +570,6 @@ var
   LIsTab: Boolean;
   LTabIdx, LRowIdx, LHit: Integer;
   LDisp: THbDiffDisposition;
-  LItems: TArray<THbDiffBasketItem>;
 begin
   inherited;
   if (Button = mbLeft) and Enabled then
@@ -392,12 +586,8 @@ begin
           3: SimulateBucketSelect(False, dbProtectedConfirmed);
         end;
       end
-      else
-      begin
-        LItems := VisibleItems;
-        if (LRowIdx >= 0) and (LRowIdx <= High(LItems)) then
-          SimulateItemDisposition(LItems[LRowIdx].Id, LDisp);
-      end;
+      else if LRowIdx >= 0 then
+        TriggerRowDisposition(LRowIdx, LDisp);
     end;
     FPressedHit := 0;
     Invalidate;
@@ -532,7 +722,44 @@ begin
             THbGdiPlusScratchpad.SolidBrush(BasketColorToARGB(Tokens.Warning)));
         end;
 
+        if FLastFeedbackText <> '' then
+        begin
+          var LFbTopDip: Single := FPadDip + FTabBarDip + FGapDip;
+          if LRebaseCnt > 0 then
+            LFbTopDip := LFbTopDip + FBannerDip + FGapDip;
+          var LFbColor: TAlphaColor;
+          if FLastFeedbackIsError then
+            LFbColor := Tokens.Danger
+          else
+            LFbColor := Tokens.Warning;
+          var LFbRect: TGPRectF := MakeRect(ScaleDIP(FPadDip) + 0.5,
+            ScaleDIP(LFbTopDip) + 0.5,
+            Max(40.0, Single(Width) - ScaleDIP(FPadDip * 2.0) - 1.0),
+            ScaleDIP(FFeedbackDip));
+          LPath := HbCreateRoundRectPath(LFbRect, ScaleDIP(Tokens.RadiusS));
+          try
+            G.FillPath(THbGdiPlusScratchpad.SolidBrush(BasketColorToARGB(LFbColor, 26)), LPath);
+            G.DrawPath(THbGdiPlusScratchpad.Pen(BasketColorToARGB(LFbColor, 175), 1.0), LPath);
+          finally
+            LPath.Free;
+          end;
+          G.DrawString(PWideChar(FLastFeedbackText), Length(FLastFeedbackText), FontSmall,
+            MakeRect(LFbRect.X + ScaleDIP(8.0), LFbRect.Y, LFbRect.Width - ScaleDIP(16.0), LFbRect.Height),
+            THbGdiPlusScratchpad.StringFormatNear,
+            THbGdiPlusScratchpad.SolidBrush(BasketColorToARGB(LFbColor)));
+        end;
+
         LItems := VisibleItems;
+        ClampFocusedRow;
+        if Focused and (Length(LItems) = 0) then
+        begin
+          LPath := HbCreateRoundRectPath(CardR, ScaleDIP(Tokens.RadiusM));
+          try
+            G.DrawPath(THbGdiPlusScratchpad.Pen(BasketColorToARGB(Tokens.FocusRing), 2.0), LPath);
+          finally
+            LPath.Free;
+          end;
+        end;
         for I := 0 to High(LItems) do
         begin
           LRowR := CalcRowRect(I, LPPI);
@@ -550,7 +777,10 @@ begin
           LPath := HbCreateRoundRectPath(TextR, ScaleDIP(Tokens.RadiusS));
           try
             G.FillPath(THbGdiPlusScratchpad.SolidBrush(BasketColorToARGB(Tokens.SurfaceAlt)), LPath);
-            G.DrawPath(THbGdiPlusScratchpad.Pen(BasketColorToARGB(LRowBorder, 180), 1.0), LPath);
+            if Focused and (I = FFocusedRowIndex) then
+              G.DrawPath(THbGdiPlusScratchpad.Pen(BasketColorToARGB(Tokens.FocusRing), 2.0), LPath)
+            else
+              G.DrawPath(THbGdiPlusScratchpad.Pen(BasketColorToARGB(LRowBorder, 180), 1.0), LPath);
           finally
             LPath.Free;
           end;
