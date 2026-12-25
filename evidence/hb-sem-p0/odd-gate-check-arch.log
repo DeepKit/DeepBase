@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "workspace": "D:\\BCW\\worktrees\\deepbase-hb-sem-p0",
+  "checked_count": 6,
+  "checked_files": [
+    {
+      "file": "Core/DeepBase.HB.Semantics.Types.pas",
+      "kind": "core",
+      "lines": 484,
+      "limit": 3000
+    },
+    {
+      "file": "Core/DeepBase.HB.CommandPalette.Types.pas",
+      "kind": "core",
+      "lines": 177,
+      "limit": 3000
+    },
+    {
+      "file": "Core/DeepBase.HB.Command.Router.pas",
+      "kind": "core",
+      "lines": 1038,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.CommitmentGate.pas",
+      "kind": "shell",
+      "lines": 769,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.HB.SemanticsP0.pas",
+      "kind": "shell",
+      "lines": 478,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.ICS.Conformance.pas",
+      "kind": "shell",
+      "lines": 866,
+      "limit": 3000
+    }
+  ],
+  "ratchet_waivers": [],
+  "finding_count": 0,
+  "findings": []
+}

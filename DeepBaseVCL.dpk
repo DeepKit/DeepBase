@@ -146,6 +146,7 @@ contains
   DeepBase.VCL.HB.IcsWidgets in 'VCL\DeepBase.VCL.HB.IcsWidgets.pas',
   DeepBase.VCL.HB.IcsActionKit in 'VCL\DeepBase.VCL.HB.IcsActionKit.pas',
   DeepBase.VCL.HB.IcsGateKit in 'VCL\DeepBase.VCL.HB.IcsGateKit.pas',
+  DeepBase.VCL.HB.CommitmentGate in 'VCL\DeepBase.VCL.HB.CommitmentGate.pas',
   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
 
 end.

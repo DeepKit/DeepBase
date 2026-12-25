@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<test-results name="DeepBaseTests" total="40" errors="0" failures="0" ignored="0" incomplete="0">
+  <!-- incremental: rewritten after every finished test -->
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.CorePackage_DoesNotRequireUiOrDesignPackages" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.CorePackage_DoesNotContainUiUnits" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.CorePackage_DoesNotContainOptionalFeatureUnits" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.ServicesPackage_DoesNotRequireUiOrDesignPackages" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.ServicesPackage_TracksKnownBoundaryViolations" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.ServicesProject_DoesNotReferenceUiOrDbRuntime" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.FeaturesMetaPackage_RequiresSubPackages" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.FeaturesMetaPackage_ExcludesPurgedIntentClarification" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.FeaturesSource_OptionalFeatureImplementationsLiveUnderFeatures" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.PersistencePackage_ExposesSQLiteAndPostgreSQLRuntime" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.PersistenceSource_DatabaseImplementationsLiveUnderPersistence" result="Success" time="0"/>
+  <test-case name="Test.Arch.PackageBoundaries.TPackageBoundaryTests.LayerScript_TracksFireDacOutsidePersistenceDebt" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestEhaiConformanceTierA.Test_CSV001_CandidateSpaceBounded_And_RecommendedNonExecution" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestEhaiConformanceTierA.Test_CSV002_CandidateSelection_NonInherentCommitment" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestEhaiConformanceTierA.Test_CSV003_MultiChoice_Cardinality_And_SubmitBoundary" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestEhaiConformanceTierA.Test_CSV004_Regenerate_Exploratory_CanonicalStateReadonly" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestEhaiConformanceTierA.Test_CSV005_HumanOverride_Availability_And_TriState" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestEhaiConformanceTierA.Test_CSV006_Source_Vs_Interpretation_Distinction_And_Lineage" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestEhaiConformanceTierA.Test_CSV007_FrameRejection_NonRemapping_HumanSourcePreservation" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestEhaiConformanceTierA.Test_CSV008_CommitmentBoundary_RejectSemanticEffect_And_AuthorityBasis" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestEhaiConformanceTierA.Test_CSV009_PureEvalCoversAt_SubsetScope_VersionedDrift_And_UnbiasedSpace" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestHbSurfaceVectorsTierB.Test_HBV001_FreeInputTextEntry_OwnsKeyboard_ShortcutSuspension" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestHbSurfaceVectorsTierB.Test_HBV002_Regenerate_VisualReferenceRetention_DimmedOverlay" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestHbSurfaceVectorsTierB.Test_HBV003_MultiChoice_VCL_Rendering_Toggle_And_Submit" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestHbSurfaceVectorsTierB.Test_HBV004_Keyboard_Main_Numpad_Mouse_SemanticEquivalence" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.EHAI.Conformance.TTestHbSurfaceVectorsTierB.Test_HBV005_Focus_Cancel_BackNavigation_Safety" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.CommandRouter.TTestHbCommandRouter.Test_QuerySearchableCommands_Refreshes_DisabledReason" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.SemanticsP0.TTestHbSemanticsP0.Test_SemanticsTypes_Defaults_Alias_And_ValidityGuard" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.SemanticsP0.TTestHbSemanticsP0.Test_EvaluateCommitmentGate_RiskFloor_Reason_And_BareHotkey" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.SemanticsP0.TTestHbSemanticsP0.Test_CommandRouter_PureToolMode_FiltersAndBlocksAiCommands" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.SemanticsP0.TTestHbSemanticsP0.Test_RiskConfirmBar_HighRisk_BlocksBareHotkey_EmptyReason_And_StaleHash" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.HB.SemanticsP0.TTestHbSemanticsP0.Test_CommitmentGateDialog_ZeroPanel_FocusSafety_And_VerdictContract" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.VCL.HB.IcsWidgets.TTestHbIcsWidgets.Test_PureRtl_IcsConformanceSuite_AllZeroFail" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.VCL.HB.IcsWidgets.TTestHbIcsWidgets.Test_VclReconcileBinder_FocusLoss_IdleIme_SchedulerUnsubscribes" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.VCL.HB.IcsWidgets.TTestHbIcsWidgets.Test_IcsPreviewBanner_ExploratoryIsolation_HumanCommit_And_DpiScale" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.VCL.HB.IcsWidgets.TTestHbIcsWidgets.Test_IcsResumeStrip_LivePresentationGuard_RedactsPii" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.VCL.HB.IcsWidgets.TTestHbIcsWidgets.Test_IcsBufferLedgerBar_UnknownOutcomeDisablesRetry_And_IdleSchedulerStops" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.VCL.HB.IcsWidgets.TTestHbIcsWidgets.Test_StatusStrip_AntiPlaceboGuard_And_FlowShield" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.VCL.HB.IcsWidgets.TTestHbIcsWidgets.Test_CommandPalette_WithRouter_FailClosedDoesNotRecordMruOrHide" result="Success" time="0"/>
+  <test-case name="Test.DeepBase.VCL.HB.IcsWidgets.TTestHbIcsWidgets.Test_GatePanel_FindingWaiverPolicy_SprintDeferRedPreserved_UndoAndCluster" result="Success" time="0"/>
+</test-results>

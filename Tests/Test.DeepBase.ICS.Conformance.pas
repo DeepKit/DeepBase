@@ -21,6 +21,10 @@ uses
   System.DateUtils,
   System.Generics.Collections,
   DeepBase.EHAI.Types,
+  DeepBase.Gate.Verdict,
+  DeepBase.ICS.Dependency,
+  DeepBase.ICS.Provenance,
+  DeepBase.HB.Semantics.Types,
   DeepBase.HB.Choice.Types,
   DeepBase.HB.DataState.Types,
   DeepBase.HB.Gate.Types,
@@ -775,6 +779,71 @@ var
     end;
   end;
 
+  procedure VerifySemanticsP0PureRtlSuite;
+  var
+    LNow: TEhaiUtc;
+    LGuard: THbValidityGuard;
+    LReq: THbCommitmentRequest;
+    LSub: THbCommitmentSubmission;
+    LRouter: THbCommandRouter;
+    LRec: THbCommandReceipt;
+    LItems: TArray<THbCommandItem>;
+    LAiRan, LToolRan: Boolean;
+    LIdx: Integer;
+    LFoundAiDisabled: Boolean;
+  begin
+    LNow := TEhaiUtc.FromUnixMs(1766600000000);
+    LGuard := THbValidityGuard.Create('cli-s1', 4, 'cli-hash', 2, LNow.AddSeconds(30));
+    LReq := THbCommitmentRequest.Create('cli.act', 'Commit', 'Summary',
+      hrlHigh, hcrNone, LGuard, 'Boundary', 2);
+    LSub := Default(THbCommitmentSubmission);
+    LSub.UserConfirmed := True;
+    LSub.TriggeredByBareHotkey := True;
+    LSub.ReasonText := 'valid reason';
+    LSub.CurrentSessionId := 'cli-s1';
+    LSub.CurrentRevision := 4;
+    LSub.CurrentObservableHash := 'cli-hash';
+    LSub.MinRequestGen := 2;
+    LSub.EvaluatedAtUtc := LNow;
+    Check('P0-01', (not Default(TGateVerdict).IsApproved) and
+      (not EvaluateCommitmentGate(LReq, LSub).IsApproved),
+      'Zero verdict and high-risk bare hotkey fail closed in pure RTL');
+
+    LSub.TriggeredByBareHotkey := False;
+    LSub.CurrentObservableHash := 'stale';
+    Check('P0-02', not EvaluateCommitmentGate(LReq, LSub).IsApproved,
+      'Stale ObservableHash fails closed in EvaluateCommitmentGate');
+
+    LSub.CurrentObservableHash := 'cli-hash';
+    Check('P0-03', EvaluateCommitmentGate(LReq, LSub).IsApproved,
+      'Valid reason + explicit confirm + fresh ObservableHash approves');
+
+    LAiRan := False;
+    LToolRan := False;
+    LRouter := THbCommandRouter.Create(False);
+    try
+      LRouter.RegisterCommand('ai.cmd', 'AI Cmd', 'AI', 'Ctrl+Alt+Z', cpApplication, '',
+        nil, procedure begin LAiRan := True; end, True, False, nil, True, harAiAssist);
+      LRouter.RegisterCommand('tool.cmd', 'Tool Cmd', 'Tool', 'Ctrl+T', cpApplication, '',
+        nil, procedure begin LToolRan := True; end, True, False, nil, False, harStandardTool);
+      LRouter.PureToolMode := True;
+      LItems := LRouter.QuerySearchableCommands('', '');
+      LFoundAiDisabled := False;
+      for LIdx := 0 to High(LItems) do
+        if LItems[LIdx].CommandID = 'ai.cmd' then
+          LFoundAiDisabled := (not LItems[LIdx].Enabled) and
+            (LItems[LIdx].DisabledReason = HB_PURE_TOOL_DISABLED_REASON);
+      Check('P0-04', LFoundAiDisabled and
+        (not LRouter.TryExecuteCommand('ai.cmd', '', LRec)) and
+        (LRec.Outcome = croDisabled) and
+        LRouter.TryExecuteCommand('tool.cmd', '', LRec) and
+        (not LAiRan) and LToolRan,
+        'PureToolMode disables and blocks AI commands while keeping tools active');
+    finally
+      LRouter.Free;
+    end;
+  end;
+
 begin
   ATotal := 0;
   AFailed := 0;
@@ -786,6 +855,7 @@ begin
     VerifyBatonSecuritySuite;
     VerifyShellRouterGuidedSelectionStatus;
     VerifyW2BoundarySuite;
+    VerifySemanticsP0PureRtlSuite;
     AFailureReport := string.Join(sLineBreak, FailureList.ToArray);
     Result := (ATotal > 0) and (AFailed = 0);
   finally

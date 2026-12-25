@@ -1,0 +1,6 @@
+Core\DeepBase.HB.Semantics.Types.pas: 484
+Core\DeepBase.HB.CommandPalette.Types.pas: 177
+Core\DeepBase.HB.Command.Router.pas: 1039
+VCL\DeepBase.VCL.HB.CommitmentGate.pas: 770
+Tests\Test.DeepBase.HB.SemanticsP0.pas: 478
+Tests\Test.DeepBase.ICS.Conformance.pas: 866

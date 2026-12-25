@@ -15,7 +15,12 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
-  DeepBase.EHAI.Types;
+  DeepBase.EHAI.Types,
+  DeepBase.HB.Semantics.Types;
+
+const
+  HB_PURE_TOOL_DISABLED_REASON = '纯工具模式已开启，AI 增强命令已禁用';
+  HB_DETERMINISTIC_AI_DISABLED_REASON = '当前处于确定性辅助模式，外部 AI 命令已禁用';
 
 type
   /// <summary>
@@ -31,6 +36,8 @@ type
     DisabledReason: string;   // Tooltip reason when disabled
     LastUsedAt: TDateTime;    // UTC TDateTime recorded strictly AFTER execution succeeds
     Payload: string;          // Optional custom parameter string
+    RequiresAI: Boolean;      // True when command invokes AI/LLM assistance
+    ActionRole: THbActionRole; // Orthogonal role classification (ordinal 0 = harStandardTool)
   end;
 
   /// <summary>
@@ -115,7 +122,14 @@ type
   /// </summary>
   THbCommandExecuteEvent = procedure(Sender: TObject; const AItem: THbCommandItem) of object;
 
+function HbCommandRequiresAI(const AItem: THbCommandItem): Boolean;
+
 implementation
+
+function HbCommandRequiresAI(const AItem: THbCommandItem): Boolean;
+begin
+  Result := AItem.RequiresAI or (AItem.ActionRole = harAiAssist);
+end;
 
 { THbCommandReceipt }
 

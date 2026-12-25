@@ -1,0 +1,4 @@
+bom                  FIXED                            D:\BCW\worktrees\deepbase-hb-sem-p0\Core\DeepBase.HB.Semantics.Types.pas
+bom                  FIXED                            D:\BCW\worktrees\deepbase-hb-sem-p0\Tests\Test.DeepBase.HB.SemanticsP0.pas
+bom                  FIXED                            D:\BCW\worktrees\deepbase-hb-sem-p0\VCL\DeepBase.VCL.HB.CommitmentGate.pas
+FILES=1065 BAD=0 FIX=True

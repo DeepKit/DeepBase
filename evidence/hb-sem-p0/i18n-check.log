@@ -1,0 +1,7 @@
+EXE D:\BCW\worktrees\deepbase-hb-sem-p0\Tests\DeepBaseTests.exe (58112512 bytes)
+OK   纯工具模式已开启，AI 增强命令已禁用 utf16le命中=True  GBK误读='(该串无合法GBK误读形态)' 误读出现=False
+OK   当前处于确定性辅助模式，外部 AI 命令已禁用 utf16le命中=True  GBK误读='(该串无合法GBK误读形态)' 误读出现=False
+OK   请填写本次承诺操作的具体理由（必填） utf16le命中=True  GBK误读='(该串无合法GBK误读形态)' 误读出现=False
+OK   高/危级操作禁止通过裸回车或空格确认，请填写理由后显式点击按钮。 utf16le命中=True  GBK误读='(该串无合法GBK误读形态)' 误读出现=False
+OK   确认高危操作   utf16le命中=True  GBK误读='(该串无合法GBK误读形态)' 误读出现=False
+RESULT OK

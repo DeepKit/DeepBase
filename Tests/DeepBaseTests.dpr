@@ -201,6 +201,7 @@ uses
   Test.DeepBase.HB.DeepRW in 'Test.DeepBase.HB.DeepRW.pas',
   Test.DeepBase.HB.Suite in 'Test.DeepBase.HB.Suite.pas',
   Test.DeepBase.HB.CommandRouter in 'Test.DeepBase.HB.CommandRouter.pas',
+  Test.DeepBase.HB.SemanticsP0 in 'Test.DeepBase.HB.SemanticsP0.pas',
   Test.DeepBase.HB.Tray in 'Test.DeepBase.HB.Tray.pas',
   Test.DeepBase.HB.Dock in 'Test.DeepBase.HB.Dock.pas',
   Test.DeepBase.HB.FivePiece in 'Test.DeepBase.HB.FivePiece.pas',

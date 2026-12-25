@@ -1,0 +1,113 @@
+[PASS] RT-Z01b | Idle guard commits live frame immediately with no false IME lock
+[PASS] RT01 | Active IME lock defers live observation commit without touching visible r1
+[PASS] RT-Z01a-Part1 | Releasing editorA on focus loss keeps editorB active lease intact
+[PASS] RT-Z01a-Part2 | Releasing final active source lease unlocks pending flush
+[PASS] RT02_RT-Z03b | Exploratory preview commits to preview channel without mutating live observation
+[PASS] RT05-Begin | Single-in-flight flush blocks concurrent BeginFlush
+[PASS] RT05-Commit | CommitFlush advances live channel to r2
+[PASS] RT03_RT-Z03a | Late async failure from (Rev=10, Attempt=1) after Attempt 2 is silently dropped
+[PASS] RT04 | Multiple deferred updates coalesce latest-wins to r13
+[PASS] RT-Z02-WrappedLock | 64-bit wraparound delta (320ms < 600ms) keeps dirty quiet-window lock active
+[PASS] RT-Z02-WrappedUnlock | 64-bit wraparound delta (768ms >= 600ms) releases dirty quiet-window lock
+[PASS] RT06 | Disposed reconcile guard safely rejects late worker callback
+[PASS] RT08-ZeroShift | Primary CTA anchor BoundsRect remains (0,0,0,0) delta under sibling cue
+[PASS] RT08-DetectShift | Primary CTA anchor lock detects horizontal shift +2px
+[PASS] RT07 | Revision bump preserves TargetIdentity while invalidating old RevisionStamp & CandidateReject
+[PASS] RT09 | uamPureTool disables external AI and clamps non-mandatory prompts to SilentDirect
+[PASS] RT10 | SetNoReliableCandidates clears stale options and RecommendedKey
+[PASS] RT11_RT-Z04a | Empty FindingId throws; hwpForbidden blocks waiver; blind spots stay blocking
+[PASS] RT12 | Cancelled state preserves stale count and rejects VerifiedEmpty impersonation
+[PASS] RT13-Initial | New exploratory preview starts non-committing
+[PASS] RT13-RejectAI | AI source action rejected from committing exploratory preview
+[PASS] RT14-RejectDrift | Drifted revision human commit rejected
+[PASS] RT14-CommitHuman | Matching revision explicit human authorize promotes preview cleanly
+[PASS] RT14-Discard | DiscardPreview revokes canonical mutation capability
+[PASS] RT15-Normal | Non-presentation mode displays full anchor summary
+[PASS] RT-Z04b | Live presentation toggle synchronously notifies mounted observer and redacts PII
+[PASS] RT16-Silent | FlowShield stays silent when zero events occurred
+[PASS] RT16-Factual | FlowShield renders factual counters when non-zero
+[PASS] RT09-FlowShieldClamp | PureTool mode zeroes AI counters and renders deterministic 0-AI status
+[PASS] RT-Z05a | Journal write failure refuses in-memory enqueue (Fail-Closed)
+[PASS] RT17-EnqueueAndCancel | In-buffer cancellation completes cleanly with zero due dispatch
+[PASS] RT17-DuePop | Item past deadline pops for dispatch
+[PASS] RT18_RT-Z05b-UnknownForbidsRetry | 4-state ledger conserved (4=1+1+1+1) and OutcomeUnknown blocks blind RetryAll
+[PASS] RT18-NoUnknownAllowsRetry | Ledger permits retry once unknown item resolves cleanly to deterministic failure
+[PASS] RT20 | AuthorityBasis rejects bare wildcard * and enforces UTC NotBefore..ExpiresAt
+[PASS] RT24 | ChoiceItem ConsequenceHint and explicit TEhaiUtc preserved across bridge
+[PASS] RT19-SerializeConsume | Valid ics.baton.v1 roundtrips with read-only anchor and untrusted claims
+[PASS] RT-Z06-Replay | Second consume of same Nonce fails closed with NONCE_REPLAYED
+[PASS] RT-Z06-AuthorityKey | Baton carrying authority_basis key is hard-rejected
+[PASS] RT-Z06-UnsafeAnchor | Unsafe file/shell/traversal/UNC anchors blocked
+[PASS] RT-Z06-Oversize | Baton > 16KB rejected fail-closed
+[PASS] RT-Z06-Expired | Expired baton rejected fail-closed
+[PASS] RT21-StopOnDisabled | Provider croDisabled stops chain fail-closed without falling through to p2
+[PASS] RT21-StopOnException | Throwing provider stops chain with croFailed without silent fallthrough
+[PASS] RT22 | GuidedSessionStore with Config=nil isolates save/load/reset purely in memory
+[PASS] RT23 | Selection partial receipt preserves explicit ProcessedCount=2 and TEhaiUtc
+[PASS] RT-Z07-Contract | CreateFeedbackAction marks RequiresBoundHandler=True for StatusStrip anti-placebo guard
+[PASS] W2-01 | Pure-RTL core invariants compile & run with 0 AI/UI/DB deps
+[PASS] W2-02 | Dispatching transition blocks cancel & multi-thread cancel/dispatch preserves conservation
+[PASS] W2-03 | File journal crash recovery marks unconfirmed Dispatching -> OutcomeUnknown with 0 auto-retry
+[PASS] W2-04 | AttentionSignal defers non-critical prompts during IME/typing/presentation & allows idle/mandatory
+[PASS] W2-05 | Reconcile drops stale Epoch/Revision and rejects ExpectedRevision mismatch
+[PASS] W2-06 | Valid ExpectedRevision applies cleanly and IME lock defers newer receipt
+[PASS] W2-07 | Flush re-validation rejects superseded receipt and epoch cancel returns rvCancelled
+[PASS] W2-08 | Signed scoped baton validates issuer/receiver/scope/HMAC and persists nonce
+[PASS] W2-09 | Baton rejects expired TTL, missing signature, wrong key, and tampered payload
+[PASS] W2-10 | Baton rejects issuer/receiver/scope mismatch and TIcsFileNonceStore blocks cross-restart replay
+[PASS] W2-11 | IHbReconcileLockController RTL contract bound cleanly for VCL widgets & binder
+[PASS] W2-12 | End-to-end W2 boundary preserves pure RTL isolation & fail-closed wildcard rejection
+[PASS] P0-01 | Zero verdict and high-risk bare hotkey fail closed in pure RTL
+[PASS] P0-02 | Stale ObservableHash fails closed in EvaluateCommitmentGate
+[PASS] P0-03 | Valid reason + explicit confirm + fresh ObservableHash approves
+[PASS] P0-04 | PureToolMode disables and blocks AI commands while keeping tools active
+[PASS] W35-01 | OutputRev increments monotonically and rejects stale-stream chunks/freeze
+[PASS] W35-02 | StopAndFreeze locks frame at Chunk A, blocks late chunks & repeat stop returns frozen snapshot
+[PASS] W35-03 | Barrier race linearized: accepted chunks all in frozen snapshot, rejected chunks all absent
+[PASS] W35-04 | Four axes (Frozen, Completeness, Accepted, Executable) remain strictly orthogonal
+[PASS] W35-05 | Contended StopAndFreeze returns frLeaseTimeout without deadlock and succeeds once released
+[PASS] W35-06 | 3-level protection fails closed on forged GrantId without AVerifier=True and respects human override rules
+[PASS] W35-07 | 3-valued dependency gate hard-blocks critical vrUnknown and soft-demotes evidence vrUnknown/vrFalse
+[PASS] W35-08 | TIcsAuthorizationScope rejects empty/wildcard fields and prevents length-prefix delimiter collision
+[PASS] W35-09 | Concurrent AuthRev bump rejects stale CAS dispatch with dcrStaleAuthRev and 0 executions
+[PASS] W35-10 | Revoking lease-1 and checking stale LeaseVersion isolates lease-2 cleanly
+[PASS] W35-11 | Concurrent duplicate OperationId executes effect exactly once; rival gets dcrAlreadyDispatched
+[PASS] W35-12 | Exception persists as dcrUnknown across journal reload, never auto-retries & corrupt journal fails closed
+[PASS] W35-13 | Provenance locks AI/Unresolved, verifies Derived parent digest, formats N/H/T and transitions rule review state
+[PASS] W35-14 | OptionalInt64 distinguishes unrecorded vs 0; MonotonicMark ignores UTC rollback and rejects cross-domain
+[PASS] W35-15 | Frozen units (EHAI.Types, ICS.Contracts, HB.Reconcile) contain zero reverse references to W3.5 units
+[PASS] W35-16 | 6 new units hygiene: BOM=True AcyclicDAG=True PureRTL=True LOC<=380=True
+[PASS] RT01_BlindSpot_CaveatAlwaysIncluded
+[PASS] RT02_BlindSpot_UnverifiedScopeIncluded
+[PASS] RT03_100Evals_ZeroCanonicalMutation
+[PASS] RT04_L1Tweak_DefaultInstanceScope
+[PASS] RT04_UndoLastTweak_RestoresPrevious
+[PASS] RT04_StretchL2_RejectsUnconfirmed
+[PASS] RT04_StretchL2_ConfirmedLiftsOnlyToL2
+[PASS] RT04_SourceDistinction_AiVsRule
+[PASS] RT08_HoverBlocksRebind
+[PASS] RT08_Within600msGraceBlocksRebind
+[PASS] RT08_SilentEscalationBlockedAfterGrace
+[PASS] RT08_SameActionId_ReversibleToIrreversible_Blocked
+[PASS] RT08_AsyncUnsafePreservesVerbAndShowsCount
+[PASS] RT08_ClockRollback_FailsClosed
+[PASS] RT08_ExplicitHumanConfirmedEscalation_AllowedAfterGrace
+[PASS] RT08_EmptyActionId_RejectedFailClosed
+[PASS] Sec31_HonestConnectivityBanner
+[PASS] RT23_RedPinnedAndNoBatchIgnore
+[PASS] RT23_WaiveRedFailClosed
+[PASS] RT21_CandidatesClamped3_And_MaxVisibleYellow3
+[PASS] RT21_ZeroCandidateRejectsAcceptHonest
+[PASS] RT20_StretchL2_RequiresPriorDecision
+[PASS] RT20_YellowL1Leaves17Remaining
+[PASS] RT20_ReDecideYellow_IdempotentPendingCount
+[PASS] RT20_YellowStretchL2RequiresConfirm
+[PASS] RTZ10_OneLineNHTFormat
+[PASS] RTZ10_UnavailableNeverFakesZero
+[PASS] RTZ10_InstantDisableZeroBarrier
+[PASS] RTZ10_UnconfiguredBar_ShowsIdleText
+[PASS] TierS_MinimalExemptions
+[PASS] TierA_HasBufferAndFlowNoResume
+[PASS] TierB_BufferConditionalOnExternalOutbox
+[PASS] TierX_HasIntentBatonMinimal
+TOTAL=112 FAIL=0 RESULT=True

@@ -24,6 +24,7 @@ uses
   System.SyncObjs,
   System.Generics.Collections,
   DeepBase.EHAI.Types,
+  DeepBase.HB.Semantics.Types,
   DeepBase.HB.CommandPalette.Types;
 
 type
@@ -95,11 +96,21 @@ type
     FShortcutMap: TDictionary<string, string>; // Normalized Shortcut -> CommandID
     FProviders: TList<IHbCommandProvider>;
     FIsReleaseBuild: Boolean;
+    FAssistanceMode: TUserAssistanceMode;
+    FPureToolDisabledReason: string;
     // 每次注册/注销/清理/提供者变更都推进代次，供调用方观察登记表是否变化。
     // 执行与否不靠计数器重试判定，而是在执行前核对登记的注册身份。
     FGeneration: Int64;
     FNextRegistrationId: Int64;
 
+    function GetAssistanceMode: TUserAssistanceMode;
+    procedure SetAssistanceMode(Value: TUserAssistanceMode);
+    function GetPureToolMode: Boolean;
+    procedure SetPureToolMode(Value: Boolean);
+    function GetPureToolDisabledReason: string;
+    procedure SetPureToolDisabledReason(const Value: string);
+    function GetModeBlockReason(out AMode: TUserAssistanceMode; out AReason: string): Boolean;
+    function IsItemBlockedByMode(const AItem: THbCommandItem; out AReason: string): Boolean;
     function NormalizeShortcut(const AShortcutText: string): string;
     function MakeConflictKey(const AShortcut, AScopeId: string; APriority: THbCommandPriority): string;
     function TryResolveShortcut(const ANormalizedShortcut: string; const AActiveScopeId: string;
@@ -124,10 +135,14 @@ type
       APriority: THbCommandPriority; const AScopeId: string;
       ACanExecute: TFunc<Boolean>; AExecute: TProc;
       AIsPublic: Boolean = True; AIsDevOnly: Boolean = False;
-      AGetDisabledReason: TFunc<string> = nil);
+      AGetDisabledReason: TFunc<string> = nil;
+      ARequiresAI: Boolean = False;
+      AActionRole: THbActionRole = harStandardTool);
     procedure RegisterCommandSource(const ACommandId, ACaption, AVerbGroup,
       AShortcutText: string; APriority: THbCommandPriority; const AScopeId: string;
-      ASource: IHbCommandSource; AIsPublic: Boolean = True; AIsDevOnly: Boolean = False);
+      ASource: IHbCommandSource; AIsPublic: Boolean = True; AIsDevOnly: Boolean = False;
+      ARequiresAI: Boolean = False;
+      AActionRole: THbActionRole = harStandardTool);
     procedure UnregisterCommand(const ACommandId: string);
     procedure ClearCommands;
 
@@ -161,6 +176,9 @@ type
     function RegistrationGeneration: Int64;
 
     property IsReleaseBuild: Boolean read FIsReleaseBuild write FIsReleaseBuild;
+    property AssistanceMode: TUserAssistanceMode read GetAssistanceMode write SetAssistanceMode;
+    property PureToolMode: Boolean read GetPureToolMode write SetPureToolMode;
+    property PureToolDisabledReason: string read GetPureToolDisabledReason write SetPureToolDisabledReason;
   end;
 
 implementation
@@ -250,11 +268,101 @@ constructor THbCommandRouter.Create(AIsRelease: Boolean);
 begin
   inherited Create;
   FIsReleaseBuild := AIsRelease;
+  FAssistanceMode := uamFullCoShaping;
+  FPureToolDisabledReason := HB_PURE_TOOL_DISABLED_REASON;
   FLock := TCriticalSection.Create;
   FCommands := TDictionary<string, THbRegisteredCommand>.Create;
   FShortcutMap := TDictionary<string, string>.Create;
   FProviders := TList<IHbCommandProvider>.Create;
   FNextRegistrationId := 0;
+end;
+
+function THbCommandRouter.GetAssistanceMode: TUserAssistanceMode;
+begin
+  FLock.Enter;
+  try
+    Result := FAssistanceMode;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure THbCommandRouter.SetAssistanceMode(Value: TUserAssistanceMode);
+begin
+  FLock.Enter;
+  try
+    FAssistanceMode := Value;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbCommandRouter.GetPureToolMode: Boolean;
+begin
+  Result := EhaiIsPureToolMode(GetAssistanceMode);
+end;
+
+procedure THbCommandRouter.SetPureToolMode(Value: Boolean);
+begin
+  if Value then
+    SetAssistanceMode(uamPureTool)
+  else
+    SetAssistanceMode(uamFullCoShaping);
+end;
+
+function THbCommandRouter.GetPureToolDisabledReason: string;
+begin
+  FLock.Enter;
+  try
+    Result := FPureToolDisabledReason;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure THbCommandRouter.SetPureToolDisabledReason(const Value: string);
+begin
+  FLock.Enter;
+  try
+    if Trim(Value) <> '' then
+      FPureToolDisabledReason := Trim(Value)
+    else
+      FPureToolDisabledReason := HB_PURE_TOOL_DISABLED_REASON;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbCommandRouter.GetModeBlockReason(out AMode: TUserAssistanceMode;
+  out AReason: string): Boolean;
+begin
+  FLock.Enter;
+  try
+    AMode := FAssistanceMode;
+    AReason := '';
+    if EhaiAllowsExternalAI(AMode) then
+      Exit(False);
+    if AMode = uamPureTool then
+      AReason := FPureToolDisabledReason
+    else
+      AReason := HB_DETERMINISTIC_AI_DISABLED_REASON;
+    Result := True;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function THbCommandRouter.IsItemBlockedByMode(const AItem: THbCommandItem;
+  out AReason: string): Boolean;
+var
+  LMode: TUserAssistanceMode;
+begin
+  if not HbCommandRequiresAI(AItem) then
+  begin
+    AReason := '';
+    Exit(False);
+  end;
+  Result := GetModeBlockReason(LMode, AReason);
 end;
 
 destructor THbCommandRouter.Destroy;
@@ -281,7 +389,7 @@ end;
 procedure THbCommandRouter.RegisterCommand(const ACommandId, ACaption, AVerbGroup,
   AShortcutText: string; APriority: THbCommandPriority; const AScopeId: string;
   ACanExecute: TFunc<Boolean>; AExecute: TProc; AIsPublic: Boolean; AIsDevOnly: Boolean;
-  AGetDisabledReason: TFunc<string>);
+  AGetDisabledReason: TFunc<string>; ARequiresAI: Boolean; AActionRole: THbActionRole);
 var
   Source: IHbCommandSource;
 begin
@@ -290,7 +398,7 @@ begin
   else
     Source := nil;
   RegisterCommandSource(ACommandId, ACaption, AVerbGroup, AShortcutText, APriority,
-    AScopeId, Source, AIsPublic, AIsDevOnly);
+    AScopeId, Source, AIsPublic, AIsDevOnly, ARequiresAI, AActionRole);
 end;
 
 /// <summary>
@@ -300,7 +408,8 @@ end;
 /// </summary>
 procedure THbCommandRouter.RegisterCommandSource(const ACommandId, ACaption, AVerbGroup,
   AShortcutText: string; APriority: THbCommandPriority; const AScopeId: string;
-  ASource: IHbCommandSource; AIsPublic: Boolean; AIsDevOnly: Boolean);
+  ASource: IHbCommandSource; AIsPublic: Boolean; AIsDevOnly: Boolean;
+  ARequiresAI: Boolean; AActionRole: THbActionRole);
 var
   Item: THbCommandItem;
   RegCmd: THbRegisteredCommand;
@@ -353,6 +462,8 @@ begin
     Item.DisabledReason := '';
     Item.LastUsedAt := 0.0;
     Item.Payload := '';
+    Item.RequiresAI := ARequiresAI or (AActionRole = harAiAssist);
+    Item.ActionRole := AActionRole;
 
     Inc(FNextRegistrationId);
     RegCmd := THbRegisteredCommand.Create(
@@ -537,6 +648,15 @@ begin
     for Cand in Candidates do
     begin
       Item := Cand.Item;
+      var LModeReason: string;
+      if IsItemBlockedByMode(Item, LModeReason) then
+      begin
+        Item.Enabled := False;
+        Item.DisabledReason := LModeReason;
+        List.Add(Item);
+        Continue;
+      end;
+
       if Assigned(Cand.Source) then
       begin
         try
@@ -570,7 +690,16 @@ begin
       try
         ExtItems := Prov.QueryCommands(AKeyword);
         for ExtItem in ExtItems do
-          List.Add(ExtItem);
+        begin
+          var LExtModeReason: string;
+          Item := ExtItem;
+          if IsItemBlockedByMode(Item, LExtModeReason) then
+          begin
+            Item.Enabled := False;
+            Item.DisabledReason := LExtModeReason;
+          end;
+          List.Add(Item);
+        end;
       except
         // Fail-soft on external provider fault
       end;
@@ -662,11 +791,37 @@ function THbCommandRouter.ExecuteViaProviders(const ACommandId, APayload: string
 var
   Prov: IHbCommandProvider;
   ProvReceipt: THbCommandReceipt;
+  LMode: TUserAssistanceMode;
+  LModeReason: string;
+  LBlockExternalAi: Boolean;
+  LExtItems: TArray<THbCommandItem>;
+  LExtItem: THbCommandItem;
 begin
+  LBlockExternalAi := GetModeBlockReason(LMode, LModeReason);
   AReceipt := THbCommandReceipt.Rejected(ACommandId, croNotFound,
     'No provider claimed command ' + ACommandId);
   for Prov in AProviders do
   begin
+    if LBlockExternalAi then
+    begin
+      try
+        LExtItems := Prov.QueryCommands(ACommandId);
+        for LExtItem in LExtItems do
+          if SameText(LExtItem.CommandID, ACommandId) and HbCommandRequiresAI(LExtItem) then
+          begin
+            AReceipt := THbCommandReceipt.Rejected(ACommandId, croDisabled, LModeReason);
+            Exit(False);
+          end;
+      except
+        on E: Exception do
+        begin
+          AReceipt := THbCommandReceipt.Rejected(ACommandId, croFailed,
+            E.ClassName + ': ' + E.Message);
+          Exit(False);
+        end;
+      end;
+    end;
+
     ProvReceipt := Default(THbCommandReceipt);
     try
       if Prov.TryExecuteCommand(ACommandId, APayload, ProvReceipt) then
@@ -705,6 +860,7 @@ function THbCommandRouter.ExecuteBinding(const ABinding: THbRegisteredCommand;
   const AActiveScopeId: string; out AReceipt: THbCommandReceipt): Boolean;
 var
   Source: IHbCommandSource;
+  LModeReason: string;
 begin
   if not ABinding.ScopeApplies(AActiveScopeId) then
   begin
@@ -716,6 +872,12 @@ begin
   begin
     AReceipt := THbCommandReceipt.Rejected(ABinding.Item.CommandID, croDisabled,
       'Command not permitted in current build mode');
+    Exit(False);
+  end;
+  if IsItemBlockedByMode(ABinding.Item, LModeReason) then
+  begin
+    AReceipt := THbCommandReceipt.Rejected(ABinding.Item.CommandID, croDisabled,
+      LModeReason);
     Exit(False);
   end;
 
