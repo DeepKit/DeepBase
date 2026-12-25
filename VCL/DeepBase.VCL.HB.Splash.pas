@@ -28,7 +28,6 @@ uses
   System.Types,
   System.UITypes,
   System.Math,
-  System.DateUtils,
   Winapi.Windows,
   Winapi.MultiMon,
   Winapi.Messages,
@@ -2468,11 +2467,7 @@ class procedure THbSplash.Dismiss;
 begin
   if TThread.CurrentThread.ThreadID <> MainThreadID then
   begin
-    TThread.ForceQueue(nil,
-      procedure
-      begin
-        THbSplash.Dismiss;
-      end);
+    TThread.ForceQueue(nil, procedure begin THbSplash.Dismiss; end);
     Exit;
   end;
   if FInstance <> nil then
@@ -2481,15 +2476,12 @@ end;
 
 function THbSplashForm.ResolveClockText: string;
 begin
-  Result := FormatDateTime('hh:nn:ss', TTimeZone.Local.ToLocalTime(Now));
+  Result := FormatDateTime('hh:nn:ss', Now);
 end;
 
 function THbSplashForm.QueueAutoAdvanceIntervalMs: Double;
 begin
-  if FQueueIntervalMs > 0.0 then
-    Result := FQueueIntervalMs
-  else
-    Result := 3500.0;
+  Result := IfThen(FQueueIntervalMs > 0.0, FQueueIntervalMs, Double(3500.0));
 end;
 
 class function THbSplashForm.QueueAutoAdvanceStepMs(ACursor, ATargetIndex, AElapsedMs, AIntervalMs: Double): Double;
@@ -2525,10 +2517,7 @@ end;
 
 class function THbSplashForm.QueueArrivalIndex(ACursor, ATargetIndex: Double): Integer;
 begin
-  if ACursor >= ATargetIndex - 0.5 then
-    Result := Trunc(ATargetIndex)
-  else
-    Result := Trunc(ACursor);
+  Result := Trunc(IfThen(ACursor >= ATargetIndex - 0.5, ATargetIndex, ACursor));
 end;
 
 class function THbSplashForm.AnchorGrowsUpward(AAnchor: THbSplashAnchor): Boolean;
