@@ -365,7 +365,7 @@
 - **对象**：`Features/DeepBase.Desktop.Actor.Types.pas:432-435`（`TGuiEnvFingerprint.ComputeHash`）与 `Features/DeepBase.Desktop.Actor.Engine.pas:745,957`。
 - **现象**：`ComputeHash` 哈希包含动态窗口 `Title` 与 `ForegroundHwnd`，目标软件未读徽标跳动（如 `微信(2)` → `微信(3)`）会在人工确认后误触发 `gvContextChangedAfterConfirm`。
 - **建议**：另开独立兼容 WP 评估将静态身份摘要与易变标题展示字段分离（确保不影响既有签名与 `CommitGrant` 语义）。
-- **状态更新（2026-12-26 · `feat/deepbase-final-polish`）**：`CLOSED` — 保留旧 `TGuiEnvFingerprint.ComputeHash` 不变，新增 `ComputeStableIdentityHash`（剔除易变 `Title`）及 `TGuiActionEngine.IgnoreVolatileTitleChurn`（默认 `False` 兼容旧调用方，`True` 时忽略未读徽标标题抖动且仍拦截几何/类/DPI 等真实漂移），由 `Test_Wp7c_IgnoreVolatileTitleChurn_PreservesLegacyAndBlocksRealDrift` 与 `Da001 N25` 共同验证。
+- **状态更新（2026-12-26 · `feat/deepbase-final-polish`）**：`CLOSED` — 保留旧 `TGuiEnvFingerprint.ComputeHash` 不变，新增 `ComputeStableIdentityHash`（剔除易变 `Title`）及 `TGuiActionEngine.IgnoreVolatileTitleChurn`（默认 `False` 兼容旧调用方，`True` 时忽略未读徽标标题抖动且仍拦截几何/类/DPI 等真实漂移），由 `Test_Wp7c_TitleChurnOptIn_PreservesLegacyAndBlocksRealDrift` 与 `Da001 N25` 共同验证。
 
 ## DEBT-20261222-FMX-PROFILE-ALL-WARNINGS `-Profile All` 含 7 条既有 FMX 存量告警
 
