@@ -1,0 +1,14 @@
+   732  Core/DeepBase.HB.Semantics.Types.pas
+  1333  VCL/DeepBase.VCL.HB.WebViewHost.pas
+   870  Features/DeepBase.Desktop.Actor.Types.pas
+  1870  Features/DeepBase.Desktop.Actor.Engine.pas
+   410  FMX/DeepBase.FMX.HB.Dock.pas
+   758  VCL/DeepBase.VCL.HB.AI.pas
+   822  VCL/DeepBase.VCL.HB.DiffBasket.pas
+  1987  VCL/DeepBase.VCL.HB.Choice.pas
+  3043  Tests/Test.DeepBase.HB.Suite.pas
+   570  Tests/Test.DeepBase.HB.SemanticsP1.pas
+   502  Tests/Test.DeepBase.HB.WebViewHost.pas
+  1145  Tests/Test.DeepBase.FMX.pas
+  1823  Tests/Test.DeepBase.Desktop.Wp7c.pas
+   989  Tests/Test.DeepBase.ICS.Conformance.pas

@@ -328,6 +328,7 @@
 - **现象**：WO-20261204-DOCK 本轮按边界先交付 Pure Core（`DeepBase.HB.Dock.Types` / `DeepBase.HB.Dock.Model` / `DeepBase.HB.Tray.Types` / `DeepBase.HB.Floating.Types`）与 Win64 VCL 宿主（`VCL/DeepBase.VCL.HB.Dock.pas` / `TrayFlyout.pas` / `Floating.pas` / `ToastStack.pas`）；FMX 侧 `FMX/DeepBase.FMX.HB.Dock.pas` 仍停留在简化占位状态，尚未消费 `THbDockLayoutModel` 与 `IHbDockPanelContent` 生命周期契约。
 - **范围**：按 WO-20261204-DOCK 明确排除本单直接修改 FMX 实现，避免跨框架双线回归；若后续跨平台产品需要 FMX 停靠工作台，应另开 FMX Dock 对齐工单。
 - **状态**：OPEN（WO-20261204-DOCK 范围外登记）。
+- **状态更新（2026-12-26 · `feat/deepbase-final-polish`）**：`CLOSED` — `FMX/DeepBase.FMX.HB.Dock.pas` 已升级为消费 `THbDockLayoutModel` 与 `IHbDockPanelContent` 生命周期的 `THbFmxDockSite` + `THbFmxDockPanel` 实现，并由 `TTestFmxHbDock` 覆盖分屏/标签/JSON 往返/关闭否决与订阅释放。
 
 ## DEBT-20261205-015-01 `Core/DeepBase.HB.Core.pas` 接近 2000 行结构审查红线
 
@@ -364,6 +365,7 @@
 - **对象**：`Features/DeepBase.Desktop.Actor.Types.pas:432-435`（`TGuiEnvFingerprint.ComputeHash`）与 `Features/DeepBase.Desktop.Actor.Engine.pas:745,957`。
 - **现象**：`ComputeHash` 哈希包含动态窗口 `Title` 与 `ForegroundHwnd`，目标软件未读徽标跳动（如 `微信(2)` → `微信(3)`）会在人工确认后误触发 `gvContextChangedAfterConfirm`。
 - **建议**：另开独立兼容 WP 评估将静态身份摘要与易变标题展示字段分离（确保不影响既有签名与 `CommitGrant` 语义）。
+- **状态更新（2026-12-26 · `feat/deepbase-final-polish`）**：`CLOSED` — 保留旧 `TGuiEnvFingerprint.ComputeHash` 不变，新增 `ComputeStableIdentityHash`（剔除易变 `Title`）及 `TGuiActionEngine.IgnoreVolatileTitleChurn`（默认 `False` 兼容旧调用方，`True` 时忽略未读徽标标题抖动且仍拦截几何/类/DPI 等真实漂移），由 `Test_Wp7c_IgnoreVolatileTitleChurn_PreservesLegacyAndBlocksRealDrift` 与 `Da001 N25` 共同验证。
 
 ## DEBT-20261222-FMX-PROFILE-ALL-WARNINGS `-Profile All` 含 7 条既有 FMX 存量告警
 

@@ -1,0 +1,12 @@
+Embarcadero Delphi for Win64 compiler version 37.0
+Copyright (c) 1983,2026 Embarcadero Technologies, Inc.
+Core\DeepBase.Logging.pas(411) Hint: H2077 Value assigned to 'DroppedDelta' never used
+Core\DeepBase.Logging.pas(790) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(805) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Logging.pas(819) Hint: H2077 Value assigned to 'List' never used
+Core\DeepBase.Crypto.Hash.pas(599) Hint: H2077 Value assigned to 'TPasswordUtils.CheckStrength' never used
+Features\DeepBase.Platform.Win32.WindowFinder.pas(261) Hint: H2077 Value assigned to 'LQErr' never used
+Features\DeepBase.Desktop.Actor.ProfileStore.pas(310) Hint: H2443 Inline function 'FileClose' has not been expanded because unit 'Winapi.Windows' is not specified in USES list
+Features\DeepBase.Desktop.Actor.ProfileStore.pas(1410) Hint: H2077 Value assigned to 'TGuiProfileStore.LoadUserSelfPolicy' never used
+Features\DeepBase.Platform.Win32.Input.pas(98) Hint: H2219 Private symbol 'ProbeCursorAndRoot' declared but never used
+28845 lines, 2.16 seconds, 6666624 bytes code, 648040 bytes data.

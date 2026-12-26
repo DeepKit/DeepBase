@@ -1407,7 +1407,6 @@ var
   HdrH: Integer;
   FontFam: TGPFontFamily;
   TitleFont, StepFont: TGPFont;
-  FormatLeft, FormatRight: TGPStringFormat;
   TitleR, StepR: TGPRectF;
 begin
   Tokens := GetTokens;
@@ -1427,31 +1426,21 @@ begin
       try
         TitleFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
         StepFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeXS), FontStyleRegular, UnitPixel);
-        FormatLeft := TGPStringFormat.Create;
-        FormatLeft.SetAlignment(StringAlignmentNear);
-        FormatLeft.SetLineAlignment(StringAlignmentCenter);
-        FormatLeft.SetFormatFlags(StringFormatFlagsNoWrap);
-
-        FormatRight := TGPStringFormat.Create;
-        FormatRight.SetAlignment(StringAlignmentFar);
-        FormatRight.SetLineAlignment(StringAlignmentCenter);
         try
           if FContextTitle <> '' then
           begin
             TitleR := MakeRect(ScaleDIP(8), ScaleDIP(4), Single(Width) - ScaleDIP(80), ScaleDIP(28));
-            Graphics.DrawString(PWideChar(FContextTitle), Length(FContextTitle), TitleFont, TitleR, FormatLeft,
-              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+            Graphics.DrawString(PWideChar(FContextTitle), Length(FContextTitle), TitleFont, TitleR,
+              THbGdiPlusScratchpad.StringFormatNear, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
           end;
 
           if FStepInfo <> '' then
           begin
             StepR := MakeRect(Single(Width) - ScaleDIP(80), ScaleDIP(4), ScaleDIP(72), ScaleDIP(28));
-            Graphics.DrawString(PWideChar(FStepInfo), Length(FStepInfo), StepFont, StepR, FormatRight,
-              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
+            Graphics.DrawString(PWideChar(FStepInfo), Length(FStepInfo), StepFont, StepR,
+              THbGdiPlusScratchpad.StringFormatFar, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
           end;
         finally
-          FormatLeft.Free;
-          FormatRight.Free;
           TitleFont.Free;
           StepFont.Free;
         end;
@@ -1485,10 +1474,9 @@ var
   R: TRect;
   ItemBox, BadgeBox, RecBadgeBox: TGPRectF;
   ItemPath, BadgePath, RecBadgePath: TGPGraphicsPath;
-  BorderPen: TGPPen;
   FontFam: TGPFontFamily;
   MainFont, KeyFont, DescFont, BadgeFont: TGPFont;
-  FormatLeft, FormatCenter: TGPStringFormat;
+  FormatLeft: TGPStringFormat;
   KeyStr, RecStr: string;
   AccentColor, BorderColor, FillColor: TAlphaColor;
   IsItemHover, IsItemPressed, IsItemFocused: Boolean;
@@ -1505,10 +1493,6 @@ begin
     FormatLeft.SetLineAlignment(StringAlignmentCenter);
     FormatLeft.SetFormatFlags(StringFormatFlagsNoWrap);
     FormatLeft.SetTrimming(StringTrimmingEllipsisCharacter);
-
-    FormatCenter := TGPStringFormat.Create;
-    FormatCenter.SetAlignment(StringAlignmentCenter);
-    FormatCenter.SetLineAlignment(StringAlignmentCenter);
     try
       Rad := ScaleDIP(Tokens.RadiusM);
       DimAlphaFactor := 1.0;
@@ -1575,22 +1559,13 @@ begin
         ItemPath := CreateRoundRectPath(ItemBox, Rad);
         try
           Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(FillColor), ItemPath);
-
           if IsItemFocused then
-            BorderPen := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2.0)
+            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.FocusRing), 2.0), ItemPath)
           else if Item.IsSelected and (Item.Kind = ckOption) then
-            BorderPen := TGPPen.Create(ColorToARGB(Tokens.Primary, Round(220 * DimAlphaFactor)), 2.0)
+            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.Primary, Round(220 * DimAlphaFactor)), 2.0), ItemPath)
           else
-            BorderPen := TGPPen.Create(ColorToARGB(BorderColor, Round(180 * DimAlphaFactor)), 1.0);
-
-          try
-            Graphics.DrawPath(BorderPen, ItemPath);
-          finally
-            BorderPen.Free;
-          end;
-        finally
-          ItemPath.Free;
-        end;
+            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(BorderColor, Round(180 * DimAlphaFactor)), 1.0), ItemPath);
+        finally ItemPath.Free; end;
 
         // Key Badge [1..7, 8, 9, 0] or Checkbox badge in multi-choice
         var BadgeBgEffective := BlendAlphaColor(Tokens.Surface, AccentColor, 35.0 / 255.0);
@@ -1605,21 +1580,20 @@ begin
           begin
             Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(AccentColor, Round(220 * DimAlphaFactor))), BadgePath);
             KeyStr := '✓ ' + IntToStr(Item.Key);
-            Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox, FormatCenter,
+            Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox,
+              THbGdiPlusScratchpad.StringFormatCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface, Round(255 * DimAlphaFactor))));
           end
           else
           begin
             Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(AccentColor, Round(35 * DimAlphaFactor))), BadgePath);
-            BorderPen := TGPPen.Create(ColorToARGB(BorderColor, Round(160 * DimAlphaFactor)), 1.0);
-            try Graphics.DrawPath(BorderPen, BadgePath); finally BorderPen.Free; end;
+            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(BorderColor, Round(160 * DimAlphaFactor)), 1.0), BadgePath);
             KeyStr := IntToStr(Item.Key);
-            Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox, FormatCenter,
+            Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox,
+              THbGdiPlusScratchpad.StringFormatCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BadgeTextColor, Round(255 * DimAlphaFactor))));
           end;
-        finally
-          BadgePath.Free;
-        end;
+          finally BadgePath.Free; end;
 
         // Text & Description (clean vertical proportions for crisp readability at any DPI)
         var TextLeft := ItemBox.X + ScaleDIP(46);
@@ -1676,18 +1650,12 @@ begin
           var KindPath := CreateRoundRectPath(KindBox, ScaleDIP(Tokens.RadiusS));
           try
             Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary, Round(24 * DimAlphaFactor))), KindPath);
-            BorderPen := TGPPen.Create(ColorToARGB(Tokens.Primary, Round(120 * DimAlphaFactor)), 1.0);
-            try
-              Graphics.DrawPath(BorderPen, KindPath);
-            finally
-              BorderPen.Free;
-            end;
+            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.Primary, Round(120 * DimAlphaFactor)), 1.0), KindPath);
             var KindStr := HbContentKindToLabel(Item.ContentKind);
-            Graphics.DrawString(PWideChar(KindStr), Length(KindStr), BadgeFont, KindBox, FormatCenter,
+            Graphics.DrawString(PWideChar(KindStr), Length(KindStr), BadgeFont, KindBox,
+              THbGdiPlusScratchpad.StringFormatCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink, Round(255 * DimAlphaFactor))));
-          finally
-            KindPath.Free;
-          end;
+          finally KindPath.Free; end;
         end;
 
         // Recommended Badge
@@ -1699,27 +1667,18 @@ begin
           RecBadgePath := CreateRoundRectPath(RecBadgeBox, ScaleDIP(Tokens.RadiusS));
           try
             Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.ChoiceRecommended, Round(30 * DimAlphaFactor))), RecBadgePath);
-
-            BorderPen := TGPPen.Create(ColorToARGB(Tokens.ChoiceRecommended, Round(160 * DimAlphaFactor)), 1.0);
-            try
-              Graphics.DrawPath(BorderPen, RecBadgePath);
-            finally
-              BorderPen.Free;
-            end;
-
+            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.ChoiceRecommended, Round(160 * DimAlphaFactor)), 1.0), RecBadgePath);
             RecStr := '推荐';
             var RecBgEffective := BlendAlphaColor(Tokens.Surface, Tokens.ChoiceRecommended, 30.0 / 255.0);
             var RecTextColor := HbEnsureContrastColor(Tokens.ChoiceRecommended, RecBgEffective, Tokens.Ink, 4.5);
-            Graphics.DrawString(PWideChar(RecStr), Length(RecStr), BadgeFont, RecBadgeBox, FormatCenter,
+            Graphics.DrawString(PWideChar(RecStr), Length(RecStr), BadgeFont, RecBadgeBox,
+              THbGdiPlusScratchpad.StringFormatCenter,
               THbGdiPlusScratchpad.SolidBrush(ColorToARGB(RecTextColor, Round(255 * DimAlphaFactor))));
-          finally
-            RecBadgePath.Free;
-          end;
+          finally RecBadgePath.Free; end;
         end;
       end;
     finally
       FormatLeft.Free;
-      FormatCenter.Free;
       MainFont.Free;
       KeyFont.Free;
       DescFont.Free;
@@ -1737,10 +1696,8 @@ var
   R: TRect;
   ItemBox: TGPRectF;
   ItemPath: TGPGraphicsPath;
-  BorderPen: TGPPen;
   FontFam: TGPFontFamily;
   MainFont: TGPFont;
-  FormatCenter: TGPStringFormat;
   LabelStr: string;
   AccentColor, BorderColor, FillColor: TAlphaColor;
   IsItemHover, IsItemFocused: Boolean;
@@ -1748,9 +1705,6 @@ begin
   FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
   try
     MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
-    FormatCenter := TGPStringFormat.Create;
-    FormatCenter.SetAlignment(StringAlignmentCenter);
-    FormatCenter.SetLineAlignment(StringAlignmentCenter);
     try
       for I := 0 to FItems.Count - 1 do
       begin
@@ -1783,18 +1737,10 @@ begin
         ItemPath := CreateRoundRectPath(ItemBox, ScaleDIP(Tokens.RadiusS));
         try
           Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(FillColor), ItemPath);
-
           if IsItemFocused then
-            BorderPen := TGPPen.Create(ColorToARGB(Tokens.FocusRing), 2.0)
+            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.FocusRing), 2.0), ItemPath)
           else
-            BorderPen := TGPPen.Create(ColorToARGB(BorderColor, 180), 1.0);
-
-          try
-            Graphics.DrawPath(BorderPen, ItemPath);
-          finally
-            BorderPen.Free;
-          end;
-
+            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(BorderColor, 180), 1.0), ItemPath);
           if (FCardinality = ecMultiple) and (Item.Kind = ckOption) and Item.IsSelected then
             LabelStr := '✓ ' + IntToStr(Item.Key) + ' ' + Item.Text
           else
@@ -1808,15 +1754,12 @@ begin
             else
               LabelStr := LabelStr + Format(' · 前提(%d)', [Length(Item.Assumptions)]);
           end;
-
-          Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), MainFont, ItemBox, FormatCenter,
+          Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), MainFont, ItemBox,
+            THbGdiPlusScratchpad.StringFormatCenter,
             THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
-        finally
-          ItemPath.Free;
-        end;
+        finally ItemPath.Free; end;
       end;
     finally
-      FormatCenter.Free;
       MainFont.Free;
     end;
   finally
@@ -1832,19 +1775,12 @@ var
   ItemBox, TextR: TGPRectF;
   FontFam: TGPFontFamily;
   MainFont, KeyFont: TGPFont;
-  FormatLeft, FormatCenter: TGPStringFormat;
   LabelStr: string;
 begin
   FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
   try
     MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
     KeyFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
-    FormatLeft := TGPStringFormat.Create;
-    FormatLeft.SetAlignment(StringAlignmentNear);
-    FormatLeft.SetLineAlignment(StringAlignmentCenter);
-    FormatCenter := TGPStringFormat.Create;
-    FormatCenter.SetAlignment(StringAlignmentCenter);
-    FormatCenter.SetLineAlignment(StringAlignmentCenter);
     try
       for I := 0 to FItems.Count - 1 do
       begin
@@ -1862,7 +1798,8 @@ begin
         else
           LabelStr := IntToStr(Item.Key) + '.';
 
-        Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), KeyFont, KeyR, FormatCenter,
+        Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), KeyFont, KeyR,
+          THbGdiPlusScratchpad.StringFormatCenter,
           THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
 
         // Content
@@ -1880,21 +1817,19 @@ begin
             ItemBox.Width - ScaleDIP(40), (ItemBox.Height - ScaleDIP(4)) * 0.54);
           var SubR := MakeRect(ItemBox.X + ScaleDIP(36), TitleR.Y + TitleR.Height,
             ItemBox.Width - ScaleDIP(40), (ItemBox.Height - ScaleDIP(4)) * 0.46);
-          Graphics.DrawString(PWideChar(DisplayTitle), Length(DisplayTitle), MainFont, TitleR, FormatLeft,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
-          Graphics.DrawString(PWideChar(AssumptionLine), Length(AssumptionLine), MainFont, SubR, FormatLeft,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
+          Graphics.DrawString(PWideChar(DisplayTitle), Length(DisplayTitle), MainFont, TitleR,
+            THbGdiPlusScratchpad.StringFormatNear, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+          Graphics.DrawString(PWideChar(AssumptionLine), Length(AssumptionLine), MainFont, SubR,
+            THbGdiPlusScratchpad.StringFormatNear, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
         end
         else
         begin
           TextR := MakeRect(ItemBox.X + ScaleDIP(36), ItemBox.Y, ItemBox.Width - ScaleDIP(40), ItemBox.Height);
-          Graphics.DrawString(PWideChar(DisplayTitle), Length(DisplayTitle), MainFont, TextR, FormatLeft,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+          Graphics.DrawString(PWideChar(DisplayTitle), Length(DisplayTitle), MainFont, TextR,
+            THbGdiPlusScratchpad.StringFormatNear, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
         end;
       end;
     finally
-      FormatLeft.Free;
-      FormatCenter.Free;
       MainFont.Free;
       KeyFont.Free;
     end;
@@ -1910,18 +1845,13 @@ var
   R: TRect;
   ItemBox: TGPRectF;
   ItemPath: TGPGraphicsPath;
-  BorderPen: TGPPen;
   FontFam: TGPFontFamily;
   MainFont: TGPFont;
-  FormatCenter: TGPStringFormat;
   LabelStr: string;
 begin
   FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
   try
     MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
-    FormatCenter := TGPStringFormat.Create;
-    FormatCenter.SetAlignment(StringAlignmentCenter);
-    FormatCenter.SetLineAlignment(StringAlignmentCenter);
     try
       for I := 0 to FItems.Count - 1 do
       begin
@@ -1936,12 +1866,7 @@ begin
           else
             Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(Tokens.Surface), ItemPath);
 
-          BorderPen := TGPPen.Create(ColorToARGB(Tokens.ChoiceOption, 160), 1.0);
-          try
-            Graphics.DrawPath(BorderPen, ItemPath);
-          finally
-            BorderPen.Free;
-          end;
+          Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.ChoiceOption, 160), 1.0), ItemPath);
 
           if (FCardinality = ecMultiple) and (Item.Kind = ckOption) and Item.IsSelected then
             LabelStr := '✓' + IntToStr(Item.Key) + ':' + Item.Text
@@ -1950,14 +1875,13 @@ begin
           if Item.ContentKind <> hckUnspecified then
             LabelStr := '[' + HbContentKindToLabel(Item.ContentKind) + '] ' + LabelStr;
 
-          Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), MainFont, ItemBox, FormatCenter,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
+          Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), MainFont, ItemBox,
+            THbGdiPlusScratchpad.StringFormatCenter, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
         finally
           ItemPath.Free;
         end;
       end;
     finally
-      FormatCenter.Free;
       MainFont.Free;
     end;
   finally
@@ -1971,7 +1895,6 @@ var
   BoxPath: TGPGraphicsPath;
   FontFam: TGPFontFamily;
   FontMsg: TGPFont;
-  FormatCenter: TGPStringFormat;
   DisplayMsg: string;
 begin
   if FStatusMessage <> '' then
@@ -1989,21 +1912,15 @@ begin
   BoxPath := CreateRoundRectPath(BoxR, ScaleDIP(Tokens.RadiusM));
   try
     Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt, 240)), BoxPath);
-  finally
-    BoxPath.Free;
-  end;
+  finally BoxPath.Free; end;
 
   FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
   try
     FontMsg := TGPFont.Create(FontFam, Tokens.SizeS, FontStyleBold, UnitPoint);
-    FormatCenter := TGPStringFormat.Create;
-    FormatCenter.SetAlignment(StringAlignmentCenter);
-    FormatCenter.SetLineAlignment(StringAlignmentCenter);
     try
-      Graphics.DrawString(PWideChar(DisplayMsg), Length(DisplayMsg), FontMsg, BoxR, FormatCenter,
-        THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
+      Graphics.DrawString(PWideChar(DisplayMsg), Length(DisplayMsg), FontMsg, BoxR,
+        THbGdiPlusScratchpad.StringFormatCenter, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
     finally
-      FormatCenter.Free;
       FontMsg.Free;
     end;
   finally

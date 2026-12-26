@@ -25,8 +25,9 @@ uses
   Vcl.Controls,
   Vcl.Graphics,
   Vcl.Forms,
-  Vcl.ExtCtrls,
   Vcl.StdCtrls,
+  Winapi.GDIPAPI,
+  Winapi.GDIPOBJ,
   DeepBase.HB.Core,
   DeepBase.HB.AI.Types,
   DeepBase.HB.Semantics.Types,
@@ -34,11 +35,23 @@ uses
   DeepBase.ICS.Protection,
   DeepBase.Gate.Verdict,
   DeepBase.VCL.HB.Theme,
+  DeepBase.VCL.HB.RenderInfra,
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Cards,
   DeepBase.VCL.HB.DiffBasket;
 
 type
+  THbSurfaceContainer = class(THbCustomControl)
+  private
+    FSurfaceColor: TAlphaColor;
+    procedure SetSurfaceColor(Value: TAlphaColor);
+  protected
+    procedure Paint; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    property SurfaceColor: TAlphaColor read FSurfaceColor write SetSurfaceColor;
+  end;
+
   THbPromptSubmitEvent = procedure(Sender: TObject; const APrompt: string; AModel: THbAIModelKind) of object;
   THbDiffDecisionEvent = procedure(Sender: TObject; const AProposeId: string; AAccepted: Boolean) of object;
 
@@ -58,23 +71,23 @@ type
     FOnPromptSubmit: THbPromptSubmitEvent;
     FOnDiffDecision: THbDiffDecisionEvent;
 
-    // Sub-controls
-    FPnlTopToolbar: TPanel;
-    FPnlTopDivider: TPanel;
-    FPnlSplitHost: TPanel;
-    FPnlLeftMain: TPanel;
-    FPnlRightAux: TPanel;
-    FPnlAuxDivider: TPanel;
-    FPnlScratchFrame: TPanel;
-    FPnlScratchInner: TPanel;
+    // Sub-controls (zero legacy TPanel chrome)
+    FPnlTopToolbar: THbSurfaceContainer;
+    FPnlTopDivider: THbSurfaceContainer;
+    FPnlSplitHost: THbSurfaceContainer;
+    FPnlLeftMain: THbSurfaceContainer;
+    FPnlRightAux: THbSurfaceContainer;
+    FPnlAuxDivider: THbSurfaceContainer;
+    FPnlScratchFrame: THbSurfaceContainer;
+    FPnlScratchInner: THbSurfaceContainer;
     FBtnModel: THbButton;
     FLblTokenStats: TLabel;
     FBtnToggleAux: THbButton;
     FScrollMain: TScrollBox;
-    FPnlPromptBar: TPanel;
-    FPnlPromptDivider: TPanel;
-    FPnlPromptFrame: TPanel;
-    FPnlPromptInner: TPanel;
+    FPnlPromptBar: THbSurfaceContainer;
+    FPnlPromptDivider: THbSurfaceContainer;
+    FPnlPromptFrame: THbSurfaceContainer;
+    FPnlPromptInner: THbSurfaceContainer;
     FEdtPrompt: TEdit;
     FBtnSend: THbButton;
     FMmoScratchpad: TMemo;
@@ -126,6 +139,39 @@ type
 
 implementation
 
+{ THbSurfaceContainer }
+
+constructor THbSurfaceContainer.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  ControlStyle := ControlStyle + [csAcceptsControls, csOpaque];
+  DoubleBuffered := True;
+  FSurfaceColor := THbTheme.Tokens.Surface;
+end;
+
+procedure THbSurfaceContainer.SetSurfaceColor(Value: TAlphaColor);
+begin
+  if FSurfaceColor <> Value then
+  begin
+    FSurfaceColor := Value;
+    Invalidate;
+  end;
+end;
+
+procedure THbSurfaceContainer.Paint;
+var
+  G: TGPGraphics;
+begin
+  G := TGPGraphics.Create(Canvas.Handle);
+  try
+    G.FillRectangle(
+      THbGdiPlusScratchpad.SolidBrush(HbColorToARGB(FSurfaceColor)),
+      0.0, 0.0, Single(Width), Single(Height));
+  finally
+    G.Free;
+  end;
+end;
+
 { THbAIConsole }
 
 constructor THbAIConsole.Create(AOwner: TComponent);
@@ -145,11 +191,9 @@ begin
   DoubleBuffered := True;
 
   // 1. Top Toolbar (Model & Pricing Switcher)
-  FPnlTopToolbar := TPanel.Create(Self);
+  FPnlTopToolbar := THbSurfaceContainer.Create(Self);
   FPnlTopToolbar.Align := alTop;
   FPnlTopToolbar.Height := ScalePx(44);
-  FPnlTopToolbar.BevelOuter := bvNone;
-  FPnlTopToolbar.ParentBackground := False;
   FPnlTopToolbar.Parent := Self;
 
   FBtnModel := THbButton.Create(FPnlTopToolbar);
@@ -179,49 +223,37 @@ begin
   FBtnToggleAux.OnClick := OnToggleAuxClick;
   FBtnToggleAux.Parent := FPnlTopToolbar;
 
-  FPnlTopDivider := TPanel.Create(FPnlTopToolbar);
+  FPnlTopDivider := THbSurfaceContainer.Create(FPnlTopToolbar);
   FPnlTopDivider.Align := alBottom;
   FPnlTopDivider.Height := 1;
-  FPnlTopDivider.BevelOuter := bvNone;
-  FPnlTopDivider.ParentBackground := False;
   FPnlTopDivider.Parent := FPnlTopToolbar;
 
   // 2. Split Host Container
-  FPnlSplitHost := TPanel.Create(Self);
+  FPnlSplitHost := THbSurfaceContainer.Create(Self);
   FPnlSplitHost.Align := alClient;
-  FPnlSplitHost.BevelOuter := bvNone;
-  FPnlSplitHost.ParentBackground := False;
   FPnlSplitHost.Parent := Self;
 
   // 3. Right Aux Drawer (border divider + dark borderless wrapped TMemo)
-  FPnlRightAux := TPanel.Create(FPnlSplitHost);
+  FPnlRightAux := THbSurfaceContainer.Create(FPnlSplitHost);
   FPnlRightAux.Align := alRight;
   FPnlRightAux.Width := ScalePx(FAuxDrawerWidth);
-  FPnlRightAux.BevelOuter := bvNone;
-  FPnlRightAux.ParentBackground := False;
   FPnlRightAux.Padding.SetBounds(ScalePx(8), ScalePx(8), ScalePx(8), ScalePx(8));
   FPnlRightAux.Parent := FPnlSplitHost;
 
-  FPnlAuxDivider := TPanel.Create(FPnlRightAux);
+  FPnlAuxDivider := THbSurfaceContainer.Create(FPnlRightAux);
   FPnlAuxDivider.Align := alLeft;
   FPnlAuxDivider.Width := 1;
-  FPnlAuxDivider.BevelOuter := bvNone;
-  FPnlAuxDivider.ParentBackground := False;
   FPnlAuxDivider.Parent := FPnlRightAux;
 
-  FPnlScratchFrame := TPanel.Create(FPnlRightAux);
+  FPnlScratchFrame := THbSurfaceContainer.Create(FPnlRightAux);
   FPnlScratchFrame.Align := alClient;
   FPnlScratchFrame.AlignWithMargins := True;
   FPnlScratchFrame.Margins.SetBounds(ScalePx(8), 0, 0, 0);
-  FPnlScratchFrame.BevelOuter := bvNone;
-  FPnlScratchFrame.ParentBackground := False;
   FPnlScratchFrame.Padding.SetBounds(1, 1, 1, 1);
   FPnlScratchFrame.Parent := FPnlRightAux;
 
-  FPnlScratchInner := TPanel.Create(FPnlScratchFrame);
+  FPnlScratchInner := THbSurfaceContainer.Create(FPnlScratchFrame);
   FPnlScratchInner.Align := alClient;
-  FPnlScratchInner.BevelOuter := bvNone;
-  FPnlScratchInner.ParentBackground := False;
   FPnlScratchInner.Padding.SetBounds(ScalePx(6), ScalePx(6), ScalePx(6), ScalePx(6));
   FPnlScratchInner.Parent := FPnlScratchFrame;
 
@@ -236,26 +268,20 @@ begin
   FMmoScratchpad.Parent := FPnlScratchInner;
 
   // 4. Left Main Workspace
-  FPnlLeftMain := TPanel.Create(FPnlSplitHost);
+  FPnlLeftMain := THbSurfaceContainer.Create(FPnlSplitHost);
   FPnlLeftMain.Align := alClient;
-  FPnlLeftMain.BevelOuter := bvNone;
-  FPnlLeftMain.ParentBackground := False;
   FPnlLeftMain.Parent := FPnlSplitHost;
 
   // 5. Prompt Bar (border divider + dark borderless wrapped TEdit)
-  FPnlPromptBar := TPanel.Create(FPnlLeftMain);
+  FPnlPromptBar := THbSurfaceContainer.Create(FPnlLeftMain);
   FPnlPromptBar.Align := alBottom;
   FPnlPromptBar.Height := ScalePx(44);
-  FPnlPromptBar.BevelOuter := bvNone;
-  FPnlPromptBar.ParentBackground := False;
   FPnlPromptBar.Padding.SetBounds(ScalePx(8), ScalePx(6), ScalePx(8), ScalePx(6));
   FPnlPromptBar.Parent := FPnlLeftMain;
 
-  FPnlPromptDivider := TPanel.Create(FPnlPromptBar);
+  FPnlPromptDivider := THbSurfaceContainer.Create(FPnlPromptBar);
   FPnlPromptDivider.Align := alTop;
   FPnlPromptDivider.Height := 1;
-  FPnlPromptDivider.BevelOuter := bvNone;
-  FPnlPromptDivider.ParentBackground := False;
   FPnlPromptDivider.Parent := FPnlPromptBar;
 
   FBtnSend := THbButton.Create(FPnlPromptBar);
@@ -268,19 +294,15 @@ begin
   FBtnSend.OnClick := OnSendClick;
   FBtnSend.Parent := FPnlPromptBar;
 
-  FPnlPromptFrame := TPanel.Create(FPnlPromptBar);
+  FPnlPromptFrame := THbSurfaceContainer.Create(FPnlPromptBar);
   FPnlPromptFrame.Align := alClient;
   FPnlPromptFrame.AlignWithMargins := True;
   FPnlPromptFrame.Margins.SetBounds(0, ScalePx(2), 0, 0);
-  FPnlPromptFrame.BevelOuter := bvNone;
-  FPnlPromptFrame.ParentBackground := False;
   FPnlPromptFrame.Padding.SetBounds(1, 1, 1, 1);
   FPnlPromptFrame.Parent := FPnlPromptBar;
 
-  FPnlPromptInner := TPanel.Create(FPnlPromptFrame);
+  FPnlPromptInner := THbSurfaceContainer.Create(FPnlPromptFrame);
   FPnlPromptInner.Align := alClient;
-  FPnlPromptInner.BevelOuter := bvNone;
-  FPnlPromptInner.ParentBackground := False;
   FPnlPromptInner.Padding.SetBounds(ScalePx(8), ScalePx(4), ScalePx(8), ScalePx(2));
   FPnlPromptInner.Parent := FPnlPromptFrame;
 
@@ -348,18 +370,18 @@ begin
   PPI := Max(96, CurrentPPI);
 
   Color := LSurf;
-  if Assigned(FPnlTopToolbar) then FPnlTopToolbar.Color := LAlt;
-  if Assigned(FPnlTopDivider) then FPnlTopDivider.Color := LBorder;
-  if Assigned(FPnlSplitHost) then FPnlSplitHost.Color := LSurf;
-  if Assigned(FPnlLeftMain) then FPnlLeftMain.Color := LSurf;
-  if Assigned(FPnlRightAux) then FPnlRightAux.Color := LAlt;
-  if Assigned(FPnlAuxDivider) then FPnlAuxDivider.Color := LBorder;
-  if Assigned(FPnlScratchFrame) then FPnlScratchFrame.Color := LBorder;
-  if Assigned(FPnlScratchInner) then FPnlScratchInner.Color := LSunken;
-  if Assigned(FPnlPromptBar) then FPnlPromptBar.Color := LAlt;
-  if Assigned(FPnlPromptDivider) then FPnlPromptDivider.Color := LBorder;
-  if Assigned(FPnlPromptFrame) then FPnlPromptFrame.Color := LBorder;
-  if Assigned(FPnlPromptInner) then FPnlPromptInner.Color := LSunken;
+  if Assigned(FPnlTopToolbar) then FPnlTopToolbar.SurfaceColor := Tokens.SurfaceAlt;
+  if Assigned(FPnlTopDivider) then FPnlTopDivider.SurfaceColor := Tokens.Border;
+  if Assigned(FPnlSplitHost) then FPnlSplitHost.SurfaceColor := Tokens.Surface;
+  if Assigned(FPnlLeftMain) then FPnlLeftMain.SurfaceColor := Tokens.Surface;
+  if Assigned(FPnlRightAux) then FPnlRightAux.SurfaceColor := Tokens.SurfaceAlt;
+  if Assigned(FPnlAuxDivider) then FPnlAuxDivider.SurfaceColor := Tokens.Border;
+  if Assigned(FPnlScratchFrame) then FPnlScratchFrame.SurfaceColor := Tokens.Border;
+  if Assigned(FPnlScratchInner) then FPnlScratchInner.SurfaceColor := Tokens.Sunken;
+  if Assigned(FPnlPromptBar) then FPnlPromptBar.SurfaceColor := Tokens.SurfaceAlt;
+  if Assigned(FPnlPromptDivider) then FPnlPromptDivider.SurfaceColor := Tokens.Border;
+  if Assigned(FPnlPromptFrame) then FPnlPromptFrame.SurfaceColor := Tokens.Border;
+  if Assigned(FPnlPromptInner) then FPnlPromptInner.SurfaceColor := Tokens.Sunken;
   if Assigned(FScrollMain) then
   begin
     FScrollMain.Color := LSurf;

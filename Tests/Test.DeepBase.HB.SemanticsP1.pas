@@ -19,6 +19,7 @@ uses
   Vcl.Forms,
   Vcl.Controls,
   DeepBase.EHAI.Types,
+  DeepBase.ICS.Contracts,
   DeepBase.Gate.Verdict,
   DeepBase.ICS.Protection,
   DeepBase.HB.Semantics.Types,
@@ -78,6 +79,9 @@ type
 
     [Test]
     procedure Test_HbEdit_ImeState_And_PendingEditGuard_DebounceAndFlushBeforeSwitch;
+
+    [Test]
+    procedure Test_P2Semantics_Detail_Interrupt_FocusAnchor_ResumeRef_Progress_And_AiZeroPanel;
   end;
 
 implementation
@@ -300,6 +304,10 @@ begin
     LBasket := TTestP1DiffBasketCracker.Create(LForm);
     LBasket.Parent := LForm;
     Assert.IsTrue(LBasket.TabStop, 'DiffReviewBasket must support keyboard focus via TabStop');
+    var LDlgCode: LRESULT := SendMessage(LBasket.Handle, WM_GETDLGCODE, 0, 0);
+    Assert.AreEqual(NativeInt(DLGC_WANTARROWS or DLGC_WANTCHARS or DLGC_WANTALLKEYS),
+      NativeInt(LDlgCode and (DLGC_WANTARROWS or DLGC_WANTCHARS or DLGC_WANTALLKEYS)),
+      'DiffReviewBasket must advertise dialog arrow/char/all-key codes');
     LBasket.AddProposal(THbDiffBasketItem.Create('i-add', 'k1', '新增项', '', 'v1', '原因',
       dbAdded, TIcsProtectionMark.Generated, LGuardFresh));
     LBasket.AddProposal(THbDiffBasketItem.Create('i-mod', 'k2', '修改项', 'a', 'b', '原因',
@@ -480,6 +488,79 @@ begin
     LForm.Free;
     LFlushedLog.Free;
     LCap.Free;
+  end;
+end;
+
+procedure AssertNoLegacyPanelDescendants(AParent: TWinControl; var APanelCount: Integer);
+var
+  I: Integer;
+  LChild: TControl;
+begin
+  for I := 0 to AParent.ControlCount - 1 do
+  begin
+    LChild := AParent.Controls[I];
+    if SameText(LChild.ClassName, 'TPanel') then
+      Inc(APanelCount);
+    if LChild is TWinControl then
+      AssertNoLegacyPanelDescendants(TWinControl(LChild), APanelCount);
+  end;
+end;
+
+procedure TTestHbSemanticsP1.Test_P2Semantics_Detail_Interrupt_FocusAnchor_ResumeRef_Progress_And_AiZeroPanel;
+var
+  LNow: TEhaiUtc;
+  LFocus: THbFocusAnchor;
+  LRef, LRef2: THbResumeRef;
+  LAnchor: TIcsResumeAnchor;
+  LProg: THbProgressValue;
+  LForm: TForm;
+  LAI: THbAIConsole;
+  LPanelCount: Integer;
+begin
+  LNow := TEhaiUtc.FromUnixMs(1766700000000);
+  Assert.AreEqual('简洁', HbDetailLevelToLabel(hdlCompact));
+  Assert.AreEqual('详尽', HbDetailLevelToLabel(hdlDetailed));
+  Assert.IsFalse(HbInterruptPolicyAllowsPrompt(hipNever));
+  Assert.IsFalse(HbInterruptPolicyAllowsPrompt(hipSilentCue));
+  Assert.IsTrue(HbInterruptPolicyAllowsPrompt(hipSoftBanner));
+  Assert.IsTrue(HbInterruptPolicyAllowsPrompt(hipRequireAck));
+
+  LFocus := THbFocusAnchor.Create('a1', 'dialog.main', True, LNow, 10);
+  Assert.IsTrue(LFocus.IsValid and LFocus.ShouldReturnOnEscape);
+  Assert.IsFalse(THbFocusAnchor.Create('a1', 'dialog.main', False, LNow).ShouldReturnOnEscape);
+  Assert.IsFalse(Default(THbFocusAnchor).IsValid);
+
+  LRef := THbResumeRef.Create('r1', '报表项目', '已完成第二步', 'cur-42', 'pol-v1',
+    iasConfidentialPii, LNow);
+  Assert.IsFalse(LRef.IsEmpty);
+  LAnchor := LRef.ToResumeAnchor('绝密客户明细');
+  LRef2 := THbResumeRef.FromResumeAnchor(LAnchor, 'cur-42', 'pol-v1');
+  Assert.AreEqual('r1', LRef2.AnchorId);
+  Assert.AreEqual('cur-42', LRef2.CursorToken);
+  Assert.AreEqual('pol-v1', LRef2.PolicyDigest);
+  Assert.IsTrue(Pos('绝密客户明细', LRef2.FormatSummary(True)) = 0,
+    'presentation mode must redact confidential detail');
+
+  LProg := THbProgressValue.Indeterminate('同步中');
+  Assert.IsTrue(LProg.IsIndeterminate);
+  Assert.AreEqual(-1, LProg.NormalizedPercent);
+  Assert.IsTrue(Pos('进行中', LProg.FormatLabel) > 0);
+  LProg := THbProgressValue.Determinate(140, '导入');
+  Assert.IsFalse(LProg.IsIndeterminate);
+  Assert.AreEqual(100, LProg.NormalizedPercent);
+  LProg := THbProgressValue.FromRatio(3, 4, '核验');
+  Assert.AreEqual(75, LProg.NormalizedPercent);
+  Assert.AreEqual(-1, THbProgressValue.FromRatio(3, 0, '未知').NormalizedPercent);
+
+  LForm := TForm.CreateNew(nil);
+  try
+    LAI := THbAIConsole.Create(LForm);
+    LAI.Parent := LForm;
+    LPanelCount := 0;
+    AssertNoLegacyPanelDescendants(LAI, LPanelCount);
+    Assert.AreEqual(0, LPanelCount, 'THbAIConsole must contain zero legacy TPanel controls');
+  finally
+    LForm.Free;
   end;
 end;
 

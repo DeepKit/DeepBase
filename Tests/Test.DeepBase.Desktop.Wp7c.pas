@@ -73,6 +73,8 @@ type
     procedure Test_Wp7c_R9_LeaseIdentityUniqUiaCondAndKeyFocus;
     [Test]
     procedure Test_Wp7c_Boundary_LineLimitAndZeroVclForms;
+    [Test]
+    procedure Test_Wp7c_TitleChurnOptIn_PreservesLegacyAndBlocksRealDrift;
   end;
 
 implementation
@@ -1697,6 +1699,122 @@ begin
   LCode := StripPasComments(TFile.ReadAllText(LPath, TEncoding.UTF8));
   for LPat in CForbidden do
     Assert.IsFalse(TRegEx.IsMatch(LCode, LPat, [roIgnoreCase]), 'Calibration boundary violation: ' + LPat);
+end;
+
+procedure TTestDesktopWp7c.Test_Wp7c_TitleChurnOptIn_PreservesLegacyAndBlocksRealDrift;
+var
+  LEnvA, LEnvTitle, LEnvRect: TGuiEnvFingerprint;
+  LDir, LMsg: string;
+  LStore: TGuiProfileStore;
+  LDev: TFakeDevice;
+  LOcr: TFakeOcrItemsProvider;
+  LOcrIntf: IGuiOcrProvider;
+  LVisLoc: TVisualMapLocator;
+  LVisLocIntf: ILocatorStrategy;
+  LEngine: TGuiActionEngine;
+  LConfirmed, LShiftRect: Boolean;
+  LReq: TGuiActionRequest;
+  LRes: TGuiActionResult;
+begin
+  LEnvA := Default(TGuiEnvFingerprint);
+  LEnvA.WindowHandle := HWND(300);
+  LEnvA.FrameRootHwnd := HWND(300);
+  LEnvA.ForegroundHwnd := HWND(300);
+  LEnvA.WindowRect := Rect(0, 0, 60, 60);
+  LEnvA.OuterWindowRectPx := Rect(0, 0, 60, 60);
+  LEnvA.ClientScreenRectPx := Rect(0, 0, 60, 60);
+  LEnvA.VisibleFrameRectPx := Rect(0, 0, 60, 60);
+  LEnvA.ProcessExeName := 'wp7c-host.exe';
+  LEnvA.WindowClass := 'Wp7cHostWnd';
+  LEnvA.Title := 'WeChat (2)';
+  LEnvA.DpiScalePct := 100;
+  LEnvA.MonitorDpiPct := 100;
+  LEnvA.ScreenScopeKey := 'mon-title';
+  LEnvA.ScreenOrigin := Point(0, 0);
+
+  LEnvTitle := LEnvA;
+  LEnvTitle.Title := 'WeChat (3)';
+  Assert.AreNotEqual(LEnvA.ComputeHash, LEnvTitle.ComputeHash,
+    'legacy ComputeHash must remain sensitive to Title');
+  Assert.AreEqual(LEnvA.ComputeStableIdentityHash, LEnvTitle.ComputeStableIdentityHash,
+    'ComputeStableIdentityHash must disregard volatile unread-badge title churn');
+
+  LEnvRect := LEnvA;
+  LEnvRect.WindowRect := Rect(10, 0, 70, 60);
+  Assert.AreNotEqual(LEnvA.ComputeStableIdentityHash, LEnvRect.ComputeStableIdentityHash,
+    'ComputeStableIdentityHash must detect real geometry drift');
+
+  LStore := NewTestStore(LDir);
+  try
+    Assert.AreEqual(Ord(gvOk), Ord(LStore.InstallPack(BuildWp7cOcrPack, LMsg)), LMsg);
+    LDev := TFakeDevice.Create;
+    LOcr := TFakeOcrItemsProvider.Create;
+    LOcrIntf := LOcr;
+    SetLength(LOcr.Items, 1);
+    LOcr.Items[0].Text := 'Confirm';
+    LOcr.Items[0].Bounds := Rect(2, 20, 28, 36);
+    LVisLoc := TVisualMapLocator.Create(nil, LOcrIntf);
+    LVisLocIntf := LVisLoc;
+    LVisLoc.SetSnapshotProvider(function(const AEnv: TGuiEnvFingerprint): TPixelBuffer
+      begin Result := MakeSolidBuf(60, 60, $00FFFFFF); end);
+    LEngine := TGuiActionEngine.Create(LStore, LDev);
+    try
+      LEngine.SetLiveWindowGateEnabled(False);
+      LEngine.RegisterLocator(glkVisualMap, LVisLocIntf);
+      LEngine.SetConfirmCallback(
+        function(const ARequest: TGuiActionRequest; const APoint: TPoint;
+          const ARect: TRect): Boolean
+        begin LConfirmed := True; Result := True; end);
+      LEngine.SetPostVerifyHook(
+        function(const ABundle: TGuiProfileBundle; const AControl: TGuiControlSpec;
+          const AEnv: TGuiEnvFingerprint; const APoint: TPoint; out AMessage: string): TGuiGateVerdict
+        begin AMessage := 'ok'; Result := gvOk; end);
+      LEngine.SetEnvProvider(
+        function(const ABundle: TGuiProfileBundle; out AEnv: TGuiEnvFingerprint;
+          out AMessage: string): TGuiGateVerdict
+        begin
+          AEnv := LEnvA;
+          if LConfirmed and LShiftRect then
+            AEnv.WindowRect := Rect(24, 0, 84, 60)
+          else if LConfirmed then
+            AEnv.Title := 'WeChat (3)';
+          AMessage := '';
+          Result := gvOk;
+        end);
+
+      LReq := Default(TGuiActionRequest);
+      LReq.ProfileKey := 'prof.wp7c.ocr';
+      LReq.ControlKey := 'c-hc';
+      LReq.OcrExpectedText := 'Confirm';
+
+      LConfirmed := False; LShiftRect := False;
+      LReq.ActionId := 'tc-legacy';
+      LEngine.IgnoreVolatileTitleChurn := False;
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount);
+
+      LConfirmed := False; LShiftRect := True;
+      LReq.ActionId := 'tc-rect';
+      LEngine.IgnoreVolatileTitleChurn := True;
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvContextChangedAfterConfirm), Ord(LRes.Verdict));
+      Assert.AreEqual(0, LDev.ClickCount);
+
+      LConfirmed := False; LShiftRect := False;
+      LReq.ActionId := 'tc-allow';
+      LRes := LEngine.CommitClick(LReq);
+      Assert.AreEqual(Ord(gvOk), Ord(LRes.Verdict), LRes.Message);
+      Assert.AreEqual(1, LDev.ClickCount);
+    finally
+      LEngine.Free;
+      LVisLocIntf := nil;
+      LOcrIntf := nil;
+    end;
+  finally
+    LStore.Free;
+    if TDirectory.Exists(LDir) then TDirectory.Delete(LDir, True);
+  end;
 end;
 
 initialization

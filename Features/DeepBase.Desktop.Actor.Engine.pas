@@ -67,6 +67,7 @@ private
   FLocators: TDictionary<TGuiLocatorKind, ILocatorStrategy>;
   FClock: TGuiClockFunc;
   FLiveWindowGate: Boolean;
+  FIgnoreVolatileTitleChurn: Boolean;
   FEnvProvider: TGuiEnvProvider;
   FConfirmCallback: TGuiConfirmCallback;
   FDestructiveConfirmCallback: TGuiConfirmCallback;
@@ -77,6 +78,7 @@ private
   function NowUtc: TDateTime;
   function CurrentLogonLuid: string;
   function CurrentUserSid: string;
+  function EnvDriftHash(const AEnv: TGuiEnvFingerprint): string;
   function CircuitThreshold(AVerdict: TGuiGateVerdict): Integer;
   function TryBuildIntentKey(const AReq: TGuiActionRequest;
     const ABundle: TGuiProfileBundle; out AIntent: TDispatchIntentKey;
@@ -183,6 +185,8 @@ public
   function ReconcileUncertainCommit(const AActionId: string;
     const AHumanAction: TEhaiInteractionAction; AAborted: Boolean;
     const ANote: string; out AError: string): Boolean;
+  property IgnoreVolatileTitleChurn: Boolean
+    read FIgnoreVolatileTitleChurn write FIgnoreVolatileTitleChurn;
 end;
 
 function OcclusionVerdict(const AInfos: TArray<TWindowOcclusionInfo>;
@@ -227,6 +231,14 @@ function TGuiActionEngine.CurrentUserSid: string;
 begin
   if Assigned(FCurrentUserSidProvider) then Result := FCurrentUserSidProvider()
   else Result := GetCurrentLogonUserSidString;
+end;
+
+function TGuiActionEngine.EnvDriftHash(const AEnv: TGuiEnvFingerprint): string;
+begin
+  if FIgnoreVolatileTitleChurn then
+    Result := AEnv.ComputeStableIdentityHash
+  else
+    Result := AEnv.ComputeHash;
 end;
 
 function TGuiActionEngine.EvaluateCancellation(out AVerdict: TGuiGateVerdict;
@@ -314,6 +326,7 @@ begin
   FLocators := TDictionary<TGuiLocatorKind, ILocatorStrategy>.Create;
   FClock := nil;
   FLiveWindowGate := True;
+  FIgnoreVolatileTitleChurn := False;
 end;
 
 class function TGuiActionEngine.CreateWithWin32Platform(
@@ -723,7 +736,7 @@ begin
       Exit(gvContextChangedAfterConfirm);
     end;
   end;
-  if AEnv2.ComputeHash <> AEnvHash then
+  if EnvDriftHash(AEnv2) <> AEnvHash then
   begin
     AMessage := 'context changed after confirm';
     Exit(gvContextChangedAfterConfirm);
@@ -1061,7 +1074,7 @@ begin
   LEnvVerdict := CaptureEnv(ABundle, AFrozenLease, AFrozenSeq, AEnv, LMsg);
   if LEnvVerdict <> gvOk then
     Exit(EmitFail(@ABundle, '', LEnvVerdict, LMsg, LPoint, LRect));
-  LEnvHash := AEnv.ComputeHash;
+  LEnvHash := EnvDriftHash(AEnv);
   LFrameRoot := ResolveEffectiveFrameRoot(AEnv);
   if not DiagnoseEnvDrift(ABundle, AEnv, True, LDriftDiag, LDriftVerdict, LDriftMsg) then
     Exit(EmitFail(@ABundle, LEnvHash, LDriftVerdict, LDriftMsg, LPoint, LRect, LDriftDiag));

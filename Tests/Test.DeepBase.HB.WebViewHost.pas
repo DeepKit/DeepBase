@@ -20,7 +20,9 @@ uses
   Vcl.ExtCtrls,
   DeepBase.HB.Core,
   DeepBase.HB.Dock.Types,
+  DeepBase.HB.Semantics.Types,
   DeepBase.HB.WebView.Types,
+  DeepBase.EHAI.Types,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.WebViewHost,
   Winapi.Windows,
@@ -40,11 +42,16 @@ type
     FProcFailedKind: TWebView2ProcessFailedKind;
     FDevToolsMethod: string;
     FDevToolsParams: string;
+    FAccelIntercept: Boolean;
+    FAccelLastVk: Word;
+    FAccelCount: Integer;
     procedure HandleWebMessage(Sender: TObject; const AType, APayloadJson: string);
     procedure HandleTextSelection(Sender: TObject; const ASelection: THbWebSelection);
     procedure HandleProcFailed(Sender: TObject; AKind: TWebView2ProcessFailedKind;
       const AReason: string);
     procedure HandleDevTools(Sender: TObject; const AMethod, AParamsJson: string);
+    procedure HandleAcceleratorKey(Sender: TObject; AVirtualKey: Word;
+      AKeyDown: Boolean; var AHandled: Boolean);
   public
     [Setup]
     procedure Setup;
@@ -86,6 +93,9 @@ type
 
     [Test]
     procedure Test_OnEnvironmentReady_PropagatesErrorDetailToDegradedReason;
+
+    [Test]
+    procedure Test_AcceleratorKey_Dispatch_And_EscDeterministicFocusReturn;
   end;
 
 implementation
@@ -424,6 +434,65 @@ begin
     {$ENDIF}
   finally
     LHost.Free;
+  end;
+end;
+
+procedure TTestHbWebViewHost.HandleAcceleratorKey(Sender: TObject;
+  AVirtualKey: Word; AKeyDown: Boolean; var AHandled: Boolean);
+begin
+  Inc(FAccelCount);
+  FAccelLastVk := AVirtualKey;
+  if FAccelIntercept and AKeyDown then
+    AHandled := True;
+end;
+
+procedure TTestHbWebViewHost.Test_AcceleratorKey_Dispatch_And_EscDeterministicFocusReturn;
+var
+  LForm: TForm;
+  LHost: THbWebViewHost;
+  LTarget: TWinControl;
+  LHandled: Boolean;
+begin
+  FAccelIntercept := False;
+  FAccelLastVk := 0;
+  FAccelCount := 0;
+  LForm := TForm.CreateNew(nil);
+  try
+    LForm.SetBounds(0, 0, 480, 320);
+    LHost := THbWebViewHost.Create(LForm);
+    LHost.Parent := LForm;
+    LTarget := TPanel.Create(LForm);
+    LTarget.Parent := LForm;
+    LTarget.TabStop := True;
+    LForm.Show;
+    Application.ProcessMessages;
+
+    LHost.SetFocus;
+    LHost.FocusReturnTarget := LTarget;
+    LHost.FocusAnchor := THbFocusAnchor.Create('web-a1', 'webview', False,
+      TEhaiUtc.FromUnixMs(1766700000000));
+    Assert.IsFalse(LHost.DispatchAcceleratorKey(VK_ESCAPE, True, LHandled));
+    Assert.IsFalse(LHandled);
+    Assert.IsFalse(LTarget.Focused, 'RestoreOnEscape=False must keep focus on host');
+
+    LHost.FocusAnchor := THbFocusAnchor.Create('web-a1', 'webview', True,
+      TEhaiUtc.FromUnixMs(1766700000000));
+    Assert.IsTrue(LHost.DispatchAcceleratorKey(VK_ESCAPE, True, LHandled));
+    Assert.IsTrue(LHandled);
+    Assert.IsTrue(LTarget.Focused, 'Esc with RestoreOnEscape=True must return focus deterministically');
+
+    LHost.SetFocus;
+    LHost.OnAcceleratorKey := HandleAcceleratorKey;
+    FAccelIntercept := True;
+    Assert.IsTrue(LHost.DispatchAcceleratorKey(VK_ESCAPE, True, LHandled));
+    Assert.AreEqual(1, FAccelCount);
+    Assert.AreEqual(Integer(VK_ESCAPE), Integer(FAccelLastVk));
+    Assert.IsFalse(LTarget.Focused, 'handled accelerator callback must prevent fallback focus jump');
+
+    LTarget.Free;
+    Assert.IsNull(LHost.FocusReturnTarget, 'FreeNotification must clear destroyed FocusReturnTarget');
+  finally
+    LForm.Free;
   end;
 end;
 

@@ -935,6 +935,36 @@ var
     end;
   end;
 
+  procedure VerifySemanticsP2PureRtlSuite;
+  var
+    LNow: TEhaiUtc;
+    LFocus: THbFocusAnchor;
+    LRef: THbResumeRef;
+    LAnchor: TIcsResumeAnchor;
+    LProg: THbProgressValue;
+  begin
+    LNow := TEhaiUtc.FromUnixMs(1766700000000);
+    LFocus := THbFocusAnchor.Create('f1', 'panel.editor', True, LNow, 5);
+    Check('P2-01',
+      (HbDetailLevelToLabel(hdlCompact) = '简洁') and
+      (not HbInterruptPolicyAllowsPrompt(hipSilentCue)) and
+      HbInterruptPolicyAllowsPrompt(hipSoftBanner) and
+      LFocus.ShouldReturnOnEscape and
+      (not Default(THbFocusAnchor).IsValid),
+      'P2 DetailLevel, InterruptPolicy, and FocusAnchor contracts');
+
+    LRef := THbResumeRef.Create('r2', '项目A', '步骤二', 'tok-9', 'dig-1',
+      iasConfidentialPii, LNow);
+    LAnchor := LRef.ToResumeAnchor('绝密备注');
+    LProg := THbProgressValue.FromRatio(1, 0, '统计');
+    Check('P2-02',
+      (THbResumeRef.FromResumeAnchor(LAnchor, 'tok-9', 'dig-1').CursorToken = 'tok-9') and
+      (Pos('绝密备注', LRef.FormatSummary(True)) = 0) and
+      LProg.IsIndeterminate and (LProg.NormalizedPercent = -1) and
+      (THbProgressValue.Determinate(150, '完成').NormalizedPercent = 100),
+      'P2 ResumeRef interop/redaction and ProgressValue (-1/0..100)');
+  end;
+
 begin
   ATotal := 0;
   AFailed := 0;
@@ -948,6 +978,7 @@ begin
     VerifyW2BoundarySuite;
     VerifySemanticsP0PureRtlSuite;
     VerifySemanticsP1PureRtlSuite;
+    VerifySemanticsP2PureRtlSuite;
     AFailureReport := string.Join(sLineBreak, FailureList.ToArray);
     Result := (ATotal > 0) and (AFailed = 0);
   finally

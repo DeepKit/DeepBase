@@ -260,6 +260,13 @@ type
     procedure Test_Theme_GetColor;
   end;
 
+  [TestFixture]
+  TTestFmxHbDock = class
+  public
+    [Test]
+    procedure Test_FmxDockSite_ModelDriven_SplitTab_Lifecycle_And_JsonRoundTrip;
+  end;
+
 implementation
 
 uses
@@ -272,6 +279,9 @@ uses
   DeepBase.FMX.ListView,
   DeepBase.FMX.Platform,
   DeepBase.FMX.Theme,
+  DeepBase.HB.Dock.Types,
+  DeepBase.HB.Dock.Model,
+  DeepBase.FMX.HB.Dock,
   DeepBase.Platform.Interfaces;
 
 { TTestFMXI18nControls }
@@ -1022,6 +1032,102 @@ begin
   Assert.IsTrue(Color <> 0);
 end;
 
+type
+  TFmxDockContentStub = class(TInterfacedObject, IHbDockPanelContent)
+  public
+    Id: string;
+    TitleText: string;
+    AllowClose: Boolean;
+    AttachedCount: Integer;
+    ClosedCount: Integer;
+    DisposedCount: Integer;
+    UnsubCount: Integer;
+    constructor Create(const AId, ATitle: string);
+    function GetInstanceId: string;
+    function GetTitle: string;
+    procedure OnAttached(const ASiteOrForm: TObject; const ASubscriptions: IHbDockSubscriptionBag);
+    procedure OnBeforeReparent(ANewSurface: THbDockPosition);
+    procedure OnAfterReparent(ANewSurface: THbDockPosition);
+    procedure OnBeforeClose(var ACanClose: Boolean);
+    procedure OnClosed;
+    procedure OnDispose;
+  end;
+
+constructor TFmxDockContentStub.Create(const AId, ATitle: string);
+begin
+  inherited Create;
+  Id := AId;
+  TitleText := ATitle;
+  AllowClose := True;
+end;
+
+function TFmxDockContentStub.GetInstanceId: string; begin Result := Id; end;
+function TFmxDockContentStub.GetTitle: string; begin Result := TitleText; end;
+
+procedure TFmxDockContentStub.OnAttached(const ASiteOrForm: TObject;
+  const ASubscriptions: IHbDockSubscriptionBag);
+begin
+  Inc(AttachedCount);
+  if ASubscriptions <> nil then
+    ASubscriptions.Add(procedure begin Inc(UnsubCount); end);
+end;
+
+procedure TFmxDockContentStub.OnBeforeReparent(ANewSurface: THbDockPosition); begin end;
+procedure TFmxDockContentStub.OnAfterReparent(ANewSurface: THbDockPosition); begin end;
+procedure TFmxDockContentStub.OnBeforeClose(var ACanClose: Boolean); begin ACanClose := AllowClose; end;
+procedure TFmxDockContentStub.OnClosed; begin Inc(ClosedCount); end;
+procedure TFmxDockContentStub.OnDispose; begin Inc(DisposedCount); end;
+
+procedure TTestFmxHbDock.Test_FmxDockSite_ModelDriven_SplitTab_Lifecycle_And_JsonRoundTrip;
+var
+  LSite: THbFmxDockSite;
+  LP1, LP2: THbFmxDockPanel;
+  LC1, LC2: TFmxDockContentStub;
+  LJson: string;
+  LImp: THbDockLayoutImportResult;
+  LMons: TArray<THbMonitorWorkareaInfo>;
+begin
+  LSite := THbFmxDockSite.Create(nil);
+  try
+    LSite.SetBounds(0, 0, 800, 600);
+    LP1 := THbFmxDockPanel.Create(LSite);
+    LP2 := THbFmxDockPanel.Create(LSite);
+    LC1 := TFmxDockContentStub.Create('p1', 'Main');
+    LC2 := TFmxDockContentStub.Create('p2', 'Aux');
+    LP1.BindContent(LC1);
+    LP2.BindContent(LC2);
+
+    Assert.IsTrue(LSite.DockPanel(LP1, dpCenterTab));
+    Assert.IsTrue(LSite.DockPanel(LP2, dpRight, 'p1', 0.30));
+    Assert.AreEqual(2, LSite.PanelCount);
+    Assert.AreEqual(1, LC1.AttachedCount);
+    Assert.AreEqual(1, LC2.AttachedCount);
+    Assert.IsTrue(LP1.Visible and LP2.Visible);
+    Assert.IsTrue(LP1.Width + LP2.Width > 790.0);
+
+    LJson := LSite.ExportLayoutJson;
+    Assert.IsTrue(Pos('p1', LJson) > 0);
+    Assert.IsTrue(Pos('p2', LJson) > 0);
+    SetLength(LMons, 0);
+    Assert.IsTrue(LSite.TryImportLayoutJson(LJson, LMons, LImp));
+    Assert.IsTrue(LImp.Success);
+
+    LC2.AllowClose := False;
+    Assert.IsFalse(LSite.ClosePanel('p2'), 'OnBeforeClose=False must veto close');
+    Assert.AreEqual(0, LC2.DisposedCount);
+    LC2.AllowClose := True;
+    Assert.IsTrue(LSite.ClosePanel('p2'));
+    Assert.AreEqual(1, LC2.ClosedCount);
+    Assert.AreEqual(1, LC2.DisposedCount);
+    Assert.AreEqual(1, LC2.UnsubCount);
+    Assert.AreEqual(1, LSite.PanelCount);
+  finally
+    LSite.Free;
+  end;
+  Assert.AreEqual(1, LC1.DisposedCount);
+  Assert.AreEqual(1, LC1.UnsubCount);
+end;
+
 {$ENDIF}
 
 initialization
@@ -1033,6 +1139,7 @@ initialization
   TDUnitX.RegisterTestFixture(TTestFMXListView);
   TDUnitX.RegisterTestFixture(TTestFMXPlatform);
   TDUnitX.RegisterTestFixture(TTestFMXTheme);
+  TDUnitX.RegisterTestFixture(TTestFmxHbDock);
 {$ENDIF}
 
 end.

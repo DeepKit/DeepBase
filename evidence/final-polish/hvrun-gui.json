@@ -1,0 +1,33 @@
+hvrun: acquiring VM for profile 'deepbase.final.polish.gui.gate.v1' (owner=line1-final-polish)...
+hvrun: leased vm=Into-L leaseId=lease_f24abe51f99c; running isolated test...
+----- req_20261226_110646_2ec322 : ok (exit=0, 8.52s) -----
+  RELEASED
+hvrun: released leaseId=lease_f24abe51f99c (exit=0)
+{
+    "exeMatchesHost":  true,
+    "profileId":  "deepbase.final.polish.gui.gate.v1",
+    "collectedArtifacts":  {
+                               "C:\\AsToldLab\\DeepBaseFinalPolish\\Tests\\UnitTestResults.xml.final.xml":  "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261226_110427_a7026b\\UnitTestResults.xml.final.xml",
+                               "C:\\AsToldLab\\DeepBaseFinalPolish\\Tests\\UnitTestResults.xml":  "D:\\_Progs\\02Business\\tools\\HyperVTester\\state\\artifacts\\req_20261226_110427_a7026b\\UnitTestResults.xml"
+                           },
+    "status":  "ok",
+    "logs":  [
+                 "C:\\AsToldLab\\DeepBaseFinalPolish\\Tests\\intopool-38d86c4f.log",
+                 "C:\\AsToldLab\\DeepBaseFinalPolish\\Tests\\intopool-38d86c4f.log.err"
+             ],
+    "parallel":  true,
+    "stdoutTail":  "**********************************************************************\n*        DUnitX - (c) 2015-2026 Vincent Parrett \u0026 Contributors       *\n*                                                                    *\n*        License - http://www.apache.org/licenses/LICENSE-2.0        *\n**********************************************************************\n\nDUnitX - [DeepBaseTests.exe] - Starting Tests.\n\n......................................................................................................................................................................................................................................................................................................................................................................................................................................\n\nTests Found   : 211\nTests Ignored : 0\nTests Passed  : 211\nTests Leaked  : 0\nTests Failed  : 0\nTests Errored : 0\n",
+    "guestExe":  "58284544 bytes | 2026-12-26 11:05:54 | sha256=C37864B19962CDA0",
+    "op":  "test",
+    "leaseId":  "lease_f24abe51f99c",
+    "finishedUtc":  "2026-12-26T03:06:45.5977549Z",
+    "hostExe":  "58284544 bytes | 2026-12-26 11:04:13 | sha256=C37864B19962CDA0",
+    "durationSec":  124.22,
+    "snapshotRestored":  true,
+    "artifactsPushed":  881,
+    "timedOut":  false,
+    "passed":  true,
+    "id":  "req_20261226_110427_a7026b",
+    "vm":  "Into-L",
+    "exitCode":  0
+}

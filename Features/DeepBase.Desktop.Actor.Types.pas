@@ -200,6 +200,9 @@ type
     ScreenScopeKey: string;
     MonitorDpiPct: Integer;
     function ComputeHash: string;
+    // Excludes volatile window Title (e.g. unread badge counters) while keeping
+    // legacy ComputeHash untouched for existing callers and contract tests.
+    function ComputeStableIdentityHash: string;
   end;
 
   TCommitGrant = record
@@ -625,6 +628,18 @@ begin
     [NativeUInt(WindowHandle), WindowRect.Left, WindowRect.Top,
      WindowRect.Right, WindowRect.Bottom, NativeUInt(ForegroundHwnd),
      ProcessExeName, WindowClass, Title, DpiScalePct,
+     ScreenOrigin.X, ScreenOrigin.Y]);
+  Result := THashUtils.HashToHex(TEncoding.UTF8.GetBytes(LText));
+end;
+
+function TGuiEnvFingerprint.ComputeStableIdentityHash: string;
+var
+  LText: string;
+begin
+  LText := Format('%d|%d,%d,%d,%d|%d|%s|%s|%d|%d,%d',
+    [NativeUInt(WindowHandle), WindowRect.Left, WindowRect.Top,
+     WindowRect.Right, WindowRect.Bottom, NativeUInt(ForegroundHwnd),
+     ProcessExeName, WindowClass, DpiScalePct,
      ScreenOrigin.X, ScreenOrigin.Y]);
   Result := THashUtils.HashToHex(TEncoding.UTF8.GetBytes(LText));
 end;

@@ -27,7 +27,8 @@ uses
   Winapi.GDIPAPI, Winapi.GDIPOBJ, Winapi.WebView2,
   {$ENDIF}
   Vcl.Controls, Vcl.Graphics, Vcl.Forms,
-  DeepBase.HB.Core, DeepBase.HB.Dock.Types, DeepBase.HB.WebView.Types,
+  DeepBase.HB.Core, DeepBase.HB.Dock.Types, DeepBase.HB.Semantics.Types,
+  DeepBase.HB.WebView.Types,
   DeepBase.Browser.Types, DeepBase.Browser.ProfileLock,
   DeepBase.Browser.WebView2Loader,
   DeepBase.VCL.HB.Theme, DeepBase.VCL.HB.RenderInfra, DeepBase.VCL.HB.Controls;
@@ -39,6 +40,8 @@ type
     AKind: TWebView2ProcessFailedKind; const AReason: string) of object;
   THbWebDevToolsEvent = procedure(Sender: TObject;
     const AMethod, AParamsJson: string) of object;
+  THbWebAcceleratorEvent = procedure(Sender: TObject; AVirtualKey: Word;
+    AKeyDown: Boolean; var AHandled: Boolean) of object;
 
   THbWebViewEnvPool = class
   private
@@ -104,6 +107,9 @@ type
     FOnStateChanged: THbWebStateChangedEvent;
     FOnProcessFailed: THbWebProcessFailedEvent;
     FOnDevToolsEvent: THbWebDevToolsEvent;
+    FFocusAnchor: THbFocusAnchor;
+    FFocusReturnTarget: TWinControl;
+    FOnAcceleratorKey: THbWebAcceleratorEvent;
     {$IFDEF MSWINDOWS}
     FController: ICoreWebView2Controller;
     FWebView: ICoreWebView2;
@@ -111,9 +117,12 @@ type
     FWebMessageSubscribed: Boolean;
     FProcessFailedToken: EventRegistrationToken;
     FProcessFailedSubscribed: Boolean;
+    FAccelToken: EventRegistrationToken;
+    FAccelSubscribed: Boolean;
     FControllerHandler: ICoreWebView2CreateCoreWebView2ControllerCompletedHandler;
     FMessageHandler: ICoreWebView2WebMessageReceivedEventHandler;
     FProcessFailedHandler: ICoreWebView2ProcessFailedEventHandler;
+    FAccelHandler: ICoreWebView2AcceleratorKeyPressedEventHandler;
     FDevToolsReceivers: TList<ICoreWebView2DevToolsProtocolEventReceiver>;
     FDevToolsTokens: TList<EventRegistrationToken>;
     FDevToolsHandlers: TList<ICoreWebView2DevToolsProtocolEventReceivedEventHandler>;
@@ -128,8 +137,10 @@ type
     procedure SetDegradedTitle(const AValue: string);
     procedure SetDegradedReason(const AValue: string);
     procedure SetFallbackText(const AValue: string);
+    procedure SetFocusReturnTarget(Value: TWinControl);
     function GetVirtualHostCount: Integer;
   protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     {$IFDEF MSWINDOWS}
     procedure OnEnvironmentReady(AResult: HResult;
       const AEnv: ICoreWebView2Environment; const AErrorDetail: string = '');
@@ -167,6 +178,8 @@ type
     procedure DispatchDevToolsEvent(const AMethod, AParamsJson: string);
     procedure HandleProcessFailed(AKind: TWebView2ProcessFailedKind;
       const AReason: string);
+    function DispatchAcceleratorKey(AVirtualKey: Word; AKeyDown: Boolean;
+      out AHandled: Boolean): Boolean;
     function ScrollToAnchor(const AAnchorId: string; AHighlightMs: Integer = 1600): Boolean;
     procedure PushThemeTokensToPage;
     function Navigate(const AUrl: string): Boolean;
@@ -189,6 +202,8 @@ type
     property LastProcessFailedKind: TWebView2ProcessFailedKind read FLastProcessFailedKind;
     property ProcessFailureCount: Integer read FProcessFailureCount;
     property VirtualHostCount: Integer read GetVirtualHostCount;
+    property FocusAnchor: THbFocusAnchor read FFocusAnchor write FFocusAnchor;
+    property FocusReturnTarget: TWinControl read FFocusReturnTarget write SetFocusReturnTarget;
   published
     property Align;
     property Anchors;
@@ -200,6 +215,7 @@ type
     property OnStateChanged: THbWebStateChangedEvent read FOnStateChanged write FOnStateChanged;
     property OnProcessFailed: THbWebProcessFailedEvent read FOnProcessFailed write FOnProcessFailed;
     property OnDevToolsEvent: THbWebDevToolsEvent read FOnDevToolsEvent write FOnDevToolsEvent;
+    property OnAcceleratorKey: THbWebAcceleratorEvent read FOnAcceleratorKey write FOnAcceleratorKey;
   end;
 
 implementation
@@ -255,6 +271,16 @@ type
   THbWebViewDevToolsCallHandler = class(TInterfacedObject, ICoreWebView2CallDevToolsProtocolMethodCompletedHandler)
   public
     function Invoke(errorCode: HResult; aResult: PWideChar): HResult; stdcall;
+  end;
+
+  THbWebViewAcceleratorKeyHandler = class(TInterfacedObject, ICoreWebView2AcceleratorKeyPressedEventHandler)
+  private
+    FHost: THbWebViewHost;
+  public
+    constructor Create(AHost: THbWebViewHost);
+    procedure Detach;
+    function Invoke(const ASender: ICoreWebView2Controller;
+      const AArgs: ICoreWebView2AcceleratorKeyPressedEventArgs): HResult; stdcall;
   end;
 
 constructor THbWebViewEnvCompletedHandler.Create(APool: THbWebViewEnvPool; const APoolKey: string);
@@ -348,6 +374,38 @@ function THbWebViewDevToolsCallHandler.Invoke(errorCode: HResult;
   aResult: PWideChar): HResult;
 begin
   Result := S_OK;
+end;
+
+constructor THbWebViewAcceleratorKeyHandler.Create(AHost: THbWebViewHost);
+begin
+  inherited Create;
+  FHost := AHost;
+end;
+
+procedure THbWebViewAcceleratorKeyHandler.Detach;
+begin
+  FHost := nil;
+end;
+
+function THbWebViewAcceleratorKeyHandler.Invoke(
+  const ASender: ICoreWebView2Controller;
+  const AArgs: ICoreWebView2AcceleratorKeyPressedEventArgs): HResult;
+var
+  LKind: COREWEBVIEW2_KEY_EVENT_KIND;
+  LVk: SYSUINT;
+  LKeyDown, LHandled: Boolean;
+begin
+  Result := S_OK;
+  if (FHost = nil) or (AArgs = nil) then
+    Exit;
+  LKind := COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+  LVk := 0;
+  if Failed(AArgs.Get_KeyEventKind(LKind)) or Failed(AArgs.Get_VirtualKey(LVk)) then
+    Exit;
+  LKeyDown := (LKind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN) or
+              (LKind = COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN);
+  if FHost.DispatchAcceleratorKey(Word(LVk), LKeyDown, LHandled) and LHandled then
+    AArgs.Set_Handled(1);
 end;
 {$ENDIF}
 
@@ -636,6 +694,14 @@ begin
     THbWebViewControllerCompletedHandler(FControllerHandler as TObject).Detach;
     FControllerHandler := nil;
   end;
+  if Assigned(FAccelHandler) then
+  begin
+    if Assigned(FController) and FAccelSubscribed then
+      FController.remove_AcceleratorKeyPressed(FAccelToken);
+    THbWebViewAcceleratorKeyHandler(FAccelHandler as TObject).Detach;
+    FAccelHandler := nil;
+    FAccelSubscribed := False;
+  end;
   if Assigned(FProcessFailedHandler) then
   begin
     if Assigned(FWebView) and FProcessFailedSubscribed then
@@ -706,6 +772,43 @@ procedure THbWebViewHost.SetDegradedReason(const AValue: string);
 begin if FDegradedReason <> AValue then begin FDegradedReason := AValue; Invalidate; end; end;
 procedure THbWebViewHost.SetFallbackText(const AValue: string);
 begin if FFallbackText <> AValue then begin FFallbackText := AValue; Invalidate; end; end;
+
+procedure THbWebViewHost.SetFocusReturnTarget(Value: TWinControl);
+begin
+  if FFocusReturnTarget <> Value then
+  begin
+    if Assigned(FFocusReturnTarget) then
+      FFocusReturnTarget.RemoveFreeNotification(Self);
+    FFocusReturnTarget := Value;
+    if Assigned(FFocusReturnTarget) then
+      FFocusReturnTarget.FreeNotification(Self);
+  end;
+end;
+
+procedure THbWebViewHost.Notification(AComponent: TComponent;
+  Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if (Operation = opRemove) and (AComponent = FFocusReturnTarget) then
+    FFocusReturnTarget := nil;
+end;
+
+function THbWebViewHost.DispatchAcceleratorKey(AVirtualKey: Word;
+  AKeyDown: Boolean; out AHandled: Boolean): Boolean;
+begin
+  AHandled := False;
+  if Assigned(FOnAcceleratorKey) then
+    FOnAcceleratorKey(Self, AVirtualKey, AKeyDown, AHandled);
+  if (not AHandled) and AKeyDown and (AVirtualKey = VK_ESCAPE) and
+     FFocusAnchor.ShouldReturnOnEscape and
+     Assigned(FFocusReturnTarget) and FFocusReturnTarget.CanFocus then
+  begin
+    FFocusReturnTarget.SetFocus;
+    AHandled := True;
+  end;
+  Result := AHandled;
+end;
+
 function THbWebViewHost.GetVirtualHostCount: Integer; begin Result := FVirtualHosts.Count; end;
 
 function THbWebViewHost.GetInstanceId: string; begin Result := FInstanceId; end;
@@ -814,6 +917,9 @@ begin
   end;
   FController := AController;
   Inc(FControllerCreateCount);
+  FAccelHandler := THbWebViewAcceleratorKeyHandler.Create(Self);
+  if Succeeded(FController.add_AcceleratorKeyPressed(FAccelHandler, FAccelToken)) then
+    FAccelSubscribed := True;
   if Succeeded(FController.Get_CoreWebView2(LView)) and (LView <> nil) then
   begin
     FWebView := LView;

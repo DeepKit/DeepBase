@@ -20,6 +20,7 @@ interface
 uses
   System.SysUtils,
   DeepBase.EHAI.Types,
+  DeepBase.ICS.Contracts,
   DeepBase.ICS.Provenance,
   DeepBase.ICS.Dependency,
   DeepBase.Gate.Verdict;
@@ -166,6 +167,81 @@ type
     EvaluatedAtUtc: TEhaiUtc;
   end;
 
+  /// <summary>
+  /// Semantic information density level shared across HB widgets and hosts.
+  /// </summary>
+  THbDetailLevel = (
+    hdlCompact,
+    hdlStandard,
+    hdlDetailed
+  );
+
+  /// <summary>
+  /// Policy governing when background work may interrupt user attention.
+  /// </summary>
+  THbInterruptPolicy = (
+    hipNever,
+    hipSilentCue,
+    hipSoftBanner,
+    hipRequireAck
+  );
+
+  /// <summary>
+  /// Logical focus-return contract across native VCL and hosted WebView2 surfaces.
+  /// </summary>
+  THbFocusAnchor = record
+    AnchorId: string;
+    LogicalSurfaceId: string;
+    RestoreOnEscape: Boolean;
+    ReturnPriority: Integer;
+    CapturedAtUtc: TEhaiUtc;
+    class function Create(const AAnchorId, ALogicalSurfaceId: string;
+      ARestoreOnEscape: Boolean; const ACapturedAtUtc: TEhaiUtc;
+      AReturnPriority: Integer = 0): THbFocusAnchor; static;
+    function IsValid: Boolean;
+    function ShouldReturnOnEscape: Boolean;
+  end;
+
+  /// <summary>
+  /// Pure data-layer resume reference interoperating with SSOT TIcsResumeAnchor.
+  /// </summary>
+  THbResumeRef = record
+    AnchorId: string;
+    TargetLabel: string;
+    StepSummary: string;
+    CursorToken: string;
+    PolicyDigest: string;
+    Sensitivity: TIcsAnchorSensitivity;
+    SavedAtUtc: TEhaiUtc;
+    class function Create(const AAnchorId, ATargetLabel, AStepSummary,
+      ACursorToken, APolicyDigest: string; ASensitivity: TIcsAnchorSensitivity;
+      const ASavedAtUtc: TEhaiUtc): THbResumeRef; static;
+    class function FromResumeAnchor(const AAnchor: TIcsResumeAnchor;
+      const ACursorToken: string = '';
+      const APolicyDigest: string = ''): THbResumeRef; static;
+    function ToResumeAnchor(const AConfidentialDetail: string = ''): TIcsResumeAnchor;
+    function IsEmpty: Boolean;
+    function FormatSummary(APresentationMode: Boolean): string;
+  end;
+
+  /// <summary>
+  /// Unified progress value supporting determinate 0..100 and indeterminate (-1).
+  /// </summary>
+  THbProgressValue = record
+    Percent: Integer;
+    StageLabel: string;
+    CompletedUnits: Int64;
+    TotalUnits: Int64;
+    class function Indeterminate(const AStageLabel: string = ''): THbProgressValue; static;
+    class function Determinate(APercent: Integer;
+      const AStageLabel: string = ''): THbProgressValue; static;
+    class function FromRatio(ACompleted, ATotal: Int64;
+      const AStageLabel: string = ''): THbProgressValue; static;
+    function IsIndeterminate: Boolean;
+    function NormalizedPercent: Integer;
+    function FormatLabel: string;
+  end;
+
 function HbEffectiveConfirmRequirement(ARisk: THbRiskLevel;
   ADeclared: THbConfirmRequirement): THbConfirmRequirement;
 function HbRequiresReason(ARisk: THbRiskLevel;
@@ -174,6 +250,8 @@ function HbForbidsBareHotkey(ARisk: THbRiskLevel;
   ADeclared: THbConfirmRequirement): Boolean;
 function HbRiskLevelToLabel(ARisk: THbRiskLevel): string;
 function HbContentKindToLabel(AKind: THbContentKind): string;
+function HbDetailLevelToLabel(ALevel: THbDetailLevel): string;
+function HbInterruptPolicyAllowsPrompt(APolicy: THbInterruptPolicy): Boolean;
 function EvaluateCommitmentGate(const ARequest: THbCommitmentRequest;
   const ASubmission: THbCommitmentSubmission): TGateVerdict;
 
@@ -479,6 +557,176 @@ begin
   end;
 
   Result := TGateVerdict.Approved('COMMITMENT_APPROVED');
+end;
+
+function HbDetailLevelToLabel(ALevel: THbDetailLevel): string;
+begin
+  case ALevel of
+    hdlCompact:  Result := '简洁';
+    hdlStandard: Result := '标准';
+    hdlDetailed: Result := '详尽';
+  else
+    Result := '标准';
+  end;
+end;
+
+function HbInterruptPolicyAllowsPrompt(APolicy: THbInterruptPolicy): Boolean;
+begin
+  Result := APolicy in [hipSoftBanner, hipRequireAck];
+end;
+
+{ THbFocusAnchor }
+
+class function THbFocusAnchor.Create(const AAnchorId, ALogicalSurfaceId: string;
+  ARestoreOnEscape: Boolean; const ACapturedAtUtc: TEhaiUtc;
+  AReturnPriority: Integer): THbFocusAnchor;
+begin
+  Result := Default(THbFocusAnchor);
+  Result.AnchorId := Trim(AAnchorId);
+  Result.LogicalSurfaceId := Trim(ALogicalSurfaceId);
+  Result.RestoreOnEscape := ARestoreOnEscape;
+  Result.ReturnPriority := AReturnPriority;
+  Result.CapturedAtUtc := ACapturedAtUtc;
+end;
+
+function THbFocusAnchor.IsValid: Boolean;
+begin
+  Result := (Trim(AnchorId) <> '') and (Trim(LogicalSurfaceId) <> '');
+end;
+
+function THbFocusAnchor.ShouldReturnOnEscape: Boolean;
+begin
+  Result := IsValid and RestoreOnEscape;
+end;
+
+{ THbResumeRef }
+
+class function THbResumeRef.Create(const AAnchorId, ATargetLabel, AStepSummary,
+  ACursorToken, APolicyDigest: string; ASensitivity: TIcsAnchorSensitivity;
+  const ASavedAtUtc: TEhaiUtc): THbResumeRef;
+begin
+  Result := Default(THbResumeRef);
+  Result.AnchorId := Trim(AAnchorId);
+  Result.TargetLabel := Trim(ATargetLabel);
+  Result.StepSummary := AStepSummary;
+  Result.CursorToken := Trim(ACursorToken);
+  Result.PolicyDigest := Trim(APolicyDigest);
+  Result.Sensitivity := ASensitivity;
+  Result.SavedAtUtc := ASavedAtUtc;
+end;
+
+class function THbResumeRef.FromResumeAnchor(const AAnchor: TIcsResumeAnchor;
+  const ACursorToken, APolicyDigest: string): THbResumeRef;
+begin
+  Result := THbResumeRef.Create(AAnchor.AnchorId, AAnchor.TargetLabel,
+    AAnchor.LastStepSummary, ACursorToken, APolicyDigest,
+    AAnchor.Sensitivity, AAnchor.SavedAtUtc);
+end;
+
+function THbResumeRef.ToResumeAnchor(
+  const AConfidentialDetail: string): TIcsResumeAnchor;
+begin
+  Result := TIcsResumeAnchor.Create(AnchorId, TargetLabel, StepSummary,
+    AConfidentialDetail, Sensitivity, SavedAtUtc);
+end;
+
+function THbResumeRef.IsEmpty: Boolean;
+begin
+  Result := (Trim(AnchorId) = '') and (Trim(TargetLabel) = '') and
+            (Trim(CursorToken) = '');
+end;
+
+function THbResumeRef.FormatSummary(APresentationMode: Boolean): string;
+var
+  LAnchor: TIcsResumeAnchor;
+begin
+  LAnchor := ToResumeAnchor('');
+  Result := LAnchor.FormatVisibleText(APresentationMode);
+end;
+
+{ THbProgressValue }
+
+class function THbProgressValue.Indeterminate(
+  const AStageLabel: string): THbProgressValue;
+begin
+  Result := Default(THbProgressValue);
+  Result.Percent := -1;
+  Result.StageLabel := AStageLabel;
+  Result.CompletedUnits := 0;
+  Result.TotalUnits := 0;
+end;
+
+class function THbProgressValue.Determinate(APercent: Integer;
+  const AStageLabel: string): THbProgressValue;
+begin
+  Result := Default(THbProgressValue);
+  if APercent < 0 then
+    Result.Percent := -1
+  else if APercent > 100 then
+    Result.Percent := 100
+  else
+    Result.Percent := APercent;
+  Result.StageLabel := AStageLabel;
+  Result.CompletedUnits := 0;
+  Result.TotalUnits := 0;
+end;
+
+class function THbProgressValue.FromRatio(ACompleted, ATotal: Int64;
+  const AStageLabel: string): THbProgressValue;
+var
+  LPct: Integer;
+begin
+  Result := Default(THbProgressValue);
+  Result.StageLabel := AStageLabel;
+  Result.CompletedUnits := ACompleted;
+  Result.TotalUnits := ATotal;
+  if ATotal <= 0 then
+  begin
+    Result.Percent := -1;
+    Exit;
+  end;
+  if ACompleted <= 0 then
+    LPct := 0
+  else if ACompleted >= ATotal then
+    LPct := 100
+  else
+    LPct := Integer((ACompleted * 100) div ATotal);
+  Result.Percent := LPct;
+end;
+
+function THbProgressValue.IsIndeterminate: Boolean;
+begin
+  Result := Percent < 0;
+end;
+
+function THbProgressValue.NormalizedPercent: Integer;
+begin
+  if Percent < 0 then
+    Result := -1
+  else if Percent > 100 then
+    Result := 100
+  else
+    Result := Percent;
+end;
+
+function THbProgressValue.FormatLabel: string;
+var
+  LPct: Integer;
+  LLabel: string;
+begin
+  LPct := NormalizedPercent;
+  LLabel := Trim(StageLabel);
+  if LPct < 0 then
+  begin
+    if LLabel <> '' then
+      Result := LLabel + '（进行中）'
+    else
+      Result := '进行中';
+  end
+  else if LLabel <> '' then
+    Result := Format('%s（%d%%）', [LLabel, LPct])
+  else
+    Result := Format('%d%%', [LPct]);
 end;
 
 end.

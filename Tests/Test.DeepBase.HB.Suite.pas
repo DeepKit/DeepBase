@@ -2442,7 +2442,6 @@ var
   Spy: TExceptionSpy;
   SavedHandler: TExceptionEvent;
   Bmp: TBitmap;
-  DC: HDC;
   R: TRect;
   X, Y, C, BestDist, Dist: Integer;
   ExpectR, ExpectG, ExpectB: Integer;
@@ -2476,13 +2475,9 @@ begin
     // 非活动页签的叉色必须是 InkMuted 令牌色（抗锯齿细线取闭合叉内最近像素）
     R := PC.GetCloseButtonRect(1);
     Assert.IsFalse(R.IsEmpty, 'Closable tab must expose a close rect');
+    Bmp.PixelFormat := pf32bit;
     Bmp.SetSize(PC.Width, PC.Height);
-    DC := GetDC(PC.Handle);
-    try
-      Assert.IsTrue(BitBlt(Bmp.Canvas.Handle, 0, 0, PC.Width, PC.Height, DC, 0, 0, SRCCOPY));
-    finally
-      ReleaseDC(PC.Handle, DC);
-    end;
+    PC.PaintTo(Bmp.Canvas.Handle, 0, 0);
     ExpectR := (THbTheme.Tokens.InkMuted shr 16) and $FF;
     ExpectG := (THbTheme.Tokens.InkMuted shr 8) and $FF;
     ExpectB := THbTheme.Tokens.InkMuted and $FF;

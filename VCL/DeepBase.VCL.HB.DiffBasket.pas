@@ -470,7 +470,7 @@ end;
 procedure THbDiffReviewBasket.WMGetDlgCode(var Message: TWMGetDlgCode);
 begin
   inherited;
-  Message.Result := Message.Result or DLGC_WANTARROWS;
+  Message.Result := Message.Result or DLGC_WANTARROWS or DLGC_WANTCHARS or DLGC_WANTALLKEYS;
 end;
 
 procedure THbDiffReviewBasket.DoEnter;

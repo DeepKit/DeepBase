@@ -1,0 +1,101 @@
+{
+  "ok": false,
+  "workspace": "D:\\BCW\\worktrees\\deepbase-final-polish",
+  "checked_count": 14,
+  "checked_files": [
+    {
+      "file": "Core/DeepBase.HB.Semantics.Types.pas",
+      "kind": "core",
+      "lines": 732,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.WebViewHost.pas",
+      "kind": "shell",
+      "lines": 1333,
+      "limit": 3000
+    },
+    {
+      "file": "Features/DeepBase.Desktop.Actor.Types.pas",
+      "kind": "shell",
+      "lines": 870,
+      "limit": 3000
+    },
+    {
+      "file": "Features/DeepBase.Desktop.Actor.Engine.pas",
+      "kind": "shell",
+      "lines": 1870,
+      "limit": 3000
+    },
+    {
+      "file": "FMX/DeepBase.FMX.HB.Dock.pas",
+      "kind": "shell",
+      "lines": 410,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.AI.pas",
+      "kind": "shell",
+      "lines": 758,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.DiffBasket.pas",
+      "kind": "shell",
+      "lines": 822,
+      "limit": 3000
+    },
+    {
+      "file": "VCL/DeepBase.VCL.HB.Choice.pas",
+      "kind": "shell",
+      "lines": 1987,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.HB.Suite.pas",
+      "kind": "shell",
+      "lines": 3043,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.HB.SemanticsP1.pas",
+      "kind": "shell",
+      "lines": 570,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.HB.WebViewHost.pas",
+      "kind": "shell",
+      "lines": 502,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.FMX.pas",
+      "kind": "shell",
+      "lines": 1145,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.Desktop.Wp7c.pas",
+      "kind": "shell",
+      "lines": 1814,
+      "limit": 3000
+    },
+    {
+      "file": "Tests/Test.DeepBase.ICS.Conformance.pas",
+      "kind": "shell",
+      "lines": 989,
+      "limit": 3000
+    }
+  ],
+  "ratchet_waivers": [],
+  "finding_count": 1,
+  "findings": [
+    {
+      "rule": "ARCH.MAX_LINES",
+      "file": "Tests/Test.DeepBase.HB.Suite.pas",
+      "line": 3043,
+      "message": "Shell file has 3043 lines > limit 3000"
+    }
+  ]
+}
