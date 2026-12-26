@@ -1001,6 +1001,20 @@ begin
       Result := I18nRef.Translate(Text);
     end;
   SetGlobalTranslateCallback(TranslateCallback);
+  SetGlobalLanguageCallback(
+    function: string
+    begin
+      Result := I18nRef.CurrentLanguage;
+    end);
+  try
+    FI18n.LoadDefaultLanguagePacks(FRootPath);
+    if not SameText(GetExeDir, FRootPath) then
+      FI18n.LoadDefaultLanguagePacks(GetExeDir);
+  except
+    on E: Exception do
+      if Assigned(FLogger) then
+        FLogger.Warn('LoadDefaultLanguagePacks failed: ' + E.Message, 'DeepBase.Manager');
+  end;
   
   // 4. Theme
   ThemeStorage := nil;
@@ -1035,8 +1049,18 @@ begin
   else
     FSecurity := TDeepBaseSecurity.Create(FConfigDB, FLock);
   
-  // Load Initial Settings
-  FCurrentLanguage := FConfig.GetConfig(SConfigKeyLanguage, SDefaultLanguage);
+  // Load Initial Settings (env override > explicit config > Windows UI locale auto-detect)
+  var EnvLang := Trim(GetEnvironmentVariable('DEEPBASE_LANG'));
+  if EnvLang <> '' then
+    FCurrentLanguage := NormalizeLanguageCode(EnvLang)
+  else
+  begin
+    var CfgLang := Trim(FConfig.GetConfig(SConfigKeyLanguage, SLangCodeAuto));
+    if (CfgLang = '') or SameText(CfgLang, SLangCodeAuto) then
+      FCurrentLanguage := DetectSystemLanguageCode
+    else
+      FCurrentLanguage := CfgLang;
+  end;
   FI18n.CurrentLanguage := FCurrentLanguage;
   
   FCurrentTheme := FConfig.GetConfig(SConfigKeyTheme, SDefaultTheme);
@@ -1192,6 +1216,7 @@ begin
   // BASIC-020 fix: clear global translate callback BEFORE releasing FI18n,
   // so any late T('...') call after finalize does not access freed memory.
   SetGlobalTranslateCallback(nil);
+  SetGlobalLanguageCallback(nil);
 
   // Unload plugins first (reverse order of initialization)
   if Assigned(FPluginManager) then FreeAndNil(FPluginManager);
@@ -1585,7 +1610,12 @@ begin
   begin
     OldValue := FCurrentLanguage;
     FCurrentLanguage := Value;
-    DoLanguageChanged;
+    if Assigned(FConfig) then
+      FConfig.SetConfig(SConfigKeyLanguage, Value);
+    if Assigned(FI18n) then
+      FI18n.CurrentLanguage := Value
+    else
+      DoLanguageChanged;
     DoConfigChanged('App.Language', OldValue, Value);
   end;
 end;

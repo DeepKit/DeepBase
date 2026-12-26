@@ -54,6 +54,7 @@ type
     FCurrentLanguage: string;
     FOnLanguageChanged: TNotifyEvent;
     FLanguageChangeListeners: TList<TNotifyEvent>;
+    FPackTranslations: TObjectDictionary<string, TDictionary<string, string>>;
 
     function MakeCacheKey(const SourceText, LangCode: string): string;
     function ReadFromDB(const SourceText, LangCode: string): string;
@@ -65,6 +66,9 @@ type
     procedure ClearLRUList;
     function GetCurrentLanguage: string;
     procedure SetCurrentLanguage(const Value: string);
+    procedure SetPackTranslation(const ALangCode, ASourceText, ATranslatedText: string);
+    function TryGetPackTranslation(const ASourceText, ALangCode: string; out AValue: string): Boolean;
+    procedure ClearCacheUnlocked;
 
   public
     constructor Create(AConnection: TObject;
@@ -151,6 +155,15 @@ type
 
     /// <summary>Notify all subscribers of language change</summary>
     procedure NotifyLanguageChanged;
+
+    /// <summary>Load UTF-8 .ini or .json language pack file into memory (0-DB friendly)</summary>
+    function LoadLanguageFile(const AFilePath: string; const AExplicitLangCode: string = ''): Integer;
+
+    /// <summary>Load all recognized language pack files (*.ini, *.json) from a directory</summary>
+    function LoadLanguageDirectory(const ADirPath: string): Integer;
+
+    /// <summary>Load packs from standard sibling subfolders (langs, i18n, ini)</summary>
+    function LoadDefaultLanguagePacks(const ABaseDir: string = ''): Integer;
   end;
 
 /// <summary>
@@ -196,10 +209,29 @@ type
 /// </summary>
 procedure SetGlobalLanguageCallback(ACallback: TGetCurrentLanguageFunc);
 
+/// <summary>Normalize raw Windows/BCP-47 locale tag to one of the 16 canonical DeepBase codes (fallback en-US)</summary>
+function NormalizeLanguageCode(const ARawLocale: string): string;
+
+/// <summary>Detect preferred UI language (DEEPBASE_LANG -> UI lang -> locale name -> ACP -> en-US)</summary>
+function DetectSystemLanguageCode: string;
+
+/// <summary>True for right-to-left scripts (Arabic, Hebrew, Persian, Urdu)</summary>
+function IsRightToLeftLanguage(const ALangCode: string): Boolean;
+
+/// <summary>Recommended Windows UI font family for a given language code</summary>
+function RecommendedFontForLanguage(const ALangCode: string): string;
+
+/// <summary>Canonical metadata array for all 16 supported DeepBase languages</summary>
+function GetStandard16LanguageInfos: TLanguageInfoArray;
+
 implementation
 
 uses
   System.DateUtils,
+  System.IOUtils,
+  System.JSON,
+  System.StrUtils,
+  System.Generics.Defaults,
   DeepBase.i18n.Plural,
   DeepBase.Exceptions
   {$IFDEF MSWINDOWS}
@@ -282,16 +314,276 @@ begin
   Result := PluralSelect(LangCode, Count, Forms);
 end;
 
+function NormalizeLanguageCode(const ARawLocale: string): string;
+var
+  S, LowerS, Prefix: string;
+  DashPos: Integer;
+begin
+  S := Trim(StringReplace(ARawLocale, '_', '-', [rfReplaceAll]));
+  if (S = '') or SameText(S, SLangCodeAuto) then
+    Exit(SLangCodeEnUS);
+
+  LowerS := LowerCase(S);
+  if SameText(LowerS, 'zh-cn') or SameText(LowerS, 'zh-sg') or
+     LowerS.StartsWith('zh-hans') then
+    Exit(SLangCodeZhCN);
+  if SameText(LowerS, 'zh-tw') or SameText(LowerS, 'zh-hk') or
+     SameText(LowerS, 'zh-mo') or LowerS.StartsWith('zh-hant') then
+    Exit(SLangCodeZhTW);
+
+  DashPos := Pos('-', LowerS);
+  if DashPos > 0 then
+    Prefix := Copy(LowerS, 1, DashPos - 1)
+  else
+    Prefix := LowerS;
+
+  if Prefix = 'zh' then Exit(SLangCodeZhCN);
+  if Prefix = 'en' then Exit(SLangCodeEnUS);
+  if Prefix = 'ja' then Exit(SLangCodeJaJP);
+  if Prefix = 'ko' then Exit(SLangCodeKoKR);
+  if Prefix = 'de' then Exit(SLangCodeDeDE);
+  if Prefix = 'fr' then Exit(SLangCodeFrFR);
+  if Prefix = 'es' then Exit(SLangCodeEsES);
+  if Prefix = 'it' then Exit(SLangCodeItIT);
+  if Prefix = 'pt' then Exit(SLangCodePtBR);
+  if Prefix = 'ru' then Exit(SLangCodeRuRU);
+  if Prefix = 'nl' then Exit(SLangCodeNlNL);
+  if Prefix = 'pl' then Exit(SLangCodePlPL);
+  if Prefix = 'ar' then Exit(SLangCodeArSA);
+  if Prefix = 'th' then Exit(SLangCodeThTH);
+  if Prefix = 'vi' then Exit(SLangCodeViVN);
+
+  Result := SLangCodeEnUS;
+end;
+
+function DetectSystemLanguageCode: string;
+{$IFDEF MSWINDOWS}
+const
+  LOCALE_NAME_MAX_LENGTH = 85;
+var
+  LOverride: string;
+  LBuffer: array[0..LOCALE_NAME_MAX_LENGTH - 1] of WideChar;
+  LLen: Integer;
+  LLangId: LANGID;
+  LAcp: UINT;
+begin
+  LOverride := Trim(GetEnvironmentVariable('DEEPBASE_LANG'));
+  if LOverride <> '' then
+    Exit(NormalizeLanguageCode(LOverride));
+
+  LLangId := GetUserDefaultUILanguage;
+  LLen := GetLocaleInfoW(LLangId, LOCALE_SNAME, LBuffer, LOCALE_NAME_MAX_LENGTH);
+  if LLen > 1 then
+  begin
+    Result := NormalizeLanguageCode(string(PWideChar(@LBuffer[0])));
+    if (Result <> SLangCodeEnUS) or LowerCase(string(PWideChar(@LBuffer[0]))).StartsWith('en') then
+      Exit;
+  end;
+
+  LLen := GetUserDefaultLocaleName(LBuffer, LOCALE_NAME_MAX_LENGTH);
+  if LLen > 1 then
+  begin
+    Result := NormalizeLanguageCode(string(PWideChar(@LBuffer[0])));
+    if (Result <> SLangCodeEnUS) or LowerCase(string(PWideChar(@LBuffer[0]))).StartsWith('en') then
+      Exit;
+  end;
+
+  LAcp := GetACP;
+  case LAcp of
+    936:  Exit(SLangCodeZhCN);
+    950:  Exit(SLangCodeZhTW);
+    932:  Exit(SLangCodeJaJP);
+    949:  Exit(SLangCodeKoKR);
+    1256: Exit(SLangCodeArSA);
+    874:  Exit(SLangCodeThTH);
+    1258: Exit(SLangCodeViVN);
+  end;
+
+  Result := SLangCodeEnUS;
+end;
+{$ELSE}
+var
+  LOverride: string;
+begin
+  LOverride := Trim(GetEnvironmentVariable('DEEPBASE_LANG'));
+  if LOverride <> '' then
+    Exit(NormalizeLanguageCode(LOverride));
+  Result := SLangCodeEnUS;
+end;
+{$ENDIF}
+
+function IsRightToLeftLanguage(const ALangCode: string): Boolean;
+var
+  L: string;
+begin
+  L := LowerCase(Trim(StringReplace(ALangCode, '_', '-', [rfReplaceAll])));
+  Result := L.StartsWith('ar') or L.StartsWith('he') or
+            L.StartsWith('fa') or L.StartsWith('ur');
+end;
+
+function RecommendedFontForLanguage(const ALangCode: string): string;
+var
+  Norm: string;
+begin
+  Norm := NormalizeLanguageCode(ALangCode);
+  if Norm = SLangCodeZhCN then Result := 'Microsoft YaHei UI'
+  else if Norm = SLangCodeZhTW then Result := 'Microsoft JhengHei UI'
+  else if Norm = SLangCodeJaJP then Result := 'Yu Gothic UI'
+  else if Norm = SLangCodeKoKR then Result := 'Malgun Gothic'
+  else if Norm = SLangCodeThTH then Result := 'Leelawadee UI'
+  else Result := 'Segoe UI';
+end;
+
+function GetStandard16LanguageInfos: TLanguageInfoArray;
+  procedure Fill(Index: Integer; const Code, Name, Native: string; IsDef: Boolean);
+  begin
+    Result[Index].LangCode := Code;
+    Result[Index].LangName := Name;
+    Result[Index].NativeName := Native;
+    Result[Index].FlagIcon := '';
+    Result[Index].IsEnabled := True;
+    Result[Index].IsDefault := IsDef;
+  end;
+begin
+  SetLength(Result, 16);
+  Fill(0,  'en-US', 'English (US)',          'English',            True);
+  Fill(1,  'zh-CN', 'Chinese (Simplified)',  '简体中文',           False);
+  Fill(2,  'zh-TW', 'Chinese (Traditional)', '繁體中文',           False);
+  Fill(3,  'ja-JP', 'Japanese',              '日本語',             False);
+  Fill(4,  'ko-KR', 'Korean',                '한국어',             False);
+  Fill(5,  'de-DE', 'German',                'Deutsch',            False);
+  Fill(6,  'fr-FR', 'French',                'Français',           False);
+  Fill(7,  'es-ES', 'Spanish',               'Español',            False);
+  Fill(8,  'it-IT', 'Italian',               'Italiano',           False);
+  Fill(9,  'pt-BR', 'Portuguese (Brazil)',   'Português (Brasil)', False);
+  Fill(10, 'ru-RU', 'Russian',               'Русский',            False);
+  Fill(11, 'nl-NL', 'Dutch',                 'Nederlands',         False);
+  Fill(12, 'pl-PL', 'Polish',                'Polski',             False);
+  Fill(13, 'ar-SA', 'Arabic',                'العربية',            False);
+  Fill(14, 'th-TH', 'Thai',                  'ไทย',                False);
+  Fill(15, 'vi-VN', 'Vietnamese',            'Tiếng Việt',         False);
+end;
+
+function UnescapePackValue(const ARaw: string): string;
+var
+  I, Len: Integer;
+  SB: TStringBuilder;
+  NextCh: Char;
+begin
+  if Pos('\', ARaw) = 0 then
+    Exit(ARaw);
+  Len := Length(ARaw);
+  SB := TStringBuilder.Create(Len);
+  try
+    I := 1;
+    while I <= Len do
+    begin
+      if (ARaw[I] = '\') and (I < Len) then
+      begin
+        NextCh := ARaw[I + 1];
+        case NextCh of
+          'n': begin SB.Append(sLineBreak); Inc(I, 2); Continue; end;
+          'r': begin Inc(I, 2); Continue; end;
+          't': begin SB.Append(#9); Inc(I, 2); Continue; end;
+          '\': begin SB.Append('\'); Inc(I, 2); Continue; end;
+        end;
+      end;
+      SB.Append(ARaw[I]);
+      Inc(I);
+    end;
+    Result := SB.ToString;
+  finally
+    SB.Free;
+  end;
+end;
+
+function IsRecognizedPackFileName(const AFileStem: string): Boolean;
+var
+  S, LowerS: string;
+  I: Integer;
+begin
+  S := Trim(StringReplace(AFileStem, '_', '-', [rfReplaceAll]));
+  for I := Low(DEEPBASE_STANDARD_16_LANGS) to High(DEEPBASE_STANDARD_16_LANGS) do
+    if SameText(S, DEEPBASE_STANDARD_16_LANGS[I]) then
+      Exit(True);
+  LowerS := LowerCase(S);
+  // Accept standard BCP-47 ll-CC stems for known languages (e.g. hi-IN, sv-SE, tr-TR, id-ID, en-GB)
+  if (Length(LowerS) = 5) and (LowerS[3] = '-') then
+  begin
+    for I := Low(DEEPBASE_STANDARD_16_LANGS) to High(DEEPBASE_STANDARD_16_LANGS) do
+      if LowerCase(Copy(DEEPBASE_STANDARD_16_LANGS[I], 1, 2)) = Copy(LowerS, 1, 2) then
+        Exit(True);
+  end;
+  Result := False;
+end;
+
 { TDeepBaseI18n }
 
 function TDeepBaseI18n.GetCurrentLanguage: string;
 begin
-  Result := FCurrentLanguage;
+  FLock.Enter;
+  try
+    Result := FCurrentLanguage;
+  finally
+    FLock.Leave;
+  end;
 end;
 
 procedure TDeepBaseI18n.SetCurrentLanguage(const Value: string);
+var
+  LChanged: Boolean;
 begin
-  FCurrentLanguage := Value;
+  FLock.Enter;
+  try
+    LChanged := FCurrentLanguage <> Value;
+    FCurrentLanguage := Value;
+  finally
+    FLock.Leave;
+  end;
+  if LChanged then
+    NotifyLanguageChanged;
+end;
+
+procedure TDeepBaseI18n.SetPackTranslation(const ALangCode, ASourceText, ATranslatedText: string);
+var
+  LBucket: TDictionary<string, string>;
+begin
+  if (ALangCode = '') or (ASourceText = '') then
+    Exit;
+  if not FPackTranslations.TryGetValue(ALangCode, LBucket) then
+  begin
+    LBucket := TDictionary<string, string>.Create;
+    FPackTranslations.Add(ALangCode, LBucket);
+  end;
+  LBucket.AddOrSetValue(ASourceText, ATranslatedText);
+end;
+
+function TDeepBaseI18n.TryGetPackTranslation(const ASourceText, ALangCode: string; out AValue: string): Boolean;
+var
+  LBucket: TDictionary<string, string>;
+begin
+  AValue := '';
+  if (ALangCode = '') or (ASourceText = '') then
+    Exit(False);
+  Result := FPackTranslations.TryGetValue(ALangCode, LBucket) and
+            LBucket.TryGetValue(ASourceText, AValue) and
+            (AValue <> '');
+end;
+
+procedure TDeepBaseI18n.ClearCacheUnlocked;
+var
+  LNode, LNext: TCacheNode;
+begin
+  LNode := FLRUHead.Next;
+  while LNode <> FLRUTail do
+  begin
+    LNext := LNode.Next;
+    LNode.Free;
+    LNode := LNext;
+  end;
+  FLRUHead.Next := FLRUTail;
+  FLRUTail.Prev := FLRUHead;
+  FCache.Clear;
 end;
 
 constructor TDeepBaseI18n.Create(AConnection: TObject; ALock: TObject);
@@ -314,6 +606,8 @@ begin
   FLock := TCriticalSection.Create;
   FCache := TDictionary<string, TCacheNode>.Create;
   FLanguageChangeListeners := TList<TNotifyEvent>.Create;
+  FPackTranslations := TObjectDictionary<string, TDictionary<string, string>>.Create(
+    [doOwnsValues], TIStringComparer.Ordinal);
   FCacheCapacity := DEFAULT_CACHE_CAPACITY;
   FCurrentLanguage := SDefaultLanguage;
   // Initialize LRU doubly-linked list sentinels
@@ -329,6 +623,7 @@ begin
   FreeAndNil(FLanguageChangeListeners);
   ClearLRUList;
   FreeAndNil(FCache);
+  FreeAndNil(FPackTranslations);
   FLRUHead.Free;
   FLRUTail.Free;
   inherited;
@@ -393,24 +688,175 @@ begin
   Result := LangCode + #1 + SourceText;
 end;
 
-procedure TDeepBaseI18n.ClearCache;
+function TDeepBaseI18n.LoadLanguageFile(const AFilePath: string;
+  const AExplicitLangCode: string): Integer;
 var
-  LNode: TCacheNode;
-  LNext: TCacheNode;
+  Ext, RawText, LangCode, FileStem, Line, Section, K, V: string;
+  Lines: TArray<string>;
+  I, EqPos: Integer;
+  JVal, SubVal: TJSONValue;
+  JObj, StringsObj: TJSONObject;
+  Pair: TJSONPair;
+  LoadedPairs: TList<TPair<string, string>>;
+  Entry: TPair<string, string>;
+begin
+  Result := 0;
+  if not TFile.Exists(AFilePath) then
+    Exit;
+
+  Ext := LowerCase(TPath.GetExtension(AFilePath));
+  FileStem := TPath.GetFileNameWithoutExtension(AFilePath);
+  LangCode := Trim(AExplicitLangCode);
+  RawText := TFile.ReadAllText(AFilePath, TEncoding.UTF8);
+  LoadedPairs := TList<TPair<string, string>>.Create;
+  try
+    if Ext = '.ini' then
+    begin
+      Lines := RawText.Replace(#13#10, #10).Replace(#13, #10).Split([#10]);
+      Section := '';
+      for I := 0 to High(Lines) do
+      begin
+        Line := Trim(Lines[I]);
+        if (Line = '') or Line.StartsWith('#') or Line.StartsWith(';') then
+          Continue;
+        if Line.StartsWith('[') and Line.EndsWith(']') then
+        begin
+          Section := Trim(Copy(Line, 2, Length(Line) - 2));
+          Continue;
+        end;
+        EqPos := Pos('=', Line);
+        if EqPos <= 1 then
+          Continue;
+        K := Trim(Copy(Line, 1, EqPos - 1));
+        V := UnescapePackValue(Copy(Line, EqPos + 1, MaxInt));
+        if SameText(Section, 'Meta') then
+        begin
+          if (LangCode = '') and SameText(K, 'LanguageCode') then
+            LangCode := Trim(V);
+          Continue;
+        end;
+        if (K <> '') and (V <> '') then
+          LoadedPairs.Add(TPair<string, string>.Create(K, V));
+      end;
+      if (LangCode = '') and IsRecognizedPackFileName(FileStem) then
+        LangCode := FileStem;
+    end
+    else if Ext = '.json' then
+    begin
+      JVal := TJSONObject.ParseJSONValue(RawText);
+      try
+        if JVal is TJSONObject then
+        begin
+          JObj := TJSONObject(JVal);
+          if (LangCode = '') and (JObj.GetValue('LanguageCode') <> nil) then
+            LangCode := Trim(JObj.GetValue('LanguageCode').Value);
+          if (LangCode = '') and (JObj.GetValue('meta') is TJSONObject) then
+          begin
+            SubVal := TJSONObject(JObj.GetValue('meta')).GetValue('LanguageCode');
+            if SubVal <> nil then
+              LangCode := Trim(SubVal.Value);
+          end;
+          if JObj.GetValue('strings') is TJSONObject then
+            StringsObj := TJSONObject(JObj.GetValue('strings'))
+          else
+            StringsObj := JObj;
+          for Pair in StringsObj do
+          begin
+            K := Pair.JsonString.Value;
+            if SameText(K, 'meta') or SameText(K, 'LanguageCode') then
+              Continue;
+            if Pair.JsonValue is TJSONString then
+            begin
+              V := Pair.JsonValue.Value;
+              if (K <> '') and (V <> '') then
+                LoadedPairs.Add(TPair<string, string>.Create(K, V));
+            end
+            else if Pair.JsonValue is TJSONObject then
+            begin
+              for var SubPair in TJSONObject(Pair.JsonValue) do
+                if SubPair.JsonValue is TJSONString then
+                begin
+                  V := SubPair.JsonValue.Value;
+                  if (SubPair.JsonString.Value <> '') and (V <> '') then
+                    LoadedPairs.Add(TPair<string, string>.Create(SubPair.JsonString.Value, V));
+                end;
+            end;
+          end;
+        end;
+      finally
+        JVal.Free;
+      end;
+      if (LangCode = '') and IsRecognizedPackFileName(FileStem) then
+        LangCode := FileStem;
+    end;
+
+    if (LangCode = '') or (LoadedPairs.Count = 0) then
+      Exit(0);
+
+    LangCode := NormalizeLanguageCode(LangCode);
+    FLock.Enter;
+    try
+      for Entry in LoadedPairs do
+        SetPackTranslation(LangCode, Entry.Key, Entry.Value);
+      ClearCacheUnlocked;
+    finally
+      FLock.Leave;
+    end;
+    Result := LoadedPairs.Count;
+  finally
+    LoadedPairs.Free;
+  end;
+end;
+
+function TDeepBaseI18n.LoadLanguageDirectory(const ADirPath: string): Integer;
+var
+  Files: TArray<string>;
+  F, Ext, Stem: string;
+begin
+  Result := 0;
+  if (ADirPath = '') or (not TDirectory.Exists(ADirPath)) then
+    Exit;
+
+  Files := TDirectory.GetFiles(ADirPath);
+  TArray.Sort<string>(Files);
+  for F in Files do
+  begin
+    Ext := LowerCase(TPath.GetExtension(F));
+    if (Ext <> '.ini') and (Ext <> '.json') then
+      Continue;
+    Stem := TPath.GetFileNameWithoutExtension(F);
+    // Avoid parsing non-language config files like ui.ini / codes.ini / DeepCharset.ini
+    if not IsRecognizedPackFileName(Stem) then
+      Continue;
+    Inc(Result, LoadLanguageFile(F, ''));
+  end;
+end;
+
+function TDeepBaseI18n.LoadDefaultLanguagePacks(const ABaseDir: string): Integer;
+var
+  Root, Sub: string;
+  Dirs: array[0..2] of string;
+begin
+  Result := 0;
+  Root := Trim(ABaseDir);
+  if Root = '' then
+    Root := ExtractFilePath(ParamStr(0));
+  if Root = '' then
+    Exit;
+
+  Dirs[0] := TPath.Combine(Root, 'langs');
+  Dirs[1] := TPath.Combine(Root, 'i18n');
+  Dirs[2] := TPath.Combine(Root, 'ini');
+  for Sub in Dirs do
+    if TDirectory.Exists(Sub) then
+      Inc(Result, LoadLanguageDirectory(Sub));
+end;
+
+procedure TDeepBaseI18n.ClearCache;
 begin
   FLock.Enter;
   try
-    // Free all LRU nodes
-    LNode := FLRUHead.Next;
-    while LNode <> FLRUTail do
-    begin
-      LNext := LNode.Next;
-      LNode.Free;
-      LNode := LNext;
-    end;
-    FLRUHead.Next := FLRUTail;
-    FLRUTail.Prev := FLRUHead;
-    FCache.Clear;
+    ClearCacheUnlocked;
   finally
     FLock.Leave;
   end;
@@ -510,58 +956,55 @@ end;
 
 function TDeepBaseI18n.TranslateTo(const Text, LangCode: string): string;
 var
-  CacheKey: string;
+  NormLang, CacheKey, PackVal: string;
   LNode: TCacheNode;
   CacheHit: Boolean;
-  NeedRecord: Boolean;
 begin
-  // English source text doesn't need translation
-  if LangCode = SLangCodeEnUS then
-  begin
-    Result := Text;
-    Exit;
-  end;
-
-  CacheKey := MakeCacheKey(Text, LangCode);
+  NormLang := NormalizeLanguageCode(LangCode);
+  CacheKey := MakeCacheKey(Text, NormLang);
   CacheHit := False;
-  NeedRecord := False;
+  Result := '';
 
-  // 减少锁的持有时间 - 先检查缓存
+  // Tier 1a: fast in-memory LRU cache or loaded pack dictionary
   FLock.Enter;
   try
     if FCache.TryGetValue(CacheKey, LNode) then
     begin
       CacheHit := True;
-      // Update access time and move to MRU position
       LNode.LastAccess := Now;
       LRUAccess(LNode);
-
       if LNode.Value <> '' then
-        Result := LNode.Value
-      else
-        Result := Text; // Empty translation, return original
+        Result := LNode.Value;
+    end
+    else if TryGetPackTranslation(Text, LangCode, PackVal) or
+            TryGetPackTranslation(Text, NormLang, PackVal) then
+    begin
+      CacheHit := True;
+      Result := PackVal;
     end;
   finally
     FLock.Leave;
   end;
 
-  // 缓存命中，直接返回
-  if CacheHit then
+  if CacheHit and (Result <> '') then
     Exit;
 
-  // 缓存未命中，查询数据库（在锁外进行）
-  Result := ReadFromDB(Text, LangCode);
+  // English fast path: keep plain English literals O(1) without DB round-trips
+  if SameText(NormLang, SLangCodeEnUS) then
+  begin
+    Result := Text;
+    Exit;
+  end;
 
-  // 更新缓存（重新获取锁，但持有时间更短）
-  // »棨»ȡʱ̣
-  // IMPORTANT: do NOT cache empty results so that the next call
-  // re-queries the DB (which may have become available later).
+  // Tier 1b: DB lookup for target language
+  Result := ReadFromDB(Text, LangCode);
+  if (Result = '') and (not SameText(LangCode, NormLang)) then
+    Result := ReadFromDB(Text, NormLang);
+
   if Result <> '' then
   begin
     FLock.Enter;
     try
-      // CR-310: miss→查库→回填窗口内另一线程可能已插入同键，
-      // 直接 Add 会抛重复键异常；已存在则更新并移到 LRU 头部
       if FCache.TryGetValue(CacheKey, LNode) then
       begin
         LNode.Value := Result;
@@ -582,16 +1025,26 @@ begin
     finally
       FLock.Leave;
     end;
-  end
-  else
-  begin
-    Result := Text;
-    NeedRecord := True;
+    Exit;
   end;
 
-  // 在锁外记录缺失翻译
-  if NeedRecord then
-    RecordMissingTranslation(Text, LangCode);
+  // Tier 2: English fallback (pack -> DB) so missing translations stay readable
+  FLock.Enter;
+  try
+    if TryGetPackTranslation(Text, SLangCodeEnUS, PackVal) then
+      Result := PackVal;
+  finally
+    FLock.Leave;
+  end;
+  if Result = '' then
+    Result := ReadFromDB(Text, SLangCodeEnUS);
+
+  if Result <> '' then
+    Exit;
+
+  // Tier 3: Original text/key fallback (never blank or crashing)
+  Result := Text;
+  RecordMissingTranslation(Text, LangCode);
 end;
 
 function TDeepBaseI18n.TranslateFormat(const Text: string; const Args: array of const): string;
@@ -616,29 +1069,33 @@ end;
 function TDeepBaseI18n.GetAvailableLanguages: TLanguageInfoArray;
 begin
   SetLength(Result, 0);
-  if not Assigned(FStorage) then
-    Exit;
-
-  FLock.Enter;
-  try
-    Result := FStorage.ReadLanguages(False);
-  finally
-    FLock.Leave;
+  if Assigned(FStorage) then
+  begin
+    FLock.Enter;
+    try
+      Result := FStorage.ReadLanguages(False);
+    finally
+      FLock.Leave;
+    end;
   end;
+  if Length(Result) = 0 then
+    Result := GetStandard16LanguageInfos;
 end;
 
 function TDeepBaseI18n.GetEnabledLanguages: TLanguageInfoArray;
 begin
   SetLength(Result, 0);
-  if not Assigned(FStorage) then
-    Exit;
-
-  FLock.Enter;
-  try
-    Result := FStorage.ReadLanguages(True);
-  finally
-    FLock.Leave;
+  if Assigned(FStorage) then
+  begin
+    FLock.Enter;
+    try
+      Result := FStorage.ReadLanguages(True);
+    finally
+      FLock.Leave;
+    end;
   end;
+  if Length(Result) = 0 then
+    Result := GetStandard16LanguageInfos;
 end;
 
 function TDeepBaseI18n.GetDefaultLanguage: string;
@@ -661,15 +1118,14 @@ var
   LNode: TCacheNode;
   LExisting: TCacheNode;
 begin
-  if not Assigned(FStorage) then
-    Exit;
-
   FLock.Enter;
   try
-    FStorage.UpsertTranslation(SourceText, LangCode, TranslatedText);
+    SetPackTranslation(LangCode, SourceText, TranslatedText);
+    if Assigned(FStorage) then
+      FStorage.UpsertTranslation(SourceText, LangCode, TranslatedText);
 
-    // Update cache
-    CacheKey := MakeCacheKey(SourceText, LangCode);
+    // Update cache under normalized code so TranslateTo hits immediately
+    CacheKey := MakeCacheKey(SourceText, NormalizeLanguageCode(LangCode));
     if FCache.TryGetValue(CacheKey, LExisting) then
     begin
       LExisting.Value := TranslatedText;

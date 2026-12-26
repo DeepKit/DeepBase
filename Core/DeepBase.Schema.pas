@@ -78,7 +78,7 @@ const
   
   SQL_TIER0_SETTINGS_DATA =
     'INSERT INTO Settings (Key, Value, ValueType, Category, Description, DefaultValue) VALUES ' +
-    '  (''App.Language'', ''en-US'', ''String'', ''General'', ''Application language'', ''en-US'') ON CONFLICT (Key) DO NOTHING;' + #13#10 +
+    '  (''App.Language'', ''auto'', ''String'', ''General'', ''Application language (auto detects Windows UI locale)'', ''auto'') ON CONFLICT (Key) DO NOTHING;' + #13#10 +
     'INSERT INTO Settings (Key, Value, ValueType, Category, Description, DefaultValue) VALUES ' +
     '  (''App.Theme'', ''Windows11'', ''String'', ''UI'', ''Application theme'', ''Windows11'') ON CONFLICT (Key) DO NOTHING;' + #13#10 +
     'INSERT INTO Settings (Key, Value, ValueType, Category, Description, DefaultValue) VALUES ' +
@@ -142,14 +142,38 @@ const
     'CREATE INDEX IF NOT EXISTS idx_languages_enabled ON Languages(IsEnabled);';
   
   SQL_TIER0_LANGUAGES_DATA =
-    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, IsEnabled, IsDefault, SortOrder) VALUES ' +
-    '  (''en-US'', ''English (US)'', ''English'', ''MM/dd/yyyy'', ''h:mm:ss tt'', 1, 1, 0) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
-    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, IsEnabled, IsDefault, SortOrder) VALUES ' +
-    '  (''zh-CN'', ''Chinese (Simplified)'', ''简体中文'', ''yyyy-MM-dd'', ''HH:mm:ss'', 1, 0, 1) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
-    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, IsEnabled, IsDefault, SortOrder) VALUES ' +
-    '  (''zh-TW'', ''Chinese (Traditional)'', ''繁體中文'', ''yyyy/MM/dd'', ''HH:mm:ss'', 1, 0, 2) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
-    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, IsEnabled, IsDefault, SortOrder) VALUES ' +
-    '  (''ja-JP'', ''Japanese'', ''日本語'', ''yyyy/MM/dd'', ''HH:mm:ss'', 1, 0, 3) ON CONFLICT (LangCode) DO NOTHING;';
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''en-US'', ''English (US)'', ''English'', ''MM/dd/yyyy'', ''h:mm:ss tt'', ''LTR'', ''Segoe UI'', 1, 1, 0) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''zh-CN'', ''Chinese (Simplified)'', ''简体中文'', ''yyyy-MM-dd'', ''HH:mm:ss'', ''LTR'', ''Microsoft YaHei UI'', 1, 0, 1) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''zh-TW'', ''Chinese (Traditional)'', ''繁體中文'', ''yyyy/MM/dd'', ''HH:mm:ss'', ''LTR'', ''Microsoft JhengHei UI'', 1, 0, 2) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''ja-JP'', ''Japanese'', ''日本語'', ''yyyy/MM/dd'', ''HH:mm:ss'', ''LTR'', ''Yu Gothic UI'', 1, 0, 3) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''ko-KR'', ''Korean'', ''한국어'', ''yyyy-MM-dd'', ''HH:mm:ss'', ''LTR'', ''Malgun Gothic'', 1, 0, 4) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''de-DE'', ''German'', ''Deutsch'', ''dd.MM.yyyy'', ''HH:mm:ss'', ''LTR'', ''Segoe UI'', 1, 0, 5) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''fr-FR'', ''French'', ''Français'', ''dd/MM/yyyy'', ''HH:mm:ss'', ''LTR'', ''Segoe UI'', 1, 0, 6) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''es-ES'', ''Spanish'', ''Español'', ''dd/MM/yyyy'', ''HH:mm:ss'', ''LTR'', ''Segoe UI'', 1, 0, 7) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''it-IT'', ''Italian'', ''Italiano'', ''dd/MM/yyyy'', ''HH:mm:ss'', ''LTR'', ''Segoe UI'', 1, 0, 8) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''pt-BR'', ''Portuguese (Brazil)'', ''Português (Brasil)'', ''dd/MM/yyyy'', ''HH:mm:ss'', ''LTR'', ''Segoe UI'', 1, 0, 9) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''ru-RU'', ''Russian'', ''Русский'', ''dd.MM.yyyy'', ''HH:mm:ss'', ''LTR'', ''Segoe UI'', 1, 0, 10) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''nl-NL'', ''Dutch'', ''Nederlands'', ''dd-MM-yyyy'', ''HH:mm:ss'', ''LTR'', ''Segoe UI'', 1, 0, 11) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''pl-PL'', ''Polish'', ''Polski'', ''dd.MM.yyyy'', ''HH:mm:ss'', ''LTR'', ''Segoe UI'', 1, 0, 12) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''ar-SA'', ''Arabic'', ''العربية'', ''dd/MM/yyyy'', ''HH:mm:ss'', ''RTL'', ''Segoe UI'', 1, 0, 13) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''th-TH'', ''Thai'', ''ไทย'', ''dd/MM/yyyy'', ''HH:mm:ss'', ''LTR'', ''Leelawadee UI'', 1, 0, 14) ON CONFLICT (LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO Languages (LangCode, LangName, NativeName, DateFormat, TimeFormat, TextDirection, FontFamily, IsEnabled, IsDefault, SortOrder) VALUES ' +
+    '  (''vi-VN'', ''Vietnamese'', ''Tiếng Việt'', ''dd/MM/yyyy'', ''HH:mm:ss'', ''LTR'', ''Segoe UI'', 1, 0, 15) ON CONFLICT (LangCode) DO NOTHING;';
   
   // 5. I18nTexts - Translation texts
   SQL_TIER0_I18N_TEXTS =
@@ -179,7 +203,133 @@ const
     'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''zh-CN'', ''错误'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
     'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''zh-CN'', ''警告'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
     'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''zh-CN'', ''信息'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
-    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''zh-CN'', ''确认'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;';
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''zh-CN'', ''确认'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // zh-TW
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''zh-TW'', ''確定'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''zh-TW'', ''取消'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''zh-TW'', ''儲存'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''zh-TW'', ''關閉'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''zh-TW'', ''錯誤'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''zh-TW'', ''警告'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''zh-TW'', ''資訊'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''zh-TW'', ''確認'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // ja-JP
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''ja-JP'', ''OK'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''ja-JP'', ''キャンセル'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''ja-JP'', ''保存'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''ja-JP'', ''閉じる'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''ja-JP'', ''エラー'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''ja-JP'', ''警告'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''ja-JP'', ''情報'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''ja-JP'', ''確認'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // ko-KR
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''ko-KR'', ''확인'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''ko-KR'', ''취소'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''ko-KR'', ''저장'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''ko-KR'', ''닫기'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''ko-KR'', ''오류'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''ko-KR'', ''경고'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''ko-KR'', ''정보'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''ko-KR'', ''확인'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // de-DE
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''de-DE'', ''OK'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''de-DE'', ''Abbrechen'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''de-DE'', ''Speichern'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''de-DE'', ''Schließen'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''de-DE'', ''Fehler'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''de-DE'', ''Warnung'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''de-DE'', ''Information'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''de-DE'', ''Bestätigen'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // fr-FR
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''fr-FR'', ''OK'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''fr-FR'', ''Annuler'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''fr-FR'', ''Enregistrer'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''fr-FR'', ''Fermer'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''fr-FR'', ''Erreur'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''fr-FR'', ''Avertissement'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''fr-FR'', ''Information'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''fr-FR'', ''Confirmer'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // es-ES
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''es-ES'', ''Aceptar'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''es-ES'', ''Cancelar'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''es-ES'', ''Guardar'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''es-ES'', ''Cerrar'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''es-ES'', ''Error'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''es-ES'', ''Advertencia'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''es-ES'', ''Información'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''es-ES'', ''Confirmar'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // it-IT
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''it-IT'', ''OK'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''it-IT'', ''Annulla'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''it-IT'', ''Salva'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''it-IT'', ''Chiudi'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''it-IT'', ''Errore'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''it-IT'', ''Avviso'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''it-IT'', ''Informazione'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''it-IT'', ''Conferma'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // pt-BR
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''pt-BR'', ''OK'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''pt-BR'', ''Cancelar'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''pt-BR'', ''Salvar'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''pt-BR'', ''Fechar'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''pt-BR'', ''Erro'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''pt-BR'', ''Aviso'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''pt-BR'', ''Informação'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''pt-BR'', ''Confirmar'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // ru-RU
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''ru-RU'', ''ОК'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''ru-RU'', ''Отмена'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''ru-RU'', ''Сохранить'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''ru-RU'', ''Закрыть'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''ru-RU'', ''Ошибка'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''ru-RU'', ''Предупреждение'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''ru-RU'', ''Информация'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''ru-RU'', ''Подтвердить'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // nl-NL
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''nl-NL'', ''OK'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''nl-NL'', ''Annuleren'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''nl-NL'', ''Opslaan'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''nl-NL'', ''Sluiten'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''nl-NL'', ''Fout'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''nl-NL'', ''Waarschuwing'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''nl-NL'', ''Informatie'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''nl-NL'', ''Bevestigen'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // pl-PL
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''pl-PL'', ''OK'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''pl-PL'', ''Anuluj'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''pl-PL'', ''Zapisz'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''pl-PL'', ''Zamknij'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''pl-PL'', ''Błąd'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''pl-PL'', ''Ostrzeżenie'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''pl-PL'', ''Informacja'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''pl-PL'', ''Potwierdź'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // ar-SA
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''ar-SA'', ''موافق'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''ar-SA'', ''إلغاء'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''ar-SA'', ''حفظ'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''ar-SA'', ''إغلاق'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''ar-SA'', ''خطأ'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''ar-SA'', ''تحذير'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''ar-SA'', ''معلومات'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''ar-SA'', ''تأكيد'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // th-TH
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''th-TH'', ''ตกลง'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''th-TH'', ''ยกเลิก'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''th-TH'', ''บันทึก'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''th-TH'', ''ปิด'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''th-TH'', ''ข้อผิดพลาด'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''th-TH'', ''คำเตือน'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''th-TH'', ''ข้อมูล'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''th-TH'', ''ยืนยัน'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    // vi-VN
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''OK'', ''vi-VN'', ''OK'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Cancel'', ''vi-VN'', ''Hủy'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Save'', ''vi-VN'', ''Lưu'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Close'', ''vi-VN'', ''Đóng'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Error'', ''vi-VN'', ''Lỗi'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Warning'', ''vi-VN'', ''Cảnh báo'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Information'', ''vi-VN'', ''Thông tin'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;' + #13#10 +
+    'INSERT INTO I18nTexts (SourceText, LangCode, TranslatedText, IsVerified) VALUES (''Confirm'', ''vi-VN'', ''Xác nhận'', 1) ON CONFLICT (SourceText, LangCode) DO NOTHING;';
 
   // ============================================================================
   // Tier 1: Recommended Tables (7 tables)

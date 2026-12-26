@@ -73,15 +73,42 @@ const
   
   /// <summary>Default language code</summary>
   SDefaultLanguage = 'en-US';
-  
+
+  /// <summary>Auto-detect language from Windows OS UI locale</summary>
+  SLangCodeAuto = 'auto';
+
   /// <summary>Default theme name</summary>
   SDefaultTheme = 'Windows11';
-  
+
   /// <summary>Chinese Simplified language code</summary>
   SLangCodeZhCN = 'zh-CN';
-  
+
+  /// <summary>Chinese Traditional language code</summary>
+  SLangCodeZhTW = 'zh-TW';
+
   /// <summary>English US language code</summary>
   SLangCodeEnUS = 'en-US';
+
+  SLangCodeJaJP = 'ja-JP';
+  SLangCodeKoKR = 'ko-KR';
+  SLangCodeDeDE = 'de-DE';
+  SLangCodeFrFR = 'fr-FR';
+  SLangCodeEsES = 'es-ES';
+  SLangCodeItIT = 'it-IT';
+  SLangCodePtBR = 'pt-BR';
+  SLangCodeRuRU = 'ru-RU';
+  SLangCodeNlNL = 'nl-NL';
+  SLangCodePlPL = 'pl-PL';
+  SLangCodeArSA = 'ar-SA';
+  SLangCodeThTH = 'th-TH';
+  SLangCodeViVN = 'vi-VN';
+
+  DEEPBASE_STANDARD_16_LANGS: array[0..15] of string = (
+    'en-US', 'zh-CN', 'zh-TW', 'ja-JP',
+    'ko-KR', 'de-DE', 'fr-FR', 'es-ES',
+    'it-IT', 'pt-BR', 'ru-RU', 'nl-NL',
+    'pl-PL', 'ar-SA', 'th-TH', 'vi-VN'
+  );
   
   // ========================================
   // MRU Categories

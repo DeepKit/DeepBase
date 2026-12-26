@@ -68,12 +68,27 @@ type
 
     [Test]
     procedure Test_StorageInjection_BasicFlow;
+
+    [Test]
+    procedure Test_NormalizeLanguageCode_All16AndVariants;
+
+    [Test]
+    procedure Test_DetectSystemLanguageCode_EnvOverrideAll16;
+
+    [Test]
+    procedure Test_ThreeTierFallback_CurrentToEnglishToKey;
+
+    [Test]
+    procedure Test_LoadLanguageDirectory_IniPacks16;
+
+    [Test]
+    procedure Test_Schema_SeedsAll16Languages;
   end;
 
 implementation
 
 uses
-  System.Diagnostics;
+  System.Diagnostics, System.IOUtils, Winapi.Windows, DeepBase.Consts;
 
 type
   TInMemoryI18nStorage = class(TInterfacedObject, II18nStorage)
@@ -424,6 +439,158 @@ begin
       'Injected storage should expose available languages');
   finally
     LocalI18n.Free;
+  end;
+end;
+
+procedure TTestDeepBaseI18n.Test_NormalizeLanguageCode_All16AndVariants;
+var
+  Code: string;
+begin
+  for Code in DEEPBASE_STANDARD_16_LANGS do
+    Assert.AreEqual(Code, NormalizeLanguageCode(Code),
+      'Canonical code should round-trip: ' + Code);
+
+  Assert.AreEqual('zh-CN', NormalizeLanguageCode('zh'));
+  Assert.AreEqual('zh-CN', NormalizeLanguageCode('zh-Hans'));
+  Assert.AreEqual('zh-CN', NormalizeLanguageCode('zh_SG'));
+  Assert.AreEqual('zh-TW', NormalizeLanguageCode('zh-Hant'));
+  Assert.AreEqual('zh-TW', NormalizeLanguageCode('zh-HK'));
+  Assert.AreEqual('en-US', NormalizeLanguageCode('en-GB'));
+  Assert.AreEqual('fr-FR', NormalizeLanguageCode('fr-CA'));
+  Assert.AreEqual('es-ES', NormalizeLanguageCode('es-MX'));
+  Assert.AreEqual('pt-BR', NormalizeLanguageCode('pt-PT'));
+  Assert.AreEqual('ar-SA', NormalizeLanguageCode('ar-EG'));
+  Assert.AreEqual('en-US', NormalizeLanguageCode('unknown-XX'));
+  Assert.AreEqual('en-US', NormalizeLanguageCode('auto'));
+  Assert.AreEqual('en-US', NormalizeLanguageCode(''));
+end;
+
+procedure TTestDeepBaseI18n.Test_DetectSystemLanguageCode_EnvOverrideAll16;
+var
+  PrevEnv, Code: string;
+begin
+  PrevEnv := GetEnvironmentVariable('DEEPBASE_LANG');
+  try
+    for Code in DEEPBASE_STANDARD_16_LANGS do
+    begin
+      Winapi.Windows.SetEnvironmentVariable('DEEPBASE_LANG', PChar(Code));
+      Assert.AreEqual(Code, DetectSystemLanguageCode,
+        'DEEPBASE_LANG override failed for ' + Code);
+      if SameText(Code, 'ar-SA') then
+        Assert.IsTrue(IsRightToLeftLanguage(Code), 'ar-SA must be RTL')
+      else
+        Assert.IsFalse(IsRightToLeftLanguage(Code), Code + ' must be LTR');
+    end;
+  finally
+    if PrevEnv = '' then
+      Winapi.Windows.SetEnvironmentVariable('DEEPBASE_LANG', nil)
+    else
+      Winapi.Windows.SetEnvironmentVariable('DEEPBASE_LANG', PChar(PrevEnv));
+  end;
+end;
+
+procedure TTestDeepBaseI18n.Test_ThreeTierFallback_CurrentToEnglishToKey;
+var
+  LocalI18n: TDeepBaseI18n;
+begin
+  LocalI18n := TDeepBaseI18n.Create(II18nStorage(nil));
+  try
+    LocalI18n.AddTranslation('app.btn_save', 'en-US', 'Save');
+    LocalI18n.AddTranslation('app.btn_save', 'ja-JP', '保存');
+
+    LocalI18n.CurrentLanguage := 'ja-JP';
+    Assert.AreEqual('保存', LocalI18n.Translate('app.btn_save'), 'Tier-1 hit');
+
+    LocalI18n.CurrentLanguage := 'th-TH';
+    Assert.AreEqual('Save', LocalI18n.Translate('app.btn_save'), 'Tier-2 en-US fallback');
+    Assert.AreEqual('app.untranslated_key', LocalI18n.Translate('app.untranslated_key'),
+      'Tier-3 raw key fallback');
+
+    LocalI18n.CurrentLanguage := 'en-US';
+    Assert.AreEqual('Save', LocalI18n.Translate('app.btn_save'), 'en-US pack key');
+  finally
+    LocalI18n.Free;
+  end;
+end;
+
+procedure TTestDeepBaseI18n.Test_LoadLanguageDirectory_IniPacks16;
+var
+  TempDir: string;
+  LocalI18n: TDeepBaseI18n;
+  Loaded: Integer;
+  Langs: TLanguageInfoArray;
+begin
+  TempDir := TPath.Combine(TPath.GetTempPath, 'db_i18n_test_' + TGUID.NewGuid.ToString);
+  ForceDirectories(TempDir);
+  try
+    TFile.WriteAllText(TPath.Combine(TempDir, 'en-US.ini'),
+      '[Meta]' + sLineBreak + 'LanguageCode=en-US' + sLineBreak +
+      '[Strings]' + sLineBreak + 'msg.hello=Hello\nWorld' + sLineBreak, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(TempDir, 'zh-CN.ini'),
+      '[Meta]' + sLineBreak + 'LanguageCode=zh-CN' + sLineBreak +
+      '[Strings]' + sLineBreak + 'msg.hello=你好\n世界' + sLineBreak, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(TempDir, 'ar-SA.ini'),
+      '[Meta]' + sLineBreak + 'LanguageCode=ar-SA' + sLineBreak +
+      '[Strings]' + sLineBreak + 'msg.hello=مرحبا' + sLineBreak, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(TempDir, 'de-DE.ini'),
+      '[Meta]' + sLineBreak + 'LanguageCode=de-DE' + sLineBreak +
+      '[Strings]' + sLineBreak + 'msg.hello=Hallo' + sLineBreak, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(TempDir, 'ui.ini'),
+      '[UI]' + sLineBreak + 'ignored=1' + sLineBreak, TEncoding.UTF8);
+
+    LocalI18n := TDeepBaseI18n.Create(II18nStorage(nil));
+    try
+      Loaded := LocalI18n.LoadLanguageDirectory(TempDir);
+      Assert.AreEqual(4, Loaded, 'Should load 4 recognized ini files (ignoring ui.ini)');
+
+      LocalI18n.CurrentLanguage := 'zh-CN';
+      Assert.AreEqual('你好' + sLineBreak + '世界', LocalI18n.Translate('msg.hello'));
+      LocalI18n.CurrentLanguage := 'ar-SA';
+      Assert.AreEqual('مرحبا', LocalI18n.Translate('msg.hello'));
+      LocalI18n.CurrentLanguage := 'de-DE';
+      Assert.AreEqual('Hallo', LocalI18n.Translate('msg.hello'));
+      LocalI18n.CurrentLanguage := 'en-US';
+      Assert.AreEqual('Hello' + sLineBreak + 'World', LocalI18n.Translate('msg.hello'));
+
+      Langs := LocalI18n.GetAvailableLanguages;
+      Assert.AreEqual<Integer>(16, Integer(Length(Langs)), '0-DB fallback should expose all 16 canonical languages');
+    finally
+      LocalI18n.Free;
+    end;
+  finally
+    if TDirectory.Exists(TempDir) then
+      TDirectory.Delete(TempDir, True);
+  end;
+end;
+
+procedure TTestDeepBaseI18n.Test_Schema_SeedsAll16Languages;
+var
+  LocalMgr: TDeepBaseManager;
+  Langs: TLanguageInfoArray;
+  Code: string;
+  Found: Boolean;
+  I: Integer;
+begin
+  LocalMgr := TDeepBaseManager.Create(nil);
+  try
+    Assert.IsTrue(LocalMgr.InitializeWithDB(':memory:'),
+      'In-memory DeepBaseManager init failed: ' + LocalMgr.LastError);
+    Langs := LocalMgr.I18n.GetAvailableLanguages;
+    Assert.IsTrue(Length(Langs) >= 16,
+      Format('Expected >= 16 seeded languages, got %d', [Length(Langs)]));
+    for Code in DEEPBASE_STANDARD_16_LANGS do
+    begin
+      Found := False;
+      for I := 0 to High(Langs) do
+        if SameText(Langs[I].LangCode, Code) then
+        begin
+          Found := True;
+          Break;
+        end;
+      Assert.IsTrue(Found, 'Missing seeded language in Schema: ' + Code);
+    end;
+  finally
+    LocalMgr.Free;
   end;
 end;
 
