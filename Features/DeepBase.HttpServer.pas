@@ -336,6 +336,9 @@ type
     FLock: TCriticalSection;
     FMaxRequestBodySize: Int64;
     
+    procedure DoParseAuthentication(AContext: TIdContext;
+      const AAuthType, AAuthData: string; var VUsername, VPassword: string;
+      var VHandled: Boolean);
     procedure DoCommandGet(AContext: TIdContext;
       ARequestInfo: TIdHTTPRequestInfo; AResponseInfo: TIdHTTPResponseInfo);
     procedure ProcessRequest(AContext: TIdContext;
@@ -1126,6 +1129,7 @@ begin
   FMaxRequestBodySize := 10 * 1024 * 1024; // 10 MB default
 
   FIdServer := TIdHTTPServer.Create(nil);
+  FIdServer.OnParseAuthentication := DoParseAuthentication;
   FIdServer.OnCommandGet := DoCommandGet;
   FIdServer.OnCommandOther := DoCommandGet;
 end;
@@ -1218,6 +1222,16 @@ function THttpServer.OnError(Handler: TErrorHandler): THttpServer;
 begin
   FErrorHandler := Handler;
   Result := Self;
+end;
+
+procedure THttpServer.DoParseAuthentication(AContext: TIdContext;
+  const AAuthType, AAuthData: string; var VUsername, VPassword: string;
+  var VHandled: Boolean);
+begin
+  // Delegate non-Basic schemes (e.g. Bearer) to THttpServer middleware instead of
+  // letting Indy abort the request with 401 "Unsupported authorization scheme."
+  if not SameText(AAuthType, 'Basic') then
+    VHandled := True;
 end;
 
 procedure THttpServer.DoCommandGet(AContext: TIdContext;
