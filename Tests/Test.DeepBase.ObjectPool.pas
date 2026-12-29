@@ -203,6 +203,12 @@ type
     procedure Test_ConcurrentAccess_ThreadSafe;
     [Test]
     procedure Test_OnObjectDestroyed_ReentrantGetStats_NoDeadlock;
+    [Test]
+    procedure Test_ValidationOnRelease_ReentrantPoolCalls_NoDeadlock;
+    [Test]
+    procedure Test_ValidationOnAcquire_ReentrantPoolCalls_NoDeadlock;
+    [Test]
+    procedure Test_OnObjectDestroyed_ExceptionInBatch_DestroysAllRemainingObjects;
   end;
   
   /// <summary>
@@ -1302,6 +1308,191 @@ begin
     Assert.AreEqual(3, LDestroyedCount);
     Assert.IsTrue(LStatsSeen >= 3);
   finally
+    LPool.Free;
+  end;
+end;
+
+procedure TTestAdvancedObjectPool.Test_ValidationOnRelease_ReentrantPoolCalls_NoDeadlock;
+var
+  LFactory: IObjectFactory<TPoolTestItem>;
+  LPool: TObjectPool<TPoolTestItem>;
+  LConfig: TPoolConfig;
+  LItem1, LItem2: TPoolTestItem;
+  LReentered, LInvalidateNext: Boolean;
+  LValidateCalls, LFactoryValidateCalls: Integer;
+  LStatsSeen, LCreatedBeforeInvalid: Integer;
+begin
+  LReentered := False;
+  LInvalidateNext := False;
+  LValidateCalls := 0;
+  LFactoryValidateCalls := 0;
+  LStatsSeen := 0;
+  LPool := nil;
+  LFactory := TCallbackObjectFactory<TPoolTestItem>.Create(
+    function: TPoolTestItem
+    begin
+      Result := TPoolTestItem.Create;
+    end,
+    procedure(AObj: TPoolTestItem)
+    begin
+      AObj.Free;
+    end,
+    function(AObj: TPoolTestItem): Boolean
+    var
+      LS: TPoolStats;
+    begin
+      Inc(LFactoryValidateCalls);
+      if Assigned(LPool) then
+      begin
+        LS := LPool.GetStats;
+        Inc(LStatsSeen, LS.TotalCreated);
+      end;
+      Result := Assigned(AObj);
+    end);
+  LConfig := TPoolConfig.Default;
+  LConfig.MinSize := 1;
+  LConfig.MaxSize := 4;
+  LConfig.ValidationOnAcquire := False;
+  LConfig.ValidationOnRelease := True;
+  LConfig.CleanupIntervalSec := 0;
+  LPool := TObjectPool<TPoolTestItem>.Create(LFactory, LConfig);
+  try
+    LPool.OnValidation :=
+      procedure(Sender: TObject; AObject: TPoolTestItem; var AValid: Boolean)
+      var
+        LS: TPoolStats;
+        LInner: TPoolTestItem;
+      begin
+        Inc(LValidateCalls);
+        LS := LPool.GetStats;
+        Inc(LStatsSeen, LS.TotalCreated);
+        if not LReentered then
+        begin
+          LReentered := True;
+          LInner := LPool.Acquire;
+          LPool.Release(LInner);
+        end
+        else if LInvalidateNext then
+          AValid := False;
+      end;
+
+    LItem1 := LPool.Acquire;
+    LPool.Release(LItem1);
+    Assert.IsTrue(LReentered);
+    Assert.IsTrue(LFactoryValidateCalls >= 2);
+    Assert.IsTrue(LValidateCalls >= 2);
+    Assert.IsTrue(LStatsSeen >= 2);
+
+    LPool.Shrink;
+    LItem2 := LPool.Acquire;
+    LCreatedBeforeInvalid := LPool.GetStats.TotalCreated;
+    LInvalidateNext := True;
+    LPool.Release(LItem2);
+
+    Assert.AreEqual(Int64(1), LPool.GetStats.TotalValidationFails);
+    Assert.IsTrue(LPool.CurrentSize >= 1);
+    Assert.IsTrue(LPool.GetStats.TotalCreated > LCreatedBeforeInvalid);
+  finally
+    LPool.OnValidation := nil;
+    LPool.Free;
+  end;
+end;
+
+procedure TTestAdvancedObjectPool.Test_ValidationOnAcquire_ReentrantPoolCalls_NoDeadlock;
+var
+  LFactory: IObjectFactory<TPoolTestItem>;
+  LPool: TObjectPool<TPoolTestItem>;
+  LConfig: TPoolConfig;
+  LItem: TPoolTestItem;
+  LCalls, LStatsSeen: Integer;
+begin
+  LCalls := 0;
+  LStatsSeen := 0;
+  LFactory := TDefaultObjectFactory<TPoolTestItem>.Create;
+  LConfig := TPoolConfig.Default;
+  LConfig.MinSize := 0;
+  LConfig.MaxSize := 4;
+  LConfig.ValidationOnAcquire := True;
+  LConfig.ValidationOnRelease := False;
+  LConfig.CleanupIntervalSec := 0;
+  LPool := TObjectPool<TPoolTestItem>.Create(LFactory, LConfig);
+  try
+    LPool.Warm(2);
+    LPool.OnValidation :=
+      procedure(Sender: TObject; AObject: TPoolTestItem; var AValid: Boolean)
+      var
+        LS: TPoolStats;
+      begin
+        Inc(LCalls);
+        LS := LPool.GetStats;
+        Inc(LStatsSeen, LS.TotalCreated);
+        if LCalls = 1 then
+          AValid := False;
+      end;
+
+    LItem := LPool.Acquire;
+    try
+      Assert.IsNotNull(LItem);
+      Assert.AreEqual(2, LCalls);
+      Assert.IsTrue(LStatsSeen >= 2);
+      Assert.AreEqual(Int64(1), LPool.GetStats.TotalValidationFails);
+    finally
+      LPool.Release(LItem);
+    end;
+  finally
+    LPool.OnValidation := nil;
+    LPool.Free;
+  end;
+end;
+
+procedure TTestAdvancedObjectPool.Test_OnObjectDestroyed_ExceptionInBatch_DestroysAllRemainingObjects;
+var
+  LFactory: IObjectFactory<TPoolTestItem>;
+  LPool: TObjectPool<TPoolTestItem>;
+  LConfig: TPoolConfig;
+  LFactoryDestroyCount, LCallbackCount: Integer;
+  LCaught: Boolean;
+begin
+  LFactoryDestroyCount := 0;
+  LCallbackCount := 0;
+  LCaught := False;
+  LFactory := TCallbackObjectFactory<TPoolTestItem>.Create(
+    function: TPoolTestItem
+    begin
+      Result := TPoolTestItem.Create;
+    end,
+    procedure(AObj: TPoolTestItem)
+    begin
+      Inc(LFactoryDestroyCount);
+      AObj.Free;
+    end);
+  LConfig := TPoolConfig.Default;
+  LConfig.MinSize := 0;
+  LConfig.MaxSize := 4;
+  LConfig.CleanupIntervalSec := 0;
+  LPool := TObjectPool<TPoolTestItem>.Create(LFactory, LConfig);
+  try
+    LPool.Warm(3);
+    LPool.OnObjectDestroyed :=
+      procedure(Sender: TObject; AObject: TPoolTestItem)
+      begin
+        Inc(LCallbackCount);
+        if LCallbackCount = 1 then
+          raise EInvalidOp.Create('destroy boom');
+      end;
+
+    try
+      LPool.Clear;
+    except
+      on E: EInvalidOp do
+        LCaught := True;
+    end;
+
+    Assert.IsTrue(LCaught);
+    Assert.AreEqual(3, LFactoryDestroyCount);
+    Assert.AreEqual(0, LPool.CurrentSize);
+  finally
+    LPool.OnObjectDestroyed := nil;
     LPool.Free;
   end;
 end;

@@ -137,6 +137,10 @@ type
     procedure Test_DFSPath;
     [Test]
     procedure Test_Traversal_Visitor;
+    [Test]
+    procedure Test_Algorithms_DirectBFS_AndEarlyStop;
+    [Test]
+    procedure Test_Algorithms_DirectDFS_AndEarlyStop;
   end;
 
   /// <summary>
@@ -357,6 +361,9 @@ type
   end;
 
 implementation
+
+uses
+  DeepBase.Graph.Algorithms;
 
 // ============================================================================
 // TEdgeTests
@@ -720,6 +727,94 @@ begin
         C := False; // Stop early
     end);
   Assert.AreEqual(2, Count);
+end;
+
+procedure TGraphTraversalTests.Test_Algorithms_DirectBFS_AndEarlyStop;
+var
+  LAdj: TObjectDictionary<Integer, TList<Integer>>;
+  LList1, LList2, LList3, LList4: TList<Integer>;
+  LVisited: TList<Integer>;
+begin
+  LAdj := TObjectDictionary<Integer, TList<Integer>>.Create([doOwnsValues]);
+  LVisited := TList<Integer>.Create;
+  try
+    LList1 := TList<Integer>.Create; LList1.AddRange([2, 3]);
+    LList2 := TList<Integer>.Create; LList2.Add(4);
+    LList3 := TList<Integer>.Create; LList3.Add(4);
+    LList4 := TList<Integer>.Create;
+    LAdj.Add(1, LList1);
+    LAdj.Add(2, LList2);
+    LAdj.Add(3, LList3);
+    LAdj.Add(4, LList4);
+
+    TGraphAlgorithms.BFS<Integer>(LAdj, nil, 1,
+      TProc<Integer, Boolean>(
+        procedure(ANode: Integer; AContinue: Boolean)
+        begin
+          LVisited.Add(ANode);
+        end));
+    Assert.AreEqual(4, Integer(LVisited.Count));
+    Assert.AreEqual(1, LVisited[0]);
+    Assert.AreEqual(4, LVisited[3]);
+
+    LVisited.Clear;
+    TGraphAlgorithms.BFS<Integer>(LAdj, nil, 1,
+      TGraphAlgVisitor<Integer>(
+        procedure(const ANode: Integer; var AContinue: Boolean)
+        begin
+          LVisited.Add(ANode);
+          if LVisited.Count = 2 then
+            AContinue := False;
+        end));
+    Assert.AreEqual(2, Integer(LVisited.Count));
+  finally
+    LVisited.Free;
+    LAdj.Free;
+  end;
+end;
+
+procedure TGraphTraversalTests.Test_Algorithms_DirectDFS_AndEarlyStop;
+var
+  LAdj: TObjectDictionary<Integer, TList<Integer>>;
+  LList1, LList2, LList3, LList4: TList<Integer>;
+  LVisited: TList<Integer>;
+begin
+  LAdj := TObjectDictionary<Integer, TList<Integer>>.Create([doOwnsValues]);
+  LVisited := TList<Integer>.Create;
+  try
+    LList1 := TList<Integer>.Create; LList1.AddRange([2, 3]);
+    LList2 := TList<Integer>.Create; LList2.Add(4);
+    LList3 := TList<Integer>.Create; LList3.Add(4);
+    LList4 := TList<Integer>.Create;
+    LAdj.Add(1, LList1);
+    LAdj.Add(2, LList2);
+    LAdj.Add(3, LList3);
+    LAdj.Add(4, LList4);
+
+    TGraphAlgorithms.DFS<Integer>(LAdj, nil, 1,
+      TProc<Integer, Boolean>(
+        procedure(ANode: Integer; AContinue: Boolean)
+        begin
+          LVisited.Add(ANode);
+        end));
+    Assert.AreEqual(4, Integer(LVisited.Count));
+    Assert.AreEqual(1, LVisited[0]);
+    Assert.IsTrue(LVisited.Contains(4));
+
+    LVisited.Clear;
+    TGraphAlgorithms.DFS<Integer>(LAdj, nil, 1,
+      TGraphAlgVisitor<Integer>(
+        procedure(const ANode: Integer; var AContinue: Boolean)
+        begin
+          LVisited.Add(ANode);
+          if LVisited.Count = 2 then
+            AContinue := False;
+        end));
+    Assert.AreEqual(2, Integer(LVisited.Count));
+  finally
+    LVisited.Free;
+    LAdj.Free;
+  end;
 end;
 
 // ============================================================================

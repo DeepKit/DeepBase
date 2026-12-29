@@ -21,6 +21,8 @@ type
   EGraphAlgException = class(Exception);
   EGraphAlgNegativeWeight = class(EGraphAlgException);
 
+  TGraphAlgVisitor<T> = reference to procedure(const ANode: T; var AContinue: Boolean);
+
   TGraphAlgHeap<T> = class
   private type
     TItem = record
@@ -51,13 +53,19 @@ type
   public
     class procedure BFS<T>(AAdjacency: TDictionary<T, TList<T>>;
       AComparer: IEqualityComparer<T>; const AStart: T;
-      AVisitor: TProc<T, Boolean>); static;
+      AVisitor: TGraphAlgVisitor<T>); overload; static;
+    class procedure BFS<T>(AAdjacency: TDictionary<T, TList<T>>;
+      AComparer: IEqualityComparer<T>; const AStart: T;
+      AVisitor: TProc<T, Boolean>); overload; static;
     class function BFSPath<T>(AAdjacency: TDictionary<T, TList<T>>;
       AComparer: IEqualityComparer<T>; const AStart, AEnd: T;
       out ANodes: TArray<T>; out ATotalWeight: Double): Boolean; static;
     class procedure DFS<T>(AAdjacency: TDictionary<T, TList<T>>;
       AComparer: IEqualityComparer<T>; const AStart: T;
-      AVisitor: TProc<T, Boolean>); static;
+      AVisitor: TGraphAlgVisitor<T>); overload; static;
+    class procedure DFS<T>(AAdjacency: TDictionary<T, TList<T>>;
+      AComparer: IEqualityComparer<T>; const AStart: T;
+      AVisitor: TProc<T, Boolean>); overload; static;
     class function DFSPath<T>(AAdjacency: TDictionary<T, TList<T>>;
       AComparer: IEqualityComparer<T>; const AStart, AEnd: T;
       out ANodes: TArray<T>; out ATotalWeight: Double): Boolean; static;
@@ -235,9 +243,60 @@ end;
 
 class procedure TGraphAlgorithms.BFS<T>(AAdjacency: TDictionary<T, TList<T>>;
   AComparer: IEqualityComparer<T>; const AStart: T;
+  AVisitor: TGraphAlgVisitor<T>);
+var
+  LQueue: TQueue<T>;
+  LVisited: TDictionary<T, Boolean>;
+  LComparer: IEqualityComparer<T>;
+  LCurrent, LNeighbor: T;
+  LNeighbors: TList<T>;
+  LContinue: Boolean;
+begin
+  if (AAdjacency = nil) or (not AAdjacency.ContainsKey(AStart)) then
+    Exit;
+  LComparer := AComparer;
+  if LComparer = nil then
+    LComparer := TEqualityComparer<T>.Default;
+
+  LQueue := TQueue<T>.Create;
+  LVisited := TDictionary<T, Boolean>.Create(LComparer);
+  try
+    LQueue.Enqueue(AStart);
+    LVisited.Add(AStart, True);
+    while LQueue.Count > 0 do
+    begin
+      LCurrent := LQueue.Dequeue;
+      LContinue := True;
+      if Assigned(AVisitor) then
+        AVisitor(LCurrent, LContinue);
+      if not LContinue then
+        Break;
+      LNeighbors := NeighborsOf<T>(AAdjacency, LCurrent);
+      if Assigned(LNeighbors) then
+        for LNeighbor in LNeighbors do
+          if not LVisited.ContainsKey(LNeighbor) then
+          begin
+            LVisited.Add(LNeighbor, True);
+            LQueue.Enqueue(LNeighbor);
+          end;
+    end;
+  finally
+    LVisited.Free;
+    LQueue.Free;
+  end;
+end;
+
+class procedure TGraphAlgorithms.BFS<T>(AAdjacency: TDictionary<T, TList<T>>;
+  AComparer: IEqualityComparer<T>; const AStart: T;
   AVisitor: TProc<T, Boolean>);
 begin
-  // Note: kept for callers passing TProc; TGraph<T>.BFS invokes mutable var visitor directly.
+  BFS<T>(AAdjacency, AComparer, AStart,
+    TGraphAlgVisitor<T>(
+      procedure(const ANode: T; var AContinue: Boolean)
+      begin
+        if Assigned(AVisitor) then
+          AVisitor(ANode, AContinue);
+      end));
 end;
 
 class function TGraphAlgorithms.BFSPath<T>(AAdjacency: TDictionary<T, TList<T>>;
@@ -303,9 +362,59 @@ end;
 
 class procedure TGraphAlgorithms.DFS<T>(AAdjacency: TDictionary<T, TList<T>>;
   AComparer: IEqualityComparer<T>; const AStart: T;
+  AVisitor: TGraphAlgVisitor<T>);
+var
+  LStack: TStack<T>;
+  LVisited: TDictionary<T, Boolean>;
+  LComparer: IEqualityComparer<T>;
+  LCurrent, LNeighbor: T;
+  LNeighbors: TList<T>;
+  LContinue: Boolean;
+begin
+  if (AAdjacency = nil) or (not AAdjacency.ContainsKey(AStart)) then
+    Exit;
+  LComparer := AComparer;
+  if LComparer = nil then
+    LComparer := TEqualityComparer<T>.Default;
+
+  LStack := TStack<T>.Create;
+  LVisited := TDictionary<T, Boolean>.Create(LComparer);
+  try
+    LStack.Push(AStart);
+    while LStack.Count > 0 do
+    begin
+      LCurrent := LStack.Pop;
+      if LVisited.ContainsKey(LCurrent) then
+        Continue;
+      LVisited.Add(LCurrent, True);
+      LContinue := True;
+      if Assigned(AVisitor) then
+        AVisitor(LCurrent, LContinue);
+      if not LContinue then
+        Break;
+      LNeighbors := NeighborsOf<T>(AAdjacency, LCurrent);
+      if Assigned(LNeighbors) then
+        for LNeighbor in LNeighbors do
+          if not LVisited.ContainsKey(LNeighbor) then
+            LStack.Push(LNeighbor);
+    end;
+  finally
+    LVisited.Free;
+    LStack.Free;
+  end;
+end;
+
+class procedure TGraphAlgorithms.DFS<T>(AAdjacency: TDictionary<T, TList<T>>;
+  AComparer: IEqualityComparer<T>; const AStart: T;
   AVisitor: TProc<T, Boolean>);
 begin
-  // Note: kept for symmetry; TGraph<T>.DFS invokes mutable var visitor directly.
+  DFS<T>(AAdjacency, AComparer, AStart,
+    TGraphAlgVisitor<T>(
+      procedure(const ANode: T; var AContinue: Boolean)
+      begin
+        if Assigned(AVisitor) then
+          AVisitor(ANode, AContinue);
+      end));
 end;
 
 class function TGraphAlgorithms.DFSPath<T>(AAdjacency: TDictionary<T, TList<T>>;

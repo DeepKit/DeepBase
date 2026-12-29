@@ -652,49 +652,15 @@ begin
 end;
 
 procedure TGraph<T>.BFS(const AStart: T; AVisitor: TGraphVisitor<T>);
-var
-  LQueue: TQueue<T>;
-  LVisited: TDictionary<T, Boolean>;
-  LCurrent: T;
-  LNeighbors: TNodeList;
-  LNeighbor: T;
-  LContinue: Boolean;
 begin
   if not HasNode(AStart) then
     Exit;
-    
-  LQueue := TQueue<T>.Create;
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  try
-    LQueue.Enqueue(AStart);
-    LVisited.Add(AStart, True);
-    
-    while LQueue.Count > 0 do
-    begin
-      LCurrent := LQueue.Dequeue;
-      
-      LContinue := True;
-      AVisitor(LCurrent, LContinue);
-      if not LContinue then
-        Break;
-        
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
+  TGraphAlgorithms.BFS<T>(FAdjacency, FComparer, AStart,
+    TGraphAlgVisitor<T>(
+      procedure(const ANode: T; var AContinue: Boolean)
       begin
-        for LNeighbor in LNeighbors do
-        begin
-          if not LVisited.ContainsKey(LNeighbor) then
-          begin
-            LVisited.Add(LNeighbor, True);
-            LQueue.Enqueue(LNeighbor);
-          end;
-        end;
-      end;
-    end;
-  finally
-    LVisited.Free;
-    LQueue.Free;
-  end;
+        AVisitor(ANode, AContinue);
+      end));
 end;
 
 function TGraph<T>.BFSPath(const AStart, AEnd: T): TPath<T>;
@@ -709,50 +675,15 @@ begin
 end;
 
 procedure TGraph<T>.DFS(const AStart: T; AVisitor: TGraphVisitor<T>);
-var
-  LStack: TStack<T>;
-  LVisited: TDictionary<T, Boolean>;
-  LCurrent: T;
-  LNeighbors: TNodeList;
-  LNeighbor: T;
-  LContinue: Boolean;
 begin
   if not HasNode(AStart) then
     Exit;
-    
-  LStack := TStack<T>.Create;
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  try
-    LStack.Push(AStart);
-    
-    while LStack.Count > 0 do
-    begin
-      LCurrent := LStack.Pop;
-      
-      if LVisited.ContainsKey(LCurrent) then
-        Continue;
-        
-      LVisited.Add(LCurrent, True);
-      
-      LContinue := True;
-      AVisitor(LCurrent, LContinue);
-      if not LContinue then
-        Break;
-        
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
+  TGraphAlgorithms.DFS<T>(FAdjacency, FComparer, AStart,
+    TGraphAlgVisitor<T>(
+      procedure(const ANode: T; var AContinue: Boolean)
       begin
-        for LNeighbor in LNeighbors do
-        begin
-          if not LVisited.ContainsKey(LNeighbor) then
-            LStack.Push(LNeighbor);
-        end;
-      end;
-    end;
-  finally
-    LVisited.Free;
-    LStack.Free;
-  end;
+        AVisitor(ANode, AContinue);
+      end));
 end;
 
 function TGraph<T>.DFSPath(const AStart, AEnd: T): TPath<T>;
