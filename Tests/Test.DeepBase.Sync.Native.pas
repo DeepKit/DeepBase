@@ -1,4 +1,4 @@
-unit Test.DeepBase.Sync.Native;
+﻿unit Test.DeepBase.Sync.Native;
 
 interface
 
@@ -13,6 +13,7 @@ uses
   Winapi.Winsock2,
   DeepBase.Crypto.AES,
   DeepBase.Crypto.Random,
+  DeepBase.FS.IndexContract,
   DeepBase.Sync.Types,
   DeepBase.Sync.StateStore,
   DeepBase.Sync.Engine,
@@ -58,6 +59,8 @@ type
     procedure Test_ResumableCheckpoint_SkipsUploadedChunksAfterFailure;
     [Test]
     procedure Test_TwoWayControlled_ConcurrentEdit_CreatesConflictCopy;
+    [Test]
+    procedure Test_SameSizeSameMtimeSameFileId_InPlaceMutation_DetectedAndSynced;
     [Test]
     procedure Test_Security_PrivateHostAllowlist_RejectsPublicWan;
     [Test]
@@ -280,8 +283,8 @@ var
   LTransport: IDbSyncTransport;
   LEngine: TDbSyncEngine;
   LStats: TDbSyncStats;
-  LFileA, LFileB: string;
-  LConflictFiles: TArray<string>;
+  LFileA, LFileB, LConflictName, LConflictB: string;
+  LConflictFilesA, LConflictFilesB: TArray<string>;
 begin
   LFileA := TPath.Combine(FDirA, 'notes.txt');
   TFile.WriteAllText(LFileA, 'baseline-v1', TEncoding.UTF8);
@@ -289,22 +292,135 @@ begin
   LTransport := TDbSyncFolderTransport.Create(FDirB);
   LEngine := TDbSyncEngine.Create(65536);
   try
-    // Initial sync establishes baseline on both sides
+    // Round 1: initial sync establishes baseline on both sides
     LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
     LFileB := TPath.Combine(FDirB, 'notes.txt');
     Assert.IsTrue(TFile.Exists(LFileB));
 
-    // Concurrent divergent edits on A and B
+    // Round 2: concurrent divergent edits on A and B -> both versions preserved and converged
     TFile.WriteAllText(LFileA, 'local-edit-A-content', TEncoding.UTF8);
     TFile.WriteAllText(LFileB, 'remote-edit-B-content', TEncoding.UTF8);
 
     LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
     Assert.AreEqual(1, LStats.ConflictsCreated, 'Divergent edits must create 1 conflict copy');
     Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileA, TEncoding.UTF8));
+    Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileB, TEncoding.UTF8),
+      'Remote canonical file must converge to local A after conflict copy is saved');
 
-    LConflictFiles := TDirectory.GetFiles(FDirA, 'notes.conflict-*.txt');
-    Assert.AreEqual(1, Integer(Length(LConflictFiles)), 'Conflict copy file must exist in peerA');
-    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFiles[0], TEncoding.UTF8));
+    LConflictFilesA := TDirectory.GetFiles(FDirA, 'notes.conflict-*.txt');
+    Assert.AreEqual(1, Integer(Length(LConflictFilesA)), 'Conflict copy file must exist in peerA');
+    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
+    LConflictName := TPath.GetFileName(LConflictFilesA[0]);
+    LConflictB := TPath.Combine(FDirB, LConflictName);
+    Assert.IsTrue(TFile.Exists(LConflictB), 'Conflict copy file must also persist in peerB');
+    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictB, TEncoding.UTF8));
+
+    // Round 3: immediate no-op sync must preserve both A and conflict copy B with zero churn
+    LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
+    Assert.AreEqual(0, LStats.ConflictsCreated, 'Round 3 must not create new conflicts');
+    Assert.AreEqual(0, LStats.FilesUploaded, 'Round 3 must upload 0 files');
+    Assert.AreEqual(0, LStats.FilesDownloaded, 'Round 3 must download 0 files');
+    Assert.AreEqual(0, LStats.FilesDeleted, 'Round 3 must delete 0 files');
+    Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileA, TEncoding.UTF8),
+      'Local A must survive Round 3 intact');
+    Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileB, TEncoding.UTF8),
+      'Remote A must survive Round 3 intact');
+    Assert.IsTrue(TFile.Exists(LConflictFilesA[0]), 'Local conflict copy B must survive Round 3');
+    Assert.IsTrue(TFile.Exists(LConflictB), 'Remote conflict copy B must survive Round 3');
+    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
+    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictB, TEncoding.UTF8));
+
+    // Round 4: subsequent unilateral remote edit propagates without deleting conflict copy
+    TFile.WriteAllText(LFileB, 'remote-followup-C', TEncoding.UTF8);
+    LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
+    Assert.AreEqual(0, LStats.ConflictsCreated, 'Round 4 must not create conflict');
+    Assert.AreEqual(1, LStats.FilesDownloaded, 'Round 4 must download remote follow-up C');
+    Assert.AreEqual(0, LStats.FilesDeleted, 'Round 4 must not delete conflict copy');
+    Assert.AreEqual('remote-followup-C', TFile.ReadAllText(LFileA, TEncoding.UTF8));
+    LConflictFilesB := TDirectory.GetFiles(FDirB, 'notes.conflict-*.txt');
+    Assert.AreEqual(1, Integer(Length(LConflictFilesB)));
+    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
+    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesB[0], TEncoding.UTF8));
+  finally
+    LEngine.Free;
+  end;
+end;
+
+procedure TTestDeepBaseSyncNative.Test_SameSizeSameMtimeSameFileId_InPlaceMutation_DetectedAndSynced;
+var
+  LTransport: IDbSyncTransport;
+  LEngine: TDbSyncEngine;
+  LStore: TDbSyncStateStore;
+  LStats: TDbSyncStats;
+  LFileA, LFileB, LExpectedSha: string;
+  LOrigId, LAfterId: TDbFileId128;
+  LOrigMtime, LAfterMtime: Int64;
+  LOrigSize, LAfterSize: Int64;
+  LBytes: TBytes;
+  LStream: TFileStream;
+  LScanned: TArray<TDbSyncFileEntry>;
+begin
+  LFileA := TPath.Combine(FDirA, 'inplace.dat');
+  LFileB := TPath.Combine(FDirB, 'inplace.dat');
+  LBytes := TEncoding.ASCII.GetBytes('AAAA-1111-BBBB-2222');
+  TFile.WriteAllBytes(LFileA, LBytes);
+
+  LTransport := TDbSyncFolderTransport.Create(FDirB);
+  LEngine := TDbSyncEngine.Create(65536);
+  try
+    Assert.IsTrue(LEngine.VerifyContentHashes, 'Engine must default to strong content hashing');
+    LEngine.SyncOnce(FDirA, LTransport, smOneWayMirror, scpKeepBothConflictCopy, LStats);
+    Assert.AreEqual(1, LStats.FilesUploaded);
+    Assert.AreEqual('AAAA-1111-BBBB-2222', TEncoding.ASCII.GetString(TFile.ReadAllBytes(LFileB)));
+
+    LOrigSize := TFile.GetSize(LFileA);
+    LOrigMtime := GetFileMtimeUtcMs(LFileA);
+    Assert.IsTrue(TryQueryWin32FileId128(LFileA, LOrigId));
+
+    // Overwrite in-place with identical length and restore exact original mtime (same FileId128)
+    LBytes := TEncoding.ASCII.GetBytes('ZZZZ-9999-YYYY-8888');
+    LStream := TFileStream.Create(LFileA, fmOpenReadWrite or fmShareDenyNone);
+    try
+      LStream.Position := 0;
+      LStream.WriteBuffer(LBytes[0], Length(LBytes));
+    finally
+      LStream.Free;
+    end;
+    SetFileMtimeUtcMs(LFileA, LOrigMtime);
+
+    LAfterSize := TFile.GetSize(LFileA);
+    LAfterMtime := GetFileMtimeUtcMs(LFileA);
+    Assert.IsTrue(TryQueryWin32FileId128(LFileA, LAfterId));
+    Assert.AreEqual(LOrigSize, LAfterSize, 'Size must remain identical');
+    Assert.AreEqual(LOrigMtime, LAfterMtime, 'Mtime must remain identical');
+    Assert.IsTrue(LOrigId.Equals(LAfterId), 'FileId128 must remain identical');
+
+    LEngine.SyncOnce(FDirA, LTransport, smOneWayMirror, scpKeepBothConflictCopy, LStats);
+    Assert.AreEqual(1, LStats.FilesUploaded, 'In-place mutation with same metadata must upload');
+    Assert.AreEqual('ZZZZ-9999-YYYY-8888', TEncoding.ASCII.GetString(TFile.ReadAllBytes(LFileB)));
+
+    // Even when fast metadata caching is enabled, AForceRehash=True must detect same-metadata change
+    LEngine.VerifyContentHashes := False;
+    LBytes := TEncoding.ASCII.GetBytes('MMMM-3333-NNNN-4444');
+    LStream := TFileStream.Create(LFileA, fmOpenReadWrite or fmShareDenyNone);
+    try
+      LStream.Position := 0;
+      LStream.WriteBuffer(LBytes[0], Length(LBytes));
+    finally
+      LStream.Free;
+    end;
+    SetFileMtimeUtcMs(LFileA, LOrigMtime);
+    LExpectedSha := FileSha256(LFileA);
+
+    LStore := TDbSyncStateStore.Create(FDirA);
+    try
+      LScanned := LEngine.ScanDirectory(FDirA, LStore.LoadBaseline, nil, True);
+    finally
+      LStore.Free;
+    end;
+    Assert.AreEqual(1, Integer(Length(LScanned)));
+    Assert.AreEqual(LExpectedSha, LowerCase(LScanned[0].WholeSha256),
+      'ForceRehash must compute fresh SHA-256 even when metadata matches baseline');
   finally
     LEngine.Free;
   end;

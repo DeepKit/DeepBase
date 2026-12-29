@@ -1,4 +1,4 @@
-unit DeepBase.Sync.StateStore;
+﻿unit DeepBase.Sync.StateStore;
 
 {*******************************************************************************
   DeepBase.Sync.StateStore - Atomic Baseline Manifest, Resume Checkpoints & Planner
@@ -310,6 +310,46 @@ begin
             SameText(A.WholeSha256, B.WholeSha256);
 end;
 
+function HasMatchingConflictCopyForPath(const ARelPath: string;
+  const ARemoteEntry: TDbSyncFileEntry;
+  ALocalMap: TDictionary<string, TDbSyncFileEntry>): Boolean;
+var
+  LNorm, LDir, LFile, LStem, LExt, LPrefix: string;
+  LSlash, LDot: Integer;
+  LPair: TPair<string, TDbSyncFileEntry>;
+begin
+  Result := False;
+  LNorm := StringReplace(ARelPath, '\', '/', [rfReplaceAll]);
+  LSlash := LastDelimiter('/', LNorm);
+  if LSlash > 0 then
+  begin
+    LDir := Copy(LNorm, 1, LSlash);
+    LFile := Copy(LNorm, LSlash + 1, MaxInt);
+  end
+  else
+  begin
+    LDir := '';
+    LFile := LNorm;
+  end;
+  LDot := LastDelimiter('.', LFile);
+  if LDot > 1 then
+  begin
+    LStem := Copy(LFile, 1, LDot - 1);
+    LExt := Copy(LFile, LDot, MaxInt);
+  end
+  else
+  begin
+    LStem := LFile;
+    LExt := '';
+  end;
+  LPrefix := LDir + LStem + '.conflict-';
+  for LPair in ALocalMap do
+    if LPair.Key.StartsWith(LPrefix, True) and
+       ((LExt = '') or LPair.Key.EndsWith(LExt, True)) and
+       EntryMatches(LPair.Value, ARemoteEntry) then
+      Exit(True);
+end;
+
 function IndexEntries(const AArr: TArray<TDbSyncFileEntry>): TDictionary<string, TDbSyncFileEntry>;
 var
   LE: TDbSyncFileEntry;
@@ -539,10 +579,20 @@ begin
                 end;
             else
               begin
-                LItem.Kind := sakConflictCopy;
-                LItem.SourceEntry := LRemoteE;
-                LItem.TargetEntry := LLocalE;
-                LItem.ConflictRelPath := BuildSyncConflictCopyPath(LPath, LUtc, NewSyncGuid8);
+                if HasMatchingConflictCopyForPath(LPath, LRemoteE, LLocalMap) then
+                begin
+                  // Interrupted prior conflict already saved remote B locally: converge canonical path to local A.
+                  LItem.Kind := sakUploadFile;
+                  LItem.SourceEntry := LLocalE;
+                  LItem.TargetEntry := LRemoteE;
+                end
+                else
+                begin
+                  LItem.Kind := sakConflictCopy;
+                  LItem.SourceEntry := LRemoteE;
+                  LItem.TargetEntry := LLocalE;
+                  LItem.ConflictRelPath := BuildSyncConflictCopyPath(LPath, LUtc, NewSyncGuid8);
+                end;
               end;
             end;
             LPlan.Add(LItem);

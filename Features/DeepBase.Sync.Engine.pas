@@ -1,4 +1,4 @@
-unit DeepBase.Sync.Engine;
+﻿unit DeepBase.Sync.Engine;
 
 {*******************************************************************************
   DeepBase.Sync.Engine - Chunked Hashing, Safe Rename/Resume & Sync Executor
@@ -24,6 +24,9 @@ uses
   DeepBase.Sync.StateStore;
 
 function TryQueryWin32FileId128(const AFullPath: string; out AFileId: TDbFileId128): Boolean;
+function TryQueryWin32ChangeTime100ns(const AFullPath: string;
+  out AChangeTime100ns: Int64; out AIsReparsePoint: Boolean): Boolean;
+procedure EnsureNoReparsePointUnderRoot(const ARootFull, ATargetFull: string);
 function GetFileMtimeUtcMs(const AFullPath: string): Int64;
 procedure SetFileMtimeUtcMs(const AFullPath: string; AMtimeUtcMs: Int64);
 function HashFileChunked(const AFullPath: string; AChunkSize: Integer;
@@ -35,6 +38,7 @@ type
   TDbSyncEngine = class
   private
     FChunkSize: Integer;
+    FVerifyContentHashes: Boolean;
     procedure SetChunkSize(AValue: Integer);
     procedure DownloadFileAtomic(const ALocalRoot, ARelPath: string;
       const AEntry: TDbSyncFileEntry; const ATransport: IDbSyncTransport;
@@ -47,7 +51,8 @@ type
 
     function ScanDirectory(const ARootDir: string;
       const ABaseline: TArray<TDbSyncFileEntry>;
-      const AIndexClient: IDbFsIndexClient = nil): TArray<TDbSyncFileEntry>;
+      const AIndexClient: IDbFsIndexClient = nil;
+      AForceRehash: Boolean = False): TArray<TDbSyncFileEntry>;
 
     procedure SyncOnce(const ALocalRoot: string;
       const ATransport: IDbSyncTransport;
@@ -57,23 +62,109 @@ type
       const AIndexClient: IDbFsIndexClient = nil);
 
     property ChunkSize: Integer read FChunkSize write SetChunkSize;
+    property VerifyContentHashes: Boolean read FVerifyContentHashes write FVerifyContentHashes;
   end;
 
 implementation
 
 {$IFDEF MSWINDOWS}
 type
+  TFileBasicInfo = record
+    CreationTime: Int64;
+    LastAccessTime: Int64;
+    LastWriteTime: Int64;
+    ChangeTime: Int64;
+    FileAttributes: DWORD;
+  end;
+
   TFileIdInfo = record
     VolumeSerialNumber: UInt64;
     FileId: array[0..15] of Byte;
   end;
 
 const
+  FILE_BASIC_INFO_CLASS = 0;
   FILE_ID_INFO_CLASS = 18;
+  FILE_FLAG_OPEN_REPARSE_POINT_CONST = $00200000;
+  FILE_ATTRIBUTE_REPARSE_POINT_CONST = $00000400;
+  INVALID_FILE_ATTRIBUTES_CONST = DWORD($FFFFFFFF);
 
 function GetFileInformationByHandleEx(hFile: THandle; FileInformationClass: Integer;
   lpFileInformation: Pointer; dwBufferSize: DWORD): BOOL; stdcall;
   external kernel32 name 'GetFileInformationByHandleEx';
+{$ENDIF}
+
+function TryQueryWin32ChangeTime100ns(const AFullPath: string;
+  out AChangeTime100ns: Int64; out AIsReparsePoint: Boolean): Boolean;
+{$IFDEF MSWINDOWS}
+var
+  LH: THandle;
+  LInfo: TFileBasicInfo;
+begin
+  Result := False;
+  AChangeTime100ns := 0;
+  AIsReparsePoint := False;
+  LH := CreateFileW(PChar(AFullPath), FILE_READ_ATTRIBUTES,
+    FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE,
+    nil, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT_CONST or FILE_FLAG_BACKUP_SEMANTICS, 0);
+  if LH = INVALID_HANDLE_VALUE then Exit;
+  try
+    FillChar(LInfo, SizeOf(LInfo), 0);
+    if GetFileInformationByHandleEx(LH, FILE_BASIC_INFO_CLASS, @LInfo, SizeOf(LInfo)) then
+    begin
+      AChangeTime100ns := LInfo.ChangeTime;
+      AIsReparsePoint := (LInfo.FileAttributes and FILE_ATTRIBUTE_REPARSE_POINT_CONST) <> 0;
+      Result := True;
+    end;
+  finally
+    CloseHandle(LH);
+  end;
+end;
+{$ELSE}
+begin
+  AChangeTime100ns := 0;
+  AIsReparsePoint := False;
+  Result := False;
+end;
+{$ENDIF}
+
+procedure EnsureNoReparsePointUnderRoot(const ARootFull, ATargetFull: string);
+{$IFDEF MSWINDOWS}
+var
+  LRoot, LTarget, LRel, LCur: string;
+  LSegs: TArray<string>;
+  LSeg: string;
+  LAttr: DWORD;
+begin
+  LRoot := IncludeTrailingPathDelimiter(TPath.GetFullPath(ARootFull));
+  LTarget := TPath.GetFullPath(ATargetFull);
+  if not LTarget.StartsWith(LRoot, True) then
+    raise EDbSyncSecurityException.CreateFmt('Sync path escapes root directory: "%s"', [ATargetFull]);
+
+  LAttr := GetFileAttributesW(PChar(ExcludeTrailingPathDelimiter(LRoot)));
+  if (LAttr <> INVALID_FILE_ATTRIBUTES_CONST) and
+     ((LAttr and FILE_ATTRIBUTE_REPARSE_POINT_CONST) <> 0) then
+    raise EDbSyncSecurityException.CreateFmt('Sync root must not be a reparse point: "%s"', [LRoot]);
+
+  LRel := Copy(LTarget, Length(LRoot) + 1, MaxInt);
+  if LRel = '' then Exit;
+  LSegs := StringReplace(LRel, '/', PathDelim, [rfReplaceAll]).Split([PathDelim]);
+  LCur := ExcludeTrailingPathDelimiter(LRoot);
+  for LSeg in LSegs do
+  begin
+    if LSeg = '' then Continue;
+    LCur := LCur + PathDelim + LSeg;
+    LAttr := GetFileAttributesW(PChar(LCur));
+    if LAttr = INVALID_FILE_ATTRIBUTES_CONST then
+      Break; // non-existent suffix cannot yet be a reparse point
+    if (LAttr and FILE_ATTRIBUTE_REPARSE_POINT_CONST) <> 0 then
+      raise EDbSyncSecurityException.CreateFmt('Reparse point rejected inside sync root: "%s"', [LCur]);
+  end;
+end;
+{$ELSE}
+begin
+  // No-op on non-Windows.
+end;
 {$ENDIF}
 
 function TryQueryWin32FileId128(const AFullPath: string; out AFileId: TDbFileId128): Boolean;
@@ -236,6 +327,7 @@ begin
     StringReplace(LNorm, '/', PathDelim, [rfReplaceAll])));
   if not LCandFull.StartsWith(LRootFull, True) then
     raise EDbSyncSecurityException.CreateFmt('Sync path escapes root directory: "%s"', [ARelPath]);
+  EnsureNoReparsePointUnderRoot(LRootFull, LCandFull);
   Result := LCandFull;
 end;
 
@@ -245,6 +337,8 @@ constructor TDbSyncEngine.Create(AChunkSize: Integer);
 begin
   inherited Create;
   SetChunkSize(AChunkSize);
+  // Default to strong content verification so equal-size/equal-mtime in-place edits are never missed.
+  FVerifyContentHashes := True;
 end;
 
 procedure TDbSyncEngine.SetChunkSize(AValue: Integer);
@@ -259,16 +353,18 @@ end;
 
 function TDbSyncEngine.ScanDirectory(const ARootDir: string;
   const ABaseline: TArray<TDbSyncFileEntry>;
-  const AIndexClient: IDbFsIndexClient): TArray<TDbSyncFileEntry>;
+  const AIndexClient: IDbFsIndexClient;
+  AForceRehash: Boolean): TArray<TDbSyncFileEntry>;
 var
   LRootFull, LFile, LRel, LNorm: string;
   LBaseMap: TDictionary<string, TDbSyncFileEntry>;
   LFiles: TArray<string>;
   LList: TList<TDbSyncFileEntry>;
   LEntry, LPrev: TDbSyncFileEntry;
-  LMtimeMs: Int64;
+  LMtimeMs, LChangeTime100ns: Int64;
   LSize: Int64;
   LFileId: TDbFileId128;
+  LIsReparse: Boolean;
 begin
   LRootFull := IncludeTrailingPathDelimiter(TPath.GetFullPath(ARootDir));
   if not TDirectory.Exists(LRootFull) then
@@ -295,6 +391,18 @@ begin
       if not NormalizeSafeRelativeSyncPath(LRel, LNorm) then
         Continue; // skips internal .dbsync.* files/dirs cleanly
 
+      LIsReparse := False;
+      LChangeTime100ns := 0;
+      TryQueryWin32ChangeTime100ns(LFile, LChangeTime100ns, LIsReparse);
+      if LIsReparse then
+        Continue; // skip symlinks/junction reparse points cleanly
+      try
+        EnsureNoReparsePointUnderRoot(LRootFull, LFile);
+      except
+        on EDbSyncSecurityException do
+          Continue; // skip files beneath a reparse-point directory
+      end;
+
       LSize := TFile.GetSize(LFile);
       LMtimeMs := GetFileMtimeUtcMs(LFile);
       TryQueryWin32FileId128(LFile, LFileId);
@@ -303,11 +411,14 @@ begin
       LEntry.RelPath := LNorm;
       LEntry.Size := LSize;
       LEntry.MtimeUtcMs := LMtimeMs;
+      LEntry.ChangeTime100ns := LChangeTime100ns;
       LEntry.FileId := LFileId;
 
-      if LBaseMap.TryGetValue(LNorm, LPrev) and
+      if (not FVerifyContentHashes) and (not AForceRehash) and
+         LBaseMap.TryGetValue(LNorm, LPrev) and
          (LPrev.Size = LSize) and
          (LPrev.MtimeUtcMs = LMtimeMs) and
+         (LChangeTime100ns > 0) and (LPrev.ChangeTime100ns = LChangeTime100ns) and
          (LPrev.WholeSha256 <> '') and
          ((LPrev.FileId.IsZero and LFileId.IsZero) or LPrev.FileId.Equals(LFileId)) then
       begin
@@ -518,8 +629,15 @@ begin
 
         sakConflictCopy:
           begin
-            // Preserve BOTH versions: save remote copy under deterministic conflict path.
+            // Preserve BOTH versions and converge both peers cleanly so subsequent rounds never lose local A:
+            // 1) Save remote B locally under conflict path while remote still holds B's chunks;
+            // 2) Persist conflict copy B on remote as well;
+            // 3) Upload local canonical A to remote so Local == Remote == NewBaseline.
             DownloadFileAtomic(ALocalRoot, LItem.ConflictRelPath, LItem.SourceEntry, ATransport, AStats);
+            var LConflictRemoteEntry := LItem.SourceEntry;
+            LConflictRemoteEntry.RelPath := LItem.ConflictRelPath;
+            UploadFileResumable(ALocalRoot, LConflictRemoteEntry, ATransport, LStateStore, AStats);
+            UploadFileResumable(ALocalRoot, LItem.TargetEntry, ATransport, LStateStore, AStats);
             Inc(AStats.ConflictsCreated);
           end;
       end;

@@ -1,4 +1,4 @@
-unit DeepBase.Sync.LanTransport;
+﻿unit DeepBase.Sync.LanTransport;
 
 {*******************************************************************************
   DeepBase.Sync.LanTransport - Folder Store & Private-LAN AES-256-GCM Transport
@@ -258,6 +258,7 @@ begin
     StringReplace(LNorm, '/', PathDelim, [rfReplaceAll])));
   if not LCand.StartsWith(FRootDir, True) then
     raise EDbSyncSecurityException.CreateFmt('Sync path escapes folder root: "%s"', [ARelPath]);
+  EnsureNoReparsePointUnderRoot(FRootDir, LCand);
   Result := LCand;
 end;
 

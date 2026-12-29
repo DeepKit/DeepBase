@@ -1,4 +1,4 @@
-unit DeepBase.Sync.Types;
+﻿unit DeepBase.Sync.Types;
 
 {*******************************************************************************
   DeepBase.Sync.Types - Pure-RTL Contracts & Security Guards for Native Sync
@@ -57,6 +57,7 @@ type
     RelPath: string;
     Size: Int64;
     MtimeUtcMs: Int64;
+    ChangeTime100ns: Int64;
     FileId: TDbFileId128;
     WholeSha256: string;
     Chunks: TArray<TDbSyncChunkInfo>;
@@ -360,6 +361,7 @@ begin
   Result.AddPair('relPath', RelPath);
   Result.AddPair('size', TJSONNumber.Create(Size));
   Result.AddPair('mtimeUtcMs', TJSONNumber.Create(MtimeUtcMs));
+  Result.AddPair('changeTime100ns', TJSONNumber.Create(ChangeTime100ns));
   Result.AddPair('fileId', FileId.ToHex);
   Result.AddPair('sha256', LowerCase(WholeSha256));
   Result.AddPair('deleted', TJSONBool.Create(Deleted));
@@ -380,6 +382,7 @@ begin
   Result.RelPath := AObj.GetValue<string>('relPath', '');
   Result.Size := AObj.GetValue<Int64>('size', 0);
   Result.MtimeUtcMs := AObj.GetValue<Int64>('mtimeUtcMs', 0);
+  Result.ChangeTime100ns := AObj.GetValue<Int64>('changeTime100ns', 0);
   LIdHex := AObj.GetValue<string>('fileId', '');
   if not TDbFileId128.TryParseHex(LIdHex, Result.FileId) then
     Result.FileId := TDbFileId128.Zero;
