@@ -398,157 +398,9 @@ type
 implementation
 
 uses
-  System.DateUtils, System.StrUtils, System.Math, System.NetEncoding;
-
-/// CR-016: 反序列化不得依赖区域设置。序列化端输出固定模板
-/// （默认 yyyy-mm-ddThh:nn:ss，即 ISO8601 本地时间），解析端统一走
-/// ISO8601/不变量格式，杜绝 zh-CN/en-US 等区域词序差异导致错乱。
-function TryParsePersistedDateTime(const S: string; out DT: TDateTime): Boolean;
-var
-  FS: TFormatSettings;
-begin
-  FS := TFormatSettings.Invariant;
-  // 首选：按序列化固定模板做朴素本地时间解析（不变量格式，无时区换算）。
-  // 注意：本机实测 RTL 的 TryISO8601ToDate 即使 AInputIsUTC=False，
-  // 对无时区后缀的串仍会做 UTC→本地换算（+TZ），导致往返漂移 8 小时。
-  Result := TryStrToDateTime(S, DT, FS);
-  if not Result then
-    Result := TryISO8601ToDate(S, DT, True); // 显式带 Z/偏移的输入才做时区换算
-end;
-
-procedure ParsePersistedDateTime(const S: string; out DT: TDateTime);
-begin
-  if not TryParsePersistedDateTime(S, DT) then
-    raise ESerializationException.CreateFmt('无法按固定格式解析日期时间: "%s"', [S]);
-end;
-
-/// CR-018: 枚举名未知(GetEnumValue=-1)或序数越界时必须报错，
-/// 禁止把非法序数静默写入业务对象。
-procedure ValidateEnumOrdinal(ATypeInfo: PTypeInfo; AOrdinal: Integer;
-  const AValueText: string);
-var
-  TypeData: PTypeData;
-begin
-  if AOrdinal < 0 then
-    raise ESerializationException.CreateFmt('未知枚举值 "%s" (%s)',
-      [AValueText, ATypeInfo.Name]);
-  TypeData := GetTypeData(ATypeInfo);
-  if (AOrdinal < TypeData.MinValue) or (AOrdinal > TypeData.MaxValue) then
-    raise ESerializationException.CreateFmt(
-      '枚举序数 %d 超出 %s 的范围 [%d..%d]',
-      [AOrdinal, ATypeInfo.Name, TypeData.MinValue, TypeData.MaxValue]);
-end;
-
-type
-  /// A5-R04: JSON 值形态的唯一分类口径——「目标类型接受什么形态」与「实际收到什么形态」
-  /// 两处判定共用，避免校验表与赋值分支各写一套而分叉。
-  TJsonValueKind = (vkNull, vkNumber, vkString, vkBoolean, vkObject, vkArray);
-  TJsonValueKinds = set of TJsonValueKind;
-
-const
-  JSON_VALUE_KIND_NAMES: array[TJsonValueKind] of string =
-    ('null', 'number', 'string', 'boolean', 'object', 'array');
-
-function JsonValueKindOf(AJson: TJSONValue): TJsonValueKind;
-begin
-  // TJSONObject 继承 TJSONArray，必须先判对象，否则对象会被归为数组
-  if AJson is TJSONNull then
-    Result := vkNull
-  else if AJson is TJSONNumber then
-    Result := vkNumber
-  else if AJson is TJSONString then
-    Result := vkString
-  else if AJson is TJSONBool then
-    Result := vkBoolean
-  else if AJson is TJSONObject then
-    Result := vkObject
-  else
-    Result := vkArray;
-end;
-
-/// 目标类型可接受的 JSON 形态；返回空集表示该类型不由本表把门
-/// （类与数组属性走 ValidateContainerJsonValue），调用方据此放行。
-function AcceptedJsonKindsForType(ATypeInfo: PTypeInfo): TJsonValueKinds;
-begin
-  case ATypeInfo.Kind of
-    tkInteger, tkInt64:
-      Result := [vkNumber];
-    tkFloat:
-      if ATypeInfo = TypeInfo(TDateTime) then
-        // TDateTime 双形态：序列化端按 DateFormat 输出字符串，历史上也接受数值ticks
-        Result := [vkNumber, vkString]
-      else
-        Result := [vkNumber];
-    tkString, tkLString, tkWString, tkUString:
-      Result := [vkString];
-    tkRecord, tkMRecord:
-      // 记录只在拿到 JSON 对象时才可逐字段还原；null/标量/数组进门即报错（带路径），
-      // 不再让 JsonToValue 的 tkRecord 分支自己判——两处判一个口径。
-      Result := [vkObject];
-    tkEnumeration:
-      if ATypeInfo = TypeInfo(Boolean) then
-        Result := [vkBoolean]
-      else
-        // 枚举名或序数皆可，取值范围由 ValidateEnumOrdinal 把守
-        Result := [vkString, vkNumber];
-  else
-    Result := [];
-  end;
-end;
-
-/// 形态判定与报错的唯一出口：收到 AAllowed 之外的 JSON 形态即抛类型化异常（带路径/期望/实际）。
-procedure RequireJsonValueKind(AJson: TJSONValue; AContext: TSerializationContext;
-  const ATargetTypeName: string; const AAllowed: TJsonValueKinds);
-var
-  LActual: TJsonValueKind;
-  LKind: TJsonValueKind;
-  LExpected: string;
-  LPath: string;
-begin
-  LActual := JsonValueKindOf(AJson);
-  if LActual in AAllowed then
-    Exit;
-
-  for LKind := Low(TJsonValueKind) to High(TJsonValueKind) do
-    if LKind in AAllowed then
-    begin
-      if LExpected <> '' then
-        LExpected := LExpected + '/';
-      LExpected := LExpected + JSON_VALUE_KIND_NAMES[LKind];
-    end;
-
-  LPath := AContext.GetPath;
-  if LPath = '' then
-    LPath := '<root>';
-  raise ESerializationTypeMismatchException.Create(
-    LPath, ATargetTypeName, LExpected, JSON_VALUE_KIND_NAMES[LActual]);
-end;
-
-/// A5-R04: 标量赋值前的类型闸门。错类型输入此前经 TJSONNumber()/TJSONString()/as TJSONBool
-/// 硬转产生 AV、把堆字节带进 RTL 异常消息，或（null 与未覆盖形态）静默落默认值。
-procedure ValidateScalarJsonValue(AJson: TJSONValue; ATypeInfo: PTypeInfo;
-  AContext: TSerializationContext);
-var
-  LAccepted: TJsonValueKinds;
-begin
-  if ATypeInfo = nil then
-    Exit; // 无目标类型信息（如未定型数组元素）：由容器路径负责
-
-  LAccepted := AcceptedJsonKindsForType(ATypeInfo);
-  if LAccepted = [] then
-    Exit;
-
-  RequireJsonValueKind(AJson, AContext, string(ATypeInfo.Name), LAccepted);
-end;
-
-/// A5-R04: 容器属性（对象/数组）的形态闸门。null 是合法的「无值」（映射为 nil/空），
-/// 其余非容器形态此前一律静默置 Empty ⇒ 字段凭空消失。
-procedure ValidateContainerJsonValue(AJson: TJSONValue; ATypeInfo: PTypeInfo;
-  AContext: TSerializationContext; AContainerKind: TJsonValueKind);
-begin
-  RequireJsonValueKind(AJson, AContext, string(ATypeInfo.Name),
-    [AContainerKind, vkNull]);
-end;
+  System.DateUtils, System.StrUtils, System.Math, System.NetEncoding,
+  DeepBase.Serialization.JsonCodec,
+  DeepBase.Serialization.XmlBinaryCodec;
 
 constructor ESerializationTypeMismatchException.Create(const APath,
   ATargetTypeName, AExpectedKind, AActualKind: string);
@@ -980,37 +832,13 @@ begin
 end;
 
 function TJsonSerializer.GetPropertyName(AProp: TRttiProperty): string;
-var
-  LAttr: SerializeAttribute;
 begin
-  LAttr := GetSerializeAttribute(AProp);
-  if Assigned(LAttr) and (LAttr.Name <> '') then
-    Result := LAttr.Name
-  else
-  begin
-    Result := AProp.Name;
-    if FOptions.UseCamelCase then
-    begin
-      if Length(Result) > 0 then
-        Result[1] := LowerCase(Result[1])[1];
-    end;
-  end;
+  Result := JsonGetPropertyName(AProp, FOptions);
 end;
 
 function TJsonSerializer.ShouldSerialize(AProp: TRttiProperty): Boolean;
-var
-  LAttr: TCustomAttribute;
 begin
-  Result := AProp.Visibility = mvPublished;
-  
-  // Check for Serialize attribute
-  for LAttr in AProp.GetAttributes do
-  begin
-    if LAttr is SerializeIgnoreAttribute then
-      Exit(False);
-    if LAttr is SerializeAttribute then
-      Exit(True);
-  end;
+  Result := JsonShouldSerializeProp(AProp);
 end;
 
 function TJsonSerializer.GetSerializeAttribute(AProp: TRttiProperty): SerializeAttribute;
@@ -1019,185 +847,40 @@ var
 begin
   Result := nil;
   for LAttr in AProp.GetAttributes do
-  begin
     if LAttr is SerializeAttribute then
       Exit(SerializeAttribute(LAttr));
-  end;
 end;
 
 function TJsonSerializer.ValueToJson(const AValue: TValue; AContext: TSerializationContext): TJSONValue;
-var
-  LConverter: ISerializerValueConverter;
-  LConverted: TValue;
 begin
-  if AValue.IsEmpty then
-    Exit(TJSONNull.Create);
-    
-  // Check for custom converter
-  LConverter := AContext.FindConverter(AValue.TypeInfo);
-  if Assigned(LConverter) then
-  begin
-    LConverted := LConverter.Serialize(AValue, AContext);
-    if LConverted.TypeInfo = TypeInfo(string) then
-      Exit(TJSONString.Create(LConverted.AsString))
-    else if LConverted.TypeInfo = TypeInfo(Int64) then
-      Exit(TJSONNumber.Create(LConverted.AsInt64))
-    else if LConverted.TypeInfo = TypeInfo(Double) then
-      Exit(TJSONNumber.Create(LConverted.AsExtended));
-  end;
-    
-  case AValue.Kind of
-    tkInteger, tkInt64:
-      Result := TJSONNumber.Create(AValue.AsInt64);
-      
-    tkFloat:
-      begin
-        if AValue.TypeInfo = TypeInfo(TDateTime) then
-          Result := TJSONString.Create(FormatDateTime(FOptions.DateFormat, AValue.AsExtended))
-        else
-          Result := TJSONNumber.Create(AValue.AsExtended);
-      end;
-      
-    tkString, tkLString, tkWString, tkUString:
-      Result := TJSONString.Create(AValue.AsString);
-      
-    tkEnumeration:
-      begin
-        if AValue.TypeInfo = TypeInfo(Boolean) then
-          Result := TJSONBool.Create(AValue.AsBoolean)
-        else if FOptions.EnumAsString then
-          Result := TJSONString.Create(GetEnumName(AValue.TypeInfo, AValue.AsOrdinal))
-        else
-          Result := TJSONNumber.Create(AValue.AsOrdinal);
-      end;
-      
-    tkClass:
-      Result := ObjectToJson(AValue.AsObject, AContext);
-      
-    tkDynArray, tkArray:
-      Result := ArrayToJson(AValue, AContext);
-      
-    tkRecord, tkMRecord:
-      // CR-015: 递归序列化记录字段（此前输出空 {} 静默丢数据）
-      Result := RecordToJson(AValue, AContext);
-      
-    else
-      Result := TJSONNull.Create;
-  end;
+  Result := JsonValueToJson(AValue, AContext, FOptions, FRttiContext);
 end;
 
 function TJsonSerializer.RecordToJson(const AValue: TValue; AContext: TSerializationContext): TJSONObject;
-var
-  LType: TRttiType;
-  LField: TRttiField;
 begin
-  Result := TJSONObject.Create;
-  try
-    LType := FRttiContext.GetType(AValue.TypeInfo);
-    for LField in LType.GetFields do
-      Result.AddPair(LField.Name,
-        ValueToJson(LField.GetValue(AValue.GetReferenceToRawData), AContext));
-  except
-    Result.Free;
-    raise;
-  end;
+  Result := JsonRecordToJson(AValue, AContext, FOptions, FRttiContext);
 end;
 
 function TJsonSerializer.ObjectToJson(AObject: TObject; AContext: TSerializationContext; AIsRoot: Boolean): TJSONObject;
-var
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LValue: TValue;
-  LJsonValue: TJSONValue;
-  LName: string;
-  LKind: TTypeKind;
-  LObj: TObject;
 begin
-  if not Assigned(AObject) then
-    Exit(nil);
-    
-  AContext.EnterObject(AObject);
-  try
-    Result := TJSONObject.Create;
-    try
-      LType := FRttiContext.GetType(AObject.ClassType);
-      for LProp in LType.GetProperties do
-      begin
-        if not ShouldSerialize(LProp) then
-          Continue;
-          
-        LName := GetPropertyName(LProp);
-        AContext.PushPath(LName);
-        try
-          LValue := LProp.GetValue(AObject);
-          LKind := LValue.Kind;
-          
-          // Skip nil if not including nulls
-          if LValue.IsEmpty then
-          begin
-            if not FOptions.IncludeNulls then
-              Continue;
-          end;
-          if LKind = tkClass then
-          begin
-            LObj := LValue.AsObject;
-            if not Assigned(LObj) then
-              if not FOptions.IncludeNulls then
-                Continue;
-          end;
-          
-          LJsonValue := ValueToJson(LValue, AContext);
-          Result.AddPair(LName, LJsonValue);
-        finally
-          AContext.PopPath;
-        end;
-      end;
-
-      // 决策3(CR-283): 根对象可实例化却产出 0 个字段 = 典型的静默数据丢失
-      // (普通 public 属性未加 [Serialize]/{$M+})。按 Owner 决策快速失败并指路。
-      if AIsRoot and (Result.Count = 0) then
-        raise ESerializationException.CreateFmt(
-          '%s 序列化结果为空: 未找到任何可序列化属性。请为属性添加 [Serialize] 特性，' +
-          '或为类启用 {$M+}/继承 TPersistent。',
-          [AObject.ClassName]);
-    except
-      Result.Free;
-      raise;
-    end;
-  finally
-    AContext.LeaveObject(AObject);
-  end;
+  Result := JsonObjectToJson(AObject, AContext, FOptions, FRttiContext, AIsRoot);
 end;
 
 function TJsonSerializer.ArrayToJson(const AValue: TValue; AContext: TSerializationContext): TJSONArray;
-var
-  I: Integer;
-  LCount: Integer;
 begin
-  Result := TJSONArray.Create;
-  try
-    LCount := AValue.GetArrayLength;
-    
-    for I := 0 to LCount - 1 do
-      Result.AddElement(ValueToJson(AValue.GetArrayElement(I), AContext));
-  except
-    Result.Free;
-    raise;
-  end;
+  Result := JsonArrayToJson(AValue, AContext, FOptions, FRttiContext);
 end;
 
 function TJsonSerializer.DoSerialize(AObject: TObject; AContext: TSerializationContext): string;
 var
   LJson: TJSONObject;
 begin
-  LJson := ObjectToJson(AObject, AContext, True); // CR-决策3: 根对象启用空结果诊断
+  LJson := ObjectToJson(AObject, AContext, True);
   try
     if Assigned(LJson) then
     begin
-      if FOptions.PrettyPrint then
-        Result := LJson.Format(FOptions.IndentSize)
-      else
-        Result := LJson.ToJSON;
+      if FOptions.PrettyPrint then Result := LJson.Format(FOptions.IndentSize)
+      else Result := LJson.ToJSON;
     end
     else
       Result := 'null';
@@ -1207,219 +890,23 @@ begin
 end;
 
 function TJsonSerializer.JsonToValue(AJson: TJSONValue; ATypeInfo: PTypeInfo; AContext: TSerializationContext): TValue;
-var
-  LConverter: ISerializerValueConverter;
-  LDT: TDateTime;
-  LOrdinal: Integer;
 begin
-  if AJson = nil then
-    Exit(TValue.Empty);
-
-  // Check for custom converter
-  LConverter := AContext.FindConverter(ATypeInfo);
-  if Assigned(LConverter) then
-  begin
-    if AJson is TJSONString then
-      Exit(LConverter.Deserialize(TValue.From<string>(TJSONString(AJson).Value), ATypeInfo, AContext))
-    else if AJson is TJSONNumber then
-      Exit(LConverter.Deserialize(TValue.From<Double>(TJSONNumber(AJson).AsDouble), ATypeInfo, AContext));
-    // 其余形态（bool/object/array/null）转换器不接管，落到下方闸门按目标类型判定
-  end;
-
-  // A5-R04: 硬转之前先过值类型闸门；null 只有非标量目标（类/数组）才是合法「无值」
-  ValidateScalarJsonValue(AJson, ATypeInfo, AContext);
-  if AJson is TJSONNull then
-    Exit(TValue.Empty);
-
-  case ATypeInfo.Kind of
-    tkInteger:
-      Result := TValue.From<Integer>(TJSONNumber(AJson).AsInt);
-      
-    tkInt64:
-      Result := TValue.From<Int64>(TJSONNumber(AJson).AsInt64);
-      
-    tkFloat:
-      begin
-        if ATypeInfo = TypeInfo(TDateTime) then
-        begin
-          if AJson is TJSONString then
-          begin
-            // CR-016: 区域无关解析，失败即抛出而非产生错误日期
-            ParsePersistedDateTime(TJSONString(AJson).Value, LDT);
-            Result := TValue.From<TDateTime>(LDT);
-          end
-          else
-            Result := TValue.From<TDateTime>(TJSONNumber(AJson).AsDouble);
-        end
-        else
-          Result := TValue.From<Double>(TJSONNumber(AJson).AsDouble);
-      end;
-      
-    tkString, tkLString, tkWString, tkUString:
-      Result := TValue.From<string>(TJSONString(AJson).Value);
-
-    tkRecord, tkMRecord:
-      begin
-        // CR-015: 递归还原记录字段（此前返回 Empty 静默丢数据）
-        // 形态（必须是 JSON 对象）已由进门处的闸门判定
-        Result := JsonToRecord(TJSONObject(AJson), ATypeInfo, AContext);
-      end;
-      
-    tkEnumeration:
-      begin
-        if ATypeInfo = TypeInfo(Boolean) then
-          Result := TValue.From<Boolean>((AJson as TJSONBool).AsBoolean)
-        else if AJson is TJSONString then
-        begin
-          // CR-018: 未知枚举名报错而非写入 -1
-          LOrdinal := GetEnumValue(ATypeInfo, TJSONString(AJson).Value);
-          ValidateEnumOrdinal(ATypeInfo, LOrdinal, TJSONString(AJson).Value);
-          Result := TValue.FromOrdinal(ATypeInfo, LOrdinal);
-        end
-        else
-        begin
-          // CR-018: 数字路径同样校验范围
-          LOrdinal := TJSONNumber(AJson).AsInt;
-          ValidateEnumOrdinal(ATypeInfo, LOrdinal, AJson.ToJSON);
-          Result := TValue.FromOrdinal(ATypeInfo, LOrdinal);
-        end;
-      end;
-      
-    else
-      Result := TValue.Empty;
-  end;
+  Result := JsonDeserializeValue(AJson, ATypeInfo, AContext, FRttiContext);
 end;
 
 function TJsonSerializer.JsonToRecord(AJson: TJSONObject; ATypeInfo: PTypeInfo; AContext: TSerializationContext): TValue;
-var
-  LType: TRttiType;
-  LField: TRttiField;
-  LFieldVal: TValue;
-  LV: TJSONValue;
-  LData: Pointer;
-  LDataRef: Pointer;
 begin
-  // CR-015: AllocMem 零填充对托管字段（string/接口/动态数组/variant）
-  // 均为合法初始态，配合 FinalizeRecord 释放临时缓冲。
-  GetMem(LData, GetTypeData(ATypeInfo).RecSize);
-  try
-    FillChar(LData^, GetTypeData(ATypeInfo).RecSize, 0);
-    TValue.Make(LData, ATypeInfo, Result);
-  finally
-    FinalizeRecord(LData, ATypeInfo);
-    FreeMem(LData);
-  end;
-
-  LType := FRttiContext.GetType(ATypeInfo);
-  LDataRef := Result.GetReferenceToRawData;
-  for LField in LType.GetFields do
-  begin
-    LV := AJson.FindValue(LField.Name);
-    if LV <> nil then
-    begin
-      // 字段名入路径栈：类型闸门报错时要能指到具体字段（A5-R04）
-      AContext.PushPath(LField.Name);
-      try
-        LFieldVal := JsonToValue(LV, LField.FieldType.Handle, AContext);
-      finally
-        AContext.PopPath;
-      end;
-      if not LFieldVal.IsEmpty then
-        LField.SetValue(LDataRef, LFieldVal);
-    end;
-  end;
+  Result := JsonDeserializeRecord(AJson, ATypeInfo, AContext, FRttiContext);
 end;
 
 function TJsonSerializer.JsonToObject(AJson: TJSONObject; AClass: TClass; AContext: TSerializationContext): TObject;
-var
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LPair: TJSONPair;
-  LValue: TValue;
-  LName: string;
 begin
-  if not Assigned(AJson) then
-    Exit(nil);
-    
-  // 添加类型白名单验证
-  if not AContext.IsAllowedType(AClass) then
-    raise ESerializationException.CreateFmt('Unauthorized type for deserialization: %s', [AClass.ClassName]);
-  
-  // Create instance
-  LType := FRttiContext.GetType(AClass);
-  Result := LType.AsInstance.MetaclassType.Create;
-  
-  AContext.EnterObject(Result);
-  try
-    for LProp in LType.GetProperties do
-    begin
-      if not ShouldSerialize(LProp) then
-        Continue;
-        
-      LName := GetPropertyName(LProp);
-      LPair := AJson.Get(LName);
-      
-      if not Assigned(LPair) then
-        Continue;
-        
-      AContext.PushPath(LName);
-      try
-        if LProp.PropertyType.TypeKind = tkClass then
-        begin
-          // A5-R04: 非对象且非 null 的形态此前静默置 Empty（字段凭空消失）
-          ValidateContainerJsonValue(LPair.JsonValue, LProp.PropertyType.Handle,
-            AContext, vkObject);
-          if LPair.JsonValue is TJSONObject then
-            LValue := TValue.From<TObject>(JsonToObject(
-              TJSONObject(LPair.JsonValue), 
-              LProp.PropertyType.AsInstance.MetaclassType, 
-              AContext))
-          else
-            LValue := TValue.Empty;
-        end
-        else if LProp.PropertyType.TypeKind in [tkDynArray, tkArray] then
-        begin
-          ValidateContainerJsonValue(LPair.JsonValue, LProp.PropertyType.Handle,
-            AContext, vkArray);
-          if LPair.JsonValue is TJSONArray then
-            LValue := JsonArrayToValue(TJSONArray(LPair.JsonValue), LProp.PropertyType.Handle, AContext)
-          else
-            LValue := TValue.Empty;
-        end
-        else
-          LValue := JsonToValue(LPair.JsonValue, LProp.PropertyType.Handle, AContext);
-          
-        if not LValue.IsEmpty then
-          LProp.SetValue(Result, LValue);
-      finally
-        AContext.PopPath;
-      end;
-    end;
-  finally
-    AContext.LeaveObject(Result);
-  end;
+  Result := JsonDeserializeObject(AJson, AClass, AContext, FOptions, FRttiContext);
 end;
 
 function TJsonSerializer.JsonArrayToValue(AJson: TJSONArray; ATypeInfo: PTypeInfo; AContext: TSerializationContext): TValue;
-var
-  LLen: Integer;
-  I: Integer;
-  LElementType: PTypeInfo;
-  LValues: TArray<TValue>;
 begin
-  LLen := AJson.Count;
-  SetLength(LValues, LLen);
-  
-  // Get element type from dynamic array RTTI
-  if (ATypeInfo <> nil) and (ATypeInfo.Kind = tkDynArray) then
-    LElementType := GetTypeData(ATypeInfo)^.ElType2^
-  else
-    LElementType := nil;
-  
-  for I := 0 to LLen - 1 do
-    LValues[I] := JsonToValue(AJson.Items[I], LElementType, AContext);
-    
-  Result := TValue.FromArray(ATypeInfo, LValues);
+  Result := JsonDeserializeArray(AJson, ATypeInfo, AContext, FRttiContext);
 end;
 
 function TJsonSerializer.DoDeserialize(const AData: string; AClass: TClass; AContext: TSerializationContext): TObject;
@@ -1446,185 +933,32 @@ end;
 
 function TXmlSerializer.EscapeXml(const AValue: string): string;
 begin
-  Result := AValue;
-  Result := StringReplace(Result, '&', '&amp;', [rfReplaceAll]);
-  Result := StringReplace(Result, '<', '&lt;', [rfReplaceAll]);
-  Result := StringReplace(Result, '>', '&gt;', [rfReplaceAll]);
-  Result := StringReplace(Result, '"', '&quot;', [rfReplaceAll]);
-  Result := StringReplace(Result, '''', '&apos;', [rfReplaceAll]);
+  Result := XmlEscapeStr(AValue);
 end;
 
 function TXmlSerializer.UnescapeXml(const AValue: string): string;
 begin
-  Result := AValue;
-  Result := StringReplace(Result, '&lt;', '<', [rfReplaceAll]);
-  Result := StringReplace(Result, '&gt;', '>', [rfReplaceAll]);
-  Result := StringReplace(Result, '&quot;', '"', [rfReplaceAll]);
-  Result := StringReplace(Result, '&apos;', '''', [rfReplaceAll]);
-  Result := StringReplace(Result, '&amp;', '&', [rfReplaceAll]);
+  Result := XmlUnescapeStr(AValue);
 end;
 
 function TXmlSerializer.GetPropertyName(AProp: TRttiProperty): string;
-var
-  LAttr: TCustomAttribute;
 begin
-  for LAttr in AProp.GetAttributes do
-  begin
-    if (LAttr is SerializeAttribute) and (SerializeAttribute(LAttr).Name <> '') then
-      Exit(SerializeAttribute(LAttr).Name);
-  end;
-  
-  Result := AProp.Name;
-  if FOptions.UseCamelCase and (Length(Result) > 0) then
-    Result[1] := LowerCase(Result[1])[1];
+  Result := XmlGetPropertyName(AProp, FOptions);
 end;
 
 function TXmlSerializer.ShouldSerialize(AProp: TRttiProperty): Boolean;
-var
-  LAttr: TCustomAttribute;
 begin
-  Result := AProp.Visibility = mvPublished;
-  
-  for LAttr in AProp.GetAttributes do
-  begin
-    if LAttr is SerializeIgnoreAttribute then
-      Exit(False);
-    if LAttr is SerializeAttribute then
-      Exit(True);
-  end;
+  Result := XmlShouldSerializeProp(AProp);
 end;
 
 function TXmlSerializer.ValueToXml(const AValue: TValue; const AName: string; AIndent: Integer; AContext: TSerializationContext): string;
-var
-  LIndentStr: string;
-  LNewLine: string;
 begin
-  if FOptions.PrettyPrint then
-  begin
-    LIndentStr := StringOfChar(' ', AIndent * FOptions.IndentSize);
-    LNewLine := sLineBreak;
-  end
-  else
-  begin
-    LIndentStr := '';
-    LNewLine := '';
-  end;
-  
-  if AValue.IsEmpty then
-  begin
-    Result := LIndentStr + '<' + AName + '/>' + LNewLine;
-    Exit;
-  end;
-  
-  case AValue.Kind of
-    tkInteger, tkInt64:
-      Result := LIndentStr + '<' + AName + '>' + IntToStr(AValue.AsInt64) + '</' + AName + '>' + LNewLine;
-      
-    tkFloat:
-      begin
-        if AValue.TypeInfo = TypeInfo(TDateTime) then
-          Result := LIndentStr + '<' + AName + '>' + FormatDateTime(FOptions.DateFormat, AValue.AsExtended) + '</' + AName + '>' + LNewLine
-        else
-          Result := LIndentStr + '<' + AName + '>' + FloatToStr(AValue.AsExtended) + '</' + AName + '>' + LNewLine;
-      end;
-      
-    tkString, tkLString, tkWString, tkUString:
-      Result := LIndentStr + '<' + AName + '>' + EscapeXml(AValue.AsString) + '</' + AName + '>' + LNewLine;
-      
-    tkEnumeration:
-      begin
-        if AValue.TypeInfo = TypeInfo(Boolean) then
-          Result := LIndentStr + '<' + AName + '>' + BoolToStr(AValue.AsBoolean, True) + '</' + AName + '>' + LNewLine
-        else if FOptions.EnumAsString then
-          Result := LIndentStr + '<' + AName + '>' + GetEnumName(AValue.TypeInfo, AValue.AsOrdinal) + '</' + AName + '>' + LNewLine
-        else
-          Result := LIndentStr + '<' + AName + '>' + IntToStr(AValue.AsOrdinal) + '</' + AName + '>' + LNewLine;
-      end;
-      
-    tkClass:
-      Result := ObjectToXml(AValue.AsObject, AName, AIndent, AContext);
-
-    tkRecord, tkMRecord:
-      // CR-015: 此前静默输出空元素丢数据，改为显式失败
-      raise ESerializationException.CreateFmt(
-        'XML 序列化暂不支持 record 字段: %s（请改用 JSON 序列化器）',
-        [AValue.TypeInfo.Name]);
-
-    else
-      Result := LIndentStr + '<' + AName + '/>' + LNewLine;
-  end;
+  Result := XmlValueToStr(AValue, AName, AIndent, AContext, FOptions, FRttiContext);
 end;
 
 function TXmlSerializer.ObjectToXml(AObject: TObject; const AName: string; AIndent: Integer; AContext: TSerializationContext): string;
-var
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LValue: TValue;
-  LPropName: string;
-  LIndentStr: string;
-  LNewLine: string;
-  LKind: TTypeKind;
-  LObj: TObject;
 begin
-  if not Assigned(AObject) then
-  begin
-    if FOptions.IncludeNulls then
-      Result := StringOfChar(' ', AIndent * FOptions.IndentSize) + '<' + AName + '/>'
-    else
-      Result := '';
-    Exit;
-  end;
-  
-  if FOptions.PrettyPrint then
-  begin
-    LIndentStr := StringOfChar(' ', AIndent * FOptions.IndentSize);
-    LNewLine := sLineBreak;
-  end
-  else
-  begin
-    LIndentStr := '';
-    LNewLine := '';
-  end;
-  
-  AContext.EnterObject(AObject);
-  try
-    Result := LIndentStr + '<' + AName + '>' + LNewLine;
-    
-    LType := FRttiContext.GetType(AObject.ClassType);
-    for LProp in LType.GetProperties do
-    begin
-      if not ShouldSerialize(LProp) then
-        Continue;
-        
-      LPropName := GetPropertyName(LProp);
-      AContext.PushPath(LPropName);
-      try
-        LValue := LProp.GetValue(AObject);
-        LKind := LValue.Kind;
-        
-        if LValue.IsEmpty then
-        begin
-          if not FOptions.IncludeNulls then
-            Continue;
-        end;
-        if LKind = tkClass then
-        begin
-          LObj := LValue.AsObject;
-          if not Assigned(LObj) then
-            if not FOptions.IncludeNulls then
-              Continue;
-        end;
-        
-        Result := Result + ValueToXml(LValue, LPropName, AIndent + 1, AContext);
-      finally
-        AContext.PopPath;
-      end;
-    end;
-    
-    Result := Result + LIndentStr + '</' + AName + '>' + LNewLine;
-  finally
-    AContext.LeaveObject(AObject);
-  end;
+  Result := XmlObjectToStr(AObject, AName, AIndent, AContext, FOptions, FRttiContext);
 end;
 
 function TXmlSerializer.DoSerialize(AObject: TObject; AContext: TSerializationContext): string;
@@ -1643,154 +977,8 @@ begin
 end;
 
 function TXmlSerializer.DoDeserialize(const AData: string; AClass: TClass; AContext: TSerializationContext): TObject;
-
-  function ExtractTagContent(const AXml: string; const ATag: string; out AContent: string): Boolean;
-  var
-    OpenTag, CloseTag: string;
-    StartPos, EndPos: Integer;
-  begin
-    OpenTag := '<' + ATag + '>';
-    CloseTag := '</' + ATag + '>';
-    StartPos := AXml.IndexOf(OpenTag);
-    if StartPos < 0 then
-      Exit(False);
-    StartPos := StartPos + Length(OpenTag);
-    EndPos := AXml.IndexOf(CloseTag, StartPos);
-    if EndPos < 0 then
-      Exit(False);
-    AContent := AXml.Substring(StartPos, EndPos - StartPos).Trim;
-    Result := True;
-  end;
-
-  procedure ParseElementToValue(const AText: string; ATypeInfo: PTypeInfo; out AValue: TValue);
-  var
-    LConverter: ISerializerValueConverter;
-    LStr: string;
-    LDT: TDateTime;
-    LOrdinal: Integer;
-  begin
-    LStr := UnescapeXml(AText);
-    LConverter := AContext.FindConverter(ATypeInfo);
-    if Assigned(LConverter) then
-    begin
-      AValue := LConverter.Deserialize(TValue.From<string>(LStr), ATypeInfo, AContext);
-      Exit;
-    end;
-
-    case ATypeInfo.Kind of
-      tkInteger:
-        AValue := TValue.From<Integer>(StrToIntDef(LStr, 0));
-      tkInt64:
-        AValue := TValue.From<Int64>(StrToInt64Def(LStr, 0));
-      tkFloat:
-        begin
-          if ATypeInfo = TypeInfo(TDateTime) then
-          begin
-            // CR-016: 区域无关解析；解析失败抛出而非静默归零
-            ParsePersistedDateTime(LStr, LDT);
-            AValue := TValue.From<TDateTime>(LDT);
-          end
-          else
-            AValue := TValue.From<Double>(StrToFloatDef(LStr, 0));
-        end;
-      tkString, tkLString, tkWString, tkUString:
-        AValue := TValue.From<string>(LStr);
-      tkEnumeration:
-        begin
-          if ATypeInfo = TypeInfo(Boolean) then
-            AValue := TValue.From<Boolean>(SameText(LStr, 'True'))
-          else
-          begin
-            // CR-018: 未知枚举名报错而非写入 -1
-            LOrdinal := GetEnumValue(ATypeInfo, LStr);
-            ValidateEnumOrdinal(ATypeInfo, LOrdinal, LStr);
-            AValue := TValue.FromOrdinal(ATypeInfo, LOrdinal);
-          end;
-        end;
-      tkRecord, tkMRecord:
-        // CR-015: 此前静默置 Empty，改为显式失败
-        raise ESerializationException.CreateFmt(
-          'XML 反序列化暂不支持 record 字段: %s（请改用 JSON 序列化器）',
-          [ATypeInfo.Name]);
-    else
-      AValue := TValue.Empty;
-    end;
-  end;
-
-  function XmlToObject(const AXml: string; ATargetClass: TClass): TObject;
-  var
-    LType: TRttiType;
-    LProp: TRttiProperty;
-    LPropName: string;
-    LContent: string;
-    LValue: TValue;
-  begin
-    if not AContext.IsAllowedType(ATargetClass) then
-      raise ESerializationException.CreateFmt('Unauthorized type for deserialization: %s', [ATargetClass.ClassName]);
-
-    LType := FRttiContext.GetType(ATargetClass);
-    Result := LType.AsInstance.MetaclassType.Create;
-
-    AContext.EnterObject(Result);
-    try
-      for LProp in LType.GetProperties do
-      begin
-        if not ShouldSerialize(LProp) then
-          Continue;
-
-        LPropName := GetPropertyName(LProp);
-        AContext.PushPath(LPropName);
-        try
-          if not ExtractTagContent(AXml, LPropName, LContent) then
-            Continue;
-
-          if LProp.PropertyType.TypeKind = tkClass then
-          begin
-            if LContent <> '' then
-              LValue := TValue.From<TObject>(XmlToObject(LContent, LProp.PropertyType.AsInstance.MetaclassType))
-            else
-              LValue := TValue.Empty;
-          end
-          else
-            ParseElementToValue(LContent, LProp.PropertyType.Handle, LValue);
-
-          if not LValue.IsEmpty then
-            LProp.SetValue(Result, LValue);
-        finally
-          AContext.PopPath;
-        end;
-      end;
-    finally
-      AContext.LeaveObject(Result);
-    end;
-  end;
-
-var
-  LXml: string;
-  LClassName: string;
-  LRootContent: string;
-  LDeclEnd: Integer;
 begin
-  if AData.Trim.IsEmpty then
-    raise ESerializationException.Create('Cannot deserialize empty XML');
-
-  LXml := AData.Trim;
-  if LXml.StartsWith('<?xml') then
-  begin
-    LDeclEnd := LXml.IndexOf('?>');
-    if LDeclEnd >= 0 then
-      LXml := LXml.Substring(LDeclEnd + 2).Trim;
-  end;
-
-  LClassName := AClass.ClassName;
-
-  if not AContext.IsAllowedType(AClass) then
-    raise ESerializationException.CreateFmt('Unauthorized type for deserialization: %s', [AClass.ClassName]);
-
-  if ExtractTagContent(LXml, LClassName, LRootContent) then
-    Result := XmlToObject(LRootContent, AClass)
-  else
-    Result := XmlToObject(LXml, AClass);
+  Result := XmlDeserializeDocument(AData, AClass, AContext, FOptions, FRttiContext);
 end;
 
 { TBinarySerializer }
@@ -1801,298 +989,58 @@ begin
 end;
 
 procedure TBinarySerializer.WriteString(AStream: TStream; const AValue: string);
-var
-  LLen: Integer;
-  LBytes: TBytes;
 begin
-  LBytes := TEncoding.UTF8.GetBytes(AValue);
-  LLen := Length(LBytes);
-  AStream.WriteBuffer(LLen, SizeOf(LLen));
-  if LLen > 0 then
-    AStream.WriteBuffer(LBytes[0], LLen);
+  BinWriteString(AStream, AValue);
 end;
 
 function TBinarySerializer.ReadString(AStream: TStream): string;
-const
-  // CR-017: 长度字段无上限时可被构造为 2GB 级分配（OOM）
-  MAX_BINARY_STRING_BYTES = 16 * 1024 * 1024;
-var
-  LLen: Integer;
-  LBytes: TBytes;
 begin
-  AStream.ReadBuffer(LLen, SizeOf(LLen));
-  if (LLen < 0) or (LLen > MAX_BINARY_STRING_BYTES) then
-    raise ESerializationException.CreateFmt(
-      '二进制流字符串长度非法: %d', [LLen]);
-  if LLen > 0 then
-  begin
-    SetLength(LBytes, LLen);
-    AStream.ReadBuffer(LBytes[0], LLen);
-    Result := TEncoding.UTF8.GetString(LBytes);
-  end
-  else
-    Result := '';
+  Result := BinReadString(AStream);
 end;
 
 procedure TBinarySerializer.WriteInteger(AStream: TStream; AValue: Int64);
 begin
-  AStream.WriteBuffer(AValue, SizeOf(AValue));
+  BinWriteInteger(AStream, AValue);
 end;
 
 function TBinarySerializer.ReadInteger(AStream: TStream): Int64;
 begin
-  AStream.ReadBuffer(Result, SizeOf(Result));
+  Result := BinReadInteger(AStream);
 end;
 
 procedure TBinarySerializer.WriteFloat(AStream: TStream; AValue: Double);
 begin
-  AStream.WriteBuffer(AValue, SizeOf(AValue));
+  BinWriteFloat(AStream, AValue);
 end;
 
 function TBinarySerializer.ReadFloat(AStream: TStream): Double;
 begin
-  AStream.ReadBuffer(Result, SizeOf(Result));
+  Result := BinReadFloat(AStream);
 end;
 
 function TBinarySerializer.ShouldSerialize(AProp: TRttiProperty): Boolean;
-var
-  LAttr: TCustomAttribute;
 begin
-  Result := AProp.Visibility = mvPublished;
-  
-  for LAttr in AProp.GetAttributes do
-  begin
-    if LAttr is SerializeIgnoreAttribute then
-      Exit(False);
-    if LAttr is SerializeAttribute then
-      Exit(True);
-  end;
+  Result := BinShouldSerializeProp(AProp);
 end;
 
 procedure TBinarySerializer.WriteValue(AStream: TStream; const AValue: TValue; AContext: TSerializationContext);
-var
-  LKind: Byte;
 begin
-  if AValue.IsEmpty then
-  begin
-    LKind := 0;
-    AStream.WriteBuffer(LKind, 1);
-    Exit;
-  end;
-  
-  LKind := Byte(AValue.Kind);
-  AStream.WriteBuffer(LKind, 1);
-  
-  case AValue.Kind of
-    tkInteger, tkInt64:
-      WriteInteger(AStream, AValue.AsInt64);
-      
-    tkFloat:
-      WriteFloat(AStream, AValue.AsExtended);
-      
-    tkString, tkLString, tkWString, tkUString:
-      WriteString(AStream, AValue.AsString);
-      
-    tkEnumeration:
-      WriteInteger(AStream, AValue.AsOrdinal);
-      
-    tkClass:
-      WriteObject(AStream, AValue.AsObject, AContext);
-
-    tkRecord, tkMRecord:
-      // CR-015: 此后 kind 字节被写入但值被丢弃（静默丢数据），改为显式失败
-      raise ESerializationException.CreateFmt(
-        '二进制序列化暂不支持 record 字段: %s（请改用 JSON 序列化器）',
-        [AValue.TypeInfo.Name]);
-  end;
+  BinWriteValue(AStream, AValue, AContext, FRttiContext);
 end;
 
 procedure TBinarySerializer.WriteObject(AStream: TStream; AObject: TObject; AContext: TSerializationContext);
-var
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LValue: TValue;
-  LIsNull: Byte;
-  LPropCount: Integer;
-  LProps: TList<TRttiProperty>;
 begin
-  // Write null marker
-  if not Assigned(AObject) then
-  begin
-    LIsNull := 1;
-    AStream.WriteBuffer(LIsNull, 1);
-    Exit;
-  end;
-  
-  LIsNull := 0;
-  AStream.WriteBuffer(LIsNull, 1);
-  
-  AContext.EnterObject(AObject);
-  try
-    // Write class name
-    WriteString(AStream, AObject.ClassName);
-    
-    // Collect properties
-    LProps := TList<TRttiProperty>.Create;
-    try
-      LType := FRttiContext.GetType(AObject.ClassType);
-      for LProp in LType.GetProperties do
-      begin
-        if ShouldSerialize(LProp) then
-          LProps.Add(LProp);
-      end;
-      
-      // Write property count
-      LPropCount := LProps.Count;
-      AStream.WriteBuffer(LPropCount, SizeOf(LPropCount));
-      
-      // Write properties
-      for LProp in LProps do
-      begin
-        WriteString(AStream, LProp.Name);
-        LValue := LProp.GetValue(AObject);
-        WriteValue(AStream, LValue, AContext);
-      end;
-    finally
-      LProps.Free;
-    end;
-  finally
-    AContext.LeaveObject(AObject);
-  end;
+  BinWriteObject(AStream, AObject, AContext, FRttiContext);
 end;
 
 function TBinarySerializer.ReadValue(AStream: TStream; ATypeInfo: PTypeInfo; AContext: TSerializationContext): TValue;
-var
-  LKind: Byte;
-  LOrdinal: Integer;
 begin
-  AStream.ReadBuffer(LKind, 1);
-
-  if LKind = 0 then
-    Exit(TValue.Empty);
-
-  // CR-017: kind 字节与目标属性类型不符说明流被篡改或版本错位，
-  // 此前会按垃圾继续解析（tkClass 分支甚至把整数当类指针解引用）。
-  if Assigned(ATypeInfo) and
-     not ((TTypeKind(LKind) = ATypeInfo.Kind) or
-          ((TTypeKind(LKind) in [tkInteger, tkInt64]) and
-           (ATypeInfo.Kind in [tkInteger, tkInt64]))) then
-    raise ESerializationException.CreateFmt(
-      '二进制流类型不匹配: 流内 kind=%d，目标 %s (kind=%d)',
-      [LKind, ATypeInfo.Name, Ord(ATypeInfo.Kind)]);
-
-  case TTypeKind(LKind) of
-    tkInteger:
-      Result := TValue.From<Integer>(ReadInteger(AStream));
-      
-    tkInt64:
-      Result := TValue.From<Int64>(ReadInteger(AStream));
-      
-    tkFloat:
-      Result := TValue.From<Double>(ReadFloat(AStream));
-      
-    tkString, tkLString, tkWString, tkUString:
-      Result := TValue.From<string>(ReadString(AStream));
-      
-    tkEnumeration:
-      begin
-        // CR-018: 二进制路径同样校验枚举序数范围（流内数据可能被篡改）
-        LOrdinal := ReadInteger(AStream);
-        ValidateEnumOrdinal(ATypeInfo, LOrdinal, IntToStr(LOrdinal));
-        Result := TValue.FromOrdinal(ATypeInfo, LOrdinal);
-      end;
-      
-    tkClass:
-      begin
-        if Assigned(ATypeInfo) then
-          Result := TValue.From<TObject>(ReadObject(AStream, GetTypeData(ATypeInfo).ClassType, AContext))
-        else
-          Result := TValue.From<TObject>(ReadObject(AStream, nil, AContext));
-      end;
-
-    tkRecord, tkMRecord:
-      // CR-015: 防御分支——写入端已拒绝 record，读到即流被篡改/版本不符
-      raise ESerializationException.CreateFmt(
-        '二进制反序列化不支持 record kind: %s', [ATypeInfo.Name]);
-
-    else
-      // CR-017: 未知 kind 不再静默吞成 Empty（旧数据丢失不可见）
-      raise ESerializationException.CreateFmt(
-        '二进制流包含不支持的值类型 kind=%d', [LKind]);
-  end;
+  Result := BinReadValue(AStream, ATypeInfo, AContext, FTypeRegistry, FRttiContext);
 end;
 
 function TBinarySerializer.ReadObject(AStream: TStream; AClass: TClass; AContext: TSerializationContext): TObject;
-var
-  LIsNull: Byte;
-  LClassName: string;
-  LPropCount: Integer;
-  I: Integer;
-  LPropName: string;
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LValue: TValue;
-  LActualClass: TClass;
 begin
-  AStream.ReadBuffer(LIsNull, 1);
-  if LIsNull = 1 then
-    Exit(nil);
-    
-  // Read class name
-  LClassName := ReadString(AStream);
-  
-  // Determine actual class
-  if not FTypeRegistry.TryGetClass(LClassName, LActualClass) then
-    LActualClass := AClass;
-    
-  if not Assigned(LActualClass) then
-    raise ESerializationException.CreateFmt('Cannot deserialize unknown class: %s', [LClassName]);
-
-  // CR-017: 二进制路径此前完全绕过类型白名单（仅 JSON/XML 检查），
-  // 流内任意已注册类名都会被实例化。
-  if not AContext.IsAllowedType(LActualClass) then
-    raise ESerializationException.CreateFmt(
-      '类型不在反序列化白名单内: %s', [LActualClass.ClassName]);
-
-  // CR-017: 注册表解析出的类必须是声明类的自身或后代，防止类型替换
-  if (AClass <> nil) and not LActualClass.InheritsFrom(AClass) then
-    raise ESerializationException.CreateFmt(
-      '流内类 %s 与声明类型 %s 不兼容',
-      [LActualClass.ClassName, AClass.ClassName]);
-    
-  // Create instance
-  LType := FRttiContext.GetType(LActualClass);
-  Result := LType.AsInstance.MetaclassType.Create;
-  
-  AContext.EnterObject(Result);
-  try
-    // Read property count
-    AStream.ReadBuffer(LPropCount, SizeOf(LPropCount));
-
-    // CR-017: 属性数上限，防止被构造的流驱动超长循环
-    if (LPropCount < 0) or (LPropCount > 100000) then
-      raise ESerializationException.CreateFmt(
-        '二进制流属性数非法: %d', [LPropCount]);
-
-    // Read properties
-    for I := 0 to LPropCount - 1 do
-    begin
-      LPropName := ReadString(AStream);
-      LProp := LType.GetProperty(LPropName);
-      
-      if Assigned(LProp) then
-      begin
-        LValue := ReadValue(AStream, LProp.PropertyType.Handle, AContext);
-        if not LValue.IsEmpty then
-          LProp.SetValue(Result, LValue);
-      end
-      else
-        // Skip unknown property
-        ReadValue(AStream, nil, AContext);
-    end;
-  finally
-    AContext.LeaveObject(Result);
-  end;
+  Result := BinReadObject(AStream, AClass, AContext, FTypeRegistry, FRttiContext);
 end;
 
 function TBinarySerializer.DoSerialize(AObject: TObject; AContext: TSerializationContext): string;

@@ -377,6 +377,9 @@ type
 
 implementation
 
+uses
+  DeepBase.Reflection.DeepOps;
+
 { TPropertyInfoEx }
 
 function TPropertyInfoEx.IsReadable: Boolean;
@@ -541,43 +544,13 @@ begin
 end;
 
 class function TTypeInfo.GetBaseTypes(AType: TRttiType): TArray<TRttiType>;
-var
-  LList: TList<TRttiType>;
-  LCurrent: TRttiType;
 begin
-  LList := TList<TRttiType>.Create;
-  try
-    LCurrent := AType;
-    while LCurrent <> nil do
-    begin
-      LList.Add(LCurrent);
-      if LCurrent is TRttiInstanceType then
-        LCurrent := TRttiInstanceType(LCurrent).BaseType
-      else
-        LCurrent := nil;
-    end;
-    Result := LList.ToArray;
-  finally
-    LList.Free;
-  end;
+  Result := ReflGetBaseTypes(AType);
 end;
 
 class function TTypeInfo.GetInterfaces(AType: TRttiType): TArray<TRttiInterfaceType>;
-var
-  LList: TList<TRttiInterfaceType>;
-  LIntf: TRttiInterfaceType;
 begin
-  LList := TList<TRttiInterfaceType>.Create;
-  try
-    if AType is TRttiInstanceType then
-    begin
-      for LIntf in TRttiInstanceType(AType).GetImplementedInterfaces do
-        LList.Add(LIntf);
-    end;
-    Result := LList.ToArray;
-  finally
-    LList.Free;
-  end;
+  Result := ReflGetInterfaces(AType);
 end;
 
 { TPropertyAccess_ }
@@ -670,33 +643,8 @@ begin
 end;
 
 class function TPropertyAccess_.GetPropertyInfo(AInstance: TObject; const APropertyName: string): TPropertyInfoEx;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LProp: TRttiProperty;
 begin
-  LContext := TTypeInfo.Context;
-  LType := LContext.GetType(AInstance.ClassType);
-  if LType = nil then
-    raise EReflectionException.CreateFmt('Type not found for %s', [AInstance.ClassName]);
-    
-  LProp := LType.GetProperty(APropertyName);
-  if LProp = nil then
-    raise EReflectionException.CreateFmt('Property %s not found', [APropertyName]);
-    
-  Result.Name := LProp.Name;
-  Result.TypeName := LProp.PropertyType.Name;
-  Result.TypeKind := LProp.PropertyType.TypeKind;
-  
-  if LProp.IsReadable and LProp.IsWritable then
-    Result.Access := paReadWrite
-  else if LProp.IsReadable then
-    Result.Access := paRead
-  else
-    Result.Access := paWrite;
-    
-  Result.Visibility := TMemberVisibility(LProp.Visibility);
-  Result.HasDefault := False;
+  Result := ReflGetPropertyInfo(AInstance, APropertyName);
 end;
 
 class function TPropertyAccess_.GetProperties(AInstance: TObject; AVisibilities: TMemberVisibilities): TArray<TPropertyInfoEx>;
@@ -705,44 +653,8 @@ begin
 end;
 
 class function TPropertyAccess_.GetProperties(AClass: TClass; AVisibilities: TMemberVisibilities): TArray<TPropertyInfoEx>;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LList: TList<TPropertyInfoEx>;
-  LInfo: TPropertyInfoEx;
 begin
-  LList := TList<TPropertyInfoEx>.Create;
-  try
-    LContext := TTypeInfo.Context;
-    LType := LContext.GetType(AClass);
-    if LType <> nil then
-    begin
-      for LProp in LType.GetProperties do
-      begin
-        if TMemberVisibility(LProp.Visibility) in AVisibilities then
-        begin
-          LInfo.Name := LProp.Name;
-          LInfo.TypeName := LProp.PropertyType.Name;
-          LInfo.TypeKind := LProp.PropertyType.TypeKind;
-          
-          if LProp.IsReadable and LProp.IsWritable then
-            LInfo.Access := paReadWrite
-          else if LProp.IsReadable then
-            LInfo.Access := paRead
-          else
-            LInfo.Access := paWrite;
-            
-          LInfo.Visibility := TMemberVisibility(LProp.Visibility);
-          LInfo.HasDefault := False;
-          LList.Add(LInfo);
-        end;
-      end;
-    end;
-    Result := LList.ToArray;
-  finally
-    LList.Free;
-  end;
+  Result := ReflGetProperties(AClass, AVisibilities);
 end;
 
 class function TPropertyAccess_.GetPropertyNames(AInstance: TObject): TArray<string>;
@@ -751,62 +663,13 @@ begin
 end;
 
 class function TPropertyAccess_.GetPropertyNames(AClass: TClass): TArray<string>;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LList: TList<string>;
 begin
-  LList := TList<string>.Create;
-  try
-    LContext := TTypeInfo.Context;
-    LType := LContext.GetType(AClass);
-    if LType <> nil then
-    begin
-      for LProp in LType.GetProperties do
-        LList.Add(LProp.Name);
-    end;
-    Result := LList.ToArray;
-  finally
-    LList.Free;
-  end;
+  Result := ReflGetPropertyNames(AClass);
 end;
 
 class procedure TPropertyAccess_.CopyProperties(ASource, ATarget: TObject; const AExclude: TArray<string>);
-var
-  LContext: TRttiContext;
-  LSourceType, LTargetType: TRttiType;
-  LSourceProp, LTargetProp: TRttiProperty;
-  LExcludeSet: TDictionary<string, Boolean>;
-  LName: string;
 begin
-  LExcludeSet := TDictionary<string, Boolean>.Create;
-  try
-    for LName in AExclude do
-      LExcludeSet.AddOrSetValue(LName.ToLower, True);
-      
-    LContext := TTypeInfo.Context;
-    LSourceType := LContext.GetType(ASource.ClassType);
-    LTargetType := LContext.GetType(ATarget.ClassType);
-    
-    if (LSourceType = nil) or (LTargetType = nil) then
-      Exit;
-      
-    for LSourceProp in LSourceType.GetProperties do
-    begin
-      if LExcludeSet.ContainsKey(LSourceProp.Name.ToLower) then
-        Continue;
-        
-      if not LSourceProp.IsReadable then
-        Continue;
-        
-      LTargetProp := LTargetType.GetProperty(LSourceProp.Name);
-      if (LTargetProp <> nil) and LTargetProp.IsWritable then
-        LTargetProp.SetValue(ATarget, LSourceProp.GetValue(ASource));
-    end;
-  finally
-    LExcludeSet.Free;
-  end;
+  ReflCopyProperties(ASource, ATarget, AExclude);
 end;
 
 { TFieldAccess }
@@ -893,25 +756,8 @@ begin
 end;
 
 class function TFieldAccess.GetFieldInfo(AInstance: TObject; const AFieldName: string): TFieldInfoEx;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LField: TRttiField;
 begin
-  LContext := TTypeInfo.Context;
-  LType := LContext.GetType(AInstance.ClassType);
-  if LType = nil then
-    raise EReflectionException.CreateFmt('Type not found for %s', [AInstance.ClassName]);
-    
-  LField := LType.GetField(AFieldName);
-  if LField = nil then
-    raise EReflectionException.CreateFmt('Field %s not found', [AFieldName]);
-    
-  Result.Name := LField.Name;
-  Result.TypeName := LField.FieldType.Name;
-  Result.TypeKind := LField.FieldType.TypeKind;
-  Result.Offset := LField.Offset;
-  Result.Visibility := TMemberVisibility(LField.Visibility);
+  Result := ReflGetFieldInfo(AInstance, AFieldName);
 end;
 
 class function TFieldAccess.GetFields(AInstance: TObject; AVisibilities: TMemberVisibilities): TArray<TFieldInfoEx>;
@@ -920,36 +766,8 @@ begin
 end;
 
 class function TFieldAccess.GetFields(AClass: TClass; AVisibilities: TMemberVisibilities): TArray<TFieldInfoEx>;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LField: TRttiField;
-  LList: TList<TFieldInfoEx>;
-  LInfo: TFieldInfoEx;
 begin
-  LList := TList<TFieldInfoEx>.Create;
-  try
-    LContext := TTypeInfo.Context;
-    LType := LContext.GetType(AClass);
-    if LType <> nil then
-    begin
-      for LField in LType.GetFields do
-      begin
-        if TMemberVisibility(LField.Visibility) in AVisibilities then
-        begin
-          LInfo.Name := LField.Name;
-          LInfo.TypeName := LField.FieldType.Name;
-          LInfo.TypeKind := LField.FieldType.TypeKind;
-          LInfo.Offset := LField.Offset;
-          LInfo.Visibility := TMemberVisibility(LField.Visibility);
-          LList.Add(LInfo);
-        end;
-      end;
-    end;
-    Result := LList.ToArray;
-  finally
-    LList.Free;
-  end;
+  Result := ReflGetFields(AClass, AVisibilities);
 end;
 
 { TMethodInvoke }
@@ -1019,37 +837,8 @@ begin
 end;
 
 class function TMethodInvoke.GetMethodInfo(AInstance: TObject; const AMethodName: string): TMethodInfoEx;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LMethod: TRttiMethod;
-  LParams: TArray<TRttiParameter>;
-  I: Integer;
 begin
-  LContext := TTypeInfo.Context;
-  LType := LContext.GetType(AInstance.ClassType);
-  if LType = nil then
-    raise EReflectionException.CreateFmt('Type not found for %s', [AInstance.ClassName]);
-    
-  LMethod := LType.GetMethod(AMethodName);
-  if LMethod = nil then
-    raise EReflectionException.CreateFmt('Method %s not found', [AMethodName]);
-    
-  Result.Name := LMethod.Name;
-  Result.IsFunction := LMethod.ReturnType <> nil;
-  if Result.IsFunction then
-    Result.ReturnType := LMethod.ReturnType.Name
-  else
-    Result.ReturnType := '';
-  Result.IsClassMethod := LMethod.IsClassMethod;
-  Result.IsStatic := LMethod.IsStatic;
-  Result.Visibility := TMemberVisibility(LMethod.Visibility);
-  
-  LParams := LMethod.GetParameters;
-  Result.ParameterCount := Length(LParams);
-  SetLength(Result.Parameters, Result.ParameterCount);
-  for I := 0 to High(LParams) do
-    Result.Parameters[I] := LParams[I].Name + ': ' + LParams[I].ParamType.Name;
+  Result := ReflGetMethodInfo(AInstance, AMethodName);
 end;
 
 class function TMethodInvoke.GetMethods(AInstance: TObject; AVisibilities: TMemberVisibilities): TArray<TMethodInfoEx>;
@@ -1058,52 +847,8 @@ begin
 end;
 
 class function TMethodInvoke.GetMethods(AClass: TClass; AVisibilities: TMemberVisibilities): TArray<TMethodInfoEx>;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LMethod: TRttiMethod;
-  LList: TList<TMethodInfoEx>;
-  LInfo: TMethodInfoEx;
-  LParams: TArray<TRttiParameter>;
-  I: Integer;
 begin
-  LList := TList<TMethodInfoEx>.Create;
-  try
-    LContext := TTypeInfo.Context;
-    LType := LContext.GetType(AClass);
-    if LType <> nil then
-    begin
-      for LMethod in LType.GetMethods do
-      begin
-        if TMemberVisibility(LMethod.Visibility) in AVisibilities then
-        begin
-          LInfo.Name := LMethod.Name;
-          LInfo.IsFunction := LMethod.ReturnType <> nil;
-          if LInfo.IsFunction then
-            LInfo.ReturnType := LMethod.ReturnType.Name
-          else
-            LInfo.ReturnType := '';
-          LInfo.IsClassMethod := LMethod.IsClassMethod;
-          LInfo.IsStatic := LMethod.IsStatic;
-          LInfo.Visibility := TMemberVisibility(LMethod.Visibility);
-          
-          LParams := LMethod.GetParameters;
-          LInfo.ParameterCount := Length(LParams);
-          SetLength(LInfo.Parameters, LInfo.ParameterCount);
-          for I := 0 to High(LParams) do
-            if LParams[I].ParamType <> nil then
-              LInfo.Parameters[I] := LParams[I].Name + ': ' + LParams[I].ParamType.Name
-            else
-              LInfo.Parameters[I] := LParams[I].Name + ': ?';
-            
-          LList.Add(LInfo);
-        end;
-      end;
-    end;
-    Result := LList.ToArray;
-  finally
-    LList.Free;
-  end;
+  Result := ReflGetMethods(AClass, AVisibilities);
 end;
 
 { TAttributeUtils }
@@ -1309,139 +1054,23 @@ begin
 end;
 
 class function TObjectUtils.Equals(AObj1, AObj2: TObject; const AExclude: TArray<string>): Boolean;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LValue1, LValue2: TValue;
-  LExcludeSet: TDictionary<string, Boolean>;
-  LName: string;
 begin
-  if (AObj1 = nil) and (AObj2 = nil) then
-    Exit(True);
-  if (AObj1 = nil) or (AObj2 = nil) then
-    Exit(False);
-  if AObj1.ClassType <> AObj2.ClassType then
-    Exit(False);
-    
-  LExcludeSet := TDictionary<string, Boolean>.Create;
-  try
-    for LName in AExclude do
-      LExcludeSet.AddOrSetValue(LName.ToLower, True);
-      
-    LContext := TTypeInfo.Context;
-    LType := LContext.GetType(AObj1.ClassType);
-    
-    if LType <> nil then
-    begin
-      for LProp in LType.GetProperties do
-      begin
-        if LExcludeSet.ContainsKey(LProp.Name.ToLower) then
-          Continue;
-          
-        if not LProp.IsReadable then
-          Continue;
-          
-        LValue1 := LProp.GetValue(AObj1);
-        LValue2 := LProp.GetValue(AObj2);
-        
-        if LValue1.ToString <> LValue2.ToString then
-          Exit(False);
-      end;
-    end;
-    
-    Result := True;
-  finally
-    LExcludeSet.Free;
-  end;
+  Result := ReflObjEquals(AObj1, AObj2, AExclude);
 end;
 
 class function TObjectUtils.GetDifferences(AObj1, AObj2: TObject): TArray<string>;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LValue1, LValue2: TValue;
-  LList: TList<string>;
 begin
-  LList := TList<string>.Create;
-  try
-    if (AObj1 = nil) or (AObj2 = nil) then
-    begin
-      LList.Add('One or both objects are nil');
-      Exit(LList.ToArray);
-    end;
-    
-    LContext := TTypeInfo.Context;
-    LType := LContext.GetType(AObj1.ClassType);
-    
-    if LType <> nil then
-    begin
-      for LProp in LType.GetProperties do
-      begin
-        if not LProp.IsReadable then
-          Continue;
-          
-        LValue1 := LProp.GetValue(AObj1);
-        LValue2 := LProp.GetValue(AObj2);
-        
-        if LValue1.ToString <> LValue2.ToString then
-          LList.Add(LProp.Name);
-      end;
-    end;
-    
-    Result := LList.ToArray;
-  finally
-    LList.Free;
-  end;
+  Result := ReflObjDifferences(AObj1, AObj2);
 end;
 
 class function TObjectUtils.ToDictionary(AInstance: TObject): TDictionary<string, TValue>;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LProp: TRttiProperty;
 begin
-  Result := TDictionary<string, TValue>.Create;
-  
-  if AInstance = nil then
-    Exit;
-    
-  LContext := TTypeInfo.Context;
-  LType := LContext.GetType(AInstance.ClassType);
-  
-  if LType <> nil then
-  begin
-    for LProp in LType.GetProperties do
-    begin
-      if LProp.IsReadable then
-        Result.Add(LProp.Name, LProp.GetValue(AInstance));
-    end;
-  end;
+  Result := ReflObjToDictionary(AInstance);
 end;
 
 class procedure TObjectUtils.FromDictionary(AInstance: TObject; const AValues: TDictionary<string, TValue>);
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LProp: TRttiProperty;
-  LPair: TPair<string, TValue>;
 begin
-  if AInstance = nil then
-    Exit;
-    
-  LContext := TTypeInfo.Context;
-  LType := LContext.GetType(AInstance.ClassType);
-  
-  if LType <> nil then
-  begin
-    for LPair in AValues do
-    begin
-      LProp := LType.GetProperty(LPair.Key);
-      if (LProp <> nil) and LProp.IsWritable then
-        LProp.SetValue(AInstance, LPair.Value);
-    end;
-  end;
+  ReflObjFromDictionary(AInstance, AValues);
 end;
 
 class function TObjectUtils.CreateInstance(AClass: TClass): TObject;
@@ -1450,44 +1079,8 @@ begin
 end;
 
 class function TObjectUtils.CreateInstance(AClass: TClass; const AArgs: array of TValue): TObject;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LMethod: TRttiMethod;
-  LParams: TArray<TRttiParameter>;
-  LValue: TValue;
 begin
-  LContext := TTypeInfo.Context;
-  LType := LContext.GetType(AClass);
-  
-  if LType = nil then
-    raise EReflectionException.CreateFmt('Type not found for %s', [AClass.ClassName]);
-    
-  // Find matching constructor
-  for LMethod in LType.GetMethods do
-  begin
-    if LMethod.IsConstructor then
-    begin
-      LParams := LMethod.GetParameters;
-      if Length(LParams) = Length(AArgs) then
-      begin
-        LValue := LMethod.Invoke(AClass, AArgs);
-        Exit(LValue.AsObject);
-      end;
-    end;
-  end;
-  
-  // Try default constructor
-  for LMethod in LType.GetMethods do
-  begin
-    if LMethod.IsConstructor and (Length(LMethod.GetParameters) = 0) then
-    begin
-      LValue := LMethod.Invoke(AClass, []);
-      Exit(LValue.AsObject);
-    end;
-  end;
-  
-  raise EReflectionException.CreateFmt('No suitable constructor found for %s', [AClass.ClassName]);
+  Result := ReflCreateInstance(AClass, AArgs);
 end;
 
 class function TObjectUtils.CreateInstance<T>: T;
@@ -1682,47 +1275,12 @@ end;
 
 class function TValueConverter.ToString(const AValue: TValue): string;
 begin
-  case AValue.Kind of
-    tkUnknown: Result := '';
-    tkInteger: Result := IntToStr(AValue.AsInteger);
-    tkChar: Result := string(AValue.AsType<AnsiChar>);
-    tkEnumeration: 
-      if AValue.TypeInfo = TypeInfo(Boolean) then
-        Result := BoolToStr(AValue.AsBoolean, True)
-      else
-        Result := System.TypInfo.GetEnumName(AValue.TypeInfo, AValue.AsOrdinal);
-    tkFloat: Result := FloatToStr(AValue.AsExtended);
-    tkString, tkLString, tkWString, tkUString: Result := AValue.AsString;
-    tkClass: 
-      if AValue.AsObject <> nil then
-        Result := AValue.AsObject.ClassName
-      else
-        Result := 'nil';
-    tkInt64: Result := IntToStr(AValue.AsInt64);
-  else
-    Result := AValue.ToString;
-  end;
+  Result := ReflValueToString(AValue);
 end;
 
 class function TValueConverter.FromString(const AValue: string; ATargetType: TRttiType): TValue;
 begin
-  if ATargetType = nil then
-    raise EReflectionException.Create('Target type is nil');
-    
-  case ATargetType.TypeKind of
-    tkInteger: Result := StrToIntDef(AValue, 0);
-    tkFloat: Result := StrToFloatDef(AValue, 0);
-    tkString, tkLString, tkWString, tkUString: Result := AValue;
-    tkEnumeration:
-      if ATargetType.Handle = TypeInfo(Boolean) then
-        Result := StrToBoolDef(AValue, False)
-      else
-        Result := TValue.FromOrdinal(ATargetType.Handle, 
-          System.TypInfo.GetEnumValue(ATargetType.Handle, AValue));
-    tkInt64: Result := StrToInt64Def(AValue, 0);
-  else
-    Result := TValue.Empty;
-  end;
+  Result := ReflValueFromString(AValue, ATargetType);
 end;
 
 class function TValueConverter.FromString<T>(const AValue: string): T;
@@ -1737,12 +1295,7 @@ end;
 
 class function TValueConverter.CanConvert(const AValue: TValue; ATargetType: TRttiType): Boolean;
 begin
-  try
-    AValue.Cast(ATargetType.Handle);
-    Result := True;
-  except
-    Result := False;
-  end;
+  Result := ReflCanConvert(AValue, ATargetType);
 end;
 
 class function TValueConverter.CanConvert<TSource, TTarget>: Boolean;
@@ -1917,22 +1470,8 @@ end;
 { TListUtils }
 
 class function TListUtils.GetItemType(AList: TObject): TRttiType;
-var
-  LContext: TRttiContext;
-  LType: TRttiType;
-  LMethod: TRttiMethod;
 begin
-  Result := nil;
-  LContext := TTypeInfo.Context;
-  LType := LContext.GetType(AList.ClassType);
-  
-  if LType = nil then
-    Exit;
-    
-  // Look for GetItem method to determine item type
-  LMethod := LType.GetMethod('GetItem');
-  if (LMethod <> nil) and (LMethod.ReturnType <> nil) then
-    Result := LMethod.ReturnType;
+  Result := ReflListGetItemType(AList);
 end;
 
 class function TListUtils.GetCount(AList: TObject): Integer;
@@ -1962,9 +1501,7 @@ end;
 
 class function TListUtils.IsList(AType: TRttiType): Boolean;
 begin
-  Result := (AType <> nil) and 
-            (AType.QualifiedName.StartsWith('System.Generics.Collections.TList<') or
-             AType.QualifiedName.StartsWith('System.Generics.Collections.TObjectList<'));
+  Result := ReflListIsList(AType);
 end;
 
 class function TListUtils.IsList(AInstance: TObject): Boolean;

@@ -34,9 +34,13 @@ requires
 contains
   DeepBase.IoC in 'Core\DeepBase.IoC.pas',
   DeepBase.Serialization in 'Core\DeepBase.Serialization.pas',
+  DeepBase.Serialization.JsonCodec in 'Core\DeepBase.Serialization.JsonCodec.pas',
+  DeepBase.Serialization.XmlBinaryCodec in 'Core\DeepBase.Serialization.XmlBinaryCodec.pas',
   DeepBase.EventBus in 'Core\DeepBase.EventBus.pas',
   DeepBase.Scheduler in 'Core\DeepBase.Scheduler.pas',
   DeepBase.WorkerQueue in 'Core\DeepBase.WorkerQueue.pas',
+  DeepBase.WorkerQueue.Storage in 'Core\DeepBase.WorkerQueue.Storage.pas',
+  DeepBase.WorkerQueue.Scheduler in 'Core\DeepBase.WorkerQueue.Scheduler.pas',
   DeepBase.Services.Interfaces in 'Core\DeepBase.Services.Interfaces.pas',
   DeepBase.Services.Crypto in 'Core\DeepBase.Services.Crypto.pas',
   DeepBase.Services.Math in 'Core\DeepBase.Services.Math.pas',

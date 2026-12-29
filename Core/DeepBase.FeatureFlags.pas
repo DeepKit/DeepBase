@@ -451,6 +451,9 @@ function FeatureFlags: TFeatureFlagManager;
 
 implementation
 
+uses
+  DeepBase.FeatureFlags.Targeting;
+
 var
   GFeatureFlagManager: TFeatureFlagManager = nil;
   GManagerLock: TCriticalSection = nil;
@@ -560,256 +563,23 @@ begin
 end;
 
 class function TTargetingRule.CompareSemVer(const AVersionA, AVersionB: string): Integer;
-
-  procedure ParseSemVer(const AVersion: string; var AMajor, AMinor, APatch: Integer; var AValid: Boolean);
-  var
-    LParts: TArray<string>;
-  begin
-    AValid := False;
-    LParts := AVersion.Split(['.']);
-    if Length(LParts) <> 3 then
-      Exit;
-    try
-      AMajor := StrToInt(LParts[0]);
-      AMinor := StrToInt(LParts[1]);
-      APatch := StrToInt(LParts[2]);
-      AValid := True;
-    except
-      on EConvertError do
-        Exit;
-    end;
-  end;
-
-var
-  LMajA, LMinA, LPatA: Integer;
-  LMajB, LMinB, LPatB: Integer;
-  LValidA, LValidB: Boolean;
 begin
-  ParseSemVer(AVersionA, LMajA, LMinA, LPatA, LValidA);
-  ParseSemVer(AVersionB, LMajB, LMinB, LPatB, LValidB);
-
-  if not LValidA or not LValidB then
-    Exit(0);
-
-  if LMajA <> LMajB then
-  begin
-    if LMajA > LMajB then Exit(1) else Exit(-1);
-  end;
-  if LMinA <> LMinB then
-  begin
-    if LMinA > LMinB then Exit(1) else Exit(-1);
-  end;
-  if LPatA <> LPatB then
-  begin
-    if LPatA > LPatB then Exit(1) else Exit(-1);
-  end;
-  Result := 0;
+  Result := FFCompareSemVer(AVersionA, AVersionB);
 end;
 
 function TTargetingRule.Evaluate(const AContext: TFlagContext): Boolean;
-var
-  LAttrValue: Variant;
-  LStrValue, LAttrStr: string;
-  I: Integer;
 begin
-  Result := False;
-  
-  if not AContext.HasAttribute(FAttribute) then
-    Exit;
-    
-  LAttrValue := AContext.GetAttribute(FAttribute);
-  LAttrStr := VarToStr(LAttrValue);
-  LStrValue := VarToStr(FValue);
-  
-  case FOperator of
-    toEquals:
-      Result := LAttrStr = LStrValue;
-      
-    toNotEquals:
-      Result := LAttrStr <> LStrValue;
-      
-    toContains:
-      Result := Pos(LStrValue, LAttrStr) > 0;
-      
-    toNotContains:
-      Result := Pos(LStrValue, LAttrStr) = 0;
-      
-    toStartsWith:
-      Result := Copy(LAttrStr, 1, Length(LStrValue)) = LStrValue;
-      
-    toEndsWith:
-      if Length(LStrValue) > Length(LAttrStr) then
-        Result := False
-      else
-        Result := Copy(LAttrStr, Length(LAttrStr) - Length(LStrValue) + 1, Length(LStrValue)) = LStrValue;
-      
-    toIn:
-      begin
-        for I := 0 to High(FValues) do
-        begin
-          if LAttrStr = FValues[I] then
-          begin
-            Result := True;
-            Break;
-          end;
-        end;
-      end;
-      
-    toNotIn:
-      begin
-        Result := True;
-        for I := 0 to High(FValues) do
-        begin
-          if LAttrStr = FValues[I] then
-          begin
-            Result := False;
-            Break;
-          end;
-        end;
-      end;
-      
-    toGreaterThan:
-      begin
-        if VarIsNumeric(LAttrValue) and VarIsNumeric(FValue) then
-          Result := Double(LAttrValue) > Double(FValue)
-        else
-          Result := LAttrStr > LStrValue;
-      end;
-      
-    toLessThan:
-      begin
-        if VarIsNumeric(LAttrValue) and VarIsNumeric(FValue) then
-          Result := Double(LAttrValue) < Double(FValue)
-        else
-          Result := LAttrStr < LStrValue;
-      end;
-      
-    toGreaterOrEqual:
-      begin
-        if VarIsNumeric(LAttrValue) and VarIsNumeric(FValue) then
-          Result := Double(LAttrValue) >= Double(FValue)
-        else
-          Result := LAttrStr >= LStrValue;
-      end;
-      
-    toLessOrEqual:
-      begin
-        if VarIsNumeric(LAttrValue) and VarIsNumeric(FValue) then
-          Result := Double(LAttrValue) <= Double(FValue)
-        else
-          Result := LAttrStr <= LStrValue;
-      end;
-      
-    toRegex:
-      begin
-        try
-          Result := TRegEx.IsMatch(LAttrStr, LStrValue);
-        except
-          Result := False;
-        end;
-      end;
-      
-    toSemVerGT, toSemVerLT, toSemVerEQ:
-      begin
-        var LCompare := CompareSemVer(LAttrStr, LStrValue);
-        case FOperator of
-          toSemVerGT: Result := LCompare > 0;
-          toSemVerLT: Result := LCompare < 0;
-          toSemVerEQ: Result := LCompare = 0;
-        end;
-      end;
-  end;
+  Result := FFEvaluateRule(FAttribute, FOperator, FValue, FValues, AContext);
 end;
 
 class function TTargetingRule.FromJSON(AJSON: TJSONObject): TTargetingRule;
-var
-  LOpStr: string;
-  LOperator: TTargetOperator;
-  LValues: TJSONArray;
-  LValueStrings: TArray<string>;
-  I: Integer;
 begin
-  LOpStr := AJSON.GetValue<string>('operator', 'equals');
-  
-  if LOpStr = 'equals' then LOperator := toEquals
-  else if LOpStr = 'notEquals' then LOperator := toNotEquals
-  else if LOpStr = 'contains' then LOperator := toContains
-  else if LOpStr = 'notContains' then LOperator := toNotContains
-  else if LOpStr = 'startsWith' then LOperator := toStartsWith
-  else if LOpStr = 'endsWith' then LOperator := toEndsWith
-  else if LOpStr = 'in' then LOperator := toIn
-  else if LOpStr = 'notIn' then LOperator := toNotIn
-  else if LOpStr = 'gt' then LOperator := toGreaterThan
-  else if LOpStr = 'lt' then LOperator := toLessThan
-  else if LOpStr = 'gte' then LOperator := toGreaterOrEqual
-  else if LOpStr = 'lte' then LOperator := toLessOrEqual
-  else if LOpStr = 'regex' then LOperator := toRegex
-  else if LOpStr = 'semverGt' then LOperator := toSemVerGT
-  else if LOpStr = 'semverLt' then LOperator := toSemVerLT
-  else if LOpStr = 'semverEq' then LOperator := toSemVerEQ
-  else LOperator := toEquals;
-  
-  if AJSON.TryGetValue<TJSONArray>('values', LValues) then
-  begin
-    SetLength(LValueStrings, LValues.Count);
-    for I := 0 to LValues.Count - 1 do
-      LValueStrings[I] := LValues.Items[I].Value;
-    Result := TTargetingRule.Create(
-      AJSON.GetValue<string>('attribute', ''),
-      LOperator,
-      LValueStrings
-    );
-  end
-  else
-  begin
-    Result := TTargetingRule.Create(
-      AJSON.GetValue<string>('attribute', ''),
-      LOperator,
-      AJSON.GetValue<string>('value', '')
-    );
-  end;
+  Result := FFRuleFromJson(AJSON);
 end;
 
 function TTargetingRule.ToJSON: TJSONObject;
-var
-  LOpStr: string;
-  LValues: TJSONArray;
-  I: Integer;
 begin
-  Result := TJSONObject.Create;
-  Result.AddPair('attribute', FAttribute);
-  
-  case FOperator of
-    toEquals: LOpStr := 'equals';
-    toNotEquals: LOpStr := 'notEquals';
-    toContains: LOpStr := 'contains';
-    toNotContains: LOpStr := 'notContains';
-    toStartsWith: LOpStr := 'startsWith';
-    toEndsWith: LOpStr := 'endsWith';
-    toIn: LOpStr := 'in';
-    toNotIn: LOpStr := 'notIn';
-    toGreaterThan: LOpStr := 'gt';
-    toLessThan: LOpStr := 'lt';
-    toGreaterOrEqual: LOpStr := 'gte';
-    toLessOrEqual: LOpStr := 'lte';
-    toRegex: LOpStr := 'regex';
-    toSemVerGT: LOpStr := 'semverGt';
-    toSemVerLT: LOpStr := 'semverLt';
-    toSemVerEQ: LOpStr := 'semverEq';
-  else
-    LOpStr := 'equals';
-  end;
-  Result.AddPair('operator', LOpStr);
-  
-  if Length(FValues) > 0 then
-  begin
-    LValues := TJSONArray.Create;
-    for I := 0 to High(FValues) do
-      LValues.Add(FValues[I]);
-    Result.AddPair('values', LValues);
-  end
-  else
-    Result.AddPair('value', VarToStr(FValue));
+  Result := FFRuleToJson(FAttribute, FOperator, FValue, FValues);
 end;
 
 { TFlagVariant }
@@ -841,33 +611,8 @@ begin
 end;
 
 function TFlagSchedule.IsActive: Boolean;
-var
-  LNow: TDateTime;
-  LDayOfWeek: Integer;
-  LHour: Integer;
 begin
-  LNow := Now;
-  
-  // Check date range
-  if (FStartTime > 0) and (LNow < FStartTime) then
-    Exit(False);
-  if (FEndTime > 0) and (LNow > FEndTime) then
-    Exit(False);
-    
-  // Check day of week (0 = Sunday)
-  LDayOfWeek := DayOfTheWeek(LNow) mod 7;
-  if not (LDayOfWeek in FDaysOfWeek) then
-    Exit(False);
-    
-  // Check hour range
-  LHour := HourOf(LNow);
-  if (FStartHour <> 0) or (FEndHour <> 24) then
-  begin
-    if (LHour < FStartHour) or (LHour >= FEndHour) then
-      Exit(False);
-  end;
-  
-  Result := True;
+  Result := FFIsScheduleActive(FStartTime, FEndTime, FDaysOfWeek, FStartHour, FEndHour);
 end;
 
 { TFeatureFlag }
@@ -897,57 +642,8 @@ begin
 end;
 
 function TFeatureFlag.Evaluate(const AContext: TFlagContext; const AFlagManager: TObject): Boolean;
-var
-  LManager: TFeatureFlagManager;
-  LDep: string;
 begin
-  // Check dependencies first
-  if (Length(FDependencies) > 0) and Assigned(AFlagManager) then
-  begin
-    if AFlagManager is TFeatureFlagManager then
-    begin
-      LManager := TFeatureFlagManager(AFlagManager);
-      for LDep in FDependencies do
-      begin
-        if not LManager.IsEnabled(LDep, AContext) then
-          Exit(False);
-      end;
-    end;
-  end;
-  
-  case FState of
-    fsDisabled:
-      Result := False;
-      
-    fsEnabled:
-      Result := True;
-      
-    fsRollout:
-      Result := EvaluateRollout(AContext);
-      
-    fsTargeted:
-      Result := EvaluateTargeting(AContext);
-      
-    fsScheduled:
-      begin
-        if Assigned(FSchedule) and not FSchedule.IsActive then
-          Result := False
-        else if FTargetingRules.Count > 0 then
-          Result := EvaluateTargeting(AContext)
-        else
-          Result := FDefaultValue;
-      end;
-      
-    fsVariant:
-      begin
-        if FTargetingRules.Count > 0 then
-          Result := EvaluateTargeting(AContext)
-        else
-          Result := FDefaultValue;
-      end;
-  else
-    Result := FDefaultValue;
-  end;
+  Result := FFEvaluateFlag(Self, AContext, AFlagManager);
 end;
 
 function TFeatureFlag.EvaluateTargeting(const AContext: TFlagContext): Boolean;
@@ -970,66 +666,13 @@ begin
 end;
 
 function TFeatureFlag.EvaluateRollout(const AContext: TFlagContext): Boolean;
-var
-  LHash: Int64;
-  LBucket: Integer;
-  LKey: string;
 begin
-  // Use consistent hashing based on user ID or flag key
-  if AContext.UserId <> '' then
-    LKey := FKey + ':' + AContext.UserId
-  else
-    LKey := FKey;
-    
-  LHash := THashBobJenkins.GetHashValue(LKey);
-  if LHash < 0 then
-    Inc(LHash, Int64(High(Cardinal)) + 1);
-  LBucket := Integer(LHash mod Int64(100));
-  
-  Result := LBucket < FRolloutPercentage;
+  Result := FFEvaluateRollout(FKey, FRolloutPercentage, AContext);
 end;
 
 function TFeatureFlag.SelectVariant(const AContext: TFlagContext): TFlagVariant;
-var
-  LTotalWeight, LBucket, LRunning: Integer;
-  LHash: Int64;
-  LKey: string;
-  LVariant: TFlagVariant;
 begin
-  Result := nil;
-  
-  if FVariants.Count = 0 then
-    Exit;
-    
-  // Calculate total weight
-  LTotalWeight := 0;
-  for LVariant in FVariants do
-    Inc(LTotalWeight, LVariant.Weight);
-    
-  if LTotalWeight = 0 then
-    Exit(FVariants[0]);
-    
-  // Consistent hashing for variant selection
-  if AContext.UserId <> '' then
-    LKey := FKey + ':variant:' + AContext.UserId
-  else
-    LKey := FKey + ':variant';
-    
-  LHash := THashBobJenkins.GetHashValue(LKey);
-  if LHash < 0 then
-    Inc(LHash, Int64(High(Cardinal)) + 1);
-  LBucket := Integer(LHash mod Int64(LTotalWeight));
-  
-  // Select variant based on weight
-  LRunning := 0;
-  for LVariant in FVariants do
-  begin
-    Inc(LRunning, LVariant.Weight);
-    if LBucket < LRunning then
-      Exit(LVariant);
-  end;
-  
-  Result := FVariants[FVariants.Count - 1];
+  Result := FFSelectVariant(FKey, FVariants, AContext);
 end;
 
 function TFeatureFlag.GetVariant(const AContext: TFlagContext): TFlagVariant;
@@ -1102,170 +745,13 @@ begin
 end;
 
 class function TFeatureFlag.FromJSON(AJSON: TJSONObject): TFeatureFlag;
-var
-  LStateStr: string;
-  LRules, LVariants, LDeps, LTags: TJSONArray;
-  I: Integer;
-  LRule: TTargetingRule;
-  LVariant: TFlagVariant;
-  LSchedule: TJSONObject;
-  LMetadata: TJSONObject;
-  LPair: TJSONPair;
 begin
-  Result := TFeatureFlag.Create(AJSON.GetValue<string>('key', ''));
-  
-  Result.FName := AJSON.GetValue<string>('name', '');
-  Result.FDescription := AJSON.GetValue<string>('description', '');
-  Result.FDefaultValue := AJSON.GetValue<Boolean>('defaultValue', False);
-  Result.FRolloutPercentage := AJSON.GetValue<Integer>('rolloutPercentage', 0);
-  
-  LStateStr := AJSON.GetValue<string>('state', 'disabled');
-  if LStateStr = 'enabled' then Result.FState := fsEnabled
-  else if LStateStr = 'rollout' then Result.FState := fsRollout
-  else if LStateStr = 'targeted' then Result.FState := fsTargeted
-  else if LStateStr = 'scheduled' then Result.FState := fsScheduled
-  else if LStateStr = 'variant' then Result.FState := fsVariant
-  else Result.FState := fsDisabled;
-  
-  // Load rules
-  if AJSON.TryGetValue<TJSONArray>('rules', LRules) then
-  begin
-    for I := 0 to LRules.Count - 1 do
-    begin
-      LRule := TTargetingRule.FromJSON(LRules.Items[I] as TJSONObject);
-      Result.FTargetingRules.Add(LRule);
-    end;
-  end;
-  
-  // Load variants
-  if AJSON.TryGetValue<TJSONArray>('variants', LVariants) then
-  begin
-    for I := 0 to LVariants.Count - 1 do
-    begin
-      var LVarObj := LVariants.Items[I] as TJSONObject;
-      LVariant := TFlagVariant.Create(
-        LVarObj.GetValue<string>('name', ''),
-        LVarObj.GetValue<Integer>('weight', 1)
-      );
-      LVariant.Value := LVarObj.GetValue<string>('value', '');
-      Result.FVariants.Add(LVariant);
-    end;
-  end;
-  
-  // Load schedule
-  if AJSON.TryGetValue<TJSONObject>('schedule', LSchedule) then
-  begin
-    Result.FSchedule := TFlagSchedule.Create;
-    Result.FSchedule.FStartTime := ISO8601ToDate(LSchedule.GetValue<string>('startTime', ''), False);
-    Result.FSchedule.FEndTime := ISO8601ToDate(LSchedule.GetValue<string>('endTime', ''), False);
-  end;
-  
-  // Load dependencies
-  if AJSON.TryGetValue<TJSONArray>('dependencies', LDeps) then
-  begin
-    SetLength(Result.FDependencies, LDeps.Count);
-    for I := 0 to LDeps.Count - 1 do
-      Result.FDependencies[I] := LDeps.Items[I].Value;
-  end;
-  
-  // Load tags
-  if AJSON.TryGetValue<TJSONArray>('tags', LTags) then
-  begin
-    SetLength(Result.FTags, LTags.Count);
-    for I := 0 to LTags.Count - 1 do
-      Result.FTags[I] := LTags.Items[I].Value;
-  end;
-  
-  // Load metadata
-  if AJSON.TryGetValue<TJSONObject>('metadata', LMetadata) then
-  begin
-    for LPair in LMetadata do
-      Result.FMetadata.AddOrSetValue(LPair.JsonString.Value, LPair.JsonValue.Value);
-  end;
-  
-  Result.FVersion := AJSON.GetValue<Integer>('version', 1);
+  Result := FFFlagFromJson(AJSON);
 end;
 
 function TFeatureFlag.ToJSON: TJSONObject;
-var
-  LStateStr: string;
-  LRules, LVariants, LDeps, LTags: TJSONArray;
-  LRule: TTargetingRule;
-  LVariant: TFlagVariant;
-  LSchedule, LMetadata: TJSONObject;
-  LPair: TPair<string, string>;
-  I: Integer;
 begin
-  Result := TJSONObject.Create;
-  
-  Result.AddPair('key', FKey);
-  Result.AddPair('name', FName);
-  Result.AddPair('description', FDescription);
-  Result.AddPair('defaultValue', TJSONBool.Create(FDefaultValue));
-  Result.AddPair('rolloutPercentage', TJSONNumber.Create(FRolloutPercentage));
-  
-  case FState of
-    fsDisabled: LStateStr := 'disabled';
-    fsEnabled: LStateStr := 'enabled';
-    fsRollout: LStateStr := 'rollout';
-    fsTargeted: LStateStr := 'targeted';
-    fsScheduled: LStateStr := 'scheduled';
-    fsVariant: LStateStr := 'variant';
-  else
-    LStateStr := 'disabled';
-  end;
-  Result.AddPair('state', LStateStr);
-  
-  // Export rules
-  LRules := TJSONArray.Create;
-  for LRule in FTargetingRules do
-    LRules.AddElement(LRule.ToJSON);
-  Result.AddPair('rules', LRules);
-  
-  // Export variants
-  LVariants := TJSONArray.Create;
-  for LVariant in FVariants do
-  begin
-    var LVarObj := TJSONObject.Create;
-    LVarObj.AddPair('name', LVariant.Name);
-    LVarObj.AddPair('weight', TJSONNumber.Create(LVariant.Weight));
-    LVarObj.AddPair('value', VarToStr(LVariant.Value));
-    LVariants.AddElement(LVarObj);
-  end;
-  Result.AddPair('variants', LVariants);
-  
-  // Export schedule
-  if Assigned(FSchedule) then
-  begin
-    LSchedule := TJSONObject.Create;
-    if FSchedule.StartTime > 0 then
-      LSchedule.AddPair('startTime', DateToISO8601(FSchedule.StartTime, False));
-    if FSchedule.EndTime > 0 then
-      LSchedule.AddPair('endTime', DateToISO8601(FSchedule.EndTime, False));
-    Result.AddPair('schedule', LSchedule);
-  end;
-  
-  // Export dependencies
-  LDeps := TJSONArray.Create;
-  for I := 0 to High(FDependencies) do
-    LDeps.Add(FDependencies[I]);
-  Result.AddPair('dependencies', LDeps);
-  
-  // Export tags
-  LTags := TJSONArray.Create;
-  for I := 0 to High(FTags) do
-    LTags.Add(FTags[I]);
-  Result.AddPair('tags', LTags);
-  
-  // Export metadata
-  LMetadata := TJSONObject.Create;
-  for LPair in FMetadata do
-    LMetadata.AddPair(LPair.Key, LPair.Value);
-  Result.AddPair('metadata', LMetadata);
-  
-  Result.AddPair('version', TJSONNumber.Create(FVersion));
-  Result.AddPair('createdAt', DateToISO8601(FCreatedAt, False));
-  Result.AddPair('updatedAt', DateToISO8601(FUpdatedAt, False));
+  Result := FFFlagToJson(Self);
 end;
 
 function TFeatureFlag.Clone: TFeatureFlag;
@@ -1399,60 +885,20 @@ begin
 end;
 
 function TFileFlagStorage.Load: TObjectList<TFeatureFlag>;
-var
-  LJSON: TJSONObject;
-  LFlags: TJSONArray;
-  I: Integer;
-  LContent: string;
 begin
-  Result := TObjectList<TFeatureFlag>.Create(True);
-  
   FLock.Enter;
   try
-    if not TFile.Exists(FFilePath) then
-      Exit;
-      
-    LContent := TFile.ReadAllText(FFilePath, TEncoding.UTF8);
-    LJSON := TJSONObject.ParseJSONValue(LContent) as TJSONObject;
-    
-    if not Assigned(LJSON) then
-      Exit;
-      
-    try
-      if LJSON.TryGetValue<TJSONArray>('flags', LFlags) then
-      begin
-        for I := 0 to LFlags.Count - 1 do
-          Result.Add(TFeatureFlag.FromJSON(LFlags.Items[I] as TJSONObject));
-      end;
-    finally
-      LJSON.Free;
-    end;
+    Result := FFLoadFlagsFile(FFilePath);
   finally
     FLock.Leave;
   end;
 end;
 
 procedure TFileFlagStorage.Save(const AFlags: TObjectList<TFeatureFlag>);
-var
-  LJSON: TJSONObject;
-  LFlagsArray: TJSONArray;
-  LFlag: TFeatureFlag;
 begin
   FLock.Enter;
   try
-    LJSON := TJSONObject.Create;
-    try
-      LFlagsArray := TJSONArray.Create;
-      for LFlag in AFlags do
-        LFlagsArray.AddElement(LFlag.ToJSON);
-      LJSON.AddPair('flags', LFlagsArray);
-      LJSON.AddPair('version', '1.0');
-      LJSON.AddPair('savedAt', DateToISO8601(Now, False));
-      
-      TFile.WriteAllText(FFilePath, LJSON.Format(2), TEncoding.UTF8);
-    finally
-      LJSON.Free;
-    end;
+    FFSaveFlagsFile(FFilePath, AFlags);
   finally
     FLock.Leave;
   end;
@@ -1940,59 +1386,22 @@ begin
 end;
 
 procedure TFeatureFlagManager.ImportFromJSON(const AJSON: string);
-var
-  LJSONObj: TJSONObject;
-  LFlags: TJSONArray;
-  I: Integer;
-  LFlag: TFeatureFlag;
 begin
-  LJSONObj := TJSONObject.ParseJSONValue(AJSON) as TJSONObject;
-  if not Assigned(LJSONObj) then
-    raise EFeatureFlagException.Create('Invalid JSON');
-    
+  FLock.Enter;
   try
-    FLock.Enter;
-    try
-      if LJSONObj.TryGetValue<TJSONArray>('flags', LFlags) then
-      begin
-        for I := 0 to LFlags.Count - 1 do
-        begin
-          LFlag := TFeatureFlag.FromJSON(LFlags.Items[I] as TJSONObject);
-          FFlags.AddOrSetValue(LFlag.Key, LFlag);
-        end;
-      end;
-    finally
-      FLock.Leave;
-    end;
+    FFImportFlagsJson(AJSON, FFlags);
   finally
-    LJSONObj.Free;
+    FLock.Leave;
   end;
 end;
 
 function TFeatureFlagManager.ExportToJSON: string;
-var
-  LJSONObj: TJSONObject;
-  LFlags: TJSONArray;
-  LPair: TPair<string, TFeatureFlag>;
 begin
-  LJSONObj := TJSONObject.Create;
+  FLock.Enter;
   try
-    LFlags := TJSONArray.Create;
-    
-    FLock.Enter;
-    try
-      for LPair in FFlags do
-        LFlags.AddElement(LPair.Value.ToJSON);
-    finally
-      FLock.Leave;
-    end;
-    
-    LJSONObj.AddPair('flags', LFlags);
-    LJSONObj.AddPair('exportedAt', DateToISO8601(Now, False));
-    
-    Result := LJSONObj.Format(2);
+    Result := FFExportFlagsJson(FFlags);
   finally
-    LJSONObj.Free;
+    FLock.Leave;
   end;
 end;
 

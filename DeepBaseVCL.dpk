@@ -43,6 +43,7 @@ requires
 
 contains
   DeepBase.Feedback in 'Core\DeepBase.Feedback.pas',
+  DeepBase.Feedback.Transport in 'Core\DeepBase.Feedback.Transport.pas',
   DeepBase.SingleInstance in 'Core\DeepBase.SingleInstance.pas',
   DeepBase.VCL.ThemeAdapter in 'VCL\DeepBase.VCL.ThemeAdapter.pas',
   DeepBase.VCL.ExceptionAdapter in 'VCL\DeepBase.VCL.ExceptionAdapter.pas',

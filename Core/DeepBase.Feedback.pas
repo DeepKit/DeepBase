@@ -459,74 +459,34 @@ function StringToFeedbackPriority(const AValue: string): TFeedbackPriority;
 
 implementation
 
-{$IFDEF MSWINDOWS}
 uses
-  Winapi.Windows, Winapi.ShlObj;
-{$ENDIF}
+  {$IFDEF MSWINDOWS}
+  Winapi.Windows, Winapi.ShlObj,
+  {$ENDIF}
+  DeepBase.Feedback.Transport;
 
 var
   GFeedbackManager: TFeedbackManager = nil;
 
 function GetJsonString(AJSON: TJSONObject; const AName: string;
   const ADefault: string = ''): string;
-var
-  LValue: TJSONValue;
 begin
-  Result := ADefault;
-  if not Assigned(AJSON) then
-    Exit;
-
-  LValue := AJSON.GetValue(AName);
-  if Assigned(LValue) then
-    Result := LValue.Value;
+  Result := GetFeedbackJsonString(AJSON, AName, ADefault);
 end;
 
 function GetJsonObject(AJSON: TJSONObject; const AName: string): TJSONObject;
-var
-  LValue: TJSONValue;
 begin
-  Result := nil;
-  if not Assigned(AJSON) then
-    Exit;
-
-  LValue := AJSON.GetValue(AName);
-  if LValue is TJSONObject then
-    Result := TJSONObject(LValue);
+  Result := GetFeedbackJsonObject(AJSON, AName);
 end;
 
 function GetJsonArray(AJSON: TJSONObject; const AName: string): TJSONArray;
-var
-  LValue: TJSONValue;
 begin
-  Result := nil;
-  if not Assigned(AJSON) then
-    Exit;
-
-  LValue := AJSON.GetValue(AName);
-  if LValue is TJSONArray then
-    Result := TJSONArray(LValue);
+  Result := GetFeedbackJsonArray(AJSON, AName);
 end;
 
 function JsonStringToDateTime(const AValue: string; const ADefault: TDateTime): TDateTime;
-var
-  LValue: string;
-  LFloat: Double;
-  LFormatSettings: TFormatSettings;
 begin
-  LValue := Trim(AValue);
-  if LValue = '' then
-    Exit(ADefault);
-
-  if TryStrToFloat(LValue, LFloat) then
-    Exit(LFloat);
-
-  LFormatSettings := TFormatSettings.Create;
-  LFormatSettings.DecimalSeparator := '.';
-  LFormatSettings.ThousandSeparator := ',';
-  if TryStrToFloat(LValue, LFloat, LFormatSettings) then
-    Exit(LFloat);
-
-  Result := ISO8601ToDate(LValue);
+  Result := FeedbackJsonStrToDateTime(AValue, ADefault);
 end;
 
 function FeedbackManager: TFeedbackManager;
@@ -541,89 +501,32 @@ end;
 
 function FeedbackTypeToString(AType: TFeedbackType): string;
 begin
-  case AType of
-    ftBug: Result := 'Bug';
-    ftFeature: Result := 'Feature';
-    ftQuestion: Result := 'Question';
-    ftImprovement: Result := 'Improvement';
-    ftCrash: Result := 'Crash';
-    ftPerformance: Result := 'Performance';
-    ftOther: Result := 'Other';
-  else
-    Result := 'Other';
-  end;
+  Result := FbTypeToString(AType);
 end;
 
 function StringToFeedbackType(const AValue: string): TFeedbackType;
-var
-  LOrd: Integer;
 begin
-  if TryStrToInt(AValue, LOrd) and (LOrd >= Ord(Low(TFeedbackType))) and
-    (LOrd <= Ord(High(TFeedbackType))) then Exit(TFeedbackType(LOrd));
-
-  if SameText(AValue, 'Bug') then Result := ftBug
-  else if SameText(AValue, 'Feature') then Result := ftFeature
-  else if SameText(AValue, 'Question') then Result := ftQuestion
-  else if SameText(AValue, 'Improvement') then Result := ftImprovement
-  else if SameText(AValue, 'Crash') then Result := ftCrash
-  else if SameText(AValue, 'Performance') then Result := ftPerformance
-  else Result := ftOther;
+  Result := FbStringToType(AValue);
 end;
 
 function FeedbackStatusToString(AStatus: TFeedbackStatus): string;
 begin
-  case AStatus of
-    fsNew: Result := 'New';
-    fsPending: Result := 'Pending';
-    fsInProgress: Result := 'InProgress';
-    fsResolved: Result := 'Resolved';
-    fsClosed: Result := 'Closed';
-    fsRejected: Result := 'Rejected';
-  else
-    Result := 'New';
-  end;
+  Result := FbStatusToString(AStatus);
 end;
 
 function StringToFeedbackStatus(const AValue: string): TFeedbackStatus;
-var
-  LOrd: Integer;
 begin
-  if TryStrToInt(AValue, LOrd) and (LOrd >= Ord(Low(TFeedbackStatus))) and
-    (LOrd <= Ord(High(TFeedbackStatus))) then Exit(TFeedbackStatus(LOrd));
-
-  if SameText(AValue, 'New') then Result := fsNew
-  else if SameText(AValue, 'Pending') then Result := fsPending
-  else if SameText(AValue, 'InProgress') then Result := fsInProgress
-  else if SameText(AValue, 'Resolved') then Result := fsResolved
-  else if SameText(AValue, 'Closed') then Result := fsClosed
-  else if SameText(AValue, 'Rejected') then Result := fsRejected
-  else Result := fsNew;
+  Result := FbStringToStatus(AValue);
 end;
 
 function FeedbackPriorityToString(APriority: TFeedbackPriority): string;
 begin
-  case APriority of
-    fpLow: Result := 'Low';
-    fpNormal: Result := 'Normal';
-    fpHigh: Result := 'High';
-    fpCritical: Result := 'Critical';
-  else
-    Result := 'Normal';
-  end;
+  Result := FbPriorityToString(APriority);
 end;
 
 function StringToFeedbackPriority(const AValue: string): TFeedbackPriority;
-var
-  LOrd: Integer;
 begin
-  if TryStrToInt(AValue, LOrd) and (LOrd >= Ord(Low(TFeedbackPriority))) and
-    (LOrd <= Ord(High(TFeedbackPriority))) then Exit(TFeedbackPriority(LOrd));
-
-  if SameText(AValue, 'Low') then Result := fpLow
-  else if SameText(AValue, 'Normal') then Result := fpNormal
-  else if SameText(AValue, 'High') then Result := fpHigh
-  else if SameText(AValue, 'Critical') then Result := fpCritical
-  else Result := fpNormal;
+  Result := FbStringToPriority(AValue);
 end;
 
 { TAttachmentInfo }
@@ -665,75 +568,24 @@ end;
 
 function TAttachmentInfo.ToJSON: TJSONObject;
 begin
-  Result := TJSONObject.Create;
-  Result.AddPair('id', Id);
-  Result.AddPair('fileName', FileName);
-  Result.AddPair('fileSize', TJSONNumber.Create(FileSize));
-  Result.AddPair('mimeType', MimeType);
-  Result.AddPair('localPath', LocalPath);
-  Result.AddPair('remoteURL', RemoteURL);
-  if UploadedAt > 0 then
-    Result.AddPair('uploadedAt', DateToISO8601(UploadedAt));
+  Result := FbAttachmentToJson(Self);
 end;
 
 class function TAttachmentInfo.FromJSON(AJSON: TJSONObject): TAttachmentInfo;
-var
-  LUploadedStr: string;
 begin
-  Result.Id := AJSON.GetValue<string>('id', '');
-  Result.FileName := AJSON.GetValue<string>('fileName', '');
-  Result.FileSize := AJSON.GetValue<Int64>('fileSize', 0);
-  Result.MimeType := AJSON.GetValue<string>('mimeType', 'application/octet-stream');
-  Result.LocalPath := AJSON.GetValue<string>('localPath', '');
-  Result.RemoteURL := AJSON.GetValue<string>('remoteURL', '');
-  LUploadedStr := AJSON.GetValue<string>('uploadedAt', '');
-  if LUploadedStr <> '' then
-    Result.UploadedAt := JsonStringToDateTime(LUploadedStr, 0)
-  else
-    Result.UploadedAt := 0;
+  Result := FbAttachmentFromJson(AJSON);
 end;
 
 { TSystemInfo }
 
 function TSystemInfo.ToJSON: TJSONObject;
 begin
-  Result := TJSONObject.Create;
-  Result.AddPair('osName', OSName);
-  Result.AddPair('osVersion', OSVersion);
-  Result.AddPair('osArchitecture', OSArchitecture);
-  Result.AddPair('cpuName', CPUName);
-  Result.AddPair('cpuCores', TJSONNumber.Create(CPUCores));
-  Result.AddPair('ramTotalMB', TJSONNumber.Create(RAMTotalMB));
-  Result.AddPair('ramFreeMB', TJSONNumber.Create(RAMFreeMB));
-  Result.AddPair('diskTotalMB', TJSONNumber.Create(DiskTotalMB));
-  Result.AddPair('diskFreeMB', TJSONNumber.Create(DiskFreeMB));
-  Result.AddPair('screenWidth', TJSONNumber.Create(ScreenWidth));
-  Result.AddPair('screenHeight', TJSONNumber.Create(ScreenHeight));
-  Result.AddPair('appVersion', AppVersion);
-  Result.AddPair('appBuildDate', AppBuildDate);
-  Result.AddPair('delphiVersion', DelphiVersion);
-  Result.AddPair('userLocale', UserLocale);
-  Result.AddPair('timeZone', TimeZone);
+  Result := FbSystemInfoToJson(Self);
 end;
 
 class function TSystemInfo.FromJSON(AJSON: TJSONObject): TSystemInfo;
 begin
-  Result.OSName := AJSON.GetValue<string>('osName', '');
-  Result.OSVersion := AJSON.GetValue<string>('osVersion', '');
-  Result.OSArchitecture := AJSON.GetValue<string>('osArchitecture', '');
-  Result.CPUName := AJSON.GetValue<string>('cpuName', '');
-  Result.CPUCores := AJSON.GetValue<Integer>('cpuCores', 0);
-  Result.RAMTotalMB := AJSON.GetValue<Integer>('ramTotalMB', 0);
-  Result.RAMFreeMB := AJSON.GetValue<Integer>('ramFreeMB', 0);
-  Result.DiskTotalMB := AJSON.GetValue<Integer>('diskTotalMB', 0);
-  Result.DiskFreeMB := AJSON.GetValue<Integer>('diskFreeMB', 0);
-  Result.ScreenWidth := AJSON.GetValue<Integer>('screenWidth', 0);
-  Result.ScreenHeight := AJSON.GetValue<Integer>('screenHeight', 0);
-  Result.AppVersion := AJSON.GetValue<string>('appVersion', '');
-  Result.AppBuildDate := AJSON.GetValue<string>('appBuildDate', '');
-  Result.DelphiVersion := AJSON.GetValue<string>('delphiVersion', '');
-  Result.UserLocale := AJSON.GetValue<string>('userLocale', '');
-  Result.TimeZone := AJSON.GetValue<string>('timeZone', '');
+  Result := FbSystemInfoFromJson(AJSON);
 end;
 
 { TFeedbackItem }
@@ -788,178 +640,42 @@ begin
 end;
 
 function TFeedbackItem.ToJSON: TJSONObject;
-var
-  LAttArray, LTagsArray: TJSONArray;
-  I: Integer;
 begin
-  Result := TJSONObject.Create;
-  Result.AddPair('id', FId);
-  Result.AddPair('feedbackType', FeedbackTypeToString(FFeedbackType));
-  Result.AddPair('priority', FeedbackPriorityToString(FPriority));
-  Result.AddPair('status', FeedbackStatusToString(FStatus));
-  Result.AddPair('title', FTitle);
-  Result.AddPair('description', FDescription);
-  Result.AddPair('stepsToReproduce', FStepsToReproduce);
-  Result.AddPair('expectedBehavior', FExpectedBehavior);
-  Result.AddPair('actualBehavior', FActualBehavior);
-  Result.AddPair('userId', FUserId);
-  Result.AddPair('userEmail', FUserEmail);
-  Result.AddPair('userName', FUserName);
-  Result.AddPair('createdAt', DateToISO8601(FCreatedAt));
-  Result.AddPair('updatedAt', DateToISO8601(FUpdatedAt));
-  if FSubmittedAt > 0 then
-    Result.AddPair('submittedAt', DateToISO8601(FSubmittedAt));
-  Result.AddPair('isSubmitted', TJSONBool.Create(FIsSubmitted));
-  Result.AddPair('trackingCode', FTrackingCode);
-  Result.AddPair('systemInfo', FSystemInfo.ToJSON);
-  
-  LAttArray := TJSONArray.Create;
-  for I := 0 to FAttachments.Count - 1 do
-    LAttArray.Add(FAttachments[I].ToJSON);
-  Result.AddPair('attachments', LAttArray);
-  
-  LTagsArray := TJSONArray.Create;
-  for I := 0 to FTags.Count - 1 do
-    LTagsArray.Add(FTags[I]);
-  Result.AddPair('tags', LTagsArray);
+  Result := FbItemToJson(Self);
 end;
 
 class function TFeedbackItem.FromJSON(AJSON: TJSONObject): TFeedbackItem;
-var
-  LAttArray, LTagsArray: TJSONArray;
-  LSysObj: TJSONObject;
-  I: Integer;
-  LStr: string;
 begin
-  Result := TFeedbackItem.Create;
-  try
-    Result.FId := GetJsonString(AJSON, 'id', Result.FId);
-    Result.FFeedbackType := StringToFeedbackType(GetJsonString(AJSON, 'feedbackType'));
-    Result.FPriority := StringToFeedbackPriority(GetJsonString(AJSON, 'priority'));
-    Result.FStatus := StringToFeedbackStatus(GetJsonString(AJSON, 'status'));
-    Result.FTitle := GetJsonString(AJSON, 'title');
-    Result.FDescription := GetJsonString(AJSON, 'description');
-    Result.FStepsToReproduce := GetJsonString(AJSON, 'stepsToReproduce');
-    Result.FExpectedBehavior := GetJsonString(AJSON, 'expectedBehavior');
-    Result.FActualBehavior := GetJsonString(AJSON, 'actualBehavior');
-    Result.FUserId := GetJsonString(AJSON, 'userId');
-    Result.FUserEmail := GetJsonString(AJSON, 'userEmail');
-    Result.FUserName := GetJsonString(AJSON, 'userName');
-    Result.FCreatedAt := JsonStringToDateTime(GetJsonString(AJSON, 'createdAt'), Result.FCreatedAt);
-    Result.FUpdatedAt := JsonStringToDateTime(GetJsonString(AJSON, 'updatedAt'), Result.FUpdatedAt);
-    LStr := GetJsonString(AJSON, 'submittedAt');
-    if LStr <> '' then
-      Result.FSubmittedAt := JsonStringToDateTime(LStr, 0);
-    Result.FIsSubmitted := AJSON.GetValue<Boolean>('isSubmitted', False);
-    Result.FTrackingCode := GetJsonString(AJSON, 'trackingCode');
-
-    LSysObj := GetJsonObject(AJSON, 'systemInfo');
-    if Assigned(LSysObj) then
-      Result.FSystemInfo := TSystemInfo.FromJSON(LSysObj);
-
-    LAttArray := GetJsonArray(AJSON, 'attachments');
-    if Assigned(LAttArray) then
-      for I := 0 to LAttArray.Count - 1 do
-        Result.FAttachments.Add(TAttachmentInfo.FromJSON(LAttArray.Items[I] as TJSONObject));
-
-    LTagsArray := GetJsonArray(AJSON, 'tags');
-    if Assigned(LTagsArray) then
-      for I := 0 to LTagsArray.Count - 1 do
-        Result.FTags.Add(LTagsArray.Items[I].Value);
-  except
-    Result.Free;
-    raise;
-  end;
+  Result := FbItemFromJson(AJSON);
 end;
 
 function TFeedbackItem.Validate: TArray<string>;
-var
-  LErrors: TList<string>;
 begin
-  LErrors := TList<string>.Create;
-  try
-    if FTitle.Trim = '' then
-      LErrors.Add('标题不能为空');
-    if Length(FTitle) > 200 then
-      LErrors.Add('标题不能超过200个字符');
-    if FDescription.Trim = '' then
-      LErrors.Add('描述不能为空');
-    if (FUserEmail <> '') and not FUserEmail.Contains('@') then
-      LErrors.Add('邮箱格式不正确');
-      
-    Result := LErrors.ToArray;
-  finally
-    LErrors.Free;
-  end;
+  Result := FbValidateItem(Self);
 end;
 
 { TFeedbackComment }
 
 function TFeedbackComment.ToJSON: TJSONObject;
 begin
-  Result := TJSONObject.Create;
-  Result.AddPair('id', FId);
-  Result.AddPair('feedbackId', FFeedbackId);
-  Result.AddPair('authorId', FAuthorId);
-  Result.AddPair('authorName', FAuthorName);
-  Result.AddPair('content', FContent);
-  Result.AddPair('isStaff', TJSONBool.Create(FIsStaff));
-  Result.AddPair('createdAt', DateToISO8601(FCreatedAt));
+  Result := FbCommentToJson(Self);
 end;
 
 class function TFeedbackComment.FromJSON(AJSON: TJSONObject): TFeedbackComment;
 begin
-  Result := TFeedbackComment.Create;
-  try
-    Result.FId := GetJsonString(AJSON, 'id');
-    Result.FFeedbackId := GetJsonString(AJSON, 'feedbackId');
-    Result.FAuthorId := GetJsonString(AJSON, 'authorId');
-    Result.FAuthorName := GetJsonString(AJSON, 'authorName');
-    Result.FContent := GetJsonString(AJSON, 'content');
-    Result.FIsStaff := AJSON.GetValue<Boolean>('isStaff', False);
-    Result.FCreatedAt := JsonStringToDateTime(GetJsonString(AJSON, 'createdAt'), Result.FCreatedAt);
-  except
-    Result.Free;
-    raise;
-  end;
+  Result := FbCommentFromJson(AJSON);
 end;
 
 { TUserNotification }
 
 function TUserNotification.ToJSON: TJSONObject;
 begin
-  Result := TJSONObject.Create;
-  Result.AddPair('id', FId);
-  Result.AddPair('notificationType', TJSONNumber.Create(Ord(FNotificationType)));
-  Result.AddPair('title', FTitle);
-  Result.AddPair('message', FMessage);
-  Result.AddPair('feedbackId', FFeedbackId);
-  Result.AddPair('isRead', TJSONBool.Create(FIsRead));
-  Result.AddPair('createdAt', DateToISO8601(FCreatedAt));
-  if FReadAt > 0 then
-    Result.AddPair('readAt', DateToISO8601(FReadAt));
+  Result := FbNotificationToJson(Self);
 end;
 
 class function TUserNotification.FromJSON(AJSON: TJSONObject): TUserNotification;
-var
-  LStr: string;
 begin
-  Result := TUserNotification.Create;
-  try
-    Result.FId := GetJsonString(AJSON, 'id');
-    Result.FNotificationType := TNotificationType(AJSON.GetValue<Integer>('notificationType', 0));
-    Result.FTitle := GetJsonString(AJSON, 'title');
-    Result.FMessage := GetJsonString(AJSON, 'message');
-    Result.FFeedbackId := GetJsonString(AJSON, 'feedbackId');
-    Result.FIsRead := AJSON.GetValue<Boolean>('isRead', False);
-    Result.FCreatedAt := JsonStringToDateTime(GetJsonString(AJSON, 'createdAt'), Result.FCreatedAt);
-    LStr := GetJsonString(AJSON, 'readAt');
-    if LStr <> '' then
-      Result.FReadAt := JsonStringToDateTime(LStr, 0);
-  except
-    Result.Free;
-    raise;
-  end;
+  Result := FbNotificationFromJson(AJSON);
 end;
 
 { TSubmitProgress }
@@ -996,146 +712,52 @@ end;
 
 class function TSystemInfoCollector.GetOSInfo: string;
 begin
-  {$IFDEF MSWINDOWS}
-  Result := 'Windows';
-  {$ENDIF}
-  {$IFDEF MACOS}
-  Result := 'macOS';
-  {$ENDIF}
-  {$IFDEF LINUX}
-  Result := 'Linux';
-  {$ENDIF}
-  {$IFDEF ANDROID}
-  Result := 'Android';
-  {$ENDIF}
-  {$IFDEF IOS}
-  Result := 'iOS';
-  {$ENDIF}
+  Result := CollectFeedbackSystemInfo.OSName;
 end;
 
 class function TSystemInfoCollector.GetOSVersion: string;
 begin
-  {$IFDEF MSWINDOWS}
-  Result := TOSVersion.ToString;
-  {$ELSE}
-  Result := 'Unknown';
-  {$ENDIF}
+  Result := CollectFeedbackSystemInfo.OSVersion;
 end;
 
 class function TSystemInfoCollector.GetCPUInfo: string;
 begin
-  {$IFDEF MSWINDOWS}
-  Result := 'x86/x64 Processor';
-  {$ELSE}
-  Result := 'Unknown';
-  {$ENDIF}
+  Result := CollectFeedbackSystemInfo.CPUName;
 end;
 
 class function TSystemInfoCollector.GetMemoryInfo(out ATotalMB, AFreeMB: Integer): Boolean;
-{$IFDEF MSWINDOWS}
 var
-  LMemStatus: TMemoryStatusEx;
-{$ENDIF}
+  LInfo: TSystemInfo;
 begin
-  {$IFDEF MSWINDOWS}
-  LMemStatus.dwLength := SizeOf(LMemStatus);
-  Result := GlobalMemoryStatusEx(LMemStatus);
-  if Result then
-  begin
-    ATotalMB := LMemStatus.ullTotalPhys div (1024 * 1024);
-    AFreeMB := LMemStatus.ullAvailPhys div (1024 * 1024);
-  end;
-  {$ELSE}
-  ATotalMB := 0;
-  AFreeMB := 0;
-  Result := False;
-  {$ENDIF}
+  LInfo := CollectFeedbackSystemInfo;
+  ATotalMB := LInfo.RAMTotalMB;
+  AFreeMB := LInfo.RAMFreeMB;
+  Result := ATotalMB > 0;
 end;
 
 class function TSystemInfoCollector.GetDiskInfo(out ATotalMB, AFreeMB: Integer): Boolean;
-{$IFDEF MSWINDOWS}
 var
-  LFreeBytes, LTotalBytes, LTotalFreeBytes: Int64;
-{$ENDIF}
+  LInfo: TSystemInfo;
 begin
-  {$IFDEF MSWINDOWS}
-  // CR-4708 fix: guard against empty GetHomePath
-  var LHome := TPath.GetHomePath;
-  if LHome.Length < 2 then LHome := 'C:';
-  Result := GetDiskFreeSpaceEx(PChar(LHome[1] + ':\'),
-    LFreeBytes, LTotalBytes, @LTotalFreeBytes);
-  if Result then
-  begin
-    ATotalMB := LTotalBytes div (1024 * 1024);
-    AFreeMB := LFreeBytes div (1024 * 1024);
-  end;
-  {$ELSE}
-  ATotalMB := 0;
-  AFreeMB := 0;
-  Result := False;
-  {$ENDIF}
+  LInfo := CollectFeedbackSystemInfo;
+  ATotalMB := LInfo.DiskTotalMB;
+  AFreeMB := LInfo.DiskFreeMB;
+  Result := ATotalMB > 0;
 end;
 
 class function TSystemInfoCollector.GetScreenInfo(out AWidth, AHeight: Integer): Boolean;
+var
+  LInfo: TSystemInfo;
 begin
-  {$IFDEF MSWINDOWS}
-  AWidth := GetSystemMetrics(SM_CXSCREEN);
-  AHeight := GetSystemMetrics(SM_CYSCREEN);
-  Result := True;
-  {$ELSE}
-  AWidth := 0;
-  AHeight := 0;
-  Result := False;
-  {$ENDIF}
+  LInfo := CollectFeedbackSystemInfo;
+  AWidth := LInfo.ScreenWidth;
+  AHeight := LInfo.ScreenHeight;
+  Result := (AWidth > 0) or (AHeight > 0);
 end;
 
 class function TSystemInfoCollector.Collect: TSystemInfo;
-var
-  LTotalMB, LFreeMB: Integer;
-  LWidth, LHeight: Integer;
 begin
-  Result.OSName := GetOSInfo;
-  Result.OSVersion := GetOSVersion;
-  
-  {$IFDEF CPUX64}
-  Result.OSArchitecture := 'x64';
-  {$ELSE}
-  Result.OSArchitecture := 'x86';
-  {$ENDIF}
-  
-  Result.CPUName := GetCPUInfo;
-  Result.CPUCores := System.CPUCount;
-  
-  if GetMemoryInfo(LTotalMB, LFreeMB) then
-  begin
-    Result.RAMTotalMB := LTotalMB;
-    Result.RAMFreeMB := LFreeMB;
-  end;
-  
-  if GetDiskInfo(LTotalMB, LFreeMB) then
-  begin
-    Result.DiskTotalMB := LTotalMB;
-    Result.DiskFreeMB := LFreeMB;
-  end;
-  
-  if GetScreenInfo(LWidth, LHeight) then
-  begin
-    Result.ScreenWidth := LWidth;
-    Result.ScreenHeight := LHeight;
-  end;
-  
-  Result.AppVersion := '';
-  Result.AppBuildDate := '';
-  Result.DelphiVersion := {$IFDEF VER350}'Delphi 11.x'{$ELSE}'Delphi'{$ENDIF};
-  Result.UserLocale := IntToStr(TLanguages.UserDefaultLocale);
-  
-  {$IFDEF MSWINDOWS}
-  var LTZInfo: TTimeZoneInformation;
-  GetTimeZoneInformation(LTZInfo);
-  Result.TimeZone := LTZInfo.StandardName;
-  {$ELSE}
-  Result.TimeZone := '';
-  {$ENDIF}
+  Result := CollectFeedbackSystemInfo;
 end;
 
 { TLogCollector }
@@ -1173,82 +795,13 @@ end;
 
 function TLogCollector.CollectRecentLogs(ADays: Integer;
   const AOutputPath: string): Boolean;
-var
-  LZip: TZipFile;
-  LPath, LFile: string;
-  LFiles: TStringDynArray;
-  LCutoffDate: TDateTime;
-  LTotalSize: Int64;
-  LMaxSize: Int64;
 begin
-  Result := False;
-  LCutoffDate := IncDay(Now, -ADays);
-  LMaxSize := Int64(FMaxSizeMB) * 1024 * 1024;
-  LTotalSize := 0;
-  
-  LZip := TZipFile.Create;
-  try
-    LZip.Open(AOutputPath, zmWrite);
-    try
-      for LPath in FLogPaths do
-      begin
-        if TDirectory.Exists(LPath) then
-        begin
-          LFiles := TDirectory.GetFiles(LPath, '*.log', TSearchOption.soAllDirectories);
-          for LFile in LFiles do
-          begin
-            if TFile.GetLastWriteTime(LFile) >= LCutoffDate then
-            begin
-              var LFileSize := TFile.GetSize(LFile);
-              if LTotalSize + LFileSize <= LMaxSize then
-              begin
-                LZip.Add(LFile, TPath.GetFileName(LFile));
-                LTotalSize := LTotalSize + LFileSize;
-              end;
-            end;
-          end;
-        end
-        else if TFile.Exists(LPath) then
-        begin
-          if TFile.GetLastWriteTime(LPath) >= LCutoffDate then
-          begin
-            var LFileSize := TFile.GetSize(LPath);
-            if LTotalSize + LFileSize <= LMaxSize then
-            begin
-              LZip.Add(LPath, TPath.GetFileName(LPath));
-              LTotalSize := LTotalSize + LFileSize;
-            end;
-          end;
-        end;
-      end;
-      
-      Result := True;
-    finally
-      LZip.Close;
-    end;
-  finally
-    LZip.Free;
-  end;
+  Result := CollectRecentLogsToZip(FLogPaths, ADays, FMaxSizeMB, AOutputPath);
 end;
 
 function TLogCollector.GetCollectedSize: Int64;
-var
-  LPath, LFile: string;
-  LFiles: TStringDynArray;
 begin
-  Result := 0;
-  
-  for LPath in FLogPaths do
-  begin
-    if TDirectory.Exists(LPath) then
-    begin
-      LFiles := TDirectory.GetFiles(LPath, '*.log', TSearchOption.soAllDirectories);
-      for LFile in LFiles do
-        Result := Result + TFile.GetSize(LFile);
-    end
-    else if TFile.Exists(LPath) then
-      Result := Result + TFile.GetSize(LPath);
-  end;
+  Result := CalcFeedbackLogsSize(FLogPaths);
 end;
 
 { TScreenshotCapture }
@@ -1304,89 +857,13 @@ end;
 
 function TFeedbackServiceClient.DoRequest(const AMethod, AEndpoint: string;
   ABody: TJSONObject): TJSONObject;
-var
-  LResponse: IHTTPResponse;
-  LURL: string;
-  LStream: TStringStream;
-  LHeaders: TNetHeaders;
 begin
-  Result := nil;
-  LURL := FConfig.ServiceURL + AEndpoint;
-  
-  SetLength(LHeaders, 3);
-  LHeaders[0] := TNameValuePair.Create('Content-Type', 'application/json');
-  LHeaders[1] := TNameValuePair.Create('X-API-Key', FConfig.ApiKey);
-  LHeaders[2] := TNameValuePair.Create('X-User-Id', FConfig.UserId);
-  
-  FLock.Enter;
-  try
-    if AMethod = 'GET' then
-      LResponse := FHttpClient.Get(LURL, nil, LHeaders)
-    else if AMethod = 'POST' then
-    begin
-      LStream := TStringStream.Create('', TEncoding.UTF8);
-      try
-        if Assigned(ABody) then
-          LStream.WriteString(ABody.ToJSON);
-        LStream.Position := 0;
-        LResponse := FHttpClient.Post(LURL, LStream, nil, LHeaders);
-      finally
-        LStream.Free;
-      end;
-    end
-    else if AMethod = 'PUT' then
-    begin
-      LStream := TStringStream.Create('', TEncoding.UTF8);
-      try
-        if Assigned(ABody) then
-          LStream.WriteString(ABody.ToJSON);
-        LStream.Position := 0;
-        LResponse := FHttpClient.Put(LURL, LStream, nil, LHeaders);
-      finally
-        LStream.Free;
-      end;
-    end
-    else if AMethod = 'DELETE' then
-      LResponse := FHttpClient.Delete(LURL, nil, LHeaders);
-      
-    if (LResponse.StatusCode = 200) and (LResponse.ContentAsString <> '') then
-      Result := TJSONObject.ParseJSONValue(LResponse.ContentAsString) as TJSONObject;
-  finally
-    FLock.Leave;
-  end;
+  Result := FeedbackHttpDoRequest(FHttpClient, FLock, FConfig, AMethod, AEndpoint, ABody);
 end;
 
 function TFeedbackServiceClient.UploadFile(const AEndpoint, AFilePath: string): TJSONObject;
-var
-  LResponse: IHTTPResponse;
-  LURL: string;
-  LStream: TFileStream;
-  LHeaders: TNetHeaders;
 begin
-  Result := nil;
-  LURL := FConfig.ServiceURL + AEndpoint;
-  
-  if not TFile.Exists(AFilePath) then
-    Exit;
-    
-  SetLength(LHeaders, 3);
-  LHeaders[0] := TNameValuePair.Create('Content-Type', 'application/octet-stream');
-  LHeaders[1] := TNameValuePair.Create('X-API-Key', FConfig.ApiKey);
-  LHeaders[2] := TNameValuePair.Create('X-File-Name', TPath.GetFileName(AFilePath));
-  
-  FLock.Enter;
-  try
-    LStream := TFileStream.Create(AFilePath, fmOpenRead or fmShareDenyWrite);
-    try
-      LResponse := FHttpClient.Post(LURL, LStream, nil, LHeaders);
-      if (LResponse.StatusCode = 200) and (LResponse.ContentAsString <> '') then
-        Result := TJSONObject.ParseJSONValue(LResponse.ContentAsString) as TJSONObject;
-    finally
-      LStream.Free;
-    end;
-  finally
-    FLock.Leave;
-  end;
+  Result := FeedbackHttpUploadFile(FHttpClient, FLock, FConfig, AEndpoint, AFilePath);
 end;
 
 function TFeedbackServiceClient.SubmitFeedback(AFeedback: TFeedbackItem): Boolean;
@@ -1622,51 +1099,13 @@ begin
 end;
 
 procedure TOfflineFeedbackQueue.LoadQueue;
-var
-  LContent: string;
-  LJSON: TJSONArray;
-  I: Integer;
 begin
-  if (FQueuePath = '') or not TFile.Exists(FQueuePath) then
-    Exit;
-    
-  FLock.Enter;
-  try
-    LContent := TFile.ReadAllText(FQueuePath, TEncoding.UTF8);
-    LJSON := TJSONObject.ParseJSONValue(LContent) as TJSONArray;
-    try
-      if Assigned(LJSON) then
-        for I := 0 to LJSON.Count - 1 do
-          FItems.Add(TFeedbackItem.FromJSON(LJSON.Items[I] as TJSONObject));
-    finally
-      LJSON.Free;
-    end;
-  finally
-    FLock.Leave;
-  end;
+  LoadFeedbackOfflineQueue(FQueuePath, FLock, FItems);
 end;
 
 procedure TOfflineFeedbackQueue.SaveQueue;
-var
-  LJSON: TJSONArray;
-  I: Integer;
 begin
-  if FQueuePath = '' then
-    Exit;
-    
-  FLock.Enter;
-  try
-    LJSON := TJSONArray.Create;
-    try
-      for I := 0 to FItems.Count - 1 do
-        LJSON.Add(FItems[I].ToJSON);
-      TFile.WriteAllText(FQueuePath, LJSON.ToJSON, TEncoding.UTF8);
-    finally
-      LJSON.Free;
-    end;
-  finally
-    FLock.Leave;
-  end;
+  SaveFeedbackOfflineQueue(FQueuePath, FLock, FItems);
 end;
 
 procedure TOfflineFeedbackQueue.Enqueue(AFeedback: TFeedbackItem);

@@ -554,7 +554,9 @@ function WorkerQueue(const AName: string = 'default'): TWorkerQueue;
 implementation
 
 uses
-  System.Math;
+  System.Math,
+  DeepBase.WorkerQueue.Storage,
+  DeepBase.WorkerQueue.Scheduler;
 
 var
   GDefaultQueue: TWorkerQueue = nil;
@@ -579,41 +581,9 @@ begin
 end;
 
 function TRetryPolicy.GetDelay(AAttempt: Integer): Integer;
-var
-  LDelay: Double;
-  LJitter: Double;
 begin
-  case FStrategy of
-    rsNone:
-      Result := 0;
-      
-    rsImmediate:
-      Result := 0;
-      
-    rsFixed:
-      Result := FInitialDelay;
-      
-    rsExponential:
-      begin
-        LDelay := FInitialDelay * Power(FMultiplier, AAttempt - 1);
-        Result := Min(Round(LDelay), FMaxDelay);
-      end;
-      
-    rsLinear:
-      begin
-        LDelay := FInitialDelay * AAttempt;
-        Result := Min(Round(LDelay), FMaxDelay);
-      end;
-  else
-    Result := 0;
-  end;
-  
-  // Add jitter
-  if (Result > 0) and (FJitterFactor > 0) then
-  begin
-    LJitter := Result * FJitterFactor * (Random - 0.5) * 2;
-    Result := Max(0, Result + Round(LJitter));
-  end;
+  Result := CalculateRetryDelayMs(FStrategy, FInitialDelay, FMaxDelay,
+    FMultiplier, FJitterFactor, AAttempt);
 end;
 
 class function TRetryPolicy.None: TRetryPolicy;
@@ -710,32 +680,13 @@ begin
 end;
 
 function TJob.GetDataValue(const AKey: string): Variant;
-var
-  LValue: TJSONValue;
 begin
-  if FData.TryGetValue(AKey, LValue) then
-  begin
-    if LValue is TJSONNumber then
-      Result := TJSONNumber(LValue).AsDouble
-    else if LValue is TJSONBool then
-      Result := TJSONBool(LValue).AsBoolean
-    else
-      Result := LValue.Value;
-  end
-  else
-    Result := Null;
+  Result := GetJobDataVariant(FData, AKey);
 end;
 
 procedure TJob.SetDataValue(const AKey: string; const AValue: Variant);
 begin
-  if VarIsNull(AValue) then
-    FData.RemovePair(AKey)
-  else if VarIsNumeric(AValue) then
-    FData.AddPair(AKey, TJSONNumber.Create(Double(AValue)))
-  else if VarIsType(AValue, varBoolean) then
-    FData.AddPair(AKey, TJSONBool.Create(Boolean(AValue)))
-  else
-    FData.AddPair(AKey, VarToStr(AValue));
+  SetJobDataVariant(FData, AKey, AValue);
 end;
 
 function TJob.WithData(const AKey: string; const AValue: Variant): TJob;
@@ -856,155 +807,39 @@ end;
 
 class function TJob.FromJSON(AJSON: TJSONObject): TJob;
 var
-  LPriorityStr, LStatusStr, LJobType, LJobId: string;
-  LTags, LDeps: TJSONArray;
+  LSnap: TJobJsonSnapshot;
   I: Integer;
-  LData: TJSONObject;
-  LMetadata: TJSONObject;
-  LPair: TJSONPair;
 begin
-  // BUG-107 FIX: 添加输入验证
-  if AJSON = nil then
-    raise EWorkerQueueException.Create('Invalid JSON: nil object');
-  
-  // 验证必要字段
-  LJobType := AJSON.GetValue<string>('jobType', '');
-  if LJobType = '' then
-    raise EWorkerQueueException.Create('Invalid JSON: missing jobType');
-  
-  // 验证jobType长度，防止过长的输入
-  if Length(LJobType) > 256 then
-    raise EWorkerQueueException.Create('Invalid JSON: jobType too long');
-  
-  Result := TJob.Create(LJobType);
-  
-  // 验证并设置ID
-  LJobId := AJSON.GetValue<string>('id', Result.FId);
-  if Length(LJobId) > 256 then
-  begin
-    Result.Free;
-    raise EWorkerQueueException.Create('Invalid JSON: id too long');
-  end;
-  Result.FId := LJobId;
-  
-  if AJSON.TryGetValue<TJSONObject>('data', LData) then
-  begin
-    FreeAndNil(Result.FData);
-    Result.FData := LData.Clone as TJSONObject;
-  end;
-    
-  LPriorityStr := AJSON.GetValue<string>('priority', 'normal');
-  if LPriorityStr = 'lowest' then Result.FPriority := jpLowest
-  else if LPriorityStr = 'low' then Result.FPriority := jpLow
-  else if LPriorityStr = 'high' then Result.FPriority := jpHigh
-  else if LPriorityStr = 'highest' then Result.FPriority := jpHighest
-  else if LPriorityStr = 'critical' then Result.FPriority := jpCritical
-  else Result.FPriority := jpNormal;
-  
-  LStatusStr := AJSON.GetValue<string>('status', 'pending');
-  if LStatusStr = 'scheduled' then Result.FStatus := jsScheduled
-  else if LStatusStr = 'running' then Result.FStatus := jsRunning
-  else if LStatusStr = 'completed' then Result.FStatus := jsCompleted
-  else if LStatusStr = 'failed' then Result.FStatus := jsFailed
-  else if LStatusStr = 'cancelled' then Result.FStatus := jsCancelled
-  else if LStatusStr = 'retrying' then Result.FStatus := jsRetrying
-  else if LStatusStr = 'deadletter' then Result.FStatus := jsDeadLetter
-  else Result.FStatus := jsPending;
-  
-  Result.FAttempt := AJSON.GetValue<Integer>('attempt', 0);
-  Result.FMaxAttempts := AJSON.GetValue<Integer>('maxAttempts', 1);
-  Result.FTimeout := AJSON.GetValue<Integer>('timeout', 0);
-  Result.FProgress := AJSON.GetValue<Integer>('progress', 0);
-  
-  Result.FCreatedAt := ISO8601ToDate(AJSON.GetValue<string>('createdAt', DateToISO8601(Now, False)), False);
-  
-  if AJSON.TryGetValue<TJSONArray>('tags', LTags) then
-  begin
-    SetLength(Result.FTags, LTags.Count);
-    for I := 0 to LTags.Count - 1 do
-      Result.FTags[I] := LTags.Items[I].Value;
-  end;
-  
-  if AJSON.TryGetValue<TJSONArray>('dependencies', LDeps) then
-  begin
-    SetLength(Result.FDependencies, LDeps.Count);
-    for I := 0 to LDeps.Count - 1 do
-      Result.FDependencies[I] := LDeps.Items[I].Value;
-  end;
-  
-  if AJSON.TryGetValue<TJSONObject>('metadata', LMetadata) then
-  begin
-    for LPair in LMetadata do
-      Result.FMetadata.AddOrSetValue(LPair.JsonString.Value, LPair.JsonValue.Value);
+  LSnap := ParseJobJsonSnapshot(AJSON);
+  try
+    Result := TJob.Create(LSnap.JobType);
+    if LSnap.HasId then
+      Result.FId := LSnap.Id;
+    if Assigned(LSnap.Data) then
+    begin
+      FreeAndNil(Result.FData);
+      Result.FData := LSnap.Data;
+      LSnap.Data := nil;
+    end;
+    Result.FPriority := LSnap.Priority;
+    Result.FStatus := LSnap.Status;
+    Result.FAttempt := LSnap.Attempt;
+    Result.FMaxAttempts := LSnap.MaxAttempts;
+    Result.FTimeout := LSnap.Timeout;
+    Result.FProgress := LSnap.Progress;
+    Result.FCreatedAt := LSnap.CreatedAt;
+    Result.FTags := LSnap.Tags;
+    Result.FDependencies := LSnap.Dependencies;
+    for I := 0 to High(LSnap.MetadataKeys) do
+      Result.FMetadata.AddOrSetValue(LSnap.MetadataKeys[I], LSnap.MetadataValues[I]);
+  finally
+    LSnap.Data.Free;
   end;
 end;
 
 function TJob.ToJSON: TJSONObject;
-var
-  LPriorityStr, LStatusStr: string;
-  LTags, LDeps: TJSONArray;
-  LMetadata: TJSONObject;
-  LPair: TPair<string, string>;
-  I: Integer;
 begin
-  Result := TJSONObject.Create;
-  
-  Result.AddPair('id', FId);
-  Result.AddPair('jobType', FJobType);
-  Result.AddPair('data', FData.Clone as TJSONObject);
-  
-  case FPriority of
-    jpLowest: LPriorityStr := 'lowest';
-    jpLow: LPriorityStr := 'low';
-    jpHigh: LPriorityStr := 'high';
-    jpHighest: LPriorityStr := 'highest';
-    jpCritical: LPriorityStr := 'critical';
-  else
-    LPriorityStr := 'normal';
-  end;
-  Result.AddPair('priority', LPriorityStr);
-  
-  case FStatus of
-    jsPending: LStatusStr := 'pending';
-    jsScheduled: LStatusStr := 'scheduled';
-    jsRunning: LStatusStr := 'running';
-    jsCompleted: LStatusStr := 'completed';
-    jsFailed: LStatusStr := 'failed';
-    jsCancelled: LStatusStr := 'cancelled';
-    jsRetrying: LStatusStr := 'retrying';
-    jsDeadLetter: LStatusStr := 'deadletter';
-  else
-    LStatusStr := 'pending';
-  end;
-  Result.AddPair('status', LStatusStr);
-  
-  Result.AddPair('attempt', TJSONNumber.Create(FAttempt));
-  Result.AddPair('maxAttempts', TJSONNumber.Create(FMaxAttempts));
-  Result.AddPair('timeout', TJSONNumber.Create(FTimeout));
-  Result.AddPair('progress', TJSONNumber.Create(FProgress));
-  Result.AddPair('createdAt', DateToISO8601(FCreatedAt, False));
-  
-  if FScheduledAt > 0 then
-    Result.AddPair('scheduledAt', DateToISO8601(FScheduledAt, False));
-  if FStartedAt > 0 then
-    Result.AddPair('startedAt', DateToISO8601(FStartedAt, False));
-  if FCompletedAt > 0 then
-    Result.AddPair('completedAt', DateToISO8601(FCompletedAt, False));
-    
-  LTags := TJSONArray.Create;
-  for I := 0 to High(FTags) do
-    LTags.Add(FTags[I]);
-  Result.AddPair('tags', LTags);
-  
-  LDeps := TJSONArray.Create;
-  for I := 0 to High(FDependencies) do
-    LDeps.Add(FDependencies[I]);
-  Result.AddPair('dependencies', LDeps);
-  
-  LMetadata := TJSONObject.Create;
-  for LPair in FMetadata do
-    LMetadata.AddPair(LPair.Key, LPair.Value);
-  Result.AddPair('metadata', LMetadata);
+  Result := SerializeJobToJson(Self);
 end;
 
 { TJobErrorSink }
@@ -1139,37 +974,13 @@ begin
 end;
 
 function TMemoryJobStorage.LoadPendingJobs: TObjectList<TJob>;
-var
-  LPair: TPair<TJobId, TJob>;
 begin
-  Result := TObjectList<TJob>.Create(False);
-  FLock.Enter;
-  try
-    for LPair in FJobs do
-    begin
-      if LPair.Value.Status in [jsPending, jsScheduled, jsRetrying] then
-        Result.Add(LPair.Value);
-    end;
-  finally
-    FLock.Leave;
-  end;
+  Result := FilterJobsInMemory(FJobs, FLock, True, jsPending);
 end;
 
 function TMemoryJobStorage.LoadJobsByStatus(AStatus: TJobStatus): TObjectList<TJob>;
-var
-  LPair: TPair<TJobId, TJob>;
 begin
-  Result := TObjectList<TJob>.Create(False);
-  FLock.Enter;
-  try
-    for LPair in FJobs do
-    begin
-      if LPair.Value.Status = AStatus then
-        Result.Add(LPair.Value);
-    end;
-  finally
-    FLock.Leave;
-  end;
+  Result := FilterJobsInMemory(FJobs, FLock, False, AStatus);
 end;
 
 procedure TMemoryJobStorage.Clear;
@@ -1208,250 +1019,45 @@ begin
   Result := TPath.Combine(FDirectory, AJobId + '.json');
 end;
 
-// BUG-117 FIX: 实现进程间文件锁
+// BUG-117 FIX: delegate inter-process file lock and persistence helpers.
 function TFileJobStorage.AcquireFileLock: THandle;
-{$IFDEF MSWINDOWS}
-var
-  LRetries: Integer;
 begin
-  Result := INVALID_HANDLE_VALUE;
-  LRetries := 0;
-
-  // 尝试获取文件锁，最多重试50次（5秒）
-  while LRetries < 50 do
-  begin
-    // BIZ2-011 fix: drop FILE_FLAG_DELETE_ON_CLOSE. With delete-on-close,
-    // the lock file vanishes the moment ANY handle is closed. If two worker
-    // processes raced on the same lock file and the first released, the
-    // second's handle would reference a deleted file and the lock semantics
-    // broke. CREATE_ALWAYS + share=0 still gives exclusive ownership (the
-    // second opener gets a sharing violation), and the file persists on disk
-    // as a tiny hidden sentinel.
-    Result := CreateFile(
-      PChar(FLockFilePath),
-      GENERIC_READ or GENERIC_WRITE,
-      0,  // 不共享，独占访问
-      nil,
-      CREATE_ALWAYS,
-      FILE_ATTRIBUTE_HIDDEN,
-      0
-    );
-
-    if Result <> INVALID_HANDLE_VALUE then
-      Exit;
-
-    Inc(LRetries);
-    Sleep(100);  // 等待100ms后重试
-  end;
-
-  // 超时后仍无法获取锁，记录警告但继续执行
-  // 在单进程环境下这不会成为问题
+  Result := AcquireJobFileLock(FLockFilePath);
 end;
-{$ELSE}
-begin
-  // 非Windows平台暂不支持进程间锁
-  Result := 0;
-end;
-{$ENDIF}
 
 procedure TFileJobStorage.ReleaseFileLock(AHandle: THandle);
 begin
-  {$IFDEF MSWINDOWS}
-  if AHandle <> INVALID_HANDLE_VALUE then
-    CloseHandle(AHandle);
-  {$ENDIF}
+  ReleaseJobFileLock(AHandle);
 end;
 
 procedure TFileJobStorage.SaveJob(const AJob: TJob);
-var
-  LPath: string;
-  LJSON: TJSONObject;
-  LFileLock: THandle;
 begin
-  // BUG-117 FIX: 使用进程间文件锁保护
-  LFileLock := AcquireFileLock;
-  try
-    FLock.Enter;
-    try
-      LPath := GetJobPath(AJob.Id);
-      LJSON := AJob.ToJSON;
-      try
-        TFile.WriteAllText(LPath, LJSON.Format(2), TEncoding.UTF8);
-      finally
-        LJSON.Free;
-      end;
-    finally
-      FLock.Leave;
-    end;
-  finally
-    ReleaseFileLock(LFileLock);
-  end;
+  SaveJobToDirectory(FDirectory, FLockFilePath, FLock, AJob);
 end;
 
 procedure TFileJobStorage.DeleteJob(const AJobId: TJobId);
-var
-  LPath: string;
-  LFileLock: THandle;
 begin
-  // BUG-117 FIX: 使用进程间文件锁保护
-  LFileLock := AcquireFileLock;
-  try
-    FLock.Enter;
-    try
-      LPath := GetJobPath(AJobId);
-      if TFile.Exists(LPath) then
-        TFile.Delete(LPath);
-    finally
-      FLock.Leave;
-    end;
-  finally
-    ReleaseFileLock(LFileLock);
-  end;
+  DeleteJobFromDirectory(FDirectory, FLockFilePath, FLock, AJobId);
 end;
 
 function TFileJobStorage.LoadJob(const AJobId: TJobId): TJob;
-var
-  LPath, LContent: string;
-  LJSON: TJSONObject;
-  LFileLock: THandle;
 begin
-  Result := nil;
-  // BUG-117 FIX: 使用进程间文件锁保护
-  LFileLock := AcquireFileLock;
-  try
-    FLock.Enter;
-    try
-      LPath := GetJobPath(AJobId);
-      if not TFile.Exists(LPath) then
-        Exit;
-
-      LContent := TFile.ReadAllText(LPath, TEncoding.UTF8);
-      LJSON := TJSONObject.ParseJSONValue(LContent) as TJSONObject;
-      if Assigned(LJSON) then
-      begin
-        try
-          Result := TJob.FromJSON(LJSON);
-        finally
-          LJSON.Free;
-        end;
-      end;
-    finally
-      FLock.Leave;
-    end;
-  finally
-    ReleaseFileLock(LFileLock);
-  end;
+  Result := LoadJobFromDirectory(FDirectory, FLockFilePath, FLock, AJobId);
 end;
 
 function TFileJobStorage.LoadPendingJobs: TObjectList<TJob>;
-var
-  LFiles: TArray<string>;
-  LFile, LContent: string;
-  LJSON: TJSONObject;
-  LJob: TJob;
-  LFileLock: THandle;
 begin
-  Result := TObjectList<TJob>.Create(True);
-  // BUG-117 FIX: 使用进程间文件锁保护
-  LFileLock := AcquireFileLock;
-  try
-    FLock.Enter;
-    try
-      if not TDirectory.Exists(FDirectory) then
-        Exit;
-
-      LFiles := TDirectory.GetFiles(FDirectory, '*.json');
-      for LFile in LFiles do
-      begin
-        LContent := TFile.ReadAllText(LFile, TEncoding.UTF8);
-        LJSON := TJSONObject.ParseJSONValue(LContent) as TJSONObject;
-        if Assigned(LJSON) then
-        begin
-          try
-            LJob := TJob.FromJSON(LJSON);
-            if LJob.Status in [jsPending, jsScheduled, jsRetrying] then
-              Result.Add(LJob)
-            else
-              LJob.Free;
-          finally
-            LJSON.Free;
-          end;
-        end;
-      end;
-    finally
-      FLock.Leave;
-    end;
-  finally
-    ReleaseFileLock(LFileLock);
-  end;
+  Result := LoadJobsFromDirectoryPending(FDirectory, FLockFilePath, FLock);
 end;
 
 function TFileJobStorage.LoadJobsByStatus(AStatus: TJobStatus): TObjectList<TJob>;
-var
-  LFiles: TArray<string>;
-  LFile, LContent: string;
-  LJSON: TJSONObject;
-  LJob: TJob;
-  LFileLock: THandle;
 begin
-  Result := TObjectList<TJob>.Create(True);
-  // BUG-117 FIX: 使用进程间文件锁保护
-  LFileLock := AcquireFileLock;
-  try
-    FLock.Enter;
-    try
-      if not TDirectory.Exists(FDirectory) then
-        Exit;
-
-      LFiles := TDirectory.GetFiles(FDirectory, '*.json');
-      for LFile in LFiles do
-      begin
-        LContent := TFile.ReadAllText(LFile, TEncoding.UTF8);
-        LJSON := TJSONObject.ParseJSONValue(LContent) as TJSONObject;
-        if Assigned(LJSON) then
-        begin
-          try
-            LJob := TJob.FromJSON(LJSON);
-            if LJob.Status = AStatus then
-              Result.Add(LJob)
-            else
-              LJob.Free;
-          finally
-            LJSON.Free;
-          end;
-        end;
-      end;
-    finally
-      FLock.Leave;
-    end;
-  finally
-    ReleaseFileLock(LFileLock);
-  end;
+  Result := LoadJobsFromDirectoryByStatus(FDirectory, FLockFilePath, FLock, AStatus);
 end;
 
 procedure TFileJobStorage.Clear;
-var
-  LFiles: TArray<string>;
-  LFile: string;
-  LFileLock: THandle;
 begin
-  // BUG-117 FIX: 使用进程间文件锁保护
-  LFileLock := AcquireFileLock;
-  try
-    FLock.Enter;
-    try
-      if TDirectory.Exists(FDirectory) then
-      begin
-        LFiles := TDirectory.GetFiles(FDirectory, '*.json');
-        for LFile in LFiles do
-          TFile.Delete(LFile);
-      end;
-    finally
-      FLock.Leave;
-    end;
-  finally
-    ReleaseFileLock(LFileLock);
-  end;
+  ClearJobDirectory(FDirectory, FLockFilePath, FLock);
 end;
 
 { TWorkerQueue }
@@ -1650,55 +1256,22 @@ begin
 end;
 
 function TWorkerQueue.GetJobsByStatus(AStatus: TJobStatus): TArray<TJob>;
-var
-  LList: TList<TJob>;
-  LPair: TPair<TJobId, TJob>;
 begin
-  LList := TList<TJob>.Create;
+  FLock.Enter;
   try
-    FLock.Enter;
-    try
-      for LPair in FJobs do
-      begin
-        if LPair.Value.Status = AStatus then
-          LList.Add(LPair.Value);
-      end;
-    finally
-      FLock.Leave;
-    end;
-    Result := LList.ToArray;
+    Result := CollectJobsByStatusSnapshot(FJobs, AStatus);
   finally
-    LList.Free;
+    FLock.Leave;
   end;
 end;
 
 function TWorkerQueue.GetJobsByTag(const ATag: string): TArray<TJob>;
-var
-  LList: TList<TJob>;
-  LPair: TPair<TJobId, TJob>;
-  LTagItem: string;
 begin
-  LList := TList<TJob>.Create;
+  FLock.Enter;
   try
-    FLock.Enter;
-    try
-      for LPair in FJobs do
-      begin
-        for LTagItem in LPair.Value.Tags do
-        begin
-          if LTagItem = ATag then
-          begin
-            LList.Add(LPair.Value);
-            Break;
-          end;
-        end;
-      end;
-    finally
-      FLock.Leave;
-    end;
-    Result := LList.ToArray;
+    Result := CollectJobsByTagSnapshot(FJobs, ATag);
   finally
-    LList.Free;
+    FLock.Leave;
   end;
 end;
 
@@ -1714,31 +1287,20 @@ end;
 
 procedure TWorkerQueue.ClearCompletedJobs;
 var
-  LToRemove: TList<TJobId>;
-  LPair: TPair<TJobId, TJob>;
+  LToRemove: TArray<TJobId>;
   LJobId: TJobId;
 begin
-  LToRemove := TList<TJobId>.Create;
+  FLock.Enter;
   try
-    FLock.Enter;
-    try
-      for LPair in FJobs do
-      begin
-        if LPair.Value.Status in [jsCompleted, jsCancelled] then
-          LToRemove.Add(LPair.Key);
-      end;
-      
-      for LJobId in LToRemove do
-      begin
-        FJobs.Remove(LJobId);
-        if Assigned(FStorage) then
-          FStorage.DeleteJob(LJobId);
-      end;
-    finally
-      FLock.Leave;
+    LToRemove := CollectCompletedJobIds(FJobs);
+    for LJobId in LToRemove do
+    begin
+      FJobs.Remove(LJobId);
+      if Assigned(FStorage) then
+        FStorage.DeleteJob(LJobId);
     end;
   finally
-    LToRemove.Free;
+    FLock.Leave;
   end;
 end;
 
@@ -1757,56 +1319,11 @@ end;
 
 function TWorkerQueue.GetNextJob: TJob;
 var
-  I: Integer;
-  LJob: TJob;
   LHasAvailableJobs: Boolean;
-
-  function IsAvailableJob(AJob: TJob): Boolean;
-  begin
-    Result := False;
-
-    if (AJob.Status = jsScheduled) and (AJob.ScheduledAt > Now) then
-      Exit;
-
-    if (AJob.Status = jsRetrying) and (AJob.NextRetryAt > Now) then
-      Exit;
-
-    if not AreDependenciesMet(AJob) then
-      Exit;
-
-    Result := True;
-  end;
 begin
-  Result := nil;
   FLock.Enter;
   try
-    I := 0;
-    while I < FPendingQueue.Count do
-    begin
-      LJob := FPendingQueue[I];
-
-      if IsAvailableJob(LJob) then
-      begin
-        Result := LJob;
-        FPendingQueue.Delete(I);
-        Break;
-      end;
-
-      Inc(I);
-    end;
-
-    LHasAvailableJobs := False;
-    for I := 0 to FPendingQueue.Count - 1 do
-    begin
-      if IsAvailableJob(FPendingQueue[I]) then
-      begin
-        LHasAvailableJobs := True;
-        Break;
-      end;
-    end;
-
-    // BUG-055 FIX: 手动重置事件管理。
-    // 删除当前 job 后重新检查剩余队列，避免删除期间越界读取。
+    Result := PopNextReadyJob(FPendingQueue, FJobs, LHasAvailableJobs);
     if LHasAvailableJobs then
       FJobAvailable.SetEvent
     else
@@ -1817,36 +1334,13 @@ begin
 end;
 
 function TWorkerQueue.AreDependenciesMet(const AJob: TJob): Boolean;
-var
-  LDepId: TJobId;
-  LDepJob: TJob;
 begin
-  Result := True;
-  for LDepId in AJob.Dependencies do
-  begin
-    if FJobs.TryGetValue(LDepId, LDepJob) then
-    begin
-      if LDepJob.Status <> jsCompleted then
-      begin
-        Result := False;
-        Break;
-      end;
-    end;
-  end;
+  Result := AreJobDependenciesCompleted(AJob, FJobs);
 end;
 
 procedure TWorkerQueue.SortPendingQueue;
 begin
-  FPendingQueue.Sort(TComparer<TJob>.Construct(
-    function(const Left, Right: TJob): Integer
-    begin
-      // Higher priority first
-      Result := Ord(Right.Priority) - Ord(Left.Priority);
-      if Result = 0 then
-        // Earlier created first
-        Result := CompareDateTime(Left.CreatedAt, Right.CreatedAt);
-    end
-  ));
+  SortJobListByPriority(FPendingQueue);
 end;
 
 procedure TWorkerQueue.ProcessJob(AJob: TJob);
@@ -1854,11 +1348,8 @@ var
   LHandler: TJobHandler;
   LStartTime: TDateTime;
   LElapsed: Integer;
-  LWorker: TManagedWorker;
-  LErrSink: IJobErrorSink;
   LHandlerErr: Exception;
   LTimedOut: Boolean;
-  LTimeoutMs: Integer;
   LErrMsg: string;
 begin
   FLock.Enter;
@@ -1869,201 +1360,31 @@ begin
       AJob.FStatus := jsFailed;
       Exit;
     end;
-    
-    // BUG-010 FIX: Protect status changes with lock to prevent race conditions
     AJob.FStatus := jsRunning;
     AJob.FStartedAt := Now;
     Inc(AJob.FAttempt);
   finally
     FLock.Leave;
   end;
-  
-  // REVIEW5-CORE-002: Wrap the entire post-running lifecycle so that no
-  // external callback or storage exception can leave the job in jsRunning.
-  try
-    // --- Pre-execution callbacks (informational) ---
-    if Assigned(FOnJobStarted) then
-    try
-      FOnJobStarted(Self, AJob);
-    except
-      // Swallow: started event must not affect job state.
-    end;
 
+  try
+    if Assigned(FOnJobStarted) then
+    try FOnJobStarted(Self, AJob); except end;
     if Assigned(FStorage) then
-    try
-      FStorage.SaveJob(AJob);
-    except
-      // Swallow: storage failure must not block execution.
-    end;
+    try FStorage.SaveJob(AJob); except end;
 
     LStartTime := Now;
+    try
+      LHandlerErr := ExecuteJobHandlerWithTimeout(AJob, LHandler, LElapsed, LTimedOut);
+      if (not LTimedOut) and Assigned(LHandlerErr) then
+        raise LHandlerErr;
 
-  // REVIEW5-CORE-003: Execute handler with timeout enforcement.
-  // The handler runs in a dedicated thread; the worker waits up to Timeout ms.
-  // If the handler exceeds the timeout, the job is marked as failed and moved
-  // to dead letter. The handler thread is always waited for to ensure clean lifecycle.
-  try
-  LTimeoutMs := AJob.Timeout;
-  LTimedOut := False;
-  LHandlerErr := nil;
-
-  if LTimeoutMs > 0 then
-  begin
-    // B4（WO-20260919-AUDIT-乙）：TManagedWorker 取代 TJobHandlerThread + 外部持有的 LDoneEvt。
-    // 旧实现两处硬伤：①超时后在线程存活中翻 FreeOnTerminate=True，与线程退出自释竞态；
-    // ②外层 FreeAndNil(LDoneEvt) 先于被抛弃线程尾部 SetEvent → 事件 use-after-free。
-    // 现：Wait(ms) 用组件内完成事件；超时走 Evacuate（抛弃唯一合法出口：隔离区跑完由 janitor 回收）。
-    LErrSink := TJobErrorSink.Create;
-    LWorker := TManagedWorker.Create(
-      procedure
+      if LTimedOut then
       begin
-        try
-          LHandler(AJob);
-        except
-          on E: Exception do
-            // BUG-438 语义承接：克隆新对象而非持 E（except 块结束 RTL 会自动释放 E）
-            LErrSink.Capture(Exception.Create(E.Message));
-        end;
-      end, 'JobHandler:' + AJob.JobType);
-    LWorker.Start;
-
-    LTimedOut := not LWorker.Wait(LTimeoutMs);
-    if LTimedOut then
-    begin
-      // C-CON-08: abandon join — free worker slot; handler 移交隔离区跑完即回收（禁止 TerminateThread）
-      LWorker.Evacuate;
-      LElapsed := MilliSecondsBetween(Now, LStartTime);
-      {$IFDEF MSWINDOWS}
-      OutputDebugString(PChar(Format(
-        'DeepBase.WorkerQueue: job timed out after %dms; handler evacuated to quarantine (worker slot released)',
-        [LTimeoutMs])));
-      {$ENDIF}
-    end
-    else
-    begin
-      LElapsed := MilliSecondsBetween(Now, LStartTime);
-      LHandlerErr := LErrSink.Take;
-      LWorker.Free; // 已结束：Destroy 内 WaitFor 立即返回
-    end;
-    // Re-raise handler exceptions after cleanup (unless timed out).
-    if (not LTimedOut) and Assigned(LHandlerErr) then
-      raise LHandlerErr;
-    // 超时：错误对象由 LErrSink 持有，接口引用归零时安全释放，不在此 Take
-  end
-  else
-  begin
-    // No timeout — run handler inline
-    try
-      LHandler(AJob);
-    except
-      on E: Exception do
-      begin
-        LElapsed := MilliSecondsBetween(Now, LStartTime);
-        raise;
-      end;
-    end;
-    LElapsed := MilliSecondsBetween(Now, LStartTime);
-  end;
-
-  if LTimedOut then
-  begin
-    // --- Timeout path ---
-    LErrMsg := 'Job execution timed out after ' + IntToStr(LTimeoutMs) + 'ms';
-    AJob.FResult := TJobResult.CreateFailure(LErrMsg);
-    AJob.FResult.ExecutionTime := LElapsed;
-
-    AtomicIncrement(FTotalErrors);
-
-    FLock.Enter;
-    try
-      AJob.FStatus := jsFailed;
-      AJob.FCompletedAt := Now;
-    finally
-      FLock.Leave;
-    end;
-    MoveToDeadLetter(AJob);
-
-    if Assigned(FOnJobFailed) then
-    try
-      FOnJobFailed(Self, AJob);
-    except
-    end;
-
-    if Assigned(AJob.FOnCompletion) then
-    try
-      AJob.FOnCompletion(AJob.Id, False, LErrMsg);
-    except
-    end;
-  end
-  else
-  begin
-    
-    // BUG-010 FIX: Protect status changes with lock
-    FLock.Enter;
-    try
-      AJob.FResult := TJobResult.CreateSuccess;
-      AJob.FResult.ExecutionTime := LElapsed;
-      AJob.FStatus := jsCompleted;
-      AJob.FCompletedAt := Now;
-    finally
-      FLock.Leave;
-    end;
-    
-    AtomicIncrement(FTotalProcessed);
-    // BUG-047 FIX: Use proper atomic addition for total processing time
-    TInterlocked.Add(FTotalProcessingTime, LElapsed);
-    
-    // REVIEW5-CORE-002: Completion callbacks isolated from each other.
-    if Assigned(FOnJobCompleted) then
-    try
-      FOnJobCompleted(Self, AJob);
-    except
-    end;
-
-    if Assigned(AJob.FOnCompletion) then
-    try
-      AJob.FOnCompletion(AJob.Id, True, AJob.Result.ResultData);
-    except
-    end;
-  end;
-
-  except
-    on E: Exception do
-    begin
-      LElapsed := MilliSecondsBetween(Now, LStartTime);
-      AJob.FResult := TJobResult.CreateFailure(E.Message);
-      AJob.FResult.ExecutionTime := LElapsed;
-      
-      AtomicIncrement(FTotalErrors);
-
-      if Assigned(FOnError) then
-      try
-        FOnError(Self, AJob, E);
-      except
-      end;
-        
-      // Handle retry
-      if AJob.CanRetry then
-      begin
-        AJob.PrepareRetry;
-        
-        FLock.Enter;
-        try
-          FPendingQueue.Add(AJob);
-          SortPendingQueue;
-        finally
-          FLock.Leave;
-        end;
-        
-        if Assigned(FOnJobRetrying) then
-        try
-          FOnJobRetrying(Self, AJob);
-        except
-        end;
-      end
-      else
-      begin
-        // BUG-010 FIX: Protect status changes with lock
+        LErrMsg := 'Job execution timed out after ' + IntToStr(AJob.Timeout) + 'ms';
+        AJob.FResult := TJobResult.CreateFailure(LErrMsg);
+        AJob.FResult.ExecutionTime := LElapsed;
+        AtomicIncrement(FTotalErrors);
         FLock.Enter;
         try
           AJob.FStatus := jsFailed;
@@ -2072,28 +1393,71 @@ begin
           FLock.Leave;
         end;
         MoveToDeadLetter(AJob);
-        
         if Assigned(FOnJobFailed) then
-        try
-          FOnJobFailed(Self, AJob);
-        except
-        end;
-
+        try FOnJobFailed(Self, AJob); except end;
         if Assigned(AJob.FOnCompletion) then
+        try AJob.FOnCompletion(AJob.Id, False, LErrMsg); except end;
+      end
+      else
+      begin
+        FLock.Enter;
         try
-          AJob.FOnCompletion(AJob.Id, False, E.Message);
-        except
+          AJob.FResult := TJobResult.CreateSuccess;
+          AJob.FResult.ExecutionTime := LElapsed;
+          AJob.FStatus := jsCompleted;
+          AJob.FCompletedAt := Now;
+        finally
+          FLock.Leave;
+        end;
+        AtomicIncrement(FTotalProcessed);
+        TInterlocked.Add(FTotalProcessingTime, LElapsed);
+        if Assigned(FOnJobCompleted) then
+        try FOnJobCompleted(Self, AJob); except end;
+        if Assigned(AJob.FOnCompletion) then
+        try AJob.FOnCompletion(AJob.Id, True, AJob.Result.ResultData); except end;
+      end;
+    except
+      on E: Exception do
+      begin
+        LElapsed := MilliSecondsBetween(Now, LStartTime);
+        AJob.FResult := TJobResult.CreateFailure(E.Message);
+        AJob.FResult.ExecutionTime := LElapsed;
+        AtomicIncrement(FTotalErrors);
+        if Assigned(FOnError) then
+        try FOnError(Self, AJob, E); except end;
+        if AJob.CanRetry then
+        begin
+          AJob.PrepareRetry;
+          FLock.Enter;
+          try
+            FPendingQueue.Add(AJob);
+            SortPendingQueue;
+          finally
+            FLock.Leave;
+          end;
+          if Assigned(FOnJobRetrying) then
+          try FOnJobRetrying(Self, AJob); except end;
+        end
+        else
+        begin
+          FLock.Enter;
+          try
+            AJob.FStatus := jsFailed;
+            AJob.FCompletedAt := Now;
+          finally
+            FLock.Leave;
+          end;
+          MoveToDeadLetter(AJob);
+          if Assigned(FOnJobFailed) then
+          try FOnJobFailed(Self, AJob); except end;
+          if Assigned(AJob.FOnCompletion) then
+          try AJob.FOnCompletion(AJob.Id, False, E.Message); except end;
         end;
       end;
     end;
-  end;
   finally
-    // REVIEW5-CORE-002: Final persistence — always attempt, never raise.
     if Assigned(FStorage) then
-    try
-      FStorage.SaveJob(AJob);
-    except
-    end;
+    try FStorage.SaveJob(AJob); except end;
   end;
 
   FLock.Enter;
@@ -2103,8 +1467,6 @@ begin
   finally
     FLock.Leave;
   end;
-
-  // BUG-056 FIX: 作业处理完成后检查是否需要动态调整线程池
   CheckAutoScale;
 end;
 
@@ -2181,34 +1543,13 @@ begin
 end;
 
 function TWorkerQueue.DrainAndStop(ATimeoutMs: Integer): Boolean;
-var
-  LStartTime: TDateTime;
-  LStats: TQueueStats;
 begin
-  // BASIC-007: drain semantics — wait for pending+running jobs to clear,
-  // then stop workers. Different from Stop(True) which terminates immediately.
-  Result := True;
   if FShuttingDown then
-    Exit;
-
-  LStartTime := Now;
-  while not FShuttingDown do
-  begin
-    LStats := GetStats;
-    if (LStats.PendingJobs = 0) and (LStats.RunningJobs = 0) then
-      Break;
-
-    if (ATimeoutMs >= 0) and
-       (MilliSecondsBetween(Now, LStartTime) >= ATimeoutMs) then
-    begin
-      Result := False;
-      Break;
-    end;
-
-    Sleep(50);
-  end;
-
-  // Stop workers regardless of drain result.
+    Exit(True);
+  Result := WaitUntilQueueDrained(
+    function: TQueueStats begin Result := GetStats; end,
+    function: Boolean begin Result := FShuttingDown; end,
+    ATimeoutMs, 50, False);
   Stop(True);
 end;
 
@@ -2224,68 +1565,28 @@ begin
 end;
 
 procedure TWorkerQueue.WaitForCompletion(ATimeoutMs: Integer);
-var
-  LStartTime: TDateTime;
-  LStats: TQueueStats;
-  LSleepMs: Integer;
-  LRemaining: Integer;
 begin
-  LStartTime := Now;
-
-  // BIZ2-009 fix: back off the polling interval from 50ms to 250ms.
-  // WaitForCompletion is a best-effort "drain the queue" wait; the caller
-  // is not latency-sensitive. This cuts wakeups by 5x and reduces the
-  // O(n) GetStats scans from 20/sec to 4/sec. We clamp the sleep to the
-  // remaining timeout so we never overshoot the caller's deadline.
-  repeat
-    LStats := GetStats;
-    if (LStats.PendingJobs = 0) and (LStats.RunningJobs = 0) then
-      Break;
-
-    LSleepMs := 250;
-    if ATimeoutMs >= 0 then
-    begin
-      LRemaining := ATimeoutMs - MilliSecondsBetween(Now, LStartTime);
-      if LRemaining < LSleepMs then
-        LSleepMs := Max(0, LRemaining);
-    end;
-    Sleep(LSleepMs);
-
-    if (ATimeoutMs >= 0) and (MilliSecondsBetween(Now, LStartTime) > ATimeoutMs) then
-      raise EWorkerQueueException.Create('Timeout waiting for job completion');
-  until False;
+  WaitUntilQueueDrained(
+    function: TQueueStats begin Result := GetStats; end,
+    function: Boolean begin Result := False; end,
+    ATimeoutMs, 250, True);
 end;
 
 // BUG-056 FIX: 实现线程池动态调整
 procedure TWorkerQueue.CheckAutoScale;
 var
   LStats: TQueueStats;
-  LSaturation: Double;
-  LIdleRate: Double;
   LNewCount: Integer;
   LElapsedMs: Int64;
-  LTotalWorkers: Integer;
-  LMaxWorkersLocal: Integer;
-  LMinWorkersLocal: Integer;
+  LTotalWorkers, LMaxWorkersLocal, LMinWorkersLocal: Integer;
 begin
-  // 检查是否启用自动调整
-  if not FAutoScale then
-    Exit;
-
-  // 检查是否正在关闭
-  if FShuttingDown or FPaused then
-    Exit;
-
-  // 检查冷却时间
+  if (not FAutoScale) or FShuttingDown or FPaused then Exit;
   if FLastScaleTime > 0 then
   begin
     LElapsedMs := MilliSecondsBetween(Now, FLastScaleTime);
-    if LElapsedMs < FScaleCooldownMs then
-      Exit;
+    if LElapsedMs < FScaleCooldownMs then Exit;
   end;
 
-  // 获取当前统计信息（不加锁，因为GetStats内部会加锁）
-  // BIZ2-010 fix: read worker count and limits under the lock
   FLock.Enter;
   try
     LTotalWorkers := FWorkers.Count;
@@ -2296,43 +1597,8 @@ begin
   end;
 
   LStats := GetStats;
-
-  // 如果没有工作线程，不进行调整
-  if LTotalWorkers = 0 then
-    Exit;
-
-  LNewCount := LTotalWorkers;
-
-  // 计算队列饱和度 = 待处理作业数 / 最大待处理数
-  // BIZ2-010 fix: saturation = pending jobs per worker, clamped to [0,1]
-  LSaturation := LStats.PendingJobs / Max(1, LTotalWorkers);
-  if LSaturation < 0.0 then
-    LSaturation := 0.0
-  else if LSaturation > 1.0 then
-    LSaturation := 1.0;
-
-  // 计算空闲率 = 空闲线程数 / 总线程数
-  if LTotalWorkers > 0 then
-    LIdleRate := LStats.IdleWorkers / LTotalWorkers
-  else
-    LIdleRate := 1;
-
-  // 判断是否需要扩容
-  // 条件：队列饱和度超过阈值 且 当前线程数未达上限
-  if (LSaturation > FScaleUpThreshold) and (LNewCount < LMaxWorkersLocal) then
-  begin
-    // 扩容：增加 1 个线程，或者根据饱和度增加更多
-    LNewCount := Min(LNewCount + Max(1, Round((LSaturation - FScaleUpThreshold) * 5)), LMaxWorkersLocal);
-  end
-  // 判断是否需要缩容
-  // 条件：空闲率超过阈值（即利用率低）且 当前线程数超过最小值
-  else if (LIdleRate > (1 - FScaleDownThreshold)) and (LNewCount > LMinWorkersLocal) then
-  begin
-    // 缩容：减少 1 个线程
-    LNewCount := Max(LNewCount - 1, LMinWorkersLocal);
-  end;
-
-  // 如果需要调整，执行调整
+  LNewCount := ComputeAutoScaleWorkerCount(LStats, LTotalWorkers,
+    LMinWorkersLocal, LMaxWorkersLocal, FScaleUpThreshold, FScaleDownThreshold);
   if LNewCount <> LTotalWorkers then
   begin
     FLastScaleTime := Now;
@@ -2380,33 +1646,14 @@ begin
 end;
 
 procedure TWorkerQueue.LoadFromStorage;
-var
-  LJobs: TObjectList<TJob>;
-  LJob: TJob;
 begin
-  if not Assigned(FStorage) then
-    Exit;
-    
-  LJobs := FStorage.LoadPendingJobs;
+  if not Assigned(FStorage) then Exit;
+  FLock.Enter;
   try
-    FLock.Enter;
-    try
-      for LJob in LJobs do
-      begin
-        LJob.FQueue := Self;
-        FJobs.AddOrSetValue(LJob.Id, LJob);
-        if LJob.Status in [jsPending, jsScheduled, jsRetrying] then
-          FPendingQueue.Add(LJob);
-      end;
-      LJobs.OwnsObjects := False;
-      SortPendingQueue;
-    finally
-      FLock.Leave;
-    end;
+    LoadPendingJobsIntoQueue(FStorage, FJobs, FPendingQueue, Self);
   finally
-    LJobs.Free;
+    FLock.Leave;
   end;
-  
   if FPendingQueue.Count > 0 then
     FJobAvailable.SetEvent;
 end;
@@ -2428,49 +1675,11 @@ begin
 end;
 
 function TWorkerQueue.GetStats: TQueueStats;
-var
-  LPair: TPair<TJobId, TJob>;
-  LWorker: TWorkerThread;
 begin
   FLock.Enter;
   try
-    Result.TotalJobs := FJobs.Count;
-    Result.PendingJobs := 0;
-    Result.RunningJobs := 0;
-    Result.CompletedJobs := 0;
-    Result.FailedJobs := 0;
-    Result.DeadLetterJobs := 0;
-    
-    for LPair in FJobs do
-    begin
-      case LPair.Value.Status of
-        jsPending, jsScheduled, jsRetrying: Inc(Result.PendingJobs);
-        jsRunning: Inc(Result.RunningJobs);
-        jsCompleted: Inc(Result.CompletedJobs);
-        jsFailed: Inc(Result.FailedJobs);
-        jsDeadLetter: Inc(Result.DeadLetterJobs);
-      end;
-    end;
-    
-    Result.ActiveWorkers := 0;
-    Result.IdleWorkers := 0;
-    Result.TotalProcessed := FTotalProcessed;
-    Result.TotalErrors := FTotalErrors;
-    
-    for LWorker in FWorkers do
-    begin
-      if LWorker.IsIdle then
-        Inc(Result.IdleWorkers)
-      else
-        Inc(Result.ActiveWorkers);
-    end;
-    
-    if FTotalProcessed > 0 then
-      Result.AverageProcessingTime := FTotalProcessingTime / FTotalProcessed
-    else
-      Result.AverageProcessingTime := 0;
-      
-    Result.Uptime := FStartedAt;
+    Result := BuildQueueStatsSnapshot(FJobs, FWorkers, FTotalProcessed,
+      FTotalErrors, FTotalProcessingTime, FStartedAt);
   finally
     FLock.Leave;
   end;
