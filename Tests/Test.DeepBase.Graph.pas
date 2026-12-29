@@ -748,8 +748,8 @@ begin
     LAdj.Add(4, LList4);
 
     TGraphAlgorithms.BFS<Integer>(LAdj, nil, 1,
-      TProc<Integer, Boolean>(
-        procedure(ANode: Integer; AContinue: Boolean)
+      TGraphAlgVisitor<Integer>(
+        procedure(const ANode: Integer; var AContinue: Boolean)
         begin
           LVisited.Add(ANode);
         end));
@@ -792,8 +792,8 @@ begin
     LAdj.Add(4, LList4);
 
     TGraphAlgorithms.DFS<Integer>(LAdj, nil, 1,
-      TProc<Integer, Boolean>(
-        procedure(ANode: Integer; AContinue: Boolean)
+      TGraphAlgVisitor<Integer>(
+        procedure(const ANode: Integer; var AContinue: Boolean)
         begin
           LVisited.Add(ANode);
         end));

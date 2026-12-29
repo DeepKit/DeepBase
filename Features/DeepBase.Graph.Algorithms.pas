@@ -53,19 +53,13 @@ type
   public
     class procedure BFS<T>(AAdjacency: TDictionary<T, TList<T>>;
       AComparer: IEqualityComparer<T>; const AStart: T;
-      AVisitor: TGraphAlgVisitor<T>); overload; static;
-    class procedure BFS<T>(AAdjacency: TDictionary<T, TList<T>>;
-      AComparer: IEqualityComparer<T>; const AStart: T;
-      AVisitor: TProc<T, Boolean>); overload; static;
+      AVisitor: TGraphAlgVisitor<T>); static;
     class function BFSPath<T>(AAdjacency: TDictionary<T, TList<T>>;
       AComparer: IEqualityComparer<T>; const AStart, AEnd: T;
       out ANodes: TArray<T>; out ATotalWeight: Double): Boolean; static;
     class procedure DFS<T>(AAdjacency: TDictionary<T, TList<T>>;
       AComparer: IEqualityComparer<T>; const AStart: T;
-      AVisitor: TGraphAlgVisitor<T>); overload; static;
-    class procedure DFS<T>(AAdjacency: TDictionary<T, TList<T>>;
-      AComparer: IEqualityComparer<T>; const AStart: T;
-      AVisitor: TProc<T, Boolean>); overload; static;
+      AVisitor: TGraphAlgVisitor<T>); static;
     class function DFSPath<T>(AAdjacency: TDictionary<T, TList<T>>;
       AComparer: IEqualityComparer<T>; const AStart, AEnd: T;
       out ANodes: TArray<T>; out ATotalWeight: Double): Boolean; static;
@@ -286,19 +280,6 @@ begin
   end;
 end;
 
-class procedure TGraphAlgorithms.BFS<T>(AAdjacency: TDictionary<T, TList<T>>;
-  AComparer: IEqualityComparer<T>; const AStart: T;
-  AVisitor: TProc<T, Boolean>);
-begin
-  BFS<T>(AAdjacency, AComparer, AStart,
-    TGraphAlgVisitor<T>(
-      procedure(const ANode: T; var AContinue: Boolean)
-      begin
-        if Assigned(AVisitor) then
-          AVisitor(ANode, AContinue);
-      end));
-end;
-
 class function TGraphAlgorithms.BFSPath<T>(AAdjacency: TDictionary<T, TList<T>>;
   AComparer: IEqualityComparer<T>; const AStart, AEnd: T;
   out ANodes: TArray<T>; out ATotalWeight: Double): Boolean;
@@ -402,19 +383,6 @@ begin
     LVisited.Free;
     LStack.Free;
   end;
-end;
-
-class procedure TGraphAlgorithms.DFS<T>(AAdjacency: TDictionary<T, TList<T>>;
-  AComparer: IEqualityComparer<T>; const AStart: T;
-  AVisitor: TProc<T, Boolean>);
-begin
-  DFS<T>(AAdjacency, AComparer, AStart,
-    TGraphAlgVisitor<T>(
-      procedure(const ANode: T; var AContinue: Boolean)
-      begin
-        if Assigned(AVisitor) then
-          AVisitor(ANode, AContinue);
-      end));
 end;
 
 class function TGraphAlgorithms.DFSPath<T>(AAdjacency: TDictionary<T, TList<T>>;
