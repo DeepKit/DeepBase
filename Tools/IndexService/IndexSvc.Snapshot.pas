@@ -33,6 +33,8 @@ const
 function ComputeCrc32C(Seed: UInt32; Data: PByte; Len: NativeUInt): UInt32;
 function SaveEngineSnapshotAtomic(const FilePath: string;
   const Data: TDbSnapshotRawData; out ErrorMessage: string): Boolean;
+function SaveEngineSnapshotDirect(Engine: TDbVolumeIndexEngine;
+  const FilePath: string; out ErrorMessage: string): Boolean;
 function LoadEngineSnapshot(const FilePath: string;
   out Data: TDbSnapshotRawData; out ErrorMessage: string): Boolean;
 function LoadAndVerifySnapshotAgainstJournal(const FilePath: string;
@@ -41,6 +43,8 @@ function LoadAndVerifySnapshotAgainstJournal(const FilePath: string;
 function ExportEngineSnapshot(Engine: TDbVolumeIndexEngine): TDbSnapshotRawData;
 procedure ImportEngineSnapshot(Engine: TDbVolumeIndexEngine;
   const Data: TDbSnapshotRawData);
+procedure ImportEngineSnapshotConsume(Engine: TDbVolumeIndexEngine;
+  var Data: TDbSnapshotRawData);
 
 implementation
 
@@ -159,6 +163,50 @@ begin
   Result := ReadChunkChecked(S, PWideChar(Str), ByteLen);
 end;
 
+function ReadStreamChecked(S: TStream; BodyLimit: Int64; Ptr: Pointer;
+  Len: NativeUInt): Boolean;
+begin
+  if Len = 0 then
+    Exit(True);
+  if S.Position + Int64(Len) > BodyLimit then
+    Exit(False);
+  S.ReadBuffer(Ptr^, Len);
+  Result := True;
+end;
+
+function ReadUInt32Lim(S: TStream; BodyLimit: Int64; out Val: UInt32): Boolean;
+begin
+  Val := 0;
+  Result := ReadStreamChecked(S, BodyLimit, @Val, SizeOf(Val));
+end;
+
+function ReadUInt64Lim(S: TStream; BodyLimit: Int64; out Val: UInt64): Boolean;
+begin
+  Val := 0;
+  Result := ReadStreamChecked(S, BodyLimit, @Val, SizeOf(Val));
+end;
+
+function ReadInt64Lim(S: TStream; BodyLimit: Int64; out Val: Int64): Boolean;
+begin
+  Val := 0;
+  Result := ReadStreamChecked(S, BodyLimit, @Val, SizeOf(Val));
+end;
+
+function ReadUtf16StrLim(S: TStream; BodyLimit: Int64; out Str: string): Boolean;
+var
+  ByteLen: UInt32;
+begin
+  Str := '';
+  if not ReadUInt32Lim(S, BodyLimit, ByteLen) then
+    Exit(False);
+  if ((ByteLen and 1) <> 0) or (ByteLen > 16 * 1024 * 1024) then
+    Exit(False);
+  if ByteLen = 0 then
+    Exit(True);
+  SetLength(Str, Integer(ByteLen div 2));
+  Result := ReadStreamChecked(S, BodyLimit, PWideChar(Str), ByteLen);
+end;
+
 function SaveEngineSnapshotAtomic(const FilePath: string;
   const Data: TDbSnapshotRawData; out ErrorMessage: string): Boolean;
 var
@@ -272,12 +320,15 @@ end;
 
 function LoadEngineSnapshot(const FilePath: string;
   out Data: TDbSnapshotRawData; out ErrorMessage: string): Boolean;
+const
+  CCrcChunkSize = 262144;
 var
   FS: TFileStream;
-  BodyBytes: TBytes;
+  Buf: TBytes;
+  BodyLimit, Remaining: Int64;
+  Chunk, Got: Integer;
   StoredCrc, CalcCrc, Ver, N, ArenaLen: UInt32;
   Magic: array[0..7] of AnsiChar;
-  MS: TMemoryStream;
   I: Integer;
 begin
   Data := System.Default(TDbSnapshotRawData);
@@ -295,47 +346,62 @@ begin
         ErrorMessage := 'Snapshot file truncated';
         Exit(False);
       end;
-      SetLength(BodyBytes, Integer(FS.Size - 4));
-      FS.ReadBuffer(BodyBytes[0], Length(BodyBytes));
+      BodyLimit := FS.Size - 4;
+      Remaining := BodyLimit;
+      CalcCrc := 0;
+      SetLength(Buf, CCrcChunkSize);
+      try
+        while Remaining > 0 do
+        begin
+          if Remaining > CCrcChunkSize then
+            Chunk := CCrcChunkSize
+          else
+            Chunk := Integer(Remaining);
+          Got := FS.Read(Buf[0], Chunk);
+          if Got <= 0 then
+          begin
+            ErrorMessage := 'Snapshot file truncated';
+            Exit(False);
+          end;
+          CalcCrc := ComputeCrc32C(CalcCrc, @Buf[0], NativeUInt(Got));
+          Dec(Remaining, Got);
+        end;
+      finally
+        Buf := nil;
+      end;
       FS.ReadBuffer(StoredCrc, 4);
-    finally
-      FS.Free;
-    end;
-    CalcCrc := ComputeCrc32C(0, @BodyBytes[0], NativeUInt(Length(BodyBytes)));
-    if CalcCrc <> StoredCrc then
-    begin
-      ErrorMessage := Format('Snapshot CRC32C mismatch (expected %.8x got %.8x)',
-        [StoredCrc, CalcCrc]);
-      Exit(False);
-    end;
+      if CalcCrc <> StoredCrc then
+      begin
+        ErrorMessage := Format('Snapshot CRC32C mismatch (expected %.8x got %.8x)',
+          [StoredCrc, CalcCrc]);
+        Exit(False);
+      end;
 
-    MS := TMemoryStream.Create;
-    try
-      MS.WriteBuffer(BodyBytes[0], Length(BodyBytes));
-      MS.Position := 0;
-      if (not ReadChunkChecked(MS, @Magic[0], 8)) or
+      // Pass 2: stream directly into Data arrays (no full-file BodyBytes / TMemoryStream copy).
+      FS.Position := 0;
+      if (not ReadStreamChecked(FS, BodyLimit, @Magic[0], 8)) or
          (not CompareMem(@Magic[0], @DB_SNAPSHOT_MAGIC[0], 8)) then
       begin
         ErrorMessage := 'Invalid snapshot magic';
         Exit(False);
       end;
-      if (not ReadUInt32(MS, Ver)) or (Ver <> DB_SNAPSHOT_VERSION) then
+      if (not ReadUInt32Lim(FS, BodyLimit, Ver)) or (Ver <> DB_SNAPSHOT_VERSION) then
       begin
         ErrorMessage := Format('Unsupported snapshot version %u', [Ver]);
         Exit(False);
       end;
-      if (not ReadUtf16Str(MS, Data.VolumeGuid)) or
-         (not ReadUtf16Str(MS, Data.DriveRoot)) or
-         (not ReadUInt64(MS, Data.VolumeSerial)) or
-         (not ReadUInt64(MS, Data.AppliedJournalId)) or
-         (not ReadInt64(MS, Data.AppliedUsn)) or
-         (not ReadChunkChecked(MS, @Data.RootFileId, SizeOf(TDbFileId128))) then
+      if (not ReadUtf16StrLim(FS, BodyLimit, Data.VolumeGuid)) or
+         (not ReadUtf16StrLim(FS, BodyLimit, Data.DriveRoot)) or
+         (not ReadUInt64Lim(FS, BodyLimit, Data.VolumeSerial)) or
+         (not ReadUInt64Lim(FS, BodyLimit, Data.AppliedJournalId)) or
+         (not ReadInt64Lim(FS, BodyLimit, Data.AppliedUsn)) or
+         (not ReadStreamChecked(FS, BodyLimit, @Data.RootFileId, SizeOf(TDbFileId128))) then
       begin
         ErrorMessage := 'Snapshot header truncated';
         Exit(False);
       end;
 
-      if not ReadUInt32(MS, Data.ObjCount) then
+      if not ReadUInt32Lim(FS, BodyLimit, Data.ObjCount) then
         Exit(False);
       if Data.ObjCount > 0 then
       begin
@@ -347,42 +413,42 @@ begin
         SetLength(Data.ObjFlags, Data.ObjCount);
         SetLength(Data.ObjFirstEdge, Data.ObjCount);
         SetLength(Data.ObjDirMetaIdx, Data.ObjCount);
-        if (not ReadChunkChecked(MS, @Data.ObjFileIdLo[0], NativeUInt(Data.ObjCount) * 8)) or
-           (not ReadChunkChecked(MS, @Data.ObjEndOfFile[0], NativeUInt(Data.ObjCount) * 8)) or
-           (not ReadChunkChecked(MS, @Data.ObjAllocSize[0], NativeUInt(Data.ObjCount) * 8)) or
-           (not ReadChunkChecked(MS, @Data.ObjLastWriteUtc[0], NativeUInt(Data.ObjCount) * 8)) or
-           (not ReadChunkChecked(MS, @Data.ObjAttrs[0], NativeUInt(Data.ObjCount) * 4)) or
-           (not ReadChunkChecked(MS, @Data.ObjFlags[0], NativeUInt(Data.ObjCount))) or
-           (not ReadChunkChecked(MS, @Data.ObjFirstEdge[0], NativeUInt(Data.ObjCount) * 4)) or
-           (not ReadChunkChecked(MS, @Data.ObjDirMetaIdx[0], NativeUInt(Data.ObjCount) * 4)) then
+        if (not ReadStreamChecked(FS, BodyLimit, @Data.ObjFileIdLo[0], NativeUInt(Data.ObjCount) * 8)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.ObjEndOfFile[0], NativeUInt(Data.ObjCount) * 8)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.ObjAllocSize[0], NativeUInt(Data.ObjCount) * 8)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.ObjLastWriteUtc[0], NativeUInt(Data.ObjCount) * 8)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.ObjAttrs[0], NativeUInt(Data.ObjCount) * 4)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.ObjFlags[0], NativeUInt(Data.ObjCount))) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.ObjFirstEdge[0], NativeUInt(Data.ObjCount) * 4)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.ObjDirMetaIdx[0], NativeUInt(Data.ObjCount) * 4)) then
         begin
           ErrorMessage := 'Snapshot object table truncated';
           Exit(False);
         end;
       end;
 
-      if not ReadUInt32(MS, N) then
+      if not ReadUInt32Lim(FS, BodyLimit, N) then
         Exit(False);
       if N > 0 then
       begin
         SetLength(Data.V3HiObjIdx, N);
         SetLength(Data.V3HiVals, N);
-        if (not ReadChunkChecked(MS, @Data.V3HiObjIdx[0], NativeUInt(N) * 4)) or
-           (not ReadChunkChecked(MS, @Data.V3HiVals[0], NativeUInt(N) * 8)) then
+        if (not ReadStreamChecked(FS, BodyLimit, @Data.V3HiObjIdx[0], NativeUInt(N) * 4)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.V3HiVals[0], NativeUInt(N) * 8)) then
           Exit(False);
       end;
 
-      if not ReadUInt32(MS, Data.DirMetaCount) then
+      if not ReadUInt32Lim(FS, BodyLimit, Data.DirMetaCount) then
         Exit(False);
       if Data.DirMetaCount > 0 then
       begin
         SetLength(Data.DirMetas, Data.DirMetaCount);
-        if not ReadChunkChecked(MS, @Data.DirMetas[0],
+        if not ReadStreamChecked(FS, BodyLimit, @Data.DirMetas[0],
           NativeUInt(Data.DirMetaCount) * SizeOf(TDbDirMetaRow)) then
           Exit(False);
       end;
 
-      if not ReadUInt32(MS, Data.EdgeCount) then
+      if not ReadUInt32Lim(FS, BodyLimit, Data.EdgeCount) then
         Exit(False);
       if Data.EdgeCount > 0 then
       begin
@@ -392,61 +458,61 @@ begin
         SetLength(Data.EdgeNextSibling, Data.EdgeCount);
         SetLength(Data.EdgeNextObjEdge, Data.EdgeCount);
         SetLength(Data.EdgeState, Data.EdgeCount);
-        if (not ReadChunkChecked(MS, @Data.EdgeParentObj[0], NativeUInt(Data.EdgeCount) * 4)) or
-           (not ReadChunkChecked(MS, @Data.EdgeChildObj[0], NativeUInt(Data.EdgeCount) * 4)) or
-           (not ReadChunkChecked(MS, @Data.EdgeNameId[0], NativeUInt(Data.EdgeCount) * 4)) or
-           (not ReadChunkChecked(MS, @Data.EdgeNextSibling[0], NativeUInt(Data.EdgeCount) * 4)) or
-           (not ReadChunkChecked(MS, @Data.EdgeNextObjEdge[0], NativeUInt(Data.EdgeCount) * 4)) or
-           (not ReadChunkChecked(MS, @Data.EdgeState[0], NativeUInt(Data.EdgeCount))) then
+        if (not ReadStreamChecked(FS, BodyLimit, @Data.EdgeParentObj[0], NativeUInt(Data.EdgeCount) * 4)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.EdgeChildObj[0], NativeUInt(Data.EdgeCount) * 4)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.EdgeNameId[0], NativeUInt(Data.EdgeCount) * 4)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.EdgeNextSibling[0], NativeUInt(Data.EdgeCount) * 4)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.EdgeNextObjEdge[0], NativeUInt(Data.EdgeCount) * 4)) or
+           (not ReadStreamChecked(FS, BodyLimit, @Data.EdgeState[0], NativeUInt(Data.EdgeCount))) then
         begin
           ErrorMessage := 'Snapshot edge table truncated';
           Exit(False);
         end;
       end;
 
-      if not ReadUInt32(MS, Data.NameCount) then
+      if not ReadUInt32Lim(FS, BodyLimit, Data.NameCount) then
         Exit(False);
       SetLength(Data.NameOffsets, Data.NameCount + 1);
-      if not ReadChunkChecked(MS, @Data.NameOffsets[0], NativeUInt(Data.NameCount + 1) * 4) then
+      if not ReadStreamChecked(FS, BodyLimit, @Data.NameOffsets[0], NativeUInt(Data.NameCount + 1) * 4) then
         Exit(False);
-      if not ReadUInt32(MS, ArenaLen) then
+      if not ReadUInt32Lim(FS, BodyLimit, ArenaLen) then
         Exit(False);
       if ArenaLen > 0 then
       begin
         SetLength(Data.NameArena, ArenaLen);
-        if not ReadChunkChecked(MS, @Data.NameArena[0], NativeUInt(ArenaLen)) then
+        if not ReadStreamChecked(FS, BodyLimit, @Data.NameArena[0], NativeUInt(ArenaLen)) then
           Exit(False);
       end;
 
-      if not ReadUInt32(MS, N) then
+      if not ReadUInt32Lim(FS, BodyLimit, N) then
         Exit(False);
       SetLength(Data.SurrogateNameIds, N);
       SetLength(Data.SurrogateTexts, N);
       for I := 0 to Integer(N) - 1 do
       begin
-        if (not ReadUInt32(MS, Data.SurrogateNameIds[I])) or
-           (not ReadUtf16Str(MS, Data.SurrogateTexts[I])) then
+        if (not ReadUInt32Lim(FS, BodyLimit, Data.SurrogateNameIds[I])) or
+           (not ReadUtf16StrLim(FS, BodyLimit, Data.SurrogateTexts[I])) then
           Exit(False);
       end;
 
-      if not ReadUInt32(MS, N) then
+      if not ReadUInt32Lim(FS, BodyLimit, N) then
         Exit(False);
       if N > 0 then
       begin
         SetLength(Data.FailedDirs, N);
-        if not ReadChunkChecked(MS, @Data.FailedDirs[0],
+        if not ReadStreamChecked(FS, BodyLimit, @Data.FailedDirs[0],
           NativeUInt(N) * SizeOf(TDbFileId128)) then
           Exit(False);
       end;
 
-      if MS.Position <> MS.Size then
+      if FS.Position <> BodyLimit then
       begin
         ErrorMessage := 'Snapshot has unexpected trailing bytes';
         Exit(False);
       end;
       Result := True;
     finally
-      MS.Free;
+      FS.Free;
     end;
   except
     on E: Exception do
@@ -547,16 +613,135 @@ begin
   end;
 end;
 
-procedure ImportEngineSnapshot(Engine: TDbVolumeIndexEngine;
-  const Data: TDbSnapshotRawData);
+function SaveEngineSnapshotDirect(Engine: TDbVolumeIndexEngine;
+  const FilePath: string; out ErrorMessage: string): Boolean;
 var
   A: TEngineSnapAccess;
-  I, SlotLen, Mask, Slot: UInt32;
+  TmpPath, DirPath: string;
+  BFS: TBufferedFileStream;
+  Crc: UInt32;
+  PairV3: TPair<UInt32, UInt64>;
+  PairS: TPair<UInt32, string>;
+  PairF: TPair<TDbFileId128, Byte>;
+begin
+  ErrorMessage := '';
+  DirPath := ExtractFileDir(FilePath);
+  if (DirPath <> '') and (not ForceDirectories(DirPath)) then
+  begin
+    ErrorMessage := 'Failed to create snapshot directory: ' + DirPath;
+    Exit(False);
+  end;
+  A := TEngineSnapAccess(Engine);
+  TmpPath := FilePath + '.snap.tmp';
+  Crc := 0;
+  try
+    BFS := TBufferedFileStream.Create(TmpPath, fmCreate or fmShareExclusive, 262144);
+    try
+      A.LockShared;
+      try
+        WriteChunk(BFS, Crc, @DB_SNAPSHOT_MAGIC[0], SizeOf(DB_SNAPSHOT_MAGIC));
+        WriteUInt32(BFS, Crc, DB_SNAPSHOT_VERSION);
+        WriteUtf16Str(BFS, Crc, A.FVolumeGuid);
+        WriteUtf16Str(BFS, Crc, A.FDriveRoot);
+        WriteUInt64(BFS, Crc, A.FVolumeSerial);
+        WriteUInt64(BFS, Crc, A.FAppliedJournalId);
+        WriteInt64(BFS, Crc, A.FAppliedUsn);
+        WriteChunk(BFS, Crc, @A.FRootFileId, SizeOf(TDbFileId128));
+
+        WriteUInt32(BFS, Crc, A.FObjCount);
+        if A.FObjCount > 0 then
+        begin
+          WriteChunk(BFS, Crc, @A.FObjFileIdLo[0], NativeUInt(A.FObjCount) * 8);
+          WriteChunk(BFS, Crc, @A.FObjEndOfFile[0], NativeUInt(A.FObjCount) * 8);
+          WriteChunk(BFS, Crc, @A.FObjAllocSize[0], NativeUInt(A.FObjCount) * 8);
+          WriteChunk(BFS, Crc, @A.FObjLastWriteUtc[0], NativeUInt(A.FObjCount) * 8);
+          WriteChunk(BFS, Crc, @A.FObjAttrs[0], NativeUInt(A.FObjCount) * 4);
+          WriteChunk(BFS, Crc, @A.FObjFlags[0], NativeUInt(A.FObjCount));
+          WriteChunk(BFS, Crc, @A.FObjFirstEdge[0], NativeUInt(A.FObjCount) * 4);
+          WriteChunk(BFS, Crc, @A.FObjDirMetaIdx[0], NativeUInt(A.FObjCount) * 4);
+        end;
+
+        WriteUInt32(BFS, Crc, UInt32(A.FV3HiMap.Count));
+        for PairV3 in A.FV3HiMap do
+          WriteUInt32(BFS, Crc, PairV3.Key);
+        for PairV3 in A.FV3HiMap do
+          WriteUInt64(BFS, Crc, PairV3.Value);
+
+        WriteUInt32(BFS, Crc, A.FDirMetaCount);
+        if A.FDirMetaCount > 0 then
+          WriteChunk(BFS, Crc, @A.FDirMetas[0],
+            NativeUInt(A.FDirMetaCount) * SizeOf(TDbDirMetaRow));
+
+        WriteUInt32(BFS, Crc, A.FEdgeCount);
+        if A.FEdgeCount > 0 then
+        begin
+          WriteChunk(BFS, Crc, @A.FEdgeParentObj[0], NativeUInt(A.FEdgeCount) * 4);
+          WriteChunk(BFS, Crc, @A.FEdgeChildObj[0], NativeUInt(A.FEdgeCount) * 4);
+          WriteChunk(BFS, Crc, @A.FEdgeNameId[0], NativeUInt(A.FEdgeCount) * 4);
+          WriteChunk(BFS, Crc, @A.FEdgeNextSibling[0], NativeUInt(A.FEdgeCount) * 4);
+          WriteChunk(BFS, Crc, @A.FEdgeNextObjEdge[0], NativeUInt(A.FEdgeCount) * 4);
+          WriteChunk(BFS, Crc, @A.FEdgeState[0], NativeUInt(A.FEdgeCount));
+        end;
+
+        WriteUInt32(BFS, Crc, A.FNameCount);
+        if Length(A.FNameOffsets) > 0 then
+          WriteChunk(BFS, Crc, @A.FNameOffsets[0], NativeUInt(A.FNameCount + 1) * 4);
+        WriteUInt32(BFS, Crc, A.FNameArenaLen);
+        if A.FNameArenaLen > 0 then
+          WriteChunk(BFS, Crc, @A.FNameArena[0], NativeUInt(A.FNameArenaLen));
+
+        WriteUInt32(BFS, Crc, UInt32(A.FSurrogateNames.Count));
+        for PairS in A.FSurrogateNames do
+        begin
+          WriteUInt32(BFS, Crc, PairS.Key);
+          WriteUtf16Str(BFS, Crc, PairS.Value);
+        end;
+
+        WriteUInt32(BFS, Crc, UInt32(A.FFailedDirs.Count));
+        for PairF in A.FFailedDirs do
+          WriteChunk(BFS, Crc, @PairF.Key, SizeOf(TDbFileId128));
+      finally
+        A.UnlockShared;
+      end;
+
+      BFS.WriteBuffer(Crc, SizeOf(Crc));
+      BFS.FlushBuffer;
+      if not FlushFileBuffers(BFS.Handle) then
+      begin
+        ErrorMessage := Format('FlushFileBuffers failed (%u)', [GetLastError]);
+        Exit(False);
+      end;
+    finally
+      BFS.Free;
+    end;
+    if not MoveFileExW(PWideChar(TmpPath), PWideChar(FilePath),
+      CMoveFileReplaceExisting or CMoveFileWriteThrough) then
+    begin
+      ErrorMessage := Format('MoveFileExW atomic swap failed (%u)', [GetLastError]);
+      Exit(False);
+    end;
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      ErrorMessage := 'Snapshot save error: ' + E.Message;
+      System.SysUtils.DeleteFile(TmpPath);
+      Result := False;
+    end;
+  end;
+end;
+
+procedure ImportEngineSnapshotInternal(Engine: TDbVolumeIndexEngine;
+  var Data: TDbSnapshotRawData; MoveArrays: Boolean);
+var
+  A: TEngineSnapAccess;
+  I, SlotLen, Mask, Slot, K: UInt32;
   J: Integer;
   StartOff, NextOff: UInt32;
   H: UInt64;
   Id: TDbFileId128;
   RawName: string;
+  HasUtf8Mb: Boolean;
 begin
   A := TEngineSnapAccess(Engine);
   A.LockExclusive;
@@ -573,33 +758,84 @@ begin
     Inc(A.FGeneration);
 
     A.FObjCount := Data.ObjCount;
-    A.FObjFileIdLo := Copy(Data.ObjFileIdLo, 0, A.FObjCount);
-    A.FObjEndOfFile := Copy(Data.ObjEndOfFile, 0, A.FObjCount);
-    A.FObjAllocSize := Copy(Data.ObjAllocSize, 0, A.FObjCount);
-    A.FObjLastWriteUtc := Copy(Data.ObjLastWriteUtc, 0, A.FObjCount);
-    A.FObjAttrs := Copy(Data.ObjAttrs, 0, A.FObjCount);
-    A.FObjFlags := Copy(Data.ObjFlags, 0, A.FObjCount);
-    A.FObjFirstEdge := Copy(Data.ObjFirstEdge, 0, A.FObjCount);
-    A.FObjDirMetaIdx := Copy(Data.ObjDirMetaIdx, 0, A.FObjCount);
+    if MoveArrays and (UInt32(Length(Data.ObjFileIdLo)) = A.FObjCount) and
+       (UInt32(Length(Data.ObjEndOfFile)) = A.FObjCount) and
+       (UInt32(Length(Data.ObjAllocSize)) = A.FObjCount) and
+       (UInt32(Length(Data.ObjLastWriteUtc)) = A.FObjCount) and
+       (UInt32(Length(Data.ObjAttrs)) = A.FObjCount) and
+       (UInt32(Length(Data.ObjFlags)) = A.FObjCount) and
+       (UInt32(Length(Data.ObjFirstEdge)) = A.FObjCount) and
+       (UInt32(Length(Data.ObjDirMetaIdx)) = A.FObjCount) then
+    begin
+      A.FObjFileIdLo := Data.ObjFileIdLo; Data.ObjFileIdLo := nil;
+      A.FObjEndOfFile := Data.ObjEndOfFile; Data.ObjEndOfFile := nil;
+      A.FObjAllocSize := Data.ObjAllocSize; Data.ObjAllocSize := nil;
+      A.FObjLastWriteUtc := Data.ObjLastWriteUtc; Data.ObjLastWriteUtc := nil;
+      A.FObjAttrs := Data.ObjAttrs; Data.ObjAttrs := nil;
+      A.FObjFlags := Data.ObjFlags; Data.ObjFlags := nil;
+      A.FObjFirstEdge := Data.ObjFirstEdge; Data.ObjFirstEdge := nil;
+      A.FObjDirMetaIdx := Data.ObjDirMetaIdx; Data.ObjDirMetaIdx := nil;
+    end
+    else
+    begin
+      A.FObjFileIdLo := Copy(Data.ObjFileIdLo, 0, A.FObjCount);
+      A.FObjEndOfFile := Copy(Data.ObjEndOfFile, 0, A.FObjCount);
+      A.FObjAllocSize := Copy(Data.ObjAllocSize, 0, A.FObjCount);
+      A.FObjLastWriteUtc := Copy(Data.ObjLastWriteUtc, 0, A.FObjCount);
+      A.FObjAttrs := Copy(Data.ObjAttrs, 0, A.FObjCount);
+      A.FObjFlags := Copy(Data.ObjFlags, 0, A.FObjCount);
+      A.FObjFirstEdge := Copy(Data.ObjFirstEdge, 0, A.FObjCount);
+      A.FObjDirMetaIdx := Copy(Data.ObjDirMetaIdx, 0, A.FObjCount);
+    end;
 
     A.FV3HiMap.Clear;
     for J := 0 to High(Data.V3HiObjIdx) do
       A.FV3HiMap.AddOrSetValue(Data.V3HiObjIdx[J], Data.V3HiVals[J]);
 
     A.FDirMetaCount := Data.DirMetaCount;
-    A.FDirMetas := Copy(Data.DirMetas, 0, A.FDirMetaCount);
+    if MoveArrays and (UInt32(Length(Data.DirMetas)) = A.FDirMetaCount) then
+    begin
+      A.FDirMetas := Data.DirMetas; Data.DirMetas := nil;
+    end
+    else
+      A.FDirMetas := Copy(Data.DirMetas, 0, A.FDirMetaCount);
 
     A.FEdgeCount := Data.EdgeCount;
-    A.FEdgeParentObj := Copy(Data.EdgeParentObj, 0, A.FEdgeCount);
-    A.FEdgeChildObj := Copy(Data.EdgeChildObj, 0, A.FEdgeCount);
-    A.FEdgeNameId := Copy(Data.EdgeNameId, 0, A.FEdgeCount);
-    A.FEdgeNextSibling := Copy(Data.EdgeNextSibling, 0, A.FEdgeCount);
-    A.FEdgeNextObjEdge := Copy(Data.EdgeNextObjEdge, 0, A.FEdgeCount);
-    A.FEdgeState := Copy(Data.EdgeState, 0, A.FEdgeCount);
+    if MoveArrays and (UInt32(Length(Data.EdgeParentObj)) = A.FEdgeCount) and
+       (UInt32(Length(Data.EdgeChildObj)) = A.FEdgeCount) and
+       (UInt32(Length(Data.EdgeNameId)) = A.FEdgeCount) and
+       (UInt32(Length(Data.EdgeNextSibling)) = A.FEdgeCount) and
+       (UInt32(Length(Data.EdgeNextObjEdge)) = A.FEdgeCount) and
+       (UInt32(Length(Data.EdgeState)) = A.FEdgeCount) then
+    begin
+      A.FEdgeParentObj := Data.EdgeParentObj; Data.EdgeParentObj := nil;
+      A.FEdgeChildObj := Data.EdgeChildObj; Data.EdgeChildObj := nil;
+      A.FEdgeNameId := Data.EdgeNameId; Data.EdgeNameId := nil;
+      A.FEdgeNextSibling := Data.EdgeNextSibling; Data.EdgeNextSibling := nil;
+      A.FEdgeNextObjEdge := Data.EdgeNextObjEdge; Data.EdgeNextObjEdge := nil;
+      A.FEdgeState := Data.EdgeState; Data.EdgeState := nil;
+    end
+    else
+    begin
+      A.FEdgeParentObj := Copy(Data.EdgeParentObj, 0, A.FEdgeCount);
+      A.FEdgeChildObj := Copy(Data.EdgeChildObj, 0, A.FEdgeCount);
+      A.FEdgeNameId := Copy(Data.EdgeNameId, 0, A.FEdgeCount);
+      A.FEdgeNextSibling := Copy(Data.EdgeNextSibling, 0, A.FEdgeCount);
+      A.FEdgeNextObjEdge := Copy(Data.EdgeNextObjEdge, 0, A.FEdgeCount);
+      A.FEdgeState := Copy(Data.EdgeState, 0, A.FEdgeCount);
+    end;
 
     A.FNameCount := Data.NameCount;
-    A.FNameOffsets := Copy(Data.NameOffsets, 0, A.FNameCount + 1);
-    A.FNameArena := Copy(Data.NameArena, 0, Length(Data.NameArena));
+    if MoveArrays and (Length(Data.NameOffsets) = Integer(A.FNameCount + 1)) then
+    begin
+      A.FNameOffsets := Data.NameOffsets; Data.NameOffsets := nil;
+      A.FNameArena := Data.NameArena; Data.NameArena := nil;
+    end
+    else
+    begin
+      A.FNameOffsets := Copy(Data.NameOffsets, 0, A.FNameCount + 1);
+      A.FNameArena := Copy(Data.NameArena, 0, Length(Data.NameArena));
+    end;
     A.FNameArenaLen := UInt32(Length(A.FNameArena));
 
     A.FSurrogateNames.Clear;
@@ -609,6 +845,9 @@ begin
     A.FFailedDirs.Clear;
     for J := 0 to High(Data.FailedDirs) do
       A.FFailedDirs.AddOrSetValue(Data.FailedDirs[J], 1);
+
+    if MoveArrays then
+      Data := System.Default(TDbSnapshotRawData);
 
     // Rebuild open-addressing FileId hash table.
     SlotLen := 1024;
@@ -636,26 +875,39 @@ begin
     FillChar(A.FNameSlots[0], SlotLen * 4, 0);
     A.FNameSlotMask := SlotLen - 1;
     A.FPinyinPool.Clear;
+    if A.FNameCount > 0 then
     for I := 0 to A.FNameCount - 1 do
     begin
       StartOff := A.FNameOffsets[I];
       NextOff := A.FNameOffsets[I + 1];
-      if (NextOff = StartOff) and A.FSurrogateNames.TryGetValue(I, RawName) then
+      if (NextOff = StartOff) and (A.FSurrogateNames.Count > 0) and
+         A.FSurrogateNames.TryGetValue(I, RawName) then
         H := A.HashBytes(PByte(PWideChar(RawName)), Length(RawName) * 2) xor UInt64($55AA)
-      else
+      else if NextOff > StartOff then
       begin
-        if NextOff > StartOff then
-          H := A.HashBytes(@A.FNameArena[StartOff], Integer(NextOff - StartOff))
-        else
-          H := UInt64($CBF29CE484222325);
-        RawName := A.GetNameLocked(I);
-        A.FPinyinPool.AddName(I, RawName);
-      end;
+        H := A.HashBytes(@A.FNameArena[StartOff], Integer(NextOff - StartOff));
+        // CJK Hanzi UTF-8 sequences are 3-byte starting with $E4..$E9 (>= $E0).
+        HasUtf8Mb := False;
+        for K := StartOff to NextOff - 1 do
+          if A.FNameArena[K] >= $E0 then
+          begin
+            HasUtf8Mb := True;
+            Break;
+          end;
+        if HasUtf8Mb then
+        begin
+          RawName := A.GetNameLocked(I);
+          A.FPinyinPool.AddName(I, RawName);
+        end;
+      end
+      else
+        H := UInt64($CBF29CE484222325);
       Slot := UInt32(H) and A.FNameSlotMask;
       while A.FNameSlots[Slot] <> 0 do
         Slot := (Slot + 1) and A.FNameSlotMask;
       A.FNameSlots[Slot] := I + 1;
     end;
+    A.FPinyinPool.TrimExcess;
     if A.FFailedDirs.Count > 0 then
       A.FVolumeState := vsDegradedPartial
     else
@@ -663,6 +915,21 @@ begin
   finally
     A.UnlockExclusive;
   end;
+end;
+
+procedure ImportEngineSnapshot(Engine: TDbVolumeIndexEngine;
+  const Data: TDbSnapshotRawData);
+var
+  LocalData: TDbSnapshotRawData;
+begin
+  LocalData := Data;
+  ImportEngineSnapshotInternal(Engine, LocalData, False);
+end;
+
+procedure ImportEngineSnapshotConsume(Engine: TDbVolumeIndexEngine;
+  var Data: TDbSnapshotRawData);
+begin
+  ImportEngineSnapshotInternal(Engine, Data, True);
 end;
 
 end.

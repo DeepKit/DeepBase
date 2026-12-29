@@ -43,6 +43,11 @@ type
   // checking FileAttributeTagInfo + FileIdInfo against expected identity.
   TWin32ReparseSafeVisibilityChecker = class(TInterfacedObject, IDbVisibilityChecker)
   public
+    function BeginCallerImpersonation(const Caller: TDbCallerVisContext): Boolean;
+    procedure EndCallerImpersonation;
+    function CheckSingleSegmentImpersonated(const FullPath: string;
+      VolumeSerial: UInt64; const ExpectedFileId: TDbFileId128;
+      RequireListAccess: Boolean; out IsReparsePoint: Boolean): TDbVisibilityCheckResult;
     function CheckPathChain(const Caller: TDbCallerVisContext;
       const VolumeRoot: string; VolumeSerial: UInt64;
       const ChainFileIds: TArray<TDbFileId128>;
@@ -79,6 +84,70 @@ function GetFileInformationByHandleEx(hFile: THandle;
 
 { TWin32ReparseSafeVisibilityChecker }
 
+function TWin32ReparseSafeVisibilityChecker.BeginCallerImpersonation(
+  const Caller: TDbCallerVisContext): Boolean;
+begin
+  if Caller.TokenHandle = 0 then
+    Exit(False);
+  Result := ImpersonateLoggedOnUser(Caller.TokenHandle);
+end;
+
+procedure TWin32ReparseSafeVisibilityChecker.EndCallerImpersonation;
+begin
+  RevertToSelf;
+end;
+
+function TWin32ReparseSafeVisibilityChecker.CheckSingleSegmentImpersonated(
+  const FullPath: string; VolumeSerial: UInt64;
+  const ExpectedFileId: TDbFileId128; RequireListAccess: Boolean;
+  out IsReparsePoint: Boolean): TDbVisibilityCheckResult;
+var
+  Desired: DWORD;
+  hItem: THandle;
+  TagInfo: TFileAttributeTagInfoRec;
+  IdInfo: TFileIdInfoRec;
+  Err: DWORD;
+begin
+  IsReparsePoint := False;
+  if RequireListAccess then
+    Desired := FILE_LIST_DIRECTORY or FILE_READ_ATTRIBUTES
+  else
+    Desired := FILE_READ_ATTRIBUTES;
+
+  hItem := CreateFileW(PWideChar(FullPath), Desired,
+    FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE,
+    nil, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS or CFileFlagOpenReparse, 0);
+  if hItem = INVALID_HANDLE_VALUE then
+  begin
+    Err := GetLastError;
+    if (Err = ERROR_ACCESS_DENIED) or (Err = ERROR_FILE_NOT_FOUND) or
+       (Err = ERROR_PATH_NOT_FOUND) then
+      Exit(vrDenied);
+    if Err = ERROR_SHARING_VIOLATION then
+      Exit(vrRetryNeeded);
+    Exit(vrError);
+  end;
+  try
+    TagInfo := System.Default(TFileAttributeTagInfoRec);
+    if not GetFileInformationByHandleEx(hItem, CFileAttributeTagInfoClass,
+      @TagInfo, SizeOf(TagInfo)) then
+      Exit(vrError);
+    IsReparsePoint := (TagInfo.FileAttributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0;
+    IdInfo := System.Default(TFileIdInfoRec);
+    if not GetFileInformationByHandleEx(hItem, CFileIdInfoClass,
+      @IdInfo, SizeOf(IdInfo)) then
+      Exit(vrError);
+    if (VolumeSerial <> 0) and (IdInfo.VolumeSerialNumber <> VolumeSerial) and
+       ((VolumeSerial > $FFFFFFFF) or ((IdInfo.VolumeSerialNumber and $FFFFFFFF) <> VolumeSerial)) then
+      Exit(vrDenied);
+    if (not ExpectedFileId.IsZero) and (not IdInfo.FileId.Equals(ExpectedFileId)) then
+      Exit(vrRetryNeeded);
+    Result := vrAllowed;
+  finally
+    CloseHandle(hItem);
+  end;
+end;
+
 function TWin32ReparseSafeVisibilityChecker.CheckPathChain(
   const Caller: TDbCallerVisContext; const VolumeRoot: string;
   VolumeSerial: UInt64; const ChainFileIds: TArray<TDbFileId128>;
@@ -86,20 +155,14 @@ function TWin32ReparseSafeVisibilityChecker.CheckPathChain(
 var
   I, LastIdx: Integer;
   CurPath: string;
-  hItem: THandle;
-  Desired: DWORD;
-  TagInfo: TFileAttributeTagInfoRec;
-  IdInfo: TFileIdInfoRec;
-  Err: DWORD;
-  Impersonated: Boolean;
+  IsReparse: Boolean;
 begin
   if Caller.TokenHandle = 0 then
     Exit(vrDenied);
   if (Length(ChainNames) = 0) or (Length(ChainNames) <> Length(ChainFileIds)) then
     Exit(vrDenied);
 
-  Impersonated := ImpersonateLoggedOnUser(Caller.TokenHandle);
-  if not Impersonated then
+  if not BeginCallerImpersonation(Caller) then
     Exit(vrError);
   try
     CurPath := IncludeTrailingPathDelimiter(VolumeRoot);
@@ -108,47 +171,16 @@ begin
     begin
       if I > 0 then
         CurPath := ExcludeTrailingPathDelimiter(CurPath) + '\' + ChainNames[I];
-      if (I < LastIdx) or RequireListOnLast then
-        Desired := FILE_LIST_DIRECTORY or FILE_READ_ATTRIBUTES
-      else
-        Desired := FILE_READ_ATTRIBUTES;
-
-      hItem := CreateFileW(PWideChar(CurPath), Desired,
-        FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE,
-        nil, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS or CFileFlagOpenReparse, 0);
-      if hItem = INVALID_HANDLE_VALUE then
-      begin
-        Err := GetLastError;
-        if (Err = ERROR_ACCESS_DENIED) or (Err = ERROR_FILE_NOT_FOUND) or
-           (Err = ERROR_PATH_NOT_FOUND) then
-          Exit(vrDenied);
-        if Err = ERROR_SHARING_VIOLATION then
-          Exit(vrRetryNeeded);
-        Exit(vrError);
-      end;
-      try
-        TagInfo := System.Default(TFileAttributeTagInfoRec);
-        if not GetFileInformationByHandleEx(hItem, CFileAttributeTagInfoClass,
-          @TagInfo, SizeOf(TagInfo)) then
-          Exit(vrError);
-        if (I < LastIdx) and ((TagInfo.FileAttributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0) then
-          Exit(vrDenied);
-        IdInfo := System.Default(TFileIdInfoRec);
-        if not GetFileInformationByHandleEx(hItem, CFileIdInfoClass,
-          @IdInfo, SizeOf(IdInfo)) then
-          Exit(vrError);
-        if (VolumeSerial <> 0) and (IdInfo.VolumeSerialNumber <> VolumeSerial) and
-           ((VolumeSerial > $FFFFFFFF) or ((IdInfo.VolumeSerialNumber and $FFFFFFFF) <> VolumeSerial)) then
-          Exit(vrDenied);
-        if (not ChainFileIds[I].IsZero) and (not IdInfo.FileId.Equals(ChainFileIds[I])) then
-          Exit(vrRetryNeeded);
-      finally
-        CloseHandle(hItem);
-      end;
+      Result := CheckSingleSegmentImpersonated(CurPath, VolumeSerial,
+        ChainFileIds[I], (I < LastIdx) or RequireListOnLast, IsReparse);
+      if Result <> vrAllowed then
+        Exit;
+      if (I < LastIdx) and IsReparse then
+        Exit(vrDenied);
     end;
     Result := vrAllowed;
   finally
-    RevertToSelf;
+    EndCallerImpersonation;
   end;
 end;
 

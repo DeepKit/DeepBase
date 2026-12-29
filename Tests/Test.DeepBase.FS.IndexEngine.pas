@@ -35,6 +35,7 @@ type
     [Test] procedure Test_Changes_AncestorRenameTriggersRootIdentityAndRetryExhaustedResyncs;
     [Test] procedure Test_Changes_MixedLiveTombstoneChainsAndDeletedOutsideSubtree;
     [Test] procedure Test_Changes_EdgeCases_VolRootAmbiguousOrphanMetaChangeAndSingleAcl;
+    [Test] procedure Test_Snapshot_DirectSaveStreamLoadConsumeAndPinyinTrim;
   end;
 
 implementation
@@ -903,6 +904,95 @@ begin
     Assert.IsTrue(ChRes.ResyncRequired, 'event under unlinked orphan parent must fail closed');
   finally
     Eng.Free;
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_Snapshot_DirectSaveStreamLoadConsumeAndPinyinTrim;
+var
+  Eng1, Eng2: TDbVolumeIndexEngine;
+  RootId, DirA, DirB, V3Id, FailedId: TDbFileId128;
+  SnapPath, Err: string;
+  Raw: TDbSnapshotRawData;
+  Vis: IDbVisibilityChecker;
+  SReq: TDbFsSearchRequest;
+  SRes: TDbFsSearchResult;
+  Bytes: TBytes;
+  SawCjk, SawSurr, SawV3: Boolean;
+  Item: TDbFsSearchItem;
+begin
+  Eng1 := SetupBasicEngine(RootId, DirA, DirB);
+  Eng2 := nil;
+  Vis := TControlledVisChecker.Create;
+  SnapPath := TPath.Combine(TPath.GetTempPath,
+    'wp8e_direct_' + TGUID.NewGuid.ToString.Replace('{', '').Replace('}', '') + '.dbidx');
+  try
+    V3Id := TDbFileId128.Create($12345678, $99AABBCCDDEEFF00);
+    FailedId := TDbFileId128.Create(777);
+    Eng1.UpsertObject(V3Id, DirA, 'v3_direct.bin', FILE_ATTRIBUTE_ARCHIVE, 8192, 8192, 4242,
+      msHydrated, esAuthoritative);
+    Eng1.UpsertObject(TDbFileId128.Create(601), DirA, #$6D4B#$8BD5#$62A5#$544A'.txt',
+      FILE_ATTRIBUTE_ARCHIVE, 128, 4096, 123, msHydrated, esAuthoritative);
+    Eng1.UpsertObject(TDbFileId128.Create(602), DirA, 'surr_' + Char($D800),
+      FILE_ATTRIBUTE_ARCHIVE, 16, 4096, 124, msHydrated, esAuthoritative);
+    Eng1.MarkDirFailed(FailedId);
+    Eng1.TrimPinyinExcess;
+    Eng1.PublishAppliedWatermark(88, 654321);
+
+    Assert.IsTrue(SaveEngineSnapshotDirect(Eng1, SnapPath, Err), Err);
+    Assert.IsTrue(LoadEngineSnapshot(SnapPath, Raw, Err), Err);
+    Assert.AreEqual(UInt64(88), Raw.AppliedJournalId);
+    Assert.AreEqual(Int64(654321), Raw.AppliedUsn);
+    Assert.AreEqual(1, Integer(Length(Raw.FailedDirs)));
+
+    Eng2 := TDbVolumeIndexEngine.Create('\\?\Volume{direct}\', 'Z:\', 1);
+    Eng2.ImportSnapshotConsume(Raw);
+    Assert.AreEqual(0, Integer(Length(Raw.ObjFileIdLo)), 'Consume import must clear caller array refs');
+    Assert.AreEqual(0, Integer(Length(Raw.NameArena)), 'Consume import must clear NameArena ref');
+    Assert.AreEqual(UInt64(1), Eng2.GetVolumeStatus.FailedDirCount);
+    Eng2.SetVolumeState(vsReady);
+
+    // Pinyin search must still find CJK filename after streaming load + $E0 gate + TrimExcess.
+    SReq := TDbFsSearchRequest.Default('ceshibaogao');
+    SReq.RootPath := 'Z:\DirA';
+    SReq.UsePinyin := True;
+    SRes := Eng2.Search(SReq, MakeCaller, Vis);
+    SawCjk := False;
+    for Item in SRes.Items do
+      if Item.Name = #$6D4B#$8BD5#$62A5#$544A'.txt' then
+        SawCjk := True;
+    Assert.IsTrue(SawCjk, 'CJK pinyin match lost after streaming ImportSnapshotConsume + TrimExcess');
+
+    // Surrogate & V3Hi128 must round-trip losslessly.
+    SReq := TDbFsSearchRequest.Default('');
+    SReq.RootPath := 'Z:\DirA';
+    SReq.SupportsUtf16B64 := True;
+    SRes := Eng2.Search(SReq, MakeCaller, Vis);
+    SawSurr := False;
+    SawV3 := False;
+    for Item in SRes.Items do
+    begin
+      if Item.NameEncoding = neUtf16LeB64 then
+        SawSurr := True;
+      if Item.FileId.Equals(V3Id) and (Item.EndOfFile = 8192) then
+        SawV3 := True;
+    end;
+    Assert.IsTrue(SawSurr, 'Lone surrogate lost after SaveEngineSnapshotDirect/LoadEngineSnapshot');
+    Assert.IsTrue(SawV3, 'V3 Hi64 FileId lost after SaveEngineSnapshotDirect/LoadEngineSnapshot');
+
+    // Truncated file and flipped CRC byte must fail cleanly.
+    Bytes := TFile.ReadAllBytes(SnapPath);
+    Bytes[High(Bytes) - 6] := Bytes[High(Bytes) - 6] xor $01;
+    TFile.WriteAllBytes(SnapPath, Bytes);
+    Assert.IsFalse(LoadEngineSnapshot(SnapPath, Raw, Err), 'Corrupted CRC must be rejected');
+
+    SetLength(Bytes, 10);
+    TFile.WriteAllBytes(SnapPath, Bytes);
+    Assert.IsFalse(LoadEngineSnapshot(SnapPath, Raw, Err), 'Truncated snapshot must be rejected');
+  finally
+    Eng2.Free;
+    Eng1.Free;
+    if TFile.Exists(SnapPath) then
+      TFile.Delete(SnapPath);
   end;
 end;
 

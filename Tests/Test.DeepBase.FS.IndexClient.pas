@@ -29,6 +29,7 @@ type
     [Test] procedure Test_FailClosed_SecurityAndTransitioningNeverFallback;
     [Test] procedure Test_EverythingHook_OnlyForSearchWithoutRootNeverForScanOrChanges;
     [Test] procedure Test_RpcRoundTrip_ScanTreeMetadataAndPolicyDigestChanges;
+    [Test] procedure Test_RpcServer_PrunesFinishedWorkerThreads;
   end;
 
 implementation
@@ -370,6 +371,52 @@ begin
     LSrv.Free;
     LEng.Free;
     LItems.Free;
+    CloseHandle(LStop);
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexClient.Test_RpcServer_PrunesFinishedWorkerThreads;
+var
+  LPipe: string;
+  LStop: THandle;
+  LEng: TDbVolumeIndexEngine;
+  LSrv: TDbIndexRpcServer;
+  LThr: TRpcServerThread;
+  LClient: IDbFsIndexClient;
+  I: Integer;
+  LHello: TDbFsHelloResponse;
+begin
+  LPipe := '\\.\pipe\DeepBaseTest.Prune.' +
+    TGUID.NewGuid.ToString.Replace('{', '').Replace('}', '').Replace('-', '');
+  LStop := CreateEventW(nil, True, False, nil);
+  LEng := TDbVolumeIndexEngine.Create('\\?\Volume{prune}\', 'Z:\', 8888, 64);
+  LSrv := TDbIndexRpcServer.Create(LPipe, smSameUser, LStop, TRpcAllowAllChecker.Create);
+  LSrv.AddVolume(LEng);
+  LThr := TRpcServerThread.Create(LSrv);
+  try
+    LEng.SetRootFileId(TDbFileId128.Create(5));
+    LEng.SetVolumeState(vsReady);
+    LThr.Start;
+    Assert.IsTrue(LThr.WaitReady, 'RPC server did not become ready');
+
+    for I := 1 to 10 do
+    begin
+      LClient := TDbFsIndexClient.Create(TDbFsIndexClientOptions.DefaultSameUser(LPipe, False));
+      LHello := LClient.Hello(TDbFsHelloRequest.Default('PruneTest'));
+      Assert.IsTrue(LHello.Ok, LHello.ErrorMessage);
+      LClient := nil;
+      Sleep(15);
+    end;
+    Assert.IsTrue(LSrv.WorkerCount <= 2,
+      Format('Finished RPC workers must be pruned (got WorkerCount=%d after 10 sequential clients)',
+        [LSrv.WorkerCount]));
+  finally
+    LClient := nil;
+    SetEvent(LStop);
+    LThr.WaitFor;
+    LThr.Free;
+    LSrv.Free;
+    LEng.Free;
     CloseHandle(LStop);
   end;
 end;

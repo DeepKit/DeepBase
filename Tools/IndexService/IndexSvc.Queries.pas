@@ -21,6 +21,7 @@ uses
   System.Generics.Defaults,
   Winapi.Windows,
   DeepBase.FS.IndexContract,
+  DeepBase.FS.Glob,
   DeepBase.FS.NtfsIndex,
   DeepBase.Text.Pinyin,
   IndexSvc.Visibility,
@@ -109,13 +110,14 @@ var
   LItem: TDbFsSearchItem;
   LItems: TList<TDbFsSearchItem>;
   LVis: TDbVisibilityCheckResult;
-  LRetryEx, LQueryIsAscii: Boolean;
+  LParentVisMemo: TDictionary<UInt32, TDbVisibilityCheckResult>;
+  LRetryEx, LQueryIsAscii, LQueryCanBePinyin: Boolean;
   LNameScore: TArray<SmallInt>;
   LNamePyKind: TArray<Byte>;
   LQBytes: TBytes;
   LNId, LOff, LNextOff: UInt32;
   LNameLen, LQLen, J, K: Integer;
-  LB: Byte;
+  LB, LQ0, LQ0Upper: Byte;
   LAsciiHit: Boolean;
 begin
   A := TEngineAccess(Engine);
@@ -129,14 +131,11 @@ begin
   LMaxChecks := Req.MaxAuthChecks;
   if LMaxChecks <= 0 then
     LMaxChecks := DB_FS_INDEX_DEFAULT_MAX_AUTH_CHECKS;
-  if Req.AuthDeadlineMs > 0 then
-    LDeadline := GetTickCount64 + UInt64(Req.AuthDeadlineMs)
-  else
-    LDeadline := GetTickCount64 + UInt64(DB_FS_INDEX_DEFAULT_AUTH_DEADLINE_MS);
 
   LQueryLower := LowerCase(Trim(Req.Query));
   LCands := TList<TCand>.Create;
   LItems := TList<TDbFsSearchItem>.Create;
+  LParentVisMemo := TDictionary<UInt32, TDbVisibilityCheckResult>.Create;
   try
     // Phase 1: short shared lock to collect candidate edges (no ACL I/O!).
     A.LockShared;
@@ -171,6 +170,7 @@ begin
       SetLength(LNameScore, A.FNameCount);
       SetLength(LNamePyKind, A.FNameCount);
       LQueryIsAscii := True;
+      LQueryCanBePinyin := True;
       LQLen := Length(LQueryLower);
       SetLength(LQBytes, LQLen);
       for J := 1 to LQLen do
@@ -178,9 +178,23 @@ begin
         if Ord(LQueryLower[J]) >= $80 then
         begin
           LQueryIsAscii := False;
+          LQueryCanBePinyin := False;
           Break;
         end;
-        LQBytes[J - 1] := Byte(Ord(LQueryLower[J]));
+        LB := Byte(Ord(LQueryLower[J]));
+        LQBytes[J - 1] := LB;
+        if not (((LB >= 97) and (LB <= 122)) or ((LB >= 48) and (LB <= 57))) then
+          LQueryCanBePinyin := False;
+      end;
+      LQ0 := 0;
+      LQ0Upper := 0;
+      if LQueryIsAscii and (LQLen > 0) then
+      begin
+        LQ0 := LQBytes[0];
+        if (LQ0 >= 97) and (LQ0 <= 122) then
+          LQ0Upper := LQ0 - 32
+        else
+          LQ0Upper := LQ0;
       end;
 
       LScratch := System.Default(TDbPinyinScratch);
@@ -191,14 +205,18 @@ begin
           LOff := A.FNameOffsets[LNId];
           LNextOff := A.FNameOffsets[LNId + 1];
           LNameLen := Integer(LNextOff - LOff);
-          if LQueryIsAscii and (LNameLen > 0) and (not A.FSurrogateNames.ContainsKey(LNId)) then
+          if LQueryIsAscii and (LNameLen > 0) and
+             ((A.FSurrogateNames.Count = 0) or (not A.FSurrogateNames.ContainsKey(LNId))) then
           begin
             LAsciiHit := False;
             if LNameLen >= LQLen then
               for J := 0 to LNameLen - LQLen do
               begin
+                LB := A.FNameArena[LOff + UInt32(J)];
+                if (LB <> LQ0) and (LB <> LQ0Upper) then
+                  Continue;
                 LAsciiHit := True;
-                for K := 0 to LQLen - 1 do
+                for K := 1 to LQLen - 1 do
                 begin
                   LB := A.FNameArena[LOff + UInt32(J + K)];
                   if (LB >= 65) and (LB <= 90) then
@@ -219,7 +237,8 @@ begin
               else
                 LNameScore[LNId] := 60;
             end
-            else if Req.UsePinyin and A.FPinyinPool.HasEntry(LNId) and
+            else if Req.UsePinyin and LQueryCanBePinyin and
+                    (A.FPinyinPool.EntryCount > 0) and A.FPinyinPool.HasEntry(LNId) and
                     A.FPinyinPool.MatchNameId(LNId, LQueryLower, LScratch, LPyKind) then
             begin
               LNamePyKind[LNId] := Byte(Ord(LPyKind));
@@ -233,7 +252,8 @@ begin
               LNameScore[LNId] := 100
             else if ContainsAsciiCI(LName, LQueryLower) then
               LNameScore[LNId] := 60
-            else if Req.UsePinyin and A.FPinyinPool.HasEntry(LNId) and
+            else if Req.UsePinyin and LQueryCanBePinyin and
+                    (A.FPinyinPool.EntryCount > 0) and A.FPinyinPool.HasEntry(LNId) and
                     A.FPinyinPool.MatchNameId(LNId, LQueryLower, LScratch, LPyKind) then
             begin
               LNamePyKind[LNId] := Byte(Ord(LPyKind));
@@ -319,8 +339,14 @@ begin
       end));
 
     // Phase 2: lazy ACL verification strictly outside SRWLOCK, stopping at Limit+1.
+    // Cache denied ParentObjs only so allowed hits remain freshly verified (preserving
+    // Limit+1 contract) while denied bulk trees (e.g. $RECYCLE.BIN) do not burn budget.
     LChecksDone := 0;
     Collected := 0;
+    if Req.AuthDeadlineMs > 0 then
+      LDeadline := GetTickCount64 + UInt64(Req.AuthDeadlineMs)
+    else
+      LDeadline := GetTickCount64 + UInt64(DB_FS_INDEX_DEFAULT_AUTH_DEADLINE_MS);
     for I := 0 to LCands.Count - 1 do
     begin
       if (LChecksDone >= LMaxChecks) or (GetTickCount64 >= LDeadline) then
@@ -330,10 +356,15 @@ begin
         Break;
       end;
       C := LCands[I];
+      if LParentVisMemo.ContainsKey(C.ParentObj) then
+        Continue;
       A.LockShared;
       try
         if not A.BuildChainFromObjLocked(C.ParentObj, LChainIds, LChainNames, LFullPath) then
+        begin
+          LParentVisMemo.AddOrSetValue(C.ParentObj, vrDenied);
           Continue;
+        end;
         LName := A.GetNameLocked(C.NameId);
         LFullPath := EngineJoinWinPath(LFullPath, LName);
       finally
@@ -344,7 +375,11 @@ begin
       if LRetryEx then
         Include(Result.CompletenessReasons, crAuthRetryExhausted);
       if LVis <> vrAllowed then
+      begin
+        if LVis = vrDenied then
+          LParentVisMemo.AddOrSetValue(C.ParentObj, vrDenied);
         Continue;
+      end;
 
       Inc(Collected);
       if Collected > LLimit then
@@ -393,9 +428,115 @@ begin
       True, True, Result.CompletenessReasons);
     Result.Ok := True;
   finally
+    LParentVisMemo.Free;
     LItems.Free;
     LCands.Free;
   end;
+end;
+
+type
+  TCompiledExcludeGlobs = record
+    ExactDirNames: TDictionary<string, Byte>;
+    DirLiteralSlices: TArray<string>;
+    DirWildGlobs: TArray<string>;
+    AnyGlobs: TArray<string>;
+  end;
+
+procedure CompileExcludeGlobs(const Globs: TArray<string>;
+  out Compiled: TCompiledExcludeGlobs);
+var
+  K, N: Integer;
+  Norm, Body: string;
+  HasWildOrRoot: Boolean;
+begin
+  Compiled := System.Default(TCompiledExcludeGlobs);
+  if Length(Globs) = 0 then
+    Exit;
+  for K := 0 to High(Globs) do
+  begin
+    Norm := StringReplace(Trim(Globs[K]), '/', '\', [rfReplaceAll]);
+    if Norm = '' then
+      Continue;
+    HasWildOrRoot := (Pos('*', Norm) > 0) or (Pos('?', Norm) > 0) or
+      (Pos('[', Norm) > 0) or (Norm[1] = '\') or
+      ((Length(Norm) >= 2) and (Norm[2] = ':'));
+    if Norm[Length(Norm)] = '\' then
+    begin
+      Body := Copy(Norm, 1, Length(Norm) - 1);
+      while (Body <> '') and (Body[Length(Body)] = '\') do
+        Delete(Body, Length(Body), 1);
+      if Body = '' then
+        Continue;
+      if (not HasWildOrRoot) and (Pos('\', Body) = 0) then
+      begin
+        if Compiled.ExactDirNames = nil then
+          Compiled.ExactDirNames := TDictionary<string, Byte>.Create(Length(Globs));
+        Compiled.ExactDirNames.AddOrSetValue(LowerCase(Body), 1);
+      end
+      else if not HasWildOrRoot then
+      begin
+        N := Length(Compiled.DirLiteralSlices);
+        SetLength(Compiled.DirLiteralSlices, N + 1);
+        Compiled.DirLiteralSlices[N] := '\' + LowerCase(Body) + '\';
+      end
+      else
+      begin
+        N := Length(Compiled.DirWildGlobs);
+        SetLength(Compiled.DirWildGlobs, N + 1);
+        Compiled.DirWildGlobs[N] := Globs[K];
+      end;
+    end
+    else
+    begin
+      N := Length(Compiled.AnyGlobs);
+      SetLength(Compiled.AnyGlobs, N + 1);
+      Compiled.AnyGlobs[N] := Globs[K];
+    end;
+  end;
+end;
+
+function MatchesCompiledExcludeGlobs(const Compiled: TCompiledExcludeGlobs;
+  const RootPrefix, FullItemPath, ChildName: string; IsDir: Boolean): Boolean;
+var
+  Rel, RelLow: string;
+  K: Integer;
+begin
+  if (not IsDir) and (Length(Compiled.AnyGlobs) = 0) then
+    Exit(False);
+  if IsDir and (Compiled.ExactDirNames <> nil) and
+     Compiled.ExactDirNames.ContainsKey(LowerCase(ChildName)) then
+    Exit(True);
+  if (Length(Compiled.AnyGlobs) = 0) and
+     ((not IsDir) or ((Length(Compiled.DirLiteralSlices) = 0) and
+                      (Length(Compiled.DirWildGlobs) = 0))) then
+    Exit(False);
+
+  Rel := FullItemPath;
+  if (RootPrefix <> '') and (Length(Rel) >= Length(RootPrefix)) and
+     SameText(Copy(Rel, 1, Length(RootPrefix)), RootPrefix) then
+    Delete(Rel, 1, Length(RootPrefix));
+  while (Rel <> '') and (Rel[1] = '\') do
+    Delete(Rel, 1, 1);
+  if Rel = '' then
+    Exit(False);
+
+  if IsDir then
+  begin
+    if Length(Compiled.DirLiteralSlices) > 0 then
+    begin
+      RelLow := '\' + LowerCase(Rel) + '\';
+      for K := 0 to High(Compiled.DirLiteralSlices) do
+        if Pos(Compiled.DirLiteralSlices[K], RelLow) > 0 then
+          Exit(True);
+    end;
+    for K := 0 to High(Compiled.DirWildGlobs) do
+      if TDbGlob.MatchesPath(Rel + '\', Compiled.DirWildGlobs[K], True) then
+        Exit(True);
+  end;
+  for K := 0 to High(Compiled.AnyGlobs) do
+    if TDbGlob.MatchesPath(Rel, Compiled.AnyGlobs[K], True) then
+      Exit(True);
+  Result := False;
 end;
 
 function EngineScanTree(Engine: TDbVolumeIndexEngine;
@@ -419,26 +560,35 @@ var
   A: TEngineAccess;
   LEpoch: string;
   LStartSeq: UInt64;
-  LRootId, LCurDirId: TDbFileId128;
+  LRootId, LCurDirId, LParentDirId: TDbFileId128;
   LStack: TList<TDbFileId128>;
+  LVerifiedDirs: TDictionary<TDbFileId128, Byte>;
   LChildren: TArray<TChildSnap>;
   LBatch: TList<TDbFsTreeItem>;
   LDirIdx, LMetaIdx, LVer1, LVer2, E, CIdx: UInt32;
-  LAttempt, I: Integer;
-  LDirPath, LItemPath, LTextPath, LB64: string;
+  LAttempt, I, K: Integer;
+  LDirPath, LRootNormPath, LItemPath, LTextPath, LB64, LSegPath: string;
   LChainIds: TArray<TDbFileId128>;
   LChainNames: TArray<string>;
   LVis: TDbVisibilityCheckResult;
-  LRetryEx, LInRing, LRootUnchanged, LCancelled: Boolean;
+  LWinChecker: TWin32ReparseSafeVisibilityChecker;
+  LRetryEx, LInRing, LRootUnchanged, LCancelled, LUseFastAcl, LImpersonated, LIsRep: Boolean;
   LChild: TChildSnap;
   LTreeItem: TDbFsTreeItem;
   LEnc: TDbFsNameEncoding;
+  LCompiledExcl: TCompiledExcludeGlobs;
 begin
   A := TEngineAccess(Engine);
   Result := System.Default(TDbFsScanTreeResult);
   Result.Backend := fbIndexService;
+  LCompiledExcl := System.Default(TCompiledExcludeGlobs);
+  CompileExcludeGlobs(Req.ExcludeGlobs, LCompiledExcl);
   LStack := TList<TDbFileId128>.Create;
   LBatch := TList<TDbFsTreeItem>.Create;
+  LVerifiedDirs := TDictionary<TDbFileId128, Byte>.Create;
+  LUseFastAcl := (Checker is TWin32ReparseSafeVisibilityChecker);
+  LWinChecker := nil;
+  LImpersonated := False;
   try
     // Step 1: atomically snapshot epoch, StartSeq, and RootFileId128.
     A.LockShared;
@@ -468,8 +618,23 @@ begin
       LEpoch := A.FEpochGuid;
       LStartSeq := A.FHeadSeq;
       LRootId := A.GetObjFileIdLocked(LDirIdx);
+      A.BuildChainFromObjLocked(LDirIdx, LChainIds, LChainNames, LRootNormPath);
+      if LRootNormPath <> '' then
+        LRootNormPath := IncludeTrailingPathDelimiter(LRootNormPath);
     finally
       A.UnlockShared;
+    end;
+
+    if LUseFastAcl then
+    begin
+      LWinChecker := TWin32ReparseSafeVisibilityChecker(Checker);
+      LImpersonated := LWinChecker.BeginCallerImpersonation(Caller);
+      if not LImpersonated then
+      begin
+        Result.ErrorReason := erAccessDenied;
+        Result.ErrorMessage := 'Caller impersonation failed for scan_tree';
+        Exit;
+      end;
     end;
 
     LStack.Add(LRootId);
@@ -536,7 +701,65 @@ begin
         Continue;
 
       // Step 3: ACL verification strictly outside SRWLOCK.
-      LVis := A.CheckDirVisWithRetry(Checker, Caller, LChainIds, LChainNames, True, LRetryEx);
+      // Single-hop check when parent directory was already verified allowed & non-reparse.
+      LRetryEx := False;
+      LIsRep := False;
+      if LUseFastAcl then
+      begin
+        if Length(LChainIds) >= 2 then
+          LParentDirId := LChainIds[High(LChainIds) - 1]
+        else
+          LParentDirId := TDbFileId128.Zero;
+        if (Length(LChainIds) >= 2) and LVerifiedDirs.ContainsKey(LParentDirId) then
+        begin
+          LVis := vrDenied;
+          for LAttempt := 1 to DB_FS_INDEX_MAX_AUTH_RETRIES do
+          begin
+            LVis := LWinChecker.CheckSingleSegmentImpersonated(LDirPath,
+              A.FVolumeSerial, LCurDirId, True, LIsRep);
+            if LVis <> vrRetryNeeded then
+              Break;
+            if LAttempt = DB_FS_INDEX_MAX_AUTH_RETRIES then
+            begin
+              LRetryEx := True;
+              LVis := vrDenied;
+            end;
+          end;
+        end
+        else
+        begin
+          LSegPath := IncludeTrailingPathDelimiter(A.FDriveRoot);
+          LVis := vrAllowed;
+          for K := 0 to High(LChainIds) do
+          begin
+            if K > 0 then
+              LSegPath := EngineJoinWinPath(LSegPath, LChainNames[K]);
+            for LAttempt := 1 to DB_FS_INDEX_MAX_AUTH_RETRIES do
+            begin
+              LVis := LWinChecker.CheckSingleSegmentImpersonated(LSegPath,
+                A.FVolumeSerial, LChainIds[K], True, LIsRep);
+              if LVis <> vrRetryNeeded then
+                Break;
+              if LAttempt = DB_FS_INDEX_MAX_AUTH_RETRIES then
+              begin
+                LRetryEx := True;
+                LVis := vrDenied;
+              end;
+            end;
+            if LVis <> vrAllowed then
+              Break;
+            if (K < High(LChainIds)) and LIsRep then
+            begin
+              LVis := vrDenied;
+              Break;
+            end;
+          end;
+        end;
+        if (LVis = vrAllowed) and (not LIsRep) then
+          LVerifiedDirs.AddOrSetValue(LCurDirId, 1);
+      end
+      else
+        LVis := A.CheckDirVisWithRetry(Checker, Caller, LChainIds, LChainNames, True, LRetryEx);
       if LRetryEx then
         Include(Result.CompletenessReasons, crAuthRetryExhausted);
       if LVis <> vrAllowed then
@@ -557,12 +780,18 @@ begin
       for I := 0 to High(LChildren) do
       begin
         LChild := LChildren[I];
+        if (not LChild.IsDir) and (Length(LCompiledExcl.AnyGlobs) = 0) and
+           (not Req.IncludeFiles) then
+          Continue;
+        LItemPath := EngineJoinWinPath(LDirPath, LChild.Name);
+        if MatchesCompiledExcludeGlobs(LCompiledExcl, LRootNormPath, LItemPath,
+             LChild.Name, LChild.IsDir) then
+          Continue;
         if LChild.IsDir and (not LChild.IsReparse) then
           LStack.Add(LChild.FileId);
         if (LChild.IsDir and (not Req.IncludeDirs)) or
            ((not LChild.IsDir) and (not Req.IncludeFiles)) then
           Continue;
-        LItemPath := EngineJoinWinPath(LDirPath, LChild.Name);
         EncodePathLossless(LItemPath, Req.SupportsUtf16B64, LTextPath, LB64, LEnc,
           Result.CompletenessReasons);
         LTreeItem := System.Default(TDbFsTreeItem);
@@ -642,6 +871,10 @@ begin
     Result.Cursor.PolicyDigest := Req.PolicyDigest;
     Result.Ok := True;
   finally
+    if LImpersonated and (LWinChecker <> nil) then
+      LWinChecker.EndCallerImpersonation;
+    LVerifiedDirs.Free;
+    LCompiledExcl.ExactDirNames.Free;
     LBatch.Free;
     LStack.Free;
   end;
@@ -1089,21 +1322,32 @@ type
     ExternalParents: TArray<UInt32>;
     ExternalEdgeIds: TArray<UInt32>;
   end;
+  TDirVisMemo = record
+    Vis: TDbVisibilityCheckResult;
+    IsReparse: Boolean;
+    RetryExhausted: Boolean;
+    FullPath: string;
+  end;
 var
   A: TEngineAccess;
-  LRootObj, E, OE, ChildObj, PObj: UInt32;
+  LRootObj, E, OE, ChildObj, PObj, ExtP: UInt32;
   LEdges: TList<TStatEdge>;
   SeenObjs: TDictionary<UInt32, Byte>;
   SeenExtObjs: TDictionary<UInt32, Byte>;
   SeenExtEdges: TDictionary<UInt32, Byte>;
   SizeMap: TDictionary<UInt64, TDbFsSizeGroup>;
+  DirMemo: TDictionary<UInt32, TDirVisMemo>;
+  MockVisMemo: TDictionary<UInt32, TDbVisibilityCheckResult>;
+  InScope: TArray<Byte>; // 0=unknown, 1=inside, 2=outside, 3=visiting
   SE: TStatEdge;
   LIds: TArray<TDbFileId128>;
   LNames: TArray<string>;
   LPath, LText, LB64: string;
-  LRetryEx, AllExtKnown: Boolean;
+  LRetryEx, AllExtKnown, UseFastDirCache, NeedPath, Impersonated: Boolean;
   I, J: Integer;
   LVis: TDbVisibilityCheckResult;
+  LWinChecker: TWin32ReparseSafeVisibilityChecker;
+  LParenMemo, LExtMemo: TDirVisMemo;
   LTop: TList<TDbFsTreeItem>;
   LItem: TDbFsTreeItem;
   LEnc: TDbFsNameEncoding;
@@ -1112,6 +1356,175 @@ var
   LGroups: TList<TDbFsSizeGroup>;
   ExtArr: TList<UInt32>;
   ExtEdgeArr: TList<UInt32>;
+
+  function EvalInScopeLocked(ObjIdx: UInt32): Boolean;
+  var
+    Cur, EdgeIt, NextP: UInt32;
+    Stack: array[0..127] of UInt32;
+    Top: Integer;
+    Res: Byte;
+    Found: Boolean;
+  begin
+    if ObjIdx >= A.FObjCount then
+      Exit(False);
+    if InScope[ObjIdx] = 1 then
+      Exit(True);
+    if InScope[ObjIdx] = 2 then
+      Exit(False);
+    Top := 0;
+    Cur := ObjIdx;
+    Res := 2;
+    while (Cur <> DB_INVALID_IDX) and (Cur < A.FObjCount) and (Top < 128) do
+    begin
+      if InScope[Cur] = 1 then
+      begin
+        Res := 1;
+        Break;
+      end;
+      if (InScope[Cur] = 2) or (InScope[Cur] = 3) then
+      begin
+        Res := 2;
+        Break;
+      end;
+      InScope[Cur] := 3;
+      Stack[Top] := Cur;
+      Inc(Top);
+      EdgeIt := A.FObjFirstEdge[Cur];
+      Found := False;
+      NextP := DB_INVALID_IDX;
+      while EdgeIt <> DB_INVALID_IDX do
+      begin
+        if (A.FEdgeState[EdgeIt] and DB_EDGE_DELETED) = 0 then
+        begin
+          NextP := A.FEdgeParentObj[EdgeIt];
+          Found := True;
+          Break;
+        end;
+        EdgeIt := A.FEdgeNextObjEdge[EdgeIt];
+      end;
+      if not Found then
+        Break;
+      Cur := NextP;
+    end;
+    for Top := Top - 1 downto 0 do
+      InScope[Stack[Top]] := Res;
+    Result := (Res = 1);
+  end;
+
+  function EvalDirVisImpersonated(DirObj: UInt32; Depth: Integer): TDirVisMemo;
+  var
+    LFileId: TDbFileId128;
+    LIsVolRoot, LHasParent, LIsRep: Boolean;
+    LUpParent, LEdgeIt: UInt32;
+    LDirName, LFull: string;
+    LUpMemo: TDirVisMemo;
+    LAttempt: Integer;
+    LCheckRes: TDbVisibilityCheckResult;
+  begin
+    if DirMemo.TryGetValue(DirObj, Result) then
+      Exit;
+    Result := System.Default(TDirVisMemo);
+    Result.Vis := vrDenied;
+    if Depth >= 128 then
+    begin
+      DirMemo.AddOrSetValue(DirObj, Result);
+      Exit;
+    end;
+
+    LIsVolRoot := False;
+    LHasParent := False;
+    LUpParent := DB_INVALID_IDX;
+    LDirName := '';
+    A.LockShared;
+    try
+      if DirObj >= A.FObjCount then
+      begin
+        DirMemo.AddOrSetValue(DirObj, Result);
+        Exit;
+      end;
+      LFileId := A.GetObjFileIdLocked(DirObj);
+      if LFileId.Equals(A.FRootFileId) then
+        LIsVolRoot := True
+      else
+      begin
+        LEdgeIt := A.FObjFirstEdge[DirObj];
+        while LEdgeIt <> DB_INVALID_IDX do
+        begin
+          if (A.FEdgeState[LEdgeIt] and DB_EDGE_DELETED) = 0 then
+          begin
+            LUpParent := A.FEdgeParentObj[LEdgeIt];
+            LDirName := A.GetNameLocked(A.FEdgeNameId[LEdgeIt]);
+            LHasParent := True;
+            Break;
+          end;
+          LEdgeIt := A.FEdgeNextObjEdge[LEdgeIt];
+        end;
+      end;
+    finally
+      A.UnlockShared;
+    end;
+
+    if LIsVolRoot then
+    begin
+      LFull := IncludeTrailingPathDelimiter(A.FDriveRoot);
+      LIsRep := False;
+      for LAttempt := 1 to DB_FS_INDEX_MAX_AUTH_RETRIES do
+      begin
+        LCheckRes := LWinChecker.CheckSingleSegmentImpersonated(LFull,
+          A.FVolumeSerial, LFileId, True, LIsRep);
+        if LCheckRes <> vrRetryNeeded then
+          Break;
+        if LAttempt = DB_FS_INDEX_MAX_AUTH_RETRIES then
+        begin
+          Result.RetryExhausted := True;
+          LCheckRes := vrDenied;
+        end;
+      end;
+      Result.Vis := LCheckRes;
+      Result.IsReparse := LIsRep;
+      Result.FullPath := ExcludeTrailingPathDelimiter(A.FDriveRoot);
+      DirMemo.AddOrSetValue(DirObj, Result);
+      Exit;
+    end;
+
+    if not LHasParent then
+    begin
+      DirMemo.AddOrSetValue(DirObj, Result);
+      Exit;
+    end;
+
+    LUpMemo := EvalDirVisImpersonated(LUpParent, Depth + 1);
+    if (LUpMemo.Vis <> vrAllowed) or LUpMemo.IsReparse then
+    begin
+      Result.RetryExhausted := LUpMemo.RetryExhausted;
+      if LUpMemo.Vis = vrError then
+        Result.Vis := vrError
+      else
+        Result.Vis := vrDenied;
+      DirMemo.AddOrSetValue(DirObj, Result);
+      Exit;
+    end;
+
+    LFull := EngineJoinWinPath(LUpMemo.FullPath, LDirName);
+    LIsRep := False;
+    for LAttempt := 1 to DB_FS_INDEX_MAX_AUTH_RETRIES do
+    begin
+      LCheckRes := LWinChecker.CheckSingleSegmentImpersonated(LFull,
+        A.FVolumeSerial, LFileId, True, LIsRep);
+      if LCheckRes <> vrRetryNeeded then
+        Break;
+      if LAttempt = DB_FS_INDEX_MAX_AUTH_RETRIES then
+      begin
+        Result.RetryExhausted := True;
+        LCheckRes := vrDenied;
+      end;
+    end;
+    Result.Vis := LCheckRes;
+    Result.IsReparse := LIsRep;
+    Result.FullPath := LFull;
+    DirMemo.AddOrSetValue(DirObj, Result);
+  end;
+
 begin
   A := TEngineAccess(Engine);
   Result := System.Default(TDbFsStatsResult);
@@ -1122,6 +1535,8 @@ begin
   SeenExtObjs := TDictionary<UInt32, Byte>.Create;
   SeenExtEdges := TDictionary<UInt32, Byte>.Create;
   SizeMap := TDictionary<UInt64, TDbFsSizeGroup>.Create;
+  DirMemo := TDictionary<UInt32, TDirVisMemo>.Create;
+  MockVisMemo := TDictionary<UInt32, TDbVisibilityCheckResult>.Create;
   LTop := TList<TDbFsTreeItem>.Create;
   LGroups := TList<TDbFsSizeGroup>.Create;
   ExtArr := TList<UInt32>.Create;
@@ -1144,13 +1559,16 @@ begin
         Result.ErrorReason := erVolumeUnavailable;
         Exit;
       end;
+      SetLength(InScope, A.FObjCount);
+      if LRootObj < A.FObjCount then
+        InScope[LRootObj] := 1;
       for E := 0 to A.FEdgeCount - 1 do
       begin
         if ((A.FEdgeState[E] and DB_EDGE_DELETED) <> 0) or
            (TDbFsEdgeState(A.FEdgeState[E] and DB_EDGE_STATE_MASK) <> esAuthoritative) then
           Continue;
         PObj := A.FEdgeParentObj[E];
-        if not A.IsAncestorLocked(LRootObj, PObj) then
+        if not EvalInScopeLocked(PObj) then
           Continue;
         ChildObj := A.FEdgeChildObj[E];
         SE := System.Default(TStatEdge);
@@ -1169,11 +1587,14 @@ begin
         OE := A.FObjFirstEdge[ChildObj];
         while OE <> DB_INVALID_IDX do
         begin
-          if ((A.FEdgeState[OE] and DB_EDGE_DELETED) = 0) and
-             (OE <> E) and (not A.IsAncestorLocked(LRootObj, A.FEdgeParentObj[OE])) then
+          if ((A.FEdgeState[OE] and DB_EDGE_DELETED) = 0) and (OE <> E) then
           begin
-            ExtArr.Add(A.FEdgeParentObj[OE]);
-            ExtEdgeArr.Add(OE);
+            ExtP := A.FEdgeParentObj[OE];
+            if not EvalInScopeLocked(ExtP) then
+            begin
+              ExtArr.Add(ExtP);
+              ExtEdgeArr.Add(OE);
+            end;
           end;
           OE := A.FEdgeNextObjEdge[OE];
         end;
@@ -1186,93 +1607,163 @@ begin
     end;
 
     AllExtKnown := True;
-    for I := 0 to LEdges.Count - 1 do
+    UseFastDirCache := (Checker is TWin32ReparseSafeVisibilityChecker);
+    LWinChecker := nil;
+    Impersonated := False;
+    if UseFastDirCache then
     begin
-      SE := LEdges[I];
-      A.LockShared;
-      try
-        A.BuildChainFromObjLocked(SE.ParentObj, LIds, LNames, LPath);
-        LPath := EngineJoinWinPath(LPath, A.GetNameLocked(SE.NameId));
-      finally
-        A.UnlockShared;
-      end;
-      LVis := A.CheckDirVisWithRetry(Checker, Caller, LIds, LNames, True, LRetryEx);
-      if LRetryEx then
-        Include(Result.CompletenessReasons, crAuthRetryExhausted);
-      if LVis <> vrAllowed then
+      LWinChecker := TWin32ReparseSafeVisibilityChecker(Checker);
+      Impersonated := LWinChecker.BeginCallerImpersonation(Caller);
+      if not Impersonated then
       begin
-        if SE.IsDir then
-          Inc(Result.DeniedDirCount);
-        Continue;
+        Result.ErrorReason := erAccessDenied;
+        Result.ErrorMessage := 'Caller impersonation failed for stats';
+        Result.Ok := False;
+        Exit;
       end;
-      if SE.IsDir then
+    end;
+    try
+      for I := 0 to LEdges.Count - 1 do
       begin
-        Inc(Result.DirCount);
-        Continue;
-      end;
-      Inc(Result.FileCount);
-      Inc(Result.PathLogicalBytes, SE.EndOfFile);
-      if SE.IsCloud then
-        Inc(Result.CloudPlaceholderBytes, SE.EndOfFile);
-      if not SeenObjs.ContainsKey(SE.ObjIdx) then
-      begin
-        SeenObjs.Add(SE.ObjIdx, 1);
-        Inc(Result.UniqueAllocatedBytes, SE.AllocSize);
-      end;
-      // Caller-visible external hardlinks only (dedup by external edge ID).
-      for J := 0 to High(SE.ExternalParents) do
-      begin
-        if SeenExtEdges.ContainsKey(SE.ExternalEdgeIds[J]) then
-          Continue;
-        A.LockShared;
-        try
-          A.BuildChainFromObjLocked(SE.ExternalParents[J], LIds, LNames, LPath);
-        finally
-          A.UnlockShared;
-        end;
-        LVis := A.CheckDirVisWithRetry(Checker, Caller, LIds, LNames, True, LRetryEx);
-        if LVis = vrAllowed then
+        SE := LEdges[I];
+        NeedPath := (Req.Kind = skTopFiles) or
+          ((Req.Kind = skSizeGroups) and (SE.EndOfFile >= Req.MinSizeBytes));
+        LPath := '';
+        if UseFastDirCache then
         begin
-          SeenExtEdges.Add(SE.ExternalEdgeIds[J], 1);
-          Inc(Result.VisibleExternalHardlinkCount);
-          if not SeenExtObjs.ContainsKey(SE.ObjIdx) then
+          LParenMemo := EvalDirVisImpersonated(SE.ParentObj, 0);
+          if LParenMemo.RetryExhausted then
+            Include(Result.CompletenessReasons, crAuthRetryExhausted);
+          LVis := LParenMemo.Vis;
+          if (LVis = vrAllowed) and NeedPath then
           begin
-            SeenExtObjs.Add(SE.ObjIdx, 1);
-            Inc(Result.VisibleExternalHardlinkBytes, SE.AllocSize);
+            A.LockShared;
+            try
+              LPath := EngineJoinWinPath(LParenMemo.FullPath, A.GetNameLocked(SE.NameId));
+            finally
+              A.UnlockShared;
+            end;
           end;
         end
-        else if LVis = vrError then
-          AllExtKnown := False;
-      end;
-
-      if Req.Kind = skTopFiles then
-      begin
-        LItem := System.Default(TDbFsTreeItem);
-        EncodePathLossless(LPath, Req.SupportsUtf16B64, LText, LB64, LEnc,
-          Result.CompletenessReasons);
-        if LEnc = neUtf16LeB64 then
-          LItem.PathUtf16B64 := LB64
         else
-          LItem.RelativePath := LText;
-        LItem.NameEncoding := LEnc;
-        LItem.EndOfFile := SE.EndOfFile;
-        LItem.AllocationSize := SE.AllocSize;
-        LItem.LastWriteTimeUtc := SE.LastWriteUtc;
-        LItem.MetaAvailable := True;
-        LTop.Add(LItem);
-      end
-      else if (Req.Kind = skSizeGroups) and (SE.EndOfFile >= Req.MinSizeBytes) then
-      begin
-        if not SizeMap.TryGetValue(SE.EndOfFile, LGroup) then
         begin
-          LGroup := System.Default(TDbFsSizeGroup);
-          LGroup.SizeBytes := SE.EndOfFile;
+          if not MockVisMemo.TryGetValue(SE.ParentObj, LVis) then
+          begin
+            A.LockShared;
+            try
+              A.BuildChainFromObjLocked(SE.ParentObj, LIds, LNames, LPath);
+            finally
+              A.UnlockShared;
+            end;
+            LVis := A.CheckDirVisWithRetry(Checker, Caller, LIds, LNames, True, LRetryEx);
+            if LRetryEx then
+              Include(Result.CompletenessReasons, crAuthRetryExhausted);
+            MockVisMemo.AddOrSetValue(SE.ParentObj, LVis);
+          end;
+          if (LVis = vrAllowed) and NeedPath then
+          begin
+            A.LockShared;
+            try
+              A.BuildChainFromObjLocked(SE.ParentObj, LIds, LNames, LPath);
+              LPath := EngineJoinWinPath(LPath, A.GetNameLocked(SE.NameId));
+            finally
+              A.UnlockShared;
+            end;
+          end;
         end;
-        Inc(LGroup.FileCount);
-        if Length(LGroup.SamplePaths) < 5 then
-          AddUniqueStr(LGroup.SamplePaths, LPath);
-        SizeMap.AddOrSetValue(SE.EndOfFile, LGroup);
+
+        if LVis <> vrAllowed then
+        begin
+          if SE.IsDir then
+            Inc(Result.DeniedDirCount);
+          Continue;
+        end;
+        if SE.IsDir then
+        begin
+          Inc(Result.DirCount);
+          Continue;
+        end;
+        Inc(Result.FileCount);
+        Inc(Result.PathLogicalBytes, SE.EndOfFile);
+        if SE.IsCloud then
+          Inc(Result.CloudPlaceholderBytes, SE.EndOfFile);
+        if not SeenObjs.ContainsKey(SE.ObjIdx) then
+        begin
+          SeenObjs.Add(SE.ObjIdx, 1);
+          Inc(Result.UniqueAllocatedBytes, SE.AllocSize);
+        end;
+        // Caller-visible external hardlinks only (dedup by external edge ID).
+        for J := 0 to High(SE.ExternalParents) do
+        begin
+          if SeenExtEdges.ContainsKey(SE.ExternalEdgeIds[J]) then
+            Continue;
+          if UseFastDirCache then
+          begin
+            LExtMemo := EvalDirVisImpersonated(SE.ExternalParents[J], 0);
+            if LExtMemo.RetryExhausted then
+              Include(Result.CompletenessReasons, crAuthRetryExhausted);
+            LVis := LExtMemo.Vis;
+          end
+          else
+          begin
+            if not MockVisMemo.TryGetValue(SE.ExternalParents[J], LVis) then
+            begin
+              A.LockShared;
+              try
+                A.BuildChainFromObjLocked(SE.ExternalParents[J], LIds, LNames, LPath);
+              finally
+                A.UnlockShared;
+              end;
+              LVis := A.CheckDirVisWithRetry(Checker, Caller, LIds, LNames, True, LRetryEx);
+              MockVisMemo.AddOrSetValue(SE.ExternalParents[J], LVis);
+            end;
+          end;
+          if LVis = vrAllowed then
+          begin
+            SeenExtEdges.Add(SE.ExternalEdgeIds[J], 1);
+            Inc(Result.VisibleExternalHardlinkCount);
+            if not SeenExtObjs.ContainsKey(SE.ObjIdx) then
+            begin
+              SeenExtObjs.Add(SE.ObjIdx, 1);
+              Inc(Result.VisibleExternalHardlinkBytes, SE.AllocSize);
+            end;
+          end
+          else if LVis = vrError then
+            AllExtKnown := False;
+        end;
+
+        if Req.Kind = skTopFiles then
+        begin
+          LItem := System.Default(TDbFsTreeItem);
+          EncodePathLossless(LPath, Req.SupportsUtf16B64, LText, LB64, LEnc,
+            Result.CompletenessReasons);
+          if LEnc = neUtf16LeB64 then
+            LItem.PathUtf16B64 := LB64
+          else
+            LItem.RelativePath := LText;
+          LItem.NameEncoding := LEnc;
+          LItem.EndOfFile := SE.EndOfFile;
+          LItem.AllocationSize := SE.AllocSize;
+          LItem.LastWriteTimeUtc := SE.LastWriteUtc;
+          LItem.MetaAvailable := True;
+          LTop.Add(LItem);
+        end
+        else if (Req.Kind = skSizeGroups) and (SE.EndOfFile >= Req.MinSizeBytes) then
+        begin
+          if not SizeMap.TryGetValue(SE.EndOfFile, LGroup) then
+          begin
+            LGroup := System.Default(TDbFsSizeGroup);
+            LGroup.SizeBytes := SE.EndOfFile;
+          end;
+          Inc(LGroup.FileCount);
+          if Length(LGroup.SamplePaths) < 5 then
+            AddUniqueStr(LGroup.SamplePaths, LPath);
+          SizeMap.AddOrSetValue(SE.EndOfFile, LGroup);
+        end;
       end;
+    finally
+      if Impersonated and (LWinChecker <> nil) then
+        LWinChecker.EndCallerImpersonation;
     end;
 
     Result.VisibleExternalHardlinkKnown := AllExtKnown;
@@ -1304,6 +1795,8 @@ begin
     ExtArr.Free;
     LGroups.Free;
     LTop.Free;
+    MockVisMemo.Free;
+    DirMemo.Free;
     SizeMap.Free;
     SeenExtEdges.Free;
     SeenExtObjs.Free;

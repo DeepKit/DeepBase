@@ -92,6 +92,7 @@ type
     constructor Create;
     destructor Destroy; override;
     procedure Clear;
+    procedure TrimExcess;
     function AddName(NameId: UInt32; const Name: string): Boolean;
     function HasEntry(NameId: UInt32): Boolean;
     function MatchNameId(NameId: UInt32; const LowerQuery: string;
@@ -849,6 +850,14 @@ begin
   FTokenCount := 0;
   FReadingCount := 0;
   FInitialCount := 0;
+end;
+
+procedure TDbPinyinNamePool.TrimExcess;
+begin
+  SetLength(FEntries, FEntryCount);
+  SetLength(FTokens, FTokenCount);
+  SetLength(FReadings, FReadingCount);
+  SetLength(FInitials, FInitialCount);
 end;
 
 function TDbPinyinNamePool.AddEntrySlot: Integer;

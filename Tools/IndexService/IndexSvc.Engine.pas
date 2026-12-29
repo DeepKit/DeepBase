@@ -253,6 +253,8 @@ type
     // Snapshot import/export (never persists ChangeLogEpochGuid).
     function ExportSnapshot: TDbSnapshotRawData;
     procedure ImportSnapshot(const Data: TDbSnapshotRawData);
+    procedure ImportSnapshotConsume(var Data: TDbSnapshotRawData);
+    procedure TrimPinyinExcess;
 
     // Build minimal verifiable parent reconcile scopes for a change event.
     function ComputeReconcileScope(const RootId, OldParentId, NewParentId: TDbFileId128;
@@ -320,7 +322,7 @@ function SplitPathParts(const RootPrefix, FullPath: string): TArray<string>;
 var
   Rel: string;
 begin
-  Rel := Trim(FullPath);
+  Rel := StringReplace(Trim(FullPath), '/', '\', [rfReplaceAll]);
   if (RootPrefix <> '') and (Length(Rel) >= Length(RootPrefix)) and
      SameText(Copy(Rel, 1, Length(RootPrefix)), RootPrefix) then
     Delete(Rel, 1, Length(RootPrefix));
@@ -444,6 +446,25 @@ begin
   end;
 end;
 
+function GrowBoundedCap(Cur, Need, MinCap, MaxStep: UInt32): UInt32;
+var
+  Step: UInt32;
+begin
+  if Cur < MinCap then
+    Result := MinCap
+  else
+  begin
+    Step := Cur shr 1;
+    if Step > MaxStep then
+      Step := MaxStep;
+    if Step < MinCap then
+      Step := MinCap;
+    Result := Cur + Step;
+  end;
+  if Result < Need then
+    Result := Need;
+end;
+
 procedure TDbVolumeIndexEngine.EnsureObjCap(Need: UInt32);
 var
   Cur, NewCap: UInt32;
@@ -451,12 +472,7 @@ begin
   Cur := UInt32(Length(FObjFileIdLo));
   if Need <= Cur then
     Exit;
-  if Cur < 1024 then
-    NewCap := 1024
-  else
-    NewCap := Cur + (Cur shr 1);
-  if NewCap < Need then
-    NewCap := Need;
+  NewCap := GrowBoundedCap(Cur, Need, 1024, 262144);
   SetLength(FObjFileIdLo, NewCap);
   SetLength(FObjEndOfFile, NewCap);
   SetLength(FObjAllocSize, NewCap);
@@ -474,12 +490,7 @@ begin
   Cur := UInt32(Length(FDirMetas));
   if Need <= Cur then
     Exit;
-  if Cur < 256 then
-    NewCap := 256
-  else
-    NewCap := Cur + (Cur shr 1);
-  if NewCap < Need then
-    NewCap := Need;
+  NewCap := GrowBoundedCap(Cur, Need, 256, 32768);
   SetLength(FDirMetas, NewCap);
 end;
 
@@ -490,12 +501,7 @@ begin
   Cur := UInt32(Length(FEdgeParentObj));
   if Need <= Cur then
     Exit;
-  if Cur < 1024 then
-    NewCap := 1024
-  else
-    NewCap := Cur + (Cur shr 1);
-  if NewCap < Need then
-    NewCap := Need;
+  NewCap := GrowBoundedCap(Cur, Need, 1024, 262144);
   SetLength(FEdgeParentObj, NewCap);
   SetLength(FEdgeChildObj, NewCap);
   SetLength(FEdgeNameId, NewCap);
@@ -681,7 +687,7 @@ begin
   NameId := FNameCount;
   Inc(FNameCount);
   if Int64(FNameCount + 1) > Length(FNameOffsets) then
-    SetLength(FNameOffsets, Max(64, Length(FNameOffsets) * 2));
+    SetLength(FNameOffsets, GrowBoundedCap(UInt32(Length(FNameOffsets)), FNameCount + 1, 64, 65536));
 
   if IsSurr then
   begin
@@ -692,7 +698,7 @@ begin
   begin
     NeedArena := FNameArenaLen + UInt32(Length(Utf8));
     if NeedArena > UInt32(Length(FNameArena)) then
-      SetLength(FNameArena, Max(Integer(NeedArena), Length(FNameArena) * 2));
+      SetLength(FNameArena, GrowBoundedCap(UInt32(Length(FNameArena)), NeedArena, 4096, 2 * 1024 * 1024));
     if Length(Utf8) > 0 then
       Move(Utf8[0], FNameArena[FNameArenaLen], Length(Utf8));
     FNameArenaLen := NeedArena;
@@ -737,21 +743,21 @@ end;
 
 function TDbVolumeIndexEngine.FindEdgeLocked(ParentObj, ChildObj, NameId: UInt32): UInt32;
 var
-  DirIdx, E: UInt32;
+  E: UInt32;
 begin
-  if ParentObj = DB_INVALID_IDX then
+  // Walk ChildObj's incoming edges (typically length 1) instead of ParentObj's
+  // sibling list so Step-2 skeleton insert stays O(N) even on 1M-entry dirs.
+  if (ParentObj = DB_INVALID_IDX) or (ChildObj = DB_INVALID_IDX) or
+     (ChildObj >= FObjCount) then
     Exit(DB_INVALID_IDX);
-  DirIdx := FObjDirMetaIdx[ParentObj];
-  if DirIdx = 0 then
-    Exit(DB_INVALID_IDX);
-  E := FDirMetas[DirIdx - 1].FirstChildEdge;
+  E := FObjFirstEdge[ChildObj];
   while E <> DB_INVALID_IDX do
   begin
     if ((FEdgeState[E] and DB_EDGE_DELETED) = 0) and
-       (FEdgeChildObj[E] = ChildObj) and
+       (FEdgeParentObj[E] = ParentObj) and
        (FEdgeNameId[E] = NameId) then
       Exit(E);
-    E := FEdgeNextSibling[E];
+    E := FEdgeNextObjEdge[E];
   end;
   Result := DB_INVALID_IDX;
 end;
@@ -1421,6 +1427,21 @@ end;
 procedure TDbVolumeIndexEngine.ImportSnapshot(const Data: TDbSnapshotRawData);
 begin
   ImportEngineSnapshot(Self, Data);
+end;
+
+procedure TDbVolumeIndexEngine.ImportSnapshotConsume(var Data: TDbSnapshotRawData);
+begin
+  ImportEngineSnapshotConsume(Self, Data);
+end;
+
+procedure TDbVolumeIndexEngine.TrimPinyinExcess;
+begin
+  LockExclusive;
+  try
+    FPinyinPool.TrimExcess;
+  finally
+    UnlockExclusive;
+  end;
 end;
 
 end.

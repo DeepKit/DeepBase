@@ -29,6 +29,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.SyncObjs,
   System.Generics.Collections,
   Winapi.Windows,
   DeepBase.FS.IndexContract,
@@ -118,6 +119,9 @@ type
       AStopEvent: THandle; AEngine: TDbVolumeIndexEngine);
     destructor Destroy; override;
   end;
+
+var
+  GTraceLogLock: TCriticalSection = nil;
 
 function GetFileInformationByHandleEx(hFile: THandle;
   FileInformationClass: DWORD; lpFileInformation: Pointer;
@@ -262,27 +266,34 @@ begin
   try
     Line := UTF8String(Format('[%s][%s] %s'#13#10,
       [FormatDateTime('hh:nn:ss.zzz', Now), FDriveRoot, Msg]));
-    if FileExists(FLogPath) then
-    begin
-      FS := TFileStream.Create(FLogPath, fmOpenReadWrite or fmShareDenyNone);
-      if FS.Size >= DB_TRACE_LOG_MAX_BYTES then
-      begin
-        FS.Free;
-        OldPath := FLogPath + '.old';
-        if FileExists(OldPath) then
-          System.SysUtils.DeleteFile(OldPath);
-        if not RenameFile(FLogPath, OldPath) then
-          System.SysUtils.DeleteFile(FLogPath);
-        FS := TFileStream.Create(FLogPath, fmCreate or fmShareDenyNone);
-      end;
-    end
-    else
-      FS := TFileStream.Create(FLogPath, fmCreate or fmShareDenyNone);
+    if GTraceLogLock <> nil then
+      GTraceLogLock.Acquire;
     try
-      FS.Seek(0, soEnd);
-      FS.WriteBuffer(Line[1], Length(Line));
+      if FileExists(FLogPath) then
+      begin
+        FS := TFileStream.Create(FLogPath, fmOpenReadWrite or fmShareDenyNone);
+        if FS.Size >= DB_TRACE_LOG_MAX_BYTES then
+        begin
+          FS.Free;
+          OldPath := FLogPath + '.old';
+          if FileExists(OldPath) then
+            System.SysUtils.DeleteFile(OldPath);
+          if not RenameFile(FLogPath, OldPath) then
+            System.SysUtils.DeleteFile(FLogPath);
+          FS := TFileStream.Create(FLogPath, fmCreate or fmShareDenyNone);
+        end;
+      end
+      else
+        FS := TFileStream.Create(FLogPath, fmCreate or fmShareDenyNone);
+      try
+        FS.Seek(0, soEnd);
+        FS.WriteBuffer(Line[1], Length(Line));
+      finally
+        FS.Free;
+      end;
     finally
-      FS.Free;
+      if GTraceLogLock <> nil then
+        GTraceLogLock.Release;
     end;
   except
     // Diagnostic log must never abort indexing.
@@ -299,7 +310,7 @@ begin
      ((not FSnapDirty) or ((GetTickCount64 - FLastSnapTick) < DB_SNAPSHOT_INTERVAL_MS)) then
     Exit;
   FEngine.PublishAppliedWatermark(FLastJournalId, FLastAppliedUsn);
-  if SaveEngineSnapshotAtomic(FSnapPath, FEngine.ExportSnapshot, Err) then
+  if SaveEngineSnapshotDirect(FEngine, FSnapPath, Err) then
   begin
     FSnapDirty := False;
     FLastSnapTick := GetTickCount64;
@@ -452,7 +463,7 @@ function TVolumeWorkerThread.TryLoadAndReplaySnapshot(
 var
   Raw: TDbSnapshotRawData;
   Err: string;
-  NewUsn: Int64;
+  NewUsn, SavedAppliedUsn: Int64;
 begin
   Result := False;
   if not LoadAndVerifySnapshotAgainstJournal(FSnapPath, LiveInfo, Raw, Err) then
@@ -465,9 +476,10 @@ begin
     TraceLog('Snapshot identity mismatch');
     Exit;
   end;
-  FEngine.ImportSnapshot(Raw);
+  SavedAppliedUsn := Raw.AppliedUsn;
+  FEngine.ImportSnapshotConsume(Raw);
   FEngine.SetVolumeState(vsReplayingUsn);
-  if not ReplayUsnRange(LiveInfo.JournalId, Raw.AppliedUsn, LiveInfo.NextUsn, NewUsn) then
+  if not ReplayUsnRange(LiveInfo.JournalId, SavedAppliedUsn, LiveInfo.NextUsn, NewUsn) then
   begin
     TraceLog('Snapshot ReplayUsnRange failed');
     Exit;
@@ -481,7 +493,7 @@ begin
     FEngine.SetVolumeState(vsReady);
   FSnapDirty := True;
   TraceLog(Format('Snapshot loaded & replayed [%d..%d] objects=%u state=%s',
-    [Raw.AppliedUsn, LiveInfo.NextUsn, FEngine.ObjectCount,
+    [SavedAppliedUsn, LiveInfo.NextUsn, FEngine.ObjectCount,
      FsVolumeStateToStr(FEngine.GetVolumeStatus.State)]));
   Result := True;
 end;
@@ -560,14 +572,26 @@ begin
     FEngine.ReserveCapacity(UInt32(SkelDirs.Count + SkelFiles.Count + 1024),
       UInt32(SkelDirs.Count + SkelFiles.Count + 1024));
     for I := 0 to SkelDirs.Count - 1 do
+    begin
+      if ((I and $3FF) = 0) and Stopped then
+        Exit;
       FEngine.UpsertObject(SkelDirs[I].FileId, TDbFileId128.Zero, '',
         SkelDirs[I].FileAttributes, 0, 0, 0, msProvisional, esProvisional, False, 0);
+    end;
     for I := 0 to SkelDirs.Count - 1 do
+    begin
+      if ((I and $3FF) = 0) and Stopped then
+        Exit;
       FEngine.UpsertObject(SkelDirs[I].FileId, SkelDirs[I].ParentFileId, SkelDirs[I].FileName,
         SkelDirs[I].FileAttributes, 0, 0, 0, msProvisional, esProvisional, False, 0);
+    end;
     for I := 0 to SkelFiles.Count - 1 do
+    begin
+      if ((I and $3FF) = 0) and Stopped then
+        Exit;
       FEngine.UpsertObject(SkelFiles[I].FileId, SkelFiles[I].ParentFileId, SkelFiles[I].FileName,
         SkelFiles[I].FileAttributes, 0, 0, 0, msProvisional, esProvisional, False, 0);
+    end;
     TraceLog(Format('Step2 ok dirs=%d files=%d ms=%u',
       [SkelDirs.Count, SkelFiles.Count, GetTickCount64 - TStep]));
   finally
@@ -701,6 +725,7 @@ begin
     FEngine.SetVolumeState(vsDegradedPartial)
   else
     FEngine.SetVolumeState(vsReady);
+  FEngine.TrimPinyinExcess;
   FSnapDirty := True;
   SaveSnapshotIfNeeded(True);
   TraceLog(Format('Step5 done state=%s u1=%d step_ms=%u total_ms=%u',
@@ -918,5 +943,11 @@ function TDbVolumeHostManager.VolumeCount: Integer;
 begin
   Result := FEngines.Count;
 end;
+
+initialization
+  GTraceLogLock := TCriticalSection.Create;
+
+finalization
+  FreeAndNil(GTraceLogLock);
 
 end.

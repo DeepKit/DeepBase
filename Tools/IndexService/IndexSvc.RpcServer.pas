@@ -23,6 +23,7 @@ uses
   System.JSON,
   System.SyncObjs,
   System.Generics.Collections,
+  System.Generics.Defaults,
   Winapi.Windows,
   DeepBase.FS.IndexContract,
   DeepBase.IPC.NamedPipe,
@@ -32,6 +33,7 @@ const
   DB_SVC_VERSION_STR = '1.0.0';
   DB_RPC_FAST_WORKERS = 4;
   DB_RPC_BULK_WORKERS = 2;
+  DB_BULK_TOTAL_TIMEOUT_MS = 180000;
 
 type
   TDbIndexRpcServer = class
@@ -67,6 +69,8 @@ type
       Reason: TDbFsErrorReason; const Msg: string; DeadlineTick: UInt64);
     function WriteStreamFrame(PipeHandle: THandle; const Obj: TJSONObject;
       DeadlineTick: UInt64): Boolean;
+    procedure PruneFinishedWorkers;
+    function GetWorkerCount: Integer;
   public
     constructor Create(const APipeName: string; AServerMode: TDbFsServerMode;
       AStopEvent: THandle; const AChecker: IDbVisibilityChecker = nil);
@@ -75,6 +79,7 @@ type
     procedure RunAcceptLoop(const OnReady: TProc);
     property ActiveFast: Integer read FActiveFast;
     property ActiveBulk: Integer read FActiveBulk;
+    property WorkerCount: Integer read GetWorkerCount;
   end;
 
 implementation
@@ -84,10 +89,12 @@ type
   private
     FOwner: TDbIndexRpcServer;
     FPipeHandle: THandle;
+    FDone: Integer;
   protected
     procedure Execute; override;
   public
     constructor Create(AOwner: TDbIndexRpcServer; APipeHandle: THandle);
+    function IsDone: Boolean;
   end;
 
 constructor TClientWorkerThread.Create(AOwner: TDbIndexRpcServer;
@@ -97,15 +104,25 @@ begin
   FreeOnTerminate := False;
   FOwner := AOwner;
   FPipeHandle := APipeHandle;
+  FDone := 0;
+end;
+
+function TClientWorkerThread.IsDone: Boolean;
+begin
+  Result := TInterlocked.CompareExchange(FDone, 0, 0) <> 0;
 end;
 
 procedure TClientWorkerThread.Execute;
 begin
   try
-    FOwner.HandleClientPipe(FPipeHandle);
+    try
+      FOwner.HandleClientPipe(FPipeHandle);
+    finally
+      DisconnectNamedPipe(FPipeHandle);
+      CloseHandle(FPipeHandle);
+    end;
   finally
-    DisconnectNamedPipe(FPipeHandle);
-    CloseHandle(FPipeHandle);
+    TInterlocked.Exchange(FDone, 1);
   end;
 end;
 
@@ -162,17 +179,20 @@ var
   Norm: string;
 begin
   Result := nil;
-  Norm := UpperCase(Trim(Path));
+  Norm := UpperCase(StringReplace(Trim(Path), '/', '\', [rfReplaceAll]));
   FVolumesLock.Acquire;
   try
+    if Norm = '' then
+    begin
+      if FVolumes.Count = 1 then
+        Result := FVolumes[0];
+      Exit;
+    end;
     for V in FVolumes do
     begin
-      if (Norm = '') or
-         SameText(Copy(Norm, 1, Length(V.DriveRoot)), UpperCase(V.DriveRoot)) then
+      if SameText(Copy(Norm, 1, Length(V.DriveRoot)), UpperCase(V.DriveRoot)) then
         Exit(V);
     end;
-    if (Norm = '') and (FVolumes.Count > 0) then
-      Result := FVolumes[0];
   finally
     FVolumesLock.Release;
   end;
@@ -324,12 +344,14 @@ procedure TDbIndexRpcServer.HandleSearch(PipeHandle: THandle;
   ClientSupportsB64: Boolean; DeadlineTick: UInt64);
 var
   SReq: TDbFsSearchRequest;
-  SRes: TDbFsSearchResult;
+  SRes, PartRes: TDbFsSearchResult;
   Vol: TDbVolumeIndexEngine;
+  VolList: TArray<TDbVolumeIndexEngine>;
+  Merged: TList<TDbFsSearchItem>;
   ReqId, SortStr: string;
   BeginObj, BatchObj, EndObj, ItemObj: TJSONObject;
   Arr: TJSONArray;
-  I: Integer;
+  I, EffectiveLimit, OkVolCount, OptInt: Integer;
 begin
   TInterlocked.Increment(FActiveFast);
   try
@@ -342,18 +364,128 @@ begin
     Req.TryGetValue<Integer>('limit', SReq.Limit);
     Req.TryGetValue<Boolean>('use_pinyin', SReq.UsePinyin);
     Req.TryGetValue<Boolean>('allow_skeleton_preview', SReq.AllowSkeletonPreview);
+    if Req.TryGetValue<Integer>('auth_deadline_ms', OptInt) then
+    begin
+      if OptInt < 1 then OptInt := 1
+      else if OptInt > 5000 then OptInt := 5000;
+      SReq.AuthDeadlineMs := Cardinal(OptInt);
+    end;
+    if Req.TryGetValue<Integer>('max_auth_checks', OptInt) then
+    begin
+      if OptInt < 1 then OptInt := 1
+      else if OptInt > 4096 then OptInt := 4096;
+      SReq.MaxAuthChecks := OptInt;
+    end;
     SReq.SupportsUtf16B64 := ClientSupportsB64;
     if Req.TryGetValue<string>('sort', SortStr) then
       StrToFsSearchSort(SortStr, SReq.Sort);
 
-    Vol := FindVolumeForPath(SReq.RootPath);
-    if Vol = nil then
-    begin
-      WriteErrorEnd(PipeHandle, ReqId, erVolumeUnavailable, 'No indexed volume', DeadlineTick);
-      Exit;
-    end;
+    EffectiveLimit := SReq.Limit;
+    if EffectiveLimit <= 0 then
+      EffectiveLimit := DB_FS_INDEX_DEFAULT_LIMIT;
+    if EffectiveLimit > DB_FS_INDEX_MAX_LIMIT then
+      EffectiveLimit := DB_FS_INDEX_MAX_LIMIT;
 
-    SRes := Vol.Search(SReq, Caller, FChecker);
+    if Trim(SReq.RootPath) = '' then
+    begin
+      FVolumesLock.Acquire;
+      try
+        VolList := FVolumes.ToArray;
+      finally
+        FVolumesLock.Release;
+      end;
+      if Length(VolList) = 0 then
+      begin
+        WriteErrorEnd(PipeHandle, ReqId, erVolumeUnavailable, 'No indexed volume', DeadlineTick);
+        Exit;
+      end;
+      if Length(VolList) = 1 then
+        SRes := VolList[0].Search(SReq, Caller, FChecker)
+      else
+      begin
+        SRes := System.Default(TDbFsSearchResult);
+        SRes.Backend := fbIndexService;
+        OkVolCount := 0;
+        Merged := TList<TDbFsSearchItem>.Create;
+        try
+          for I := 0 to High(VolList) do
+          begin
+            PartRes := VolList[I].Search(SReq, Caller, FChecker);
+            if PartRes.Ok then
+            begin
+              Inc(OkVolCount);
+              SRes.Generation := SRes.Generation xor PartRes.Generation;
+              SRes.CompletenessReasons := SRes.CompletenessReasons + PartRes.CompletenessReasons;
+              if PartRes.HasMore then
+                SRes.HasMore := True;
+              if PartRes.TruncatedByBudget then
+                SRes.TruncatedByBudget := True;
+              Merged.AddRange(PartRes.Items);
+            end
+            else if PartRes.ErrorReason = erVolumeUnavailable then
+              Include(SRes.CompletenessReasons, crSkeletonOnly)
+            else
+            begin
+              SRes := PartRes;
+              OkVolCount := -1;
+              Break;
+            end;
+          end;
+          if OkVolCount > 0 then
+          begin
+            Merged.Sort(TComparer<TDbFsSearchItem>.Construct(
+              function(const L, R: TDbFsSearchItem): Integer
+              begin
+                case SReq.Sort of
+                  ssNameAsc:
+                    Result := CompareStr(LowerCase(L.Name), LowerCase(R.Name));
+                  ssSizeDesc:
+                    if L.EndOfFile > R.EndOfFile then Result := -1
+                    else if L.EndOfFile < R.EndOfFile then Result := 1
+                    else Result := CompareStr(LowerCase(L.Name), LowerCase(R.Name));
+                  ssMtimeDesc:
+                    if L.LastWriteTimeUtc > R.LastWriteTimeUtc then Result := -1
+                    else if L.LastWriteTimeUtc < R.LastWriteTimeUtc then Result := 1
+                    else Result := CompareStr(LowerCase(L.Name), LowerCase(R.Name));
+                else
+                  Result := R.MatchScore - L.MatchScore;
+                  if Result = 0 then
+                    Result := CompareStr(LowerCase(L.Name), LowerCase(R.Name));
+                end;
+                if Result = 0 then
+                  Result := CompareStr(LowerCase(L.Path), LowerCase(R.Path));
+              end));
+            if Merged.Count > EffectiveLimit then
+            begin
+              SRes.HasMore := True;
+              Merged.Count := EffectiveLimit;
+            end;
+            SRes.Items := Merged.ToArray;
+            SRes.SafeForReconcile := ComputeSafeForReconcile(not SRes.TruncatedByBudget,
+              True, True, SRes.CompletenessReasons);
+            SRes.Ok := True;
+          end
+          else if OkVolCount = 0 then
+          begin
+            SRes.Ok := False;
+            SRes.ErrorReason := erVolumeUnavailable;
+            SRes.ErrorMessage := 'All indexed volumes unavailable';
+          end;
+        finally
+          Merged.Free;
+        end;
+      end;
+    end
+    else
+    begin
+      Vol := FindVolumeForPath(SReq.RootPath);
+      if Vol = nil then
+      begin
+        WriteErrorEnd(PipeHandle, ReqId, erVolumeUnavailable, 'No indexed volume', DeadlineTick);
+        Exit;
+      end;
+      SRes := Vol.Search(SReq, Caller, FChecker);
+    end;
     BeginObj := TJSONObject.Create;
     try
       BeginObj.AddPair('frame', 'begin');
@@ -438,7 +570,8 @@ var
   Vol: TDbVolumeIndexEngine;
   ReqId: string;
   BeginObj, EndObj: TJSONObject;
-  BatchSeq: Integer;
+  ExclArr: TJSONArray;
+  I, BatchSeq: Integer;
 begin
   TInterlocked.Increment(FActiveBulk);
   try
@@ -448,6 +581,12 @@ begin
     Req.TryGetValue<Boolean>('include_files', TReq.IncludeFiles);
     Req.TryGetValue<Boolean>('include_dirs', TReq.IncludeDirs);
     Req.TryGetValue<string>('policy_digest', TReq.PolicyDigest);
+    if Req.TryGetValue<TJSONArray>('exclude_globs', ExclArr) and (ExclArr <> nil) then
+    begin
+      SetLength(TReq.ExcludeGlobs, ExclArr.Count);
+      for I := 0 to ExclArr.Count - 1 do
+        TReq.ExcludeGlobs[I] := ExclArr.Items[I].Value;
+    end;
     TReq.SupportsUtf16B64 := ClientSupportsB64;
 
     Vol := FindVolumeForPath(TReq.RootPath);
@@ -538,6 +677,9 @@ end;
 procedure TDbIndexRpcServer.HandleChanges(PipeHandle: THandle;
   const Req: TJSONObject; const Caller: TDbCallerVisContext;
   ClientSupportsB64: Boolean; DeadlineTick: UInt64);
+const
+  CChangesBatchSize = 128;
+  CMaxReconcileScopes = 256;
 var
   CReq: TDbFsChangesRequest;
   CRes: TDbFsChangesResult;
@@ -546,7 +688,7 @@ var
   ReqId: string;
   BeginObj, BatchObj, EndObj, EvObj: TJSONObject;
   Arr, ScopesArr: TJSONArray;
-  I: Integer;
+  I, StartIdx, EndIdx, BatchSeq: Integer;
 begin
   TInterlocked.Increment(FActiveBulk);
   try
@@ -579,14 +721,21 @@ begin
       BeginObj.Free;
     end;
 
-    if Length(CRes.Events) > 0 then
+    // Chunk events into bounded frames so bursts never exceed 256 KiB.
+    StartIdx := 0;
+    BatchSeq := 0;
+    while StartIdx < Length(CRes.Events) do
     begin
+      Inc(BatchSeq);
+      EndIdx := StartIdx + CChangesBatchSize - 1;
+      if EndIdx > High(CRes.Events) then
+        EndIdx := High(CRes.Events);
       BatchObj := TJSONObject.Create;
       try
         BatchObj.AddPair('frame', 'batch');
-        BatchObj.AddPair('seq', TJSONNumber.Create(1));
+        BatchObj.AddPair('seq', TJSONNumber.Create(BatchSeq));
         Arr := TJSONArray.Create;
-        for I := 0 to High(CRes.Events) do
+        for I := StartIdx to EndIdx do
         begin
           EvObj := TJSONObject.Create;
           EvObj.AddPair('seq', UIntToStr(CRes.Events[I].Seq));
@@ -606,6 +755,14 @@ begin
       finally
         BatchObj.Free;
       end;
+      StartIdx := EndIdx + 1;
+    end;
+
+    if Length(CRes.ReconcileScopes) > CMaxReconcileScopes then
+    begin
+      CRes.ResyncRequired := True;
+      CRes.SafeForReconcile := False;
+      CRes.ReconcileScopes := nil;
     end;
 
     EndObj := TJSONObject.Create;
@@ -760,11 +917,11 @@ begin
         else if Op = 'search' then
           HandleSearch(PipeHandle, Req, Caller, SupportsB64, Deadline)
         else if Op = 'scan_tree' then
-          HandleScanTree(PipeHandle, Req, Caller, SupportsB64, Deadline)
+          HandleScanTree(PipeHandle, Req, Caller, SupportsB64, MakeDeadlineTick(DB_BULK_TOTAL_TIMEOUT_MS))
         else if Op = 'changes' then
-          HandleChanges(PipeHandle, Req, Caller, SupportsB64, Deadline)
+          HandleChanges(PipeHandle, Req, Caller, SupportsB64, MakeDeadlineTick(DB_BULK_TOTAL_TIMEOUT_MS))
         else if Op = 'stats' then
-          HandleStats(PipeHandle, Req, Caller, SupportsB64, Deadline)
+          HandleStats(PipeHandle, Req, Caller, SupportsB64, MakeDeadlineTick(DB_BULK_TOTAL_TIMEOUT_MS))
         else
           WriteErrorEnd(PipeHandle, ReqId, erUnsupportedCapability, 'Unknown op: ' + Op, Deadline);
       finally
@@ -775,6 +932,26 @@ begin
     if Caller.TokenHandle <> 0 then
       CloseHandle(Caller.TokenHandle);
   end;
+end;
+
+procedure TDbIndexRpcServer.PruneFinishedWorkers;
+var
+  I: Integer;
+begin
+  for I := FWorkers.Count - 1 downto 0 do
+  begin
+    if TClientWorkerThread(FWorkers[I]).IsDone then
+    begin
+      FWorkers[I].WaitFor;
+      FWorkers[I].Free;
+      FWorkers.Delete(I);
+    end;
+  end;
+end;
+
+function TDbIndexRpcServer.GetWorkerCount: Integer;
+begin
+  Result := FWorkers.Count;
 end;
 
 procedure TDbIndexRpcServer.RunAcceptLoop(const OnReady: TProc);
@@ -806,6 +983,7 @@ begin
       CloseHandle(hPipe);
       Break;
     end;
+    PruneFinishedWorkers;
     Worker := TClientWorkerThread.Create(Self, hPipe);
     FWorkers.Add(Worker);
     Worker.Start;
