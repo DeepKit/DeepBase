@@ -258,6 +258,9 @@ type
 
 implementation
 
+uses
+  DeepBase.EHAI.Types;
+
 { THbCheckBox }
 
 constructor THbCheckBox.Create(AOwner: TComponent);
@@ -1273,6 +1276,8 @@ begin
     // Display Text
     if (FItemIndex >= 0) and (FItemIndex < FItems.Count) then
       DispText := FItems[FItemIndex]
+    else if FPlaceholderText = '请选择...' then
+      DispText := HbUiTr('hb.input.select_placeholder', '请选择...')
     else
       DispText := FPlaceholderText;
 

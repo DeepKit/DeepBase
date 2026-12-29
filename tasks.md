@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿# DeepBase 任务清单与审查跟踪
+﻿# DeepBase 任务清单与审查跟踪
 
 > 本文件只保留**未完成**与**进行中**工作。已完成任务见 `history.md`，
 > 逐条 Bug 详情见 `bugfix.md`（BUG-334 ~ BUG-473 / BUG-CR-xxx / BUG-META-xxx 编号），完整审查报告见 `CodeReview/20260902-Framework-Audit.md`。
@@ -221,3 +221,7 @@
 - **正式工单**：[WORKORDER_DEEPBASE_L1_WP7_WINDOW_BIND_AND_LIVE_CALIBRATION_20261221.md](docs/WORKORDER_DEEPBASE_L1_WP7_WINDOW_BIND_AND_LIVE_CALIBRATION_20261221.md)（基线 `master @ 2758b183`）。
 - **切片序列（对齐 `odd-gate v0.6`）**：`L1-WP7A`（`ABI 1.1` `geometry_origin` + `VerifyProfileReadOnly` + `OpenOrCreate` 修复 + `Focus` IL 缓存/双窗 `IsHungAppWindow`）→ `L1-WP7B`（新建 `WindowFinder.pas` 纯平台三元组找窗与常驻句柄绑定 + `IScreenTopologyProvider`）→ `L1-WP7C`（新建 `Calibration.pas` `DELETE` 日志单写库 + 墓碑表 + 先验变换 + `Locators` 唯一性）→ `L1-WP7D`（`Engine` / `Input` / `InputWin32` / `Bridge.Cdp` 薄挂钩、`ScopeHashV2`、4 态派发真相、`LEFTDOWN` 实际光标终检）→ `L1-WP7E`（新建零 `Actor` 依赖 `VCL.HB.CalibrationBar.pas` + `hvrun` 四机池验收 + 异族 H5 盲审）。
 - **首版红线**：仅开放 `grlRead/grlWrite` 非 `glkWebDom` 校准覆盖；`grlCommit/grlDestructive` 与 `glkWebDom` 零偏移零尺寸放宽；废弃全屏 `Alpha=1` 浮层，改 Spy++ 激活式拖拽准星 + `Ctrl+Shift+F8` 悬停热键。
+
+## 2026-12-28 跨仓编译隔离提醒（来自下游 DeepFrames 联编实测）
+
+- [ ] **DB-WT-ISOLATION-01（主树在途改动联编撞车提醒）**：`DeepFrames` 等下游工程直接将 `D:\_Progs\02Business\DeepBase\Core;Services;Persistence;Features;VCL` 纳入 `dcc64 -U` 源码编译路径；2026-12-28 10:40 联编时曾因本仓主工作树 `Core/DeepBase.PluginManager.Discovery.pas` 处于半改在途态短暂触发下游 `E2004/E2065` 编译阻断。请后续大改 `Core/` 或插件公共接口时优先在外置独立 git worktree 中完成自编绿灯后再落地主工作树，避免阻塞同机下游仓库构建。

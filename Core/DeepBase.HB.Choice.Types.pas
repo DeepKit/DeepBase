@@ -263,9 +263,9 @@ begin
   if ConsequenceHint <> '' then
   begin
     if Result <> '' then
-      Result := Result + ' · 后果: ' + ConsequenceHint
+      Result := Result + ' · ' + HbUiTr('hb.choice.consequence', '后果') + ': ' + ConsequenceHint
     else
-      Result := '后果: ' + ConsequenceHint;
+      Result := HbUiTr('hb.choice.consequence', '后果') + ': ' + ConsequenceHint;
   end;
 end;
 
@@ -404,9 +404,9 @@ end;
 function GetDefaultKeyLabel(AKey: Integer): string;
 begin
   case AKey of
-    8: Result := '换一批';
-    9: Result := '自己输入';
-    0: Result := '返回';
+    8: Result := HbUiTr('hb.choice.key8', '换一批');
+    9: Result := HbUiTr('hb.choice.key9', '自己输入');
+    0: Result := HbUiTr('hb.choice.key0', '返回');
   else
     Result := '';
   end;

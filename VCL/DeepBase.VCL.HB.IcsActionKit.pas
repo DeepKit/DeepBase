@@ -247,7 +247,7 @@ begin
   PadX := ScalePixels(12);
   BtnH := ScalePixels(30);
   PrimW := ScalePixels(124);
-  PureW := ScalePixels(112);
+  PureW := ScalePixels(128);
   Gap := ScalePixels(8);
   TopY := (Height - BtnH) div 2;
   // Geometric anchor: right edge pinned strictly to Width - PadX regardless of cues.
@@ -597,12 +597,12 @@ begin
 
     if FAssistanceMode = uamPureTool then
     begin
-      PureCap := '纯工具态 · 开';
+      PureCap := HbUiTr('hb.ics.pure_on', '纯工具态 · 开');
       PureBg := Tokens.ChangeSoft; PureBorder := Tokens.Change; PureInk := Tokens.Change;
     end
     else
     begin
-      PureCap := '切回纯工具';
+      PureCap := HbUiTr('hb.ics.switch_pure', '切回纯工具');
       PureBg := Tokens.Soft; PureBorder := Tokens.Border; PureInk := Tokens.InkMuted;
     end;
     DrawPill(G, PureR, ScaleDIP(Tokens.RadiusS), PureBg, PureBorder, PureInk,

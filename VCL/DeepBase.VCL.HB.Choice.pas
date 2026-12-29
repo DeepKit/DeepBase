@@ -535,11 +535,11 @@ end;
 procedure THbChoiceDeck.AddStandardControls(AHasRegenerate, AHasInput, AHasBack: Boolean);
 begin
   if AHasRegenerate and (IndexOfKey(8) < 0) then
-    AddOption(8, GetDefaultKeyLabel(8), '在当前上下文换一组候选');
+    AddOption(8, GetDefaultKeyLabel(8), HbUiTr('hb.choice.key8_desc', '在当前上下文换一组候选'));
   if AHasInput and (IndexOfKey(9) < 0) then
-    AddOption(9, GetDefaultKeyLabel(9), '手动输入或打破预设框架');
+    AddOption(9, GetDefaultKeyLabel(9), HbUiTr('hb.choice.key9_desc', '手动输入或打破预设框架'));
   if AHasBack and (IndexOfKey(0) < 0) then
-    AddOption(0, GetDefaultKeyLabel(0), '返回上一步');
+    AddOption(0, GetDefaultKeyLabel(0), HbUiTr('hb.choice.key0_desc', '返回上一步'));
 end;
 
 procedure THbChoiceDeck.SetOptions(const AOptions: array of string; ARecommendedKey: Integer);
@@ -1661,14 +1661,14 @@ begin
         // Recommended Badge
         if Item.IsRecommended then
         begin
-          RecBadgeBox := MakeRect(ItemBox.X + ItemBox.Width - ScaleDIP(54),
+          RecBadgeBox := MakeRect(ItemBox.X + ItemBox.Width - ScaleDIP(66),
                                   ItemBox.Y + (ItemBox.Height - ScaleDIP(20)) * 0.5,
-                                  ScaleDIP(46), ScaleDIP(20));
+                                  ScaleDIP(58), ScaleDIP(20));
           RecBadgePath := CreateRoundRectPath(RecBadgeBox, ScaleDIP(Tokens.RadiusS));
           try
             Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.ChoiceRecommended, Round(30 * DimAlphaFactor))), RecBadgePath);
             Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.ChoiceRecommended, Round(160 * DimAlphaFactor)), 1.0), RecBadgePath);
-            RecStr := '推荐';
+            RecStr := HbUiTr('hb.choice.rec', '推荐');
             var RecBgEffective := BlendAlphaColor(Tokens.Surface, Tokens.ChoiceRecommended, 30.0 / 255.0);
             var RecTextColor := HbEnsureContrastColor(Tokens.ChoiceRecommended, RecBgEffective, Tokens.Ink, 4.5);
             Graphics.DrawString(PWideChar(RecStr), Length(RecStr), BadgeFont, RecBadgeBox,

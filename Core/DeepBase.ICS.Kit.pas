@@ -326,14 +326,14 @@ var
   Det, Ai: string;
 begin
   Det := DeterministicCapabilitySummary;
-  if Det = '' then Det := '本地确定性预演、核对与导出';
+  if Det = '' then Det := HbUiTr('hb.ics.det_default', '本地确定性预演、核对与导出');
   Ai := AiAccelerationNote;
-  if Ai = '' then Ai := 'AI 候选起草与智能归簇';
+  if Ai = '' then Ai := HbUiTr('hb.ics.ai_default', 'AI 候选起草与智能归簇');
   case State of
     icsNoApiKey:
-      Result := Format('未配置 AI Key：仍可离线使用 %s；AI 仅加速 %s', [Det, Ai]);
+      Result := Format(HbUiTr('hb.ics.no_key_fmt', '未配置 AI Key：仍可离线使用 %s；AI 仅加速 %s'), [Det, Ai]);
     icsOffline:
-      Result := Format('当前离线：仅使用本地 %s；联网后可加速 %s', [Det, Ai]);
+      Result := Format(HbUiTr('hb.ics.offline_fmt', '当前离线：仅使用本地 %s；联网后可加速 %s'), [Det, Ai]);
   else
     Result := '';
   end;

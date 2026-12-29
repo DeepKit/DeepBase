@@ -314,16 +314,16 @@ begin
   case AMode of
     uamPureTool:
     begin
-      CaptionStr := '纯工具直控 · 0 AI';
+      CaptionStr := HbUiTr('hb.status.pure', '纯工具直控 · 0 AI');
       ToneVal := btNeutral;
     end;
     uamDeterministicAssist:
     begin
-      CaptionStr := '规则辅助';
+      CaptionStr := HbUiTr('hb.status.rule', '规则辅助');
       ToneVal := btNotice;
     end;
   else
-    CaptionStr := '协同会意';
+    CaptionStr := HbUiTr('hb.status.collab', '协同会意');
     ToneVal := btBrand;
   end;
 
@@ -341,7 +341,7 @@ begin
   else
   begin
     Item := THbStatusStripItem.Create('ics.assist_mode', CaptionStr, ssRight,
-      sikPillBadge, 90, ToneVal);
+      sikPillBadge, 108, ToneVal);
     AddItem(Item);
   end;
 end;
