@@ -60,7 +60,11 @@ type
     [Test]
     procedure Test_TwoWayControlled_ConcurrentEdit_CreatesConflictCopy;
     [Test]
+    procedure Test_TwoWayControlled_MidConflictDisconnect_RecoversWithoutDataLossOrDuplicate;
+    [Test]
     procedure Test_SameSizeSameMtimeSameFileId_InPlaceMutation_DetectedAndSynced;
+    [Test]
+    procedure Test_Security_ReparsePointDirectoryJunction_FailsClosedWithoutRemoteDelete;
     [Test]
     procedure Test_Security_PrivateHostAllowlist_RejectsPublicWan;
     [Test]
@@ -280,6 +284,8 @@ end;
 
 procedure TTestDeepBaseSyncNative.Test_TwoWayControlled_ConcurrentEdit_CreatesConflictCopy;
 var
+  LServer: TDbSyncLanServer;
+  LClient: TDbSyncLanClient;
   LTransport: IDbSyncTransport;
   LEngine: TDbSyncEngine;
   LStats: TDbSyncStats;
@@ -289,59 +295,136 @@ begin
   LFileA := TPath.Combine(FDirA, 'notes.txt');
   TFile.WriteAllText(LFileA, 'baseline-v1', TEncoding.UTF8);
 
-  LTransport := TDbSyncFolderTransport.Create(FDirB);
+  LServer := TDbSyncLanServer.Create('127.0.0.1', 0, 'conflict-lan-secret-v1!', FDirB);
   LEngine := TDbSyncEngine.Create(65536);
   try
-    // Round 1: initial sync establishes baseline on both sides
+    LServer.Start;
+    LClient := TDbSyncLanClient.Create('127.0.0.1', LServer.Port, 'conflict-lan-secret-v1!');
+    LTransport := LClient;
+    LClient.Connect;
+    try
+      // Round 1: initial sync over real AES-256-GCM LAN TCP establishes baseline on both sides
+      LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
+      LFileB := TPath.Combine(FDirB, 'notes.txt');
+      Assert.IsTrue(TFile.Exists(LFileB));
+
+      // Round 2: concurrent divergent edits on A and B -> both versions preserved and converged
+      TFile.WriteAllText(LFileA, 'local-edit-A-content', TEncoding.UTF8);
+      TFile.WriteAllText(LFileB, 'remote-edit-B-content', TEncoding.UTF8);
+
+      LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
+      Assert.AreEqual(1, LStats.ConflictsCreated, 'Divergent edits must create 1 conflict copy');
+      Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileA, TEncoding.UTF8));
+      Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileB, TEncoding.UTF8),
+        'Remote canonical file must converge to local A after conflict copy is saved');
+
+      LConflictFilesA := TDirectory.GetFiles(FDirA, 'notes.conflict-*.txt');
+      Assert.AreEqual(1, Integer(Length(LConflictFilesA)), 'Conflict copy file must exist in peerA');
+      Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
+      LConflictName := TPath.GetFileName(LConflictFilesA[0]);
+      LConflictB := TPath.Combine(FDirB, LConflictName);
+      Assert.IsTrue(TFile.Exists(LConflictB), 'Conflict copy file must also persist in peerB');
+      Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictB, TEncoding.UTF8));
+
+      // Round 3: immediate no-op sync must preserve both A and conflict copy B with zero churn
+      LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
+      Assert.AreEqual(0, LStats.ConflictsCreated, 'Round 3 must not create new conflicts');
+      Assert.AreEqual(0, LStats.FilesUploaded, 'Round 3 must upload 0 files');
+      Assert.AreEqual(0, LStats.FilesDownloaded, 'Round 3 must download 0 files');
+      Assert.AreEqual(0, LStats.FilesDeleted, 'Round 3 must delete 0 files');
+      Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileA, TEncoding.UTF8),
+        'Local A must survive Round 3 intact');
+      Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileB, TEncoding.UTF8),
+        'Remote A must survive Round 3 intact');
+      Assert.IsTrue(TFile.Exists(LConflictFilesA[0]), 'Local conflict copy B must survive Round 3');
+      Assert.IsTrue(TFile.Exists(LConflictB), 'Remote conflict copy B must survive Round 3');
+      Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
+      Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictB, TEncoding.UTF8));
+
+      // Round 4: subsequent unilateral remote edit propagates without deleting conflict copy
+      TFile.WriteAllText(LFileB, 'remote-followup-C', TEncoding.UTF8);
+      LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
+      Assert.AreEqual(0, LStats.ConflictsCreated, 'Round 4 must not create conflict');
+      Assert.AreEqual(1, LStats.FilesDownloaded, 'Round 4 must download remote follow-up C');
+      Assert.AreEqual(0, LStats.FilesDeleted, 'Round 4 must not delete conflict copy');
+      Assert.AreEqual('remote-followup-C', TFile.ReadAllText(LFileA, TEncoding.UTF8));
+      LConflictFilesB := TDirectory.GetFiles(FDirB, 'notes.conflict-*.txt');
+      Assert.AreEqual(1, Integer(Length(LConflictFilesB)));
+      Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
+      Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesB[0], TEncoding.UTF8));
+    finally
+      LClient.Disconnect;
+      LTransport := nil;
+    end;
+    LServer.Stop;
+  finally
+    LEngine.Free;
+    LServer.Free;
+  end;
+end;
+
+procedure TTestDeepBaseSyncNative.Test_TwoWayControlled_MidConflictDisconnect_RecoversWithoutDataLossOrDuplicate;
+var
+  LInner: TDbSyncFolderTransport;
+  LFaulty: TFailingOnceTransport;
+  LTransport: IDbSyncTransport;
+  LEngine: TDbSyncEngine;
+  LStats: TDbSyncStats;
+  LFileA, LFileB, LConflictB: string;
+  LConflictFilesA, LConflictFilesB: TArray<string>;
+  LRaised: Boolean;
+begin
+  LFileA := TPath.Combine(FDirA, 'notes.txt');
+  TFile.WriteAllText(LFileA, 'baseline-v1', TEncoding.UTF8);
+
+  LInner := TDbSyncFolderTransport.Create(FDirB);
+  LEngine := TDbSyncEngine.Create(65536);
+  try
+    // Round 1: establish baseline on both peers without fault injection
+    LTransport := LInner;
     LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
     LFileB := TPath.Combine(FDirB, 'notes.txt');
-    Assert.IsTrue(TFile.Exists(LFileB));
 
-    // Round 2: concurrent divergent edits on A and B -> both versions preserved and converged
-    TFile.WriteAllText(LFileA, 'local-edit-A-content', TEncoding.UTF8);
-    TFile.WriteAllText(LFileB, 'remote-edit-B-content', TEncoding.UTF8);
+    // Round 2: divergent edits; disconnect on very first PutChunk (after local conflict copy B is saved)
+    TFile.WriteAllText(LFileA, 'local-edit-A-midcrash', TEncoding.UTF8);
+    TFile.WriteAllText(LFileB, 'remote-edit-B-midcrash', TEncoding.UTF8);
 
-    LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
-    Assert.AreEqual(1, LStats.ConflictsCreated, 'Divergent edits must create 1 conflict copy');
-    Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileA, TEncoding.UTF8));
-    Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileB, TEncoding.UTF8),
-      'Remote canonical file must converge to local A after conflict copy is saved');
-
+    LFaulty := TFailingOnceTransport.Create(LInner, 0);
+    LTransport := LFaulty;
+    LRaised := False;
+    try
+      LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
+    except
+      on EDbSyncException do
+        LRaised := True;
+    end;
+    Assert.IsTrue(LRaised, 'Mid-conflict sync must raise on injected PutChunk disconnect');
     LConflictFilesA := TDirectory.GetFiles(FDirA, 'notes.conflict-*.txt');
-    Assert.AreEqual(1, Integer(Length(LConflictFilesA)), 'Conflict copy file must exist in peerA');
-    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
-    LConflictName := TPath.GetFileName(LConflictFilesA[0]);
-    LConflictB := TPath.Combine(FDirB, LConflictName);
-    Assert.IsTrue(TFile.Exists(LConflictB), 'Conflict copy file must also persist in peerB');
-    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictB, TEncoding.UTF8));
+    Assert.AreEqual(1, Integer(Length(LConflictFilesA)), 'Local conflict copy B must already be saved');
+    Assert.AreEqual('remote-edit-B-midcrash', TFile.ReadAllText(LFileB, TEncoding.UTF8),
+      'Remote canonical file must still hold B before recovery');
 
-    // Round 3: immediate no-op sync must preserve both A and conflict copy B with zero churn
+    // Retry Round 2: must recover cleanly, converge both peers to A + conflict copy B, zero duplicates
     LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
-    Assert.AreEqual(0, LStats.ConflictsCreated, 'Round 3 must not create new conflicts');
-    Assert.AreEqual(0, LStats.FilesUploaded, 'Round 3 must upload 0 files');
-    Assert.AreEqual(0, LStats.FilesDownloaded, 'Round 3 must download 0 files');
-    Assert.AreEqual(0, LStats.FilesDeleted, 'Round 3 must delete 0 files');
-    Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileA, TEncoding.UTF8),
-      'Local A must survive Round 3 intact');
-    Assert.AreEqual('local-edit-A-content', TFile.ReadAllText(LFileB, TEncoding.UTF8),
-      'Remote A must survive Round 3 intact');
-    Assert.IsTrue(TFile.Exists(LConflictFilesA[0]), 'Local conflict copy B must survive Round 3');
-    Assert.IsTrue(TFile.Exists(LConflictB), 'Remote conflict copy B must survive Round 3');
-    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
-    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictB, TEncoding.UTF8));
-
-    // Round 4: subsequent unilateral remote edit propagates without deleting conflict copy
-    TFile.WriteAllText(LFileB, 'remote-followup-C', TEncoding.UTF8);
-    LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
-    Assert.AreEqual(0, LStats.ConflictsCreated, 'Round 4 must not create conflict');
-    Assert.AreEqual(1, LStats.FilesDownloaded, 'Round 4 must download remote follow-up C');
-    Assert.AreEqual(0, LStats.FilesDeleted, 'Round 4 must not delete conflict copy');
-    Assert.AreEqual('remote-followup-C', TFile.ReadAllText(LFileA, TEncoding.UTF8));
+    Assert.AreEqual(0, LStats.ConflictsCreated, 'Retry must reuse existing conflict copy without duplicating');
+    LConflictFilesA := TDirectory.GetFiles(FDirA, 'notes.conflict-*.txt');
     LConflictFilesB := TDirectory.GetFiles(FDirB, 'notes.conflict-*.txt');
-    Assert.AreEqual(1, Integer(Length(LConflictFilesB)));
-    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
-    Assert.AreEqual('remote-edit-B-content', TFile.ReadAllText(LConflictFilesB[0], TEncoding.UTF8));
+    Assert.AreEqual(1, Integer(Length(LConflictFilesA)), 'Exactly 1 conflict copy must exist in peerA');
+    Assert.AreEqual(1, Integer(Length(LConflictFilesB)), 'Exactly 1 conflict copy must exist in peerB');
+    LConflictB := LConflictFilesB[0];
+    Assert.AreEqual('local-edit-A-midcrash', TFile.ReadAllText(LFileA, TEncoding.UTF8));
+    Assert.AreEqual('local-edit-A-midcrash', TFile.ReadAllText(LFileB, TEncoding.UTF8));
+    Assert.AreEqual('remote-edit-B-midcrash', TFile.ReadAllText(LConflictFilesA[0], TEncoding.UTF8));
+    Assert.AreEqual('remote-edit-B-midcrash', TFile.ReadAllText(LConflictB, TEncoding.UTF8));
+
+    // Round 3: idempotent no-op sync
+    LEngine.SyncOnce(FDirA, LTransport, smTwoWayControlled, scpKeepBothConflictCopy, LStats);
+    Assert.AreEqual(0, LStats.ConflictsCreated);
+    Assert.AreEqual(0, LStats.FilesUploaded);
+    Assert.AreEqual(0, LStats.FilesDownloaded);
+    Assert.AreEqual(0, LStats.FilesDeleted);
   finally
+    LTransport := nil;
     LEngine.Free;
   end;
 end;
@@ -422,6 +505,82 @@ begin
     Assert.AreEqual(LExpectedSha, LowerCase(LScanned[0].WholeSha256),
       'ForceRehash must compute fresh SHA-256 even when metadata matches baseline');
   finally
+    LEngine.Free;
+  end;
+end;
+
+procedure TTestDeepBaseSyncNative.Test_Security_ReparsePointDirectoryJunction_FailsClosedWithoutRemoteDelete;
+var
+  LTransport: IDbSyncTransport;
+  LEngine: TDbSyncEngine;
+  LStats: TDbSyncStats;
+  LSubA, LSubB, LProtectedA, LProtectedB, LOutsideDir, LOutsideFile, LCmd: string;
+  LSI: TStartupInfoW;
+  LPI: TProcessInformation;
+  LExitCode: DWORD;
+  LAttr: DWORD;
+  LRaised: Boolean;
+begin
+  LSubA := TPath.Combine(FDirA, 'sub');
+  LSubB := TPath.Combine(FDirB, 'sub');
+  LProtectedA := TPath.Combine(LSubA, 'protected.txt');
+  LProtectedB := TPath.Combine(LSubB, 'protected.txt');
+  LOutsideDir := TPath.Combine(FTempRoot, 'outside_target');
+  LOutsideFile := TPath.Combine(LOutsideDir, 'outside.txt');
+
+  TDirectory.CreateDirectory(LSubA);
+  TFile.WriteAllText(LProtectedA, 'precious-remote-backup', TEncoding.UTF8);
+
+  LTransport := TDbSyncFolderTransport.Create(FDirB);
+  LEngine := TDbSyncEngine.Create(65536);
+  try
+    LEngine.SyncOnce(FDirA, LTransport, smOneWayMirror, scpKeepBothConflictCopy, LStats);
+    Assert.IsTrue(TFile.Exists(LProtectedB));
+
+    // Replace synced subdirectory with a non-admin NTFS junction pointing outside the sync root
+    TDirectory.Delete(LSubA, True);
+    TDirectory.CreateDirectory(LOutsideDir);
+    TFile.WriteAllText(LOutsideFile, 'secret-outside-root', TEncoding.UTF8);
+
+    FillChar(LSI, SizeOf(LSI), 0);
+    LSI.cb := SizeOf(LSI);
+    FillChar(LPI, SizeOf(LPI), 0);
+    LCmd := Format('cmd.exe /c mklink /J "%s" "%s"', [LSubA, LOutsideDir]);
+    UniqueString(LCmd);
+    Assert.IsTrue(CreateProcessW(nil, PChar(LCmd), nil, nil, False, CREATE_NO_WINDOW,
+      nil, nil, LSI, LPI), 'mklink /J CreateProcessW must succeed');
+    try
+      WaitForSingleObject(LPI.hProcess, 5000);
+      GetExitCodeProcess(LPI.hProcess, LExitCode);
+    finally
+      CloseHandle(LPI.hThread);
+      CloseHandle(LPI.hProcess);
+    end;
+    Assert.AreEqual(DWORD(0), LExitCode, 'mklink /J must return exit code 0');
+
+    LAttr := GetFileAttributesW(PChar(LSubA));
+    Assert.IsTrue((LAttr <> DWORD($FFFFFFFF)) and ((LAttr and $00000400) <> 0),
+      'Junction directory must carry FILE_ATTRIBUTE_REPARSE_POINT');
+
+    try
+      LRaised := False;
+      try
+        LEngine.SyncOnce(FDirA, LTransport, smOneWayMirror, scpKeepBothConflictCopy, LStats);
+      except
+        on EDbSyncSecurityException do
+          LRaised := True;
+      end;
+      Assert.IsTrue(LRaised, 'ScanDirectory must fail closed with EDbSyncSecurityException on junction');
+      Assert.IsTrue(TFile.Exists(LProtectedB),
+        'Remote protected.txt must NOT be deleted when local directory becomes a junction');
+      Assert.AreEqual('precious-remote-backup', TFile.ReadAllText(LProtectedB, TEncoding.UTF8));
+      Assert.IsFalse(TFile.Exists(TPath.Combine(LSubB, 'outside.txt')),
+        'Files from outside the junction target must NOT be uploaded');
+    finally
+      RemoveDirectoryW(PChar(LSubA));
+    end;
+  finally
+    LTransport := nil;
     LEngine.Free;
   end;
 end;

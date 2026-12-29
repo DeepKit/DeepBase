@@ -167,6 +167,60 @@ begin
 end;
 {$ENDIF}
 
+procedure EnumSyncFilesFailClosedOnReparse(const ARootFull: string; AOutFiles: TList<string>);
+{$IFDEF MSWINDOWS}
+  procedure WalkDir(const ADir: string);
+  var
+    LFind: TWin32FindDataW;
+    LH: THandle;
+    LName, LFull: string;
+  begin
+    LH := FindFirstFileW(PChar(IncludeTrailingPathDelimiter(ADir) + '*'), LFind);
+    if LH = INVALID_HANDLE_VALUE then
+      Exit;
+    try
+      repeat
+        LName := LFind.cFileName;
+        if (LName = '.') or (LName = '..') then
+          Continue;
+        if LowerCase(LName).StartsWith('.dbsync.') then
+          Continue;
+        LFull := IncludeTrailingPathDelimiter(ADir) + LName;
+        // Fail closed before descending or omitting so a junction/symlink can never cause remote deletion.
+        if (LFind.dwFileAttributes and FILE_ATTRIBUTE_REPARSE_POINT_CONST) <> 0 then
+          raise EDbSyncSecurityException.CreateFmt('Reparse point rejected inside sync root: "%s"', [LFull]);
+        if (LFind.dwFileAttributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+          WalkDir(LFull)
+        else
+          AOutFiles.Add(LFull);
+      until not FindNextFileW(LH, LFind);
+    finally
+      Winapi.Windows.FindClose(LH);
+    end;
+  end;
+
+var
+  LRootClean: string;
+  LAttr: DWORD;
+begin
+  LRootClean := ExcludeTrailingPathDelimiter(TPath.GetFullPath(ARootFull));
+  LAttr := GetFileAttributesW(PChar(LRootClean));
+  if (LAttr <> INVALID_FILE_ATTRIBUTES_CONST) and
+     ((LAttr and FILE_ATTRIBUTE_REPARSE_POINT_CONST) <> 0) then
+    raise EDbSyncSecurityException.CreateFmt('Sync root must not be a reparse point: "%s"', [LRootClean]);
+  WalkDir(LRootClean);
+end;
+{$ELSE}
+var
+  LFiles: TArray<string>;
+  LF: string;
+begin
+  LFiles := TDirectory.GetFiles(ARootFull, '*', TSearchOption.soAllDirectories);
+  for LF in LFiles do
+    AOutFiles.Add(LF);
+end;
+{$ENDIF}
+
 function TryQueryWin32FileId128(const AFullPath: string; out AFileId: TDbFileId128): Boolean;
 {$IFDEF MSWINDOWS}
 var
@@ -358,7 +412,7 @@ function TDbSyncEngine.ScanDirectory(const ARootDir: string;
 var
   LRootFull, LFile, LRel, LNorm: string;
   LBaseMap: TDictionary<string, TDbSyncFileEntry>;
-  LFiles: TArray<string>;
+  LFiles: TList<string>;
   LList: TList<TDbSyncFileEntry>;
   LEntry, LPrev: TDbSyncFileEntry;
   LMtimeMs, LChangeTime100ns: Int64;
@@ -374,6 +428,7 @@ begin
   end;
 
   LBaseMap := TDictionary<string, TDbSyncFileEntry>.Create;
+  LFiles := TList<string>.Create;
   LList := TList<TDbSyncFileEntry>.Create;
   try
     for LPrev in ABaseline do
@@ -384,7 +439,8 @@ begin
     if AIndexClient <> nil then
       AIndexClient.Hello(TDbFsHelloRequest.Default('DeepBaseSync'));
 
-    LFiles := TDirectory.GetFiles(LRootFull, '*', TSearchOption.soAllDirectories);
+    // Fail-closed directory walk: never traverse junctions and never silently drop entries as deleted.
+    EnumSyncFilesFailClosedOnReparse(LRootFull, LFiles);
     for LFile in LFiles do
     begin
       LRel := Copy(LFile, Length(LRootFull) + 1, MaxInt);
@@ -395,13 +451,8 @@ begin
       LChangeTime100ns := 0;
       TryQueryWin32ChangeTime100ns(LFile, LChangeTime100ns, LIsReparse);
       if LIsReparse then
-        Continue; // skip symlinks/junction reparse points cleanly
-      try
-        EnsureNoReparsePointUnderRoot(LRootFull, LFile);
-      except
-        on EDbSyncSecurityException do
-          Continue; // skip files beneath a reparse-point directory
-      end;
+        raise EDbSyncSecurityException.CreateFmt('Reparse point rejected inside sync root: "%s"', [LFile]);
+      EnsureNoReparsePointUnderRoot(LRootFull, LFile);
 
       LSize := TFile.GetSize(LFile);
       LMtimeMs := GetFileMtimeUtcMs(LFile);
@@ -433,6 +484,7 @@ begin
     Result := LList.ToArray;
   finally
     LList.Free;
+    LFiles.Free;
     LBaseMap.Free;
   end;
 end;
