@@ -42,6 +42,7 @@ contains
   DeepBase.Speech.Intent in 'Features\DeepBase.Speech.Intent.pas',
   DeepBase.Speech.Intent.LLMBackend in 'Features\DeepBase.Speech.Intent.LLMBackend.pas',
   DeepBase.Speech.Types in 'Features\DeepBase.Speech.Types.pas',
+  DeepBase.Speech.Baidu.Common in 'Features\DeepBase.Speech.Baidu.Common.pas',
   DeepBase.Speech.VAD in 'Features\DeepBase.Speech.VAD.pas',
   DeepBase.Speech.Occupancy in 'Features\DeepBase.Speech.Occupancy.pas',
   DeepBase.Speech.Audio.WinMM in 'Features\DeepBase.Speech.Audio.WinMM.pas',

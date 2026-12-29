@@ -413,7 +413,7 @@ begin
   // Apply pre-emphasis filter: y[n] = x[n] - coeff * x[n-1]
   // FIR filter using original x[n-1]; process backwards for in-place correctness
   // so that x[n-1] is read before it gets overwritten by y[n-1].
-  if FPreEmphasisCoeff <> 0 then
+  if (FPreEmphasisCoeff <> 0) and (LNumSamples > 0) then
   begin
     for I := LNumSamples - 1 downto 1 do
       LSamples[I] := LSamples[I] - FPreEmphasisCoeff * LSamples[I - 1];

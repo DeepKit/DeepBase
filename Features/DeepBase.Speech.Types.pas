@@ -61,9 +61,28 @@ type
   TTTSOptions = record
     VoiceId: string;
     Language: string;
-    Rate: Integer;     // -10..10, 0=normal
-    Volume: Integer;   // 0..100
+    Rate: Integer;     // -100..100, 0=normal
+    Volume: Integer;   // 0=normal (DeepInput) or 100=normal (TTTSOptions.Default); -100..100
+    Pitch: Integer;    // -100..100, 0=normal
+    OutputFormat: string; // '' (backend default) | 'wav' | 'mp3' | 'pcm'
     class function Default: TTTSOptions; static;
+  end;
+
+  TTTSSynthesisResult = record
+    Success: Boolean;
+    AudioBytes: TBytes;
+    Format: string;
+    SampleRate: Integer;
+    Channels: Integer;
+    BitsPerSample: Integer;
+    DurationSec: Double;
+    VoiceId: string;
+    ErrorCode: string;
+    ErrorMessage: string;
+    class function Succeeded(const AAudioBytes: TBytes; const AFormat: string;
+      ASampleRate, AChannels, ABitsPerSample: Integer; ADurationSec: Double;
+      const AVoiceId: string): TTTSSynthesisResult; static;
+    class function Failed(const ACode, AMessage: string): TTTSSynthesisResult; static;
   end;
 
   // --- WakeWord types ---
@@ -185,6 +204,16 @@ type
     procedure Stop;
   end;
 
+  ITTSByteBackend = interface(ITTSBackend)
+    ['{6F4B8D2C-9E3A-47F1-B8C2-5D0E9A74C1B3}']
+    function SynthesizeToBytes(const AText: string;
+      const AOptions: TTTSOptions): TBytes;
+    function SynthesizeWithMeta(const AText: string;
+      const AOptions: TTTSOptions): TTTSSynthesisResult;
+    function GetLastError: string;
+    property LastError: string read GetLastError;
+  end;
+
   IWakeWordDetector = interface
     ['{D4F5A6B7-C8D9-4AE0-2F3A-4B5C6D7E8F90}']
     function IsAvailable: Boolean;
@@ -227,6 +256,9 @@ type
   TSpeechAudioUtils = record
     class function PCM16ToFloat(const APCMData: TBytes): TArray<Single>; static;
     class function FloatToPCM16(const AFloats: TArray<Single>): TBytes; static;
+    class function TryParseWavHeader(const ABytes: TBytes;
+      out ASampleRate, AChannels, ABitsPerSample: Integer;
+      out ADataBytes: Int64; out ADurationSec: Double): Boolean; static;
   end;
 
 function SpeechRecognitionStatusToString(AStatus: TSpeechRecognitionStatus): string;
@@ -254,6 +286,34 @@ begin
   Result.Language := 'zh-CN';
   Result.Rate := 0;
   Result.Volume := 100;
+  Result.Pitch := 0;
+  Result.OutputFormat := '';
+end;
+
+{ TTTSSynthesisResult }
+
+class function TTTSSynthesisResult.Succeeded(const AAudioBytes: TBytes;
+  const AFormat: string; ASampleRate, AChannels, ABitsPerSample: Integer;
+  ADurationSec: Double; const AVoiceId: string): TTTSSynthesisResult;
+begin
+  Result := Default(TTTSSynthesisResult);
+  Result.Success := True;
+  Result.AudioBytes := Copy(AAudioBytes);
+  Result.Format := AFormat;
+  Result.SampleRate := ASampleRate;
+  Result.Channels := AChannels;
+  Result.BitsPerSample := ABitsPerSample;
+  Result.DurationSec := ADurationSec;
+  Result.VoiceId := AVoiceId;
+end;
+
+class function TTTSSynthesisResult.Failed(const ACode,
+  AMessage: string): TTTSSynthesisResult;
+begin
+  Result := Default(TTTSSynthesisResult);
+  Result.Success := False;
+  Result.ErrorCode := ACode;
+  Result.ErrorMessage := AMessage;
 end;
 
 class function TSpeechAudioFormat.PCM16Mono(
@@ -352,6 +412,89 @@ begin
     else if LSample < -32768 then LSample := -32768;
     LOut[I] := SmallInt(LSample);
   end;
+end;
+
+class function TSpeechAudioUtils.TryParseWavHeader(const ABytes: TBytes;
+  out ASampleRate, AChannels, ABitsPerSample: Integer;
+  out ADataBytes: Int64; out ADurationSec: Double): Boolean;
+var
+  Offset, TotalLen, ChunkSize, NextOffset, BytesPerSec: Int64;
+  HasFmt, HasData: Boolean;
+  FmtPos: Integer;
+  AudioFormat, NumChannels, BitsPerSample: Word;
+  SampleRate: Cardinal;
+begin
+  Result := False;
+  ASampleRate := 0;
+  AChannels := 0;
+  ABitsPerSample := 0;
+  ADataBytes := 0;
+  ADurationSec := 0.0;
+
+  TotalLen := Length(ABytes);
+  if TotalLen < 12 then
+    Exit;
+
+  if (ABytes[0] <> Ord('R')) or (ABytes[1] <> Ord('I')) or
+     (ABytes[2] <> Ord('F')) or (ABytes[3] <> Ord('F')) or
+     (ABytes[8] <> Ord('W')) or (ABytes[9] <> Ord('A')) or
+     (ABytes[10] <> Ord('V')) or (ABytes[11] <> Ord('E')) then
+    Exit;
+
+  HasFmt := False;
+  HasData := False;
+  Offset := 12;
+
+  while Offset + 8 <= TotalLen do
+  begin
+    ChunkSize := Int64(PCardinal(@ABytes[Offset + 4])^);
+    if ChunkSize < 0 then
+      Exit;
+    NextOffset := Offset + 8 + ChunkSize + (ChunkSize and 1);
+    if Offset + 8 + ChunkSize > TotalLen then
+      Exit;
+
+    if (ABytes[Offset] = Ord('f')) and (ABytes[Offset + 1] = Ord('m')) and
+       (ABytes[Offset + 2] = Ord('t')) and (ABytes[Offset + 3] = Ord(' ')) then
+    begin
+      if ChunkSize < 16 then
+        Exit;
+      FmtPos := Integer(Offset + 8);
+      AudioFormat := PWord(@ABytes[FmtPos])^;
+      NumChannels := PWord(@ABytes[FmtPos + 2])^;
+      SampleRate := PCardinal(@ABytes[FmtPos + 4])^;
+      BitsPerSample := PWord(@ABytes[FmtPos + 14])^;
+      if (AudioFormat = 0) or (NumChannels = 0) or (SampleRate = 0) or
+         (BitsPerSample < 8) or ((BitsPerSample mod 8) <> 0) then
+        Exit;
+      AChannels := NumChannels;
+      ASampleRate := Integer(SampleRate);
+      ABitsPerSample := BitsPerSample;
+      HasFmt := True;
+    end
+    else if (ABytes[Offset] = Ord('d')) and (ABytes[Offset + 1] = Ord('a')) and
+            (ABytes[Offset + 2] = Ord('t')) and (ABytes[Offset + 3] = Ord('a')) then
+    begin
+      ADataBytes := ChunkSize;
+      HasData := True;
+    end;
+
+    if HasFmt and HasData then
+      Break;
+    if NextOffset <= Offset then
+      Exit;
+    Offset := NextOffset;
+  end;
+
+  if not (HasFmt and HasData) then
+    Exit;
+
+  BytesPerSec := Int64(ASampleRate) * AChannels * (ABitsPerSample div 8);
+  if BytesPerSec <= 0 then
+    Exit;
+
+  ADurationSec := ADataBytes / BytesPerSec;
+  Result := True;
 end;
 
 function SpeechRecognitionStatusToString(

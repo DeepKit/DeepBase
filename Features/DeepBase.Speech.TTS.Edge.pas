@@ -37,7 +37,7 @@ function WinHttpWebSocketClose(hWebSocket: HINTERNET;
 {$IFEND}
 
 type
-  TEdgeTTSBackend = class(TInterfacedObject, ITTSBackend)
+  TEdgeTTSBackend = class(TInterfacedObject, ITTSBackend, ITTSByteBackend)
   private
     FLastError: string;
     FVoices: TArray<TTTSVoice>;
@@ -68,7 +68,10 @@ type
     /// </summary>
     function SynthesizeToBytes(const AText: string;
       const AOptions: TTTSOptions): TBytes;
-    property LastError: string read FLastError;
+    function SynthesizeWithMeta(const AText: string;
+      const AOptions: TTTSOptions): TTTSSynthesisResult;
+    function GetLastError: string;
+    property LastError: string read GetLastError;
   end;
 
 implementation
@@ -308,7 +311,7 @@ begin
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
       if hSession = nil then
       begin
-        FLastError := 'WinHttpOpen failed: ' + SysErrorMessage(GetLastError);
+        FLastError := 'WinHttpOpen failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
         Exit;
       end;
 
@@ -316,7 +319,7 @@ begin
         INTERNET_DEFAULT_HTTPS_PORT, 0);
       if hConnect = nil then
       begin
-        FLastError := 'WinHttpConnect failed: ' + SysErrorMessage(GetLastError);
+        FLastError := 'WinHttpConnect failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
         Exit;
       end;
 
@@ -325,13 +328,13 @@ begin
         WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
       if hRequest = nil then
       begin
-        FLastError := 'WinHttpOpenRequest failed: ' + SysErrorMessage(GetLastError);
+        FLastError := 'WinHttpOpenRequest failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
         Exit;
       end;
 
       if not WinHttpSetOption(hRequest, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nil, 0) then
       begin
-        FLastError := 'WinHttpSetOption(UPGRADE) failed: ' + SysErrorMessage(GetLastError);
+        FLastError := 'WinHttpSetOption(UPGRADE) failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
         Exit;
       end;
 
@@ -342,20 +345,20 @@ begin
       if not WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
         WINHTTP_NO_REQUEST_DATA, 0, 0, 0) then
       begin
-        FLastError := 'WinHttpSendRequest failed: ' + SysErrorMessage(GetLastError);
+        FLastError := 'WinHttpSendRequest failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
         Exit;
       end;
 
       if not WinHttpReceiveResponse(hRequest, nil) then
       begin
-        FLastError := 'WinHttpReceiveResponse failed: ' + SysErrorMessage(GetLastError);
+        FLastError := 'WinHttpReceiveResponse failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
         Exit;
       end;
 
       var hWebSocket: HINTERNET := WinHttpWebSocketCompleteUpgrade(hRequest, nil);
       if hWebSocket = nil then
       begin
-        FLastError := 'WebSocket upgrade failed: ' + SysErrorMessage(GetLastError);
+        FLastError := 'WebSocket upgrade failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
         Exit;
       end;
 
@@ -366,14 +369,14 @@ begin
         if WinHttpWebSocketSend(hWebSocket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_TYPE,
           @ConfigMsg[1], Length(ConfigMsg)) <> NO_ERROR then
         begin
-          FLastError := 'WebSocket send config failed: ' + SysErrorMessage(GetLastError);
+          FLastError := 'WebSocket send config failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
           Exit;
         end;
 
         if WinHttpWebSocketSend(hWebSocket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_TYPE,
           @SSMLMsg[1], Length(SSMLMsg)) <> NO_ERROR then
         begin
-          FLastError := 'WebSocket send SSML failed: ' + SysErrorMessage(GetLastError);
+          FLastError := 'WebSocket send SSML failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
           Exit;
         end;
 
@@ -390,7 +393,7 @@ begin
 
             if WinHttpWebSocketReceive(hWebSocket, @Buf[0], BufSize, @BytesRead, @wsStatus) <> NO_ERROR then
             begin
-              FLastError := 'WebSocket receive failed: ' + SysErrorMessage(GetLastError);
+              FLastError := 'WebSocket receive failed: ' + SysErrorMessage(Winapi.Windows.GetLastError);
               Break;
             end;
 
@@ -461,6 +464,11 @@ begin
   AudioData := SynthesizeToBytes(AText, AOptions);
 end;
 
+function TEdgeTTSBackend.GetLastError: string;
+begin
+  Result := FLastError;
+end;
+
 function TEdgeTTSBackend.SynthesizeToBytes(const AText: string;
   const AOptions: TTTSOptions): TBytes;
 var
@@ -477,6 +485,29 @@ begin
   Result := Synthesize(SSML);
 end;
 
+function TEdgeTTSBackend.SynthesizeWithMeta(const AText: string;
+  const AOptions: TTTSOptions): TTTSSynthesisResult;
+var
+  Audio: TBytes;
+  SampleRate, Channels, BitsPerSample: Integer;
+  DataBytes: Int64;
+  DurationSec: Double;
+  VoiceId: string;
+begin
+  VoiceId := AOptions.VoiceId;
+  if VoiceId = '' then
+    VoiceId := 'zh-CN-XiaoxiaoNeural';
+  Audio := SynthesizeToBytes(AText, AOptions);
+  if Length(Audio) = 0 then
+    Exit(TTTSSynthesisResult.Failed('EDGE_TTS_FAILED', FLastError));
+  if TSpeechAudioUtils.TryParseWavHeader(Audio, SampleRate, Channels, BitsPerSample,
+    DataBytes, DurationSec) then
+    Result := TTTSSynthesisResult.Succeeded(Audio, 'wav', SampleRate, Channels,
+      BitsPerSample, DurationSec, VoiceId)
+  else
+    Result := TTTSSynthesisResult.Succeeded(Audio, 'mp3', 24000, 1, 0, 0.0, VoiceId);
+end;
+
 procedure TEdgeTTSBackend.SpeakAsync(const AText: string;
   const AOptions: TTTSOptions; AOnDone: TProc);
 begin
@@ -487,10 +518,11 @@ begin
       Speak(AText, AOptions);
       if Assigned(FOnDone) then
         TThread.ForceQueue(nil,
-          procedure
+          TThreadProcedure(procedure
           begin
-            FOnDone();
-          end);
+            if Assigned(AOnDone) then
+              AOnDone();
+          end));
     end).Start;
 end;
 

@@ -18,7 +18,12 @@
 
 uses
   System.SysUtils,
+  System.Classes,
+  System.Generics.Collections,
   System.Math,
+  System.Net.URLClient,
+  System.StrUtils,
+  DeepBase.Speech.Types,
   DeepBase.Speech.Config,
   DeepBase.Speech.Registry,
   DeepBase.Speech.Runtime,
@@ -28,7 +33,12 @@ uses
   DeepBase.Speech.Intent,
   DeepBase.Speech.Voiceprint,
   DeepBase.Speech.Voiceprint.Contracts,
-  DeepBase.Speech.Policy;
+  DeepBase.Speech.Policy,
+  DeepBase.Speech.Baidu.Common,
+  DeepBase.Speech.ASR.Baidu,
+  DeepBase.Speech.TTS.Baidu,
+  DeepBase.Speech.TTS.Edge,
+  DeepBase.Speech.TTS.StepFun;
 
 var
   GTotal, GPass, GFail: Integer;
@@ -59,7 +69,8 @@ begin
   Check(TSpeechLangHelper.Normalize('zh-Hans-CN') = 'zh-CN', 'zh-Hans-CN strip script');
   Check(TSpeechLangHelper.Normalize('en-US') = 'en-US', 'en-US passthrough');
   Check(TSpeechLangHelper.Normalize('en_us') = 'en-US', 'en_us lowercase+underscore');
-  Check(not TSpeechLangHelper.IsValid('zh'), 'bare zh rejected');
+  Check(TSpeechLangHelper.Normalize('zh') = 'zh-CN', 'bare zh expands to zh-CN');
+  Check(not TSpeechLangHelper.IsValid('zh-Hans'), 'script without region rejected');
   Check(not TSpeechLangHelper.IsValid(''), 'empty rejected');
   Check(TSpeechLangHelper.PrimaryLanguage('zh-CN') = 'zh', 'primary zh');
   Check(TSpeechLangHelper.Region('zh-CN') = 'CN', 'region CN');
@@ -411,6 +422,256 @@ begin
 end;
 
 // ============================================================================
+// Baidu TTS, Shared Token Client & WAV Header Parser Tests
+// ============================================================================
+type
+  TFakeHeadlessTransport = class(TInterfacedObject, ISpeechHttpTransport)
+  private
+    FMethods: TList<string>;
+    FUrls: TList<string>;
+    FBodies: TList<string>;
+    FResponses: TQueue<TSpeechHttpResponse>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Enqueue(const AResp: TSpeechHttpResponse);
+    function RequestCount: Integer;
+    property Methods: TList<string> read FMethods;
+    property Urls: TList<string> read FUrls;
+    property Bodies: TList<string> read FBodies;
+    function Send(const AMethod, AUrl, ABody: string;
+      const AHeaders: TNetHeaders): TSpeechHttpResponse;
+  end;
+
+constructor TFakeHeadlessTransport.Create;
+begin
+  inherited Create;
+  FMethods := TList<string>.Create;
+  FUrls := TList<string>.Create;
+  FBodies := TList<string>.Create;
+  FResponses := TQueue<TSpeechHttpResponse>.Create;
+end;
+
+destructor TFakeHeadlessTransport.Destroy;
+begin
+  FResponses.Free;
+  FBodies.Free;
+  FUrls.Free;
+  FMethods.Free;
+  inherited;
+end;
+
+procedure TFakeHeadlessTransport.Enqueue(const AResp: TSpeechHttpResponse);
+begin
+  FResponses.Enqueue(AResp);
+end;
+
+function TFakeHeadlessTransport.RequestCount: Integer;
+begin
+  Result := FMethods.Count;
+end;
+
+function TFakeHeadlessTransport.Send(const AMethod, AUrl, ABody: string;
+  const AHeaders: TNetHeaders): TSpeechHttpResponse;
+begin
+  FMethods.Add(AMethod);
+  FUrls.Add(AUrl);
+  FBodies.Add(ABody);
+  if FResponses.Count = 0 then
+    Exit(TSpeechHttpResponse.Create(500, '{"err_no":500,"err_msg":"queue empty"}'));
+  Result := FResponses.Dequeue;
+end;
+
+procedure AppendBytes(var ADst: TBytes; const ASrc: array of Byte);
+var
+  OldLen, I: Integer;
+begin
+  OldLen := Length(ADst);
+  SetLength(ADst, OldLen + Length(ASrc));
+  for I := 0 to High(ASrc) do
+    ADst[OldLen + I] := ASrc[I];
+end;
+
+function MakeWavBytes(ASampleRate, AChannels, ABitsPerSample, ADataLen: Integer;
+  AExtraJunkChunk: Boolean = False): TBytes;
+var
+  MS: TMemoryStream;
+  ByteRate, RiffSize, ChunkSz: Cardinal;
+  BlockAlign, AudioFmt, ChW, BitsW: Word;
+  SrC: Cardinal;
+  Zeros: TBytes;
+begin
+  MS := TMemoryStream.Create;
+  try
+    ByteRate := Cardinal(ASampleRate * AChannels * (ABitsPerSample div 8));
+    BlockAlign := Word(AChannels * (ABitsPerSample div 8));
+    AudioFmt := 1;
+    ChW := Word(AChannels);
+    BitsW := Word(ABitsPerSample);
+    SrC := Cardinal(ASampleRate);
+    RiffSize := Cardinal(4 + 24 + (8 + ADataLen));
+    if AExtraJunkChunk then
+      Inc(RiffSize, 12);
+
+    MS.WriteBuffer(PAnsiChar('RIFF')^, 4);
+    MS.WriteBuffer(RiffSize, 4);
+    MS.WriteBuffer(PAnsiChar('WAVE')^, 4);
+    if AExtraJunkChunk then
+    begin
+      MS.WriteBuffer(PAnsiChar('JUNK')^, 4);
+      ChunkSz := 4;
+      MS.WriteBuffer(ChunkSz, 4);
+      MS.WriteBuffer(ChunkSz, 4);
+    end;
+    MS.WriteBuffer(PAnsiChar('fmt ')^, 4);
+    ChunkSz := 16;
+    MS.WriteBuffer(ChunkSz, 4);
+    MS.WriteBuffer(AudioFmt, 2);
+    MS.WriteBuffer(ChW, 2);
+    MS.WriteBuffer(SrC, 4);
+    MS.WriteBuffer(ByteRate, 4);
+    MS.WriteBuffer(BlockAlign, 2);
+    MS.WriteBuffer(BitsW, 2);
+    MS.WriteBuffer(PAnsiChar('data')^, 4);
+    ChunkSz := Cardinal(ADataLen);
+    MS.WriteBuffer(ChunkSz, 4);
+    SetLength(Zeros, ADataLen);
+    if ADataLen > 0 then
+      MS.WriteBuffer(Zeros[0], ADataLen);
+    SetLength(Result, MS.Size);
+    MS.Position := 0;
+    MS.ReadBuffer(Result[0], MS.Size);
+  finally
+    MS.Free;
+  end;
+end;
+
+procedure TestBaiduTTSAndWavHeader;
+var
+  Wav16, Wav24, WavJunk, BadBytes: TBytes;
+  SR, CH, BPS: Integer;
+  DataLen: Int64;
+  Dur: Double;
+  Transport: TFakeHeadlessTransport;
+  Backend: ITTSByteBackend;
+  BaiduObj: TBaiduTTSBackend;
+  StepObj: ITTSByteBackend;
+  EdgeObj: ITTSByteBackend;
+  Opts: TTTSOptions;
+  Res1, Res2, ResErr: TTTSSynthesisResult;
+  AsrTransport: TFakeHeadlessTransport;
+  Asr: ISpeechRecognizer;
+  AsrRes: TSpeechRecognitionResult;
+  LiveCfg: TSpeechBaiduConfig;
+  LiveBackend: ITTSByteBackend;
+  LiveRes: TTTSSynthesisResult;
+  Voices: TArray<TTTSVoice>;
+  Has4118, Has4119, Has4176: Boolean;
+  V: TTTSVoice;
+begin
+  Writeln(''); Writeln('=== Baidu TTS, Shared Token & WAV Parser ===');
+
+  Wav16 := MakeWavBytes(16000, 1, 16, 32000, False);
+  Check(TSpeechAudioUtils.TryParseWavHeader(Wav16, SR, CH, BPS, DataLen, Dur) and
+        (SR = 16000) and (CH = 1) and (BPS = 16) and (DataLen = 32000) and
+        (Abs(Dur - 1.0) < 0.0001), 'WAV parser 16kHz mono 1.0s');
+
+  Wav24 := MakeWavBytes(24000, 1, 16, 96000, False);
+  Check(TSpeechAudioUtils.TryParseWavHeader(Wav24, SR, CH, BPS, DataLen, Dur) and
+        (SR = 24000) and (Abs(Dur - 2.0) < 0.0001), 'WAV parser 24kHz mono 2.0s');
+
+  WavJunk := MakeWavBytes(24000, 1, 16, 48000, True);
+  Check(TSpeechAudioUtils.TryParseWavHeader(WavJunk, SR, CH, BPS, DataLen, Dur) and
+        (SR = 24000) and (Abs(Dur - 1.0) < 0.0001), 'WAV parser skips JUNK chunk');
+
+  BadBytes := TEncoding.UTF8.GetBytes('{"err_no":501}');
+  Check(not TSpeechAudioUtils.TryParseWavHeader(BadBytes, SR, CH, BPS, DataLen, Dur),
+        'WAV parser rejects non-RIFF JSON');
+
+  // Polymorphism across Baidu, StepFun, Edge
+  Transport := TFakeHeadlessTransport.Create;
+  BaiduObj := TBaiduTTSBackend.Create(TSpeechBaiduConfig.Create('ak_demo', 'sk_demo', 'unit'), Transport);
+  Backend := BaiduObj;
+  StepObj := TStepFunTTSBackend.Create('fake_step');
+  EdgeObj := TEdgeTTSBackend.Create;
+  Check((Backend <> nil) and (StepObj <> nil) and (EdgeObj <> nil),
+        'ITTSByteBackend implemented by Baidu, StepFun, and Edge');
+
+  // Voice catalog must expose 4176 and omit duplicate fallback 4118/4119
+  Has4118 := False; Has4119 := False; Has4176 := False;
+  Voices := Backend.SupportedVoices('zh-CN');
+  for V in Voices do
+  begin
+    if V.Id = '4118' then Has4118 := True;
+    if V.Id = '4119' then Has4119 := True;
+    if V.Id = '4176' then Has4176 := True;
+  end;
+  Check(Has4176 and (not Has4118) and (not Has4119),
+        'Baidu voice catalog includes 4176 and omits 4118/4119');
+
+  // Token cache + default voice 4176 + aue=6 + 24kHz header metadata
+  Transport.Enqueue(TSpeechHttpResponse.Create(200, '{"access_token":"tok_abc","expires_in":7200}'));
+  Transport.Enqueue(TSpeechHttpResponse.CreateBinary(200, Wav24, 'audio/wav'));
+  Transport.Enqueue(TSpeechHttpResponse.CreateBinary(200, Wav16, 'audio/wav'));
+  Opts := Default(TTTSOptions);
+  Res1 := Backend.SynthesizeWithMeta('第一句测试', Opts);
+  Opts.VoiceId := 'putongnansheng';
+  Res2 := Backend.SynthesizeWithMeta('第二句别名测试', Opts);
+
+  Check(Res1.Success and (Res1.SampleRate = 24000) and (Abs(Res1.DurationSec - 2.0) < 0.0001) and
+        (Res1.VoiceId = '4176') and (Res1.Format = 'wav'),
+        'Baidu TTS defaults to 4176 wav and reads real 24kHz duration');
+  Check(Res2.Success and (Res2.VoiceId = '4176') and (Res2.SampleRate = 16000),
+        'Baidu TTS maps putongnansheng to 4176 and reads 16kHz duration');
+  Check((Transport.RequestCount = 3) and
+        (Transport.Methods[0] = 'GET') and
+        (Transport.Bodies[0] = '') and
+        (Transport.Methods[1] = 'POST') and
+        ContainsText(Transport.Bodies[1], 'per=4176') and
+        ContainsText(Transport.Bodies[1], 'aue=6') and
+        ContainsText(Transport.Bodies[1], 'vol=5'),
+        'Baidu TTS caches OAuth token across calls and sends per=4176 aue=6 vol=5');
+
+  // Retry once on 502 then succeed
+  Transport.Enqueue(TSpeechHttpResponse.Create(200, '{"err_no":502,"err_msg":"temporary"}'));
+  Transport.Enqueue(TSpeechHttpResponse.CreateBinary(200, Wav24, 'audio/wav'));
+  Res1 := Backend.SynthesizeWithMeta('重试测试', Default(TTTSOptions));
+  Check(Res1.Success, 'Baidu TTS retries once on err_no=502');
+
+  // Structured failure on 513
+  Transport.Enqueue(TSpeechHttpResponse.Create(200, '{"err_no":513,"err_msg":"bad text"}'));
+  ResErr := Backend.SynthesizeWithMeta('错误测试', Default(TTTSOptions));
+  Check((not ResErr.Success) and (ResErr.ErrorCode = 'BAIDU_513'),
+        'Baidu TTS returns structured BAIDU_513 error');
+
+  // Shared token client regression for Baidu ASR (GET token + POST recognize)
+  AsrTransport := TFakeHeadlessTransport.Create;
+  AsrTransport.Enqueue(TSpeechHttpResponse.Create(200, '{"access_token":"tok_asr","expires_in":7200}'));
+  AsrTransport.Enqueue(TSpeechHttpResponse.Create(200, '{"err_no":0,"result":["asr ok"]}'));
+  Asr := TDeepBaseBaiduSpeechRecognizer.Create(TSpeechBaiduConfig.Create('ak_asr', 'sk_asr', 'unit'), AsrTransport);
+  AsrRes := Asr.Recognize(TSpeechAudioData.FromPCM16(Copy(Wav16, 44, 4000), 16000), TSpeechRecognitionOptions.Default);
+  Check(AsrRes.Success and (AsrRes.Text = 'asr ok') and (AsrTransport.Methods[0] = 'GET') and (AsrTransport.Methods[1] = 'POST'),
+        'Baidu ASR keeps GET token + POST recognize via shared client');
+
+  // Optional env-gated live check (uses volatile env vars only, never prints secrets)
+  LiveCfg := TSpeechBaiduConfig.FromEnvironment('DeepBaseHeadlessProbe');
+  if LiveCfg.HasCredentials then
+  begin
+    LiveBackend := TBaiduTTSBackend.Create(LiveCfg);
+    Opts := Default(TTTSOptions);
+    Opts.VoiceId := '4176';
+    Opts.OutputFormat := 'wav';
+    LiveRes := LiveBackend.SynthesizeWithMeta('深擎语音底座实测正常。', Opts);
+    Check(LiveRes.Success and (LiveRes.Format = 'wav') and (LiveRes.SampleRate = 24000) and
+          (LiveRes.DurationSec > 0.5) and (Length(LiveRes.AudioBytes) > 10000),
+          Format('Live Baidu 4176 WAV ok (sr=%d dur=%.2fs bytes=%d)',
+            [LiveRes.SampleRate, LiveRes.DurationSec, Length(LiveRes.AudioBytes)]));
+  end
+  else
+    Writeln('[SKIP-INFO] Live Baidu probe skipped (DEEPBASE_BAIDU_API_KEY not set)');
+end;
+
+// ============================================================================
 // Policy Tests
 // ============================================================================
 procedure TestPolicy;
@@ -430,15 +691,25 @@ begin
 
   Writeln('DeepBase.Speech Headless Tests — ', DateTimeToStr(Now));
 
-  TestConfig;
-  TestRegistry;
-  TestRuntime;
-  TestMFCC;
-  TestDTW;
-  TestWakeWord;
-  TestIntent;
-  TestVoiceprint;
-  TestPolicy;
+  if (ParamStr(1) = '--baidu-only') or (ParamStr(2) = '--baidu-only') then
+  begin
+    TestRegistry;
+    TestBaiduTTSAndWavHeader;
+    TestPolicy;
+  end
+  else
+  begin
+    TestConfig;
+    TestRegistry;
+    TestRuntime;
+    TestMFCC;
+    TestDTW;
+    TestWakeWord;
+    TestIntent;
+    TestVoiceprint;
+    TestBaiduTTSAndWavHeader;
+    TestPolicy;
+  end;
 
   Writeln('');
   Writeln(Format('=== Results: %d total, %d pass, %d fail ===', [GTotal, GPass, GFail]));
@@ -447,7 +718,7 @@ begin
   else
     ExitCode := 0;
 
-  if ParamStr(1) <> '--batch' then
+  if (ParamStr(1) <> '--batch') and (ParamStr(2) <> '--batch') then
   begin
     Write('Press Enter...');
     Readln;

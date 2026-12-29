@@ -16,7 +16,7 @@ uses
   DeepBase.Speech.Types, DeepBase.Speech.Registry;
 
 type
-  TStepFunTTSBackend = class(TInterfacedObject, ITTSBackend)
+  TStepFunTTSBackend = class(TInterfacedObject, ITTSBackend, ITTSByteBackend)
   private
     FApiKey: string;
     FLastError: string;
@@ -45,6 +45,9 @@ type
     procedure Stop;
     function SynthesizeToBytes(const AText: string;
       const AOptions: TTTSOptions): TBytes;
+    function SynthesizeWithMeta(const AText: string;
+      const AOptions: TTTSOptions): TTTSSynthesisResult;
+    function GetLastError: string;
 
     // Voice cloning
     function UploadFile(const AFilePath: string): string;
@@ -54,7 +57,7 @@ type
     function PreviewVoice(const AVoiceID, AText: string): TBytes;
     function ListClonedVoices: TArray<TTTSVoice>;
     property ApiKey: string read FApiKey write FApiKey;
-    property LastError: string read FLastError;
+    property LastError: string read GetLastError;
   end;
 
 implementation
@@ -363,6 +366,34 @@ begin
   RespStream.Read(Result[0], RespStream.Size);
 end;
 
+function TStepFunTTSBackend.GetLastError: string;
+begin
+  Result := FLastError;
+end;
+
+function TStepFunTTSBackend.SynthesizeWithMeta(const AText: string;
+  const AOptions: TTTSOptions): TTTSSynthesisResult;
+var
+  Audio: TBytes;
+  SampleRate, Channels, BitsPerSample: Integer;
+  DataBytes: Int64;
+  DurationSec: Double;
+  VoiceName: string;
+begin
+  VoiceName := AOptions.VoiceId;
+  if VoiceName = '' then
+    VoiceName := 'cixingnansheng';
+  Audio := SynthesizeToBytes(AText, AOptions);
+  if Length(Audio) = 0 then
+    Exit(TTTSSynthesisResult.Failed('STEPFUN_TTS_FAILED', FLastError));
+  if TSpeechAudioUtils.TryParseWavHeader(Audio, SampleRate, Channels, BitsPerSample,
+    DataBytes, DurationSec) then
+    Result := TTTSSynthesisResult.Succeeded(Audio, 'wav', SampleRate, Channels,
+      BitsPerSample, DurationSec, VoiceName)
+  else
+    Result := TTTSSynthesisResult.Succeeded(Audio, 'wav', 24000, 1, 16, 0.0, VoiceName);
+end;
+
 procedure TStepFunTTSBackend.SpeakAsync(const AText: string;
   const AOptions: TTTSOptions; AOnDone: TProc);
 begin
@@ -373,10 +404,10 @@ begin
       Speak(AText, AOptions);
       if Assigned(AOnDone) then
         TThread.ForceQueue(nil,
-          procedure
+          TThreadProcedure(procedure
           begin
             AOnDone();
-          end);
+          end));
     end).Start;
 end;
 
