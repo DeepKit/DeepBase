@@ -86,6 +86,7 @@ contains
   DeepBase.i18n.Plural in 'Core\DeepBase.i18n.Plural.pas',
   DeepBase.i18n.Gender in 'Core\DeepBase.i18n.Gender.pas',
   DeepBase.Random in 'Core\DeepBase.Random.pas',
+  DeepBase.Authorization.Storage in 'Core\DeepBase.Authorization.Storage.pas',
   DeepBase.Authorization in 'Core\DeepBase.Authorization.pas',
   DeepBase.Permissions.Contract in 'Core\DeepBase.Permissions.Contract.pas',
   DeepBase.TestCenter in 'Core\DeepBase.TestCenter.pas',

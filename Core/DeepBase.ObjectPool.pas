@@ -143,9 +143,10 @@ type
     procedure Initialize;
     procedure CleanupIdleObjects;
     procedure EnsureMinSize;
-    function FindAvailableObject: TPooledObject<T>;
+    function FindAvailableObject(out ADestroyed: TArray<TPooledObject<T>>): TPooledObject<T>;
     function CreatePooledObject: TPooledObject<T>;
-    procedure DestroyPooledObject(APooled: TPooledObject<T>);
+    procedure UnaccountPooledLocked(APooled: TPooledObject<T>);
+    procedure FinalizeDestroyedObjects(const ADestroyed: TArray<TPooledObject<T>>);
     function GetCurrentSize: Integer;
     function GetIdleCount: Integer;
     function GetInUseCount: Integer;
@@ -590,60 +591,62 @@ begin
   // OnObjectCreated fired by callers after FLock.Leave (C-CON-05).
 end;
 
-procedure TObjectPool<T>.DestroyPooledObject(APooled: TPooledObject<T>);
+procedure TObjectPool<T>.UnaccountPooledLocked(APooled: TPooledObject<T>);
 begin
-  // OnObjectDestroyed: object must still be alive for the callback. Callers that
-  // hold FLock accept a brief in-lock callback here; Acquire/Release paths no
-  // longer fire user callbacks under FLock (C-CON-05 primary fix).
-  if Assigned(FOnObjectDestroyed) then
-    FOnObjectDestroyed(Self, APooled.Obj);
-
-  FFactory.DestroyObject(APooled.Obj);
-
   Inc(FStats.TotalDestroyed);
   Dec(FStats.CurrentPoolSize);
-  if not APooled.InUse then
-    Dec(FStats.CurrentIdle)
-  else
-    Dec(FStats.CurrentInUse);
+  if not APooled.InUse then Dec(FStats.CurrentIdle) else Dec(FStats.CurrentInUse);
 end;
 
-function TObjectPool<T>.FindAvailableObject: TPooledObject<T>;
+procedure TObjectPool<T>.FinalizeDestroyedObjects(const ADestroyed: TArray<TPooledObject<T>>);
 var
-  I: Integer;
+  LPooled: TPooledObject<T>;
+begin
+  for LPooled in ADestroyed do
+  begin
+    if LPooled = nil then Continue;
+    try
+      if Assigned(FOnObjectDestroyed) then FOnObjectDestroyed(Self, LPooled.Obj);
+    finally
+      try
+        FFactory.DestroyObject(LPooled.Obj);
+      finally
+        LPooled.Free;
+      end;
+    end;
+  end;
+end;
+
+function TObjectPool<T>.FindAvailableObject(out ADestroyed: TArray<TPooledObject<T>>): TPooledObject<T>;
+var
+  I, LDeadCount: Integer;
   LPooled: TPooledObject<T>;
   LValid: Boolean;
 begin
   Result := nil;
-
-  // Iterate with a while loop instead of a for loop: when an invalid object is
-  // found we FPool.Delete(I), which shifts subsequent items left into index I.
-  // A for loop would then Inc(I) and skip the just-shifted item. With while we
-  // only advance I when we did NOT delete (CORE-R3-008 fix).
+  ADestroyed := nil;
+  LDeadCount := 0;
   I := 0;
   while I < FPool.Count do
   begin
     LPooled := FPool[I];
     if not LPooled.InUse then
     begin
-      // Validate if configured
       if FConfig.ValidationOnAcquire then
       begin
         LValid := FFactory.ValidateObject(LPooled.Obj);
-
-        if Assigned(FOnValidation) then
-          FOnValidation(Self, LPooled.Obj, LValid);
-
+        if Assigned(FOnValidation) then FOnValidation(Self, LPooled.Obj, LValid);
         if not LValid then
         begin
           Inc(FStats.TotalValidationFails);
-          // Remove invalid object. Do NOT Inc(I): the next item shifted into I.
-          DestroyPooledObject(LPooled);
-          FPool.Delete(I);
+          UnaccountPooledLocked(LPooled);
+          FPool.Extract(LPooled);
+          SetLength(ADestroyed, LDeadCount + 1);
+          ADestroyed[LDeadCount] := LPooled;
+          Inc(LDeadCount);
           Continue;
         end;
       end;
-
       Result := LPooled;
       Break;
     end;
@@ -676,24 +679,21 @@ var
   LRemainingMs: Int64;
   LFireAcquired: Boolean;
   LFireCreated: Boolean;
+  LDestroyed: TArray<TPooledObject<T>>;
 begin
   Result := False;
   AObject := nil;
-  if TInterlocked.CompareExchange(FShutdown, 0, 0) <> 0 then
-    Exit;
-
+  if TInterlocked.CompareExchange(FShutdown, 0, 0) <> 0 then Exit;
   LWatch := TStopwatch.StartNew;
-
   while TInterlocked.CompareExchange(FShutdown, 0, 0) = 0 do
   begin
     LFireAcquired := False;
     LFireCreated := False;
+    LDestroyed := nil;
     FLock.Enter;
     try
-      if TInterlocked.CompareExchange(FShutdown, 0, 0) <> 0 then
-        Exit(False);
-
-      LPooled := FindAvailableObject;
+      if TInterlocked.CompareExchange(FShutdown, 0, 0) <> 0 then Exit(False);
+      LPooled := FindAvailableObject(LDestroyed);
 
       if Assigned(LPooled) then
       begin
@@ -746,6 +746,8 @@ begin
       FLock.Leave;
     end;
 
+    if Length(LDestroyed) > 0 then FinalizeDestroyedObjects(LDestroyed);
+
     if Result then
     begin
       // C-CON-05: never invoke user callbacks while holding FLock.
@@ -779,16 +781,10 @@ end;
 procedure TObjectPool<T>.Release(AObject: T);
 var
   I: Integer;
-  LPooled: TPooledObject<T>;
-  LFound: Boolean;
-  LValid: Boolean;
-  LFireReleased: Boolean;
-  LNeedEnsureMin: Boolean;
+  LPooled, LDestroyed: TPooledObject<T>;
+  LFound, LValid, LFireReleased, LNeedEnsureMin: Boolean;
 begin
-  LFound := False;
-  LFireReleased := False;
-  LNeedEnsureMin := False;
-
+  LFound := False; LFireReleased := False; LNeedEnsureMin := False; LDestroyed := nil;
   FLock.Enter;
   try
     for I := 0 to FPool.Count - 1 do
@@ -797,32 +793,24 @@ begin
       if LPooled.Obj = AObject then
       begin
         LFound := True;
-
         if FConfig.ValidationOnRelease then
         begin
           LValid := FFactory.ValidateObject(AObject);
-
-          if Assigned(FOnValidation) then
-            FOnValidation(Self, AObject, LValid);
-
+          if Assigned(FOnValidation) then FOnValidation(Self, AObject, LValid);
           if not LValid then
           begin
             Inc(FStats.TotalValidationFails);
-            DestroyPooledObject(LPooled);
-            FPool.Delete(I);
+            UnaccountPooledLocked(LPooled);
+            LDestroyed := FPool.Extract(LPooled);
             LNeedEnsureMin := True;
             Break;
           end;
         end;
-
         LPooled.MarkReturned;
-
         Inc(FStats.TotalReleases);
         Inc(FStats.CurrentIdle);
         Dec(FStats.CurrentInUse);
-
         LFireReleased := Assigned(FOnObjectReleased);
-
         FAvailable.SetEvent;
         Break;
       end;
@@ -830,25 +818,19 @@ begin
   finally
     FLock.Leave;
   end;
-
-  if LNeedEnsureMin then
-    EnsureMinSize;
-
-  if LFireReleased and Assigned(FOnObjectReleased) then
-    FOnObjectReleased(Self, AObject);
-
-  if not LFound then
-    raise EObjectPoolException.Create('Object not found in pool');
+  if LDestroyed <> nil then FinalizeDestroyedObjects([LDestroyed]);
+  if LNeedEnsureMin then EnsureMinSize;
+  if LFireReleased and Assigned(FOnObjectReleased) then FOnObjectReleased(Self, AObject);
+  if not LFound then raise EObjectPoolException.Create('Object not found in pool');
 end;
 
 procedure TObjectPool<T>.Discard(AObject: T);
 var
   I: Integer;
-  LPooled: TPooledObject<T>;
+  LPooled, LDestroyed: TPooledObject<T>;
 begin
-  if AObject = nil then
-    Exit;
-
+  if AObject = nil then Exit;
+  LDestroyed := nil;
   FLock.Enter;
   try
     for I := 0 to FPool.Count - 1 do
@@ -856,104 +838,105 @@ begin
       LPooled := FPool[I];
       if LPooled.Obj = AObject then
       begin
-        DestroyPooledObject(LPooled);
-        FPool.Delete(I);
-        EnsureMinSize;
-        Exit;
+        UnaccountPooledLocked(LPooled);
+        LDestroyed := FPool.Extract(LPooled);
+        Break;
       end;
     end;
   finally
     FLock.Leave;
   end;
-
+  if LDestroyed <> nil then
+  begin
+    FinalizeDestroyedObjects([LDestroyed]);
+    EnsureMinSize;
+    Exit;
+  end;
   raise EObjectPoolException.Create('Object not found in pool');
 end;
 
 procedure TObjectPool<T>.CleanupIdleObjects;
 var
-  I: Integer;
+  I, LDeadCount: Integer;
   LPooled: TPooledObject<T>;
   LNow: TDateTime;
-  LIdleSeconds: Int64;
-  LToRemove: TList<Integer>;
+  LDestroyed: TArray<TPooledObject<T>>;
 begin
-  if FConfig.IdleTimeoutSec <= 0 then
-    Exit;
-    
+  if FConfig.IdleTimeoutSec <= 0 then Exit;
   LNow := Now;
-  LToRemove := TList<Integer>.Create;
+  LDestroyed := nil;
+  LDeadCount := 0;
+  FLock.Enter;
   try
-    FLock.Enter;
-    try
-      // Find idle objects to remove (keep minimum)
-      for I := FPool.Count - 1 downto 0 do
+    for I := FPool.Count - 1 downto 0 do
+    begin
+      if FPool.Count <= FConfig.MinSize then Break;
+      LPooled := FPool[I];
+      if (not LPooled.InUse) and (SecondsBetween(LNow, LPooled.LastUsedAt) >= FConfig.IdleTimeoutSec) then
       begin
-        if FPool.Count - LToRemove.Count <= FConfig.MinSize then
-          Break;
-          
-        LPooled := FPool[I];
-        if not LPooled.InUse then
-        begin
-          LIdleSeconds := SecondsBetween(LNow, LPooled.LastUsedAt);
-          if LIdleSeconds >= FConfig.IdleTimeoutSec then
-            LToRemove.Add(I);
-        end;
+        UnaccountPooledLocked(LPooled);
+        FPool.Extract(LPooled);
+        SetLength(LDestroyed, LDeadCount + 1);
+        LDestroyed[LDeadCount] := LPooled;
+        Inc(LDeadCount);
       end;
-      
-      // Remove idle objects
-      for I := 0 to LToRemove.Count - 1 do
-      begin
-        LPooled := FPool[LToRemove[I]];
-        DestroyPooledObject(LPooled);
-        FPool.Delete(LToRemove[I]);
-      end;
-    finally
-      FLock.Leave;
     end;
   finally
-    LToRemove.Free;
+    FLock.Leave;
   end;
+  if LDeadCount > 0 then FinalizeDestroyedObjects(LDestroyed);
 end;
 
 procedure TObjectPool<T>.Clear;
 var
   I: Integer;
+  LDestroyed: TArray<TPooledObject<T>>;
 begin
   FLock.Enter;
   try
+    SetLength(LDestroyed, FPool.Count);
     for I := FPool.Count - 1 downto 0 do
-      DestroyPooledObject(FPool[I]);
-    FPool.Clear;
+    begin
+      LDestroyed[I] := FPool[I];
+      FPool.ExtractAt(I);
+    end;
+    Inc(FStats.TotalDestroyed, Length(LDestroyed));
     FStats.CurrentPoolSize := 0;
     FStats.CurrentIdle := 0;
     FStats.CurrentInUse := 0;
   finally
     FLock.Leave;
   end;
+  if Length(LDestroyed) > 0 then FinalizeDestroyedObjects(LDestroyed);
 end;
 
 procedure TObjectPool<T>.Shrink;
 var
-  I: Integer;
+  I, LDeadCount: Integer;
   LPooled: TPooledObject<T>;
+  LDestroyed: TArray<TPooledObject<T>>;
 begin
+  LDestroyed := nil;
+  LDeadCount := 0;
   FLock.Enter;
   try
     for I := FPool.Count - 1 downto 0 do
     begin
-      if FPool.Count <= FConfig.MinSize then
-        Break;
-        
+      if FPool.Count <= FConfig.MinSize then Break;
       LPooled := FPool[I];
       if not LPooled.InUse then
       begin
-        DestroyPooledObject(LPooled);
-        FPool.Delete(I);
+        UnaccountPooledLocked(LPooled);
+        FPool.Extract(LPooled);
+        SetLength(LDestroyed, LDeadCount + 1);
+        LDestroyed[LDeadCount] := LPooled;
+        Inc(LDeadCount);
       end;
     end;
   finally
     FLock.Leave;
   end;
+  if LDeadCount > 0 then FinalizeDestroyedObjects(LDestroyed);
 end;
 
 procedure TObjectPool<T>.Warm(ACount: Integer);

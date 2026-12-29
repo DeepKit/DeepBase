@@ -41,7 +41,8 @@ uses
   System.Generics.Collections,
   System.SyncObjs,
   System.DateUtils,
-  DeepBase.StorageFactory;
+  DeepBase.StorageFactory,
+  DeepBase.Authorization.Storage;
 
 type
   // Forward declarations
@@ -915,15 +916,6 @@ end;
 
 procedure TAuthorizationManager.LogAudit(const Username: string; Action: TAuditAction;
   const Resource, Details: string; Success: Boolean);
-const
-  ACTION_NAMES: array[TAuditAction] of string = (
-    'LOGIN', 'LOGOUT', 'LOGIN_FAILED',
-    'PERMISSION_GRANTED', 'PERMISSION_DENIED', 'PERMISSION_REVOKED',
-    'ROLE_ASSIGNED', 'ROLE_REVOKED',
-    'USER_CREATED', 'USER_UPDATED', 'USER_DELETED',
-    'ROLE_CREATED', 'ROLE_UPDATED', 'ROLE_DELETED',
-    'RESOURCE_ACCESSED', 'RESOURCE_MODIFIED'
-  );
 var
   Entry: TAuditLogEntry;
   LUser: TUser;
@@ -932,8 +924,6 @@ begin
   if not FAuditEnabled then
     Exit;
 
-  // BUG EXP-P1-007 FIX: if no username provided, resolve from current thread
-  // user context so role/permission operations record the actor rather than ''.
   if Username = '' then
   begin
     LUser := GetCurrentUserForThread;
@@ -946,52 +936,33 @@ begin
     LUsername := Username;
 
   Entry := TAuditLogEntry.Create(LUsername, Action, Resource, Details, Success);
-
-  // Call callback if set
   if Assigned(FOnAuditLog) then
     FOnAuditLog(Entry);
-
   if Assigned(FStorage) then
-    FStorage.InsertAudit(LUsername, ACTION_NAMES[Action], Resource, Details, Success);
+    FStorage.InsertAudit(LUsername, AuthActionOrdinalToName(Ord(Action)),
+      Resource, Details, Success);
 end;
 
 function TAuthorizationManager.GetEffectivePermissions(User: TUser): TArray<string>;
 var
-  RoleName: string;
-  RolePerms: TArray<string>;
-  Perm: string;
-  Visited: TList<string>;
-  Seen: TDictionary<string, Boolean>;
+  LSnaps: TArray<TAuthRoleSnapshot>;
+  LRole: TRole;
+  I: Integer;
 begin
   SetLength(Result, 0);
   if (User = nil) or (not User.IsActive) then
     Exit;
-
-  // BIZ-R3-017 FIX: use a hash-based set for O(1) dedup instead of the former
-  // SetLength+1 + linear scan (O(n^2) on the merged permission list). The set
-  // is built once and converted to a plain array in a single pass at the end.
-  Seen := TDictionary<string, Boolean>.Create;
-  try
-    Visited := TList<string>.Create;
-    try
-      for RoleName in User.Roles do
-      begin
-        RolePerms := GetRolePermissionsRecursive(RoleName, Visited, Seen);
-        // Permissions were already added to Seen inside the recursive call;
-        // RolePerms is returned for backward compatibility of the helper
-        // signature. Ensure coverage (defensive, already a subset of Seen).
-        for Perm in RolePerms do
-          if not Seen.ContainsKey(Perm) then
-            Seen.Add(Perm, True);
-      end;
-    finally
-      Visited.Free;
-    end;
-
-    Result := TArray<string>(Seen.Keys.ToArray);
-  finally
-    Seen.Free;
+  SetLength(LSnaps, FRoles.Count);
+  I := 0;
+  for LRole in FRoles.Values do
+  begin
+    LSnaps[I].Name := LRole.Name;
+    LSnaps[I].ParentRole := LRole.ParentRole;
+    LSnaps[I].IsActive := LRole.IsActive;
+    LSnaps[I].Permissions := LRole.Permissions.ToArray;
+    Inc(I);
   end;
+  Result := ResolveEffectivePermissionSet(User.Roles.ToArray, LSnaps);
 end;
 
 function TAuthorizationManager.GetRolePermissionsRecursive(const RoleName: string;
@@ -1002,41 +973,26 @@ var
   ParentPerms: TArray<string>;
 begin
   SetLength(Result, 0);
-
-  if Visited.Contains(RoleName) then
-    Exit; // Prevent circular references
-
+  if Visited.Contains(RoleName) then Exit;
   Visited.Add(RoleName);
-
-  if (not FRoles.TryGetValue(RoleName, Role)) or (not Role.IsActive) then
-    Exit;
-
-  // BIZ-R3-017 FIX: add permissions to the shared Seen set (O(1) dedup) and
-  // also to Result for backward compatibility. The set eliminates the former
-  // SetLength+1 + linear scan O(n^2) on the merged list.
+  if (not FRoles.TryGetValue(RoleName, Role)) or (not Role.IsActive) then Exit;
   for Perm in Role.Permissions do
-  begin
     if not Seen.ContainsKey(Perm) then
     begin
       Seen.Add(Perm, True);
       SetLength(Result, Length(Result) + 1);
       Result[High(Result)] := Perm;
     end;
-  end;
-
-  // Add inherited permissions from parent
   if Role.ParentRole <> '' then
   begin
     ParentPerms := GetRolePermissionsRecursive(Role.ParentRole, Visited, Seen);
     for Perm in ParentPerms do
-    begin
       if not Seen.ContainsKey(Perm) then
       begin
         Seen.Add(Perm, True);
         SetLength(Result, Length(Result) + 1);
         Result[High(Result)] := Perm;
       end;
-    end;
   end;
 end;
 
@@ -1509,44 +1465,16 @@ var
   User: TUser;
   Permissions: TArray<string>;
   Perm: string;
-
-  function MatchesGrantedPermission(const Granted, Requested: string): Boolean;
-  var
-    Prefix: string;
-  begin
-    if SameText(Granted, Requested) or (Granted = '*') then
-      Exit(True);
-
-    if (Length(Granted) > 2) and (Copy(Granted, Length(Granted) - 1, 2) = '.*') then
-    begin
-      Prefix := Copy(Granted, 1, Length(Granted) - 2);
-      Exit(SameText(Copy(Requested, 1, Length(Prefix) + 1), Prefix + '.'));
-    end;
-
-    Result := False;
-  end;
 begin
   FLock.Enter;
   try
-    if not FUsers.TryGetValue(Username, User) then
-    begin
-      Result := False;
-      Exit;
-    end;
-
-    if not User.IsActive then
-    begin
-      Result := False;
-      Exit;
-    end;
-
-    // BIZ2-007 FIX: GetEffectivePermissions now returns TArray<string>,
-    // eliminating the per-call TList<string> allocation on this hot path.
+    if (not FUsers.TryGetValue(Username, User)) or (not User.IsActive) then
+      Exit(False);
     Permissions := GetEffectivePermissions(User);
-    Result := False;
     for Perm in Permissions do
       if MatchesGrantedPermission(Perm, PermissionName) then
         Exit(True);
+    Result := False;
   finally
     FLock.Leave;
   end;
@@ -1717,7 +1645,7 @@ begin
     end;
     if LUser = nil then
       Exit(False);
-    if (LStoredToken <> '') and SameText(LStoredToken, AToken) then
+    if ConstantTimeTokenEquals(LStoredToken, AToken) then
       LVerified := True;
   end;
 
@@ -1831,29 +1759,6 @@ end;
 
 function TAuthorizationManager.GetAuditLog(const Username: string;
   StartDate, EndDate: TDateTime; MaxEntries: Integer): TArray<TAuditLogEntry>;
-
-  // BUG-048 FIX: Map action string to TAuditAction enum
-  function MapActionString(const ActionStr: string): TAuditAction;
-  begin
-    if ActionStr = 'LOGIN' then Result := aaLogin
-    else if ActionStr = 'LOGOUT' then Result := aaLogout
-    else if ActionStr = 'LOGIN_FAILED' then Result := aaLoginFailed
-    else if ActionStr = 'PERMISSION_GRANTED' then Result := aaPermissionGranted
-    else if ActionStr = 'PERMISSION_DENIED' then Result := aaPermissionDenied
-    else if ActionStr = 'PERMISSION_REVOKED' then Result := aaPermissionRevoked
-    else if ActionStr = 'ROLE_ASSIGNED' then Result := aaRoleAssigned
-    else if ActionStr = 'ROLE_REVOKED' then Result := aaRoleRevoked
-    else if ActionStr = 'USER_CREATED' then Result := aaUserCreated
-    else if ActionStr = 'USER_UPDATED' then Result := aaUserUpdated
-    else if ActionStr = 'USER_DELETED' then Result := aaUserDeleted
-    else if ActionStr = 'ROLE_CREATED' then Result := aaRoleCreated
-    else if ActionStr = 'ROLE_UPDATED' then Result := aaRoleUpdated
-    else if ActionStr = 'ROLE_DELETED' then Result := aaRoleDeleted
-    else if ActionStr = 'RESOURCE_ACCESSED' then Result := aaResourceAccessed
-    else if ActionStr = 'RESOURCE_MODIFIED' then Result := aaResourceModified
-    else Result := aaResourceAccessed;  // Default fallback
-  end;
-  
 var
   List: TList<TAuditLogEntry>;
   Entry: TAuditLogEntry;
@@ -1862,7 +1767,6 @@ begin
   List := TList<TAuditLogEntry>.Create;
   try
     if Assigned(FStorage) then
-    begin
       for AuditData in FStorage.ReadAudit(Username, StartDate, EndDate, MaxEntries) do
       begin
         Entry.Id := AuditData.Id;
@@ -1872,11 +1776,9 @@ begin
         Entry.Details := AuditData.Details;
         Entry.IPAddress := AuditData.IPAddress;
         Entry.Success := AuditData.Success;
-        Entry.Action := MapActionString(AuditData.Action);
+        Entry.Action := TAuditAction(AuthActionNameToOrdinal(AuditData.Action));
         List.Add(Entry);
       end;
-    end;
-    
     Result := List.ToArray;
   finally
     List.Free;

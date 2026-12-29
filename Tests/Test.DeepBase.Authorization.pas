@@ -102,6 +102,8 @@ type
     procedure Test_GetAuditLog;
     [Test]
     procedure Test_StorageInjection_BasicFlow;
+    [Test]
+    procedure Test_SetCurrentUserWithToken_CaseSensitiveAndConstantTime;
   end;
 
   { CR-014 / PG01: PostgreSQL 事务删除联机验证。
@@ -904,6 +906,20 @@ begin
   finally
     ManagerB.Free;
   end;
+end;
+
+procedure TAuthorizationTests.Test_SetCurrentUserWithToken_CaseSensitiveAndConstantTime;
+begin
+  FAuthManager.CreateUser('secuser', 'Sec User');
+  Assert.IsTrue(FAuthManager.SetUserMetadata('secuser', 'token', 'MySecret123'));
+  Assert.IsFalse(FAuthManager.SetCurrentUserWithToken('secuser', 'mysecret123'),
+    'Wrong-case token must be rejected');
+  Assert.IsFalse(FAuthManager.SetCurrentUserWithToken('secuser', ''),
+    'Empty token must be rejected');
+  Assert.IsFalse(FAuthManager.SetCurrentUserWithToken('secuser', 'MySecret12'),
+    'Prefix token must be rejected');
+  Assert.IsTrue(FAuthManager.SetCurrentUserWithToken('secuser', 'MySecret123'),
+    'Exact token must be accepted');
 end;
 
 { TTestAuthorizationPG }

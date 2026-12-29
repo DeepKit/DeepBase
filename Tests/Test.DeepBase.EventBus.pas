@@ -26,6 +26,7 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Threading,
+  System.Diagnostics,
   System.Rtti,
   DeepBase.EventBus;
 
@@ -182,6 +183,10 @@ type
     
     [Test]
     procedure Test_Subscription_GetEventType;
+    [Test]
+    procedure Test_MainThreadDestroy_DrainsQueuedWithoutStall;
+    [Test]
+    procedure Test_AsyncHandlerException_IncrementsTotalErrorsAndFiresOnError;
   end;
 
   [TestFixture]
@@ -1269,6 +1274,61 @@ begin
   // After EventBus.Destroy, InvalidateBus sets FActive := False.
   Assert.IsFalse(Sub.IsActive,
     'IsActive must return False after EventBus has been destroyed');
+end;
+
+procedure TTestDeepBaseEventBus.Test_MainThreadDestroy_DrainsQueuedWithoutStall;
+var
+  LBus: TEventBus;
+  LHandled: Integer;
+  LWatch: TStopwatch;
+  LWorker: ITask;
+begin
+  LBus := TEventBus.Create;
+  LHandled := 0;
+  LBus.Subscribe<TTestEvent>(
+    procedure(const Event: TTestEvent)
+    begin
+      TInterlocked.Increment(LHandled);
+    end, epNormal, edmMainThread);
+  LWorker := TTask.Run(
+    procedure
+    var
+      LEv: TTestEvent;
+    begin
+      LEv := Default(TTestEvent);
+      LEv.Id := 42;
+      LBus.Publish<TTestEvent>(LEv, edmMainThread);
+    end);
+  LWorker.Wait;
+  LWatch := TStopwatch.StartNew;
+  LBus.Free;
+  Assert.IsTrue(LWatch.ElapsedMilliseconds < 1000,
+    Format('Main-thread EventBus.Destroy stalled: %dms', [LWatch.ElapsedMilliseconds]));
+  Assert.AreEqual(1, LHandled);
+end;
+
+procedure TTestDeepBaseEventBus.Test_AsyncHandlerException_IncrementsTotalErrorsAndFiresOnError;
+var
+  LErrorCalls: Integer;
+  LEv: TTestEvent;
+begin
+  LErrorCalls := 0;
+  FEventBus.OnError :=
+    procedure(const EventType: string; const Event: TValue; const Error: Exception)
+    begin
+      TInterlocked.Increment(LErrorCalls);
+    end;
+  FEventBus.Subscribe<TTestEvent>(
+    procedure(const Event: TTestEvent)
+    begin
+      raise Exception.Create('async boom');
+    end, epNormal, edmAsync);
+  LEv := Default(TTestEvent);
+  LEv.Id := 9;
+  FEventBus.Publish<TTestEvent>(LEv);
+  Assert.IsTrue(FEventBus.WaitForAsyncHandlers(3000));
+  Assert.AreEqual(Int64(1), FEventBus.Stats.TotalErrors);
+  Assert.AreEqual(1, LErrorCalls);
 end;
 
 initialization

@@ -201,6 +201,8 @@ type
     
     [Test]
     procedure Test_ConcurrentAccess_ThreadSafe;
+    [Test]
+    procedure Test_OnObjectDestroyed_ReentrantGetStats_NoDeadlock;
   end;
   
   /// <summary>
@@ -1262,6 +1264,45 @@ begin
   finally
     Scoped := nil;
     Pool.Free;
+  end;
+end;
+
+procedure TTestAdvancedObjectPool.Test_OnObjectDestroyed_ReentrantGetStats_NoDeadlock;
+var
+  LFactory: IObjectFactory<TPoolTestItem>;
+  LPool: TObjectPool<TPoolTestItem>;
+  LConfig: TPoolConfig;
+  LItem: TPoolTestItem;
+  LDestroyedCount: Integer;
+  LStatsSeen: Integer;
+begin
+  LDestroyedCount := 0;
+  LStatsSeen := 0;
+  LFactory := TDefaultObjectFactory<TPoolTestItem>.Create;
+  LConfig := TPoolConfig.Default;
+  LConfig.MinSize := 0;
+  LConfig.MaxSize := 4;
+  LConfig.CleanupIntervalSec := 0;
+  LPool := TObjectPool<TPoolTestItem>.Create(LFactory, LConfig);
+  try
+    LPool.OnObjectDestroyed :=
+      procedure(Sender: TObject; AObject: TPoolTestItem)
+      var
+        LS: TPoolStats;
+      begin
+        LS := LPool.GetStats;
+        TInterlocked.Add(LStatsSeen, LS.TotalDestroyed + LPool.CurrentSize);
+        TInterlocked.Increment(LDestroyedCount);
+      end;
+    LItem := LPool.Acquire;
+    LPool.Discard(LItem);
+    LPool.Warm(2);
+    LPool.Shrink;
+    LPool.Clear;
+    Assert.AreEqual(3, LDestroyedCount);
+    Assert.IsTrue(LStatsSeen >= 3);
+  finally
+    LPool.Free;
   end;
 end;
 

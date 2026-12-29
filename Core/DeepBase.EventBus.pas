@@ -47,6 +47,7 @@ uses
   System.Rtti,
   System.TypInfo,
   System.Math,
+  System.Diagnostics,
   System.SyncObjs,
   System.Threading;
 
@@ -201,7 +202,10 @@ type
     procedure DetachWeakSubscriptionLinks;
     procedure TrackAsyncBegin;
     procedure TrackAsyncEnd;
-    procedure InvokeHandler(const Info: TSubscriptionInfo; const Event: TValue);
+    function SafeInvokeHandler(const EventType: string;
+      const LHandler: TUntypedEventHandler; const LEvent: TValue): Boolean;
+    procedure InvokeHandler(const EventType: string;
+      const Info: TSubscriptionInfo; const Event: TValue);
     procedure AddToHistory(const EventType: string; const Event: TValue);
   public
     constructor Create;
@@ -522,35 +526,16 @@ var
   List: TList<TSubscriptionInfo>;
 begin
   WaitForAsyncHandlers(30000);
-
-  // C-CON-06: flush any TThread.Queue callbacks still pending on the main thread
-  // after async count drained (Queue work may race TrackAsyncEnd ordering).
-  if TThread.CurrentThread.ThreadID = MainThreadID then
-  begin
-    // Already on main thread — process queued procs via empty Synchronize noop is N/A;
-    // Queue items ahead of us run when we return to the message loop. Force a yield:
-    CheckSynchronize;
-  end
-  else
-    TThread.Synchronize(nil,
-      procedure
-      begin
-        // Barrier: runs on main thread after previously queued procs for this bus.
-      end);
-
+  if TThread.CurrentThread.ThreadID = MainThreadID then CheckSynchronize
+  else TThread.Synchronize(nil, procedure begin end);
   WaitForAsyncHandlers(5000);
-
   FLock.Enter;
   try
-    // BASIC-023: invalidate all live TSubscription tokens so external
-    // ISubscription holders cannot dereference us after Destroy.
     InvalidateAllLiveSubscriptions;
     FreeAndNil(FLiveSubscriptions);
-
     DetachWeakSubscriptionLinks;
     FreeAndNil(FOwnerLinks);
-    for List in FSubscriptions.Values do
-      List.Free;
+    for List in FSubscriptions.Values do List.Free;
     FreeAndNil(FSubscriptions);
     FreeAndNil(FEventHistory);
     FreeAndNil(FAsyncDrained);
@@ -640,48 +625,18 @@ begin
 end;
 
 function TEventBus.Subscribe<T>(Handler: TEventHandler<T>): ISubscription;
-begin
-  Result := Subscribe<T>(Handler, epNormal, edmSync, nil, '');
-end;
-
-function TEventBus.Subscribe<T>(Handler: TEventHandler<T>;
-  Priority: TEventPriority;
-  DispatchMode: TEventDispatchMode): ISubscription;
-begin
-  Result := Subscribe<T>(Handler, Priority, DispatchMode, nil, '');
-end;
-
-function TEventBus.Subscribe<T>(Handler: TEventHandler<T>;
-  Filter: TEventFilter<T>): ISubscription;
-begin
-  Result := Subscribe<T>(Handler, epNormal, edmSync, Filter, '');
-end;
-
-function TEventBus.Subscribe<T>(Handler: TEventHandler<T>;
-  Priority: TEventPriority;
-  DispatchMode: TEventDispatchMode;
-  Filter: TEventFilter<T>;
-  const Tag: string): ISubscription;
-var
-  SubscriptionId: TGUID;
-begin
-  Result := SubscribeInternal<T>(Handler, Priority, DispatchMode, Filter, Tag,
-    SubscriptionId);
-end;
-
-function TEventBus.SubscribeWeak<T>(AOwner: TComponent;
-  Handler: TEventHandler<T>): ISubscription;
-begin
-  Result := SubscribeWeak<T>(AOwner, Handler, epNormal, edmSync, nil, '');
-end;
-
-function TEventBus.SubscribeWeak<T>(AOwner: TComponent;
-  Handler: TEventHandler<T>;
-  Priority: TEventPriority;
-  DispatchMode: TEventDispatchMode): ISubscription;
-begin
-  Result := SubscribeWeak<T>(AOwner, Handler, Priority, DispatchMode, nil, '');
-end;
+begin Result := Subscribe<T>(Handler, epNormal, edmSync, nil, ''); end;
+function TEventBus.Subscribe<T>(Handler: TEventHandler<T>; Priority: TEventPriority; DispatchMode: TEventDispatchMode): ISubscription;
+begin Result := Subscribe<T>(Handler, Priority, DispatchMode, nil, ''); end;
+function TEventBus.Subscribe<T>(Handler: TEventHandler<T>; Filter: TEventFilter<T>): ISubscription;
+begin Result := Subscribe<T>(Handler, epNormal, edmSync, Filter, ''); end;
+function TEventBus.Subscribe<T>(Handler: TEventHandler<T>; Priority: TEventPriority; DispatchMode: TEventDispatchMode; Filter: TEventFilter<T>; const Tag: string): ISubscription;
+var SubscriptionId: TGUID;
+begin Result := SubscribeInternal<T>(Handler, Priority, DispatchMode, Filter, Tag, SubscriptionId); end;
+function TEventBus.SubscribeWeak<T>(AOwner: TComponent; Handler: TEventHandler<T>): ISubscription;
+begin Result := SubscribeWeak<T>(AOwner, Handler, epNormal, edmSync, nil, ''); end;
+function TEventBus.SubscribeWeak<T>(AOwner: TComponent; Handler: TEventHandler<T>; Priority: TEventPriority; DispatchMode: TEventDispatchMode): ISubscription;
+begin Result := SubscribeWeak<T>(AOwner, Handler, Priority, DispatchMode, nil, ''); end;
 
 function TEventBus.SubscribeWeak<T>(AOwner: TComponent;
   Handler: TEventHandler<T>;
@@ -846,138 +801,113 @@ begin
   FLock.Enter;
   try
     Inc(FAsyncCount);
-    if FAsyncCount = 1 then
-      FAsyncDrained.ResetEvent;
-  finally
-    FLock.Leave;
-  end;
+    if FAsyncCount = 1 then FAsyncDrained.ResetEvent;
+  finally FLock.Leave; end;
 end;
-
 procedure TEventBus.TrackAsyncEnd;
 begin
   FLock.Enter;
   try
-    if FAsyncCount > 0 then
-      Dec(FAsyncCount);
-    if FAsyncCount = 0 then
-      FAsyncDrained.SetEvent;
-  finally
-    FLock.Leave;
-  end;
+    if FAsyncCount > 0 then Dec(FAsyncCount);
+    if FAsyncCount = 0 then FAsyncDrained.SetEvent;
+  finally FLock.Leave; end;
 end;
-
 procedure TEventBus.Unsubscribe(const SubscriptionId: TGUID);
-var
-  List: TList<TSubscriptionInfo>;
-  I: Integer;
+var List: TList<TSubscriptionInfo>; I: Integer;
 begin
   FLock.Enter;
   try
     for List in FSubscriptions.Values do
-    begin
       for I := List.Count - 1 downto 0 do
-      begin
         if List[I].Id = SubscriptionId then
-        begin
-          List.Delete(I);
-          RemoveWeakSubscriptionLink(SubscriptionId);
-          Dec(FStats.ActiveSubscriptions);
-          Exit;
-        end;
-      end;
-    end;
-  finally
-    FLock.Leave;
-  end;
+        begin List.Delete(I); RemoveWeakSubscriptionLink(SubscriptionId); Dec(FStats.ActiveSubscriptions); Exit; end;
+  finally FLock.Leave; end;
 end;
-
-procedure TEventBus.UnsubscribeAll<T>;
-begin
-  UnsubscribeAll(GetEventTypeName<T>);
-end;
-
+procedure TEventBus.UnsubscribeAll<T>; begin UnsubscribeAll(GetEventTypeName<T>); end;
 procedure TEventBus.UnsubscribeAll(const EventType: string);
-var
-  List: TList<TSubscriptionInfo>;
-  I: Integer;
+var List: TList<TSubscriptionInfo>; I: Integer;
 begin
   FLock.Enter;
   try
     if FSubscriptions.TryGetValue(EventType, List) then
-    begin
-      for I := List.Count - 1 downto 0 do
-        RemoveWeakSubscriptionLink(List[I].Id);
-      Dec(FStats.ActiveSubscriptions, List.Count);
-      List.Clear;
-    end;
-  finally
-    FLock.Leave;
-  end;
+    begin for I := List.Count - 1 downto 0 do RemoveWeakSubscriptionLink(List[I].Id); Dec(FStats.ActiveSubscriptions, List.Count); List.Clear; end;
+  finally FLock.Leave; end;
 end;
-
 procedure TEventBus.UnsubscribeByTag(const Tag: string);
-var
-  List: TList<TSubscriptionInfo>;
-  I: Integer;
+var List: TList<TSubscriptionInfo>; I: Integer;
 begin
   FLock.Enter;
   try
     for List in FSubscriptions.Values do
-    begin
       for I := List.Count - 1 downto 0 do
-      begin
         if List[I].Tag = Tag then
-        begin
-          RemoveWeakSubscriptionLink(List[I].Id);
-          List.Delete(I);
-          Dec(FStats.ActiveSubscriptions);
+        begin RemoveWeakSubscriptionLink(List[I].Id); List.Delete(I); Dec(FStats.ActiveSubscriptions); end;
+  finally FLock.Leave; end;
+end;
+
+function TEventBus.SafeInvokeHandler(const EventType: string;
+  const LHandler: TUntypedEventHandler; const LEvent: TValue): Boolean;
+begin
+  Result := False;
+  try
+    LHandler(LEvent);
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      TInterlocked.Increment(FStats.TotalErrors);
+      if Assigned(FOnError) then
+        try
+          FOnError(EventType, LEvent, E);
+        except
+          on EE: Exception do
+            TInterlocked.Increment(FStats.TotalErrors);
         end;
-      end;
     end;
-  finally
-    FLock.Leave;
   end;
 end;
 
-procedure TEventBus.InvokeHandler(const Info: TSubscriptionInfo; const Event: TValue);
+procedure TEventBus.InvokeHandler(const EventType: string;
+  const Info: TSubscriptionInfo; const Event: TValue);
 var
   LHandler: TUntypedEventHandler;
   LEvent: TValue;
+  LEventType: string;
   QueueProc: TThreadProcedure;
 begin
   LHandler := Info.Handler;
   LEvent := Event;
+  LEventType := EventType;
 
   case Info.DispatchMode of
     edmSync:
-      LHandler(LEvent);
+      if not SafeInvokeHandler(LEventType, LHandler, LEvent) then
+        raise EAbort.Create('Handled by SafeInvokeHandler');
 
     edmAsync:
       begin
         TrackAsyncBegin;
         TThread.CreateAnonymousThread(
-        procedure
-        begin
-          try
-            LHandler(LEvent);
-          finally
-            TrackAsyncEnd;
-          end;
-        end).Start;
+          procedure
+          begin
+            try
+              SafeInvokeHandler(LEventType, LHandler, LEvent);
+            finally
+              TrackAsyncEnd;
+            end;
+          end).Start;
       end;
 
     edmMainThread:
-      // Queue to main thread - using Queue for compatibility
       if TThread.CurrentThread.ThreadID = MainThreadID then
-        LHandler(LEvent)
+        SafeInvokeHandler(LEventType, LHandler, LEvent)
       else
       begin
-        // C-CON-06: TrackAsync so Destroy drain waits for queued main-thread work.
         TrackAsyncBegin;
         QueueProc := procedure
           begin
             try
-              LHandler(LEvent);
+              SafeInvokeHandler(LEventType, LHandler, LEvent);
             finally
               TrackAsyncEnd;
             end;
@@ -1069,31 +999,24 @@ begin
     FLock.Leave;
   end;
 
-  // Invoke handlers outside lock
   for Info in Subscriptions do
   begin
     try
-      // Check filter
-      if Assigned(Info.Filter) then
+      if Assigned(Info.Filter) and (not Info.Filter(Event)) then
       begin
-        if not Info.Filter(Event) then
-        begin
-          TInterlocked.Increment(FStats.TotalFiltered);
-          Continue;
-        end;
+        TInterlocked.Increment(FStats.TotalFiltered);
+        Continue;
       end;
-
-      InvokeHandler(Info, Event);
+      InvokeHandler(EventType, Info, Event);
       TInterlocked.Increment(FStats.TotalDelivered);
       Delivered := True;
-
     except
+      on E: EAbort do
+        ; // Already counted and routed to FOnError inside SafeInvokeHandler
       on E: Exception do
       begin
         TInterlocked.Increment(FStats.TotalErrors);
         if Assigned(FOnError) then
-          // CR-268: 错误回调自身抛异常不得中断剩余订阅者派发、
-          // 也不得把异常泄漏回发布方
           try
             FOnError(EventType, Event, E);
           except
@@ -1243,9 +1166,24 @@ begin
 end;
 
 function TEventBus.WaitForAsyncHandlers(TimeoutMs: Cardinal): Boolean;
+var
+  LWatch: TStopwatch;
 begin
-  Result := (FAsyncDrained = nil) or
-    (FAsyncDrained.WaitFor(TimeoutMs) = wrSignaled);
+  if FAsyncDrained = nil then
+    Exit(True);
+  if TThread.CurrentThread.ThreadID <> MainThreadID then
+    Exit(FAsyncDrained.WaitFor(TimeoutMs) = wrSignaled);
+  LWatch := TStopwatch.StartNew;
+  while True do
+  begin
+    CheckSynchronize;
+    if FAsyncDrained.WaitFor(0) = wrSignaled then
+      Exit(True);
+    if LWatch.ElapsedMilliseconds >= Int64(TimeoutMs) then
+      Exit(False);
+    if FAsyncDrained.WaitFor(10) = wrSignaled then
+      Exit(True);
+  end;
 end;
 
 class function TEventBus.IsValidEventType(const EventType: string): Boolean;
