@@ -1,6 +1,6 @@
 {
   "schema": "odd-gate/baseline/v0.2",
-  "created_at": "2026-12-29T08:46:56.839506+00:00",
+  "created_at": "2026-12-29T09:17:01.599154+00:00",
   "max_lines": {
     "Features/UIAutomationClient_TLB.pas": 3084
   },
@@ -26,9 +26,6 @@
     },
     "Core/DeepBase.VirtualScroll.pas": {
       "FCIS.DELPHI_CORE_BANNED_UNIT": 6
-    },
-    "Features/DeepBase.Updater.pas": {
-      "ARCH.FAKE_STUB_UNIT": 1
     },
     "VCL/DeepBase.VCL.DeepShell.MainForm.pas": {
       "ARCH.FAKE_STUB_UNIT": 1

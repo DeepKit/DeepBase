@@ -161,6 +161,7 @@ uses
   Test.DeepBase.CLI.SSH in 'Test.DeepBase.CLI.SSH.pas',
   Test.DeepBase.CloudBackup in 'Test.DeepBase.CloudBackup.pas',
   Test.DeepBase.CloudSync in 'Test.DeepBase.CloudSync.pas',
+  Test.DeepBase.Sync.Native in 'Test.DeepBase.Sync.Native.pas',
   Test.DeepBase.Collections in 'Test.DeepBase.Collections.pas',
   Test.DeepBase.Configuration in 'Test.DeepBase.Configuration.pas',
   Test.DeepBase.DataBinding in 'Test.DeepBase.DataBinding.pas',

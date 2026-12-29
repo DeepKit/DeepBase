@@ -45,6 +45,7 @@ uses
   DeepBase.Exceptions,
   DeepBase.Gate.Verdict,
   DeepBase.Update.Contracts,
+  DeepBase.Updater.Verifier,
   DeepBase.Net.Transport
   {$IFDEF MSWINDOWS}
   , DeepBase.Crypto, DeepBase.Crypto.RSA, Winapi.Windows
@@ -516,218 +517,8 @@ begin
 end;
 
 function TUpdateManager.ParseUpdateInfo(const JSON: TJSONObject): TUpdateInfo;
-var
-  FilesArray: TJSONArray;
-  FileObj: TJSONObject;
-  PolicyObj: TJSONObject;
-  I: Integer;
-  LMode: string;
-  LReleaseNotes: string;
-  LDownloadUrl: string;
-  LDownloadSize: Int64;
-  LPackageHash: string;
-  LDateStr: string;
-  LVersion: string;
-
-  function ReadString(const AObj: TJSONObject; const PrimaryKey, FallbackKey: string;
-    const DefaultValue: string = ''): string;
-  begin
-    Result := DefaultValue;
-    if AObj = nil then
-      Exit;
-    Result := AObj.GetValue<string>(PrimaryKey, DefaultValue);
-    if (Result = '') and (FallbackKey <> '') then
-      Result := AObj.GetValue<string>(FallbackKey, DefaultValue);
-  end;
-
-  function ReadBool(const AObj: TJSONObject; const PrimaryKey, FallbackKey: string;
-    const DefaultValue: Boolean): Boolean;
-  begin
-    Result := DefaultValue;
-    if AObj = nil then
-      Exit;
-    if AObj.GetValue(PrimaryKey) <> nil then
-      Exit(AObj.GetValue<Boolean>(PrimaryKey, DefaultValue));
-    if (FallbackKey <> '') and (AObj.GetValue(FallbackKey) <> nil) then
-      Exit(AObj.GetValue<Boolean>(FallbackKey, DefaultValue));
-  end;
-
-  function ReadInt(const AObj: TJSONObject; const PrimaryKey, FallbackKey: string;
-    const DefaultValue: Integer): Integer;
-  begin
-    Result := DefaultValue;
-    if AObj = nil then
-      Exit;
-    if AObj.GetValue(PrimaryKey) <> nil then
-      Exit(AObj.GetValue<Integer>(PrimaryKey, DefaultValue));
-    if (FallbackKey <> '') and (AObj.GetValue(FallbackKey) <> nil) then
-      Exit(AObj.GetValue<Integer>(FallbackKey, DefaultValue));
-  end;
 begin
-  Result := Default(TUpdateInfo);
-  
-  if JSON = nil then
-    Exit;
-
-  Result.AppId := JSON.GetValue<string>('appId', '');
-  if Result.AppId = '' then
-    Result.AppId := JSON.GetValue<string>('app_id', '');
-  LVersion := JSON.GetValue<string>('version', '');
-  if LVersion = '' then
-    LVersion := JSON.GetValue<string>('latest_version', '');
-  if LVersion = '' then
-    LVersion := JSON.GetValue<string>('latestVersion', '');
-  Result.Version := TSemanticVersion.Parse(LVersion);
-  Result.Title := JSON.GetValue<string>('title', '');
-  Result.Description := JSON.GetValue<string>('description', '');
-  LReleaseNotes := JSON.GetValue<string>('release_notes', '');
-  if LReleaseNotes = '' then
-    LReleaseNotes := JSON.GetValue<string>('releaseNotes', '');
-  Result.ReleaseNotes := LReleaseNotes;
-
-  LDownloadUrl := JSON.GetValue<string>('package_url', '');
-  if LDownloadUrl = '' then
-    LDownloadUrl := JSON.GetValue<string>('packageUrl', '');
-  if LDownloadUrl = '' then
-    LDownloadUrl := JSON.GetValue<string>('download_url', '');
-  if LDownloadUrl = '' then
-    LDownloadUrl := JSON.GetValue<string>('downloadUrl', '');
-  if LDownloadUrl = '' then
-    LDownloadUrl := JSON.GetValue<string>('manifest_url', '');
-  if LDownloadUrl = '' then
-    LDownloadUrl := JSON.GetValue<string>('manifestUrl', '');
-  Result.DownloadUrl := LDownloadUrl;
-
-  LDownloadSize := JSON.GetValue<Int64>('download_size', 0);
-  if LDownloadSize = 0 then
-    LDownloadSize := JSON.GetValue<Int64>('downloadSize', 0);
-  if LDownloadSize = 0 then
-    LDownloadSize := JSON.GetValue<Int64>('package_size', 0);
-  if LDownloadSize = 0 then
-    LDownloadSize := JSON.GetValue<Int64>('packageSize', 0);
-  if LDownloadSize = 0 then
-    LDownloadSize := JSON.GetValue<Int64>('fileSize', 0);
-  Result.DownloadSize := LDownloadSize;
-
-  LPackageHash := JSON.GetValue<string>('package_hash', '');
-  if LPackageHash = '' then
-    LPackageHash := JSON.GetValue<string>('packageHash', '');
-  if LPackageHash = '' then
-    LPackageHash := JSON.GetValue<string>('sha256', '');
-  Result.PackageHash := NormalizePackageHash(LPackageHash);
-  Result.Signature := JSON.GetValue<string>('signature', '');
-  // 不再读取 signatureAlgorithm：验签算法固定本地信任锚 rsa-sha256（改法项 (1)），
-  // 远端自述一律不采信。
-  Result.ManifestHash := JSON.GetValue<string>('manifestHash', '');
-  if Result.ManifestHash = '' then
-    Result.ManifestHash := JSON.GetValue<string>('manifest_hash', '');
-  Result.ManifestSignature := JSON.GetValue<string>('manifestSignature', '');
-  if Result.ManifestSignature = '' then
-    Result.ManifestSignature := JSON.GetValue<string>('manifest_signature', '');
-  Result.IsMandatory := ReadBool(JSON, 'mandatory', 'is_mandatory', False);
-  if not Result.IsMandatory then
-    Result.IsMandatory := ReadBool(JSON, 'force_update', 'forceUpdate', False);
-  Result.Channel := ParseChannel(JSON.GetValue<string>('channel', 'stable'));
-  Result.InstallPolicy.Mode := FDefaultInstallMode;
-  Result.InstallPolicy.AllowSilent := False;
-  Result.InstallPolicy.BackgroundDownload := True;
-  Result.InstallPolicy.IdleWindowMinutes := 0;
-  Result.InstallPolicy.ForceRestart := Result.IsMandatory;
-  
-  if JSON.GetValue<string>('update_type', '') = 'incremental' then
-    Result.UpdateType := utIncremental
-  else if JSON.GetValue<string>('update_type', '') = 'patch' then
-    Result.UpdateType := utPatch
-  else
-    Result.UpdateType := utFull;
-  
-  Result.MinVersion := TSemanticVersion.Parse(
-    JSON.GetValue<string>('min_version', ''));
-  
-  // Parse release date
-  LDateStr := JSON.GetValue<string>('release_date', '');
-  if LDateStr = '' then
-    LDateStr := JSON.GetValue<string>('releaseDate', '');
-  if LDateStr = '' then
-    LDateStr := JSON.GetValue<string>('publishedAt', '');
-  if LDateStr <> '' then
-  begin
-    try
-      Result.ReleaseDate := ISO8601ToDate(LDateStr);
-    except
-      Result.ReleaseDate := Now;
-    end;
-  end
-  else
-    Result.ReleaseDate := Now;
-
-  PolicyObj := JSON.GetValue<TJSONObject>('installPolicy', nil);
-  if PolicyObj = nil then
-    PolicyObj := JSON.GetValue<TJSONObject>('install_policy', nil);
-
-  if PolicyObj <> nil then
-  begin
-    LMode := ReadString(PolicyObj, 'mode', 'installMode', '');
-    if LMode = '' then
-      LMode := ReadString(PolicyObj, 'install_mode', '', '');
-    if LMode <> '' then
-      Result.InstallPolicy.Mode := ParseInstallMode(LMode);
-
-    Result.InstallPolicy.AllowSilent := ReadBool(PolicyObj, 'allowSilent', 'allow_silent',
-      Result.InstallPolicy.AllowSilent);
-    Result.InstallPolicy.BackgroundDownload := ReadBool(PolicyObj, 'backgroundDownload',
-      'background_download', Result.InstallPolicy.BackgroundDownload);
-    Result.InstallPolicy.IdleWindowMinutes := ReadInt(PolicyObj, 'idleWindowMinutes',
-      'idle_window_minutes', Result.InstallPolicy.IdleWindowMinutes);
-    Result.InstallPolicy.ForceRestart := ReadBool(PolicyObj, 'forceRestart', 'force_restart',
-      Result.InstallPolicy.ForceRestart);
-  end
-  else
-  begin
-    LMode := ReadString(JSON, 'installMode', 'install_mode', '');
-    if LMode <> '' then
-      Result.InstallPolicy.Mode := ParseInstallMode(LMode);
-    Result.InstallPolicy.AllowSilent := ReadBool(JSON, 'allowSilent', 'allow_silent',
-      Result.InstallPolicy.AllowSilent);
-    Result.InstallPolicy.BackgroundDownload := ReadBool(JSON, 'backgroundDownload',
-      'background_download', Result.InstallPolicy.BackgroundDownload);
-    Result.InstallPolicy.IdleWindowMinutes := ReadInt(JSON, 'idleWindowMinutes',
-      'idle_window_minutes', Result.InstallPolicy.IdleWindowMinutes);
-    Result.InstallPolicy.ForceRestart := ReadBool(JSON, 'forceRestart', 'force_restart',
-      Result.InstallPolicy.ForceRestart);
-  end;
-  
-  // Parse files list
-  FilesArray := JSON.GetValue<TJSONArray>('files', nil);
-  if FilesArray <> nil then
-  begin
-    SetLength(Result.Files, FilesArray.Count);
-    for I := 0 to FilesArray.Count - 1 do
-    begin
-      FileObj := FilesArray.Items[I] as TJSONObject;
-      Result.Files[I].FileName := FileObj.GetValue<string>('name', '');
-      Result.Files[I].RelativePath := FileObj.GetValue<string>('path', '');
-      Result.Files[I].Size := FileObj.GetValue<Int64>('size', 0);
-      Result.Files[I].Hash := FileObj.GetValue<string>('hash', '');
-      if Result.Files[I].Hash = '' then
-        Result.Files[I].Hash := FileObj.GetValue<string>('sha256', '');
-      Result.Files[I].Action := FileObj.GetValue<string>('action', 'update');
-
-      if I = 0 then
-      begin
-        if Result.DownloadUrl = '' then
-        begin
-          Result.DownloadUrl := FileObj.GetValue<string>('url', '');
-          if Result.DownloadUrl = '' then
-            Result.DownloadUrl := FileObj.GetValue<string>('downloadUrl', '');
-        end;
-        if Result.DownloadSize = 0 then
-          Result.DownloadSize := Result.Files[I].Size;
-        if Result.PackageHash = '' then
-          Result.PackageHash := NormalizePackageHash(Result.Files[I].Hash);
-      end;
-    end;
-  end;
+  Result := ParseUpdateInfoFromJsonObject(JSON, FDefaultInstallMode);
 end;
 
 function TUpdateManager.BuildUpdateCheckUrl: string;
@@ -1033,35 +824,12 @@ end;
 
 function TUpdateManager.VerifyUpdateManifest(const Info: TUpdateInfo): TGateVerdict;
 var
-  ManifestPayload, ComputedManifestHash, ExpectedManifestHash: string;
-  LVerdict: TGateVerdict;
+  LErr: string;
 begin
-  // 强制策略（改法项 (2)）：hash/签名/验签信任锚任一缺失即拒，无开关、无自述。
-  if Info.PackageHash = '' then
-    Exit(TGateVerdict.Rejected('Package hash is missing; update refused (fail-closed)'));
-  if Info.Signature = '' then
-    Exit(TGateVerdict.Rejected('Package signature is missing; update refused (fail-closed)'));
-  if Info.ManifestSignature = '' then
-    Exit(TGateVerdict.Rejected('Manifest signature is missing; update refused (fail-closed)'));
-  if FPublicKey = '' then
-    Exit(TGateVerdict.Rejected('RSA public key is not configured; update refused (fail-closed)'));
-
-  // payload 唯一构造见 Contracts；ManifestHash 与 PackageHash 同形（可带 sha256: 前缀），
-  // 归一化也统一走 NormalizePackageHash，不再手写前缀裁剪。
   SetStatus(usVerifying, 'Verifying manifest signature...');
-  ManifestPayload := BuildManifestSignaturePayload(Info);
-  ComputedManifestHash := LowerCase(THashSHA2.GetHashString(ManifestPayload));
-  ExpectedManifestHash := NormalizePackageHash(Info.ManifestHash);
-  if Trim(ExpectedManifestHash) = '' then
-    Exit(TGateVerdict.Rejected('Manifest hash is missing; update refused (fail-closed)'));
-  if not SameText(ExpectedManifestHash, ComputedManifestHash) then
-    Exit(TGateVerdict.Rejected('Manifest hash verification failed'));
-  // §16.10 Step 6: manifest_signature 签的是 payload 的 UTF-8 字节（非 hash）
-  LVerdict := VerifySignature(ManifestPayload, Info.ManifestSignature);
-  if not LVerdict.IsApproved then
-    Exit(TGateVerdict.Rejected('Manifest signature verification failed: ' + LVerdict.Reason));
-
-  Result := TGateVerdict.Approved;
+  Result := VerifyUpdateManifestGate(Info, FPublicKey, LErr);
+  if not Result.IsApproved then
+    FLastError := LErr;
 end;
 
 function TUpdateManager.VerifyUpdatePackageSignature(const Info: TUpdateInfo): TGateVerdict;
@@ -1210,101 +978,30 @@ begin
 end;
 
 function TUpdateManager.VerifySignature(const Data, Signature: string): TGateVerdict;
-{$IFDEF MSWINDOWS}
 var
-  LVerifier: TRSAVerifier;
-{$ENDIF}
-{$IF DEFINED(MACOS) OR DEFINED(LINUX)}
-var
-  LDataBytes: TBytes;
-  LError: string;
-{$ENDIF}
-
-  function Reject(const AReason: string): TGateVerdict;
-  begin
-    FLastError := AReason;
-    Result := TGateVerdict.Rejected(AReason);
-  end;
-
+  LErr: string;
 begin
-  { 改法项 (1)：验签算法不接受远端自述——本函数只实现 rsa-sha256（本地固定
-    信任锚）。旧 sha256"伪签名"与 hmac 共享密钥分支不是签名，全部删除。 }
-  if Signature = '' then
-    Exit(Reject('Signature is empty'));
-
-  // 缺公钥必须 fail-closed；dev 旁路仅存在于非 RELEASE 编译（改法项 (2)）。
-  if FPublicKey = '' then
-  begin
 {$IFNDEF RELEASE}
-    if FInsecureDevMode then
-    begin
-      FLastError := 'WARNING: Signature verification skipped (insecure dev mode, no public key)';
-      Exit(TGateVerdict.Approved(FLastError));
-    end;
+  if (FPublicKey = '') and (Signature <> '') and FInsecureDevMode then
+  begin
+    FLastError := 'WARNING: Signature verification skipped (insecure dev mode, no public key)';
+    Exit(TGateVerdict.Approved(FLastError));
+  end;
 {$ENDIF}
-    Exit(Reject('RSA public key is not configured. Cannot verify update signature.'));
-  end;
-
-  {$IFDEF MSWINDOWS}
-  LVerifier := TRSAVerifier.Create;
-  try
-    if not LVerifier.LoadPublicKeyPEM(FPublicKey) then
-      Exit(Reject('Failed to load public key: ' + LVerifier.LastError));
-
-    if not LVerifier.VerifySignature(Data, Signature) then
-      Exit(Reject('Signature verification failed: ' + LVerifier.LastError));
-  finally
-    LVerifier.Free;
-  end;
-  {$ELSE}
-    {$IF DEFINED(MACOS) OR DEFINED(LINUX)}
-    LDataBytes := TEncoding.UTF8.GetBytes(Data);
-    if not OpenSSL_RSAVerifySHA256(FPublicKey, LDataBytes, Signature, LError) then
-      Exit(Reject(LError));
-    {$ELSE}
-    Exit(Reject('Signature verification not implemented on this platform'));
-    {$ENDIF}
-  {$ENDIF}
-  FLastError := '';
-  Result := TGateVerdict.Approved;
+  Result := VerifyUpdateRsaSignature(Data, Signature, FPublicKey, LErr);
+  FLastError := LErr;
 end;
 
 function TUpdateManager.VerifyFileHash(const FilePath, ExpectedHash: string): TGateVerdict;
 var
-  FileStream: TFileStream;
-  ActualHash: string;
-
-  function Reject(const AReason: string): TGateVerdict;
-  begin
-    FLastError := AReason;
-    Result := TGateVerdict.Rejected(AReason);
-  end;
-
+  LErr: string;
 begin
-  if not FileExists(FilePath) then
-    Exit(Reject('File not found for hash verification: ' + FilePath));
-
-  // 缺 hash 必须 fail-closed；dev 旁路仅存在于非 RELEASE 编译（改法项 (2)）。
-  if ExpectedHash = '' then
-  begin
 {$IFNDEF RELEASE}
-    if FInsecureDevMode then
-      Exit(TGateVerdict.Approved('WARNING: hash check skipped (insecure dev mode)'));
+  if FileExists(FilePath) and (ExpectedHash = '') and FInsecureDevMode then
+    Exit(TGateVerdict.Approved('WARNING: hash check skipped (insecure dev mode)'));
 {$ENDIF}
-    Exit(Reject('Package hash is missing. Cannot verify update integrity.'));
-  end;
-
-  FileStream := TFileStream.Create(FilePath, fmOpenRead or fmShareDenyWrite);
-  try
-    ActualHash := THashSHA2.GetHashString(FileStream, SHA256);
-  finally
-    FreeAndNil(FileStream);
-  end;
-
-  if not SameText(ActualHash, NormalizePackageHash(ExpectedHash)) then
-    Exit(Reject('File hash mismatch: expected ' + ExpectedHash + ', got ' + ActualHash));
-  FLastError := '';
-  Result := TGateVerdict.Approved;
+  Result := VerifyUpdateFileSha256(FilePath, ExpectedHash, LErr);
+  FLastError := LErr;
 end;
 
 function TUpdateManager.CreateBackup(const Files: TArray<string>): Boolean;
@@ -1414,8 +1111,7 @@ end;
 function TUpdateManager.ApplyUpdate(const PackagePath: string;
   const Info: TUpdateInfo): Boolean;
 var
-  Zip: TZipFile;
-  ExtractPath, FileName, DestPath, CanonicalExtract, CanonicalDest: string;
+  ExtractPath, FileName, DestPath, CanonicalDest: string;
   I: Integer;
   FileNames: TArray<string>;
 begin
@@ -1427,38 +1123,9 @@ begin
     ExtractPath := TPath.Combine(FTempDir, 'extract_' + 
       FormatDateTime('yyyymmdd_hhnnss', Now));
     ForceDirectories(ExtractPath);
-    CanonicalExtract := IncludeTrailingPathDelimiter(
-      TPath.GetFullPath(ExtractPath));
     
-    // EDGE-007 fix: safe extraction — validate each entry before extracting.
-    // Reject absolute paths, parent directory traversal (../), and entries
-    // that would escape the extraction directory.
-    Zip := TZipFile.Create;
-    try
-      Zip.Open(PackagePath, zmRead);
-      for I := 0 to Zip.FileCount - 1 do
-      begin
-        FileName := Zip.FileNames[I];
-        // Reject absolute paths
-        if TPath.IsPathRooted(FileName) then
-          raise EInvalidOperationException.CreateFmt(
-            'Unsafe zip entry (absolute path): %s', [FileName]);
-        // Reject parent directory traversal
-        if Pos('..', FileName) > 0 then
-          raise EInvalidOperationException.CreateFmt(
-            'Unsafe zip entry (path traversal): %s', [FileName]);
-        // Verify canonical path stays within extract directory
-        CanonicalDest := TPath.GetFullPath(TPath.Combine(ExtractPath, FileName));
-        if not CanonicalDest.StartsWith(CanonicalExtract, True) then
-          raise EInvalidOperationException.CreateFmt(
-            'Unsafe zip entry (escapes target): %s', [FileName]);
-      end;
-      // All entries validated — now extract
-      Zip.ExtractAll(ExtractPath);
-      Zip.Close;
-    finally
-      Zip.Free;
-    end;
+    // EDGE-007: safe zip validation & extraction delegated to DeepBase.Updater.Verifier.
+    ValidateAndExtractUpdateZip(PackagePath, ExtractPath);
     
     // Get list of files to update
     FileNames := TDirectory.GetFiles(ExtractPath, '*.*', 
@@ -1986,57 +1653,8 @@ end;
 class function TUpdateManager.StageAndVerifyPackage(const AInfo: TUpdateInfo;
   const APackagePath: string; const APublicKeyPEM: string;
   out AErrMsg: string): TGateVerdict;
-var
-  LComputedHash: string;
-  LVerifier: TRSAVerifier;
-
-  function Reject(const AReason: string): TGateVerdict;
-  begin
-    AErrMsg := AReason;
-    Result := TGateVerdict.Rejected(AReason);
-  end;
-
 begin
-  AErrMsg := '';
-  Result := TGateVerdict.Rejected('');
-
-  // fail-closed：hash / 签名 / 公钥任一缺失 = 不可校验 = 拒绝（改法项 (2)）。
-  // 旧实现是 "if provided" 可选检查，缺字段静默放行，正是 T1 家族立法对象。
-  if not TFile.Exists(APackagePath) then
-    Exit(Reject('Package file does not exist: ' + APackagePath));
-  if Trim(AInfo.PackageHash) = '' then
-    Exit(Reject('Package hash is missing; update refused (fail-closed)'));
-  if Trim(AInfo.Signature) = '' then
-    Exit(Reject('Package signature is missing; update refused (fail-closed)'));
-  if Trim(APublicKeyPEM) = '' then
-    Exit(Reject('No RSA public key configured; cannot verify package signature (fail-closed)'));
-
-  // 1. SHA-256 of package file（比对前双侧归一化，防 "sha256:" 前缀/大小写分叉）
-  LComputedHash := LowerCase(THashSHA2.GetHashStringFromFile(APackagePath));
-  if not SameText(LComputedHash, NormalizePackageHash(AInfo.PackageHash)) then
-    Exit(Reject(Format('Package hash mismatch: expected %s, got %s',
-      [NormalizePackageHash(AInfo.PackageHash), LComputedHash])));
-
-  // 2. RSA-SHA256 over utf8(package_hash_hex)（docs/66 §16.10 关键点 1）。
-  //    旧实现对"文件原始字节"签名，与 §16.10 协议不符且与 AutoUpdate 通道
-  //    构成第二套验签语义（U-02）；统一为对归一化 hash 串单层摘要验签。
-  try
-    LVerifier := TRSAVerifier.Create;
-    try
-      if not LVerifier.LoadPublicKeyPEM(APublicKeyPEM) then
-        Exit(Reject('Failed to load RSA public key: ' + LVerifier.LastError));
-
-      if not LVerifier.VerifySignature(NormalizePackageHash(AInfo.PackageHash), AInfo.Signature) then
-        Exit(Reject('Package RSA-SHA256 signature verification failed: ' + LVerifier.LastError));
-    finally
-      LVerifier.Free;
-    end;
-  except
-    on E: Exception do
-      Exit(Reject('RSA verification exception: ' + E.Message));
-  end;
-
-  Result := TGateVerdict.Approved;
+  Result := StageAndVerifyUpdatePackageCore(AInfo, APackagePath, APublicKeyPEM, AErrMsg);
 end;
 
 class function TUpdateManager.StageAndVerifyPackage(const AVersion, APackageHash, ASignature: string;

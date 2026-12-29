@@ -205,6 +205,7 @@ contains
   DeepBase.ICS.Provenance in 'Core\DeepBase.ICS.Provenance.pas',
   DeepBase.ICS.Kit in 'Core\DeepBase.ICS.Kit.pas',
   DeepBase.FS.Glob in 'Core\DeepBase.FS.Glob.pas',
-  DeepBase.FS.IndexContract in 'Core\DeepBase.FS.IndexContract.pas';
+  DeepBase.FS.IndexContract in 'Core\DeepBase.FS.IndexContract.pas',
+  DeepBase.Sync.Types in 'Core\DeepBase.Sync.Types.pas';
 
 end.

@@ -20,176 +20,56 @@ uses
   System.SysUtils, System.Classes, System.Generics.Collections, System.JSON,
   System.SyncObjs, System.DateUtils, System.Hash, System.NetEncoding,
   System.Net.HttpClient, System.Net.URLClient, System.Threading,
-  System.Math, DeepBase.Exceptions;
+  System.Math, DeepBase.Exceptions, DeepBase.CloudSync.Merge;
+
+const
+  ssIdle = DeepBase.CloudSync.Merge.ssIdle;
+  ssSyncing = DeepBase.CloudSync.Merge.ssSyncing;
+  ssUploading = DeepBase.CloudSync.Merge.ssUploading;
+  ssDownloading = DeepBase.CloudSync.Merge.ssDownloading;
+  ssConflict = DeepBase.CloudSync.Merge.ssConflict;
+  ssError = DeepBase.CloudSync.Merge.ssError;
+
+  crLocalWins = DeepBase.CloudSync.Merge.crLocalWins;
+  crRemoteWins = DeepBase.CloudSync.Merge.crRemoteWins;
+  crNewerWins = DeepBase.CloudSync.Merge.crNewerWins;
+  crMerge = DeepBase.CloudSync.Merge.crMerge;
+  crManual = DeepBase.CloudSync.Merge.crManual;
+
+  amsReplace = DeepBase.CloudSync.Merge.amsReplace;
+  amsAppend = DeepBase.CloudSync.Merge.amsAppend;
+  amsMergeByIndex = DeepBase.CloudSync.Merge.amsMergeByIndex;
+  amsUnion = DeepBase.CloudSync.Merge.amsUnion;
+
+  sdBidirectional = DeepBase.CloudSync.Merge.sdBidirectional;
+  sdUploadOnly = DeepBase.CloudSync.Merge.sdUploadOnly;
+  sdDownloadOnly = DeepBase.CloudSync.Merge.sdDownloadOnly;
+
+  citString = DeepBase.CloudSync.Merge.citString;
+  citInteger = DeepBase.CloudSync.Merge.citInteger;
+  citFloat = DeepBase.CloudSync.Merge.citFloat;
+  citBoolean = DeepBase.CloudSync.Merge.citBoolean;
+  citDateTime = DeepBase.CloudSync.Merge.citDateTime;
+  citJSON = DeepBase.CloudSync.Merge.citJSON;
+  citBinary = DeepBase.CloudSync.Merge.citBinary;
 
 type
-  /// <summary>同步状态</summary>
-  TSyncStatus = (
-    ssIdle,           // 空闲
-    ssSyncing,        // 同步中
-    ssUploading,      // 上传中
-    ssDownloading,    // 下载中
-    ssConflict,       // 冲突
-    ssError           // 错误
-  );
-
-  /// <summary>冲突解决策略</summary>
-  TConflictResolution = (
-    crLocalWins,      // 本地优先
-    crRemoteWins,     // 远程优先
-    crNewerWins,      // 较新者优先
-    crMerge,          // 智能合并
-    crManual          // 手动解决
-  );
-  
-  /// <summary>数组合并策略</summary>
-  TArrayMergeStrategy = (
-    amsReplace,       // 替换 - 用源数组替换目标数组
-    amsAppend,        // 追加 - 将源数组元素追加到目标数组
-    amsMergeByIndex,  // 按索引合并 - 相同索引的元素进行合并
-    amsUnion          // 并集 - 去重合并（基于JSON值相等性）
-  );
-
-  /// <summary>同步方向</summary>
-  TSyncDirection = (
-    sdBidirectional,  // 双向同步
-    sdUploadOnly,     // 仅上传
-    sdDownloadOnly    // 仅下载
-  );
-
-  /// <summary>配置项类型</summary>
-  TConfigItemType = (
-    citString,
-    citInteger,
-    citFloat,
-    citBoolean,
-    citDateTime,
-    citJSON,
-    citBinary
-  );
-
-  /// <summary>配置项版本信息</summary>
-  TConfigVersion = record
-    Version: Integer;           // 版本号
-    ModifiedAt: TDateTime;      // 修改时间
-    ModifiedBy: string;         // 修改设备ID
-    Checksum: string;           // 内容校验和
-    class function Create(AVersion: Integer; AModifiedAt: TDateTime;
-      const AModifiedBy, AChecksum: string): TConfigVersion; static;
-    function ToJSON: TJSONObject;
-    class function FromJSON(AJSON: TJSONObject): TConfigVersion; static;
-  end;
-
-  /// <summary>配置项</summary>
-  TConfigItem = class
-  private
-    FKey: string;
-    FValue: string;
-    FItemType: TConfigItemType;
-    FLocalVersion: TConfigVersion;
-    FRemoteVersion: TConfigVersion;
-    FIsDeleted: Boolean;
-    FIsDirty: Boolean;
-  public
-    constructor Create(const AKey: string; AItemType: TConfigItemType = citString);
-    destructor Destroy; override;
-    
-    function ToJSON: TJSONObject;
-    class function FromJSON(AJSON: TJSONObject): TConfigItem;
-    
-    function GetStringValue: string;
-    function GetIntegerValue: Integer;
-    function GetFloatValue: Double;
-    function GetBooleanValue: Boolean;
-    function GetDateTimeValue: TDateTime;
-    function GetJSONValue: TJSONValue;
-    
-    procedure SetStringValue(const AValue: string);
-    procedure SetIntegerValue(AValue: Integer);
-    procedure SetFloatValue(AValue: Double);
-    procedure SetBooleanValue(AValue: Boolean);
-    procedure SetDateTimeValue(AValue: TDateTime);
-    procedure SetJSONValue(AValue: TJSONValue);
-    
-    property Key: string read FKey;
-    property Value: string read FValue write FValue;
-    property ItemType: TConfigItemType read FItemType write FItemType;
-    property LocalVersion: TConfigVersion read FLocalVersion write FLocalVersion;
-    property RemoteVersion: TConfigVersion read FRemoteVersion write FRemoteVersion;
-    property IsDeleted: Boolean read FIsDeleted write FIsDeleted;
-    property IsDirty: Boolean read FIsDirty write FIsDirty;
-
-    /// <summary>深拷贝（ToJSON/FromJSON 往返）：同步引擎持有的是借用引用，入库必须克隆，防止双重释放</summary>
-    function Clone: TConfigItem;
-  end;
-
-  /// <summary>同步冲突</summary>
-  TSyncConflict = class
-  private
-    FKey: string;
-    FLocalItem: TConfigItem;
-    FRemoteItem: TConfigItem;
-    FResolved: Boolean;
-    FResolution: TConflictResolution;
-  public
-    constructor Create(const AKey: string; ALocalItem, ARemoteItem: TConfigItem);
-    destructor Destroy; override;
-    
-    procedure Resolve(AResolution: TConflictResolution);
-    function GetResolvedItem: TConfigItem;
-    
-    property Key: string read FKey;
-    property LocalItem: TConfigItem read FLocalItem;
-    property RemoteItem: TConfigItem read FRemoteItem;
-    property Resolved: Boolean read FResolved;
-    property Resolution: TConflictResolution read FResolution;
-  end;
-
-  /// <summary>同步进度</summary>
-  TSyncProgress = record
-    Status: TSyncStatus;
-    TotalItems: Integer;
-    ProcessedItems: Integer;
-    UploadedItems: Integer;
-    DownloadedItems: Integer;
-    ConflictCount: Integer;
-    ErrorMessage: string;
-    function ProgressPercent: Integer;
-  end;
-
-  /// <summary>同步统计</summary>
-  TSyncStatistics = record
-    LastSyncTime: TDateTime;
-    TotalSyncs: Integer;
-    SuccessfulSyncs: Integer;
-    FailedSyncs: Integer;
-    TotalUploaded: Int64;
-    TotalDownloaded: Int64;
-    ConflictsResolved: Integer;
-    AverageSyncDurationMs: Double;
-    procedure Reset;
-  end;
-
-  /// <summary>云端服务配置</summary>
-  TCloudServiceConfig = record
-    ServiceURL: string;           // 服务URL
-    ApiKey: string;               // API密钥
-    DeviceId: string;             // 设备ID
-    UserId: string;               // 用户ID
-    EncryptionKey: string;        // 加密密钥 (AES-256)
-    TimeoutSeconds: Integer;      // 超时秒数
-    RetryCount: Integer;          // 重试次数
-    EnableCompression: Boolean;   // 启用压缩
-    EnableEncryption: Boolean;    // 启用加密
-    SyncDirection: TSyncDirection;
-    ConflictResolution: TConflictResolution;
-    class function Default: TCloudServiceConfig; static;
-  end;
-
-  // 事件类型
-  TSyncProgressEvent = procedure(Sender: TObject; const Progress: TSyncProgress) of object;
-  TSyncCompleteEvent = procedure(Sender: TObject; Success: Boolean; const ErrorMsg: string) of object;
-  TConflictEvent = procedure(Sender: TObject; Conflict: TSyncConflict; var Resolution: TConflictResolution) of object;
+  /// <summary>Type aliases preserving 100% source compatibility (implemented in DeepBase.CloudSync.Merge).</summary>
+  TSyncStatus = DeepBase.CloudSync.Merge.TSyncStatus;
+  TConflictResolution = DeepBase.CloudSync.Merge.TConflictResolution;
+  TArrayMergeStrategy = DeepBase.CloudSync.Merge.TArrayMergeStrategy;
+  TSyncDirection = DeepBase.CloudSync.Merge.TSyncDirection;
+  TConfigItemType = DeepBase.CloudSync.Merge.TConfigItemType;
+  TConfigVersion = DeepBase.CloudSync.Merge.TConfigVersion;
+  TConfigItem = DeepBase.CloudSync.Merge.TConfigItem;
+  TSyncConflict = DeepBase.CloudSync.Merge.TSyncConflict;
+  TSyncProgress = DeepBase.CloudSync.Merge.TSyncProgress;
+  TSyncStatistics = DeepBase.CloudSync.Merge.TSyncStatistics;
+  TCloudServiceConfig = DeepBase.CloudSync.Merge.TCloudServiceConfig;
+  TSyncProgressEvent = DeepBase.CloudSync.Merge.TSyncProgressEvent;
+  TSyncCompleteEvent = DeepBase.CloudSync.Merge.TSyncCompleteEvent;
+  TConflictEvent = DeepBase.CloudSync.Merge.TConflictEvent;
+  TConfigChangeLog = DeepBase.CloudSync.Merge.TConfigChangeLog;
 
   /// <summary>云端同步客户端</summary>
   TCloudSyncClient = class
@@ -338,22 +218,6 @@ type
     property OnConflict: TConflictEvent read FOnConflict write FOnConflict;
   end;
 
-  /// <summary>配置变更日志</summary>
-  TConfigChangeLog = class
-  private
-    FLogPath: string;
-    FLock: TCriticalSection;
-  public
-    constructor Create(const ALogPath: string);
-    destructor Destroy; override;
-    
-    procedure LogChange(const AKey, AOldValue, ANewValue: string; AChangeType: string);
-    procedure LogSync(const ASyncId: string; ASuccess: Boolean; const ADetails: string);
-    procedure LogConflict(const AKey: string; AResolution: TConflictResolution);
-    function GetRecentChanges(ACount: Integer = 100): TJSONArray;
-    procedure Cleanup(ADaysToKeep: Integer = 30);
-  end;
-
   /// <summary>多租户同步管理器</summary>
   TMultiTenantSyncManager = class
   private
@@ -438,437 +302,35 @@ begin
 end;
 
 function GenerateDeviceId: string;
-var
-  GUID: TGUID;
 begin
-  CreateGUID(GUID);
-  Result := THashMD5.GetHashString(GUIDToString(GUID) + FormatDateTime('yyyymmddhhnnsszzz', Now));
+  Result := DeepBase.CloudSync.Merge.GenerateDeviceId;
 end;
 
 function CalculateChecksum(const AData: string): string;
 begin
-  Result := THashSHA2.GetHashString(AData, THashSHA2.TSHA2Version.SHA256);
+  Result := DeepBase.CloudSync.Merge.CalculateChecksum(AData);
 end;
 
 function JSONClone(AValue: TJSONValue): TJSONValue;
 begin
-  if AValue = nil then
-    Exit(nil);
-  Result := TJSONObject.ParseJSONValue(AValue.ToJSON);
+  Result := DeepBase.CloudSync.Merge.JSONClone(AValue);
 end;
 
 function JSONValuesEqual(A, B: TJSONValue): Boolean;
 begin
-  if (A = nil) and (B = nil) then
-    Exit(True);
-  if (A = nil) or (B = nil) then
-    Exit(False);
-  Result := A.ToJSON = B.ToJSON;
+  Result := DeepBase.CloudSync.Merge.JSONValuesEqual(A, B);
 end;
 
 procedure JSONMergeArrays(ATarget, ASource: TJSONArray;
   AStrategy: TArrayMergeStrategy);
-var
-  I, J: Integer;
-  LSourceItem, LTargetItem, LCloned, LRemoved: TJSONValue;
-  LFound: Boolean;
 begin
-  case AStrategy of
-    amsReplace:
-      begin
-        // 清空目标数组并复制源数组内容
-        while ATarget.Count > 0 do
-        begin
-          LRemoved := ATarget.Remove(0);
-          LRemoved.Free;
-        end;
-        for I := 0 to ASource.Count - 1 do
-        begin
-          LCloned := JSONClone(ASource.Items[I]);
-          if LCloned <> nil then
-            ATarget.AddElement(LCloned);
-        end;
-      end;
-      
-    amsAppend:
-      begin
-        // 追加源数组元素到目标
-        for I := 0 to ASource.Count - 1 do
-        begin
-          LCloned := JSONClone(ASource.Items[I]);
-          if LCloned <> nil then
-            ATarget.AddElement(LCloned);
-        end;
-      end;
-      
-    amsMergeByIndex:
-      begin
-        // 按索引合并
-        for I := 0 to ASource.Count - 1 do
-        begin
-          LSourceItem := ASource.Items[I];
-          if I < ATarget.Count then
-          begin
-            LTargetItem := ATarget.Items[I];
-            // 如果两边都是对象，递归合并
-            if (LTargetItem is TJSONObject) and (LSourceItem is TJSONObject) then
-              JSONDeepMerge(TJSONObject(LTargetItem), TJSONObject(LSourceItem), amsMergeByIndex)
-            else
-            begin
-              // 否则用源值替换
-              LCloned := JSONClone(LSourceItem);
-              if LCloned <> nil then
-              begin
-                LRemoved := ATarget.Remove(I);
-                LRemoved.Free;
-                // TJSONArray没有Insert方法，需要重建
-                // 简化处理：对于非对象元素直接替换
-                ATarget.AddElement(LCloned);
-              end;
-            end;
-          end
-          else
-          begin
-            // 目标数组较短，追加
-            LCloned := JSONClone(LSourceItem);
-            if LCloned <> nil then
-              ATarget.AddElement(LCloned);
-          end;
-        end;
-      end;
-      
-    amsUnion:
-      begin
-        // 并集去重
-        for I := 0 to ASource.Count - 1 do
-        begin
-          LSourceItem := ASource.Items[I];
-          LFound := False;
-          for J := 0 to ATarget.Count - 1 do
-          begin
-            if JSONValuesEqual(ATarget.Items[J], LSourceItem) then
-            begin
-              LFound := True;
-              Break;
-            end;
-          end;
-          if not LFound then
-          begin
-            LCloned := JSONClone(LSourceItem);
-            if LCloned <> nil then
-              ATarget.AddElement(LCloned);
-          end;
-        end;
-      end;
-  end;
+  DeepBase.CloudSync.Merge.JSONMergeArrays(ATarget, ASource, AStrategy);
 end;
 
 procedure JSONDeepMerge(ATarget, ASource: TJSONObject;
   AArrayStrategy: TArrayMergeStrategy);
-var
-  LPair: TJSONPair;
-  LTargetValue, LSourceValue, LCloned: TJSONValue;
-  LKey: string;
 begin
-  if (ATarget = nil) or (ASource = nil) then
-    Exit;
-  
-  for LPair in ASource do
-  begin
-    LKey := LPair.JsonString.Value;
-    LSourceValue := LPair.JsonValue;
-    LTargetValue := ATarget.GetValue(LKey);
-    
-    if LTargetValue = nil then
-    begin
-      // 目标不存在此键，直接添加克隆
-      LCloned := JSONClone(LSourceValue);
-      if LCloned <> nil then
-        ATarget.AddPair(LKey, LCloned);
-    end
-    else if (LTargetValue is TJSONObject) and (LSourceValue is TJSONObject) then
-    begin
-      // 两边都是对象，递归合并
-      JSONDeepMerge(TJSONObject(LTargetValue), TJSONObject(LSourceValue), AArrayStrategy);
-    end
-    else if (LTargetValue is TJSONArray) and (LSourceValue is TJSONArray) then
-    begin
-      // 两边都是数组，按策略合并
-      JSONMergeArrays(TJSONArray(LTargetValue), TJSONArray(LSourceValue), AArrayStrategy);
-    end
-    else
-    begin
-      // 简单值或类型不匹配，用源值覆盖
-      LCloned := JSONClone(LSourceValue);
-      if LCloned <> nil then
-      begin
-        ATarget.RemovePair(LKey).Free;
-        ATarget.AddPair(LKey, LCloned);
-      end;
-    end;
-  end;
-end;
-
-{ TConfigVersion }
-
-class function TConfigVersion.Create(AVersion: Integer; AModifiedAt: TDateTime;
-  const AModifiedBy, AChecksum: string): TConfigVersion;
-begin
-  Result.Version := AVersion;
-  Result.ModifiedAt := AModifiedAt;
-  Result.ModifiedBy := AModifiedBy;
-  Result.Checksum := AChecksum;
-end;
-
-function TConfigVersion.ToJSON: TJSONObject;
-begin
-  Result := TJSONObject.Create;
-  Result.AddPair('version', TJSONNumber.Create(Version));
-  Result.AddPair('modifiedAt', DateToISO8601(ModifiedAt));
-  Result.AddPair('modifiedBy', ModifiedBy);
-  Result.AddPair('checksum', Checksum);
-end;
-
-class function TConfigVersion.FromJSON(AJSON: TJSONObject): TConfigVersion;
-begin
-  Result.Version := AJSON.GetValue<Integer>('version', 0);
-  Result.ModifiedAt := ISO8601ToDate(AJSON.GetValue<string>('modifiedAt', ''));
-  Result.ModifiedBy := AJSON.GetValue<string>('modifiedBy', '');
-  Result.Checksum := AJSON.GetValue<string>('checksum', '');
-end;
-
-{ TConfigItem }
-
-constructor TConfigItem.Create(const AKey: string; AItemType: TConfigItemType);
-begin
-  inherited Create;
-  FKey := AKey;
-  FItemType := AItemType;
-  FValue := '';
-  FIsDeleted := False;
-  FIsDirty := False;
-  FLocalVersion.Version := 0;
-  FRemoteVersion.Version := 0;
-end;
-
-destructor TConfigItem.Destroy;
-begin
-  inherited;
-end;
-
-function TConfigItem.ToJSON: TJSONObject;
-begin
-  Result := TJSONObject.Create;
-  Result.AddPair('key', FKey);
-  Result.AddPair('value', FValue);
-  Result.AddPair('type', TJSONNumber.Create(Ord(FItemType)));
-  Result.AddPair('isDeleted', TJSONBool.Create(FIsDeleted));
-  Result.AddPair('isDirty', TJSONBool.Create(FIsDirty));
-  Result.AddPair('localVersion', FLocalVersion.ToJSON);
-  Result.AddPair('remoteVersion', FRemoteVersion.ToJSON);
-end;
-
-class function TConfigItem.FromJSON(AJSON: TJSONObject): TConfigItem;
-var
-  LValue: TJSONValue;
-begin
-  Result := TConfigItem.Create(AJSON.GetValue<string>('key', ''));
-  Result.FValue := AJSON.GetValue<string>('value', '');
-  Result.FItemType := TConfigItemType(AJSON.GetValue<Integer>('type', 0));
-  Result.FIsDeleted := AJSON.GetValue<Boolean>('isDeleted', False);
-  Result.FIsDirty := AJSON.GetValue<Boolean>('isDirty', False);
-  
-  LValue := AJSON.GetValue('localVersion');
-  if LValue is TJSONObject then
-    Result.FLocalVersion := TConfigVersion.FromJSON(TJSONObject(LValue));
-    
-  LValue := AJSON.GetValue('remoteVersion');
-  if LValue is TJSONObject then
-    Result.FRemoteVersion := TConfigVersion.FromJSON(TJSONObject(LValue));
-end;
-
-function TConfigItem.Clone: TConfigItem;
-var
-  LJson: TJSONObject;
-begin
-  LJson := ToJSON;
-  try
-    Result := TConfigItem.FromJSON(LJson);
-  finally
-    LJson.Free;
-  end;
-end;
-
-function TConfigItem.GetStringValue: string;
-begin
-  Result := FValue;
-end;
-
-function TConfigItem.GetIntegerValue: Integer;
-begin
-  Result := StrToIntDef(FValue, 0);
-end;
-
-function TConfigItem.GetFloatValue: Double;
-begin
-  Result := StrToFloatDef(FValue, 0);
-end;
-
-function TConfigItem.GetBooleanValue: Boolean;
-begin
-  Result := SameText(FValue, 'true') or (FValue = '1');
-end;
-
-function TConfigItem.GetDateTimeValue: TDateTime;
-begin
-  if FValue <> '' then
-    Result := ISO8601ToDate(FValue)
-  else
-    Result := 0;
-end;
-
-function TConfigItem.GetJSONValue: TJSONValue;
-begin
-  if FValue <> '' then
-    Result := TJSONObject.ParseJSONValue(FValue)
-  else
-    Result := nil;
-end;
-
-procedure TConfigItem.SetStringValue(const AValue: string);
-begin
-  FValue := AValue;
-  FItemType := citString;
-  FIsDirty := True;
-end;
-
-procedure TConfigItem.SetIntegerValue(AValue: Integer);
-begin
-  FValue := IntToStr(AValue);
-  FItemType := citInteger;
-  FIsDirty := True;
-end;
-
-procedure TConfigItem.SetFloatValue(AValue: Double);
-begin
-  FValue := FloatToStr(AValue);
-  FItemType := citFloat;
-  FIsDirty := True;
-end;
-
-procedure TConfigItem.SetBooleanValue(AValue: Boolean);
-begin
-  if AValue then
-    FValue := 'true'
-  else
-    FValue := 'false';
-  FItemType := citBoolean;
-  FIsDirty := True;
-end;
-
-procedure TConfigItem.SetDateTimeValue(AValue: TDateTime);
-begin
-  FValue := DateToISO8601(AValue);
-  FItemType := citDateTime;
-  FIsDirty := True;
-end;
-
-procedure TConfigItem.SetJSONValue(AValue: TJSONValue);
-begin
-  if Assigned(AValue) then
-    FValue := AValue.ToJSON
-  else
-    FValue := '';
-  FItemType := citJSON;
-  FIsDirty := True;
-end;
-
-{ TSyncConflict }
-
-constructor TSyncConflict.Create(const AKey: string; ALocalItem, ARemoteItem: TConfigItem);
-begin
-  inherited Create;
-  FKey := AKey;
-  FLocalItem := ALocalItem;
-  FRemoteItem := ARemoteItem;
-  FResolved := False;
-  FResolution := crManual;
-end;
-
-destructor TSyncConflict.Destroy;
-begin
-  // Items are owned by stores, don't free them
-  inherited;
-end;
-
-procedure TSyncConflict.Resolve(AResolution: TConflictResolution);
-begin
-  FResolution := AResolution;
-  FResolved := True;
-end;
-
-function TSyncConflict.GetResolvedItem: TConfigItem;
-begin
-  Result := nil;
-  if not FResolved then
-    Exit;
-    
-  case FResolution of
-    crLocalWins:
-      Result := FLocalItem;
-    crRemoteWins:
-      Result := FRemoteItem;
-    crNewerWins:
-      begin
-        if FLocalItem.LocalVersion.ModifiedAt > FRemoteItem.RemoteVersion.ModifiedAt then
-          Result := FLocalItem
-        else
-          Result := FRemoteItem;
-      end;
-    crMerge, crManual:
-      Result := FLocalItem;  // Default to local for manual/merge
-  end;
-end;
-
-{ TSyncProgress }
-
-function TSyncProgress.ProgressPercent: Integer;
-begin
-  if TotalItems > 0 then
-    Result := (ProcessedItems * 100) div TotalItems
-  else
-    Result := 0;
-end;
-
-{ TSyncStatistics }
-
-procedure TSyncStatistics.Reset;
-begin
-  LastSyncTime := 0;
-  TotalSyncs := 0;
-  SuccessfulSyncs := 0;
-  FailedSyncs := 0;
-  TotalUploaded := 0;
-  TotalDownloaded := 0;
-  ConflictsResolved := 0;
-  AverageSyncDurationMs := 0;
-end;
-
-{ TCloudServiceConfig }
-
-class function TCloudServiceConfig.Default: TCloudServiceConfig;
-begin
-  Result.ServiceURL := 'https://api.DeepBase.cloud/v1';
-  Result.ApiKey := '';
-  Result.DeviceId := GenerateDeviceId;
-  Result.UserId := '';
-  Result.EncryptionKey := '';
-  Result.TimeoutSeconds := 30;
-  Result.RetryCount := 3;
-  Result.EnableCompression := True;
-  Result.EnableEncryption := True;
-  Result.SyncDirection := sdBidirectional;
-  Result.ConflictResolution := crNewerWins;
+  DeepBase.CloudSync.Merge.JSONDeepMerge(ATarget, ASource, AArrayStrategy);
 end;
 
 { TCloudSyncClient }
@@ -1151,35 +613,8 @@ end;
 
 class function TCloudSyncClient.EvaluateBatchUploadResponse(AResponse: TJSONObject;
   AItemCount: Integer): Boolean;
-var
-  LResults: TJSONValue;
-  LItemObj: TJSONValue;
-  I: Integer;
 begin
-  // 无响应/非成功/缺失 success 字段一律失败（fail-closed）
-  if not Assigned(AResponse) then
-    Exit(False);
-  if not AResponse.GetValue<Boolean>('success', False) then
-    Exit(False);
-
-  // 服务器逐条回传时：数量必须与提交项一致且每条 success，部分失败/静默丢项均判整体失败
-  LResults := AResponse.GetValue('results');
-  if Assigned(LResults) then
-  begin
-    if not (LResults is TJSONArray) then
-      Exit(False);
-    if TJSONArray(LResults).Count <> AItemCount then
-      Exit(False);
-    for I := 0 to TJSONArray(LResults).Count - 1 do
-    begin
-      LItemObj := TJSONArray(LResults).Items[I];
-      if not (LItemObj is TJSONObject) then
-        Exit(False);
-      if not TJSONObject(LItemObj).GetValue<Boolean>('success', False) then
-        Exit(False);
-    end;
-  end;
-  Result := True;
+  Result := EvaluateCloudBatchUploadResponse(AResponse, AItemCount);
 end;
 
 function TCloudSyncClient.DeleteRemoteConfig(const AKey: string): Boolean;
@@ -2089,197 +1524,6 @@ begin
   begin
     FAutoSyncTimer.Terminate;
     FAutoSyncTimer := nil;
-  end;
-end;
-
-{ TConfigChangeLog }
-
-constructor TConfigChangeLog.Create(const ALogPath: string);
-begin
-  inherited Create;
-  FLogPath := ALogPath;
-  FLock := TCriticalSection.Create;
-  TDirectory.CreateDirectory(TPath.GetDirectoryName(FLogPath));
-end;
-
-destructor TConfigChangeLog.Destroy;
-begin
-  FreeAndNil(FLock);
-  inherited;
-end;
-
-procedure TConfigChangeLog.LogChange(const AKey, AOldValue, ANewValue: string;
-  AChangeType: string);
-var
-  LEntry: TJSONObject;
-  LFile: TStreamWriter;
-begin
-  FLock.Enter;
-  try
-    LEntry := TJSONObject.Create;
-    try
-      LEntry.AddPair('timestamp', DateToISO8601(Now));
-      LEntry.AddPair('type', 'change');
-      LEntry.AddPair('changeType', AChangeType);
-      LEntry.AddPair('key', AKey);
-      LEntry.AddPair('oldValue', AOldValue);
-      LEntry.AddPair('newValue', ANewValue);
-      
-      LFile := TStreamWriter.Create(FLogPath, True, TEncoding.UTF8);
-      try
-        LFile.WriteLine(LEntry.ToJSON);
-      finally
-        LFile.Free;
-      end;
-    finally
-      LEntry.Free;
-    end;
-  finally
-    FLock.Leave;
-  end;
-end;
-
-procedure TConfigChangeLog.LogSync(const ASyncId: string; ASuccess: Boolean;
-  const ADetails: string);
-var
-  LEntry: TJSONObject;
-  LFile: TStreamWriter;
-begin
-  FLock.Enter;
-  try
-    LEntry := TJSONObject.Create;
-    try
-      LEntry.AddPair('timestamp', DateToISO8601(Now));
-      LEntry.AddPair('type', 'sync');
-      LEntry.AddPair('syncId', ASyncId);
-      LEntry.AddPair('success', TJSONBool.Create(ASuccess));
-      LEntry.AddPair('details', ADetails);
-      
-      LFile := TStreamWriter.Create(FLogPath, True, TEncoding.UTF8);
-      try
-        LFile.WriteLine(LEntry.ToJSON);
-      finally
-        LFile.Free;
-      end;
-    finally
-      LEntry.Free;
-    end;
-  finally
-    FLock.Leave;
-  end;
-end;
-
-procedure TConfigChangeLog.LogConflict(const AKey: string;
-  AResolution: TConflictResolution);
-var
-  LEntry: TJSONObject;
-  LFile: TStreamWriter;
-  LResStr: string;
-begin
-  case AResolution of
-    crLocalWins: LResStr := 'LocalWins';
-    crRemoteWins: LResStr := 'RemoteWins';
-    crNewerWins: LResStr := 'NewerWins';
-    crMerge: LResStr := 'Merge';
-    crManual: LResStr := 'Manual';
-  end;
-  
-  FLock.Enter;
-  try
-    LEntry := TJSONObject.Create;
-    try
-      LEntry.AddPair('timestamp', DateToISO8601(Now));
-      LEntry.AddPair('type', 'conflict');
-      LEntry.AddPair('key', AKey);
-      LEntry.AddPair('resolution', LResStr);
-      
-      LFile := TStreamWriter.Create(FLogPath, True, TEncoding.UTF8);
-      try
-        LFile.WriteLine(LEntry.ToJSON);
-      finally
-        LFile.Free;
-      end;
-    finally
-      LEntry.Free;
-    end;
-  finally
-    FLock.Leave;
-  end;
-end;
-
-function TConfigChangeLog.GetRecentChanges(ACount: Integer): TJSONArray;
-var
-  LLines: TStringList;
-  I, LStart: Integer;
-  LObj: TJSONObject;
-begin
-  Result := TJSONArray.Create;
-  
-  if not TFile.Exists(FLogPath) then
-    Exit;
-    
-  FLock.Enter;
-  try
-    LLines := TStringList.Create;
-    try
-      LLines.LoadFromFile(FLogPath, TEncoding.UTF8);
-      LStart := Max(0, LLines.Count - ACount);
-      for I := LLines.Count - 1 downto LStart do
-      begin
-        LObj := TJSONObject.ParseJSONValue(LLines[I]) as TJSONObject;
-        if Assigned(LObj) then
-          Result.Add(LObj);
-      end;
-    finally
-      LLines.Free;
-    end;
-  finally
-    FLock.Leave;
-  end;
-end;
-
-procedure TConfigChangeLog.Cleanup(ADaysToKeep: Integer);
-var
-  LLines, LNewLines: TStringList;
-  I: Integer;
-  LObj: TJSONObject;
-  LTimestamp: TDateTime;
-  LCutoff: TDateTime;
-begin
-  if not TFile.Exists(FLogPath) then
-    Exit;
-    
-  LCutoff := IncDay(Now, -ADaysToKeep);
-  
-  FLock.Enter;
-  try
-    LLines := TStringList.Create;
-    LNewLines := TStringList.Create;
-    try
-      LLines.LoadFromFile(FLogPath, TEncoding.UTF8);
-      
-      for I := 0 to LLines.Count - 1 do
-      begin
-        LObj := TJSONObject.ParseJSONValue(LLines[I]) as TJSONObject;
-        if Assigned(LObj) then
-        begin
-          try
-            LTimestamp := ISO8601ToDate(LObj.GetValue<string>('timestamp', ''));
-            if LTimestamp >= LCutoff then
-              LNewLines.Add(LLines[I]);
-          finally
-            LObj.Free;
-          end;
-        end;
-      end;
-      
-      LNewLines.SaveToFile(FLogPath, TEncoding.UTF8);
-    finally
-      LLines.Free;
-      LNewLines.Free;
-    end;
-  finally
-    FLock.Leave;
   end;
 end;
 

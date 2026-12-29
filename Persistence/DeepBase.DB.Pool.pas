@@ -7,10 +7,10 @@
   所属包: DeepBasePersistence
   功能:
   - 官方 profile 路径支持 SQLite + PostgreSQL 双数据库并存
-  - 保留?DatabaseType/ConnectionString 兼容入口
-  - 杩炴帴鍋ュ悍妫€鏌?
+  - 保留旧 DatabaseType/ConnectionString 兼容入口
+  - 连接健康检查
   - 空闲连接回收
-  - 杩炴帴娉勬紡妫€娴?
+  - 连接泄漏检测
   - 详细统计监控
   - 连接预热
   - 自动重连
@@ -18,7 +18,7 @@
   线程安全: 所有公共方法都是线程安全的
 
   用法:
-    // 鍒涘缓杩炴帴姹?
+    // 创建连接池
     Pool := TUniConnectionPool.Create;
     Pool.DatabaseType := dbSQLite;
     Pool.ConnectionString := 'path/to/db.sqlite';
@@ -50,96 +50,50 @@ uses
   FireDAC.Comp.Client, FireDAC.Stan.Def, FireDAC.Stan.Async,
   FireDAC.DApt, FireDAC.Stan.Option, FireDAC.Stan.Error,
   FireDAC.Phys.Intf, FireDAC.Stan.Pool, DeepBase.Exceptions,
-  DeepBase.RuntimeContext;
+  DeepBase.RuntimeContext, DeepBase.DB.Pool.Monitor;
 
 type
-  /// <summary>支持的数据库类型</summary>
-  TDatabaseType = (
-    dbSQLite,
-    dbMySQL,
-    dbPostgreSQL,
-    dbSQLServer,
-    dbOracle,
-    dbFirebird,
-    dbInterBase
-  );
+  /// <summary>支持的数据库类型（类型别名，定义见 DeepBase.DB.Pool.Monitor）</summary>
+  TDatabaseType = DeepBase.DB.Pool.Monitor.TDatabaseType;
+  /// <summary>显式数据库连接配置（类型别名）</summary>
+  TDBConnectionProfile = DeepBase.DB.Pool.Monitor.TDBConnectionProfile;
+  /// <summary>连接状态（类型别名）</summary>
+  TConnectionState = DeepBase.DB.Pool.Monitor.TConnectionState;
+  /// <summary>连接池事件类型（类型别名）</summary>
+  TPoolEventType = DeepBase.DB.Pool.Monitor.TPoolEventType;
+  /// <summary>连接池事件（类型别名）</summary>
+  TPoolEvent = DeepBase.DB.Pool.Monitor.TPoolEvent;
+  /// <summary>连接池统计信息（类型别名）</summary>
+  TPoolStatistics = DeepBase.DB.Pool.Monitor.TPoolStatistics;
 
-  /// <summary>Explicit database connection profile for app-level named pools.</summary>
-  TDBConnectionProfile = record
-    DatabaseType: TDatabaseType;
-    Database: string;
-    Host: string;
-    Port: Integer;
-    Username: string;
-    Password: string;
-    CharacterSet: string;
-    ApplicationName: string;
-    SSLMode: string;
-    VendorLib: string;
-    SQLiteLockingMode: string;
-    SQLiteSynchronous: string;
-    SQLiteJournalMode: string;
-    SQLiteOpenMode: string;
-    ConnectTimeoutSec: Integer;
-    CommandTimeoutSec: Integer;
-    Pooled: Boolean;
-    PoolMaxItems: Integer;
-    ExtraParams: string;
+const
+  dbSQLite = DeepBase.DB.Pool.Monitor.dbSQLite;
+  dbMySQL = DeepBase.DB.Pool.Monitor.dbMySQL;
+  dbPostgreSQL = DeepBase.DB.Pool.Monitor.dbPostgreSQL;
+  dbSQLServer = DeepBase.DB.Pool.Monitor.dbSQLServer;
+  dbOracle = DeepBase.DB.Pool.Monitor.dbOracle;
+  dbFirebird = DeepBase.DB.Pool.Monitor.dbFirebird;
+  dbInterBase = DeepBase.DB.Pool.Monitor.dbInterBase;
 
-    class function SQLite(const DatabasePath: string): TDBConnectionProfile; static;
-    class function PostgreSQL(const Host, Database, Username,
-      Password: string; Port: Integer = 5432): TDBConnectionProfile; static;
-    procedure Validate;
-    function SameConnectionAs(const Other: TDBConnectionProfile): Boolean;
-  end;
+  csIdle = DeepBase.DB.Pool.Monitor.csIdle;
+  csInUse = DeepBase.DB.Pool.Monitor.csInUse;
+  csInvalid = DeepBase.DB.Pool.Monitor.csInvalid;
+  csValidating = DeepBase.DB.Pool.Monitor.csValidating;
 
-  /// <summary>杩炴帴鐘舵€?/summary>
-  TConnectionState = (
-    csIdle,       // 空闲可用
-    csInUse,      // 正在使用
-    csInvalid,    // 无效需移除
-    csValidating  // 正在验证
-  );
+  peConnectionCreated = DeepBase.DB.Pool.Monitor.peConnectionCreated;
+  peConnectionDestroyed = DeepBase.DB.Pool.Monitor.peConnectionDestroyed;
+  peConnectionAcquired = DeepBase.DB.Pool.Monitor.peConnectionAcquired;
+  peConnectionReleased = DeepBase.DB.Pool.Monitor.peConnectionReleased;
+  peConnectionValidated = DeepBase.DB.Pool.Monitor.peConnectionValidated;
+  peConnectionInvalidated = DeepBase.DB.Pool.Monitor.peConnectionInvalidated;
+  peConnectionLeakDetected = DeepBase.DB.Pool.Monitor.peConnectionLeakDetected;
+  pePoolExhausted = DeepBase.DB.Pool.Monitor.pePoolExhausted;
 
-  /// <summary>连接池事件类?/summary>
-  TPoolEventType = (
-    peConnectionCreated,
-    peConnectionDestroyed,
-    peConnectionAcquired,
-    peConnectionReleased,
-    peConnectionValidated,
-    peConnectionInvalidated,
-    peConnectionLeakDetected,
-    pePoolExhausted
-  );
-
-  /// <summary>连接池事件</summary>
-  TPoolEvent = procedure(Sender: TObject; EventType: TPoolEventType;
-    const Message: string) of object;
-
-  /// <summary>连接池统计信?/summary>
-  TPoolStatistics = record
-    TotalConnections: Integer;
-    ActiveConnections: Integer;
-    IdleConnections: Integer;
-    WaitingRequests: Integer;
-    TotalAcquires: Int64;
-    TotalReleases: Int64;
-    TotalCreates: Int64;
-    TotalDestroys: Int64;
-    TotalTimeouts: Int64;
-    TotalValidations: Int64;
-    TotalInvalidations: Int64;
-    AverageWaitTimeMs: Double;
-    MaxWaitTimeMs: Int64;
-    LeaksDetected: Integer;
-    PoolUptime: TTimeSpan;
-    function ToString: string;
-  end;
+type
 
   TUniConnectionPool = class;
 
-  /// <summary>池化连接包装?/summary>
+  /// <summary>池化连接包装器</summary>
   TPooledConnection = class
   private
     FPool: TUniConnectionPool;
@@ -167,7 +121,7 @@ type
     /// <summary>标记为无效</summary>
     procedure Invalidate;
 
-    /// <summary>验证连接有效?/summary>
+    /// <summary>验证连接有效性</summary>
     function Validate: Boolean;
 
     /// <summary>Set connection state (for unit-test regression scenarios only).</summary>
@@ -185,19 +139,8 @@ type
     property AcquireCount: Int64 read FAcquireCount;
   end;
 
-  /// <summary>连接池配置</summary>
-  TPoolConfig = record
-    MinSize: Integer;
-    MaxSize: Integer;
-    AcquireTimeoutMs: Cardinal;
-    IdleTimeoutSec: Integer;
-    MaxLifetimeSec: Integer;
-    ValidationIntervalSec: Integer;
-    LeakDetectionThresholdSec: Integer;
-    ValidationQuery: string;
-    AutoCommit: Boolean;
-    class function Default: TPoolConfig; static;
-  end;
+  /// <summary>连接池配置（类型别名）</summary>
+  TPoolConfig = DeepBase.DB.Pool.Monitor.TPoolConfig;
 
   /// <summary>高级数据库连接池</summary>
   TUniConnectionPool = class
@@ -257,7 +200,7 @@ type
     /// <summary>Configure pool from explicit profile. Must be called before Initialize.</summary>
     procedure Configure(const AProfile: TDBConnectionProfile);
 
-    /// <summary>鍏抽棴杩炴帴姹?/summary>
+    /// <summary>关闭连接池</summary>
     procedure Shutdown;
 
     /// <summary>获取一个连接</summary>
@@ -266,19 +209,19 @@ type
     /// <summary>Create a configured FireDAC connection without opening it.</summary>
     function CreateUnopenedConnection: TFDConnection;
 
-    /// <summary>获取连接（带超时?/summary>
+    /// <summary>获取连接（带超时）</summary>
     function TryGetConnection(TimeoutMs: Cardinal; out Conn: TPooledConnection): Boolean;
 
-    /// <summary>执行操作（自动获取和释放连接?/summary>
+    /// <summary>执行操作（自动获取和释放连接）</summary>
     procedure Execute(Proc: TProc<TFDConnection>);
 
-    /// <summary>执行查询（自动获取和释放连接?/summary>
+    /// <summary>执行查询（自动获取和释放连接）</summary>
     function Query<T>(Func: TFunc<TFDConnection, T>): T;
 
-    /// <summary>娓呯┖鎵€鏈夌┖闂茶繛鎺?/summary>
+    /// <summary>清空所有空闲连接</summary>
     procedure ClearIdleConnections;
 
-    /// <summary>寮哄埗鍥炴敹鎵€鏈夎繛鎺?/summary>
+    /// <summary>强制回收所有连接</summary>
     procedure RecycleAllConnections;
 
     /// <summary>获取统计信息</summary>
@@ -287,10 +230,10 @@ type
     /// <summary>重置统计信息</summary>
     procedure ResetStatistics;
 
-    /// <summary>棰勭儹杩炴帴姹?/summary>
+    /// <summary>预热连接池</summary>
     procedure Warmup(Count: Integer = 0);
 
-    // 灞炴€?
+    // 属性
     property DatabaseType: TDatabaseType read FDatabaseType write SetDatabaseType;
     property ConnectionString: string read FConnectionString write SetConnectionString;
     property Profile: TDBConnectionProfile read FProfile;
@@ -337,10 +280,10 @@ type
       const Profile: TDBConnectionProfile; const Config: TPoolConfig;
       AutoInitialize: Boolean = False): TUniConnectionPool; overload;
 
-    /// <summary>娉ㄥ唽杩炴帴姹?/summary>
+    /// <summary>注册连接池</summary>
     class procedure RegisterPool(const Name: string; Pool: TUniConnectionPool);
 
-    /// <summary>绉婚櫎杩炴帴姹?/summary>
+    /// <summary>移除连接池</summary>
     class procedure RemovePool(const Name: string);
 
     /// <summary>获取所有池名称</summary>
@@ -370,10 +313,10 @@ type
     procedure ShutdownAll;
   end;
 
-/// <summary>获取默认连接?/summary>
+/// <summary>获取默认连接池</summary>
 function DefaultPool: TUniConnectionPool;
 
-/// <summary>设置默认连接?/summary>
+/// <summary>设置默认连接池</summary>
 procedure SetDefaultPool(Pool: TUniConnectionPool);
 
 /// <summary>Get the default DB pool provider facade.</summary>
@@ -540,163 +483,6 @@ end;
 function CreateDBPoolManagerRuntimeComponent: IRuntimeComponent;
 begin
   Result := TDBPoolManagerRuntimeComponent.Create;
-end;
-
-{ TPoolStatistics }
-
-function TPoolStatistics.ToString: string;
-begin
-  Result := Format(
-    'Connection pool statistics' + sLineBreak +
-    '  Total connections: %d' + sLineBreak +
-    '  Active connections: %d' + sLineBreak +
-    '  Idle connections: %d' + sLineBreak +
-    '  Waiting requests: %d' + sLineBreak +
-    '  Total acquires: %d' + sLineBreak +
-    '  Total releases: %d' + sLineBreak +
-    '  Total creates: %d' + sLineBreak +
-    '  Total destroys: %d' + sLineBreak +
-    '  Timeouts: %d' + sLineBreak +
-    '  Validations: %d' + sLineBreak +
-    '  Invalidations: %d' + sLineBreak +
-    '  Average wait: %.2f ms' + sLineBreak +
-    '  Max wait: %d ms' + sLineBreak +
-    '  Leaks detected: %d' + sLineBreak +
-    '  Uptime: %s',
-    [TotalConnections, ActiveConnections, IdleConnections, WaitingRequests,
-     TotalAcquires, TotalReleases, TotalCreates, TotalDestroys,
-     TotalTimeouts, TotalValidations, TotalInvalidations,
-     AverageWaitTimeMs, MaxWaitTimeMs, LeaksDetected,
-     Format('%d days %d hours %d minutes',
-       [Trunc(PoolUptime.TotalDays), PoolUptime.Hours, PoolUptime.Minutes])]);
-end;
-{ TDBConnectionProfile }
-{ TDBConnectionProfile }
-
-function DatabaseTypeToText(DatabaseType: TDatabaseType): string;
-begin
-  case DatabaseType of
-    dbSQLite: Result := 'SQLite';
-    dbMySQL: Result := 'MySQL';
-    dbPostgreSQL: Result := 'PostgreSQL';
-    dbSQLServer: Result := 'SQLServer';
-    dbOracle: Result := 'Oracle';
-    dbFirebird: Result := 'Firebird';
-    dbInterBase: Result := 'InterBase';
-  else
-    Result := 'Unknown';
-  end;
-end;
-
-class function TDBConnectionProfile.SQLite(
-  const DatabasePath: string): TDBConnectionProfile;
-begin
-  Result := Default(TDBConnectionProfile);
-  Result.DatabaseType := dbSQLite;
-  Result.Database := DatabasePath;
-  Result.SQLiteLockingMode := 'Normal';
-  Result.SQLiteSynchronous := 'Normal';
-  Result.SQLiteJournalMode := 'WAL';
-  Result.SQLiteOpenMode := 'CreateUTF8';
-  Result.CharacterSet := 'UTF8';
-  Result.ApplicationName := 'DeepBase';
-  Result.ConnectTimeoutSec := 30;
-  Result.CommandTimeoutSec := 0;
-  Result.Pooled := False;
-  Result.PoolMaxItems := 0;
-end;
-
-class function TDBConnectionProfile.PostgreSQL(const Host, Database, Username,
-  Password: string; Port: Integer): TDBConnectionProfile;
-begin
-  Result := Default(TDBConnectionProfile);
-  Result.DatabaseType := dbPostgreSQL;
-  Result.Host := Host;
-  Result.Port := Port;
-  Result.Database := Database;
-  Result.Username := Username;
-  Result.Password := Password;
-  Result.CharacterSet := 'UTF8';
-  Result.ApplicationName := 'DeepBase';
-  Result.SSLMode := 'prefer';
-  Result.ConnectTimeoutSec := 30;
-  Result.CommandTimeoutSec := 0;
-  Result.Pooled := False;
-  Result.PoolMaxItems := 0;
-end;
-
-procedure TDBConnectionProfile.Validate;
-begin
-  case DatabaseType of
-    dbSQLite:
-      begin
-        if Trim(Database) = '' then
-          raise EDatabaseException.Create('SQLite profile requires a database path');
-      end;
-
-    dbPostgreSQL:
-      begin
-        if Trim(Host) = '' then
-          raise EDatabaseException.Create('PostgreSQL profile requires a host');
-        if (Port <= 0) or (Port > 65535) then
-          raise EDatabaseException.CreateFmt('PostgreSQL profile has invalid port: %d', [Port]);
-        if Trim(Database) = '' then
-          raise EDatabaseException.Create('PostgreSQL profile requires a database name');
-        if Trim(Username) = '' then
-          raise EDatabaseException.Create('PostgreSQL profile requires a username');
-      end;
-  else
-    raise EDatabaseException.CreateFmt(
-      'Explicit connection profiles currently support SQLite and PostgreSQL only, not %s',
-      [DatabaseTypeToText(DatabaseType)]);
-  end;
-
-  if ConnectTimeoutSec < 0 then
-    raise EDatabaseException.Create('Connection profile connect timeout must be >= 0');
-  if CommandTimeoutSec < 0 then
-    raise EDatabaseException.Create('Connection profile command timeout must be >= 0');
-  if PoolMaxItems < 0 then
-    raise EDatabaseException.Create('Connection profile pool max items must be >= 0');
-end;
-
-function TDBConnectionProfile.SameConnectionAs(
-  const Other: TDBConnectionProfile): Boolean;
-begin
-  Result :=
-    (DatabaseType = Other.DatabaseType) and
-    (Database = Other.Database) and
-    SameText(Host, Other.Host) and
-    (Port = Other.Port) and
-    (Username = Other.Username) and
-    (Password = Other.Password) and
-    (CharacterSet = Other.CharacterSet) and
-    (ApplicationName = Other.ApplicationName) and
-    (SSLMode = Other.SSLMode) and
-    (VendorLib = Other.VendorLib) and
-    (SQLiteLockingMode = Other.SQLiteLockingMode) and
-    (SQLiteSynchronous = Other.SQLiteSynchronous) and
-    (SQLiteJournalMode = Other.SQLiteJournalMode) and
-    (SQLiteOpenMode = Other.SQLiteOpenMode) and
-    (ConnectTimeoutSec = Other.ConnectTimeoutSec) and
-    (CommandTimeoutSec = Other.CommandTimeoutSec) and
-    (Pooled = Other.Pooled) and
-    (PoolMaxItems = Other.PoolMaxItems) and
-    (ExtraParams = Other.ExtraParams);
-end;
-
-{ TPoolConfig }
-
-class function TPoolConfig.Default: TPoolConfig;
-begin
-  Result.MinSize := 2;
-  Result.MaxSize := 10;
-  Result.AcquireTimeoutMs := 30000;  // 30移
-  Result.IdleTimeoutSec := 300;      // 5分钟
-  Result.MaxLifetimeSec := 3600;     // 1小时
-  Result.ValidationIntervalSec := 60; // 1分钟
-  Result.LeakDetectionThresholdSec := 120; // 2分钟
-  Result.ValidationQuery := 'SELECT 1';
-  Result.AutoCommit := True;
 end;
 
 { TPooledConnection }
@@ -991,14 +777,7 @@ begin
     FConnectionString := AProfile.Database;
   end;
 
-  case AProfile.DatabaseType of
-    dbSQLite, dbMySQL, dbPostgreSQL, dbSQLServer:
-      FConfig.ValidationQuery := 'SELECT 1';
-    dbOracle:
-      FConfig.ValidationQuery := 'SELECT 1 FROM DUAL';
-    dbFirebird, dbInterBase:
-      FConfig.ValidationQuery := 'SELECT 1 FROM RDB$DATABASE';
-  end;
+  FConfig.ValidationQuery := PoolDefaultValidationQuery(AProfile.DatabaseType);
 end;
 
 procedure TUniConnectionPool.Initialize;
@@ -1161,17 +940,7 @@ end;
 
 function TUniConnectionPool.GetDriverName: string;
 begin
-  case FDatabaseType of
-    dbSQLite:     Result := 'SQLite';
-    dbMySQL:      Result := 'MySQL';
-    dbPostgreSQL: Result := 'PG';
-    dbSQLServer:  Result := 'MSSQL';
-    dbOracle:     Result := 'Ora';
-    dbFirebird:   Result := 'FB';
-    dbInterBase:  Result := 'IB';
-  else
-    Result := 'SQLite';
-  end;
+  Result := PoolDriverNameForType(FDatabaseType);
 end;
 
 procedure TUniConnectionPool.SetDatabaseType(const Value: TDatabaseType);
@@ -1181,16 +950,7 @@ begin
   FDatabaseType := Value;
   FProfile.DatabaseType := Value;
   FUseProfile := False;
-
-  // 设置默认验证查询
-  case Value of
-    dbSQLite, dbMySQL, dbPostgreSQL, dbSQLServer:
-      FConfig.ValidationQuery := 'SELECT 1';
-    dbOracle:
-      FConfig.ValidationQuery := 'SELECT 1 FROM DUAL';
-    dbFirebird, dbInterBase:
-      FConfig.ValidationQuery := 'SELECT 1 FROM RDB$DATABASE';
-  end;
+  FConfig.ValidationQuery := PoolDefaultValidationQuery(Value);
 end;
 
 procedure TUniConnectionPool.SetConnectionString(const Value: string);
@@ -1234,212 +994,23 @@ begin
   end;
 end;
 
-function SplitConnStrRight(const S: string; FieldCount: Integer): TArray<string>;
-begin
-  SetLength(Result, FieldCount);
-  var Remaining := S;
-  for var I := FieldCount - 1 downto 1 do
-  begin
-    var Sep := Remaining.LastDelimiter(';');
-    if Sep < 0 then
-    begin
-      Result[I] := Remaining;
-      SetLength(Result, I + 1);
-      Exit;
-    end;
-    Result[I] := Remaining.Substring(Sep + 1);
-    Remaining := Remaining.Substring(0, Sep);
-  end;
-  Result[0] := Remaining;
-end;
-
 procedure TUniConnectionPool.ApplyExtraParams(Conn: TFDConnection;
   const ExtraParams: string);
-var
-  Items: TArray<string>;
-  Item: string;
-  Sep: Integer;
-  Key, Value: string;
 begin
-  if ExtraParams = '' then
-    Exit;
-
-  Items := ExtraParams.Split([';']);
-  for Item in Items do
-  begin
-    if Trim(Item) = '' then
-      Continue;
-
-    Sep := Item.IndexOf('=');
-    if Sep <= 0 then
-      Continue;
-
-    Key := Trim(Item.Substring(0, Sep));
-    Value := Trim(Item.Substring(Sep + 1));
-    if Key <> '' then
-      Conn.Params.Values[Key] := Value;
-  end;
+  ApplyExtraParamsToConnection(Conn, ExtraParams);
 end;
 
 procedure TUniConnectionPool.ConfigureConnectionFromProfile(Conn: TFDConnection);
 begin
-  Conn.DriverName := GetDriverName;
-
-  case FProfile.DatabaseType of
-    dbSQLite:
-      begin
-        Conn.Params.Database := FProfile.Database;
-        Conn.Params.Values['LockingMode'] := FProfile.SQLiteLockingMode;
-        Conn.Params.Values['Synchronous'] := FProfile.SQLiteSynchronous;
-        Conn.Params.Values['JournalMode'] := FProfile.SQLiteJournalMode;
-        Conn.Params.Values['OpenMode'] := FProfile.SQLiteOpenMode;
-      end;
-
-    dbPostgreSQL:
-      begin
-        Conn.Params.Values['Server'] := FProfile.Host;
-        Conn.Params.Values['Port'] := IntToStr(FProfile.Port);
-        Conn.Params.Database := FProfile.Database;
-        Conn.Params.UserName := FProfile.Username;
-        Conn.Params.Password := FProfile.Password;
-        Conn.Params.Values['CharacterSet'] := FProfile.CharacterSet;
-        Conn.Params.Values['ApplicationName'] := FProfile.ApplicationName;
-        if FProfile.SSLMode <> '' then
-          Conn.Params.Values['PGAdvanced'] := 'sslmode=' + FProfile.SSLMode;
-        if FProfile.ConnectTimeoutSec > 0 then
-          Conn.Params.Values['LoginTimeout'] := IntToStr(FProfile.ConnectTimeoutSec);
-        if FProfile.VendorLib <> '' then
-          Conn.Params.Values['VendorLib'] := FProfile.VendorLib;
-        if FProfile.Pooled then
-        begin
-          Conn.Params.Values['Pooled'] := 'True';
-          if FProfile.PoolMaxItems > 0 then
-            Conn.Params.Values['POOL_MaximumItems'] := IntToStr(FProfile.PoolMaxItems);
-        end;
-      end;
-  else
-    begin
-      Conn.Params.Database := FProfile.Database;
-      if FProfile.Host <> '' then
-        Conn.Params.Values['Server'] := FProfile.Host;
-      if FProfile.Port > 0 then
-        Conn.Params.Values['Port'] := IntToStr(FProfile.Port);
-      if FProfile.Username <> '' then
-        Conn.Params.UserName := FProfile.Username;
-      if FProfile.Password <> '' then
-        Conn.Params.Password := FProfile.Password;
-    end;
-  end;
-
-  ApplyExtraParams(Conn, FProfile.ExtraParams);
+  ConfigureConnectionFromProfileHelper(Conn, FProfile, FConfig);
 end;
 
 procedure TUniConnectionPool.ConfigureConnection(Conn: TFDConnection);
 begin
   if FUseProfile then
-  begin
-    ConfigureConnectionFromProfile(Conn);
-    Conn.LoginPrompt := False;
-    Conn.TxOptions.AutoCommit := FConfig.AutoCommit;
-    Conn.ResourceOptions.AutoReconnect := True;
-    Conn.ResourceOptions.KeepConnection := True;
-    if FProfile.CommandTimeoutSec > 0 then
-      Conn.ResourceOptions.CmdExecTimeout := FProfile.CommandTimeoutSec * 1000;
-    Exit;
-  end;
-
-  Conn.DriverName := GetDriverName;
-
-  case FDatabaseType of
-    dbSQLite:
-      begin
-        Conn.Params.Database := FConnectionString;
-        Conn.Params.Values['LockingMode'] := 'Normal';
-        Conn.Params.Values['Synchronous'] := 'Normal';
-        Conn.Params.Values['JournalMode'] := 'WAL';
-        Conn.Params.Values['OpenMode'] := 'CreateUTF8';
-      end;
-
-    dbMySQL:
-      begin
-        // 格式: server;port;database;user;password (password last, may contain ';')
-        var Parts := SplitConnStrRight(FConnectionString, 5);
-        if Length(Parts) >= 5 then
-        begin
-          Conn.Params.Values['Server'] := Parts[0];
-          Conn.Params.Values['Port'] := Parts[1];
-          Conn.Params.Database := Parts[2];
-          Conn.Params.UserName := Parts[3];
-          Conn.Params.Password := Parts[4];
-        end
-        else
-          Conn.Params.Database := FConnectionString;
-        Conn.Params.Values['CharacterSet'] := 'utf8mb4';
-      end;
-
-    dbPostgreSQL:
-      begin
-        var Parts := SplitConnStrRight(FConnectionString, 5);
-        if Length(Parts) >= 5 then
-        begin
-          Conn.Params.Values['Server'] := Parts[0];
-          Conn.Params.Values['Port'] := Parts[1];
-          Conn.Params.Database := Parts[2];
-          Conn.Params.UserName := Parts[3];
-          Conn.Params.Password := Parts[4];
-        end
-        else
-          Conn.Params.Database := FConnectionString;
-        Conn.Params.Values['CharacterSet'] := 'UTF8';
-      end;
-
-    dbSQLServer:
-      begin
-        var Parts := SplitConnStrRight(FConnectionString, 4);
-        if Length(Parts) >= 4 then
-        begin
-          Conn.Params.Values['Server'] := Parts[0];
-          Conn.Params.Database := Parts[1];
-          Conn.Params.UserName := Parts[2];
-          Conn.Params.Password := Parts[3];
-        end
-        else
-          Conn.Params.Database := FConnectionString;
-      end;
-
-    dbOracle:
-      begin
-        var Parts := SplitConnStrRight(FConnectionString, 3);
-        if Length(Parts) >= 3 then
-        begin
-          Conn.Params.Database := Parts[0];
-          Conn.Params.UserName := Parts[1];
-          Conn.Params.Password := Parts[2];
-        end
-        else
-          Conn.Params.Database := FConnectionString;
-      end;
-
-    dbFirebird, dbInterBase:
-      begin
-        var Parts := SplitConnStrRight(FConnectionString, 4);
-        if Length(Parts) >= 4 then
-        begin
-          Conn.Params.Database := Parts[0];
-          Conn.Params.UserName := Parts[1];
-          Conn.Params.Password := Parts[2];
-          Conn.Params.Values['CharacterSet'] := 'UTF8';
-        end
-        else
-          Conn.Params.Database := FConnectionString;
-      end;
-  end;
-
-  // 通用设置
-  Conn.LoginPrompt := False;
-  Conn.TxOptions.AutoCommit := FConfig.AutoCommit;
-  Conn.ResourceOptions.AutoReconnect := True;
-  Conn.ResourceOptions.KeepConnection := True;
+    ConfigureConnectionFromProfileHelper(Conn, FProfile, FConfig)
+  else
+    ConfigureLegacyConnectionHelper(Conn, FDatabaseType, FConnectionString, FConfig);
 end;
 
 function TUniConnectionPool.FindAvailableConnection: TPooledConnection;
@@ -1461,7 +1032,7 @@ begin
       end
       else
       begin
-        // 无效连接，标记移?
+        // 无效连接，标记移除
         Pooled.Invalidate;
       end;
     end;
@@ -1533,7 +1104,7 @@ begin
         Exit;
       end;
 
-      // 无可用连接，尝试创建新连?
+      // 无可用连接，尝试创建新连接
       if FPool.Count < FConfig.MaxSize then
       begin
         try
@@ -1567,7 +1138,7 @@ begin
       FLock.Leave;
     end;
 
-    // 妫€鏌ヨ秴鏃?
+    // 检查超时
     ElapsedMs := Stopwatch.ElapsedMilliseconds;
     if ElapsedMs >= TimeoutMs then
       Exit(False);
@@ -2018,20 +1589,6 @@ begin
 end;
 
 { TPoolManager }
-
-function SamePoolConfig(const Left, Right: TPoolConfig): Boolean;
-begin
-  Result :=
-    (Left.MinSize = Right.MinSize) and
-    (Left.MaxSize = Right.MaxSize) and
-    (Left.AcquireTimeoutMs = Right.AcquireTimeoutMs) and
-    (Left.IdleTimeoutSec = Right.IdleTimeoutSec) and
-    (Left.MaxLifetimeSec = Right.MaxLifetimeSec) and
-    (Left.ValidationIntervalSec = Right.ValidationIntervalSec) and
-    (Left.LeakDetectionThresholdSec = Right.LeakDetectionThresholdSec) and
-    (Left.ValidationQuery = Right.ValidationQuery) and
-    (Left.AutoCommit = Right.AutoCommit);
-end;
 
 class constructor TPoolManager.Create;
 begin
