@@ -35,7 +35,8 @@ uses
   DeepBase.HB.State.Storage,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.RenderInfra,
-  DeepBase.VCL.HB.Controls;
+  DeepBase.VCL.HB.Controls,
+  DeepBase.VCL.HB.VirtualList.Painter;
 
 type
   /// <summary>
@@ -96,24 +97,12 @@ type
     FScrollDragging: Boolean;
     FScrollDragStartY: Integer;
     FScrollDragStartOffset: Integer;
-    FHFontNorm: HFONT;
-    FHFontBold: HFONT;
-    FHFontSmall: HFONT;
-    FHFontSmallBold: HFONT;
-    FHBrSurface: HBRUSH;
-    FHBrRowAlt: HBRUSH;
-    FHBrSoft: HBRUSH;
-    FHPnBorder: HPEN;
-    FHPnPrimary: HPEN;
-    FHPnFocus: HPEN;
-    FHPnWhite: HPEN;
-    FHBrTone: array[THbBadgeTone] of HBRUSH;
-    FHPnTone: array[THbBadgeTone] of HPEN;
-    FGdiPPI: Integer;
-    FGdiTokenRevision: Int64;
+    FGdiCache: THbVirtualListGdiCache;
 
     procedure EnsureGdiResources;
     procedure ReleaseGdiResources;
+    procedure InvokeDrawRowSlot(AItemIdx: Integer; const ARowRect: TRect;
+      AIsSel, AIsFoc: Boolean);
 
     procedure SetSearchFilter(const Value: string);
     procedure SetVirtualItemCount(Value: Integer);
@@ -315,7 +304,6 @@ end;
 
 constructor THbVirtualList.Create(AOwner: TComponent);
 var
-  T: THbBadgeTone;
   NewCol: TColor;
 begin
   inherited Create(AOwner);
@@ -407,24 +395,7 @@ begin
 
   RebuildBatchBarButtons;
 
-  FHFontNorm := 0;
-  FHFontBold := 0;
-  FHFontSmall := 0;
-  FHFontSmallBold := 0;
-  FHBrSurface := 0;
-  FHBrRowAlt := 0;
-  FHBrSoft := 0;
-  FHPnBorder := 0;
-  FHPnPrimary := 0;
-  FHPnFocus := 0;
-  FHPnWhite := 0;
-  for T := Low(THbBadgeTone) to High(THbBadgeTone) do
-  begin
-    FHBrTone[T] := 0;
-    FHPnTone[T] := 0;
-  end;
-  FGdiPPI := 0;
-  FGdiTokenRevision := 0;
+  FGdiCache.Init;
 end;
 
 destructor THbVirtualList.Destroy;
@@ -468,91 +439,25 @@ begin
 end;
 
 procedure THbVirtualList.EnsureGdiResources;
-var
-  LF: TLogFontW;
-  Tokens: THbTokens;
-  T: THbBadgeTone;
-  ToneColor: COLORREF;
-  Revision: Int64;
-  I, FaceLen: Integer;
 begin
-  // 句柄集合的输入是整个令牌集（Surface/SurfaceAlt/Soft/Border/Primary/FocusRing/
-  // 全部 tone 色 + 字体族 + PPI）。逐个颜色比较必然会漏掉未列出的那些令牌，
-  // 因此以主题令牌代次为唯一失效键：任何令牌变更（含 override、密度、注册表）
-  // 都会推进代次，下一次绘制即用新令牌重建句柄。
-  Revision := THbTheme.TokenRevision;
-  if (FHFontNorm <> 0) and (FGdiTokenRevision = Revision) and (FGdiPPI = CurrentPPI) then
-    Exit;
-  ReleaseGdiResources;
-  Tokens := THbTheme.Tokens;
-  FGdiPPI := CurrentPPI;
-  FGdiTokenRevision := Revision;
-
-  LF := Default(TLogFontW);
-  LF.lfCharSet := DEFAULT_CHARSET;
-  LF.lfHeight := -MulDiv(9, FGdiPPI, 72);
-  LF.lfWeight := FW_NORMAL;
-  FaceLen := Min(Length(Tokens.FontFamily), 31);
-  for I := 1 to FaceLen do
-    LF.lfFaceName[I - 1] := Tokens.FontFamily[I];
-  FHFontNorm := CreateFontIndirectW(LF);
-
-  LF.lfWeight := FW_BOLD;
-  FHFontBold := CreateFontIndirectW(LF);
-
-  LF.lfHeight := -MulDiv(8, FGdiPPI, 72);
-  LF.lfWeight := FW_NORMAL;
-  FHFontSmall := CreateFontIndirectW(LF);
-
-  LF.lfWeight := FW_BOLD;
-  FHFontSmallBold := CreateFontIndirectW(LF);
-
-  FHBrSurface := CreateSolidBrush(ColorToRGB(AlphaColorToColor(Tokens.Surface)));
-  FHBrRowAlt := CreateSolidBrush(ColorToRGB(AlphaColorToColor(Tokens.SurfaceAlt)));
-  FHBrSoft := CreateSolidBrush(ColorToRGB(AlphaColorToColor(Tokens.Soft)));
-  FHPnBorder := CreatePen(PS_SOLID, 1, ColorToRGB(AlphaColorToColor(Tokens.Border)));
-  FHPnPrimary := CreatePen(PS_SOLID, 1, ColorToRGB(AlphaColorToColor(Tokens.Primary)));
-  FHPnFocus := CreatePen(PS_SOLID, 2, ColorToRGB(AlphaColorToColor(Tokens.FocusRing)));
-  FHPnWhite := CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
-
-  for T := Low(THbBadgeTone) to High(THbBadgeTone) do
-  begin
-    case T of
-      btBrand, btChange: ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Primary));
-      btSuccess:         ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Success));
-      btWarning, btUnresolved: ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Warning));
-      btDanger:          ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Danger));
-      btNotice:          ToneColor := ColorToRGB(AlphaColorToColor(Tokens.Info));
-    else
-      ToneColor := ColorToRGB(AlphaColorToColor(Tokens.InkMuted));
-    end;
-    FHBrTone[T] := CreateSolidBrush(ToneColor);
-    FHPnTone[T] := CreatePen(PS_SOLID, 1, ToneColor);
-  end;
-
+  FGdiCache.Ensure(CurrentPPI);
 end;
 
 procedure THbVirtualList.ReleaseGdiResources;
-var
-  T: THbBadgeTone;
 begin
-  if FHFontNorm <> 0 then begin DeleteObject(FHFontNorm); FHFontNorm := 0; end;
-  if FHFontBold <> 0 then begin DeleteObject(FHFontBold); FHFontBold := 0; end;
-  if FHFontSmall <> 0 then begin DeleteObject(FHFontSmall); FHFontSmall := 0; end;
-  if FHFontSmallBold <> 0 then begin DeleteObject(FHFontSmallBold); FHFontSmallBold := 0; end;
-  if FHBrSurface <> 0 then begin DeleteObject(FHBrSurface); FHBrSurface := 0; end;
-  if FHBrRowAlt <> 0 then begin DeleteObject(FHBrRowAlt); FHBrRowAlt := 0; end;
-  if FHBrSoft <> 0 then begin DeleteObject(FHBrSoft); FHBrSoft := 0; end;
-  if FHPnBorder <> 0 then begin DeleteObject(FHPnBorder); FHPnBorder := 0; end;
-  if FHPnPrimary <> 0 then begin DeleteObject(FHPnPrimary); FHPnPrimary := 0; end;
-  if FHPnFocus <> 0 then begin DeleteObject(FHPnFocus); FHPnFocus := 0; end;
-  if FHPnWhite <> 0 then begin DeleteObject(FHPnWhite); FHPnWhite := 0; end;
-  for T := Low(THbBadgeTone) to High(THbBadgeTone) do
+  FGdiCache.Release;
+end;
+
+procedure THbVirtualList.InvokeDrawRowSlot(AItemIdx: Integer; const ARowRect: TRect;
+  AIsSel, AIsFoc: Boolean);
+var
+  Item: THbVirtualListItem;
+begin
+  if Assigned(FOnDrawRowSlot) then
   begin
-    if FHBrTone[T] <> 0 then begin DeleteObject(FHBrTone[T]); FHBrTone[T] := 0; end;
-    if FHPnTone[T] <> 0 then begin DeleteObject(FHPnTone[T]); FHPnTone[T] := 0; end;
+    GetItem(AItemIdx, Item);
+    FOnDrawRowSlot(Self, Item, AItemIdx, ARowRect, AIsSel, AIsFoc);
   end;
-  FGdiTokenRevision := 0;
 end;
 
 function THbVirtualList.GetDensityDIP: Integer;
@@ -934,11 +839,7 @@ end;
 /// </summary>
 function THbVirtualList.ItemMatchesFilter(const AItem: THbVirtualListItem): Boolean;
 begin
-  if FSearchFilterLower = '' then
-    Exit(True);
-  Result := (Pos(FSearchFilterLower, LowerCase(AItem.Title)) > 0) or
-            (Pos(FSearchFilterLower, LowerCase(AItem.SummaryLine1)) > 0) or
-            (Pos(FSearchFilterLower, LowerCase(AItem.GroupTitle)) > 0);
+  Result := HbVirtualListItemMatchesFilter(AItem, FSearchFilterLower);
 end;
 
 /// <summary>
@@ -1045,33 +946,8 @@ end;
 /// 的迁移出现歧义；两者都必须在提交前失败，而不是在提交后把歧义留给用户。
 /// </summary>
 procedure THbVirtualList.ValidateReplaceStaging(const AStaging: TList<THbVirtualListItem>);
-var
-  I: Integer;
-  Seen: TDictionary<string, Integer>;
-  It: THbVirtualListItem;
 begin
-  if AStaging = nil then
-    raise EHbVirtualListReplaceException.Create(
-      'THbVirtualList: replacement transaction has no staged items.');
-  Seen := TDictionary<string, Integer>.Create;
-  try
-    for I := 0 to AStaging.Count - 1 do
-    begin
-      It := AStaging[I];
-      if Trim(It.Id) = '' then
-        raise EHbVirtualListReplaceException.CreateFmt(
-          'THbVirtualList: staged item %d has an empty Id. Item.Id is the stable identity that ' +
-          'selection, focus and scroll state migrate by; an item without one cannot take part ' +
-          'in a bulk replacement.', [I]);
-      if Seen.ContainsKey(It.Id) then
-        raise EHbVirtualListReplaceException.CreateFmt(
-          'THbVirtualList: staged item %d repeats Id [%s] (first seen at staged index %d). ' +
-          'Ids must be unique within one replacement.', [I, It.Id, Seen[It.Id]]);
-      Seen.Add(It.Id, I);
-    end;
-  finally
-    Seen.Free;
-  end;
+  HbVirtualListValidateStaging(AStaging);
 end;
 
 /// <summary>
@@ -1375,37 +1251,9 @@ end;
 
 function THbVirtualList.GetScrollbarGeometry(out ATrackRect, AThumbRect: TRect;
   out AMaxOffset: Integer): Boolean;
-var
-  TopOffset, VisH, TotalCount, TotalH: Integer;
-  ThumbW, RightMargin, TrackH, MinThumbH, ThumbH, Travel, ThumbY: Integer;
 begin
-  ATrackRect := TRect.Empty;
-  AThumbRect := TRect.Empty;
-  TopOffset := GetViewportTopOffset;
-  VisH := Height - TopOffset;
-  TotalCount := GetFilteredCount;
-  TotalH := TotalCount * FRowHeight;
-  AMaxOffset := Max(0, TotalH - Max(1, VisH));
-  if (TotalCount <= 0) or (VisH <= 0) or (AMaxOffset <= 0) or (Width <= 0) then
-    Exit(False);
-
-  ThumbW := Max(4, ScalePixels(6));
-  RightMargin := Max(2, ScalePixels(3));
-  ATrackRect := Rect(Width - RightMargin - ThumbW, TopOffset + ScalePixels(4),
-    Width - RightMargin, Height - ScalePixels(4));
-  TrackH := ATrackRect.Height;
-  if TrackH < ScalePixels(12) then
-  begin
-    ATrackRect := TRect.Empty;
-    Exit(False);
-  end;
-
-  MinThumbH := Min(TrackH, Max(ScalePixels(24), ThumbW * 3));
-  ThumbH := EnsureRange(MulDiv(VisH, TrackH, TotalH), MinThumbH, TrackH);
-  Travel := Max(0, TrackH - ThumbH);
-  ThumbY := ATrackRect.Top + MulDiv(EnsureRange(FScrollOffset, 0, AMaxOffset), Travel, AMaxOffset);
-  AThumbRect := Rect(ATrackRect.Left, ThumbY, ATrackRect.Right, ThumbY + ThumbH);
-  Result := True;
+  Result := HbVirtualListGetScrollbarGeometry(Width, Height, GetViewportTopOffset,
+    GetFilteredCount, FRowHeight, FScrollOffset, CurrentPPI, ATrackRect, AThumbRect, AMaxOffset);
 end;
 
 function THbVirtualList.GetScrollbarTrackRect: TRect;
@@ -1448,89 +1296,15 @@ procedure THbVirtualList.ComputeRowGeometry(ATopY: Integer; AHasShape: Boolean;
   out ARowRect, ACheckRect, AShapeRect, ATextRect, AActionsRect: TRect;
   out ASlotRects: TArray<TRect>);
 var
-  PadX, GapY, RightInset, RowInnerH, ChkSz, ShpSz, TextLeft, TextRight: Integer;
-  ActRightPad, ActGap, SafeGap, CurRight, I, SlotW: Integer;
-  TempDC, MeasureDC: HDC;
-  OldFont: HFONT;
-  Sz: TSize;
+  LHwnd: HWND;
 begin
-  PadX := ScalePixels(6);
-  GapY := Max(2, ScalePixels(3));
-  RightInset := PadX;
-  if AHasScrollbar then
-    RightInset := Max(PadX, Max(2, ScalePixels(3)) + Max(4, ScalePixels(6)) + ScalePixels(5));
-
-  ARowRect := Rect(PadX, ATopY, Max(PadX + 1, Width - RightInset), ATopY + FRowHeight - GapY);
-  RowInnerH := Max(1, ARowRect.Height);
-  ChkSz := ScalePixels(15);
-  ShpSz := ScalePixels(10);
-
-  ACheckRect := Rect(ARowRect.Left + ScalePixels(10), ARowRect.Top + (RowInnerH - ChkSz) div 2,
-    ARowRect.Left + ScalePixels(10) + ChkSz, ARowRect.Top + (RowInnerH - ChkSz) div 2 + ChkSz);
-  if AHasShape then
-  begin
-    AShapeRect := Rect(ACheckRect.Right + ScalePixels(8), ARowRect.Top + (RowInnerH - ShpSz) div 2,
-      ACheckRect.Right + ScalePixels(8) + ShpSz, ARowRect.Top + (RowInnerH - ShpSz) div 2 + ShpSz);
-    TextLeft := AShapeRect.Right + ScalePixels(10);
-  end
+  if HandleAllocated then
+    LHwnd := Handle
   else
-  begin
-    AShapeRect := TRect.Empty;
-    TextLeft := ACheckRect.Right + ScalePixels(10);
-  end;
-
-  SafeGap := ScalePixels(12);
-  if Length(AActions) > 0 then
-  begin
-    ActRightPad := ScalePixels(8);
-    ActGap := ScalePixels(6);
-    SetLength(ASlotRects, Length(AActions));
-    TempDC := 0;
-    MeasureDC := ADC;
-    OldFont := 0;
-    try
-      if (MeasureDC = 0) and HandleAllocated then
-      begin
-        EnsureGdiResources;
-        TempDC := GetDC(Handle);
-        MeasureDC := TempDC;
-      end;
-      if (MeasureDC <> 0) and (FHFontSmallBold <> 0) then
-        OldFont := SelectObject(MeasureDC, FHFontSmallBold);
-
-      CurRight := ARowRect.Right - ActRightPad;
-      for I := High(AActions) downto 0 do
-      begin
-        if MeasureDC <> 0 then
-        begin
-          Sz.cx := 0;
-          GetTextExtentPoint32W(MeasureDC, PWideChar(AActions[I].Caption), Length(AActions[I].Caption), Sz);
-          SlotW := Max(ScalePixels(36), Sz.cx + ScalePixels(10));
-        end
-        else
-          SlotW := Max(ScalePixels(36), Length(AActions[I].Caption) * ScalePixels(11) + ScalePixels(12));
-        ASlotRects[I] := Rect(CurRight - SlotW, ARowRect.Top + ScalePixels(4),
-          CurRight, ARowRect.Bottom - ScalePixels(4));
-        CurRight := ASlotRects[I].Left - ActGap;
-      end;
-    finally
-      if OldFont <> 0 then
-        SelectObject(MeasureDC, OldFont);
-      if TempDC <> 0 then
-        ReleaseDC(Handle, TempDC);
-    end;
-    AActionsRect := Rect(ASlotRects[0].Left, ARowRect.Top + ScalePixels(4),
-      ARowRect.Right - ActRightPad, ARowRect.Bottom - ScalePixels(4));
-    TextRight := Max(TextLeft, AActionsRect.Left - SafeGap);
-  end
-  else
-  begin
-    SetLength(ASlotRects, 0);
-    AActionsRect := TRect.Empty;
-    TextRight := Max(TextLeft, ARowRect.Right - SafeGap);
-  end;
-
-  ATextRect := Rect(TextLeft, ARowRect.Top + ScalePixels(2), TextRight, ARowRect.Bottom - ScalePixels(2));
+    LHwnd := 0;
+  HbVirtualListComputeRowGeometry(Width, FRowHeight, CurrentPPI, ATopY, AHasShape,
+    AActions, AHasScrollbar, ADC, LHwnd, FGdiCache,
+    ARowRect, ACheckRect, AShapeRect, ATextRect, AActionsRect, ASlotRects);
 end;
 
 function THbVirtualList.GetRowTextAndActionRects(AVisibleRowIndex: Integer;
@@ -2078,128 +1852,24 @@ end;
 
 procedure THbVirtualList.DrawStatusShapeDC(DC: HDC; AShape: THbStatusShape;
   ATone: THbBadgeTone; const ARect: TRect);
-var
-  MidX, MidY, R: Integer;
-  Tokens: THbTokens;
-  ToneColor: TColor;
-  Graphics: TGPGraphics;
-  Brush: TGPSolidBrush;
 begin
-  if AShape = ssNone then
-    Exit;
-
-  if FHFontNorm = 0 then
-    EnsureGdiResources;
-  Tokens := THbTheme.Tokens;
-  case ATone of
-    btNeutral: ToneColor := AlphaColorToColor(Tokens.InkMuted);
-    btBrand: ToneColor := AlphaColorToColor(Tokens.Primary);
-    btSuccess: ToneColor := AlphaColorToColor(Tokens.Success);
-    btWarning: ToneColor := AlphaColorToColor(Tokens.Warning);
-    btDanger: ToneColor := AlphaColorToColor(Tokens.Danger);
-    btChange: ToneColor := AlphaColorToColor(Tokens.Change);
-    btNotice: ToneColor := AlphaColorToColor(Tokens.Notice);
-    btUnresolved: ToneColor := AlphaColorToColor(Tokens.Unresolved);
-  else
-    ToneColor := AlphaColorToColor(Tokens.InkMuted);
-  end;
-  SelectObject(DC, FHBrTone[ATone]);
-  SelectObject(DC, FHPnTone[ATone]);
-
-  MidX := (ARect.Left + ARect.Right) div 2;
-  MidY := (ARect.Top + ARect.Bottom) div 2;
-  R := Min(ARect.Width, ARect.Height) div 2;
-
-  case AShape of
-    ssCircle:
-    begin
-      Graphics := TGPGraphics.Create(DC);
-      try
-        Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-        Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
-        Brush := TGPSolidBrush.Create(ColorToARGB(ToneColor));
-        try
-          Graphics.FillEllipse(Brush, Single(MidX - R), Single(MidY - R),
-            Single(R * 2), Single(R * 2));
-        finally
-          Brush.Free;
-        end;
-      finally
-        Graphics.Free;
-      end;
-    end;
-
-    ssSquare:
-      Winapi.Windows.Rectangle(DC, MidX - R, MidY - R, MidX + R, MidY + R);
-
-    ssTriangle:
-    begin
-      var Pts: array[0..2] of TPoint;
-      Pts[0] := Point(MidX, MidY - R);
-      Pts[1] := Point(MidX + R, MidY + R);
-      Pts[2] := Point(MidX - R, MidY + R);
-      Winapi.Windows.Polygon(DC, Pts[0], 3);
-    end;
-
-    ssDiamond:
-    begin
-      var Pts: array[0..3] of TPoint;
-      Pts[0] := Point(MidX, MidY - R);
-      Pts[1] := Point(MidX + R, MidY);
-      Pts[2] := Point(MidX, MidY + R);
-      Pts[3] := Point(MidX - R, MidY);
-      Winapi.Windows.Polygon(DC, Pts[0], 4);
-    end;
-  end;
+  HbVirtualListDrawStatusShapeDC(DC, CurrentPPI, FGdiCache, AShape, ATone, ARect);
 end;
-
-type
-  THbVisRow = record
-    Idx: Integer;
-    ItemIdx: Integer;
-    RowRect: TRect;
-    CheckRect: TRect;
-    ShapeRect: TRect;
-    TextRect: TRect;
-    ActionsRect: TRect;
-    StatusTone: THbBadgeTone;
-    StatusShape: THbStatusShape;
-    IsSel: Boolean;
-    IsFoc: Boolean;
-    Title: string;
-    StatusText: string;
-    SummaryLine1: string;
-    Tags: TArray<string>;
-    EffectiveActions: TArray<THbVirtualListAction>;
-    ActionSlotRects: TArray<TRect>;
-  end;
 
 procedure THbVirtualList.Paint;
 var
-  Tokens: THbTokens;
   DC: HDC;
   OldFont: HFONT;
   OldBr: HBRUSH;
   OldPn: HPEN;
-  TopOffset, StartIdx, I, ItemIdx, CurY, TotalCount, VisCount, K: Integer;
+  TopOffset, StartIdx, I, ItemIdx, CurY, TotalCount, VisCount, MaxOffset: Integer;
   Item: THbVirtualListItem;
-  HasCheckedItems, IsCtrlFocused, IsDark, HasScrollbar: Boolean;
-  TagX, TIdx, ActIdx, MaxOffset: Integer;
-  StatusColor, BaseRGB: COLORREF;
+  HasCheckedItems, IsCtrlFocused, HasScrollbar: Boolean;
   NewCol: TColor;
-  BgColor, BorderColor, ToneColor: ARGB;
-  Graphics: TGPGraphics;
-  Brush, ThumbBrush: TGPSolidBrush;
-  ThumbPath: TGPGraphicsPath;
-  ThumbAlpha: Byte;
-  ColInk, ColPrimary, ColSuccess, ColDanger, ColWarning, ColInfo, ColInkMuted: COLORREF;
-  StatusStr, TagStr, ActCaption: string;
-  Sz, BadgeSz: TSize;
-  TrackR, ThumbR, TitleR, BadgeR, SumR, TagR, SlotR: TRect;
+  TrackR, ThumbR: TRect;
   VisRows: array[0..63] of THbVisRow;
 begin
   inherited;
-  Tokens := THbTheme.Tokens;
   DC := Canvas.Handle;
   EnsureGdiResources;
 
@@ -2219,23 +1889,14 @@ begin
     FLblBatchStats.Transparent := True;
   end;
 
-  ColInk := ColorToRGB(AlphaColorToColor(Tokens.Ink));
-  ColInkMuted := ColorToRGB(AlphaColorToColor(Tokens.InkMuted));
-  ColPrimary := ColorToRGB(AlphaColorToColor(Tokens.Primary));
-  ColSuccess := ColorToRGB(AlphaColorToColor(Tokens.Success));
-  ColDanger := ColorToRGB(AlphaColorToColor(Tokens.Danger));
-  ColWarning := ColorToRGB(AlphaColorToColor(Tokens.Warning));
-  ColInfo := ColorToRGB(AlphaColorToColor(Tokens.Info));
-
   if FPnlBatchBar.Visible then
     TopOffset := FPnlBatchBar.Height
   else
     TopOffset := 0;
 
-  // Background
-  OldBr := SelectObject(DC, FHBrSurface);
-  OldPn := SelectObject(DC, FHPnBorder);
-  OldFont := SelectObject(DC, FHFontNorm);
+  OldBr := SelectObject(DC, FGdiCache.HBrSurface);
+  OldPn := SelectObject(DC, FGdiCache.HPnBorder);
+  OldFont := SelectObject(DC, FGdiCache.HFontNorm);
   SetBkMode(DC, TRANSPARENT);
   try
     Winapi.Windows.Rectangle(DC, 0, TopOffset, Width, Height);
@@ -2243,60 +1904,11 @@ begin
     TotalCount := GetFilteredCount;
     if TotalCount = 0 then
     begin
-      // US-07 structured empty state presentation: DPI-scaled & word-wrapped to prevent overlap on narrow/HiDPI columns
-      var LPadX := ScalePixels(24);
-      var LGapY := ScalePixels(8);
-      var LRight := Max(LPadX + ScalePixels(100), Width - LPadX);
-      var LEmptyY := TopOffset + ScalePixels(28);
-      FEmptyTitleRect := TRect.Empty;
-      FEmptyHintRect := TRect.Empty;
-      FEmptyActionRect := TRect.Empty;
-
-      if FDataState.Title <> '' then
-      begin
-        SelectObject(DC, FHFontBold);
-        SetTextColor(DC, ColInk);
-        var RTitle := Rect(LPadX, LEmptyY, LRight, LEmptyY);
-        DrawTextW(DC, PWideChar(FDataState.Title), Length(FDataState.Title), RTitle,
-          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX or DT_CALCRECT);
-        RTitle.Right := LRight;
-        DrawTextW(DC, PWideChar(FDataState.Title), Length(FDataState.Title), RTitle,
-          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX);
-        FEmptyTitleRect := RTitle;
-        LEmptyY := RTitle.Bottom + LGapY;
-      end;
-
-      if FDataState.Hint <> '' then
-      begin
-        SelectObject(DC, FHFontNorm);
-        SetTextColor(DC, ColInkMuted);
-        var RHint := Rect(LPadX, LEmptyY, LRight, LEmptyY);
-        DrawTextW(DC, PWideChar(FDataState.Hint), Length(FDataState.Hint), RHint,
-          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX or DT_CALCRECT);
-        RHint.Right := LRight;
-        DrawTextW(DC, PWideChar(FDataState.Hint), Length(FDataState.Hint), RHint,
-          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX);
-        FEmptyHintRect := RHint;
-        LEmptyY := RHint.Bottom + LGapY;
-      end;
-
-      if FDataState.ActionCaption <> '' then
-      begin
-        ActCaption := '[' + FDataState.ActionCaption + ']';
-        SelectObject(DC, FHFontNorm);
-        SetTextColor(DC, ColPrimary);
-        var RAct := Rect(LPadX, LEmptyY, LRight, LEmptyY);
-        DrawTextW(DC, PWideChar(ActCaption), Length(ActCaption), RAct,
-          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX or DT_CALCRECT);
-        RAct.Right := LRight;
-        DrawTextW(DC, PWideChar(ActCaption), Length(ActCaption), RAct,
-          DT_LEFT or DT_WORDBREAK or DT_NOPREFIX);
-        FEmptyActionRect := RAct;
-      end;
+      HbVirtualListPaintEmptyState(DC, Width, TopOffset, CurrentPPI, FGdiCache, FDataState,
+        FEmptyTitleRect, FEmptyHintRect, FEmptyActionRect);
       Exit;
     end;
 
-    // Phase 1: Collect visible rows in a single fast traversal
     HasScrollbar := GetScrollbarGeometry(TrackR, ThumbR, MaxOffset);
     VisCount := 0;
     StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
@@ -2349,354 +1961,9 @@ begin
       Inc(CurY, FRowHeight);
     end;
 
-    if VisCount = 0 then
-      Exit;
-
-    // Pass A (GDI): outer background and unselected / unfocused row backgrounds only.
-    SelectObject(DC, FHBrRowAlt);
-    SelectObject(DC, FHPnBorder);
-    for K := 0 to VisCount - 1 do
-      if (not VisRows[K].IsSel) and (not (VisRows[K].IsFoc and IsCtrlFocused)) then
-        Winapi.Windows.Rectangle(DC, VisRows[K].RowRect.Left, VisRows[K].RowRect.Top,
-          VisRows[K].RowRect.Right, VisRows[K].RowRect.Bottom);
-
-    // Pass B (GDI+): highlighted backgrounds, checked boxes and circle status dots.
-    IsDark := THbTheme.IsDarkSurface;
-    Graphics := TGPGraphics.Create(DC);
-    try
-      Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-      Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
-
-      for K := 0 to VisCount - 1 do
-      begin
-        if VisRows[K].IsSel then
-        begin
-          BgColor := ColorToARGB(AlphaColorToColor(Tokens.Soft));
-          if VisRows[K].IsFoc and IsCtrlFocused then
-            BorderColor := ColorToARGB(AlphaColorToColor(Tokens.FocusRing))
-          else
-            BorderColor := ColorToARGB(AlphaColorToColor(Tokens.Primary));
-        end
-        else if VisRows[K].IsFoc and IsCtrlFocused then
-        begin
-          BgColor := ColorToARGB(AlphaColorToColor(Tokens.SurfaceAlt));
-          BorderColor := ColorToARGB(AlphaColorToColor(Tokens.FocusRing));
-        end
-        else
-          Continue;
-
-        DrawWebRoundedSurface(Graphics,
-          MakeRect(Single(VisRows[K].RowRect.Left), Single(VisRows[K].RowRect.Top),
-            Single(VisRows[K].RowRect.Width), Single(VisRows[K].RowRect.Height)),
-          6.0, BgColor, BorderColor, 0, IsDark);
-      end;
-
-      if HasCheckedItems then
-      begin
-        for K := 0 to VisCount - 1 do
-          if VisRows[K].IsSel then
-            DrawWebRoundedSurface(Graphics,
-              MakeRect(Single(VisRows[K].CheckRect.Left), Single(VisRows[K].CheckRect.Top),
-                Single(VisRows[K].CheckRect.Width), Single(VisRows[K].CheckRect.Height)),
-              3.0, ColorToARGB(AlphaColorToColor(Tokens.Primary)),
-              ColorToARGB(AlphaColorToColor(Tokens.Primary)), 0, IsDark);
-      end;
-
-      Brush := nil;
-      try
-        for K := 0 to VisCount - 1 do
-        begin
-          if VisRows[K].StatusShape <> ssCircle then
-            Continue;
-
-          ToneColor := AlphaColorToColor(Tokens.InkMuted);
-          case VisRows[K].StatusTone of
-            btBrand, btChange: ToneColor := AlphaColorToColor(Tokens.Primary);
-            btSuccess: ToneColor := AlphaColorToColor(Tokens.Success);
-            btWarning: ToneColor := AlphaColorToColor(Tokens.Warning);
-            btDanger: ToneColor := AlphaColorToColor(Tokens.Danger);
-            btNotice: ToneColor := AlphaColorToColor(Tokens.Notice);
-            btUnresolved: ToneColor := AlphaColorToColor(Tokens.Unresolved);
-          end;
-          if Brush = nil then
-            Brush := TGPSolidBrush.Create(ColorToARGB(ToneColor))
-          else
-            Brush.SetColor(ColorToARGB(ToneColor));
-          Graphics.FillEllipse(Brush,
-            Single(VisRows[K].ShapeRect.Left), Single(VisRows[K].ShapeRect.Top),
-            Single(VisRows[K].ShapeRect.Width), Single(VisRows[K].ShapeRect.Height));
-        end;
-      finally
-        Brush.Free;
-      end;
-    finally
-      Graphics.Free;
-    end;
-
-    // Pass C (GDI, after GDI+): unchecked boxes, checkmarks and non-circle status shapes.
-    SelectObject(DC, FHBrSurface);
-    SelectObject(DC, FHPnBorder);
-    for K := 0 to VisCount - 1 do
-      if not VisRows[K].IsSel then
-        Winapi.Windows.Rectangle(DC, VisRows[K].CheckRect.Left, VisRows[K].CheckRect.Top,
-          VisRows[K].CheckRect.Right, VisRows[K].CheckRect.Bottom);
-
-    if HasCheckedItems then
-    begin
-      SelectObject(DC, FHPnWhite);
-      for K := 0 to VisCount - 1 do
-      begin
-        if VisRows[K].IsSel then
-        begin
-          var CR := VisRows[K].CheckRect;
-          var Pts: array[0..2] of TPoint;
-          Pts[0] := Point(CR.Left + MulDiv(CR.Width, 22, 100), CR.Top + MulDiv(CR.Height, 50, 100));
-          Pts[1] := Point(CR.Left + MulDiv(CR.Width, 44, 100), CR.Top + MulDiv(CR.Height, 72, 100));
-          Pts[2] := Point(CR.Left + MulDiv(CR.Width, 80, 100), CR.Top + MulDiv(CR.Height, 28, 100));
-          Polyline(DC, Pts[0], 3);
-        end;
-      end;
-    end;
-
-    var CurTone: Integer := -1;
-    for K := 0 to VisCount - 1 do
-    begin
-      if (VisRows[K].StatusShape <> ssNone) and (VisRows[K].StatusShape <> ssCircle) then
-      begin
-        if Ord(VisRows[K].StatusTone) <> CurTone then
-        begin
-          CurTone := Ord(VisRows[K].StatusTone);
-          SelectObject(DC, FHBrTone[VisRows[K].StatusTone]);
-          SelectObject(DC, FHPnTone[VisRows[K].StatusTone]);
-        end;
-        var MidX := (VisRows[K].ShapeRect.Left + VisRows[K].ShapeRect.Right) div 2;
-        var MidY := (VisRows[K].ShapeRect.Top + VisRows[K].ShapeRect.Bottom) div 2;
-        var Rad := Min(VisRows[K].ShapeRect.Right - VisRows[K].ShapeRect.Left,
-                       VisRows[K].ShapeRect.Bottom - VisRows[K].ShapeRect.Top) div 2;
-        case VisRows[K].StatusShape of
-          ssSquare:
-            Winapi.Windows.Rectangle(DC, MidX - Rad, MidY - Rad, MidX + Rad, MidY + Rad);
-          ssTriangle:
-          begin
-            var Pts: array[0..2] of TPoint;
-            Pts[0] := Point(MidX, MidY - Rad);
-            Pts[1] := Point(MidX + Rad, MidY + Rad);
-            Pts[2] := Point(MidX - Rad, MidY + Rad);
-            Winapi.Windows.Polygon(DC, Pts[0], 3);
-          end;
-          ssDiamond:
-          begin
-            var Pts: array[0..3] of TPoint;
-            Pts[0] := Point(MidX, MidY - Rad);
-            Pts[1] := Point(MidX + Rad, MidY);
-            Pts[2] := Point(MidX, MidY + Rad);
-            Pts[3] := Point(MidX - Rad, MidY);
-            Winapi.Windows.Polygon(DC, Pts[0], 4);
-          end;
-        end;
-      end;
-    end;
-
-    // Compute DPI-aware line Y offsets strictly from logical density (never raw physical FRowHeight >= 50)
-    var DipRowH := MulDiv(FRowHeight, 96, Max(96, CurrentPPI));
-    var TitleYOffset, SummaryYOffset, TagsYOffset: Integer;
-    var ShowSummary, ShowTags: Boolean;
-    var BoldTm, SmallTm: TTextMetricW;
-    SelectObject(DC, FHFontBold);
-    GetTextMetricsW(DC, BoldTm);
-    SelectObject(DC, FHFontSmall);
-    GetTextMetricsW(DC, SmallTm);
-
-    if (FDensity = ldComfort) or (DipRowH >= 60) then
-    begin
-      ShowSummary := True;
-      ShowTags := True;
-      TitleYOffset := ScalePixels(5);
-      SummaryYOffset := TitleYOffset + BoldTm.tmHeight + ScalePixels(3);
-      TagsYOffset := SummaryYOffset + SmallTm.tmHeight + ScalePixels(3);
-    end
-    else if (FDensity = ldStandard) or (DipRowH >= 34) then
-    begin
-      ShowSummary := True;
-      ShowTags := False;
-      var PairH := BoldTm.tmHeight + SmallTm.tmHeight + ScalePixels(1);
-      TitleYOffset := Max(ScalePixels(1), (FRowHeight - ScalePixels(4) - PairH) div 2);
-      SummaryYOffset := TitleYOffset + BoldTm.tmHeight + ScalePixels(1);
-      TagsYOffset := 0;
-    end
-    else
-    begin
-      ShowSummary := False;
-      ShowTags := False;
-      TitleYOffset := Max(0, (FRowHeight - ScalePixels(4) - BoldTm.tmHeight) div 2);
-      SummaryYOffset := 0;
-      TagsYOffset := 0;
-    end;
-
-    // Phase 5 (Batched): Titles + inline Status Badges (DT_END_ELLIPSIS clipped strictly inside TextRect)
-    var LastBadgeRaw := '';
-    var CachedBadgeStr := '';
-    var BadgeGap := ScalePixels(8);
-    for K := 0 to VisCount - 1 do
-    begin
-      var ClipR := VisRows[K].TextRect;
-      if ClipR.Right <= ClipR.Left + ScalePixels(4) then
-        Continue;
-      var TitleY := VisRows[K].TextRect.Top + TitleYOffset;
-      var BadgeW := 0;
-      StatusStr := '';
-      if VisRows[K].StatusText <> '' then
-      begin
-        if VisRows[K].StatusText = LastBadgeRaw then
-          StatusStr := CachedBadgeStr
-        else
-        begin
-          LastBadgeRaw := VisRows[K].StatusText;
-          CachedBadgeStr := '[' + LastBadgeRaw + ']';
-          StatusStr := CachedBadgeStr;
-        end;
-        SelectObject(DC, FHFontSmallBold);
-        BadgeSz.cx := 0;
-        GetTextExtentPoint32W(DC, PWideChar(StatusStr), Length(StatusStr), BadgeSz);
-        BadgeW := BadgeSz.cx;
-      end;
-
-      var ShowBadge := (BadgeW > 0) and (ClipR.Width > BadgeW + BadgeGap + ScalePixels(36));
-      var TitleAvailW: Integer;
-      if ShowBadge then
-        TitleAvailW := ClipR.Width - BadgeGap - BadgeW
-      else
-        TitleAvailW := ClipR.Width;
-
-      SelectObject(DC, FHFontBold);
-      SetTextColor(DC, ColInk);
-      TitleR := Rect(ClipR.Left, TitleY, ClipR.Left + TitleAvailW, TitleY + BoldTm.tmHeight + ScalePixels(2));
-      DrawTextW(DC, PWideChar(VisRows[K].Title), Length(VisRows[K].Title), TitleR,
-        DT_LEFT or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
-
-      if ShowBadge then
-      begin
-        Sz.cx := 0;
-        GetTextExtentPoint32W(DC, PWideChar(VisRows[K].Title), Length(VisRows[K].Title), Sz);
-        case VisRows[K].StatusTone of
-          btSuccess: StatusColor := ColSuccess;
-          btDanger:  StatusColor := ColDanger;
-          btWarning: StatusColor := ColWarning;
-        else
-          StatusColor := ColPrimary;
-        end;
-        var BadgeX := ClipR.Left + Min(Sz.cx, TitleAvailW) + BadgeGap;
-        BadgeR := Rect(BadgeX, TitleY + Max(0, (BoldTm.tmHeight - SmallTm.tmHeight) div 2),
-          Min(ClipR.Right, BadgeX + BadgeW + ScalePixels(2)), TitleY + BoldTm.tmHeight + ScalePixels(2));
-        if BadgeR.Right > BadgeR.Left then
-        begin
-          SelectObject(DC, FHFontSmallBold);
-          SetTextColor(DC, StatusColor);
-          DrawTextW(DC, PWideChar(StatusStr), Length(StatusStr), BadgeR,
-            DT_LEFT or DT_SINGLELINE or DT_NOPREFIX);
-        end;
-      end;
-    end;
-
-    // Phase 6: Secondary text (Summary & Tags truncated cleanly inside TextRect)
-    if ShowSummary then
-    begin
-      SelectObject(DC, FHFontSmall);
-      for K := 0 to VisCount - 1 do
-      begin
-        var ClipR := VisRows[K].TextRect;
-        if ClipR.Right <= ClipR.Left + ScalePixels(4) then
-          Continue;
-        if VisRows[K].SummaryLine1 <> '' then
-        begin
-          SetTextColor(DC, ColInkMuted);
-          SumR := Rect(ClipR.Left, VisRows[K].TextRect.Top + SummaryYOffset,
-            ClipR.Right, VisRows[K].TextRect.Top + SummaryYOffset + SmallTm.tmHeight + ScalePixels(2));
-          DrawTextW(DC, PWideChar(VisRows[K].SummaryLine1), Length(VisRows[K].SummaryLine1), SumR,
-            DT_LEFT or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
-        end;
-
-        if ShowTags and (Length(VisRows[K].Tags) > 0) then
-        begin
-          TagX := ClipR.Left;
-          SetTextColor(DC, ColInfo);
-          for TIdx := 0 to High(VisRows[K].Tags) do
-          begin
-            if TagX > ClipR.Right - ScalePixels(28) then
-              Break;
-            TagStr := '#' + VisRows[K].Tags[TIdx];
-            Sz.cx := 0;
-            GetTextExtentPoint32W(DC, PWideChar(TagStr), Length(TagStr), Sz);
-            TagR := Rect(TagX, VisRows[K].TextRect.Top + TagsYOffset,
-              Min(ClipR.Right, TagX + Sz.cx + ScalePixels(2)),
-              VisRows[K].TextRect.Top + TagsYOffset + SmallTm.tmHeight + ScalePixels(2));
-            DrawTextW(DC, PWideChar(TagStr), Length(TagStr), TagR,
-              DT_LEFT or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
-            Inc(TagX, Sz.cx + ScalePixels(10));
-          end;
-        end;
-      end;
-    end;
-
-    // Phase 7: Actions aligned strictly to ComputeRowGeometry slots + custom slot callback
-    for K := 0 to VisCount - 1 do
-    begin
-      if Length(VisRows[K].EffectiveActions) > 0 then
-      begin
-        SelectObject(DC, FHFontSmallBold);
-        for ActIdx := 0 to High(VisRows[K].EffectiveActions) do
-        begin
-          case VisRows[K].EffectiveActions[ActIdx].Tone of
-            btDanger:  SetTextColor(DC, ColDanger);
-            btSuccess: SetTextColor(DC, ColSuccess);
-            btWarning: SetTextColor(DC, ColWarning);
-          else
-            SetTextColor(DC, ColPrimary);
-          end;
-          ActCaption := VisRows[K].EffectiveActions[ActIdx].Caption;
-          SlotR := VisRows[K].ActionSlotRects[ActIdx];
-          DrawTextW(DC, PWideChar(ActCaption), Length(ActCaption), SlotR,
-            DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
-        end;
-      end;
-
-      if Assigned(FOnDrawRowSlot) then
-      begin
-        GetItem(VisRows[K].ItemIdx, Item);
-        FOnDrawRowSlot(Self, Item, VisRows[K].ItemIdx, VisRows[K].RowRect,
-          VisRows[K].IsSel, VisRows[K].IsFoc and IsCtrlFocused);
-      end;
-    end;
-
-    // Phase 8: Self-drawn 6px slim rounded translucent scrollbar (auto-hidden when content fits)
-    if HasScrollbar and (ThumbR.Width > 0) and (ThumbR.Height > 0) then
-    begin
-      BaseRGB := ColorToRGB(AlphaColorToColor(Tokens.InkMuted));
-      if FScrollDragging then
-        ThumbAlpha := 172
-      else if FScrollHovered then
-        ThumbAlpha := 124
-      else
-        ThumbAlpha := 68;
-      Graphics := TGPGraphics.Create(DC);
-      ThumbBrush := nil;
-      ThumbPath := nil;
-      try
-        Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-        Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
-        ThumbPath := HbCreateRoundRectPath(
-          MakeRect(Single(ThumbR.Left), Single(ThumbR.Top),
-            Single(ThumbR.Width), Single(ThumbR.Height)),
-          Single(ThumbR.Width) * 0.5);
-        ThumbBrush := TGPSolidBrush.Create(
-          MakeColor(ThumbAlpha, GetRValue(BaseRGB), GetGValue(BaseRGB), GetBValue(BaseRGB)));
-        Graphics.FillPath(ThumbBrush, ThumbPath);
-      finally
-        ThumbPath.Free;
-        ThumbBrush.Free;
-        Graphics.Free;
-      end;
-    end;
+    HbVirtualListPaintRows(DC, Width, Height, TopOffset, FRowHeight, CurrentPPI,
+      FDensity, FGdiCache, VisRows, VisCount, HasCheckedItems, IsCtrlFocused,
+      HasScrollbar, ThumbR, FScrollDragging, FScrollHovered, InvokeDrawRowSlot);
   finally
     SelectObject(DC, OldFont);
     SelectObject(DC, OldBr);
@@ -2705,34 +1972,21 @@ begin
 end;
 
 procedure THbVirtualList.SaveStateToManager(AManager: THbDisplayStateManager; const AListId: string);
-var
-  Prefix: string;
 begin
-  if AManager = nil then Exit;
-  Prefix := AListId;
-  if Prefix = '' then Prefix := 'VirtualList';
-  AManager.RegisterField(THbStateFieldDef.Create(Prefix + '_scroll_row', ftInteger, '0'));
-  AManager.SetValue('list', Prefix, Prefix + '_scroll_row', IntToStr(FScrollOffset));
-  AManager.RegisterField(THbStateFieldDef.Create(Prefix + '_density', ftInteger, '2'));
-  AManager.SetValue('list', Prefix, Prefix + '_density', IntToStr(Ord(FDensity)));
+  HbVirtualListSaveState(AManager, AListId, FScrollOffset, FDensity);
 end;
 
 procedure THbVirtualList.LoadStateFromManager(AManager: THbDisplayStateManager; const AListId: string);
 var
-  Prefix, ValStr: string;
-  DVal: Integer;
+  HasScroll, HasDensity: Boolean;
+  LoadedScroll: Integer;
+  LoadedDensity: THbListDensity;
 begin
-  if AManager = nil then Exit;
-  Prefix := AListId;
-  if Prefix = '' then Prefix := 'VirtualList';
-  if AManager.GetValue('list', Prefix, Prefix + '_scroll_row', ValStr) then
-    ScrollTo(StrToIntDef(ValStr, 0));
-  if AManager.GetValue('list', Prefix, Prefix + '_density', ValStr) then
-  begin
-    DVal := StrToIntDef(ValStr, 2);
-    if (DVal >= Ord(Low(THbListDensity))) and (DVal <= Ord(High(THbListDensity))) then
-      SetDensity(THbListDensity(DVal));
-  end;
+  HbVirtualListLoadState(AManager, AListId, HasScroll, LoadedScroll, HasDensity, LoadedDensity);
+  if HasScroll then
+    ScrollTo(LoadedScroll);
+  if HasDensity then
+    SetDensity(LoadedDensity);
 end;
 
 function THbVirtualList.CreateSelectionProvider: TObject;

@@ -2,7 +2,10 @@
 
 (*******************************************************************************
   DeepBase Graph Data Structure
-  A comprehensive graph implementation with:
+  A comprehensive graph implementation
+
+uses
+  DeepBase.Graph.Algorithms; with:
   - Generic graph structure (directed/undirected)
   - Adjacency list representation
   - BFS/DFS traversal
@@ -270,6 +273,9 @@ type
   end;
 
 implementation
+
+uses
+  DeepBase.Graph.Algorithms;
 
 { TEdge<T> }
 
@@ -692,71 +698,14 @@ begin
 end;
 
 function TGraph<T>.BFSPath(const AStart, AEnd: T): TPath<T>;
-var
-  LQueue: TQueue<T>;
-  LVisited: TDictionary<T, Boolean>;
-  LParent: TDictionary<T, T>;
-  LCurrent, LNeighbor: T;
-  LNeighbors: TNodeList;
-  LPath: TList<T>;
 begin
   Result.Nodes := nil;
   Result.TotalWeight := 0;
   Result.Found := False;
-  
   if not HasNode(AStart) or not HasNode(AEnd) then
     Exit;
-    
-  LQueue := TQueue<T>.Create;
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  LParent := TDictionary<T, T>.Create(FComparer);
-  try
-    LQueue.Enqueue(AStart);
-    LVisited.Add(AStart, True);
-    
-    while LQueue.Count > 0 do
-    begin
-      LCurrent := LQueue.Dequeue;
-      
-      if FComparer.Equals(LCurrent, AEnd) then
-      begin
-        // Build path
-        LPath := TList<T>.Create;
-        try
-          LPath.Add(LCurrent);
-          while LParent.ContainsKey(LCurrent) do
-          begin
-            LCurrent := LParent[LCurrent];
-            LPath.Insert(0, LCurrent);
-          end;
-          Result.Nodes := LPath.ToArray;
-          Result.TotalWeight := LPath.Count - 1;
-          Result.Found := True;
-        finally
-          LPath.Free;
-        end;
-        Break;
-      end;
-      
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
-      begin
-        for LNeighbor in LNeighbors do
-        begin
-          if not LVisited.ContainsKey(LNeighbor) then
-          begin
-            LVisited.Add(LNeighbor, True);
-            LParent.Add(LNeighbor, LCurrent);
-            LQueue.Enqueue(LNeighbor);
-          end;
-        end;
-      end;
-    end;
-  finally
-    LParent.Free;
-    LVisited.Free;
-    LQueue.Free;
-  end;
+  Result.Found := TGraphAlgorithms.BFSPath<T>(
+    FAdjacency, FComparer, AStart, AEnd, Result.Nodes, Result.TotalWeight);
 end;
 
 procedure TGraph<T>.DFS(const AStart: T; AVisitor: TGraphVisitor<T>);
@@ -807,166 +756,34 @@ begin
 end;
 
 function TGraph<T>.DFSPath(const AStart, AEnd: T): TPath<T>;
-var
-  LStack: TStack<T>;
-  LVisited: TDictionary<T, Boolean>;
-  LParent: TDictionary<T, T>;
-  LCurrent, LNeighbor: T;
-  LNeighbors: TNodeList;
-  LPath: TList<T>;
 begin
   Result.Nodes := nil;
   Result.TotalWeight := 0;
   Result.Found := False;
-  
   if not HasNode(AStart) or not HasNode(AEnd) then
     Exit;
-    
-  LStack := TStack<T>.Create;
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  LParent := TDictionary<T, T>.Create(FComparer);
-  try
-    LStack.Push(AStart);
-    
-    while LStack.Count > 0 do
-    begin
-      LCurrent := LStack.Pop;
-      
-      if LVisited.ContainsKey(LCurrent) then
-        Continue;
-        
-      LVisited.Add(LCurrent, True);
-      
-      if FComparer.Equals(LCurrent, AEnd) then
-      begin
-        LPath := TList<T>.Create;
-        try
-          LPath.Add(LCurrent);
-          while LParent.ContainsKey(LCurrent) do
-          begin
-            LCurrent := LParent[LCurrent];
-            LPath.Insert(0, LCurrent);
-          end;
-          Result.Nodes := LPath.ToArray;
-          Result.TotalWeight := LPath.Count - 1;
-          Result.Found := True;
-        finally
-          LPath.Free;
-        end;
-        Break;
-      end;
-      
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
-      begin
-        for LNeighbor in LNeighbors do
-        begin
-          if not LVisited.ContainsKey(LNeighbor) then
-          begin
-            if not LParent.ContainsKey(LNeighbor) then
-              LParent.Add(LNeighbor, LCurrent);
-            LStack.Push(LNeighbor);
-          end;
-        end;
-      end;
-    end;
-  finally
-    LParent.Free;
-    LVisited.Free;
-    LStack.Free;
-  end;
+  Result.Found := TGraphAlgorithms.DFSPath<T>(
+    FAdjacency, FComparer, AStart, AEnd, Result.Nodes, Result.TotalWeight);
 end;
 
 function TGraph<T>.ShortestPath(const AStart, AEnd: T): TPath<T>;
-var
-  LDist: TDictionary<T, Double>;
-  LParent: TDictionary<T, T>;
-  LPQ: TPriorityQueue<T>;
-  LCurrent, LNeighbor: T;
-  LNeighbors: TNodeList;
-  LNewDist, LEdgeWeight: Double;
-  LPath: TList<T>;
-  LPair: TPair<T, TDictionary<T, Double>>;
-  LWeightPair: TPair<T, Double>;
 begin
   Result.Nodes := nil;
   Result.TotalWeight := 0;
   Result.Found := False;
-  
   if not HasNode(AStart) or not HasNode(AEnd) then
     Exit;
-
-  // Reject negative edge weights - Dijkstra produces incorrect results with them
   FLock.Enter;
   try
-    for LPair in FWeights do
-      for LWeightPair in LPair.Value do
-        if LWeightPair.Value < 0 then
-          raise EGraphNegativeWeight.Create(
-            'Dijkstra does not support negative edge weights. Use BellmanFord instead.');
-  finally
-    FLock.Leave;
-  end;
-    
-  LDist := TDictionary<T, Double>.Create(FComparer);
-  LParent := TDictionary<T, T>.Create(FComparer);
-  LPQ := TPriorityQueue<T>.Create(FComparer);
-  try
-    // Initialize
-    for var LNode in FNodes do
-      LDist.Add(LNode, MaxDouble);
-    LDist[AStart] := 0;
-    LPQ.Enqueue(AStart, 0);
-    
-    while not LPQ.IsEmpty do
-    begin
-      LCurrent := LPQ.Dequeue;
-      
-      if FComparer.Equals(LCurrent, AEnd) then
-      begin
-        // Build path
-        LPath := TList<T>.Create;
-        try
-          LPath.Add(LCurrent);
-          while LParent.ContainsKey(LCurrent) do
-          begin
-            LCurrent := LParent[LCurrent];
-            LPath.Insert(0, LCurrent);
-          end;
-          Result.Nodes := LPath.ToArray;
-          Result.TotalWeight := LDist[AEnd];
-          Result.Found := True;
-        finally
-          LPath.Free;
-        end;
-        Break;
-      end;
-      
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
-      begin
-        for LNeighbor in LNeighbors do
-        begin
-          LEdgeWeight := GetWeight(LCurrent, LNeighbor);
-          LNewDist := LDist[LCurrent] + LEdgeWeight;
-          
-          if LNewDist < LDist[LNeighbor] then
-          begin
-            LDist[LNeighbor] := LNewDist;
-            LParent.AddOrSetValue(LNeighbor, LCurrent);
-            
-            if LPQ.Contains(LNeighbor) then
-              LPQ.UpdatePriority(LNeighbor, LNewDist)
-            else
-              LPQ.Enqueue(LNeighbor, LNewDist);
-          end;
-        end;
-      end;
+    try
+      Result.Found := TGraphAlgorithms.DijkstraShortestPath<T>(
+        FNodes, FAdjacency, FWeights, FComparer, AStart, AEnd, Result.Nodes, Result.TotalWeight);
+    except
+      on E: EGraphAlgNegativeWeight do
+        raise EGraphNegativeWeight.Create(E.Message);
     end;
   finally
-    LPQ.Free;
-    LParent.Free;
-    LDist.Free;
+    FLock.Leave;
   end;
 end;
 
@@ -974,58 +791,26 @@ function TGraph<T>.ShortestPaths(const AStart: T): TDictionary<T, TPath<T>>;
 var
   LDist: TDictionary<T, Double>;
   LParent: TDictionary<T, T>;
-  LPQ: TPriorityQueue<T>;
-  LCurrent, LNeighbor, LTemp: T;
-  LNeighbors: TNodeList;
-  LNewDist, LEdgeWeight: Double;
   LPath: TList<T>;
+  LTemp: T;
   LResultPath: TPath<T>;
 begin
   Result := TDictionary<T, TPath<T>>.Create(FComparer);
-  
   if not HasNode(AStart) then
     Exit;
-    
   LDist := TDictionary<T, Double>.Create(FComparer);
   LParent := TDictionary<T, T>.Create(FComparer);
-  LPQ := TPriorityQueue<T>.Create(FComparer);
   try
-    // Initialize
-    for var LNode in FNodes do
-      LDist.Add(LNode, MaxDouble);
-    LDist[AStart] := 0;
-    LPQ.Enqueue(AStart, 0);
-    
-    while not LPQ.IsEmpty do
-    begin
-      LCurrent := LPQ.Dequeue;
-      
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
-      begin
-        for LNeighbor in LNeighbors do
-        begin
-          LEdgeWeight := GetWeight(LCurrent, LNeighbor);
-          LNewDist := LDist[LCurrent] + LEdgeWeight;
-          
-          if LNewDist < LDist[LNeighbor] then
-          begin
-            LDist[LNeighbor] := LNewDist;
-            LParent.AddOrSetValue(LNeighbor, LCurrent);
-            
-            if LPQ.Contains(LNeighbor) then
-              LPQ.UpdatePriority(LNeighbor, LNewDist)
-            else
-              LPQ.Enqueue(LNeighbor, LNewDist);
-          end;
-        end;
-      end;
+    try
+      TGraphAlgorithms.DijkstraAllPaths<T>(
+        FNodes, FAdjacency, FWeights, FComparer, AStart, LDist, LParent);
+    except
+      on E: EGraphAlgNegativeWeight do
+        raise EGraphNegativeWeight.Create(E.Message);
     end;
-    
-    // Build paths
     for var LNode in FNodes do
     begin
-      if LDist[LNode] < MaxDouble then
+      if LDist.ContainsKey(LNode) and (LDist[LNode] < MaxDouble) then
       begin
         LPath := TList<T>.Create;
         try
@@ -1046,7 +831,6 @@ begin
       end;
     end;
   finally
-    LPQ.Free;
     LParent.Free;
     LDist.Free;
   end;
@@ -1059,67 +843,11 @@ begin
 end;
 
 function TGraph<T>.TryTopologicalSort(out ASorted: TArray<T>): Boolean;
-var
-  LInDegree: TDictionary<T, Integer>;
-  LQueue: TQueue<T>;
-  LResult: TList<T>;
-  LCurrent, LNeighbor: T;
-  LNeighbors: TNodeList;
-  LDeg: Integer;
 begin
   if not FDirected then
     raise EGraphException.Create('Topological sort only works on directed graphs');
-    
-  ASorted := nil;
-  LInDegree := TDictionary<T, Integer>.Create(FComparer);
-  LQueue := TQueue<T>.Create;
-  LResult := TList<T>.Create;
-  try
-    // Calculate in-degrees
-    for var LNode in FNodes do
-      LInDegree.Add(LNode, 0);
-      
-    for var LPair in FAdjacency do
-    begin
-      for LNeighbor in LPair.Value do
-      begin
-        LInDegree[LNeighbor] := LInDegree[LNeighbor] + 1;
-      end;
-    end;
-    
-    // Add nodes with in-degree 0
-    for var LNode in FNodes do
-    begin
-      if LInDegree[LNode] = 0 then
-        LQueue.Enqueue(LNode);
-    end;
-    
-    while LQueue.Count > 0 do
-    begin
-      LCurrent := LQueue.Dequeue;
-      LResult.Add(LCurrent);
-      
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
-      begin
-        for LNeighbor in LNeighbors do
-        begin
-          LDeg := LInDegree[LNeighbor] - 1;
-          LInDegree[LNeighbor] := LDeg;
-          if LDeg = 0 then
-            LQueue.Enqueue(LNeighbor);
-        end;
-      end;
-    end;
-    
-    Result := LResult.Count = FNodes.Count;
-    if Result then
-      ASorted := LResult.ToArray;
-  finally
-    LResult.Free;
-    LQueue.Free;
-    LInDegree.Free;
-  end;
+  Result := TGraphAlgorithms.TryTopologicalSort<T>(
+    FDirected, FNodes, FAdjacency, FComparer, ASorted);
 end;
 
 function TGraph<T>.HasCycle: Boolean;
@@ -1136,426 +864,47 @@ begin
 end;
 
 function TGraph<T>.FindCycle: TArray<T>;
-var
-  LVisited, LRecStack: TDictionary<T, Boolean>;
-  LParent: TDictionary<T, T>;
-  LCycle: TList<T>;
-  LFound: Boolean;
-  LStack: TStack<T>;
-  LCurrent, LNeighbor, LTemp: T;
-  LNeighbors: TNodeList;
 begin
-  Result := nil;
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  LRecStack := TDictionary<T, Boolean>.Create(FComparer);
-  LParent := TDictionary<T, T>.Create(FComparer);
-  LCycle := TList<T>.Create;
-  LStack := TStack<T>.Create;
-  try
-    for var LNode in FNodes do
-    begin
-      LVisited.AddOrSetValue(LNode, False);
-      LRecStack.AddOrSetValue(LNode, False);
-    end;
-    
-    LFound := False;
-    for var LNode in FNodes do
-    begin
-      if not LVisited[LNode] then
-      begin
-        // Iterative DFS for cycle detection
-        LStack.Clear;
-        LStack.Push(LNode);
-        
-        while (LStack.Count > 0) and (not LFound) do
-        begin
-          LCurrent := LStack.Pop;
-          
-          if not LVisited[LCurrent] then
-          begin
-            LVisited[LCurrent] := True;
-            LRecStack[LCurrent] := True;
-            LStack.Push(LCurrent); // Push back for post-processing
-            
-            LNeighbors := GetNeighbors(LCurrent);
-            if Assigned(LNeighbors) then
-            begin
-              for LNeighbor in LNeighbors do
-              begin
-                if not LVisited[LNeighbor] then
-                begin
-                  LParent.AddOrSetValue(LNeighbor, LCurrent);
-                  LStack.Push(LNeighbor);
-                end
-                else if LRecStack.ContainsKey(LNeighbor) and LRecStack[LNeighbor] then
-                begin
-                  // Found cycle
-                  LCycle.Clear;
-                  LTemp := LCurrent;
-                  LCycle.Add(LNeighbor);
-                  while not FComparer.Equals(LTemp, LNeighbor) do
-                  begin
-                    LCycle.Insert(0, LTemp);
-                    if LParent.ContainsKey(LTemp) then
-                      LTemp := LParent[LTemp]
-                    else
-                      Break;
-                  end;
-                  LCycle.Insert(0, LNeighbor);
-                  LFound := True;
-                  Break;
-                end;
-              end;
-            end;
-          end
-          else
-          begin
-            // Post-processing: remove from recursion stack
-            LRecStack[LCurrent] := False;
-          end;
-        end;
-        
-        if LFound then
-          Break;
-      end;
-    end;
-    
-    if LFound then
-      Result := LCycle.ToArray;
-  finally
-    LStack.Free;
-    LCycle.Free;
-    LParent.Free;
-    LRecStack.Free;
-    LVisited.Free;
-  end;
+  Result := TGraphAlgorithms.FindCycle<T>(FNodes, FAdjacency, FComparer);
 end;
 
 function TGraph<T>.IsConnected: Boolean;
-var
-  LVisited: TDictionary<T, Boolean>;
-  LQueue: TQueue<T>;
-  LCurrent: T;
-  LNeighbors: TNodeList;
-  LNeighbor: T;
 begin
-  Result := False;
-  if FNodes.Count = 0 then
-    Exit(True);
-    
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  LQueue := TQueue<T>.Create;
-  try
-    LQueue.Enqueue(FNodes[0]);
-    LVisited.Add(FNodes[0], True);
-    
-    while LQueue.Count > 0 do
-    begin
-      LCurrent := LQueue.Dequeue;
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
-      begin
-        for LNeighbor in LNeighbors do
-        begin
-          if not LVisited.ContainsKey(LNeighbor) then
-          begin
-            LVisited.Add(LNeighbor, True);
-            LQueue.Enqueue(LNeighbor);
-          end;
-        end;
-      end;
-    end;
-    
-    Result := LVisited.Count = FNodes.Count;
-  finally
-    LQueue.Free;
-    LVisited.Free;
-  end;
+  Result := TGraphAlgorithms.IsConnected<T>(FNodes, FAdjacency, FComparer);
 end;
 
 function TGraph<T>.ConnectedComponents: TArray<TArray<T>>;
-var
-  LVisited: TDictionary<T, Boolean>;
-  LComponents: TList<TArray<T>>;
-  LComponent: TList<T>;
-  LQueue: TQueue<T>;
-  LCurrent, LNeighbor: T;
-  LNeighbors: TNodeList;
 begin
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  LComponents := TList<TArray<T>>.Create;
-  LQueue := TQueue<T>.Create;
-  try
-    for var LNode in FNodes do
-    begin
-      if not LVisited.ContainsKey(LNode) then
-      begin
-        LComponent := TList<T>.Create;
-        try
-          LQueue.Clear;
-          LQueue.Enqueue(LNode);
-          LVisited.Add(LNode, True);
-          LComponent.Add(LNode);
-          
-          while LQueue.Count > 0 do
-          begin
-            LCurrent := LQueue.Dequeue;
-            LNeighbors := GetNeighbors(LCurrent);
-            if Assigned(LNeighbors) then
-            begin
-              for LNeighbor in LNeighbors do
-              begin
-                if not LVisited.ContainsKey(LNeighbor) then
-                begin
-                  LVisited.Add(LNeighbor, True);
-                  LComponent.Add(LNeighbor);
-                  LQueue.Enqueue(LNeighbor);
-                end;
-              end;
-            end;
-          end;
-          
-          LComponents.Add(LComponent.ToArray);
-        finally
-          LComponent.Free;
-        end;
-      end;
-    end;
-    Result := LComponents.ToArray;
-  finally
-    LQueue.Free;
-    LComponents.Free;
-    LVisited.Free;
-  end;
+  Result := TGraphAlgorithms.ConnectedComponents<T>(FNodes, FAdjacency, FComparer);
 end;
 
 function TGraph<T>.StronglyConnectedComponents: TArray<TArray<T>>;
 var
-  LVisited: TDictionary<T, Boolean>;
-  LStack, LDFSStack: TStack<T>;
-  LFinishOrder: TStack<T>;
   LTransposed: TGraph<T>;
-  LComponents: TList<TArray<T>>;
-  LComponent: TList<T>;
-  LCurrent, LNeighbor: T;
-  LNeighbors: TNodeList;
-  LInProcess: TDictionary<T, Boolean>;
 begin
   if not FDirected then
     Exit(ConnectedComponents);
-    
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  LStack := TStack<T>.Create;
-  LFinishOrder := TStack<T>.Create;
-  LDFSStack := TStack<T>.Create;
-  LInProcess := TDictionary<T, Boolean>.Create(FComparer);
-  LComponents := TList<TArray<T>>.Create;
+  LTransposed := Transpose;
   try
-    // Initialize visited
-    for var LNode in FNodes do
-      LVisited.Add(LNode, False);
-      
-    // Iterative FillOrder DFS
-    for var LNode in FNodes do
-    begin
-      if not LVisited[LNode] then
-      begin
-        LDFSStack.Clear;
-        LInProcess.Clear;
-        LDFSStack.Push(LNode);
-        
-        while LDFSStack.Count > 0 do
-        begin
-          LCurrent := LDFSStack.Peek;
-          
-          if not LVisited[LCurrent] then
-          begin
-            LVisited[LCurrent] := True;
-            LInProcess.AddOrSetValue(LCurrent, True);
-          end;
-          
-          // Find unvisited neighbor
-          LNeighbors := GetNeighbors(LCurrent);
-          var LFoundUnvisited := False;
-          if Assigned(LNeighbors) then
-          begin
-            for LNeighbor in LNeighbors do
-            begin
-              if not LVisited[LNeighbor] then
-              begin
-                LDFSStack.Push(LNeighbor);
-                LFoundUnvisited := True;
-                Break;
-              end;
-            end;
-          end;
-          
-          if not LFoundUnvisited then
-          begin
-            LDFSStack.Pop;
-            if LInProcess.ContainsKey(LCurrent) and LInProcess[LCurrent] then
-            begin
-              LFinishOrder.Push(LCurrent);
-              LInProcess[LCurrent] := False;
-            end;
-          end;
-        end;
-      end;
-    end;
-    
-    // Create transposed graph
-    LTransposed := Transpose;
-    try
-      // Reset visited
-      for var LNode in FNodes do
-        LVisited[LNode] := False;
-        
-      // Process in order of finish times (iterative DFS on transposed)
-      while LFinishOrder.Count > 0 do
-      begin
-        var LNode := LFinishOrder.Pop;
-        if not LVisited[LNode] then
-        begin
-          LComponent := TList<T>.Create;
-          try
-            // Iterative DFS on transposed graph
-            LDFSStack.Clear;
-            LDFSStack.Push(LNode);
-            
-            while LDFSStack.Count > 0 do
-            begin
-              LCurrent := LDFSStack.Pop;
-              if not LVisited[LCurrent] then
-              begin
-                LVisited[LCurrent] := True;
-                LComponent.Add(LCurrent);
-                
-                LNeighbors := LTransposed.GetNeighbors(LCurrent);
-                if Assigned(LNeighbors) then
-                begin
-                  for LNeighbor in LNeighbors do
-                  begin
-                    if not LVisited[LNeighbor] then
-                      LDFSStack.Push(LNeighbor);
-                  end;
-                end;
-              end;
-            end;
-            
-            LComponents.Add(LComponent.ToArray);
-          finally
-            LComponent.Free;
-          end;
-        end;
-      end;
-    finally
-      LTransposed.Free;
-    end;
-    
-    Result := LComponents.ToArray;
+    Result := TGraphAlgorithms.StronglyConnectedComponents<T>(
+      FNodes, FAdjacency, LTransposed.FAdjacency, FComparer);
   finally
-    LInProcess.Free;
-    LDFSStack.Free;
-    LFinishOrder.Free;
-    LComponents.Free;
-    LStack.Free;
-    LVisited.Free;
+    LTransposed.Free;
   end;
 end;
 
 function TGraph<T>.IsReachable(const AFrom, ATo: T): Boolean;
-var
-  LVisited: TDictionary<T, Boolean>;
-  LQueue: TQueue<T>;
-  LCurrent, LNeighbor: T;
-  LNeighbors: TNodeList;
 begin
-  Result := False;
   if not HasNode(AFrom) or not HasNode(ATo) then
-    Exit;
-    
-  if FComparer.Equals(AFrom, ATo) then
-    Exit(True);
-    
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  LQueue := TQueue<T>.Create;
-  try
-    LQueue.Enqueue(AFrom);
-    LVisited.Add(AFrom, True);
-    
-    while LQueue.Count > 0 do
-    begin
-      LCurrent := LQueue.Dequeue;
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
-      begin
-        for LNeighbor in LNeighbors do
-        begin
-          if FComparer.Equals(LNeighbor, ATo) then
-          begin
-            Result := True;
-            Exit;
-          end;
-          if not LVisited.ContainsKey(LNeighbor) then
-          begin
-            LVisited.Add(LNeighbor, True);
-            LQueue.Enqueue(LNeighbor);
-          end;
-        end;
-      end;
-    end;
-  finally
-    LQueue.Free;
-    LVisited.Free;
-  end;
+    Exit(False);
+  Result := TGraphAlgorithms.IsReachable<T>(FAdjacency, FComparer, AFrom, ATo);
 end;
 
 function TGraph<T>.ReachableFrom(const ANode: T): TArray<T>;
-var
-  LReachable: TList<T>;
-  LVisited: TDictionary<T, Boolean>;
-  LQueue: TQueue<T>;
-  LCurrent, LNeighbor: T;
-  LNeighbors: TNodeList;
 begin
-  LReachable := TList<T>.Create;
-  LVisited := TDictionary<T, Boolean>.Create(FComparer);
-  LQueue := TQueue<T>.Create;
-  try
-    if not HasNode(ANode) then
-    begin
-      Result := nil;
-      Exit;
-    end;
-    
-    LQueue.Enqueue(ANode);
-    LVisited.Add(ANode, True);
-    LReachable.Add(ANode);
-    
-    while LQueue.Count > 0 do
-    begin
-      LCurrent := LQueue.Dequeue;
-      LNeighbors := GetNeighbors(LCurrent);
-      if Assigned(LNeighbors) then
-      begin
-        for LNeighbor in LNeighbors do
-        begin
-          if not LVisited.ContainsKey(LNeighbor) then
-          begin
-            LVisited.Add(LNeighbor, True);
-            LReachable.Add(LNeighbor);
-            LQueue.Enqueue(LNeighbor);
-          end;
-        end;
-      end;
-    end;
-    
-    Result := LReachable.ToArray;
-  finally
-    LQueue.Free;
-    LVisited.Free;
-    LReachable.Free;
-  end;
+  if not HasNode(ANode) then
+    Exit(nil);
+  Result := TGraphAlgorithms.ReachableFrom<T>(FAdjacency, FComparer, ANode);
 end;
 
 function TGraph<T>.MinimumSpanningTree: TGraph<T>;

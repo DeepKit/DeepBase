@@ -39,79 +39,20 @@ uses
   DeepBase.VCL.HB.Splitter,
   DeepBase.VCL.HB.PageControl,
   DeepBase.VCL.HB.PageHost,
-  DeepBase.VCL.HB.Floating;
+  DeepBase.VCL.HB.Floating,
+  DeepBase.VCL.HB.Dock.Chrome;
 
 type
   THbDockSite = class;
   THbDockPanel = class;
 
-  IHbDockAliveToken = interface
-    ['{8F41C9B2-7A10-4D3E-91B5-3E2D8C1090F1}']
-    function IsAlive: Boolean;
-    procedure MarkDead;
-  end;
-
-  THbDockAliveToken = class(TInterfacedObject, IHbDockAliveToken)
-  private
-    FAlive: Boolean;
-  public
-    constructor Create;
-    function IsAlive: Boolean;
-    procedure MarkDead;
-  end;
-
-  /// <summary>
-  /// Layered, click-through transparent compass overlay painted above docked content
-  /// when ActiveGuideZone <> dgzNone.
-  /// </summary>
-  THbDockGuideOverlay = class(TCustomForm)
-  private
-    FSite: THbDockSite;
-    FActiveZone: THbDockGuideZone;
-    procedure SetActiveZone(Value: THbDockGuideZone);
-  protected
-    procedure CreateParams(var Params: TCreateParams); override;
-    procedure CreateWnd; override;
-    procedure Paint; override;
-    procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
-    procedure WMMouseActivate(var Message: TWMMouseActivate); message WM_MOUSEACTIVATE;
-  public
-    constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
-    procedure SyncToSite(ASite: THbDockSite; AZone: THbDockGuideZone);
-    property ActiveZone: THbDockGuideZone read FActiveZone write SetActiveZone;
-  end;
-
-  /// <summary>
-  /// Internal split container coupling THbDockSplitNode ratio with THbSplitter.
-  /// Inherits THbCustomControl so layout wrappers never expose native Win95 panels.
-  /// </summary>
-  THbDockSplitContainer = class(THbCustomControl)
-  private
-    FSite: THbDockSite;
-    FSplitNodeId: string;
-    FOrientation: THbDockSplitOrientation;
-    FRatio: Single;
-    FPaneFirst: THbCustomControl;
-    FPaneSecond: THbCustomControl;
-    FSplitter: THbSplitter;
-    FApplyingRatio: Boolean;
-    procedure ApplyRatioBounds;
-    procedure HandleSplitterResized(Sender: TObject);
-  protected
-    procedure Resize; override;
-    procedure Render; override;
-  public
-    constructor CreateSplit(AOwner: TComponent; ASite: THbDockSite;
-      const ASplitNodeId: string; AOrientation: THbDockSplitOrientation; ARatio: Single);
-    property PaneFirst: THbCustomControl read FPaneFirst;
-    property PaneSecond: THbCustomControl read FPaneSecond;
-  end;
-
-  /// <summary>
-  /// THbDockStagingHost: DockSite 内部的隐藏中转宿主。换面期间面板临时停在这里，
-  /// 让面板（连同整棵后代 HWND 树）始终有真实父窗口，不必被 VCL 销毁重建。
-  /// </summary>
-  THbDockStagingHost = class(THbCustomControl);
+  IHbDockAliveToken = DeepBase.VCL.HB.Dock.Chrome.IHbDockAliveToken;
+  THbDockAliveToken = DeepBase.VCL.HB.Dock.Chrome.THbDockAliveToken;
+  THbDockGuideOverlay = DeepBase.VCL.HB.Dock.Chrome.THbDockGuideOverlay;
+  THbDockSplitContainer = DeepBase.VCL.HB.Dock.Chrome.THbDockSplitContainer;
+  THbDockStagingHost = DeepBase.VCL.HB.Dock.Chrome.THbDockStagingHost;
+  THbMonitorGuard = DeepBase.VCL.HB.Dock.Chrome.THbMonitorGuard;
+  THbWindowProportionHelper = DeepBase.VCL.HB.Dock.Chrome.THbWindowProportionHelper;
 
   /// <summary>
   /// THbDockSite: Model-driven dock container composing THbDockLayoutModel,
@@ -340,295 +281,11 @@ type
     property Position: THbDockPosition read FPosition write FPosition default dpCenterTab;
   end;
 
-  /// <summary>
-  /// VCL Multi-Monitor & Per-Monitor v2 visibility guard wrapping Core THbMonitorGuardMath.
-  /// </summary>
-  THbMonitorGuard = class
-  public
-    class function GetAllMonitorWorkareas: TArray<THbMonitorWorkareaInfo>;
-    class function EnsureWindowVisible(AForm: TCustomForm;
-      AMinVisibleTitlePx: Integer = 32): Boolean;
-    class function CapturePlacement(AForm: TCustomForm): THbMonitorPlacement;
-    class function RestorePlacement(AForm: TCustomForm;
-      const APlacement: THbMonitorPlacement; AMaxWorkareaRatio: Single = 0.92): Boolean;
-  end;
-
-  /// <summary>
-  /// THbWindowProportionHelper: Multi-monitor consistent window sizing helper.
-  /// </summary>
-  THbWindowProportionHelper = class
-  public
-    class procedure ApplyProportions(AForm: TCustomForm; const AProp: THbWindowProportion);
-    class procedure RescueOffScreenWindow(AForm: TCustomForm);
-  end;
-
 implementation
-
-var
-  GNextPanelSeq: Int64 = 0;
 
 function NextGeneratedInstanceId: string;
 begin
-  Inc(GNextPanelSeq);
-  Result := Format('hb_panel_%d', [GNextPanelSeq]);
-end;
-
-{ THbDockAliveToken }
-
-constructor THbDockAliveToken.Create;
-begin
-  inherited Create;
-  FAlive := True;
-end;
-
-function THbDockAliveToken.IsAlive: Boolean;
-begin
-  Result := FAlive;
-end;
-
-procedure THbDockAliveToken.MarkDead;
-begin
-  FAlive := False;
-end;
-
-{ THbDockGuideOverlay }
-
-constructor THbDockGuideOverlay.CreateNew(AOwner: TComponent; Dummy: Integer);
-begin
-  inherited CreateNew(AOwner, Dummy);
-  BorderStyle := bsNone;
-  Position := poDesigned;
-  FormStyle := fsNormal;
-  DoubleBuffered := True;
-  FActiveZone := dgzNone;
-end;
-
-procedure THbDockGuideOverlay.CreateParams(var Params: TCreateParams);
-begin
-  inherited CreateParams(Params);
-  Params.Style := (Params.Style and not WS_CAPTION and not WS_THICKFRAME) or WS_POPUP;
-  Params.ExStyle := Params.ExStyle or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or
-    WS_EX_LAYERED or WS_EX_TRANSPARENT;
-end;
-
-procedure THbDockGuideOverlay.CreateWnd;
-begin
-  inherited CreateWnd;
-  if HandleAllocated then
-    SetLayeredWindowAttributes(Handle, 0, 210, LWA_ALPHA);
-end;
-
-procedure THbDockGuideOverlay.WMEraseBkgnd(var Message: TWMEraseBkgnd);
-begin
-  Message.Result := 1;
-end;
-
-procedure THbDockGuideOverlay.WMMouseActivate(var Message: TWMMouseActivate);
-begin
-  Message.Result := MA_NOACTIVATE;
-end;
-
-procedure THbDockGuideOverlay.SetActiveZone(Value: THbDockGuideZone);
-begin
-  if FActiveZone <> Value then
-  begin
-    FActiveZone := Value;
-    if Visible then
-      Invalidate;
-  end;
-end;
-
-procedure THbDockGuideOverlay.SyncToSite(ASite: THbDockSite; AZone: THbDockGuideZone);
-var
-  OriginPt: TPoint;
-  ExStyle: NativeInt;
-begin
-  FSite := ASite;
-  FActiveZone := AZone;
-  if (ASite = nil) or (not ASite.HandleAllocated) or (not ASite.Showing) or (AZone = dgzNone) then
-  begin
-    if HandleAllocated then
-      ShowWindow(Handle, SW_HIDE);
-    Visible := False;
-    Exit;
-  end;
-
-  HandleNeeded;
-  OriginPt := ASite.ClientToScreen(Point(0, 0));
-  SetBounds(OriginPt.X, OriginPt.Y, Max(60, ASite.Width), Max(60, ASite.Height));
-
-  ExStyle := GetWindowLongPtr(Handle, GWL_EXSTYLE);
-  SetWindowLongPtr(Handle, GWL_EXSTYLE,
-    ExStyle or NativeInt(WS_EX_NOACTIVATE or WS_EX_LAYERED or WS_EX_TRANSPARENT));
-  SetLayeredWindowAttributes(Handle, 0, 210, LWA_ALPHA);
-
-  Visible := True;
-  ShowWindow(Handle, SW_SHOWNOACTIVATE);
-  SetWindowPos(Handle, HWND_TOP, OriginPt.X, OriginPt.Y, Width, Height,
-    SWP_NOACTIVATE or SWP_SHOWWINDOW);
-  Invalidate;
-end;
-
-procedure THbDockGuideOverlay.Paint;
-var
-  Tok: THbTokens;
-  Scope: THbPaintScope;
-  ZoneR: TRect;
-  PreviewR, BadgeR: TGPRectF;
-  Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
-  Pen: TGPPen;
-  Scale: Single;
-  Ppi: Integer;
-begin
-  Tok := THbTheme.Tokens;
-  Canvas.Brush.Style := bsSolid;
-  Canvas.Brush.Color := AlphaColorToColor(Tok.Surface);
-  Canvas.FillRect(ClientRect);
-
-  if (FSite = nil) or (FActiveZone = dgzNone) then
-    Exit;
-
-  Ppi := Max(96, FSite.GetControlPPI);
-  Scale := Ppi / 96.0;
-  ZoneR := FSite.ComputeGuideZoneRect(FActiveZone);
-
-  Scope := THbPaintScope.BeginPaint(Canvas, ClientRect);
-  try
-    PreviewR := MakeRect(ZoneR.Left + 2.0, ZoneR.Top + 2.0,
-      Max(8.0, ZoneR.Width - 4.0), Max(8.0, ZoneR.Height - 4.0));
-    Path := HbCreateRoundRectPath(PreviewR, Tok.RadiusM * Scale);
-    try
-      Brush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tok.Primary, 72));
-      Scope.Graphics.FillPath(Brush, Path);
-      Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tok.Primary, 220), Max(1.5, 2.0 * Scale));
-      Scope.Graphics.DrawPath(Pen, Path);
-    finally
-      Path.Free;
-    end;
-
-    // Compass center indicator
-    BadgeR := MakeRect((ClientWidth - 44.0 * Scale) * 0.5, (ClientHeight - 44.0 * Scale) * 0.5,
-      44.0 * Scale, 44.0 * Scale);
-    Path := HbCreateRoundRectPath(BadgeR, 10.0 * Scale);
-    try
-      Brush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tok.SurfaceAlt, 230));
-      Scope.Graphics.FillPath(Brush, Path);
-      Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tok.Primary, 200), 1.5);
-      Scope.Graphics.DrawPath(Pen, Path);
-    finally
-      Path.Free;
-    end;
-  finally
-    Scope.EndPaint;
-  end;
-end;
-
-{ THbDockSplitContainer }
-
-constructor THbDockSplitContainer.CreateSplit(AOwner: TComponent; ASite: THbDockSite;
-  const ASplitNodeId: string; AOrientation: THbDockSplitOrientation; ARatio: Single);
-begin
-  inherited Create(AOwner);
-  FSite := ASite;
-  FSplitNodeId := ASplitNodeId;
-  FOrientation := AOrientation;
-  FRatio := EnsureRange(ARatio, 0.05, 0.95);
-  FApplyingRatio := False;
-  Align := alClient;
-
-  FPaneFirst := THbCustomControl.Create(Self);
-  FPaneFirst.Parent := Self;
-
-  FSplitter := THbSplitter.Create(Self);
-  FSplitter.Parent := Self;
-  FSplitter.TargetControl := FPaneFirst;
-  FSplitter.OnResized := HandleSplitterResized;
-
-  FPaneSecond := THbCustomControl.Create(Self);
-  FPaneSecond.Parent := Self;
-  FPaneSecond.Align := alClient;
-
-  if FOrientation = dsoVertical then
-  begin
-    FPaneFirst.Align := alLeft;
-    FSplitter.Align := alLeft;
-  end
-  else
-  begin
-    FPaneFirst.Align := alTop;
-    FSplitter.Align := alTop;
-  end;
-
-  ApplyRatioBounds;
-end;
-
-procedure THbDockSplitContainer.ApplyRatioBounds;
-var
-  Avail, MinSec: Integer;
-begin
-  if FApplyingRatio then
-    Exit;
-  FApplyingRatio := True;
-  try
-    MinSec := Max(28, ScalePixels(28.0));
-    if FOrientation = dsoVertical then
-    begin
-      Avail := Width - FSplitter.Width;
-      if Avail > MinSec * 2 then
-        FPaneFirst.Width := EnsureRange(Round(Avail * FRatio), MinSec, Avail - MinSec)
-      else
-        FPaneFirst.Width := Max(28, Width div 2);
-    end
-    else
-    begin
-      Avail := Height - FSplitter.Height;
-      if Avail > MinSec * 2 then
-        FPaneFirst.Height := EnsureRange(Round(Avail * FRatio), MinSec, Avail - MinSec)
-      else
-        FPaneFirst.Height := Max(28, Height div 2);
-    end;
-  finally
-    FApplyingRatio := False;
-  end;
-end;
-
-procedure THbDockSplitContainer.HandleSplitterResized(Sender: TObject);
-var
-  Avail: Integer;
-  NewRatio: Single;
-begin
-  if FApplyingRatio then
-    Exit;
-  if FOrientation = dsoVertical then
-  begin
-    Avail := Max(1, Width - FSplitter.Width);
-    NewRatio := FPaneFirst.Width / Avail;
-  end
-  else
-  begin
-    Avail := Max(1, Height - FSplitter.Height);
-    NewRatio := FPaneFirst.Height / Avail;
-  end;
-  FRatio := EnsureRange(NewRatio, 0.05, 0.95);
-  if FSite <> nil then
-    FSite.NotifySplitRatioChanged(FSplitNodeId, FRatio);
-end;
-
-procedure THbDockSplitContainer.Resize;
-begin
-  inherited Resize;
-  ApplyRatioBounds;
-end;
-
-procedure THbDockSplitContainer.Render;
-var
-  Tok: THbTokens;
-begin
-  Tok := GetTokens;
-  Canvas.Brush.Style := bsSolid;
-  Canvas.Brush.Color := AlphaColorToColor(Tok.Surface);
-  Canvas.FillRect(ClientRect);
+  Result := HbDockNextGeneratedInstanceId;
 end;
 
 { THbDockSite }
@@ -663,7 +320,7 @@ begin
   FDestroyingSite := True;
   if FGuideOverlay <> nil then
   begin
-    FGuideOverlay.SyncToSite(nil, dgzNone);
+    FGuideOverlay.SyncToSite(nil, 96, dgzNone, nil);
     FreeAndNil(FGuideOverlay);
   end;
 
@@ -753,13 +410,13 @@ begin
     if Value = dgzNone then
     begin
       if FGuideOverlay <> nil then
-        FGuideOverlay.SyncToSite(nil, dgzNone);
+        FGuideOverlay.SyncToSite(nil, 96, dgzNone, nil);
     end
     else
     begin
       if FGuideOverlay = nil then
         FGuideOverlay := THbDockGuideOverlay.CreateNew(nil);
-      FGuideOverlay.SyncToSite(Self, Value);
+      FGuideOverlay.SyncToSite(Self, GetControlPPI, Value, ComputeGuideZoneRect);
     end;
     Invalidate;
   end;
@@ -881,7 +538,7 @@ begin
   begin
     SplitNode := THbDockSplitNode(ANode);
     SplitCtrl := THbDockSplitContainer.CreateSplit(
-      FVisualOwner, Self, SplitNode.NodeId, SplitNode.Orientation, SplitNode.Ratio);
+      FVisualOwner, NotifySplitRatioChanged, SplitNode.NodeId, SplitNode.Orientation, SplitNode.Ratio);
     SplitCtrl.Parent := AParentCtrl;
     SplitCtrl.Align := alClient;
     BuildControlForNode(SplitNode.First, SplitCtrl.PaneFirst);
@@ -1035,49 +692,13 @@ end;
 
 function THbDockSite.HitTestGuideZone(const AClientPt: TPoint;
   const ATargetAllowedAreas: THbDockPositions): THbDockGuideZone;
-var
-  W, H, EdgeMarginX, EdgeMarginY: Integer;
 begin
-  W := Max(1, Width);
-  H := Max(1, Height);
-  EdgeMarginX := Max(28, Round(W * 0.22));
-  EdgeMarginY := Max(28, Round(H * 0.22));
-
-  if not PtInRect(Rect(0, 0, W, H), AClientPt) then
-    Exit(dgzNone);
-
-  if (AClientPt.X <= EdgeMarginX) and (dpLeft in FAllowedAreas) and (dpLeft in ATargetAllowedAreas) then
-    Exit(dgzLeft);
-  if (AClientPt.X >= W - EdgeMarginX) and (dpRight in FAllowedAreas) and (dpRight in ATargetAllowedAreas) then
-    Exit(dgzRight);
-  if (AClientPt.Y <= EdgeMarginY) and (dpTop in FAllowedAreas) and (dpTop in ATargetAllowedAreas) then
-    Exit(dgzTop);
-  if (AClientPt.Y >= H - EdgeMarginY) and (dpBottom in FAllowedAreas) and (dpBottom in ATargetAllowedAreas) then
-    Exit(dgzBottom);
-  if (dpCenterTab in FAllowedAreas) and (dpCenterTab in ATargetAllowedAreas) then
-    Exit(dgzCenterTab);
-
-  Result := dgzNone;
+  Result := HbDockHitTestGuideZone(Width, Height, AClientPt, FAllowedAreas, ATargetAllowedAreas);
 end;
 
 function THbDockSite.ComputeGuideZoneRect(AZone: THbDockGuideZone): TRect;
-var
-  W, H, SplitW, SplitH: Integer;
 begin
-  W := Max(60, Width);
-  H := Max(60, Height);
-  SplitW := Max(36, Round(W * 0.35));
-  SplitH := Max(36, Round(H * 0.35));
-
-  case AZone of
-    dgzLeft:      Result := Rect(0, 0, SplitW, H);
-    dgzRight:     Result := Rect(W - SplitW, 0, W, H);
-    dgzTop:       Result := Rect(0, 0, W, SplitH);
-    dgzBottom:    Result := Rect(0, H - SplitH, W, H);
-    dgzCenterTab: Result := Rect(8, 8, W - 8, H - 8);
-  else
-    Result := TRect.Empty;
-  end;
+  Result := HbDockComputeGuideZoneRect(Width, Height, AZone);
 end;
 
 function THbDockSite.ReorderTabInGroup(const AGroupNodeId, AInstanceId: string;
@@ -1146,31 +767,8 @@ begin
 end;
 
 function THbDockSite.DockedPositionOfInstance(const AInstanceId: string): THbDockPosition;
-var
-  Grp: THbDockTabGroupNode;
-  Node: THbDockNode;
-  Split: THbDockSplitNode;
 begin
-  // 自下而上找最近一层分屏：面板所在侧即它的停靠方位；根标签组里的面板算中央标签
-  Result := dpCenterTab;
-  if not FModel.FindGroupByInstance(AInstanceId, Grp) then
-    Exit;
-  Node := Grp;
-  while Node.Parent is THbDockSplitNode do
-  begin
-    Split := THbDockSplitNode(Node.Parent);
-    if Split.Orientation = dsoVertical then
-    begin
-      if Split.First = Node then
-        Exit(dpLeft)
-      else
-        Exit(dpRight);
-    end
-    else if Split.First = Node then
-      Exit(dpTop)
-    else
-      Exit(dpBottom);
-  end;
+  Result := HbDockDockedPositionOfInstance(FModel, AInstanceId);
 end;
 
 function THbDockSite.BeginPanelDrag(APanel: THbDockPanel; const AScreenStartPt: TPoint;
@@ -1232,68 +830,13 @@ begin
 end;
 
 function THbDockSite.TabBarAt(const AClientPt: TPoint; out ABarPt: TPoint): THbPageControl;
-
-  function FindIn(ARoot: TWinControl): THbPageControl;
-  var
-    I: Integer;
-    C: TControl;
-    Origin, LocalPt: TPoint;
-  begin
-    Result := nil;
-    for I := 0 to ARoot.ControlCount - 1 do
-    begin
-      C := ARoot.Controls[I];
-      if (not C.Visible) or (not (C is TWinControl)) then
-        Continue;
-      if C is THbPageControl then
-      begin
-        // 标签条比标签行高：命中范围只认标签行本身
-        Origin := ScreenToClient(THbPageControl(C).ClientToScreen(Point(0, 0)));
-        LocalPt := Point(AClientPt.X - Origin.X, AClientPt.Y - Origin.Y);
-        if PtInRect(THbPageControl(C).TabStripRect, LocalPt) then
-          Exit(THbPageControl(C));
-      end
-      else
-      begin
-        Result := FindIn(TWinControl(C));
-        if Result <> nil then
-          Exit;
-      end;
-    end;
-  end;
-
 begin
-  Result := FindIn(Self);
-  if Result <> nil then
-    ABarPt := Result.ScreenToClient(ClientToScreen(AClientPt))
-  else
-    ABarPt := Point(-1, -1);
+  Result := HbDockFindTabBarAt(Self, AClientPt, ABarPt);
 end;
 
 procedure THbDockSite.SetTabStripDrop(ABar: THbPageControl; AInsertIndex: Integer);
-
-  procedure ClearIn(ARoot: TWinControl);
-  var
-    I: Integer;
-    C: TControl;
-  begin
-    for I := 0 to ARoot.ControlCount - 1 do
-    begin
-      C := ARoot.Controls[I];
-      if C is THbPageControl then
-      begin
-        if (C <> ABar) and (THbPageControl(C).DropInsertIndex >= 0) then
-          THbPageControl(C).DropInsertIndex := -1;
-      end
-      else if C is TWinControl then
-        ClearIn(TWinControl(C));
-    end;
-  end;
-
 begin
-  ClearIn(Self);
-  if (ABar <> nil) and (ABar.DropInsertIndex <> AInsertIndex) then
-    ABar.DropInsertIndex := AInsertIndex;
+  HbDockSetTabStripDrop(Self, ABar, AInsertIndex);
 end;
 
 function THbDockSite.DropOnTabStrip(APanel: THbDockPanel; ABar: THbPageControl;
@@ -1598,14 +1141,14 @@ procedure THbDockSite.Resize;
 begin
   inherited Resize;
   if (FGuideOverlay <> nil) and (FActiveGuideZone <> dgzNone) then
-    FGuideOverlay.SyncToSite(Self, FActiveGuideZone);
+    FGuideOverlay.SyncToSite(Self, GetControlPPI, FActiveGuideZone, ComputeGuideZoneRect);
 end;
 
 procedure THbDockSite.UpdateDpiMetrics(ANewPPI: Integer);
 begin
   inherited UpdateDpiMetrics(ANewPPI);
   if (FGuideOverlay <> nil) and (FActiveGuideZone <> dgzNone) then
-    FGuideOverlay.SyncToSite(Self, FActiveGuideZone);
+    FGuideOverlay.SyncToSite(Self, GetControlPPI, FActiveGuideZone, ComputeGuideZoneRect);
 end;
 
 procedure THbDockSite.ThemeChanged;
@@ -1616,26 +1159,8 @@ begin
 end;
 
 procedure THbDockSite.Render;
-var
-  Tok: THbTokens;
-  Scope: THbPaintScope;
-  Brush: TGPSolidBrush;
-  Pen: TGPPen;
 begin
-  Tok := GetTokens;
-  Canvas.Brush.Style := bsSolid;
-  Canvas.Brush.Color := AlphaColorToColor(Tok.Surface);
-  Canvas.FillRect(ClientRect);
-
-  Scope := THbPaintScope.BeginPaint(Canvas, ClientRect);
-  try
-    Brush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tok.Surface));
-    Scope.Graphics.FillRectangle(Brush, MakeRect(0.0, 0.0, Single(ClientWidth), Single(ClientHeight)));
-    Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tok.Border), 1.0);
-    Scope.Graphics.DrawRectangle(Pen, MakeRect(0.5, 0.5, Max(1.0, ClientWidth - 1.0), Max(1.0, ClientHeight - 1.0)));
-  finally
-    Scope.EndPaint;
-  end;
+  HbDockPaintSiteSurface(Canvas, ClientRect, GetTokens);
 end;
 
 { THbDockPanel }
@@ -1795,37 +1320,9 @@ begin
 end;
 
 procedure THbDockPanel.UpdateHeaderRects;
-var
-  BtnSize, Gap, RightX, TopY: Integer;
-  Scale: Single;
 begin
-  if ShouldHideHeader then
-  begin
-    FHeaderHeightPx := 0;
-    FCloseBtnRect := TRect.Empty;
-    FFloatBtnRect := TRect.Empty;
-    Exit;
-  end;
-
-  Scale := Max(96, GetControlPPI) / 96.0;
-  FHeaderHeightPx := Max(24, Round(FHeaderHeightDip * Scale));
-  BtnSize := Max(18, Round(20.0 * Scale));
-  Gap := Round(4.0 * Scale);
-  TopY := Max(2, (FHeaderHeightPx - BtnSize) div 2);
-  RightX := Width - Round(6.0 * Scale);
-
-  if FCloseable then
-  begin
-    FCloseBtnRect := Rect(RightX - BtnSize, TopY, RightX, TopY + BtnSize);
-    RightX := FCloseBtnRect.Left - Gap;
-  end
-  else
-    FCloseBtnRect := TRect.Empty;
-
-  if FFloatable then
-    FFloatBtnRect := Rect(RightX - BtnSize, TopY, RightX, TopY + BtnSize)
-  else
-    FFloatBtnRect := TRect.Empty;
+  HbDockComputePanelHeaderRects(Width, GetControlPPI, FHeaderHeightDip,
+    ShouldHideHeader, FCloseable, FFloatable, FHeaderHeightPx, FCloseBtnRect, FFloatBtnRect);
 end;
 
 procedure THbDockPanel.AttachContentHostLayout;
@@ -2386,261 +1883,11 @@ begin
 end;
 
 procedure THbDockPanel.Render;
-var
-  Tok: THbTokens;
-  Scope: THbPaintScope;
-  Scale: Single;
-  Ppi: Integer;
-  HeaderR, BtnR: TGPRectF;
-  Path: TGPGraphicsPath;
-  Brush: TGPSolidBrush;
-  Pen: TGPPen;
-  LDC: HDC;
-  LFont, LOldFont: HFONT;
-  LPrevBk: Integer;
-  TitleR: TRect;
-  TitleEnd: Integer;
-  CX, CY, Half: Single;
-
-  procedure DrawBtnBg(const R: TRect; AIdx: Integer);
-  var
-    FillCol: TAlphaColor;
-  begin
-    if R.IsEmpty then
-      Exit;
-    if FPressedBtn = AIdx then
-      FillCol := BlendAlphaColor(Tok.SurfaceAlt, Tok.Primary, 0.25)
-    else if FHoveredBtn = AIdx then
-      FillCol := Tok.Soft
-    else
-      Exit;
-    BtnR := MakeRect(Single(R.Left), Single(R.Top), Single(R.Width), Single(R.Height));
-    Path := HbCreateRoundRectPath(BtnR, 4.0 * Scale);
-    try
-      Brush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(FillCol));
-      Scope.Graphics.FillPath(Brush, Path);
-    finally
-      Path.Free;
-    end;
-  end;
-
 begin
-  Tok := GetTokens;
-  Ppi := Max(96, GetControlPPI);
-  Scale := Ppi / 96.0;
   UpdateHeaderRects;
-
-  Canvas.Brush.Style := bsSolid;
-  Canvas.Brush.Color := AlphaColorToColor(Tok.Surface);
-  Canvas.FillRect(ClientRect);
-  if FHeaderHeightPx <= 0 then
-    Exit;
-
-  Scope := THbPaintScope.BeginPaint(Canvas, ClientRect);
-  try
-    Brush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tok.SurfaceAlt));
-    HeaderR := MakeRect(0.0, 0.0, Single(ClientWidth), Single(FHeaderHeightPx));
-    Scope.Graphics.FillRectangle(Brush, HeaderR);
-
-    Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tok.Border), 1.0);
-    Scope.Graphics.DrawLine(Pen, 0.0, Single(FHeaderHeightPx) - 0.5,
-      Single(ClientWidth), Single(FHeaderHeightPx) - 0.5);
-
-    if FFloatable and not FFloatBtnRect.IsEmpty then
-    begin
-      DrawBtnBg(FFloatBtnRect, 0);
-      CX := (FFloatBtnRect.Left + FFloatBtnRect.Right) * 0.5;
-      CY := (FFloatBtnRect.Top + FFloatBtnRect.Bottom) * 0.5;
-      Half := 4.0 * Scale;
-      Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tok.InkMuted), Max(1.2, 1.4 * Scale));
-      Scope.Graphics.DrawRectangle(Pen, MakeRect(CX - Half, CY - Half, Half * 2.0, Half * 2.0));
-    end;
-
-    if FCloseable and not FCloseBtnRect.IsEmpty then
-    begin
-      DrawBtnBg(FCloseBtnRect, 1);
-      CX := (FCloseBtnRect.Left + FCloseBtnRect.Right) * 0.5;
-      CY := (FCloseBtnRect.Top + FCloseBtnRect.Bottom) * 0.5;
-      Half := 4.0 * Scale;
-      Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(Tok.InkMuted), Max(1.2, 1.4 * Scale));
-      Scope.Graphics.DrawLine(Pen, CX - Half, CY - Half, CX + Half, CY + Half);
-      Scope.Graphics.DrawLine(Pen, CX + Half, CY - Half, CX - Half, CY + Half);
-    end;
-  finally
-    Scope.EndPaint;
-  end;
-
-  LDC := Canvas.Handle;
-  LPrevBk := SetBkMode(LDC, TRANSPARENT);
-  try
-    LFont := CreateFontW(-Max(1, Round(Tok.SizeS * Scale)), 0, 0, 0, FW_SEMIBOLD,
-      0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-      CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(Tok.FontFamily));
-    LOldFont := SelectObject(LDC, LFont);
-    try
-      SetTextColor(LDC, ColorToRGB(AlphaColorToColor(Tok.Ink)));
-      if not FFloatBtnRect.IsEmpty then
-        TitleEnd := FFloatBtnRect.Left - Round(6.0 * Scale)
-      else if not FCloseBtnRect.IsEmpty then
-        TitleEnd := FCloseBtnRect.Left - Round(6.0 * Scale)
-      else
-        TitleEnd := Width - Round(8.0 * Scale);
-      TitleR := Rect(Round(10.0 * Scale), 0, Max(16, TitleEnd), FHeaderHeightPx);
-      DrawTextW(LDC, PChar(FTitle), Length(FTitle), TitleR,
-        DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
-    finally
-      SelectObject(LDC, LOldFont);
-      DeleteObject(LFont);
-    end;
-  finally
-    SetBkMode(LDC, LPrevBk);
-  end;
-end;
-
-{ THbWindowProportionHelper }
-
-class procedure THbWindowProportionHelper.ApplyProportions(AForm: TCustomForm; const AProp: THbWindowProportion);
-var
-  Mon: TMonitor;
-  WorkW, WorkH: Integer;
-  TargetW, TargetH: Integer;
-begin
-  if not Assigned(AForm) then
-    Exit;
-
-  Mon := Screen.MonitorFromWindow(AForm.Handle);
-  if not Assigned(Mon) then
-    Mon := Screen.PrimaryMonitor;
-
-  WorkW := Mon.WorkareaRect.Width;
-  WorkH := Mon.WorkareaRect.Height;
-
-  TargetW := Round(WorkW * AProp.WidthRatio);
-  TargetH := Round(WorkH * AProp.HeightRatio);
-
-  if AProp.MinWidthPx > 0 then
-    TargetW := Max(TargetW, AProp.MinWidthPx);
-  if AProp.MinHeightPx > 0 then
-    TargetH := Max(TargetH, AProp.MinHeightPx);
-
-  if AProp.LockAspectRatio and (AProp.AspectRatio > 0.01) then
-  begin
-    if TargetW / TargetH > AProp.AspectRatio then
-      TargetW := Round(TargetH * AProp.AspectRatio)
-    else
-      TargetH := Round(TargetW / AProp.AspectRatio);
-  end;
-
-  AForm.SetBounds(
-    Mon.WorkareaRect.Left + (WorkW - TargetW) div 2,
-    Mon.WorkareaRect.Top + (WorkH - TargetH) div 2,
-    TargetW,
-    TargetH
-  );
-end;
-
-class procedure THbWindowProportionHelper.RescueOffScreenWindow(AForm: TCustomForm);
-begin
-  THbMonitorGuard.EnsureWindowVisible(AForm, 32);
-end;
-
-{ THbMonitorGuard }
-
-class function THbMonitorGuard.GetAllMonitorWorkareas: TArray<THbMonitorWorkareaInfo>;
-var
-  I, MonDpi: Integer;
-  Mon: TMonitor;
-begin
-  if (Screen = nil) or (Screen.MonitorCount <= 0) then
-    Exit(nil);
-  SetLength(Result, Screen.MonitorCount);
-  for I := 0 to Screen.MonitorCount - 1 do
-  begin
-    Mon := Screen.Monitors[I];
-    Result[I].MonitorId := Format('MON_%d', [Mon.MonitorNum]);
-    Result[I].BoundsRect := Mon.BoundsRect;
-    Result[I].WorkareaRect := Mon.WorkareaRect;
-    MonDpi := Mon.PixelsPerInch;
-    if MonDpi <= 0 then
-      MonDpi := 96;
-    Result[I].DPI := MonDpi;
-    Result[I].IsPrimary := Mon.Primary;
-  end;
-end;
-
-class function THbMonitorGuard.EnsureWindowVisible(AForm: TCustomForm;
-  AMinVisibleTitlePx: Integer): Boolean;
-var
-  Mons: TArray<THbMonitorWorkareaInfo>;
-  CurRect, TargetRect: TRect;
-  Idx: Integer;
-begin
-  if AForm = nil then
-    Exit(False);
-  Mons := GetAllMonitorWorkareas;
-  if Length(Mons) = 0 then
-    Exit(False);
-  if AForm.HandleAllocated and GetWindowRect(AForm.Handle, CurRect) then
-  begin
-  end
-  else
-    CurRect := AForm.BoundsRect;
-
-  if THbMonitorGuardMath.IsTitleBarSufficientlyVisible(CurRect, Mons, AMinVisibleTitlePx) then
-  begin
-    Idx := THbMonitorGuardMath.SelectTargetMonitor(CurRect, Mons, '');
-    TargetRect := THbMonitorGuardMath.ClampWindowToWorkarea(
-      CurRect, Mons[Idx].WorkareaRect, Mons[Idx].DPI, AMinVisibleTitlePx, 0.92, 48.0, False);
-    if TargetRect <> CurRect then
-    begin
-      AForm.SetBounds(TargetRect.Left, TargetRect.Top, TargetRect.Width, TargetRect.Height);
-      Exit(True);
-    end;
-    Exit(False);
-  end;
-
-  Idx := THbMonitorGuardMath.SelectTargetMonitor(CurRect, Mons, '');
-  TargetRect := THbMonitorGuardMath.ClampWindowToWorkarea(
-    CurRect, Mons[Idx].WorkareaRect, Mons[Idx].DPI, AMinVisibleTitlePx, 0.92, 48.0, False);
-  AForm.SetBounds(TargetRect.Left, TargetRect.Top, TargetRect.Width, TargetRect.Height);
-  Result := True;
-end;
-
-class function THbMonitorGuard.CapturePlacement(AForm: TCustomForm): THbMonitorPlacement;
-var
-  Mons: TArray<THbMonitorWorkareaInfo>;
-  CurRect: TRect;
-  Idx: Integer;
-begin
-  Result := THbMonitorPlacement.DefaultPlacement;
-  if AForm = nil then
-    Exit;
-  Mons := GetAllMonitorWorkareas;
-  if Length(Mons) = 0 then
-    Exit;
-  if AForm.HandleAllocated and GetWindowRect(AForm.Handle, CurRect) then
-  begin
-  end
-  else
-    CurRect := AForm.BoundsRect;
-  Idx := THbMonitorGuardMath.SelectTargetMonitor(CurRect, Mons, '');
-  Result := THbMonitorGuardMath.CaptureRelativePlacement(CurRect, Mons[Idx]);
-end;
-
-class function THbMonitorGuard.RestorePlacement(AForm: TCustomForm;
-  const APlacement: THbMonitorPlacement; AMaxWorkareaRatio: Single): Boolean;
-var
-  Mons: TArray<THbMonitorWorkareaInfo>;
-  Resolved: TRect;
-begin
-  if AForm = nil then
-    Exit(False);
-  Mons := GetAllMonitorWorkareas;
-  if Length(Mons) = 0 then
-    Exit(False);
-  Resolved := THbMonitorGuardMath.ResolveRelativePlacement(APlacement, Mons, AMaxWorkareaRatio);
-  AForm.SetBounds(Resolved.Left, Resolved.Top, Resolved.Width, Resolved.Height);
-  Result := True;
+  HbDockPaintPanelChrome(Canvas, ClientRect, GetTokens, GetControlPPI,
+    FHeaderHeightPx, FHoveredBtn, FPressedBtn, FCloseable, FFloatable,
+    FCloseBtnRect, FFloatBtnRect, FTitle);
 end;
 
 end.

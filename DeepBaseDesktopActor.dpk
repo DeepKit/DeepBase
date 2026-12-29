@@ -43,6 +43,7 @@ contains
   DeepBase.Desktop.Actor.Types in 'Features\DeepBase.Desktop.Actor.Types.pas',
   DeepBase.Desktop.Actor.Binding in 'Features\DeepBase.Desktop.Actor.Binding.pas',
   DeepBase.Desktop.Actor.InputWin32 in 'Features\DeepBase.Desktop.Actor.InputWin32.pas',
+  DeepBase.Desktop.Actor.WebSnapshot.Parser in 'Features\DeepBase.Desktop.Actor.WebSnapshot.Parser.pas',
   DeepBase.Desktop.Actor.WebSnapshot in 'Features\DeepBase.Desktop.Actor.WebSnapshot.pas',
   DeepBase.Desktop.Actor.ProfileStore in 'Features\DeepBase.Desktop.Actor.ProfileStore.pas',
   DeepBase.Desktop.Actor.Calibration in 'Features\DeepBase.Desktop.Actor.Calibration.pas',

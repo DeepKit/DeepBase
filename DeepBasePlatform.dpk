@@ -62,6 +62,7 @@ contains
   DeepBase.AssetVault.CryptoSync in 'Features\DeepBase.AssetVault.CryptoSync.pas',
   DeepBase.Plugin.CloudSync.SlotLocks in 'Features\DeepBase.Plugin.CloudSync.SlotLocks.pas',
   DeepBase.Plugin.CloudSync in 'Features\DeepBase.Plugin.CloudSync.pas',
+  DeepBase.Graph.Algorithms in 'Features\DeepBase.Graph.Algorithms.pas',
   DeepBase.Graph in 'Features\DeepBase.Graph.pas',
   UIAutomationClient_TLB in 'Features\UIAutomationClient_TLB.pas',
   DeepBase.ClipboardGuard in 'Features\DeepBase.ClipboardGuard.pas',

@@ -47,6 +47,7 @@ uses
   DeepBase.VCL.HB.Controls,
   DeepBase.VCL.HB.Cards,
   DeepBase.VCL.HB.Waterfall.Card,
+  DeepBase.VCL.HB.Waterfall.State,
   DeepBase.VCL.HB.Dialogs;
 
 type
@@ -76,7 +77,13 @@ type
   /// <summary>
   /// Card display order inside THbFacetWaterfall: ascending (1..N) or descending (N..1).
   /// </summary>
-  THbWaterfallSortOrder = (wsoAscending, wsoDescending);
+  THbWaterfallSortOrder = DeepBase.VCL.HB.Waterfall.State.THbWaterfallSortOrder;
+
+const
+  wsoAscending = DeepBase.VCL.HB.Waterfall.State.wsoAscending;
+  wsoDescending = DeepBase.VCL.HB.Waterfall.State.wsoDescending;
+
+type
 
   // Backward-compatible type aliases (extracted to DeepBase.VCL.HB.Waterfall.Card)
   THbWaterfallSubPanel = DeepBase.VCL.HB.Waterfall.Card.THbWaterfallSubPanel;
@@ -296,88 +303,6 @@ type
 
 implementation
 
-function JsonStr(AObj: TJSONObject; const AName: string): string;
-var
-  V: TJSONValue;
-begin
-  Result := '';
-  if AObj = nil then
-    Exit;
-  V := AObj.Values[AName];
-  if V <> nil then
-    Result := V.Value;
-end;
-
-function JsonBool(AObj: TJSONObject; const AName: string; ADefault: Boolean): Boolean;
-var
-  V: TJSONValue;
-begin
-  Result := ADefault;
-  if AObj = nil then
-    Exit;
-  V := AObj.Values[AName];
-  if V is TJSONBool then
-    Result := TJSONBool(V).AsBoolean;
-end;
-
-function JsonInt64(AObj: TJSONObject; const AName: string; ADefault: Int64): Int64;
-var
-  V: TJSONValue;
-begin
-  Result := ADefault;
-  if AObj = nil then
-    Exit;
-  V := AObj.Values[AName];
-  if V is TJSONNumber then
-    Result := TJSONNumber(V).AsInt64;
-end;
-
-function DataStateKindToText(AKind: THbDataStateKind): string;
-begin
-  case AKind of
-    dskUnloaded: Result := 'dskUnloaded';
-    dskEmptyRecords: Result := 'dskEmptyRecords';
-    dskUnsupportedSource: Result := 'dskUnsupportedSource';
-    dskFetchFailed: Result := 'dskFetchFailed';
-    dskVerifiedEmpty: Result := 'dskVerifiedEmpty';
-    dskUnknown: Result := 'dskUnknown';
-    dskHasData: Result := 'dskHasData';
-  else
-    Result := 'dskUnknown';
-  end;
-end;
-
-function TextToDataStateKind(const AStr: string): THbDataStateKind;
-begin
-  if AStr = 'dskUnloaded' then Result := dskUnloaded
-  else if AStr = 'dskEmptyRecords' then Result := dskEmptyRecords
-  else if AStr = 'dskUnsupportedSource' then Result := dskUnsupportedSource
-  else if AStr = 'dskFetchFailed' then Result := dskFetchFailed
-  else if AStr = 'dskVerifiedEmpty' then Result := dskVerifiedEmpty
-  else if AStr = 'dskHasData' then Result := dskHasData
-  else Result := dskUnknown;
-end;
-
-function QualificationToText(AQualification: THbCountQualification): string;
-begin
-  case AQualification of
-    cqExact: Result := 'cqExact';
-    cqEstimated: Result := 'cqEstimated';
-    cqAtLeast: Result := 'cqAtLeast';
-    cqUnknown: Result := 'cqUnknown';
-  else
-    Result := 'cqUnknown';
-  end;
-end;
-
-function TextToQualification(const AStr: string): THbCountQualification;
-begin
-  if AStr = 'cqExact' then Result := cqExact
-  else if AStr = 'cqEstimated' then Result := cqEstimated
-  else if AStr = 'cqAtLeast' then Result := cqAtLeast
-  else Result := cqUnknown;
-end;
-
 procedure THbFacetWaterfall.SetDataState(const Value: THbDataState);
 var
   LValue: THbDataState;
@@ -397,28 +322,11 @@ begin
 end;
 
 procedure THbFacetWaterfall.UpdateStatusLabel;
-var
-  VisCount: Integer;
-  LBase: string;
 begin
   if not Assigned(FLblStatus) then
     Exit;
-
-  VisCount := GetVisibleCardCount;
-  if FFocusedCategoryId <> '' then
-    LBase := '正向聚焦: ' + FFocusedCategoryId + ' (共 ' + IntToStr(VisCount) + ' 项)'
-  else
-    LBase := '瀑布信息流 (共 ' + IntToStr(VisCount) + ' 项有效)';
-
-  case FDataState.Kind of
-    dskUnloaded: FLblStatus.Caption := 'Unloaded | ' + LBase;
-    dskEmptyRecords: FLblStatus.Caption := 'EmptyRecords | ' + LBase;
-    dskUnsupportedSource: FLblStatus.Caption := 'UnsupportedSource | ' + FDataState.ErrorReason + ' | ' + LBase;
-    dskFetchFailed: FLblStatus.Caption := 'FetchFailed: ' + FDataState.ErrorReason + ' | ' + LBase;
-    dskVerifiedEmpty: FLblStatus.Caption := 'VerifiedEmpty (' + FDataState.VerifiedEmptyBasis + ') | ' + LBase;
-    dskUnknown: FLblStatus.Caption := 'Unknown | ' + LBase;
-    dskHasData: FLblStatus.Caption := LBase;
-  end;
+  FLblStatus.Caption := HbWaterfallFormatStatusText(
+    FDataState, FFocusedCategoryId, GetVisibleCardCount);
 end;
 
 procedure THbFacetWaterfall.AddDiagnostic(const ALine: string);
@@ -428,20 +336,8 @@ begin
 end;
 
 procedure THbFacetWaterfall.UpdateHierarchyFlag;
-var
-  I: Integer;
 begin
-  FHasHierarchy := False;
-  if FItems = nil then
-    Exit;
-  for I := 0 to FItems.Count - 1 do
-  begin
-    if (FItems[I].Depth > 0) or (FItems[I].ParentId <> '') or FItems[I].HasChildren then
-    begin
-      FHasHierarchy := True;
-      Exit;
-    end;
-  end;
+  FHasHierarchy := HbWaterfallHasHierarchy(FItems);
 end;
 
 function THbFacetWaterfall.HasHierarchy: Boolean;
@@ -883,16 +779,7 @@ end;
 
 function THbFacetWaterfall.MaxDepthForGranularity(AGranularity: THbGranularity): Integer;
 begin
-  case AGranularity of
-    gCoarsest: Result := 0;
-    gCoarse:   Result := 1;
-    gMedium:   Result := 2;
-    gFine:     Result := 3;
-    gFiner:    Result := 4;
-    gFinest:   Result := 999;
-  else
-    Result := 2;
-  end;
+  Result := HbWaterfallMaxDepthForGranularity(AGranularity);
 end;
 
 procedure THbFacetWaterfall.SetGranularity(Value: THbGranularity);
@@ -925,101 +812,16 @@ procedure THbFacetWaterfall.AddCard(const AId, ACatId, ACatTitle, ATitle, ASumma
   ADetails, AQuote: string; AState: THbWaterfallItemState; ABadgeTone: THbBadgeTone;
   const AParentId: string; ADepth: Integer; ALinkKind: THbWaterfallLinkKind;
   const ALinkTarget: string; const AProperties: TArray<THbCardProperty>);
-var
-  Card: THbWaterfallCardData;
-  ParentCard: THbWaterfallCardData;
-  I: Integer;
-  CalculatedDepth: Integer;
 begin
-  Card := Default(THbWaterfallCardData);
-  Card.Id := AId;
-  Card.CategoryId := ACatId;
-  Card.CategoryTitle := ACatTitle;
-  Card.Title := ATitle;
-  Card.SummaryText := ASummary;
-  Card.DetailText := ADetails;
-  Card.QuoteSource := AQuote;
-  Card.TimestampStr := '';
-  Card.State := AState;
-  Card.BadgeTone := ABadgeTone;
-  Card.IsExpanded := False;
-  Card.ParentId := AParentId;
-  Card.Collapsed := False;
-  Card.HasChildren := False;
-  Card.LinkKind := ALinkKind;
-  Card.LinkTarget := ALinkTarget;
-  SetLength(Card.Properties, Length(AProperties));
-  for I := 0 to High(AProperties) do
-    Card.Properties[I] := AProperties[I];
-  Card.Tag := 0;
-
-  // Resolve Depth
-  if ADepth >= 0 then
-    Card.Depth := ADepth
-  else if AParentId <> '' then
-  begin
-    CalculatedDepth := 1;
-    if FindCard(AParentId, ParentCard) then
-      CalculatedDepth := ParentCard.Depth + 1;
-    Card.Depth := CalculatedDepth;
-  end
-  else
-    Card.Depth := 0;
-
-  // Mark parent has children via O(1) hash lookup with fallback
-  if AParentId <> '' then
-  begin
-    if (FCardIndexById <> nil) and FCardIndexById.TryGetValue(AParentId, I) and
-       (I >= 0) and (I < FItems.Count) and (FItems[I].Id = AParentId) then
-    begin
-      ParentCard := FItems[I];
-      ParentCard.HasChildren := True;
-      FItems[I] := ParentCard;
-    end
-    else
-    begin
-      for I := 0 to FItems.Count - 1 do
-      begin
-        if FItems[I].Id = AParentId then
-        begin
-          ParentCard := FItems[I];
-          ParentCard.HasChildren := True;
-          FItems[I] := ParentCard;
-          if FCardIndexById <> nil then
-            FCardIndexById.AddOrSetValue(AParentId, I);
-          Break;
-        end;
-      end;
-    end;
-  end;
-
-  I := FItems.Add(Card);
-  if FCardIndexById <> nil then
-    FCardIndexById.AddOrSetValue(Card.Id, I);
+  HbWaterfallAddCardToStore(FItems, FCardIndexById, AId, ACatId, ACatTitle, ATitle,
+    ASummary, ADetails, AQuote, AState, ABadgeTone, AParentId, ADepth, ALinkKind,
+    ALinkTarget, AProperties);
   RebuildWaterfall;
 end;
 
 function THbFacetWaterfall.FindCard(const ACardId: string; out ACard: THbWaterfallCardData): Boolean;
-var
-  I: Integer;
 begin
-  if (FCardIndexById <> nil) and FCardIndexById.TryGetValue(ACardId, I) and
-     (I >= 0) and (I < FItems.Count) and (FItems[I].Id = ACardId) then
-  begin
-    ACard := FItems[I];
-    Exit(True);
-  end;
-  Result := False;
-  for I := 0 to FItems.Count - 1 do
-  begin
-    if FItems[I].Id = ACardId then
-    begin
-      if FCardIndexById <> nil then
-        FCardIndexById.AddOrSetValue(ACardId, I);
-      ACard := FItems[I];
-      Exit(True);
-    end;
-  end;
+  Result := HbWaterfallFindCard(FItems, FCardIndexById, ACardId, ACard);
 end;
 
 procedure THbFacetWaterfall.ToggleCardCollapse(const ACardId: string);
@@ -1287,137 +1089,25 @@ begin
 end;
 
 procedure THbFacetWaterfall.UpdateInspectorPanel;
-var
-  Card: THbWaterfallCardData;
-  I: Integer;
 begin
-  if FShowInspector and (FSelectedCardId <> '') and FindCard(FSelectedCardId, Card) and
-     ((Card.LinkTarget <> '') or (Length(Card.Properties) > 0)) then
-  begin
-    FPnlRightInspector.Visible := True;
-    FPnlRightInspector.Width := Round(FInspectorWidth * (CurrentPPI / 96.0));
-    FLblInspTitle.Caption := Card.Title;
-    FLblInspDepth.Visible := FHasHierarchy;
-    if FHasHierarchy then
-      FLblInspDepth.Caption := Format('层级: L%d (深度 %d)', [Card.Depth, Card.Depth]);
-
-    if Card.LinkTarget <> '' then
-    begin
-      FLblInspLink.Caption := '资源: ' + Card.LinkTarget;
-      FBtnOpenLink.Visible := True;
-    end
-    else
-    begin
-      FLblInspLink.Caption := '资源链接: 无';
-      FBtnOpenLink.Visible := False;
-    end;
-
-    FMemoProperties.Lines.Clear;
-    for I := 0 to High(Card.Properties) do
-      FMemoProperties.Lines.Add(Format('%s: %s', [Card.Properties[I].Key, Card.Properties[I].Value]));
-  end
-  else
-  begin
-    FPnlRightInspector.Width := 0; // Collapsed when no link or props
-    FPnlRightInspector.Visible := False;
-  end;
+  HbWaterfallPopulateInspector(FShowInspector, FHasHierarchy, FInspectorWidth,
+    CurrentPPI, FSelectedCardId, FItems, FCardIndexById, FPnlRightInspector,
+    FLblInspTitle, FLblInspDepth, FLblInspLink, FBtnOpenLink, FMemoProperties);
 end;
 
 procedure THbFacetWaterfall.PreviewFullscreen(const ACardId: string);
 var
   Card: THbWaterfallCardData;
-  PreviewForm: TForm;
-  TitleLbl: TLabel;
-  DetailMemo: TMemo;
 begin
   if not FindCard(ACardId, Card) then
     Exit;
-
-  PreviewForm := TForm.CreateNew(nil);
-  try
-    PreviewForm.Caption := '全屏预览 - ' + Card.Title;
-    PreviewForm.Width := 800;
-    PreviewForm.Height := 600;
-    PreviewForm.Position := poScreenCenter;
-
-    TitleLbl := TLabel.Create(PreviewForm);
-    TitleLbl.Parent := PreviewForm;
-    TitleLbl.Left := 20;
-    TitleLbl.Top := 20;
-    TitleLbl.Font.Size := 14;
-    TitleLbl.Font.Style := [fsBold];
-    TitleLbl.Caption := Format('[L%d] %s (%s)', [Card.Depth, Card.Title, Card.CategoryTitle]);
-
-    DetailMemo := TMemo.Create(PreviewForm);
-    DetailMemo.Parent := PreviewForm;
-    DetailMemo.Left := 20;
-    DetailMemo.Top := 60;
-    DetailMemo.Width := 740;
-    DetailMemo.Height := 460;
-    DetailMemo.ReadOnly := True;
-    DetailMemo.ScrollBars := ssVertical;
-
-    DetailMemo.Lines.Add('=== 摘要 ===');
-    DetailMemo.Lines.Add(Card.SummaryText);
-    DetailMemo.Lines.Add('');
-    DetailMemo.Lines.Add('=== 详情内容 ===');
-    if Card.DetailText <> '' then
-      DetailMemo.Lines.Add(Card.DetailText)
-    else
-      DetailMemo.Lines.Add('(无额外详情)');
-    DetailMemo.Lines.Add('');
-
-    if Card.LinkTarget <> '' then
-    begin
-      DetailMemo.Lines.Add('=== 链接资源 ===');
-      DetailMemo.Lines.Add(Card.LinkTarget);
-      DetailMemo.Lines.Add('');
-    end;
-
-    var NativeCloseBtn := TButton.Create(PreviewForm);
-    NativeCloseBtn.Parent := PreviewForm;
-    NativeCloseBtn.Left := 660;
-    NativeCloseBtn.Top := 530;
-    NativeCloseBtn.Width := 100;
-    NativeCloseBtn.Caption := '关闭';
-    NativeCloseBtn.ModalResult := mrOk;
-
-    PreviewForm.ShowModal;
-  finally
-    PreviewForm.Free;
-  end;
+  HbWaterfallShowFullscreenDialog(Card);
 end;
 
 function THbFacetWaterfall.IsCardVisible(const ACard: THbWaterfallCardData): Boolean;
-var
-  CurParentId: string;
-  ParentCard: THbWaterfallCardData;
-  MaxDepth: Integer;
 begin
-  // 1. Check category filter
-  if not IsCategoryVisible(ACard.CategoryId) then
-    Exit(False);
-
-  // 2. Check Granularity Max Visible Depth
-  MaxDepth := MaxDepthForGranularity(FGranularity);
-  if ACard.Depth > MaxDepth then
-    Exit(False);
-
-  // 3. Check Ancestor Collapsed status in parent chain
-  CurParentId := ACard.ParentId;
-  while CurParentId <> '' do
-  begin
-    if FindCard(CurParentId, ParentCard) then
-    begin
-      if ParentCard.Collapsed then
-        Exit(False);
-      CurParentId := ParentCard.ParentId;
-    end
-    else
-      Break;
-  end;
-
-  Result := True;
+  Result := HbWaterfallIsCardVisible(FFacets, FFacetIndexById, FItems, FCardIndexById,
+    FFocusedCategoryId, FGranularity, ACard);
 end;
 
 procedure THbFacetWaterfall.BeginUpdate;
@@ -1528,28 +1218,8 @@ begin
 end;
 
 function THbFacetWaterfall.IsCategoryVisible(const ACategoryId: string): Boolean;
-var
-  I: Integer;
 begin
-  Result := True;
-  if (FFocusedCategoryId <> '') and (FFocusedCategoryId <> ACategoryId) then
-    Exit(False);
-
-  if (FFacetIndexById <> nil) and FFacetIndexById.TryGetValue(ACategoryId, I) and
-     (I >= 0) and (I < FFacets.Count) and (FFacets[I].Id = ACategoryId) then
-    Exit(not FFacets[I].IsExcluded);
-
-  for I := 0 to FFacets.Count - 1 do
-  begin
-    if FFacets[I].Id = ACategoryId then
-    begin
-      if FFacetIndexById <> nil then
-        FFacetIndexById.AddOrSetValue(ACategoryId, I);
-      if FFacets[I].IsExcluded then
-        Exit(False);
-      Break;
-    end;
-  end;
+  Result := HbWaterfallIsCategoryVisible(FFacets, FFacetIndexById, FFocusedCategoryId, ACategoryId);
 end;
 
 function THbFacetWaterfall.GetVisibleCardCount: Integer;
@@ -1565,133 +1235,13 @@ begin
 end;
 
 procedure THbFacetWaterfall.ReplaceCards(const ACards: TArray<THbWaterfallCardData>);
-var
-  I, K, LSteps, LParentIdx, LDepth: Integer;
-  LId, LParentId: string;
-  LIdMap: TDictionary<string, Integer>;
-  LVisited: TDictionary<string, Boolean>;
-  LDepths: TArray<Integer>;
-  LHasChildren: TArray<Boolean>;
-  LNewCard, LOldCard: THbWaterfallCardData;
-  LExisting: TDictionary<string, THbWaterfallCardData>;
-  LStateFacet: THbFacetCategory;
 begin
-  SetLength(LDepths, Length(ACards));
-  SetLength(LHasChildren, Length(ACards));
-  for I := 0 to High(ACards) do
+  if HbWaterfallReplaceCards(FFacets, FItems, FCardIndexById, ACards,
+       FSelectedCardId, AddDiagnostic) then
   begin
-    LDepths[I] := 0;
-    LHasChildren[I] := False;
-  end;
-
-  LIdMap := TDictionary<string, Integer>.Create;
-  LVisited := TDictionary<string, Boolean>.Create;
-  try
-    for I := 0 to High(ACards) do
-    begin
-      LId := ACards[I].Id;
-      if Trim(LId) = '' then
-      begin
-        AddDiagnostic('replace-rejected reason=empty-id');
-        Exit;
-      end;
-      if LIdMap.ContainsKey(LId) then
-      begin
-        AddDiagnostic('replace-rejected reason=duplicate-id');
-        Exit;
-      end;
-      LIdMap.Add(LId, I);
-    end;
-
-    for I := 0 to High(ACards) do
-    begin
-      LParentId := ACards[I].ParentId;
-      if (LParentId <> '') and (not LIdMap.ContainsKey(LParentId)) then
-      begin
-        AddDiagnostic('replace-rejected reason=orphan-parent');
-        Exit;
-      end;
-    end;
-
-    for I := 0 to High(ACards) do
-    begin
-      LVisited.Clear;
-      LParentId := ACards[I].ParentId;
-      LSteps := 0;
-      LDepth := 0;
-      while LParentId <> '' do
-      begin
-        Inc(LSteps);
-        if (LSteps > Length(ACards)) or LVisited.ContainsKey(LParentId) then
-        begin
-          AddDiagnostic('replace-rejected reason=cycle');
-          Exit;
-        end;
-        LVisited.Add(LParentId, True);
-        LParentIdx := LIdMap[LParentId];
-        Inc(LDepth);
-        LParentId := ACards[LParentIdx].ParentId;
-      end;
-      LDepths[I] := LDepth;
-    end;
-
-    for I := 0 to High(ACards) do
-      if ACards[I].ParentId <> '' then
-        LHasChildren[LIdMap[ACards[I].ParentId]] := True;
-
-    LExisting := TDictionary<string, THbWaterfallCardData>.Create;
-    try
-      for I := 0 to FItems.Count - 1 do
-        if not LExisting.ContainsKey(FItems[I].Id) then
-          LExisting.Add(FItems[I].Id, FItems[I]);
-
-      if (FSelectedCardId <> '') and (not LIdMap.ContainsKey(FSelectedCardId)) then
-        FSelectedCardId := '';
-
-      FItems.Clear;
-      if FCardIndexById <> nil then
-        FCardIndexById.Clear;
-      for I := 0 to High(ACards) do
-      begin
-        LNewCard := ACards[I];
-        if LNewCard.Depth < 0 then
-          LNewCard.Depth := LDepths[I];
-        LNewCard.HasChildren := LHasChildren[I];
-        if LExisting.TryGetValue(LNewCard.Id, LOldCard) then
-        begin
-          LNewCard.Collapsed := LOldCard.Collapsed;
-          LNewCard.IsExpanded := LOldCard.IsExpanded;
-        end;
-        FItems.Add(LNewCard);
-        if FCardIndexById <> nil then
-          FCardIndexById.AddOrSetValue(LNewCard.Id, I);
-      end;
-    finally
-      LExisting.Free;
-    end;
-
-    for K := 0 to FFacets.Count - 1 do
-    begin
-      LStateFacet := FFacets[K];
-      LStateFacet.Count := 0;
-      FFacets[K] := LStateFacet;
-    end;
-    for I := 0 to FItems.Count - 1 do
-      for K := 0 to FFacets.Count - 1 do
-        if FFacets[K].Id = FItems[I].CategoryId then
-        begin
-          LStateFacet := FFacets[K];
-          Inc(LStateFacet.Count);
-          FFacets[K] := LStateFacet;
-          Break;
-        end;
-
     RebuildLeftRail;
     RebuildWaterfall;
     UpdateInspectorPanel;
-  finally
-    LVisited.Free;
-    LIdMap.Free;
   end;
 end;
 
@@ -2254,10 +1804,7 @@ end;
 
 procedure THbFacetWaterfall.RebuildWaterfall;
 var
-  Step, I, K, VisCount, CurDepth, ClosingAncestors, CardSlotHeight, TotalH, BaseAvailW, CardW: Integer;
-  Item: THbWaterfallCardData;
-  RowVis: THbWaterfallRowVisual;
-  Tokens: THbTokens;
+  TotalH, BaseAvailW: Integer;
   DpiScale: Double;
 begin
   if FUpdateCount > 0 then
@@ -2274,7 +1821,6 @@ begin
     Exit;
 
   DpiScale := Max(96, CurrentPPI) / 96.0;
-  Tokens := THbTheme.Tokens;
   if FScrollWaterfall.HandleAllocated then
     BaseAvailW := FScrollWaterfall.ClientWidth
   else if FScrollWaterfall.Width > 0 then
@@ -2282,64 +1828,10 @@ begin
   else
     BaseAvailW := Round(640 * DpiScale);
 
-  FVisibleItemIndices.Clear;
-  FVisibleRowVisuals.Clear;
-  for Step := 0 to FItems.Count - 1 do
-  begin
-    if FSortOrder = wsoDescending then
-      I := FItems.Count - 1 - Step
-    else
-      I := Step;
-    if IsCardVisible(FItems[I]) then
-      FVisibleItemIndices.Add(I);
-  end;
-
-  VisCount := FVisibleItemIndices.Count;
-  CardW := Max(200, BaseAvailW - Round(20 * DpiScale));
-  FViewportEngine.BeginUpdate;
-  FViewportEngine.Clear;
-  try
-    for K := 0 to VisCount - 1 do
-    begin
-      Item := FItems[FVisibleItemIndices[K]];
-      CurDepth := Max(0, Item.Depth);
-      RowVis.ShowLevelBadge := FHasHierarchy;
-      RowVis.ReserveCustomActions := FHasCustomActions;
-      RowVis.IsFirstVisible := (K = 0);
-      RowVis.IsLastVisible := (K = VisCount - 1);
-      if K > 0 then
-        RowVis.PrevDepth := Max(0, FItems[FVisibleItemIndices[K - 1]].Depth)
-      else
-        RowVis.PrevDepth := -1;
-      if K + 1 < VisCount then
-        RowVis.NextDepth := Max(0, FItems[FVisibleItemIndices[K + 1]].Depth)
-      else
-        RowVis.NextDepth := -1;
-
-      // Separate distinct top-level L0 containment blocks in hierarchical mode; keep sibling rows hairline-flush.
-      if FHasHierarchy and (K > 0) and (CurDepth = 0) then
-        RowVis.TopGapPx := Round(HB_WF_ROOT_GAP_DIP * DpiScale)
-      else
-        RowVis.TopGapPx := 0;
-
-      if FHasHierarchy then
-      begin
-        if RowVis.NextDepth < 0 then
-          ClosingAncestors := CurDepth
-        else
-          ClosingAncestors := Max(0, CurDepth - RowVis.NextDepth);
-        RowVis.BottomNestPadPx := ClosingAncestors * Round(HB_WF_CLOSE_PAD_DIP * DpiScale);
-      end
-      else
-        RowVis.BottomNestPadPx := 0;
-
-      FVisibleRowVisuals.Add(RowVis);
-      CardSlotHeight := THbWaterfallCard.EstimateSlotHeight(Item, CardW, CurrentPPI, RowVis, Tokens);
-      FViewportEngine.AddItem(Item.Id, CardSlotHeight);
-    end;
-  finally
-    FViewportEngine.EndUpdate;
-  end;
+  HbWaterfallBuildRowVisuals(FFacets, FFacetIndexById, FItems, FCardIndexById,
+    FVisibleItemIndices, FVisibleRowVisuals, FViewportEngine, FSortOrder,
+    FFocusedCategoryId, FGranularity, FHasHierarchy, FHasCustomActions,
+    BaseAvailW, CurrentPPI, THbTheme.Tokens);
 
   TotalH := FViewportEngine.TotalHeight;
   FScrollWaterfall.VertScrollBar.Range := TotalH;
@@ -2378,203 +1870,21 @@ begin
 end;
 
 function THbFacetWaterfall.CaptureSnapshot: string;
-var
-  Obj: TJSONObject;
-  ExArr, ColArr, ExpArr: TJSONArray;
-  CardStatesObj, DataObj: TJSONObject;
-  I: Integer;
 begin
-  Obj := TJSONObject.Create;
-  try
-    Obj.AddPair('surface_id', GetSurfaceId);
-    Obj.AddPair('control_id', GetControlId);
-    Obj.AddPair('mode', TJSONNumber.Create(Ord(FMode)));
-    Obj.AddPair('granularity', TJSONNumber.Create(Ord(FGranularity)));
-    Obj.AddPair('focused_category', FFocusedCategoryId);
-    Obj.AddPair('selected_card', FSelectedCardId);
-    Obj.AddPair('timestamp_utc', TJSONNumber.Create(DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000));
-
-    CardStatesObj := TJSONObject.Create;
-    DataObj := TJSONObject.Create;
-    Obj.AddPair('card_states', CardStatesObj);
-    Obj.AddPair('data_state', DataObj);
-
-    ExArr := TJSONArray.Create;
-    for I := 0 to FFacets.Count - 1 do
-      if FFacets[I].IsExcluded then
-        ExArr.Add(FFacets[I].Id);
-    Obj.AddPair('excluded_facets', ExArr);
-
-    ColArr := TJSONArray.Create;
-    ExpArr := TJSONArray.Create;
-    for I := 0 to FItems.Count - 1 do
-    begin
-      CardStatesObj.AddPair(FItems[I].Id, TJSONNumber.Create(Ord(FItems[I].State)));
-      if FItems[I].Collapsed then
-        ColArr.Add(FItems[I].Id);
-      if FItems[I].IsExpanded then
-        ExpArr.Add(FItems[I].Id);
-    end;
-    Obj.AddPair('collapsed_cards', ColArr);
-    Obj.AddPair('expanded_cards', ExpArr);
-
-    DataObj.AddPair('kind', DataStateKindToText(FDataState.Kind));
-    DataObj.AddPair('source_ref', FDataState.SourceRef);
-    DataObj.AddPair('error_reason', FDataState.ErrorReason);
-    DataObj.AddPair('verified_empty_basis', FDataState.VerifiedEmptyBasis);
-    DataObj.AddPair('has_count', TJSONBool.Create(FDataState.QualifiedCount.HasCount));
-    DataObj.AddPair('count', TJSONNumber.Create(FDataState.QualifiedCount.Count));
-    DataObj.AddPair('qualification', QualificationToText(FDataState.QualifiedCount.Qualification));
-    DataObj.AddPair('is_stale', TJSONBool.Create(FDataState.IsStale));
-
-    Result := Obj.ToJSON;
-  finally
-    Obj.Free;
-  end;
+  Result := HbWaterfallCaptureSnapshot(GetSurfaceId, GetControlId, FMode,
+    FGranularity, FFocusedCategoryId, FSelectedCardId, FFacets, FItems, FDataState);
 end;
 
 procedure THbFacetWaterfall.RestoreSnapshot(const APayload: string);
-var
-  Val: TJSONValue;
-  Obj: TJSONObject;
-  ExArr, ColArr, ExpArr: TJSONArray;
-  CardStatesObj, DataObj: TJSONObject;
-  I, J: Integer;
-  Cat: THbFacetCategory;
-  Item: THbWaterfallCardData;
-  LQCount: THbQualifiedCount;
-  LDataState: THbDataState;
 begin
   FRestoreNotice := '';
-  if Trim(APayload) = '' then
-    Exit;
-
-  Val := TJSONObject.ParseJSONValue(APayload);
-  if Val = nil then
-    Exit;
-
-  try
-    if Val is TJSONObject then
-    begin
-      Obj := TJSONObject(Val);
-      if Obj.Values['mode'] is TJSONNumber then
-        FMode := THbWaterfallMode(TJSONNumber(Obj.Values['mode']).AsInt);
-      if Obj.Values['granularity'] is TJSONNumber then
-        FGranularity := THbGranularity(TJSONNumber(Obj.Values['granularity']).AsInt);
-      if Obj.Values['focused_category'] <> nil then
-        FFocusedCategoryId := Obj.Values['focused_category'].Value;
-      if Obj.Values['selected_card'] <> nil then
-        FSelectedCardId := Obj.Values['selected_card'].Value;
-
-      // Excluded facets
-      if Obj.Values['excluded_facets'] is TJSONArray then
-      begin
-        ExArr := TJSONArray(Obj.Values['excluded_facets']);
-        for I := 0 to FFacets.Count - 1 do
-        begin
-          Cat := FFacets[I];
-          Cat.IsExcluded := False;
-          for J := 0 to ExArr.Count - 1 do
-          begin
-            if ExArr.Items[J].Value = Cat.Id then
-            begin
-              Cat.IsExcluded := True;
-              Break;
-            end;
-          end;
-          FFacets[I] := Cat;
-        end;
-      end;
-
-      // Collapsed and expanded cards
-      ColArr := nil;
-      ExpArr := nil;
-      CardStatesObj := nil;
-      if Obj.Values['card_states'] is TJSONObject then
-        CardStatesObj := TJSONObject(Obj.Values['card_states']);
-      if Obj.Values['collapsed_cards'] is TJSONArray then
-        ColArr := TJSONArray(Obj.Values['collapsed_cards']);
-      if Obj.Values['expanded_cards'] is TJSONArray then
-        ExpArr := TJSONArray(Obj.Values['expanded_cards']);
-
-      for I := 0 to FItems.Count - 1 do
-      begin
-        Item := FItems[I];
-        if Assigned(ColArr) then
-        begin
-          Item.Collapsed := False;
-          for J := 0 to ColArr.Count - 1 do
-            if ColArr.Items[J].Value = Item.Id then
-            begin
-              Item.Collapsed := True;
-              Break;
-            end;
-        end;
-        if Assigned(ExpArr) then
-        begin
-          Item.IsExpanded := False;
-          for J := 0 to ExpArr.Count - 1 do
-            if ExpArr.Items[J].Value = Item.Id then
-            begin
-              Item.IsExpanded := True;
-              Break;
-            end;
-        end;
-        if (CardStatesObj <> nil) and (CardStatesObj.Values[Item.Id] is TJSONNumber) then
-          Item.State := THbWaterfallItemState(TJSONNumber(CardStatesObj.Values[Item.Id]).AsInt);
-        FItems[I] := Item;
-      end;
-
-      if Obj.Values['data_state'] is TJSONObject then
-      begin
-        DataObj := TJSONObject(Obj.Values['data_state']);
-        LQCount.HasCount := JsonBool(DataObj, 'has_count', False);
-        LQCount.Count := JsonInt64(DataObj, 'count', 0);
-        LQCount.Qualification := TextToQualification(JsonStr(DataObj, 'qualification'));
-        if not LQCount.HasCount then
-          LQCount := THbQualifiedCount.Unknown;
-
-        case TextToDataStateKind(JsonStr(DataObj, 'kind')) of
-          dskUnloaded:
-            LDataState := THbDataState.CreateUnloaded(JsonStr(DataObj, 'source_ref'));
-          dskEmptyRecords:
-            begin
-              if LQCount.HasCount then
-                LDataState := THbDataState.CreateEmptyRecords(JsonStr(DataObj, 'source_ref'), LQCount)
-              else
-                LDataState := THbDataState.CreateEmptyRecords(JsonStr(DataObj, 'source_ref'));
-            end;
-          dskUnsupportedSource:
-            LDataState := THbDataState.CreateUnsupportedSource(
-              JsonStr(DataObj, 'source_ref'), JsonStr(DataObj, 'error_reason'));
-          dskFetchFailed:
-            begin
-              if LQCount.HasCount then
-                LDataState := THbDataState.CreateFetchFailed(
-                  JsonStr(DataObj, 'source_ref'), JsonStr(DataObj, 'error_reason'),
-                  LQCount, JsonBool(DataObj, 'is_stale', True))
-              else
-                LDataState := THbDataState.CreateFetchFailed(
-                  JsonStr(DataObj, 'source_ref'), JsonStr(DataObj, 'error_reason'));
-            end;
-          dskVerifiedEmpty:
-            LDataState := THbDataState.CreateVerifiedEmpty(
-              JsonStr(DataObj, 'source_ref'), JsonStr(DataObj, 'verified_empty_basis'));
-          dskHasData:
-            LDataState := THbDataState.CreateHasData(LQCount, JsonStr(DataObj, 'source_ref'));
-        else
-          LDataState := THbDataState.CreateUnknown(JsonStr(DataObj, 'source_ref'));
-        end;
-        FDataState := LDataState;
-      end;
-
-      FRestoreNotice := '已为您恢复上次推演进度';
-      RebuildLeftRail;
-      RebuildWaterfall;
-      UpdateInspectorPanel;
-    end;
-  finally
-    Val.Free;
+  if HbWaterfallRestoreSnapshot(APayload, FMode, FGranularity,
+       FFocusedCategoryId, FSelectedCardId, FFacets, FItems, FDataState) then
+  begin
+    FRestoreNotice := '已为您恢复上次推演进度';
+    RebuildLeftRail;
+    RebuildWaterfall;
+    UpdateInspectorPanel;
   end;
 end;
 

@@ -2317,7 +2317,7 @@ var
   MoveR: TRect;
 begin
   THbTheme.Initialize;
-  HostForm := NewHostForm(60, 60, 900, 600);
+  HostForm := NewHostForm(20, 40, 420, 420);
   Site := THbDockSite.Create(HostForm);
   Site.Parent := HostForm;
   Site.Align := alClient;
@@ -2330,7 +2330,7 @@ begin
     Form := P2.FloatForm;
     Assert.IsNotNull(Form);
     // 把悬浮窗摆到宿主窗口右侧外：默认悬浮位置与宿主重叠，标题条中点压在站点里就会触发回停
-    Form.SetBounds(HostForm.BoundsRect.Right + 80, Form.Top, Form.Width, Form.Height);
+    Form.SetBounds(HostForm.BoundsRect.Right + 60, HostForm.Top, 280, 220);
 
     // 悬浮窗在站点外移动并松手：保持悬浮，不留下拖拽会话
     MoveR := Rect(Form.Left, Form.Top, Form.Left + Form.Width, Form.Top + Form.Height);

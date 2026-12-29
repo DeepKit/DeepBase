@@ -41,91 +41,43 @@ uses
   DeepBase.HB.Dock.Types,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.RenderInfra,
-  DeepBase.VCL.HB.Controls;
+  DeepBase.VCL.HB.Controls,
+  DeepBase.VCL.HB.Splash.Painter;
 
 type
-  THbSplashSeverity = (ssInfo, ssSuccess, ssWarn, ssDanger);
+  THbSplashSeverity = DeepBase.VCL.HB.Splash.Painter.THbSplashSeverity;
+  THbSplashAnchor = DeepBase.VCL.HB.Splash.Painter.THbSplashAnchor;
+  THbSplashSizePreset = DeepBase.VCL.HB.Splash.Painter.THbSplashSizePreset;
+  THbSplashSize = DeepBase.VCL.HB.Splash.Painter.THbSplashSize;
+  THbSplashOpenMainEvent = DeepBase.VCL.HB.Splash.Painter.THbSplashOpenMainEvent;
+  THbSplashQueueNavEvent = DeepBase.VCL.HB.Splash.Painter.THbSplashQueueNavEvent;
+  THbSplashAction = DeepBase.VCL.HB.Splash.Painter.THbSplashAction;
+  THbSplashActionEvent = DeepBase.VCL.HB.Splash.Painter.THbSplashActionEvent;
+  THbSplashObstacleQueryFunc = DeepBase.VCL.HB.Splash.Painter.THbSplashObstacleQueryFunc;
+  THbSplashOptions = DeepBase.VCL.HB.Splash.Painter.THbSplashOptions;
 
-  // WO-20261210-022 WP1: original three ordinals are frozen (compatibility);
-  // the six appended values complete the 3x3 nine-grid without renumbering.
-  THbSplashAnchor = (
-    saCenter,        // Ord 0 (frozen) - center of host window or target workarea
-    saBottomRight,   // Ord 1 (frozen)
-    saTopCenter,     // Ord 2 (frozen)
-    saTopLeft,       // Ord 3 - top-left
-    saTopRight,      // Ord 4 - top-right
-    saMiddleLeft,    // Ord 5 - middle-left
-    saMiddleRight,   // Ord 6 - middle-right
-    saBottomLeft,    // Ord 7 - bottom-left
-    saBottomCenter   // Ord 8 - bottom-center
-  );
+const
+  ssInfo = DeepBase.VCL.HB.Splash.Painter.ssInfo;
+  ssSuccess = DeepBase.VCL.HB.Splash.Painter.ssSuccess;
+  ssWarn = DeepBase.VCL.HB.Splash.Painter.ssWarn;
+  ssDanger = DeepBase.VCL.HB.Splash.Painter.ssDanger;
 
-  /// <summary>
-  /// WO-20261210-022 WP2 size presets (DIP widths): ssSmall ~300, ssMedium ~400
-  /// (work-order default), ssLarge ~540; ssCustom defers to MinWidthDip (legacy
-  /// default 440).
-  /// NOTE: value names intentionally share the ss* prefix with THbSplashSeverity
-  /// but are a distinct enum type (no collision in Delphi).
-  /// </summary>
-  THbSplashSizePreset = (ssSmall, ssMedium, ssLarge, ssCustom);
-  /// <summary>WO-20261210-022 WP2 alias matching the work-order name THbSplashSize.</summary>
-  THbSplashSize = THbSplashSizePreset;
+  saCenter = DeepBase.VCL.HB.Splash.Painter.saCenter;
+  saBottomRight = DeepBase.VCL.HB.Splash.Painter.saBottomRight;
+  saTopCenter = DeepBase.VCL.HB.Splash.Painter.saTopCenter;
+  saTopLeft = DeepBase.VCL.HB.Splash.Painter.saTopLeft;
+  saTopRight = DeepBase.VCL.HB.Splash.Painter.saTopRight;
+  saMiddleLeft = DeepBase.VCL.HB.Splash.Painter.saMiddleLeft;
+  saMiddleRight = DeepBase.VCL.HB.Splash.Painter.saMiddleRight;
+  saBottomLeft = DeepBase.VCL.HB.Splash.Painter.saBottomLeft;
+  saBottomCenter = DeepBase.VCL.HB.Splash.Painter.saBottomCenter;
 
-  /// <summary>Event raised when the title-bar "open main window" vector icon is clicked.</summary>
-  THbSplashOpenMainEvent = procedure(Sender: TObject) of object;
+  ssSmall = DeepBase.VCL.HB.Splash.Painter.ssSmall;
+  ssMedium = DeepBase.VCL.HB.Splash.Painter.ssMedium;
+  ssLarge = DeepBase.VCL.HB.Splash.Painter.ssLarge;
+  ssCustom = DeepBase.VCL.HB.Splash.Painter.ssCustom;
 
-  /// <summary>
-  /// Event raised by the multi-item scroll queue when the user requests the
-  /// previous/next queued reminder (ADirection: -1 = previous, +1 = next).
-  /// </summary>
-  THbSplashQueueNavEvent = procedure(Sender: TObject; ADirection: Integer) of object;
-
-  THbSplashAction = record
-    ActionId: string;
-    Caption: string;
-    IsPrimary: Boolean;
-    CloseOnClick: Boolean;
-    OnClick: TNotifyEvent;
-    class function Create(const AActionId, ACaption: string;
-      AIsPrimary: Boolean = False; ACloseOnClick: Boolean = True;
-      AOnClick: TNotifyEvent = nil): THbSplashAction; static;
-  end;
-
-  THbSplashActionEvent = procedure(Sender: TObject; const AActionId: string) of object;
-  THbSplashObstacleQueryFunc = reference to function: TArray<TRect>;
-
-  THbSplashOptions = record
-    Title: string;
-    Highlight: string;
-    Description: string;
-    HideCaption: string;
-    OwnerForm: TCustomForm;
-    ShowProgress: Boolean;
-    MinWidthDip: Integer;
-    // 5 backward-compatible D4b extensions (Default()-safe):
-    Severity: THbSplashSeverity;
-    Actions: TArray<THbSplashAction>;
-    AutoCloseSec: Integer;
-    AllowActivate: Boolean; // False default = non-focus-stealing (WS_EX_NOACTIVATE)
-    Anchor: THbSplashAnchor;
-    OnActionClick: THbSplashActionEvent;
-    OnAutoClosed: TNotifyEvent;
-    // WO-20261210-022 WP2 additions (appended; defaults set by Create):
-    SizePreset: THbSplashSizePreset;
-    ShowLiveClock: Boolean;
-    OnOpenMainClick: THbSplashOpenMainEvent;
-    OpenMainHint: string; // default '打开主窗口'
-    FollowActiveMonitor: Boolean; // True (WO default) = nine-grid resolves against the active monitor
-    MultiScroll: Boolean; // WP3: form displays QueueItems with smooth vertical scrolling
-    QueueHint: string; // WP3 caption hint for the dismiss-all button (tests assert the laid-out rect only)
-    // WO-20261210-022 WP3 queue payload (appended last; Default() = empty):
-    QueueItems: TArray<THbSplashOptions>;
-    // Desktop topmost & non-overlap extensions (Create defaults TopMost := AOwnerForm = nil):
-    TopMost: Boolean;
-    AvoidRects: TArray<TRect>;
-    class function Create(const ATitle, AHighlight, ADescription: string;
-      AOwnerForm: TCustomForm = nil): THbSplashOptions; static;
-  end;
+type
 
   /// <summary>
   /// Lightweight zero-child-HWND non-modal splash card form. Consumers should
@@ -425,48 +377,6 @@ implementation
 uses
   DeepBase.VCL.HB.Dialogs;
 
-{ THbSplashAction }
-
-class function THbSplashAction.Create(const AActionId, ACaption: string;
-  AIsPrimary, ACloseOnClick: Boolean; AOnClick: TNotifyEvent): THbSplashAction;
-begin
-  Result := Default(THbSplashAction);
-  Result.ActionId := AActionId;
-  Result.Caption := ACaption;
-  Result.IsPrimary := AIsPrimary;
-  Result.CloseOnClick := ACloseOnClick;
-  Result.OnClick := AOnClick;
-end;
-
-{ THbSplashOptions }
-
-class function THbSplashOptions.Create(const ATitle, AHighlight, ADescription: string;
-  AOwnerForm: TCustomForm): THbSplashOptions;
-begin
-  Result := Default(THbSplashOptions);
-  Result.Title := ATitle;
-  Result.Highlight := AHighlight;
-  Result.Description := ADescription;
-  Result.HideCaption := '隐藏';
-  Result.OwnerForm := AOwnerForm;
-  Result.ShowProgress := True;
-  Result.MinWidthDip := 0; // 0 = not overridden; SizePreset decides (WO-20261210-022 WP2)
-  Result.Severity := ssInfo;
-  Result.AllowActivate := False;
-  Result.Anchor := saCenter;
-  // WO-20261210-022 WP2 defaults: ssMedium = ~400 DIP (work order); legacy
-  // MinWidthDip=440 only applies when SizePreset=ssCustom. Clock stays off so
-  // existing callers are untouched; FollowActiveMonitor defaults True per WP1.
-  Result.SizePreset := ssMedium;
-  Result.ShowLiveClock := False;
-  Result.FollowActiveMonitor := True; // WO-20261210-022 WP1 default per work order §1
-  Result.MultiScroll := False;
-  Result.OpenMainHint := '打开主窗口';
-  Result.QueueHint := '全部隐藏';
-  Result.TopMost := (AOwnerForm = nil);
-  Result.AvoidRects := nil;
-end;
-
 { THbSplashForm }
 
 constructor THbSplashForm.CreateNew(AOwner: TComponent; Dummy: Integer);
@@ -728,328 +638,75 @@ end;
 
 function THbSplashForm.MeasureHighlightHeight(const AText: string; const ATokens: THbTokens;
   AScale: Single; AContentW: Integer): Integer;
-var
-  LSz: TSize;
 begin
-  if Trim(AText) = '' then
-    Exit(0);
-  LSz := THbTextMeasureCache.MeasureText(0, AText, ATokens.FontFamily,
-    ATokens.SizeM * AScale, 1, Max(80, AContentW - Round(24 * AScale)), True);
-  Result := Max(Round(34 * AScale), LSz.cy + Round(16 * AScale));
+  Result := HbSplashMeasureHighlightHeight(AText, ATokens, AScale, AContentW);
 end;
 
 function THbSplashForm.MeasureDescriptionHeight(const AText: string; const ATokens: THbTokens;
   AScale: Single; AContentW: Integer): Integer;
-var
-  LSz: TSize;
 begin
-  if Trim(AText) = '' then
-    Exit(0);
-  LSz := THbTextMeasureCache.MeasureText(0, AText, ATokens.FontFamily,
-    ATokens.SizeS * AScale, 0, AContentW, True);
-  Result := Max(Round(20 * AScale), LSz.cy + Round(6 * AScale));
+  Result := HbSplashMeasureDescriptionHeight(AText, ATokens, AScale, AContentW);
 end;
 
 procedure THbSplashForm.RecalcBoundsAndPosition(AReposition: Boolean);
 var
-  LPpi: Integer;
-  LScale: Single;
-  LTok: THbTokens;
-  LW, LH, LPadX, LPadY, LTitleH, LHighlightH, LDescH, LBarH, LActionsH, LCountdownH, LQueueTop: Integer;
-  LBtnW, LBtnH, LBtnGap: Integer;
-  LContentW: Integer;
-  LSz: TSize;
-  LWork, LHostRect, LBounds: TRect;
-  LLeft, LTop, LBtnTop, LBtnX, LBtnY: Integer;
-  LRadius: Integer;
-  LEffActions: TArray<THbSplashAction>;
-  I, LActionRowStartY: Integer;
-  LWidths: TArray<Integer>;
+  LIn: THbSplashLayoutInput;
+  LRes: THbSplashLayoutResult;
 begin
-  { WO-20261210-022 WP1: size clamp, DPI scale, and placement resolve against
-    the SAME target monitor so primary vs secondary monitor DPI never diverges. }
+  LIn := Default(THbSplashLayoutInput);
   if AReposition then
-    ResolveTargetSurface(LWork, LPpi)
+    ResolveTargetSurface(LIn.Workarea, LIn.Ppi)
   else
   begin
-    LPpi := Max(96, EffectivePPI);
-    LWork := ResolveTargetWorkarea;
+    LIn.Ppi := Max(96, EffectivePPI);
+    LIn.Workarea := ResolveTargetWorkarea;
   end;
-  LPpi := Max(96, LPpi);
-  LScale := LPpi / 96.0;
-  LTok := THbTheme.Tokens;
+  LIn.Title := FTitle;
+  LIn.Highlight := FHighlight;
+  LIn.Description := FDescription;
+  LIn.SizePreset := FSizePreset;
+  LIn.MinWidthDip := FMinWidthDip;
+  LIn.ShowProgress := FShowProgress;
+  LIn.ShowLiveClock := FShowLiveClock;
+  LIn.HasOpenMain := Assigned(FOnOpenMainClick);
+  LIn.CountdownTotalMs := FCountdownTotalMs;
+  LIn.Anchor := FAnchor;
+  LIn.AnchorOffsetYDip := FAnchorOffsetYDip;
+  LIn.OwnerForm := FOwnerForm;
+  LIn.AvoidRects := FAvoidRects;
+  LIn.EffectiveActions := EffectiveActions;
+  LIn.QueueTotal := FQueueTotal;
+  LIn.QueueItems := FQueueItems;
+  LIn.Reposition := AReposition;
+  LIn.CurrentLeft := Left;
+  LIn.CurrentTop := Top;
 
-  LPadX := Round(24 * LScale);
-  LPadY := Round(20 * LScale);
-
-  // WO-20261210-022 WP2: preset widths clamp AFTER CC-1 floor so ssSmall stays ~300 DIP.
-  // Explicit MinWidthDip > 0 is honored (compat); otherwise SizePreset decides.
-  LW := Round(PresetWidthDip(FSizePreset, FMinWidthDip) * LScale);
-  LW := EnsureRange(LW, Round(256 * LScale),
-    Max(Round(320 * LScale), Round(LWork.Width * 0.55)));
-  LContentW := Max(Round(200 * LScale), LW - LPadX * 2);
-
-  LEffActions := EffectiveActions;
-  LBtnH := Round(28 * LScale);
-  LBtnGap := Round(8 * LScale);
-  SetLength(LWidths, Length(LEffActions));
-  for I := 0 to High(LEffActions) do
-  begin
-    LSz := THbTextMeasureCache.MeasureText(0, LEffActions[I].Caption, LTok.FontFamily,
-      LTok.SizeS * LScale, 1, LContentW, False);
-    LWidths[I] := Max(Round(62 * LScale), LSz.cx + Round(24 * LScale));
-  end;
-
-  if Length(LEffActions) = 1 then
-    LBtnW := LWidths[0]
-  else
-    LBtnW := 0;
-
-  // Reserve space on the left of the title row for the animated activity spinner.
-  LSz := THbTextMeasureCache.MeasureText(0, FTitle, LTok.FontFamily,
-    LTok.SizeL * LScale, 1,
-    Max(80, LContentW - LBtnW - Round(42 * LScale)), True);
-  LTitleH := Max(LBtnH, LSz.cy + Round(4 * LScale));
-
-  LHighlightH := MeasureHighlightHeight(FHighlight, LTok, LScale, LContentW);
-  LDescH := MeasureDescriptionHeight(FDescription, LTok, LScale, LContentW);
-
-  { WO-20261210-022 WP3: a multi-item queue keeps ONE fixed viewport sized by
-    the tallest queued card, so cards roll through a stable window instead
-    of resizing / jumping the floating layer on every item change. }
-  if (FQueueTotal > 1) and (Length(FQueueItems) > 0) then
-    for I := 0 to High(FQueueItems) do
-    begin
-      LSz := THbTextMeasureCache.MeasureText(0, FQueueItems[I].Title, LTok.FontFamily,
-        LTok.SizeL * LScale, 1, Max(80, LContentW - LBtnW - Round(42 * LScale)), True);
-      LTitleH := Max(LTitleH, Max(LBtnH, LSz.cy + Round(4 * LScale)));
-      LHighlightH := Max(LHighlightH,
-        MeasureHighlightHeight(FQueueItems[I].Highlight, LTok, LScale, LContentW));
-      LDescH := Max(LDescH,
-        MeasureDescriptionHeight(FQueueItems[I].Description, LTok, LScale, LContentW));
-    end;
-
-  if FShowProgress then
-    LBarH := Round(7 * LScale)
-  else
-    LBarH := 0;
-
-  if Length(LEffActions) > 1 then
-    LActionsH := LBtnH
-  else
-    LActionsH := 0;
-
-  if FCountdownTotalMs > 0 then
-    LCountdownH := Round(6 * LScale)
-  else
-    LCountdownH := 0;
-
-  // WO-20261210-022 WP3: queue indicator row height is folded into LH below.
-
-  LH := LPadY + LTitleH;
-  if LHighlightH > 0 then
-    Inc(LH, Round(12 * LScale) + LHighlightH);
-  if LDescH > 0 then
-    Inc(LH, Round(10 * LScale) + LDescH);
-  { WP3: title row + card body viewport (hit rects and paint share this). }
-  FTitleRowH := LTitleH;
-  FQueueViewport := Rect(LPadX, LPadY + LTitleH, LPadX + LContentW, LH);
-  if LBarH > 0 then
-    Inc(LH, Round(16 * LScale) + LBarH);
-  if LActionsH > 0 then
-    Inc(LH, Round(14 * LScale) + LActionsH);
-  Inc(LH, LPadY + LCountdownH);
-  // WO-20261210-022 WP3: queue row (1/N, up/down, dismiss) height, only when queue > 1.
-  if FQueueTotal > 1 then
-    Inc(LH, Round(10 * LScale) + Round(26 * LScale));
-  if FShowLiveClock then
-    Inc(LH, 0); // clock lives inside the title row; no extra height
-  LH := EnsureRange(LH, Round(116 * LScale), Max(Round(240 * LScale), Round(LWork.Height * 0.6)));
-
-  if AReposition then
-  begin
-    if FAnchor = saCenter then
-    begin
-      // Frozen legacy behavior when owner-bound without stack offset; desktop stacks grow downward from center.
-      if (FAnchorOffsetYDip = 0.0) and (FOwnerForm <> nil) and FOwnerForm.Visible and
-         FOwnerForm.HandleAllocated and (not IsIconic(FOwnerForm.Handle)) then
-      begin
-        GetWindowRect(FOwnerForm.Handle, LHostRect);
-        LLeft := LHostRect.Left + (LHostRect.Width - LW) div 2;
-        LTop := LHostRect.Top + (LHostRect.Height - LH) div 2;
-      end
-      else
-      begin
-        LBounds := ResolveAnchorRect(LWork, FAnchor, LW, LH, Round(16 * LScale));
-        if FAnchorOffsetYDip <> 0.0 then
-          LBounds.Top := LBounds.Top + Round(FAnchorOffsetYDip * LScale);
-        LLeft := LBounds.Left;
-        LTop := LBounds.Top;
-      end;
-    end
-    else
-    begin
-      LBounds := ResolveAnchorRect(LWork, FAnchor, LW, LH, Round(16 * LScale));
-      // ToastStack vertical stacking: bottom-row anchors grow upward, others downward.
-      if FAnchorOffsetYDip <> 0.0 then
-      begin
-        if AnchorGrowsUpward(FAnchor) then
-          LBounds.Top := LBounds.Top - Round(FAnchorOffsetYDip * LScale)
-        else
-          LBounds.Top := LBounds.Top + Round(FAnchorOffsetYDip * LScale);
-      end;
-      LLeft := LBounds.Left;
-      LTop := LBounds.Top;
-    end;
-    if Length(FAvoidRects) > 0 then
-      LBounds := ResolveOverlapFreeRect(Rect(LLeft, LTop, LLeft + LW, LTop + LH),
-        LWork, FAnchor, FAvoidRects, LPpi, 10.0, 8.0)
-    else
-      LBounds := THbMonitorGuardMath.ClampOverlayToWorkarea(
-        Rect(LLeft, LTop, LLeft + LW, LTop + LH), LWork, LPpi, 8.0);
-    SetBounds(LBounds.Left, LBounds.Top, LBounds.Width, LBounds.Height);
-  end
-  else
-    SetBounds(Left, Top, LW, LH);
-  FWidthDip := Width / Max(1.0, LScale);
-  FHeightDip := Height / Max(1.0, LScale);
-
-  SetLength(FActionRects, Length(LEffActions));
-  if Length(LEffActions) = 1 then
-  begin
-    LBtnTop := LPadY + Max(0, (LTitleH - LBtnH) div 2);
-    FActionRects[0] := Rect(LW - LPadX - LWidths[0], LBtnTop, LW - LPadX, LBtnTop + LBtnH);
-    FHideBtnRect := FActionRects[0];
-  end
-  else if Length(LEffActions) > 1 then
-  begin
-    LActionRowStartY := LH - LPadY - LCountdownH - LBtnH;
-    LBtnX := LW - LPadX;
-    for I := High(LEffActions) downto 0 do
-    begin
-      LBtnY := LActionRowStartY;
-      FActionRects[I] := Rect(LBtnX - LWidths[I], LBtnY, LBtnX, LBtnY + LBtnH);
-      LBtnX := FActionRects[I].Left - LBtnGap;
-    end;
-    FHideBtnRect := FActionRects[High(FActionRects)];
-  end
-  else
-    FHideBtnRect := TRect.Empty;
-
-  FSpinnerRect := Rect(LPadX, LPadY + Max(0, (LTitleH - Round(20 * LScale)) div 2),
-    LPadX + Round(20 * LScale),
-    LPadY + Max(0, (LTitleH - Round(20 * LScale)) div 2) + Round(20 * LScale));
-
-  // WO-20261210-022 WP2/WP3 hit rects (all zero-child-HWND, drawn in OnPaint).
-  FClockRect := TRect.Empty;
-  FOpenMainRect := TRect.Empty;
-  FQueuePrevRect := TRect.Empty;
-  FQueueNextRect := TRect.Empty;
-  FQueueDismissRect := TRect.Empty;
-  FQueueDismissAllRect := TRect.Empty;
-  if FShowLiveClock or Assigned(FOnOpenMainClick) then
-  begin
-    // Title row right cluster: [clock text][open-main icon 28 DIP square].
-    // Icon is pinned to the right padding edge; clock sits left of it.
-    if Assigned(FOnOpenMainClick) then
-    begin
-      // Pin to the right edge, or immediately left of the single hide pill.
-      if (Length(LEffActions) = 1) and (Length(FActionRects) = 1) then
-        FOpenMainRect := Rect(FActionRects[0].Left - Round(8 * LScale) - Round(28 * LScale), LPadY,
-          FActionRects[0].Left - Round(8 * LScale), LPadY + Round(28 * LScale))
-      else
-        FOpenMainRect := Rect(LW - LPadX - Round(28 * LScale), LPadY,
-          LW - LPadX, LPadY + Round(28 * LScale));
-    end;
-    if FShowLiveClock then
-    begin
-      if FOpenMainRect.IsEmpty then
-        FClockRect := Rect(LW - LPadX - Round(72 * LScale), LPadY,
-          LW - LPadX, LPadY + Round(28 * LScale))
-      else
-        FClockRect := Rect(FOpenMainRect.Left - Round(6 * LScale) - Round(72 * LScale), LPadY,
-          FOpenMainRect.Left - Round(6 * LScale), LPadY + Round(28 * LScale));
-    end;
-  end;
-  if FQueueTotal > 1 then
-  begin
-    // Queue row just above the bottom padding (below actions row when present).
-    LQueueTop := LH - LPadY - LCountdownH - Round(26 * LScale);
-    if Length(LEffActions) > 1 then
-      Dec(LQueueTop, LBtnH + Round(10 * LScale));
-    // [dismiss] [dismiss-all] ........... [prev][1/N][next]
-    FQueueDismissRect := Rect(LPadX, LQueueTop, LPadX + Round(72 * LScale),
-      LQueueTop + Round(26 * LScale));
-    FQueueDismissAllRect := Rect(FQueueDismissRect.Right + Round(8 * LScale), LQueueTop,
-      FQueueDismissRect.Right + Round(8 * LScale) + Round(84 * LScale),
-      LQueueTop + Round(26 * LScale));
-    FQueueNextRect := Rect(LW - LPadX - Round(28 * LScale), LQueueTop,
-      LW - LPadX, LQueueTop + Round(26 * LScale));
-    FQueuePrevRect := Rect(FQueueNextRect.Left - Round(6 * LScale) - Round(28 * LScale), LQueueTop,
-      FQueueNextRect.Left - Round(6 * LScale), LQueueTop + Round(26 * LScale));
-  end;
+  LRes := HbSplashComputeLayout(LIn);
+  SetBounds(LRes.Bounds.Left, LRes.Bounds.Top, LRes.Bounds.Width, LRes.Bounds.Height);
+  FWidthDip := LRes.WidthDip;
+  FHeightDip := LRes.HeightDip;
+  FTitleRowH := LRes.TitleRowH;
+  FQueueViewport := LRes.QueueViewport;
+  FActionRects := LRes.ActionRects;
+  FHideBtnRect := LRes.HideBtnRect;
+  FSpinnerRect := LRes.SpinnerRect;
+  FClockRect := LRes.ClockRect;
+  FOpenMainRect := LRes.OpenMainRect;
+  FQueuePrevRect := LRes.QueuePrevRect;
+  FQueueNextRect := LRes.QueueNextRect;
+  FQueueDismissRect := LRes.QueueDismissRect;
+  FQueueDismissAllRect := LRes.QueueDismissAllRect;
 
   if HandleAllocated then
-  begin
-    LRadius := Round(LTok.RadiusL * LScale);
-    ApplyWindowChrome(LRadius);
-  end;
+    ApplyWindowChrome(LRes.RadiusPx);
 end;
 
 procedure THbSplashForm.ApplyWindowChrome(ARadiusPx: Integer);
-var
-  LRgn: HRGN;
 begin
   if not HandleAllocated then Exit;
-  // Prefer native Win11 DWM rounded corners + shadow so the border stays crisp;
-  // fall back to a Win32 rounded region on older Windows builds.
-  // WO-20261214-046 WP-3: cache (width, height, radius); skip HRGN rebuild +
-  // SetWindowRgn when nothing changed. DWM-branch state is part of the key:
-  // switching DWM -> fallback always clears FUsesDwmCorners first.
-  if HbTrySetDwmRoundedCorners(Handle) then
-  begin
-    // DWM owns the rounding, but the cached key must still match: a resize or a
-    // radius change must reset the fallback region bookkeeping so a later
-    // DWM -> fallback switch cannot reuse a stale (width, height, radius) hit.
-    if FUsesDwmCorners and (FLastRgnW = Width) and (FLastRgnH = Height) and
-       (FLastRgnRadius = ARadiusPx) then
-      Inc(FRgnCacheHitCount)
-    else
-    begin
-      SetWindowRgn(Handle, 0, True);
-      FUsesDwmCorners := True;
-      FOwnsWindowRgn := False;
-      FLastRgnW := Width;
-      FLastRgnH := Height;
-      FLastRgnRadius := ARadiusPx;
-    end;
-  end
-  else
-  begin
-    FUsesDwmCorners := False;
-    if (FLastRgnW = Width) and (FLastRgnH = Height) and
-       (FLastRgnRadius = ARadiusPx) and FOwnsWindowRgn then
-    begin
-      Inc(FRgnCacheHitCount);
-      Exit;
-    end;
-    LRgn := CreateRoundRectRgn(0, 0, Width + 1, Height + 1, ARadiusPx * 2, ARadiusPx * 2);
-    Inc(FRgnCreateCount);
-    if LRgn <> 0 then
-    begin
-      if SetWindowRgn(Handle, LRgn, True) <> 0 then
-      begin
-        // System now owns the HRGN (do not delete); previous one was released
-        // by the window when this region replaced it.
-        FOwnsWindowRgn := True;
-        FLastRgnW := Width;
-        FLastRgnH := Height;
-        FLastRgnRadius := ARadiusPx;
-      end
-      else
-        DeleteObject(LRgn);
-    end;
-  end;
+  HbSplashApplyWindowChrome(Handle, Width, Height, ARadiusPx,
+    FUsesDwmCorners, FOwnsWindowRgn, FLastRgnW, FLastRgnH, FLastRgnRadius,
+    FRgnCreateCount, FRgnCacheHitCount);
 end;
 
 function THbSplashForm.GetIsAnimating: Boolean;
@@ -1068,34 +725,19 @@ end;
 class function THbSplashForm.ComputeOuterBorderColor(const ATokens: THbTokens;
   AIsDark: Boolean): TAlphaColor;
 begin
-  // Deliberately high-contrast accent border so the floating splash never blends
-  // into a same-theme host window underneath it.
-  if AIsDark then
-    Result := BlendAlphaColor(ATokens.Primary, TAlphaColor($FFFFFFFF), 0.30)
-  else
-    Result := BlendAlphaColor(ATokens.Ink, ATokens.Primary, 0.45);
+  Result := HbSplashComputeOuterBorderColor(ATokens, AIsDark);
 end;
 
 class function THbSplashForm.ComputeAccentColor(const ATokens: THbTokens;
   ASeverity: THbSplashSeverity): TAlphaColor;
 begin
-  case ASeverity of
-    ssSuccess: Result := ATokens.Success;
-    ssWarn:    Result := ATokens.Warning;
-    ssDanger:  Result := ATokens.Danger;
-  else
-    Result := ATokens.Primary;
-  end;
+  Result := HbSplashComputeAccentColor(ATokens, ASeverity);
 end;
 
 class function THbSplashForm.StepCountdownMs(ARemainingMs, ADeltaMs: Double;
   AIsHovered: Boolean): Double;
 begin
-  if ARemainingMs <= 0.0 then
-    Exit(0.0);
-  if AIsHovered or (ADeltaMs <= 0.0) then
-    Exit(ARemainingMs);
-  Result := Max(0.0, ARemainingMs - ADeltaMs);
+  Result := HbSplashStepCountdownMs(ARemainingMs, ADeltaMs, AIsHovered);
 end;
 
 function THbSplashForm.EffectiveActions: TArray<THbSplashAction>;
@@ -1784,616 +1426,52 @@ end;
 
 procedure THbSplashForm.Paint;
 var
-  LTok: THbTokens;
-  LPpi: Integer;
-  LScale: Single;
-  LScope: THbPaintScope;
-  LIsDark: Boolean;
-  LPadX, LPadY, LContentW, LCurY, LBtnW, LBtnH, LTitleH, LTitleRight, LTitleLeft: Integer;
-  LRadius, LOuterBorderW, LInset, LInnerInset: Single;
-  LCardRect, LInnerRect, LPillRect, LBtnRectF, LTrackRect, LThumbRect, LSpinnerRectF, LGripRect, LCountdownRect: TGPRectF;
-  LPath: TGPGraphicsPath;
-  LBrush: TGPSolidBrush;
-  LPen: TGPPen;
-  LTextRect: TRect;
-  LDrawCanvas: TCanvas;
   LBufCanvas: TCanvas;
-  LDC: HDC;
-  LFont, LOldFont: HFONT;
-  LPrevBk: Integer;
-  LThumbW, LThumbX, LPhase2, LEased, LPulse, LDotSz, LHaloSz, LDotCX, LDotCY, LCountRatio: Single;
-  LSz: TSize;
-  LBorderColor, LInnerBorderColor, LGripColor, LPillBg, LPillBorder, LTrackBg, LHaloColor, LAccentColor: TAlphaColor;
-  LBtnFill, LBtnBorder, LBtnInk: TAlphaColor;
-  LEffActions: TArray<THbSplashAction>;
-  I: Integer;
-  LIsPrimary, LIsHover, LIsPress: Boolean;
-  LQueueText, LSlideTitle, LSlideHighlight, LSlideDescription: string;
-  LQueueShift, LQueueStep, LQueueSlideCount, LQueueI, LQueueDcSave: Integer;
-  LSlideIdx, LSlideDy: array [0 .. 1] of Integer;
-  LQueueState: GraphicsState;
-
-  procedure ResolveSlideTexts(AIdx: Integer; out ATitle, AHighlight, ADescription: string);
-  begin
-    ATitle := FTitle;
-    AHighlight := FHighlight;
-    ADescription := FDescription;
-    if (AIdx >= 0) and (AIdx < Length(FQueueItems)) and (AIdx <> FQueueIndex) then
-    begin
-      ATitle := FQueueItems[AIdx].Title;
-      AHighlight := FQueueItems[AIdx].Highlight;
-      ADescription := FQueueItems[AIdx].Description;
-    end;
-  end;
-
+  LDrawCanvas: TCanvas;
+  LIn: THbSplashPaintInput;
 begin
-  { WO-20261210-022 WP3 roll geometry: the resting card sits at dy = 0. While the
-    eased cursor travels one index step the outgoing card leaves the viewport and
-    the incoming one enters exactly one viewport-step apart (vertical roll). }
-  LQueueSlideCount := 1;
-  LSlideIdx[0] := FQueueIndex;
-  LSlideDy[0] := 0;
-  LQueueStep := Max(1, FQueueViewport.Height);
-  if (FQueueTotal > 1) and (FQueueTargetIndex >= 0) and (not FQueueViewport.IsEmpty) then
-  begin
-    LQueueShift := -FQueueDir * Round(Abs(FQueueCursor - FQueueIndex) * LQueueStep);
-    LSlideDy[0] := LQueueShift;
-    LSlideIdx[1] := FQueueTargetIndex;
-    LSlideDy[1] := LQueueShift + FQueueDir * LQueueStep;
-    LQueueSlideCount := 2;
-  end;
-  LTok := THbTheme.Tokens;
-  LPpi := Max(96, EffectivePPI);
-  LScale := LPpi / 96.0;
-  LIsDark := THbTheme.IsDarkSurface;
-  LAccentColor := ComputeAccentColor(LTok, FSeverity);
-
-  LPadX := Round(24 * LScale);
-  LPadY := Round(20 * LScale);
-  LContentW := Max(80, ClientWidth - LPadX * 2);
-  LBtnH := Round(28 * LScale);
-  LRadius := LTok.RadiusL * LScale;
-  LOuterBorderW := Max(2.0, 2.0 * LScale);
-  LEffActions := EffectiveActions;
-
-  if (Length(LEffActions) = 1) and (Length(FActionRects) = 1) then
-  begin
-    LBtnW := FActionRects[0].Width;
-    LTitleRight := FActionRects[0].Left - Round(10 * LScale);
-  end
-  else
-  begin
-    LBtnW := 0;
-    LTitleRight := ClientWidth - LPadX;
-  end;
-
-  LBorderColor := ComputeOuterBorderColor(LTok, LIsDark);
-  if LIsDark then
-  begin
-    LInnerBorderColor := BlendAlphaColor(LTok.SurfaceAlt, TAlphaColor($FFFFFFFF), 0.18);
-    LGripColor := BlendAlphaColor(LTok.SurfaceAlt, TAlphaColor($FFFFFFFF), 0.28);
-    LPillBg := BlendAlphaColor(LTok.SurfaceAlt, LAccentColor, 0.16);
-    LPillBorder := BlendAlphaColor(LTok.Border, LAccentColor, 0.42);
-    LTrackBg := BlendAlphaColor(LTok.Surface, LTok.Border, 0.50);
-  end
-  else
-  begin
-    LInnerBorderColor := BlendAlphaColor(LTok.SurfaceAlt, LAccentColor, 0.24);
-    LGripColor := BlendAlphaColor(LTok.SurfaceAlt, LTok.Ink, 0.22);
-    LPillBg := LTok.Soft;
-    LPillBorder := BlendAlphaColor(LTok.Border, LAccentColor, 0.28);
-    LTrackBg := BlendAlphaColor(LTok.Surface, LTok.Border, 0.65);
-  end;
-
-  // WO-20261214-046 WP-1: draw into the reusable back buffer, then submit with
-  // a single BitBlt. Falls back to the screen canvas when no buffer is
-  // available (zero-size client): zero intermediate flicker either way.
   LBufCanvas := EnsureBackBuffer(ClientWidth, ClientHeight);
   if LBufCanvas <> nil then
     LDrawCanvas := LBufCanvas
   else
     LDrawCanvas := Canvas;
 
-  LDrawCanvas.Brush.Style := bsSolid;
-  LDrawCanvas.Brush.Color := AlphaColorToColor(LTok.SurfaceAlt);
-  LDrawCanvas.FillRect(ClientRect);
+  LIn := Default(THbSplashPaintInput);
+  LIn.Title := FTitle;
+  LIn.Highlight := FHighlight;
+  LIn.Description := FDescription;
+  LIn.Severity := FSeverity;
+  LIn.ShowProgress := FShowProgress;
+  LIn.ShowLiveClock := FShowLiveClock;
+  LIn.LastClockText := FLastClockText;
+  LIn.EffectiveActions := EffectiveActions;
+  LIn.ActionRects := FActionRects;
+  LIn.HoveredActionIdx := FHoveredActionIdx;
+  LIn.PressedActionIdx := FPressedActionIdx;
+  LIn.OpenMainRect := FOpenMainRect;
+  LIn.OpenMainPressed := FOpenMainPressed;
+  LIn.ClockRect := FClockRect;
+  LIn.SpinnerRect := FSpinnerRect;
+  LIn.SpinnerAngleDeg := FSpinnerAngleDeg;
+  LIn.AnimPhase := FAnimPhase;
+  LIn.CountdownTotalMs := FCountdownTotalMs;
+  LIn.CountdownRemainingMs := FCountdownRemainingMs;
+  LIn.QueueTotal := FQueueTotal;
+  LIn.QueueIndex := FQueueIndex;
+  LIn.QueueTargetIndex := FQueueTargetIndex;
+  LIn.QueueCursor := FQueueCursor;
+  LIn.QueueDir := FQueueDir;
+  LIn.QueueViewport := FQueueViewport;
+  LIn.TitleRowH := FTitleRowH;
+  LIn.QueueItems := FQueueItems;
+  LIn.QueueDismissRect := FQueueDismissRect;
+  LIn.QueueDismissAllRect := FQueueDismissAllRect;
+  LIn.QueuePrevRect := FQueuePrevRect;
+  LIn.QueueNextRect := FQueueNextRect;
+  LIn.Ppi := Max(96, EffectivePPI);
 
-  LScope := THbPaintScope.BeginPaint(LDrawCanvas, ClientRect);
-  try
-    LScope.Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-    LScope.Graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+  HbSplashPaintCard(LDrawCanvas, ClientRect, LIn);
 
-    // 1. Card background + prominent high-contrast double border + severity top accent + drag grip
-    LInset := LOuterBorderW * 0.5;
-    LCardRect := MakeRect(LInset, LInset, Max(4.0, ClientWidth - LOuterBorderW), Max(4.0, ClientHeight - LOuterBorderW));
-    LPath := HbCreateRoundRectPath(LCardRect, Max(2.0, LRadius - LInset));
-    try
-      LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LTok.SurfaceAlt));
-      LScope.Graphics.FillPath(LBrush, LPath);
-
-      LScope.Graphics.SetClip(LPath);
-      LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LAccentColor));
-      LScope.Graphics.FillRectangle(LBrush,
-        MakeRect(0.0, 0.0, Single(ClientWidth), Max(3.0, 3.5 * LScale)));
-
-      // Optional bottom countdown bar (pauses on hover via StepCountdownMs)
-      if FCountdownTotalMs > 0.0 then
-      begin
-        LCountRatio := EnsureRange(Single(FCountdownRemainingMs / FCountdownTotalMs), 0.0, 1.0);
-        LCountdownRect := MakeRect(0.0, Single(ClientHeight) - Max(3.0, 3.5 * LScale),
-          Single(ClientWidth) * LCountRatio, Max(3.0, 3.5 * LScale));
-        LScope.Graphics.FillRectangle(LBrush, LCountdownRect);
-      end;
-      LScope.Graphics.ResetClip;
-
-      LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LBorderColor), LOuterBorderW);
-      LScope.Graphics.DrawPath(LPen, LPath);
-    finally
-      LPath.Free;
-    end;
-
-    LInnerInset := LOuterBorderW + Max(1.0, LScale * 0.75);
-    LInnerRect := MakeRect(LInnerInset, LInnerInset,
-      Max(4.0, ClientWidth - LInnerInset * 2.0),
-      Max(4.0, ClientHeight - LInnerInset * 2.0));
-    LPath := HbCreateRoundRectPath(LInnerRect, Max(2.0, LRadius - LInnerInset));
-    try
-      LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LInnerBorderColor), Max(1.0, LScale * 0.85));
-      LScope.Graphics.DrawPath(LPen, LPath);
-    finally
-      LPath.Free;
-    end;
-
-    LGripRect := MakeRect((ClientWidth - 36.0 * LScale) * 0.5, Max(6.0, 7.5 * LScale),
-      36.0 * LScale, Max(2.5, 3.0 * LScale));
-    LPath := HbCreateRoundRectPath(LGripRect, LGripRect.Height * 0.5);
-    try
-      LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LGripColor));
-      LScope.Graphics.FillPath(LBrush, LPath);
-    finally
-      LPath.Free;
-    end;
-
-    // 2. Title row geometry & spinner / severity emblem
-    LSz := THbTextMeasureCache.MeasureText(0, FTitle, LTok.FontFamily,
-      LTok.SizeL * LScale, 1, Max(80, LContentW - LBtnW - Round(42 * LScale)), True);
-    LTitleH := Max(LBtnH, LSz.cy + Round(4 * LScale));
-    if (FQueueTotal > 1) and (FTitleRowH > 0) then
-      LTitleH := FTitleRowH; // queue viewport height was resolved by the layout pass
-
-    LSpinnerRectF := MakeRect(
-      Single(FSpinnerRect.Left) + 1.5 * LScale,
-      Single(FSpinnerRect.Top) + 1.5 * LScale,
-      Max(8.0, Single(FSpinnerRect.Width) - 3.0 * LScale),
-      Max(8.0, Single(FSpinnerRect.Height) - 3.0 * LScale));
-    LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LTrackBg), Max(2.0, 2.5 * LScale));
-    LScope.Graphics.DrawEllipse(LPen, LSpinnerRectF);
-    LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LAccentColor), Max(2.0, 2.5 * LScale));
-    LPen.SetStartCap(LineCapRound);
-    LPen.SetEndCap(LineCapRound);
-    try
-      if FShowProgress then
-        LScope.Graphics.DrawArc(LPen, LSpinnerRectF, FSpinnerAngleDeg, 250.0)
-      else
-        LScope.Graphics.DrawEllipse(LPen, LSpinnerRectF);
-    finally
-      LPen.SetStartCap(LineCapFlat);
-      LPen.SetEndCap(LineCapFlat);
-    end;
-
-    // WO-20261210-022 WP2: title-bar open-main vector icon (zero child HWND).
-    if not FOpenMainRect.IsEmpty then
-    begin
-      LBtnRectF := MakeRect(Single(FOpenMainRect.Left), Single(FOpenMainRect.Top),
-        Single(FOpenMainRect.Width), Single(FOpenMainRect.Height));
-      LPath := HbCreateRoundRectPath(LBtnRectF, Min(LBtnRectF.Width, LBtnRectF.Height) * 0.28);
-      try
-        if FOpenMainPressed then
-          LBtnFill := BlendAlphaColor(LTok.Soft, LAccentColor, 0.30)
-        else
-          LBtnFill := BlendAlphaColor(LTok.Surface, LTok.SurfaceAlt, 0.5);
-        LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LBtnFill));
-        LScope.Graphics.FillPath(LBrush, LPath);
-        LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LTok.Border), Max(1.0, LScale * 0.85));
-        LScope.Graphics.DrawPath(LPen, LPath);
-      finally
-        LPath.Free;
-      end;
-      HbDrawVectorIcon(LScope.Graphics,
-        MakeRect(LBtnRectF.X + LBtnRectF.Width * 0.22, LBtnRectF.Y + LBtnRectF.Height * 0.22,
-          LBtnRectF.Width * 0.56, LBtnRectF.Height * 0.56),
-        'external-link', LTok.Ink, Max(1.2, 1.6 * LScale));
-    end;
-
-    // WO-20261210-022 WP3: queue chrome backgrounds (1/N nav + dismiss circles).
-    if FQueueTotal > 1 then
-    begin
-      for I := 0 to 3 do
-      begin
-        case I of
-          0: LBtnRectF := MakeRect(Single(FQueueDismissRect.Left), Single(FQueueDismissRect.Top),
-                 Single(FQueueDismissRect.Width), Single(FQueueDismissRect.Height));
-          1: LBtnRectF := MakeRect(Single(FQueueDismissAllRect.Left), Single(FQueueDismissAllRect.Top),
-                 Single(FQueueDismissAllRect.Width), Single(FQueueDismissAllRect.Height));
-          2: LBtnRectF := MakeRect(Single(FQueuePrevRect.Left), Single(FQueuePrevRect.Top),
-                 Single(FQueuePrevRect.Width), Single(FQueuePrevRect.Height));
-        else
-          LBtnRectF := MakeRect(Single(FQueueNextRect.Left), Single(FQueueNextRect.Top),
-                 Single(FQueueNextRect.Width), Single(FQueueNextRect.Height));
-        end;
-        if LBtnRectF.Width <= 0 then
-          Continue;
-        LPath := HbCreateRoundRectPath(LBtnRectF, LBtnRectF.Height * 0.5);
-        try
-          LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BlendAlphaColor(LTok.Soft, LTok.Surface, 0.5)));
-          LScope.Graphics.FillPath(LBrush, LPath);
-          LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LTok.Border), Max(1.0, LScale * 0.85));
-          LScope.Graphics.DrawPath(LPen, LPath);
-        finally
-          LPath.Free;
-        end;
-      end;
-    end;
-
-    // Self-painted pill action buttons (<=3, zero child HWND)
-    for I := 0 to Min(High(FActionRects), High(LEffActions)) do
-    begin
-      LIsPrimary := LEffActions[I].IsPrimary;
-      LIsHover := (I = FHoveredActionIdx);
-      LIsPress := (I = FPressedActionIdx);
-      if LIsPrimary then
-      begin
-        LBtnFill := LAccentColor;
-        if LIsPress then
-          LBtnFill := BlendAlphaColor(LAccentColor, TAlphaColor($FF000000), 0.18)
-        else if LIsHover then
-          LBtnFill := BlendAlphaColor(LAccentColor, TAlphaColor($FFFFFFFF), 0.14);
-        LBtnBorder := LBtnFill;
-      end
-      else if LIsDark then
-      begin
-        if LIsPress then
-          LBtnFill := BlendAlphaColor(LTok.SurfaceAlt, LAccentColor, 0.30)
-        else if LIsHover then
-          LBtnFill := BlendAlphaColor(LTok.SurfaceAlt, LAccentColor, 0.20)
-        else
-          LBtnFill := BlendAlphaColor(LTok.Surface, LTok.SurfaceAlt, 0.35);
-        if LIsHover or LIsPress then LBtnBorder := LAccentColor else LBtnBorder := LTok.Border;
-      end
-      else
-      begin
-        if LIsPress then
-          LBtnFill := BlendAlphaColor(LTok.Soft, LAccentColor, 0.22)
-        else if LIsHover then
-          LBtnFill := LTok.Soft
-        else
-          LBtnFill := LTok.Surface;
-        if LIsHover or LIsPress then LBtnBorder := LAccentColor else LBtnBorder := LTok.Border;
-      end;
-
-      LBtnRectF := MakeRect(
-        Single(FActionRects[I].Left) + 0.5,
-        Single(FActionRects[I].Top) + 0.5,
-        Max(4.0, Single(FActionRects[I].Width) - 1.0),
-        Max(4.0, Single(FActionRects[I].Height) - 1.0));
-      LPath := HbCreateRoundRectPath(LBtnRectF, LBtnRectF.Height * 0.5);
-      try
-        LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LBtnFill));
-        LScope.Graphics.FillPath(LBrush, LPath);
-        LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LBtnBorder), Max(1.0, LScale * 0.85));
-        LScope.Graphics.DrawPath(LPen, LPath);
-      finally
-        LPath.Free;
-      end;
-    end;
-
-    // 3. Highlight pill box & pulsing active indicator dot
-    //    WO-20261210-022 WP3: up to two card bodies (outgoing + incoming) roll
-    //    vertically inside the fixed queue viewport; single-card mode is unchanged.
-    for LQueueI := 0 to LQueueSlideCount - 1 do
-    begin
-      ResolveSlideTexts(LSlideIdx[LQueueI], LSlideTitle, LSlideHighlight, LSlideDescription);
-      LQueueShift := LSlideDy[LQueueI];
-      LCurY := LPadY + LTitleH + LQueueShift;
-
-      if LQueueSlideCount > 1 then
-      begin
-        LQueueState := LScope.Graphics.Save;
-        LScope.Graphics.IntersectClip(MakeRect(Single(FQueueViewport.Left),
-          Single(FQueueViewport.Top), Single(FQueueViewport.Width), Single(FQueueViewport.Height)));
-      end;
-      try
-        if Trim(LSlideHighlight) <> '' then
-        begin
-          Inc(LCurY, Round(12 * LScale));
-          LSz := THbTextMeasureCache.MeasureText(0, LSlideHighlight, LTok.FontFamily,
-            LTok.SizeM * LScale, 1, Max(80, LContentW - Round(24 * LScale)), True);
-          LPillRect := MakeRect(Single(LPadX), Single(LCurY), Single(LContentW),
-            Single(Max(Round(34 * LScale), LSz.cy + Round(16 * LScale))));
-          LPath := HbCreateRoundRectPath(LPillRect, LTok.RadiusM * LScale);
-          try
-            LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LPillBg));
-            LScope.Graphics.FillPath(LBrush, LPath);
-            LPen := THbGdiPlusScratchpad.Pen(ColorToARGB(LPillBorder), 1.0);
-            LScope.Graphics.DrawPath(LPen, LPath);
-          finally
-            LPath.Free;
-          end;
-          LPulse := 0.5 + 0.5 * Sin(FAnimPhase * 2.0 * Pi);
-          LDotSz := 8.0 * LScale;
-          LHaloSz := (10.0 + 5.0 * LPulse) * LScale;
-          LDotCX := LPillRect.X + 14.0 * LScale;
-          LDotCY := LPillRect.Y + LPillRect.Height * 0.5;
-          LHaloColor := BlendAlphaColor(LPillBg, LAccentColor, 0.16 + 0.24 * (1.0 - LPulse));
-          LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LHaloColor));
-          LScope.Graphics.FillEllipse(LBrush,
-            MakeRect(LDotCX - LHaloSz * 0.5, LDotCY - LHaloSz * 0.5, LHaloSz, LHaloSz));
-          LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LAccentColor));
-          LScope.Graphics.FillEllipse(LBrush,
-            MakeRect(LDotCX - LDotSz * 0.5, LDotCY - LDotSz * 0.5, LDotSz, LDotSz));
-        end;
-      finally
-        if LQueueSlideCount > 1 then
-          LScope.Graphics.Restore(LQueueState);
-      end;
-    end;
-
-    // Continue below the resting card body (the viewport itself never moves).
-    LCurY := FQueueViewport.Bottom;
-
-    // 4. Dual-sweep eased indeterminate progress bar
-    if FShowProgress then
-    begin
-      Inc(LCurY, Round(14 * LScale));
-      LTrackRect := MakeRect(Single(LPadX), Single(LCurY), Single(LContentW), Max(5.0, 6.0 * LScale));
-      LPath := HbCreateRoundRectPath(LTrackRect, LTrackRect.Height * 0.5);
-      try
-        LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LTrackBg));
-        LScope.Graphics.FillPath(LBrush, LPath);
-      finally
-        LPath.Free;
-      end;
-
-      LEased := FAnimPhase * FAnimPhase * (3.0 - 2.0 * FAnimPhase);
-      LThumbW := LContentW * 0.36;
-      LThumbX := LPadX + (LContentW + LThumbW) * LEased - LThumbW;
-      LThumbRect := MakeRect(
-        Max(Single(LPadX), LThumbX),
-        LTrackRect.Y,
-        Max(0.0, Min(Single(LPadX + LContentW), LThumbX + LThumbW) - Max(Single(LPadX), LThumbX)),
-        LTrackRect.Height);
-      if LThumbRect.Width > 2.0 then
-      begin
-        LPath := HbCreateRoundRectPath(LThumbRect, LTrackRect.Height * 0.5);
-        try
-          LBrush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LAccentColor));
-          LScope.Graphics.FillPath(LBrush, LPath);
-        finally
-          LPath.Free;
-        end;
-      end;
-
-      LPhase2 := FAnimPhase + 0.5;
-      if LPhase2 >= 1.0 then LPhase2 := LPhase2 - 1.0;
-      LThumbW := LContentW * 0.20;
-      LThumbX := LPadX + (LContentW + LThumbW) * LPhase2 - LThumbW;
-      LThumbRect := MakeRect(
-        Max(Single(LPadX), LThumbX),
-        LTrackRect.Y,
-        Max(0.0, Min(Single(LPadX + LContentW), LThumbX + LThumbW) - Max(Single(LPadX), LThumbX)),
-        LTrackRect.Height);
-      if LThumbRect.Width > 2.0 then
-      begin
-        LPath := HbCreateRoundRectPath(LThumbRect, LTrackRect.Height * 0.5);
-        try
-          LBrush := THbGdiPlusScratchpad.SolidBrush(
-            ColorToARGB(BlendAlphaColor(LTrackBg, LAccentColor, 0.55)));
-          LScope.Graphics.FillPath(LBrush, LPath);
-        finally
-          LPath.Free;
-        end;
-      end;
-    end;
-  finally
-    LScope.EndPaint;
-  end;
-
-  // 5. Crisp ClearType GDI text (Title / Action buttons / Highlight / Description)
-  LDC := LDrawCanvas.Handle;
-  LPrevBk := SetBkMode(LDC, TRANSPARENT);
-  try
-    // WO-20261210-022 WP2: title text stops before the clock/open-main cluster.
-    if not FClockRect.IsEmpty then
-      LTitleRight := Min(LTitleRight, FClockRect.Left - Round(8 * LScale))
-    else if not FOpenMainRect.IsEmpty then
-      LTitleRight := Min(LTitleRight, FOpenMainRect.Left - Round(8 * LScale));
-    LTitleLeft := FSpinnerRect.Right + Round(10 * LScale);
-    for LQueueI := 0 to LQueueSlideCount - 1 do
-    begin
-      ResolveSlideTexts(LSlideIdx[LQueueI], LSlideTitle, LSlideHighlight, LSlideDescription);
-      LQueueShift := LSlideDy[LQueueI];
-      LQueueDcSave := 0;
-      // Title text rolls with its card; spinner / clock / open-main icons stay pinned.
-      if LQueueSlideCount > 1 then
-      begin
-        LQueueDcSave := SaveDC(LDC);
-        IntersectClipRect(LDC, 0, LPadY, ClientWidth, LPadY + LTitleH);
-      end;
-      try
-        LFont := CreateFontW(-Max(1, Round(LTok.SizeL * LScale)), 0, 0, 0, FW_BOLD,
-          0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-          CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(LTok.FontFamily));
-        LOldFont := SelectObject(LDC, LFont);
-        try
-          SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LTok.Ink)));
-          LTextRect := Rect(LTitleLeft, LPadY + LQueueShift, LTitleRight, LPadY + LTitleH + LQueueShift);
-          DrawTextW(LDC, PChar(LSlideTitle), Length(LSlideTitle), LTextRect,
-            DT_LEFT or DT_WORDBREAK or DT_VCENTER or DT_NOPREFIX);
-        finally
-          SelectObject(LDC, LOldFont);
-          DeleteObject(LFont);
-        end;
-      finally
-        if LQueueSlideCount > 1 then
-          RestoreDC(LDC, LQueueDcSave);
-      end;
-    end;
-
-    // Action pill captions
-    LFont := CreateFontW(-Max(1, Round(LTok.SizeS * LScale)), 0, 0, 0, FW_MEDIUM,
-      0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-      CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(LTok.FontFamily));
-    LOldFont := SelectObject(LDC, LFont);
-    try
-      for I := 0 to Min(High(FActionRects), High(LEffActions)) do
-      begin
-        if LEffActions[I].IsPrimary then
-          LBtnInk := TAlphaColor($FFFFFFFF)
-        else if LIsDark then
-        begin
-          if (I = FHoveredActionIdx) or (I = FPressedActionIdx) then
-            LBtnInk := LTok.Ink
-          else
-            LBtnInk := LTok.InkMuted;
-        end
-        else
-        begin
-          if (I = FHoveredActionIdx) or (I = FPressedActionIdx) then
-            LBtnInk := LAccentColor
-          else
-            LBtnInk := LTok.InkMuted;
-        end;
-        SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LBtnInk)));
-        LTextRect := FActionRects[I];
-        DrawTextW(LDC, PChar(LEffActions[I].Caption), Length(LEffActions[I].Caption), LTextRect,
-          DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
-      end;
-    finally
-      SelectObject(LDC, LOldFont);
-      DeleteObject(LFont);
-    end;
-
-    for LQueueI := 0 to LQueueSlideCount - 1 do
-    begin
-      ResolveSlideTexts(LSlideIdx[LQueueI], LSlideTitle, LSlideHighlight, LSlideDescription);
-      LQueueShift := LSlideDy[LQueueI];
-      LQueueDcSave := 0;
-      LCurY := LPadY + LTitleH + LQueueShift;
-      if LQueueSlideCount > 1 then
-      begin
-        LQueueDcSave := SaveDC(LDC);
-        IntersectClipRect(LDC, FQueueViewport.Left, FQueueViewport.Top,
-          FQueueViewport.Right, FQueueViewport.Bottom);
-      end;
-      try
-      if Trim(LSlideHighlight) <> '' then
-      begin
-        Inc(LCurY, Round(12 * LScale));
-        LSz := THbTextMeasureCache.MeasureText(0, LSlideHighlight, LTok.FontFamily,
-          LTok.SizeM * LScale, 1, Max(80, LContentW - Round(24 * LScale)), True);
-        LFont := CreateFontW(-Max(1, Round(LTok.SizeM * LScale)), 0, 0, 0, FW_SEMIBOLD,
-          0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-          CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(LTok.FontFamily));
-        LOldFont := SelectObject(LDC, LFont);
-        try
-          SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LAccentColor)));
-          LTextRect := Rect(LPadX + Round(24 * LScale), LCurY + Round(7 * LScale),
-            ClientWidth - LPadX - Round(10 * LScale),
-            LCurY + Max(Round(34 * LScale), LSz.cy + Round(16 * LScale)) - Round(6 * LScale));
-          DrawTextW(LDC, PChar(LSlideHighlight), Length(LSlideHighlight), LTextRect,
-            DT_LEFT or DT_WORDBREAK or DT_NOPREFIX);
-        finally
-          SelectObject(LDC, LOldFont);
-          DeleteObject(LFont);
-        end;
-        Inc(LCurY, Max(Round(34 * LScale), LSz.cy + Round(16 * LScale)));
-      end;
-
-      if Trim(LSlideDescription) <> '' then
-      begin
-        Inc(LCurY, Round(10 * LScale));
-        { Measure the description with its own (smaller) font: reusing the
-          highlight metrics under-sized multi-line bodies and left LSz
-          unassigned when a card has no highlight. }
-        LSz := THbTextMeasureCache.MeasureText(0, LSlideDescription, LTok.FontFamily,
-          LTok.SizeS * LScale, 1, Max(80, LContentW), True);
-        LFont := CreateFontW(-Max(1, Round(LTok.SizeS * LScale)), 0, 0, 0, FW_NORMAL,
-          0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-          CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(LTok.FontFamily));
-        LOldFont := SelectObject(LDC, LFont);
-        try
-          SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LTok.InkMuted)));
-          LTextRect := Rect(LPadX, LCurY, ClientWidth - LPadX,
-            LCurY + Max(Round(20 * LScale), LSz.cy + Round(6 * LScale)));
-          DrawTextW(LDC, PChar(LSlideDescription), Length(LSlideDescription), LTextRect,
-            DT_LEFT or DT_WORDBREAK or DT_NOPREFIX);
-        finally
-          SelectObject(LDC, LOldFont);
-          DeleteObject(LFont);
-        end;
-      end;
-      finally
-        if LQueueSlideCount > 1 then
-          RestoreDC(LDC, LQueueDcSave);
-      end;
-    end;
-
-    // WO-20261210-022 WP2: live clock text (1s refresh owned by OnAnimTick).
-    if FShowLiveClock and (not FClockRect.IsEmpty) then
-    begin
-      LFont := CreateFontW(-Max(1, Round(LTok.SizeS * LScale)), 0, 0, 0, FW_MEDIUM,
-        0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(LTok.FontFamily));
-      LOldFont := SelectObject(LDC, LFont);
-      try
-        SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LTok.InkMuted)));
-        LTextRect := FClockRect;
-        DrawTextW(LDC, PChar(FLastClockText), Length(FLastClockText), LTextRect,
-          DT_RIGHT or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
-      finally
-        SelectObject(LDC, LOldFont);
-        DeleteObject(LFont);
-      end;
-    end;
-
-    // WO-20261210-022 WP3: queue footer (counters use glyphs, no emoji).
-    if FQueueTotal > 1 then
-    begin
-      LFont := CreateFontW(-Max(1, Round(LTok.SizeS * LScale)), 0, 0, 0, FW_MEDIUM,
-        0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, DEFAULT_PITCH or FF_DONTCARE, PChar(LTok.FontFamily));
-      LOldFont := SelectObject(LDC, LFont);
-      try
-        SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LTok.Ink)));
-        LTextRect := FQueueDismissRect;
-        DrawTextW(LDC, '确认', Length('确认'), LTextRect,
-          DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
-        LTextRect := FQueueDismissAllRect;
-        DrawTextW(LDC, '全部隐藏', Length('全部隐藏'), LTextRect,
-          DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
-        LTextRect := FQueuePrevRect;
-        DrawTextW(LDC, '‹', Length('‹'), LTextRect,
-          DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
-        LTextRect := FQueueNextRect;
-        DrawTextW(LDC, '›', Length('›'), LTextRect,
-          DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
-        // 1/N counter centered between prev/next.
-        LTextRect := Rect(FQueuePrevRect.Left - Round(52 * LScale), FQueuePrevRect.Top,
-          FQueuePrevRect.Left, FQueuePrevRect.Bottom);
-        SetTextColor(LDC, ColorToRGB(AlphaColorToColor(LTok.InkMuted)));
-        LQueueText := Format('%d / %d', [FQueueIndex + 1, FQueueTotal]);
-        DrawTextW(LDC, PChar(LQueueText), Length(LQueueText), LTextRect,
-          DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
-      finally
-        SelectObject(LDC, LOldFont);
-        DeleteObject(LFont);
-      end;
-    end;
-  finally
-    SetBkMode(LDC, LPrevBk);
-  end;
-
-  // WO-20261214-046 WP-1: submit the finished back buffer in one BitBlt.
   if (LBufCanvas <> nil) and (FBackBuffer <> nil) then
     BitBlt(Canvas.Handle, 0, 0, ClientWidth, ClientHeight,
       FBackBuffer.Canvas.Handle, 0, 0, SRCCOPY);
@@ -2486,155 +1564,68 @@ end;
 
 class function THbSplashForm.QueueAutoAdvanceStepMs(ACursor, ATargetIndex, AElapsedMs, AIntervalMs: Double): Double;
 begin
-  { WO-20261210-022 WP3: deterministic eased roll step shared by the tick path
-    and headless tests. AElapsedMs is the time since the roll started and
-    AIntervalMs the roll duration; the cursor travels exactly from ACursor to
-    ATargetIndex over that duration (ease-in-out cubic, clamped so arrival is
-    exact and never overshoots). AIntervalMs <= 0 means jump straight to the
-    target. A proportional-of-remaining-distance approach is deliberately NOT
-    used: it is asymptotic and would leave the roll unfinished forever. }
-  Result := ATargetIndex;
-  if AIntervalMs <= 0.0 then
-    Exit;
-  if AElapsedMs <= 0.0 then
-    Exit(ACursor);
-  if AElapsedMs < AIntervalMs then
-    Result := ACursor + (ATargetIndex - ACursor) * QueueEaseInOut(AElapsedMs / AIntervalMs);
+  Result := HbSplashQueueAutoAdvanceStepMs(ACursor, ATargetIndex, AElapsedMs, AIntervalMs);
 end;
 
 class function THbSplashForm.QueueEaseInOut(AT: Double): Double;
 begin
-  { Cubic ease-in-out: slow start, fast middle, slow landing. }
-  if AT <= 0.0 then
-    Exit(0.0);
-  if AT >= 1.0 then
-    Exit(1.0);
-  if AT < 0.5 then
-    Result := 4.0 * AT * AT * AT
-  else
-    Result := 1.0 - IntPower(-2.0 * AT + 2.0, 3) / 2.0;
+  Result := HbSplashQueueEaseInOut(AT);
 end;
 
 class function THbSplashForm.QueueArrivalIndex(ACursor, ATargetIndex: Double): Integer;
 begin
-  Result := Trunc(IfThen(ACursor >= ATargetIndex - 0.5, ATargetIndex, ACursor));
+  Result := HbSplashQueueArrivalIndex(ACursor, ATargetIndex);
 end;
 
 class function THbSplashForm.AnchorGrowsUpward(AAnchor: THbSplashAnchor): Boolean;
 begin
-  Result := AAnchor in [saBottomRight, saBottomLeft, saBottomCenter];
+  Result := HbSplashAnchorGrowsUpward(AAnchor);
 end;
 
 class function THbSplashForm.PresetWidthDip(APreset: THbSplashSizePreset; AMinWidthDip: Integer): Integer;
 begin
-  { WO-20261210-022 WP2: an explicit MinWidthDip > 0 keeps the caller's width
-    (compat rule); otherwise the preset decides. ssCustom without a width
-    falls back to the historical 440 DIP splash width. }
-  if AMinWidthDip > 0 then
-    Exit(AMinWidthDip);
-  case APreset of
-    ssSmall: Result := 300;
-    ssMedium: Result := 400;
-    ssLarge: Result := 540;
-  else
-    Result := 440;
-  end;
+  Result := HbSplashPresetWidthDip(APreset, AMinWidthDip);
 end;
 
 class function THbSplashForm.QueueSlideDurationMs: Double;
 begin
-  Result := 260.0;
+  Result := HbSplashQueueSlideDurationMs;
 end;
 
 class function THbSplashForm.ResolveAnchorRect(const AWorkarea: TRect; AAnchor: THbSplashAnchor;
   AWidthPx, AHeightPx, AMarginPx: Integer): TRect;
-const
-  HAligns: array [THbSplashAnchor] of Integer = (0, 1, 0, -1, 1, -1, 1, -1, 0);
-  VAligns: array [THbSplashAnchor] of Integer = (0, 1, -1, -1, -1, 0, 0, 1, 1);
 begin
-  Result := THbMonitorGuardMath.ResolveGridAnchorRect(
-    AWorkarea, HAligns[AAnchor], VAligns[AAnchor], AWidthPx, AHeightPx, AMarginPx);
+  Result := HbSplashResolveAnchorRect(AWorkarea, AAnchor, AWidthPx, AHeightPx, AMarginPx);
 end;
 
 class function THbSplashForm.ClampAnchorToWorkarea(const ACandidateRect, AWorkarea: TRect;
   ATargetDPI: Integer; AMarginDip: Single): TRect;
 begin
-  Result := THbMonitorGuardMath.ClampOverlayToWorkarea(ACandidateRect, AWorkarea, ATargetDPI, AMarginDip);
+  Result := HbSplashClampAnchorToWorkarea(ACandidateRect, AWorkarea, ATargetDPI, AMarginDip);
 end;
-
-type
-  THbSplashHookEntry = record
-    Id: string;
-    Query: THbSplashObstacleQueryFunc;
-    YieldHook: TProc;
-  end;
-
-var
-  GSplashHooks: array of THbSplashHookEntry;
 
 class procedure THbSplashForm.RegisterDesktopPartner(const AId: string;
   const AQuery: THbSplashObstacleQueryFunc; const AYieldHook: TProc);
-var
-  I: Integer;
 begin
-  for I := 0 to High(GSplashHooks) do
-    if SameText(GSplashHooks[I].Id, AId) then
-    begin
-      GSplashHooks[I].Query := AQuery;
-      GSplashHooks[I].YieldHook := AYieldHook;
-      Exit;
-    end;
-  I := Length(GSplashHooks);
-  SetLength(GSplashHooks, I + 1);
-  GSplashHooks[I].Id := AId;
-  GSplashHooks[I].Query := AQuery;
-  GSplashHooks[I].YieldHook := AYieldHook;
+  HbSplashRegisterDesktopPartner(AId, AQuery, AYieldHook);
 end;
 
 class procedure THbSplashForm.UnregisterDesktopPartner(const AId: string);
-var
-  I: Integer;
 begin
-  for I := 0 to High(GSplashHooks) do
-    if SameText(GSplashHooks[I].Id, AId) then
-    begin
-      GSplashHooks[I].Query := nil;
-      GSplashHooks[I].YieldHook := nil;
-    end;
+  HbSplashUnregisterDesktopPartner(AId);
 end;
 
 class function THbSplashForm.CollectRegisteredObstacles: TArray<TRect>;
-var
-  I, J, K: Integer;
-  LPart: TArray<TRect>;
 begin
-  Result := nil;
-  for I := 0 to High(GSplashHooks) do
-    if Assigned(GSplashHooks[I].Query) then
-    begin
-      LPart := GSplashHooks[I].Query();
-      if Length(LPart) = 0 then Continue;
-      K := Length(Result);
-      SetLength(Result, K + Length(LPart));
-      for J := 0 to High(LPart) do
-        Result[K + J] := LPart[J];
-    end;
+  Result := HbSplashCollectRegisteredObstacles;
 end;
 
 class function THbSplashForm.ResolveOverlapFreeRect(const ACandidate, AWorkarea: TRect;
   AAnchor: THbSplashAnchor; const AObstacles: TArray<TRect>;
   ADPI: Integer; AGapDip, AMarginDip: Single): TRect;
-var
-  Scale: Single;
-  BaseRect: TRect;
 begin
-  if ADPI <= 0 then ADPI := 96;
-  Scale := ADPI / 96.0;
-  BaseRect := ResolveAnchorRect(AWorkarea, AAnchor, Max(1, ACandidate.Width),
-    Max(1, ACandidate.Height), Max(Round(16 * Scale), Max(0, Round(AMarginDip * Scale))));
-  Result := THbMonitorGuardMath.ResolveNonOverlappingRect(ACandidate, BaseRect, AWorkarea,
-    AnchorGrowsUpward(AAnchor), AAnchor in [saTopRight, saMiddleRight, saBottomRight],
-    AObstacles, ADPI, AGapDip, AMarginDip);
+  Result := HbSplashResolveOverlapFreeRect(ACandidate, AWorkarea, AAnchor, AObstacles,
+    ADPI, AGapDip, AMarginDip);
 end;
 
 procedure THbSplashForm.ResolveTargetSurface(out AWorkarea: TRect; out APpi: Integer);
@@ -2929,16 +1920,12 @@ begin
 end;
 
 class procedure THbSplash.YieldForModal;
-var
-  I: Integer;
 begin
   if TThread.CurrentThread.ThreadID <> MainThreadID then
     Exit;
   if FInstance <> nil then
     FInstance.YieldForModal;
-  for I := 0 to High(GSplashHooks) do
-    if Assigned(GSplashHooks[I].YieldHook) then
-      GSplashHooks[I].YieldHook();
+  HbSplashYieldRegisteredPartners;
 end;
 
 class procedure THbSplash.ReleaseInstance;
@@ -2975,7 +1962,7 @@ initialization
 
 finalization
   THbDialog.RegisterBeforeShowModalHook(nil);
-  GSplashHooks := nil;
+  HbSplashClearDesktopPartners;
   THbSplash.ReleaseInstance;
 
 end.

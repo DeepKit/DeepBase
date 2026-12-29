@@ -3,9 +3,11 @@
 uses
   Winapi.Windows,
   Vcl.Forms,
+  Gallery.SampleBuilders in 'Gallery.SampleBuilders.pas',
   Gallery.MainForm in 'Gallery.MainForm.pas' {GalleryMainForm},
   DeepBase.VCL.HB.Theme in '..\..\VCL\DeepBase.VCL.HB.Theme.pas',
   DeepBase.VCL.HB.Palettes in '..\..\VCL\DeepBase.VCL.HB.Palettes.pas',
+  DeepBase.VCL.HB.Controls.Base in '..\..\VCL\DeepBase.VCL.HB.Controls.Base.pas',
   DeepBase.VCL.HB.Controls in '..\..\VCL\DeepBase.VCL.HB.Controls.pas',
   DeepBase.VCL.HB.Cards in '..\..\VCL\DeepBase.VCL.HB.Cards.pas',
   DeepBase.VCL.HB.Inputs in '..\..\VCL\DeepBase.VCL.HB.Inputs.pas',
@@ -16,8 +18,10 @@ uses
   DeepBase.VCL.HB.PageControl in '..\..\VCL\DeepBase.VCL.HB.PageControl.pas',
   DeepBase.VCL.HB.SectionHost in '..\..\VCL\DeepBase.VCL.HB.SectionHost.pas',
   DeepBase.VCL.HB.Splitter in '..\..\VCL\DeepBase.VCL.HB.Splitter.pas',
+  DeepBase.VCL.HB.VirtualList.Painter in '..\..\VCL\DeepBase.VCL.HB.VirtualList.Painter.pas',
   DeepBase.VCL.HB.VirtualList in '..\..\VCL\DeepBase.VCL.HB.VirtualList.pas',
   DeepBase.VCL.HB.Grid in '..\..\VCL\DeepBase.VCL.HB.Grid.pas',
+  DeepBase.VCL.HB.Waterfall.State in '..\..\VCL\DeepBase.VCL.HB.Waterfall.State.pas',
   DeepBase.VCL.HB.Waterfall in '..\..\VCL\DeepBase.VCL.HB.Waterfall.pas',
   DeepBase.VCL.HB.Dialogs in '..\..\VCL\DeepBase.VCL.HB.Dialogs.pas',
   DeepBase.VCL.HB.Choice in '..\..\VCL\DeepBase.VCL.HB.Choice.pas',
@@ -35,6 +39,7 @@ uses
   DeepBase.VCL.HB.Timeline in '..\..\VCL\DeepBase.VCL.HB.Timeline.pas',
   DeepBase.VCL.HB.ResponsiveHost in '..\..\VCL\DeepBase.VCL.HB.ResponsiveHost.pas',
   DeepBase.VCL.HB.Filmstrip in '..\..\VCL\DeepBase.VCL.HB.Filmstrip.pas',
+  DeepBase.VCL.HB.Splash.Painter in '..\..\VCL\DeepBase.VCL.HB.Splash.Painter.pas',
   DeepBase.VCL.HB.Floating in '..\..\VCL\DeepBase.VCL.HB.Floating.pas';
 
 procedure EnablePerMonitorV2Dpi;
