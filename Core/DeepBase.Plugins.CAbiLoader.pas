@@ -105,10 +105,12 @@ type
     lifecycle so TDeepBasePluginManager enforces identical scoping, drain,
     state tracking, and deterministic FreeLibrary unloading. }
   TCAbiPluginAdapter = class(TInterfacedObject,
-    IDeepBasePlugin, IDeepBasePluginContextAware, IDeepBaseInvokablePlugin)
+    IDeepBasePlugin, IDeepBasePluginContextAware, IDeepBaseInvokablePlugin,
+    IDeepBasePluginUiMetaProvider)
   private
     FCAbi: TCAbiPlugin;
     FInfo: TPluginInfo;
+    FMetadataJson: string;
     FContext: IDeepBasePluginContext;
     FState: TPluginState;
     FLastError: string;
@@ -144,6 +146,7 @@ type
       out AErrCode: Integer; out AErrMsg: string): Boolean;
     function Invoke(const ARequest: TBytes; out AResponse: TBytes): Boolean;
     function GetLastInvokeError: string;
+    function GetUiMetaJson: string;
   end;
 
 function ParseCAbiMetadataToPluginInfo(const AMetaBytes: TBytes;
@@ -588,10 +591,23 @@ end;
 { TCAbiPluginAdapter }
 
 constructor TCAbiPluginAdapter.Create(ACAbi: TCAbiPlugin; const AInfo: TPluginInfo);
+var
+  LMetaBytes: TBytes;
 begin
   inherited Create;
   FCAbi := ACAbi;
   FInfo := AInfo;
+  FMetadataJson := '';
+  if FCAbi <> nil then
+  begin
+    try
+      LMetaBytes := FCAbi.GetMetadata;
+      if Length(LMetaBytes) > 0 then
+        FMetadataJson := TEncoding.UTF8.GetString(LMetaBytes);
+    except
+      FMetadataJson := '';
+    end;
+  end;
   FState := psLoaded;
   FLastError := '';
   FLastInvokeError := '';
@@ -958,6 +974,11 @@ begin
   finally
     TMonitor.Exit(FInvokeLock);
   end;
+end;
+
+function TCAbiPluginAdapter.GetUiMetaJson: string;
+begin
+  Result := FMetadataJson;
 end;
 
 end.

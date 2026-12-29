@@ -214,6 +214,7 @@ function HbColorWithAlpha(AColor: TAlphaColor; AAlphaOverride: Byte = 0): TAlpha
 // 在保留前景色相的同时，按背景与回退墨色保证 WCAG 对比度（默认正文 >= 4.5:1）
 function HbEnsureContrastColor(AForeground, ABackground, AFallbackInk: TAlphaColor;
   AMinRatio: Double = 4.5): TAlphaColor;
+function ResolveHbThemeAlias(const AThemeId: string): string;
 
 implementation
 
@@ -265,7 +266,7 @@ begin
   M := TMethod(Value);
   // 乘法散列依赖无符号模回绕；在下游开启 {$Q+}/{$R+} 的 Debug 构建中必须显式关闭溢出检查。
   H := (NativeUInt(M.Code) shr 3) xor (NativeUInt(M.Data) * NativeUInt(2654435761));
-  Result := Integer(H xor (H shr 32));
+  Result := Integer(H xor (UInt64(H) shr 32));
 end;
 {$IFDEF HB_HASH_RESTORE_R}{$R+}{$UNDEF HB_HASH_RESTORE_R}{$ENDIF}
 {$IFDEF HB_HASH_RESTORE_Q}{$Q+}{$UNDEF HB_HASH_RESTORE_Q}{$ENDIF}
@@ -434,12 +435,15 @@ begin
 end;
 
 class function THbTheme.GetTheme(const AThemeId: string; out ADef: THbThemeDefinition): Boolean;
+var
+  LResolved: string;
 begin
+  LResolved := ResolveHbThemeAlias(AThemeId);
   FLock.Enter;
   try
     EnsureInitialized;
     NotifyFirstUse;
-    Result := FRegistry.TryGetValue(AThemeId, ADef);
+    Result := FRegistry.TryGetValue(LResolved, ADef);
   finally
     FLock.Leave;
   end;
@@ -481,18 +485,20 @@ class procedure THbTheme.ApplyTheme(const AThemeId: string);
 var
   Def: THbThemeDefinition;
   TargetDensity: THbDensity;
+  LResolved: string;
 begin
+  LResolved := ResolveHbThemeAlias(AThemeId);
   TargetDensity := hdComfortable;
   FLock.Enter;
   try
     EnsureInitialized;
     NotifyFirstUse;
-    if FRegistry.TryGetValue(AThemeId, Def) then
+    if FRegistry.TryGetValue(LResolved, Def) then
       TargetDensity := Def.Meta.DefaultDensity;
   finally
     FLock.Leave;
   end;
-  ApplyTheme(AThemeId, TargetDensity);
+  ApplyTheme(LResolved, TargetDensity);
 end;
 
 class procedure THbTheme.ApplyThemeInternal(const AThemeId: string; ADensity: THbDensity;
@@ -500,6 +506,7 @@ class procedure THbTheme.ApplyThemeInternal(const AThemeId: string; ADensity: TH
 var
   Bridge: IHbThemeSettingsBridge;
   AppliedId: string;
+  LResolvedId: string;
 begin
   AppliedId := '';
   Bridge := nil;
@@ -507,10 +514,11 @@ begin
   try
     EnsureInitialized;
     NotifyFirstUse;
-    if FRegistry.ContainsKey(AThemeId) then
+    LResolvedId := ResolveHbThemeAlias(AThemeId);
+    if FRegistry.ContainsKey(LResolvedId) then
     begin
-      FCurrentThemeId := AThemeId;
-      AppliedId := AThemeId;
+      FCurrentThemeId := LResolvedId;
+      AppliedId := LResolvedId;
       FLastWarning := '';
       if AMarkExplicit then
         FHasExplicitTheme := True;
@@ -1078,6 +1086,22 @@ function HbEnsureContrastColor(AForeground, ABackground, AFallbackInk: TAlphaCol
   AMinRatio: Double): TAlphaColor;
 begin
   Result := DeepBase.HB.Theme.Types.HbEnsureContrastColor(AForeground, ABackground, AFallbackInk, AMinRatio);
+end;
+
+function ResolveHbThemeAlias(const AThemeId: string): string;
+var
+  LKey: string;
+begin
+  LKey := LowerCase(Trim(AThemeId));
+  if LKey = 'graphite' then Result := 'admin-graphite'
+  else if (LKey = 'ink-gold') or (LKey = 'night-gold') then Result := 'huanjin-night'
+  else if LKey = 'canghai-blue' then Result := 'ocean-deep'
+  else if (LKey = 'indigo') or (LKey = 'light') then Result := 'deeparw-indigo'
+  else if LKey = 'emerald' then Result := 'jade-emerald'
+  else if LKey = 'frost' then Result := 'frost-contrast'
+  else if LKey = 'rose' then Result := 'rose-clay'
+  else if LKey = 'violet' then Result := 'violet-dusk'
+  else Result := Trim(AThemeId);
 end;
 
 end.

@@ -1,0 +1,17 @@
+{
+  "schema": "deepkit.plugin.host_version_vectors.v1",
+  "cases": [
+    { "name": "empty_bounds_allow_all", "host": "1.2.0", "min": "", "max": "", "compatible": true, "range_valid": true },
+    { "name": "exact_min_match", "host": "1.2.0", "min": "1.2.0", "max": "", "compatible": true, "range_valid": true },
+    { "name": "exact_max_match", "host": "1.9.9", "min": "1.0.0", "max": "1.9.9", "compatible": true, "range_valid": true },
+    { "name": "two_part_vs_three_part", "host": "1.2", "min": "1.2.0", "max": "1.5", "compatible": true, "range_valid": true },
+    { "name": "v_prefix_accepted", "host": "v1.3.1", "min": "v1.2.0", "max": "v2.0.0", "compatible": true, "range_valid": true },
+    { "name": "below_min_rejected", "host": "1.1.9", "min": "1.2.0", "max": "2.0.0", "compatible": false, "range_valid": true },
+    { "name": "above_max_rejected", "host": "2.0.1", "min": "1.0.0", "max": "2.0.0", "compatible": false, "range_valid": true },
+    { "name": "empty_host_with_bounds_rejected", "host": "", "min": "1.0.0", "max": "", "compatible": false, "range_valid": true },
+    { "name": "non_numeric_host_rejected", "host": "abc", "min": "1.0.0", "max": "", "compatible": false, "range_valid": true },
+    { "name": "inverted_range_invalid", "host": "1.5.0", "min": "2.0.0", "max": "1.0.0", "compatible": false, "range_valid": false },
+    { "name": "invalid_min_syntax", "host": "1.2.0", "min": "1.x.0", "max": "", "compatible": false, "range_valid": false },
+    { "name": "invalid_max_syntax", "host": "1.2.0", "min": "", "max": "bad", "compatible": false, "range_valid": false }
+  ]
+}

@@ -126,9 +126,11 @@ type
   TPluginToolbarClickEvent = procedure(Sender: TObject; const ToolbarItemID: string) of object;
   TPluginStateChangedEvent = procedure(Sender: TObject; const PluginID: TGUID;
     OldState, NewState: TPluginState) of object;
+  TPluginStoppingEvent = procedure(Sender: TObject; const PluginID: TGUID;
+    LoadEpoch: UInt64) of object;
 
-  /// <summary>How a plugin enters the process (external BPL, statically linked builtin, or external pure C-ABI DLL).</summary>
-  TPluginLoadKind = (plkExternalBpl, plkBuiltin, plkExternalDll);
+  /// <summary>How a plugin enters the process (external BPL, statically linked builtin, external pure C-ABI DLL, or signed zero-code data JSON).</summary>
+  TPluginLoadKind = (plkExternalBpl, plkBuiltin, plkExternalDll, plkDataJson);
 
   /// <summary>Full descriptor for UI / host inventory (does not alter TPluginInfo layout).</summary>
   TPluginDescriptor = record
@@ -137,8 +139,9 @@ type
     State: TPluginState;
     Enabled: Boolean;
     DefaultEnabled: Boolean;
-    SourcePath: string;   // BPL/DLL path; empty for builtin
+    SourcePath: string;   // BPL/DLL/DataJson path; empty for builtin
     LastError: string;
+    LoadEpoch: UInt64;    // Monotonic activation epoch (0 when never activated)
   end;
   
   /// <summary>
@@ -274,6 +277,54 @@ type
   IDeepBaseDllTrustVerifier = interface
     ['{E8F9A0B1-C2D3-4E4F-5A6B-7C8D9E0F1A2B}']
     function VerifyDllTrust(const ADllPath: string; out AReason: string): Boolean;
+  end;
+
+  /// <summary>
+  /// Optional single-read artifact trust verifier for signed data plugins (*.plugin.json)
+  /// and manifest-governed files. Reads bytes once from a read-pinned handle, verifies
+  /// RSA-SHA256 manifest + SHA-256 on that exact memory buffer, and returns those bytes
+  /// to eliminate TOCTOU swaps without changing IDeepBaseDllTrustVerifier.
+  /// </summary>
+  IDeepBaseArtifactBytesVerifier = interface
+    ['{8D47C2A1-6E39-4B58-9C41-2F7A8E50D3B6}']
+    function VerifyArtifactBytes(const APath: string; AMaxBytes: Integer;
+      out AVerifiedBytes: TBytes; out AReason: string): Boolean;
+  end;
+
+  /// <summary>
+  /// Optional provider exposing a plugin's raw UTF-8 metadata JSON (commands, hotkeys,
+  /// settings schema, permissions) so hosts can inspect UI capabilities uniformly.
+  /// </summary>
+  IDeepBasePluginUiMetaProvider = interface
+    ['{3A95E1D4-7C28-4F63-8B19-5E2C0D94A7F1}']
+    function GetUiMetaJson: string;
+  end;
+
+  /// <summary>
+  /// Side-effect action request delegated from pure-RTL plugin runtimes (e.g. plkDataJson)
+  /// to a host-supplied IPluginActionHost implementation.
+  /// </summary>
+  TPluginActionRequest = record
+    ActionKind: string;         // 'clipboard_set' | 'open_url' | 'call_host_service'
+    RequiredPermission: string; // e.g. 'clipboard.write', 'url.open', 'host.service:<id>'
+    Target: string;             // URL or service ID
+    Payload: string;            // Text / JSON payload
+  end;
+
+  TPluginActionResponse = record
+    Success: Boolean;
+    OutputText: string;
+    ErrorMessage: string;
+  end;
+
+  /// <summary>
+  /// Host-owned side-effect executor for zero-code plugins. Enforces host permission policy
+  /// on every invocation so DeepBaseCore stays strictly RTL-only (zero OS/UI/network I/O).
+  /// </summary>
+  IPluginActionHost = interface
+    ['{6F18B4C9-2D57-4E3A-A862-9C4D1E73B5A0}']
+    function ExecuteAction(const APluginID: TGUID; const ADeclaredPermissions: TArray<string>;
+      const ARequest: TPluginActionRequest; out AResponse: TPluginActionResponse): Boolean;
   end;
 
   /// <summary>

@@ -32,12 +32,25 @@ procedure DiscoverAndSortCAbiDlls(const APluginsDir: string;
   const AOnError: TPluginDiscoveryErrorProc;
   out AOrderedDllPaths: TArray<string>);
 
+function ProbeVerifiedDataPlugin(const AJsonPath, APluginsDir: string;
+  const ADllTrustVerifier: IDeepBaseDllTrustVerifier;
+  out AVerifiedBytes: TBytes; out AInfo: TPluginInfo;
+  out AErrorMsg: string; out AIsFatal: Boolean): Boolean;
+
+procedure DiscoverAndSortDataJsonPlugins(const APluginsDir: string;
+  const ADllTrustVerifier: IDeepBaseDllTrustVerifier;
+  const AOnError: TPluginDiscoveryErrorProc;
+  out AOrderedJsonPaths: TArray<string>);
+
 implementation
 
 uses
   {$IFDEF MSWINDOWS}
   Winapi.Windows,
   {$ENDIF}
+  System.StrUtils,
+  DeepBase.Plugin.UI.Types,
+  DeepBase.Plugin.DataRuntime,
   DeepBase.PluginManager.Security;
 
 function ProbePinnedCAbiDll(const ADllPath, APluginsDir: string;
@@ -251,6 +264,101 @@ begin
     LQueue.Free;
     LIdToIdx.Free;
     LCandidates.Free;
+  end;
+end;
+
+function ProbeVerifiedDataPlugin(const AJsonPath, APluginsDir: string;
+  const ADllTrustVerifier: IDeepBaseDllTrustVerifier;
+  out AVerifiedBytes: TBytes; out AInfo: TPluginInfo;
+  out AErrorMsg: string; out AIsFatal: Boolean): Boolean;
+var
+  LBytesVerifier: IDeepBaseArtifactBytesVerifier;
+  LReason: string;
+begin
+  Result := False;
+  AVerifiedBytes := nil;
+  AInfo := Default(TPluginInfo);
+  AErrorMsg := '';
+  AIsFatal := False;
+
+  if (not EndsText('.plugin.json', AJsonPath)) or
+     (not IsValidPluginPathWithinDir(AJsonPath, APluginsDir, '.json')) then
+  begin
+    AErrorMsg := 'Invalid data plugin path (potential path traversal): ' + AJsonPath;
+    AIsFatal := True;
+    Exit;
+  end;
+
+  if (ADllTrustVerifier = nil) or
+     (not Supports(ADllTrustVerifier, IDeepBaseArtifactBytesVerifier, LBytesVerifier)) then
+  begin
+    AErrorMsg := 'Signed manifest artifact verifier is required for data JSON plugins (fail-closed)';
+    AIsFatal := True;
+    Exit;
+  end;
+
+  if not LBytesVerifier.VerifyArtifactBytes(AJsonPath, DBP_MAX_DATA_PLUGIN_BYTES,
+    AVerifiedBytes, LReason) then
+  begin
+    AErrorMsg := Format('Data plugin trust verification failed (%s): %s', [LReason, AJsonPath]);
+    AIsFatal := True;
+    Exit;
+  end;
+
+  if not TDataJsonPlugin.TryParseMetadataOnly(AVerifiedBytes, AInfo, AErrorMsg) then
+  begin
+    AVerifiedBytes := nil;
+    Exit;
+  end;
+
+  Result := True;
+end;
+
+procedure DiscoverAndSortDataJsonPlugins(const APluginsDir: string;
+  const ADllTrustVerifier: IDeepBaseDllTrustVerifier;
+  const AOnError: TPluginDiscoveryErrorProc;
+  out AOrderedJsonPaths: TArray<string>);
+var
+  LFiles: TArray<string>;
+  LPath, LErrMsg: string;
+  LIsFatal: Boolean;
+  LBytes: TBytes;
+  LInfo: TPluginInfo;
+  LSeenIds: TDictionary<TGUID, Boolean>;
+begin
+  SetLength(AOrderedJsonPaths, 0);
+  if not TDirectory.Exists(APluginsDir) then
+    Exit;
+
+  LFiles := TDirectory.GetFiles(APluginsDir, '*.plugin.json');
+  if Length(LFiles) = 0 then
+    Exit;
+  TArray.Sort<string>(LFiles);
+
+  LSeenIds := TDictionary<TGUID, Boolean>.Create;
+  try
+    for LPath in LFiles do
+    begin
+      LBytes := nil;
+      if not ProbeVerifiedDataPlugin(LPath, APluginsDir, ADllTrustVerifier,
+        LBytes, LInfo, LErrMsg, LIsFatal) then
+      begin
+        if Assigned(AOnError) then
+          AOnError(TGUID.Empty, ExtractFileName(LPath), LErrMsg, LIsFatal);
+        Continue;
+      end;
+      if LSeenIds.ContainsKey(LInfo.ID) then
+      begin
+        if Assigned(AOnError) then
+          AOnError(LInfo.ID, LInfo.Name,
+            'Duplicate data JSON plugin ID discovered: ' + GUIDToString(LInfo.ID), False);
+        Continue;
+      end;
+      LSeenIds.Add(LInfo.ID, True);
+      AOrderedJsonPaths := AOrderedJsonPaths + [LPath];
+    end;
+  finally
+    LSeenIds.Free;
   end;
 end;
 

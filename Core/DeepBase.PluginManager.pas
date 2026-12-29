@@ -19,6 +19,7 @@ uses
   System.Generics.Collections,
   System.SyncObjs,
   DeepBase.Plugin,
+  DeepBase.Plugin.UI.Types,
   DeepBase.Plugins.SafeGuard,
   DeepBase.PluginManager.Context;
 
@@ -46,6 +47,7 @@ type
     Enabled: Boolean;
     DefaultEnabled: Boolean;
     LastError: string;
+    LoadEpoch: UInt64;
     Factory: TFunc<IDeepBasePlugin>;
   end;
 
@@ -80,6 +82,7 @@ type
     FContext: IDeepBasePluginContext;
     FLock: TObject;
     FNextLoadOrder: Integer;
+    FNextLoadEpoch: UInt64;
     { Per-PluginID in-flight call counts (A8 / WO-014). }
     FInFlight: TDictionary<TGUID, Integer>;
     FHostServices: TDictionary<string, IInterface>;
@@ -87,6 +90,7 @@ type
     FOwnerThreadId: TThreadID;
     FDrainEvent: TEvent;
     FDllTrustVerifier: IDeepBaseDllTrustVerifier;
+    FActionHost: IPluginActionHost;
     FSafeGuard: TPluginSafeGuard;
     
     // Events
@@ -94,17 +98,25 @@ type
     FOnPluginUnloaded: TPluginUnloadedEvent;
     FOnPluginError: TPluginErrorEvent;
     FOnPluginStateChanged: TPluginStateChangedEvent;
+    FOnPluginStopping: TPluginStoppingEvent;
     
     // Internal methods
     function LoadBPL(const Path: string): HMODULE;
     procedure UnloadBPL(Handle: HMODULE);
     function GetRegisterFunc(Handle: HMODULE): TRegisterPluginFunc;
+    procedure RecordDisabledEntry(const AInfo: TPluginInfo; const APath: string;
+      AKind: TPluginLoadKind);
+    function IsEntryActiveOrBusy(const AID: TGUID): Boolean;
+    procedure SetEntryErrorState(const AID: TGUID; const AErrMsg: string);
+    function ReloadExternalByKind(const PluginID: TGUID;
+      AExpectedKind: TPluginLoadKind): Boolean;
     function CheckDependencies(const Info: TPluginInfo): Boolean;
     function CheckVersionCompatibility(const MinVersion: string): Boolean;
     procedure FirePluginLoaded(const Info: TPluginInfo);
     procedure FirePluginUnloaded(const PluginID: TGUID);
     procedure FirePluginError(const PluginID: TGUID; const PluginName, ErrorMsg: string; IsFatal: Boolean);
     procedure FirePluginStateChanged(const PluginID: TGUID; OldState, NewState: TPluginState);
+    procedure FirePluginStopping(const PluginID: TGUID; ALoadEpoch: UInt64);
     procedure DispatchPluginEvent(const AEventName: string;
       const ACallback: TProc<IDeepBasePluginEvents>);
     function IsValidPluginPathWithExt(const Path, ExpectedExt: string): Boolean;
@@ -114,7 +126,13 @@ type
       const AExpectedID: TGUID; AHasExpectedID: Boolean;
       const APriorState: TPluginState; APersistEnabled: Boolean;
       AHonorDisabledSetting: Boolean; out AErrorMsg: string): Boolean;
+    function LoadDataJsonPluginInternal(const AJsonPath: string;
+      const AExpectedID: TGUID; AHasExpectedID: Boolean;
+      const APriorState: TPluginState; APersistEnabled: Boolean;
+      AHonorDisabledSetting: Boolean; out AErrorMsg: string): Boolean;
     procedure DiscoverAndLoadExternalDlls;
+    procedure DiscoverAndLoadDataJsonPlugins;
+    procedure PopulateArtifactLoadEnv(AEnvPtr: Pointer);
     function GetPluginEnabledSetting(const PluginID: TGUID;
       ADefaultEnabled: Boolean = True): Boolean;
     procedure SetPluginEnabledSetting(const PluginID: TGUID; Enabled: Boolean);
@@ -143,12 +161,32 @@ type
     function LoadDllPlugin(const ADllPath: string): Boolean;
     /// <summary>Synchronous, owner-thread only. Hot-reloads an external C-ABI DLL plugin (drains in-flight calls, unloads DLL, re-verifies trust, reloads from disk).</summary>
     function ReloadDllPlugin(const PluginID: TGUID): Boolean;
+    /// <summary>Synchronous, owner-thread only. Loads a verified signed zero-code *.plugin.json data plugin from single-read memory snapshot.</summary>
+    function LoadDataJsonPlugin(const AJsonPath: string): Boolean;
+    /// <summary>Synchronous, owner-thread only. Hot-reloads a signed *.plugin.json data plugin.</summary>
+    function ReloadDataJsonPlugin(const PluginID: TGUID): Boolean;
     /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Unloads by ID (external BPL, external DLL, or builtin). Plugin Finalize must not long-block.</summary>
     function UnloadPlugin(const PluginID: TGUID): Boolean;
     /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Activates enabled builtins (registration order), external BPLs, then external C-ABI DLLs in topological dependency order.</summary>
     procedure LoadAllPlugins;
     /// <summary>Synchronous, owner-thread only (raises EInvalidOperation on other threads). Deactivates all plugins in reverse load order.</summary>
     procedure UnloadAllPlugins;
+    /// <summary>Owner-thread only. Redirects PluginsDir before initial LoadAllPlugins (or when no external plugins are active).</summary>
+    procedure SetPluginsDirectory(const ANewDir: string);
+    /// <summary>
+    /// Owner-thread only. Live hot-swap for pure-data (*.plugin.json) changes ONLY
+    /// (caller guarantees zero DLL/BPL changes). Preserves user Enabled prefs and
+    /// invokes AOnPluginRemoved for plugins dropped from the new generation.
+    /// </summary>
+    function HotSwapDataPluginsFromDirectory(const ANewDir: string;
+      const AOnPluginRemoved: TProc<TGUID> = nil): Boolean;
+    /// <summary>Owner-thread transactional swap for pure-data (*.plugin.json) plugins with zero-in-flight pre-check and rollback if ADurableCommit returns False.</summary>
+    function HotSwapDataPluginsTransactional(const ANewDir: string;
+      const ADurableCommit: TFunc<Boolean>; const AOnPluginRemoved: TProc<TGUID>;
+      out ADeferredBusy: Boolean): Boolean;
+    /// <summary>Thread-safe invocation of a registered IDeepBaseHostCallService by service ID.</summary>
+    function InvokeHostService(const AServiceId: string; const ARequest: TBytes;
+      out AResponse: TBytes; out AErrorMsg: string): Boolean;
     /// <summary>Thread-safe business/task invocation with per-ID in-flight gate and SafeGuard crash isolation + circuit breaker.</summary>
     function InvokePlugin(const PluginID: TGUID; const ARequest: TBytes;
       out AResponse: TBytes; out AErrorMsg: string): Boolean; overload;
@@ -159,6 +197,13 @@ type
       out AResponseJson: string; out AErrorMsg: string): Boolean; overload;
     function InvokePluginJson(const PluginID: TGUID; const ARequestJson: string;
       out AResponseJson: string): Boolean; overload;
+    /// <summary>Thread-safe epoch-pinned JSON invocation; rejects calls whose LoadEpoch no longer matches the active instance.</summary>
+    function InvokePluginJsonForEpoch(const PluginID: TGUID; AExpectedEpoch: UInt64;
+      const ARequestJson: string; out AResponseJson: string; out AErrorMsg: string): Boolean;
+    /// <summary>Thread-safe read-only query of the monotonic activation epoch (0 when inactive/unknown).</summary>
+    function GetPluginLoadEpoch(const PluginID: TGUID): UInt64;
+    /// <summary>Thread-safe immutable UI metadata snapshot (commands, hotkeys, settings, permissions).</summary>
+    function GetPluginUiMeta(const PluginID: TGUID; out AMeta: TPluginUiMetaSnapshot): Boolean;
     /// <summary>Thread-safe read-only query. Hosts must not hold returned reference across calls.</summary>
     function GetPlugin(const PluginID: TGUID): IDeepBasePlugin;
     /// <summary>Thread-safe read-only query of currently active plugins.</summary>
@@ -198,11 +243,15 @@ type
     property OwnerThreadId: TThreadID read FOwnerThreadId;
     /// <summary>Optional external DLL trust verifier (e.g. TSignedManifestDllTrustVerifier). When assigned, it is authoritative (no fallback to unpinned WinVerifyTrust); when nil, falls back to WinVerifyTrust (Fail-Closed).</summary>
     property DllTrustVerifier: IDeepBaseDllTrustVerifier read FDllTrustVerifier write FDllTrustVerifier;
+    /// <summary>Optional host-owned side-effect executor for zero-code data JSON plugins (enforces host permission policy per call).</summary>
+    property ActionHost: IPluginActionHost read FActionHost write FActionHost;
     /// <summary>Crash isolation &amp; circuit breaker guarding InvokePlugin calls.</summary>
     property SafeGuard: TPluginSafeGuard read FSafeGuard;
 
     /// <summary>Thread-safe. Increments per-ID in-flight count only when psActive; protected section must stay short and non-blocking.</summary>
-    function AcquirePluginCall(const PluginID: TGUID): Boolean;
+    function AcquirePluginCall(const PluginID: TGUID): Boolean; overload;
+    /// <summary>Thread-safe epoch-pinned call gate: succeeds only when psActive and LoadEpoch matches AExpectedEpoch.</summary>
+    function AcquirePluginCall(const PluginID: TGUID; AExpectedEpoch: UInt64): Boolean; overload;
     /// <summary>Thread-safe. Decrements per-ID in-flight count and wakes drain waiters when count hits zero.</summary>
     procedure ReleasePluginCall(const PluginID: TGUID);
     property InFlightCount: Integer read GetInFlightCount;
@@ -212,6 +261,8 @@ type
     property OnPluginUnloaded: TPluginUnloadedEvent read FOnPluginUnloaded write FOnPluginUnloaded;
     property OnPluginError: TPluginErrorEvent read FOnPluginError write FOnPluginError;
     property OnPluginStateChanged: TPluginStateChangedEvent read FOnPluginStateChanged write FOnPluginStateChanged;
+    /// <summary>Fired on owner thread immediately after transitioning to psUnloading and before draining in-flight calls, so UI hosts can cancel sessions and close modeless windows.</summary>
+    property OnPluginStopping: TPluginStoppingEvent read FOnPluginStopping write FOnPluginStopping;
   end;
 
   /// <summary>
@@ -227,8 +278,8 @@ uses
   Winapi.Windows,
   {$ENDIF}
   DeepBase.Consts, DeepBase.Logging,
-  DeepBase.Plugins.CAbi, DeepBase.Plugins.CAbiLoader,
-  DeepBase.PluginManager.Security, DeepBase.PluginManager.Discovery;
+  DeepBase.PluginManager.Security, DeepBase.PluginManager.Discovery,
+  DeepBase.PluginManager.ArtifactLoader;
 
 const
   // FR-001 fix: use canonical DeepBase_VERSION_STRING from DeepBase.Consts.
@@ -252,6 +303,7 @@ begin
   FLock := TObject.Create;
   FDrainEvent := TEvent.Create(nil, True, False, '');
   FNextLoadOrder := 0;
+  FNextLoadEpoch := 0;
   FUnloadTimeoutMS := UNLOAD_DEFAULT_TIMEOUT_MS;
   FOwnerThreadId := TThread.CurrentThread.ThreadID;
 end;
@@ -259,6 +311,7 @@ end;
 destructor TDeepBasePluginManager.Destroy;
 begin
   UnloadAllPlugins;
+  FActionHost := nil;
   FDllTrustVerifier := nil;
   FreeAndNil(FSafeGuard);
   FreeAndNil(FDrainEvent);
@@ -280,58 +333,72 @@ end;
 
 function TDeepBasePluginManager.LoadBPL(const Path: string): HMODULE;
 begin
-  Result := 0;
-  
-  if not TFile.Exists(Path) then
-    Exit;
-  
-  try
-    {$IFDEF MSWINDOWS}
-    Result := LoadPackage(Path);
-    {$ELSE}
-    // Non-Windows platforms would need different implementation
-    Result := 0;
-    {$ENDIF}
-  except
-    on E: Exception do
-    begin
-      Result := 0;
-      // Error will be reported by caller
-    end;
-  end;
+  Result := PlatformLoadBpl(Path);
 end;
 
 procedure TDeepBasePluginManager.UnloadBPL(Handle: HMODULE);
 begin
-  if Handle <> 0 then
-  begin
-    try
-      {$IFDEF MSWINDOWS}
-      UnloadPackage(Handle);
-      {$ENDIF}
-    except
-      on E: Exception do
-        {$IFDEF DEBUG}
-        OutputDebugString(PChar('DeepBase.PluginManager: UnloadPackage failed: ' + E.Message));
-        {$ENDIF}
-    end;
-  end;
+  PlatformUnloadBpl(Handle);
 end;
 
 function TDeepBasePluginManager.GetRegisterFunc(Handle: HMODULE): TRegisterPluginFunc;
-var
-  ProcAddr: Pointer;
 begin
-  Result := nil;
-  
-  if Handle = 0 then
-    Exit;
-  
-  {$IFDEF MSWINDOWS}
-  ProcAddr := GetProcAddress(Handle, REGISTER_PLUGIN_FUNC);
-  if ProcAddr <> nil then
-    Result := TRegisterPluginFunc(ProcAddr);
-  {$ENDIF}
+  Result := PlatformGetRegisterPluginFunc(Handle, REGISTER_PLUGIN_FUNC);
+end;
+
+procedure TDeepBasePluginManager.RecordDisabledEntry(const AInfo: TPluginInfo;
+  const APath: string; AKind: TPluginLoadKind);
+var
+  LEntry: TLoadedPlugin;
+begin
+  TMonitor.Enter(FLock);
+  try
+    if not FPlugins.ContainsKey(AInfo.ID) then
+    begin
+      LEntry := Default(TLoadedPlugin);
+      LEntry.Info := AInfo;
+      LEntry.BPLPath := APath;
+      LEntry.LoadKind := AKind;
+      LEntry.State := psUnloaded;
+      LEntry.Enabled := False;
+      LEntry.DefaultEnabled := True;
+      LEntry.LoadOrder := -1;
+      FPlugins.Add(AInfo.ID, LEntry);
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
+function TDeepBasePluginManager.IsEntryActiveOrBusy(const AID: TGUID): Boolean;
+var
+  LEntry: TLoadedPlugin;
+begin
+  TMonitor.Enter(FLock);
+  try
+    Result := FPlugins.TryGetValue(AID, LEntry) and
+      (((LEntry.Plugin <> nil) and (LEntry.State = psActive)) or
+       (LEntry.State in [psLoading, psUnloading]));
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
+procedure TDeepBasePluginManager.SetEntryErrorState(const AID: TGUID; const AErrMsg: string);
+var
+  LEntry: TLoadedPlugin;
+begin
+  TMonitor.Enter(FLock);
+  try
+    if FPlugins.TryGetValue(AID, LEntry) then
+    begin
+      LEntry.State := psError;
+      LEntry.LastError := AErrMsg;
+      FPlugins.AddOrSetValue(AID, LEntry);
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
 end;
 
 function TDeepBasePluginManager.CheckDependencies(const Info: TPluginInfo): Boolean;
@@ -353,6 +420,13 @@ procedure TDeepBasePluginManager.FirePluginStateChanged(const PluginID: TGUID;
 begin
   if Assigned(FOnPluginStateChanged) and (OldState <> NewState) then
     FOnPluginStateChanged(Self, PluginID, OldState, NewState);
+end;
+
+procedure TDeepBasePluginManager.FirePluginStopping(const PluginID: TGUID;
+  ALoadEpoch: UInt64);
+begin
+  if Assigned(FOnPluginStopping) then
+    FOnPluginStopping(Self, PluginID, ALoadEpoch);
 end;
 
 function TDeepBasePluginManager.CheckVersionCompatibility(const MinVersion: string): Boolean;
@@ -458,6 +532,28 @@ begin
   end;
 end;
 
+function TDeepBasePluginManager.AcquirePluginCall(const PluginID: TGUID;
+  AExpectedEpoch: UInt64): Boolean;
+var
+  Entry: TLoadedPlugin;
+  N: Integer;
+begin
+  TMonitor.Enter(FLock);
+  try
+    if not FPlugins.TryGetValue(PluginID, Entry) then
+      Exit(False);
+    if (Entry.State <> psActive) or (Entry.Plugin = nil) or
+       (Entry.LoadEpoch <> AExpectedEpoch) then
+      Exit(False);
+    if not FInFlight.TryGetValue(PluginID, N) then
+      N := 0;
+    FInFlight.AddOrSetValue(PluginID, N + 1);
+    Result := True;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
 procedure TDeepBasePluginManager.ReleasePluginCall(const PluginID: TGUID);
 var
   N: Integer;
@@ -529,43 +625,8 @@ begin
 end;
 
 function TDeepBasePluginManager.CreateScopedContext(const APluginID: TGUID): IDeepBasePluginContext;
-var
-  Host: IDeepBasePluginContext;
-  Root: string;
 begin
-  Host := FContext;
-  if Assigned(Host) then
-    Root := Host.GetRootPath
-  else
-    Root := '';
-
-  Result := TPluginContext.Create(
-    function(const Key, Default: string): string
-    begin
-      if Assigned(Host) then
-        Result := Host.GetConfig(Key, Default)
-      else
-        Result := Default;
-    end,
-    procedure(const Key, Value: string)
-    begin
-      if Assigned(Host) then
-        Host.SetConfig(Key, Value);
-    end,
-    function(const Text: string): string
-    begin
-      if Assigned(Host) then
-        Result := Host.Translate(Text)
-      else
-        Result := Text;
-    end,
-    procedure(const Msg: string; Level: Integer)
-    begin
-      if Assigned(Host) then
-        Host.Log(Msg, Level);
-    end,
-    Root,
-    APluginID,
+  Result := BuildScopedPluginContext(FContext, APluginID,
     function(const AServiceId: string; out AService: IInterface): Boolean
     begin
       TMonitor.Enter(FLock);
@@ -668,6 +729,8 @@ begin
       Entry.State := psActive;
       Entry.Enabled := True;
       Entry.LastError := '';
+      Inc(FNextLoadEpoch);
+      Entry.LoadEpoch := FNextLoadEpoch;
       if Entry.LoadOrder < 0 then
       begin
         Entry.LoadOrder := FNextLoadOrder;
@@ -690,6 +753,8 @@ begin
       Entry.Enabled := True;
       Entry.DefaultEnabled := True;
       Entry.LastError := '';
+      Inc(FNextLoadEpoch);
+      Entry.LoadEpoch := FNextLoadEpoch;
       Entry.LoadOrder := FNextLoadOrder;
       Inc(FNextLoadOrder);
       FPlugins.Add(InfoCopy.ID, Entry);
@@ -722,6 +787,7 @@ var
   LoadKind: TPluginLoadKind;
   PluginName: string;
   OldState: TPluginState;
+  LoadEpoch: UInt64;
 begin
   Result := False;
   PluginIntf := nil;
@@ -766,6 +832,7 @@ begin
         [Entry.Info.Name, DependentNames]);
 
     OldState := Entry.State;
+    LoadEpoch := Entry.LoadEpoch;
     Entry.State := psUnloading;
     FPlugins.AddOrSetValue(PluginID, Entry);
     PluginIntf := Entry.Plugin;
@@ -775,6 +842,10 @@ begin
   finally
     TMonitor.Exit(FLock);
   end;
+
+  // Stage 1.5: outside lock on owner thread — notify UI hosts to cancel active
+  // sessions and close modeless windows before waiting for in-flight drain.
+  FirePluginStopping(PluginID, LoadEpoch);
 
   // Stage 2: outside lock — drain in-flight for this ID only
   if not WaitForInFlightDrain(PluginID) then
@@ -851,149 +922,12 @@ end;
 
 function TDeepBasePluginManager.LoadPlugin(const BPLPath: string): Boolean;
 var
-  Handle: HMODULE;
-  RegisterFunc: TRegisterPluginFunc;
-  Plugin: IDeepBasePlugin;
-  Info: TPluginInfo;
-  ErrorMsg: string;
-  ErrorID: TGUID;
-  ErrorName: string;
-  ErrorFatal: Boolean;
-  LTrustStatus: Longint;
-  Entry: TLoadedPlugin;
-  AlreadyActive: Boolean;
+  LErrorMsg: string;
+  LEnv: TArtifactLoadEnv;
 begin
   EnsureOwnerThread;
-  Result := False;
-  ErrorMsg := '';
-  ErrorID := TGUID.Empty;
-  ErrorName := ExtractFileName(BPLPath);
-  ErrorFatal := False;
-  Plugin := nil;
-  Info := Default(TPluginInfo);
-
-  // Path / signature / LoadBPL / Register / Initialize — all outside FLock.
-  if not IsValidPluginPath(BPLPath) then
-  begin
-    FirePluginError(TGUID.Empty, ErrorName,
-      'Invalid plugin path (potential path traversal): ' + BPLPath, True);
-    Exit;
-  end;
-
-  LTrustStatus := 0;
-  if not VerifyPluginSignature(BPLPath, LTrustStatus) then
-  begin
-    FirePluginError(TGUID.Empty, ErrorName,
-      Format('Plugin signature verification failed (0x%.8x): %s',
-        [Cardinal(LTrustStatus), BPLPath]), True);
-    Exit;
-  end;
-
-  Handle := LoadBPL(BPLPath);
-  if Handle = 0 then
-  begin
-    FirePluginError(TGUID.Empty, ErrorName, 'Failed to load BPL: ' + BPLPath, False);
-    Exit;
-  end;
-
-  try
-    RegisterFunc := GetRegisterFunc(Handle);
-    if not Assigned(RegisterFunc) then
-    begin
-      ErrorMsg := 'Plugin does not export RegisterPlugin function';
-      Exit;
-    end;
-
-    try
-      Plugin := RegisterFunc();
-    except
-      on E: Exception do
-      begin
-        ErrorMsg := 'RegisterPlugin failed: ' + E.Message;
-        Exit;
-      end;
-    end;
-
-    if Plugin = nil then
-    begin
-      ErrorMsg := 'RegisterPlugin returned nil';
-      Exit;
-    end;
-
-    Info := Plugin.GetPluginInfo;
-    ErrorID := Info.ID;
-    ErrorName := Info.Name;
-
-    if not GetPluginEnabledSetting(Info.ID) then
-    begin
-      // Disabled: inventory only, no FirePluginError.
-      TMonitor.Enter(FLock);
-      try
-        if not FPlugins.ContainsKey(Info.ID) then
-        begin
-          Entry := Default(TLoadedPlugin);
-          Entry.Info := Info;
-          Entry.BPLPath := BPLPath;
-          Entry.LoadKind := plkExternalBpl;
-          Entry.State := psUnloaded;
-          Entry.Enabled := False;
-          Entry.DefaultEnabled := True;
-          Entry.LoadOrder := -1;
-          FPlugins.Add(Info.ID, Entry);
-        end;
-      finally
-        TMonitor.Exit(FLock);
-      end;
-      Plugin := nil;
-      UnloadBPL(Handle);
-      Handle := 0;
-      Exit(False);
-    end;
-
-    AlreadyActive := False;
-    TMonitor.Enter(FLock);
-    try
-      if FPlugins.TryGetValue(Info.ID, Entry) and
-        (((Entry.Plugin <> nil) and (Entry.State = psActive)) or
-         (Entry.State in [psLoading, psUnloading])) then
-        AlreadyActive := True;
-    finally
-      TMonitor.Exit(FLock);
-    end;
-    if AlreadyActive then
-    begin
-      ErrorMsg := 'Plugin already loaded: ' + Info.Name;
-      Exit;
-    end;
-
-    if not CheckVersionCompatibility(Info.MinDeepBaseVersion) then
-    begin
-      ErrorMsg := Format('Plugin requires DeepBase %s, but current version is %s',
-        [Info.MinDeepBaseVersion, DeepBase_VERSION]);
-      Exit;
-    end;
-
-    if not CheckDependencies(Info) then
-    begin
-      ErrorMsg := 'Required dependencies not loaded';
-      Exit;
-    end;
-
-    if not ActivatePluginInstance(Plugin, Info, plkExternalBpl, BPLPath, Handle, psUnloaded, False, ErrorMsg) then
-      Exit;
-
-    // Ownership of Handle transferred into registry on success.
-    Handle := 0;
-    Plugin := nil;
-    Result := True;
-  finally
-    Plugin := nil;
-    if (not Result) and (Handle <> 0) then
-      UnloadBPL(Handle);
-    if (not Result) and (ErrorMsg <> '') then
-      FirePluginError(ErrorID, ErrorName, ErrorMsg, ErrorFatal);
-    Info := Default(TPluginInfo);
-  end;
+  PopulateArtifactLoadEnv(@LEnv);
+  Result := LoadExternalBplArtifact(LEnv, BPLPath, LErrorMsg);
 end;
 
 function TDeepBasePluginManager.UnloadPlugin(const PluginID: TGUID): Boolean;
@@ -1002,119 +936,65 @@ begin
   Result := DeactivatePlugin(PluginID, True);
 end;
 
+procedure TDeepBasePluginManager.PopulateArtifactLoadEnv(AEnvPtr: Pointer);
+var
+  LEnvPtr: ^TArtifactLoadEnv;
+begin
+  LEnvPtr := AEnvPtr;
+  LEnvPtr^.PluginsDir := FPluginsDir;
+  LEnvPtr^.DeepBaseVersion := DeepBase_VERSION;
+  LEnvPtr^.TrustVerifier := FDllTrustVerifier;
+  LEnvPtr^.ActionHost := FActionHost;
+  LEnvPtr^.OnError := procedure(const AID: TGUID; const AName, AMsg: string; AFatal: Boolean) begin FirePluginError(AID, AName, AMsg, AFatal); end;
+  LEnvPtr^.OnGetEnabled := function(const AID: TGUID): Boolean begin Result := GetPluginEnabledSetting(AID); end;
+  LEnvPtr^.OnRecordDisabled := procedure(const AInfo: TPluginInfo; const APath: string; AKind: TPluginLoadKind) begin RecordDisabledEntry(AInfo, APath, AKind); end;
+  LEnvPtr^.OnCheckAlreadyActive := function(const AID: TGUID): Boolean begin Result := IsEntryActiveOrBusy(AID); end;
+  LEnvPtr^.OnCheckVersion := function(const AMinVer: string): Boolean begin Result := CheckVersionCompatibility(AMinVer); end;
+  LEnvPtr^.OnCheckDeps := function(const AInfo: TPluginInfo): Boolean begin Result := CheckDependencies(AInfo); end;
+  LEnvPtr^.OnSetErrorState := procedure(const AID: TGUID; const AErrMsg: string) begin SetEntryErrorState(AID, AErrMsg); end;
+  LEnvPtr^.OnActivate := function(const APlugin: IDeepBasePlugin; const AInfo: TPluginInfo; AKind: TPluginLoadKind; const APath: string; AHandle: HMODULE; const APrior: TPluginState; APersist: Boolean; out AErr: string): Boolean begin Result := ActivatePluginInstance(APlugin, AInfo, AKind, APath, AHandle, APrior, APersist, AErr); end;
+  LEnvPtr^.OnLoadBpl := function(const APath: string): HMODULE begin Result := LoadBPL(APath); end;
+  LEnvPtr^.OnUnloadBpl := procedure(AHandle: HMODULE) begin UnloadBPL(AHandle); end;
+  LEnvPtr^.OnGetBplRegFunc := function(AHandle: HMODULE): TRegisterPluginFunc begin Result := GetRegisterFunc(AHandle); end;
+  LEnvPtr^.OnIsValidBplPath := function(const APath: string): Boolean begin Result := IsValidPluginPath(APath); end;
+  LEnvPtr^.OnVerifyBplSig := function(const APath: string; out AStatus: Longint): Boolean begin Result := VerifyPluginSignature(APath, AStatus); end;
+end;
+
+function TDeepBasePluginManager.ReloadExternalByKind(const PluginID: TGUID;
+  AExpectedKind: TPluginLoadKind): Boolean;
+var
+  LEntry: TLoadedPlugin;
+  LMatch, LIsActive, LBusy: Boolean;
+begin
+  EnsureOwnerThread;
+  LMatch := False; LIsActive := False; LBusy := False;
+  TMonitor.Enter(FLock);
+  try
+    if FPlugins.TryGetValue(PluginID, LEntry) then
+    begin
+      LMatch := (LEntry.LoadKind = AExpectedKind) and (LEntry.BPLPath <> '');
+      LBusy := LEntry.State in [psLoading, psUnloading];
+      LIsActive := (LEntry.Plugin <> nil) and (LEntry.State = psActive);
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+  if (not LMatch) or LBusy then Exit(False);
+  if LIsActive and (not DeactivatePlugin(PluginID, False, False)) then Exit(False);
+  FSafeGuard.ReEnablePlugin(GUIDToString(PluginID));
+  Result := EnablePlugin(PluginID);
+end;
+
 function TDeepBasePluginManager.LoadDllPluginInternal(const ADllPath: string;
   const AExpectedID: TGUID; AHasExpectedID: Boolean;
   const APriorState: TPluginState; APersistEnabled: Boolean;
   AHonorDisabledSetting: Boolean; out AErrorMsg: string): Boolean;
 var
-  LCAbi: TCAbiPlugin;
-  LInfo: TPluginInfo;
-  LAdapter: IDeepBasePlugin;
-  LEntry: TLoadedPlugin;
-  LAlreadyActive: Boolean;
-  LErrorID: TGUID;
-  LErrorName: string;
-  LErrorFatal: Boolean;
+  LEnv: TArtifactLoadEnv;
 begin
-  Result := False;
-  AErrorMsg := '';
-  LCAbi := nil;
-  LAdapter := nil;
-  LInfo := Default(TPluginInfo);
-  LErrorID := AExpectedID;
-  LErrorName := ExtractFileName(ADllPath);
-  LErrorFatal := False;
-
-  if not ProbePinnedCAbiDll(ADllPath, FPluginsDir, FDllTrustVerifier, True,
-    LCAbi, LInfo, AErrorMsg, LErrorFatal) then
-  begin
-    FirePluginError(LErrorID, LErrorName, AErrorMsg, LErrorFatal);
-    Exit;
-  end;
-
-  try
-    LErrorID := LInfo.ID;
-    LErrorName := LInfo.Name;
-
-    if AHasExpectedID and (LInfo.ID <> AExpectedID) then
-    begin
-      AErrorMsg := Format('DLL plugin ID mismatch: expected %s, got %s',
-        [GUIDToString(AExpectedID), GUIDToString(LInfo.ID)]);
-      Exit;
-    end;
-
-    if AHonorDisabledSetting and (not GetPluginEnabledSetting(LInfo.ID)) then
-    begin
-      // Disabled: record inventory without FirePluginError and unload DLL cleanly.
-      TMonitor.Enter(FLock);
-      try
-        if not FPlugins.ContainsKey(LInfo.ID) then
-        begin
-          LEntry := Default(TLoadedPlugin);
-          LEntry.Info := LInfo;
-          LEntry.BPLPath := ADllPath;
-          LEntry.LoadKind := plkExternalDll;
-          LEntry.State := psUnloaded;
-          LEntry.Enabled := False;
-          LEntry.DefaultEnabled := True;
-          LEntry.LoadOrder := -1;
-          FPlugins.Add(LInfo.ID, LEntry);
-        end;
-      finally
-        TMonitor.Exit(FLock);
-      end;
-      FreeAndNil(LCAbi);
-      Exit(False);
-    end;
-
-    if not AHasExpectedID then
-    begin
-      LAlreadyActive := False;
-      TMonitor.Enter(FLock);
-      try
-        if FPlugins.TryGetValue(LInfo.ID, LEntry) and
-          (((LEntry.Plugin <> nil) and (LEntry.State = psActive)) or
-           (LEntry.State in [psLoading, psUnloading])) then
-          LAlreadyActive := True;
-      finally
-        TMonitor.Exit(FLock);
-      end;
-      if LAlreadyActive then
-      begin
-        AErrorMsg := 'Plugin already loaded: ' + LInfo.Name;
-        Exit;
-      end;
-    end;
-
-    if not CheckVersionCompatibility(LInfo.MinDeepBaseVersion) then
-    begin
-      AErrorMsg := Format('Plugin requires DeepBase %s, but current version is %s',
-        [LInfo.MinDeepBaseVersion, DeepBase_VERSION]);
-      Exit;
-    end;
-
-    if not CheckDependencies(LInfo) then
-    begin
-      AErrorMsg := 'Required dependencies not loaded';
-      Exit;
-    end;
-
-    // Transfer LCAbi ownership to TCAbiPluginAdapter.
-    LAdapter := TCAbiPluginAdapter.Create(LCAbi, LInfo);
-    LCAbi := nil;
-
-    if not ActivatePluginInstance(LAdapter, LInfo, plkExternalDll, ADllPath, 0,
-      APriorState, APersistEnabled, AErrorMsg) then
-      Exit;
-
-    LAdapter := nil;
-    Result := True;
-  finally
-    LAdapter := nil;
-    FreeAndNil(LCAbi);
-    if (not Result) and (AErrorMsg <> '') then
-      FirePluginError(LErrorID, LErrorName, AErrorMsg, LErrorFatal);
-  end;
+  PopulateArtifactLoadEnv(@LEnv);
+  Result := LoadExternalDllArtifact(LEnv, ADllPath, AExpectedID, AHasExpectedID,
+    APriorState, APersistEnabled, AHonorDisabledSetting, AErrorMsg);
 end;
 
 function TDeepBasePluginManager.LoadDllPlugin(const ADllPath: string): Boolean;
@@ -1122,45 +1002,12 @@ var
   LErrorMsg: string;
 begin
   EnsureOwnerThread;
-  Result := LoadDllPluginInternal(ADllPath, TGUID.Empty, False, psUnloaded,
-    False, True, LErrorMsg);
+  Result := LoadDllPluginInternal(ADllPath, TGUID.Empty, False, psUnloaded, False, True, LErrorMsg);
 end;
 
 function TDeepBasePluginManager.ReloadDllPlugin(const PluginID: TGUID): Boolean;
-var
-  LEntry: TLoadedPlugin;
-  LIsDll: Boolean;
-  LIsActive: Boolean;
-  LBusy: Boolean;
 begin
-  EnsureOwnerThread;
-  LIsDll := False;
-  LIsActive := False;
-  LBusy := False;
-
-  TMonitor.Enter(FLock);
-  try
-    if FPlugins.TryGetValue(PluginID, LEntry) then
-    begin
-      LIsDll := (LEntry.LoadKind = plkExternalDll) and (LEntry.BPLPath <> '');
-      LBusy := LEntry.State in [psLoading, psUnloading];
-      LIsActive := (LEntry.Plugin <> nil) and (LEntry.State = psActive);
-    end;
-  finally
-    TMonitor.Exit(FLock);
-  end;
-
-  if (not LIsDll) or LBusy then
-    Exit(False);
-
-  if LIsActive then
-  begin
-    if not DeactivatePlugin(PluginID, False, False) then
-      Exit(False);
-  end;
-
-  FSafeGuard.ReEnablePlugin(GUIDToString(PluginID));
-  Result := EnablePlugin(PluginID);
+  Result := ReloadExternalByKind(PluginID, plkExternalDll);
 end;
 
 procedure TDeepBasePluginManager.DiscoverAndLoadExternalDlls;
@@ -1169,14 +1016,79 @@ var
   LDllPath: string;
 begin
   DiscoverAndSortCAbiDlls(FPluginsDir, FDllTrustVerifier,
-    procedure(const APluginID: TGUID; const APluginName, AErrorMsg: string; AIsFatal: Boolean)
-    begin
-      FirePluginError(APluginID, APluginName, AErrorMsg, AIsFatal);
-    end,
-    LOrderedPaths);
+    procedure(const AID: TGUID; const AName, AMsg: string; AFatal: Boolean)
+    begin FirePluginError(AID, AName, AMsg, AFatal); end, LOrderedPaths);
+  for LDllPath in LOrderedPaths do LoadDllPlugin(LDllPath);
+end;
 
-  for LDllPath in LOrderedPaths do
-    LoadDllPlugin(LDllPath);
+function TDeepBasePluginManager.LoadDataJsonPluginInternal(const AJsonPath: string;
+  const AExpectedID: TGUID; AHasExpectedID: Boolean;
+  const APriorState: TPluginState; APersistEnabled: Boolean;
+  AHonorDisabledSetting: Boolean; out AErrorMsg: string): Boolean;
+var
+  LEnv: TArtifactLoadEnv;
+begin
+  PopulateArtifactLoadEnv(@LEnv);
+  Result := LoadDataJsonArtifact(LEnv, AJsonPath, AExpectedID, AHasExpectedID,
+    APriorState, APersistEnabled, AHonorDisabledSetting, AErrorMsg);
+end;
+
+function TDeepBasePluginManager.LoadDataJsonPlugin(const AJsonPath: string): Boolean;
+var
+  LErrorMsg: string;
+begin
+  EnsureOwnerThread;
+  Result := LoadDataJsonPluginInternal(AJsonPath, TGUID.Empty, False, psUnloaded, False, True, LErrorMsg);
+end;
+
+function TDeepBasePluginManager.ReloadDataJsonPlugin(const PluginID: TGUID): Boolean;
+begin
+  Result := ReloadExternalByKind(PluginID, plkDataJson);
+end;
+
+procedure TDeepBasePluginManager.DiscoverAndLoadDataJsonPlugins;
+var
+  LOrderedPaths: TArray<string>;
+  LPath: string;
+begin
+  DiscoverAndSortDataJsonPlugins(FPluginsDir, FDllTrustVerifier,
+    procedure(const AID: TGUID; const AName, AMsg: string; AFatal: Boolean)
+    begin FirePluginError(AID, AName, AMsg, AFatal); end, LOrderedPaths);
+  for LPath in LOrderedPaths do LoadDataJsonPlugin(LPath);
+end;
+
+function TDeepBasePluginManager.InvokeHostService(const AServiceId: string;
+  const ARequest: TBytes; out AResponse: TBytes; out AErrorMsg: string): Boolean;
+var
+  LIntf: IInterface;
+  LCallSvc: IDeepBaseHostCallService;
+begin
+  Result := False;
+  AResponse := nil;
+  AErrorMsg := '';
+  if AServiceId = '' then
+  begin
+    AErrorMsg := 'Empty host service ID';
+    Exit;
+  end;
+  TMonitor.Enter(FLock);
+  try
+    if not TryGetHostServiceLocked(AServiceId, LIntf) then
+    begin
+      AErrorMsg := 'Host service not registered: ' + AServiceId;
+      Exit;
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+  if not Supports(LIntf, IDeepBaseHostCallService, LCallSvc) then
+  begin
+    AErrorMsg := 'Host service does not implement IDeepBaseHostCallService: ' + AServiceId;
+    Exit;
+  end;
+  Result := LCallSvc.HandleHostCall(ARequest, AResponse);
+  if (not Result) and (AErrorMsg = '') then
+    AErrorMsg := 'Host service returned failure: ' + AServiceId;
 end;
 
 function TDeepBasePluginManager.InvokePlugin(const PluginID: TGUID;
@@ -1184,9 +1096,7 @@ function TDeepBasePluginManager.InvokePlugin(const PluginID: TGUID;
 var
   LKey, LName: string;
   LPlugin: IDeepBasePlugin;
-  LInvokable: IDeepBaseInvokablePlugin;
   LEntry: TLoadedPlugin;
-  LErrCode: Integer;
 begin
   Result := False;
   AResponse := nil;
@@ -1217,55 +1127,18 @@ begin
     finally
       TMonitor.Exit(FLock);
     end;
-
     if LPlugin = nil then
     begin
       AErrorMsg := 'Plugin is no longer active: ' + LName;
       Exit;
     end;
-
-    if not Supports(LPlugin, IDeepBaseInvokablePlugin, LInvokable) then
-    begin
-      AErrorMsg := 'Plugin does not support IDeepBaseInvokablePlugin: ' + LName;
-      Exit;
-    end;
-
-    try
-      if LPlugin is TCAbiPluginAdapter then
+    Result := ExecutePluginInvocation(PluginID, LName, LPlugin, FSafeGuard,
+      ARequest, AResponse, AErrorMsg,
+      procedure(const AID: TGUID; const AErrName, AMsg: string; AFatal: Boolean)
       begin
-        LErrCode := DBP_OK;
-        Result := TCAbiPluginAdapter(LPlugin).InvokeEx(ARequest, AResponse, LErrCode, AErrorMsg);
-        if Result then
-          FSafeGuard.ResetCrashCount(LKey)
-        else if LErrCode = DBP_ERR_INTERNAL then
-        begin
-          FSafeGuard.RecordCrash(LKey);
-          if Assigned(FSafeGuard.OnCrash) then
-            FSafeGuard.OnCrash(LKey, 'DBP_ERR_INTERNAL', AErrorMsg);
-          FirePluginError(PluginID, LName, 'Plugin internal error: ' + AErrorMsg, False);
-        end;
-      end
-      else
-      begin
-        Result := LInvokable.Invoke(ARequest, AResponse);
-        if Result then
-          FSafeGuard.ResetCrashCount(LKey)
-        else
-          AErrorMsg := LInvokable.GetLastInvokeError;
-      end;
-    except
-      on E: Exception do
-      begin
-        FSafeGuard.RecordCrash(LKey);
-        if Assigned(FSafeGuard.OnCrash) then
-          FSafeGuard.OnCrash(LKey, E.ClassName, E.Message);
-        AErrorMsg := 'Plugin invocation exception: ' + E.Message;
-        FirePluginError(PluginID, LName, AErrorMsg, False);
-        Result := False;
-      end;
-    end;
+        FirePluginError(AID, AErrName, AMsg, AFatal);
+      end);
   finally
-    LInvokable := nil;
     LPlugin := nil;
     ReleasePluginCall(PluginID);
   end;
@@ -1298,6 +1171,230 @@ var
   LErr: string;
 begin
   Result := InvokePluginJson(PluginID, ARequestJson, AResponseJson, LErr);
+end;
+
+function TDeepBasePluginManager.InvokePluginJsonForEpoch(const PluginID: TGUID;
+  AExpectedEpoch: UInt64; const ARequestJson: string; out AResponseJson: string;
+  out AErrorMsg: string): Boolean;
+var
+  LKey, LName: string;
+  LReqBytes, LRespBytes: TBytes;
+  LPlugin: IDeepBasePlugin;
+  LEntry: TLoadedPlugin;
+begin
+  Result := False;
+  AResponseJson := '';
+  AErrorMsg := '';
+  LKey := GUIDToString(PluginID);
+
+  if FSafeGuard.IsPluginDisabled(LKey) then
+  begin
+    AErrorMsg := 'Plugin circuit breaker is open (disabled after repeated failures): ' + LKey;
+    Exit;
+  end;
+
+  if not AcquirePluginCall(PluginID, AExpectedEpoch) then
+  begin
+    AErrorMsg := 'Plugin is not active, unloading, or LoadEpoch mismatch: ' + LKey;
+    Exit;
+  end;
+  try
+    LPlugin := nil;
+    LName := LKey;
+    TMonitor.Enter(FLock);
+    try
+      if FPlugins.TryGetValue(PluginID, LEntry) and (LEntry.State = psActive) and
+         (LEntry.LoadEpoch = AExpectedEpoch) then
+      begin
+        LPlugin := LEntry.Plugin;
+        LName := LEntry.Info.Name;
+      end;
+    finally
+      TMonitor.Exit(FLock);
+    end;
+    if LPlugin = nil then
+    begin
+      AErrorMsg := 'Plugin is no longer active at expected epoch: ' + LName;
+      Exit;
+    end;
+    LReqBytes := TEncoding.UTF8.GetBytes(ARequestJson);
+    Result := ExecutePluginInvocation(PluginID, LName, LPlugin, FSafeGuard,
+      LReqBytes, LRespBytes, AErrorMsg,
+      procedure(const AID: TGUID; const AErrName, AMsg: string; AFatal: Boolean)
+      begin
+        FirePluginError(AID, AErrName, AMsg, AFatal);
+      end);
+    if Result and (Length(LRespBytes) > 0) then
+      AResponseJson := TEncoding.UTF8.GetString(LRespBytes);
+  finally
+    LPlugin := nil;
+    ReleasePluginCall(PluginID);
+  end;
+end;
+
+function TDeepBasePluginManager.GetPluginLoadEpoch(const PluginID: TGUID): UInt64;
+var
+  LEntry: TLoadedPlugin;
+begin
+  Result := 0;
+  TMonitor.Enter(FLock);
+  try
+    if FPlugins.TryGetValue(PluginID, LEntry) and (LEntry.State = psActive) then
+      Result := LEntry.LoadEpoch;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
+function TDeepBasePluginManager.GetPluginUiMeta(const PluginID: TGUID;
+  out AMeta: TPluginUiMetaSnapshot): Boolean;
+var
+  LEntry: TLoadedPlugin;
+  LPlugin: IDeepBasePlugin;
+  LKind: TPluginLoadKind;
+  LInfo: TPluginInfo;
+begin
+  AMeta := Default(TPluginUiMetaSnapshot);
+  LPlugin := nil;
+  TMonitor.Enter(FLock);
+  try
+    if not FPlugins.TryGetValue(PluginID, LEntry) then
+      Exit(False);
+    LPlugin := LEntry.Plugin;
+    LKind := LEntry.LoadKind;
+    LInfo := LEntry.Info;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+  Result := BuildPluginUiMetaSnapshot(LPlugin, LInfo, LKind, AMeta);
+  LPlugin := nil;
+end;
+
+procedure TDeepBasePluginManager.SetPluginsDirectory(const ANewDir: string);
+begin
+  EnsureOwnerThread;
+  FPluginsDir := ANewDir;
+end;
+
+function TDeepBasePluginManager.HotSwapDataPluginsFromDirectory(
+  const ANewDir: string; const AOnPluginRemoved: TProc<TGUID>): Boolean;
+var
+  LDeferred: Boolean;
+begin
+  Result := HotSwapDataPluginsTransactional(ANewDir, nil, AOnPluginRemoved, LDeferred);
+  if (not Result) and LDeferred then
+    FirePluginError(TGUID.Empty, 'HotSwapDataPlugins',
+      'Deferred hot-swap: active plkDataJson in-flight call(s)', False);
+end;
+
+function TDeepBasePluginManager.HotSwapDataPluginsTransactional(
+  const ANewDir: string; const ADurableCommit: TFunc<Boolean>;
+  const AOnPluginRemoved: TProc<TGUID>; out ADeferredBusy: Boolean): Boolean;
+var
+  LOldDir: string;
+  LOldEntries, LNewEntries: TArray<TLoadedPlugin>;
+  LOldExtPaths: TArray<TPair<TGUID, string>>;
+  LOldOrder, LRemovedIds: TArray<TGUID>;
+  LPair: TPair<TGUID, TLoadedPlugin>;
+  LEntry: TLoadedPlugin;
+  LBusyCnt, I: Integer;
+  LCommitted: Boolean;
+begin
+  EnsureOwnerThread;
+  Result := False;
+  ADeferredBusy := False;
+  if not TDirectory.Exists(ANewDir) then Exit;
+
+  SetLength(LOldEntries, 0); SetLength(LNewEntries, 0);
+  SetLength(LOldExtPaths, 0); SetLength(LRemovedIds, 0);
+  TMonitor.Enter(FLock);
+  try
+    for LPair in FPlugins do
+      if (LPair.Value.LoadKind = plkDataJson) and FInFlight.TryGetValue(LPair.Key, LBusyCnt) and (LBusyCnt > 0) then
+      begin ADeferredBusy := True; Exit(False); end;
+    LOldDir := FPluginsDir;
+    LOldOrder := FLoadOrder.ToArray;
+    for LPair in FPlugins do
+      if LPair.Value.LoadKind = plkDataJson then
+        LOldEntries := LOldEntries + [LPair.Value]
+      else if (LPair.Value.LoadKind in [plkExternalDll, plkExternalBpl]) and (LPair.Value.BPLPath <> '') then
+        LOldExtPaths := LOldExtPaths + [TPair<TGUID, string>.Create(LPair.Key, LPair.Value.BPLPath)];
+    for I := 0 to High(LOldEntries) do
+    begin
+      FPlugins.Remove(LOldEntries[I].Info.ID);
+      FLoadOrder.Remove(LOldEntries[I].Info.ID);
+    end;
+    FPluginsDir := ANewDir;
+    for I := 0 to High(LOldExtPaths) do
+      if FPlugins.TryGetValue(LOldExtPaths[I].Key, LEntry) then
+      begin
+        LEntry.BPLPath := TPath.Combine(ANewDir, ExtractFileName(LOldExtPaths[I].Value));
+        FPlugins.AddOrSetValue(LOldExtPaths[I].Key, LEntry);
+      end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+
+  DiscoverAndLoadDataJsonPlugins;
+  LCommitted := (not Assigned(ADurableCommit)) or ADurableCommit();
+  TMonitor.Enter(FLock);
+  try
+    if LCommitted then
+    begin
+      for I := 0 to High(LOldEntries) do
+        if not FPlugins.ContainsKey(LOldEntries[I].Info.ID) then
+        begin
+          FInFlight.Remove(LOldEntries[I].Info.ID);
+          LRemovedIds := LRemovedIds + [LOldEntries[I].Info.ID];
+        end;
+    end
+    else
+    begin
+      for LPair in FPlugins.ToArray do
+        if LPair.Value.LoadKind = plkDataJson then
+        begin
+          LNewEntries := LNewEntries + [LPair.Value];
+          FPlugins.Remove(LPair.Key);
+          FInFlight.Remove(LPair.Key);
+        end;
+      FLoadOrder.Clear;
+      for I := 0 to High(LOldOrder) do FLoadOrder.Add(LOldOrder[I]);
+      for I := 0 to High(LOldEntries) do FPlugins.AddOrSetValue(LOldEntries[I].Info.ID, LOldEntries[I]);
+      FPluginsDir := LOldDir;
+      for I := 0 to High(LOldExtPaths) do
+        if FPlugins.TryGetValue(LOldExtPaths[I].Key, LEntry) then
+        begin
+          LEntry.BPLPath := LOldExtPaths[I].Value;
+          FPlugins.AddOrSetValue(LOldExtPaths[I].Key, LEntry);
+        end;
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+
+  if LCommitted then
+  begin
+    for I := 0 to High(LOldEntries) do
+      if LOldEntries[I].Plugin <> nil then
+      begin
+        try
+          var LEv: IDeepBasePluginEvents;
+          if Supports(LOldEntries[I].Plugin, IDeepBasePluginEvents, LEv) then
+            LEv.OnConfigChanged('plugin.stopping', 'active', 'swapped');
+        except end;
+        try LOldEntries[I].Plugin.Finalize; except end;
+      end;
+    for I := 0 to High(LRemovedIds) do
+    begin
+      FSafeGuard.ReEnablePlugin(GUIDToString(LRemovedIds[I]));
+      FirePluginUnloaded(LRemovedIds[I]);
+      if Assigned(AOnPluginRemoved) then AOnPluginRemoved(LRemovedIds[I]);
+    end;
+    Result := True;
+  end
+  else
+    for I := 0 to High(LNewEntries) do
+      if LNewEntries[I].Plugin <> nil then try LNewEntries[I].Plugin.Finalize; except end;
 end;
 
 procedure TDeepBasePluginManager.LoadAllPlugins;
@@ -1346,6 +1443,7 @@ begin
     LoadPlugin(BPLPath);
 
   DiscoverAndLoadExternalDlls;
+  DiscoverAndLoadDataJsonPlugins;
 end;
 
 procedure TDeepBasePluginManager.UnloadAllPlugins;
@@ -1429,6 +1527,7 @@ begin
       Desc.DefaultEnabled := LoadedRec.DefaultEnabled;
       Desc.SourcePath := LoadedRec.BPLPath;
       Desc.LastError := LoadedRec.LastError;
+      Desc.LoadEpoch := LoadedRec.LoadEpoch;
       Result[I] := Desc;
       Inc(I);
     end;
@@ -1508,19 +1607,12 @@ function TDeepBasePluginManager.RegisterBuiltinPluginFactory(const APluginID: TG
   const AFactory: TFunc<IDeepBasePlugin>; ADefaultEnabled: Boolean): Boolean;
 var
   Entry: TLoadedPlugin;
-  Probe: IDeepBasePlugin;
   Info: TPluginInfo;
+  ErrMsg: string;
   Dup: Boolean;
 begin
   EnsureOwnerThread;
   Result := False;
-  if (APluginID = TGUID.Empty) or not Assigned(AFactory) then
-  begin
-    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
-      'PluginID empty or factory nil', False);
-    Exit;
-  end;
-
   TMonitor.Enter(FLock);
   try
     Dup := FPlugins.ContainsKey(APluginID);
@@ -1529,39 +1621,14 @@ begin
   end;
   if Dup then
   begin
-    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
-      'Duplicate plugin ID', False);
+    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory', 'Duplicate plugin ID', False);
     Exit;
   end;
-
-  // Probe for metadata only; discard — constructors must be side-effect free.
-  try
-    Probe := AFactory();
-  except
-    on E: Exception do
-    begin
-      FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
-        'Factory probe failed: ' + E.Message, False);
-      Exit;
-    end;
-  end;
-  if Probe = nil then
+  if not ProbeBuiltinFactoryInfo(APluginID, AFactory, Info, ErrMsg) then
   begin
-    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
-      'Factory returned nil', False);
+    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory', ErrMsg, False);
     Exit;
   end;
-  Info := Probe.GetPluginInfo;
-  if Info.ID <> APluginID then
-  begin
-    Probe := nil;
-    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
-      'Factory plugin ID mismatch', False);
-    Exit;
-  end;
-  Probe := nil;
-
-  // R2-1: never force-write Enabled; honor stored config or DefaultEnabled.
   Entry := Default(TLoadedPlugin);
   Entry.Info := Info;
   Entry.LoadKind := plkBuiltin;
@@ -1570,196 +1637,68 @@ begin
   Entry.Enabled := GetPluginEnabledSetting(APluginID, ADefaultEnabled);
   Entry.Factory := AFactory;
   Entry.LoadOrder := -1;
-
   Dup := False;
   TMonitor.Enter(FLock);
   try
-    if FPlugins.ContainsKey(APluginID) then
-      Dup := True
-    else
-    begin
-      FPlugins.Add(APluginID, Entry);
-      FBuiltinOrder.Add(APluginID);
-      Result := True;
-    end;
+    if FPlugins.ContainsKey(APluginID) then Dup := True
+    else begin FPlugins.Add(APluginID, Entry); FBuiltinOrder.Add(APluginID); Result := True; end;
   finally
     TMonitor.Exit(FLock);
   end;
   if Dup then
-    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory',
-      'Duplicate plugin ID', False);
+    FirePluginError(APluginID, 'RegisterBuiltinPluginFactory', 'Duplicate plugin ID', False);
 end;
 
 function TDeepBasePluginManager.EnablePlugin(const PluginID: TGUID): Boolean;
 var
   Entry: TLoadedPlugin;
-  Plugin: IDeepBasePlugin;
   Factory: TFunc<IDeepBasePlugin>;
-  ErrorMsg: string;
+  ErrorMsg, Name, DllPath: string;
   Info: TPluginInfo;
-  Name: string;
-  DllPath: string;
   LoadKind: TPluginLoadKind;
-  Unknown: Boolean;
-  AlreadyActive: Boolean;
-  Busy: Boolean;
-  UnsupportedKind: Boolean;
+  Unknown, AlreadyActive, Busy, UnsupportedKind: Boolean;
   PriorState: TPluginState;
+  LEnv: TArtifactLoadEnv;
 begin
   EnsureOwnerThread;
-  Plugin := nil;
-  Factory := nil;
-  Name := '';
-  DllPath := '';
-  LoadKind := plkBuiltin;
-  Unknown := False;
-  AlreadyActive := False;
-  Busy := False;
-  UnsupportedKind := False;
+  Factory := nil; Name := ''; DllPath := ''; LoadKind := plkBuiltin;
+  Unknown := False; AlreadyActive := False; Busy := False; UnsupportedKind := False;
   PriorState := psUnloaded;
-
   TMonitor.Enter(FLock);
   try
-    if not FPlugins.TryGetValue(PluginID, Entry) then
-      Unknown := True
-    else if (Entry.Plugin <> nil) and (Entry.State = psActive) then
-      AlreadyActive := True
-    else if (Entry.State = psLoading) or (Entry.State = psUnloading) then
-      Busy := True
-    else if (Entry.LoadKind = plkBuiltin) and Assigned(Entry.Factory) then
+    if not FPlugins.TryGetValue(PluginID, Entry) then Unknown := True
+    else if (Entry.Plugin <> nil) and (Entry.State = psActive) then AlreadyActive := True
+    else if Entry.State in [psLoading, psUnloading] then Busy := True
+    else if ((Entry.LoadKind = plkBuiltin) and Assigned(Entry.Factory)) or
+            ((Entry.LoadKind in [plkExternalDll, plkDataJson]) and (Entry.BPLPath <> '')) then
     begin
       PriorState := Entry.State;
       Entry.State := psLoading;
       FPlugins.AddOrSetValue(PluginID, Entry);
       Factory := Entry.Factory;
-      Info := Entry.Info;
-      Name := Entry.Info.Name;
-      LoadKind := plkBuiltin;
-    end
-    else if (Entry.LoadKind = plkExternalDll) and (Entry.BPLPath <> '') then
-    begin
-      PriorState := Entry.State;
-      Entry.State := psLoading;
-      FPlugins.AddOrSetValue(PluginID, Entry);
       DllPath := Entry.BPLPath;
       Info := Entry.Info;
       Name := Entry.Info.Name;
-      LoadKind := plkExternalDll;
+      LoadKind := Entry.LoadKind;
     end
-    else
-      UnsupportedKind := True;
+    else UnsupportedKind := True;
   finally
     TMonitor.Exit(FLock);
   end;
-
-  if Unknown then
+  if Unknown then begin SetPluginEnabledSetting(PluginID, True); Exit(True); end;
+  if AlreadyActive then Exit(True);
+  if Busy or UnsupportedKind then Exit(False);
+  if LoadKind in [plkExternalDll, plkDataJson] then
   begin
-    SetPluginEnabledSetting(PluginID, True);
-    Exit(True);
-  end;
-  if AlreadyActive then
-    Exit(True);
-  if Busy or UnsupportedKind then
-    Exit(False);
-
-  if LoadKind = plkExternalDll then
-  begin
-    Result := LoadDllPluginInternal(DllPath, PluginID, True, PriorState, True,
-      False, ErrorMsg);
-    if not Result then
-    begin
-      TMonitor.Enter(FLock);
-      try
-        if FPlugins.TryGetValue(PluginID, Entry) then
-        begin
-          Entry.State := psError;
-          Entry.LastError := ErrorMsg;
-          FPlugins.AddOrSetValue(PluginID, Entry);
-        end;
-      finally
-        TMonitor.Exit(FLock);
-      end;
-    end;
+    if LoadKind = plkExternalDll then
+      Result := LoadDllPluginInternal(DllPath, PluginID, True, PriorState, True, False, ErrorMsg)
+    else
+      Result := LoadDataJsonPluginInternal(DllPath, PluginID, True, PriorState, True, False, ErrorMsg);
+    if not Result then SetEntryErrorState(PluginID, ErrorMsg);
     Exit;
   end;
-
-  if not Assigned(Factory) then
-    Exit(False);
-
-  if not CheckDependencies(Info) then
-  begin
-    TMonitor.Enter(FLock);
-    try
-      if FPlugins.TryGetValue(PluginID, Entry) then
-      begin
-        Entry.State := psError;
-        Entry.LastError := 'Required dependencies not loaded';
-        FPlugins.AddOrSetValue(PluginID, Entry);
-      end;
-    finally
-      TMonitor.Exit(FLock);
-    end;
-    FirePluginError(PluginID, Name, 'Required dependencies not loaded', False);
-    Exit(False);
-  end;
-
-  try
-    Plugin := Factory();
-  except
-    on E: Exception do
-    begin
-      TMonitor.Enter(FLock);
-      try
-        if FPlugins.TryGetValue(PluginID, Entry) then
-        begin
-          Entry.State := psError;
-          Entry.LastError := 'Factory failed: ' + E.Message;
-          FPlugins.AddOrSetValue(PluginID, Entry);
-        end;
-      finally
-        TMonitor.Exit(FLock);
-      end;
-      FirePluginError(PluginID, Name, 'Factory failed: ' + E.Message, False);
-      Exit(False);
-    end;
-  end;
-  if Plugin = nil then
-  begin
-    TMonitor.Enter(FLock);
-    try
-      if FPlugins.TryGetValue(PluginID, Entry) then
-      begin
-        Entry.State := psError;
-        Entry.LastError := 'Factory returned nil';
-        FPlugins.AddOrSetValue(PluginID, Entry);
-      end;
-    finally
-      TMonitor.Exit(FLock);
-    end;
-    FirePluginError(PluginID, Name, 'Factory returned nil', False);
-    Exit(False);
-  end;
-
-  Info := Plugin.GetPluginInfo;
-  if not ActivatePluginInstance(Plugin, Info, plkBuiltin, '', 0, PriorState, True, ErrorMsg) then
-  begin
-    Plugin := nil;
-    TMonitor.Enter(FLock);
-    try
-      if FPlugins.TryGetValue(PluginID, Entry) then
-      begin
-        Entry.State := psError;
-        Entry.LastError := ErrorMsg;
-        FPlugins.AddOrSetValue(PluginID, Entry);
-      end;
-    finally
-      TMonitor.Exit(FLock);
-    end;
-    FirePluginError(PluginID, Name, ErrorMsg, False);
-    Exit(False);
-  end;
-  Plugin := nil;
-  Result := True;
+  PopulateArtifactLoadEnv(@LEnv);
+  Result := ActivateBuiltinFactoryArtifact(LEnv, PluginID, Name, Info, Factory, PriorState, ErrorMsg);
 end;
 
 function TDeepBasePluginManager.DisablePlugin(const PluginID: TGUID): Boolean;

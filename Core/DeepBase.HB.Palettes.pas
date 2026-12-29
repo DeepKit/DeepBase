@@ -535,9 +535,43 @@ const
     '  }' +
     '}';
 
+  JSON_WARM_GOLD =
+    '{' +
+    '  "id": "warm-gold",' +
+    '  "name": "暖金·雅",' +
+    '  "nameEn": "Warm Gold Studio",' +
+    '  "description": "深工坊默认暖金 · 高可读苹果质感",' +
+    '  "inherits": "huanjin-gold",' +
+    '  "isDark": false,' +
+    '  "surface": {' +
+    '    "surface": "#FFFCF5",' +
+    '    "surfaceAlt": "#FAF3E4",' +
+    '    "border": "#E5D5B8",' +
+    '    "soft": "#F6EBDA",' +
+    '    "sunken": "#EFE4CE",' +
+    '    "elevation1": "#14000000",' +
+    '    "elevation2": "#21000000",' +
+    '    "elevation3": "#2E000000"' +
+    '  },' +
+    '  "ink": {' +
+    '    "ink": "#241E17",' +
+    '    "inkMuted": "#6B5F4E"' +
+    '  },' +
+    '  "brand": {' +
+    '    "primary": "#C96A05",' +
+    '    "primaryHover": "#A85604",' +
+    '    "primaryPressed": "#874302",' +
+    '    "onPrimary": "#FFFFFF",' +
+    '    "heroGradFrom": "#7C350B",' +
+    '    "heroGradTo": "#E88B14",' +
+    '    "focusRing": "#C96A05"' +
+    '  }' +
+    '}';
+
 procedure RegisterBuiltInThemes;
 begin
   THbTheme.RegisterThemeFromJson(JSON_HUANJIN_GOLD);
+  THbTheme.RegisterThemeFromJson(JSON_WARM_GOLD);
   THbTheme.RegisterThemeFromJson(JSON_HUANJIN_NIGHT);
   THbTheme.RegisterThemeFromJson(JSON_DEEPARW_INDIGO);
   THbTheme.RegisterThemeFromJson(JSON_ADMIN_GRAPHITE);

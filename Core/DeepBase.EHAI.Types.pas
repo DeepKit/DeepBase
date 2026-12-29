@@ -413,10 +413,19 @@ function EhaiAllowsExternalAI(AMode: TUserAssistanceMode): Boolean;
 function EhaiClampPostureForMode(AMode: TUserAssistanceMode;
   ARequested: TEhaiInvolvementPosture; ARequiresMandatoryGate: Boolean = False): TEhaiInvolvementPosture;
 
+type
+  THbUiTranslateFunc = reference to function(const AKey, ADefaultZh: string): string;
+
+procedure SetHbUiLanguageCode(const ALangCode: string);
+function GetHbUiLanguageCode: string;
+procedure SetHbUiTranslator(const ATranslator: THbUiTranslateFunc);
+function HbUiTr(const AKey, ADefaultZh: string): string;
+
 implementation
 
 uses
-  System.DateUtils;
+  System.DateUtils,
+  DeepBase.HB.UiLocale;
 
 function ContainsLineBreak(const S: string): Boolean;
 begin
@@ -1178,6 +1187,68 @@ begin
   if ARequiresMandatoryGate then
     Exit(ipMandatoryGateAsk);
   Result := ARequested;
+end;
+
+var
+  GHbUiLangCode: string = '';
+  GHbUiTranslator: THbUiTranslateFunc = nil;
+
+function NormalizeHbUiLang(const ALangCode: string): string;
+var
+  S: string;
+begin
+  S := Trim(StringReplace(ALangCode, '_', '-', [rfReplaceAll]));
+  if (S = '') or SameText(S, 'auto') or SameText(S, 'zh') or SameText(S, 'zh-CN') or SameText(S, 'zh-Hans') then
+    Exit('zh-CN');
+  if SameText(S, 'zh-TW') or SameText(S, 'zh-HK') or SameText(S, 'zh-MO') or SameText(S, 'zh-Hant') then
+    Exit('zh-TW');
+  if SameText(S, 'en') or SameText(S, 'en-US') or (Pos('en-', LowerCase(S)) = 1) then Exit('en-US');
+  if SameText(S, 'ja') or SameText(S, 'ja-JP') or (Pos('ja-', LowerCase(S)) = 1) then Exit('ja-JP');
+  if SameText(S, 'ko') or SameText(S, 'ko-KR') or (Pos('ko-', LowerCase(S)) = 1) then Exit('ko-KR');
+  if SameText(S, 'de') or SameText(S, 'de-DE') or (Pos('de-', LowerCase(S)) = 1) then Exit('de-DE');
+  if SameText(S, 'fr') or SameText(S, 'fr-FR') or (Pos('fr-', LowerCase(S)) = 1) then Exit('fr-FR');
+  if SameText(S, 'es') or SameText(S, 'es-ES') or (Pos('es-', LowerCase(S)) = 1) then Exit('es-ES');
+  if SameText(S, 'it') or SameText(S, 'it-IT') or (Pos('it-', LowerCase(S)) = 1) then Exit('it-IT');
+  if SameText(S, 'pt') or SameText(S, 'pt-BR') or (Pos('pt-', LowerCase(S)) = 1) then Exit('pt-BR');
+  if SameText(S, 'ru') or SameText(S, 'ru-RU') or (Pos('ru-', LowerCase(S)) = 1) then Exit('ru-RU');
+  if SameText(S, 'nl') or SameText(S, 'nl-NL') or (Pos('nl-', LowerCase(S)) = 1) then Exit('nl-NL');
+  if SameText(S, 'pl') or SameText(S, 'pl-PL') or (Pos('pl-', LowerCase(S)) = 1) then Exit('pl-PL');
+  if SameText(S, 'ar') or SameText(S, 'ar-SA') or (Pos('ar-', LowerCase(S)) = 1) then Exit('ar-SA');
+  if SameText(S, 'th') or SameText(S, 'th-TH') or (Pos('th-', LowerCase(S)) = 1) then Exit('th-TH');
+  if SameText(S, 'vi') or SameText(S, 'vi-VN') or (Pos('vi-', LowerCase(S)) = 1) then Exit('vi-VN');
+  Result := 'en-US';
+end;
+
+procedure SetHbUiLanguageCode(const ALangCode: string);
+begin
+  GHbUiLangCode := Trim(ALangCode);
+end;
+
+function GetHbUiLanguageCode: string;
+begin
+  Result := GHbUiLangCode;
+end;
+
+procedure SetHbUiTranslator(const ATranslator: THbUiTranslateFunc);
+begin
+  GHbUiTranslator := ATranslator;
+end;
+
+function HbUiTr(const AKey, ADefaultZh: string): string;
+var
+  LLang, LCustom: string;
+begin
+  LLang := NormalizeHbUiLang(GHbUiLangCode);
+  if Assigned(GHbUiTranslator) then
+  begin
+    LCustom := GHbUiTranslator(AKey, ADefaultZh);
+    if (LCustom <> '') and (LCustom <> AKey) and
+       ((LLang = 'zh-CN') or (LCustom <> ADefaultZh)) then
+      Exit(LCustom);
+  end;
+  if LLang = 'zh-CN' then
+    Exit(ADefaultZh);
+  Result := LookupHbUiBuiltin(LLang, AKey, ADefaultZh);
 end;
 
 end.

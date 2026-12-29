@@ -25,12 +25,12 @@ uses
   System.Types,
   System.UITypes,
   System.Math,
-  System.RegularExpressions,
   Vcl.Graphics,
   Vcl.Clipbrd,
   Vcl.Imaging.pngimage,
   DeepBase.HB.Core,
   DeepBase.HB.ShareCard.Types,
+  DeepBase.Privacy.Sanitizer,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.Controls;
 
@@ -50,70 +50,6 @@ type
 implementation
 
 {$WARN IMPLICIT_STRING_CAST OFF}
-
-function MaskWinPathMatch(const M: TMatch): string;
-var
-  S: string;
-  P: Integer;
-begin
-  S := M.Value;
-  P := LastDelimiter('\', S);
-  if P > 3 then
-    Result := Copy(S, 1, 3) + '***' + Copy(S, P, MaxInt)
-  else
-    Result := Copy(S, 1, 3) + '***';
-end;
-
-function MaskHomePathMatch(const M: TMatch): string;
-begin
-  Result := '/home/***';
-end;
-
-function MaskTokenMatch(const M: TMatch): string;
-var
-  S: string;
-  N: Integer;
-begin
-  S := M.Value;
-  N := Length(S);
-  if N < 16 then
-    Result := S
-  else
-    Result := Copy(S, 1, 2) + '***' + Copy(S, N - 1, 2);
-end;
-
-function MaskLabeledNameMatch(const M: TMatch): string;
-begin
-  Result := M.Groups[1].Value + '：' + StringOfChar('*', Length(M.Groups[2].Value));
-end;
-
-type
-  THbShareCardMaskEval = class
-    function WinPath(const M: TMatch): string;
-    function HomePath(const M: TMatch): string;
-    function Token(const M: TMatch): string;
-    function LabeledName(const M: TMatch): string;
-  end;
-
-function THbShareCardMaskEval.WinPath(const M: TMatch): string;
-begin
-  Result := MaskWinPathMatch(M);
-end;
-
-function THbShareCardMaskEval.HomePath(const M: TMatch): string;
-begin
-  Result := MaskHomePathMatch(M);
-end;
-
-function THbShareCardMaskEval.Token(const M: TMatch): string;
-begin
-  Result := MaskTokenMatch(M);
-end;
-
-function THbShareCardMaskEval.LabeledName(const M: TMatch): string;
-begin
-  Result := MaskLabeledNameMatch(M);
-end;
 
 { THbShareCardRenderer }
 
@@ -143,41 +79,10 @@ begin
 end;
 
 class function THbShareCardRenderer.MaskSensitiveText(const AText: string): string;
-var
-  I, DigitCount: Integer;
-  Eval: THbShareCardMaskEval;
 begin
-  // Best-effort share-card PII heuristics (digits / email / path / token / labeled
-  // Chinese names). Deterministic and pure, but not a compliance scrubber—callers
-  // must not treat residual plaintext as proven redacted.
-  Result := AText;
-  Eval := THbShareCardMaskEval.Create;
-  try
-    Result := TRegEx.Replace(Result,
-      '([A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]*@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})',
-      '$1***@$2');
-    Result := TRegEx.Replace(Result, '[A-Za-z]:\\[^\s<>"|?*]+', Eval.WinPath);
-    Result := TRegEx.Replace(Result, '/home/[^\s<>"|?*]+', Eval.HomePath);
-    Result := TRegEx.Replace(Result, '[A-Za-z0-9_\-]{16,}', Eval.Token);
-    Result := TRegEx.Replace(Result, '(姓名|名称)\s*[:：]\s*(\S+)', Eval.LabeledName);
-  finally
-    FreeAndNil(Eval);
-  end;
-
-  DigitCount := 0;
-  for I := 1 to Length(Result) do
-  begin
-    if CharInSet(Result[I], ['0'..'9']) then
-    begin
-      Inc(DigitCount);
-      if DigitCount > 3 then
-        Result[I] := '*';
-    end
-    else if not CharInSet(Result[I], [' ', '-']) then
-    begin
-      DigitCount := 0;
-    end;
-  end;
+  // Standard Component 3: Delegate to linear-time NFKC-aware DeepBase.Privacy.Sanitizer
+  // covering +86/fullwidth phones, 18/15-digit IDs, emails, Win/POSIX paths, secrets & high-entropy tokens.
+  Result := RedactAllVisibleText(AText);
 end;
 
 class function THbShareCardRenderer.RenderToBitmap(const AData: THbShareCardData; AFormat: THbShareCardFormat): TBitmap;
@@ -187,7 +92,7 @@ var
   Tokens: THbTokens;
   Graphics: TGPGraphics;
   IsDark: Boolean;
-  TitleText, SubText, FootNote: string;
+  TitleText, SubText, FootNote, CatText, BadgeText, MetricText: string;
 begin
   GetDimensions(AFormat, W, H);
   Tokens := THbTheme.Tokens;
@@ -197,22 +102,29 @@ begin
     Bmp.SetSize(W, H);
     Bmp.PixelFormat := pf32bit;
 
-    // Apply auto-masking if requested
+    // Sanitize ALL visible fields when auto-masking is requested.
     if AData.EnableAutoMasking then
     begin
       TitleText := MaskSensitiveText(AData.Title);
       SubText := MaskSensitiveText(AData.Subtitle);
+      CatText := MaskSensitiveText(AData.HeaderCategory);
+      BadgeText := MaskSensitiveText(AData.BadgeText);
+      if AData.FooterNote <> '' then
+        FootNote := MaskSensitiveText(AData.FooterNote)
+      else
+        FootNote := '通过本地门禁检查 ≠ 事实绝对正确 · 仅供专业审阅参考';
     end
     else
     begin
       TitleText := AData.Title;
       SubText := AData.Subtitle;
+      CatText := AData.HeaderCategory;
+      BadgeText := AData.BadgeText;
+      if AData.FooterNote <> '' then
+        FootNote := AData.FooterNote
+      else
+        FootNote := '通过本地门禁检查 ≠ 事实绝对正确 · 仅供专业审阅参考';
     end;
-
-    if AData.FooterNote <> '' then
-      FootNote := AData.FooterNote
-    else
-      FootNote := '通过本地门禁检查 ≠ 事实绝对正确 · 仅供专业审阅参考';
 
     // Fill Background
     Bmp.Canvas.Brush.Color := AlphaColorToColor(Tokens.Surface);
@@ -252,13 +164,13 @@ begin
     // Inner card container was drawn in the GDI+ pass above.
 
     // Header Category Pill
-    if AData.HeaderCategory <> '' then
+    if CatText <> '' then
     begin
       Bmp.Canvas.Font.Name := Tokens.FontFamily;
       Bmp.Canvas.Font.Size := 16;
       Bmp.Canvas.Font.Style := [fsBold];
       Bmp.Canvas.Font.Color := AlphaColorToColor(Tokens.Primary);
-      Bmp.Canvas.TextOut(80, 80, '❖ ' + AData.HeaderCategory);
+      Bmp.Canvas.TextOut(80, 80, '❖ ' + CatText);
     end;
 
     // Title
@@ -294,21 +206,40 @@ begin
       Bmp.Canvas.MoveTo(80, CurY - 10);
       Bmp.Canvas.LineTo(W - 80, CurY - 10);
 
-      Bmp.Canvas.TextOut(80, CurY, '• ' + AData.MetricRows[I]);
+      if AData.EnableAutoMasking then
+        MetricText := MaskSensitiveText(AData.MetricRows[I])
+      else
+        MetricText := AData.MetricRows[I];
+      Bmp.Canvas.TextOut(80, CurY, '• ' + MetricText);
       Inc(CurY, 50);
     end;
 
     // Watermark / Badge
-    if (AData.BadgeText <> '') or AData.WatermarkLocked then
+    if (BadgeText <> '') or AData.WatermarkLocked then
     begin
       Bmp.Canvas.Font.Name := Tokens.FontFamily;
       Bmp.Canvas.Font.Size := 20;
       Bmp.Canvas.Font.Style := [fsBold];
       Bmp.Canvas.Font.Color := AlphaColorToColor(Tokens.Primary);
-      if AData.BadgeText <> '' then
-        Bmp.Canvas.TextOut(W - 320, 80, '🛡 ' + AData.BadgeText)
+      if BadgeText <> '' then
+        Bmp.Canvas.TextOut(W - 320, 80, '🛡 ' + BadgeText)
       else
         Bmp.Canvas.TextOut(W - 320, 80, '🛡 认知审计合格证');
+    end;
+
+    // Optional deterministic QR placeholder matrix slot
+    if Trim(AData.QRSlot) <> '' then
+    begin
+      Bmp.Canvas.Brush.Style := bsSolid;
+      Bmp.Canvas.Brush.Color := clWhite;
+      Bmp.Canvas.Pen.Color := AlphaColorToColor(Tokens.Border);
+      Bmp.Canvas.Rectangle(W - 220, H - 220, W - 76, H - 76);
+      Bmp.Canvas.Brush.Color := AlphaColorToColor(Tokens.Ink);
+      for I := 0 to 48 do
+        if (Ord(AData.QRSlot[(I mod Length(AData.QRSlot)) + 1]) + I) mod 2 = 0 then
+          Bmp.Canvas.FillRect(Rect(W - 208 + (I mod 7) * 16, H - 208 + (I div 7) * 16,
+            W - 194 + (I mod 7) * 16, H - 194 + (I div 7) * 16));
+      Bmp.Canvas.Brush.Style := bsClear;
     end;
 
     // Footer Disclaimer Note

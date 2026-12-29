@@ -233,6 +233,7 @@ uses
   System.StrUtils,
   System.Generics.Defaults,
   DeepBase.i18n.Plural,
+  DeepBase.EHAI.Types,
   DeepBase.Exceptions
   {$IFDEF MSWINDOWS}
   , Winapi.Windows
@@ -541,7 +542,12 @@ begin
     FLock.Leave;
   end;
   if LChanged then
+  begin
+    SetHbUiLanguageCode(Value);
     NotifyLanguageChanged;
+  end
+  else
+    SetHbUiLanguageCode(Value);
 end;
 
 procedure TDeepBaseI18n.SetPackTranslation(const ALangCode, ASourceText, ATranslatedText: string);
@@ -1150,30 +1156,24 @@ end;
 // BUG-003 FIX: 清理全局回调引用，防止循环引用导致内存泄漏
 procedure TDeepBaseI18n.LRUAdd(const ANode: TCacheNode);
 begin
-  // Insert at head (most-recently-used end)
   ANode.Prev := FLRUHead;
   ANode.Next := FLRUHead.Next;
   FLRUHead.Next.Prev := ANode;
   FLRUHead.Next := ANode;
 end;
-
 procedure TDeepBaseI18n.LRURemove(const ANode: TCacheNode);
 begin
   ANode.Prev.Next := ANode.Next;
   ANode.Next.Prev := ANode.Prev;
 end;
-
 procedure TDeepBaseI18n.LRUAccess(const ANode: TCacheNode);
 begin
-  // Move to head (most-recently-used end)
   LRURemove(ANode);
   LRUAdd(ANode);
 end;
-
 procedure TDeepBaseI18n.ClearLRUList;
 var
-  LNode: TCacheNode;
-  LNext: TCacheNode;
+  LNode, LNext: TCacheNode;
 begin
   LNode := FLRUHead.Next;
   while LNode <> FLRUTail do
@@ -1185,11 +1185,8 @@ begin
   FLRUHead.Next := FLRUTail;
   FLRUTail.Prev := FLRUHead;
 end;
-
 initialization
-
 finalization
   GTranslateCallback := nil;
   GLanguageCallback := nil;
-
 end.

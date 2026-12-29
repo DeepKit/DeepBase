@@ -75,16 +75,41 @@ type
       3. 在已验签清单的 plugins 节点（支持对象映射或数组）中查找目标 DLL；
       4. 比对目标 DLL 磁盘文件的真实 SHA-256，不匹配一律拒载。
     ========================================================================== }
-  TSignedManifestDllTrustVerifier = class(TInterfacedObject, IDeepBaseDllTrustVerifier)
+  TVerifyFailureCategory = (
+    vfcNone,
+    vfcSignatureOrTamper,
+    vfcExpired,
+    vfcClockSkew,
+    vfcUntrustedKey,
+    vfcIncompatibleHost,
+    vfcSchemaOrFileSet
+  );
+
+  TSignedManifestDllTrustVerifier = class(TInterfacedObject,
+    IDeepBaseDllTrustVerifier, IDeepBaseArtifactBytesVerifier)
   private
     FLock: TCriticalSection;
     FManifestVerifier: TManifestVerifier;
     FManifestPath: string;
     FMinGeneration: Int64;
+    FAllowExpired: Boolean;
+    FExpectedKeyUsage: string;
+    FExpectedArtifactType: string;
+    FExpectedAppId: string;
+    FRequireAppIdMatch: Boolean;
+    FExpectedChannel: string;
+    FHostVersion: string;
     FNowProvider: TFunc<TDateTime>;
-    function ResolveManifestPath(const ADllPath: string): string;
-    function FindExpectedSha256(const AManifestJson, ADllFileName: string;
-      out AExpectedSha256: string): Boolean;
+    FLastFailureCategory: TVerifyFailureCategory;
+    function ClassifyManifestError(const AError: string): TVerifyFailureCategory;
+    function ResolveManifestPath(const AArtifactPath: string): string;
+    function CheckManifestClaims(const AMeta: TManifestMetadata; out AReason: string): Boolean;
+    function ParseManifestArtifactMap(const AManifestJson: string;
+      out AArtifacts: TDictionary<string, string>; out AReason: string): Boolean;
+    function VerifyManifestAndFindHash(const AArtifactPath: string;
+      out AExpectedSha256, AReason: string): Boolean;
+    function FindExpectedSha256(const AManifestJson, AArtifactFileName: string;
+      out AExpectedSha256, AReason: string): Boolean;
   public
     constructor Create(const AManifestPath: string = ''; AMinGeneration: Int64 = 0);
     destructor Destroy; override;
@@ -93,10 +118,22 @@ type
     procedure ClearTrustedKeys;
 
     function VerifyDllTrust(const ADllPath: string; out AReason: string): Boolean;
+    function VerifyArtifactBytes(const APath: string; AMaxBytes: Integer;
+      out AVerifiedBytes: TBytes; out AReason: string): Boolean;
+    function VerifyDirectoryExactFileSet(const ADirPath: string;
+      out AManifestMeta: TManifestMetadata; out AReason: string): Boolean;
 
     property ManifestPath: string read FManifestPath write FManifestPath;
     property MinGeneration: Int64 read FMinGeneration write FMinGeneration;
+    property AllowExpired: Boolean read FAllowExpired write FAllowExpired;
+    property ExpectedKeyUsage: string read FExpectedKeyUsage write FExpectedKeyUsage;
+    property ExpectedArtifactType: string read FExpectedArtifactType write FExpectedArtifactType;
+    property ExpectedAppId: string read FExpectedAppId write FExpectedAppId;
+    property RequireAppIdMatch: Boolean read FRequireAppIdMatch write FRequireAppIdMatch;
+    property ExpectedChannel: string read FExpectedChannel write FExpectedChannel;
+    property HostVersion: string read FHostVersion write FHostVersion;
     property NowProvider: TFunc<TDateTime> read FNowProvider write FNowProvider;
+    property LastFailureCategory: TVerifyFailureCategory read FLastFailureCategory;
   end;
 
 { 全局单例访问（宿主启动期初始化白名单，Manager 加载期调用校验） }
@@ -106,7 +143,11 @@ procedure SetPluginVerifier(const AVerifier: IPluginVerifier);
 implementation
 
 uses
-  System.IOUtils, System.JSON, System.Hash;
+  {$IFDEF MSWINDOWS}
+  Winapi.Windows,
+  {$ENDIF}
+  System.Classes, System.IOUtils, System.JSON, System.Hash,
+  DeepBase.Plugin.UI.Types, DeepBase.Plugin.OfficialKeys;
 
 var
   GVerifierLock: TCriticalSection;
@@ -290,7 +331,42 @@ begin
   FManifestVerifier := TManifestVerifier.Create;
   FManifestPath := AManifestPath;
   FMinGeneration := AMinGeneration;
+  FAllowExpired := True;
+  FExpectedKeyUsage := '';
+  FExpectedArtifactType := '';
+  FExpectedAppId := '';
+  FRequireAppIdMatch := False;
+  FExpectedChannel := '';
+  FHostVersion := '';
   FNowProvider := nil;
+  FLastFailureCategory := vfcNone;
+end;
+
+function TSignedManifestDllTrustVerifier.ClassifyManifestError(
+  const AError: string): TVerifyFailureCategory;
+var
+  LLow: string;
+begin
+  LLow := LowerCase(AError);
+  if Pos('expired', LLow) > 0 then
+    Result := vfcExpired
+  else if Pos('not yet valid', LLow) > 0 then
+    Result := vfcClockSkew
+  else if (Pos('not in trusted keyset', LLow) > 0) or
+          (Pos('missing signing_key_id', LLow) > 0) or
+          (Pos('no trusted', LLow) > 0) then
+    Result := vfcUntrustedKey
+  else if (Pos('host version', LLow) > 0) or
+          (Pos('min_host_version', LLow) > 0) or
+          (Pos('max_host_version', LLow) > 0) then
+    Result := vfcIncompatibleHost
+  else if (Pos('signature', LLow) > 0) or
+          (Pos('sha-256', LLow) > 0) or
+          (Pos('algorithm', LLow) > 0) or
+          (Pos('generation', LLow) > 0) then
+    Result := vfcSignatureOrTamper
+  else
+    Result := vfcSchemaOrFileSet;
 end;
 
 destructor TSignedManifestDllTrustVerifier.Destroy;
@@ -320,38 +396,127 @@ begin
   end;
 end;
 
+function IsSafeManifestEntryFileName(const AName: string): Boolean;
+begin
+  Result := False;
+  if (Trim(AName) = '') or (AName <> Trim(AName)) then
+    Exit;
+  if (Pos('..', AName) > 0) or (Pos('/', AName) > 0) or (Pos('\', AName) > 0) or
+     (Pos(':', AName) > 0) then
+    Exit;
+  Result := SameText(ExtractFileName(AName), AName);
+end;
+
 function TSignedManifestDllTrustVerifier.ResolveManifestPath(
-  const ADllPath: string): string;
+  const AArtifactPath: string): string;
 begin
   if FManifestPath <> '' then
     Result := FManifestPath
   else
-    Result := TPath.Combine(ExtractFilePath(ADllPath), 'plugins.manifest.json');
+    Result := TPath.Combine(ExtractFilePath(AArtifactPath), 'plugins.manifest.json');
 end;
 
-function TSignedManifestDllTrustVerifier.FindExpectedSha256(
-  const AManifestJson, ADllFileName: string; out AExpectedSha256: string): Boolean;
+function TSignedManifestDllTrustVerifier.CheckManifestClaims(
+  const AMeta: TManifestMetadata; out AReason: string): Boolean;
+begin
+  Result := False;
+  AReason := '';
+  if (FExpectedArtifactType <> '') and (not SameText(AMeta.ArtifactType, FExpectedArtifactType)) then
+  begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
+    AReason := Format('Unexpected artifact_type "%s" (expected "%s")',
+      [AMeta.ArtifactType, FExpectedArtifactType]);
+    Exit;
+  end;
+  if (FExpectedKeyUsage <> '') and (not SameText(AMeta.KeyUsage, FExpectedKeyUsage)) then
+  begin
+    FLastFailureCategory := vfcUntrustedKey;
+    AReason := Format('Unexpected key_usage "%s" (expected "%s")',
+      [AMeta.KeyUsage, FExpectedKeyUsage]);
+    Exit;
+  end;
+  if FExpectedAppId <> '' then
+  begin
+    if FRequireAppIdMatch then
+    begin
+      if not SameText(AMeta.AppId, FExpectedAppId) then
+      begin
+        FLastFailureCategory := vfcSchemaOrFileSet;
+        AReason := Format('Manifest app_id "%s" does not match host "%s"',
+          [AMeta.AppId, FExpectedAppId]);
+        Exit;
+      end;
+    end
+    else if (AMeta.AppId <> '') and (AMeta.AppId <> '*') and
+            (not SameText(AMeta.AppId, FExpectedAppId)) then
+    begin
+      FLastFailureCategory := vfcSchemaOrFileSet;
+      AReason := Format('Manifest app_id "%s" does not match host "%s"',
+        [AMeta.AppId, FExpectedAppId]);
+      Exit;
+    end;
+  end;
+  if (FExpectedChannel <> '') and (not SameText(AMeta.Channel, FExpectedChannel)) then
+  begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
+    AReason := Format('Manifest channel "%s" does not match expected "%s"',
+      [AMeta.Channel, FExpectedChannel]);
+    Exit;
+  end;
+  if not IsHostVersionRangeValid(AMeta.MinHostVersion, AMeta.MaxHostVersion) then
+  begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
+    AReason := Format('Invalid host version range min_host_version="%s" max_host_version="%s"',
+      [AMeta.MinHostVersion, AMeta.MaxHostVersion]);
+    Exit;
+  end;
+  if (FHostVersion <> '') and
+     (not IsHostVersionCompatible(FHostVersion, AMeta.MinHostVersion, AMeta.MaxHostVersion)) then
+  begin
+    FLastFailureCategory := vfcIncompatibleHost;
+    AReason := Format('Host version %s is incompatible with [%s, %s]',
+      [FHostVersion, AMeta.MinHostVersion, AMeta.MaxHostVersion]);
+    Exit;
+  end;
+  Result := True;
+end;
+
+function TSignedManifestDllTrustVerifier.ParseManifestArtifactMap(
+  const AManifestJson: string; out AArtifacts: TDictionary<string, string>;
+  out AReason: string): Boolean;
 var
   LRoot, LPluginsVal: TJSONValue;
   LObj, LItemObj: TJSONObject;
   LArr: TJSONArray;
   LPair: TJSONPair;
   I: Integer;
-  LDllName, LHash: string;
+  LDllName, LFileName, LEntryName, LNormName, LHash: string;
+  LHasDll, LHasFile: Boolean;
 begin
   Result := False;
-  AExpectedSha256 := '';
+  AReason := '';
+  AArtifacts := TDictionary<string, string>.Create;
   LRoot := TJSONObject.ParseJSONValue(AManifestJson);
   if LRoot = nil then
+  begin
+    AArtifacts.Free;
+    AArtifacts := nil;
+    AReason := 'Failed to parse plugin manifest JSON';
     Exit;
+  end;
   try
     if not (LRoot is TJSONObject) then
+    begin
+      AReason := 'Plugin manifest root must be a JSON object';
       Exit;
+    end;
     LPluginsVal := TJSONObject(LRoot).GetValue('plugins');
     if LPluginsVal = nil then
+    begin
+      AReason := 'Plugin manifest missing plugins node';
       Exit;
+    end;
 
-    // Format 1 (docs/77 §9.3): "plugins": { "sample.dll": { "sha256": "..." } }
     if LPluginsVal is TJSONObject then
     begin
       LObj := TJSONObject(LPluginsVal);
@@ -359,55 +524,403 @@ begin
       begin
         LPair := LObj.Pairs[I];
         if not (LPair.JsonValue is TJSONObject) then
-          Continue;
+        begin
+          AReason := 'Manifest plugin entry must be a JSON object';
+          Exit;
+        end;
         LItemObj := TJSONObject(LPair.JsonValue);
         LDllName := '';
-        if not LItemObj.TryGetValue<string>('dll', LDllName) then
-          LDllName := LPair.JsonString.Value;
-        if SameText(ExtractFileName(LDllName), ADllFileName) and
-           LItemObj.TryGetValue<string>('sha256', LHash) then
+        LFileName := '';
+        LHasDll := LItemObj.TryGetValue<string>('dll', LDllName);
+        LHasFile := LItemObj.TryGetValue<string>('file', LFileName);
+        if LHasDll and LHasFile then
         begin
-          AExpectedSha256 := LowerCase(Trim(LHash));
-          Exit(AExpectedSha256 <> '');
+          AReason := 'Manifest plugin entry must not specify both dll and file';
+          Exit;
         end;
+        if LHasDll then
+          LEntryName := LDllName
+        else if LHasFile then
+          LEntryName := LFileName
+        else
+          LEntryName := LPair.JsonString.Value;
+
+        if not IsSafeManifestEntryFileName(LEntryName) then
+        begin
+          AReason := 'Unsafe plugin filename in signed manifest: ' + LEntryName;
+          Exit;
+        end;
+        LNormName := LowerCase(LEntryName);
+        if AArtifacts.ContainsKey(LNormName) then
+        begin
+          AReason := 'Duplicate normalized plugin filename in manifest: ' + LEntryName;
+          Exit;
+        end;
+        if (not LItemObj.TryGetValue<string>('sha256', LHash)) or
+           (Length(Trim(LHash)) <> 64) then
+        begin
+          AReason := 'Invalid SHA-256 length in signed manifest for: ' + LEntryName;
+          Exit;
+        end;
+        AArtifacts.Add(LNormName, LowerCase(Trim(LHash)));
       end;
+      Result := True;
     end
-    // Format 2: "plugins": [ { "dll": "sample.dll", "sha256": "..." } ]
     else if LPluginsVal is TJSONArray then
     begin
       LArr := TJSONArray(LPluginsVal);
       for I := 0 to LArr.Count - 1 do
       begin
         if not (LArr.Items[I] is TJSONObject) then
-          Continue;
-        LItemObj := TJSONObject(LArr.Items[I]);
-        if LItemObj.TryGetValue<string>('dll', LDllName) and
-           SameText(ExtractFileName(LDllName), ADllFileName) and
-           LItemObj.TryGetValue<string>('sha256', LHash) then
         begin
-          AExpectedSha256 := LowerCase(Trim(LHash));
-          Exit(AExpectedSha256 <> '');
+          AReason := 'Manifest plugin entry must be a JSON object';
+          Exit;
         end;
+        LItemObj := TJSONObject(LArr.Items[I]);
+        LDllName := '';
+        LFileName := '';
+        LHasDll := LItemObj.TryGetValue<string>('dll', LDllName);
+        LHasFile := LItemObj.TryGetValue<string>('file', LFileName);
+        if LHasDll and LHasFile then
+        begin
+          AReason := 'Manifest plugin entry must not specify both dll and file';
+          Exit;
+        end;
+        if LHasDll then
+          LEntryName := LDllName
+        else if LHasFile then
+          LEntryName := LFileName
+        else
+        begin
+          AReason := 'Manifest plugin entry missing dll/file field';
+          Exit;
+        end;
+
+        if not IsSafeManifestEntryFileName(LEntryName) then
+        begin
+          AReason := 'Unsafe plugin filename in signed manifest: ' + LEntryName;
+          Exit;
+        end;
+        LNormName := LowerCase(LEntryName);
+        if AArtifacts.ContainsKey(LNormName) then
+        begin
+          AReason := 'Duplicate normalized plugin filename in manifest: ' + LEntryName;
+          Exit;
+        end;
+        if (not LItemObj.TryGetValue<string>('sha256', LHash)) or
+           (Length(Trim(LHash)) <> 64) then
+        begin
+          AReason := 'Invalid SHA-256 length in signed manifest for: ' + LEntryName;
+          Exit;
+        end;
+        AArtifacts.Add(LNormName, LowerCase(Trim(LHash)));
       end;
-    end;
+      Result := True;
+    end
+    else
+      AReason := 'Plugin manifest plugins node must be an object or array';
   finally
     LRoot.Free;
+    if not Result then
+    begin
+      AArtifacts.Free;
+      AArtifacts := nil;
+    end;
   end;
+end;
+
+function TSignedManifestDllTrustVerifier.FindExpectedSha256(
+  const AManifestJson, AArtifactFileName: string;
+  out AExpectedSha256, AReason: string): Boolean;
+var
+  LMap: TDictionary<string, string>;
+begin
+  Result := False;
+  AExpectedSha256 := '';
+  AReason := '';
+  if not ParseManifestArtifactMap(AManifestJson, LMap, AReason) then
+    Exit;
+  try
+    if LMap.TryGetValue(LowerCase(AArtifactFileName), AExpectedSha256) then
+      Result := AExpectedSha256 <> '';
+  finally
+    LMap.Free;
+  end;
+end;
+
+function TSignedManifestDllTrustVerifier.VerifyManifestAndFindHash(
+  const AArtifactPath: string; out AExpectedSha256, AReason: string): Boolean;
+var
+  LManifestFile, LManifestJson, LFileName, LStrictErr: string;
+  LVerdict: TGateVerdict;
+  LMeta: TManifestMetadata;
+begin
+  Result := False;
+  AExpectedSha256 := '';
+  AReason := '';
+
+  if not FManifestVerifier.HasTrustedKeys then
+  begin
+    FLastFailureCategory := vfcUntrustedKey;
+    AReason := 'No trusted RSA signing keys configured for plugin manifest';
+    Exit;
+  end;
+
+  LManifestFile := ResolveManifestPath(AArtifactPath);
+  if not FileExists(LManifestFile) then
+  begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
+    AReason := 'Signed plugin manifest not found: ' + LManifestFile;
+    Exit;
+  end;
+
+  try
+    if TFile.GetSize(LManifestFile) > DBP_MAX_MANIFEST_BYTES then
+    begin
+      FLastFailureCategory := vfcSchemaOrFileSet;
+      AReason := Format('Plugin manifest exceeds max size (%d bytes): %s',
+        [DBP_MAX_MANIFEST_BYTES, LManifestFile]);
+      Exit;
+    end;
+    LManifestJson := TFile.ReadAllText(LManifestFile, TEncoding.UTF8);
+  except
+    on E: Exception do
+    begin
+      FLastFailureCategory := vfcSchemaOrFileSet;
+      AReason := 'Failed to read plugin manifest: ' + E.Message;
+      Exit;
+    end;
+  end;
+
+  if not ValidateJsonStrict(LManifestJson, DBP_MAX_MANIFEST_BYTES, DBP_MAX_JSON_DEPTH, LStrictErr) then
+  begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
+    AReason := 'Signed manifest rejected (strict JSON gate): ' + LStrictErr;
+    Exit;
+  end;
+
+  try
+    if Assigned(FNowProvider) then
+      LVerdict := FManifestVerifier.VerifyManifest(LManifestJson, FMinGeneration, FNowProvider(), FAllowExpired, LMeta)
+    else
+      LVerdict := FManifestVerifier.VerifyManifest(LManifestJson, FMinGeneration, TManifestVerifier.CurrentUtcTime, FAllowExpired, LMeta);
+  except
+    on E: Exception do
+    begin
+      FLastFailureCategory := ClassifyManifestError(E.Message);
+      AReason := 'Manifest verification error: ' + E.Message;
+      Exit;
+    end;
+  end;
+
+  if not LVerdict.IsApproved then
+  begin
+    FLastFailureCategory := ClassifyManifestError(FManifestVerifier.LastError);
+    AReason := 'Signed manifest rejected: ' + FManifestVerifier.LastError;
+    Exit;
+  end;
+
+  if not CheckManifestClaims(LMeta, AReason) then
+    Exit;
+
+  LFileName := ExtractFileName(AArtifactPath);
+  if not FindExpectedSha256(LManifestJson, LFileName, AExpectedSha256, AReason) then
+  begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
+    if AReason = '' then
+      AReason := 'Artifact is not listed in signed manifest: ' + LFileName;
+    Exit;
+  end;
+
+  if Length(AExpectedSha256) <> 64 then
+  begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
+    AReason := 'Invalid SHA-256 length in signed manifest for: ' + LFileName;
+    Exit;
+  end;
+
+  Result := True;
 end;
 
 function TSignedManifestDllTrustVerifier.VerifyDllTrust(const ADllPath: string;
   out AReason: string): Boolean;
 var
-  LManifestFile, LManifestJson, LDllFileName, LExpectedHash, LActualHash: string;
-  LVerdict: TGateVerdict;
-  LMeta: TManifestMetadata;
+  LDllFileName, LExpectedHash, LActualHash: string;
 begin
   Result := False;
   AReason := '';
+  FLastFailureCategory := vfcNone;
 
   if not FileExists(ADllPath) then
   begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
     AReason := 'DLL file does not exist: ' + ADllPath;
+    Exit;
+  end;
+
+  FLock.Enter;
+  try
+    if not VerifyManifestAndFindHash(ADllPath, LExpectedHash, AReason) then
+      Exit;
+
+    LDllFileName := ExtractFileName(ADllPath);
+    try
+      LActualHash := LowerCase(THashSHA2.GetHashStringFromFile(ADllPath));
+    except
+      on E: Exception do
+      begin
+        FLastFailureCategory := vfcSchemaOrFileSet;
+        AReason := Format('Failed to hash DLL %s: %s', [LDllFileName, E.Message]);
+        Exit;
+      end;
+    end;
+    if not SameText(LExpectedHash, LActualHash) then
+    begin
+      FLastFailureCategory := vfcSignatureOrTamper;
+      AReason := Format('DLL SHA-256 mismatch for %s (expected %s, actual %s)',
+        [LDllFileName, LExpectedHash, LActualHash]);
+      Exit;
+    end;
+
+    Result := True;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TSignedManifestDllTrustVerifier.VerifyArtifactBytes(const APath: string;
+  AMaxBytes: Integer; out AVerifiedBytes: TBytes; out AReason: string): Boolean;
+var
+  LExpectedHash, LActualHash, LFileName: string;
+  LHasher: THashSHA2;
+  {$IFDEF MSWINDOWS}
+  LH: THandle;
+  LSizeRec: LARGE_INTEGER;
+  LTotalRead, LChunkRead: DWORD;
+  LAttempt: Integer;
+  {$ELSE}
+  LFs: TFileStream;
+  {$ENDIF}
+begin
+  Result := False;
+  AVerifiedBytes := nil;
+  AReason := '';
+  FLastFailureCategory := vfcNone;
+
+  if not FileExists(APath) then
+  begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
+    AReason := 'Artifact file does not exist: ' + APath;
+    Exit;
+  end;
+
+  FLock.Enter;
+  try
+    if not VerifyManifestAndFindHash(APath, LExpectedHash, AReason) then
+      Exit;
+
+    LFileName := ExtractFileName(APath);
+    {$IFDEF MSWINDOWS}
+    for LAttempt := 1 to 3 do
+    begin
+      LH := CreateFileW(PChar(APath), GENERIC_READ, FILE_SHARE_READ, nil,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+      if LH <> INVALID_HANDLE_VALUE then
+        Break;
+      if GetLastError <> ERROR_SHARING_VIOLATION then
+        Break;
+      Sleep(25 * LAttempt);
+    end;
+    if LH = INVALID_HANDLE_VALUE then
+    begin
+      AReason := Format('Failed to read-pin artifact %s (Win32 error %d)', [LFileName, GetLastError]);
+      Exit;
+    end;
+    try
+      if not GetFileSizeEx(LH, LSizeRec.QuadPart) then
+      begin
+        AReason := 'Failed to query artifact size: ' + LFileName;
+        Exit;
+      end;
+      if (LSizeRec.QuadPart < 0) or ((AMaxBytes > 0) and (LSizeRec.QuadPart > AMaxBytes)) then
+      begin
+        AReason := Format('Artifact %s size (%d bytes) exceeds limit (%d bytes)',
+          [LFileName, LSizeRec.QuadPart, AMaxBytes]);
+        Exit;
+      end;
+      SetLength(AVerifiedBytes, Integer(LSizeRec.QuadPart));
+      LTotalRead := 0;
+      while LTotalRead < DWORD(Length(AVerifiedBytes)) do
+      begin
+        LChunkRead := 0;
+        if (not ReadFile(LH, AVerifiedBytes[LTotalRead],
+            DWORD(Length(AVerifiedBytes)) - LTotalRead, LChunkRead, nil)) or (LChunkRead = 0) then
+        begin
+          AVerifiedBytes := nil;
+          AReason := 'Failed to read pinned artifact bytes: ' + LFileName;
+          Exit;
+        end;
+        Inc(LTotalRead, LChunkRead);
+      end;
+    finally
+      CloseHandle(LH);
+    end;
+    {$ELSE}
+    LFs := TFileStream.Create(APath, fmOpenRead or fmShareDenyWrite);
+    try
+      if (AMaxBytes > 0) and (LFs.Size > AMaxBytes) then
+      begin
+        AReason := Format('Artifact %s size (%d bytes) exceeds limit (%d bytes)',
+          [LFileName, LFs.Size, AMaxBytes]);
+        Exit;
+      end;
+      SetLength(AVerifiedBytes, LFs.Size);
+      if LFs.Size > 0 then
+        LFs.ReadBuffer(AVerifiedBytes[0], LFs.Size);
+    finally
+      LFs.Free;
+    end;
+    {$ENDIF}
+
+    LHasher := THashSHA2.Create(THashSHA2.TSHA2Version.SHA256);
+    if Length(AVerifiedBytes) > 0 then
+      LHasher.Update(AVerifiedBytes, Length(AVerifiedBytes));
+    LActualHash := LowerCase(LHasher.HashAsString);
+    if not SameText(LExpectedHash, LActualHash) then
+    begin
+      AVerifiedBytes := nil;
+      FLastFailureCategory := vfcSignatureOrTamper;
+      AReason := Format('Artifact SHA-256 mismatch for %s (expected %s, actual %s)',
+        [LFileName, LExpectedHash, LActualHash]);
+      Exit;
+    end;
+
+    Result := True;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TSignedManifestDllTrustVerifier.VerifyDirectoryExactFileSet(
+  const ADirPath: string; out AManifestMeta: TManifestMetadata;
+  out AReason: string): Boolean;
+var
+  LManifestFile, LManifestJson, LStrictErr, LItemPath, LItemName, LNormName, LExpectedHash, LActualHash: string;
+  LVerdict: TGateVerdict;
+  LArtifacts: TDictionary<string, string>;
+  LDiskSeen: TDictionary<string, Boolean>;
+  LDirs, LFiles: TArray<string>;
+  LNow: TDateTime;
+begin
+  Result := False;
+  AManifestMeta := Default(TManifestMetadata);
+  AReason := '';
+  FLastFailureCategory := vfcNone;
+
+  if not TDirectory.Exists(ADirPath) then
+  begin
+    FLastFailureCategory := vfcSchemaOrFileSet;
+    AReason := 'Generation directory does not exist: ' + ADirPath;
     Exit;
   end;
 
@@ -415,35 +928,54 @@ begin
   try
     if not FManifestVerifier.HasTrustedKeys then
     begin
+      FLastFailureCategory := vfcUntrustedKey;
       AReason := 'No trusted RSA signing keys configured for plugin manifest';
       Exit;
     end;
 
-    LManifestFile := ResolveManifestPath(ADllPath);
+    LManifestFile := TPath.Combine(ADirPath, 'plugins.manifest.json');
     if not FileExists(LManifestFile) then
     begin
-      AReason := 'Signed plugin manifest not found: ' + LManifestFile;
+      FLastFailureCategory := vfcSchemaOrFileSet;
+      AReason := 'Signed plugin manifest not found in directory: ' + LManifestFile;
       Exit;
     end;
 
     try
+      if TFile.GetSize(LManifestFile) > DBP_MAX_MANIFEST_BYTES then
+      begin
+        FLastFailureCategory := vfcSchemaOrFileSet;
+        AReason := Format('Plugin manifest exceeds max size (%d bytes)', [DBP_MAX_MANIFEST_BYTES]);
+        Exit;
+      end;
       LManifestJson := TFile.ReadAllText(LManifestFile, TEncoding.UTF8);
     except
       on E: Exception do
       begin
+        FLastFailureCategory := vfcSchemaOrFileSet;
         AReason := 'Failed to read plugin manifest: ' + E.Message;
         Exit;
       end;
     end;
 
+    if not ValidateJsonStrict(LManifestJson, DBP_MAX_MANIFEST_BYTES, DBP_MAX_JSON_DEPTH, LStrictErr) then
+    begin
+      FLastFailureCategory := vfcSchemaOrFileSet;
+      AReason := 'Signed manifest rejected (strict JSON gate): ' + LStrictErr;
+      Exit;
+    end;
+
+    if Assigned(FNowProvider) then
+      LNow := FNowProvider()
+    else
+      LNow := TManifestVerifier.CurrentUtcTime;
+
     try
-      if Assigned(FNowProvider) then
-        LVerdict := FManifestVerifier.VerifyManifest(LManifestJson, FMinGeneration, FNowProvider(), LMeta)
-      else
-        LVerdict := FManifestVerifier.VerifyManifest(LManifestJson, FMinGeneration);
+      LVerdict := FManifestVerifier.VerifyManifest(LManifestJson, FMinGeneration, LNow, FAllowExpired, AManifestMeta);
     except
       on E: Exception do
       begin
+        FLastFailureCategory := ClassifyManifestError(E.Message);
         AReason := 'Manifest verification error: ' + E.Message;
         Exit;
       end;
@@ -451,40 +983,94 @@ begin
 
     if not LVerdict.IsApproved then
     begin
+      FLastFailureCategory := ClassifyManifestError(FManifestVerifier.LastError);
       AReason := 'Signed manifest rejected: ' + FManifestVerifier.LastError;
       Exit;
     end;
 
-    LDllFileName := ExtractFileName(ADllPath);
-    if not FindExpectedSha256(LManifestJson, LDllFileName, LExpectedHash) then
+    if not CheckManifestClaims(AManifestMeta, AReason) then
+      Exit;
+
+    if not ParseManifestArtifactMap(LManifestJson, LArtifacts, AReason) then
     begin
-      AReason := 'DLL is not listed in signed manifest: ' + LDllFileName;
+      FLastFailureCategory := vfcSchemaOrFileSet;
       Exit;
     end;
 
-    if Length(LExpectedHash) <> 64 then
-    begin
-      AReason := 'Invalid SHA-256 length in signed manifest for: ' + LDllFileName;
-      Exit;
-    end;
-
+    LDiskSeen := TDictionary<string, Boolean>.Create;
     try
-      LActualHash := LowerCase(THashSHA2.GetHashStringFromFile(ADllPath));
-    except
-      on E: Exception do
+      if IsPackOnlyChannel(AManifestMeta.Channel) then
       begin
-        AReason := Format('Failed to hash DLL %s: %s', [LDllFileName, E.Message]);
+        for LNormName in LArtifacts.Keys do
+          if LNormName.EndsWith('.dll') then
+          begin
+            FLastFailureCategory := vfcSchemaOrFileSet;
+            AReason := 'Native DLL forbidden on pack-only channel: ' + LNormName;
+            Exit;
+          end;
+      end;
+
+      LDirs := TDirectory.GetDirectories(ADirPath);
+      if Length(LDirs) > 0 then
+      begin
+        FLastFailureCategory := vfcSchemaOrFileSet;
+        AReason := 'Unexpected subdirectory inside immutable plugin generation dir: ' + ExtractFileName(LDirs[0]);
         Exit;
       end;
-    end;
-    if not SameText(LExpectedHash, LActualHash) then
-    begin
-      AReason := Format('DLL SHA-256 mismatch for %s (expected %s, actual %s)',
-        [LDllFileName, LExpectedHash, LActualHash]);
-      Exit;
-    end;
 
-    Result := True;
+      LFiles := TDirectory.GetFiles(ADirPath);
+      for LItemPath in LFiles do
+      begin
+        LItemName := ExtractFileName(LItemPath);
+        if SameText(LItemName, 'plugins.manifest.json') then
+          Continue;
+        LNormName := LowerCase(LItemName);
+        if not LArtifacts.TryGetValue(LNormName, LExpectedHash) then
+        begin
+          FLastFailureCategory := vfcSchemaOrFileSet;
+          AReason := 'Undeclared extra file in plugin generation directory: ' + LItemName;
+          Exit;
+        end;
+        if LDiskSeen.ContainsKey(LNormName) then
+        begin
+          FLastFailureCategory := vfcSchemaOrFileSet;
+          AReason := 'Duplicate normalized file on disk: ' + LItemName;
+          Exit;
+        end;
+        LDiskSeen.Add(LNormName, True);
+
+        try
+          LActualHash := LowerCase(THashSHA2.GetHashStringFromFile(LItemPath));
+        except
+          on E: Exception do
+          begin
+            FLastFailureCategory := vfcSchemaOrFileSet;
+            AReason := Format('Failed to hash artifact %s: %s', [LItemName, E.Message]);
+            Exit;
+          end;
+        end;
+        if not SameText(LExpectedHash, LActualHash) then
+        begin
+          FLastFailureCategory := vfcSignatureOrTamper;
+          AReason := Format('Artifact SHA-256 mismatch for %s (expected %s, actual %s)',
+            [LItemName, LExpectedHash, LActualHash]);
+          Exit;
+        end;
+      end;
+
+      if LDiskSeen.Count <> LArtifacts.Count then
+      begin
+        FLastFailureCategory := vfcSchemaOrFileSet;
+        AReason := Format('Missing declared artifact(s) in generation directory (found %d, expected %d)',
+          [LDiskSeen.Count, LArtifacts.Count]);
+        Exit;
+      end;
+
+      Result := True;
+    finally
+      LDiskSeen.Free;
+      LArtifacts.Free;
+    end;
   finally
     FLock.Leave;
   end;

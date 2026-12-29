@@ -59,6 +59,11 @@ type
     Lkg: string;
     Algorithm: string;
     SigningKeyId: string;
+    KeyUsage: string;
+    AppId: string;
+    Channel: string;
+    MinHostVersion: string;
+    MaxHostVersion: string;
     Generation: Int64;
     IssuedAt: TDateTime;      // UTC
     ExpiresAt: TDateTime;     // UTC
@@ -95,6 +100,9 @@ type
       UTC 时间。成功返回 gdApproved 并填充 AMetadata；缺字段/未知算法/
       验签失败一律 gdRejected。信任根缺失仍抛 EManifestVerificationError
       （装配级缺陷，非逐单裁决）。 }
+    function VerifyManifest(const AJson: string; AMinGeneration: Int64;
+      ANow: TDateTime; AAllowExpired: Boolean;
+      out AMetadata: TManifestMetadata): TGateVerdict; overload;
     function VerifyManifest(const AJson: string; AMinGeneration: Int64;
       ANow: TDateTime; out AMetadata: TManifestMetadata): TGateVerdict; overload;
     { 便捷重载：仅做完整性+防回滚+过期（用当前 UTC 时间），不返回元数据 }
@@ -182,6 +190,11 @@ begin
   ARoot.TryGetValue<string>('version', Result.Version);
   ARoot.TryGetValue<string>('algorithm', Result.Algorithm);
   ARoot.TryGetValue<string>('signing_key_id', Result.SigningKeyId);
+  ARoot.TryGetValue<string>('key_usage', Result.KeyUsage);
+  ARoot.TryGetValue<string>('app_id', Result.AppId);
+  ARoot.TryGetValue<string>('channel', Result.Channel);
+  ARoot.TryGetValue<string>('min_host_version', Result.MinHostVersion);
+  ARoot.TryGetValue<string>('max_host_version', Result.MaxHostVersion);
   ARoot.TryGetValue<string>('rollout_ring', Result.RolloutRing);
   ARoot.TryGetValue<string>('rollback_target', Result.RollbackTarget);
   ARoot.TryGetValue<string>('lkg', Result.Lkg);
@@ -205,6 +218,18 @@ begin
   begin
     LAbiObj.TryGetValue<Integer>('major', Result.Abi.Major);
     LAbiObj.TryGetValue<Integer>('minor', Result.Abi.Minor);
+  end
+  else if ARoot.TryGetValue<string>('abi', LTmp) then
+  begin
+    LTmp := Trim(LTmp);
+    I := Pos('.', LTmp);
+    if I > 0 then
+    begin
+      Result.Abi.Major := StrToIntDef(Copy(LTmp, 1, I - 1), 0);
+      Result.Abi.Minor := StrToIntDef(Copy(LTmp, I + 1, MaxInt), 0);
+    end
+    else
+      Result.Abi.Major := StrToIntDef(LTmp, 0);
   end;
 
   if ARoot.TryGetValue<TJSONArray>('capabilities', LCapArr) then
@@ -234,13 +259,19 @@ end;
 function TManifestVerifier.CheckTimestamps(const AMeta: TManifestMetadata;
   ANow: TDateTime; AAllowExpired: Boolean): Boolean;
 begin
-  if AMeta.HasIssuedAt and (AMeta.IssuedAt > ANow) then
+  // Offline startup loading (AAllowExpired=True) must never brick already-installed
+  // artifacts because of certificate/manifest expiry or local clock rollback.
+  if AAllowExpired then
+    Exit(True);
+
+  // Allow up to 24h client slow-clock skew on issued_at during download/staging.
+  if AMeta.HasIssuedAt and (AMeta.IssuedAt > (ANow + 1.0)) then
   begin
     FLastError := Format('Manifest not yet valid: issued_at %s > now %s',
       [DateToISO8601(AMeta.IssuedAt, True), DateToISO8601(ANow, True)]);
     Exit(False);
   end;
-  if AMeta.HasExpiresAt and (AMeta.ExpiresAt < ANow) and not AAllowExpired then
+  if AMeta.HasExpiresAt and (AMeta.ExpiresAt < ANow) then
   begin
     FLastError := Format('Manifest expired: expires_at %s < now %s',
       [DateToISO8601(AMeta.ExpiresAt, True), DateToISO8601(ANow, True)]);
@@ -250,7 +281,7 @@ begin
 end;
 
 function TManifestVerifier.VerifyManifest(const AJson: string;
-  AMinGeneration: Int64; ANow: TDateTime;
+  AMinGeneration: Int64; ANow: TDateTime; AAllowExpired: Boolean;
   out AMetadata: TManifestMetadata): TGateVerdict;
 var
   LRoot: TJSONObject;
@@ -301,8 +332,8 @@ begin
     if not CheckGeneration(AMetadata, AMinGeneration) then
       Exit(TGateVerdict.Rejected(FLastError));
 
-    { 过期校验 }
-    if not CheckTimestamps(AMetadata, ANow, False) then
+    { 过期与时钟偏斜校验 }
+    if not CheckTimestamps(AMetadata, ANow, AAllowExpired) then
       Exit(TGateVerdict.Rejected(FLastError));
 
     { 签名验证：签名数据 = 剥离 signature 的 JCS 规范化 }
@@ -323,6 +354,13 @@ begin
   finally
     LRoot.Free;
   end;
+end;
+
+function TManifestVerifier.VerifyManifest(const AJson: string;
+  AMinGeneration: Int64; ANow: TDateTime;
+  out AMetadata: TManifestMetadata): TGateVerdict;
+begin
+  Result := VerifyManifest(AJson, AMinGeneration, ANow, False, AMetadata);
 end;
 
 class function TManifestVerifier.CurrentUtcTime: TDateTime;

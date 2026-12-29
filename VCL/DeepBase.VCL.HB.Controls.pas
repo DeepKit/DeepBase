@@ -37,6 +37,7 @@ uses
   Vcl.Graphics,
   Vcl.ExtCtrls,
   Vcl.Forms,
+  Vcl.Themes,
   DeepBase.HB.Core,
   DeepBase.HB.StateSlot.Types,
   DeepBase.HB.Touchpoint.Types,
@@ -904,94 +905,59 @@ type
   TControlCracker = class(TControl);
 
 function THbCustomControl.GetContainerBgColor: TAlphaColor;
-var
-  P: TControl;
-  Provider: IHbSurfaceProvider;
-  RGBVal: Longint;
+var P: TControl; Provider: IHbSurfaceProvider; RGBVal: Longint; LStyleColor: TColor;
 begin
   P := Parent;
   while P <> nil do
   begin
-    if P is THbCustomControl then
-      Exit(THbCustomControl(P).GetSurfaceColor);
-
-    if Supports(P, IHbSurfaceProvider, Provider) then
-      Exit(Provider.GetSurfaceColor);
-
-    if (P is TWinControl) and (TControlCracker(P).Color <> clBtnFace) and (TControlCracker(P).Color <> clDefault) then
+    if P is THbCustomControl then Exit(THbCustomControl(P).GetSurfaceColor);
+    if Supports(P, IHbSurfaceProvider, Provider) then Exit(Provider.GetSurfaceColor);
+    if P is TWinControl then
     begin
-      RGBVal := ColorToRGB(TControlCracker(P).Color);
-      Exit((ARGB(255) shl 24) or
-           (ARGB(GetRValue(RGBVal)) shl 16) or
-           (ARGB(GetGValue(RGBVal)) shl 8) or
-           ARGB(GetBValue(RGBVal)));
-    end;
-
-    P := P.Parent;
-  end;
-
-  Result := GetTokens.Surface;
-end;
-
-function THbCustomControl.GetSurfaceColor: TAlphaColor;
-begin
-  Result := GetContainerBgColor;
-end;
-
-procedure THbCustomControl.EraseBackground(AGraphics: TGPGraphics);
-begin
-  // 动态解析父级容器（如 THbCard / 祖先表面）的实际 Token 底色，
-  // 确保 Pill 按钮与圆角控件外侧完美无缝融入父容器，杜绝矩形底色露边
-  Canvas.Brush.Color := AlphaColorToColor(GetContainerBgColor);
-  Canvas.FillRect(ClientRect);
-end;
-
-function THbCustomControl.GetControlPPI: Integer;
-type
-  TGetDpiForWindowFn = function(hwnd: HWND): UINT; stdcall;
-var
-  LForm: TCustomForm;
-  Mon: TMonitor;
-  LMod: HMODULE;
-  LFn: TGetDpiForWindowFn;
-  LDpi: UINT;
-  LTargetHwnd: HWND;
-begin
-  // S42 根治：在 Scaled=False 窗体或跨屏移动后，VCL 的 CurrentPPI 可能滞留在 96，
-  // 必须优先读取宿主窗体的实时 Win32 GetDpiForWindow，确保 THbButton/THbCard 在高分屏与跨屏后字号准确。
-  LForm := GetParentForm(Self);
-  LTargetHwnd := 0;
-  if (LForm <> nil) and LForm.HandleAllocated then
-    LTargetHwnd := LForm.Handle
-  else if HandleAllocated then
-    LTargetHwnd := Handle;
-  if LTargetHwnd <> 0 then
-  begin
-    LMod := GetModuleHandle('user32.dll');
-    if LMod <> 0 then
-    begin
-      @LFn := GetProcAddress(LMod, 'GetDpiForWindow');
-      if Assigned(LFn) then
+      LStyleColor := clNone;
+      if StyleServices.Enabled and (seClient in P.StyleElements) then
+        if P is TCustomForm then LStyleColor := StyleServices.GetStyleColor(scWindow)
+        else LStyleColor := StyleServices.GetStyleColor(scPanel);
+      if (LStyleColor = clNone) or (LStyleColor = clDefault) then
+        if (TControlCracker(P).Color <> clBtnFace) and (TControlCracker(P).Color <> clDefault) then
+          LStyleColor := TControlCracker(P).Color;
+      if (LStyleColor <> clNone) and (LStyleColor <> clDefault) then
       begin
-        LDpi := LFn(LTargetHwnd);
-        if LDpi >= 96 then
-          Exit(Integer(LDpi));
+        RGBVal := ColorToRGB(LStyleColor);
+        Exit((ARGB(255) shl 24) or (ARGB(GetRValue(RGBVal)) shl 16) or (ARGB(GetGValue(RGBVal)) shl 8) or ARGB(GetBValue(RGBVal)));
       end;
     end;
+    P := P.Parent;
   end;
+  Result := GetTokens.Surface;
+end;
+function THbCustomControl.GetSurfaceColor: TAlphaColor; begin Result := GetContainerBgColor; end;
+procedure THbCustomControl.EraseBackground(AGraphics: TGPGraphics);
+var LBg: TAlphaColor;
+begin
+  LBg := GetContainerBgColor;
+  if AGraphics <> nil then
+    AGraphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(LBg)), MakeRect(0.0, 0.0, Width * 1.0, Height * 1.0))
+  else begin Canvas.Brush.Color := AlphaColorToColor(LBg); Canvas.FillRect(ClientRect); end;
+end;
+function THbCustomControl.GetControlPPI: Integer;
+var LForm: TCustomForm; Mon: TMonitor; LTargetHwnd: HWND; LDpi: Integer;
+begin
+  // S42：优先复用 RenderInfra.HbGetDpiForWindow 获取实时 Win32 DPI，确保跨屏与 Scaled=False 字号准确。
+  LForm := GetParentForm(Self); LTargetHwnd := 0;
+  if (LForm <> nil) and LForm.HandleAllocated then LTargetHwnd := LForm.Handle
+  else if HandleAllocated then LTargetHwnd := Handle;
+  LDpi := HbGetDpiForWindow(LTargetHwnd);
+  if LDpi >= 96 then Exit(LDpi);
   if LForm <> nil then
   begin
-    if LForm.HandleAllocated and (LForm.Monitor <> nil) and (LForm.Monitor.PixelsPerInch > 0) then
-      Exit(LForm.Monitor.PixelsPerInch);
+    if LForm.HandleAllocated and (LForm.Monitor <> nil) and (LForm.Monitor.PixelsPerInch > 0) then Exit(LForm.Monitor.PixelsPerInch);
     if LForm.CurrentPPI > 0 then Exit(LForm.CurrentPPI);
     if LForm.PixelsPerInch > 0 then Exit(LForm.PixelsPerInch);
   end;
   if CurrentPPI > 0 then Exit(CurrentPPI);
   if HandleAllocated and (Screen <> nil) then
-  begin
-    Mon := Screen.MonitorFromWindow(Handle);
-    if (Mon <> nil) and (Mon.PixelsPerInch > 0) then Exit(Mon.PixelsPerInch);
-  end;
+  begin Mon := Screen.MonitorFromWindow(Handle); if (Mon <> nil) and (Mon.PixelsPerInch > 0) then Exit(Mon.PixelsPerInch); end;
   if (Screen <> nil) and (Screen.PrimaryMonitor <> nil) and (Screen.PrimaryMonitor.PixelsPerInch > 0) then
     Exit(Screen.PrimaryMonitor.PixelsPerInch);
   Result := 96;
@@ -1031,54 +997,33 @@ end;
 procedure HbDrawWebRoundedSurface(AGraphics: TGPGraphics; const ARect: TGPRectF;
   ARadius: Single; ABgColor, ABorderColor: TAlphaColor; AElevation: Integer; AIsDark: Boolean);
 var
-  BR: TGPRectF; HR, X1, X2: Single;
-  LDC: HDC; LShadowRect: TRect;
-  Path: TGPGraphicsPath; Brush: TGPSolidBrush; Pen: TGPPen; BC: TAlphaColor;
+  BR: TGPRectF; HR, X1, X2: Single; LDC: HDC; Path: TGPGraphicsPath; BC: TAlphaColor;
 begin
   AGraphics.SetSmoothingMode(SmoothingModeAntiAlias); AGraphics.SetPixelOffsetMode(PixelOffsetModeHalf);
   if (ARect.Width <= 0) or (ARect.Height <= 0) then Exit;
   if (AElevation > 0) and THbPerfTier.CanMultiShadow then
   begin
     LDC := AGraphics.GetHDC;
-    if LDC <> 0 then
-    try
-      LShadowRect := Rect(
-        Floor(ARect.X) - 2,
-        Floor(ARect.Y),
-        Ceil(ARect.X + ARect.Width) + 2,
-        Ceil(ARect.Y + ARect.Height) + 3);
-      THbShadowCache.DrawShadow(LDC, LShadowRect, Max(2, Round(ARadius)), AElevation, AIsDark, 96);
-    finally
-      AGraphics.ReleaseHDC(LDC);
-    end;
+    if LDC <> 0 then try
+      THbShadowCache.DrawShadow(LDC, Rect(Floor(ARect.X) - 2, Floor(ARect.Y), Ceil(ARect.X + ARect.Width) + 2, Ceil(ARect.Y + ARect.Height) + 3), Max(2, Round(ARadius)), AElevation, AIsDark, 96);
+    finally AGraphics.ReleaseHDC(LDC); end;
   end;
-  BR := ARect; BR.X := ARect.X + 0.5; BR.Y := ARect.Y + 0.5;
-  BR.Width := ARect.Width - 1; BR.Height := ARect.Height - 1;
+  BR := MakeRect(ARect.X + 0.5, ARect.Y + 0.5, ARect.Width - 1, ARect.Height - 1);
   if (BR.Width <= 0) or (BR.Height <= 0) then Exit;
-  HR := Max(0.5, ARadius - 0.5);
-  if HR > BR.Width * 0.5 then HR := BR.Width * 0.5;
-  if HR > BR.Height * 0.5 then HR := BR.Height * 0.5;
+  HR := Min(Max(0.5, ARadius - 0.5), Min(BR.Width, BR.Height) * 0.5);
   Path := HbCreateRoundRectPath(BR, HR);
   try
     if ABgColor <> TAlphaColors.Null then
     begin
-      Brush := THbGdiPlusScratchpad.SolidBrush(ColorToARGB(ABgColor));
-      AGraphics.FillPath(Brush, Path);
+      AGraphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(ABgColor)), Path);
       if AIsDark then BC := TAlphaColor($28FFFFFF) else BC := TAlphaColor($38FFFFFF);
-      Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(BC), 1.0);
       X1 := BR.X + HR; X2 := BR.X + BR.Width - HR;
-      if X2 > X1 then AGraphics.DrawLine(Pen, MakePoint(X1, BR.Y + 1), MakePoint(X2, BR.Y + 1));
+      if X2 > X1 then AGraphics.DrawLine(THbGdiPlusScratchpad.Pen(ColorToARGB(BC), 1.0), MakePoint(X1, BR.Y + 1), MakePoint(X2, BR.Y + 1));
     end;
     if ABorderColor <> TAlphaColors.Null then BC := ABorderColor
-    else if AElevation > 0 then
-    begin
-      if AIsDark then BC := TAlphaColor($14FFFFFF) else BC := TAlphaColor($12000000);
-    end else BC := TAlphaColors.Null;
-    if BC <> TAlphaColors.Null then
-    begin
-      Pen := THbGdiPlusScratchpad.Pen(ColorToARGB(BC), 1.0);
-      AGraphics.DrawPath(Pen, Path);
-    end;
+    else if AElevation > 0 then begin if AIsDark then BC := TAlphaColor($14FFFFFF) else BC := TAlphaColor($12000000); end
+    else BC := TAlphaColors.Null;
+    if BC <> TAlphaColors.Null then AGraphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(BC), 1.0), Path);
   finally Path.Free; end;
 end;
 

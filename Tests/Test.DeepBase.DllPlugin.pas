@@ -53,6 +53,8 @@ type
     function CreateManager(const APluginsDir: string;
       const AVerifier: IDeepBaseDllTrustVerifier): TDeepBasePluginManager;
     function TryExclusiveOpen(const APath: string; out AErr: Cardinal): Boolean;
+    function WaitUntilExclusiveUnlocked(const APath: string; AMaxWaitMs: Cardinal;
+      out AErr: Cardinal): Boolean;
 
     procedure HandleLoaded(Sender: TObject; const Info: TPluginInfo);
     procedure HandleError(Sender: TObject; const Args: TPluginErrorEventArgs);
@@ -150,7 +152,7 @@ end;
 function TDllPluginEndToEndTests.CompileDll(const ADprPath, AOutDir,
   ADcuDir: string; out AOutput: string): Boolean;
 var
-  LDcc, LCoreDir, LCmdLine: string;
+  LDcc, LCoreDir, LCmdLine, LPrebuilt: string;
   LSI: TStartupInfo;
   LPI: TProcessInformation;
   LExitCode: DWORD;
@@ -160,6 +162,14 @@ begin
   LDcc := FindDcc64;
   if LDcc = '' then
   begin
+    LPrebuilt := TPath.Combine(ExtractFilePath(ParamStr(0)),
+      TPath.Combine('PrebuiltDllFixtures', ChangeFileExt(ExtractFileName(ADprPath), '.dll')));
+    if FileExists(LPrebuilt) then
+    begin
+      TDirectory.CreateDirectory(AOutDir);
+      TFile.Copy(LPrebuilt, TPath.Combine(AOutDir, ExtractFileName(LPrebuilt)), True);
+      Exit(True);
+    end;
     AOutput := 'dcc64.exe not found';
     Exit;
   end;
@@ -358,6 +368,21 @@ begin
   begin
     AErr := GetLastError;
     Result := False;
+  end;
+end;
+
+function TDllPluginEndToEndTests.WaitUntilExclusiveUnlocked(const APath: string;
+  AMaxWaitMs: Cardinal; out AErr: Cardinal): Boolean;
+var
+  LStartTick: UInt64;
+begin
+  LStartTick := GetTickCount64;
+  Result := TryExclusiveOpen(APath, AErr);
+  while (not Result) and (AErr = ERROR_SHARING_VIOLATION) and
+        (GetTickCount64 - LStartTick < AMaxWaitMs) do
+  begin
+    Sleep(25);
+    Result := TryExclusiveOpen(APath, AErr);
   end;
 end;
 
@@ -862,8 +887,14 @@ begin
     Assert.IsFalse(LMgr.IsPluginLoaded(CYCLE_A_ID));
     Assert.IsFalse(LMgr.IsPluginLoaded(CYCLE_B_ID));
     Assert.IsTrue(FErrors.Count >= 2, 'Cycle errors must be reported');
-    Assert.IsTrue(TryExclusiveOpen(LA, LOsErr), 'Rejected cyclic DLL A must not remain loaded');
-    Assert.IsTrue(TryExclusiveOpen(LB, LOsErr), 'Rejected cyclic DLL B must not remain loaded');
+    Assert.AreEqual(NativeUInt(0), NativeUInt(GetModuleHandle(PChar(LA))),
+      'Rejected cyclic DLL A must be unloaded in-process');
+    Assert.AreEqual(NativeUInt(0), NativeUInt(GetModuleHandle(PChar(LB))),
+      'Rejected cyclic DLL B must be unloaded in-process');
+    Assert.IsTrue(WaitUntilExclusiveUnlocked(LA, 2000, LOsErr),
+      Format('Rejected cyclic DLL A must not remain locked on disk (Win32 err=%d)', [LOsErr]));
+    Assert.IsTrue(WaitUntilExclusiveUnlocked(LB, 2000, LOsErr),
+      Format('Rejected cyclic DLL B must not remain locked on disk (Win32 err=%d)', [LOsErr]));
   finally
     LMgr.Free;
   end;
