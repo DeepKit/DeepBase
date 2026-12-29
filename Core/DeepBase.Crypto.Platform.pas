@@ -75,6 +75,7 @@ function BCryptGenRandom(hAlgorithm: BCRYPT_ALG_HANDLE; pbBuffer: PByte;
 
 const
   BCRYPT_USE_SYSTEM_PREFERRED_RNG = $00000002;
+  BCRYPT_ALG_HANDLE_HMAC_FLAG = $00000008;
   BCRYPT_BLOCK_PADDING = $00000001;
   STATUS_SUCCESS = 0;
 
@@ -154,6 +155,15 @@ function BCryptHash(hAlgorithm: BCRYPT_ALG_HANDLE; pbSecret: PByte; cbSecret: UL
   pbInput: PByte; cbInput: ULONG; pbOutput: PByte; cbOutput: ULONG): NTSTATUS; stdcall;
   external BCRYPT_DLL;
 
+function BCryptDeriveKeyPBKDF2(hPrf: BCRYPT_ALG_HANDLE; pbPassword: PByte;
+  cbPassword: ULONG; pbSalt: PByte; cbSalt: ULONG; cIterations: UInt64;
+  pbDerivedKey: PByte; cbDerivedKey: ULONG; dwFlags: ULONG): NTSTATUS; stdcall;
+  external BCRYPT_DLL;
+
+/// <summary>Single Windows CNG PBKDF2-HMAC-SHA256 entry point (supports AIterations >= 1 for KAT).</summary>
+function CNG_PBKDF2_SHA256(const APassword, ASalt: TBytes;
+  AIterations, AKeyLength: Integer): TBytes;
+
 const
   // ---- Legacy CryptoAPI (advapi32) constants ----
   CRYPTOAPI_DLL = 'advapi32.dll';
@@ -218,5 +228,43 @@ const
   AES_GCM_TAG_SIZE = 16;
 
 implementation
+
+{$IFDEF MSWINDOWS}
+function CNG_PBKDF2_SHA256(const APassword, ASalt: TBytes;
+  AIterations, AKeyLength: Integer): TBytes;
+var
+  LAlg: BCRYPT_ALG_HANDLE;
+  LStatus: NTSTATUS;
+  LDummy: Byte;
+  LPwdPtr, LSaltPtr: PByte;
+begin
+  if AIterations < 1 then
+    raise EArgumentException.Create('PBKDF2 iterations must be at least 1');
+  if AKeyLength <= 0 then
+    raise EArgumentException.Create('Key length must be positive');
+
+  LDummy := 0;
+  if Length(APassword) > 0 then LPwdPtr := @APassword[0] else LPwdPtr := @LDummy;
+  if Length(ASalt) > 0 then LSaltPtr := @ASalt[0] else LSaltPtr := @LDummy;
+
+  LAlg := 0;
+  LStatus := BCryptOpenAlgorithmProvider(LAlg, BCRYPT_SHA256_ALGORITHM, nil,
+    BCRYPT_ALG_HANDLE_HMAC_FLAG);
+  if LStatus <> STATUS_SUCCESS then
+    raise ECryptoException.CreateFmt('BCryptOpenAlgorithmProvider(SHA256-HMAC) failed: %d', [LStatus]);
+  try
+    SetLength(Result, AKeyLength);
+    LStatus := BCryptDeriveKeyPBKDF2(LAlg, LPwdPtr, Length(APassword),
+      LSaltPtr, Length(ASalt), UInt64(AIterations), @Result[0], AKeyLength, 0);
+    if LStatus <> STATUS_SUCCESS then
+    begin
+      FillChar(Result[0], Length(Result), 0);
+      raise ECryptoException.CreateFmt('BCryptDeriveKeyPBKDF2 failed: %d', [LStatus]);
+    end;
+  finally
+    BCryptCloseAlgorithmProvider(LAlg, 0);
+  end;
+end;
+{$ENDIF}
 
 end.

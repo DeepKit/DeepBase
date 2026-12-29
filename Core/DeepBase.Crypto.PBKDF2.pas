@@ -3,7 +3,7 @@
 interface
 
 uses
-  System.SysUtils, System.Classes, System.Hash, System.Math;
+  System.SysUtils, System.Classes, System.Hash, System.Math, DeepBase.Crypto.Platform;
 
 type
   /// <summary>
@@ -88,52 +88,49 @@ begin
 end;
 
 function TPBKDF2.GetBytes(const APassword, ASalt: TBytes; AIterations, AKeyLength: Integer): TBytes;
+{$IFNDEF MSWINDOWS}
 var
   BlockCount, I, J: Integer;
-  Block: TBytes;
-  U, F: TBytes;
-  SaltWithIndex: TBytes;
+  Block, U, F, SaltWithIndex: TBytes;
+{$ENDIF}
 begin
   if AIterations < 1000 then
     raise EArgumentException.Create('PBKDF2 iterations must be at least 1000');
-    
+  if AIterations > 10000000 then
+    raise EArgumentException.Create('PBKDF2 iterations exceed safety cap (10000000)');
   if AKeyLength <= 0 then
     raise EArgumentException.Create('Key length must be positive');
-  
-  // Calculate number of blocks needed
-  BlockCount := (AKeyLength + 31) div 32; // 32 bytes per SHA-256 hash
-  
+
+  {$IFDEF MSWINDOWS}
+  Result := CNG_PBKDF2_SHA256(APassword, ASalt, AIterations, AKeyLength);
+  {$ELSE}
+  BlockCount := (AKeyLength + 31) div 32;
   SetLength(Result, 0);
-  
   for I := 1 to BlockCount do
   begin
-    // Prepare salt with block index
     SetLength(SaltWithIndex, Length(ASalt) + 4);
-    Move(ASalt[0], SaltWithIndex[0], Length(ASalt));
+    if Length(ASalt) > 0 then
+      Move(ASalt[0], SaltWithIndex[0], Length(ASalt));
     SaltWithIndex[Length(ASalt)] := (I shr 24) and $FF;
     SaltWithIndex[Length(ASalt) + 1] := (I shr 16) and $FF;
     SaltWithIndex[Length(ASalt) + 2] := (I shr 8) and $FF;
     SaltWithIndex[Length(ASalt) + 3] := I and $FF;
-    
-    // First iteration: U1 = HMAC(password, salt || i)
     U := HMACSHA256(APassword, SaltWithIndex);
     F := Copy(U);
-    
-    // Subsequent iterations: Ui = HMAC(password, Ui-1)
     for J := 2 to AIterations do
     begin
       U := HMACSHA256(APassword, U);
       F := XorBytes(F, U);
     end;
-    
-    // Append block to result
     Block := Copy(F, 0, Min(32, AKeyLength - Length(Result)));
     SetLength(Result, Length(Result) + Length(Block));
     Move(Block[0], Result[Length(Result) - Length(Block)], Length(Block));
   end;
-  
-  // Truncate to desired length
+  if Length(U) > 0 then FillChar(U[0], Length(U), 0);
+  if Length(F) > 0 then FillChar(F[0], Length(F), 0);
+  if Length(SaltWithIndex) > 0 then FillChar(SaltWithIndex[0], Length(SaltWithIndex), 0);
   SetLength(Result, AKeyLength);
+  {$ENDIF}
 end;
 
 end.

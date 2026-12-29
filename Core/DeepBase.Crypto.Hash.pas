@@ -544,49 +544,53 @@ var
   LCounter: array[0..3] of Byte;
 begin
   LPasswordBytes := TEncoding.UTF8.GetBytes(APassword);
+  try
+    {$IFDEF MSWINDOWS}
+    if (AAlgorithm = haSHA256) and (AIterations >= 1) and (AKeyLength > 0) then
+      Exit(CNG_PBKDF2_SHA256(LPasswordBytes, ASalt, AIterations, AKeyLength));
+    {$ENDIF}
 
-  // Determine hash length
-  case AAlgorithm of
-    haMD5: LHashLen := 16;
-    haSHA1: LHashLen := 20;
-    haSHA256: LHashLen := 32;
-    haSHA384: LHashLen := 48;
-    haSHA512: LHashLen := 64;
-  else
-    LHashLen := 32;
-  end;
-
-  LBlocks := (AKeyLength + LHashLen - 1) div LHashLen;
-  SetLength(Result, AKeyLength);
-
-  for I := 1 to LBlocks do
-  begin
-    // Counter in big-endian
-    LCounter[0] := Byte(I shr 24);
-    LCounter[1] := Byte(I shr 16);
-    LCounter[2] := Byte(I shr 8);
-    LCounter[3] := Byte(I);
-
-    // U1 = HMAC(password, salt || counter)
-    SetLength(LTemp, Length(ASalt) + 4);
-    if Length(ASalt) > 0 then
-      Move(ASalt[0], LTemp[0], Length(ASalt));
-    Move(LCounter[0], LTemp[Length(ASalt)], 4);
-
-    LPrev := THashUtils.HMAC(LPasswordBytes, LTemp, AAlgorithm);
-    LBlock := Copy(LPrev);
-
-    // U2..Uc
-    for J := 2 to AIterations do
-    begin
-      LPrev := THashUtils.HMAC(LPasswordBytes, LPrev, AAlgorithm);
-      for K := 0 to High(LBlock) do
-        LBlock[K] := LBlock[K] xor LPrev[K];
+    case AAlgorithm of
+      haMD5: LHashLen := 16;
+      haSHA1: LHashLen := 20;
+      haSHA256: LHashLen := 32;
+      haSHA384: LHashLen := 48;
+      haSHA512: LHashLen := 64;
+    else
+      LHashLen := 32;
     end;
 
-    // Copy to result
-    for J := 0 to Min(LHashLen, AKeyLength - (I - 1) * LHashLen) - 1 do
-      Result[(I - 1) * LHashLen + J] := LBlock[J];
+    LBlocks := (AKeyLength + LHashLen - 1) div LHashLen;
+    SetLength(Result, AKeyLength);
+
+    for I := 1 to LBlocks do
+    begin
+      LCounter[0] := Byte(I shr 24);
+      LCounter[1] := Byte(I shr 16);
+      LCounter[2] := Byte(I shr 8);
+      LCounter[3] := Byte(I);
+
+      SetLength(LTemp, Length(ASalt) + 4);
+      if Length(ASalt) > 0 then
+        Move(ASalt[0], LTemp[0], Length(ASalt));
+      Move(LCounter[0], LTemp[Length(ASalt)], 4);
+
+      LPrev := THashUtils.HMAC(LPasswordBytes, LTemp, AAlgorithm);
+      LBlock := Copy(LPrev);
+
+      for J := 2 to AIterations do
+      begin
+        LPrev := THashUtils.HMAC(LPasswordBytes, LPrev, AAlgorithm);
+        for K := 0 to High(LBlock) do
+          LBlock[K] := LBlock[K] xor LPrev[K];
+      end;
+
+      for J := 0 to Min(LHashLen, AKeyLength - (I - 1) * LHashLen) - 1 do
+        Result[(I - 1) * LHashLen + J] := LBlock[J];
+    end;
+  finally
+    if Length(LPasswordBytes) > 0 then
+      FillChar(LPasswordBytes[0], Length(LPasswordBytes), 0);
   end;
 end;
 

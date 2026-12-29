@@ -20,8 +20,8 @@ uses
   System.Generics.Defaults, System.TypInfo,
   System.Net.HttpClient, System.Net.URLClient, System.Net.HttpClientComponent,
   System.NetEncoding, System.JSON, System.RegularExpressions,
-  IdDNSResolver, IdGlobal, IdStack, IdTCPClient, IdHTTP, IdSSLOpenSSL,
-  IdUDPClient, IdICMPClient, IdURI;
+  IdDNSResolver, IdGlobal, IdStack, IdTCPClient,
+  IdUDPClient, IdICMPClient, IdURI, DeepBase.Net.IpUtils;
 
 type
   ENetException = class(Exception);
@@ -1193,38 +1193,22 @@ end;
 
 constructor TIPv4Address.Create(const AAddress: string);
 var
-  LParts: TArray<string>;
-  LValues: array[0..3] of Integer;
-  I: Integer;
+  B0, B1, B2, B3: Byte;
 begin
-  LParts := AAddress.Split(['.']);
-  if Length(LParts) <> 4 then
+  if not ParseIPv4Octets(AAddress, B0, B1, B2, B3) then
     raise ENetException.CreateFmt('Invalid IPv4 address: %s', [AAddress]);
-  
-  for I := 0 to 3 do
-  begin
-    if not TryStrToInt(LParts[I], LValues[I]) then
-      raise ENetException.CreateFmt('Invalid IPv4 address: %s', [AAddress]);
-    if (LValues[I] < 0) or (LValues[I] > 255) then
-      raise ENetException.CreateFmt('IPv4 octet out of range: %s', [AAddress]);
-    Octets[I] := LValues[I];
-  end;
+  Octets[0] := B0; Octets[1] := B1; Octets[2] := B2; Octets[3] := B3;
 end;
 
 constructor TIPv4Address.Create(A, B, C, D: Byte);
 begin
-  Octets[0] := A;
-  Octets[1] := B;
-  Octets[2] := C;
-  Octets[3] := D;
+  Octets[0] := A; Octets[1] := B; Octets[2] := C; Octets[3] := D;
 end;
 
 constructor TIPv4Address.Create(AValue: Cardinal);
 begin
-  Octets[0] := (AValue shr 24) and $FF;
-  Octets[1] := (AValue shr 16) and $FF;
-  Octets[2] := (AValue shr 8) and $FF;
-  Octets[3] := AValue and $FF;
+  Octets[0] := (AValue shr 24) and $FF; Octets[1] := (AValue shr 16) and $FF;
+  Octets[2] := (AValue shr 8) and $FF; Octets[3] := AValue and $FF;
 end;
 
 function TIPv4Address.ToString: string;
@@ -1234,24 +1218,12 @@ end;
 
 function TIPv4Address.ToInteger: Cardinal;
 begin
-  Result := (Cardinal(Octets[0]) shl 24) or
-            (Cardinal(Octets[1]) shl 16) or
-            (Cardinal(Octets[2]) shl 8) or
-            Cardinal(Octets[3]);
+  Result := IPv4OctetsToCardinal(Octets[0], Octets[1], Octets[2], Octets[3]);
 end;
 
 function TIPv4Address.IsPrivate: Boolean;
 begin
-  // 10.0.0.0/8
-  if Octets[0] = 10 then
-    Exit(True);
-  // 172.16.0.0/12
-  if (Octets[0] = 172) and (Octets[1] >= 16) and (Octets[1] <= 31) then
-    Exit(True);
-  // 192.168.0.0/16
-  if (Octets[0] = 192) and (Octets[1] = 168) then
-    Exit(True);
-  Result := False;
+  Result := IsPrivateIPv4Octets(Octets[0], Octets[1]);
 end;
 
 function TIPv4Address.IsLoopback: Boolean;
@@ -1662,221 +1634,34 @@ begin
 end;
 
 class function TNetworkUtils.BuildUrl(const ABase: string; const AParams: array of TPair<string, string>): string;
-var
-  LPair: TPair<string, string>;
-  LQuery: string;
-begin
-  Result := ABase;
-  LQuery := '';
-  for LPair in AParams do
-  begin
-    if LQuery <> '' then
-      LQuery := LQuery + '&';
-    LQuery := LQuery + UrlEncode(LPair.Key) + '=' + UrlEncode(LPair.Value);
-  end;
-  if LQuery <> '' then
-  begin
-    if Pos('?', Result) > 0 then
-      Result := Result + '&' + LQuery
-    else
-      Result := Result + '?' + LQuery;
-  end;
-end;
+begin Result := BuildQueryUrl(ABase, AParams); end;
 
 class function TNetworkUtils.ParseUrl(const AUrl: string; out AScheme, AHost, APath: string; out APort: Integer): Boolean;
-var
-  LUri: TUri;
-begin
-  try
-    LUri := TUri.Create(AUrl);
-    AScheme := LUri.Scheme;
-    AHost := LUri.Host;
-    APath := LUri.Path;
-    APort := LUri.Port;
-    if APort = 0 then
-    begin
-      if AScheme = 'https' then
-        APort := 443
-      else
-        APort := 80;
-    end;
-    Result := True;
-  except
-    Result := False;
-  end;
-end;
+begin Result := ParseUrlParts(AUrl, AScheme, AHost, APath, APort); end;
 
 class function TNetworkUtils.JoinUrl(const ABase, ARelative: string): string;
-begin
-  if ARelative.StartsWith('http://') or ARelative.StartsWith('https://') then
-    Exit(ARelative);
-    
-  if ARelative.StartsWith('/') then
-  begin
-    // Absolute path
-    if ABase.EndsWith('/') then
-      Result := ABase + ARelative.Substring(1)
-    else
-      Result := ABase + ARelative;
-  end
-  else
-  begin
-    // Relative path
-    if ABase.EndsWith('/') then
-      Result := ABase + ARelative
-    else
-      Result := ABase + '/' + ARelative;
-  end;
-end;
+begin Result := JoinRelativeUrl(ABase, ARelative); end;
 
 class function TNetworkUtils.ResolveRedirectUrl(const ABaseUrl, ALocation: string): string;
-var
-  LUri: TURI;
-  LBase, LPath, LDir: string;
-  LSlash: Integer;
-begin
-  // Absolute target: pass through (the next hop re-validates it; a non-http
-  // scheme is rejected there, fail-closed).
-  if ALocation.StartsWith('http://') or ALocation.StartsWith('https://') or
-     (Pos('://', ALocation) > 1) then
-    Exit(ALocation);
-  LUri := TURI.Create(ABaseUrl);
-  LBase := LUri.Scheme + '://' + LUri.Host;
-  if (LUri.Port <> 0) and
-     not (((LUri.Scheme = 'http') and (LUri.Port = 80)) or
-          ((LUri.Scheme = 'https') and (LUri.Port = 443))) then
-    LBase := LBase + ':' + LUri.Port.ToString;
-  if ALocation.StartsWith('/') then
-    Exit(LBase + ALocation);
-  if ALocation.StartsWith('?') then
-    Exit(LBase + LUri.Path + ALocation);
-  // Relative reference: merge with the base path directory.
-  LPath := LUri.Path;
-  LSlash := LPath.LastIndexOf('/');
-  if LSlash < 0 then
-    LDir := '/'
-  else
-    LDir := LPath.Substring(0, LSlash + 1);
-  Result := LBase + LDir + ALocation;
-end;
+begin Result := ResolveHttpRedirectUrl(ABaseUrl, ALocation); end;
 
 class function TNetworkUtils.IsValidIPv4(const AAddress: string): Boolean;
-var
-  LParts: TArray<string>;
-  I, LValue: Integer;
-begin
-  LParts := AAddress.Split(['.']);
-  if Length(LParts) <> 4 then
-    Exit(False);
-    
-  for I := 0 to 3 do
-  begin
-    if not TryStrToInt(LParts[I], LValue) then
-      Exit(False);
-    if (LValue < 0) or (LValue > 255) then
-      Exit(False);
-  end;
-  Result := True;
-end;
+begin Result := IsValidIPv4Addr(AAddress); end;
 
 class function TNetworkUtils.IsValidIPv6(const AAddress: string): Boolean;
-begin
-  // Simple validation - check for valid characters and structure
-  Result := TRegEx.IsMatch(AAddress, 
-    '^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|' +
-    '^([0-9a-fA-F]{1,4}:){1,7}:$|' +
-    '^([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}$|' +
-    '^::([0-9a-fA-F]{1,4}:){0,5}[0-9a-fA-F]{1,4}$|' +
-    '^::$');
-end;
+begin Result := IsValidIPv6Addr(AAddress); end;
 
 class function TNetworkUtils.IsValidHostname(const AHostname: string): Boolean;
-begin
-  // Valid hostname: labels separated by dots, each 1-63 chars, total max 253
-  if (Length(AHostname) = 0) or (Length(AHostname) > 253) then
-    Exit(False);
-    
-  Result := TRegEx.IsMatch(AHostname, 
-    '^(?=.{1,253}$)(?!-)[a-zA-Z0-9-]{1,63}(?<!-)(\.[a-zA-Z0-9-]{1,63})*$');
-end;
+begin Result := IsValidHostNameStr(AHostname); end;
 
 class function TNetworkUtils.IsValidPort(APort: Integer): Boolean;
-begin
-  Result := (APort >= 1) and (APort <= 65535);
-end;
+begin Result := (APort >= 1) and (APort <= 65535); end;
 
 class function TNetworkUtils.GetServiceName(APort: Integer): string;
-begin
-  case APort of
-    20: Result := 'FTP Data';
-    21: Result := 'FTP';
-    22: Result := 'SSH';
-    23: Result := 'Telnet';
-    25: Result := 'SMTP';
-    53: Result := 'DNS';
-    67: Result := 'DHCP Server';
-    68: Result := 'DHCP Client';
-    69: Result := 'TFTP';
-    80: Result := 'HTTP';
-    110: Result := 'POP3';
-    119: Result := 'NNTP';
-    123: Result := 'NTP';
-    135: Result := 'RPC';
-    137: Result := 'NetBIOS Name';
-    138: Result := 'NetBIOS Datagram';
-    139: Result := 'NetBIOS Session';
-    143: Result := 'IMAP';
-    161: Result := 'SNMP';
-    162: Result := 'SNMP Trap';
-    389: Result := 'LDAP';
-    443: Result := 'HTTPS';
-    445: Result := 'SMB';
-    465: Result := 'SMTPS';
-    514: Result := 'Syslog';
-    587: Result := 'SMTP Submission';
-    636: Result := 'LDAPS';
-    993: Result := 'IMAPS';
-    995: Result := 'POP3S';
-    1433: Result := 'MS SQL';
-    1521: Result := 'Oracle';
-    3306: Result := 'MySQL';
-    3389: Result := 'RDP';
-    5432: Result := 'PostgreSQL';
-    5900: Result := 'VNC';
-    6379: Result := 'Redis';
-    8080: Result := 'HTTP Proxy';
-    8443: Result := 'HTTPS Alt';
-    27017: Result := 'MongoDB';
-  else
-    Result := '';
-  end;
-end;
+begin Result := GetWellKnownServiceName(APort); end;
 
 class function TNetworkUtils.GetServicePort(const AServiceName: string): Integer;
-var
-  LName: string;
-begin
-  LName := LowerCase(AServiceName);
-  if LName = 'ftp' then Result := 21
-  else if LName = 'ssh' then Result := 22
-  else if LName = 'telnet' then Result := 23
-  else if LName = 'smtp' then Result := 25
-  else if LName = 'dns' then Result := 53
-  else if LName = 'http' then Result := 80
-  else if LName = 'pop3' then Result := 110
-  else if LName = 'imap' then Result := 143
-  else if LName = 'https' then Result := 443
-  else if LName = 'smtps' then Result := 465
-  else if LName = 'imaps' then Result := 993
-  else if LName = 'pop3s' then Result := 995
-  else if LName = 'mssql' then Result := 1433
-  else if LName = 'mysql' then Result := 3306
-  else if LName = 'rdp' then Result := 3389
-  else if LName = 'postgresql' then Result := 5432
-  else if LName = 'redis' then Result := 6379
-  else if LName = 'mongodb' then Result := 27017
-  else Result := 0;
-end;
+begin Result := GetWellKnownServicePort(AServiceName); end;
 
 { TIPUtils }
 
@@ -1941,167 +1726,27 @@ begin
 end;
 
 class function TIPUtils.IsLinkLocalIP(const AAddress: string): Boolean;
-var
-  LIP: TIPv4Address;
-  LLower: string;
-begin
-  if TIPv4Address.TryParse(AAddress, LIP) then
-    Exit((LIP.Octets[0] = 169) and (LIP.Octets[1] = 254));
-
-  // IPv6 link-local range: fe80::/10 (fe8x-febx)
-  LLower := LowerCase(Trim(AAddress));
-  Result := LLower.StartsWith('fe8') or
-            LLower.StartsWith('fe9') or
-            LLower.StartsWith('fea') or
-            LLower.StartsWith('feb');
-end;
+begin Result := IsLinkLocalIPStr(AAddress); end;
 
 class function TIPUtils.IsMulticastIP(const AAddress: string): Boolean;
-var
-  LIP: TIPv4Address;
-begin
-  if not TIPv4Address.TryParse(AAddress, LIP) then
-    Exit(False);
-  Result := LIP.IsMulticast;
-end;
+var LIP: TIPv4Address;
+begin Result := TIPv4Address.TryParse(AAddress, LIP) and LIP.IsMulticast; end;
 
 class function TIPUtils.IsReservedIP(const AAddress: string): Boolean;
-var
-  LIP: TIPv4Address;
-begin
-  if not TIPv4Address.TryParse(AAddress, LIP) then
-    Exit(False);
-    
-  // 0.0.0.0/8 - Current network
-  if LIP.Octets[0] = 0 then
-    Exit(True);
-  // 100.64.0.0/10 - Carrier-grade NAT
-  if (LIP.Octets[0] = 100) and (LIP.Octets[1] >= 64) and (LIP.Octets[1] <= 127) then
-    Exit(True);
-  // 169.254.0.0/16 - Link-local
-  if (LIP.Octets[0] = 169) and (LIP.Octets[1] = 254) then
-    Exit(True);
-  // 192.0.0.0/24 - IETF Protocol Assignments
-  if (LIP.Octets[0] = 192) and (LIP.Octets[1] = 0) and (LIP.Octets[2] = 0) then
-    Exit(True);
-  // 192.0.2.0/24 - TEST-NET-1
-  if (LIP.Octets[0] = 192) and (LIP.Octets[1] = 0) and (LIP.Octets[2] = 2) then
-    Exit(True);
-  // 198.51.100.0/24 - TEST-NET-2
-  if (LIP.Octets[0] = 198) and (LIP.Octets[1] = 51) and (LIP.Octets[2] = 100) then
-    Exit(True);
-  // 203.0.113.0/24 - TEST-NET-3
-  if (LIP.Octets[0] = 203) and (LIP.Octets[1] = 0) and (LIP.Octets[2] = 113) then
-    Exit(True);
-  // 240.0.0.0/4 - Reserved for future use
-  if LIP.Octets[0] >= 240 then
-    Exit(True);
-    
-  Result := False;
-end;
+begin Result := IsReservedIPv4Str(AAddress); end;
 
 class function TIPUtils.CompareIPv4(const A, B: string): Integer;
-var
-  LAddrA, LAddrB: TIPv4Address;
-  LIntA, LIntB: Cardinal;
-begin
-  LAddrA := TIPv4Address.Create(A);
-  LAddrB := TIPv4Address.Create(B);
-  LIntA := LAddrA.ToInteger;
-  LIntB := LAddrB.ToInteger;
-  
-  if LIntA < LIntB then
-    Result := -1
-  else if LIntA > LIntB then
-    Result := 1
-  else
-    Result := 0;
-end;
+begin Result := CompareIPv4Str(A, B); end;
 
 class function TIPUtils.SortIPv4Addresses(const AAddresses: TArray<string>): TArray<string>;
-begin
-  Result := Copy(AAddresses);
-  TArray.Sort<string>(Result, TComparer<string>.Construct(
-    function(const A, B: string): Integer
-    begin
-      Result := CompareIPv4(A, B);
-    end
-  ));
-end;
+begin Result := SortIPv4StrList(AAddresses); end;
 
 class function TNetworkUtils.IsValidHttpHeader(const AName, AValue: string): Boolean;
-begin
-  Result := False;
-  
-  // 检查头部名称
-  if AName.IsEmpty or (Length(AName) > 255) then
-    Exit;
-    
-  // 头部名称只能包含可见ASCII字符，不能包含分隔符
-  for var C in AName do
-  begin
-    if (Ord(C) < 33) or (Ord(C) > 126) or 
-       CharInSet(C, ['(', ')', '<', '>', '@', ',', ';', ':', '\', '"', '/', '[', ']', '?', '=', '{', '}', ' ', #9]) then
-      Exit;
-  end;
-  
-  // 检查头部值
-  if Length(AValue) > 8192 then // 限制头部值长度
-    Exit;
-    
-  // 头部值不能包含控制字符（除了TAB）
-  for var C in AValue do
-  begin
-    if (Ord(C) < 32) and (C <> #9) then
-      Exit;
-    if Ord(C) = 127 then
-      Exit;
-  end;
-  
-  // 检查是否包含CRLF注入
-  if AValue.Contains(#13) or AValue.Contains(#10) then
-    Exit;
-    
-  Result := True;
-end;
+begin Result := IsValidHttpHeaderPair(AName, AValue); end;
 
 class function TNetworkUtils.IsUnsafeResolvedAddress(const AAddress: string;
   AAllowPrivateNet, AAllowLocalHost: Boolean): Boolean;
-var
-  LAddress: string;
-  LZoneIndex: Integer;
-begin
-  LAddress := LowerCase(Trim(AAddress));
-  if LAddress = '' then
-    Exit(True);
-
-  if (Length(LAddress) > 2) and LAddress.StartsWith('[') and LAddress.EndsWith(']') then
-    LAddress := Copy(LAddress, 2, Length(LAddress) - 2);
-
-  LZoneIndex := Pos('%', LAddress);
-  if LZoneIndex > 0 then
-    LAddress := Copy(LAddress, 1, LZoneIndex - 1);
-
-  if (not AAllowPrivateNet) and
-     (TIPUtils.IsPrivateIP(LAddress) or TIPUtils.IsLinkLocalIP(LAddress)) then
-    Exit(True);
-
-  // IPv6 Unique Local Address: fc00::/7
-  if (not AAllowPrivateNet) and TNetworkUtils.IsValidIPv6(LAddress) and
-     (LAddress.StartsWith('fc') or LAddress.StartsWith('fd')) then
-    Exit(True);
-
-  if (not AAllowLocalHost) and
-     (TIPUtils.IsLoopbackIP(LAddress) or
-      SameText(LAddress, '::1') or
-      SameText(LAddress, '0:0:0:0:0:0:0:1')) then
-    Exit(True);
-
-  if SameText(LAddress, '169.254.169.254') then
-    Exit(True);
-
-  Result := False;
-end;
+begin Result := IsUnsafeResolvedAddr(AAddress, AAllowPrivateNet, AAllowLocalHost); end;
 
 class procedure TNetworkUtils.ValidateResolvedHostForHttp(const AHost: string;
   AAllowPrivateNet, AAllowLocalHost: Boolean);

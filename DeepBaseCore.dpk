@@ -63,6 +63,8 @@ contains
   DeepBase.Hotkeys.Exchange in 'Core\DeepBase.Hotkeys.Exchange.pas',
   DeepBase.Theme in 'Core\DeepBase.Theme.pas',
   DeepBase.Protection in 'Core\DeepBase.Protection.pas',
+  DeepBase.Crypto.Platform in 'Core\DeepBase.Crypto.Platform.pas',
+  DeepBase.Crypto.PBKDF2 in 'Core\DeepBase.Crypto.PBKDF2.pas',
   DeepBase.Interfaces in 'Core\DeepBase.Interfaces.pas',
   DeepBase.Constants in 'Core\DeepBase.Constants.pas',
   DeepBase.Exceptions in 'Core\DeepBase.Exceptions.pas',

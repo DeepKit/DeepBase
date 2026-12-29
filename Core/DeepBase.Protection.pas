@@ -5,31 +5,9 @@ interface
 uses
   Winapi.Windows, System.SysUtils, System.Classes, System.Hash, System.NetEncoding,
   System.IOUtils, System.AnsiStrings, System.DateUtils, System.Math,
-  DeepBase.Logging, DeepBase.Exceptions;
+  DeepBase.Logging, DeepBase.Exceptions, DeepBase.Crypto.Platform;
 
 const
-  // Windows Crypto API 常量
-  PROV_RSA_FULL = 1;
-  PROV_RSA_AES = 24;
-  CRYPT_VERIFYCONTEXT = $F0000000;
-  CRYPT_EXPORTABLE = $00000001;
-  CALG_SHA_256 = $0000800c;
-  CALG_AES_256 = $00006610;
-  KP_MODE = 4;
-  KP_IV = 1;
-  CRYPT_MODE_CBC = 1;
-  HP_HASHVAL = 2;
-  MS_ENH_RSA_AES_PROV = 'Microsoft Enhanced RSA and AES Cryptographic Provider';
-
-  // Windows CNG / BCrypt constants for AES-256-GCM
-  BCRYPT_DLL = 'bcrypt.dll';
-  BCRYPT_AES_ALGORITHM = 'AES';
-  BCRYPT_CHAIN_MODE_GCM = 'ChainingModeGCM';
-  BCRYPT_CHAINING_MODE = 'ChainingMode';
-  BCRYPT_OBJECT_LENGTH = 'ObjectLength';
-  BCRYPT_USE_SYSTEM_PREFERRED_RNG = $00000002;
-  STATUS_SUCCESS = 0;
-
   BASIC_PROTECTION_GCM_TEXT_PREFIX = 'UBG1|';
   BASIC_PROTECTION_GCM_MAGIC: array[0..3] of Byte = ($55, $42, $47, $31); // UBG1
   BASIC_PROTECTION_GCM_NONCE_SIZE = 12;
@@ -47,95 +25,6 @@ const
     BASIC_PROTECTION_PBKDF2_NONCE_SIZE + BASIC_PROTECTION_PBKDF2_TAG_SIZE;
   // Text prefix for password-based PBKDF2 encryption (EncryptSensitiveData)
   BASIC_PROTECTION_PBKDF2_TEXT_PREFIX = 'UBP1|';
-
-type
-  HCRYPTPROV = THandle;
-  HCRYPTKEY = THandle;
-  HCRYPTHASH = THandle;
-  BCRYPT_ALG_HANDLE = THandle;
-  BCRYPT_KEY_HANDLE = THandle;
-  NTSTATUS = LongInt;
-
-  BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO = record
-    cbSize: ULONG;
-    dwInfoVersion: ULONG;
-    pbNonce: PByte;
-    cbNonce: ULONG;
-    pbAuthData: PByte;
-    cbAuthData: ULONG;
-    pbTag: PByte;
-    cbTag: ULONG;
-    pbMacContext: PByte;
-    cbMacContext: ULONG;
-    cbAAD: ULONG;
-    cbData: UInt64;
-    dwFlags: ULONG;
-  end;
-  PBCRYPT_AUTHENTICATED_CIPHER_MODE_INFO = ^BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO;
-
-// Windows Crypto API 函数声明
-function CryptAcquireContext(var phProv: HCRYPTPROV; pszContainer: PAnsiChar;
-  pszProvider: PAnsiChar; dwProvType: DWORD; dwFlags: DWORD): BOOL; stdcall; external 'advapi32.dll' name 'CryptAcquireContextA';
-
-function CryptReleaseContext(hProv: HCRYPTPROV; dwFlags: DWORD): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptGenRandom(hProv: HCRYPTPROV; dwLen: DWORD; pbBuffer: PByte): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptCreateHash(hProv: HCRYPTPROV; Algid: DWORD; hKey: HCRYPTKEY;
-  dwFlags: DWORD; var phHash: HCRYPTHASH): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptHashData(hHash: HCRYPTHASH; pbData: PByte; dwDataLen: DWORD;
-  dwFlags: DWORD): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptDeriveKey(hProv: HCRYPTPROV; Algid: DWORD; hBaseData: HCRYPTHASH;
-  dwFlags: DWORD; var phKey: HCRYPTKEY): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptSetKeyParam(hKey: HCRYPTKEY; dwParam: DWORD; pbData: PByte;
-  dwFlags: DWORD): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptEncrypt(hKey: HCRYPTKEY; hHash: HCRYPTHASH; Final: BOOL;
-  dwFlags: DWORD; pbData: PByte; var pdwDataLen: DWORD; dwBufLen: DWORD): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptDecrypt(hKey: HCRYPTKEY; hHash: HCRYPTHASH; Final: BOOL;
-  dwFlags: DWORD; pbData: PByte; var pdwDataLen: DWORD): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptDestroyKey(hKey: HCRYPTKEY): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptDestroyHash(hHash: HCRYPTHASH): BOOL; stdcall; external 'advapi32.dll';
-
-function CryptGetHashParam(hHash: HCRYPTHASH; dwParam: DWORD; pbData: PByte;
-  var pdwDataLen: DWORD; dwFlags: DWORD): BOOL; stdcall; external 'advapi32.dll';
-
-// Windows CNG / BCrypt 函数声明
-function BCryptOpenAlgorithmProvider(out phAlgorithm: BCRYPT_ALG_HANDLE;
-  pszAlgId: PWideChar; pszImplementation: PWideChar; dwFlags: ULONG): NTSTATUS; stdcall; external BCRYPT_DLL;
-
-function BCryptCloseAlgorithmProvider(hAlgorithm: BCRYPT_ALG_HANDLE;
-  dwFlags: ULONG): NTSTATUS; stdcall; external BCRYPT_DLL;
-
-function BCryptGetProperty(hObject: THandle; pszProperty: PWideChar;
-  pbOutput: PByte; cbOutput: ULONG; out pcbResult: ULONG;
-  dwFlags: ULONG): NTSTATUS; stdcall; external BCRYPT_DLL;
-
-function BCryptSetProperty(hObject: THandle; pszProperty: PWideChar;
-  pbInput: PByte; cbInput: ULONG; dwFlags: ULONG): NTSTATUS; stdcall; external BCRYPT_DLL;
-
-function BCryptGenerateSymmetricKey(hAlgorithm: BCRYPT_ALG_HANDLE;
-  out phKey: BCRYPT_KEY_HANDLE; pbKeyObject: PByte; cbKeyObject: ULONG;
-  pbSecret: PByte; cbSecret: ULONG; dwFlags: ULONG): NTSTATUS; stdcall; external BCRYPT_DLL;
-
-function BCryptDestroyKey(hKey: BCRYPT_KEY_HANDLE): NTSTATUS; stdcall; external BCRYPT_DLL;
-
-function BCryptEncrypt(hKey: BCRYPT_KEY_HANDLE; pbInput: PByte; cbInput: ULONG;
-  pPaddingInfo: Pointer; pbIV: PByte; cbIV: ULONG; pbOutput: PByte;
-  cbOutput: ULONG; out pcbResult: ULONG; dwFlags: ULONG): NTSTATUS; stdcall; external BCRYPT_DLL;
-
-function BCryptDecrypt(hKey: BCRYPT_KEY_HANDLE; pbInput: PByte; cbInput: ULONG;
-  pPaddingInfo: Pointer; pbIV: PByte; cbIV: ULONG; pbOutput: PByte;
-  cbOutput: ULONG; out pcbResult: ULONG; dwFlags: ULONG): NTSTATUS; stdcall; external BCRYPT_DLL;
-
-function BCryptGenRandom(hAlgorithm: BCRYPT_ALG_HANDLE; pbBuffer: PByte;
-  cbBuffer: ULONG; dwFlags: ULONG): NTSTATUS; stdcall; external BCRYPT_DLL;
 
 type
   TBasicProtection = class
@@ -701,9 +590,6 @@ class function TBasicProtection.DeriveAes256KeyPBKDF2(
   const APassword: string; const ASalt: TBytes; AIterations: Integer): TBytes;
 var
   LPasswordBytes: TBytes;
-  LSaltPlusBlock: TBytes;
-  LBlock, LUTemp: TBytes;
-  I, J: Integer;
 begin
   if Trim(APassword) = '' then
     raise EMissingConfigurationException.Create('Password is required');
@@ -712,49 +598,16 @@ begin
   if AIterations < 1000 then
     raise EMissingConfigurationException.CreateFmt(
       'PBKDF2 iteration count too low: %d (minimum 1000)', [AIterations]);
+  if AIterations > 10000000 then
+    raise EMissingConfigurationException.CreateFmt(
+      'PBKDF2 iteration count exceeds safety cap: %d', [AIterations]);
 
   LPasswordBytes := TEncoding.UTF8.GetBytes(APassword);
   try
-    SetLength(Result, 32);
-    SetLength(LSaltPlusBlock, Length(ASalt) + 4);
-    Move(ASalt[0], LSaltPlusBlock[0], Length(ASalt));
-
-    // PBKDF2-HMAC-SHA256 (RFC 2898 §5.2).
-    // 32 bytes fits in a single HMAC block (dkLen <= hLen), so the outer
-    // loop runs exactly once (block index = 1).
-    //
-    // U_1  = HMAC-SHA256(password, salt || INT_32_BE(1))
-    // U_j  = HMAC-SHA256(password, U_{j-1})     for j = 2..iterations
-    // DK   = U_1 xor U_2 xor ... xor U_c
-    LSaltPlusBlock[Length(ASalt)]     := 0;
-    LSaltPlusBlock[Length(ASalt) + 1] := 0;
-    LSaltPlusBlock[Length(ASalt) + 2] := 0;
-    LSaltPlusBlock[Length(ASalt) + 3] := 1; // INT_32_BE block index = 1
-
-    // U_1
-    LBlock := THashSHA2.GetHMACAsBytes(LSaltPlusBlock, LPasswordBytes);
-    Result := Copy(LBlock);
-
-    // U_2 .. U_c; accumulate XOR directly into Result
-    for J := 2 to AIterations do
-    begin
-      LUTemp := THashSHA2.GetHMACAsBytes(LBlock, LPasswordBytes);
-      for I := 0 to 31 do
-        Result[I] := Result[I] xor LUTemp[I];
-      LBlock := LUTemp;
-    end;
+    Result := CNG_PBKDF2_SHA256(LPasswordBytes, ASalt, AIterations, 32);
   finally
-    // Zeroize ALL intermediate key material on the heap, including the
-    // UTF-8 password bytes and the salt||block buffer, so a memory dump
-    // cannot recover the password or derive inputs (CORE-R3-003 fix).
     if Length(LPasswordBytes) > 0 then
       FillChar(LPasswordBytes[0], Length(LPasswordBytes), 0);
-    if Length(LSaltPlusBlock) > 0 then
-      FillChar(LSaltPlusBlock[0], Length(LSaltPlusBlock), 0);
-    if Length(LBlock) > 0 then
-      FillChar(LBlock[0], Length(LBlock), 0);
-    if Length(LUTemp) > 0 then
-      FillChar(LUTemp[0], Length(LUTemp), 0);
   end;
 end;
 
