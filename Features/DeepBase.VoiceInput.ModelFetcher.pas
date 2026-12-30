@@ -23,6 +23,7 @@ const
   MODEL_FETCH_DEFAULT_TIMEOUT_MS = 30000;
   MODEL_FETCH_MAX_RETRIES = 3;
   MODEL_HASH_CHUNK_BYTES = 65536;
+  FILE_FLAG_OPEN_REPARSE_POINT_VAL = $00200000;
 
 type
   TModelAssetSpec = record
@@ -134,6 +135,11 @@ uses
   DeepBase.VoiceInput.Engine;
 
 type
+  TOwnedHandleStream = class(THandleStream)
+  public
+    destructor Destroy; override;
+  end;
+
   TAbortableReceiveHelper = class
   private
     FIsAborted: TFunc<Boolean>;
@@ -143,6 +149,16 @@ type
     procedure HandleReceiveData(const Sender: TObject; AContentLength, AReadCount: Int64;
       var AAbort: Boolean);
   end;
+
+destructor TOwnedHandleStream.Destroy;
+var
+  LH: THandle;
+begin
+  LH := Handle;
+  inherited Destroy;
+  if (LH <> 0) and (LH <> INVALID_HANDLE_VALUE) then
+    CloseHandle(LH);
+end;
 
 procedure TAbortableReceiveHelper.HandleReceiveData(const Sender: TObject;
   AContentLength, AReadCount: Int64; var AAbort: Boolean);
@@ -539,7 +555,10 @@ var
   LTargetPath, LPartPath, LStagePath, LLastErr: string;
   LAttempt, LStatus: Integer;
   LStartOffset, LTotalBytes: Int64;
-  LStream: TFileStream;
+  LPartHandle: THandle;
+  LPartInfo: TByHandleFileInformation;
+  LDisp: DWORD;
+  LStream: TStream;
   LTransport: TModelRangeRequestFunc;
   LOk, LNeedRestart: Boolean;
 begin
@@ -570,6 +589,13 @@ begin
 
   LPartPath := LTargetPath + '.part';
   LStagePath := LTargetPath + '.verified';
+  if HasReparsePointOnPathOrAncestors(LTargetPath) or
+     HasReparsePointOnPathOrAncestors(LPartPath) or
+     HasReparsePointOnPathOrAncestors(LStagePath) then
+  begin
+    AError := '检测到重解析点（符号链接或目录联接），拒绝读写模型文件：' + ASpec.FileName;
+    Exit(False);
+  end;
   LTransport := FRangeTransport;
   if not Assigned(LTransport) then
     LTransport := DefaultRangeDownload;
@@ -580,6 +606,14 @@ begin
     if IsAborted then
     begin
       AError := '用户已取消模型下载';
+      Exit(False);
+    end;
+
+    if HasReparsePointOnPathOrAncestors(LTargetPath) or
+       HasReparsePointOnPathOrAncestors(LPartPath) or
+       HasReparsePointOnPathOrAncestors(LStagePath) then
+    begin
+      AError := '检测到重解析点（符号链接或目录联接），拒绝读写模型文件：' + ASpec.FileName;
       Exit(False);
     end;
 
@@ -618,9 +652,30 @@ begin
     LStatus := 0;
     LTotalBytes := 0;
     if LStartOffset > 0 then
-      LStream := TFileStream.Create(LPartPath, fmOpenReadWrite or fmShareDenyWrite)
+      LDisp := OPEN_EXISTING
     else
-      LStream := TFileStream.Create(LPartPath, fmCreate or fmShareDenyWrite);
+      LDisp := CREATE_ALWAYS;
+    LPartHandle := CreateFileW(
+      PChar(LPartPath),
+      GENERIC_READ or GENERIC_WRITE,
+      FILE_SHARE_READ,
+      nil,
+      LDisp,
+      FILE_ATTRIBUTE_NORMAL or FILE_FLAG_OPEN_REPARSE_POINT_VAL,
+      0);
+    if LPartHandle = INVALID_HANDLE_VALUE then
+    begin
+      AError := Format('无法安全打开临时模型文件（err=%d）：%s', [GetLastError, ASpec.FileName]);
+      Exit(False);
+    end;
+    if (not GetFileInformationByHandle(LPartHandle, LPartInfo)) or
+       ((LPartInfo.dwFileAttributes and (FILE_ATTRIBUTE_DIRECTORY or FILE_ATTRIBUTE_REPARSE_POINT)) <> 0) then
+    begin
+      CloseHandle(LPartHandle);
+      AError := '检测到临时模型文件为目录或重解析点，拒绝写入：' + ASpec.FileName;
+      Exit(False);
+    end;
+    LStream := TOwnedHandleStream.Create(LPartHandle);
     try
       if LStartOffset > 0 then
         LStream.Seek(0, soEnd);

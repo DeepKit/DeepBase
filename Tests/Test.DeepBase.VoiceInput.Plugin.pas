@@ -20,6 +20,7 @@ uses
   System.Classes,
   System.IOUtils,
   System.Hash,
+  System.NetEncoding,
   System.JSON,
   System.Types,
   Winapi.Windows,
@@ -58,6 +59,8 @@ type
     [Test]
     procedure Test_ModelFetcher_PortableIsolationAndPathTraversalReject;
     [Test]
+    procedure Test_ModelFetcher_PartPathReparsePoint_Rejected;
+    [Test]
     procedure Test_ModelFetcher_AbortStopsCleanly;
     [Test]
     procedure Test_Bridge_LazyInitEscCleanupInjectAndClipboardFallback;
@@ -67,6 +70,8 @@ type
     procedure Test_Overlay_NonActivatingFlagsDpiClampAndPngExport;
     [Test]
     procedure Test_SignedDll_FailClosedOnTamperedManifestOrBytes;
+    [Test]
+    procedure Test_VoicePlugin_UnsignedOnnxDll_RejectedFailClosed;
   end;
 
 implementation
@@ -500,6 +505,65 @@ begin
   end;
 end;
 
+procedure TTestDeepBaseVoiceInputPlugin.Test_ModelFetcher_PartPathReparsePoint_Rejected;
+var
+  LTargetDir, LOutsideDir, LPartPath, LVictimFile, LCmd: string;
+  LSi: TStartupInfo;
+  LPi: TProcessInformation;
+  LFetcher: TDeepBaseSharedModelFetcher;
+  LSpec: TModelAssetSpec;
+  LRes: TModelFetchResult;
+begin
+  LTargetDir := TPath.Combine(FTempDir, 'part_reparse_target');
+  LOutsideDir := TPath.Combine(FTempDir, 'part_reparse_outside');
+  ForceDirectories(LTargetDir);
+  ForceDirectories(LOutsideDir);
+  LVictimFile := TPath.Combine(LOutsideDir, 'victim.txt');
+  TFile.WriteAllText(LVictimFile, 'keep');
+  LPartPath := TPath.Combine(LTargetDir, 'tokens.txt.part');
+
+  ZeroMemory(@LSi, SizeOf(LSi));
+  LSi.cb := SizeOf(LSi);
+  LSi.dwFlags := STARTF_USESHOWWINDOW;
+  LSi.wShowWindow := SW_HIDE;
+  LCmd := Format('cmd.exe /c mklink /J "%s" "%s"', [LPartPath, LOutsideDir]);
+  if CreateProcessW(nil, PChar(LCmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, LSi, LPi) then
+  begin
+    WaitForSingleObject(LPi.hProcess, 5000);
+    CloseHandle(LPi.hThread);
+    CloseHandle(LPi.hProcess);
+  end;
+  Assert.IsTrue(TDeepBaseSharedModelFetcher.HasReparsePointOnPathOrAncestors(LPartPath),
+    'Pre-planted .part junction must be created and detected');
+
+  LSpec.FileName := 'tokens.txt';
+  LSpec.Url := 'https://deepkit.top/models/tokens.txt';
+  LSpec.ExpectedSha256 := LowerCase(THashSHA2.GetHashString('hello'));
+  LSpec.ExpectedBytes := 5;
+  LFetcher := TDeepBaseSharedModelFetcher.Create(2000, 1);
+  try
+    LFetcher.RangeTransport :=
+      function(const AUrl: string; AStartByte: Int64; AOutStream: TStream;
+        const AIsAborted: TFunc<Boolean>; const AOnBytes: TProc<Int64, Int64>;
+        out AStatusCode: Integer; out ATotalBytes: Int64; out AError: string): Boolean
+      var
+        LB: TBytes;
+      begin
+        LB := TEncoding.UTF8.GetBytes('hello');
+        AStatusCode := 200;
+        ATotalBytes := Length(LB);
+        AOutStream.WriteBuffer(LB[0], Length(LB));
+        AError := '';
+        Result := True;
+      end;
+    LRes := LFetcher.FetchAssets(LTargetDir, [LSpec]);
+    Assert.IsFalse(LRes.Success, 'FetchAssets must fail closed on .part reparse point');
+    Assert.AreEqual('keep', TFile.ReadAllText(LVictimFile));
+  finally
+    LFetcher.Free;
+  end;
+end;
+
 procedure TTestDeepBaseVoiceInputPlugin.Test_ModelFetcher_AbortStopsCleanly;
 var
   LFetcher: TDeepBaseSharedModelFetcher;
@@ -680,6 +744,81 @@ begin
   LVerifier.AddTrustedKey(DEEPKIT_OFFICIAL_PLUGIN_KEY_ID, DEEPKIT_OFFICIAL_PLUGIN_PUB_PEM);
   Assert.IsFalse(LVerifier.VerifyDllTrust(LDllPath, LReason));
   Assert.IsTrue(LReason <> '');
+end;
+
+procedure TTestDeepBaseVoiceInputPlugin.Test_VoicePlugin_UnsignedOnnxDll_RejectedFailClosed;
+var
+  LPluginsSrc, LSharedDir, LFakeOnnx, LFakeModel, LFakeTokens: string;
+  LCreatedShared, LCreatedOnnx, LCreatedModel, LCreatedTokens: Boolean;
+  LMgr: TDeepBasePluginManager;
+  LVerifier: TSignedManifestDllTrustVerifier;
+  LPcm: TBytes;
+  LReqJson, LRespJson, LErr: string;
+  LPluginId: TGUID;
+begin
+  LPluginsSrc := TPath.Combine(ExtractFilePath(ParamStr(0)), 'Plugins\Win64\VoiceInput');
+  Assert.IsTrue(TFile.Exists(TPath.Combine(LPluginsSrc, 'DeepVoiceInput.dll')),
+    'DeepVoiceInput.dll fixture must be present in Plugins\Win64\VoiceInput');
+  Assert.AreEqual(NativeUInt(0), NativeUInt(GetModuleHandleW('onnxruntime.dll')),
+    'onnxruntime.dll must not be preloaded before unsigned-DLL rejection test');
+
+  LSharedDir := TVoiceInputEngine.ResolveSharedModelDir;
+  LCreatedShared := not TDirectory.Exists(LSharedDir);
+  LFakeOnnx := TPath.Combine(LSharedDir, 'onnxruntime.dll');
+  LFakeModel := TPath.Combine(LSharedDir, 'model.int8.onnx');
+  LFakeTokens := TPath.Combine(LSharedDir, 'tokens.txt');
+  Assert.IsFalse(TFile.Exists(LFakeOnnx),
+    'Shared model dir must not already contain onnxruntime.dll during isolated VM test');
+
+  LCreatedOnnx := False;
+  LCreatedModel := False;
+  LCreatedTokens := False;
+  ForceDirectories(LSharedDir);
+  try
+    // Copy an unsigned valid Win64 DLL (DeepVoiceInput.dll) without any manifest entry for onnxruntime.dll.
+    TFile.Copy(TPath.Combine(LPluginsSrc, 'DeepVoiceInput.dll'), LFakeOnnx, False);
+    LCreatedOnnx := True;
+    if not TFile.Exists(LFakeModel) then
+    begin
+      TFile.WriteAllText(LFakeModel, 'dummy-model');
+      LCreatedModel := True;
+    end;
+    if not TFile.Exists(LFakeTokens) then
+    begin
+      TFile.WriteAllText(LFakeTokens, 'a 0');
+      LCreatedTokens := True;
+    end;
+
+    LPluginId := StringToGUID('{4C8E2F1A-7B63-4D52-9E0A-1F3B5D7C9A2E}');
+    LMgr := TDeepBasePluginManager.Create(LPluginsSrc, nil);
+    try
+      LVerifier := TSignedManifestDllTrustVerifier.Create(
+        TPath.Combine(LPluginsSrc, 'plugins.manifest.json'), 1);
+      LVerifier.AddTrustedKey(DEEPKIT_OFFICIAL_PLUGIN_KEY_ID, DEEPKIT_OFFICIAL_PLUGIN_PUB_PEM);
+      LMgr.DllTrustVerifier := LVerifier;
+      LMgr.LoadAllPlugins;
+      Assert.IsTrue(LMgr.IsPluginLoaded(LPluginId), 'DeepVoiceInput.dll must load');
+
+      SetLength(LPcm, 3200);
+      LReqJson := Format(
+        '{"action":"voice.transcribe_pcm16","pcm16_b64":"%s","sample_rate":16000,"allow_high_accuracy":true}',
+        [TNetEncoding.Base64.EncodeBytesToString(LPcm)]);
+      LMgr.InvokePluginJson(LPluginId, LReqJson, LRespJson, LErr);
+      Assert.AreEqual(NativeUInt(0), NativeUInt(GetModuleHandleW('onnxruntime.dll')),
+        'Unsigned onnxruntime.dll without signed manifest MUST NOT be loaded');
+    finally
+      LMgr.Free;
+    end;
+  finally
+    if LCreatedOnnx and TFile.Exists(LFakeOnnx) then
+      TFile.Delete(LFakeOnnx);
+    if LCreatedModel and TFile.Exists(LFakeModel) then
+      TFile.Delete(LFakeModel);
+    if LCreatedTokens and TFile.Exists(LFakeTokens) then
+      TFile.Delete(LFakeTokens);
+    if LCreatedShared and TDirectory.Exists(LSharedDir) then
+      TDirectory.Delete(LSharedDir, True);
+  end;
 end;
 
 initialization

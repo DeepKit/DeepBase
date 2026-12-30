@@ -26,7 +26,10 @@ uses
   System.JSON,
   System.NetEncoding,
   System.IOUtils,
+  System.Hash,
   DeepBase.Plugins.CAbi in '..\..\Core\DeepBase.Plugins.CAbi.pas',
+  DeepBase.Plugins.Verifier in '..\..\Core\DeepBase.Plugins.Verifier.pas',
+  DeepBase.Plugin.OfficialKeys in '..\..\Core\DeepBase.Plugin.OfficialKeys.pas',
   DeepBase.VoiceInput.Engine in '..\..\Core\DeepBase.VoiceInput.Engine.pas',
   DeepBase.VoiceInput.ModelFetcher in '..\..\Features\DeepBase.VoiceInput.ModelFetcher.pas',
   DeepBase.IoC in '..\..\Core\DeepBase.IoC.pas',
@@ -133,9 +136,138 @@ begin
   FHostApi.log(FHostApi.user_ctx, ALevel, @LBuf);
 end;
 
+type
+  TWinTrustFileInfo = record
+    cbStruct: DWORD;
+    pcwszFilePath: PWideChar;
+    hFile: THandle;
+    pgKnownSubject: PGUID;
+  end;
+
+  TWinTrustData = record
+    cbStruct: DWORD;
+    pPolicyCallbackData: Pointer;
+    pSIPClientData: Pointer;
+    dwUIChoice: DWORD;
+    fdwRevocationChecks: DWORD;
+    dwUnionChoice: DWORD;
+    pFile: ^TWinTrustFileInfo;
+    dwStateAction: DWORD;
+    hWVTStateData: THandle;
+    pwszURLReference: PWideChar;
+    dwProvFlags: DWORD;
+    dwUIContext: DWORD;
+    pSignatureSettings: Pointer;
+  end;
+
+function WinVerifyTrust(hwnd: THandle; pgActionID: PGUID; pWVTData: Pointer): LONG; stdcall;
+  external 'wintrust.dll' name 'WinVerifyTrust';
+
+function ComputeLockedHandleSha256(ALockedHandle: THandle): string;
+var
+  LSha: THashSHA2;
+  LBuf: array[0..65535] of Byte;
+  LRead: DWORD;
+  LZero: Int64;
+  LNewPos: Int64;
+begin
+  Result := '';
+  LZero := 0;
+  if not SetFilePointerEx(ALockedHandle, LZero, @LNewPos, FILE_BEGIN) then
+    Exit;
+  LSha := THashSHA2.Create(THashSHA2.TSHA2Version.SHA256);
+  repeat
+    LRead := 0;
+    if not ReadFile(ALockedHandle, LBuf[0], SizeOf(LBuf), LRead, nil) then
+      Exit;
+    if LRead > 0 then
+      LSha.Update(LBuf[0], LRead);
+  until LRead = 0;
+  SetFilePointerEx(ALockedHandle, LZero, @LNewPos, FILE_BEGIN);
+  Result := LowerCase(LSha.HashAsString);
+end;
+
+function VerifyLockedOnnxTrust(const APath: string; ALockedHandle: THandle;
+  out AReason: string): Boolean;
+const
+  WINTRUST_ACTION_GENERIC_VERIFY_V2: TGUID = '{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}';
+  WTD_UI_NONE = 2;
+  WTD_REVOKE_NONE = 0;
+  WTD_CHOICE_FILE = 1;
+  WTD_STATEACTION_VERIFY = 1;
+  WTD_STATEACTION_CLOSE = 2;
+  WTD_CACHE_ONLY_URL_RETRIEVAL = $00000080;
+var
+  LFileInfo: TWinTrustFileInfo;
+  LData: TWinTrustData;
+  LAction: TGUID;
+  LWvtRc: LONG;
+  LManifestPath, LHandleSha, LDiskSha: string;
+  LVerifier: TSignedManifestDllTrustVerifier;
+begin
+  Result := False;
+  AReason := '';
+
+  // Anchor A: Windows embedded Authenticode verified on locked handle (offline-safe cache-only).
+  FillChar(LFileInfo, SizeOf(LFileInfo), 0);
+  LFileInfo.cbStruct := SizeOf(LFileInfo);
+  LFileInfo.pcwszFilePath := PWideChar(APath);
+  LFileInfo.hFile := ALockedHandle;
+
+  FillChar(LData, SizeOf(LData), 0);
+  LData.cbStruct := SizeOf(LData);
+  LData.dwUIChoice := WTD_UI_NONE;
+  LData.fdwRevocationChecks := WTD_REVOKE_NONE;
+  LData.dwUnionChoice := WTD_CHOICE_FILE;
+  LData.pFile := @LFileInfo;
+  LData.dwStateAction := WTD_STATEACTION_VERIFY;
+  LData.dwProvFlags := WTD_CACHE_ONLY_URL_RETRIEVAL;
+
+  LAction := WINTRUST_ACTION_GENERIC_VERIFY_V2;
+  try
+    LWvtRc := WinVerifyTrust(THandle(INVALID_HANDLE_VALUE), @LAction, @LData);
+  finally
+    LData.dwStateAction := WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(THandle(INVALID_HANDLE_VALUE), @LAction, @LData);
+  end;
+  if LWvtRc = 0 then
+    Exit(True);
+
+  // Anchor B: Official DeepKit RSA-2048 JCS signed plugins.manifest.json in the same dir.
+  LManifestPath := TPath.Combine(ExtractFileDir(APath), 'plugins.manifest.json');
+  if TFile.Exists(LManifestPath) and
+     (not TDeepBaseSharedModelFetcher.HasReparsePointOnPathOrAncestors(LManifestPath)) then
+  begin
+    LHandleSha := ComputeLockedHandleSha256(ALockedHandle);
+    if LHandleSha <> '' then
+    begin
+      LVerifier := TSignedManifestDllTrustVerifier.Create(LManifestPath, 1);
+      try
+        LVerifier.ExpectedKeyUsage := 'plugin_official_bundle';
+        LVerifier.AddTrustedKey(DEEPKIT_OFFICIAL_PLUGIN_KEY_ID, DEEPKIT_OFFICIAL_PLUGIN_PUB_PEM);
+        if LVerifier.VerifyDllTrust(APath, AReason) then
+        begin
+          LDiskSha := LowerCase(TDeepBaseSharedModelFetcher.ComputeFileSha256(APath));
+          if SameText(LHandleSha, LDiskSha) then
+            Exit(True);
+          AReason := 'onnxruntime.dll hash changed during verification';
+        end;
+      finally
+        LVerifier.Free;
+      end;
+    end;
+  end;
+
+  if AReason = '' then
+    AReason := Format('onnxruntime.dll failed Authenticode (0x%x) and no signed official manifest matched',
+      [Cardinal(LWvtRc)]);
+end;
+
 function TVoicePluginInstance.EnsureOnnxLoaded(const AModelDir: string): Boolean;
 var
-  LPath: string;
+  LPath, LReason: string;
+  LHFile: THandle;
+  LInfo: TByHandleFileInformation;
   LHandle: HMODULE;
 begin
   if FOnnxLoaded then
@@ -150,13 +282,38 @@ begin
   if (LPath <> '') and TFile.Exists(LPath) then
   begin
     if TDeepBaseSharedModelFetcher.HasReparsePointOnPathOrAncestors(LPath) then
-      Exit(False);
-    LHandle := LoadLibraryExW(PChar(LPath), 0,
-      $00000100 or $00000800); // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR or LOAD_LIBRARY_SEARCH_SYSTEM32
-    if LHandle <> 0 then
     begin
-      FOnnxLoaded := True;
-      Exit(True);
+      HostLog(2, 'Rejected onnxruntime.dll with reparse point: ' + LPath);
+      Exit(False);
+    end;
+    LHFile := CreateFileW(PChar(LPath), GENERIC_READ, FILE_SHARE_READ, nil,
+      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, 0);
+    if LHFile = INVALID_HANDLE_VALUE then
+    begin
+      HostLog(2, Format('Failed to open onnxruntime.dll safely (err=%d)', [GetLastError]));
+      Exit(False);
+    end;
+    try
+      if (not GetFileInformationByHandle(LHFile, LInfo)) or
+         ((LInfo.dwFileAttributes and (FILE_ATTRIBUTE_DIRECTORY or FILE_ATTRIBUTE_REPARSE_POINT)) <> 0) then
+      begin
+        HostLog(2, 'Rejected onnxruntime.dll directory/reparse handle');
+        Exit(False);
+      end;
+      if not VerifyLockedOnnxTrust(LPath, LHFile, LReason) then
+      begin
+        HostLog(2, 'Rejected untrusted onnxruntime.dll: ' + LReason);
+        Exit(False);
+      end;
+      LHandle := LoadLibraryExW(PChar(LPath), 0,
+        $00000100 or $00000800); // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR or LOAD_LIBRARY_SEARCH_SYSTEM32
+      if LHandle <> 0 then
+      begin
+        FOnnxLoaded := True;
+        Exit(True);
+      end;
+    finally
+      CloseHandle(LHFile);
     end;
   end;
   Result := False;

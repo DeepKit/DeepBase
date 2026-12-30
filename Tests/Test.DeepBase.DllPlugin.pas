@@ -164,6 +164,9 @@ begin
   begin
     LPrebuilt := TPath.Combine(ExtractFilePath(ParamStr(0)),
       TPath.Combine('PrebuiltDllFixtures', ChangeFileExt(ExtractFileName(ADprPath), '.dll')));
+    if not FileExists(LPrebuilt) then
+      LPrebuilt := TPath.Combine(ExtractFilePath(ParamStr(0)),
+        TPath.Combine('Plugins\Win64\PrebuiltDllFixtures', ChangeFileExt(ExtractFileName(ADprPath), '.dll')));
     if FileExists(LPrebuilt) then
     begin
       TDirectory.CreateDirectory(AOutDir);
