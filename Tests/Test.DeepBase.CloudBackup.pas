@@ -208,6 +208,8 @@ type
     procedure Test_Positive_FullFlow_NoRegression;
     [Test]
     procedure Test_Negative_ExtractArchive_RejectsReparsePointJunction;
+    [Test]
+    procedure Test_Negative_ExtractArchive_PinsDirsAgainstMidExtractJunctionSwap;
   end;
 
   /// <summary>
@@ -1126,41 +1128,24 @@ end;
 
 procedure TTestBackupIdPathTraversal.Test_Negative_ExtractArchive_RejectsReparsePointJunction;
 var
-  LWork, LDestDir, LOutsideDir, LJuncDir, LOutsideVictim, LPayloadSrc, LZipPath, LCmd: string;
+  LWork, LCleanDest, LDestDir, LOutsideDir, LJuncDir, LJuncRoot, LOutsideVictim, LPayloadSrc, LZipPath: string;
   LZip: TZipFile;
   LComp: TBackupCompressor;
-  LSI: TStartupInfoW;
-  LPI: TProcessInformation;
-  LExitCode: DWORD;
-  LAttr: DWORD;
   LRaised: Boolean;
-begin
-  LWork := TPath.Combine(TPath.GetTempPath, 'arc_rp_' + TGUID.NewGuid.ToString);
-  LDestDir := TPath.Combine(LWork, 'dest');
-  LOutsideDir := TPath.Combine(LWork, 'outside');
-  LJuncDir := TPath.Combine(LDestDir, 'sub');
-  LOutsideVictim := TPath.Combine(LOutsideDir, 'victim.txt');
-  LPayloadSrc := TPath.Combine(LWork, 'payload-src.txt');
-  LZipPath := TPath.Combine(LWork, 'payload.zip');
-  TDirectory.CreateDirectory(LDestDir);
-  TDirectory.CreateDirectory(LOutsideDir);
-  try
-    TFile.WriteAllText(LOutsideVictim, 'untouched-outside-secret', TEncoding.UTF8);
-    TFile.WriteAllText(LPayloadSrc, 'overwritten-by-archive', TEncoding.UTF8);
+  LMsg: string;
 
-    LZip := TZipFile.Create;
-    try
-      LZip.Open(LZipPath, zmWrite);
-      LZip.Add(LPayloadSrc, 'sub/victim.txt');
-      LZip.Close;
-    finally
-      LZip.Free;
-    end;
-
+  procedure MakeJunction(const ALink, ATarget: string);
+  var
+    LSI: TStartupInfoW;
+    LPI: TProcessInformation;
+    LExitCode: DWORD;
+    LCmd: string;
+    LAttr: DWORD;
+  begin
     FillChar(LSI, SizeOf(LSI), 0);
     LSI.cb := SizeOf(LSI);
     FillChar(LPI, SizeOf(LPI), 0);
-    LCmd := Format('cmd.exe /c mklink /J "%s" "%s"', [LJuncDir, LOutsideDir]);
+    LCmd := Format('cmd.exe /c mklink /J "%s" "%s"', [ALink, ATarget]);
     UniqueString(LCmd);
     Assert.IsTrue(CreateProcessW(nil, PChar(LCmd), nil, nil, False, CREATE_NO_WINDOW,
       nil, nil, LSI, LPI), 'mklink /J CreateProcessW must succeed');
@@ -1172,26 +1157,196 @@ begin
       CloseHandle(LPI.hProcess);
     end;
     Assert.AreEqual(DWORD(0), LExitCode, 'mklink /J must return exit code 0');
-
-    LAttr := GetFileAttributesW(PChar(LJuncDir));
+    LAttr := GetFileAttributesW(PChar(ALink));
     Assert.IsTrue((LAttr <> DWORD($FFFFFFFF)) and ((LAttr and $00000400) <> 0),
-      'Junction directory must carry FILE_ATTRIBUTE_REPARSE_POINT');
+      'Junction must carry FILE_ATTRIBUTE_REPARSE_POINT');
+  end;
+
+begin
+  LWork := TPath.Combine(TPath.GetTempPath, 'arc_rp_' + TGUID.NewGuid.ToString);
+  LCleanDest := TPath.Combine(LWork, 'clean_dest');
+  LDestDir := TPath.Combine(LWork, 'dest');
+  LOutsideDir := TPath.Combine(LWork, 'outside');
+  LJuncDir := TPath.Combine(LDestDir, 'sub');
+  LJuncRoot := TPath.Combine(LWork, 'junc_root');
+  LOutsideVictim := TPath.Combine(LOutsideDir, 'victim.txt');
+  LPayloadSrc := TPath.Combine(LWork, 'payload-src.txt');
+  LZipPath := TPath.Combine(LWork, 'payload.zip');
+  TDirectory.CreateDirectory(LDestDir);
+  TDirectory.CreateDirectory(LOutsideDir);
+  try
+    TFile.WriteAllText(LOutsideVictim, 'untouched-outside-secret', TEncoding.UTF8);
+    TFile.WriteAllText(LPayloadSrc, 'overwritten-by-archive', TEncoding.UTF8);
+    LZip := TZipFile.Create;
+    try
+      LZip.Open(LZipPath, zmWrite);
+      LZip.Add(LPayloadSrc, 'sub/victim.txt');
+      LZip.Close;
+    finally
+      LZip.Free;
+    end;
 
     LComp := TBackupCompressor.Create;
     try
+      // Positive control: destination without trailing delimiter must extract cleanly
+      LComp.ExtractArchive(LZipPath, LCleanDest);
+      Assert.AreEqual('overwritten-by-archive',
+        TFile.ReadAllText(TPath.Combine(LCleanDest, 'sub\victim.txt'), TEncoding.UTF8),
+        'Non-junction destination without trailing slash must extract');
+
+      MakeJunction(LJuncDir, LOutsideDir);
       LRaised := False;
+      LMsg := '';
       try
         LComp.ExtractArchive(LZipPath, LDestDir);
       except
-        on EDbSyncSecurityException do
+        on E: EDbSyncSecurityException do
+        begin
           LRaised := True;
+          LMsg := E.Message;
+        end;
       end;
-      Assert.IsTrue(LRaised, 'ExtractArchive must fail closed with EDbSyncSecurityException on junction');
+      Assert.IsTrue(LRaised, 'ExtractArchive must fail closed with EDbSyncSecurityException on sub junction');
+      Assert.IsTrue(LMsg.ToLower.Contains('reparse'),
+        'Rejection must be caused by reparse check, got: ' + LMsg);
       Assert.AreEqual('untouched-outside-secret', TFile.ReadAllText(LOutsideVictim, TEncoding.UTF8),
-        'File outside destination must remain untouched when destination contains a junction');
+        'File outside destination must remain untouched on sub junction');
+
+      MakeJunction(LJuncRoot, LOutsideDir);
+      LRaised := False;
+      LMsg := '';
+      try
+        LComp.ExtractArchive(LZipPath, TPath.Combine(LJuncRoot, 'nested'));
+      except
+        on E: EDbSyncSecurityException do
+        begin
+          LRaised := True;
+          LMsg := E.Message;
+        end;
+      end;
+      Assert.IsTrue(LRaised, 'ExtractArchive must reject ancestor junction before creating directories');
+      Assert.IsTrue(LMsg.ToLower.Contains('reparse'),
+        'Ancestor rejection must be caused by reparse check, got: ' + LMsg);
+      Assert.IsFalse(TDirectory.Exists(TPath.Combine(LOutsideDir, 'nested')),
+        'Nested directory must not be created through ancestor junction');
     finally
       LComp.Free;
       RemoveDirectoryW(PChar(LJuncDir));
+      RemoveDirectoryW(PChar(LJuncRoot));
+    end;
+  finally
+    try
+      TDirectory.Delete(LWork, True);
+    except
+    end;
+  end;
+end;
+
+procedure TTestBackupIdPathTraversal.Test_Negative_ExtractArchive_PinsDirsAgainstMidExtractJunctionSwap;
+var
+  LWork, LDestDir, LDestDir2, LOutsideDir, LOutsideVictim, LLeafJunc: string;
+  LFirstSrc, LVictimSrc, LZipPath, LSubDir, LCmd, LMsg: string;
+  LZip: TZipFile;
+  LComp: TBackupCompressor;
+  LCallbackHit, LMoveOk, LRemoveOk, LRaised: Boolean;
+  LWriteH: THandle;
+  LWriteErr, LExitCode: DWORD;
+  LSI: TStartupInfoW;
+  LPI: TProcessInformation;
+begin
+  LLeafJunc := '';
+  LWork := TPath.Combine(TPath.GetTempPath, 'arc_pin_' + TGUID.NewGuid.ToString);
+  LDestDir := TPath.Combine(LWork, 'dest');
+  LDestDir2 := TPath.Combine(LWork, 'dest2');
+  LOutsideDir := TPath.Combine(LWork, 'outside');
+  LOutsideVictim := TPath.Combine(LOutsideDir, 'victim.txt');
+  LFirstSrc := TPath.Combine(LWork, 'first.txt');
+  LVictimSrc := TPath.Combine(LWork, 'victim-src.txt');
+  LZipPath := TPath.Combine(LWork, 'two.zip');
+  TDirectory.CreateDirectory(LOutsideDir);
+  TDirectory.CreateDirectory(TPath.Combine(LDestDir2, 'sub'));
+  try
+    TFile.WriteAllText(LOutsideVictim, 'untouched-outside-secret', TEncoding.UTF8);
+    TFile.WriteAllText(LFirstSrc, 'first-entry', TEncoding.UTF8);
+    TFile.WriteAllText(LVictimSrc, 'second-entry', TEncoding.UTF8);
+    LZip := TZipFile.Create;
+    try
+      LZip.Open(LZipPath, zmWrite);
+      LZip.Add(LFirstSrc, 'sub/first.txt');
+      LZip.Add(LVictimSrc, 'sub/victim.txt');
+      LZip.Close;
+    finally
+      LZip.Free;
+    end;
+
+    LCallbackHit := False;
+    LMoveOk := True;
+    LRemoveOk := True;
+    LWriteH := INVALID_HANDLE_VALUE;
+    LWriteErr := 0;
+    LSubDir := TPath.Combine(LDestDir, 'sub');
+    LComp := TBackupCompressor.Create;
+    try
+      LComp.ExtractArchive(LZipPath, LDestDir,
+        procedure(ACurrent, ATotal: Integer)
+        begin
+          if ACurrent = 1 then
+          begin
+            LCallbackHit := True;
+            LMoveOk := MoveFileExW(PChar(LSubDir), PChar(LSubDir + '_moved'), 0);
+            LRemoveOk := RemoveDirectoryW(PChar(LSubDir));
+            LWriteH := CreateFileW(PChar(LSubDir), GENERIC_WRITE,
+              FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
+              OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS or $00200000, 0);
+            LWriteErr := GetLastError;
+            if LWriteH <> INVALID_HANDLE_VALUE then
+              CloseHandle(LWriteH);
+          end;
+        end);
+      Assert.IsTrue(LCallbackHit, 'Progress callback must execute after first entry');
+      Assert.IsFalse(LMoveOk, 'Pinned subdirectory must reject concurrent rename/swap');
+      Assert.IsFalse(LRemoveOk, 'Pinned subdirectory must reject concurrent removal');
+      Assert.IsTrue(LWriteH = INVALID_HANDLE_VALUE, 'Pinned subdirectory must reject GENERIC_WRITE open');
+      Assert.AreEqual(DWORD(ERROR_SHARING_VIOLATION), LWriteErr, 'GENERIC_WRITE must fail with ERROR_SHARING_VIOLATION');
+      Assert.AreEqual('untouched-outside-secret', TFile.ReadAllText(LOutsideVictim, TEncoding.UTF8));
+      TDirectory.Delete(LDestDir, True);
+      Assert.IsFalse(TDirectory.Exists(LDestDir), 'All pinned handles must be closed on exit');
+
+      LLeafJunc := TPath.Combine(LDestDir2, 'sub\victim.txt');
+      FillChar(LSI, SizeOf(LSI), 0);
+      LSI.cb := SizeOf(LSI);
+      FillChar(LPI, SizeOf(LPI), 0);
+      LCmd := Format('cmd.exe /c mklink /J "%s" "%s"', [LLeafJunc, LOutsideDir]);
+      UniqueString(LCmd);
+      Assert.IsTrue(CreateProcessW(nil, PChar(LCmd), nil, nil, False, CREATE_NO_WINDOW,
+        nil, nil, LSI, LPI), 'Leaf mklink /J CreateProcessW must succeed');
+      try
+        WaitForSingleObject(LPI.hProcess, 5000);
+        GetExitCodeProcess(LPI.hProcess, LExitCode);
+      finally
+        CloseHandle(LPI.hThread);
+        CloseHandle(LPI.hProcess);
+      end;
+      Assert.AreEqual(DWORD(0), LExitCode, 'Leaf mklink /J must return exit code 0');
+
+      LRaised := False;
+      LMsg := '';
+      try
+        LComp.ExtractArchive(LZipPath, LDestDir2);
+      except
+        on E: EDbSyncSecurityException do
+        begin
+          LRaised := True;
+          LMsg := E.Message;
+        end;
+      end;
+      Assert.IsTrue(LRaised, 'Leaf reparse point at destination file path must fail closed');
+      Assert.IsTrue(LMsg.ToLower.Contains('reparse'), 'Expected reparse error, got: ' + LMsg);
+      Assert.AreEqual('untouched-outside-secret', TFile.ReadAllText(LOutsideVictim, TEncoding.UTF8));
+    finally
+      LComp.Free;
+      if LLeafJunc <> '' then
+        RemoveDirectoryW(PChar(LLeafJunc));
     end;
   finally
     try

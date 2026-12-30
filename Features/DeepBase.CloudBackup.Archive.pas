@@ -276,7 +276,45 @@ function BackupFileUnderRoot(const ABackupRoot, ABackupId, AExtension: string): 
 implementation
 
 uses
-  DeepBase.Crypto, DeepBase.Crypto.AES, DeepBase.Sync.Engine;
+  Winapi.Windows,
+  DeepBase.Crypto, DeepBase.Crypto.AES, DeepBase.Sync.Types;
+
+type
+  TFileDispositionInfo = record
+    DeleteFile: ByteBool;
+  end;
+
+const
+  FILE_DISPOSITION_INFO_CLASS = 4;
+  VOLUME_NAME_DOS_FLAG = $0;
+  VOLUME_NAME_NT_FLAG = $2;
+  FILE_FLAG_OPEN_REPARSE_POINT_FLAG = $00200000;
+  FILE_ATTRIBUTE_REPARSE_POINT_FLAG = $00000400;
+  INVALID_FILE_ATTRIBUTES_FLAG = DWORD($FFFFFFFF);
+  INVALID_SET_FILE_PTR_FLAG = DWORD($FFFFFFFF);
+  DELETE_ACCESS_FLAG = DWORD($00010000);
+
+function GetFinalPathNameByHandleW(hFile: THandle; lpszFilePath: PWideChar;
+  cchFilePath: DWORD; dwFlags: DWORD): DWORD; stdcall;
+  external kernel32 name 'GetFinalPathNameByHandleW';
+
+function SetFileInformationByHandleW(hFile: THandle; FileInformationClass: Integer;
+  lpFileInformation: Pointer; dwBufferSize: DWORD): BOOL; stdcall;
+  external kernel32 name 'SetFileInformationByHandle';
+
+function QueryFinalPathByHandle(AHandle: THandle; AFlags: DWORD): string;
+var
+  LNeed: DWORD;
+begin
+  LNeed := GetFinalPathNameByHandleW(AHandle, nil, 0, AFlags);
+  if LNeed = 0 then
+    raise EDbSyncSecurityException.Create('Failed to resolve final path by handle');
+  SetLength(Result, LNeed);
+  LNeed := GetFinalPathNameByHandleW(AHandle, PChar(Result), LNeed, AFlags);
+  if LNeed = 0 then
+    raise EDbSyncSecurityException.Create('Failed to resolve final path by handle');
+  SetLength(Result, LNeed);
+end;
 
 function GetJsonString(AJSON: TJSONObject; const AName: string;
   const AFallbackName: string = ''; const ADefault: string = ''): string;
@@ -1022,68 +1060,265 @@ procedure TBackupCompressor.ExtractArchive(const AArchivePath, ADestPath: string
 var
   LZip: TZipFile;
   I: Integer;
-  LEntryName: string;
-  LDestPath: string;
+  LEntryName, LDestPath, LRootClean, LCanonicalRoot: string;
+  LVolFlag: DWORD;
   LBytes: TBytes;
-  LStream: TFileStream;
+  LPinnedDirs: TDictionary<string, THandle>;
+  LPair: TPair<string, THandle>;
 
   function BuildSafeDestination(const AEntryName: string): string;
   var
-    LRoot: string;
-    LEntry: string;
+    LRoot, LEntry: string;
   begin
     LEntry := StringReplace(AEntryName, '/', PathDelim, [rfReplaceAll]);
     LEntry := StringReplace(LEntry, '\', PathDelim, [rfReplaceAll]);
-
     if (LEntry = '') or (ExtractFileDrive(LEntry) <> '') or
        LEntry.StartsWith(PathDelim) or LEntry.StartsWith('/') or
        LEntry.StartsWith('\') then
       raise Exception.CreateFmt('Unsafe backup archive entry path: %s', [AEntryName]);
-
-    LRoot := IncludeTrailingPathDelimiter(TPath.GetFullPath(ADestPath));
+    LRoot := IncludeTrailingPathDelimiter(LRootClean);
     Result := TPath.GetFullPath(TPath.Combine(LRoot, LEntry));
-
     if not SameText(Copy(Result, 1, Length(LRoot)), LRoot) then
       raise Exception.CreateFmt('Backup archive entry escapes destination directory: %s', [AEntryName]);
   end;
-begin
-  TDirectory.CreateDirectory(ADestPath);
-  EnsureNoReparsePointUnderRoot(ADestPath, ADestPath);
 
-  LZip := TZipFile.Create;
-  try
-    LZip.Open(AArchivePath, zmRead);
+  function PinDirectoryHandle(const ADirPath: string; ACheckRoot: Boolean): THandle;
+  var
+    LInfo: TByHandleFileInformation;
+    LFinal: string;
+  begin
+    Result := CreateFileW(PChar(ADirPath), FILE_LIST_DIRECTORY, FILE_SHARE_READ,
+      nil, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS or FILE_FLAG_OPEN_REPARSE_POINT_FLAG, 0);
+    if Result = INVALID_HANDLE_VALUE then
+      raise EDbSyncSecurityException.CreateFmt('Cannot pin backup directory handle: "%s"', [ADirPath]);
     try
-      for I := 0 to LZip.FileCount - 1 do
+      FillChar(LInfo, SizeOf(LInfo), 0);
+      if (not GetFileInformationByHandle(Result, LInfo)) or
+         ((LInfo.dwFileAttributes and FILE_ATTRIBUTE_DIRECTORY) = 0) or
+         ((LInfo.dwFileAttributes and FILE_ATTRIBUTE_REPARSE_POINT_FLAG) <> 0) then
+        raise EDbSyncSecurityException.CreateFmt('Reparse point or non-directory rejected: "%s"', [ADirPath]);
+      if ACheckRoot then
       begin
-        LEntryName := LZip.FileName[I];
-        LDestPath := BuildSafeDestination(LEntryName);
-        EnsureNoReparsePointUnderRoot(ADestPath, LDestPath);
+        LFinal := IncludeTrailingPathDelimiter(QueryFinalPathByHandle(Result, LVolFlag));
+        if not LFinal.StartsWith(LCanonicalRoot, True) then
+          raise EDbSyncSecurityException.CreateFmt('Directory resolves outside destination root: "%s"', [ADirPath]);
+      end;
+    except
+      CloseHandle(Result);
+      raise;
+    end;
+  end;
 
-        if LEntryName.EndsWith('/') or LEntryName.EndsWith('\') then
-          TDirectory.CreateDirectory(LDestPath)
-        else
-        begin
-          TDirectory.CreateDirectory(TPath.GetDirectoryName(LDestPath));
-          EnsureNoReparsePointUnderRoot(ADestPath, LDestPath);
-          LZip.Read(I, LBytes);
-          LStream := TFileStream.Create(LDestPath, fmCreate or fmShareExclusive);
-          try
-            if Length(LBytes) > 0 then
-              LStream.WriteBuffer(LBytes[0], Length(LBytes));
-          finally
-            LStream.Free;
-          end;
+  procedure PrepareAndPinDestRoot;
+  var
+    LFullDest, LDrive, LCur, LRootFinal: string;
+    LSegs: TArray<string>;
+    J: Integer;
+    LAttr: DWORD;
+    LCreated: Boolean;
+    LH: THandle;
+    LInfo: TByHandleFileInformation;
+  begin
+    LFullDest := TPath.GetFullPath(ADestPath);
+    LDrive := ExtractFileDrive(LFullDest);
+    LRootClean := ExcludeTrailingPathDelimiter(LFullDest);
+    if (LDrive = '') or SameText(LRootClean, LDrive) then
+      raise EDbSyncSecurityException.CreateFmt('Unsafe backup destination root: "%s"', [ADestPath]);
+    LSegs := Copy(LRootClean, Length(LDrive) + 2, MaxInt).Split([PathDelim]);
+    LCur := LDrive;
+    for J := 0 to High(LSegs) - 1 do
+    begin
+      if LSegs[J] = '' then Continue;
+      LCur := LCur + PathDelim + LSegs[J];
+      LAttr := GetFileAttributesW(PChar(LCur));
+      LCreated := False;
+      if LAttr = INVALID_FILE_ATTRIBUTES_FLAG then
+      begin
+        if not CreateDirectoryW(PChar(LCur), nil) and (GetLastError <> ERROR_ALREADY_EXISTS) then
+          RaiseLastOSError;
+        LCreated := True;
+        LAttr := GetFileAttributesW(PChar(LCur));
+      end;
+      LH := CreateFileW(PChar(LCur), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS or FILE_FLAG_OPEN_REPARSE_POINT_FLAG, 0);
+      if LH <> INVALID_HANDLE_VALUE then
+      begin
+        try
+          FillChar(LInfo, SizeOf(LInfo), 0);
+          if (not GetFileInformationByHandle(LH, LInfo)) or
+             ((LInfo.dwFileAttributes and FILE_ATTRIBUTE_REPARSE_POINT_FLAG) <> 0) or
+             ((LInfo.dwFileAttributes and FILE_ATTRIBUTE_DIRECTORY) = 0) then
+            raise EDbSyncSecurityException.CreateFmt('Reparse point or non-directory ancestor rejected: "%s"', [LCur]);
+        finally
+          CloseHandle(LH);
         end;
+      end
+      else if LCreated or (LAttr = INVALID_FILE_ATTRIBUTES_FLAG) or
+              ((LAttr and FILE_ATTRIBUTE_REPARSE_POINT_FLAG) <> 0) or
+              ((LAttr and FILE_ATTRIBUTE_DIRECTORY) = 0) then
+        raise EDbSyncSecurityException.CreateFmt('Reparse point or unverified ancestor rejected: "%s"', [LCur]);
+    end;
+    if not CreateDirectoryW(PChar(LRootClean), nil) and (GetLastError <> ERROR_ALREADY_EXISTS) then
+      RaiseLastOSError;
+    LH := PinDirectoryHandle(LRootClean, False);
+    try
+      LVolFlag := VOLUME_NAME_DOS_FLAG;
+      if GetFinalPathNameByHandleW(LH, nil, 0, LVolFlag) = 0 then
+        LVolFlag := VOLUME_NAME_NT_FLAG;
+      LRootFinal := QueryFinalPathByHandle(LH, LVolFlag);
+      LCanonicalRoot := IncludeTrailingPathDelimiter(LRootFinal);
+      LPinnedDirs.Add(UpperCase(LRootClean), LH);
+    except
+      CloseHandle(LH);
+      raise;
+    end;
+  end;
 
-        if Assigned(AProgressCallback) then
-          AProgressCallback(I + 1, LZip.FileCount);
+  procedure EnsureAndPinSubdir(const ATargetDir: string);
+  var
+    LClean, LRel, LCur, LKey: string;
+    LSeg: string;
+    LH: THandle;
+  begin
+    LClean := ExcludeTrailingPathDelimiter(TPath.GetFullPath(ATargetDir));
+    if SameText(LClean, LRootClean) then
+      Exit;
+    if not LClean.StartsWith(IncludeTrailingPathDelimiter(LRootClean), True) then
+      raise EDbSyncSecurityException.CreateFmt('Backup subdirectory escapes destination root: "%s"', [ATargetDir]);
+    LRel := Copy(LClean, Length(LRootClean) + 2, MaxInt);
+    LCur := LRootClean;
+    for LSeg in LRel.Split([PathDelim]) do
+    begin
+      if LSeg = '' then Continue;
+      LCur := LCur + PathDelim + LSeg;
+      LKey := UpperCase(LCur);
+      if LPinnedDirs.ContainsKey(LKey) then Continue;
+      if not CreateDirectoryW(PChar(LCur), nil) and (GetLastError <> ERROR_ALREADY_EXISTS) then
+        RaiseLastOSError;
+      LH := PinDirectoryHandle(LCur, True);
+      try
+        LPinnedDirs.Add(LKey, LH);
+      except
+        CloseHandle(LH);
+        raise;
+      end;
+    end;
+  end;
+
+  procedure WriteVerifiedFile(const AFilePath: string; const AData: TBytes);
+  var
+    LFileH, LMetaH: THandle;
+    LCreatedNew: Boolean;
+    LOpenErr, LChunk, LWritten: DWORD;
+    LInfo: TByHandleFileInformation;
+    LFileFinal: string;
+    LDisp: TFileDispositionInfo;
+    LOffset: Integer;
+  begin
+    LCreatedNew := True;
+    LFileH := CreateFileW(PChar(AFilePath), GENERIC_READ or GENERIC_WRITE or DELETE_ACCESS_FLAG,
+      FILE_SHARE_READ, nil, CREATE_NEW, FILE_ATTRIBUTE_NORMAL or FILE_FLAG_OPEN_REPARSE_POINT_FLAG, 0);
+    if LFileH = INVALID_HANDLE_VALUE then
+    begin
+      LOpenErr := GetLastError;
+      if (LOpenErr = ERROR_FILE_EXISTS) or (LOpenErr = ERROR_ALREADY_EXISTS) or
+         (LOpenErr = ERROR_ACCESS_DENIED) then
+      begin
+        LCreatedNew := False;
+        LFileH := CreateFileW(PChar(AFilePath), GENERIC_READ or GENERIC_WRITE,
+          FILE_SHARE_READ, nil, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL or FILE_FLAG_OPEN_REPARSE_POINT_FLAG, 0);
+        if LFileH = INVALID_HANDLE_VALUE then
+        begin
+          LOpenErr := GetLastError;
+          LMetaH := CreateFileW(PChar(AFilePath), FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS or FILE_FLAG_OPEN_REPARSE_POINT_FLAG, 0);
+          if LMetaH <> INVALID_HANDLE_VALUE then
+          begin
+            try
+              FillChar(LInfo, SizeOf(LInfo), 0);
+              if GetFileInformationByHandle(LMetaH, LInfo) and
+                 ((LInfo.dwFileAttributes and (FILE_ATTRIBUTE_REPARSE_POINT_FLAG or FILE_ATTRIBUTE_DIRECTORY)) <> 0) then
+                raise EDbSyncSecurityException.CreateFmt('Reparse point or directory rejected at file destination: "%s"', [AFilePath]);
+            finally
+              CloseHandle(LMetaH);
+            end;
+          end;
+          System.SysUtils.RaiseLastOSError(Integer(LOpenErr));
+        end;
+      end
+      else
+        System.SysUtils.RaiseLastOSError(Integer(LOpenErr));
+    end;
+    try
+      FillChar(LInfo, SizeOf(LInfo), 0);
+      if (not GetFileInformationByHandle(LFileH, LInfo)) or
+         ((LInfo.dwFileAttributes and (FILE_ATTRIBUTE_REPARSE_POINT_FLAG or FILE_ATTRIBUTE_DIRECTORY)) <> 0) then
+        raise EDbSyncSecurityException.CreateFmt('Reparse point or directory rejected at file destination: "%s"', [AFilePath]);
+      LFileFinal := QueryFinalPathByHandle(LFileH, LVolFlag);
+      if not LFileFinal.StartsWith(LCanonicalRoot, True) then
+      begin
+        if LCreatedNew then
+        begin
+          LDisp.DeleteFile := True;
+          SetFileInformationByHandleW(LFileH, FILE_DISPOSITION_INFO_CLASS, @LDisp, SizeOf(LDisp));
+        end;
+        raise EDbSyncSecurityException.CreateFmt('Reparse point escape rejected at file destination: "%s"', [AFilePath]);
+      end;
+      if not LCreatedNew then
+      begin
+        if (SetFilePointer(LFileH, 0, nil, FILE_BEGIN) = INVALID_SET_FILE_PTR_FLAG) and (GetLastError <> NO_ERROR) then
+          RaiseLastOSError;
+        if not SetEndOfFile(LFileH) then
+          RaiseLastOSError;
+      end;
+      LOffset := 0;
+      while LOffset < Length(AData) do
+      begin
+        LChunk := DWORD(Length(AData) - LOffset);
+        if (not WriteFile(LFileH, AData[LOffset], LChunk, LWritten, nil)) or (LWritten = 0) then
+          RaiseLastOSError;
+        Inc(LOffset, LWritten);
       end;
     finally
-      LZip.Close;
+      CloseHandle(LFileH);
+    end;
+  end;
+
+begin
+  LPinnedDirs := TDictionary<string, THandle>.Create;
+  try
+    PrepareAndPinDestRoot;
+    LZip := TZipFile.Create;
+    try
+      LZip.Open(AArchivePath, zmRead);
+      try
+        for I := 0 to LZip.FileCount - 1 do
+        begin
+          LEntryName := LZip.FileName[I];
+          LDestPath := BuildSafeDestination(LEntryName);
+          if LEntryName.EndsWith('/') or LEntryName.EndsWith('\') then
+            EnsureAndPinSubdir(LDestPath)
+          else
+          begin
+            EnsureAndPinSubdir(TPath.GetDirectoryName(LDestPath));
+            LZip.Read(I, LBytes);
+            WriteVerifiedFile(LDestPath, LBytes);
+          end;
+          if Assigned(AProgressCallback) then
+            AProgressCallback(I + 1, LZip.FileCount);
+        end;
+      finally
+        LZip.Close;
+      end;
+    finally
+      LZip.Free;
     end;
   finally
-    LZip.Free;
+    for LPair in LPinnedDirs do
+      CloseHandle(LPair.Value);
+    LPinnedDirs.Free;
   end;
 end;
 

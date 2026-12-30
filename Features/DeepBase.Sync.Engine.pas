@@ -138,7 +138,8 @@ var
 begin
   LRoot := IncludeTrailingPathDelimiter(TPath.GetFullPath(ARootFull));
   LTarget := TPath.GetFullPath(ATargetFull);
-  if not LTarget.StartsWith(LRoot, True) then
+  if (not SameText(IncludeTrailingPathDelimiter(LTarget), LRoot)) and
+     (not LTarget.StartsWith(LRoot, True)) then
     raise EDbSyncSecurityException.CreateFmt('Sync path escapes root directory: "%s"', [ATargetFull]);
 
   LAttr := GetFileAttributesW(PChar(ExcludeTrailingPathDelimiter(LRoot)));
@@ -146,6 +147,8 @@ begin
      ((LAttr and FILE_ATTRIBUTE_REPARSE_POINT_CONST) <> 0) then
     raise EDbSyncSecurityException.CreateFmt('Sync root must not be a reparse point: "%s"', [LRoot]);
 
+  if SameText(IncludeTrailingPathDelimiter(LTarget), LRoot) then
+    Exit;
   LRel := Copy(LTarget, Length(LRoot) + 1, MaxInt);
   if LRel = '' then Exit;
   LSegs := StringReplace(LRel, '/', PathDelim, [rfReplaceAll]).Split([PathDelim]);

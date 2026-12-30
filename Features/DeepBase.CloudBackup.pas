@@ -980,9 +980,7 @@ begin
         LDestPath := ATargetPath
       else
         LDestPath := LManifest.BasePath;
-        
-      TDirectory.CreateDirectory(LDestPath);
-      
+
       // 解密（B2-07：与 VerifyBackup 共用同一明文解析入口，不再各写一份）
       if Assigned(FEncryptor) and LArchivePath.EndsWith('.enc') then
       begin
