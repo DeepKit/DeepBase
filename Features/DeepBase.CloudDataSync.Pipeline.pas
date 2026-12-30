@@ -144,6 +144,11 @@ type
     CooldownUntilUtc: TDateTime;
   end;
 
+  TCdsCompletedChunkMeta = record
+    CipherSize: Integer;
+    CipherSha256: string;
+  end;
+
   TCdsSyncPipeline = class
   private
     FLock: TCriticalSection;
@@ -157,6 +162,7 @@ type
     FPortableActive: Boolean;
     FUsedPresignNonces: TDictionary<string, Boolean>;
     FPrevChunkMap: TDictionary<string, TCdsChunkManifestItem>; // RawSha256 -> prior cipher item
+    FCompletedChunkMeta: TDictionary<string, TCdsCompletedChunkMeta>; // object|whole|raw -> cipher meta
     FPeerCooldowns: TDictionary<string, TCdsPeerCooldownState>; // peer|cipherSha
     FMonotonicConflictSeq: Int64;
     FUnresolvedConflicts: TList<TCdsConflictCopyInfo>;
@@ -182,6 +188,9 @@ type
     procedure RecordPeerFailureLocked(const AKey: string; ANowUtc: TDateTime);
     procedure LoadSeqFromDisk;
     procedure SaveSeqToDisk;
+    procedure LoadCompletedChunkMetaFromDisk;
+    procedure SaveCompletedChunkMetaToDisk;
+    function ChunkCkptKey(const AObjectKey, AWholeSha, ARawSha: string): string;
     function WriteConflictCopyDurable(const ATargetPath: string;
       const ABytes: TBytes; out ASha256: string): Boolean;
   public
@@ -360,11 +369,13 @@ begin
 
   FUsedPresignNonces := TDictionary<string, Boolean>.Create;
   FPrevChunkMap := TDictionary<string, TCdsChunkManifestItem>.Create;
+  FCompletedChunkMeta := TDictionary<string, TCdsCompletedChunkMeta>.Create;
   FPeerCooldowns := TDictionary<string, TCdsPeerCooldownState>.Create;
   FUnresolvedConflicts := TList<TCdsConflictCopyInfo>.Create;
   FConfigStore := TDictionary<string, string>.Create;
   FMonotonicConflictSeq := 0;
   LoadSeqFromDisk;
+  LoadCompletedChunkMetaFromDisk;
 end;
 
 destructor TCdsSyncPipeline.Destroy;
@@ -372,6 +383,7 @@ begin
   FConfigStore.Free;
   FUnresolvedConflicts.Free;
   FPeerCooldowns.Free;
+  FCompletedChunkMeta.Free;
   FPrevChunkMap.Free;
   FUsedPresignNonces.Free;
   FTokenBucket.Free;
@@ -420,6 +432,72 @@ begin
   LObj := TJSONObject.Create;
   try
     LObj.AddPair('monotonic_seq', TJSONNumber.Create(FMonotonicConflictSeq));
+    WriteBytesAtomicDurable(LPath, TEncoding.UTF8.GetBytes(LObj.ToJSON));
+  finally
+    LObj.Free;
+  end;
+end;
+
+function TCdsSyncPipeline.ChunkCkptKey(const AObjectKey, AWholeSha,
+  ARawSha: string): string;
+begin
+  Result := LowerCase(AObjectKey) + '|' + LowerCase(AWholeSha) + '|' + LowerCase(ARawSha);
+end;
+
+procedure TCdsSyncPipeline.LoadCompletedChunkMetaFromDisk;
+var
+  LPath, LText, LCSha: string;
+  LObj, LEntry: TJSONObject;
+  LPair: TJSONPair;
+  LMeta: TCdsCompletedChunkMeta;
+  LCSize: Integer;
+begin
+  LPath := TPath.Combine(FVaultDir, 'chunk_cipher_ckpt.json');
+  if not TFile.Exists(LPath) then
+    Exit;
+  try
+    LText := TFile.ReadAllText(LPath, TEncoding.UTF8);
+    LObj := TJSONObject.ParseJSONValue(LText) as TJSONObject;
+    if LObj <> nil then
+    try
+      for LPair in LObj do
+        if LPair.JsonValue is TJSONObject then
+        begin
+          LEntry := TJSONObject(LPair.JsonValue);
+          LCSize := 0;
+          LCSha := '';
+          LEntry.TryGetValue<Integer>('cipher_size', LCSize);
+          LEntry.TryGetValue<string>('cipher_sha256', LCSha);
+          if (LCSize > 0) and IsValidSha256Hex(LCSha) then
+          begin
+            LMeta.CipherSize := LCSize;
+            LMeta.CipherSha256 := LowerCase(LCSha);
+            FCompletedChunkMeta.AddOrSetValue(LPair.JsonString.Value, LMeta);
+          end;
+        end;
+    finally
+      LObj.Free;
+    end;
+  except
+  end;
+end;
+
+procedure TCdsSyncPipeline.SaveCompletedChunkMetaToDisk;
+var
+  LPath: string;
+  LObj, LEntry: TJSONObject;
+  LPair: TPair<string, TCdsCompletedChunkMeta>;
+begin
+  LPath := TPath.Combine(FVaultDir, 'chunk_cipher_ckpt.json');
+  LObj := TJSONObject.Create;
+  try
+    for LPair in FCompletedChunkMeta do
+    begin
+      LEntry := TJSONObject.Create;
+      LEntry.AddPair('cipher_size', TJSONNumber.Create(LPair.Value.CipherSize));
+      LEntry.AddPair('cipher_sha256', LPair.Value.CipherSha256);
+      LObj.AddPair(LPair.Key, LEntry);
+    end;
     WriteBytesAtomicDurable(LPath, TEncoding.UTF8.GetBytes(LObj.ToJSON));
   finally
     LObj.Free;
@@ -652,11 +730,25 @@ begin
       FLock.Leave;
     end;
 
-    // Skip already uploaded chunk if resuming checkpoint from prior interrupted run.
-    if FStateStore.HasCompletedChunk(LNormKey, LWholeSha, LItem.RawSha256) then
+    // Skip already uploaded chunk ONLY when verified ciphertext metadata exists
+    // (never substitute plaintext RawSha256 for CipherSha256!).
+    var LCkptMeta: TCdsCompletedChunkMeta;
+    var LCkptOk := False;
+    FLock.Enter;
+    try
+      LCkptOk := FCompletedChunkMeta.TryGetValue(
+        ChunkCkptKey(LNormKey, LWholeSha, LItem.RawSha256), LCkptMeta) and
+        (LCkptMeta.CipherSize > 0) and
+        IsValidSha256Hex(LCkptMeta.CipherSha256) and
+        (not SameText(LCkptMeta.CipherSha256, LItem.RawSha256));
+    finally
+      FLock.Leave;
+    end;
+    if LCkptOk and FStateStore.HasCompletedChunk(LNormKey, LWholeSha, LItem.RawSha256) then
     begin
-      LItem.CipherSha256 := LItem.RawSha256;
-      LItem.StorageKey := LPrefix + 'chunks/' + LItem.RawSha256;
+      LItem.CipherSize := LCkptMeta.CipherSize;
+      LItem.CipherSha256 := LCkptMeta.CipherSha256;
+      LItem.StorageKey := LPrefix + 'chunks/' + LCkptMeta.CipherSha256;
       LNewManifest[I] := LItem;
       Inc(Result.ChunksReused);
       Continue;
@@ -703,6 +795,17 @@ begin
     end;
 
     FStateStore.MarkChunkCompleted(LNormKey, LWholeSha, Length(LRawChunks), LItem.RawSha256);
+    var LDoneMeta: TCdsCompletedChunkMeta;
+    LDoneMeta.CipherSize := LItem.CipherSize;
+    LDoneMeta.CipherSha256 := LItem.CipherSha256;
+    FLock.Enter;
+    try
+      FCompletedChunkMeta.AddOrSetValue(
+        ChunkCkptKey(LNormKey, LWholeSha, LItem.RawSha256), LDoneMeta);
+      SaveCompletedChunkMetaToDisk;
+    finally
+      FLock.Leave;
+    end;
     LNewManifest[I] := LItem;
     Inc(Result.ChunksUploaded);
     Inc(Result.BytesUploaded, Length(LCipher));
@@ -727,6 +830,14 @@ begin
       FLock.Leave;
     end;
     FStateStore.ClearFileCheckpoint(LNormKey);
+    FLock.Enter;
+    try
+      for I := 0 to High(LNewManifest) do
+        FCompletedChunkMeta.Remove(ChunkCkptKey(LNormKey, LWholeSha, LNewManifest[I].RawSha256));
+      SaveCompletedChunkMetaToDisk;
+    finally
+      FLock.Leave;
+    end;
     LEntry := Default(TVaultAssetEntry);
     LEntry.ObjectKey := LNormKey;
     LEntry.Title := ExtractFileName(LNormKey);

@@ -54,6 +54,7 @@ type
     FVoiceHotKey: string;
     FVoiceHotKeyEnabled: Boolean;
     FPureToolMode: Boolean;
+    FFreeHostApp: Boolean;
     FTriggerVk: Word;
     FLazyReady: Boolean;
     FShuttingDown: Boolean;
@@ -114,6 +115,7 @@ type
     property VoiceHotKey: string read FVoiceHotKey write FVoiceHotKey;
     property VoiceHotKeyEnabled: Boolean read FVoiceHotKeyEnabled write FVoiceHotKeyEnabled;
     property PureToolMode: Boolean read FPureToolMode write FPureToolMode;
+    property FreeHostApp: Boolean read FFreeHostApp write FFreeHostApp default False;
     property Engine: TVoiceInputEngine read FEngine;
     property Overlay: TDeepBaseVoiceOverlay read FOverlay;
     property OnCanUseOfflineHighAccuracy: TFunc<Boolean>
@@ -559,7 +561,7 @@ begin
   if Assigned(FOnCanUseOfflineHighAccuracy) then
     Result := FOnCanUseOfflineHighAccuracy()
   else
-    Result := True;
+    Result := FFreeHostApp; // Fail-closed: defaults to False unless explicitly opted in.
 end;
 
 function TDeepBaseVoicePluginBridge.RecognizeViaPluginDll(const APCM16: TBytes;
@@ -579,7 +581,7 @@ begin
     LReqObj.AddPair('action', 'voice.transcribe_pcm16');
     LReqObj.AddPair('pcm16_b64', TNetEncoding.Base64.EncodeBytesToString(APCM16));
     LReqObj.AddPair('sample_rate', TJSONNumber.Create(VOICE_SAMPLE_RATE));
-    LReqObj.AddPair('allow_high_accuracy', TJSONBool.Create(True));
+    LReqObj.AddPair('allow_high_accuracy', TJSONBool.Create(EvaluateHighAccuracyEntitlement));
     LReqJson := LReqObj.ToJSON;
   finally
     LReqObj.Free;

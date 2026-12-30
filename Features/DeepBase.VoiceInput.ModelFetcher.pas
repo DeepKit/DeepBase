@@ -100,6 +100,7 @@ type
     class function ResolveModelTargetDir(const AExeDir: string = '';
       const ACustomRoot: string = ''): string; static;
     class function IsSafeAssetFileName(const AFileName: string): Boolean; static;
+    class function HasReparsePointOnPathOrAncestors(const APath: string): Boolean; static;
     class function IsAllowedDownloadUrl(const AUrl: string): Boolean; static;
     class function IsValidSha256Hex(const AHex: string): Boolean; static;
     class function ComputeFileSha256(const AFilePath: string): string; static;
@@ -124,6 +125,7 @@ type
 implementation
 
 uses
+  Winapi.Windows,
   System.IOUtils,
   System.Hash,
   System.Math,
@@ -209,24 +211,72 @@ end;
 
 class function TDeepBaseSharedModelFetcher.IsSafeAssetFileName(
   const AFileName: string): Boolean;
+const
+  RESERVED_NAMES: array[0..21] of string = (
+    'CON', 'PRN', 'AUX', 'NUL',
+    'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+    'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
+  );
 var
-  LName: string;
+  LStem: string;
+  LDotIdx, I: Integer;
   C: Char;
 begin
   Result := False;
-  LName := Trim(AFileName);
-  if (LName = '') or (Length(LName) > 128) then
+  if (AFileName = '') or (Length(AFileName) > 128) then
     Exit;
-  if (LName = '.') or (LName = '..') or (Pos('..', LName) > 0) then
+  if AFileName <> Trim(AFileName) then
     Exit;
-  if (Pos('\', LName) > 0) or (Pos('/', LName) > 0) or (Pos(':', LName) > 0) then
+  if (AFileName[Length(AFileName)] = '.') or (AFileName[Length(AFileName)] = ' ') then
     Exit;
-  if not SameText(ExtractFileName(LName), LName) then
+  if (AFileName = '.') or (AFileName = '..') or (Pos('..', AFileName) > 0) then
     Exit;
-  for C in LName do
+  if (Pos('\', AFileName) > 0) or (Pos('/', AFileName) > 0) or (Pos(':', AFileName) > 0) then
+    Exit;
+  if not SameText(ExtractFileName(AFileName), AFileName) then
+    Exit;
+  for C in AFileName do
     if Ord(C) < 32 then
       Exit;
+  // Reject Windows reserved device names (including foo.ext variants like NUL.txt.onnx)
+  LDotIdx := Pos('.', AFileName);
+  if LDotIdx > 0 then
+    LStem := UpperCase(Copy(AFileName, 1, LDotIdx - 1))
+  else
+    LStem := UpperCase(AFileName);
+  if LStem = '' then
+    Exit;
+  for I := Low(RESERVED_NAMES) to High(RESERVED_NAMES) do
+    if LStem = RESERVED_NAMES[I] then
+      Exit;
   Result := True;
+end;
+
+class function TDeepBaseSharedModelFetcher.HasReparsePointOnPathOrAncestors(
+  const APath: string): Boolean;
+var
+  LCur, LParent: string;
+  LAttrs: DWORD;
+begin
+  Result := False;
+  if Trim(APath) = '' then
+    Exit(False);
+  try
+    LCur := ExcludeTrailingPathDelimiter(TPath.GetFullPath(APath));
+  except
+    Exit(True); // Fail-closed on unresolvable path
+  end;
+  while LCur <> '' do
+  begin
+    LAttrs := GetFileAttributesW(PChar(LCur));
+    if (LAttrs <> INVALID_FILE_ATTRIBUTES) and
+       ((LAttrs and FILE_ATTRIBUTE_REPARSE_POINT) <> 0) then
+      Exit(True);
+    LParent := ExcludeTrailingPathDelimiter(ExtractFileDir(LCur));
+    if (LParent = '') or SameText(LParent, LCur) then
+      Break;
+    LCur := LParent;
+  end;
 end;
 
 class function TDeepBaseSharedModelFetcher.IsAllowedDownloadUrl(const AUrl: string): Boolean;
@@ -362,6 +412,13 @@ begin
     ForceDirectories(LDir);
 
   LBackupPath := ATargetPath + '.bak';
+  if HasReparsePointOnPathOrAncestors(AStagingPath) or
+     HasReparsePointOnPathOrAncestors(ATargetPath) or
+     HasReparsePointOnPathOrAncestors(LBackupPath) then
+  begin
+    AError := '检测到符号链接/目录联接重解析点，已拒绝落盘替换';
+    Exit;
+  end;
   try
     if TFile.Exists(LBackupPath) then
       TFile.Delete(LBackupPath);
@@ -677,6 +734,12 @@ begin
     Exit;
   end;
 
+  if HasReparsePointOnPathOrAncestors(LDir) then
+  begin
+    Result.ErrorMessage := '模型目录路径包含符号链接或目录联接重解析点，已拒绝';
+    Exit;
+  end;
+
   try
     ForceDirectories(LDir);
   except
@@ -685,6 +748,11 @@ begin
       Result.ErrorMessage := '无法创建模型缓存目录：' + E.Message;
       Exit;
     end;
+  end;
+  if HasReparsePointOnPathOrAncestors(LDir) then
+  begin
+    Result.ErrorMessage := '模型目录路径创建后检测到重解析点，已拒绝';
+    Exit;
   end;
 
   for I := 0 to High(ASpecs) do

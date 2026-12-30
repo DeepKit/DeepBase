@@ -457,9 +457,47 @@ begin
 
   Assert.IsFalse(TDeepBaseSharedModelFetcher.IsSafeAssetFileName('../evil.onnx'));
   Assert.IsFalse(TDeepBaseSharedModelFetcher.IsSafeAssetFileName('sub/model.onnx'));
+  Assert.IsFalse(TDeepBaseSharedModelFetcher.IsSafeAssetFileName('NUL'));
+  Assert.IsFalse(TDeepBaseSharedModelFetcher.IsSafeAssetFileName('CON.txt'));
+  Assert.IsFalse(TDeepBaseSharedModelFetcher.IsSafeAssetFileName('COM1.onnx'));
+  Assert.IsFalse(TDeepBaseSharedModelFetcher.IsSafeAssetFileName('model.onnx.'));
+  Assert.IsFalse(TDeepBaseSharedModelFetcher.IsSafeAssetFileName('model.onnx '));
   Assert.IsTrue(TDeepBaseSharedModelFetcher.IsSafeAssetFileName('model.int8.onnx'));
   Assert.IsFalse(TDeepBaseSharedModelFetcher.IsAllowedDownloadUrl('http://example.com/a.onnx'));
   Assert.IsTrue(TDeepBaseSharedModelFetcher.IsAllowedDownloadUrl('https://deepkit.top/a.onnx'));
+
+  // Junction/reparse-point guard on AtomicReplaceFile and FetchAssets
+  var LRealDir := TPath.Combine(FTempDir, 'real_target');
+  var LJuncDir := TPath.Combine(FTempDir, 'junc_target');
+  ForceDirectories(LRealDir);
+  if not CreateSymbolicLink(PChar(LJuncDir), PChar(LRealDir), 1) then
+  begin
+    // Fallback: NTFS junction via mklink /J (requires no admin!)
+    var LSi: TStartupInfo;
+    var LPi: TProcessInformation;
+    var LCmd: string;
+    ZeroMemory(@LSi, SizeOf(LSi));
+    LSi.cb := SizeOf(LSi);
+    LSi.dwFlags := STARTF_USESHOWWINDOW;
+    LSi.wShowWindow := SW_HIDE;
+    LCmd := Format('cmd.exe /c mklink /J "%s" "%s"', [LJuncDir, LRealDir]);
+    if CreateProcessW(nil, PChar(LCmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, LSi, LPi) then
+    begin
+      WaitForSingleObject(LPi.hProcess, 5000);
+      CloseHandle(LPi.hThread);
+      CloseHandle(LPi.hProcess);
+    end;
+  end;
+  if TDirectory.Exists(LJuncDir) then
+  begin
+    Assert.IsTrue(TDeepBaseSharedModelFetcher.HasReparsePointOnPathOrAncestors(LJuncDir),
+      'Junction directory must be detected as reparse point');
+    var LStage := TPath.Combine(FTempDir, 'stage.bin');
+    TFile.WriteAllText(LStage, 'data');
+    var LErrStr: string := '';
+    Assert.IsFalse(TDeepBaseSharedModelFetcher.AtomicReplaceFile(LStage, TPath.Combine(LJuncDir, 'a.onnx'), LErrStr),
+      'AtomicReplaceFile must reject junction target');
+  end;
 end;
 
 procedure TTestDeepBaseVoiceInputPlugin.Test_ModelFetcher_AbortStopsCleanly;
@@ -495,6 +533,8 @@ begin
   LBridge := TDeepBaseVoicePluginBridge.Create(nil);
   try
     Assert.IsFalse(LBridge.IsLazyInitialized);
+    Assert.IsFalse(LBridge.FreeHostApp, 'FreeHostApp must default to False (fail-closed)');
+    // Unassigned callback with FreeHostApp=False must fail closed (allow_high_accuracy=False)
     LBridge.CaptureFactory :=
       function: IVoiceAudioCapture
       begin
@@ -502,8 +542,10 @@ begin
       end;
     LBridge.ToggleVoiceInput;
     Assert.IsTrue(LBridge.IsLazyInitialized);
+    Assert.IsFalse(LBridge.Engine.AllowHighAccuracy, 'Unassigned entitlement callback must fail closed');
     LBridge.CancelVoiceInput;
     Assert.IsFalse(LBridge.IsCancelKeyRegistered);
+    LBridge.FreeHostApp := True;
     LBridge.OnPluginInvokeHook :=
       function(const AActionJson: string; out ARespJson, AError: string): Boolean
       begin

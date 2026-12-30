@@ -131,6 +131,7 @@ type
   private
     FLock: TCriticalSection;
     FGroups: TObjectDictionary<string, TCdsSubGroupState>;
+    FDeleteReqSeq: Int64;
     function FindGroupLocked(const ASubGroupId: string; out AGroup: TCdsSubGroupState;
       out AError: string): Boolean;
     function BuildEpochRecordLocked(const ASubGroupId: string; AEpoch: Int64;
@@ -811,6 +812,11 @@ begin
       Result.ErrorMessage := '未找到待移除的成员席位';
       Exit;
     end;
+    if (LTarget.Role = cmrAdmin) and (not LTarget.Revoked) and (LGroup.ActiveAdminCount <= 1) then
+    begin
+      Result.ErrorMessage := '不可移除课题组最后一位在组管理员';
+      Exit;
+    end;
     LTarget.Revoked := True;
     LGroup.Members.AddOrSetValue(LNormTarget, LTarget);
 
@@ -890,9 +896,11 @@ begin
       Exit;
     end;
 
+    Inc(FDeleteReqSeq);
     LPend := Default(TCdsPendingDeleteEntry);
     LPend.RequestId := 'del_' + Copy(Sha256TextLower(
-      ASubGroupId + '|' + AObjectKey + '|' + FormatDateTime('yyyymmddhhnnsszzz', LNow)), 1, 12);
+      ASubGroupId + '|' + AObjectKey + '|' + IntToStr(FDeleteReqSeq) + '|' +
+      FormatDateTime('yyyymmddhhnnsszzz', LNow)), 1, 16);
     LPend.ObjectKey := AObjectKey;
     LPend.RequestedBy := LNormActor;
     LGroup.TrashKeys.AddOrSetValue(AObjectKey, True);

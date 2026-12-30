@@ -229,8 +229,19 @@ begin
   LMeta.Nonce := 'nonce-1';
   Assert.IsTrue(CdsValidatePresignUrlMeta(LMeta, 'u/a1/s1/', 128, StringOfChar('a', 64), LNow, LErr), LErr);
 
-  // Prefix escape rejected
+  // Prefix escape, remote http://, backslash, and 0-byte rejected
   Assert.IsFalse(CdsValidatePresignUrlMeta(LMeta, 'u/other/', 128, StringOfChar('a', 64), LNow, LErr));
+  Assert.IsFalse(CdsValidatePresignUrlMeta(LMeta, 'u/a1/s1/', 0, StringOfChar('a', 64), LNow, LErr));
+  var LHttpMeta := LMeta;
+  LHttpMeta.Url := 'http://oss.example.invalid/u/a1/s1/chunks/abc';
+  Assert.IsFalse(CdsValidatePresignUrlMeta(LHttpMeta, 'u/a1/s1/', 128, StringOfChar('a', 64), LNow, LErr));
+  LHttpMeta.Url := 'http://127.0.0.1:9000/u/a1/s1/chunks/abc';
+  Assert.IsTrue(CdsValidatePresignUrlMeta(LHttpMeta, 'u/a1/s1/', 128, StringOfChar('a', 64), LNow, LErr), LErr);
+  var LTravMeta := LMeta;
+  LTravMeta.ObjectPrefix := 'u/a1/s1/../other/x';
+  Assert.IsFalse(CdsValidatePresignUrlMeta(LTravMeta, 'u/a1/s1/', 128, StringOfChar('a', 64), LNow, LErr));
+  LTravMeta.ObjectPrefix := 'u/a1/s1\bad';
+  Assert.IsFalse(CdsValidatePresignUrlMeta(LTravMeta, 'u/a1/s1/', 128, StringOfChar('a', 64), LNow, LErr));
   // Expired rejected
   Assert.IsFalse(CdsValidatePresignUrlMeta(LMeta, 'u/a1/s1/', 128, StringOfChar('a', 64),
     IncSecond(LNow, CDS_PRESIGN_TTL_SECONDS + 10), LErr));
@@ -364,10 +375,15 @@ begin
     Assert.AreEqual(dsoMovedToTrash, LDel.Status);
     Assert.IsTrue(LMgr.IsInTrash('lab-trash', 'doc1'));
 
-    // Reduce to single admin -> 14-day undo hold enforced
+    // Reduce to single admin -> 14-day undo hold enforced, and last admin cannot be revoked!
     LMgr.RemoveMemberAndRotateEpoch('lab-trash', 'adm1', 'adm2');
+    Assert.IsFalse(LMgr.RemoveMemberAndRotateEpoch('lab-trash', 'adm1', 'adm1').Ok,
+      'Must reject removing the last active admin');
     LNow := TTimeZone.Local.ToUniversalTime(Now);
     LDel := LMgr.RequestDeleteObject('lab-trash', 'adm1', 'doc2', LNow);
+    var LDelSameMs := LMgr.RequestDeleteObject('lab-trash', 'adm1', 'doc2', LNow);
+    Assert.AreNotEqual(LDel.RequestId, LDelSameMs.RequestId,
+      'Same-millisecond delete requests must have distinct RequestIds');
     Assert.AreEqual(dsoPending14DayUndo, LDel.Status);
     Assert.AreEqual(dsoPending14DayUndo,
       LMgr.ConfirmPermanentDelete('lab-trash', 'adm1', LDel.RequestId, IncDay(LNow, 5)).Status);

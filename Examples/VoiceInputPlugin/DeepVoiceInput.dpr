@@ -52,6 +52,7 @@ type
     FHasHostApi: Boolean;
     FHostApi: dbp_host_api;
     FHasPendingResp: Boolean;
+    FPendingReqBytes: TBytes;
     FPendingResp: TBytes;
     FInferenceInitTried: Boolean;
     FOnnxLoaded: Boolean;
@@ -148,7 +149,10 @@ begin
   LPath := TVoiceInputEngine.FindOnnxRuntimePath('', AModelDir);
   if (LPath <> '') and TFile.Exists(LPath) then
   begin
-    LHandle := LoadLibraryW(PChar(LPath));
+    if TDeepBaseSharedModelFetcher.HasReparsePointOnPathOrAncestors(LPath) then
+      Exit(False);
+    LHandle := LoadLibraryExW(PChar(LPath), 0,
+      $00000100 or $00000800); // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR or LOAD_LIBRARY_SEARCH_SYSTEM32
     if LHandle <> 0 then
     begin
       FOnnxLoaded := True;
@@ -340,10 +344,21 @@ end;
 
 function TVoicePluginInstance.HandleModelStatus(AReqObj, ARespObj: TJSONObject): Int32;
 var
-  LOverride, LModelDir, LOnnxPath: string;
+  LOverride, LModelDir, LOnnxPath, LAllowedDir: string;
 begin
   LOverride := '';
   AReqObj.TryGetValue<string>('model_dir', LOverride);
+  LAllowedDir := ExcludeTrailingPathDelimiter(TPath.GetFullPath(TVoiceInputEngine.ResolveSharedModelDir));
+  if Trim(LOverride) <> '' then
+  begin
+    if (not SameText(ExcludeTrailingPathDelimiter(TPath.GetFullPath(LOverride)), LAllowedDir)) or
+       TDeepBaseSharedModelFetcher.HasReparsePointOnPathOrAncestors(LOverride) then
+    begin
+      FLastError := 'model_dir outside trusted shared model dir or contains reparse point';
+      Inc(FErrorCount);
+      Exit(DBP_ERR_INVALID_INPUT);
+    end;
+  end;
   LModelDir := TVoiceInputEngine.FindSenseVoiceModelDir('', LOverride);
   LOnnxPath := TVoiceInputEngine.FindOnnxRuntimePath('', LModelDir);
   ARespObj.AddPair('ok', TJSONBool.Create(True));
@@ -382,10 +397,21 @@ begin
   end;
   LRate := VOICE_SAMPLE_RATE;
   AReqObj.TryGetValue<Integer>('sample_rate', LRate);
-  LAllowHi := True;
+  LAllowHi := False; // Fail-closed: caller must explicitly authorize high-accuracy mode
   AReqObj.TryGetValue<Boolean>('allow_high_accuracy', LAllowHi);
   LModelDir := '';
   AReqObj.TryGetValue<string>('model_dir', LModelDir);
+  if Trim(LModelDir) <> '' then
+  begin
+    if (not SameText(ExcludeTrailingPathDelimiter(TPath.GetFullPath(LModelDir)),
+         ExcludeTrailingPathDelimiter(TPath.GetFullPath(TVoiceInputEngine.ResolveSharedModelDir)))) or
+       TDeepBaseSharedModelFetcher.HasReparsePointOnPathOrAncestors(LModelDir) then
+    begin
+      FLastError := 'model_dir outside trusted shared model dir or contains reparse point';
+      Inc(FErrorCount);
+      Exit(DBP_ERR_INVALID_INPUT);
+    end;
+  end;
 
   LText := TranscribePcm16(LPcm, LRate, LAllowHi, LModelDir, LEngine, LErr, LUsedFb);
   ARespObj.AddPair('ok', TJSONBool.Create(LErr = ''));
@@ -408,6 +434,17 @@ var
 begin
   LTargetDir := '';
   AReqObj.TryGetValue<string>('target_dir', LTargetDir);
+  if Trim(LTargetDir) <> '' then
+  begin
+    if (not SameText(ExcludeTrailingPathDelimiter(TPath.GetFullPath(LTargetDir)),
+         ExcludeTrailingPathDelimiter(TPath.GetFullPath(TVoiceInputEngine.ResolveSharedModelDir)))) or
+       TDeepBaseSharedModelFetcher.HasReparsePointOnPathOrAncestors(LTargetDir) then
+    begin
+      FLastError := 'target_dir outside trusted shared model dir or contains reparse point';
+      Inc(FErrorCount);
+      Exit(DBP_ERR_INVALID_INPUT);
+    end;
+  end;
   if not AReqObj.TryGetValue<TJSONArray>('assets', LArr) or (LArr = nil) or (LArr.Count = 0) then
   begin
     FLastError := 'assets array is required for voice.fetch_model';
@@ -698,12 +735,15 @@ begin
 
     LInst.FLock.Enter;
     try
-      if (AOut^.data <> nil) and LInst.FHasPendingResp then
+      if (AOut^.data <> nil) and LInst.FHasPendingResp and
+         (Length(LInst.FPendingReqBytes) = Integer(ARequest^.length)) and
+         ((ARequest^.length = 0) or CompareMem(@LInst.FPendingReqBytes[0], ARequest^.data, ARequest^.length)) then
       begin
         Result := WriteOutBytes(LInst.FPendingResp, AOut);
         if (Result >= 0) and (UInt32(Result) <= AOut^.capacity) then
         begin
           LInst.FPendingResp := nil;
+          LInst.FPendingReqBytes := nil;
           LInst.FHasPendingResp := False;
         end;
         Exit;
@@ -713,6 +753,7 @@ begin
       Move(ARequest^.data^, LReqBytes[0], ARequest^.length);
 
       LInst.FPendingResp := nil;
+      LInst.FPendingReqBytes := nil;
       LInst.FHasPendingResp := False;
       LCode := LInst.Execute(LReqBytes, LRespBytes);
       if LCode <> DBP_OK then
@@ -720,6 +761,7 @@ begin
 
       if (AOut^.data = nil) or (AOut^.capacity < UInt32(Length(LRespBytes))) then
       begin
+        LInst.FPendingReqBytes := Copy(LReqBytes);
         LInst.FPendingResp := LRespBytes;
         LInst.FHasPendingResp := True;
         Exit(Int32(Length(LRespBytes)));

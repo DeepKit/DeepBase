@@ -719,15 +719,46 @@ function CdsValidatePresignUrlMeta(const AMeta: TCdsPresignUrlMeta;
   const AExpectedPrefix: string; AExpectedBytes: Int64; const AExpectedSha256: string;
   ACheckUtc: TDateTime; out AError: string): Boolean;
 var
-  LLowUrl, LNormPrefix, LNormMethod: string;
+  LLowUrl, LHostPort, LHost, LNormPrefix, LNormMethod: string;
+  LSlashPos: Integer;
   LTtlSec: Int64;
 begin
   Result := False;
   AError := '';
   LLowUrl := LowerCase(Trim(AMeta.Url));
-  if (not LLowUrl.StartsWith('https://')) and (not LLowUrl.StartsWith('http://')) then
+  if LLowUrl.StartsWith('https://') then
   begin
-    AError := '预签名地址协议必须为 https 或 http';
+    if Length(LLowUrl) <= 8 then
+    begin
+      AError := '预签名地址主机名为空';
+      Exit;
+    end;
+  end
+  else if LLowUrl.StartsWith('http://') then
+  begin
+    LHostPort := Copy(LLowUrl, 8, MaxInt);
+    LSlashPos := Pos('/', LHostPort);
+    if LSlashPos > 0 then
+      LHostPort := Copy(LHostPort, 1, LSlashPos - 1);
+    if LHostPort.StartsWith('[') then
+      LHost := Copy(LHostPort, 1, Pos(']', LHostPort))
+    else
+    begin
+      LSlashPos := Pos(':', LHostPort);
+      if LSlashPos > 0 then
+        LHost := Copy(LHostPort, 1, LSlashPos - 1)
+      else
+        LHost := LHostPort;
+    end;
+    if (LHost <> '127.0.0.1') and (LHost <> 'localhost') and (LHost <> '[::1]') then
+    begin
+      AError := '远端预签名地址必须使用 https://（仅本机回环调试允许 http://）';
+      Exit;
+    end;
+  end
+  else
+  begin
+    AError := '预签名地址协议必须为 https://';
     Exit;
   end;
   if Pos('@', AMeta.Url) > 0 then
@@ -742,14 +773,19 @@ begin
     Exit;
   end;
   LNormPrefix := Trim(AExpectedPrefix);
-  if (LNormPrefix = '') or (not AMeta.ObjectPrefix.StartsWith(LNormPrefix, False)) then
+  if (LNormPrefix = '') or
+     LNormPrefix.StartsWith('/') or LNormPrefix.Contains('\') or
+     LNormPrefix.Contains('..') or LNormPrefix.Contains('?') or LNormPrefix.Contains('#') or
+     AMeta.ObjectPrefix.StartsWith('/') or AMeta.ObjectPrefix.Contains('\') or
+     AMeta.ObjectPrefix.Contains('..') or AMeta.ObjectPrefix.Contains('?') or AMeta.ObjectPrefix.Contains('#') or
+     (not AMeta.ObjectPrefix.StartsWith(LNormPrefix, False)) then
   begin
-    AError := '预签名地址目录前缀越界，已拒绝执行';
+    AError := '预签名地址目录前缀越界或包含非法字符，已拒绝执行';
     Exit;
   end;
-  if (AExpectedBytes < 0) or (AMeta.ExactBytes <> AExpectedBytes) then
+  if (AExpectedBytes <= 0) or (AMeta.ExactBytes <> AExpectedBytes) then
   begin
-    AError := '预签名字节数与待传输密文不一致';
+    AError := '预签名字节数必须大于 0 且与待传输密文一致';
     Exit;
   end;
   if (not IsValidSha256Hex(AExpectedSha256)) or

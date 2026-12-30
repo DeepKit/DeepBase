@@ -42,6 +42,7 @@ type
     FHasHostApi: Boolean;
     FHostApi: dbp_host_api;
     FHasPendingResp: Boolean;
+    FPendingReqBytes: TBytes;
     FPendingResp: TBytes;
     FMasterKey32: TBytes;
     FHostAppId: string;
@@ -1119,13 +1120,17 @@ begin
 
     LInst.FLock.Enter;
     try
-      // Two-phase output buffer caching: side effects execute strictly ONCE.
-      if (AOut^.data <> nil) and LInst.FHasPendingResp then
+      // Two-phase output buffer caching: side effects execute strictly ONCE,
+      // and cached responses are bound byte-for-byte to the initiating request.
+      if (AOut^.data <> nil) and LInst.FHasPendingResp and
+         (Length(LInst.FPendingReqBytes) = Integer(ARequest^.length)) and
+         ((ARequest^.length = 0) or CompareMem(@LInst.FPendingReqBytes[0], ARequest^.data, ARequest^.length)) then
       begin
         Result := WriteOutBytes(LInst.FPendingResp, AOut);
         if (Result >= 0) and (UInt32(Result) <= AOut^.capacity) then
         begin
           LInst.FPendingResp := nil;
+          LInst.FPendingReqBytes := nil;
           LInst.FHasPendingResp := False;
         end;
         Exit;
@@ -1135,6 +1140,7 @@ begin
       Move(ARequest^.data^, LReqBytes[0], ARequest^.length);
 
       LInst.FPendingResp := nil;
+      LInst.FPendingReqBytes := nil;
       LInst.FHasPendingResp := False;
       LCode := LInst.Execute(LReqBytes, LRespBytes);
       if LCode <> DBP_OK then
@@ -1142,6 +1148,7 @@ begin
 
       if (AOut^.data = nil) or (AOut^.capacity < UInt32(Length(LRespBytes))) then
       begin
+        LInst.FPendingReqBytes := Copy(LReqBytes);
         LInst.FPendingResp := LRespBytes;
         LInst.FHasPendingResp := True;
         Exit(Int32(Length(LRespBytes)));
