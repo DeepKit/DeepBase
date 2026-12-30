@@ -151,16 +151,23 @@ var
 begin
   if Length(APayload) > DRL3_MAX_DATA_LEN then
     raise EDbWanProtocolException.Create('DRL3 outbound payload exceeds 64 KiB cap');
-  LHdr.RelayOp := AOp;
-  LHdr.Flags := 0;
-  LHdr.Reserved := 0;
-  LHdr.OuterSeq := FTxOuterSeq;
-  LHdr.PayloadLen := Cardinal(Length(APayload));
-  Inc(FTxOuterSeq);
-  LHdrBytes := EncodeDrl3Header(LHdr);
-  FInner.WriteAll(LHdrBytes[0], DRL3_HEADER_LEN, ATimeoutMs);
-  if Length(APayload) > 0 then
-    FInner.WriteAll(APayload[0], Length(APayload), ATimeoutMs);
+  FLock.Acquire;
+  try
+    if FInner = nil then
+      raise EDbWanTruncatedStreamError.Create('Relay inner transport closed');
+    LHdr.RelayOp := AOp;
+    LHdr.Flags := 0;
+    LHdr.Reserved := 0;
+    LHdr.OuterSeq := FTxOuterSeq;
+    LHdr.PayloadLen := Cardinal(Length(APayload));
+    Inc(FTxOuterSeq);
+    LHdrBytes := EncodeDrl3Header(LHdr);
+    FInner.WriteAll(LHdrBytes[0], DRL3_HEADER_LEN, ATimeoutMs);
+    if Length(APayload) > 0 then
+      FInner.WriteAll(APayload[0], Length(APayload), ATimeoutMs);
+  finally
+    FLock.Release;
+  end;
 end;
 
 procedure TDbOutboundRelayByteStream.RecvDrl3Frame(out AOp: Byte;

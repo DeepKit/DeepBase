@@ -118,7 +118,8 @@ type
     afrNone,
     afrSourceMutatedInFlight,
     afrSourceMissing,
-    afrRemoteRejected
+    afrRemoteRejected,
+    afrHotFileCoolingOff
   );
 
 /// <summary>Single-handle upload verifying FileId/Size/ChangeTime and per-chunk SHA-256 against G1.</summary>
@@ -129,6 +130,14 @@ function ReadAndVerifyFileChunkInFlight(AHandle: THandle;
 
 function QueryFileHandleMeta(AHandle: THandle;
   out ASize, AChangeTime100ns: Int64; out AFileIdHex: string): Boolean;
+function IsHandleWithinHotFileCoolOff(AHandle: THandle;
+  AUtcNowFileTime100ns: Int64 = 0;
+  ACoolOffMs: Integer = DB_WAN_HOT_FILE_COOLOFF_MS): Boolean;
+function OpenWanUploadSourceIfCooledOff(const AFullPath: string;
+  out AHandle: THandle; out ASize, AChangeTime100ns: Int64;
+  out AFileIdHex: string; out AAbortReason: TDbWanUploadAbortReason;
+  AUtcNowFileTime100ns: Int64 = 0;
+  ACoolOffMs: Integer = DB_WAN_HOT_FILE_COOLOFF_MS): Boolean;
 
 function BuildQueryChunksPresenceBitmap(const AHashes: TArray<string>;
   const AHasFunc: TFunc<string, Boolean>): TBytes;
@@ -248,6 +257,61 @@ begin
       Result[I shr 3] := Result[I shr 3] or Byte(1 shl (I and 7));
 end;
 
+function CurrentUtcFileTime100ns: Int64;
+var
+  LFT: TFileTime;
+  LU: ULARGE_INTEGER;
+begin
+  GetSystemTimeAsFileTime(LFT);
+  LU.LowPart := LFT.dwLowDateTime;
+  LU.HighPart := LFT.dwHighDateTime;
+  Result := Int64(LU.QuadPart);
+end;
+
+function IsHandleWithinHotFileCoolOff(AHandle: THandle;
+  AUtcNowFileTime100ns: Int64; ACoolOffMs: Integer): Boolean;
+var
+  LSize, LChg, LNow: Int64;
+  LIdHex: string;
+begin
+  Result := False;
+  if (AHandle = INVALID_HANDLE_VALUE) or (ACoolOffMs <= 0) then Exit;
+  if not QueryFileHandleMeta(AHandle, LSize, LChg, LIdHex) then Exit;
+  if AUtcNowFileTime100ns > 0 then LNow := AUtcNowFileTime100ns else LNow := CurrentUtcFileTime100ns;
+  Result := (LChg > 0) and (LNow >= LChg) and ((LNow - LChg) < Int64(ACoolOffMs) * 10000);
+end;
+
+function OpenWanUploadSourceIfCooledOff(const AFullPath: string;
+  out AHandle: THandle; out ASize, AChangeTime100ns: Int64;
+  out AFileIdHex: string; out AAbortReason: TDbWanUploadAbortReason;
+  AUtcNowFileTime100ns: Int64; ACoolOffMs: Integer): Boolean;
+begin
+  Result := False;
+  AHandle := INVALID_HANDLE_VALUE;
+  ASize := 0; AChangeTime100ns := 0; AFileIdHex := '';
+  AAbortReason := afrSourceMissing;
+  AHandle := CreateFileW(PChar(AFullPath), GENERIC_READ,
+    FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE,
+    nil, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+  if AHandle = INVALID_HANDLE_VALUE then Exit;
+  if not QueryFileHandleMeta(AHandle, ASize, AChangeTime100ns, AFileIdHex) then
+  begin
+    CloseHandle(AHandle);
+    AHandle := INVALID_HANDLE_VALUE;
+    AAbortReason := afrSourceMutatedInFlight;
+    Exit;
+  end;
+  if IsHandleWithinHotFileCoolOff(AHandle, AUtcNowFileTime100ns, ACoolOffMs) then
+  begin
+    CloseHandle(AHandle);
+    AHandle := INVALID_HANDLE_VALUE;
+    AAbortReason := afrHotFileCoolingOff;
+    Exit;
+  end;
+  AAbortReason := afrNone;
+  Result := True;
+end;
+
 function IsHashPresentInBitmap(const ABitmap: TBytes; AIndex: Integer): Boolean;
 begin
   if (AIndex < 0) or ((AIndex shr 3) > High(ABitmap)) then Exit(False);
@@ -273,12 +337,18 @@ end;
 
 procedure TDbWanTokenBucket.Consume(ABytes: Integer);
 var
+  LRemain, LStep: Integer;
   LNow: UInt64;
   LElapsedSec, LNeedMs: Double;
 begin
   if (FRateBytesPerSec <= 0) or (ABytes <= 0) then Exit;
-  while True do
+  LRemain := ABytes;
+  while LRemain > 0 do
   begin
+    LStep := LRemain;
+    if Int64(LStep) > FRateBytesPerSec then
+      LStep := Integer(FRateBytesPerSec);
+    LNeedMs := 0;
     FLock.Acquire;
     try
       LNow := GetTickCount64;
@@ -286,16 +356,20 @@ begin
       FLastTick := LNow;
       FTokens := FTokens + LElapsedSec * FRateBytesPerSec;
       if FTokens > FRateBytesPerSec then FTokens := FRateBytesPerSec;
-      if FTokens >= ABytes then
+      if FTokens >= LStep then
       begin
-        FTokens := FTokens - ABytes;
-        Exit;
-      end;
-      LNeedMs := ((ABytes - FTokens) / FRateBytesPerSec) * 1000.0;
+        FTokens := FTokens - LStep;
+        Dec(LRemain, LStep);
+      end
+      else
+        LNeedMs := ((LStep - FTokens) / FRateBytesPerSec) * 1000.0;
     finally
       FLock.Release;
     end;
-    if LNeedMs < 1 then Sleep(1) else Sleep(Trunc(LNeedMs) + 1);
+    if LNeedMs > 0 then
+    begin
+      if LNeedMs < 1 then Sleep(1) else Sleep(Trunc(LNeedMs) + 1);
+    end;
   end;
 end;
 
@@ -572,7 +646,6 @@ var
   LHdrBytes, LCipherAndTag, LNonce, LPlain: TBytes;
   LHdr: TDbWanDbw3Header;
   LErr: string;
-  LUnpadLen: Cardinal;
 begin
   Result := False;
   AFrameType := 0; ARequestId := 0; SetLength(APayload, 0);
@@ -596,18 +669,17 @@ begin
       raise;
     end;
     FDownloadLimiter.Consume(DBW3_HEADER_LEN + Length(LCipherAndTag));
-    Inc(FRxSeq);
     if (LHdr.Flags and DBW3_FLAG_PADDED) <> 0 then
     begin
-      if Length(LPlain) < 4 then raise EDbWanProtocolException.Create('Bad padded frame');
-      LUnpadLen := ReadUInt32BE(LPlain, 0);
-      if Integer(LUnpadLen) + 4 > Length(LPlain) then
-        raise EDbWanProtocolException.Create('Invalid padded payload length');
-      SetLength(APayload, Integer(LUnpadLen));
-      if LUnpadLen > 0 then Move(LPlain[4], APayload[0], Integer(LUnpadLen));
+      if not TryUnpadDbw3ControlPlain(LPlain, APayload, LErr) then
+      begin
+        AbortAndZeroize;
+        raise EDbWanProtocolException.Create(LErr);
+      end;
     end
     else
       APayload := LPlain;
+    Inc(FRxSeq);
     AFrameType := LHdr.FrameType;
     ARequestId := LHdr.RequestId;
     if AFrameType = DBW3_FT_CLOSE_FINAL then

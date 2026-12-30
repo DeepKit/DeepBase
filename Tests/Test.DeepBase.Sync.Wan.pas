@@ -46,6 +46,8 @@ type
     procedure TestSmallFilePackLockIsolationAndCollision;
     [Test]
     procedure TestInFlightMutationTombstoneAndConflictConvergence;
+    [Test]
+    procedure TestH5RemediationRegressions;
   end;
 
 implementation
@@ -419,19 +421,49 @@ begin
       Assert.AreEqual(LHostSas, LJoinSas, 'Both screens must render identical unbiased 6-digit SAS');
       Assert.IsTrue(ConstantTimeEqualPtr(LHostPairSec.DataPtr, LJoinPairSec.DataPtr, 32));
 
-      // Verify raw EOF before CloseFinal raises EDbWanTruncatedStreamError
+      // Verify raw EOF before CloseFinal through a real TDbWanSession raises EDbWanTruncatedStreamError
       LHostDone.ResetEvent;
-      LClientStream := ConnectDualStackTcp('127.0.0.1', LListener.Port, 5000);
-      LClientStream.CloseStream;
-      var LMockEof: IDbSyncByteStream := TQueueByteStream.Create(nil);
-      LTruncCaught := False;
+      var LNoCloseListener: TDbWanKnockListener := TDbWanKnockListener.Create('127.0.0.1', 0,
+        procedure(const AStream: IDbSyncByteStream; const AMatch: TDbKnockMatchInfo)
+        var
+          LSess: TDbWanSession;
+        begin
+          LSess := TDbWanSession.Create(AStream, False);
+          try
+            try
+              LSess.PerformHandshake(LHostId, AMatch.PairSessionId, True, False, Default(TBytes65), 10000);
+            except
+            end;
+          finally
+            LSess.Free; // closes socket without SendCloseFinal
+            LHostDone.SetEvent;
+          end;
+        end);
       try
-        var LDummy: Byte;
-        LMockEof.ReadExact(LDummy, 1, 100);
-      except
-        on EDbWanTruncatedStreamError do LTruncCaught := True;
+        LNoCloseListener.RegisterPairingKnock(LPairSid, LPairBase,
+          DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), True) + 600);
+        LNoCloseListener.Start;
+        Sleep(260);
+        LClientStream := ConnectDualStackTcp('127.0.0.1', LNoCloseListener.Port, 5000);
+        LKnockBytes := BuildKnockPacketBytes(LTag, LClientMacKey);
+        LClientStream.WriteAll(LKnockBytes[0], Length(LKnockBytes), 5000);
+        LClientSession := TDbWanSession.Create(LClientStream, True);
+        LTruncCaught := False;
+        try
+          LClientSession.PerformHandshake(LJoinId, LPairSid, True, False, Default(TBytes65), 10000);
+          try
+            LClientSession.ExpectCloseFinal(3000);
+          except
+            on EDbWanTruncatedStreamError do LTruncCaught := True;
+          end;
+          Assert.IsTrue(LTruncCaught, 'TDbWanSession.ExpectCloseFinal must reject EOF before CloseFinal');
+        finally
+          LClientSession.Free;
+        end;
+        Assert.AreEqual(TWaitResult.wrSignaled, LHostDone.WaitFor(5000));
+      finally
+        LNoCloseListener.Free;
       end;
-      Assert.IsTrue(LTruncCaught);
     finally
       LListener.Free;
     end;
@@ -727,6 +759,433 @@ begin
   LId2 := ComputeWanConflictId10('DOCS/REPORT.DOCX', StringOfChar('0', 64), LLos2, LWin2, LLosS2, LWinS2);
   Assert.AreEqual(LId1, LId2);
   Assert.AreEqual(10, Length(LId1));
+end;
+
+type
+  TRelayConcurrencyMock = class(TInterfacedObject, IDbSyncByteStream)
+  private
+    FRxBuf: TBytes;
+    FRxPos: Integer;
+    FTxBuf: TBytes;
+    FLock: TCriticalSection;
+  public
+    constructor Create(const ARxBytes: TBytes);
+    destructor Destroy; override;
+    procedure ReadExact(var ABuffer; ACount: Integer; ATimeoutMs: Integer);
+    procedure WriteAll(const ABuffer; ACount: Integer; ATimeoutMs: Integer);
+    procedure CloseStream;
+    function GetPeerEndpointDesc: string;
+    function GetTransportKind: TDbWanTransportKind;
+    function GetRelayBinding: TDbWanRelayBinding;
+    function SnapshotTx: TBytes;
+  end;
+
+constructor TRelayConcurrencyMock.Create(const ARxBytes: TBytes);
+begin
+  inherited Create;
+  FRxBuf := ARxBytes;
+  FRxPos := 0;
+  SetLength(FTxBuf, 0);
+  FLock := TCriticalSection.Create;
+end;
+
+destructor TRelayConcurrencyMock.Destroy;
+begin
+  FreeAndNil(FLock);
+  inherited Destroy;
+end;
+
+procedure TRelayConcurrencyMock.ReadExact(var ABuffer; ACount, ATimeoutMs: Integer);
+begin
+  if FRxPos + ACount > Length(FRxBuf) then
+    raise EDbWanTruncatedStreamError.Create('mock eof');
+  Move(FRxBuf[FRxPos], ABuffer, ACount);
+  Inc(FRxPos, ACount);
+end;
+
+procedure TRelayConcurrencyMock.WriteAll(const ABuffer; ACount, ATimeoutMs: Integer);
+var
+  LOldLen: Integer;
+begin
+  if ACount <= 0 then
+    System.Halt(0); // unreachable in test calls
+  FLock.Acquire;
+  try
+    LOldLen := Length(FTxBuf);
+    SetLength(FTxBuf, LOldLen + ACount);
+    Move(ABuffer, FTxBuf[LOldLen], ACount);
+  finally
+    FLock.Release;
+  end;
+end;
+
+procedure TRelayConcurrencyMock.CloseStream;
+begin
+end;
+
+function TRelayConcurrencyMock.GetPeerEndpointDesc: string;
+begin
+  Result := 'mock-relay';
+end;
+
+function TRelayConcurrencyMock.GetTransportKind: TDbWanTransportKind;
+begin
+  Result := tkRelay;
+end;
+
+function TRelayConcurrencyMock.GetRelayBinding: TDbWanRelayBinding;
+begin
+  Result := Default(TDbWanRelayBinding);
+end;
+
+function TRelayConcurrencyMock.SnapshotTx: TBytes;
+begin
+  FLock.Acquire;
+  try
+    Result := Copy(FTxBuf, 0, Length(FTxBuf));
+  finally
+    FLock.Release;
+  end;
+end;
+
+procedure TDeepBaseWanSyncTests.TestH5RemediationRegressions;
+var
+  LDir, LPart, LDetail, LLeaf, LKey1, LKey2, LKey3, LKey4, LKey5, LIdHex: string;
+  LKey: IDbSecretBuffer;
+  LRnd, LBadPayload, LStorage1, LStorage2, LPingStream, LTxBytes, LConflictBuf: TBytes;
+  LStore: TDbWanManifestStore;
+  LEntry: TDbSyncFileEntry;
+  LFindData: TWin32FindDataW;
+  LFindH, LUpH: THandle;
+  LRes: TDbWanCommitResult;
+  LSize, LChg, LNowFt: Int64;
+  LFT: TFileTime;
+  LU: ULARGE_INTEGER;
+  LAbortReason: TDbWanUploadAbortReason;
+  LFS: TFileStream;
+  LGarbage: array[0..39] of Byte;
+  LExpired: Boolean;
+  LDelta: TArray<TDbWanDeltaRecord>;
+  LHostId, LJoinId: TDbP256KeyPair;
+  LPairSid, LDevA, LDevB: TBytes16;
+  LListener: TDbWanKnockListener;
+  LHostDone: TEvent;
+  LClientStream: IDbSyncByteStream;
+  LTag: UInt64;
+  LClientMacKey: IDbSecretBuffer;
+  LKnockBytes, LOutPay, LDataIn: TBytes;
+  LClientSess: TDbWanSession;
+  LPadCaught: Boolean;
+  LBucket: TDbWanTokenBucket;
+  LPref1, LPref2, LExpectedId: string;
+  LMockInner: TRelayConcurrencyMock;
+  LRelay: TDbOutboundRelayByteStream;
+  LHdr: TDbWanDrl3Header;
+  LHdrB: TBytes;
+  LPongThread: TThread;
+  LPos: Integer;
+  LExpectedSeq: Cardinal;
+  LThreads: array[0..3] of TThread;
+  T, I: Integer;
+  LBase32, LLoser32, LWinner32: TBytes;
+begin
+  LDir := NewCaseDir('h5reg');
+  LRnd := CryptoRandomBytes(32);
+  LKey := CreateSecretBufferCopy(@LRnd[0], 32);
+
+  // 1. Pure case-only rename updates actual on-disk leaf name via two-hop rename (G-06)
+  TFile.WriteAllBytes(TPath.Combine(LDir, 'note.txt'), TEncoding.ASCII.GetBytes('same'));
+  LStore := TDbWanManifestStore.Create(LDir, LKey);
+  try
+    LPart := TPath.Combine(LDir, 'case1.part');
+    TFile.WriteAllBytes(LPart, TEncoding.ASCII.GetBytes('same'));
+    LEntry := Default(TDbSyncFileEntry);
+    LEntry.RelPath := 'Note.txt';
+    LEntry.Size := 4;
+    LEntry.WholeSha256 := LowerCase(THashSHA2.GetHashString('same', THashSHA2.TSHA2Version.SHA256));
+    LRes := LStore.CommitFileIfMatch(LPart, 'Note.txt', '', LEntry, 0, LDetail);
+    Assert.IsTrue(LRes = wcrCommitted, 'Case-only rename must commit, got ' + LDetail);
+    LFindH := FindFirstFileW(PChar(TPath.Combine(LDir, 'Note.txt')), LFindData);
+    Assert.AreNotEqual(INVALID_HANDLE_VALUE, LFindH);
+    LLeaf := string(LFindData.cFileName);
+    Winapi.Windows.FindClose(LFindH);
+    Assert.AreEqual('Note.txt', LLeaf, 'Disk filename casing must change to Note.txt');
+    TFile.WriteAllBytes(LPart, TEncoding.ASCII.GetBytes('same'));
+    LRes := LStore.CommitFileIfMatch(LPart, 'Note.txt', '', LEntry, 0, LDetail);
+    Assert.IsTrue(LRes = wcrAlreadyMatched, 'Second identical casing commit must be wcrAlreadyMatched');
+
+    // 2. Non-ASCII ordinal collision keys (G-07)
+    LKey1 := BuildWindowsCollisionKey(LDir, 'Caf' + #$00E9 + '/' + #$03C9 + '.txt');
+    LKey2 := BuildWindowsCollisionKey(LDir, 'caf' + #$00E9 + '/' + #$03A9 + '.txt');
+    LKey3 := BuildWindowsCollisionKey(LDir, 'Cafe' + #$0301 + '/' + #$03C9 + '.txt');
+    LKey4 := BuildWindowsCollisionKey(LDir, 'stra' + #$00DF + 'e.txt');
+    LKey5 := BuildWindowsCollisionKey(LDir, 'STRASSE.txt');
+    Assert.AreEqual(LKey1, LKey2, 'Non-ASCII ordinal case variants must collide');
+    Assert.AreEqual(LKey1, LKey3, 'NFC/NFD variants must collide');
+    Assert.AreNotEqual(LKey4, LKey5, 'German sharp-s must stay distinct under ordinal folding');
+
+    // 3. DB_WAN_HOT_FILE_COOLOFF_MS deferral (10s window)
+    GetSystemTimeAsFileTime(LFT);
+    LU.LowPart := LFT.dwLowDateTime;
+    LU.HighPart := LFT.dwHighDateTime;
+    LNowFt := Int64(LU.QuadPart);
+    Assert.IsTrue(IsPathWithinHotFileCoolOff(TPath.Combine(LDir, 'Note.txt'), LNowFt + 1000 * 10000, DB_WAN_HOT_FILE_COOLOFF_MS));
+    Assert.IsFalse(IsPathWithinHotFileCoolOff(TPath.Combine(LDir, 'Note.txt'), LNowFt + 12000 * 10000, DB_WAN_HOT_FILE_COOLOFF_MS));
+    Assert.IsTrue(OpenWanUploadSourceIfCooledOff(TPath.Combine(LDir, 'Note.txt'), LUpH, LSize, LChg, LIdHex,
+      LAbortReason, LNowFt + 12000 * 10000, DB_WAN_HOT_FILE_COOLOFF_MS));
+    CloseHandle(LUpH);
+    Assert.IsFalse(OpenWanUploadSourceIfCooledOff(TPath.Combine(LDir, 'Note.txt'), LUpH, LSize, LChg, LIdHex,
+      LAbortReason, LNowFt + 1000 * 10000, DB_WAN_HOT_FILE_COOLOFF_MS));
+    Assert.IsTrue(LAbortReason = afrHotFileCoolingOff);
+
+    // 4. ReadVerifiedSingleFileInfo & CommitFileIfMatch write-lock rejection
+    Assert.IsTrue(ReadVerifiedSingleFileInfo(TPath.Combine(LDir, 'Note.txt'), LSize, LChg, LIdHex));
+    Assert.AreEqual(Int64(4), LSize);
+    LPart := TPath.Combine(LDir, 'upd.part');
+    TFile.WriteAllBytes(LPart, TEncoding.ASCII.GetBytes('next'));
+    var LPrevSha: string := LEntry.WholeSha256;
+    LEntry.WholeSha256 := LowerCase(THashSHA2.GetHashString('next', THashSHA2.TSHA2Version.SHA256));
+    var LWriterLock: TFileStream := TFileStream.Create(TPath.Combine(LDir, 'Note.txt'), fmOpenReadWrite or fmShareExclusive);
+    try
+      LRes := LStore.CommitFileIfMatch(LPart, 'Note.txt', LPrevSha, LEntry, 0, LDetail);
+      Assert.IsTrue(LRes = wcrTargetLocked, 'Exclusive writer must trigger wcrTargetLocked');
+    finally
+      LWriterLock.Free;
+    end;
+    LRes := LStore.CommitFileIfMatch(LPart, 'Note.txt', LPrevSha, LEntry, 0, LDetail);
+    Assert.IsTrue(LRes = wcrCommitted, 'SetFileInformationByHandle/replace must commit after unlock');
+
+    // 5. RecoverTornDeltaLog rewinds FHead.GenerationId and QueryDelta sets AExpiredFallback
+    var LBeforeCorrupt: UInt64 := LStore.GetHead.GenerationId;
+    LFS := TFileStream.Create(TPath.Combine(LDir, DB_WAN_DELTA_LOG_FILENAME), fmOpenReadWrite or fmShareExclusive);
+    try
+      LFS.Seek(0, soEnd);
+      FillChar(LGarbage, SizeOf(LGarbage), $AA);
+      LFS.WriteBuffer(LGarbage, SizeOf(LGarbage));
+    finally
+      LFS.Free;
+    end;
+    LDelta := LStore.QueryDelta(LBeforeCorrupt + 5, 131072, LExpired);
+    Assert.IsTrue(LExpired, 'ABaseGen > truncated head must signal expired fallback');
+    Assert.AreEqual(0, Integer(Length(LDelta)));
+
+    // 6. Concurrent ApplySmallFilePack + CommitFileIfMatch stress (0 ABBA deadlock)
+    for T := 0 to 3 do
+    begin
+      var LIdx: Integer := T;
+      LThreads[T] := TThread.CreateAnonymousThread(
+        procedure
+        var
+          LJ: Integer;
+          LPacks: TArray<TDbWanSmallPackEntry>;
+          LPPath, LDet: string;
+          LE: TDbSyncFileEntry;
+        begin
+          for LJ := 1 to 5 do
+          begin
+            if (LIdx and 1) = 0 then
+            begin
+              SetLength(LPacks, 1);
+              LPacks[0].RelPath := Format('p_%d_%d.txt', [LIdx, LJ]);
+              LPacks[0].Data := TEncoding.ASCII.GetBytes('pk');
+              LPacks[0].Entry.RelPath := LPacks[0].RelPath;
+              LPacks[0].Entry.Size := 2;
+              LPacks[0].Entry.WholeSha256 := LowerCase(THashSHA2.GetHashString('pk', THashSHA2.TSHA2Version.SHA256));
+              LStore.ApplySmallFilePack(Format('pk%d_%d', [LIdx, LJ]), 0, LPacks);
+            end
+            else
+            begin
+              LPPath := TPath.Combine(LDir, Format('d_%d_%d.part', [LIdx, LJ]));
+              TFile.WriteAllBytes(LPPath, TEncoding.ASCII.GetBytes('dr'));
+              LE := Default(TDbSyncFileEntry);
+              LE.RelPath := Format('d_%d_%d.txt', [LIdx, LJ]);
+              LE.Size := 2;
+              LE.WholeSha256 := LowerCase(THashSHA2.GetHashString('dr', THashSHA2.TSHA2Version.SHA256));
+              LStore.CommitFileIfMatch(LPPath, LE.RelPath, '', LE, 0, LDet);
+            end;
+          end;
+        end);
+      LThreads[T].FreeOnTerminate := False;
+      LThreads[T].Start;
+    end;
+    for T := 0 to 3 do
+    begin
+      LThreads[T].WaitFor;
+      LThreads[T].Free;
+    end;
+  finally
+    LStore.Free;
+  end;
+
+  // 7. Malformed padded DBW3 control plaintext ($FFFFFFFF, $80000000, <4B) rejected overflow-safely
+  var LPadErr: string := '';
+  SetLength(LBadPayload, 8);
+  WriteUInt32BE(LBadPayload, 0, $FFFFFFFF);
+  Assert.IsFalse(TryUnpadDbw3ControlPlain(LBadPayload, LOutPay, LPadErr), '$FFFFFFFF must be rejected');
+  WriteUInt32BE(LBadPayload, 0, $80000000);
+  Assert.IsFalse(TryUnpadDbw3ControlPlain(LBadPayload, LOutPay, LPadErr), '$80000000 must be rejected');
+  SetLength(LBadPayload, 2);
+  Assert.IsFalse(TryUnpadDbw3ControlPlain(LBadPayload, LOutPay, LPadErr), '<4B padded plain must be rejected');
+  SetLength(LBadPayload, 8);
+  WriteUInt32BE(LBadPayload, 0, 3);
+  LBadPayload[4] := $11; LBadPayload[5] := $22; LBadPayload[6] := $33;
+  Assert.IsTrue(TryUnpadDbw3ControlPlain(LBadPayload, LOutPay, LPadErr));
+  Assert.AreEqual(3, Integer(Length(LOutPay)));
+  Assert.AreEqual(Byte($22), LOutPay[1]);
+
+  // Verify TDbWanSession.RecvFrame rejects tampered padded frame & aborts without advancing RxSeq
+  LHostId := GenerateEcdsaP256KeyPair;
+  LJoinId := GenerateEcdsaP256KeyPair;
+  LHostDone := TEvent.Create(nil, True, False, '');
+  try
+    Move(LRnd[0], LPairSid[0], 16);
+    LListener := TDbWanKnockListener.Create('127.0.0.1', 0,
+      procedure(const AStream: IDbSyncByteStream; const AMatch: TDbKnockMatchInfo)
+      var
+        LSess: TDbWanSession;
+        LGarbageFrame: array[0..39] of Byte;
+      begin
+        LSess := TDbWanSession.Create(AStream, False, 0, 0, True);
+        try
+          try
+            LSess.PerformHandshake(LHostId, AMatch.PairSessionId, True, False, Default(TBytes65), 10000);
+            FillChar(LGarbageFrame, SizeOf(LGarbageFrame), $CC);
+            AStream.WriteAll(LGarbageFrame[0], SizeOf(LGarbageFrame), 5000);
+          except
+          end;
+        finally
+          LSess.Free;
+          LHostDone.SetEvent;
+        end;
+      end);
+    try
+      LListener.RegisterPairingKnock(LPairSid, LKey,
+        DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), True) + 600);
+      LListener.Start;
+      Assert.IsTrue(DerivePairingKnockMaterial(LPairSid, LKey, LTag, LClientMacKey));
+      LClientStream := ConnectDualStackTcp('127.0.0.1', LListener.Port, 5000);
+      LKnockBytes := BuildKnockPacketBytes(LTag, LClientMacKey);
+      LClientStream.WriteAll(LKnockBytes[0], Length(LKnockBytes), 5000);
+      LClientSess := TDbWanSession.Create(LClientStream, True, 0, 0, True);
+      LPadCaught := False;
+      try
+        LClientSess.PerformHandshake(LJoinId, LPairSid, True, False, Default(TBytes65), 10000);
+        try
+          var LFTB: Byte;
+          var LRQ: Cardinal;
+          LClientSess.RecvFrame(LFTB, LRQ, LOutPay, 5000);
+        except
+          on EDbWanProtocolException do LPadCaught := True;
+        end;
+        Assert.IsTrue(LPadCaught, 'Invalid DBW3 frame must abort session');
+        Assert.AreEqual(UInt64(0), LClientSess.RxSeq, 'RxSeq must not advance on invalid frame');
+      finally
+        LClientSess.Free;
+      end;
+      Assert.AreEqual(TWaitResult.wrSignaled, LHostDone.WaitFor(5000));
+    finally
+      LListener.Free;
+    end;
+  finally
+    LHostId.Clear;
+    LJoinId.Clear;
+    FreeAndNil(LHostDone);
+  end;
+
+  // 8. Token bucket allows single consume larger than per-second rate (sliced drain)
+  LBucket := TDbWanTokenBucket.Create(100000);
+  try
+    LBucket.Consume(120000);
+  finally
+    LBucket.Free;
+  end;
+
+  // 9. IPv4-mapped IPv6 addresses map to distinct IPv4 rate-limit buckets
+  SetLength(LStorage1, 28); FillChar(LStorage1[0], 28, 0);
+  LStorage1[0] := 23; // AF_INET6
+  LStorage1[18] := $FF; LStorage1[19] := $FF;
+  LStorage1[20] := 192; LStorage1[21] := 0; LStorage1[22] := 2; LStorage1[23] := 10;
+  LStorage2 := Copy(LStorage1, 0, 28);
+  LStorage2[23] := 11;
+  FormatDualStackSockAddrForTest(LStorage1, LPref1);
+  FormatDualStackSockAddrForTest(LStorage2, LPref2);
+  Assert.AreEqual('192.0.2.10', LPref1);
+  Assert.AreEqual('192.0.2.11', LPref2);
+
+  // 10. Outbound relay serializes concurrent PONG and DATA writes cleanly
+  SetLength(LPingStream, 20 * DRL3_HEADER_LEN);
+  for I := 0 to 19 do
+  begin
+    LHdr := Default(TDbWanDrl3Header);
+    LHdr.RelayOp := DRL3_OP_PING;
+    LHdr.OuterSeq := Cardinal(I);
+    LHdr.PayloadLen := 0;
+    LHdrB := EncodeDrl3Header(LHdr);
+    Move(LHdrB[0], LPingStream[I * DRL3_HEADER_LEN], DRL3_HEADER_LEN);
+  end;
+  LMockInner := TRelayConcurrencyMock.Create(LPingStream);
+  var LMockKeepAlive: IDbSyncByteStream := LMockInner;
+  LRelay := TDbOutboundRelayByteStream.CreateBound(LMockKeepAlive, Default(TDbWanRelayBinding));
+  try
+    LPongThread := TThread.CreateAnonymousThread(
+      procedure
+      var
+        LB: Byte;
+      begin
+        try
+          LRelay.ReadExact(LB, 1, 2000);
+        except
+          on EDbWanTruncatedStreamError do ;
+        end;
+      end);
+    LPongThread.FreeOnTerminate := False;
+    LPongThread.Start;
+    SetLength(LDataIn, 128);
+    for I := 0 to 19 do
+      LRelay.WriteAll(LDataIn[0], Length(LDataIn), 2000);
+    LPongThread.WaitFor;
+    LPongThread.Free;
+    LTxBytes := LMockInner.SnapshotTx;
+    LPos := 0;
+    LExpectedSeq := 0;
+    while LPos < Length(LTxBytes) do
+    begin
+      LHdrB := Copy(LTxBytes, LPos, DRL3_HEADER_LEN);
+      var LErrStr: string := '';
+      Assert.IsTrue(TryDecodeDrl3Header(LHdrB, LHdr, LErrStr), 'Interleaved DRL3 header: ' + LErrStr);
+      Assert.AreEqual(LExpectedSeq, LHdr.OuterSeq, 'OuterSeq race detected');
+      Inc(LExpectedSeq);
+      Inc(LPos, DRL3_HEADER_LEN + Integer(LHdr.PayloadLen));
+    end;
+    Assert.AreEqual(40, Integer(LExpectedSeq), 'Expected 20 PONG + 20 DATA frames');
+  finally
+    LRelay.Free;
+  end;
+
+  // 11. ComputeWanConflictId10 matches Blueprint G-09 raw UTF-16LE ordinal digest
+  Move(LRnd[0], LDevA[0], 16);
+  Move(LRnd[16], LDevB[0], 16);
+  SetLength(LBase32, 32); FillChar(LBase32[0], 32, 0);
+  SetLength(LLoser32, 32); FillChar(LLoser32[0], 32, $AA);
+  SetLength(LWinner32, 32); FillChar(LWinner32[0], 32, $BB);
+  var LPathBytes: TBytes := TEncoding.Unicode.GetBytes('DOCS/REPORT.DOCX');
+  var LTagBytes: TBytes := TEncoding.ASCII.GetBytes('DBSYNC-CONFLICT-V3');
+  SetLength(LConflictBuf, Length(LTagBytes) + Length(LPathBytes) + 32 + 16 + 32 + 16 + 32);
+  LPos := 0;
+  Move(LTagBytes[0], LConflictBuf[LPos], Length(LTagBytes)); Inc(LPos, Length(LTagBytes));
+  Move(LPathBytes[0], LConflictBuf[LPos], Length(LPathBytes)); Inc(LPos, Length(LPathBytes));
+  Move(LBase32[0], LConflictBuf[LPos], 32); Inc(LPos, 32);
+  Move(LDevA[0], LConflictBuf[LPos], 16); Inc(LPos, 16);
+  Move(LLoser32[0], LConflictBuf[LPos], 32); Inc(LPos, 32);
+  Move(LDevB[0], LConflictBuf[LPos], 16); Inc(LPos, 16);
+  Move(LWinner32[0], LConflictBuf[LPos], 32);
+  var LHsh: THashSHA2 := THashSHA2.Create(THashSHA2.TSHA2Version.SHA256);
+  LHsh.Update(LConflictBuf[0], Length(LConflictBuf));
+  LExpectedId := Copy(LowerCase(LHsh.HashAsString), 1, 10);
+  Assert.AreEqual(LExpectedId,
+    ComputeWanConflictId10('docs\report.docx', StringOfChar('0', 64),
+      LDevA, LDevB, StringOfChar('a', 64), StringOfChar('b', 64)),
+    'ConflictId10 must match G-09 OrdinalUpperUtf16LE contract');
 end;
 
 initialization

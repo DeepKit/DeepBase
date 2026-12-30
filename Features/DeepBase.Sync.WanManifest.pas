@@ -113,6 +113,9 @@ function TryDecodeSmallFilePackBytes(const APackBytes: TBytes;
 function ComputeChunkListHash(const AChunks: TArray<TDbSyncChunkInfo>): string;
 function ReadVerifiedSingleFileInfo(const AFullPath: string;
   out ASize, AChangeTime100ns: Int64; out AFileIdHex: string): Boolean;
+function IsPathWithinHotFileCoolOff(const AFullPath: string;
+  AUtcNowFileTime100ns: Int64 = 0;
+  ACoolOffMs: Integer = DB_WAN_HOT_FILE_COOLOFF_MS): Boolean;
 
 implementation
 
@@ -130,9 +133,14 @@ uses
 const
   NORM_C = 1;
   CSTR_EQUAL = 2;
+  LOCALE_INVARIANT_CONST = $007F;
+  LCMAP_UPPERCASE_CONST = $00000200;
   FILE_CASE_SENSITIVE_INFO_CLASS = 23;
   FILE_BASIC_INFO_CLASS = 0;
   FILE_ID_INFO_CLASS = 18;
+  FILE_RENAME_INFO_EX_CLASS = 22;
+  FILE_RENAME_REPLACE_IF_EXISTS = $00000001;
+  DELETE_ACCESS = $00010000;
   ERROR_VIRUS_INFECTED_CONST = 225;
   FILE_FLAG_OPEN_REPARSE_POINT_VAL = $00200000;
 
@@ -155,9 +163,15 @@ function NormalizeString(NormForm: Integer; lpSrcString: PWideChar; cwSrcLength:
 function CompareStringOrdinal(lpString1: PWideChar; cchCount1: Integer;
   lpString2: PWideChar; cchCount2: Integer; bIgnoreCase: Integer): Integer; stdcall;
   external kernel32;
+function LCMapStringW(Locale: LCID; dwMapFlags: DWORD; lpSrcStr: PWideChar;
+  cchSrc: Integer; lpDestStr: PWideChar; cchDest: Integer): Integer; stdcall;
+  external kernel32;
 function GetFileInformationByHandleExW(hFile: THandle; FileInformationClass: Integer;
   lpFileInformation: Pointer; dwBufferSize: DWORD): BOOL; stdcall;
   external kernel32 name 'GetFileInformationByHandleEx';
+function SetFileInformationByHandleW(hFile: THandle; FileInformationClass: Integer;
+  lpFileInformation: Pointer; dwBufferSize: DWORD): BOOL; stdcall;
+  external kernel32 name 'SetFileInformationByHandle';
 
 var
   GRootMutexLock: TCriticalSection;
@@ -212,28 +226,84 @@ begin
   end;
 end;
 
+function IsEffectiveParentDirCaseSensitive(const ARootDir, AParentWinRel: string): Boolean;
+var
+  LCur, LRootFull: string;
+begin
+  LRootFull := ExcludeTrailingPathDelimiter(TPath.GetFullPath(ARootDir));
+  if AParentWinRel = '' then
+    LCur := LRootFull
+  else
+    LCur := ExcludeTrailingPathDelimiter(TPath.GetFullPath(TPath.Combine(LRootFull, AParentWinRel)));
+  while (LCur <> '') and (not TDirectory.Exists(LCur)) do
+  begin
+    if SameText(LCur, LRootFull) then Break;
+    LCur := ExcludeTrailingPathDelimiter(TPath.GetDirectoryName(LCur));
+  end;
+  if LCur = '' then LCur := LRootFull;
+  Result := IsDirCaseSensitive(LCur);
+end;
+
+function OrdinalUpperWin32(const S: string): string;
+var
+  I: Integer;
+  C, U: WideChar;
+begin
+  SetLength(Result, Length(S));
+  for I := 1 to Length(S) do
+  begin
+    C := S[I];
+    U := C;
+    // Map only 1-to-1 invariant uppercase pairs verified equivalent by CompareStringOrdinal
+    if (LCMapStringW(LOCALE_INVARIANT_CONST, LCMAP_UPPERCASE_CONST, @C, 1, @U, 1) = 1) and
+       (CompareStringOrdinal(@C, 1, @U, 1, 1) = CSTR_EQUAL) then
+      Result[I] := U
+    else
+      Result[I] := C;
+  end;
+end;
+
 function AreWindowsPathsEquivalent(const ADirHint, APathA, APathB: string): Boolean;
 var
-  LA, LB: string;
-  LIgnoreCase: Integer;
+  LSegsA, LSegsB: TArray<string>;
+  LParentRel: string;
+  LIgnoreCase, I: Integer;
 begin
-  LA := NormalizeUnicodeNfc(StringReplace(APathA, '\', '/', [rfReplaceAll]));
-  LB := NormalizeUnicodeNfc(StringReplace(APathB, '\', '/', [rfReplaceAll]));
-  LIgnoreCase := Ord(not IsDirCaseSensitive(ADirHint)); // 1 or 0 (never Delphi LongBool -1)
-  // G-07 exact NTFS ordinal case-folding comparison
-  Result := CompareStringOrdinal(PWideChar(LA), Length(LA),
-    PWideChar(LB), Length(LB), LIgnoreCase) = CSTR_EQUAL;
+  LSegsA := NormalizeUnicodeNfc(StringReplace(APathA, '\', '/', [rfReplaceAll])).Split(['/']);
+  LSegsB := NormalizeUnicodeNfc(StringReplace(APathB, '\', '/', [rfReplaceAll])).Split(['/']);
+  if Length(LSegsA) <> Length(LSegsB) then Exit(False);
+  LParentRel := '';
+  for I := 0 to High(LSegsA) do
+  begin
+    LIgnoreCase := Ord(not IsEffectiveParentDirCaseSensitive(ADirHint, LParentRel)); // 1 or 0
+    if CompareStringOrdinal(PWideChar(LSegsA[I]), Length(LSegsA[I]),
+      PWideChar(LSegsB[I]), Length(LSegsB[I]), LIgnoreCase) <> CSTR_EQUAL then
+      Exit(False);
+    if LParentRel = '' then LParentRel := LSegsA[I]
+    else LParentRel := LParentRel + PathDelim + LSegsA[I];
+  end;
+  Result := True;
 end;
 
 function BuildWindowsCollisionKey(const ADirHint, ARelPath: string): string;
 var
-  LNfc: string;
+  LSegs: TArray<string>;
+  LParentRel: string;
+  I: Integer;
 begin
-  LNfc := NormalizeUnicodeNfc(StringReplace(ARelPath, '\', '/', [rfReplaceAll]));
-  if IsDirCaseSensitive(ADirHint) then
-    Result := LNfc
-  else
-    Result := UpperCase(LNfc); // aligned with ordinal lookup in AreWindowsPathsEquivalent
+  LSegs := NormalizeUnicodeNfc(StringReplace(ARelPath, '\', '/', [rfReplaceAll])).Split(['/']);
+  LParentRel := '';
+  Result := '';
+  for I := 0 to High(LSegs) do
+  begin
+    if I > 0 then Result := Result + '/';
+    if IsEffectiveParentDirCaseSensitive(ADirHint, LParentRel) then
+      Result := Result + LSegs[I]
+    else
+      Result := Result + OrdinalUpperWin32(LSegs[I]);
+    if LParentRel = '' then LParentRel := LSegs[I]
+    else LParentRel := LParentRel + PathDelim + LSegs[I];
+  end;
 end;
 
 function ComputeChunkListHash(const AChunks: TArray<TDbSyncChunkInfo>): string;
@@ -252,13 +322,32 @@ begin
   end;
 end;
 
+function QueryOpenHandleVerifiedMeta(AHandle: THandle;
+  out ASize, AChangeTime100ns: Int64; out AFileIdHex: string): Boolean;
+var
+  LBasic: TWinBasicInfo;
+  LId: TWinFileIdInfo;
+  LSizeRec: TLargeInteger;
+begin
+  Result := False;
+  ASize := 0; AChangeTime100ns := 0; AFileIdHex := '';
+  if AHandle = INVALID_HANDLE_VALUE then Exit;
+  FillChar(LBasic, SizeOf(LBasic), 0);
+  if not GetFileInformationByHandleExW(AHandle, FILE_BASIC_INFO_CLASS, @LBasic, SizeOf(LBasic)) then Exit;
+  if (LBasic.FileAttributes and $00000400) <> 0 then Exit; // reparse point
+  AChangeTime100ns := LBasic.ChangeTime;
+  if not GetFileSizeEx(AHandle, LSizeRec) then Exit;
+  ASize := LSizeRec;
+  FillChar(LId, SizeOf(LId), 0);
+  if GetFileInformationByHandleExW(AHandle, FILE_ID_INFO_CLASS, @LId, SizeOf(LId)) then
+    AFileIdHex := BytesToHexLower(@LId.FileId[0], 16);
+  Result := True;
+end;
+
 function ReadVerifiedSingleFileInfo(const AFullPath: string;
   out ASize, AChangeTime100ns: Int64; out AFileIdHex: string): Boolean;
 var
   LH: THandle;
-  LBasic: TWinBasicInfo;
-  LId: TWinFileIdInfo;
-  LSizeRec: TLargeInteger;
 begin
   Result := False;
   ASize := 0; AChangeTime100ns := 0; AFileIdHex := '';
@@ -266,18 +355,104 @@ begin
     FILE_SHARE_READ, nil, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT_VAL, 0);
   if LH = INVALID_HANDLE_VALUE then Exit;
   try
-    FillChar(LBasic, SizeOf(LBasic), 0);
-    if not GetFileInformationByHandleExW(LH, FILE_BASIC_INFO_CLASS, @LBasic, SizeOf(LBasic)) then Exit;
-    if (LBasic.FileAttributes and $00000400) <> 0 then Exit; // reparse point
-    AChangeTime100ns := LBasic.ChangeTime;
-    if not GetFileSizeEx(LH, LSizeRec) then Exit;
-    ASize := LSizeRec;
-    FillChar(LId, SizeOf(LId), 0);
-    if GetFileInformationByHandleExW(LH, FILE_ID_INFO_CLASS, @LId, SizeOf(LId)) then
-      AFileIdHex := BytesToHexLower(@LId.FileId[0], 16);
-    Result := True;
+    Result := QueryOpenHandleVerifiedMeta(LH, ASize, AChangeTime100ns, AFileIdHex);
   finally
     CloseHandle(LH);
+  end;
+end;
+
+function IsPathWithinHotFileCoolOff(const AFullPath: string;
+  AUtcNowFileTime100ns: Int64; ACoolOffMs: Integer): Boolean;
+var
+  LSize, LChg, LNow: Int64;
+  LIdHex: string;
+  LFT: TFileTime;
+  LU: ULARGE_INTEGER;
+begin
+  Result := False;
+  if ACoolOffMs <= 0 then Exit;
+  if not ReadVerifiedSingleFileInfo(AFullPath, LSize, LChg, LIdHex) then Exit;
+  if AUtcNowFileTime100ns > 0 then
+    LNow := AUtcNowFileTime100ns
+  else
+  begin
+    GetSystemTimeAsFileTime(LFT);
+    LU.LowPart := LFT.dwLowDateTime;
+    LU.HighPart := LFT.dwHighDateTime;
+    LNow := Int64(LU.QuadPart);
+  end;
+  Result := (LChg > 0) and (LNow >= LChg) and ((LNow - LChg) < Int64(ACoolOffMs) * 10000);
+end;
+
+function HashOpenHandleWholeSha256(AHandle: THandle): string;
+var
+  LPos: TLargeInteger;
+  LHash: THashSHA2;
+  LBuf: TBytes;
+  LRead: DWORD;
+begin
+  LPos := 0;
+  SetFilePointerEx(AHandle, LPos, nil, FILE_BEGIN);
+  LHash := THashSHA2.Create(THashSHA2.TSHA2Version.SHA256);
+  SetLength(LBuf, 65536);
+  repeat
+    LRead := 0;
+    if not ReadFile(AHandle, LBuf[0], DWORD(Length(LBuf)), LRead, nil) then
+      raise EInOutError.CreateFmt('ReadFile failed: %d', [GetLastError]);
+    if LRead > 0 then LHash.Update(LBuf[0], Integer(LRead));
+  until LRead = 0;
+  Result := LowerCase(LHash.HashAsString);
+end;
+
+function TryReplaceByHandleRenameEx(const ASrcPath, ADstPath: string;
+  out AWinErr: DWORD): Boolean;
+var
+  LH: THandle;
+  LByteLen, LStructLen: DWORD;
+  LBuf: TBytes;
+begin
+  Result := False;
+  AWinErr := 0;
+  LH := CreateFileW(PChar(ASrcPath), DELETE_ACCESS or SYNCHRONIZE,
+    FILE_SHARE_READ, nil, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT_VAL, 0);
+  if LH = INVALID_HANDLE_VALUE then
+  begin
+    AWinErr := GetLastError;
+    Exit;
+  end;
+  try
+    LByteLen := DWORD(Length(ADstPath) * SizeOf(WideChar));
+    // Win64 FILE_RENAME_INFO layout: Flags(4) + pad(4) + RootDirectory(8) + FileNameLength(4) + FileName[...]
+    LStructLen := 20 + LByteLen;
+    SetLength(LBuf, LStructLen);
+    FillChar(LBuf[0], LStructLen, 0);
+    PDWORD(@LBuf[0])^ := FILE_RENAME_REPLACE_IF_EXISTS;
+    PDWORD(@LBuf[16])^ := LByteLen;
+    if LByteLen > 0 then
+      Move(PWideChar(ADstPath)^, LBuf[20], LByteLen);
+    if SetFileInformationByHandleW(LH, FILE_RENAME_INFO_EX_CLASS, @LBuf[0], LStructLen) then
+      Result := True
+    else
+      AWinErr := GetLastError;
+  finally
+    CloseHandle(LH);
+  end;
+end;
+
+function TryGetActualDiskLeafName(const AFullPath: string; out AActualLeaf: string): Boolean;
+var
+  LData: TWin32FindDataW;
+  LH: THandle;
+begin
+  Result := False;
+  AActualLeaf := '';
+  LH := FindFirstFileW(PChar(AFullPath), LData);
+  if LH = INVALID_HANDLE_VALUE then Exit;
+  try
+    AActualLeaf := string(LData.cFileName);
+    Result := True;
+  finally
+    Winapi.Windows.FindClose(LH);
   end;
 end;
 
@@ -607,12 +782,21 @@ begin
       end;
       LValidEnd := LFS.Position;
     end;
-    // Truncate torn/corrupt tail deterministically
-    if LValidEnd < LFS.Size then
+    // Truncate torn/corrupt tail deterministically and rewind head if needed
+    var LLastValidGen: UInt64 := FHead.MinRetainedGen;
+    if Result.Count > 0 then
+      LLastValidGen := Result[Result.Count - 1].GenId;
+    var LTruncated: Boolean := LValidEnd < LFS.Size;
+    if LTruncated then
     begin
       LFS.Position := LValidEnd;
       SetEndOfFile(LFS.Handle);
       FlushFileBuffers(LFS.Handle);
+    end;
+    if LTruncated or (FHead.GenerationId > LLastValidGen) then
+    begin
+      FHead.GenerationId := LLastValidGen;
+      SaveHeadAtomic;
     end;
   finally
     LFS.Free;
@@ -712,6 +896,11 @@ begin
     LAll := RecoverTornDeltaLog;
     LOut := TList<TDbWanDeltaRecord>.Create;
     try
+      if (ABaseGen > 0) and ((ABaseGen < FHead.MinRetainedGen) or (ABaseGen > FHead.GenerationId)) then
+      begin
+        AExpiredFallback := True;
+        Exit;
+      end;
       LBytes := 0;
       for I := 0 to LAll.Count - 1 do
         if LAll[I].GenId > ABaseGen then
@@ -890,7 +1079,10 @@ function TDbWanManifestStore.CommitFileIfMatch(const ATempPartPath, ARelPath: st
   const AExpectedBaseSha256: string; const ANewEntry: TDbSyncFileEntry;
   const ABaseGen: UInt64; out ADetail: string): TDbWanCommitResult;
 var
-  LNorm, LTargetFull, LTargetDir, LCurSha, LCaseTmp, LPartSha: string;
+  LNorm, LTargetFull, LTargetDir, LCurSha, LCaseTmp, LPartSha, LActualLeaf, LActualFull: string;
+  LSize1, LChg1, LSize2, LChg2: Int64;
+  LId1, LId2: string;
+  LTargetH: THandle;
   LMutex: TCriticalSection;
   LErr: DWORD;
 begin
@@ -918,28 +1110,60 @@ begin
 
     if TFile.Exists(LTargetFull) then
     begin
-      try
-        LCurSha := HashFileWholeSha256(LTargetFull);
-      except
-        on E: Exception do
-        begin
-          LErr := GetLastError;
-          if LErr in [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION] then
-          begin ADetail := 'target locked'; Exit(wcrTargetLocked); end;
-          if LErr in [ERROR_ACCESS_DENIED, ERROR_VIRUS_INFECTED_CONST] then
-          begin ADetail := 'target access denied/quarantined'; Exit(wcrAccessDenied); end;
-          ADetail := E.Message;
-          Exit(wcrTargetLocked);
-        end;
+      if not TryGetActualDiskLeafName(LTargetFull, LActualLeaf) then
+        LActualLeaf := TPath.GetFileName(LTargetFull);
+      LTargetDir := TPath.GetDirectoryName(LTargetFull);
+      LActualFull := TPath.Combine(LTargetDir, LActualLeaf);
+      // G-06: open live target with FILE_SHARE_READ only so concurrent writers fail closed
+      LTargetH := CreateFileW(PChar(LActualFull), GENERIC_READ,
+        FILE_SHARE_READ, nil, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT_VAL, 0);
+      if LTargetH = INVALID_HANDLE_VALUE then
+      begin
+        LErr := GetLastError;
+        if LErr in [ERROR_ACCESS_DENIED, ERROR_VIRUS_INFECTED_CONST] then
+        begin ADetail := 'target access denied/quarantined'; Exit(wcrAccessDenied); end;
+        ADetail := 'target locked';
+        Exit(wcrTargetLocked);
       end;
+      try
+        if not QueryOpenHandleVerifiedMeta(LTargetH, LSize1, LChg1, LId1) then
+        begin ADetail := 'target reparse or unreadable meta'; Exit(wcrPathRejected); end;
+        try
+          LCurSha := HashOpenHandleWholeSha256(LTargetH);
+        except
+          on E: Exception do
+          begin
+            LErr := GetLastError;
+            if LErr in [ERROR_ACCESS_DENIED, ERROR_VIRUS_INFECTED_CONST] then
+            begin ADetail := 'target access denied/quarantined'; Exit(wcrAccessDenied); end;
+            ADetail := 'target locked';
+            Exit(wcrTargetLocked);
+          end;
+        end;
+        if (not QueryOpenHandleVerifiedMeta(LTargetH, LSize2, LChg2, LId2)) or
+           (LSize1 <> LSize2) or (LChg1 <> LChg2) or (LId1 <> LId2) then
+        begin ADetail := 'target changed during hash verify'; Exit(wcrTargetChanged); end;
+      finally
+        CloseHandle(LTargetH);
+      end;
+
       if SameText(LCurSha, LPartSha) then
       begin
-        // Pure case-only rename check (G-06)
-        if not SameStr(TPath.GetFileName(LTargetFull), TPath.GetFileName(LNorm)) then
+        // Pure case-only rename check against actual on-disk NTFS leaf casing (G-06)
+        if not SameStr(LActualLeaf, TPath.GetFileName(LTargetFull)) then
         begin
-          LCaseTmp := LTargetFull + '.dbsync.case.' + NewSyncGuid8 + '.tmp';
-          MoveFileExW(PChar(LTargetFull), PChar(LCaseTmp), MOVEFILE_REPLACE_EXISTING);
-          MoveFileExW(PChar(LCaseTmp), PChar(LTargetFull), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH);
+          LCaseTmp := LTargetDir + PathDelim + '.dbsync.case.' + NewSyncGuid8 + '.tmp';
+          if not MoveFileExW(PChar(LActualFull), PChar(LCaseTmp), MOVEFILE_REPLACE_EXISTING) then
+          begin ADetail := 'case-only rename hop1 failed'; Exit(wcrTargetLocked); end;
+          if not MoveFileExW(PChar(LCaseTmp), PChar(LTargetFull), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+          begin
+            MoveFileExW(PChar(LCaseTmp), PChar(LActualFull), MOVEFILE_REPLACE_EXISTING);
+            ADetail := 'case-only rename hop2 failed';
+            Exit(wcrTargetLocked);
+          end;
+          try TFile.Delete(ATempPartPath); except end;
+          AppendChange(topUpsert, LNorm, ANewEntry);
+          Exit(wcrCommitted);
         end;
         try TFile.Delete(ATempPartPath); except end;
         Exit(wcrAlreadyMatched);
@@ -958,16 +1182,19 @@ begin
     if (LTargetDir <> '') and (not TDirectory.Exists(LTargetDir)) then
       TDirectory.CreateDirectory(LTargetDir);
 
-    if not MoveFileExW(PChar(ATempPartPath), PChar(LTargetFull),
-      MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+    if not TryReplaceByHandleRenameEx(ATempPartPath, LTargetFull, LErr) then
     begin
-      LErr := GetLastError;
-      if LErr in [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION] then
-      begin ADetail := 'target locked by another app'; Exit(wcrTargetLocked); end;
-      if LErr in [ERROR_ACCESS_DENIED, ERROR_VIRUS_INFECTED_CONST] then
-      begin ADetail := 'access denied or quarantined'; Exit(wcrAccessDenied); end;
-      ADetail := 'MoveFileExW error ' + IntToStr(LErr);
-      Exit(wcrAccessDenied);
+      if not MoveFileExW(PChar(ATempPartPath), PChar(LTargetFull),
+        MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+      begin
+        LErr := GetLastError;
+        if LErr in [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION] then
+        begin ADetail := 'target locked by another app'; Exit(wcrTargetLocked); end;
+        if LErr in [ERROR_ACCESS_DENIED, ERROR_VIRUS_INFECTED_CONST] then
+        begin ADetail := 'access denied or quarantined'; Exit(wcrAccessDenied); end;
+        ADetail := 'replace error ' + IntToStr(LErr);
+        Exit(wcrAccessDenied);
+      end;
     end;
     AppendChange(topUpsert, LNorm, ANewEntry);
     Result := wcrCommitted;
@@ -986,6 +1213,8 @@ var
   LNorm, LColKey, LPartPath, LJournalKey, LDetail: string;
   LFS: TFileStream;
   LCommit: TDbWanCommitResult;
+  LMutex: TCriticalSection;
+  LAlreadyDone: Boolean;
 begin
   SetLength(Result, Length(AEntries));
   LSeen := TDictionary<string, Integer>.Create;
@@ -1013,7 +1242,9 @@ begin
         LSeen.Add(LColKey, I);
     end;
 
-    FLock.Acquire;
+    // Strict lock order: LMutex -> FLock (prevents ABBA deadlock with CommitFileIfMatch)
+    LMutex := GetRootCommitMutex(FRootDir);
+    LMutex.Acquire;
     try
       for I := 0 to High(AEntries) do
       begin
@@ -1024,8 +1255,14 @@ begin
           Continue;
         end;
         LJournalKey := APackId + '#' + IntToStr(I);
-        if FPackJournal.ContainsKey(LJournalKey) and
-           (FPackJournal[LJournalKey] in [pfsCommitted, pfsAlreadyCommittedIdempotent]) then
+        FLock.Acquire;
+        try
+          LAlreadyDone := FPackJournal.ContainsKey(LJournalKey) and
+            (FPackJournal[LJournalKey] in [pfsCommitted, pfsAlreadyCommittedIdempotent]);
+        finally
+          FLock.Release;
+        end;
+        if LAlreadyDone then
         begin
           Result[I].Status := pfsAlreadyCommittedIdempotent;
           Result[I].Detail := 'journal replay skipped';
@@ -1051,9 +1288,17 @@ begin
           AEntries[I].ExpectedBaseSha256, AEntries[I].Entry, ABaseGen, LDetail);
         case LCommit of
           wcrCommitted:
-            begin Result[I].Status := pfsCommitted; FPackJournal.AddOrSetValue(LJournalKey, pfsCommitted); end;
+            begin
+              Result[I].Status := pfsCommitted;
+              FLock.Acquire;
+              try FPackJournal.AddOrSetValue(LJournalKey, pfsCommitted); finally FLock.Release; end;
+            end;
           wcrAlreadyMatched:
-            begin Result[I].Status := pfsAlreadyCommittedIdempotent; FPackJournal.AddOrSetValue(LJournalKey, pfsAlreadyCommittedIdempotent); end;
+            begin
+              Result[I].Status := pfsAlreadyCommittedIdempotent;
+              FLock.Acquire;
+              try FPackJournal.AddOrSetValue(LJournalKey, pfsAlreadyCommittedIdempotent); finally FLock.Release; end;
+            end;
           wcrTargetLocked:
             Result[I].Status := pfsLockedRetryable;
           wcrAccessDenied:
@@ -1067,9 +1312,14 @@ begin
         if (Result[I].Status <> pfsCommitted) and TFile.Exists(LPartPath) then
           try TFile.Delete(LPartPath); except end;
       end;
-      SavePackJournal;
+      FLock.Acquire;
+      try
+        SavePackJournal;
+      finally
+        FLock.Release;
+      end;
     finally
-      FLock.Release;
+      LMutex.Release;
     end;
   finally
     LCollided.Free;

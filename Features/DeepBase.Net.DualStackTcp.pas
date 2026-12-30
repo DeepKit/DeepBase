@@ -138,6 +138,8 @@ function ConnectHappyEyeballsWithKnock(const ACandidates: TArray<TDbWanCandidate
   ARoutingTag: UInt64; const AMacKey: IDbSecretBuffer;
   out ASelectedEndpoint: string; AStaggerMs: Integer = 250;
   APerCandidateTimeoutMs: Integer = 4000): IDbSyncByteStream;
+function FormatDualStackSockAddrForTest(const AStorageBytes: TBytes;
+  out APrefixKey: string): string;
 
 implementation
 
@@ -233,16 +235,42 @@ begin
   else if LFamily = AF_INET6_CONST then
   begin
     LP := @AStorage[8];
-    LRes := ws2_inet_ntop(AF_INET6_CONST, LP, @LBuf[0], SizeOf(LBuf));
-    if LRes <> nil then LStr := string(AnsiString(LRes)) else LStr := '::';
-    APrefixKey := BytesToHexLower(LP, 8); // IPv6 /64 prefix rate-limit key
-    Result := '[' + LStr + ']:' + IntToStr(ntohs(PWord(@AStorage[2])^));
+    // Extract IPv4-mapped IPv6 (::ffff:a.b.c.d) so each IPv4 client gets its own bucket
+    if (LP[0] = 0) and (LP[1] = 0) and (LP[2] = 0) and (LP[3] = 0) and
+       (LP[4] = 0) and (LP[5] = 0) and (LP[6] = 0) and (LP[7] = 0) and
+       (LP[8] = 0) and (LP[9] = 0) and (LP[10] = $FF) and (LP[11] = $FF) then
+    begin
+      LRes := ws2_inet_ntop(AF_INET, LP + 12, @LBuf[0], SizeOf(LBuf));
+      if LRes <> nil then LStr := string(AnsiString(LRes)) else LStr := '0.0.0.0';
+      APrefixKey := LStr;
+      Result := LStr + ':' + IntToStr(ntohs(PWord(@AStorage[2])^));
+    end
+    else
+    begin
+      LRes := ws2_inet_ntop(AF_INET6_CONST, LP, @LBuf[0], SizeOf(LBuf));
+      if LRes <> nil then LStr := string(AnsiString(LRes)) else LStr := '::';
+      APrefixKey := BytesToHexLower(LP, 8); // IPv6 /64 prefix rate-limit key
+      Result := '[' + LStr + ']:' + IntToStr(ntohs(PWord(@AStorage[2])^));
+    end;
   end
   else
   begin
     APrefixKey := 'unknown';
     Result := 'unknown';
   end;
+end;
+
+function FormatDualStackSockAddrForTest(const AStorageBytes: TBytes;
+  out APrefixKey: string): string;
+var
+  LStorage: TWanSockAddrStorage;
+  LCopy: Integer;
+begin
+  FillChar(LStorage, SizeOf(LStorage), 0);
+  LCopy := Length(AStorageBytes);
+  if LCopy > SizeOf(LStorage) then LCopy := SizeOf(LStorage);
+  if LCopy > 0 then Move(AStorageBytes[0], LStorage[0], LCopy);
+  Result := FormatSockAddr(LStorage, APrefixKey);
 end;
 
 procedure SetSocketNonBlocking(ASock: NativeUInt; ANonBlock: Boolean);

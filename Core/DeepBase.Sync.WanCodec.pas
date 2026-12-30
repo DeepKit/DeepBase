@@ -45,6 +45,8 @@ function BuildDbw3Nonce12(const APrefix4: array of Byte; AFrameSeq: UInt64): TBy
 function EncodeDbw3Header(const AHeader: TDbWanDbw3Header): TBytes;
 function TryDecodeDbw3Header(const ABuf: TBytes; out AHeader: TDbWanDbw3Header;
   out AErr: string): Boolean;
+function TryUnpadDbw3ControlPlain(const APlain: TBytes; out AUnpadded: TBytes;
+  out AErr: string): Boolean;
 
 function EncodeDrl3Header(const AHeader: TDbWanDrl3Header): TBytes;
 function TryDecodeDrl3Header(const ABuf: TBytes; out AHeader: TDbWanDrl3Header;
@@ -90,6 +92,7 @@ function ComputeWanConflictId10(
   const ABaseShaOrZeroHex: string;
   const ALoserAuthorDevId, AWinnerAuthorDevId: TBytes16;
   const ALoserShaHex, AWinnerShaHex: string): string;
+function OrdinalUpperUtf16LEBytes(const ARelPath: string): TBytes;
 
 function BuildWanConflictCopyPath(
   const ARelPath: string;
@@ -398,6 +401,31 @@ begin
   if AHeader.CipherPayloadLen > DBW3_MAX_CIPHER_LEN then
   begin AErr := 'DBW3 payload exceeds 2MiB+4KiB cap'; Exit; end;
   AErr := '';
+  Result := True;
+end;
+
+function TryUnpadDbw3ControlPlain(const APlain: TBytes; out AUnpadded: TBytes;
+  out AErr: string): Boolean;
+var
+  LUnpadLen: Cardinal;
+begin
+  Result := False;
+  SetLength(AUnpadded, 0);
+  AErr := '';
+  if Length(APlain) < 4 then
+  begin
+    AErr := 'Bad padded frame';
+    Exit;
+  end;
+  LUnpadLen := ReadUInt32BE(APlain, 0);
+  if Int64(LUnpadLen) > Int64(Length(APlain)) - 4 then
+  begin
+    AErr := 'Invalid padded payload length';
+    Exit;
+  end;
+  SetLength(AUnpadded, Integer(LUnpadLen));
+  if LUnpadLen > 0 then
+    Move(APlain[4], AUnpadded[0], Integer(LUnpadLen));
   Result := True;
 end;
 
@@ -815,6 +843,32 @@ begin
   Result := Format('%.6u', [ReadUInt32BE(LExt, 0) mod 1000000]);
 end;
 
+function OrdinalUpperUtf16LEBytes(const ARelPath: string): TBytes;
+var
+  LNorm, LFolded, LUp: string;
+  I: Integer;
+  C: Char;
+begin
+  LNorm := StringReplace(ARelPath, '\', '/', [rfReplaceAll]);
+  LFolded := '';
+  for I := 1 to Length(LNorm) do
+  begin
+    C := LNorm[I];
+    // Preserve 1-to-1 invariant ordinal mapping matching Win32 CompareStringOrdinal
+    if (C = #$00DF) or (C = #$0131) or (C = #$017F) or (C = #$212A) then
+      LFolded := LFolded + C
+    else
+    begin
+      LUp := C.ToUpper;
+      if Length(LUp) = 1 then
+        LFolded := LFolded + LUp
+      else
+        LFolded := LFolded + C;
+    end;
+  end;
+  Result := TEncoding.Unicode.GetBytes(LFolded);
+end;
+
 function ComputeWanConflictId10(
   const ANormRelPathUpper: string;
   const ABaseShaOrZeroHex: string;
@@ -832,7 +886,7 @@ begin
      (not TryHexToBytes(AWinnerShaHex, LWinner)) or (Length(LWinner) <> 32) then
     raise EDbWanProtocolException.Create('Conflict SHA-256 input must be 32 bytes');
   LBuf := TEncoding.ASCII.GetBytes('DBSYNC-CONFLICT-V3');
-  AppendLenPrefixedUtf8(LBuf, ANormRelPathUpper);
+  AppendRawBytes(LBuf, OrdinalUpperUtf16LEBytes(ANormRelPathUpper));
   AppendRawBytes(LBuf, LBase);
   AppendBytes(LBuf, ALoserAuthorDevId);
   AppendRawBytes(LBuf, LLoser);
