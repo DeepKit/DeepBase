@@ -49,6 +49,7 @@ contains
   DeepBase.Speech.Resolver in 'Features\DeepBase.Speech.Resolver.pas',
   DeepBase.Speech.MFCC in 'Features\DeepBase.Speech.MFCC.pas',
   DeepBase.Speech.DTW in 'Features\DeepBase.Speech.DTW.pas',
-  DeepBase.Speech.Voiceprint.Contracts in 'Features\DeepBase.Speech.Voiceprint.Contracts.pas';
+  DeepBase.Speech.Voiceprint.Contracts in 'Features\DeepBase.Speech.Voiceprint.Contracts.pas',
+  DeepBase.VoiceInput.ModelFetcher in 'Features\DeepBase.VoiceInput.ModelFetcher.pas';
 
 end.

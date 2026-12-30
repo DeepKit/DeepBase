@@ -209,6 +209,8 @@ contains
   DeepBase.FS.IndexContract in 'Core\DeepBase.FS.IndexContract.pas',
   DeepBase.Sync.Types in 'Core\DeepBase.Sync.Types.pas',
   DeepBase.Sync.WanTypes in 'Core\DeepBase.Sync.WanTypes.pas',
-  DeepBase.Sync.WanCodec in 'Core\DeepBase.Sync.WanCodec.pas';
+  DeepBase.Sync.WanCodec in 'Core\DeepBase.Sync.WanCodec.pas',
+  DeepBase.CloudDataSync.Types in 'Core\DeepBase.CloudDataSync.Types.pas',
+  DeepBase.VoiceInput.Engine in 'Core\DeepBase.VoiceInput.Engine.pas';
 
 end.

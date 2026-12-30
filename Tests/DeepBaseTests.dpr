@@ -200,6 +200,8 @@ uses
   Test.DeepBase.DllPlugin in 'Test.DeepBase.DllPlugin.pas',
   Test.DeepBase.PluginUI in 'Test.DeepBase.PluginUI.pas',
   Test.DeepBase.PluginCloudSync in 'Test.DeepBase.PluginCloudSync.pas',
+  Test.DeepBase.CloudDataSync.Plugin in 'Test.DeepBase.CloudDataSync.Plugin.pas',
+  Test.DeepBase.VoiceInput.Plugin in 'Test.DeepBase.VoiceInput.Plugin.pas',
   Test.DeepBase.HB.ShellV31 in 'Test.DeepBase.HB.ShellV31.pas',
   Test.DeepBase.L1Foundation in 'Test.DeepBase.L1Foundation.pas',
   // HB Visual Infrastructure Tests

@@ -82,6 +82,8 @@
 - [52 BrowserAutomation 接入指南](./52.extend.BrowserAutomation接入指南.md)
 - [54 Governance 代码注册示例](./54.extend.Governance代码注册示例-governance-setup-via-code.md)
 - [54a 插件开发与单 EXE 适配指南](./54a.extend.插件开发与单EXE适配指南-plugin-guide.md)
+- [54b DeepVoiceInput 官方离线语音插件全系接入速查单](./54b.extend.DeepVoiceInput官方插件全系接入速查单.md)
+- [54c 下游软件半天接入云同步插件速查卡](./54c.extend.下游软件半天接入云同步插件速查卡.md)
 
 ### vcl · DeepShell 桌面壳
 

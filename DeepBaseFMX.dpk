@@ -83,6 +83,7 @@ contains
   DeepBase.FMX.HB.SectionHost in 'FMX\DeepBase.FMX.HB.SectionHost.pas',
   DeepBase.FMX.HB.GuidedFlow in 'FMX\DeepBase.FMX.HB.GuidedFlow.pas',
   DeepBase.FMX.HB.StatusStrip in 'FMX\DeepBase.FMX.HB.StatusStrip.pas',
-  DeepBase.FMX.HB.Breadcrumb in 'FMX\DeepBase.FMX.HB.Breadcrumb.pas';
+  DeepBase.FMX.HB.Breadcrumb in 'FMX\DeepBase.FMX.HB.Breadcrumb.pas',
+  DeepBase.FMX.VoiceInput.Overlay in 'FMX\DeepBase.FMX.VoiceInput.Overlay.pas';
 
 end.

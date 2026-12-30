@@ -39,6 +39,7 @@ requires
   DeepBasePlatform,
   DeepBaseLLM,
   DeepBaseBrowser,
+  DeepBaseSpeechASR,
   DeepBaseFeatures;
 
 contains
@@ -170,6 +171,9 @@ contains
   DeepBase.VCL.PluginUI.Windows in 'VCL\DeepBase.VCL.PluginUI.Windows.pas',
   DeepBase.VCL.PluginUI in 'VCL\DeepBase.VCL.PluginUI.pas',
   DeepBase.VCL.PluginManagerPanel in 'VCL\DeepBase.VCL.PluginManagerPanel.pas',
+  DeepBase.VCL.CloudDataSync.Cards in 'VCL\DeepBase.VCL.CloudDataSync.Cards.pas',
+  DeepBase.VCL.VoiceInput.Overlay in 'VCL\DeepBase.VCL.VoiceInput.Overlay.pas',
+  DeepBase.VCL.VoiceInput.Bridge in 'VCL\DeepBase.VCL.VoiceInput.Bridge.pas',
   DeepBase.AutoFix.VclHook in 'VCL\DeepBase.AutoFix.VclHook.pas';
 
 end.
