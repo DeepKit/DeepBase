@@ -1,7 +1,7 @@
 ﻿# DeepBase 文档索引
 
-> 更新：2026-09-20 · 对接基线：RC 候选
-> 常驻文档平铺，命名格式 `序号.分类.中文-english.md`。
+> 更新：2026-12-30 · 对接基线：RC 候选
+> 常驻文档平铺，命名格式 `序号.分类.中文-english`（后缀 `.md`）。
 
 ---
 
@@ -11,8 +11,8 @@
 > **Efficient Human-AI Interaction（高效 AI 人机交互体系）**定义 AI 与 Human 高效共同工作所需要的核心原则、交互规则、机器语义和产品实现边界。**Efficient Human-AI Interaction Specification（高效 AI 人机交互规范）**是其正式规范表达。**DeepBase** 是用于工程化实现和承载高效 AI 人机交互规范的 Delphi 软件框架。**HB** 是 DeepBase 中面向 Human 的统一人机交互承载与呈现基础设施，负责把高效 AI 人机交互体系中的语义、逻辑、状态、功能与交互行为，转化为 Human 可感知、可理解、可判断、可操作的交互。行为适配是 HB 的重要能力之一，但不是 HB 的全部。
 
 ### 规范分层结构 (Layered Structure of Efficient Human-AI Interaction)
-- 分层现状（L1～L8 及官方派生规范 L5.D1）的唯一登记表：[`./EHAI.00-总纲与规范索引.md`](./EHAI.00-总纲与规范索引.md) §13.1、§13.2
-- 各层前序版本、原稿与快照归档台账：[`./规范历史版本与对比库/README-版本对比台账.md`](./规范历史版本与对比库/README-版本对比台账.md)
+- 分层现状（L1～L8 及官方派生规范 L5.D1）的唯一登记表：[./EHAI.00-总纲与规范索引.md](./EHAI.00-总纲与规范索引.md) §13.1、§13.2
+- 各层前序版本、原稿与快照归档台账：[./规范历史版本与对比库/README-版本对比台账.md](./规范历史版本与对比库/README-版本对比台账.md)
 
 ---
 
@@ -39,6 +39,7 @@
 - [03 AI 高级开发指南](./03.quickstart.AI深挖集成指南-ai-deep-integration.md)
 - [04 AboutFrame 接入](./04.quickstart.AboutFrame接入-aboutframe-guide.md)
 - [05 架构全景](./05.overview.DeepBase架构全景.md)
+- [99 第 2/3 线业务软件半天无痛接入底座速查手册](./99.guide.第2第3线业务软件半天无痛接入底座速查手册.md)（五大商业标准件、第一阶段定价护栏与两枚官方通用外部插件契约）
 
 ### product · 产品定位
 
