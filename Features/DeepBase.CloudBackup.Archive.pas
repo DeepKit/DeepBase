@@ -1,4 +1,4 @@
-unit DeepBase.CloudBackup.Archive;
+﻿unit DeepBase.CloudBackup.Archive;
 
 {*******************************************************************************
   DeepBase.CloudBackup.Archive - Backup Types, Manifest, Change Detector,
@@ -276,7 +276,7 @@ function BackupFileUnderRoot(const ABackupRoot, ABackupId, AExtension: string): 
 implementation
 
 uses
-  DeepBase.Crypto, DeepBase.Crypto.AES;
+  DeepBase.Crypto, DeepBase.Crypto.AES, DeepBase.Sync.Engine;
 
 function GetJsonString(AJSON: TJSONObject; const AName: string;
   const AFallbackName: string = ''; const ADefault: string = ''): string;
@@ -1048,6 +1048,7 @@ var
   end;
 begin
   TDirectory.CreateDirectory(ADestPath);
+  EnsureNoReparsePointUnderRoot(ADestPath, ADestPath);
 
   LZip := TZipFile.Create;
   try
@@ -1057,14 +1058,16 @@ begin
       begin
         LEntryName := LZip.FileName[I];
         LDestPath := BuildSafeDestination(LEntryName);
+        EnsureNoReparsePointUnderRoot(ADestPath, LDestPath);
 
         if LEntryName.EndsWith('/') or LEntryName.EndsWith('\') then
           TDirectory.CreateDirectory(LDestPath)
         else
         begin
           TDirectory.CreateDirectory(TPath.GetDirectoryName(LDestPath));
+          EnsureNoReparsePointUnderRoot(ADestPath, LDestPath);
           LZip.Read(I, LBytes);
-          LStream := TFileStream.Create(LDestPath, fmCreate);
+          LStream := TFileStream.Create(LDestPath, fmCreate or fmShareExclusive);
           try
             if Length(LBytes) > 0 then
               LStream.WriteBuffer(LBytes[0], Length(LBytes));

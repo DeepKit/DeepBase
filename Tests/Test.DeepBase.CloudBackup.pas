@@ -206,6 +206,8 @@ type
     procedure Test_Positive_LegitimateIds_PassAndStayUnderRoot;
     [Test]
     procedure Test_Positive_FullFlow_NoRegression;
+    [Test]
+    procedure Test_Negative_ExtractArchive_RejectsReparsePointJunction;
   end;
 
   /// <summary>
@@ -264,6 +266,12 @@ type
   end;
 
 implementation
+
+uses
+  Winapi.Windows,
+  System.Zip,
+  DeepBase.CloudBackup.Archive,
+  DeepBase.Sync.Types;
 
 { TTestBackupFileInfo }
 
@@ -1111,6 +1119,83 @@ begin
     try
       TDirectory.Delete(LSrcDir, True);
       TDirectory.Delete(LRestDir, True);
+    except
+    end;
+  end;
+end;
+
+procedure TTestBackupIdPathTraversal.Test_Negative_ExtractArchive_RejectsReparsePointJunction;
+var
+  LWork, LDestDir, LOutsideDir, LJuncDir, LOutsideVictim, LPayloadSrc, LZipPath, LCmd: string;
+  LZip: TZipFile;
+  LComp: TBackupCompressor;
+  LSI: TStartupInfoW;
+  LPI: TProcessInformation;
+  LExitCode: DWORD;
+  LAttr: DWORD;
+  LRaised: Boolean;
+begin
+  LWork := TPath.Combine(TPath.GetTempPath, 'arc_rp_' + TGUID.NewGuid.ToString);
+  LDestDir := TPath.Combine(LWork, 'dest');
+  LOutsideDir := TPath.Combine(LWork, 'outside');
+  LJuncDir := TPath.Combine(LDestDir, 'sub');
+  LOutsideVictim := TPath.Combine(LOutsideDir, 'victim.txt');
+  LPayloadSrc := TPath.Combine(LWork, 'payload-src.txt');
+  LZipPath := TPath.Combine(LWork, 'payload.zip');
+  TDirectory.CreateDirectory(LDestDir);
+  TDirectory.CreateDirectory(LOutsideDir);
+  try
+    TFile.WriteAllText(LOutsideVictim, 'untouched-outside-secret', TEncoding.UTF8);
+    TFile.WriteAllText(LPayloadSrc, 'overwritten-by-archive', TEncoding.UTF8);
+
+    LZip := TZipFile.Create;
+    try
+      LZip.Open(LZipPath, zmWrite);
+      LZip.Add(LPayloadSrc, 'sub/victim.txt');
+      LZip.Close;
+    finally
+      LZip.Free;
+    end;
+
+    FillChar(LSI, SizeOf(LSI), 0);
+    LSI.cb := SizeOf(LSI);
+    FillChar(LPI, SizeOf(LPI), 0);
+    LCmd := Format('cmd.exe /c mklink /J "%s" "%s"', [LJuncDir, LOutsideDir]);
+    UniqueString(LCmd);
+    Assert.IsTrue(CreateProcessW(nil, PChar(LCmd), nil, nil, False, CREATE_NO_WINDOW,
+      nil, nil, LSI, LPI), 'mklink /J CreateProcessW must succeed');
+    try
+      WaitForSingleObject(LPI.hProcess, 5000);
+      GetExitCodeProcess(LPI.hProcess, LExitCode);
+    finally
+      CloseHandle(LPI.hThread);
+      CloseHandle(LPI.hProcess);
+    end;
+    Assert.AreEqual(DWORD(0), LExitCode, 'mklink /J must return exit code 0');
+
+    LAttr := GetFileAttributesW(PChar(LJuncDir));
+    Assert.IsTrue((LAttr <> DWORD($FFFFFFFF)) and ((LAttr and $00000400) <> 0),
+      'Junction directory must carry FILE_ATTRIBUTE_REPARSE_POINT');
+
+    LComp := TBackupCompressor.Create;
+    try
+      LRaised := False;
+      try
+        LComp.ExtractArchive(LZipPath, LDestDir);
+      except
+        on EDbSyncSecurityException do
+          LRaised := True;
+      end;
+      Assert.IsTrue(LRaised, 'ExtractArchive must fail closed with EDbSyncSecurityException on junction');
+      Assert.AreEqual('untouched-outside-secret', TFile.ReadAllText(LOutsideVictim, TEncoding.UTF8),
+        'File outside destination must remain untouched when destination contains a junction');
+    finally
+      LComp.Free;
+      RemoveDirectoryW(PChar(LJuncDir));
+    end;
+  finally
+    try
+      TDirectory.Delete(LWork, True);
     except
     end;
   end;
