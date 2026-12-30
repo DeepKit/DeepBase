@@ -273,7 +273,12 @@ uses
   Winapi.Windows,
   System.Zip,
   DeepBase.CloudBackup.Archive,
+  DeepBase.Sync.Engine,
   DeepBase.Sync.Types;
+
+function CreateHardLinkW(lpFileName, lpExistingFileName: PWideChar;
+  lpSecurityAttributes: PSecurityAttributes): BOOL; stdcall;
+  external kernel32 name 'CreateHardLinkW';
 
 { TTestBackupFileInfo }
 
@@ -1189,6 +1194,7 @@ begin
     LComp := TBackupCompressor.Create;
     try
       // Positive control: destination without trailing delimiter must extract cleanly
+      EnsureNoReparsePointUnderRoot(LCleanDest, LCleanDest);
       LComp.ExtractArchive(LZipPath, LCleanDest);
       Assert.AreEqual('overwritten-by-archive',
         TFile.ReadAllText(TPath.Combine(LCleanDest, 'sub\victim.txt'), TEncoding.UTF8),
@@ -1213,6 +1219,21 @@ begin
         'File outside destination must remain untouched on sub junction');
 
       MakeJunction(LJuncRoot, LOutsideDir);
+      LRaised := False;
+      LMsg := '';
+      try
+        EnsureNoReparsePointUnderRoot(LJuncRoot, LJuncRoot);
+      except
+        on E: EDbSyncSecurityException do
+        begin
+          LRaised := True;
+          LMsg := E.Message;
+        end;
+      end;
+      Assert.IsTrue(LRaised, 'EnsureNoReparsePointUnderRoot(Root, Root) must reject junction root');
+      Assert.IsTrue(LMsg.ToLower.Contains('reparse'),
+        'Root-self rejection must be caused by reparse check, got: ' + LMsg);
+
       LRaised := False;
       LMsg := '';
       try
@@ -1244,35 +1265,47 @@ end;
 
 procedure TTestBackupIdPathTraversal.Test_Negative_ExtractArchive_PinsDirsAgainstMidExtractJunctionSwap;
 var
-  LWork, LDestDir, LDestDir2, LOutsideDir, LOutsideVictim, LLeafJunc: string;
-  LFirstSrc, LVictimSrc, LZipPath, LSubDir, LCmd, LMsg: string;
+  LWork, LDestDir, LDestDirHard, LDestDir2, LOutsideDir, LOutsideVictim, LHardVictim, LHardLink, LLeafJunc: string;
+  LVictimSrc, LZipPath, LSubDir, LCmd, LMsg: string;
   LZip: TZipFile;
   LComp: TBackupCompressor;
-  LCallbackHit, LMoveOk, LRemoveOk, LRaised: Boolean;
-  LWriteH: THandle;
-  LWriteErr, LExitCode: DWORD;
+  LCallbackHit, LMoveOk, LRemoveOk, LFsctlOk, LRaised: Boolean;
+  LWriteH, LAttrH: THandle;
+  LWriteErr, LRemoveErr, LFsctlErr, LBytesRet, LExitCode: DWORD;
   LSI: TStartupInfoW;
   LPI: TProcessInformation;
+  LEmptyBytes, LSubBytes, LPrintBytes, LReparseBuf: TBytes;
+  LSubName: string;
+  LDataLen: Word;
 begin
   LLeafJunc := '';
+  LSubDir := '';
   LWork := TPath.Combine(TPath.GetTempPath, 'arc_pin_' + TGUID.NewGuid.ToString);
   LDestDir := TPath.Combine(LWork, 'dest');
+  LDestDirHard := TPath.Combine(LWork, 'dest_hard');
   LDestDir2 := TPath.Combine(LWork, 'dest2');
   LOutsideDir := TPath.Combine(LWork, 'outside');
   LOutsideVictim := TPath.Combine(LOutsideDir, 'victim.txt');
-  LFirstSrc := TPath.Combine(LWork, 'first.txt');
+  LHardVictim := TPath.Combine(LOutsideDir, 'hard_victim.txt');
+  LHardLink := TPath.Combine(LDestDirHard, 'sub\victim.txt');
   LVictimSrc := TPath.Combine(LWork, 'victim-src.txt');
   LZipPath := TPath.Combine(LWork, 'two.zip');
   TDirectory.CreateDirectory(LOutsideDir);
+  TDirectory.CreateDirectory(TPath.Combine(LDestDirHard, 'sub'));
   TDirectory.CreateDirectory(TPath.Combine(LDestDir2, 'sub'));
   try
     TFile.WriteAllText(LOutsideVictim, 'untouched-outside-secret', TEncoding.UTF8);
-    TFile.WriteAllText(LFirstSrc, 'first-entry', TEncoding.UTF8);
+    TFile.WriteAllText(LHardVictim, 'untouched-hardlink-secret', TEncoding.UTF8);
     TFile.WriteAllText(LVictimSrc, 'second-entry', TEncoding.UTF8);
+    Assert.IsTrue(CreateHardLinkW(PChar(LHardLink), PChar(LHardVictim), nil),
+      'CreateHardLinkW setup must succeed');
+
+    // Entry 1 is an empty directory 'sub/' so RemoveDirectoryW tests handle lock, not non-emptiness.
+    SetLength(LEmptyBytes, 0);
     LZip := TZipFile.Create;
     try
       LZip.Open(LZipPath, zmWrite);
-      LZip.Add(LFirstSrc, 'sub/first.txt');
+      LZip.Add(LEmptyBytes, 'sub/', zcStored);
       LZip.Add(LVictimSrc, 'sub/victim.txt');
       LZip.Close;
     finally
@@ -1282,36 +1315,101 @@ begin
     LCallbackHit := False;
     LMoveOk := True;
     LRemoveOk := True;
+    LRemoveErr := 0;
     LWriteH := INVALID_HANDLE_VALUE;
     LWriteErr := 0;
+    LFsctlOk := False;
+    LFsctlErr := 0;
     LSubDir := TPath.Combine(LDestDir, 'sub');
     LComp := TBackupCompressor.Create;
     try
-      LComp.ExtractArchive(LZipPath, LDestDir,
-        procedure(ACurrent, ATotal: Integer)
-        begin
-          if ACurrent = 1 then
+      LRaised := False;
+      LMsg := '';
+      try
+        LComp.ExtractArchive(LZipPath, LDestDir,
+          procedure(ACurrent, ATotal: Integer)
           begin
-            LCallbackHit := True;
-            LMoveOk := MoveFileExW(PChar(LSubDir), PChar(LSubDir + '_moved'), 0);
-            LRemoveOk := RemoveDirectoryW(PChar(LSubDir));
-            LWriteH := CreateFileW(PChar(LSubDir), GENERIC_WRITE,
-              FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
-              OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS or $00200000, 0);
-            LWriteErr := GetLastError;
-            if LWriteH <> INVALID_HANDLE_VALUE then
-              CloseHandle(LWriteH);
-          end;
-        end);
-      Assert.IsTrue(LCallbackHit, 'Progress callback must execute after first entry');
-      Assert.IsFalse(LMoveOk, 'Pinned subdirectory must reject concurrent rename/swap');
-      Assert.IsFalse(LRemoveOk, 'Pinned subdirectory must reject concurrent removal');
-      Assert.IsTrue(LWriteH = INVALID_HANDLE_VALUE, 'Pinned subdirectory must reject GENERIC_WRITE open');
+            if ACurrent = 1 then
+            begin
+              LCallbackHit := True;
+              LMoveOk := MoveFileExW(PChar(LSubDir), PChar(LSubDir + '_moved'), 0);
+              LRemoveOk := RemoveDirectoryW(PChar(LSubDir));
+              LRemoveErr := GetLastError;
+              LWriteH := CreateFileW(PChar(LSubDir), GENERIC_WRITE,
+                FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
+                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS or $00200000, 0);
+              LWriteErr := GetLastError;
+              if LWriteH <> INVALID_HANDLE_VALUE then
+                CloseHandle(LWriteH);
+              // Simulate FILE_WRITE_ATTRIBUTES + FSCTL_SET_REPARSE_POINT in-place junction attack
+              LAttrH := CreateFileW(PChar(LSubDir), DWORD($0100),
+                FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
+                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS or $00200000, 0);
+              if LAttrH <> INVALID_HANDLE_VALUE then
+              begin
+                try
+                  LSubName := '\??\' + LOutsideDir;
+                  LSubBytes := TEncoding.Unicode.GetBytes(LSubName);
+                  LPrintBytes := TEncoding.Unicode.GetBytes(LOutsideDir);
+                  LDataLen := Word(8 + Length(LSubBytes) + 2 + Length(LPrintBytes) + 2);
+                  SetLength(LReparseBuf, 8 + LDataLen);
+                  FillChar(LReparseBuf[0], Length(LReparseBuf), 0);
+                  PDWORD(@LReparseBuf[0])^ := DWORD($A0000003);
+                  PWord(@LReparseBuf[4])^ := LDataLen;
+                  PWord(@LReparseBuf[10])^ := Word(Length(LSubBytes));
+                  PWord(@LReparseBuf[12])^ := Word(Length(LSubBytes) + 2);
+                  PWord(@LReparseBuf[14])^ := Word(Length(LPrintBytes));
+                  Move(LSubBytes[0], LReparseBuf[16], Length(LSubBytes));
+                  Move(LPrintBytes[0], LReparseBuf[16 + Length(LSubBytes) + 2], Length(LPrintBytes));
+                  LBytesRet := 0;
+                  LFsctlOk := DeviceIoControl(LAttrH, DWORD($000900A4),
+                    @LReparseBuf[0], DWORD(Length(LReparseBuf)), nil, 0, LBytesRet, nil);
+                  LFsctlErr := GetLastError;
+                finally
+                  CloseHandle(LAttrH);
+                end;
+              end;
+            end;
+          end);
+      except
+        on E: EDbSyncSecurityException do
+        begin
+          LRaised := True;
+          LMsg := E.Message;
+        end;
+      end;
+      Assert.IsTrue(LCallbackHit, 'Progress callback must execute after empty dir entry');
+      Assert.IsFalse(LMoveOk, 'Empty pinned subdirectory must reject concurrent rename/swap');
+      Assert.IsFalse(LRemoveOk, 'Empty pinned subdirectory must reject concurrent removal');
+      Assert.AreEqual(DWORD(ERROR_SHARING_VIOLATION), LRemoveErr, 'Empty dir removal must fail with ERROR_SHARING_VIOLATION');
+      Assert.IsTrue(LWriteH = INVALID_HANDLE_VALUE, 'Empty pinned subdirectory must reject GENERIC_WRITE open');
       Assert.AreEqual(DWORD(ERROR_SHARING_VIOLATION), LWriteErr, 'GENERIC_WRITE must fail with ERROR_SHARING_VIOLATION');
+      Assert.IsTrue(LFsctlOk, 'Test setup FSCTL_SET_REPARSE_POINT must succeed (err=' + IntToStr(LFsctlErr) + ')');
+      Assert.IsTrue(LRaised, 'ExtractArchive must fail closed via NtCreateFile when pinned dir is mutated to junction');
+      Assert.IsTrue(LMsg.ToLower.Contains('reparse'), 'Expected reparse error, got: ' + LMsg);
       Assert.AreEqual('untouched-outside-secret', TFile.ReadAllText(LOutsideVictim, TEncoding.UTF8));
+      Assert.IsTrue(RemoveDirectoryW(PChar(LSubDir)), 'All pinned handles must be released on exit');
       TDirectory.Delete(LDestDir, True);
-      Assert.IsFalse(TDirectory.Exists(LDestDir), 'All pinned handles must be closed on exit');
+      Assert.IsFalse(TDirectory.Exists(LDestDir), 'Destination cleanup must succeed after ExtractArchive');
 
+      // Hard-link overwrite rejection
+      LRaised := False;
+      LMsg := '';
+      try
+        LComp.ExtractArchive(LZipPath, LDestDirHard);
+      except
+        on E: EDbSyncSecurityException do
+        begin
+          LRaised := True;
+          LMsg := E.Message;
+        end;
+      end;
+      Assert.IsTrue(LRaised, 'Hard-linked destination file must fail closed');
+      Assert.IsTrue(LMsg.ToLower.Contains('hard-link'), 'Expected hard-link error, got: ' + LMsg);
+      Assert.AreEqual('untouched-hardlink-secret', TFile.ReadAllText(LHardVictim, TEncoding.UTF8),
+        'Outside hard-link target must remain untouched');
+
+      // Leaf reparse point at target file path
       LLeafJunc := TPath.Combine(LDestDir2, 'sub\victim.txt');
       FillChar(LSI, SizeOf(LSI), 0);
       LSI.cb := SizeOf(LSI);
