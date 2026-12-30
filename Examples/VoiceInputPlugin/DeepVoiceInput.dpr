@@ -196,7 +196,8 @@ const
   WTD_CHOICE_FILE = 1;
   WTD_STATEACTION_VERIFY = 1;
   WTD_STATEACTION_CLOSE = 2;
-  WTD_CACHE_ONLY_URL_RETRIEVAL = $00000080;
+  WTD_CACHE_ONLY_URL_RETRIEVAL = $00001000;
+  FILE_FLAG_OPEN_REPARSE_POINT_VAL = $00200000;
 var
   LFileInfo: TWinTrustFileInfo;
   LData: TWinTrustData;
@@ -287,7 +288,7 @@ begin
       Exit(False);
     end;
     LHFile := CreateFileW(PChar(LPath), GENERIC_READ, FILE_SHARE_READ, nil,
-      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, 0);
+      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT_VAL, 0);
     if LHFile = INVALID_HANDLE_VALUE then
     begin
       HostLog(2, Format('Failed to open onnxruntime.dll safely (err=%d)', [GetLastError]));
