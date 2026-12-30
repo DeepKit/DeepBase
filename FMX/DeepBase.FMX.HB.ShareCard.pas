@@ -18,6 +18,7 @@ uses
   FMX.Graphics,
   DeepBase.HB.Core,
   DeepBase.HB.ShareCard.Types,
+  DeepBase.Privacy.Sanitizer,
   DeepBase.FMX.HB.Theme;
 
 type
@@ -62,22 +63,8 @@ begin
 end;
 
 class function THbShareCardRenderer.MaskSensitiveText(const AText: string): string;
-var
-  I, DigitCount: Integer;
 begin
-  Result := AText;
-  DigitCount := 0;
-  for I := 1 to Length(Result) do
-  begin
-    if CharInSet(Result[I], ['0'..'9']) then
-    begin
-      Inc(DigitCount);
-      if DigitCount > 3 then
-        Result[I] := '*';
-    end
-    else
-      DigitCount := 0;
-  end;
+  Result := RedactAllVisibleText(AText);
 end;
 
 class function THbShareCardRenderer.RenderToBitmap(const AData: THbShareCardData; AFormat: THbShareCardFormat): FMX.Graphics.TBitmap;
@@ -85,7 +72,7 @@ var
   W, H, I: Integer;
   Bmp: FMX.Graphics.TBitmap;
   Tokens: THbTokens;
-  TitleText, SubText, FootNote: string;
+  TitleText, SubText, FootNote, CatText, BadgeText, MetricText: string;
   CurY: Single;
 begin
   GetDimensions(AFormat, W, H);
@@ -96,46 +83,51 @@ begin
     begin
       TitleText := MaskSensitiveText(AData.Title);
       SubText := MaskSensitiveText(AData.Subtitle);
+      CatText := MaskSensitiveText(AData.HeaderCategory);
+      BadgeText := MaskSensitiveText(AData.BadgeText);
+      if AData.FooterNote <> '' then
+        FootNote := MaskSensitiveText(AData.FooterNote)
+      else
+        FootNote := '通过本地门禁检查 ≠ 事实绝对正确 · 仅供专业审阅参考';
     end
     else
     begin
       TitleText := AData.Title;
       SubText := AData.Subtitle;
+      CatText := AData.HeaderCategory;
+      BadgeText := AData.BadgeText;
+      if AData.FooterNote <> '' then
+        FootNote := AData.FooterNote
+      else
+        FootNote := '通过本地门禁检查 ≠ 事实绝对正确 · 仅供专业审阅参考';
     end;
-
-    if AData.FooterNote <> '' then
-      FootNote := AData.FooterNote
-    else
-      FootNote := '通过本地门禁检查 ≠ 事实绝对正确 · 仅供专业审阅参考';
 
     if Bmp.Canvas.BeginScene then
     try
       // Clear Entire Background
       Bmp.Canvas.Clear(Tokens.Surface);
 
-      // Background Outer
+      // Background Outer (matches VCL 16px rounded surface with no border stroke)
       Bmp.Canvas.Fill.Color := Tokens.Surface;
       Bmp.Canvas.Fill.Kind := TBrushKind.Solid;
-      Bmp.Canvas.FillRect(RectF(16, 16, W - 16, H - 16), 32, 32, AllCorners, 1.0);
-      Bmp.Canvas.Stroke.Color := Tokens.Border;
-      Bmp.Canvas.Stroke.Thickness := 4;
-      Bmp.Canvas.DrawRect(RectF(16, 16, W - 16, H - 16), 32, 32, AllCorners, 1.0);
+      Bmp.Canvas.FillRect(RectF(16, 16, W - 16, H - 16), 16, 16, AllCorners, 1.0);
 
-      // Inner Card Container
+      // Inner Card Container (matches VCL 12px rounded surface with 2px border)
       Bmp.Canvas.Fill.Color := Tokens.SurfaceAlt;
-      Bmp.Canvas.FillRect(RectF(48, 48, W - 48, H - 48), 24, 24, AllCorners, 1.0);
+      Bmp.Canvas.FillRect(RectF(48, 48, W - 48, H - 48), 12, 12, AllCorners, 1.0);
+      Bmp.Canvas.Stroke.Color := Tokens.Border;
       Bmp.Canvas.Stroke.Thickness := 2;
-      Bmp.Canvas.DrawRect(RectF(48, 48, W - 48, H - 48), 24, 24, AllCorners, 1.0);
+      Bmp.Canvas.DrawRect(RectF(48, 48, W - 48, H - 48), 12, 12, AllCorners, 1.0);
 
       Bmp.Canvas.Font.Family := Tokens.FontFamily;
 
       // Header Category Pill
-      if AData.HeaderCategory <> '' then
+      if CatText <> '' then
       begin
         Bmp.Canvas.Font.Size := 16;
         Bmp.Canvas.Font.Style := [TFontStyle.fsBold];
         Bmp.Canvas.Fill.Color := Tokens.Primary;
-        Bmp.Canvas.FillText(RectF(80, 80, W - 80, 110), '❖ ' + AData.HeaderCategory, False, 1.0, [], TTextAlign.Leading);
+        Bmp.Canvas.FillText(RectF(80, 80, W - 80, 110), '❖ ' + CatText, False, 1.0, [], TTextAlign.Leading);
       end;
 
       // Title
@@ -165,20 +157,42 @@ begin
         Bmp.Canvas.Stroke.Color := Tokens.Border;
         Bmp.Canvas.Stroke.Thickness := 1;
         Bmp.Canvas.DrawLine(PointF(80, CurY - 10), PointF(W - 80, CurY - 10), 1.0);
-        Bmp.Canvas.FillText(RectF(80, CurY, W - 80, CurY + 36), '• ' + AData.MetricRows[I], False, 1.0, [], TTextAlign.Leading);
+        if AData.EnableAutoMasking then
+          MetricText := MaskSensitiveText(AData.MetricRows[I])
+        else
+          MetricText := AData.MetricRows[I];
+        Bmp.Canvas.FillText(RectF(80, CurY, W - 80, CurY + 36), '• ' + MetricText, False, 1.0, [], TTextAlign.Leading);
         CurY := CurY + 50;
       end;
 
       // Watermark / Badge
-      if (AData.BadgeText <> '') or AData.WatermarkLocked then
+      if (BadgeText <> '') or AData.WatermarkLocked then
       begin
         Bmp.Canvas.Font.Size := 20;
         Bmp.Canvas.Font.Style := [TFontStyle.fsBold];
         Bmp.Canvas.Fill.Color := Tokens.Primary;
-        if AData.BadgeText <> '' then
-          Bmp.Canvas.FillText(RectF(W - 360, 80, W - 80, 120), '🛡 ' + AData.BadgeText, False, 1.0, [], TTextAlign.Trailing)
+        if BadgeText <> '' then
+          Bmp.Canvas.FillText(RectF(W - 360, 80, W - 80, 120), '🛡 ' + BadgeText, False, 1.0, [], TTextAlign.Trailing)
         else
           Bmp.Canvas.FillText(RectF(W - 360, 80, W - 80, 120), '🛡 认知审计合格证', False, 1.0, [], TTextAlign.Trailing);
+      end;
+
+      // Optional deterministic QR placeholder matrix slot
+      if Trim(AData.QRSlot) <> '' then
+      begin
+        Bmp.Canvas.Fill.Kind := TBrushKind.Solid;
+        Bmp.Canvas.Fill.Color := TAlphaColors.White;
+        Bmp.Canvas.FillRect(RectF(W - 220, H - 220, W - 76, H - 76), 0, 0, [], 1.0);
+        Bmp.Canvas.Stroke.Color := Tokens.Border;
+        Bmp.Canvas.Stroke.Thickness := 1;
+        Bmp.Canvas.DrawRect(RectF(W - 220, H - 220, W - 76, H - 76), 0, 0, [], 1.0);
+        Bmp.Canvas.Fill.Color := Tokens.Ink;
+        for I := 0 to 48 do
+          if (Ord(AData.QRSlot[(I mod Length(AData.QRSlot)) + 1]) + I) mod 2 = 0 then
+            Bmp.Canvas.FillRect(
+              RectF(W - 208 + (I mod 7) * 16, H - 208 + (I div 7) * 16,
+                W - 194 + (I mod 7) * 16, H - 194 + (I div 7) * 16),
+              0, 0, [], 1.0);
       end;
 
       // Footer
