@@ -526,6 +526,7 @@ begin
     Exit;
 
   Action := THbChoiceAction.CreateMulti(Keys, 0, ASource, FDefaultProfile, FContextBinding.ContextId);
+  Action.ValidityGuard := FValidityGuard;
   if Assigned(FOnAction) then
     FOnAction(Self, Action);
   if Assigned(FOnMultiSelect) then
@@ -549,6 +550,7 @@ var
 begin
   Action := THbChoiceAction.Create(AKind, AKey, AText, APayload, ASource,
     AOverrideKind, ASemanticSource, AProfile, FContextBinding.ContextId);
+  Action.ValidityGuard := FValidityGuard;
   if FindItemByKey(AKey, MatchedItem) then
     Action.ConsequenceHint := MatchedItem.ConsequenceHint;
 
@@ -560,15 +562,18 @@ begin
 
   if AKey = 9 then
   begin
-    if Assigned(FOnCustomInput) then
+    if Assigned(FOnCustomInput) and (AText <> '') then
       FOnCustomInput(Self, AText);
 
-    Handled := False;
-    if Assigned(FOnFreeInputRequested) then
-      FOnFreeInputRequested(Self, Handled);
+    if AProfile <> eipProvide then
+    begin
+      Handled := False;
+      if Assigned(FOnFreeInputRequested) then
+        FOnFreeInputRequested(Self, Handled);
 
-    if not Handled and (FFreeInputMode = fimBuiltIn) then
-      EnterFreeInput;
+      if not Handled and (FFreeInputMode = fimBuiltIn) then
+        EnterFreeInput;
+    end;
   end;
 
   RecordTouchpoint('TriggerAction', True, 'ChoiceAction', 'ActionTriggered');
@@ -590,6 +595,7 @@ var
 begin
   Action := THbChoiceAction.CreateMulti(ASelectedKeys, APayload, ASource,
     FDefaultProfile, FContextBinding.ContextId);
+  Action.ValidityGuard := FValidityGuard;
 
   if Assigned(FOnAction) then
     FOnAction(Self, Action);

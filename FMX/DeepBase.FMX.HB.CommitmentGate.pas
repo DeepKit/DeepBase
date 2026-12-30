@@ -564,6 +564,54 @@ begin
   end;
 end;
 
+type
+  TFmxCommitmentDialogBridge = class(TComponent)
+  private
+    FForm: TForm;
+    FBar: THbFmxRiskConfirmBar;
+    procedure HandleVerdict(Sender: TObject; const AVerdict: TGateVerdict;
+      const AReasonText: string);
+    procedure HandleKeyDown(Sender: TObject; var Key: Word;
+      var KeyChar: WideChar; Shift: TShiftState);
+  end;
+
+procedure TFmxCommitmentDialogBridge.HandleVerdict(Sender: TObject;
+  const AVerdict: TGateVerdict; const AReasonText: string);
+begin
+  if FForm = nil then
+    Exit;
+  if AVerdict.IsApproved then
+    FForm.ModalResult := mrOk
+  else if AVerdict.Reason = 'COMMITMENT_CANCELLED' then
+    FForm.ModalResult := mrCancel;
+end;
+
+procedure TFmxCommitmentDialogBridge.HandleKeyDown(Sender: TObject;
+  var Key: Word; var KeyChar: WideChar; Shift: TShiftState);
+var
+  LKey: Word;
+  LInReasonEdit: Boolean;
+begin
+  if (FForm = nil) or (FBar = nil) then
+    Exit;
+  if Key = vkEscape then
+  begin
+    Key := 0;
+    FBar.SimulateCancelClick;
+  end
+  else if FBar.IsBareHotkeyBlocked then
+  begin
+    LInReasonEdit := Assigned(FBar.ReasonEdit) and (FForm.Focused <> nil) and
+      (FForm.Focused.GetObject = FBar.ReasonEdit);
+    if (Key = vkReturn) or ((Key = vkSpace) and (not LInReasonEdit)) then
+    begin
+      LKey := Key;
+      Key := 0;
+      FBar.SimulateBareHotkeyConfirm(LKey);
+    end;
+  end;
+end;
+
 function ExecuteHbFmxCommitmentDialog(const ARequest: THbCommitmentRequest;
   const AContextResolver: THbFmxCommitmentContextResolver;
   out AReasonText: string;
@@ -572,6 +620,7 @@ function ExecuteHbFmxCommitmentDialog(const ARequest: THbCommitmentRequest;
 var
   LForm: TForm;
   LBar: THbFmxRiskConfirmBar;
+  LBridge: TFmxCommitmentDialogBridge;
   LMR: TModalResult;
 begin
   AReasonText := '';
@@ -591,6 +640,12 @@ begin
     LBar.Configure(ARequest);
     LForm.ClientHeight := Round(LBar.DesiredHeightDip) + 8;
 
+    LBridge := TFmxCommitmentDialogBridge.Create(LForm);
+    LBridge.FForm := LForm;
+    LBridge.FBar := LBar;
+    LBar.OnVerdict := LBridge.HandleVerdict;
+    LForm.OnKeyDown := LBridge.HandleKeyDown;
+
     // Never place initial focus on Confirm button for High/Critical risk
     if LBar.IsReasonInputVisible then
       LForm.ActiveControl := LBar.ReasonEdit
@@ -602,11 +657,14 @@ begin
     else
       LMR := LForm.ShowModal;
 
-    AReasonText := LBar.CurrentReasonText;
     if (LMR = mrOk) and LBar.LastVerdict.IsApproved then
+    begin
+      AReasonText := Trim(LBar.CurrentReasonText);
+      Result := LBar.LastVerdict;
+    end
+    else if (not LBar.LastVerdict.IsApproved) and (LBar.LastVerdict.Reason <> '') and
+      (LBar.LastVerdict.Reason <> 'COMMITMENT_NOT_EVALUATED') then
       Result := LBar.LastVerdict
-    else if LMR = mrOk then
-      Result := TGateVerdict.Rejected('COMMITMENT_DIALOG_NOT_APPROVED')
     else
       Result := TGateVerdict.Rejected('COMMITMENT_CANCELLED');
   finally

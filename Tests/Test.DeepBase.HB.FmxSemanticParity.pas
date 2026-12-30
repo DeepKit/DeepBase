@@ -61,6 +61,8 @@ type
     FLastSurfaceCompleted: Boolean;
     FLastRouterCalls: Integer;
     FLastDiffVerdict: TGateVerdict;
+    FLastH5SessionId: string;
+    FLastH5ActionCount: Integer;
 
     procedure HandleVariantPreview(Sender: TObject; AIndex: Integer;
       const AItem: THbChoiceItem; APreview: Boolean);
@@ -77,6 +79,7 @@ type
       ADisposition: THbDiffDisposition; const AVerdict: TGateVerdict);
     procedure HandleOverrideReason(Sender: TObject; const AItemId: string;
       var AOverrideReason: string);
+    procedure HandleH5ChoiceAction(Sender: TObject; const AAction: THbChoiceAction);
   public
     [Test]
     procedure Test_DiffBasket_Buckets_NeedsRebase_And_ProtectedVerdict;
@@ -100,6 +103,8 @@ type
     procedure Test_VirtualList_SelectionManager_AtomicReplace_DataState_And_Density;
     [Test]
     procedure Test_Waterfall_Facets_Modes_And_DataState;
+    [Test]
+    procedure Test_H5_Fixes_CommitmentModal_ChoiceFreeInput_And_StatusStripDestroy;
   end;
 
 implementation
@@ -657,6 +662,107 @@ begin
     Assert.AreEqual('', LWF.FocusedCategoryId);
   finally
     LWF.Free;
+  end;
+end;
+
+procedure TTestHbFmxSemanticParity.HandleH5ChoiceAction(Sender: TObject;
+  const AAction: THbChoiceAction);
+begin
+  Inc(FLastH5ActionCount);
+  FLastH5SessionId := AAction.ValidityGuard.SessionId;
+end;
+
+procedure TTestHbFmxSemanticParity.Test_H5_Fixes_CommitmentModal_ChoiceFreeInput_And_StatusStripDestroy;
+var
+  LNow, LExp: TEhaiUtc;
+  LGuard: THbValidityGuard;
+  LReq: THbCommitmentRequest;
+  LReason: string;
+  LVerdict: TGateVerdict;
+  LObservedOkMR, LObservedCancelMR: TModalResult;
+  LDeck: THbFmxChoiceDeck;
+  LStrip: THbFmxStatusStrip;
+  LCustom: TControl;
+  LStripItem: THbStatusStripItem;
+begin
+  LNow := TEhaiUtc.CaptureSystemUtcNow;
+  LExp := LNow.AddSeconds(120);
+  LGuard := THbValidityGuard.Create('h5-sess', 7, 'h5-hash', 1, LExp);
+  LReq := THbCommitmentRequest.Create('act.h5', 'H5 Modal', 'Summary',
+    hrlHigh, hcrReasonRequired, LGuard, 'Notice');
+
+  LObservedOkMR := mrNone;
+  LVerdict := ExecuteHbFmxCommitmentDialog(
+    LReq,
+    procedure(out ASessionId: string; out ARevision: Int64;
+      out AObservableHash: string; out AMinRequestGen: Int64)
+    begin
+      ASessionId := 'h5-sess';
+      ARevision := 7;
+      AObservableHash := 'h5-hash';
+      AMinRequestGen := 1;
+    end,
+    LReason,
+    function: TEhaiUtc begin Result := LNow; end,
+    function(AForm: TForm; ABar: THbFmxRiskConfirmBar): TModalResult
+    begin
+      ABar.SimulateConfirmClick('verified reason');
+      LObservedOkMR := AForm.ModalResult;
+      Result := AForm.ModalResult;
+    end);
+  Assert.AreEqual(mrOk, LObservedOkMR);
+  Assert.IsTrue(LVerdict.IsApproved);
+  Assert.AreEqual('verified reason', LReason);
+
+  LObservedCancelMR := mrNone;
+  LVerdict := ExecuteHbFmxCommitmentDialog(
+    LReq, nil, LReason,
+    function: TEhaiUtc begin Result := LNow; end,
+    function(AForm: TForm; ABar: THbFmxRiskConfirmBar): TModalResult
+    begin
+      ABar.SimulateCancelClick;
+      LObservedCancelMR := AForm.ModalResult;
+      Result := AForm.ModalResult;
+    end);
+  Assert.AreEqual(mrCancel, LObservedCancelMR);
+  Assert.IsFalse(LVerdict.IsApproved);
+
+  LDeck := THbFmxChoiceDeck.Create(nil);
+  try
+    FLastH5ActionCount := 0;
+    FLastH5SessionId := '';
+    LDeck.FreeInputMode := fimBuiltIn;
+    LDeck.SetValidityGuard(LGuard);
+    LDeck.OnAction := HandleH5ChoiceAction;
+    LDeck.EnterFreeInput;
+    Assert.AreEqual(csFreeInput, LDeck.State);
+    LDeck.SubmitFreeInput('custom');
+    Assert.AreEqual(csReady, LDeck.State);
+    Assert.AreEqual('h5-sess', FLastH5SessionId);
+    FLastH5SessionId := '';
+    LDeck.TriggerMultiAction([1, 2], 0, cisMouse);
+    Assert.AreEqual('h5-sess', FLastH5SessionId);
+    Assert.IsTrue(FLastH5ActionCount >= 2);
+  finally
+    LDeck.Free;
+  end;
+
+  LCustom := TControl.Create(nil);
+  try
+    LStrip := THbFmxStatusStrip.Create(nil);
+    try
+      LStripItem := Default(THbStatusStripItem);
+      LStripItem.Id := 'cust1';
+      LStripItem.Kind := sikCustomControl;
+      LStripItem.Visible := True;
+      LStrip.AddItem(LStripItem, LCustom);
+      Assert.IsTrue(LCustom.Parent = LStrip);
+    finally
+      LStrip.Free;
+    end;
+    Assert.IsTrue(LCustom.Parent = nil);
+  finally
+    LCustom.Free;
   end;
 end;
 

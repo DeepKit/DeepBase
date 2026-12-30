@@ -138,7 +138,11 @@ var
 begin
   for LCtrl in FCustomControls.Values do
     if Assigned(LCtrl) then
+    begin
       LCtrl.RemoveFreeNotification(Self);
+      if LCtrl.Parent = Self then
+        LCtrl.Parent := nil;
+    end;
   FreeAndNil(FCustomControls);
   FreeAndNil(FItems);
   inherited Destroy;
