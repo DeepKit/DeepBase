@@ -21,7 +21,8 @@ uses
   System.SyncObjs,
   DeepBase.Sync.Types,
   DeepBase.Sync.WanTypes,
-  DeepBase.Crypto.CNGEcc;
+  DeepBase.Crypto.CNGEcc,
+  DeepBase.Sync.WanManifest;
 
 type
   TDbWanHandshakeResult = record
@@ -44,6 +45,14 @@ type
     destructor Destroy; override;
     procedure Consume(ABytes: Integer);
   end;
+
+  TDbWanUploadAbortReason = (
+    afrNone,
+    afrSourceMutatedInFlight,
+    afrSourceMissing,
+    afrRemoteRejected,
+    afrHotFileCoolingOff
+  );
 
   /// <summary>Encrypted DBW3 session running strictly over IDbSyncByteStream.</summary>
   TDbWanSession = class
@@ -104,6 +113,25 @@ type
     function ExpectCloseFinal(ATimeoutMs: Integer = 10000): Boolean;
     procedure AbortAndZeroize;
 
+    function UploadFileInFlightVerified(const ALocalRoot: string;
+      const AEntry: TDbSyncFileEntry; const AExpectedBaseSha256: string;
+      ABaseGen: UInt64; out ACommitResult: TDbWanCommitResult;
+      out AAbortReason: TDbWanUploadAbortReason;
+      AUtcNowFileTime100ns: Int64 = 0;
+      ACoolOffMs: Integer = DB_WAN_HOT_FILE_COOLOFF_MS;
+      ATimeoutMs: Integer = 30000): Boolean;
+
+    function RunGenerationUploadSync(AManifestStore: TDbWanManifestStore;
+      const ABaseline: TArray<TDbSyncFileEntry>;
+      out AReport: TDbWanUploadSyncReport;
+      AUtcNowFileTime100ns: Int64 = 0;
+      ACoolOffMs: Integer = DB_WAN_HOT_FILE_COOLOFF_MS;
+      ATimeoutMs: Integer = 30000;
+      const AOnBeforeFileUpload: TProc<Integer, string> = nil): Boolean;
+
+    procedure ServeSyncFramesUntilClose(ATargetStore: TDbWanManifestStore;
+      ATimeoutMs: Integer = 30000);
+
     function NextReqId: Cardinal;
     property TranscriptHash: TBytes32 read FTranscriptHash;
     property PeerDeviceId: TBytes16 read FPeerDeviceId;
@@ -113,14 +141,6 @@ type
     property TxSeq: UInt64 read FTxSeq;
     property RxSeq: UInt64 read FRxSeq;
   end;
-
-  TDbWanUploadAbortReason = (
-    afrNone,
-    afrSourceMutatedInFlight,
-    afrSourceMissing,
-    afrRemoteRejected,
-    afrHotFileCoolingOff
-  );
 
 /// <summary>Single-handle upload verifying FileId/Size/ChangeTime and per-chunk SHA-256 against G1.</summary>
 function ReadAndVerifyFileChunkInFlight(AHandle: THandle;
@@ -148,10 +168,12 @@ implementation
 
 uses
   Winapi.Windows,
+  System.IOUtils,
   System.JSON,
   System.Hash,
   DeepBase.Crypto.Random,
   DeepBase.Crypto.SecureBuffer,
+  DeepBase.Sync.Engine,
   DeepBase.Sync.WanCodec;
 
 type
@@ -789,6 +811,416 @@ begin
             (LType = DBW3_FT_CLOSE_FINAL);
   if not Result then
     raise EDbWanTruncatedStreamError.Create('Missing authenticated DBW3 CloseFinal before EOF');
+end;
+
+function TDbWanSession.UploadFileInFlightVerified(const ALocalRoot: string;
+  const AEntry: TDbSyncFileEntry; const AExpectedBaseSha256: string;
+  ABaseGen: UInt64; out ACommitResult: TDbWanCommitResult;
+  out AAbortReason: TDbWanUploadAbortReason;
+  AUtcNowFileTime100ns: Int64; ACoolOffMs, ATimeoutMs: Integer): Boolean;
+var
+  LNorm, LFullPath, LFileIdHex, LCurIdHex: string;
+  LHandle: THandle;
+  LSize, LChg, LCurSize, LCurChg: Int64;
+  LReqId, LRspReqId: Cardinal;
+  LRspType: Byte;
+  LSentAnyChunk: Boolean;
+  I: Integer;
+  LChunkBytes, LFramePay, LCommitBytes, LRspPayload: TBytes;
+  LCommitObj: TJSONObject;
+  LNormEntry: TDbSyncFileEntry;
+begin
+  Result := False;
+  ACommitResult := wcrTargetChanged;
+  AAbortReason := afrNone;
+  if not IsSafeWanRelativePath(AEntry.RelPath, LNorm) then
+  begin
+    ACommitResult := wcrPathRejected;
+    AAbortReason := afrRemoteRejected;
+    Exit(False);
+  end;
+  LFullPath := TPath.Combine(ALocalRoot, StringReplace(LNorm, '/', PathDelim, [rfReplaceAll]));
+  try
+    EnsureNoReparsePointUnderRoot(ALocalRoot, LFullPath);
+  except
+    ACommitResult := wcrPathRejected;
+    AAbortReason := afrSourceMutatedInFlight;
+    Exit(False);
+  end;
+
+  if not OpenWanUploadSourceIfCooledOff(LFullPath, LHandle, LSize, LChg, LFileIdHex,
+    AAbortReason, AUtcNowFileTime100ns, ACoolOffMs) then
+  begin
+    ACommitResult := wcrTargetChanged;
+    Exit(False);
+  end;
+  try
+    if (LSize <> AEntry.Size) or
+       ((AEntry.ChangeTime100ns <> 0) and (LChg <> AEntry.ChangeTime100ns)) then
+    begin
+      AAbortReason := afrSourceMutatedInFlight;
+      ACommitResult := wcrTargetChanged;
+      Exit(False);
+    end;
+
+    LReqId := NextReqId;
+    LSentAnyChunk := False;
+    for I := 0 to High(AEntry.Chunks) do
+    begin
+      if not ReadAndVerifyFileChunkInFlight(LHandle, AEntry, I, LFileIdHex, LChunkBytes, AAbortReason) then
+      begin
+        SendFrame(DBW3_FT_ABORT_FILE_UPLOAD, LReqId, TBytes.Create(Byte(Ord(AAbortReason))), ATimeoutMs);
+        if (not RecvFrame(LRspType, LRspReqId, LRspPayload, ATimeoutMs)) or
+           (LRspType <> DBW3_FT_RPC_RESPONSE) or (LRspReqId <> LReqId) then
+        begin
+          AbortAndZeroize;
+          raise EDbWanProtocolException.Create('Invalid abort acknowledgement frame');
+        end;
+        ACommitResult := wcrTargetChanged;
+        Exit(False);
+      end;
+      SetLength(LFramePay, 12 + Length(LChunkBytes));
+      WriteUInt32BE(LFramePay, 0, Cardinal(AEntry.Chunks[I].Index));
+      WriteInt64BE(LFramePay, 4, AEntry.Chunks[I].Offset);
+      if Length(LChunkBytes) > 0 then
+        Move(LChunkBytes[0], LFramePay[12], Length(LChunkBytes));
+      SendFrame(DBW3_FT_CHUNK_DATA, LReqId, LFramePay, ATimeoutMs);
+      LSentAnyChunk := True;
+    end;
+
+    if Length(AEntry.Chunks) = 0 then
+    begin
+      if (not QueryFileHandleMeta(LHandle, LCurSize, LCurChg, LCurIdHex)) or
+         (LCurSize <> 0) or (LCurChg <> LChg) or
+         ((LFileIdHex <> '') and (LCurIdHex <> '') and (LCurIdHex <> LFileIdHex)) then
+      begin
+        AAbortReason := afrSourceMutatedInFlight;
+        ACommitResult := wcrTargetChanged;
+        Exit(False);
+      end;
+    end;
+
+    if IsHandleWithinHotFileCoolOff(LHandle, AUtcNowFileTime100ns, ACoolOffMs) then
+    begin
+      if LSentAnyChunk then
+      begin
+        SendFrame(DBW3_FT_ABORT_FILE_UPLOAD, LReqId, TBytes.Create(Byte(Ord(afrHotFileCoolingOff))), ATimeoutMs);
+        if (not RecvFrame(LRspType, LRspReqId, LRspPayload, ATimeoutMs)) or
+           (LRspType <> DBW3_FT_RPC_RESPONSE) or (LRspReqId <> LReqId) then
+        begin
+          AbortAndZeroize;
+          raise EDbWanProtocolException.Create('Invalid cool-off abort acknowledgement frame');
+        end;
+      end;
+      AAbortReason := afrHotFileCoolingOff;
+      ACommitResult := wcrTargetChanged;
+      Exit(False);
+    end;
+  finally
+    CloseHandle(LHandle);
+  end;
+
+  LNormEntry := AEntry;
+  LNormEntry.RelPath := LNorm;
+  LCommitObj := TJSONObject.Create;
+  try
+    LCommitObj.AddPair('relPath', LNorm);
+    LCommitObj.AddPair('baseSha', AExpectedBaseSha256);
+    LCommitObj.AddPair('baseGen', UIntToStr(ABaseGen));
+    LCommitObj.AddPair('entry', LNormEntry.ToJsonObject);
+    LCommitBytes := TEncoding.UTF8.GetBytes(LCommitObj.ToJSON);
+  finally
+    LCommitObj.Free;
+  end;
+  SendFrame(DBW3_FT_COMMIT_FILE_IF_MATCH, LReqId, LCommitBytes, ATimeoutMs);
+  if (not RecvFrame(LRspType, LRspReqId, LRspPayload, ATimeoutMs)) or
+     (LRspType <> DBW3_FT_RPC_RESPONSE) or (LRspReqId <> LReqId) or
+     (Length(LRspPayload) < 1) or (LRspPayload[0] > Byte(Ord(High(TDbWanCommitResult)))) then
+  begin
+    AbortAndZeroize;
+    raise EDbWanProtocolException.Create('Invalid commit response frame');
+  end;
+  ACommitResult := TDbWanCommitResult(LRspPayload[0]);
+  if ACommitResult in [wcrCommitted, wcrAlreadyMatched] then
+  begin
+    AAbortReason := afrNone;
+    Result := True;
+  end
+  else
+  begin
+    AAbortReason := afrRemoteRejected;
+    Result := False;
+  end;
+end;
+
+function TDbWanSession.RunGenerationUploadSync(
+  AManifestStore: TDbWanManifestStore;
+  const ABaseline: TArray<TDbSyncFileEntry>;
+  out AReport: TDbWanUploadSyncReport;
+  AUtcNowFileTime100ns: Int64; ACoolOffMs, ATimeoutMs: Integer;
+  const AOnBeforeFileUpload: TProc<Integer, string>): Boolean;
+var
+  LBaseMap: TDictionary<string, TDbSyncFileEntry>;
+  LDeferredMap, LConflictMap: TDictionary<string, string>;
+  LStrikeMap: TDictionary<string, Integer>;
+  LWorkingBaseline, LCandidates: TArray<TDbSyncFileEntry>;
+  LScanHot: TArray<string>;
+  LPrev, LEntry: TDbSyncFileEntry;
+  LGen, I, LStrikes: Integer;
+  LColKey, LExpectedBaseSha, LHotPath: string;
+  LNeedNextGen, LOk: Boolean;
+  LCommitRes: TDbWanCommitResult;
+  LAbortReason: TDbWanUploadAbortReason;
+  LDefList, LConfList: TList<string>;
+begin
+  AReport := Default(TDbWanUploadSyncReport);
+  if AManifestStore = nil then
+    raise EDbWanProtocolException.Create('ManifestStore cannot be nil');
+  LBaseMap := TDictionary<string, TDbSyncFileEntry>.Create;
+  LDeferredMap := TDictionary<string, string>.Create;
+  LConflictMap := TDictionary<string, string>.Create;
+  LStrikeMap := TDictionary<string, Integer>.Create;
+  try
+    for I := 0 to High(ABaseline) do
+    begin
+      LPrev := ABaseline[I];
+      if not LPrev.Deleted then
+        LBaseMap.AddOrSetValue(BuildWindowsCollisionKey(AManifestStore.RootDir, LPrev.RelPath), LPrev);
+    end;
+
+    for LGen := 1 to DB_WAN_MAX_GENERATIONS_PER_RUN do
+    begin
+      LWorkingBaseline := LBaseMap.Values.ToArray;
+      LCandidates := AManifestStore.ScanUploadGeneration(
+        LWorkingBaseline, LScanHot, AUtcNowFileTime100ns, ACoolOffMs);
+      for LHotPath in LScanHot do
+        LDeferredMap.AddOrSetValue(BuildWindowsCollisionKey(AManifestStore.RootDir, LHotPath), LHotPath);
+      if Length(LCandidates) = 0 then
+        Break;
+      Inc(AReport.GenerationsExecuted);
+      LNeedNextGen := False;
+      for I := 0 to High(LCandidates) do
+      begin
+        LEntry := LCandidates[I];
+        LColKey := BuildWindowsCollisionKey(AManifestStore.RootDir, LEntry.RelPath);
+        if LStrikeMap.TryGetValue(LColKey, LStrikes) and (LStrikes >= 2) then
+        begin
+          LDeferredMap.AddOrSetValue(LColKey, LEntry.RelPath);
+          Continue;
+        end;
+        if Assigned(AOnBeforeFileUpload) then
+          AOnBeforeFileUpload(AReport.GenerationsExecuted, LEntry.RelPath);
+        if LBaseMap.TryGetValue(LColKey, LPrev) then
+          LExpectedBaseSha := LPrev.WholeSha256
+        else
+          LExpectedBaseSha := '';
+        LOk := UploadFileInFlightVerified(
+          AManifestStore.RootDir, LEntry, LExpectedBaseSha,
+          AManifestStore.GetHead.GenerationId,
+          LCommitRes, LAbortReason, AUtcNowFileTime100ns, ACoolOffMs, ATimeoutMs);
+        if LOk then
+        begin
+          if LCommitRes = wcrCommitted then
+          begin
+            AManifestStore.AppendChange(topUpsert, LEntry.RelPath, LEntry);
+            Inc(AReport.FilesCommitted);
+          end
+          else
+            Inc(AReport.FilesAlreadyMatched);
+          LBaseMap.AddOrSetValue(LColKey, LEntry);
+          LDeferredMap.Remove(LColKey);
+        end
+        else if LAbortReason = afrHotFileCoolingOff then
+          LDeferredMap.AddOrSetValue(LColKey, LEntry.RelPath)
+        else if LAbortReason = afrSourceMutatedInFlight then
+        begin
+          Inc(AReport.FilesAbortedInFlight);
+          if not LStrikeMap.TryGetValue(LColKey, LStrikes) then LStrikes := 0;
+          Inc(LStrikes);
+          LStrikeMap.AddOrSetValue(LColKey, LStrikes);
+          if LStrikes >= 2 then
+            LDeferredMap.AddOrSetValue(LColKey, LEntry.RelPath)
+          else
+            LNeedNextGen := True;
+        end
+        else
+          LConflictMap.AddOrSetValue(LColKey, LEntry.RelPath);
+      end;
+      if not LNeedNextGen then
+        Break;
+    end;
+
+    LDefList := TList<string>.Create;
+    LConfList := TList<string>.Create;
+    try
+      for LHotPath in LDeferredMap.Values do LDefList.Add(LHotPath);
+      for LHotPath in LConflictMap.Values do LConfList.Add(LHotPath);
+      AReport.DeferredHotRelPaths := LDefList.ToArray;
+      AReport.FilesDeferredHot := Length(AReport.DeferredHotRelPaths);
+      AReport.ConflictedRelPaths := LConfList.ToArray;
+    finally
+      LConfList.Free;
+      LDefList.Free;
+    end;
+    Result := Length(AReport.ConflictedRelPaths) = 0;
+  finally
+    LStrikeMap.Free;
+    LConflictMap.Free;
+    LDeferredMap.Free;
+    LBaseMap.Free;
+  end;
+end;
+
+procedure TDbWanSession.ServeSyncFramesUntilClose(
+  ATargetStore: TDbWanManifestStore; ATimeoutMs: Integer);
+const
+  MAX_UPLOAD_FILE_BYTES = Int64(16) * 1024 * 1024 * 1024;
+var
+  LParts: TDictionary<Cardinal, string>;
+  LType: Byte;
+  LReqId: Cardinal;
+  LPayload, LPackAck, LTagRnd: TBytes;
+  LOffset: Int64;
+  LDataLen, I: Integer;
+  LPartPath, LRelPath, LBaseSha, LDetail, LPackId, LPackErr: string;
+  LBaseGen: UInt64;
+  LFS: TFileStream;
+  LObj, LEntryObj: TJSONObject;
+  LEntry: TDbSyncFileEntry;
+  LCommitRes: TDbWanCommitResult;
+  LPackEntries: TArray<TDbWanSmallPackEntry>;
+  LPackRes: TArray<TDbWanPackFileResult>;
+begin
+  if ATargetStore = nil then
+    raise EDbWanProtocolException.Create('TargetStore cannot be nil');
+  LParts := TDictionary<Cardinal, string>.Create;
+  try
+    while True do
+    begin
+      if not RecvFrame(LType, LReqId, LPayload, ATimeoutMs) then
+        raise EDbWanTruncatedStreamError.Create('Peer closed without DBW3 CloseFinal');
+      case LType of
+        DBW3_FT_CHUNK_DATA:
+          begin
+            if Length(LPayload) < 12 then
+            begin
+              AbortAndZeroize;
+              raise EDbWanProtocolException.Create('Truncated DBW3_FT_CHUNK_DATA payload');
+            end;
+            LOffset := ReadInt64BE(LPayload, 4);
+            LDataLen := Length(LPayload) - 12;
+            if (LOffset < 0) or (LDataLen < 0) or
+               (LOffset > MAX_UPLOAD_FILE_BYTES - LDataLen) then
+            begin
+              AbortAndZeroize;
+              raise EDbWanProtocolException.Create('Invalid DBW3_FT_CHUNK_DATA offset/length');
+            end;
+            if not LParts.TryGetValue(LReqId, LPartPath) then
+            begin
+              LTagRnd := CryptoRandomBytes(4);
+              LPartPath := TPath.Combine(ATargetStore.RootDir,
+                '.dbsync.rx.' + BytesToHexLower(@LTagRnd[0], 4) + '.' + IntToStr(LReqId) + '.part');
+              LParts.Add(LReqId, LPartPath);
+            end;
+            if not TFile.Exists(LPartPath) then
+              LFS := TFileStream.Create(LPartPath, fmCreate or fmShareExclusive)
+            else
+              LFS := TFileStream.Create(LPartPath, fmOpenReadWrite or fmShareExclusive);
+            try
+              LFS.Seek(LOffset, soBeginning);
+              if LDataLen > 0 then
+                LFS.WriteBuffer(LPayload[12], LDataLen);
+            finally
+              LFS.Free;
+            end;
+          end;
+
+        DBW3_FT_ABORT_FILE_UPLOAD:
+          begin
+            if LParts.TryGetValue(LReqId, LPartPath) then
+            begin
+              if TFile.Exists(LPartPath) then
+                try TFile.Delete(LPartPath); except end;
+              LParts.Remove(LReqId);
+            end;
+            SendFrame(DBW3_FT_RPC_RESPONSE, LReqId, TBytes.Create(0), ATimeoutMs);
+          end;
+
+        DBW3_FT_COMMIT_FILE_IF_MATCH:
+          begin
+            LObj := TJSONObject.ParseJSONValue(TEncoding.UTF8.GetString(LPayload)) as TJSONObject;
+            if LObj = nil then
+            begin
+              AbortAndZeroize;
+              raise EDbWanProtocolException.Create('Invalid DBW3_FT_COMMIT_FILE_IF_MATCH JSON');
+            end;
+            try
+              LRelPath := LObj.GetValue<string>('relPath', '');
+              LBaseSha := LObj.GetValue<string>('baseSha', '');
+              LBaseGen := StrToUInt64Def(LObj.GetValue<string>('baseGen', '0'), 0);
+              LEntryObj := LObj.GetValue('entry') as TJSONObject;
+              if LEntryObj = nil then
+              begin
+                AbortAndZeroize;
+                raise EDbWanProtocolException.Create('Missing entry object in commit frame');
+              end;
+              LEntry := TDbSyncFileEntry.FromJsonObject(LEntryObj);
+            finally
+              LObj.Free;
+            end;
+            if not LParts.TryGetValue(LReqId, LPartPath) then
+            begin
+              LTagRnd := CryptoRandomBytes(4);
+              LPartPath := TPath.Combine(ATargetStore.RootDir,
+                '.dbsync.rx.' + BytesToHexLower(@LTagRnd[0], 4) + '.' + IntToStr(LReqId) + '.part');
+              LFS := TFileStream.Create(LPartPath, fmCreate or fmShareExclusive);
+              LFS.Free;
+              LParts.Add(LReqId, LPartPath);
+            end;
+            LCommitRes := ATargetStore.CommitFileIfMatch(
+              LPartPath, LRelPath, LBaseSha, LEntry, LBaseGen, LDetail);
+            if TFile.Exists(LPartPath) then
+              try TFile.Delete(LPartPath); except end;
+            LParts.Remove(LReqId);
+            SendFrame(DBW3_FT_RPC_RESPONSE, LReqId, TBytes.Create(Byte(Ord(LCommitRes))), ATimeoutMs);
+          end;
+
+        DBW3_FT_SMALL_FILE_PACK:
+          begin
+            if not TryDecodeSmallFilePackBytes(LPayload, LPackId, LPackEntries, LPackErr) then
+            begin
+              AbortAndZeroize;
+              raise EDbWanProtocolException.Create('Bad small file pack: ' + LPackErr);
+            end;
+            LPackRes := ATargetStore.ApplySmallFilePack(LPackId, 0, LPackEntries);
+            SetLength(LPackAck, 2 + Length(LPackRes));
+            WriteUInt16BE(LPackAck, 0, Word(Length(LPackRes)));
+            for I := 0 to High(LPackRes) do
+              LPackAck[2 + I] := Byte(Ord(LPackRes[I].Status));
+            SendFrame(DBW3_FT_PACK_ACK, LReqId, LPackAck, ATimeoutMs);
+          end;
+
+        DBW3_FT_KEEP_ALIVE:
+          SendFrame(DBW3_FT_RPC_RESPONSE, LReqId, TBytes.Create(0), ATimeoutMs);
+
+        DBW3_FT_CLOSE_FINAL:
+          begin
+            SendCloseFinal(DBW3_CLOSE_NORMAL);
+            Break;
+          end;
+      else
+        begin
+          AbortAndZeroize;
+          raise EDbWanProtocolException.CreateFmt('Unexpected DBW3 frame type: %d', [LType]);
+        end;
+      end;
+    end;
+  finally
+    for LPartPath in LParts.Values do
+      if TFile.Exists(LPartPath) then
+        try TFile.Delete(LPartPath); except end;
+    LParts.Free;
+  end;
 end;
 
 end.

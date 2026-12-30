@@ -99,6 +99,11 @@ type
     function ApplySmallFilePack(const APackId: string; ABaseGen: UInt64;
       const AEntries: TArray<TDbWanSmallPackEntry>): TArray<TDbWanPackFileResult>;
 
+    function ScanUploadGeneration(const ABaseline: TArray<TDbSyncFileEntry>;
+      out ADeferredHotPaths: TArray<string>;
+      AUtcNowFileTime100ns: Int64 = 0;
+      ACoolOffMs: Integer = DB_WAN_HOT_FILE_COOLOFF_MS): TArray<TDbSyncFileEntry>;
+
     property RootDir: string read FRootDir;
   end;
 
@@ -422,8 +427,9 @@ begin
   end;
   try
     LByteLen := DWORD(Length(ADstPath) * SizeOf(WideChar));
-    // Win64 FILE_RENAME_INFO layout: Flags(4) + pad(4) + RootDirectory(8) + FileNameLength(4) + FileName[...]
-    LStructLen := 20 + LByteLen;
+    // Win64 FILE_RENAME_INFO layout: Flags(4) + pad(4) + RootDirectory(8) + FileNameLength(4) + FileName[...] + NUL
+    // Reserve trailing UTF-16 NUL because SetFileInformationByHandle reads past FileNameLength on Windows.
+    LStructLen := 20 + LByteLen + SizeOf(WideChar);
     SetLength(LBuf, LStructLen);
     FillChar(LBuf[0], LStructLen, 0);
     PDWORD(@LBuf[0])^ := FILE_RENAME_REPLACE_IF_EXISTS;
@@ -1324,6 +1330,64 @@ begin
   finally
     LCollided.Free;
     LSeen.Free;
+  end;
+end;
+
+function TDbWanManifestStore.ScanUploadGeneration(
+  const ABaseline: TArray<TDbSyncFileEntry>;
+  out ADeferredHotPaths: TArray<string>;
+  AUtcNowFileTime100ns: Int64; ACoolOffMs: Integer): TArray<TDbSyncFileEntry>;
+var
+  LEngine: TDbSyncEngine;
+  LScanned: TArray<TDbSyncFileEntry>;
+  LBaseMap: TDictionary<string, TDbSyncFileEntry>;
+  LEligible: TList<TDbSyncFileEntry>;
+  LDeferred: TList<string>;
+  LPrev, LEntry: TDbSyncFileEntry;
+  LNorm, LColKey, LFullPath: string;
+  I: Integer;
+begin
+  SetLength(Result, 0);
+  SetLength(ADeferredHotPaths, 0);
+  LEngine := TDbSyncEngine.Create(FHead.ChunkSize);
+  LBaseMap := TDictionary<string, TDbSyncFileEntry>.Create;
+  LEligible := TList<TDbSyncFileEntry>.Create;
+  LDeferred := TList<string>.Create;
+  try
+    for I := 0 to High(ABaseline) do
+    begin
+      LPrev := ABaseline[I];
+      if not LPrev.Deleted then
+        LBaseMap.AddOrSetValue(BuildWindowsCollisionKey(FRootDir, LPrev.RelPath), LPrev);
+    end;
+    LScanned := LEngine.ScanDirectory(FRootDir, ABaseline);
+    for I := 0 to High(LScanned) do
+    begin
+      LEntry := LScanned[I];
+      if not IsSafeWanRelativePath(LEntry.RelPath, LNorm) then
+        Continue;
+      LColKey := BuildWindowsCollisionKey(FRootDir, LNorm);
+      if LBaseMap.TryGetValue(LColKey, LPrev) and
+         (LPrev.Size = LEntry.Size) and
+         SameText(LPrev.WholeSha256, LEntry.WholeSha256) and
+         SameStr(LPrev.RelPath, LNorm) then
+        Continue;
+      LFullPath := TPath.Combine(FRootDir, StringReplace(LNorm, '/', PathDelim, [rfReplaceAll]));
+      if IsPathWithinHotFileCoolOff(LFullPath, AUtcNowFileTime100ns, ACoolOffMs) then
+      begin
+        LDeferred.Add(LNorm);
+        Continue;
+      end;
+      LEntry.RelPath := LNorm;
+      LEligible.Add(LEntry);
+    end;
+    ADeferredHotPaths := LDeferred.ToArray;
+    Result := LEligible.ToArray;
+  finally
+    LDeferred.Free;
+    LEligible.Free;
+    LBaseMap.Free;
+    LEngine.Free;
   end;
 end;
 

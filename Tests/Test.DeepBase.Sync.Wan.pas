@@ -48,6 +48,8 @@ type
     procedure TestInFlightMutationTombstoneAndConflictConvergence;
     [Test]
     procedure TestH5RemediationRegressions;
+    [Test]
+    procedure TestProductionGenerationUploadHotCoolOffAndInFlightAbort;
   end;
 
 implementation
@@ -69,7 +71,8 @@ uses
   DeepBase.Net.DualStackTcp,
   DeepBase.Net.WanAdapters,
   DeepBase.Sync.WanManifest,
-  DeepBase.Sync.WanTransport;
+  DeepBase.Sync.WanTransport,
+  DeepBase.Sync.Engine;
 
 type
   TQueueByteStream = class(TInterfacedObject, IDbSyncByteStream)
@@ -1186,6 +1189,230 @@ begin
     ComputeWanConflictId10('docs\report.docx', StringOfChar('0', 64),
       LDevA, LDevB, StringOfChar('a', 64), StringOfChar('b', 64)),
     'ConflictId10 must match G-09 OrdinalUpperUtf16LE contract');
+end;
+
+type
+  TTestBasicFileInfo = record
+    CreationTime: Int64;
+    LastAccessTime: Int64;
+    LastWriteTime: Int64;
+    ChangeTime: Int64;
+    FileAttributes: DWORD;
+  end;
+
+function TestGetFileInfoEx(hFile: THandle; FileInformationClass: Integer;
+  lpFileInformation: Pointer; dwBufferSize: DWORD): BOOL; stdcall;
+  external kernel32 name 'GetFileInformationByHandleEx';
+function TestSetFileInfoEx(hFile: THandle; FileInformationClass: Integer;
+  lpFileInformation: Pointer; dwBufferSize: DWORD): BOOL; stdcall;
+  external kernel32 name 'SetFileInformationByHandle';
+
+procedure AgeFileChangeTimeBackSeconds(const APath: string; ASeconds: Integer);
+var
+  LH: THandle;
+  LInfo: TTestBasicFileInfo;
+  LDelta: Int64;
+begin
+  LH := CreateFileW(PChar(APath), FILE_READ_ATTRIBUTES or FILE_WRITE_ATTRIBUTES,
+    FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE,
+    nil, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+  Assert.AreNotEqual(INVALID_HANDLE_VALUE, LH, 'open attrs for age: ' + APath);
+  try
+    FillChar(LInfo, SizeOf(LInfo), 0);
+    Assert.IsTrue(TestGetFileInfoEx(LH, 0, @LInfo, SizeOf(LInfo)), 'get basic info');
+    LDelta := Int64(ASeconds) * 10000000;
+    Dec(LInfo.CreationTime, LDelta);
+    Dec(LInfo.LastWriteTime, LDelta);
+    Dec(LInfo.ChangeTime, LDelta);
+    Assert.IsTrue(TestSetFileInfoEx(LH, 0, @LInfo, SizeOf(LInfo)), 'set basic info');
+  finally
+    CloseHandle(LH);
+  end;
+end;
+
+function ContainsTextExact(const AArr: TArray<string>; const ATarget: string): Boolean;
+var
+  S: string;
+begin
+  for S in AArr do
+    if SameStr(S, ATarget) then Exit(True);
+  Result := False;
+end;
+
+procedure TDeepBaseWanSyncTests.TestProductionGenerationUploadHotCoolOffAndInFlightAbort;
+var
+  LClientDir, LHostDir, LCooledPath, LHotPath, LInFlightPath: string;
+  LRnd, LCooledBytes, LHotBytes, LInFlightV1, LInFlightV2, LKnockBytes: TBytes;
+  LKey, LClientMacKey: IDbSecretBuffer;
+  LClientStore, LHostStore: TDbWanManifestStore;
+  LHostId, LJoinId: TDbP256KeyPair;
+  LPairSid: TBytes16;
+  LHostDone: TEvent;
+  LListener: TDbWanKnockListener;
+  LHostErr: string;
+  LTag: UInt64;
+  LClientStream: IDbSyncByteStream;
+  LClientSess: TDbWanSession;
+  LReport1, LReport2: TDbWanUploadSyncReport;
+  LBaseEngine: TDbSyncEngine;
+  LAllBase, LPassBase: TArray<TDbSyncFileEntry>;
+  LMutatedOnce: Boolean;
+  I: Integer;
+begin
+  LClientDir := NewCaseDir('gen_cli');
+  LHostDir := NewCaseDir('gen_hst');
+  LRnd := CryptoRandomBytes(32);
+  LKey := CreateSecretBufferCopy(@LRnd[0], 32);
+
+  SetLength(LCooledBytes, 150000);
+  SetLength(LHotBytes, 4096);
+  SetLength(LInFlightV1, 150000);
+  SetLength(LInFlightV2, 150000);
+  for I := 0 to High(LCooledBytes) do LCooledBytes[I] := Byte((I * 13) and $FF);
+  for I := 0 to High(LHotBytes) do LHotBytes[I] := Byte((I * 7) and $FF);
+  for I := 0 to High(LInFlightV1) do LInFlightV1[I] := Byte((I * 19) and $FF);
+  for I := 0 to High(LInFlightV2) do LInFlightV2[I] := Byte((I * 23 + 5) and $FF);
+
+  LCooledPath := TPath.Combine(LClientDir, 'cooled.bin');
+  LHotPath := TPath.Combine(LClientDir, 'hot.bin');
+  LInFlightPath := TPath.Combine(LClientDir, 'inflight.bin');
+  TFile.WriteAllBytes(LCooledPath, LCooledBytes);
+  TFile.WriteAllBytes(LHotPath, LHotBytes);
+  TFile.WriteAllBytes(LInFlightPath, LInFlightV1);
+  AgeFileChangeTimeBackSeconds(LCooledPath, 20);
+  AgeFileChangeTimeBackSeconds(LInFlightPath, 20);
+  Assert.IsFalse(IsPathWithinHotFileCoolOff(LCooledPath), 'cooled.bin must be past 10s cool-off');
+  Assert.IsFalse(IsPathWithinHotFileCoolOff(LInFlightPath), 'inflight.bin must be past 10s cool-off');
+  Assert.IsTrue(IsPathWithinHotFileCoolOff(LHotPath), 'hot.bin must be inside 10s cool-off');
+
+  LClientStore := TDbWanManifestStore.Create(LClientDir, LKey);
+  LHostStore := TDbWanManifestStore.Create(LHostDir, LKey);
+  LHostId := GenerateEcdsaP256KeyPair;
+  LJoinId := GenerateEcdsaP256KeyPair;
+  LHostDone := TEvent.Create(nil, True, False, '');
+  try
+    Move(LRnd[0], LPairSid[0], 16);
+    LHostErr := '';
+    LListener := TDbWanKnockListener.Create('127.0.0.1', 0,
+      procedure(const AStream: IDbSyncByteStream; const AMatch: TDbKnockMatchInfo)
+      var
+        LSess: TDbWanSession;
+      begin
+        LSess := TDbWanSession.Create(AStream, False);
+        try
+          try
+            LSess.PerformHandshake(LHostId, AMatch.PairSessionId, True, False, Default(TBytes65), 10000);
+            LSess.ServeSyncFramesUntilClose(LHostStore, 15000);
+          except
+            on E: Exception do LHostErr := E.Message;
+          end;
+        finally
+          LSess.Free;
+          LHostDone.SetEvent;
+        end;
+      end);
+    try
+      LListener.RegisterPairingKnock(LPairSid, LKey,
+        DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), True) + 600);
+      LListener.Start;
+
+      // Round 1: real default clock/cool-off; mutate inflight.bin right before upload
+      Assert.IsTrue(DerivePairingKnockMaterial(LPairSid, LKey, LTag, LClientMacKey));
+      LClientStream := ConnectDualStackTcp('127.0.0.1', LListener.Port, 5000);
+      LKnockBytes := BuildKnockPacketBytes(LTag, LClientMacKey);
+      LClientStream.WriteAll(LKnockBytes[0], Length(LKnockBytes), 5000);
+      LClientSess := TDbWanSession.Create(LClientStream, True);
+      LMutatedOnce := False;
+      try
+        LClientSess.PerformHandshake(LJoinId, LPairSid, True, False, Default(TBytes65), 10000);
+        Assert.IsTrue(LClientSess.RunGenerationUploadSync(
+          LClientStore, nil, LReport1, 0, DB_WAN_HOT_FILE_COOLOFF_MS, 15000,
+          procedure(AGen: Integer; ARelPath: string)
+          begin
+            if (not LMutatedOnce) and (AGen = 1) and SameText(ARelPath, 'inflight.bin') then
+            begin
+              LMutatedOnce := True;
+              TFile.WriteAllBytes(LInFlightPath, LInFlightV2);
+            end;
+          end), 'Round 1 generation sync should succeed without hard conflicts');
+        LClientSess.SendCloseFinal(DBW3_CLOSE_NORMAL);
+        Assert.IsTrue(LClientSess.ExpectCloseFinal(5000), 'Round 1 ExpectCloseFinal failed');
+      finally
+        LClientSess.Free;
+      end;
+      Assert.AreEqual(TWaitResult.wrSignaled, LHostDone.WaitFor(5000));
+      Assert.AreEqual('', LHostErr, LHostErr);
+      Assert.AreEqual(1, LReport1.FilesCommitted, 'Only cooled.bin should commit in Round 1');
+      Assert.IsTrue(TFile.Exists(TPath.Combine(LHostDir, 'cooled.bin')),
+        'Host cooled.bin missing; files=' + string.Join(',', TDirectory.GetFiles(LHostDir)) +
+        ' deferred=' + string.Join(',', LReport1.DeferredHotRelPaths) +
+        ' aborted=' + IntToStr(LReport1.FilesAbortedInFlight) +
+        ' gen=' + IntToStr(LReport1.GenerationsExecuted));
+      var LGotCooled: TBytes := TFile.ReadAllBytes(TPath.Combine(LHostDir, 'cooled.bin'));
+      Assert.IsTrue(ConstantTimeEqualPtr(@LCooledBytes[0],
+        @LGotCooled[0], Length(LCooledBytes)), 'Host cooled.bin bytes mismatch');
+      Assert.IsFalse(TFile.Exists(TPath.Combine(LHostDir, 'hot.bin')), 'hot.bin must be deferred');
+      Assert.IsFalse(TFile.Exists(TPath.Combine(LHostDir, 'inflight.bin')), 'mutated inflight.bin must not commit');
+      Assert.IsTrue(ContainsTextExact(LReport1.DeferredHotRelPaths, 'hot.bin'), 'hot.bin must appear in deferred list');
+      Assert.IsTrue(ContainsTextExact(LReport1.DeferredHotRelPaths, 'inflight.bin'), 'inflight.bin must appear in deferred list');
+      Assert.AreEqual(0, Integer(Length(TDirectory.GetFiles(LHostDir, '*.part'))), 'No orphan .part files allowed');
+
+      // Simulate cool-off elapsed for hot.bin and inflight.bin, build baseline with cooled.bin
+      AgeFileChangeTimeBackSeconds(LHotPath, 20);
+      AgeFileChangeTimeBackSeconds(LInFlightPath, 20);
+      LBaseEngine := TDbSyncEngine.Create(DB_SYNC_DEFAULT_CHUNK_SIZE);
+      try
+        LAllBase := LBaseEngine.ScanDirectory(LClientDir, nil);
+        SetLength(LPassBase, 0);
+        for I := 0 to High(LAllBase) do
+          if SameText(LAllBase[I].RelPath, 'cooled.bin') then
+          begin
+            SetLength(LPassBase, 1);
+            LPassBase[0] := LAllBase[I];
+            Break;
+          end;
+      finally
+        LBaseEngine.Free;
+      end;
+
+      // Round 2: default arguments only (no time/cool-off overrides); respect 200ms per-source knock rate limit
+      Sleep(260);
+      LHostDone.ResetEvent;
+      LHostErr := '';
+      Assert.IsTrue(DerivePairingKnockMaterial(LPairSid, LKey, LTag, LClientMacKey), 'Round 2 DerivePairingKnockMaterial failed');
+      LClientStream := ConnectDualStackTcp('127.0.0.1', LListener.Port, 5000);
+      LKnockBytes := BuildKnockPacketBytes(LTag, LClientMacKey);
+      LClientStream.WriteAll(LKnockBytes[0], Length(LKnockBytes), 5000);
+      LClientSess := TDbWanSession.Create(LClientStream, True);
+      try
+        LClientSess.PerformHandshake(LJoinId, LPairSid, True, False, Default(TBytes65), 10000);
+        Assert.IsTrue(LClientSess.RunGenerationUploadSync(LClientStore, LPassBase, LReport2),
+          'Round 2 generation sync should succeed with default cool-off');
+        LClientSess.SendCloseFinal(DBW3_CLOSE_NORMAL);
+        Assert.IsTrue(LClientSess.ExpectCloseFinal(5000), 'Round 2 ExpectCloseFinal failed');
+      finally
+        LClientSess.Free;
+      end;
+      Assert.AreEqual(TWaitResult.wrSignaled, LHostDone.WaitFor(5000));
+      Assert.AreEqual('', LHostErr, LHostErr);
+      Assert.AreEqual(2, LReport2.FilesCommitted, 'hot.bin and inflight.bin must commit after cool-off');
+      Assert.AreEqual(0, LReport2.FilesDeferredHot);
+      var LGotHot: TBytes := TFile.ReadAllBytes(TPath.Combine(LHostDir, 'hot.bin'));
+      var LGotInFlight: TBytes := TFile.ReadAllBytes(TPath.Combine(LHostDir, 'inflight.bin'));
+      Assert.IsTrue(ConstantTimeEqualPtr(@LHotBytes[0],
+        @LGotHot[0], Length(LHotBytes)), 'Host hot.bin bytes mismatch');
+      Assert.IsTrue(ConstantTimeEqualPtr(@LInFlightV2[0],
+        @LGotInFlight[0], Length(LInFlightV2)), 'Host inflight.bin bytes mismatch');
+    finally
+      LListener.Free;
+    end;
+  finally
+    LHostId.Clear;
+    LJoinId.Clear;
+    FreeAndNil(LHostDone);
+    LHostStore.Free;
+    LClientStore.Free;
+  end;
 end;
 
 initialization

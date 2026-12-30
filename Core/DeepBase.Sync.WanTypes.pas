@@ -274,6 +274,16 @@ type
     Detail: string;
   end;
 
+  TDbWanUploadSyncReport = record
+    GenerationsExecuted: Integer;
+    FilesCommitted: Integer;
+    FilesAlreadyMatched: Integer;
+    FilesAbortedInFlight: Integer;
+    FilesDeferredHot: Integer;
+    DeferredHotRelPaths: TArray<string>;
+    ConflictedRelPaths: TArray<string>;
+  end;
+
   /// <summary>Exclusive unmanaged zeroizing buffer; intentionally exposes no ToBytes alias.</summary>
   IDbSecretBuffer = interface
     ['{7B4D20C8-91F3-4E6A-B512-0E8A4C73D91F}']
