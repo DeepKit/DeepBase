@@ -37,6 +37,7 @@ uses
   FMX.Objects,
   DeepBase.HB.Core,
   DeepBase.EHAI.Types,
+  DeepBase.HB.Semantics.Types,
   DeepBase.HB.Choice.Types,
   System.DateUtils,
   DeepBase.HB.Touchpoint.Types,
@@ -45,6 +46,10 @@ uses
   DeepBase.FMX.HB.Controls;
 
 type
+  /// <summary>Variant strip preview callback (Alt+1..7 / hover preview without committing).</summary>
+  THbFmxChoiceVariantPreviewEvent = procedure(Sender: TObject; AIndex: Integer;
+    const AItem: THbChoiceItem; APreview: Boolean) of object;
+
   /// <summary>
   /// THbFmxChoiceDeck: Universal AI Choice Interaction Standard Component for FMX.
   /// </summary>
@@ -66,6 +71,12 @@ type
     FStepInfo: string;
     FStatusMessage: string;
     FIsActiveChoiceSurface: Boolean;
+    FCiaoAltBoundMask: Integer;
+    FAllowAltWhenEditorFocused: Boolean;
+    FPreviewIndex: Integer;
+    FValidityGuard: THbValidityGuard;
+    FAssumptionsExpanded: Boolean;
+    FDefaultFreeInputOverrideKind: TEhaiOverrideKind;
 
     // Events
     FOnChoice: THbChoiceEvent;
@@ -74,6 +85,7 @@ type
     FOnFreeInputRequested: THbChoiceFreeInputRequestEvent;
     FOnStateChanged: TNotifyEvent;
     FOnMultiSelect: THbChoiceMultiSelectEvent;
+    FOnVariantPreview: THbFmxChoiceVariantPreviewEvent;
 
     procedure SetSelectedIndex(Value: Integer);
     procedure SetLayoutMode(Value: THbChoiceLayoutMode);
@@ -95,7 +107,10 @@ type
     procedure DrawRowLayout(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens; TopOffset: Single);
     procedure DrawNumberedListLayout(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens; TopOffset: Single);
     procedure DrawInlineLayout(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens; TopOffset: Single);
+    procedure DrawVariantStripLayout(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens; TopOffset: Single);
     procedure DrawStatusOverlay(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens; TopOffset: Single);
+    procedure NotifyVariantPreview(AIndex: Integer; APreview: Boolean);
+    function FocusedControlIsEditor: Boolean;
 
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Single); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Single); override;
@@ -144,6 +159,7 @@ type
     procedure SubmitMultiChoice(ASource: THbChoiceInputSource = cisProgrammatic);
 
     // State management
+    procedure BeginChoosing;
     procedure BeginRegenerate;
     procedure EndRegenerate;
     procedure SetNoReliableCandidates(const AMessage: string = '');
@@ -153,6 +169,11 @@ type
     procedure CancelFreeInput;
     procedure SubmitFreeInput(const AText: string);
     procedure SubmitFreeInputWithKind(const AText: string; AOverrideKind: TEhaiOverrideKind);
+    procedure SetValidityGuard(const AGuard: THbValidityGuard);
+    procedure SetAssumptionsExpanded(AExpanded: Boolean);
+    function HasAnyAssumptions: Boolean;
+    function BindCiaoAltShortcut(ADigit: Integer): Boolean;
+    function HandleExternalKey(var Key: Word; Shift: TShiftState): Boolean;
 
     // IHbTouchpoint overrides
     function GetID: string; override;
@@ -193,6 +214,12 @@ type
     property OnFreeInputRequested: THbChoiceFreeInputRequestEvent read FOnFreeInputRequested write FOnFreeInputRequested;
     property OnStateChanged: TNotifyEvent read FOnStateChanged write FOnStateChanged;
     property OnMultiSelect: THbChoiceMultiSelectEvent read FOnMultiSelect write FOnMultiSelect;
+    property AllowAltWhenEditorFocused: Boolean read FAllowAltWhenEditorFocused write FAllowAltWhenEditorFocused default False;
+    property PreviewIndex: Integer read FPreviewIndex;
+    property ValidityGuard: THbValidityGuard read FValidityGuard write SetValidityGuard;
+    property AssumptionsExpanded: Boolean read FAssumptionsExpanded write SetAssumptionsExpanded default False;
+    property DefaultFreeInputOverrideKind: TEhaiOverrideKind read FDefaultFreeInputOverrideKind write FDefaultFreeInputOverrideKind default eokAlternativeExpression;
+    property OnVariantPreview: THbFmxChoiceVariantPreviewEvent read FOnVariantPreview write FOnVariantPreview;
 
     property OnClick;
   end;
@@ -220,11 +247,18 @@ begin
   FStepInfo := '';
   FStatusMessage := '';
   FIsActiveChoiceSurface := True;
+  FCiaoAltBoundMask := 0;
+  FAllowAltWhenEditorFocused := False;
+  FPreviewIndex := -1;
+  FValidityGuard := Default(THbValidityGuard);
+  FAssumptionsExpanded := False;
+  FDefaultFreeInputOverrideKind := eokAlternativeExpression;
   FItemHeight := 46;
   FItemSpacing := 8;
   Width := 440;
   Height := 380;
   CanFocus := True;
+  Cursor := crHandPoint;
 end;
 
 destructor THbFmxChoiceDeck.Destroy;
@@ -243,15 +277,9 @@ begin
   Repaint;
 end;
 
-function THbFmxChoiceDeck.GetItemCount: Integer;
-begin
-  Result := FItems.Count;
-end;
+function THbFmxChoiceDeck.GetItemCount: Integer; begin Result := FItems.Count; end;
 
-function THbFmxChoiceDeck.GetItem(Index: Integer): THbChoiceItem;
-begin
-  Result := FItems[Index];
-end;
+function THbFmxChoiceDeck.GetItem(Index: Integer): THbChoiceItem; begin Result := FItems[Index]; end;
 
 procedure THbFmxChoiceDeck.SetItem(Index: Integer; const Value: THbChoiceItem);
 begin
@@ -598,15 +626,11 @@ begin
   end;
 end;
 
-procedure THbFmxChoiceDeck.BeginRegenerate;
-begin
-  SetChoiceState(csRegenerating);
-end;
+procedure THbFmxChoiceDeck.BeginChoosing; begin SetChoiceState(csChoosing); end;
 
-procedure THbFmxChoiceDeck.EndRegenerate;
-begin
-  SetChoiceState(csReady);
-end;
+procedure THbFmxChoiceDeck.BeginRegenerate; begin SetChoiceState(csRegenerating); end;
+
+procedure THbFmxChoiceDeck.EndRegenerate; begin SetChoiceState(csReady); end;
 
 procedure THbFmxChoiceDeck.SetNoReliableCandidates(const AMessage: string);
 begin
@@ -629,15 +653,9 @@ begin
   SetChoiceState(csReady);
 end;
 
-procedure THbFmxChoiceDeck.EnterFreeInput(const APrefillText: string);
-begin
-  SetChoiceState(csFreeInput);
-end;
+procedure THbFmxChoiceDeck.EnterFreeInput(const APrefillText: string); begin SetChoiceState(csFreeInput); end;
 
-procedure THbFmxChoiceDeck.CancelFreeInput;
-begin
-  SetChoiceState(csReady);
-end;
+procedure THbFmxChoiceDeck.CancelFreeInput; begin SetChoiceState(csReady); end;
 
 procedure THbFmxChoiceDeck.SubmitFreeInputWithKind(const AText: string; AOverrideKind: TEhaiOverrideKind);
 var
@@ -650,9 +668,125 @@ begin
       AOverrideKind, esHuman, eipProvide);
 end;
 
-procedure THbFmxChoiceDeck.SubmitFreeInput(const AText: string);
+procedure THbFmxChoiceDeck.SubmitFreeInput(const AText: string); begin SubmitFreeInputWithKind(AText, FDefaultFreeInputOverrideKind); end;
+
+procedure THbFmxChoiceDeck.SetValidityGuard(const AGuard: THbValidityGuard); begin FValidityGuard := AGuard; end;
+
+procedure THbFmxChoiceDeck.SetAssumptionsExpanded(AExpanded: Boolean);
 begin
-  SubmitFreeInputWithKind(AText, eokNone);
+  if FAssumptionsExpanded <> AExpanded then
+  begin
+    FAssumptionsExpanded := AExpanded;
+    Repaint;
+  end;
+end;
+
+function THbFmxChoiceDeck.HasAnyAssumptions: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to FItems.Count - 1 do
+    if FItems[I].HasAssumptions then
+      Exit(True);
+end;
+
+function THbFmxChoiceDeck.FocusedControlIsEditor: Boolean;
+var
+  LObj: TFmxObject;
+begin
+  Result := False;
+  if FChoiceState = csFreeInput then
+    Exit(True);
+  if (Root <> nil) and (Root.Focused <> nil) then
+  begin
+    LObj := Root.Focused.GetObject;
+    Result := (LObj <> nil) and (LObj <> Self) and
+      (Pos('Edit', LObj.ClassName) > 0);
+  end;
+end;
+
+procedure THbFmxChoiceDeck.NotifyVariantPreview(AIndex: Integer; APreview: Boolean);
+var
+  LOld: Integer;
+begin
+  LOld := FPreviewIndex;
+  if APreview and (AIndex >= 0) and (AIndex < FItems.Count) then
+    FPreviewIndex := AIndex
+  else
+    FPreviewIndex := -1;
+  if (LOld <> FPreviewIndex) and Assigned(FOnVariantPreview) then
+  begin
+    if (FPreviewIndex >= 0) and (FPreviewIndex < FItems.Count) then
+      FOnVariantPreview(Self, FPreviewIndex, FItems[FPreviewIndex], True)
+    else if (LOld >= 0) and (LOld < FItems.Count) then
+      FOnVariantPreview(Self, LOld, FItems[LOld], False);
+  end;
+  Repaint;
+end;
+
+function THbFmxChoiceDeck.BindCiaoAltShortcut(ADigit: Integer): Boolean;
+begin
+  Result := CanBindAltDigit(FCiaoAltBoundMask, ADigit);
+  if Result then
+    FCiaoAltBoundMask := BindAltDigit(FCiaoAltBoundMask, ADigit);
+end;
+
+function THbFmxChoiceDeck.HandleExternalKey(var Key: Word; Shift: TShiftState): Boolean;
+var
+  DigitKey: Integer;
+  Item: THbChoiceItem;
+  DummyChar: WideChar;
+begin
+  Result := False;
+  if (not Visible) or (not Enabled) or (not FIsActiveChoiceSurface) then
+    Exit;
+  if FChoiceState in [csFreeInput, csLoading, csRegenerating, csDisabled] then
+    Exit;
+  if ssAlt in Shift then
+  begin
+    if FocusedControlIsEditor and (not FAllowAltWhenEditorFocused) then
+      Exit;
+    if FocusedControlIsEditor and (FLayoutMode <> clmVariantStrip) then
+      Exit;
+    DigitKey := -1;
+    if ResolveCiaoShortcut(Key, True, FCiaoAltBoundMask, DigitKey) = csvBound then
+    begin
+      if FindItemByKey(DigitKey, Item) and Item.Enabled then
+      begin
+        if FLayoutMode = clmVariantStrip then
+        begin
+          NotifyVariantPreview(IndexOfKey(DigitKey), True);
+          Key := 0;
+          Result := True;
+        end
+        else
+        begin
+          SelectKey(DigitKey, cisKeyboard);
+          Key := 0;
+          Result := True;
+        end;
+      end;
+    end;
+    Exit;
+  end;
+  if (Shift <> []) or FocusedControlIsEditor or IsFocused then
+    Exit;
+  DummyChar := #0;
+  if (Key >= Ord('0')) and (Key <= Ord('9')) then
+    DummyChar := WideChar(Key)
+  else if (Key >= vkNumpad0) and (Key <= vkNumpad9) then
+    DummyChar := WideChar(Ord('0') + (Key - vkNumpad0));
+  if DummyChar <> #0 then
+  begin
+    DigitKey := Ord(DummyChar) - Ord('0');
+    if FindItemByKey(DigitKey, Item) and Item.Enabled then
+    begin
+      KeyDown(Key, DummyChar, Shift);
+      Key := 0;
+      Result := True;
+    end;
+  end;
 end;
 
 function THbFmxChoiceDeck.ItemRect(AIndex: Integer): TRectF;
@@ -671,7 +805,7 @@ begin
       Result := RectF(8, Y, Width - 8, Y + FItemHeight);
     end;
 
-    clmRow:
+    clmRow, clmVariantStrip:
     begin
       ColCount := Max(1, Floor((Width - 16) / 96));
       Col := AIndex mod Trunc(ColCount);
@@ -745,7 +879,10 @@ begin
   if FHoverIndex <> Idx then
   begin
     FHoverIndex := Idx;
-    Repaint;
+    if FLayoutMode = clmVariantStrip then
+      NotifyVariantPreview(Idx, Idx >= 0)
+    else
+      Repaint;
   end;
 end;
 
@@ -916,6 +1053,7 @@ begin
     clmRow:          DrawRowLayout(Canvas, ARect, Tokens, HdrH);
     clmNumberedList: DrawNumberedListLayout(Canvas, ARect, Tokens, HdrH);
     clmInline:       DrawInlineLayout(Canvas, ARect, Tokens, HdrH);
+    clmVariantStrip: DrawVariantStripLayout(Canvas, ARect, Tokens, HdrH);
   end;
 
   // State Overlay
@@ -1197,6 +1335,20 @@ begin
   end;
 end;
 
+procedure THbFmxChoiceDeck.DrawVariantStripLayout(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens; TopOffset: Single);
+var
+  SavedHover: Integer;
+begin
+  SavedHover := FHoverIndex;
+  try
+    if FPreviewIndex >= 0 then
+      FHoverIndex := FPreviewIndex;
+    DrawRowLayout(Canvas, ARect, Tokens, TopOffset);
+  finally
+    FHoverIndex := SavedHover;
+  end;
+end;
+
 procedure THbFmxChoiceDeck.DrawStatusOverlay(const Canvas: TCanvas; const ARect: TRectF; const Tokens: THbTokens; TopOffset: Single);
 var
   BoxR: TRectF;
@@ -1233,25 +1385,13 @@ begin
     Result := 'tp_choice_deck';
 end;
 
-function THbFmxChoiceDeck.GetLevel: THbTouchpointLevel;
-begin
-  Result := tlStandard;
-end;
+function THbFmxChoiceDeck.GetLevel: THbTouchpointLevel; begin Result := tlStandard; end;
 
-function THbFmxChoiceDeck.GetBeforeState: string;
-begin
-  Result := 'csReady';
-end;
+function THbFmxChoiceDeck.GetBeforeState: string; begin Result := 'csReady'; end;
 
-function THbFmxChoiceDeck.GetAction: string;
-begin
-  Result := 'SelectChoice';
-end;
+function THbFmxChoiceDeck.GetAction: string; begin Result := 'SelectChoice'; end;
 
-function THbFmxChoiceDeck.GetAfterState: string;
-begin
-  Result := 'ChoiceCommitted';
-end;
+function THbFmxChoiceDeck.GetAfterState: string; begin Result := 'ChoiceCommitted'; end;
 
 function THbFmxChoiceDeck.EmitEvidence: TTouchEvidence;
 begin
@@ -1276,9 +1416,6 @@ begin
       FItems[FSelectedIndex].Payload, cisProgrammatic);
 end;
 
-procedure THbFmxChoiceDeck.ExecuteFallbackAction;
-begin
-  TriggerOverrideAction(eokFrameRejection, 'Frame Rejected', 0, cisProgrammatic);
-end;
+procedure THbFmxChoiceDeck.ExecuteFallbackAction; begin TriggerOverrideAction(eokFrameRejection, 'Frame Rejected', 0, cisProgrammatic); end;
 
 end.

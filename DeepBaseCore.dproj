@@ -167,6 +167,7 @@
         <DCCReference Include="Core\DeepBase.FormState.pas"/>
         <DCCReference Include="Core\DeepBase.Exception.pas"/>
         <DCCReference Include="Core\DeepBase.Logging.pas"/>
+        <DCCReference Include="Core\DeepBase.AIErrorHandler.pas"/>
         <DCCReference Include="Core\DeepBase.MRU.pas"/>
         <DCCReference Include="Core\DeepBase.Hotkeys.pas"/>
         <DCCReference Include="Core\DeepBase.Hotkeys.Exchange.pas"/>

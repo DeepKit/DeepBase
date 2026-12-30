@@ -55,6 +55,12 @@ type
     FViewModelObj: TViewModelBase;
     FBindingManager: TBindingManager;
     FOwnsViewModel: Boolean;
+    FLastHook: string;
+    FIsBusyState: Boolean;
+    FLastErrorProperty: string;
+    FLastErrorCount: Integer;
+    FViewModelSetCount: Integer;
+    FBindingsSetupCount: Integer;
     
     procedure HandleViewModelPropertyChanged(const Args: TPropertyChangedEventArgs);
     procedure HandlePropertyError(Sender: TObject; const Args: TPropertyErrorEventArgs);
@@ -123,6 +129,12 @@ type
     FViewModelObj: TViewModelBase;
     FBindingManager: TBindingManager;
     FOwnsViewModel: Boolean;
+    FLastHook: string;
+    FIsBusyState: Boolean;
+    FLastErrorProperty: string;
+    FLastErrorCount: Integer;
+    FViewModelSetCount: Integer;
+    FBindingsSetupCount: Integer;
     
     procedure HandleViewModelPropertyChanged(const Args: TPropertyChangedEventArgs);
     procedure HandlePropertyError(Sender: TObject; const Args: TPropertyErrorEventArgs);
@@ -407,22 +419,25 @@ end;
 
 procedure TMVVMFormBase.OnViewModelSet;
 begin
-  // Override in derived classes
+  Inc(FViewModelSetCount);
+  FLastHook := 'OnViewModelSet';
 end;
 
 procedure TMVVMFormBase.SetupBindings;
 begin
-  // Override in derived classes
+  Inc(FBindingsSetupCount);
+  FLastHook := 'SetupBindings';
 end;
 
 procedure TMVVMFormBase.OnBusyChanged(IsBusy: Boolean);
 begin
-  // Default: enable/disable form controls
-  // Override for custom behavior
+  FIsBusyState := IsBusy;
+  FLastHook := 'OnBusyChanged';
 end;
 
 procedure TMVVMFormBase.OnErrorChanged(const ErrorMessage: string);
 begin
+  FLastHook := 'OnErrorChanged';
   // Default: show message box if error
   if ErrorMessage <> '' then
     ShowMessage(ErrorMessage);
@@ -431,7 +446,9 @@ end;
 procedure TMVVMFormBase.OnPropertyError(const PropertyName: string;
   const Errors: TValidationErrors);
 begin
-  // Override in derived classes for custom error display
+  FLastErrorProperty := PropertyName;
+  FLastErrorCount := Length(Errors);
+  FLastHook := 'OnPropertyError';
 end;
 
 procedure TMVVMFormBase.DoShow;
@@ -546,21 +563,25 @@ end;
 
 procedure TMVVMFrameBase.OnViewModelSet;
 begin
-  // Override in derived classes
+  Inc(FViewModelSetCount);
+  FLastHook := 'OnViewModelSet';
 end;
 
 procedure TMVVMFrameBase.SetupBindings;
 begin
-  // Override in derived classes
+  Inc(FBindingsSetupCount);
+  FLastHook := 'SetupBindings';
 end;
 
 procedure TMVVMFrameBase.OnBusyChanged(IsBusy: Boolean);
 begin
-  // Override in derived classes
+  FIsBusyState := IsBusy;
+  FLastHook := 'OnBusyChanged';
 end;
 
 procedure TMVVMFrameBase.OnErrorChanged(const ErrorMessage: string);
 begin
+  FLastHook := 'OnErrorChanged';
   if ErrorMessage <> '' then
     ShowMessage(ErrorMessage);
 end;
@@ -568,7 +589,9 @@ end;
 procedure TMVVMFrameBase.OnPropertyError(const PropertyName: string;
   const Errors: TValidationErrors);
 begin
-  // Override in derived classes
+  FLastErrorProperty := PropertyName;
+  FLastErrorCount := Length(Errors);
+  FLastHook := 'OnPropertyError';
 end;
 
 procedure TMVVMFrameBase.BindControl(Control: TControl; const ControlProp,

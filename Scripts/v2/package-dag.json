@@ -99,7 +99,28 @@
     },
     "persistence": {
       "globs": [
-        "Persistence/*.pas"
+        "Persistence/DeepBase.DB.*.pas",
+        "Persistence/DeepBase.ORM.pas",
+        "Persistence/DeepBase.SQLLogger.pas",
+        "Persistence/DeepBase.Persistence.Authorization.*.pas",
+        "Persistence/DeepBase.Persistence.Config.*.pas",
+        "Persistence/DeepBase.Persistence.Diagnose.*.pas",
+        "Persistence/DeepBase.Persistence.Exception.*.pas",
+        "Persistence/DeepBase.Persistence.FormState.*.pas",
+        "Persistence/DeepBase.Persistence.HB*.pas",
+        "Persistence/DeepBase.Persistence.Hotkeys.*.pas",
+        "Persistence/DeepBase.Persistence.I18n.*.pas",
+        "Persistence/DeepBase.Persistence.License.*.pas",
+        "Persistence/DeepBase.Persistence.Logging.*.pas",
+        "Persistence/DeepBase.Persistence.Manager.*.pas",
+        "Persistence/DeepBase.Persistence.MRU.*.pas",
+        "Persistence/DeepBase.Persistence.ORM.*.pas",
+        "Persistence/DeepBase.Persistence.Protection.*.pas",
+        "Persistence/DeepBase.Persistence.RuntimeRegistration.pas",
+        "Persistence/DeepBase.Persistence.Security.*.pas",
+        "Persistence/DeepBase.Persistence.SQLiteLocal.*.pas",
+        "Persistence/DeepBase.Persistence.TestHelper.*.pas",
+        "Persistence/DeepBase.Persistence.Theme.*.pas"
       ],
       "public_globs": [
         "Persistence/*.pas"
@@ -114,6 +135,30 @@
         "DeepBase.VCL.*",
         "DeepBase.FMX.*",
         "DeepBase.Speech*",
+        "DeepBase.Commerce*",
+        "DeepBase.Browser*",
+        "DeepBase.LLM*",
+        "DeepBase.Desktop.*"
+      ]
+    },
+    "speech.persistence": {
+      "globs": [
+        "Persistence/DeepBase.Speech.Schema.pas",
+        "Persistence/DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas"
+      ],
+      "public_globs": [
+        "Persistence/DeepBase.Speech.Schema.pas",
+        "Persistence/DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas"
+      ],
+      "allow_deps": [
+        "core",
+        "persistence"
+      ],
+      "forbid_imports": [
+        "Vcl.*",
+        "FMX.*",
+        "DeepBase.VCL.*",
+        "DeepBase.FMX.*",
         "DeepBase.Commerce*",
         "DeepBase.Browser*",
         "DeepBase.LLM*",

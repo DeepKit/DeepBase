@@ -528,6 +528,8 @@
     <DCCReference Include="Test.DeepBase.ICS.KitConformance.pas" />
     <DCCReference Include="Test.DeepBase.VCL.HB.IcsKit.pas" />
     <DCCReference Include="Test.DeepBase.HB.DockTopmost.pas" />
+    <DCCReference Include="Test.DeepBase.SQLiteLocalAndErrorHandler.pas" />
+    <DCCReference Include="Test.DeepBase.HB.FmxSemanticParity.pas" />
   </ItemGroup>
   <ProjectExtensions>
     <Borland.Personality>Delphi.Personality.12</Borland.Personality>

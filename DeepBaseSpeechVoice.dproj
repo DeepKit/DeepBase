@@ -48,8 +48,8 @@
         <DCCReference Include="DeepBaseCore.dcp"/>
         <DCCReference Include="DeepBaseServices.dcp"/>
         <DCCReference Include="DeepBaseSpeechCore.dcp"/>
-        <DCCReference Include="Features\DeepBase.Speech.Schema.pas"/>
-        <DCCReference Include="Features\DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas"/>
+        <DCCReference Include="Persistence\DeepBase.Speech.Schema.pas"/>
+        <DCCReference Include="Persistence\DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas"/>
         <DCCReference Include="Features\DeepBase.Speech.Voiceprint.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>

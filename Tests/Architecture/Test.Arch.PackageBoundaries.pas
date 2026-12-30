@@ -642,9 +642,9 @@ begin
   Assert.IsFalse(TextContainsInsensitive(ScriptText,
     'Features\DeepBase.IntentClarification.Storage.pas'),
     'Purged IntentClarification storage must not remain in known FireDAC debt.');
-  Assert.IsTrue(TextContainsInsensitive(ScriptText,
+  Assert.IsFalse(TextContainsInsensitive(ScriptText,
     'Features\DeepBase.Speech.Schema.pas'),
-    'Speech schema moved to DeepBaseSpeechVoice under Features and must be explicitly tracked.');
+    'Speech schema moved into Persistence\ and must not remain in known FireDAC debt.');
   Assert.IsFalse(TextContainsInsensitive(ScriptText, 'VCL\DeepBase.VCL.LogListView.pas'),
     'VCL log viewer must use the logger view port and must not remain known FireDAC debt.');
   Assert.IsFalse(TextContainsInsensitive(ScriptText, 'FMX\DeepBase.FMX.LogListView.pas'),

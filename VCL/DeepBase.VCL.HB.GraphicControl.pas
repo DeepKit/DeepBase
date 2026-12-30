@@ -27,6 +27,11 @@ type
   private
     FLife: THbLifecycleState;
     FCurrentPPI: Integer;
+    FLastLayoutPPI: Integer;
+    FLayoutMetricsCount: Integer;
+    FLastActionKind: string;
+    FLastActionUtcMs: Int64;
+    FActionCount: Integer;
     FIsHovered: Boolean;
     FIsPressed: Boolean;
     procedure OnThemeChanged(Sender: TObject);
@@ -78,6 +83,11 @@ begin
   FLife.BindToken;
   FLife.BindState;
   FCurrentPPI := 96;
+  FLastLayoutPPI := 96;
+  FLayoutMetricsCount := 0;
+  FLastActionKind := '';
+  FLastActionUtcMs := 0;
+  FActionCount := 0;
   FIsHovered := False;
   FIsPressed := False;
   THbTheme.AddListener(OnThemeChanged);
@@ -194,6 +204,8 @@ procedure THbGraphicControl.RelayoutMetrics(ANewPPI: Integer);
 begin
   if ANewPPI > 0 then
     FCurrentPPI := ANewPPI;
+  FLastLayoutPPI := GetControlPPI;
+  Inc(FLayoutMetricsCount);
   Invalidate;
 end;
 
@@ -240,12 +252,19 @@ end;
 
 function THbGraphicControl.GetAction: string;
 begin
-  Result := 'Interact';
+  if FLastActionKind <> '' then
+    Result := FLastActionKind
+  else
+    Result := 'Interact';
 end;
 
 function THbGraphicControl.GetAfterState: string;
 begin
-  if FLife.TargetState <> '' then
+  if FLastActionKind = 'NextAction' then
+    Result := 'NextActionExecuted'
+  else if FLastActionKind = 'FallbackAction' then
+    Result := 'FallbackExecuted'
+  else if FLife.TargetState <> '' then
     Result := FLife.TargetState
   else
     Result := 'Completed';
@@ -263,8 +282,9 @@ begin
   FillChar(Result, SizeOf(Result), 0);
   Result.TouchpointId := GetID;
   Result.SurfaceId := FLife.SurfaceId;
-  Result.TimestampUtc := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
-  Result.DwellTimeMs := 0;
+  Result.TimestampUtc := IfThen(FLastActionUtcMs > 0, FLastActionUtcMs,
+    DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000);
+  Result.DwellTimeMs := FActionCount;
   Result.Success := True;
   Result.BeforeState := GetBeforeState;
   Result.AfterState := GetAfterState;
@@ -276,10 +296,20 @@ end;
 
 procedure THbGraphicControl.ExecuteNextAction;
 begin
+  if not Enabled then
+    Exit;
+  FLastActionKind := 'NextAction';
+  FLastActionUtcMs := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Inc(FActionCount);
+  Invalidate;
 end;
 
 procedure THbGraphicControl.ExecuteFallbackAction;
 begin
+  FLastActionKind := 'FallbackAction';
+  FLastActionUtcMs := DateTimeToUnix(TTimeZone.Local.ToUniversalTime(Now), False) * 1000;
+  Inc(FActionCount);
+  Invalidate;
 end;
 
 end.

@@ -17,6 +17,7 @@ uses
   System.UITypes,
   System.Math,
   Winapi.Windows,
+  Winapi.MultiMon,
   Winapi.GDIPAPI,
   Winapi.GDIPOBJ,
   Vcl.Graphics,
@@ -198,6 +199,21 @@ function HbSplashComputeLayout(const AIn: THbSplashLayoutInput): THbSplashLayout
 procedure HbSplashApplyWindowChrome(AHandle: HWND; AWidth, AHeight, ARadiusPx: Integer;
   var AUsesDwmCorners, AOwnsWindowRgn: Boolean;
   var ALastRgnW, ALastRgnH, ALastRgnRadius, ARgnCreateCount, ARgnCacheHitCount: Integer);
+type
+  THbSplashClickTarget = (sctNone, sctOpenMain, sctQueuePrev, sctQueueNext,
+    sctQueueDismissAll, sctQueueDismiss, sctHide);
+
+function HbSplashEnsureBackBuffer(var ABackBuffer: TBitmap; var AWidth, AHeight,
+  AResizeCount: Integer; ANewWidth, ANewHeight: Integer): TCanvas;
+procedure HbSplashResolveTargetSurface(AHandle: HWND; AOwnerForm: TCustomForm;
+  AFollowActiveMonitor: Boolean; AFallbackPpi: Integer;
+  out AWorkarea: TRect; out APpi: Integer);
+procedure HbSplashApplyWindowShow(AForm: TCustomForm; AHandle: HWND;
+  ALeft, ATop, AWidth, AHeight: Integer;
+  AAllowActivate, ATopMost, AWasVisible: Boolean;
+  LOldLeft, LOldTop, LOldWidth, LOldHeight: Integer; LOldTopMost: Boolean);
+function HbSplashHitTestClickPoint(AX, AY: Integer; const AOpenMainRect, APrevRect,
+  ANextRect, ADismissAllRect, ADismissRect, AHideRect: TRect): THbSplashClickTarget;
 procedure HbSplashPaintCard(ADrawCanvas: TCanvas; const AClientRect: TRect;
   const AIn: THbSplashPaintInput);
 
@@ -1286,6 +1302,114 @@ begin
   finally
     SetBkMode(LDC, LPrevBk);
   end;
+end;
+
+function HbSplashEnsureBackBuffer(var ABackBuffer: TBitmap; var AWidth, AHeight,
+  AResizeCount: Integer; ANewWidth, ANewHeight: Integer): TCanvas;
+begin
+  Result := nil;
+  if (ANewWidth <= 0) or (ANewHeight <= 0) then Exit;
+  if ABackBuffer = nil then
+  begin
+    ABackBuffer := TBitmap.Create;
+    ABackBuffer.PixelFormat := pf32bit;
+  end;
+  if (AWidth <> ANewWidth) or (AHeight <> ANewHeight) then
+  begin
+    ABackBuffer.Width := ANewWidth;
+    ABackBuffer.Height := ANewHeight;
+    AWidth := ANewWidth;
+    AHeight := ANewHeight;
+    Inc(AResizeCount);
+  end;
+  Result := ABackBuffer.Canvas;
+end;
+
+procedure HbSplashResolveTargetSurface(AHandle: HWND; AOwnerForm: TCustomForm;
+  AFollowActiveMonitor: Boolean; AFallbackPpi: Integer;
+  out AWorkarea: TRect; out APpi: Integer);
+var
+  LInfo: TMonitorInfo;
+  LFront: HWND;
+  LCursorPos: TPoint;
+  function TryMonitor(AMon: TMonitor): Boolean;
+  begin
+    if AMon = nil then Exit(False);
+    LInfo.cbSize := SizeOf(LInfo);
+    Result := GetMonitorInfo(AMon.Handle, @LInfo);
+    if not Result then Exit;
+    AWorkarea := LInfo.rcWork;
+    APpi := Max(96, AMon.PixelsPerInch);
+  end;
+begin
+  AWorkarea := Rect(0, 0, Screen.Width, Screen.Height);
+  APpi := Max(96, AFallbackPpi);
+  if AFollowActiveMonitor then
+  begin
+    if GetCursorPos(LCursorPos) and TryMonitor(Screen.MonitorFromPoint(LCursorPos, mdNearest)) then Exit;
+    LFront := GetForegroundWindow;
+    if (LFront <> 0) and TryMonitor(Screen.MonitorFromWindow(LFront, mdNearest)) then Exit;
+  end;
+  if (AOwnerForm <> nil) and AOwnerForm.HandleAllocated and
+     TryMonitor(Screen.MonitorFromWindow(AOwnerForm.Handle, mdNearest)) then Exit;
+  if (AHandle <> 0) and TryMonitor(Screen.MonitorFromWindow(AHandle, mdNearest)) then Exit;
+  if TryMonitor(Screen.MonitorFromPoint(Point(0, 0), mdPrimary)) then Exit;
+  SystemParametersInfo(SPI_GETWORKAREA, 0, @AWorkarea, 0);
+end;
+
+procedure HbSplashApplyWindowShow(AForm: TCustomForm; AHandle: HWND;
+  ALeft, ATop, AWidth, AHeight: Integer;
+  AAllowActivate, ATopMost, AWasVisible: Boolean;
+  LOldLeft, LOldTop, LOldWidth, LOldHeight: Integer; LOldTopMost: Boolean);
+var
+  LExStyle, LNewExStyle: NativeInt;
+  LShowFlags: UINT;
+  LInsertAfter, LPrevActive, LPrevFocus: HWND;
+begin
+  LExStyle := GetWindowLongPtr(AHandle, GWL_EXSTYLE);
+  LNewExStyle := LExStyle;
+  if AAllowActivate then LNewExStyle := LNewExStyle and not NativeInt(WS_EX_NOACTIVATE)
+  else LNewExStyle := LNewExStyle or NativeInt(WS_EX_NOACTIVATE);
+  if ATopMost then LNewExStyle := LNewExStyle or NativeInt(WS_EX_TOPMOST)
+  else LNewExStyle := LNewExStyle and not NativeInt(WS_EX_TOPMOST);
+  if LNewExStyle <> LExStyle then SetWindowLongPtr(AHandle, GWL_EXSTYLE, LNewExStyle);
+  LShowFlags := SWP_SHOWWINDOW;
+  if not AAllowActivate then LShowFlags := LShowFlags or SWP_NOACTIVATE;
+  if ATopMost then LInsertAfter := HWND_TOPMOST
+  else if (LExStyle and NativeInt(WS_EX_TOPMOST)) <> 0 then LInsertAfter := HWND_NOTOPMOST
+  else LInsertAfter := HWND_TOP;
+  LPrevActive := 0; LPrevFocus := 0;
+  if not AAllowActivate then begin LPrevActive := GetActiveWindow; LPrevFocus := GetFocus; end;
+  if (not AWasVisible) or (ALeft <> LOldLeft) or (ATop <> LOldTop) or
+     (AWidth <> LOldWidth) or (AHeight <> LOldHeight) or (ATopMost <> LOldTopMost) or
+     (ATopMost and ((GetWindowLongPtr(AHandle, GWL_EXSTYLE) and NativeInt(WS_EX_TOPMOST)) = 0)) then
+  begin
+    if not AForm.Visible then AForm.Visible := True;
+    if not AAllowActivate then ShowWindow(AHandle, SW_SHOWNOACTIVATE) else ShowWindow(AHandle, SW_SHOW);
+    SetWindowPos(AHandle, LInsertAfter, ALeft, ATop, AWidth, AHeight, LShowFlags);
+  end
+  else if ATopMost then
+    SetWindowPos(AHandle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  if (not AAllowActivate) and (LPrevActive <> 0) and (LPrevActive <> AHandle) and
+     IsWindow(LPrevActive) and (GetActiveWindow = AHandle) then
+  begin
+    SetActiveWindow(LPrevActive);
+    if (LPrevFocus <> 0) and IsWindow(LPrevFocus) then Winapi.Windows.SetFocus(LPrevFocus);
+  end;
+end;
+
+function HbSplashHitTestClickPoint(AX, AY: Integer; const AOpenMainRect, APrevRect,
+  ANextRect, ADismissAllRect, ADismissRect, AHideRect: TRect): THbSplashClickTarget;
+var Pt: TPoint;
+begin
+  Pt := Point(AX, AY);
+  if AOpenMainRect.Contains(Pt) then Exit(sctOpenMain);
+  if APrevRect.Contains(Pt) then Exit(sctQueuePrev);
+  if ANextRect.Contains(Pt) then Exit(sctQueueNext);
+  if ADismissAllRect.Contains(Pt) then Exit(sctQueueDismissAll);
+  if ADismissRect.Contains(Pt) then Exit(sctQueueDismiss);
+  if AHideRect.Contains(Pt) then Exit(sctHide);
+  Result := sctNone;
 end;
 
 end.

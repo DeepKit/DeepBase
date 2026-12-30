@@ -116,6 +116,8 @@ type
     FStatusToken: string;
     FLastLogEntryCount: Integer;
     FActiveProjectIdForLayout: string;
+    FLastLifecycleHook: string;
+    FLifecycleHookCount: Integer;
     FBridge: IShellMainFormBridge;
     procedure HookEventBus;
     procedure UnhookEventBus;
@@ -135,6 +137,7 @@ type
     function StructureNodeProvider(ANode: TTreeNode): IShellStructureProvider;
   protected
     // Lifecycle - override in descendants.
+    procedure MarkLifecycleHook(const AName: string);
     procedure InitializeShell; virtual;
     procedure RegisterServices; virtual;
     procedure RegisterCommands; virtual;
@@ -229,6 +232,8 @@ type
     procedure OpenSettingsDialog;
 
     property InstanceId: string read FInstanceId;
+    property LastLifecycleHook: string read FLastLifecycleHook;
+    property LifecycleHookCount: Integer read FLifecycleHookCount;
   end;
 
 implementation
@@ -514,9 +519,15 @@ end;
 // Default lifecycle implementations
 // ---------------------------------------------------------------------------
 
+procedure TDeepMainForm.MarkLifecycleHook(const AName: string);
+begin
+  FLastLifecycleHook := AName;
+  Inc(FLifecycleHookCount);
+end;
+
 procedure TDeepMainForm.InitializeShell;
 begin
-  // Default no-op. Descendants may pre-load configuration.
+  MarkLifecycleHook('InitializeShell');
 end;
 
 procedure TDeepMainForm.RegisterServices;
@@ -541,7 +552,7 @@ end;
 
 procedure TDeepMainForm.RegisterProviders;
 begin
-  // Default no-op. Descendants register structure / main view / inspector.
+  MarkLifecycleHook('RegisterProviders');
 end;
 
 procedure TDeepMainForm.BuildShellUI;
@@ -798,7 +809,7 @@ end;
 
 procedure TDeepMainForm.BeforeShellClose;
 begin
-  // Default no-op.
+  MarkLifecycleHook('BeforeShellClose');
 end;
 
 procedure TDeepMainForm.CaptureLayoutState(out AState: TShellLayoutState);
@@ -980,7 +991,7 @@ end;
 
 procedure TDeepMainForm.ShutdownShell;
 begin
-  // Default no-op. Descendants may cancel async tasks here.
+  MarkLifecycleHook('ShutdownShell');
 end;
 
 // ---------------------------------------------------------------------------

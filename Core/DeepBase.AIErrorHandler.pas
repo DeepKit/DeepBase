@@ -34,8 +34,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   System.Hash,
-  System.SyncObjs,
-  Vcl.Forms;
+  System.SyncObjs;
 
 type
   TErrorLevel = (elIgnore, elAutoFix, elAIAnalyze, elFatal);
@@ -56,8 +55,8 @@ type
     LogPath: string;
     /// <summary>
     /// Silent mode for tests / non-interactive runs (default False).
-    /// When True: no MessageDlg is shown for elAIAnalyze and elFatal levels;
-    /// elFatal uses ExitCode := 1; Halt(1) instead of Application.Terminate.
+    /// When True: UI hook is suppressed for elAIAnalyze and elFatal levels;
+    /// elFatal uses ExitCode := 1; Halt(1) instead of the terminate hook.
     /// </summary>
     SilentMode: Boolean;
     class function Default: TAIErrorConfig; static;
@@ -80,6 +79,25 @@ type
   TAIAnalysisCallbackWithTimeout = reference to function(
     const APrompt: string; ATimeoutMs: Integer): string;
 
+  /// <summary>
+  /// UI-neutral notification hook registered by platform adapters (e.g.
+  /// DeepBase.VCL.ExceptionAdapter) or headless test harnesses.
+  /// </summary>
+  TAIErrorUiHook = reference to procedure(const AMessage: string;
+    ALevel: TErrorLevel);
+
+  /// <summary>
+  /// UI-neutral graceful termination hook (e.g. Application.Terminate in VCL).
+  /// When unassigned in headless mode, fatal errors exit with Halt(1).
+  /// </summary>
+  TAIErrorAppTerminateHook = reference to procedure;
+
+  /// <summary>
+  /// Platform hook invoked by Install to wire a host-level exception event
+  /// (e.g. VCL Application.OnException) without coupling Core to Vcl.Forms.
+  /// </summary>
+  TAIErrorAppExceptionInstallHook = reference to procedure;
+
   TAIErrorHandler = class
   private
     class var FLock: TCriticalSection;
@@ -88,18 +106,28 @@ type
     class var FInstalled: Boolean;
     class var FAICallback: TAIAnalysisCallback;
     class var FAICallbackWithTimeout: TAIAnalysisCallbackWithTimeout;
-    class var FOldAppException: TExceptionEvent;
+    class var FInstallHook: TAIErrorAppExceptionInstallHook;
+    class var FUiHook: TAIErrorUiHook;
+    class var FTerminateHook: TAIErrorAppTerminateHook;
     class function ClassifyError(E: Exception): TErrorLevel;
     class function BuildPrompt(E: Exception; const AContext, AStack: string): string;
     class function CallAI(const APrompt: string): string;
     class function GetExceptionLocation(AExceptAddr: Pointer): string;
-    class procedure DoApplicationException(Sender: TObject; E: Exception);
   public
     class constructor Create;
     class destructor Destroy;
-    /// <summary>Install as global Application.OnException handler.</summary>
+    /// <summary>Install handler and invoke registered platform exception hook.</summary>
     class procedure Install; overload;
     class procedure Install(const AConfig: TAIErrorConfig); overload;
+    /// <summary>Register platform adapter callbacks (VCL/FMX/headless).</summary>
+    class procedure SetPlatformAdapter(
+      const AInstallHook: TAIErrorAppExceptionInstallHook;
+      const AUiHook: TAIErrorUiHook;
+      const ATerminateHook: TAIErrorAppTerminateHook);
+    /// <summary>Register or clear the UI notification callback.</summary>
+    class procedure SetUiHook(const AHook: TAIErrorUiHook);
+    /// <summary>Register or clear the fatal termination callback.</summary>
+    class procedure SetAppTerminateHook(const AHook: TAIErrorAppTerminateHook);
     /// <summary>Set the AI callback. Typically wraps DeepBase.LLM.Chat.</summary>
     class procedure SetAICallback(ACallback: TAIAnalysisCallback); overload;
     /// <summary>
@@ -137,8 +165,6 @@ implementation
 uses
   System.IOUtils,
   System.DateUtils,
-  System.UITypes,
-  Vcl.Dialogs,
   DeepBase.Logging;
 
 { TAIErrorConfig }
@@ -294,15 +320,19 @@ var
   LAIEnabled: Boolean;
   LShowTech: Boolean;
   LSilentMode: Boolean;
+  LUiHook: TAIErrorUiHook;
+  LTerminateHook: TAIErrorAppTerminateHook;
 begin
   LLevel := ClassifyError(E);
 
-  // Snapshot config under lock
+  // Snapshot config and hooks under lock
   FLock.Enter;
   try
     LAIEnabled := FConfig.AIEnabled;
     LShowTech := FConfig.ShowTechnicalDetails;
     LSilentMode := FConfig.SilentMode;
+    LUiHook := FUiHook;
+    LTerminateHook := FTerminateHook;
   finally
     FLock.Leave;
   end;
@@ -345,16 +375,9 @@ begin
         LUserMsg := LUserMsg + sLineBreak + sLineBreak +
           '[' + E.ClassName + ' at ' + LStack + ']';
 
-      // Show to user (suppressed in SilentMode for tests / non-interactive runs)
-      // B4（WO-20260919-AUDIT-乙）：HandleAt 可被 SafeRun 从任意线程触达，而 MessageDlg 是
-      // VCL UI 只允许主线程执行（审计 T3 同族：跨线程 UI）。Synchronize 在主线程调用时
-      // 直接内联执行（RTL 文档行为），对既有主线程路径无语义变化。
-      if not LSilentMode then
-        TThread.Synchronize(nil,
-          procedure
-          begin
-            MessageDlg(LUserMsg, mtWarning, [mbOK], 0);
-          end);
+      // Notify registered UI hook (suppressed in SilentMode or headless mode)
+      if (not LSilentMode) and Assigned(LUiHook) then
+        LUiHook(LUserMsg, elAIAnalyze);
 
       // Log
       Logger.Error(
@@ -375,34 +398,18 @@ begin
         ExitCode := 1;
         Halt(1);
       end
+      else if Assigned(LTerminateHook) then
+      begin
+        if Assigned(LUiHook) then
+          LUiHook('程序遇到严重错误，即将关闭。' + sLineBreak + E.Message, elFatal);
+        LTerminateHook();
+      end
       else
       begin
-        // 同上：对话框 + Application.Terminate 均须主线程执行；Fatal 路径同步等待用户确认后再终止
-        TThread.Synchronize(nil,
-          procedure
-          begin
-            MessageDlg('程序遇到严重错误，即将关闭。' + sLineBreak +
-              E.Message, mtError, [mbOK], 0);
-            Application.Terminate;
-          end);
-      end;
-    end;
-  end;
-end;
-
-class procedure TAIErrorHandler.DoApplicationException(Sender: TObject; E: Exception);
-begin
-  try
-    Handle(E);
-  finally
-    // Chain to any pre-existing handler (e.g. TAutoFixVclHook)
-    // so other consumers still receive the exception.
-    if Assigned(FOldAppException) then
-    begin
-      try
-        FOldAppException(Sender, E);
-      except
-        // Never let chained handler crash AIErrorHandler itself.
+        if Assigned(LUiHook) then
+          LUiHook('程序遇到严重错误，即将关闭。' + sLineBreak + E.Message, elFatal);
+        ExitCode := 1;
+        Halt(1);
       end;
     end;
   end;
@@ -414,17 +421,56 @@ begin
 end;
 
 class procedure TAIErrorHandler.Install(const AConfig: TAIErrorConfig);
+var
+  LInstallHook: TAIErrorAppExceptionInstallHook;
 begin
+  LInstallHook := nil;
   FLock.Enter;
   try
     if FInstalled then Exit;
     FConfig := AConfig;
     if FCache = nil then
       FCache := TDictionary<string, string>.Create;
-    // Save existing handler so we can chain (do not overwrite peers like AutoFix).
-    FOldAppException := Application.OnException;
-    Application.OnException := DoApplicationException;
+    LInstallHook := FInstallHook;
     FInstalled := True;
+  finally
+    FLock.Leave;
+  end;
+  if Assigned(LInstallHook) then
+    LInstallHook();
+end;
+
+class procedure TAIErrorHandler.SetPlatformAdapter(
+  const AInstallHook: TAIErrorAppExceptionInstallHook;
+  const AUiHook: TAIErrorUiHook;
+  const ATerminateHook: TAIErrorAppTerminateHook);
+begin
+  FLock.Enter;
+  try
+    FInstallHook := AInstallHook;
+    FUiHook := AUiHook;
+    FTerminateHook := ATerminateHook;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+class procedure TAIErrorHandler.SetUiHook(const AHook: TAIErrorUiHook);
+begin
+  FLock.Enter;
+  try
+    FUiHook := AHook;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+class procedure TAIErrorHandler.SetAppTerminateHook(
+  const AHook: TAIErrorAppTerminateHook);
+begin
+  FLock.Enter;
+  try
+    FTerminateHook := AHook;
   finally
     FLock.Leave;
   end;
@@ -484,7 +530,9 @@ initialization
   TAIErrorHandler.FInstalled := False;
   TAIErrorHandler.FAICallback := nil;
   TAIErrorHandler.FAICallbackWithTimeout := nil;
-  TAIErrorHandler.FOldAppException := nil;
+  TAIErrorHandler.FInstallHook := nil;
+  TAIErrorHandler.FUiHook := nil;
+  TAIErrorHandler.FTerminateHook := nil;
 
 finalization
   FreeAndNil(TAIErrorHandler.FCache);

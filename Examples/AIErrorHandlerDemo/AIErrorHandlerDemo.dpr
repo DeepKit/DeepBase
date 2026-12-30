@@ -29,6 +29,7 @@ uses
   Winapi.Windows,
 {$ENDIF}
   Vcl.Forms,
+  DeepBase.VCL.ExceptionAdapter,
   DeepBase.AIErrorHandler,
   DeepBase.AIErrorHandler.LLMBridge,
   DeepBase.AIErrorHandler.Bootstrap,

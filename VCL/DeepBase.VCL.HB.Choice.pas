@@ -49,7 +49,8 @@ uses
   DeepBase.HB.Touchpoint.Engine,
   DeepBase.VCL.HB.Theme,
   DeepBase.VCL.HB.RenderInfra,
-  DeepBase.VCL.HB.Controls;
+  DeepBase.VCL.HB.Controls,
+  DeepBase.VCL.HB.Choice.Painter;
 
 type
   /// <summary>N 方案条预览事件（WP3）：Alt+数字/悬停只预览不落选，回调供宿主预渲染舞台。</summary>
@@ -116,6 +117,7 @@ type
     procedure SetItem(Index: Integer; const Value: THbChoiceItem);
 
     function GetHeaderHeight: Integer;
+    function BuildLayoutContext: THbChoiceLayoutContext;
     procedure UpdateInlineEditLayout;
     procedure OnInlineEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure OnSubmitClick(Sender: TObject);
@@ -265,27 +267,29 @@ type
 
 implementation
 
-function CreateRoundRectPath(const Rect: TGPRectF; Radius: Single): TGPGraphicsPath;
-var
-  D: Single;
+function THbChoiceDeck.BuildLayoutContext: THbChoiceLayoutContext;
 begin
-  Result := TGPGraphicsPath.Create;
-  D := Radius * 2.0;
-
-  if (D > Rect.Width) or (D > Rect.Height) then
-    D := Min(Rect.Width, Rect.Height);
-
-  if D <= 0 then
-  begin
-    Result.AddRectangle(Rect);
-    Exit;
-  end;
-
-  Result.AddArc(Rect.X, Rect.Y, D, D, 180, 90);
-  Result.AddArc(Rect.X + Rect.Width - D, Rect.Y, D, D, 270, 90);
-  Result.AddArc(Rect.X + Rect.Width - D, Rect.Y + Rect.Height - D, D, D, 0, 90);
-  Result.AddArc(Rect.X, Rect.Y + Rect.Height - D, D, D, 90, 90);
-  Result.CloseFigure;
+  Result := Default(THbChoiceLayoutContext);
+  Result.Items := FItems;
+  Result.Width := Width;
+  Result.Height := Height;
+  Result.Ppi := Max(96, GetControlPPI);
+  Result.HeaderHeight := GetHeaderHeight;
+  Result.ItemHeight := FItemHeight;
+  Result.ItemSpacing := FItemSpacing;
+  Result.LayoutMode := FLayoutMode;
+  Result.State := FState;
+  Result.Cardinality := FCardinality;
+  Result.HoverIndex := FHoverIndex;
+  Result.PressedIndex := FPressedIndex;
+  Result.SelectedIndex := FSelectedIndex;
+  Result.PreviewIndex := FPreviewIndex;
+  Result.Focused := Focused;
+  Result.IsActiveChoiceSurface := FIsActiveChoiceSurface;
+  Result.AssumptionsExpanded := FAssumptionsExpanded;
+  Result.ContextTitle := FContextTitle;
+  Result.StepInfo := FStepInfo;
+  Result.StatusMessage := FStatusMessage;
 end;
 
 { THbChoiceDeck }
@@ -893,13 +897,8 @@ begin
 end;
 
 function THbChoiceDeck.HasAnyAssumptions: Boolean;
-var
-  I: Integer;
 begin
-  Result := False;
-  for I := 0 to FItems.Count - 1 do
-    if FItems[I].HasAssumptions then
-      Exit(True);
+  Result := HbChoiceHasAnyAssumptions(FItems);
 end;
 
 procedure THbChoiceDeck.UpdateInlineEditLayout;
@@ -956,79 +955,13 @@ begin
 end;
 
 function THbChoiceDeck.ItemRect(AIndex: Integer): TRect;
-var
-  HdrH, Y, X, ItemW, Col, Row, ColCount, RowH: Integer;
 begin
-  if (AIndex < 0) or (AIndex >= FItems.Count) then
-    Exit(Rect(0, 0, 0, 0));
-
-  HdrH := GetHeaderHeight;
-  // Reserve dedicated vertical slot for inline edit bar so it never obscures option #1
-  if FState = csFreeInput then
-    Inc(HdrH, ScalePixels(40));
-
-  case FLayoutMode of
-    clmDeck:
-    begin
-      var AccY := HdrH + ScalePixels(6);
-      var J, RowHDeck: Integer;
-      for J := 0 to AIndex do
-      begin
-        RowHDeck := FItemHeight;
-        if (FItems[J].Description <> '') or FItems[J].HasAssumptions then
-          RowHDeck := Max(FItemHeight, ScalePixels(52));
-        if FAssumptionsExpanded and FItems[J].HasAssumptions then
-          RowHDeck := Max(RowHDeck, ScalePixels(64));
-        if J = AIndex then
-          Exit(Rect(ScalePixels(8), AccY, Width - ScalePixels(8), AccY + RowHDeck));
-        Inc(AccY, RowHDeck + FItemSpacing);
-      end;
-      Result := Rect(0, 0, 0, 0);
-    end;
-
-    clmRow, clmVariantStrip:
-    begin
-      ColCount := Max(1, (Width - ScalePixels(16)) div ScalePixels(96));
-      Col := AIndex mod ColCount;
-      Row := AIndex div ColCount;
-      ItemW := (Width - ScalePixels(16) - (ColCount - 1) * FItemSpacing) div ColCount;
-      RowH := ScalePixels(38);
-      if FAssumptionsExpanded and HasAnyAssumptions then
-        RowH := ScalePixels(50);
-      X := ScalePixels(8) + Col * (ItemW + FItemSpacing);
-      Y := HdrH + ScalePixels(6) + Row * (RowH + FItemSpacing);
-      Result := Rect(X, Y, X + ItemW, Y + RowH);
-    end;
-
-    clmNumberedList:
-    begin
-      RowH := ScalePixels(32);
-      if FAssumptionsExpanded and HasAnyAssumptions then
-        RowH := ScalePixels(48);
-      Y := HdrH + ScalePixels(4) + AIndex * (RowH + ScalePixels(4));
-      Result := Rect(ScalePixels(6), Y, Width - ScalePixels(6), Y + RowH);
-    end;
-
-    clmInline:
-    begin
-      ItemW := ScalePixels(80);
-      X := ScalePixels(6) + AIndex * (ItemW + ScalePixels(6));
-      Y := HdrH + ScalePixels(4);
-      Result := Rect(X, Y, X + ItemW, Y + ScalePixels(30));
-    end;
-  else
-    Result := Rect(0, 0, 0, 0);
-  end;
+  Result := HbChoiceComputeItemRect(BuildLayoutContext, AIndex);
 end;
 
 function THbChoiceDeck.ItemIndexAt(X, Y: Integer): Integer;
-var
-  I: Integer;
 begin
-  Result := -1;
-  for I := 0 to FItems.Count - 1 do
-    if PtInRect(ItemRect(I), Point(X, Y)) then
-      Exit(I);
+  Result := HbChoiceHitTestIndex(BuildLayoutContext, X, Y);
 end;
 
 procedure THbChoiceDeck.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -1298,17 +1231,8 @@ begin
 end;
 
 procedure THbChoiceDeck.PaintVariantStripLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
-var
-  SavedHover: Integer;
 begin
-  // N 方案条复用 Row 几何；预览态以 Hover 高亮呈现（预览≠落选，FSelectedIndex 不动）
-  SavedHover := FHoverIndex;
-  try
-    if FPreviewIndex >= 0 then FHoverIndex := FPreviewIndex;
-    PaintRowLayout(Graphics, Tokens, TopOffset);
-  finally
-    FHoverIndex := SavedHover;
-  end;
+  HbChoicePaintVariantStripLayout(Graphics, Tokens, BuildLayoutContext, TopOffset);
 end;
 
 function THbChoiceDeck.BindCiaoAltShortcut(ADigit: Integer): Boolean;
@@ -1403,529 +1327,41 @@ end;
 procedure THbChoiceDeck.Paint;
 var
   Graphics: TGPGraphics;
-  Tokens: THbTokens;
-  HdrH: Integer;
-  FontFam: TGPFontFamily;
-  TitleFont, StepFont: TGPFont;
-  TitleR, StepR: TGPRectF;
 begin
-  Tokens := GetTokens;
   Graphics := TGPGraphics.Create(Canvas.Handle);
   try
     Graphics.SetSmoothingMode(SmoothingModeAntiAlias);
     Graphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-
     EraseBackground(Graphics);
-
-    HdrH := GetHeaderHeight;
-
-    // 1. Draw Context Title & Step Header if present
-    if HdrH > 0 then
-    begin
-      FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
-      try
-        TitleFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeM), FontStyleBold, UnitPixel);
-        StepFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeXS), FontStyleRegular, UnitPixel);
-        try
-          if FContextTitle <> '' then
-          begin
-            TitleR := MakeRect(ScaleDIP(8), ScaleDIP(4), Single(Width) - ScaleDIP(80), ScaleDIP(28));
-            Graphics.DrawString(PWideChar(FContextTitle), Length(FContextTitle), TitleFont, TitleR,
-              THbGdiPlusScratchpad.StringFormatNear, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
-          end;
-
-          if FStepInfo <> '' then
-          begin
-            StepR := MakeRect(Single(Width) - ScaleDIP(80), ScaleDIP(4), ScaleDIP(72), ScaleDIP(28));
-            Graphics.DrawString(PWideChar(FStepInfo), Length(FStepInfo), StepFont, StepR,
-              THbGdiPlusScratchpad.StringFormatFar, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
-          end;
-        finally
-          TitleFont.Free;
-          StepFont.Free;
-        end;
-      finally
-        FontFam.Free;
-      end;
-    end;
-
-    // 2. Draw Items based on Layout Mode
-    case FLayoutMode of
-      clmDeck:         PaintDeckLayout(Graphics, Tokens, HdrH);
-      clmRow:          PaintRowLayout(Graphics, Tokens, HdrH);
-      clmNumberedList: PaintNumberedListLayout(Graphics, Tokens, HdrH);
-      clmInline:       PaintInlineLayout(Graphics, Tokens, HdrH);
-      clmVariantStrip: PaintVariantStripLayout(Graphics, Tokens, HdrH);
-    end;
-
-    // 3. Draw State Overlay (Regenerating / NoReliableCandidates / Error)
-    if FState in [csRegenerating, csNoReliableCandidates, csError, csLoading] then
-      PaintStatusOverlay(Graphics, Tokens, HdrH);
-
+    HbChoicePaintSurface(Graphics, GetTokens, BuildLayoutContext);
   finally
     Graphics.Free;
   end;
 end;
 
 procedure THbChoiceDeck.PaintDeckLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
-var
-  I: Integer;
-  Item: THbChoiceItem;
-  R: TRect;
-  ItemBox, BadgeBox, RecBadgeBox: TGPRectF;
-  ItemPath, BadgePath, RecBadgePath: TGPGraphicsPath;
-  FontFam: TGPFontFamily;
-  MainFont, KeyFont, DescFont, BadgeFont: TGPFont;
-  FormatLeft: TGPStringFormat;
-  KeyStr, RecStr: string;
-  AccentColor, BorderColor, FillColor: TAlphaColor;
-  IsItemHover, IsItemPressed, IsItemFocused: Boolean;
-  Rad, DimAlphaFactor: Single;
 begin
-  FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
-  try
-    MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
-    KeyFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
-    DescFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeXS * 0.92), FontStyleRegular, UnitPixel);
-    BadgeFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeXS * 0.9), FontStyleBold, UnitPixel);
-    FormatLeft := TGPStringFormat.Create;
-    FormatLeft.SetAlignment(StringAlignmentNear);
-    FormatLeft.SetLineAlignment(StringAlignmentCenter);
-    FormatLeft.SetFormatFlags(StringFormatFlagsNoWrap);
-    FormatLeft.SetTrimming(StringTrimmingEllipsisCharacter);
-    try
-      Rad := ScaleDIP(Tokens.RadiusM);
-      DimAlphaFactor := 1.0;
-      if FState = csRegenerating then
-        DimAlphaFactor := 0.45;
-
-      for I := 0 to FItems.Count - 1 do
-      begin
-        Item := FItems[I];
-        R := ItemRect(I);
-        ItemBox := MakeRect(Single(R.Left), Single(R.Top), Single(R.Width), Single(R.Height));
-
-        IsItemHover := (FHoverIndex = I) and (FState = csReady);
-        IsItemPressed := (FPressedIndex = I) and (FState = csReady);
-        IsItemFocused := (FSelectedIndex = I) and Focused and FIsActiveChoiceSurface;
-
-        // Resolve Accent
-        case Item.Kind of
-          ckOption:
-          begin
-            AccentColor := Tokens.ChoiceOption;
-            BorderColor := Tokens.Border;
-            if Item.IsRecommended then
-              BorderColor := Tokens.ChoiceRecommended;
-            if Item.IsSelected then
-              BorderColor := Tokens.Primary;
-          end;
-          ckRegenerate:
-          begin
-            AccentColor := Tokens.ChoiceRegenerate;
-            BorderColor := Tokens.ChoiceRegenerate;
-          end;
-          ckInput:
-          begin
-            AccentColor := Tokens.ChoiceInput;
-            BorderColor := Tokens.ChoiceInput;
-          end;
-          ckBack:
-          begin
-            AccentColor := Tokens.ChoiceBack;
-            BorderColor := Tokens.ChoiceBack;
-          end;
-        else
-          AccentColor := Tokens.ChoiceOption;
-          BorderColor := Tokens.Border;
-        end;
-
-        // Fill color calculation
-        if not Item.Enabled then
-        begin
-          FillColor := ColorToARGB(Tokens.Sunken, Round(160 * DimAlphaFactor));
-          BorderColor := ColorToARGB(Tokens.Border, Round(100 * DimAlphaFactor));
-        end
-        else if IsItemPressed then
-          FillColor := ColorToARGB(AccentColor, Round(60 * DimAlphaFactor))
-        else if IsItemHover then
-          FillColor := ColorToARGB(AccentColor, Round(35 * DimAlphaFactor))
-        else if Item.IsSelected and (Item.Kind = ckOption) then
-          FillColor := ColorToARGB(AccentColor, Round(25 * DimAlphaFactor))
-        else
-          FillColor := ColorToARGB(Tokens.Surface, Round(255 * DimAlphaFactor));
-
-        // Draw Container Card
-        ItemPath := CreateRoundRectPath(ItemBox, Rad);
-        try
-          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(FillColor), ItemPath);
-          if IsItemFocused then
-            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.FocusRing), 2.0), ItemPath)
-          else if Item.IsSelected and (Item.Kind = ckOption) then
-            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.Primary, Round(220 * DimAlphaFactor)), 2.0), ItemPath)
-          else
-            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(BorderColor, Round(180 * DimAlphaFactor)), 1.0), ItemPath);
-        finally ItemPath.Free; end;
-
-        // Key Badge [1..7, 8, 9, 0] or Checkbox badge in multi-choice
-        var BadgeBgEffective := BlendAlphaColor(Tokens.Surface, AccentColor, 35.0 / 255.0);
-        var BadgeTextColor := HbEnsureContrastColor(AccentColor, BadgeBgEffective, Tokens.Ink, 4.5);
-
-        BadgeBox := MakeRect(ItemBox.X + ScaleDIP(8),
-                             ItemBox.Y + (ItemBox.Height - ScaleDIP(26)) * 0.5,
-                             ScaleDIP(28), ScaleDIP(26));
-        BadgePath := CreateRoundRectPath(BadgeBox, ScaleDIP(Tokens.RadiusS));
-        try
-          if (FCardinality = ecMultiple) and (Item.Kind = ckOption) and Item.IsSelected then
-          begin
-            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(AccentColor, Round(220 * DimAlphaFactor))), BadgePath);
-            KeyStr := '✓ ' + IntToStr(Item.Key);
-            Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox,
-              THbGdiPlusScratchpad.StringFormatCenter,
-              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Surface, Round(255 * DimAlphaFactor))));
-          end
-          else
-          begin
-            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(AccentColor, Round(35 * DimAlphaFactor))), BadgePath);
-            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(BorderColor, Round(160 * DimAlphaFactor)), 1.0), BadgePath);
-            KeyStr := IntToStr(Item.Key);
-            Graphics.DrawString(PWideChar(KeyStr), Length(KeyStr), KeyFont, BadgeBox,
-              THbGdiPlusScratchpad.StringFormatCenter,
-              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(BadgeTextColor, Round(255 * DimAlphaFactor))));
-          end;
-          finally BadgePath.Free; end;
-
-        // Text & Description (clean vertical proportions for crisp readability at any DPI)
-        var TextLeft := ItemBox.X + ScaleDIP(46);
-        var TextRight := ItemBox.Width - ScaleDIP(56);
-        if Item.IsRecommended then
-          TextRight := TextRight - ScaleDIP(58);
-        if Item.ContentKind <> hckUnspecified then
-          TextRight := TextRight - ScaleDIP(58);
-        if TextRight < ScaleDIP(60) then
-          TextRight := ScaleDIP(60);
-
-        var SubText := Item.FormatDisplaySubText;
-        if Item.HasAssumptions then
-        begin
-          var AssumptionNote: string;
-          if FAssumptionsExpanded then
-            AssumptionNote := '前提: ' + Item.FormatAssumptionsSummary
-          else
-            AssumptionNote := Format('前提(%d)', [Length(Item.Assumptions)]);
-          if SubText <> '' then
-            SubText := SubText + ' · ' + AssumptionNote
-          else
-            SubText := AssumptionNote;
-        end;
-        var TextRect := MakeRect(TextLeft, ItemBox.Y + ScaleDIP(4), TextRight, ItemBox.Height - ScaleDIP(8));
-        if SubText <> '' then
-        begin
-          var PadTop := ScaleDIP(5.0);
-          var PadGap := ScaleDIP(3.0);
-          var InnerH := Max(ScaleDIP(26.0), ItemBox.Height - PadTop * 2.0);
-          var TitleH := (InnerH - PadGap) * 0.50;
-          var DescH := InnerH - PadGap - TitleH;
-          var TitleR := MakeRect(TextLeft, ItemBox.Y + PadTop, TextRight, TitleH);
-          var DescR := MakeRect(TextLeft, ItemBox.Y + PadTop + TitleH + PadGap, TextRight, DescH);
-
-          Graphics.DrawString(PWideChar(Item.Text), Length(Item.Text), MainFont, TitleR, FormatLeft,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink, Round(255 * DimAlphaFactor))));
-          Graphics.DrawString(PWideChar(SubText), Length(SubText), DescFont, DescR, FormatLeft,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted, Round(255 * DimAlphaFactor))));
-        end
-        else
-          Graphics.DrawString(PWideChar(Item.Text), Length(Item.Text), MainFont, TextRect, FormatLeft,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink, Round(255 * DimAlphaFactor))));
-
-        // ContentKind Badge
-        if Item.ContentKind <> hckUnspecified then
-        begin
-          var KindRightOffset := ScaleDIP(54);
-          if Item.IsRecommended then
-            KindRightOffset := KindRightOffset + ScaleDIP(54);
-          var KindBox := MakeRect(ItemBox.X + ItemBox.Width - KindRightOffset,
-            ItemBox.Y + (ItemBox.Height - ScaleDIP(20)) * 0.5,
-            ScaleDIP(48), ScaleDIP(20));
-          var KindPath := CreateRoundRectPath(KindBox, ScaleDIP(Tokens.RadiusS));
-          try
-            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary, Round(24 * DimAlphaFactor))), KindPath);
-            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.Primary, Round(120 * DimAlphaFactor)), 1.0), KindPath);
-            var KindStr := HbContentKindToLabel(Item.ContentKind);
-            Graphics.DrawString(PWideChar(KindStr), Length(KindStr), BadgeFont, KindBox,
-              THbGdiPlusScratchpad.StringFormatCenter,
-              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink, Round(255 * DimAlphaFactor))));
-          finally KindPath.Free; end;
-        end;
-
-        // Recommended Badge
-        if Item.IsRecommended then
-        begin
-          RecBadgeBox := MakeRect(ItemBox.X + ItemBox.Width - ScaleDIP(66),
-                                  ItemBox.Y + (ItemBox.Height - ScaleDIP(20)) * 0.5,
-                                  ScaleDIP(58), ScaleDIP(20));
-          RecBadgePath := CreateRoundRectPath(RecBadgeBox, ScaleDIP(Tokens.RadiusS));
-          try
-            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.ChoiceRecommended, Round(30 * DimAlphaFactor))), RecBadgePath);
-            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.ChoiceRecommended, Round(160 * DimAlphaFactor)), 1.0), RecBadgePath);
-            RecStr := HbUiTr('hb.choice.rec', '推荐');
-            var RecBgEffective := BlendAlphaColor(Tokens.Surface, Tokens.ChoiceRecommended, 30.0 / 255.0);
-            var RecTextColor := HbEnsureContrastColor(Tokens.ChoiceRecommended, RecBgEffective, Tokens.Ink, 4.5);
-            Graphics.DrawString(PWideChar(RecStr), Length(RecStr), BadgeFont, RecBadgeBox,
-              THbGdiPlusScratchpad.StringFormatCenter,
-              THbGdiPlusScratchpad.SolidBrush(ColorToARGB(RecTextColor, Round(255 * DimAlphaFactor))));
-          finally RecBadgePath.Free; end;
-        end;
-      end;
-    finally
-      FormatLeft.Free;
-      MainFont.Free;
-      KeyFont.Free;
-      DescFont.Free;
-      BadgeFont.Free;
-    end;
-  finally
-    FontFam.Free;
-  end;
+  HbChoicePaintDeckLayout(Graphics, Tokens, BuildLayoutContext, TopOffset);
 end;
 
 procedure THbChoiceDeck.PaintRowLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
-var
-  I: Integer;
-  Item: THbChoiceItem;
-  R: TRect;
-  ItemBox: TGPRectF;
-  ItemPath: TGPGraphicsPath;
-  FontFam: TGPFontFamily;
-  MainFont: TGPFont;
-  LabelStr: string;
-  AccentColor, BorderColor, FillColor: TAlphaColor;
-  IsItemHover, IsItemFocused: Boolean;
 begin
-  FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
-  try
-    MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
-    try
-      for I := 0 to FItems.Count - 1 do
-      begin
-        Item := FItems[I];
-        R := ItemRect(I);
-        ItemBox := MakeRect(Single(R.Left), Single(R.Top), Single(R.Width), Single(R.Height));
-
-        IsItemHover := (FHoverIndex = I) and (FState = csReady);
-        IsItemFocused := (FSelectedIndex = I) and Focused and FIsActiveChoiceSurface;
-
-        case Item.Kind of
-          ckRegenerate: AccentColor := Tokens.ChoiceRegenerate;
-          ckInput:      AccentColor := Tokens.ChoiceInput;
-          ckBack:       AccentColor := Tokens.ChoiceBack;
-        else
-          if Item.IsRecommended then
-            AccentColor := Tokens.ChoiceRecommended
-          else
-            AccentColor := Tokens.ChoiceOption;
-        end;
-
-        BorderColor := AccentColor;
-        if IsItemHover then
-          FillColor := ColorToARGB(AccentColor, 40)
-        else if Item.IsSelected and (Item.Kind = ckOption) then
-          FillColor := ColorToARGB(AccentColor, 60)
-        else
-          FillColor := Tokens.Surface;
-
-        ItemPath := CreateRoundRectPath(ItemBox, ScaleDIP(Tokens.RadiusS));
-        try
-          Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(FillColor), ItemPath);
-          if IsItemFocused then
-            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.FocusRing), 2.0), ItemPath)
-          else
-            Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(BorderColor, 180), 1.0), ItemPath);
-          if (FCardinality = ecMultiple) and (Item.Kind = ckOption) and Item.IsSelected then
-            LabelStr := '✓ ' + IntToStr(Item.Key) + ' ' + Item.Text
-          else
-            LabelStr := IntToStr(Item.Key) + ' ' + Item.Text;
-          if Item.ContentKind <> hckUnspecified then
-            LabelStr := '[' + HbContentKindToLabel(Item.ContentKind) + '] ' + LabelStr;
-          if Item.HasAssumptions then
-          begin
-            if FAssumptionsExpanded then
-              LabelStr := LabelStr + ' · 前提: ' + Item.FormatAssumptionsSummary
-            else
-              LabelStr := LabelStr + Format(' · 前提(%d)', [Length(Item.Assumptions)]);
-          end;
-          Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), MainFont, ItemBox,
-            THbGdiPlusScratchpad.StringFormatCenter,
-            THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
-        finally ItemPath.Free; end;
-      end;
-    finally
-      MainFont.Free;
-    end;
-  finally
-    FontFam.Free;
-  end;
+  HbChoicePaintRowLayout(Graphics, Tokens, BuildLayoutContext, TopOffset);
 end;
 
 procedure THbChoiceDeck.PaintNumberedListLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
-var
-  I: Integer;
-  Item: THbChoiceItem;
-  R: TRect;
-  ItemBox, TextR: TGPRectF;
-  FontFam: TGPFontFamily;
-  MainFont, KeyFont: TGPFont;
-  LabelStr: string;
 begin
-  FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
-  try
-    MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleRegular, UnitPixel);
-    KeyFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
-    try
-      for I := 0 to FItems.Count - 1 do
-      begin
-        Item := FItems[I];
-        R := ItemRect(I);
-        ItemBox := MakeRect(Single(R.Left), Single(R.Top), Single(R.Width), Single(R.Height));
-
-        if (FHoverIndex = I) or (FSelectedIndex = I) then
-          Graphics.FillRectangle(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary, 30)), ItemBox);
-
-        // Key Prefix
-        var KeyR := MakeRect(ItemBox.X, ItemBox.Y, ScaleDIP(32), ItemBox.Height);
-        if (FCardinality = ecMultiple) and (Item.Kind = ckOption) and Item.IsSelected then
-          LabelStr := '✓' + IntToStr(Item.Key) + '.'
-        else
-          LabelStr := IntToStr(Item.Key) + '.';
-
-        Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), KeyFont, KeyR,
-          THbGdiPlusScratchpad.StringFormatCenter,
-          THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
-
-        // Content
-        var DisplayTitle := Item.Text;
-        if Item.ContentKind <> hckUnspecified then
-          DisplayTitle := '[' + HbContentKindToLabel(Item.ContentKind) + '] ' + DisplayTitle;
-        if Item.HasAssumptions then
-        begin
-          var AssumptionLine: string;
-          if FAssumptionsExpanded then
-            AssumptionLine := '前提: ' + Item.FormatAssumptionsSummary
-          else
-            AssumptionLine := Format('前提(%d)', [Length(Item.Assumptions)]);
-          var TitleR := MakeRect(ItemBox.X + ScaleDIP(36), ItemBox.Y + ScaleDIP(2),
-            ItemBox.Width - ScaleDIP(40), (ItemBox.Height - ScaleDIP(4)) * 0.54);
-          var SubR := MakeRect(ItemBox.X + ScaleDIP(36), TitleR.Y + TitleR.Height,
-            ItemBox.Width - ScaleDIP(40), (ItemBox.Height - ScaleDIP(4)) * 0.46);
-          Graphics.DrawString(PWideChar(DisplayTitle), Length(DisplayTitle), MainFont, TitleR,
-            THbGdiPlusScratchpad.StringFormatNear, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
-          Graphics.DrawString(PWideChar(AssumptionLine), Length(AssumptionLine), MainFont, SubR,
-            THbGdiPlusScratchpad.StringFormatNear, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.InkMuted)));
-        end
-        else
-        begin
-          TextR := MakeRect(ItemBox.X + ScaleDIP(36), ItemBox.Y, ItemBox.Width - ScaleDIP(40), ItemBox.Height);
-          Graphics.DrawString(PWideChar(DisplayTitle), Length(DisplayTitle), MainFont, TextR,
-            THbGdiPlusScratchpad.StringFormatNear, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
-        end;
-      end;
-    finally
-      MainFont.Free;
-      KeyFont.Free;
-    end;
-  finally
-    FontFam.Free;
-  end;
+  HbChoicePaintNumberedListLayout(Graphics, Tokens, BuildLayoutContext, TopOffset);
 end;
 
 procedure THbChoiceDeck.PaintInlineLayout(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
-var
-  I: Integer;
-  Item: THbChoiceItem;
-  R: TRect;
-  ItemBox: TGPRectF;
-  ItemPath: TGPGraphicsPath;
-  FontFam: TGPFontFamily;
-  MainFont: TGPFont;
-  LabelStr: string;
 begin
-  FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
-  try
-    MainFont := TGPFont.Create(FontFam, ScaleDIP(Tokens.SizeS), FontStyleBold, UnitPixel);
-    try
-      for I := 0 to FItems.Count - 1 do
-      begin
-        Item := FItems[I];
-        R := ItemRect(I);
-        ItemBox := MakeRect(Single(R.Left), Single(R.Top), Single(R.Width), Single(R.Height));
-
-        ItemPath := CreateRoundRectPath(ItemBox, ScaleDIP(Tokens.RadiusS));
-        try
-          if (FHoverIndex = I) or (FSelectedIndex = I) or (Item.IsSelected and (Item.Kind = ckOption)) then
-            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.ChoiceOption, 40)), ItemPath)
-          else
-            Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(Tokens.Surface), ItemPath);
-
-          Graphics.DrawPath(THbGdiPlusScratchpad.Pen(ColorToARGB(Tokens.ChoiceOption, 160), 1.0), ItemPath);
-
-          if (FCardinality = ecMultiple) and (Item.Kind = ckOption) and Item.IsSelected then
-            LabelStr := '✓' + IntToStr(Item.Key) + ':' + Item.Text
-          else
-            LabelStr := IntToStr(Item.Key) + ':' + Item.Text;
-          if Item.ContentKind <> hckUnspecified then
-            LabelStr := '[' + HbContentKindToLabel(Item.ContentKind) + '] ' + LabelStr;
-
-          Graphics.DrawString(PWideChar(LabelStr), Length(LabelStr), MainFont, ItemBox,
-            THbGdiPlusScratchpad.StringFormatCenter, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Ink)));
-        finally
-          ItemPath.Free;
-        end;
-      end;
-    finally
-      MainFont.Free;
-    end;
-  finally
-    FontFam.Free;
-  end;
+  HbChoicePaintInlineLayout(Graphics, Tokens, BuildLayoutContext, TopOffset);
 end;
 
 procedure THbChoiceDeck.PaintStatusOverlay(Graphics: TGPGraphics; const Tokens: THbTokens; TopOffset: Integer);
-var
-  BoxR: TGPRectF;
-  BoxPath: TGPGraphicsPath;
-  FontFam: TGPFontFamily;
-  FontMsg: TGPFont;
-  DisplayMsg: string;
 begin
-  if FStatusMessage <> '' then
-    DisplayMsg := FStatusMessage
-  else if FState = csRegenerating then
-    DisplayMsg := '正在换一组候选...'
-  else if FState = csNoReliableCandidates then
-    DisplayMsg := '当前信息不足，暂无可靠建议。'
-  else if FState = csError then
-    DisplayMsg := '加载失败，请重试。'
-  else
-    DisplayMsg := '处理中...';
-
-  BoxR := MakeRect(ScaleDIP(16), Single(Height - ScaleDIP(42)), Single(Width - ScaleDIP(32)), ScaleDIP(34));
-  BoxPath := CreateRoundRectPath(BoxR, ScaleDIP(Tokens.RadiusM));
-  try
-    Graphics.FillPath(THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.SurfaceAlt, 240)), BoxPath);
-  finally BoxPath.Free; end;
-
-  FontFam := TGPFontFamily.Create(PWideChar(Tokens.FontFamily));
-  try
-    FontMsg := TGPFont.Create(FontFam, Tokens.SizeS, FontStyleBold, UnitPoint);
-    try
-      Graphics.DrawString(PWideChar(DisplayMsg), Length(DisplayMsg), FontMsg, BoxR,
-        THbGdiPlusScratchpad.StringFormatCenter, THbGdiPlusScratchpad.SolidBrush(ColorToARGB(Tokens.Primary)));
-    finally
-      FontMsg.Free;
-    end;
-  finally
-    FontFam.Free;
-  end;
+  HbChoicePaintStatusOverlay(Graphics, Tokens, BuildLayoutContext, TopOffset);
 end;
 
 function THbChoiceDeck.GetID: string;

@@ -106,17 +106,8 @@ $KnownDebtRequires = @{
 
 $KnownDebtProjectReferences = $KnownDebtRequires.Clone()
 
-# WO-20261215-DA-001 (甲): Desktop.Actor.ProfileStore opens an arbitrary local
-# .dbguipack SQLite file (path is input, not a configured PG profile).
-# Persistence.DB.Factory is PG-profile centric (CreateConnectionFromProfile /
-# CreateLocalUnopenedConnection resolve named local/shared profiles), so it
-# cannot express this store; debt registered here until a generic local-file
-# adapter exists in Persistence (separate WP).
-$KnownFireDacOutsidePersistence = @(
-    'Features\DeepBase.Desktop.Actor.ProfileStore.pas',
-    'Features\DeepBase.Speech.Schema.pas',
-    'Features\DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas'
-) | ForEach-Object { $_.ToLowerInvariant() }
+# All FireDAC/Data.DB dependencies have been isolated under Persistence\.
+$KnownFireDacOutsidePersistence = @()
 
 $RuntimePackages = @(
     'DeepBaseCore.dpk',
@@ -129,15 +120,7 @@ $RuntimePackages = @(
 
 $CoreUiAllowlist = @(
     'DeepBase.Exception.pas',
-    'DeepBase.Export.pas',
-    'DeepBase.SingleInstance.pas',
-    'DeepBase.SplashScreen.pas',
-    'DeepBase.TestHelper.pas',
-    # BUG-280 known debt: VCL/FMX units still referenced from Core.
-    # Tracked for eventual move to DeepBaseVCL/DeepBaseFMX.
-    'DeepBase.AIErrorHandler.pas',
-    'DeepBase.UITest.FmxProbe.pas',
-    'DeepBase.VirtualScroll.pas'
+    'DeepBase.SingleInstance.pas'
 ) | ForEach-Object { $_.ToLowerInvariant() }
 
 $CoreDbAllowlist = @(
@@ -149,9 +132,7 @@ $CoreDbAllowlist = @(
     'DeepBase.Hotkeys.pas',
     'DeepBase.Theme.pas',
     'DeepBase.Diagnose.pas',
-    'DeepBase.Security.pas',
-    # BUG-280 known debt: Data.DB references in Core surface.
-    'DeepBase.Export.pas'
+    'DeepBase.Security.pas'
 ) | ForEach-Object { $_.ToLowerInvariant() }
 
 $Violations = New-Object System.Collections.Generic.List[object]
@@ -398,11 +379,16 @@ function Test-PackageSourceDependencies {
 }
 
 function Test-FireDacOutsidePersistence {
-    $ForbiddenPatterns = @(
+    $DriverPatterns = @(
         '\bFireDAC\.',
         '\bTFDConnection\b',
-        '\bTFDQuery\b',
-        '\bData\.DB\b'
+        '\bTFDQuery\b'
+    )
+    $AllPatterns = $DriverPatterns + '\bData\.DB\b'
+    # VCL\DeepBase.Export.pas accepts caller-provided abstract TDataSet for CSV/HTML/JSON
+    # export formatting only; it imports zero FireDAC drivers or connections.
+    $DataSetExportOnlyAllowlist = @(
+        'vcl\deepbase.export.pas'
     )
 
     foreach ($RelativeDir in @('Features', 'VCL', 'FMX')) {
@@ -417,7 +403,12 @@ function Test-FireDacOutsidePersistence {
             $NormalizedPath = $RelativePath.Replace('/', '\').ToLowerInvariant()
 
             $Text = Remove-PascalStringLiterals (Remove-PascalComments (Read-Text $FullPath))
-            $Match = Test-AnyRegex $Text $ForbiddenPatterns
+            $PatternsToCheck = if ($DataSetExportOnlyAllowlist -contains $NormalizedPath) {
+                $DriverPatterns
+            } else {
+                $AllPatterns
+            }
+            $Match = Test-AnyRegex $Text $PatternsToCheck
             if ($null -eq $Match) {
                 return
             }

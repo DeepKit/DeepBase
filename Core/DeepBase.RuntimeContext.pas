@@ -55,8 +55,11 @@ type
   TDeepBaseRuntimeComponent = class(TInterfacedObject, IRuntimeComponent)
   private
     FName: string;
+    FLastPhase: string;
+    FPhaseCount: Integer;
   protected
     function GetName: string; virtual;
+    procedure RecordPhase(const APhase: string);
   public
     constructor Create(const AName: string); virtual;
     procedure Configure; virtual;
@@ -66,6 +69,8 @@ type
     procedure Shutdown; virtual;
 
     property Name: string read GetName;
+    property LastPhase: string read FLastPhase;
+    property PhaseCount: Integer read FPhaseCount;
   end;
 
   TDeepBaseRuntimeContext = class(TObject, IRuntimeContext)
@@ -131,24 +136,35 @@ begin
   Result := FName;
 end;
 
+procedure TDeepBaseRuntimeComponent.RecordPhase(const APhase: string);
+begin
+  FLastPhase := APhase;
+  Inc(FPhaseCount);
+end;
+
 procedure TDeepBaseRuntimeComponent.Configure;
 begin
+  RecordPhase('Configure');
 end;
 
 procedure TDeepBaseRuntimeComponent.Initialize;
 begin
+  RecordPhase('Initialize');
 end;
 
 procedure TDeepBaseRuntimeComponent.Start;
 begin
+  RecordPhase('Start');
 end;
 
 procedure TDeepBaseRuntimeComponent.Stop;
 begin
+  RecordPhase('Stop');
 end;
 
 procedure TDeepBaseRuntimeComponent.Shutdown;
 begin
+  RecordPhase('Shutdown');
 end;
 
 { TDeepBaseRuntimeContext }

@@ -37,7 +37,7 @@ uses
   DeepBase.Logging in '..\..\Core\DeepBase.Logging.pas',
   DeepBase.FormState in '..\..\Core\DeepBase.FormState.pas',
   DeepBase.Theme in '..\..\Core\DeepBase.Theme.pas',
-  DeepBase.TestHelper in '..\..\Core\DeepBase.TestHelper.pas',
+  DeepBase.TestHelper in '..\DeepBase.TestHelper.pas',
   // VCL Controls
   DeepBase.VCL.ConfigControls in '..\..\VCL\DeepBase.VCL.ConfigControls.pas',
   DeepBase.VCL.I18nControls in '..\..\VCL\DeepBase.VCL.I18nControls.pas',

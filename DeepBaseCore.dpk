@@ -58,6 +58,7 @@ contains
   DeepBase.FormState in 'Core\DeepBase.FormState.pas',
   DeepBase.Exception in 'Core\DeepBase.Exception.pas',
   DeepBase.Logging in 'Core\DeepBase.Logging.pas',
+  DeepBase.AIErrorHandler in 'Core\DeepBase.AIErrorHandler.pas',
   DeepBase.MRU in 'Core\DeepBase.MRU.pas',
   DeepBase.Hotkeys in 'Core\DeepBase.Hotkeys.pas',
   DeepBase.Hotkeys.Exchange in 'Core\DeepBase.Hotkeys.Exchange.pas',

@@ -13,9 +13,7 @@
 
 unit DeepBase.TestHelper;
 
-{$IFDEF FMX}
-  {$MESSAGE FATAL 'DeepBase.TestHelper is VCL-only. For FMX GUI testing, implement FMX-specific helpers.'}
-{$ENDIF}
+{ VCL-only GUI test helper (imports Vcl.* units unconditionally below). }
 
 interface
 
@@ -421,12 +419,13 @@ begin
   Storage := CreateSnapshotStorage;
   
   // ä¼åä»å·²æ³¨åå­å¨è¯»å
-  if Assigned(Storage) and Storage.TryReadSnapshot(TestName, Result) then
-    Exit;
+  if not (Assigned(Storage) and Storage.TryReadSnapshot(TestName, Result)) then
+  begin
     // Fall back to file storage.
     FileName := TPath.Combine(FSnapshotPath, TestName + '.json');
-  if TFile.Exists(FileName) then
-    Result := TFile.ReadAllText(FileName, TEncoding.UTF8);
+    if TFile.Exists(FileName) then
+      Result := TFile.ReadAllText(FileName, TEncoding.UTF8);
+  end;
 end;
 
 class procedure TDeepBaseTestHelper.DeleteSnapshot(const TestName: string);
@@ -557,37 +556,37 @@ begin
   
   ExpectedJSON := GetSnapshot(TestName);
   if ExpectedJSON = '' then
+    Result.Message := 'Snapshot not found: ' + TestName
+  else
   begin
-    Result.Message := 'Snapshot not found: ' + TestName;
-    Exit;
-  end;
-  
-  ActualJSON := CaptureFormState(AForm);
-  
-  Expected := TJSONObject.ParseJSONValue(ExpectedJSON) as TJSONObject;
-  Actual := TJSONObject.ParseJSONValue(ActualJSON) as TJSONObject;
-  
-  if (Expected = nil) or (Actual = nil) then
-  begin
-    Result.Message := 'Failed to parse JSON';
-    Expected.Free;
-    Actual.Free;
-    Exit;
-  end;
-  
-  DiffList := TList<TSnapshotDiff>.Create;
-  try
-    Result.Success := CompareJSON(Expected, Actual, '', DiffList);
-    Result.Diffs := DiffList.ToArray;
-    
-    if Result.Success then
-      Result.Message := 'Snapshot verified successfully'
+    ActualJSON := CaptureFormState(AForm);
+
+    Expected := TJSONObject.ParseJSONValue(ExpectedJSON) as TJSONObject;
+    Actual := TJSONObject.ParseJSONValue(ActualJSON) as TJSONObject;
+
+    if (Expected = nil) or (Actual = nil) then
+    begin
+      Result.Message := 'Failed to parse JSON';
+      Expected.Free;
+      Actual.Free;
+    end
     else
-      Result.Message := Format('Found %d differences', [Length(Result.Diffs)]);
-  finally
-    DiffList.Free;
-    Expected.Free;
-    Actual.Free;
+    begin
+      DiffList := TList<TSnapshotDiff>.Create;
+      try
+        Result.Success := CompareJSON(Expected, Actual, '', DiffList);
+        Result.Diffs := DiffList.ToArray;
+
+        if Result.Success then
+          Result.Message := 'Snapshot verified successfully'
+        else
+          Result.Message := Format('Found %d differences', [Length(Result.Diffs)]);
+      finally
+        DiffList.Free;
+        Expected.Free;
+        Actual.Free;
+      end;
+    end;
   end;
 end;
 
@@ -623,8 +622,8 @@ class procedure TDeepBaseTestHelper.SimulateClick(AControl: TControl);
 var
   P: TPoint;
 begin
-  if not AControl.Visible or not AControl.Enabled then
-    Exit;
+  if AControl.Visible and AControl.Enabled then
+  begin
     
   // è·åæ§ä»¶ä¸­å¿ç?
   P := AControl.ClientToScreen(Point(AControl.Width div 2, AControl.Height div 2));
@@ -632,9 +631,10 @@ begin
   // æ¨¡æé¼ æ ç¹å»
   SetCursorPos(P.X, P.Y);
   mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-  mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
-  
-  Application.ProcessMessages;
+    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+    
+    Application.ProcessMessages;
+  end;
 end;
 
 class procedure TDeepBaseTestHelper.SimulateDoubleClick(AControl: TControl);
@@ -648,8 +648,8 @@ class procedure TDeepBaseTestHelper.SimulateInput(AControl: TControl; const Text
 var
   I: Integer;
 begin
-  if not (AControl is TWinControl) then
-    Exit;
+  if AControl is TWinControl then
+  begin
     
   TWinControl(AControl).SetFocus;
   Application.ProcessMessages;
@@ -668,10 +668,11 @@ begin
   // ç´æ¥è®¾ç½®ææ¬ï¼æ´å¯é ï¼?
   if AControl is TCustomEdit then
     TCustomEdit(AControl).Text := Text
-  else if AControl is TCustomMemo then
-    TMemo(AControl).Text := Text;
-    
-  Application.ProcessMessages;
+    else if AControl is TCustomMemo then
+      TMemo(AControl).Text := Text;
+      
+    Application.ProcessMessages;
+  end;
 end;
 
 class procedure TDeepBaseTestHelper.SimulateSelect(AControl: TControl; Index: Integer);
@@ -774,7 +775,7 @@ class function TDeepBaseTestHelper.FindControl(AForm: TForm; const Name: string)
       begin
         Result := FindInControl(TWinControl(Child));
         if Result <> nil then
-          Exit;
+          Break;
       end;
     end;
   end;

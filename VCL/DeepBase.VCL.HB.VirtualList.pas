@@ -143,10 +143,6 @@ type
     function GetScrollbarGeometry(out ATrackRect, AThumbRect: TRect;
       out AMaxOffset: Integer): Boolean;
     function GetEffectiveRowActions(const AItemActions: TArray<THbVirtualListAction>): TArray<THbVirtualListAction>;
-    procedure ComputeRowGeometry(ATopY: Integer; AHasShape: Boolean;
-      const AActions: TArray<THbVirtualListAction>; AHasScrollbar: Boolean; ADC: HDC;
-      out ARowRect, ACheckRect, AShapeRect, ATextRect, AActionsRect: TRect;
-      out ASlotRects: TArray<TRect>);
     procedure UpdateScrollBars;
     procedure EnsureIndexVisible(AIndex: Integer);
     procedure CancelScrollbarDrag;
@@ -438,15 +434,9 @@ begin
   end;
 end;
 
-procedure THbVirtualList.EnsureGdiResources;
-begin
-  FGdiCache.Ensure(CurrentPPI);
-end;
+procedure THbVirtualList.EnsureGdiResources; begin FGdiCache.Ensure(CurrentPPI); end;
 
-procedure THbVirtualList.ReleaseGdiResources;
-begin
-  FGdiCache.Release;
-end;
+procedure THbVirtualList.ReleaseGdiResources; begin FGdiCache.Release; end;
 
 procedure THbVirtualList.InvokeDrawRowSlot(AItemIdx: Integer; const ARowRect: TRect;
   AIsSel, AIsFoc: Boolean);
@@ -482,35 +472,33 @@ begin
 end;
 
 procedure THbVirtualList.UpdateDpiMetrics(ANewPPI: Integer);
-var
-  LScale: Double;
-  Btn: THbButton;
-  I: Integer;
+var TopOffset, VisH, MaxOffset, LPadX: Integer;
 begin
-  LScale := Max(96, ANewPPI) / 96.0;
+  inherited UpdateDpiMetrics(ANewPPI);
   RecalculateRowHeight;
-  ReleaseGdiResources;
   if Assigned(FPnlBatchBar) then
-    FPnlBatchBar.Height := Max(36, Round(46.0 * LScale));
+    FPnlBatchBar.Height := Max(ScalePixels(36), THbTheme.GetScaledPixels(38, CurrentPPI));
   if Assigned(FLblBatchStats) then
   begin
-    FLblBatchStats.Font.Height := -MulDiv(9, Max(96, ANewPPI), 72);
-    FLblBatchStats.Margins.SetBounds(Round(10 * LScale), 0, Round(12 * LScale), 0);
+    FLblBatchStats.Font.Name := THbTheme.Tokens.FontFamily;
+    FLblBatchStats.Font.Height := -MulDiv(9, Max(96, CurrentPPI), 72);
+    LPadX := ScalePixels(8);
+    FLblBatchStats.Margins.SetBounds(LPadX, 0, LPadX, 0);
   end;
   if Assigned(FBtnSelectAll) then
   begin
-    FBtnSelectAll.Width := Round(100 * LScale);
-    FBtnSelectAll.Margins.SetBounds(Round(6 * LScale), Round(6 * LScale), Round(10 * LScale), Round(6 * LScale));
+    FBtnSelectAll.Width := ScalePixels(68);
+    FBtnSelectAll.Height := ScalePixels(26);
+    FBtnSelectAll.Top := ScalePixels(5);
   end;
-  for I := 0 to FBatchActionButtons.Count - 1 do
-  begin
-    Btn := FBatchActionButtons[I];
-    Btn.Margins.SetBounds(Round(4 * LScale), Round(6 * LScale), Round(4 * LScale), Round(6 * LScale));
-    if I < FBatchActions.Count then
-      Btn.Width := Max(Round(96 * LScale), Round((Length(FBatchActions[I].Caption) * 14 + 34) * LScale));
-  end;
+  RebuildBatchBarButtons;
+  if FPnlBatchBar.Visible then TopOffset := FPnlBatchBar.Height else TopOffset := 0;
+  VisH := Max(1, Height - TopOffset);
+  MaxOffset := Max(0, GetFilteredCount * FRowHeight - VisH);
+  FScrollOffset := EnsureRange(FScrollOffset, 0, MaxOffset);
   UpdateScrollBars;
-  inherited UpdateDpiMetrics(ANewPPI);
+  ReleaseGdiResources;
+  Invalidate;
 end;
 
 procedure THbVirtualList.ThemeChanged;
@@ -776,47 +764,16 @@ end;
 /// 列表条目的稳定身份只来自条目自带的 Id。空 Id 就是没有身份，返回无效键让
 /// 选择模型跳过它，而不是造一个行号键冒充对象。
 /// </summary>
-function THbVirtualList.ItemScopeKey(const AItemId: string): THbScopeKey;
-begin
-  if Trim(AItemId) = '' then
-    Exit(Default(THbScopeKey));
-  Result := THbScopeKey.Create('virtuallist', 'local', AItemId);
-end;
+function THbVirtualList.ItemScopeKey(const AItemId: string): THbScopeKey; begin Result := HbVirtualListItemScopeKey(AItemId); end;
 
 procedure THbVirtualList.SyncSelectionManagerContext;
-var
-  TotalCount, I, ActualIdx: Integer;
-  VisKeys, LoadKeys: TArray<THbScopeKey>;
-  Item: THbVirtualListItem;
+var LoadedCount: Integer;
 begin
-  TotalCount := GetFilteredCount;
-  SetLength(VisKeys, TotalCount);
-  for I := 0 to TotalCount - 1 do
-  begin
-    if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
-      ActualIdx := I
-    else if FSearchFilter <> '' then
-      ActualIdx := FFilteredIndices[I]
-    else
-      ActualIdx := I;
-
-    if GetItem(ActualIdx, Item) then
-      VisKeys[I] := ItemScopeKey(Item.Id)
-    else
-      VisKeys[I] := Default(THbScopeKey);
-  end;
-  FSelectionManager.SetVisibleKeys(VisKeys);
-
-  // Loaded keys
-  if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
-    FSelectionManager.SetLoadedKeys(VisKeys)
-  else
-  begin
-    SetLength(LoadKeys, FItems.Count);
-    for I := 0 to FItems.Count - 1 do
-      LoadKeys[I] := ItemScopeKey(FItems[I].Id);
-    FSelectionManager.SetLoadedKeys(LoadKeys);
-  end;
+  if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then LoadedCount := FVirtualItemCount
+  else LoadedCount := FItems.Count;
+  HbVirtualListSyncSelectionContext(FSelectionManager, GetFilteredCount, LoadedCount,
+    Assigned(FOnGetItem) and (FVirtualItemCount > 0), FSearchFilter <> '',
+    FFilteredIndices, GetItem);
 end;
 
 procedure THbVirtualList.SetSearchFilter(const Value: string);
@@ -869,10 +826,7 @@ begin
   end;
 end;
 
-function THbVirtualList.GetInReplaceTransaction: Boolean;
-begin
-  Result := FReplaceDepth > 0;
-end;
+function THbVirtualList.GetInReplaceTransaction: Boolean; begin Result := FReplaceDepth > 0; end;
 
 procedure THbVirtualList.DiscardReplaceStaging;
 begin
@@ -956,16 +910,9 @@ end;
 /// </summary>
 procedure THbVirtualList.CommitReplaceItems(const AStaging: TList<THbVirtualListItem>);
 var
-  OldIds, NewIds: TDictionary<string, Integer>;
-  NewItems: TArray<THbVirtualListItem>;
-  NewFiltered: TArray<Integer>;
-  CheckedKeys: TArray<THbScopeKey>;
-  TopRowIndex, RowOffset, NewTopIndex, NewFocusIndex, NewScrollOffset: Integer;
-  FocusId, AnchorId: string;
-  HasFocusAnchor: Boolean;
-  I, N, NewFilteredCount, MaxOffset, VisH, TopOffset: Integer;
+  LPlan: THbVirtualListReplacePlan;
   K: THbScopeKey;
-  It: THbVirtualListItem;
+  TopOffset: Integer;
 begin
   ValidateReplaceStaging(AStaging);
   if Assigned(FOnGetItem) or (FVirtualItemCount > 0) then
@@ -973,143 +920,21 @@ begin
       'THbVirtualList: a virtual callback data source was attached during the replacement ' +
       'transaction. Bulk replacement cannot be committed against a virtual data source.');
 
-  N := AStaging.Count;
-  SetLength(NewItems, N);
-  SetLength(NewFiltered, N);
-  NewIds := TDictionary<string, Integer>.Create;
-  OldIds := TDictionary<string, Integer>.Create;
-  try
-    // ---- 新集合与 Id -> 新下标 映射 ----
-    NewFilteredCount := 0;
-    for I := 0 to N - 1 do
-    begin
-      It := AStaging[I];
-      NewItems[I] := It;
-      NewIds.Add(It.Id, I);
-      if ItemMatchesFilter(It) then
-      begin
-        NewFiltered[NewFilteredCount] := I;
-        Inc(NewFilteredCount);
-      end;
-    end;
-    SetLength(NewFiltered, NewFilteredCount);
+  if FPnlBatchBar.Visible then TopOffset := FPnlBatchBar.Height else TopOffset := 0;
+  HbVirtualListComputeReplacePlan(AStaging, FItems, LowerCase(Trim(FSearchFilter)),
+    FFocusedIndex, FScrollOffset, FRowHeight, Height, TopOffset, FSelectionManager, LPlan);
 
-    // ---- 迁移源：提交前一刻的正式列表 ----
-    for I := 0 to FItems.Count - 1 do
-    begin
-      It := FItems[I];
-      // 旧集合自身不保证 Id 唯一（历史数据由 AddItem 逐条加入，未做唯一性约束）。锚点以
-      // 第一次出现者为凭：确定性优先，不做静默猜测。
-      if not OldIds.ContainsKey(It.Id) then
-        OldIds.Add(It.Id, I);
-    end;
-
-    // 焦点锚点是稳定 Id，不是行号。
-    FocusId := '';
-    HasFocusAnchor := False;
-    if (FFocusedIndex >= 0) and (FFocusedIndex < FItems.Count) then
-    begin
-      FocusId := FItems[FFocusedIndex].Id;
-      HasFocusAnchor := Trim(FocusId) <> '';
-    end;
-
-    // 滚动锚点：替换前顶部行的稳定 Id + 行内像素偏移。
-    TopRowIndex := 0;
-    RowOffset := FScrollOffset;
-    if FRowHeight > 0 then
-    begin
-      TopRowIndex := FScrollOffset div FRowHeight;
-      RowOffset := FScrollOffset mod FRowHeight;
-    end;
-    if FItems.Count = 0 then
-      TopRowIndex := 0
-    else
-      TopRowIndex := EnsureRange(TopRowIndex, 0, FItems.Count - 1);
-    AnchorId := '';
-    if TopRowIndex < FItems.Count then
-      AnchorId := FItems[TopRowIndex].Id;
-
-    // ---- 焦点：按稳定 Id 落到新集合中的过滤位置；行号本身从不作为身份传递 ----
-    NewFocusIndex := -1;
-    if HasFocusAnchor and NewIds.ContainsKey(FocusId) then
-      for I := 0 to NewFilteredCount - 1 do
-        if NewFiltered[I] = NewIds[FocusId] then
-        begin
-          NewFocusIndex := I;
-          Break;
-        end;
-
-    // ---- 滚动：顶部 Id 存活即原位恢复；消失则先前再后找最近存活项；全灭回 0 ----
-    NewTopIndex := -1;
-    if (AnchorId <> '') and NewIds.ContainsKey(AnchorId) then
-      NewTopIndex := NewIds[AnchorId]
-    else
-    begin
-      for I := TopRowIndex + 1 to FItems.Count - 1 do
-        if NewIds.ContainsKey(FItems[I].Id) then
-        begin
-          NewTopIndex := NewIds[FItems[I].Id];
-          Break;
-        end;
-      if NewTopIndex < 0 then
-        for I := TopRowIndex - 1 downto 0 do
-          if NewIds.ContainsKey(FItems[I].Id) then
-          begin
-            NewTopIndex := NewIds[FItems[I].Id];
-            Break;
-          end;
-      if NewTopIndex < 0 then
-        NewTopIndex := 0;
-    end;
-    // 行内偏移按提交后的行高钳制：密度/DPI 变化后不会把偏移送出新行高。
-    if FRowHeight > 0 then
-      RowOffset := EnsureRange(RowOffset, 0, FRowHeight - 1)
-    else
-      RowOffset := 0;
-    NewScrollOffset := NewTopIndex * FRowHeight + RowOffset;
-
-    // ---- 到这里才动正式状态 ----
-    FItems.Clear;
-    FItems.Capacity := N;
-    FItems.AddRange(NewItems);
-    FFilteredIndices.Clear;
-    FFilteredIndices.AddRange(NewFiltered);
-
-    // 已删除的 key 必须从选择模型移除；仅被过滤但仍在已加载集合中的 key 才会被
-    // SyncSelectionManagerContext 算成 hidden selected。
-    CheckedKeys := FSelectionManager.GetCheckedKeys;
-    for K in CheckedKeys do
-    begin
-      if K.ScopeRef <> 'virtuallist' then
-        Continue; // 不是本列表的键，不代他人清理
-      if not NewIds.ContainsKey(K.ObjectRef) then
-        FSelectionManager.SetChecked(K, False);
-    end;
-
-    // 勾选索引按稳定键重算，而不是沿用旧行号。先清再填：旧行号对新集合毫无意义，
-    // 累积下去会让 SelectedIndices 指向替换后并不存在的行。
-    FSelectedIndices.Clear;
-    for I := 0 to NewFilteredCount - 1 do
-    begin
-      It := NewItems[NewFiltered[I]];
-      if FSelectionManager.IsChecked(ItemScopeKey(It.Id)) then
-        FSelectedIndices.Add(I);
-    end;
-
-    ApplyCommittedFocus(NewFocusIndex, FocusId);
-
-    // 数据缩短、零行、DPI/密度变化后不得越界。
-    if FPnlBatchBar.Visible then
-      TopOffset := FPnlBatchBar.Height
-    else
-      TopOffset := 0;
-    VisH := Max(1, Height - TopOffset);
-    MaxOffset := Max(0, NewFilteredCount * FRowHeight - VisH);
-    FScrollOffset := EnsureRange(NewScrollOffset, 0, MaxOffset);
-  finally
-    NewIds.Free;
-    OldIds.Free;
-  end;
+  FItems.Clear;
+  FItems.Capacity := Length(LPlan.NewItems);
+  FItems.AddRange(LPlan.NewItems);
+  FFilteredIndices.Clear;
+  FFilteredIndices.AddRange(LPlan.NewFiltered);
+  for K in LPlan.RemovedKeys do
+    FSelectionManager.SetChecked(K, False);
+  FSelectedIndices.Clear;
+  FSelectedIndices.AddRange(LPlan.NewSelectedIndices);
+  ApplyCommittedFocus(LPlan.NewFocusIndex, LPlan.FocusId);
+  FScrollOffset := LPlan.NewScrollOffset;
 
   if FUpdateCount = 0 then
   begin
@@ -1276,77 +1101,19 @@ end;
 
 function THbVirtualList.GetEffectiveRowActions(
   const AItemActions: TArray<THbVirtualListAction>): TArray<THbVirtualListAction>;
-var
-  I: Integer;
 begin
-  if Length(AItemActions) > 0 then
-    Exit(AItemActions);
-  if FDefaultItemActions.Count > 0 then
-  begin
-    SetLength(Result, FDefaultItemActions.Count);
-    for I := 0 to FDefaultItemActions.Count - 1 do
-      Result[I] := FDefaultItemActions[I];
-  end
-  else
-    SetLength(Result, 0);
-end;
-
-procedure THbVirtualList.ComputeRowGeometry(ATopY: Integer; AHasShape: Boolean;
-  const AActions: TArray<THbVirtualListAction>; AHasScrollbar: Boolean; ADC: HDC;
-  out ARowRect, ACheckRect, AShapeRect, ATextRect, AActionsRect: TRect;
-  out ASlotRects: TArray<TRect>);
-var
-  LHwnd: HWND;
-begin
-  if HandleAllocated then
-    LHwnd := Handle
-  else
-    LHwnd := 0;
-  HbVirtualListComputeRowGeometry(Width, FRowHeight, CurrentPPI, ATopY, AHasShape,
-    AActions, AHasScrollbar, ADC, LHwnd, FGdiCache,
-    ARowRect, ACheckRect, AShapeRect, ATextRect, AActionsRect, ASlotRects);
+  Result := HbVirtualListResolveEffectiveActions(AItemActions, FDefaultItemActions);
 end;
 
 function THbVirtualList.GetRowTextAndActionRects(AVisibleRowIndex: Integer;
   out ATextRect, AActionsRect: TRect): Boolean;
-var
-  TotalCount, StartIdx, RowIdx, ItemIdx, CurY, MaxOffset: Integer;
-  Item: THbVirtualListItem;
-  TrackR, ThumbR, RowR, CheckR, ShapeR: TRect;
-  SlotRects: TArray<TRect>;
-  EffActions: TArray<THbVirtualListAction>;
-  HasScroll: Boolean;
+var LHwnd: HWND;
 begin
-  ATextRect := TRect.Empty;
-  AActionsRect := TRect.Empty;
-  TotalCount := GetFilteredCount;
-  if (TotalCount <= 0) or (AVisibleRowIndex < 0) then
-    Exit(False);
-
-  StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
-  RowIdx := StartIdx + AVisibleRowIndex;
-  if RowIdx >= TotalCount then
-    Exit(False);
-
-  CurY := GetViewportTopOffset + 2 - (FScrollOffset mod FRowHeight) + AVisibleRowIndex * FRowHeight;
-  if CurY > Height then
-    Exit(False);
-
-  if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
-    ItemIdx := RowIdx
-  else if FSearchFilter <> '' then
-    ItemIdx := FFilteredIndices[RowIdx]
-  else
-    ItemIdx := RowIdx;
-
-  if not GetItem(ItemIdx, Item) then
-    Exit(False);
-
-  HasScroll := GetScrollbarGeometry(TrackR, ThumbR, MaxOffset);
-  EffActions := GetEffectiveRowActions(Item.Actions);
-  ComputeRowGeometry(CurY, Item.StatusShape <> ssNone, EffActions, HasScroll, 0,
-    RowR, CheckR, ShapeR, ATextRect, AActionsRect, SlotRects);
-  Result := True;
+  if HandleAllocated then LHwnd := Handle else LHwnd := 0;
+  Result := HbVirtualListGetRowTextAndActionRects(AVisibleRowIndex, Width, Height,
+    GetViewportTopOffset, FRowHeight, FScrollOffset, GetFilteredCount, CurrentPPI,
+    Assigned(FOnGetItem) and (FVirtualItemCount > 0), FSearchFilter <> '',
+    FFilteredIndices, LHwnd, FGdiCache, GetItem, GetEffectiveRowActions, ATextRect, AActionsRect);
 end;
 
 procedure THbVirtualList.UpdateScrollBars;
@@ -1385,20 +1152,9 @@ begin
     ScrollTo(RowBottom - VisH);
 end;
 
-procedure THbVirtualList.Resize;
-begin
-  inherited;
-  RecalculateRowHeight;
-  UpdateScrollBars;
-  Invalidate;
-end;
+procedure THbVirtualList.Resize; begin inherited; RecalculateRowHeight; UpdateScrollBars; Invalidate; end;
 
-procedure THbVirtualList.CreateWnd;
-begin
-  inherited;
-  RecalculateRowHeight;
-  UpdateScrollBars;
-end;
+procedure THbVirtualList.CreateWnd; begin inherited; RecalculateRowHeight; UpdateScrollBars; end;
 
 procedure THbVirtualList.CreateParams(var Params: TCreateParams);
 begin
@@ -1454,15 +1210,9 @@ var
   Item: THbVirtualListItem;
 begin
   Item := Default(THbVirtualListItem);
-  Item.Id := AId;
-  Item.GroupKey := AGroupKey;
-  Item.GroupTitle := AGroupTitle;
-  Item.Title := ATitle;
-  Item.SummaryLine1 := ASummary1;
-  Item.SummaryLine2 := ASummary2;
-  Item.StatusTone := ATone;
-  Item.StatusShape := AShape;
-  Item.StatusText := AStatusText;
+  Item.Id := AId; Item.GroupKey := AGroupKey; Item.GroupTitle := AGroupTitle;
+  Item.Title := ATitle; Item.SummaryLine1 := ASummary1; Item.SummaryLine2 := ASummary2;
+  Item.StatusTone := ATone; Item.StatusShape := AShape; Item.StatusText := AStatusText;
   Item.Tags := Copy(ATags);
   Item.TimestampStr := FormatDateTime('hh:nn:ss', Now);
   Item.IsSelected := False;
@@ -1470,10 +1220,7 @@ begin
   AppendItem(Item);
 end;
 
-procedure THbVirtualList.BeginUpdate;
-begin
-  Inc(FUpdateCount);
-end;
+procedure THbVirtualList.BeginUpdate; begin Inc(FUpdateCount); end;
 
 procedure THbVirtualList.EndUpdate;
 begin
@@ -1501,9 +1248,7 @@ begin
       'ClearItems is a total clear (selection, focus and scroll included); mixing it into a ' +
       'staged replacement would silently discard the staged set. Call AbortReplaceItems ' +
       'first, or stage an empty set to replace with nothing.');
-  FItems.Clear;
-  FFilteredIndices.Clear;
-  FSelectedIndices.Clear;
+  FItems.Clear; FFilteredIndices.Clear; FSelectedIndices.Clear;
   FFocusedIndex := -1;
   FScrollOffset := 0;
   FSelectionManager.ClearChecked;
@@ -1590,71 +1335,37 @@ end;
 
 procedure THbVirtualList.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
-  TopOffset, ClickedIdx, TotalCount, MaxOffset, Travel, DeltaY: Integer;
-  TrackR, ThumbR, HitTrackR: TRect;
+  MaxOffset, Travel, HoverRow: Integer;
+  TrackR, ThumbR: TRect;
   NewScrollHovered: Boolean;
 begin
   inherited;
   if FScrollDragging then
   begin
-    if not (ssLeft in Shift) then
-    begin
-      CancelScrollbarDrag;
-      Exit;
-    end;
+    if not (ssLeft in Shift) then begin CancelScrollbarDrag; Exit; end;
     if GetScrollbarGeometry(TrackR, ThumbR, MaxOffset) and (MaxOffset > 0) then
     begin
       Travel := TrackR.Height - ThumbR.Height;
       if Travel > 0 then
-      begin
-        DeltaY := Y - FScrollDragStartY;
-        ScrollTo(FScrollDragStartOffset + MulDiv(DeltaY, MaxOffset, Travel));
-      end;
+        ScrollTo(FScrollDragStartOffset + MulDiv(Y - FScrollDragStartY, MaxOffset, Travel));
     end
-    else
-      CancelScrollbarDrag;
+    else CancelScrollbarDrag;
     Exit;
   end;
-
-  NewScrollHovered := False;
-  if GetScrollbarGeometry(TrackR, ThumbR, MaxOffset) then
+  if HbVirtualListComputeMouseMove(X, Y, Width, Height, GetViewportTopOffset, FRowHeight,
+    FScrollOffset, GetFilteredCount, CurrentPPI, NewScrollHovered, HoverRow) then
   begin
-    HitTrackR := Rect(TrackR.Left - ScalePixels(4), TrackR.Top, Width, TrackR.Bottom);
-    NewScrollHovered := PtInRect(HitTrackR, Point(X, Y));
-  end;
-  if NewScrollHovered <> FScrollHovered then
-  begin
-    FScrollHovered := NewScrollHovered;
-    Invalidate;
-  end;
-  if FScrollHovered then
-  begin
-    CancelSummaryHover;
-    FHoveredRowIndex := -1;
-    Exit;
-  end;
-
-  TopOffset := GetViewportTopOffset;
-  if Y < TopOffset then
-  begin
-    CancelSummaryHover;
-    FHoveredRowIndex := -1;
-    Exit;
-  end;
-
-  TotalCount := GetFilteredCount;
-  ClickedIdx := (Y - TopOffset + FScrollOffset) div FRowHeight;
-  if (ClickedIdx >= 0) and (ClickedIdx < TotalCount) then
-  begin
-    if FHoveredRowIndex <> ClickedIdx then
+    if NewScrollHovered <> FScrollHovered then begin FScrollHovered := NewScrollHovered; Invalidate; end;
+    if FHoveredRowIndex <> HoverRow then
     begin
-      FHoveredRowIndex := ClickedIdx;
+      FHoveredRowIndex := HoverRow;
       CancelSummaryHover;
       FSummaryHoverAnimId := THbAnimationScheduler.Instance.Subscribe(OnSummaryHoverTick, 400.0);
     end;
   end
   else
   begin
+    if NewScrollHovered <> FScrollHovered then begin FScrollHovered := NewScrollHovered; Invalidate; end;
     CancelSummaryHover;
     FHoveredRowIndex := -1;
   end;
@@ -1669,28 +1380,21 @@ end;
 
 procedure THbVirtualList.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
-  TopOffset, ClickedIdx, ActualIdx, TotalCount, StartIdx, RowTopY, MaxOffset, ActionIdx: Integer;
-  Item: THbVirtualListItem;
-  TrackR, ThumbR, HitTrackR, HitThumbR, RowR, CheckR, ShapeR, TextR, ActionsR: TRect;
-  SlotRects: TArray<TRect>;
-  EffActions: TArray<THbVirtualListAction>;
-  HasScroll: Boolean;
+  LRes: THbVirtualListMouseDownResult;
+  LHwnd: HWND;
 begin
   inherited;
   if CanFocus and Showing then
-    SetFocus; // Gain keyboard focus without failing on hidden/unshown owners
-
+    SetFocus;
   if Button <> mbLeft then
     Exit;
-
-  HasScroll := GetScrollbarGeometry(TrackR, ThumbR, MaxOffset);
-  if HasScroll then
-  begin
-    HitTrackR := Rect(TrackR.Left - ScalePixels(4), TrackR.Top, Width, TrackR.Bottom);
-    if PtInRect(HitTrackR, Point(X, Y)) then
-    begin
-      HitThumbR := Rect(HitTrackR.Left, ThumbR.Top, HitTrackR.Right, ThumbR.Bottom);
-      if PtInRect(HitThumbR, Point(X, Y)) then
+  if HandleAllocated then LHwnd := Handle else LHwnd := 0;
+  LRes := HbVirtualListHitTestMouseDown(X, Y, Width, Height, GetViewportTopOffset,
+    FRowHeight, FScrollOffset, GetFilteredCount, CurrentPPI,
+    Assigned(FOnGetItem) and (FVirtualItemCount > 0), FSearchFilter <> '',
+    FFilteredIndices, LHwnd, FGdiCache, GetItem, GetEffectiveRowActions);
+  case LRes.Kind of
+    vmaStartDrag:
       begin
         FScrollDragging := True;
         FScrollDragStartY := Y;
@@ -1698,149 +1402,43 @@ begin
         FScrollHovered := True;
         MouseCapture := True;
         Invalidate;
-      end
-      else if Y < ThumbR.Top then
-        ScrollTo(FScrollOffset - Max(FRowHeight, Height - GetViewportTopOffset))
-      else
-        ScrollTo(FScrollOffset + Max(FRowHeight, Height - GetViewportTopOffset));
-      Exit;
-    end;
-  end;
-
-  TopOffset := GetViewportTopOffset;
-  if Y < TopOffset then
-    Exit;
-
-  TotalCount := GetFilteredCount;
-  ClickedIdx := (Y - TopOffset + FScrollOffset) div FRowHeight;
-  if (ClickedIdx >= 0) and (ClickedIdx < TotalCount) then
-  begin
-    if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
-      ActualIdx := ClickedIdx
-    else if FSearchFilter <> '' then
-      ActualIdx := FFilteredIndices[ClickedIdx]
-    else
-      ActualIdx := ClickedIdx;
-
-    SetFocusedIndex(ClickedIdx);
-
-    if GetItem(ActualIdx, Item) then
-    begin
-      EffActions := GetEffectiveRowActions(Item.Actions);
-      if Length(EffActions) > 0 then
-      begin
-        StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
-        RowTopY := TopOffset + 2 - (FScrollOffset mod FRowHeight) + (ClickedIdx - StartIdx) * FRowHeight;
-        ComputeRowGeometry(RowTopY, Item.StatusShape <> ssNone, EffActions, HasScroll, 0,
-          RowR, CheckR, ShapeR, TextR, ActionsR, SlotRects);
-        for ActionIdx := 0 to High(SlotRects) do
-        begin
-          if PtInRect(SlotRects[ActionIdx], Point(X, Y)) then
-          begin
-            if Assigned(FOnItemAction) then
-              FOnItemAction(Self, Item.Id, EffActions[ActionIdx].ActionKey);
-            Exit;
-          end;
-        end;
       end;
-
-      // Selection toggle
-      SelectItem(ActualIdx, (ssShift in Shift) or (ssCtrl in Shift));
-    end;
+    vmaScrollTo:
+      ScrollTo(LRes.ScrollTarget);
+    vmaItemAction:
+      begin
+        SetFocusedIndex(LRes.ClickedRow);
+        if Assigned(FOnItemAction) then
+          FOnItemAction(Self, LRes.ItemId, LRes.ActionKey);
+      end;
+    vmaSelectRow:
+      begin
+        SetFocusedIndex(LRes.ClickedRow);
+        SelectItem(LRes.ActualIdx, (ssShift in Shift) or (ssCtrl in Shift));
+      end;
   end;
 end;
 
 procedure THbVirtualList.KeyDown(var Key: Word; Shift: TShiftState);
-var
-  TotalCount, VisRows: Integer;
-  Item: THbVirtualListItem;
+var TotalCount, VisRows, NewFocus: Integer; Item: THbVirtualListItem;
 begin
   inherited;
   TotalCount := GetFilteredCount;
-  if TotalCount <= 0 then
-    Exit;
-
   VisRows := Max(1, (Height - IfThen(FPnlBatchBar.Visible, FPnlBatchBar.Height, 0)) div FRowHeight);
-
-  case Key of
-    VK_UP:
-    begin
-      SetFocusedIndex(Max(0, FFocusedIndex - 1));
-      EnsureIndexVisible(FFocusedIndex);
-      Key := 0;
-    end;
-
-    VK_DOWN:
-    begin
-      SetFocusedIndex(Min(TotalCount - 1, FFocusedIndex + 1));
-      EnsureIndexVisible(FFocusedIndex);
-      Key := 0;
-    end;
-
-    VK_PRIOR: // PageUp
-    begin
-      SetFocusedIndex(Max(0, FFocusedIndex - VisRows));
-      EnsureIndexVisible(FFocusedIndex);
-      Key := 0;
-    end;
-
-    VK_NEXT: // PageDown
-    begin
-      SetFocusedIndex(Min(TotalCount - 1, FFocusedIndex + VisRows));
-      EnsureIndexVisible(FFocusedIndex);
-      Key := 0;
-    end;
-
-    VK_HOME:
-    begin
-      SetFocusedIndex(0);
-      EnsureIndexVisible(0);
-      Key := 0;
-    end;
-
-    VK_END:
-    begin
-      SetFocusedIndex(TotalCount - 1);
-      EnsureIndexVisible(TotalCount - 1);
-      Key := 0;
-    end;
-
-    VK_SPACE:
-    begin
-      if (FFocusedIndex >= 0) and (FFocusedIndex < TotalCount) then
+  case HbVirtualListResolveKeyNav(Key, TotalCount, VisRows, FFocusedIndex,
+    FSelectionManager.TotalSelectedCount, NewFocus) of
+    vkaFocus: begin SetFocusedIndex(NewFocus); EnsureIndexVisible(FFocusedIndex); Key := 0; end;
+    vkaToggleSelect: begin SelectItem(FFocusedIndex, True); Key := 0; end;
+    vkaActivate:
+      if GetItem(FFocusedIndex, Item) then
       begin
-        SelectItem(FFocusedIndex, True);
+        if (Length(Item.Actions) > 0) and Assigned(FOnItemAction) then
+          FOnItemAction(Self, Item.Id, Item.Actions[0].ActionKey)
+        else if (FDefaultItemActions.Count > 0) and Assigned(FOnItemAction) then
+          FOnItemAction(Self, Item.Id, FDefaultItemActions[0].ActionKey);
         Key := 0;
       end;
-    end;
-
-    VK_RETURN:
-    begin
-      if (FFocusedIndex >= 0) and (FFocusedIndex < TotalCount) and GetItem(FFocusedIndex, Item) then
-      begin
-        // Trigger first available item action or default
-        if Length(Item.Actions) > 0 then
-        begin
-          if Assigned(FOnItemAction) then
-            FOnItemAction(Self, Item.Id, Item.Actions[0].ActionKey);
-        end
-        else if FDefaultItemActions.Count > 0 then
-        begin
-          if Assigned(FOnItemAction) then
-            FOnItemAction(Self, Item.Id, FDefaultItemActions[0].ActionKey);
-        end;
-        Key := 0;
-      end;
-    end;
-
-    VK_ESCAPE:
-    begin
-      if FSelectionManager.TotalSelectedCount > 0 then
-      begin
-        DeselectAll;
-        Key := 0;
-      end;
-    end;
+    vkaDeselectAll: begin DeselectAll; Key := 0; end;
   end;
 end;
 
@@ -1857,118 +1455,37 @@ begin
 end;
 
 procedure THbVirtualList.Paint;
-var
-  DC: HDC;
-  OldFont: HFONT;
-  OldBr: HBRUSH;
-  OldPn: HPEN;
-  TopOffset, StartIdx, I, ItemIdx, CurY, TotalCount, VisCount, MaxOffset: Integer;
-  Item: THbVirtualListItem;
-  HasCheckedItems, IsCtrlFocused, HasScrollbar: Boolean;
-  NewCol: TColor;
-  TrackR, ThumbR: TRect;
-  VisRows: array[0..63] of THbVisRow;
+var LIn: THbVirtualListPaintInput; NewCol: TColor;
 begin
   inherited;
-  DC := Canvas.Handle;
   EnsureGdiResources;
-
   if Assigned(FPnlBatchBar) then
   begin
     NewCol := AlphaColorToColor(THbTheme.Tokens.SurfaceAlt);
-    if FPnlBatchBar.ParentBackground then
-      FPnlBatchBar.ParentBackground := False;
-    if FPnlBatchBar.Color <> NewCol then
-      FPnlBatchBar.Color := NewCol;
+    if FPnlBatchBar.ParentBackground then FPnlBatchBar.ParentBackground := False;
+    if FPnlBatchBar.Color <> NewCol then FPnlBatchBar.Color := NewCol;
   end;
   if Assigned(FLblBatchStats) then
   begin
     NewCol := AlphaColorToColor(THbTheme.Tokens.Ink);
-    if FLblBatchStats.Font.Color <> NewCol then
-      FLblBatchStats.Font.Color := NewCol;
+    if FLblBatchStats.Font.Color <> NewCol then FLblBatchStats.Font.Color := NewCol;
     FLblBatchStats.Transparent := True;
   end;
-
-  if FPnlBatchBar.Visible then
-    TopOffset := FPnlBatchBar.Height
-  else
-    TopOffset := 0;
-
-  OldBr := SelectObject(DC, FGdiCache.HBrSurface);
-  OldPn := SelectObject(DC, FGdiCache.HPnBorder);
-  OldFont := SelectObject(DC, FGdiCache.HFontNorm);
-  SetBkMode(DC, TRANSPARENT);
-  try
-    Winapi.Windows.Rectangle(DC, 0, TopOffset, Width, Height);
-
-    TotalCount := GetFilteredCount;
-    if TotalCount = 0 then
-    begin
-      HbVirtualListPaintEmptyState(DC, Width, TopOffset, CurrentPPI, FGdiCache, FDataState,
-        FEmptyTitleRect, FEmptyHintRect, FEmptyActionRect);
-      Exit;
-    end;
-
-    HasScrollbar := GetScrollbarGeometry(TrackR, ThumbR, MaxOffset);
-    VisCount := 0;
-    StartIdx := EnsureRange(FScrollOffset div FRowHeight, 0, Max(0, TotalCount - 1));
-    CurY := TopOffset + 2 - (FScrollOffset mod FRowHeight);
-    HasCheckedItems := (FSelectionManager.TotalSelectedCount > 0);
-    IsCtrlFocused := Focused;
-
-    for I := StartIdx to TotalCount - 1 do
-    begin
-      if CurY > Height then
-        Break;
-
-      if Assigned(FOnGetItem) and (FVirtualItemCount > 0) then
-        ItemIdx := I
-      else if FSearchFilter <> '' then
-        ItemIdx := FFilteredIndices[I]
-      else
-        ItemIdx := I;
-
-      if not GetItem(ItemIdx, Item) then
-      begin
-        Inc(CurY, FRowHeight);
-        Continue;
-      end;
-
-      if VisCount <= High(VisRows) then
-      begin
-        VisRows[VisCount].Idx := I;
-        VisRows[VisCount].ItemIdx := ItemIdx;
-        VisRows[VisCount].Title := Item.Title;
-        VisRows[VisCount].StatusText := Item.StatusText;
-        VisRows[VisCount].StatusTone := Item.StatusTone;
-        VisRows[VisCount].StatusShape := Item.StatusShape;
-        VisRows[VisCount].SummaryLine1 := Item.SummaryLine1;
-        VisRows[VisCount].Tags := Item.Tags;
-        VisRows[VisCount].EffectiveActions := GetEffectiveRowActions(Item.Actions);
-
-        if HasCheckedItems then
-          VisRows[VisCount].IsSel := FSelectionManager.IsChecked(ItemScopeKey(Item.Id))
-        else
-          VisRows[VisCount].IsSel := False;
-        VisRows[VisCount].IsFoc := (I = FFocusedIndex);
-
-        ComputeRowGeometry(CurY, Item.StatusShape <> ssNone, VisRows[VisCount].EffectiveActions,
-          HasScrollbar, DC, VisRows[VisCount].RowRect, VisRows[VisCount].CheckRect,
-          VisRows[VisCount].ShapeRect, VisRows[VisCount].TextRect, VisRows[VisCount].ActionsRect,
-          VisRows[VisCount].ActionSlotRects);
-        Inc(VisCount);
-      end;
-      Inc(CurY, FRowHeight);
-    end;
-
-    HbVirtualListPaintRows(DC, Width, Height, TopOffset, FRowHeight, CurrentPPI,
-      FDensity, FGdiCache, VisRows, VisCount, HasCheckedItems, IsCtrlFocused,
-      HasScrollbar, ThumbR, FScrollDragging, FScrollHovered, InvokeDrawRowSlot);
-  finally
-    SelectObject(DC, OldFont);
-    SelectObject(DC, OldBr);
-    SelectObject(DC, OldPn);
-  end;
+  LIn := Default(THbVirtualListPaintInput);
+  LIn.DC := Canvas.Handle;
+  if HandleAllocated then LIn.Handle := Handle else LIn.Handle := 0;
+  LIn.CtrlWidth := Width; LIn.CtrlHeight := Height;
+  if FPnlBatchBar.Visible then LIn.TopOffset := FPnlBatchBar.Height else LIn.TopOffset := 0;
+  LIn.RowHeight := FRowHeight; LIn.ScrollOffset := FScrollOffset;
+  LIn.TotalCount := GetFilteredCount; LIn.FocusedIndex := FFocusedIndex;
+  LIn.Ppi := CurrentPPI; LIn.Density := FDensity;
+  LIn.IsVirtual := Assigned(FOnGetItem) and (FVirtualItemCount > 0);
+  LIn.HasFilter := FSearchFilter <> ''; LIn.FilteredIndices := FFilteredIndices;
+  LIn.SelectionManager := FSelectionManager; LIn.IsCtrlFocused := Focused;
+  LIn.ScrollDragging := FScrollDragging; LIn.ScrollHovered := FScrollHovered;
+  LIn.DataState := FDataState; LIn.OnGetItem := GetItem;
+  LIn.OnGetActions := GetEffectiveRowActions; LIn.OnDrawRowSlot := InvokeDrawRowSlot;
+  HbVirtualListBuildAndPaint(LIn, FGdiCache, FEmptyTitleRect, FEmptyHintRect, FEmptyActionRect);
 end;
 
 procedure THbVirtualList.SaveStateToManager(AManager: THbDisplayStateManager; const AListId: string);

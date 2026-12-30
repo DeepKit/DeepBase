@@ -382,85 +382,16 @@ uses
 constructor THbSplashForm.CreateNew(AOwner: TComponent; Dummy: Integer);
 begin
   inherited CreateNew(AOwner, Dummy);
-  BorderStyle := bsNone;
-  Position := poDesigned;
-  FormStyle := fsNormal;
+  BorderStyle := bsNone; Position := poDesigned; FormStyle := fsNormal;
   DoubleBuffered := True;
   Color := AlphaColorToColor(THbTheme.Tokens.SurfaceAlt);
   ControlStyle := ControlStyle + [csOpaque] - [csParentBackground];
-  FHideCaption := '隐藏';
-  FShowProgress := True;
-  FMinWidthDip := 0;
-  FSeverity := ssInfo;
-  FAutoCloseSec := 0;
-  FAllowActivate := False;
-  FTopMost := False;
-  FAnchor := saCenter;
-  FAnchorOffsetYDip := 0.0;
-  FCountdownTotalMs := 0.0;
-  FCountdownRemainingMs := 0.0;
-  FIsMouseHovering := False;
-  FHiddenByUser := False;
-  FActiveSession := False;
-  FUserMoved := False;
-  FUsesDwmCorners := False;
-  FAnimId := 0;
-  FAnimPhase := 0.0;
-  FSpinnerAngleDeg := 0.0;
-  FHideBtnRect := TRect.Empty;
-  FSpinnerRect := TRect.Empty;
-  FHoveredActionIdx := -1;
-  FPressedActionIdx := -1;
-  // WO-20261210-022 defaults (mirror THbSplashOptions.Create):
-  FSizePreset := ssMedium;
-  FShowLiveClock := False;
-  FFollowActiveMonitor := True;
-  FQueueTotal := 0;
-  FQueueIndex := 0;
-  FQueuePrevRect := TRect.Empty;
-  FQueueNextRect := TRect.Empty;
-  FQueueDismissRect := TRect.Empty;
-  FQueueDismissAllRect := TRect.Empty;
-  FClockRect := TRect.Empty;
-  FOpenMainRect := TRect.Empty;
-  FOpenMainPressed := False;
-  FQueueCursor := 0.0;
-  FQueueAutoAdvanceMs := 0.0;
-  FQueueDismissedCount := 0;
-  FQueueAllDismissed := False;
-  FClockIntervalMs := 1000.0;
-  FQueueIntervalMs := 3500.0;
-  FQueueTargetIndex := -1;
-  FQueueSlideTo := 0.0;
-  FQueueDir := 1;
-  FQueueViewport := TRect.Empty;
-  FTitleRowH := 0;
-  FClockAccMs := 0.0;
-  FBackBuffer := nil;
-  FBackBufferW := 0;
-  FBackBufferH := 0;
-  FBackBufferResizeCount := 0;
-  FLastRgnW := 0;
-  FLastRgnH := 0;
-  FLastRgnRadius := -1;
-  FOwnsWindowRgn := False;
-  FRgnCreateCount := 0;
-  FRgnCacheHitCount := 0;
-  FRepaintRequestCount := 0;
-  FClockDirtyPending := False;
-  FCountdownDirtyPending := False;
-  FLastCountdownBarPx := -1;
-  FQueueDirtyPending := False;
-  FContentRevision := 0;
-  FLastShowRevision := -1;
-  FLastShowTitle := '';
-  FLastShowHighlight := '';
-  FLastShowDescription := '';
-  FLastShowWidthDip := 0.0;
-  FLastShowHeightDip := 0.0;
-  FLastShowLeft := 0;
-  FLastShowTop := 0;
-
+  FHideCaption := '隐藏'; FShowProgress := True; FSeverity := ssInfo;
+  FAnchor := saCenter; FHoveredActionIdx := -1; FPressedActionIdx := -1;
+  FSizePreset := ssMedium; FFollowActiveMonitor := True;
+  FClockIntervalMs := 1000.0; FQueueIntervalMs := 3500.0;
+  FQueueTargetIndex := -1; FQueueDir := 1;
+  FLastRgnRadius := -1; FLastCountdownBarPx := -1; FLastShowRevision := -1;
   THbTheme.AddListener(OnThemeChanged);
 end;
 
@@ -506,25 +437,8 @@ end;
 
 function THbSplashForm.EnsureBackBuffer(AWidth, AHeight: Integer): TCanvas;
 begin
-  // WO-20261214-046 WP-1: reuse the off-screen back buffer; only a client-size
-  // change (or first allocation) resizes it. Same-size repaints never rebuild.
-  Result := nil;
-  if (AWidth <= 0) or (AHeight <= 0) then
-    Exit;
-  if FBackBuffer = nil then
-  begin
-    FBackBuffer := TBitmap.Create;
-    FBackBuffer.PixelFormat := pf32bit;
-  end;
-  if (FBackBufferW <> AWidth) or (FBackBufferH <> AHeight) then
-  begin
-    FBackBuffer.Width := AWidth;
-    FBackBuffer.Height := AHeight;
-    FBackBufferW := AWidth;
-    FBackBufferH := AHeight;
-    Inc(FBackBufferResizeCount);
-  end;
-  Result := FBackBuffer.Canvas;
+  Result := HbSplashEnsureBackBuffer(FBackBuffer, FBackBufferW, FBackBufferH,
+    FBackBufferResizeCount, AWidth, AHeight);
 end;
 
 procedure THbSplashForm.NoteRepaintRequest;
@@ -534,12 +448,7 @@ begin
     Invalidate;
 end;
 
-procedure THbSplashForm.ClearDirtyFlags;
-begin
-  FClockDirtyPending := False;
-  FCountdownDirtyPending := False;
-  FQueueDirtyPending := False;
-end;
+procedure THbSplashForm.ClearDirtyFlags; begin FClockDirtyPending := False; FCountdownDirtyPending := False; FQueueDirtyPending := False; end;
 
 function THbSplashForm.CountdownBarPxOf(AWidthPx: Integer): Integer;
 begin
@@ -550,55 +459,17 @@ begin
     Result := Round(AWidthPx * EnsureRange(
       Single(FCountdownRemainingMs / FCountdownTotalMs), 0.0, 1.0));
 end;
+function THbSplashForm.ContentRevisionForTest: Integer; begin Result := FContentRevision; end;
+function THbSplashForm.RepaintRequestCountForTest: Integer; begin Result := FRepaintRequestCount; end;
+function THbSplashForm.RegionCreateCountForTest: Integer; begin Result := FRgnCreateCount; end;
+function THbSplashForm.RegionCacheHitCountForTest: Integer; begin Result := FRgnCacheHitCount; end;
 
-function THbSplashForm.ContentRevisionForTest: Integer;
-begin
-  Result := FContentRevision;
-end;
+function THbSplashForm.BackBufferSizeForTest: TSize; begin Result.cx := FBackBufferW; Result.cy := FBackBufferH; end;
+function THbSplashForm.BackBufferObjectForTest: TObject; begin Result := FBackBuffer; end;
+function THbSplashForm.BackBufferResizeCountForTest: Integer; begin Result := FBackBufferResizeCount; end;
 
-function THbSplashForm.RepaintRequestCountForTest: Integer;
-begin
-  Result := FRepaintRequestCount;
-end;
-
-function THbSplashForm.RegionCreateCountForTest: Integer;
-begin
-  Result := FRgnCreateCount;
-end;
-
-function THbSplashForm.RegionCacheHitCountForTest: Integer;
-begin
-  Result := FRgnCacheHitCount;
-end;
-
-function THbSplashForm.BackBufferSizeForTest: TSize;
-begin
-  Result.cx := FBackBufferW;
-  Result.cy := FBackBufferH;
-end;
-
-function THbSplashForm.BackBufferObjectForTest: TObject;
-begin
-  Result := FBackBuffer;
-end;
-
-function THbSplashForm.BackBufferResizeCountForTest: Integer;
-begin
-  Result := FBackBufferResizeCount;
-end;
-
-procedure THbSplashForm.ResetFlickerCountersForTest;
-begin
-  FRepaintRequestCount := 0;
-  FRgnCreateCount := 0;
-  FRgnCacheHitCount := 0;
-  FBackBufferResizeCount := 0;
-end;
-
-procedure THbSplashForm.NoteRepaintRequestForTest;
-begin
-  NoteRepaintRequest;
-end;
+procedure THbSplashForm.ResetFlickerCountersForTest; begin FRepaintRequestCount := 0; FRgnCreateCount := 0; FRgnCacheHitCount := 0; FBackBufferResizeCount := 0; end;
+procedure THbSplashForm.NoteRepaintRequestForTest; begin NoteRepaintRequest; end;
 
 procedure THbSplashForm.Notification(AComponent: TComponent; Operation: TOperation);
 begin
@@ -635,70 +506,34 @@ begin
       Exit(LMon.PixelsPerInch);
   end;
 end;
-
-function THbSplashForm.MeasureHighlightHeight(const AText: string; const ATokens: THbTokens;
-  AScale: Single; AContentW: Integer): Integer;
-begin
-  Result := HbSplashMeasureHighlightHeight(AText, ATokens, AScale, AContentW);
-end;
-
-function THbSplashForm.MeasureDescriptionHeight(const AText: string; const ATokens: THbTokens;
-  AScale: Single; AContentW: Integer): Integer;
-begin
-  Result := HbSplashMeasureDescriptionHeight(AText, ATokens, AScale, AContentW);
-end;
+function THbSplashForm.MeasureHighlightHeight(const AText: string; const ATokens: THbTokens; AScale: Single; AContentW: Integer): Integer; begin Result := HbSplashMeasureHighlightHeight(AText, ATokens, AScale, AContentW); end;
+function THbSplashForm.MeasureDescriptionHeight(const AText: string; const ATokens: THbTokens; AScale: Single; AContentW: Integer): Integer; begin Result := HbSplashMeasureDescriptionHeight(AText, ATokens, AScale, AContentW); end;
 
 procedure THbSplashForm.RecalcBoundsAndPosition(AReposition: Boolean);
-var
-  LIn: THbSplashLayoutInput;
-  LRes: THbSplashLayoutResult;
+var LIn: THbSplashLayoutInput; LRes: THbSplashLayoutResult;
 begin
   LIn := Default(THbSplashLayoutInput);
-  if AReposition then
-    ResolveTargetSurface(LIn.Workarea, LIn.Ppi)
-  else
-  begin
-    LIn.Ppi := Max(96, EffectivePPI);
-    LIn.Workarea := ResolveTargetWorkarea;
-  end;
-  LIn.Title := FTitle;
-  LIn.Highlight := FHighlight;
-  LIn.Description := FDescription;
-  LIn.SizePreset := FSizePreset;
-  LIn.MinWidthDip := FMinWidthDip;
-  LIn.ShowProgress := FShowProgress;
-  LIn.ShowLiveClock := FShowLiveClock;
-  LIn.HasOpenMain := Assigned(FOnOpenMainClick);
-  LIn.CountdownTotalMs := FCountdownTotalMs;
-  LIn.Anchor := FAnchor;
-  LIn.AnchorOffsetYDip := FAnchorOffsetYDip;
-  LIn.OwnerForm := FOwnerForm;
-  LIn.AvoidRects := FAvoidRects;
-  LIn.EffectiveActions := EffectiveActions;
-  LIn.QueueTotal := FQueueTotal;
-  LIn.QueueItems := FQueueItems;
-  LIn.Reposition := AReposition;
-  LIn.CurrentLeft := Left;
-  LIn.CurrentTop := Top;
-
+  if AReposition then ResolveTargetSurface(LIn.Workarea, LIn.Ppi)
+  else begin LIn.Ppi := Max(96, EffectivePPI); LIn.Workarea := ResolveTargetWorkarea; end;
+  LIn.Title := FTitle; LIn.Highlight := FHighlight; LIn.Description := FDescription;
+  LIn.SizePreset := FSizePreset; LIn.MinWidthDip := FMinWidthDip;
+  LIn.ShowProgress := FShowProgress; LIn.ShowLiveClock := FShowLiveClock;
+  LIn.HasOpenMain := Assigned(FOnOpenMainClick); LIn.CountdownTotalMs := FCountdownTotalMs;
+  LIn.Anchor := FAnchor; LIn.AnchorOffsetYDip := FAnchorOffsetYDip;
+  LIn.OwnerForm := FOwnerForm; LIn.AvoidRects := FAvoidRects;
+  LIn.EffectiveActions := EffectiveActions; LIn.QueueTotal := FQueueTotal;
+  LIn.QueueItems := FQueueItems; LIn.Reposition := AReposition;
+  LIn.CurrentLeft := Left; LIn.CurrentTop := Top;
   LRes := HbSplashComputeLayout(LIn);
   SetBounds(LRes.Bounds.Left, LRes.Bounds.Top, LRes.Bounds.Width, LRes.Bounds.Height);
-  FWidthDip := LRes.WidthDip;
-  FHeightDip := LRes.HeightDip;
-  FTitleRowH := LRes.TitleRowH;
-  FQueueViewport := LRes.QueueViewport;
-  FActionRects := LRes.ActionRects;
-  FHideBtnRect := LRes.HideBtnRect;
-  FSpinnerRect := LRes.SpinnerRect;
-  FClockRect := LRes.ClockRect;
-  FOpenMainRect := LRes.OpenMainRect;
-  FQueuePrevRect := LRes.QueuePrevRect;
-  FQueueNextRect := LRes.QueueNextRect;
-  FQueueDismissRect := LRes.QueueDismissRect;
+  FWidthDip := LRes.WidthDip; FHeightDip := LRes.HeightDip;
+  FTitleRowH := LRes.TitleRowH; FQueueViewport := LRes.QueueViewport;
+  FActionRects := LRes.ActionRects; FHideBtnRect := LRes.HideBtnRect;
+  FSpinnerRect := LRes.SpinnerRect; FClockRect := LRes.ClockRect;
+  FOpenMainRect := LRes.OpenMainRect; FQueuePrevRect := LRes.QueuePrevRect;
+  FQueueNextRect := LRes.QueueNextRect; FQueueDismissRect := LRes.QueueDismissRect;
   FQueueDismissAllRect := LRes.QueueDismissAllRect;
-
-  if HandleAllocated then
-    ApplyWindowChrome(LRes.RadiusPx);
+  if HandleAllocated then ApplyWindowChrome(LRes.RadiusPx);
 end;
 
 procedure THbSplashForm.ApplyWindowChrome(ARadiusPx: Integer);
@@ -708,11 +543,7 @@ begin
     FUsesDwmCorners, FOwnsWindowRgn, FLastRgnW, FLastRgnH, FLastRgnRadius,
     FRgnCreateCount, FRgnCacheHitCount);
 end;
-
-function THbSplashForm.GetIsAnimating: Boolean;
-begin
-  Result := FAnimId <> 0;
-end;
+function THbSplashForm.GetIsAnimating: Boolean; begin Result := FAnimId <> 0; end;
 
 function THbSplashForm.GetOuterBorderWidthPx: Single;
 var
@@ -721,24 +552,9 @@ begin
   LScale := Max(96, EffectivePPI) / 96.0;
   Result := Max(2.0, 2.0 * LScale);
 end;
-
-class function THbSplashForm.ComputeOuterBorderColor(const ATokens: THbTokens;
-  AIsDark: Boolean): TAlphaColor;
-begin
-  Result := HbSplashComputeOuterBorderColor(ATokens, AIsDark);
-end;
-
-class function THbSplashForm.ComputeAccentColor(const ATokens: THbTokens;
-  ASeverity: THbSplashSeverity): TAlphaColor;
-begin
-  Result := HbSplashComputeAccentColor(ATokens, ASeverity);
-end;
-
-class function THbSplashForm.StepCountdownMs(ARemainingMs, ADeltaMs: Double;
-  AIsHovered: Boolean): Double;
-begin
-  Result := HbSplashStepCountdownMs(ARemainingMs, ADeltaMs, AIsHovered);
-end;
+class function THbSplashForm.ComputeOuterBorderColor(const ATokens: THbTokens; AIsDark: Boolean): TAlphaColor; begin Result := HbSplashComputeOuterBorderColor(ATokens, AIsDark); end;
+class function THbSplashForm.ComputeAccentColor(const ATokens: THbTokens; ASeverity: THbSplashSeverity): TAlphaColor; begin Result := HbSplashComputeAccentColor(ATokens, ASeverity); end;
+class function THbSplashForm.StepCountdownMs(ARemainingMs, ADeltaMs: Double; AIsHovered: Boolean): Double; begin Result := HbSplashStepCountdownMs(ARemainingMs, ADeltaMs, AIsHovered); end;
 
 function THbSplashForm.EffectiveActions: TArray<THbSplashAction>;
 var
@@ -758,11 +574,7 @@ begin
     Cap := '隐藏';
   Result := [THbSplashAction.Create('hide', Cap, False, True, nil)];
 end;
-
-procedure THbSplashForm.SetAnchorOffsetYDip(AYOffsetDip: Single);
-begin
-  FAnchorOffsetYDip := AYOffsetDip;
-end;
+procedure THbSplashForm.SetAnchorOffsetYDip(AYOffsetDip: Single); begin FAnchorOffsetYDip := AYOffsetDip; end;
 
 procedure THbSplashForm.StartAnim;
 var
@@ -869,11 +681,7 @@ begin
      FClockDirtyPending or FCountdownDirtyPending then
     NoteRepaintRequest;
 end;
-
-procedure THbSplashForm.AdvanceAnimationForTest(ADeltaMs: Double);
-begin
-  AdvanceAnimState(ADeltaMs);
-end;
+procedure THbSplashForm.AdvanceAnimationForTest(ADeltaMs: Double); begin AdvanceAnimState(ADeltaMs); end;
 
 procedure THbSplashForm.TickForTest(ADeltaMs: Double);
 var
@@ -979,56 +787,34 @@ begin
 end;
 
 procedure THbSplashForm.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var
-  LIdx: Integer;
+var LIdx: Integer; LHit: THbSplashClickTarget;
 begin
   inherited;
   if FOpenMainPressed then
   begin
     FOpenMainPressed := False;
-    if (Button = mbLeft) and (not FOpenMainRect.IsEmpty) and
-       PtInRect(FOpenMainRect, Point(X, Y)) then
-    begin
-      FireOpenMainClick;
-      Exit;
-    end;
+    if (Button = mbLeft) and (not FOpenMainRect.IsEmpty) and PtInRect(FOpenMainRect, Point(X, Y)) then
+      begin FireOpenMainClick; Exit; end;
     Invalidate;
   end;
-  // WP3 queue hit rects (zero child HWND, resolved on MouseUp).
   if (Button = mbLeft) and (FQueueTotal > 1) then
   begin
-    if (not FQueuePrevRect.IsEmpty) and PtInRect(FQueuePrevRect, Point(X, Y)) then
-    begin
-      FireQueueNav(-1);
-      RequestQueueNav(-1);
-      Exit;
-    end;
-    if (not FQueueNextRect.IsEmpty) and PtInRect(FQueueNextRect, Point(X, Y)) then
-    begin
-      FireQueueNav(1);
-      RequestQueueNav(1);
-      Exit;
-    end;
-    if (not FQueueDismissAllRect.IsEmpty) and PtInRect(FQueueDismissAllRect, Point(X, Y)) then
-    begin
-      HandleQueueDismissAll;
-      Exit;
-    end;
-    if (not FQueueDismissRect.IsEmpty) and PtInRect(FQueueDismissRect, Point(X, Y)) then
-    begin
-      HandleQueueDismissCurrent;
-      Exit;
+    LHit := HbSplashHitTestClickPoint(X, Y, TRect.Empty, FQueuePrevRect, FQueueNextRect,
+      FQueueDismissAllRect, FQueueDismissRect, TRect.Empty);
+    case LHit of
+      sctQueuePrev:       begin FireQueueNav(-1); RequestQueueNav(-1); Exit; end;
+      sctQueueNext:       begin FireQueueNav(1); RequestQueueNav(1); Exit; end;
+      sctQueueDismissAll: begin HandleQueueDismissAll; Exit; end;
+      sctQueueDismiss:    begin HandleQueueDismissCurrent; Exit; end;
     end;
   end;
   LIdx := FPressedActionIdx;
   if LIdx >= 0 then
   begin
     FPressedActionIdx := -1;
-    if (Button = mbLeft) and (LIdx <= High(FActionRects)) and
-       PtInRect(FActionRects[LIdx], Point(X, Y)) then
+    if (Button = mbLeft) and (LIdx <= High(FActionRects)) and PtInRect(FActionRects[LIdx], Point(X, Y)) then
       TriggerActionAt(LIdx)
-    else
-      Invalidate;
+    else Invalidate;
   end;
 end;
 
@@ -1052,16 +838,8 @@ begin
   if Visible then
     NoteRepaintRequest; // WO-046 WP-1: counted repaint via back buffer
 end;
-
-procedure THbSplashForm.WMEraseBkgnd(var Message: TWMEraseBkgnd);
-begin
-  Message.Result := 1;
-end;
-
-procedure THbSplashForm.WMHbThemeChanged(var Message: TMessage);
-begin
-  OnThemeChanged(Self);
-end;
+procedure THbSplashForm.WMEraseBkgnd(var Message: TWMEraseBkgnd); begin Message.Result := 1; end;
+procedure THbSplashForm.WMHbThemeChanged(var Message: TMessage); begin OnThemeChanged(Self); end;
 
 procedure THbSplashForm.WMDpiChanged(var Message: TMessage);
 begin
@@ -1133,93 +911,47 @@ begin
 end;
 
 procedure THbSplashForm.ApplyOptionsInternal(const AOptions: THbSplashOptions);
-var
-  I, LCount: Integer;
+var I, LCount: Integer;
 begin
-  // WO-046 WP-3: revision bumps ONLY when visually relevant content changes,
-  // so an identical re-show keeps FContentRevision = FLastShowRevision
-  // (skip path). Callback/owner swaps alone do not invalidate the surface.
   if (AOptions.Title <> FTitle) or (AOptions.Highlight <> FHighlight) or
-     (AOptions.Description <> FDescription) or
-     (AOptions.Severity <> FSeverity) or
-     (AOptions.ShowProgress <> FShowProgress) or
-     (AOptions.ShowLiveClock <> FShowLiveClock) or
-     (AOptions.SizePreset <> FSizePreset) or
-     (AOptions.MinWidthDip <> FMinWidthDip) or
+     (AOptions.Description <> FDescription) or (AOptions.Severity <> FSeverity) or
+     (AOptions.ShowProgress <> FShowProgress) or (AOptions.ShowLiveClock <> FShowLiveClock) or
+     (AOptions.SizePreset <> FSizePreset) or (AOptions.MinWidthDip <> FMinWidthDip) or
      (AOptions.AutoCloseSec <> FAutoCloseSec) or
-     // MultiScroll has no state field of its own; a non-empty QueueItems
-     // payload is the only thing that changes the surface, so the length
-     // compare below covers it.
      (Length(AOptions.Actions) <> Length(FActions)) or
-     (Length(AOptions.QueueItems) <> Length(FQueueItems)) then
-    Inc(FContentRevision);
-  FTitle := AOptions.Title;
-  FHighlight := AOptions.Highlight;
-  FDescription := AOptions.Description;
-  if AOptions.HideCaption <> '' then
-    FHideCaption := AOptions.HideCaption
-  else
-    FHideCaption := '隐藏';
+     (Length(AOptions.QueueItems) <> Length(FQueueItems)) then Inc(FContentRevision);
+  FTitle := AOptions.Title; FHighlight := AOptions.Highlight; FDescription := AOptions.Description;
+  if AOptions.HideCaption <> '' then FHideCaption := AOptions.HideCaption else FHideCaption := '隐藏';
   FShowProgress := AOptions.ShowProgress;
-  if AOptions.MinWidthDip > 0 then
-    FMinWidthDip := Max(0, AOptions.MinWidthDip)
-  else
-    FMinWidthDip := 0;
+  FMinWidthDip := Max(0, AOptions.MinWidthDip);
   FSeverity := AOptions.Severity;
   LCount := Min(3, Length(AOptions.Actions));
   SetLength(FActions, LCount);
-  for I := 0 to LCount - 1 do
-    FActions[I] := AOptions.Actions[I];
+  for I := 0 to LCount - 1 do FActions[I] := AOptions.Actions[I];
   FAutoCloseSec := Max(0, AOptions.AutoCloseSec);
-  if FAutoCloseSec > 0 then
-  begin
-    FCountdownTotalMs := FAutoCloseSec * 1000.0;
-    FCountdownRemainingMs := FCountdownTotalMs;
-  end
-  else
-  begin
-    FCountdownTotalMs := 0.0;
-    FCountdownRemainingMs := 0.0;
-  end;
-  FAllowActivate := AOptions.AllowActivate;
-  FTopMost := AOptions.TopMost;
-  FAvoidRects := Copy(AOptions.AvoidRects);
-  FAnchor := AOptions.Anchor;
-  FOnActionClick := AOptions.OnActionClick;
-  FOnAutoClosed := AOptions.OnAutoClosed;
-  // WO-20261210-022 WP2: copy preset/clock/open-main/follow-monitor.
-  FSizePreset := AOptions.SizePreset;
-  FShowLiveClock := AOptions.ShowLiveClock;
-  FOnOpenMainClick := AOptions.OnOpenMainClick;
-  FFollowActiveMonitor := AOptions.FollowActiveMonitor;
-  if not FShowLiveClock then
-    FLastClockText := '';
-  // WO-20261210-022 WP3: MultiScroll adopts the queue payload; the first
-  // item becomes the visible card and FQueueTotal tracks the payload.
+  if FAutoCloseSec > 0 then begin FCountdownTotalMs := FAutoCloseSec * 1000.0; FCountdownRemainingMs := FCountdownTotalMs; end
+  else begin FCountdownTotalMs := 0.0; FCountdownRemainingMs := 0.0; end;
+  FAllowActivate := AOptions.AllowActivate; FTopMost := AOptions.TopMost;
+  FAvoidRects := Copy(AOptions.AvoidRects); FAnchor := AOptions.Anchor;
+  FOnActionClick := AOptions.OnActionClick; FOnAutoClosed := AOptions.OnAutoClosed;
+  FSizePreset := AOptions.SizePreset; FShowLiveClock := AOptions.ShowLiveClock;
+  FOnOpenMainClick := AOptions.OnOpenMainClick; FFollowActiveMonitor := AOptions.FollowActiveMonitor;
+  if not FShowLiveClock then FLastClockText := '';
   FQueueItems := AOptions.QueueItems;
   if AOptions.MultiScroll and (Length(AOptions.QueueItems) > 0) then
   begin
-    FQueueTotal := Length(AOptions.QueueItems);
-    FQueueIndex := 0;
-    FQueueCursor := 0.0;
-    FQueueAutoAdvanceMs := 0.0;
-    FQueueDismissedCount := 0;
-    FQueueAllDismissed := False;
-    FQueueTargetIndex := -1;
-    FQueueDir := 1;
-    { The first queued item is the visible card. }
+    FQueueTotal := Length(AOptions.QueueItems); FQueueIndex := 0; FQueueCursor := 0.0;
+    FQueueAutoAdvanceMs := 0.0; FQueueDismissedCount := 0; FQueueAllDismissed := False;
+    FQueueTargetIndex := -1; FQueueDir := 1;
     ApplyQueueDisplay(0, True);
   end
   else if Length(AOptions.QueueItems) > 0 then
   begin
     FQueueTotal := Length(AOptions.QueueItems);
-    if FQueueIndex >= FQueueTotal then
-      FQueueIndex := 0;
+    if FQueueIndex >= FQueueTotal then FQueueIndex := 0;
     FQueueCursor := FQueueIndex;
   end;
-  FIsMouseHovering := False;
-  FHoveredActionIdx := -1;
-  FPressedActionIdx := -1;
+  FIsMouseHovering := False; FHoveredActionIdx := -1; FPressedActionIdx := -1;
 end;
 
 procedure THbSplashForm.PrepareLayoutForTest(const AOptions: THbSplashOptions);
@@ -1238,19 +970,11 @@ end;
 procedure THbSplashForm.ShowSplash(const AOptions: THbSplashOptions);
 var
   LOldOwner: TCustomForm;
-  LExStyle, LNewExStyle: NativeInt;
-  LShowFlags: UINT;
-  LInsertAfter, LPrevActive, LPrevFocus: HWND;
   LContentChanged, LBoundsChanged, LWasVisible, LOldTopMost: Boolean;
   LOldLeft, LOldTop, LOldWidth, LOldHeight: Integer;
 begin
-  LOldOwner := FOwnerForm;
-  LOldTopMost := FTopMost;
-  LWasVisible := Visible;
-  LOldLeft := Left;
-  LOldTop := Top;
-  LOldWidth := Width;
-  LOldHeight := Height;
+  LOldOwner := FOwnerForm; LOldTopMost := FTopMost; LWasVisible := Visible;
+  LOldLeft := Left; LOldTop := Top; LOldWidth := Width; LOldHeight := Height;
 
   if (LOldOwner <> nil) and (LOldOwner <> AOptions.OwnerForm) then
     LOldOwner.RemoveFreeNotification(Self);
@@ -1293,61 +1017,8 @@ begin
     Exit;
   end;
 
-  LExStyle := GetWindowLongPtr(Handle, GWL_EXSTYLE);
-  LNewExStyle := LExStyle;
-  if FAllowActivate then
-    LNewExStyle := LNewExStyle and not NativeInt(WS_EX_NOACTIVATE)
-  else
-    LNewExStyle := LNewExStyle or NativeInt(WS_EX_NOACTIVATE);
-  if FTopMost then
-    LNewExStyle := LNewExStyle or NativeInt(WS_EX_TOPMOST)
-  else
-    LNewExStyle := LNewExStyle and not NativeInt(WS_EX_TOPMOST);
-  if LNewExStyle <> LExStyle then
-    SetWindowLongPtr(Handle, GWL_EXSTYLE, LNewExStyle);
-
-  LShowFlags := SWP_SHOWWINDOW;
-  if not FAllowActivate then
-    LShowFlags := LShowFlags or SWP_NOACTIVATE;
-
-  if FTopMost then
-    LInsertAfter := HWND_TOPMOST
-  else if (LExStyle and NativeInt(WS_EX_TOPMOST)) <> 0 then
-    LInsertAfter := HWND_NOTOPMOST
-  else
-    LInsertAfter := HWND_TOP;
-
-  LPrevActive := 0;
-  LPrevFocus := 0;
-  if not FAllowActivate then
-  begin
-    LPrevActive := GetActiveWindow;
-    LPrevFocus := GetFocus;
-  end;
-
-  if (not LWasVisible) or (Left <> LOldLeft) or (Top <> LOldTop) or
-     (Width <> LOldWidth) or (Height <> LOldHeight) or (FTopMost <> LOldTopMost) or
-     (FTopMost and ((GetWindowLongPtr(Handle, GWL_EXSTYLE) and NativeInt(WS_EX_TOPMOST)) = 0)) then
-  begin
-    if not Visible then
-      Visible := True;
-    if not FAllowActivate then
-      ShowWindow(Handle, SW_SHOWNOACTIVATE)
-    else
-      ShowWindow(Handle, SW_SHOW);
-    SetWindowPos(Handle, LInsertAfter, Left, Top, Width, Height, LShowFlags);
-  end
-  else if FTopMost then
-    SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0,
-      SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
-
-  if (not FAllowActivate) and (LPrevActive <> 0) and (LPrevActive <> Handle) and
-     IsWindow(LPrevActive) and (GetActiveWindow = Handle) then
-  begin
-    SetActiveWindow(LPrevActive);
-    if (LPrevFocus <> 0) and IsWindow(LPrevFocus) then
-      Winapi.Windows.SetFocus(LPrevFocus);
-  end;
+  HbSplashApplyWindowShow(Self, Handle, Left, Top, Width, Height,
+    FAllowActivate, FTopMost, LWasVisible, LOldLeft, LOldTop, LOldWidth, LOldHeight, LOldTopMost);
 
   StartAnim;
   if LContentChanged or LBoundsChanged or (not LWasVisible) then
@@ -1355,14 +1026,9 @@ begin
     NoteRepaintRequest;
     RedrawWindow(Handle, nil, 0, RDW_INVALIDATE or RDW_UPDATENOW);
   end;
-  FLastShowTitle := FTitle;
-  FLastShowHighlight := FHighlight;
-  FLastShowDescription := FDescription;
-  FLastShowWidthDip := FWidthDip;
-  FLastShowHeightDip := FHeightDip;
-  FLastShowLeft := Left;
-  FLastShowTop := Top;
-  FLastShowRevision := FContentRevision;
+  FLastShowTitle := FTitle; FLastShowHighlight := FHighlight; FLastShowDescription := FDescription;
+  FLastShowWidthDip := FWidthDip; FLastShowHeightDip := FHeightDip;
+  FLastShowLeft := Left; FLastShowTop := Top; FLastShowRevision := FContentRevision;
   FLastCountdownBarPx := CountdownBarPxOf(ClientWidth);
 end;
 
@@ -1371,21 +1037,9 @@ var
   LChanged: Boolean;
 begin
   LChanged := False;
-  if (ATitle <> '') and (ATitle <> FTitle) then
-  begin
-    FTitle := ATitle;
-    LChanged := True;
-  end;
-  if (AHighlight <> '') and (AHighlight <> FHighlight) then
-  begin
-    FHighlight := AHighlight;
-    LChanged := True;
-  end;
-  if (ADescription <> '') and (ADescription <> FDescription) then
-  begin
-    FDescription := ADescription;
-    LChanged := True;
-  end;
+  if (ATitle <> '') and (ATitle <> FTitle) then begin FTitle := ATitle; LChanged := True; end;
+  if (AHighlight <> '') and (AHighlight <> FHighlight) then begin FHighlight := AHighlight; LChanged := True; end;
+  if (ADescription <> '') and (ADescription <> FDescription) then begin FDescription := ADescription; LChanged := True; end;
   if LChanged then
     Inc(FContentRevision);
 
@@ -1403,11 +1057,7 @@ end;
 
 procedure THbSplashForm.DismissSplash;
 begin
-  FActiveSession := False;
-  FHiddenByUser := False;
-  FHoveredActionIdx := -1;
-  FPressedActionIdx := -1;
-  FIsMouseHovering := False;
+  FActiveSession := False; FHiddenByUser := False; FHoveredActionIdx := -1; FPressedActionIdx := -1; FIsMouseHovering := False;
   StopAnim;
   if HandleAllocated then
     ShowWindow(Handle, SW_HIDE);
@@ -1425,56 +1075,30 @@ begin
 end;
 
 procedure THbSplashForm.Paint;
-var
-  LBufCanvas: TCanvas;
-  LDrawCanvas: TCanvas;
-  LIn: THbSplashPaintInput;
+var LBufCanvas, LDrawCanvas: TCanvas; LIn: THbSplashPaintInput;
 begin
   LBufCanvas := EnsureBackBuffer(ClientWidth, ClientHeight);
-  if LBufCanvas <> nil then
-    LDrawCanvas := LBufCanvas
-  else
-    LDrawCanvas := Canvas;
-
+  if LBufCanvas <> nil then LDrawCanvas := LBufCanvas else LDrawCanvas := Canvas;
   LIn := Default(THbSplashPaintInput);
-  LIn.Title := FTitle;
-  LIn.Highlight := FHighlight;
-  LIn.Description := FDescription;
-  LIn.Severity := FSeverity;
-  LIn.ShowProgress := FShowProgress;
-  LIn.ShowLiveClock := FShowLiveClock;
-  LIn.LastClockText := FLastClockText;
-  LIn.EffectiveActions := EffectiveActions;
-  LIn.ActionRects := FActionRects;
-  LIn.HoveredActionIdx := FHoveredActionIdx;
-  LIn.PressedActionIdx := FPressedActionIdx;
-  LIn.OpenMainRect := FOpenMainRect;
-  LIn.OpenMainPressed := FOpenMainPressed;
-  LIn.ClockRect := FClockRect;
-  LIn.SpinnerRect := FSpinnerRect;
-  LIn.SpinnerAngleDeg := FSpinnerAngleDeg;
-  LIn.AnimPhase := FAnimPhase;
-  LIn.CountdownTotalMs := FCountdownTotalMs;
-  LIn.CountdownRemainingMs := FCountdownRemainingMs;
-  LIn.QueueTotal := FQueueTotal;
-  LIn.QueueIndex := FQueueIndex;
-  LIn.QueueTargetIndex := FQueueTargetIndex;
-  LIn.QueueCursor := FQueueCursor;
-  LIn.QueueDir := FQueueDir;
-  LIn.QueueViewport := FQueueViewport;
-  LIn.TitleRowH := FTitleRowH;
-  LIn.QueueItems := FQueueItems;
-  LIn.QueueDismissRect := FQueueDismissRect;
-  LIn.QueueDismissAllRect := FQueueDismissAllRect;
-  LIn.QueuePrevRect := FQueuePrevRect;
-  LIn.QueueNextRect := FQueueNextRect;
+  LIn.Title := FTitle; LIn.Highlight := FHighlight; LIn.Description := FDescription;
+  LIn.Severity := FSeverity; LIn.ShowProgress := FShowProgress;
+  LIn.ShowLiveClock := FShowLiveClock; LIn.LastClockText := FLastClockText;
+  LIn.EffectiveActions := EffectiveActions; LIn.ActionRects := FActionRects;
+  LIn.HoveredActionIdx := FHoveredActionIdx; LIn.PressedActionIdx := FPressedActionIdx;
+  LIn.OpenMainRect := FOpenMainRect; LIn.OpenMainPressed := FOpenMainPressed;
+  LIn.ClockRect := FClockRect; LIn.SpinnerRect := FSpinnerRect;
+  LIn.SpinnerAngleDeg := FSpinnerAngleDeg; LIn.AnimPhase := FAnimPhase;
+  LIn.CountdownTotalMs := FCountdownTotalMs; LIn.CountdownRemainingMs := FCountdownRemainingMs;
+  LIn.QueueTotal := FQueueTotal; LIn.QueueIndex := FQueueIndex;
+  LIn.QueueTargetIndex := FQueueTargetIndex; LIn.QueueCursor := FQueueCursor;
+  LIn.QueueDir := FQueueDir; LIn.QueueViewport := FQueueViewport;
+  LIn.TitleRowH := FTitleRowH; LIn.QueueItems := FQueueItems;
+  LIn.QueueDismissRect := FQueueDismissRect; LIn.QueueDismissAllRect := FQueueDismissAllRect;
+  LIn.QueuePrevRect := FQueuePrevRect; LIn.QueueNextRect := FQueueNextRect;
   LIn.Ppi := Max(96, EffectivePPI);
-
   HbSplashPaintCard(LDrawCanvas, ClientRect, LIn);
-
   if (LBufCanvas <> nil) and (FBackBuffer <> nil) then
-    BitBlt(Canvas.Handle, 0, 0, ClientWidth, ClientHeight,
-      FBackBuffer.Canvas.Handle, 0, 0, SRCCOPY);
+    BitBlt(Canvas.Handle, 0, 0, ClientWidth, ClientHeight, FBackBuffer.Canvas.Handle, 0, 0, SRCCOPY);
 end;
 
 { THbSplash }
@@ -1530,16 +1154,8 @@ begin
   if FInstance <> nil then
     FInstance.UpdateContent(LT, LH, LD);
 end;
-
-class procedure THbSplash.UpdateProgress(const AHighlight, ADescription: string);
-begin
-  Update('', AHighlight, ADescription);
-end;
-
-class procedure THbSplash.Hide;
-begin
-  Dismiss;
-end;
+class procedure THbSplash.UpdateProgress(const AHighlight, ADescription: string); begin Update('', AHighlight, ADescription); end;
+class procedure THbSplash.Hide; begin Dismiss; end;
 
 class procedure THbSplash.Dismiss;
 begin
@@ -1551,74 +1167,23 @@ begin
   if FInstance <> nil then
     FInstance.DismissSplash;
 end;
-
-function THbSplashForm.ResolveClockText: string;
-begin
-  Result := FormatDateTime('hh:nn:ss', Now);
-end;
-
-function THbSplashForm.QueueAutoAdvanceIntervalMs: Double;
-begin
-  Result := IfThen(FQueueIntervalMs > 0.0, FQueueIntervalMs, Double(3500.0));
-end;
+function THbSplashForm.ResolveClockText: string; begin Result := FormatDateTime('hh:nn:ss', Now); end;
+function THbSplashForm.QueueAutoAdvanceIntervalMs: Double; begin Result := IfThen(FQueueIntervalMs > 0.0, FQueueIntervalMs, Double(3500.0)); end;
 
 class function THbSplashForm.QueueAutoAdvanceStepMs(ACursor, ATargetIndex, AElapsedMs, AIntervalMs: Double): Double;
 begin
   Result := HbSplashQueueAutoAdvanceStepMs(ACursor, ATargetIndex, AElapsedMs, AIntervalMs);
 end;
-
-class function THbSplashForm.QueueEaseInOut(AT: Double): Double;
-begin
-  Result := HbSplashQueueEaseInOut(AT);
-end;
-
-class function THbSplashForm.QueueArrivalIndex(ACursor, ATargetIndex: Double): Integer;
-begin
-  Result := HbSplashQueueArrivalIndex(ACursor, ATargetIndex);
-end;
-
-class function THbSplashForm.AnchorGrowsUpward(AAnchor: THbSplashAnchor): Boolean;
-begin
-  Result := HbSplashAnchorGrowsUpward(AAnchor);
-end;
-
-class function THbSplashForm.PresetWidthDip(APreset: THbSplashSizePreset; AMinWidthDip: Integer): Integer;
-begin
-  Result := HbSplashPresetWidthDip(APreset, AMinWidthDip);
-end;
-
-class function THbSplashForm.QueueSlideDurationMs: Double;
-begin
-  Result := HbSplashQueueSlideDurationMs;
-end;
-
-class function THbSplashForm.ResolveAnchorRect(const AWorkarea: TRect; AAnchor: THbSplashAnchor;
-  AWidthPx, AHeightPx, AMarginPx: Integer): TRect;
-begin
-  Result := HbSplashResolveAnchorRect(AWorkarea, AAnchor, AWidthPx, AHeightPx, AMarginPx);
-end;
-
-class function THbSplashForm.ClampAnchorToWorkarea(const ACandidateRect, AWorkarea: TRect;
-  ATargetDPI: Integer; AMarginDip: Single): TRect;
-begin
-  Result := HbSplashClampAnchorToWorkarea(ACandidateRect, AWorkarea, ATargetDPI, AMarginDip);
-end;
-
-class procedure THbSplashForm.RegisterDesktopPartner(const AId: string;
-  const AQuery: THbSplashObstacleQueryFunc; const AYieldHook: TProc);
-begin
-  HbSplashRegisterDesktopPartner(AId, AQuery, AYieldHook);
-end;
-
-class procedure THbSplashForm.UnregisterDesktopPartner(const AId: string);
-begin
-  HbSplashUnregisterDesktopPartner(AId);
-end;
-
-class function THbSplashForm.CollectRegisteredObstacles: TArray<TRect>;
-begin
-  Result := HbSplashCollectRegisteredObstacles;
-end;
+class function THbSplashForm.QueueEaseInOut(AT: Double): Double; begin Result := HbSplashQueueEaseInOut(AT); end;
+class function THbSplashForm.QueueArrivalIndex(ACursor, ATargetIndex: Double): Integer; begin Result := HbSplashQueueArrivalIndex(ACursor, ATargetIndex); end;
+class function THbSplashForm.AnchorGrowsUpward(AAnchor: THbSplashAnchor): Boolean; begin Result := HbSplashAnchorGrowsUpward(AAnchor); end;
+class function THbSplashForm.PresetWidthDip(APreset: THbSplashSizePreset; AMinWidthDip: Integer): Integer; begin Result := HbSplashPresetWidthDip(APreset, AMinWidthDip); end;
+class function THbSplashForm.QueueSlideDurationMs: Double; begin Result := HbSplashQueueSlideDurationMs; end;
+class function THbSplashForm.ResolveAnchorRect(const AWorkarea: TRect; AAnchor: THbSplashAnchor; AWidthPx, AHeightPx, AMarginPx: Integer): TRect; begin Result := HbSplashResolveAnchorRect(AWorkarea, AAnchor, AWidthPx, AHeightPx, AMarginPx); end;
+class function THbSplashForm.ClampAnchorToWorkarea(const ACandidateRect, AWorkarea: TRect; ATargetDPI: Integer; AMarginDip: Single): TRect; begin Result := HbSplashClampAnchorToWorkarea(ACandidateRect, AWorkarea, ATargetDPI, AMarginDip); end;
+class procedure THbSplashForm.RegisterDesktopPartner(const AId: string; const AQuery: THbSplashObstacleQueryFunc; const AYieldHook: TProc); begin HbSplashRegisterDesktopPartner(AId, AQuery, AYieldHook); end;
+class procedure THbSplashForm.UnregisterDesktopPartner(const AId: string); begin HbSplashUnregisterDesktopPartner(AId); end;
+class function THbSplashForm.CollectRegisteredObstacles: TArray<TRect>; begin Result := HbSplashCollectRegisteredObstacles; end;
 
 class function THbSplashForm.ResolveOverlapFreeRect(const ACandidate, AWorkarea: TRect;
   AAnchor: THbSplashAnchor; const AObstacles: TArray<TRect>;
@@ -1629,35 +1194,10 @@ begin
 end;
 
 procedure THbSplashForm.ResolveTargetSurface(out AWorkarea: TRect; out APpi: Integer);
-var
-  LInfo: TMonitorInfo;
-  LFront: HWND;
-  LCursorPos: TPoint;
-
-  function TryMonitor(AMon: TMonitor): Boolean;
-  begin
-    if AMon = nil then Exit(False);
-    LInfo.cbSize := SizeOf(LInfo);
-    Result := GetMonitorInfo(AMon.Handle, @LInfo);
-    if not Result then Exit;
-    AWorkarea := LInfo.rcWork;
-    APpi := Max(96, AMon.PixelsPerInch);
-  end;
-
+var LHwnd: HWND;
 begin
-  AWorkarea := Rect(0, 0, Screen.Width, Screen.Height);
-  APpi := Max(96, EffectivePPI);
-  if FFollowActiveMonitor then
-  begin
-    if GetCursorPos(LCursorPos) and TryMonitor(Screen.MonitorFromPoint(LCursorPos, mdNearest)) then Exit;
-    LFront := GetForegroundWindow;
-    if (LFront <> 0) and TryMonitor(Screen.MonitorFromWindow(LFront, mdNearest)) then Exit;
-  end;
-  if (FOwnerForm <> nil) and FOwnerForm.HandleAllocated and
-     TryMonitor(Screen.MonitorFromWindow(FOwnerForm.Handle, mdNearest)) then Exit;
-  if HandleAllocated and TryMonitor(Screen.MonitorFromWindow(Handle, mdNearest)) then Exit;
-  if TryMonitor(Screen.MonitorFromPoint(Point(0, 0), mdPrimary)) then Exit;
-  SystemParametersInfo(SPI_GETWORKAREA, 0, @AWorkarea, 0);
+  if HandleAllocated then LHwnd := Handle else LHwnd := 0;
+  HbSplashResolveTargetSurface(LHwnd, FOwnerForm, FFollowActiveMonitor, EffectivePPI, AWorkarea, APpi);
 end;
 
 function THbSplashForm.ResolveTargetWorkarea: TRect;
@@ -1705,10 +1245,7 @@ begin
   end;
   if FQueueTotal <= 0 then
   begin
-    FQueueTotal := 0;
-    FQueueIndex := 0;
-    FQueueCursor := 0.0;
-    FQueueAllDismissed := True;
+    FQueueTotal := 0; FQueueIndex := 0; FQueueCursor := 0.0; FQueueAllDismissed := True;
     DismissSplash;
     if Assigned(FOnQueueDismissed) then
       FOnQueueDismissed(Self);
@@ -1723,11 +1260,7 @@ begin
   if Assigned(FOnQueueDismissed) then
     FOnQueueDismissed(Self);
 end;
-
-procedure THbSplashForm.HandleQueueDismissCurrent;
-begin
-  DismissCurrentQueueItem;
-end;
+procedure THbSplashForm.HandleQueueDismissCurrent; begin DismissCurrentQueueItem; end;
 
 procedure THbSplashForm.HandleQueueDismissAll;
 begin
@@ -1736,11 +1269,7 @@ begin
   FQueueDismissedCount := FQueueTotal;
   FQueueTargetIndex := -1;
   FQueueDir := 1;
-  FQueueTotal := 0;
-  FQueueIndex := 0;
-  FQueueCursor := 0.0;
-  FQueueItems := nil;
-  FQueueAllDismissed := True;
+  FQueueTotal := 0; FQueueIndex := 0; FQueueCursor := 0.0; FQueueItems := nil; FQueueAllDismissed := True;
   DismissSplash;
   if Assigned(FOnQueueDismissed) then
     FOnQueueDismissed(Self);
@@ -1755,10 +1284,7 @@ begin
   if (ADisplayIdx < 0) or (ADisplayIdx >= Length(FQueueItems)) then
     Exit;
   LItem := FQueueItems[ADisplayIdx];
-  FTitle := LItem.Title;
-  FHighlight := LItem.Highlight;
-  FDescription := LItem.Description;
-  FSeverity := LItem.Severity;
+  FTitle := LItem.Title; FHighlight := LItem.Highlight; FDescription := LItem.Description; FSeverity := LItem.Severity;
   FShowLiveClock := LItem.ShowLiveClock or FShowLiveClock;
   if AResetTimer then
     FQueueAutoAdvanceMs := 0.0;
@@ -1772,19 +1298,13 @@ begin
     travels to; wrap-around uses N (next) / -1 (previous) so the roll is always
     exactly one viewport step. }
   FQueueTargetIndex := EnsureRange(ATargetIndex, 0, Max(0, FQueueTotal - 1));
-  FQueueSlideFrom := FQueueCursor;
-  FQueueSlideTo := AToCursor;
-  FQueueDir := ADirection;
-  FQueueAutoAdvanceMs := 0.0;
+  FQueueSlideFrom := FQueueCursor; FQueueSlideTo := AToCursor; FQueueDir := ADirection; FQueueAutoAdvanceMs := 0.0;
 end;
 
 procedure THbSplashForm.QueueArrive;
 begin
   FQueueDirtyPending := True; // WO-046 WP-2(b): arrival frame => repaint
-  FQueueCursor := FQueueTargetIndex;
-  FQueueIndex := FQueueTargetIndex;
-  FQueueTargetIndex := -1;
-  FQueueDir := 1;
+  FQueueCursor := FQueueTargetIndex; FQueueIndex := FQueueTargetIndex; FQueueTargetIndex := -1; FQueueDir := 1;
   ApplyQueueDisplay(FQueueIndex, True);
 end;
 
@@ -1861,10 +1381,7 @@ begin
   if LRemainder > 0.0 then
     AdvanceQueue(LRemainder);
 end;
-procedure THbSplashForm.AdvanceQueueForTest(ADeltaMs: Double);
-begin
-  AdvanceQueue(ADeltaMs);
-end;
+procedure THbSplashForm.AdvanceQueueForTest(ADeltaMs: Double); begin AdvanceQueue(ADeltaMs); end;
 
 procedure THbSplashForm.PrepareQueueForTest(ATotal, ADisplayIndex: Integer);
 begin
@@ -1888,35 +1405,15 @@ end;
 
 procedure THbSplashForm.ClickAtPointForTest(AX, AY: Integer);
 begin
-  if FOpenMainRect.Contains(Point(AX, AY)) then
-  begin
-    FireOpenMainClick;
-    Exit;
+  case HbSplashHitTestClickPoint(AX, AY, FOpenMainRect, FQueuePrevRect, FQueueNextRect,
+    FQueueDismissAllRect, FQueueDismissRect, FHideBtnRect) of
+    sctOpenMain: FireOpenMainClick;
+    sctQueuePrev: begin FireQueueNav(-1); RequestQueueNav(-1); end;
+    sctQueueNext: begin FireQueueNav(1); RequestQueueNav(1); end;
+    sctQueueDismissAll: HandleQueueDismissAll;
+    sctQueueDismiss: HandleQueueDismissCurrent;
+    sctHide: TriggerUserHide;
   end;
-  if FQueuePrevRect.Contains(Point(AX, AY)) then
-  begin
-    FireQueueNav(-1);
-    RequestQueueNav(-1);
-    Exit;
-  end;
-  if FQueueNextRect.Contains(Point(AX, AY)) then
-  begin
-    FireQueueNav(1);
-    RequestQueueNav(1);
-    Exit;
-  end;
-  if FQueueDismissAllRect.Contains(Point(AX, AY)) then
-  begin
-    HandleQueueDismissAll;
-    Exit;
-  end;
-  if FQueueDismissRect.Contains(Point(AX, AY)) then
-  begin
-    HandleQueueDismissCurrent;
-    Exit;
-  end;
-  if FHideBtnRect.Contains(Point(AX, AY)) then
-    TriggerUserHide;
 end;
 
 class procedure THbSplash.YieldForModal;
@@ -1927,31 +1424,11 @@ begin
     FInstance.YieldForModal;
   HbSplashYieldRegisteredPartners;
 end;
-
-class procedure THbSplash.ReleaseInstance;
-begin
-  FreeAndNil(FInstance);
-end;
-
-class function THbSplash.IsVisible: Boolean;
-begin
-  Result := (FInstance <> nil) and FInstance.Visible;
-end;
-
-class function THbSplash.IsActive: Boolean;
-begin
-  Result := (FInstance <> nil) and FInstance.ActiveSession;
-end;
-
-class function THbSplash.HiddenByUser: Boolean;
-begin
-  Result := (FInstance <> nil) and FInstance.HiddenByUser;
-end;
-
-class function THbSplash.InstanceOrNil: THbSplashForm;
-begin
-  Result := FInstance;
-end;
+class procedure THbSplash.ReleaseInstance; begin FreeAndNil(FInstance); end;
+class function THbSplash.IsVisible: Boolean; begin Result := (FInstance <> nil) and FInstance.Visible; end;
+class function THbSplash.IsActive: Boolean; begin Result := (FInstance <> nil) and FInstance.ActiveSession; end;
+class function THbSplash.HiddenByUser: Boolean; begin Result := (FInstance <> nil) and FInstance.HiddenByUser; end;
+class function THbSplash.InstanceOrNil: THbSplashForm; begin Result := FInstance; end;
 
 initialization
   THbDialog.RegisterBeforeShowModalHook(

@@ -38,8 +38,8 @@ requires
   DeepBaseSpeechCore;
 
 contains
-  DeepBase.Speech.Schema in 'Features\DeepBase.Speech.Schema.pas',
-  DeepBase.Persistence.Speech.Voiceprint.FireDAC in 'Features\DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas',
+  DeepBase.Speech.Schema in 'Persistence\DeepBase.Speech.Schema.pas',
+  DeepBase.Persistence.Speech.Voiceprint.FireDAC in 'Persistence\DeepBase.Persistence.Speech.Voiceprint.FireDAC.pas',
   DeepBase.Speech.Voiceprint in 'Features\DeepBase.Speech.Voiceprint.pas';
 
 end.

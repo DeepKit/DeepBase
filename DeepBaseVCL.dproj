@@ -183,11 +183,11 @@
         <DCCReference Include="VCL\DeepBase.VCL.MVVMControls.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.AboutFrame.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.MRUControls.pas"/>
-        <DCCReference Include="Core\DeepBase.Export.pas"/>
+        <DCCReference Include="VCL\DeepBase.Export.pas"/>
         <DCCReference Include="Core\DeepBase.Share.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.Export.Image.pas"/>
-        <DCCReference Include="Core\DeepBase.SplashScreen.pas"/>
-        <DCCReference Include="Core\DeepBase.VirtualScroll.pas"/>
+        <DCCReference Include="VCL\DeepBase.SplashScreen.pas"/>
+        <DCCReference Include="VCL\DeepBase.VirtualScroll.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.TrayIcon.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.Hotkeys.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.DesktopLifecycle.pas"/>
@@ -195,6 +195,7 @@
         <DCCReference Include="VCL\DeepBase.VCL.HB.ToastStack.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.HB.IcsActionKit.pas"/>
         <DCCReference Include="VCL\DeepBase.VCL.HB.IcsGateKit.pas"/>
+        <DCCReference Include="VCL\DeepBase.VCL.HB.Choice.Painter.pas"/>
         <DCCReference Include="VCL\DeepBase.AutoFix.VclHook.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>

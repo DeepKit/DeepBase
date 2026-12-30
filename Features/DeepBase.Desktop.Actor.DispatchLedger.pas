@@ -5,7 +5,7 @@
   V3.1 不变量 #6：业务意图 JCS SHA-256 主键 + 随机 owner_token/fencing_epoch +
   human_pending + DELETE 日志与每用户跨进程互斥锁 + 统一取消与可配自检急停键。
   诚实声明：至多一次仅对同机同用户同持久账本的合规宿主成立。
-  约束：零 Vcl.Forms / FMX / Browser / LLM 依赖。
+  约束：零 Vcl.Forms / FMX / Browser / LLM / FireDAC 依赖。
   ============================================================================ }
 
 interface
@@ -18,11 +18,7 @@ uses
   System.JSON,
   System.SyncObjs,
   Winapi.Windows,
-  FireDAC.Comp.Client,
-  FireDAC.Stan.Def,
-  FireDAC.Stan.Param,
-  FireDAC.Phys.SQLite,
-  FireDAC.Phys.SQLiteDef,
+  DeepBase.Persistence.SQLiteLocal.FireDAC,
   DeepBase.Crypto.Hash,
   DeepBase.Crypto.JCS,
   DeepBase.Crypto.Random,
@@ -106,10 +102,9 @@ type
     FMutexName: string;
     function AcquireOsMutex(ATimeoutMs: DWORD; out AHandle: TLedgerLockHandle; out AErr: string): Boolean;
     procedure ReleaseOsMutex(var AHandle: TLedgerLockHandle);
-    function OpenConn(AReadOnly: Boolean): TFDConnection;
-    function NewQuery(AConn: TFDConnection): TFDQuery;
-    procedure EnsureSchemaUnlocked(AConn: TFDConnection);
-    function LoadRow(LQ: TFDQuery): TDispatchRecord;
+    function OpenSession(AReadOnly: Boolean): IDbLocalSqliteSession;
+    procedure EnsureSchemaUnlocked(const ASession: IDbLocalSqliteSession);
+    function LoadRow(const ACur: IDbLocalSqliteCursor): TDispatchRecord;
     function TryFencedTransition(const AIntentSha256, AOwnerToken: string;
       AExpectedEpoch: Int64; const ATargetState, AReceiptSha256, ANote: string;
       ANowUtc: TDateTime; out AErr: string): Boolean;
@@ -403,124 +398,56 @@ begin
   end;
 end;
 
-function TCuDispatchLedger.OpenConn(AReadOnly: Boolean): TFDConnection;
-var
-  LLink: TFDPhysSQLiteDriverLink;
-  LQ: TFDQuery;
-  LDir, LMode: string;
+function TCuDispatchLedger.OpenSession(AReadOnly: Boolean): IDbLocalSqliteSession;
 begin
-  if AReadOnly and (not TFile.Exists(FDbPath)) then
-    Exit(nil);
-  if not AReadOnly then
-  begin
-    LDir := ExtractFileDir(FDbPath);
-    if (LDir <> '') and (not TDirectory.Exists(LDir)) then
-      TDirectory.CreateDirectory(LDir);
-  end;
-  Result := TFDConnection.Create(nil);
-  try
-    LLink := TFDPhysSQLiteDriverLink.Create(Result);
-    LLink.DriverID := 'SQLite';
-    Result.DriverName := 'SQLite';
-    Result.Params.Database := FDbPath;
-    Result.Params.Add('LockingMode=Normal');
-    Result.Params.Add('Synchronous=Full');
-    Result.Params.Add('BusyTimeout=5000');
-    if AReadOnly then
-      Result.Params.Add('OpenMode=ReadOnly')
-    else
-    begin
-      Result.Params.Add('JournalMode=DELETE');
-      Result.Params.Add('OpenMode=CreateUTF8');
-    end;
-    Result.Connected := True;
-    LQ := NewQuery(Result);
-    try
-      if AReadOnly then
-      begin
-        LQ.SQL.Text := 'PRAGMA query_only=ON';
-        LQ.ExecSQL;
-      end
-      else
-      begin
-        LQ.SQL.Text := 'PRAGMA journal_mode=DELETE';
-        LQ.Open;
-        if LQ.Eof then
-          LMode := ''
-        else
-          LMode := LowerCase(Trim(LQ.Fields[0].AsString));
-        if LMode <> 'delete' then
-          raise Exception.Create('LEDGER_JOURNAL_MODE_NOT_DELETE:' + LMode);
-      end;
-    finally
-      LQ.Free;
-    end;
-  except
-    Result.Free;
-    raise;
-  end;
+  if AReadOnly then
+    Result := OpenLocalSqliteSession(FDbPath, True, '', 5000, False, False, '')
+  else
+    Result := OpenLocalSqliteSession(FDbPath, False, 'DELETE', 5000, False, True, 'delete');
 end;
 
-function TCuDispatchLedger.NewQuery(AConn: TFDConnection): TFDQuery;
+procedure TCuDispatchLedger.EnsureSchemaUnlocked(const ASession: IDbLocalSqliteSession);
 begin
-  Result := TFDQuery.Create(nil);
-  Result.Connection := AConn;
-end;
-
-procedure TCuDispatchLedger.EnsureSchemaUnlocked(AConn: TFDConnection);
-var
-  LQ: TFDQuery;
-begin
-  LQ := NewQuery(AConn);
-  try
-    LQ.SQL.Text := SQL_LEDGER_SCHEMA;
-    LQ.ExecSQL;
-  finally
-    LQ.Free;
-  end;
+  ASession.ExecSQL(SQL_LEDGER_SCHEMA);
 end;
 
 procedure TCuDispatchLedger.EnsureSchema;
 var
   LMutex: TLedgerLockHandle;
   LErr: string;
-  LConn: TFDConnection;
+  LSession: IDbLocalSqliteSession;
 begin
   if not AcquireOsMutex(5000, LMutex, LErr) then
     raise Exception.Create(LErr);
   try
-    LConn := OpenConn(False);
-    try
-      EnsureSchemaUnlocked(LConn);
-    finally
-      LConn.Free;
-    end;
+    LSession := OpenSession(False);
+    EnsureSchemaUnlocked(LSession);
   finally
     ReleaseOsMutex(LMutex);
   end;
 end;
 
-function TCuDispatchLedger.LoadRow(LQ: TFDQuery): TDispatchRecord;
+function TCuDispatchLedger.LoadRow(const ACur: IDbLocalSqliteCursor): TDispatchRecord;
 begin
   Result := Default(TDispatchRecord);
-  Result.IntentKeySha256 := LQ.FieldByName('intent_key_sha256').AsString;
-  Result.State := StrToDispatchState(LQ.FieldByName('state').AsString);
-  Result.OwnerToken := LQ.FieldByName('owner_token').AsString;
-  Result.FencingEpoch := LQ.FieldByName('fencing_epoch').AsLargeInt;
-  Result.LeaseExpiresUtc := StrToUtcL(LQ.FieldByName('lease_expires_utc').AsString);
-  Result.PayloadSha256 := LQ.FieldByName('payload_sha256').AsString;
-  Result.BindingSha256 := LQ.FieldByName('binding_sha256').AsString;
-  Result.StepKey := LQ.FieldByName('step_key').AsString;
-  Result.PublisherNs := LQ.FieldByName('publisher_ns').AsString;
-  Result.SlotKey := LQ.FieldByName('slot_key').AsString;
-  Result.ProfileKey := LQ.FieldByName('profile_key').AsString;
-  Result.ProfileGen := LQ.FieldByName('profile_gen').AsLargeInt;
-  Result.ProfileSha256 := LQ.FieldByName('profile_sha256').AsString;
-  Result.EnvHash := LQ.FieldByName('env_hash').AsString;
-  Result.ReceiptSha256 := LQ.FieldByName('receipt_sha256').AsString;
-  Result.Note := LQ.FieldByName('note').AsString;
-  Result.CreatedAtUtc := StrToUtcL(LQ.FieldByName('created_at_utc').AsString);
-  Result.UpdatedAtUtc := StrToUtcL(LQ.FieldByName('updated_at_utc').AsString);
+  Result.IntentKeySha256 := ACur.AsString('intent_key_sha256');
+  Result.State := StrToDispatchState(ACur.AsString('state'));
+  Result.OwnerToken := ACur.AsString('owner_token');
+  Result.FencingEpoch := ACur.AsInt64('fencing_epoch');
+  Result.LeaseExpiresUtc := StrToUtcL(ACur.AsString('lease_expires_utc'));
+  Result.PayloadSha256 := ACur.AsString('payload_sha256');
+  Result.BindingSha256 := ACur.AsString('binding_sha256');
+  Result.StepKey := ACur.AsString('step_key');
+  Result.PublisherNs := ACur.AsString('publisher_ns');
+  Result.SlotKey := ACur.AsString('slot_key');
+  Result.ProfileKey := ACur.AsString('profile_key');
+  Result.ProfileGen := ACur.AsInt64('profile_gen');
+  Result.ProfileSha256 := ACur.AsString('profile_sha256');
+  Result.EnvHash := ACur.AsString('env_hash');
+  Result.ReceiptSha256 := ACur.AsString('receipt_sha256');
+  Result.Note := ACur.AsString('note');
+  Result.CreatedAtUtc := StrToUtcL(ACur.AsString('created_at_utc'));
+  Result.UpdatedAtUtc := StrToUtcL(ACur.AsString('updated_at_utc'));
 end;
 
 function TCuDispatchLedger.TryAcquireDispatch(const AIntent: TDispatchIntentKey;
@@ -528,10 +455,9 @@ function TCuDispatchLedger.TryAcquireDispatch(const AIntent: TDispatchIntentKey;
   out ARecord: TDispatchRecord; out AErr: string): TDispatchAcquireResult;
 var
   LMutex: TLedgerLockHandle;
-  LConn: TFDConnection;
-  LQ: TFDQuery;
+  LSession: IDbLocalSqliteSession;
+  LCur: IDbLocalSqliteCursor;
   LIntentHash, LNewToken, LExpStr, LNowStr: string;
-  LInTx: Boolean;
   LExisting: TDispatchRecord;
 begin
   ARecord := Default(TDispatchRecord);
@@ -551,175 +477,128 @@ begin
 
   if not AcquireOsMutex(5000, LMutex, AErr) then
     Exit(dlrStorageError);
-  LInTx := False;
   try
     try
-      LConn := OpenConn(False);
+      LSession := OpenSession(False);
+      EnsureSchemaUnlocked(LSession);
+      LSession.BeginImmediate;
       try
-        EnsureSchemaUnlocked(LConn);
-        LQ := NewQuery(LConn);
-        try
-          LQ.SQL.Text := 'BEGIN IMMEDIATE';
-          LQ.ExecSQL;
-          LInTx := True;
-          LQ.SQL.Text := 'SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k';
-          LQ.ParamByName('k').AsString := LIntentHash;
-          LQ.Open;
-          if LQ.Eof then
-          begin
-            LQ.Close;
-            LQ.SQL.Text :=
-              'INSERT INTO cu_dispatch_ledger(intent_key_sha256,intent_json,state,' +
-              'owner_token,fencing_epoch,lease_expires_utc,payload_sha256,binding_sha256,' +
-              'step_key,publisher_ns,slot_key,profile_key,profile_gen,profile_sha256,' +
-              'env_hash,receipt_sha256,note,created_at_utc,updated_at_utc) ' +
-              'VALUES(:k,:ij,''dispatching'',:tok,1,:exp,:pay,:bnd,:stp,:pns,:slt,:pk,:pg,:psha,:env,'''','''',:now,:now)';
-            LQ.ParamByName('k').AsString := LIntentHash;
-            LQ.ParamByName('ij').AsString := AIntent.CanonicalJson;
-            LQ.ParamByName('tok').AsString := LNewToken;
-            LQ.ParamByName('exp').AsString := LExpStr;
-            LQ.ParamByName('pay').AsString := LowerCase(AEvidence.PayloadSha256);
-            LQ.ParamByName('bnd').AsString := LowerCase(AEvidence.BindingSha256);
-            LQ.ParamByName('stp').AsString := AEvidence.StepKey;
-            LQ.ParamByName('pns').AsString := AEvidence.PublisherNs;
-            LQ.ParamByName('slt').AsString := AEvidence.SlotKey;
-            LQ.ParamByName('pk').AsString := AEvidence.ProfileKey;
-            LQ.ParamByName('pg').AsLargeInt := AEvidence.ProfileGen;
-            LQ.ParamByName('psha').AsString := LowerCase(AEvidence.ProfileSha256);
-            LQ.ParamByName('env').AsString := AEvidence.EnvHash;
-            LQ.ParamByName('now').AsString := LNowStr;
-            LQ.ExecSQL;
-            LQ.SQL.Text := 'SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k';
-            LQ.ParamByName('k').AsString := LIntentHash;
-            LQ.Open;
-            ARecord := LoadRow(LQ);
-            LQ.Close;
-            LQ.SQL.Text := 'COMMIT';
-            LQ.ExecSQL;
-            LInTx := False;
-            Exit(dlrAcquired);
-          end;
+        LCur := LSession.Query('SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k',
+          [TDbSqliteParam.Str('k', LIntentHash)]);
+        if LCur.Eof then
+        begin
+          LCur := nil;
+          LSession.ExecSQL(
+            'INSERT INTO cu_dispatch_ledger(intent_key_sha256,intent_json,state,' +
+            'owner_token,fencing_epoch,lease_expires_utc,payload_sha256,binding_sha256,' +
+            'step_key,publisher_ns,slot_key,profile_key,profile_gen,profile_sha256,' +
+            'env_hash,receipt_sha256,note,created_at_utc,updated_at_utc) ' +
+            'VALUES(:k,:ij,''dispatching'',:tok,1,:exp,:pay,:bnd,:stp,:pns,:slt,:pk,:pg,:psha,:env,'''','''',:now,:now)', [
+            TDbSqliteParam.Str('k', LIntentHash), TDbSqliteParam.Str('ij', AIntent.CanonicalJson),
+            TDbSqliteParam.Str('tok', LNewToken), TDbSqliteParam.Str('exp', LExpStr),
+            TDbSqliteParam.Str('pay', LowerCase(AEvidence.PayloadSha256)),
+            TDbSqliteParam.Str('bnd', LowerCase(AEvidence.BindingSha256)),
+            TDbSqliteParam.Str('stp', AEvidence.StepKey), TDbSqliteParam.Str('pns', AEvidence.PublisherNs),
+            TDbSqliteParam.Str('slt', AEvidence.SlotKey), TDbSqliteParam.Str('pk', AEvidence.ProfileKey),
+            TDbSqliteParam.I64('pg', AEvidence.ProfileGen),
+            TDbSqliteParam.Str('psha', LowerCase(AEvidence.ProfileSha256)),
+            TDbSqliteParam.Str('env', AEvidence.EnvHash), TDbSqliteParam.Str('now', LNowStr)]);
+          LCur := LSession.Query('SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k',
+            [TDbSqliteParam.Str('k', LIntentHash)]);
+          ARecord := LoadRow(LCur);
+          LCur := nil;
+          LSession.Commit;
+          Exit(dlrAcquired);
+        end;
 
-          LExisting := LoadRow(LQ);
-          LQ.Close;
-          ARecord := LExisting;
+        LExisting := LoadRow(LCur);
+        LCur := nil;
+        ARecord := LExisting;
 
-          // 同意图异载荷/异绑定/异步骤一律拒收，须生成新 intent_instance_id。
-          if (LowerCase(LExisting.PayloadSha256) <> LowerCase(AEvidence.PayloadSha256)) or
-             (LowerCase(LExisting.BindingSha256) <> LowerCase(AEvidence.BindingSha256)) or
-             (LExisting.StepKey <> AEvidence.StepKey) then
-          begin
-            LQ.SQL.Text := 'ROLLBACK';
-            LQ.ExecSQL;
-            LInTx := False;
-            AErr := 'SAME_INTENT_DIFFERENT_PAYLOAD_OR_BINDING';
-            Exit(dlrPayloadMismatch);
-          end;
+        // 同意图异载荷/异绑定/异步骤一律拒收，须生成新 intent_instance_id。
+        if (LowerCase(LExisting.PayloadSha256) <> LowerCase(AEvidence.PayloadSha256)) or
+           (LowerCase(LExisting.BindingSha256) <> LowerCase(AEvidence.BindingSha256)) or
+           (LExisting.StepKey <> AEvidence.StepKey) then
+        begin
+          LSession.Rollback;
+          AErr := 'SAME_INTENT_DIFFERENT_PAYLOAD_OR_BINDING';
+          Exit(dlrPayloadMismatch);
+        end;
 
-          case LExisting.State of
-            dlsConfirmed:
+        case LExisting.State of
+          dlsConfirmed:
+            begin
+              LSession.Rollback;
+              AErr := 'ALREADY_CONFIRMED';
+              Exit(dlrAlreadyConfirmed);
+            end;
+          dlsHumanPending:
+            begin
+              LSession.Rollback;
+              AErr := 'HUMAN_PENDING_BLOCKED';
+              Exit(dlrHumanPendingBlocked);
+            end;
+          dlsUncertain, dlsHalted:
+            begin
+              LSession.Rollback;
+              AErr := 'UNCERTAIN_OR_HALTED_BLOCKED';
+              Exit(dlrUncertainBlocked);
+            end;
+          dlsDispatching:
+            begin
+              // 租约过期或检测到系统时钟回拨异常时，一律原子围栏转 uncertain（严禁长期卡死或放行第二次 dispatching）。
+              if (ANowUtc <= LExisting.LeaseExpiresUtc) and
+                 (ANowUtc >= LExisting.UpdatedAtUtc - (C_CLOCK_ROLLBACK_TOLERANCE_SEC / 86400.0)) then
               begin
-                LQ.SQL.Text := 'ROLLBACK';
-                LQ.ExecSQL;
-                LInTx := False;
-                AErr := 'ALREADY_CONFIRMED';
-                Exit(dlrAlreadyConfirmed);
+                LSession.Rollback;
+                AErr := 'ALREADY_DISPATCHING';
+                Exit(dlrAlreadyDispatching);
               end;
-            dlsHumanPending:
+              LSession.ExecSQL(
+                'UPDATE cu_dispatch_ledger SET state=''uncertain'', fencing_epoch=fencing_epoch+1,' +
+                'note=''lease_expired_crash_fence'', updated_at_utc=:now ' +
+                'WHERE intent_key_sha256=:k AND owner_token=:tok AND fencing_epoch=:ep AND state=''dispatching''', [
+                TDbSqliteParam.Str('now', LNowStr), TDbSqliteParam.Str('k', LIntentHash),
+                TDbSqliteParam.Str('tok', LExisting.OwnerToken), TDbSqliteParam.I64('ep', LExisting.FencingEpoch)]);
+              LCur := LSession.Query('SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k',
+                [TDbSqliteParam.Str('k', LIntentHash)]);
+              ARecord := LoadRow(LCur);
+              LCur := nil;
+              LSession.Commit;
+              AErr := 'EXPIRED_DISPATCHING_FENCED_TO_UNCERTAIN';
+              Exit(dlrUncertainBlocked);
+            end;
+          dlsAborted:
+            begin
+              // 仅已明确未派发的 aborted 且同载荷才允许重取，换发新 token + 递增 epoch。
+              if LSession.ExecSQLAffected(
+                'UPDATE cu_dispatch_ledger SET state=''dispatching'', owner_token=:tok,' +
+                'fencing_epoch=fencing_epoch+1, lease_expires_utc=:exp, env_hash=:env,' +
+                'updated_at_utc=:now WHERE intent_key_sha256=:k AND fencing_epoch=:ep AND state=''aborted''', [
+                TDbSqliteParam.Str('tok', LNewToken), TDbSqliteParam.Str('exp', LExpStr),
+                TDbSqliteParam.Str('env', AEvidence.EnvHash), TDbSqliteParam.Str('now', LNowStr),
+                TDbSqliteParam.Str('k', LIntentHash), TDbSqliteParam.I64('ep', LExisting.FencingEpoch)]) <> 1 then
               begin
-                LQ.SQL.Text := 'ROLLBACK';
-                LQ.ExecSQL;
-                LInTx := False;
-                AErr := 'HUMAN_PENDING_BLOCKED';
-                Exit(dlrHumanPendingBlocked);
+                LSession.Rollback;
+                AErr := 'FENCING_RETRY_CONFLICT';
+                Exit(dlrAlreadyDispatching);
               end;
-            dlsUncertain, dlsHalted:
-              begin
-                LQ.SQL.Text := 'ROLLBACK';
-                LQ.ExecSQL;
-                LInTx := False;
-                AErr := 'UNCERTAIN_OR_HALTED_BLOCKED';
-                Exit(dlrUncertainBlocked);
-              end;
-            dlsDispatching:
-              begin
-                // 租约过期或检测到系统时钟回拨异常时，一律原子围栏转 uncertain（严禁长期卡死或放行第二次 dispatching）。
-                if (ANowUtc <= LExisting.LeaseExpiresUtc) and
-                   (ANowUtc >= LExisting.UpdatedAtUtc - (C_CLOCK_ROLLBACK_TOLERANCE_SEC / 86400.0)) then
-                begin
-                  LQ.SQL.Text := 'ROLLBACK';
-                  LQ.ExecSQL;
-                  LInTx := False;
-                  AErr := 'ALREADY_DISPATCHING';
-                  Exit(dlrAlreadyDispatching);
-                end;
-                // 租约过期（持锁进程疑似崩溃）：原子转 uncertain 并递增 fencing_epoch，严禁放出第二次 dispatching。
-                LQ.SQL.Text :=
-                  'UPDATE cu_dispatch_ledger SET state=''uncertain'', fencing_epoch=fencing_epoch+1,' +
-                  'note=''lease_expired_crash_fence'', updated_at_utc=:now ' +
-                  'WHERE intent_key_sha256=:k AND owner_token=:tok AND fencing_epoch=:ep AND state=''dispatching''';
-                LQ.ParamByName('now').AsString := LNowStr;
-                LQ.ParamByName('k').AsString := LIntentHash;
-                LQ.ParamByName('tok').AsString := LExisting.OwnerToken;
-                LQ.ParamByName('ep').AsLargeInt := LExisting.FencingEpoch;
-                LQ.ExecSQL;
-                LQ.SQL.Text := 'SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k';
-                LQ.ParamByName('k').AsString := LIntentHash;
-                LQ.Open;
-                ARecord := LoadRow(LQ);
-                LQ.Close;
-                LQ.SQL.Text := 'COMMIT';
-                LQ.ExecSQL;
-                LInTx := False;
-                AErr := 'EXPIRED_DISPATCHING_FENCED_TO_UNCERTAIN';
-                Exit(dlrUncertainBlocked);
-              end;
-            dlsAborted:
-              begin
-                // 仅已明确未派发的 aborted 且同载荷才允许重取，换发新 token + 递增 epoch。
-                LQ.SQL.Text :=
-                  'UPDATE cu_dispatch_ledger SET state=''dispatching'', owner_token=:tok,' +
-                  'fencing_epoch=fencing_epoch+1, lease_expires_utc=:exp, env_hash=:env,' +
-                  'updated_at_utc=:now WHERE intent_key_sha256=:k AND fencing_epoch=:ep AND state=''aborted''';
-                LQ.ParamByName('tok').AsString := LNewToken;
-                LQ.ParamByName('exp').AsString := LExpStr;
-                LQ.ParamByName('env').AsString := AEvidence.EnvHash;
-                LQ.ParamByName('now').AsString := LNowStr;
-                LQ.ParamByName('k').AsString := LIntentHash;
-                LQ.ParamByName('ep').AsLargeInt := LExisting.FencingEpoch;
-                LQ.ExecSQL;
-                if LQ.RowsAffected <> 1 then
-                begin
-                  LQ.SQL.Text := 'ROLLBACK';
-                  LQ.ExecSQL;
-                  LInTx := False;
-                  AErr := 'FENCING_RETRY_CONFLICT';
-                  Exit(dlrAlreadyDispatching);
-                end;
-                LQ.SQL.Text := 'SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k';
-                LQ.ParamByName('k').AsString := LIntentHash;
-                LQ.Open;
-                ARecord := LoadRow(LQ);
-                LQ.Close;
-                LQ.SQL.Text := 'COMMIT';
-                LQ.ExecSQL;
-                LInTx := False;
-                Exit(dlrAcquired);
-              end;
-          else
-            LQ.SQL.Text := 'ROLLBACK';
-            LQ.ExecSQL;
-            LInTx := False;
-            AErr := 'UNKNOWN_LEDGER_STATE';
-            Exit(dlrStorageError);
-          end;
-        finally
-          if LInTx then
-            try LQ.Close; LQ.SQL.Text := 'ROLLBACK'; LQ.ExecSQL; except end;
-          LQ.Free;
+              LCur := LSession.Query('SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k',
+                [TDbSqliteParam.Str('k', LIntentHash)]);
+              ARecord := LoadRow(LCur);
+              LCur := nil;
+              LSession.Commit;
+              Exit(dlrAcquired);
+            end;
+        else
+          LSession.Rollback;
+          AErr := 'UNKNOWN_LEDGER_STATE';
+          Exit(dlrStorageError);
         end;
       finally
-        LConn.Free;
+        LCur := nil;
+        if LSession.InTransaction then
+          try LSession.Rollback; except end;
       end;
     except
       on E: Exception do
@@ -739,9 +618,7 @@ function TCuDispatchLedger.TryFencedTransition(const AIntentSha256,
   ANowUtc: TDateTime; out AErr: string): Boolean;
 var
   LMutex: TLedgerLockHandle;
-  LConn: TFDConnection;
-  LQ: TFDQuery;
-  LInTx: Boolean;
+  LSession: IDbLocalSqliteSession;
 begin
   Result := False;
   AErr := '';
@@ -752,50 +629,30 @@ begin
   end;
   if not AcquireOsMutex(5000, LMutex, AErr) then
     Exit;
-  LInTx := False;
   try
     try
-      LConn := OpenConn(False);
+      LSession := OpenSession(False);
+      EnsureSchemaUnlocked(LSession);
+      LSession.BeginImmediate;
       try
-        EnsureSchemaUnlocked(LConn);
-        LQ := NewQuery(LConn);
-        try
-          LQ.SQL.Text := 'BEGIN IMMEDIATE';
-          LQ.ExecSQL;
-          LInTx := True;
-          LQ.SQL.Text :=
-            'UPDATE cu_dispatch_ledger SET state=:st, fencing_epoch=fencing_epoch+1,' +
-            'receipt_sha256=:rec, note=:note, updated_at_utc=:now ' +
-            'WHERE intent_key_sha256=:k AND owner_token=:tok AND fencing_epoch=:ep AND state=''dispatching''';
-          LQ.ParamByName('st').AsString := ATargetState;
-          LQ.ParamByName('rec').AsString := AReceiptSha256;
-          LQ.ParamByName('note').AsString := ANote;
-          LQ.ParamByName('now').AsString := UtcToStrL(ANowUtc);
-          LQ.ParamByName('k').AsString := AIntentSha256;
-          LQ.ParamByName('tok').AsString := AOwnerToken;
-          LQ.ParamByName('ep').AsLargeInt := AExpectedEpoch;
-          LQ.ExecSQL;
-          Result := LQ.RowsAffected = 1;
-          if Result then
-          begin
-            LQ.SQL.Text := 'COMMIT';
-            LQ.ExecSQL;
-            LInTx := False;
-          end
-          else
-          begin
-            LQ.SQL.Text := 'ROLLBACK';
-            LQ.ExecSQL;
-            LInTx := False;
-            AErr := 'FENCING_EPOCH_OR_OWNER_MISMATCH';
-          end;
-        finally
-          if LInTx then
-            try LQ.Close; LQ.SQL.Text := 'ROLLBACK'; LQ.ExecSQL; except end;
-          LQ.Free;
+        Result := LSession.ExecSQLAffected(
+          'UPDATE cu_dispatch_ledger SET state=:st, fencing_epoch=fencing_epoch+1,' +
+          'receipt_sha256=:rec, note=:note, updated_at_utc=:now ' +
+          'WHERE intent_key_sha256=:k AND owner_token=:tok AND fencing_epoch=:ep AND state=''dispatching''', [
+          TDbSqliteParam.Str('st', ATargetState), TDbSqliteParam.Str('rec', AReceiptSha256),
+          TDbSqliteParam.Str('note', ANote), TDbSqliteParam.Str('now', UtcToStrL(ANowUtc)),
+          TDbSqliteParam.Str('k', AIntentSha256), TDbSqliteParam.Str('tok', AOwnerToken),
+          TDbSqliteParam.I64('ep', AExpectedEpoch)]) = 1;
+        if Result then
+          LSession.Commit
+        else
+        begin
+          LSession.Rollback;
+          AErr := 'FENCING_EPOCH_OR_OWNER_MISMATCH';
         end;
       finally
-        LConn.Free;
+        if LSession.InTransaction then
+          try LSession.Rollback; except end;
       end;
     except
       on E: Exception do
@@ -840,10 +697,10 @@ function TCuDispatchLedger.TryEnterHumanPending(const AIntent: TDispatchIntentKe
   out ARecord: TDispatchRecord; out AErr: string): Boolean;
 var
   LMutex: TLedgerLockHandle;
-  LConn: TFDConnection;
-  LQ: TFDQuery;
-  LIntentHash, LNewToken, LNowStr: string;
-  LInTx: Boolean;
+  LSession: IDbLocalSqliteSession;
+  LCur: IDbLocalSqliteCursor;
+  LIntentHash, LNewToken, LNowStr, LState: string;
+  LLeaseExpUtc: TDateTime;
 begin
   Result := False;
   ARecord := Default(TDispatchRecord);
@@ -858,110 +715,81 @@ begin
   LNewToken := LowerCase(TRandomGenerator.RandomHex(32));
   if not AcquireOsMutex(5000, LMutex, AErr) then
     Exit;
-  LInTx := False;
   try
     try
-      LConn := OpenConn(False);
+      LSession := OpenSession(False);
+      EnsureSchemaUnlocked(LSession);
+      LSession.BeginImmediate;
       try
-        EnsureSchemaUnlocked(LConn);
-        LQ := NewQuery(LConn);
-        try
-          LQ.SQL.Text := 'BEGIN IMMEDIATE';
-          LQ.ExecSQL;
-          LInTx := True;
-          LQ.SQL.Text := 'SELECT state, lease_expires_utc FROM cu_dispatch_ledger WHERE intent_key_sha256=:k';
-          LQ.ParamByName('k').AsString := LIntentHash;
-          LQ.Open;
-          if LQ.Eof then
+        LCur := LSession.Query('SELECT state, lease_expires_utc FROM cu_dispatch_ledger WHERE intent_key_sha256=:k',
+          [TDbSqliteParam.Str('k', LIntentHash)]);
+        if LCur.Eof then
+        begin
+          LCur := nil;
+          LSession.ExecSQL(
+            'INSERT INTO cu_dispatch_ledger(intent_key_sha256,intent_json,state,' +
+            'owner_token,fencing_epoch,lease_expires_utc,payload_sha256,binding_sha256,' +
+            'step_key,publisher_ns,slot_key,profile_key,profile_gen,profile_sha256,' +
+            'env_hash,receipt_sha256,note,created_at_utc,updated_at_utc) ' +
+            'VALUES(:k,:ij,''human_pending'',:tok,1,:now,:pay,:bnd,:stp,:pns,:slt,:pk,:pg,:psha,:env,'''',:note,:now,:now)', [
+            TDbSqliteParam.Str('k', LIntentHash), TDbSqliteParam.Str('ij', AIntent.CanonicalJson),
+            TDbSqliteParam.Str('tok', LNewToken), TDbSqliteParam.Str('now', LNowStr),
+            TDbSqliteParam.Str('pay', LowerCase(AEvidence.PayloadSha256)),
+            TDbSqliteParam.Str('bnd', LowerCase(AEvidence.BindingSha256)),
+            TDbSqliteParam.Str('stp', AEvidence.StepKey), TDbSqliteParam.Str('pns', AEvidence.PublisherNs),
+            TDbSqliteParam.Str('slt', AEvidence.SlotKey), TDbSqliteParam.Str('pk', AEvidence.ProfileKey),
+            TDbSqliteParam.I64('pg', AEvidence.ProfileGen),
+            TDbSqliteParam.Str('psha', LowerCase(AEvidence.ProfileSha256)),
+            TDbSqliteParam.Str('env', AEvidence.EnvHash), TDbSqliteParam.Str('note', AReason)]);
+        end
+        else
+        begin
+          LState := LCur.AsString(0);
+          LLeaseExpUtc := StrToUtcL(LCur.AsString(1));
+          LCur := nil;
+          if (LState = 'dispatching') and (AOwnerToken <> '') and (AExpectedEpoch > 0) then
           begin
-            LQ.Close;
-            LQ.SQL.Text :=
-              'INSERT INTO cu_dispatch_ledger(intent_key_sha256,intent_json,state,' +
-              'owner_token,fencing_epoch,lease_expires_utc,payload_sha256,binding_sha256,' +
-              'step_key,publisher_ns,slot_key,profile_key,profile_gen,profile_sha256,' +
-              'env_hash,receipt_sha256,note,created_at_utc,updated_at_utc) ' +
-              'VALUES(:k,:ij,''human_pending'',:tok,1,:now,:pay,:bnd,:stp,:pns,:slt,:pk,:pg,:psha,:env,'''',:note,:now,:now)';
-            LQ.ParamByName('k').AsString := LIntentHash;
-            LQ.ParamByName('ij').AsString := AIntent.CanonicalJson;
-            LQ.ParamByName('tok').AsString := LNewToken;
-            LQ.ParamByName('now').AsString := LNowStr;
-            LQ.ParamByName('pay').AsString := LowerCase(AEvidence.PayloadSha256);
-            LQ.ParamByName('bnd').AsString := LowerCase(AEvidence.BindingSha256);
-            LQ.ParamByName('stp').AsString := AEvidence.StepKey;
-            LQ.ParamByName('pns').AsString := AEvidence.PublisherNs;
-            LQ.ParamByName('slt').AsString := AEvidence.SlotKey;
-            LQ.ParamByName('pk').AsString := AEvidence.ProfileKey;
-            LQ.ParamByName('pg').AsLargeInt := AEvidence.ProfileGen;
-            LQ.ParamByName('psha').AsString := LowerCase(AEvidence.ProfileSha256);
-            LQ.ParamByName('env').AsString := AEvidence.EnvHash;
-            LQ.ParamByName('note').AsString := AReason;
-            LQ.ExecSQL;
-          end
-          else if (LQ.Fields[0].AsString = 'dispatching') and (AOwnerToken <> '') and (AExpectedEpoch > 0) then
-          begin
-            var LLeaseExpUtc: TDateTime := StrToUtcL(LQ.Fields[1].AsString);
-            LQ.Close;
             if (LLeaseExpUtc > 0) and (ANowUtc > LLeaseExpUtc) then
             begin
-              LQ.SQL.Text :=
+              LSession.ExecSQL(
                 'UPDATE cu_dispatch_ledger SET state=''uncertain'', fencing_epoch=fencing_epoch+1,' +
                 'note=''dispatch_lease_expired_before_human_pending'', updated_at_utc=:now ' +
-                'WHERE intent_key_sha256=:k AND state=''dispatching''';
-              LQ.ParamByName('now').AsString := LNowStr;
-              LQ.ParamByName('k').AsString := LIntentHash;
-              LQ.ExecSQL;
-              LQ.SQL.Text := 'COMMIT';
-              LQ.ExecSQL;
-              LInTx := False;
+                'WHERE intent_key_sha256=:k AND state=''dispatching''',
+                [TDbSqliteParam.Str('now', LNowStr), TDbSqliteParam.Str('k', LIntentHash)]);
+              LSession.Commit;
               AErr := 'DISPATCH_LEASE_EXPIRED';
               Exit(False);
             end;
-            LQ.SQL.Text :=
+            if LSession.ExecSQLAffected(
               'UPDATE cu_dispatch_ledger SET state=''human_pending'', fencing_epoch=fencing_epoch+1,' +
               'note=:note, updated_at_utc=:now ' +
-              'WHERE intent_key_sha256=:k AND owner_token=:tok AND fencing_epoch=:ep AND state=''dispatching''';
-            LQ.ParamByName('note').AsString := AReason;
-            LQ.ParamByName('now').AsString := LNowStr;
-            LQ.ParamByName('k').AsString := LIntentHash;
-            LQ.ParamByName('tok').AsString := AOwnerToken;
-            LQ.ParamByName('ep').AsLargeInt := AExpectedEpoch;
-            LQ.ExecSQL;
-            if LQ.RowsAffected <> 1 then
+              'WHERE intent_key_sha256=:k AND owner_token=:tok AND fencing_epoch=:ep AND state=''dispatching''', [
+              TDbSqliteParam.Str('note', AReason), TDbSqliteParam.Str('now', LNowStr),
+              TDbSqliteParam.Str('k', LIntentHash), TDbSqliteParam.Str('tok', AOwnerToken),
+              TDbSqliteParam.I64('ep', AExpectedEpoch)]) <> 1 then
             begin
-              LQ.SQL.Text := 'ROLLBACK';
-              LQ.ExecSQL;
-              LInTx := False;
+              LSession.Rollback;
               AErr := 'FENCING_MISMATCH_FOR_HUMAN_PENDING';
               Exit(False);
             end;
           end
-          else if LQ.Fields[0].AsString = 'human_pending' then
-            LQ.Close
-          else
+          else if LState <> 'human_pending' then
           begin
-            AErr := 'INVALID_STATE_FOR_HUMAN_PENDING:' + LQ.Fields[0].AsString;
-            LQ.Close;
-            LQ.SQL.Text := 'ROLLBACK';
-            LQ.ExecSQL;
-            LInTx := False;
+            AErr := 'INVALID_STATE_FOR_HUMAN_PENDING:' + LState;
+            LSession.Rollback;
             Exit(False);
           end;
-          LQ.SQL.Text := 'SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k';
-          LQ.ParamByName('k').AsString := LIntentHash;
-          LQ.Open;
-          ARecord := LoadRow(LQ);
-          LQ.Close;
-          LQ.SQL.Text := 'COMMIT';
-          LQ.ExecSQL;
-          LInTx := False;
-          Result := True;
-        finally
-          if LInTx then
-            try LQ.Close; LQ.SQL.Text := 'ROLLBACK'; LQ.ExecSQL; except end;
-          LQ.Free;
         end;
+        LCur := LSession.Query('SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k',
+          [TDbSqliteParam.Str('k', LIntentHash)]);
+        ARecord := LoadRow(LCur);
+        LCur := nil;
+        LSession.Commit;
+        Result := True;
       finally
-        LConn.Free;
+        LCur := nil;
+        if LSession.InTransaction then
+          try LSession.Rollback; except end;
       end;
     except
       on E: Exception do
@@ -982,9 +810,7 @@ function TCuDispatchLedger.ResolveHumanPending(const AIntentSha256: string;
 var
   LNextState, LRecSha: string;
   LMutex: TLedgerLockHandle;
-  LConn: TFDConnection;
-  LQ: TFDQuery;
-  LInTx: Boolean;
+  LSession: IDbLocalSqliteSession;
 begin
   Result := False;
   ACanResume := False;
@@ -1007,49 +833,30 @@ begin
     ACanResume := False;
     Exit;
   end;
-  LInTx := False;
   try
     try
-      LConn := OpenConn(False);
+      LSession := OpenSession(False);
+      EnsureSchemaUnlocked(LSession);
+      LSession.BeginImmediate;
       try
-        EnsureSchemaUnlocked(LConn);
-        LQ := NewQuery(LConn);
-        try
-          LQ.SQL.Text := 'BEGIN IMMEDIATE';
-          LQ.ExecSQL;
-          LInTx := True;
-          LQ.SQL.Text :=
-            'UPDATE cu_dispatch_ledger SET state=:st, fencing_epoch=fencing_epoch+1,' +
-            'receipt_sha256=:rec, note=:note, updated_at_utc=:now ' +
-            'WHERE intent_key_sha256=:k AND state=''human_pending''';
-          LQ.ParamByName('st').AsString := LNextState;
-          LQ.ParamByName('rec').AsString := LRecSha;
-          LQ.ParamByName('note').AsString := HumanTakeoverOutcomeToStr(AOutcome) + ': ' + ANote;
-          LQ.ParamByName('now').AsString := UtcToStrL(ANowUtc);
-          LQ.ParamByName('k').AsString := AIntentSha256;
-          LQ.ExecSQL;
-          Result := LQ.RowsAffected = 1;
-          if Result then
-          begin
-            LQ.SQL.Text := 'COMMIT';
-            LQ.ExecSQL;
-            LInTx := False;
-          end
-          else
-          begin
-            ACanResume := False;
-            AErr := 'NOT_IN_HUMAN_PENDING';
-            LQ.SQL.Text := 'ROLLBACK';
-            LQ.ExecSQL;
-            LInTx := False;
-          end;
-        finally
-          if LInTx then
-            try LQ.Close; LQ.SQL.Text := 'ROLLBACK'; LQ.ExecSQL; except end;
-          LQ.Free;
+        Result := LSession.ExecSQLAffected(
+          'UPDATE cu_dispatch_ledger SET state=:st, fencing_epoch=fencing_epoch+1,' +
+          'receipt_sha256=:rec, note=:note, updated_at_utc=:now ' +
+          'WHERE intent_key_sha256=:k AND state=''human_pending''', [
+          TDbSqliteParam.Str('st', LNextState), TDbSqliteParam.Str('rec', LRecSha),
+          TDbSqliteParam.Str('note', HumanTakeoverOutcomeToStr(AOutcome) + ': ' + ANote),
+          TDbSqliteParam.Str('now', UtcToStrL(ANowUtc)), TDbSqliteParam.Str('k', AIntentSha256)]) = 1;
+        if Result then
+          LSession.Commit
+        else
+        begin
+          ACanResume := False;
+          AErr := 'NOT_IN_HUMAN_PENDING';
+          LSession.Rollback;
         end;
       finally
-        LConn.Free;
+        if LSession.InTransaction then
+          try LSession.Rollback; except end;
       end;
     except
       on E: Exception do
@@ -1069,10 +876,8 @@ function TCuDispatchLedger.ResolveUncertain(const AIntentSha256: string;
   ANowUtc: TDateTime; out AErr: string): Boolean;
 var
   LMutex: TLedgerLockHandle;
-  LConn: TFDConnection;
-  LQ: TFDQuery;
+  LSession: IDbLocalSqliteSession;
   LState: string;
-  LInTx: Boolean;
 begin
   Result := False;
   AErr := '';
@@ -1084,47 +889,30 @@ begin
   if AAborted then LState := 'aborted' else LState := 'confirmed';
   if not AcquireOsMutex(5000, LMutex, AErr) then
     Exit;
-  LInTx := False;
   try
     try
-      LConn := OpenConn(False);
+      LSession := OpenSession(False);
+      EnsureSchemaUnlocked(LSession);
+      LSession.BeginImmediate;
       try
-        EnsureSchemaUnlocked(LConn);
-        LQ := NewQuery(LConn);
-        try
-          LQ.SQL.Text := 'BEGIN IMMEDIATE';
-          LQ.ExecSQL;
-          LInTx := True;
-          LQ.SQL.Text :=
-            'UPDATE cu_dispatch_ledger SET state=:st, fencing_epoch=fencing_epoch+1,' +
-            'note=:note, updated_at_utc=:now ' +
-            'WHERE intent_key_sha256=:k AND state=''uncertain''';
-          LQ.ParamByName('st').AsString := LState;
-          LQ.ParamByName('note').AsString := Trim(AOperatorId) + ': ' + Trim(ANote);
-          LQ.ParamByName('now').AsString := UtcToStrL(ANowUtc);
-          LQ.ParamByName('k').AsString := AIntentSha256;
-          LQ.ExecSQL;
-          Result := LQ.RowsAffected = 1;
-          if Result then
-          begin
-            LQ.SQL.Text := 'COMMIT';
-            LQ.ExecSQL;
-            LInTx := False;
-          end
-          else
-          begin
-            AErr := 'NOT_IN_UNCERTAIN_STATE';
-            LQ.SQL.Text := 'ROLLBACK';
-            LQ.ExecSQL;
-            LInTx := False;
-          end;
-        finally
-          if LInTx then
-            try LQ.Close; LQ.SQL.Text := 'ROLLBACK'; LQ.ExecSQL; except end;
-          LQ.Free;
+        Result := LSession.ExecSQLAffected(
+          'UPDATE cu_dispatch_ledger SET state=:st, fencing_epoch=fencing_epoch+1,' +
+          'note=:note, updated_at_utc=:now ' +
+          'WHERE intent_key_sha256=:k AND state=''uncertain''', [
+          TDbSqliteParam.Str('st', LState),
+          TDbSqliteParam.Str('note', Trim(AOperatorId) + ': ' + Trim(ANote)),
+          TDbSqliteParam.Str('now', UtcToStrL(ANowUtc)),
+          TDbSqliteParam.Str('k', AIntentSha256)]) = 1;
+        if Result then
+          LSession.Commit
+        else
+        begin
+          AErr := 'NOT_IN_UNCERTAIN_STATE';
+          LSession.Rollback;
         end;
       finally
-        LConn.Free;
+        if LSession.InTransaction then
+          try LSession.Rollback; except end;
       end;
     except
       on E: Exception do
@@ -1143,8 +931,8 @@ function TCuDispatchLedger.TryGetRecord(const AIntentSha256: string;
 var
   LMutex: TLedgerLockHandle;
   LErr: string;
-  LConn: TFDConnection;
-  LQ: TFDQuery;
+  LSession: IDbLocalSqliteSession;
+  LCur: IDbLocalSqliteCursor;
 begin
   Result := False;
   ARecord := Default(TDispatchRecord);
@@ -1153,30 +941,15 @@ begin
   if not AcquireOsMutex(5000, LMutex, LErr) then
     Exit;
   try
-    LConn := OpenConn(True);
-    if LConn = nil then
+    LSession := OpenSession(True);
+    if (LSession = nil) or (not LSession.TableExists('cu_dispatch_ledger')) then
       Exit;
-    try
-      LQ := NewQuery(LConn);
-      try
-        LQ.SQL.Text := 'SELECT 1 FROM sqlite_master WHERE type=''table'' AND name=''cu_dispatch_ledger''';
-        LQ.Open;
-        if LQ.Eof then
-          Exit;
-        LQ.Close;
-        LQ.SQL.Text := 'SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k';
-        LQ.ParamByName('k').AsString := AIntentSha256;
-        LQ.Open;
-        if not LQ.Eof then
-        begin
-          ARecord := LoadRow(LQ);
-          Result := True;
-        end;
-      finally
-        LQ.Free;
-      end;
-    finally
-      LConn.Free;
+    LCur := LSession.Query('SELECT * FROM cu_dispatch_ledger WHERE intent_key_sha256=:k',
+      [TDbSqliteParam.Str('k', AIntentSha256)]);
+    if not LCur.Eof then
+    begin
+      ARecord := LoadRow(LCur);
+      Result := True;
     end;
   finally
     ReleaseOsMutex(LMutex);
@@ -1307,7 +1080,7 @@ end;
 destructor TTrackedModifierReleaser.Destroy;
 begin
   FLock.Free;
-  inherited Destroy;
+  inherited;
 end;
 
 function TTrackedModifierReleaser.IndexOfVk(AVk: Word): Integer;
@@ -1434,7 +1207,7 @@ begin
   FKeyProbe := nil;
   FExternalCheck := nil;
   FLock.Free;
-  inherited Destroy;
+  inherited;
 end;
 
 function TUnifiedCancellationGuard.SelfTest(out AErr: string): Boolean;

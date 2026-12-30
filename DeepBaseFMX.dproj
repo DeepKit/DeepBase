@@ -178,6 +178,13 @@
         <DCCReference Include="FMX\DeepBase.FMX.Hotkeys.pas"/>
         <DCCReference Include="FMX\DeepBase.FMX.DesktopLifecycle.pas"/>
         <DCCReference Include="FMX\DeepBase.AutoFix.FmxHook.pas"/>
+        <DCCReference Include="FMX\DeepBase.FMX.HB.DiffBasket.pas"/>
+        <DCCReference Include="FMX\DeepBase.FMX.HB.CommitmentGate.pas"/>
+        <DCCReference Include="FMX\DeepBase.FMX.HB.ReconcileBinder.pas"/>
+        <DCCReference Include="FMX\DeepBase.FMX.HB.SectionHost.pas"/>
+        <DCCReference Include="FMX\DeepBase.FMX.HB.GuidedFlow.pas"/>
+        <DCCReference Include="FMX\DeepBase.FMX.HB.StatusStrip.pas"/>
+        <DCCReference Include="FMX\DeepBase.FMX.HB.Breadcrumb.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

@@ -561,7 +561,9 @@ uses
   Test.DeepBase.ICS.KitConformance in 'Test.DeepBase.ICS.KitConformance.pas',
   Test.DeepBase.VCL.HB.IcsWidgets in 'Test.DeepBase.VCL.HB.IcsWidgets.pas',
   Test.DeepBase.VCL.HB.IcsKit in 'Test.DeepBase.VCL.HB.IcsKit.pas',
-  Test.DeepBase.HB.DockTopmost in 'Test.DeepBase.HB.DockTopmost.pas';
+  Test.DeepBase.HB.DockTopmost in 'Test.DeepBase.HB.DockTopmost.pas',
+  Test.DeepBase.SQLiteLocalAndErrorHandler in 'Test.DeepBase.SQLiteLocalAndErrorHandler.pas',
+  Test.DeepBase.HB.FmxSemanticParity in 'Test.DeepBase.HB.FmxSemanticParity.pas';
 
 {$IFNDEF TESTDeepInsight}
 {$ENDIF}

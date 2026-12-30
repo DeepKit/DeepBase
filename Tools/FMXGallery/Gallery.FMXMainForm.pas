@@ -24,12 +24,26 @@ uses
   FMX.ListBox,
   FMX.Layouts,
   FMX.Objects,
+  FMX.TabControl,
+  DeepBase.EHAI.Types,
+  DeepBase.ICS.Protection,
   DeepBase.HB.Core,
   DeepBase.HB.Palettes,
+  DeepBase.HB.Semantics.Types,
+  DeepBase.HB.DiffBasket.Types,
+  DeepBase.HB.StatusStrip.Types,
+  DeepBase.HB.Breadcrumb.Types,
+  DeepBase.HB.SectionHost.Types,
   DeepBase.FMX.HB.Theme,
   DeepBase.FMX.HB.Palettes,
   DeepBase.FMX.HB.Controls,
-  DeepBase.FMX.HB.Cards;
+  DeepBase.FMX.HB.Cards,
+  DeepBase.FMX.HB.StatusStrip,
+  DeepBase.FMX.HB.Breadcrumb,
+  DeepBase.FMX.HB.DiffBasket,
+  DeepBase.FMX.HB.CommitmentGate,
+  DeepBase.FMX.HB.SectionHost,
+  DeepBase.FMX.HB.GuidedFlow;
 
 type
   TFMXGalleryMainForm = class(TForm)
@@ -43,7 +57,17 @@ type
     FCmbDensity: TComboBox;
     FLblWcag: TLabel;
 
+    FTabs: TTabControl;
+    FTabCore: TTabItem;
+    FTabSemantic: TTabItem;
     FScrollBox: TVertScrollBox;
+    FSemScroll: TVertScrollBox;
+    FSemStatusStrip: THbFmxStatusStrip;
+    FSemBreadcrumb: THbFmxBreadcrumbBar;
+    FSemDiffBasket: THbFmxDiffReviewBasket;
+    FSemCommitment: THbFmxRiskConfirmBar;
+    FSemSectionHost: THbFmxSectionHost;
+    FSemGuidedFlow: THbFmxGuidedFeatureFlow;
     FLayoutContent: TLayout;
     FColLeft: TLayout;
     FColRight: TLayout;
@@ -79,6 +103,7 @@ type
     FEmptyState: THbEmptyState;
 
     procedure BuildUI;
+    procedure BuildSemanticParityTab;
     procedure OnThemeComboChange(Sender: TObject);
     procedure OnDensityComboChange(Sender: TObject);
     procedure OnThemeChanged(Sender: TObject);
@@ -218,9 +243,22 @@ begin
   FLblWcag.Width := 500;
   FLblWcag.Text := 'WCAG 2.1 AA 验证中...';
 
-  // 2. Scrollable Body
-  FScrollBox := TVertScrollBox.Create(Self);
-  FScrollBox.Parent := Self;
+  // 2. Tab container (Core Components + Semantic Parity)
+  FTabs := TTabControl.Create(Self);
+  FTabs.Parent := Self;
+  FTabs.Align := TAlignLayout.Client;
+
+  FTabCore := TTabItem.Create(FTabs);
+  FTabCore.Parent := FTabs;
+  FTabCore.Text := '基础组件 (HB Core)';
+
+  FTabSemantic := TTabItem.Create(FTabs);
+  FTabSemantic.Parent := FTabs;
+  FTabSemantic.Text := 'Semantic Parity (HB-SEM)';
+
+  // Core Scrollable Body
+  FScrollBox := TVertScrollBox.Create(FTabCore);
+  FScrollBox.Parent := FTabCore;
   FScrollBox.Align := TAlignLayout.Client;
 
   FLayoutContent := TLayout.Create(FScrollBox);
@@ -563,6 +601,97 @@ begin
   FEmptyState.Title := '暂无待处理高风险工单';
   FEmptyState.HintText := '系统已完成今日全部巡检，当前 48 个数据节点均处于健康同步状态。';
   FEmptyState.ActionCaption := '刷新巡检状态';
+
+  BuildSemanticParityTab;
+end;
+
+procedure TFMXGalleryMainForm.BuildSemanticParityTab;
+var
+  LHost: TLayout;
+  LNow, LExp: TEhaiUtc;
+  LGuard: THbValidityGuard;
+  LReq: THbCommitmentRequest;
+  LSecLbl1, LSecLbl2: TLabel;
+begin
+  FSemScroll := TVertScrollBox.Create(FTabSemantic);
+  FSemScroll.Parent := FTabSemantic;
+  FSemScroll.Align := TAlignLayout.Client;
+
+  LHost := TLayout.Create(FSemScroll);
+  LHost.Parent := FSemScroll;
+  LHost.Align := TAlignLayout.Top;
+  LHost.Height := 1120;
+  LHost.Width := 1060;
+
+  FSemStatusStrip := THbFmxStatusStrip.Create(LHost);
+  FSemStatusStrip.Parent := LHost;
+  FSemStatusStrip.Position.Point := TPointF.Create(16, 12);
+  FSemStatusStrip.Width := 1020;
+  FSemStatusStrip.AddItem(THbStatusStripItem.Create('s_title', 'DeepBase HB-SEM', ssLeft, sikText, 90));
+  FSemStatusStrip.AddItem(THbStatusStripItem.Create('s_ok', '在线同步', ssCenter, sikDotLabel, 60, btSuccess));
+  FSemStatusStrip.AddItem(THbStatusStripItem.Create('s_badge', 'Win64 FMX', ssRight, sikPillBadge, 70, btBrand));
+  FSemStatusStrip.AddItem(THbStatusStripItem.Create('s_act', '刷新', ssRight, sikActionButton, 85, btNeutral));
+
+  FSemBreadcrumb := THbFmxBreadcrumbBar.Create(LHost);
+  FSemBreadcrumb.Parent := LHost;
+  FSemBreadcrumb.Position.Point := TPointF.Create(16, 58);
+  FSemBreadcrumb.Width := 1020;
+  FSemBreadcrumb.SetSegments([
+    THbBreadcrumbSegment.Create('root', '工作台'),
+    THbBreadcrumbSegment.Create('proj', 'DeepBase'),
+    THbBreadcrumbSegment.Create('mod', '界面引擎'),
+    THbBreadcrumbSegment.Create('sub', '跨端对齐'),
+    THbBreadcrumbSegment.Create('cur', 'Semantic Parity')
+  ]);
+
+  LNow := TEhaiUtc.CaptureSystemUtcNow;
+  LExp := LNow.AddSeconds(3600);
+  LGuard := THbValidityGuard.Create('gal-s1', 1, 'hash-demo-1', 1, LExp);
+
+  FSemDiffBasket := THbFmxDiffReviewBasket.Create(LHost);
+  FSemDiffBasket.Parent := LHost;
+  FSemDiffBasket.Position.Point := TPointF.Create(16, 102);
+  FSemDiffBasket.Width := 620;
+  FSemDiffBasket.Height := 300;
+  FSemDiffBasket.AddProposal(THbDiffBasketItem.Create('d1', 'k.add', '新增校验规则', '空', '开启', '防止空提交', dbAdded, TIcsProtectionMark.Generated, LGuard));
+  FSemDiffBasket.AddProposal(THbDiffBasketItem.Create('d2', 'k.mod', '同步重试阈值', '3次', '5次', '弱网容忍', dbModified, TIcsProtectionMark.Generated, LGuard));
+  FSemDiffBasket.AddProposal(THbDiffBasketItem.Create('d3', 'k.pro', '基线保护项', '锁定', '覆写', '需人工理由', dbProtectedConfirmed, TIcsProtectionMark.PinnedBaselineHard('human'), LGuard));
+
+  LReq := THbCommitmentRequest.Create('cmd.demo.commit', '高风险提交确认', '执行变更将覆盖受保护配置快照。', hrlHigh, hcrReasonRequired, LGuard, '须填写理由，禁止裸回车直接确认。');
+  FSemCommitment := THbFmxRiskConfirmBar.Create(LHost);
+  FSemCommitment.Parent := LHost;
+  FSemCommitment.Position.Point := TPointF.Create(16, 418);
+  FSemCommitment.Width := 620;
+  FSemCommitment.Height := 210;
+  FSemCommitment.SetLiveContext('gal-s1', 1, 'hash-demo-1', 1);
+  FSemCommitment.Configure(LReq);
+
+  FSemSectionHost := THbFmxSectionHost.Create(LHost);
+  FSemSectionHost.Parent := LHost;
+  FSemSectionHost.Position.Point := TPointF.Create(652, 102);
+  FSemSectionHost.Width := 384;
+  FSemSectionHost.Height := 526;
+  FSemSectionHost.AddSection('sec1', '步骤一：审阅差异', 28, 120);
+  FSemSectionHost.AddSection('sec2', '步骤二：门禁确认', 28, 120);
+  LSecLbl1 := TLabel.Create(LHost);
+  LSecLbl1.Stored := False;
+  LSecLbl1.Text := '此处挂载调用方拥有的 FMX 内容控件（不会随宿主销毁）。';
+  FSemSectionHost.AttachContent('sec1', LSecLbl1, soCallerOwned);
+  LSecLbl2 := TLabel.Create(LHost);
+  LSecLbl2.Stored := False;
+  LSecLbl2.Text := '折叠/展开均保留子控件状态与输入焦点。';
+  FSemSectionHost.AttachContent('sec2', LSecLbl2, soCallerOwned);
+
+  FSemGuidedFlow := THbFmxGuidedFeatureFlow.Create(LHost);
+  FSemGuidedFlow.Parent := LHost;
+  FSemGuidedFlow.Position.Point := TPointF.Create(16, 646);
+  FSemGuidedFlow.Width := 1020;
+  FSemGuidedFlow.Height := 440;
+  FSemGuidedFlow.RegisterFlowJson('gallery.demo',
+    '{"flow_id":"f1","feature_id":"gallery.demo","mode":"feature_guide","entry_node_id":"n1","nodes":[' +
+    '{"node_id":"n1","card_title":"欢迎体验引导流","card_summary":"选择一步完成演示","choices":[' +
+    '{"key":1,"label":"开始体验","description":"推进到 L1 熟练度","recommended":true,"emit_action_id":"start"}]}]}');
+  FSemGuidedFlow.OpenFeature('gallery.demo');
 end;
 
 end.

@@ -2,7 +2,7 @@
 
 { ============================================================================
   DeepBase.Desktop.Actor.Calibration - 现场校准存储(DELETE)、先验变换与快照V2
-  约束：<= 600 行；零 Vcl/FMX/Browser/LLM 依赖；grlCommit/Destructive/WebDom 零放宽。
+  约束：<= 600 行；零 Vcl/FMX/Browser/LLM/FireDAC 依赖；grlCommit/Destructive/WebDom 零放宽。
   ============================================================================ }
 
 interface
@@ -10,8 +10,7 @@ interface
 uses
   System.SysUtils, System.Classes, System.Types, System.Math, System.IOUtils,
   System.DateUtils, System.JSON, Winapi.Windows,
-  FireDAC.Comp.Client, FireDAC.Stan.Def, FireDAC.Stan.Param,
-  FireDAC.Phys.SQLite, FireDAC.Phys.SQLiteDef,
+  DeepBase.Persistence.SQLiteLocal.FireDAC,
   DeepBase.Crypto.Hash, DeepBase.Crypto.JCS, DeepBase.Desktop.Actor.Types,
   DeepBase.Desktop.Actor.Binding, DeepBase.Desktop.Actor.ProfileStore;
 
@@ -48,12 +47,11 @@ type
   TGuiCalibrationStore = class
   private
     FCalibrationDbPath, FConsumerDbPath: string;
-    function OpenCalConn(AReadOnly: Boolean): TFDConnection;
-    function LoadLeaseRow(LQ: TFDQuery; out ALease: TGuiCalibrationLease): Boolean;
+    function OpenCalSession(AReadOnly: Boolean): IDbLocalSqliteSession;
+    function LoadLeaseRow(const ACur: IDbLocalSqliteCursor; out ALease: TGuiCalibrationLease): Boolean;
     function TryLoadActiveLeaseCore(const AWhereCol, AWhereVal, ACurrentLogonLuidHex: string; ANowUtc: TDateTime;
       out ALease: TGuiCalibrationLease; out ATombstoneMaxRev: Int64; out AErr: string): TGuiCalibrationLoadStatus;
-    function OpenConsumerReadOnly(out AErr: string): TFDConnection;
-    function NewQuery(AConn: TFDConnection): TFDQuery;
+    function OpenConsumerReadOnly(out AErr: string): IDbLocalSqliteSession;
   public
     class function DefaultCalibrationDbPath(const AConsumerId: string): string;
     constructor Create(const ACalibrationDbPath, AConsumerDbPath: string);
@@ -195,9 +193,7 @@ begin
 end;
 
 function FormatEhaiScopeSlotV2(const AScopeHashV2: string): string;
-begin
-  Result := 'gui_scope_v2:' + AScopeHashV2;
-end;
+begin Result := 'gui_scope_v2:' + AScopeHashV2; end;
 
 function IsControlCalibrationEligible(const AProfile: TGuiProfileBundle;
   const AControl: TGuiControlSpec; out AReason: string): Boolean;
@@ -319,91 +315,45 @@ end;
 
 constructor TGuiCalibrationStore.Create(const ACalibrationDbPath, AConsumerDbPath: string);
 begin inherited Create; FCalibrationDbPath := ACalibrationDbPath; FConsumerDbPath := AConsumerDbPath; end;
-function TGuiCalibrationStore.NewQuery(AConn: TFDConnection): TFDQuery;
-begin Result := TFDQuery.Create(nil); Result.Connection := AConn; end;
 
-function TGuiCalibrationStore.OpenCalConn(AReadOnly: Boolean): TFDConnection;
-var LLink: TFDPhysSQLiteDriverLink; LQ: TFDQuery; LDir: string;
+function TGuiCalibrationStore.OpenCalSession(AReadOnly: Boolean): IDbLocalSqliteSession;
 begin
-  if AReadOnly and (not TFile.Exists(FCalibrationDbPath)) then Exit(nil);
-  if not AReadOnly then
-  begin
-    LDir := ExtractFileDir(FCalibrationDbPath);
-    if (LDir <> '') and (not TDirectory.Exists(LDir)) then TDirectory.CreateDirectory(LDir);
-  end;
-  Result := TFDConnection.Create(nil);
-  try
-    LLink := TFDPhysSQLiteDriverLink.Create(Result); LLink.DriverID := 'SQLite';
-    Result.DriverName := 'SQLite'; Result.Params.Database := FCalibrationDbPath;
-    Result.Params.Add('JournalMode=DELETE'); Result.Params.Add('LockingMode=Normal');
-    Result.Params.Add('Synchronous=Full'); Result.Params.Add('BusyTimeout=1500');
-    if AReadOnly then Result.Params.Add('OpenMode=ReadOnly') else Result.Params.Add('OpenMode=CreateUTF8');
-    Result.Connected := True;
-    if AReadOnly then
-    begin
-      LQ := NewQuery(Result);
-      try LQ.SQL.Text := 'PRAGMA query_only=ON'; LQ.ExecSQL; finally LQ.Free; end;
-    end;
-  except Result.Free; raise; end;
+  Result := OpenLocalSqliteSession(FCalibrationDbPath, AReadOnly, 'DELETE', 1500, False, not AReadOnly, '');
 end;
 
-function TGuiCalibrationStore.OpenConsumerReadOnly(out AErr: string): TFDConnection;
-var LLink: TFDPhysSQLiteDriverLink; LQ: TFDQuery; LF: THandle; LHdr: array[0..19] of Byte;
+function TGuiCalibrationStore.OpenConsumerReadOnly(out AErr: string): IDbLocalSqliteSession;
 begin
   Result := nil; AErr := '';
   if (FConsumerDbPath = '') or (not TFile.Exists(FConsumerDbPath)) then
   begin AErr := 'CONSUMER_DB_MISSING'; Exit; end;
   try
-    Result := TFDConnection.Create(nil);
-    LLink := TFDPhysSQLiteDriverLink.Create(Result); LLink.DriverID := 'SQLite';
-    Result.DriverName := 'SQLite'; Result.Params.Database := FConsumerDbPath;
-    Result.Params.Add('LockingMode=Normal'); Result.Params.Add('Synchronous=Full');
-    Result.Params.Add('BusyTimeout=1500'); Result.Params.Add('OpenMode=ReadOnly');
-    LF := FileOpen(FConsumerDbPath, fmOpenRead or fmShareDenyNone);
-    if LF <> THandle(-1) then
-    try
-      if (FileRead(LF, LHdr, 20) = 20) and (LHdr[18] = 2) then Result.Params.Add('JournalMode=WAL');
-    finally FileClose(LF); end;
-    Result.Connected := True;
-    LQ := NewQuery(Result);
-    try LQ.SQL.Text := 'PRAGMA query_only=ON'; LQ.ExecSQL; finally LQ.Free; end;
+    Result := OpenLocalSqliteSession(FConsumerDbPath, True, '', 1500, True, False, '');
   except
-    on E: Exception do begin FreeAndNil(Result); AErr := E.Message; end;
+    on E: Exception do begin Result := nil; AErr := E.Message; end;
   end;
 end;
 
 procedure TGuiCalibrationStore.EnsureSchema;
-var LC: TFDConnection; LQ: TFDQuery; LGuid: string;
+var LSession: IDbLocalSqliteSession; LCur: IDbLocalSqliteCursor; LGuid: string;
 begin
-  LC := OpenCalConn(False);
-  try
-    LQ := NewQuery(LC);
-    try
-      LQ.SQL.Text := SQL_CAL_SCHEMA; LQ.ExecSQL;
-      LQ.SQL.Text := 'SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1'; LQ.Open;
-      if LQ.Eof then
-      begin
-        LQ.Close; LGuid := LowerCase(TGUID.NewGuid.ToString);
-        LQ.SQL.Text := 'INSERT INTO gui_calibration_meta(singleton_id, db_instance_guid, created_at_utc) VALUES(1,:g,:t)';
-        LQ.ParamByName('g').AsString := LGuid; LQ.ParamByName('t').AsString := UtcToStr(TTimeZone.Local.ToUniversalTime(Now));
-        LQ.ExecSQL;
-      end;
-    finally LQ.Free; end;
-  finally LC.Free; end;
+  LSession := OpenCalSession(False);
+  LSession.ExecSQL(SQL_CAL_SCHEMA);
+  LCur := LSession.Query('SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1');
+  if LCur.Eof then
+  begin
+    LCur := nil; LGuid := LowerCase(TGUID.NewGuid.ToString);
+    LSession.ExecSQL('INSERT INTO gui_calibration_meta(singleton_id, db_instance_guid, created_at_utc) VALUES(1,:g,:t)',
+      [TDbSqliteParam.Str('g', LGuid), TDbSqliteParam.Str('t', UtcToStr(TTimeZone.Local.ToUniversalTime(Now)))]);
+  end;
 end;
 
 function TGuiCalibrationStore.GetDbInstanceGuid(out AGuid: string): Boolean;
-var LC: TFDConnection; LQ: TFDQuery;
+var LSession: IDbLocalSqliteSession; LCur: IDbLocalSqliteCursor;
 begin
-  Result := False; AGuid := ''; LC := OpenCalConn(True);
-  if LC = nil then Exit;
-  try
-    LQ := NewQuery(LC);
-    try
-      LQ.SQL.Text := 'SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1'; LQ.Open;
-      if not LQ.Eof then begin AGuid := LQ.Fields[0].AsString; Result := AGuid <> ''; end;
-    finally LQ.Free; end;
-  finally LC.Free; end;
+  Result := False; AGuid := ''; LSession := OpenCalSession(True);
+  if LSession = nil then Exit;
+  LCur := LSession.Query('SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1');
+  if not LCur.Eof then begin AGuid := LCur.AsString(0); Result := AGuid <> ''; end;
 end;
 
 function ValidateLeaseExpiry(const ALease: TGuiCalibrationLease; ANowUtc: TDateTime; AOnSave: Boolean; out AErr: string): Boolean;
@@ -422,153 +372,153 @@ end;
 
 function TGuiCalibrationStore.TrySaveLease(var ALease: TGuiCalibrationLease;
   AExpectedRev: Int64; ANowUtc: TDateTime; out AErr: string): Boolean;
-var LC: TFDConnection; LQ: TFDQuery; LCurRev: Int64; LCurId, LCurGuid, LGuid: string; LInTx: Boolean;
+var LSession: IDbLocalSqliteSession; LCur: IDbLocalSqliteCursor; LCurRev: Int64;
+  LCurId, LCurGuid, LGuid, LSql: string; LAffected: Int64;
 begin
-  Result := False; AErr := ''; LInTx := False;
+  Result := False; AErr := '';
   if not ValidateLeaseExpiry(ALease, ANowUtc, True, AErr) then Exit;
   if (ALease.LeaseId <> '') and (Trim(ALease.LeaseId) <> ALease.LeaseId) then begin AErr := 'LEASE_ID_INVALID'; Exit; end;
   if not HasValidLeaseIdentity(ALease) then begin AErr := 'SCOPE_KEY_MISMATCH'; Exit; end;
-  LC := OpenCalConn(False);
+  LSession := OpenCalSession(False);
+  LSession.BeginImmediate;
   try
-    LQ := NewQuery(LC);
-    try
-      LQ.SQL.Text := 'BEGIN IMMEDIATE'; LQ.ExecSQL; LInTx := True;
-      LQ.SQL.Text := 'SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1'; LQ.Open;
-      if LQ.Eof or (Trim(LQ.Fields[0].AsString) = '') then begin AErr := 'CALIBRATION_META_MISSING'; Exit; end;
-      LGuid := LQ.Fields[0].AsString; LQ.Close;
-      if ((AExpectedRev > 0) or (ALease.DbInstanceGuid <> '')) and (ALease.DbInstanceGuid <> LGuid) then begin AErr := 'CAS_DB_INSTANCE_MISMATCH'; Exit; end;
-      LQ.SQL.Text := 'SELECT db_instance_guid, lease_id, lease_rev FROM gui_calibration_leases WHERE scope_key=:sk';
-      LQ.ParamByName('sk').AsString := ALease.ScopeKey; LQ.Open;
-      if LQ.Eof then begin
-        if AExpectedRev <> 0 then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
-        LCurRev := 0; if ALease.LeaseId = '' then LCurId := LowerCase(TGUID.NewGuid.ToString) else LCurId := ALease.LeaseId;
-      end else begin
-        LCurGuid := LQ.FieldByName('db_instance_guid').AsString; LCurId := LQ.FieldByName('lease_id').AsString; LCurRev := LQ.FieldByName('lease_rev').AsLargeInt;
-        if LCurGuid <> LGuid then begin AErr := 'CAS_DB_INSTANCE_MISMATCH'; Exit; end;
-        if ((AExpectedRev > 0) or (ALease.LeaseId <> '')) and (ALease.LeaseId <> LCurId) then begin AErr := 'CAS_LEASE_ID_MISMATCH'; Exit; end;
-        if LCurRev <> AExpectedRev then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
-      end;
-      LQ.Close; LQ.SQL.Text := 'SELECT 1 FROM gui_calibration_leases WHERE lease_id=:lid AND scope_key<>:sk';
-      LQ.ParamByName('lid').AsString := LCurId; LQ.ParamByName('sk').AsString := ALease.ScopeKey; LQ.Open;
-      if not LQ.Eof then begin AErr := 'CAS_LEASE_ID_CONFLICT'; Exit; end;
-      LQ.Close; ALease.DbInstanceGuid := LGuid; ALease.LeaseId := LCurId; ALease.LeaseRev := LCurRev + 1;
-      if ALease.State = '' then ALease.State := 'active'; ALease.RowSha256 := ComputeLeaseRowSha256(ALease);
-      if LCurRev = 0 then
-        LQ.SQL.Text := 'INSERT INTO gui_calibration_leases(scope_key,db_instance_guid,lease_id,lease_rev,consumer_id,' +
-          'publisher_ns,slot_key,profile_key,profile_generation,profile_sha256,control_key,screen_scope_key,anchor_corner,base_client_w,base_client_h,' +
-          'offset_dx,offset_dy,layout_tolerance_override_px,allow_size_or_dpi_relax,lease_mode,logon_luid_hex,' +
-          'expires_at_utc,state,row_sha256,updated_at_utc) VALUES(:sk,:dg,:lid,:rev,:cid,:pns,:slt,:pk,:pg,:psha,:ck,:ssk,:ac,:bw,:bh,' +
-          ':dx,:dy,:tol,:rel,:lm,:luid,:exp,:st,:sha,:upd)'
-      else begin
-        LQ.SQL.Text := 'UPDATE gui_calibration_leases SET db_instance_guid=:dg,lease_id=:lid,lease_rev=:rev,' +
-          'consumer_id=:cid,publisher_ns=:pns,slot_key=:slt,profile_key=:pk,profile_generation=:pg,profile_sha256=:psha,control_key=:ck,screen_scope_key=:ssk,' +
-          'anchor_corner=:ac,base_client_w=:bw,base_client_h=:bh,offset_dx=:dx,offset_dy=:dy,' +
-          'layout_tolerance_override_px=:tol,allow_size_or_dpi_relax=:rel,lease_mode=:lm,logon_luid_hex=:luid,' +
-          'expires_at_utc=:exp,state=:st,row_sha256=:sha,updated_at_utc=:upd WHERE scope_key=:sk AND db_instance_guid=:dg AND lease_id=:lid AND lease_rev=:exp_rev';
-        LQ.ParamByName('exp_rev').AsLargeInt := AExpectedRev;
-      end;
-      LQ.ParamByName('sk').AsString := ALease.ScopeKey; LQ.ParamByName('dg').AsString := ALease.DbInstanceGuid; LQ.ParamByName('lid').AsString := ALease.LeaseId; LQ.ParamByName('rev').AsLargeInt := ALease.LeaseRev;
-      LQ.ParamByName('cid').AsString := ALease.ConsumerId; LQ.ParamByName('pns').AsString := ALease.PublisherNs; LQ.ParamByName('slt').AsString := ALease.SlotKey;
-      LQ.ParamByName('pk').AsString := ALease.ProfileKey; LQ.ParamByName('pg').AsLargeInt := ALease.ProfileGeneration; LQ.ParamByName('psha').AsString := LowerCase(ALease.ProfileSha256); LQ.ParamByName('ck').AsString := ALease.ControlKey;
-      LQ.ParamByName('ssk').AsString := ALease.ScreenScopeKey; LQ.ParamByName('ac').AsInteger := Ord(ALease.AnchorCorner); LQ.ParamByName('bw').AsInteger := ALease.BaseClientW; LQ.ParamByName('bh').AsInteger := ALease.BaseClientH;
-      LQ.ParamByName('dx').AsInteger := ALease.OffsetDx; LQ.ParamByName('dy').AsInteger := ALease.OffsetDy; LQ.ParamByName('tol').AsInteger := ALease.LayoutToleranceOverridePx; LQ.ParamByName('rel').AsInteger := Ord(ALease.AllowSizeOrDpiRelax);
-      LQ.ParamByName('lm').AsInteger := Ord(ALease.LeaseMode); LQ.ParamByName('luid').AsString := ALease.LogonLuidHex; LQ.ParamByName('exp').AsString := UtcToStr(ALease.ExpiresAtUtc); LQ.ParamByName('st').AsString := ALease.State;
-      LQ.ParamByName('sha').AsString := ALease.RowSha256; LQ.ParamByName('upd').AsString := UtcToStr(ANowUtc);
-      LQ.ExecSQL; if (LCurRev > 0) and (LQ.RowsAffected <> 1) then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
-      LQ.SQL.Text := 'COMMIT'; LQ.ExecSQL; LInTx := False; Result := True;
-    finally if LInTx then try LQ.Close; LQ.SQL.Text := 'ROLLBACK'; LQ.ExecSQL; except end; LQ.Free; end;
-  finally LC.Free; end;
+    LCur := LSession.Query('SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1');
+    if LCur.Eof or (Trim(LCur.AsString(0)) = '') then begin AErr := 'CALIBRATION_META_MISSING'; Exit; end;
+    LGuid := LCur.AsString(0); LCur := nil;
+    if ((AExpectedRev > 0) or (ALease.DbInstanceGuid <> '')) and (ALease.DbInstanceGuid <> LGuid) then begin AErr := 'CAS_DB_INSTANCE_MISMATCH'; Exit; end;
+    LCur := LSession.Query('SELECT db_instance_guid, lease_id, lease_rev FROM gui_calibration_leases WHERE scope_key=:sk',
+      [TDbSqliteParam.Str('sk', ALease.ScopeKey)]);
+    if LCur.Eof then begin
+      if AExpectedRev <> 0 then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
+      LCurRev := 0; if ALease.LeaseId = '' then LCurId := LowerCase(TGUID.NewGuid.ToString) else LCurId := ALease.LeaseId;
+    end else begin
+      LCurGuid := LCur.AsString('db_instance_guid'); LCurId := LCur.AsString('lease_id'); LCurRev := LCur.AsInt64('lease_rev');
+      if LCurGuid <> LGuid then begin AErr := 'CAS_DB_INSTANCE_MISMATCH'; Exit; end;
+      if ((AExpectedRev > 0) or (ALease.LeaseId <> '')) and (ALease.LeaseId <> LCurId) then begin AErr := 'CAS_LEASE_ID_MISMATCH'; Exit; end;
+      if LCurRev <> AExpectedRev then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
+    end;
+    LCur := LSession.Query('SELECT 1 FROM gui_calibration_leases WHERE lease_id=:lid AND scope_key<>:sk',
+      [TDbSqliteParam.Str('lid', LCurId), TDbSqliteParam.Str('sk', ALease.ScopeKey)]);
+    if not LCur.Eof then begin AErr := 'CAS_LEASE_ID_CONFLICT'; Exit; end;
+    LCur := nil; ALease.DbInstanceGuid := LGuid; ALease.LeaseId := LCurId; ALease.LeaseRev := LCurRev + 1;
+    if ALease.State = '' then ALease.State := 'active'; ALease.RowSha256 := ComputeLeaseRowSha256(ALease);
+    if LCurRev = 0 then
+      LSql := 'INSERT INTO gui_calibration_leases(scope_key,db_instance_guid,lease_id,lease_rev,consumer_id,' +
+        'publisher_ns,slot_key,profile_key,profile_generation,profile_sha256,control_key,screen_scope_key,anchor_corner,base_client_w,base_client_h,' +
+        'offset_dx,offset_dy,layout_tolerance_override_px,allow_size_or_dpi_relax,lease_mode,logon_luid_hex,' +
+        'expires_at_utc,state,row_sha256,updated_at_utc) VALUES(:sk,:dg,:lid,:rev,:cid,:pns,:slt,:pk,:pg,:psha,:ck,:ssk,:ac,:bw,:bh,' +
+        ':dx,:dy,:tol,:rel,:lm,:luid,:exp,:st,:sha,:upd)'
+    else
+      LSql := 'UPDATE gui_calibration_leases SET db_instance_guid=:dg,lease_id=:lid,lease_rev=:rev,' +
+        'consumer_id=:cid,publisher_ns=:pns,slot_key=:slt,profile_key=:pk,profile_generation=:pg,profile_sha256=:psha,control_key=:ck,screen_scope_key=:ssk,' +
+        'anchor_corner=:ac,base_client_w=:bw,base_client_h=:bh,offset_dx=:dx,offset_dy=:dy,' +
+        'layout_tolerance_override_px=:tol,allow_size_or_dpi_relax=:rel,lease_mode=:lm,logon_luid_hex=:luid,' +
+        'expires_at_utc=:exp,state=:st,row_sha256=:sha,updated_at_utc=:upd WHERE scope_key=:sk AND db_instance_guid=:dg AND lease_id=:lid AND lease_rev=:exp_rev';
+    if LCurRev = 0 then
+      LAffected := LSession.ExecSQLAffected(LSql, [
+        TDbSqliteParam.Str('sk', ALease.ScopeKey), TDbSqliteParam.Str('dg', ALease.DbInstanceGuid),
+        TDbSqliteParam.Str('lid', ALease.LeaseId), TDbSqliteParam.I64('rev', ALease.LeaseRev),
+        TDbSqliteParam.Str('cid', ALease.ConsumerId), TDbSqliteParam.Str('pns', ALease.PublisherNs),
+        TDbSqliteParam.Str('slt', ALease.SlotKey), TDbSqliteParam.Str('pk', ALease.ProfileKey),
+        TDbSqliteParam.I64('pg', ALease.ProfileGeneration), TDbSqliteParam.Str('psha', LowerCase(ALease.ProfileSha256)),
+        TDbSqliteParam.Str('ck', ALease.ControlKey), TDbSqliteParam.Str('ssk', ALease.ScreenScopeKey),
+        TDbSqliteParam.Int('ac', Ord(ALease.AnchorCorner)), TDbSqliteParam.Int('bw', ALease.BaseClientW),
+        TDbSqliteParam.Int('bh', ALease.BaseClientH), TDbSqliteParam.Int('dx', ALease.OffsetDx),
+        TDbSqliteParam.Int('dy', ALease.OffsetDy), TDbSqliteParam.Int('tol', ALease.LayoutToleranceOverridePx),
+        TDbSqliteParam.Bool('rel', ALease.AllowSizeOrDpiRelax), TDbSqliteParam.Int('lm', Ord(ALease.LeaseMode)),
+        TDbSqliteParam.Str('luid', ALease.LogonLuidHex), TDbSqliteParam.Str('exp', UtcToStr(ALease.ExpiresAtUtc)),
+        TDbSqliteParam.Str('st', ALease.State), TDbSqliteParam.Str('sha', ALease.RowSha256),
+        TDbSqliteParam.Str('upd', UtcToStr(ANowUtc))])
+    else
+      LAffected := LSession.ExecSQLAffected(LSql, [
+        TDbSqliteParam.Str('sk', ALease.ScopeKey), TDbSqliteParam.Str('dg', ALease.DbInstanceGuid),
+        TDbSqliteParam.Str('lid', ALease.LeaseId), TDbSqliteParam.I64('rev', ALease.LeaseRev),
+        TDbSqliteParam.Str('cid', ALease.ConsumerId), TDbSqliteParam.Str('pns', ALease.PublisherNs),
+        TDbSqliteParam.Str('slt', ALease.SlotKey), TDbSqliteParam.Str('pk', ALease.ProfileKey),
+        TDbSqliteParam.I64('pg', ALease.ProfileGeneration), TDbSqliteParam.Str('psha', LowerCase(ALease.ProfileSha256)),
+        TDbSqliteParam.Str('ck', ALease.ControlKey), TDbSqliteParam.Str('ssk', ALease.ScreenScopeKey),
+        TDbSqliteParam.Int('ac', Ord(ALease.AnchorCorner)), TDbSqliteParam.Int('bw', ALease.BaseClientW),
+        TDbSqliteParam.Int('bh', ALease.BaseClientH), TDbSqliteParam.Int('dx', ALease.OffsetDx),
+        TDbSqliteParam.Int('dy', ALease.OffsetDy), TDbSqliteParam.Int('tol', ALease.LayoutToleranceOverridePx),
+        TDbSqliteParam.Bool('rel', ALease.AllowSizeOrDpiRelax), TDbSqliteParam.Int('lm', Ord(ALease.LeaseMode)),
+        TDbSqliteParam.Str('luid', ALease.LogonLuidHex), TDbSqliteParam.Str('exp', UtcToStr(ALease.ExpiresAtUtc)),
+        TDbSqliteParam.Str('st', ALease.State), TDbSqliteParam.Str('sha', ALease.RowSha256),
+        TDbSqliteParam.Str('upd', UtcToStr(ANowUtc)), TDbSqliteParam.I64('exp_rev', AExpectedRev)]);
+    if (LCurRev > 0) and (LAffected <> 1) then begin AErr := 'CAS_REV_CONFLICT'; Exit; end;
+    LSession.Commit; Result := True;
+  finally
+    LCur := nil;
+    if LSession.InTransaction then try LSession.Rollback; except end;
+  end;
 end;
 
 procedure TGuiCalibrationStore.WriteRevocationTombstone(const ADbInstanceGuid, ALeaseId, AScopeKey: string;
   ARevokedUpToRev: Int64; const AReason: string; ANowUtc: TDateTime);
-var LC: TFDConnection; LLink: TFDPhysSQLiteDriverLink; LQ: TFDQuery;
+var LSession: IDbLocalSqliteSession;
 begin
-  LC := TFDConnection.Create(nil);
-  try
-    LLink := TFDPhysSQLiteDriverLink.Create(LC); LLink.DriverID := 'SQLite';
-    LC.DriverName := 'SQLite'; LC.Params.Database := FConsumerDbPath;
-    LC.Params.Add('OpenMode=CreateUTF8'); LC.Params.Add('JournalMode=WAL');
-    LC.Params.Add('LockingMode=Normal'); LC.Params.Add('Synchronous=Full'); LC.Params.Add('BusyTimeout=1500');
-    LC.Connected := True;
-    LQ := NewQuery(LC);
-    try
-      LQ.SQL.Text := 'INSERT OR REPLACE INTO gui_calibration_revocations(db_instance_guid,lease_id,scope_key,' +
-        'revoked_up_to_rev,reason,created_at_utc) VALUES(:dg,:lid,:sk,:rev,:r,:t)';
-      LQ.ParamByName('dg').AsString := ADbInstanceGuid; LQ.ParamByName('lid').AsString := ALeaseId;
-      LQ.ParamByName('sk').AsString := AScopeKey; LQ.ParamByName('rev').AsLargeInt := ARevokedUpToRev;
-      LQ.ParamByName('r').AsString := AReason; LQ.ParamByName('t').AsString := UtcToStr(ANowUtc);
-      LQ.ExecSQL;
-    finally LQ.Free; end;
-  finally LC.Free; end;
+  LSession := OpenLocalSqliteSession(FConsumerDbPath, False, 'WAL', 1500, False, False, '');
+  LSession.ExecSQL('INSERT OR REPLACE INTO gui_calibration_revocations(db_instance_guid,lease_id,scope_key,' +
+    'revoked_up_to_rev,reason,created_at_utc) VALUES(:dg,:lid,:sk,:rev,:r,:t)', [
+    TDbSqliteParam.Str('dg', ADbInstanceGuid), TDbSqliteParam.Str('lid', ALeaseId),
+    TDbSqliteParam.Str('sk', AScopeKey), TDbSqliteParam.I64('rev', ARevokedUpToRev),
+    TDbSqliteParam.Str('r', AReason), TDbSqliteParam.Str('t', UtcToStr(ANowUtc))]);
 end;
 
 function TGuiCalibrationStore.QueryTombstoneMaxRev(const ADbInstanceGuid, ALeaseId: string;
   out AMaxRevokedRev: Int64; out AErr: string): Boolean;
-var LC: TFDConnection; LQ: TFDQuery;
+var LSession: IDbLocalSqliteSession; LCur: IDbLocalSqliteCursor;
 begin
   Result := False; AMaxRevokedRev := -1; AErr := '';
-  LC := OpenConsumerReadOnly(AErr);
-  if LC = nil then Exit;
+  LSession := OpenConsumerReadOnly(AErr);
+  if LSession = nil then Exit;
   try
-    try
-      LQ := NewQuery(LC);
-      try
-        LQ.SQL.Text := 'SELECT 1 FROM sqlite_master WHERE type=''table'' AND name=''gui_calibration_revocations''';
-        LQ.Open; if LQ.Eof then begin AErr := 'REVOCATIONS_TABLE_MISSING'; Exit; end; LQ.Close;
-        LQ.SQL.Text := 'SELECT COALESCE(MAX(revoked_up_to_rev), -1) FROM gui_calibration_revocations WHERE db_instance_guid=:dg AND lease_id=:lid';
-        LQ.ParamByName('dg').AsString := ADbInstanceGuid; LQ.ParamByName('lid').AsString := ALeaseId;
-        LQ.Open; AMaxRevokedRev := LQ.Fields[0].AsLargeInt; LQ.Close; Result := True;
-      finally LQ.Free; end;
-    except on E: Exception do AErr := E.Message; end;
-  finally LC.Free; end;
+    if not LSession.TableExists('gui_calibration_revocations') then begin AErr := 'REVOCATIONS_TABLE_MISSING'; Exit; end;
+    LCur := LSession.Query('SELECT COALESCE(MAX(revoked_up_to_rev), -1) FROM gui_calibration_revocations WHERE db_instance_guid=:dg AND lease_id=:lid',
+      [TDbSqliteParam.Str('dg', ADbInstanceGuid), TDbSqliteParam.Str('lid', ALeaseId)]);
+    AMaxRevokedRev := LCur.AsInt64(0); Result := True;
+  except on E: Exception do AErr := E.Message; end;
 end;
 
-function TGuiCalibrationStore.LoadLeaseRow(LQ: TFDQuery; out ALease: TGuiCalibrationLease): Boolean;
+function TGuiCalibrationStore.LoadLeaseRow(const ACur: IDbLocalSqliteCursor; out ALease: TGuiCalibrationLease): Boolean;
 begin
-  ALease := Default(TGuiCalibrationLease); Result := not LQ.Eof; if not Result then Exit;
-  ALease.ScopeKey := LQ.FieldByName('scope_key').AsString; ALease.DbInstanceGuid := LQ.FieldByName('db_instance_guid').AsString;
-  ALease.LeaseId := LQ.FieldByName('lease_id').AsString; ALease.LeaseRev := LQ.FieldByName('lease_rev').AsLargeInt;
-  ALease.ConsumerId := LQ.FieldByName('consumer_id').AsString; ALease.ProfileKey := LQ.FieldByName('profile_key').AsString;
-  if LQ.FindField('publisher_ns') <> nil then ALease.PublisherNs := LQ.FieldByName('publisher_ns').AsString;
-  if LQ.FindField('slot_key') <> nil then ALease.SlotKey := LQ.FieldByName('slot_key').AsString;
-  if LQ.FindField('profile_sha256') <> nil then ALease.ProfileSha256 := LQ.FieldByName('profile_sha256').AsString;
-  ALease.ProfileGeneration := LQ.FieldByName('profile_generation').AsLargeInt; ALease.ControlKey := LQ.FieldByName('control_key').AsString;
-  ALease.ScreenScopeKey := LQ.FieldByName('screen_scope_key').AsString; ALease.AnchorCorner := TGuiAnchorCorner(LQ.FieldByName('anchor_corner').AsInteger);
-  ALease.BaseClientW := LQ.FieldByName('base_client_w').AsInteger; ALease.BaseClientH := LQ.FieldByName('base_client_h').AsInteger;
-  ALease.OffsetDx := LQ.FieldByName('offset_dx').AsInteger; ALease.OffsetDy := LQ.FieldByName('offset_dy').AsInteger;
-  ALease.LayoutToleranceOverridePx := LQ.FieldByName('layout_tolerance_override_px').AsInteger;
-  ALease.AllowSizeOrDpiRelax := LQ.FieldByName('allow_size_or_dpi_relax').AsInteger <> 0;
-  ALease.LeaseMode := TGuiCalibrationLeaseMode(LQ.FieldByName('lease_mode').AsInteger);
-  ALease.LogonLuidHex := LQ.FieldByName('logon_luid_hex').AsString; ALease.ExpiresAtUtc := StrToUtc(LQ.FieldByName('expires_at_utc').AsString);
-  ALease.State := LQ.FieldByName('state').AsString; ALease.RowSha256 := LQ.FieldByName('row_sha256').AsString;
+  ALease := Default(TGuiCalibrationLease); Result := not ACur.Eof; if not Result then Exit;
+  ALease.ScopeKey := ACur.AsString('scope_key'); ALease.DbInstanceGuid := ACur.AsString('db_instance_guid');
+  ALease.LeaseId := ACur.AsString('lease_id'); ALease.LeaseRev := ACur.AsInt64('lease_rev');
+  ALease.ConsumerId := ACur.AsString('consumer_id'); ALease.ProfileKey := ACur.AsString('profile_key');
+  if ACur.HasField('publisher_ns') then ALease.PublisherNs := ACur.AsString('publisher_ns');
+  if ACur.HasField('slot_key') then ALease.SlotKey := ACur.AsString('slot_key');
+  if ACur.HasField('profile_sha256') then ALease.ProfileSha256 := ACur.AsString('profile_sha256');
+  ALease.ProfileGeneration := ACur.AsInt64('profile_generation'); ALease.ControlKey := ACur.AsString('control_key');
+  ALease.ScreenScopeKey := ACur.AsString('screen_scope_key'); ALease.AnchorCorner := TGuiAnchorCorner(ACur.AsInteger('anchor_corner'));
+  ALease.BaseClientW := ACur.AsInteger('base_client_w'); ALease.BaseClientH := ACur.AsInteger('base_client_h');
+  ALease.OffsetDx := ACur.AsInteger('offset_dx'); ALease.OffsetDy := ACur.AsInteger('offset_dy');
+  ALease.LayoutToleranceOverridePx := ACur.AsInteger('layout_tolerance_override_px');
+  ALease.AllowSizeOrDpiRelax := ACur.AsBoolean('allow_size_or_dpi_relax');
+  ALease.LeaseMode := TGuiCalibrationLeaseMode(ACur.AsInteger('lease_mode'));
+  ALease.LogonLuidHex := ACur.AsString('logon_luid_hex'); ALease.ExpiresAtUtc := StrToUtc(ACur.AsString('expires_at_utc'));
+  ALease.State := ACur.AsString('state'); ALease.RowSha256 := ACur.AsString('row_sha256');
 end;
 
 function TGuiCalibrationStore.TryLoadActiveLeaseCore(const AWhereCol, AWhereVal, ACurrentLogonLuidHex: string;
   ANowUtc: TDateTime; out ALease: TGuiCalibrationLease; out ATombstoneMaxRev: Int64; out AErr: string): TGuiCalibrationLoadStatus;
-var LC: TFDConnection; LQ: TFDQuery; LMetaGuid: string;
+var LSession: IDbLocalSqliteSession; LCur: IDbLocalSqliteCursor; LMetaGuid: string;
 begin
   ALease := Default(TGuiCalibrationLease); ATombstoneMaxRev := -1; AErr := '';
   if not TFile.Exists(FCalibrationDbPath) then Exit(clsNotFound);
   try
-    LC := OpenCalConn(True);
-    try
-      LQ := NewQuery(LC);
-      try
-        LQ.SQL.Text := 'SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1'; LQ.Open;
-        if LQ.Eof then begin AErr := 'CALIBRATION_META_MISSING'; Exit(clsErrorFailClosed); end;
-        LMetaGuid := LQ.Fields[0].AsString; LQ.Close;
-        LQ.SQL.Text := 'SELECT * FROM gui_calibration_leases WHERE ' + AWhereCol + '=:v';
-        LQ.ParamByName('v').AsString := AWhereVal; LQ.Open;
-        if not LoadLeaseRow(LQ, ALease) then Exit(clsNotFound);
-        LQ.Next; if not LQ.Eof then begin AErr := 'LEASE_ID_DUPLICATE'; Exit(clsErrorFailClosed); end;
-        LQ.Close;
-        if AWhereCol <> 'lease_id' then begin
-          LQ.SQL.Text := 'SELECT COUNT(*) FROM gui_calibration_leases WHERE lease_id=:lid'; LQ.ParamByName('lid').AsString := ALease.LeaseId; LQ.Open;
-          if LQ.Fields[0].AsInteger <> 1 then begin AErr := 'LEASE_ID_DUPLICATE'; Exit(clsErrorFailClosed); end; LQ.Close;
-        end;
-      finally LQ.Free; end;
-    finally LC.Free; end;
+    LSession := OpenCalSession(True);
+    LCur := LSession.Query('SELECT db_instance_guid FROM gui_calibration_meta WHERE singleton_id=1');
+    if LCur.Eof then begin AErr := 'CALIBRATION_META_MISSING'; Exit(clsErrorFailClosed); end;
+    LMetaGuid := LCur.AsString(0);
+    LCur := LSession.Query('SELECT * FROM gui_calibration_leases WHERE ' + AWhereCol + '=:v',
+      [TDbSqliteParam.Str('v', AWhereVal)]);
+    if not LoadLeaseRow(LCur, ALease) then Exit(clsNotFound);
+    LCur.Next; if not LCur.Eof then begin AErr := 'LEASE_ID_DUPLICATE'; Exit(clsErrorFailClosed); end;
+    if AWhereCol <> 'lease_id' then begin
+      LCur := LSession.Query('SELECT COUNT(*) FROM gui_calibration_leases WHERE lease_id=:lid',
+        [TDbSqliteParam.Str('lid', ALease.LeaseId)]);
+      if LCur.AsInteger(0) <> 1 then begin AErr := 'LEASE_ID_DUPLICATE'; Exit(clsErrorFailClosed); end;
+    end;
   except on E: Exception do begin AErr := E.Message; Exit(clsErrorFailClosed); end; end;
   if (ALease.DbInstanceGuid <> LMetaGuid) or (Trim(ALease.LeaseId) = '') or (not HasValidLeaseIdentity(ALease)) or ((AWhereCol = 'scope_key') and (ALease.ScopeKey <> AWhereVal)) or (ALease.RowSha256 <> ComputeLeaseRowSha256(ALease)) then begin AErr := 'LEASE_INTEGRITY_MISMATCH'; Exit(clsErrorFailClosed); end;
   if ALease.State <> 'active' then begin AErr := 'LEASE_NOT_ACTIVE'; Exit(clsRevokedOrExpired); end;
