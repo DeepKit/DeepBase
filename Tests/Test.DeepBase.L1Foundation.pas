@@ -20,6 +20,7 @@ uses
   DeepBase.QrCode,
   DeepBase.Commerce.FoundationClient,
   DeepBase.VCL.LicenseAuthDialog,
+  DeepBase.VCL.CoffeeDonateDialog,
   DeepBase.HB.FirstScreen.Types,
   DeepBase.SelfHeal.Tips,
   DeepBase.Funnel.Telemetry,
@@ -64,6 +65,10 @@ type
     procedure UnifiedCashier_MultiSelectCart_BundleHint_PollResume_AndShowcasePng;
     [Test]
     procedure UnifiedCashier_TicketRedeem_WebHandoff_AndOfflineFallback;
+    [Test]
+    procedure UnifiedCoffee_Presets_CustomBounds_QrPoll_AndZeroEntitlementSideEffects;
+    [Test]
+    procedure UnifiedCoffee_OfflineFallback_SafeWebUrl_AndProviderGate;
   end;
 
 implementation
@@ -402,7 +407,13 @@ type
     PollCalls: Integer;
     RedeemCalls: Integer;
     HandoffCalls: Integer;
+    DonateCreateCalls: Integer;
+    DonatePollCalls: Integer;
     LastCheckoutBody: string;
+    LastDonateBearer: string;
+    LastDonateBody: string;
+    DonateStatus: string;
+    AlipayEnabled: Boolean;
     constructor Create;
     function Execute(const AMethod, AUrl, ABearerToken, ABodyJson: string;
       const AIdempotencyKey: string = ''): TFoundationHttpResult;
@@ -412,6 +423,8 @@ constructor TMockCashierTransport.Create;
 begin
   inherited Create;
   PollStatus := 'pending';
+  DonateStatus := 'pending';
+  AlipayEnabled := False;
   OfflineMode := False;
 end;
 
@@ -481,6 +494,42 @@ begin
     Inc(HandoffCalls);
     Result.StatusCode := 200;
     Result.Body := '{"handoff_token":"hnd_abc12345678901234567890","handoff_url":"https://deepkit.top/cashier?handoff=hnd_abc12345678901234567890&intent=invoice","expires_in":300,"intent":"invoice"}';
+  end
+  else if Pos('/dk/donate/config', AUrl) > 0 then
+  begin
+    Result.StatusCode := 200;
+    Result.Body :=
+      '{"policy_id":"matrix.coffee_donation_v1","title":"请开发人员喝一杯咖啡","currency":"CNY",' +
+      '"preset_amounts_minor":[98,498,1680,4980,9800,19800,49800],' +
+      '"allow_custom_amount":true,"min_minor":98,"max_minor":999900,' +
+      '"selectable_apps":["deepinput","deeplaunch","deepsync","deepmovec"],' +
+      '"default_target":"deep_team","default_target_label":"Deep 全家桶团队",' +
+      '"selected_target":"deeplaunch","url_template":"https://deepkit.top/coffee?app={app_id}"}';
+  end
+  else if Pos('/dk/commerce/payments/providers', AUrl) > 0 then
+  begin
+    Result.StatusCode := 200;
+    if AlipayEnabled then
+      Result.Body := '{"providers":{"wechat_pay":{"enabled":true,"status":"ready"},"alipay":{"enabled":true,"status":"ready"}}}'
+    else
+      Result.Body := '{"providers":{"wechat_pay":{"enabled":true,"status":"ready"},"alipay":{"enabled":false,"status":"unconfigured"}}}';
+  end
+  else if (Pos('/dk/donate/orders', AUrl) > 0) and SameText(AMethod, 'POST') then
+  begin
+    Inc(DonateCreateCalls);
+    LastDonateBearer := ABearerToken;
+    LastDonateBody := ABodyJson;
+    Result.StatusCode := 200;
+    Result.Body :=
+      '{"success":true,"donation_id":"dn_t1","out_trade_no":"DKDN1","amount_minor":1234,' +
+      '"qr_code_data":"weixin://wxpay/bizpayurl?pr=COFFEE12345","pay_url":"https://deepkit.top/coffee/pay/dn_t1",' +
+      '"donation":{"donation_id":"dn_t1","target_app_id":"deeplaunch","is_custom_amount":true,"status":"pending"}}';
+  end
+  else if (Pos('/dk/donate/orders/', AUrl) > 0) and SameText(AMethod, 'GET') then
+  begin
+    Inc(DonatePollCalls);
+    Result.StatusCode := 200;
+    Result.Body := '{"donation_id":"dn_t1","status":"' + DonateStatus + '","amount_minor":1234,"paid_at":""}';
   end
   else
     Result.StatusCode := 404;
@@ -645,6 +694,122 @@ begin
     Assert.IsTrue(Dlg.CurrentCatalog.IsOfflineFallback);
     Assert.AreEqual(1, Dlg.ActiveTabIndex, 'Offline mode must auto-switch to offline DK1 tab');
     Assert.IsFalse(Dlg.TriggerCreateOrderForTest, 'Offline mode must never create fake orders');
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TL1FoundationTests.UnifiedCoffee_Presets_CustomBounds_QrPoll_AndZeroEntitlementSideEffects;
+var
+  Mock: TMockCashierTransport;
+  Cfg: TCoffeeDonateDialogConfig;
+  Dlg: TCoffeeDonateDialog;
+  Captions, PngPath: string;
+  Pending: TPendingCashierOrder;
+begin
+  // Ambient entry suppressed in pure tool mode and on DeepInput main UI.
+  Assert.IsFalse(TFoundationCommerceClient.ShouldShowAmbientCoffeeEntry(True, 'deeplaunch'));
+  Assert.IsFalse(TFoundationCommerceClient.ShouldShowAmbientCoffeeEntry(False, 'deepinput'));
+  Assert.IsTrue(TFoundationCommerceClient.ShouldShowAmbientCoffeeEntry(False, 'deepmovec'));
+  Cfg := Default(TCoffeeDonateDialogConfig);
+  Cfg.HostAppId := 'deepinput';
+  Cfg.IsAmbientTrigger := True;
+  Cfg.SuppressExternalBrowser := True;
+  Assert.IsFalse(TCoffeeDonateDialog.ExecuteCoffeeDonate(nil, Cfg),
+    'Ambient coffee dialog must not pop up on DeepInput');
+
+  Mock := TMockCashierTransport.Create;
+  Cfg := Default(TCoffeeDonateDialogConfig);
+  Cfg.HostAppId := 'deeplaunch';
+  Cfg.HostDisplayName := 'DeepLaunch 深启';
+  Cfg.BaseUrl := 'https://deepkit.top';
+  Cfg.SuppressExternalBrowser := True;
+  Cfg.Transport := Mock;
+
+  Dlg := TCoffeeDonateDialog.Create(nil);
+  try
+    Dlg.ConfigureCoffeeDonate(Cfg);
+    Captions := Dlg.CollectVisibleCaptions;
+    Assert.IsTrue(Pos('请开发人员喝一杯咖啡', Captions) > 0);
+    Assert.IsTrue(Pos('挂耳', Captions) > 0);
+    Assert.IsTrue(Pos('美式', Captions) > 0);
+    Assert.IsTrue(Pos('不产生软件权益', Captions) > 0);
+    Assert.IsTrue(Pos('DeepLaunch 深启', Captions) > 0);
+
+    // Custom bounds enforced fail-closed (0.98 ~ 9999.00).
+    Dlg.SetCustomYuanForTest('0.50');
+    Assert.IsFalse(Dlg.TriggerCreateDonationForTest, 'Amount < 0.98 must be rejected');
+    Dlg.SetCustomYuanForTest('10000.00');
+    Assert.IsFalse(Dlg.TriggerCreateDonationForTest, 'Amount > 9999 must be rejected');
+    Assert.AreEqual(0, Mock.DonateCreateCalls);
+
+    // Valid custom donation is anonymous, renders real QR, exports PNG, polls paid.
+    Assert.IsTrue(Dlg.SetTargetAppForTest('deeplaunch'));
+    Dlg.SetCustomYuanForTest('12.34');
+    Dlg.SetNoteForTest('顺手好用，继续加油');
+    Assert.IsTrue(Dlg.TriggerCreateDonationForTest);
+    Assert.AreEqual(1, Mock.DonateCreateCalls);
+    Assert.AreEqual('', Mock.LastDonateBearer, 'Coffee donation must stay anonymous');
+    Assert.IsTrue(Pos('"target_app_id":"deeplaunch"', Mock.LastDonateBody) > 0);
+    Assert.IsTrue(Pos('"amount_minor":1234', Mock.LastDonateBody) > 0);
+
+    PngPath := TPath.Combine(FTempDir, 'coffee-showcase.png');
+    Dlg.SaveShowcasePng(PngPath);
+    Assert.IsTrue(TFile.Exists(PngPath));
+    Assert.IsTrue(TFile.GetSize(PngPath) > 2000, 'Exported coffee PNG must be non-empty');
+    Assert.IsTrue(Dlg.QrMatrixSize >= 21, 'Coffee QR box must render a real ISO/IEC 18004 matrix');
+
+    Assert.IsFalse(Dlg.TriggerPollOnceForTest);
+    Mock.DonateStatus := 'paid';
+    Assert.IsTrue(Dlg.TriggerPollOnceForTest);
+    Assert.IsTrue(Dlg.IsPaidThankYou);
+
+    // Strict isolation: coffee donation never writes offline DK1 code or pending cashier order.
+    Assert.AreEqual('', TFoundationCommerceClient.LoadOfflineCodeLocal('deeplaunch'));
+    Assert.IsFalse(TFoundationCommerceClient.LoadPendingOrderLocal('deeplaunch', Pending));
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TL1FoundationTests.UnifiedCoffee_OfflineFallback_SafeWebUrl_AndProviderGate;
+var
+  Mock: TMockCashierTransport;
+  Client: TFoundationCommerceClient;
+  Cfg: TCoffeeDonateDialogConfig;
+  DonateCfg: TCoffeeDonateConfig;
+  OrdRes: TCoffeeDonateOrderInfo;
+  Dlg: TCoffeeDonateDialog;
+begin
+  Mock := TMockCashierTransport.Create;
+  Mock.AlipayEnabled := False;
+  Client := TFoundationCommerceClient.Create('https://deepkit.top', Mock);
+  try
+    DonateCfg := Client.FetchCoffeeDonateConfig('deepmovec');
+    Assert.IsTrue(DonateCfg.Ok);
+    Assert.IsFalse(DonateCfg.AlipayEnabled);
+    OrdRes := Client.CreateCoffeeDonationOrder('deepmovec', 'alipay', 498, '', DonateCfg);
+    Assert.IsFalse(OrdRes.Ok, 'Unconfigured Alipay must fail closed');
+  finally
+    Client.Free;
+  end;
+
+  Cfg := Default(TCoffeeDonateDialogConfig);
+  Cfg.HostAppId := 'deeplaunch';
+  Cfg.BaseUrl := 'https://deepkit.top';
+  Cfg.SuppressExternalBrowser := True;
+  Cfg.Transport := Mock;
+  Dlg := TCoffeeDonateDialog.Create(nil);
+  try
+    Dlg.ConfigureCoffeeDonate(Cfg);
+    Assert.IsTrue(Dlg.TriggerOpenWebCoffeeForTest);
+    Assert.AreEqual('https://deepkit.top/coffee?app=deeplaunch', Dlg.LastWebCoffeeUrl);
+
+    Mock.OfflineMode := True;
+    Dlg.ConfigureCoffeeDonate(Cfg);
+    Assert.IsTrue(Dlg.CurrentConfig.IsOfflineFallback);
+    Assert.AreEqual<Integer>(7, Length(Dlg.CurrentConfig.PresetAmountsMinor));
+    Assert.IsFalse(Dlg.TriggerCreateDonationForTest, 'Offline mode must never create fake donation');
   finally
     Dlg.Free;
   end;

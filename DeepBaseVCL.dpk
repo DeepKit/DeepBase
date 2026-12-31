@@ -59,6 +59,7 @@ contains
   DeepBase.VCL.NotificationBar in 'VCL\DeepBase.VCL.NotificationBar.pas',
   DeepBase.VCL.LicenseStatusPanel in 'VCL\DeepBase.VCL.LicenseStatusPanel.pas',
   DeepBase.VCL.LicenseAuthDialog in 'VCL\DeepBase.VCL.LicenseAuthDialog.pas',
+  DeepBase.VCL.CoffeeDonateDialog in 'VCL\DeepBase.VCL.CoffeeDonateDialog.pas',
   DeepBase.VCL.DBInitWizard in 'VCL\DeepBase.VCL.DBInitWizard.pas',
   DeepBase.VCL.BindableControls in 'VCL\DeepBase.VCL.BindableControls.pas',
   DeepBase.VCL.WaitForm in 'VCL\DeepBase.VCL.WaitForm.pas',

@@ -213,6 +213,59 @@ type
     OnApplySignedEnvelope: TApplySignedEnvelopeFunc;
   end;
 
+  TCoffeeDonateConfig = record
+    PolicyId: string;
+    Title: string;
+    Currency: string;
+    DefaultTarget: string;
+    DefaultTargetLabel: string;
+    SelectedTarget: string;
+    UrlTemplate: string;
+    ErrorMessage: string;
+    PresetAmountsMinor: TArray<Int64>;
+    SelectableApps: TArray<string>;
+    MinMinor: Int64;
+    MaxMinor: Int64;
+    AllowCustomAmount: Boolean;
+    WechatEnabled: Boolean;
+    AlipayEnabled: Boolean;
+    IsOfflineFallback: Boolean;
+    Ok: Boolean;
+  end;
+
+  TCoffeeDonateOrderInfo = record
+    DonationId: string;
+    OutTradeNo: string;
+    Provider: string;
+    TargetAppId: string;
+    QrCodeData: string;
+    PayUrl: string;
+    ErrorMessage: string;
+    AmountMinor: Int64;
+    IsCustomAmount: Boolean;
+    Ok: Boolean;
+  end;
+
+  TCoffeeDonatePollInfo = record
+    DonationId: string;
+    Status: string;
+    PaidAt: string;
+    ErrorMessage: string;
+    AmountMinor: Int64;
+    Ok: Boolean;
+  end;
+
+  TCoffeeDonateDialogConfig = record
+    HostAppId: string;
+    HostDisplayName: string;
+    BaseUrl: string;
+    DefaultAmountMinor: Int64;
+    PureToolMode: Boolean;
+    IsAmbientTrigger: Boolean;
+    SuppressExternalBrowser: Boolean;
+    Transport: IFoundationHttpTransport;
+  end;
+
   TFoundationCommerceClient = class
   private
     FBaseUrl: string;
@@ -247,6 +300,12 @@ type
     { Tier A SMS-free recovery: ONLY returns seat-bounded DK1. offline license code. }
     function RecoverLicenseTierA(const APhone, ATradeNoTail4: string;
       AAmountMinor: Int64; const AAppId, ADeviceId, ADeviceFingerprint: string): TTierARecoverInfo;
+    { Anonymous voluntary coffee donation (matrix.coffee_donation_v1); zero entitlement coupling. }
+    function FetchCoffeeDonateConfig(const AHostAppId: string): TCoffeeDonateConfig;
+    function CreateCoffeeDonationOrder(const ATargetAppId, AProvider: string;
+      AAmountMinor: Int64; const ANote: string;
+      const AConfig: TCoffeeDonateConfig): TCoffeeDonateOrderInfo;
+    function PollCoffeeDonationReadOnly(const ADonationId: string): TCoffeeDonatePollInfo;
 
     { Plain-Chinese license persistence respecting portable.flag (zero HKCU writes). }
     class function SaveOfflineCodeLocal(const AAppId, ACode: string): Boolean; static;
@@ -269,6 +328,11 @@ type
     class function GentleBackoffMs(APollAttempt: Integer): Integer; static;
     class function PlainChineseLoyaltyBadge(APriorOwnedApps: Integer): string; static;
     class function DefaultExpiryHonestyPromise: string; static;
+    class function OfficialProductDisplayName(const AAppId: string): string; static;
+    class function CoffeePresetTierLabel(AAmountMinor: Int64): string; static;
+    class function BuildCoffeeWebUrl(const ABaseUrl, AAppId: string): string; static;
+    class function ShouldShowAmbientCoffeeEntry(APureToolMode: Boolean;
+      const AHostAppId: string): Boolean; static;
   end;
 
 implementation
@@ -1231,6 +1295,410 @@ end;
 class function TFoundationCommerceClient.DefaultExpiryHonestyPromise: string;
 begin
   Result := '不买或到期停续，本机已有资料、票样、文稿与基础导出永久免费可用，绝不锁死。';
+end;
+
+function IsCanonicalCoffeeAppId(const S: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := (S <> '') and (Length(S) <= 64);
+  if not Result then Exit;
+  for I := 1 to Length(S) do
+    if not CharInSet(S[I], ['a'..'z', '0'..'9', '_']) then
+      Exit(False);
+end;
+
+function SanitizeCoffeeNote(const ARaw: string): string;
+var
+  I: Integer;
+  Ch: Char;
+  SB: TStringBuilder;
+begin
+  SB := TStringBuilder.Create;
+  try
+    for I := 1 to Length(ARaw) do
+    begin
+      Ch := ARaw[I];
+      if (Ch = #13) or (Ch = #10) or (Ch = #9) then
+        SB.Append(' ')
+      else if Ord(Ch) >= 32 then
+        SB.Append(Ch);
+    end;
+    Result := Copy(Trim(SB.ToString), 1, 200);
+  finally
+    SB.Free;
+  end;
+end;
+
+function ContainsCoffeeAppId(const AApps: TArray<string>; const ATarget: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to High(AApps) do
+    if AApps[I] = ATarget then
+      Exit(True);
+end;
+
+function ContainsCoffeeAmount(const AAmounts: TArray<Int64>; AValue: Int64): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to High(AAmounts) do
+    if AAmounts[I] = AValue then
+      Exit(True);
+end;
+
+procedure FillDefaultCoffeeConfig(var ACfg: TCoffeeDonateConfig; const AHostAppId: string);
+var
+  CleanHost: string;
+begin
+  CleanHost := LowerCase(Trim(AHostAppId));
+  ACfg := Default(TCoffeeDonateConfig);
+  ACfg.PolicyId := 'matrix.coffee_donation_v1';
+  ACfg.Title := '请开发人员喝一杯咖啡';
+  ACfg.Currency := 'CNY';
+  ACfg.DefaultTarget := 'deep_team';
+  ACfg.DefaultTargetLabel := 'Deep 全家桶团队';
+  ACfg.UrlTemplate := 'https://deepkit.top/coffee?app={app_id}';
+  ACfg.PresetAmountsMinor := [98, 498, 1680, 4980, 9800, 19800, 49800];
+  ACfg.SelectableApps := ['deepinput', 'deeplaunch', 'deepsync', 'deepmovec'];
+  ACfg.MinMinor := 98;
+  ACfg.MaxMinor := 999900;
+  ACfg.AllowCustomAmount := True;
+  ACfg.WechatEnabled := True;
+  ACfg.AlipayEnabled := False;
+  if ContainsCoffeeAppId(ACfg.SelectableApps, CleanHost) then
+    ACfg.SelectedTarget := CleanHost
+  else
+    ACfg.SelectedTarget := ACfg.DefaultTarget;
+end;
+
+function TFoundationCommerceClient.FetchCoffeeDonateConfig(
+  const AHostAppId: string): TCoffeeDonateConfig;
+var
+  CleanHost, Path, ItemStr: string;
+  Res, ProvRes: TFoundationHttpResult;
+  V, ArrVal, PVal, WVal, AVal: TJSONValue;
+  Obj, PObj, WObj, AObj: TJSONObject;
+  Arr: TJSONArray;
+  I: Integer;
+  Amt: Int64;
+begin
+  CleanHost := LowerCase(Trim(AHostAppId));
+  FillDefaultCoffeeConfig(Result, CleanHost);
+  if IsCanonicalCoffeeAppId(CleanHost) then
+    Path := '/dk/donate/config?app=' + TNetEncoding.URL.Encode(CleanHost)
+  else
+    Path := '/dk/donate/config';
+  Res := DoJson('GET', Path, '', '', '');
+  if Res.StatusCode <> 200 then
+  begin
+    Result.IsOfflineFallback := True;
+    Result.Ok := False;
+    Result.ErrorMessage := ExtractJsonDetail(Res.Body,
+      IfThen(Res.ErrorMessage <> '', Res.ErrorMessage, '当前离线，档位仅供参考，请联网后扫码支持'));
+    Exit;
+  end;
+  V := TJSONObject.ParseJSONValue(Res.Body);
+  try
+    if not (V is TJSONObject) then
+    begin
+      Result.IsOfflineFallback := True;
+      Result.Ok := False;
+      Result.ErrorMessage := '咖啡打赏配置格式无效';
+      Exit;
+    end;
+    Obj := TJSONObject(V);
+    Obj.TryGetValue<string>('policy_id', Result.PolicyId);
+    Obj.TryGetValue<string>('title', Result.Title);
+    Obj.TryGetValue<string>('currency', Result.Currency);
+    Obj.TryGetValue<string>('default_target', Result.DefaultTarget);
+    Obj.TryGetValue<string>('default_target_label', Result.DefaultTargetLabel);
+    Obj.TryGetValue<string>('selected_target', Result.SelectedTarget);
+    Obj.TryGetValue<string>('url_template', Result.UrlTemplate);
+    Obj.TryGetValue<Int64>('min_minor', Result.MinMinor);
+    Obj.TryGetValue<Int64>('max_minor', Result.MaxMinor);
+    Obj.TryGetValue<Boolean>('allow_custom_amount', Result.AllowCustomAmount);
+    ArrVal := Obj.GetValue('preset_amounts_minor');
+    if ArrVal is TJSONArray then
+    begin
+      Arr := TJSONArray(ArrVal);
+      if Arr.Count > 0 then
+      begin
+        SetLength(Result.PresetAmountsMinor, Arr.Count);
+        for I := 0 to Arr.Count - 1 do
+        begin
+          Amt := 0;
+          if Arr.Items[I] is TJSONNumber then
+            Amt := TJSONNumber(Arr.Items[I]).AsInt64;
+          Result.PresetAmountsMinor[I] := Amt;
+        end;
+      end;
+    end;
+    ArrVal := Obj.GetValue('selectable_apps');
+    if ArrVal is TJSONArray then
+    begin
+      Arr := TJSONArray(ArrVal);
+      SetLength(Result.SelectableApps, Arr.Count);
+      for I := 0 to Arr.Count - 1 do
+      begin
+        ItemStr := LowerCase(Trim(Arr.Items[I].Value));
+        Result.SelectableApps[I] := ItemStr;
+      end;
+    end;
+    if Result.DefaultTarget = '' then
+      Result.DefaultTarget := 'deep_team';
+    if Result.DefaultTargetLabel = '' then
+      Result.DefaultTargetLabel := 'Deep 全家桶团队';
+    if Result.SelectedTarget = '' then
+    begin
+      if ContainsCoffeeAppId(Result.SelectableApps, CleanHost) then
+        Result.SelectedTarget := CleanHost
+      else
+        Result.SelectedTarget := Result.DefaultTarget;
+    end;
+    if Result.Title = '' then
+      Result.Title := '请开发人员喝一杯咖啡';
+    if Result.MinMinor <= 0 then
+      Result.MinMinor := 98;
+    if Result.MaxMinor < Result.MinMinor then
+      Result.MaxMinor := 999900;
+    Result.Ok := True;
+  finally
+    V.Free;
+  end;
+
+  ProvRes := DoJson('GET', '/dk/commerce/payments/providers', '', '', '');
+  if ProvRes.StatusCode = 200 then
+  begin
+    V := TJSONObject.ParseJSONValue(ProvRes.Body);
+    try
+      if V is TJSONObject then
+      begin
+        PVal := TJSONObject(V).GetValue('providers');
+        if PVal is TJSONObject then
+        begin
+          PObj := TJSONObject(PVal);
+          WVal := PObj.GetValue('wechat_pay');
+          if WVal is TJSONObject then
+          begin
+            WObj := TJSONObject(WVal);
+            WObj.TryGetValue<Boolean>('enabled', Result.WechatEnabled);
+          end;
+          AVal := PObj.GetValue('alipay');
+          if AVal is TJSONObject then
+          begin
+            AObj := TJSONObject(AVal);
+            AObj.TryGetValue<Boolean>('enabled', Result.AlipayEnabled);
+          end;
+        end;
+      end;
+    finally
+      V.Free;
+    end;
+  end;
+end;
+
+function TFoundationCommerceClient.CreateCoffeeDonationOrder(
+  const ATargetAppId, AProvider: string; AAmountMinor: Int64; const ANote: string;
+  const AConfig: TCoffeeDonateConfig): TCoffeeDonateOrderInfo;
+var
+  EffMin, EffMax: Int64;
+  CleanTarget, CleanProvider, CleanNote: string;
+  Req, RespObj, DonObj: TJSONObject;
+  DonVal: TJSONValue;
+  Res: TFoundationHttpResult;
+  V: TJSONValue;
+begin
+  Result := Default(TCoffeeDonateOrderInfo);
+  if AConfig.IsOfflineFallback then
+  begin
+    Result.ErrorMessage := '当前离线，无法生成打赏收款码，请联网后再试';
+    Exit;
+  end;
+  CleanProvider := LowerCase(Trim(AProvider));
+  if (CleanProvider <> 'wechat_pay') and (CleanProvider <> 'alipay') then
+  begin
+    Result.ErrorMessage := '不支持的支付方式，请选用微信支付或支付宝';
+    Exit;
+  end;
+  if (CleanProvider = 'alipay') and (not AConfig.AlipayEnabled) then
+  begin
+    Result.ErrorMessage := '支付宝渠道暂未开通，请使用微信支付';
+    Exit;
+  end;
+  EffMin := Max(1, AConfig.MinMinor);
+  if AConfig.MaxMinor > 0 then EffMax := AConfig.MaxMinor else EffMax := 999900;
+  if (AAmountMinor < EffMin) or (AAmountMinor > EffMax) then
+  begin
+    Result.ErrorMessage := Format('金额须在 %.2f 元至 %.2f 元之间',
+      [EffMin / 100.0, EffMax / 100.0]);
+    Exit;
+  end;
+  if (not AConfig.AllowCustomAmount) and
+     (not ContainsCoffeeAmount(AConfig.PresetAmountsMinor, AAmountMinor)) then
+  begin
+    Result.ErrorMessage := '请选择当前开放的预设档位金额';
+    Exit;
+  end;
+  CleanTarget := LowerCase(Trim(ATargetAppId));
+  if (not IsCanonicalCoffeeAppId(CleanTarget)) or
+     ((CleanTarget <> AConfig.DefaultTarget) and
+      (not ContainsCoffeeAppId(AConfig.SelectableApps, CleanTarget))) then
+    CleanTarget := IfThen(AConfig.DefaultTarget <> '', AConfig.DefaultTarget, 'deep_team');
+  CleanNote := SanitizeCoffeeNote(ANote);
+
+  Req := TJSONObject.Create;
+  try
+    Req.AddPair('target_app_id', CleanTarget);
+    Req.AddPair('amount_minor', TJSONNumber.Create(AAmountMinor));
+    Req.AddPair('channel', 'native');
+    Req.AddPair('provider', CleanProvider);
+    if CleanNote <> '' then
+      Req.AddPair('note', CleanNote);
+    Res := DoJson('POST', '/dk/donate/orders', '', Req.ToJSON, '');
+  finally
+    Req.Free;
+  end;
+  if Res.StatusCode <> 200 then
+  begin
+    Result.ErrorMessage := ExtractJsonDetail(Res.Body,
+      IfThen(Res.ErrorMessage <> '', Res.ErrorMessage, '创建打赏单失败，请稍后重试'));
+    Exit;
+  end;
+  V := TJSONObject.ParseJSONValue(Res.Body);
+  try
+    if not (V is TJSONObject) then
+    begin
+      Result.ErrorMessage := '打赏单响应格式无效';
+      Exit;
+    end;
+    RespObj := TJSONObject(V);
+    Result.Provider := CleanProvider;
+    Result.TargetAppId := CleanTarget;
+    Result.AmountMinor := AAmountMinor;
+    RespObj.TryGetValue<string>('donation_id', Result.DonationId);
+    RespObj.TryGetValue<string>('out_trade_no', Result.OutTradeNo);
+    RespObj.TryGetValue<Int64>('amount_minor', Result.AmountMinor);
+    RespObj.TryGetValue<string>('qr_code_data', Result.QrCodeData);
+    RespObj.TryGetValue<string>('pay_url', Result.PayUrl);
+    DonVal := RespObj.GetValue('donation');
+    if DonVal is TJSONObject then
+    begin
+      DonObj := TJSONObject(DonVal);
+      DonObj.TryGetValue<string>('target_app_id', Result.TargetAppId);
+      DonObj.TryGetValue<Boolean>('is_custom_amount', Result.IsCustomAmount);
+    end;
+    Result.Ok := Result.DonationId <> '';
+    if not Result.Ok then
+      Result.ErrorMessage := '未收到有效的打赏单编号';
+  finally
+    V.Free;
+  end;
+end;
+
+function TFoundationCommerceClient.PollCoffeeDonationReadOnly(
+  const ADonationId: string): TCoffeeDonatePollInfo;
+var
+  CleanId: string;
+  Res: TFoundationHttpResult;
+  V: TJSONValue;
+  Obj: TJSONObject;
+begin
+  Result := Default(TCoffeeDonatePollInfo);
+  CleanId := Trim(ADonationId);
+  if (CleanId = '') or (Pos('/', CleanId) > 0) or (Pos('\', CleanId) > 0) or
+     (Pos('..', CleanId) > 0) or (Length(CleanId) > 128) then
+  begin
+    Result.ErrorMessage := '打赏单编号无效';
+    Exit;
+  end;
+  Res := DoJson('GET', '/dk/donate/orders/' + TNetEncoding.URL.Encode(CleanId), '', '', '');
+  if Res.StatusCode <> 200 then
+  begin
+    Result.ErrorMessage := ExtractJsonDetail(Res.Body,
+      IfThen(Res.ErrorMessage <> '', Res.ErrorMessage, '查询打赏状态失败'));
+    Exit;
+  end;
+  V := TJSONObject.ParseJSONValue(Res.Body);
+  try
+    if not (V is TJSONObject) then Exit;
+    Obj := TJSONObject(V);
+    Obj.TryGetValue<string>('donation_id', Result.DonationId);
+    Obj.TryGetValue<string>('status', Result.Status);
+    Obj.TryGetValue<Int64>('amount_minor', Result.AmountMinor);
+    Obj.TryGetValue<string>('paid_at', Result.PaidAt);
+    Result.Ok := Result.Status <> '';
+  finally
+    V.Free;
+  end;
+end;
+
+class function TFoundationCommerceClient.OfficialProductDisplayName(
+  const AAppId: string): string;
+var
+  Clean: string;
+begin
+  Clean := LowerCase(Trim(AAppId));
+  if Clean = 'deep_team' then Result := 'Deep 全家桶团队'
+  else if Clean = 'duerun' then Result := 'DueRun 准点办'
+  else if Clean = 'printemo' then Result := 'PrintEmo 打印易'
+  else if Clean = 'deepwebgw' then Result := 'deepWebGW 轮渡'
+  else if Clean = 'deepprism' then Result := 'DeepPrism 深比'
+  else if Clean = 'hj' then Result := '唤金'
+  else if Clean = 'deepmovec' then Result := 'DeepMoveC 深腾'
+  else if Clean = 'deeplaunch' then Result := 'DeepLaunch 深启'
+  else if Clean = 'deepsync' then Result := 'DeepSync 全能同步'
+  else if Clean = 'deepfetch' then Result := 'DeepFetch 顺存'
+  else if Clean = 'deepcharset' then Result := 'DeepCharset 码到成功'
+  else if Clean = 'deepsvg' then Result := 'DeepSVG 深矢'
+  else if Clean = 'deepinput' then Result := 'DeepInput 深触'
+  else if Clean = 'deeprw' then Result := 'DeepRW 深研'
+  else if Clean = 'astold' then Result := 'AsTold 照办'
+  else if Clean = 'deepuimap' then Result := 'DeepUiMap 复径'
+  else if Clean = 'aswish' then Result := 'AsWish 如愿'
+  else if Clean = 'reset_board' then Result := 'AI 额度重置实时看板'
+  else Result := Clean;
+end;
+
+class function TFoundationCommerceClient.CoffeePresetTierLabel(
+  AAmountMinor: Int64): string;
+begin
+  case AAmountMinor of
+    98: Result := '0.98 元 · 挂耳';
+    498: Result := '4.98 元 · 美式';
+    1680: Result := '16.80 元 · 拿铁';
+    4980: Result := '49.80 元 · 手冲';
+    9800: Result := '98.00 元 · 双份';
+    19800: Result := '198.00 元 · 一壶';
+    49800: Result := '498.00 元 · 一台';
+  else
+    Result := Format('%.2f 元', [AAmountMinor / 100.0]);
+  end;
+end;
+
+class function TFoundationCommerceClient.BuildCoffeeWebUrl(
+  const ABaseUrl, AAppId: string): string;
+var
+  Base, CleanApp: string;
+begin
+  Base := Trim(ABaseUrl);
+  if Base = '' then Base := 'https://deepkit.top';
+  while Base.EndsWith('/') do
+    Delete(Base, Length(Base), 1);
+  CleanApp := LowerCase(Trim(AAppId));
+  if IsCanonicalCoffeeAppId(CleanApp) then
+    Result := Base + '/coffee?app=' + CleanApp
+  else
+    Result := Base + '/coffee';
+end;
+
+class function TFoundationCommerceClient.ShouldShowAmbientCoffeeEntry(
+  APureToolMode: Boolean; const AHostAppId: string): Boolean;
+begin
+  Result := (not APureToolMode) and (LowerCase(Trim(AHostAppId)) <> 'deepinput');
 end;
 
 end.
