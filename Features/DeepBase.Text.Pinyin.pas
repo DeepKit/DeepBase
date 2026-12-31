@@ -55,6 +55,7 @@ type
     procedure EnsureCapacity(TokCount, QueryLen: Integer);
   end;
 
+  PDbPinyinNamePoolEntry = ^TDbPinyinNamePoolEntry;
   TDbPinyinNamePoolEntry = packed record
     TokenOffset: UInt32;
     TokenCount: UInt16;
@@ -62,11 +63,36 @@ type
     InitLen: UInt16;
   end;
 
+  PDbPinyinPoolToken = ^TDbPinyinPoolToken;
   TDbPinyinPoolToken = packed record
     SourceStart: UInt16;
     Flags: Byte;      // bit0=IsHanzi, bit1=IsWordStart
     ReadingCount: Byte;
     ReadingOffset: UInt32;
+  end;
+
+  // Zero-heap read-only mapped view over flat sorted Pinyin sections (.dbidx v2).
+  // NameIds MUST be strictly ascending; zero TDictionary allocated.
+  TDbPinyinMappedView = record
+    NameIds: PUInt32;
+    Entries: PDbPinyinNamePoolEntry;
+    Tokens: PDbPinyinPoolToken;
+    Readings: System.PWord;
+    Initials: PByte;
+    EntryCount: UInt32;
+    TokenCount: UInt32;
+    ReadingCount: UInt32;
+    InitialCount: UInt32;
+    procedure Clear;
+    function IsEmpty: Boolean; inline;
+    function FindEntryIndex(NameId: UInt32): Integer;
+    function TryFindSequential(NameId: UInt32; var Cursor: UInt32; out EntryIdx: Integer): Boolean;
+    function HasEntry(NameId: UInt32): Boolean;
+    function InitialsMatchPrefix(NameId: UInt32; const LowerQuery: string): Boolean;
+    function MatchEntryIndex(EntryIdx: Integer; const LowerQuery: string;
+      var Scratch: TDbPinyinScratch; out MatchKind: TDbPinyinMatchKind): Boolean;
+    function MatchNameId(NameId: UInt32; const LowerQuery: string;
+      var Scratch: TDbPinyinScratch; out MatchKind: TDbPinyinMatchKind): Boolean;
   end;
 
   // Compact CJK-only index keyed by NameId (non-Hanzi names are NOT stored).
@@ -88,6 +114,9 @@ type
     function AddTokenSlot: Integer;
     function AddReading(Code: Word): UInt32;
     function AddInitial(Ch: Byte): UInt32;
+    function GetTokensPtr: PDbPinyinPoolToken;
+    function GetReadingsPtr: System.PWord;
+    function GetInitialsPtr: PByte;
   public
     constructor Create;
     destructor Destroy; override;
@@ -95,12 +124,17 @@ type
     procedure TrimExcess;
     function AddName(NameId: UInt32; const Name: string): Boolean;
     function HasEntry(NameId: UInt32): Boolean;
+    function TryGetEntryRaw(NameId: UInt32; out Entry: TDbPinyinNamePoolEntry): Boolean;
     function MatchNameId(NameId: UInt32; const LowerQuery: string;
       var Scratch: TDbPinyinScratch; out MatchKind: TDbPinyinMatchKind): Boolean;
     function InitialsMatchPrefix(NameId: UInt32; const LowerQuery: string): Boolean;
     property EntryCount: Integer read FEntryCount;
     property TokenCount: Integer read FTokenCount;
     property ReadingCount: Integer read FReadingCount;
+    property InitialCount: Integer read FInitialCount;
+    property TokensPtr: PDbPinyinPoolToken read GetTokensPtr;
+    property ReadingsPtr: System.PWord read GetReadingsPtr;
+    property InitialsPtr: PByte read GetInitialsPtr;
   end;
 
 procedure EnsurePinyinReady;
@@ -1025,6 +1059,44 @@ begin
   Result := FEntryMap.ContainsKey(NameId);
 end;
 
+function TDbPinyinNamePool.TryGetEntryRaw(NameId: UInt32;
+  out Entry: TDbPinyinNamePoolEntry): Boolean;
+var
+  Idx: Integer;
+begin
+  Entry := System.Default(TDbPinyinNamePoolEntry);
+  if FEntryMap.TryGetValue(NameId, Idx) then
+  begin
+    Entry := FEntries[Idx];
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+function TDbPinyinNamePool.GetTokensPtr: PDbPinyinPoolToken;
+begin
+  if Length(FTokens) > 0 then
+    Result := @FTokens[0]
+  else
+    Result := nil;
+end;
+
+function TDbPinyinNamePool.GetReadingsPtr: System.PWord;
+begin
+  if Length(FReadings) > 0 then
+    Result := @FReadings[0]
+  else
+    Result := nil;
+end;
+
+function TDbPinyinNamePool.GetInitialsPtr: PByte;
+begin
+  if Length(FInitials) > 0 then
+    Result := @FInitials[0]
+  else
+    Result := nil;
+end;
+
 function TDbPinyinNamePool.InitialsMatchPrefix(NameId: UInt32;
   const LowerQuery: string): Boolean;
 var
@@ -1163,6 +1235,261 @@ begin
     Exit(False);
   MatchKind := LBestKind;
   Result := True;
+end;
+
+{ TDbPinyinMappedView }
+
+procedure TDbPinyinMappedView.Clear;
+begin
+  NameIds := nil;
+  Entries := nil;
+  Tokens := nil;
+  Readings := nil;
+  Initials := nil;
+  EntryCount := 0;
+  TokenCount := 0;
+  ReadingCount := 0;
+  InitialCount := 0;
+end;
+
+function TDbPinyinMappedView.IsEmpty: Boolean;
+begin
+  Result := (EntryCount = 0) or (NameIds = nil) or (Entries = nil);
+end;
+
+function TDbPinyinMappedView.FindEntryIndex(NameId: UInt32): Integer;
+var
+  Lo, Hi, Mid: Int64;
+  V: UInt32;
+begin
+  if (EntryCount = 0) or (NameIds = nil) then
+    Exit(-1);
+  Lo := 0;
+  Hi := Int64(EntryCount) - 1;
+  while Lo <= Hi do
+  begin
+    Mid := Lo + ((Hi - Lo) shr 1);
+    V := PUInt32(PByte(NameIds) + NativeUInt(Mid) * SizeOf(UInt32))^;
+    if V = NameId then
+      Exit(Integer(Mid))
+    else if V < NameId then
+      Lo := Mid + 1
+    else
+      Hi := Mid - 1;
+  end;
+  Result := -1;
+end;
+
+function TDbPinyinMappedView.TryFindSequential(NameId: UInt32;
+  var Cursor: UInt32; out EntryIdx: Integer): Boolean;
+var
+  V: UInt32;
+begin
+  EntryIdx := -1;
+  if (EntryCount = 0) or (NameIds = nil) then
+    Exit(False);
+  while Cursor < EntryCount do
+  begin
+    V := PUInt32(PByte(NameIds) + NativeUInt(Cursor) * SizeOf(UInt32))^;
+    if V < NameId then
+      Inc(Cursor)
+    else if V = NameId then
+    begin
+      EntryIdx := Integer(Cursor);
+      Inc(Cursor);
+      Exit(True);
+    end
+    else
+      Exit(False);
+  end;
+  Result := False;
+end;
+
+function TDbPinyinMappedView.HasEntry(NameId: UInt32): Boolean;
+begin
+  Result := FindEntryIndex(NameId) >= 0;
+end;
+
+function TDbPinyinMappedView.InitialsMatchPrefix(NameId: UInt32;
+  const LowerQuery: string): Boolean;
+var
+  LEntryIdx, I, LQLen: Integer;
+  LEntry: TDbPinyinNamePoolEntry;
+  LInitPtr: PByte;
+begin
+  LQLen := Length(LowerQuery);
+  if (LQLen = 0) or (Initials = nil) then
+    Exit(False);
+  LEntryIdx := FindEntryIndex(NameId);
+  if LEntryIdx < 0 then
+    Exit(False);
+  LEntry := PDbPinyinNamePoolEntry(PByte(Entries) + NativeUInt(LEntryIdx) * SizeOf(TDbPinyinNamePoolEntry))^;
+  if (LEntry.InitLen < LQLen) or (UInt64(LEntry.InitOffset) + UInt64(LQLen) > UInt64(InitialCount)) then
+    Exit(False);
+  LInitPtr := PByte(Initials) + NativeUInt(LEntry.InitOffset);
+  for I := 0 to LQLen - 1 do
+    if LInitPtr[I] <> Byte(Ord(LowerQuery[I + 1])) then
+      Exit(False);
+  Result := True;
+end;
+
+function TDbPinyinMappedView.MatchEntryIndex(EntryIdx: Integer;
+  const LowerQuery: string; var Scratch: TDbPinyinScratch;
+  out MatchKind: TDbPinyinMatchKind): Boolean;
+var
+  LEntry: TDbPinyinNamePoolEntry;
+  LTokBase, LTokCount, LQLen, LStartTok, LStride, LVisBytes: Integer;
+  LBestKind: TDbPinyinMatchKind;
+  LToksBase: PDbPinyinPoolToken;
+  LReadsBase: System.PWord;
+  LReadTotal: UInt32;
+
+  function GetTok(Idx: Integer): TDbPinyinPoolToken;
+  begin
+    Result := PDbPinyinPoolToken(PByte(LToksBase) + NativeUInt(Idx) * SizeOf(TDbPinyinPoolToken))^;
+  end;
+
+  function GetRead(Idx: UInt32): Word;
+  begin
+    Result := System.PWord(PByte(LReadsBase) + NativeUInt(Idx) * SizeOf(Word))^;
+  end;
+
+  procedure RecordCand(AStart, AEndTok, ADepth: Integer;
+    AUsedFull, APartialTail: Boolean);
+  var
+    LKind: TDbPinyinMatchKind;
+    I: Integer;
+  begin
+    LKind := ClassifyMatch(AStart, AEndTok, LTokCount,
+      (GetTok(LTokBase + AStart).Flags and CTokFlagWordStart) <> 0,
+      AUsedFull, APartialTail);
+    if (LKind = pmkNone) or (KindRank(LKind) <= KindRank(LBestKind)) then
+      Exit;
+    LBestKind := LKind;
+    Scratch.BestCount := ADepth;
+    for I := 0 to ADepth - 1 do
+      Scratch.BestToks[I] := Scratch.MatchedToks[I];
+  end;
+
+  procedure TryMatchMapped(ATokIdx, AQIdx, ADepth: Integer;
+    AUsedFull, AHasHanzi: Boolean);
+  var
+    LStateIdx, R: Integer;
+    LReadOff: UInt32;
+    LTok: TDbPinyinPoolToken;
+    LCode: Word;
+    LNextHasHanzi: Boolean;
+    LSyl: ShortString;
+    LChByte: Byte;
+  begin
+    if (ATokIdx >= LTokCount) or (AQIdx > LQLen) then
+      Exit;
+    LStateIdx := (ATokIdx * LStride + (AQIdx - 1)) * 4 +
+      (Ord(AUsedFull) shl 1) + Ord(AHasHanzi);
+    if Scratch.Visited[LStateIdx] <> 0 then
+      Exit;
+    Scratch.Visited[LStateIdx] := 1;
+    LTok := GetTok(LTokBase + ATokIdx);
+    LNextHasHanzi := AHasHanzi or ((LTok.Flags and CTokFlagHanzi) <> 0);
+    Scratch.MatchedToks[ADepth] := ATokIdx;
+    LReadOff := LTok.ReadingOffset;
+    if UInt64(LReadOff) + UInt64(LTok.ReadingCount) > UInt64(LReadTotal) then
+      Exit;
+    for R := 0 to Integer(LTok.ReadingCount) - 1 do
+    begin
+      LCode := GetRead(LReadOff + UInt32(R));
+      if LCode >= CSyllableCodeBase then
+      begin
+        if (LCode - CSyllableCodeBase) > High(CSyllableAnchors) then
+          Continue;
+        LSyl := CSyllableAnchors[LCode - CSyllableCodeBase].Syllable;
+        if (Length(LSyl) > 1) and ReadingMatchesAtShort(LSyl, LowerQuery, AQIdx, LQLen) then
+        begin
+          if AQIdx + Length(LSyl) - 1 = LQLen then
+          begin
+            if LNextHasHanzi then
+              RecordCand(LStartTok, ATokIdx, ADepth + 1, True, False);
+          end
+          else
+            TryMatchMapped(ATokIdx + 1, AQIdx + Length(LSyl), ADepth + 1, True, LNextHasHanzi);
+        end;
+        if (Length(LSyl) > 1) and PartialReadingMatchesEndShort(LSyl, LowerQuery, AQIdx, LQLen) and LNextHasHanzi then
+          RecordCand(LStartTok, ATokIdx, ADepth + 1, True, True);
+        if Ord(LowerQuery[AQIdx]) = Ord(LSyl[1]) then
+        begin
+          if AQIdx = LQLen then
+          begin
+            if LNextHasHanzi then
+              RecordCand(LStartTok, ATokIdx, ADepth + 1, AUsedFull, False);
+          end
+          else
+            TryMatchMapped(ATokIdx + 1, AQIdx + 1, ADepth + 1, AUsedFull, LNextHasHanzi);
+        end;
+      end
+      else
+      begin
+        LChByte := Byte(LCode);
+        if Ord(LowerQuery[AQIdx]) = LChByte then
+        begin
+          if AQIdx = LQLen then
+          begin
+            if LNextHasHanzi then
+              RecordCand(LStartTok, ATokIdx, ADepth + 1, AUsedFull, False);
+          end
+          else
+            TryMatchMapped(ATokIdx + 1, AQIdx + 1, ADepth + 1, AUsedFull, LNextHasHanzi);
+        end;
+      end;
+    end;
+  end;
+
+begin
+  MatchKind := pmkNone;
+  Scratch.BestCount := 0;
+  LQLen := Length(LowerQuery);
+  if (LQLen = 0) or (not IsValidQuery(LowerQuery)) or
+     (EntryIdx < 0) or (UInt32(EntryIdx) >= EntryCount) or
+     (Entries = nil) or (Tokens = nil) or (Readings = nil) then
+    Exit(False);
+  LEntry := PDbPinyinNamePoolEntry(PByte(Entries) + NativeUInt(EntryIdx) * SizeOf(TDbPinyinNamePoolEntry))^;
+  LTokBase := Integer(LEntry.TokenOffset);
+  LTokCount := Integer(LEntry.TokenCount);
+  if (LTokCount = 0) or (UInt64(LEntry.TokenOffset) + UInt64(LEntry.TokenCount) > UInt64(TokenCount)) then
+    Exit(False);
+
+  LToksBase := Tokens;
+  LReadsBase := Readings;
+  LReadTotal := ReadingCount;
+  Scratch.EnsureCapacity(LTokCount, LQLen);
+  LStride := LQLen;
+  LVisBytes := LTokCount * LStride * 4;
+  LBestKind := pmkNone;
+  for LStartTok := 0 to LTokCount - 1 do
+  begin
+    if (LStartTok > 0) and (LQLen < 2) then
+      Continue;
+    if KindRank(LBestKind) >= KindRank(pmkFullExact) then
+      Break;
+    FillChar(Scratch.Visited[0], LVisBytes, 0);
+    TryMatchMapped(LStartTok, 1, 0, False, False);
+  end;
+  if LBestKind = pmkNone then
+    Exit(False);
+  MatchKind := LBestKind;
+  Result := True;
+end;
+
+function TDbPinyinMappedView.MatchNameId(NameId: UInt32;
+  const LowerQuery: string; var Scratch: TDbPinyinScratch;
+  out MatchKind: TDbPinyinMatchKind): Boolean;
+var
+  Idx: Integer;
+begin
+  MatchKind := pmkNone;
+  Idx := FindEntryIndex(NameId);
+  if Idx < 0 then
+    Exit(False);
+  Result := MatchEntryIndex(Idx, LowerQuery, Scratch, MatchKind);
 end;
 
 initialization

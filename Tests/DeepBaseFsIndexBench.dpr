@@ -14,13 +14,17 @@ program DeepBaseFsIndexBench;
 
 uses
   System.SysUtils,
+  System.IOUtils,
   System.Generics.Collections,
   Winapi.Windows,
   DeepBase.FS.IndexContract in '..\Core\DeepBase.FS.IndexContract.pas',
   DeepBase.Text.Pinyin in '..\Features\DeepBase.Text.Pinyin.pas',
   DeepBase.FS.NtfsIndex in '..\Features\DeepBase.FS.NtfsIndex.pas',
   IndexSvc.Visibility in '..\Tools\IndexService\IndexSvc.Visibility.pas',
-  IndexSvc.Engine in '..\Tools\IndexService\IndexSvc.Engine.pas';
+  IndexSvc.MmapStore in '..\Tools\IndexService\IndexSvc.MmapStore.pas',
+  IndexSvc.DeltaOverlay in '..\Tools\IndexService\IndexSvc.DeltaOverlay.pas',
+  IndexSvc.Engine in '..\Tools\IndexService\IndexSvc.Engine.pas',
+  IndexSvc.Snapshot in '..\Tools\IndexService\IndexSvc.Snapshot.pas';
 
 type
   TProcessMemoryCountersEx = record
@@ -111,7 +115,14 @@ var
   TReq: TDbFsScanTreeRequest;
   TRes: TDbFsScanTreeResult;
   StreamCount: Integer;
-  HanPrefix: string;
+  HanPrefix, MmapDir, VolSafe, Err: string;
+  RssMmap, PrivMmap, MmapCommitMs, StatsMs: Double;
+  EngMmap: TDbVolumeIndexEngine;
+  View: IDbMmapSnapshotView;
+  LoadedGen: UInt64;
+  DummyJ: TDbUsnJournalInfo;
+  StRes: TDbFsStatsResult;
+  MmapHotLats: TArray<Double>;
 begin
   QueryPerformanceFrequency(Freq);
   EnsurePinyinReady;
@@ -226,12 +237,69 @@ begin
       if RssNow > RssStreamPeak then
         RssStreamPeak := RssNow;
       Writeln(Format(',"stream_items":%d,"stream_rss_before_mb":%.2f,' +
-        '"stream_rss_peak_mb":%.2f,"stream_rss_delta_mb":%.2f,"stream_ok":%s}',
+        '"stream_rss_peak_mb":%.2f,"stream_rss_delta_mb":%.2f,"stream_ok":%s',
         [StreamCount, RssStreamBefore, RssStreamPeak,
          RssStreamPeak - RssStreamBefore, LowerCase(BoolToStr(TRes.Ok, True))]));
-    end
-    else
-      Writeln('}');
+    end;
+
+    // v2 Mmap commit + clean remount Private Commit & cold/hot/stats benchmark (zero EmptyWorkingSet!)
+    MmapDir := TPath.Combine(TPath.GetTempPath, 'db_bench_mmap_' + IntToStr(GetCurrentProcessId));
+    ForceDirectories(MmapDir);
+    EngMmap := nil;
+    DummyJ := System.Default(TDbUsnJournalInfo);
+    try
+      QueryPerformanceCounter(T0);
+      if Eng.CommitToMmapSnapshot(MmapDir, Err) then
+      begin
+        QueryPerformanceCounter(T1);
+        MmapCommitMs := (T1 - T0) * 1000.0 / Freq;
+        VolSafe := VolumeSafeToken(Eng.VolumeGuid);
+        FreeAndNil(Eng);
+        HeapCompact(GetProcessHeap, 0);
+        if OpenBestSnapshotView(MmapDir, VolSafe, DummyJ, False, View, LoadedGen, Err) then
+        begin
+          EngMmap := TDbVolumeIndexEngine.Create('\\?\Volume{bench}\', 'Z:\', 999, 4096);
+          EngMmap.MountMmapSnapshot(View, LoadedGen);
+          View := nil;
+          EngMmap.SetVolumeState(vsReady);
+          QueryMemMB(RssMmap, PrivMmap);
+
+          SetLength(MmapHotLats, 10);
+          for Q := 0 to High(MmapHotLats) do
+          begin
+            SReq := TDbFsSearchRequest.Default(Queries[Q mod Length(Queries)]);
+            SReq.Limit := 50;
+            SReq.Sort := ssRelevance;
+            SReq.UsePinyin := True;
+            QueryPerformanceCounter(QT0);
+            SRes := EngMmap.Search(SReq, Caller, Vis);
+            QueryPerformanceCounter(QT1);
+            MmapHotLats[Q] := (QT1 - QT0) * 1000.0 / Freq;
+          end;
+          TArray.Sort<Double>(MmapHotLats);
+
+          QueryPerformanceCounter(QT0);
+          StRes := EngMmap.Stats(TDbFsStatsRequest.Default('Z:\'), Caller, Vis);
+          QueryPerformanceCounter(QT1);
+          StatsMs := (QT1 - QT0) * 1000.0 / Freq;
+
+          Writeln(Format(',"mmap_v2":{"commit_ms":%.1f,"rss_mb":%.2f,"private_mb":%.2f,' +
+            '"private_delta_mb":%.2f,"search_p50_ms":%.2f,"search_p95_ms":%.2f,' +
+            '"stats_ms":%.2f,"stats_ok":%s}}',
+            [MmapCommitMs, RssMmap, PrivMmap, PrivMmap - Priv0,
+             Percentile(MmapHotLats, 0.5), Percentile(MmapHotLats, 0.95),
+             StatsMs, LowerCase(BoolToStr(StRes.Ok, True))]));
+        end
+        else
+          Writeln(',"mmap_v2":{"error":"mount_failed"}}');
+      end
+      else
+        Writeln(',"mmap_v2":{"error":"commit_failed"}}');
+    finally
+      EngMmap.Free;
+      if TDirectory.Exists(MmapDir) then
+        TDirectory.Delete(MmapDir, True);
+    end;
   finally
     Eng.Free;
   end;

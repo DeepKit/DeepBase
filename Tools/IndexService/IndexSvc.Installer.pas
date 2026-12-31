@@ -320,6 +320,27 @@ begin
   end;
 end;
 
+function DeleteDirWithRetry(const DirPath: string; MaxWaitMs: Cardinal = 5000): Boolean;
+var
+  Deadline: UInt64;
+begin
+  if not TDirectory.Exists(DirPath) then
+    Exit(True);
+  Deadline := GetTickCount64 + UInt64(MaxWaitMs);
+  while True do
+  begin
+    try
+      TDirectory.Delete(DirPath, True);
+    except
+    end;
+    if not TDirectory.Exists(DirPath) then
+      Exit(True);
+    if GetTickCount64 >= Deadline then
+      Exit(False);
+    Sleep(100);
+  end;
+end;
+
 function UninstallIndexService(PurgeData: Boolean;
   out ErrorMessage: string): Boolean;
 var
@@ -368,19 +389,11 @@ begin
   end;
 
   TargetDir := ExtractFileDir(GetDefaultProtectedServiceExePath);
-  if TDirectory.Exists(TargetDir) then
-  try
-    TDirectory.Delete(TargetDir, True);
-  except
-  end;
+  DeleteDirWithRetry(TargetDir, 5000);
   if PurgeData then
   begin
     DataDir := GetDefaultDataDir;
-    if TDirectory.Exists(DataDir) then
-    try
-      TDirectory.Delete(DataDir, True);
-    except
-    end;
+    DeleteDirWithRetry(DataDir, 5000);
   end;
   Result := True;
 end;

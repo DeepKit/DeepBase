@@ -26,12 +26,15 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.SyncObjs,
   System.Generics.Collections,
   Winapi.Windows,
   DeepBase.FS.IndexContract,
   DeepBase.FS.NtfsIndex,
   DeepBase.Text.Pinyin,
-  IndexSvc.Visibility;
+  IndexSvc.Visibility,
+  IndexSvc.MmapStore,
+  IndexSvc.DeltaOverlay;
 
 const
   DB_OBJ_FLAG_DIR = $01;
@@ -44,22 +47,17 @@ const
   DB_EDGE_DELETED = $80;
   DB_EDGE_STATE_MASK = $0F;
 
-  DB_DEFAULT_CHANGE_RING_CAP = 65536;
+  DB_DEFAULT_CHANGE_RING_CAP = 4096;
   DB_INVALID_IDX = UInt32($FFFFFFFF);
   DB_LARGE_DIR_THRESHOLD = 4096;
 
 type
-  // Re-exported from IndexSvc.Visibility for source compatibility.
+  // Re-exported from IndexSvc.Visibility & IndexSvc.MmapStore for source compatibility.
   TDbVisibilityCheckResult = IndexSvc.Visibility.TDbVisibilityCheckResult;
   TDbCallerVisContext = IndexSvc.Visibility.TDbCallerVisContext;
   IDbVisibilityChecker = IndexSvc.Visibility.IDbVisibilityChecker;
   TWin32ReparseSafeVisibilityChecker = IndexSvc.Visibility.TWin32ReparseSafeVisibilityChecker;
-
-  TDbDirMetaRow = packed record
-    FirstChildEdge: UInt32;
-    DirVersion: UInt32;
-    SecurityEpoch: UInt32;
-  end;
+  TDbDirMetaRow = IndexSvc.MmapStore.TDbDirMetaRow;
 
   TDbChangeRingEntry = record
     Seq: UInt64;
@@ -172,6 +170,15 @@ type
     FVisCacheLock: THandle;
     FVisCache: TDictionary<string, UInt64>; // key -> expire tick
 
+    // v2 read-only mmap view + two-layer USN delta overlay (zero heap bloat).
+    FMappedMode: Boolean;
+    FBaseView: IDbMmapSnapshotView;
+    FFrozenDelta: TDbIndexDeltaOverlay;
+    FDelta: TDbIndexDeltaOverlay;
+    FCompactionLock: TCriticalSection;
+    FRetiredFiles: TList<string>;
+    FActiveGeneration: UInt64;
+
     procedure LockShared;
     procedure UnlockShared;
     procedure LockExclusive;
@@ -182,12 +189,44 @@ type
     procedure EnsureEdgeCap(Need: UInt32);
     procedure GrowIdSlots;
     procedure GrowNameSlots;
+    procedure ReleaseBuildHeapArraysLocked;
 
     function HashFileId(const Id: TDbFileId128): UInt64; inline;
     function HashBytes(P: PByte; Len: Integer): UInt64; inline;
+    function TotalObjCountLocked: UInt32; inline;
+    function TotalDirMetaCountLocked: UInt32; inline;
+    function TotalEdgeCountLocked: UInt32; inline;
+    function TotalNameCountLocked: UInt32; inline;
+    function FailedDirCountLocked: UInt64;
+    function IsDirFailedLocked(const DirId: TDbFileId128): Boolean;
+
     function FindObjIdxLocked(const Id: TDbFileId128): UInt32;
     procedure InsertIdSlotLocked(const Id: TDbFileId128; ObjIdx: UInt32);
     function GetObjFileIdLocked(ObjIdx: UInt32): TDbFileId128;
+    function GetObjAttrsLocked(ObjIdx: UInt32): DWORD;
+    function GetObjFlagsLocked(ObjIdx: UInt32): Byte;
+    function GetObjFirstEdgeLocked(ObjIdx: UInt32): UInt32;
+    function GetObjDirMetaIdxLocked(ObjIdx: UInt32): UInt32;
+    function GetObjEndOfFileLocked(ObjIdx: UInt32): UInt64;
+    function GetObjAllocSizeLocked(ObjIdx: UInt32): UInt64;
+    function GetObjLastWriteUtcLocked(ObjIdx: UInt32): UInt64;
+    function GetDirMetaLocked(DirMetaIdx: UInt32): TDbDirMetaRow;
+    procedure SetDirMetaLocked(DirMetaIdx: UInt32; const Row: TDbDirMetaRow);
+    function GetEdgeParentLocked(EdgeIdx: UInt32): UInt32;
+    function GetEdgeChildLocked(EdgeIdx: UInt32): UInt32;
+    function GetEdgeNameIdLocked(EdgeIdx: UInt32): UInt32;
+    function GetEdgeNextSiblingLocked(EdgeIdx: UInt32): UInt32;
+    function GetEdgeNextObjEdgeLocked(EdgeIdx: UInt32): UInt32;
+    function GetEdgeStateLocked(EdgeIdx: UInt32): Byte;
+    procedure SetEdgeStateLocked(EdgeIdx: UInt32; State: Byte);
+
+    function AddObjectLocked(const FileId: TDbFileId128; Attrs: DWORD; Flags: Byte;
+      EndOfFile, AllocSize, LastWriteUtc: UInt64; HasMeta: Boolean): UInt32;
+    procedure UpdateObjectMetaLocked(ObjIdx: UInt32; Attrs: DWORD; Flags: Byte;
+      EndOfFile, AllocSize, LastWriteUtc: UInt64; HasMeta: Boolean);
+    procedure SetObjFirstEdgeLocked(ObjIdx, EdgeIdx: UInt32);
+    procedure SetObjDirMetaIdxLocked(ObjIdx, DirMetaIdx: UInt32);
+
     function GetOrAddNameLocked(const RawName: string; AddToPinyin: Boolean): UInt32;
     function GetNameLocked(NameId: UInt32): string;
     function FindEdgeLocked(ParentObj, ChildObj, NameId: UInt32): UInt32;
@@ -207,6 +246,9 @@ type
       const Caller: TDbCallerVisContext; const ChainIds: TArray<TDbFileId128>;
       const ChainNames: TArray<string>; RequireListOnLast: Boolean;
       out UsedRetryExhaust: Boolean): TDbVisibilityCheckResult;
+    function GetObjectCount: UInt32;
+    function GetEdgeCount: UInt32;
+    function GetNameCount: UInt32;
   public
     constructor Create(const AVolumeGuid, ADriveRoot: string;
       AVolumeSerial: UInt64; AChangeRingCap: Integer = DB_DEFAULT_CHANGE_RING_CAP);
@@ -219,6 +261,7 @@ type
     procedure MarkDirFailed(const DirId: TDbFileId128);
     procedure ClearDirFailed(const DirId: TDbFileId128);
     procedure PublishAppliedWatermark(JournalId: UInt64; AppliedUsn: Int64);
+    function LookupObjIdx(const Id: TDbFileId128): UInt32;
 
     // Mutators (acquire exclusive SRWLOCK atomically with ChangeRing).
     procedure UpsertObject(const FileId, ParentFileId: TDbFileId128;
@@ -250,11 +293,18 @@ type
       const Caller: TDbCallerVisContext;
       const Checker: IDbVisibilityChecker): TDbFsStatsResult;
 
-    // Snapshot import/export (never persists ChangeLogEpochGuid).
+    // Snapshot import/export & v2 mmap lifecycle (never persists ChangeLogEpochGuid).
     function ExportSnapshot: TDbSnapshotRawData;
     procedure ImportSnapshot(const Data: TDbSnapshotRawData);
     procedure ImportSnapshotConsume(var Data: TDbSnapshotRawData);
     procedure TrimPinyinExcess;
+    function MountMmapSnapshot(const View: IDbMmapSnapshotView; Generation: UInt64): Boolean;
+    function CommitToMmapSnapshot(const DataDir: string; out ErrorMessage: string): Boolean;
+    function IsMappedMode: Boolean;
+    function ActiveGeneration: UInt64;
+    function DeltaOpsCount: UInt64;
+    function DeltaEstimatedBytes: UInt64;
+    procedure RetryRetiredFileDeletes;
 
     // Build minimal verifiable parent reconcile scopes for a change event.
     function ComputeReconcileScope(const RootId, OldParentId, NewParentId: TDbFileId128;
@@ -265,9 +315,9 @@ type
     property DriveRoot: string read FDriveRoot;
     property VolumeSerial: UInt64 read FVolumeSerial;
     property VolumeState: TDbFsVolumeState read FVolumeState;
-    property ObjectCount: UInt32 read FObjCount;
-    property EdgeCount: UInt32 read FEdgeCount;
-    property NameCount: UInt32 read FNameCount;
+    property ObjectCount: UInt32 read GetObjectCount;
+    property EdgeCount: UInt32 read GetEdgeCount;
+    property NameCount: UInt32 read GetNameCount;
     property HeadSeq: UInt64 read FHeadSeq;
   end;
 
@@ -367,6 +417,13 @@ begin
   FPinyinPool := TDbPinyinNamePool.Create;
   FFailedDirs := TDictionary<TDbFileId128, Byte>.Create;
   FVisCache := TDictionary<string, UInt64>.Create;
+  FCompactionLock := TCriticalSection.Create;
+  FRetiredFiles := TList<string>.Create;
+  FMappedMode := False;
+  FBaseView := nil;
+  FFrozenDelta := nil;
+  FDelta := nil;
+  FActiveGeneration := 0;
 
   SetLength(FIdSlots, 1024);
   FIdSlotCount := 0;
@@ -379,12 +436,56 @@ end;
 
 destructor TDbVolumeIndexEngine.Destroy;
 begin
+  FDelta.Free;
+  FFrozenDelta.Free;
+  FBaseView := nil;
+  RetryRetiredFileDeletes;
+  FRetiredFiles.Free;
+  FCompactionLock.Free;
   FVisCache.Free;
   FFailedDirs.Free;
   FPinyinPool.Free;
   FSurrogateNames.Free;
   FV3HiMap.Free;
   inherited Destroy;
+end;
+
+procedure TDbVolumeIndexEngine.ReleaseBuildHeapArraysLocked;
+begin
+  FObjCount := 0;
+  FObjFileIdLo := nil;
+  FObjEndOfFile := nil;
+  FObjAllocSize := nil;
+  FObjLastWriteUtc := nil;
+  FObjAttrs := nil;
+  FObjFlags := nil;
+  FObjFirstEdge := nil;
+  FObjDirMetaIdx := nil;
+  FreeAndNil(FV3HiMap);
+  FV3HiMap := TDictionary<UInt32, UInt64>.Create;
+  FIdSlots := nil;
+  FIdSlotCount := 0;
+  FDirMetaCount := 0;
+  FDirMetas := nil;
+  FEdgeCount := 0;
+  FEdgeParentObj := nil;
+  FEdgeChildObj := nil;
+  FEdgeNameId := nil;
+  FEdgeNextSibling := nil;
+  FEdgeNextObjEdge := nil;
+  FEdgeState := nil;
+  FNameCount := 0;
+  FNameOffsets := nil;
+  FNameArena := nil;
+  FNameArenaLen := 0;
+  FNameSlots := nil;
+  FNameSlotMask := 0;
+  FreeAndNil(FSurrogateNames);
+  FSurrogateNames := TDictionary<UInt32, string>.Create;
+  FreeAndNil(FPinyinPool);
+  FPinyinPool := TDbPinyinNamePool.Create;
+  FreeAndNil(FFailedDirs);
+  FFailedDirs := TDictionary<TDbFileId128, Byte>.Create;
 end;
 
 procedure TDbVolumeIndexEngine.LockShared;
@@ -511,36 +612,222 @@ begin
 end;
 
 function TDbVolumeIndexEngine.HashFileId(const Id: TDbFileId128): UInt64;
-var
-  H: UInt64;
 begin
-  H := Id.Lo xor (Id.Hi * UInt64($9E3779B97F4A7C15));
-  H := (H xor (H shr 30)) * UInt64($BF58476D1CE4E5B9);
-  H := (H xor (H shr 27)) * UInt64($94D049BB133111EB);
-  Result := H xor (H shr 31);
+  Result := HashFileIdV1(Id);
 end;
 
 function TDbVolumeIndexEngine.HashBytes(P: PByte; Len: Integer): UInt64;
-var
-  I: Integer;
 begin
-  Result := UInt64($CBF29CE484222325);
-  for I := 0 to Len - 1 do
-  begin
-    Result := Result xor P[I];
-    Result := Result * UInt64($100000001B3);
-  end;
+  Result := HashBytesV1(P, Len);
+end;
+
+function TDbVolumeIndexEngine.TotalObjCountLocked: UInt32;
+begin
+  if FMappedMode then Result := LayeredTotalObjCount(FBaseView, FFrozenDelta, FDelta)
+  else Result := FObjCount;
+end;
+
+function TDbVolumeIndexEngine.TotalDirMetaCountLocked: UInt32;
+begin
+  if FMappedMode then Result := LayeredTotalDirMetaCount(FBaseView, FFrozenDelta, FDelta)
+  else Result := FDirMetaCount;
+end;
+
+function TDbVolumeIndexEngine.TotalEdgeCountLocked: UInt32;
+begin
+  if FMappedMode then Result := LayeredTotalEdgeCount(FBaseView, FFrozenDelta, FDelta)
+  else Result := FEdgeCount;
+end;
+
+function TDbVolumeIndexEngine.TotalNameCountLocked: UInt32;
+begin
+  if FMappedMode then Result := LayeredTotalNameCount(FBaseView, FFrozenDelta, FDelta)
+  else Result := FNameCount;
+end;
+
+function TDbVolumeIndexEngine.IsDirFailedLocked(const DirId: TDbFileId128): Boolean;
+begin
+  if FMappedMode then Result := LayeredIsDirFailed(FBaseView, FFrozenDelta, FDelta, DirId)
+  else Result := FFailedDirs.ContainsKey(DirId);
+end;
+
+function TDbVolumeIndexEngine.FailedDirCountLocked: UInt64;
+begin
+  if FMappedMode then Result := LayeredFailedDirCount(FBaseView, FFrozenDelta, FDelta)
+  else Result := UInt64(FFailedDirs.Count);
 end;
 
 function TDbVolumeIndexEngine.GetObjFileIdLocked(ObjIdx: UInt32): TDbFileId128;
 var
   HiVal: UInt64;
 begin
+  if FMappedMode then
+    Exit(LayeredObjFileId(FBaseView, FFrozenDelta, FDelta, ObjIdx));
   Result.Lo := FObjFileIdLo[ObjIdx];
-  if (FV3HiMap.Count > 0) and FV3HiMap.TryGetValue(ObjIdx, HiVal) then
-    Result.Hi := HiVal
+  if (FV3HiMap.Count > 0) and FV3HiMap.TryGetValue(ObjIdx, HiVal) then Result.Hi := HiVal
+  else Result.Hi := 0;
+end;
+
+function TDbVolumeIndexEngine.GetObjAttrsLocked(ObjIdx: UInt32): DWORD;
+begin
+  if FMappedMode then Result := LayeredObjAttrs(FBaseView, FFrozenDelta, FDelta, ObjIdx)
+  else Result := FObjAttrs[ObjIdx];
+end;
+
+function TDbVolumeIndexEngine.GetObjFlagsLocked(ObjIdx: UInt32): Byte;
+begin
+  if FMappedMode then Result := LayeredObjFlags(FBaseView, FFrozenDelta, FDelta, ObjIdx)
+  else Result := FObjFlags[ObjIdx];
+end;
+
+function TDbVolumeIndexEngine.GetObjFirstEdgeLocked(ObjIdx: UInt32): UInt32;
+begin
+  if FMappedMode then Result := LayeredObjFirstEdge(FBaseView, FFrozenDelta, FDelta, ObjIdx)
+  else Result := FObjFirstEdge[ObjIdx];
+end;
+
+function TDbVolumeIndexEngine.GetObjDirMetaIdxLocked(ObjIdx: UInt32): UInt32;
+begin
+  if FMappedMode then Result := LayeredObjDirMetaIdx(FBaseView, FFrozenDelta, FDelta, ObjIdx)
+  else Result := FObjDirMetaIdx[ObjIdx];
+end;
+
+function TDbVolumeIndexEngine.GetObjEndOfFileLocked(ObjIdx: UInt32): UInt64;
+begin
+  if FMappedMode then Result := LayeredObjEndOfFile(FBaseView, FFrozenDelta, FDelta, ObjIdx)
+  else Result := FObjEndOfFile[ObjIdx];
+end;
+
+function TDbVolumeIndexEngine.GetObjAllocSizeLocked(ObjIdx: UInt32): UInt64;
+begin
+  if FMappedMode then Result := LayeredObjAllocSize(FBaseView, FFrozenDelta, FDelta, ObjIdx)
+  else Result := FObjAllocSize[ObjIdx];
+end;
+
+function TDbVolumeIndexEngine.GetObjLastWriteUtcLocked(ObjIdx: UInt32): UInt64;
+begin
+  if FMappedMode then Result := LayeredObjLastWriteUtc(FBaseView, FFrozenDelta, FDelta, ObjIdx)
+  else Result := FObjLastWriteUtc[ObjIdx];
+end;
+
+function TDbVolumeIndexEngine.GetDirMetaLocked(DirMetaIdx: UInt32): TDbDirMetaRow;
+begin
+  if DirMetaIdx = 0 then Exit(System.Default(TDbDirMetaRow));
+  if FMappedMode then Result := LayeredDirMeta(FBaseView, FFrozenDelta, FDelta, DirMetaIdx)
+  else Result := FDirMetas[DirMetaIdx - 1];
+end;
+
+procedure TDbVolumeIndexEngine.SetDirMetaLocked(DirMetaIdx: UInt32; const Row: TDbDirMetaRow);
+begin
+  if DirMetaIdx = 0 then Exit;
+  if FMappedMode then FDelta.SetDirMeta(DirMetaIdx, Row)
+  else FDirMetas[DirMetaIdx - 1] := Row;
+end;
+
+function TDbVolumeIndexEngine.GetEdgeParentLocked(EdgeIdx: UInt32): UInt32;
+begin
+  if FMappedMode then Result := LayeredEdgeParent(FBaseView, FFrozenDelta, FDelta, EdgeIdx)
+  else Result := FEdgeParentObj[EdgeIdx];
+end;
+
+function TDbVolumeIndexEngine.GetEdgeChildLocked(EdgeIdx: UInt32): UInt32;
+begin
+  if FMappedMode then Result := LayeredEdgeChild(FBaseView, FFrozenDelta, FDelta, EdgeIdx)
+  else Result := FEdgeChildObj[EdgeIdx];
+end;
+
+function TDbVolumeIndexEngine.GetEdgeNameIdLocked(EdgeIdx: UInt32): UInt32;
+begin
+  if FMappedMode then Result := LayeredEdgeNameId(FBaseView, FFrozenDelta, FDelta, EdgeIdx)
+  else Result := FEdgeNameId[EdgeIdx];
+end;
+
+function TDbVolumeIndexEngine.GetEdgeNextSiblingLocked(EdgeIdx: UInt32): UInt32;
+begin
+  if FMappedMode then Result := LayeredEdgeNextSibling(FBaseView, FFrozenDelta, FDelta, EdgeIdx)
+  else Result := FEdgeNextSibling[EdgeIdx];
+end;
+
+function TDbVolumeIndexEngine.GetEdgeNextObjEdgeLocked(EdgeIdx: UInt32): UInt32;
+begin
+  if FMappedMode then Result := LayeredEdgeNextObjEdge(FBaseView, FFrozenDelta, FDelta, EdgeIdx)
+  else Result := FEdgeNextObjEdge[EdgeIdx];
+end;
+
+function TDbVolumeIndexEngine.GetEdgeStateLocked(EdgeIdx: UInt32): Byte;
+begin
+  if FMappedMode then Result := LayeredEdgeState(FBaseView, FFrozenDelta, FDelta, EdgeIdx)
+  else Result := FEdgeState[EdgeIdx];
+end;
+
+procedure TDbVolumeIndexEngine.SetEdgeStateLocked(EdgeIdx: UInt32; State: Byte);
+begin
+  if FMappedMode then FDelta.SetEdgeState(EdgeIdx, State)
+  else FEdgeState[EdgeIdx] := State;
+end;
+
+function TDbVolumeIndexEngine.AddObjectLocked(const FileId: TDbFileId128; Attrs: DWORD;
+  Flags: Byte; EndOfFile, AllocSize, LastWriteUtc: UInt64; HasMeta: Boolean): UInt32;
+begin
+  if FMappedMode then
+    Exit(FDelta.AddNewObject(FileId, Attrs, Flags, EndOfFile, AllocSize, LastWriteUtc, HasMeta));
+  Result := FObjCount;
+  Inc(FObjCount);
+  EnsureObjCap(FObjCount);
+  FObjFileIdLo[Result] := FileId.Lo;
+  if FileId.Hi <> 0 then
+    FV3HiMap.AddOrSetValue(Result, FileId.Hi);
+  FObjAttrs[Result] := Attrs;
+  FObjFlags[Result] := Flags;
+  if HasMeta then
+  begin
+    FObjEndOfFile[Result] := EndOfFile;
+    FObjAllocSize[Result] := AllocSize;
+    FObjLastWriteUtc[Result] := LastWriteUtc;
+  end
   else
-    Result.Hi := 0;
+  begin
+    FObjEndOfFile[Result] := 0;
+    FObjAllocSize[Result] := 0;
+    FObjLastWriteUtc[Result] := 0;
+  end;
+  FObjFirstEdge[Result] := DB_INVALID_IDX;
+  FObjDirMetaIdx[Result] := 0;
+  InsertIdSlotLocked(FileId, Result);
+end;
+
+procedure TDbVolumeIndexEngine.UpdateObjectMetaLocked(ObjIdx: UInt32; Attrs: DWORD;
+  Flags: Byte; EndOfFile, AllocSize, LastWriteUtc: UInt64; HasMeta: Boolean);
+begin
+  if FMappedMode then
+  begin
+    FDelta.SetObjMeta(ObjIdx, Attrs, Flags, EndOfFile, AllocSize, LastWriteUtc, HasMeta);
+    Exit;
+  end;
+  FObjAttrs[ObjIdx] := Attrs;
+  FObjFlags[ObjIdx] := Flags;
+  if HasMeta then
+  begin
+    FObjEndOfFile[ObjIdx] := EndOfFile;
+    FObjAllocSize[ObjIdx] := AllocSize;
+    FObjLastWriteUtc[ObjIdx] := LastWriteUtc;
+  end;
+end;
+
+procedure TDbVolumeIndexEngine.SetObjFirstEdgeLocked(ObjIdx, EdgeIdx: UInt32);
+begin
+  if FMappedMode then
+    FDelta.SetObjFirstEdge(ObjIdx, EdgeIdx)
+  else
+    FObjFirstEdge[ObjIdx] := EdgeIdx;
+end;
+
+procedure TDbVolumeIndexEngine.SetObjDirMetaIdxLocked(ObjIdx, DirMetaIdx: UInt32);
+begin
+  if FMappedMode then
+    FDelta.SetObjDirMetaIdx(ObjIdx, DirMetaIdx)
+  else
+    FObjDirMetaIdx[ObjIdx] := DirMetaIdx;
 end;
 
 procedure TDbVolumeIndexEngine.GrowIdSlots;
@@ -571,6 +858,8 @@ function TDbVolumeIndexEngine.FindObjIdxLocked(const Id: TDbFileId128): UInt32;
 var
   Mask, Slot, Entry, Idx: UInt32;
 begin
+  if FMappedMode then
+    Exit(LayeredFindObjIdx(FBaseView, FFrozenDelta, FDelta, Id));
   if Length(FIdSlots) = 0 then
     Exit(DB_INVALID_IDX);
   Mask := UInt32(Length(FIdSlots)) - 1;
@@ -640,6 +929,7 @@ var
   H: UInt64;
   Slot, Entry, NameId, StartOff, NextOff, NeedArena: UInt32;
   Surr: string;
+  Utf8Ptr: PByte;
 begin
   Utf8 := EncodeUtf8Arena(RawName, IsSurr);
   if IsSurr then
@@ -648,6 +938,27 @@ begin
     H := HashBytes(@Utf8[0], Length(Utf8))
   else
     H := UInt64($CBF29CE484222325);
+
+  if FMappedMode then
+  begin
+    if Length(Utf8) > 0 then Utf8Ptr := @Utf8[0] else Utf8Ptr := nil;
+    if FBaseView <> nil then
+    begin
+      NameId := FBaseView.FindNameId(IsSurr, RawName, Utf8Ptr, Length(Utf8), H);
+      if NameId <> DB_INVALID_IDX then Exit(NameId);
+    end;
+    if FFrozenDelta <> nil then
+    begin
+      NameId := FFrozenDelta.FindNewNameId(RawName);
+      if NameId <> DB_INVALID_IDX then Exit(NameId);
+    end;
+    if FDelta <> nil then
+    begin
+      NameId := FDelta.FindNewNameId(RawName);
+      if NameId <> DB_INVALID_IDX then Exit(NameId);
+    end;
+    Exit(FDelta.AddNewName(RawName, IsSurr, Utf8, AddToPinyin));
+  end;
 
   Slot := UInt32(H) and FNameSlotMask;
   while True do
@@ -715,6 +1026,8 @@ function TDbVolumeIndexEngine.GetNameLocked(NameId: UInt32): string;
 var
   StartOff, NextOff: UInt32;
 begin
+  if FMappedMode then
+    Exit(LayeredName(FBaseView, FFrozenDelta, FDelta, NameId));
   if NameId >= FNameCount then
     Exit('');
   StartOff := FNameOffsets[NameId];
@@ -728,15 +1041,24 @@ begin
 end;
 
 function TDbVolumeIndexEngine.EnsureDirMetaLocked(ObjIdx: UInt32): UInt32;
+var
+  Row: TDbDirMetaRow;
 begin
-  Result := FObjDirMetaIdx[ObjIdx];
+  Result := GetObjDirMetaIdxLocked(ObjIdx);
   if Result <> 0 then
     Exit;
+  Row.FirstChildEdge := DB_INVALID_IDX;
+  Row.DirVersion := 1;
+  Row.SecurityEpoch := 1;
+  if FMappedMode then
+  begin
+    Result := FDelta.AddNewDirMeta(Row);
+    SetObjDirMetaIdxLocked(ObjIdx, Result);
+    Exit;
+  end;
   Inc(FDirMetaCount);
   EnsureDirMetaCap(FDirMetaCount);
-  FDirMetas[FDirMetaCount - 1].FirstChildEdge := DB_INVALID_IDX;
-  FDirMetas[FDirMetaCount - 1].DirVersion := 1;
-  FDirMetas[FDirMetaCount - 1].SecurityEpoch := 1;
+  FDirMetas[FDirMetaCount - 1] := Row;
   FObjDirMetaIdx[ObjIdx] := FDirMetaCount;
   Result := FDirMetaCount;
 end;
@@ -748,16 +1070,16 @@ begin
   // Walk ChildObj's incoming edges (typically length 1) instead of ParentObj's
   // sibling list so Step-2 skeleton insert stays O(N) even on 1M-entry dirs.
   if (ParentObj = DB_INVALID_IDX) or (ChildObj = DB_INVALID_IDX) or
-     (ChildObj >= FObjCount) then
+     (ChildObj >= TotalObjCountLocked) then
     Exit(DB_INVALID_IDX);
-  E := FObjFirstEdge[ChildObj];
+  E := GetObjFirstEdgeLocked(ChildObj);
   while E <> DB_INVALID_IDX do
   begin
-    if ((FEdgeState[E] and DB_EDGE_DELETED) = 0) and
-       (FEdgeParentObj[E] = ParentObj) and
-       (FEdgeNameId[E] = NameId) then
+    if ((GetEdgeStateLocked(E) and DB_EDGE_DELETED) = 0) and
+       (GetEdgeParentLocked(E) = ParentObj) and
+       (GetEdgeNameIdLocked(E) = NameId) then
       Exit(E);
-    E := FEdgeNextObjEdge[E];
+    E := GetEdgeNextObjEdgeLocked(E);
   end;
   Result := DB_INVALID_IDX;
 end;
@@ -766,15 +1088,27 @@ function TDbVolumeIndexEngine.AddEdgeLocked(ParentObj, ChildObj, NameId: UInt32;
   State: TDbFsEdgeState): UInt32;
 var
   DirIdx, E: UInt32;
+  DirRow: TDbDirMetaRow;
 begin
   E := FindEdgeLocked(ParentObj, ChildObj, NameId);
   if E <> DB_INVALID_IDX then
   begin
     if State = esAuthoritative then
-      FEdgeState[E] := Byte(esAuthoritative);
+      SetEdgeStateLocked(E, Byte(esAuthoritative));
     Exit(E);
   end;
   DirIdx := EnsureDirMetaLocked(ParentObj);
+  DirRow := GetDirMetaLocked(DirIdx);
+  if FMappedMode then
+  begin
+    E := FDelta.AddNewEdge(ParentObj, ChildObj, NameId,
+      DirRow.FirstChildEdge, GetObjFirstEdgeLocked(ChildObj), Byte(Ord(State)));
+    DirRow.FirstChildEdge := E;
+    Inc(DirRow.DirVersion);
+    SetDirMetaLocked(DirIdx, DirRow);
+    SetObjFirstEdgeLocked(ChildObj, E);
+    Exit(E);
+  end;
   E := FEdgeCount;
   Inc(FEdgeCount);
   EnsureEdgeCap(FEdgeCount);
@@ -782,9 +1116,10 @@ begin
   FEdgeChildObj[E] := ChildObj;
   FEdgeNameId[E] := NameId;
   FEdgeState[E] := Byte(Ord(State));
-  FEdgeNextSibling[E] := FDirMetas[DirIdx - 1].FirstChildEdge;
-  FDirMetas[DirIdx - 1].FirstChildEdge := E;
-  Inc(FDirMetas[DirIdx - 1].DirVersion);
+  FEdgeNextSibling[E] := DirRow.FirstChildEdge;
+  DirRow.FirstChildEdge := E;
+  Inc(DirRow.DirVersion);
+  FDirMetas[DirIdx - 1] := DirRow;
   FEdgeNextObjEdge[E] := FObjFirstEdge[ChildObj];
   FObjFirstEdge[ChildObj] := E;
   Result := E;
@@ -793,14 +1128,19 @@ end;
 function TDbVolumeIndexEngine.RemoveEdgeLocked(ParentObj, ChildObj, NameId: UInt32): Boolean;
 var
   DirIdx, E: UInt32;
+  DirRow: TDbDirMetaRow;
 begin
   E := FindEdgeLocked(ParentObj, ChildObj, NameId);
   if E = DB_INVALID_IDX then
     Exit(False);
-  FEdgeState[E] := FEdgeState[E] or DB_EDGE_DELETED;
-  DirIdx := FObjDirMetaIdx[ParentObj];
+  SetEdgeStateLocked(E, GetEdgeStateLocked(E) or DB_EDGE_DELETED);
+  DirIdx := GetObjDirMetaIdxLocked(ParentObj);
   if DirIdx <> 0 then
-    Inc(FDirMetas[DirIdx - 1].DirVersion);
+  begin
+    DirRow := GetDirMetaLocked(DirIdx);
+    Inc(DirRow.DirVersion);
+    SetDirMetaLocked(DirIdx, DirRow);
+  end;
   Result := True;
 end;
 
@@ -816,7 +1156,7 @@ begin
   ChainIds := nil;
   ChainNames := nil;
   FullPath := '';
-  if ObjIdx = DB_INVALID_IDX then
+  if (ObjIdx = DB_INVALID_IDX) or (ObjIdx >= TotalObjCountLocked) then
     Exit(False);
   SetLength(RevIds, 32);
   SetLength(RevNames, 32);
@@ -836,18 +1176,18 @@ begin
       Inc(Depth);
       Break;
     end;
-    E := FObjFirstEdge[Cur];
+    E := GetObjFirstEdgeLocked(Cur);
     FoundEdge := False;
     while E <> DB_INVALID_IDX do
     begin
-      if (FEdgeState[E] and DB_EDGE_DELETED) = 0 then
+      if (GetEdgeStateLocked(E) and DB_EDGE_DELETED) = 0 then
       begin
-        RevNames[Depth] := GetNameLocked(FEdgeNameId[E]);
-        Cur := FEdgeParentObj[E];
+        RevNames[Depth] := GetNameLocked(GetEdgeNameIdLocked(E));
+        Cur := GetEdgeParentLocked(E);
         FoundEdge := True;
         Break;
       end;
-      E := FEdgeNextObjEdge[E];
+      E := GetEdgeNextObjEdgeLocked(E);
     end;
     if not FoundEdge then
       Exit(False);
@@ -885,21 +1225,21 @@ begin
   Parts := SplitPathParts(FDriveRoot, Path);
   for I := 0 to High(Parts) do
   begin
-    DirIdx := FObjDirMetaIdx[Cur];
+    DirIdx := GetObjDirMetaIdxLocked(Cur);
     if DirIdx = 0 then
       Exit(DB_INVALID_IDX);
-    E := FDirMetas[DirIdx - 1].FirstChildEdge;
+    E := GetDirMetaLocked(DirIdx).FirstChildEdge;
     Found := False;
     while E <> DB_INVALID_IDX do
     begin
-      if ((FEdgeState[E] and DB_EDGE_DELETED) = 0) and
-         SameText(GetNameLocked(FEdgeNameId[E]), Parts[I]) then
+      if ((GetEdgeStateLocked(E) and DB_EDGE_DELETED) = 0) and
+         SameText(GetNameLocked(GetEdgeNameIdLocked(E)), Parts[I]) then
       begin
-        Cur := FEdgeChildObj[E];
+        Cur := GetEdgeChildLocked(E);
         Found := True;
         Break;
       end;
-      E := FEdgeNextSibling[E];
+      E := GetEdgeNextSiblingLocked(E);
     end;
     if not Found then
       Exit(DB_INVALID_IDX);
@@ -918,19 +1258,19 @@ begin
   Depth := 0;
   while (Cur <> DB_INVALID_IDX) and (Depth < 128) do
   begin
-    E := FObjFirstEdge[Cur];
+    E := GetObjFirstEdgeLocked(Cur);
     Found := False;
     while E <> DB_INVALID_IDX do
     begin
-      if (FEdgeState[E] and DB_EDGE_DELETED) = 0 then
+      if (GetEdgeStateLocked(E) and DB_EDGE_DELETED) = 0 then
       begin
-        Cur := FEdgeParentObj[E];
+        Cur := GetEdgeParentLocked(E);
         if Cur = AncestorObj then
           Exit(True);
         Found := True;
         Break;
       end;
-      E := FEdgeNextObjEdge[E];
+      E := GetEdgeNextObjEdgeLocked(E);
     end;
     if not Found then
       Break;
@@ -968,7 +1308,7 @@ end;
 
 function TDbVolumeIndexEngine.GetObjMetaStateLocked(ObjIdx: UInt32): TDbFsMetaState;
 begin
-  Result := TDbFsMetaState((FObjFlags[ObjIdx] and DB_OBJ_META_MASK) shr DB_OBJ_META_SHIFT);
+  Result := TDbFsMetaState((GetObjFlagsLocked(ObjIdx) and DB_OBJ_META_MASK) shr DB_OBJ_META_SHIFT);
 end;
 
 function TDbVolumeIndexEngine.CheckDirVisWithRetry(
@@ -1015,18 +1355,9 @@ begin
     Idx := FindObjIdxLocked(Id);
     if Idx = DB_INVALID_IDX then
     begin
-      Idx := FObjCount;
-      Inc(FObjCount);
-      EnsureObjCap(FObjCount);
-      FObjFileIdLo[Idx] := Id.Lo;
-      if Id.Hi <> 0 then
-        FV3HiMap.AddOrSetValue(Idx, Id.Hi);
-      FObjAttrs[Idx] := FILE_ATTRIBUTE_DIRECTORY;
-      FObjFlags[Idx] := DB_OBJ_FLAG_DIR or Byte(Ord(msHydrated) shl DB_OBJ_META_SHIFT);
-      FObjFirstEdge[Idx] := DB_INVALID_IDX;
-      FObjDirMetaIdx[Idx] := 0;
+      Idx := AddObjectLocked(Id, FILE_ATTRIBUTE_DIRECTORY,
+        DB_OBJ_FLAG_DIR or Byte(Ord(msHydrated) shl DB_OBJ_META_SHIFT), 0, 0, 0, True);
       EnsureDirMetaLocked(Idx);
-      InsertIdSlotLocked(Id, Idx);
     end;
   finally
     UnlockExclusive;
@@ -1047,7 +1378,10 @@ procedure TDbVolumeIndexEngine.MarkDirFailed(const DirId: TDbFileId128);
 begin
   LockExclusive;
   try
-    FFailedDirs.AddOrSetValue(DirId, 1);
+    if FMappedMode then
+      FDelta.MarkDirFailed(DirId)
+    else
+      FFailedDirs.AddOrSetValue(DirId, 1);
   finally
     UnlockExclusive;
   end;
@@ -1057,7 +1391,10 @@ procedure TDbVolumeIndexEngine.ClearDirFailed(const DirId: TDbFileId128);
 begin
   LockExclusive;
   try
-    FFailedDirs.Remove(DirId);
+    if FMappedMode then
+      FDelta.ClearDirFailed(DirId)
+    else
+      FFailedDirs.Remove(DirId);
   finally
     UnlockExclusive;
   end;
@@ -1075,13 +1412,23 @@ begin
   end;
 end;
 
+function TDbVolumeIndexEngine.LookupObjIdx(const Id: TDbFileId128): UInt32;
+begin
+  LockShared;
+  try
+    Result := FindObjIdxLocked(Id);
+  finally
+    UnlockShared;
+  end;
+end;
+
 procedure TDbVolumeIndexEngine.UpsertObject(const FileId, ParentFileId: TDbFileId128;
   const Name: string; Attrs: DWORD; EndOfFile, AllocSize, LastWriteUtc: UInt64;
   MetaState: TDbFsMetaState; EdgeState: TDbFsEdgeState;
   EmitChange: Boolean; ChangeUtc: UInt64);
 var
   ObjIdx, ParentIdx, NameId: UInt32;
-  IsNew: Boolean;
+  IsNew, HasMeta: Boolean;
   Flags: Byte;
   PPath: string;
   PIds: TArray<TDbFileId128>;
@@ -1089,21 +1436,6 @@ var
 begin
   LockExclusive;
   try
-    ObjIdx := FindObjIdxLocked(FileId);
-    IsNew := (ObjIdx = DB_INVALID_IDX);
-    if IsNew then
-    begin
-      ObjIdx := FObjCount;
-      Inc(FObjCount);
-      EnsureObjCap(FObjCount);
-      FObjFileIdLo[ObjIdx] := FileId.Lo;
-      if FileId.Hi <> 0 then
-        FV3HiMap.AddOrSetValue(ObjIdx, FileId.Hi);
-      FObjFirstEdge[ObjIdx] := DB_INVALID_IDX;
-      FObjDirMetaIdx[ObjIdx] := 0;
-      InsertIdSlotLocked(FileId, ObjIdx);
-    end;
-    FObjAttrs[ObjIdx] := Attrs;
     Flags := Byte(Ord(MetaState) shl DB_OBJ_META_SHIFT);
     if (Attrs and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
       Flags := Flags or DB_OBJ_FLAG_DIR;
@@ -1111,13 +1443,14 @@ begin
       Flags := Flags or DB_OBJ_FLAG_REPARSE;
     if IsCloudPlaceholderAttrs(Attrs) then
       Flags := Flags or DB_OBJ_FLAG_CLOUD;
-    FObjFlags[ObjIdx] := Flags;
-    if MetaState in [msHydrated, msDirty] then
-    begin
-      FObjEndOfFile[ObjIdx] := EndOfFile;
-      FObjAllocSize[ObjIdx] := AllocSize;
-      FObjLastWriteUtc[ObjIdx] := LastWriteUtc;
-    end;
+    HasMeta := MetaState in [msHydrated, msDirty];
+
+    ObjIdx := FindObjIdxLocked(FileId);
+    IsNew := (ObjIdx = DB_INVALID_IDX);
+    if IsNew then
+      ObjIdx := AddObjectLocked(FileId, Attrs, Flags, EndOfFile, AllocSize, LastWriteUtc, HasMeta)
+    else
+      UpdateObjectMetaLocked(ObjIdx, Attrs, Flags, EndOfFile, AllocSize, LastWriteUtc, HasMeta);
     if (Flags and DB_OBJ_FLAG_DIR) <> 0 then
       EnsureDirMetaLocked(ObjIdx);
 
@@ -1177,7 +1510,8 @@ end;
 procedure TDbVolumeIndexEngine.RenameOrMove(const FileId, OldParentId,
   NewParentId: TDbFileId128; const OldName, NewName: string; UtcTime: UInt64);
 var
-  ObjIdx, OldPIdx, NewPIdx, OldNameId, NewNameId: UInt32;
+  ObjIdx, OldPIdx, NewPIdx, OldNameId, NewNameId, DirIdx: UInt32;
+  DirRow: TDbDirMetaRow;
   OldPPath, NewPPath: string;
   PIds: TArray<TDbFileId128>;
   PNames: TArray<string>;
@@ -1198,8 +1532,13 @@ begin
     NewNameId := GetOrAddNameLocked(NewName, True);
     RemoveEdgeLocked(OldPIdx, ObjIdx, OldNameId);
     AddEdgeLocked(NewPIdx, ObjIdx, NewNameId, esAuthoritative);
-    if FObjDirMetaIdx[ObjIdx] <> 0 then
-      Inc(FDirMetas[FObjDirMetaIdx[ObjIdx] - 1].DirVersion);
+    DirIdx := GetObjDirMetaIdxLocked(ObjIdx);
+    if DirIdx <> 0 then
+    begin
+      DirRow := GetDirMetaLocked(DirIdx);
+      Inc(DirRow.DirVersion);
+      SetDirMetaLocked(DirIdx, DirRow);
+    end;
     AppendChangeLocked(ckRenameMove, FileId, OldParentId, NewParentId,
       EngineJoinWinPath(OldPPath, OldName), EngineJoinWinPath(NewPPath, NewName), UtcTime, False);
   finally
@@ -1211,6 +1550,7 @@ procedure TDbVolumeIndexEngine.RecordSecurityChange(const FileId: TDbFileId128;
   UtcTime: UInt64);
 var
   ObjIdx, DirIdx, E, PIdx: UInt32;
+  DirRow: TDbDirMetaRow;
   PId: TDbFileId128;
   PPath: string;
   PIds: TArray<TDbFileId128>;
@@ -1221,20 +1561,24 @@ begin
     ObjIdx := FindObjIdxLocked(FileId);
     if ObjIdx = DB_INVALID_IDX then
       Exit;
-    DirIdx := FObjDirMetaIdx[ObjIdx];
+    DirIdx := GetObjDirMetaIdxLocked(ObjIdx);
     if DirIdx <> 0 then
-      Inc(FDirMetas[DirIdx - 1].SecurityEpoch);
+    begin
+      DirRow := GetDirMetaLocked(DirIdx);
+      Inc(DirRow.SecurityEpoch);
+      SetDirMetaLocked(DirIdx, DirRow);
+    end;
     PId := FileId;
-    E := FObjFirstEdge[ObjIdx];
+    E := GetObjFirstEdgeLocked(ObjIdx);
     while E <> DB_INVALID_IDX do
     begin
-      if (FEdgeState[E] and DB_EDGE_DELETED) = 0 then
+      if (GetEdgeStateLocked(E) and DB_EDGE_DELETED) = 0 then
       begin
-        PIdx := FEdgeParentObj[E];
+        PIdx := GetEdgeParentLocked(E);
         PId := GetObjFileIdLocked(PIdx);
         Break;
       end;
-      E := FEdgeNextObjEdge[E];
+      E := GetEdgeNextObjEdgeLocked(E);
     end;
     BuildChainFromObjLocked(ObjIdx, PIds, PNames, PPath);
     AppendChangeLocked(ckSecurityChange, FileId, PId, PId, PPath, PPath, UtcTime, False);
@@ -1247,6 +1591,7 @@ procedure TDbVolumeIndexEngine.ReplaceDirAuthoritative(const DirId: TDbFileId128
   const Entries: TArray<TDbNtfsDirEntry>);
 var
   DirIdx, MetaIdx, E, ChildIdx, NameId: UInt32;
+  DirRow: TDbDirMetaRow;
   I: Integer;
   ExistingEdges: TDictionary<UInt64, UInt32>;
   SeenEdges: TDictionary<UInt32, Byte>;
@@ -1263,32 +1608,18 @@ begin
         Exit;
       MetaIdx := EnsureDirMetaLocked(DirIdx);
       // Pre-index current sibling edges once so huge dirs (e.g. WinSxS) stay O(N).
-      E := FDirMetas[MetaIdx - 1].FirstChildEdge;
+      E := GetDirMetaLocked(MetaIdx).FirstChildEdge;
       while E <> DB_INVALID_IDX do
       begin
-        if (FEdgeState[E] and DB_EDGE_DELETED) = 0 then
+        if (GetEdgeStateLocked(E) and DB_EDGE_DELETED) = 0 then
         begin
-          EdgeKey := (UInt64(FEdgeChildObj[E]) shl 32) or UInt64(FEdgeNameId[E]);
+          EdgeKey := (UInt64(GetEdgeChildLocked(E)) shl 32) or UInt64(GetEdgeNameIdLocked(E));
           ExistingEdges.AddOrSetValue(EdgeKey, E);
         end;
-        E := FEdgeNextSibling[E];
+        E := GetEdgeNextSiblingLocked(E);
       end;
       for I := 0 to High(Entries) do
       begin
-        ChildIdx := FindObjIdxLocked(Entries[I].FileId);
-        if ChildIdx = DB_INVALID_IDX then
-        begin
-          ChildIdx := FObjCount;
-          Inc(FObjCount);
-          EnsureObjCap(FObjCount);
-          FObjFileIdLo[ChildIdx] := Entries[I].FileId.Lo;
-          if Entries[I].FileId.Hi <> 0 then
-            FV3HiMap.AddOrSetValue(ChildIdx, Entries[I].FileId.Hi);
-          FObjFirstEdge[ChildIdx] := DB_INVALID_IDX;
-          FObjDirMetaIdx[ChildIdx] := 0;
-          InsertIdSlotLocked(Entries[I].FileId, ChildIdx);
-        end;
-        FObjAttrs[ChildIdx] := Entries[I].FileAttributes;
         Flags := Byte(Ord(msHydrated) shl DB_OBJ_META_SHIFT);
         if Entries[I].IsDirectory then
           Flags := Flags or DB_OBJ_FLAG_DIR;
@@ -1296,46 +1627,41 @@ begin
           Flags := Flags or DB_OBJ_FLAG_REPARSE;
         if Entries[I].IsCloudPlaceholder then
           Flags := Flags or DB_OBJ_FLAG_CLOUD;
-        FObjFlags[ChildIdx] := Flags;
-        FObjEndOfFile[ChildIdx] := Entries[I].EndOfFile;
-        FObjAllocSize[ChildIdx] := Entries[I].AllocationSize;
-        FObjLastWriteUtc[ChildIdx] := Entries[I].LastWriteTimeUtc;
+        ChildIdx := FindObjIdxLocked(Entries[I].FileId);
+        if ChildIdx = DB_INVALID_IDX then
+          ChildIdx := AddObjectLocked(Entries[I].FileId, Entries[I].FileAttributes, Flags,
+            Entries[I].EndOfFile, Entries[I].AllocationSize, Entries[I].LastWriteTimeUtc, True)
+        else
+          UpdateObjectMetaLocked(ChildIdx, Entries[I].FileAttributes, Flags,
+            Entries[I].EndOfFile, Entries[I].AllocationSize, Entries[I].LastWriteTimeUtc, True);
         if Entries[I].IsDirectory then
           EnsureDirMetaLocked(ChildIdx);
         NameId := GetOrAddNameLocked(Entries[I].Name, True);
         EdgeKey := (UInt64(ChildIdx) shl 32) or UInt64(NameId);
         if ExistingEdges.TryGetValue(EdgeKey, E) then
         begin
-          FEdgeState[E] := Byte(Ord(esAuthoritative));
+          SetEdgeStateLocked(E, Byte(Ord(esAuthoritative)));
         end
         else
         begin
-          E := FEdgeCount;
-          Inc(FEdgeCount);
-          EnsureEdgeCap(FEdgeCount);
-          FEdgeParentObj[E] := DirIdx;
-          FEdgeChildObj[E] := ChildIdx;
-          FEdgeNameId[E] := NameId;
-          FEdgeState[E] := Byte(Ord(esAuthoritative));
-          FEdgeNextSibling[E] := FDirMetas[MetaIdx - 1].FirstChildEdge;
-          FDirMetas[MetaIdx - 1].FirstChildEdge := E;
-          FEdgeNextObjEdge[E] := FObjFirstEdge[ChildIdx];
-          FObjFirstEdge[ChildIdx] := E;
+          E := AddEdgeLocked(DirIdx, ChildIdx, NameId, esAuthoritative);
           ExistingEdges.Add(EdgeKey, E);
         end;
         SeenEdges.AddOrSetValue(E, 1);
       end;
       // Prune stale provisional edges under this parent directory.
-      E := FDirMetas[MetaIdx - 1].FirstChildEdge;
+      E := GetDirMetaLocked(MetaIdx).FirstChildEdge;
       while E <> DB_INVALID_IDX do
       begin
-        if ((FEdgeState[E] and DB_EDGE_DELETED) = 0) and
-           (TDbFsEdgeState(FEdgeState[E] and DB_EDGE_STATE_MASK) = esProvisional) and
+        if ((GetEdgeStateLocked(E) and DB_EDGE_DELETED) = 0) and
+           (TDbFsEdgeState(GetEdgeStateLocked(E) and DB_EDGE_STATE_MASK) = esProvisional) and
            (not SeenEdges.ContainsKey(E)) then
-          FEdgeState[E] := FEdgeState[E] or DB_EDGE_DELETED;
-        E := FEdgeNextSibling[E];
+          SetEdgeStateLocked(E, GetEdgeStateLocked(E) or DB_EDGE_DELETED);
+        E := GetEdgeNextSiblingLocked(E);
       end;
-      Inc(FDirMetas[MetaIdx - 1].DirVersion);
+      DirRow := GetDirMetaLocked(MetaIdx);
+      Inc(DirRow.DirVersion);
+      SetDirMetaLocked(MetaIdx, DirRow);
     finally
       UnlockExclusive;
     end;
@@ -1373,10 +1699,40 @@ begin
     Result.Generation := FGeneration;
     Result.AppliedJournalId := FAppliedJournalId;
     Result.AppliedUsn := FAppliedUsn;
-    Result.ObjectCount := FObjCount;
-    Result.EdgeCount := FEdgeCount;
-    Result.FailedDirCount := UInt64(FFailedDirs.Count);
+    Result.ObjectCount := TotalObjCountLocked;
+    Result.EdgeCount := TotalEdgeCountLocked;
+    Result.FailedDirCount := FailedDirCountLocked;
     Result.HasDirtyMeta := FHasDirtyMeta;
+  finally
+    UnlockShared;
+  end;
+end;
+
+function TDbVolumeIndexEngine.GetObjectCount: UInt32;
+begin
+  LockShared;
+  try
+    Result := TotalObjCountLocked;
+  finally
+    UnlockShared;
+  end;
+end;
+
+function TDbVolumeIndexEngine.GetEdgeCount: UInt32;
+begin
+  LockShared;
+  try
+    Result := TotalEdgeCountLocked;
+  finally
+    UnlockShared;
+  end;
+end;
+
+function TDbVolumeIndexEngine.GetNameCount: UInt32;
+begin
+  LockShared;
+  try
+    Result := TotalNameCountLocked;
   finally
     UnlockShared;
   end;
@@ -1438,9 +1794,120 @@ procedure TDbVolumeIndexEngine.TrimPinyinExcess;
 begin
   LockExclusive;
   try
-    FPinyinPool.TrimExcess;
+    if not FMappedMode then
+      FPinyinPool.TrimExcess
+    else if FDelta <> nil then
+      FDelta.NewPinyinPool.TrimExcess;
   finally
     UnlockExclusive;
+  end;
+end;
+
+function TDbVolumeIndexEngine.MountMmapSnapshot(const View: IDbMmapSnapshotView;
+  Generation: UInt64): Boolean;
+begin
+  if View = nil then
+    Exit(False);
+  LockExclusive;
+  try
+    ReleaseBuildHeapArraysLocked;
+    FreeAndNil(FFrozenDelta);
+    FreeAndNil(FDelta);
+    FBaseView := View;
+    FMappedMode := True;
+    FActiveGeneration := Generation;
+    FVolumeGuid := View.GetVolumeGuid;
+    FDriveRoot := IncludeTrailingPathDelimiter(View.GetDriveRoot);
+    FVolumeSerial := View.GetVolumeSerial;
+    FAppliedJournalId := View.GetAppliedJournalId;
+    FAppliedUsn := View.GetAppliedUsn;
+    FRootFileId := View.GetRootFileId;
+    // Always generate a fresh ChangeLogEpochGuid on snapshot mount/restart.
+    FEpochGuid := EngineNewGuidCompact;
+    FHeadSeq := 0;
+    Inc(FGeneration);
+    FDelta := TDbIndexDeltaOverlay.Create(
+      View.GetObjCount, View.GetDirMetaCount, View.GetEdgeCount, View.GetNameCount);
+    if View.GetFailedDirCount > 0 then
+      FVolumeState := vsDegradedPartial
+    else
+      FVolumeState := vsReplayingUsn;
+  finally
+    UnlockExclusive;
+  end;
+  HeapCompact(GetProcessHeap, 0);
+  Result := True;
+end;
+
+function TDbVolumeIndexEngine.CommitToMmapSnapshot(const DataDir: string;
+  out ErrorMessage: string): Boolean;
+begin
+  Result := CommitEngineToMmapV2(Self, DataDir, ErrorMessage);
+end;
+
+function TDbVolumeIndexEngine.IsMappedMode: Boolean;
+begin
+  LockShared;
+  try
+    Result := FMappedMode;
+  finally
+    UnlockShared;
+  end;
+end;
+
+function TDbVolumeIndexEngine.ActiveGeneration: UInt64;
+begin
+  LockShared;
+  try
+    Result := FActiveGeneration;
+  finally
+    UnlockShared;
+  end;
+end;
+
+function TDbVolumeIndexEngine.DeltaOpsCount: UInt64;
+begin
+  LockShared;
+  try
+    Result := 0;
+    if FDelta <> nil then
+      Inc(Result, FDelta.OpsCount);
+    if FFrozenDelta <> nil then
+      Inc(Result, FFrozenDelta.OpsCount);
+  finally
+    UnlockShared;
+  end;
+end;
+
+function TDbVolumeIndexEngine.DeltaEstimatedBytes: UInt64;
+begin
+  LockShared;
+  try
+    Result := 0;
+    if FDelta <> nil then
+      Inc(Result, FDelta.EstimatedBytes);
+    if FFrozenDelta <> nil then
+      Inc(Result, FFrozenDelta.EstimatedBytes);
+  finally
+    UnlockShared;
+  end;
+end;
+
+procedure TDbVolumeIndexEngine.RetryRetiredFileDeletes;
+var
+  I: Integer;
+  Path: string;
+begin
+  FCompactionLock.Acquire;
+  try
+    for I := FRetiredFiles.Count - 1 downto 0 do
+    begin
+      Path := FRetiredFiles[I];
+      if (not FileExists(Path)) or Winapi.Windows.DeleteFileW(PWideChar(Path)) then
+        FRetiredFiles.Delete(I);
+    end;
+  finally
+    FCompactionLock.Release;
   end;
 end;
 

@@ -12,6 +12,8 @@ uses
   Test.DeepBase.FS.PinyinAndHost in 'Test.DeepBase.FS.PinyinAndHost.pas',
   Test.DeepBase.FS.NamedPipe in 'Test.DeepBase.FS.NamedPipe.pas',
   Test.DeepBase.FS.NtfsIndex in 'Test.DeepBase.FS.NtfsIndex.pas',
+  IndexSvc.MmapStore in '..\Tools\IndexService\IndexSvc.MmapStore.pas',
+  IndexSvc.DeltaOverlay in '..\Tools\IndexService\IndexSvc.DeltaOverlay.pas',
   IndexSvc.Engine in '..\Tools\IndexService\IndexSvc.Engine.pas',
   IndexSvc.Snapshot in '..\Tools\IndexService\IndexSvc.Snapshot.pas',
   IndexSvc.RpcServer in '..\Tools\IndexService\IndexSvc.RpcServer.pas',

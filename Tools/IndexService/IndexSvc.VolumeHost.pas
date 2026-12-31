@@ -34,12 +34,16 @@ uses
   Winapi.Windows,
   DeepBase.FS.IndexContract,
   DeepBase.FS.NtfsIndex,
+  IndexSvc.MmapStore,
   IndexSvc.Engine,
   IndexSvc.Snapshot,
   IndexSvc.RpcServer;
 
 const
   DB_SNAPSHOT_INTERVAL_MS = 30000;
+  DB_COMPACT_MIN_OPS = 8192;
+  DB_COMPACT_MIN_BYTES = 16 * 1024 * 1024;
+  DB_COMPACT_MAX_INTERVAL_MS = 15 * 60 * 1000;
   DB_USN_READ_TIMEOUT_MS = 500;
   DB_COLD_RETRY_DELAY_MS = 5000;
   DB_TRACE_LOG_MAX_BYTES = 2 * 1024 * 1024;
@@ -303,18 +307,38 @@ end;
 procedure TVolumeWorkerThread.SaveSnapshotIfNeeded(Force: Boolean);
 var
   Err: string;
+  Ops, EstBytes, ElapsedMs: UInt64;
+  ShouldCompact: Boolean;
 begin
+  FEngine.RetryRetiredFileDeletes;
   if (FDataDir = '') or (FLastJournalId = 0) then
     Exit;
-  if (not Force) and
-     ((not FSnapDirty) or ((GetTickCount64 - FLastSnapTick) < DB_SNAPSHOT_INTERVAL_MS)) then
+  Ops := FEngine.DeltaOpsCount;
+  EstBytes := FEngine.DeltaEstimatedBytes;
+  ElapsedMs := GetTickCount64 - FLastSnapTick;
+
+  if not FEngine.IsMappedMode then
+    ShouldCompact := Force or FSnapDirty
+  else if Force then
+    ShouldCompact := (Ops > 0) or FSnapDirty
+  else
+    ShouldCompact := (Ops >= DB_COMPACT_MIN_OPS) or
+      (EstBytes >= DB_COMPACT_MIN_BYTES) or
+      ((Ops > 0) and (ElapsedMs >= DB_COMPACT_MAX_INTERVAL_MS));
+
+  if not ShouldCompact then
     Exit;
+
   FEngine.PublishAppliedWatermark(FLastJournalId, FLastAppliedUsn);
-  if SaveEngineSnapshotDirect(FEngine, FSnapPath, Err) then
+  if FEngine.CommitToMmapSnapshot(FDataDir, Err) then
   begin
     FSnapDirty := False;
     FLastSnapTick := GetTickCount64;
-  end;
+    TraceLog(Format('Compacted v2 mmap gen=%u objects=%u delta_ops_before=%u',
+      [FEngine.ActiveGeneration, FEngine.ObjectCount, Ops]));
+  end
+  else
+    TraceLog('CommitToMmapSnapshot failed: ' + Err);
 end;
 
 procedure TVolumeWorkerThread.ApplyUsnRecord(const Rec: TDbUsnRecord;
@@ -461,23 +485,33 @@ end;
 function TVolumeWorkerThread.TryLoadAndReplaySnapshot(
   const LiveInfo: TDbUsnJournalInfo; const VolId: TDbVolumeIdentity): Boolean;
 var
-  Raw: TDbSnapshotRawData;
-  Err: string;
+  BaseView: IDbMmapSnapshotView;
+  LoadedGen: UInt64;
+  VolSafe, Err: string;
   NewUsn, SavedAppliedUsn: Int64;
 begin
   Result := False;
-  if not LoadAndVerifySnapshotAgainstJournal(FSnapPath, LiveInfo, Raw, Err) then
+  VolSafe := VolumeSafeToken(FEngine.VolumeGuid);
+  if not OpenBestSnapshotView(FDataDir, VolSafe, LiveInfo, True, BaseView, LoadedGen, Err) then
   begin
-    TraceLog('Snapshot miss/invalid: ' + Err);
+    TraceLog('v2 mmap snapshot miss/invalid (will rebuild v2): ' + Err);
     Exit;
   end;
-  if (Raw.VolumeSerial <> VolId.VolumeSerial64) or (not Raw.RootFileId.Equals(VolId.RootFileId)) then
+  if (BaseView.GetVolumeSerial <> VolId.VolumeSerial64) or
+     (not BaseView.GetRootFileId.Equals(VolId.RootFileId)) then
   begin
-    TraceLog('Snapshot identity mismatch');
+    TraceLog('v2 mmap snapshot identity mismatch');
     Exit;
   end;
-  SavedAppliedUsn := Raw.AppliedUsn;
-  FEngine.ImportSnapshotConsume(Raw);
+  SavedAppliedUsn := BaseView.GetAppliedUsn;
+  if not FEngine.MountMmapSnapshot(BaseView, LoadedGen) then
+  begin
+    TraceLog('MountMmapSnapshot failed');
+    Exit;
+  end;
+  BaseView := nil;
+  CleanupOrphanSnapshotFiles(FDataDir, VolSafe, LoadedGen);
+
   FEngine.SetVolumeState(vsReplayingUsn);
   if not ReplayUsnRange(LiveInfo.JournalId, SavedAppliedUsn, LiveInfo.NextUsn, NewUsn) then
   begin
@@ -491,10 +525,11 @@ begin
     FEngine.SetVolumeState(vsDegradedPartial)
   else
     FEngine.SetVolumeState(vsReady);
-  FSnapDirty := True;
-  TraceLog(Format('Snapshot loaded & replayed [%d..%d] objects=%u state=%s',
-    [SavedAppliedUsn, LiveInfo.NextUsn, FEngine.ObjectCount,
-     FsVolumeStateToStr(FEngine.GetVolumeStatus.State)]));
+  FLastSnapTick := GetTickCount64;
+  FSnapDirty := (FEngine.DeltaOpsCount > 0);
+  TraceLog(Format('v2 mmap gen=%u mounted & replayed [%d..%d] objects=%u delta_ops=%u state=%s',
+    [LoadedGen, SavedAppliedUsn, LiveInfo.NextUsn, FEngine.ObjectCount,
+     FEngine.DeltaOpsCount, FsVolumeStateToStr(FEngine.GetVolumeStatus.State)]));
   Result := True;
 end;
 
@@ -521,11 +556,24 @@ var
   I: Integer;
   NewUsn: Int64;
   ConflictMeta: TDbNtfsAuthoritativeMeta;
-  EdgeCounts: TDictionary<TDbFileId128, Integer>;
-  VisitedDirs: TDictionary<TDbFileId128, Byte>;
-  Cnt, HlTotal, HlDone, DirsFailed: Integer;
+  VisitedArr: TArray<Byte>;
+  EdgeSeenArr: TArray<Byte>;
+  MultiLinkIds: TList<TDbFileId128>;
+  ObjIdx: UInt32;
+  HlTotal, HlDone, DirsFailed: Integer;
   T0, TStep: UInt64;
-  Pair: TPair<TDbFileId128, Integer>;
+
+  procedure EnsureFlatMarkCap(Idx: UInt32);
+  var
+    NewCap: UInt32;
+  begin
+    if Idx < UInt32(Length(VisitedArr)) then Exit;
+    NewCap := UInt32(Length(VisitedArr));
+    if NewCap < 4096 then NewCap := 4096;
+    while NewCap <= Idx do NewCap := NewCap + (NewCap shr 1) + 4096;
+    SetLength(VisitedArr, NewCap);
+    SetLength(EdgeSeenArr, NewCap);
+  end;
 begin
   Result := False;
   OutJournalId := 0;
@@ -602,19 +650,27 @@ begin
     Exit;
 
   // Step 3: background FileIdExtdDirectoryInfo hydration (never crosses reparse points).
+  // Uses flat ObjIdx-indexed byte arrays (~2 MB/1M objects, OS-reclaimable) instead of
+  // two full-volume TDictionary<TDbFileId128, *> maps.
   TStep := GetTickCount64;
   DirsFailed := 0;
   FEngine.SetVolumeState(vsHydratingMeta);
   SetLowIoPriorityForCurrentThread;
   Queue := TList<TDirWork>.Create;
-  EdgeCounts := TDictionary<TDbFileId128, Integer>.Create;
-  VisitedDirs := TDictionary<TDbFileId128, Byte>.Create;
+  MultiLinkIds := TList<TDbFileId128>.Create;
+  SetLength(VisitedArr, FEngine.ObjectCount + 1024);
+  SetLength(EdgeSeenArr, FEngine.ObjectCount + 1024);
   try
     try
       Cur.DirId := VolId.RootFileId;
       Cur.DirPath := FDriveRoot;
       Queue.Add(Cur);
-      VisitedDirs.Add(Cur.DirId, 1);
+      ObjIdx := FEngine.LookupObjIdx(Cur.DirId);
+      if ObjIdx <> DB_INVALID_IDX then
+      begin
+        EnsureFlatMarkCap(ObjIdx);
+        VisitedArr[ObjIdx] := 1;
+      end;
       QHead := 0;
       while (QHead < Queue.Count) and (not Stopped) do
       begin
@@ -633,11 +689,15 @@ begin
         for I := 0 to High(Entries) do
         begin
           Child := Entries[I];
+          ObjIdx := FEngine.LookupObjIdx(Child.FileId);
+          if ObjIdx = DB_INVALID_IDX then
+            Continue;
+          EnsureFlatMarkCap(ObjIdx);
           if Child.IsDirectory then
           begin
-            if (not Child.IsReparsePoint) and (not VisitedDirs.ContainsKey(Child.FileId)) then
+            if (not Child.IsReparsePoint) and (VisitedArr[ObjIdx] = 0) then
             begin
-              VisitedDirs.Add(Child.FileId, 1);
+              VisitedArr[ObjIdx] := 1;
               NextWork.DirId := Child.FileId;
               if Cur.DirPath[Length(Cur.DirPath)] = '\' then
                 NextWork.DirPath := Cur.DirPath + Child.Name
@@ -648,11 +708,14 @@ begin
           end
           else
           begin
-            // Step 4 prep: track multi-hardlink objects for OpenFileById reconciliation.
-            if EdgeCounts.TryGetValue(Child.FileId, Cnt) then
-              EdgeCounts.AddOrSetValue(Child.FileId, Cnt + 1)
-            else
-              EdgeCounts.Add(Child.FileId, 1);
+            // Step 4 prep: track multi-hardlink objects with flat 1-byte counter (capped at 2).
+            if EdgeSeenArr[ObjIdx] = 0 then
+              EdgeSeenArr[ObjIdx] := 1
+            else if EdgeSeenArr[ObjIdx] = 1 then
+            begin
+              EdgeSeenArr[ObjIdx] := 2;
+              MultiLinkIds.Add(Child.FileId);
+            end;
           end;
         end;
       end;
@@ -661,38 +724,37 @@ begin
       // so Step 4/5 and live USN tail are never starved.
       SetThreadPriority(GetCurrentThread, $00020000);
     end;
-    TraceLog(Format('Step3 done dirs=%d failed=%d unique_files=%d ms=%u',
-      [QHead, DirsFailed, EdgeCounts.Count, GetTickCount64 - TStep]));
+    VisitedArr := nil;
+    EdgeSeenArr := nil;
+    Queue.Clear;
+    Queue.TrimExcess;
+    TraceLog(Format('Step3 done dirs=%d failed=%d multi_links=%d ms=%u',
+      [QHead, DirsFailed, MultiLinkIds.Count, GetTickCount64 - TStep]));
     if Stopped then
       Exit;
 
     // Step 4: reconcile multi-hardlink objects via OpenFileById.
     TStep := GetTickCount64;
-    HlTotal := 0;
-    for Pair in EdgeCounts do
-      if Pair.Value > 1 then
-        Inc(HlTotal);
+    HlTotal := MultiLinkIds.Count;
     TraceLog(Format('Step4 start hl_multi=%d', [HlTotal]));
     HlDone := 0;
-    for Pair in EdgeCounts do
+    for I := 0 to MultiLinkIds.Count - 1 do
     begin
       if Stopped then
         Break;
-      if Pair.Value > 1 then
-      begin
-        Inc(HlDone);
-        if (HlDone mod 5000) = 0 then
-          TraceLog(Format('Step4 progress %d/%d ms=%u', [HlDone, HlTotal, GetTickCount64 - TStep]));
-        if FBackend.QueryAuthoritativeMetaById(Pair.Key, ConflictMeta, WinErr) then
-          FEngine.UpsertObject(Pair.Key, TDbFileId128.Zero, '', ConflictMeta.FileAttributes,
-            ConflictMeta.EndOfFile, ConflictMeta.AllocationSize,
-            ConflictMeta.LastWriteTimeUtc, msHydrated, esAuthoritative, False, 0);
-      end;
+      Inc(HlDone);
+      if (HlDone mod 5000) = 0 then
+        TraceLog(Format('Step4 progress %d/%d ms=%u', [HlDone, HlTotal, GetTickCount64 - TStep]));
+      if FBackend.QueryAuthoritativeMetaById(MultiLinkIds[I], ConflictMeta, WinErr) then
+        FEngine.UpsertObject(MultiLinkIds[I], TDbFileId128.Zero, '', ConflictMeta.FileAttributes,
+          ConflictMeta.EndOfFile, ConflictMeta.AllocationSize,
+          ConflictMeta.LastWriteTimeUtc, msHydrated, esAuthoritative, False, 0);
     end;
     TraceLog(Format('Step4 done hl_done=%d ms=%u', [HlDone, GetTickCount64 - TStep]));
   finally
-    VisitedDirs.Free;
-    EdgeCounts.Free;
+    VisitedArr := nil;
+    EdgeSeenArr := nil;
+    MultiLinkIds.Free;
     Queue.Free;
   end;
   if Stopped then

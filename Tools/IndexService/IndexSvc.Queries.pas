@@ -25,6 +25,8 @@ uses
   DeepBase.FS.NtfsIndex,
   DeepBase.Text.Pinyin,
   IndexSvc.Visibility,
+  IndexSvc.MmapStore,
+  IndexSvc.DeltaOverlay,
   IndexSvc.Engine;
 
 function EngineSearch(Engine: TDbVolumeIndexEngine;
@@ -116,9 +118,15 @@ var
   LNamePyKind: TArray<Byte>;
   LQBytes: TBytes;
   LNId, LOff, LNextOff: UInt32;
-  LNameLen, LQLen, J, K: Integer;
+  LNameLen, LQLen, J, K, LPyIdx: Integer;
   LB, LQ0, LQ0Upper: Byte;
-  LAsciiHit: Boolean;
+  LAsciiHit, LNeedColdInSort, LIsSurr, LHasEdgeOvr: Boolean;
+  LTotalNames, LTotalEdges, LBaseNames, LBaseEdgeCnt, LPyCursor: UInt32;
+  LPinView: IDbMmapSnapshotView;
+  LBaseOffs, LBaseEdgeNameIdP, LBaseEdgeChildP, LBaseEdgeParentP: PUInt32;
+  LBaseArena, LSlicePtr, LBaseEdgeStateP: PByte;
+  LBasePy: TDbPinyinMappedView;
+  LDeltaPy: TDbPinyinNamePool;
 begin
   A := TEngineAccess(Engine);
   Result := System.Default(TDbFsSearchResult);
@@ -167,8 +175,12 @@ begin
       end;
 
       // Pre-match unique NameIds once (eliminates repeated UTF-8 decode & pinyin DP on duplicate names).
-      SetLength(LNameScore, A.FNameCount);
-      SetLength(LNamePyKind, A.FNameCount);
+      LPinView := A.FBaseView;
+      LTotalNames := A.TotalNameCountLocked;
+      LTotalEdges := A.TotalEdgeCountLocked;
+      LNeedColdInSort := Req.Sort in [ssSizeDesc, ssMtimeDesc];
+      SetLength(LNameScore, LTotalNames);
+      SetLength(LNamePyKind, LTotalNames);
       LQueryIsAscii := True;
       LQueryCanBePinyin := True;
       LQLen := Length(LQueryLower);
@@ -198,9 +210,114 @@ begin
       end;
 
       LScratch := System.Default(TDbPinyinScratch);
-      if (LQLen > 0) and (A.FNameCount > 0) then
+      if (LQLen > 0) and (LTotalNames > 0) then
       begin
-        for LNId := 0 to A.FNameCount - 1 do
+        if A.FMappedMode then
+        begin
+          if LPinView <> nil then
+          begin
+            LBaseNames := LPinView.GetNameCount;
+            LBaseOffs := LPinView.GetNameOffsetsPtr;
+            LBaseArena := LPinView.GetNameArenaPtr;
+            LBasePy := LPinView.GetPinyinView;
+          end
+          else
+          begin
+            LBaseNames := 0;
+            LBaseOffs := nil;
+            LBaseArena := nil;
+            LBasePy.Clear;
+          end;
+          LPyCursor := 0;
+          for LNId := 0 to LTotalNames - 1 do
+          begin
+            LSlicePtr := nil;
+            LNameLen := 0;
+            LIsSurr := False;
+            LDeltaPy := nil;
+            if LNId < LBaseNames then
+            begin
+              LOff := PUInt32(PByte(LBaseOffs) + NativeUInt(LNId) * 4)^;
+              LNextOff := PUInt32(PByte(LBaseOffs) + NativeUInt(LNId + 1) * 4)^;
+              LNameLen := Integer(LNextOff - LOff);
+              LIsSurr := (LNameLen = 0) and LPinView.HasSurrogateName(LNId);
+              if (LNameLen > 0) and (LBaseArena <> nil) then
+                LSlicePtr := LBaseArena + NativeUInt(LOff);
+            end
+            else if (A.FFrozenDelta <> nil) and A.FFrozenDelta.TryGetNewNameUtf8Slice(LNId, LSlicePtr, LNameLen, LIsSurr) then
+              LDeltaPy := A.FFrozenDelta.NewPinyinPool
+            else if (A.FDelta <> nil) and A.FDelta.TryGetNewNameUtf8Slice(LNId, LSlicePtr, LNameLen, LIsSurr) then
+              LDeltaPy := A.FDelta.NewPinyinPool;
+
+            if LQueryIsAscii and (LNameLen > 0) and (not LIsSurr) and (LSlicePtr <> nil) then
+            begin
+              LAsciiHit := False;
+              if LNameLen >= LQLen then
+                for J := 0 to LNameLen - LQLen do
+                begin
+                  LB := (LSlicePtr + J)^;
+                  if (LB <> LQ0) and (LB <> LQ0Upper) then
+                    Continue;
+                  LAsciiHit := True;
+                  for K := 1 to LQLen - 1 do
+                  begin
+                    LB := (LSlicePtr + J + K)^;
+                    if (LB >= 65) and (LB <= 90) then LB := LB + 32;
+                    if LB <> LQBytes[K] then begin LAsciiHit := False; Break; end;
+                  end;
+                  if LAsciiHit then Break;
+                end;
+              if LAsciiHit then
+              begin
+                if LNameLen = LQLen then LNameScore[LNId] := 100 else LNameScore[LNId] := 60;
+              end
+              else if Req.UsePinyin and LQueryCanBePinyin then
+              begin
+                if LNId < LBaseNames then
+                begin
+                  if (not LBasePy.IsEmpty) and LBasePy.TryFindSequential(LNId, LPyCursor, LPyIdx) and
+                     LBasePy.MatchEntryIndex(LPyIdx, LQueryLower, LScratch, LPyKind) then
+                  begin
+                    LNamePyKind[LNId] := Byte(Ord(LPyKind));
+                    LNameScore[LNId] := SmallInt(30 + Ord(LPyKind) * 5);
+                  end;
+                end
+                else if (LDeltaPy <> nil) and (LDeltaPy.EntryCount > 0) and LDeltaPy.HasEntry(LNId) and
+                        LDeltaPy.MatchNameId(LNId, LQueryLower, LScratch, LPyKind) then
+                begin
+                  LNamePyKind[LNId] := Byte(Ord(LPyKind));
+                  LNameScore[LNId] := SmallInt(30 + Ord(LPyKind) * 5);
+                end;
+              end;
+            end
+            else
+            begin
+              LName := A.GetNameLocked(LNId);
+              if SameText(LName, Req.Query) then LNameScore[LNId] := 100
+              else if ContainsAsciiCI(LName, LQueryLower) then LNameScore[LNId] := 60
+              else if Req.UsePinyin and LQueryCanBePinyin then
+              begin
+                if LNId < LBaseNames then
+                begin
+                  if (not LBasePy.IsEmpty) and LBasePy.TryFindSequential(LNId, LPyCursor, LPyIdx) and
+                     LBasePy.MatchEntryIndex(LPyIdx, LQueryLower, LScratch, LPyKind) then
+                  begin
+                    LNamePyKind[LNId] := Byte(Ord(LPyKind));
+                    LNameScore[LNId] := SmallInt(30 + Ord(LPyKind) * 5);
+                  end;
+                end
+                else if (LDeltaPy <> nil) and (LDeltaPy.EntryCount > 0) and LDeltaPy.HasEntry(LNId) and
+                        LDeltaPy.MatchNameId(LNId, LQueryLower, LScratch, LPyKind) then
+                begin
+                  LNamePyKind[LNId] := Byte(Ord(LPyKind));
+                  LNameScore[LNId] := SmallInt(30 + Ord(LPyKind) * 5);
+                end;
+              end;
+            end;
+          end;
+        end
+        else
+        for LNId := 0 to LTotalNames - 1 do
         begin
           LOff := A.FNameOffsets[LNId];
           LNextOff := A.FNameOffsets[LNId + 1];
@@ -263,58 +380,93 @@ begin
         end;
       end;
 
-      for E := 0 to A.FEdgeCount - 1 do
+      if LTotalEdges > 0 then
       begin
-        if (A.FEdgeState[E] and DB_EDGE_DELETED) <> 0 then
-          Continue;
-        C.IsAuth := (TDbFsEdgeState(A.FEdgeState[E] and DB_EDGE_STATE_MASK) = esAuthoritative);
-        if (not C.IsAuth) and (not Req.AllowSkeletonPreview) then
-          Continue;
-        C.NameId := A.FEdgeNameId[E];
-        if LQLen = 0 then
+        LBaseEdgeCnt := 0;
+        LBaseEdgeStateP := nil;
+        LBaseEdgeNameIdP := nil;
+        LBaseEdgeChildP := nil;
+        LBaseEdgeParentP := nil;
+        LHasEdgeOvr := False;
+        if A.FMappedMode and (LPinView <> nil) then
         begin
-          C.Score := 10;
-          C.MatchKind := 0;
-        end
-        else
+          LBaseEdgeCnt := LPinView.GetEdgeCount;
+          LBaseEdgeStateP := LPinView.GetEdgeStatePtr;
+          LBaseEdgeNameIdP := LPinView.GetEdgeNameIdPtr;
+          LBaseEdgeChildP := LPinView.GetEdgeChildPtr;
+          LBaseEdgeParentP := LPinView.GetEdgeParentPtr;
+          LHasEdgeOvr := ((A.FDelta <> nil) and A.FDelta.HasEdgeStateOverrides) or
+            ((A.FFrozenDelta <> nil) and A.FFrozenDelta.HasEdgeStateOverrides);
+        end;
+        for E := 0 to LTotalEdges - 1 do
         begin
-          C.Score := LNameScore[C.NameId];
-          if C.Score = 0 then
+          if A.FMappedMode and (E < LBaseEdgeCnt) then
+          begin
+            if not LHasEdgeOvr then
+              LB := (LBaseEdgeStateP + NativeUInt(E))^
+            else
+              LB := A.GetEdgeStateLocked(E);
+            if (LB and DB_EDGE_DELETED) <> 0 then
+              Continue;
+            C.IsAuth := (TDbFsEdgeState(LB and DB_EDGE_STATE_MASK) = esAuthoritative);
+            if (not C.IsAuth) and (not Req.AllowSkeletonPreview) then
+              Continue;
+            C.NameId := PUInt32(PByte(LBaseEdgeNameIdP) + NativeUInt(E) * 4)^;
+            if LQLen = 0 then begin C.Score := 10; C.MatchKind := 0; end
+            else begin C.Score := LNameScore[C.NameId]; if C.Score = 0 then Continue; C.MatchKind := LNamePyKind[C.NameId]; end;
+            ChildObj := PUInt32(PByte(LBaseEdgeChildP) + NativeUInt(E) * 4)^;
+            PObj := PUInt32(PByte(LBaseEdgeParentP) + NativeUInt(E) * 4)^;
+          end
+          else
+          begin
+            LB := A.GetEdgeStateLocked(E);
+            if (LB and DB_EDGE_DELETED) <> 0 then
+              Continue;
+            C.IsAuth := (TDbFsEdgeState(LB and DB_EDGE_STATE_MASK) = esAuthoritative);
+            if (not C.IsAuth) and (not Req.AllowSkeletonPreview) then
+              Continue;
+            C.NameId := A.GetEdgeNameIdLocked(E);
+            if LQLen = 0 then begin C.Score := 10; C.MatchKind := 0; end
+            else begin C.Score := LNameScore[C.NameId]; if C.Score = 0 then Continue; C.MatchKind := LNamePyKind[C.NameId]; end;
+            ChildObj := A.GetEdgeChildLocked(E);
+            PObj := A.GetEdgeParentLocked(E);
+          end;
+          C.IsDir := (A.GetObjFlagsLocked(ChildObj) and DB_OBJ_FLAG_DIR) <> 0;
+          if (C.IsDir and (not Req.IncludeDirs)) or ((not C.IsDir) and (not Req.IncludeFiles)) then
             Continue;
-          C.MatchKind := LNamePyKind[C.NameId];
-        end;
-        ChildObj := A.FEdgeChildObj[E];
-        PObj := A.FEdgeParentObj[E];
-        C.IsDir := (A.FObjFlags[ChildObj] and DB_OBJ_FLAG_DIR) <> 0;
-        if (C.IsDir and (not Req.IncludeDirs)) or ((not C.IsDir) and (not Req.IncludeFiles)) then
-          Continue;
-        if (LRootObj <> DB_INVALID_IDX) and
-           ((ChildObj = LRootObj) or (not A.IsAncestorLocked(LRootObj, ChildObj))) then
-          Continue;
+          if (LRootObj <> DB_INVALID_IDX) and
+             ((ChildObj = LRootObj) or (not A.IsAncestorLocked(LRootObj, ChildObj))) then
+            Continue;
 
-        C.ObjIdx := ChildObj;
-        C.EdgeIdx := E;
-        C.ParentObj := PObj;
-        C.Attrs := A.FObjAttrs[ChildObj];
-        C.MetaAvail := C.IsAuth and (A.GetObjMetaStateLocked(ChildObj) in [msHydrated, msDirty]);
-        if C.MetaAvail then
-        begin
-          C.EndOfFile := A.FObjEndOfFile[ChildObj];
-          C.AllocSize := A.FObjAllocSize[ChildObj];
-          C.LastWriteUtc := A.FObjLastWriteUtc[ChildObj];
-        end
-        else
-        begin
-          C.EndOfFile := 0;
-          C.AllocSize := 0;
-          C.LastWriteUtc := 0;
+          C.ObjIdx := ChildObj;
+          C.EdgeIdx := E;
+          C.ParentObj := PObj;
+          C.Attrs := A.GetObjAttrsLocked(ChildObj);
+          C.MetaAvail := C.IsAuth and (A.GetObjMetaStateLocked(ChildObj) in [msHydrated, msDirty]);
+          // Cold-tail isolation: skip reading EndOfFile/AllocSize/LastWriteUtc in Phase 1
+          // unless sorting by size/mtime; Phase 2 fills cold fields only for Top-K hits.
+          if C.MetaAvail and LNeedColdInSort then
+          begin
+            C.EndOfFile := A.GetObjEndOfFileLocked(ChildObj);
+            C.AllocSize := A.GetObjAllocSizeLocked(ChildObj);
+            C.LastWriteUtc := A.GetObjLastWriteUtcLocked(ChildObj);
+          end
+          else
+          begin
+            C.EndOfFile := 0;
+            C.AllocSize := 0;
+            C.LastWriteUtc := 0;
+          end;
+          C.NameSort := LowerCase(A.GetNameLocked(C.NameId));
+          LCands.Add(C);
         end;
-        C.NameSort := LowerCase(A.GetNameLocked(C.NameId));
-        LCands.Add(C);
       end;
     finally
       A.UnlockShared;
     end;
+    // Release name-match working buffers immediately before sort & Phase 2 ACL checks.
+    LNameScore := nil;
+    LNamePyKind := nil;
 
     // Sort candidates strictly according to requested sort order.
     LCands.Sort(TComparer<TCand>.Construct(
@@ -394,6 +546,12 @@ begin
       try
         LItem.FileId := A.GetObjFileIdLocked(C.ObjIdx);
         LItem.ParentFileId := A.GetObjFileIdLocked(C.ParentObj);
+        if C.MetaAvail and (not LNeedColdInSort) then
+        begin
+          C.EndOfFile := A.GetObjEndOfFileLocked(C.ObjIdx);
+          C.AllocSize := A.GetObjAllocSizeLocked(C.ObjIdx);
+          C.LastWriteUtc := A.GetObjLastWriteUtcLocked(C.ObjIdx);
+        end;
       finally
         A.UnlockShared;
       end;
@@ -656,38 +814,38 @@ begin
             LChildren := nil;
             Break;
           end;
-          if A.FFailedDirs.ContainsKey(LCurDirId) then
+          if A.IsDirFailedLocked(LCurDirId) then
             Include(Result.CompletenessReasons, crPartialIo);
-          LMetaIdx := A.FObjDirMetaIdx[LDirIdx];
+          LMetaIdx := A.GetObjDirMetaIdxLocked(LDirIdx);
           if LMetaIdx = 0 then
             Break;
-          LVer1 := A.FDirMetas[LMetaIdx - 1].DirVersion;
+          LVer1 := A.GetDirMetaLocked(LMetaIdx).DirVersion;
           A.BuildChainFromObjLocked(LDirIdx, LChainIds, LChainNames, LDirPath);
           SetLength(LChildren, 0);
-          E := A.FDirMetas[LMetaIdx - 1].FirstChildEdge;
+          E := A.GetDirMetaLocked(LMetaIdx).FirstChildEdge;
           while E <> DB_INVALID_IDX do
           begin
-            if ((A.FEdgeState[E] and DB_EDGE_DELETED) = 0) and
-               (TDbFsEdgeState(A.FEdgeState[E] and DB_EDGE_STATE_MASK) = esAuthoritative) then
+            if ((A.GetEdgeStateLocked(E) and DB_EDGE_DELETED) = 0) and
+               (TDbFsEdgeState(A.GetEdgeStateLocked(E) and DB_EDGE_STATE_MASK) = esAuthoritative) then
             begin
-              CIdx := A.FEdgeChildObj[E];
+              CIdx := A.GetEdgeChildLocked(E);
               LChild.FileId := A.GetObjFileIdLocked(CIdx);
-              LChild.Name := A.GetNameLocked(A.FEdgeNameId[E]);
-              LChild.IsDir := (A.FObjFlags[CIdx] and DB_OBJ_FLAG_DIR) <> 0;
-              LChild.IsReparse := (A.FObjFlags[CIdx] and DB_OBJ_FLAG_REPARSE) <> 0;
-              LChild.IsCloud := (A.FObjFlags[CIdx] and DB_OBJ_FLAG_CLOUD) <> 0;
-              LChild.Attrs := A.FObjAttrs[CIdx];
+              LChild.Name := A.GetNameLocked(A.GetEdgeNameIdLocked(E));
+              LChild.IsDir := (A.GetObjFlagsLocked(CIdx) and DB_OBJ_FLAG_DIR) <> 0;
+              LChild.IsReparse := (A.GetObjFlagsLocked(CIdx) and DB_OBJ_FLAG_REPARSE) <> 0;
+              LChild.IsCloud := (A.GetObjFlagsLocked(CIdx) and DB_OBJ_FLAG_CLOUD) <> 0;
+              LChild.Attrs := A.GetObjAttrsLocked(CIdx);
               LChild.MetaAvail := A.GetObjMetaStateLocked(CIdx) in [msHydrated, msDirty];
-              LChild.EndOfFile := A.FObjEndOfFile[CIdx];
-              LChild.AllocSize := A.FObjAllocSize[CIdx];
-              LChild.LastWriteUtc := A.FObjLastWriteUtc[CIdx];
+              LChild.EndOfFile := A.GetObjEndOfFileLocked(CIdx);
+              LChild.AllocSize := A.GetObjAllocSizeLocked(CIdx);
+              LChild.LastWriteUtc := A.GetObjLastWriteUtcLocked(CIdx);
               I := Length(LChildren);
               SetLength(LChildren, I + 1);
               LChildren[I] := LChild;
             end;
-            E := A.FEdgeNextSibling[E];
+            E := A.GetEdgeNextSiblingLocked(E);
           end;
-          LVer2 := A.FDirMetas[LMetaIdx - 1].DirVersion;
+          LVer2 := A.GetDirMetaLocked(LMetaIdx).DirVersion;
         finally
           A.UnlockShared;
         end;
@@ -954,23 +1112,23 @@ begin
     NextParent := DB_INVALID_IDX;
     FoundLive := False;
     FoundTombstone := False;
-    E := A.FObjFirstEdge[Cur];
+    E := A.GetObjFirstEdgeLocked(Cur);
     while E <> DB_INVALID_IDX do
     begin
-      if (A.FEdgeState[E] and DB_EDGE_DELETED) = 0 then
+      if (A.GetEdgeStateLocked(E) and DB_EDGE_DELETED) = 0 then
       begin
-        NextParent := A.FEdgeParentObj[E];
+        NextParent := A.GetEdgeParentLocked(E);
         FoundLive := True;
         Break;
       end;
-      E := A.FEdgeNextObjEdge[E];
+      E := A.GetEdgeNextObjEdgeLocked(E);
     end;
     if not FoundLive then
     begin
-      E := A.FObjFirstEdge[Cur];
+      E := A.GetObjFirstEdgeLocked(Cur);
       while E <> DB_INVALID_IDX do
       begin
-        NextParent := A.FEdgeParentObj[E];
+        NextParent := A.GetEdgeParentLocked(E);
         FoundTombstone := True;
         Break;
       end;
@@ -1359,13 +1517,14 @@ var
 
   function EvalInScopeLocked(ObjIdx: UInt32): Boolean;
   var
-    Cur, EdgeIt, NextP: UInt32;
+    Cur, EdgeIt, NextP, TotObj: UInt32;
     Stack: array[0..127] of UInt32;
     Top: Integer;
     Res: Byte;
     Found: Boolean;
   begin
-    if ObjIdx >= A.FObjCount then
+    TotObj := UInt32(Length(InScope));
+    if ObjIdx >= TotObj then
       Exit(False);
     if InScope[ObjIdx] = 1 then
       Exit(True);
@@ -1374,7 +1533,7 @@ var
     Top := 0;
     Cur := ObjIdx;
     Res := 2;
-    while (Cur <> DB_INVALID_IDX) and (Cur < A.FObjCount) and (Top < 128) do
+    while (Cur <> DB_INVALID_IDX) and (Cur < TotObj) and (Top < 128) do
     begin
       if InScope[Cur] = 1 then
       begin
@@ -1389,18 +1548,18 @@ var
       InScope[Cur] := 3;
       Stack[Top] := Cur;
       Inc(Top);
-      EdgeIt := A.FObjFirstEdge[Cur];
+      EdgeIt := A.GetObjFirstEdgeLocked(Cur);
       Found := False;
       NextP := DB_INVALID_IDX;
       while EdgeIt <> DB_INVALID_IDX do
       begin
-        if (A.FEdgeState[EdgeIt] and DB_EDGE_DELETED) = 0 then
+        if (A.GetEdgeStateLocked(EdgeIt) and DB_EDGE_DELETED) = 0 then
         begin
-          NextP := A.FEdgeParentObj[EdgeIt];
+          NextP := A.GetEdgeParentLocked(EdgeIt);
           Found := True;
           Break;
         end;
-        EdgeIt := A.FEdgeNextObjEdge[EdgeIt];
+        EdgeIt := A.GetEdgeNextObjEdgeLocked(EdgeIt);
       end;
       if not Found then
         Break;
@@ -1437,7 +1596,7 @@ var
     LDirName := '';
     A.LockShared;
     try
-      if DirObj >= A.FObjCount then
+      if DirObj >= A.TotalObjCountLocked then
       begin
         DirMemo.AddOrSetValue(DirObj, Result);
         Exit;
@@ -1447,17 +1606,17 @@ var
         LIsVolRoot := True
       else
       begin
-        LEdgeIt := A.FObjFirstEdge[DirObj];
+        LEdgeIt := A.GetObjFirstEdgeLocked(DirObj);
         while LEdgeIt <> DB_INVALID_IDX do
         begin
-          if (A.FEdgeState[LEdgeIt] and DB_EDGE_DELETED) = 0 then
+          if (A.GetEdgeStateLocked(LEdgeIt) and DB_EDGE_DELETED) = 0 then
           begin
-            LUpParent := A.FEdgeParentObj[LEdgeIt];
-            LDirName := A.GetNameLocked(A.FEdgeNameId[LEdgeIt]);
+            LUpParent := A.GetEdgeParentLocked(LEdgeIt);
+            LDirName := A.GetNameLocked(A.GetEdgeNameIdLocked(LEdgeIt));
             LHasParent := True;
             Break;
           end;
-          LEdgeIt := A.FEdgeNextObjEdge[LEdgeIt];
+          LEdgeIt := A.GetEdgeNextObjEdgeLocked(LEdgeIt);
         end;
       end;
     finally
@@ -1559,44 +1718,45 @@ begin
         Result.ErrorReason := erVolumeUnavailable;
         Exit;
       end;
-      SetLength(InScope, A.FObjCount);
-      if LRootObj < A.FObjCount then
+      SetLength(InScope, A.TotalObjCountLocked);
+      if LRootObj < UInt32(Length(InScope)) then
         InScope[LRootObj] := 1;
-      for E := 0 to A.FEdgeCount - 1 do
+      if A.TotalEdgeCountLocked > 0 then
+      for E := 0 to A.TotalEdgeCountLocked - 1 do
       begin
-        if ((A.FEdgeState[E] and DB_EDGE_DELETED) <> 0) or
-           (TDbFsEdgeState(A.FEdgeState[E] and DB_EDGE_STATE_MASK) <> esAuthoritative) then
+        if ((A.GetEdgeStateLocked(E) and DB_EDGE_DELETED) <> 0) or
+           (TDbFsEdgeState(A.GetEdgeStateLocked(E) and DB_EDGE_STATE_MASK) <> esAuthoritative) then
           Continue;
-        PObj := A.FEdgeParentObj[E];
+        PObj := A.GetEdgeParentLocked(E);
         if not EvalInScopeLocked(PObj) then
           Continue;
-        ChildObj := A.FEdgeChildObj[E];
+        ChildObj := A.GetEdgeChildLocked(E);
         SE := System.Default(TStatEdge);
         SE.ObjIdx := ChildObj;
         SE.ParentObj := PObj;
-        SE.NameId := A.FEdgeNameId[E];
-        SE.IsDir := (A.FObjFlags[ChildObj] and DB_OBJ_FLAG_DIR) <> 0;
-        SE.IsCloud := (A.FObjFlags[ChildObj] and DB_OBJ_FLAG_CLOUD) <> 0;
-        SE.EndOfFile := A.FObjEndOfFile[ChildObj];
-        SE.AllocSize := A.FObjAllocSize[ChildObj];
-        SE.Attrs := A.FObjAttrs[ChildObj];
-        SE.LastWriteUtc := A.FObjLastWriteUtc[ChildObj];
+        SE.NameId := A.GetEdgeNameIdLocked(E);
+        SE.IsDir := (A.GetObjFlagsLocked(ChildObj) and DB_OBJ_FLAG_DIR) <> 0;
+        SE.IsCloud := (A.GetObjFlagsLocked(ChildObj) and DB_OBJ_FLAG_CLOUD) <> 0;
+        SE.EndOfFile := A.GetObjEndOfFileLocked(ChildObj);
+        SE.AllocSize := A.GetObjAllocSizeLocked(ChildObj);
+        SE.Attrs := A.GetObjAttrsLocked(ChildObj);
+        SE.LastWriteUtc := A.GetObjLastWriteUtcLocked(ChildObj);
         // Collect external hardlink parents (if any) outside query scope.
         ExtArr.Clear;
         ExtEdgeArr.Clear;
-        OE := A.FObjFirstEdge[ChildObj];
+        OE := A.GetObjFirstEdgeLocked(ChildObj);
         while OE <> DB_INVALID_IDX do
         begin
-          if ((A.FEdgeState[OE] and DB_EDGE_DELETED) = 0) and (OE <> E) then
+          if ((A.GetEdgeStateLocked(OE) and DB_EDGE_DELETED) = 0) and (OE <> E) then
           begin
-            ExtP := A.FEdgeParentObj[OE];
+            ExtP := A.GetEdgeParentLocked(OE);
             if not EvalInScopeLocked(ExtP) then
             begin
               ExtArr.Add(ExtP);
               ExtEdgeArr.Add(OE);
             end;
           end;
-          OE := A.FEdgeNextObjEdge[OE];
+          OE := A.GetEdgeNextObjEdgeLocked(OE);
         end;
         SE.ExternalParents := ExtArr.ToArray;
         SE.ExternalEdgeIds := ExtEdgeArr.ToArray;
@@ -1605,6 +1765,8 @@ begin
     finally
       A.UnlockShared;
     end;
+    // Release InScope scratch buffer immediately after Phase 1.
+    InScope := nil;
 
     AllExtKnown := True;
     UseFastDirCache := (Checker is TWin32ReparseSafeVisibilityChecker);

@@ -9,12 +9,15 @@ interface
 uses
   DUnitX.TestFramework,
   System.SysUtils,
+  System.Classes,
   System.IOUtils,
   System.Generics.Collections,
   Winapi.Windows,
   DeepBase.FS.IndexContract,
   DeepBase.FS.NtfsIndex,
   IndexSvc.Visibility,
+  IndexSvc.MmapStore,
+  IndexSvc.DeltaOverlay,
   IndexSvc.Engine,
   IndexSvc.Snapshot;
 
@@ -36,6 +39,9 @@ type
     [Test] procedure Test_Changes_MixedLiveTombstoneChainsAndDeletedOutsideSubtree;
     [Test] procedure Test_Changes_EdgeCases_VolRootAmbiguousOrphanMetaChangeAndSingleAcl;
     [Test] procedure Test_Snapshot_DirectSaveStreamLoadConsumeAndPinyinTrim;
+    [Test] procedure Test_MmapV2_CommitMount_PinyinColdTail_SurrogateV3Hi_AndDeltaCrud;
+    [Test] procedure Test_MmapV2_CrashRecovery_CorruptCurrentAndGenFallback;
+    [Test] procedure Test_MmapV2_ConcurrentQueriesAndWritersDuringCompaction_ZeroLoss;
   end;
 
 implementation
@@ -993,6 +999,352 @@ begin
     Eng1.Free;
     if TFile.Exists(SnapPath) then
       TFile.Delete(SnapPath);
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_MmapV2_CommitMount_PinyinColdTail_SurrogateV3Hi_AndDeltaCrud;
+var
+  DirPath, VolSafe, G1Path, Err: string;
+  Eng1, Eng2, Eng3: TDbVolumeIndexEngine;
+  RootId, DirA, DirB, V3Id, CjkId, BaseFileId, HlId, DeltaFileId: TDbFileId128;
+  Vis: IDbVisibilityChecker;
+  View: IDbMmapSnapshotView;
+  LoadedGen: UInt64;
+  DummyJournal: TDbUsnJournalInfo;
+  SReq: TDbFsSearchRequest;
+  SRes: TDbFsSearchResult;
+  StRes: TDbFsStatsResult;
+  Item: TDbFsSearchItem;
+  SawCjk, SawSurr, SawV3, SawRenamed, SawOldGone, SawDeltaCjk: Boolean;
+begin
+  DirPath := TPath.Combine(TPath.GetTempPath, 'db_mmapv2_' + EngineNewGuidCompact);
+  ForceDirectories(DirPath);
+  Eng1 := SetupBasicEngine(RootId, DirA, DirB);
+  Eng2 := nil;
+  Eng3 := nil;
+  Vis := TTestBypassVisibilityChecker.Create;
+  DummyJournal := System.Default(TDbUsnJournalInfo);
+  try
+    V3Id := TDbFileId128.Create($12345678, $9ABCDEF012345678);
+    CjkId := TDbFileId128.Create(701);
+    BaseFileId := TDbFileId128.Create(702);
+    HlId := TDbFileId128.Create(703);
+    DeltaFileId := TDbFileId128.Create(801);
+
+    // U+91CD U+5E86 U+62A5 U+544A = chongqingbaogao
+    Eng1.UpsertObject(CjkId, DirA, #$91CD#$5E86'_'#$62A5#$544A'.txt',
+      FILE_ATTRIBUTE_ARCHIVE, 2048, 4096, 1001, msHydrated, esAuthoritative);
+    Eng1.UpsertObject(V3Id, DirA, 'v3_mmap.bin',
+      FILE_ATTRIBUTE_ARCHIVE, 99999, 102400, 2002, msHydrated, esAuthoritative);
+    Eng1.UpsertObject(BaseFileId, DirA, 'base_orig.txt',
+      FILE_ATTRIBUTE_ARCHIVE, 500, 4096, 3003, msHydrated, esAuthoritative);
+    Eng1.UpsertObject(TDbFileId128.Create(704), DirA, 'surr_' + Char($D800),
+      FILE_ATTRIBUTE_ARCHIVE, 32, 4096, 3004, msHydrated, esAuthoritative);
+    Eng1.UpsertObject(HlId, DirA, 'hl_in.bin',
+      FILE_ATTRIBUTE_ARCHIVE, 4096, 4096, 3005, msHydrated, esAuthoritative);
+    Eng1.UpsertObject(HlId, DirB, 'hl_out.bin',
+      FILE_ATTRIBUTE_ARCHIVE, 4096, 4096, 3005, msHydrated, esAuthoritative);
+    Eng1.MarkDirFailed(TDbFileId128.Create(999));
+    Eng1.PublishAppliedWatermark(77, 123456);
+
+    Assert.IsTrue(Eng1.CommitToMmapSnapshot(DirPath, Err), 'Commit gen 1 failed: ' + Err);
+    Assert.IsTrue(Eng1.IsMappedMode, 'Engine must transition to mapped mode');
+    Assert.AreEqual(UInt64(1), Eng1.ActiveGeneration);
+    VolSafe := VolumeSafeToken(Eng1.VolumeGuid);
+    G1Path := TPath.Combine(DirPath, GenSnapshotFileName(VolSafe, 1));
+    Assert.IsTrue(TFile.Exists(G1Path), 'Gen 1 .dbidx must exist');
+    Assert.IsTrue(TFile.Exists(CurrentPointerFilePath(DirPath, VolSafe)), '.current must exist');
+
+    // Mount into brand-new engine (zero heap rebuild)
+    Assert.IsTrue(OpenBestSnapshotView(DirPath, VolSafe, DummyJournal, False, View, LoadedGen, Err), Err);
+    Assert.AreEqual(UInt64(1), LoadedGen);
+    Eng2 := TDbVolumeIndexEngine.Create(Eng1.VolumeGuid, 'Z:\', 12345, 32);
+    Assert.IsTrue(Eng2.MountMmapSnapshot(View, LoadedGen));
+    View := nil;
+    Eng2.SetVolumeState(vsReady);
+    Assert.AreNotEqual(Eng1.EpochGuid, Eng2.EpochGuid, 'Mounted engine must issue fresh EpochGuid');
+    Assert.AreEqual(UInt64(1), Eng2.GetVolumeStatus.FailedDirCount);
+
+    // Pinyin search on zero-dict mapped view (polyphone chongqing)
+    SReq := TDbFsSearchRequest.Default('chongqing');
+    SReq.UsePinyin := True;
+    SRes := Eng2.Search(SReq, MakeCaller, Vis);
+    Assert.IsTrue(SRes.Ok);
+    SawCjk := False;
+    for Item in SRes.Items do
+      if Item.FileId.Equals(CjkId) and (Item.EndOfFile = 2048) then
+        SawCjk := True;
+    Assert.IsTrue(SawCjk, 'Mapped zero-dict pinyin view must match polyphone CJK + cold EOF');
+
+    // Cold-tail sort (ssSizeDesc) + V3Hi128 + lone surrogate
+    SReq := TDbFsSearchRequest.Default('');
+    SReq.RootPath := 'Z:\DirA';
+    SReq.Sort := ssSizeDesc;
+    SReq.SupportsUtf16B64 := True;
+    SRes := Eng2.Search(SReq, MakeCaller, Vis);
+    Assert.IsTrue(SRes.Ok);
+    Assert.IsTrue(Length(SRes.Items) >= 4);
+    Assert.IsTrue(SRes.Items[0].FileId.Equals(V3Id), 'Largest file (99999) must sort first');
+    SawSurr := False;
+    SawV3 := False;
+    for Item in SRes.Items do
+    begin
+      if Item.NameEncoding = neUtf16LeB64 then SawSurr := True;
+      if Item.FileId.Equals(V3Id) and (Item.EndOfFile = 99999) and (Item.LastWriteTimeUtc = 2002) then
+        SawV3 := True;
+    end;
+    Assert.IsTrue(SawSurr, 'Lone surrogate must survive v2 mmap');
+    Assert.IsTrue(SawV3, 'V3Hi128 + cold tail must survive v2 mmap');
+
+    // Stats on mapped view (hardlink unique allocation + external hardlink)
+    StRes := Eng2.Stats(TDbFsStatsRequest.Default('Z:\DirA'), MakeCaller, Vis);
+    Assert.IsTrue(StRes.Ok);
+    Assert.AreEqual(UInt64(1), StRes.VisibleExternalHardlinkCount);
+
+    // Release Eng1 before Eng2 compacts gen 1 -> gen 2 so g1 can be retired cleanly
+    FreeAndNil(Eng1);
+
+    // Apply USN Delta overlay CRUD on mapped Eng2: add CJK, update size, rename, delete
+    // U+4E0A U+6D77 = shanghai
+    Eng2.UpsertObject(DeltaFileId, DirA, #$4E0A#$6D77'_budget.xlsx',
+      FILE_ATTRIBUTE_ARCHIVE, 7777, 8192, 5005, msHydrated, esAuthoritative, True, 5005);
+    Eng2.UpsertObject(BaseFileId, DirA, 'base_orig.txt',
+      FILE_ATTRIBUTE_ARCHIVE, 88888, 90112, 5006, msHydrated, esAuthoritative, True, 5006);
+    Eng2.RenameOrMove(BaseFileId, DirA, DirB, 'base_orig.txt', 'base_moved.txt', 5007);
+    Eng2.RemoveEdge(CjkId, DirA, #$91CD#$5E86'_'#$62A5#$544A'.txt', 5008);
+    Assert.IsTrue(Eng2.DeltaOpsCount > 0);
+
+    // Verify Delta search (new CJK pinyin + renamed file + deleted old edge)
+    SReq := TDbFsSearchRequest.Default('shanghai');
+    SReq.UsePinyin := True;
+    SRes := Eng2.Search(SReq, MakeCaller, Vis);
+    SawDeltaCjk := False;
+    for Item in SRes.Items do
+      if Item.FileId.Equals(DeltaFileId) and (Item.EndOfFile = 7777) then
+        SawDeltaCjk := True;
+    Assert.IsTrue(SawDeltaCjk, 'Delta CJK pinyin file must match before compaction');
+
+    SReq := TDbFsSearchRequest.Default('base_');
+    SRes := Eng2.Search(SReq, MakeCaller, Vis);
+    SawRenamed := False;
+    SawOldGone := True;
+    for Item in SRes.Items do
+    begin
+      if (Item.Name = 'base_moved.txt') and (Item.EndOfFile = 88888) then SawRenamed := True;
+      if Item.Name = 'base_orig.txt' then SawOldGone := False;
+    end;
+    Assert.IsTrue(SawRenamed, 'Renamed file with overridden cold size must appear');
+    Assert.IsTrue(SawOldGone, 'Deleted base edge must be hidden by delta override');
+
+    // Compact Gen 1 + Delta -> Gen 2, verify g1 retired & Eng3 remounts cleanly
+    Eng2.PublishAppliedWatermark(77, 234567);
+    Assert.IsTrue(Eng2.CommitToMmapSnapshot(DirPath, Err), 'Compaction gen 2 failed: ' + Err);
+    Assert.AreEqual(UInt64(2), Eng2.ActiveGeneration);
+    Assert.AreEqual(UInt64(0), Eng2.DeltaOpsCount, 'Delta must be empty right after compaction');
+    Assert.IsFalse(TFile.Exists(G1Path), 'Retired gen 1 file must be deleted after unmap');
+
+    Assert.IsTrue(OpenBestSnapshotView(DirPath, VolSafe, DummyJournal, False, View, LoadedGen, Err), Err);
+    Assert.AreEqual(UInt64(2), LoadedGen);
+    Eng3 := TDbVolumeIndexEngine.Create(Eng2.VolumeGuid, 'Z:\', 12345, 32);
+    Assert.IsTrue(Eng3.MountMmapSnapshot(View, LoadedGen));
+    View := nil;
+    Eng3.SetVolumeState(vsReady);
+
+    SReq := TDbFsSearchRequest.Default('shanghai');
+    SReq.UsePinyin := True;
+    SRes := Eng3.Search(SReq, MakeCaller, Vis);
+    Assert.AreEqual(1, Integer(Length(SRes.Items)));
+    Assert.AreEqual(UInt64(7777), SRes.Items[0].EndOfFile);
+  finally
+    Eng3.Free;
+    Eng2.Free;
+    Eng1.Free;
+    if TDirectory.Exists(DirPath) then
+      TDirectory.Delete(DirPath, True);
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_MmapV2_CrashRecovery_CorruptCurrentAndGenFallback;
+var
+  DirPath, VolSafe, G1Path, G2Path, G1Backup, CurPath, LegacyV1, Err: string;
+  Eng: TDbVolumeIndexEngine;
+  RootId, DirA, DirB: TDbFileId128;
+  View: IDbMmapSnapshotView;
+  LoadedGen: UInt64;
+  DummyJournal: TDbUsnJournalInfo;
+  Bytes: TBytes;
+begin
+  DirPath := TPath.Combine(TPath.GetTempPath, 'db_mmaprec_' + EngineNewGuidCompact);
+  ForceDirectories(DirPath);
+  Eng := SetupBasicEngine(RootId, DirA, DirB);
+  DummyJournal := System.Default(TDbUsnJournalInfo);
+  try
+    Eng.UpsertObject(TDbFileId128.Create(101), DirA, 'gen1_file.txt',
+      FILE_ATTRIBUTE_ARCHIVE, 100, 4096, 10, msHydrated, esAuthoritative);
+    Assert.IsTrue(Eng.CommitToMmapSnapshot(DirPath, Err), Err);
+    VolSafe := VolumeSafeToken(Eng.VolumeGuid);
+    G1Path := TPath.Combine(DirPath, GenSnapshotFileName(VolSafe, 1));
+    G1Backup := TPath.Combine(DirPath, 'keep_g1.bak');
+    TFile.Copy(G1Path, G1Backup, True);
+
+    Eng.UpsertObject(TDbFileId128.Create(102), DirA, 'gen2_file.txt',
+      FILE_ATTRIBUTE_ARCHIVE, 200, 4096, 20, msHydrated, esAuthoritative);
+    Assert.IsTrue(Eng.CommitToMmapSnapshot(DirPath, Err), Err);
+    G2Path := TPath.Combine(DirPath, GenSnapshotFileName(VolSafe, 2));
+    CurPath := CurrentPointerFilePath(DirPath, VolSafe);
+    FreeAndNil(Eng);
+
+    // 1. Corrupt .current pointer -> must fall back to valid gen 2 & repair .current
+    TFile.WriteAllText(CurPath, 'CORRUPT_CURRENT_POINTER');
+    Assert.IsTrue(OpenBestSnapshotView(DirPath, VolSafe, DummyJournal, False, View, LoadedGen, Err), Err);
+    Assert.AreEqual(UInt64(2), LoadedGen, 'Corrupt .current must fall back to latest valid gen 2');
+    View := nil;
+
+    // 2. Restore gen 1 alongside corrupted gen 2 -> must reject bad gen 2 and fall back to gen 1
+    TFile.Copy(G1Backup, G1Path, True);
+    Bytes := TFile.ReadAllBytes(G2Path);
+    Bytes[High(Bytes) - 8] := Bytes[High(Bytes) - 8] xor $FF;
+    TFile.WriteAllBytes(G2Path, Bytes);
+    Assert.IsTrue(OpenBestSnapshotView(DirPath, VolSafe, DummyJournal, False, View, LoadedGen, Err), Err);
+    Assert.AreEqual(UInt64(1), LoadedGen, 'Corrupt gen 2 must fall back to older valid gen 1');
+    View := nil;
+
+    // 3. Cleanup orphan removes legacy v1 & corrupt gen 2 once gen 1 is active
+    LegacyV1 := TPath.Combine(DirPath, 'vol-' + VolSafe + '.dbidx');
+    TFile.WriteAllText(LegacyV1, 'DBIDX001_LEGACY');
+    CleanupOrphanSnapshotFiles(DirPath, VolSafe, 1);
+    Assert.IsFalse(TFile.Exists(LegacyV1), 'Legacy v1 file must be cleaned up after v2 mount');
+    Assert.IsFalse(TFile.Exists(G2Path), 'Corrupt/orphan gen 2 must be cleaned up');
+    Assert.IsTrue(TFile.Exists(G1Path), 'Active gen 1 must be preserved');
+
+    // 4. Corrupt gen 1 too -> OpenBestSnapshotView must return False (triggers cold build)
+    Bytes := TFile.ReadAllBytes(G1Path);
+    Bytes[High(Bytes) - 8] := Bytes[High(Bytes) - 8] xor $FF;
+    TFile.WriteAllBytes(G1Path, Bytes);
+    Assert.IsFalse(OpenBestSnapshotView(DirPath, VolSafe, DummyJournal, False, View, LoadedGen, Err),
+      'All corrupt generations must fail closed');
+  finally
+    Eng.Free;
+    if TDirectory.Exists(DirPath) then
+      TDirectory.Delete(DirPath, True);
+  end;
+end;
+
+procedure TTestDeepBaseFsIndexEngine.Test_MmapV2_ConcurrentQueriesAndWritersDuringCompaction_ZeroLoss;
+var
+  DirPath, Err: string;
+  Eng: TDbVolumeIndexEngine;
+  RootId, DirA, DirB: TDbFileId128;
+  Vis: IDbVisibilityChecker;
+  StopFlag: Integer;
+  ReaderErrs, WriterCount, I, CompRound: Integer;
+  R1, R2, W1: TThread;
+  FoundAll: Boolean;
+begin
+  DirPath := TPath.Combine(TPath.GetTempPath, 'db_mmapconc_' + EngineNewGuidCompact);
+  ForceDirectories(DirPath);
+  Eng := SetupBasicEngine(RootId, DirA, DirB);
+  Vis := TTestBypassVisibilityChecker.Create;
+  StopFlag := 0;
+  ReaderErrs := 0;
+  WriterCount := 0;
+  try
+    for I := 1 to 200 do
+      Eng.UpsertObject(TDbFileId128.Create(UInt64(1000 + I)), DirA,
+        Format('seed_%d.txt', [I]), FILE_ATTRIBUTE_ARCHIVE, UInt64(I * 10), 4096, UInt64(I),
+        msHydrated, esAuthoritative);
+    Assert.IsTrue(Eng.CommitToMmapSnapshot(DirPath, Err), Err);
+
+    R1 := TThread.CreateAnonymousThread(
+      procedure
+      var
+        SReq: TDbFsSearchRequest;
+        SRes: TDbFsSearchResult;
+      begin
+        try
+          while InterlockedCompareExchange(StopFlag, 0, 0) = 0 do
+          begin
+            SReq := TDbFsSearchRequest.Default('seed_');
+            SReq.Limit := 25;
+            SRes := Eng.Search(SReq, MakeCaller, Vis);
+            if not SRes.Ok then InterlockedIncrement(ReaderErrs);
+          end;
+        except
+          InterlockedIncrement(ReaderErrs);
+        end;
+      end);
+    R1.FreeOnTerminate := False;
+
+    R2 := TThread.CreateAnonymousThread(
+      procedure
+      var
+        StRes: TDbFsStatsResult;
+      begin
+        try
+          while InterlockedCompareExchange(StopFlag, 0, 0) = 0 do
+          begin
+            StRes := Eng.Stats(TDbFsStatsRequest.Default('Z:\DirA'), MakeCaller, Vis);
+            if not StRes.Ok then InterlockedIncrement(ReaderErrs);
+          end;
+        except
+          InterlockedIncrement(ReaderErrs);
+        end;
+      end);
+    R2.FreeOnTerminate := False;
+
+    W1 := TThread.CreateAnonymousThread(
+      procedure
+      var
+        K: Integer;
+      begin
+        try
+          for K := 1 to 150 do
+          begin
+            Eng.UpsertObject(TDbFileId128.Create(UInt64(50000 + K)), DirB,
+              Format('conc_item_%d.log', [K]), FILE_ATTRIBUTE_ARCHIVE, UInt64(K * 100), 4096,
+              UInt64(K), msHydrated, esAuthoritative);
+            InterlockedIncrement(WriterCount);
+            Sleep(1);
+          end;
+        except
+          InterlockedIncrement(ReaderErrs);
+        end;
+      end);
+    W1.FreeOnTerminate := False;
+
+    R1.Start;
+    R2.Start;
+    W1.Start;
+    try
+      for CompRound := 1 to 3 do
+      begin
+        Sleep(25);
+        Assert.IsTrue(Eng.CommitToMmapSnapshot(DirPath, Err),
+          Format('Concurrent compaction round %d failed: %s', [CompRound, Err]));
+      end;
+      W1.WaitFor;
+    finally
+      InterlockedExchange(StopFlag, 1);
+      R1.WaitFor;
+      R2.WaitFor;
+      W1.Free;
+      R2.Free;
+      R1.Free;
+    end;
+
+    Assert.AreEqual(0, ReaderErrs, 'Concurrent queries/writes during compaction must have 0 errors/AV');
+    Assert.AreEqual(150, WriterCount);
+    // Final compaction and verify EVERY single item written concurrently is present (zero lost updates!)
+    Assert.IsTrue(Eng.CommitToMmapSnapshot(DirPath, Err), Err);
+    FoundAll := True;
+    for I := 1 to 150 do
+      if Eng.LookupObjIdx(TDbFileId128.Create(UInt64(50000 + I))) = DB_INVALID_IDX then
+        FoundAll := False;
+    Assert.IsTrue(FoundAll, 'Zero Delta updates may be lost during concurrent compaction');
+  finally
+    Eng.Free;
+    if TDirectory.Exists(DirPath) then
+      TDirectory.Delete(DirPath, True);
   end;
 end;
 
