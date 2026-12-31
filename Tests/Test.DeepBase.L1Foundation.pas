@@ -17,7 +17,9 @@ uses
   DeepBase.Privacy.Sanitizer,
   DeepBase.AssetVault.LocalLedger,
   DeepBase.AssetVault.CryptoSync,
+  DeepBase.QrCode,
   DeepBase.Commerce.FoundationClient,
+  DeepBase.VCL.LicenseAuthDialog,
   DeepBase.HB.FirstScreen.Types,
   DeepBase.SelfHeal.Tips,
   DeepBase.Funnel.Telemetry,
@@ -54,6 +56,14 @@ type
     procedure FunnelTelemetry_ShortCircuitsToZeroTimersThreadsNetwork;
     [Test]
     procedure ManifestVerifier_AcceptsStringAndObjectAbi;
+    [Test]
+    procedure QrCode_ProducesRealFinderPatternsAndVersionedMatrix;
+    [Test]
+    procedure UnifiedCashier_BlocksFreeApps_AndValidatesExternalUrls;
+    [Test]
+    procedure UnifiedCashier_MultiSelectCart_BundleHint_PollResume_AndShowcasePng;
+    [Test]
+    procedure UnifiedCashier_TicketRedeem_WebHandoff_AndOfflineFallback;
   end;
 
 implementation
@@ -380,6 +390,239 @@ begin
     Assert.IsTrue(Raised, 'Expected EManifestVerificationError when no trusted keys configured');
   finally
     V.Free;
+  end;
+end;
+
+type
+  TMockCashierTransport = class(TInterfacedObject, IFoundationHttpTransport)
+  public
+    PollStatus: string;
+    OfflineMode: Boolean;
+    CheckoutCalls: Integer;
+    PollCalls: Integer;
+    RedeemCalls: Integer;
+    HandoffCalls: Integer;
+    constructor Create;
+    function Execute(const AMethod, AUrl, ABearerToken, ABodyJson: string;
+      const AIdempotencyKey: string = ''): TFoundationHttpResult;
+  end;
+
+constructor TMockCashierTransport.Create;
+begin
+  inherited Create;
+  PollStatus := 'pending';
+  OfflineMode := False;
+end;
+
+function TMockCashierTransport.Execute(const AMethod, AUrl, ABearerToken,
+  ABodyJson, AIdempotencyKey: string): TFoundationHttpResult;
+begin
+  Result := Default(TFoundationHttpResult);
+  if OfflineMode then
+  begin
+    Result.StatusCode := 0;
+    Result.ErrorMessage := 'network offline';
+  end
+  else if Pos('/dk/auth/login', AUrl) > 0 then
+  begin
+    Result.StatusCode := 200;
+    Result.Body := '{"access_token":"tok_anon_1","user_id":"usr_1"}';
+  end
+  else if Pos('/dk/foundation/cashier/catalog', AUrl) > 0 then
+  begin
+    Result.StatusCode := 200;
+    Result.Body :=
+      '{"host_app_id":"deeplaunch","cashier_enabled":true,"free_forever":false,' +
+      '"min_checkout_minor":100,"manual_invoice_min_minor":2000,' +
+      '"expiry_honesty_promise":"不买或到期停续，本机已有资料、票样、文稿与基础导出永久免费可用，绝不锁死。",' +
+      '"free_tier_honesty_note":"若只需单机基础功能，免费版已足够。",' +
+      '"base_plans":[{"app_id":"deeplaunch","product_id":"deeplaunch_full_annual","name":"全功能年度版","description":"畅用高级插件","perks_note":"已免费内含 1 元高精度离线语音插件","amount_minor":6800,"duration_days":365,"recommended":true}],' +
+      '"plugins_and_templates":[{"app_id":"deeplaunch","product_id":"deeplaunch_micro_plugin_base","name":"通用小插件","description":"","perks_note":"","amount_minor":8,"requires_min_bundle":true},' +
+      '{"app_id":"deeplaunch","product_id":"plugin_voice_input_offline","name":"高精度离线语音插件","description":"","perks_note":"年卡内含免单买","amount_minor":100,"requires_min_bundle":false}],' +
+      '"cloud_sync_plans":[{"app_id":"deepbase_cloud","product_id":"cloud_personal_5g_annual","name":"个人工作金库 5 GB/年","description":"","perks_note":"","amount_minor":2900,"duration_days":365}],' +
+      '"loyalty_status":{"prior_owned_apps_count":0,"matured_pool_apps_count":0,"discount_badge":"首款原价"},' +
+      '"ticket_wallet":{"supported":true,"pool_name":"general_monthly","pool_label":"通用月票池","gift_days":10,"purchased_days":30,"total_days":40,"available_cards":0,"can_redeem_now":true,"campaign_day_hint":"每月 8/18/28 日转赠好友得 41 天"}}';
+  end
+  else if Pos('/dk/foundation/cashier/quote', AUrl) > 0 then
+  begin
+    Result.StatusCode := 200;
+    if (Pos('deeplaunch_micro_plugin_base', ABodyJson) > 0) and
+       (Pos('plugin_voice_input_offline', ABodyJson) = 0) and
+       (Pos('deeplaunch_full_annual', ABodyJson) = 0) then
+      Result.Body := '{"amount_minor":8,"list_amount_minor":8,"discount_minor":0,"prior_owned_apps_count":0,"discount_badge":"首款原价","below_min_checkout":true,"shortfall_minor":92,"min_checkout_hint":"还差 0.92 元，可顺手勾选 1 元语音插件凑单"}'
+    else
+      Result.Body := '{"amount_minor":108,"list_amount_minor":108,"discount_minor":0,"prior_owned_apps_count":0,"discount_badge":"首款原价","below_min_checkout":false,"shortfall_minor":0,"min_checkout_hint":""}';
+  end
+  else if Pos('/dk/foundation/cashier/checkout', AUrl) > 0 then
+  begin
+    Inc(CheckoutCalls);
+    Result.StatusCode := 200;
+    Result.Body := '{"order_id":"ord_t1","out_trade_no":"DKT1","provider":"wechat_pay","amount_minor":108,"discount_badge":"首款原价","qr_code_data":"weixin://wxpay/bizpayurl?pr=TEST12345","pay_url":"https://deepkit.top/pay/t1","retry_after_s":2}';
+  end
+  else if Pos('/dk/foundation/cashier/orders/', AUrl) > 0 then
+  begin
+    Inc(PollCalls);
+    Result.StatusCode := 200;
+    if PollStatus = 'paid' then
+      Result.Body := '{"order_id":"ord_t1","status":"paid","app_id":"deeplaunch","code":"DK1.e30","envelopes_by_app":{"deeplaunch":{"code":"DK1.e30"}},"message":"已到账"}'
+    else
+      Result.Body := '{"order_id":"ord_t1","status":"pending","retry_after_s":2,"message":"支付核实中"}';
+  end
+  else if Pos('/dk/foundation/cashier/tickets/redeem', AUrl) > 0 then
+  begin
+    Inc(RedeemCalls);
+    Result.StatusCode := 200;
+    Result.Body := '{"ok":true,"app_id":"deeplaunch","pool_name":"general_monthly","code":"DK1.e30","message":"已兑换 30 天","wallet":{"total_days":10,"available_cards":0}}';
+  end
+  else if Pos('/dk/foundation/cashier/web-handoff', AUrl) > 0 then
+  begin
+    Inc(HandoffCalls);
+    Result.StatusCode := 200;
+    Result.Body := '{"handoff_token":"hnd_abc12345678901234567890","handoff_url":"https://deepkit.top/cashier?handoff=hnd_abc12345678901234567890&intent=invoice","expires_in":300,"intent":"invoice"}';
+  end
+  else
+    Result.StatusCode := 404;
+end;
+
+procedure TL1FoundationTests.QrCode_ProducesRealFinderPatternsAndVersionedMatrix;
+var
+  M: TQrMatrix;
+begin
+  M := EncodeQrMatrix('weixin://wxpay/bizpayurl?pr=DEEPLAUNCH123');
+  Assert.IsTrue(M.Size >= 21, 'QR matrix must be at least Version 1 (21x21)');
+  Assert.AreEqual(0, (M.Size - 17) mod 4, 'QR size must match 17 + 4*version');
+  Assert.IsTrue(M.At(0, 0) and M.At(6, 0) and M.At(0, 6) and M.At(6, 6) and M.At(3, 3),
+    'Top-left finder pattern missing');
+  Assert.IsFalse(M.At(1, 1) or M.At(5, 5), 'Top-left finder white ring missing');
+  Assert.IsTrue(M.At(M.Size - 1, 0) and M.At(M.Size - 7, 6) and M.At(M.Size - 4, 3),
+    'Top-right finder pattern missing');
+  Assert.IsTrue(M.At(0, M.Size - 1) and M.At(6, M.Size - 7) and M.At(3, M.Size - 4),
+    'Bottom-left finder pattern missing');
+end;
+
+procedure TL1FoundationTests.UnifiedCashier_BlocksFreeApps_AndValidatesExternalUrls;
+var
+  Cfg: THostCashierConfig;
+begin
+  Assert.IsTrue(TFoundationCommerceClient.IsFreeForeverAppId('deepinput'));
+  Assert.IsTrue(TFoundationCommerceClient.IsFreeForeverAppId('deepmovec'));
+  Assert.IsFalse(TFoundationCommerceClient.IsFreeForeverAppId('deeplaunch'));
+  Assert.IsTrue(TFoundationCommerceClient.IsSafeCashierExternalUrl('https://deepkit.top/cashier?handoff=1'));
+  Assert.IsFalse(TFoundationCommerceClient.IsSafeCashierExternalUrl('javascript:alert(1)'));
+  Assert.IsFalse(TFoundationCommerceClient.IsSafeCashierExternalUrl('file:///C:/Windows/win.ini'));
+  Assert.IsFalse(TFoundationCommerceClient.IsSafeCashierExternalUrl('http://evil.example/pay'));
+
+  Cfg := Default(THostCashierConfig);
+  Cfg.HostAppId := 'deepinput';
+  Cfg.SuppressExternalBrowser := True;
+  Assert.IsFalse(TLicenseAuthDialog.ExecuteHostCashier(nil, Cfg),
+    'Free-forever app must fail-closed and never open cashier dialog');
+end;
+
+procedure TL1FoundationTests.UnifiedCashier_MultiSelectCart_BundleHint_PollResume_AndShowcasePng;
+var
+  Mock: TMockCashierTransport;
+  Cfg: THostCashierConfig;
+  Dlg: TLicenseAuthDialog;
+  AppliedCode, PngPath: string;
+  Pending: TPendingCashierOrder;
+begin
+  Mock := TMockCashierTransport.Create;
+  AppliedCode := '';
+  Cfg := Default(THostCashierConfig);
+  Cfg.HostAppId := 'deeplaunch';
+  Cfg.HostDisplayName := 'DeepLaunch 深启';
+  Cfg.BaseUrl := 'https://deepkit.top';
+  Cfg.DeviceId := 'dev-l1-test';
+  Cfg.DeviceFingerprint := 'fp-l1-test-0001';
+  Cfg.HighlightProductId := 'deeplaunch_micro_plugin_base';
+  Cfg.SuppressExternalBrowser := True;
+  Cfg.Transport := Mock;
+  Cfg.OnApplySignedEnvelope := function(const ADk1OrJson: string; out AMessage: string): Boolean
+    begin
+      AppliedCode := ADk1OrJson;
+      AMessage := '';
+      Result := True;
+    end;
+
+  Dlg := TLicenseAuthDialog.Create(nil);
+  try
+    Dlg.ConfigureHostCashier(Cfg);
+    Assert.IsTrue(Dlg.CurrentQuote.Ok);
+    Assert.IsTrue(Dlg.CurrentQuote.BelowMinCheckout, '8-fen micro SKU must trigger below-min hint');
+    Assert.AreEqual<Int64>(92, Dlg.CurrentQuote.ShortfallMinor);
+    Assert.IsFalse(Dlg.TriggerCreateOrderForTest, 'Checkout below 1 RMB must be blocked');
+    Assert.IsTrue(Pos('DeepSync', Dlg.CollectVisibleCaptions) = 0, 'Must never expose DeepSync branding');
+
+    // Select voice plugin too -> reaches 108 minor, creates order, paints real QR, exports PNG.
+    Cfg.HighlightProductId := 'plugin_voice_input_offline';
+    Dlg.ConfigureHostCashier(Cfg);
+    Assert.IsFalse(Dlg.CurrentQuote.BelowMinCheckout);
+    Assert.IsTrue(Dlg.TriggerCreateOrderForTest);
+    Assert.AreEqual(1, Mock.CheckoutCalls);
+    Assert.IsTrue(TFoundationCommerceClient.LoadPendingOrderLocal('deeplaunch', Pending));
+    Assert.AreEqual('ord_t1', Pending.OrderId);
+
+    PngPath := TPath.Combine(FTempDir, 'cashier-showcase.png');
+    Dlg.SaveShowcasePng(PngPath);
+    Assert.IsTrue(TFile.Exists(PngPath));
+    Assert.IsTrue(TFile.GetSize(PngPath) > 2000, 'Exported cashier PNG must be non-empty');
+    Assert.IsTrue(Dlg.QrMatrixSize >= 21, 'QR box must render a real ISO/IEC 18004 matrix');
+
+    // Read-only poll transitions pending -> paid, invokes callback, clears pending order.
+    Assert.IsFalse(Dlg.TriggerPollOnceForTest);
+    Mock.PollStatus := 'paid';
+    Assert.IsTrue(Dlg.TriggerPollOnceForTest);
+    Assert.AreEqual('DK1.e30', AppliedCode);
+    Assert.IsFalse(TFoundationCommerceClient.LoadPendingOrderLocal('deeplaunch', Pending));
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TL1FoundationTests.UnifiedCashier_TicketRedeem_WebHandoff_AndOfflineFallback;
+var
+  Mock: TMockCashierTransport;
+  Cfg: THostCashierConfig;
+  Dlg: TLicenseAuthDialog;
+  AppliedCount: Integer;
+begin
+  Mock := TMockCashierTransport.Create;
+  AppliedCount := 0;
+  Cfg := Default(THostCashierConfig);
+  Cfg.HostAppId := 'deeplaunch';
+  Cfg.HostDisplayName := 'DeepLaunch 深启';
+  Cfg.BaseUrl := 'https://deepkit.top';
+  Cfg.DeviceId := 'dev-l1-2';
+  Cfg.DeviceFingerprint := 'fp-l1-test-0002';
+  Cfg.SuppressExternalBrowser := True;
+  Cfg.Transport := Mock;
+  Cfg.OfflineReferenceSkus := [
+    TCashierCatalogSku.Create('deeplaunch', 'deeplaunch_full_annual', '全功能年度版', '离线参考', '', 'base', 6800, 365, True)
+  ];
+  Cfg.OnApplySignedEnvelope := function(const ADk1OrJson: string; out AMessage: string): Boolean
+    begin
+      Inc(AppliedCount);
+      AMessage := '';
+      Result := True;
+    end;
+
+  Dlg := TLicenseAuthDialog.Create(nil);
+  try
+    Dlg.ConfigureHostCashier(Cfg);
+    Assert.IsTrue(Dlg.TriggerTicketRedeemForTest);
+    Assert.AreEqual(1, Mock.RedeemCalls);
+    Assert.AreEqual(1, AppliedCount);
+    Assert.IsTrue(Dlg.TriggerWebHandoffForTest('invoice'));
+    Assert.IsTrue(Dlg.LastWebHandoffUrl.StartsWith('https://deepkit.top/cashier?handoff='));
+
+    Mock.OfflineMode := True;
+    Dlg.ConfigureHostCashier(Cfg);
+    Assert.IsTrue(Dlg.CurrentCatalog.IsOfflineFallback);
+    Assert.AreEqual(1, Dlg.ActiveTabIndex, 'Offline mode must auto-switch to offline DK1 tab');
+    Assert.IsFalse(Dlg.TriggerCreateOrderForTest, 'Offline mode must never create fake orders');
+  finally
+    Dlg.Free;
   end;
 end;
 

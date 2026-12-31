@@ -54,6 +54,79 @@ type
     ErrorMessage: string;
   end;
 
+  TCashierCartItem = record
+    AppId: string;
+    ProductId: string;
+    class function Create(const AAppId, AProductId: string): TCashierCartItem; static;
+  end;
+
+  TCashierCatalogSku = record
+    AppId: string;
+    ProductId: string;
+    Name: string;
+    Description: string;
+    PerksNote: string;
+    SectionKind: string; // base / plugin / cloud
+    AmountMinor: Int64;
+    DurationDays: Integer;
+    Recommended: Boolean;
+    RequiresMinBundle: Boolean;
+    class function Create(const AAppId, AProductId, AName, ADescription, APerksNote,
+      ASectionKind: string; AAmountMinor: Int64; ADurationDays: Integer = 0;
+      ARecommended: Boolean = False; ARequiresMinBundle: Boolean = False): TCashierCatalogSku; static;
+  end;
+
+  TCashierTicketWallet = record
+    Supported: Boolean;
+    CanRedeemNow: Boolean;
+    PoolName: string;
+    PoolLabel: string;
+    CampaignDayHint: string;
+    GiftDays: Integer;
+    PurchasedDays: Integer;
+    TotalDays: Integer;
+    AvailableCards: Integer;
+  end;
+
+  TCashierHostCatalog = record
+    HostAppId: string;
+    DiscountBadge: string;
+    ExpiryHonestyPromise: string;
+    FreeTierHonestyNote: string;
+    WebStorefrontHint: string;
+    SeatUpgradeHint: string;
+    ErrorMessage: string;
+    CashierEnabled: Boolean;
+    FreeForever: Boolean;
+    IsOfflineFallback: Boolean;
+    Ok: Boolean;
+    PriorOwnedApps: Integer;
+    MaturedPoolApps: Integer;
+    MinCheckoutMinor: Integer;
+    ManualInvoiceMinMinor: Integer;
+    BasePlans: TArray<TCashierCatalogSku>;
+    PluginsAndTemplates: TArray<TCashierCatalogSku>;
+    CloudSyncPlans: TArray<TCashierCatalogSku>;
+    TicketWallet: TCashierTicketWallet;
+  end;
+
+  TCashierMultiQuoteInfo = record
+    AmountMinor: Int64;
+    ListAmountMinor: Int64;
+    DiscountMinor: Int64;
+    ShortfallMinor: Int64;
+    ReverseOrderTopupMinor: Int64;
+    PriorOwnedApps: Integer;
+    BelowMinCheckout: Boolean;
+    ManualInvoiceEligible: Boolean;
+    Ok: Boolean;
+    DiscountBadge: string;
+    FreeTierHonestyNote: string;
+    MinCheckoutHint: string;
+    TwoChoiceNote: string;
+    ErrorMessage: string;
+  end;
+
   TCashierCheckoutInfo = record
     OrderId: string;
     OutTradeNo: string;
@@ -69,12 +142,44 @@ type
 
   TCashierPollInfo = record
     Status: string; // pending / paid / refunded / closed
+    AppId: string;
     OfflineCode: string;
     PaidAt: string;
     Message: string;
     RetryAfterSec: Integer;
     Ok: Boolean;
     ErrorMessage: string;
+  end;
+
+  TTicketRedeemInfo = record
+    PoolName: string;
+    AppId: string;
+    OfflineCode: string;
+    Message: string;
+    ErrorMessage: string;
+    RemainingTotalDays: Integer;
+    RemainingCards: Integer;
+    Ok: Boolean;
+  end;
+
+  TWebHandoffInfo = record
+    HandoffToken: string;
+    HandoffUrl: string;
+    Intent: string;
+    ErrorMessage: string;
+    ExpiresInSec: Integer;
+    Ok: Boolean;
+  end;
+
+  TPendingCashierOrder = record
+    OrderId: string;
+    OutTradeNo: string;
+    Provider: string;
+    QrCodeData: string;
+    PayUrl: string;
+    HostAppId: string;
+    AmountMinor: Int64;
+    Items: TArray<TCashierCartItem>;
   end;
 
   TTierARecoverInfo = record
@@ -89,6 +194,25 @@ type
     ErrorMessage: string;
   end;
 
+  TApplySignedEnvelopeFunc = reference to function(const ADk1OrJson: string;
+    out AMessage: string): Boolean;
+
+  THostCashierConfig = record
+    HostAppId: string;
+    HostDisplayName: string;
+    BaseUrl: string;
+    DeviceId: string;
+    DeviceFingerprint: string;
+    CurrentStatusLine: string;
+    FreeVsPaidPlainLine: string;
+    HighlightProductId: string;
+    IsExpiredGrace: Boolean;
+    SuppressExternalBrowser: Boolean;
+    OfflineReferenceSkus: TArray<TCashierCatalogSku>;
+    Transport: IFoundationHttpTransport;
+    OnApplySignedEnvelope: TApplySignedEnvelopeFunc;
+  end;
+
   TFoundationCommerceClient = class
   private
     FBaseUrl: string;
@@ -98,14 +222,28 @@ type
   public
     constructor Create(const ABaseUrl: string; ATransport: IFoundationHttpTransport = nil);
 
+    function EnsureDeviceAuthToken(const AAppId, ADeviceId, ADeviceFingerprint: string;
+      out ABearerToken, AErrorMsg: string): Boolean;
     function BindOrLoginPassport(const APhone, APin4, ADeviceId: string;
       out ASession: TPassportSession; out AErrorMsg: string): Boolean;
+    function FetchHostCatalog(const ABearerToken, AHostAppId: string): TCashierHostCatalog;
     function QuoteCart(const ABearerToken, AAppId, AProductId: string): TCashierQuoteInfo;
+    function QuoteCartItems(const ABearerToken, AHostAppId: string;
+      const AItems: TArray<TCashierCartItem>; APreviewOnly: Boolean = True): TCashierMultiQuoteInfo;
     function Checkout(const ABearerToken, AProvider, AAppId, AProductId,
       AIdempotencyKey: string): TCashierCheckoutInfo;
+    function CheckoutItems(const ABearerToken, AProvider: string;
+      const AItems: TArray<TCashierCartItem>; const AIdempotencyKey: string;
+      const ATitle: string = ''): TCashierCheckoutInfo;
     { Strictly read-only local server poll; never triggers duplicate outbound payment. }
     function PollOrderReadOnly(const ABearerToken, AOrderId, ADeviceId,
       ADeviceFingerprint: string): TCashierPollInfo;
+    function PollOrderForHostReadOnly(const ABearerToken, AOrderId, AHostAppId,
+      ADeviceId, ADeviceFingerprint: string): TCashierPollInfo;
+    function RedeemTicket(const ABearerToken, AHostAppId, ADeviceId,
+      ADeviceFingerprint: string; const ATemplateId: string = ''): TTicketRedeemInfo;
+    function CreateWebHandoff(const ABearerToken, AHostAppId, ADeviceId, AIntent: string;
+      const AItems: TArray<TCashierCartItem>): TWebHandoffInfo;
     { Tier A SMS-free recovery: ONLY returns seat-bounded DK1. offline license code. }
     function RecoverLicenseTierA(const APhone, ATradeNoTail4: string;
       AAmountMinor: Int64; const AAppId, ADeviceId, ADeviceFingerprint: string): TTierARecoverInfo;
@@ -113,6 +251,15 @@ type
     { Plain-Chinese license persistence respecting portable.flag (zero HKCU writes). }
     class function SaveOfflineCodeLocal(const AAppId, ACode: string): Boolean; static;
     class function LoadOfflineCodeLocal(const AAppId: string): string; static;
+    class function SavePassportSessionLocal(const ASession: TPassportSession): Boolean; static;
+    class function LoadPassportSessionLocal(out ASession: TPassportSession): Boolean; static;
+    class function SavePendingOrderLocal(const AAppId: string;
+      const AOrder: TPendingCashierOrder): Boolean; static;
+    class function LoadPendingOrderLocal(const AAppId: string;
+      out AOrder: TPendingCashierOrder): Boolean; static;
+    class procedure ClearPendingOrderLocal(const AAppId: string); static;
+    class function IsFreeForeverAppId(const AAppId: string): Boolean; static;
+    class function IsSafeCashierExternalUrl(const AUrl: string): Boolean; static;
     class function ValidateOfflineCodeEnvelopeSyntax(const ACode: string;
       out AAppId, AExpiresAt, AErrorMsg: string): Boolean; static;
     class function IsGraceExpiredReadOnly(const AExpiresIso: string;
@@ -121,6 +268,7 @@ type
       ASavedHoursPerMonth: Double = 3.0): string; static;
     class function GentleBackoffMs(APollAttempt: Integer): Integer; static;
     class function PlainChineseLoyaltyBadge(APriorOwnedApps: Integer): string; static;
+    class function DefaultExpiryHonestyPromise: string; static;
   end;
 
 implementation
@@ -130,6 +278,7 @@ uses
   System.IOUtils,
   System.DateUtils,
   System.Math,
+  System.Generics.Collections,
   System.Net.HttpClient,
   System.Net.URLClient;
 
@@ -212,6 +361,80 @@ begin
   Result := TNetEncoding.Base64.DecodeStringToBytes(Padded);
 end;
 
+function ParseSkuArray(AObj: TJSONObject; const AField, ASectionKind: string): TArray<TCashierCatalogSku>;
+var
+  Arr: TJSONArray;
+  I: Integer;
+  Item: TJSONObject;
+  Sku: TCashierCatalogSku;
+begin
+  SetLength(Result, 0);
+  if (AObj = nil) or not (AObj.GetValue(AField) is TJSONArray) then
+    Exit;
+  Arr := TJSONArray(AObj.GetValue(AField));
+  SetLength(Result, Arr.Count);
+  for I := 0 to Arr.Count - 1 do
+  begin
+    Sku := Default(TCashierCatalogSku);
+    Sku.SectionKind := ASectionKind;
+    if Arr.Items[I] is TJSONObject then
+    begin
+      Item := TJSONObject(Arr.Items[I]);
+      Item.TryGetValue<string>('app_id', Sku.AppId);
+      Item.TryGetValue<string>('product_id', Sku.ProductId);
+      Item.TryGetValue<string>('name', Sku.Name);
+      Item.TryGetValue<string>('description', Sku.Description);
+      Item.TryGetValue<string>('perks_note', Sku.PerksNote);
+      Item.TryGetValue<Int64>('amount_minor', Sku.AmountMinor);
+      Item.TryGetValue<Integer>('duration_days', Sku.DurationDays);
+      Item.TryGetValue<Boolean>('recommended', Sku.Recommended);
+      Item.TryGetValue<Boolean>('requires_min_bundle', Sku.RequiresMinBundle);
+    end;
+    Result[I] := Sku;
+  end;
+end;
+
+function BuildItemsJsonArray(const AItems: TArray<TCashierCartItem>): TJSONArray;
+var
+  I: Integer;
+  Obj: TJSONObject;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to High(AItems) do
+  begin
+    Obj := TJSONObject.Create;
+    Obj.AddPair('app_id', LowerCase(Trim(AItems[I].AppId)));
+    Obj.AddPair('product_id', LowerCase(Trim(AItems[I].ProductId)));
+    Result.AddElement(Obj);
+  end;
+end;
+
+{ TCashierCartItem }
+
+class function TCashierCartItem.Create(const AAppId, AProductId: string): TCashierCartItem;
+begin
+  Result.AppId := LowerCase(Trim(AAppId));
+  Result.ProductId := LowerCase(Trim(AProductId));
+end;
+
+{ TCashierCatalogSku }
+
+class function TCashierCatalogSku.Create(const AAppId, AProductId, AName, ADescription,
+  APerksNote, ASectionKind: string; AAmountMinor: Int64; ADurationDays: Integer;
+  ARecommended, ARequiresMinBundle: Boolean): TCashierCatalogSku;
+begin
+  Result.AppId := LowerCase(Trim(AAppId));
+  Result.ProductId := LowerCase(Trim(AProductId));
+  Result.Name := AName;
+  Result.Description := ADescription;
+  Result.PerksNote := APerksNote;
+  Result.SectionKind := ASectionKind;
+  Result.AmountMinor := AAmountMinor;
+  Result.DurationDays := ADurationDays;
+  Result.Recommended := ARecommended;
+  Result.RequiresMinBundle := ARequiresMinBundle;
+end;
+
 { TFoundationCommerceClient }
 
 constructor TFoundationCommerceClient.Create(const ABaseUrl: string;
@@ -236,6 +459,49 @@ function TFoundationCommerceClient.DoJson(const AMethod, APath, ABearer,
   ABodyJson, AIdemKey: string): TFoundationHttpResult;
 begin
   Result := FTransport.Execute(AMethod, FullUrl(APath), ABearer, ABodyJson, AIdemKey);
+end;
+
+function TFoundationCommerceClient.EnsureDeviceAuthToken(const AAppId, ADeviceId,
+  ADeviceFingerprint: string; out ABearerToken, AErrorMsg: string): Boolean;
+var
+  Sess: TPassportSession;
+  Req, Obj: TJSONObject;
+  Res: TFoundationHttpResult;
+  V: TJSONValue;
+begin
+  ABearerToken := '';
+  AErrorMsg := '';
+  if LoadPassportSessionLocal(Sess) and Sess.IsValid then
+  begin
+    ABearerToken := Sess.AccessToken;
+    Exit(True);
+  end;
+  Result := False;
+  Req := TJSONObject.Create;
+  try
+    Req.AddPair('login_type', 'device_anonymous');
+    Req.AddPair('app_id', LowerCase(Trim(AAppId)));
+    Req.AddPair('device_id', Trim(ADeviceId));
+    if Trim(ADeviceFingerprint) <> '' then
+      Req.AddPair('device_fingerprint', Trim(ADeviceFingerprint));
+    Res := DoJson('POST', '/dk/auth/login', '', Req.ToJSON, '');
+  finally
+    Req.Free;
+  end;
+  if Res.StatusCode <> 200 then
+  begin
+    AErrorMsg := ExtractJsonDetail(Res.Body, IfThen(Res.ErrorMessage <> '', Res.ErrorMessage, '设备会话初始化失败'));
+    Exit;
+  end;
+  V := TJSONObject.ParseJSONValue(Res.Body);
+  try
+    if not (V is TJSONObject) then Exit;
+    Obj := TJSONObject(V);
+    Obj.TryGetValue<string>('access_token', ABearerToken);
+    Result := ABearerToken <> '';
+  finally
+    V.Free;
+  end;
 end;
 
 function TFoundationCommerceClient.BindOrLoginPassport(const APhone, APin4,
@@ -273,6 +539,78 @@ begin
     RespObj.TryGetValue<string>('vault_key_note', ASession.VaultKeyNote);
     ASession.IsValid := (ASession.UserId <> '') and (ASession.AccessToken <> '');
     Result := ASession.IsValid;
+    if Result then
+      SavePassportSessionLocal(ASession);
+  finally
+    V.Free;
+  end;
+end;
+
+function TFoundationCommerceClient.FetchHostCatalog(const ABearerToken,
+  AHostAppId: string): TCashierHostCatalog;
+var
+  Path: string;
+  Res: TFoundationHttpResult;
+  V, LVal, WVal: TJSONValue;
+  Obj, LObj, WObj: TJSONObject;
+begin
+  Result := Default(TCashierHostCatalog);
+  Result.HostAppId := LowerCase(Trim(AHostAppId));
+  Result.ExpiryHonestyPromise := DefaultExpiryHonestyPromise;
+  Result.MinCheckoutMinor := 100;
+  Result.ManualInvoiceMinMinor := 2000;
+  Path := '/dk/foundation/cashier/catalog?host_app_id=' + TNetEncoding.URL.Encode(Result.HostAppId);
+  Res := DoJson('GET', Path, ABearerToken, '', '');
+  if Res.StatusCode <> 200 then
+  begin
+    Result.ErrorMessage := ExtractJsonDetail(Res.Body, IfThen(Res.ErrorMessage <> '', Res.ErrorMessage, '暂时无法读取实时价格目录'));
+    Exit;
+  end;
+  V := TJSONObject.ParseJSONValue(Res.Body);
+  try
+    if not (V is TJSONObject) then
+    begin
+      Result.ErrorMessage := '价格目录格式无效';
+      Exit;
+    end;
+    Obj := TJSONObject(V);
+    Obj.TryGetValue<string>('host_app_id', Result.HostAppId);
+    Obj.TryGetValue<Boolean>('cashier_enabled', Result.CashierEnabled);
+    Obj.TryGetValue<Boolean>('free_forever', Result.FreeForever);
+    Obj.TryGetValue<Integer>('min_checkout_minor', Result.MinCheckoutMinor);
+    Obj.TryGetValue<Integer>('manual_invoice_min_minor', Result.ManualInvoiceMinMinor);
+    Obj.TryGetValue<string>('expiry_honesty_promise', Result.ExpiryHonestyPromise);
+    Obj.TryGetValue<string>('free_tier_honesty_note', Result.FreeTierHonestyNote);
+    Obj.TryGetValue<string>('web_storefront_hint', Result.WebStorefrontHint);
+    Obj.TryGetValue<string>('seat_upgrade_hint', Result.SeatUpgradeHint);
+    Result.BasePlans := ParseSkuArray(Obj, 'base_plans', 'base');
+    Result.PluginsAndTemplates := ParseSkuArray(Obj, 'plugins_and_templates', 'plugin');
+    Result.CloudSyncPlans := ParseSkuArray(Obj, 'cloud_sync_plans', 'cloud');
+    LVal := Obj.GetValue('loyalty_status');
+    if LVal is TJSONObject then
+    begin
+      LObj := TJSONObject(LVal);
+      LObj.TryGetValue<Integer>('prior_owned_apps_count', Result.PriorOwnedApps);
+      LObj.TryGetValue<Integer>('matured_pool_apps_count', Result.MaturedPoolApps);
+      LObj.TryGetValue<string>('discount_badge', Result.DiscountBadge);
+    end;
+    WVal := Obj.GetValue('ticket_wallet');
+    if WVal is TJSONObject then
+    begin
+      WObj := TJSONObject(WVal);
+      WObj.TryGetValue<Boolean>('supported', Result.TicketWallet.Supported);
+      WObj.TryGetValue<Boolean>('can_redeem_now', Result.TicketWallet.CanRedeemNow);
+      WObj.TryGetValue<string>('pool_name', Result.TicketWallet.PoolName);
+      WObj.TryGetValue<string>('pool_label', Result.TicketWallet.PoolLabel);
+      WObj.TryGetValue<string>('campaign_day_hint', Result.TicketWallet.CampaignDayHint);
+      WObj.TryGetValue<Integer>('gift_days', Result.TicketWallet.GiftDays);
+      WObj.TryGetValue<Integer>('purchased_days', Result.TicketWallet.PurchasedDays);
+      WObj.TryGetValue<Integer>('total_days', Result.TicketWallet.TotalDays);
+      WObj.TryGetValue<Integer>('available_cards', Result.TicketWallet.AvailableCards);
+    end;
+    if Result.ExpiryHonestyPromise = '' then
+      Result.ExpiryHonestyPromise := DefaultExpiryHonestyPromise;
+    Result.Ok := True;
   finally
     V.Free;
   end;
@@ -281,20 +619,42 @@ end;
 function TFoundationCommerceClient.QuoteCart(const ABearerToken, AAppId,
   AProductId: string): TCashierQuoteInfo;
 var
-  Req, Item, RespObj: TJSONObject;
-  Arr: TJSONArray;
+  MQ: TCashierMultiQuoteInfo;
+  Items: TArray<TCashierCartItem>;
+begin
+  Result := Default(TCashierQuoteInfo);
+  SetLength(Items, 1);
+  Items[0] := TCashierCartItem.Create(AAppId, AProductId);
+  MQ := QuoteCartItems(ABearerToken, AAppId, Items, False);
+  Result.Ok := MQ.Ok;
+  Result.AmountMinor := MQ.AmountMinor;
+  Result.ListAmountMinor := MQ.ListAmountMinor;
+  Result.DiscountMinor := MQ.DiscountMinor;
+  Result.PriorOwnedApps := MQ.PriorOwnedApps;
+  Result.DiscountBadge := MQ.DiscountBadge;
+  Result.FreeTierHonestyNote := MQ.FreeTierHonestyNote;
+  Result.ErrorMessage := MQ.ErrorMessage;
+end;
+
+function TFoundationCommerceClient.QuoteCartItems(const ABearerToken, AHostAppId: string;
+  const AItems: TArray<TCashierCartItem>; APreviewOnly: Boolean): TCashierMultiQuoteInfo;
+var
+  Req, RespObj: TJSONObject;
   Res: TFoundationHttpResult;
   V: TJSONValue;
 begin
-  Result := Default(TCashierQuoteInfo);
+  Result := Default(TCashierMultiQuoteInfo);
+  if Length(AItems) = 0 then
+  begin
+    Result.ErrorMessage := '请至少勾选一项要开通的项目';
+    Exit;
+  end;
   Req := TJSONObject.Create;
   try
-    Arr := TJSONArray.Create;
-    Item := TJSONObject.Create;
-    Item.AddPair('app_id', AAppId);
-    Item.AddPair('product_id', AProductId);
-    Arr.AddElement(Item);
-    Req.AddPair('items', Arr);
+    Req.AddPair('items', BuildItemsJsonArray(AItems));
+    if Trim(AHostAppId) <> '' then
+      Req.AddPair('host_app_id', LowerCase(Trim(AHostAppId)));
+    Req.AddPair('preview_only', TJSONBool.Create(APreviewOnly));
     Res := DoJson('POST', '/dk/foundation/cashier/quote', ABearerToken, Req.ToJSON, '');
   finally
     Req.Free;
@@ -311,9 +671,15 @@ begin
     RespObj.TryGetValue<Int64>('amount_minor', Result.AmountMinor);
     RespObj.TryGetValue<Int64>('list_amount_minor', Result.ListAmountMinor);
     RespObj.TryGetValue<Int64>('discount_minor', Result.DiscountMinor);
+    RespObj.TryGetValue<Int64>('shortfall_minor', Result.ShortfallMinor);
+    RespObj.TryGetValue<Int64>('reverse_order_topup_minor', Result.ReverseOrderTopupMinor);
     RespObj.TryGetValue<Integer>('prior_owned_apps_count', Result.PriorOwnedApps);
+    RespObj.TryGetValue<Boolean>('below_min_checkout', Result.BelowMinCheckout);
+    RespObj.TryGetValue<Boolean>('manual_invoice_eligible', Result.ManualInvoiceEligible);
     RespObj.TryGetValue<string>('discount_badge', Result.DiscountBadge);
     RespObj.TryGetValue<string>('free_tier_honesty_note', Result.FreeTierHonestyNote);
+    RespObj.TryGetValue<string>('min_checkout_hint', Result.MinCheckoutHint);
+    RespObj.TryGetValue<string>('two_choice_note', Result.TwoChoiceNote);
     Result.Ok := True;
   finally
     V.Free;
@@ -323,22 +689,33 @@ end;
 function TFoundationCommerceClient.Checkout(const ABearerToken, AProvider, AAppId,
   AProductId, AIdempotencyKey: string): TCashierCheckoutInfo;
 var
-  Req, Item, RespObj: TJSONObject;
-  Arr: TJSONArray;
+  Items: TArray<TCashierCartItem>;
+begin
+  SetLength(Items, 1);
+  Items[0] := TCashierCartItem.Create(AAppId, AProductId);
+  Result := CheckoutItems(ABearerToken, AProvider, Items, AIdempotencyKey, '');
+end;
+
+function TFoundationCommerceClient.CheckoutItems(const ABearerToken, AProvider: string;
+  const AItems: TArray<TCashierCartItem>; const AIdempotencyKey, ATitle: string): TCashierCheckoutInfo;
+var
+  Req, RespObj: TJSONObject;
   Res: TFoundationHttpResult;
   V: TJSONValue;
 begin
   Result := Default(TCashierCheckoutInfo);
+  if Length(AItems) = 0 then
+  begin
+    Result.ErrorMessage := '请至少勾选一项要结算的项目';
+    Exit;
+  end;
   Req := TJSONObject.Create;
   try
     Req.AddPair('provider', AProvider);
     Req.AddPair('channel', 'native');
-    Arr := TJSONArray.Create;
-    Item := TJSONObject.Create;
-    Item.AddPair('app_id', AAppId);
-    Item.AddPair('product_id', AProductId);
-    Arr.AddElement(Item);
-    Req.AddPair('items', Arr);
+    Req.AddPair('items', BuildItemsJsonArray(AItems));
+    if Trim(ATitle) <> '' then
+      Req.AddPair('title', Copy(Trim(ATitle), 1, 120));
     Res := DoJson('POST', '/dk/foundation/cashier/checkout', ABearerToken, Req.ToJSON, AIdempotencyKey);
   finally
     Req.Free;
@@ -368,16 +745,25 @@ end;
 
 function TFoundationCommerceClient.PollOrderReadOnly(const ABearerToken, AOrderId,
   ADeviceId, ADeviceFingerprint: string): TCashierPollInfo;
+begin
+  Result := PollOrderForHostReadOnly(ABearerToken, AOrderId, '', ADeviceId, ADeviceFingerprint);
+end;
+
+function TFoundationCommerceClient.PollOrderForHostReadOnly(const ABearerToken,
+  AOrderId, AHostAppId, ADeviceId, ADeviceFingerprint: string): TCashierPollInfo;
 var
-  Path: string;
+  Path, CleanHost: string;
   Res: TFoundationHttpResult;
-  V: TJSONValue;
-  Obj: TJSONObject;
+  V, ByAppVal, EntryVal: TJSONValue;
+  Obj, ByAppObj, EntryObj: TJSONObject;
 begin
   Result := Default(TCashierPollInfo);
+  CleanHost := LowerCase(Trim(AHostAppId));
   Path := Format('/dk/foundation/cashier/orders/%s/poll?device_id=%s&device_fingerprint=%s',
     [TNetEncoding.URL.Encode(AOrderId), TNetEncoding.URL.Encode(ADeviceId),
      TNetEncoding.URL.Encode(ADeviceFingerprint)]);
+  if CleanHost <> '' then
+    Path := Path + '&host_app_id=' + TNetEncoding.URL.Encode(CleanHost);
   Res := DoJson('GET', Path, ABearerToken, '', '');
   if Res.StatusCode <> 200 then
   begin
@@ -389,11 +775,115 @@ begin
     if not (V is TJSONObject) then Exit;
     Obj := TJSONObject(V);
     Obj.TryGetValue<string>('status', Result.Status);
+    Obj.TryGetValue<string>('app_id', Result.AppId);
     Obj.TryGetValue<string>('code', Result.OfflineCode);
     Obj.TryGetValue<string>('paid_at', Result.PaidAt);
     Obj.TryGetValue<string>('message', Result.Message);
     Obj.TryGetValue<Integer>('retry_after_s', Result.RetryAfterSec);
+    if (CleanHost <> '') then
+    begin
+      ByAppVal := Obj.GetValue('envelopes_by_app');
+      if ByAppVal is TJSONObject then
+      begin
+        ByAppObj := TJSONObject(ByAppVal);
+        EntryVal := ByAppObj.GetValue(CleanHost);
+        if EntryVal is TJSONObject then
+        begin
+          EntryObj := TJSONObject(EntryVal);
+          EntryObj.TryGetValue<string>('code', Result.OfflineCode);
+          Result.AppId := CleanHost;
+        end;
+      end;
+    end;
     Result.Ok := True;
+  finally
+    V.Free;
+  end;
+end;
+
+function TFoundationCommerceClient.RedeemTicket(const ABearerToken, AHostAppId,
+  ADeviceId, ADeviceFingerprint, ATemplateId: string): TTicketRedeemInfo;
+var
+  Req, Obj, WObj: TJSONObject;
+  Res: TFoundationHttpResult;
+  V, WVal: TJSONValue;
+begin
+  Result := Default(TTicketRedeemInfo);
+  Req := TJSONObject.Create;
+  try
+    Req.AddPair('host_app_id', LowerCase(Trim(AHostAppId)));
+    Req.AddPair('device_id', ADeviceId);
+    Req.AddPair('device_fingerprint', ADeviceFingerprint);
+    if Trim(ATemplateId) <> '' then
+      Req.AddPair('template_id', Trim(ATemplateId));
+    Res := DoJson('POST', '/dk/foundation/cashier/tickets/redeem', ABearerToken, Req.ToJSON, '');
+  finally
+    Req.Free;
+  end;
+  if Res.StatusCode <> 200 then
+  begin
+    Result.ErrorMessage := ExtractJsonDetail(Res.Body, IfThen(Res.ErrorMessage <> '', Res.ErrorMessage, '兑换失败'));
+    Exit;
+  end;
+  V := TJSONObject.ParseJSONValue(Res.Body);
+  try
+    if not (V is TJSONObject) then Exit;
+    Obj := TJSONObject(V);
+    Obj.TryGetValue<string>('pool_name', Result.PoolName);
+    Obj.TryGetValue<string>('app_id', Result.AppId);
+    Obj.TryGetValue<string>('code', Result.OfflineCode);
+    Obj.TryGetValue<string>('message', Result.Message);
+    WVal := Obj.GetValue('wallet');
+    if WVal is TJSONObject then
+    begin
+      WObj := TJSONObject(WVal);
+      WObj.TryGetValue<Integer>('total_days', Result.RemainingTotalDays);
+      WObj.TryGetValue<Integer>('available_cards', Result.RemainingCards);
+    end;
+    Result.Ok := True;
+  finally
+    V.Free;
+  end;
+end;
+
+function TFoundationCommerceClient.CreateWebHandoff(const ABearerToken, AHostAppId,
+  ADeviceId, AIntent: string; const AItems: TArray<TCashierCartItem>): TWebHandoffInfo;
+var
+  Req, Obj: TJSONObject;
+  Res: TFoundationHttpResult;
+  V: TJSONValue;
+begin
+  Result := Default(TWebHandoffInfo);
+  Req := TJSONObject.Create;
+  try
+    Req.AddPair('host_app_id', LowerCase(Trim(AHostAppId)));
+    Req.AddPair('device_id', ADeviceId);
+    Req.AddPair('intent', LowerCase(Trim(IfThen(AIntent <> '', AIntent, 'bundle'))));
+    Req.AddPair('items', BuildItemsJsonArray(AItems));
+    Res := DoJson('POST', '/dk/foundation/cashier/web-handoff', ABearerToken, Req.ToJSON, '');
+  finally
+    Req.Free;
+  end;
+  if Res.StatusCode <> 200 then
+  begin
+    Result.ErrorMessage := ExtractJsonDetail(Res.Body, IfThen(Res.ErrorMessage <> '', Res.ErrorMessage, '无法生成官网跳转凭证'));
+    Exit;
+  end;
+  V := TJSONObject.ParseJSONValue(Res.Body);
+  try
+    if not (V is TJSONObject) then Exit;
+    Obj := TJSONObject(V);
+    Obj.TryGetValue<string>('handoff_token', Result.HandoffToken);
+    Obj.TryGetValue<string>('handoff_url', Result.HandoffUrl);
+    Obj.TryGetValue<string>('intent', Result.Intent);
+    Obj.TryGetValue<Integer>('expires_in', Result.ExpiresInSec);
+    if not IsSafeCashierExternalUrl(Result.HandoffUrl) then
+    begin
+      Result.HandoffUrl := '';
+      Result.ErrorMessage := '官网跳转地址安全校验未通过';
+      Exit;
+    end;
+    Result.Ok := Result.HandoffUrl <> '';
   finally
     V.Free;
   end;
@@ -465,6 +955,182 @@ begin
   Path := TPath.Combine(ResolveDeepKitAppDataDir(AAppId), 'license_dk1.txt');
   if TFile.Exists(Path) then
     Result := Trim(TFile.ReadAllText(Path, TEncoding.UTF8));
+end;
+
+class function TFoundationCommerceClient.SavePassportSessionLocal(
+  const ASession: TPassportSession): Boolean;
+var
+  Path: string;
+  Obj: TJSONObject;
+begin
+  Result := False;
+  if not ASession.IsValid then Exit;
+  Path := TPath.Combine(ResolveDeepKitAppDataDir('passport'), 'passport_session.json');
+  Obj := TJSONObject.Create;
+  try
+    Obj.AddPair('user_id', ASession.UserId);
+    Obj.AddPair('access_token', ASession.AccessToken);
+    Obj.AddPair('prior_owned_apps_count', TJSONNumber.Create(ASession.PriorOwnedApps));
+    Obj.AddPair('discount_badge', ASession.DiscountBadge);
+    Obj.AddPair('vault_key_note', ASession.VaultKeyNote);
+    try
+      TFile.WriteAllText(Path, Obj.ToJSON, TEncoding.UTF8);
+      Result := True;
+    except
+      Result := False;
+    end;
+  finally
+    Obj.Free;
+  end;
+end;
+
+class function TFoundationCommerceClient.LoadPassportSessionLocal(
+  out ASession: TPassportSession): Boolean;
+var
+  Path: string;
+  V: TJSONValue;
+  Obj: TJSONObject;
+begin
+  ASession := Default(TPassportSession);
+  Result := False;
+  Path := TPath.Combine(ResolveDeepKitAppDataDir('passport'), 'passport_session.json');
+  if not TFile.Exists(Path) then Exit;
+  try
+    V := TJSONObject.ParseJSONValue(TFile.ReadAllText(Path, TEncoding.UTF8));
+    try
+      if not (V is TJSONObject) then Exit;
+      Obj := TJSONObject(V);
+      Obj.TryGetValue<string>('user_id', ASession.UserId);
+      Obj.TryGetValue<string>('access_token', ASession.AccessToken);
+      Obj.TryGetValue<Integer>('prior_owned_apps_count', ASession.PriorOwnedApps);
+      Obj.TryGetValue<string>('discount_badge', ASession.DiscountBadge);
+      Obj.TryGetValue<string>('vault_key_note', ASession.VaultKeyNote);
+      ASession.IsValid := (ASession.UserId <> '') and (ASession.AccessToken <> '');
+      Result := ASession.IsValid;
+    finally
+      V.Free;
+    end;
+  except
+    Result := False;
+  end;
+end;
+
+class function TFoundationCommerceClient.SavePendingOrderLocal(const AAppId: string;
+  const AOrder: TPendingCashierOrder): Boolean;
+var
+  Path: string;
+  Obj: TJSONObject;
+begin
+  Result := False;
+  if Trim(AOrder.OrderId) = '' then Exit;
+  Path := TPath.Combine(ResolveDeepKitAppDataDir(AAppId), 'pending_cashier_order.json');
+  Obj := TJSONObject.Create;
+  try
+    Obj.AddPair('order_id', AOrder.OrderId);
+    Obj.AddPair('out_trade_no', AOrder.OutTradeNo);
+    Obj.AddPair('provider', AOrder.Provider);
+    Obj.AddPair('qr_code_data', AOrder.QrCodeData);
+    Obj.AddPair('pay_url', AOrder.PayUrl);
+    Obj.AddPair('host_app_id', LowerCase(Trim(AOrder.HostAppId)));
+    Obj.AddPair('amount_minor', TJSONNumber.Create(AOrder.AmountMinor));
+    Obj.AddPair('items', BuildItemsJsonArray(AOrder.Items));
+    try
+      TFile.WriteAllText(Path, Obj.ToJSON, TEncoding.UTF8);
+      Result := True;
+    except
+      Result := False;
+    end;
+  finally
+    Obj.Free;
+  end;
+end;
+
+class function TFoundationCommerceClient.LoadPendingOrderLocal(const AAppId: string;
+  out AOrder: TPendingCashierOrder): Boolean;
+var
+  Path: string;
+  V, ArrVal: TJSONValue;
+  Obj, ItemObj: TJSONObject;
+  Arr: TJSONArray;
+  I: Integer;
+begin
+  AOrder := Default(TPendingCashierOrder);
+  Result := False;
+  Path := TPath.Combine(ResolveDeepKitAppDataDir(AAppId), 'pending_cashier_order.json');
+  if not TFile.Exists(Path) then Exit;
+  try
+    V := TJSONObject.ParseJSONValue(TFile.ReadAllText(Path, TEncoding.UTF8));
+    try
+      if not (V is TJSONObject) then Exit;
+      Obj := TJSONObject(V);
+      Obj.TryGetValue<string>('order_id', AOrder.OrderId);
+      Obj.TryGetValue<string>('out_trade_no', AOrder.OutTradeNo);
+      Obj.TryGetValue<string>('provider', AOrder.Provider);
+      Obj.TryGetValue<string>('qr_code_data', AOrder.QrCodeData);
+      Obj.TryGetValue<string>('pay_url', AOrder.PayUrl);
+      Obj.TryGetValue<string>('host_app_id', AOrder.HostAppId);
+      Obj.TryGetValue<Int64>('amount_minor', AOrder.AmountMinor);
+      ArrVal := Obj.GetValue('items');
+      if ArrVal is TJSONArray then
+      begin
+        Arr := TJSONArray(ArrVal);
+        SetLength(AOrder.Items, Arr.Count);
+        for I := 0 to Arr.Count - 1 do
+          if Arr.Items[I] is TJSONObject then
+          begin
+            ItemObj := TJSONObject(Arr.Items[I]);
+            ItemObj.TryGetValue<string>('app_id', AOrder.Items[I].AppId);
+            ItemObj.TryGetValue<string>('product_id', AOrder.Items[I].ProductId);
+          end;
+      end;
+      Result := AOrder.OrderId <> '';
+    finally
+      V.Free;
+    end;
+  except
+    Result := False;
+  end;
+end;
+
+class procedure TFoundationCommerceClient.ClearPendingOrderLocal(const AAppId: string);
+var
+  Path: string;
+begin
+  Path := TPath.Combine(ResolveDeepKitAppDataDir(AAppId), 'pending_cashier_order.json');
+  try
+    if TFile.Exists(Path) then
+      TFile.Delete(Path);
+  except
+  end;
+end;
+
+class function TFoundationCommerceClient.IsFreeForeverAppId(const AAppId: string): Boolean;
+var
+  Clean: string;
+begin
+  Clean := LowerCase(Trim(AAppId));
+  Result := (Clean = 'deepinput') or (Clean = 'reset_board') or
+    (Clean = 'deepmovec') or (Clean = 'deepfetch') or
+    (Clean = 'deepcharset') or (Clean = 'deepsvg');
+end;
+
+class function TFoundationCommerceClient.IsSafeCashierExternalUrl(const AUrl: string): Boolean;
+var
+  Clean, Lower: string;
+  Ch: Char;
+begin
+  Result := False;
+  Clean := Trim(AUrl);
+  if Clean = '' then Exit;
+  for Ch in Clean do
+    if Ord(Ch) < 32 then Exit;
+  Lower := LowerCase(Clean);
+  if Lower.StartsWith('https://') then
+    Exit(Length(Clean) > 8);
+  {$IFDEF DEBUG}
+  if Lower.StartsWith('http://127.0.0.1') or Lower.StartsWith('http://localhost') then
+    Exit(True);
+  {$ENDIF}
 end;
 
 class function TFoundationCommerceClient.ValidateOfflineCodeEnvelopeSyntax(
@@ -557,6 +1223,11 @@ begin
   else if NextIdx = 3 then Result := '老客第 3 款 6 折'
   else if NextIdx = 4 then Result := '老客第 4 款 5 折'
   else Result := '老客第 5 款起 4 折封顶';
+end;
+
+class function TFoundationCommerceClient.DefaultExpiryHonestyPromise: string;
+begin
+  Result := '不买或到期停续，本机已有资料、票样、文稿与基础导出永久免费可用，绝不锁死。';
 end;
 
 end.

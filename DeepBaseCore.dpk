@@ -211,6 +211,7 @@ contains
   DeepBase.Sync.WanTypes in 'Core\DeepBase.Sync.WanTypes.pas',
   DeepBase.Sync.WanCodec in 'Core\DeepBase.Sync.WanCodec.pas',
   DeepBase.CloudDataSync.Types in 'Core\DeepBase.CloudDataSync.Types.pas',
-  DeepBase.VoiceInput.Engine in 'Core\DeepBase.VoiceInput.Engine.pas';
+  DeepBase.VoiceInput.Engine in 'Core\DeepBase.VoiceInput.Engine.pas',
+  DeepBase.QrCode in 'Core\DeepBase.QrCode.pas';
 
 end.
