@@ -775,6 +775,7 @@ end;
 procedure TL1FoundationTests.UnifiedCoffee_OfflineFallback_SafeWebUrl_AndProviderGate;
 var
   Mock: TMockCashierTransport;
+  MockRef: IFoundationHttpTransport;
   Client: TFoundationCommerceClient;
   Cfg: TCoffeeDonateDialogConfig;
   DonateCfg: TCoffeeDonateConfig;
@@ -782,8 +783,9 @@ var
   Dlg: TCoffeeDonateDialog;
 begin
   Mock := TMockCashierTransport.Create;
+  MockRef := Mock;
   Mock.AlipayEnabled := False;
-  Client := TFoundationCommerceClient.Create('https://deepkit.top', Mock);
+  Client := TFoundationCommerceClient.Create('https://deepkit.top', MockRef);
   try
     DonateCfg := Client.FetchCoffeeDonateConfig('deepmovec');
     Assert.IsTrue(DonateCfg.Ok);
@@ -798,7 +800,7 @@ begin
   Cfg.HostAppId := 'deeplaunch';
   Cfg.BaseUrl := 'https://deepkit.top';
   Cfg.SuppressExternalBrowser := True;
-  Cfg.Transport := Mock;
+  Cfg.Transport := MockRef;
   Dlg := TCoffeeDonateDialog.Create(nil);
   try
     Dlg.ConfigureCoffeeDonate(Cfg);
