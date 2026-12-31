@@ -71,6 +71,7 @@ type
     DurationDays: Integer;
     Recommended: Boolean;
     RequiresMinBundle: Boolean;
+    AllowedHosts: TArray<string>;
     class function Create(const AAppId, AProductId, AName, ADescription, APerksNote,
       ASectionKind: string; AAmountMinor: Int64; ADurationDays: Integer = 0;
       ARecommended: Boolean = False; ARequiresMinBundle: Boolean = False): TCashierCatalogSku; static;
@@ -328,6 +329,8 @@ type
     class function GentleBackoffMs(APollAttempt: Integer): Integer; static;
     class function PlainChineseLoyaltyBadge(APriorOwnedApps: Integer): string; static;
     class function DefaultExpiryHonestyPromise: string; static;
+    class procedure SanitizeHostCatalogForApp(var ACatalog: TCashierHostCatalog;
+      const AHostAppId: string); static;
     class function OfficialProductDisplayName(const AAppId: string): string; static;
     class function CoffeePresetTierLabel(AAmountMinor: Int64): string; static;
     class function BuildCoffeeWebUrl(const ABaseUrl, AAppId: string): string; static;
@@ -427,9 +430,10 @@ end;
 
 function ParseSkuArray(AObj: TJSONObject; const AField, ASectionKind: string): TArray<TCashierCatalogSku>;
 var
-  Arr: TJSONArray;
-  I: Integer;
+  Arr, HostsArr: TJSONArray;
+  I, J: Integer;
   Item: TJSONObject;
+  PolicyVal, HostsVal: TJSONValue;
   Sku: TCashierCatalogSku;
 begin
   SetLength(Result, 0);
@@ -453,6 +457,18 @@ begin
       Item.TryGetValue<Integer>('duration_days', Sku.DurationDays);
       Item.TryGetValue<Boolean>('recommended', Sku.Recommended);
       Item.TryGetValue<Boolean>('requires_min_bundle', Sku.RequiresMinBundle);
+      PolicyVal := Item.GetValue('policy_json');
+      if PolicyVal is TJSONObject then
+        HostsVal := TJSONObject(PolicyVal).GetValue('allowed_hosts')
+      else
+        HostsVal := Item.GetValue('allowed_hosts');
+      if HostsVal is TJSONArray then
+      begin
+        HostsArr := TJSONArray(HostsVal);
+        SetLength(Sku.AllowedHosts, HostsArr.Count);
+        for J := 0 to HostsArr.Count - 1 do
+          Sku.AllowedHosts[J] := LowerCase(Trim(HostsArr.Items[J].Value));
+      end;
     end;
     Result[I] := Sku;
   end;
@@ -497,6 +513,7 @@ begin
   Result.DurationDays := ADurationDays;
   Result.Recommended := ARecommended;
   Result.RequiresMinBundle := ARequiresMinBundle;
+  Result.AllowedHosts := nil;
 end;
 
 { TFoundationCommerceClient }
@@ -674,6 +691,7 @@ begin
     end;
     if Result.ExpiryHonestyPromise = '' then
       Result.ExpiryHonestyPromise := DefaultExpiryHonestyPromise;
+    SanitizeHostCatalogForApp(Result, AHostAppId);
     Result.Ok := True;
   finally
     V.Free;
@@ -1295,6 +1313,72 @@ end;
 class function TFoundationCommerceClient.DefaultExpiryHonestyPromise: string;
 begin
   Result := '不买或到期停续，本机已有资料、票样、文稿与基础导出永久免费可用，绝不锁死。';
+end;
+
+function HostListAllowsApp(const AAllowedHosts: TArray<string>; const AHost: string): Boolean;
+var
+  I: Integer;
+begin
+  if Length(AAllowedHosts) = 0 then
+    Exit(True);
+  Result := False;
+  for I := 0 to High(AAllowedHosts) do
+    if SameText(Trim(AAllowedHosts[I]), AHost) then
+      Exit(True);
+end;
+
+function FilterSkusForHost(const ASkus: TArray<TCashierCatalogSku>;
+  const AHost: string; AFilterDeepRwCloud: Boolean): TArray<TCashierCatalogSku>;
+var
+  I, N: Integer;
+  ProdLower, NameLower, DescLower: string;
+  Keep: Boolean;
+begin
+  SetLength(Result, Length(ASkus));
+  N := 0;
+  for I := 0 to High(ASkus) do
+  begin
+    Keep := HostListAllowsApp(ASkus[I].AllowedHosts, AHost);
+    if Keep and AFilterDeepRwCloud then
+    begin
+      ProdLower := LowerCase(Trim(ASkus[I].ProductId));
+      NameLower := LowerCase(ASkus[I].Name);
+      DescLower := LowerCase(ASkus[I].Description);
+      if ProdLower.StartsWith('cloud_deeprw_') or
+         (Pos('deeprw', NameLower) > 0) or (Pos('deeprw', DescLower) > 0) or
+         (Pos('毕业论文', ASkus[I].Name) > 0) or (Pos('毕业论文', ASkus[I].Description) > 0) then
+        Keep := False;
+    end;
+    if Keep then
+    begin
+      Result[N] := ASkus[I];
+      Inc(N);
+    end;
+  end;
+  SetLength(Result, N);
+end;
+
+class procedure TFoundationCommerceClient.SanitizeHostCatalogForApp(
+  var ACatalog: TCashierHostCatalog; const AHostAppId: string);
+var
+  HostId: string;
+begin
+  HostId := LowerCase(Trim(AHostAppId));
+  if HostId = '' then
+    HostId := LowerCase(Trim(ACatalog.HostAppId));
+  if HostId <> 'deeprw' then
+  begin
+    ACatalog.BasePlans := FilterSkusForHost(ACatalog.BasePlans, HostId, False);
+    ACatalog.PluginsAndTemplates := FilterSkusForHost(ACatalog.PluginsAndTemplates, HostId, False);
+    ACatalog.CloudSyncPlans := FilterSkusForHost(ACatalog.CloudSyncPlans, HostId, True);
+    if (Trim(ACatalog.ExpiryHonestyPromise) = '') or
+       (Pos('论文', ACatalog.ExpiryHonestyPromise) > 0) or
+       (Pos('证据卡片', ACatalog.ExpiryHonestyPromise) > 0) then
+      ACatalog.ExpiryHonestyPromise := DefaultExpiryHonestyPromise;
+    if (Pos('查稿', ACatalog.FreeTierHonestyNote) > 0) or
+       (Pos('论文', ACatalog.FreeTierHonestyNote) > 0) then
+      ACatalog.FreeTierHonestyNote := '若您只需单机基础功能与读导出历史资产，免费版已足够使用。';
+  end;
 end;
 
 function IsCanonicalCoffeeAppId(const S: string): Boolean;

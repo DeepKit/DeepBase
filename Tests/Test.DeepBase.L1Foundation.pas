@@ -12,7 +12,11 @@ uses
   System.Classes,
   System.IOUtils,
   System.JSON,
+  System.Math,
   System.DateUtils,
+  Winapi.Windows,
+  Vcl.Forms,
+  Vcl.Controls,
   DeepBase.Portable,
   DeepBase.Privacy.Sanitizer,
   DeepBase.AssetVault.LocalLedger,
@@ -21,6 +25,10 @@ uses
   DeepBase.Commerce.FoundationClient,
   DeepBase.VCL.LicenseAuthDialog,
   DeepBase.VCL.CoffeeDonateDialog,
+  DeepBase.Plugin,
+  DeepBase.PluginManager,
+  DeepBase.Plugin.UI.Types,
+  DeepBase.VCL.PluginManagerPanel,
   DeepBase.HB.FirstScreen.Types,
   DeepBase.SelfHeal.Tips,
   DeepBase.Funnel.Telemetry,
@@ -69,6 +77,10 @@ type
     procedure UnifiedCoffee_Presets_CustomBounds_QrPoll_AndZeroEntitlementSideEffects;
     [Test]
     procedure UnifiedCoffee_OfflineFallback_SafeWebUrl_AndProviderGate;
+    [Test]
+    procedure UnifiedCashier_DpiScaling_NoOverlap_AndHostSanitization;
+    [Test]
+    procedure PluginManagerPanel_DpiScaling_NoOverlap_AndShowcasePng;
   end;
 
 implementation
@@ -814,6 +826,199 @@ begin
     Assert.IsFalse(Dlg.TriggerCreateDonationForTest, 'Offline mode must never create fake donation');
   finally
     Dlg.Free;
+  end;
+end;
+
+type
+  TPollutedCatalogTransport = class(TInterfacedObject, IFoundationHttpTransport)
+  public
+    function Execute(const AMethod, AUrl, ABearerToken, ABodyJson: string;
+      const AIdempotencyKey: string = ''): TFoundationHttpResult;
+  end;
+
+function TPollutedCatalogTransport.Execute(const AMethod, AUrl, ABearerToken,
+  ABodyJson, AIdempotencyKey: string): TFoundationHttpResult;
+begin
+  Result := Default(TFoundationHttpResult);
+  Result.StatusCode := 200;
+  if Pos('/dk/auth/login', AUrl) > 0 then
+    Result.Body := '{"access_token":"tok_polluted","user_id":"usr_p1"}'
+  else if Pos('/dk/foundation/cashier/catalog', AUrl) > 0 then
+    Result.Body :=
+      '{"host_app_id":"deeplaunch","cashier_enabled":true,"free_forever":false,' +
+      '"min_checkout_minor":100,"manual_invoice_min_minor":2000,' +
+      '"expiry_honesty_promise":"不买或到期停续，已有论文、证据卡片绝不锁死。",' +
+      '"free_tier_honesty_note":"若只需单机查稿与论文阅读，免费版已足够。",' +
+      '"base_plans":[{"app_id":"deeplaunch","product_id":"deeplaunch_full_annual","name":"全功能年度版","description":"畅用高级插件","perks_note":"含 1 元高精度离线语音插件","amount_minor":6800,"duration_days":365,"recommended":true}],' +
+      '"plugins_and_templates":[{"app_id":"deeplaunch","product_id":"plugin_voice_input_offline","name":"高精度离线语音插件","description":"离线识别","perks_note":"年卡内含免单买","amount_minor":100},' +
+      '{"app_id":"deeprw","product_id":"plugin_deeprw_only","name":"论文润色插件","description":"DeepRW 专属","perks_note":"","amount_minor":2900,"policy_json":{"allowed_hosts":["deeprw"]}}],' +
+      '"cloud_sync_plans":[{"app_id":"deeprw","product_id":"cloud_deeprw_10g_6m","name":"DeepRW 毕业季入门云同步 10 GB/半年","description":"毕业论文专属云盘","perks_note":"","amount_minor":1900,"duration_days":180,"policy_json":{"allowed_hosts":["deeprw"]}},' +
+      '{"app_id":"duerun","product_id":"cloud_duerun_only","name":"准点办专属云盘","description":"","perks_note":"","amount_minor":2500,"duration_days":365,"policy_json":{"allowed_hosts":["duerun"]}},' +
+      '{"app_id":"deepbase_cloud","product_id":"cloud_personal_5g_annual","name":"个人工作金库 5 GB/年","description":"跨机加密备份","perks_note":"","amount_minor":2900,"duration_days":365}],' +
+      '"loyalty_status":{"prior_owned_apps_count":0,"matured_pool_apps_count":0,"discount_badge":"首款原价"},' +
+      '"ticket_wallet":{"supported":false}}'
+  else if Pos('/dk/foundation/cashier/quote', AUrl) > 0 then
+    Result.Body := '{"amount_minor":6800,"list_amount_minor":6800,"discount_minor":0,"prior_owned_apps_count":0,"discount_badge":"首款原价","below_min_checkout":false,"shortfall_minor":0,"min_checkout_hint":""}'
+  else
+    Result.StatusCode := 404;
+end;
+
+procedure TL1FoundationTests.UnifiedCashier_DpiScaling_NoOverlap_AndHostSanitization;
+const
+  CDpis: array[0..3] of Integer = (96, 144, 192, 240);
+var
+  Cfg: THostCashierConfig;
+  Dlg: TLicenseAuthDialog;
+  Mock: IFoundationHttpTransport;
+  Captions, Report, EvidDir, PngPath: string;
+  I, LDpi: Integer;
+begin
+  EvidDir := TPath.Combine(ExtractFilePath(ParamStr(0)), 'evidence_ui');
+  ForceDirectories(EvidDir);
+  Mock := TPollutedCatalogTransport.Create;
+  Cfg := Default(THostCashierConfig);
+  Cfg.HostAppId := 'deeplaunch';
+  Cfg.HostDisplayName := 'DeepLaunch 深启';
+  Cfg.BaseUrl := 'https://deepkit.top';
+  Cfg.DeviceId := 'dev-l1-dpi';
+  Cfg.DeviceFingerprint := 'fp-l1-dpi-0001';
+  Cfg.SuppressExternalBrowser := True;
+  Cfg.Transport := Mock;
+
+  Dlg := TLicenseAuthDialog.Create(nil);
+  try
+    Dlg.ConfigureHostCashier(Cfg);
+    Assert.IsTrue(Dlg.CurrentCatalog.Ok);
+    Assert.AreEqual<Integer>(1, Length(Dlg.CurrentCatalog.CloudSyncPlans),
+      'Only generic cloud_personal_5g_annual should remain for deeplaunch');
+    Assert.AreEqual('cloud_personal_5g_annual', Dlg.CurrentCatalog.CloudSyncPlans[0].ProductId);
+    Assert.AreEqual<Integer>(1, Length(Dlg.CurrentCatalog.PluginsAndTemplates),
+      'DeepRW-only plugin must be stripped for deeplaunch');
+    Assert.AreEqual(TFoundationCommerceClient.DefaultExpiryHonestyPromise,
+      Dlg.CurrentCatalog.ExpiryHonestyPromise, 'Polluted honesty promise must fall back to default');
+
+    Captions := Dlg.CollectVisibleCaptions;
+    Assert.IsTrue(Pos('DeepRW', Captions) = 0, 'Must never show DeepRW SKU in DeepLaunch cashier');
+    Assert.IsTrue(Pos('毕业论文', Captions) = 0, 'Must never show 毕业论文 copy in DeepLaunch cashier');
+    Assert.IsTrue(Pos('证据卡片', Captions) = 0, 'Must never show 证据卡片 copy in DeepLaunch cashier');
+    Assert.IsTrue(Pos('查稿', Captions) = 0, 'Must never show 查稿 copy in DeepLaunch cashier');
+
+    for I := 0 to High(CDpis) do
+    begin
+      LDpi := CDpis[I];
+      Dlg.ApplyDpiForTest(LDpi);
+      Assert.IsTrue(Dlg.VerifyRightPaneLayoutForTest(Report),
+        Format('Cashier %ddpi layout failed: %s', [LDpi, Report]));
+      PngPath := TPath.Combine(EvidDir, Format('cashier_%ddpi.png', [LDpi]));
+      Dlg.SaveShowcasePng(PngPath);
+      Assert.IsTrue(TFile.Exists(PngPath) and (TFile.GetSize(PngPath) > 2000),
+        'Cashier showcase PNG must exist and be non-empty');
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+type
+  TShowcasePlugin = class(TDeepBasePluginBase, IDeepBasePluginUiMetaProvider)
+  private
+    FId: TGUID;
+    FName: string;
+    FDesc: string;
+  protected
+    function DoGetPluginInfo: TPluginInfo; override;
+    function DoInitialize: Boolean; override;
+  public
+    constructor Create(const AId: TGUID; const AName, ADesc: string);
+    function GetUiMetaJson: string;
+  end;
+
+constructor TShowcasePlugin.Create(const AId: TGUID; const AName, ADesc: string);
+begin
+  inherited Create;
+  FId := AId;
+  FName := AName;
+  FDesc := ADesc;
+end;
+
+function TShowcasePlugin.DoGetPluginInfo: TPluginInfo;
+begin
+  Result := MakePluginInfo(FId, FName, '1.2.0', 'DeepKit', FDesc, [pcSettingsPage]);
+end;
+
+function TShowcasePlugin.DoInitialize: Boolean;
+begin
+  Result := True;
+end;
+
+function TShowcasePlugin.GetUiMetaJson: string;
+begin
+  Result :=
+    '{"id":"' + GUIDToString(FId) + '","name":"' + FName + '","ui_protocol":"dbp-ui/1",' +
+    '"commands":[{"id":"voice.toggle","title":"开始或停止语音输入","default_hotkey":"F2"}],' +
+    '"settings":[{"key":"auto_stop_sec","label":"静音自动停止秒数","type":"text","default":"3"},' +
+    '{"key":"model_channel","label":"识别引擎模式","type":"text","default":"local_sensevoice"}]}';
+end;
+
+procedure TL1FoundationTests.PluginManagerPanel_DpiScaling_NoOverlap_AndShowcasePng;
+const
+  CDpis: array[0..3] of Integer = (96, 144, 192, 240);
+  CP1: TGUID = '{4C8E2F1A-7B63-4D52-9E0A-1F3B5D7C9A21}';
+  CP2: TGUID = '{4C8E2F1A-7B63-4D52-9E0A-1F3B5D7C9A22}';
+var
+  LForm: TForm;
+  LPanel: TPluginManagerPanel;
+  LMgr: TDeepBasePluginManager;
+  LHeights: array[0..3] of Integer;
+  LReport, LEvidDir, LPng: string;
+  I, LDpi: Integer;
+begin
+  LEvidDir := TPath.Combine(ExtractFilePath(ParamStr(0)), 'evidence_ui');
+  ForceDirectories(LEvidDir);
+  LMgr := TDeepBasePluginManager.Create(FTempDir, nil);
+  LForm := TForm.CreateNew(nil);
+  try
+    LMgr.RegisterBuiltinPluginFactory(CP1,
+      function: IDeepBasePlugin
+      begin
+        Result := TShowcasePlugin.Create(CP1, '离线语音输入',
+          '通用高精离线语音插件，支持按快捷键一键录制并输入到任意前景窗口，无网可用。');
+      end, True);
+    LMgr.RegisterBuiltinPluginFactory(CP2,
+      function: IDeepBasePlugin
+      begin
+        Result := TShowcasePlugin.Create(CP2, '云端加密备份',
+          '按需加密同步本地重要配置与历史记录。');
+      end, True);
+    LMgr.LoadAllPlugins;
+
+    LForm.BorderStyle := bsNone;
+    LForm.Position := poDesigned;
+    LForm.SetBounds(0, 0, 720, 480);
+    LPanel := TPluginManagerPanel.Create(LForm);
+    LPanel.Parent := LForm;
+    LPanel.Align := alClient;
+    LPanel.Bind(LMgr, nil);
+
+    for I := 0 to High(CDpis) do
+    begin
+      LDpi := CDpis[I];
+      LForm.SetBounds(0, 0, Min(1000, MulDiv(680, LDpi, 96)), Min(740, MulDiv(460, LDpi, 96)));
+      LPanel.UpdateDpiMetrics(LDpi);
+      LHeights[I] := LPanel.ListItemHeight;
+      Assert.IsTrue(LPanel.VerifyDetailLayoutForTest(LReport),
+        Format('PluginManagerPanel %ddpi layout failed: %s', [LDpi, LReport]));
+      LPng := TPath.Combine(LEvidDir, Format('plugin_panel_%ddpi.png', [LDpi]));
+      LPanel.SaveShowcasePng(LPng);
+      Assert.IsTrue(TFile.Exists(LPng) and (TFile.GetSize(LPng) > 2000),
+        'Plugin panel showcase PNG must exist and be non-empty');
+    end;
+    Assert.IsTrue((LHeights[0] < LHeights[1]) and (LHeights[1] < LHeights[2]) and (LHeights[2] < LHeights[3]),
+      Format('ListItemHeight must strictly increase across DPIs: %d < %d < %d < %d',
+        [LHeights[0], LHeights[1], LHeights[2], LHeights[3]]));
+  finally
+    LForm.Free;
+    LMgr.Free;
   end;
 end;
 

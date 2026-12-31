@@ -89,6 +89,7 @@ type
     procedure EnsureBackBuffer(AW, AH: Integer);
     procedure FreeBackBuffer;
     procedure RenderBackBuffer(APPI: Integer = 0);
+    procedure CommitLayeredFrame(APPI: Integer = 0);
     procedure RequestRepaint;
     procedure ApplyDwmRoundedCorners;
     procedure PositionForTarget(ATargetWnd: HWND);
@@ -102,6 +103,8 @@ type
     procedure WMSize(var Msg: TWMSize); message WM_SIZE;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
+    procedure CreateWnd; override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DestroyWnd; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -127,10 +130,13 @@ type
     function RenderShowcaseToPng(const AFilePath, AThemeId: string; ADpi: Integer;
       AState: TVoiceOverlayState; const AMessage: string; AElapsedSec: Integer;
       ALevel: Single): Boolean;
+    function SampleBackBufferPixel(AX, AY: Integer; APPI: Integer = 96): TAlphaColor;
 
     property State: TVoiceOverlayState read FState;
     property Visual: THbDerivedVisual read FVisual;
     property EngineBadge: string read FEngineBadge write FEngineBadge;
+    property StopButtonRect: TRectF read FStopRect;
+    property CancelButtonRect: TRectF read FCancelRect;
     property OnStopClick: TNotifyEvent read FOnStopClick write FOnStopClick;
     property OnCancelClick: TNotifyEvent read FOnCancelClick write FOnCancelClick;
   end;
@@ -140,6 +146,7 @@ implementation
 const
   OVERLAY_W_DIP = 312;
   OVERLAY_H_DIP = 46;
+  OVERLAY_SHADOW_PAD_DIP = 8;
   OVERLAY_MARGIN_BOTTOM_DIP = 44;
   OVERLAY_CLAMP_MARGIN_DIP = 12;
 
@@ -242,7 +249,7 @@ begin
   FormStyle := fsStayOnTop;
   Position := poDesigned;
   StyleElements := [];
-  ControlStyle := ControlStyle + [csOpaque];
+  ControlStyle := ControlStyle - [csOpaque];
   DoubleBuffered := False;
   FState := vosHidden;
   FEngineBadge := '本地 · SenseVoice';
@@ -284,9 +291,35 @@ procedure TDeepBaseVoiceOverlay.CreateParams(var Params: TCreateParams);
 begin
   inherited CreateParams(Params);
   Params.Style := WS_POPUP;
-  Params.ExStyle := (Params.ExStyle or WS_EX_NOACTIVATE or WS_EX_TOPMOST or WS_EX_TOOLWINDOW)
+  Params.ExStyle := (Params.ExStyle or WS_EX_LAYERED or WS_EX_NOACTIVATE or WS_EX_TOPMOST or WS_EX_TOOLWINDOW)
     and (not WS_EX_APPWINDOW);
-  Params.WindowClass.Style := Params.WindowClass.Style or CS_DROPSHADOW;
+  Params.WindowClass.Style := Params.WindowClass.Style and (not CS_DROPSHADOW);
+end;
+
+procedure TDeepBaseVoiceOverlay.CreateWnd;
+var
+  LExStyle: LONG_PTR;
+begin
+  inherited CreateWnd;
+  if HandleAllocated then
+  begin
+    LExStyle := GetWindowLongPtrW(Handle, GWL_EXSTYLE);
+    LExStyle := (LExStyle or WS_EX_LAYERED or WS_EX_NOACTIVATE or WS_EX_TOPMOST or WS_EX_TOOLWINDOW)
+      and (not WS_EX_APPWINDOW);
+    SetWindowLongPtrW(Handle, GWL_EXSTYLE, LExStyle);
+  end;
+end;
+
+procedure TDeepBaseVoiceOverlay.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange and (D > 0) then
+  begin
+    FBackDirty := True;
+    PositionForTarget(FTargetWnd);
+    if Visible and HandleAllocated then
+      CommitLayeredFrame;
+  end;
 end;
 
 procedure TDeepBaseVoiceOverlay.EnsureTypefaces;
@@ -340,6 +373,7 @@ procedure TDeepBaseVoiceOverlay.SetThemeOverride(const AThemeId: string);
 begin
   FThemeOverride := Trim(AThemeId);
   FLastThemeFp := 0;
+  FBackDirty := True;
   SyncVisual(CurrentPPI);
 end;
 
@@ -354,8 +388,8 @@ var
   LPPI: Integer;
 begin
   LPPI := Max(96, APPI);
-  Result.cx := MulDiv(OVERLAY_W_DIP, LPPI, 96);
-  Result.cy := MulDiv(OVERLAY_H_DIP, LPPI, 96);
+  Result.cx := MulDiv(OVERLAY_W_DIP + OVERLAY_SHADOW_PAD_DIP * 2, LPPI, 96);
+  Result.cy := MulDiv(OVERLAY_H_DIP + OVERLAY_SHADOW_PAD_DIP * 2, LPPI, 96);
 end;
 
 function TDeepBaseVoiceOverlay.ComputeOverlayRectForWorkarea(const ATargetRect, AWork: TRect;
@@ -506,50 +540,65 @@ begin
   end;
 end;
 
+procedure TDeepBaseVoiceOverlay.CommitLayeredFrame(APPI: Integer);
+var
+  LScreenDC: HDC;
+  LSrcPt, LDstPt: TPoint;
+  LWndSize: TSize;
+  LBlend: TBlendFunction;
+  LRect: TRect;
+  LExStyle: LONG_PTR;
+begin
+  if not HandleAllocated then
+    Exit;
+  LExStyle := GetWindowLongPtrW(Handle, GWL_EXSTYLE);
+  if (LExStyle and WS_EX_LAYERED) = 0 then
+    SetWindowLongPtrW(Handle, GWL_EXSTYLE, LExStyle or WS_EX_LAYERED);
+  if FBackDirty or (FBackDC = 0) or (FBackW <> ClientWidth) or (FBackH <> ClientHeight) or (APPI >= 96) then
+    RenderBackBuffer(APPI);
+  if (FBackDC = 0) or (FBackW <= 0) or (FBackH <= 0) then
+    Exit;
+  GetWindowRect(Handle, LRect);
+  LDstPt := Point(LRect.Left, LRect.Top);
+  LSrcPt := Point(0, 0);
+  LWndSize.cx := FBackW;
+  LWndSize.cy := FBackH;
+  LBlend.BlendOp := AC_SRC_OVER;
+  LBlend.BlendFlags := 0;
+  LBlend.SourceConstantAlpha := 255;
+  LBlend.AlphaFormat := AC_SRC_ALPHA;
+  LScreenDC := GetDC(0);
+  try
+    UpdateLayeredWindow(Handle, LScreenDC, @LDstPt, @LWndSize,
+      FBackDC, @LSrcPt, 0, @LBlend, ULW_ALPHA);
+  finally
+    ReleaseDC(0, LScreenDC);
+  end;
+end;
+
 procedure TDeepBaseVoiceOverlay.RequestRepaint;
 begin
   FBackDirty := True;
   if Visible and HandleAllocated then
-    InvalidateRect(Handle, nil, False);
+    CommitLayeredFrame;
 end;
 
 procedure TDeepBaseVoiceOverlay.ApplyDwmRoundedCorners;
-const
-  DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-  DWMWCP_ROUND = 2;
-var
-  LDwm: HMODULE;
-  LProc: TDwmSetAttrProc;
-  LPref: DWORD;
-  LDarkInt: Integer;
 begin
+  // Layered per-pixel alpha controls capsule shape and soft shadow directly;
+  // do NOT request DWM rounded corners or dark frame attributes on a layered window.
   if not HandleAllocated then
     Exit;
-  LDarkInt := Ord(FVisual.IsDark);
-  if (FLastDwmHandle = Handle) and (FLastDwmDark = LDarkInt) then
-    Exit;
   FLastDwmHandle := Handle;
-  FLastDwmDark := LDarkInt;
-  HbApplyDarkWin32Theme(Handle, FVisual.IsDark, True);
-  LDwm := LoadLibraryW('dwmapi.dll');
-  if LDwm <> 0 then
-  try
-    @LProc := GetProcAddress(LDwm, 'DwmSetWindowAttribute');
-    if Assigned(LProc) then
-    begin
-      LPref := DWMWCP_ROUND;
-      LProc(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, @LPref, SizeOf(LPref));
-    end;
-  finally
-    FreeLibrary(LDwm);
-  end;
+  FLastDwmDark := Ord(FVisual.IsDark);
 end;
 
 procedure TDeepBaseVoiceOverlay.PaintOverlay(const ACanvas: ISkCanvas;
   const AViewRect: TRectF; APPI: Integer);
 var
-  LScale, LMidY, LRad, LPulse, LWaveL, LWaveR, LStep, LBarW, LBarH, LBx: Single;
-  LOuter: ISkPath;
+  LScale, LPad, LMidY, LRad, LPulse, LWaveL, LWaveR, LStep, LBarW, LBarH, LBx: Single;
+  LCapsuleRect, LShadowRect, LShadowClip: TRectF;
+  LOuter, LShadowPath: ISkPath;
   LPaint: ISkPaint;
   LFontLabel, LFontSmall, LFontMono: ISkFont;
   LAccent, LDotColor, LTextColor, LSubBg, LBadgeBg: TAlphaColor;
@@ -560,23 +609,50 @@ begin
   SyncVisual(APPI);
   EnsureTypefaces;
   LScale := Max(96, APPI) / 96.0;
-  LMidY := (AViewRect.Top + AViewRect.Bottom) * 0.5;
-  LRad := AViewRect.Height * 0.5;
+  LPad := Min(OVERLAY_SHADOW_PAD_DIP * LScale,
+    Min(AViewRect.Width, AViewRect.Height) * 0.25);
+  LCapsuleRect := RectF(AViewRect.Left + LPad, AViewRect.Top + LPad,
+    AViewRect.Right - LPad, AViewRect.Bottom - LPad);
+  LMidY := (LCapsuleRect.Top + LCapsuleRect.Bottom) * 0.5;
+  LRad := LCapsuleRect.Height * 0.5;
   FStopRect := RectF(0, 0, 0, 0);
   FCancelRect := RectF(0, 0, 0, 0);
 
   LPaint := TSkPaint.Create;
   LPaint.AntiAlias := True;
-  ACanvas.Clear(FVisual.S1);
+  ACanvas.Clear(TAlphaColor($00000000));
 
-  LOuter := BuildVoiceSquirclePath(AViewRect, Min(LRad, 22 * LScale));
+  LOuter := BuildVoiceSquirclePath(LCapsuleRect, Min(LRad, 22 * LScale));
+
+  // Soft drop shadow strictly inside outer 1px border so all 4 corners remain (0,0,0,0).
+  if (LPad >= 2.0) and (AViewRect.Width > 4.0) and (AViewRect.Height > 4.0) then
+  begin
+    LShadowClip := RectF(AViewRect.Left + 1.0, AViewRect.Top + 1.0,
+      AViewRect.Right - 1.0, AViewRect.Bottom - 1.0);
+    LShadowRect := RectF(LCapsuleRect.Left, LCapsuleRect.Top + 1.5 * LScale,
+      LCapsuleRect.Right, LCapsuleRect.Bottom + 1.5 * LScale);
+    LShadowPath := BuildVoiceSquirclePath(LShadowRect, Min(LRad, 22 * LScale));
+    ACanvas.Save;
+    ACanvas.ClipRect(LShadowClip, TSkClipOp.Intersect, False);
+    LPaint.Style := TSkPaintStyle.Fill;
+    if FVisual.IsDark then
+      LPaint.Color := VoiceColorAlpha(TAlphaColor($FF000000), 92)
+    else
+      LPaint.Color := VoiceColorAlpha(TAlphaColor($FF0F172A), 48);
+    LPaint.MaskFilter := TSkMaskFilter.MakeBlur(TSkBlurStyle.Normal, 2.2 * LScale);
+    ACanvas.DrawPath(LShadowPath, LPaint);
+    LPaint.MaskFilter := nil;
+    ACanvas.Restore;
+  end;
+
   ACanvas.Save;
   ACanvas.ClipPath(LOuter, TSkClipOp.Intersect, True);
 
+  LPaint.Style := TSkPaintStyle.Fill;
   LPaint.Shader := TSkShader.MakeGradientLinear(
-    PointF(0, AViewRect.Top), PointF(0, AViewRect.Bottom),
+    PointF(0, LCapsuleRect.Top), PointF(0, LCapsuleRect.Bottom),
     FVisual.GradTopColor, FVisual.GradBottomColor, TSkTileMode.Clamp);
-  ACanvas.DrawRect(AViewRect, LPaint);
+  ACanvas.DrawRect(LCapsuleRect, LPaint);
   LPaint.Shader := nil;
 
   LFontLabel := TSkFont.Create(FUiSemiBold, 12.2 * LScale);
@@ -591,16 +667,16 @@ begin
         LPulse := 0.5 + 0.5 * Sin(FPhase * 2.2);
         LPaint.Style := TSkPaintStyle.Fill;
         LPaint.Color := VoiceColorAlpha(LDotColor, Round(55 + 90 * LPulse));
-        ACanvas.DrawCircle(AViewRect.Left + 20 * LScale, LMidY, (6.5 + 2.5 * LPulse) * LScale, LPaint);
+        ACanvas.DrawCircle(LCapsuleRect.Left + 20 * LScale, LMidY, (6.5 + 2.5 * LPulse) * LScale, LPaint);
         LPaint.Color := LDotColor;
-        ACanvas.DrawCircle(AViewRect.Left + 20 * LScale, LMidY, 4.2 * LScale, LPaint);
+        ACanvas.DrawCircle(LCapsuleRect.Left + 20 * LScale, LMidY, 4.2 * LScale, LPaint);
 
         LPaint.Color := LTextColor;
-        ACanvas.DrawSimpleText('正在聆听', AViewRect.Left + 34 * LScale, LMidY + 4.3 * LScale,
+        ACanvas.DrawSimpleText('正在聆听', LCapsuleRect.Left + 34 * LScale, LMidY + 4.3 * LScale,
           LFontLabel, LPaint);
 
-        LWaveL := AViewRect.Left + 94 * LScale;
-        LWaveR := AViewRect.Right - 104 * LScale;
+        LWaveL := LCapsuleRect.Left + 94 * LScale;
+        LWaveR := LCapsuleRect.Right - 104 * LScale;
         LStep := (LWaveR - LWaveL) / 16.0;
         LBarW := Max(2.0 * LScale, LStep * 0.52);
         LAccent := FVisual.PrimaryFill;
@@ -617,12 +693,12 @@ begin
         LTimeStr := Format('%d:%0.2d', [FElapsedSec div 60, FElapsedSec mod 60]);
         LPaint.Color := FVisual.InkMuted;
         LTextW := LFontMono.MeasureText(LTimeStr, LPaint);
-        ACanvas.DrawSimpleText(LTimeStr, AViewRect.Right - 66 * LScale - LTextW,
+        ACanvas.DrawSimpleText(LTimeStr, LCapsuleRect.Right - 66 * LScale - LTextW,
           LMidY + 4.0 * LScale, LFontMono, LPaint);
 
         LBtnR := 12.0 * LScale;
         LCy := LMidY;
-        LCheckX := AViewRect.Right - 46 * LScale;
+        LCheckX := LCapsuleRect.Right - 46 * LScale;
         FStopRect := RectF(LCheckX - LBtnR, LCy - LBtnR, LCheckX + LBtnR, LCy + LBtnR);
         if FHoverBtn = 1 then
           LSubBg := TAlphaColor($FF10B981)
@@ -643,7 +719,7 @@ begin
         ACanvas.DrawLine(PointF(LCheckX - 1.2 * LScale, LCy + 3.2 * LScale),
           PointF(LCheckX + 4.4 * LScale, LCy - 3.2 * LScale), LPaint);
 
-        LCx := AViewRect.Right - 19 * LScale;
+        LCx := LCapsuleRect.Right - 19 * LScale;
         FCancelRect := RectF(LCx - LBtnR, LCy - LBtnR, LCx + LBtnR, LCy + LBtnR);
         LPaint.Style := TSkPaintStyle.Fill;
         if FHoverBtn = 2 then
@@ -670,12 +746,12 @@ begin
         begin
           LPulse := 0.35 + 0.65 * Max(0.0, Sin(FPhase * 3.0 - I * 1.1));
           LPaint.Color := VoiceColorAlpha(FVisual.PrimaryFill, Round(90 + 165 * LPulse));
-          ACanvas.DrawCircle(AViewRect.Left + (18 + I * 10) * LScale, LMidY,
+          ACanvas.DrawCircle(LCapsuleRect.Left + (18 + I * 10) * LScale, LMidY,
             (2.6 + 1.1 * LPulse) * LScale, LPaint);
         end;
 
         LPaint.Color := LTextColor;
-        ACanvas.DrawSimpleText('正在离线识别...', AViewRect.Left + 52 * LScale,
+        ACanvas.DrawSimpleText('正在离线识别...', LCapsuleRect.Left + 52 * LScale,
           LMidY + 4.3 * LScale, LFontLabel, LPaint);
 
         LPillStr := FEngineBadge;
@@ -685,11 +761,11 @@ begin
         LBadgeBg := VoiceColorAlpha(FVisual.PrimaryFill, 32);
         LPaint.Color := LBadgeBg;
         ACanvas.DrawRoundRect(
-          RectF(AViewRect.Right - 14 * LScale - LPillW, LMidY - 11 * LScale,
-            AViewRect.Right - 14 * LScale, LMidY + 11 * LScale),
+          RectF(LCapsuleRect.Right - 14 * LScale - LPillW, LMidY - 11 * LScale,
+            LCapsuleRect.Right - 14 * LScale, LMidY + 11 * LScale),
           11 * LScale, 11 * LScale, LPaint);
         LPaint.Color := FVisual.PrimaryFill;
-        ACanvas.DrawSimpleText(LPillStr, AViewRect.Right - 6 * LScale - LPillW,
+        ACanvas.DrawSimpleText(LPillStr, LCapsuleRect.Right - 6 * LScale - LPillW,
           LMidY + 3.7 * LScale, LFontSmall, LPaint);
       end;
 
@@ -703,7 +779,7 @@ begin
         end;
         LPaint.Style := TSkPaintStyle.Fill;
         LPaint.Color := VoiceColorAlpha(LDotColor, 42);
-        ACanvas.DrawCircle(AViewRect.Left + 22 * LScale, LMidY, 10.5 * LScale, LPaint);
+        ACanvas.DrawCircle(LCapsuleRect.Left + 22 * LScale, LMidY, 10.5 * LScale, LPaint);
         LPaint.Style := TSkPaintStyle.Stroke;
         LPaint.StrokeWidth := 1.9 * LScale;
         LPaint.StrokeCap := TSkStrokeCap.Round;
@@ -711,23 +787,23 @@ begin
         LPaint.Color := LDotColor;
         if FState = vosToastSuccess then
         begin
-          ACanvas.DrawLine(PointF(AViewRect.Left + 17.8 * LScale, LMidY + 0.2 * LScale),
-            PointF(AViewRect.Left + 20.8 * LScale, LMidY + 3.2 * LScale), LPaint);
-          ACanvas.DrawLine(PointF(AViewRect.Left + 20.8 * LScale, LMidY + 3.2 * LScale),
-            PointF(AViewRect.Left + 26.4 * LScale, LMidY - 3.2 * LScale), LPaint);
+          ACanvas.DrawLine(PointF(LCapsuleRect.Left + 17.8 * LScale, LMidY + 0.2 * LScale),
+            PointF(LCapsuleRect.Left + 20.8 * LScale, LMidY + 3.2 * LScale), LPaint);
+          ACanvas.DrawLine(PointF(LCapsuleRect.Left + 20.8 * LScale, LMidY + 3.2 * LScale),
+            PointF(LCapsuleRect.Left + 26.4 * LScale, LMidY - 3.2 * LScale), LPaint);
         end
         else
         begin
-          ACanvas.DrawLine(PointF(AViewRect.Left + 22 * LScale, LMidY - 4.0 * LScale),
-            PointF(AViewRect.Left + 22 * LScale, LMidY + 1.0 * LScale), LPaint);
+          ACanvas.DrawLine(PointF(LCapsuleRect.Left + 22 * LScale, LMidY - 4.0 * LScale),
+            PointF(LCapsuleRect.Left + 22 * LScale, LMidY + 1.0 * LScale), LPaint);
           LPaint.Style := TSkPaintStyle.Fill;
-          ACanvas.DrawCircle(AViewRect.Left + 22 * LScale, LMidY + 4.2 * LScale, 1.2 * LScale, LPaint);
+          ACanvas.DrawCircle(LCapsuleRect.Left + 22 * LScale, LMidY + 4.2 * LScale, 1.2 * LScale, LPaint);
         end;
 
         LPaint.Style := TSkPaintStyle.Fill;
         LPaint.Color := LTextColor;
-        LMsgX := AViewRect.Left + 40 * LScale;
-        LMsgMaxW := AViewRect.Right - LMsgX - 14 * LScale;
+        LMsgX := LCapsuleRect.Left + 40 * LScale;
+        LMsgMaxW := LCapsuleRect.Right - LMsgX - 14 * LScale;
         ACanvas.DrawSimpleText(FitVoiceText(FMessage, LFontLabel, LPaint, LMsgMaxW),
           LMsgX, LMidY + 4.3 * LScale, LFontLabel, LPaint);
       end;
@@ -776,13 +852,14 @@ begin
   for I := 0 to High(FBars) do
     FBars[I] := 0.14;
   PositionForTarget(ATargetWnd);
+  FBackDirty := True;
   if not Visible then
     ShowWindow(Handle, SW_SHOWNOACTIVATE);
   SetWindowPos(Handle, HWND_TOPMOST, Left, Top, Width, Height,
     SWP_NOACTIVATE or SWP_SHOWWINDOW);
   ApplyDwmRoundedCorners;
   FAnimTimer.Enabled := True;
-  RequestRepaint;
+  CommitLayeredFrame;
 end;
 
 procedure TDeepBaseVoiceOverlay.ShowRecognizing(const AEngineBadge: string);
@@ -792,16 +869,15 @@ begin
   if Trim(AEngineBadge) <> '' then
     FEngineBadge := Trim(AEngineBadge);
   FHoverBtn := 0;
+  PositionForTarget(FTargetWnd);
+  FBackDirty := True;
   if not Visible then
-  begin
-    PositionForTarget(FTargetWnd);
     ShowWindow(Handle, SW_SHOWNOACTIVATE);
-  end;
   SetWindowPos(Handle, HWND_TOPMOST, Left, Top, Width, Height,
     SWP_NOACTIVATE or SWP_SHOWWINDOW);
   ApplyDwmRoundedCorners;
   FAnimTimer.Enabled := True;
-  RequestRepaint;
+  CommitLayeredFrame;
 end;
 
 procedure TDeepBaseVoiceOverlay.ShowSuccessToast(ACharCount: Integer);
@@ -810,17 +886,16 @@ begin
   FState := vosToastSuccess;
   FMessage := Format('已输入 %d 字', [ACharCount]);
   FHoverBtn := 0;
+  PositionForTarget(FTargetWnd);
+  FBackDirty := True;
   if not Visible then
-  begin
-    PositionForTarget(FTargetWnd);
     ShowWindow(Handle, SW_SHOWNOACTIVATE);
-  end;
   SetWindowPos(Handle, HWND_TOPMOST, Left, Top, Width, Height,
     SWP_NOACTIVATE or SWP_SHOWWINDOW);
   ApplyDwmRoundedCorners;
   FToastTimer.Interval := 1600;
   FToastTimer.Enabled := True;
-  RequestRepaint;
+  CommitLayeredFrame;
 end;
 
 procedure TDeepBaseVoiceOverlay.ShowInfoToast(const AText: string);
@@ -829,17 +904,16 @@ begin
   FState := vosToastInfo;
   FMessage := AText;
   FHoverBtn := 0;
+  PositionForTarget(FTargetWnd);
+  FBackDirty := True;
   if not Visible then
-  begin
-    PositionForTarget(FTargetWnd);
     ShowWindow(Handle, SW_SHOWNOACTIVATE);
-  end;
   SetWindowPos(Handle, HWND_TOPMOST, Left, Top, Width, Height,
     SWP_NOACTIVATE or SWP_SHOWWINDOW);
   ApplyDwmRoundedCorners;
   FToastTimer.Interval := 2400;
   FToastTimer.Enabled := True;
-  RequestRepaint;
+  CommitLayeredFrame;
 end;
 
 procedure TDeepBaseVoiceOverlay.ShowErrorToast(const AText: string);
@@ -848,17 +922,16 @@ begin
   FState := vosToastError;
   FMessage := AText;
   FHoverBtn := 0;
+  PositionForTarget(FTargetWnd);
+  FBackDirty := True;
   if not Visible then
-  begin
-    PositionForTarget(FTargetWnd);
     ShowWindow(Handle, SW_SHOWNOACTIVATE);
-  end;
   SetWindowPos(Handle, HWND_TOPMOST, Left, Top, Width, Height,
     SWP_NOACTIVATE or SWP_SHOWWINDOW);
   ApplyDwmRoundedCorners;
   FToastTimer.Interval := 2800;
   FToastTimer.Enabled := True;
-  RequestRepaint;
+  CommitLayeredFrame;
 end;
 
 procedure TDeepBaseVoiceOverlay.HideOverlay;
@@ -949,16 +1022,12 @@ end;
 procedure TDeepBaseVoiceOverlay.WMPaint(var Msg: TWMPaint);
 var
   LPs: TPaintStruct;
-  LDc: HDC;
 begin
   if HandleAllocated then
   begin
-    LDc := BeginPaint(Handle, LPs);
+    BeginPaint(Handle, LPs);
     try
-      if FBackDirty or (FBackDC = 0) or (FBackW <> ClientWidth) or (FBackH <> ClientHeight) then
-        RenderBackBuffer;
-      if (FBackDC <> 0) and (FBackW > 0) and (FBackH > 0) then
-        BitBlt(LDc, 0, 0, FBackW, FBackH, FBackDC, 0, 0, SRCCOPY);
+      CommitLayeredFrame;
     finally
       EndPaint(Handle, LPs);
     end;
@@ -966,6 +1035,37 @@ begin
   end
   else
     inherited;
+end;
+
+function TDeepBaseVoiceOverlay.SampleBackBufferPixel(AX, AY: Integer;
+  APPI: Integer): TAlphaColor;
+var
+  LSize: TSize;
+  LPix: PCardinal;
+  LPPI: Integer;
+  LSurface: ISkSurface;
+begin
+  Result := 0;
+  LPPI := Max(96, APPI);
+  LSize := GetOverlaySize(LPPI);
+  if (FBackBits = nil) or (FBackW <> LSize.cx) or (FBackH <> LSize.cy) or FBackDirty then
+  begin
+    EnsureBackBuffer(LSize.cx, LSize.cy);
+    if (FBackBits = nil) or (FBackDC = 0) then
+      Exit;
+    LSurface := TSkSurface.MakeRasterDirect(
+      TSkImageInfo.Create(LSize.cx, LSize.cy, TSkColorType.BGRA8888, TSkAlphaType.Premul),
+      FBackBits, LSize.cx * 4);
+    if not Assigned(LSurface) then
+      Exit;
+    PaintOverlay(LSurface.Canvas, RectF(0, 0, LSize.cx, LSize.cy), LPPI);
+    LSurface.Flush;
+    FBackDirty := False;
+  end;
+  if (FBackBits = nil) or (AX < 0) or (AY < 0) or (AX >= FBackW) or (AY >= FBackH) then
+    Exit;
+  LPix := PCardinal(PByte(FBackBits) + (AY * FBackW + AX) * 4);
+  Result := TAlphaColor(LPix^);
 end;
 
 function TDeepBaseVoiceOverlay.RenderShowcaseToPng(const AFilePath, AThemeId: string;

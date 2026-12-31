@@ -23,8 +23,10 @@ uses
   System.NetEncoding,
   System.JSON,
   System.Types,
+  System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
+  Vcl.Controls,
   Vcl.Forms,
   DeepBase.VoiceInput.Engine,
   DeepBase.VoiceInput.ModelFetcher,
@@ -699,30 +701,76 @@ begin
 end;
 
 procedure TTestDeepBaseVoiceInputPlugin.Test_Overlay_NonActivatingFlagsDpiClampAndPngExport;
+const
+  CDpis: array[0..3] of Integer = (96, 144, 192, 240);
+  CThemes: array[0..1] of string = ('deeparw-indigo', 'admin-graphite');
+  CThemeTags: array[0..1] of string = ('light', 'dark');
 var
   LOverlay: TDeepBaseVoiceOverlay;
   LR96, LR192: TRect;
-  LPng: string;
+  LSize: TSize;
+  LPng, LEvidDir: string;
   LBytes: TBytes;
+  I, J, LDpi: Integer;
+  LPx: TAlphaColor;
 begin
+  LEvidDir := TPath.Combine(ExtractFilePath(ParamStr(0)), 'evidence_ui');
+  ForceDirectories(LEvidDir);
   LOverlay := TDeepBaseVoiceOverlay.Create(nil);
   try
+    Assert.IsFalse(csOpaque in LOverlay.ControlStyle, 'Overlay must NOT have csOpaque');
     Assert.AreEqual(NativeInt(1), NativeInt(LOverlay.Perform(WM_ERASEBKGND, 0, 0)));
     Assert.AreEqual(NativeInt(MA_NOACTIVATE), NativeInt(LOverlay.Perform(WM_MOUSEACTIVATE, 0, 0)));
     Assert.IsTrue((GetWindowLongPtr(LOverlay.Handle, GWL_EXSTYLE) and WS_EX_NOACTIVATE) <> 0);
+    Assert.IsTrue((GetWindowLongPtr(LOverlay.Handle, GWL_EXSTYLE) and WS_EX_LAYERED) <> 0,
+      Format('Overlay must have WS_EX_LAYERED (exStyle=0x%x)', [GetWindowLongPtr(LOverlay.Handle, GWL_EXSTYLE)]));
+    Assert.AreEqual(NativeUInt(0), NativeUInt(GetClassLongPtr(LOverlay.Handle, GCL_STYLE) and CS_DROPSHADOW),
+      'Overlay must NOT have CS_DROPSHADOW');
 
     LR96 := LOverlay.ComputeOverlayRectForWorkarea(Rect(0, 0, 1920, 1040), Rect(0, 0, 1920, 1040), 96);
-    Assert.AreEqual(312, LR96.Width);
-    Assert.AreEqual(46, LR96.Height);
+    Assert.AreEqual(328, LR96.Width);
+    Assert.AreEqual(62, LR96.Height);
 
     LR192 := LOverlay.ComputeOverlayRectForWorkarea(Rect(0, 0, 3840, 2080), Rect(0, 0, 3840, 2080), 192);
-    Assert.AreEqual(624, LR192.Width);
-    Assert.AreEqual(92, LR192.Height);
+    Assert.AreEqual(656, LR192.Width);
+    Assert.AreEqual(124, LR192.Height);
 
-    LPng := TPath.Combine(FTempDir, 'voice_overlay_rec_192.png');
-    Assert.IsTrue(LOverlay.RenderShowcaseToPng(LPng, 'admin-graphite', 192, vosRecording, '', 5, 0.7));
-    LBytes := TFile.ReadAllBytes(LPng);
-    Assert.IsTrue((Length(LBytes) > 2000) and (LBytes[0] = $89) and (LBytes[1] = $50));
+    for I := 0 to High(CThemes) do
+      for J := 0 to High(CDpis) do
+      begin
+        LDpi := CDpis[J];
+        LSize := LOverlay.GetOverlaySize(LDpi);
+        LOverlay.SetThemeOverride(CThemes[I]);
+        LPng := TPath.Combine(LEvidDir, Format('voice_%s_%ddpi.png', [CThemeTags[I], LDpi]));
+        Assert.IsTrue(LOverlay.RenderShowcaseToPng(LPng, CThemes[I], LDpi, vosRecording, '', 5, 0.7));
+        LBytes := TFile.ReadAllBytes(LPng);
+        Assert.IsTrue((Length(LBytes) > 2000) and (LBytes[0] = $89) and (LBytes[1] = $50));
+
+        // Verify live DIBSection back-buffer 4 corners are strictly (0,0,0,0) (Alpha=0)
+        LPx := LOverlay.SampleBackBufferPixel(0, 0, LDpi);
+        Assert.AreEqual<Cardinal>(0, Cardinal(LPx),
+          Format('%s %d dpi TL corner must be 0x00000000', [CThemeTags[I], LDpi]));
+        LPx := LOverlay.SampleBackBufferPixel(LSize.cx - 1, 0, LDpi);
+        Assert.AreEqual<Cardinal>(0, Cardinal(LPx),
+          Format('%s %d dpi TR corner must be 0x00000000', [CThemeTags[I], LDpi]));
+        LPx := LOverlay.SampleBackBufferPixel(0, LSize.cy - 1, LDpi);
+        Assert.AreEqual<Cardinal>(0, Cardinal(LPx),
+          Format('%s %d dpi BL corner must be 0x00000000', [CThemeTags[I], LDpi]));
+        LPx := LOverlay.SampleBackBufferPixel(LSize.cx - 1, LSize.cy - 1, LDpi);
+        Assert.AreEqual<Cardinal>(0, Cardinal(LPx),
+          Format('%s %d dpi BR corner must be 0x00000000', [CThemeTags[I], LDpi]));
+
+        // Hit-test button rects must be positive and strictly inside layered bounds
+        Assert.IsTrue((LOverlay.StopButtonRect.Width > 0) and (LOverlay.StopButtonRect.Left >= 0) and
+          (LOverlay.StopButtonRect.Right <= LSize.cx) and (LOverlay.StopButtonRect.Bottom <= LSize.cy));
+        Assert.IsTrue((LOverlay.CancelButtonRect.Width > 0) and (LOverlay.CancelButtonRect.Left >= 0) and
+          (LOverlay.CancelButtonRect.Right <= LSize.cx) and (LOverlay.CancelButtonRect.Bottom <= LSize.cy));
+      end;
+
+    // Exercise live UpdateLayeredWindow submission path without stealing focus
+    LOverlay.ShowRecording(0);
+    Assert.AreEqual<Cardinal>(0, Cardinal(LOverlay.SampleBackBufferPixel(0, 0, LOverlay.CurrentPPI)));
+    LOverlay.HideOverlay;
   finally
     LOverlay.Free;
   end;

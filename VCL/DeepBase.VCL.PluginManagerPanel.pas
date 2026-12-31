@@ -60,6 +60,7 @@ type
     FSettingControls: TObjectList<TControl>;
     FUpdatingUi: Boolean;
     FThemeDirty: Boolean;
+    FPPI: Integer;
 
     FOnReadSetting: TPluginSettingReadFunc;
     FOnWriteSetting: TPluginSettingWriteProc;
@@ -67,6 +68,10 @@ type
     FOnPluginToggled: TProc<TGUID, Boolean>;
     FOnCheckUpdatesClick: TNotifyEvent;
 
+    function S(APx: Integer): Integer;
+    procedure SetFontPt(AFont: TFont; APt, APPI: Integer);
+    function MeasureTextHeight(const AText: string; AFont: TFont;
+      AWidth, AMinHeight: Integer): Integer;
     procedure BuildLayout;
     procedure OnListClick(Sender: TObject);
     procedure OnListDrawItem(Control: TWinControl; Index: Integer; Rect: TRect;
@@ -83,12 +88,18 @@ type
     function LoadKindDisplayName(AKind: TPluginLoadKind): string;
     function StateDisplayName(AState: TPluginState): string;
   protected
+    procedure CreateWnd; override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure Resize; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     procedure Bind(AManager: TDeepBasePluginManager; AUiHost: TPluginUiHost = nil);
+    procedure UpdateDpiMetrics(APPI: Integer);
+    procedure SaveShowcasePng(const AFilePath: string);
+    function ListItemHeight: Integer;
+    function VerifyDetailLayoutForTest(out AReport: string): Boolean;
     procedure RefreshTheme;
     procedure FlushPendingTheme;
     property ThemeDirty: Boolean read FThemeDirty;
@@ -107,19 +118,117 @@ type
 implementation
 
 uses
-  System.Math;
+  System.Math,
+  Vcl.Imaging.pngimage;
 
 { TPluginManagerPanel }
+
+function TPluginManagerPanel.S(APx: Integer): Integer;
+var
+  LPPI: Integer;
+begin
+  if FPPI >= 96 then
+    LPPI := FPPI
+  else
+    LPPI := Max(96, CurrentPPI);
+  Result := MulDiv(APx, LPPI, 96);
+end;
+
+procedure TPluginManagerPanel.SetFontPt(AFont: TFont; APt, APPI: Integer);
+begin
+  if AFont <> nil then
+    AFont.Height := -MulDiv(APt, Max(96, APPI), 72);
+end;
+
+function TPluginManagerPanel.MeasureTextHeight(const AText: string; AFont: TFont;
+  AWidth, AMinHeight: Integer): Integer;
+var
+  LRect: TRect;
+  LHdc: HDC;
+  LOldFont: HGDIOBJ;
+begin
+  Result := AMinHeight;
+  if (AFont = nil) or (AText = '') or (AWidth <= 0) then
+    Exit;
+  LHdc := GetDC(0);
+  try
+    LOldFont := SelectObject(LHdc, AFont.Handle);
+    try
+      LRect := Rect(0, 0, AWidth, 0);
+      DrawTextW(LHdc, PChar(AText), Length(AText), LRect,
+        DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
+      Result := Max(AMinHeight, LRect.Bottom - LRect.Top + S(2));
+    finally
+      SelectObject(LHdc, LOldFont);
+    end;
+  finally
+    ReleaseDC(0, LHdc);
+  end;
+end;
+
+procedure TPluginManagerPanel.UpdateDpiMetrics(APPI: Integer);
+var
+  LTitleFont, LSubFont: TFont;
+  LTitleH, LSubH: Integer;
+  LTokens: THbTokens;
+begin
+  FPPI := Max(96, APPI);
+  LTokens := THbTheme.Tokens;
+  if FLblTitle <> nil then
+    SetFontPt(FLblTitle.Font, 12, FPPI);
+  if FLblMeta <> nil then
+    SetFontPt(FLblMeta.Font, 9, FPPI);
+  if FLblDesc <> nil then
+    SetFontPt(FLblDesc.Font, 9, FPPI);
+
+  if FListBox <> nil then
+  begin
+    LTitleFont := TFont.Create;
+    LSubFont := TFont.Create;
+    try
+      LTitleFont.Name := LTokens.FontFamily;
+      LTitleFont.Style := [fsBold];
+      SetFontPt(LTitleFont, 10, FPPI);
+      LSubFont.Name := LTokens.FontFamily;
+      SetFontPt(LSubFont, 8, FPPI);
+      LTitleH := MeasureTextHeight('插件名称Ag', LTitleFont, S(400), MulDiv(10, FPPI, 72) + S(2));
+      LSubH := MeasureTextHeight('内置插件 · 运行中Ag', LSubFont, S(400), MulDiv(8, FPPI, 72) + S(2));
+      FListBox.ItemHeight := Max(S(48), S(6) + LTitleH + S(2) + LSubH + S(6));
+    finally
+      LSubFont.Free;
+      LTitleFont.Free;
+    end;
+    FListBox.Invalidate;
+  end;
+  Resize;
+end;
+
+procedure TPluginManagerPanel.CreateWnd;
+begin
+  inherited CreateWnd;
+  if FPPI < 96 then
+    FPPI := Max(96, CurrentPPI);
+  UpdateDpiMetrics(FPPI);
+end;
+
+procedure TPluginManagerPanel.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange and (D > 0) then
+    UpdateDpiMetrics(Max(96, MulDiv(Max(96, FPPI), M, D)));
+end;
 
 constructor TPluginManagerPanel.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FPPI := 96;
   FSelectedIndex := -1;
   FUpdatingUi := False;
   FSettingControls := TObjectList<TControl>.Create(False);
   Width := 620;
   Height := 420;
   BuildLayout;
+  UpdateDpiMetrics(Max(96, CurrentPPI));
   THbTheme.AddListener(OnHbThemeChanged);
 end;
 
@@ -191,7 +300,7 @@ begin
   FListBox.Parent := Self;
   FListBox.StyleElements := [];
   FListBox.Style := lbOwnerDrawFixed;
-  FListBox.ItemHeight := 48;
+  FListBox.ItemHeight := S(48);
   FListBox.BorderStyle := bsSingle;
   FListBox.Color := AlphaColorToColor(LTokens.SurfaceAlt);
   FListBox.OnClick := OnListClick;
@@ -201,6 +310,7 @@ begin
   FDetailScroll.Parent := Self;
   FDetailScroll.StyleElements := [];
   FDetailScroll.BorderStyle := bsNone;
+  FDetailScroll.HorzScrollBar.Visible := False;
   FDetailScroll.Color := AlphaColorToColor(LTokens.Surface);
 
   FLblTitle := TLabel.Create(Self);
@@ -267,27 +377,30 @@ end;
 
 procedure TPluginManagerPanel.Resize;
 var
-  LLeftW, LPad, LTopOffset: Integer;
+  LLeftW, LPad, LTopOffset, LDetailW, LBannerH, LBannerStep: Integer;
 begin
   inherited Resize;
-  LPad := 8;
+  LPad := S(8);
   LTopOffset := LPad;
-  LLeftW := Max(180, Min(240, Width div 3));
+  LBannerH := S(30);
+  LBannerStep := S(36);
+  LLeftW := Max(80, Min(S(240), Width div 3));
   if (FBtnCheckUpdates <> nil) and FBtnCheckUpdates.Visible then
   begin
-    FBtnCheckUpdates.SetBounds(LPad, LTopOffset, LLeftW, 30);
-    Inc(LTopOffset, 36);
+    FBtnCheckUpdates.SetBounds(LPad, LTopOffset, LLeftW, LBannerH);
+    Inc(LTopOffset, LBannerStep);
   end;
+  LDetailW := Max(80, Width - LLeftW - LPad * 3);
   if (FSyncBanner <> nil) and FSyncBanner.Visible then
   begin
-    FSyncBanner.SetBounds(LLeftW + LPad * 2, LPad, Max(120, Width - LLeftW - LPad * 3), 30);
+    FSyncBanner.SetBounds(LLeftW + LPad * 2, LPad, LDetailW, LBannerH);
     if FDetailScroll <> nil then
-      FDetailScroll.SetBounds(LLeftW + LPad * 2, LPad + 36,
-        Max(120, Width - LLeftW - LPad * 3), Max(40, Height - LPad * 2 - 36));
+      FDetailScroll.SetBounds(LLeftW + LPad * 2, LPad + LBannerStep,
+        LDetailW, Max(40, Height - LPad * 2 - LBannerStep));
   end
   else if FDetailScroll <> nil then
     FDetailScroll.SetBounds(LLeftW + LPad * 2, LPad,
-      Max(120, Width - LLeftW - LPad * 3), Max(40, Height - LPad * 2));
+      LDetailW, Max(40, Height - LPad * 2));
   if FListBox <> nil then
     FListBox.SetBounds(LPad, LTopOffset, LLeftW, Max(40, Height - LTopOffset - LPad));
   if (FSelectedIndex >= 0) and (FSelectedIndex <= High(FPlugins)) then
@@ -403,6 +516,7 @@ var
   LTokens: THbTokens;
   LDesc: TPluginDescriptor;
   LBg: TColor;
+  LTitleH, LPadX, LPadY: Integer;
 begin
   if (Index < 0) or (Index > High(FPlugins)) then
     Exit;
@@ -413,18 +527,21 @@ begin
   else
     LBg := AlphaColorToColor(LTokens.SurfaceAlt);
 
+  LPadX := S(8);
+  LPadY := S(6);
   FListBox.Canvas.Brush.Color := LBg;
   FListBox.Canvas.FillRect(Rect);
   FListBox.Canvas.Font.Name := LTokens.FontFamily;
-  FListBox.Canvas.Font.Size := 10;
+  SetFontPt(FListBox.Canvas.Font, 10, FPPI);
   FListBox.Canvas.Font.Style := [fsBold];
   FListBox.Canvas.Font.Color := AlphaColorToColor(LTokens.Ink);
-  FListBox.Canvas.TextOut(Rect.Left + 8, Rect.Top + 6, LDesc.Info.Name);
+  LTitleH := FListBox.Canvas.TextHeight(LDesc.Info.Name);
+  FListBox.Canvas.TextOut(Rect.Left + LPadX, Rect.Top + LPadY, LDesc.Info.Name);
 
-  FListBox.Canvas.Font.Size := 8;
+  SetFontPt(FListBox.Canvas.Font, 8, FPPI);
   FListBox.Canvas.Font.Style := [];
   FListBox.Canvas.Font.Color := AlphaColorToColor(LTokens.InkMuted);
-  FListBox.Canvas.TextOut(Rect.Left + 8, Rect.Top + 26,
+  FListBox.Canvas.TextOut(Rect.Left + LPadX, Rect.Top + LPadY + LTitleH + S(2),
     Format('%s · %s', [LoadKindDisplayName(LDesc.LoadKind), StateDisplayName(LDesc.State)]));
 end;
 
@@ -433,7 +550,7 @@ var
   LTokens: THbTokens;
   LDesc: TPluginDescriptor;
   LMeta: TPluginUiMetaSnapshot;
-  LY, LW, I: Integer;
+  LY, LW, LPad, LLabelW, LEditX, LEditW, LBtnH, LH, I: Integer;
   LCtrl: TControl;
   LLbl: TLabel;
   LEdt: THbEdit;
@@ -462,46 +579,63 @@ begin
   try
     LTokens := THbTheme.Tokens;
     LDesc := FPlugins[FSelectedIndex];
-    LW := Max(220, FDetailScroll.ClientWidth - 20);
-    LY := 8;
+    LPad := S(8);
+    LW := Max(120, FDetailScroll.ClientWidth - LPad * 2 - Max(16, GetSystemMetrics(SM_CXVSCROLL)));
+    LY := LPad;
 
-    FLblTitle.SetBounds(8, LY, LW, 24);
+    SetFontPt(FLblTitle.Font, 12, FPPI);
+    FLblTitle.WordWrap := True;
     FLblTitle.Caption := Format('%s  v%s', [LDesc.Info.Name, LDesc.Info.Version]);
-    Inc(LY, 28);
+    LH := MeasureTextHeight(FLblTitle.Caption, FLblTitle.Font, LW, S(24));
+    FLblTitle.SetBounds(LPad, LY, LW, LH);
+    Inc(LY, LH + S(4));
 
-    FLblMeta.SetBounds(8, LY, LW, 18);
+    SetFontPt(FLblMeta.Font, 9, FPPI);
+    FLblMeta.WordWrap := True;
     FLblMeta.Caption := Format('形态：%s   状态：%s   作者：%s',
       [LoadKindDisplayName(LDesc.LoadKind), StateDisplayName(LDesc.State), LDesc.Info.Author]);
-    Inc(LY, 22);
+    LH := MeasureTextHeight(FLblMeta.Caption, FLblMeta.Font, LW, S(18));
+    FLblMeta.SetBounds(LPad, LY, LW, LH);
+    Inc(LY, LH + S(4));
 
-    FLblDesc.SetBounds(8, LY, LW, 36);
+    SetFontPt(FLblDesc.Font, 9, FPPI);
+    FLblDesc.WordWrap := True;
     FLblDesc.Caption := LDesc.Info.Description;
-    Inc(LY, Max(28, FLblDesc.Height + 8));
+    LH := MeasureTextHeight(FLblDesc.Caption, FLblDesc.Font, LW, S(28));
+    FLblDesc.SetBounds(LPad, LY, LW, LH);
+    Inc(LY, LH + S(8));
 
+    LBtnH := S(28);
     FToggleEnable.Visible := True;
     FToggleEnable.Checked := LDesc.State = psActive;
-    FToggleEnable.SetBounds(8, LY, 92, 28);
+    FToggleEnable.SetBounds(LPad, LY, Min(S(92), Max(48, (LW - S(20)) div 3)), LBtnH);
 
     FBtnReload.Visible := LDesc.LoadKind in [plkExternalDll, plkDataJson];
-    FBtnReload.SetBounds(112, LY, 84, 28);
+    FBtnReload.SetBounds(FToggleEnable.Left + FToggleEnable.Width + S(10), LY,
+      Min(S(84), Max(48, (LW - S(20)) div 3)), LBtnH);
 
     LMeta := Default(TPluginUiMetaSnapshot);
     if FManager <> nil then
       FManager.GetPluginUiMeta(LDesc.Info.ID, LMeta);
 
     FBtnRun.Visible := (FUiHost <> nil) and (LDesc.State = psActive) and (Length(LMeta.Commands) > 0);
-    FBtnRun.SetBounds(206, LY, 96, 28);
-    Inc(LY, 40);
+    FBtnRun.SetBounds(FBtnReload.Left + FBtnReload.Width + S(10), LY,
+      Min(S(96), Max(48, LW - (FBtnReload.Left + FBtnReload.Width + S(10) - LPad))), LBtnH);
+    Inc(LY, LBtnH + S(12));
 
     if LDesc.LastError <> '' then
     begin
-      FLblError.SetBounds(8, LY, LW, 34);
+      FLblError.SetBounds(LPad, LY, LW, S(34));
       FLblError.Text := LDesc.LastError;
       FLblError.Visible := True;
-      Inc(LY, 42);
+      Inc(LY, S(42));
     end
     else
       FLblError.Visible := False;
+
+    LLabelW := Min(S(150), Max(80, (LW * 2) div 5));
+    LEditX := LPad + LLabelW + S(8);
+    LEditW := Max(80, LW - LLabelW - S(8));
 
     // Render plugin-declared command hotkeys
     if Length(LMeta.Commands) > 0 then
@@ -510,13 +644,15 @@ begin
       LLbl.Parent := FDetailScroll;
       LLbl.StyleElements := [];
       LLbl.Transparent := True;
-      LLbl.SetBounds(8, LY, LW, 20);
       LLbl.Font.Name := LTokens.FontFamily;
       LLbl.Font.Style := [fsBold];
+      SetFontPt(LLbl.Font, 9, FPPI);
       LLbl.Font.Color := AlphaColorToColor(LTokens.Ink);
       LLbl.Caption := '插件命令与快捷键';
+      LH := MeasureTextHeight(LLbl.Caption, LLbl.Font, LW, S(20));
+      LLbl.SetBounds(LPad, LY, LW, LH);
       FSettingControls.Add(LLbl);
-      Inc(LY, 24);
+      Inc(LY, LH + S(4));
 
       for I := 0 to High(LMeta.Commands) do
       begin
@@ -524,15 +660,18 @@ begin
         LLbl.Parent := FDetailScroll;
         LLbl.StyleElements := [];
         LLbl.Transparent := True;
-        LLbl.SetBounds(8, LY + 6, 150, 20);
+        LLbl.WordWrap := True;
         LLbl.Font.Name := LTokens.FontFamily;
+        SetFontPt(LLbl.Font, 9, FPPI);
         LLbl.Font.Color := AlphaColorToColor(LTokens.InkMuted);
         LLbl.Caption := LMeta.Commands[I].Title;
+        LH := MeasureTextHeight(LLbl.Caption, LLbl.Font, LLabelW, S(20));
+        LLbl.SetBounds(LPad, LY + S(4), LLabelW, LH);
         FSettingControls.Add(LLbl);
 
         LEdt := THbEdit.Create(Self);
         LEdt.Parent := FDetailScroll;
-        LEdt.SetBounds(164, LY, Max(120, LW - 164), 30);
+        LEdt.SetBounds(LEditX, LY, LEditW, S(30));
         LVal := LMeta.Commands[I].DefaultHotkey;
         if Assigned(FOnReadSetting) then
           LVal := FOnReadSetting(LDesc.Info.ID, 'hotkey.' + LMeta.Commands[I].Id, LVal);
@@ -541,25 +680,27 @@ begin
         LEdt.Hint := LMeta.Commands[I].Id;
         LEdt.OnExit := OnHotkeyEditExit;
         FSettingControls.Add(LEdt);
-        Inc(LY, 38);
+        Inc(LY, Max(S(38), Max(LH + S(4), S(30)) + S(8)));
       end;
     end;
 
     // Render plugin-declared settings fields
     if Length(LMeta.Settings) > 0 then
     begin
-      Inc(LY, 6);
+      Inc(LY, S(6));
       LLbl := TLabel.Create(Self);
       LLbl.Parent := FDetailScroll;
       LLbl.StyleElements := [];
       LLbl.Transparent := True;
-      LLbl.SetBounds(8, LY, LW, 20);
       LLbl.Font.Name := LTokens.FontFamily;
       LLbl.Font.Style := [fsBold];
+      SetFontPt(LLbl.Font, 9, FPPI);
       LLbl.Font.Color := AlphaColorToColor(LTokens.Ink);
       LLbl.Caption := '插件参数设置';
+      LH := MeasureTextHeight(LLbl.Caption, LLbl.Font, LW, S(20));
+      LLbl.SetBounds(LPad, LY, LW, LH);
       FSettingControls.Add(LLbl);
-      Inc(LY, 24);
+      Inc(LY, LH + S(4));
 
       for I := 0 to High(LMeta.Settings) do
       begin
@@ -567,15 +708,18 @@ begin
         LLbl.Parent := FDetailScroll;
         LLbl.StyleElements := [];
         LLbl.Transparent := True;
-        LLbl.SetBounds(8, LY + 6, 150, 20);
+        LLbl.WordWrap := True;
         LLbl.Font.Name := LTokens.FontFamily;
+        SetFontPt(LLbl.Font, 9, FPPI);
         LLbl.Font.Color := AlphaColorToColor(LTokens.InkMuted);
         LLbl.Caption := LMeta.Settings[I].LabelText;
+        LH := MeasureTextHeight(LLbl.Caption, LLbl.Font, LLabelW, S(20));
+        LLbl.SetBounds(LPad, LY + S(4), LLabelW, LH);
         FSettingControls.Add(LLbl);
 
         LEdt := THbEdit.Create(Self);
         LEdt.Parent := FDetailScroll;
-        LEdt.SetBounds(164, LY, Max(120, LW - 164), 30);
+        LEdt.SetBounds(LEditX, LY, LEditW, S(30));
         LVal := LMeta.Settings[I].DefaultValue;
         if Assigned(FOnReadSetting) then
           LVal := FOnReadSetting(LDesc.Info.ID, LMeta.Settings[I].Key, LVal);
@@ -583,11 +727,94 @@ begin
         LEdt.Hint := LMeta.Settings[I].Key;
         LEdt.OnExit := OnSettingEditExit;
         FSettingControls.Add(LEdt);
-        Inc(LY, 38);
+        Inc(LY, Max(S(38), Max(LH + S(4), S(30)) + S(8)));
       end;
     end;
+    FDetailScroll.VertScrollBar.Range := LY + S(8);
   finally
     FUpdatingUi := False;
+  end;
+end;
+
+function TPluginManagerPanel.ListItemHeight: Integer;
+begin
+  if FListBox <> nil then
+    Result := FListBox.ItemHeight
+  else
+    Result := 0;
+end;
+
+function TPluginManagerPanel.VerifyDetailLayoutForTest(out AReport: string): Boolean;
+var
+  I, MaxRight, MaxRange: Integer;
+  C1, C2: TControl;
+  R1, R2: TRect;
+begin
+  Result := True;
+  AReport := '';
+  HandleNeeded;
+  RenderSelectedDetails;
+  MaxRight := FDetailScroll.ClientWidth;
+  MaxRange := Max(FDetailScroll.ClientHeight, FDetailScroll.VertScrollBar.Range);
+  for I := 0 to FDetailScroll.ControlCount - 1 do
+  begin
+    C1 := FDetailScroll.Controls[I];
+    if not C1.Visible then
+      Continue;
+    if (C1.Width <= 0) or (C1.Height <= 0) then
+    begin
+      Result := False;
+      AReport := AReport + C1.ClassName + ':zero; ';
+      Continue;
+    end;
+    R1 := C1.BoundsRect;
+    if (R1.Left < 0) or (R1.Right > MaxRight) or (R1.Top < 0) or (R1.Bottom > MaxRange) then
+    begin
+      Result := False;
+      AReport := AReport + Format('%s:oob(%d,%d,%d,%d vs %d,%d); ',
+        [C1.ClassName, R1.Left, R1.Top, R1.Right, R1.Bottom, MaxRight, MaxRange]);
+    end;
+    if I < FDetailScroll.ControlCount - 1 then
+      for var J := I + 1 to FDetailScroll.ControlCount - 1 do
+      begin
+        C2 := FDetailScroll.Controls[J];
+        if not C2.Visible then
+          Continue;
+        R2 := C2.BoundsRect;
+        if IntersectRect(R1, C1.BoundsRect, R2) then
+        begin
+          Result := False;
+          AReport := AReport + Format('overlap(%s,%s); ', [C1.ClassName, C2.ClassName]);
+        end;
+      end;
+  end;
+  if Result then
+    AReport := Format('OK ppi=%d itemH=%d detail=%dx%d range=%d ctrls=%d',
+      [FPPI, ListItemHeight, MaxRight, FDetailScroll.ClientHeight, MaxRange, FDetailScroll.ControlCount]);
+end;
+
+procedure TPluginManagerPanel.SaveShowcasePng(const AFilePath: string);
+var
+  LBmp: TBitmap;
+  LPng: TPngImage;
+  LDir: string;
+begin
+  HandleNeeded;
+  Resize;
+  LDir := ExtractFileDir(AFilePath);
+  if LDir <> '' then
+    ForceDirectories(LDir);
+  LBmp := TBitmap.Create;
+  LPng := TPngImage.Create;
+  try
+    LBmp.PixelFormat := pf24bit;
+    LBmp.SetSize(Width, Height);
+    PaintTo(LBmp.Canvas, 0, 0);
+    LPng.Assign(LBmp);
+    LPng.SaveToFile(AFilePath);
+  finally
+    LPng.Free;
+    LBmp.Free;
   end;
 end;
 
