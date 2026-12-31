@@ -402,6 +402,7 @@ type
     PollCalls: Integer;
     RedeemCalls: Integer;
     HandoffCalls: Integer;
+    LastCheckoutBody: string;
     constructor Create;
     function Execute(const AMethod, AUrl, ABearerToken, ABodyJson: string;
       const AIdempotencyKey: string = ''): TFoundationHttpResult;
@@ -456,6 +457,7 @@ begin
   else if Pos('/dk/foundation/cashier/checkout', AUrl) > 0 then
   begin
     Inc(CheckoutCalls);
+    LastCheckoutBody := ABodyJson;
     Result.StatusCode := 200;
     Result.Body := '{"order_id":"ord_t1","out_trade_no":"DKT1","provider":"wechat_pay","amount_minor":108,"discount_badge":"首款原价","qr_code_data":"weixin://wxpay/bizpayurl?pr=TEST12345","pay_url":"https://deepkit.top/pay/t1","retry_after_s":2}';
   end
@@ -560,6 +562,8 @@ begin
     Assert.IsFalse(Dlg.CurrentQuote.BelowMinCheckout);
     Assert.IsTrue(Dlg.TriggerCreateOrderForTest);
     Assert.AreEqual(1, Mock.CheckoutCalls);
+    Assert.IsTrue(Pos('"host_app_id":"deeplaunch"', Mock.LastCheckoutBody) > 0,
+      'Checkout payload must carry host_app_id');
     Assert.IsTrue(TFoundationCommerceClient.LoadPendingOrderLocal('deeplaunch', Pending));
     Assert.AreEqual('ord_t1', Pending.OrderId);
 
@@ -581,11 +585,15 @@ begin
 end;
 
 procedure TL1FoundationTests.UnifiedCashier_TicketRedeem_WebHandoff_AndOfflineFallback;
+const
+  FakeValidDk1 =
+    'DK1.eyJhcHBfaWQiOiJkZWVwbGF1bmNoIiwiZXhwaXJlc19hdCI6IjIwOTktMDEtMDFUMDA6MDA6MDBaIiwicGF5bG9hZCI6Int9Iiwic2lnbmF0dXJlIjoiZmFrZSJ9';
 var
   Mock: TMockCashierTransport;
   Cfg: THostCashierConfig;
   Dlg: TLicenseAuthDialog;
   AppliedCount: Integer;
+  Pending: TPendingCashierOrder;
 begin
   Mock := TMockCashierTransport.Create;
   AppliedCount := 0;
@@ -595,20 +603,36 @@ begin
   Cfg.BaseUrl := 'https://deepkit.top';
   Cfg.DeviceId := 'dev-l1-2';
   Cfg.DeviceFingerprint := 'fp-l1-test-0002';
+  Cfg.HighlightProductId := 'plugin_voice_input_offline';
   Cfg.SuppressExternalBrowser := True;
   Cfg.Transport := Mock;
   Cfg.OfflineReferenceSkus := [
     TCashierCatalogSku.Create('deeplaunch', 'deeplaunch_full_annual', '全功能年度版', '离线参考', '', 'base', 6800, 365, True)
   ];
-  Cfg.OnApplySignedEnvelope := function(const ADk1OrJson: string; out AMessage: string): Boolean
-    begin
-      Inc(AppliedCount);
-      AMessage := '';
-      Result := True;
-    end;
 
   Dlg := TLicenseAuthDialog.Create(nil);
   try
+    // Fail-closed: without OnApplySignedEnvelope, never save unverified DK1 or clear pending order.
+    Cfg.OnApplySignedEnvelope := nil;
+    Dlg.ConfigureHostCashier(Cfg);
+    Assert.IsTrue(Dlg.TriggerCreateOrderForTest);
+    Assert.IsFalse(Dlg.TriggerOfflineActivateForTest('DK1.e30'));
+    Assert.IsFalse(Dlg.TriggerOfflineActivateForTest(FakeValidDk1));
+    Assert.AreEqual('', TFoundationCommerceClient.LoadOfflineCodeLocal('deeplaunch'));
+    Mock.PollStatus := 'paid';
+    Assert.IsFalse(Dlg.TriggerPollOnceForTest, 'Paid poll must fail closed when verifier callback is nil');
+    Assert.AreEqual('', TFoundationCommerceClient.LoadOfflineCodeLocal('deeplaunch'));
+    Assert.IsTrue(TFoundationCommerceClient.LoadPendingOrderLocal('deeplaunch', Pending),
+      'Pending order must stay intact when envelope verification fails closed');
+    TFoundationCommerceClient.ClearPendingOrderLocal('deeplaunch');
+    Mock.PollStatus := 'pending';
+
+    Cfg.OnApplySignedEnvelope := function(const ADk1OrJson: string; out AMessage: string): Boolean
+      begin
+        Inc(AppliedCount);
+        AMessage := '';
+        Result := True;
+      end;
     Dlg.ConfigureHostCashier(Cfg);
     Assert.IsTrue(Dlg.TriggerTicketRedeemForTest);
     Assert.AreEqual(1, Mock.RedeemCalls);

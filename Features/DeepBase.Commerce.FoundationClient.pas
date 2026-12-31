@@ -234,7 +234,7 @@ type
       AIdempotencyKey: string): TCashierCheckoutInfo;
     function CheckoutItems(const ABearerToken, AProvider: string;
       const AItems: TArray<TCashierCartItem>; const AIdempotencyKey: string;
-      const ATitle: string = ''): TCashierCheckoutInfo;
+      const ATitle: string = ''; const AHostAppId: string = ''): TCashierCheckoutInfo;
     { Strictly read-only local server poll; never triggers duplicate outbound payment. }
     function PollOrderReadOnly(const ABearerToken, AOrderId, ADeviceId,
       ADeviceFingerprint: string): TCashierPollInfo;
@@ -697,7 +697,8 @@ begin
 end;
 
 function TFoundationCommerceClient.CheckoutItems(const ABearerToken, AProvider: string;
-  const AItems: TArray<TCashierCartItem>; const AIdempotencyKey, ATitle: string): TCashierCheckoutInfo;
+  const AItems: TArray<TCashierCartItem>; const AIdempotencyKey, ATitle,
+  AHostAppId: string): TCashierCheckoutInfo;
 var
   Req, RespObj: TJSONObject;
   Res: TFoundationHttpResult;
@@ -716,6 +717,8 @@ begin
     Req.AddPair('items', BuildItemsJsonArray(AItems));
     if Trim(ATitle) <> '' then
       Req.AddPair('title', Copy(Trim(ATitle), 1, 120));
+    if Trim(AHostAppId) <> '' then
+      Req.AddPair('host_app_id', LowerCase(Trim(AHostAppId)));
     Res := DoJson('POST', '/dk/foundation/cashier/checkout', ABearerToken, Req.ToJSON, AIdempotencyKey);
   finally
     Req.Free;

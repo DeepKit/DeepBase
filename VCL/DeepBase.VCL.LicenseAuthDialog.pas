@@ -1244,17 +1244,17 @@ begin
     AMsg := '未收到有效的授权凭据';
     Exit(False);
   end;
-  if Assigned(FHostConfig.OnApplySignedEnvelope) then
+  if not Assigned(FHostConfig.OnApplySignedEnvelope) then
   begin
-    Result := FHostConfig.OnApplySignedEnvelope(ACodeOrJson, AMsg);
-    if not Result then
-    begin
-      if AMsg = '' then AMsg := '授权签名校验未通过，已拒绝写入';
-      Exit(False);
-    end;
-  end
-  else
-    Result := True;
+    AMsg := '未配置签名校验回调，已拒绝保存未验证的授权凭据';
+    Exit(False);
+  end;
+  Result := FHostConfig.OnApplySignedEnvelope(ACodeOrJson, AMsg);
+  if not Result then
+  begin
+    if AMsg = '' then AMsg := '授权签名校验未通过，已拒绝写入';
+    Exit(False);
+  end;
   if ACodeOrJson.StartsWith('DK1.') then
     TFoundationCommerceClient.SaveOfflineCodeLocal(IfThen(AAppId <> '', AAppId, FAppId), ACodeOrJson);
 end;
@@ -1405,7 +1405,7 @@ begin
     Exit;
   end;
   IdemKey := Format('%s-%d-%d', [FAppId, Length(Items), GetTickCount64]);
-  Chk := FClient.CheckoutItems(FCurrentBearerToken, FSelectedProvider, Items, IdemKey);
+  Chk := FClient.CheckoutItems(FCurrentBearerToken, FSelectedProvider, Items, IdemKey, '', FAppId);
   if not Chk.Ok then
   begin
     UpdateStatus(Chk.ErrorMessage, True);
