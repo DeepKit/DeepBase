@@ -20,7 +20,8 @@ uses
   System.SysUtils, System.Classes, System.SyncObjs, System.Math,
   DeepBase.Inference.Types,
   DeepBase.Speech.Types,
-  DeepBase.Speech.FBank;
+  DeepBase.Speech.FBank,
+  DeepBase.Speech.VAD;
 
 type
   TDeepBaseSenseVoiceASR = class(TInterfacedObject, ISpeechRecognizerEx)
@@ -68,20 +69,68 @@ type
     property ModelDir: string read FModelDir write FModelDir;
   end;
 
+const
+  SENSEVOICE_STREAM_SAMPLE_RATE = 16000;
+  SENSEVOICE_STREAM_BYTES_PER_SAMPLE = SizeOf(SmallInt);
+  SENSEVOICE_STREAM_BYTES_PER_SEC =
+    SENSEVOICE_STREAM_SAMPLE_RATE * SENSEVOICE_STREAM_BYTES_PER_SAMPLE; // 32000
+  SENSEVOICE_STREAM_DEFAULT_INTERVAL_MS = 500;
+  SENSEVOICE_STREAM_DEFAULT_VAD_DB = -40.0;
+  SENSEVOICE_STREAM_DEFAULT_VAD_FRAME_MS = 100.0;
+  SENSEVOICE_STREAM_DEFAULT_SILENCE_SEC = 0.8;
+  SENSEVOICE_STREAM_DEFAULT_MAX_SEGMENT_BYTES =
+    15 * SENSEVOICE_STREAM_BYTES_PER_SEC; // 15s = 480000 bytes PCM16 mono
+
+type
+  TSenseVoiceDecodeFunc = reference to function(const APCM16: TBytes): string;
+
   TDeepBaseSenseVoiceStream = class(TInterfacedObject, IASRStream)
   private
     FOwner: TDeepBaseSenseVoiceASR;
+    FDecoder: TSenseVoiceDecodeFunc;
+    FLock: TCriticalSection;
+    FVAD: TDeepBaseSpeechVAD;
+    FOwnsVAD: Boolean;
+    FVadFrameFloats: TArray<Single>;
+    FVadCursorBytes: Integer;
+    FMaxSegmentBytes: Integer;
     FBuffer: TBytes;
+    FBufferLen: Integer;
+    FTotalFedBytes: Int64;
+    FCommittedBytes: Int64;
+    FLastPreviewPos: Int64;
+    FCommittedText: string;
     FOnPartial: TProc<TASRPartialResult>;
     FOnFinal: TProc<TSpeechRecognitionResult>;
     FRunning: Boolean;
+    FStopping: Boolean;
+    FStopped: Boolean;
+    FStopThreadId: TThreadID;
+    FSyncCallbackThreadId: TThreadID;
     FStopEvent: TEvent;
+    FFinalizedEvent: TEvent;
     FWorker: TThread;
     FIntervalMs: Integer;
+
+    function IsStopRequested: Boolean;
+    function DecodeSlice(const APCM16: TBytes): string;
+    procedure CompactBufferLocked(AConsumedBytes: Integer);
+    procedure SnapshotPendingLocked(AFlushRemainingTail, APreviewEnabled: Boolean;
+      out ACommittedSlices: TArray<TBytes>;
+      out ATailSlice: TBytes;
+      out AHasTailSlice: Boolean;
+      out AHasAnyAudio: Boolean);
+    procedure AppendCommittedTextLocked(const ASegmentText: string);
+    function BuildCombinedTextLocked(const ATailText: string): string;
+    procedure WaitForWorkerSafe;
     procedure DoWork;
   public
     constructor Create(AOwner: TDeepBaseSenseVoiceASR;
-      AIntervalMs: Integer = 500);
+      AIntervalMs: Integer = SENSEVOICE_STREAM_DEFAULT_INTERVAL_MS;
+      const ADecoder: TSenseVoiceDecodeFunc = nil;
+      AVAD: TDeepBaseSpeechVAD = nil;
+      AOwnsVAD: Boolean = True;
+      AMaxSegmentBytes: Integer = SENSEVOICE_STREAM_DEFAULT_MAX_SEGMENT_BYTES);
     destructor Destroy; override;
 
     procedure FeedAudio(const AChunk: TBytes);
@@ -648,15 +697,76 @@ end;
 
 { --- TDeepBaseSenseVoiceStream --------------------------------------------- }
 
+function IsAsciiAlphaNumChar(ACh: Char): Boolean;
+begin
+  Result := ((ACh >= 'A') and (ACh <= 'Z')) or
+    ((ACh >= 'a') and (ACh <= 'z')) or
+    ((ACh >= '0') and (ACh <= '9'));
+end;
+
+function JoinRecognizedSegments(const ALeft, ARight: string): string;
+begin
+  if ALeft = '' then
+    Exit(ARight);
+  if ARight = '' then
+    Exit(ALeft);
+  if IsAsciiAlphaNumChar(ALeft[Length(ALeft)]) and IsAsciiAlphaNumChar(ARight[1]) then
+    Result := ALeft + ' ' + ARight
+  else
+    Result := ALeft + ARight;
+end;
+
 constructor TDeepBaseSenseVoiceStream.Create(
-  AOwner: TDeepBaseSenseVoiceASR; AIntervalMs: Integer);
+  AOwner: TDeepBaseSenseVoiceASR; AIntervalMs: Integer;
+  const ADecoder: TSenseVoiceDecodeFunc; AVAD: TDeepBaseSpeechVAD;
+  AOwnsVAD: Boolean; AMaxSegmentBytes: Integer);
 begin
   inherited Create;
   FOwner := AOwner;
-  FIntervalMs := AIntervalMs;
-  FRunning := True;
-  FStopEvent := TEvent.Create(nil, True, False, '');
+  FDecoder := ADecoder;
+  if AIntervalMs <= 0 then
+    FIntervalMs := SENSEVOICE_STREAM_DEFAULT_INTERVAL_MS
+  else
+    FIntervalMs := AIntervalMs;
+
+  if AMaxSegmentBytes > 0 then
+    FMaxSegmentBytes := Max(SENSEVOICE_STREAM_BYTES_PER_SAMPLE,
+      (AMaxSegmentBytes div SENSEVOICE_STREAM_BYTES_PER_SAMPLE) *
+      SENSEVOICE_STREAM_BYTES_PER_SAMPLE)
+  else
+    FMaxSegmentBytes := 0;
+
+  FLock := TCriticalSection.Create;
+  if AVAD <> nil then
+  begin
+    FVAD := AVAD;
+    FOwnsVAD := AOwnsVAD;
+  end
+  else
+  begin
+    FVAD := TDeepBaseSpeechVAD.Create(
+      SENSEVOICE_STREAM_DEFAULT_VAD_DB,
+      SENSEVOICE_STREAM_DEFAULT_VAD_FRAME_MS,
+      SENSEVOICE_STREAM_SAMPLE_RATE,
+      SENSEVOICE_STREAM_DEFAULT_SILENCE_SEC);
+    FOwnsVAD := True;
+  end;
+  SetLength(FVadFrameFloats, FVAD.FrameSize);
+  FVadCursorBytes := 0;
+
   SetLength(FBuffer, 0);
+  FBufferLen := 0;
+  FTotalFedBytes := 0;
+  FCommittedBytes := 0;
+  FLastPreviewPos := 0;
+  FCommittedText := '';
+  FRunning := True;
+  FStopping := False;
+  FStopped := False;
+  FStopThreadId := 0;
+  FSyncCallbackThreadId := 0;
+  FStopEvent := TEvent.Create(nil, True, False, '');
+  FFinalizedEvent := TEvent.Create(nil, True, False, '');
 
   FWorker := TThread.CreateAnonymousThread(
     procedure
@@ -669,44 +779,335 @@ end;
 
 destructor TDeepBaseSenseVoiceStream.Destroy;
 begin
-  if FRunning then
-    Stop;
-  FWorker.WaitFor;
-  FreeAndNil(FWorker);
+  Stop;
+  if Assigned(FWorker) then
+  begin
+    WaitForWorkerSafe;
+    FreeAndNil(FWorker);
+  end;
+  if FOwnsVAD then
+    FreeAndNil(FVAD)
+  else
+    FVAD := nil;
+  FreeAndNil(FFinalizedEvent);
   FreeAndNil(FStopEvent);
+  FreeAndNil(FLock);
   inherited;
+end;
+
+function TDeepBaseSenseVoiceStream.IsStopRequested: Boolean;
+begin
+  FLock.Enter;
+  try
+    Result := (not FRunning) or FStopping;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TDeepBaseSenseVoiceStream.DecodeSlice(const APCM16: TBytes): string;
+begin
+  if Length(APCM16) = 0 then
+    Exit('');
+  if Assigned(FDecoder) then
+    Result := FDecoder(APCM16)
+  else if Assigned(FOwner) then
+    Result := FOwner.RecognizeInternal(APCM16)
+  else
+    Result := '';
+end;
+
+procedure TDeepBaseSenseVoiceStream.CompactBufferLocked(AConsumedBytes: Integer);
+var
+  LRemain: Integer;
+begin
+  if AConsumedBytes <= 0 then
+    Exit;
+  if AConsumedBytes >= FBufferLen then
+  begin
+    Inc(FCommittedBytes, FBufferLen);
+    FBufferLen := 0;
+    Exit;
+  end;
+  LRemain := FBufferLen - AConsumedBytes;
+  if LRemain > 0 then
+    Move(FBuffer[AConsumedBytes], FBuffer[0], LRemain);
+  FBufferLen := LRemain;
+  Inc(FCommittedBytes, AConsumedBytes);
+end;
+
+procedure TDeepBaseSenseVoiceStream.SnapshotPendingLocked(
+  AFlushRemainingTail, APreviewEnabled: Boolean;
+  out ACommittedSlices: TArray<TBytes>;
+  out ATailSlice: TBytes;
+  out AHasTailSlice: Boolean;
+  out AHasAnyAudio: Boolean);
+var
+  LFrameSamples, LFrameBytes: Integer;
+  LEvenLen, LEvenTailLen, LCutBytes, LCount, I: Integer;
+  LCurrentEvenPos: Int64;
+  LVadHit: Boolean;
+  LSlice: TBytes;
+begin
+  SetLength(ACommittedSlices, 0);
+  SetLength(ATailSlice, 0);
+  AHasTailSlice := False;
+  AHasAnyAudio := FTotalFedBytes > 0;
+
+  if FVAD = nil then
+    Exit;
+
+  LFrameSamples := FVAD.FrameSize;
+  LFrameBytes := LFrameSamples * SENSEVOICE_STREAM_BYTES_PER_SAMPLE;
+  if Length(FVadFrameFloats) <> LFrameSamples then
+    SetLength(FVadFrameFloats, LFrameSamples);
+
+  while True do
+  begin
+    LEvenLen := (FBufferLen div SENSEVOICE_STREAM_BYTES_PER_SAMPLE) *
+      SENSEVOICE_STREAM_BYTES_PER_SAMPLE;
+
+    // 长度上限保护：防止无静音停顿的长句让未定稿缓冲无限增长，且保证切片不超过上限。
+    if (FMaxSegmentBytes > 0) and (FVadCursorBytes + LFrameBytes > FMaxSegmentBytes) then
+    begin
+      if LEvenLen >= FMaxSegmentBytes then
+      begin
+        LCutBytes := FMaxSegmentBytes;
+        SetLength(LSlice, LCutBytes);
+        if LCutBytes > 0 then
+          Move(FBuffer[0], LSlice[0], LCutBytes);
+        LCount := Length(ACommittedSlices);
+        SetLength(ACommittedSlices, LCount + 1);
+        ACommittedSlices[LCount] := LSlice;
+        CompactBufferLocked(LCutBytes);
+        FVadCursorBytes := 0;
+        FVAD.Reset;
+        Continue;
+      end;
+      Break;
+    end;
+
+    if FVadCursorBytes + LFrameBytes > LEvenLen then
+      Break;
+
+    for I := 0 to LFrameSamples - 1 do
+      FVadFrameFloats[I] :=
+        PSmallInt(@FBuffer[FVadCursorBytes + I * SENSEVOICE_STREAM_BYTES_PER_SAMPLE])^ / 32768.0;
+
+    LVadHit := FVAD.ProcessFrame(@FVadFrameFloats[0], LFrameSamples);
+    Inc(FVadCursorBytes, LFrameBytes);
+    if LVadHit or ((FMaxSegmentBytes > 0) and (FVadCursorBytes >= FMaxSegmentBytes)) then
+    begin
+      LCutBytes := FVadCursorBytes;
+      SetLength(LSlice, LCutBytes);
+      if LCutBytes > 0 then
+        Move(FBuffer[0], LSlice[0], LCutBytes);
+      // 托管数组 TArray<TBytes> 只做逐元素赋值，禁止裸 Move 拷贝。
+      LCount := Length(ACommittedSlices);
+      SetLength(ACommittedSlices, LCount + 1);
+      ACommittedSlices[LCount] := LSlice;
+      CompactBufferLocked(LCutBytes);
+      FVadCursorBytes := 0;
+      FVAD.Reset;
+    end;
+  end;
+
+  LEvenTailLen := (FBufferLen div SENSEVOICE_STREAM_BYTES_PER_SAMPLE) *
+    SENSEVOICE_STREAM_BYTES_PER_SAMPLE;
+  LCurrentEvenPos := FCommittedBytes + LEvenTailLen;
+
+  if AFlushRemainingTail then
+  begin
+    if LEvenTailLen > 0 then
+    begin
+      SetLength(ATailSlice, LEvenTailLen);
+      Move(FBuffer[0], ATailSlice[0], LEvenTailLen);
+      AHasTailSlice := True;
+      Inc(FCommittedBytes, LEvenTailLen);
+    end;
+    FBufferLen := 0;
+    SetLength(FBuffer, 0);
+    FVadCursorBytes := 0;
+    FVAD.Reset;
+    FLastPreviewPos := FCommittedBytes;
+  end
+  else
+  begin
+    if APreviewEnabled and (LEvenTailLen > 0) and (LCurrentEvenPos > FLastPreviewPos) then
+    begin
+      SetLength(ATailSlice, LEvenTailLen);
+      Move(FBuffer[0], ATailSlice[0], LEvenTailLen);
+      AHasTailSlice := True;
+      FLastPreviewPos := LCurrentEvenPos;
+    end
+    else if Length(ACommittedSlices) > 0 then
+    begin
+      if APreviewEnabled then
+        FLastPreviewPos := LCurrentEvenPos
+      else
+        FLastPreviewPos := FCommittedBytes;
+    end;
+  end;
+end;
+
+procedure TDeepBaseSenseVoiceStream.AppendCommittedTextLocked(
+  const ASegmentText: string);
+begin
+  if ASegmentText = '' then
+    Exit;
+  FCommittedText := JoinRecognizedSegments(FCommittedText, ASegmentText);
+end;
+
+function TDeepBaseSenseVoiceStream.BuildCombinedTextLocked(
+  const ATailText: string): string;
+begin
+  Result := JoinRecognizedSegments(FCommittedText, ATailText);
+end;
+
+procedure TDeepBaseSenseVoiceStream.WaitForWorkerSafe;
+var
+  LCurrentThreadId: TThreadID;
+begin
+  if not Assigned(FWorker) then
+    Exit;
+  LCurrentThreadId := TThread.CurrentThread.ThreadID;
+  if LCurrentThreadId = FWorker.ThreadID then
+    Exit;
+  FLock.Enter;
+  try
+    if (FSyncCallbackThreadId <> 0) and (LCurrentThreadId = FSyncCallbackThreadId) then
+      Exit;
+  finally
+    FLock.Leave;
+  end;
+  FWorker.WaitFor;
 end;
 
 procedure TDeepBaseSenseVoiceStream.DoWork;
 var
   LWaitResult: TWaitResult;
-  LText: string;
+  LCommittedSlices: TArray<TBytes>;
+  LPreviewSlice: TBytes;
+  LHasPreviewSlice: Boolean;
+  LHasAnyAudio: Boolean;
+  LOnPartial: TProc<TASRPartialResult>;
+  LSegText, LPreviewText: string;
   LPartial: TASRPartialResult;
+  I: Integer;
+  LStoppingNow: Boolean;
 begin
-  while FRunning do
+  while not IsStopRequested do
   begin
     LWaitResult := FStopEvent.WaitFor(FIntervalMs);
     if LWaitResult = wrSignaled then
       Break;
 
-    if not FRunning then Break;
+    FLock.Enter;
+    try
+      if FStopping or (not FRunning) then
+        Break;
+      LOnPartial := FOnPartial;
+      SnapshotPendingLocked(False, Assigned(LOnPartial),
+        LCommittedSlices, LPreviewSlice, LHasPreviewSlice, LHasAnyAudio);
+    finally
+      FLock.Leave;
+    end;
 
-    // Partial decode
-    if (Length(FBuffer) > 0) and Assigned(FOnPartial) then
+    if (Length(LCommittedSlices) = 0) and (not LHasPreviewSlice) then
+      Continue;
+
+    // 已被切离缓冲的定稿句必须在锁外完成二遍精修并落账，避免 Stop 期间丢句。
+    for I := 0 to High(LCommittedSlices) do
     begin
       try
-        LText := FOwner.RecognizeInternal(Copy(FBuffer));
-        LPartial.Text := LText;
-        LPartial.Confidence := 0.8;
-        LPartial.IsFinal := False;
+        LSegText := DecodeSlice(LCommittedSlices[I]);
+      except
+        LSegText := '';
+      end;
+      FLock.Enter;
+      try
+        if not FStopped then
+          AppendCommittedTextLocked(LSegText);
+      finally
+        FLock.Leave;
+      end;
+    end;
+
+    if IsStopRequested then
+      Break;
+
+    if LHasPreviewSlice and Assigned(LOnPartial) then
+    begin
+      try
+        LPreviewText := DecodeSlice(LPreviewSlice);
+      except
+        LPreviewText := '';
+      end;
+
+      FLock.Enter;
+      try
+        LStoppingNow := FStopping or (not FRunning);
+        LOnPartial := FOnPartial;
+        if not LStoppingNow then
+        begin
+          LPartial.Text := BuildCombinedTextLocked(LPreviewText);
+          LPartial.Confidence := 0.8;
+          LPartial.IsFinal := False;
+        end;
+      finally
+        FLock.Leave;
+      end;
+
+      if (not LStoppingNow) and Assigned(LOnPartial) then
+      begin
         TThread.Synchronize(nil,
           procedure
+          var
+            LPrevSyncThreadId: TThreadID;
+            LSelfPin: IASRStream;
+            LDeferredPin: IASRStream;
           begin
-            if Assigned(FOnPartial) then
-              FOnPartial(LPartial);
+            // 保护回调内释放最后一份 IASRStream 引用：先钉住引用，
+            // 若回调结束仅剩本钉住引用则异步延迟到 Synchronize 返回后释放，避免 WaitFor 死锁。
+            LSelfPin := nil;
+            if RefCount > 0 then
+              LSelfPin := Self;
+            try
+              FLock.Enter;
+              try
+                if FStopping or FStopped then
+                  Exit;
+                LPrevSyncThreadId := FSyncCallbackThreadId;
+                FSyncCallbackThreadId := TThread.CurrentThread.ThreadID;
+              finally
+                FLock.Leave;
+              end;
+              try
+                if Assigned(LOnPartial) then
+                  LOnPartial(LPartial);
+              finally
+                FLock.Enter;
+                try
+                  FSyncCallbackThreadId := LPrevSyncThreadId;
+                finally
+                  FLock.Leave;
+                end;
+              end;
+            finally
+              if (LSelfPin <> nil) and (RefCount = 1) then
+              begin
+                LDeferredPin := LSelfPin;
+                LSelfPin := nil;
+                TThread.ForceQueue(nil,
+                  procedure
+                  begin
+                    LDeferredPin := nil;
+                  end);
+              end
+              else
+                LSelfPin := nil;
+            end;
           end);
-      except
-        // Partial decode failure is non-critical
       end;
     end;
   end;
@@ -714,62 +1115,213 @@ end;
 
 procedure TDeepBaseSenseVoiceStream.FeedAudio(const AChunk: TBytes);
 var
-  LOldLen: Integer;
+  LChunkLen, LNeeded, LNewCap: Integer;
 begin
-  if not FRunning then Exit;
-  LOldLen := Length(FBuffer);
-  SetLength(FBuffer, LOldLen + Length(AChunk));
-  if Length(AChunk) > 0 then
-    Move(AChunk[0], FBuffer[LOldLen], Length(AChunk));
+  LChunkLen := Length(AChunk);
+  if LChunkLen <= 0 then
+    Exit;
+
+  FLock.Enter;
+  try
+    if (not FRunning) or FStopping then
+      Exit;
+    LNeeded := FBufferLen + LChunkLen;
+    if LNeeded > Length(FBuffer) then
+    begin
+      LNewCap := Max(LNeeded, Max(4096, Length(FBuffer) * 2));
+      SetLength(FBuffer, LNewCap);
+    end;
+    Move(AChunk[0], FBuffer[FBufferLen], LChunkLen);
+    FBufferLen := LNeeded;
+    Inc(FTotalFedBytes, LChunkLen);
+  finally
+    FLock.Leave;
+  end;
 end;
 
 procedure TDeepBaseSenseVoiceStream.SetOnPartial(
   ACallback: TProc<TASRPartialResult>);
 begin
-  FOnPartial := ACallback;
+  FLock.Enter;
+  try
+    FOnPartial := ACallback;
+  finally
+    FLock.Leave;
+  end;
 end;
 
 procedure TDeepBaseSenseVoiceStream.SetOnFinal(
   ACallback: TProc<TSpeechRecognitionResult>);
 begin
-  FOnFinal := ACallback;
+  FLock.Enter;
+  try
+    FOnFinal := ACallback;
+  finally
+    FLock.Leave;
+  end;
 end;
 
 procedure TDeepBaseSenseVoiceStream.Stop;
 var
-  LText: string;
+  LCurrentThreadId: TThreadID;
+  LIsOwnerStopper: Boolean;
+  LSelfPin: IASRStream;
+  LOnFinal: TProc<TSpeechRecognitionResult>;
+  LCommittedSlices: TArray<TBytes>;
+  LTailSlice: TBytes;
+  LHasTailSlice, LHasAnyAudio: Boolean;
+  LSegText, LFinalText: string;
   LResult: TSpeechRecognitionResult;
+  I: Integer;
 begin
-  if not FRunning then Exit;
-  FRunning := False;
-  FStopEvent.SetEvent;
+  if not Assigned(FLock) then
+    Exit;
 
-  // Final decode on accumulated buffer
-  if Assigned(FOnFinal) and (Length(FBuffer) > 0) then
-  begin
+  // 若调用方以接口持有并在 OnFinal 中释放最后一个引用，钉住 Self 直至 Stop 收尾完成。
+  LSelfPin := nil;
+  if RefCount > 0 then
+    LSelfPin := Self;
+  try
+    LCurrentThreadId := TThread.CurrentThread.ThreadID;
+    LIsOwnerStopper := False;
+    FLock.Enter;
     try
-      LText := FOwner.RecognizeInternal(Copy(FBuffer));
-      LResult := TSpeechRecognitionResult.Succeeded(LText, '');
-    except
-      on E: Exception do
-        LResult := TSpeechRecognitionResult.Failed(srsInternalError,
-          'INFERENCE_ERROR', E.Message);
-    end;
-    TThread.Synchronize(nil,
-      procedure
+      if FStopped then
+        Exit;
+      if FStopping then
       begin
-        if Assigned(FOnFinal) then
-          FOnFinal(LResult);
-      end);
-  end;
+        if (LCurrentThreadId = FStopThreadId) or
+          (Assigned(FWorker) and (LCurrentThreadId = FWorker.ThreadID)) or
+          ((FSyncCallbackThreadId <> 0) and (LCurrentThreadId = FSyncCallbackThreadId)) then
+          Exit;
+      end
+      else
+      begin
+        FRunning := False;
+        FStopping := True;
+        FStopThreadId := LCurrentThreadId;
+        FStopEvent.SetEvent;
+        LIsOwnerStopper := True;
+      end;
+    finally
+      FLock.Leave;
+    end;
 
-  // Clear buffer
-  SetLength(FBuffer, 0);
+    if not LIsOwnerStopper then
+    begin
+      if LCurrentThreadId = MainThreadID then
+      begin
+        while FFinalizedEvent.WaitFor(5) = wrTimeout do
+          CheckSynchronize(5);
+      end
+      else
+        FFinalizedEvent.WaitFor;
+      Exit;
+    end;
+
+    try
+      WaitForWorkerSafe;
+
+      FLock.Enter;
+      try
+        LOnFinal := FOnFinal;
+        SnapshotPendingLocked(True, True,
+          LCommittedSlices, LTailSlice, LHasTailSlice, LHasAnyAudio);
+      finally
+        FLock.Leave;
+      end;
+
+      if Assigned(LOnFinal) and LHasAnyAudio then
+      begin
+        try
+          for I := 0 to High(LCommittedSlices) do
+          begin
+            LSegText := DecodeSlice(LCommittedSlices[I]);
+            FLock.Enter;
+            try
+              AppendCommittedTextLocked(LSegText);
+            finally
+              FLock.Leave;
+            end;
+          end;
+
+          if LHasTailSlice then
+          begin
+            LSegText := DecodeSlice(LTailSlice);
+            FLock.Enter;
+            try
+              AppendCommittedTextLocked(LSegText);
+            finally
+              FLock.Leave;
+            end;
+          end;
+
+          FLock.Enter;
+          try
+            LFinalText := FCommittedText;
+          finally
+            FLock.Leave;
+          end;
+          LResult := TSpeechRecognitionResult.Succeeded(LFinalText, '');
+        except
+          on E: Exception do
+            LResult := TSpeechRecognitionResult.Failed(srsInternalError,
+              'INFERENCE_ERROR', E.Message);
+        end;
+
+        TThread.Synchronize(nil,
+          procedure
+          var
+            LPrevSyncThreadId: TThreadID;
+          begin
+            FLock.Enter;
+            try
+              LPrevSyncThreadId := FSyncCallbackThreadId;
+              FSyncCallbackThreadId := TThread.CurrentThread.ThreadID;
+            finally
+              FLock.Leave;
+            end;
+            try
+              if Assigned(LOnFinal) then
+                LOnFinal(LResult);
+            finally
+              FLock.Enter;
+              try
+                FSyncCallbackThreadId := LPrevSyncThreadId;
+              finally
+                FLock.Leave;
+              end;
+            end;
+          end);
+      end;
+    finally
+      FLock.Enter;
+      try
+        FCommittedText := '';
+        FBufferLen := 0;
+        SetLength(FBuffer, 0);
+        FOnPartial := nil;
+        FOnFinal := nil;
+        FStopped := True;
+        FStopThreadId := 0;
+        FFinalizedEvent.SetEvent;
+      finally
+        FLock.Leave;
+      end;
+    end;
+  finally
+    LSelfPin := nil;
+  end;
 end;
 
 function TDeepBaseSenseVoiceStream.Running: Boolean;
 begin
-  Result := FRunning;
+  FLock.Enter;
+  try
+    Result := FRunning and (not FStopping) and (not FStopped);
+  finally
+    FLock.Leave;
+  end;
 end;
 
 { --- Registration ---------------------------------------------------------- }
