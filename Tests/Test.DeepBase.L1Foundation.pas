@@ -78,6 +78,8 @@ type
     [Test]
     procedure UnifiedCoffee_OfflineFallback_SafeWebUrl_AndProviderGate;
     [Test]
+    procedure UnifiedCoffee_Default1680_And_MultiDpiLayoutZeroClip;
+    [Test]
     procedure UnifiedCashier_DpiScaling_NoOverlap_AndHostSanitization;
     [Test]
     procedure PluginManagerPanel_DpiScaling_NoOverlap_AndShowcasePng;
@@ -1019,6 +1021,100 @@ begin
   finally
     LForm.Free;
     LMgr.Free;
+  end;
+end;
+
+type
+  TNo1680CoffeeTransport = class(TInterfacedObject, IFoundationHttpTransport)
+  public
+    function Execute(const AMethod, AUrl, ABearerToken, ABodyJson: string;
+      const AIdempotencyKey: string = ''): TFoundationHttpResult;
+  end;
+
+function TNo1680CoffeeTransport.Execute(const AMethod, AUrl, ABearerToken,
+  ABodyJson, AIdempotencyKey: string): TFoundationHttpResult;
+begin
+  Result := Default(TFoundationHttpResult);
+  Result.StatusCode := 200;
+  Result.Body :=
+    '{"enabled":true,"title":"请开发人员喝一杯咖啡","default_target":"deep_team",' +
+    '"default_target_label":"Deep 全家桶团队","preset_amounts_minor":[98,498,4980],' +
+    '"allow_custom_amount":true,"min_minor":98,"max_minor":999900,' +
+    '"selectable_apps":["deeplaunch"],"providers":{"wechat_pay":true,"alipay":false}}';
+end;
+
+procedure TL1FoundationTests.UnifiedCoffee_Default1680_And_MultiDpiLayoutZeroClip;
+const
+  CDpis: array[0..3] of Integer = (96, 144, 192, 240);
+  CWorkW: array[0..3] of Integer = (1920, 2560, 3840, 3840);
+  CWorkH: array[0..3] of Integer = (1040, 1400, 2100, 2100);
+var
+  Mock: TMockCashierTransport;
+  MockRef, No1680Ref: IFoundationHttpTransport;
+  Cfg: TCoffeeDonateDialogConfig;
+  Dlg: TCoffeeDonateDialog;
+  Captions, Report, EvidDir, PngPath: string;
+  I, LDpi: Integer;
+begin
+  EvidDir := TPath.Combine(ExtractFilePath(ParamStr(0)), 'evidence_ui');
+  ForceDirectories(EvidDir);
+
+  Mock := TMockCashierTransport.Create;
+  MockRef := Mock;
+  Cfg := Default(TCoffeeDonateDialogConfig);
+  Cfg.HostAppId := 'deeplaunch';
+  Cfg.HostDisplayName := 'DeepLaunch 深启';
+  Cfg.BaseUrl := 'https://deepkit.top';
+  Cfg.SuppressExternalBrowser := True;
+  Cfg.Transport := MockRef;
+
+  Dlg := TCoffeeDonateDialog.Create(nil);
+  try
+    // Default amount before Configure must be 1680 (16.80 元 · 拿铁)
+    Assert.AreEqual<Int64>(1680, Dlg.SelectedAmountMinor, 'Initial default must be 1680');
+    Dlg.ConfigureCoffeeDonate(Cfg);
+    Assert.AreEqual<Int64>(1680, Dlg.SelectedAmountMinor, 'Configured default must be 1680');
+    Captions := Dlg.CollectVisibleCaptions;
+    Assert.IsTrue(Pos('16.80 元', Captions) > 0, 'CTA and amount label must reflect 16.80 元');
+
+    // Verify zero-clip & zero-overlap across 96 / 144 / 192 / 240 DPI in both collapsed and expanded states
+    for I := 0 to High(CDpis) do
+    begin
+      LDpi := CDpis[I];
+      Assert.IsTrue(Dlg.SelectPresetMinorForTest(1680));
+      Dlg.ApplyDpiForTest(LDpi, CWorkW[I], CWorkH[I]);
+      Assert.IsTrue(Dlg.ValidateLayoutNoClipForTest(Report),
+        Format('Coffee collapsed %ddpi layout failed: %s', [LDpi, Report]));
+      PngPath := TPath.Combine(EvidDir, Format('coffee_%ddpi_collapsed.png', [LDpi]));
+      Dlg.SaveShowcasePng(PngPath);
+      Assert.IsTrue(TFile.Exists(PngPath) and (TFile.GetSize(PngPath) > 2000),
+        'Coffee collapsed showcase PNG must exist');
+
+      Dlg.SetCustomYuanForTest('28.80');
+      Dlg.ApplyDpiForTest(LDpi, CWorkW[I], CWorkH[I]);
+      Assert.IsTrue(Dlg.ValidateLayoutNoClipForTest(Report),
+        Format('Coffee expanded %ddpi layout failed: %s', [LDpi, Report]));
+      PngPath := TPath.Combine(EvidDir, Format('coffee_%ddpi_expanded.png', [LDpi]));
+      Dlg.SaveShowcasePng(PngPath);
+      Assert.IsTrue(TFile.Exists(PngPath) and (TFile.GetSize(PngPath) > 2000),
+        'Coffee expanded showcase PNG must exist');
+    end;
+
+    // Small-screen clamp check: 1366x728 @ 144 DPI must clamp height <= 92% workarea
+    Dlg.SetCustomYuanForTest('18.80');
+    Dlg.ApplyDpiForTest(144, 1366, 728);
+    Assert.IsTrue(Dlg.Height <= MulDiv(728, 92, 100) + 4,
+      Format('Small screen height must clamp <= 92%% workarea (got %d)', [Dlg.Height]));
+
+    // Fallback when server omits 1680 from presets: must pick first available preset
+    No1680Ref := TNo1680CoffeeTransport.Create;
+    Cfg.Transport := No1680Ref;
+    Cfg.DefaultAmountMinor := 0;
+    Dlg.ConfigureCoffeeDonate(Cfg);
+    Assert.AreEqual<Int64>(98, Dlg.SelectedAmountMinor,
+      'When server omits 1680, dialog must fall back to first available preset');
+  finally
+    Dlg.Free;
   end;
 end;
 

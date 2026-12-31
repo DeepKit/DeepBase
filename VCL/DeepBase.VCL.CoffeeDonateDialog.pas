@@ -15,6 +15,8 @@ interface
 
 uses
   Winapi.Windows,
+  Winapi.Messages,
+  Winapi.MultiMon,
   Winapi.ShellAPI,
   System.SysUtils,
   System.StrUtils,
@@ -42,7 +44,7 @@ type
     FLblTitle: TLabel;
     FLblSub: TLabel;
 
-    FBody: TPanel;
+    FBody: TScrollBox;
     FLeftPanel: TPanel;
     FLblTargetCap: TLabel;
     FCmbTarget: TComboBox;
@@ -88,8 +90,17 @@ type
     FCurrentDonationId: string;
     FPaidThankYou: Boolean;
     FLastWebCoffeeUrl: string;
+    FPPI: Integer;
+    FInRelayout: Boolean;
+    FTestWorkW: Integer;
+    FTestWorkH: Integer;
 
     function S(APx: Integer): Integer;
+    function ResolveMonitorWorkRect: TRect;
+    function MeasureWrappedTextHeight(const AText: string; AFont: TFont; AWidth: Integer): Integer;
+    procedure ApplyDpiFonts(APPI: Integer);
+    procedure RelayoutUi(APPI: Integer);
+    procedure WMDpiChanged(var Msg: TMessage); message WM_DPICHANGED;
     procedure BuildUi;
     procedure ApplyThemeColors;
     procedure RebuildTargetCombo;
@@ -115,6 +126,8 @@ type
     procedure OnPollTimerTick(Sender: TObject);
 
     function GetQrMatrixSize: Integer;
+  protected
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -130,9 +143,12 @@ type
     function TriggerOpenWebCoffeeForTest: Boolean;
     function CollectVisibleCaptions: string;
     procedure SaveShowcasePng(const AFilePath: string);
+    procedure ApplyDpiForTest(ADpi: Integer; AWorkW: Integer = 0; AWorkH: Integer = 0);
+    function ValidateLayoutNoClipForTest(out AReport: string): Boolean;
 
     property QrMatrixSize: Integer read GetQrMatrixSize;
     property CurrentConfig: TCoffeeDonateConfig read FDonateCfg;
+    property SelectedAmountMinor: Int64 read FSelectedAmountMinor;
     property LastOrder: TCoffeeDonateOrderInfo read FLastOrder;
     property LastWebCoffeeUrl: string read FLastWebCoffeeUrl;
     property IsPaidThankYou: Boolean read FPaidThankYou;
@@ -148,27 +164,330 @@ implementation
 
 const
   MAX_COFFEE_POLL_ATTEMPTS = 150;
+  DEFAULT_COFFEE_AMOUNT_MINOR = 1680;
 
 function CoffeeRgb(AColor: TAlphaColor): TColor;
 begin
   Result := RGB(TAlphaColorRec(AColor).R, TAlphaColorRec(AColor).G, TAlphaColorRec(AColor).B);
 end;
 
+function HasPresetMinor(const APresets: TArray<Int64>; ATarget: Int64): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to High(APresets) do
+    if APresets[I] = ATarget then
+      Exit(True);
+end;
+
 function TCoffeeDonateDialog.S(APx: Integer): Integer;
 var
   Ppi: Integer;
 begin
-  Ppi := CurrentPPI;
-  if Ppi <= 0 then Ppi := 96;
+  if FPPI >= 96 then
+    Ppi := FPPI
+  else
+    Ppi := Max(96, CurrentPPI);
   Result := MulDiv(APx, Ppi, 96);
+end;
+
+function TCoffeeDonateDialog.ResolveMonitorWorkRect: TRect;
+var
+  Mon: HMONITOR;
+  Info: TMonitorInfo;
+begin
+  if (FTestWorkW > 0) and (FTestWorkH > 0) then
+  begin
+    Result := Rect(0, 0, FTestWorkW, FTestWorkH);
+    Exit;
+  end;
+  if HandleAllocated then
+    Mon := MonitorFromWindow(Handle, MONITOR_DEFAULTTONEAREST)
+  else
+    Mon := MonitorFromPoint(Point(0, 0), MONITOR_DEFAULTTOPRIMARY);
+  FillChar(Info, SizeOf(Info), 0);
+  Info.cbSize := SizeOf(Info);
+  if GetMonitorInfo(Mon, @Info) then
+    Result := Info.rcWork
+  else
+    Result := Rect(0, 0, 1920, 1040);
+end;
+
+function TCoffeeDonateDialog.MeasureWrappedTextHeight(const AText: string;
+  AFont: TFont; AWidth: Integer): Integer;
+var
+  DC: HDC;
+  OldFont: HFONT;
+  R: TRect;
+begin
+  if AWidth < 40 then AWidth := 40;
+  DC := GetDC(0);
+  try
+    OldFont := SelectObject(DC, AFont.Handle);
+    try
+      R := Rect(0, 0, AWidth, 0);
+      DrawTextW(DC, PWideChar(AText), Length(AText), R,
+        DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
+      Result := Max(S(18), R.Bottom - R.Top);
+    finally
+      SelectObject(DC, OldFont);
+    end;
+  finally
+    ReleaseDC(0, DC);
+  end;
+end;
+
+type
+  TCoffeeControlFontAccess = class(TControl)
+  public
+    property Font;
+  end;
+
+procedure TCoffeeDonateDialog.ApplyDpiFonts(APPI: Integer);
+  procedure SetPt(AFont: TFont; APt: Integer);
+  begin
+    if AFont <> nil then
+      AFont.Height := -MulDiv(APt, APPI, 72);
+  end;
+  procedure SetCtrlPt(ACtrl: TControl; APt: Integer);
+  begin
+    if ACtrl <> nil then
+      SetPt(TCoffeeControlFontAccess(ACtrl).Font, APt);
+  end;
+var
+  I: Integer;
+begin
+  SetPt(Font, 9);
+  SetPt(FLblTitle.Font, 15);
+  SetPt(FLblSub.Font, 9);
+  SetPt(FLblDisclaimer.Font, 8);
+  SetPt(FLblStatus.Font, 9);
+  SetPt(FLblTargetCap.Font, 9);
+  SetPt(FCmbTarget.Font, 9);
+  SetPt(FLblMicroTitle.Font, 9);
+  SetPt(FLblMicroDesc.Font, 8);
+  SetPt(FLblAmountCap.Font, 9);
+  SetPt(FEdtCustomYuan.Font, 9);
+  SetPt(FLblCustomHint.Font, 8);
+  SetPt(FLblNoteCap.Font, 9);
+  SetPt(FEdtNote.Font, 9);
+  SetPt(FLblPayCap.Font, 9);
+  SetPt(FLblPayAmount.Font, 16);
+  SetPt(FLblPayStatus.Font, 9);
+  SetPt(FLblTradeNo.Font, 8);
+  SetCtrlPt(FBtnClose, 9);
+  SetCtrlPt(FBtnWechat, 9);
+  SetCtrlPt(FBtnAlipay, 9);
+  SetCtrlPt(FBtnCreateDonation, 9);
+  SetCtrlPt(FBtnAgain, 9);
+  SetCtrlPt(FBtnOpenWeb, 9);
+  for I := 0 to High(FPresetButtons) do
+    if FPresetButtons[I] <> nil then
+      SetCtrlPt(FPresetButtons[I], 9);
+  if FBtnCustom <> nil then
+    SetCtrlPt(FBtnCustom, 9);
+end;
+
+procedure TCoffeeDonateDialog.RelayoutUi(APPI: Integer);
+var
+  Pad, Gap, LeftW, RightW, InnerL, InnerR, DesClientW, DesClientH: Integer;
+  Y, RY, MicroDescH, MicroH, BtnW, BtnH, GapX, GapY, TotalBtns, Rows, Col, Row, I: Integer;
+  HeaderH, BottomH, StatusW, PayStatusH, TradeNoH, PanelH: Integer;
+  WorkR: TRect;
+  WorkW, WorkH, MaxFormW, MaxFormH, FrameW, FrameH, TargetCW, TargetCH: Integer;
+begin
+  if FInRelayout or (FHeader = nil) or (FBody = nil) or (FLeftPanel = nil) or
+     (FRightPanel = nil) or (FBottomBar = nil) then
+    Exit;
+  FInRelayout := True;
+  try
+    if APPI >= 96 then
+      FPPI := APPI
+    else if FPPI < 96 then
+      FPPI := Max(96, CurrentPPI);
+
+    ApplyDpiFonts(FPPI);
+
+    Pad := S(16);
+    Gap := S(16);
+    LeftW := S(448);
+    RightW := S(288);
+    InnerL := LeftW - S(24);
+    InnerR := RightW - S(28);
+    DesClientW := Pad + LeftW + Gap + RightW + Pad;
+
+    // Header
+    HeaderH := S(78);
+    FHeader.Height := HeaderH;
+    FLblTitle.SetBounds(S(24), S(14), DesClientW - S(48), S(28));
+    FLblSub.SetBounds(S(24), S(46), DesClientW - S(48), S(22));
+
+    // Left panel top-down DIP layout
+    Y := S(12);
+    FLblTargetCap.SetBounds(S(12), Y, InnerL, S(20));
+    Inc(Y, S(22));
+
+    FCmbTarget.SetBounds(S(12), Y, InnerL, S(28));
+    Inc(Y, Max(S(30), FCmbTarget.Height) + S(10));
+
+    // Micro-tier info box with measured wrapped height (zero clipping at any DPI)
+    FLblMicroTitle.SetBounds(S(10), S(8), InnerL - S(20), S(20));
+    MicroDescH := MeasureWrappedTextHeight(FLblMicroDesc.Caption, FLblMicroDesc.Font, InnerL - S(20));
+    FLblMicroDesc.AutoSize := False;
+    FLblMicroDesc.SetBounds(S(10), S(30), InnerL - S(20), MicroDescH + S(4));
+    MicroH := Max(S(68), S(30) + MicroDescH + S(12));
+    FMicroBox.SetBounds(S(12), Y, InnerL, MicroH);
+    Inc(Y, MicroH + S(12));
+
+    // Preset amount grid (4 columns)
+    FLblAmountCap.SetBounds(S(12), Y, InnerL, S(20));
+    Inc(Y, S(24));
+
+    GapX := S(6);
+    GapY := S(8);
+    BtnW := (InnerL - 3 * GapX) div 4;
+    BtnH := S(32);
+    for I := 0 to High(FPresetButtons) do
+    begin
+      Col := I mod 4;
+      Row := I div 4;
+      if FPresetButtons[I] <> nil then
+        FPresetButtons[I].SetBounds(S(12) + Col * (BtnW + GapX), Y + Row * (BtnH + GapY), BtnW, BtnH);
+    end;
+    TotalBtns := Length(FPresetButtons);
+    if (FBtnCustom <> nil) and FBtnCustom.Visible then
+    begin
+      Col := TotalBtns mod 4;
+      Row := TotalBtns div 4;
+      FBtnCustom.SetBounds(S(12) + Col * (BtnW + GapX), Y + Row * (BtnH + GapY), BtnW, BtnH);
+      Inc(TotalBtns);
+    end;
+    Rows := Max(1, (TotalBtns + 3) div 4);
+    Inc(Y, Rows * BtnH + Max(0, Rows - 1) * GapY + S(10));
+
+    // Optional custom amount row dynamically pushes lower controls
+    FCustomRow.Visible := FIsCustomAmount and FDonateCfg.AllowCustomAmount;
+    if FCustomRow.Visible then
+    begin
+      FCustomRow.SetBounds(S(12), Y, InnerL, S(34));
+      FEdtCustomYuan.SetBounds(0, S(3), S(168), S(28));
+      FLblCustomHint.SetBounds(S(178), S(7), InnerL - S(178), S(20));
+      Inc(Y, S(34) + S(10));
+    end;
+
+    // Optional note
+    FLblNoteCap.SetBounds(S(12), Y, InnerL, S(20));
+    Inc(Y, S(22));
+    FEdtNote.SetBounds(S(12), Y, InnerL, S(28));
+    Inc(Y, Max(S(28), FEdtNote.Height) + S(10));
+
+    // Payment provider row
+    FLblPayCap.SetBounds(S(12), Y, InnerL, S(20));
+    Inc(Y, S(22));
+    FBtnWechat.SetBounds(S(12), Y, S(118), S(32));
+    FBtnAlipay.SetBounds(S(138), Y, S(162), S(32));
+    Inc(Y, S(32) + S(12));
+
+    // Primary CTA button
+    FBtnCreateDonation.SetBounds(S(12), Y, InnerL, S(36));
+    Inc(Y, S(36) + S(14));
+
+    // Right panel top-down DIP layout
+    RY := S(20);
+    FQrBox.SetBounds((RightW - S(196)) div 2, RY, S(196), S(196));
+    Inc(RY, S(196) + S(12));
+
+    FLblPayAmount.SetBounds(S(14), RY, InnerR, S(34));
+    Inc(RY, S(38));
+
+    PayStatusH := Max(S(40), MeasureWrappedTextHeight(FLblPayStatus.Caption, FLblPayStatus.Font, InnerR) + S(4));
+    FLblPayStatus.SetBounds(S(14), RY, InnerR, PayStatusH);
+    Inc(RY, PayStatusH + S(6));
+
+    TradeNoH := Max(S(24), MeasureWrappedTextHeight(IfThen(FLblTradeNo.Caption <> '', FLblTradeNo.Caption, ' '), FLblTradeNo.Font, InnerR) + S(4));
+    FLblTradeNo.SetBounds(S(14), RY, InnerR, TradeNoH);
+    Inc(RY, TradeNoH + S(10));
+
+    FBtnAgain.SetBounds(S(24), RY, RightW - S(48), S(32));
+    if FBtnAgain.Visible then
+      Inc(RY, S(32) + S(8));
+
+    FBtnOpenWeb.SetBounds(S(24), RY, RightW - S(48), S(32));
+    Inc(RY, S(32) + S(14));
+
+    PanelH := Max(Y, RY);
+    FLeftPanel.SetBounds(Pad, S(12), LeftW, PanelH);
+    FRightPanel.SetBounds(Pad + LeftW + Gap, S(12), RightW, PanelH);
+
+    // Bottom bar
+    BottomH := S(64);
+    FBottomBar.Height := BottomH;
+    StatusW := DesClientW - S(20) - S(96) - S(20);
+    FLblDisclaimer.AutoSize := False;
+    FLblDisclaimer.SetBounds(S(20), S(10), StatusW, S(20));
+    FLblStatus.AutoSize := False;
+    FLblStatus.SetBounds(S(20), S(34), StatusW, S(22));
+    FBtnClose.SetBounds(DesClientW - S(20) - S(84), S(16), S(84), S(32));
+
+    // Clamp window size to <= 92% of current monitor workarea; FBody scrolls if clamped
+    DesClientH := HeaderH + S(12) + PanelH + S(14) + BottomH;
+    WorkR := ResolveMonitorWorkRect;
+    WorkW := Max(640, WorkR.Right - WorkR.Left);
+    WorkH := Max(480, WorkR.Bottom - WorkR.Top);
+    MaxFormW := MulDiv(WorkW, 92, 100);
+    MaxFormH := MulDiv(WorkH, 92, 100);
+    if HandleAllocated and (Width > ClientWidth) and (Height > ClientHeight) then
+    begin
+      FrameW := Width - ClientWidth;
+      FrameH := Height - ClientHeight;
+    end
+    else
+    begin
+      FrameW := S(16);
+      FrameH := S(39);
+    end;
+    TargetCW := Min(DesClientW, Max(S(460), MaxFormW - FrameW));
+    TargetCH := Min(DesClientH, Max(S(380), MaxFormH - FrameH));
+
+    ClientWidth := TargetCW;
+    ClientHeight := TargetCH;
+    FBtnClose.Left := Max(S(20), ClientWidth - S(20) - FBtnClose.Width);
+    FLblDisclaimer.Width := Max(S(160), FBtnClose.Left - S(32));
+    FLblStatus.Width := FLblDisclaimer.Width;
+    FLblTitle.Width := Max(S(160), ClientWidth - S(48));
+    FLblSub.Width := FLblTitle.Width;
+    FBody.VertScrollBar.Position := 0;
+  finally
+    FInRelayout := False;
+  end;
+end;
+
+procedure TCoffeeDonateDialog.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if isDpiChange and (D > 0) then
+  begin
+    FPPI := Max(96, MulDiv(Max(96, FPPI), M, D));
+    RelayoutUi(FPPI);
+  end;
+end;
+
+procedure TCoffeeDonateDialog.WMDpiChanged(var Msg: TMessage);
+begin
+  inherited;
+  if Msg.WParamLo >= 96 then
+  begin
+    FPPI := Msg.WParamLo;
+    RelayoutUi(FPPI);
+  end;
 end;
 
 constructor TCoffeeDonateDialog.Create(AOwner: TComponent);
 begin
   inherited CreateNew(AOwner);
+  FPPI := Max(96, CurrentPPI);
   Caption := '请开发人员喝一杯咖啡 — DeepKit 深工坊';
-  Width := 740;
-  Height := 560;
   Position := poScreenCenter;
   BorderStyle := bsDialog;
   DoubleBuffered := True;
@@ -176,7 +495,7 @@ begin
   OnClose := OnFormClose;
 
   FSelectedProvider := 'wechat_pay';
-  FSelectedAmountMinor := 498;
+  FSelectedAmountMinor := DEFAULT_COFFEE_AMOUNT_MINOR;
   FIsCustomAmount := False;
   FPaidThankYou := False;
   FClient := nil;
@@ -188,6 +507,7 @@ begin
 
   BuildUi;
   ApplyThemeColors;
+  RelayoutUi(FPPI);
 end;
 
 destructor TCoffeeDonateDialog.Destroy;
@@ -250,11 +570,14 @@ begin
   FBtnClose.SetBounds(S(636), S(15), S(82), S(28));
   FBtnClose.OnClick := OnCloseClick;
 
-  FBody := TPanel.Create(Self);
+  FBody := TScrollBox.Create(Self);
   FBody.Parent := Self;
   FBody.Align := alClient;
-  FBody.BevelOuter := bvNone;
-  FBody.ParentBackground := False;
+  FBody.BorderStyle := bsNone;
+  FBody.AutoScroll := True;
+  FBody.HorzScrollBar.Visible := False;
+  FBody.VertScrollBar.Tracking := True;
+  FBody.DoubleBuffered := True;
 
   FLeftPanel := TPanel.Create(FBody);
   FLeftPanel.Parent := FBody;
@@ -368,7 +691,7 @@ begin
   FBtnCreateDonation.Parent := FLeftPanel;
   FBtnCreateDonation.Kind := bkPrimary;
   FBtnCreateDonation.Size := bsS;
-  FBtnCreateDonation.Caption := '请这一杯 · 4.98 元';
+  FBtnCreateDonation.Caption := '请这一杯 · 16.80 元';
   FBtnCreateDonation.SetBounds(S(12), S(364), S(388), S(30));
   FBtnCreateDonation.OnClick := OnCreateDonationClick;
 
@@ -390,7 +713,7 @@ begin
   FLblPayAmount.Font.Size := 16;
   FLblPayAmount.Font.Style := [fsBold];
   FLblPayAmount.Transparent := True;
-  FLblPayAmount.Caption := '4.98 元';
+  FLblPayAmount.Caption := '16.80 元';
 
   FLblPayStatus := TLabel.Create(FRightPanel);
   FLblPayStatus.Parent := FRightPanel;
@@ -612,6 +935,7 @@ begin
   if FBtnCustom <> nil then
     if FIsCustomAmount then FBtnCustom.Kind := bkPrimary else FBtnCustom.Kind := bkSoft;
   FCustomRow.Visible := FIsCustomAmount and FDonateCfg.AllowCustomAmount;
+  RelayoutUi(FPPI);
 
   Amt := ResolveActiveAmountMinor(Err);
   if Amt > 0 then
@@ -686,8 +1010,12 @@ begin
   FIsCustomAmount := False;
   if AConfig.DefaultAmountMinor > 0 then
     FSelectedAmountMinor := AConfig.DefaultAmountMinor
+  else if HasPresetMinor(FDonateCfg.PresetAmountsMinor, DEFAULT_COFFEE_AMOUNT_MINOR) then
+    FSelectedAmountMinor := DEFAULT_COFFEE_AMOUNT_MINOR
+  else if Length(FDonateCfg.PresetAmountsMinor) > 0 then
+    FSelectedAmountMinor := FDonateCfg.PresetAmountsMinor[0]
   else
-    FSelectedAmountMinor := 498;
+    FSelectedAmountMinor := DEFAULT_COFFEE_AMOUNT_MINOR;
   FEdtCustomYuan.Text := '';
   FEdtNote.Text := '';
 
@@ -706,6 +1034,7 @@ begin
     FLblPayStatus.Caption := '点左侧「请这一杯」生成收款码';
     UpdateStatus('无需登录，纯属自愿支持；本页面与软件授权完全隔离。', False);
   end;
+  RelayoutUi(FPPI);
 end;
 
 procedure TCoffeeDonateDialog.OnPresetClick(Sender: TObject);
@@ -779,6 +1108,7 @@ begin
     FLblPayStatus.Caption := '等待扫码支付'
   else
     FLblPayStatus.Caption := '未配置商户号，订单已创建（联调模式）';
+  RelayoutUi(FPPI);
   UpdateStatus('打赏单已生成，请使用手机扫码支持（不产生任何软件权益）。', False);
   FPollAttempts := 0;
   FPollTimer.Interval := 2000;
@@ -966,13 +1296,86 @@ begin
   Png := TPngImage.Create;
   try
     Bmp.PixelFormat := pf24bit;
-    Bmp.SetSize(Width, Height);
+    Bmp.SetSize(ClientWidth, ClientHeight);
     PaintTo(Bmp.Canvas, 0, 0);
     Png.Assign(Bmp);
     Png.SaveToFile(AFilePath);
   finally
     Png.Free;
     Bmp.Free;
+  end;
+end;
+
+procedure TCoffeeDonateDialog.ApplyDpiForTest(ADpi: Integer; AWorkW, AWorkH: Integer);
+begin
+  HandleNeeded;
+  FTestWorkW := AWorkW;
+  FTestWorkH := AWorkH;
+  FPPI := Max(96, ADpi);
+  RelayoutUi(FPPI);
+  Realign;
+end;
+
+function TCoffeeDonateDialog.ValidateLayoutNoClipForTest(out AReport: string): Boolean;
+var
+  Issues: TStringList;
+  MicroNeedH: Integer;
+  I: Integer;
+  LastPresetBottom: Integer;
+begin
+  Issues := TStringList.Create;
+  try
+    MicroNeedH := MeasureWrappedTextHeight(FLblMicroDesc.Caption, FLblMicroDesc.Font, FLblMicroDesc.Width);
+    if FLblMicroDesc.Height < MicroNeedH then
+      Issues.Add(Format('MicroDesc clipped: h=%d < need=%d', [FLblMicroDesc.Height, MicroNeedH]));
+    if (FLblMicroDesc.Top + FLblMicroDesc.Height) > FMicroBox.Height then
+      Issues.Add(Format('MicroDesc exceeds MicroBox: %d > %d',
+        [FLblMicroDesc.Top + FLblMicroDesc.Height, FMicroBox.Height]));
+    if (FBtnCreateDonation.Top + FBtnCreateDonation.Height) > FLeftPanel.Height then
+      Issues.Add(Format('CreateBtn exceeds LeftPanel: %d > %d',
+        [FBtnCreateDonation.Top + FBtnCreateDonation.Height, FLeftPanel.Height]));
+    if (FBtnOpenWeb.Top + FBtnOpenWeb.Height) > FRightPanel.Height then
+      Issues.Add(Format('OpenWebBtn exceeds RightPanel: %d > %d',
+        [FBtnOpenWeb.Top + FBtnOpenWeb.Height, FRightPanel.Height]));
+    if (FLeftPanel.Top + FLeftPanel.Height) > FBody.ClientHeight then
+      Issues.Add(Format('LeftPanel exceeds Body viewport (scroll needed): %d > %d',
+        [FLeftPanel.Top + FLeftPanel.Height, FBody.ClientHeight]));
+    if (FRightPanel.Top + FRightPanel.Height) > FBody.ClientHeight then
+      Issues.Add(Format('RightPanel exceeds Body viewport (scroll needed): %d > %d',
+        [FRightPanel.Top + FRightPanel.Height, FBody.ClientHeight]));
+
+    LastPresetBottom := 0;
+    for I := 0 to High(FPresetButtons) do
+      if (FPresetButtons[I] <> nil) and ((FPresetButtons[I].Top + FPresetButtons[I].Height) > LastPresetBottom) then
+        LastPresetBottom := FPresetButtons[I].Top + FPresetButtons[I].Height;
+    if (FBtnCustom <> nil) and FBtnCustom.Visible and ((FBtnCustom.Top + FBtnCustom.Height) > LastPresetBottom) then
+      LastPresetBottom := FBtnCustom.Top + FBtnCustom.Height;
+
+    if FCustomRow.Visible then
+    begin
+      if FCustomRow.Top < LastPresetBottom then
+        Issues.Add(Format('CustomRow overlaps presets: %d < %d', [FCustomRow.Top, LastPresetBottom]));
+      if FLblNoteCap.Top < (FCustomRow.Top + FCustomRow.Height) then
+        Issues.Add(Format('NoteCap overlaps CustomRow: %d < %d', [FLblNoteCap.Top, FCustomRow.Top + FCustomRow.Height]));
+    end
+    else
+    begin
+      if FLblNoteCap.Top < LastPresetBottom then
+        Issues.Add(Format('NoteCap overlaps presets: %d < %d', [FLblNoteCap.Top, LastPresetBottom]));
+    end;
+    if FBtnCreateDonation.Top < (FBtnWechat.Top + FBtnWechat.Height) then
+      Issues.Add('CreateBtn overlaps WechatBtn');
+    if FBtnAgain.Visible and (FBtnOpenWeb.Top < (FBtnAgain.Top + FBtnAgain.Height)) then
+      Issues.Add('OpenWebBtn overlaps AgainBtn');
+
+    Result := Issues.Count = 0;
+    if Result then
+      AReport := Format('OK dpi=%d cw=%d ch=%d bodyH=%d leftH=%d microH=%d',
+        [FPPI, ClientWidth, ClientHeight, FBody.ClientHeight, FLeftPanel.Height, FMicroBox.Height])
+    else
+      AReport := Issues.CommaText;
+  finally
+    Issues.Free;
   end;
 end;
 
@@ -1004,7 +1407,7 @@ begin
   Cfg.HostAppId := AHostAppId;
   Cfg.HostDisplayName := AHostDisplayName;
   Cfg.BaseUrl := ABaseUrl;
-  Cfg.DefaultAmountMinor := 498;
+  Cfg.DefaultAmountMinor := DEFAULT_COFFEE_AMOUNT_MINOR;
   Cfg.PureToolMode := False;
   Cfg.IsAmbientTrigger := False;
   Cfg.SuppressExternalBrowser := False;
